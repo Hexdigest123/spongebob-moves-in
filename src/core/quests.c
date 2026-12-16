@@ -1,0 +1,183 @@
+#include "core/quests.h"
+#include "core/level.h"
+
+#include <stddef.h>
+
+const Payout quest_rewards[QUEST_STEPS] = {{25,10,0}, {50,15,0}, {100,25,1}};
+const Payout bakery_rewards[BAKERY_STEPS] = {
+    {25,10,0}, {25,15,0}, {50,20,0}, {50,25,0}, {100,30,1}
+};
+
+// Saved IDs follow this order. Earlier accomplishments count even when the
+// player discovers a chain late. Only the rewards must be taken in order.
+const QuestChain quest_chains[QUEST_CHAINS] = {
+    {DAVE, "Lunch regular", {
+        {QUEST_WISH,DAVE,1,"Serve Dave his first lunch"},
+        {QUEST_BUILD,SIGN_LOT,1,"Put up a Town Sign for the lunch crowd"},
+        {QUEST_WISH,DAVE,3,"Serve Dave three wishes"}
+    }},
+    {KRABS, "Every penny counts", {
+        {QUEST_BUILD,POSTER_LOT,1,"Hang a Wanted Poster"},
+        {QUEST_WORK,KRABS,1,"Collect Mr. Krabs' money count"},
+        {QUEST_WORK,KRABS,3,"Collect three money counts"}
+    }},
+    {SQUIDWARD, "Peace at last", {
+        {QUEST_BUILD,SQUIDWARD_LOT,1,"Give Squidward a home"},
+        {QUEST_BUILD,HAMMOCK_LOT,1,"Set up a Palm Hammock"},
+        {QUEST_WISH,SQUIDWARD,2,"Serve Squidward two wishes"}
+    }},
+    {PATRICK, "Follow the jellyfish", {
+        {QUEST_BUILD,NET_LOT,1,"Open the Net Store"},
+        {QUEST_TRIP,0,1,"Collect your first catch"},
+        {QUEST_BUILD,FIELDS_LOT,1,"Mark the way to Jellyfish Fields"}
+    }},
+    {SPONGEBOB, "Pineapple party", {
+        {QUEST_BUILD,STAND_LOT,1,"Set up the Bubble Stand"},
+        {QUEST_TOAST,0,1,"Collect Jellied Toast at the Pineapple"},
+        {QUEST_WORK,SPONGEBOB,1,"Collect SpongeBob's Jellyfish Dance"}
+    }},
+    {SANDY, "Field research", {
+        {QUEST_LAND,0,2,"Buy two parcels for Sandy's lab"},
+        {QUEST_BUILD,SANDY_LOT,1,"Build Sandy's Treedome"},
+        {QUEST_TRIP,0,5,"Collect five catches for Sandy's study"}
+    }},
+    {JUDY, "A new address", {
+        {QUEST_LEVEL,0,4,"Reach town level 4"},
+        {QUEST_BUILD,JUDY_LOT,1,"Welcome Judy to her new home"},
+        {QUEST_WISH,JUDY,2,"Serve Judy two wishes"}
+    }},
+    {HARRY, "Room for one more", {
+        {QUEST_POPULATION,0,6,"Welcome six residents"},
+        {QUEST_BUILD,HARRY_LOT,1,"Find a spot for Harry's house"},
+        {QUEST_WISH,HARRY,2,"Serve Harry two wishes"}
+    }},
+    {SANDY, "Freshly squeezed", {
+        {QUEST_BUILD,MARKET_LOT,1,"Open Barg'N-Mart for fresh fruit"},
+        {QUEST_BUILD,JUICE_LOT,1,"Build the Juice Bar"},
+        {QUEST_WISH,SANDY,3,"Serve Sandy three wishes"}
+    }}
+};
+
+static int first_unclaimed(int claims, int count)
+{
+    for (int i = 0; i < count; ++i)
+        if (!(claims & (1 << i))) return i;
+    return -1;
+}
+
+int quest_current(const FirstDay *day, int chain)
+{
+    if (!day || chain < 0 || chain >= QUEST_CHAINS) return -1;
+    int first = chain * QUEST_STEPS;
+    int step = first_unclaimed(day->quests >> first,QUEST_STEPS);
+    return step < 0 ? -1 : first+step;
+}
+
+// Additional counters are internal: the original journal uses QuestGoal for navigation.
+enum { LEARNED = QUEST_POPULATION+1, CROUTONS_MADE, SALADS_MADE };
+typedef struct { int goal, subject, target; } Condition;
+typedef struct { Condition all[2]; } CompoundStep;
+
+static const CompoundStep bakery_steps[BAKERY_STEPS] = {
+    {.all = {{QUEST_WISH,DAVE,1}, {QUEST_BUILD,BAKERY_LOT,1}}},
+    {.all = {{LEARNED,93,1}}},
+    {.all = {{CROUTONS_MADE,0,1}}},
+    {.all = {{LEARNED,31,1}}},
+    {.all = {{SALADS_MADE,0,1}}}
+};
+
+static int progress(const FirstDay *day, int goal, int subject)
+{
+    switch (goal) {
+    case QUEST_BUILD: return day_built(day,subject);
+    case QUEST_WISH: return day_present(day,subject) ? day->wishes[subject].served : 0;
+    case QUEST_WORK: return day->work_done[subject];
+    case QUEST_TRIP: return day->fishing_done;
+    case QUEST_TOAST: return day->jelly_toast_made;
+    case QUEST_LAND: return day_expansions(day);
+    case QUEST_LEVEL: return town_level(day->kitchen.xp).number;
+    case QUEST_POPULATION: return day_population(day);
+    case LEARNED: return day_learned(day,subject);
+    case CROUTONS_MADE: return day->croutons_made;
+    case SALADS_MADE: return day->salads_made;
+    }
+    return 0;
+}
+
+static bool all_reached(const FirstDay *day, const CompoundStep *step)
+{
+    for (size_t i = 0; i < sizeof step->all / sizeof step->all[0]; ++i) {
+        Condition c = step->all[i];
+        if (c.target && progress(day,c.goal,c.subject) < c.target) return false;
+    }
+    return true;
+}
+
+int bakery_current(const FirstDay *day)
+{
+    return day ? first_unclaimed(day->extra_quests,BAKERY_STEPS) : -1;
+}
+
+bool bakery_goal_met(const FirstDay *day, int step)
+{
+    return day && step >= 0 && step < BAKERY_STEPS && all_reached(day,&bakery_steps[step]);
+}
+
+bool bakery_ready(const FirstDay *day, int step)
+{
+    return step == bakery_current(day) && bakery_goal_met(day,step);
+}
+
+int quest_progress(const FirstDay *day, int id)
+{
+    if (!day || id < 0 || id >= QUEST_COUNT) return 0;
+    const QuestStep *q = &quest_chains[id / QUEST_STEPS].steps[id % QUEST_STEPS];
+    return progress(day,q->goal,q->subject);
+}
+
+static bool reached(const FirstDay *day, int id)
+{
+    return quest_progress(day,id) >= quest_chains[id / QUEST_STEPS].steps[id % QUEST_STEPS].target;
+}
+
+bool quests_valid(const FirstDay *day)
+{
+    if (!day || day->quests < 0 || day->quests >= (1 << QUEST_COUNT)) return false;
+    if (day->extra_quests < 0 || day->extra_quests >= (1 << BAKERY_STEPS)) return false;
+    int xp = 0;
+    for (int id = 0; id < QUEST_COUNT; ++id) {
+        if (!(day->quests & (1 << id))) continue;
+        if (id % QUEST_STEPS && !(day->quests & (1 << (id-1)))) return false;
+        if (!reached(day,id)) return false;
+        xp += quest_rewards[id % QUEST_STEPS].xp;
+    }
+    for (int step = 0; step < BAKERY_STEPS; ++step) {
+        if (!(day->extra_quests & (1 << step))) continue;
+        if (step && !(day->extra_quests & (1 << (step-1)))) return false;
+        if (!all_reached(day,&bakery_steps[step])) return false;
+        xp += bakery_rewards[step].xp;
+    }
+    return day->kitchen.xp >= xp;
+}
+
+bool day_quest_claim(FirstDay *day, int id, Payout *paid)
+{
+    if (id < 0 || id >= BAKERY_FIRST+BAKERY_STEPS || !quests_valid(day)) return false;
+    int *claims, bit;
+    Payout reward;
+    if (id >= BAKERY_FIRST) {
+        bit = id-BAKERY_FIRST;
+        if (!bakery_ready(day,bit)) return false;
+        claims = &day->extra_quests;
+        reward = bakery_rewards[bit];
+    } else {
+        if (quest_current(day,id / QUEST_STEPS) != id || !reached(day,id)) return false;
+        bit = id;
+        claims = &day->quests;
+        reward = quest_rewards[id % QUEST_STEPS];
+    }
+    if (!day_credit(day,reward)) return false;
+    *claims |= 1 << bit;
+    if (paid) *paid = reward;
+    return true;
+}

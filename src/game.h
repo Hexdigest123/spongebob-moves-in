@@ -1,0 +1,432 @@
+#ifndef TOWN_GAME_H
+#define TOWN_GAME_H
+
+#include "render/art.h"
+#include "render/view.h"
+#include "render/walk.h"
+#include "render/mood.h"
+#include "render/jellies.h"
+#include "render/encounters.h"
+#include "audio.h"
+#include "pickups.h"
+#include <stddef.h>
+
+typedef enum { BROWSE, PLACE, ROADS, RELOCATE } Tool;
+typedef enum { NO_PANEL, BUILD_PANEL, PAUSE_PANEL, HELP_PANEL, RESET_PANEL,
+               TITLE_PANEL, NAME_PANEL, DELETE_PANEL, PRODUCTION_PANEL, PANTRY_PANEL,
+               SOUND_PANEL, TASK_PANEL, LAND_PANEL, LIST_PANEL, CLEAR_PANEL, LEVEL_PANEL, FISH_PANEL,
+                WORK_PANEL, DESTINATION_PANEL, DECOR_PANEL, TALK_PANEL, SALE_PANEL, RECIPES_PANEL,
+                 CONSTRUCTION_PANEL, UPGRADE_PANEL, FULL_PANEL, FILMS_PANEL, SCHOOL_PANEL, LAB_PANEL,
+                  WORKSHOP_PANEL, POLICE_PANEL, LEASH_PANEL, DAILY_PANEL } Panel;
+typedef enum { SANDBOX, STORY } Mode;
+typedef enum { SLOT_FREE, SLOT_SAVED, SLOT_INVALID } SlotState;
+typedef struct { SlotState state; FirstDay day; } SaveSlot;
+
+typedef enum {
+    ACT_NONE, ACT_BLOCK, ACT_PAUSE, ACT_HELP, ACT_RESET, ACT_RESET_YES,
+    ACT_CLOSE, ACT_QUIT, ACT_HOME, ACT_ZOOM, ACT_GRID, ACT_BUBBLES,
+    ACT_BUILD, ACT_TAB, ACT_PICK, ACT_ROADS, ACT_ERASER,
+    ACT_CONFIRM, ACT_MOVE, ACT_REMOVE, ACT_UNDO,
+    ACT_PLAY, ACT_SANDBOX, ACT_TITLE, ACT_CONTACT, ACT_SPEED, ACT_PANTRY, ACT_RESIDENT,
+    ACT_FIND, ACT_START_JOB, ACT_COLLECT, ACT_MEAL, ACT_LOT, ACT_RENT,
+    ACT_GUIDE, ACT_LIST, ACT_LAND, ACT_PARCEL, ACT_EXPAND, ACT_VISIT, ACT_CREATE, ACT_DELETE, ACT_DELETE_YES,
+    ACT_SOUND, ACT_MUTE, ACT_QUIETER, ACT_LOUDER, ACT_FIND_SCENERY, ACT_CLEAR, ACT_CLEAR_JOB,
+    ACT_MOVE_PAGE, ACT_LEVEL, ACT_FISH_PANEL, ACT_FISH_SOLO, ACT_FISH_PAIR, ACT_FISH_CLAIM,
+    ACT_FIELDS, ACT_WORK_PANEL, ACT_WORK_START, ACT_WORK_CLAIM,
+    ACT_BUILD_PAGE, ACT_QUEST_PAGE, ACT_QUEST_CLAIM, ACT_SKY, ACT_REMOVE_LIGHT,
+    ACT_LIGHT_PANEL, ACT_LIGHT_MODE, ACT_POSTER_FLIP, ACT_MOMENT_CLAIM, ACT_FLIP, ACT_POPUP,
+    ACT_SPAR_PANEL, ACT_SPAR_PREVIEW, ACT_SPAR_START,
+    ACT_DEST_RETURN, ACT_DEST_FISH, ACT_DEST_TILE, ACT_SITE_SELECT,
+    ACT_SITE_START, ACT_SITE_CLAIM, ACT_TALK_NEXT, ACT_TALK_SKIP,
+    ACT_MOVIE_PANEL, ACT_MOVIE_START, ACT_RECIPES, ACT_BOOK_SELECT,
+    ACT_SELL_MODE, ACT_SALE_OPEN, ACT_SALE_DELTA, ACT_SALE_ALL, ACT_SALE_CONFIRM, ACT_KAREN,
+    ACT_TRAY_SCROLL, ACT_SKIP_BUILD, ACT_UPGRADE_PANEL, ACT_UPGRADE, ACT_BUILDER,
+    ACT_START_ALL, ACT_COLLECT_ALL, ACT_BOOST_5, ACT_BOOST_10, ACT_DISCARD_BATCH,
+    ACT_BEACH_PANEL, ACT_BEACH_START, ACT_BEACH_CLAIM, ACT_LARRY_CLAIM, ACT_GYM_SITE,
+    ACT_FILMS, ACT_PLAY_FILM, ACT_SCHOOL_PANEL, ACT_CLASS_SELECT, ACT_CLASS_GUEST,
+    ACT_CLASS_START, ACT_CLASS_CLAIM, ACT_PUFF_CLAIM, ACT_LAB_PANEL, ACT_LAB_START, ACT_LAB_CLAIM,
+    ACT_LAB_SELL, ACT_TURN_BACK, ACT_WORKSHOP, ACT_MARKET_BUY, ACT_HARVEST_TREE,
+    ACT_POLICE, ACT_POLICE_CLAIM, ACT_POLICE_RENT,
+    ACT_PANTRY_PAGE, ACT_BOOK_PAGE, ACT_BOOK_LINK, ACT_BOOK_BACK, ACT_KELP_CLAIM,
+    ACT_TIKI_PANEL, ACT_TIKI_VISIT, ACT_TIKI_START, ACT_TIKI_RETURN, ACT_TIKI_CLAIM, ACT_TIKI_MEET,
+    ACT_GARY, ACT_LEASH_PANEL, ACT_LEASH_START, ACT_LEASH_CLAIM, ACT_TIKI_CHOOSE,
+    ACT_FIELD_JELLY, ACT_LAGOON_PANEL, ACT_DAILY, ACT_DAILY_CLAIM
+} ActionType;
+enum { KELP_PAGE = 6 }; // Page 5 stays reserved for Goo Lagoon even before its sign opens.
+// Overflow reserves the book's thirteenth row for controls and uses six pantry columns.
+enum { BOOK_PAGED = FOOD_COUNT > 26, PANTRY_CAPACITY = 28, PRODUCTS_PER_PAGE = 24,
+       PANTRY_JAR = FOOD_COUNT, PANTRY_PARTS, PANTRY_ITEMS };
+int pantry_items(const FirstDay *day, int items[PANTRY_ITEMS]);
+typedef struct { ActionType type; int value; } Action;
+typedef struct { int xp; unsigned slots; } LevelProgress;
+
+// All three supplied eating clips run for 50 frames at 30 Hz.
+enum { MEAL_TICKS = 50, MEAL_REWARD_TICK = 20, SIP_TICK = 5, CLARINET_TICKS = 3*SIM_HZ,
+       CELEBRATION_TICKS = 54, PARADE_PHRASE = 6*SIM_HZ, DRUM_CYCLE = 56, DRUM_PHRASE = 4*DRUM_CYCLE };
+typedef struct {
+    int food, left;
+    Vector2 from;
+    Payout paid;
+    bool celebrate;
+} Meal;
+
+typedef struct {
+    Vector2 step;
+    float distance, speed, weight;
+} Gait;
+
+typedef enum { DEST_BROWSE, DEST_BUILD, DEST_PLACE, DEST_INSPECT, DEST_FISH, DEST_BEACH,
+               DEST_TIKI } DestinationMode;
+typedef struct {
+    TownCamera views[DESTINATION_COUNT];
+    int map;
+    DestinationMode mode;
+    int selected; // also the moving object in DEST_PLACE; -1 for a new purchase
+    int kind;
+    bool pinned, grid;
+    int flipped;
+    Cell pin;
+} DestinationEditor;
+
+static inline Vector2 carried_meal(Vector2 pointer, bool left)
+{
+    bool flip = pointer.x > VIEW_W-110 || (left && pointer.x > 110);
+    return (Vector2){pointer.x + (flip ? -59 : 59), pointer.y-39};
+}
+
+typedef struct {
+    Town town;
+    FirstDay day;
+    Mode mode;
+    Station station;
+    int slot, production_index, construction_lot;
+    int full_slot, full_food;
+    Panel full_return;
+    bool fast, leave, launch, new_game, erase_save;
+    unsigned arrivals; // bit per resident awaiting a saved move-in cinematic
+    int pending_talk;
+    int replay; // selected film + 1, consumed by the platform loop
+    unsigned films_available;
+    Panel films_return;
+    Panel lab_return;
+    int move_page, build_page, quest_page;
+    int worker, party_ticks, decor_index, sky_ticks;
+    int local_date; // YYYYMMDD, or 0 when the system calendar is unavailable.
+    int class_kind, class_guests;
+    unsigned long long lesson_start;
+    unsigned lesson_seed;
+    bool spar_preview;
+    bool movie_preview;
+    Panel work_return;
+    int spar_ticks;
+    bool poster_flipped;
+    Encounters encounters;
+    int police_grin, police_cooldown;
+    bool police_near;
+    int fisher; // initiating resident for the current fishing panel
+    int field_jelly; // One-based wild swimmer, or zero for the general fishing menu.
+    unsigned long long field_tap;
+    unsigned long long field_launch[TRIP_COUNT], field_kick[TRIP_COUNT];
+    unsigned long long field_return[FIELD_SWIMMERS]; // Live tick when a new bell can drift in.
+    Vector2 field_aim, field_spot[TRIP_COUNT]; // Preferred clearing, in meadow grid units.
+    DestinationEditor destination;
+    int tiki_guest;
+    unsigned long long tiki_start, canoe_launch;
+    SaveSlot saves[SAVE_COUNT];
+    int town_slot;
+    char new_name[NAME_SIZE];
+    Mode next_mode;
+    Meal meals[RESIDENT_COUNT];
+    int celebration_left[RESIDENT_COUNT];
+    int clarinet_left, parade_ticks, lift_ticks, drum_ticks;
+    unsigned long long bot_start[BOT_BLUE-BOT_RED+1];
+    Mood moods[RESIDENT_COUNT];
+    JellySchool jellies;
+    Cell neighbors[RESIDENT_COUNT];
+    Walker walkers[RESIDENT_COUNT];
+    CoinDash coin;
+    GaryState gary;
+    int companion; // Selected leash outing.
+    float jelly_side; // Smoothly swing the tethered jellyfish through turns.
+    bool jelly_tethered;
+    int jelly_release;
+    Vector2 jelly_departure;
+    Gait gait[RESIDENT_COUNT];
+    unsigned walk_seed;
+    unsigned lagoon_seed;
+    int lagoon_delay; // Live walking ticks at home before another outing.
+    int lagoon_walker; // One-based casual candidate, still available for assignments.
+    int beach_blocked; // Time the assigned crew spent waiting for a route.
+    int drag_food, focus_who, find_index, tray_scroll;
+    float focus_left, find_left;
+    bool focus_hint, activity_open;
+    Rectangle activity_box; // Screen-space hit area, pinned until this selection ends.
+    Pickups pickups;
+    Payout level_bonus;
+    unsigned level_slots; // Newly available station cards in the current banner.
+    int level_ticks;
+    int discovery, discovery_ticks;
+    int book_product, sale_food, sale_quantity, sale_stock;
+    int pantry_page, book_page, book_depth, book_history[FOOD_COUNT];
+    bool selling;
+    int talk_scene, talk_index;
+    Panel talk_return;
+    int speech;
+    int parcel; // Selected sector on the land map, or -1.
+    Cell clear_cell;
+    int clear_part;
+    Kind clear_kind;
+    bool locate_scenery;
+    SimClock clock;
+    TownCamera camera;
+    Panel panel;
+    Panel sound_return;
+    AudioSettings sound;
+    AudioCue cue;
+    Tool tool;
+    int tab, selected, moving, hovered; // -1 means no object.
+    Object preview;
+    int preview_flipped; // Quarter turns; plain props alternate between 0 and 1.
+    Cell hover_cell;
+    bool pinned, erasing, grid, bubbles, over_world;
+    Vector2 pointer;
+    Action pressed_action;
+    bool pressed, panning, painting, batch_shift;
+    Vector2 press_at, last_pointer;
+    Cell last_cell;
+    union {
+        Town history[16]; // Sandbox transactions
+        unsigned char road_history[16][ROAD_BYTES]; // Story strokes must never roll back the economy
+    };
+    int history_count;
+    bool dirty, quit;
+    char message[128];
+    float message_time;
+} Game;
+
+// The recording starts at the same cue on each entry. Production speed
+// never changes elapsed audio time or the beat of the singers' animation.
+enum { TIKI_LOOP_SECONDS = 96 };
+static inline float tiki_seconds(const Game *g)
+{
+    unsigned long long ticks = g->clock.ticks-g->tiki_start;
+    return (float)((ticks % (TIKI_LOOP_SECONDS*SIM_HZ)+g->clock.remainder)/SIM_HZ);
+}
+
+// Walking and the stationary portion of each original RobotMinion routine
+// share the same active clock. Production speed only shortens the assignment.
+static inline int bot_performance_frame(const Game *g, int who)
+{
+    if (!is_bot(who) || g->day.work[who].phase != WORK_OUTSIDE) return -1;
+    int pose = who == BOT_RED ? 240 : who == BOT_GREEN ? 60 : 90;
+    unsigned long long elapsed = g->clock.ticks - g->bot_start[who-BOT_RED];
+    int frame = (int)(elapsed % (3*SIM_HZ+pose)) - 3*SIM_HZ;
+    return frame < 0 ? -1 : frame;
+}
+
+enum { MAP_SIDE = TOWN_SIZE / DAY_EDGE, MAP_PARCELS = MAP_SIDE * MAP_SIDE };
+static inline int construction_site(const Game *g, int kind)
+{
+    if (g->mode == STORY)
+        for (int lot = 0; lot < LOT_COUNT; ++lot)
+            if (g->day.construction[lot] && lot_kinds[lot] == kind) return lot;
+    return -1;
+}
+static inline Cell parcel_origin(int id)
+{
+    return (Cell){(id % MAP_SIDE) * DAY_EDGE, (id / MAP_SIDE) * DAY_EDGE};
+}
+
+// All screen positions below are in design units. Use the same layout for hits and drawing.
+Action menus(const Game *game, const Art *art, bool draw);
+bool film_unlocked(const FirstDay *day, int movie);
+LevelProgress level_progress(const FirstDay *day);
+void level_feedback(Game *g, LevelProgress before);
+void tray_scroll_by(Game *g, int rows);
+void tray_reveal(Game *g, int food);
+void pin_activity_popup(Game *game);
+int available_slot(const Game *game);
+void pickup_begin(Game *g, int food, int coins, int xp);
+void pickup_reward(Game *g, Vector2 origin, Payout paid);
+void draw_meal(const Game *g, const Art *art, int who, Rectangle body);
+void draw_celebration(const Game *g, const Art *art, int who, Rectangle body, Color tint);
+Vector2 sponge_hand(const Game *g, const Art *art, Rectangle body);
+void animate_steps(Game *g, int ticks);
+void rig_mood(const Game *g, int who, const RigData *rig, RigMatrix *pose);
+void pose_actors(const Game *g, const Art *art);
+void draw_actor(const Art *art, int slot, Rectangle box, bool left, Color tint);
+void draw_actor_layer(const Art *art, int slot, Rectangle box, bool left, Color tint);
+Vector2 actor_anchor(const Art *art, int who, Rectangle box, bool left);
+Rectangle gary_box(const Game *g);
+Vector2 gary_anchor(const Art *art, Rectangle box, bool left);
+void draw_gary(const Art *art, Rectangle box, bool left, Color tint);
+void draw_gary_layer(const Art *art, Rectangle box, bool left, Color tint);
+void gary_reset(Game *g);
+void gary_join_walk(Game *g);
+void gary_step(Game *g);
+bool gary_search_start(Game *g);
+void gary_layout_changed(Game *g);
+bool gary_wait(const Game *g);
+void gary_greet(Game *g);
+void companion_step(Game *g, int ticks);
+void draw_companion(const Game *g, const Art *art, Rectangle body);
+void draw_released_jelly(const Game *g);
+void draw_sparring(const Game *g, const Art *art);
+void draw_routine(const Game *g, const Art *art, int who, Rectangle box, Color tint);
+void draw_school_trip(const Game *g,const Art *art);
+typedef struct {
+    float time, steer, jolt, puff; // seconds, signed steering and recoil, 0..1 inflation
+    float a, b, da, db; // position and unit heading on the course
+    float impact; // seconds after contact, or -1
+} LessonPose;
+LessonPose lesson_pose(const Game *g);
+void draw_seated(const Art *art, int slot, Vector2 seat, float scale, bool left, bool mask);
+void draw_course(const Game *g, Object o, int size, int flipped, bool preview);
+Vector2 school_base(const Game *g, Object o, int size, int flipped);
+int campus_size(const Game *g, Object o, int flipped);
+void lesson_preview(const Game *g,const Art *art,Rectangle box);
+void routine_preview(const Game *g, const Art *art, int who, Rectangle box);
+Vector2 spar_center(const Game *g);
+void draw_karate_preview(const Game *g, const Art *art, bool pair);
+void draw_clarinet(const Game *g, const Art *art, Rectangle box, Color tint, bool preview);
+float rock_lift(const Game *g);
+void draw_lift(const Game *g, const Art *art, Rectangle box, Color tint, bool preview);
+static inline float meal_frame(const Game *g, int who)
+{
+    return MEAL_TICKS - g->meals[who].left + (float)g->clock.remainder;
+}
+static inline float celebration_frame(const Game *g, int who)
+{
+    return CELEBRATION_TICKS - g->celebration_left[who] + (float)g->clock.remainder;
+}
+// Six mallet contacts in the 56-frame WalkDrum clip.
+extern const int drum_contact_ticks[6];
+static inline bool enjoying_meal(const Game *g, int who)
+{
+    return g->meals[who].left > 0 || g->celebration_left[who] > 0;
+}
+Rectangle resident_box(const Game *g, int who);
+Rectangle object_box(const Game *g, const Art *art, Object object, int flipped);
+const Image *object_mask(const Game *g, const Art *art, Object object, int facing);
+Vector2 building_door(Object house, int facing);
+void walk_reset(Game *g);
+void walk_layout_changed(Game *g, int changed_kind);
+void walk_step(Game *g, int ticks);
+bool coin_start(Game *g, unsigned seed);
+bool rivalry_start(Game *g);
+bool walk_can_retreat(const Game *g);
+bool walk_retreat(Game *g);
+void draw_coin(const Game *g, const Art *art);
+Vector2 fishing_target(const Game *g, int trip);
+void mood_step(Game *g, int ticks);
+void jelly_step(Game *g, int ticks);
+void encounter_step(Game *g, int ticks);
+void encounter_greet(Game *g, int who);
+bool encounter_holds(const Game *g, int who);
+bool encounter_annoyed(const Game *g, int who);
+bool encounter_napping(const Game *g, int who);
+bool encounter_left(const Game *g, int who);
+bool net_mishap(const Game *g);
+static inline float mishap_frame(const Game *g)
+{
+    return COMPLAINT_TICKS_LIVE-g->encounters.left+(float)g->clock.remainder;
+}
+void bubble_invite(Game *g);
+bool bubble_rider(const Game *g, int who);
+Rectangle bubble_lift(const Game *g, int who, Rectangle ground);
+bool bubble_left(const Game *g);
+void draw_giant_bubble(const Game *g, const Art *art);
+bool street_reaction(const Game *g, int who);
+void draw_encounters(const Game *g, const Art *art);
+static inline bool resident_available(const Game *g, int who)
+{
+    return day_present(&g->day,who) && !day_away(&g->day,who) && !g->walkers[who].sign_wait &&
+           g->day.visits[who] <= 0 &&
+           g->walkers[who].phase != ENTER_HOUSE && g->walkers[who].phase != EXIT_HOUSE;
+}
+static inline bool lagoon_tray(const Game *g)
+{
+    return g->panel == DESTINATION_PANEL && g->destination.map == LAGOON &&
+           g->destination.mode == DEST_BROWSE && !g->destination.grid;
+}
+static inline bool meal_target(const Game *g, int who)
+{
+    if (g->panel == NO_PANEL) return resident_available(g,who);
+    return lagoon_tray(g) && g->day.lagoon.phase == LAGOON_STROLL && lagoon_busy(&g->day,who);
+}
+static inline int shore_reaction(const Game *g)
+{
+    if (g->day.lagoon.phase != LAGOON_STROLL) return 0;
+    int who = g->day.lagoon.visitor;
+    Meal m = g->meals[who];
+    if (who == SQUIDWARD) return m.left ? m.left+CLARINET_TICKS : g->clarinet_left;
+    return m.left + (m.celebrate ? CELEBRATION_TICKS : g->celebration_left[who]);
+}
+// A wish may be on a narrow street behind a tall house. Lift the actual
+// recipient into the interaction layer for both drawing and drop tests.
+static inline bool resident_foreground(const Game *g, int who)
+{
+    int trip = day_trip(&g->day,who);
+    return (g->drag_food >= 0 && day_hungry(&g->day,who)) ||
+            (who == PATRICK && g->day.builder > 0) ||
+           (g->focus_left > 0 && g->focus_who == who) ||
+            (trip >= 0 && g->day.trips[trip].ticks > 0) ||
+            (who == PATRICK && g->day.work[who].phase == WORK_OUTSIDE) ||
+            ((who == SANDY || who == SPONGEBOB) && g->day.work[SANDY].phase == WORK_SPAR) ||
+             (who == SQUIDWARD && g->clarinet_left > 0) ||
+             (who == SQUIDWARD && g->encounters.retreat) ||
+            encounter_holds(g,who) || enjoying_meal(g,who);
+}
+static inline PlaceResult preview_result(const Game *g)
+{
+    return g->mode == STORY ? day_check_facing(&g->day,&g->town,g->preview,g->moving,g->preview_flipped) :
+           town_check_facing(&g->town,footprints,g->preview,g->moving,g->preview_flipped);
+}
+static inline bool town_land(const Game *g, Cell c)
+{
+    return g->mode == STORY ? day_owned(&g->day, c) : town_inside(c);
+}
+void game_init(Game *game);
+void editor_update(Game *game, const Art *art, float dt);
+void editor_cancel_pointer(Game *game);
+void editor_message(Game *game, const char *text);
+
+void draw_landscape(const Game *game, const Art *art);
+void draw_destination_land(const Game *g, const Art *art, int map, TownCamera camera);
+float lagoon_position(const Game *g, bool *left, float *stride);
+static inline bool meal_left(const Game *g, int who)
+{
+    bool left = g->walkers[who].left;
+    if (lagoon_busy(&g->day,who)) lagoon_position(g,&left,NULL);
+    return left;
+}
+// Distance in live ticks from the sign, positive on the town side. The
+// street gets one last step, then the beach takes over at the same instant.
+enum { SIGN_STEP = SIM_HZ, SHORE_STEPS = LAGOON_TRAVEL-SIGN_STEP };
+static inline float lagoon_gate(const Game *g, int who)
+{
+    const LagoonTrip *trip = &g->day.lagoon;
+    if (trip->visitor == who) {
+        float left = trip->ticks-g->clock.remainder;
+        if (trip->phase == LAGOON_ARRIVING) return left-SHORE_STEPS;
+        if (trip->phase == LAGOON_RETURN) return SIGN_STEP-left;
+    }
+    if (beach_busy(&g->day,who)) {
+        int wait = g->walkers[who].sign_wait;
+        if (g->day.beach.travel == BEACH_APPROACH && wait)
+            return SIGN_STEP-wait-g->clock.remainder;
+        if (g->day.beach.travel > 0)
+            return g->day.beach.travel-g->clock.remainder-(BEACH_TRAVEL-SIGN_STEP)-wait;
+    }
+    return -SHORE_STEPS;
+}
+float ticki_channel(float x);
+Cell destination_preview(const Game *g);
+const char *tiki_visit_blocker(const Game *g);
+void draw_scenery(const Game *game, const Art *art);
+void draw_town(const Game *game, const Art *art);
+void unload_outline(void);
+int pick_object(const Game *game, const Art *art, Vector2 point);
+int run_game(void);
+
+#endif

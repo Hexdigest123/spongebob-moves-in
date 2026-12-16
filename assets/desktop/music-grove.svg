@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     width="1152" height="576" viewBox="-288 -144 576 288">
+  <defs>
+    <path id="petal" fill="#e17041" d="M0-51Q-59-75 0-124Q59-75 0-51Z"/>
+    <path id="ray" d="M-11-151L0-176L11-151L0-162Z" fill="#ffef98"/>
+    <g id="quarter">
+      <use xlink:href="#petal"/><use xlink:href="#petal" transform="rotate(45)"/>
+      <use xlink:href="#ray"/><use xlink:href="#ray" transform="rotate(15)"/>
+      <use xlink:href="#ray" transform="rotate(30)"/><use xlink:href="#ray" transform="rotate(45)"/>
+      <use xlink:href="#ray" transform="rotate(60)"/><use xlink:href="#ray" transform="rotate(75)"/>
+    </g>
+    <radialGradient id="sand">
+      <stop stop-color="#ffeebc"/><stop offset=".76" stop-color="#f8c46f"/>
+      <stop offset="1" stop-color="#f5a550" stop-opacity="0"/>
+    </radialGradient>
+    <g id="fringe" stroke="#975230" stroke-width="1.8" stroke-linejoin="round">
+      <path d="M-40 1Q-12 10 41 2L38 8Q0 21-40 7Z" fill="#cb6231"/>
+      <path d="M-42-5Q-4 3 42-4L38 5Q-3 15-42 5Z" fill="#ffe17f"/>
+      <path d="M-39-1L-32 5L-24 0L-16 7L-8 2L0 8L10 2L18 6L25 1L32 5L39 0" fill="none" stroke="#b94a38" stroke-width="2.8"/>
+    </g>
+    <g id="half">
+      <use xlink:href="#fringe" transform="translate(43 85) rotate(-5)"/>
+      <use xlink:href="#fringe" transform="translate(126 70) rotate(-14)"/>
+      <use xlink:href="#fringe" transform="translate(197 42) rotate(-29) scale(.8 1)"/>
+      <use xlink:href="#fringe" transform="translate(228 2) rotate(-76) scale(.59 1)"/>
+      <use xlink:href="#fringe" transform="translate(207 -46) rotate(-141) scale(.85 1)"/>
+      <use xlink:href="#fringe" transform="translate(138 -78) rotate(-163)"/>
+      <use xlink:href="#fringe" transform="translate(46 -94) rotate(-174) scale(1.16 1)"/>
+    </g>
+  </defs>
+  <ellipse rx="273" ry="129" cy="-6" fill="url(#sand)"/>
+  <ellipse rx="233" ry="96" cy="-6" fill="#f3b35e" stroke="#bc743f" stroke-width="3"/>
+  <ellipse rx="224" ry="90" cy="-6" fill="#ffe9a1" stroke="#ffefba" stroke-width="3"/>
+  <g transform="translate(0 -5) scale(1.18 .47)" opacity=".6">
+    <circle r="175" stroke="#f7ad5c" stroke-width="23" fill="none"/>
+    <circle r="152" stroke="#cf754b" stroke-width="3" fill="none"/>
+    <circle r="133" stroke="#ffd060" stroke-width="5" fill="none"/>
+    <use xlink:href="#quarter"/><use xlink:href="#quarter" transform="rotate(90)"/>
+    <use xlink:href="#quarter" transform="rotate(180)"/><use xlink:href="#quarter" transform="rotate(270)"/>
+    <circle r="51" fill="#ffdf72" stroke="#f1a355" stroke-width="4"/>
+    <path d="M-37 14C-52-54 52-52 35 6C22 49-31 31-20-4C-14-24 20-21 13 3Q10 10 2 6" fill="none" stroke="#df8250" stroke-linecap="round" stroke-width="10"/>
+  </g>
+  <use xlink:href="#half"/><use xlink:href="#half" transform="scale(-1 1)"/>
+</svg>

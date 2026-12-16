@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="192" height="192" viewBox="0 0 128 128">
+  <!-- White die-cut rim, with the straw tip 21% right of center like the juices. -->
+  <defs>
+    <path id="cut" d="M32 44Q31 28 68 27L72 13L93 3L97 10L78 20L76 28Q95 29 96 44Q101 48 94 54L86 110C83 125 43 125 40 110L33 54Q26 51 32 44Z"/>
+  </defs>
+  <g stroke-linejoin="round" stroke-linecap="round">
+    <use href="#cut" fill="#ffffff" stroke="#fff" stroke-width="6"/>
+    <path fill="#fff4e3" stroke="#9c2424" stroke-width="2.3" d="M64 37L71 13L93 3L97 10L78 20L73 39Z"/>
+    <path fill="#ff5152" d="M68 26L70 20L78 22L76 28Z M75 12L81 9L86 16L80 19Z M88 6L93 4L96 10L92 12Z"/>
+    <path fill="#91d928" stroke="#2b5324" stroke-width="2.6" d="M33 49L40 110C42 124 83 124 86 110L94 49Z"/>
+    <path fill="#43a231" d="M35 54L44 55L50 115L42 110Z M84 53L92 52L85 109L77 115Z"/>
+    <path fill="#cdf447" d="M46 54L55 55L58 115L51 114Z"/>
+    <path fill="#13694e" stroke="#244924" stroke-width="1.8" d="M39 99Q62 111 87 99L86 109Q68 123 40 109Z"/>
+    <path fill="#e3fd9a" stroke="#366631" stroke-width="2.2" d="M32 45C34 21 93 21 96 45Q65 63 32 45Z"/>
+    <path fill="#97d72c" d="M34 44Q42 35 50 38Q56 30 66 36Q79 28 94 44Q82 51 66 51T34 44"/>
+    <path fill="#ffcd3f" stroke="#98491e" stroke-width="2.2" d="M32 43Q63 56 96 43C107 63 24 63 32 43Z"/>
+    <path fill="#fff688" d="M35 46Q61 56 91 47Q64 60 35 46Z"/>
+    <ellipse cx="64" cy="80" rx="19" ry="20" fill="#ffcb44" stroke="#915427" stroke-width="1.8"/>
+    <ellipse cx="64" cy="80" rx="16" ry="17" fill="#116746"/>
+    <path fill="#bcf34e" d="M65 94Q44 82 53 73Q62 76 65 94Q55 74 68 65Q71 77 65 94Q69 78 78 76Q77 90 65 94Z"/>
+    <path d="M42 37Q48 32 56 32" stroke="#fff" fill="none" stroke-width="3"/>
+  </g>
+</svg>

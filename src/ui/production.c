@@ -1,0 +1,568 @@
+#include "ui/widgets.h"
+#include "core/level.h"
+
+#include <math.h>
+#include <stdio.h>
+
+static const char *const verbs[STATION_COUNT] = {
+    "Plant", "Cook", "Bake", "Make", "Buy", "Press", [CHUM_MILL]="Grind", [CHUM_GRILL]="Grill",
+    [SHAKE_BAR]="Blend"
+};
+
+static void label(const Ui *ui, const char *text, float x, float y, float width, float size, Color ink)
+{
+    Font font = ui_font(&ui->art->title);
+    size = ui_fit(font, text, size, width);
+    Vector2 m = ui_measure(font, text, size);
+    DrawTextEx(font, text, (Vector2){roundf(x - m.x / 2), roundf(y - m.y / 2)}, size, size * 0.02f, ink);
+}
+
+static void timer(const Ui *ui, float x, float y, int ticks)
+{
+    ui_image(ui, ui->art->ui[UI_TIMER], (Rectangle){x - 54, y - 18, 36, 36}, WHITE, false);
+    label(ui, ui_countdown(ticks), x + 20, y, 72, 30, UI_SEA);
+}
+
+static void compact_job(Ui *ui, int slot, Rectangle r, bool next)
+{
+    Job job = ui->game->day.kitchen.jobs[slot];
+    bool ready = job.food >= 0 && !job.ticks;
+    bool full = ready && !day_batch_fits(&ui->game->day,job.food);
+    if (ready)
+        ui_bar_button(ui, full ? UI_PLANK : UI_GREEN, r, "",
+                      (Action){ui->game->batch_shift ? ACT_COLLECT_ALL : ACT_COLLECT, slot}, true);
+    if (!ui->draw) return;
+
+    float x = r.x + r.width / 2, y = r.y + r.height / 2;
+    if (!ready) {
+        DrawRectangleRounded(r, .3f, 8, job.food < 0 ? UI_SEA : UI_CREAM);
+        DrawRectangleRoundedLinesEx(r, .3f, 8, 3, next ? UI_AQUA : UI_INK);
+    }
+    if (job.food < 0) {
+        label(ui, next ? "Next" : "Empty", x, y, r.width - 16, 25, next ? UI_AQUA : UI_CREAM);
+        return;
+    }
+    // Stack the seventh-slot layout so six grill recipes still fit below it.
+    bool stacked = r.width < 140;
+    Rectangle icon = stacked ? (Rectangle){x - 18, y - 34, 36, 36}
+                             : (Rectangle){x - 64, y - 22, 44, 44};
+    ui_image(ui, ui->art->food[job.food], icon, WHITE, true);
+    if (ready) {
+        ui_text(ui, ui_font(&ui->art->title), full ? "Full" : ui->game->batch_shift ? "Take all" : "Collect",
+                stacked ? (Vector2){x, y + 17} : (Vector2){x + 22, y - 1}, 22, full ? UI_HONEY : UI_CREAM);
+    } else {
+        int eta = day_production_eta(&ui->game->day,job.food,job.ticks,ui->game->fast);
+        float cx = stacked ? x : x + 23;
+        label(ui, ui_countdown(eta), cx, stacked ? y + 15 : y - 6, 74, stacked ? 24 : 28, UI_SEA);
+        Rectangle track = {cx - 36, stacked ? y + 30 : y + 11, 72, stacked ? 5 : 7};
+        DrawRectangleRounded(track, 1, 6, UI_SEA);
+        track.width *= 1 - (float)job.ticks / day_recipe_ticks(&ui->game->day, job.food);
+        if (track.width > 0) DrawRectangleRounded(track, 1, 6, UI_KELP);
+    }
+}
+
+static void job_card(Ui *ui, int slot, Rectangle r, bool next)
+{
+    const Job *job = &ui->game->day.kitchen.jobs[slot];
+    float x = r.x + r.width / 2;
+    if (ui->draw) {
+        DrawRectangleRounded(r, 0.3f, 8, job->food < 0 ? UI_SEA : UI_CREAM);
+        DrawRectangleRoundedLinesEx(r, 0.3f, 8, 3, next ? UI_AQUA : UI_INK);
+        if (job->food < 0) {
+            label(ui, next ? "Empty - next" : "Empty", x, 202, r.width - 24, 30, next ? UI_AQUA : UI_CREAM);
+            return;
+        }
+        ui_image(ui, ui->art->food[job->food], (Rectangle){x - 138, 166, 72, 72}, WHITE, true);
+        if (job->ticks > 0) {
+            label(ui, recipes[job->food].name, x + 34, 184, r.width - 100, 26, UI_BARK);
+            timer(ui, x + 34, 218, day_production_eta(&ui->game->day,job->food,job->ticks,ui->game->fast));
+        }
+    }
+    if (job->food >= 0 && job->ticks == 0) {
+        bool batch = ui->game->batch_shift;
+        bool full = !day_batch_fits(&ui->game->day,job->food);
+        Action collect = {batch ? ACT_COLLECT_ALL : ACT_COLLECT, slot};
+        if (batch && ui_hover(ui, r)) ui->act = collect;
+        ui_bar_button(ui, full ? UI_PLANK : UI_GREEN, (Rectangle){x - 50, 172, 176, 60},
+                      full ? "Pantry full" : batch ? "Collect all" : "Collect", collect, true);
+    }
+}
+
+static void jobs(Ui *ui, int free_slot, int count, bool single_plot)
+{
+    const Game *g = ui->game;
+    bool two_rows = count > 7;
+    int columns = two_rows ? (count + 1) / 2 : count;
+    float step = 936.0f / columns;
+    float height = two_rows ? 56 : 80;
+    int used = 0;
+    for (int i = 0; i < count; ++i) {
+        int slot = single_plot ? g->slot : job_slot(g->station, i);
+        if (g->day.kitchen.jobs[slot].food >= 0) ++used;
+        Rectangle r = {236 + (i % columns) * step, 162 + (i / columns) * (height + 12),
+                       step - 12, height};
+        if (count > 3) compact_job(ui, slot, r, slot == free_slot);
+        else job_card(ui, slot, r, count > 1 && slot == free_slot);
+    }
+    if (ui->draw) {
+        char text[24];
+        snprintf(text, sizeof text, "%d / %d", used, count);
+        float y = two_rows ? 224 : 202;
+        ui_text(ui, ui_font(&ui->art->title), "Jobs", (Vector2){174, y - 19}, 30, UI_CREAM);
+        ui_text(ui, ui_font(&ui->art->title), text, (Vector2){174, y + 17}, 30, UI_HONEY);
+    }
+}
+
+typedef struct {
+    float name_y, name_size, stock_y, stock_size;
+    float icon_size, icon_bottom, cost_y, cost_size;
+    float hint_y, hint_size, button_y, button_height;
+} RowLayout;
+
+static RowLayout row_layout(float height)
+{
+    if (height < 60) // Six grill recipes
+        return (RowLayout){-11,24,12,19, 25,3,13,18, -15,18,-5,29};
+    if (height < 80)
+        return (RowLayout){-13,27,14,22, 34,7,18,21, -19,21,-7,37};
+    return (RowLayout){-17,32,18,26, 48,7,24,26, -26,25,-11,50};
+}
+
+/* Each cost gets a column, including coins. Keep the six-part burger on one line. */
+static const char *costs(const Ui *ui, int food, float y, RowLayout layout)
+{
+    const FirstDay *d = &ui->game->day;
+    const Kitchen *k = &d->kitchen;
+    const Recipe *recipe = &recipes[food];
+    int jelly = recipe_jelly(food);
+    int count = (recipe->price > 0) + (jelly > 0);
+    for (int i = 0; i < FOOD_COUNT; ++i)
+        if (recipe->needs[i] > 0) ++count;
+    if (!count) {
+        label(ui, "Free", 756, y, 180, 30, UI_CREAM);
+        return NULL;
+    }
+    const char *missing = NULL;
+    bool inline_cost = recipe->station == FARM || (recipe->station == JUICER && layout.icon_size < 40);
+    float step = fminf(inline_cost ? 134 : 92, 408.0f / count);
+    float x = 756 - (count - 1) * step / 2;
+    for (int i = -1; i <= FOOD_COUNT; ++i) {
+        bool jar = i == FOOD_COUNT;
+        int need = jar ? jelly : i < 0 ? recipe->price : recipe->needs[i];
+        if (need <= 0) continue;
+        int have = jar ? d->jelly : i < 0 ? k->coins : k->stock[i];
+        Texture2D icon = jar ? ui->art->ui[UI_JELLY] : i < 0 ? ui->art->ui[UI_COINS] : ui->art->food[i];
+        char text[32];
+        snprintf(text, sizeof text, "%d/%d", have, need);
+        float size = layout.icon_size;
+        float width = count == 1 ? 156 : 76;
+        if (inline_cost) width = fminf(width,ui_measure(ui_font(&ui->art->title),text,25).x);
+        Rectangle box = inline_cost ? (Rectangle){x-width/2-19,y-21,42,42} :
+                                      (Rectangle){x-size/2,y-size+layout.icon_bottom,size,size};
+        ui_image(ui,icon,box,WHITE,true);
+        label(ui, text, inline_cost ? x+26 : x, inline_cost ? y : y+layout.cost_y, inline_cost ? width : step-4,
+              inline_cost ? 25 : layout.cost_size,
+              have < need ? UI_CORAL : UI_KELP);
+        if (have < need && !missing) {
+            if (i == APPLE)
+                missing = day_trees(d,APPLE_TREE) ? "Pick or buy apples" : "Buy at Barg'N-Mart";
+            else if (i == FOOD_ORANGE)
+                missing = day_trees(d,ORANGE_TREE) ? "Pick or buy oranges" : "Buy at Barg'N-Mart";
+            else if (orchard_only(i))
+                missing = i == LEMON ? "Harvest lemons" : "Harvest limes";
+            else if (i == FOOD_KELP)
+                missing = "Harvest kelp";
+            else if (!jar && i >= 0 && recipe_drink(i))
+                missing = TextFormat("Make %s",recipes[i].name);
+            else
+                missing = TextFormat("Need %s", jar ? "jelly" : i < 0 ? "coins" : recipes[i].name);
+        }
+        x += step;
+    }
+    return missing;
+}
+
+static void recipe_row(Ui *ui, int food, int slot, float y, float height)
+{
+    const FirstDay *d = &ui->game->day;
+    const Recipe *recipe = &recipes[food];
+    bool enabled = slot >= 0 && day_can_start(d, slot, food);
+    bool batch = ui->game->batch_shift;
+    Action start = {batch ? ACT_START_ALL : ACT_START_JOB, food};
+    RowLayout layout = row_layout(height);
+    bool blend_row = recipe->station == JUICER && height < 80 && enabled && day_batch_fits(d,food);
+    if (blend_row) {
+        layout.button_y = -22;
+        layout.button_height = 44;
+    }
+    Rectangle row = {116, y - height / 2, 1048, height};
+    bool hot = batch && enabled && ui_hover(ui, row);
+    if (hot) ui->act = start;
+    if (ui->draw) {
+        DrawRectangleRounded(row, 0.26f, 8, UI_PARCH);
+        DrawRectangleRoundedLinesEx(row, 0.26f, 8, 3, hot ? UI_AQUA : UI_TEAK);
+        Rectangle stage = {122, row.y + 5, 96, height - 10};
+        DrawRectangleRounded(stage, 0.25f, 8, (Color){184, 232, 236, 255});
+        ui_image(ui, ui->art->food[food], stage, WHITE, true);
+        label(ui, recipe->name, 320, y + layout.name_y, 194, layout.name_size, UI_SEA);
+        char text[64];
+        bool fits = day_batch_fits(d,food);
+        snprintf(text, sizeof text, "Stock: %d / %d", d->kitchen.stock[food],day_stock_limit(d,food));
+        label(ui, text, 320, y + layout.stock_y, 190, layout.stock_size,
+              fits ? UI_BARK : (Color){162,43,24,255});
+        timer(ui, 482, y, day_production_eta(d,food,day_recipe_ticks(d,food),ui->game->fast));
+        DrawRectangleRounded((Rectangle){548, row.y + 3, 416, height - 6}, 0.22f, 8, UI_SEA);
+        const char *missing = costs(ui, food, y, layout);
+        if (slot < 0)
+            snprintf(text, sizeof text, "No free slot");
+        else if (missing)
+            snprintf(text, sizeof text, "%s", missing);
+        else if (!fits)
+            snprintf(text, sizeof text, "Needs room for %d",recipe->yield);
+        else
+            snprintf(text, sizeof text, recipe->station == FRUIT ? "Get %d" : "Makes %d", recipe->yield);
+        if (!blend_row)
+            label(ui, text, 1064, y + layout.hint_y, 184, layout.hint_size,
+                  enabled && fits ? UI_SEA : (Color){162, 43, 24, 255});
+    }
+    Rectangle button = {976, y + layout.button_y, 176, layout.button_height};
+    const char *verb = food == ORANGE_NUT || food == CITRUS_SLURVEY ? "Blend" : verbs[recipe->station];
+    const char *action = batch ? "Fill slots" : blend_row ? TextFormat("%s %d",verb,recipe->yield) : verb;
+    ui_bar_button(ui, UI_GREEN, button, action, start, enabled);
+}
+
+static const char *home_hint(const FirstDay *day)
+{
+    if (day_slots(day,HOME_KITCHEN) == HOME_COUNT)
+        return day->jelly_toast_made ? "All slots open. Get jelly from fishing or a trap in the Fields."
+                                     : "Collect Jellied Toast to unlock the Jelly Patty.";
+    if (!day->jelly_toast_made)
+        return "Collect your first Jellied Toast to unlock another slot and the Jelly Patty.";
+    bool neighbor = day_population(day) < RESIDENT_COUNT;
+    int left = HOME_WISHES - day->growth_orders;
+    if (left > 0)
+        return TextFormat("%sServe %d more %s for another slot.",
+                          neighbor ? "Each new neighbor adds a slot.  " : "",
+                          left, left == 1 ? "wish" : "wishes");
+    if (neighbor) return "Each new neighbor adds a kitchen slot.";
+    return "Bake Toast at the Bakery and catch jelly on a fishing trip.";
+}
+
+void full_panel(Ui *ui)
+{
+    const Game *g = ui->game;
+    const Kitchen *k = &g->day.kitchen;
+    int food = g->full_food, slot = g->full_slot;
+    if (food < 0 || food >= FOOD_COUNT || slot < 0 || slot >= JOB_COUNT) return;
+    int limit = day_stock_limit(&g->day,food), have = k->stock[food], quantity = recipes[food].yield;
+    bool ready = k->jobs[slot].food == food && !k->jobs[slot].ticks;
+    bool fits = day_batch_fits(&g->day,food);
+    // Completing a new home can expand production while this panel is open.
+    if (ready && fits) {
+        ui_panel(ui,(Rectangle){292,205,696,310});
+        if (ui->draw) {
+            ui_text(ui,ui->art->title,"Room available!",(Vector2){640,275},44,UI_HONEY);
+            ui_text(ui,ui->art->title,TextFormat("%s   %d / %d",recipes[food].name,have,limit),
+                    (Vector2){640,342},29,UI_CREAM);
+        }
+        ui_bar_button(ui,UI_BLUE,(Rectangle){366,397,234,64},"Wait",(Action){ACT_CLOSE,0},true);
+        ui_bar_button(ui,UI_GREEN,(Rectangle){612,397,302,64},"Collect",(Action){ACT_COLLECT,slot},true);
+        return;
+    }
+    ui_panel(ui,(Rectangle){262,110,756,552});
+    if (ui->draw) {
+        Font f = ui_font(&ui->art->title);
+        ui_text(ui,f,ready ? "Not enough room" : "Batch changed",(Vector2){640,164},46,UI_HONEY);
+        Rectangle card = {307,212,666,184};
+        DrawRectangleRounded(card,.17f,10,UI_PARCH);
+        DrawRectangleRoundedLinesEx(card,.17f,10,3,UI_TEAK);
+        ui_image(ui,ui->art->food[food],(Rectangle){338,230,152,145},WHITE,true);
+        label(ui,recipes[food].name,726,250,425,36,UI_SEA);
+        label(ui,TextFormat("In pantry: %d / %d",have,limit),726,305,425,30,UI_BARK);
+        label(ui,ready ? TextFormat("Ready: %d     Free up: %d",quantity,have-(limit-quantity))
+                         : "Check the slot again.",
+              726,351,425,26,(Color){162,43,24,255});
+        const char *hint = g->day.wishes[DAVE].served ? "Use or sell some stock, then collect this batch."
+                                                     : "Use some stock, then collect this batch.";
+        ui_text(ui,f,hint,(Vector2){640,443},ui_fit(f,hint,29,650),UI_CREAM);
+        ui_text(ui,f,"The batch stays ready until you collect or discard it.",
+                (Vector2){640,484},25,UI_CREAM);
+        ui_text(ui,f,"Discard frees this slot and leaves your pantry untouched.",
+                (Vector2){640,526},24,UI_HONEY);
+    }
+    // Both map bubbles and station pickups end above y=566. Keep the
+    // destructive target below them so a double-click can never discard.
+    ui_bar_button(ui,UI_BLUE,(Rectangle){298,573,206,62},"Wait",(Action){ACT_CLOSE,0},true);
+    ui_bar_button(ui,UI_BLUE,(Rectangle){510,573,205,62},"Pantry",(Action){ACT_PANTRY,0},true);
+    ui_bar_button(ui,UI_RED,(Rectangle){721,573,261,62},"Discard batch",(Action){ACT_DISCARD_BATCH,slot},ready);
+}
+
+void upgrade_panel(Ui *ui)
+{
+    const Game *g = ui->game;
+    if (g->production_index < 0 || g->production_index >= g->town.count) return;
+    int kind = g->station == FARM ? SEED_SHOP : g->town.objects[g->production_index].kind;
+    int tier = g->day.upgrades[g->station];
+    int cost = day_upgrade_cost(&g->day, g->station);
+    int balance = g->day.jelly;
+    bool maxed = tier == UPGRADE_LIMIT;
+    bool afford = cost > 0 && balance >= cost;
+
+    int boost = g->day.boost[g->station];
+    ui_panel(ui, (Rectangle){224, 36, 832, 650});
+    if (ui->draw) {
+        Font f = ui_font(&ui->art->title);
+        ui_image(ui, ui->art->objects[kind], (Rectangle){266, 54, 114, 88}, WHITE, true);
+        const char *name = catalog[kind].name;
+        ui_text(ui, f, name, (Vector2){550, 81}, ui_fit(f,name,43,325), UI_CREAM);
+        ui_text(ui, f, "Upgrades & boosts", (Vector2){550, 121}, 26, UI_HONEY);
+        DrawRectangleRounded((Rectangle){735, 66, 251, 70}, 1, 12, UI_SEA);
+        ui_image(ui, ui->art->ui[UI_JELLY], (Rectangle){735, 60, 78, 80}, WHITE, true);
+        label(ui, "Jelly balance", 885, 86, 158, 22, UI_AQUA);
+        label(ui, TextFormat("%d", balance), 885, 116, 154, 34, UI_CREAM);
+
+        Rectangle card = {264, 158, 752, 253};
+        DrawRectangleRounded(card, .12f, 8, UI_PARCH);
+        DrawRectangleRoundedLinesEx(card, .12f, 8, 3, UI_TEAK);
+        label(ui, "Permanent upgrades", 640, 189, 620, 34, UI_SEA);
+        for (int i = 1; i <= UPGRADE_LIMIT; ++i) {
+            bool next = i == tier + 1;
+            float x = 402 + (i - 1) * 238;
+            Rectangle step = {x - 111, 217, 222, 107};
+            DrawRectangleRounded(step, .24f, 8, next ? UI_SEA : UI_CREAM);
+            if (next) DrawRectangleRoundedLinesEx(step, .24f, 8, 3, UI_HONEY);
+            label(ui, TextFormat(next ? "Next: Tier %d" : "Tier %d", i), x, 238, 198, 23,
+                  next ? UI_AQUA : UI_TEAK);
+            label(ui, TextFormat("%d%% less time", i * 10), x, 270, 198, 29, next ? UI_CREAM : UI_SEA);
+            label(ui, i <= tier ? "Unlocked" : TextFormat("%d jelly", upgrade_price(i)),
+                  x, 302, 198, 24, next ? UI_HONEY : UI_TEAK);
+        }
+        const char *status = maxed ? "All tiers unlocked" :
+            afford ? TextFormat("Jelly after upgrade: %d", balance - cost) :
+                     TextFormat("Need %d more jelly", cost - balance);
+        label(ui, status, 460, 367, 320, 25, maxed || afford ? UI_TEAK : (Color){162, 43, 24, 255});
+        Rectangle quick = {264,427,752,165};
+        DrawRectangleRounded(quick,.16f,10,UI_SEA);
+        DrawRectangleRoundedLinesEx(quick,.16f,10,3,UI_AQUA);
+        label(ui, "Temporary boost: 2x production", 640,456,705,33,UI_HONEY);
+        label(ui, "Only active play counts. Town speed won't shorten the boost.",640,489,700,22,UI_CREAM);
+        if (boost) {
+            ui_image(ui,ui->art->ui[UI_TIMER],(Rectangle){460,516,55,55},WHITE,true);
+            label(ui,TextFormat("Boost active   %s left",ui_countdown(boost)),683,544,320,31,UI_KELP);
+        }
+        ui_text(ui,f,g->station == FARM ? "Applies to all plots, including crops already growing."
+                                         : "Applies to current and future batches at this building.",
+                (Vector2){640,628},24,UI_CREAM);
+    }
+    // Keep spending controls away from the recipe start buttons underneath.
+    ui_bar_button(ui, UI_GREEN, (Rectangle){628,335,327,65},
+                  maxed ? "Max tier" : TextFormat("Upgrade: %d jelly",cost),
+                  (Action){ACT_UPGRADE, g->station}, !maxed && afford);
+    if (!boost) {
+        for (int i = 0; i < 2; ++i) {
+            int minutes = i ? 10 : 5, price = boost_price(minutes);
+            ui_bar_button(ui,UI_BLUE,(Rectangle){318+329*i,510,315,66},
+                          TextFormat("%d min  /  %d jelly",minutes,price),
+                          (Action){i ? ACT_BOOST_10 : ACT_BOOST_5,g->station},balance >= price);
+        }
+    }
+    ui_icon_button(ui,UI_CANCEL,GLYPH_NONE,(Vector2){1026,52},74,NULL,(Action){ACT_CLOSE,0},true);
+}
+
+static void lab_button(Ui *ui)
+{
+    const Game *g = ui->game;
+    int ticks = g->day.lab_ticks;
+    const char *text = ticks < 0 ? "Lab reward ready!" : ticks > 0 ?
+        TextFormat("Karen's lab  %s",ui_countdown(g->fast ? (ticks+19)/20 : ticks)) : "Karen's lab";
+    ui_bar_button(ui,ticks < 0 ? UI_GREEN : UI_BLUE,(Rectangle){895,582,266,64},
+                  text,(Action){ACT_LAB_PANEL,0},true);
+}
+
+static void bucket_locked(Ui *ui)
+{
+    const Game *g = ui->game;
+    const FirstDay *d = &g->day;
+    bool placed = day_placed(d,CHUMINATOR_LOT);
+    int price = CHUMINATOR_PRICE;
+    bool afford = d->kitchen.coins >= price;
+    ui_panel(ui,(Rectangle){80,128,1120,556});
+    if (ui->draw) {
+        Font f = ui->art->title;
+        ui_plank(ui,(Rectangle){420,86,440,83});
+        ui_text(ui,f,"Chum Bucket",(Vector2){640,126},47,UI_CREAM);
+        Rectangle stage = {132,196,1016,348};
+        DrawRectangleRounded(stage,.12f,12,UI_SEA);
+        DrawRectangleRoundedLinesEx(stage,.12f,12,4,UI_BARK);
+        ui_image(ui,ui->art->objects[CHUMINATOR],(Rectangle){158,235,310,264},WHITE,true);
+        ui_image(ui,ui->art->people[PLANKTON],(Rectangle){401,377,119,134},WHITE,true);
+        ui_text(ui,f,"The grill needs chum!",(Vector2){812,265},40,UI_CREAM);
+        label(ui,"Grind Chum Chunks at the Chuminator.",812,330,566,30,UI_AQUA);
+        label(ui,"Turn them into patties and burgers here.",812,368,566,30,UI_CREAM);
+        int ticks = d->construction[CHUMINATOR_LOT];
+        const char *status = placed ? TextFormat("Chuminator opens in %s",ui_countdown(g->fast ? (ticks+19)/20 : ticks)) :
+                             TextFormat("Chuminator: %d coins   /   You have %d",price,d->kitchen.coins);
+        label(ui,status,812,453,544,28,UI_HONEY);
+    }
+    // Keep the site and lab targets separate, even as construction completes.
+    ui_bar_button(ui,placed ? UI_BLUE : UI_GREEN,(Rectangle){290,582,390,64},
+                  placed ? "Find Chuminator" : afford ? "Place Chuminator" :
+                  TextFormat("Need %d more coins",price-d->kitchen.coins),
+                  placed ? (Action){ACT_FIND,CHUMINATOR} : (Action){ACT_LOT,CHUMINATOR_LOT},
+                  placed || (afford && day_unlocked(d,CHUMINATOR_LOT)));
+    lab_button(ui);
+    ui_icon_button(ui,UI_CANCEL,GLYPH_NONE,(Vector2){1170,151},74,NULL,(Action){ACT_CLOSE,0},true);
+}
+
+static void market_shelf(Ui *ui)
+{
+    const FirstDay *day = &ui->game->day;
+    if (ui->draw) {
+        DrawRectangleRounded((Rectangle){116, 482, 1048, 46}, .55f, 8, UI_SEA);
+        label(ui, "Specials", 216, 505, 174, 34, UI_HONEY);
+        label(ui, "Straight to your pantry, one per click", 560, 505, 486, 24, UI_CREAM);
+        ui_image(ui, ui->art->ui[UI_TIMER], (Rectangle){852, 487, 36, 36}, WHITE, false);
+        label(ui, "Refresh in", 966, 505, 138, 25, UI_AQUA);
+        label(ui, ui_countdown(MARKET_TICKS - day->market.elapsed), 1090, 505, 106, 31, UI_CREAM);
+    }
+    for (int i = 0; i < MARKET_OFFERS; ++i) {
+        MarketOffer offer = day_market_offer(day, i);
+        if (offer.food < 0 || offer.food >= FOOD_COUNT) continue;
+        int have = day->kitchen.stock[offer.food], limit = day_stock_limit(day, offer.food);
+        bool afford = day->kitchen.coins >= offer.price;
+        const char *reason = offer.left <= 0 ? "Sold out" : have >= limit ? "Pantry full" :
+                             !afford ? "Need coins" : NULL;
+        float x = 116 + 354 * i;
+        if (ui->draw) {
+            Rectangle card = {x, 538, 340, 112};
+            DrawRectangleRounded(card, .2f, 8, UI_PARCH);
+            DrawRectangleRoundedLinesEx(card, .2f, 8, 3, UI_TEAK);
+            DrawCircleV((Vector2){x + 44, 574}, 31, UI_CREAM);
+            ui_image(ui, ui->art->food[offer.food], (Rectangle){x + 16, 546, 56, 56}, WHITE, true);
+            label(ui, recipes[offer.food].name, x + 152, 560, 148, 27, UI_SEA);
+            label(ui, TextFormat("%d left", offer.left), x + 152, 588, 148, 22, UI_TEAK);
+            DrawRectangleRounded((Rectangle){x + 234, 551, 96, 44}, 1, 8, UI_SEA);
+            ui_image(ui, ui->art->ui[UI_COINS], (Rectangle){x + 236, 553, 40, 40}, WHITE, false);
+            label(ui, TextFormat("%d", offer.price), x + 299, 573, 50, 27, afford ? UI_KELP : UI_CORAL);
+            label(ui, TextFormat("Stock: %d / %d", have, limit), x + 84, 624, 152, 22, UI_BARK);
+        }
+        // A refresh between press and release must invalidate the old price and item.
+        Action buy = {ACT_MARKET_BUY, day->market.round * MARKET_OFFERS + i};
+        ui_bar_button(ui, UI_GREEN, (Rectangle){x + 164, 601, 170, 45}, reason ? reason : "Buy 1",
+                      buy, !reason);
+    }
+}
+
+static void bucket_footer(Ui *ui)
+{
+    const FirstDay *d = &ui->game->day;
+    if (ui->draw) {
+        bool asking = d->wishes[PLANKTON].food == CHUM_BURGER && day_hungry(d,PLANKTON);
+        const char *hint = day_built(d,WORKSHOP_LOT) ? "Plankton and the Toasterbots can order Chum Burgers." :
+                           d->chum_served ? "See Build > Services for Plankton's Workshop goals." :
+                           !d->chum_made ? "Collect a Chum Burger for Plankton's next wish." :
+                           !d->kitchen.stock[CHUM_BURGER] ? "Keep a Chum Burger in stock for Plankton." :
+                           asking ? "Plankton wants his Chum Burger now!" :
+                           "Plankton will ask for a Chum Burger on his next eligible wish.";
+        DrawRectangleRounded((Rectangle){116,580,758,68},.4f,8,UI_SEA);
+        label(ui,"1 Chum Chunk from the Chuminator  >  Chum Patty + Bun  >  Chum Burger",
+              495,599,725,24,UI_HONEY);
+        label(ui,hint,495,629,725,22,d->chum_served ? UI_KELP : UI_CREAM);
+    }
+    lab_button(ui);
+}
+
+void production_panel(Ui *ui)
+{
+    const Game *g = ui->game;
+    if (g->production_index < 0 || g->production_index >= g->town.count) return;
+    int kind = g->town.objects[g->production_index].kind;
+    bool bucket = g->station == CHUM_GRILL;
+    if (bucket && (!day_built(&g->day,CHUM_LOT) || !day_built(&g->day,CHUMINATOR_LOT))) {
+        bucket_locked(ui);
+        return;
+    }
+    int foods[FOOD_COUNT], count = 0;
+    for (int i = 0; i < FOOD_COUNT; ++i)
+        if (recipes[i].station == g->station && !orchard_only(i) && day_recipe(&g->day, i))
+            foods[count++] = i;
+    if (!count) return;
+    bool single = kind == GARDEN;
+    if (single && job_station(g->slot) != FARM) return;
+    int slots = single ? 1 : day_slots(&g->day, g->station);
+    if (!slots) return;
+    bool market = g->station == FRUIT;
+    float extra = slots > 7 ? 44 : 0;
+    // Leave space for four crop rows, even with two rows of plot counters.
+    float recipe_space = g->station == FARM && count == 4 ? 384 : 368;
+    float step = market ? 94 : fminf(144, (recipe_space - extra) / count);
+    bool home = g->station == HOME_KITCHEN;
+    int tier = g->day.upgrades[g->station];
+    ui_panel(ui, (Rectangle){80, 70, 1120, bucket || market ? 614 : 242 + extra + count * step + (home ? 84 : 0)});
+    if (ui->draw) {
+        Font f = ui_font(&ui->art->title);
+        if (g->message_time <= 0) {
+            DrawRectangleRounded((Rectangle){298, 14, 684, 42}, 1, 12, UI_SEA);
+            label(ui, g->station == FARM ? "Shift-click: fill free plots with one crop or harvest all ripe crops"
+                                         : "Shift-click: fill free slots with one recipe or collect all ready jobs",
+                  640, 35, 650, 22, g->batch_shift ? UI_HONEY : UI_CREAM);
+        }
+        ui_image(ui, ui->art->objects[kind], (Rectangle){116, 80, 108, 76}, WHITE, true);
+        const char *name = catalog[kind].name;
+        float size = ui_fit(f, name, kind == SEED_SHOP ? 38 : 48, 278);
+        ui_text(ui, f, name, (Vector2){236 + ui_measure(f, name, size).x / 2,
+                                      kind == SEED_SHOP ? 105 : 122}, size, UI_CREAM);
+        if (kind == SEED_SHOP) {
+            int limit = day_plot_limit(&g->day);
+            const char *plots = TextFormat("%d/%d plots placed%s", slots, limit,
+                                           slots < limit ? " - Add in Build" : "");
+            ui_text(ui, f, plots, (Vector2){370, 140}, ui_fit(f, plots, 23, 276), UI_HONEY);
+        }
+        int boost = g->day.boost[g->station];
+        const char *rate = boost ? TextFormat("2x boost   %s",ui_countdown(boost)) :
+                           tier ? TextFormat("Tier %d: %d%% less time",tier,tier*10) : "Standard time";
+        ui_text(ui, f, rate, (Vector2){626,97}, 21, boost ? UI_KELP : UI_HONEY);
+        char coins[24];
+        snprintf(coins, sizeof coins, "%d", g->day.kitchen.coins);
+        DrawRectangleRounded((Rectangle){740, 98, 168, 48}, 1, 12, UI_BARK);
+        ui_image(ui, ui->art->ui[UI_COINS], (Rectangle){738, 94, 56, 56}, WHITE, true);
+        label(ui, coins, 846, 122, 102, 32, UI_CREAM);
+        ui_text(ui, f, "Recipe", (Vector2){268, 266 + extra}, 28, UI_CREAM);
+        ui_text(ui, f, "Time", (Vector2){482, 266 + extra}, 28, UI_CREAM);
+        ui_text(ui, f, "Cost (have / need)", (Vector2){756, 266 + extra}, 28, UI_CREAM);
+    }
+    ui_bar_button(ui, UI_GREEN, (Rectangle){523, 110, 206, 44}, "Upgrade & boost",
+                  (Action){ACT_UPGRADE_PANEL, g->station}, true);
+    ui_bar_button(ui, UI_BLUE, (Rectangle){930, 92, 190, 60}, g->fast ? "Speed 20x" : "Speed 1x",
+                  (Action){ACT_SPEED, 0}, true);
+    ui_icon_button(ui, UI_CANCEL, GLYPH_NONE, (Vector2){1170, 106}, 74, NULL, (Action){ACT_CLOSE, 0}, true);
+
+    int slot = available_slot(g);
+    jobs(ui, slot, slots, single);
+    if (single && g->batch_shift && slot < 0) {
+        int plots = day_slots(&g->day, FARM);
+        for (int i = 0; i < plots && slot < 0; ++i) {
+            int other = job_slot(FARM, i);
+            if (g->day.kitchen.jobs[other].food < 0) slot = other;
+        }
+    }
+    float y = 286 + extra + step / 2;
+    for (int i = 0; i < count; ++i) {
+        recipe_row(ui, foods[i], slot, y, step - 8);
+        y += step;
+    }
+    if (market) market_shelf(ui);
+    if (bucket) bucket_footer(ui);
+    if (home) {
+        int ticks = day_rent_left(&g->day, SPONGEBOB);
+        int seconds = (ticks + SIM_HZ - 1) / SIM_HZ;
+        const char *rent = ticks ? TextFormat("Rent in %d:%02d", seconds / 60, seconds % 60) : "Collect rent";
+        ui_bar_button(ui, UI_GREEN, (Rectangle){908, 444, 252, 60}, rent,
+                      (Action){ACT_RENT, PINEAPPLE_LOT}, ticks == 0);
+        if (ui->draw) {
+            label(ui, TextFormat("Kitchen slots unlocked: %d / %d", slots, HOME_COUNT),
+                  508, 458, 750, 27, UI_HONEY);
+            label(ui, home_hint(&g->day), 508, 490, 750, 24, UI_CREAM);
+        }
+    }
+}

@@ -1,0 +1,120 @@
+cmake_minimum_required(VERSION 3.20)
+project(bikini_bottom VERSION 0.1.0 LANGUAGES C)
+
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_BINARY_DIR)
+    message(FATAL_ERROR "Use a separate build directory: cmake -S . -B build")
+endif()
+
+set(CMAKE_C_STANDARD 11)
+set(CMAKE_C_STANDARD_REQUIRED ON)
+set(CMAKE_C_EXTENSIONS OFF)
+option(TOWN_SANITIZERS "Enable address and undefined behavior checks" OFF)
+if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+    add_compile_options(-Wall -Wextra -Wpedantic)
+    if(TOWN_SANITIZERS)
+        add_compile_options(-fsanitize=address,undefined -fno-omit-frame-pointer)
+        add_link_options(-fsanitize=address,undefined)
+    endif()
+endif()
+
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(RAYLIB REQUIRED IMPORTED_TARGET raylib>=6.0)
+
+add_library(town_core src/core/grid.c src/core/save.c src/core/sim.c src/catalog.c
+    src/core/day.c src/core/day_save.c src/core/production.c src/core/streets.c src/core/level.c
+    src/core/fishing.c src/core/work.c src/core/quests.c src/core/destinations.c src/core/preferences.c
+    src/core/selling.c src/core/market.c src/core/orchard.c src/core/elapsed.c src/core/daily.c)
+target_include_directories(town_core PUBLIC src)
+if(NOT MSVC)
+    target_link_libraries(town_core PUBLIC m)
+endif()
+
+add_library(town_view src/render/projection.c src/render/town.c src/render/walk.c src/render/meal.c src/render/mood.c
+    src/render/landscape.c src/render/destination_land.c src/render/sprites.c src/render/jellies.c src/render/jelly_art.c
+    src/render/lighting.c src/render/shadows.c src/render/party.c src/render/encounters.c src/render/signage.c
+    src/render/routines.c src/render/rig_data.c src/render/rig_mood.c src/render/actors.c src/render/school.c
+    src/render/fur.c src/render/companions.c src/render/gary.c src/render/life_ring.c
+    src/render/hunt.c src/render/net.c src/render/bubble_ride.c)
+target_link_libraries(town_view PUBLIC town_core PkgConfig::RAYLIB)
+add_library(town_play src/editor.c src/story.c src/clearing.c src/ui/clearing.c src/ui/menus.c src/ui/widgets.c
+    src/ui/production.c src/ui/story.c src/ui/title.c src/ui/pickups.c
+    src/ui/tasks.c src/ui/neighborhood.c src/ui/wishes.c src/ui/level.c src/ui/fishing.c
+    src/ui/work.c src/ui/fields.c src/ui/decor.c src/ui/activities.c src/destination.c src/ui/destination.c
+    src/dialogue_lines.c src/ui/dialogue.c src/ui/recipes.c src/ui/construction.c
+    src/ui/beach.c src/ui/films.c src/ui/school.c src/ui/lab.c src/ui/tiki.c src/ui/tiki_cast.c
+    src/ui/leash.c src/ui/lagoon.c)
+target_link_libraries(town_play PUBLIC town_view)
+add_executable(bikini-bottom src/main.c src/platform/loop.c src/platform/storage.c src/platform/mixer.c
+    src/platform/input.c src/platform/intro.c)
+target_link_libraries(bikini-bottom PRIVATE town_play)
+
+option(TOWN_VIDEO "Play the supplied intro and move-in shorts with FFmpeg" ON)
+if(TOWN_VIDEO)
+    pkg_check_modules(FFMPEG REQUIRED IMPORTED_TARGET
+        libavcodec>=60 libavformat libswscale libavutil libswresample)
+    target_compile_definitions(bikini-bottom PRIVATE TOWN_VIDEO=1)
+    target_link_libraries(bikini-bottom PRIVATE PkgConfig::FFMPEG)
+    foreach(clip shared/video/1_intro.m4v characters/patrick/video/4_patrick.m4v
+                 characters/squidward/video/6_squidward.m4v characters/sandy/video/2_sandy.m4v
+                 characters/plankton/video/3_plankton.m4v characters/mr-krabs/video/5_krabs.m4v
+                 characters/spongebob/video/7_spongebob.m4v)
+        configure_file("assets/moves-in/${clip}" "assets/moves-in/${clip}" COPYONLY)
+    endforeach()
+endif()
+
+# Stage just the media named in the runtime tables. The archive, raw Unity
+# content, gallery and other exports never go in the desktop build.
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+    src/catalog.c src/render/sprites.c src/platform/mixer.c)
+set(media)
+foreach(table src/catalog.c src/render/sprites.c src/platform/mixer.c)
+    file(READ "${table}" contents)
+    string(REGEX MATCHALL "(characters|shared|audio)/[A-Za-z0-9_/-]+\\.(png|wav|mp3)" paths "${contents}")
+    list(APPEND media ${paths})
+endforeach()
+foreach(i RANGE 0 15)
+    list(APPEND media "shared/frames/terrainsheet/path${i}.png")
+endforeach()
+list(REMOVE_DUPLICATES media)
+foreach(asset IN LISTS media)
+    set(file "assets/moves-in/${asset}")
+    configure_file("${file}" "${file}" COPYONLY)
+endforeach()
+foreach(sprite daves-house meal-faces neighbor-meals moods net-store wanted-poster fields-sign twin-light sunset-light
+               patrick-rock-lift patrick-rock-sand patrick-builder jelly-trap sand-castle sand-stadium karate-headguard
+               rear-views officer-sage officer-sage-portrait officer-coral officer-coral-portrait
+               kelpshake kelpshake-rear kelp-shake ticki-sign ticki-shore music-grove tikis ticki-canoe ticki-paddler)
+    configure_file("assets/desktop/${sprite}.png" "assets/desktop/${sprite}.png" COPYONLY)
+endforeach()
+foreach(actor krabs spongebob dave patrick squidward sandy judy harry plankton larry puff toasterbot officer gary)
+    configure_file("assets/desktop/rigs/${actor}.rig" "assets/desktop/rigs/${actor}.rig" COPYONLY)
+endforeach()
+configure_file(assets/desktop/stadium-rave.ogg assets/desktop/stadium-rave.ogg COPYONLY)
+configure_file(assets/desktop/ticki.ogg assets/desktop/ticki.ogg COPYONLY)
+configure_file(assets/desktop/clarinet.wav assets/desktop/clarinet.wav COPYONLY)
+configure_file(assets/desktop/krabs-money.wav assets/desktop/krabs-money.wav COPYONLY)
+foreach(font lilita-one nunito)
+    configure_file("assets/fonts/${font}.ttf" "assets/fonts/${font}.ttf" COPYONLY)
+    configure_file("assets/moves-in/browser/fonts/${font}-LICENSE.txt"
+                   "assets/fonts/${font}-LICENSE.txt" COPYONLY)
+endforeach()
+
+include(CTest)
+if(BUILD_TESTING)
+    foreach(test core catalog projection picking editor production day day_save story walk streets visits traffic
+                 mood jellies level fishing fish_walk fishing_story jelly_food lighting
+                 commute work fields encounters juice quests decor activities destinations rig_data discovery
+                 preferences dialogue cinema plankton selling pantry drumming larry films school chum workshop market
+                  orchard orchard_story drinks elapsed police kelp kelp_quest kelp_story ticki leash gary leash_story tiki_guest
+                  lagoon_guest bubble_ride retreat daily)
+        add_executable(${test}_test tests/${test}_test.c)
+        if(test MATCHES "^(core|catalog|production|day|day_save|streets|level|fishing|quests|destinations|preferences|selling|workshop|market|orchard|drinks|elapsed|police|kelp|ticki|leash|daily)$")
+            target_link_libraries(${test}_test PRIVATE town_core)
+        elseif(test MATCHES "^(editor|story|walk|visits|traffic|mood|jellies|fish_walk|fishing_story|jelly_food|commute|work|fields|encounters|juice|decor|activities|discovery|dialogue|cinema|plankton|pantry|drumming|larry|films|school|chum|orchard_story|kelp_quest|kelp_story|gary|leash_story|tiki_guest|lagoon_guest|bubble_ride|retreat)$")
+            target_link_libraries(${test}_test PRIVATE town_play)
+        else()
+            target_link_libraries(${test}_test PRIVATE town_view)
+        endif()
+        add_test(NAME ${test} COMMAND ${test}_test)
+    endforeach()
+endif()

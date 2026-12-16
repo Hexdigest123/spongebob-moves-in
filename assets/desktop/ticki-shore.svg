@@ -1,0 +1,161 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     width="3200" height="1680" viewBox="-800 -420 1600 840">
+  <defs>
+    <linearGradient id="sand" x1="0" x2=".15" y1="0" y2="1">
+      <stop stop-color="#f8a963"/><stop offset=".34" stop-color="#ffe39b"/>
+      <stop offset=".63" stop-color="#ffe198"/><stop offset="1" stop-color="#f5b961"/>
+    </linearGradient>
+    <linearGradient id="grass" x2=".1" y2="1">
+      <stop stop-color="#087569"/><stop offset=".6" stop-color="#36b957"/><stop offset="1" stop-color="#bddd4a"/>
+    </linearGradient>
+    <linearGradient id="leaf" x2="0" y2="1">
+      <stop stop-color="#cbef39"/><stop offset=".4" stop-color="#93cd1d"/>
+      <stop offset="1" stop-color="#119537"/>
+    </linearGradient>
+    <linearGradient id="straw" x2="0" y2="1">
+      <stop stop-color="#fcef83"/><stop offset=".58" stop-color="#eea341"/><stop offset="1" stop-color="#b95529"/>
+    </linearGradient>
+    <radialGradient id="pool">
+      <stop stop-color="#ffe4a8"/><stop offset=".8" stop-color="#fff5c3"/><stop offset="1" stop-color="#ffdc90" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="dots" width="103" height="73" patternUnits="userSpaceOnUse">
+      <path d="M7 15l4 1m5-4h2m17 43h2m51-14l3-1" stroke="#dc8152" opacity=".53" stroke-width="1.7" stroke-linecap="round"/>
+      <path d="M8 17l3 1m23 39h3m12-31h4m-20 1h2m47-12h2" stroke="#fff9c0" stroke-width="1.8" stroke-linecap="round"/>
+    </pattern>
+    <!-- Two continuous banks. The cut between them exposes the moving sea
+         all the way to the two mouths, including beneath the white wash. -->
+    <path id="isle" d="M-505 32C-612 6-554-100-446-142Q-446-193-313-200
+      C-238-254-130-228-67-273C12-300 61-264 135-248Q237-243 312-204
+      C442-224 576-119 533-64Q612 40 444 41C375 47 313 27 268 32
+      C210 32 190-6 146-28C78-50 37-73-41-70C-137-67-188-4-227 17
+      C-305 63-416 59-505 32Z
+      M-492 171C-499 126-411 152-338 149C-242 146-228 98-157 64
+      C-50 11 14 29 106 64C195 94 205 136 302 131C414 121 526 134 492 184
+      Q458 229 347 218Q294 218 250 242C173 277 151 245 94 284
+      Q-45 331-177 275Q-214 255-263 249Q-326 238-351 212Q-480 221-492 171Z"/>
+    <clipPath id="beaches"><use xlink:href="#isle"/></clipPath>
+    <path id="edge" d="M-511 45C-592-77-462-117-379-144Q-328-190-209-184
+      Q-111-230-11-239Q125-232 202-180Q330-197 432-149Q550-146 528 32
+      Q523-25 473-20L462 4Q395-103 268-92Q237-125 164-118
+      Q112-175 0-161Q-153-185-210-115Q-302-134-342-80Q-458-78-511 45Z"/>
+    <g id="blade" stroke="#075931" stroke-width="2.7">
+      <path fill="url(#leaf)" d="M0 0Q52-71 123-1Q113-1 102-8L105-20L95-10L70-15L70-24L62-15Q30-19 0 0Z"/>
+      <path d="M3-2Q60-42 112-8" fill="none" stroke="#357926" stroke-width="2.2"/>
+      <path d="M35-24L54-24L66-28M79-24L93-25" stroke="#ebff83" stroke-width="2"/>
+    </g>
+    <g id="palm" stroke-linejoin="round" stroke-linecap="round">
+      <ellipse cx="9" rx="65" ry="12" fill="#60482c" opacity=".22"/>
+      <path d="M-21 2C-35-100 5-153 30-206L46-201C21-145-12-79 20 1Q1 9-21 2Z" fill="#9a4c30" stroke="#462f2c" stroke-width="3.5"/>
+      <path d="M-17 1Q-41-83 31-203L38-203Q-16-98 0 2Z" fill="#d88542"/>
+      <path d="M-21-19Q-7-13 13-21M-25-47Q-9-40 9-49M-21-75Q-8-69 9-74M-14-103Q-5-95 12-99M-5-129Q4-122 20-124M7-155Q16-148 29-149M21-182L36-175" fill="none" stroke="#602f28" stroke-width="3.5"/>
+      <path d="M-18-24L-7-22M-19-51L-10-49M-15-78L-8-76M-9-104L-3-102M2-130L8-127M13-155L18-154" stroke="#ffc46a" stroke-width="3.5"/>
+      <g transform="translate(36 -197)">
+        <use xlink:href="#blade" transform="rotate(-51) scale(.9)"/>
+        <use xlink:href="#blade" transform="scale(-1 1) rotate(-35)"/>
+        <use xlink:href="#blade" transform="rotate(-10) scale(1.09)"/>
+        <use xlink:href="#blade" transform="scale(-1 1) rotate(12)"/>
+        <use xlink:href="#blade" transform="rotate(32)"/>
+        <use xlink:href="#blade" transform="scale(-1 1) rotate(55) scale(.87)"/>
+        <use xlink:href="#blade" transform="rotate(74) scale(.67)"/>
+        <g stroke="#452827" stroke-width="3" fill="#9d4929">
+          <circle cx="7" cy="8" r="13"/><circle cx="-11" cy="6" r="12"/><circle cx="-3" cy="21" r="12"/>
+        </g>
+        <path d="M-17 4l4-3M-8 19l4-3M6 3l3-2" stroke="#ffc068" stroke-width="4"/>
+      </g>
+    </g>
+    <g id="hut" stroke-linecap="round" stroke-linejoin="round" stroke="#663534" stroke-width="3">
+      <ellipse rx="87" ry="12" fill="#1e624e" opacity=".6" stroke="none"/>
+      <path fill="#ed9347" d="M-55-64H56V-5Q-4 10-55-4Z"/>
+      <path fill="none" d="M-44-53L-42-5M-31-54L-31 0M-22-52L-22 0M33-45V0M45-49V-3"/>
+      <path d="M-12 1V-27C-12-50 23-49 23-26V0Z" fill="#562139" stroke="#ffe875" stroke-width="5"/>
+      <circle cx="-35" cy="-26" r="11" fill="#45c6df" stroke="#422141" stroke-width="4"/>
+      <path d="M-39-26L-34-31" stroke="#ebffff"/>
+      <path fill="url(#straw)" d="M-77-48Q-33-83-19-121L7-145L17-119Q29-78 78-49L61-44L55-51L53-42L38-38L32-45L30-38L0-35L-4-44L-9-38L-52-43L-53-52L-60-45Z"/>
+      <path d="M-50-56Q-14-93-11-113M-33-54Q-7-86-8-107M-13-52L0-105M13-53L7-84M39-54L17-93" fill="none" stroke="#ffed88" stroke-width="6"/>
+      <path d="M-27-102Q-19-91 23-100M-51-71Q-8-54 49-72" fill="none" stroke="#b65d2e" stroke-width="4"/>
+      <path d="M-15-119L14-123L17-112L-20-111Z" fill="#e34655"/>
+      <path d="M-10-143Q-26-171 0-181L7-159Q29-186 27-159L9-141Z" fill="#68c83e" stroke="#205a3c"/>
+    </g>
+    <g id="sprig" stroke="#136637" stroke-width="2">
+      <path d="M0 0Q-16-62 7-68Q31-71 0 0Z" fill="url(#leaf)"/>
+      <path d="M0-1Q10-40 6-59" fill="none" stroke="#4aa035"/>
+    </g>
+    <g id="bush">
+      <use xlink:href="#sprig" transform="rotate(-70)"/>
+      <use xlink:href="#sprig" transform="rotate(-42) scale(1.2)"/>
+      <use xlink:href="#sprig" transform="rotate(-21) scale(.94 1.24)"/>
+      <use xlink:href="#sprig" transform="rotate(17) scale(1.15)"/>
+      <use xlink:href="#sprig" transform="rotate(54) scale(1.25 .9)"/>
+      <use xlink:href="#sprig" transform="rotate(76) scale(1 .8)"/>
+    </g>
+    <path id="bloom" d="M-4-4C-19-26 13-28 6-6C23-24 34 8 9 3C32 18 2 32 2 10C-6 34-30 13-9 5C-29 12-29-19-4-4Z" stroke="#a23352" stroke-width="1.6"/>
+    <g id="flower">
+      <use xlink:href="#bloom"/><circle r="6" fill="#ffe576"/>
+      <path d="M0 1Q11-4 12-14" stroke="#ffe47b" stroke-width="2.4" fill="none"/>
+      <circle cx="12" cy="-14" r="3" fill="#ffb629"/>
+    </g>
+    <g id="bed">
+      <ellipse cy="-3" rx="76" ry="14" fill="#397837" opacity=".5"/>
+      <use xlink:href="#bush" transform="translate(-28) scale(.92)"/>
+      <use xlink:href="#bush" transform="translate(27) scale(.88 .78)"/>
+      <use xlink:href="#bush" transform="translate(-4 8) scale(.8 .55)"/>
+      <use xlink:href="#flower" fill="#f64073" transform="translate(-32 -39) scale(.89)"/>
+      <use xlink:href="#flower" fill="#ff7031" transform="translate(29 -25) rotate(31) scale(.72)"/>
+      <use xlink:href="#flower" fill="#fc92ce" transform="translate(-5 -19) rotate(-26) scale(.63)"/>
+      <use xlink:href="#flower" fill="#fffdf3" transform="translate(-52 -16) scale(.48)"/>
+    </g>
+    <g id="bank">
+      <use xlink:href="#bush" transform="translate(-479 -34) scale(1.28)"/>
+      <use xlink:href="#palm" transform="translate(-485 -61) scale(-.71 .75)"/>
+      <use xlink:href="#palm" transform="translate(-398 -115) scale(.52)"/>
+      <use xlink:href="#hut" transform="translate(-347 -136) scale(.58)"/>
+      <use xlink:href="#bed" transform="translate(-397 -76) scale(1.07)"/>
+      <use xlink:href="#bed" transform="translate(-322 -104) scale(.71)"/>
+      <use xlink:href="#palm" transform="translate(-285 -107) rotate(6) scale(.93)"/>
+      <use xlink:href="#bed" transform="translate(-263 -94) scale(.89)"/>
+      <use xlink:href="#bed" transform="translate(-473 -12) scale(-1.05 1.23)"/>
+      <use xlink:href="#bed" transform="translate(-505 44) scale(.83)"/>
+    </g>
+  </defs>
+  <g stroke-linejoin="round">
+    <use xlink:href="#isle" fill="#38ded3" stroke="#4af8df" stroke-width="54" opacity=".38"/>
+    <use xlink:href="#isle" fill="#84efd6" stroke="#80efee" stroke-width="27" opacity=".8"/>
+    <use xlink:href="#isle" fill="#95dd96" stroke="#ffffdf" stroke-width="11"/>
+    <use xlink:href="#isle" fill="url(#sand)" stroke="#eca656" stroke-width="3"/>
+    <g clip-path="url(#beaches)">
+      <use xlink:href="#edge" fill="url(#grass)" stroke="#deec64" stroke-width="6"/>
+      <ellipse rx="460" ry="275" fill="url(#pool)" opacity=".58"/>
+      <use xlink:href="#isle" fill="url(#dots)" opacity=".78"/>
+      <g fill="#e49a53" opacity=".53">
+        <path d="M-391 175Q-288 173-177 99Q-283 179-391 175M-196 174Q-99 156-37 171Q-136 167-196 174"/>
+        <path d="M97 86Q216 160 360 148Q208 168 97 86M-98 206Q-38 192 84 203Q-31 198-98 206"/>
+      </g>
+      <path d="M-413 46C-189 76-211-52-54-66C53-82 149-22 191 1Q270 62 420 41"
+            fill="none" stroke="#dc7c39" stroke-width="9" opacity=".49"/>
+    </g>
+    <use xlink:href="#palm" transform="translate(-166 -180) scale(-.43 .42)"/>
+    <use xlink:href="#hut" transform="translate(150 -173) scale(.61)"/>
+    <use xlink:href="#hut" transform="translate(-97 -191) scale(.48)"/>
+    <use xlink:href="#bank"/>
+    <use xlink:href="#bank" transform="translate(2 3) scale(-1 1.04)"/>
+    <use xlink:href="#bed" transform="translate(-190 -142) scale(.63)"/>
+    <use xlink:href="#bed" transform="translate(204 -133) scale(-.93 .95)"/>
+    <use xlink:href="#palm" transform="translate(446 24) rotate(-14) scale(-1.15 1.18)"/>
+    <use xlink:href="#palm" transform="translate(-455 29) rotate(1) scale(.97 1.12)"/>
+    <use xlink:href="#bed" transform="translate(463 34) scale(-1.18 1.1)"/>
+    <use xlink:href="#bed" transform="translate(-441 40) scale(1.04 1.18)"/>
+    <use xlink:href="#bed" transform="translate(-426 198) scale(-1.18 1.04)"/>
+    <use xlink:href="#bed" transform="translate(419 198) scale(1.24 1.1)"/>
+    <use xlink:href="#bed" transform="translate(345 215) scale(-.63 .54)"/>
+    <use xlink:href="#bed" transform="translate(-358 215) scale(.62 .53)"/>
+    <use xlink:href="#bed" transform="translate(-221 246) scale(.6 .5)"/>
+    <use xlink:href="#bed" transform="translate(216 244) scale(-.69 .55)"/>
+    <g fill="#f3d577" stroke="#90ffee" stroke-width="6">
+      <ellipse cx="-565" cy="356" rx="206" ry="52"/>
+      <ellipse cx="550" cy="344" rx="230" ry="70"/>
+    </g>
+    <use xlink:href="#bed" transform="translate(-569 366) scale(2.26 2.3)"/>
+    <use xlink:href="#bed" transform="translate(613 348) scale(-1.91 2.35)"/>
+    <use xlink:href="#bed" transform="translate(478 377) scale(1.78 1.37)"/>
+  </g>
+</svg>

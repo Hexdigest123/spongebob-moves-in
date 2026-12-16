@@ -1,0 +1,29 @@
+#ifndef TOWN_EDITOR_H
+#define TOWN_EDITOR_H
+
+#include "game.h"
+
+void editor_action(Game *game, Action action);
+void destination_open(Game *g, int map);
+void destination_action(Game *g, Action action);
+void destination_camera(Game *g, Vector2 delta, int zoom, Vector2 anchor);
+void story_action(Game *game, Action action);
+int story_stage(const FirstDay *day);
+void story_milestone(Game *g, int before);
+void story_build_step(Game *g, int ticks);
+void story_build_feedback(Game *g, uint64_t completed, LevelProgress progress, int before);
+void story_talk(Game *g, int scene);
+void story_deselect(Game *game);
+void story_click(Game *game, int index);
+void story_camera(TownCamera *camera);
+void story_neighbors(Game *game);
+void story_layout_changed(Game *game, int kind);
+void story_drop(Game *game, int who);
+void story_locate_scenery(Game *game, const Art *art);
+bool story_scenery(Game *game, const Art *art, bool click);
+void story_clear(Game *game);
+void story_clear_job(Game *game, int index);
+void editor_preview_at(Game *game, Vector2 center);
+void editor_paint(Game *game, bool erase);
+
+#endif

@@ -1,0 +1,1192 @@
+/* The supplied characters are paper puppets in 3D: limbs, lids and pupils
+ * pass both in front of and behind the face. Skin in joint space, resolve
+ * depth in separate transparent cells, then place each cell in the normal
+ * street draw order. A character's depth never leaks onto another one. */
+#include "game.h"
+#include "render/hunt.h"
+
+#include <math.h>
+#include <rlgl.h>
+#include <stdio.h>
+#include <string.h>
+
+enum { CELL = 144, BASE = 120, SS = 3, COLS = 4, SIDE = CELL*SS };
+enum { GARY_HEIGHT = 38, GARY_SHELL = 108 };
+enum { IDLE, WALK, ACTION, SPECIAL };
+enum { BOT_DANCE = 2, BOT_SHORT, BOT_FALL, BOT_EAT, BOT_CHEER };
+static const struct {
+    const char *name;
+    float height, scale, floor, frames_per_tile;
+} cast_info[RESIDENT_COUNT] = {
+    [KRABS]     = {"krabs",      70,  8.2f,  .02f, 17},
+    [SPONGEBOB] = {"spongebob",  68, 10.8f, -.18f, 26},
+    [DAVE]      = {"dave",       75, 12.1f,  .02f, 23},
+    [PATRICK]   = {"patrick",    78,  9.8f,  .06f, 29},
+    [SQUIDWARD] = {"squidward",  90, 11.6f, -.10f, 22},
+    [SANDY]     = {"sandy",      78, 10.4f, -.08f, 24},
+    [JUDY]      = {"judy",       75, 11.5f,  .02f, 25},
+    [HARRY]     = {"harry",      78, 12.6f,  .02f, 21},
+    [PLANKTON]  = {"plankton",   52, 11.0f, -.06f, 28},
+    [LARRY]     = {"larry",      96,  9.4f, -.10f, 23},
+    [PUFF]      = {"puff",       78,  9.4f,  .02f, 26},
+    // Reserve room for the fall's smoke (x = 10.94) in the shared cell.
+    // The 42-unit stage height maps back to 62 on the street.
+    [BOT_RED]   = {"toasterbot", 42, 6.15f, -.55f, 24},
+    [BOT_GREEN] = {"toasterbot", 42, 6.15f, -.55f, 24},
+    [BOT_BLUE]  = {"toasterbot", 42, 6.15f, -.55f, 24},
+    [OFFICER_TALL]  = {"officer", 88, 12.0f, -.06f, 25},
+    [OFFICER_SHORT] = {"officer", 74, 10.6f, -.06f, 28}
+};
+
+static const char *const cutout =
+    "#version 330\n"
+    "in vec2 fragTexCoord; in vec4 fragColor;\n"
+    "uniform sampler2D texture0; out vec4 finalColor;\n"
+    "void main(){ vec4 c=texture(texture0,fragTexCoord); if(c.a*fragColor.a < .46) discard;"
+    "if(fragColor.r<.5) c.rgb=vec3(c.g*1.22,c.r*.67,c.b+.07);"
+    "finalColor=vec4(c.rgb,1); }\n";
+
+// Downsample the transparent stage in premultiplied space. Otherwise a
+// thin moving antenna or shoe can alternate between black and invisible.
+static const char *const resolve =
+    "#version 330\n"
+    "in vec2 fragTexCoord; in vec4 fragColor;\n"
+    "uniform sampler2D texture0; out vec4 finalColor;\n"
+    "void main(){ vec2 p=fragTexCoord, a=dFdx(p)*.24, b=dFdy(p)*.24;"
+    "vec4 c=(texture(texture0,p-a-b)+texture(texture0,p-a+b)+"
+    "texture(texture0,p+a-b)+texture(texture0,p+a+b))*.25;"
+    "finalColor=fragColor*vec4(c.rgb/max(c.a,.001),c.a); }\n";
+
+// Named sockets for the few props attached to a tip rather than the
+// origin of a bone. Verify the source skin before using its indices.
+enum { BOB_LEFT = 32, BOB_RIGHT = 89, STAR_RIGHT = 34, STAR_LEFT = 40,
+       BOB_CROWN = 112, BOB_CROWN_SIDE = 110, BOB_HEM = 114,
+       STAR_KNEE = 41, STAR_SHIN = 52, DAVE_FIN = 384, JUDY_FIN = 266,
+       LARRY_CLAW = 125 };
+
+static bool socket(const RigData *r, int index, const char *bone)
+{
+    return index < r->vertices && r->points[index].joints[0] == rig_joint(r,bone);
+}
+
+bool cast_init(Cast *cast)
+{
+    for (int i = 0; i < RESIDENT_COUNT; ++i) {
+        if ((is_bot(i) && i != BOT_RED) || i == OFFICER_SHORT) continue;
+        char path[1024];
+        snprintf(path,sizeof path,"%sassets/desktop/rigs/%s.rig",GetApplicationDirectory(),cast_info[i].name);
+        RigData *r = &cast->models[i];
+        bool ok = rig_load(r,path) && r->clips[WALK].count;
+        if (i == KRABS)
+            ok = ok && r->clips[ACTION].count && rig_joint(r,"Cash_BN_HANDL_MONEY") >= 0 &&
+                 rig_joint(r,"Cash_BN_EYEMONEY") >= 0;
+        if (i == SPONGEBOB) {
+            ok = ok && rig_joint(r,"BN_SHOULDER_R") >= 0 && rig_joint(r,"BN_SHOULDER_L") >= 0 &&
+                 rig_joint(r,"BN_ELBOW_R") >= 0 && rig_joint(r,"BN_ELBOW_L") >= 0 &&
+                 socket(r,BOB_LEFT,"BN_ELBOW_L") && socket(r,BOB_RIGHT+3,"BN_ELBOW_R") &&
+                 socket(r,BOB_CROWN,"BN_BODY") && socket(r,BOB_CROWN_SIDE,"BN_BODY") &&
+                 socket(r,BOB_HEM,"BN_BODY");
+            int first = r->body_triangles;
+            while (ok && first < r->triangles &&
+                   strncmp(r->names[r->points[r->indices[first*3]].joints[0]],"Wand_",5))
+                ++first;
+            cast->wand_first = first;
+            ok = ok && first > r->body_triangles && first < r->triangles && r->clips[SPECIAL].count;
+        }
+        if (i == SQUIDWARD || i == PLANKTON) ok = ok && rig_joint(r,"BN_HIP") >= 0;
+        if (i == PLANKTON)
+            ok = ok && r->clips[ACTION].count == DRUM_CYCLE && r->body_triangles < r->triangles;
+        if (i == LARRY)
+            ok = ok && r->clips[ACTION].count && r->clips[SPECIAL].count && rig_joint(r,"BN_HEAD") >= 0 &&
+                 socket(r,LARRY_CLAW,"BN_ELBOW_R") && socket(r,LARRY_CLAW+4,"BN_ELBOW_R");
+        if (i == PUFF)
+            ok = ok && r->clips[ACTION].count && r->clips[SPECIAL].count && rig_joint(r,"BN_MOUTH_EAT") >= 0;
+        if (i == OFFICER_TALL)
+            ok = ok && r->clips[ACTION].count && r->clips[SPECIAL].count && rig_joint(r,"BN_HEAD") >= 0;
+        if (is_bot(i))
+            ok = ok && rig_joint(r,"BN_BODY") >= 0 && r->clips[BOT_DANCE].count &&
+                 r->clips[BOT_SHORT].count && r->clips[BOT_FALL].count &&
+                 r->clips[BOT_EAT].count && r->clips[BOT_CHEER].count;
+        if (i == LARRY || i == SANDY)
+            ok = ok && rig_joint(r,"BN_SHOULDER_L") >= 0 && rig_joint(r,"BN_SHOULDER_R") >= 0 &&
+                 rig_joint(r,"BN_ELBOW_L") >= 0 && rig_joint(r,"BN_ELBOW_R") >= 0;
+        if (i == PATRICK)
+            ok = ok && rig_joint(r,"BN_SHOULDER_R") >= 0 &&
+                 socket(r,STAR_RIGHT,"BN_ELBOW_R") && socket(r,STAR_LEFT,"BN_ELBOW_L") &&
+                 socket(r,STAR_KNEE,"BN_KNEE_L") && socket(r,STAR_SHIN,"BN_KNEE_R");
+        if (i == DAVE || i == JUDY) ok = ok && socket(r,i == DAVE ? DAVE_FIN : JUDY_FIN,"BN_SHOULDER_R");
+        if (!ok) {
+            TraceLog(LOG_WARNING,"Missing or invalid resident model: %s",path);
+            return false;
+        }
+    }
+    char path[1024];
+    snprintf(path,sizeof path,"%sassets/desktop/rigs/gary.rig",GetApplicationDirectory());
+    if (!rig_load(&cast->gary,path) || !cast->gary.clips[WALK].count ||
+        !socket(&cast->gary,GARY_SHELL,"BN_BODY")) {
+        TraceLog(LOG_WARNING,"Missing or invalid pet model: %s",path);
+        return false;
+    }
+    cast->cutout = LoadShaderFromMemory(NULL,cutout);
+    cast->resolve = LoadShaderFromMemory(NULL,resolve);
+    cast->sheet = LoadRenderTexture(SIDE*COLS,SIDE*((ACTOR_SLOTS+COLS-1)/COLS));
+    if (!IsRenderTextureValid(cast->sheet) || !IsShaderValid(cast->cutout) ||
+        !IsShaderValid(cast->resolve) || !fur_init(cast)) return false;
+    SetTextureFilter(cast->sheet.texture,TEXTURE_FILTER_BILINEAR);
+    return true;
+}
+
+void cast_free(Cast *cast)
+{
+    for (int i = 0; i < RESIDENT_COUNT; ++i) {
+        rig_free(&cast->models[i]);
+        if (cast->skin[i].id) UnloadTexture(cast->skin[i]);
+    }
+    rig_free(&cast->gary);
+    if (cast->gary_skin.id) UnloadTexture(cast->gary_skin);
+    if (cast->gloves.id) UnloadTexture(cast->gloves);
+    if (cast->wand.id) UnloadTexture(cast->wand);
+    if (cast->money.id) UnloadTexture(cast->money);
+    for (int i = 0; i < 2; ++i)
+        if (cast->officer_heads[i].id) UnloadTexture(cast->officer_heads[i]);
+    if (cast->headguard.id) UnloadTexture(cast->headguard);
+    if (cast->clarinet.id) UnloadTexture(cast->clarinet);
+    if (cast->drum.id) UnloadTexture(cast->drum);
+    if (cast->drum_reverse.id) UnloadTexture(cast->drum_reverse);
+    if (cast->sheet.id) UnloadRenderTexture(cast->sheet);
+    if (cast->cutout.id) UnloadShader(cast->cutout);
+    if (cast->resolve.id) UnloadShader(cast->resolve);
+    if (cast->fur.id) UnloadShader(cast->fur);
+}
+
+// Keep a distance clock instead of restarting a cycle at every tile. Resting,
+// blocked or selected walkers settle on both feet. Transfers never count as steps.
+void animate_steps(Game *g, int ticks)
+{
+    for (int n = 0; n < ticks; ++n) {
+        Vector2 before[RESIDENT_COUNT];
+        for (int i = 0; i < RESIDENT_COUNT; ++i) before[i] = g->walkers[i].position;
+        walk_step(g,1);
+        for (int i = 0; i < RESIDENT_COUNT; ++i) {
+            Walker *w = &g->walkers[i];
+            Gait *gait = &g->gait[i];
+            Vector2 v = {w->position.x-before[i].x,w->position.y-before[i].y};
+            float dist = hypotf(v.x,v.y);
+            bool walking = dist > .0001f && dist < .25f && resident_available(g,i);
+            gait->step = walking ? v : (Vector2){0};
+            gait->speed = walking ? dist*cast_info[i].frames_per_tile : 0;
+            gait->distance = fmodf(gait->distance+gait->speed,2400);
+            gait->weight = fminf(1,fmaxf(0,gait->weight+(walking ? .22f : -.16f)));
+        }
+    }
+}
+
+static int actor(const Cast *cast, int slot)
+{
+    return slot == PREVIEW_JOB ? cast->preview_actor :
+           slot == PREVIEW_MUSIC ? SQUIDWARD : slot == PREVIEW_SANDY ? SANDY :
+           slot == SCHOOL_TEACHER ? PUFF :
+           slot == PREVIEW_SPONGE || slot == SCHOOL_DRIVER ? SPONGEBOB : slot;
+}
+
+static float mix(float a, float b, float t) { return a+(b-a)*t; }
+
+static float pulse(float t, float peak, float before, float after)
+{
+    float u = fminf(1,fabsf(t-peak)/(t < peak ? before : after));
+    return 1-u*u*(3-2*u);
+}
+
+static void blend(const RigData *r, RigMatrix *to, const RigMatrix *from, float t)
+{
+    for (int i = 0; i < r->bones; ++i)
+        for (int y = 0; y < 3; ++y)
+            for (int x = 0; x < 4; ++x)
+                to[i].m[y][x] = mix(to[i].m[y][x],from[i].m[y][x],t);
+}
+
+static Vector2 pivot(const RigMatrix *mat)
+{
+    return (Vector2){mat->m[0][3],mat->m[1][3]};
+}
+
+// A two-link elbow with a soft limit at full reach. Both the sleeve and
+// the glove stay attached when the striking hand passes the reach limit.
+static Vector2 elbow(Vector2 start, Vector2 target, double a, double b)
+{
+    double x = target.x-start.x, y = target.y-start.y;
+    double d = hypot(x,y);
+    if (d < .001) return (Vector2){start.x,start.y-a};
+    double soft = .18*fmin(a,b), lo = fabs(a-b), hi = a+b, r = d;
+    if (d > hi-soft) r = hi-soft*exp((hi-soft-d)/soft);
+    if (d < lo+soft) r = lo+soft*exp((d-lo-soft)/soft);
+    double u = .5*(r+(a-b)*(a+b)/r);
+    double h = sqrt(fmax(0,(a-u)*(a+u)));
+    return (Vector2){start.x+(x*u+y*h)/d,start.y+(y*u-x*h)/d};
+}
+
+// Rotate a world-space joint so its original child point maps onto the
+// new child. A small axial stretch is preferable to a seam at the cuff.
+static void aim(RigMatrix *m, Vector2 from, Vector2 to, Vector2 child)
+{
+    Vector2 root = pivot(m);
+    float a = child.x-root.x, b = child.y-root.y;
+    float x = to.x-from.x, y = to.y-from.y;
+    float den = fmaxf(.001f,a*a+b*b);
+    float dot = (a*x+b*y)/den, cross = (a*y-b*x)/den;
+    float scale = fmaxf(.01f,hypotf(dot,cross));
+    for (int j = 0; j < 3; ++j) {
+        float u = m->m[0][j], v = m->m[1][j];
+        float f = (a*u+b*v)/den*(scale-1);
+        u += a*f;
+        v += b*f;
+        m->m[0][j] = (dot*u-cross*v)/scale;
+        m->m[1][j] = (cross*u+dot*v)/scale;
+    }
+    m->m[0][3] = from.x;
+    m->m[1][3] = from.y;
+}
+
+// Sandy's four-second combination: jumping chop, high guard, double
+// strike, flip, landing. Give her partner a guard, feints and counters
+// during the openings. The two actors share one 30 Hz match clock.
+static void counter(const RigData *r, RigMatrix *pose, float t)
+{
+    rig_sample(r,IDLE,0,pose);
+    RigMatrix guard[48];
+    rig_sample(r,WALK,6,guard);
+    float block = pulse(t,10,7,9)+pulse(t,40,9,8)+pulse(t,70,7,9)+pulse(t,105,6,6);
+    float jab = pulse(t,25,5,7)+pulse(t,54,6,7)+pulse(t,94,5,6);
+    float dip = pulse(t,20,5,5)+pulse(t,49,6,5)+pulse(t,87,6,7);
+    float shift = .45f*jab-.39f*block-.18f*dip;
+    for (int i = 0; i < r->bones; ++i) {
+        RigMatrix *m = &pose[i];
+        const char *name = r->names[i];
+        float u = fminf(1,fmaxf(0,m->m[1][3]/2));
+        m->m[0][3] += u*shift;
+        m->m[1][3] += u*(.12f*sinf(t*PI/6)-.33f*dip+.18f*block-.19f*jab);
+        if (strstr(name,"FOOT_R") || strstr(name,"TOE_R")) {
+            m->m[0][3] += jab*.36f;
+            m->m[1][3] += dip*.24f;
+        }
+    }
+    for (int i = 0; i < 2; ++i) {
+        int arm = rig_joint(r,i ? "BN_SHOULDER_R" : "BN_SHOULDER_L");
+        int forearm = rig_joint(r,i ? "BN_ELBOW_R" : "BN_ELBOW_L");
+        RigMatrix *upper = &pose[arm], *lower = &pose[forearm];
+        // Use the straight walk arms for the solve, but keep the sockets
+        // of the bobbing idle torso. Open the near shoulder into the guard.
+        Vector2 shoulder = pivot(upper);
+        if (!i) shoulder.x -= .24f;
+        *upper = guard[arm];
+        *lower = guard[forearm];
+        Vector2 old = pivot(lower);
+        Vector2 wrist = {old.x-lower->m[0][2],old.y-lower->m[1][2]};
+        Vector2 hand = i ? (Vector2){shoulder.x+1.67f+.77f*jab,shoulder.y-.42f+.68f*block+.45f*jab} :
+                           (Vector2){shoulder.x+1.07f+.21f*block-.46f*jab,shoulder.y-1.27f+.48f*block};
+        Vector2 mid = elbow(shoulder,hand,1.32,1.15);
+        aim(upper,shoulder,mid,old);
+        aim(lower,mid,hand,wrist);
+        // Both links must clear the idle body, including the near sleeve.
+        upper->m[2][3] = i ? .24f : .45f;
+        lower->m[2][3] = upper->m[2][3]+.05f;
+    }
+}
+
+static bool leg(const char *name)
+{
+    return strstr(name,"THIGH") || strstr(name,"KNEE") || strstr(name,"FOOT") || strstr(name,"TOE");
+}
+
+static bool karate_pair(const Game *g)
+{
+    int phase = g->day.work[SANDY].phase;
+    return phase == WORK_SPAR || phase == WORK_SPAR_GOING || phase == WORK_SPAR_READY ||
+           (phase == WORK_IDLE && g->spar_preview);
+}
+
+// Keep Plankton's sideways bounds and high hops inside his click target.
+// Apply the same translation to the drum and both sticks as to the body.
+static void center_plankton(const RigData *r, RigMatrix *bones)
+{
+    Vector2 hip = pivot(&bones[rig_joint(r,"BN_HIP")]);
+    for (int i = 0; i < r->bones; ++i) {
+        bones[i].m[0][3] -= .9f*hip.x;
+        bones[i].m[1][3] -= .82f*(hip.y-.55f);
+    }
+}
+
+static bool at_lagoon(const Game *g)
+{
+    return g->panel == DESTINATION_PANEL && g->destination.map == LAGOON;
+}
+
+// The path follows the unbuildable strip around the front of the beach.
+// Enter from behind the west parasol and retrace the same path on return.
+// Use world coordinates and the saved clock, independent of camera or zoom.
+float lagoon_position(const Game *g, bool *left, float *stride)
+{
+    LagoonTrip t = g->day.lagoon;
+    float alpha = shore_reaction(g) ? 0 : g->clock.remainder;
+    float time = t.phase == LAGOON_STROLL ? (LAGOON_TICKS-t.ticks+alpha)/SIM_HZ :
+                 t.phase == LAGOON_RETURN ? (LAGOON_TICKS-t.departure)/(float)SIM_HZ : 0;
+    int leg = (int)(time/15);
+    float u = fmodf(time,15);
+    float walk = fminf(1,fmaxf(0,(u-1)/13));
+    float x = -360+640*((leg & 1) ? 1-walk : walk);
+    if (t.phase == LAGOON_ARRIVING || t.phase == LAGOON_RETURN) {
+        float on_sand = fmaxf(0,-lagoon_gate(g,t.visitor)/SHORE_STEPS);
+        if (left) *left = t.phase == LAGOON_RETURN;
+        if (stride) *stride = fminf(1,(1-on_sand)*12);
+        return mix(-536,x,on_sand);
+    }
+    if (left) *left = (leg & 1) != 0;
+    if (stride) *stride = t.phase == LAGOON_STROLL ? fminf(1,fminf(walk,1-walk)*32) : 0;
+    return x;
+}
+
+// Both hands are painted into the forearm skins. Aim their palm centers
+// at the two grips and return the shaft center in the same model space.
+static Vector2 press(const RigData *r, RigMatrix *pose, bool sandy, float now)
+{
+    rig_sample(r,sandy ? IDLE : ACTION,sandy ? 0 : 24,pose);
+    float cycle = (now+(sandy ? 4 : 0))*2*PI/72;
+    float lift = .5f-.5f*cosf(cycle);
+    float drive = lift*lift*(3-2*lift);
+    float dip = (1-drive)*(sandy ? .34f : .52f);
+    for (int i = 0; i < r->bones; ++i)
+        pose[i].m[1][3] -= dip*fminf(1,fmaxf(0,(pose[i].m[1][3]-.7f)/2));
+
+    Vector2 bar = {0,sandy ? mix(3.9f,8.12f,drive) : mix(5.85f,10.25f,drive)};
+    for (int i = 0; i < 2; ++i) {
+        int side = i ? 1 : -1;
+        RigMatrix *upper = &pose[rig_joint(r,i ? "BN_SHOULDER_R" : "BN_SHOULDER_L")];
+        RigMatrix *lower = &pose[rig_joint(r,i ? "BN_ELBOW_R" : "BN_ELBOW_L")];
+        Vector2 root = pivot(upper), old = pivot(lower);
+        Vector2 palm = sandy ? (i ? (Vector2){.72f,-1.08f} : (Vector2){-.21f,-1.22f}) :
+                               (i ? (Vector2){-.85f,2.18f} : (Vector2){-.14f,2.07f});
+        if (sandy) {
+            // The round sleeve caps extend past the elbow pivot.
+            old.x += .27f*(old.x-root.x);
+            old.y += .27f*(old.y-root.y);
+        }
+        palm.x += old.x;
+        palm.y += old.y;
+        Vector2 grip = {side*(sandy ? 2.18f : 3.42f),bar.y};
+        float flare = 4*drive*(1-drive);
+        Vector2 mid = {side*(sandy ? 1.98f+.48f*flare : 3.05f+.67f*flare),
+                       bar.y-(sandy ? 1.77f : 2.37f)};
+        root.y += drive*(sandy ? .32f : .37f);
+        aim(upper,root,mid,old);
+        aim(lower,mid,grip,palm);
+        lower->m[2][3] = .7f;
+    }
+    return bar;
+}
+
+// Translate the arm chain and its hand socket onto the planted idle pose.
+static void hold_net(const RigData *r, int who, float now, RigMatrix *stance)
+{
+    RigMatrix hold[48];
+    rig_sample(r,IDLE,who == PATRICK ? 36+sinf(now*.12f) : now,stance);
+    rig_sample(r,ACTION,who == PATRICK ? 5 : 0,hold);
+    int upper = rig_joint(r,"BN_SHOULDER_R"), lower = rig_joint(r,"BN_ELBOW_R");
+    for (int j = 0; j < 3; ++j) {
+        hold[lower].m[j][3] += stance[upper].m[j][3]-hold[upper].m[j][3];
+        hold[upper].m[j][3] = stance[upper].m[j][3];
+    }
+    stance[upper] = hold[upper];
+    stance[lower] = hold[lower];
+}
+
+static bool wand_ride(const Game *g)
+{
+    return bubble_rider(g,g->encounters.rider-1);
+}
+
+static bool perform(const Game *g, int slot, int who, const RigData *r, RigMatrix *bones)
+{
+    float alpha = g->clock.remainder;
+    float now = (float)(g->clock.ticks % 36000)+alpha;
+    bool outside = g->day.work[who].phase == WORK_OUTSIDE;
+    if (slot == who && !at_lagoon(g) && lagoon_gate(g,who) > 0) {
+        float gate = lagoon_gate(g,who)/SIGN_STEP;
+        bool home = lagoon_busy(&g->day,who) && g->day.lagoon.phase == LAGOON_RETURN;
+        float distance = home ? gate : 1-gate;
+        rig_sample(r,WALK,g->gait[who].distance+distance*cast_info[who].frames_per_tile,bones);
+        if (who == PLANKTON) center_plankton(r,bones);
+        return false;
+    }
+    bool shore_meal = slot == who && lagoon_busy(&g->day,who) && shore_reaction(g);
+    if (slot == who && at_lagoon(g) && lagoon_busy(&g->day,who) && !shore_meal) {
+        float stride;
+        bool left;
+        float x = lagoon_position(g,&left,&stride);
+        rig_sample(r,IDLE,now,bones);
+        if (stride > 0) {
+            RigMatrix walk[48];
+            float steps = (left ? 280-x : x+536)/32;
+            rig_sample(r,WALK,steps*cast_info[who].frames_per_tile,walk);
+            blend(r,bones,walk,stride);
+        }
+        if (who == PLANKTON) center_plankton(r,bones);
+        return false;
+    }
+    bool island = slot == SPONGEBOB && who == SPONGEBOB && g->panel == DESTINATION_PANEL &&
+                  g->destination.map == TICKI && tiki_busy(&g->day,who);
+    if (island) {
+        int phase = g->day.tiki.phase;
+        if (phase == TIKI_ARRIVING || phase == TIKI_RETURN)
+            rig_sample(r,WALK,now,bones);
+        else if (phase == TIKI_EXPLORE)
+            rig_sample(r,WALK,now*.65f,bones);
+        else if (phase == TIKI_SING)
+            rig_sample(r,ACTION,now*1.25f,bones);
+        else rig_sample(r,IDLE,now,bones);
+        return false;
+    }
+    if (who == SANDY && at_lagoon(g) && g->day.beach.kind == CONTEST && g->day.beach.travel > 0) {
+        rig_sample(r,WALK,now,bones);
+        return false;
+    }
+    if (who == LARRY && at_lagoon(g) && !shore_meal) {
+        const BeachJob *job = &g->day.beach;
+        int clip = IDLE;
+        if (job->kind == LIFEGUARD || job->kind == CONTEST) {
+            if (job->travel > 0) clip = WALK;
+            else if (job->ticks > 0 && job->kind == CONTEST) clip = ACTION;
+        }
+        rig_sample(r,clip,now,bones);
+        if (job->kind == LIFEGUARD && !job->travel && job->ticks > 0) {
+            // Raise the far claw to carry the rope, leaving room for the
+            // float to hang clear of both pincers and above the sand.
+            RigMatrix *upper = &bones[rig_joint(r,"BN_SHOULDER_R")];
+            RigMatrix *lower = &bones[rig_joint(r,"BN_ELBOW_R")];
+            Vector2 old = pivot(lower);
+            lower->m[0][3] += 2.04f;
+            lower->m[1][3] += 2.7f;
+            aim(upper,pivot(upper),pivot(lower),old);
+        }
+        return false;
+    }
+    if (slot == who && g->celebration_left[who]) {
+        float frame = celebration_frame(g,who)/CELEBRATION_TICKS;
+        if (who == SPONGEBOB || who == SANDY) {
+            rig_sample(r,SPECIAL,frame*r->clips[SPECIAL].count,bones);
+            return who == SANDY || g->day.work[SANDY].phase == WORK_SPAR;
+        }
+        if (who == LARRY || who == KRABS) {
+            rig_sample(r,ACTION,frame*(r->clips[ACTION].count-1),bones);
+            if (who == KRABS && !meal_left(g,who)) {
+                // His eyestalks make the two strokes of a dollar sign.
+                // Keep the curved part readable in either direction.
+                RigMatrix *mark = &bones[rig_joint(r,"Cash_BN_EYEMONEY")];
+                for (int j = 0; j < 3; ++j) mark->m[0][j] *= -1;
+            }
+            return who == KRABS;
+        }
+        if (who == PLANKTON) {
+            rig_sample(r,ACTION,celebration_frame(g,who),bones);
+            center_plankton(r,bones);
+            return true;
+        }
+        if (who == PATRICK) {
+            // Rise through the open-arm part of Cheer and reverse it on
+            // landing, before the original clip's flattened impact pose.
+            rig_sample(r,SPECIAL,13*sinf(frame*PI),bones);
+            return false;
+        }
+    }
+    if ((who == LARRY || who == PUFF || is_bot(who) || is_officer(who)) && slot == who && g->meals[who].left) {
+        int clip = is_bot(who) ? BOT_EAT : SPECIAL;
+        rig_sample(r,clip,meal_frame(g,who)*r->clips[clip].count/MEAL_TICKS,bones);
+        return false;
+    }
+    if (is_bot(who)) {
+        if (slot == PREVIEW_JOB && g->panel == LAB_PANEL) {
+            // The prototype shares the minion rig, never the resident's job or mood.
+            float t = fmodf(now,120);
+            int clip = g->day.lab_ticks < 0 ? BOT_CHEER : IDLE;
+            rig_sample(r,clip,now,bones);
+            if (g->day.lab_ticks <= 0 || t >= r->clips[BOT_SHORT].count) return false;
+            RigMatrix spark[48];
+            rig_sample(r,BOT_SHORT,t,spark);
+            blend(r,bones,spark,fminf(1,fminf(t,r->clips[BOT_SHORT].count-t)/4));
+            return t >= 4 && t < r->clips[BOT_SHORT].count-4;
+        }
+        int frame = bot_performance_frame(g,who);
+        if (slot == PREVIEW_JOB || frame >= 0) {
+            int clip = who == BOT_RED ? BOT_DANCE : who == BOT_GREEN ? BOT_SHORT : BOT_FALL;
+            float time = slot == PREVIEW_JOB ? now : frame+alpha;
+            if (clip == BOT_SHORT) {
+                // Ease the mismatched last two electrical poses back to
+                // frame zero, including the wrap between the two sparks.
+                float end = fmodf(time,r->clips[clip].count) - 27;
+                if (end > 0) time += end*(1-end/3);
+            }
+            rig_sample(r,clip,time,bones);
+            return r->body_triangles < r->triangles;
+        }
+    }
+    if (who == PLANKTON && (outside || slot == PREVIEW_JOB)) {
+        // March in place when blocked. Only a meal pauses the town beat.
+        float frame = slot == PREVIEW_JOB ? (float)(g->clock.ticks % DRUM_CYCLE)+alpha :
+                      g->drum_ticks+(enjoying_meal(g,who) ? 0 : alpha);
+        rig_sample(r,ACTION,frame,bones);
+        center_plankton(r,bones);
+        return true;
+    }
+    if (slot == PREVIEW_JOB) {
+        rig_sample(r,WALK,now,bones);
+        return false;
+    }
+    bool preview = slot >= RESIDENT_COUNT;
+    bool pair = preview ? karate_pair(g) : g->day.work[SANDY].phase == WORK_SPAR;
+    bool eating = enjoying_meal(g,SANDY) || enjoying_meal(g,SPONGEBOB);
+    float t = fmodf(preview ? now : g->spar_ticks+(eating ? 0 : alpha),120);
+    if (pair && (who == SANDY || who == SPONGEBOB)) {
+        if (who == SANDY) rig_sample(r,SPECIAL,t,bones);
+        else counter(r,bones,t);
+        return true;
+    }
+    Gait gait = g->gait[who];
+    float phase = gait.distance + gait.speed*(alpha-1);
+    float weight = gait.weight*gait.weight*(3-2*gait.weight);
+    if (who == SQUIDWARD && (outside || preview || g->clarinet_left)) {
+        float phrase = preview ? now :
+                       g->clarinet_left ? CLARINET_TICKS-g->clarinet_left+alpha :
+                       g->parade_ticks+alpha;
+        // The instrument, the blowing mouth and both sets of fingers were
+        // animated together. Let the upper body play even at a standstill.
+        rig_sample(r,ACTION,phrase*(4.f/3),bones);
+        RigMatrix stance[48];
+        rig_sample(r,IDLE,0,stance);
+        if (!preview && !g->clarinet_left && weight > 0) {
+            RigMatrix walk[48];
+            rig_sample(r,WALK,phase,walk);
+            blend(r,stance,walk,weight);
+        }
+        int hip = rig_joint(r,"BN_HIP");
+        float dy = stance[hip].m[1][3]-bones[hip].m[1][3];
+        for (int i = 0; i < r->bones; ++i) {
+            if (leg(r->names[i])) bones[i] = stance[i];
+            else bones[i].m[1][3] += dy;
+            // Notes are keyed separately to the eight attacks in the mix.
+            if (strstr(r->names[i],"HAND_NOTE")) bones[i] = (RigMatrix){0};
+        }
+        return true;
+    }
+    if (who == SANDY && (outside || preview)) {
+        // Continue the arm combination when a neighbor blocks the route.
+        // Blend the feet to a standing guard instead of holding a midair kick.
+        rig_sample(r,ACTION,now,bones);
+        if (!preview && weight < 1) {
+            RigMatrix guard[48];
+            rig_sample(r,SPECIAL,32+6*sinf(now*.17f),guard);
+            blend(r,bones,guard,1-weight);
+        }
+        return true;
+    }
+    if (who == PATRICK && outside) {
+        rig_sample(r,SPECIAL,15+.4f*sinf(g->lift_ticks*.085f),bones);
+        return false;
+    }
+    if (slot == SPONGEBOB && wand_ride(g)) {
+        float frame = (BUBBLE_TICKS-g->encounters.left+alpha)/BUBBLE_TICKS;
+        rig_sample(r,SPECIAL,frame*r->clips[SPECIAL].count,bones);
+        return false;
+    }
+    if (slot == PATRICK && net_mishap(g)) {
+        hold_net(r,who,now,bones);
+        rig_mood(g,who,r,bones);
+        return false;
+    }
+    int trip = day_trip(&g->day,who);
+    if (trip >= 0 && g->day.trips[trip].ticks > 0) {
+        if (g->day.trips[trip].fields) {
+            HuntingPose p = hunting_pose(g,trip,who);
+            RigMatrix stance[48];
+            rig_sample(r,ACTION,p.age*(who == PATRICK ? 24 : 30),bones);
+            if (p.rest > 0) {
+                hold_net(r,who,now,stance);
+                blend(r,bones,stance,p.rest);
+            }
+            rig_hunt(r,bones,who,p);
+        } else rig_sample(r,ACTION,phase,bones);
+        return false;
+    }
+    // The cheer owns both the eyes and the mouth. Fade it out with the
+    // standing pose, keeping the regular walk's blink at full stride.
+    bool cheer = (who == PUFF || is_officer(who) || (is_bot(who) && !outside)) &&
+                 g->moods[who].face == FACE_HAPPY && weight < 1 && !street_reaction(g,who) &&
+                 !bubble_rider(g,who);
+    if (cheer) rig_sample(r,is_bot(who) ? BOT_CHEER : ACTION,now,bones);
+    else if (who == PATRICK && bubble_rider(g,who)) rig_sample(r,IDLE,36+sinf(now*.12f),bones);
+    else rig_sample(r,IDLE,now+who*11,bones);
+    if (weight > 0) {
+        RigMatrix walk[48];
+        rig_sample(r,WALK,phase,walk);
+        blend(r,bones,walk,weight);
+    }
+    if (who == PLANKTON) center_plankton(r,bones);
+    if (!outside && !cheer) rig_mood(g,who,r,bones);
+    return false;
+}
+
+static Vector3 vertex(const RigVertex *v, const RigMatrix *pose)
+{
+    float out[3] = {0};
+    for (int j = 0; j < 4; ++j) {
+        const float *p = v->local[j];
+        if (!p[3]) continue;
+        for (int k = 0; k < 3; ++k) {
+            const float *row = pose[v->joints[j]].m[k];
+            out[k] += row[0]*p[0]+row[1]*p[1]+row[2]*p[2]+row[3]*p[3];
+        }
+    }
+    return (Vector3){out[0],out[1],out[2]};
+}
+
+static void carry(const Game *g, int who, const RigData *r, RigMatrix *pose)
+{
+    int shoulder = rig_joint(r,"BN_SHOULDER_R"), hip = rig_joint(r,"BN_HIP");
+    // The citizens' fins are rigid, with a single shoulder pivot. These
+    // are the actual distal vertices of the full-size Bare meshes.
+    int tip = who == JUDY ? JUDY_FIN : DAVE_FIN;
+    if (shoulder < 0 || hip < 0 || tip >= r->vertices) return;
+    Vector3 fin = vertex(&r->points[tip],pose);
+    Vector2 target = pivot(&pose[hip]);
+    if (who == JUDY) {
+        float t = (float)(g->clock.ticks%90+g->clock.remainder);
+        float sniff = pulse(t,26,13,14)+pulse(t,51,10,15);
+        target.x += 1.64f-.17f*sniff;
+        target.y += .10f+.26f*sniff;
+    } else {
+        float t = (float)(g->clock.ticks%120+g->clock.remainder);
+        float aim = pulse(t,86,24,24);
+        target.x += 1.01f+.3f*aim;
+        target.y += .13f+.63f*aim;
+    }
+    aim(&pose[shoulder],pivot(&pose[shoulder]),target,(Vector2){fin.x,fin.y});
+}
+
+static void triangles(const RigData *r, const Vector3 *points, int first, int end,
+                      Texture2D texture, bool red)
+{
+    int n = (end-first)*3;
+    rlCheckRenderBatchLimit(n);
+    rlSetTexture(texture.id);
+    rlBegin(RL_TRIANGLES);
+    rlColor4ub(red ? 0 : 255,255,255,255);
+    for (int i = 3*first; i < 3*end; ++i) {
+        int j = r->indices[i];
+        const RigVertex *v = &r->points[j];
+        rlTexCoord2f(v->uv[0],v->uv[1]);
+        rlVertex3f(points[j].x,points[j].y,points[j].z);
+    }
+    rlEnd();
+    rlSetTexture(0);
+}
+
+// SpongeBob's head shares the body plane. The padded crown is painted at
+// twice the skin resolution with 33 px of left and 42 px of top overhang
+// in the original atlas. Sample the posed plane, not a screen-space box.
+static void headguard(Texture2D pad, const Vector3 *points)
+{
+    Vector3 o = points[BOB_CROWN], right = points[BOB_CROWN_SIDE], down = points[BOB_HEM];
+    static const Vector2 uv[] = {{0,0},{1,0},{1,1},{0,1}};
+    rlCheckRenderBatchLimit(4);
+    rlSetTexture(pad.id);
+    rlBegin(RL_QUADS);
+    rlColor4ub(255,255,255,255);
+    for (int i = 0; i < 4; ++i) {
+        float u = (uv[i].x*210-33)/151.08032f;
+        float v = (uv[i].y*130-42)/155.49635f;
+        rlTexCoord2f(uv[i].x,uv[i].y);
+        rlVertex3f(o.x+u*(right.x-o.x)+v*(down.x-o.x),
+                   o.y+u*(right.y-o.y)+v*(down.y-o.y),
+                   o.z+u*(right.z-o.z)+v*(down.z-o.z)+.006f);
+    }
+    rlEnd();
+    rlSetTexture(0);
+}
+
+// The uniform and stride are from PoliceFish_S. Each officer wears a
+// different set of drawings in the animated head's local Y/Z plane.
+static Vector2 officer_point(const RigMatrix *head, float x, float y)
+{
+    float u = (111-x)/74, v = (290-y)/74;
+    return (Vector2){head->m[0][3]+u*head->m[0][1]+v*head->m[0][2],
+                     head->m[1][3]+u*head->m[1][1]+v*head->m[1][2]};
+}
+
+static void officer_head(Cast *cast, const Game *g, int who, const RigMatrix *head,
+                         float x, float y, float scale, float width)
+{
+    int face = g->moods[who].face;
+    if (g->meals[who].left) {
+        float frame = meal_frame(g,who);
+        face = (frame >= 4 && frame < 12) || (frame >= 16 && frame < 23) ? 5 : FACE_HAPPY;
+    } else if (g->police_grin) {
+        // A left-facing pose mirrors the whole card. Aim the eyes in local
+        // space so they follow Patrick as he crosses behind the walker.
+        Vector2 p = g->walkers[PATRICK].position, q = g->walkers[who].position;
+        bool left = p.x-p.y < q.x-q.y;
+        face = left == g->walkers[who].left ? 6 : 7;
+    } else if ((g->clock.ticks+31*(who+1))%(109+who*7) < 3) face = 4;
+    static const Vector2 uv[] = {{0,0},{1,0},{1,1},{0,1}};
+    rlCheckRenderBatchLimit(4);
+    rlSetTexture(cast->officer_heads[who-OFFICER_TALL].id);
+    rlBegin(RL_QUADS);
+    rlColor4ub(255,255,255,255);
+    for (int i = 0; i < 4; ++i) {
+        Vector2 p = officer_point(head,256*uv[i].x,320*uv[i].y);
+        rlTexCoord2f((face%4+uv[i].x)/4,(face/4+uv[i].y)/2);
+        rlVertex3f(x+scale*SS*width*p.x,y-scale*SS*(p.y-cast_info[who].floor),-.48f);
+    }
+    rlEnd();
+    rlSetTexture(0);
+}
+
+// Patrick opens into a five-point star in his supplied cheer. Travel
+// across the hand tips in that pose, then land on the waiting foot mark.
+static void cartwheel(Vector3 *points, int count, float x, float y, float frame)
+{
+    float u = fmaxf(0,fminf(1,(frame-8)/36));
+    float angle = 2*PI*u*u*(3-2*u)-.21f*pulse(frame,6,6,5)+.17f*pulse(frame,46,5,8);
+    float c = cosf(angle), s = sinf(angle);
+    float squash = .15f*(pulse(frame,6,6,4)+pulse(frame,45,4,8));
+    float shift = -12*SS*sinf(2*PI*u);
+    float floor = -INFINITY, top = INFINITY;
+    for (int i = 0; i < count; ++i) {
+        float dx = points[i].x-x, dy = points[i].y-y+39*SS;
+        points[i].x = x+shift+(dx*c-dy*s)*(1+squash*.6f);
+        points[i].y = (dx*s+dy*c)*(1-squash);
+        floor = fmaxf(floor,points[i].y);
+        top = fminf(top,points[i].y);
+    }
+    float hop = SS*(9*pulse(frame,17,7,5)+11*pulse(frame,27,6,6)+7*pulse(frame,37,5,6));
+    // The full stretch of the cheer is taller than one cast cell. Keep
+    // the flipped star clear of the neighbour above, including the hop.
+    float scale = fminf(1,SS*100/fmaxf(1,floor-top));
+    for (int i = 0; i < count; ++i) {
+        points[i].x = x+scale*(points[i].x-x);
+        points[i].y = y+scale*(points[i].y-floor)-hop;
+    }
+}
+
+static void render_slot(Cast *cast, const Game *g, int slot)
+{
+    int who = actor(cast,slot);
+    const RigData *r = &cast->models[is_bot(who) ? BOT_RED : is_officer(who) ? OFFICER_TALL : who];
+    RigMatrix pose[48];
+    const BeachJob *job = &g->day.beach;
+    bool lifting = (slot == LARRY || slot == SANDY) && at_lagoon(g) && job->kind == CONTEST &&
+                   !job->travel && job->ticks > 0 && day_built(&g->day,GYM_LOT);
+    bool props = false;
+    Vector2 bar = {0};
+    if (lifting) bar = press(r,pose,who == SANDY,g->clock.ticks%36000+g->clock.remainder);
+    else props = perform(g,slot,who,r,pose);
+    if ((who == DAVE || who == JUDY) &&
+        (slot == PREVIEW_JOB || g->day.work[who].phase == WORK_OUTSIDE))
+        carry(g,who,r,pose);
+    float scale = cast_info[who].scale, floor = cast_info[who].floor;
+    // The low marching stance leaves room for a full 52 px silhouette.
+    if (who == PLANKTON && props) scale = 12.5f;
+    float x = (slot%COLS*CELL+CELL*.5f)*SS, y = (slot/COLS*CELL+BASE)*SS;
+    float width = who == OFFICER_SHORT ? 1.24f : 1;
+    if (is_officer(who)) x += .25f*SS*scale;
+    if (slot == PREVIEW_JOB && is_bot(who)) {
+        // Frame the full motion in the round preview. The fall and smoke
+        // travel much farther right than the other performances.
+        scale = g->panel == LAB_PANEL ? (g->day.lab_ticks < 0 ? 10 : 11) :
+                who == BOT_BLUE ? 3.5f : 4.6f;
+        x += SS*scale*(who == BOT_BLUE ? -3.6f : 1);
+        y -= SS*(who == BOT_BLUE ? 7 : 2);
+    } else if (is_bot(who) && props) {
+        // The fall rolls four model units off the source mark. Keep the
+        // moving casing over its street shadow and within its pick area,
+        // carrying the effect rig along with it. Retain the airborne arc.
+        float shift = pose[rig_joint(r,"BN_BODY")].m[0][3];
+        x -= SS*scale*(shift - 1.2f*tanhf(shift/1.2f));
+    }
+    // The clips were drawn on level ground. Tilt the path of the ankles
+    // toward the far or near end of the isometric tile. Fade the correction
+    // up the shin so it doesn't roll the shoulders or shear the face.
+    bool walking = slot < RESIDENT_COUNT && g->panel != DESTINATION_PANEL &&
+                   !(is_bot(who) && (props || g->meals[who].left)) &&
+                   !((who == SANDY || who == SPONGEBOB) && g->day.work[SANDY].phase == WORK_SPAR);
+    float slope = walking ? (g->walkers[who].uphill ? .26f : -.26f)*g->gait[who].weight : 0;
+    // The SpongeBob export appends both mitts after the body mesh.
+    int mitt = props && who == SPONGEBOB && r->body_triangles < r->triangles ?
+               r->indices[3*r->body_triangles] : r->vertices;
+    Vector3 points[2048];
+    for (int i = 0; i < r->vertices; ++i) {
+        Vector3 p = vertex(&r->points[i],pose);
+        if (i >= mitt && strncmp(r->names[r->points[i].joints[0]],"Wand_",5)) {
+            // Fit the pads around the palm, leaving the elbow exposed.
+            // Their bind-space length runs from -.42 to -2.21 on Z.
+            const RigMatrix *m = &pose[r->points[i].joints[0]];
+            p.x = mix(m->m[0][3]-1.5f*m->m[0][2],p.x,.84f);
+            p.y = mix(m->m[1][3]-1.5f*m->m[1][2],p.y,.84f);
+        }
+        float u = fminf(1,fmaxf(0,who == PLANKTON ? 1-2*p.y : (2.2f-p.y)*.55f));
+        p.y += slope*p.x*u*u*(3-2*u);
+        points[i] = (Vector3){x+scale*SS*width*p.x,y-scale*SS*(p.y-floor),-.5f+.09f*p.z};
+    }
+    if (is_bot(who) && slot == who) {
+        // Use the casing and legs, never the transient sparks or smoke, for
+        // picking. Lift only sunk poses; preserve jumps in the source clip.
+        float left = INFINITY, right = -INFINITY, top = INFINITY, bottom = -INFINITY;
+        for (int i = 0; i < 3*r->body_triangles; ++i) {
+            Vector3 p = points[r->indices[i]];
+            left = fminf(left,p.x);
+            right = fmaxf(right,p.x);
+            top = fminf(top,p.y);
+            bottom = fmaxf(bottom,p.y);
+        }
+        float sink = fmaxf(0,bottom-y);
+        for (int i = 0; i < r->vertices; ++i) points[i].y -= sink;
+        float unit = SS*cast_info[who].height;
+        float center = (slot%COLS*CELL+CELL*.5f)*SS;
+        cast->bot_bounds[who-BOT_RED] = (Rectangle){(left-center)/unit,(top-sink-y)/unit,
+                                                   (right-left)/unit,(bottom-top)/unit};
+        y -= sink;
+    }
+    bool blowing = slot == SPONGEBOB && (g->celebration_left[SPONGEBOB] || wand_ride(g));
+    if (who == SPONGEBOB && (props || blowing)) {
+        // The wand includes a gripping hand. During sparring, the pads
+        // replace both hand quads, but leave the wand itself in place.
+        for (int v = 1; v < 4; ++v) {
+            if (props) points[BOB_LEFT+v] = points[BOB_LEFT];
+            points[BOB_RIGHT+v] = points[BOB_RIGHT];
+        }
+    }
+    int anchor = rig_joint(r,is_bot(who) ? "BN_BODY" : who == PUFF ? "BN_MOUTH_EAT" :
+                           who == LARRY ? "BN_HEAD" : who == SQUIDWARD ? "BN_HAND_CLARINET" :
+                           who == SPONGEBOB || who == PATRICK ? "BN_ELBOW_R" : "BN_HIP");
+    Vector2 joint = pivot(&pose[anchor >= 0 ? anchor : 0]);
+    if (is_officer(who)) {
+        joint = officer_point(&pose[rig_joint(r,"BN_HEAD")],183,232);
+        joint.x = joint.x*width+.25f;
+    } else if (lifting) joint = bar;
+    else if (is_bot(who)) {
+        // Center of the near toast slot, in the casing's local coordinates.
+        const RigMatrix *body = &pose[anchor];
+        joint.x += .26f*body->m[0][0]+1.52f*body->m[0][1];
+        joint.y += .26f*body->m[1][0]+1.52f*body->m[1][1];
+    }
+    else if (who == LARRY) {
+        // The toothy grin is painted just above the head pivot.
+        joint.x += .17f;
+        joint.y += .4f;
+    }
+    if (slot == PATRICK && g->celebration_left[PATRICK]) {
+        cartwheel(points,r->vertices,x,y,celebration_frame(g,PATRICK));
+    } else if (who == PATRICK && g->day.work[PATRICK].phase == WORK_OUTSIDE) {
+        // The cheer is airborne in the source clip. Pin the ends of the
+        // star's legs to the sand, then map both tips to the moving rim.
+        float bottom = points[STAR_KNEE].y;
+        for (int v = STAR_KNEE; v <= STAR_SHIN; ++v) bottom = fmaxf(bottom,points[v].y);
+        float top = (points[STAR_RIGHT].y+points[STAR_LEFT].y)*.5f;
+        float height = SS*fmaxf(1,rock_lift(g)+1);
+        float squash = height/fmaxf(1,bottom-top);
+        int left = rig_joint(r,"BN_ELBOW_L"), right = rig_joint(r,"BN_ELBOW_R");
+        for (int v = 0; v < r->vertices; ++v) {
+            points[v].y = y-(bottom-points[v].y)*squash;
+            points[v].x = x+(points[v].x-x)*(1.12f+.2f*(1-squash));
+            // The clean stone curves up toward its sides. Reach the two
+            // tips a little higher there without raising the torso or feet.
+            int bone = r->points[v].joints[0];
+            if (bone == left || bone == right) {
+                float reach = fmaxf(0,fminf(1,(y-points[v].y)/height*4-3));
+                points[v].y -= SS*reach*(bone == left ? 6 : 3);
+            }
+        }
+    }
+    if (who == SPONGEBOB || who == PATRICK) {
+        // The wand occupies the right hand, so carry the leash in the left.
+        int hand = who == PATRICK ? STAR_RIGHT : blowing ? BOB_LEFT : BOB_RIGHT;
+        Vector3 p = points[hand];
+        if (who == SPONGEBOB) {
+            for (int i = 1; i < 4; ++i) {
+                p.x += points[hand+i].x;
+                p.y += points[hand+i].y;
+            }
+            p.x *= .25f;
+            p.y *= .25f;
+        }
+        cast->anchor[slot] = (Vector2){(p.x-x)/SS,(p.y-y)/SS};
+    } else cast->anchor[slot] = (Vector2){scale*joint.x,y/SS-(slot/COLS*CELL+BASE)-scale*(joint.y-floor)};
+    triangles(r,points,0,r->body_triangles,cast->skin[who],false);
+    if (slot == LARRY && at_lagoon(g) && job->kind == LIFEGUARD && !job->travel && job->ticks > 0) {
+        // The notch in the pincer is painted into Larry's forearm. Locate
+        // it in the posed claw triangle, so the ring follows his breathing.
+        const Vector3 *claw = &points[LARRY_CLAW];
+        Vector3 grip = {.13f*claw[0].x+.32f*claw[3].x+.55f*claw[4].x,
+                        .13f*claw[0].y+.32f*claw[3].y+.55f*claw[4].y,claw[0].z};
+        EndShaderMode();
+        life_ring(grip,SS,(g->clock.ticks%(600*SIM_HZ)+g->clock.remainder)/SIM_HZ);
+        BeginShaderMode(cast->cutout);
+    }
+    if (is_officer(who))
+        officer_head(cast,g,who,&pose[rig_joint(r,"BN_HEAD")],x,y,scale,width);
+    if (blowing) triangles(r,points,cast->wand_first,r->triangles,cast->wand,false);
+    if (props && who == SPONGEBOB) headguard(cast->headguard,points);
+    if (props) {
+        Texture2D sheet = who == SQUIDWARD ? cast->clarinet : who == KRABS ? cast->money :
+                          who == PLANKTON || is_bot(who) ? cast->drum : cast->gloves;
+        if (who == PLANKTON && (slot == PREVIEW_JOB || !g->walkers[who].left)) sheet = cast->drum_reverse;
+        int end = who == SPONGEBOB ? cast->wand_first : r->triangles;
+        triangles(r,points,r->body_triangles,end,sheet,who == SPONGEBOB);
+    }
+}
+
+enum { SEAT_ZOOM = 4 };
+static const Vector2 wheel_hub = {6,6.45f};
+
+// Seat-local, Y up. Use the same two rotating spoke ends for the wheel
+// and the palm targets, including during recoil.
+static Vector2 spoke(float angle)
+{
+    return (Vector2){wheel_hub.x+4.7f*cosf(angle),wheel_hub.y+4.7f*sinf(angle)};
+}
+
+static void steer(const RigData *r, RigMatrix *pose, float angle)
+{
+    for (int i = 0; i < 2; ++i) {
+        RigMatrix *upper = &pose[rig_joint(r,i ? "BN_SHOULDER_R" : "BN_SHOULDER_L")];
+        RigMatrix *lower = &pose[rig_joint(r,i ? "BN_ELBOW_R" : "BN_ELBOW_L")];
+        Vector2 root = pivot(upper), old = pivot(lower);
+        int hand = i ? BOB_RIGHT : BOB_LEFT;
+        Vector2 palm = {0};
+        for (int j = 0; j < 4; ++j) {
+            Vector3 v = vertex(&r->points[hand+j],pose);
+            palm.x += .25f*v.x;
+            palm.y += .25f*v.y;
+        }
+        Vector2 grip = spoke(angle+(i ? 0 : PI));
+        Vector2 mid = i ? (Vector2){grip.x+4.6f,grip.y+.4f-2*sinf(angle)} :
+                          elbow(root,grip,7.6,5.4);
+        aim(upper,root,mid,old);
+        // The far sleeve includes the elbow cap. Tuck the open end of
+        // the forearm under it rather than exposing the atlas seam.
+        if (i) mid.x -= .72f;
+        aim(lower,mid,grip,palm);
+        upper->m[2][3] = i ? -.35f : .45f;
+        lower->m[2][3] = .6f;
+    }
+}
+
+static void seated(Cast *cast, int slot, LessonPose p, float angle)
+{
+    int who = actor(cast,slot);
+    bool driver = who == SPONGEBOB;
+    const RigData *r = &cast->models[who];
+    RigMatrix pose[48];
+    rig_sample(r,IDLE,0,pose);
+    float lean = .16f*p.jolt+.025f*p.steer+.012f*sinf(4*p.time);
+    float sx = driver ? 5.6f : 4.55f;
+    float sy = (driver ? 5.55f : 3.8f)*(1+.012f*sinf(6*p.time)-.05f*p.jolt);
+    for (int i = 0; i < r->bones; ++i) {
+        RigMatrix *m = &pose[i];
+        if (leg(r->names[i])) {
+            *m = (RigMatrix){0};
+            continue;
+        }
+        // Briefly squeeze both eyes shut on impact. The lids are separate
+        // weighted drawings in the supplied mesh.
+        if (driver && p.impact >= 0 && p.impact < .19f &&
+            !strcmp(r->names[i],"BN_EYES_CLOSED")) m->m[2][3] = 1;
+        m->m[0][3] += driver ? .08f : .35f;
+        m->m[1][3] -= driver ? 1.68f : 1.56f;
+        for (int j = 0; j < 4; ++j) {
+            m->m[1][j] *= sy;
+            m->m[0][j] = sx*m->m[0][j]+lean*m->m[1][j];
+        }
+    }
+    if (driver) steer(r,pose,angle);
+    float x = (slot%COLS*CELL+CELL*.5f)*SS, y = (slot/COLS*CELL+BASE)*SS;
+    Vector3 points[2048];
+    for (int i = 0; i < r->vertices; ++i) {
+        Vector3 v = vertex(&r->points[i],pose);
+        bool hand = driver && ((i >= BOB_LEFT && i < BOB_LEFT+4) ||
+                               (i >= BOB_RIGHT && i < BOB_RIGHT+4));
+        points[i] = (Vector3){x+v.x*SEAT_ZOOM*SS,y-v.y*SEAT_ZOOM*SS,
+                              hand ? -.15f : -.8f+.09f*v.z};
+    }
+    triangles(r,points,0,r->body_triangles,cast->skin[who],false);
+}
+
+// Lift the wheel from the 2D batch's -1 depth to between palms and sleeves.
+static void wheel(float angle)
+{
+    rlPushMatrix();
+    rlTranslatef(0,0,.5f);
+    float z = SEAT_ZOOM*SS;
+    Vector2 seat = {(SCHOOL_DRIVER%COLS*CELL+CELL*.5f)*SS,(SCHOOL_DRIVER/COLS*CELL+BASE)*SS};
+    Vector2 hub = {seat.x+wheel_hub.x*z,seat.y-wheel_hub.y*z};
+    Color ink = {26,37,52,255};
+    for (int i = 0; i < 3; ++i) {
+        Vector2 v = spoke(angle+(i == 2 ? -PI/2 : i*PI));
+        DrawLineEx(hub,(Vector2){seat.x+v.x*z,seat.y-v.y*z},.9f*z,ink);
+    }
+    DrawRing(hub,4*z,5.4f*z,0,360,48,ink);
+    DrawRing(hub,4.6f*z,5*z,0,360,48,(Color){87,110,128,255});
+    DrawCircleV(hub,1.55f*z,ink);
+    DrawCircleV(hub,z,GOLD);
+    rlPopMatrix();
+}
+
+static void pose_gary(Cast *cast, const Game *g)
+{
+    const RigData *r = &cast->gary;
+    RigMatrix pose[48];
+    float frame = g->clock.ticks%36000 + g->clock.remainder;
+    rig_sample(r,g->gary.moving ? WALK : IDLE,frame,pose);
+    float x = (GARY_SLOT%COLS*CELL+CELL*.5f)*SS, y = (GARY_SLOT/COLS*CELL+BASE)*SS;
+    float scale = 11.5f*SS;
+    // A small double nod on greeting, stretching from the grounded foot.
+    float t = (float)g->gary.reaction/SIM_HZ;
+    float nod = 1+.08f*sinf(PI*t)*sinf(4*PI*t);
+    Vector3 points[2048];
+    for (int i = 0; i < r->vertices; ++i) {
+        Vector3 p = vertex(&r->points[i],pose);
+        points[i] = (Vector3){x+scale*p.x,y-scale*nod*p.y,-.5f+.09f*p.z};
+    }
+    Vector3 shell = points[GARY_SHELL];
+    cast->anchor[GARY_SLOT] = (Vector2){(shell.x-x)/SS,(shell.y-y)/SS};
+    triangles(r,points,0,r->body_triangles,cast->gary_skin,false);
+}
+
+void pose_actors(const Game *g, const Art *art)
+{
+    Cast *cast = art->cast;
+    BeginTextureMode(cast->sheet);
+    ClearBackground(BLANK);
+    BeginShaderMode(cast->cutout);
+    rlEnableDepthTest();
+    rlDisableBackfaceCulling();
+    for (int i = 0; i < RESIDENT_COUNT; ++i) {
+        cast->furry[i] = g->day.fur_ticks[i] > 0;
+        if (day_present(&g->day,i) || (i == LARRY && at_lagoon(g) && g->day.larry_met))
+            render_slot(cast,g,i);
+    }
+    if (g->gary.visible) pose_gary(cast,g);
+    if (g->panel == WORK_PANEL && g->worker == SANDY) {
+        render_slot(cast,g,PREVIEW_SANDY);
+        if (karate_pair(g)) render_slot(cast,g,PREVIEW_SPONGE);
+    }
+    if (g->panel == WORK_PANEL && g->worker == SQUIDWARD) render_slot(cast,g,PREVIEW_MUSIC);
+    if (g->panel == LAB_PANEL) {
+        cast->preview_actor = BOT_RED;
+        render_slot(cast,g,PREVIEW_JOB);
+    } else if (g->panel == WORK_PANEL &&
+        (g->worker == JUDY || g->worker == HARRY || g->worker == DAVE ||
+         g->worker == PLANKTON || is_bot(g->worker))) {
+        cast->preview_actor = g->worker;
+        render_slot(cast,g,PREVIEW_JOB);
+    }
+    bool lesson = g->panel == SCHOOL_PANEL || (g->day.school.kind == DRIVING && g->day.school.ticks > 0);
+    float angle = 0;
+    if (lesson) {
+        LessonPose p = lesson_pose(g);
+        angle = .55f*p.steer;
+        seated(cast,SCHOOL_DRIVER,p,angle);
+        seated(cast,SCHOOL_TEACHER,p,angle);
+    }
+    EndShaderMode();
+    if (lesson) wheel(angle);
+    rlDrawRenderBatchActive();
+    rlEnableBackfaceCulling();
+    rlDisableDepthTest();
+    EndTextureMode();
+}
+
+static void draw_cell(const Art *art, int slot, Rectangle box, bool left, Color tint, bool fur)
+{
+    Texture2D sheet = art->cast->sheet.texture;
+    int who = slot == GARY_SLOT ? -1 : actor(art->cast,slot);
+    float z = box.height/(slot == GARY_SLOT ? GARY_HEIGHT : cast_info[who].height);
+    Rectangle src = {slot%COLS*SIDE, sheet.height-(slot/COLS+1)*SIDE, left ? -SIDE : SIDE, -SIDE};
+    Rectangle dest = {box.x+box.width*.5f-CELL*z*.5f,box.y+box.height-BASE*z,CELL*z,CELL*z};
+    if (fur) fur_sprite(art->cast,who,sheet,src,dest,(Vector2){0},0,tint,(Vector2){CELL,CELL},true);
+    else DrawTexturePro(sheet,src,dest,(Vector2){0},0,tint);
+}
+
+Rectangle gary_box(const Game *g)
+{
+    Vector2 foot = cell_screen(g->camera,g->gary.position.x,g->gary.position.y);
+    float z = zoom_scale(g->camera.zoom);
+    foot.x += g->gary.shoulder*z;
+    if (g->gary.transfer) {
+        Vector2 from = cell_screen(g->camera,g->gary.departure.x,g->gary.departure.y);
+        float u = g->gary.transfer/(float)GARY_TRANSFER;
+        float t = u*u*(3-2*u);
+        foot.x += (from.x-foot.x)*t;
+        foot.y += (from.y-foot.y)*t-84*z*sinf(u*PI);
+    }
+    float h = GARY_HEIGHT*z;
+    return (Rectangle){foot.x-h*.5f,foot.y-h,h,h};
+}
+
+Vector2 gary_anchor(const Art *art, Rectangle box, bool left)
+{
+    Vector2 offset = art->cast->anchor[GARY_SLOT];
+    float z = box.height/GARY_HEIGHT;
+    return (Vector2){box.x+box.width*.5f+(left ? -1 : 1)*z*offset.x,box.y+box.height+z*offset.y};
+}
+
+void draw_gary_layer(const Art *art, Rectangle box, bool left, Color tint)
+{
+    draw_cell(art,GARY_SLOT,box,left,tint,false);
+}
+
+void draw_gary(const Art *art, Rectangle box, bool left, Color tint)
+{
+    BeginShaderMode(art->cast->resolve);
+    draw_gary_layer(art,box,left,tint);
+    EndShaderMode();
+}
+
+void draw_actor_layer(const Art *art, int slot, Rectangle box, bool left, Color tint)
+{
+    draw_cell(art,slot,box,left,tint,false);
+}
+
+void draw_actor(const Art *art, int slot, Rectangle box, bool left, Color tint)
+{
+    const Cast *cast = art->cast;
+    int who = actor(cast,slot);
+    if (cast->furry[who]) {
+        draw_cell(art,slot,box,left,tint,true);
+        return;
+    }
+    BeginShaderMode(art->cast->resolve);
+    draw_actor_layer(art,slot,box,left,tint);
+    EndShaderMode();
+}
+
+void draw_seated(const Art *art, int slot, Vector2 seat, float scale, bool left, bool mask)
+{
+    float h = cast_info[actor(art->cast,slot)].height*scale/SEAT_ZOOM;
+    Rectangle box = {seat.x,seat.y-h,0,h};
+    if (mask) draw_actor_layer(art,slot,box,left,WHITE);
+    else draw_actor(art,slot,box,left,WHITE);
+}
+
+Vector2 actor_anchor(const Art *art, int who, Rectangle box, bool left)
+{
+    Vector2 offset = art->cast->anchor[who];
+    float z = box.height/cast_info[actor(art->cast,who)].height;
+    return (Vector2){box.x+box.width*.5f+(left ? -1 : 1)*z*offset.x,box.y+box.height+z*offset.y};
+}
+
+void draw_karate_preview(const Game *g, const Art *art, bool pair)
+{
+    (void)g;
+    DrawEllipseV((Vector2){476,410},94,15,ColorAlpha(SKYBLUE,.33f));
+    if (pair) draw_actor(art,PREVIEW_SPONGE,(Rectangle){373,309,83,103},false,WHITE);
+    draw_actor(art,PREVIEW_SANDY,pair ? (Rectangle){463,294,116,119} :
+                                      (Rectangle){405,259,155,158},pair,WHITE);
+}

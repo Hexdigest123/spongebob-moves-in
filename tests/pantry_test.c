@@ -1,0 +1,807 @@
+/* Headless Story: use the actual pantry hit targets, replay stale actions separately. */
+#include "core/selling.h"
+#include "editor.h"
+#include "ui/widgets.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define CHECK(expr) do { if (!(expr)) { \
+    fprintf(stderr,"%s:%d: %s\n",__FILE__,__LINE__,#expr); exit(EXIT_FAILURE); \
+} } while (0)
+
+static Game game;
+static Art art;
+
+static bool button(ActionType type, int value)
+{
+    for (int y = 8; y < VIEW_H; y += 16)
+        for (int x = 8; x < VIEW_W; x += 16) {
+            game.pointer = (Vector2){x,y};
+            Action hit = menus(&game,&art,false);
+            if (hit.type == type && hit.value == value) return true;
+        }
+    return false;
+}
+
+static void click(ActionType type, int value)
+{
+    if (!button(type,value)) {
+        fprintf(stderr,"Missing action %d:%d in panel %d\n",type,value,game.panel);
+        exit(EXIT_FAILURE);
+    }
+    editor_action(&game,menus(&game,&art,false));
+}
+
+static void reopen(const char *format)
+{
+    const char *path = "pantry-test.town";
+    FirstDay before = game.day;
+    CHECK(day_save(&before,path));
+    FILE *file = fopen(path,"rb");
+    char magic[4];
+    CHECK(file && fread(magic,1,sizeof magic,file) == sizeof magic);
+    CHECK(!fclose(file) && !memcmp(magic,format,sizeof magic));
+    game_init(&game);
+    game.mode = STORY;
+    story_camera(&game.camera);
+    CHECK(day_load(&game.day,path) && !remove(path));
+    CHECK(day_town(&game.day,&game.town));
+    story_neighbors(&game);
+    CHECK(!memcmp(&game.day.kitchen,&before.kitchen,sizeof before.kitchen));
+    CHECK(!memcmp(&game.day.market,&before.market,sizeof before.market));
+    CHECK(!memcmp(game.day.upgrades,before.upgrades,sizeof before.upgrades));
+    CHECK(!memcmp(game.day.boost,before.boost,sizeof before.boost));
+    CHECK(game.day.jelly == before.jelly && game.day.random == before.random);
+    CHECK(game.panel == NO_PANEL && !game.selling && !game.dirty);
+}
+
+static void locate(int kind)
+{
+    click(ACT_FIND,kind);
+    CHECK(game.panel == NO_PANEL && game.find_left > 0);
+    CHECK(game.find_index >= 0 && game.find_index < game.town.count);
+    CHECK(game.town.objects[game.find_index].kind == kind);
+}
+
+static void select_recipe(int food)
+{
+    int page = BOOK_PAGED ? food / PRODUCTS_PER_PAGE : 0;
+    int step = page > game.book_page ? 1 : -1;
+    for (int p = game.book_page; p != page; p += step) click(ACT_BOOK_PAGE,p+step);
+    click(ACT_BOOK_SELECT,recipes[food].did);
+    CHECK(game.panel == RECIPES_PANEL && game.book_product == recipes[food].did);
+}
+
+static void old_town(void)
+{
+    game_init(&game);
+    FirstDay *d = &game.day;
+    day_init(d);
+    CHECK(day_town(d,&game.town));
+    d->jelly = 50;
+    CHECK(!day_upgrade_cost(d,FARM) && !day_upgrade(d,FARM));
+    CHECK(!day_upgrade_cost(d,GRILL) && !day_upgrade(d,GRILL));
+    CHECK(!day_boost(d,FARM,5) && d->jelly == 50);
+    CHECK(day_build(d,&game.town,(Object){PINEAPPLE,11,22}));
+    d->harvests = 63;
+    d->kitchen.coins = 50000;
+    d->kitchen.stock[BURGER] = 6;
+    CHECK(day_build(d,&game.town,(Object){DAVE_HOME,20,21}));
+    reopen("BBD3");
+
+    FirstDay before = *d;
+    editor_action(&game,(Action){ACT_PANTRY,0}); // I shortcut
+    CHECK(game.panel == PANTRY_PANEL && !button(ACT_SELL_MODE,0));
+    editor_action(&game,(Action){ACT_SELL_MODE,0});
+    editor_action(&game,(Action){ACT_SALE_OPEN,BURGER});
+    CHECK(!game.selling && game.panel == PANTRY_PANEL);
+    click(ACT_RECIPES,0);
+    CHECK(game.panel == RECIPES_PANEL && game.book_product == 1);
+    CHECK(!button(ACT_START_JOB,BURGER));
+    select_recipe(CROUTONS);
+    CHECK(!day_recipe(d,CROUTONS) && !button(ACT_FIND,BAKERY));
+    select_recipe(SALAD);
+    CHECK(day_can_start(d,job_slot(GRILL,0),SALAD) && !button(ACT_START_JOB,SALAD));
+    editor_action(&game,(Action){ACT_START_JOB,SALAD});
+    click(ACT_CLOSE,0);
+    CHECK(game.panel == PANTRY_PANEL);
+    locate(SEED_SHOP);
+    CHECK(!memcmp(&before,d,sizeof before) && !game.dirty);
+    CHECK(day_deliver(d,DAVE,0,NULL));
+    CHECK(d->kitchen.stock[BURGER] == 5);
+}
+
+static void offer(void)
+{
+    if (!game.selling) click(ACT_SELL_MODE,0);
+    CHECK(game.selling);
+    click(ACT_SALE_OPEN,BURGER);
+    CHECK(game.panel == SALE_PANEL && game.sale_food == BURGER && game.sale_quantity == 1);
+}
+
+static void tray(bool stocked)
+{
+    if (meal_center(&game,BURGER).x < 0) tray_reveal(&game,BURGER);
+    game.pointer = meal_center(&game,BURGER);
+    Action hit = menus(&game,&art,false);
+    CHECK(hit.type == ACT_MEAL && hit.value == BURGER);
+    editor_action(&game,hit);
+    CHECK(game.drag_food == (stocked ? BURGER : -1));
+    if (stocked) story_drop(&game,-1);
+}
+
+static void sales(void)
+{
+    FirstDay expected = game.day;
+    int price = sale_price(&game.day,BURGER);
+    CHECK(price > 0 && sale_quote(&game.day,BURGER,2) == 2*price);
+    click(ACT_PANTRY,0);
+    CHECK(!game.selling);
+    click(ACT_SELL_MODE,0);
+    CHECK(game.selling && !button(ACT_SALE_OPEN,PATTY));
+    click(ACT_SELL_MODE,0);
+    CHECK(!game.selling);
+    offer();
+    // On the 8-item layout a double click on the last row used to sell
+    // the selected item. Check that the two hit regions stay separate.
+    for (int y = 0; y < VIEW_H; y += 2)
+        for (int x = 0; x < VIEW_W; x += 8) {
+            game.pointer = (Vector2){x,y};
+            if (menus(&game,&art,false).type != ACT_SALE_CONFIRM) continue;
+            game.panel = PANTRY_PANEL;
+            CHECK(menus(&game,&art,false).type != ACT_SALE_OPEN);
+            game.panel = SALE_PANEL;
+        }
+    editor_action(&game,(Action){ACT_SALE_DELTA,-1});
+    CHECK(game.sale_quantity == 1);
+    click(ACT_SALE_ALL,0);
+    CHECK(game.sale_quantity == 5);
+    editor_action(&game,(Action){ACT_SALE_DELTA,1});
+    CHECK(game.sale_quantity == 5);
+    click(ACT_CLOSE,0);
+    CHECK(game.panel == PANTRY_PANEL);
+    editor_action(&game,(Action){ACT_SALE_CONFIRM,0});
+    CHECK(!memcmp(&expected,&game.day,sizeof expected) && !game.dirty);
+
+    offer();
+    click(ACT_SALE_DELTA,1);
+    click(ACT_SALE_DELTA,1);
+    CHECK(game.sale_quantity == 3);
+    click(ACT_SALE_DELTA,-1);
+    CHECK(game.sale_quantity == 2);
+    click(ACT_SALE_CONFIRM,0);
+    CHECK(game.panel == PANTRY_PANEL && game.dirty);
+    expected.kitchen.coins += 2*price;
+    expected.kitchen.stock[BURGER] -= 2;
+    CHECK(!memcmp(&expected,&game.day,sizeof expected));
+    editor_action(&game,(Action){ACT_SALE_CONFIRM,0}); // Enough left for a duplicate.
+    CHECK(!memcmp(&expected,&game.day,sizeof expected));
+    reopen("BBD3");
+    tray(true);
+
+    click(ACT_PANTRY,0);
+    offer();
+    // Stock changed after opening the offer, but there is still enough to sell one.
+    --game.day.kitchen.stock[BURGER];
+    expected = game.day;
+    editor_action(&game,(Action){ACT_SALE_CONFIRM,0});
+    CHECK(!memcmp(&expected,&game.day,sizeof expected) && !game.dirty);
+    reopen("BBD3");
+    click(ACT_PANTRY,0);
+    offer();
+    click(ACT_SALE_ALL,0);
+    CHECK(game.sale_quantity == 2);
+    click(ACT_SALE_CONFIRM,0);
+    CHECK(game.panel == PANTRY_PANEL && game.dirty);
+    expected.kitchen.coins += 2*price;
+    expected.kitchen.stock[BURGER] = 0;
+    CHECK(!memcmp(&expected,&game.day,sizeof expected));
+    CHECK(!button(ACT_SALE_OPEN,BURGER));
+    click(ACT_CLOSE,0);
+    tray(false);
+    reopen("BBD3");
+    tray(false);
+}
+
+static void recipes_by_stage(void)
+{
+    FirstDay *d = &game.day;
+    CHECK(day_begin_build(d,&game.town,(Object){BAKERY,20,9},false));
+    story_click(&game,day_lot_index(d,BAKERY_LOT));
+    CHECK(game.panel == CONSTRUCTION_PANEL && !button(ACT_UPGRADE_PANEL,OVEN));
+    int jelly = d->jelly;
+    CHECK(!day_upgrade_cost(d,OVEN) && !day_upgrade(d,OVEN) && d->jelly == jelly);
+    CHECK(!day_boost(d,OVEN,10) && d->jelly == jelly);
+    click(ACT_CLOSE,0);
+    CHECK(day_build_step(d,build_ticks(BAKERY_LOT)) == (1u << BAKERY_LOT));
+    CHECK(day_upgrade_cost(d,OVEN) == 50);
+    CHECK(day_stock_limit(d,BURGER) == 10 && day_stock_limit(d,TOAST) == 20);
+    d->wishes[KRABS].served = 1;
+    d->learned[0] = recipes[CROUTONS].did;
+    CHECK(day_stock_limit(d,CROUTONS) == 24);
+    reopen("BBDF");
+    FirstDay before = *d;
+    click(ACT_PANTRY,0);
+    click(ACT_RECIPES,0);
+    CHECK(game.book_product == 1);
+    select_recipe(CROUTONS);
+    CHECK(!d->kitchen.stock[TOAST] && !day_can_start(d,job_slot(OVEN,0),CROUTONS));
+    select_recipe(SEA_SIR_SALAD);
+    CHECK(!day_recipe(d,SEA_SIR_SALAD));
+    // Follow the missing Croutons card in the detail pane, not the list entry.
+    game.pointer = (Vector2){1037,390};
+    Action ingredient = menus(&game,&art,false);
+    CHECK(ingredient.type == (BOOK_PAGED ? ACT_BOOK_LINK : ACT_BOOK_SELECT) &&
+          ingredient.value == recipes[CROUTONS].did);
+    editor_action(&game,ingredient);
+    CHECK(game.book_product == recipes[CROUTONS].did);
+    locate(BAKERY);
+    CHECK(!memcmp(&before,d,sizeof before));
+
+    CHECK(day_expand(d,1));
+    CHECK(day_start_clearing(d,(Cell){26,9},0,CLAM,NULL));
+    CHECK(day_build(d,&game.town,(Object){MOAI,10,1}));
+    CHECK(day_stock_limit(d,BURGER) == 15 && day_stock_limit(d,TOAST) == 20);
+    CHECK(day_build(d,&game.town,(Object){ROCK_HOME,15,1}));
+    CHECK(day_stock_limit(d,BURGER) == 20 && day_stock_limit(d,TOAST) == 25);
+    CHECK(day_stock_limit(d,CROUTONS) == 32);
+    CHECK(day_build(d,&game.town,(Object){NET_STORE,12,5}));
+    CHECK(day_stock_limit(d,JELLIED_TOAST) == 10);
+    CHECK(day_build(d,&game.town,(Object){MARKET,15,5}));
+    CHECK(day_build(d,&game.town,(Object){JUICE_BAR,9,5}));
+    d->jelly_toast_made = d->croutons_made = 1;
+    CHECK(day_stock_limit(d,JELLIED_TOAST) == 15);
+    d->wishes[SPONGEBOB].served = 1;
+    d->learned[1] = recipes[SEA_SIR_SALAD].did;
+    reopen("BBDF");
+    before = *d;
+    click(ACT_PANTRY,0);
+    click(ACT_RECIPES,0);
+    for (int food = 0; food < FOOD_COUNT; ++food) {
+        bool learned = food < CHUM_CHUNKS || food == FOOD_KELP;
+        CHECK(day_recipe(d,food) == learned);
+        select_recipe(food);
+        if (!learned) {
+            CHECK(!button(ACT_FIND,CHUMINATOR) && !button(ACT_FIND,CHUM_BUCKET));
+            CHECK(!sale_price(d,food));
+        }
+    }
+    select_recipe(SEA_SIR_SALAD);
+    CHECK(!day_can_start(d,job_slot(GRILL,0),SEA_SIR_SALAD));
+    locate(KRUSTY_KRAB);
+    click(ACT_PANTRY,0);
+    click(ACT_RECIPES,0);
+    select_recipe(APPLE_JUICE);
+    locate(JUICE_BAR);
+    CHECK(!memcmp(&before,d,sizeof before) && !game.dirty);
+}
+
+static void open_station(int kind, Station station)
+{
+    click(ACT_PANTRY,0);
+    locate(kind);
+    story_click(&game,game.find_index);
+    CHECK(game.panel == PRODUCTION_PANEL && game.station == station);
+}
+
+// Both grills can fill with surplus meals before the Sell button unlocks.
+// Make a real slot available again and finish Dave's first request.
+static void early_grill_recovery(void)
+{
+    game_init(&game);
+    game.mode = STORY;
+    FirstDay *d = &game.day;
+    day_init(d);
+    CHECK(day_town(d,&game.town));
+    CHECK(day_build(d,&game.town,(Object){PINEAPPLE,11,22}));
+    d->harvests = 3;
+    d->kitchen.coins = 400;
+    d->kitchen.stock[LETTUCE] = 3;
+    d->kitchen.stock[SALAD] = 10;
+    d->kitchen.stock[PATTY] = d->kitchen.stock[KETCHUP] = 1;
+    int a = job_slot(GRILL,0), b = job_slot(GRILL,1);
+    CHECK(day_start(d,a,SALAD) && day_start(d,b,SALAD));
+    CHECK(day_step(d,45*SIM_HZ));
+    reopen("BBD3");
+    open_station(KRUSTY_KRAB,GRILL);
+    click(ACT_COLLECT,a);
+    CHECK(game.panel == FULL_PANEL);
+    click(ACT_DISCARD_BATCH,a);
+    CHECK(d->kitchen.stock[SALAD] == 10 && d->kitchen.jobs[b].food == SALAD);
+    click(ACT_START_JOB,BURGER);
+    CHECK(day_step(d,120*SIM_HZ));
+    click(ACT_COLLECT,a);
+    CHECK(d->kitchen.stock[BURGER] == 1 && day_build(d,&game.town,(Object){DAVE_HOME,20,21}));
+    CHECK(day_deliver(d,DAVE,0,NULL) && day_valid(d));
+}
+
+static void capacity_recovery(void)
+{
+    FirstDay *d = &game.day;
+    Kitchen *k = &d->kitchen;
+    int tomato = job_slot(FARM,0), first = job_slot(FARM,1), second = job_slot(FARM,2);
+    CHECK(day_stock_limit(d,TOMATO) == 40);
+    CHECK(day_start(d,tomato,TOMATO) && day_start(d,first,LETTUCE) && day_start(d,second,LETTUCE));
+    CHECK(day_step(d,40*SIM_HZ));
+    // An older town can already have more than the limit and a harvest waiting.
+    k->stock[TOMATO] = 43;
+    reopen("BBD3");
+    CHECK(day_sell(d,TOMATO,4) && k->stock[TOMATO] == 39 && !day_batch_fits(d,TOMATO));
+    FirstDay before = *d;
+    editor_action(&game,(Action){ACT_COLLECT,tomato});
+    CHECK(game.panel == FULL_PANEL && game.full_return == NO_PANEL);
+    CHECK(game.full_slot == tomato && game.full_food == TOMATO);
+    click(ACT_CLOSE,0);
+    CHECK(game.panel == NO_PANEL);
+    editor_action(&game,(Action){ACT_DISCARD_BATCH,tomato});
+    CHECK(!memcmp(d,&before,sizeof before) && !game.dirty);
+
+    // Shift-click the blocked crop first. Both neighboring harvests still fit.
+    open_station(SEED_SHOP,FARM);
+    game.batch_shift = true;
+    click(ACT_COLLECT_ALL,tomato);
+    game.batch_shift = false;
+    CHECK(game.panel == PRODUCTION_PANEL && game.dirty);
+    CHECK(k->stock[LETTUCE] == before.kitchen.stock[LETTUCE]+4 && k->stock[TOMATO] == 39);
+    CHECK(k->jobs[first].food == -1 && k->jobs[second].food == -1);
+    CHECK(k->jobs[tomato].food == TOMATO && !k->jobs[tomato].ticks);
+    CHECK(k->xp == before.kitchen.xp+2*recipes[LETTUCE].xp);
+    click(ACT_CLOSE,0);
+    click(ACT_PANTRY,0);
+    click(ACT_SELL_MODE,0);
+    click(ACT_SALE_OPEN,TOMATO);
+    click(ACT_SALE_CONFIRM,0);
+    click(ACT_CLOSE,0);
+    CHECK(k->stock[TOMATO] == 38 && day_batch_fits(d,TOMATO));
+    int xp = k->xp;
+    editor_action(&game,(Action){ACT_COLLECT,tomato});
+    CHECK(game.panel == NO_PANEL && k->stock[TOMATO] == 40 && k->jobs[tomato].food == -1);
+    CHECK(k->xp == xp+recipes[TOMATO].xp);
+}
+
+static void discard_batches(void)
+{
+    FirstDay *d = &game.day;
+    Kitchen *k = &d->kitchen;
+    int first = job_slot(FARM,0), second = job_slot(FARM,1), active = job_slot(FARM,2);
+    CHECK(day_sell(d,TOMATO,4));
+    CHECK(day_start(d,first,TOMATO) && day_start(d,second,TOMATO) && day_start(d,active,ONION));
+    CHECK(day_step(d,40*SIM_HZ));
+    k->stock[TOMATO] = 40;
+    k->stock[ONION] = day_stock_limit(d,ONION);
+    reopen("BBD3");
+    FirstDay expected = *d;
+    CHECK(!day_discard(d,active,ONION));
+    open_station(SEED_SHOP,FARM);
+    click(ACT_COLLECT,first);
+    CHECK(game.panel == FULL_PANEL && game.full_return == PRODUCTION_PANEL);
+    CHECK(game.full_slot == first && game.full_food == TOMATO);
+    editor_action(&game,(Action){ACT_DISCARD_BATCH,second});
+    CHECK(!memcmp(d,&expected,sizeof expected) && !game.dirty);
+    click(ACT_DISCARD_BATCH,first);
+    expected.kitchen.jobs[first] = (Job){-1,0};
+    CHECK(game.panel == PRODUCTION_PANEL && game.dirty && !memcmp(d,&expected,sizeof expected));
+    CHECK(day_start(d,first,LETTUCE));
+    click(ACT_CLOSE,0);
+    editor_action(&game,(Action){ACT_COLLECT,active});
+    CHECK(game.panel == NO_PANEL && k->jobs[active].ticks == 80*SIM_HZ);
+
+    // Even another blocked recipe in the same slot is not the batch we saw.
+    editor_action(&game,(Action){ACT_COLLECT,second});
+    CHECK(game.panel == FULL_PANEL && game.full_slot == second);
+    CHECK(day_sell(d,TOMATO,2) && day_collect(d,second));
+    CHECK(day_start(d,second,LETTUCE) && day_step(d,20*SIM_HZ));
+    k->stock[LETTUCE] = day_stock_limit(d,LETTUCE);
+    expected = *d;
+    editor_action(&game,(Action){ACT_DISCARD_BATCH,second});
+    CHECK(!memcmp(d,&expected,sizeof expected));
+    reopen("BBD3");
+    editor_action(&game,(Action){ACT_COLLECT,second});
+    CHECK(game.panel == FULL_PANEL && game.full_food == LETTUCE);
+    click(ACT_DISCARD_BATCH,second);
+    expected.kitchen.jobs[second] = (Job){-1,0};
+    CHECK(game.panel == NO_PANEL && game.dirty && !memcmp(d,&expected,sizeof expected));
+}
+
+static void growing_capacity(void)
+{
+    FirstDay *d = &game.day;
+    Kitchen *k = &d->kitchen;
+    int crop = job_slot(FARM,0);
+    CHECK(day_start(d,crop,TOMATO) && day_step(d,40*SIM_HZ));
+    k->stock[TOMATO] = 43;
+    d->wishes[DAVE].served += 55;
+    d->growth_orders = 55;
+    CHECK(day_stock_limit(d,BURGER) == 25 && day_stock_limit(d,TOAST) == 30);
+    CHECK(day_stock_limit(d,CROUTONS) == 40 && day_stock_limit(d,JELLIED_TOAST) == 20);
+    d->wishes[DAVE].served += 95;
+    d->growth_orders = 150;
+    reopen("BBDS"); // The market clock has advanced alongside the crop.
+    CHECK(day_stock_limit(d,BURGER) == 30 && day_stock_limit(d,TOAST) == 35);
+    CHECK(day_stock_limit(d,CROUTONS) == 48 && day_slots(d,OVEN) == 6);
+    CHECK(day_stock_limit(d,APPLE) == 40 && day_stock_limit(d,APPLE_JUICE) == 10);
+
+    // All plots are unlocked, but only placing one can rescue this harvest.
+    CHECK(day_plot_limit(d) == 12 && day_slots(d,FARM) == 3);
+    CHECK(day_stock_limit(d,TOMATO) == 40 && !day_batch_fits(d,TOMATO));
+    CHECK(!day_collect(d,crop) && k->stock[TOMATO] == 43 && k->jobs[crop].food == TOMATO);
+    CHECK(day_build(d,&game.town,(Object){GARDEN,9,8}));
+    reopen("BBDS");
+    CHECK(day_stock_limit(d,TOMATO) == 50 && day_batch_fits(d,TOMATO));
+    CHECK(!day_discard(d,crop,TOMATO) && day_collect(d,crop));
+    CHECK(k->stock[TOMATO] == 45 && k->jobs[crop].food == -1);
+    CHECK(day_build(d,&game.town,(Object){GARDEN,10,8}));
+    CHECK(day_stock_limit(d,LETTUCE) == 60 && day_stock_limit(d,ONION) == 60);
+    CHECK(day_stock_limit(d,FOOD_ORANGE) == 40 && day_stock_limit(d,ORANGE_JUICE) == 10);
+    for (int i = 5; i < PLOT_COUNT; ++i) {
+        int x = i < 9 ? i+6 : i+3;
+        CHECK(day_build(d,&game.town,(Object){GARDEN,x,i < 9 ? 8 : 7}));
+        CHECK(day_stock_limit(d,TOMATO) == 40+10*(i+1-START_PLOTS));
+    }
+    // Collecting the full twelve-plot garden uses 24 places in one press.
+    k->stock[TOMATO] = 106;
+    open_station(SEED_SHOP,FARM);
+    game.batch_shift = true;
+    click(ACT_START_ALL,TOMATO);
+    CHECK(day_step(d,40*SIM_HZ));
+    click(ACT_COLLECT_ALL,job_slot(FARM,11));
+    game.batch_shift = false;
+    CHECK(k->stock[TOMATO] == 130 && !day_batch_fits(d,TOMATO));
+    for (int i = 0; i < PLOT_COUNT; ++i) CHECK(k->jobs[job_slot(FARM,i)].food == -1);
+    click(ACT_CLOSE,0);
+
+    // Six full batches must fit even though the usual oven limit is only 35.
+    k->stock[TOAST] = 6;
+    for (int i = 0; i < 6; ++i) CHECK(day_start(d,job_slot(OVEN,i),CROUTONS));
+    CHECK(day_step(d,80*SIM_HZ));
+    open_station(BAKERY,OVEN);
+    game.batch_shift = true;
+    click(ACT_COLLECT_ALL,job_slot(OVEN,5));
+    game.batch_shift = false;
+    CHECK(game.panel == PRODUCTION_PANEL && k->stock[CROUTONS] == 48);
+    CHECK(!day_batch_fits(d,CROUTONS) && d->croutons_made == 7);
+    for (int i = 0; i < 6; ++i) CHECK(k->jobs[job_slot(OVEN,i)].food == -1);
+}
+
+static void chum_pantry(void)
+{
+    FirstDay *d = &game.day;
+    Kitchen *k = &d->kitchen;
+    click(ACT_CLOSE,0);
+    CHECK(day_build(d,&game.town,(Object){CHUM_BUCKET,13,1}));
+    click(ACT_PANTRY,0);
+    locate(CHUM_BUCKET); // Only the robot parts card links here so far.
+    click(ACT_PANTRY,0);
+    click(ACT_RECIPES,0);
+    select_recipe(CHUM_CHUNKS);
+    CHECK(!day_recipe(d,CHUM_CHUNKS) && !button(ACT_FIND,CHUMINATOR));
+    locate(CHUM_BUCKET); // The Bucket offers placement of the missing mill.
+    CHECK(day_begin_build(d,&game.town,(Object){CHUMINATOR,13,21},false));
+    click(ACT_PANTRY,0);
+    click(ACT_RECIPES,0);
+    for (int i = CHUM_CHUNKS; i <= CHUM_BURGER; ++i) {
+        select_recipe(i);
+        CHECK(!day_recipe(d,i) && !sale_price(d,i));
+    }
+    locate(CHUM_BUCKET);
+    CHECK(day_build_step(d,build_ticks(CHUMINATOR_LOT)));
+    CHECK(day_slots(d,CHUM_MILL) == 2 && day_slots(d,CHUM_GRILL) == 2);
+    CHECK(day_stock_limit(d,CHUM_CHUNKS) == 21 && day_stock_limit(d,CHUM_PATTY) == 20);
+    CHECK(day_stock_limit(d,CHUM_BURGER) == 10 && day_stock_limit(d,TOMATO) == 130);
+    CHECK(day_stock_limit(d,CROUTONS) == 48);
+    d->robot_parts = PARTS_LIMIT;
+    d->chum_made = 1;
+    k->stock[CHUM_CHUNKS] = 19; // Two free places cannot hold a batch of three.
+    k->stock[CHUM_PATTY] = 20;
+    k->stock[CHUM_BURGER] = 10;
+    CHECK(!day_batch_fits(d,CHUM_CHUNKS));
+    click(ACT_PANTRY,0);
+    click(ACT_RECIPES,0);
+    CHECK(button(ACT_GUIDE,0));
+    for (int i = 0; i <= CHUM_BURGER; ++i) {
+        CHECK(day_recipe(d,i));
+        select_recipe(i);
+        CHECK(game.pointer.x < 590); // List entry, not an ingredient shortcut.
+    }
+    CHECK(button(ACT_FIND,CHUM_BUCKET));
+    select_recipe(CHUM_PATTY);
+    game.pointer = (Vector2){891,390};
+    Action chunks = menus(&game,&art,false);
+    CHECK(chunks.type == (BOOK_PAGED ? ACT_BOOK_LINK : ACT_BOOK_SELECT) &&
+          chunks.value == recipes[CHUM_CHUNKS].did);
+    editor_action(&game,chunks);
+    locate(CHUMINATOR);
+    click(ACT_PANTRY,0);
+    CHECK(button(ACT_FIND,CHUMINATOR) && button(ACT_FIND,NET_STORE));
+    // Last card, immediately right of jelly. It must not alias a food or footer button.
+    game.pointer = (Vector2){925,505};
+    Action parts = menus(&game,&art,false);
+    CHECK(parts.type == ACT_FIND && parts.value == CHUM_BUCKET);
+    click(ACT_SELL_MODE,0);
+    game.pointer = (Vector2){925,505};
+    CHECK(menus(&game,&art,false).type != ACT_SALE_OPEN);
+    for (int i = CHUM_CHUNKS; i <= CHUM_BURGER; ++i) {
+        int stock = k->stock[i], coins = k->coins, price = sale_price(d,i);
+        click(ACT_SALE_OPEN,i);
+        CHECK(game.panel == SALE_PANEL && game.sale_food == i && game.sale_stock == stock);
+        click(ACT_SALE_CONFIRM,0);
+        CHECK(price > 0 && k->stock[i] == stock-1 && k->coins == coins+price);
+        CHECK(day_batch_fits(d,i) && d->robot_parts == PARTS_LIMIT);
+    }
+}
+
+static void orchard_menus(void)
+{
+    FirstDay *d = &game.day;
+    click(ACT_CLOSE,0);
+    d->kitchen.xp = 40000;
+    d->kelp_harvests = 8; // Five shakes plus five unspent kelp in the all-products fixture.
+    bool built = false;
+    for (int y = 0; !built && y < TOWN_SIZE; ++y)
+        for (int x = 0; !built && x < TOWN_SIZE; ++x)
+            built = day_build(d,&game.town,(Object){KELPSHAKE,x,y});
+    CHECK(built);
+    d->shakes_made = 5;
+    for (int kind = ORANGE_TREE; kind <= LIME_TREE; ++kind) {
+        bool planted = false;
+        for (int y = 0; !planted && y < TOWN_SIZE; ++y)
+            for (int x = 0; !planted && x < TOWN_SIZE; ++x)
+                planted = day_build(d,&game.town,(Object){kind,x,y});
+        CHECK(planted);
+    }
+    for (int i = 0; i < FOOD_COUNT; ++i) {
+        CHECK(day_recipe(d,i));
+        d->kitchen.stock[i] = 5;
+    }
+    click(ACT_PANTRY,0);
+    locate(LEMON_TREE);
+    click(ACT_PANTRY,0);
+    click(ACT_RECIPES,0);
+    select_recipe(LIMEADE);
+    game.pointer = (Vector2){891,390};
+    Action fruit = menus(&game,&art,false);
+    CHECK(fruit.type == (BOOK_PAGED ? ACT_BOOK_LINK : ACT_BOOK_SELECT) &&
+          fruit.value == recipes[FOOD_LIME].did);
+    editor_action(&game,fruit);
+    CHECK(!button(ACT_FIND,MARKET));
+    locate(LIME_TREE);
+
+    click(ACT_PANTRY,0);
+    bool paged = FOOD_COUNT + 2 > PANTRY_CAPACITY;
+    if (paged) {
+        for (int page = 1; page <= FOOD_COUNT / PRODUCTS_PER_PAGE; ++page)
+            click(ACT_PANTRY_PAGE,page);
+        CHECK(button(ACT_FIND,NET_STORE));
+        if ((FOOD_COUNT+1) % PRODUCTS_PER_PAGE == 0) click(ACT_PANTRY_PAGE,game.pantry_page+1);
+        CHECK(button(ACT_FIND,CHUM_BUCKET));
+    } else CHECK(!button(ACT_PANTRY_PAGE,1));
+    click(ACT_RECIPES,0);
+    if (BOOK_PAGED) {
+        click(ACT_BOOK_PAGE,1);
+        CHECK(game.book_product == recipes[BURGER].did);
+        select_recipe(CITRUS_SLURVEY);
+        click(ACT_BOOK_LINK,recipes[LEMONADE].did);
+        CHECK(game.book_page == 0 && game.book_product == recipes[LEMONADE].did);
+        click(ACT_BOOK_BACK,0);
+        CHECK(game.book_page == 1 && game.book_product == recipes[CITRUS_SLURVEY].did);
+        select_recipe(KELP_SHAKE);
+        click(ACT_BOOK_LINK,recipes[FOOD_KELP].did);
+        CHECK(game.book_page == 1 && game.book_product == recipes[FOOD_KELP].did);
+        click(ACT_BOOK_BACK,0);
+        CHECK(game.book_product == recipes[KELP_SHAKE].did && button(ACT_FIND,KELPSHAKE));
+    } else CHECK(!button(ACT_BOOK_PAGE,1));
+    click(ACT_CLOSE,0);
+    click(ACT_SELL_MODE,0);
+    if (paged) {
+        for (int p = game.pantry_page; p > 1; --p) click(ACT_PANTRY_PAGE,p-1);
+        click(ACT_SALE_OPEN,CITRUS_SLURVEY);
+        click(ACT_CLOSE,0);
+        click(ACT_PANTRY_PAGE,0);
+    }
+    for (int i = 0; i < FOOD_COUNT; ++i) {
+        if (paged && i && i % PRODUCTS_PER_PAGE == 0)
+            click(ACT_PANTRY_PAGE,i / PRODUCTS_PER_PAGE);
+        CHECK(button(ACT_SALE_OPEN,i));
+        CHECK(game.pointer.y < 554);
+    }
+    click(ACT_CLOSE,0);
+    open_station(MARKET,FRUIT);
+    CHECK(button(ACT_START_JOB,APPLE) && button(ACT_START_JOB,FOOD_ORANGE));
+    CHECK(!button(ACT_START_JOB,LEMON) && !button(ACT_START_JOB,FOOD_LIME));
+    click(ACT_CLOSE,0);
+    open_station(JUICE_BAR,JUICER);
+    for (int i = 0; i < FOOD_COUNT; ++i)
+        if (recipes[i].station == JUICER) CHECK(button(ACT_START_JOB,i));
+    CHECK(!button(ACT_START_JOB,KELP_SHAKE));
+    click(ACT_CLOSE,0);
+    click(ACT_PANTRY,0);
+    if (paged) click(ACT_PANTRY_PAGE,1);
+    locate(KELPSHAKE);
+    story_click(&game,game.find_index);
+    CHECK(game.station == SHAKE_BAR && button(ACT_START_JOB,KELP_SHAKE));
+    CHECK(!button(ACT_START_JOB,APPLE_JUICE));
+    click(ACT_CLOSE,0);
+    for (int i = 0; i < FOOD_COUNT; ++i) {
+        tray_reveal(&game,i);
+        game.pointer = meal_center(&game,i);
+        CHECK((game.pointer.x >= 0) == wish_food(i));
+        if (wish_food(i)) {
+            Action meal = menus(&game,&art,false);
+            CHECK(meal.type == ACT_MEAL && meal.value == i);
+        }
+    }
+}
+
+static void boost_clock(void)
+{
+    FirstDay d = game.day;
+    int crop = job_slot(FARM,0), grill = job_slot(GRILL,0);
+    d.jelly = 30;
+    CHECK(!day_boost(&d,STATION_COUNT,5) && !day_boost(&d,FARM,7));
+    CHECK(day_boost(&d,FARM,5) && d.jelly == 20 && d.boost[FARM] == 300*SIM_HZ);
+    day_step(&d,295*SIM_HZ);
+    CHECK(d.boost[FARM] == 5*SIM_HZ);
+    CHECK(!day_boost(&d,FARM,10) && d.jelly == 20 && d.boost[FARM] == 5*SIM_HZ);
+    CHECK(day_start(&d,crop,ONION) && day_start(&d,grill,PATTY));
+    int ticks = d.kitchen.jobs[crop].ticks;
+    CHECK(ticks == 120*SIM_HZ);
+    // ETA is in production ticks, but the boost expires in active ticks.
+    CHECK(day_production_eta(&d,ONION,ticks,false) == 115*SIM_HZ);
+    CHECK(day_production_eta(&d,ONION,ticks,true) == 60*SIM_HZ);
+    CHECK(day_production_eta(&d,PATTY,30*SIM_HZ,true) == 30*SIM_HZ);
+    FirstDay fast = d;
+    day_advance(&fast,SIM_HZ,true);
+    CHECK(fast.boost[FARM] == 4*SIM_HZ && fast.kitchen.jobs[crop].ticks == 80*SIM_HZ);
+    CHECK(fast.kitchen.jobs[grill].ticks == 10*SIM_HZ);
+    day_advance(&fast,2*SIM_HZ,true);
+    CHECK(!fast.kitchen.jobs[crop].ticks && fast.boost[FARM] == 2*SIM_HZ);
+
+    // A single step crosses expiry: five seconds doubled, then two at 1x.
+    day_advance(&d,7*SIM_HZ,false);
+    CHECK(!d.boost[FARM] && d.kitchen.jobs[crop].ticks == 108*SIM_HZ);
+    CHECK(d.kitchen.jobs[grill].ticks == 23*SIM_HZ);
+    CHECK(day_boost(&d,FARM,10) && !d.jelly && d.boost[FARM] == 600*SIM_HZ);
+    day_advance(&d,599*SIM_HZ,true);
+    CHECK(d.boost[FARM] == SIM_HZ);
+    day_step(&d,SIM_HZ);
+    CHECK(!d.boost[FARM]);
+}
+
+static void upgrades(void)
+{
+    FirstDay *d = &game.day;
+    Job *jobs = d->kitchen.jobs;
+    int ripe = job_slot(FARM,0), last = job_slot(FARM,1), growing = job_slot(FARM,2);
+    int grill = job_slot(GRILL,0);
+    CHECK(day_start(d,ripe,LETTUCE) && day_start(d,last,TOMATO) && day_start(d,growing,ONION));
+    CHECK(day_step(d,40*SIM_HZ-1));
+    CHECK(day_start(d,grill,PATTY));
+    d->jelly = 500;
+    FirstDay before = *d;
+    CHECK(!day_upgrade(d,(Station)-1) && !day_upgrade(d,STATION_COUNT));
+    open_station(SEED_SHOP,FARM);
+    click(ACT_UPGRADE_PANEL,FARM);
+    CHECK(game.panel == UPGRADE_PANEL);
+    editor_action(&game,(Action){ACT_UPGRADE,GRILL});
+    CHECK(game.panel == UPGRADE_PANEL);
+    click(ACT_CLOSE,0);
+    CHECK(game.panel == PRODUCTION_PANEL && game.station == FARM);
+    editor_action(&game,(Action){ACT_UPGRADE,FARM});
+    CHECK(!memcmp(d,&before,sizeof before) && !game.dirty);
+
+    click(ACT_UPGRADE_PANEL,FARM);
+    CHECK(button(ACT_UPGRADE,FARM));
+    d->jelly = 49;
+    CHECK(!button(ACT_UPGRADE,FARM));
+    editor_action(&game,(Action){ACT_UPGRADE,FARM});
+    before.jelly = 49;
+    CHECK(!memcmp(d,&before,sizeof before) && !game.dirty);
+    d->jelly = 500;
+    const int cost[] = {50,100,150}, balance[] = {450,350,200};
+    const int lettuce_seconds[] = {18,16,14}, onion_left[] = {72,64,56};
+    for (int i = 0; i < 3; ++i) {
+        CHECK(day_upgrade_cost(d,FARM) == cost[i]);
+        if (i) click(ACT_UPGRADE_PANEL,FARM);
+        click(ACT_UPGRADE,FARM);
+        CHECK(game.panel == PRODUCTION_PANEL && game.dirty && d->upgrades[FARM] == i+1);
+        editor_action(&game,(Action){ACT_UPGRADE,FARM});
+        CHECK(d->jelly == balance[i] && d->kitchen.coins == before.kitchen.coins);
+        CHECK(day_recipe_ticks(d,LETTUCE) == lettuce_seconds[i]*SIM_HZ);
+        CHECK(jobs[ripe].food == LETTUCE && !jobs[ripe].ticks);
+        CHECK(jobs[last].food == TOMATO && jobs[last].ticks == 1);
+        CHECK(jobs[growing].food == ONION && jobs[growing].ticks == onion_left[i]*SIM_HZ+1);
+        CHECK(jobs[grill].ticks == 30*SIM_HZ && day_upgrade_cost(d,GRILL) == 50);
+    }
+    CHECK(!day_upgrade_cost(d,FARM) && !day_upgrade(d,FARM) && d->jelly == 200);
+    click(ACT_UPGRADE_PANEL,FARM);
+    CHECK(game.panel == UPGRADE_PANEL && !button(ACT_UPGRADE,FARM));
+    CHECK(button(ACT_BOOST_5,FARM) && button(ACT_BOOST_10,FARM));
+    click(ACT_CLOSE,0);
+    reopen("BBDS");
+    CHECK(day_collect(d,ripe) && day_start(d,ripe,LETTUCE));
+    CHECK(jobs[ripe].ticks == 14*SIM_HZ);
+
+    const int kinds[] = {KRUSTY_KRAB,BAKERY,PINEAPPLE,MARKET,JUICE_BAR};
+    const int foods[] = {PATTY,TOAST,JELLIED_TOAST,APPLE,APPLE_JUICE};
+    d->jelly = 250;
+    for (int i = 0; i < 5; ++i) {
+        Station station = recipes[foods[i]].station;
+        open_station(kinds[i],station);
+        CHECK(day_upgrade_cost(d,station) == 50);
+        click(ACT_UPGRADE_PANEL,station);
+        click(ACT_UPGRADE,station);
+        CHECK(game.panel == PRODUCTION_PANEL && d->jelly == 200-50*i);
+        CHECK(day_recipe_ticks(d,foods[i]) == recipes[foods[i]].seconds*SIM_HZ*9/10);
+        click(ACT_CLOSE,0);
+    }
+    CHECK(jobs[grill].ticks == 27*SIM_HZ && jobs[ripe].ticks == 14*SIM_HZ);
+    reopen("BBDS");
+}
+
+static void boost_menu(void)
+{
+    FirstDay *d = &game.day;
+    Job *jobs = d->kitchen.jobs;
+    int lettuce = job_slot(FARM,0), tomato = job_slot(FARM,1), grill = job_slot(GRILL,0);
+    open_station(SEED_SHOP,FARM);
+    click(ACT_UPGRADE_PANEL,FARM);
+    d->jelly = 9;
+    CHECK(!button(ACT_BOOST_5,FARM) && !button(ACT_BOOST_10,FARM));
+    editor_action(&game,(Action){ACT_BOOST_5,FARM});
+    CHECK(!d->boost[FARM] && d->jelly == 9 && !game.dirty);
+    d->jelly = 19;
+    CHECK(button(ACT_BOOST_5,FARM) && !button(ACT_BOOST_10,FARM));
+    editor_action(&game,(Action){ACT_BOOST_10,FARM});
+    editor_action(&game,(Action){ACT_BOOST_5,GRILL});
+    CHECK(!d->boost[FARM] && !d->boost[GRILL] && d->jelly == 19 && !game.dirty);
+
+    d->jelly = 30;
+    click(ACT_BOOST_5,FARM);
+    CHECK(game.panel == PRODUCTION_PANEL && game.dirty && d->jelly == 20);
+    CHECK(d->upgrades[FARM] == 3 && d->boost[FARM] == 300*SIM_HZ);
+    click(ACT_UPGRADE_PANEL,FARM);
+    CHECK(!button(ACT_BOOST_5,FARM) && !button(ACT_BOOST_10,FARM));
+    editor_action(&game,(Action){ACT_BOOST_10,FARM});
+    CHECK(d->jelly == 20 && d->boost[FARM] == 300*SIM_HZ);
+    click(ACT_CLOSE,0);
+    click(ACT_CLOSE,0);
+
+    day_step(d,SIM_HZ);
+    CHECK(jobs[lettuce].ticks == 12*SIM_HZ && jobs[grill].ticks == 26*SIM_HZ);
+    CHECK(day_collect(d,tomato) && day_start(d,tomato,TOMATO));
+    open_station(KRUSTY_KRAB,GRILL);
+    click(ACT_UPGRADE_PANEL,GRILL);
+    click(ACT_BOOST_10,GRILL);
+    CHECK(game.panel == PRODUCTION_PANEL && !d->jelly && d->boost[GRILL] == 600*SIM_HZ);
+    day_step(d,SIM_HZ);
+    CHECK(jobs[tomato].ticks == 26*SIM_HZ && jobs[grill].ticks == 24*SIM_HZ);
+    CHECK(d->boost[FARM] == 298*SIM_HZ && d->boost[GRILL] == 599*SIM_HZ);
+    reopen("BBDS");
+    day_step(d,SIM_HZ);
+    CHECK(jobs[tomato].ticks == 24*SIM_HZ && jobs[grill].ticks == 22*SIM_HZ);
+}
+
+int main(void)
+{
+    early_grill_recovery();
+    old_town();
+    sales();
+    FirstDay starter = game.day;
+    capacity_recovery();
+    discard_batches();
+    game.day = starter;
+    reopen("BBD3");
+    recipes_by_stage();
+    FirstDay expanded = game.day;
+    growing_capacity();
+    chum_pantry();
+    orchard_menus();
+    game.day = expanded;
+    reopen("BBDF");
+    boost_clock();
+    upgrades();
+    boost_menu();
+    return 0;
+}

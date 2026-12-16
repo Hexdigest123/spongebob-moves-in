@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="320" viewBox="0 0 256 320">
+  <defs>
+    <linearGradient id="wood" x2="0" y2="1">
+      <stop stop-color="#ffe486"/><stop offset=".23" stop-color="#ffbf4a"/>
+      <stop offset="1" stop-color="#ee7b27"/>
+    </linearGradient>
+    <path id="petal" d="M0 0C-26-10-19-29-6-25Q7-36 12-24C20-12 5-6 0 0"/>
+  </defs>
+  <g stroke="#452334" stroke-linejoin="round" stroke-linecap="round" stroke-width="6">
+    <path fill="#9d4a2d" d="M108 60L152 58L148 299Q132 312 109 301Z"/>
+    <path fill="#ee983d" stroke="none" d="M112 192H130L125 234L121 236L125 248L119 301L112 299Z"/>
+    <path fill="#198353" d="M136 63Q137 10 203 13L182 24L186 29L151 64Q192 23 244 55L210 57L216 66L145 80Z"/>
+    <path fill="#96d635" d="M119 72Q60 54 7 70Q30 34 71 43L63 28L91 42Q82 22 42 17Q99-2 119 43Q117 16 153 6Q147 39 134 72Z"/>
+    <path fill="#ad4835" d="M22 72L227 69L239 88L231 117L236 134L222 150L30 147L17 132L22 114L14 95Z"/>
+    <path fill="url(#wood)" d="M18 65L224 62L235 80L227 103L234 125L219 139L24 137L16 124L23 109L10 87Z"/>
+    <path fill="#ad4835" d="M30 147L234 147L220 168L231 207L212 221L22 214L14 163Z"/>
+    <path fill="url(#wood)" d="M24 137L232 139L214 163L226 198L212 209L19 207L12 152Z"/>
+    <path fill="#138486" d="M48 217H184L180 202L246 238L176 272L183 253H49L58 235Z"/>
+    <path fill="none" stroke="#73ffe1" stroke-width="5" d="M60 223H191L189 214L232 238"/>
+    <path fill="#36c788" d="M186 60Q220 29 247 47L215 58Q245 56 245 88Q223 68 186 60Z"/>
+    <g transform="translate(53 53) scale(.8)" fill="#ff4f78" stroke-width="4">
+      <use href="#petal"/><use href="#petal" transform="rotate(72)"/>
+      <use href="#petal" transform="rotate(144)"/><use href="#petal" transform="rotate(216)"/>
+      <use href="#petal" transform="rotate(288)"/><circle fill="#ffec6e" r="10"/>
+    </g>
+    <g stroke="#6b3428" stroke-width="3" fill="#ffffbf">
+      <circle cx="32" cy="96" r="5"/><circle cx="213" cy="102" r="5"/>
+      <circle cx="31" cy="167" r="4"/><circle cx="206" cy="173" r="4"/>
+    </g>
+    <path fill="none" stroke="#ffd076" stroke-width="4" d="M107 265L149 272M107 274L148 281M107 284L149 268"/>
+    <path fill="none" stroke="#fff491" stroke-width="4" d="M94 69L187 68M43 144L165 146"/>
+  </g>
+  <g font-family="Lilita One" text-anchor="middle" fill="#47203a">
+    <text x="123" y="126" font-size="61">TICKI</text>
+    <text x="120" y="195" font-size="52">TACKA</text>
+    <text x="125" y="247" font-size="34" fill="#fffad1">TOWN</text>
+  </g>
+</svg>

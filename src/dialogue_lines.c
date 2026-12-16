@@ -1,0 +1,64 @@
+#include "dialogue.h"
+
+#include <stddef.h>
+
+// Dialogue sequence numbers, Dialogs.csv IDs and English Sheet1 text.
+static const StoryLine scenes[TALK_COUNT][6] = {
+    [TALK_INTRO] = { // 40000: 793
+        {SPONGEBOB, FACE_HAPPY, "Ahh... Bikini Bottom, it's everything I dreamed it would be!"},
+        {SPONGEBOB, FACE_CURIOUS, "Let me just drop off my stuff... Uh, Gary, where's my house?"},
+    },
+    [TALK_PINEAPPLE] = { // 40002: 797-798
+        {SPONGEBOB, FACE_HAPPY, "There's the finest eating establishment ever established for eating... "
+                                "The Krusty Krab!"},
+        {KRABS, FACE_HAPPY, "I'm Eugene H. Krabs, sole proprietor of the Krusty Krab. "
+                            "You look ready for work! How about you go plant some lettuce?!"},
+    },
+    [TALK_COOK] = { // 40024: 826-828
+        {KRABS, FACE_ANNOYED, "This is it, laddie! The final test to be my NEW FRY COOK!! Are you ready, boy?"},
+        {SPONGEBOB, FACE_NORMAL, "Mr. Krabs, I've been training my whole life for the day I could join the Krusty crew!"},
+        {SPONGEBOB, FACE_HAPPY, "I'M READY!!!"},
+    },
+    [TALK_DAVE] = { // 40026: 831
+        {DAVE, FACE_CURIOUS, "What is that amazing smell?!"},
+        {DAVE, FACE_HAPPY, "It smells like pure happiness... and grease. I can't explain it, but I must move here!"},
+    },
+    [TALK_LUNCH] = { // 40033: 839-843
+        {DAVE, FACE_HAPPY, "It tastes even better than it smells! What's this place called again?"},
+        {KRABS, FACE_CURIOUS, "This is me world famous Krusty Krab! And you've just had a Krabby Patty "
+                              "freshly prepared by... er, what's your name again boy?"},
+        {SPONGEBOB, FACE_HAPPY, "SpongeBob Squarepants, at your service!!"},
+        {KRABS, FACE_HAPPY, "CONGRATULATIONS!! SpongeBob Squarepants, welcome aboard as my new FRY COOK!"},
+        {SPONGEBOB, FACE_HAPPY, "YES!!! This is the BEST DAY EVER!"},
+    },
+    [TALK_BAKERY] = { // 11, 37, 96: 15, 73, 152 adapted for the open bakery
+        {SPONGEBOB, FACE_HAPPY, "The Bakery is open for business!"},
+        {KRABS, FACE_HAPPY, "At last! A supplier for warm, toasty buns!"},
+        {SPONGEBOB, FACE_HAPPY, "Hey! We should buy a Land Expansion so we'll have more room to build stuff!"},
+    },
+    [TALK_LAND] = { // 98: 155, with the desktop clearing action
+        {SPONGEBOB, FACE_HAPPY, "Way to go buddy! Look at all that extra space."},
+        {SPONGEBOB, FACE_NORMAL, "Now let's tidy up! Click a plant, rock or shell on our land, then press Clear."},
+    },
+    [TALK_CLEAR] = { // 40036, 40038: 846, 854 adapted for either new neighbor
+        {DAVE, FACE_HAPPY, "I love this place! It's in the middle of nowhere so I can eat my burger in peace and quiet..."},
+        {SPONGEBOB, FACE_HAPPY, "Now we've got room for neighbors! Should we build Patrick's Rock or Squidward's house first?"},
+        {KRABS, FACE_HAPPY, "More paying customers! Keep that grill hot, SpongeBob!"},
+    },
+    [TALK_KAREN] = { // 3000: 1631-1636
+        {PLANKTON, FACE_NORMAL, "Bottomites should be beating down my door. But I haven't had a single customer."},
+        {PLANKTON, FACE_NORMAL, "It's like nobody appreciates the raw appeal of using frozen ingredients!"},
+        {KAREN_SPEAKER, FACE_NORMAL, "Maybe they understand it all too well."},
+        {PLANKTON, FACE_CURIOUS, "I just need to get everyone's attention. But how?"},
+        {KAREN_SPEAKER, FACE_NORMAL, "You mean, how will you get anyone's attention? "
+                                     "Or do you mean, how will you not get stepped on?"},
+        {PLANKTON, FACE_HAPPY, "I know how to do BOTH of those things AND drum up some business!"},
+    },
+};
+
+const StoryLine *story_line(int scene, int index) {
+    if (scene < 0 || scene >= TALK_COUNT || index < 0 ||
+        (size_t)index >= sizeof scenes[0] / sizeof scenes[0][0]) return NULL;
+    const StoryLine *line = &scenes[scene][index];
+    return line->text ? line : NULL;
+}

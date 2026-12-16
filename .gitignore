@@ -1,0 +1,26 @@
+/build/
+/build-*/
+/dist/
+/cmake-build-*/
+/CMakeUserPresets.json
+/compile_commands.json
+
+# Local import library. Add only individual CMake inputs with git add -f.
+/*.zip
+/assets/moves-in/
+/tools/serve-soundboard.py
+/assets/desktop/clarinet-player.*
+/assets/templates/
+
+# Captures, generated files and disposable towns
+/assets/review/
+/.playwright-mcp/
+__pycache__/
+*.py[cod]
+*.log
+*.tmp
+*.town[123]
+*.audio
+layout.v1
+.env
+.env.local

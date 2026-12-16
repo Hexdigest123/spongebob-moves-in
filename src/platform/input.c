@@ -1,0 +1,333 @@
+#include "editor.h"
+#include "ui/widgets.h"
+#include <math.h>
+#include <string.h>
+
+static void end_drag(Game *game)
+{
+    if (game->mode == STORY && game->painting) story_layout_changed(game,-1);
+    game->pressed = game->panning = game->painting = false;
+    game->drag_food = -1;
+    game->last_cell = (Cell){-1, -1};
+}
+
+void editor_cancel_pointer(Game *game)
+{
+    end_drag(game);
+    game->over_world = false;
+    game->hovered = -1;
+    game->hover_cell = (Cell){-1, -1};
+}
+
+static ActionType turn_key(const Game *game)
+{
+    if ((!IsKeyPressed(KEY_F) && !IsKeyPressedRepeat(KEY_F)) ||
+        game->pressed || game->panning || game->drag_food >= 0) return ACT_NONE;
+    for (int button = MOUSE_BUTTON_LEFT; button <= MOUSE_BUTTON_MIDDLE; ++button)
+        if (IsMouseButtonDown(button) || IsMouseButtonReleased(button)) return ACT_NONE;
+    return IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT) ? ACT_TURN_BACK : ACT_FLIP;
+}
+
+static ActionType shortcut(const Game *game)
+{
+    if (IsKeyPressed(KEY_ESCAPE)) return ACT_CLOSE;
+    if (game->panel != NAME_PANEL && IsKeyPressed(KEY_M)) return ACT_MUTE;
+    if (game->panel == TALK_PANEL)
+        return IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER) ? ACT_TALK_NEXT : ACT_NONE;
+    if (game->panel == NAME_PANEL && (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER)))
+        return ACT_CREATE;
+    if (game->mode == STORY && IsKeyPressed(KEY_V)) {
+        if (game->panel == FILMS_PANEL) return ACT_CLOSE;
+        if (game->panel == PAUSE_PANEL || (game->tool == BROWSE && game->panel == NO_PANEL))
+            return ACT_FILMS;
+    }
+    if (game->mode == STORY && (game->panel == NO_PANEL || game->panel == PRODUCTION_PANEL ||
+                                game->panel == FISH_PANEL || game->panel == DESTINATION_PANEL ||
+                                game->panel == WORK_PANEL || game->panel == LAB_PANEL || game->panel == SCHOOL_PANEL ||
+                                 game->panel == WORKSHOP_PANEL || game->panel == POLICE_PANEL ||
+                                 game->panel == LEASH_PANEL) &&
+        IsKeyPressed(KEY_SPACE)) return ACT_SPEED;
+    ActionType turn = turn_key(game);
+    if (game->panel == DESTINATION_PANEL) {
+        DestinationMode mode = game->destination.mode;
+        if (lagoon_tray(game) && IsKeyPressed(KEY_O)) return ACT_RESIDENT;
+        if ((mode == DEST_INSPECT || mode == DEST_PLACE) && turn != ACT_NONE) return turn;
+        if (IsKeyPressed(KEY_HOME)) return ACT_HOME;
+        if (IsKeyPressed(KEY_G)) return ACT_GRID;
+        if (IsKeyPressed(KEY_B)) return ACT_BUILD;
+        if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER)) return ACT_CONFIRM;
+    }
+    if (game->panel == TASK_PANEL) {
+        if (IsKeyPressed(KEY_Q)) return ACT_CLOSE;
+        if (IsKeyPressed(KEY_B)) return ACT_BUILD;
+    }
+    if (game->mode == STORY && game->panel == BUILD_PANEL && IsKeyPressed(KEY_R)) return ACT_ROADS;
+    if (game->panel == DECOR_PANEL) return turn;
+    if (game->panel != NO_PANEL) return ACT_NONE;
+    if (turn != ACT_NONE && ((game->tool == PLACE && catalog_flippable(game->preview.kind)) ||
+        (game->mode == SANDBOX && game->tool == BROWSE && game->selected >= 0))) return turn;
+    if (game->mode == STORY && game->tool == BROWSE) {
+        if (IsKeyPressed(KEY_Q)) return ACT_GUIDE;
+        if (IsKeyPressed(KEY_L)) return ACT_LAND;
+        if (IsKeyPressed(KEY_E)) return ACT_MOVE;
+        if (IsKeyPressed(KEY_I)) return ACT_PANTRY;
+        if (IsKeyPressed(KEY_O)) return ACT_RESIDENT;
+    }
+    if (IsKeyPressed(KEY_B) && (game->mode == SANDBOX || game->tool == BROWSE)) return ACT_BUILD;
+    if (IsKeyPressed(KEY_R)) return ACT_ROADS;
+    if (IsKeyPressed(KEY_G)) return ACT_GRID;
+    if (IsKeyPressed(KEY_HOME)) return ACT_HOME;
+    if ((IsKeyDown(KEY_LEFT_CONTROL) || IsKeyDown(KEY_RIGHT_CONTROL)) &&
+        !IsKeyDown(KEY_LEFT_SHIFT) && !IsKeyDown(KEY_RIGHT_SHIFT) && IsKeyPressed(KEY_Z))
+        return ACT_UNDO;
+    if (game->tool == PLACE && (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER)))
+        return ACT_CONFIRM;
+    return ACT_NONE;
+}
+
+static void camera_controls(Game *game, float dt)
+{
+    int x = (IsKeyDown(KEY_LEFT) || IsKeyDown(KEY_A)) - (IsKeyDown(KEY_RIGHT) || IsKeyDown(KEY_D));
+    int y = (IsKeyDown(KEY_UP) || IsKeyDown(KEY_W)) - (IsKeyDown(KEY_DOWN) || IsKeyDown(KEY_S));
+    float distance = 600.0f * dt * (x && y ? 0.707107f : 1.0f);
+    Vector2 delta = {x * distance, y * distance};
+    float wheel = game->over_world ? GetMouseWheelMove() : 0;
+    int steps = (wheel > 0) - (wheel < 0);
+    if (IsKeyPressed(KEY_EQUAL) || IsKeyPressed(KEY_KP_ADD)) steps++;
+    if (IsKeyPressed(KEY_MINUS) || IsKeyPressed(KEY_KP_SUBTRACT)) steps--;
+    Vector2 anchor = game->over_world ? game->pointer : (Vector2){VIEW_W * 0.5f, VIEW_H * 0.5f};
+    if (game->panel == DESTINATION_PANEL) {
+        if (x || y || steps) destination_camera(game,delta,steps,anchor);
+        return;
+    }
+    if (x || y) camera_pan(&game->camera,delta);
+    if (steps) camera_zoom(&game->camera, steps, anchor);
+}
+
+// Include the release frame. A chord cancels capture rather than switching
+// between a pan, paint and erase midway through a gesture.
+static int active_button(void)
+{
+    int active = -1;
+    for (int button = MOUSE_BUTTON_LEFT; button <= MOUSE_BUTTON_MIDDLE; button++) {
+        if (!IsMouseButtonDown(button) && !IsMouseButtonReleased(button)) continue;
+        if (active >= 0) return -1;
+        active = button;
+    }
+    return active;
+}
+
+static bool capture_ui(Game *game, int button, Action hit)
+{
+    // Promote only the winning pickup hit, never a bubble under another control.
+    if (game->batch_shift && hit.type == ACT_COLLECT) hit.type = ACT_COLLECT_ALL;
+    if (button < 0 || !in_view(game->pointer)) {
+        end_drag(game);
+    } else if (IsMouseButtonPressed(button)) {
+        end_drag(game);
+        bool map_button = button != MOUSE_BUTTON_RIGHT || game->tool == ROADS;
+        game->pressed = game->over_world ? map_button : button == MOUSE_BUTTON_LEFT;
+        game->panning = game->pressed && button == MOUSE_BUTTON_MIDDLE;
+        game->press_at = game->pointer;
+        game->pressed_action = hit;
+        if (game->pressed && hit.type == ACT_MEAL) editor_action(game,hit);
+        // Only a gesture that began on the map has a world drag anchor.
+        game->last_pointer = game->over_world ? game->pointer : (Vector2){-1, -1};
+    }
+
+    if (!game->pressed || in_view(game->last_pointer)) return false;
+    game->over_world = false;
+    if (IsMouseButtonReleased(button)) {
+        // A newly ready job can change the layout while the mouse is down.
+        Action start = game->pressed_action;
+        if (start.type == ACT_MEAL) {
+            if (game->drag_food >= 0 && hit.type == ACT_RESIDENT)
+                story_drop(game,hit.value);
+            else if (game->drag_food >= 0 && hit.type == ACT_MEAL)
+                editor_message(game,"Drag the meal onto a hungry neighbor or their wish.");
+            else if (game->drag_food >= 0 && lagoon_tray(game))
+                editor_message(game,"No delivery. Your meal is back in the tray.");
+            end_drag(game);
+            return true;
+        }
+        end_drag(game);
+        bool pickup = game->panel == NO_PANEL && (start.type == ACT_MOMENT_CLAIM ||
+                       start.type == ACT_FISH_CLAIM || start.type == ACT_WORK_CLAIM ||
+                        start.type == ACT_CLASS_CLAIM || start.type == ACT_POLICE_RENT ||
+                        start.type == ACT_LEASH_CLAIM);
+        if (pickup && fabsf(game->pointer.x-game->press_at.x) < 6 &&
+            fabsf(game->pointer.y-game->press_at.y) < 6) {
+            story_deselect(game);
+            editor_action(game,start);
+        } else if (start.type == hit.type && start.value == hit.value) {
+            if (game->mode == STORY && hit.type != ACT_RESIDENT && hit.type != ACT_POPUP &&
+                hit.type != ACT_TRAY_SCROLL)
+                story_deselect(game);
+            editor_action(game, hit);
+        }
+    }
+    return true;
+}
+
+static void drag_view(Game *game)
+{
+    Vector2 point = game->pointer;
+    float dx = point.x - game->press_at.x, dy = point.y - game->press_at.y;
+    if (!game->panning && dx * dx + dy * dy < 25.0f) return;
+    if (game->activity_open) story_deselect(game);
+    game->panning = true;
+    Vector2 delta = {point.x - game->last_pointer.x, point.y - game->last_pointer.y};
+    if (game->panel == DESTINATION_PANEL) destination_camera(game,delta,0,point);
+    else camera_pan(&game->camera,delta);
+    game->last_pointer = point;
+}
+
+static void story_bounds(Game *game)
+{
+    // Let the camera follow an irregular coastline without trapping the
+    // player behind the old edges or letting them pan far into empty water.
+    Vector2 c = screen_grid(game->camera, (Vector2){VIEW_W/2, VIEW_H/2});
+    Vector2 nearest = c;
+    float best = INFINITY;
+    for (int i = 0; i < MAP_PARCELS; i++) {
+        Cell p = parcel_origin(i);
+        if (!day_owned(&game->day, p)) continue;
+        float x = fmaxf(p.x - .5f, fminf(p.x + DAY_EDGE - .5f, c.x));
+        float y = fmaxf(p.y - .5f, fminf(p.y + DAY_EDGE - .5f, c.y));
+        float d = (c.x-x)*(c.x-x) + (c.y-y)*(c.y-y);
+        if (d == 0) return;
+        if (d < best) {
+            nearest = (Vector2){x, y};
+            best = d;
+        }
+    }
+    game->camera.center = project(nearest.x, nearest.y);
+}
+
+void editor_update(Game *game, const Art *art, float dt)
+{
+    if (game->locate_scenery) story_locate_scenery(game,art);
+    if (game->panel != CLEAR_PANEL && !(game->find_left > 0 && game->find_index < 0))
+        game->clear_kind = KIND_COUNT;
+    if (game->panel == NAME_PANEL) {
+        size_t length = strlen(game->new_name);
+        for (int c; (c = GetCharPressed()) != 0; ) {
+            if (c < 32 || c > 126 || c == '|' || (c == ' ' && length == 0)) continue;
+            if (length + 1 < NAME_SIZE) game->new_name[length++] = (char)c;
+        }
+        if (length && (IsKeyPressed(KEY_BACKSPACE) || IsKeyPressedRepeat(KEY_BACKSPACE)))
+            game->new_name[length - 1] = '\0';
+    }
+    if (game->message_time > 0) {
+        game->message_time -= dt;
+        if (game->message_time < 0) game->message_time = 0;
+    }
+    ActionType key = shortcut(game);
+    if (game->drag_food >= 0 && (key == ACT_SPEED || key == ACT_MUTE)) {
+        editor_action(game,(Action){key,0});
+        key = ACT_NONE;
+    }
+    if (key != ACT_NONE) {
+        bool cancel_meal = game->drag_food >= 0 && key == ACT_CLOSE;
+        editor_cancel_pointer(game);
+        if (!cancel_meal) editor_action(game, (Action){key, key == ACT_RESIDENT || key == ACT_MOVE ? -1 : 0});
+        return;
+    }
+
+    bool inside = in_view(game->pointer);
+    if (game->mode == STORY && (game->panel == NO_PANEL || lagoon_tray(game)) && game->tool == BROWSE &&
+        !game->pressed && active_button() < 0 && CheckCollisionPointRec(game->pointer,tray_box())) {
+        float wheel = GetMouseWheelMove();
+        if (wheel) tray_scroll_by(game,wheel > 0 ? -1 : 1);
+    }
+    // Keep the modifier from mouse-down through release, including row hit tests.
+    if (!game->pressed)
+        game->batch_shift = IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT);
+    Action hit = inside ? menus(game, art, false) : (Action){ACT_BLOCK, 0};
+    bool on_resident = hit.type == ACT_RESIDENT && hit.value >= 0;
+    game->over_world = (hit.type == ACT_NONE || on_resident || hit.type == ACT_GARY) && game->panel == NO_PANEL;
+    bool destination = game->panel == DESTINATION_PANEL;
+    if (destination)
+        game->over_world = on_resident || hit.type == ACT_DEST_TILE || hit.type == ACT_SITE_SELECT ||
+                           hit.type == ACT_SITE_CLAIM || hit.type == ACT_TIKI_MEET ||
+                           hit.type == ACT_FIELD_JELLY || hit.type == ACT_FIELDS ||
+                           (hit.type == ACT_TIKI_PANEL && hit.value == 1);
+    game->hovered = -1;
+    game->hover_cell = (Cell){-1, -1};
+    int button = active_button();
+    if (capture_ui(game, button, hit)) return;
+
+    if (!game->pressed && (game->panel == NO_PANEL || destination)) camera_controls(game, dt);
+    if (game->pressed && (game->panning || game->tool != ROADS)) drag_view(game);
+    if (destination) {
+        if (game->pressed && IsMouseButtonReleased(button)) {
+            // A net or a fast-moving bell may have left the pointer in
+            // mid-click. Keep the original target, just as on a town walk.
+            Action start = game->pressed_action;
+            bool moving = start.type == ACT_FIELDS || start.type == ACT_FIELD_JELLY;
+            bool click = !game->panning && game->over_world &&
+                         (moving || (start.type == hit.type && start.value == hit.value));
+            end_drag(game);
+            if (click) editor_action(game,start);
+        }
+        return;
+    }
+    if (game->mode == STORY) story_bounds(game);
+
+    if (game->over_world) game->hover_cell = screen_cell(game->camera, game->pointer);
+    bool released = game->pressed && IsMouseButtonReleased(button);
+    bool click = released && !game->panning && game->over_world;
+    // Let wheel zoom and a map drag start on a walking resident, but never
+    // turn the release into an accidental building click underneath them.
+    if (hit.type == ACT_GARY || (game->pressed && game->pressed_action.type == ACT_GARY)) {
+        if (released && !game->panning && game->pressed_action.type == ACT_GARY)
+            editor_action(game,game->pressed_action);
+        if (released) end_drag(game);
+        return;
+    }
+    if (on_resident || (game->pressed && game->pressed_action.type == ACT_RESIDENT)) {
+        // A walker can leave the pointer during a long click. Resolve the
+        // original recipient, never a new arrival or the building below.
+        if (released && !game->panning && game->pressed_action.type == ACT_RESIDENT &&
+            resident_available(game,game->pressed_action.value))
+            editor_action(game,game->pressed_action);
+        else if (click && game->mode == STORY) story_deselect(game);
+        if (released) end_drag(game);
+        return;
+    }
+    if (game->tool == ROADS) {
+        if (game->pressed && !game->panning)
+            editor_paint(game, game->erasing || button == MOUSE_BUTTON_RIGHT);
+    } else if (game->tool == PLACE) {
+        if (game->over_world && (!game->pinned || click)) editor_preview_at(game, game->pointer);
+        if (click) {
+            game->pinned = game->mode == SANDBOX || preview_result(game) == PLACE_OK;
+            game->message_time = 0;
+        }
+    } else if (game->over_world && !game->panning) {
+        // A garden behind a tall house must still be movable by its tile.
+        int index = -1;
+        if (game->tool == RELOCATE || game->find_left > 0) {
+            int tile = town_at(&game->town, footprints, game->hover_cell);
+            if (game->tool == RELOCATE || tile == game->find_index) index = tile;
+        }
+        if (index < 0) index = pick_object(game, art, game->pointer);
+        if (index >= 0 && index < game->town.count)
+            game->hovered = index;
+        // A frond can project into the next (possibly unowned) parcel.
+        if (game->mode == STORY) {
+            // Use the very same pick as a click, after HUD and resident hit tests.
+            ActionType turn = turn_key(game);
+            if (game->hovered >= 0 && turn != ACT_NONE) {
+                editor_action(game, (Action){turn, 0});
+                return;
+            }
+            bool scenery = index < 0 && story_scenery(game,art,click);
+            if (click && !scenery) story_click(game,index);
+        } else if (click && game->selected != game->hovered) {
+            game->selected = game->hovered;
+            game->cue = game->selected < 0 ? CUE_CLOSE : CUE_TAP;
+        }
+    }
+    if (released) end_drag(game);
+}

@@ -1,0 +1,211 @@
+#include "core/production.h"
+
+#include <limits.h>
+#include <stddef.h>
+
+/* Recipes.csv Product ID matches Resources.csv DID. Ingredient 3 is money. */
+const Recipe recipes[FOOD_COUNT] = {
+    [LETTUCE] = {"Lettuce",       8, FARM,   20, 2, 3,  1, {0}},
+    [TOMATO]  = {"Tomato",       10, FARM,   40, 2, 2,  1, {0}},
+    [ONION]   = {"Onion",        12, FARM,  120, 2, 8,  1, {0}},
+    [PATTY]   = {"Patty",        90, GRILL,  30, 1, 5,  1, {0}},
+    [KETCHUP] = {"Ketchup",      94, GRILL,   4, 1, 0,  1, {[TOMATO] = 2}},
+    [BURGER]  = {"Krabby Patty",  1, GRILL, 120, 1, 0, 12,
+                 {[BUN] = 1, [LETTUCE] = 1, [ONION] = 1, [TOMATO] = 1,
+                  [PATTY] = 1, [KETCHUP] = 1}},
+    [SALAD]   = {"Salad",        46, GRILL,  45, 1, 0,  7, {[LETTUCE] = 1, [TOMATO] = 1}},
+    [BUN]     = {"Bun",           6, OVEN,  180, 1, 5,  1, {0}},
+    [TOAST]   = {"Toast",        92, OVEN,   30, 1,10,  7, {0}},
+    [JELLIED_TOAST] = {"Jellied Toast", 96, HOME_KITCHEN, 30, 1, 0, 8, {[TOAST] = 1}},
+    [JELLY_PATTY] = {"Jelly Patty", 32, GRILL, 30, 1, 0, 10, {[BURGER] = 1}},
+    // Market orders supplement apple and orange harvests.
+    [APPLE] = {"Apple", 10001, FRUIT, 10, 2, 10, 1, {0}},
+    [FOOD_ORANGE] = {"Orange", 10006, FRUIT, 10, 2, 8, 1, {0}},
+    [APPLE_JUICE] = {"Apple Juice", 20000, JUICER, 120, 1, 0, 14, {[APPLE] = 4}},
+    [ORANGE_JUICE] = {"Orange Juice", 20003, JUICER, 60, 1, 0, 12, {[FOOD_ORANGE] = 4}},
+    [CROUTONS] = {"Croutons", 93, OVEN, 80, 8, 0, 1, {[TOAST] = 1}},
+    [SEA_SIR_SALAD] = {"Sea Sir Salad", 31, GRILL, 900, 1, 0, 16,
+                       {[LETTUCE] = 12, [CROUTONS] = 12}},
+    [CHUM_CHUNKS] = {"Chum Chunks", 9500, CHUM_MILL, 1800, 3, 60, 1, {0}},
+    [CHUM_PATTY] = {"Chum Patty", 9501, CHUM_GRILL, 3600, 1, 0, 1, {[CHUM_CHUNKS] = 1}},
+    [CHUM_BURGER] = {"Chum Burger", 9505, CHUM_GRILL, 7200, 1, 0, 2,
+                     {[CHUM_PATTY] = 1, [BUN] = 1}},
+    [LEMON] = {"Lemon", 10004, FRUIT, 0, 2, 0, 1, {0}},
+    [FOOD_LIME] = {"Lime", 10005, FRUIT, 0, 2, 0, 1, {0}},
+    [LEMONADE] = {"Lemonade", 20001, JUICER, 240, 1, 0, 14, {[LEMON] = 4}},
+    [LIMEADE] = {"Limeade", 20002, JUICER, 480, 1, 0, 14, {[FOOD_LIME] = 4}},
+    [ORANGE_NUT] = {"Orange Nut", 30008, JUICER, 300, 1, 0, 14,
+                    {[FOOD_ORANGE] = 4, [ORANGE_JUICE] = 1}},
+    [CITRUS_SLURVEY] = {"Citrus Slurvey", 30004, JUICER, 21600, 1, 0, 26,
+                        {[ORANGE_JUICE] = 1, [LEMONADE] = 4, [LIMEADE] = 4}},
+    [FOOD_KELP] = {"Kelp", 14, FARM, 600, 2, 12, 2, {0}}, // Recipe 1004
+    // Desktop-only product DID.
+    [KELP_SHAKE] = {"Kelp Shake", 900001, SHAKE_BAR, 180, 1, 0, 12, {[FOOD_KELP] = 2}},
+};
+
+int recipe_jelly(int food)
+{
+    return food == JELLIED_TOAST || food == JELLY_PATTY;
+}
+
+bool recipe_drink(int food)
+{
+    if (food < 0 || food >= FOOD_COUNT) return false;
+    return recipes[food].station == JUICER || recipes[food].station == SHAKE_BAR;
+}
+
+bool wish_food(int food)
+{
+    return food == BURGER || food == SALAD || food == TOAST || food == SEA_SIR_SALAD ||
+           food == JELLIED_TOAST || food == JELLY_PATTY || food == CHUM_BURGER || recipe_drink(food);
+}
+
+int stock_limit(int food, int slots)
+{
+    if (food < 0 || food >= FOOD_COUNT || slots < 0 || slots > JOB_COUNT) return 0;
+    const Recipe *r = &recipes[food];
+    static const int starter[STATION_COUNT] = {
+        [FARM]=START_PLOTS, [GRILL]=2, [OVEN]=3, [HOME_KITCHEN]=1, [FRUIT]=2, [JUICER]=2,
+        [CHUM_MILL]=MILL_COUNT, [CHUM_GRILL]=CHUM_GRILL_COUNT, [SHAKE_BAR]=SHAKE_COUNT
+    };
+    bool raw = r->station == FARM || r->station == FRUIT;
+    int limit = raw ? 40 : wish_food(food) && food != TOAST ? 10 : 20;
+    int extra = slots-starter[r->station];
+    if (extra > 0) limit += extra*(raw ? 10 : 5);
+
+    // Fit a full run of every slot (including eight-unit Crouton batches)
+    // and the largest ingredient requirement, rounded up to whole batches.
+    if (slots*r->yield > limit) limit = slots*r->yield;
+    for (int i = 0; i < FOOD_COUNT; ++i)
+        if (recipes[i].needs[food] > limit) limit = recipes[i].needs[food];
+    return (limit + r->yield - 1) / r->yield * r->yield;
+}
+
+bool batch_fits(const Kitchen *k, int food, int slots)
+{
+    if (!k || food < 0 || food >= FOOD_COUNT) return false;
+    // Older towns can already hold more than the limit, up to INT_MAX.
+    return k->stock[food] >= 0 && k->stock[food] <= stock_limit(food,slots) - recipes[food].yield;
+}
+
+void kitchen_init(Kitchen *k)
+{
+    *k = (Kitchen){
+        .coins = 100,
+        .stock = {[BUN] = 7, [LETTUCE] = 1, [TOMATO] = 3, [ONION] = 1},
+    };
+    for (int i = 0; i < JOB_COUNT; i++) k->jobs[i].food = -1;
+}
+
+/* Saved runs in append order. Each station's ordinals continue in its next run. */
+static const struct { Station station; int count; } runs[] = {
+    {FARM, START_PLOTS}, {GRILL, 2}, {OVEN, 3},
+    {FARM, PLOT_COUNT - START_PLOTS}, {GRILL, GRILL_COUNT - 2}, {OVEN, OVEN_COUNT - 3},
+    {HOME_KITCHEN, 1}, {FRUIT, FRUIT_COUNT}, {JUICER, JUICER_COUNT},
+    {HOME_KITCHEN, HOME_COUNT - 1},
+    {CHUM_MILL, MILL_COUNT}, {CHUM_GRILL, CHUM_GRILL_COUNT},
+    // Level 6–10 jobs, in level_jobs order.
+    {OVEN, 1}, {FRUIT, 1}, {JUICER, 1}, {CHUM_GRILL, 1}, {GRILL, 1},
+    {SHAKE_BAR, SHAKE_COUNT},
+};
+
+int job_slot(Station station, int ordinal)
+{
+    if (ordinal < 0) return -1;
+    int first = 0;
+    for (size_t i = 0; i < sizeof runs / sizeof runs[0]; ++i) {
+        if (runs[i].station == station) {
+            if (ordinal < runs[i].count) return first + ordinal;
+            ordinal -= runs[i].count;
+        }
+        first += runs[i].count;
+    }
+    return -1;
+}
+
+Station job_station(int slot)
+{
+    if (slot < 0) return STATION_COUNT;
+    for (size_t i = 0; i < sizeof runs / sizeof runs[0]; ++i) {
+        if (slot < runs[i].count) return runs[i].station;
+        slot -= runs[i].count;
+    }
+    return STATION_COUNT;
+}
+
+bool kitchen_valid(const Kitchen *k)
+{
+    if (!k || k->coins < 0 || k->xp < 0) return false;
+    for (int i = 0; i < FOOD_COUNT; i++) {
+        if (k->stock[i] < 0) return false;
+    }
+    for (int i = 0; i < JOB_COUNT; i++) {
+        Job job = k->jobs[i];
+        if (job.food == -1) {
+            if (job.ticks != 0) return false;
+            continue;
+        }
+        if (job.food < 0 || job.food >= FOOD_COUNT || orchard_only(job.food)) return false;
+        const Recipe *r = &recipes[job.food];
+        if (r->station != job_station(i) || job.ticks < 0 ||
+            job.ticks > r->seconds * SIM_HZ) return false;
+    }
+    return true;
+}
+
+bool kitchen_can_start(const Kitchen *k, int slot, int food)
+{
+    if (food < 0 || food >= FOOD_COUNT || orchard_only(food) || !kitchen_valid(k)) return false;
+    const Recipe *r = &recipes[food];
+    if (job_station(slot) != r->station || k->jobs[slot].food != -1 ||
+        k->coins < r->price) return false;
+    for (int i = 0; i < FOOD_COUNT; i++) {
+        if (k->stock[i] < r->needs[i]) return false;
+    }
+    return true;
+}
+
+bool kitchen_start(Kitchen *k, int slot, int food)
+{
+    if (!kitchen_can_start(k, slot, food)) return false;
+    const Recipe *r = &recipes[food];
+    k->coins -= r->price;
+    for (int i = 0; i < FOOD_COUNT; i++) k->stock[i] -= r->needs[i];
+    k->jobs[slot] = (Job){food, r->seconds * SIM_HZ};
+    return true;
+}
+
+bool kitchen_collect(Kitchen *k, int slot)
+{
+    return kitchen_collect_with_slots(k,slot,0);
+}
+
+bool kitchen_collect_with_slots(Kitchen *k, int slot, int slots)
+{
+    if (slot < 0 || slot >= JOB_COUNT || !kitchen_valid(k)) return false;
+    Job job = k->jobs[slot];
+    if (job.food == -1 || job.ticks != 0) return false;
+    const Recipe *r = &recipes[job.food];
+    if (!batch_fits(k,job.food,slots) || k->xp > INT_MAX - r->xp) return false;
+    k->stock[job.food] += r->yield;
+    k->xp += r->xp;
+    k->jobs[slot] = (Job){-1, 0};
+    return true;
+}
+
+bool kitchen_step(Kitchen *k, int ticks)
+{
+    if (ticks <= 0 || !kitchen_valid(k)) return false;
+    bool ready = false;
+    for (int i = 0; i < JOB_COUNT; i++) {
+        Job *job = &k->jobs[i];
+        if (job->ticks == 0) continue;
+        if (ticks >= job->ticks) {
+            job->ticks = 0;
+            ready = true;
+        } else {
+            job->ticks -= ticks;
+        }
+    }
+    return ready;
+}

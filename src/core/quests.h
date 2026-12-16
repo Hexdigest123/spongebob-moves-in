@@ -1,0 +1,35 @@
+#ifndef TOWN_QUESTS_H
+#define TOWN_QUESTS_H
+
+#include "core/day.h"
+
+// Each original chain owns three consecutive save bits, earliest step first.
+enum { QUEST_STEPS = 3, QUEST_CHAINS = 9, QUEST_COUNT = QUEST_STEPS * QUEST_CHAINS };
+enum { BAKERY_STEPS = 5, BAKERY_FIRST = QUEST_COUNT };
+typedef enum {
+    QUEST_BUILD, QUEST_WISH, QUEST_WORK, QUEST_TRIP, QUEST_TOAST,
+    QUEST_LAND, QUEST_LEVEL, QUEST_POPULATION
+} QuestGoal;
+typedef struct {
+    QuestGoal goal;
+    int subject, target;
+    const char *request;
+} QuestStep;
+typedef struct {
+    Resident speaker;
+    const char *title;
+    QuestStep steps[QUEST_STEPS];
+} QuestChain;
+
+extern const QuestChain quest_chains[QUEST_CHAINS];
+extern const Payout quest_rewards[QUEST_STEPS];
+extern const Payout bakery_rewards[BAKERY_STEPS];
+int bakery_current(const FirstDay *day); // zero-based step, -1 if complete or invalid
+bool bakery_ready(const FirstDay *day, int step); // current step with all goals met
+bool bakery_goal_met(const FirstDay *day, int step); // includes later steps
+int quest_current(const FirstDay *day, int chain); // step ID, -1 if complete or invalid
+int quest_progress(const FirstDay *day, int id);
+bool day_quest_claim(FirstDay *day, int id, Payout *paid);
+bool quests_valid(const FirstDay *day);
+
+#endif

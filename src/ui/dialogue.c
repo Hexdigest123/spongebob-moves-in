@@ -1,0 +1,94 @@
+#include "ui/widgets.h"
+#include "dialogue.h"
+
+#include <string.h>
+
+enum { SPEECH_ROWS = 5, SPEECH_CHARS = 190 };
+
+static int wrap(Font font, const char *text, float size, float width,
+                char rows[][SPEECH_CHARS+1])
+{
+    int count = 0;
+    while (*text) {
+        text += strspn(text," ");
+        if (!*text) break;
+        if (count == SPEECH_ROWS) return 0;
+        char *row = rows[count++];
+        int n = 0, space = 0;
+        while (text[n] && n < SPEECH_CHARS) {
+            if (text[n] == ' ') space = n;
+            row[n] = text[n];
+            row[n+1] = '\0';
+            if (n && ui_measure(font,row,size).x > width) {
+                // Split a word only when it cannot fit on a row by itself.
+                if (space) n = space;
+                break;
+            }
+            ++n;
+        }
+        row[n] = '\0';
+        text += n;
+    }
+    return count;
+}
+
+static void speech(const Ui *ui, const StoryLine *line)
+{
+    const Art *art = ui->art;
+    int who = line->who;
+    Texture2D portrait;
+    Rectangle bounds;
+    const char *name;
+    if (who == KAREN_SPEAKER) {
+        portrait = art->ui[UI_KAREN];
+        // The packed OBB uses a power-of-two texture. Restore the 242:147 atlas crop.
+        bounds = (Rectangle){74,515,192,117};
+        name = "Karen";
+    } else {
+        portrait = line->face == FACE_NORMAL ? art->people[who] : art->expressions[who][line->face-1];
+        // Restore the full figure proportions used in the task journal.
+        float aspect = who == DAVE || who == JUDY || who == HARRY || who == PLANKTON ? .5f :
+                       who == SANDY ? .97f : who == SQUIDWARD ? .43f : who == PATRICK ? .84f : .8f;
+        bounds = (Rectangle){170-96*aspect,459,192*aspect,192};
+        name = resident_names[who];
+    }
+    DrawTexturePro(portrait,(Rectangle){0,0,portrait.width,portrait.height},
+                   bounds,(Vector2){0},0,WHITE);
+    ui_plank(ui,(Rectangle){78,639,184,48});
+    ui_text(ui,art->title,name,(Vector2){170,662},30,UI_HONEY);
+
+    Rectangle box = {274,512,702,168};
+    DrawRectangleRounded(box,.22f,12,UI_CREAM);
+    DrawRectangleRoundedLinesEx(box,.22f,12,3,UI_BARK);
+    char rows[SPEECH_ROWS][SPEECH_CHARS+1];
+    float size = 28;
+    int count = wrap(art->body,line->text,size,box.width-40,rows);
+    while (!count && size > 12) {
+        size -= 2;
+        count = wrap(art->body,line->text,size,box.width-40,rows);
+    }
+    float y = box.y + (box.height-count*(size+2))/2;
+    for (int i = 0; i < count; ++i) {
+        ui_text_left(ui,art->body,rows[i],(Vector2){box.x+20,y},size,UI_INK);
+        y += size+2;
+    }
+}
+
+void dialogue_panel(Ui *ui)
+{
+    int scene = ui->game->talk_scene, index = ui->game->talk_index;
+    const StoryLine *line = story_line(scene,index);
+    if (!line) return;
+    Rectangle panel = {64,490,1152,212};
+    ui_block(ui,panel);
+    ui_panel(ui,panel);
+    if (ui->draw) speech(ui,line);
+
+    const char *advance = story_line(scene,index+1) ? "Next" : "Finish";
+    ui_bar_button(ui,UI_GREEN,(Rectangle){994,523,198,66},NULL,(Action){ACT_TALK_NEXT,0},true);
+    ui_bar_button(ui,UI_BLUE,(Rectangle){994,603,198,66},NULL,(Action){ACT_TALK_SKIP,0},true);
+    ui_text(ui,ui->art->title,advance,(Vector2){1051,554},31,UI_CREAM);
+    ui_key_chip(ui,"Enter",(Vector2){1141,554},30);
+    ui_text(ui,ui->art->title,"Skip",(Vector2){1051,634},31,UI_CREAM);
+    ui_key_chip(ui,"Esc",(Vector2){1141,634},30);
+}

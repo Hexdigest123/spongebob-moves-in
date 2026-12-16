@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1024 640" width="1024" height="640">
+  <!-- Short partner: same collar pivot as Sage, wider cheek and lower cap. -->
+  <defs>
+    <g id="head" stroke="#632e22" stroke-width="4" stroke-linejoin="round" stroke-linecap="round">
+      <path fill="#3164c9" stroke="#112f67" d="M37 88 Q86 76 129 38 Q140 58 184 77 L154 105 L70 118Z"/>
+      <path fill="#5a90ef" stroke="none" d="M43 88 Q88 78 128 42 L134 51 Q97 85 60 94Z"/>
+      <path fill="#ffc433" stroke="#754120" d="M111 90 Q111 61 125 64 Q138 66 137 88Z"/>
+      <path fill="#151c2d" stroke="#101323" d="M65 111 Q123 66 195 88 Q216 98 180 119Z"/>
+      <path fill="none" stroke="#63789a" d="M149 85 Q175 84 190 90"/>
+      <path fill="#c76c36" d="M13 269 Q18 211 37 168 Q62 100 117 96 Q165 93 192 147 Q213 191 194 274 Q124 309 13 269Z"/>
+      <path fill="#92472d" stroke="none" d="M15 268 Q31 141 88 107 Q48 155 43 278Z"/>
+      <path fill="#f3a05a" stroke="#743522" stroke-width="3" d="M19 269 Q24 171 78 116 Q39 173 35 275Z"/>
+      <path fill="none" stroke-width="3" d="M34 198 L44 201 M30 213 L41 215 M26 231 L38 233 M89 119 Q110 107 130 116 M154 118 Q171 108 183 116"/>
+      <path fill="#cb6f38" d="M180 169 Q217 165 220 188 Q219 212 190 212"/>
+    </g>
+    <g id="eyes" stroke="#45251e" stroke-width="4" stroke-linejoin="round">
+      <ellipse cx="187" cy="170" rx="35" ry="33" fill="#fffcf4"/>
+      <ellipse cx="118" cy="169" rx="44" ry="42" fill="#fffcf4"/>
+      <path fill="#251922" stroke="none" d="M145 174a12 12 0 1 1-24 0a12 12 0 1 1 24 0 M211 174a11 11 0 1 1-22 0a11 11 0 1 1 22 0"/>
+    </g>
+    <g id="lids" stroke="#54281e" stroke-width="4" fill="#ce753e" stroke-linejoin="round" stroke-linecap="round">
+      <path d="M154 153 Q205 113 224 162 L158 165Z"/>
+      <path d="M72 167 Q80 123 119 126 Q158 125 163 164Z"/>
+      <path fill="none" stroke-width="3.5" d="M89 207 Q118 230 147 205 M162 198 Q177 215 198 207"/>
+    </g>
+    <g id="plain" stroke="#682f22" stroke-width="4" fill="#ffaa5e" stroke-linejoin="round">
+      <path d="M81 226 Q147 224 211 214 Q238 212 229 229 Q235 245 207 247 Q105 262 81 226Z"/>
+      <path fill="none" stroke-width="3.5" d="M81 226 Q131 246 229 229"/>
+    </g>
+    <g id="smile" stroke="#682f22" stroke-width="4" fill="#ffad5d" stroke-linecap="round">
+      <path d="M78 212 Q138 239 217 208 Q242 204 228 225 Q226 249 162 251 Q97 250 78 212Z"/>
+      <path fill="none" stroke-width="3.5" d="M78 212 Q127 262 228 225 M72 219 Q73 209 83 206"/>
+    </g>
+    <g id="blink" fill="#c86d38" stroke="#51271d" stroke-width="4" stroke-linecap="round">
+      <ellipse cx="187" cy="170" rx="35" ry="33"/>
+      <ellipse cx="118" cy="169" rx="44" ry="42"/>
+      <path d="M75 174 Q120 194 161 173 M162 173 Q195 187 220 173" fill="none"/>
+    </g>
+    <g id="neutral"><use xlink:href="#head"/><use xlink:href="#eyes"/><use xlink:href="#lids"/><use xlink:href="#plain"/></g>
+    <g id="look" fill="#fffff8" stroke="#51251e" stroke-width="4">
+      <use xlink:href="#head"/>
+      <ellipse cx="187" cy="169" rx="36" ry="31"/>
+      <ellipse cx="117" cy="168" rx="45" ry="40"/>
+    </g>
+    <g id="grin" stroke="#55251b" stroke-width="4" fill="#ce7339" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M151 157 Q178 119 218 151 Q229 159 222 168 Q199 150 156 177Z"/>
+      <path d="M152 185 Q199 160 219 182 Q214 205 183 204 Q166 203 152 185Z"/>
+      <path d="M72 166 Q84 127 119 127 Q154 128 162 163 Q140 145 99 167 Q80 178 69 174Z"/>
+      <path d="M70 181 C99 192 137 148 161 182 Q149 209 112 209 Q82 209 70 181Z"/>
+      <path fill="none" stroke-width="3" d="M74 186 Q82 194 98 190 M146 174 Q159 178 162 186 M161 175 Q171 167 181 166 M206 176 Q214 179 214 189 M85 212 Q115 235 151 204 M159 201 Q171 215 190 214"/>
+      <path fill="#ffaa59" d="M52 201 Q120 252 224 207 C240 198 250 217 231 228 Q240 241 217 251 Q111 286 52 201Z"/>
+      <path fill="none" stroke-width="3.6" d="M52 201 Q111 273 231 228 M41 217 Q47 205 52 201 L65 213"/>
+    </g>
+  </defs>
+  <use xlink:href="#neutral"/>
+  <g transform="translate(256)"><use xlink:href="#head"/><use xlink:href="#eyes"/><use xlink:href="#smile"/></g>
+  <g transform="translate(512)"><use xlink:href="#head"/><use xlink:href="#eyes"/>
+    <ellipse cx="185" cy="231" rx="33" ry="22" stroke="#653021" stroke-width="4" fill="#ffa35b"/>
+    <ellipse cx="190" cy="232" rx="15" ry="11" fill="#552231"/>
+  </g>
+  <g transform="translate(768)"><use xlink:href="#head"/><use xlink:href="#eyes"/>
+    <g stroke="#55291e" stroke-width="4" fill="#c76935" stroke-linejoin="round">
+      <path d="M155 157 Q185 116 220 155 L160 176Z M74 151 Q113 97 164 178Z"/>
+      <path fill="#ffaa5e" d="M93 249 Q126 207 212 214 Q234 217 230 235 Q226 245 211 240 Q162 230 93 249Z"/>
+      <path d="M93 249 Q147 212 220 228" fill="none" stroke-width="3.5"/>
+    </g>
+  </g>
+  <g transform="translate(0 320)"><use xlink:href="#head"/><use xlink:href="#blink"/><use xlink:href="#plain"/></g>
+  <g transform="translate(256 320)"><use xlink:href="#head"/><use xlink:href="#blink"/>
+    <ellipse cx="183" cy="233" rx="49" ry="32" fill="#ffaa5e" stroke="#632e22" stroke-width="4"/>
+    <ellipse cx="187" cy="233" rx="38" ry="22" fill="#502435"/>
+    <path d="M155 245 Q176 232 209 250 Q176 260 155 245Z" fill="#ed898b"/>
+  </g>
+  <g transform="translate(512 320)" fill="#21131a"><use xlink:href="#look"/>
+    <circle cx="142" cy="164" r="11"/><circle cx="201" cy="166" r="10"/><use xlink:href="#grin"/>
+  </g>
+  <g transform="translate(768 320)" fill="#21131a"><use xlink:href="#look"/>
+    <circle cx="101" cy="173" r="11"/><circle cx="174" cy="174" r="10"/><use xlink:href="#grin"/>
+  </g>
+</svg>

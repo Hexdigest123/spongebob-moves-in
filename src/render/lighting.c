@@ -1,0 +1,708 @@
+#include "render/lighting.h"
+#include "render/party.h"
+
+#include <math.h>
+#include <rlgl.h>
+
+static int cycle(int ticks)
+{
+    int t = ticks % SKY_TICKS;
+    return t < 0 ? t + SKY_TICKS : t;
+}
+
+static float smooth(float value)
+{
+    float t = fminf(1, fmaxf(0, value));
+    return t*t*(3-2*t);
+}
+
+// Signed seconds to the nearest sunrise or sunset, positive at night.
+// The two spans differ in length, but the fades take the same real time.
+static float horizon(int ticks)
+{
+    int t = cycle(ticks);
+    if (t < DAYLIGHT_TICKS) return -fminf(t,DAYLIGHT_TICKS-t)/SIM_HZ;
+    return fminf(t-DAYLIGHT_TICKS,SKY_TICKS-t)/SIM_HZ;
+}
+
+float night_amount(int sky_ticks)
+{
+    return smooth(.5f + horizon(sky_ticks)/70);
+}
+
+float dusk_amount(int sky_ticks)
+{
+    return smooth(1 - fabsf(horizon(sky_ticks))/30);
+}
+
+static bool morning_sky(int ticks)
+{
+    int t = cycle(ticks);
+    return t < DAYLIGHT_TICKS/2 || t > (DAYLIGHT_TICKS+SKY_TICKS)/2;
+}
+
+Color bubble_tint(int sky_ticks)
+{
+    // Keep a brighter floor than the street so a small meal or coin still
+    // reads against a dark roof. Opacity belongs to the individual layer.
+    Color tint = ColorLerp(WHITE,(Color){159,179,228,255},night_amount(sky_ticks));
+    Color low_sun = morning_sky(sky_ticks) ? (Color){195,231,247,255} : (Color){255,207,169,255};
+    return ColorLerp(tint,low_sun,dusk_amount(sky_ticks));
+}
+
+static void radial(Vector2 center, float rx, float ry, Color inner, Color outer)
+{
+    rlPushMatrix();
+    rlTranslatef(center.x,center.y,0);
+    rlScalef(1,ry/rx,1);
+    DrawCircleGradient((Vector2){0},rx,inner,outer);
+    rlPopMatrix();
+}
+
+// Fading both RGB and alpha to zero gives quadratic additive falloff.
+static void glow(Vector2 center, float rx, float ry, Color color, float power)
+{
+    if (power >= .004f) radial(center,rx,ry,Fade(color,power),BLANK);
+}
+
+static void sky(float night, float twilight, bool morning)
+{
+    Rectangle view = {0,0,VIEW_W,VIEW_H};
+    // Scale channels separately to preserve the painted linework. The
+    // low sun cuts the blue in the evening and the red at daybreak.
+    Color top = ColorLerp(WHITE,(Color){66,101,171,255},night);
+    Color bottom = ColorLerp(WHITE,(Color){73,78,149,255},night);
+    Color high = morning ? (Color){165,226,248,255} : (Color){249,180,136,255};
+    Color low = morning ? (Color){157,189,228,255} : (Color){194,131,160,255};
+    top = ColorLerp(top,high,twilight);
+    bottom = ColorLerp(bottom,low,twilight);
+    BeginBlendMode(BLEND_MULTIPLIED);
+    DrawRectangleGradientEx(view,top,bottom,bottom,top);
+    EndBlendMode();
+
+    BeginBlendMode(BLEND_ADDITIVE);
+    Color shallow = Fade((Color){10,35,77,255},night*.64f);
+    Color deep = Fade((Color){35,16,80,255},night*.62f);
+    DrawRectangleGradientEx(view,shallow,deep,deep,shallow);
+    glow((Vector2){VIEW_W*.37f,-110},920,900,(Color){67,167,245,255},night*.16f);
+    Color sun = morning ? (Color){164,252,255,255} : (Color){255,155,57,255};
+    Color haze = morning ? (Color){93,181,237,255} : (Color){255,69,117,255};
+    glow((Vector2){morning ? VIEW_W : 0,0},1640,1140,sun,twilight*.36f);
+    glow((Vector2){morning ? 0 : VIEW_W,340},1430,1050,haze,twilight*.22f);
+    EndBlendMode();
+}
+
+// Centers and radii on a 220 x 220 reference grid over each trimmed frame.
+// The two axes scale independently (e.g. the tall, narrow tower portholes).
+typedef struct { float x, y, rx, ry; } Pane;
+static const Pane panes[KIND_COUNT][4] = {
+    [PINEAPPLE]      = {{91,134,13,7}},
+    [MOAI]           = {{143,134,7,9},{196,115,7,9}},
+    [TREEDOME]       = {{171,180,13,22}},
+    [ANCHOR_HOME]    = {{58,202,7,9},{127,135,7,9},{122,181,4,5}},
+    [PUFF_HOME]      = {{106,88,5,8}},
+    [CONE_HOME]      = {{79,103,10,10},{178,185,10,5}},
+    [TOWER_HOME]     = {{123,135,10,2},{135,190,11,2},{191,184,9,2}},
+    [KRUSTY_KRAB]    = {{78,156,19,30},{146,153,11,26},{173,127,10,23},{122,159,8,18}},
+    [SEED_SHOP]      = {{140,137,10,5}},
+    [BAKERY]         = {{100,170,19,12},{147,178,5,6}},
+    [CHUM_BUCKET]    = {{146,182,5,4},{169,177,5,4}},
+    [FLOWER_SHOP]    = {{38,175,18,19},{113,158,24,10},{179,144,20,19}},
+    [JUICE_BAR]      = {{154,168,13,10}},
+    [KELPSHAKE]      = {{47,68,13,9},{168,90,13,9},{47,164,13,9},{168,187,15,5}},
+    [ICE_CREAM]      = {{50,154,22,18},{104,154,6,6}},
+    [MARKET]         = {{153,182,13,14},{192,173,5,9}},
+    [BOATING_SCHOOL] = {{116,167,6,8},{186,136,6,8},{151,166,5,5},{52,110,3,3}},
+    [LIGHTHOUSE]     = {{115,48,42,10},{51,82,7,4},{165,112,6,4}},
+    [HOSPITAL]       = {{34,111,5,5},{158,64,7,7},{82,194,5,6},{109,197,5,6}},
+    [POLICE_STATION] = {{47,128,7,10},{105,141,7,10},{171,90,6,6}},
+    [GYM]            = {{152,173,7,15},{187,148,5,8},{119,191,5,8}},
+    [CINEMA]         = {{175,135,4,18},{174,168,4,10}},
+    [JAIL]           = {{93,104,7,5},{147,126,6,5},{180,94,6,5}},
+    [MUSEUM]         = {{101,169,6,6},{123,160,6,6}},
+    [DAVE_HOME]      = {{75,93,13,6},{85,143,10,5}},
+    [JUDY_HOME]      = {{75,93,13,6},{85,143,10,5}},
+    [HARRY_HOME]     = {{156,110,11,8},{52,187,10,8},{119,195,6,4}},
+    [NET_STORE]      = {{56,156,6,6},{177,119,6,6}},
+    [WORKSHOP]       = {{89,182,6,7}},
+    [STREET_LIGHT]   = {{56,39,44,17}},
+    [SUNSET_LIGHT]   = {{56,39,44,17}},
+    [TWIN_LIGHT]     = {{25.3f,41.8f,25,17},{194.7f,41.8f,25,17}},
+    [LANTERN]        = {{52,142,36,22}},
+    [GAS_LAMP]       = {{119,47,51,10}},
+    [JACK_LANTERN]   = {{105,124,11,13},{160,109,9,13},{138,166,42,14}},
+    [TIKI_TORCH]     = {{35,20,31,20},{183,20,31,20}},
+    [DUTCHMAN_STATUE]= {{125,74,10,6},{146,70,7,5}},
+    [JUKEBOX]        = {{55,57,38,21},{124,149,10,5},{149,142,10,5},{173,136,10,5}}
+};
+
+// Same reference grid as the front. The party uses this same porthole.
+static const Pane rear_panes[KIND_COUNT][4] = {
+    [PINEAPPLE]      = {{91,134,13,7},{61,176,10,8}},
+    [MOAI]           = {{107,120,11,10}},
+    [TREEDOME]       = {{114,103,105,102}},
+    [ANCHOR_HOME]    = {{162,202,7,9},{93,135,7,9},{98,170,5,6}},
+    [PUFF_HOME]      = {{114,88,5,8}},
+    [CONE_HOME]      = {{79,103,10,10}},
+    [TOWER_HOME]     = {{97,135,10,2},{85,190,11,2},{29,184,9,2}},
+    [KRUSTY_KRAB]    = {{78,156,19,30},{138,138,4,7},{168,119,4,7}},
+    [BAKERY]         = {{100,170,19,12}},
+    [FLOWER_SHOP]    = {{38,175,18,19},{113,158,24,10}},
+    [JUICE_BAR]      = {{149,160,7,8}},
+    [KELPSHAKE]      = {{69,83,14,9},{173,63,12,8},{169,175,12,9}},
+    [ICE_CREAM]      = {{50,154,22,18},{111,146,7,8}},
+    [BOATING_SCHOOL] = {{116,167,6,8},{186,136,6,8},{52,110,3,3}},
+    [LIGHTHOUSE]     = {{105,48,42,10},{169,82,7,4},{55,112,6,4}},
+    [HOSPITAL]       = {{34,111,5,5},{158,64,7,7},{82,194,5,6},{109,197,5,6}},
+    [POLICE_STATION] = {{47,128,7,10},{105,141,7,10}},
+    [GYM]            = {{187,148,5,8},{119,191,5,8}},
+    [JAIL]           = {{93,104,7,5},{147,126,6,5},{180,94,6,5}},
+    [MUSEUM]         = {{119,169,6,6},{97,160,6,6}},
+    [DAVE_HOME]      = {{145,93,13,6},{135,143,10,5}},
+    [JUDY_HOME]      = {{145,93,13,6},{135,143,10,5}},
+    [HARRY_HOME]     = {{64,110,11,8},{168,187,10,8}},
+    [WORKSHOP]       = {{131,182,6,7},{35,132,4,4}},
+};
+
+static const Pane *windows(int kind, int facing)
+{
+    return (facing & 2) ? rear_panes[kind] : panes[kind];
+}
+
+// Use the original illustration as a stencil. Tint only the actual glass,
+// keeping crossbars, rivets, door handles and the outlines of the shades.
+static Image glass_mask(int kind, Image source, const Pane *row)
+{
+    if (!source.data || !row[0].rx) return (Image){0};
+    bool lamp = light_type(kind) >= 0 || kind == DUTCHMAN_STATUE || kind == JUKEBOX;
+    Image mask = GenImageColor(source.width,source.height,(Color){255,255,255,0});
+    if (!mask.data) return mask;
+    Color *pixels = mask.data;
+    float sx = 220.f/source.width, sy = 220.f/source.height;
+    for (int j = 0; j < 4 && row[j].rx; ++j) {
+        Pane p = row[j];
+        float rx = p.rx*1.35f, ry = p.ry*1.35f;
+        if (kind == JACK_LANTERN) rx *= 1.12f;
+        int x0 = (int)fmaxf(0,(p.x-rx)/sx), y0 = (int)fmaxf(0,(p.y-ry)/sy);
+        int x1 = (int)fminf(source.width,(p.x+rx)/sx), y1 = (int)fminf(source.height,(p.y+ry)/sy);
+        for (int y = y0; y < y1; ++y) {
+            for (int x = x0; x < x1; ++x) {
+                Color c = GetImageColor(source,x,y);
+                float strength = lamp ? smooth((c.g-126.f)/88)*smooth((c.r-135.f)/78) :
+                    smooth((c.g-116.f)/72)*smooth((c.b-128.f)/65)*smooth((c.b-c.r-18.f)/68);
+                if (kind == JUKEBOX) strength = smooth((c.r-130.f)/80);
+                if (!strength) continue;
+                float u = fabsf((x+.5f)*sx-p.x)/rx, v = fabsf((y+.5f)*sy-p.y)/ry;
+                bool rounded = !lamp && kind != KRUSTY_KRAB && kind != BAKERY && kind != TREEDOME;
+                float edge = rounded ? sqrtf(u*u+v*v) : fmaxf(u,v);
+                strength *= smooth((1-edge)/(rounded ? .42f : .19f));
+                // Light fades toward the tops of the panes, with the warmth
+                // strongest near the sill. Keep highlights on shells and flames.
+                strength *= lamp ? .74f+c.g*.001f : .84f+.15f*((y+.5f)*sy-p.y)/ry;
+                Color *dest = &pixels[y*source.width+x];
+                unsigned char alpha = (unsigned char)(c.a*strength);
+                if (alpha > dest->a) dest->a = alpha;
+            }
+        }
+    }
+    return mask;
+}
+
+// Bake a full-color night exposure into the usual glass texture. The rear
+// illustration has a swing instead of an airlock and a slightly shifted dome.
+static Image treedome_mask(Image source, bool rear)
+{
+    if (!source.data) return (Image){0};
+    Image mask = rear ? GenImageColor(source.width,source.height,BLANK) :
+                        glass_mask(TREEDOME,source,panes[TREEDOME]);
+    if (!mask.data) return mask;
+    Color *pixels = mask.data;
+    for (int y = 0; y < source.height; ++y) {
+        float v = (y+.5f)*220/source.height;
+        for (int x = 0; x < source.width; ++x) {
+            Color c = GetImageColor(source,x,y);
+            Color *out = &pixels[y*source.width+x];
+            float u = (x+.5f)*220/source.width;
+            // Retain the small pane stencil and leave the blue steel, bolts,
+            // wheel and transparent passage outside the garden light.
+            if (!rear && u > 154 && v > 135 && c.b > c.r && c.b >= c.g) {
+                *out = (Color){255,220,149,out->a};
+                continue;
+            }
+            if (!c.a) { *out = BLANK; continue; }
+            float dx = (u-(rear ? 114 : 106))/106, dy = (v-142)/128;
+            float pool = smooth(1-.70f*(dx*dx+dy*dy));
+            // Borrow green luminance for amber light on the leaves and lawn.
+            // Retain the source values in the shadows instead of filling
+            // them with a flat glow. Let more night show through thin glass.
+            float a = c.a/255.f;
+            float reflection = smooth((c.b-175.f)/60)*smooth((c.g-155.f)/45);
+            float red = c.r*.96f+c.g*(.08f+.32f*pool);
+            *out = (Color){(unsigned char)fminf(255,red),
+                           (unsigned char)(c.g*(.88f+.09f*pool)),
+                           (unsigned char)(c.b*.78f),
+                           (unsigned char)(c.a*(.46f+.42f*pool)*(1-.65f*a*reflection))};
+        }
+    }
+    return mask;
+}
+
+Image light_mask(int kind, Image source)
+{
+    if (kind == SEED_SHOP || kind == NET_STORE) return (Image){0};
+    if (kind == TREEDOME) return treedome_mask(source,false);
+    return glass_mask(kind,source,panes[kind]);
+}
+
+Image rear_light_mask(int kind, Image source)
+{
+    if (kind == TREEDOME) return treedome_mask(source,true);
+    return glass_mask(kind,source,rear_panes[kind]);
+}
+
+// One soft, wide kernel for the whole town. Zero slope at the center as
+// well as the edge avoids the bright pinprick of a linear radial gradient.
+Image spill_gradient(void)
+{
+    enum { SIDE = 128 };
+    Image image = GenImageColor(SIDE,SIDE,BLACK);
+    if (!image.data) return image;
+    Color *pixels = image.data;
+    for (int y = 0; y < SIDE; ++y) {
+        for (int x = 0; x < SIDE; ++x) {
+            float u = (2*x+1-SIDE)/(float)SIDE, v = (2*y+1-SIDE)/(float)SIDE;
+            float t = fmaxf(0,1-u*u-v*v);
+            unsigned char w = (unsigned char)(255*t*t*t+.5f);
+            pixels[y*SIDE+x] = (Color){w,w,w,w};
+        }
+    }
+    return image;
+}
+
+// Screen blending adds proportionally less to already-lit surfaces. That
+// keeps overlapping circles of lamplight from bleaching the painted sand.
+static void begin_spill(void)
+{
+    rlSetBlendFactors(RL_ONE_MINUS_DST_COLOR,RL_ONE,RL_FUNC_ADD);
+    BeginBlendMode(BLEND_CUSTOM);
+}
+
+static void spill(const Art *art, Vector2 at, float rx, float ry, Color color, float energy)
+{
+    Texture2D tex = art->spill;
+    if (energy <= .004f || !tex.id) return;
+    DrawTexturePro(tex,(Rectangle){0,0,tex.width,tex.height},(Rectangle){at.x-rx,at.y-ry,2*rx,2*ry},
+                   (Vector2){0},0,ColorLerp(BLANK,color,energy));
+}
+
+// On the ground a little of the blue night tint gives way to the light's
+// own color. Use the same falloff for both contributions, including on roads.
+static void ground_spill(const Art *art, Vector2 foot, float radius, Color light, float energy)
+{
+    light.a = 77;
+    spill(art,foot,radius,radius*.51f,light,energy);
+}
+
+static void pane_tint(const Art *art, int kind, Rectangle box, Color color, float opacity,
+                      unsigned visible, int facing)
+{
+    Texture2D mask = (facing & 2) ? art->rear_glass[kind] : art->glass[kind];
+    if (!mask.id) return;
+    const Pane *row = windows(kind,facing);
+    for (int j = 0; j < 4 && row[j].rx; ++j) {
+        if (!(visible & (1u<<j))) continue;
+        Pane p = row[j];
+        float w = p.rx*2.7f/220, h = p.ry*2.7f/220;
+        float x = p.x/220-w*.5f, y = p.y/220-h*.5f;
+        Rectangle src = {mask.width*x,mask.height*y,mask.width*w,mask.height*h};
+        if (facing & 1) {
+            src.width *= -1;
+            x = 1-x-w;
+        }
+        Rectangle dst = {box.x+box.width*x,box.y+box.height*y,box.width*w,box.height*h};
+        DrawTexturePro(mask,src,dst,(Vector2){0},0,Fade(color,opacity));
+    }
+}
+
+// Where light falls across the threshold, on the same grid as the glass.
+static const Vector2 thresholds[KIND_COUNT] = {
+    [PINEAPPLE]={163,213}, [MOAI]={174,203}, [TREEDOME]={179,196},
+    [ANCHOR_HOME]={122,195}, [PUFF_HOME]={105,156}, [CONE_HOME]={179,207},
+    [TOWER_HOME]={166,211}, [KRUSTY_KRAB]={149,184}, [SEED_SHOP]={144,165},
+    [BAKERY]={146,198}, [CHUM_BUCKET]={160,207}, [FLOWER_SHOP]={180,166},
+    [JUICE_BAR]={152,189}, [ICE_CREAM]={164,192}, [MARKET]={153,201},
+    [BOATING_SCHOOL]={151,185}, [LIGHTHOUSE]={174,211}, [HOSPITAL]={169,166},
+    [POLICE_STATION]={184,199}, [GYM]={152,189}, [CINEMA]={168,188},
+    [JAIL]={196,193}, [MUSEUM]={157,188}, [NET_STORE]={108,178},
+    [DAVE_HOME]={119,182}, [JUDY_HOME]={119,182}, [HARRY_HOME]={119,212},
+    [WORKSHOP]={171,194}, [KELPSHAKE]={169,205}
+};
+
+typedef struct {
+    Rectangle box;
+    int kind, depth, town_index;
+    bool preview;
+    int facing;
+} Sprite;
+
+static Vector2 frame_point(Rectangle box, int facing, float x, float y)
+{
+    return (Vector2){box.x+box.width*((facing & 1) ? 220-x : x)/220,box.y+box.height*y/220};
+}
+
+// Match town.c's stable footprint-center order, using half cells. The
+// placement ghost is last even if it is currently over an invalid cell.
+static int visible_sprites(const Game *g, const Art *art, Sprite sprites[MAX_OBJECTS+1], float margin)
+{
+    int count = 0;
+    for (int i = 0; i <= g->town.count && i <= MAX_OBJECTS; ++i) {
+        bool preview = i == g->town.count;
+        if (preview && (g->tool != PLACE || !(g->pinned || g->over_world))) break;
+        if (!preview && i == g->moving) continue;
+        Object o = preview ? g->preview : g->town.objects[i];
+        if (o.kind < 0 || o.kind >= KIND_COUNT || !art->objects[o.kind].id) continue;
+        int facing = preview ? g->preview_flipped : g->town.flipped[i];
+        Rectangle box = object_box(g,art,o,facing);
+        if (box.x+box.width < -margin || box.y+box.height < -margin ||
+            box.x > VIEW_W+margin || box.y > VIEW_H+margin) continue;
+        Footprint f = preview ? oriented(footprints[o.kind],facing) : town_footprint(&g->town,footprints,i);
+        int depth = 2*(o.x+o.y)+f.w+f.h-2;
+        sprites[count++] = (Sprite){box,o.kind,depth,preview ? g->moving : i,preview,facing};
+    }
+    return count;
+}
+
+static bool covered(const Game *g, const Sprite *sprites, int count, int index, const Art *art, Vector2 p)
+{
+    if (sprites[index].preview) return false;
+    // Keep the bright centers of windows behind passing residents.
+    if (g->mode == STORY) {
+        float base = sprites[index].box.y + sprites[index].box.height*catalog[sprites[index].kind].anchor;
+        if (g->gary.visible) {
+            Rectangle pet = gary_box(g);
+            if (pet.y+pet.height >= base && CheckCollisionPointRec(p,pet)) return true;
+        }
+        for (int i = 0; i < RESIDENT_COUNT; ++i) {
+            if (!day_present(&g->day,i) || day_away(&g->day,i) || g->day.visits[i] > 0) continue;
+            Rectangle body = resident_box(g,i);
+            if ((body.y+body.height >= base || encounter_holds(g,i)) && CheckCollisionPointRec(p,body))
+                return true;
+        }
+    }
+    for (int j = 0; j < count; ++j) {
+        Sprite other = sprites[j];
+        if (!other.preview && (other.depth < sprites[index].depth ||
+            (other.depth == sprites[index].depth && j <= index))) continue;
+        Rectangle b = other.box;
+        if (p.x < b.x || p.x >= b.x+b.width || p.y < b.y || p.y >= b.y+b.height) continue;
+        Object o = other.town_index < 0 ? g->preview : g->town.objects[other.town_index];
+        Image mask = other.preview && other.town_index < 0 && orchard_kind(o.kind) ?
+                     art->growing_masks[o.kind-APPLE_TREE] : *object_mask(g,art,o,other.facing);
+        int x = (int)((p.x-b.x)*mask.width/b.width);
+        if (!mask.data || GetImageColor(mask,(other.facing & 1) ? mask.width-1-x : x,
+                                        (int)((p.y-b.y)*mask.height/b.height)).a >= 96) return true;
+    }
+    return false;
+}
+
+// The bright part of a pool lands on the ground, behind the moving figures
+// and buildings. A separate, weaker wash can fall across their surfaces.
+static void mask_light(const Game *g, const Art *art, Rectangle box, int index)
+{
+    rlDrawRenderBatchActive();
+    rlColorMask(false,false,false,false);
+    rlClearScreenBuffers(); // With color writes masked, this clears only depth.
+    rlEnableDepthTest();
+    BeginShaderMode(art->cast->cutout);
+    rlPushMatrix();
+    rlTranslatef(0,0,.5f);
+    draw_light_blockers(g,art,box,index);
+    rlPopMatrix();
+    EndShaderMode();
+    rlColorMask(true,true,true,true);
+    rlDisableDepthMask(); // All overlapping light sources share this cutout.
+}
+
+static void unmask_light(void)
+{
+    rlDrawRenderBatchActive();
+    rlEnableDepthMask();
+    rlDisableDepthTest();
+}
+
+static void draw_treedome(const Game *g, const Art *art, Sprite s, float brightness)
+{
+    Texture2D tex = (s.facing & 2) ? art->rear_glass[TREEDOME] : art->glass[TREEDOME];
+    Rectangle b = s.box;
+    if (!tex.id || !CheckCollisionRecs(b,(Rectangle){0,0,VIEW_W,VIEW_H})) return;
+    if (!s.preview) mask_light(g,art,b,s.town_index);
+    Rectangle src = {0,0,(s.facing & 1) ? -tex.width : tex.width,tex.height};
+    DrawTexturePro(tex,src,b,(Vector2){0},0,Fade(WHITE,brightness));
+    if (!s.preview) unmask_light();
+}
+
+Color fixture_color(int kind, int mode)
+{
+    switch (mode) {
+    case 1: return (Color){255,143,24,255};
+    case 2: return (Color){35,244,238,255};
+    case 3: return (Color){255,64,126,255};
+    case 4: return (Color){159,83,255,255};
+    }
+    switch (kind) {
+    case STREET_LIGHT: case TWIN_LIGHT: return (Color){255,173,210,255};
+    case SUNSET_LIGHT: return (Color){255,178,54,255};
+    case TIKI_TORCH: case JACK_LANTERN: return (Color){255,105,19,255};
+    case GAS_LAMP: return (Color){255,185,63,255};
+    default: return (Color){255,207,96,255};
+    }
+}
+
+static float power_at(int kind, int index, float night)
+{
+    float phase = (index+1)*2.39996f + kind*.71f;
+    return smooth((night-.21f-.13f*sinf(phase))/.52f);
+}
+
+// The foot of a lamp, the threshold of a building or the center of the
+// glass lawn. Cast shadows from here, even when light fans past the door.
+static Vector2 ground_point(int k, Rectangle box, int facing)
+{
+    if (k == TREEDOME) return frame_point(box,facing,(facing & 2) ? 114 : 106,139);
+    if (!(facing & 2) && thresholds[k].x)
+        return frame_point(box,facing,thresholds[k].x,thresholds[k].y);
+    const Pane *row = windows(k,facing);
+    int n = 0;
+    float x = 0;
+    while (n < 4 && row[n].rx) x += row[n++].x;
+    return frame_point(box,facing,n ? x/n : 110,220*catalog[k].anchor);
+}
+
+static float pool_radius(int k, float z)
+{
+    // At 1x the lawn itself has a radius of 122; leave another 3.5
+    // projected tiles for a soft fade into the sand outside the glass.
+    switch (k) {
+    case TREEDOME: return 288*z;
+    case JACK_LANTERN: return 116*z;
+    case TWIN_LIGHT: return 198*z;
+    case TIKI_TORCH: case LANTERN: return 146*z;
+    default: return z*(light_type(k) >= 0 ? 172 : fminf(188,108+.38f*catalog[k].width));
+    }
+}
+
+float light_source(const Game *g, const Art *art, Object o, int index, int facing, Vector2 *foot, float *range)
+{
+    int k = o.kind;
+    const Pane *row = windows(k,facing);
+    if (!row[0].rx || construction_site(g,k) >= 0) return 0;
+    float power = power_at(k,index,night_amount(g->sky_ticks));
+    if (!power) return 0;
+    Rectangle box = object_box(g,art,o,facing);
+    float z = zoom_scale(g->camera.zoom);
+    *foot = ground_point(k,box,facing);
+    *range = pool_radius(k,z);
+    if (k == TREEDOME) return power*.65f;
+    if (light_type(k) >= 0) {
+        int mode = index < 0 ? 0 : g->town.light_mode[index];
+        if (mode == 5) return 0;
+        return mode >= 6 ? power*.5f : power;
+    }
+    return power*(k == PINEAPPLE && party_active(g) ? .78f : .45f);
+}
+
+// Stretch the soft kernel from a narrow bulb or pane to a wider landing.
+// The center line follows the source even on a mirrored shade. Subdivide
+// the taper so texture interpolation stays smooth across the diagonals.
+static void downlight(const Art *art, Vector2 from, Vector2 to, float radius, Color light, float energy)
+{
+    float height = to.y-from.y;
+    if (height <= 0 || energy < .004f || !art->spill.id) return;
+    enum { BANDS = 8 };
+    Color tint = ColorLerp(BLACK,light,energy);
+    rlSetTexture(art->spill.id);
+    rlBegin(RL_QUADS);
+    rlColor4ub(tint.r,tint.g,tint.b,255);
+    for (int i = 0; i < BANDS; ++i) {
+        for (int j = 0; j < 4; ++j) {
+            float v = (i+(j == 1 || j == 2))/(float)BANDS;
+            float t = v*1.6f-.3f;
+            float width = radius*(.21f+.79f*v);
+            float x = from.x+(to.x-from.x)*t;
+            rlTexCoord2f(j >= 2 ? 1 : 0,v);
+            rlVertex2f(x+(j >= 2 ? width : -width),from.y+height*t);
+        }
+    }
+    rlEnd();
+    rlSetTexture(0);
+}
+
+typedef enum { GROUND_LIGHT, LIT_GLASS, SOFT_LIGHT } LightPass;
+
+// Each shade or window has its own glow and soft path to the ground.
+// Nearby bulbs share a footprint rather than stacking hotspots.
+static void source_glow(const Art *art, const Pane *row, Rectangle box, int facing, Vector2 foot,
+                        float radius, Color light, float brightness, bool lamp)
+{
+    int n = 0;
+    while (n < 4 && row[n].rx) ++n;
+    if (!n) return;
+    float weight = brightness/sqrtf(n);
+    float r = radius*(lamp ? .45f : .54f);
+    for (int j = 0; j < n; ++j) {
+        Vector2 p = frame_point(box,facing,row[j].x,row[j].y);
+        Vector2 landing = {p.x+(foot.x-p.x)*(lamp ? 0 : .35f),foot.y};
+        spill(art,p,r,r,light,weight*(lamp ? .20f : .11f));
+        downlight(art,p,landing,radius*.56f,light,weight*(lamp ? .21f : .11f));
+    }
+    spill(art,foot,radius,radius*.56f,light,brightness*(lamp ? .11f : .09f));
+}
+
+static void illuminate(const Game *g, const Art *art, const Sprite *sprites, int count,
+                       int index, float night, float z, float time, LightPass pass)
+{
+    Sprite s = sprites[index];
+    int k = s.kind;
+    const Pane *row = windows(k,s.facing);
+    if (!row[0].rx || construction_site(g,k) >= 0) return;
+    if (s.preview && preview_result(g) != PLACE_OK) return;
+    bool glass = pass == LIT_GLASS;
+    bool ground = pass == GROUND_LIGHT;
+    if (k == PINEAPPLE && party_active(g)) {
+        // The overlay darkens the house itself, but the dance lights are emissive.
+        Rectangle box = party_box(g,s.box);
+        bool mirrored = s.facing & 1;
+        Vector2 window = frame_point(box,s.facing,row[0].x,row[0].y);
+        if (glass && !covered(g,sprites,count,index,art,window)) draw_party(g,box,mirrored);
+        if (!glass) {
+            float pulse;
+            Color color = party_color(g,&pulse);
+            Vector2 foot = {window.x,box.y+box.height*.91f};
+            float power = night*(s.preview ? .55f : 1);
+            if (ground) ground_spill(art,foot,162*z,color,power*(.25f+.16f*pulse));
+            else {
+                spill(art,foot,162*z,79*z,color,power*.07f);
+                downlight(art,window,foot,102*z,color,power*(.08f+.09f*pulse));
+                spill(art,window,123*z,115*z,color,power*(.12f+.10f*pulse));
+            }
+        }
+        return;
+    }
+    bool lamp = light_type(k) >= 0;
+    // Use the persistent town index rather than the culled list index:
+    // panning past a neighbor must never reset a light's phase or color.
+    float phase = (s.town_index+1)*2.39996f + k*.71f;
+    float brightness = power_at(k,s.town_index,night);
+    if (s.preview) brightness *= .55f;
+    Color light = ColorLerp((Color){255,149,73,255},(Color){255,211,142,255},.5f+.45f*sinf(k*2.7f));
+    if (k == DUTCHMAN_STATUE) light = (Color){87,255,140,255};
+    if (k == JUKEBOX) light = ColorLerp((Color){244,92,180,255},(Color){100,241,247,255},.5f+.5f*sinf(time*3));
+    if (lamp) {
+        int mode = s.town_index < 0 ? 0 : g->town.light_mode[s.town_index];
+        if (mode == 5) return;
+        if (mode >= 6) {
+            brightness *= .5f;
+            mode -= 6;
+        }
+        light = fixture_color(k,mode);
+    }
+    if (!brightness) return;
+    Rectangle b = s.box;
+    float radius = pool_radius(k,z);
+    Vector2 foot = ground_point(k,b,s.facing);
+    if (k == TREEDOME) {
+        Color garden = {255,203,72,255};
+        if (glass) draw_treedome(g,art,s,brightness);
+        else if (ground) ground_spill(art,foot,radius,garden,brightness*.86f);
+        else {
+            // A little reflected light reaches people walking along the rim.
+            Vector2 rim = {foot.x,foot.y+radius*.21f};
+            spill(art,rim,radius,radius*.37f,garden,brightness*.075f);
+            if (!(s.facing & 2)) {
+                Vector2 door = frame_point(b,s.facing,thresholds[k].x,thresholds[k].y);
+                spill(art,door,148*z,77*z,light,brightness*.14f);
+            }
+        }
+        return;
+    }
+    float pulse = sinf(time*2+phase)*.022f + sinf(time*5.7f-phase)*.012f;
+    brightness *= lamp ? .96f+pulse : .98f+.014f*sinf(time*1.25f+phase);
+    // Let the pool reach beyond the foundation instead of losing its
+    // brightest part behind the walls. The air wash still meets the sill.
+    if (!lamp && thresholds[k].x)
+        foot.y = fmaxf(foot.y,b.y+b.height*.92f)+radius*.12f;
+    if (ground) ground_spill(art,foot,radius,light,brightness*(lamp ? .39f : .34f));
+    else if (glass) {
+        unsigned visible = 0;
+        for (int j = 0; j < 4 && row[j].rx; ++j) {
+            Vector2 p = frame_point(b,s.facing,row[j].x,row[j].y);
+            if (!covered(g,sprites,count,index,art,p)) visible |= 1u<<j;
+        }
+        Color material = ColorLerp(light,(Color){255,239,181,255},lamp ? .26f : .13f);
+        pane_tint(art,k,b,material,brightness*(lamp ? .89f : .88f),visible,s.facing);
+    } else source_glow(art,row,b,s.facing,foot,radius,light,brightness,lamp);
+}
+
+void draw_sky(int ticks)
+{
+    float night = night_amount(ticks), twilight = dusk_amount(ticks);
+    if (!night && !twilight) return;
+    sky(night,twilight,morning_sky(ticks));
+}
+
+void draw_lighting(const Game *g, const Art *art)
+{
+    draw_sky(g->sky_ticks);
+    float night = night_amount(g->sky_ticks);
+    if (night <= .08f) return;
+    float z = zoom_scale(g->camera.zoom);
+    float time = (float)((double)g->clock.ticks+g->clock.remainder)/SIM_HZ;
+    Sprite sprites[MAX_OBJECTS+1];
+    int count = visible_sprites(g,art,sprites,200*z);
+    bool lit = false;
+    for (int i = 0; i < count; ++i) {
+        Sprite s = sprites[i];
+        if (windows(s.kind,s.facing)[0].rx) { lit = true; break; }
+    }
+    if (!lit) return;
+    mask_light(g,art,(Rectangle){0,0,VIEW_W,VIEW_H},-1);
+    rlSetBlendFactorsSeparate(RL_ONE_MINUS_DST_COLOR,RL_ONE_MINUS_SRC_ALPHA,RL_ZERO,RL_ONE,
+                              RL_FUNC_ADD,RL_FUNC_ADD);
+    BeginBlendMode(BLEND_CUSTOM_SEPARATE);
+    for (int i = 0; i < count; ++i)
+        illuminate(g,art,sprites,count,i,night,z,time,GROUND_LIGHT);
+    EndBlendMode();
+    unmask_light();
+    for (int i = 0; i < count; ++i)
+        illuminate(g,art,sprites,count,i,night,z,time,LIT_GLASS);
+    begin_spill();
+    for (int i = 0; i < count; ++i)
+        illuminate(g,art,sprites,count,i,night,z,time,SOFT_LIGHT);
+    EndBlendMode();
+}
+
+void island_torch(const Art *art, Rectangle box, bool flipped, float z, float power)
+{
+    Vector2 foot = ground_point(TIKI_TORCH,box,flipped);
+    Color color = (Color){255,162,52,255};
+    float radius = pool_radius(TIKI_TORCH,z);
+    pane_tint(art,TIKI_TORCH,box,(Color){255,243,154,255},power,15,flipped);
+    begin_spill();
+    ground_spill(art,foot,radius,color,power*.36f);
+    source_glow(art,panes[TIKI_TORCH],box,flipped,foot,radius,color,power,true);
+    EndBlendMode();
+}
+
+void lamp_preview(const Art *art, int kind, int mode, Rectangle box, bool flipped)
+{
+    if (mode == 5 || light_type(kind) < 0) return;
+    Color color = fixture_color(kind,mode%6);
+    float intensity = mode >= 6 ? .5f : 1;
+    pane_tint(art,kind,box,ColorLerp(color,(Color){255,239,181,255},.26f),intensity*.89f,15,flipped);
+    Vector2 foot = ground_point(kind,box,flipped);
+    float radius = fminf(108,pool_radius(kind,.60f));
+    begin_spill();
+    source_glow(art,panes[kind],box,flipped,foot,radius,color,intensity,true);
+    spill(art,foot,radius,radius*.51f,color,intensity*.31f);
+    EndBlendMode();
+}

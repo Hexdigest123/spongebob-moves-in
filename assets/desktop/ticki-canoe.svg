@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="512" viewBox="0 0 180 128">
+  <defs>
+    <linearGradient id="wood" x2="0" y2="1">
+      <stop stop-color="#ffbb4e"/><stop offset=".46" stop-color="#fd7746"/><stop offset="1" stop-color="#ba3344"/>
+    </linearGradient>
+  </defs>
+  <g stroke-linejoin="round" stroke-linecap="round" stroke="#572e33" stroke-width="2.5">
+    <!-- Aft wall, bench and seat. -->
+    <path d="M5 18Q38 26 89 21Q139 19 175 9L153 36L31 43Z" fill="#80362a"/>
+    <path d="M6 17Q45 28 92 21Q146 20 174 10" fill="none" stroke="#ffd573" stroke-width="3"/>
+    <path d="M51 25L74 23L93 36L66 39Z" fill="#d78537"/>
+    <path d="M114 24L130 22L147 29L130 33Z" fill="#d78537"/>
+    <!-- The near edge conceals the rider below the waist. -->
+    <g transform="translate(0 64)">
+      <path d="M4 15Q34 34 85 31Q144 32 176 7Q174 30 142 44Q98 59 39 48Q15 44 4 15Z" fill="url(#wood)"/>
+      <path d="M19 30L34 42L47 34L61 46L74 36L90 47L104 35L117 44L131 31L143 36L156 23"
+            fill="none" stroke="#ffdf68" stroke-width="3.5"/>
+      <path d="M6 16Q38 35 87 32Q149 32 174 9" fill="none" stroke-width="6"/>
+      <path d="M6 16Q38 35 87 32Q149 32 174 9" fill="none" stroke="#4fe2c9" stroke-width="3.4"/>
+      <path d="M45 47Q99 54 133 43" fill="none" stroke="#9e3731" stroke-width="2"/>
+      <path d="M7 17L11 25M164 23L171 14" stroke="#fff497" fill="none"/>
+    </g>
+  </g>
+</svg>

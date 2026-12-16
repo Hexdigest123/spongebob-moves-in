@@ -1,0 +1,22 @@
+#ifndef TOWN_AUDIO_H
+#define TOWN_AUDIO_H
+
+#include <stdbool.h>
+
+typedef enum { MIX_MUSIC, MIX_AMBIENCE, MIX_EFFECTS, MIX_MOVIE, MIX_COUNT } AudioChannel;
+typedef struct {
+    int level[MIX_COUNT]; // 0..100 per channel
+    bool muted;
+} AudioSettings;
+
+typedef enum {
+    CUE_NONE, CUE_OPEN, CUE_CLOSE, CUE_TAP, CUE_PLACE, CUE_PATH, CUE_STASH,
+    CUE_PLANT, CUE_GRILL, CUE_BAKE, CUE_HARVEST, CUE_COLLECT, CUE_READY,
+    CUE_FEED, CUE_COINS, CUE_NET, CUE_DRINK, CUE_MEOW, CUE_OUCH,
+    CUE_MONEY, CUE_CHASE, CUE_INFLATE, CUE_POP, CUE_JIG, CUE_SNORE,
+    CUE_HELLO, CUE_REPLY, CUE_COUNT
+} AudioCue;
+
+enum { SPEECH_NONE, SPEECH_SELECT, SPEECH_FINISH };
+
+#endif

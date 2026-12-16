@@ -1,0 +1,56 @@
+#ifndef PRODUCTION_H
+#define PRODUCTION_H
+
+#include "core/town.h"
+
+/* Saved food indices: append new entries before FOOD_COUNT. */
+typedef enum { LETTUCE, TOMATO, ONION, PATTY, KETCHUP, BURGER, SALAD, BUN,
+               TOAST, JELLIED_TOAST, JELLY_PATTY, APPLE, FOOD_ORANGE,
+               APPLE_JUICE, ORANGE_JUICE, CROUTONS, SEA_SIR_SALAD,
+               CHUM_CHUNKS, CHUM_PATTY, CHUM_BURGER, LEMON, FOOD_LIME,
+               LEMONADE, LIMEADE, ORANGE_NUT, CITRUS_SLURVEY, FOOD_KELP, KELP_SHAKE, FOOD_COUNT } Food;
+static inline bool orchard_only(int food) { return food == LEMON || food == FOOD_LIME; }
+typedef enum { FARM, GRILL, OVEN, HOME_KITCHEN, FRUIT, JUICER, CHUM_MILL, CHUM_GRILL, SHAKE_BAR, STATION_COUNT } Station;
+// Saved slot IDs stay fixed; append new capacity to the runs in production.c.
+enum { START_PLOTS = 3, START_JOBS = 8, PLOT_COUNT = 12,
+       GRILL_COUNT = 6, OVEN_COUNT = 6, FRUIT_COUNT = 2, JUICER_COUNT = 2,
+       HOME_COUNT = 6, HOME_WISHES = 55,
+        MILL_COUNT = 2, CHUM_GRILL_COUNT = 2, LEVEL_JOB_COUNT = 5, SHAKE_COUNT = 2,
+       JOB_COUNT = PLOT_COUNT + GRILL_COUNT + OVEN_COUNT + HOME_COUNT + FRUIT_COUNT + JUICER_COUNT +
+                    MILL_COUNT + CHUM_GRILL_COUNT + LEVEL_JOB_COUNT + SHAKE_COUNT };
+
+typedef struct {
+    const char *name;
+    int did;
+    Station station;
+    int seconds, yield, price, xp;
+    int needs[FOOD_COUNT];
+} Recipe;
+
+extern const Recipe recipes[FOOD_COUNT];
+int recipe_jelly(int food);
+bool recipe_drink(int food);
+bool wish_food(int food);
+int stock_limit(int food, int slots); // zero slots uses the starter capacity
+
+/* Empty is {-1, 0}; occupied jobs with zero remaining ticks await collection. */
+typedef struct { int food; int ticks; } Job;
+typedef struct {
+    int coins, xp, stock[FOOD_COUNT];
+    Job jobs[JOB_COUNT];
+} Kitchen;
+
+void kitchen_init(Kitchen *k);
+bool batch_fits(const Kitchen *k, int food, int slots);
+/* Returns STATION_COUNT for an invalid slot. */
+Station job_station(int slot);
+int job_slot(Station station, int ordinal); // zero-based, -1 if out of range
+bool kitchen_valid(const Kitchen *k);
+bool kitchen_can_start(const Kitchen *k, int slot, int food);
+bool kitchen_start(Kitchen *k, int slot, int food);
+bool kitchen_collect(Kitchen *k, int slot);
+bool kitchen_collect_with_slots(Kitchen *k, int slot, int slots);
+/* Advances all occupied slots; true only if a job became ready this step. */
+bool kitchen_step(Kitchen *k, int ticks);
+
+#endif

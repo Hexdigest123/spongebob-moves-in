@@ -1,0 +1,149 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     width="800" height="688" viewBox="0 0 800 688">
+  <!-- Two 400 x 688 elevations of the player's bottle restaurant. The metal
+       panels bulge around the glass. The label is centred on the neck. -->
+  <defs>
+    <radialGradient id="olive" cx=".72" cy=".36" r=".78">
+      <stop stop-color="#b3cb52"/><stop offset=".26" stop-color="#91b337"/>
+      <stop offset=".49" stop-color="#698c20"/><stop offset=".70" stop-color="#365e14"/>
+      <stop offset=".9" stop-color="#114022"/><stop offset="1" stop-color="#30714d"/>
+    </radialGradient>
+    <radialGradient id="kelp" cx=".69" cy=".31" r=".77">
+      <stop stop-color="#bbd85b"/><stop offset=".24" stop-color="#9aba3f"/>
+      <stop offset=".51" stop-color="#759421"/><stop offset=".74" stop-color="#3b6116"/>
+      <stop offset=".92" stop-color="#164627"/><stop offset="1" stop-color="#357956"/>
+    </radialGradient>
+    <linearGradient id="label">
+      <stop stop-color="#809b28"/><stop offset=".19" stop-color="#c1cc3f"/>
+      <stop offset=".48" stop-color="#f8e561"/><stop offset=".78" stop-color="#fff68a"/>
+      <stop offset=".94" stop-color="#eed551"/><stop offset="1" stop-color="#bfad32"/>
+    </linearGradient>
+    <linearGradient id="cap">
+      <stop stop-color="#506b15"/><stop offset=".35" stop-color="#adbb28"/>
+      <stop offset=".72" stop-color="#f5ec74"/><stop offset="1" stop-color="#94a325"/>
+    </linearGradient>
+    <linearGradient id="pipe" x2="0" y2="1">
+      <stop stop-color="#ffff9a"/><stop offset=".4" stop-color="#d8d343"/><stop offset="1" stop-color="#72851d"/>
+    </linearGradient>
+    <linearGradient id="rim" x2=".6" y2="1">
+      <stop stop-color="#51741e"/><stop offset=".58" stop-color="#2b4d10"/><stop offset="1" stop-color="#162c0c"/>
+    </linearGradient>
+    <linearGradient id="glass" x2=".65" y2="1">
+      <stop stop-color="#267394"/><stop offset=".68" stop-color="#66bedd"/><stop offset="1" stop-color="#97d7ee"/>
+    </linearGradient>
+    <linearGradient id="doors" x2=".26" y2="1">
+      <stop stop-color="#262815"/><stop offset="1" stop-color="#674022"/>
+    </linearGradient>
+    <g id="bolt">
+      <circle cy="1" r="3" fill="#283714"/><circle r="2.1" fill="#93b64d"/>
+      <circle cx=".4" cy="-1" r=".9" fill="#e0e189"/>
+    </g>
+    <g id="port">
+      <ellipse cx="-5" cy="3" rx="38" ry="40" fill="#112916" stroke="#13240d" stroke-width="4"/>
+      <ellipse rx="37" ry="40" fill="url(#rim)" stroke="#11280d" stroke-width="3"/>
+      <ellipse cy="-1" rx="23" ry="26" fill="url(#glass)" stroke="#112513" stroke-width="6"/>
+      <path d="M-19 6L5-23Q11-21 15-16L-13 16Z M-9 19L16-13L18-8L-5 21Z" fill="#bce9f7" opacity=".8"/>
+      <use xlink:href="#bolt" y="-33"/><use xlink:href="#bolt" y="33"/>
+      <use xlink:href="#bolt" x="-29"/><use xlink:href="#bolt" x="30"/>
+      <use xlink:href="#bolt" x="22" y="-22"/><use xlink:href="#bolt" x="-22" y="23"/>
+    </g>
+    <g id="crown" stroke-linejoin="round" stroke-linecap="round">
+      <path d="M103 106Q189 81 291 108L292 135C275 151 139 152 101 133Z" fill="url(#cap)" stroke="#394a11" stroke-width="5"/>
+      <path d="M113 112V137M130 115V142M153 117V144M178 118V145M204 118V146M230 117V145M254 115V143M274 112V140M284 110V136" stroke="#506014" opacity=".79" stroke-width="3"/>
+      <ellipse cx="197" cy="105" rx="94" ry="10" fill="#d2cd39" stroke="#696b1b" stroke-width="3"/>
+      <path d="M162 101Q210 95 264 104" stroke="#fef898" stroke-width="4" fill="none"/>
+      <path d="M177 94L178 31Q177 15 194 14L206 16V94Q194 104 177 94Z" fill="url(#cap)" stroke="#41551a" stroke-width="4"/>
+      <path d="M180 31Q178 13 196 14L303 14L300 52L204 35L202 50" fill="url(#pipe)" stroke="#41551a" stroke-width="4"/>
+      <path d="M188 76L188 29Q187 21 198 21L270 20" fill="none" stroke="#ffffab" stroke-width="5"/>
+      <path d="M178 61L204 63M219 15L217 37M265 15L262 45M275 16L271 47" fill="none" stroke="#586212" stroke-width="3"/>
+      <path d="M296 7H320V63L295 62C280 57 279 15 296 7Z" stroke="#455415" stroke-width="4" fill="url(#cap)"/>
+      <ellipse cx="319" cy="35" rx="10" ry="28" fill="#809029" stroke="#415522" stroke-width="4"/>
+      <ellipse cx="321" cy="35" rx="5" ry="18" fill="#2b552e"/>
+      <path d="M292 22L298 12L308 13" stroke="#fbf983" stroke-width="5" fill="none"/>
+      <use xlink:href="#bolt" x="243" y="25"/><use xlink:href="#bolt" x="294" y="46"/>
+    </g>
+    <g id="plates" stroke-linecap="round">
+      <!-- Upper tank, riveted along both curved staves. -->
+      <path fill="url(#olive)" stroke="#173415" stroke-width="5"
+            d="M101 127C-9 168-4 289 84 350Q182 394 314 344C404 276 389 169 288 124Q190 98 101 127Z"/>
+      <path d="M89 141C-7 196 14 287 79 337Q-14 239 89 141Z" fill="#50924e" opacity=".45"/>
+      <path d="M145 145Q108 178 113 210L167 146Z M201 148Q148 235 151 267Q175 200 226 149Z M258 161L223 231L233 228L267 174Z M303 190Q311 196 316 230L279 306Q300 247 303 190Z" fill="#eff994" opacity=".24"/>
+      <path d="M116 132Q22 229 133 361M279 128Q349 214 303 348M64 209Q155 245 321 218" stroke="#223b15" stroke-width="3" fill="none"/>
+      <path d="M115 144Q87 182 85 194M99 304L124 346M305 176Q319 203 319 219M104 222Q195 244 315 222" stroke="#ccdc66" opacity=".55" fill="none" stroke-width="2.4"/>
+      <use xlink:href="#bolt" x="90" y="159"/><use xlink:href="#bolt" x="79" y="178"/>
+      <use xlink:href="#bolt" x="92" y="276"/><use xlink:href="#bolt" x="101" y="300"/>
+      <use xlink:href="#bolt" x="120" y="329"/><use xlink:href="#bolt" x="124" y="219"/>
+      <use xlink:href="#bolt" x="153" y="223"/><use xlink:href="#bolt" x="185" y="225"/>
+      <use xlink:href="#bolt" x="220" y="225"/><use xlink:href="#bolt" x="254" y="223"/>
+      <use xlink:href="#bolt" x="286" y="219"/><use xlink:href="#bolt" x="309" y="211"/>
+      <use xlink:href="#bolt" x="306" y="158"/><use xlink:href="#bolt" x="319" y="187"/>
+      <use xlink:href="#bolt" x="329" y="231"/><use xlink:href="#bolt" x="317" y="317"/>
+      <!-- Broad lower tank. -->
+      <path fill="url(#kelp)" stroke="#163815" stroke-width="5"
+            d="M86 437C-7 467-16 605 78 640C138 667 287 667 351 624C423 548 378 448 313 429Z"/>
+      <path d="M60 461Q-31 564 81 631C19 569 33 514 60 461Z" fill="#439569" opacity=".61"/>
+      <path d="M165 445Q104 525 165 655M287 439Q342 484 303 635M125 594Q210 619 320 583M320 506Q358 496 372 479" stroke="#2b3c18" stroke-width="3.5" fill="none"/>
+      <path d="M154 473Q119 549 166 637M137 601Q185 613 247 604M319 514Q343 508 364 494" stroke="#c6d261" stroke-width="2.8" opacity=".69" fill="none"/>
+      <path d="M251 466Q228 505 213 548L267 471Z M260 485L240 530L273 477Z M304 460Q333 481 335 535L321 549Z" fill="#ebf699" opacity=".24"/>
+      <use xlink:href="#bolt" x="149" y="491"/><use xlink:href="#bolt" x="138" y="533"/>
+      <use xlink:href="#bolt" x="146" y="580"/><use xlink:href="#bolt" x="156" y="618"/>
+      <use xlink:href="#bolt" x="173" y="596"/><use xlink:href="#bolt" x="207" y="598"/>
+      <use xlink:href="#bolt" x="239" y="596"/><use xlink:href="#bolt" x="264" y="591"/>
+      <use xlink:href="#bolt" x="319" y="481"/><use xlink:href="#bolt" x="341" y="496"/>
+      <use xlink:href="#bolt" x="312" y="526"/>
+      <path fill="url(#label)" stroke="#56611b" stroke-width="4"
+            d="M79 341Q193 354 321 341L322 449Q217 485 76 458Z"/>
+      <path d="M85 349Q197 359 313 348" fill="none" stroke="#ffffa6" stroke-width="4" opacity=".7"/>
+      <path d="M97 455Q202 472 308 447" fill="none" stroke="#936819" stroke-width="4" opacity=".43"/>
+      <path d="M264 370L278 351L304 351L289 367Z" fill="#fffddd" opacity=".81"/>
+    </g>
+    <!-- Individual, foreshortened red letters follow the curvature of the wrap. -->
+    <g id="brand" transform="translate(12 0) scale(.93 1)" fill="none" stroke="#a72420" stroke-linecap="round" stroke-linejoin="round" stroke-width="8">
+      <path d="M91 388L90 434 M106 389L91 411L106 435"/>
+      <path d="M130 390L116 389L115 436L130 437 M116 412L127 413"/>
+      <path d="M141 391L140 438L155 438"/>
+      <path d="M166 439V390H175C195 390 194 415 174 415H166"/>
+      <path d="M217 397C213 382 190 389 196 404C199 413 219 410 218 425C217 441 197 443 195 430"/>
+      <path d="M230 389V436M250 386L251 434M231 410L249 409"/>
+      <path d="M260 433L269 385L281 431M264 417L278 415"/>
+      <path d="M290 383L291 428M301 382L291 402L302 425" stroke-width="7"/>
+      <path d="M316 379L309 381L310 423L317 421M310 402L316 400" stroke-width="5"/>
+    </g>
+    <g id="entrance" stroke-linejoin="round">
+      <path d="M265 652L348 630L394 656L305 685Z" fill="#6a746f" stroke="#283b35" stroke-width="4"/>
+      <path d="M277 653L344 637L353 642L287 662Z" fill="#9ba9a5"/>
+      <path d="M263 652L260 598C259 527 341 498 348 575L351 631Z" fill="url(#rim)" stroke="#173814" stroke-width="5"/>
+      <path d="M275 650L273 592C277 542 334 521 336 583L339 634Z" fill="url(#doors)" stroke="#132710" stroke-width="4"/>
+      <path d="M306 548L307 640" stroke="#201f14" stroke-width="4"/>
+      <g fill="#72bfd5" stroke="#182e24" stroke-width="4">
+        <ellipse cx="291" cy="588" rx="10" ry="12"/><ellipse cx="321" cy="582" rx="9" ry="12"/>
+      </g>
+      <path d="M294 611L303 609V630L294 632Z M311 608L319 606V627L311 629Z" stroke="#39350f" stroke-width="2" fill="#ffe354"/>
+      <use xlink:href="#bolt" x="268" y="636"/><use xlink:href="#bolt" x="266" y="602"/>
+      <use xlink:href="#bolt" x="275" y="562"/><use xlink:href="#bolt" x="303" y="541"/>
+      <use xlink:href="#bolt" x="335" y="548"/><use xlink:href="#bolt" x="342" y="579"/>
+      <use xlink:href="#bolt" x="345" y="613"/>
+    </g>
+    <g id="front">
+      <use xlink:href="#plates"/>
+      <use xlink:href="#crown"/>
+      <use xlink:href="#port" transform="translate(85 213) rotate(21) scale(.9 1)"/>
+      <use xlink:href="#port" transform="translate(306 281) rotate(32) scale(.84 1.06)"/>
+      <use xlink:href="#port" transform="translate(85 513) rotate(17) scale(.9 1)"/>
+      <use xlink:href="#brand"/>
+      <use xlink:href="#entrance"/>
+    </g>
+    <g id="back">
+      <use xlink:href="#plates"/>
+      <use xlink:href="#crown" transform="translate(400) scale(-1 1)"/>
+      <use xlink:href="#port" transform="translate(126 260) rotate(8)"/>
+      <use xlink:href="#port" transform="translate(315 196) rotate(-23) scale(.79 .96)"/>
+      <use xlink:href="#port" transform="translate(308 547) rotate(-18) scale(.83 1)"/>
+      <path d="M107 343L106 463M115 345L114 463" fill="none" stroke="#79802b" stroke-width="3"/>
+      <path d="M75 566L125 578L133 637L85 625Z" fill="#496d25" stroke="#143317" stroke-width="5"/>
+      <path d="M87 582L117 589M89 594L119 601M91 606L121 613" fill="none" stroke="#172c16" stroke-linecap="round" stroke-width="6"/>
+    </g>
+  </defs>
+  <use xlink:href="#front"/>
+  <use xlink:href="#back" x="400"/>
+</svg>

@@ -1,0 +1,47 @@
+#ifndef CATALOG_H
+#define CATALOG_H
+
+#include "core/town.h"
+
+// These numbers are layout save IDs. Append new entries instead of reordering.
+typedef enum {
+    PINEAPPLE, MOAI, ROCK_HOME, TREEDOME, ANCHOR_HOME, PUFF_HOME, CONE_HOME, TOWER_HOME,
+    KRUSTY_KRAB, SEED_SHOP, BAKERY, CHUM_BUCKET, FLOWER_SHOP, JUICE_BAR, ICE_CREAM, MARKET,
+    BOATING_SCHOOL, LIGHTHOUSE, HOSPITAL, POLICE_STATION, GYM, CINEMA, JAIL, MUSEUM,
+    GARDEN, BENCH, STREET_LIGHT, MAILBOX, SIGN, HAMMOCK, CORAL, BUBBLE_STAND,
+    KELP, BLUE_ROCK, PINK_CORAL, REEF, SEA_GRASS, SEAWEED, FAN_CORAL, TALL_KELP,
+    TEAL_WEED, PURPLE_ROCK, ORANGE_CORAL, SHELL, FLOWERS, DARK_KELP, BLUE_CORAL, SPROUT,
+    DAVE_HOME,
+    BLUE_WEED, AQUA_WEED, AMBER_KELP, FOREST_KELP, LIME_LETTUCE, SEA_BULB, BROAD_LEAF,
+    CUP_FLOWER, BLUE_SPIRE, OLIVE_CORAL, KELP_ROCK, BLOOM_ROCK, REEF_ARCH, CLAM, DRIFTWOOD,
+    NET_STORE, FIELDS_SIGN, WANTED_POSTER, JUDY_HOME, HARRY_HOME,
+    LANTERN, GAS_LAMP, JACK_LANTERN, TIKI_TORCH, TWIN_LIGHT, SUNSET_LIGHT,
+    WISHING_WELL, GLOVE_BALLOON, DUTCHMAN_STATUE, GOLDEN_SPATULA, SPONGEBUCK,
+    ROCKET, JELLY_HIVE, LIFEGUARD_TOWER, BEACH_UMBRELLA, MUSSEL_SIGN,
+    MERMAID_STATUE, BARNACLE_STATUE, JUKEBOX, GOO_SIGN, CHUMINATOR, WORKSHOP,
+    APPLE_TREE, ORANGE_TREE, LEMON_TREE, LIME_TREE, KELPSHAKE,
+    TICKI_SIGN = 96, KIND_COUNT
+} Kind;
+static inline bool orchard_kind(int kind) { return kind >= APPLE_TREE && kind <= LIME_TREE; }
+
+enum { DECOR_TAB = 3, NIGHT_TAB, LANDMARKS_TAB, BEACH_TAB, TAB_COUNT };
+enum { TAB_SIZE = 8, BUILDABLE_COUNT = 32 };
+int catalog_item(int tab, int slot);
+bool catalog_placeable(int kind);
+bool catalog_flippable(int kind);
+bool catalog_rotatable(int kind);
+typedef struct {
+    const char *name;
+    const char *path;
+    float width;        // Rendered pixels at 100% in the 1280x720 design space.
+    float anchor;       // Height fraction over the footprint center.
+    float shadow;       // Radius as fraction of rendered width; zero for flat props.
+} Definition;
+
+extern const Definition catalog[KIND_COUNT];
+extern const Footprint footprints[MAX_KINDS];
+extern const char *const tab_names[TAB_COUNT];
+
+void starter_town(Town *town);
+
+#endif

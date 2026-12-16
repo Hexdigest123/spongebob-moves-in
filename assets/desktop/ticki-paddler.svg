@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     width="320" height="448" viewBox="0 0 80 112">
+  <!-- Seated adaptation of the supplied Squidward_Content portrait. -->
+  <defs>
+    <linearGradient id="skin" x1="0" y1=".3" x2="1" y2=".1">
+      <stop stop-color="#7fbaaf"/><stop offset=".42" stop-color="#b5e3d3"/><stop offset="1" stop-color="#c5edda"/>
+    </linearGradient>
+    <linearGradient id="straw" x2=".8" y2=".2">
+      <stop stop-color="#b77642"/><stop offset=".45" stop-color="#edbc79"/><stop offset="1" stop-color="#ffda91"/>
+    </linearGradient>
+    <linearGradient id="glass" x2=".6" y2="1">
+      <stop stop-color="#1b93c4"/><stop offset="1" stop-color="#17f4ec"/>
+    </linearGradient>
+    <path id="blossom" d="M0-3C2-6 4-4 3-2C7-2 6 2 3 2C5 5 1 6 0 3C-3 6-5 3-3 1C-7 0-5-3-3-2Q-2-6 0-3Z"/>
+    <g id="lei" stroke-width="1">
+      <use xlink:href="#blossom" fill="#ff81cf" stroke="#ad286e"/>
+      <circle r="1.55" fill="#ffdc72" stroke="#c7367c"/>
+    </g>
+    <g id="print" fill="#ffb053" stroke="none"><use xlink:href="#blossom"/><circle r="1.5" fill="#f87939"/></g>
+  </defs>
+  <g stroke="#284542" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.9">
+    <!-- The lower hem tucks behind the near gunwale. -->
+    <path fill="#28ce74" d="M41 78Q57 72 64 92L54 96L55 110Q38 113 24 108L26 95L16 92Q18 76 32 77Z"/>
+    <path fill="#0c9858" stroke="none" d="M25 92L29 85L31 110L25 109ZM53 83L55 95L51 95Z"/>
+    <use xlink:href="#print" transform="translate(24 87) scale(.86)"/>
+    <use xlink:href="#print" transform="translate(56 86) rotate(25)"/>
+    <use xlink:href="#print" transform="translate(40 90) scale(.8)"/>
+    <use xlink:href="#print" transform="translate(31 104)"/>
+    <use xlink:href="#print" transform="translate(51 102) scale(.75)"/>
+    <path fill="#c1ebd8" d="M36 58L36 78L41 83L44 77L44 59Z"/>
+    <path fill="#72ef6d" stroke-width="1.35" d="M32 76L36 75L41 83L35 81L32 86ZM44 75L41 83L48 79L50 83L50 77Z"/>
+    <path stroke="#185f41" stroke-width="1.2" d="M41 83L44 110"/>
+    <use xlink:href="#lei" x="48" y="79"/>
+    <use xlink:href="#lei" x="51" y="86"/>
+    <use xlink:href="#lei" x="52" y="93"/>
+    <use xlink:href="#lei" x="51" y="100"/>
+    <use xlink:href="#lei" x="47" y="106"/>
+    <use xlink:href="#lei" x="39" y="105"/>
+    <use xlink:href="#lei" x="35" y="99"/>
+    <use xlink:href="#lei" x="32" y="92"/>
+    <use xlink:href="#lei" x="30" y="85"/>
+    <use xlink:href="#lei" x="32" y="78"/>
+    <!-- Heavy lids, two small pupils and the closed, upturned smile. -->
+    <path fill="url(#skin)" d="M30 51C9 48 10 14 38 14C61 13 68 33 60 47L57 53Q63 53 60 61Q54 69 37 67C29 66 21 62 22 56Q23 50 30 51Z"/>
+    <path fill="none" stroke="#6b9385" stroke-width="1.05" d="M36 32Q44 30 52 31M37 35Q45 33 51 34"/>
+    <g stroke-width="1.5">
+      <ellipse cx="53.6" cy="45.8" rx="6.8" ry="9" fill="#fff3bb"/>
+      <ellipse cx="41" cy="46.4" rx="7.5" ry="9.5" fill="#fff3bb"/>
+      <path d="M55 46V50M42 46V51" stroke="#a12d21" stroke-width="3.1"/>
+      <path d="M47 46Q47 35 54 36Q61 36 61 46ZM33 47Q33 35 41 36Q49 36 49 47Z" fill="#91c5b4"/>
+      <path d="M28 56Q34 63 50 61M27 58L29 55" stroke="#264344" fill="none" stroke-width="1.8"/>
+    </g>
+    <path fill="url(#skin)" d="M47 50C52 47 64 53 64 64C64 76 48 72 48 65Z"/>
+    <path d="M51 53Q59 55 60 62" fill="none" stroke="#dbf6e5" stroke-width="1.55"/>
+    <!-- Woven sun hat, orange hatband and sunglasses pushed up on the brim. -->
+    <g transform="rotate(-8 40 22)" stroke="#4b302f">
+      <path fill="url(#straw)" d="M17 22L20 6L23 8L24 4L29 6Q42 1 54 5L57 3L59 7L61 6L64 22Z"/>
+      <path fill="#f38a20" d="M18 14Q41 9 63 14L64 20Q42 16 17 21Z" stroke-width="1.35"/>
+      <path fill="url(#straw)" d="M3 32L11 24L9 24Q35 11 67 21L76 23L72 24L79 28Q65 26 58 27L55 25L54 27L19 30L15 33L16 30L8 33L10 30Z"/>
+      <path fill="none" stroke="#9e612e" stroke-width="1.1" d="M22 9L25 13M25 8L28 12M21 13L27 8M15 27L23 23M24 26L30 23M68 24L71 26"/>
+      <g stroke="#302052" stroke-width="2.8" fill="url(#glass)">
+        <path d="M17 20L35 12L66 13M34 12Q42 10 48 12L48 18Q41 27 35 19Z"/>
+        <path d="M52 12Q59 10 65 13L64 19Q57 26 53 19Z"/>
+      </g>
+      <path stroke="#bbffff" fill="none" stroke-width="1.65" d="M39 14L42 17M56 14L58 16"/>
+    </g>
+  </g>
+</svg>

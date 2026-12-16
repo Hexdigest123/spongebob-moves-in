@@ -1,0 +1,287 @@
+#include "core/production.h"
+
+#include <limits.h>
+#include <stdio.h>
+#include <stdlib.h>
+
+#define CHECK(cond) do { \
+    if (!(cond)) { \
+        fprintf(stderr, "%s:%d: CHECK failed: %s\n", __FILE__, __LINE__, #cond); \
+        exit(EXIT_FAILURE); \
+    } \
+} while (0)
+
+static void saved_slots(void)
+{
+    const int slots[][12] = {
+        [FARM] = {0, 1, 2, 8, 9, 10, 11, 12, 13, 14, 15, 16},
+        [GRILL] = {3, 4, 17, 18, 19, 20, 42},
+        [OVEN] = {5, 6, 7, 21, 22, 23, 38},
+        [HOME_KITCHEN] = {24, 29, 30, 31, 32, 33},
+        [FRUIT] = {25, 26, 39},
+        [JUICER] = {27, 28, 40},
+        [CHUM_MILL] = {34, 35},
+        [CHUM_GRILL] = {36, 37, 41},
+        [SHAKE_BAR] = {43, 44},
+    };
+    const int counts[] = {12, 7, 7, 6, 3, 3, 2, 3, 2};
+    const int foods[] = {LETTUCE, PATTY, BUN, JELLIED_TOAST, APPLE, ORANGE_JUICE,
+                         CHUM_CHUNKS, CHUM_PATTY, KELP_SHAKE};
+    Kitchen k;
+    kitchen_init(&k);
+    k.stock[TOAST] = HOME_COUNT;
+    k.coins = 256;
+    k.stock[CHUM_CHUNKS] = 3;
+    k.stock[FOOD_ORANGE] = 12;
+    k.stock[FOOD_KELP] = 4;
+    CHECK(JOB_COUNT == 45);
+    for (Station s = FARM; s < STATION_COUNT; ++s) {
+        CHECK(job_slot(s, -1) == -1 && job_slot(s, counts[s]) == -1);
+        for (int i = 0; i < counts[s]; ++i) {
+            int slot = job_slot(s, i);
+            CHECK(slot == slots[s][i] && job_station(slot) == s);
+            CHECK(kitchen_start(&k, slot, foods[s]));
+        }
+    }
+    CHECK(job_slot(STATION_COUNT, 0) == -1 && job_slot((Station)-1, 0) == -1);
+    CHECK(job_station(-1) == STATION_COUNT && job_station(JOB_COUNT) == STATION_COUNT);
+    CHECK(kitchen_step(&k, 3600 * SIM_HZ));
+    for (int i = 0; i < JOB_COUNT; ++i) CHECK(kitchen_collect(&k, i));
+    CHECK(k.stock[LETTUCE] == 25 && k.stock[PATTY] == 7 && k.stock[BUN] == 14);
+    CHECK(k.stock[JELLIED_TOAST] == 6 && !k.stock[TOAST]);
+    CHECK(!k.coins && k.stock[APPLE] == 6 && !k.stock[FOOD_ORANGE] && k.stock[ORANGE_JUICE] == 3);
+    CHECK(k.stock[CHUM_CHUNKS] == 6 && k.stock[CHUM_PATTY] == 3);
+    CHECK(!k.stock[FOOD_KELP] && k.stock[KELP_SHAKE] == 2);
+}
+
+static void kelp_shake(void)
+{
+    Kitchen k;
+    kitchen_init(&k);
+    int plot = job_slot(FARM, 0), bar = job_slot(SHAKE_BAR, 0);
+    CHECK(recipes[FOOD_KELP].did == 14 && !recipe_drink(FOOD_KELP));
+    CHECK(recipe_drink(KELP_SHAKE) && stock_limit(KELP_SHAKE, SHAKE_COUNT) == 10);
+    for (int food = 0; food < FOOD_COUNT; ++food)
+        if (food != KELP_SHAKE) CHECK(recipes[food].did != recipes[KELP_SHAKE].did);
+    k.coins = 12;
+    CHECK(kitchen_start(&k, plot, FOOD_KELP) && !k.coins);
+    CHECK(!kitchen_step(&k, 600 * SIM_HZ - 1) && kitchen_step(&k, 1));
+    CHECK(!kitchen_start(&k, bar, KELP_SHAKE));
+    CHECK(kitchen_collect(&k, plot) && k.stock[FOOD_KELP] == 2 && k.xp == 2);
+    CHECK(!kitchen_start(&k, job_slot(JUICER, 0), KELP_SHAKE));
+    CHECK(kitchen_start(&k, bar, KELP_SHAKE) && !k.stock[FOOD_KELP]);
+    CHECK(!kitchen_step(&k, 180 * SIM_HZ - 1) && kitchen_step(&k, 1));
+    CHECK(kitchen_collect(&k, bar) && k.stock[KELP_SHAKE] == 1 && k.xp == 14);
+}
+
+static void jelly_recipes(void)
+{
+    Kitchen k;
+    kitchen_init(&k);
+    CHECK(!wish_food(-1) && !wish_food(FOOD_COUNT));
+    for (int food = 0; food < FOOD_COUNT; ++food) {
+        CHECK(wish_food(food) == (food == BURGER || food == SALAD || food == TOAST ||
+                                  food == JELLIED_TOAST || food == JELLY_PATTY ||
+                                  food == APPLE_JUICE || food == ORANGE_JUICE ||
+                                  food == LEMONADE || food == LIMEADE ||
+                                  food == ORANGE_NUT || food == CITRUS_SLURVEY ||
+                                  food == SEA_SIR_SALAD || food == CHUM_BURGER || food == KELP_SHAKE));
+        CHECK(recipe_jelly(food) == (food == JELLIED_TOAST || food == JELLY_PATTY));
+    }
+    CHECK(!kitchen_start(&k, 24, JELLIED_TOAST) && !kitchen_start(&k, 3, JELLY_PATTY));
+    CHECK(kitchen_start(&k, 5, TOAST) && k.coins == 90);
+    CHECK(kitchen_step(&k, 30 * SIM_HZ) && kitchen_collect(&k, 5) && k.xp == 7);
+    k.stock[BURGER] = 1;
+    CHECK(!kitchen_start(&k, 5, JELLIED_TOAST) && !kitchen_start(&k, 24, JELLY_PATTY));
+    CHECK(kitchen_start(&k, 24, JELLIED_TOAST) && kitchen_start(&k, 3, JELLY_PATTY));
+    CHECK(!k.stock[TOAST] && !k.stock[BURGER] && k.coins == 90);
+    CHECK(!kitchen_step(&k, 30 * SIM_HZ - 1) && kitchen_step(&k, 1));
+    CHECK(kitchen_collect(&k, 24) && k.xp == 15 && k.stock[JELLIED_TOAST] == 1);
+    CHECK(kitchen_collect(&k, 3) && k.xp == 25 && k.stock[JELLY_PATTY] == 1);
+}
+
+static void sea_sir_salad(void)
+{
+    Kitchen k;
+    kitchen_init(&k);
+    int oven = job_slot(OVEN, 0), grill = job_slot(GRILL, 0);
+    CHECK(recipes[CROUTONS].did == 93 && recipes[SEA_SIR_SALAD].did == 31);
+    CHECK(!kitchen_start(&k, oven, CROUTONS));
+    k.stock[TOAST] = 2;
+    k.stock[LETTUCE] = 12;
+    CHECK(kitchen_start(&k, oven, CROUTONS) && k.stock[TOAST] == 1);
+    CHECK(!kitchen_step(&k, 80 * SIM_HZ - 1) && kitchen_step(&k, 1));
+    CHECK(kitchen_collect(&k, oven) && k.stock[CROUTONS] == 8 && k.xp == 1);
+    CHECK(!kitchen_start(&k, grill, SEA_SIR_SALAD) && k.stock[LETTUCE] == 12);
+    CHECK(kitchen_start(&k, oven, CROUTONS) && !k.stock[TOAST]);
+    CHECK(kitchen_step(&k, 80 * SIM_HZ) && kitchen_collect(&k, oven));
+    k.stock[LETTUCE] = 11;
+    CHECK(!kitchen_start(&k, grill, SEA_SIR_SALAD) && k.stock[CROUTONS] == 16);
+    k.stock[LETTUCE] = 12;
+    CHECK(kitchen_start(&k, grill, SEA_SIR_SALAD));
+    CHECK(!k.stock[LETTUCE] && k.stock[CROUTONS] == 4 && k.coins == 100);
+    CHECK(!kitchen_step(&k, 900 * SIM_HZ - 1) && !kitchen_collect(&k, grill));
+    CHECK(kitchen_step(&k, 1) && kitchen_collect(&k, grill));
+    CHECK(k.stock[SEA_SIR_SALAD] == 1 && k.xp == 18);
+}
+
+static void chum_recipes(void)
+{
+    Kitchen k;
+    kitchen_init(&k);
+    int mill = job_slot(CHUM_MILL, 0), grill = job_slot(CHUM_GRILL, 1);
+    CHECK(recipes[CHUM_CHUNKS].did == 9500 && recipes[CHUM_PATTY].did == 9501 &&
+          recipes[CHUM_BURGER].did == 9505);
+    CHECK(stock_limit(CHUM_CHUNKS,2) == 21 && stock_limit(CHUM_PATTY,2) == 20 &&
+          stock_limit(CHUM_BURGER,2) == 10);
+    CHECK(!kitchen_start(&k, grill, CHUM_PATTY) && !kitchen_start(&k, grill, CHUM_CHUNKS));
+    CHECK(kitchen_start(&k, mill, CHUM_CHUNKS) && k.coins == 40);
+    CHECK(!kitchen_step(&k, 1800 * SIM_HZ - 1) && kitchen_step(&k, 1));
+    CHECK(kitchen_collect(&k, mill) && k.stock[CHUM_CHUNKS] == 3 && k.xp == 1);
+    CHECK(!kitchen_start(&k, grill, CHUM_BURGER));
+    CHECK(kitchen_start(&k, grill, CHUM_PATTY) && k.stock[CHUM_CHUNKS] == 2);
+    CHECK(!kitchen_step(&k, 3600 * SIM_HZ - 1) && kitchen_step(&k, 1));
+    CHECK(kitchen_collect(&k, grill) && k.stock[CHUM_PATTY] == 1 && k.xp == 2);
+    k.stock[BUN] = 0;
+    CHECK(!kitchen_start(&k, grill, CHUM_BURGER) && k.stock[CHUM_PATTY] == 1);
+    k.stock[BUN] = 1;
+    CHECK(kitchen_start(&k, grill, CHUM_BURGER) && !k.stock[BUN] && !k.stock[CHUM_PATTY]);
+    CHECK(!kitchen_step(&k, 7200 * SIM_HZ - 1) && kitchen_step(&k, 1));
+    CHECK(kitchen_collect(&k, grill) && k.stock[CHUM_BURGER] == 1 && k.xp == 4 && k.coins == 40);
+}
+
+static void parallel_jobs(void)
+{
+    Kitchen k;
+    kitchen_init(&k);
+    CHECK(kitchen_valid(&k) && k.coins == 100 && k.xp == 0);
+    CHECK(kitchen_start(&k, 0, LETTUCE));
+    CHECK(kitchen_start(&k, 1, TOMATO));
+    CHECK(kitchen_start(&k, 2, ONION));
+    CHECK(kitchen_start(&k, 5, BUN));
+    CHECK(kitchen_start(&k, 6, BUN));
+    CHECK(!kitchen_start(&k, 0, TOMATO) && k.coins == 77);
+    CHECK(!kitchen_step(&k, -1));
+    CHECK(!kitchen_step(&k, 20 * SIM_HZ - 1));
+    CHECK(k.jobs[0].ticks == 1 && !kitchen_collect(&k, 0));
+    CHECK(kitchen_step(&k, 1) && k.jobs[1].ticks == 20 * SIM_HZ);
+    CHECK(!kitchen_step(&k, 1) && k.jobs[0].ticks == 0);
+    CHECK(!kitchen_start(&k, 0, LETTUCE) && k.stock[LETTUCE] == 1);
+    CHECK(kitchen_collect(&k, 0) && !kitchen_collect(&k, 0));
+    CHECK(k.stock[LETTUCE] == 3 && k.xp == 1);
+    CHECK(kitchen_step(&k, INT_MAX) && !kitchen_step(&k, INT_MAX));
+    CHECK(kitchen_collect(&k, 1) && kitchen_collect(&k, 2));
+    CHECK(kitchen_collect(&k, 5) && kitchen_collect(&k, 6));
+    CHECK(k.stock[TOMATO] == 5 && k.stock[ONION] == 3 && k.stock[BUN] == 9 && k.xp == 5);
+}
+
+static void cooking(void)
+{
+    Kitchen k;
+    kitchen_init(&k);
+    CHECK(!kitchen_start(&k, 3, BURGER));
+    CHECK(kitchen_start(&k, 3, KETCHUP) && k.stock[TOMATO] == 1);
+    CHECK(!kitchen_start(&k, 4, KETCHUP));
+    k.coins = 4;
+    CHECK(!kitchen_start(&k, 4, PATTY) && k.coins == 4);
+    k.coins = 5;
+    CHECK(kitchen_start(&k, 4, PATTY) && k.coins == 0);
+    CHECK(kitchen_step(&k, 4 * SIM_HZ) && kitchen_collect(&k, 3));
+    CHECK(!kitchen_start(&k, 3, BURGER));
+    CHECK(kitchen_step(&k, 26 * SIM_HZ) && kitchen_collect(&k, 4));
+    CHECK(kitchen_can_start(&k, 3, BURGER) && kitchen_start(&k, 3, BURGER));
+    CHECK(k.stock[BUN] == 6 && !k.stock[LETTUCE] && !k.stock[ONION] && !k.stock[TOMATO]);
+    CHECK(!k.stock[PATTY] && !k.stock[KETCHUP] && !kitchen_start(&k, 4, SALAD));
+    CHECK(kitchen_step(&k, 120 * SIM_HZ) && kitchen_collect(&k, 3));
+    CHECK(k.stock[BURGER] == 1 && k.xp == 14);
+}
+
+static void pantry_limits(void)
+{
+    const int limits[FOOD_COUNT] = {
+        [LETTUCE]=40, [TOMATO]=40, [ONION]=40, [APPLE]=40, [FOOD_ORANGE]=40,
+        [PATTY]=20, [KETCHUP]=20, [BUN]=20, [TOAST]=20, [CROUTONS]=24,
+        [BURGER]=10, [SALAD]=10, [JELLIED_TOAST]=10, [JELLY_PATTY]=10,
+        [APPLE_JUICE]=10, [ORANGE_JUICE]=10, [SEA_SIR_SALAD]=10,
+        [LEMON]=40, [FOOD_LIME]=40, [LEMONADE]=10, [LIMEADE]=10,
+        [ORANGE_NUT]=10, [CITRUS_SLURVEY]=10,
+        [FOOD_KELP]=40, [KELP_SHAKE]=10,
+        [CHUM_CHUNKS]=21, [CHUM_PATTY]=20, [CHUM_BURGER]=10
+    };
+    Kitchen k;
+    kitchen_init(&k);
+    CHECK(!stock_limit(-1,0) && !stock_limit(FOOD_COUNT,0));
+    CHECK(!batch_fits(NULL,BUN,0) && !batch_fits(&k,-1,0) && !batch_fits(&k,FOOD_COUNT,0));
+    for (int food = 0; food < FOOD_COUNT; ++food) {
+        const Recipe *r = &recipes[food];
+        int limit = stock_limit(food,0);
+        CHECK(limit == limits[food] && limit > 0 && limit % r->yield == 0);
+        for (int i = 0; i < FOOD_COUNT; ++i) CHECK(limit >= recipes[i].needs[food]);
+
+        kitchen_init(&k);
+        int slot = job_slot(r->station, 0);
+        if (food == LEMON || food == FOOD_LIME) {
+            CHECK(r->station == FRUIT && !r->seconds && r->yield == 2 && r->xp == 1);
+            CHECK(!kitchen_can_start(&k,slot,food) && !kitchen_start(&k,slot,food));
+            k.jobs[slot] = (Job){food,0};
+            CHECK(!kitchen_valid(&k) && !kitchen_collect(&k,slot));
+            continue;
+        }
+        k.stock[food] = limit;
+        for (int i = 0; i < FOOD_COUNT; ++i) k.stock[i] += r->needs[i];
+        CHECK(kitchen_start(&k, slot, food) && kitchen_step(&k, INT_MAX));
+        CHECK(!batch_fits(&k,food,0) && !kitchen_collect(&k, slot));
+        k.stock[food] = limit - r->yield + 1;
+        CHECK(!batch_fits(&k,food,0) && !kitchen_collect(&k, slot));
+        CHECK(k.stock[food] == limit - r->yield + 1 && !k.xp);
+        CHECK(k.jobs[slot].food == food && !k.jobs[slot].ticks);
+        --k.stock[food];
+        CHECK(batch_fits(&k,food,0) && kitchen_collect(&k, slot));
+        CHECK(k.stock[food] == limit && k.xp == r->xp && k.jobs[slot].food == -1);
+    }
+
+    kitchen_init(&k);
+    k.stock[LETTUCE] = INT_MAX;
+    CHECK(kitchen_valid(&k) && !batch_fits(&k,LETTUCE,0));
+    CHECK(kitchen_start(&k, 0, LETTUCE) && kitchen_step(&k, INT_MAX));
+    CHECK(!kitchen_collect(&k, 0) && k.stock[LETTUCE] == INT_MAX);
+    CHECK(kitchen_start(&k, 3, SALAD) && k.stock[LETTUCE] == INT_MAX - 1);
+}
+
+static void invalid_input(void)
+{
+    Kitchen k;
+    kitchen_init(&k);
+    CHECK(!kitchen_start(&k, -1, LETTUCE) && !kitchen_start(&k, JOB_COUNT, BUN));
+    CHECK(!kitchen_start(&k, 0, -1) && !kitchen_start(&k, 0, FOOD_COUNT));
+    CHECK(!kitchen_start(&k, 3, BUN) && !kitchen_collect(&k, JOB_COUNT));
+    k.stock[BUN] = -1;
+    CHECK(!kitchen_valid(&k) && !kitchen_start(&k, 0, TOMATO));
+    kitchen_init(&k);
+    const Job bad[] = {{-1, 1}, {-2, 0}, {FOOD_COUNT, 0}, {BUN, 0},
+                       {LETTUCE, -1}, {LETTUCE, 20 * SIM_HZ + 1}};
+    for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) {
+        k.jobs[0] = bad[i];
+        CHECK(!kitchen_valid(&k) && !kitchen_step(&k, 1) && !kitchen_collect(&k, 0));
+    }
+    k.jobs[0] = (Job){LETTUCE, 0};
+    k.stock[LETTUCE] = INT_MAX - 1;
+    CHECK(!kitchen_collect(&k, 0) && k.xp == 0);
+    k.stock[LETTUCE] = 0;
+    k.xp = INT_MAX;
+    CHECK(!kitchen_collect(&k, 0) && k.stock[LETTUCE] == 0 && k.jobs[0].food == LETTUCE);
+}
+
+int main(void)
+{
+    saved_slots();
+    kelp_shake();
+    jelly_recipes();
+    sea_sir_salad();
+    chum_recipes();
+    parallel_jobs();
+    cooking();
+    pantry_limits();
+    invalid_input();
+    return 0;
+}

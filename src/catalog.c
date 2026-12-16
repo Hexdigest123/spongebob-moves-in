@@ -1,0 +1,220 @@
+#include "catalog.h"
+
+#include <assert.h>
+#include <stddef.h>
+
+_Static_assert(KIND_COUNT <= MAX_KINDS, "Increase the model's kind capacity");
+_Static_assert((int)KELP == BUILDABLE_COUNT, "Check the last catalog page");
+
+const char *const tab_names[TAB_COUNT] = {
+    "Homes", "Shops", "Town", "Decor", "After dark", "Landmarks", "Beach & fun"
+};
+
+int catalog_item(int tab, int slot)
+{
+    static const int extra[][TAB_SIZE] = {
+        {WANTED_POSTER,LANTERN,GAS_LAMP,JACK_LANTERN,TIKI_TORCH,FIELDS_SIGN,TWIN_LIGHT,SUNSET_LIGHT},
+        {WISHING_WELL,GLOVE_BALLOON,DUTCHMAN_STATUE,GOLDEN_SPATULA,SPONGEBUCK,ROCKET,JELLY_HIVE,-1},
+        {LIFEGUARD_TOWER,BEACH_UMBRELLA,MUSSEL_SIGN,MERMAID_STATUE,BARNACLE_STATUE,JUKEBOX,-1,-1}
+    };
+    if (slot < 0 || slot >= TAB_SIZE || tab < 0 || tab >= TAB_COUNT) return -1;
+    return tab >= NIGHT_TAB ? extra[tab-NIGHT_TAB][slot] : tab*TAB_SIZE+slot;
+}
+
+bool catalog_flippable(int kind)
+{
+    return catalog_rotatable(kind) || (catalog_placeable(kind) && kind != GARDEN) ||
+           kind == GOO_SIGN || kind == TICKI_SIGN;
+}
+
+bool catalog_rotatable(int kind)
+{
+    return (kind >= PINEAPPLE && kind <= MUSEUM) || kind == DAVE_HOME ||
+           kind == NET_STORE || kind == JUDY_HOME || kind == HARRY_HOME ||
+           kind == CHUMINATOR || kind == BUBBLE_STAND || kind == WISHING_WELL ||
+           kind == LIFEGUARD_TOWER || kind == WORKSHOP || kind == KELPSHAKE;
+}
+
+bool catalog_placeable(int kind)
+{
+    return (kind >= 0 && kind < BUILDABLE_COUNT) || kind == FIELDS_SIGN || kind == WANTED_POSTER ||
+           (kind >= LANTERN && kind <= JUKEBOX);
+}
+
+// Footprints are measured in 20-unit blueprint cells. Sprite widths and
+// contact points are separate: a cropped roof can extend beyond its lot.
+const Footprint footprints[MAX_KINDS] = {
+    [PINEAPPLE] = {2,2}, [MOAI] = {2,2}, [ROCK_HOME] = {2,2}, [TREEDOME] = {6,5},
+    [ANCHOR_HOME] = {2,5}, [PUFF_HOME] = {3,3}, [CONE_HOME] = {2,2}, [TOWER_HOME] = {2,2},
+    [KRUSTY_KRAB] = {3,5}, [SEED_SHOP] = {3,5}, [BAKERY] = {3,3}, [CHUM_BUCKET] = {2,2},
+    [FLOWER_SHOP] = {2,3}, [JUICE_BAR] = {3,3}, [ICE_CREAM] = {2,2}, [MARKET] = {3,4},
+    [BOATING_SCHOOL] = {3,3}, [LIGHTHOUSE] = {2,2}, [HOSPITAL] = {2,3}, [POLICE_STATION] = {3,3},
+    [GYM] = {3,3}, [CINEMA] = {3,2}, [JAIL] = {4,4}, [MUSEUM] = {5,4},
+    [GARDEN] = {1,1}, [BENCH] = {1,1}, [STREET_LIGHT] = {1,1}, [MAILBOX] = {1,1},
+    [SIGN] = {1,1}, [HAMMOCK] = {1,2}, [CORAL] = {1,1}, [BUBBLE_STAND] = {1,2},
+    [KELP] = {1,1}, [BLUE_ROCK] = {1,1}, [PINK_CORAL] = {1,1}, [REEF] = {1,1},
+    [SEA_GRASS] = {1,1}, [SEAWEED] = {1,1}, [FAN_CORAL] = {1,1}, [TALL_KELP] = {1,1},
+    [TEAL_WEED] = {1,1}, [PURPLE_ROCK] = {1,1}, [ORANGE_CORAL] = {1,1}, [SHELL] = {1,1},
+    [FLOWERS] = {1,1}, [DARK_KELP] = {1,1}, [BLUE_CORAL] = {1,1}, [SPROUT] = {1,1},
+    [DAVE_HOME] = {2,1},
+    [BLUE_WEED] = {1,1}, [AQUA_WEED] = {1,1}, [AMBER_KELP] = {1,1}, [FOREST_KELP] = {1,1},
+    [LIME_LETTUCE] = {1,1}, [SEA_BULB] = {1,1}, [BROAD_LEAF] = {1,1}, [CUP_FLOWER] = {1,1},
+    [BLUE_SPIRE] = {1,1}, [OLIVE_CORAL] = {1,1}, [KELP_ROCK] = {1,1}, [BLOOM_ROCK] = {1,1},
+    [REEF_ARCH] = {1,1}, [CLAM] = {1,1}, [DRIFTWOOD] = {1,1},
+    [NET_STORE] = {2,2},
+    [FIELDS_SIGN] = {1,1}, [WANTED_POSTER] = {1,1}, [JUDY_HOME] = {2,1}, [HARRY_HOME] = {2,2},
+    [LANTERN] = {1,1}, [GAS_LAMP] = {1,1}, [JACK_LANTERN] = {1,1}, [TIKI_TORCH] = {1,1},
+    [TWIN_LIGHT] = {1,1}, [SUNSET_LIGHT] = {1,1},
+    [WISHING_WELL] = {1,1}, [GLOVE_BALLOON] = {1,1}, [DUTCHMAN_STATUE] = {1,1},
+    [GOLDEN_SPATULA] = {2,2}, [SPONGEBUCK] = {1,1}, [ROCKET] = {2,2},
+    [JELLY_HIVE] = {1,1}, [LIFEGUARD_TOWER] = {1,1}, [BEACH_UMBRELLA] = {1,1},
+    [MUSSEL_SIGN] = {1,1}, [MERMAID_STATUE] = {1,1}, [BARNACLE_STATUE] = {1,1},
+    [JUKEBOX] = {1,1}, [GOO_SIGN] = {1,1}, [CHUMINATOR] = {2,3},
+    [WORKSHOP] = {2,2},
+    [KELPSHAKE] = {3,3},
+    [TICKI_SIGN] = {1,1},
+    [APPLE_TREE] = {1,1}, [ORANGE_TREE] = {1,1}, [LEMON_TREE] = {1,1}, [LIME_TREE] = {1,1},
+};
+
+const Definition catalog[KIND_COUNT] = {
+    [PINEAPPLE] = {"Pineapple", "characters/spongebob/frames/building/PineappleHouse.png", 106, .86f, .46f},
+    [MOAI] = {"Easter Island Head", "characters/squidward/frames/building/EasterIslandHouse.png", 119, .84f, .42f},
+    [ROCK_HOME] = {"Patrick's Rock", "characters/patrick/frames/building/PatricksRock.png", 114, .74f, .42f},
+    [TREEDOME] = {"Treedome", "characters/sandy/frames/building/Treedome.png", 256, .73f, .42f},
+    [ANCHOR_HOME] = {"Anchor House", "characters/pearl/frames/building/MrKrabsHouse.png", 175, .78f, .34f},
+    [PUFF_HOME] = {"Mrs. Puff's House", "characters/mrs-puff/frames/building/MrsPuffsHouse.png", 170, .68f, .33f},
+    [CONE_HOME] = {"Cone House", "shared/frames/building/ConeHouse.png", 119, .76f, .39f},
+    [TOWER_HOME] = {"Squilliam's Tower", "characters/squilliam/frames/building/SquilliamsHouse.png", 77, .94f, .41f},
+    [KRUSTY_KRAB] = {"Krusty Krab", "characters/mr-krabs/frames/building/KrustyKrab.png", 244, .72f, .35f},
+    [SEED_SHOP] = {"Seed Shop", "shared/frames/building/SeedShop.png", 238, .68f, .34f},
+    [BAKERY] = {"Bakery", "shared/frames/building/Bakery.png", 158, .79f, .38f},
+    [CHUM_BUCKET] = {"Chum Bucket", "characters/plankton/frames/building/ChumBucket.png", 104, .87f, .46f},
+    [FLOWER_SHOP] = {"Flower Shop", "shared/frames/building/FlowerShop.png", 146, .76f, .36f},
+    [JUICE_BAR] = {"Juice Bar", "shared/frames/building/JuiceBar.png", 153, .78f, .39f},
+    [ICE_CREAM] = {"Ice Cream Shop", "shared/frames/building/IceCreamStore.png", 116, .77f, .39f},
+    [MARKET] = {"Barg'N-Mart", "shared/frames/building/BargNMart.png", 174, .81f, .35f},
+    [BOATING_SCHOOL] = {"Boating School", "shared/frames/building/BoatingSchool.png", 167, .77f, .38f},
+    [LIGHTHOUSE] = {"Lighthouse", "shared/frames/building/BoatingSchool_Lighthouse.png", 77, .91f, .39f},
+    [HOSPITAL] = {"Hospital", "characters/mermaid-man/frames/building/Hospital.png", 154, .74f, .37f},
+    [POLICE_STATION] = {"Police Station", "characters/police-fish/frames/building/PoliceStation.png", 172, .74f, .38f},
+    [GYM] = {"Gym", "characters/larry/frames/building/Gym.png", 184, .65f, .37f},
+    [CINEMA] = {"Reef Cinema", "characters/gene/frames/building/ReefCinema.png", 152, .77f, .36f},
+    [JAIL] = {"Jail", "characters/man-ray/frames/building/Jail.png", 224, .73f, .39f},
+    [MUSEUM] = {"Fry Cook Museum", "characters/king-neptune/frames/building/FryCookMuseum.png", 213, .78f, .35f},
+    [GARDEN] = {"Garden Plot", "shared/frames/debrisdeco/GardenPlot_Blank.png", 64, .50f, 0},
+    [BENCH] = {"Bench", "shared/frames/debrisdeco/Bench_brown.png", 44, .75f, .39f},
+    [STREET_LIGHT] = {"Streetlight", "shared/frames/debrisdeco/StreetLight.png", 41, .96f, .13f},
+    [MAILBOX] = {"Mailbox", "shared/frames/debrisdeco/Mailbox1.png", 23, .95f, .19f},
+    [SIGN] = {"Town Sign", "shared/frames/debrisdeco/BikiniBottomSign.png", 66, .96f, .17f},
+    [HAMMOCK] = {"Palm Hammock", "shared/frames/debrisdeco/PalmTreeHammock.png", 104, .84f, 0},
+    [CORAL] = {"Tube Coral", "shared/frames/debrisdeco/FunnelCoralSpotted.png", 49, .88f, .24f},
+    [BUBBLE_STAND] = {"Bubble Stand", "shared/frames/building/BubbleStand.png", 85, .74f, .39f},
+
+    [KELP] = {"Kelp", "shared/frames/debrisdeco/kelp.png", 39, .92f, 0},
+    [BLUE_ROCK] = {"Blue Rock", "shared/frames/debrisdeco/BlueRock_Small.png", 42, .69f, 0},
+    [PINK_CORAL] = {"Pink Coral", "shared/frames/debrisdeco/FunnelCoralHoley.png", 51, .92f, 0},
+    [REEF] = {"Reef", "shared/frames/debrisdeco/LargeCoralFormationV2.png", 151, .82f, 0},
+    [SEA_GRASS] = {"Seagrass", "shared/frames/debrisdeco/SeaGrass.png", 20, .79f, 0},
+    [SEAWEED] = {"Seaweed", "shared/frames/debrisdeco/SeaWeed_Small.png", 30, .87f, 0},
+    [FAN_CORAL] = {"Fan Coral", "shared/frames/debrisdeco/FanCoral.png", 82, .91f, 0},
+    [TALL_KELP] = {"Tall Kelp", "shared/frames/debrisdeco/seaplanttall1.png", 53, .96f, 0},
+    [TEAL_WEED] = {"Sea Lettuce", "shared/frames/debrisdeco/BumpyPlant3_Medium.png", 46, .84f, 0},
+    [PURPLE_ROCK] = {"Purple Rock", "shared/frames/debrisdeco/PurpleRock_Small.png", 49, .75f, 0},
+    [ORANGE_CORAL] = {"Coral Tree", "shared/frames/debrisdeco/CoralTreeLarge.png", 80, .93f, 0},
+    [SHELL] = {"Shell", "shared/frames/debrisdeco/SeaShell_Small.png", 24, .65f, 0},
+    [FLOWERS] = {"Flowers", "shared/frames/debrisdeco/Flowers_white.png", 28, .90f, 0},
+    [DARK_KELP] = {"Sea Vine", "shared/frames/debrisdeco/SeaWeedDarker_Medium.png", 36, .90f, 0},
+    [BLUE_CORAL] = {"Blue Coral", "shared/frames/debrisdeco/CoralTreeSmall.png", 52, .94f, 0},
+    [SPROUT] = {"Sprouts", "shared/frames/debrisdeco/Plant3_Medium.png", 23, .90f, 0},
+    [DAVE_HOME] = {"Dave's House", "desktop/daves-house.png", 86, .86f, .32f},
+    [BLUE_WEED] = {"Blue Seaweed", "shared/frames/debrisdeco/SeaWeed_Medium_Blue.png", 33, .91f, 0},
+    [AQUA_WEED] = {"Aqua Seaweed", "shared/frames/debrisdeco/Seaweed_Medium_Teel.png", 30, .91f, 0},
+    [AMBER_KELP] = {"Amber Kelp", "shared/frames/debrisdeco/Kelp4_Medium.png", 27, .93f, 0},
+    [FOREST_KELP] = {"Forest Kelp", "shared/frames/debrisdeco/seaplanttall2.png", 44, .96f, 0},
+    [LIME_LETTUCE] = {"Lime Lettuce", "shared/frames/debrisdeco/BumpyPlant1_Medium.png", 41, .87f, 0},
+    [SEA_BULB] = {"Sea Bulb", "shared/frames/debrisdeco/Plant1_Medium.png", 29, .83f, 0},
+    [BROAD_LEAF] = {"Broad Leaf", "shared/frames/debrisdeco/Plant5_Medium.png", 35, .91f, 0},
+    [CUP_FLOWER] = {"Cup Flower", "shared/frames/debrisdeco/WhiteFlower_Small.png", 24, .83f, 0},
+    [BLUE_SPIRE] = {"Blue Spire", "shared/frames/debrisdeco/WeirdCactusFormation.png", 32, .94f, 0},
+    [OLIVE_CORAL] = {"Olive Coral", "shared/frames/debrisdeco/CoralTreeMedium.png", 40, .94f, 0},
+    [KELP_ROCK] = {"Kelp Rock", "shared/frames/debrisdeco/KelpOnRock.png", 49, .85f, 0},
+    [BLOOM_ROCK] = {"Bloom Rock", "shared/frames/debrisdeco/LifeOnRock.png", 83, .81f, 0},
+    [REEF_ARCH] = {"Reef Arch", "shared/frames/debrisdeco/LargeCoralFormationV1.png", 112, .79f, 0},
+    [CLAM] = {"Giant Clam", "shared/frames/debrisdeco/GiantClam.png", 40, .79f, 0},
+    [DRIFTWOOD] = {"Driftwood", "shared/frames/debrisdeco/DriftwoodBuried.png", 49, .79f, 0},
+    [NET_STORE] = {"Jellyfish Net Store", "desktop/net-store.png", 132, .82f, .43f},
+    [FIELDS_SIGN] = {"Jellyfish Fields", "desktop/fields-sign.png", 66, .96f, .17f},
+    [TICKI_SIGN] = {"Ticki Tacka Town", "desktop/ticki-sign.png", 84, .94f, .19f},
+    [WANTED_POSTER] = {"Wanted Poster", "desktop/wanted-poster.png", 70, .96f, .27f},
+    [JUDY_HOME] = {"Judy's House", "shared/frames/building_accents/FishHouse1_Rust.png", 86, .86f, .32f},
+    [HARRY_HOME] = {"Harry's House", "shared/frames/building_accents/FishHouse4_Green.png", 84, .91f, .32f},
+    [LANTERN] = {"Hanging Lantern", "shared/frames/debrisdeco/Lantern.png", 47, .96f, .20f},
+    [GAS_LAMP] = {"Spooky Gas Lamp", "shared/frames/debrisdeco/SpookyGasLamp.png", 36, .96f, .22f},
+    [JACK_LANTERN] = {"Jack-o'-Lantern", "shared/frames/debrisdeco/JackOLantern.png", 53, .78f, .42f},
+    [TIKI_TORCH] = {"Tiki Torches", "shared/frames/debrisdeco/TikiTorch_dual.png", 39, .94f, .22f},
+    [TWIN_LIGHT] = {"Twin Shells", "desktop/twin-light.png", 70, .96f, .15f},
+    [SUNSET_LIGHT] = {"Sunset Lamp", "desktop/sunset-light.png", 41, .96f, .15f},
+    [WISHING_WELL] = {"Wishing Well", "shared/frames/building/WishingWell.png", 64, .81f, .37f},
+    [GLOVE_BALLOON] = {"Glove World Balloon", "shared/obb/object-icons/GloveWorldBalloon_Portrait.png", 49, .99f, .15f},
+    [DUTCHMAN_STATUE] = {"Flying Dutchman Statue", "shared/frames/obj_portraits/FlyingDutchmanStatue.png", 76, .89f, .23f},
+    [GOLDEN_SPATULA] = {"Golden Spatula", "shared/frames/building/GoldenSpatula.png", 104, .79f, .40f},
+    [SPONGEBUCK] = {"SpongeBuck Statue", "shared/frames/debrisdeco/SpongeBuckStatue.png", 64, .88f, .30f},
+    [ROCKET] = {"Rocket", "shared/frames/obj_portraits/Rocket.png", 94, .82f, .37f},
+    [JELLY_HIVE] = {"Jellyfish Hive", "shared/frames/debrisdeco/JellyHivePremium.png", 62, .94f, .32f},
+    [LIFEGUARD_TOWER] = {"Lifeguard Tower", "shared/frames/debrisdeco/LifeGuardTower.png", 69, .89f, .38f},
+    [BEACH_UMBRELLA] = {"Beach Umbrella", "shared/frames/debrisdeco/BeachUmbrella.png", 67, .88f, .24f},
+    [MUSSEL_SIGN] = {"Mussel Beach Sign", "shared/frames/debrisdeco/MusselBeachSign.png", 65, .88f, .30f},
+    [MERMAID_STATUE] = {"Mermaid Man Statue", "shared/frames/debrisdeco/MM_KrabbyPattyStatue.png", 57, .83f, .43f},
+    [BARNACLE_STATUE] = {"Barnacle Boy Statue", "shared/frames/debrisdeco/BB_KrabbyPattyStatue.png", 54, .87f, .43f},
+    [JUKEBOX] = {"Jukebox", "shared/frames/debrisdeco/Jukebox.png", 44, .91f, .36f},
+    [GOO_SIGN] = {"Goo Lagoon", "shared/frames/debrisdeco/GooLagoonSign.png", 67, .90f, .25f},
+    [CHUMINATOR] = {"Chuminator", "shared/obb/decorations/Chuminator.png", 148, .74f, .38f},
+    [WORKSHOP] = {"Plankton's Workshop", "shared/frames/debrisdeco/PlanktonsWorkshop.png", 132, .84f, .41f},
+    [APPLE_TREE] = {"Apple Tree", "shared/frames/debrisdeco/AppleTree.png", 76, .87f, .41f},
+    [ORANGE_TREE] = {"Orange Tree", "shared/frames/debrisdeco/OrangeTree.png", 76, .83f, .41f},
+    [LEMON_TREE] = {"Lemon Tree", "shared/frames/debrisdeco/LemonTree.png", 76, .83f, .41f},
+    [LIME_TREE] = {"Lime Tree", "shared/frames/debrisdeco/LimeTree.png", 76, .83f, .41f},
+    [KELPSHAKE] = {"KelpShake", "desktop/kelpshake.png", 138, .84f, .44f},
+};
+
+void starter_town(Town *town)
+{
+    static const Object lots[] = {
+        // Conch Street, facing the central junction.
+        {ROCK_HOME, 9,18}, {MOAI, 13,18}, {PINEAPPLE, 17,18},
+        {MAILBOX, 11,18}, {MAILBOX, 15,18}, {MAILBOX, 19,18},
+        {STREET_LIGHT, 8,20}, {STREET_LIGHT, 15,22}, {BENCH, 12,20},
+        // The shopping district and its cross street.
+        {KRUSTY_KRAB, 22,11}, {CHUM_BUCKET, 15,11}, {BAKERY, 9,12},
+        {BENCH, 25,20}, {STREET_LIGHT, 21,17}, {SIGN, 22,20},
+        {CONE_HOME, 26,18}, {BUBBLE_STAND, 23,18}, {CORAL, 28,17},
+        // A garden with room to extend the rows.
+        {SEED_SHOP, 13,24}, {GARDEN, 16,25}, {GARDEN, 16,26},
+        {GARDEN, 17,25}, {GARDEN, 17,26}, {GARDEN, 18,25}, {GARDEN, 18,26},
+        {TREEDOME, 5,22}, {BENCH, 16,23}, {HAMMOCK, 17,31},
+        // Landmarks beyond the initial camera.
+        {BOATING_SCHOOL, 21,6}, {LIGHTHOUSE, 17,7}, {PUFF_HOME, 2,6},
+        {FLOWER_SHOP, 24,25}, {ICE_CREAM, 30,14}, {GYM, 32,29},
+        {ANCHOR_HOME, 28,3}, {HOSPITAL, 5,4}, {CINEMA, 22,31},
+        {STREET_LIGHT, 19,24}, {STREET_LIGHT, 28,22}, {CORAL, 21,25},
+    };
+    *town = (Town){0};
+    for (size_t i = 0; i < sizeof lots / sizeof *lots; i++) {
+        bool placed = town_place(town, footprints, lots[i], -1);
+        assert(placed);
+        (void)placed;
+    }
+
+    // Connected, axis-aligned street segments. Shared endpoints are intentional.
+    static const struct { int x, y, end_x, end_y; } streets[] = {
+        { 4,21,31,21}, {20, 5,20,32}, { 7,10,29,10}, { 7, 7, 7,21},
+        {20,16,29,16}, {29,10,29,26}, {12,29,24,29}, {11,21,11,26},
+        {11,20,11,21}, {14,20,14,21}, {18,20,18,21},
+    };
+    for (size_t i = 0; i < sizeof streets / sizeof *streets; i++)
+        for (int y = streets[i].y; y <= streets[i].end_y; y++)
+            for (int x = streets[i].x; x <= streets[i].end_x; x++) {
+                assert(town_at(town, footprints, (Cell){x,y}) < 0);
+                town_path(town, footprints, (Cell){x,y}, true);
+            }
+}
