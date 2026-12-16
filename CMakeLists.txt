@@ -44,9 +44,38 @@ add_library(town_play src/editor.c src/story.c src/clearing.c src/ui/clearing.c 
     src/ui/beach.c src/ui/films.c src/ui/school.c src/ui/lab.c src/ui/tiki.c src/ui/tiki_cast.c
     src/ui/leash.c src/ui/lagoon.c)
 target_link_libraries(town_play PUBLIC town_view)
-add_executable(bikini-bottom src/main.c src/platform/loop.c src/platform/storage.c src/platform/mixer.c
+add_executable(bikini-bottom src/main.c src/platform/smoke.c src/platform/loop.c src/platform/storage.c src/platform/mixer.c
     src/platform/input.c src/platform/intro.c)
 target_link_libraries(bikini-bottom PRIVATE town_play)
+if(WIN32)
+    enable_language(RC)
+    configure_file(packaging/windows/game.rc.in game.rc @ONLY)
+    set_property(SOURCE "${CMAKE_CURRENT_BINARY_DIR}/game.rc" PROPERTY OBJECT_DEPENDS
+        "${CMAKE_CURRENT_SOURCE_DIR}/packaging/bikini-bottom.ico;${CMAKE_CURRENT_SOURCE_DIR}/packaging/windows/game.manifest")
+    target_sources(bikini-bottom PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/game.rc")
+    set_target_properties(bikini-bottom PROPERTIES WIN32_EXECUTABLE TRUE)
+elseif(UNIX AND NOT APPLE)
+    set_target_properties(bikini-bottom PROPERTIES INSTALL_RPATH "$ORIGIN/lib")
+endif()
+install(TARGETS bikini-bottom RUNTIME DESTINATION .)
+install(FILES packaging/credits.txt packaging/controls.txt DESTINATION .)
+
+# Use one list for the development build, install tree and release integrity check.
+file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/town-media.txt" "")
+function(town_asset source)
+    set(dest "${source}")
+    if(ARGC GREATER 1)
+        set(dest "${ARGV1}")
+    endif()
+    file(STRINGS "${source}" pointer LIMIT_INPUT 45 LIMIT_COUNT 1 REGEX "^version https://git-lfs")
+    if(pointer)
+        message(FATAL_ERROR "${source} is an LFS pointer. Run git lfs pull before configuring.")
+    endif()
+    configure_file("${source}" "${dest}" COPYONLY)
+    get_filename_component(folder "${dest}" DIRECTORY)
+    install(FILES "${source}" DESTINATION "${folder}")
+    file(APPEND "${CMAKE_CURRENT_BINARY_DIR}/town-media.txt" "${dest}\n")
+endfunction()
 
 option(TOWN_VIDEO "Play the supplied intro and move-in shorts with FFmpeg" ON)
 if(TOWN_VIDEO)
@@ -58,7 +87,7 @@ if(TOWN_VIDEO)
                  characters/squidward/video/6_squidward.m4v characters/sandy/video/2_sandy.m4v
                  characters/plankton/video/3_plankton.m4v characters/mr-krabs/video/5_krabs.m4v
                  characters/spongebob/video/7_spongebob.m4v)
-        configure_file("assets/moves-in/${clip}" "assets/moves-in/${clip}" COPYONLY)
+        town_asset("assets/moves-in/${clip}")
     endforeach()
 endif()
 
@@ -77,30 +106,33 @@ foreach(i RANGE 0 15)
 endforeach()
 list(REMOVE_DUPLICATES media)
 foreach(asset IN LISTS media)
-    set(file "assets/moves-in/${asset}")
-    configure_file("${file}" "${file}" COPYONLY)
+    town_asset("assets/moves-in/${asset}")
 endforeach()
+town_asset("packaging/bikini-bottom.png" "assets/desktop/bikini-bottom.png")
 foreach(sprite daves-house meal-faces neighbor-meals moods net-store wanted-poster fields-sign twin-light sunset-light
                patrick-rock-lift patrick-rock-sand patrick-builder jelly-trap sand-castle sand-stadium karate-headguard
                rear-views officer-sage officer-sage-portrait officer-coral officer-coral-portrait
                kelpshake kelpshake-rear kelp-shake ticki-sign ticki-shore music-grove tikis ticki-canoe ticki-paddler)
-    configure_file("assets/desktop/${sprite}.png" "assets/desktop/${sprite}.png" COPYONLY)
+    town_asset("assets/desktop/${sprite}.png")
 endforeach()
 foreach(actor krabs spongebob dave patrick squidward sandy judy harry plankton larry puff toasterbot officer gary)
-    configure_file("assets/desktop/rigs/${actor}.rig" "assets/desktop/rigs/${actor}.rig" COPYONLY)
+    town_asset("assets/desktop/rigs/${actor}.rig")
 endforeach()
-configure_file(assets/desktop/stadium-rave.ogg assets/desktop/stadium-rave.ogg COPYONLY)
-configure_file(assets/desktop/ticki.ogg assets/desktop/ticki.ogg COPYONLY)
-configure_file(assets/desktop/clarinet.wav assets/desktop/clarinet.wav COPYONLY)
-configure_file(assets/desktop/krabs-money.wav assets/desktop/krabs-money.wav COPYONLY)
+foreach(sound stadium-rave.ogg ticki.ogg clarinet.wav krabs-money.wav)
+    town_asset("assets/desktop/${sound}")
+endforeach()
 foreach(font lilita-one nunito)
-    configure_file("assets/fonts/${font}.ttf" "assets/fonts/${font}.ttf" COPYONLY)
-    configure_file("assets/moves-in/browser/fonts/${font}-LICENSE.txt"
-                   "assets/fonts/${font}-LICENSE.txt" COPYONLY)
+    town_asset("assets/fonts/${font}.ttf")
+    town_asset("assets/moves-in/browser/fonts/${font}-LICENSE.txt" "assets/fonts/${font}-LICENSE.txt")
 endforeach()
 
 include(CTest)
 if(BUILD_TESTING)
+    if(WIN32)
+        # Installer QA only. Never installed into the player payload.
+        add_executable(package-profile packaging/windows/profile.c)
+        target_link_libraries(package-profile PRIVATE town_core)
+    endif()
     foreach(test core catalog projection picking editor production day day_save story walk streets visits traffic
                  mood jellies level fishing fish_walk fishing_story jelly_food lighting
                  commute work fields encounters juice quests decor activities destinations rig_data discovery
@@ -115,6 +147,8 @@ if(BUILD_TESTING)
         else()
             target_link_libraries(${test}_test PRIVATE town_view)
         endif()
-        add_test(NAME ${test} COMMAND ${test}_test)
+        # Relative paths let the Windows runner execute the same CTest list
+        # after a cross-build on Linux.
+        add_test(NAME ${test} COMMAND "./${test}_test${CMAKE_EXECUTABLE_SUFFIX}")
     endforeach()
 endif()

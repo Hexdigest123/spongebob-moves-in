@@ -1,0 +1,11 @@
+SpongeBob: My Bikini Bottom
+Community desktop beta by merckel.dev
+https://github.com/Hexdigest123/spongebob-moves-in
+
+This is an unofficial fan project. SpongeBob SquarePants and the original
+SpongeBob Moves In! artwork, music, sounds and films belong to their
+respective owners. This project is not affiliated with Nickelodeon.
+
+Built with raylib and the shared FFmpeg libraries. See licenses/ for their
+notices, source references and build details. Font licenses for Lilita One
+and Nunito are in assets/fonts/.

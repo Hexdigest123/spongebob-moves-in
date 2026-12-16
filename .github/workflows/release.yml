@@ -1,0 +1,36 @@
+name: Paired release
+on:
+  push:
+    branches: [staging]
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    concurrency:
+      group: publish-${{ github.ref }}
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: downloads
+          path: dist
+      - name: Publish the verified pair through a draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STABLE_REVIEWED_SHA: ${{ vars.STABLE_REVIEWED_SHA }}
+        run: python3 packaging/release.py publish dist

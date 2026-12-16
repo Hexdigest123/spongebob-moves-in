@@ -1,6 +1,14 @@
 #include "platform/intro.h"
 
+#include <stdio.h>
+
 #if !TOWN_VIDEO
+
+bool check_movies(void)
+{
+    fprintf(stderr, "Smoke test requires TOWN_VIDEO=ON\n");
+    return false;
+}
 
 unsigned available_movies(void)
 {
@@ -17,7 +25,6 @@ bool play_intro(AudioSettings *settings, Movie movie)
 #else
 
 #include <math.h>
-#include <stdio.h>
 #include <stdlib.h>
 
 #include <raylib.h>
@@ -32,6 +39,7 @@ typedef struct {
     AVStream *stream;
     AVPacket *packet;
     AVFrame *frame;
+    int packet_limit; // Positive only when probing the start of a movie.
 } Track;
 
 static void close_track(Track *track)
@@ -63,6 +71,7 @@ static bool next_frame(Track *track)
     for (;;) {
         int result = avcodec_receive_frame(track->codec, track->frame);
         if (result != AVERROR(EAGAIN)) return result == 0;
+        if (track->packet_limit && --track->packet_limit == 0) return false;
         result = av_read_frame(track->file, track->packet);
         if (result == AVERROR_EOF) {
             result = avcodec_send_packet(track->codec, NULL);
@@ -82,10 +91,11 @@ static double timestamp(const Track *track)
 
 // Each short fits in one sound. Use a separate forward pass so
 // playback never waits for a free audio buffer or a running device clock.
-static Sound soundtrack(const char *path, double duration)
+// A null destination probes only the first converted samples.
+static bool soundtrack(const char *path, double duration, Sound *sound)
 {
-    Track audio = {0};
-    Sound sound = {0};
+    Track audio = {.packet_limit = sound ? 0 : 256};
+    bool ok = false;
     SwrContext *converter = NULL;
     uint8_t *pcm = NULL;
     AVChannelLayout stereo = AV_CHANNEL_LAYOUT_STEREO;
@@ -107,14 +117,21 @@ static Sound soundtrack(const char *path, double duration)
         int n = swr_convert(converter, &output, count - offset,
                             (const uint8_t **)audio.frame->extended_data, audio.frame->nb_samples);
         if (n < 0) goto done;
+        if (!sound && n > 0) {
+            ok = true;
+            break;
+        }
         end = offset + n;
     }
-    if (end > 0) sound = LoadSoundFromWave((Wave){end, rate, 16, 2, pcm});
+    if (sound && end > 0) {
+        *sound = LoadSoundFromWave((Wave){end, rate, 16, 2, pcm});
+        ok = IsSoundValid(*sound);
+    }
 done:
     free(pcm);
     swr_free(&converter);
     close_track(&audio);
-    return sound;
+    return ok;
 }
 
 static bool draw_intro(Texture2D picture, float aspect, bool muted)
@@ -161,16 +178,24 @@ unsigned available_movies(void)
     return mask;
 }
 
-bool play_intro(AudioSettings *settings, Movie movie)
+static bool convert_frame(struct SwsContext *scale, AVFrame *frame, Image pixels)
 {
-    char path[4096];
-    if (!movie_path(movie, path, sizeof path)) return true;
-    Track video = {0};
+    uint8_t *out[4] = {pixels.data};
+    int stride[4] = {4 * pixels.width};
+    return frame->width == pixels.width && frame->height == pixels.height &&
+           sws_scale(scale, (const uint8_t *const *)frame->data, frame->linesize,
+                     0, pixels.height, out, stride) == pixels.height;
+}
+
+static bool run_movie(AudioSettings *settings, const char *path)
+{
+    bool probe = !settings;
+    Track video = {.packet_limit = probe ? 256 : 0};
     struct SwsContext *scale = NULL;
     Texture2D picture = {0};
     Image pixels = {0};
     Sound sound = {0};
-    bool proceed = true;
+    bool proceed = !probe;
     if (!open_track(&video, path, AVMEDIA_TYPE_VIDEO) || !next_frame(&video)) goto done;
     double duration = video.file->duration / (double)AV_TIME_BASE;
     if (duration <= 0 || duration > 60) goto done;
@@ -183,12 +208,16 @@ bool play_intro(AudioSettings *settings, Movie movie)
     if (!scale) goto done;
     pixels = GenImageColor(w, h, BLACK);
     if (!pixels.data) goto done;
+    if (probe) {
+        proceed = convert_frame(scale, frame, pixels) && soundtrack(path, duration, NULL);
+        goto done;
+    }
     picture = LoadTextureFromImage(pixels);
     if (!IsTextureValid(picture)) goto done;
     SetTextureFilter(picture, TEXTURE_FILTER_BILINEAR);
     // The application owns the audio device. Keep playback synchronized even
     // while muted, so unmuting never restarts the dialogue.
-    if (IsAudioDeviceReady()) sound = soundtrack(path, duration);
+    if (IsAudioDeviceReady()) soundtrack(path, duration, &sound);
     float volume = settings->level[MIX_MOVIE] * .008f;
     if (IsSoundValid(sound)) SetSoundVolume(sound, settings->muted ? 0 : volume);
 
@@ -217,11 +246,7 @@ bool play_intro(AudioSettings *settings, Movie movie)
         playing = focused;
         started |= playing;
         while (pending && timestamp(&video) <= elapsed) {
-            uint8_t *out[4] = {pixels.data};
-            int stride[4] = {4 * w};
-            if (frame->width != w || frame->height != h ||
-                sws_scale(scale, (const uint8_t *const *)frame->data, frame->linesize,
-                          0, h, out, stride) != h) goto done;
+            if (!convert_frame(scale, frame, pixels)) goto done;
             UpdateTexture(picture, pixels.data);
             pending = next_frame(&video);
             if (!pending && elapsed + 0.25 < duration) goto done;
@@ -238,6 +263,26 @@ done:
     sws_freeContext(scale);
     close_track(&video);
     return proceed;
+}
+
+bool play_intro(AudioSettings *settings, Movie movie)
+{
+    char path[4096];
+    return !movie_path(movie, path, sizeof path) || run_movie(settings, path);
+}
+
+bool check_movies(void)
+{
+    av_log_set_level(AV_LOG_ERROR);
+    for (int i = 0; i < MOVIE_COUNT; ++i) {
+        char path[4096] = {0};
+        if (!movie_path(i, path, sizeof path) || !run_movie(NULL, path)) {
+            fprintf(stderr, "Smoke test: cannot decode audio/video: %s\n", path);
+            return false;
+        }
+    }
+    printf("Smoke test: decoded video and audio from %d movies\n", MOVIE_COUNT);
+    return true;
 }
 
 #endif

@@ -1,8 +1,8 @@
 #include "game.h"
+#include "platform/wall_clock.h"
 #include "render/shadows.h"
 
 #include <math.h>
-#include <time.h>
 
 static float range(Jelly *j, float low, float high)
 {
@@ -93,7 +93,7 @@ void jelly_step(Game *g, int ticks)
         school->seed = g->walk_seed;
         if (!school->seed) {
             struct timespec now = {0};
-            timespec_get(&now,TIME_UTC);
+            wall_time(&now);
             school->seed = ((uint32_t)now.tv_sec ^ (uint32_t)now.tv_nsec) | 1u;
         }
     }

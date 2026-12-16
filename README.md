@@ -6,12 +6,22 @@ Build an underwater neighborhood around SpongeBob’s pineapple in this offline 
 
 ## Install
 
-Downloads are planned for GitHub Releases: **Latest** for stable builds (`main`) and **Pre-release** for previews (`staging`).
+Look in [GitHub Releases](https://github.com/Hexdigest123/spongebob-moves-in/releases) for **Latest** (stable) or **Pre-release** (beta). The game, music and movies are included. No second download is needed.
 
-- **Windows x64:** Run the file ending in `-Setup.exe`, then open **SpongeBob: My Bikini Bottom** from the Start menu.
+- **Windows x64:** Run the file ending in `-Setup.exe`. Accept the suggested folder or choose another, optionally tick **Create a desktop shortcut**, then click **Install**. Launch on Finish or open **Bikini Bottom** from Start.
 - **Linux x86_64:** Download `BikiniBottom-linux-x86_64.AppImage`, then run these commands in the download folder:
 
   ```sh
   chmod +x BikiniBottom-linux-x86_64.AppImage
   ./BikiniBottom-linux-x86_64.AppImage
   ```
+
+  Without FUSE, add `--appimage-extract-and-run` to the last command.
+
+## Update and keep your town
+
+Close the game first. On Windows, run the new installer over the existing installation. It remembers your folder and backs up your towns, Sandbox and sound settings in `%LOCALAPPDATA%\bikini-bottom\Backups`. Uninstalling keeps both the original saves and their backups.
+
+On Linux, replace the AppImage. Saves live in `$XDG_DATA_HOME/bikini-bottom` (normally `~/.local/share/bikini-bottom`).
+
+[Build and release instructions](docs/RELEASE.md)

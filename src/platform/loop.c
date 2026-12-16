@@ -4,6 +4,7 @@
 #include "platform/intro.h"
 #include "platform/mixer.h"
 #include "platform/storage.h"
+#include "platform/wall_clock.h"
 #include "render/party.h"
 #include "render/hunt.h"
 
@@ -17,7 +18,7 @@
 static int64_t utc_ticks(void)
 {
     struct timespec now;
-    if (timespec_get(&now,TIME_UTC) != TIME_UTC) now = (struct timespec){.tv_sec=time(NULL)};
+    if (!wall_time(&now)) now = (struct timespec){.tv_sec=time(NULL)};
     if (now.tv_sec <= 0 || now.tv_sec > (INT64_MAX-SIM_HZ)/SIM_HZ) return 0;
     return (int64_t)now.tv_sec * SIM_HZ + (int64_t)now.tv_nsec * SIM_HZ / 1000000000;
 }
@@ -39,7 +40,7 @@ static void local_clock(Game *g)
     struct timespec now;
     g->local_date = 0;
     g->sky_ticks = DAYLIGHT_TICKS/2;
-    if (timespec_get(&now,TIME_UTC) != TIME_UTC) return;
+    if (!wall_time(&now)) return;
     const struct tm *local = localtime(&now.tv_sec);
     if (!local) return;
     g->sky_ticks = sky_phase(local->tm_min,local->tm_sec,now.tv_nsec);
@@ -234,7 +235,6 @@ int run_game(void)
         CloseWindow();
         return EXIT_FAILURE;
     }
-    SetWindowIcon(art.masks[PINEAPPLE]);
     Game game = {0};
     SavePaths paths = {0};
     choose_town(&game, &paths);

@@ -605,6 +605,12 @@ bool art_load(Art *art)
     LoadReport report = { 0 };
     char rel[64];
 
+    Image icon = load_image("desktop/bikini-bottom.png", &report);
+    if (icon.data) {
+        SetWindowIcon(icon);
+        UnloadImage(icon);
+    }
+
     load_texture(&art->sand, NULL, "shared/frames/terrainsheet/sand.png", true, &report);
     load_texture(&art->outskirts, NULL, "shared/frames/terrainsheet/disabled_terrainXX.png", true, &report);
     load_texture(&art->edge, NULL, "shared/frames/terrainsheet/disabled_terrainXL.png", true, &report);

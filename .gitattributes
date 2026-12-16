@@ -8,6 +8,7 @@ assets/moves-in/browser/fonts/*-LICENSE.txt -text whitespace=-blank-at-eol
 
 *.aseprite filter=lfs diff=lfs merge=lfs -text
 *.jpg filter=lfs diff=lfs merge=lfs -text
+*.ico filter=lfs diff=lfs merge=lfs -text
 *.png filter=lfs diff=lfs merge=lfs -text
 *.rig filter=lfs diff=lfs merge=lfs -text
 *.m4v filter=lfs diff=lfs merge=lfs -text

@@ -7,6 +7,10 @@
 #include <string.h>
 
 #ifdef _WIN32
+// Only the file API is needed. WinUser, GDI and WinMM clash with raylib.
+#define WIN32_LEAN_AND_MEAN
+#define NOUSER
+#define NOGDI
 #include <windows.h>
 #endif
 

@@ -1,0 +1,22 @@
+SpongeBob: My Bikini Bottom
+
+Choose a free town, name it, then click Create. Follow the journal to place
+the pineapple and start cooking. Your town saves automatically.
+
+Click a producer on the map to start a job. Click finished bubbles to collect.
+Drag meals from the Wishes tray onto a resident or their wish cloud.
+Use Shift-click to fill free slots or collect every ready job at a station.
+
+B          Build
+F          Turn right or flip. Shift+F turns left.
+Enter      Confirm placement
+Q          Task journal
+I          Pantry
+G          Grid
+Home       Recenter
+Space      Switch production between 1x and 20x
+V          Films
+M          Mute
+Esc        Back, cancel or open the pause menu
+
+Open Help from the pause menu for more controls.
