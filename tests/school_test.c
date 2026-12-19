@@ -337,7 +337,7 @@ static void driving(void)
     editor_action(&game,(Action){ACT_CLASS_START,DRIVING});
     CHECK(game.panel == NO_PANEL);
     practice_route();
-    finish_class(DRIVING,(1<<PUFF)|(1<<SPONGEBOB),3600,(Payout){40,10,0});
+    finish_class(DRIVING,(1<<PUFF)|(1<<SPONGEBOB),900,(Payout){40,10,0});
     CHECK(d->visits[PUFF] == -1 && d->visits[SPONGEBOB] == -1);
     CHECK(day_take_rent(d,PUFF) && d->visits[PUFF] == -1);
     FirstDay before = *d;
@@ -355,7 +355,7 @@ static void complaint(void)
     FirstDay busy = *d;
     CHECK(day_work_start(&busy,SQUIDWARD) && !day_school_start(&busy,COMPLAINT,0));
     CHECK(school_lot(COMPLAINT) == PUFF_LOT && day_school_start(d,COMPLAINT,0));
-    finish_class(COMPLAINT,(1<<PUFF)|(1<<SQUIDWARD),14400,(Payout){65,14,0});
+    finish_class(COMPLAINT,(1<<PUFF)|(1<<SQUIDWARD),1800,(Payout){65,14,0});
     CHECK(!day_puff_claim(d,NULL));
 }
 
@@ -383,7 +383,7 @@ static void museum(void)
         FirstDay single = *d;
         CHECK(day_school_start(&single,FIELD_TRIP,1<<guests[i]));
         CHECK(single.school.members == ((1<<PUFF)|(1<<guests[i])));
-        day_advance(&single,3*SIM_HZ+3600*SIM_HZ,false);
+        day_advance(&single,CLASS_TRAVEL+FIELD_TRIP_TICKS,false);
         Payout paid;
         CHECK(day_school_claim(&single,FIELD_TRIP,&paid));
         CHECK(paid.coins == 40 && paid.xp == 15 && !paid.jelly);
@@ -466,7 +466,7 @@ static void excursion(void)
     CHECK(game.class_guests == group);
     editor_action(&game,(Action){ACT_CLASS_START,FIELD_TRIP});
     CHECK(game.panel == NO_PANEL && !day_beach_start(d,LIFEGUARD));
-    finish_class(FIELD_TRIP,group|(1<<PUFF),3600,(Payout){40,25,0});
+    finish_class(FIELD_TRIP,group|(1<<PUFF),900,(Payout){40,25,0});
     FirstDay released = *d;
     CHECK(day_work_start(&released,PUFF)); // Lamp is independent of trip cooldown.
     CHECK(day_beach_start(d,CONTEST)); // Guests released; class cooldown belongs to the trip.

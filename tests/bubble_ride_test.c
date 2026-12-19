@@ -102,8 +102,9 @@ static void solo(void)
     g.walkers[DAVE] = (Walker){.cell={25,25},.position={25,25}};
     start(false);
     setup();
-    g.camera.center.y += 140; // Feet visible, but no headroom for the wish.
-    start(false);
+    g.camera.center.y += 140; // The HUD shortens the lift without changing the rider.
+    start(true);
+    CHECK(g.encounters.lift_scale > 0 && g.encounters.lift_scale < 1);
     setup();
     g.day.visits[DAVE] = -1;
     start(false);

@@ -14,58 +14,61 @@ static void text(Ui *ui, const char *s, float x, float y, float width, float siz
     DrawTextEx(f, s, (Vector2){x-m.x/2, y-m.y/2}, size, size*.02f, ink);
 }
 
-static bool status_pill(Ui *ui, UiImage icon, float x)
+static bool status_pill(Ui *ui, UiImage icon, float x, float y)
 {
-    Rectangle box = {x,32,144,56};
-    bool hot = ui_hover(ui,(Rectangle){x+28,29,88,62}) ||
-               ui_hover_circle(ui,(Vector2){x+28,60},31) ||
-               ui_hover_circle(ui,(Vector2){x+116,60},31);
+    Rectangle box = {x,y-28,144,56};
+    bool hot = ui_hover(ui,(Rectangle){x+28,y-31,88,62}) ||
+               ui_hover_circle(ui,(Vector2){x+28,y},31) ||
+               ui_hover_circle(ui,(Vector2){x+116,y},31);
     if (!ui->draw) return hot;
     bool level = icon == UI_XP && ui->game->panel != DESTINATION_PANEL;
     DrawRectangleRounded(box,1,16,level ? UI_SEA : UI_BARK);
     DrawRectangleRoundedLinesEx(box,1,16,3,level ? (hot ? WHITE : UI_AQUA) : UI_HONEY);
     // The jar has one transparent column and row on the right and bottom.
     float size = icon == UI_JELLY ? 62.53f : 62;
-    ui_image(ui,ui->art->ui[icon],(Rectangle){x-3,29,size,size},WHITE,true);
+    ui_image(ui,ui->art->ui[icon],(Rectangle){x-3,y-31,size,size},WHITE,true);
     return hot;
 }
 
 void ui_balance(Ui *ui, UiImage icon, int value, float x)
 {
-    if (status_pill(ui,icon,x)) ui->act = (Action){ACT_BLOCK,0};
+    float y = view_bounds().y+60;
+    if (status_pill(ui,icon,x,y)) ui->act = (Action){ACT_BLOCK,0};
     if (!ui->draw) return;
     char n[32];
     snprintf(n, sizeof n, "%d", value);
     Font f = ui->art->title;
-    ui_text(ui, f, n, (Vector2){x+101,60}, ui_fit(f,n,34,72), UI_CREAM);
+    ui_text(ui, f, n, (Vector2){x+101,y}, ui_fit(f,n,34,72), UI_CREAM);
 }
 
 static void level_badge(Ui *ui)
 {
     bool daily = daily_available(&ui->game->day,ui->game->local_date);
-    Vector2 dot = {716,28};
-    bool hover = status_pill(ui,UI_XP,576) || (daily && ui_hover_circle(ui,dot,15));
+    bool stamps = passport_state(&ui->game->day,passport_next(&ui->game->day)) == STAMP_READY;
+    float y = view_bounds().y+60;
+    Vector2 dot = {716,y-32};
+    bool hover = status_pill(ui,UI_XP,576,y) || ((daily || stamps) && ui_hover_circle(ui,dot,15));
     if (hover) ui->act = (Action){ACT_LEVEL,0};
     if (!ui->draw) return;
 
     int xp = ui->game->day.kitchen.xp;
     TownLevel level = town_level(xp);
     Font f = ui->art->title;
-    ui_text(ui,f,TextFormat("Lv %d",level.number),(Vector2){604,76},23,UI_HONEY);
+    ui_text(ui,f,TextFormat("Lv %d",level.number),(Vector2){604,y+16},23,UI_HONEY);
     const char *total = TextFormat("%d",xp);
-    ui_text(ui,f,total,(Vector2){677,52},ui_fit(f,total,32,72),UI_CREAM);
-    Rectangle bar = {642,71,70,7};
+    ui_text(ui,f,total,(Vector2){677,y-8},ui_fit(f,total,32,72),UI_CREAM);
+    Rectangle bar = {642,y+11,70,7};
     DrawRectangleRounded(bar,1,8,ColorAlpha(WHITE,.28f));
     bar.width *= level.progress;
     if (bar.width > 0) DrawRectangleRounded(bar,1,8,UI_AQUA);
-    if (daily) {
+    if (daily || stamps) {
         DrawCircleV(dot,15,UI_INK);
         DrawCircleV(dot,13,UI_HONEY);
         DrawCircleV(dot,10,RED);
         ui_text(ui,f,"!",dot,20,UI_CREAM);
     }
-    if (hover) ui_text(ui,f,daily ? "Town progress  /  Daily bonus!" : "Town progress",
-                       (Vector2){648,110},24,UI_CREAM);
+    if (hover) ui_text(ui,f,stamps ? "Town progress  /  Stamp ready!" : daily ? "Town progress  /  Daily bonus!" : "Town progress",
+                       (Vector2){648,y+50},24,UI_CREAM);
 }
 
 static void locator(Ui *ui)
@@ -84,16 +87,17 @@ static void locator(Ui *ui)
 void story_hud(Ui *ui)
 {
     const Game *g = ui->game;
+    Rectangle view = view_bounds();
     locator(ui);
     wish_markers(ui);
     if (ui->draw && g->gary.searching && !g->level_ticks && g->message_time <= 0 &&
         g->panel == NO_PANEL && g->drag_food < 0 && !g->activity_open) {
-        Rectangle box = {390,108,500,58};
+        Rectangle box = {390,view.y+108,500,58};
         DrawRectangleRounded(box,1,10,UI_SEA);
         DrawRectangleRoundedLinesEx(box,1,10,3,UI_AQUA);
-        ui_image(ui,ui->art->gary_portrait,(Rectangle){404,113,48,48},WHITE,false);
+        ui_image(ui,ui->art->gary_portrait,(Rectangle){404,box.y+5,48,48},WHITE,false);
         ui_text(ui,ui->art->title,"Where's Gary? Look near the Pineapple!",
-                (Vector2){660,136},23,UI_HONEY);
+                (Vector2){660,box.y+28},23,UI_HONEY);
     }
     Rectangle pickups[PICKUP_CAPACITY];
     int count = g->drag_food < 0 ? pickup_targets(ui,pickups) : 0;
@@ -101,12 +105,12 @@ void story_hud(Ui *ui)
     level_badge(ui);
     ui_balance(ui,UI_JELLY,g->day.jelly,748);
     task_tracker(ui);
-    ui_bar_button(ui,UI_PLANK,(Rectangle){408,617,104,64},g->fast ? "20x" : "1x",
+    ui_bar_button(ui,UI_PLANK,(Rectangle){view.x+408,617-view.y,104,64},g->fast ? "20x" : "1x",
                   (Action){ACT_SPEED,0},true);
     meal_tray(ui);
-    ui_icon_button(ui,UI_MOVE,GLYPH_NONE,(Vector2){925,635},96,"Move",(Action){ACT_MOVE,-1},true);
-    ui_icon_button(ui,UI_INVENTORY,GLYPH_NONE,(Vector2){1044,635},102,"Pantry",(Action){ACT_PANTRY,0},true);
-    ui_icon_button(ui,UI_BUILD,GLYPH_NONE,(Vector2){1180,624},126,"Build",(Action){ACT_BUILD,0},true);
+    ui_icon_button(ui,UI_MOVE,GLYPH_NONE,(Vector2){925-view.x,635-view.y},96,"Move",(Action){ACT_MOVE,-1},true);
+    ui_icon_button(ui,UI_INVENTORY,GLYPH_NONE,(Vector2){1044-view.x,635-view.y},102,"Pantry",(Action){ACT_PANTRY,0},true);
+    ui_icon_button(ui,UI_BUILD,GLYPH_NONE,(Vector2){1180-view.x,624-view.y},126,"Build",(Action){ACT_BUILD,0},true);
     activity_hud_avoiding(ui,pickups,count);
 }
 
@@ -142,11 +146,6 @@ void pantry_panel(Ui *ui)
     bool selling = unlocked && ui->game->selling;
     bool any = false;
     bool parts_hover = false;
-    static const Kind buildings[STATION_COUNT] = {
-        [FARM] = SEED_SHOP, [GRILL] = KRUSTY_KRAB, [OVEN] = BAKERY, [HOME_KITCHEN] = PINEAPPLE,
-        [FRUIT] = MARKET, [JUICER] = JUICE_BAR, [CHUM_MILL] = CHUMINATOR, [CHUM_GRILL] = CHUM_BUCKET,
-        [SHAKE_BAR] = KELPSHAKE
-    };
     int items[PANTRY_ITEMS], count = pantry_items(d,items);
     bool paged = count > PANTRY_CAPACITY;
     int page = paged ? ui->game->pantry_page : 0;
@@ -164,7 +163,7 @@ void pantry_panel(Ui *ui)
     int capacity = paged ? PRODUCTS_PER_PAGE : count;
     for (int index = 0; index < capacity && first+index < count; ++index) {
         int i = items[first+index];
-        bool jar = i == PANTRY_JAR, parts = i == PANTRY_PARTS;
+        bool jar = i == PANTRY_JAR, parts = i == PANTRY_PARTS, wood = i == PANTRY_WOOD;
         Rectangle box = {(wide ? 75 : 151) + pitch*(index%columns), 172+step*(index/columns), pitch-16,step-16};
         float cx = box.x+box.width/2;
         bool eligible = selling && i < FOOD_COUNT && sale_quote(d,i,1) > 0;
@@ -172,21 +171,22 @@ void pantry_panel(Ui *ui)
         bool over = ui_hover(ui,box);
         if (parts) parts_hover = over;
         bool hover = over && (!selling || eligible);
-        int kind = jar ? NET_STORE : parts ? CHUM_BUCKET : i == LEMON ? LEMON_TREE :
-                   i == FOOD_LIME ? LIME_TREE : buildings[recipes[i].station];
-        if (hover) ui->act = selling ? (Action){ACT_SALE_OPEN,i} : (Action){ACT_FIND,kind};
+        int kind = wood ? -1 : jar ? NET_STORE : parts ? CHUM_BUCKET : (int)recipe_source(i);
+        if (hover) ui->act = selling ? (Action){ACT_SALE_OPEN,i} :
+                             wood ? (Action){ACT_FINDS,0} : (Action){ACT_FIND,kind};
         card(ui,box,hover);
         float coin = compact ? 23 : 30;
         if (eligible)
             ui_image(ui,ui->art->ui[UI_COINS],(Rectangle){box.x+4,box.y+27-coin/2,coin,coin},WHITE,true);
-        Texture2D icon = jar ? ui->art->ui[UI_JELLY] : parts ? ui->art->ui[UI_OPTIONS] : ui->art->food[i];
+        Texture2D icon = wood ? ui->art->ui[UI_DRIFTWOOD] : jar ? ui->art->ui[UI_JELLY] :
+                         parts ? ui->art->ui[UI_OPTIONS] : ui->art->food[i];
         float height = rows >= 4 ? 44 : rows == 3 ? 72 : 112;
         float left = eligible ? coin+6 : 10, badge_width = compact ? 70 : 88;
         ui_image(ui,icon,(Rectangle){box.x+left,box.y+5,box.width-left-badge_width-6,height},WHITE,true);
-        int have = jar ? d->jelly : parts ? d->robot_parts : d->kitchen.stock[i];
-        int limit = jar ? 0 : parts ? PARTS_LIMIT : day_stock_limit(d,i);
-        bool full = parts ? have >= limit : !jar && !day_batch_fits(d,i);
-        const char *amount = jar ? TextFormat("%d",have) : TextFormat("%d/%d",have,limit);
+        int have = wood ? d->finds.driftwood : jar ? d->jelly : parts ? d->robot_parts : d->kitchen.stock[i];
+        int limit = jar || wood ? 0 : parts ? PARTS_LIMIT : day_stock_limit(d,i);
+        bool full = parts ? have >= limit : i < FOOD_COUNT && !day_batch_fits(d,i);
+        const char *amount = !limit ? TextFormat("%d",have) : TextFormat("%d/%d",have,limit);
         float x = box.x+box.width-5-badge_width/2, y = box.y+5+height/2;
         Rectangle badge = {x-badge_width/2,y-(full ? 22 : 16),badge_width,full ? 44 : 32};
         if (ui->draw) DrawRectangleRounded(badge,.5f,8,full ? (Color){161,52,33,255} : UI_SEA);
@@ -195,8 +195,9 @@ void pantry_panel(Ui *ui)
             int space = limit-have;
             text(ui,space > 0 ? TextFormat("%d free",space) : "Full",x,y+11,badge_width-8,19,UI_CREAM);
         }
-        const char *label = jar ? "Jelly" : parts ? "Robot parts" : recipes[i].name;
-        if (hover) label = selling ? TextFormat("Sell %s",label) : TextFormat("Find %s",catalog[kind].name);
+        const char *label = wood ? "Driftwood" : jar ? "Jelly" : parts ? "Robot parts" : recipes[i].name;
+        if (hover) label = wood ? "Town finds" : selling ? TextFormat("Sell %s",label) :
+                           TextFormat("Find %s",catalog[kind].name);
         text(ui,label,cx,box.y+(rows >= 4 ? 63 : rows == 3 ? 94 : 140),box.width-18,
              rows >= 4 ? 23 : rows == 3 ? 26 : 30,UI_BARK);
         if (ui->draw && selling && !eligible)

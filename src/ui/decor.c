@@ -8,16 +8,17 @@ void sky_clock(Ui *ui)
 {
     int t = ui->game->sky_ticks;
     bool night = t >= DAYLIGHT_TICKS;
-    Rectangle box = {920,32,81,56};
-    bool hot = ui_hover(ui,(Rectangle){948,29,25,62}) ||
-               ui_hover_circle(ui,(Vector2){948,60},31) ||
-               ui_hover_circle(ui,(Vector2){973,60},31);
+    Rectangle view = view_bounds();
+    Rectangle box = {920-view.x,view.y+32,81,56};
+    bool hot = ui_hover(ui,(Rectangle){box.x+28,box.y-3,25,62}) ||
+               ui_hover_circle(ui,(Vector2){box.x+28,box.y+28},31) ||
+               ui_hover_circle(ui,(Vector2){box.x+53,box.y+28},31);
     if (hot) ui->act = (Action){ACT_SKY,0};
     if (!ui->draw) return;
     Color color = night ? UI_AQUA : UI_HONEY;
     DrawRectangleRounded(box,1,12,UI_SEA);
     DrawRectangleRoundedLinesEx(box,1,12,3,hot ? WHITE : color);
-    Vector2 center = {box.x+box.width/2,49};
+    Vector2 center = {box.x+box.width/2,box.y+17};
     if (night) {
         DrawCircleV(center,13,UI_CREAM);
         DrawCircleV((Vector2){center.x+6,center.y-5},12,UI_SEA);
@@ -32,8 +33,8 @@ void sky_clock(Ui *ui)
         }
     }
     int sec = ((night ? SKY_TICKS : DAYLIGHT_TICKS)-t+SIM_HZ-1)/SIM_HZ;
-    ui_text(ui,ui->art->title,TextFormat("%d:%02d",sec/60,sec%60),(Vector2){center.x,74},22,UI_CREAM);
-    if (hot) ui_text(ui,ui->art->title,night ? "Until sunrise" : "Until sunset",(Vector2){center.x,110},23,UI_CREAM);
+    ui_text(ui,ui->art->title,TextFormat("%d:%02d",sec/60,sec%60),(Vector2){center.x,box.y+42},22,UI_CREAM);
+    if (hot) ui_text(ui,ui->art->title,night ? "Until sunrise" : "Until sunset",(Vector2){center.x,box.y+78},23,UI_CREAM);
 }
 
 static void lighting_controls(Ui *ui, int kind)
@@ -124,11 +125,19 @@ static void keepsake(Ui *ui, int kind)
     if (poster)
         ui_bar_button(ui,UI_GREEN,(Rectangle){658,378,283,66},g->poster_flipped ? "Turn back" : "Turn upside down",
                       (Action){ACT_POSTER_FLIP,0},true);
-    ui_bar_button(ui,UI_BLUE,(Rectangle){658,454,283,66},"Move",(Action){ACT_MOVE,g->decor_index},true);
+    if (kind == ROCKET && g->mode == STORY)
+        ui_bar_button(ui,UI_GREEN,(Rectangle){658,378,283,66},
+                      day_present(&g->day,PATRICK) ? "Trip to Mars" : "Needs Patrick",
+                      (Action){ACT_OUTING_PANEL,0},day_present(&g->day,PATRICK));
+    int lot = decor_lot(kind);
+    bool store = can_store_decor(g,lot);
+    ui_bar_button(ui,UI_BLUE,(Rectangle){628,454,174,66},"Move",(Action){ACT_MOVE,g->decor_index},true);
+    ui_bar_button(ui,UI_PLANK,(Rectangle){808,454,164,66},store ? "Put away" : "In use",
+                  (Action){ACT_STORE_DECOR,lot},store);
     if (catalog_rotatable(kind)) {
         ui_bar_button(ui,UI_BLUE,(Rectangle){628,530,171,66},"Turn left",(Action){ACT_TURN_BACK,0},true);
         ui_bar_button(ui,UI_BLUE,(Rectangle){801,530,171,66},"Turn right",(Action){ACT_FLIP,0},true);
-    } else ui_bar_button(ui,UI_BLUE,(Rectangle){658,530,283,66},"Flip (F)",(Action){ACT_FLIP,0},true);
+    } else ui_bar_button(ui,UI_BLUE,(Rectangle){628,530,344,66},"Flip (F)",(Action){ACT_FLIP,0},true);
 }
 
 void decor_panel(Ui *ui)

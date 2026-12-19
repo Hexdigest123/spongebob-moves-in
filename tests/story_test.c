@@ -81,11 +81,6 @@ static void build_through_bakery(void)
 static void check_parcels(void)
 {
     FirstDay *d = &game.day;
-    act(ACT_LAND,0);
-    act(ACT_PARCEL,1);
-    act(ACT_EXPAND,1);
-    CHECK(!day_expansions(d) && d->kitchen.coins == 110 && d->kitchen.xp == 10);
-    act(ACT_CLOSE,0);
     build_through_bakery();
     int coins = d->kitchen.coins, xp = d->kitchen.xp;
     act(ACT_LAND,0);
@@ -261,6 +256,49 @@ static Action find_control(ActionType type, int value)
         }
     fprintf(stderr,"No enabled control for action %d, value %d\n",type,value);
     exit(EXIT_FAILURE);
+}
+
+static void check_land_journal(void)
+{
+    game_init(&game);
+    game.mode = STORY;
+    FirstDay *d = &game.day;
+    day_init(d);
+    game.city = city_import(d,1234);
+    CHECK(city_attach(game.city,d));
+    CHECK(day_town(d,&game.town));
+    act(ACT_GUIDE,0);
+    act(ACT_QUEST_PAGE,2); // Sandy's land goal is available from the start.
+    editor_action(&game,find_control(ACT_LAND,0));
+    CHECK(game.panel == LAND_PANEL);
+    act(ACT_PARCEL,1);
+    editor_action(&game,find_control(ACT_EXPAND,-1));
+    CHECK(game.panel == NO_PANEL && day_expansions(d) == 1 && d->kitchen.coins == 100 && d->kitchen.xp == 25);
+    act(ACT_GUIDE,0);
+    editor_action(&game,find_control(ACT_LOT,PINEAPPLE_LOT));
+    CHECK(game.tool == PLACE && game.preview.kind == PINEAPPLE);
+    act(ACT_CLOSE,0);
+
+    CHECK(day_build(d,&game.town,(Object){PINEAPPLE,11,22}));
+    build_through_bakery();
+    d->kitchen.coins = 100000;
+    for (int y = -1; y >= -12; --y) {
+        CityQuote quote;
+        CHECK(city_quote(game.city,(Cell){1,y},&quote) && city_purchase(game.city,quote));
+    }
+    CHECK(day_expansions(d) == 13 && day_price(d) > 0);
+    d->kitchen.xp = passport_xp(PASSPORT_FIRST);
+    act(ACT_LEVEL,0);
+    act(ACT_PASSPORT,0);
+    editor_action(&game,find_control(ACT_GUIDE,0));
+    CHECK(game.panel == TASK_PANEL);
+    editor_action(&game,find_control(ACT_FIND_SCENERY,0));
+    CHECK(game.locate_scenery && game.panel == NO_PANEL);
+    act(ACT_GUIDE,0);
+    editor_action(&game,find_control(ACT_LAND,0));
+    CHECK(game.panel == LAND_PANEL);
+    city_free(game.city);
+    game.city = NULL;
 }
 
 static void check_clearing(void)
@@ -524,6 +562,8 @@ static void check_celebrations(void)
     FirstDay *d = &game.day;
     day_init(d);
     d->lots[BAKERY_LOT] = (Cell){10,10};
+    d->neptune_joined = 1;
+    d->gene_joined = 1;
     for (int i = 0; i < RESIDENT_COUNT; ++i) {
         int lot = day_home_lot(i);
         if (lot >= 0) d->lots[lot] = (Cell){12+i%4*4,12+i/4*4};
@@ -592,6 +632,59 @@ static void check_daily_card(void)
     CHECK(game.panel == NO_PANEL);
 }
 
+static ActionType hud_at(float x, float y)
+{
+    game.pointer = (Vector2){x,y};
+    return menus(&game,&art,false).type;
+}
+
+static void check_adaptive_hud(void)
+{
+    game_init(&game);
+    game.mode = STORY;
+    day_init(&game.day);
+    CHECK(day_town(&game.day,&game.town));
+    game.day.wishes[DAVE].served = 1;
+    game.local_date = 20261231;
+    Vector2 burger = meal_center(&game,BURGER);
+    int grill = job_slot(GRILL,0);
+    game.day.kitchen.jobs[grill] = (Job){PATTY,0};
+    Ui ui = {.game=&game,.art=&art,.live=true};
+    Rectangle targets[PICKUP_CAPACITY];
+    for (int wide = 0; wide <= 1; ++wide) {
+        viewport_fit(wide ? 2560 : 1280,wide ? 720 : 960);
+        float side = wide ? 640 : 0, end = wide ? 0 : 120;
+        CHECK(hud_at(432,60-end) == ACT_BLOCK && hud_at(776,60-end) == ACT_BLOCK);
+        CHECK(hud_at(604,60-end) == ACT_LEVEL && hud_at(716,28-end) == ACT_LEVEL);
+        CHECK(hud_at(960+side,60-end) == ACT_SKY);
+        CHECK(hud_at(180-side,640+end) == ACT_GUIDE);
+        CHECK(hud_at(460-side,648+end) == ACT_SPEED);
+        CHECK(hud_at(809+side,635+end) == ACT_FINDS);
+        CHECK(hud_at(925+side,635+end) == ACT_MOVE);
+        CHECK(hud_at(1044+side,635+end) == ACT_PANTRY);
+        CHECK(hud_at(1180+side,624+end) == ACT_BUILD);
+        CHECK(hud_at(1044,635) != ACT_PANTRY);
+        Vector2 row = meal_center(&game,BURGER);
+        CHECK(row.x == burger.x-side && row.y == burger.y && CheckCollisionPointRec(row,tray_box()));
+        CHECK(hud_at(row.x,row.y) == ACT_MEAL);
+        game.panel = FINDS_PANEL;
+        CHECK(hud_at(1050,128) == ACT_CLOSE); // Modal stays centered.
+        game.panel = NO_PANEL;
+
+        // The grill bubble follows its roof into the extra map area, even
+        // if the base is just below the bottom edge.
+        game.camera = (TownCamera){project(13,16),ZOOM_HOME};
+        if (wide) game.camera.center.x += 960;
+        else game.camera.center.y -= 500;
+        CHECK(pickup_targets(&ui,targets) == 1);
+        Rectangle b = targets[0];
+        CHECK(wide ? b.x+b.width < 0 : b.y > 566);
+        CHECK(hud_at(b.x+b.width/2,b.y+b.height/2) == ACT_COLLECT);
+        viewport_fit(VIEW_W,VIEW_H);
+        CHECK(!pickup_targets(&ui,targets));
+    }
+}
+
 int main(void)
 {
     check_placement();
@@ -600,8 +693,10 @@ int main(void)
     check_stations();
     check_serving();
     check_clearing();
+    check_land_journal();
     check_growth();
     check_celebrations();
     check_daily_card();
+    check_adaptive_hud();
     return EXIT_SUCCESS;
 }

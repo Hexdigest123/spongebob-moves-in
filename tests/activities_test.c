@@ -32,13 +32,14 @@ static bool matches(Vector2 p, ActionType type, int who)
 
 static Vector2 target(ActionType type, int who)
 {
+    Rectangle view = view_bounds();
     Vector2 sum = {0};
     int n = 0;
-    for (int y = 8; y < VIEW_H; y += 16) {
-        for (int x = 8; x < VIEW_W; x += 16) {
+    for (float y = view.y+8; y < view.y+view.height; y += 16) {
+        for (float x = view.x+8; x < view.x+view.width; x += 16) {
             Vector2 p = {x,y};
             if (!matches(p,type,who)) continue;
-            CHECK(y > 110 && y < 560 && !CheckCollisionPointRec(p,tray_box()));
+            CHECK(y > view.y+110 && y < 560-view.y && !CheckCollisionPointRec(p,tray_box()));
             sum.x += x;
             sum.y += y;
             ++n;
@@ -333,8 +334,19 @@ static void cooldowns(void)
     CHECK(work_button(SANDY).type == ACT_SPAR_START);
     game.fast = true;
     CHECK(!strcmp(ui_countdown(118*SIM_HZ+1),"1:59"));
-    CHECK(!strcmp(ui_countdown(MOVIE_TICKS-1),"2:00:00"));
-    CHECK(!strcmp(ui_countdown(DRUM_TICKS-61*SIM_HZ),"3:58:59"));
+    CHECK(!strcmp(ui_countdown(MOVIE_TICKS-1),"45:00"));
+    CHECK(!strcmp(ui_countdown(DRUM_TICKS-61*SIM_HZ),"58:59"));
+    CHECK(!strcmp(ui_countdown(MUSEUM_TICKS),"1:30:00"));
+    CHECK(!strcmp(ui_countdown(ui_job_eta(&game,MOVIE_TICKS)),"2:15"));
+    CHECK(!strcmp(ui_countdown(ui_job_eta(&game,MARS_TICKS)),"1:30"));
+    CHECK(!strcmp(ui_countdown(ui_job_eta(&game,LAB_TICKS)),"0:45"));
+    CHECK(!strcmp(ui_countdown(ui_job_eta(&game,ALLOWANCE_TICKS)),"3:00"));
+    CHECK(!strcmp(ui_countdown(ui_job_eta(&game,GRILL_CONTEST_TICKS)),"3:00"));
+    CHECK(!strcmp(ui_countdown(ui_job_eta(&game,GYM_TICKS)),"3:00"));
+    CHECK(!strcmp(ui_countdown(ui_job_eta(&game,STASH_TICKS)),"1:30"));
+    CHECK(ui_job_eta(&game,ACTIVITY_COOLDOWN_TICKS) == 6*SIM_HZ);
+    CHECK(ui_job_eta(&game,20*SIM_HZ+1) == SIM_HZ+1);
+    CHECK(ui_job_eta(&game,0) == 0 && ui_job_eta(&game,1) == 1);
     CHECK(!strcmp(ui_countdown(1),"0:01"));
     for (int fields = 0; fields <= 1; ++fields) {
         d->trips[0] = (FishingTrip){.members = 1 << SPONGEBOB, .fields = fields};
@@ -430,6 +442,30 @@ static Action menu_at(float x, float y)
 {
     game.pointer = (Vector2){x,y};
     return menus(&game,&art,false);
+}
+
+static void extended_view(void)
+{
+    reset();
+    viewport_fit(2560,720);
+    game.walkers[SPONGEBOB].position = screen_grid(game.camera,(Vector2){-414,400});
+    Rectangle wish = wish_box(&game,SPONGEBOB);
+    Action cloud = menu_at(wish.x+43,wish.y+30);
+    CHECK(cloud.type == ACT_RESIDENT && cloud.value == SPONGEBOB);
+    editor_action(&game,cloud);
+    CHECK(game.activity_open && target(ACT_FISH_PANEL,SPONGEBOB).x < 0);
+    game.activity_open = false;
+    game.day.moments = 1 << SPONGEBOB;
+    CHECK(target(ACT_MOMENT_CLAIM,SPONGEBOB).x < 0);
+    game.walkers[SPONGEBOB].position = screen_grid(game.camera,(Vector2){1730,400});
+    CHECK(target(ACT_MOMENT_CLAIM,SPONGEBOB).x > VIEW_W);
+
+    viewport_fit(1280,960);
+    game.walkers[SPONGEBOB].position = screen_grid(game.camera,(Vector2){1110,85});
+    CHECK(target(ACT_MOMENT_CLAIM,SPONGEBOB).y < 110);
+    game.walkers[SPONGEBOB].position = screen_grid(game.camera,(Vector2){1110,808});
+    CHECK(target(ACT_MOMENT_CLAIM,SPONGEBOB).y > 560);
+    viewport_fit(VIEW_W,VIEW_H);
 }
 
 static void ticki_sign(void)
@@ -593,6 +629,7 @@ static void pinned_selection(void)
 
 int main(void)
 {
+    extended_view();
     pinned_selection();
     choices();
     rewards();

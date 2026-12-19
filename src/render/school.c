@@ -177,8 +177,9 @@ static void cone(Campus c, float a, float b)
 void draw_course(const Game *g, Object o, int size, int flipped, bool preview)
 {
     Campus c = campus(g,o,size,flipped);
-    if (c.center.x < -190*c.zoom || c.center.x > VIEW_W+190*c.zoom ||
-        c.center.y < -100*c.zoom || c.center.y > VIEW_H+100*c.zoom) return;
+    Rectangle view = view_bounds();
+    if (c.center.x < view.x-190*c.zoom || c.center.x > view.x+view.width+190*c.zoom ||
+        c.center.y < view.y-100*c.zoom || c.center.y > view.y+view.height+100*c.zoom) return;
     // Narrow concrete apron and a tiled path from the actual door.
     paving(c,-129,-81,116,137,(Color){164,127,81,255});
     paving(c,-129,-81,112,133,(Color){233,202,145,255});

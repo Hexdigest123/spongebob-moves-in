@@ -88,16 +88,19 @@ void ui_turn_buttons(Ui *ui, float y, int facing)
     ui_key_chip(ui,TextFormat("%d°",facing*90),(Vector2){640,y},42);
 }
 
-void ui_placed_image(const Ui *ui, int index, Rectangle dest, Color tint)
+void ui_facing_image(const Ui *ui, int kind, int facing, Rectangle dest, Color tint)
 {
-    const Town *town = &ui->game->town;
-    if (index < 0 || index >= town->count) return;
-    int kind = town->objects[index].kind;
-    int facing = town->flipped[index];
     bool reverse = facing == 1 && ui->art->reverse[kind].id;
     Texture2D tex = facing >= 2 ? ui->art->rear[kind] :
                     reverse ? ui->art->reverse[kind] : ui->art->objects[kind];
     fitted_image(ui,tex,dest,tint,true,(facing & 1) && !reverse);
+}
+
+void ui_placed_image(const Ui *ui, int index, Rectangle dest, Color tint)
+{
+    const Town *town = &ui->game->town;
+    if (index < 0 || index >= town->count) return;
+    ui_facing_image(ui,town->objects[index].kind,town->flipped[index],dest,tint);
 }
 
 void ui_nine(const Ui *ui, Texture2D tex, Rectangle d, float border, float scale, Color tint)
@@ -232,7 +235,7 @@ void ui_plank(const Ui *ui, Rectangle r)
 void ui_dim(const Ui *ui)
 {
     if (ui->draw)
-        DrawRectangle(0, 0, VIEW_W, VIEW_H, (Color){4, 22, 40, 150});
+        DrawRectangleRec(view_bounds(), (Color){4, 22, 40, 150});
 }
 
 bool ui_hover(const Ui *ui, Rectangle r)
@@ -340,7 +343,8 @@ bool ui_bar_button(Ui *ui, UiImage image, Rectangle r, const char *label, Action
     if (!label)
         return hover;
     Font f = ui_font(&ui->art->title);
-    float ts = ui_fit(f, label, fminf(36.0f, d.height * 0.56f), d.width - 36);
+    // Compact Find / Move pairs need a proportionate inset on the short bars.
+    float ts = ui_fit(f, label, fminf(36.0f, d.height * 0.56f), d.width - fminf(36,d.width*.25f));
     ui_text(ui, f, label, (Vector2){d.x + d.width / 2, d.y + d.height * 0.47f}, ts,
             enabled ? UI_CREAM : (Color){220, 210, 190, 230});
     return hover;

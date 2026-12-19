@@ -2,21 +2,80 @@ SpongeBob: My Bikini Bottom
 
 Choose a free town, name it, then click Create. Follow the journal to place
 the pineapple and start cooking. Your town saves automatically.
+If saving fails, check disk space and folder access. Use Save and quit or
+Save and switch to retry. Go back keeps the town open and resumes autosave.
+Quit without saving asks for confirmation before discarding unsaved progress.
 
 Click a producer on the map to start a job. Click finished bubbles to collect.
+Press L or choose Build > Land to buy neighboring parcels from day one.
+Drag to pan and click a + to review the price. Esc cancels the selection.
+The first parcel gives back 10 coins and pays 25 XP. Later plots cost up
+to 50,000 coins each. Home returns to your original neighborhood.
+After the Pineapple opens, use R to pave. Drag left to paint and right to
+erase. Ctrl+Z undoes a stroke, even across the original town boundary.
+Click a plant or rock to clear it. After your first clear, press C to
+drag over several pieces and review the total before paying.
+In Land, select an owned parcel and press R or C to edit it directly.
+L switches back to the land map from either tool.
+Click the XP star > Town Passport to preview 25 goals across levels 11-35.
+Pick a card for directions. Use Stamp it! to collect jelly once per goal.
+Drink stamps check your Pantry and leave the drink there for a wish.
 Drag meals from the Wishes tray onto a resident or their wish cloud.
 Use Shift-click to fill free slots or collect every ready job at a station.
+Once Patrick and Squidward move in, Q > Requests pairs two stocked wishes.
+Accept, drag both meals to the Q-marked clouds, then press Q to claim the bonus.
+Learn Croutons from Mr. Krabs to unlock the level 8 bread and level 9 fries.
+Bakery: 1 Sponge Cake Square Bake + 4 market bananas. Grill: 5 potatoes + 3 kelp.
+At level 8 with the Bakery open and your first clear done, click scenery and
+choose Exploding cake. Preview the 5x5 area for free. Spend 25 jelly to clear
+all highlighted pieces instantly. Back cancels. Cake clears give no rewards.
+Open the Fry Cook Museum after Mrs. Puff moves in. Send Judy and collect on her return.
+At level 5 with an open Bakery, choose Build > Places > Anchor House to welcome
+Pearl. Her first wish is a Krabby Patty. Click Pearl > Anchor House to find her home.
+Click Pearl or Mr. Krabs > Weekly allowance, or Krusty Krab > Allowance.
+Enter advances the conversation. Start talks when both are free. After one
+hour together (3 min at 20x), collect 140 coins and 30 XP at the restaurant.
+At level 5 with the Bakery open, choose Build > Places > Reef Cinema.
+Click the theater > Welcome Gene, then drag Toast to his first wish.
+Click Gene or the cinema > Brainstorm puns > Start writing. Collect his review
+after one hour (3 min at 20x). Dave and the movie-night pair can visit together.
+Choose Movie or Mars from SpongeBob or Patrick. A Mars trip takes 30 minutes.
+The rocket smokes silently while both friends are aboard.
+At level 18 with the Bakery open, choose Build > Services > Jail for Man Ray.
+Open the Jail for Visiting hours: serve him a meal and collect a Visit cronies
+reward, in either order. Click Man Ray > Find Jail to locate the building.
+Click Man Ray to hear a reaction. He also speaks after eating or drinking,
+when he enters the Jail to visit his cronies and when you collect the reward.
+Adjust his voice with the Effects slider.
+After collecting a Krabby Patty, choose Welcome Neptune at the Museum.
+Start a Grill contest there or at the Krusty Krab. Click its timer to watch both chefs.
+Regular cooking continues. Leave room for 3 Krabby Patties before claiming the prize.
+At level 23, Build > Places opens the Ice Cream Shop. Add freezers for 25 jelly.
+Get bananas at Barg'N-Mart. Blend one of each scoop for a Salty Banana.
+Click Patrick > Secret ice cream to search his rock. Claim the scoop at the rock.
+Level 13 teaches Flower. At level 27 open Build > Gifts for the Flower Shop.
+Place free pots, plant and harvest Flowers, then arrange five into a bouquet.
+At level 30 with a pot and Judy or Mrs. Puff, mix perfume at the Perfume Shop.
+Use Find on the Gifts tray. Drag the gift onto the pink heart. Wishes returns to meals.
+Choose Put away on a decoration. Build > Decor > Storage places it again for free.
+Esc cancels placement and keeps its original facing in storage. Lights refund coins.
 
 B          Build
 F          Turn right or flip. Shift+F turns left.
 Enter      Confirm placement
 Q          Task journal
 I          Pantry
+T          Town finds after Dave's first meal
+L          Land
+R          Asphalt
+C          Select scenery to clear
 G          Grid
 Home       Recenter
 Space      Switch production between 1x and 20x
 V          Films
+F11        Toggle fullscreen on this monitor, including during films
 M          Mute
 Esc        Back, cancel or open the pause menu
 
-Open Help from the pause menu for more controls.
+Use Settings on the town selector or pause menu for fullscreen and sound.
+Resize the window to show more of the map. Help lists more controls.

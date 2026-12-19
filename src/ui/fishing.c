@@ -42,14 +42,17 @@ static void leader_card(Ui *ui, int who, float x)
     if (index >= 0) {
         const FishingTrip *trip = &g->day.trips[index];
         status = TextFormat("%s   %s",trip->fields ? "Fields" : together(trip) ? "Together" : "Solo",
-                            trip->ticks ? ui_countdown(trip->ticks) : "Ready!");
+                            trip->ticks ? ui_countdown(ui_job_eta(g,trip->ticks)) : "Ready!");
     } else if (who == SPONGEBOB && day_sparring(&g->day)) status = "Sparring with Sandy";
     else if (tiki_busy(&g->day,who)) status = "At Ticki Tacka Town";
     else if (lagoon_busy(&g->day,who)) status = "At Goo Lagoon";
     else if (who == SPONGEBOB && g->day.leash.ticks) status = "Out on a walk";
     else if (who == PATRICK && g->day.builder) status = "Building";
+    else if (outing_busy(&g->day,who)) status = outing_defs[g->day.outing.kind].name;
+    else if (contest_member(&g->day,who)) status = "Grill contest";
     else if (day_working(&g->day,who)) status = work_name(who);
     else if (g->meals[who].left) status = "Eating";
+    else if (g->receiving[who].left) status = "Enjoying a gift";
     else if (g->celebration_left[who]) status = "Celebrating";
     else if (!ui_activity_available(g,who)) status = "Visiting home";
     else status = selected ? "Trip leader" : "Available";
@@ -76,7 +79,7 @@ static void offer(Ui *ui, float x, bool pair, bool enabled)
     }
     ui_activity_button(ui,pair ? UI_GREEN : UI_BLUE,(Rectangle){x-159,427,318,65},label,
                        (Action){pair ? ACT_FISH_PAIR : ACT_FISH_SOLO,who},enabled,
-                       day_fish_cooldown(&ui->game->day,who,pair,false));
+                       ui_job_eta(ui->game,day_fish_cooldown(&ui->game->day,who,pair,false)));
 }
 
 static void assignment(Ui *ui, const FishingTrip *trip)
@@ -95,7 +98,7 @@ static void assignment(Ui *ui, const FishingTrip *trip)
         const char *crew = together(trip) ? "SpongeBob & Patrick" : resident_names[who];
         ui_text(ui,f,crew,(Vector2){716,350},35,UI_CREAM);
         if (trip->fields) {
-            const char *status = trip->ticks ? TextFormat("Jellyfish Fields   %s",ui_countdown(trip->ticks)) :
+            const char *status = trip->ticks ? TextFormat("Jellyfish Fields   %s",ui_countdown(ui_job_eta(g,trip->ticks))) :
                                  TextFormat("Jellyfish Fields   %d jelly   +%d XP",day_fish_yield(trip),xp);
             caption(ui,status,716,394,550,26,UI_SEA);
         } else if (trip->ticks) {
@@ -105,7 +108,7 @@ static void assignment(Ui *ui, const FishingTrip *trip)
             DrawRectangleRounded(bar,1,10,UI_SEA);
             bar.width *= 1-trip->ticks/(float)FISH_TICKS;
             if (bar.width > 0) DrawRectangleRounded(bar,1,10,UI_AQUA);
-            ui_text(ui,f,ui_countdown(trip->ticks),(Vector2){916,454},40,UI_HONEY);
+            ui_text(ui,f,ui_countdown(ui_job_eta(g,trip->ticks)),(Vector2){916,454},40,UI_HONEY);
         } else {
             const char *result = trip->caught ? "Rare catch! +2 bonus jelly" :
                                  trip->color != JELLY_PINK ? "Rare one got away! Usual catch saved." :

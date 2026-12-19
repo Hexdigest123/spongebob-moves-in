@@ -2,9 +2,16 @@
 #include "core/level.h"
 
 #include <limits.h>
+#include <stddef.h>
 
 const Payout lab_reward = {20,8,0};
 const Payout leash_reward = {25,5,0};
+
+// Tasks 213/203 and 607/608: both shares, plus the beach contest teamwork bonus.
+const OutingDef outing_defs[OUTING_COUNT] = {
+    [MOVIE_NIGHT] = {"Movie night", CINEMA_LOT, MOVIE_TICKS, {50+50+20,11+11+5,1}},
+    [MARS_TRIP] = {"Pretend trip to Mars", ROCKET_LOT, MARS_TICKS, {40+40+20,10+10+5,1}}
+};
 
 static const struct {
     const char *name;
@@ -28,12 +35,71 @@ static const struct {
     [BOT_GREEN] = {"Short-Circuit",     BOT_JOB_TICKS, {65,14,0}, WORK_OUTSIDE, false},
     [BOT_BLUE]  = {"Malfunction",       BOT_JOB_TICKS, {65,14,0}, WORK_OUTSIDE, false},
     [OFFICER_TALL]  = {"Work Hard...ly", POLICE_JOB_TICKS, {11,5,0}, WORK_INSIDE, true},
-    [OFFICER_SHORT] = {"Work Hard...ly", POLICE_JOB_TICKS, {11,5,0}, WORK_INSIDE, true}
+    [OFFICER_SHORT] = {"Work Hard...ly", POLICE_JOB_TICKS, {11,5,0}, WORK_INSIDE, true},
+    // Tasks.csv 154, adapted for two chefs. Two shares plus a team patty.
+    [NEPTUNE] = {"Grill contest", GRILL_CONTEST_TICKS, {0,14+14+5,0}, WORK_INSIDE, true},
+    // Tasks.csv 54 and 22: both shares plus the teamwork bonus.
+    [PEARL] = {"Weekly allowance", ALLOWANCE_TICKS, {65+65+10,14+14+2,0}, WORK_INSIDE, true},
+    [GENE] = {"Brainstorm puns", GENE_JOB_TICKS, {65,14,0}, WORK_INSIDE, true}, // Tasks.csv 50
+    [MAN_RAY] = {"Visit cronies", MAN_RAY_JOB_TICKS, {70,18,0}, WORK_INSIDE, true} // Tasks.csv 120
 };
 
 static bool worker(int who)
 {
     return who >= 0 && who < RESIDENT_COUNT && assignments[who].name;
+}
+
+Payout museum_reward(void)
+{
+    return (Payout){85,26,0}; // Tasks.csv 33: Bask in the Glory of Greasy Goodness
+}
+
+// The lead owns the timer, pickup and cooldown. The partner's work slot
+// is reserved only during the walk and the time inside the Krusty Krab.
+typedef struct { int lead, partner; } WorkPair;
+enum { GRILL_PAIR, ALLOWANCE_PAIR, WORK_PAIR_COUNT };
+static const WorkPair pairs[WORK_PAIR_COUNT] = {
+    [GRILL_PAIR] = {NEPTUNE,SPONGEBOB},
+    [ALLOWANCE_PAIR] = {PEARL,KRABS}
+};
+
+static const WorkPair *active_pair(const FirstDay *d, int who)
+{
+    if (!d) return NULL;
+    for (int i = 0; i < WORK_PAIR_COUNT; ++i) {
+        const WorkPair *pair = &pairs[i];
+        int phase = d->work[pair->lead].phase;
+        if (who == pair->lead && phase != WORK_IDLE) return pair;
+        if (who == pair->partner && (phase == WORK_GOING || phase == WORK_INSIDE)) return pair;
+    }
+    return NULL;
+}
+
+bool contest_member(const FirstDay *d, int who)
+{
+    return active_pair(d,who) == &pairs[GRILL_PAIR];
+}
+
+bool allowance_member(const FirstDay *d, int who)
+{
+    return active_pair(d,who) == &pairs[ALLOWANCE_PAIR];
+}
+
+bool contest_room(const FirstDay *d)
+{
+    return d && d->kitchen.stock[BURGER] <= day_stock_limit(d,BURGER)-CONTEST_PATTIES;
+}
+
+static bool pair_valid(const FirstDay *d, WorkPair pair)
+{
+    IndoorJob lead = d->work[pair.lead], partner = d->work[pair.partner];
+    if (lead.phase == WORK_IDLE || lead.phase == WORK_READY) return true;
+    if ((lead.phase != WORK_GOING && lead.phase != WORK_INSIDE) ||
+        (partner.phase != WORK_GOING && partner.phase != WORK_INSIDE)) return false;
+    if (lead.phase == WORK_INSIDE && partner.phase == WORK_INSIDE) return lead.ticks == partner.ticks;
+    int duration = work_duration(pair.lead);
+    return (lead.phase != WORK_INSIDE || lead.ticks == duration) &&
+           (partner.phase != WORK_INSIDE || partner.ticks == duration);
 }
 
 // One pickup per participant. Repeating a performance doesn't reroll
@@ -55,7 +121,7 @@ bool day_moments_valid(const FirstDay *day)
 
 bool day_moment_ready(FirstDay *day, int who, unsigned roll)
 {
-    if (tiki_busy(day,who) || lagoon_busy(day,who) ||
+    if (tiki_busy(day,who) || lagoon_busy(day,who) || outing_busy(day,who) ||
         (day && who == SPONGEBOB && day->leash.ticks > 0))
         return false;
     if (!day || !moment_actor(who) || !day_present(day,who) || (day->moments & (1<<who)))
@@ -81,6 +147,7 @@ bool day_work_unlocked(const FirstDay *day, int who)
 {
     if (!day || !worker(who)) return false;
     if (who == KRABS) return day_built(day,PINEAPPLE_LOT);
+    if (who == PEARL) return day_present(day,PEARL) && !day->pearl_line;
     if (who == LARRY) return day->larry_met == 1 && day_built(day,GYM_LOT);
     return day_present(day,who) && (who != SPONGEBOB || day_built(day,NET_LOT));
 }
@@ -114,6 +181,11 @@ Payout spar_reward(void)
 Payout movie_reward(void)
 {
     return (Payout){50,11,0};
+}
+
+Payout stash_reward(void)
+{
+    return (Payout){40,10,0}; // Task 874, plus one scoop on collection.
 }
 
 bool day_sparring(const FirstDay *day)
@@ -201,7 +273,7 @@ bool tiki_busy(const FirstDay *day, int who)
 
 bool lagoon_busy(const FirstDay *day, int who)
 {
-    return day && worker(who) && day->lagoon.visitor == who &&
+    return day && (unsigned)who < RESIDENT_COUNT && day->lagoon.visitor == who &&
            day->lagoon.phase >= LAGOON_ARRIVING && day->lagoon.phase <= LAGOON_RETURN;
 }
 
@@ -216,15 +288,21 @@ static bool other_work(const FirstDay *day, int who)
     return phase == WORK_GOING || phase == WORK_INSIDE || phase == WORK_OUTSIDE;
 }
 
+bool outing_busy(const FirstDay *day, int who)
+{
+    return day && day->outing.ticks > 0 && (who == SPONGEBOB || who == PATRICK);
+}
+
 bool day_working(const FirstDay *day, int who)
 {
-    return day && worker(who) &&
-           (lagoon_busy(day,who) || school_busy(day,who) || other_work(day,who));
+    return day && (unsigned)who < RESIDENT_COUNT &&
+           (outing_busy(day,who) || lagoon_busy(day,who) || school_busy(day,who) || other_work(day,who));
 }
 
 bool day_away(const FirstDay *day, int who)
 {
     if (!day) return false;
+    if (outing_busy(day,who) && (day->outing.inside & (1<<who))) return true;
     if (tiki_busy(day,who) || lagoon_busy(day,who)) return true;
     if (who == PLANKTON && day->lab_ticks > 0) return true;
     if (beach_busy(day,who) && day->beach.travel != BEACH_APPROACH) return true;
@@ -339,6 +417,31 @@ bool day_leash_unlocked(const FirstDay *day, int kind)
            (kind == LEASH_GARY || (kind == LEASH_JELLY && day_built(day,NET_LOT)));
 }
 
+static bool outing_valid(const FirstDay *day)
+{
+    const Outing *job = &day->outing;
+    if ((unsigned)job->kind >= OUTING_COUNT || (job->inside & ~OUTING_PAIR)) return false;
+    int duration = outing_defs[job->kind].ticks;
+    if (job->ticks < 0 || job->ticks > duration || (!job->ticks && job->inside) ||
+        (job->ticks && job->inside != OUTING_PAIR && job->ticks != duration)) return false;
+    for (int kind = MOVIE_NIGHT; kind < OUTING_COUNT; ++kind) {
+        int done = job->done[kind-1], cooldown = job->cooldown[kind-1];
+        if (done < 0 || (unsigned)cooldown > ACTIVITY_COOLDOWN_TICKS ||
+            (cooldown && (!done || job->kind == kind))) return false;
+        int lot = outing_defs[kind].lot;
+        if (job->kind == kind && !day_built(day,lot)) return false;
+        if (done && !day_built(day,lot) && !day_stored(day,lot)) return false;
+        if ((done || job->kind == kind) &&
+            (!day_present(day,SPONGEBOB) || !day_present(day,PATRICK))) return false;
+    }
+    if (job->ticks) {
+        for (int who = 0; who < RESIDENT_COUNT; ++who)
+            if (outing_busy(day,who) && (day->work[who].phase != WORK_IDLE ||
+                lagoon_busy(day,who) || school_busy(day,who) || other_work(day,who))) return false;
+    }
+    return true;
+}
+
 static bool leash_valid(const FirstDay *day)
 {
     const LeashJob *job = &day->leash;
@@ -357,7 +460,7 @@ static bool leash_valid(const FirstDay *day)
 bool work_valid(const FirstDay *day)
 {
     if (!day || !beach_valid(day) || !school_valid(day) || !tiki_valid(day) ||
-        !leash_valid(day) || !lagoon_valid(day))
+        !leash_valid(day) || !lagoon_valid(day) || !outing_valid(day))
         return false;
     if (day->lab_ticks < -1 || day->lab_ticks > LAB_TICKS ||
         day->robot_parts < 0 || day->robot_parts > PARTS_LIMIT || day->robot_parts > day->lab_done ||
@@ -378,6 +481,20 @@ bool work_valid(const FirstDay *day)
     if ((day->movie || day->movie_done) &&
         (!day_built(day,CINEMA_LOT) || !day_present(day,DAVE))) return false;
     if (day->movie && (day->movie_cooldown || day->work[DAVE].phase == WORK_IDLE)) return false;
+    if ((unsigned)day->museum_visit > 1 || day->museum_done < 0 ||
+        (unsigned)day->museum_cooldown > ACTIVITY_COOLDOWN_TICKS ||
+        (day->museum_cooldown && (!day->museum_done || day->museum_visit)) ||
+        (day->museum_visit && day->work[JUDY].phase == WORK_IDLE) ||
+        ((day->museum_visit || day->museum_done) &&
+         (!day_built(day,MUSEUM_LOT) || !day_present(day,JUDY)))) return false;
+    for (int i = 0; i < WORK_PAIR_COUNT; ++i)
+        if (!pair_valid(day,pairs[i])) return false;
+    if ((unsigned)day->stash > 1 || day->stash_done < 0 ||
+        (unsigned)day->stash_cooldown > ACTIVITY_COOLDOWN_TICKS ||
+        (day->stash_cooldown && (!day->stash_done || day->stash)) ||
+        (day->stash && day->work[PATRICK].phase == WORK_IDLE)) return false;
+    if ((day->stash || day->stash_done) &&
+        (!day_built(day,ICE_CREAM_LOT) || !day_present(day,PATRICK))) return false;
     if (day_sparring(day) && day->work[SPONGEBOB].phase != WORK_IDLE) return false;
     int spar = day->cooldown[COOLDOWN_SPAR];
     if (spar < 0 || spar > ACTIVITY_COOLDOWN_TICKS ||
@@ -386,11 +503,18 @@ bool work_valid(const FirstDay *day)
         IndoorJob job = day->work[who];
         if (beach_busy(day,who) && job.phase != WORK_IDLE) return false;
         if (day->work_done[who] < 0 || job.ticks < 0) return false;
-        if ((job.phase != WORK_IDLE || day->work_done[who]) && !day_work_unlocked(day,who)) return false;
+        const WorkPair *pair = active_pair(day,who);
+        bool partner = pair && who == pair->partner;
+        bool visiting = who == JUDY && day->museum_visit;
+        if (((job.phase != WORK_IDLE && !partner) || day->work_done[who]) &&
+            !day_work_unlocked(day,who)) return false;
         int solo = day->cooldown[who];
         if (solo < 0 || solo > ACTIVITY_COOLDOWN_TICKS || (solo && !day->work_done[who])) return false;
         bool movie = who == DAVE && day->movie;
-        if (!movie && job.phase != WORK_IDLE && (job.phase >= WORK_SPAR_GOING ? spar : solo)) return false;
+        bool stash = who == PATRICK && day->stash;
+        if (!movie && !stash && !visiting && !partner &&
+            job.phase != WORK_IDLE && (job.phase >= WORK_SPAR_GOING ? spar : solo))
+            return false;
         // Rent can come due during work. The visit waits until the job ends.
         if (day_working(day,who) && (day->visits[who] > 0 || day_trip(day,who) >= 0)) return false;
         switch (job.phase) {
@@ -399,7 +523,7 @@ bool work_valid(const FirstDay *day)
             if (job.ticks) return false;
             break;
         case WORK_GOING:
-            if ((!movie && !assignments[who].commute) || job.ticks >= TRIP_LIMIT) return false;
+            if ((!movie && !visiting && !assignments[who].commute) || job.ticks >= TRIP_LIMIT) return false;
             break;
         case WORK_SPAR_GOING:
             if (who != SANDY || !day_work_unlocked(day,SPONGEBOB) || job.ticks >= TRIP_LIMIT)
@@ -413,8 +537,9 @@ bool work_valid(const FirstDay *day)
             break;
         case WORK_INSIDE:
         case WORK_OUTSIDE:
-            if (job.phase != (movie ? WORK_INSIDE : assignments[who].phase) ||
-                !job.ticks || job.ticks > (movie ? MOVIE_TICKS : work_duration(who)))
+            if (job.phase != (movie || stash || visiting ? WORK_INSIDE : assignments[who].phase) ||
+                !job.ticks || job.ticks > (movie ? MOVIE_TICKS : stash ? STASH_TICKS :
+                    visiting ? MUSEUM_TICKS : work_duration(pair ? pair->lead : who)))
                 return false;
             break;
         default: return false;
@@ -432,6 +557,37 @@ static bool idle(const FirstDay *day, int who)
 static bool available(const FirstDay *day, int who)
 {
     return day_work_unlocked(day,who) && idle(day,who);
+}
+
+bool day_outing_start(FirstDay *day, int kind)
+{
+    if (!day || kind <= OUTING_NONE || kind >= OUTING_COUNT || day->outing.kind ||
+        day->outing.cooldown[kind-1] || !day_built(day,outing_defs[kind].lot) ||
+        !day_present(day,SPONGEBOB) || !day_present(day,PATRICK) ||
+        !idle(day,SPONGEBOB) || !idle(day,PATRICK) || !work_valid(day)) return false;
+    day->outing.kind = kind;
+    day->outing.ticks = outing_defs[kind].ticks;
+    return true;
+}
+
+bool day_outing_enter(FirstDay *day, int who)
+{
+    if (!outing_busy(day,who) || (day->outing.inside & (1<<who)) || !work_valid(day)) return false;
+    day->outing.inside |= 1<<who;
+    return true;
+}
+
+bool day_outing_claim(FirstDay *day, int kind, Payout *paid)
+{
+    if (kind <= OUTING_NONE || kind >= OUTING_COUNT || !work_valid(day) ||
+        day->outing.kind != kind || day->outing.ticks || !day_credit(day,outing_defs[kind].reward))
+        return false;
+    Outing *job = &day->outing;
+    job->kind = OUTING_NONE;
+    if (job->done[kind-1] < INT_MAX) ++job->done[kind-1];
+    job->cooldown[kind-1] = ACTIVITY_COOLDOWN_TICKS;
+    if (paid) *paid = outing_defs[kind].reward;
+    return true;
 }
 
 bool day_leash_start(FirstDay *day, int kind)
@@ -457,7 +613,8 @@ bool day_leash_claim(FirstDay *day, int kind, Payout *paid)
 
 bool day_lagoon_visit(FirstDay *day, int who)
 {
-    if (!worker(who) || !work_valid(day) || !day_destination_open(day,LAGOON) ||
+    // A spontaneous stroll is open to residents without a solo assignment.
+    if ((unsigned)who >= RESIDENT_COUNT || !work_valid(day) || !day_destination_open(day,LAGOON) ||
         day->lagoon.phase != LAGOON_HOME || !day_present(day,who) || !idle(day,who)) return false;
     day->lagoon = (LagoonTrip){LAGOON_ARRIVING,LAGOON_TRAVEL,who,0};
     return true;
@@ -677,10 +834,63 @@ bool day_spar_begin(FirstDay *day)
 
 bool day_work_start(FirstDay *day, int who)
 {
+    for (int i = 0; i < WORK_PAIR_COUNT; ++i)
+        if (who == pairs[i].lead) return false;
     if (!available(day,who) || day_work_cooldown(day,who,false) || !work_valid(day)) return false;
     day->work[who] = assignments[who].commute ? (IndoorJob){WORK_GOING,0} :
                      (IndoorJob){assignments[who].phase,work_duration(who)};
     return true;
+}
+
+bool day_museum_start(FirstDay *d)
+{
+    if (!d || !day_built(d,MUSEUM_LOT) || !available(d,JUDY) ||
+        d->museum_cooldown || !work_valid(d)) return false;
+    d->museum_visit = 1;
+    d->work[JUDY] = (IndoorJob){WORK_GOING,0};
+    return true;
+}
+
+static bool pair_start(FirstDay *d, WorkPair pair)
+{
+    if (!available(d,pair.lead) || !idle(d,pair.partner) ||
+        d->cooldown[pair.lead] || !work_valid(d)) return false;
+    d->work[pair.partner] = d->work[pair.lead] = (IndoorJob){WORK_GOING,0};
+    return true;
+}
+
+bool day_contest_start(FirstDay *d)
+{
+    return pair_start(d,pairs[GRILL_PAIR]);
+}
+
+bool day_allowance_start(FirstDay *d)
+{
+    return pair_start(d,pairs[ALLOWANCE_PAIR]);
+}
+
+static bool pair_claim(FirstDay *d, int lead, Payout *paid)
+{
+    Payout reward = work_reward(lead);
+    if (!d || d->work[lead].phase != WORK_READY || !work_valid(d) ||
+        !day_credit(d,reward)) return false;
+    if (d->work_done[lead] < INT_MAX) ++d->work_done[lead];
+    d->cooldown[lead] = ACTIVITY_COOLDOWN_TICKS;
+    d->work[lead] = (IndoorJob){0};
+    if (paid) *paid = reward;
+    return true;
+}
+
+bool day_contest_claim(FirstDay *d, Payout *paid)
+{
+    if (!contest_room(d) || !pair_claim(d,NEPTUNE,paid)) return false;
+    d->kitchen.stock[BURGER] += CONTEST_PATTIES;
+    return true;
+}
+
+bool day_allowance_claim(FirstDay *d, Payout *paid)
+{
+    return pair_claim(d,PEARL,paid);
 }
 
 bool day_movie_start(FirstDay *day)
@@ -692,18 +902,62 @@ bool day_movie_start(FirstDay *day)
     return true;
 }
 
+bool day_stash_start(FirstDay *day)
+{
+    if (!available(day,PATRICK) || !day_built(day,ICE_CREAM_LOT) ||
+        day->stash_cooldown || !work_valid(day)) return false;
+    day->stash = 1;
+    day->work[PATRICK] = (IndoorJob){WORK_GOING,0};
+    return true;
+}
+
 bool day_work_enter(FirstDay *day, int who)
 {
     if (!worker(who) || !work_valid(day) || day->work[who].phase != WORK_GOING) return false;
-    day->work[who] = who == DAVE && day->movie ? (IndoorJob){WORK_INSIDE,MOVIE_TICKS} :
+    const WorkPair *pair = active_pair(day,who);
+    day->work[who] = pair ? (IndoorJob){WORK_INSIDE,work_duration(pair->lead)} :
+                     who == JUDY && day->museum_visit ? (IndoorJob){WORK_INSIDE,MUSEUM_TICKS} :
+                     who == DAVE && day->movie ? (IndoorJob){WORK_INSIDE,MOVIE_TICKS} :
+                     who == PATRICK && day->stash ? (IndoorJob){WORK_INSIDE,STASH_TICKS} :
                      (IndoorJob){assignments[who].phase,work_duration(who)};
     return true;
+}
+
+// A blocked commute releases the assignment without granting a reward
+// or starting a cooldown, even if the other resident is already inside.
+void day_work_abandon(FirstDay *day, int who)
+{
+    if (!day || !worker(who) || day->work[who].phase != WORK_GOING) return;
+    const WorkPair *pair = active_pair(day,who);
+    if (pair) day->work[pair->lead] = day->work[pair->partner] = (IndoorJob){0};
+    else day->work[who] = (IndoorJob){0};
+    if (who == JUDY) day->museum_visit = 0;
+    if (who == DAVE) day->movie = 0;
+    if (who == PATRICK) day->stash = 0;
 }
 
 bool work_step(FirstDay *day, int ticks)
 {
     if (ticks <= 0 || !work_valid(day)) return false;
     bool ready = activity_countdown(&day->lab_cooldown,ticks,false);
+    ready |= activity_countdown(&day->museum_cooldown,ticks,false);
+    // Both residents must be inside before the shared clock starts.
+    // Keep their records synchronized during live and offline play.
+    for (int i = 0; i < WORK_PAIR_COUNT; ++i) {
+        IndoorJob *lead = &day->work[pairs[i].lead], *partner = &day->work[pairs[i].partner];
+        if (lead->phase != WORK_INSIDE || partner->phase != WORK_INSIDE) continue;
+        if (activity_countdown(&lead->ticks,ticks,false)) {
+            lead->phase = WORK_READY;
+            ready = true;
+        }
+        *partner = lead->phase == WORK_READY ? (IndoorJob){0} : *lead;
+    }
+    if (day->outing.inside == OUTING_PAIR && activity_countdown(&day->outing.ticks,ticks,false)) {
+        day->outing.inside = 0;
+        ready = true;
+    }
+    for (int i = 0; i < OUTING_COUNT-1; ++i)
+        ready |= activity_countdown(&day->outing.cooldown[i],ticks,false);
     ready |= activity_countdown(&day->leash.ticks,ticks,false);
     for (int i = 0; i < LEASH_COUNT-1; ++i)
         ready |= activity_countdown(&day->leash.cooldown[i],ticks,false);
@@ -713,6 +967,7 @@ bool work_step(FirstDay *day, int ticks)
     }
     for (int who = 0; who < RESIDENT_COUNT; ++who) {
         IndoorJob *job = &day->work[who];
+        if (active_pair(day,who)) continue;
         bool spar = job->phase == WORK_SPAR;
         if (!spar && job->phase != WORK_INSIDE && job->phase != WORK_OUTSIDE) continue;
         if (ticks < job->ticks) job->ticks -= ticks;
@@ -726,13 +981,26 @@ bool work_step(FirstDay *day, int ticks)
 
 bool day_work_claim(FirstDay *day, int who, Payout *paid)
 {
-    if (!worker(who) || !work_valid(day)) return false;
+    if (!worker(who) || !work_valid(day) || active_pair(day,who)) return false;
     int phase = day->work[who].phase;
     if (phase != WORK_READY && phase != WORK_SPAR_READY) return false;
     bool movie = who == DAVE && day->movie;
-    Payout reward = movie ? movie_reward() : phase == WORK_SPAR_READY ? spar_reward() : work_reward(who);
+    bool stash = who == PATRICK && day->stash;
+    if (stash && !day_batch_fits(day,SEA_SALT)) return false;
+    bool visiting = who == JUDY && day->museum_visit;
+    Payout reward = movie ? movie_reward() : stash ? stash_reward() : visiting ? museum_reward() :
+                    phase == WORK_SPAR_READY ? spar_reward() : work_reward(who);
     if (!day_credit(day,reward)) return false;
-    if (movie) {
+    if (visiting) {
+        day->museum_visit = 0;
+        if (day->museum_done < INT_MAX) ++day->museum_done;
+        day->museum_cooldown = ACTIVITY_COOLDOWN_TICKS;
+    } else if (stash) {
+        ++day->kitchen.stock[SEA_SALT];
+        day->stash = 0;
+        if (day->stash_done < INT_MAX) ++day->stash_done;
+        day->stash_cooldown = ACTIVITY_COOLDOWN_TICKS;
+    } else if (movie) {
         day->movie = 0;
         if (day->movie_done < INT_MAX) ++day->movie_done;
         day->movie_cooldown = ACTIVITY_COOLDOWN_TICKS;

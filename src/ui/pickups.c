@@ -40,8 +40,9 @@ typedef struct {
 } Marker;
 
 typedef struct {
+    Rectangle view;
     Marker markers[PICKUP_CAPACITY];
-    Rectangle reserved[3];
+    Rectangle reserved[3+FIND_COUNT];
     int count, occupied;
     float radius;
 } Layout;
@@ -51,12 +52,14 @@ typedef struct {
 static bool free_center(const Layout *layout, Vector2 target, Vector2 *center)
 {
     float r = layout->radius + 6;
-    float left = r + 5, right = VIEW_W-left, top = 118+r, bottom = 566-r;
+    Rectangle view = layout->view;
+    float left = view.x+r+5, right = VIEW_W-left;
+    float top = view.y+118+r, bottom = 566-view.y-r;
     target.x = fminf(right, fmaxf(left, target.x));
     target.y = fminf(bottom, fmaxf(top, target.y));
     float step = r*.5f;
     float cost = INFINITY;
-    for (int ring = 0; ring*step < cost && ring*step < VIEW_W; ++ring) {
+    for (int ring = 0; ring*step < cost && ring*step < view.width; ++ring) {
         for (int y = -ring; y <= ring; ++y) {
             for (int x = -ring; x <= ring; ++x) {
                 if (y != -ring && y != ring && x != -ring && x != ring) continue;
@@ -97,18 +100,31 @@ static Station building_station(int kind)
     case MARKET: return FRUIT;
     case JUICE_BAR: return JUICER;
     case KELPSHAKE: return SHAKE_BAR;
+    case ICE_CREAM: return FREEZER;
+    case FLOWER_SHOP: return FLORIST;
+    case PERFUME_SHOP: return PERFUMERY;
     case CHUMINATOR: return CHUM_MILL;
     case CHUM_BUCKET: return CHUM_GRILL;
     default: return STATION_COUNT;
     }
 }
 
+// A roof or crown can be visible even when the base is below the screen.
+static bool visible_column(Rectangle view, Vector2 base, float top)
+{
+    return base.x >= view.x && base.x < view.x+view.width &&
+           base.y >= view.y && top < view.y+view.height;
+}
+
 static void place_markers(Layout *layout, const Ui *ui)
 {
     const Game *g = ui->game;
+    Rectangle view = layout->view;
     // Keep targets stable and exposed while successive collection toasts fade.
-    layout->reserved[layout->occupied++] = (Rectangle){262,110,756,52};
+    layout->reserved[layout->occupied++] = (Rectangle){262,view.y+110,756,52};
     layout->reserved[layout->occupied++] = tray_box();
+    for (int i = 0; i < FIND_COUNT; ++i)
+        if (g->day.finds.item[i].tile) layout->reserved[layout->occupied++] = ground_find_box(g,i);
     if (g->activity_open && g->focus_left > 0 && resident_available(g,g->focus_who))
         layout->reserved[layout->occupied++] = g->activity_box;
     // Keep building targets stationary as pedestrians walk past. During
@@ -125,28 +141,30 @@ static void place_markers(Layout *layout, const Ui *ui)
         if (o.kind != GARDEN && o.kind != KRUSTY_KRAB && lot == LOT_COUNT) continue;
         Footprint f = town_footprint(&g->town,footprints,i);
         Vector2 p = cell_screen(g->camera,o.x+(f.w-1)/2.f,o.y+(f.h-1)/2.f);
-        if (o.kind == GARDEN) {
-            int slot = job_slot(FARM,plot++);
+        if (o.kind == GARDEN || o.kind == FLOWER_POT) {
+            bool pot = o.kind == FLOWER_POT;
+            int slot = pot ? job_slot(POTS,i-day_lot_index(&g->day,FIRST_POT)) : job_slot(FARM,plot++);
             if (slot < 0 || !in_view(p) || jobs[slot].food < 0 || jobs[slot].ticks) continue;
             // Fan out from the back, left and right plots of the starter patch.
             float side = slot == 1 ? -1 : slot == 2 ? 1 : 0;
-            Vector2 target = {p.x + side*(r+12), p.y - (side ? r+14 : 2*r+20) - 10*z};
+            Vector2 target = {p.x + side*(r+12), pot ? p.y-r-76*z : p.y-(side ? r+14 : 2*r+20)-10*z};
             add_marker(layout,p,target,ACT_COLLECT,slot,jobs[slot].food);
             continue;
         }
 
-        // A tall building can still have its roof in view with its base below
-        // the screen. Cull before adjusting for the HUD or spreading out jobs.
+        // Cull before adjusting for the HUD or spreading out jobs.
         static const float roof_height[KIND_COUNT] = {
             [PINEAPPLE] = 151, [DAVE_HOME] = 165, [ROCK_HOME] = 76, [MOAI] = 130,
             [BAKERY] = 114, [KRUSTY_KRAB] = 107, [MARKET] = 180, [JUICE_BAR] = 128, [KELPSHAKE] = 199,
+            [ICE_CREAM] = 93, [ANCHOR_HOME] = 154, [CINEMA] = 126, [JAIL] = 144,
+            [FLOWER_SHOP] = 119, [PERFUME_SHOP] = 168,
             [TREEDOME] = 156, [JUDY_HOME] = 165, [HARRY_HOME] = 160, [GYM] = 119, [PUFF_HOME] = 108,
             [CHUMINATOR] = 96, [CHUM_BUCKET] = 163, [WORKSHOP] = 129, [POLICE_STATION] = 138,
         };
         Vector2 roof = {p.x,p.y - z*roof_height[o.kind]};
         if (o.kind == ROCK_HOME && g->day.work[PATRICK].phase == WORK_OUTSIDE)
             roof.y -= 86*z;
-        if (p.x < 0 || p.x >= VIEW_W || p.y < 0 || roof.y >= VIEW_H) continue;
+        if (!visible_column(view,p,roof.y)) continue;
         Vector2 target = {roof.x,roof.y-r-15};
         if (o.kind == POLICE_STATION) {
             for (int who = OFFICER_TALL; who <= OFFICER_SHORT; ++who) {
@@ -191,7 +209,7 @@ static void place_markers(Layout *layout, const Ui *ui)
         if (slot < 0 || g->day.trees[slot].kind != o.kind || g->day.trees[slot].ticks) continue;
         Vector2 p = cell_screen(g->camera,o.x,o.y);
         Vector2 crown = {p.x,object_box(g,ui->art,o,0).y};
-        if (p.x < 0 || p.x >= VIEW_W || p.y < 0 || crown.y >= VIEW_H) continue;
+        if (!visible_column(view,p,crown.y)) continue;
         Vector2 target = {crown.x,crown.y-r-15};
         add_marker(layout,crown,target,ACT_HARVEST_TREE,slot,tree_defs[o.kind-APPLE_TREE].food);
     }
@@ -205,16 +223,11 @@ static void place_markers(Layout *layout, const Ui *ui)
         if (!job->kind || !scenery_piece(g,ui->art,job->cell,job->part,&piece) ||
             piece.kind != job->kind) continue;
         Rectangle box = piece.box;
-        if (!CheckCollisionRecs(box,(Rectangle){0,0,VIEW_W,VIEW_H})) continue;
+        if (!CheckCollisionRecs(box,view)) continue;
         Vector2 source = {box.x + box.width*.5f, box.y + box.height*.35f};
         Vector2 target = {source.x, box.y-layout->radius-9};
         add_marker(layout,source,target,ACT_CLEAR_JOB,i,-1);
     }
-}
-
-static Color marker_tint(ActionType type, Color rent)
-{
-    return type == ACT_RENT || type == ACT_POLICE_RENT ? rent : WHITE;
 }
 
 static void trail(const Ui *ui, Vector2 source, Vector2 p, float r, Color tint)
@@ -236,13 +249,13 @@ void pickup_bubbles(Ui *ui)
 
 int pickup_targets(Ui *ui, Rectangle bounds[PICKUP_CAPACITY])
 {
-    Layout layout = {0};
+    Layout layout = {.view=view_bounds()};
     place_markers(&layout,ui);
-    Color rent = ui->draw ? bubble_tint(ui->game->sky_ticks) : WHITE;
+    Color tint = ui->draw ? bubble_tint(ui->game->sky_ticks) : WHITE;
     if (ui->draw)
         for (int i = 0; i < layout.count; ++i) {
             Marker m = layout.markers[i];
-            trail(ui,m.source,m.center,m.radius,marker_tint(m.action.type,rent));
+            trail(ui,m.source,m.center,m.radius,tint);
         }
     float time = (float)fmod(seconds(ui->game), 120*PI);
     for (int i = 0; i < layout.count; ++i) {
@@ -259,7 +272,6 @@ int pickup_targets(Ui *ui, Rectangle bounds[PICKUP_CAPACITY])
         float phase = time*2.5f + (m.action.type == ACT_RENT ? -1-slot : slot)*1.7f;
         Vector2 p = {m.center.x,m.center.y + 2.5f*sinf(phase)};
         float size = hot ? r+3 : r;
-        Color tint = marker_tint(m.action.type,rent);
         Color sea = ColorTint(UI_SEA,tint);
         DrawCircleV((Vector2){p.x,p.y+2},size+1,ColorAlpha(sea,.36f));
         bool full = yield ? day->kitchen.stock[m.food] > day_stock_limit(day,m.food)-yield :
@@ -325,21 +337,23 @@ void pickup_reward(Game *g, Vector2 origin, Payout paid)
 static void pop(const Ui *ui, Vector2 origin, float t)
 {
     if (t >= 1) return;
+    Color tint = bubble_tint(ui->game->sky_ticks);
     for (int i = 0; i < 12; ++i) {
         float angle = i*PI/6 + .22f;
         float d = 12 + (40 + 13*(i%3))*t*(2-t);
         Vector2 p = {origin.x+d*cosf(angle),origin.y+d*sinf(angle)-42*t*t};
         float r = (7 + i%5)*(1-t*t);
-        if (i%3 == 0) sparkle(p,r,UI_CREAM);
-        else ui_image(ui,ui->art->ui[UI_BUBBLE],square(p,r),ColorAlpha(WHITE,1-t*t),false);
+        if (i%3 == 0) sparkle(p,r,ColorTint(UI_CREAM,tint));
+        else ui_image(ui,ui->art->ui[UI_BUBBLE],square(p,r),ColorAlpha(tint,1-t*t),false);
     }
 }
 
 static Vector2 arc(Vector2 from, Vector2 to, float t)
 {
     Vector2 p = between(from,to,t*t*(3-2*t));
-    float height = fminf(124,.35f*(from.y+to.y));
-    p.y -= fminf(height,p.y-32)*4*t*(1-t);
+    float top = view_bounds().y;
+    float height = fminf(124,.35f*(from.y+to.y-2*top));
+    p.y -= fminf(height,p.y-top-32)*4*t*(1-t);
     return p;
 }
 
@@ -347,16 +361,18 @@ static void flight(const Ui *ui, Texture2D icon, Vector2 from, Vector2 to, float
 {
     float t = age/.74f;
     if (t < 0 || t >= 1.25f) return;
+    // Leave the street lighting behind as the reward reaches the HUD.
+    Color tint = ColorLerp(bubble_tint(ui->game->sky_ticks),WHITE,fminf(1,t));
     for (int i = 1; i <= 7; ++i) {
         float u = t-i*.035f;
         if (u < 0 || u >= 1) continue;
         Vector2 p = arc(from,to,u);
         p.y += 8*sinf(i*4.f);
-        sparkle(p,9-i,i%2 ? WHITE : UI_HONEY);
+        sparkle(p,9-i,i%2 ? tint : ColorTint(UI_HONEY,tint));
     }
     if (t < 1) {
         float scale = 1+.28f*sinf(PI*t)-.42f*t*t;
-        ui_image(ui,icon,square(arc(from,to,t),r*scale),WHITE,true);
+        ui_image(ui,icon,square(arc(from,to,t),r*scale),tint,true);
     } else {
         float pulse = sinf((t-1)*4*PI);
         for (int i = 0; i < 5; ++i) {
@@ -374,9 +390,12 @@ void pickup_effects(Ui *ui)
     // Meal rewards have their own clock and follow the resident even when
     // the player has already panned over to serve the next wish.
     int scene = g->panel == DESTINATION_PANEL ? g->destination.map+1 : 0;
-    Vector2 coins = {scene ? 399 : 432,60};
-    Vector2 xp = {scene ? 239 : 604,60};
-    Vector2 jelly = {scene ? 1085 : 776,60};
+    Rectangle view = view_bounds();
+    Vector2 coins = {scene ? 399+view.x : 432,view.y+60};
+    Vector2 xp = {scene ? 239+view.x : 604,view.y+60};
+    Vector2 jelly = {scene ? 1085-view.x : 776,view.y+60};
+    Vector2 pantry = {1044-view.x,635-view.y};
+    if (g->panel == PASSPORT_PANEL) jelly = (Vector2){940,495};
     for (int i = 0; i < RESIDENT_COUNT; ++i) {
         if (!g->meals[i].left) continue;
         bool shore = lagoon_busy(&g->day,i);
@@ -400,9 +419,15 @@ void pickup_effects(Ui *ui)
         float age = (float)(now-b.start);
         if (age < 0 || age > 1.2f) continue;
         pop(ui,b.origin,age/.46f);
-        if (b.food >= 0) {
-            Vector2 to = wish_food(b.food) ? meal_center(g,b.food) : (Vector2){1044,635};
-            if (to.x < 0) to = (Vector2){73,tray_box().y+28};
+        if (b.food == PANTRY_WOOD) {
+            flight(ui,ui->art->ui[UI_DRIFTWOOD],b.origin,pantry,age,26);
+        } else if (b.food >= 0 && b.food < FOOD_COUNT) {
+            Vector2 to = wish_food(b.food) ? meal_center(g,b.food) : pantry;
+            // A visible row can have negative x on a wide screen.
+            if (to.y < 0) {
+                Rectangle tray = tray_box();
+                to = (Vector2){tray.x+tray.width/2,tray.y+28};
+            }
             flight(ui,ui->art->food[b.food],b.origin,to,age,26);
         }
         if (b.coins > 0)

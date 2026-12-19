@@ -74,6 +74,10 @@ bool fur_init(Cast *cast)
 void fur_sprite(const Cast *cast, int who, Texture2D texture, Rectangle src, Rectangle dst,
                 Vector2 pivot, float angle, Color tint, Vector2 size, bool stage)
 {
+    if (cast->masking) {
+        DrawTexturePro(texture,src,dst,pivot,angle,tint);
+        return;
+    }
     Vector4 region = {(src.x-fminf(src.width,0))/texture.width,
                       (src.y-fminf(src.height,0))/texture.height,
                       src.width/texture.width,src.height/texture.height};

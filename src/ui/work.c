@@ -16,6 +16,13 @@ static void street_scene(const Ui *ui, int who, float beat)
     float sway = sinf(beat);
     DrawEllipseV((Vector2){476,416},89,16,ColorAlpha(UI_AQUA,.3f));
     switch (who) {
+    case GENE: case MAN_RAY: {
+        ui_image(ui,art->objects[who == GENE ? CINEMA : JAIL],(Rectangle){361,218,191,188},WHITE,true);
+        Rectangle box = {445,271,153,154};
+        if (art->cast) draw_actor(art,PREVIEW_JOB,box,true,WHITE);
+        else ui_image(ui,art->people[who],box,WHITE,true);
+        break;
+    }
     case OFFICER_TALL: case OFFICER_SHORT: {
         ui_image(ui,art->objects[POLICE_STATION],(Rectangle){362,217,207,187},WHITE,true);
         Rectangle body = {462,who == OFFICER_TALL ? 276 : 310,122,who == OFFICER_TALL ? 148 : 114};
@@ -70,6 +77,15 @@ static void scene(const Ui *ui, int who, bool spar, bool movie)
     Color rim = dance ? UI_AQUA : UI_HONEY;
     DrawCircleV((Vector2){476,327},138,rim);
     DrawCircleV((Vector2){476,327},132,UI_SEA);
+    if (who == PATRICK && ui->game->stash_preview) {
+        float t = (ui->game->clock.ticks%120+ui->game->clock.remainder)/120.f;
+        float peek = .5f-.5f*cosf(2*PI*t);
+        DrawEllipseV((Vector2){472,395},105,19,ColorAlpha(UI_AQUA,.35f));
+        ui_image(ui,art->people[PATRICK],(Rectangle){465,270-40*peek,113,139},WHITE,true);
+        ui_image(ui,art->objects[ROCK_HOME],(Rectangle){350,245,200,165},WHITE,true);
+        ui_image(ui,art->food[SEA_SALT],(Rectangle){499,347-18*peek,75,75},WHITE,true);
+        return;
+    }
     if (movie) {
         ui_image(ui,art->objects[CINEMA],(Rectangle){350,211,222,221},WHITE,true);
         ui_image(ui,art->people[DAVE],(Rectangle){512,290,108,165},WHITE,true);
@@ -99,8 +115,10 @@ static void scene(const Ui *ui, int who, bool spar, bool movie)
 static void details(const Ui *ui, int who, bool spar, bool movie, IndoorJob job, Payout paid)
 {
     const Game *g = ui->game;
-    int total = movie ? MOVIE_TICKS : work_duration(who);
-    const char *location = movie ? "At Reef Cinema" :
+    bool stash = who == PATRICK && g->stash_preview;
+    int total = movie ? MOVIE_TICKS : stash ? STASH_TICKS : work_duration(who);
+    const char *location = stash ? "Under Patrick's Rock" : movie || who == GENE ? "At Reef Cinema" :
+                           who == MAN_RAY ? "At the Jail" :
                            is_officer(who) ? "At the Police Station" :
                            who == LARRY ? "At the Gym" :
                            who == PUFF ? "At Mrs. Puff's house" :
@@ -110,8 +128,12 @@ static void details(const Ui *ui, int who, bool spar, bool movie, IndoorJob job,
     Font f = ui->art->title;
     bool choosing = who == SANDY && job.phase == WORK_IDLE;
     const char *names = spar ? "Sandy & SpongeBob" : resident_names[who];
-    ui_text(ui,f,names,(Vector2){788,choosing ? 220 : 229},ui_fit(f,names,44,292),UI_CREAM);
-    if (!choosing) ui_text(ui,f,location,(Vector2){788,275},29,UI_AQUA);
+    ui_text(ui,f,names,(Vector2){788,stash ? 208 : choosing ? 220 : 229},ui_fit(f,names,44,292),UI_CREAM);
+    if (!choosing) ui_text(ui,f,location,(Vector2){788,stash ? 248 : 275},29,UI_AQUA);
+    if (stash) {
+        ui_image(ui,ui->art->food[SEA_SALT],(Rectangle){650,263,40,40},WHITE,true);
+        ui_text(ui,f,"+1 Sea Salt Ice Cream",(Vector2){809,283},24,UI_HONEY);
+    }
 
     Rectangle strip = {646,306,284,72};
     DrawRectangleRounded(strip,1,12,UI_PARCH);
@@ -129,13 +151,11 @@ static void details(const Ui *ui, int who, bool spar, bool movie, IndoorJob job,
         DrawRectangleRounded(bar,1,10,ColorAlpha(WHITE,.28f));
         bar.width *= 1-job.ticks/(float)total;
         if (bar.width > 0) DrawRectangleRounded(bar,1,10,UI_KELP);
-        const char *remaining = ui_countdown((is_bot(who) || is_officer(who)) && g->fast ? (job.ticks+19)/20 : job.ticks);
+        const char *remaining = ui_countdown(ui_job_eta(g,job.ticks));
         ui_text(ui,f,remaining,(Vector2){876,423},ui_fit(f,remaining,36,100),UI_HONEY);
     } else {
-        const char *time = movie ? (g->fast ? "6 min at 20x" : "2 hours") :
-                           total == 4*3600*SIM_HZ ? (g->fast ? "12 min at 20x" : "4 hours") :
-                           g->fast ? TextFormat("%d sec at 20x",total/(20*SIM_HZ)) :
-                                     TextFormat("%d min",total/(60*SIM_HZ));
+        const char *time = g->fast ? TextFormat("%s at 20x",ui_countdown(ui_job_eta(g,total))) :
+                                    TextFormat("%d min",total/(60*SIM_HZ));
         bool ready = job.phase == WORK_READY || job.phase == WORK_SPAR_READY;
         const char *label = ready ? "Reward ready!" :
                             job.phase == WORK_SPAR_GOING ? "Meeting up..." :
@@ -149,6 +169,7 @@ static const char *busy_reason(const Game *g, int who)
     const FirstDay *day = &g->day;
     if (!day_work_unlocked(day,who)) return "unavailable";
     if (g->meals[who].left) return "eating";
+    if (g->receiving[who].left) return "enjoying a gift";
     if (g->celebration_left[who]) return "celebrating";
     int trip = day_trip(day,who);
     if (trip >= 0) return day->trips[trip].ticks ? "jellyfishing" : "catch ready";
@@ -157,6 +178,9 @@ static const char *busy_reason(const Game *g, int who)
     if (lagoon_busy(day,who)) return "at Goo Lagoon";
     if (who == SPONGEBOB && day->leash.ticks) return "out on a walk";
     if (school_busy(day,who)) return "with Mrs. Puff";
+    if (outing_busy(day,who)) return outing_defs[day->outing.kind].name;
+    if (contest_member(day,who)) return "Grill contest";
+    if (allowance_member(day,who)) return "Weekly allowance";
     if (day_working(day,who)) return "dancing";
     if (day->work[who].phase == WORK_READY) return "dance reward ready";
     if (day->visits[who] || !resident_available(g,who)) return "visiting home";
@@ -170,19 +194,23 @@ void work_panel(Ui *ui)
     const FirstDay *day = &g->day;
     if (!day_work_unlocked(day,who)) return;
     bool movie = who == DAVE && g->movie_preview;
+    bool stash = who == PATRICK && g->stash_preview;
     IndoorJob job = day->work[who];
-    // Both Dave actions share one slot. Only its owner can show progress or claim it.
-    bool other = who == DAVE && job.phase != WORK_IDLE && movie != (day->movie != 0);
+    // Alternative assignments share a work slot, not a reward or cooldown.
+    bool other = job.phase != WORK_IDLE && ((who == DAVE && movie != (day->movie != 0)) ||
+                                           (who == PATRICK && stash != (day->stash != 0)));
     if (other) job = (IndoorJob){0};
     int phase = job.phase;
     bool choosing = who == SANDY && phase == WORK_IDLE;
     bool spar = (choosing && g->spar_preview) || phase == WORK_SPAR_GOING ||
                 phase == WORK_SPAR || phase == WORK_SPAR_READY;
-    Payout paid = movie ? movie_reward() : spar ? spar_reward() : work_reward(who);
+    Payout paid = movie ? movie_reward() : stash ? stash_reward() : spar ? spar_reward() : work_reward(who);
+    int cooldown = movie ? day->movie_cooldown : stash ? day->stash_cooldown : day_work_cooldown(day,who,spar);
+    cooldown = ui_job_eta(g,cooldown);
     if (ui->draw) {
         ui_panel(ui,(Rectangle){258,113,764,506});
         ui_plank(ui,(Rectangle){407,74,466,84});
-        const char *title = movie ? "Popcorn outing" : work_name(who);
+        const char *title = movie ? "Popcorn outing" : stash ? "Secret ice cream" : work_name(who);
         ui_text(ui,ui->art->title,title,(Vector2){640,113},ui_fit(ui->art->title,title,46,403),UI_CREAM);
         Rectangle card = {307,176,666,304};
         DrawRectangleRounded(card,.2f,12,UI_SEA);
@@ -193,25 +221,34 @@ void work_panel(Ui *ui)
     ui_icon_button(ui,UI_CANCEL,GLYPH_NONE,(Vector2){1002,129},82,NULL,(Action){ACT_CLOSE,0},true);
     if (choosing) {
         ui_activity_button(ui,spar ? UI_BLUE : UI_GREEN,(Rectangle){636,247,104,48},
-                           "Solo",(Action){ACT_SPAR_PREVIEW,0},true,day_work_cooldown(day,SANDY,false));
+                           "Solo",(Action){ACT_SPAR_PREVIEW,0},true,ui_job_eta(g,day_work_cooldown(day,SANDY,false)));
         ui_activity_button(ui,spar ? UI_GREEN : UI_BLUE,(Rectangle){746,247,194,48},
-                           "With SpongeBob",(Action){ACT_SPAR_PREVIEW,1},true,day_work_cooldown(day,SANDY,true));
+                           "With SpongeBob",(Action){ACT_SPAR_PREVIEW,1},true,ui_job_eta(g,day_work_cooldown(day,SANDY,true)));
     }
     Rectangle button = {465,501,350,73};
+    if (movie && day_present(day,PATRICK)) {
+        button.x = 308;
+        ui_bar_button(ui,UI_BLUE,(Rectangle){666,501,308,73},"Movie night for two",
+                      (Action){ACT_OUTING_PANEL,0},true);
+    }
     if (other) {
-        const char *task = day->movie ? "Popcorn outing" : work_name(DAVE);
-        const char *status = day->work[DAVE].phase == WORK_READY ? "reward ready" : "in progress";
+        const char *task = who == DAVE && day->movie ? "Popcorn outing" :
+                           who == PATRICK && day->stash ? "Secret ice cream" : work_name(who);
+        const char *status = day->work[who].phase == WORK_READY ? "reward ready" : "in progress";
         ui_activity_button(ui,UI_GREEN,button,TextFormat("%s: %s",task,status),
-                           (Action){ACT_BLOCK,0},false,
-                           movie ? day->movie_cooldown : day_work_cooldown(day,DAVE,false));
+                           (Action){ACT_BLOCK,0},false,cooldown);
     } else if (phase == WORK_READY || phase == WORK_SPAR_READY) {
         bool room = day_can_credit(day,paid);
-        ui_bar_button(ui,UI_GREEN,button,room ? "Claim reward" : "Balance full",
-                      (Action){ACT_WORK_CLAIM,who},room);
+        bool full = stash && !day_batch_fits(day,SEA_SALT);
+        ui_bar_button(ui,UI_GREEN,button,full ? "Pantry full" : room ? "Claim reward" : "Balance full",
+                      (Action){stash ? ACT_STASH_CLAIM : ACT_WORK_CLAIM,who},room && !full);
     } else if (who == SPONGEBOB && day_sparring(day)) {
         ui_bar_button(ui,UI_BLUE,button,"Sparring with Sandy",(Action){ACT_SPAR_PANEL,SANDY},true);
     } else if (day_working(day,who)) {
         ui_bar_button(ui,UI_BLUE,button,g->work_return == POLICE_PANEL ? "Back to station" :
+                      g->work_return == CINEMA_PANEL ? "Back to cinema" :
+                      g->work_return == JAIL_PANEL ? "Back to Jail" :
+                      g->work_return == PASSPORT_PANEL ? "Back to Passport" :
                       g->work_return == WORKSHOP_PANEL ? "Back to Workshop" : "Back to town",
                       (Action){ACT_CLOSE,0},true);
     } else {
@@ -221,13 +258,14 @@ void work_panel(Ui *ui)
             actor = SPONGEBOB;
             busy = busy_reason(g,actor);
         }
-        const char *start = movie ? "Start outing" :
+        const char *start = stash ? "Search under rock" : movie ? "Start outing" :
+                            who == GENE ? "Start writing" :
+                            who == MAN_RAY ? "Start visit" :
                             who == KRABS ? "Start counting" : who == SPONGEBOB ? "Start dancing" :
                             spar ? "Spar with SpongeBob" : choosing ? "Start solo" : "Start";
         if (busy) busy = TextFormat("%s: %s",resident_names[actor],busy);
-        ui_activity_button(ui,UI_GREEN,button,busy ? busy : start,
-                           (Action){movie ? ACT_MOVIE_START : spar ? ACT_SPAR_START : ACT_WORK_START,who},!busy,
-                           movie ? day->movie_cooldown : (is_bot(who) || is_officer(who)) && g->fast ?
-                           (day_work_cooldown(day,who,spar)+19)/20 : day_work_cooldown(day,who,spar));
+        ActionType action = stash ? ACT_STASH_START : movie ? ACT_MOVIE_START :
+                            spar ? ACT_SPAR_START : ACT_WORK_START;
+        ui_activity_button(ui,UI_GREEN,button,busy ? busy : start,(Action){action,who},!busy,cooldown);
     }
 }

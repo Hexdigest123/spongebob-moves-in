@@ -5,6 +5,9 @@
 #include <rlgl.h>
 #include <stdlib.h>
 
+static const Color island_sky = {0,136,215,255}, meadow_sky = {8,118,206,255};
+static const Color deep_water = {9,85,173,255};
+
 static void oval(float x, float y, float w, float h, Color c)
 {
     DrawEllipseV((Vector2){x,y},w,h,c);
@@ -28,6 +31,13 @@ static float noise(unsigned i)
     return (i >> 8)/16777216.f;
 }
 
+// Repeat the original scatter in world space. Keep the central pattern
+// stationary while the camera reveals more of the next strip on either side.
+static float first_strip(float left, float width)
+{
+    return floorf(left/width+.5f)*width;
+}
+
 static void sky_bloom(float x, float y, float r, float turn, Color c)
 {
     Vector2 last = {0};
@@ -41,13 +51,13 @@ static void sky_bloom(float x, float y, float r, float turn, Color c)
     DrawRing((Vector2){x,y},.09f*r,.15f*r,0,360,24,c);
 }
 
-static void hills(void)
+static void hills(float left, float right)
 {
-    for (int i = -6; i <= 6; ++i) {
+    for (int i = (int)floorf((left-198)/183); 183*i <= right+198; ++i) {
         float x = 183*i, h = 88+57*sinf(i*2.7f);
         oval(x,-107,198,h,(Color){59,177,177,255});
     }
-    for (int i = -5; i <= 5; ++i) {
+    for (int i = (int)floorf((left-300)/241); 241*i <= right+218; ++i) {
         float x = 241*i+47, h = 90+36*cosf(i*2);
         oval(x,-110,218,h+4,(Color){38,161,136,255});
         oval(x,-110,218,h,(Color){211,246,117,255});
@@ -61,14 +71,14 @@ static void hills(void)
     }
 }
 
-static void backdrop(float t, float pan)
+static void backdrop(float t, float pan, Rectangle area)
 {
-    Color sky = {0,136,215,255}, glow = {165,255,223,255};
-    DrawRectangle(-1700,-950,3400,486,sky);
-    DrawRectangleGradientV(-1700,-464,3400,340,sky,glow);
+    int left = (int)floorf(area.x)-1, width = (int)ceilf(area.width)+3;
+    float right = left+width;
+    DrawRectangleGradientV(left,-464,width,340,island_sky,(Color){165,255,223,255});
     rlPushMatrix();
     rlTranslatef(pan,0,0);
-    for (int i = -6; i <= 6; ++i) {
+    for (int i = (int)floorf((left-pan-240)/220); 220*i <= right-pan+200; ++i) {
         float x = 220*i+21*sinf(i+.24f*t);
         DrawTriangle((Vector2){x+128,-464},(Vector2){x-171,-150},
                      (Vector2){x+208,-464},(Color){243,255,245,30});
@@ -79,22 +89,25 @@ static void backdrop(float t, float pan)
     sky_bloom(562,-321,48,.25f,(Color){240,254,152,149});
     sky_bloom(-708,-234,67,.7f,(Color){77,148,212,135});
     sky_bloom(809,-208,88,0,(Color){239,255,168,130});
-    hills();
+    hills(left-pan,right-pan);
     rlPopMatrix();
 
     int horizon = -128;
     Color sea = {40,148,207,255};
-    DrawRectangleGradientV(-1700,horizon,3400,350,(Color){85,235,222,255},sea);
-    DrawRectangleGradientV(-1700,horizon+350,3400,800,sea,(Color){27,85,169,255});
-    DrawRectangle(-1700,horizon,3400,3,(Color){214,255,251,204});
-    for (int i = 0; i < 710; ++i) {
-        float x = noise(i+132)*2600-1300+6*sinf(t+i);
-        float y = horizon+5+noise(i+998)*890;
-        float flash = .5f+.5f*sinf(i+t*2);
-        oval(x,y,3+noise(i+51)*26,1+flash,(Color){177,255,252,48+81*flash});
-        if (i%7 == 0) {
-            oval(x,y,1,7*flash,WHITE);
-            oval(x,y,9*flash,1,WHITE);
+    DrawRectangleGradientV(left,horizon,width,350,(Color){85,235,222,255},sea);
+    DrawRectangleGradientV(left,horizon+350,width,800,sea,(Color){27,85,169,255});
+    DrawRectangle(left,horizon,width,3,(Color){214,255,251,204});
+    for (float dx = first_strip(left-36,2600); dx < right+36+1300; dx += 2600) {
+        for (int i = 0; i < 710; ++i) {
+            float x = dx+noise(i+132)*2600-1300+6*sinf(t+i);
+            float y = horizon+5+noise(i+998)*890;
+            if (x < left-30 || x > right+30 || y < area.y-8 || y > area.y+area.height+8) continue;
+            float flash = .5f+.5f*sinf(i+t*2);
+            oval(x,y,3+noise(i+51)*26,1+flash,(Color){177,255,252,48+81*flash});
+            if (i%7 == 0) {
+                oval(x,y,1,7*flash,WHITE);
+                oval(x,y,9*flash,1,WHITE);
+            }
         }
     }
 }
@@ -146,17 +159,19 @@ static void connect(const Stop *left, const Stop *right, int count)
     }
 }
 
-static void field_sky(float t, float pan)
+static void field_sky(float t, float pan, Rectangle area)
 {
-    Color blue = {8,118,206,255};
-    DrawRectangle(-1600,-840,3200,195,blue);
-    DrawRectangleGradientV(-1600,-645,3200,540,blue,(Color){110,248,232,255});
+    int left = (int)floorf(area.x)-1, width = (int)ceilf(area.width)+3;
+    DrawRectangleGradientV(left,-645,width,540,meadow_sky,(Color){110,248,232,255});
     rlPushMatrix();
     rlTranslatef(pan*.42f,0,0);
-    for (int i = -7; i <= 7; ++i) {
+    float start = left-pan*.42f;
+    // Continue the rays along their original edges above the old sky.
+    float top = fminf(-840,area.y-1), extra = (-840-top)/710;
+    for (int i = (int)floorf((start-300-540*extra)/225); 225*i <= start+width+320; ++i) {
         float x = 225*i+35*sinf(i+.24f*t);
-        DrawTriangle((Vector2){x+128,-840},(Vector2){x-280,-130},
-                     (Vector2){x+260,-840},(Color){213,255,255,19});
+        DrawTriangle((Vector2){x+128+408*extra,top},(Vector2){x-280,-130},
+                     (Vector2){x+260+540*extra,top},(Color){213,255,255,19});
         sky_bloom(226*i+31,-570+103*sinf(2*i+1),69+27*cosf(i),i*.5f,
                   i%2 ? (Color){182,251,162,136} : (Color){88,226,255,155});
     }
@@ -173,7 +188,8 @@ static float trail(float x, float *width)
 {
     float a = (x+248)/112, b = (x-175)/96;
     *width = 13+4*sinf(.023f*x)+33*expf(-a*a)+31*expf(-b*b)+2*sinf(.067f*x);
-    return 32-89*sinf(.0069f*x)+22*sinf(.016f*x)-.043f*x;
+    // Level off the slope on the far right so the trail stays below the crest.
+    return 32-89*sinf(.0069f*x)+22*sinf(.016f*x)-.043f*fminf(x,1600);
 }
 
 static Color turf(float x, float y)
@@ -183,9 +199,13 @@ static Color turf(float x, float y)
     return ColorLerp((Color){51,171,99,255},(Color){225,246,87,255},light);
 }
 
-static void field_slopes(float left, float right)
+static void field_slopes(float left, float right, float bottom)
 {
-    Stop strips[2][80];
+    // From the highest crest (-454) to the lowest visible point at 4:3
+    // (368 + 480/.625), plus one row for interpolation at the bottom.
+    enum { ROWS = 80 };
+    int rows = (int)fminf(ROWS,ceilf((bottom+454)/20));
+    Stop strips[2][10+ROWS+1];
     rlSetTexture(rlGetTextureIdDefault());
     rlBegin(RL_QUADS);
     for (int i = 0; i*8 <= right-left+8; ++i) {
@@ -212,7 +232,7 @@ static void field_slopes(float left, float right)
         cur[n++] = (Stop){{x,y},{64,154,98,255}};
         cur[n++] = (Stop){{x,y+2},{246,255,142,255}};
         cur[n++] = (Stop){{x,y+9},{209,245,80,255}};
-        for (int j = 0; j <= 65; ++j) {
+        for (int j = 0; j <= rows; ++j) {
             float h = y+23+20*j;
             cur[n++] = (Stop){{x,h},turf(x,h)};
         }
@@ -290,33 +310,38 @@ static void daisies(float x, float y, int seed, float time)
     }
 }
 
-static void meadow(const Art *art, float time, float cx, float cy, float zoom)
+static void meadow_strokes(Rectangle area, float dx, float dy)
 {
-    float hw = VIEW_W/(2*zoom), hh = VIEW_H/(2*zoom);
-    float left = floorf((cx-hw)/40)*40, right = cx+hw;
-    field_sky(time,cx);
-    field_slopes(left,right);
     for (int i = 0; i < 515; ++i) {
-        float x = noise(135+i)*3200-1600, y = noise(2914+i)*1200-380;
-        if (x < left-200 || x > right || fabsf(y-cy) > hh+36 ||
+        float x = noise(135+i)*3200-1600+dx, y = noise(2914+i)*1200-380+dy;
+        if (x < area.x-200 || x > area.x+area.width || y < area.y-36 || y > area.y+area.height+36 ||
             y < fmaxf(crest(x),crest(x+155))+38) continue;
         sweep(x,y,49+noise(i)*114,3+noise(i+821)*10,
               i%3 ? (Color){255,255,144,56} : (Color){23,139,92,42});
     }
-    field_trail(left,right);
+}
+
+static void trail_pebbles(Rectangle area, float dx)
+{
     for (int i = 0; i < 690; ++i) {
-        float x = noise(i+225)*3200-1600;
-        if (x < left-12 || x > right+12) continue;
+        float x = noise(i+225)*3200-1600+dx;
+        if (x < area.x-12 || x > area.x+area.width+12) continue;
         float w, y = trail(x,&w);
         y += (i%2 ? 1 : -1)*(w-4-noise(i+914)*w*.7f);
+        if (y < area.y-5 || y > area.y+area.height+5) continue;
         float r = 1+noise(i+57)*3;
         fleck(x,y,r,.55f*r,(Color){199,121,58,139});
         fleck(x-1,y-1,r*.86f,r*.44f,(Color){255,248,184,211});
         fleck(x+5,y+2,1.3f,.9f,(Color){179,101,44,124});
     }
+}
+
+static void meadow_detail(Rectangle area, float time, float dx, float dy)
+{
     for (int i = 0; i < 8650; ++i) {
-        float x = noise(i+41)*3200-1600, y = noise(i+9384)*1260-430;
-        if (x < left-40 || x > right+40 || fabsf(y-cy) > hh+45 || y < crest(x)+6) continue;
+        float x = noise(i+41)*3200-1600+dx, y = noise(i+9384)*1260-430+dy;
+        if (x < area.x-40 || x > area.x+area.width+40 || y < area.y-45 ||
+            y > area.y+area.height+45 || y < crest(x)+6) continue;
         float w, path = trail(x,&w);
         float d = fabsf(y-path)-w;
         Color c = i%3 ? (Color){255,255,180,158} :
@@ -326,6 +351,24 @@ static void meadow(const Art *art, float time, float cx, float cy, float zoom)
         if (d < 7) continue;
         if (!(i%11)) blades(x,y,9+noise(i+111)*20,time);
         if (!(i%54) && d > 30) daisies(x,y,i,time);
+    }
+}
+
+static void meadow(const Art *art, float time, float cx, Rectangle area)
+{
+    // Both meshes sample a fixed lattice (8 and 5 pixels respectively).
+    float left = floorf(area.x/40)*40, right = area.x+area.width, bottom = area.y+area.height;
+    field_sky(time,cx,area);
+    field_slopes(left,right,bottom);
+    for (float dx = first_strip(left-200,3200); dx < right+1600; dx += 3200) {
+        meadow_strokes(area,dx,0);
+        if (bottom+36 > 820) meadow_strokes(area,dx,1200);
+    }
+    field_trail(left,right);
+    for (float dx = first_strip(left-40,3200); dx < right+40+1600; dx += 3200) {
+        trail_pebbles(area,dx);
+        meadow_detail(area,time,dx,0);
+        if (bottom+45 > 830) meadow_detail(area,time,dx,1260);
     }
 
     // Keep landmarks beyond |x| + 2|y| = 832, framing the open valley.
@@ -411,20 +454,22 @@ static float swash(float x, float time)
            3*fabsf(sinf(.089f*x+.75f*sinf(.03f*x+time)));
 }
 
-static void shoreline(float t)
+static void shoreline(float t, Rectangle area)
 {
     // Sample one continuous coast from left to right. Only the surf bands
     // move; the sand grain and the wet-sand line stay locked to the world.
-    enum { SAND_ROWS = 32, WIDTH = 1248 };
+    enum { SAND_ROWS = 38 };
+    int rows = (int)fminf(SAND_ROWS,ceilf((area.y+area.height+249)/31));
+    float left = floorf(area.x/6)*6, right = area.x+area.width;
     Stop strip[2][SAND_ROWS+14];
     rlSetTexture(rlGetTextureIdDefault());
     rlBegin(RL_QUADS);
-    for (int i = 0; i <= 2*WIDTH/6; ++i) {
-        float x = 6*i-WIDTH, bank_y = shore(x), edge = bank_y+swash(x,t);
+    for (int i = 0; 6*i <= right-left+6; ++i) {
+        float x = left+6*i, bank_y = shore(x), edge = bank_y+swash(x,t);
         float breaker = edge-43-7*sinf(t+.023f*x);
         Stop *cur = strip[i%2], *old = strip[1-i%2];
         int n = 0;
-        cur[n++] = (Stop){{x,-720},{9,85,173,255}};
+        cur[n++] = (Stop){{x,-720},deep_water};
         cur[n++] = (Stop){{x,bank_y-212},{13,139,207,255}};
         cur[n++] = (Stop){{x,bank_y-111},{13,189,211,255}};
         cur[n++] = (Stop){{x,breaker-7},{43,214,220,255}};
@@ -437,19 +482,21 @@ static void shoreline(float t)
         cur[n++] = (Stop){{x,edge+3},{255,255,247,255}};
         cur[n++] = (Stop){{x,edge+5},{249,208,130,255}};
         cur[n++] = (Stop){{x,bank_y+22},{239,173,86,255}};
-        for (int j = 0; j <= SAND_ROWS; ++j) {
+        for (int j = 0; j <= rows; ++j) {
             float y = bank_y+25+31*j;
             cur[n++] = (Stop){{x,y},sand(x,y)};
         }
-        if (!i) continue;
-        for (int j = 1; j < n; ++j) {
-            vertex(old[j-1]); vertex(old[j]); vertex(cur[j]); vertex(cur[j-1]);
-        }
+        if (i) connect(old,cur,n);
     }
     rlEnd();
     rlSetTexture(0);
+}
+
+static void surf_glints(Rectangle area, float t, float dx)
+{
     for (int i = 0; i < 830; ++i) {
-        float x = noise(i+18)*2380-1190+4*sinf(i+t);
+        float x = noise(i+18)*2380-1190+dx+4*sinf(i+t);
+        if (x < area.x-28 || x > area.x+area.width+28) continue;
         float w = noise(i+471), y = shore(x);
         float flash = .5f+.5f*sinf(2*t+i);
         if (i%2) {
@@ -464,9 +511,14 @@ static void shoreline(float t)
             oval(x,y,1+flash*3,1+flash,(Color){246,255,236,219});
         }
     }
+}
+
+static void beach_marks(Rectangle area, float dx, float dy)
+{
     for (int i = 0; i < 2350; ++i) {
-        float x = noise(i+673)*2390-1195, y = noise(i+78)*890-220;
-        if (y < shore(x)+27) continue;
+        float x = noise(i+673)*2390-1195+dx, y = noise(i+78)*890-220+dy;
+        if (x < area.x-8 || x > area.x+area.width+160 || y < area.y-32 ||
+            y > area.y+area.height+32 || y < shore(x)+27) continue;
         Color c = i%3 ? (Color){255,255,207,158} : (Color){193,108,53,97};
         oval(x,y,1+noise(i)*3,.7f+noise(i+7),c);
         if (!(i%5)) oval(x-6,y+3,1.3f,.9f,c);
@@ -522,9 +574,16 @@ static void bathers(const Art *art, float t)
     }
 }
 
-static void beach(const Art *art, float t)
+static void beach(const Art *art, float t, Rectangle area)
 {
-    shoreline(t);
+    shoreline(t,area);
+    float right = area.x+area.width;
+    for (float dx = first_strip(area.x-32,2380); dx < right+32+1190; dx += 2380)
+        surf_glints(area,t,dx);
+    for (float dx = first_strip(area.x-8,2390); dx < right+160+1195; dx += 2390) {
+        beach_marks(area,dx,0);
+        if (area.y+area.height+32 > 670) beach_marks(area,dx,890);
+    }
     bathers(art,t);
     pier(art);
     towel(-438,-61,-32,(Color){238,89,80,255});
@@ -587,12 +646,17 @@ void draw_destination_land(const Game *g, const Art *art, int map, TownCamera ca
     float z = zoom_scale(camera.zoom);
     float center = map == MEADOW ? 12.5f : 6.5f;
     Vector2 origin = cell_screen(camera,center,center);
-    DrawRectangle(0,0,VIEW_W,VIEW_H,(Color){16,149,215,255});
+    Rectangle view = view_bounds();
+    // Work in the same lot-relative coordinates as the painted landmarks.
+    // The solid sky/deep water continues past the top of each gradient.
+    Rectangle area = {(view.x-origin.x)/z,(view.y-origin.y)/z,view.width/z,view.height/z};
+    Color background = map == MEADOW ? meadow_sky : map == LAGOON ? deep_water : island_sky;
+    DrawRectangleRec(view,background);
     rlPushMatrix();
     rlTranslatef(origin.x,origin.y,0);
     rlScalef(z,z,1);
     if (map == TICKI) {
-        backdrop(time,camera.center.x*.52f);
+        backdrop(time,camera.center.x*.52f,area);
         current(time);
         Texture2D shore = art->ticki_shore;
         DrawTexturePro(shore,(Rectangle){0,0,shore.width,shore.height},
@@ -600,10 +664,7 @@ void draw_destination_land(const Game *g, const Art *art, int map, TownCamera ca
         Texture2D grove = art->grove;
         DrawTexturePro(grove,(Rectangle){0,0,grove.width,grove.height},
                        (Rectangle){-102,56,204,102},(Vector2){0},0,WHITE);
-    } else if (map == LAGOON) beach(art,time);
-    else {
-        Vector2 focus = project(center,center);
-        meadow(art,time,camera.center.x,camera.center.y-focus.y,z);
-    }
+    } else if (map == LAGOON) beach(art,time,area);
+    else meadow(art,time,camera.center.x,area);
     rlPopMatrix();
 }

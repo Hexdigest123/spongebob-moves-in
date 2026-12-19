@@ -18,12 +18,16 @@ if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
 endif()
 
 find_package(PkgConfig REQUIRED)
-pkg_check_modules(RAYLIB REQUIRED IMPORTED_TARGET raylib>=6.0)
+# 6.2 includes the ComputeSHA256 correctness fix (raylib #6144).
+pkg_check_modules(RAYLIB REQUIRED IMPORTED_TARGET raylib>=6.2)
 
 add_library(town_core src/core/grid.c src/core/save.c src/core/sim.c src/catalog.c
     src/core/day.c src/core/day_save.c src/core/production.c src/core/streets.c src/core/level.c
     src/core/fishing.c src/core/work.c src/core/quests.c src/core/destinations.c src/core/preferences.c
-    src/core/selling.c src/core/market.c src/core/orchard.c src/core/elapsed.c src/core/daily.c)
+    src/core/gifts.c
+    src/core/selling.c src/core/market.c src/core/orchard.c src/core/elapsed.c src/core/daily.c
+    src/core/finds.c src/core/city.c src/core/city_save.c src/core/terrain.c src/core/city_route.c
+    src/core/city_stroke.c)
 target_include_directories(town_core PUBLIC src)
 if(NOT MSVC)
     target_link_libraries(town_core PUBLIC m)
@@ -36,13 +40,14 @@ add_library(town_view src/render/projection.c src/render/town.c src/render/walk.
     src/render/fur.c src/render/companions.c src/render/gary.c src/render/life_ring.c
     src/render/hunt.c src/render/net.c src/render/bubble_ride.c)
 target_link_libraries(town_view PUBLIC town_core PkgConfig::RAYLIB)
-add_library(town_play src/editor.c src/story.c src/clearing.c src/ui/clearing.c src/ui/menus.c src/ui/widgets.c
+add_library(town_play src/editor.c src/story.c src/clearing.c src/clear_brush.c src/ui/clearing.c src/ui/cake.c src/ui/menus.c src/ui/widgets.c
     src/ui/production.c src/ui/story.c src/ui/title.c src/ui/pickups.c
     src/ui/tasks.c src/ui/neighborhood.c src/ui/wishes.c src/ui/level.c src/ui/fishing.c
     src/ui/work.c src/ui/fields.c src/ui/decor.c src/ui/activities.c src/destination.c src/ui/destination.c
     src/dialogue_lines.c src/ui/dialogue.c src/ui/recipes.c src/ui/construction.c
     src/ui/beach.c src/ui/films.c src/ui/school.c src/ui/lab.c src/ui/tiki.c src/ui/tiki_cast.c
-    src/ui/leash.c src/ui/lagoon.c)
+    src/ui/leash.c src/ui/lagoon.c src/ui/outings.c src/ui/finds.c src/ui/museum.c src/ui/passport.c
+    src/ui/allowance.c src/ui/cinema.c src/ui/jail.c)
 target_link_libraries(town_play PUBLIC town_view)
 add_executable(bikini-bottom src/main.c src/platform/smoke.c src/platform/loop.c src/platform/storage.c src/platform/mixer.c
     src/platform/input.c src/platform/intro.c)
@@ -75,6 +80,16 @@ function(town_asset source)
     get_filename_component(folder "${dest}" DIRECTORY)
     install(FILES "${source}" DESTINATION "${folder}")
     file(APPEND "${CMAKE_CURRENT_BINARY_DIR}/town-media.txt" "${dest}\n")
+
+    file(SIZE "${CMAKE_CURRENT_SOURCE_DIR}/${source}" bytes)
+    if(bytes LESS 1 OR bytes GREATER 2147483647)
+        message(FATAL_ERROR "${source} is empty or too large for raylib's file API")
+    endif()
+    file(SHA256 "${CMAKE_CURRENT_SOURCE_DIR}/${source}" digest)
+    # ComputeSHA256 returns eight numeric words, in digest order on either endian.
+    string(REGEX REPLACE "(........)" "0x\\1u," words "${digest}")
+    set_property(DIRECTORY APPEND_STRING PROPERTY TOWN_MEDIA_ROWS
+        "    {\"${dest}\", ${bytes}, {${words}}},\n")
 endfunction()
 
 option(TOWN_VIDEO "Play the supplied intro and move-in shorts with FFmpeg" ON)
@@ -111,11 +126,12 @@ endforeach()
 town_asset("packaging/bikini-bottom.png" "assets/desktop/bikini-bottom.png")
 foreach(sprite daves-house meal-faces neighbor-meals moods net-store wanted-poster fields-sign twin-light sunset-light
                patrick-rock-lift patrick-rock-sand patrick-builder jelly-trap sand-castle sand-stadium karate-headguard
+               sightseeing-camera fresh-bun contest-barbell flower-pot held-bouquet held-perfume
                rear-views officer-sage officer-sage-portrait officer-coral officer-coral-portrait
                kelpshake kelpshake-rear kelp-shake ticki-sign ticki-shore music-grove tikis ticki-canoe ticki-paddler)
     town_asset("assets/desktop/${sprite}.png")
 endforeach()
-foreach(actor krabs spongebob dave patrick squidward sandy judy harry plankton larry puff toasterbot officer gary)
+foreach(actor krabs spongebob dave patrick squidward sandy judy harry plankton larry puff toasterbot officer neptune pearl gene manray gary)
     town_asset("assets/desktop/rigs/${actor}.rig")
 endforeach()
 foreach(sound stadium-rave.ogg ticki.ogg clarinet.wav krabs-money.wav)
@@ -125,6 +141,10 @@ foreach(font lilita-one nunito)
     town_asset("assets/fonts/${font}.ttf")
     town_asset("assets/moves-in/browser/fonts/${font}-LICENSE.txt" "assets/fonts/${font}-LICENSE.txt")
 endforeach()
+
+get_property(media_rows DIRECTORY PROPERTY TOWN_MEDIA_ROWS)
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/town-media.inc" CONTENT "${media_rows}")
+target_include_directories(bikini-bottom PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 
 include(CTest)
 if(BUILD_TESTING)
@@ -138,11 +158,14 @@ if(BUILD_TESTING)
                  commute work fields encounters juice quests decor activities destinations rig_data discovery
                  preferences dialogue cinema plankton selling pantry drumming larry films school chum workshop market
                   orchard orchard_story drinks elapsed police kelp kelp_quest kelp_story ticki leash gary leash_story tiki_guest
-                  lagoon_guest bubble_ride retreat daily)
+                  lagoon_guest bubble_ride retreat daily outings finds icecream requests gifts museum passport cake station_audio
+                  pearl pearl_story allowance allowance_story rocket_audio gene gene_walk manray manray_walk jail good_deed
+                  progression save_recovery manray_audio city terrain city_route camera_sim city_stroke live_land
+                  land_panel landscape_city outer_clear clear_brush)
         add_executable(${test}_test tests/${test}_test.c)
-        if(test MATCHES "^(core|catalog|production|day|day_save|streets|level|fishing|quests|destinations|preferences|selling|workshop|market|orchard|drinks|elapsed|police|kelp|ticki|leash|daily)$")
+        if(test MATCHES "^(core|catalog|production|day|day_save|streets|level|fishing|quests|destinations|preferences|selling|workshop|market|orchard|drinks|elapsed|police|kelp|ticki|leash|daily|pearl|allowance|gene|manray|progression|save_recovery|city|terrain|city_route|city_stroke)$")
             target_link_libraries(${test}_test PRIVATE town_core)
-        elseif(test MATCHES "^(editor|story|walk|visits|traffic|mood|jellies|fish_walk|fishing_story|jelly_food|commute|work|fields|encounters|juice|decor|activities|discovery|dialogue|cinema|plankton|pantry|drumming|larry|films|school|chum|orchard_story|kelp_quest|kelp_story|gary|leash_story|tiki_guest|lagoon_guest|bubble_ride|retreat)$")
+        elseif(test MATCHES "^(editor|story|walk|visits|traffic|mood|jellies|fish_walk|fishing_story|jelly_food|commute|work|fields|encounters|juice|decor|activities|discovery|dialogue|cinema|plankton|pantry|drumming|larry|films|school|chum|orchard_story|kelp_quest|kelp_story|gary|leash_story|tiki_guest|lagoon_guest|bubble_ride|retreat|outings|finds|icecream|requests|gifts|museum|passport|cake|station_audio|pearl_story|allowance_story|jail|good_deed|camera_sim|live_land|land_panel|landscape_city|outer_clear|clear_brush)$")
             target_link_libraries(${test}_test PRIVATE town_play)
         else()
             target_link_libraries(${test}_test PRIVATE town_view)

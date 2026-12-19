@@ -8,14 +8,14 @@ const char *leash_title(int kind)
     return kind == LEASH_GARY ? "Walk Gary" : "Walk a jellyfish";
 }
 
-void leash_portrait(const Ui *ui, int kind, Vector2 center, float size)
+void leash_portrait(const Ui *ui, int kind, Vector2 center, float size, Color tint)
 {
     if (kind == LEASH_GARY) {
         Rectangle box = {center.x-size/2,center.y-size/2,size,size};
-        ui_image(ui,ui->art->gary_portrait,box,WHITE,true);
+        ui_image(ui,ui->art->gary_portrait,box,tint,true);
     } else {
         center.y -= size*.15f;
-        draw_jelly(center,size*.73f,12,2,JELLY_PINK,1);
+        draw_shaded_jelly(center,size*.73f,12,2,JELLY_PINK,1,tint.g/255.f);
     }
 }
 
@@ -28,8 +28,10 @@ static const char *blocked(const Game *g, int kind)
         return d->leash.ticks ? "SpongeBob is walking a jellyfish" : "Collect the jellyfish walk reward first";
     if (kind == LEASH_GARY && g->gary.searching) return "Find Gary near the Pineapple";
     if (g->meals[SPONGEBOB].left) return "SpongeBob is eating";
+    if (g->receiving[SPONGEBOB].left) return "SpongeBob is enjoying a gift";
     if (g->celebration_left[SPONGEBOB]) return "SpongeBob is blowing bubbles";
     if (d->visits[SPONGEBOB]) return "SpongeBob is visiting home";
+    if (contest_member(d,SPONGEBOB)) return "Finish the grill contest first";
     if (d->work[SPONGEBOB].phase == WORK_READY) return "Collect the dance reward first";
     int trip = day_trip(d,SPONGEBOB);
     if (trip >= 0) return d->trips[trip].ticks ? "SpongeBob is fishing" : "Collect the catch first";
@@ -59,7 +61,7 @@ void leash_panel(Ui *ui)
         DrawRectangleRoundedLinesEx(card,.2f,12,3,UI_BARK);
         DrawCircleV((Vector2){428,328},91,UI_AQUA);
         DrawCircleV((Vector2){428,328},86,UI_CREAM);
-        leash_portrait(ui,kind,(Vector2){428,328},143);
+        leash_portrait(ui,kind,(Vector2){428,328},143,WHITE);
         const char *line = ready ? "Walk complete!" : running ? "Out for a walk" : "Free town walk";
         ui_text(ui,f,line,(Vector2){739,257},35,ready ? UI_KELP : UI_CREAM);
         int ticks = running ? job->ticks : LEASH_TICKS;

@@ -1,4 +1,5 @@
 #include "editor.h"
+#include "clear_brush.h"
 #include "dialogue.h"
 
 #include <math.h>
@@ -51,6 +52,8 @@ static void commit(Game *game, const Town *next)
 
 static bool pave(Game *g, Town *town, Cell cell, bool enabled)
 {
+    if (g->mode == STORY && g->city && !town_inside(cell))
+        return city_paint_road(g->city,cell,enabled);
     return g->mode == STORY ? day_road(&g->day,town,cell,enabled) :
                               town_path(town,footprints,cell,enabled);
 }
@@ -61,10 +64,18 @@ void editor_paint(Game *game, bool erase)
     Cell end = game->hover_cell;
     Vector2 previous = game->last_pointer;
     game->last_pointer = game->pointer;
-    if (game->last_cell.x == end.x && game->last_cell.y == end.y) return;
-    Cell at = town_inside(game->last_cell) ? game->last_cell : end;
+    bool extended = game->mode == STORY && game->city;
+    bool tracked = extended ? game->stroke_cell : town_inside(game->last_cell);
+    if (!game->over_world) {
+        game->stroke_cell = false;
+        game->last_cell = (Cell){-1,-1};
+        return;
+    }
+    if (tracked && game->last_cell.x == end.x && game->last_cell.y == end.y) return;
+    Cell at = tracked ? game->last_cell : end;
     game->last_cell = end;
-    if (!game->over_world || !town_inside(at)) return;
+    game->stroke_cell = true;
+    if (!extended && !town_inside(at)) return;
 
     // Trace the actual pointer segment through the diamonds. Snapping both
     // endpoints to cell centers first makes the route depend on frame rate.
@@ -73,6 +84,7 @@ void editor_paint(Game *game, bool erase)
     float dx = fabsf(finish.x - start.x), dy = fabsf(finish.y - start.y);
     int sx = end.x > at.x ? 1 : -1, sy = end.y > at.y ? 1 : -1;
     Town next = game->town;
+    size_t mark = city_road_mark(game->city);
     unsigned char before[ROAD_BYTES];
     if (game->mode == STORY && !game->painting) memcpy(before,game->day.paving,sizeof before);
     bool changed = pave(game,&next,at,!erase);
@@ -93,9 +105,15 @@ void editor_paint(Game *game, bool erase)
             if (!game->painting) {
                 int capacity = sizeof game->road_history/sizeof game->road_history[0];
                 if (game->history_count == capacity) {
+                    size_t discard = game->road_marks[1];
+                    city_forget_roads(game->city,discard);
+                    mark -= discard;
+                    for (int i = 1; i < capacity; ++i)
+                        game->road_marks[i-1] = game->road_marks[i]-discard;
                     memmove(game->road_history,game->road_history+1,(capacity-1)*ROAD_BYTES);
                     --game->history_count;
                 }
+                game->road_marks[game->history_count] = mark;
                 memcpy(game->road_history[game->history_count++],before,ROAD_BYTES);
             }
             bool expanded = !game->town.expanded_index_plus1 && next.expanded_index_plus1;
@@ -134,6 +152,7 @@ static void enter_tool(Game *game, Tool tool)
     game->tool = tool;
     game->selected = game->moving = game->hovered = -1;
     game->pinned = game->erasing = false;
+    game->restore_lot = 0;
     game->preview_flipped = 0;
 }
 
@@ -193,15 +212,47 @@ static void open_panel(Game *game, Panel panel)
 static void back(Game *game)
 {
     game->cue = CUE_CLOSE;
-    if (game->panel == FILMS_PANEL) {
+    if (game->panel == BRUSH_PANEL) {
+        game->panel = NO_PANEL;
+        brush_begin(game);
+    } else if (game->panel == LAND_PANEL && game->city && game->land_selected) {
+        game->land_selected = false;
+        game->message_time = 0;
+    } else if (game->panel == CLEAR_PANEL && game->cake.preview) {
+        game->cake.preview = false;
+        game->camera = game->cake.previous;
+        game->message_time = 0;
+    } else if (game->panel == FILMS_PANEL) {
         game->panel = game->films_return;
         game->replay = 0;
         game->message_time = 0;
-    } else if (game->panel == DAILY_PANEL) {
+    } else if (game->passport_return && (game->panel == BUILD_PANEL || game->panel == LAND_PANEL ||
+                                       game->panel == TASK_PANEL)) {
+        game->passport_return = false;
+        game->panel = PASSPORT_PANEL;
+        game->message_time = 0;
+    } else if (game->panel == DAILY_PANEL || game->panel == PASSPORT_PANEL) {
         game->panel = LEVEL_PANEL;
         game->message_time = 0;
     } else if (game->panel == LAB_PANEL) {
         game->panel = game->lab_return;
+        game->message_time = 0;
+    } else if (game->panel == FINDS_PANEL) {
+        game->panel = game->finds_return;
+        game->finds_return = NO_PANEL;
+        game->message_time = 0;
+    } else if (game->panel == OUTING_PANEL) {
+        game->panel = game->outing_return;
+        game->outing_return = NO_PANEL;
+        game->message_time = 0;
+    } else if (game->panel == MUSEUM_PANEL) {
+        game->panel = game->museum_return;
+        game->museum_return = NO_PANEL;
+        game->message_time = 0;
+    } else if (game->panel == SCHOOL_PANEL || game->panel == COOKOFF_PANEL ||
+               game->panel == ALLOWANCE_PANEL) {
+        game->panel = game->event_return;
+        game->event_return = NO_PANEL;
         game->message_time = 0;
     } else if (game->panel == WORK_PANEL && game->work_return != NO_PANEL) {
         game->panel = game->work_return;
@@ -213,6 +264,10 @@ static void back(Game *game)
     } else if (game->panel == UPGRADE_PANEL) {
         game->panel = PRODUCTION_PANEL;
         game->message_time = 0;
+    } else if (game->panel == RECIPES_PANEL && game->passport_book) {
+        game->passport_book = false;
+        game->panel = PASSPORT_PANEL;
+        game->message_time = 0;
     } else if (game->panel == SALE_PANEL || game->panel == RECIPES_PANEL) {
         game->panel = PANTRY_PANEL;
         game->message_time = 0;
@@ -221,16 +276,60 @@ static void back(Game *game)
                     ? PAUSE_PANEL : NO_PANEL;
     } else if (game->tool == PLACE) {
         int original = game->moving;
+        bool restore = game->restore_lot != 0;
         enter_tool(game, BROWSE);
+        if (restore) {
+            game->panel = BUILD_PANEL;
+            game->message_time = 0;
+        }
         if (game->mode == SANDBOX) game->selected = original;
         if (original < 0 && game->mode == SANDBOX) game->panel = BUILD_PANEL;
-    } else if (game->tool == ROADS || game->tool == RELOCATE || game->selected >= 0) {
+    } else if (game->tool == ROADS || game->tool == CLEAR_BRUSH ||
+               game->tool == RELOCATE || game->selected >= 0) {
         enter_tool(game, BROWSE);
     } else if (game->mode == STORY && game->activity_open && game->focus_left > 0) {
         story_deselect(game);
     } else {
         open_panel(game, PAUSE_PANEL);
     }
+}
+
+static void story_land_tool(Game *game, ActionType action)
+{
+    if (game->tool != BROWSE && game->tool != ROADS && game->tool != CLEAR_BRUSH) return;
+    if (action == ACT_LAND && game->panel == LAND_PANEL) {
+        // L closes the map; Escape still backs out of the selection first.
+        game->land_selected = false;
+        game->message_time = 0;
+        back(game);
+        return;
+    }
+    if (action == ACT_ROADS && !day_built(&game->day,PINEAPPLE_LOT)) {
+        editor_message(game,"Place the Pineapple before paving streets.");
+        return;
+    }
+    if (action == ACT_BRUSH && !day_has_cleared(&game->day)) {
+        editor_message(game,day_expansions(&game->day) ?
+            "Clear one plant or rock first." : "Buy a parcel to unlock clearing.");
+        return;
+    }
+    if (game->panel == LAND_PANEL && game->land_selected) {
+        // Visit checks actual ownership, even for an unquoted, unreachable plot.
+        story_action(game,(Action){ACT_VISIT,0});
+        if (game->panel == LAND_PANEL) {
+            editor_message(game,"Choose a parcel you own to pave or clear.");
+            return;
+        }
+    }
+    story_deselect(game);
+    brush_begin(game);
+    Tool tool = action == ACT_ROADS ? ROADS : action == ACT_BRUSH ? CLEAR_BRUSH : BROWSE;
+    enter_tool(game,game->tool == tool ? BROWSE : tool);
+    game->passport_return = false;
+    game->find_left = game->message_time = 0;
+    game->clear_kind = KIND_COUNT;
+    game->cue = CUE_TAP;
+    if (action == ACT_LAND) story_action(game,(Action){ACT_LAND,0});
 }
 
 static void confirm(Game *game)
@@ -263,25 +362,99 @@ static void confirm(Game *game)
     game->selected = index < 0 ? game->town.count - 1 : index;
 }
 
+// The target set depends on the visible sprite shapes, including secondary
+// plants. Resolve it with the same art as map picking on both clicks.
+void editor_cake(Game *g, const Art *art, ActionType action)
+{
+    if (g->mode != STORY || g->tool != BROWSE || g->panel != CLEAR_PANEL) return;
+    if (action == ACT_CAKE_PREVIEW && !g->cake.preview) {
+        CakeArea area = story_cake_area(g,art);
+        if (!area.count) return;
+        g->cake.area = area;
+        g->cake.preview = true;
+        g->cake.until = 0;
+        g->cake.previous = g->camera;
+        // Frame the five-tile diamond clear of the confirmation board.
+        g->camera.zoom = ZOOM_MAX-1;
+        g->camera.center = project(area.center.x,area.center.y);
+        float z = zoom_scale(g->camera.zoom);
+        g->camera.center.x += 230/z;
+        g->camera.center.y -= 30/z;
+        g->message_time = 0;
+        g->cue = CUE_OPEN;
+    } else if (action == ACT_CAKE_USE && g->cake.preview) {
+        if (g->day.jelly < CAKE_JELLY_PRICE) return;
+        if (!story_use_cake(g,art)) {
+            back(g);
+            editor_message(g,"The area changed. Check the preview again.");
+            return;
+        }
+        g->cake.until = g->clock.ticks + CAKE_BURST_TICKS;
+        g->clear_kind = KIND_COUNT;
+    }
+}
+
+void editor_save_failed(Game *game, bool switching)
+{
+    bool retry = game->panel == SAVE_ERROR_PANEL;
+    if (!retry) game->save_return = game->panel;
+    game->panel = SAVE_ERROR_PANEL;
+    game->save_switch = switching;
+    game->confirm_discard = false;
+    game->leave = game->quit = false;
+    game->dirty = true;
+    game->message_time = 0;
+    if (retry) editor_message(game,"Couldn't save yet. Your town is still open.");
+}
+
+static void save_error_action(Game *g, Action action)
+{
+    if (action.type == ACT_CLOSE) {
+        if (g->confirm_discard) g->confirm_discard = false;
+        else {
+            g->panel = g->save_return;
+            g->save_switch = false;
+            editor_message(g,"Changes still unsaved. Autosave will retry.");
+        }
+    } else if (action.type == ACT_RETRY_SAVE && !g->confirm_discard) {
+        g->leave = g->save_switch;
+        g->quit = !g->save_switch;
+    } else if (action.type == ACT_DISCARD_QUIT && !g->save_switch) {
+        // A second click on the original button must never discard changes.
+        if (action.value == 0) g->confirm_discard = true;
+        else if (action.value == 1 && g->confirm_discard) g->quit = true;
+    }
+}
+
 void editor_action(Game *game, Action action)
 {
+    if (action.type == ACT_FULLSCREEN) {
+        game->toggle_fullscreen = true;
+        game->cue = CUE_TAP;
+        return;
+    }
     if (action.type == ACT_MUTE && game->panel != NAME_PANEL) {
         game->sound.muted = !game->sound.muted;
         game->cue = CUE_TAP;
         return;
     }
+    if (game->panel == SAVE_ERROR_PANEL) {
+        save_error_action(game,action);
+        return;
+    }
     if (game->panel == TALK_PANEL) {
-        bool karen = game->talk_scene == TALK_KAREN;
+        int *line = game->talk_scene == TALK_KAREN ? &game->day.karen_line :
+                    game->talk_scene == TALK_PEARL ? &game->day.pearl_line : NULL;
         if (action.type == ACT_TALK_NEXT && story_line(game->talk_scene,game->talk_index+1)) {
             ++game->talk_index;
-            if (karen) {
-                game->day.karen_line = game->talk_index+1;
+            if (line) {
+                *line = game->talk_index+1;
                 game->dirty = true;
             }
             game->cue = CUE_TAP;
         } else if (action.type == ACT_CLOSE || action.type == ACT_TALK_SKIP || action.type == ACT_TALK_NEXT) {
-            if (karen) {
-                game->day.karen_line = 0;
+            if (line) {
+                *line = 0;
                 game->dirty = true;
             }
             game->panel = game->talk_return;
@@ -415,6 +588,13 @@ void editor_action(Game *game, Action action)
     }
     if (game->mode == STORY) {
         if (action.type == ACT_RESET || action.type == ACT_RESET_YES) return;
+        if ((action.type == ACT_LAND || action.type == ACT_ROADS || action.type == ACT_BRUSH) &&
+            (game->panel == NO_PANEL || (game->panel == LAND_PANEL && game->city) ||
+             (game->panel == BRUSH_PANEL && game->tool == CLEAR_BRUSH) ||
+             (game->panel == BUILD_PANEL && action.type == ACT_ROADS))) {
+            story_land_tool(game,action.type);
+            return;
+        }
         if (action.type == ACT_GARY) {
             if (game->panel == NO_PANEL && game->tool == BROWSE && game->drag_food < 0 &&
                 game->gary.visible) {
@@ -442,45 +622,47 @@ void editor_action(Game *game, Action action)
             game->dirty = true;
             return;
         }
-        if (action.type == ACT_ROADS && (game->panel == NO_PANEL || game->panel == BUILD_PANEL) &&
-            (game->tool == BROWSE || game->tool == ROADS)) {
-            if (!day_built(&game->day,PINEAPPLE_LOT)) {
-                editor_message(game,"Place the Pineapple before paving streets.");
-                return;
-            }
-            story_deselect(game);
-            enter_tool(game,game->tool == ROADS ? BROWSE : ROADS);
-            game->cue = CUE_TAP;
-            game->find_left = game->message_time = 0;
-            return;
-        }
         if (game->tool == ROADS && action.type == ACT_ERASER) {
             game->erasing = !game->erasing;
             game->cue = CUE_TAP;
             return;
         }
         if (game->tool == ROADS && action.type == ACT_UNDO) {
-            if (!game->history_count) editor_message(game,"No asphalt strokes to undo.");
-            else if (day_roads_restore(&game->day,&game->town,game->road_history[game->history_count-1])) {
+            if (!game->history_count) {
+                editor_message(game,"No asphalt strokes to undo.");
+                return;
+            }
+            FirstDay next = game->day;
+            Town town = game->town;
+            int last = game->history_count-1;
+            if (day_roads_restore(&next,&town,game->road_history[last]) &&
+                (!game->city || city_undo_roads(game->city,game->road_marks[last]))) {
+                game->town = town;
+                game->day = next;
                 --game->history_count;
                 game->dirty = true;
                 game->cue = CUE_TAP;
                 story_layout_changed(game,-1);
             } else {
                 game->history_count = 0;
+                city_forget_roads(game->city,city_road_mark(game->city));
                 editor_message(game,"The town has changed. This street no longer fits.");
             }
             return;
         }
         if (action.type == ACT_HOME) {
             story_camera(&game->camera);
+            if (game->panel == LAND_PANEL && game->city) {
+                game->land_selected = false;
+                game->camera.zoom = ZOOM_MIN;
+            }
             game->cue = CUE_TAP;
             return;
         }
         if (action.type == ACT_MOVE || action.type == ACT_BUILD ||
             action.type == ACT_CONFIRM || action.type >= ACT_SPEED) {
             story_action(game, action);
-            if ((action.type == ACT_EXPAND || action.type == ACT_CLEAR_JOB) &&
+            if ((action.type == ACT_EXPAND || action.type == ACT_CLEAR_JOB || action.type == ACT_CLAIM_FIND) &&
                 day_reserve_campus(&game->day,&game->town)) story_layout_changed(game,BOATING_SCHOOL);
             if (game->panel != NO_PANEL || game->tool != BROWSE) story_deselect(game);
             return;
@@ -507,7 +689,9 @@ void editor_action(Game *game, Action action)
     case ACT_HOME: camera_home(&game->camera); game->cue = CUE_TAP; break;
     case ACT_ZOOM: {
         int zoom = game->camera.zoom;
-        camera_zoom(&game->camera, action.value, view_center);
+        if (game->city && game->mode == STORY)
+            story_zoom(&game->camera,action.value,view_center);
+        else camera_zoom(&game->camera, action.value, view_center);
         if (game->camera.zoom != zoom) game->cue = CUE_TAP;
         break;
     }

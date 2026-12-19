@@ -14,25 +14,47 @@ typedef enum {
     UI_SPLASH, UI_CHOOSE,
     UI_SOUND_ON, UI_SOUND_OFF, UI_MUSIC_ON, UI_MUSIC_OFF,
     UI_FOOD_MENU, UI_WISH_FOOTER, UI_WISH_TAB, UI_WISH_FULL,
-    UI_HEART, UI_MEAL_FACES, UI_SPONGE_GRIN, UI_KRABS_FEAST, UI_NEIGHBOR_MEALS, UI_PATRICK_CHEER,
-    UI_NET, UI_CLARINET, UI_TRAP, UI_CASTLE, UI_STADIUM, UI_KAREN, UI_PUFFED, UI_BOAT, UI_TODAY, UI_COUNT
+    UI_HEART, UI_MEAL_FACES, UI_KRABS_FEAST, UI_NEIGHBOR_MEALS, UI_PATRICK_CHEER,
+    UI_NET, UI_CLARINET, UI_TRAP, UI_CASTLE, UI_STADIUM, UI_KAREN, UI_PUFFED, UI_BOAT, UI_TODAY,
+    UI_TREASURE, UI_DRIFTWOOD, UI_COUNT
 } UiImage;
 
 enum { PREVIEW_SANDY = RESIDENT_COUNT, PREVIEW_SPONGE, PREVIEW_MUSIC, PREVIEW_JOB,
-       SCHOOL_DRIVER, SCHOOL_TEACHER, GARY_SLOT, ACTOR_SLOTS };
+       SCHOOL_DRIVER, SCHOOL_TEACHER, GARY_SLOT, CHEF_SPONGE, CHEF_KING,
+       ALLOWANCE_PEARL, ALLOWANCE_KRABS, ACTOR_SLOTS };
+enum { SANDY_GRIP = 23 }; // Distance from the center of the contest bar at normal zoom.
+// The street jig can swing a glove 76 px sideways and 125 px up. Reserve
+// room in the 144 px cell; drawing and hand placement use the full size.
+#define MAN_RAY_STAGE .9f
+
+static inline bool actor_eats_on_rig(int who)
+{
+    return who == SPONGEBOB || who == LARRY || who == PUFF || who == NEPTUNE || who == PEARL ||
+           who == GENE || who == MAN_RAY || is_bot(who) || is_officer(who);
+}
+
+// Unmirrored cast-cell pixels relative to the feet; positive y is down.
+typedef struct { Vector2 grip; float angle, size, handle; } GiftProp;
+// Details painted on the head and eye cards, without bones of their own.
+typedef struct { float open, look_down; bool grin; } AllowanceFace;
+AllowanceFace rig_allowance(const RigData *rig, RigMatrix *pose, int who, int line, float frame);
+
 typedef struct {
     RigData models[RESIDENT_COUNT];
     RigData gary;
     Texture2D gary_skin;
-    Texture2D skin[RESIDENT_COUNT], gloves, clarinet, headguard, drum, drum_reverse;
-    Texture2D wand, money;
+    Texture2D skin[RESIDENT_COUNT], pearl_reverse, gloves, clarinet, headguard, drum, drum_reverse;
+    Texture2D wand, money, camera, bun, presents[2];
     int wand_first; // First prop triangle after SpongeBob's karate mitts.
     Texture2D officer_heads[2];
     RenderTexture2D sheet;
     Shader cutout, resolve, fur;
+    bool masking; // Keep the active cutout shader when replaying poses for light occlusion.
     int fur_region, fur_size, fur_style;
     bool furry[RESIDENT_COUNT];
     Vector2 anchor[ACTOR_SLOTS];
+    GiftProp gift[RESIDENT_COUNT];
+    Vector2 sponge_mouth; // Relative to the feet in body heights, independent of the leash hand.
     Rectangle bot_bounds[BOT_BLUE-BOT_RED+1]; // Normalized to street figure height, relative to feet.
     int preview_actor;
 } Cast;
@@ -40,7 +62,7 @@ typedef struct {
 typedef struct {
     Texture2D sand, outskirts, edge, corner, path[16];
     Texture2D objects[KIND_COUNT], ui[UI_COUNT];
-    Texture2D lifted_rock, rock_sand, builder;
+    Texture2D lifted_rock, rock_sand, builder, barbell;
     Texture2D lifted_rear;
     Image lifted_rear_mask;
     Texture2D grill[4][2]; // Production frame, facing
@@ -72,6 +94,7 @@ bool cast_init(Cast *cast);
 void cast_free(Cast *cast);
 bool patrol_left(float seconds);
 void life_ring(Vector3 grip, float scale, float seconds);
+void held_prop(const Cast *cast, int who, Vector2 hip, Vector2 grip, float scale);
 bool fur_init(Cast *cast);
 void fur_sprite(const Cast *cast, int who, Texture2D texture, Rectangle src, Rectangle dst,
                 Vector2 pivot, float angle, Color tint, Vector2 size, bool stage);

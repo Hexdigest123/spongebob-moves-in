@@ -536,20 +536,37 @@ static void orchard_menus(void)
 {
     FirstDay *d = &game.day;
     click(ACT_CLOSE,0);
-    d->kitchen.xp = 40000;
-    d->kelp_harvests = 8; // Five shakes plus five unspent kelp in the all-products fixture.
+    d->kitchen.xp = 84175;
+    d->kitchen.coins += 6500;
+    d->kelp_harvests = 15; // Five shakes, five fries and five unspent kelp.
     bool built = false;
     for (int y = 0; !built && y < TOWN_SIZE; ++y)
         for (int x = 0; !built && x < TOWN_SIZE; ++x)
             built = day_build(d,&game.town,(Object){KELPSHAKE,x,y});
     CHECK(built);
     d->shakes_made = 5;
+    built = false;
+    for (int y = 0; !built && y < TOWN_SIZE; ++y)
+        for (int x = 0; !built && x < TOWN_SIZE; ++x)
+            built = day_build(d,&game.town,(Object){ICE_CREAM,x,y});
+    CHECK(built);
     for (int kind = ORANGE_TREE; kind <= LIME_TREE; ++kind) {
         bool planted = false;
         for (int y = 0; !planted && y < TOWN_SIZE; ++y)
             for (int x = 0; !planted && x < TOWN_SIZE; ++x)
                 planted = day_build(d,&game.town,(Object){kind,x,y});
         CHECK(planted);
+    }
+    d->kitchen.xp = 329075;
+    d->kitchen.coins += 18500;
+    const int gift_lots[] = {JUDY_LOT,FLOWER_LOT,FIRST_POT,PERFUME_LOT};
+    for (int i = 0; i < 4; ++i) {
+        int lot = gift_lots[i];
+        built = day_built(d,lot);
+        for (int y = 0; !built && y < TOWN_SIZE; ++y)
+            for (int x = 0; !built && x < TOWN_SIZE; ++x)
+                built = day_build(d,&game.town,(Object){lot_kinds[lot],x,y});
+        CHECK(built);
     }
     for (int i = 0; i < FOOD_COUNT; ++i) {
         CHECK(day_recipe(d,i));
@@ -591,6 +608,21 @@ static void orchard_menus(void)
         CHECK(game.book_page == 1 && game.book_product == recipes[FOOD_KELP].did);
         click(ACT_BOOK_BACK,0);
         CHECK(game.book_product == recipes[KELP_SHAKE].did && button(ACT_FIND,KELPSHAKE));
+        select_recipe(SALTY_BANANA);
+        click(ACT_BOOK_LINK,recipes[BANANA_ICE].did);
+        CHECK(button(ACT_FIND,ICE_CREAM));
+        click(ACT_BOOK_LINK,recipes[BANANA].did);
+        CHECK(button(ACT_FIND,MARKET));
+        select_recipe(BANANA_BREAD);
+        click(ACT_BOOK_LINK,recipes[SPONGE_CAKE].did);
+        CHECK(button(ACT_FIND,BAKERY));
+        select_recipe(KELP_FRIES);
+        click(ACT_BOOK_LINK,recipes[POTATO].did);
+        CHECK(button(ACT_FIND,SEED_SHOP));
+        select_recipe(CAPSIZE);
+        CHECK(button(ACT_FIND,PERFUME_SHOP));
+        click(ACT_BOOK_LINK,recipes[CUP_CORAL].did);
+        CHECK(button(ACT_FIND,FLOWER_POT));
     } else CHECK(!button(ACT_BOOK_PAGE,1));
     click(ACT_CLOSE,0);
     click(ACT_SELL_MODE,0);
@@ -608,6 +640,7 @@ static void orchard_menus(void)
     }
     click(ACT_CLOSE,0);
     open_station(MARKET,FRUIT);
+    CHECK(button(ACT_START_JOB,BANANA));
     CHECK(button(ACT_START_JOB,APPLE) && button(ACT_START_JOB,FOOD_ORANGE));
     CHECK(!button(ACT_START_JOB,LEMON) && !button(ACT_START_JOB,FOOD_LIME));
     click(ACT_CLOSE,0);

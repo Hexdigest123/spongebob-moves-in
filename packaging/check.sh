@@ -11,4 +11,6 @@ for video in ON OFF; do
     cmake --build "$build"
     TOWN_SAVE_PATH="$build/layout.v1" UBSAN_OPTIONS=halt_on_error=1 \
         ctest --test-dir "$build" --output-on-failure --no-tests=error -j 4
+    TOWN_SAVE_PATH="$build/smoke.v1" UBSAN_OPTIONS=halt_on_error=1 \
+        "$build/bikini-bottom" --smoke-test
 done

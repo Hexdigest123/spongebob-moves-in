@@ -6,7 +6,7 @@
 
 static const char *const verbs[STATION_COUNT] = {
     "Plant", "Cook", "Bake", "Make", "Buy", "Press", [CHUM_MILL]="Grind", [CHUM_GRILL]="Grill",
-    [SHAKE_BAR]="Blend"
+    [SHAKE_BAR]="Blend", [FREEZER]="Scoop", [POTS]="Plant", [FLORIST]="Arrange", [PERFUMERY]="Mix"
 };
 
 static void label(const Ui *ui, const char *text, float x, float y, float width, float size, Color ink)
@@ -121,7 +121,7 @@ typedef struct {
 
 static RowLayout row_layout(float height)
 {
-    if (height < 60) // Six grill recipes
+    if (height < 60) // Six or seven grill recipes
         return (RowLayout){-11,24,12,19, 25,3,13,18, -15,18,-5,29};
     if (height < 80)
         return (RowLayout){-13,27,14,22, 34,7,18,21, -19,21,-7,37};
@@ -143,8 +143,9 @@ static const char *costs(const Ui *ui, int food, float y, RowLayout layout)
         return NULL;
     }
     const char *missing = NULL;
-    bool inline_cost = recipe->station == FARM || (recipe->station == JUICER && layout.icon_size < 40);
-    float step = fminf(inline_cost ? 134 : 92, 408.0f / count);
+    bool inline_cost = recipe->station == FARM || recipe->station == FRUIT ||
+                       (recipe->station == JUICER && layout.icon_size < 40);
+    float step = fminf(food == SALTY_BANANA || gift_item(food) ? 192 : inline_cost ? 134 : 92, 408.0f / count);
     float x = 756 - (count - 1) * step / 2;
     for (int i = -1; i <= FOOD_COUNT; ++i) {
         bool jar = i == FOOD_COUNT;
@@ -159,12 +160,26 @@ static const char *costs(const Ui *ui, int food, float y, RowLayout layout)
         if (inline_cost) width = fminf(width,ui_measure(ui_font(&ui->art->title),text,25).x);
         Rectangle box = inline_cost ? (Rectangle){x-width/2-19,y-21,42,42} :
                                       (Rectangle){x-size/2,y-size+layout.icon_bottom,size,size};
-        ui_image(ui,icon,box,WHITE,true);
-        label(ui, text, inline_cost ? x+26 : x, inline_cost ? y : y+layout.cost_y, inline_cost ? width : step-4,
-              inline_cost ? 25 : layout.cost_size,
-              have < need ? UI_CORAL : UI_KELP);
+        Color ink = have < need ? UI_CORAL : UI_KELP;
+        if (food == SALTY_BANANA || gift_item(food)) {
+            // Both scoop illustrations are yellow cups at tray size.
+            ui_image(ui,icon,(Rectangle){x-88,y-29,58,58},WHITE,true);
+            const char *name = gift_item(food) ? recipes[i].name : i == SEA_SALT ? "Sea Salt" : "Banana";
+            label(ui,name,x+22,y-14,115,23,UI_CREAM);
+            label(ui,text,x+22,y+14,115,25,ink);
+        } else {
+            ui_image(ui,icon,box,WHITE,true);
+            label(ui,text,inline_cost ? x+26 : x,inline_cost ? y : y+layout.cost_y,
+                  inline_cost ? width : step-4,inline_cost ? 25 : layout.cost_size,ink);
+        }
         if (have < need && !missing) {
-            if (i == APPLE)
+            if (i == BANANA) missing = "Buy at Barg'N-Mart";
+            else if (i == SEA_FLOWER || i == CUP_CORAL) missing = "Grow in a pot";
+            else if (i == POTATO) missing = "Harvest potatoes";
+            else if (i == SPONGE_CAKE) missing = "Bake Sponge Cake";
+            else if (i == SEA_SALT) missing = "Scoop Sea Salt";
+            else if (i == BANANA_ICE) missing = "Scoop Banana";
+            else if (i == APPLE)
                 missing = day_trees(d,APPLE_TREE) ? "Pick or buy apples" : "Buy at Barg'N-Mart";
             else if (i == FOOD_ORANGE)
                 missing = day_trees(d,ORANGE_TREE) ? "Pick or buy oranges" : "Buy at Barg'N-Mart";
@@ -190,8 +205,9 @@ static void recipe_row(Ui *ui, int food, int slot, float y, float height)
     bool batch = ui->game->batch_shift;
     Action start = {batch ? ACT_START_ALL : ACT_START_JOB, food};
     RowLayout layout = row_layout(height);
-    bool blend_row = recipe->station == JUICER && height < 80 && enabled && day_batch_fits(d,food);
-    if (blend_row) {
+    bool compact = (recipe->station == JUICER || recipe->station == GRILL) &&
+                   height < 80 && enabled && day_batch_fits(d,food);
+    if (compact) {
         layout.button_y = -22;
         layout.button_height = 44;
     }
@@ -221,13 +237,14 @@ static void recipe_row(Ui *ui, int food, int slot, float y, float height)
             snprintf(text, sizeof text, "Needs room for %d",recipe->yield);
         else
             snprintf(text, sizeof text, recipe->station == FRUIT ? "Get %d" : "Makes %d", recipe->yield);
-        if (!blend_row)
+        if (!compact)
             label(ui, text, 1064, y + layout.hint_y, 184, layout.hint_size,
                   enabled && fits ? UI_SEA : (Color){162, 43, 24, 255});
     }
     Rectangle button = {976, y + layout.button_y, 176, layout.button_height};
-    const char *verb = food == ORANGE_NUT || food == CITRUS_SLURVEY ? "Blend" : verbs[recipe->station];
-    const char *action = batch ? "Fill slots" : blend_row ? TextFormat("%s %d",verb,recipe->yield) : verb;
+    const char *verb = food == ORANGE_NUT || food == CITRUS_SLURVEY || food == SALTY_BANANA ?
+                       "Blend" : verbs[recipe->station];
+    const char *action = batch ? "Fill slots" : compact ? TextFormat("%s %d",verb,recipe->yield) : verb;
     ui_bar_button(ui, UI_GREEN, button, action, start, enabled);
 }
 
@@ -301,7 +318,8 @@ void upgrade_panel(Ui *ui)
 {
     const Game *g = ui->game;
     if (g->production_index < 0 || g->production_index >= g->town.count) return;
-    int kind = g->station == FARM ? SEED_SHOP : g->town.objects[g->production_index].kind;
+    int kind = g->station == FARM ? SEED_SHOP : g->station == POTS ? FLOWER_POT :
+               g->town.objects[g->production_index].kind;
     int tier = g->day.upgrades[g->station];
     int cost = day_upgrade_cost(&g->day, g->station);
     int balance = g->day.jelly;
@@ -472,6 +490,41 @@ static void bucket_footer(Ui *ui)
     lab_button(ui);
 }
 
+static void gifts_footer(Ui *ui, int food, int slots)
+{
+    const FirstDay *d = &ui->game->day;
+    int who = gift_recipient(d,food);
+    if (who < 0) return;
+    int pots = day_slots(d,POTS);
+    int rest = d->gifts[food-BOUQUET].cooldown;
+    Payout reward = gift_reward(food);
+    if (ui->draw) {
+        DrawRectangleRounded((Rectangle){116,442,1048,112},.3f,10,UI_SEA);
+        ui_image(ui,ui->art->people[who],(Rectangle){138,450,98,94},WHITE,true);
+        const char *title = TextFormat("Gift for %s   +%d coins   +%d XP",resident_names[who],reward.coins,reward.xp);
+        label(ui,title,514,475,540,31,UI_HONEY);
+        const char *hint = !pots ? "Place a free Flower Pot to start." :
+                           rest ? TextFormat("Next gift in %s",ui_countdown(ui->game->fast ? (rest+19)/20 : rest)) :
+                           d->kitchen.stock[food] ? "Drag the gift to the pink heart in town." :
+                           "Grow ingredients in Flower Pots. Shift-click to fill them.";
+        label(ui,hint,514,520,540,24,UI_CREAM);
+        ui_image(ui,ui->art->ui[UI_JELLY],(Rectangle){120,571,54,54},WHITE,true);
+        label(ui,TextFormat("%d jelly",d->jelly),248,599,147,26,UI_SEA);
+        label(ui,TextFormat("%d / %d slots",slots,GIFT_SLOTS),476,599,220,27,UI_SEA);
+    }
+    if (pots)
+        ui_bar_button(ui,UI_BLUE,(Rectangle){817,449,315,48},TextFormat("Manage pots  (%d)",pots),
+                      (Action){ACT_FLOWER_STATION,POTS},true);
+    bool add = pots < POT_COUNT && food == BOUQUET;
+    Rectangle button = {817,pots ? 500 : 468,315,pots ? 48 : 60};
+    ui_bar_button(ui,UI_GREEN,button,add ? TextFormat("Free pot  %d/%d",pots+1,POT_COUNT) : "View gifts",
+                  add ? (Action){ACT_LOT,FIRST_POT+pots} : (Action){ACT_GIFT_TRAY,1},true);
+    bool more = slots < GIFT_SLOTS;
+    ui_bar_button(ui,UI_BLUE,(Rectangle){777,569,370,60},
+                  more ? TextFormat("Add slot: %d jelly",GIFT_SLOT_PRICE) : "All slots open",
+                  (Action){ACT_GIFT_SLOT,slots},more && d->jelly >= GIFT_SLOT_PRICE);
+}
+
 void production_panel(Ui *ui)
 {
     const Game *g = ui->game;
@@ -487,31 +540,38 @@ void production_panel(Ui *ui)
         if (recipes[i].station == g->station && !orchard_only(i) && day_recipe(&g->day, i))
             foods[count++] = i;
     if (!count) return;
-    bool single = kind == GARDEN;
-    if (single && job_station(g->slot) != FARM) return;
+    bool single = kind == GARDEN || kind == FLOWER_POT;
+    if (single && job_station(g->slot) != g->station) return;
     int slots = single ? 1 : day_slots(&g->day, g->station);
     if (!slots) return;
     bool market = g->station == FRUIT;
     float extra = slots > 7 ? 44 : 0;
-    // Leave space for four crop rows, even with two rows of plot counters.
-    float recipe_space = g->station == FARM && count == 4 ? 384 : 368;
-    float step = market ? 94 : fminf(144, (recipe_space - extra) / count);
+    // Keep at least 48 px of content in even the busiest grill.
+    float recipe_space = count == 7 ? 398 : g->station == FARM && count >= 4 ? 384 : 368;
+    bool freezer = g->station == FREEZER;
+    float step = market ? 188.f/count : freezer ? 98 : fminf(144, (recipe_space - extra) / count);
     bool home = g->station == HOME_KITCHEN;
     int tier = g->day.upgrades[g->station];
-    ui_panel(ui, (Rectangle){80, 70, 1120, bucket || market ? 614 : 242 + extra + count * step + (home ? 84 : 0)});
+    bool gifts = g->station == FLORIST || g->station == PERFUMERY;
+    bool contest = g->station == GRILL && day_present(&g->day,NEPTUNE);
+    bool allowance = g->station == GRILL && day_present(&g->day,PEARL) && !g->day.pearl_line;
+    ui_panel(ui, (Rectangle){80, 70, 1120, gifts ? 590 : g->station == POTS ? 604 : bucket || market ? 614 :
+                            242 + extra + count * step + (home ? 84 : freezer ? 74 : 0)});
     if (ui->draw) {
         Font f = ui_font(&ui->art->title);
         if (g->message_time <= 0) {
             DrawRectangleRounded((Rectangle){298, 14, 684, 42}, 1, 12, UI_SEA);
-            label(ui, g->station == FARM ? "Shift-click: fill free plots with one crop or harvest all ripe crops"
+            label(ui, g->station == POTS ? "Shift-click: plant every free pot or harvest all ripe flowers" :
+                      g->station == FARM ? "Shift-click: fill free plots with one crop or harvest all ripe crops"
                                          : "Shift-click: fill free slots with one recipe or collect all ready jobs",
                   640, 35, 650, 22, g->batch_shift ? UI_HONEY : UI_CREAM);
         }
-        ui_image(ui, ui->art->objects[kind], (Rectangle){116, 80, 108, 76}, WHITE, true);
-        const char *name = catalog[kind].name;
-        float size = ui_fit(f, name, kind == SEED_SHOP ? 38 : 48, 278);
+        bool all_pots = g->station == POTS && !single;
+        ui_image(ui, ui->art->objects[all_pots ? FLOWER_POT : kind], (Rectangle){116, 80, 108, 76}, WHITE, true);
+        const char *name = all_pots ? "Flower Pots" : catalog[kind].name;
+        float size = ui_fit(f, name, contest || allowance ? 34 : kind == SEED_SHOP ? 38 : 48, 278);
         ui_text(ui, f, name, (Vector2){236 + ui_measure(f, name, size).x / 2,
-                                      kind == SEED_SHOP ? 105 : 122}, size, UI_CREAM);
+                                      contest || allowance ? 96 : kind == SEED_SHOP ? 105 : 122}, size, UI_CREAM);
         if (kind == SEED_SHOP) {
             int limit = day_plot_limit(&g->day);
             const char *plots = TextFormat("%d/%d plots placed%s", slots, limit,
@@ -538,11 +598,16 @@ void production_panel(Ui *ui)
     ui_icon_button(ui, UI_CANCEL, GLYPH_NONE, (Vector2){1170, 106}, 74, NULL, (Action){ACT_CLOSE, 0}, true);
 
     int slot = available_slot(g);
+    if (contest)
+        ui_bar_button(ui,UI_GREEN,(Rectangle){234,113,allowance ? 144 : 216,44},"Grill contest",(Action){ACT_COOKOFF,NEPTUNE},true);
+    if (allowance)
+        ui_bar_button(ui,UI_BLUE,(Rectangle){contest ? 379 : 234,113,contest ? 140 : 216,44},
+                      "Allowance",(Action){ACT_ALLOWANCE,PEARL},true);
     jobs(ui, slot, slots, single);
     if (single && g->batch_shift && slot < 0) {
-        int plots = day_slots(&g->day, FARM);
+        int plots = day_slots(&g->day,g->station);
         for (int i = 0; i < plots && slot < 0; ++i) {
-            int other = job_slot(FARM, i);
+            int other = job_slot(g->station,i);
             if (g->day.kitchen.jobs[other].food < 0) slot = other;
         }
     }
@@ -552,6 +617,33 @@ void production_panel(Ui *ui)
         y += step;
     }
     if (market) market_shelf(ui);
+    if (gifts) gifts_footer(ui,foods[0],slots);
+    if (g->station == POTS) {
+        int n = day_slots(&g->day,POTS);
+        if (ui->draw) {
+            const char *hint = single ? TextFormat("Pot %d of %d   -   Level 13 Flower recipe earned",
+                                                   g->slot-job_slot(POTS,0)+1,n) :
+                                        "Five Flowers make a Friendly Flower Bouquet.";
+            label(ui,hint,402,614,563,25,UI_SEA);
+        }
+        ui_bar_button(ui,UI_BLUE,(Rectangle){698,585,218,58},"Bouquets",(Action){ACT_FLOWER_STATION,FLORIST},true);
+        ui_bar_button(ui,UI_GREEN,(Rectangle){924,585,235,58},n < POT_COUNT ? "Add free pot" : "All pots placed",
+                      (Action){ACT_LOT,FIRST_POT+n},n < POT_COUNT);
+    }
+    if (freezer) {
+        float row = y-step/2+34;
+        if (ui->draw) {
+            ui_image(ui,ui->art->ui[UI_JELLY],(Rectangle){121,row-26,52,52},WHITE,true);
+            label(ui,TextFormat("%d jelly",g->day.jelly),246,row,144,26,UI_SEA);
+            const char *hint = count == 1 ? "Open Barg'N-Mart for banana recipes" :
+                               TextFormat("%d / %d freezers",slots,FREEZER_COUNT);
+            label(ui,hint,566,row,466,28,UI_SEA);
+        }
+        bool more = slots < FREEZER_COUNT;
+        ui_bar_button(ui,UI_BLUE,(Rectangle){828,row-28,336,56},
+                      more ? TextFormat("Add freezer: %d jelly",FREEZER_SLOT_PRICE) : "All freezers open",
+                      (Action){ACT_ADD_FREEZER,slots},more && g->day.jelly >= FREEZER_SLOT_PRICE);
+    }
     if (bucket) bucket_footer(ui);
     if (home) {
         int ticks = day_rent_left(&g->day, SPONGEBOB);

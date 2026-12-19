@@ -1,0 +1,309 @@
+/* HEX-581: fixed-seed Story simulation must agree across camera paths.
+ * --repro runs just the two-resident regression. --benchmark times three runs.
+ * No window, devices, platform input, save files or wall-clock progression. */
+#include "editor.h"
+#include "core/elapsed.h"
+#include "core/level.h"
+#include "platform/wall_clock.h"
+#include "render/hunt.h"
+#include "render/party.h"
+
+#include <stddef.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define CHECK(expr) do { if (!(expr)) { \
+    fprintf(stderr,"%s:%d: %s\n",__FILE__,__LINE__,#expr); exit(EXIT_FAILURE); \
+} } while (0)
+
+enum { HOME, DISTANT, TOUR, VIEWS, TICKS = 10*60*SIM_HZ, EDIT = 10*SIM_HZ, RUNS = 3 };
+static const char *const views[VIEWS] = {"home","distant","tour"};
+static Game game[VIEWS];
+
+static void pineapple(Game *g)
+{
+    game_init(g);
+    g->mode = STORY;
+    g->walk_seed = 1357;
+    day_init(&g->day);
+    g->day.random = 4173;
+    CHECK(day_town(&g->day,&g->town));
+    CHECK(day_build(&g->day,&g->town,(Object){PINEAPPLE,11,22}));
+    story_camera(&g->camera);
+}
+
+static void place(Game *g, int kind)
+{
+    for (int y = 1; y < TOWN_SIZE; ++y)
+        for (int x = 1; x < TOWN_SIZE; ++x) {
+            Object object = {kind,x,y};
+            if (day_check(&g->day,&g->town,object,-1) != PLACE_OK) continue;
+            CHECK(day_build(&g->day,&g->town,object));
+            return;
+        }
+    CHECK(false);
+}
+
+// Extend passport_test's 17-resident town with Pearl, Gene and Man Ray.
+static void expand(Game *g)
+{
+    FirstDay *d = &g->day;
+    d->sectors = 0xffff;
+    CHECK(day_start_clearing(d,(Cell){26,9},0,CLAM,NULL));
+    CHECK(day_build(d,&g->town,(Object){MOAI,10,16}));
+    CHECK(day_build(d,&g->town,(Object){ROCK_HOME,15,21}));
+    CHECK(day_build(d,&g->town,(Object){NET_STORE,12,6}));
+    d->kitchen.xp = 754075;
+    const int sites[] = {BOATING_SCHOOL,PUFF_HOME,MUSEUM,MARKET,JUICE_BAR,APPLE_TREE,LEMON_TREE,
+                         LIME_TREE,ICE_CREAM,FLOWER_SHOP,FLOWER_POT,PERFUME_SHOP,JUDY_HOME,
+                         HARRY_HOME,TREEDOME,POLICE_STATION,CHUM_BUCKET,CHUMINATOR,GOO_SIGN,
+                         ANCHOR_HOME,CINEMA,JAIL};
+    for (size_t i = 0; i < sizeof sites/sizeof sites[0]; ++i) place(g,sites[i]);
+    d->chum_made = d->chum_served = d->wishes[PLANKTON].served = 1;
+    d->lab_done = d->work_done[PLANKTON] = d->larry_met = 1;
+    place(g,WORKSHOP);
+    place(g,GYM);
+    CHECK(day_welcome_neptune(d) && day_welcome_gene(d));
+    d->police_welcome = d->workshop_welcome = d->pearl_line = 0;
+}
+
+static void setup(bool full, bool fast)
+{
+    Game *g = &game[HOME];
+    FirstDay *d = &g->day;
+    pineapple(g);
+    d->harvests = 63;
+    d->kitchen.coins = 200000;
+    d->kitchen.stock[BURGER] = 4;
+    d->kitchen.stock[SALAD] = 1;
+    CHECK(day_build(d,&g->town,(Object){DAVE_HOME,24,13}) && day_deliver(d,DAVE,0,NULL));
+    CHECK(day_build(d,&g->town,(Object){BAKERY,20,9}));
+    if (full) expand(g);
+    CHECK(day_valid(d) && day_population(d) == (full ? 20 : 3));
+    CHECK(day_expansions(d) == (full ? 12 : 0));
+    story_neighbors(g);
+    if (fast) editor_action(g,(Action){ACT_SPEED,0});
+    CHECK(g->fast == fast);
+    for (int i = 1; i < VIEWS; ++i) memcpy(&game[i],g,sizeof *g);
+    game[DISTANT].camera = (TownCamera){full ? project(32,3) : project(26,9),ZOOM_MAX};
+}
+
+// Alternate keyboard pans with held map drags and zoom around a fixed anchor.
+static void tour(Game *g, int t)
+{
+    static const Vector2 delta[] = {{2,1},{-2,1},{-2,-1},{2,-1}};
+    int side = t/(10*SIM_HZ)%4, phase = t%(10*SIM_HZ);
+    g->pressed = g->panning = phase > 6*SIM_HZ && phase < 9*SIM_HZ;
+    if (!phase) camera_zoom(&g->camera,side < 2 ? -2 : 2,(Vector2){500,350});
+    camera_pan(&g->camera,delta[side]);
+}
+
+// Replay logical targets at fixed times. Screen clicks at the same pixel
+// would act on different buildings or residents in the other views.
+static void inputs(Game *g, int t, bool full)
+{
+    FirstDay *d = &g->day;
+    if (!t) {
+        CHECK(day_start(d,0,LETTUCE) && day_start(d,2,ONION));
+        CHECK(day_start(d,job_slot(OVEN,0),BUN));
+        editor_action(g,(Action){ACT_MEAL,SALAD});
+        story_drop(g,SPONGEBOB);
+        CHECK(g->meals[SPONGEBOB].left == MEAL_TICKS);
+        CHECK(day_work_start(d,DAVE) && day_work_start(d,KRABS));
+        if (full) CHECK(day_fish_start(d,PATRICK,false));
+    }
+    if (t == EDIT) {
+        CHECK(day_road(d,&g->town,(Cell){18,19},false));
+        story_layout_changed(g,-1); // Same route invalidation as ending a road stroke.
+    }
+    if (t == 20*SIM_HZ) {
+        int stock = d->kitchen.stock[LETTUCE];
+        editor_action(g,(Action){ACT_COLLECT,0});
+        CHECK(d->kitchen.stock[LETTUCE] == stock+recipes[LETTUCE].yield);
+        CHECK(day_start(d,0,TOMATO));
+    }
+    if (full && t == (g->fast ? 6 : 120)*SIM_HZ) CHECK(day_fish_claim(d,PATRICK,NULL));
+    if (t == (g->fast ? 9 : 180)*SIM_HZ) {
+        editor_action(g,(Action){ACT_WORK_CLAIM,DAVE});
+        CHECK(d->cooldown[DAVE] == ACTIVITY_COOLDOWN_TICKS);
+    }
+    if (t == (g->fast ? 60 : 360)*SIM_HZ) {
+        editor_action(g,(Action){ACT_WORK_CLAIM,KRABS});
+        CHECK(d->cooldown[KRABS] == ACTIVITY_COOLDOWN_TICKS);
+        editor_action(g,(Action){ACT_RENT,PINEAPPLE_LOT});
+        CHECK(d->rent == RENT_TICKS);
+    }
+}
+
+// Live Story update order in platform/loop.c, one active tick per frame.
+// animate_steps includes walking, trips, reactions, visits and Gary.
+static unsigned frame(Game *g)
+{
+    CHECK(sim_advance(&g->clock,1.0/SIM_HZ,false) == 1);
+    jelly_step(g,1);
+    FirstDay before = g->day;
+    int pause = shore_reaction(g);
+    mood_step(g,1);
+    animate_steps(g,1);
+    unsigned refreshed = day_wish_step(&g->day,1);
+    for (int i = 0; i < RESIDENT_COUNT; ++i)
+        if (refreshed & (1u<<i)) g->moods[i].hungry_ticks = 0;
+    story_finds_step(g,1);
+    if (day_advance_meal(&g->day,1,g->fast,pause)) fields_end(g,&before);
+    companion_step(g,1);
+    story_build_step(g,production_ticks(1,g->fast));
+    g->party_ticks = party_active(g) ? g->party_ticks+1 : 0;
+    encounter_step(g,1);
+    return refreshed;
+}
+
+static void equal(int view, const char *name, const void *a, const void *b, size_t n)
+{
+    if (!memcmp(a,b,n)) return;
+    const unsigned char *x = a, *y = b;
+    size_t i = 0;
+    while (i < n && x[i] == y[i]) ++i;
+    fprintf(stderr,"home vs %s, tick %llu: %s differs at byte %zu\n",
+            views[view],game[view].clock.ticks,name,i);
+    exit(EXIT_FAILURE);
+}
+
+static void compare(int view)
+{
+    const Game *a = &game[HOME], *b = &game[view];
+#define SAME(field) equal(view,#field,&a->field,&b->field,sizeof a->field)
+    SAME(clock); SAME(fast); SAME(town); SAME(neighbors); SAME(walk_seed);
+    SAME(day); // All saved fields, including wishes, visits, rewards, jobs, rent and cooldowns.
+    SAME(jellies); SAME(meals); SAME(celebration_left); SAME(clarinet_left); SAME(receiving);
+    SAME(coin); SAME(gary); SAME(gait); SAME(moods); SAME(party_ticks);
+    SAME(lagoon_walker); SAME(lagoon_delay); SAME(lagoon_seed); SAME(beach_blocked);
+    SAME(police_grin); SAME(police_near); SAME(police_cooldown);
+#undef SAME
+
+    // Audio visibility and lift height only affect presentation. Keep the
+    // actual event, rider, audience, clocks, decisions and random stream.
+    Encounters x = a->encounters, y = b->encounters;
+    x.cue_offscreen = y.cue_offscreen = false;
+    x.lift_scale = y.lift_scale = 0;
+    equal(view,"encounters",&x,&y,sizeof x);
+    for (int i = 0; i < RESIDENT_COUNT; ++i) {
+        const Walker *u = &a->walkers[i], *v = &b->walkers[i];
+        // All planner state, including the live route. Its unused capacity
+        // holds old search results and can dwarf the rest of the town.
+        CHECK((unsigned)u->remaining <= TOWN_SIZE*TOWN_SIZE);
+        size_t tail = offsetof(Walker,remaining);
+        equal(view,resident_names[i],(const char *)u+tail,(const char *)v+tail,sizeof *u-tail);
+        equal(view,resident_names[i],u,v,offsetof(Walker,route)+u->remaining*sizeof(Cell));
+    }
+}
+
+// Before the fix a camera move alone skipped the bubble, freed SpongeBob on
+// tick 2 and lost the saved pickup on tick 121. Only the sound should differ.
+static void reproduce(void)
+{
+    Game *a = &game[HOME], *b = &game[DISTANT];
+    pineapple(a);
+    story_neighbors(a);
+    a->encounters.random = 1; // An ambient roll is due immediately.
+    memcpy(b,a,sizeof *a);
+    b->camera.center = project(26,9);
+    frame(a);
+    frame(b);
+    compare(DISTANT);
+    CHECK(a->encounters.kind == GIANT_BUBBLE && encounter_holds(b,SPONGEBOB));
+    CHECK(a->encounters.cue == CUE_INFLATE && !a->encounters.cue_offscreen && b->encounters.cue_offscreen);
+    b->camera = a->camera;
+    for (int i = 0; i < BUBBLE_TICKS; ++i) {
+        frame(a);
+        frame(b);
+        compare(DISTANT);
+        if (!i) CHECK(b->encounters.cue_offscreen); // No late replay of the missed beat.
+        if (b->encounters.cue == CUE_POP) CHECK(!b->encounters.cue_offscreen);
+    }
+    CHECK(a->day.moments & (1<<SPONGEBOB));
+    CHECK(day_moment_claim(&a->day,SPONGEBOB,NULL) && day_moment_claim(&b->day,SPONGEBOB,NULL));
+    compare(DISTANT);
+}
+
+// The benchmark includes logical input, the edit and the live simulation.
+// Keep comparison, fixture setup, sorting and logging outside the samples.
+static double samples[VIEWS][RUNS*TICKS];
+
+static double now_us(void)
+{
+    struct timespec now;
+    CHECK(wall_time(&now));
+    static time_t origin;
+    if (!origin) origin = now.tv_sec;
+    return (now.tv_sec-origin)*1e6+now.tv_nsec/1e3;
+}
+
+static int order(const void *p, const void *q)
+{
+    double x = *(const double *)p, y = *(const double *)q;
+    return (x > y)-(x < y);
+}
+
+static void timings(int view)
+{
+    double *s = samples[view], sum = 0, edit = 0;
+    int n = RUNS*TICKS;
+    for (int i = 0; i < n; ++i) sum += s[i];
+    for (int i = 0; i < RUNS; ++i) edit += s[i*TICKS+EDIT];
+    qsort(s,n,sizeof *s,order);
+    printf("  %-7s %d ticks, %.3f s; us/tick p50 %.2f p95 %.2f p99 %.2f max %.2f; edit mean %.2f us\n",
+           views[view],n,sum/1e6,s[n/2-1],s[95*n/100-1],s[99*n/100-1],s[n-1],edit/RUNS);
+}
+
+static void replay(bool full, bool fast, bool benchmark)
+{
+    printf("%s Story, %dx, %d ticks per view\n",
+           full ? "16 parcels/20 residents" : "4 parcels/3 residents",fast ? 20 : 1,TICKS);
+    for (int run = 0; run < (benchmark ? RUNS : 1); ++run) {
+        setup(full,fast);
+        unsigned refreshed[VIEWS] = {0};
+        for (int t = 0; t < TICKS; ++t) {
+            for (int view = 0; view < VIEWS; ++view) {
+                Game *g = &game[view];
+                double start = benchmark ? now_us() : 0;
+                if (view == TOUR) tour(g,t);
+                inputs(g,t,full);
+                refreshed[view] |= frame(g);
+                if (benchmark) samples[view][run*TICKS+t] = now_us()-start;
+            }
+            for (int i = 1; i < VIEWS; ++i) compare(i);
+        }
+        for (int i = 0; i < VIEWS; ++i) {
+            Game *g = &game[i];
+            CHECK(g->clock.ticks == TICKS && day_valid(&g->day) && !g->town.paths[19][18]);
+            CHECK(g->day.work_done[DAVE] && g->day.work_done[KRABS] && !g->day.cooldown[KRABS]);
+            CHECK(g->day.kitchen.jobs[0].food == TOMATO && !g->day.kitchen.jobs[0].ticks);
+            CHECK(refreshed[i] && refreshed[i] == refreshed[HOME]);
+            CHECK(!full || (g->day.fishing_done && g->day.market.round == 2));
+            int swimmers = 0;
+            for (int j = 0; j < MAP_PARCELS; ++j)
+                if (g->jellies.swimmers[j].random) ++swimmers;
+            CHECK(swimmers == (full ? 16 : 4));
+        }
+    }
+    if (benchmark) for (int i = 0; i < VIEWS; ++i) timings(i);
+}
+
+int main(int argc, char **argv)
+{
+    bool benchmark = argc == 2 && !strcmp(argv[1],"--benchmark");
+    bool repro = argc == 2 && !strcmp(argv[1],"--repro");
+    if (argc != 1 && !benchmark && !repro) {
+        fprintf(stderr,"usage: %s [--repro | --benchmark]\n",argv[0]);
+        return EXIT_FAILURE;
+    }
+    viewport_fit(VIEW_W,VIEW_H);
+    reproduce();
+    if (repro) return EXIT_SUCCESS;
+    for (int full = 0; full <= 1; ++full)
+        for (int fast = 0; fast <= 1; ++fast)
+            replay(full,fast,benchmark);
+    puts("Story simulation matched at every tick across all three camera paths.");
+    return EXIT_SUCCESS;
+}

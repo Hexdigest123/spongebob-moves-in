@@ -5,6 +5,10 @@
  *   <36 chars of . or #>  (36 rows, y = 0..35; # is a path)
  *   end
  */
+#ifndef _WIN32
+#define _POSIX_C_SOURCE 200809L
+#endif
+
 #include <errno.h>
 #include <ctype.h>
 #include <limits.h>
@@ -14,21 +18,49 @@
 
 #include "town.h"
 #include "catalog.h"
+#include "save_file.h"
 
 #ifdef _WIN32
+#include <io.h>
 #include <windows.h>
+#else
+#include <fcntl.h>
+#include <unistd.h>
 #endif
 
 #define SAVE_HEADER "BBTOWN "
 #define MAX_SAVED_LIGHT_MODE 10
 
-static bool replace_file(const char *from, const char *to)
+bool save_finish(FILE *file, bool written, char *tmp, const char *path)
 {
+    bool ok = written && fflush(file) == 0;
 #ifdef _WIN32
-    return MoveFileExA(from, to, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
+    ok = ok && _commit(_fileno(file)) == 0;
 #else
-    return rename(from, to) == 0;
+    ok = ok && fsync(fileno(file)) == 0;
 #endif
+    if (fclose(file) != 0) ok = false;
+#ifdef _WIN32
+    ok = ok && MoveFileExA(tmp, path, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
+#else
+    ok = ok && rename(tmp, path) == 0;
+#endif
+    if (!ok) {
+        remove(tmp);
+        return false;
+    }
+
+#ifndef _WIN32
+    // Replacement has committed. Persist the directory entry where supported.
+    char *slash = strrchr(tmp, '/');
+    if (slash) slash[1] = '\0';
+    int dir = open(slash ? tmp : ".", O_RDONLY | O_DIRECTORY);
+    if (dir >= 0) {
+        fsync(dir);
+        close(dir);
+    }
+#endif
+    return true;
 }
 
 static bool valid_facing(int kind, int facing)
@@ -40,12 +72,18 @@ static bool valid_facing(int kind, int facing)
 bool town_save(const Town *t, const char *path)
 {
     char tmp[4096];
-    if (!t || !path || t->count < 0 || t->count > MAX_OBJECTS)
+    if (!t || !path || !*path || t->count < 0 || t->count > MAX_OBJECTS)
         return false;
+
+    // Replay the serialized layout using the same footprints as Sandbox load.
+    // Seeding the roads first also rejects paving under any occupied cell.
+    Town placed = {0};
+    memcpy(placed.paths, t->paths, sizeof placed.paths);
     int version = 1;
     for (int i = 0; i < t->count; i++) {
         if (t->light_mode[i] > MAX_SAVED_LIGHT_MODE ||
-            !valid_facing(t->objects[i].kind, t->flipped[i]))
+            !valid_facing(t->objects[i].kind, t->flipped[i]) ||
+            !town_place_facing(&placed, footprints, t->objects[i], -1, t->flipped[i]))
             return false;
         if (t->flipped[i] >= 2)
             version = 4;
@@ -81,14 +119,7 @@ bool town_save(const Town *t, const char *path)
         ok = fputs(row, f) >= 0;
     }
     ok = ok && fputs("end\n", f) >= 0;
-    ok = ok && fflush(f) == 0;
-    if (fclose(f) != 0)
-        ok = false;
-
-    ok = ok && replace_file(tmp, path);
-    if (!ok)
-        remove(tmp);
-    return ok;
+    return save_finish(f,ok,tmp,path);
 }
 
 /* Reads one newline-terminated line; rejects overlong lines and embedded NULs. */

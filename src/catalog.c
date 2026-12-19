@@ -24,7 +24,7 @@ int catalog_item(int tab, int slot)
 bool catalog_flippable(int kind)
 {
     return catalog_rotatable(kind) || (catalog_placeable(kind) && kind != GARDEN) ||
-           kind == GOO_SIGN || kind == TICKI_SIGN;
+           kind == GOO_SIGN || kind == TICKI_SIGN || kind == FLOWER_POT || kind == PERFUME_SHOP;
 }
 
 bool catalog_rotatable(int kind)
@@ -73,6 +73,7 @@ const Footprint footprints[MAX_KINDS] = {
     [WORKSHOP] = {2,2},
     [KELPSHAKE] = {3,3},
     [TICKI_SIGN] = {1,1},
+    [FLOWER_POT] = {1,1}, [PERFUME_SHOP] = {2,2},
     [APPLE_TREE] = {1,1}, [ORANGE_TREE] = {1,1}, [LEMON_TREE] = {1,1}, [LIME_TREE] = {1,1},
 };
 
@@ -90,6 +91,8 @@ const Definition catalog[KIND_COUNT] = {
     [BAKERY] = {"Bakery", "shared/frames/building/Bakery.png", 158, .79f, .38f},
     [CHUM_BUCKET] = {"Chum Bucket", "characters/plankton/frames/building/ChumBucket.png", 104, .87f, .46f},
     [FLOWER_SHOP] = {"Flower Shop", "shared/frames/building/FlowerShop.png", 146, .76f, .36f},
+    [FLOWER_POT] = {"Flower Pot", "desktop/flower-pot.png", 39, .79f, .41f},
+    [PERFUME_SHOP] = {"Perfume Shop", "shared/frames/building/PerfumeShop.png", 107, .85f, .43f},
     [JUICE_BAR] = {"Juice Bar", "shared/frames/building/JuiceBar.png", 153, .78f, .39f},
     [ICE_CREAM] = {"Ice Cream Shop", "shared/frames/building/IceCreamStore.png", 116, .77f, .39f},
     [MARKET] = {"Barg'N-Mart", "shared/frames/building/BargNMart.png", 174, .81f, .35f},
@@ -141,7 +144,7 @@ const Definition catalog[KIND_COUNT] = {
     [BLOOM_ROCK] = {"Bloom Rock", "shared/frames/debrisdeco/LifeOnRock.png", 83, .81f, 0},
     [REEF_ARCH] = {"Reef Arch", "shared/frames/debrisdeco/LargeCoralFormationV1.png", 112, .79f, 0},
     [CLAM] = {"Giant Clam", "shared/frames/debrisdeco/GiantClam.png", 40, .79f, 0},
-    [DRIFTWOOD] = {"Driftwood", "shared/frames/debrisdeco/DriftwoodBuried.png", 49, .79f, 0},
+    [DRIFTWOOD] = {"Buried driftwood", "shared/frames/debrisdeco/DriftwoodBuried.png", 49, .79f, 0},
     [NET_STORE] = {"Jellyfish Net Store", "desktop/net-store.png", 132, .82f, .43f},
     [FIELDS_SIGN] = {"Jellyfish Fields", "desktop/fields-sign.png", 66, .96f, .17f},
     [TICKI_SIGN] = {"Ticki Tacka Town", "desktop/ticki-sign.png", 84, .94f, .19f},

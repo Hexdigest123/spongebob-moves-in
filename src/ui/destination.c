@@ -142,9 +142,10 @@ static void marker(Ui *ui, Site s, int index, Rectangle box)
     if (!ready && ui_hover(ui,(Rectangle){p.x-31,p.y-13,62,26})) ui->act = (Action){ACT_SITE_SELECT,index};
     if (!ui->draw) return;
     if (ready) {
-        ui_image(ui,ui->art->ui[UI_BUBBLE],(Rectangle){p.x-31,p.y-31,62,62},WHITE,true);
+        Color tint = bubble_tint(ui->game->sky_ticks);
+        ui_image(ui,ui->art->ui[UI_BUBBLE],(Rectangle){p.x-31,p.y-31,62,62},tint,true);
         UiImage icon = s.kind == SITE_TRAP ? UI_JELLY : s.kind == SITE_CASTLE ? UI_XP : UI_COINS;
-        ui_image(ui,ui->art->ui[icon],(Rectangle){p.x-19,p.y-19,38,38},WHITE,false);
+        ui_image(ui,ui->art->ui[icon],(Rectangle){p.x-19,p.y-19,38,38},tint,false);
     } else {
         Rectangle badge = {p.x-31,p.y-13,62,26};
         DrawRectangleRounded(badge,1,8,UI_SEA);
@@ -244,10 +245,10 @@ static void map_view(Ui *ui, TownCamera camera)
         draw_sky(g->sky_ticks);
         if (e->map == TICKI && night_amount(g->sky_ticks) > .01f) {
             for (int i = 0; i < DEST_LIMIT; ++i) {
-                if (sites[i].kind != SITE_TORCH || (placing && i == e->selected)) continue;
+                int kind = sites[i].kind;
+                if ((kind != SITE_TORCH && kind != SITE_MUSIC) || (placing && i == e->selected)) continue;
                 int facing = site_flipped(&g->day,TICKI,i);
-                island_torch(ui->art,bounds(ui,camera,sites[i],facing),facing,
-                             zoom_scale(camera.zoom),night_amount(g->sky_ticks));
+                island_light(g,ui->art,styles[kind].object,bounds(ui,camera,sites[i],facing),facing);
             }
         }
         if (placing && (e->pin.x >= 0 || g->over_world)) {
@@ -259,7 +260,11 @@ static void map_view(Ui *ui, TownCamera camera)
             for (int x = 0; x < size.w; ++x)
                 for (int y = 0; y < size.h; ++y)
                     diamond(camera,e->map,p.x+x,p.y+y,ok ? UI_AQUA : RED);
-            draw_site(ui,s,bounds(ui,camera,s,e->flipped),e->flipped,ColorAlpha(ok ? WHITE : UI_CORAL,.8f));
+            Color ghost = ColorTint(ok ? WHITE : UI_CORAL,bubble_tint(g->sky_ticks));
+            Rectangle box = bounds(ui,camera,s,e->flipped);
+            draw_site(ui,s,box,e->flipped,ColorAlpha(ghost,.8f));
+            if (ok && (s.kind == SITE_TORCH || s.kind == SITE_MUSIC) && night_amount(g->sky_ticks) > .01f)
+                island_light(g,ui->art,styles[s.kind].object,box,e->flipped);
         }
     }
     if (e->mode == DEST_BROWSE)
@@ -272,17 +277,17 @@ static void build(Ui *ui)
     const Game *g = ui->game;
     int map = g->destination.map, count = 0, col = 0;
     for (int i = 0; i < DEST_LIMIT; ++i) count += g->day.sites[map][i].kind != 0;
-    Rectangle panel = {22,458,1236,250};
+    Rectangle panel = {22,458-view_bounds().y,1236,250};
     ui_block(ui,panel);
     ui_panel(ui,panel);
     const char *name = map == TICKI ? "Island" : map == MEADOW ? "Meadow" : "Beach";
     ui_text(ui,ui->art->title,TextFormat("%s   %d / %d",name,count,DEST_LIMIT),
-            (Vector2){640,495},32,UI_CREAM);
-    ui_icon_button(ui,UI_CANCEL,GLYPH_NONE,(Vector2){1232,476},66,NULL,(Action){ACT_CLOSE,0},true);
+            (Vector2){640,panel.y+37},32,UI_CREAM);
+    ui_icon_button(ui,UI_CANCEL,GLYPH_NONE,(Vector2){1232,panel.y+18},66,NULL,(Action){ACT_CLOSE,0},true);
     for (int i = 1; i < SITE_COUNT; ++i) {
         SiteDef def = site_defs[i];
         if (def.map != map) continue;
-        Rectangle r = {54+198*col++,522,183,154};
+        Rectangle r = {54+198*col++,panel.y+64,183,154};
         bool full = count == DEST_LIMIT || site_count(&g->day,map,i) >= def.limit;
         bool enabled = !full && g->day.kitchen.coins >= def.price;
         bool hover = ui_hover(ui,r);
@@ -305,36 +310,36 @@ static void inspect(Ui *ui)
     int i = e->selected;
     Site s = g->day.sites[e->map][i];
     SiteDef def = site_defs[s.kind];
-    Rectangle panel = {54,555,1172,150};
+    Rectangle panel = {54,555-view_bounds().y,1172,150};
     ui_block(ui,panel);
     ui_panel(ui,panel);
-    ui_icon_button(ui,UI_CANCEL,GLYPH_NONE,(Vector2){1210,569},64,NULL,(Action){ACT_CLOSE,0},true);
+    ui_icon_button(ui,UI_CANCEL,GLYPH_NONE,(Vector2){1210,panel.y+14},64,NULL,(Action){ACT_CLOSE,0},true);
     int facing = site_flipped(&g->day,e->map,i);
-    site_image(ui,s.kind,facing,(Rectangle){88,584,100,95},WHITE);
+    site_image(ui,s.kind,facing,(Rectangle){88,panel.y+29,100,95},WHITE);
     Font title = ui->art->title;
-    ui_text(ui,title,def.name,(Vector2){339,610},ui_fit(title,def.name,34,288),UI_CREAM);
+    ui_text(ui,title,def.name,(Vector2){339,panel.y+55},ui_fit(title,def.name,34,288),UI_CREAM);
     const char *description = s.kind == SITE_TRAP ? "1 jelly every 3 min" :
                               s.kind == SITE_CASTLE ? "2 min   +5 XP" :
                               s.kind == SITE_STADIUM ? "3 min   +15 coins   +5 XP" : "Decoration";
-    ui_text(ui,ui->art->body,description,(Vector2){339,653},23,UI_HONEY);
+    ui_text(ui,ui->art->body,description,(Vector2){339,panel.y+98},23,UI_HONEY);
     if (def.seconds) {
         bool full = s.ticks < 0 && !day_can_credit(&g->day,def.reward);
         const char *action = full ? "Balance full" : s.ticks < 0 ? "Collect" : s.ticks ? ui_countdown(s.ticks) :
                              s.kind == SITE_CASTLE ? "Build turrets" : "Sand match";
-        ui_activity_button(ui,UI_GREEN,(Rectangle){494,591,194,80},action,
+        ui_activity_button(ui,UI_GREEN,(Rectangle){494,panel.y+36,194,80},action,
                            (Action){s.ticks < 0 ? ACT_SITE_CLAIM : ACT_SITE_START,i},
                            !full && s.ticks <= 0,s.cooldown);
     }
     if (site_rotatable(s.kind)) {
-        ui_turn_buttons(ui,518,facing);
-        ui_bar_button(ui,UI_BLUE,(Rectangle){706,596,227,71},"Move",(Action){ACT_MOVE,i},true);
+        ui_turn_buttons(ui,panel.y-37,facing);
+        ui_bar_button(ui,UI_BLUE,(Rectangle){706,panel.y+41,227,71},"Move",(Action){ACT_MOVE,i},true);
     } else {
-        ui_bar_button(ui,UI_BLUE,(Rectangle){690,596,137,71},"Flip (F)",(Action){ACT_FLIP,0},true);
-        ui_bar_button(ui,UI_BLUE,(Rectangle){829,596,118,71},"Move",(Action){ACT_MOVE,i},true);
+        ui_bar_button(ui,UI_BLUE,(Rectangle){690,panel.y+41,137,71},"Flip (F)",(Action){ACT_FLIP,0},true);
+        ui_bar_button(ui,UI_BLUE,(Rectangle){829,panel.y+41,118,71},"Move",(Action){ACT_MOVE,i},true);
     }
     bool refund = !s.cooldown && (!s.ticks || (s.kind == SITE_TRAP && s.ticks > 0)) &&
                   g->day.kitchen.coins <= INT_MAX-def.price;
-    ui_bar_button(ui,UI_RED,(Rectangle){949,596,217,71},TextFormat("Return +%d",def.price),
+    ui_bar_button(ui,UI_RED,(Rectangle){949,panel.y+41,217,71},TextFormat("Return +%d",def.price),
                   (Action){ACT_REMOVE,i},refund);
 }
 
@@ -351,13 +356,14 @@ static void larry_button(Ui *ui)
     else if (job.kind) status = TextFormat("%s  %s",job.kind == CONTEST ? "Contest" : "On duty",
                                            ui_countdown(job.ticks));
     else if (gift) status = "Welcome gift!";
-    ui_bar_button(ui,ready || gift ? UI_GREEN : UI_BLUE,(Rectangle){22,591,302,100},NULL,
+    Rectangle v = view_bounds();
+    ui_bar_button(ui,ready || gift ? UI_GREEN : UI_BLUE,(Rectangle){22+v.x,591-v.y,302,100},NULL,
                   (Action){ACT_BEACH_PANEL,0},true);
     if (!ui->draw) return;
-    ui_image(ui,ui->art->people[LARRY],(Rectangle){27,585,97,96},WHITE,true);
+    ui_image(ui,ui->art->people[LARRY],(Rectangle){27+v.x,585-v.y,97,96},WHITE,true);
     Font title = ui->art->title;
-    ui_text(ui,title,"Larry",(Vector2){208,622},35,UI_CREAM);
-    ui_text(ui,title,status,(Vector2){208,656},ui_fit(title,status,23,183),UI_HONEY);
+    ui_text(ui,title,"Larry",(Vector2){208+v.x,622-v.y},35,UI_CREAM);
+    ui_text(ui,title,status,(Vector2){208+v.x,656-v.y},ui_fit(title,status,23,183),UI_HONEY);
 }
 
 void destination_panel(Ui *ui)
@@ -370,43 +376,46 @@ void destination_panel(Ui *ui)
         wish_markers(ui);
         meal_tray(ui);
     }
-    ui_bar_button(ui,UI_BLUE,(Rectangle){21,23,163,70},"To town",(Action){ACT_DEST_RETURN,0},true);
-    ui_balance(ui,UI_XP,g->day.kitchen.xp,211);
-    ui_balance(ui,UI_COINS,g->day.kitchen.coins,371);
-    ui_balance(ui,UI_JELLY,g->day.jelly,1057);
+    Rectangle v = view_bounds();
+    ui_bar_button(ui,UI_BLUE,(Rectangle){21+v.x,23+v.y,163,70},"To town",(Action){ACT_DEST_RETURN,0},true);
+    ui_balance(ui,UI_XP,g->day.kitchen.xp,211+v.x);
+    ui_balance(ui,UI_COINS,g->day.kitchen.coins,371+v.x);
+    ui_balance(ui,UI_JELLY,g->day.jelly,1057-v.x);
     const char *name = e->map == TICKI ? "Ticki Tacka Town" : e->map == MEADOW ? "Jellyfish Fields" : "Goo Lagoon";
     if (ui->draw)
-        ui_text(ui,ui->art->title,name,(Vector2){718,56},ui_fit(ui->art->title,name,48,376),UI_CREAM);
-    ui_bar_button(ui,UI_PLANK,(Rectangle){922,26,107,65},g->fast ? "20x" : "1x",(Action){ACT_SPEED,0},true);
-    ui_icon_button(ui,UI_ROUND,GLYPH_PLUS,(Vector2){1228,166},66,NULL,(Action){ACT_ZOOM,1},camera.zoom<ZOOM_MAX);
-    ui_icon_button(ui,UI_ROUND,GLYPH_MINUS,(Vector2){1228,239},66,NULL,(Action){ACT_ZOOM,-1},camera.zoom>1);
-    ui_icon_button(ui,UI_HOME,GLYPH_NONE,(Vector2){1228,312},66,NULL,(Action){ACT_HOME,0},true);
+        ui_text(ui,ui->art->title,name,(Vector2){fmaxf(640,718+v.x),56+v.y},ui_fit(ui->art->title,name,48,376),UI_CREAM);
+    ui_bar_button(ui,UI_PLANK,(Rectangle){922-v.x,26+v.y,107,65},g->fast ? "20x" : "1x",(Action){ACT_SPEED,0},true);
+    ui_icon_button(ui,UI_ROUND,GLYPH_PLUS,(Vector2){1228-v.x,166},66,NULL,(Action){ACT_ZOOM,1},camera.zoom<ZOOM_MAX);
+    ui_icon_button(ui,UI_ROUND,GLYPH_MINUS,(Vector2){1228-v.x,239},66,NULL,(Action){ACT_ZOOM,-1},camera.zoom>1);
+    ui_icon_button(ui,UI_HOME,GLYPH_NONE,(Vector2){1228-v.x,312},66,NULL,(Action){ACT_HOME,0},true);
     if (e->mode != DEST_BEACH)
-        ui_icon_button(ui,UI_ROUND,GLYPH_GRID,(Vector2){1228,385},66,NULL,(Action){ACT_GRID,0},true);
+        ui_icon_button(ui,UI_ROUND,GLYPH_GRID,(Vector2){1228-v.x,385},66,NULL,(Action){ACT_GRID,0},true);
     switch (e->mode) {
     case DEST_BUILD: build(ui); break;
     case DEST_INSPECT: inspect(ui); break;
     case DEST_FISH: fields_panel(ui); break;
     case DEST_BEACH: beach_panel(ui); break;
     case DEST_TIKI: tiki_panel(ui); break;
-    case DEST_PLACE:
-        ui_plank(ui,(Rectangle){380,612,520,84});
-        ui_block(ui,(Rectangle){380,612,520,84});
-        ui_text(ui,ui->art->title,site_defs[e->kind].name,(Vector2){560,637},32,UI_CREAM);
+    case DEST_PLACE: {
+        Rectangle bar = {380,612-v.y,520,84};
+        ui_plank(ui,bar);
+        ui_block(ui,bar);
+        ui_text(ui,ui->art->title,site_defs[e->kind].name,(Vector2){560,bar.y+25},32,UI_CREAM);
         ui_text(ui,ui->art->body,e->pinned ? "Confirm or pick another spot" :
                 e->map == TICKI ? "Pin on green sand tiles" : "Click open ground to pin",
-                (Vector2){560,669},23,UI_HONEY);
+                (Vector2){560,bar.y+57},23,UI_HONEY);
         if (site_rotatable(e->kind)) {
-            ui_turn_buttons(ui,518,e->flipped);
-            site_image(ui,e->kind,e->flipped,(Rectangle){735,618,138,71},WHITE);
+            ui_turn_buttons(ui,bar.y-94,e->flipped);
+            site_image(ui,e->kind,e->flipped,(Rectangle){735,bar.y+6,138,71},WHITE);
         } else {
-            ui_bar_button(ui,UI_BLUE,(Rectangle){730,618,154,71},"Flip (F)",(Action){ACT_FLIP,0},true);
+            ui_bar_button(ui,UI_BLUE,(Rectangle){730,bar.y+6,154,71},"Flip (F)",(Action){ACT_FLIP,0},true);
         }
-        ui_icon_button(ui,UI_CANCEL,GLYPH_NONE,(Vector2){323,652},88,NULL,(Action){ACT_CLOSE,0},true);
-        ui_icon_button(ui,UI_TICK,GLYPH_NONE,(Vector2){958,652},88,NULL,(Action){ACT_CONFIRM,0},e->pinned);
+        ui_icon_button(ui,UI_CANCEL,GLYPH_NONE,(Vector2){323,bar.y+40},88,NULL,(Action){ACT_CLOSE,0},true);
+        ui_icon_button(ui,UI_TICK,GLYPH_NONE,(Vector2){958,bar.y+40},88,NULL,(Action){ACT_CONFIRM,0},e->pinned);
         break;
+    }
     case DEST_BROWSE:
-        ui_icon_button(ui,UI_BUILD,GLYPH_NONE,(Vector2){1175,621},121,"Build",(Action){ACT_BUILD,0},true);
+        ui_icon_button(ui,UI_BUILD,GLYPH_NONE,(Vector2){1175-v.x,621-v.y},121,"Build",(Action){ACT_BUILD,0},true);
         if (e->map == MEADOW) {
             const char *label = "Go fishing";
             for (int i = 0; i < TRIP_COUNT; ++i)
@@ -415,10 +424,10 @@ void destination_panel(Ui *ui)
                     int left = g->day.trips[i].ticks;
                     label = ui_countdown(g->fast ? (left+19)/20 : left);
                 }
-            ui_bar_button(ui,UI_GREEN,(Rectangle){47,601,231,78},label,(Action){ACT_DEST_FISH,0},true);
-            ui_image(ui,ui->art->ui[UI_NET],(Rectangle){11,567,61,113},WHITE,true);
+            ui_bar_button(ui,UI_GREEN,(Rectangle){47+v.x,601-v.y,231,78},label,(Action){ACT_DEST_FISH,0},true);
+            ui_image(ui,ui->art->ui[UI_NET],(Rectangle){11+v.x,567-v.y,61,113},WHITE,true);
             if (ui->draw && !e->grid && !g->field_tap)
-                ui_text(ui,ui->art->title,"Click a jellyfish to chase it",(Vector2){640,694},24,UI_CREAM);
+                ui_text(ui,ui->art->title,"Click a jellyfish to chase it",(Vector2){640,694-v.y},24,UI_CREAM);
         } else if (e->map == TICKI) tiki_button(ui);
         else larry_button(ui);
         break;

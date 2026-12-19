@@ -4,7 +4,7 @@
 #include "game.h"
 
 typedef struct {
-    Cell cell; // Stable root shared by the main plant (0) and companion (1).
+    Cell cell; // Signed root. Exterior terrain has just the main plant (0).
     int part;
     Kind kind;
     Rectangle box;
@@ -12,7 +12,11 @@ typedef struct {
 } SceneryHit;
 
 // Only owned Story pieces are selectable. Lookup also works offscreen.
+// Check town_inside(hit.cell) before starting a classic clearing job.
 bool pick_scenery(const Game *game, const Art *art, Vector2 point, SceneryHit *hit);
 bool scenery_piece(const Game *game, const Art *art, Cell cell, int part, SceneryHit *hit);
+// Same direction bits as town_path_mask, including streets across the original boundary.
+int landscape_path_mask(const Game *game, Cell cell);
+void draw_cake_targets(const Game *game, const Art *art);
 
 #endif

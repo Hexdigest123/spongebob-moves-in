@@ -137,6 +137,8 @@ static void neighbors(void)
 static void city_events(bool fast)
 {
     neighbors();
+    g.day.lots[ANCHOR_LOT] = (Cell){19,17};
+    g.walkers[PEARL].position = (Vector2){12,18};
     g.fast = fast;
     g.walk_seed = 471;
     Encounters *e = &g.encounters;
@@ -156,6 +158,7 @@ static void city_events(bool fast)
         encounter_step(&g,1);
         if (!idle || !e->left) continue;
         CHECK(e->kind != prev && e->kind == e->previous);
+        CHECK(!street_reaction(&g,PEARL));
         CHECK(t-last >= 40*SIM_HZ && t-last <= 60*SIM_HZ);
         if (e->kind == GIANT_BUBBLE) {
             CHECK(t-last_bubble >= 240*SIM_HZ);
@@ -235,6 +238,51 @@ static void reactions(void)
     gary_greet(&g);
     encounter_step(&g,1);
     CHECK(e->cue == CUE_NONE && g.cue == CUE_MEOW);
+}
+
+static void meals_near_pearl(void)
+{
+    game_init(&g);
+    g.mode = STORY;
+    FirstDay *d = &g.day;
+    day_init(d);
+    CHECK(day_town(d,&g.town));
+    CHECK(day_build(d,&g.town,(Object){PINEAPPLE,11,22}));
+    d->harvests = 63;
+    d->kitchen.coins = 4000;
+    d->kitchen.stock[BURGER] = 4;
+    d->kitchen.stock[SALAD] = 1;
+    CHECK(day_build(d,&g.town,(Object){DAVE_HOME,24,13}));
+    CHECK(day_deliver(d,DAVE,0,NULL) && day_build(d,&g.town,(Object){BAKERY,20,9}));
+    d->kitchen.xp = 800;
+    g.camera = (TownCamera){project(19.5f,24),ZOOM_HOME};
+    g.walkers[PEARL] = (Walker){.cell={19,24},.position={19.5f,24},.route={{20,24}},
+                               .duration=20,.elapsed=10,.remaining=1};
+    g.walkers[DAVE] = (Walker){.cell={15,24},.position={15.5f,24},.route={{16,24}},
+                              .duration=20,.elapsed=10,.remaining=1};
+    g.walkers[SPONGEBOB] = (Walker){.cell={22,24},.position={22,24}};
+    g.walkers[KRABS] = (Walker){.cell={23,21},.position={23,21},.rest=6*SIM_HZ};
+    CHECK(day_build(d,&g.town,(Object){ANCHOR_HOME,15,14}));
+    d->pearl_line = 0;
+    CHECK(day_valid(d));
+    // Let the ambient scheduler run beside a diner and two free neighbors.
+    // Hold off the ordinary greetings, dances, falls and bubbles for this meal.
+    g.encounters.random = 147;
+    for (int i = STREET_NAP; i <= COIN_DASH; ++i)
+        g.encounters.delay[i] = 2*MEAL_TICKS;
+    g.drag_food = SALAD;
+    story_drop(&g,SPONGEBOB);
+    CHECK(g.meals[SPONGEBOB].left == MEAL_TICKS && !d->kitchen.stock[SALAD]);
+    for (int t = 0; t < MEAL_TICKS; ++t) {
+        encounter_step(&g,1);
+        CHECK(g.encounters.kind == ENCOUNTER_NONE && g.encounters.cue == CUE_NONE);
+        CHECK(!encounter_holds(&g,PEARL) && !encounter_holds(&g,DAVE));
+        animate_steps(&g,1);
+    }
+    CHECK(day_hungry(d,PEARL) && meal_target(&g,PEARL));
+    g.drag_food = BURGER;
+    story_drop(&g,PEARL);
+    CHECK(d->wishes[PEARL].served == 1 && g.meals[PEARL].left == MEAL_TICKS);
 }
 
 static void tips(void)
@@ -729,6 +777,7 @@ int main(void)
     city_events(false);
     city_events(true);
     reactions();
+    meals_near_pearl();
     tips();
     delayed_complaint();
     accidental_catch();

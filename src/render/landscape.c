@@ -7,7 +7,10 @@
  * show seams at any zoom. The texture rectangle maps TL -> top, TR -> right,
  * BR -> bottom, BL -> left, i.e. texture u follows grid +x and v follows grid +y. */
 #include "render/scenery.h"
+#include "core/scenery.h"
+#include "core/terrain.h"
 
+#include <limits.h>
 #include <math.h>
 #include <rlgl.h>
 #include <stddef.h>
@@ -26,23 +29,63 @@ enum { O_SWAP = 1, O_FLIP_U = 2, O_FLIP_V = 4 };
 
 typedef struct {
     Vector2 origin, ex, ey; // Screen position of grid point (gx,gy) = origin + ex*gx + ey*gy.
+    Cell offset; // World cell at the local projection origin.
 } Basis;
+
+// A City may have a snapshot of the original parcels. The live town always
+// wins within that square, including on the inside of a cross-border road.
+static bool expanded(const Game *g)
+{
+    return g->mode == STORY && g->city;
+}
+
+static bool land(const Game *g, Cell c)
+{
+    if (town_inside(c)) return g->mode != STORY || day_owned(&g->day,c);
+    return expanded(g) && city_owned(g->city,c);
+}
+
+static bool paved(const Game *g, Cell c)
+{
+    if (town_inside(c)) return g->town.paths[c.y][c.x];
+    return expanded(g) && city_paved(g->city,c);
+}
+
+int landscape_path_mask(const Game *g, Cell c)
+{
+    if (!expanded(g)) return town_path_mask(&g->town,c);
+    return (c.x > INT_MIN && paved(g,(Cell){c.x-1,c.y}) ? 1 : 0)
+         | (c.y < INT_MAX && paved(g,(Cell){c.x,c.y+1}) ? 2 : 0)
+         | (c.x < INT_MAX && paved(g,(Cell){c.x+1,c.y}) ? 4 : 0)
+         | (c.y > INT_MIN && paved(g,(Cell){c.x,c.y-1}) ? 8 : 0);
+}
+
+static bool exterior_sample(const Game *g, Cell c, TerrainSample *sample)
+{
+    return expanded(g) && !town_inside(c) &&
+           terrain_sample(city_seed(g->city),city_generation(g->city),c,sample);
+}
+
+// Invert the projected camera in double precision before subtracting faraway
+// cells. Reserve space for the widest view, its apron and the legacy hash salts.
+static CityCamera world_camera(TownCamera camera)
+{
+    Vector2 step = project(1,0);
+    double a = .5 * camera.center.x / step.x, b = .5 * camera.center.y / step.y;
+    return (CityCamera){b+a,b-a,camera.zoom};
+}
+
+static bool view_cell(TownCamera camera, Cell *c)
+{
+    return city_pick(world_camera(camera),(Vector2){VIEW_W/2,VIEW_H/2},c) &&
+           c->x >= INT_MIN+512 && c->x <= INT_MAX-512 &&
+           c->y >= INT_MIN+512 && c->y <= INT_MAX-512;
+}
 
 static Vector2 grid_point(const Basis *b, float gx, float gy)
 {
     return (Vector2){b->origin.x + b->ex.x * gx + b->ey.x * gy,
                      b->origin.y + b->ex.y * gx + b->ey.y * gy};
-}
-
-static uint32_t cell_hash(int x, int y)
-{
-    uint32_t h = (uint32_t)x * 0x8da6b343u ^ (uint32_t)y * 0xd8163841u;
-    h ^= h >> 15;
-    h *= 0x2c1b3c6du;
-    h ^= h >> 12;
-    h *= 0x297a2d39u;
-    h ^= h >> 15;
-    return h;
 }
 
 static float fraction(uint32_t bits)
@@ -92,9 +135,9 @@ static void cell_quad(const Basis *b, Texture2D tex, Color tint, int x, int y,
     rlNormal3f(0.0f, 0.0f, 1.0f);
     for (int i = 0; i < 4; i++) {
         Vector2 uv = orient(o, ls[i], lt[i]);
-        float gx = x - .5f + ls[i], gy = y - .5f + lt[i];
+        float gx = (x-b->offset.x) - .5f + ls[i], gy = (y-b->offset.y) - .5f + lt[i];
         Vector2 p = grid_point(b, gx, gy);
-        Color light = sand_light(gx, gy, tint);
+        Color light = sand_light((double)b->offset.x+gx,(double)b->offset.y+gy,tint);
         rlColor4ub(light.r, light.g, light.b, light.a);
         rlTexCoord2f(minu + uv.x * (maxu - minu), minv + uv.y * (maxv - minv));
         rlVertex2f(p.x, p.y);
@@ -103,13 +146,14 @@ static void cell_quad(const Basis *b, Texture2D tex, Color tint, int x, int y,
 }
 
 // Vary grain size and placement without stretching boundary or street art.
-static void sand_cell(const Basis *b, Texture2D tex, int x, int y)
+static void sand_cell(const Basis *b, const Game *game, Texture2D tex, Cell cell)
 {
-    uint32_t h = cell_hash(x + 33, y - 71);
+    TerrainSample sample;
+    uint32_t h = exterior_sample(game,cell,&sample) ? sample.variant : cell_hash(cell.x+33,cell.y-71);
     float inset = .42f * fraction(h >> 8);
     Vector2 start = {inset * fraction(h >> 16), inset * fraction(h >> 24)};
     Vector2 end = {start.x + 1 - inset, start.y + 1 - inset};
-    cell_quad(b, tex, WHITE, x, y, 0, 0, 1, 1, (int)(h & 7u), start, end);
+    cell_quad(b, tex, WHITE, cell.x, cell.y, 0, 0, 1, 1, (int)(h & 7u), start, end);
 }
 
 static void full_cell(const Basis *b, Texture2D tex, Color tint, int x, int y, int o)
@@ -121,12 +165,12 @@ static void full_cell(const Basis *b, Texture2D tex, Color tint, int x, int y, i
 static void draw_cell(const Basis *b, const Game *game, const Art *art, int x, int y)
 {
     Cell cell = {x, y};
-    if (town_land(game, cell)) {
-        if (game->town.paths[y][x]) {
-            int mask = town_path_mask(&game->town, cell) & 15;
+    if (land(game, cell)) {
+        if (paved(game,cell)) {
+            int mask = landscape_path_mask(game,cell);
             full_cell(b, art->path[mask], PATH_TINT, x, y, 0);
         } else {
-            sand_cell(b, art->sand, x, y);
+            sand_cell(b, game, art->sand, cell);
         }
         return;
     }
@@ -135,8 +179,8 @@ static void draw_cell(const Basis *b, const Game *game, const Art *art, int x, i
     // touching sides form a concave corner in an expanded neighborhood.
     int dx = x % DAY_EDGE == 0 ? -1 : (x+1) % DAY_EDGE == 0 ? 1 : 0;
     int dy = y % DAY_EDGE == 0 ? -1 : (y+1) % DAY_EDGE == 0 ? 1 : 0;
-    bool side_x = dx && town_land(game, (Cell){x+dx,y});
-    bool side_y = dy && town_land(game, (Cell){x,y+dy});
+    bool side_x = dx && land(game, (Cell){x+dx,y});
+    bool side_y = dy && land(game, (Cell){x,y+dy});
     if (side_x && side_y) {
         full_cell(b, art->corner, WHITE, x, y, (dx > 0 ? O_FLIP_U : 0) | (dy > 0 ? O_FLIP_V : 0));
         return;
@@ -149,8 +193,8 @@ static void draw_cell(const Basis *b, const Game *game, const Art *art, int x, i
         return;
     }
 
-    sand_cell(b, art->outskirts, x, y);
-    if (dx && dy && town_land(game, (Cell){x+dx,y+dy})) {
+    sand_cell(b, game, art->outskirts, cell);
+    if (dx && dy && land(game, (Cell){x+dx,y+dy})) {
         /* Diagonal neighbour of a town corner: fill the tiny notch where the two
          * boundary strips meet, sampled from the solid light corner of the
          * corner tile. */
@@ -189,22 +233,39 @@ static void ripple(Vector2 p, float radius, float bend)
     }
 }
 
+static Basis ground_basis(TownCamera camera, Cell center)
+{
+    Basis b = {0};
+    // Keep the original vertex arithmetic anywhere the old grid is visible.
+    if (center.x < -128 || center.x > TOWN_SIZE+128 ||
+        center.y < -128 || center.y > TOWN_SIZE+128) {
+        b.offset = center;
+        b.origin = city_screen(world_camera(camera),center.x,center.y);
+    } else b.origin = cell_screen(camera, 0.0f, 0.0f);
+    // Project the basis itself: subtracting two rounded screen points
+    // accumulated a small camera-dependent drift across a row at 80%.
+    float z = zoom_scale(camera.zoom);
+    b.ex = project(z,0);
+    b.ey = project(0,z);
+    return b;
+}
+
 void draw_landscape(const Game *game, const Art *art)
 {
-    Basis b;
-    b.origin = cell_screen(game->camera, 0.0f, 0.0f);
-    Vector2 px = cell_screen(game->camera, 1.0f, 0.0f);
-    Vector2 py = cell_screen(game->camera, 0.0f, 1.0f);
-    b.ex = (Vector2){px.x - b.origin.x, px.y - b.origin.y};
-    b.ey = (Vector2){py.x - b.origin.x, py.y - b.origin.y};
+    Cell center;
+    if (!view_cell(game->camera,&center)) return;
+    Basis b = ground_basis(game->camera,center);
+    float z = zoom_scale(game->camera.zoom);
     float det = b.ex.x * b.ey.y - b.ex.y * b.ey.x;
     if (fabsf(det) < 1e-6f) return;
 
-    /* Grid range covering the design screen plus a margin for letterboxing. */
+    /* Invert the padded visible corners, including the outskirts on wider views. */
+    const Rectangle view = view_bounds();
     const float margin = 96.0f;
+    const float left = view.x-margin, right = view.x+view.width+margin;
+    const float top = view.y-margin, bottom = view.y+view.height+margin;
     const Vector2 corners[4] = {
-        {-margin, -margin}, {VIEW_W + margin, -margin},
-        {-margin, VIEW_H + margin}, {VIEW_W + margin, VIEW_H + margin},
+        {left, top}, {right, top}, {left, bottom}, {right, bottom},
     };
     float gx0 = INFINITY, gx1 = -INFINITY, gy0 = INFINITY, gy1 = -INFINITY;
     for (int i = 0; i < 4; i++) {
@@ -214,9 +275,8 @@ void draw_landscape(const Game *game, const Art *art)
         gx0 = fminf(gx0, gx); gx1 = fmaxf(gx1, gx);
         gy0 = fminf(gy0, gy); gy1 = fmaxf(gy1, gy);
     }
-    const float limit = 4096.0f;
-    int x0 = (int)floorf(fmaxf(gx0, -limit)) - 1, x1 = (int)ceilf(fminf(gx1, limit)) + 1;
-    int y0 = (int)floorf(fmaxf(gy0, -limit)) - 1, y1 = (int)ceilf(fminf(gy1, limit)) + 1;
+    int x0 = (int)floorf(gx0) - 1, x1 = (int)ceilf(gx1) + 1;
+    int y0 = (int)floorf(gy0) - 1, y1 = (int)ceilf(gy1) + 1;
 
     /* A diamond covers |sx|/hw + |sy|/hh <= 1 around its center; skip cells whose
      * diamond misses the padded screen rectangle (half the rectangle's bounding
@@ -226,32 +286,36 @@ void draw_landscape(const Game *game, const Art *art)
     for (int y = y0; y <= y1; y++) {
         for (int x = x0; x <= x1; x++) {
             Vector2 c = grid_point(&b, (float)x, (float)y);
-            if (c.x + hw < -margin || c.x - hw > VIEW_W + margin ||
-                c.y + hh < -margin || c.y - hh > VIEW_H + margin) continue;
-            draw_cell(&b, game, art, x, y);
+            if (c.x + hw < left || c.x - hw > right ||
+                c.y + hh < top || c.y - hh > bottom) continue;
+            draw_cell(&b, game, art, x+b.offset.x, y+b.offset.y);
         }
     }
     rlSetTexture(0);
 
     // Batch the occasional paired ripple separately from the textured ground.
-    float z = zoom_scale(game->camera.zoom);
     rlSetTexture(rlGetTextureIdDefault());
     rlBegin(RL_QUADS);
     rlTexCoord2f(0, 0);
     for (int y = y0; y <= y1; y++) {
         for (int x = x0; x <= x1; x++) {
-            uint32_t h = cell_hash(x - 213, y + 67);
-            if (h % 13 || (town_inside((Cell){x,y}) && game->town.paths[y][x])) continue;
             Vector2 p = grid_point(&b, x, y);
-            if (p.x < -hw || p.x > VIEW_W + hw || p.y < -hh || p.y > VIEW_H + hh) continue;
+            if (p.x < view.x-hw || p.x > view.x+view.width+hw ||
+                p.y < view.y-hh || p.y > view.y+view.height+hh) continue;
+            Cell cell = {x+b.offset.x,y+b.offset.y};
+            TerrainSample sample;
+            bool exterior = exterior_sample(game,cell,&sample);
+            uint32_t h = exterior ? sample.variant : cell_hash(cell.x-213,cell.y+67);
+            if (h % 13 || paved(game,cell) || (exterior && city_at(game->city,cell))) continue;
             p.x += (fraction(h >> 8) - .5f) * 13 * z;
             p.y += (fraction(h >> 16) - .5f) * 6 * z;
             float radius = (8 + 8 * fraction(h >> 24)) * z;
             float bend = (h & 1 ? .13f : -.13f) * radius;
             ripple(p, radius, bend);
             if (h & 2) {
-                p.x += (h & 4 ? 5 : -5) * z;
-                p.y += 4 * z;
+                // Every seed must keep the second crescent within its tile.
+                p.x += (h & 4 ? 1 : -1) * (exterior ? 3 : 5) * z;
+                p.y += (exterior ? 3 : 4) * z;
                 ripple(p, radius * .6f, bend * .55f);
             }
         }
@@ -260,12 +324,33 @@ void draw_landscape(const Game *game, const Art *art)
     rlSetTexture(0);
 }
 
-// Scenery never reserves plots. A street or building clears the plants beneath
-// it, and undo restores them because their positions depend only on the grid.
-static void plant(const Game *game, const Art *art, Cell cell, int part, Kind kind,
-                  float x, float y, float size, bool mirror, SceneryHit pieces[2], int *count)
+// The signed terrain has one persistent obstacle per non-sand sample. Fit
+// the same sprite to a square for both drawing and selection, and
+// keep the fitted bounds (not the enclosing square) for alpha picking.
+static int exterior_plant(const Game *game, const Art *art, Cell cell, SceneryHit *piece, bool pending)
 {
-    if (game->mode == STORY && day_cleared(&game->day, cell, part)) return;
+    TerrainSample sample;
+    if (!exterior_sample(game,cell,&sample)) return 0;
+    int kind = terrain_plant(sample);
+    if (kind < 0 || (!pending && city_cleared(game->city,cell,0)) ||
+        city_paved(game->city,cell) || city_at(game->city,cell)) return 0;
+    Texture2D tex = art->objects[kind];
+    if (!tex.id || tex.width <= 0 || tex.height <= 0) return 0;
+    Vector2 p = city_screen(world_camera(game->camera),cell.x,cell.y);
+    float side = zoom_scale(game->camera.zoom)*(30+(sample.variant>>8)%18);
+    float scale = fminf(side/tex.width,side/tex.height);
+    float w = tex.width*scale, h = tex.height*scale;
+    Rectangle box = {p.x-side/2+(side-w)/2,p.y-side*.84f+(side-h)/2,w,h};
+    *piece = (SceneryHit){cell,0,kind,box,false};
+    return 1;
+}
+
+// Classic scenery never reserves plots. A street or building clears the
+// plants beneath it, and undo restores them at their original positions.
+static void plant(const Game *game, const Art *art, Cell cell, int part, Kind kind,
+                  float x, float y, float size, bool mirror, int pending, SceneryHit pieces[2], int *count)
+{
+    if (game->mode == STORY && !(pending & (1<<part)) && day_cleared(&game->day,cell,part)) return;
     const Definition def = catalog[kind];
     Texture2D tex = art->objects[kind];
     if (!tex.id || tex.width <= 0 || tex.height <= 0) return;
@@ -279,14 +364,6 @@ static void plant(const Game *game, const Art *art, Cell cell, int part, Kind ki
 static const Kind small[] = {SEA_GRASS, SHELL, SPROUT, SEA_BULB, CUP_FLOWER,
                              SEAWEED, FLOWERS, BROAD_LEAF};
 
-// Cumulative bands per thousand cells. Only the middle bands between
-// REEF_END and OWNED_END survive when a parcel is bought.
-enum {
-    REEF_END = 36, RARE_END = 44, CLUMP_END = 112, OWNED_END = 192,
-    SMALL_END = 248, WILD_END = 300
-};
-
-static uint32_t root_hash(int x, int y) { return cell_hash(x + 97, y + 149); }
 static uint32_t plant_hash(int x, int y) { return cell_hash(x - 137, y + 251); }
 
 static Kind species(int roll, unsigned pick)
@@ -321,8 +398,19 @@ static bool crowded(int x, int y, Kind kind, int roll)
 
 // Crowding and road clearance depend on the original main plant even when
 // only its companion survives. Apply individual removals last, in plant().
-static int cluster(const Game *game, const Art *art, Cell cell, SceneryHit pieces[2])
+static int cluster(const Game *game, const Art *art, Cell cell, SceneryHit pieces[2], bool drawing)
 {
+    // Both sides of a boundary stay visible until impact. Picking and
+    // persistence reflect the confirmed transaction immediately.
+    int pending = 0;
+    if (drawing && cake_airborne(game)) {
+        const CakeArea *a = &game->cake.area;
+        int64_t col = (int64_t)cell.x-a->center.x+CAKE_RADIUS;
+        int64_t row = (int64_t)cell.y-a->center.y+CAKE_RADIUS;
+        if (col >= 0 && col < CAKE_SIDE && row >= 0 && row < CAKE_SIDE)
+            pending = a->parts[row][col];
+    }
+    if (expanded(game) && !town_inside(cell)) return exterior_plant(game,art,cell,pieces,pending & 1);
     int x = cell.x, y = cell.y;
     if (town_inside(cell) && game->town.paths[y][x]) return 0;
     if (game->day.work[SANDY].phase == WORK_SPAR) {
@@ -332,7 +420,7 @@ static int cluster(const Game *game, const Art *art, Cell cell, SceneryHit piece
     uint32_t h = root_hash(x, y);
     int roll = (int)(h % 1000);
     if (roll >= WILD_END) return 0;
-    if (town_land(game, cell) && (roll < REEF_END || roll >= OWNED_END)) return 0;
+    if (land(game,cell) && (roll < REEF_END || roll >= OWNED_END)) return 0;
     uint32_t seed = plant_hash(x, y);
     Kind kind = species(roll, seed >> 24);
     if (crowded(x, y, kind, roll)) return 0;
@@ -344,7 +432,7 @@ static int cluster(const Game *game, const Art *art, Cell cell, SceneryHit piece
     // keeps its own sprite until collection, including after a town reload.
     bool over_road = false;
     for (int d = 1; d * 32 - 10 < rise; d++) {
-        if (town_inside((Cell){x-d, y-d}) && game->town.paths[y-d][x-d]) {
+        if (paved(game,(Cell){x-d,y-d})) {
             if (game->mode != STORY) return 0;
             over_road = true;
             break;
@@ -355,23 +443,23 @@ static int cluster(const Game *game, const Art *art, Cell cell, SceneryHit piece
     float gx = x + .4f * (fraction(seed >> 8) - .5f);
     float gy = y + .4f * (fraction(seed >> 16) - .5f);
     if (!over_road || day_clearing(&game->day, cell, 0) >= 0)
-        plant(game, art, cell, 0, kind, gx, gy, scale, h & 1, pieces, &count);
+        plant(game, art, cell, 0, kind, gx, gy, scale, h & 1, pending, pieces, &count);
     if (roll < CLUMP_END && fraction(h >> 16) < .44f &&
         (!over_road || day_clearing(&game->day, cell, 1) >= 0)) {
         Kind companion = small[(h >> 24) % (sizeof small / sizeof *small)];
         float side = (h & 2) ? .28f : -.28f;
         plant(game, art, cell, 1, companion, x + .12f + side, y + .12f - side,
-              .5f + .36f * fraction(h >> 8), h & 4, pieces, &count);
+              .5f + .36f * fraction(h >> 8), h & 4, pending, pieces, &count);
     }
     return count;
 }
 
 bool scenery_piece(const Game *game, const Art *art, Cell cell, int part, SceneryHit *hit)
 {
-    if (game->mode != STORY || part < 0 || part > 1 || !town_land(game, cell) ||
-        town_at(&game->town, footprints, cell) >= 0) return false;
+    if (game->mode != STORY || part < 0 || part > 1 || !land(game,cell) ||
+        (town_inside(cell) && town_at(&game->town,footprints,cell) >= 0)) return false;
     SceneryHit pieces[2];
-    int count = cluster(game, art, cell, pieces);
+    int count = cluster(game, art, cell, pieces, false);
     for (int i = 0; i < count; i++) {
         if (pieces[i].part != part) continue;
         if (hit) *hit = pieces[i];
@@ -391,6 +479,83 @@ static bool opaque(Image mask, SceneryHit piece, Vector2 point)
     return GetImageColor(mask, x, y).a >= 48; // Same threshold as pick_object.
 }
 
+// Unlike idle classic plants, an uncleared obstacle next to a new road
+// must stay visible and selectable. Exclude only the pixels that would
+// cover a road or lot, leaving the old town's internal overlaps unchanged.
+static bool protected_tile(const Game *g, Cell root, Cell tile)
+{
+    if (town_inside(tile))
+        return !town_inside(root) && (g->town.paths[tile.y][tile.x] ||
+                                      town_at(&g->town,footprints,tile) >= 0);
+    return city_paved(g->city,tile) || city_at(g->city,tile);
+}
+
+// Clip one convex polygon against an axis-aligned sprite edge. Each edge
+// adds at most one vertex, so the diamond/rectangle intersection fits in 8.
+static int clip_edge(const Vector2 *in, int count, Vector2 *out, bool vertical, float edge, bool lower)
+{
+    int n = 0;
+    for (int i = 0, j = count-1; i < count; j = i++) {
+        Vector2 a = in[j], b = in[i];
+        float u = (vertical ? a.x : a.y)-edge, v = (vertical ? b.x : b.y)-edge;
+        if (u*v < 0) {
+            float t = u/(u-v);
+            out[n++] = (Vector2){a.x+t*(b.x-a.x),a.y+t*(b.y-a.y)};
+        }
+        if (lower ? v >= 0 : v <= 0) out[n++] = b;
+    }
+    return n;
+}
+
+static void draw_fragment(const Basis *b, int x, int y, SceneryHit piece, Texture2D texture)
+{
+    Rectangle box = piece.box;
+    Vector2 a[8] = {grid_point(b,x-.5f,y-.5f),grid_point(b,x-.5f,y+.5f),
+                    grid_point(b,x+.5f,y+.5f),grid_point(b,x+.5f,y-.5f)}, tmp[8];
+    int n = clip_edge(a,4,tmp,true,box.x,true);
+    n = clip_edge(tmp,n,a,true,box.x+box.width,false);
+    n = clip_edge(a,n,tmp,false,box.y,true);
+    n = clip_edge(tmp,n,a,false,box.y+box.height,false);
+    if (n < 3) return;
+    rlCheckRenderBatchLimit(3*(n-2));
+    rlSetTexture(texture.id);
+    rlBegin(RL_TRIANGLES);
+    rlColor4ub(255,255,255,255);
+    for (int i = 1; i < n-1; ++i) {
+        Vector2 triangle[] = {a[0],a[i],a[i+1]};
+        for (int j = 0; j < 3; ++j) {
+            Vector2 p = triangle[j];
+            float u = (p.x-box.x)/box.width;
+            rlTexCoord2f(piece.mirror ? 1-u : u,(p.y-box.y)/box.height);
+            rlVertex2f(p.x,p.y);
+        }
+    }
+    rlEnd();
+    rlSetTexture(0);
+}
+
+static bool draw_clipped(const Game *g, const Basis *b, SceneryHit piece, Texture2D tex)
+{
+    // Invert the sprite bounds into a small range of local grid cells.
+    Rectangle box = GetCollisionRec(piece.box,view_bounds());
+    float left = (box.x-b->origin.x)/(2*b->ex.x), right = left+box.width/(2*b->ex.x);
+    float top = (box.y-b->origin.y)/(2*b->ex.y), bottom = top+box.height/(2*b->ex.y);
+    int x0 = (int)floorf(top+left+.5f), x1 = (int)floorf(bottom+right+.5f);
+    int y0 = (int)floorf(top-right+.5f), y1 = (int)floorf(bottom-left+.5f);
+    if (town_inside(piece.cell) && town_inside((Cell){b->offset.x+x0,b->offset.y+y0}) &&
+        town_inside((Cell){b->offset.x+x1,b->offset.y+y1})) return false;
+    bool clip = false;
+    for (int y = y0; !clip && y <= y1; ++y)
+        for (int x = x0; !clip && x <= x1; ++x)
+            clip = protected_tile(g,piece.cell,(Cell){b->offset.x+x,b->offset.y+y});
+    if (!clip) return false;
+    for (int y = y0; y <= y1; ++y)
+        for (int x = x0; x <= x1; ++x)
+            if (!protected_tile(g,piece.cell,(Cell){b->offset.x+x,b->offset.y+y}))
+                draw_fragment(b,x,y,piece,tex);
+    return true;
+}
+
 // Draw back to front; for a pointer, walk exactly the reverse order and
 // stop on the first opaque pixel, even if its root is outside owned land.
 static bool visit_scenery(const Game *game, const Art *art, const Vector2 *point, SceneryHit *hit)
@@ -398,22 +563,27 @@ static bool visit_scenery(const Game *game, const Art *art, const Vector2 *point
     bool occupied[TOWN_SIZE][TOWN_SIZE] = {0};
     for (int i = 0; i < game->town.count; i++) {
         Object o = game->town.objects[i];
+        if (!town_inside((Cell){o.x,o.y})) continue;
         Footprint f = town_footprint(&game->town, footprints, i);
-        for (int y = o.y; y < o.y + f.h; y++)
-            for (int x = o.x; x < o.x + f.w; x++) occupied[y][x] = true;
+        for (int y = o.y; y < TOWN_SIZE && y-o.y < f.h; y++)
+            for (int x = o.x; x < TOWN_SIZE && x-o.x < f.w; x++) occupied[y][x] = true;
     }
 
-    // Visit diagonals including the apron beyond the editable
-    // diamond. At the smallest zoom the camera can see 34 cells past an edge.
-    Cell center = screen_cell(game->camera, (Vector2){VIEW_W/2, VIEW_H/2});
-    int rows = (int)ceilf(VIEW_H / (32 * zoom_scale(game->camera.zoom))) + 11;
-    int columns = (int)ceilf(VIEW_W / (64 * zoom_scale(game->camera.zoom))) + 5;
+    // Visit diagonals around the fixed projection center, including the
+    // full visible apron beyond the editable diamond at every zoom.
+    Rectangle view = view_bounds();
+    Cell center, at = {0};
+    if (!view_cell(game->camera,&center)) return false;
+    Basis b = ground_basis(game->camera,center);
+    float z = zoom_scale(game->camera.zoom);
+    int rows = (int)ceilf(view.height / (32*z)) + 11;
+    int columns = (int)ceilf(view.width / (64*z)) + 5;
     // A pick needs just the columns around the pointer, using the same
     // overhang allowance as the viewport. Keep the full height for tall kelp.
     int left = -columns, right = columns;
     if (point) {
-        Cell at = screen_cell(game->camera, *point);
-        int col = (at.x - at.y) - (center.x - center.y);
+        if (!city_pick(world_camera(game->camera),*point,&at)) return false;
+        int col = (at.x - center.x) - (at.y - center.y);
         if (col - 5 > left) left = col - 5;
         if (col + 5 < right) right = col + 5;
     }
@@ -425,19 +595,20 @@ static bool visit_scenery(const Game *game, const Art *art, const Vector2 *point
             Cell cell = {x,y};
             if (town_inside(cell) && occupied[y][x]) continue;
             SceneryHit pieces[2];
-            int count = cluster(game, art, cell, pieces);
+            int count = cluster(game, art, cell, pieces, !point);
             for (int i = 0; i < count; i++) {
                 SceneryHit piece = pieces[point ? count - 1 - i : i];
                 if (point) {
                     if (!opaque(art->masks[piece.kind], piece, *point)) continue;
-                    if (!town_land(game, cell)) return false;
+                    if (expanded(game) && protected_tile(game,cell,at)) continue;
+                    if (!land(game,cell)) return false;
                     if (hit) *hit = piece;
                     return true;
                 }
                 Rectangle box = piece.box;
-                if (box.x > VIEW_W || box.y > VIEW_H ||
-                    box.x + box.width < 0 || box.y + box.height < 0) continue;
+                if (!CheckCollisionRecs(box,view)) continue;
                 Texture2D tex = art->objects[piece.kind];
+                if (expanded(game) && draw_clipped(game,&b,piece,tex)) continue;
                 Rectangle src = {0, 0, piece.mirror ? -tex.width : tex.width, tex.height};
                 DrawTexturePro(tex, src, box, (Vector2){0}, 0, WHITE);
             }

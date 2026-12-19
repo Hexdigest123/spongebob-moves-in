@@ -7,17 +7,20 @@
 #include "render/mood.h"
 #include "render/jellies.h"
 #include "render/encounters.h"
+#include "core/city.h"
 #include "audio.h"
 #include "pickups.h"
 #include <stddef.h>
 
-typedef enum { BROWSE, PLACE, ROADS, RELOCATE } Tool;
+typedef enum { BROWSE, PLACE, ROADS, RELOCATE, CLEAR_BRUSH } Tool;
 typedef enum { NO_PANEL, BUILD_PANEL, PAUSE_PANEL, HELP_PANEL, RESET_PANEL,
                TITLE_PANEL, NAME_PANEL, DELETE_PANEL, PRODUCTION_PANEL, PANTRY_PANEL,
                SOUND_PANEL, TASK_PANEL, LAND_PANEL, LIST_PANEL, CLEAR_PANEL, LEVEL_PANEL, FISH_PANEL,
                 WORK_PANEL, DESTINATION_PANEL, DECOR_PANEL, TALK_PANEL, SALE_PANEL, RECIPES_PANEL,
                  CONSTRUCTION_PANEL, UPGRADE_PANEL, FULL_PANEL, FILMS_PANEL, SCHOOL_PANEL, LAB_PANEL,
-                  WORKSHOP_PANEL, POLICE_PANEL, LEASH_PANEL, DAILY_PANEL } Panel;
+                   WORKSHOP_PANEL, POLICE_PANEL, LEASH_PANEL, DAILY_PANEL, OUTING_PANEL, FINDS_PANEL,
+                      MUSEUM_PANEL, COOKOFF_PANEL, PASSPORT_PANEL, ALLOWANCE_PANEL, CINEMA_PANEL, JAIL_PANEL,
+                      SAVE_ERROR_PANEL, BRUSH_PANEL } Panel;
 typedef enum { SANDBOX, STORY } Mode;
 typedef enum { SLOT_FREE, SLOT_SAVED, SLOT_INVALID } SlotState;
 typedef struct { SlotState state; FirstDay day; } SaveSlot;
@@ -30,7 +33,8 @@ typedef enum {
     ACT_PLAY, ACT_SANDBOX, ACT_TITLE, ACT_CONTACT, ACT_SPEED, ACT_PANTRY, ACT_RESIDENT,
     ACT_FIND, ACT_START_JOB, ACT_COLLECT, ACT_MEAL, ACT_LOT, ACT_RENT,
     ACT_GUIDE, ACT_LIST, ACT_LAND, ACT_PARCEL, ACT_EXPAND, ACT_VISIT, ACT_CREATE, ACT_DELETE, ACT_DELETE_YES,
-    ACT_SOUND, ACT_MUTE, ACT_QUIETER, ACT_LOUDER, ACT_FIND_SCENERY, ACT_CLEAR, ACT_CLEAR_JOB,
+    ACT_SOUND, ACT_FULLSCREEN, ACT_MUTE, ACT_QUIETER, ACT_LOUDER,
+    ACT_FIND_SCENERY, ACT_CLEAR, ACT_CLEAR_JOB, ACT_CAKE_PREVIEW, ACT_CAKE_USE,
     ACT_MOVE_PAGE, ACT_LEVEL, ACT_FISH_PANEL, ACT_FISH_SOLO, ACT_FISH_PAIR, ACT_FISH_CLAIM,
     ACT_FIELDS, ACT_WORK_PANEL, ACT_WORK_START, ACT_WORK_CLAIM,
     ACT_BUILD_PAGE, ACT_QUEST_PAGE, ACT_QUEST_CLAIM, ACT_SKY, ACT_REMOVE_LIGHT,
@@ -50,19 +54,41 @@ typedef enum {
     ACT_PANTRY_PAGE, ACT_BOOK_PAGE, ACT_BOOK_LINK, ACT_BOOK_BACK, ACT_KELP_CLAIM,
     ACT_TIKI_PANEL, ACT_TIKI_VISIT, ACT_TIKI_START, ACT_TIKI_RETURN, ACT_TIKI_CLAIM, ACT_TIKI_MEET,
     ACT_GARY, ACT_LEASH_PANEL, ACT_LEASH_START, ACT_LEASH_CLAIM, ACT_TIKI_CHOOSE,
-    ACT_FIELD_JELLY, ACT_LAGOON_PANEL, ACT_DAILY, ACT_DAILY_CLAIM
+    ACT_FIELD_JELLY, ACT_LAGOON_PANEL, ACT_DAILY, ACT_DAILY_CLAIM,
+    ACT_OUTING_PANEL, ACT_OUTING_START, ACT_OUTING_CLAIM,
+    ACT_FINDS, ACT_LOCATE_FIND, ACT_CLAIM_FIND, ACT_ADD_FREEZER,
+    ACT_STASH_PANEL, ACT_STASH_START, ACT_STASH_CLAIM,
+    ACT_STORE_DECOR, ACT_RESTORE_DECOR, ACT_STORAGE_PAGE,
+    ACT_REQUEST_NEXT, ACT_REQUEST_ACCEPT, ACT_REQUEST_CANCEL, ACT_REQUEST_CLAIM,
+    ACT_GIFT_TRAY, ACT_GIFT_FIND, ACT_GIFT_DRAG, ACT_GIFT_SLOT, ACT_FLOWER_STATION,
+    ACT_MUSEUM, ACT_WELCOME_NEPTUNE, ACT_VISIT_MUSEUM, ACT_MUSEUM_CLAIM,
+    ACT_COOKOFF, ACT_COOKOFF_START, ACT_COOKOFF_CLAIM,
+    ACT_PASSPORT, ACT_STAMP_SELECT, ACT_STAMP_CLAIM, ACT_STAMP_RECIPE,
+    ACT_ALLOWANCE, ACT_ALLOWANCE_START, ACT_ALLOWANCE_CLAIM, ACT_ALLOWANCE_LINE,
+    ACT_WELCOME_GENE, ACT_RETRY_SAVE, ACT_DISCARD_QUIT, ACT_CITY_PICK, ACT_BRUSH, ACT_BRUSH_APPLY
 } ActionType;
-enum { KELP_PAGE = 6 }; // Page 5 stays reserved for Goo Lagoon even before its sign opens.
+const char *gene_review(int edition);
+enum { STORAGE_PAGE = 8, GIFT_PAGE, STORED_PER_PAGE = 6 };
+enum { ALLOWANCE_LINES = 4, ALLOWANCE_TILL_OPEN = 28 };
+static inline AudioCue allowance_reaction(int line)
+{
+    return line == 1 ? CUE_KRABS_LAUGH : line == 2 ? CUE_PEARL_HEY : CUE_TAP;
+}
+enum { KELP_PAGE = 6, REQUEST_PAGE }; // Page 5 stays reserved for Goo Lagoon even before its sign opens.
 // Overflow reserves the book's thirteenth row for controls and uses six pantry columns.
 enum { BOOK_PAGED = FOOD_COUNT > 26, PANTRY_CAPACITY = 28, PRODUCTS_PER_PAGE = 24,
-       PANTRY_JAR = FOOD_COUNT, PANTRY_PARTS, PANTRY_ITEMS };
+       PANTRY_JAR = FOOD_COUNT, PANTRY_PARTS, PANTRY_WOOD, PANTRY_ITEMS };
 int pantry_items(const FirstDay *day, int items[PANTRY_ITEMS]);
 typedef struct { ActionType type; int value; } Action;
+
 typedef struct { int xp; unsigned slots; } LevelProgress;
 
 // All three supplied eating clips run for 50 frames at 30 Hz.
 enum { MEAL_TICKS = 50, MEAL_REWARD_TICK = 20, SIP_TICK = 5, CLARINET_TICKS = 3*SIM_HZ,
        CELEBRATION_TICKS = 54, PARADE_PHRASE = 6*SIM_HZ, DRUM_CYCLE = 56, DRUM_PHRASE = 4*DRUM_CYCLE };
+enum { GIFT_TICKS = 90, GIFT_CATCH = 10, SPRITZ_TICK = 29 };
+enum { CAKE_TOSS_TICKS = 10, CAKE_BURST_TICKS = CAKE_TOSS_TICKS + 36 };
+typedef struct { int food, left; Vector2 from; } GiftReaction;
 typedef struct {
     int food, left;
     Vector2 from;
@@ -90,13 +116,15 @@ typedef struct {
 
 static inline Vector2 carried_meal(Vector2 pointer, bool left)
 {
-    bool flip = pointer.x > VIEW_W-110 || (left && pointer.x > 110);
+    Rectangle view = view_bounds();
+    bool flip = pointer.x > view.x + view.width - 110 || (left && pointer.x > view.x + 110);
     return (Vector2){pointer.x + (flip ? -59 : 59), pointer.y-39};
 }
 
 typedef struct {
     Town town;
     FirstDay day;
+    City *city; // Borrowed from the platform session. Game snapshots never free this.
     Mode mode;
     Station station;
     int slot, production_index, construction_lot;
@@ -104,20 +132,26 @@ typedef struct {
     Panel full_return;
     bool fast, leave, launch, new_game, erase_save;
     unsigned arrivals; // bit per resident awaiting a saved move-in cinematic
+    unsigned pending_finds; // Announce new arrivals once the map is visible.
+    Panel finds_return;
     int pending_talk;
     int replay; // selected film + 1, consumed by the platform loop
     unsigned films_available;
     Panel films_return;
     Panel lab_return;
     int move_page, build_page, quest_page;
+    TownRequest request_offer; // Frozen journal preview; rechecked on acceptance.
+    int storage_page, restore_lot; // Zero outside a stored decoration preview.
     int worker, party_ticks, decor_index, sky_ticks;
     int local_date; // YYYYMMDD, or 0 when the system calendar is unavailable.
     int class_kind, class_guests;
     unsigned long long lesson_start;
     unsigned lesson_seed;
     bool spar_preview;
-    bool movie_preview;
-    Panel work_return;
+    bool movie_preview, stash_preview;
+    Panel work_return, outing_return, museum_return, event_return;
+    int allowance_line;
+    unsigned long long allowance_start; // Live tick of this line, including a replay.
     int spar_ticks;
     bool poster_flipped;
     Encounters encounters;
@@ -158,12 +192,19 @@ typedef struct {
     int lagoon_walker; // One-based casual candidate, still available for assignments.
     int beach_blocked; // Time the assigned crew spent waiting for a route.
     int drag_food, focus_who, find_index, tray_scroll;
+    bool gift_tray;
+    int gift_serial, gift_focus; // Delivery count when the drag began; selected product.
+    GiftReaction receiving[RESIDENT_COUNT];
     float focus_left, find_left;
     bool focus_hint, activity_open;
     Rectangle activity_box; // Screen-space hit area, pinned until this selection ends.
     Pickups pickups;
     Payout level_bonus;
     unsigned level_slots; // Newly available station cards in the current banner.
+    int level_first, passport_level;
+    int stamp_level;
+    uint64_t stamp_start;
+    bool passport_book, passport_return;
     int level_ticks;
     int discovery, discovery_ticks;
     int book_product, sale_food, sale_quantity, sale_stock;
@@ -173,14 +214,33 @@ typedef struct {
     Panel talk_return;
     int speech;
     int parcel; // Selected sector on the land map, or -1.
+    bool land_selected;
+    Cell land_plot; // Signed parcel coordinate, including (-1,-1).
+    CityQuote land_quote;
     Cell clear_cell;
     int clear_part;
     Kind clear_kind;
     bool locate_scenery;
+    struct {
+        ClearingJob items[CLEAR_JOB_COUNT];
+        int count, cost;
+        bool full;
+    } brush;
+    struct {
+        CakeArea area;
+        TownCamera previous;
+        bool preview, impact;
+        unsigned long long until; // Cosmetic only; the transaction finishes on confirmation.
+    } cake;
     SimClock clock;
     TownCamera camera;
     Panel panel;
+    Panel save_return; // Restore the exact view if a failed quit or switch is canceled.
+    bool save_switch, confirm_discard;
     Panel sound_return;
+    bool fullscreen;
+    int display_width, display_height; // Current render size in pixels.
+    bool toggle_fullscreen; // Request consumed by the platform loop.
     AudioSettings sound;
     AudioCue cue;
     Tool tool;
@@ -191,7 +251,7 @@ typedef struct {
     bool pinned, erasing, grid, bubbles, over_world;
     Vector2 pointer;
     Action pressed_action;
-    bool pressed, panning, painting, batch_shift;
+    bool pressed, panning, painting, batch_shift, stroke_cell;
     Vector2 press_at, last_pointer;
     Cell last_cell;
     union {
@@ -199,10 +259,16 @@ typedef struct {
         unsigned char road_history[16][ROAD_BYTES]; // Story strokes must never roll back the economy
     };
     int history_count;
+    size_t road_marks[16]; // Offsets into the active city's signed road edits.
     bool dirty, quit;
     char message[128];
     float message_time;
 } Game;
+
+static inline bool cake_airborne(const Game *g)
+{
+    return g->cake.until > g->clock.ticks + (CAKE_BURST_TICKS - CAKE_TOSS_TICKS);
+}
 
 // The recording starts at the same cue on each entry. Production speed
 // never changes elapsed audio time or the beat of the singers' animation.
@@ -245,14 +311,25 @@ void level_feedback(Game *g, LevelProgress before);
 void tray_scroll_by(Game *g, int rows);
 void tray_reveal(Game *g, int food);
 void pin_activity_popup(Game *game);
+const char *meal_hint(int food);
 int available_slot(const Game *game);
 void pickup_begin(Game *g, int food, int coins, int xp);
 void pickup_reward(Game *g, Vector2 origin, Payout paid);
 void draw_meal(const Game *g, const Art *art, int who, Rectangle body);
+void draw_receiving(const Game *g, const Art *art, int who, Rectangle body);
 void draw_celebration(const Game *g, const Art *art, int who, Rectangle body, Color tint);
-Vector2 sponge_hand(const Game *g, const Art *art, Rectangle body);
 void animate_steps(Game *g, int ticks);
 void rig_mood(const Game *g, int who, const RigData *rig, RigMatrix *pose);
+void rig_cook(const RigData *rig, RigMatrix *pose, int who, float frame);
+static inline float chef_frame(const Game *g, int who)
+{
+    return (g->clock.ticks + (who == NEPTUNE ? 32 : 0))%64 + (float)g->clock.remainder;
+}
+static inline float allowance_frame(const Game *g)
+{
+    return (float)(g->clock.ticks-g->allowance_start+g->clock.remainder);
+}
+void rig_receive(const RigData *rig, RigMatrix *pose, int who, float frame, bool perfume);
 void pose_actors(const Game *g, const Art *art);
 void draw_actor(const Art *art, int slot, Rectangle box, bool left, Color tint);
 void draw_actor_layer(const Art *art, int slot, Rectangle box, bool left, Color tint);
@@ -272,6 +349,7 @@ void companion_step(Game *g, int ticks);
 void draw_companion(const Game *g, const Art *art, Rectangle body);
 void draw_released_jelly(const Game *g);
 void draw_sparring(const Game *g, const Art *art);
+Vector2 carry_grip(const Game *g, int who);
 void draw_routine(const Game *g, const Art *art, int who, Rectangle box, Color tint);
 void draw_school_trip(const Game *g,const Art *art);
 typedef struct {
@@ -305,12 +383,23 @@ static inline bool enjoying_meal(const Game *g, int who)
 {
     return g->meals[who].left > 0 || g->celebration_left[who] > 0;
 }
+static inline float gift_frame(const Game *g, int who)
+{
+    return GIFT_TICKS - g->receiving[who].left + (float)g->clock.remainder;
+}
+static inline bool reacting(const Game *g, int who)
+{
+    return enjoying_meal(g,who) || g->receiving[who].left > 0;
+}
+bool can_store_decor(const Game *g, int lot);
+bool allowance_available(const Game *g, int who);
 Rectangle resident_box(const Game *g, int who);
 Rectangle object_box(const Game *g, const Art *art, Object object, int flipped);
 const Image *object_mask(const Game *g, const Art *art, Object object, int facing);
 Vector2 building_door(Object house, int facing);
 void walk_reset(Game *g);
 void walk_layout_changed(Game *g, int changed_kind);
+void walk_home_arrival(Game *g, int who);
 void walk_step(Game *g, int ticks);
 bool coin_start(Game *g, unsigned seed);
 bool rivalry_start(Game *g);
@@ -337,6 +426,7 @@ Rectangle bubble_lift(const Game *g, int who, Rectangle ground);
 bool bubble_left(const Game *g);
 void draw_giant_bubble(const Game *g, const Art *art);
 bool street_reaction(const Game *g, int who);
+void draw_encounter_props(const Game *g, const Art *art);
 void draw_encounters(const Game *g, const Art *art);
 static inline bool resident_available(const Game *g, int who)
 {
@@ -344,10 +434,34 @@ static inline bool resident_available(const Game *g, int who)
            g->day.visits[who] <= 0 &&
            g->walkers[who].phase != ENTER_HOUSE && g->walkers[who].phase != EXIT_HOUSE;
 }
+static inline bool judy_returned(const Game *g)
+{
+    return g->day.museum_visit && g->day.work[JUDY].phase == WORK_READY &&
+           g->walkers[JUDY].venue != MUSEUM_LOT+1 && !g->walkers[JUDY].at_work;
+}
+static inline unsigned request_guests(const Game *g)
+{
+    unsigned outside = 0;
+    for (int i = 0; i < RESIDENT_COUNT; ++i)
+        if (resident_available(g,i) && !reacting(g,i)) outside |= 1u << i;
+    return outside;
+}
 static inline bool lagoon_tray(const Game *g)
 {
     return g->panel == DESTINATION_PANEL && g->destination.map == LAGOON &&
            g->destination.mode == DEST_BROWSE && !g->destination.grid;
+}
+static inline bool showing_gifts(const Game *g)
+{
+    return g->gift_tray && !lagoon_tray(g) && day_built(&g->day,FLOWER_LOT);
+}
+static inline bool gift_target(const Game *g, int who, int food)
+{
+    return (unsigned)who < RESIDENT_COUNT && gift_recipient(&g->day,food) == who &&
+           !g->day.gifts[food-BOUQUET].cooldown && resident_available(g,who) && !reacting(g,who) &&
+           !bubble_rider(g,who) &&
+           !(who == SPONGEBOB && (g->day.work[SANDY].phase == WORK_SPAR || g->day.leash.ticks ||
+                                  day_trip(&g->day,who) >= 0 || bubble_rider(g,g->encounters.rider-1)));
 }
 static inline bool meal_target(const Game *g, int who)
 {
@@ -367,7 +481,7 @@ static inline int shore_reaction(const Game *g)
 static inline bool resident_foreground(const Game *g, int who)
 {
     int trip = day_trip(&g->day,who);
-    return (g->drag_food >= 0 && day_hungry(&g->day,who)) ||
+    return (g->drag_food >= 0 && (day_hungry(&g->day,who) || gift_target(g,who,g->drag_food))) ||
             (who == PATRICK && g->day.builder > 0) ||
            (g->focus_left > 0 && g->focus_who == who) ||
             (trip >= 0 && g->day.trips[trip].ticks > 0) ||
@@ -375,7 +489,7 @@ static inline bool resident_foreground(const Game *g, int who)
             ((who == SANDY || who == SPONGEBOB) && g->day.work[SANDY].phase == WORK_SPAR) ||
              (who == SQUIDWARD && g->clarinet_left > 0) ||
              (who == SQUIDWARD && g->encounters.retreat) ||
-            encounter_holds(g,who) || enjoying_meal(g,who);
+             encounter_holds(g,who) || reacting(g,who);
 }
 static inline PlaceResult preview_result(const Game *g)
 {
@@ -384,7 +498,8 @@ static inline PlaceResult preview_result(const Game *g)
 }
 static inline bool town_land(const Game *g, Cell c)
 {
-    return g->mode == STORY ? day_owned(&g->day, c) : town_inside(c);
+    if (g->mode != STORY) return town_inside(c);
+    return town_inside(c) ? day_owned(&g->day,c) : city_owned(g->city,c);
 }
 void game_init(Game *game);
 void editor_update(Game *game, const Art *art, float dt);
@@ -425,6 +540,7 @@ Cell destination_preview(const Game *g);
 const char *tiki_visit_blocker(const Game *g);
 void draw_scenery(const Game *game, const Art *art);
 void draw_town(const Game *game, const Art *art);
+Rectangle ground_find_box(const Game *g, int kind);
 void unload_outline(void);
 int pick_object(const Game *game, const Art *art, Vector2 point);
 int run_game(void);

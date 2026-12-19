@@ -23,18 +23,24 @@ static void saved_slots(void)
         [CHUM_MILL] = {34, 35},
         [CHUM_GRILL] = {36, 37, 41},
         [SHAKE_BAR] = {43, 44},
+        [FREEZER] = {45, 46, 47, 48, 49, 50, 51},
+        [POTS] = {52, 53, 54, 55, 56, 57},
+        [FLORIST] = {58, 59, 60, 61, 62, 63, 64},
+        [PERFUMERY] = {65, 66, 67, 68, 69, 70, 71},
     };
-    const int counts[] = {12, 7, 7, 6, 3, 3, 2, 3, 2};
+    const int counts[] = {12, 7, 7, 6, 3, 3, 2, 3, 2, 7, 6, 7, 7};
     const int foods[] = {LETTUCE, PATTY, BUN, JELLIED_TOAST, APPLE, ORANGE_JUICE,
-                         CHUM_CHUNKS, CHUM_PATTY, KELP_SHAKE};
+                         CHUM_CHUNKS, CHUM_PATTY, KELP_SHAKE, SEA_SALT, SEA_FLOWER, BOUQUET, CAPSIZE};
     Kitchen k;
     kitchen_init(&k);
     k.stock[TOAST] = HOME_COUNT;
-    k.coins = 256;
+    k.coins = 256 + 7*8 + 6*20;
+    k.stock[SEA_FLOWER] = 49;
+    k.stock[CUP_CORAL] = 14;
     k.stock[CHUM_CHUNKS] = 3;
     k.stock[FOOD_ORANGE] = 12;
     k.stock[FOOD_KELP] = 4;
-    CHECK(JOB_COUNT == 45);
+    CHECK(JOB_COUNT == 72);
     for (Station s = FARM; s < STATION_COUNT; ++s) {
         CHECK(job_slot(s, -1) == -1 && job_slot(s, counts[s]) == -1);
         for (int i = 0; i < counts[s]; ++i) {
@@ -52,6 +58,9 @@ static void saved_slots(void)
     CHECK(!k.coins && k.stock[APPLE] == 6 && !k.stock[FOOD_ORANGE] && k.stock[ORANGE_JUICE] == 3);
     CHECK(k.stock[CHUM_CHUNKS] == 6 && k.stock[CHUM_PATTY] == 3);
     CHECK(!k.stock[FOOD_KELP] && k.stock[KELP_SHAKE] == 2);
+    CHECK(k.stock[SEA_SALT] == 7);
+    CHECK(k.stock[SEA_FLOWER] == 6 && !k.stock[CUP_CORAL]);
+    CHECK(k.stock[BOUQUET] == 7 && k.stock[CAPSIZE] == 7);
 }
 
 static void kelp_shake(void)
@@ -85,7 +94,9 @@ static void jelly_recipes(void)
                                   food == APPLE_JUICE || food == ORANGE_JUICE ||
                                   food == LEMONADE || food == LIMEADE ||
                                   food == ORANGE_NUT || food == CITRUS_SLURVEY ||
-                                  food == SEA_SIR_SALAD || food == CHUM_BURGER || food == KELP_SHAKE));
+                                  food == SEA_SIR_SALAD || food == CHUM_BURGER || food == KELP_SHAKE ||
+                                  food == SEA_SALT || food == SALTY_BANANA ||
+                                  food == KELP_FRIES || food == BANANA_BREAD));
         CHECK(recipe_jelly(food) == (food == JELLIED_TOAST || food == JELLY_PATTY));
     }
     CHECK(!kitchen_start(&k, 24, JELLIED_TOAST) && !kitchen_start(&k, 3, JELLY_PATTY));
@@ -206,6 +217,9 @@ static void pantry_limits(void)
         [LEMON]=40, [FOOD_LIME]=40, [LEMONADE]=10, [LIMEADE]=10,
         [ORANGE_NUT]=10, [CITRUS_SLURVEY]=10,
         [FOOD_KELP]=40, [KELP_SHAKE]=10,
+        [SEA_SALT]=10, [BANANA]=40, [BANANA_ICE]=20, [SALTY_BANANA]=10,
+        [POTATO]=40, [KELP_FRIES]=10, [SPONGE_CAKE]=20, [BANANA_BREAD]=10,
+        [SEA_FLOWER]=40, [CUP_CORAL]=40, [BOUQUET]=10, [CAPSIZE]=10,
         [CHUM_CHUNKS]=21, [CHUM_PATTY]=20, [CHUM_BURGER]=10
     };
     Kitchen k;

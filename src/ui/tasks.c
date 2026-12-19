@@ -18,7 +18,7 @@ static const Request requests[] = {
     [NEIGHBOR] = {DAVE, "A place for Dave", "I can smell lunch from here! Can you find a spot for my house?"},
     [DELIVERY] = {DAVE, "Dave's first lunch", "Moving sure works up an appetite. One Krabby Patty, please!"},
     [BREAD] = {KRABS, "Fresh buns for the grill", "We're down to our starter buns! Let's open a bakery to make more."},
-    [EXPAND] = {SPONGEBOB, "Room to grow", "With the bakery open, let's pick a new patch of sand for town!"},
+    [EXPAND] = {SPONGEBOB, "Room to grow", "Click View land, then pick a + next to our town!"},
     [FIRST_CLEAR] = {SPONGEBOB, "Plant, rock or shell", "Let's tidy up! Click one on your land, then press Clear."},
     [INVITE] = {SPONGEBOB, "New neighbors", "Who should move in first? Each new neighbor unlocks another plot and grill slot!"},
     [TOWN_LIFE] = {SPONGEBOB, "Go jellyfishing!", "Click me, Patrick or the Net Store to go jellyfishing!"}
@@ -32,7 +32,7 @@ static Chapter chapter(const FirstDay *d)
     if (!day_built(d, BAKERY_LOT)) return BREAD;
     if (!day_expansions(d)) return EXPAND;
     if (!day_has_cleared(d)) return FIRST_CLEAR;
-    if (!day_built(d,PATRICK_LOT) || !day_built(d,SQUIDWARD_LOT)) return INVITE;
+    if (!requests_open(d)) return INVITE;
     return TOWN_LIFE;
 }
 
@@ -82,7 +82,7 @@ static void speaker(Ui *ui, int who, float x, float y, float height)
 {
     Texture2D portrait = ui->art->people[who];
     // The full figures are packed into narrow textures, especially Squidward (64x256).
-    float aspect = who == DAVE || who == JUDY || who == HARRY ? .5f :
+    float aspect = who == DAVE || who == JUDY || who == HARRY || who == GENE ? .5f :
                    who == SANDY || who == LARRY ? .97f : who == SQUIDWARD ? .43f : who == PATRICK ? .84f : .8f;
     float width = height * aspect;
     DrawTexturePro(portrait,(Rectangle){0,0,portrait.width,portrait.height},
@@ -166,27 +166,38 @@ static const char *summary(const Game *g, Chapter page)
 
 void task_tracker(Ui *ui)
 {
-    Rectangle box = {12,580,384,127};
+    Rectangle view = view_bounds();
+    Rectangle box = {view.x+12,580-view.y,384,127};
     bool hover = ui_hover(ui, box);
     const FirstDay *d = &ui->game->day;
-    bool gift = day_kelp_ready(d);
+    int progress = request_progress(d);
+    bool gift = progress < 0 && day_kelp_ready(d);
     if (hover) ui->act = (Action){ACT_GUIDE, gift ? KELP_PAGE : 0};
     if (!ui->draw) return;
     Chapter page = chapter(d);
     Request r = current_request(d,page);
+    if (progress >= 0) {
+        int next = request_pending(d,d->request.line[0].who) ? 0 : 1;
+        RequestLine meal = d->request.line[next];
+        r.speaker = meal.who;
+        r.title = TextFormat("Town request   %d/2",progress);
+        r.request = progress == 2 ? "Claim your bonus!" :
+                    TextFormat("%s: %s",resident_names[meal.who],recipes[meal.food].name);
+    }
     Font f = ui_font(&ui->art->title);
-    ui_plank(ui, (Rectangle){15,585,376,114});
-    DrawCircle(71,642,44,UI_INK);
-    DrawCircle(71,642,41,hover ? UI_HONEY : UI_AQUA);
-    speaker(ui,gift ? KRABS : r.speaker,71,602,80);
-    ui_key_chip(ui,"Q",(Vector2){349,611},26);
-    ui_text(ui,f,"Task journal",(Vector2){225,611},25,hover ? UI_AQUA : UI_HONEY);
+    ui_plank(ui, (Rectangle){box.x+3,box.y+5,376,114});
+    Vector2 portrait = {box.x+59,box.y+62};
+    DrawCircleV(portrait,44,UI_INK);
+    DrawCircleV(portrait,41,hover ? UI_HONEY : UI_AQUA);
+    speaker(ui,gift ? KRABS : r.speaker,portrait.x,portrait.y-40,80);
+    ui_key_chip(ui,"Q",(Vector2){box.x+337,box.y+31},26);
+    ui_text(ui,f,"Task journal",(Vector2){box.x+213,box.y+31},25,hover ? UI_AQUA : UI_HONEY);
     const char *title = gift ? "Best Frenemies" :
-                        page == TOWN_LIFE && day_built(d,NET_LOT) && day_slots(d,FARM) < PLOT_COUNT ?
+                        progress < 0 && page == TOWN_LIFE && day_built(d,NET_LOT) && day_slots(d,FARM) < PLOT_COUNT ?
                         "Grow the garden" : r.title;
-    ui_text(ui,f,title,(Vector2){244,642},ui_fit(f,title,30,242),UI_CREAM);
-    const char *hint = gift ? "Claim your gift!" : summary(ui->game, page);
-    ui_text(ui,f,hint,(Vector2){244,673},ui_fit(f,hint,24,242),UI_KELP);
+    ui_text(ui,f,title,(Vector2){box.x+232,box.y+62},ui_fit(f,title,30,242),UI_CREAM);
+    const char *hint = gift ? "Claim your gift!" : progress >= 0 ? r.request : summary(ui->game, page);
+    ui_text(ui,f,hint,(Vector2){box.x+232,box.y+93},ui_fit(f,hint,24,242),UI_KELP);
 }
 
 static void line(Ui *ui, const char *s, float x, float y, float width, float size, Color ink)
@@ -333,19 +344,17 @@ static void neighborhood(Ui *ui, Chapter page)
         row(ui,1,ui->art->food[BURGER],"Dave's first lunch","Served! Look for wishes above your neighbors.",
             true,NULL,(Action){0});
     } else {
-        const char *detail = "All 12 parcels are yours!";
-        if (parcels < 12) {
-            int price = day_price(d);
-            detail = price > k->coins ? TextFormat("%d coins short. Serve meals or collect rent.",price-k->coins)
-                   : TextFormat("%d coins for a parcel. %s",price,parcels ? "Choose a spot on the map." :
-                                "First purchase: +10 coins, +25 XP.");
-        }
+        int price = day_price(d);
+        const char *detail = parcels ? TextFormat("Next parcel: %d coins. Expand again whenever you like.",price) :
+            price > k->coins ? TextFormat("%d coins short. Serve meals or collect rent.",price-k->coins) :
+            TextFormat("%d coins for a parcel. First purchase: +10 coins, +25 XP.",price);
         // Quest 40040: clear one individual piece after expanding.
         if (page == FIRST_CLEAR)
             row(ui,0,ui->art->ui[UI_COINS],"Clear one plant, rock or shell",
                 "First clear bonus: +25 coins, +25 XP.",false,"Locate",(Action){ACT_FIND_SCENERY,0});
-        row(ui,page == FIRST_CLEAR ? 1 : 0,ui->art->ui[UI_BUILD],TextFormat("Expand the town   %d/12",parcels),detail,
-            parcels > 0,parcels < 12 ? "View land" : NULL,(Action){ACT_LAND,0});
+        row(ui,page == FIRST_CLEAR ? 1 : 0,ui->art->ui[UI_BUILD],
+            parcels ? TextFormat("Parcels purchased: %d",parcels) : "Buy your first parcel",detail,
+            parcels > 0,"View land",(Action){ACT_LAND,0});
         if (page != FIRST_CLEAR) {
             int sec = remaining(ui->game,BUN);
             const char *oven = sec < 0 ? "Click the Bakery to bake more." : sec == 0 ? "Collect at the Bakery!" :
@@ -524,11 +533,8 @@ static void quest_row(Ui *ui, int index, int chain)
             else label = "Need Net Store";
             break;
         case QUEST_LAND:
-            if (d->construction[BAKERY_LOT]) site = BAKERY_LOT;
-            else if (day_built(d,BAKERY_LOT)) {
-                label = "View land";
-                action = (Action){ACT_LAND,0};
-            }
+            label = "View land";
+            action = (Action){ACT_LAND,0};
             break;
         case QUEST_LEVEL:
         case QUEST_POPULATION:
@@ -559,10 +565,6 @@ typedef struct {
 static BakeryGuide make_food(const Game *g, int food)
 {
     const FirstDay *d = &g->day;
-    static const int buildings[] = {
-        [FARM]=SEED_SHOP, [GRILL]=KRUSTY_KRAB, [OVEN]=BAKERY,
-        [HOME_KITCHEN]=PINEAPPLE, [FRUIT]=MARKET, [JUICER]=JUICE_BAR, [SHAKE_BAR]=KELPSHAKE
-    };
     const Recipe *r = &recipes[food];
     int sec = remaining(g,food);
     const char *hint;
@@ -576,7 +578,7 @@ static BakeryGuide make_food(const Game *g, int food)
     else if (food == CROUTONS) hint = "Bake Croutons at the Bakery, then pop the bubble to collect.";
     else if (food == SEA_SIR_SALAD) hint = "Cook Sea Sir Salad at the Krusty Krab, then pop its bubble.";
     else hint = TextFormat("Make %s for the current wish. Plain Toast comes next.",r->name);
-    return (BakeryGuide){hint,"Locate",{ACT_FIND,buildings[r->station]}};
+    return (BakeryGuide){hint,"Locate",{ACT_FIND,recipe_source(food)}};
 }
 
 static BakeryGuide bakery_guide(const Game *g, int step)
@@ -867,6 +869,100 @@ static void kelp_panel(Ui *ui)
     }
 }
 
+static void lunch_card(Ui *ui, RequestLine meal, int index, bool active)
+{
+    const Game *g = ui->game;
+    int who = meal.who, food = meal.food;
+    bool served = active && !request_pending(&g->day,who);
+    int stock = g->day.kitchen.stock[food];
+    bool here = resident_available(g,who);
+    float x = 390+500*index;
+    if (ui->draw) {
+        Font f = ui->art->title;
+        Rectangle sheet = {x-240,244,480,247};
+        DrawRectangleRounded(sheet,.18f,12,UI_PARCH);
+        DrawRectangleRoundedLinesEx(sheet,.18f,12,4,served ? UI_KELP : UI_BARK);
+        DrawCircleV((Vector2){x-151,365},74,UI_SEA);
+        DrawCircleV((Vector2){x-151,365},70,UI_AQUA);
+        speaker(ui,who,x-151,302,126);
+        ui_text(ui,f,resident_names[who],(Vector2){x+71,271},32,UI_HONEY);
+        ui_image(ui,ui->art->food[food],(Rectangle){x+8,289,126,82},WHITE,true);
+        const char *dish = TextFormat("1 x %s",recipes[food].name);
+        ui_text(ui,f,dish,(Vector2){x+71,384},ui_fit(f,dish,28,296),UI_CREAM);
+        const char *status = served ? "Delivered" : TextFormat("In pantry: %d",stock);
+        line(ui,status,x+71-ui_measure(ui->art->body,status,23).x/2,412,276,23,UI_BARK);
+        if (served) ui_image(ui,ui->art->ui[UI_TICK],(Rectangle){x-134,396,63,63},WHITE,true);
+        if (!active || served)
+            ui_text(ui,f,served ? "Thank you!" : TextFormat("Wish: +%d coins",meal_coins(food)),
+                    (Vector2){x+71,454},25,served ? UI_KELP : UI_HONEY);
+    }
+    if (active && !served) {
+        const char *label = !stock ? "Find kitchen" : !here ? "Away" : TextFormat("Find %s",resident_names[who]);
+        Action action = stock ? (Action){ACT_RESIDENT,who} : (Action){ACT_FIND,recipe_source(food)};
+        ui_bar_button(ui,UI_BLUE,(Rectangle){x-65,429,272,52},label,action,!stock || here);
+    }
+}
+
+static void requests_panel(Ui *ui)
+{
+    const Game *g = ui->game;
+    const FirstDay *d = &g->day;
+    Font title = ui->art->title;
+    int progress = request_progress(d);
+    bool active = progress >= 0, ready = progress == 2;
+    TownRequest pair = active ? d->request : g->request_offer;
+    unsigned outside = request_guests(g);
+    if (!pair.line[0].target) {
+        if (ui->draw) {
+            DrawRectangleRounded((Rectangle){150,185,980,338},.15f,12,UI_SEA);
+            ui_image(ui,ui->art->food[BURGER],(Rectangle){447,212,182,144},WHITE,true);
+            ui_image(ui,ui->art->food[SALAD],(Rectangle){651,212,182,144},WHITE,true);
+            ui_text(ui,title,"No lunch pair yet",(Vector2){640,382},37,UI_HONEY);
+            ui_text(ui,title,"Stock the meals shown in two neighbors' wish clouds.",
+                    (Vector2){640,433},27,UI_CREAM);
+            ui_text(ui,title,"Check again when both are outside. Two matching wishes need two servings.",
+                    (Vector2){640,473},24,UI_AQUA);
+        }
+        ui_bar_button(ui,UI_BLUE,(Rectangle){327,554,300,65},"Find a wish",(Action){ACT_RESIDENT,-1},true);
+        ui_bar_button(ui,UI_GREEN,(Rectangle){653,554,300,65},"Check again",(Action){ACT_REQUEST_NEXT,0},true);
+        return;
+    }
+    bool current = active || request_available(d,outside,pair);
+    Payout reward = request_reward(pair);
+    if (ui->draw) {
+        const char *heading = ready ? "Lunch delivered!" : active ? TextFormat("Lunch for two   %d/2",progress) :
+                              current ? "Lunch for two" : "This pair is unavailable";
+        const char *hint = ready ? "Both neighbors have eaten. Your extra reward is ready." :
+                           active ? "Find each neighbor and drag the meal onto their wish marked Q." :
+                           current ? "Accept to hold both wishes. Deliver in either order, with no time limit." :
+                                     "A wish changed or a neighbor stepped inside. Check again for a new pair.";
+        journal_header(ui,(Request){pair.line[0].who,heading,hint});
+        DrawRectangleRounded((Rectangle){150,504,980,65},.6f,12,UI_SEA);
+        ui_text(ui,title,"Bonus for both",(Vector2){360,536},29,UI_CREAM);
+        ui_image(ui,ui->art->ui[UI_COINS],(Rectangle){550,511,54,50},WHITE,true);
+        ui_text(ui,title,TextFormat("+%d coins",reward.coins),(Vector2){687,536},29,UI_HONEY);
+        ui_image(ui,ui->art->ui[UI_XP],(Rectangle){821,509,56,54},WHITE,true);
+        ui_text(ui,title,TextFormat("+%d XP",reward.xp),(Vector2){944,536},29,UI_AQUA);
+    }
+    for (int i = 0; i < 2; ++i) lunch_card(ui,pair.line[i],i,active);
+    if (ready) {
+        bool room = day_can_credit(d,reward);
+        ui_bar_button(ui,UI_GREEN,(Rectangle){470,583,340,65},room ? "Claim bonus" : "Balance full",
+                      (Action){ACT_REQUEST_CLAIM,0},room);
+    } else if (active) {
+        ui_bar_button(ui,UI_PLANK,(Rectangle){172,585,290,58},"Cancel request",(Action){ACT_REQUEST_CANCEL,0},true);
+        ui_bar_button(ui,UI_GREEN,(Rectangle){818,585,290,58},"Back to town",(Action){ACT_CLOSE,0},true);
+    } else {
+        TownRequest next = request_preview(d,outside,&pair);
+        bool more = next.line[0].who != pair.line[0].who || next.line[1].who != pair.line[1].who;
+        // Keep both targets clear of Claim bonus, even with just one pair.
+        ui_bar_button(ui,UI_BLUE,(Rectangle){150,583,310,65},current ? "Another pair" : "Check again",
+                      (Action){ACT_REQUEST_NEXT,0},more || !current);
+        ui_bar_button(ui,UI_GREEN,(Rectangle){820,583,310,65},
+                      "Accept request",(Action){ACT_REQUEST_ACCEPT,0},current);
+    }
+}
+
 void task_panel(Ui *ui)
 {
     const FirstDay *d = &ui->game->day;
@@ -880,7 +976,16 @@ void task_panel(Ui *ui)
     int last = day_built(d,LAGOON_LOT) ? LAGOON_PAGE : BAKERY_PAGE;
     // Keep the chapter beside the title so all six regular tabs retain their hit boxes.
     bool kelp = day_built(d,NET_LOT);
-    if (tab < 0 || (tab > last && !(kelp && tab == KELP_PAGE))) tab = 0;
+    bool orders = requests_open(d);
+    if (tab < 0 || (tab > last && !(kelp && tab == KELP_PAGE) && !(orders && tab == REQUEST_PAGE))) tab = 0;
+    if (orders) {
+        int progress = request_progress(d);
+        const char *label = progress == 2 ? "Claim bonus!" : progress >= 0 ?
+                            TextFormat("Requests  %d/2",progress) : "Requests";
+        ui_bar_button(ui,tab == REQUEST_PAGE ? UI_BLUE : progress == 2 ? UI_GREEN : UI_PLANK,
+                      (Rectangle){871,47,238,55},label,
+                      (Action){tab == REQUEST_PAGE ? ACT_BLOCK : ACT_QUEST_PAGE,REQUEST_PAGE},true);
+    }
     if (kelp) {
         bool ready = day_kelp_ready(d) && day_can_credit(d,kelp_gift);
         ui_bar_button(ui,tab == KELP_PAGE ? UI_BLUE : ready ? UI_GREEN : UI_PLANK,
@@ -891,6 +996,10 @@ void task_panel(Ui *ui)
     for (int i = 0; i <= last; ++i) {
         bool ready = i && page_ready(d,i);
         ui_journal_tab(ui,i,tabs[i],i == tab,ready);
+    }
+    if (tab == REQUEST_PAGE) {
+        requests_panel(ui);
+        return;
     }
     if (tab == KELP_PAGE) {
         kelp_panel(ui);
@@ -929,7 +1038,7 @@ void task_panel(Ui *ui)
             "Click the Seed Shop to plant lettuce and tomatoes. Pop bubbles to harvest.",false,NULL,(Action){0});
         row(ui,2,ui->art->food[BURGER],"While the crops grow: start lunch",
             "Click the Krusty Krab to make a patty and ketchup.",false,NULL,(Action){0});
-        if (ui->draw) line(ui,"Press B to see building plans or Q to reopen this journal.",278,578,820,27,UI_INK);
+        if (ui->draw) line(ui,"In town, press B to build, L to buy land or Q for this journal.",278,578,820,27,UI_INK);
         return;
     }
     if (page <= DELIVERY) lunch(ui,page);

@@ -6,7 +6,8 @@
 #include <stdint.h>
 
 typedef enum { KRABS, SPONGEBOB, DAVE, PATRICK, SQUIDWARD, SANDY, JUDY, HARRY, PLANKTON, LARRY,
-               PUFF, BOT_RED, BOT_GREEN, BOT_BLUE, OFFICER_TALL, OFFICER_SHORT, RESIDENT_COUNT } Resident;
+               PUFF, BOT_RED, BOT_GREEN, BOT_BLUE, OFFICER_TALL, OFFICER_SHORT, NEPTUNE, PEARL,
+               GENE, MAN_RAY, RESIDENT_COUNT } Resident;
 static inline bool is_bot(int who) { return who >= BOT_RED && who <= BOT_BLUE; }
 static inline bool is_officer(int who) { return who == OFFICER_TALL || who == OFFICER_SHORT; }
 typedef enum {
@@ -16,7 +17,9 @@ typedef enum {
     DUTCHMAN_LOT, SPATULA_LOT, SPONGEBUCK_LOT, ROCKET_LOT, HIVE_LOT, TOWER_LOT,
     UMBRELLA_LOT, MUSSEL_LOT, MERMAID_LOT, BARNACLE_LOT, JUKEBOX_LOT, LAGOON_LOT,
     CINEMA_LOT, CHUM_LOT, GYM_LOT, SCHOOL_LOT, PUFF_LOT, MUSEUM_LOT, CHUMINATOR_LOT,
-    WORKSHOP_LOT, POLICE_LOT, KELPSHAKE_LOT, TICKI_LOT, LOT_COUNT
+    WORKSHOP_LOT, POLICE_LOT, KELPSHAKE_LOT, TICKI_LOT, ICE_CREAM_LOT,
+    FLOWER_LOT, PERFUME_LOT, FIRST_POT, LAST_POT = FIRST_POT + POT_COUNT - 1, ANCHOR_LOT,
+    JAIL_LOT, LOT_COUNT
 } Lot;
 enum { PLOT_OFFER = LOT_COUNT, EXTRA_PLOTS = PLOT_COUNT - START_PLOTS };
 enum { LIGHT_OFFER = LOT_COUNT + 1, LIGHT_COUNT = 7, LIGHT_LIMIT = 24 };
@@ -33,6 +36,12 @@ static inline int sky_phase(int minute, int second, long nanosecond)
 extern const int light_kinds[LIGHT_COUNT], light_prices[LIGHT_COUNT];
 enum { NAME_SIZE = 25, SAVE_COUNT = 3, DAY_OPENING = 6 };
 enum { KELPSHAKE_PRICE = 1000, SHAKE_WINDOW = 1200*SIM_HZ, FUR_TICKS = 90*SIM_HZ };
+enum { ICE_CREAM_LEVEL = 23, FREEZER_SLOT_PRICE = 25, STASH_TICKS = 30*60*SIM_HZ };
+enum { FLOWER_RECIPE_LEVEL = 13, FLOWER_LEVEL = 27, PERFUME_LEVEL = 30, GIFT_SLOT_PRICE = 25 };
+typedef struct {
+    int recipient; // Resident + 1, zero until the shop opens.
+    int delivered, cooldown, extra_slots;
+} GiftOrder;
 enum { FIRST_BURGER = 16 }; // persisted first cooking milestone in harvests
 enum { MOMENT_BONUS_SHIFT = 8 }; // BBD8 stores bonus jelly eight bits above pending
 enum { KAREN_LINES = 6 };
@@ -47,31 +56,50 @@ enum { ROAD_BYTES = TOWN_SIZE * TOWN_SIZE / 8 };
 enum { CLEAR_JOB_COUNT = 16 };
 typedef struct { Cell cell; int part; Kind kind; int ticks; } ClearingJob;
 typedef struct { int cost, seconds, xp, jelly_min, jelly_max; } ClearOffer;
+enum { CAKE_RADIUS = 2, CAKE_SIDE = 5, CAKE_JELLY_PRICE = 25 };
+typedef struct {
+    Cell center;
+    unsigned char parts[CAKE_SIDE][CAKE_SIDE]; // [dy + radius][dx + radius]: main 1, companion 2
+    int count; // Pieces, including companions.
+} CakeArea;
 typedef struct {
     int food, wait, served; // wait = remaining simulation ticks until hungry again
 } Wish;
 
+// Each line pins its current wish until that resident's next successful delivery.
+typedef struct { int who, food, target; } RequestLine;
+typedef struct { RequestLine line[2]; } TownRequest; // Both targets zero when idle.
+
 enum { NET_PRICE = 250, TRIP_COUNT = 2, FISH_TICKS = 120 * SIM_HZ, RARE_CATCH_PERCENT = 15 };
 enum { FIELD_SWIMMERS = 10 };
 enum { FIELDS_TICKS = 180 * SIM_HZ, COUNT_TICKS = 300 * SIM_HZ, DANCE_TICKS = 120 * SIM_HZ };
-enum { MOVIE_TICKS = 7200 * SIM_HZ, CINEMA_PRICE = 1600, CHUM_PRICE = 500 };
-enum { DRUM_TICKS = 14400 * SIM_HZ };
-enum { CHUMINATOR_PRICE=500, LAB_TICKS=1800*SIM_HZ, PARTS_LIMIT=20 };
-enum { WORKSHOP_PRICE=500, WORKSHOP_RENT_TICKS=21600*SIM_HZ, BOT_JOB_TICKS=14400*SIM_HZ };
+// Long assignments use shorter production times on desktop. Their original
+// time scales are kept at the save boundary so older towns retain progress.
+enum { MOVIE_TICKS = 45*60*SIM_HZ, MARS_TICKS = 30*60*SIM_HZ, CINEMA_PRICE = 1600, CHUM_PRICE = 500 };
+enum { GENE_RENT_TICKS = 28800*SIM_HZ, GENE_JOB_TICKS = 60*60*SIM_HZ };
+enum { JAIL_LEVEL = 18, JAIL_PRICE = 12000, MAN_RAY_RENT_TICKS = 86400*SIM_HZ,
+       MAN_RAY_JOB_TICKS = 60*60*SIM_HZ };
+enum { DRUM_TICKS = 60*60*SIM_HZ };
+enum { CHUMINATOR_PRICE=500, LAB_TICKS=15*60*SIM_HZ, PARTS_LIMIT=20 };
+enum { WORKSHOP_PRICE=500, WORKSHOP_RENT_TICKS=21600*SIM_HZ, BOT_JOB_TICKS=60*60*SIM_HZ };
 enum { POLICE_PRICE=600, POLICE_RENT_TICKS=21600*SIM_HZ, POLICE_JOB_TICKS=300*SIM_HZ };
-enum { GYM_PRICE = 2900, GYM_RENT_TICKS = 86400 * SIM_HZ, GYM_TICKS = 14400 * SIM_HZ };
+enum { GYM_PRICE = 2900, GYM_RENT_TICKS = 86400 * SIM_HZ, GYM_TICKS = 60*60*SIM_HZ };
+enum { ANCHOR_PRICE = 720, PEARL_RENT_TICKS = 3600 * SIM_HZ, PEARL_LINES = 4 };
+enum { ALLOWANCE_TICKS = 60*60*SIM_HZ };
 enum { BEACH_NONE, LIFEGUARD, CONTEST };
 enum { BEACH_APPROACH = -1, BEACH_TRAVEL = 3*SIM_HZ,
-       GUARD_TICKS = 7200*SIM_HZ, CONTEST_TICKS = 3600*SIM_HZ };
+       GUARD_TICKS = 45*60*SIM_HZ, CONTEST_TICKS = 45*60*SIM_HZ };
 typedef struct {
     int kind, travel, ticks;
     int done[2], cooldown[2]; // indexed by kind-1
 } BeachJob;
 enum { SCHOOL_PRICE=1500, PUFF_PRICE=1550, MUSEUM_PRICE=4300, PUFF_RENT_TICKS=43200*SIM_HZ };
 enum { CAMPUS_SIZE = 6 };
+enum { NEPTUNE_RENT_TICKS = 10800*SIM_HZ, MUSEUM_TICKS = 90*60*SIM_HZ,
+       GRILL_CONTEST_TICKS = 60*60*SIM_HZ, CONTEST_PATTIES = 3 };
 enum { CLASS_NONE, DRIVING, COMPLAINT, FIELD_TRIP, CLASS_COUNT };
-enum { CLASS_TRAVEL=3*SIM_HZ, DRIVING_TICKS=3600*SIM_HZ, COMPLAINT_TICKS=14400*SIM_HZ,
-       FIELD_TRIP_TICKS=3600*SIM_HZ };
+enum { CLASS_TRAVEL=3*SIM_HZ, DRIVING_TICKS=15*60*SIM_HZ, COMPLAINT_TICKS=30*60*SIM_HZ,
+       FIELD_TRIP_TICKS=15*60*SIM_HZ };
 typedef struct {
     int kind, members, travel, ticks;
     int done[CLASS_COUNT-1], cooldown[CLASS_COUNT-1];
@@ -82,6 +110,12 @@ typedef struct {
     int kind, ticks; // A named companion with zero ticks has a reward to collect.
     int done[LEASH_COUNT-1], cooldown[LEASH_COUNT-1];
 } LeashJob;
+enum { OUTING_NONE, MOVIE_NIGHT, MARS_TRIP, OUTING_COUNT };
+enum { OUTING_PAIR = (1<<SPONGEBOB) | (1<<PATRICK) };
+typedef struct {
+    int kind, inside, ticks; // Both must be inside before the shared clock starts.
+    int done[OUTING_COUNT-1], cooldown[OUTING_COUNT-1];
+} Outing;
 enum { WORK_IDLE, WORK_GOING, WORK_INSIDE, WORK_READY, WORK_OUTSIDE,
        WORK_SPAR_GOING, WORK_SPAR, WORK_SPAR_READY };
 // Solo assignments use their resident ID. A team shares one timer whichever
@@ -126,20 +160,34 @@ typedef struct {
 // Most recent local calendar claim (YYYYMMDD); zeroed until the first one.
 typedef struct { int date, step, level; } DailyBonus;
 
+enum { FIND_CHEST, FIND_WOOD, FIND_COUNT };
+typedef struct {
+    int ticks; // Active time to next arrival. Zero while on the sand.
+    int tile;  // One-based row-major cell, zero while waiting.
+    int amount, xp; // Fixed on arrival: jelly + XP for a chest, or pieces of driftwood.
+} GroundFind;
+typedef struct {
+    int seed, driftwood;
+    GroundFind item[FIND_COUNT];
+} TownFinds;
+
 typedef struct {
     char name[NAME_SIZE];
     Kitchen kitchen;
     MarketStock market;
     Cell opening[DAY_OPENING]; // object indices 3..5 correspond to farm jobs 0..2
     int sectors; // owned bits, row-major 4x4
+    int outer_parcels; // Derived from the city extension; never indexed into the fixed grid.
+    bool outer_cleared; // Checked against the signed root edits at load.
     unsigned char paving[ROAD_BYTES]; // XOR with starter roads, row-major, low bit first
-    Cell lots[LOT_COUNT];  // (-1, -1) until placed
+    Cell lots[LOT_COUNT];  // (-1, -1) until placed or while stored
     int construction[LOT_COUNT]; // production ticks until open; the lot is already occupied
     int upgrades[STATION_COUNT]; // permanent efficiency tier per production building
     int boost[STATION_COUNT]; // double production, remaining active (not production) ticks
     int builder; // Patrick: 0 free, -(lot+1) walking, +(lot+1) hammering
     int opening_flips;
     uint64_t lot_flips; // bit per Lot, independent of live Town order
+    uint32_t stored_decor; // Owned, off-map lots retain their facing bits.
     uint32_t opening_backs; // high facing bits in the same order as flips
     uint64_t lot_backs;
     Cell extra_plots[EXTRA_PLOTS]; // purchased in order; (-1, -1) until placed
@@ -176,6 +224,8 @@ typedef struct {
     IndoorJob work[RESIDENT_COUNT];
     int work_done[RESIDENT_COUNT], quests;
     int movie, movie_done, movie_cooldown; // Dave's cinema trip shares his work slot
+    int extra_freezers;
+    int stash, stash_done, stash_cooldown; // Patrick's search shares his work slot
     int karen_line; // 1-based Chum Bucket conversation progress, 0 when closed
     int extra_quests; // claim bits beyond the original nine chains
     int learned[2];   // product DIDs in discovery order, zero when undiscovered
@@ -195,7 +245,24 @@ typedef struct {
     unsigned char cleared[DAY_CLEAR_BYTES]; // four row-major roots per byte, low pair first
     ClearingJob clearing[CLEAR_JOB_COUNT]; // kind 0: empty; otherwise ticks 0: ready
     DailyBonus daily;
+    Outing outing;
+    TownFinds finds;
+    TownRequest request;
+    GiftOrder gifts[2]; // Friendly Flower Bouquet and Capsize For Her.
+    int neptune_joined, neptune_rent;
+    int pearl_rent, pearl_line; // 1-based welcome line, zero once read or skipped.
+    int gene_joined, gene_rent;
+    int man_ray_rent;
+    int museum_visit, museum_done, museum_cooldown;
+    uint32_t stamps; // Town Passport: bit 0 is level 11. Independent of level-up pay.
 } FirstDay;
+
+Cell find_cell(const GroundFind *item);
+int day_find_at(const FirstDay *day, Cell cell); // -1 for no pickup
+bool finds_valid(const FirstDay *day);
+bool finds_room(const FirstDay *day, const Town *town);
+unsigned day_finds_step(FirstDay *day, const Town *town, int active_ticks); // bit per arrival
+bool day_find_claim(FirstDay *day, int kind, GroundFind *paid);
 
 MarketOffer day_market_offer(const FirstDay *day, int index); // food -1 if unavailable
 bool day_market_buy(FirstDay *day, int index);
@@ -203,6 +270,35 @@ bool market_valid(const FirstDay *day);
 void market_step(FirstDay *day, int active_ticks);
 
 typedef struct { int coins, xp, jelly; } Payout;
+bool day_welcome_gene(FirstDay *day);
+bool day_neptune_ready(const FirstDay *day);
+bool day_welcome_neptune(FirstDay *day);
+Payout museum_reward(void);
+bool day_museum_start(FirstDay *day);
+bool day_contest_start(FirstDay *day);
+bool contest_member(const FirstDay *day, int who);
+bool contest_room(const FirstDay *day);
+bool day_contest_claim(FirstDay *day, Payout *paid);
+bool day_allowance_start(FirstDay *day);
+bool allowance_member(const FirstDay *day, int who);
+bool day_allowance_claim(FirstDay *day, Payout *paid);
+bool flower_learned(const FirstDay *day);
+bool gifts_valid(const FirstDay *day);
+bool gift_accepts(int who, int food);
+int gift_recipient(const FirstDay *day, int food); // -1 when unavailable
+Payout gift_reward(int food);
+bool day_give(FirstDay *day, int who, int food, int delivered, Payout *paid);
+bool day_add_gift_slot(FirstDay *day, Station station);
+typedef struct {
+    const char *name;
+    int lot, ticks;
+    Payout reward;
+} OutingDef;
+extern const OutingDef outing_defs[OUTING_COUNT];
+bool outing_busy(const FirstDay *day, int who);
+bool day_outing_start(FirstDay *day, int kind);
+bool day_outing_enter(FirstDay *day, int who);
+bool day_outing_claim(FirstDay *day, int kind, Payout *paid);
 extern const Payout tiki_reward;
 extern const Payout leash_reward;
 bool day_leash_unlocked(const FirstDay *day, int kind);
@@ -300,7 +396,10 @@ bool day_away(const FirstDay *day, int who);
 bool day_work_start(FirstDay *day, int who);
 bool day_movie_start(FirstDay *day);
 Payout movie_reward(void);
+bool day_stash_start(FirstDay *day);
+Payout stash_reward(void);
 bool day_work_enter(FirstDay *day, int who);
+void day_work_abandon(FirstDay *day, int who);
 // Sandy owns the shared timer and pickup. SpongeBob is busy only until completion.
 bool day_spar_start(FirstDay *day);
 bool day_spar_begin(FirstDay *day);
@@ -333,8 +432,15 @@ bool orchard_step(FirstDay *day, int ticks);
 bool orchard_plant(FirstDay *day, Object tree);
 int light_type(int kind);
 bool day_remove_light(FirstDay *day, Town *town, int index);
+int decor_lot(int kind);
+bool day_stored(const FirstDay *day, int lot);
+int day_storage_count(const FirstDay *day);
+bool day_can_store(const FirstDay *day, int lot);
+bool day_store_decor(FirstDay *day, Town *town, int lot);
+bool day_restore_decor(FirstDay *day, Town *town, Object object, int facing);
 bool day_set_light(FirstDay *day, Town *town, int index, int mode);
 int day_slots(const FirstDay *day, Station station); // usable slots, including placed plots only
+bool day_add_freezer(FirstDay *day);
 int day_stock_limit(const FirstDay *day, int food);
 bool day_batch_fits(const FirstDay *day, int food);
 int day_plot_limit(const FirstDay *day);
@@ -373,6 +479,10 @@ ClearOffer day_clear_offer(const FirstDay *day, Kind kind);
 int day_clearing(const FirstDay *day, Cell cell, int part); // job index or -1
 bool day_start_clearing(FirstDay *day, Cell cell, int part, Kind kind, Payout *paid);
 bool day_collect_clearing(FirstDay *day, int index, Payout *paid);
+bool day_cake_unlocked(const FirstDay *day);
+// Possible parts only. The caller must also verify current scenery visibility.
+int day_cake_parts(const FirstDay *day, const Town *town, Cell cell);
+bool day_use_cake(FirstDay *day, const Town *town, const CakeArea *area);
 bool day_adjacent(const FirstDay *day, int sector);
 int day_expansions(const FirstDay *day);
 int day_price(const FirstDay *day);
@@ -399,8 +509,10 @@ bool day_present(const FirstDay *day, int who);
 bool unit_accepts_food(int unit_id, int food); // catalog/units.tsv ID, not Resident
 bool day_hungry(const FirstDay *day, int who);
 bool day_timed_wish(const FirstDay *day, int who);
+int day_wish_wait_limit(const FirstDay *day, int foods); // maximum ticks for a saved menu
 unsigned day_wish_step(FirstDay *day, int ticks); // bit per refreshed resident
 Payout day_offer(const FirstDay *day, int who);
+int meal_coins(int food);
 bool day_deliver(FirstDay *day, int who, int served, Payout *paid);
 bool day_save(const FirstDay *day, const char *path);
 bool day_load(FirstDay *day, const char *path);

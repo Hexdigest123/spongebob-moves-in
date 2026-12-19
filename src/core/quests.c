@@ -1,6 +1,8 @@
 #include "core/quests.h"
 #include "core/level.h"
+#include "core/preferences.h"
 
+#include <limits.h>
 #include <stddef.h>
 
 const Payout quest_rewards[QUEST_STEPS] = {{25,10,0}, {50,15,0}, {100,25,1}};
@@ -89,7 +91,7 @@ static const CompoundStep bakery_steps[BAKERY_STEPS] = {
 static int progress(const FirstDay *day, int goal, int subject)
 {
     switch (goal) {
-    case QUEST_BUILD: return day_built(day,subject);
+    case QUEST_BUILD: return day_built(day,subject) || day_stored(day,subject);
     case QUEST_WISH: return day_present(day,subject) ? day->wishes[subject].served : 0;
     case QUEST_WORK: return day->work_done[subject];
     case QUEST_TRIP: return day->fishing_done;
@@ -140,9 +142,132 @@ static bool reached(const FirstDay *day, int id)
     return quest_progress(day,id) >= quest_chains[id / QUEST_STEPS].steps[id % QUEST_STEPS].target;
 }
 
+// The starter journal reaches Town Life when both neighbors have moved in.
+bool requests_open(const FirstDay *d)
+{
+    return d && day_built(d,BAKERY_LOT) && day_present(d,PATRICK) && day_present(d,SQUIDWARD);
+}
+
+// AutoQuest's regular guest list includes unit 3003 (both officers)
+// but not Plankton or his workshop crew.
+static bool guest(int who)
+{
+    return (unsigned)who < RESIDENT_COUNT && who != PLANKTON && !is_bot(who);
+}
+
+bool request_pending(const FirstDay *d, int who)
+{
+    if (!d || (unsigned)who >= RESIDENT_COUNT) return false;
+    for (int i = 0; i < 2; ++i) {
+        RequestLine line = d->request.line[i];
+        if (line.who == who && line.target > d->wishes[who].served) return true;
+    }
+    return false;
+}
+
+int request_progress(const FirstDay *d)
+{
+    if (!d || !d->request.line[0].target) return -1;
+    return 2 - request_pending(d,d->request.line[0].who) - request_pending(d,d->request.line[1].who);
+}
+
+static bool request_valid(const FirstDay *d)
+{
+    const RequestLine *lines = d->request.line;
+    if (!lines[0].target)
+        return !lines[0].who && !lines[0].food && !lines[1].who && !lines[1].food && !lines[1].target;
+    if (!requests_open(d) || lines[0].who >= lines[1].who) return false;
+    for (int i = 0; i < 2; ++i) {
+        RequestLine line = lines[i];
+        if (!guest(line.who) || line.target <= 0 ||
+            !day_present(d,line.who) || !unit_accepts_food(resident_unit(line.who),line.food) ||
+            !day_recipe(d,line.food)) return false;
+        // A served neighbor can already have a different wish or be away.
+        Wish w = d->wishes[line.who];
+        if (w.served < line.target &&
+            (w.served != line.target-1 || w.food != line.food || w.wait)) return false;
+    }
+    return true;
+}
+
+static bool can_request(const FirstDay *d, unsigned outside, int who)
+{
+    if (!guest(who) || !(outside & (1u<<who)) ||
+        !day_hungry(d,who) || day_away(d,who) || d->visits[who] > 0) return false;
+    Wish w = d->wishes[who];
+    return w.served < INT_MAX && d->kitchen.stock[w.food] > 0;
+}
+
+bool request_available(const FirstDay *d, unsigned outside, TownRequest offer)
+{
+    if (!requests_open(d) || d->request.line[0].target || offer.line[0].who >= offer.line[1].who)
+        return false;
+    for (int i = 0; i < 2; ++i) {
+        RequestLine line = offer.line[i];
+        if (!can_request(d,outside,line.who)) return false;
+        Wish w = d->wishes[line.who];
+        if (line.food != w.food || line.target != w.served+1) return false;
+    }
+    return offer.line[0].food != offer.line[1].food || d->kitchen.stock[offer.line[0].food] >= 2;
+}
+
+// Two servings like AutoQuest's Fast Food. Use actual clouds instead of
+// rolling replacement meals or drawing from the town's wish random stream.
+TownRequest request_preview(const FirstDay *d, unsigned outside, const TownRequest *after)
+{
+    TownRequest first = {0};
+    if (!requests_open(d) || d->request.line[0].target) return first;
+    for (int i = 0; i < RESIDENT_COUNT; ++i) {
+        if (!can_request(d,outside,i)) continue;
+        Wish a = d->wishes[i];
+        for (int j = i+1; j < RESIDENT_COUNT; ++j) {
+            if (!can_request(d,outside,j)) continue;
+            Wish b = d->wishes[j];
+            if (a.food == b.food && d->kitchen.stock[a.food] < 2) continue;
+            TownRequest pair = {.line={{i,a.food,a.served+1},{j,b.food,b.served+1}}};
+            if (!after || i > after->line[0].who ||
+                (i == after->line[0].who && j > after->line[1].who)) return pair;
+            if (!first.line[0].target) first = pair;
+        }
+    }
+    return first;
+}
+
+Payout request_reward(TownRequest order)
+{
+    // The usual wish payouts happen on drop. Claim the extra 10% once.
+    int total = meal_coins(order.line[0].food) + meal_coins(order.line[1].food);
+    return (Payout){(total+9)/10,10,0};
+}
+
+bool day_request_accept(FirstDay *d, unsigned outside, TownRequest offer)
+{
+    if (!request_available(d,outside,offer)) return false;
+    d->request = offer;
+    return true;
+}
+
+bool day_request_cancel(FirstDay *d)
+{
+    int n = request_progress(d);
+    if (n < 0 || n == 2) return false;
+    d->request = (TownRequest){0};
+    return true;
+}
+
+bool day_request_claim(FirstDay *d, Payout *paid)
+{
+    if (request_progress(d) != 2 || !request_valid(d)) return false;
+    Payout reward = request_reward(d->request);
+    if (!day_credit(d,reward)) return false;
+    d->request = (TownRequest){0};
+    if (paid) *paid = reward;
+    return true;
+}
+
 bool quests_valid(const FirstDay *day)
 {
-    if (!day || day->quests < 0 || day->quests >= (1 << QUEST_COUNT)) return false;
+    if (!day || day->quests < 0 || day->quests >= (1 << QUEST_COUNT) || !request_valid(day)) return false;
     if (day->extra_quests < 0 || day->extra_quests >= (1 << BAKERY_STEPS)) return false;
     int xp = 0;
     for (int id = 0; id < QUEST_COUNT; ++id) {

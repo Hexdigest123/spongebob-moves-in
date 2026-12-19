@@ -62,60 +62,133 @@ static void stroke(Vector2 a, Vector2 b, float width, Color color)
     DrawCircleV(b,width*.5f,color);
 }
 
+static float camera_flash(float t)
+{
+    return beat(t,81,82,83,89);
+}
+
+static float routine_time(const Game *g, int who)
+{
+    int period = who == DAVE ? 120 : who == JUDY ? 90 : 75;
+    return (float)(g->clock.ticks%period+g->clock.remainder);
+}
+
+static float bun_sniff(float t)
+{
+    return beat(t,13,25,30,40)+beat(t,41,50,54,66);
+}
+
+Vector2 carry_grip(const Game *g, int who)
+{
+    float t = routine_time(g,who);
+    if (who == JUDY) {
+        float sniff = bun_sniff(t);
+        return (Vector2){20-2.5f*sniff,1.5f-6*sniff};
+    }
+    float raise = beat(t,63,76,97,110);
+    return (Vector2){5.5f+.8f*sinf(t*PI/20)+5.5f*raise,
+                     -1+.9f*cosf(t*PI/10)-20*raise-camera_flash(t)};
+}
+
+// Draw between the shirt and the near fin, in the unmirrored cast cell.
+static void held_sprite(Texture2D tex, Rectangle box)
+{
+    rlSetTexture(tex.id);
+    rlBegin(RL_QUADS);
+    rlColor4ub(255,255,255,255);
+    for (int i = 0; i < 4; ++i) {
+        float u = i >= 2, v = i == 1 || i == 2;
+        rlTexCoord2f(u,v);
+        rlVertex3f(box.x+u*box.width,box.y+v*box.height,-.41f);
+    }
+    rlEnd();
+    rlSetTexture(0);
+}
+
+static void camera_straps(float x, float y)
+{
+    // Let the two straps go slack as the camera rises past the collar.
+    float slack = ramp(y,1,20);
+    rlCheckRenderBatchLimit(64);
+    rlSetTexture(rlGetTextureIdDefault());
+    rlBegin(RL_QUADS);
+    rlColor4ub(39,35,55,255);
+    for (int side = -1; side <= 1; side += 2) {
+        Vector2 a = {x+3+side*8,y-16}, b = {6+side*10,-6};
+        Vector2 p = a, normal = {0};
+        for (int i = 0; i <= 8; ++i) {
+            float u = i/8.f, bow = 4*u*(1-u)*slack, slope = 4*(1-2*u)*slack;
+            Vector2 q = {a.x+(b.x-a.x)*u+side*bow*2,a.y+(b.y-a.y)*u+bow*7};
+            float dx = b.x-a.x+side*slope*2, dy = b.y-a.y+slope*7;
+            float w = .82f/fmaxf(.01f,hypotf(dx,dy));
+            Vector2 n = {-dy*w,dx*w};
+            if (i) {
+                rlVertex3f(p.x+normal.x,p.y+normal.y,-.44f);
+                rlVertex3f(p.x-normal.x,p.y-normal.y,-.44f);
+                rlVertex3f(q.x-n.x,q.y-n.y,-.44f);
+                rlVertex3f(q.x+n.x,q.y+n.y,-.44f);
+            }
+            p = q;
+            normal = n;
+        }
+    }
+    rlEnd();
+    rlSetTexture(0);
+}
+
+void held_prop(const Cast *cast, int who, Vector2 hip, Vector2 grip, float scale)
+{
+    Texture2D tex = who == DAVE ? cast->camera : cast->bun;
+    if (!tex.id) return;
+    rlPushMatrix();
+    rlTranslatef(grip.x,grip.y,0);
+    rlScalef(scale,scale,1);
+    if (who == DAVE) {
+        // Only the straps use solid vertex color. Keep the case and roll
+        // in the same cutout pass as the body for clean supersampled edges.
+        EndShaderMode();
+        camera_straps((hip.x-grip.x)/scale,(hip.y-grip.y)/scale);
+        BeginShaderMode(cast->cutout);
+        held_sprite(tex,(Rectangle){-6,-12,24,18});
+    } else held_sprite(tex,(Rectangle){-11,-15,21.6f,16});
+    rlPopMatrix();
+}
+
 static void sightseeing(float t, float s, Color tint)
 {
-    Color ink = ColorTint((Color){25,31,53,255},tint);
-    float aim = beat(t,63,76,97,110);
-    float flash = beat(t,81,82,83,89);
-    float x = s*(81+7*sinf(t*PI/20)+15*aim);
-    float y = 133+3*cosf(t*PI/10)-30*aim-4*flash;
-    stroke((Vector2){48*s,90},(Vector2){x-24*s,y},5,ink);
-    stroke((Vector2){103*s,94},(Vector2){x+24*s,y},5,ink);
-    DrawRectangleRounded((Rectangle){x-32,y-21,64,43},.28f,4,ink);
-    DrawRectangleRounded((Rectangle){x-28,y-17,56,35},.22f,4,
-                         ColorTint((Color){242,102,64,255},tint));
-    DrawRectangleRec((Rectangle){x-28,y-16,56,9},ColorTint((Color){255,231,173,255},tint));
-    Vector2 bulb = {x+17*s,y-22};
-    DrawRectangleRounded((Rectangle){bulb.x-11,bulb.y-7,22,14},.3f,4,ink);
-    DrawRectangleRec((Rectangle){bulb.x-7,bulb.y-4,14,8},tint);
-    Vector2 lens = {x+3*s,y+2};
-    DrawCircleV(lens,17,ink);
-    DrawCircleV(lens,13,ColorTint((Color){123,226,240,255},tint));
-    DrawCircleV(lens,9,ink);
-    DrawCircleV((Vector2){lens.x-4,lens.y-4},4,tint);
+    float flash = camera_flash(t);
+    Vector2 bulb = {s*10.4f,-8};
     if (flash > 0) {
         Color glow = Fade(tint,flash*tint.a/255);
-        DrawCircleV(bulb,23*flash,glow);
+        DrawCircleV(bulb,10*flash,Fade(glow,.3f*glow.a/255));
+        DrawCircleV(bulb,4.2f*flash,glow);
         for (int i = 0; i < 8; ++i) {
-            float a = i*PI/4, r = (i%2 ? 32 : 48)*flash;
-            stroke(bulb,(Vector2){bulb.x+r*cosf(a),bulb.y+r*sinf(a)},6,glow);
+            float a = i*PI/4, r = (i%2 ? 9 : 14)*flash;
+            stroke(bulb,(Vector2){bulb.x+r*cosf(a),bulb.y+r*sinf(a)},1.7f,glow);
         }
     }
 }
 
 static void fresh_buns(const Art *art, float t, float s, Color tint)
 {
-    float sniff = beat(t,13,25,30,40)+beat(t,41,50,54,66);
-    Texture2D bun = art->food[BUN];
-    float x = 124-7*sniff, y = 129-9*sniff;
-    DrawTexturePro(bun,(Rectangle){0,0,s*bun.width,bun.height},
-                   (Rectangle){s*x,y,66,61},(Vector2){33,30},-8*s,tint);
+    float sniff = bun_sniff(t);
     for (int i = 0; i < 2; ++i) {
-        Vector2 p = {s*(x+17*i),y-23};
+        float x = -2+5*i;
+        Vector2 p = {s*x,-13};
         for (int j = 1; j <= 14; ++j) {
             float u = j/14.f;
-            float curl = 6*sinf(2*PI*u-t*PI/15+i*2);
-            Vector2 q = {s*(x+17*i+curl-10*u*sniff),y-23-u*(45+10*i)};
-            stroke(p,q,5-2*u,Fade(tint,(1-u*u)*tint.a/255));
+            float curl = 1.8f*sinf(2*PI*u-t*PI/15+i*2);
+            Vector2 q = {s*(x+curl-3*u*sniff),-13-u*(13+3*i)};
+            stroke(p,q,1.5f-.6f*u,Fade(tint,(1-u*u)*tint.a/255));
             p = q;
         }
     }
     float love = beat(t,50,57,76,88);
     if (love > 0) {
         Texture2D heart = art->ui[UI_HEART];
-        float size = 38*love;
+        float size = 11*love;
         DrawTexturePro(heart,(Rectangle){0,0,heart.width,heart.height},
-                       (Rectangle){s*(139+5*sinf(t*.2f)),61-(t-50)*1.6f,size,size},
+                       (Rectangle){s*(6+1.5f*sinf(t*.2f)),-28-(t-50)*.5f,size,size},
                        (Vector2){size/2,size/2},12*s,tint);
     }
 }
@@ -147,16 +220,15 @@ static void routine(const Game *g, const Art *art, int who, int slot, Rectangle 
     bool left = slot != PREVIEW_JOB && g->walkers[who].left;
     draw_actor(art,slot,box,left,tint);
     if (who == SANDY || who == PLANKTON || is_bot(who)) return;
-    // The citizens' illustrated heads and torsos share their hip joint.
-    // Anchor props there rather than to an independently bobbing portrait.
-    Vector2 hip = actor_anchor(art,slot,box,left);
+    Vector2 anchor = actor_anchor(art,slot,box,left);
     float s = left ? -1 : 1;
-    int period = who == DAVE ? 120 : who == JUDY ? 90 : 75;
-    float t = (float)(g->clock.ticks%period+g->clock.remainder);
+    float t = routine_time(g,who);
     rlPushMatrix();
-    rlTranslatef(hip.x,hip.y,0);
-    rlScalef(box.width/128,box.height/256,1);
-    rlTranslatef(-s*60,who == JUDY ? -150 : -142,0);
+    rlTranslatef(anchor.x,anchor.y,0);
+    if (who == HARRY) {
+        rlScalef(box.width/128,box.height/256,1);
+        rlTranslatef(-s*60,-142,0);
+    } else rlScalef(box.height/75,box.height/75,1);
     if (who == DAVE) sightseeing(t,s,tint);
     if (who == JUDY) fresh_buns(art,t,s,tint);
     if (who == HARRY) scowl(t,s,tint);

@@ -1,7 +1,9 @@
 #include "game.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #define CHECK(expr) do { if (!(expr)) { \
     fprintf(stderr,"%s:%d: %s\n",__FILE__,__LINE__,#expr); exit(EXIT_FAILURE); \
@@ -16,6 +18,8 @@ static void setup(Game *g)
     for (int lot = 0; lot < LOT_COUNT; ++lot) g->day.lots[lot] = (Cell){12,12};
     g->day.wishes[DAVE].served = 1;
     g->day.larry_met = 1;
+    g->day.neptune_joined = 1;
+    g->day.gene_joined = 1;
 }
 
 static void check_variety(void)
@@ -51,10 +55,146 @@ static void check_variety(void)
     CHECK(first[PLANKTON] == 27*SIM_HZ);
     CHECK(first[LARRY] == 42*SIM_HZ);
     CHECK(first[PUFF] == 32*SIM_HZ);
+    CHECK(first[PEARL] == 34*SIM_HZ);
+    CHECK(first[GENE] == 29*SIM_HZ);
+    CHECK(first[MAN_RAY] == 26*SIM_HZ);
     CHECK(first[SANDY] == 40*SIM_HZ);
     CHECK(first[JUDY] == 48*SIM_HZ);
     CHECK(game.day.random == random && game.walk_seed == 739);
     CHECK(game.walkers[KRABS].random == 123 && !game.dirty);
+}
+
+static void check_pearl_blink(void)
+{
+    setup(&game);
+    RigData rig;
+    CHECK(rig_load(&rig,"assets/desktop/rigs/pearl.rig"));
+    int head = rig_joint(&rig,"BN_HEAD"), eye = rig_joint(&rig,"BN_EYES_OPEN");
+    CHECK(head >= 0 && eye >= 0);
+    // Holding a closed-eye stride frame must still allow the eye to reopen.
+    int closed = 0;
+    for (int t = 0; t < 8*SIM_HZ; ++t) {
+        RigMatrix pose[48];
+        rig_sample(&rig,1,37,pose);
+        game.clock.ticks = t;
+        rig_mood(&game,PEARL,&rig,pose);
+        closed += pose[eye].m[2][3] < pose[head].m[2][3];
+    }
+    CHECK(closed > 0 && closed <= 6);
+    rig_free(&rig);
+}
+
+static void check_gene_gesture(void)
+{
+    setup(&game);
+    RigData r;
+    CHECK(rig_load(&r,"assets/desktop/rigs/gene.rig"));
+    int head = rig_joint(&r,"BN_HEAD"), elbow = rig_joint(&r,"BN_ELBOW_L");
+    int foot = rig_joint(&r,"BN_FOOT_R");
+    CHECK(head >= 0 && elbow >= 0 && foot >= 0 && r.vertices >= 25);
+    for (int clip = 0; clip <= 1; ++clip) {
+        for (int f = 0; f < r.clips[clip].count; ++f) {
+            RigMatrix pose[48];
+            rig_sample(&r,clip,f,pose);
+            RigMatrix step = pose[foot];
+            game.moods[GENE] = (Mood){.face=FACE_CURIOUS,.left=15};
+            rig_mood(&game,GENE,&r,pose);
+            CHECK(!memcmp(&step,&pose[foot],sizeof step));
+            CHECK(pose[elbow].m[2][3] > pose[head].m[2][3]+.17f);
+            // The four corners of the fin surround the chin pivot.
+            for (int axis = 0; axis < 2; ++axis) {
+                float fin = 0;
+                for (int i = 21; i < 25; ++i) {
+                    CHECK(r.points[i].joints[0] == elbow);
+                    for (int j = 0; j < 4; ++j)
+                        fin += .25f*pose[elbow].m[axis][j]*r.points[i].local[0][j];
+                }
+                CHECK(fabsf(fin-pose[head].m[axis][3]) < .15f);
+            }
+        }
+    }
+    rig_free(&r);
+}
+
+static void check_man_ray_jig(void)
+{
+    setup(&game);
+    RigData r;
+    CHECK(rig_load(&r,"assets/desktop/rigs/manray.rig"));
+    game.encounters = (Encounters){.kind=STREET_JIG,.lead=MAN_RAY};
+    // Either beat can coincide with the widest spread of the idle arms.
+    // Check both gloves against the adjacent cells at each peak.
+    for (int beat = 18; beat <= 30; beat += 12) {
+        game.encounters.left = JIG_TICKS-beat;
+        CHECK(street_reaction(&game,MAN_RAY));
+        for (int f = 0; f < r.clips[0].count; ++f) {
+            RigMatrix pose[48];
+            rig_sample(&r,0,f,pose);
+            rig_mood(&game,MAN_RAY,&r,pose);
+            for (int i = 0; i < r.vertices; ++i) {
+                const RigVertex *v = r.points+i;
+                float x = 0, y = 0;
+                for (int j = 0; j < 4; ++j)
+                    for (int k = 0; k < 4; ++k) {
+                        x += pose[v->joints[j]].m[0][k]*v->local[j][k];
+                        y += pose[v->joints[j]].m[1][k]*v->local[j][k];
+                    }
+                float scale = 10.4f*MAN_RAY_STAGE;
+                CHECK(fabsf(x)*scale < 72 && y*scale < 120 && y*scale > -24);
+            }
+        }
+    }
+    rig_free(&r);
+}
+
+static void check_allowance(int who)
+{
+    bool pearl = who == PEARL;
+    RigData r;
+    CHECK(rig_load(&r,pearl ? "assets/desktop/rigs/pearl.rig" : "assets/desktop/rigs/krabs.rig"));
+    int head = rig_joint(&r,"BN_HEAD"), eye = rig_joint(&r,pearl ? "BN_EYES_OPEN" : "BN_EYEOPEN");
+    int tip = pearl ? 0 : 128;
+    int foot = rig_joint(&r,"BN_KNEE_L");
+    CHECK(head >= 0 && eye >= 0 && foot >= 0 && tip < r.vertices);
+    CHECK(r.points[tip].joints[0] == rig_joint(&r,pearl ? "BN_ELBOW_R" : "BN_WRIST_R"));
+    for (int line = 0; line < ALLOWANCE_LINES; ++line) {
+        int talking = 0, closed = 0;
+        float low = INFINITY, high = -INFINITY;
+        for (int tick = 0; tick < 6*SIM_HZ; ++tick) {
+            RigMatrix pose[48], idle[48];
+            float f = tick+.5f;
+            AllowanceFace face = rig_allowance(&r,pose,who,line,f);
+            rig_sample(&r,0,f,idle);
+            CHECK(!memcmp(&pose[foot],&idle[foot],sizeof pose[foot]));
+            if (tick >= 75) {
+                CHECK(!face.open); // No repeating speech while waiting for Next.
+                if (line == ALLOWANCE_LINES-1) CHECK(face.grin == !pearl);
+                continue;
+            }
+            talking += face.open > .65f;
+            closed += pose[eye].m[2][3] < pose[head].m[2][3];
+            // Check the posed silhouette against the neighboring sheet cells.
+            for (int v = 0; v < r.vertices; ++v) {
+                const RigVertex *p = &r.points[v];
+                Vector2 pos = {0};
+                for (int j = 0; j < 4; ++j)
+                    for (int k = 0; k < 4; ++k) {
+                        pos.x += pose[p->joints[j]].m[0][k]*p->local[j][k];
+                        pos.y += pose[p->joints[j]].m[1][k]*p->local[j][k];
+                    }
+                float scale = pearl ? 10.4f : 8.2f;
+                CHECK(fabsf(pos.x)*scale < 72 && pos.y*scale < 119 && pos.y*scale > -23);
+                if (v == tip) {
+                    low = fminf(low,pos.y);
+                    high = fmaxf(high,pos.y);
+                }
+            }
+        }
+        CHECK((talking > 0) == (pearl == !(line%2)));
+        CHECK(closed > 0 && closed < 8);
+        CHECK(high-low > .5f); // Even the listener gestures with a fin or claw.
+    }
+    rig_free(&r);
 }
 
 static void check_clocks(void)
@@ -105,6 +245,11 @@ static void check_meal(int who, int patience)
 int main(void)
 {
     check_variety();
+    check_pearl_blink();
+    check_gene_gesture();
+    check_man_ray_jig();
+    check_allowance(PEARL);
+    check_allowance(KRABS);
     check_clocks();
     check_meal(SQUIDWARD,25);
     check_meal(SANDY,40);
@@ -113,5 +258,8 @@ int main(void)
     check_meal(PLANKTON,27);
     check_meal(LARRY,42);
     check_meal(PUFF,32);
+    check_meal(PEARL,34);
+    check_meal(GENE,29);
+    check_meal(MAN_RAY,26);
     return 0;
 }

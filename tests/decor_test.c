@@ -1,7 +1,9 @@
 #include "editor.h"
+#include "core/quests.h"
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #define CHECK(c) do { if (!(c)) { \
     fprintf(stderr,"%s:%d: %s\n",__FILE__,__LINE__,#c); exit(EXIT_FAILURE); \
@@ -69,6 +71,97 @@ static void story_decor(void)
     press(890,650,ACT_BUILD_PAGE);
     press(980,510,ACT_MOVE);
     CHECK(game.preview.kind == JUKEBOX);
+}
+
+static void reload_shelf(void)
+{
+    const char *path = "decor-test.town";
+    FirstDay before = game.day;
+    CHECK(day_save(&before,path));
+    FILE *f = fopen(path,"rb");
+    char magic[4];
+    CHECK(f && fread(magic,1,4,f) == 4 && !memcmp(magic,"BBE5",4) && !fclose(f));
+    game_init(&game);
+    game.mode = STORY;
+    CHECK(day_load(&game.day,path) && !remove(path));
+    CHECK(game.day.stored_decor == before.stored_decor);
+    CHECK(game.day.lot_flips == before.lot_flips && game.day.lot_backs == before.lot_backs);
+    CHECK(game.day.kitchen.coins == before.kitchen.coins && game.day.quests == before.quests);
+    CHECK(day_town(&game.day,&game.town));
+    story_neighbors(&game);
+}
+
+static void storage(void)
+{
+    FirstDay *d = &game.day;
+    Town *t = &game.town;
+    editor_action(&game,(Action){ACT_CLOSE,0});
+    CHECK(!day_store_decor(d,t,PINEAPPLE_LOT) && !day_store_decor(d,t,LIGHT_OFFER));
+    CHECK(!day_store_decor(d,t,-1) && !day_store_decor(d,t,LOT_COUNT));
+    CHECK(day_quest_claim(d,QUEST_STEPS,NULL)); // Hang a Wanted Poster.
+    int well = day_lot_index(d,WISHING_LOT);
+    Cell old = d->lots[WISHING_LOT];
+    CHECK(day_move_facing(d,t,well,old,3));
+    int count = t->count, coins = d->kitchen.coins, xp = d->kitchen.xp;
+    story_click(&game,well);
+    press(890,486,ACT_STORE_DECOR);
+    CHECK(day_stored(d,WISHING_LOT) && !day_placed(d,WISHING_LOT) && !day_unlocked(d,WISHING_LOT));
+    CHECK(t->count == count-1 && t->light_mode[t->count-1] == 10 && game.panel == NO_PANEL);
+    CHECK(!day_build(d,t,(Object){WISHING_WELL,old.x,old.y}));
+    CHECK(!day_store_decor(d,t,WISHING_LOT));
+    editor_action(&game,(Action){ACT_BUILD,0});
+    press(1000,147,ACT_BUILD_PAGE);
+    press(535,357,ACT_STORE_DECOR);
+    CHECK(day_stored(d,POSTER_LOT) && quest_progress(d,QUEST_STEPS) == 1);
+    CHECK(!day_quest_claim(d,QUEST_STEPS,NULL) && d->kitchen.coins == coins && d->kitchen.xp == xp);
+    CHECK(day_valid(d) && day_storage_count(d) == 2);
+    press(1010,650,ACT_BUILD_PAGE);
+    CHECK(game.build_page == STORAGE_PAGE);
+    d->kitchen.coins = 0;
+    press(805,314,ACT_RESTORE_DECOR);
+    CHECK(game.restore_lot == WISHING_LOT && game.preview_flipped == 3);
+    editor_action(&game,(Action){ACT_TURN_BACK,0});
+    CHECK(game.preview_flipped == 2);
+    game.preview = (Object){WISHING_WELL,d->opening[0].x,d->opening[0].y};
+    game.pinned = true;
+    editor_action(&game,(Action){ACT_CONFIRM,0});
+    CHECK(game.tool == PLACE && day_stored(d,WISHING_LOT));
+    editor_action(&game,(Action){ACT_CLOSE,0});
+    CHECK(game.panel == BUILD_PANEL && !game.restore_lot && day_lot_facing(d,WISHING_LOT) == 3);
+    press(805,314,ACT_RESTORE_DECOR);
+    reload_shelf(); // Even quitting in the middle of a preview leaves it stored.
+    CHECK(game.tool == BROWSE && day_storage_count(d) == 2);
+    editor_action(&game,(Action){ACT_BUILD,0});
+    editor_action(&game,(Action){ACT_BUILD_PAGE,4});
+    press(299,290,ACT_RESTORE_DECOR);
+    CHECK(game.preview_flipped == 3);
+    place(WISHING_WELL,old.x,old.y);
+    CHECK(!day_stored(d,WISHING_LOT) && t->flipped[day_lot_index(d,WISHING_LOT)] == 3);
+    CHECK(!d->kitchen.coins && d->kitchen.xp == xp && t->light_mode[t->count-1] == 10);
+    CHECK(!day_restore_decor(d,t,(Object){WISHING_WELL,21,21},0));
+    FirstDay bad = *d;
+    bad.stored_decor |= 1u << WISHING_LOT; // Placed and stored simultaneously.
+    CHECK(!day_valid(&bad));
+    bad = *d;
+    bad.stored_decor |= 1u << CINEMA_LOT;
+    CHECK(!day_valid(&bad));
+    bad = *d;
+    bad.lot_backs |= UINT64_C(1) << POSTER_LOT;
+    CHECK(!day_valid(&bad));
+
+    // Cover every spare cell with roads. The last shelf item must survive
+    // failed placements, including a save after the last open tile is gone.
+    for (int y = 0; y < TOWN_SIZE; ++y)
+        for (int x = 0; x < TOWN_SIZE; ++x)
+            if (day_check(d,t,(Object){WANTED_POSTER,x,y},-1) == PLACE_OK)
+                CHECK(day_road(d,t,(Cell){x,y},true));
+    reload_shelf();
+    for (int y = 0; y < TOWN_SIZE; ++y)
+        for (int x = 0; x < TOWN_SIZE; ++x)
+            CHECK(!day_restore_decor(d,t,(Object){WANTED_POSTER,x,y},0));
+    CHECK(day_stored(d,POSTER_LOT) && day_road(d,t,(Cell){20,18},false));
+    CHECK(day_restore_decor(d,t,(Object){WANTED_POSTER,20,18},1));
+    CHECK(!d->stored_decor && !d->kitchen.coins && day_valid(d));
 }
 
 static void sandbox_decor(void)
@@ -143,6 +236,7 @@ int main(void)
     CHECK(d->kitchen.coins == start-light_prices[light_type(LANTERN)]-lot_prices[POSTER_LOT]);
     CHECK(day_valid(d));
     story_decor();
+    storage();
     game_init(&game);
     editor_action(&game,(Action){ACT_BUILD,0});
     press(1018,158,ACT_TAB);

@@ -194,16 +194,25 @@ static void serve(FirstDay d, int who, bool fast)
 static void reservations(FirstDay base)
 {
     base.larry_met = 1;
+    base.neptune_joined = 1;
+    base.gene_joined = 1;
     for (int i = 0; i < LOT_COUNT; ++i)
         if (!day_placed(&base,i)) base.lots[i] = (Cell){1,1};
     for (int who = 0; who < RESIDENT_COUNT; ++who) {
         FirstDay d = base;
         CHECK(day_lagoon_visit(&d,who) && lagoon_busy(&d,who));
         CHECK(!day_lagoon_visit(&d,who) && !day_work_start(&d,who));
+        if (who == NEPTUNE) CHECK(!day_contest_start(&d));
+        if (who == PEARL) CHECK(!day_allowance_start(&d));
         CHECK(day_step(&d,LAGOON_TRAVEL) && day_lagoon_return(&d));
-        CHECK(day_step(&d,LAGOON_TRAVEL) && day_work_start(&d,who));
+        CHECK(day_step(&d,LAGOON_TRAVEL));
+        if (who == PEARL) CHECK(day_allowance_start(&d));
+        else if (who == NEPTUNE) CHECK(day_contest_start(&d));
+        else CHECK(day_work_start(&d,who));
         CHECK(!day_lagoon_visit(&d,who));
     }
+    CONFLICT(PEARL,day_allowance_start(&d));
+    CONFLICT(KRABS,day_allowance_start(&d));
     CONFLICT(LARRY,day_beach_start(&d,LIFEGUARD));
     CONFLICT(LARRY,day_beach_start(&d,CONTEST));
     CONFLICT(SANDY,day_beach_start(&d,CONTEST));
@@ -215,7 +224,9 @@ static void reservations(FirstDay base)
     CONFLICT(PUFF,day_school_start(&d,DRIVING,0));
     CONFLICT(DAVE,day_school_start(&d,FIELD_TRIP,1<<DAVE));
     CONFLICT(DAVE,day_movie_start(&d));
+    CONFLICT(GENE,day_work_start(&d,GENE));
     CONFLICT(PLANKTON,day_lab_start(&d));
+    base.gene_joined = 0;
     base.construction[CINEMA_LOT] = 100;
     CONFLICT(PATRICK,day_send_builder(&d,CINEMA_LOT));
 

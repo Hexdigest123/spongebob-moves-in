@@ -67,8 +67,12 @@ static const char *busy(const Game *g, int who)
     const FirstDay *d = &g->day;
     if (!day_present(d,who)) return "Not in town";
     if (g->meals[who].left) return "Eating";
+    if (g->receiving[who].left) return "Enjoying a gift";
     if (g->celebration_left[who]) return "Celebrating";
     if (beach_busy(d,who)) return d->beach.travel == BEACH_APPROACH ? "Walking to sign" : "At the beach";
+    if (outing_busy(d,who)) return outing_defs[d->outing.kind].name;
+    if (contest_member(d,who)) return "Grill contest";
+    if (who == JUDY && d->museum_visit) return "Museum visit";
     if (d->visits[who]) return "Visiting home";
     if (tiki_busy(d,who)) return "At Ticki Tacka";
     if (lagoon_busy(d,who)) return "At Goo Lagoon";
@@ -214,7 +218,7 @@ static void controls(Ui *ui, int kind, int members, Payout pay)
                 bar.width *= 1-left/(float)total;
                 if (bar.width > 0) DrawRectangleRounded(bar,1,8,job.travel ? UI_HONEY : UI_KELP);
             }
-            int eta = !job.travel && g->fast ? (left+19)/20 : left;
+            int eta = job.travel ? left : ui_job_eta(g,left);
             caption(ui,856,449,TextFormat("%s  %s",job.travel ? "Traveling" : "Time left",
                     ui_countdown(eta)),31,400,UI_AQUA);
         }
@@ -233,7 +237,7 @@ static void controls(Ui *ui, int kind, int members, Payout pay)
     caption(ui,856,399,reason ? reason : school_name(kind),22,466,reason ? UI_HONEY : UI_AQUA);
     ui_activity_button(ui,UI_GREEN,button,kind == FIELD_TRIP ? "Start field trip" :
                        kind == DRIVING ? "Start lesson" : "Start visit",
-                       (Action){ACT_CLASS_START,kind},!reason,job.cooldown[kind-1]);
+                       (Action){ACT_CLASS_START,kind},!reason,ui_job_eta(g,job.cooldown[kind-1]));
 }
 
 void school_panel(Ui *ui)

@@ -41,6 +41,21 @@ const Recipe recipes[FOOD_COUNT] = {
     [FOOD_KELP] = {"Kelp", 14, FARM, 600, 2, 12, 2, {0}}, // Recipe 1004
     // Desktop-only product DID.
     [KELP_SHAKE] = {"Kelp Shake", 900001, SHAKE_BAR, 180, 1, 0, 12, {[FOOD_KELP] = 2}},
+    [SEA_SALT] = {"Sea Salt Ice Cream", 40006, FREEZER, 300, 1, 8, 1, {0}},
+    [BANANA] = {"Banana", 10000, FRUIT, 10, 2, 12, 1, {0}},
+    [BANANA_ICE] = {"Banana Ice Cream", 40000, FREEZER, 600, 1, 0, 17, {[BANANA] = 4}},
+    [SALTY_BANANA] = {"Salty Banana", 50004, FREEZER, 300, 1, 0, 13,
+                      {[SEA_SALT] = 1, [BANANA_ICE] = 1}},
+    [POTATO] = {"Potato", 13, FARM, 1200, 2, 18, 4, {0}},
+    [KELP_FRIES] = {"Kelp Fries", 18, GRILL, 3600, 1, 0, 20, {[POTATO] = 5, [FOOD_KELP] = 3}},
+    [SPONGE_CAKE] = {"Sponge Cake Square Bake", 80015, OVEN, 900, 1, 25, 1, {0}},
+    [BANANA_BREAD] = {"Banana Banana Bread", 80000, OVEN, 300, 1, 0, 13,
+                      {[SPONGE_CAKE] = 1, [BANANA] = 4}},
+    [SEA_FLOWER] = {"Flower", 60002, POTS, 300, 1, 20, 1, {0}},
+    [CUP_CORAL] = {"Cup Coral", 60001, POTS, 900, 1, 30, 3, {0}},
+    [BOUQUET] = {"Friendly Flower Bouquet", 60014, FLORIST, 1800, 1, 0, 20, {[SEA_FLOWER] = 5}},
+    [CAPSIZE] = {"Capsize For Her", 70001, PERFUMERY, 900, 1, 0, 22,
+                 {[SEA_FLOWER] = 2, [CUP_CORAL] = 2}},
 };
 
 int recipe_jelly(int food)
@@ -51,13 +66,14 @@ int recipe_jelly(int food)
 bool recipe_drink(int food)
 {
     if (food < 0 || food >= FOOD_COUNT) return false;
-    return recipes[food].station == JUICER || recipes[food].station == SHAKE_BAR;
+    return recipes[food].station == JUICER || recipes[food].station == SHAKE_BAR || food == SALTY_BANANA;
 }
 
 bool wish_food(int food)
 {
     return food == BURGER || food == SALAD || food == TOAST || food == SEA_SIR_SALAD ||
-           food == JELLIED_TOAST || food == JELLY_PATTY || food == CHUM_BURGER || recipe_drink(food);
+           food == JELLIED_TOAST || food == JELLY_PATTY || food == CHUM_BURGER ||
+           food == SEA_SALT || food == KELP_FRIES || food == BANANA_BREAD || recipe_drink(food);
 }
 
 int stock_limit(int food, int slots)
@@ -66,10 +82,12 @@ int stock_limit(int food, int slots)
     const Recipe *r = &recipes[food];
     static const int starter[STATION_COUNT] = {
         [FARM]=START_PLOTS, [GRILL]=2, [OVEN]=3, [HOME_KITCHEN]=1, [FRUIT]=2, [JUICER]=2,
-        [CHUM_MILL]=MILL_COUNT, [CHUM_GRILL]=CHUM_GRILL_COUNT, [SHAKE_BAR]=SHAKE_COUNT
+        [CHUM_MILL]=MILL_COUNT, [CHUM_GRILL]=CHUM_GRILL_COUNT, [SHAKE_BAR]=SHAKE_COUNT, [FREEZER]=1,
+        [POTS]=1, [FLORIST]=1, [PERFUMERY]=1
     };
-    bool raw = r->station == FARM || r->station == FRUIT;
-    int limit = raw ? 40 : wish_food(food) && food != TOAST ? 10 : 20;
+    bool raw = r->station == FARM || r->station == FRUIT || r->station == POTS;
+    bool finished = (wish_food(food) && food != TOAST) || gift_item(food);
+    int limit = raw ? 40 : finished ? 10 : 20;
     int extra = slots-starter[r->station];
     if (extra > 0) limit += extra*(raw ? 10 : 5);
 
@@ -107,6 +125,8 @@ static const struct { Station station; int count; } runs[] = {
     // Level 6–10 jobs, in level_jobs order.
     {OVEN, 1}, {FRUIT, 1}, {JUICER, 1}, {CHUM_GRILL, 1}, {GRILL, 1},
     {SHAKE_BAR, SHAKE_COUNT},
+    {FREEZER, FREEZER_COUNT},
+    {POTS, POT_COUNT}, {FLORIST, GIFT_SLOTS}, {PERFUMERY, GIFT_SLOTS},
 };
 
 int job_slot(Station station, int ordinal)

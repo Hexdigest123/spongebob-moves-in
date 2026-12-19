@@ -1,0 +1,391 @@
+#include "core/city_internal.h"
+#include "core/day_codec.h"
+#include "core/save_file.h"
+#include "core/terrain.h"
+
+#include <errno.h>
+#include <limits.h>
+#include <string.h>
+
+/* BBC1 review / BBC2 live: little-endian header, one complete Story image, extra parcels in
+ * purchase order, dynamic records in ID order, then FNV-1a over all of it.
+ * Each parcel is x, y and 81 edit bytes. Records start with ID and type;
+ * the payload follows the field order in city.h. Only IDs, the seed and
+ * the two counts take 64 bits. All other numbers take 32 bits. */
+enum {
+    STORY_SIZE = 4, SEED = 8, GENERATION = 16, NEXT_ID = 20,
+    PARCELS = 28, RECORDS = 36, HEADER_SIZE = 44,
+    BUILDING_SIZE = 40, NEIGHBOR_SIZE = 32, ORDER_SIZE = 32
+};
+_Static_assert(INT_MIN == INT32_MIN && INT_MAX == INT32_MAX, "Expected 32-bit coordinates");
+_Static_assert(CITY_CELLS == 81 && CITY_ROAD == 1 && CITY_CLEAR_0 == 2 && CITY_CLEAR_1 == 4 &&
+               CITY_DYNAMIC == 4096 && CITY_BUILDING == 1 && CITY_NEIGHBOR == 2 && CITY_ORDER == 3 &&
+               CITY_STORED == 0 && CITY_PLACED == 1, "Preserve the BBC1 layout");
+
+static const uint32_t fnv_basis = 2166136261u;
+
+typedef struct {
+    FILE *file;
+    uint32_t hash;
+} Stream;
+
+static void hash_bytes(Stream *s, const uint8_t *data, size_t size)
+{
+    for (size_t i = 0; i < size; ++i)
+        s->hash = (s->hash ^ data[i]) * 16777619u;
+}
+
+static bool write_bytes(Stream *s, const uint8_t *data, size_t size)
+{
+    if (fwrite(data, 1, size, s->file) != size) return false;
+    hash_bytes(s, data, size);
+    return true;
+}
+
+static bool read_bytes(Stream *s, uint8_t *data, size_t size)
+{
+    if (fread(data, 1, size, s->file) != size) return false;
+    hash_bytes(s, data, size);
+    return true;
+}
+
+static void put32(uint8_t *p, uint32_t value)
+{
+    for (int i = 0; i < 4; ++i) p[i] = (uint8_t)(value >> (8 * i));
+}
+
+static void put64(uint8_t *p, uint64_t value)
+{
+    put32(p, (uint32_t)value);
+    put32(p + 4, (uint32_t)(value >> 32));
+}
+
+static uint32_t get32(const uint8_t *p)
+{
+    uint32_t value = 0;
+    for (int i = 0; i < 4; ++i) value |= (uint32_t)p[i] << (8 * i);
+    return value;
+}
+
+static uint64_t get64(const uint8_t *p)
+{
+    return get32(p) | ((uint64_t)get32(p + 4) << 32);
+}
+
+static int get_int(const uint8_t *p)
+{
+    uint32_t v = get32(p);
+    return v > INT_MAX ? -1 - (int)(UINT32_MAX - v) : (int)v;
+}
+
+static bool write_record(Stream *s, const CityRecord *r)
+{
+    uint8_t data[BUILDING_SIZE];
+    put64(data, r->id);
+    put32(data + 8, r->type);
+    switch (r->type) {
+    case CITY_BUILDING: {
+        const CityBuilding *b = &r->building;
+        put32(data + 12, (uint32_t)b->object.kind);
+        put32(data + 16, (uint32_t)b->object.x);
+        put32(data + 20, (uint32_t)b->object.y);
+        put32(data + 24, (uint32_t)b->facing);
+        put32(data + 28, b->placement);
+        put32(data + 32, (uint32_t)b->construction);
+        put32(data + 36, (uint32_t)b->boost);
+        return write_bytes(s, data, BUILDING_SIZE);
+    }
+    case CITY_NEIGHBOR:
+        put64(data + 12, r->neighbor.home);
+        put32(data + 20, (uint32_t)r->neighbor.food);
+        put32(data + 24, (uint32_t)r->neighbor.wait);
+        put32(data + 28, (uint32_t)r->neighbor.served);
+        return write_bytes(s, data, NEIGHBOR_SIZE);
+    case CITY_ORDER:
+        put64(data + 12, r->order.kitchen);
+        put32(data + 20, (uint32_t)r->order.slot);
+        put32(data + 24, (uint32_t)r->order.job.food);
+        put32(data + 28, (uint32_t)r->order.job.ticks);
+        return write_bytes(s, data, ORDER_SIZE);
+    default:
+        return false;
+    }
+}
+
+static bool read_record(Stream *s, City *city)
+{
+    uint8_t data[BUILDING_SIZE];
+    if (!read_bytes(s, data, 12)) return false;
+    CityRecord r = {.id = get64(data)};
+    switch (get32(data + 8)) {
+    case CITY_BUILDING:
+        if (!read_bytes(s, data + 12, BUILDING_SIZE - 12) || get32(data + 28) > CITY_PLACED)
+            return false;
+        r.type = CITY_BUILDING;
+        r.building = (CityBuilding){
+            {get_int(data + 12), get_int(data + 16), get_int(data + 20)},
+            get_int(data + 24), (CityPlacement)get32(data + 28),
+            get_int(data + 32), get_int(data + 36)
+        };
+        break;
+    case CITY_NEIGHBOR:
+        if (!read_bytes(s, data + 12, NEIGHBOR_SIZE - 12)) return false;
+        r.type = CITY_NEIGHBOR;
+        r.neighbor = (CityNeighbor){get64(data + 12), get_int(data + 20),
+                                    get_int(data + 24), get_int(data + 28)};
+        break;
+    case CITY_ORDER:
+        if (!read_bytes(s, data + 12, ORDER_SIZE - 12)) return false;
+        r.type = CITY_ORDER;
+        r.order = (CityOrder){get64(data + 12), get_int(data + 20),
+                              {get_int(data + 24), get_int(data + 28)}};
+        break;
+    default:
+        return false;
+    }
+    return city_restore(city, r);
+}
+
+// BBC2 keeps the 16 clearing slots shared with the original town. The first
+// bit marks an outer clear. Other bits identify jobs requiring signed cells.
+static bool clear_state(const City *city)
+{
+    const FirstDay *d = city->story;
+    bool cleared = false;
+    for (size_t i = 0; i < city->count; ++i) {
+        const CityParcel *p = city->parcels+i;
+        if ((unsigned)p->at.x < 4 && (unsigned)p->at.y < 4) continue;
+        for (int j = 0; j < CITY_CELLS; ++j) {
+            if (p->edits[j] & CITY_CLEAR_1) return false;
+            if (!(p->edits[j] & CITY_CLEAR_0)) continue;
+            Cell c = {p->at.x*DAY_EDGE+j%DAY_EDGE,p->at.y*DAY_EDGE+j/DAY_EDGE};
+            TerrainSample sample;
+            if (!terrain_sample(city->seed,city->generation,c,&sample) || sample.kind < TERRAIN_CORAL)
+                return false;
+            cleared = true;
+        }
+    }
+    if (cleared != d->outer_cleared) return false;
+    for (int i = 0; i < CLEAR_JOB_COUNT; ++i) {
+        ClearingJob job = d->clearing[i];
+        if (!job.kind || town_inside(job.cell)) continue;
+        if (job.part || !city_owned(city,job.cell) || city_at(city,job.cell) ||
+            city_paved(city,job.cell) || city_root_kind(city,job.cell) != (int)job.kind) return false;
+    }
+    return true;
+}
+
+static bool write_clearing(Stream *s, const FirstDay *day)
+{
+    uint32_t mask = day->outer_cleared;
+    for (int i = 0; i < CLEAR_JOB_COUNT; ++i)
+        if (day->clearing[i].kind && !town_inside(day->clearing[i].cell)) mask |= 2u << i;
+    uint8_t bytes[16];
+    put32(bytes,mask);
+    if (!write_bytes(s,bytes,4)) return false;
+    for (int i = 0; i < CLEAR_JOB_COUNT; ++i) {
+        if (!(mask & (2u << i))) continue;
+        ClearingJob job = day->clearing[i];
+        put32(bytes,(uint32_t)job.cell.x);
+        put32(bytes+4,(uint32_t)job.cell.y);
+        put32(bytes+8,job.kind);
+        put32(bytes+12,(uint32_t)job.ticks);
+        if (!write_bytes(s,bytes,sizeof bytes)) return false;
+    }
+    return true;
+}
+
+static bool write_city(FILE *file, const City *city, const uint8_t *story, size_t size)
+{
+    Stream s = {file, fnv_basis};
+    const FirstDay *day = city->story;
+    size_t base = 4 + (size_t)(day_expansions(day)-day->outer_parcels);
+    if (city->count < base || city->count > city->capacity || city->used > city->reserved)
+        return false;
+    size_t first = 0;
+    while (first < city->used && city->records[first].id < CITY_DYNAMIC) ++first;
+
+    uint8_t header[HEADER_SIZE] = "BBC1";
+    if (city->attached) {
+        if (city->count-base != (size_t)day->outer_parcels || !city_connected(city) || !clear_state(city))
+            return false;
+        header[3] = '2';
+    }
+    put32(header + STORY_SIZE, (uint32_t)size);
+    put64(header + SEED, city->seed);
+    put32(header + GENERATION, city->generation);
+    put64(header + NEXT_ID, city->next_id);
+    put64(header + PARCELS, city->count - base);
+    put64(header + RECORDS, city->used - first);
+    if (!write_bytes(&s, header, sizeof header) || !write_bytes(&s, story, size)) return false;
+    if (city->attached && !write_clearing(&s,day)) return false;
+    size_t saved = 0;
+    for (size_t i = 0; i < city->count; ++i) {
+        const CityParcel *p = &city->parcels[i];
+        // Live purchases may alternate between the original mask and a
+        // new strip of land. Only the latter needs a separate edit block.
+        if (day_owned(day,(Cell){p->at.x*DAY_EDGE,p->at.y*DAY_EDGE})) continue;
+        ++saved;
+        uint8_t at[8];
+        put32(at, (uint32_t)p->at.x);
+        put32(at + 4, (uint32_t)p->at.y);
+        if (!write_bytes(&s, at, sizeof at) || !write_bytes(&s, p->edits, CITY_CELLS)) return false;
+    }
+    if (saved != city->count-base) return false;
+    for (size_t i = first; i < city->used; ++i)
+        if (!write_record(&s, &city->records[i])) return false;
+    uint8_t sum[4];
+    put32(sum, s.hash);
+    return fwrite(sum, 1, sizeof sum, file) == sizeof sum && !ferror(file);
+}
+
+static bool read_extension(Stream *s, City *city, const uint8_t *header)
+{
+    uint64_t parcels = get64(header + PARCELS), records = get64(header + RECORDS);
+    CityId next = get64(header + NEXT_ID);
+    if (get32(header + GENERATION) != city_generation(city) ||
+        parcels > SIZE_MAX / sizeof *city->parcels - city->count ||
+        records > SIZE_MAX / sizeof *city->records - city->used ||
+        next < city->next_id || records > next - city->next_id) return false;
+
+    for (uint64_t i = 0; i < parcels; ++i) {
+        uint8_t data[8 + CITY_CELLS];
+        if (!read_bytes(s, data, sizeof data)) return false;
+        for (int j = 0; j < CITY_CELLS; ++j)
+            if (data[8 + j] & ~(CITY_ROAD | CITY_CLEAR_0 | CITY_CLEAR_1)) return false;
+        Cell p = {get_int(data),get_int(data + 4)};
+        if (city->expanded_save && (unsigned)p.x < 4 && (unsigned)p.y < 4) return false;
+        if (!city_extend(city,p)) return false;
+        memcpy(city->parcels[city->count - 1].edits, data + 8, CITY_CELLS);
+        for (int j = 0; j < CITY_CELLS; ++j) {
+            if (!(data[8+j] & CITY_ROAD)) continue;
+            Cell c = {p.x*DAY_EDGE+j%DAY_EDGE,p.y*DAY_EDGE+j/DAY_EDGE};
+            if (city_obstacle(city,c)) return false;
+        }
+    }
+    for (uint64_t i = 0; i < records; ++i)
+        if (!read_record(s, city)) return false;
+    if (next < city->next_id) return false;
+    city->next_id = next;
+    uint8_t sum[4];
+    return fread(sum, 1, sizeof sum, s->file) == sizeof sum && get32(sum) == s->hash &&
+           city_connected(city);
+}
+
+static City *read_city(FILE *file, uint64_t legacy_seed, bool live)
+{
+    Stream s = {file, fnv_basis};
+    uint8_t header[HEADER_SIZE], data[DAY_SAVE_BYTES];
+    FirstDay story;
+    if (!read_bytes(&s, header, 4)) return NULL;
+    if (memcmp(header, live ? "BBC2" : "BBC1", 4)) {
+        memcpy(data, header, 4);
+        size_t size = 4 + fread(data + 4, 1, sizeof data - 4, file);
+        return day_decode(&story, data, size) ? city_import(&story, legacy_seed) : NULL;
+    }
+    if (!read_bytes(&s, header + 4, sizeof header - 4)) return NULL;
+    uint32_t size = get32(header + STORY_SIZE);
+    uint64_t extra = live ? get64(header+PARCELS) : 0;
+    uint8_t fields[16] = {0};
+    if (extra > INT_MAX-12 || size > sizeof data || !read_bytes(&s, data, size) ||
+        (live && !read_bytes(&s,fields,4))) return NULL;
+    uint32_t mask = get32(fields);
+    if (mask >> (CLEAR_JOB_COUNT+1) || !day_decode_city(&story,data,size,(int)extra,(mask&1) != 0))
+        return NULL;
+    for (int i = 0; i < CLEAR_JOB_COUNT; ++i) {
+        if (!(mask & (2u << i))) continue;
+        if (story.clearing[i].kind || !read_bytes(&s,fields,sizeof fields)) return NULL;
+        Cell c = {get_int(fields),get_int(fields+4)};
+        uint32_t kind = get32(fields+8);
+        if (town_inside(c) || !kind || kind >= KIND_COUNT || get32(fields+12) > INT_MAX) return NULL;
+        story.clearing[i] = (ClearingJob){c,0,(Kind)kind,get_int(fields+12)};
+    }
+    City *city = city_import(&story, get64(header + SEED));
+    if (city) city->expanded_save = live;
+    if (city && (!read_extension(&s, city, header) || (live && !clear_state(city)))) {
+        city_free(city);
+        return NULL;
+    }
+    return city;
+}
+
+static City *read_and_close(FILE *file, uint64_t legacy_seed, bool live)
+{
+    City *city = read_city(file, legacy_seed, live);
+    bool ok = city && fgetc(file) == EOF && !ferror(file);
+    if (fclose(file) != 0 || !ok) {
+        city_free(city);
+        return NULL;
+    }
+    return city;
+}
+
+static bool load(City **out, const char *path, uint64_t legacy_seed, bool live)
+{
+    if (!out || !path || !*path) return false;
+    FILE *file = fopen(path, "rb");
+    if (!file) return false;
+    City *city = read_and_close(file, legacy_seed, live);
+    if (!city) return false;
+    city_free(*out);
+    *out = city;
+    return true;
+}
+
+bool city_load(City **out, const char *path, uint64_t legacy_seed)
+{
+    return load(out,path,legacy_seed,false);
+}
+
+bool city_slot_load(City **out, const char *path, uint64_t legacy_seed)
+{
+    return load(out,path,legacy_seed,true);
+}
+
+bool city_slot_summary(FirstDay *day, const char *path)
+{
+    City *city = NULL;
+    if (!day || !city_slot_load(&city,path,0)) return false;
+    *day = *city->story;
+    city_free(city);
+    return true;
+}
+
+bool city_slot_save(const City *city, const char *path)
+{
+    if (!city || !city->attached) return false;
+    if (!city->expanded_save) return day_save_slot(city->story,path,false);
+    return city_save(city,path);
+}
+
+bool city_save(const City *city, const char *path)
+{
+    if (!city || !path || !*path || (city->expanded_save && !city->attached)) return false;
+    char tmp[4096];
+    int n = snprintf(tmp, sizeof tmp, "%s.tmp", path);
+    if (n < 0 || (size_t)n >= sizeof tmp) return false;
+    uint8_t story[DAY_SAVE_BYTES];
+    size_t size = day_encode(city->story, story);
+    if (!size) return false;
+
+    // The standalone review can import Story for comparison, but may
+    // replace only a previous review file. Live migration is explicit.
+    FILE *old = fopen(path, "rb");
+    if (old) {
+        if (!city->attached) {
+            uint8_t magic[4];
+            if (fread(magic,1,4,old) != 4 || memcmp(magic,"BBC1",4) ||
+                fseek(old,0,SEEK_SET) != 0) {
+                fclose(old);
+                return false;
+            }
+        }
+        City *previous = read_and_close(old, city->seed, city->attached);
+        if (!previous) return false;
+        city_free(previous);
+    } else if (errno != ENOENT) return false;
+
+    FILE *file = fopen(tmp, "wb");
+    if (!file) return false;
+    return save_finish(file, write_city(file, city, story, size), tmp, path);
+}

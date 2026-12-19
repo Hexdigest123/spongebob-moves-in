@@ -17,7 +17,10 @@ int sale_price(const FirstDay *d, int food)
         // Keep four harvest-only fruits worth less than the finished juice.
         [LEMON] = 4, [FOOD_LIME] = 4, [LEMONADE] = 17, [LIMEADE] = 18,
         [ORANGE_NUT] = 29, [CITRUS_SLURVEY] = 126,
-        [FOOD_KELP] = 5, [KELP_SHAKE] = 11
+        [FOOD_KELP] = 5, [KELP_SHAKE] = 11, [SEA_SALT] = 7,
+        [BANANA] = 5, [BANANA_ICE] = 17, [SALTY_BANANA] = 18,
+        [POTATO] = 8, [KELP_FRIES] = 26, [SPONGE_CAKE] = 14, [BANANA_BREAD] = 23,
+        [SEA_FLOWER] = 11, [CUP_CORAL] = 15, [BOUQUET] = 36, [CAPSIZE] = 43
     };
     if (!d || d->wishes[DAVE].served <= 0 || food < 0 || food >= FOOD_COUNT ||
         !day_recipe(d, food)) return 0;
