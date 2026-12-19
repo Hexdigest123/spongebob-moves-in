@@ -57,7 +57,7 @@ void draw_companion(const Game *g, const Art *art, Rectangle body)
     bool jelly = g->day.leash.kind == LEASH_JELLY;
     if (!jelly && (!g->gary.visible || g->gary.transfer)) return;
     float z = zoom_scale(g->camera.zoom);
-    Vector2 hand = sponge_hand(g,art,body);
+    Vector2 hand = actor_anchor(art,SPONGEBOB,body,g->walkers[SPONGEBOB].left);
     Vector2 pet = jelly ? swimmer(g,body,z) : gary_anchor(art,gary_box(g),g->gary.left);
     Vector2 end = pet;
     end.y += (jelly ? 7 : 2)*z;

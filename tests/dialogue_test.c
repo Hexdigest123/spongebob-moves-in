@@ -1,6 +1,7 @@
 /* Headless first-day conversations: use the same action boundary as the loop. */
 #include "editor.h"
 #include "dialogue.h"
+#include "core/level.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -43,7 +44,9 @@ static void play(int scene, Panel resume)
     };
     FirstDay before;
     memcpy(&before,&game.day,sizeof before);
-    CHECK(story_stage(&game.day) == scene && game.panel == TALK_PANEL);
+    CHECK(game.panel == TALK_PANEL && game.talk_scene == scene);
+    if (resume == TALK_PANEL) CHECK(story_stage(&game.day) > scene && game.pending_talk == scene+1);
+    else CHECK(story_stage(&game.day) == scene);
     click(62,64,ACT_BLOCK); // Pause underneath the dialogue.
     act(ACT_GUIDE,0);
     act(ACT_SPEED,0);
@@ -65,8 +68,8 @@ static void place(int lot, int x, int y)
     int stage = story_stage(&game.day);
     act(ACT_GUIDE,0);
     CHECK(game.panel == TASK_PANEL);
-    act(ACT_LOT,lot);
-    CHECK(game.tool == PLACE);
+    click(980,289,ACT_LOT);
+    CHECK(game.tool == PLACE && game.preview.kind == lot_kinds[lot]);
     game.preview.x = x;
     game.preview.y = y;
     game.pinned = true;
@@ -83,7 +86,13 @@ static void place(int lot, int x, int y)
     } else {
         story_build_step(&game,build_ticks(lot)-1);
         CHECK(game.panel == NO_PANEL && story_stage(&game.day) == stage);
+        bool reading = lot == BAKERY_LOT && day_has_cleared(&game.day);
+        if (reading) act(ACT_GUIDE,0);
         story_build_step(&game,1);
+        if (reading) {
+            CHECK(game.panel == TASK_PANEL && game.pending_talk == TALK_BAKERY);
+            act(ACT_CLOSE,0);
+        }
     }
     CHECK(day_built(&game.day,lot) && game.tool == BROWSE);
 }
@@ -111,6 +120,31 @@ static void grill(void)
     CHECK(game.panel == PRODUCTION_PANEL && game.station == GRILL);
 }
 
+static void reload(void)
+{
+    // The opening lessons use saved achievements, with no dialogue state.
+    FirstDay before = game.day;
+    const char *path = "dialogue_test.v1";
+    CHECK(city_slot_save(game.city,path));
+    FILE *file = fopen(path,"rb");
+    char header[4];
+    CHECK(file && fread(header,1,sizeof header,file) == sizeof header);
+    CHECK(fclose(file) == 0 && !memcmp(header,day_expansions(&before) ? "BBC2" : "BBD3",4));
+    city_free(game.city);
+    game_init(&game);
+    game.mode = STORY;
+    CHECK(city_slot_load(&game.city,path,1234) && city_attach(game.city,&game.day));
+    CHECK(remove(path) == 0);
+    CHECK(day_town(&game.day,&game.town));
+    story_camera(&game.camera);
+    story_neighbors(&game);
+    story_milestone(&game,story_stage(&game.day));
+    CHECK(game.panel == NO_PANEL && !game.pending_talk && story_stage(&game.day) == story_stage(&before));
+    CHECK(day_expansions(&game.day) == day_expansions(&before) && day_has_cleared(&game.day) == day_has_cleared(&before));
+    CHECK(game.day.kitchen.coins == before.kitchen.coins && game.day.kitchen.xp == before.kitchen.xp &&
+          game.day.jelly == before.jelly);
+}
+
 static void check_cooking(void)
 {
     FirstDay *d = &game.day;
@@ -131,20 +165,7 @@ static void check_cooking(void)
     CHECK(game.panel == PRODUCTION_PANEL && game.station == GRILL);
     act(ACT_CLOSE,0);
 
-    // The early town fits the legacy BBD3 format, without dialogue state.
-    const char *path = "dialogue_test.v1";
-    CHECK(day_save(d,path));
-    FILE *file = fopen(path,"rb");
-    char header[4];
-    CHECK(file && fread(header,1,sizeof header,file) == sizeof header);
-    CHECK(fclose(file) == 0 && !memcmp(header,"BBD3",sizeof header));
-    game_init(&game);
-    game.mode = STORY;
-    CHECK(day_load(d,path));
-    CHECK(remove(path) == 0);
-    CHECK(day_town(d,&game.town));
-    story_camera(&game.camera);
-    story_neighbors(&game);
+    reload();
     CHECK(story_stage(d) == TALK_COOK);
     grill();
     act(ACT_START_JOB,BURGER);
@@ -156,19 +177,49 @@ static void check_cooking(void)
     act(ACT_CLOSE,0);
 }
 
-int main(void)
+static void expand(void)
+{
+    int coins = game.day.kitchen.coins, xp = game.day.kitchen.xp;
+    act(ACT_PARCEL,1);
+    act(ACT_EXPAND,0);
+    CHECK(day_expansions(&game.day) == 1 && game.day.kitchen.coins == coins && game.day.kitchen.xp == xp+25);
+}
+
+static void clear_piece(void)
+{
+    int coins = game.day.kitchen.coins, xp = game.day.kitchen.xp;
+    game.panel = CLEAR_PANEL;
+    game.clear_cell = (Cell){10,2};
+    game.clear_part = 0;
+    game.clear_kind = FLOWERS;
+    act(ACT_CLEAR,0);
+    CHECK(day_has_cleared(&game.day) && game.day.kitchen.xp == xp+30);
+    CHECK(game.day.kitchen.coins == coins-5+25+level_rewards(xp,xp+30).coins);
+}
+
+static void tutorial(bool early_land, bool early_clear)
 {
     game_init(&game);
     game.mode = STORY;
     day_init(&game.day);
+    game.city = city_import(&game.day,1234);
+    CHECK(city_attach(game.city,&game.day));
     CHECK(day_town(&game.day,&game.town));
     story_camera(&game.camera);
     story_talk(&game,TALK_INTRO);
     play(TALK_INTRO,NO_PANEL);
 
+    if (early_land) {
+        expand();
+        CHECK(game.panel == NO_PANEL && story_stage(&game.day) == TALK_INTRO);
+        if (early_clear) clear_piece();
+        CHECK(game.panel == NO_PANEL && story_stage(&game.day) == TALK_INTRO && !game.pending_talk);
+        CHECK(!day_unlocked(&game.day,PATRICK_LOT) && !day_unlocked(&game.day,SQUIDWARD_LOT));
+        reload();
+    }
     place(PINEAPPLE_LOT,11,22);
     play(TALK_PINEAPPLE,NO_PANEL);
-    CHECK(game.day.kitchen.coins == 110);
+    CHECK(game.day.kitchen.coins == (early_clear ? 130 : 110));
     check_speech();
     check_cooking();
     int coins = game.day.kitchen.coins;
@@ -177,6 +228,7 @@ int main(void)
     CHECK(game.day.kitchen.coins == coins-DAVE_PRICE+10);
 
     coins = game.day.kitchen.coins;
+    int xp = game.day.kitchen.xp;
     act(ACT_MEAL,BURGER);
     CHECK(game.drag_food == BURGER);
     int before = story_stage(&game.day);
@@ -184,7 +236,8 @@ int main(void)
     story_milestone(&game,before);
     play(TALK_LUNCH,NO_PANEL);
     CHECK(game.day.wishes[DAVE].served == 1 && !game.day.kitchen.stock[BURGER]);
-    CHECK(game.day.kitchen.coins == coins+57);
+    coins += 57 + level_rewards(xp,game.day.kitchen.xp).coins;
+    CHECK(game.day.kitchen.coins == coins);
 
     story_talk(&game,TALK_LUNCH);
     act(ACT_TALK_NEXT,0);
@@ -192,26 +245,38 @@ int main(void)
     act(ACT_CLOSE,0); // Esc dismisses the conversation without pausing.
     CHECK(game.panel == NO_PANEL);
     act(ACT_GUIDE,0);
-    CHECK(game.panel == TASK_PANEL && game.day.kitchen.coins == coins+57);
+    CHECK(game.panel == TASK_PANEL && game.day.kitchen.coins == coins);
     act(ACT_CLOSE,0);
+    CHECK(!day_unlocked(&game.day,PATRICK_LOT) && !day_unlocked(&game.day,SQUIDWARD_LOT));
+    xp = game.day.kitchen.xp;
     place(BAKERY_LOT,20,9);
-    play(TALK_BAKERY,NO_PANEL);
-    act(ACT_PARCEL,1);
-    int xp = game.day.kitchen.xp;
-    act(ACT_EXPAND,1);
-    CHECK(game.day.kitchen.xp == xp+25);
-    play(TALK_LAND,NO_PANEL);
-    story_milestone(&game,story_stage(&game.day));
-    CHECK(game.panel == NO_PANEL);
-    game.panel = CLEAR_PANEL;
-    game.clear_cell = (Cell){10,2};
-    game.clear_part = 0;
-    game.clear_kind = FLOWERS;
-    act(ACT_CLEAR,0);
-    CHECK(game.day.kitchen.xp == xp+55);
+    play(TALK_BAKERY,early_land ? TALK_PANEL : NO_PANEL);
+    CHECK(game.day.kitchen.coins == coins-BAKERY_PRICE && game.day.kitchen.xp == xp);
+    if (!early_land) expand();
+    play(TALK_LAND,early_clear ? TALK_PANEL : NO_PANEL);
+    if (!early_clear) {
+        story_milestone(&game,story_stage(&game.day));
+        CHECK(game.panel == NO_PANEL && !day_unlocked(&game.day,PATRICK_LOT));
+        clear_piece();
+    }
     play(TALK_CLEAR,NO_PANEL);
+    reload();
     CHECK(day_unlocked(&game.day,PATRICK_LOT) && day_unlocked(&game.day,SQUIDWARD_LOT));
+    coins = game.day.kitchen.coins;
+    act(ACT_PARCEL,2);
+    act(ACT_EXPAND,0);
+    CHECK(game.panel == NO_PANEL && day_expansions(&game.day) == 2 && game.day.kitchen.coins == coins-50);
+    CHECK(!day_start_clearing(&game.day,(Cell){10,2},0,FLOWERS,NULL));
     act(ACT_GUIDE,0);
-    CHECK(game.panel == TASK_PANEL && game.day.kitchen.xp == xp+55);
+    CHECK(game.panel == TASK_PANEL && game.day.kitchen.xp == xp + (early_land ? 0 : 25) + (early_clear ? 0 : 30));
+    city_free(game.city);
+    game.city = NULL;
+}
+
+int main(void)
+{
+    tutorial(false,false);
+    tutorial(true,false);
+    tutorial(true,true);
     return 0;
 }

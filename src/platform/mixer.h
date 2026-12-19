@@ -15,13 +15,20 @@ typedef struct {
     bool active, paused;
 } TimedVoice;
 
-typedef enum { SB_GREETING, SB_LAUGH, SB_FINISHED, LINE_COUNT } VoiceLine;
+typedef enum {
+    SB_GREETING, SB_LAUGH, SB_FINISHED,
+    RAY_HEY, RAY_WATCH, RAY_TICKLES, RAY_MOVE_IN, RAY_EVIL, RAY_TRANSFORMED, RAY_QUITE_NICE,
+    LINE_COUNT
+} VoiceLine;
 typedef struct {
     Sound lines[LINE_COUNT];
     TimedVoice current;
-    VoiceLine next_touch;
+    VoiceLine playing, next_touch;
+    unsigned ray_touch;
     float quiet_left;
-    bool finish_pending;
+    // Busy taps are dropped. Keep distinct earned responses in event order.
+    VoiceLine pending[LINE_COUNT];
+    int pending_count;
 } Speech;
 
 typedef struct {
@@ -30,6 +37,7 @@ typedef struct {
     Sound effects[CUE_COUNT];
     AudioCue street_beat;
     TimedVoice meals[RESIDENT_COUNT], drinks[RESIDENT_COUNT], clarinet;
+    TimedVoice gifts[RESIDENT_COUNT][2];
     Sound drums[2];
     TimedVoice bump, inflate;
     int last_drum_tick;
@@ -41,6 +49,33 @@ typedef struct {
     char settings_path[4096];
     bool ready;
 } Mixer;
+
+// Shared recordings retain their existing volume trims. If a clip couldn't
+// load, play the original action for this station instead.
+static inline AudioCue mixer_action_sound(AudioCue cue, bool available)
+{
+    switch (cue) {
+    case CUE_KRABS_LAUGH: case CUE_PEARL_HEY: return available ? cue : CUE_TAP;
+    case CUE_KK_SELECT: return available ? CUE_KK_SELECT : CUE_OPEN;
+    case CUE_HOME_SELECT: return available ? CUE_MEOW : CUE_OPEN;
+    case CUE_GRILL_PREP: return available ? CUE_PLANT : CUE_GRILL;
+    case CUE_PREP: return available ? CUE_PLANT : CUE_BAKE;
+    case CUE_INGREDIENT: return available ? CUE_HARVEST : CUE_COLLECT;
+    default: return (unsigned)cue < CUE_COUNT ? cue : CUE_NONE;
+    }
+}
+
+static inline float mixer_effect_level(const AudioSettings *s, AudioCue sound, bool speaking)
+{
+    float level = s->muted ? 0 : s->level[MIX_EFFECTS] * .01f;
+    if (!speaking) return level;
+    switch (sound) {
+    case CUE_CAKE_BOOM: return .30f * level;
+    case CUE_KK_SELECT: case CUE_OPEN: case CUE_PLANT: case CUE_GRILL: case CUE_BAKE:
+    case CUE_HARVEST: case CUE_COLLECT: case CUE_READY: case CUE_MEOW: return .35f * level;
+    default: return level;
+    }
+}
 
 void mixer_open(Mixer *mixer, AudioSettings *settings, const char *layout);
 void mixer_update(Mixer *mixer, const Game *game, bool focused, float dt);

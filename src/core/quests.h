@@ -32,4 +32,14 @@ int quest_progress(const FirstDay *day, int id);
 bool day_quest_claim(FirstDay *day, int id, Payout *paid);
 bool quests_valid(const FirstDay *day);
 
+bool requests_open(const FirstDay *day);
+bool request_pending(const FirstDay *day, int who);
+int request_progress(const FirstDay *day); // -1 when idle, otherwise 0..2
+TownRequest request_preview(const FirstDay *day, unsigned outside, const TownRequest *after);
+bool request_available(const FirstDay *day, unsigned outside, TownRequest offer);
+Payout request_reward(TownRequest order);
+bool day_request_accept(FirstDay *day, unsigned outside, TownRequest offer);
+bool day_request_cancel(FirstDay *day);
+bool day_request_claim(FirstDay *day, Payout *paid);
+
 #endif

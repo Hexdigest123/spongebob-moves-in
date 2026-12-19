@@ -137,6 +137,7 @@ static float visibility(const Game *g, Vector2 center, float size)
 
 void draw_jellies(const Game *g, const Shadows *shadows)
 {
+    Rectangle view = view_bounds();
     float z = zoom_scale(g->camera.zoom);
     for (int id = 0; id < MAP_PARCELS; ++id) {
         const Jelly *j = &g->jellies.swimmers[id];
@@ -145,8 +146,8 @@ void draw_jellies(const Game *g, const Shadows *shadows)
         float size = z*j->width;
         float lift = j->height + 5*sinf(j->phase);
         Vector2 center = {ground.x, ground.y-z*lift};
-        if (center.x < -size || center.x > VIEW_W+size ||
-            ground.y < -size || center.y > VIEW_H+size) continue;
+        if (center.x < view.x-size || center.x > view.x+view.width+size ||
+            ground.y < view.y-size || center.y > view.y+view.height+size) continue;
         float alpha = jelly_opacity(j)*visibility(g,center,size);
         if (town_at(&g->town,footprints,ground_cell(j->position)) < 0) {
             float r = size*(.58f-.002f*lift);

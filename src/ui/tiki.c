@@ -30,12 +30,13 @@ static void line(const Ui *ui, float x, float y, const char *text, float size, f
 void tiki_button(Ui *ui)
 {
     TikiTrip trip = ui->game->day.tiki;
-    ui_bar_button(ui,trip.phase == TIKI_READY ? UI_GREEN : UI_BLUE,(Rectangle){22,591,316,100},
+    Rectangle v = view_bounds();
+    ui_bar_button(ui,trip.phase == TIKI_READY ? UI_GREEN : UI_BLUE,(Rectangle){22+v.x,591-v.y,316,100},
                   NULL,(Action){ACT_TIKI_PANEL,0},true);
     if (!ui->draw) return;
-    ui_image(ui,ui->art->ui[UI_MUSIC_ON],(Rectangle){27,598,84,84},WHITE,true);
-    line(ui,213,623,"Music Grove",32,192,UI_CREAM);
-    line(ui,213,656,status(trip,ui->game->fast),23,192,UI_HONEY);
+    ui_image(ui,ui->art->ui[UI_MUSIC_ON],(Rectangle){27+v.x,598-v.y,84,84},WHITE,true);
+    line(ui,213+v.x,623-v.y,"Music Grove",32,192,UI_CREAM);
+    line(ui,213+v.x,656-v.y,status(trip,ui->game->fast),23,192,UI_HONEY);
 }
 
 static int selected_guest(const Game *g)
@@ -48,7 +49,9 @@ static const char *guest_blocker(const Game *g, int who)
     const FirstDay *d = &g->day;
     if (!day_present(d,who)) return who == SQUIDWARD ? "Build his house" : "Build the Pineapple";
     if (enjoying_meal(g,who)) return "Finishing a meal";
+    if (g->receiving[who].left) return "Enjoying a gift";
     if (lagoon_busy(d,who)) return "At Goo Lagoon";
+    if (outing_busy(d,who)) return outing_defs[d->outing.kind].name;
     if (school_busy(d,who)) return d->school.kind == FIELD_TRIP ? "On a field trip" : "With Mrs. Puff";
     if (who == SPONGEBOB) {
         int trip = day_trip(d,who);

@@ -125,7 +125,7 @@ static void capacity(FirstDay d)
         d.lots[day_home_lot(who)] = (Cell){0,0};
     d.lots[NET_LOT] = (Cell){1,1};
     d.kitchen.xp = 3000;
-    CHECK(day_population(&d) == 16);
+    CHECK(day_population(&d) == RESIDENT_COUNT-2); // Gene and Neptune still need invitations.
     CHECK(day_slots(&d,HOME_KITCHEN) == HOME_COUNT && day_level_job(&d,4));
 }
 

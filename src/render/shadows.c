@@ -35,6 +35,7 @@ typedef struct { Vector2 position; float power, range; int index; } Source;
 void plan_shadows(Shadows *field, const Game *g, const Art *art)
 {
     field->count = 0;
+    Rectangle view = view_bounds();
     float z = zoom_scale(g->camera.zoom), night = night_amount(g->sky_ticks);
     // At dawn light comes from the right, at sunset from the left. Shorten
     // the cast around midday, when the sun is nearly above the neighborhood.
@@ -73,7 +74,8 @@ void plan_shadows(Shadows *field, const Game *g, const Art *art)
             height += rise;
         }
         float reach = height+width;
-        if (foot.x < -reach || foot.x > VIEW_W+reach || foot.y < -reach || foot.y > VIEW_H+reach)
+        if (foot.x < view.x-reach || foot.x > view.x+view.width+reach ||
+            foot.y < view.y-reach || foot.y > view.y+view.height+reach)
             continue;
         project_shadow(field,o.kind,facing,foot,sun,width,height,.38f+.52f*fabsf(side),
                        (.13f+.09f*fabsf(side))*(1-night));

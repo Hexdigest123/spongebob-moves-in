@@ -26,6 +26,10 @@ CAST = {
     "plankton": ("Plankton_S", "Plankton_Bare", "Plankton_S_WalkDrum", None),
     "larry": ("LarrytheLobster_S", "LarrytheLobster_Bare", "LarrytheLobster_S_Cheer", "LarrytheLobster_S_Eating"),
     "puff": ("MrsPuff_S", "MrsPuff_Bare", "MrsPuff_S_Cheer", "MrsPuff_S_Eating"),
+    "neptune": ("KingNeptune_S", "KingNeptune_Bare", "KingNeptune_S_Cheer", "KingNeptune_Eating"),
+    "pearl": ("PearlKrabs_S", "PearlKrabs_Bare", "PearlKrabs_S_Cheer", "PearlKrabs_S_Eating"),
+    "gene": ("GeneScallops_S", "GeneScallops_Bare", "GeneScallops_S_Cheer", "GeneScallops_S_Eating"),
+    "manray": ("ManRay_S", "ManRay_Bare", "ManRay_S_Cheer", "ManRay_S_Eating"),
     "toasterbot": ("RobotMinion_S_R", "RobotMinion_S", "RobotMinion_S_IdleDance", "RobotMinion_S_IdleShort"),
     "officer": ("PoliceFish_S", "PoliceFish_Bare", "PoliceFish_S_Cheer", "PoliceFish_S_Eating"),
     "gary": ("Gary_S", "Gary_S", None, None),
@@ -51,6 +55,25 @@ def pads():
     return [left, right]
 
 
+def pearl_stance(world):
+    # Bare_Idle relaxes both arms. Turn the elbows out and the fins back
+    # onto the waistband as in the portrait, retaining the breathing motion.
+    def turn(degrees):
+        a = np.deg2rad(degrees)
+        c, s = np.cos(a), np.sin(a)
+        return np.array([[c, -s], [s, c]])
+
+    for side, upper, lower in (("L", -15, 83), ("R", 27, -59)):
+        shoulder = world["BN_SHOULDER_"+side]
+        elbow = world["BN_ELBOW_"+side]
+        pivot = shoulder[:, :2, 3]
+        rotation = turn(upper)
+        shoulder[:, :2, :3] = rotation @ shoulder[:, :2, :3]
+        elbow[:, :2, 3] = (elbow[:, :2, 3]-pivot) @ rotation.T + pivot
+        elbow[:, 1, 3] += .07
+        elbow[:, :2, :3] = .92 * turn(lower) @ elbow[:, :2, :3]
+
+
 def motion(skeleton, joints, name, effects=()):
     anim = clip(name)
     frames = round(curves.duration(anim)*30)
@@ -58,11 +81,46 @@ def motion(skeleton, joints, name, effects=()):
     if name == "MrKrabs_S_Walk":
         frames = 30
     t = np.arange(frames) / 30
+    if name == "PearlKrabs_S_Eating":
+        # Bring both hands to the lip on the two town bite beats.
+        t = np.interp(t*30, [0, 5, 17, 40, 50], [0, 10, 20, 40, 50])/30
+    if name == "GeneScallops_S_Eating":
+        # In the 60-frame take the fins reach the moustache on frame 10.
+        # Match both bites and hold the cup until the last sip at tick 28.
+        frames = 50
+        t = np.interp(np.arange(frames), [0, 5, 17, 28, 50], [0, 10, 22, 44, 60])/30
+    if name == "ManRay_S_Eating":
+        # The glove reaches the grille at 16. Match its two wide openings
+        # to the bites and keep the hand up through the last sip.
+        frames = 50
+        t = np.interp(np.arange(frames), [0, 5, 17, 22, 28, 50], [0, 16, 29, 33, 46, 60])/30
     tracks = curves.sample(anim, t)
+    if name in ("PearlKrabs_S_Cheer", "PearlKrabs_S_Eating"):
+        # In Cheer and Eating the open eye sits flush with the painted lid.
+        # Keep the blink timing but give the card Bare_Idle's clearance.
+        eye = tracks["BN_EYES_OPEN"]["p"]
+        eye[:, 0] = np.where(eye[:, 0] < .11, -.022, .288)
     if name == "MrKrabs_S_CountMoney":
         # This clip omits the root scale curve present on Idle and Walk.
         # Its prop rig already uses model units, not the 100x bind scale.
         tracks["BN_ROOT"] = {"s": np.ones(3)}
+    if name == "SpongeBob_S_Eating":
+        # This take names its two mouth cards differently and scales the
+        # open drawing from its top edge. The town mesh pivots at the lip.
+        smile = tracks.pop("BN_MOUTH_SMILEOPEN")
+        mouth = tracks.pop("BN_MOUTH_OPENMOUTH")
+        tracks["BN_MOUTH_SMILE"] = smile
+        tracks["BN_MOUTH_OPEN"] = mouth
+        active = smile["p"][:, 0] > 0
+        mouth["p"][:] = skeleton.rest["BN_MOUTH_OPEN"][0]
+        mouth["p"][:, 0] = np.where(active, -.17, .23)
+        # This skin has teeth painted on the body underneath. Keep the
+        # closed part of the chew deep enough to cover that second drawing.
+        mouth["s"][:, 2] = .48 + .52*mouth["s"][:, 2]
+        mouth["p"][:, 2] -= .11*(1-mouth["s"][:, 2])
+        # Keep the squeezed eyelids in front of the painted eyes.
+        lids = tracks["BN_EYES_CLOSED"]["p"]
+        lids[lids[:, 0] < 0, 0] = -.28
     if name.startswith("MrsPuff_Bare_"):
         # Bare parents these directly to the hip. The S model adds a torso
         # between them: use its sockets and keep the original rotations.
@@ -80,6 +138,8 @@ def motion(skeleton, joints, name, effects=()):
         part = "Walk" if "Walk" in name else "Idle"
         tracks.update(curves.sample(clip("Sandy_S_Karate@"+part), t))
     world = skeleton.matrices(tracks, frames)
+    if name == "PearlKrabs_Bare_Idle":
+        pearl_stance(world)
     for active, source, prop, aliases in effects:
         # Each effect has its own animated BN_ROOT and BN_BODY. Evaluate
         # independently; zero every inactive influence to collapse its mesh.
@@ -95,6 +155,42 @@ def motion(skeleton, joints, name, effects=()):
         else:
             world.update(dict.fromkeys(aliases.values(), np.zeros((frames, 4, 4))))
     transforms = np.stack([world[j][:, :3] for j in joints], axis=1)
+    if name.startswith("GeneScallops_"):
+        # Match the width of the waistcoat in Portrait_GeneScallops. Widen
+        # across the torso's local Y so the shape follows the somersault.
+        body = world["BN_BODY"][:, :2]
+        across = body[:, :, 1]
+        across = across / np.linalg.norm(across, axis=1, keepdims=True)
+        widen = np.eye(2) + .25*across[:, :, None]*across[:, None, :]
+        transforms[:, :, :2, 3] -= body[:, None, :, 3]
+        transforms[:, :, :2] = widen[:, None] @ transforms[:, :, :2]
+        transforms[:, :, :2, 3] += body[:, None, :, 3] + [.18, 0]
+        # The four takes use different floor marks. Leave both jumps intact.
+        foot = skeleton.skins[0].pose(transforms)[:, :, 1].min(axis=1)
+        if name.endswith("_Cheer"):
+            foot = np.minimum(foot, -.1)
+        transforms[:, :, 1, 3] -= (foot+.1)[:, None]
+    if name.startswith("PearlKrabs_"):
+        # Restore the broad portrait proportions. Leave the shoes' clear
+        # margin below ground, lifting the split without losing either hop.
+        transforms[:, :, 0] *= 1.2
+        foot = skeleton.skins[0].pose(transforms)[:, :, 1].min(axis=1)
+        transforms[:, :, 1, 3] -= np.minimum(0, foot+.18)[:, None]
+    if name.startswith("ManRay_"):
+        # Broaden the shoulders and belt together. Register the boots at
+        # Bare_Idle's floor, preserving the hop when he catches the helmet.
+        transforms[:, :, 0] *= 1.2
+        foot = skeleton.skins[0].pose(transforms)[:, :, 1].min(axis=1)
+        if name.endswith("_Cheer"):
+            foot = np.minimum(foot, -.13)
+        transforms[:, :, 1, 3] -= (foot+.13)[:, None]
+    if name.startswith("KingNeptune_"):
+        # Center the model on the cast plane.
+        transforms[:, :, 2, 3] -= 3.25
+    if name in ("KingNeptune_S_Cheer", "ManRay_S_Cheer"):
+        # Leave room for the airborne crown and helmet in a single cast
+        # cell. The town restores the full size around the feet.
+        transforms[:, :, :2] *= 2/3
     if name.startswith("Gary_S_"):
         # Walk's floor is nearly a model unit above Idle's. Keep the lowest
         # edge of the undulating foot at the same ground mark in both clips.
@@ -146,6 +242,7 @@ def export(slug):
     elif slug == "sandy":
         skins.extend(Skeleton("Sandy_S_Walk_Karate").skins)
     elif slug == "spongebob":
+        clips.append(base+"_Eating")
         skins.extend(pads())
         effect("Wand", "SpongeBob_S_Bubbles", alternate, "SpongeBob_S_Bubbles@Idle")
     elif slug == "toasterbot":

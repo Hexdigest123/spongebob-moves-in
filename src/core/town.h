@@ -66,7 +66,7 @@ bool town_path(Town *t, const Footprint *sizes, Cell cell, bool enabled);
  * Returns 0 for cells outside the town. */
 int town_path_mask(const Town *t, Cell cell);
 
-/* Writes building layout and paths to a temporary file, then renames it over path. */
+/* Validates against the Sandbox catalog before atomically replacing path. */
 bool town_save(const Town *t, const char *path);
 /* Fully validates the file before replacing *t; on failure *t is unchanged. */
 bool town_load(Town *t, const Footprint *sizes, const char *path);

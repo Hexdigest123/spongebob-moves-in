@@ -1,5 +1,5 @@
 /* Town object rendering and picking (HEX-29).
- * Called after the terrain renderer, inside the 1280x720 design transform. */
+ * Called after the terrain renderer, inside the gameplay view transform. */
 #include "game.h"
 #include "render/scenery.h"
 #include "render/lighting.h"
@@ -51,8 +51,9 @@ static Placement place_object(const Game *game, const Art *art, Object obj, int 
 
 static bool on_screen(Rectangle r, float margin)
 {
-    return r.x + r.width >= -margin && r.y + r.height >= -margin &&
-           r.x <= VIEW_W + margin && r.y <= VIEW_H + margin;
+    Rectangle view = view_bounds();
+    return r.x + r.width >= view.x - margin && r.y + r.height >= view.y - margin &&
+           r.x <= view.x + view.width + margin && r.y <= view.y + view.height + margin;
 }
 
 Rectangle object_box(const Game *game, const Art *art, Object object, int flipped)
@@ -275,6 +276,8 @@ static void draw_site(const Game *g, const Art *art, Placement p, int index, int
 static bool grill_cooking(const Game *game)
 {
     if (game->mode != STORY) return false;
+    if (game->day.work[NEPTUNE].phase == WORK_INSIDE &&
+        game->day.work[SPONGEBOB].phase == WORK_INSIDE) return true;
     int slots = day_slots(&game->day,GRILL);
     for (int i = 0; i < slots; ++i) {
         Job job = game->day.kitchen.jobs[job_slot(GRILL,i)];
@@ -359,6 +362,37 @@ static void draw_outline(Texture2D tex, Rectangle dst, Color color, float scale,
     EndShaderMode();
 }
 
+void draw_cake_targets(const Game *g, const Art *art)
+{
+    const CakeArea *area = &g->cake.area;
+    Cell start = {area->center.x-CAKE_RADIUS,area->center.y-CAKE_RADIUS};
+    float z = zoom_scale(g->camera.zoom);
+    Vector2 rim[4];
+    diamond(g->camera,start.x,start.y,CAKE_SIDE,CAKE_SIDE,rim);
+    draw_diamond(rim,BLANK,(Color){43,30,39,230},9);
+    draw_diamond(rim,BLANK,HL_GOLD,5);
+    for (int y = 0; y < CAKE_SIDE; ++y)
+        for (int x = 0; x < CAKE_SIDE; ++x) {
+            Vector2 tile[4];
+            diamond(g->camera,start.x+x,start.y+y,1,1,tile);
+            bool marked = area->parts[y][x] != 0;
+            draw_diamond(tile,marked ? fade(HL_GOLD,.4f) : BLANK,
+                         marked ? HL_GOLD : fade(WHITE,.28f),marked ? 3 : 1);
+        }
+    // Repaint just the affected silhouettes over the dimmed street. Even a
+    // second plant on the same tile is visible in the preview.
+    for (int y = 0; y < CAKE_SIDE; ++y)
+        for (int x = 0; x < CAKE_SIDE; ++x)
+            for (int part = 0; part < 2; ++part) {
+                Cell root = {start.x+x,start.y+y};
+                SceneryHit hit;
+                if (!(area->parts[y][x] & (1<<part)) || !scenery_piece(g,art,root,part,&hit)) continue;
+                Texture2D tex = art->objects[hit.kind];
+                draw_outline(tex,hit.box,HL_GOLD,z,hit.mirror);
+                draw_facing(tex,hit.mirror,hit.box,WHITE);
+            }
+}
+
 /* Layered soft contact shadow under the footprint center. */
 static void draw_shadow(Vector2 ground, float width, float fraction, float strength)
 {
@@ -379,9 +413,13 @@ static void draw_grid(const Game *game)
     const TownCamera cam = game->camera;
     const Color line = { 67, 87, 100, game->grid ? 90 : 62 };
     const float t = 1.25f;
-    for (int id = 0; id < MAP_PARCELS; id++) {
-        Cell p = parcel_origin(id);
-        if (!town_land(game, p)) continue;
+    Cell center = city_parcel(screen_cell(cam,(Vector2){VIEW_W/2,VIEW_H/2}));
+    int reach = 2+(int)ceilf((view_bounds().width/128+view_bounds().height/64)/
+                             (DAY_EDGE*zoom_scale(cam.zoom)));
+    for (int py = center.y-reach; py <= center.y+reach; ++py) {
+      for (int px = center.x-reach; px <= center.x+reach; ++px) {
+        Cell p = {px*DAY_EDGE,py*DAY_EDGE};
+        if (!town_land(game,p)) continue;
         float x = p.x - .5f, y = p.y - .5f;
         for (int i = 0; i <= DAY_EDGE; i++) {
             if (i || !town_land(game, (Cell){p.x, p.y-1}))
@@ -389,14 +427,16 @@ static void draw_grid(const Game *game)
             if (i || !town_land(game, (Cell){p.x-1, p.y}))
                 DrawLineEx(cell_screen(cam, x+i, y), cell_screen(cam, x+i, y+DAY_EDGE), t, line);
         }
+      }
     }
 }
 
 static void draw_road_hover(const Game *game)
 {
     const Cell c = game->hover_cell;
-    if (!game->over_world || !town_inside(c)) return;
+    if (!game->over_world || (!town_inside(c) && !game->city)) return;
     const bool blocked = !town_land(game,c) || town_at(&game->town,footprints,c) >= 0 ||
+        (!town_inside(c) && (city_obstacle(game->city,c) || city_at(game->city,c))) ||
         (game->mode == STORY && (day_clearing(&game->day,c,0) >= 0 || day_clearing(&game->day,c,1) >= 0));
     const Color tint = blocked ? HL_INVALID : game->erasing ? (Color){ 255, 168, 120, 255 } : HL_AQUA;
     Vector2 q[4];
@@ -408,8 +448,10 @@ static void draw_bubbles(const Game *game, const Art *art)
 {
     enum { BUBBLES = 9 };
     const Texture2D tex = art->ui[UI_BUBBLE];
+    Color tint = bubble_tint(game->sky_ticks);
     const float t = (float)((double)game->clock.ticks + game->clock.remainder) / (float)SIM_HZ;
-    const float span = VIEW_H + 80.0f;
+    const Rectangle view = view_bounds();
+    const float span = view.height + 80.0f;
     for (int i = 0; i < BUBBLES; i++) {
         // Deterministic per-bubble parameters from a small integer hash.
         unsigned h = (unsigned)i * 2654435761u;
@@ -419,20 +461,21 @@ static void draw_bubbles(const Game *game, const Art *art)
         float speed = 14.0f + 16.0f * u2;   // Design units per second: slow.
         float size = 7.0f + 9.0f * u3;
         float rise = fmodf(t * speed + u1 * span, span);
-        float y = VIEW_H + 40.0f - rise;
-        float x = 60.0f + u1 * (VIEW_W - 120.0f) + sinf(t * (0.5f + u2 * 0.4f) + (float)i) * 10.0f;
+        float y = view.y + view.height + 40.0f - rise;
+        float x = view.x + 60.0f + u1 * (view.width - 120.0f) +
+                  sinf(t * (0.5f + u2 * 0.4f) + (float)i) * 10.0f;
         float edge = fminf(rise / 140.0f, (span - rise) / 140.0f);
         float alpha = 0.42f * fminf(1.0f, fmaxf(0.0f, edge));
         if (alpha <= 0.0f) continue;
         Rectangle dst = { x - size / 2.0f, y - size / 2.0f, size, size };
         if (texture_ok(tex)) {
             dst.height = size * (float)tex.height / (float)tex.width;
-            draw_sprite(tex, dst, fade(WHITE, alpha));
+            draw_sprite(tex, dst, fade(tint, alpha));
         } else {
             Vector2 c = { x, y };
-            DrawCircleLinesV(c, size / 2.0f, fade((Color){ 210, 245, 255, 255 }, alpha));
+            DrawCircleLinesV(c, size / 2.0f, fade(ColorTint((Color){210,245,255,255},tint),alpha));
             DrawCircleV((Vector2){ x - size * 0.18f, y - size * 0.18f }, size * 0.12f,
-                        fade(WHITE, alpha));
+                        fade(tint, alpha));
         }
     }
 }
@@ -445,7 +488,6 @@ static void draw_placement(const Game *game, const Art *art)
     if (game->mode == STORY && g.kind == BOATING_SCHOOL) {
         int side = campus_size(game,g,game->preview_flipped);
         fp = (Footprint){side,side};
-        draw_course(game,g,side,game->preview_flipped,true);
     }
     const bool ok = preview_result(game) == PLACE_OK;
     const Color tint = ok ? HL_VALID : HL_INVALID;
@@ -472,7 +514,8 @@ static void draw_placement(const Game *game, const Art *art)
     const Placement p = place_object(game,art,g,game->preview_flipped);
     draw_shadow(p.ground, p.dst.width, catalog[g.kind].shadow, 0.6f);
     Color ghost = ok ? (Color){ 235, 255, 240, 218 } : (Color){ 255, 170, 170, 170 };
-    draw_object(game,art,tex,g.kind,game->preview_flipped,p.dst,ghost);
+    draw_object(game,art,tex,g.kind,game->preview_flipped,p.dst,ColorTint(ghost,bubble_tint(game->sky_ticks)));
+    if (ok) preview_light(game,art,p.dst);
     if (catalog_rotatable(g.kind)) {
         // Mark the entrance edge even when the door faces away from the camera.
         int side = (game->preview_flipped + 1) % 4;
@@ -501,7 +544,8 @@ static const Vector2 figure_size[RESIDENT_COUNT] = {
     [PATRICK]={65,78}, [SQUIDWARD]={39,90},
     [SANDY]={76,78}, [JUDY]={37,75}, [HARRY]={39,78}, [PLANKTON]={36,52}, [LARRY]={92,96},
     [PUFF]={78,78}, [BOT_RED]={54,62}, [BOT_GREEN]={54,62}, [BOT_BLUE]={54,62},
-    [OFFICER_TALL]={40,88}, [OFFICER_SHORT]={46,74}
+    [OFFICER_TALL]={40,88}, [OFFICER_SHORT]={46,74}, [NEPTUNE]={80,98}, [PEARL]={93,93},
+    [GENE]={42,80}, [MAN_RAY]={82,94}
 };
 
 static float ease(float start, float end, float frame)
@@ -652,11 +696,6 @@ static void draw_builder(const Game *g, const Art *art, Rectangle box, Color tin
     else DrawTexturePro(art->builder,src,dst,(Vector2){0},0,tint);
 }
 
-Color resident_foreground_tint(int sky_ticks)
-{
-    return ColorLerp(WHITE,(Color){177,189,239,255},night_amount(sky_ticks));
-}
-
 static void draw_nap_body(const Game *g, const Art *art, Rectangle box, bool mask)
 {
     Face face = g->moods[PATRICK].face;
@@ -703,7 +742,7 @@ static void draw_mishap(const Game *g, const Art *art)
     draw_shadow((Vector2){pat.x+pat.width*.5f,pat.y+pat.height},pat.width,.47f,1);
     draw_shadow((Vector2){head,squid.y+squid.height+z*lift},squid.width,.47f,1-.023f*lift);
     if (hover_actor(g,pat) || hover_actor(g,squid)) {
-        const Shader *shader = silhouette_shader();
+        const Shader *shader = art->cast->masking ? NULL : silhouette_shader();
         if (shader) BeginShaderMode(*shader);
         if (hover_actor(g,pat)) actor_outline(g,art,PATRICK,pat);
         if (hover_actor(g,squid)) actor_outline(g,art,SQUIDWARD,squid);
@@ -754,6 +793,40 @@ static void snail(const Game *g, const Art *art)
         draw_sprite(art->ui[UI_HEART],(Rectangle){feet.x-r,box.y-(24+18*u)*z,2*r,2*r},
                     fade(WHITE,fminf(1,4*(1-u))));
     }
+}
+
+// Draw a pose and all its attachments as one unit. The light cutout reuses
+// this exact pose: a bite, a raised net or a costume can extend past the rig.
+static void resident_pose(const Game *g, const Art *art, int who, Rectangle box, float opacity,
+                          bool doorway, bool gary_drawn)
+{
+    if (who == SPONGEBOB && g->day.leash.kind == LEASH_JELLY)
+        draw_companion(g,art,box);
+    bool outside = g->day.work[who].phase == WORK_OUTSIDE;
+    if (g->receiving[who].left) draw_receiving(g,art,who,box);
+    else if (g->meals[who].left > 0) draw_meal(g,art,who,box);
+    else if (g->celebration_left[who]) draw_celebration(g,art,who,box,WHITE);
+    else if (who == PATRICK && g->day.builder > 0) draw_builder(g,art,box,WHITE);
+    else if (who == SQUIDWARD && (outside || g->clarinet_left)) draw_clarinet(g,art,box,WHITE,false);
+    else if (outside) {
+        if (who == PATRICK && g->moving == day_lot_index(&g->day,PATRICK_LOT)) {
+            Face face = g->moods[who].face;
+            Texture2D tex = face == FACE_NORMAL ? art->people[who] : art->expressions[who][face-1];
+            draw_sprite(tex,box,WHITE);
+        } else if (who == PATRICK) draw_lift(g,art,box,WHITE,false);
+        else draw_routine(g,art,who,box,WHITE);
+    } else {
+        if (!doorway && hover_actor(g,box)) {
+            const Shader *shader = art->cast->masking ? NULL : silhouette_shader();
+            if (shader) BeginShaderMode(*shader);
+            actor_outline(g,art,who,box);
+            if (shader) EndShaderMode();
+        }
+        draw_actor(art,who,box,encounter_left(g,who),fade(WHITE,opacity));
+        fishing_net(g,art,who,box);
+    }
+    if (who == SPONGEBOB && g->day.leash.kind == LEASH_GARY && gary_drawn)
+        draw_companion(g,art,box);
 }
 
 static void residents(const Game *game, const Art *art, float depth, bool drawn[RESIDENT_COUNT+1])
@@ -821,50 +894,7 @@ static void residents(const Game *game, const Art *art, float depth, bool drawn[
             float air = fmaxf(0,(ground.y-feet.y)/box.height);
             draw_shadow(ground,box.width,.47f,fmaxf(.28f,1-.55f*air));
         } else draw_shadow(feet, box.width, .47f, opacity);
-        // The airborne leash swings behind his face when he turns.
-        if (who == SPONGEBOB && game->day.leash.kind == LEASH_JELLY)
-            draw_companion(game,art,box);
-        if (game->meals[who].left > 0) {
-            draw_meal(game,art,who,box);
-            if (who == SPONGEBOB && game->day.leash.kind == LEASH_GARY && drawn[RESIDENT_COUNT])
-                draw_companion(game,art,box);
-            continue;
-        }
-        Color tint = isfinite(depth) ? WHITE : resident_foreground_tint(game->sky_ticks);
-        if (game->celebration_left[who]) {
-            draw_celebration(game,art,who,box,tint);
-            if (who == SPONGEBOB && game->day.leash.kind == LEASH_GARY && drawn[RESIDENT_COUNT])
-                draw_companion(game,art,box);
-            continue;
-        }
-        if (who == PATRICK && game->day.builder > 0) {
-            draw_builder(game,art,box,tint);
-            continue;
-        }
-        bool outside = game->day.work[who].phase == WORK_OUTSIDE;
-        if (who == SQUIDWARD && (outside || game->clarinet_left)) {
-            draw_clarinet(game,art,box,tint,false);
-            continue;
-        }
-        if (outside) {
-            if (who == PATRICK && game->moving == day_lot_index(&game->day,PATRICK_LOT)) {
-                Face face = game->moods[who].face;
-                Texture2D tex = face == FACE_NORMAL ? art->people[who] : art->expressions[who][face-1];
-                draw_sprite(tex,box,tint);
-            } else if (who == PATRICK) draw_lift(game,art,box,tint,false);
-            else draw_routine(game,art,who,box,tint);
-            continue;
-        }
-        if (!doorway && hover_actor(game,box)) {
-            const Shader *shader = silhouette_shader();
-            if (shader) BeginShaderMode(*shader);
-            actor_outline(game,art,who,box);
-            if (shader) EndShaderMode();
-        }
-        draw_actor(art,who,box,encounter_left(game,who),fade(tint,opacity));
-        if (who == SPONGEBOB && game->day.leash.kind == LEASH_GARY && drawn[RESIDENT_COUNT])
-            draw_companion(game,art,box);
-        fishing_net(game,art,who,box);
+        resident_pose(game,art,who,box,opacity,doorway,drawn[RESIDENT_COUNT]);
     }
 }
 
@@ -875,6 +905,29 @@ static bool interactive(int kind)
     for (int lot = 0; lot < LOT_COUNT; ++lot)
         if (lot_kinds[lot] == kind) return true;
     return false;
+}
+
+static void bloom(const Game *g, const Art *art, int index, Placement p)
+{
+    int pot = index-day_lot_index(&g->day,FIRST_POT);
+    int slot = job_slot(POTS,pot);
+    if (slot < 0) return;
+    Job job = g->day.kitchen.jobs[slot];
+    if (job.food < 0) return;
+    float z = p.dst.width/39, x = p.ground.x, y = p.dst.y+p.dst.height*.27f;
+    float growth = 1.f-(float)job.ticks/day_recipe_ticks(&g->day,job.food);
+    float height = (4+growth*20)*z;
+    Color stem = {49,121,59,255};
+    DrawLineEx((Vector2){x,y},(Vector2){x,y-height},3*z,stem);
+    for (int dir = -1; dir <= 1; dir += 2) {
+        float w = (4+growth*6)*z;
+        Vector2 a = {x,y-2*z}, b = {x+w*dir,y-w};
+        DrawLineEx(a,b,5*z,stem);
+        DrawCircleV(b,3*z,stem);
+        DrawLineEx(a,b,3*z,(Color){131,222,72,255});
+    }
+    float size = (job.ticks ? 8+18*growth : 34)*z;
+    draw_sprite(art->food[job.food],(Rectangle){x-size/2,y-height-size*.8f,size,size},WHITE);
 }
 
 static void crop(const Game *g, const Art *art, int index, Placement p)
@@ -911,6 +964,17 @@ static bool driving(const Game *g, int kind)
 static Rectangle animated_box(const Game *g, int kind, int facing, Rectangle box)
 {
     if (kind == PINEAPPLE) return party_box(g,box);
+    if (kind == ROCK_HOME && g->day.stash && g->day.work[PATRICK].phase == WORK_INSIDE) {
+        // A short rummage in place. The rock never leaves the sand.
+        float t = g->clock.ticks%105+g->clock.remainder;
+        if (t < 24) {
+            float shake = sinf(t*PI/24)*sinf(t*PI/4);
+            box.x += box.width*.022f*shake;
+            float squash = box.height*.023f*fabsf(shake);
+            box.y += squash;
+            box.height -= squash;
+        }
+    }
     if (driving(g,kind)) {
         // A short shudder at contact, relative to the school, not the camera.
         float recoil = lesson_pose(g).jolt;
@@ -921,10 +985,100 @@ static Rectangle animated_box(const Game *g, int kind, int facing, Rectangle box
     return box;
 }
 
+// Keep the imaginary launch on the pad, behind closer buildings and passers-by.
+static void rocket_smoke(const Game *g, int facing, Rectangle box)
+{
+    const Outing *job = &g->day.outing;
+    if (g->mode != STORY || job->inside != OUTING_PAIR || job->kind != MARS_TRIP) return;
+    float cycle = (float)(g->clock.ticks % (2*SIM_HZ)+g->clock.remainder)/(2*SIM_HZ);
+    bool flip = facing & 1;
+    float s = box.width/321;
+    float x = box.x+(flip ? 227 : 94)*s;
+    // Stagger six puffs per fin so both banks roll continuously while aboard.
+    for (int i = 0; i < 12; ++i) {
+        float age = fmodf(cycle+i/12.f,1);
+        float dir = (i&1 ? -1 : 1)*(flip ? -1 : 1);
+        float r = s*(22+36*age);
+        Vector2 p = {x+dir*s*(18+156*age),
+                     box.y+s*(486+24*sinf(PI*age)-68*age*age+9*cosf(i*4))};
+        float alpha = .76f*sinf(PI*age);
+        DrawCircleV(p,r,fade((Color){156,181,203,255},alpha));
+        DrawCircleV((Vector2){p.x-.15f*r,p.y-.26f*r},.85f*r,fade((Color){230,241,245,255},alpha));
+        DrawCircleV((Vector2){p.x-.3f*r,p.y-.58f*r},.39f*r,fade(WHITE,alpha*.8f));
+    }
+}
+
+Rectangle ground_find_box(const Game *g, int kind)
+{
+    Cell c = find_cell(&g->day.finds.item[kind]);
+    Vector2 base = cell_screen(g->camera,c.x,c.y);
+    float size = 40*zoom_scale(g->camera.zoom);
+    return (Rectangle){base.x-size*.5f,base.y-size*.86f,size,size};
+}
+
+// Draw even a last-tile pickup above the scenery, but under the sky and
+// local light wash. Only its silhouette cuts a hole in the ground pool.
+static void ground_finds(const Game *g, const Art *art, const Shadows *shadows)
+{
+    if (g->mode != STORY || !g->day.finds.seed) return;
+    for (int i = 0; i < FIND_COUNT; ++i) {
+        if (!g->day.finds.item[i].tile) continue;
+        bool wood = i == FIND_WOOD;
+        Texture2D tex = art->ui[wood ? UI_DRIFTWOOD : UI_TREASURE];
+        Rectangle box = ground_find_box(g,i);
+        if (!texture_ok(tex) || !on_screen(box,16)) continue;
+        float size = box.width;
+        Vector2 base = {box.x+size*.5f,box.y+size*.86f};
+        float scale = size/fmaxf(tex.width,tex.height);
+        box.width = tex.width*scale;
+        box.height = tex.height*scale;
+        box.x += (size-box.width)*.5f;
+        box.y += (size-box.height)*.5f;
+        if (shadows) draw_shadow(base,size,.48f,1);
+        float light = shade_at(shadows,base,.35f*size);
+        draw_sprite(tex,box,ColorBrightness(WHITE,light-1));
+        if (!shadows) continue;
+
+        // A brief reflection on the clasp instead of a beacon on the sand.
+        float time = (float)(g->clock.ticks % (SIM_HZ*4)+g->clock.remainder)/SIM_HZ;
+        float pulse = wood ? .55f+.45f*sinf(time*PI) : fmaxf(0,1-fabsf(time-2)*3);
+        Vector2 p = {base.x+size*(wood ? -.41f : .19f),base.y-size*(wood ? .65f : .27f)};
+        float r = (wood ? .18f : .105f)*size*pulse;
+        if (r > .5f) {
+            Color shine = fade(WHITE,.82f*pulse);
+            DrawEllipseV(p,r*.24f,r,shine);
+            DrawEllipseV(p,r*.77f,r*.26f,shine);
+        }
+    }
+}
+
+static void mask_performers(const Game *g, const Art *art, float base)
+{
+    if (g->mode != STORY) return;
+    art->cast->masking = true;
+    bool snag = net_mishap(g);
+    for (int i = 0; i < RESIDENT_COUNT; ++i) {
+        if (!resident_available(g,i) || (snag && (i == PATRICK || i == SQUIDWARD))) continue;
+        Rectangle body = resident_box(g,i);
+        if (encounter_napping(g,i)) draw_nap_body(g,art,body,true);
+        else if (body.y+body.height > base || resident_foreground(g,i))
+            resident_pose(g,art,i,body,1,false,true);
+    }
+    if (snag) draw_mishap(g,art);
+    if (g->day.work[SANDY].phase == WORK_SPAR) draw_sparring(g,art);
+    draw_encounter_props(g,art);
+    ground_finds(g,art,NULL);
+    art->cast->masking = false;
+}
+
 // Depth-only pass. Reuse the current poses, cropped plants, signs and
 // swimming silhouettes rather than punching rectangular holes in the lawn.
 void draw_light_blockers(const Game *g, const Art *art, Rectangle box, int index)
 {
+    if (index == MASK_FOREGROUND) {
+        mask_performers(g,art,INFINITY);
+        return;
+    }
     const Town *town = &g->town;
     float z = zoom_scale(g->camera.zoom);
     float base = index < 0 ? -INFINITY : place_object(g,art,town->objects[index],town->flipped[index]).ground.y;
@@ -937,7 +1091,7 @@ void draw_light_blockers(const Game *g, const Art *art, Rectangle box, int index
         int facing = town->flipped[i];
         Placement p = place_object(g,art,o,facing);
         if (driving(g,o.kind)) draw_driving_mask(g,art,o,town_footprint(town,footprints,i).w,facing);
-        if (o.kind != GARDEN && !CheckCollisionRecs(region,p.dst)) continue;
+        if (o.kind != GARDEN && o.kind != FLOWER_POT && !CheckCollisionRecs(region,p.dst)) continue;
         Texture2D tex = lot_texture(g,art,o,facing);
         if (interactive(o.kind) && (i == g->selected || i == g->hovered))
             outline_layers(tex,p.dst,WHITE,z,facing & 1);
@@ -946,24 +1100,14 @@ void draw_light_blockers(const Game *g, const Art *art, Rectangle box, int index
         else {
             draw_object(g,art,tex,o.kind,facing,animated_box(g,o.kind,facing,p.dst),WHITE);
             if (g->mode == STORY && o.kind == GARDEN) crop(g,art,i,p);
+            if (g->mode == STORY && o.kind == FLOWER_POT) bloom(g,art,i,p);
         }
     }
-    if (g->mode == STORY) {
-        if (g->gary.visible) {
-            Rectangle pet = gary_box(g);
-            if (pet.y+pet.height > base) draw_gary_layer(art,pet,g->gary.left,WHITE);
-        }
-        for (int i = 0; i < RESIDENT_COUNT; ++i) {
-            if (!resident_available(g,i)) continue;
-            Rectangle body = resident_box(g,i);
-            if (encounter_napping(g,i)) draw_nap_body(g,art,body,true);
-            else if ((body.y+body.height > base && !resident_foreground(g,i)) ||
-                     ((g->encounters.kind == GIANT_BUBBLE || net_mishap(g)) && encounter_holds(g,i))) {
-                if (hover_actor(g,body)) actor_outline(g,art,i,body);
-                draw_actor_layer(art,i,body,encounter_left(g,i),WHITE);
-            }
-        }
+    if (g->mode == STORY && g->gary.visible) {
+        Rectangle pet = gary_box(g);
+        if (pet.y+pet.height > base) draw_gary_layer(art,pet,g->gary.left,WHITE);
     }
+    mask_performers(g,art,base);
     // Lighting changes color only; the depth cutout needs just the alpha.
     Vector2 sign;
     if (quiet_sign_base(g,&sign) && sign.y > base) draw_quiet_sign(g,art,NULL,sign);
@@ -996,7 +1140,7 @@ void draw_town(const Game *game, const Art *art)
     const Town *town = &game->town;
     const float scale = zoom_scale(game->camera.zoom);
 
-    if (game->mode == STORY && game->tool == BROWSE &&
+    if (game->mode == STORY && game->tool == BROWSE && !game->cake.preview &&
         (game->panel == CLEAR_PANEL || game->panel == NO_PANEL) &&
         game->clear_kind >= KELP && game->clear_kind < KIND_COUNT) {
         SceneryHit hit;
@@ -1015,6 +1159,16 @@ void draw_town(const Game *game, const Art *art)
             draw_course(game,town->objects[i],town_footprint(town,footprints,i).w,town->flipped[i],false);
     }
     if (game->grid || game->tool != BROWSE) draw_grid(game);
+    if (game->tool == CLEAR_BRUSH) {
+        for (int i = 0; i < game->brush.count; ++i) {
+            ClearingJob item = game->brush.items[i];
+            SceneryHit hit;
+            if (!scenery_piece(game,art,item.cell,item.part,&hit)) continue;
+            Texture2D tex = art->objects[hit.kind];
+            draw_outline(tex,hit.box,HL_GOLD,zoom_scale(game->camera.zoom),hit.mirror);
+            draw_facing(tex,hit.mirror,hit.box,WHITE);
+        }
+    }
     if (game->tool == ROADS) draw_road_hover(game);
     if (game->tool == BROWSE && game->grid && game->over_world && game->hovered < 0 &&
         town_land(game, game->hover_cell)) {
@@ -1097,10 +1251,12 @@ void draw_town(const Game *game, const Art *art)
         if (lesson && flipped >= 2) draw_school_trip(game,art);
         if (o.kind == GOO_SIGN) sign_walk(game,art,p.ground,true);
         draw_object(game,art,tex,o.kind,flipped,box,tint);
+        if (index != game->moving && o.kind == ROCKET) rocket_smoke(game,flipped,box);
         if (o.kind == GOO_SIGN) sign_walk(game,art,p.ground,false);
         if (lesson && flipped < 2) draw_school_trip(game,art);
         if (dancing && night_amount(game->sky_ticks) <= .08f) draw_party(game,box,flipped & 1);
         if (game->mode == STORY && o.kind == GARDEN && index != game->moving) crop(game, art, index, p);
+        if (game->mode == STORY && o.kind == FLOWER_POT && index != game->moving) bloom(game,art,index,p);
 
         if (index == game->selected && index != game->moving && catalog_placeable(o.kind)) {
             // Gentle warm sheen so the selection reads even when partly covered.
@@ -1134,9 +1290,17 @@ void draw_town(const Game *game, const Art *art)
         drawn[PATRICK] = drawn[SQUIDWARD] = true;
         draw_mishap(game,art);
     }
-    draw_lighting(game,art);
+    ground_finds(game,art,&shadows);
+    // Interactive poses still come in front of buildings, but light the
+    // whole performance together, including food, costumes, nets and pets.
     residents(game, art, INFINITY, drawn);
     if (game->day.work[SANDY].phase == WORK_SPAR) draw_sparring(game,art);
+    draw_encounter_props(game,art);
+    if (game->mode == STORY && game->tool == PLACE && game->preview.kind == BOATING_SCHOOL &&
+        (game->pinned || game->over_world))
+        draw_course(game,game->preview,campus_size(game,game->preview,game->preview_flipped),
+                    game->preview_flipped,true);
+    draw_lighting(game,art);
     draw_encounters(game,art);
     if (game->tool == RELOCATE && game->hovered >= 0) {
         Object o = town->objects[game->hovered];

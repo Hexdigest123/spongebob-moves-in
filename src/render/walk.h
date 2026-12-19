@@ -29,10 +29,11 @@ typedef struct {
     int doorway;
     bool teleport;
     bool at_work, offsite; // Remember the return even if the reward was claimed between ticks.
+    bool arriving; // One-time welcome after walking out of a new home.
     bool lagoon_guest; // Preserve the sign exit even if travel finishes between walking ticks.
     int sign_wait; // Steps behind the board while waiting for the other contestant.
-    bool at_cinema; // Keep Dave's exit at the cinema even after collection.
-    bool at_museum; // The whole class leaves through the museum, even after collection.
+    int venue; // Alternate lot + 1 through the exit; -1 is the opening restaurant.
+    int outing_wait, outing_delay; // Total blocked time and current traffic delay.
     bool lifting; // Use the Rock's center through the last step of Patrick's exit.
     Cell spar_mark; // (0,0) is never part of a horizontal pair.
     Cell build_mark;

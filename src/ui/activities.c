@@ -1,16 +1,17 @@
 /* Map actions use the same moving anchors for painting and pointer tests. */
 #include "ui/widgets.h"
+#include "render/lighting.h"
 
 #include <math.h>
 #include <stddef.h>
 
-enum { MAX_CHOICES = 8, BUBBLE = 64 };
+enum { MAX_CHOICES = 9, BUBBLE = 64 };
 static const int leaders[TRIP_COUNT] = {SPONGEBOB,PATRICK};
 
 typedef struct {
-    Rectangle busy[2*STATION_COUNT + PLOT_COUNT + 5];
+    Rectangle busy[2*STATION_COUNT + PLOT_COUNT + POT_COUNT + 5];
     // Body, wish and job per resident, plus the rock, popup, trips, moments and companion.
-    Rectangle placed[PICKUP_CAPACITY + 3*RESIDENT_COUNT + 11 + 2*TRIP_COUNT];
+    Rectangle placed[PICKUP_CAPACITY + FIND_COUNT + 3*RESIDENT_COUNT + 14 + 2*TRIP_COUNT];
     int count, used;
 } Layout;
 
@@ -31,15 +32,25 @@ static bool clear(Rectangle box, const Rectangle *others, int count)
     return true;
 }
 
+// Leave space for the tray, top rail and bottom controls. The pinned
+// menu also stays below the message banner.
+static Rectangle action_area(Rectangle view, float top)
+{
+    return (Rectangle){view.x+153,view.y+top,view.width-153-9,view.height-(VIEW_H-548)-top};
+}
+
 // Prefer either side of the anchor, then above and below. In a crowd,
 // search outwards. Never stack two actions, even if the street is full.
 static Rectangle place(const Layout *layout, Rectangle anchor, float w, float h)
 {
+    Rectangle view = view_bounds();
+    if (!CheckCollisionRecs(anchor,view)) return (Rectangle){0};
+    Rectangle area = action_area(view,120);
     Vector2 p = center(anchor);
     float dx = (anchor.width+w)/2+7, dy = (anchor.height+h)/2+7;
     Vector2 offsets[] = {{dx,0},{-dx,0},{0,-dy},{0,dy}};
     Rectangle fallback = {0};
-    for (int ring = 0; ring < VIEW_W/24; ++ring) {
+    for (int ring = 0; ring*24 < view.width; ++ring) {
         for (int i = 0; i < 4; ++i) {
             for (int j = -ring; j <= ring; ++j) {
                 Vector2 q = {p.x+offsets[i].x,p.y+offsets[i].y};
@@ -50,8 +61,8 @@ static Rectangle place(const Layout *layout, Rectangle anchor, float w, float h)
                     q.x += 24*j;
                     q.y += (i == 2 ? -24 : 24)*ring;
                 }
-                q.x = fminf(VIEW_W-9-w/2,fmaxf(153+w/2,q.x));
-                q.y = fminf(548-h/2,fmaxf(120+h/2,q.y));
+                q.x = fminf(area.x+area.width-w/2,fmaxf(area.x+w/2,q.x));
+                q.y = fminf(area.y+area.height-h/2,fmaxf(area.y+h/2,q.y));
                 Rectangle box = around(q,w,h);
                 if (CheckCollisionRecs(box,anchor) || !clear(box,layout->placed,layout->used)) continue;
                 if (!fallback.width) fallback = box;
@@ -78,10 +89,11 @@ static Rectangle building(const Game *g, int lot)
     float height = kind == PINEAPPLE ? 151 : kind == KRUSTY_KRAB ? 107 : kind == GYM ? 119 :
                    kind == CHUMINATOR ? 96 : kind == CHUM_BUCKET ? 163 :
                    kind == WORKSHOP ? 129 : kind == POLICE_STATION ? 138 :
-                   kind == MUSEUM ? 177 : kind == PUFF_HOME ? 108 : kind == TICKI_SIGN ? 99 :
-                   kind == ROCK_HOME ? 77 : kind == CINEMA ? 126 :
+                   kind == MUSEUM ? 177 : kind == JAIL ? 144 : kind == PUFF_HOME ? 108 : kind == TICKI_SIGN ? 99 :
+                   kind == ROCK_HOME ? 77 : kind == CINEMA ? 126 : kind == ROCKET ? 143 :
                    kind == BAKERY ? 114 : kind == MARKET ? 180 :
-                   kind == JUICE_BAR ? 128 : kind == KELPSHAKE ? 199 : 72;
+                   kind == FLOWER_SHOP ? 119 : kind == PERFUME_SHOP ? 168 :
+                   kind == JUICE_BAR ? 128 : kind == KELPSHAKE ? 199 : kind == ICE_CREAM ? 93 : 72;
     if (kind == ROCK_HOME && g->day.work[PATRICK].phase == WORK_OUTSIDE)
         height += 86; // Entire lift arc, so controls don't move between reps.
     return (Rectangle){p.x-z*catalog[kind].width/2,p.y-height*z,z*catalog[kind].width,height*z};
@@ -91,10 +103,12 @@ static Rectangle building(const Game *g, int lot)
 // Actual pickup centers can fan out further when the town is crowded.
 static void reserve_stations(Layout *layout, const Game *g)
 {
+    float top = view_bounds().y;
     static const int lots[STATION_COUNT] = {
         [GRILL] = -1, [OVEN] = BAKERY_LOT, [HOME_KITCHEN] = PINEAPPLE_LOT,
         [FRUIT] = MARKET_LOT, [JUICER] = JUICE_LOT, [CHUM_MILL] = CHUMINATOR_LOT,
-        [CHUM_GRILL] = CHUM_LOT, [SHAKE_BAR] = KELPSHAKE_LOT
+        [CHUM_GRILL] = CHUM_LOT, [SHAKE_BAR] = KELPSHAKE_LOT, [FREEZER] = ICE_CREAM_LOT,
+        [FLORIST] = FLOWER_LOT, [PERFUMERY] = PERFUME_LOT
     };
     bool ready[STATION_COUNT] = {0};
     ready[HOME_KITCHEN] = !g->day.rent;
@@ -103,11 +117,12 @@ static void reserve_stations(Layout *layout, const Game *g)
         if (job.food >= 0 && !job.ticks) ready[job_station(i)] = true;
     }
     for (int i = GRILL; i < STATION_COUNT; ++i) {
+        if (i == POTS) continue;
         if (i != GRILL && !day_built(&g->day,lots[i])) continue;
         Rectangle b = building(g,lots[i]);
         layout->busy[layout->count++] = around(center(b),48,48);
         if (ready[i]) {
-            float y = fminf(530,fmaxf(198,b.y-44));
+            float y = fminf(530-top,fmaxf(top+198,b.y-44));
             layout->busy[layout->count++] = around((Vector2){center(b).x,y},216,90);
         }
     }
@@ -118,8 +133,20 @@ static void reserve_stations(Layout *layout, const Game *g)
     if (day_built(&g->day,WORKSHOP_LOT)) {
         Rectangle b = building(g,WORKSHOP_LOT);
         layout->busy[layout->count++] = around(center(b),48,48);
-        if (!day_rent_left(&g->day,BOT_RED))
-            layout->busy[layout->count++] = around((Vector2){center(b).x,fminf(530,fmaxf(155,b.y-44))},84,84);
+        if (!day_rent_left(&g->day,BOT_RED)) {
+            float y = fminf(530-top,fmaxf(top+155,b.y-44));
+            layout->busy[layout->count++] = around((Vector2){center(b).x,y},84,84);
+        }
+    }
+    if (ready[POTS]) {
+        for (int i = 0; i < day_slots(&g->day,POTS); ++i) {
+            Job job = g->day.kitchen.jobs[job_slot(POTS,i)];
+            if (job.food < 0 || job.ticks) continue;
+            Cell c = g->day.lots[FIRST_POT+i];
+            Vector2 p = cell_screen(g->camera,c.x,c.y);
+            p.y -= 28+76*zoom_scale(g->camera.zoom);
+            layout->busy[layout->count++] = around(p,112,92);
+        }
     }
     if (ready[FARM]) {
         int plot = 0;
@@ -154,7 +181,8 @@ static Rectangle performance_box(const Game *g, int who)
         b.x -= reach;
         b.width += 2*reach;
     } else if (g->day.work[who].phase == WORK_OUTSIDE || (who == SQUIDWARD && g->clarinet_left)) {
-        float reach = (who == SQUIDWARD ? 27 : who == JUDY || who == SANDY || who == PLANKTON ? 14 : 0)
+        float reach = (who == SQUIDWARD ? 27 : who == DAVE ? 18 :
+                       who == JUDY || who == SANDY || who == PLANKTON ? 14 : 0)
                       *zoom_scale(g->camera.zoom);
         if (g->walkers[who].left) b.x -= reach;
         b.width += reach;
@@ -166,29 +194,23 @@ static Rectangle resident_anchor(const Game *g, int who)
 {
     if (!resident_available(g,who)) return building(g,day_home_lot(who));
     Rectangle wish = wish_box(g,who);
-    if (day_hungry(&g->day,who) && wish.y+wish.height > 0) return wish;
+    if (day_hungry(&g->day,who) && wish.y+wish.height > view_bounds().y) return wish;
     return performance_box(g,who);
 }
 
-static bool visible(Rectangle b)
-{
-    return CheckCollisionRecs(b,(Rectangle){0,0,VIEW_W,VIEW_H});
-}
-
-static void sparkle(Vector2 p, float r)
+static void sparkle(Vector2 p, float r, Color tint)
 {
     Vector2 tips[] = {{0,-r},{-.7f*r,0},{0,r},{.7f*r,0}};
     for (int i = 0; i < 4; ++i) {
         Vector2 a = tips[i], b = tips[(i+1)%4];
         Vector2 notch = {p.x+.18f*(a.x+b.x),p.y+.18f*(a.y+b.y)};
-        DrawTriangle(p,(Vector2){p.x+a.x,p.y+a.y},notch,WHITE);
-        DrawTriangle(p,notch,(Vector2){p.x+b.x,p.y+b.y},WHITE);
+        DrawTriangle(p,(Vector2){p.x+a.x,p.y+a.y},notch,tint);
+        DrawTriangle(p,notch,(Vector2){p.x+b.x,p.y+b.y},tint);
     }
 }
 
 static void reward(Ui *ui, Layout *layout, Rectangle anchor, Action act)
 {
-    if (!visible(anchor)) return;
     Rectangle box = place(layout,anchor,BUBBLE,BUBBLE);
     if (!box.width) return;
     layout->placed[layout->used++] = box;
@@ -202,7 +224,8 @@ static void reward(Ui *ui, Layout *layout, Rectangle anchor, Action act)
     bool bonus = moment && (g->day.moments & (1 << (act.value+MOMENT_BONUS_SHIFT)));
     UiImage icon = moment ? UI_XP : UI_JELLY;
     if (act.type == ACT_BEACH_PANEL || act.type == ACT_CLASS_CLAIM || act.type == ACT_LAB_PANEL ||
-        act.type == ACT_LEASH_CLAIM)
+        act.type == ACT_LEASH_CLAIM || act.type == ACT_OUTING_CLAIM || act.type == ACT_MUSEUM_CLAIM ||
+        act.type == ACT_ALLOWANCE_CLAIM)
         icon = UI_COINS;
     if (act.type == ACT_WORK_CLAIM) {
         Payout paid = act.value == DAVE && g->day.movie ? movie_reward() :
@@ -214,30 +237,41 @@ static void reward(Ui *ui, Layout *layout, Rectangle anchor, Action act)
                   + act.value + act.type*1.7f;
     float r = hot ? 29 : 26;
     p.y += 2.5f*sinf(phase);
-    DrawCircleV((Vector2){p.x,p.y+3},r+1,ColorAlpha(UI_SEA,.36f));
-    DrawCircleV(p,r,ColorAlpha(UI_AQUA,.8f));
-    DrawRing(p,r-1,r+2,0,360,48,hot ? UI_HONEY : UI_SEA);
-    ui_image(ui,ui->art->ui[UI_BUBBLE],around(p,2*r,2*r),ColorAlpha(WHITE,.82f),false);
-    DrawRing(p,r-2,r,0,360,48,WHITE);
-    DrawRing(p,r-7,r-4,207,250,10,WHITE);
-    ui_image(ui,ui->art->ui[icon],around(p,r*1.4f,r*1.4f),WHITE,true);
+    Color tint = bubble_tint(g->sky_ticks), sea = ColorTint(UI_SEA,tint);
+    DrawCircleV((Vector2){p.x,p.y+3},r+1,ColorAlpha(sea,.36f));
+    DrawCircleV(p,r,ColorAlpha(ColorTint(UI_AQUA,tint),.8f));
+    DrawRing(p,r-1,r+2,0,360,48,hot ? UI_HONEY : sea);
+    ui_image(ui,ui->art->ui[UI_BUBBLE],around(p,2*r,2*r),ColorAlpha(tint,.82f),false);
+    DrawRing(p,r-2,r,0,360,48,tint);
+    DrawRing(p,r-7,r-4,207,250,10,tint);
+    Texture2D prize = act.type == ACT_STASH_CLAIM ? ui->art->food[SEA_SALT] :
+                      act.type == ACT_COOKOFF_CLAIM ? ui->art->food[BURGER] : ui->art->ui[icon];
+    ui_image(ui,prize,around(p,r*1.4f,r*1.4f),tint,true);
     if (bonus || icon != UI_XP) {
         UiImage extra = bonus ? UI_JELLY : UI_XP;
-        ui_image(ui,ui->art->ui[extra],around((Vector2){p.x+14,p.y+12},22,22),WHITE,true);
+        ui_image(ui,ui->art->ui[extra],around((Vector2){p.x+14,p.y+12},22,22),tint,true);
     }
-    if (act.type == ACT_LEASH_CLAIM) {
-        leash_portrait(ui,act.value,(Vector2){p.x-15,p.y+12},24);
+    if (act.type == ACT_COOKOFF_CLAIM) {
+        Vector2 badge = {p.x-15,p.y+14};
+        DrawCircleV(badge,14,sea);
+        ui_text(ui,ui->art->title,TextFormat("x%d",CONTEST_PATTIES),badge,19,UI_HONEY);
+    } else if (act.type == ACT_MUSEUM_CLAIM || act.type == ACT_ALLOWANCE_CLAIM) {
+        int who = act.type == ACT_MUSEUM_CLAIM ? JUDY : PEARL;
+        ui_image(ui,ui->art->people[who],around((Vector2){p.x-16,p.y+5},35,42),tint,true);
+    } else if (act.type == ACT_OUTING_CLAIM) {
+        outing_portraits(ui,(Vector2){p.x-14,p.y+12},24,tint);
+    } else if (act.type == ACT_LEASH_CLAIM) {
+        leash_portrait(ui,act.value,(Vector2){p.x-15,p.y+12},24,tint);
     } else if (act.type == ACT_WORK_CLAIM && is_officer(act.value)) {
         Vector2 badge = {p.x-14,p.y+12};
-        DrawCircleV(badge,12,UI_SEA);
-        ui_image(ui,ui->art->people[act.value],around(badge,21,21),WHITE,true);
+        DrawCircleV(badge,12,sea);
+        ui_image(ui,ui->art->people[act.value],around(badge,21,21),tint,true);
     }
-    sparkle((Vector2){p.x+.64f*r,p.y-.7f*r},hot ? 11 : 3+6*powf(fmaxf(0,cosf(phase)),6));
+    sparkle((Vector2){p.x+.64f*r,p.y-.7f*r},hot ? 11 : 3+6*powf(fmaxf(0,cosf(phase)),6),tint);
 }
 
 static void timer(Ui *ui, Layout *layout, Rectangle anchor, Action act, int ticks, int total)
 {
-    if (!visible(anchor)) return;
     Rectangle box = place(layout,anchor,114,52);
     if (!box.width) return;
     layout->placed[layout->used++] = box;
@@ -247,20 +281,30 @@ static void timer(Ui *ui, Layout *layout, Rectangle anchor, Action act, int tick
     if (hot) ui->act = act;
     if (!ui->draw) return;
 
-    Color accent = act.type == ACT_WORK_PANEL || act.type == ACT_MOVIE_PANEL ? UI_HONEY : UI_AQUA;
+    Color accent = act.type == ACT_WORK_PANEL || act.type == ACT_MOVIE_PANEL ||
+                   act.type == ACT_STASH_PANEL ? UI_HONEY : UI_AQUA;
     DrawRectangleRounded(pill,1,12,UI_SEA);
     DrawRectangleRoundedLinesEx(pill,1,12,hot ? 4 : 2,hot ? WHITE : accent);
     Vector2 portrait = {p.x-31,p.y};
-    if (act.type == ACT_LEASH_PANEL) leash_portrait(ui,act.value,portrait,33);
+    if (act.type == ACT_OUTING_PANEL) outing_portraits(ui,portrait,32,WHITE);
+    else if (act.type == ACT_LEASH_PANEL) leash_portrait(ui,act.value,portrait,33,WHITE);
+    else if (act.type == ACT_ALLOWANCE) ui_image(ui,ui->art->people[PEARL],around(portrait,34,34),WHITE,false);
     else {
-        Texture2D person = ui->art->people[act.type == ACT_SCHOOL_PANEL ? PUFF : act.value];
+        int who = act.type == ACT_SCHOOL_PANEL ? PUFF : act.value;
+        Texture2D person = ui->art->people[who];
         DrawTexturePro(person,(Rectangle){0,0,person.width,person.height},
-                       around(portrait,29,36),(Vector2){0},0,WHITE);
+                       around(portrait,who == GENE ? 18 : 29,36),(Vector2){0},0,WHITE);
     }
-    bool scaled = act.type == ACT_LEASH_PANEL || act.type == ACT_FIELDS ||
-                  (act.type == ACT_WORK_PANEL && (is_bot(act.value) || is_officer(act.value))) ||
-                  (act.type == ACT_TIKI_PANEL && act.value == SPONGEBOB && ui->game->day.tiki.phase == TIKI_SING);
-    const char *label = total ? ui_countdown(scaled && ui->game->fast ? (ticks+19)/20 : ticks) :
+    // The guest stroll, sign crossings and Squidward's recording run in real time.
+    bool live = act.type == ACT_LAGOON_PANEL || (act.type == ACT_TIKI_PANEL &&
+                (act.value == SQUIDWARD || ui->game->day.tiki.phase != TIKI_SING));
+    const IndoorJob *work = ui->game->day.work;
+    bool waiting = (act.type == ACT_COOKOFF &&
+                    (work[SPONGEBOB].phase == WORK_INSIDE || work[NEPTUNE].phase == WORK_INSIDE)) ||
+                   (act.type == ACT_ALLOWANCE &&
+                    (work[KRABS].phase == WORK_INSIDE || work[PEARL].phase == WORK_INSIDE));
+    const char *label = total ? ui_countdown(live ? ticks : ui_job_eta(ui->game,ticks)) :
+                         waiting ? "Waiting" :
                         act.type != ACT_TIKI_PANEL ? "Walking" :
                         ui->game->day.tiki.phase == TIKI_READY ? "Ready" : "Visit";
     Font f = ui->art->title;
@@ -277,12 +321,16 @@ typedef struct { const char *label; Action act; } Choice;
 
 static Texture2D choice_icon(const Art *art, Action act)
 {
+    if (act.type == ACT_MUSEUM) return art->objects[MUSEUM];
+    if (act.type == ACT_COOKOFF) return art->food[BURGER];
+    if (act.type == ACT_ALLOWANCE) return art->people[act.value == KRABS ? PEARL : KRABS];
     if (act.type == ACT_BEACH_PANEL) return art->objects[GOO_SIGN];
     if (act.type == ACT_SCHOOL_PANEL) return art->objects[lot_kinds[school_lot(act.value)]];
     if (act.type == ACT_FIND) return art->objects[act.value];
     if (act.type == ACT_FISH_PANEL) return art->ui[UI_NET];
     if (act.type == ACT_FIELDS) return art->objects[FIELDS_SIGN];
     if (act.type == ACT_MOVIE_PANEL) return art->objects[CINEMA];
+    if (act.type == ACT_STASH_PANEL) return art->food[SEA_SALT];
     if (act.type == ACT_KAREN || act.type == ACT_LAB_PANEL) return art->ui[UI_KAREN];
     if (act.type == ACT_WORKSHOP) return art->objects[WORKSHOP];
     if (act.type == ACT_POLICE) return art->objects[POLICE_STATION];
@@ -299,6 +347,8 @@ static Texture2D choice_icon(const Art *art, Action act)
     case PLANKTON: return art->objects[CHUM_BUCKET];
     case LARRY: return art->objects[GYM];
     case PUFF: return art->objects[PUFF_HOME];
+    case GENE: return art->objects[CINEMA];
+    case MAN_RAY: return art->objects[JAIL];
     default: return art->ui[UI_XP];
     }
 }
@@ -316,12 +366,26 @@ static int choices_for(const Game *g, Choice choices[MAX_CHOICES])
     if (who == PATRICK && g->day.builder) {
         int site = g->day.builder > 0 ? g->day.builder : -g->day.builder;
         choices[count++] = (Choice){"Find work site",{ACT_FIND,lot_kinds[site-1]}};
-    } else if (day_work_unlocked(&g->day,who))
+    } else if (who != NEPTUNE && who != PEARL && day_work_unlocked(&g->day,who))
         choices[count++] = (Choice){work_name(who),{ACT_WORK_PANEL,who}};
+    if ((who == PEARL || who == KRABS) && day_present(&g->day,PEARL) && !g->day.pearl_line)
+        choices[count++] = (Choice){"Weekly allowance",{ACT_ALLOWANCE,who}};
+    if ((who == JUDY || who == NEPTUNE) && day_built(&g->day,MUSEUM_LOT))
+        choices[count++] = (Choice){who == JUDY ? "Museum visit" : "Fry Cook Museum",{ACT_MUSEUM,who}};
+    if ((who == SPONGEBOB || who == NEPTUNE) && day_present(&g->day,NEPTUNE))
+        choices[count++] = (Choice){"Grill contest",{ACT_COOKOFF,NEPTUNE}};
     if (who == DAVE && day_built(&g->day,CINEMA_LOT))
         choices[count++] = (Choice){"Popcorn outing",{ACT_MOVIE_PANEL,DAVE}};
+    if (who == PATRICK && !g->day.builder && day_built(&g->day,ICE_CREAM_LOT))
+        choices[count++] = (Choice){"Secret ice cream",{ACT_STASH_PANEL,PATRICK}};
     if (who == PLANKTON && day_built(&g->day,CHUM_LOT))
         choices[count++] = (Choice){"Talk to Karen",{ACT_KAREN,PLANKTON}};
+    if (who == PEARL && day_built(&g->day,ANCHOR_LOT))
+        choices[count++] = (Choice){"Anchor House",{ACT_FIND,ANCHOR_HOME}};
+    if (who == GENE && day_built(&g->day,CINEMA_LOT))
+        choices[count++] = (Choice){"Reef Cinema",{ACT_FIND,CINEMA}};
+    if (who == MAN_RAY && day_built(&g->day,JAIL_LOT))
+        choices[count++] = (Choice){"Find Jail",{ACT_FIND,JAIL}};
     if (who == PLANKTON)
         choices[count++] = (Choice){"Karen's lab",{ACT_LAB_PANEL,PLANKTON}};
     if (is_bot(who))
@@ -340,13 +404,15 @@ static int choices_for(const Game *g, Choice choices[MAX_CHOICES])
         for (int kind = LEASH_GARY; kind < LEASH_COUNT; ++kind)
             if (day_leash_unlocked(&g->day,kind))
                 choices[count++] = (Choice){leash_title(kind),{ACT_LEASH_PANEL,kind}};
+    if (count < MAX_CHOICES && (who == SPONGEBOB || who == PATRICK) && day_present(&g->day,PATRICK))
+        choices[count++] = (Choice){"Movie or Mars",{ACT_OUTING_PANEL,0}};
     return count;
 }
 
 static int row_height(int count)
 {
     // Fit even the full SpongeBob menu between the banner and bottom controls.
-    return count == MAX_CHOICES ? 42 : count == 7 ? 48 : 54;
+    return count == MAX_CHOICES ? 37 : count == 8 ? 42 : count == 7 ? 48 : 54;
 }
 
 void pin_activity_popup(Game *g)
@@ -372,19 +438,20 @@ void pin_activity_popup(Game *g)
         top = fminf(top,wish.y);
     }
     float width = 244, height = row_height(count)*count+40;
+    Rectangle area = action_area(view_bounds(),167);
     // Prefer the nearer side when a wish sits beside the actor, leaving
     // the existing pickup or countdown beside the wish within reach.
     bool prefer_left = right-center(anchor).x > center(anchor).x-left+1;
-    bool on_left = right+10+width > VIEW_W-9 || (prefer_left && left-10-width >= 153);
+    bool on_left = right+10+width > area.x+area.width || (prefer_left && left-10-width >= area.x);
     float x = on_left ? left-10-width : right+10;
     float y = (top+anchor.y+anchor.height-height)*.5f;
-    g->activity_box = (Rectangle){roundf(fminf(VIEW_W-9-width,fmaxf(153,x))),
-                                  roundf(fminf(548-height,fmaxf(167,y))),width,height};
+    g->activity_box = (Rectangle){roundf(fminf(area.x+area.width-width,fmaxf(area.x,x))),
+                                  roundf(fminf(area.y+area.height-height,fmaxf(area.y,y))),width,height};
 }
 
 bool ui_activity_available(const Game *g, int who)
 {
-    return resident_available(g,who) && !enjoying_meal(g,who) && !g->day.visits[who] &&
+    return resident_available(g,who) && !reacting(g,who) && !g->day.visits[who] &&
            !day_working(&g->day,who) && day_trip(&g->day,who) < 0;
 }
 
@@ -396,22 +463,64 @@ static void mode_time(const Ui *ui, Vector2 p, const char *mode, int ticks, bool
     ui_text(ui,f,text,p,ui_fit(f,text,17,75),ticks ? UI_HONEY : free ? UI_KELP : UI_CREAM);
 }
 
-static bool cooldown_line(const Ui *ui, Action act, Vector2 p)
+static bool cooldown_line(const Ui *ui, Action act, Vector2 p, int size)
 {
     if (act.type == ACT_KAREN || act.type == ACT_FIND || act.type == ACT_BEACH_PANEL ||
         act.type == ACT_SCHOOL_PANEL || act.type == ACT_LAB_PANEL ||
         act.type == ACT_WORKSHOP || act.type == ACT_POLICE) return false;
     const Game *g = ui->game;
     const FirstDay *day = &g->day;
+    if (act.type == ACT_ALLOWANCE) {
+        IndoorJob job = day->work[PEARL];
+        int ticks = job.phase ? job.ticks : day->cooldown[PEARL];
+        if (!job.phase && !ticks) return false;
+        bool inside = job.phase == WORK_INSIDE && day->work[KRABS].phase == WORK_INSIDE;
+        const char *eta = ui_countdown(ui_job_eta(g,ticks));
+        const char *text = job.phase == WORK_READY ? "Collect reward" :
+                           !job.phase ? TextFormat("Cooldown %s",eta) : inside ? eta : "Meeting up";
+        ui_text(ui,ui->art->title,text,p,size,UI_HONEY);
+        return true;
+    }
+    if (act.type == ACT_MUSEUM || act.type == ACT_COOKOFF) {
+        if (act.type == ACT_MUSEUM && act.value != JUDY) return false;
+        int ticks = act.type == ACT_MUSEUM ? day->museum_cooldown : day->cooldown[NEPTUNE];
+        if (!ticks) return false;
+        ui_text(ui,ui->art->title,TextFormat("Cooldown %s",ui_countdown(ui_job_eta(g,ticks))),
+                p,size,UI_HONEY);
+        return true;
+    }
+    if (act.type == ACT_OUTING_PANEL) {
+        const Outing *job = &day->outing;
+        if (job->kind) {
+            const char *line = !job->ticks ? "Collect reward" :
+                               job->inside != OUTING_PAIR ? "On the way" :
+                               ui_countdown(ui_job_eta(g,job->ticks));
+            ui_text(ui,ui->art->title,line,p,size,UI_HONEY);
+        } else {
+            if (!job->cooldown[0] && !job->cooldown[1]) return false;
+            bool free = ui_activity_available(g,SPONGEBOB) && ui_activity_available(g,PATRICK) &&
+                        day->work[SPONGEBOB].phase == WORK_IDLE && day->work[PATRICK].phase == WORK_IDLE;
+            for (int kind = MOVIE_NIGHT; kind < OUTING_COUNT; ++kind) {
+                Vector2 at = {p.x+(kind == MOVIE_NIGHT ? -40 : 40),p.y};
+                const char *name = kind == MOVIE_NIGHT ? "Reef" : "Mars";
+                if (day_stored(day,outing_defs[kind].lot))
+                    ui_text(ui,ui->art->title,"Stored",at,15,UI_CREAM);
+                else if (!day_built(day,outing_defs[kind].lot))
+                    ui_text(ui,ui->art->title,TextFormat("%s locked",name),at,15,UI_CREAM);
+                else mode_time(ui,at,name,ui_job_eta(g,job->cooldown[kind-1]),free);
+            }
+        }
+        return true;
+    }
     if (act.type == ACT_LEASH_PANEL) {
         const LeashJob *job = &day->leash;
         bool current = job->kind == act.value;
         int ticks = current ? job->ticks : job->cooldown[act.value-1];
         if (!ticks && !current) return false;
-        const char *time = ui_countdown(g->fast ? (ticks+19)/20 : ticks);
+        const char *time = ui_countdown(ui_job_eta(g,ticks));
         const char *line = !current ? TextFormat("Cooldown %s",time) :
                            ticks ? TextFormat("%s left",time) : "Collect reward";
-        ui_text(ui,ui->art->title,line,p,18,UI_HONEY);
+        ui_text(ui,ui->art->title,line,p,size,UI_HONEY);
         return true;
     }
     int who = act.value;
@@ -419,14 +528,16 @@ static bool cooldown_line(const Ui *ui, Action act, Vector2 p)
     bool fish = act.type == ACT_FISH_PANEL || fields;
     bool spar = act.type == ACT_SPAR_PANEL;
     int ticks = act.type == ACT_MOVIE_PANEL ? day->movie_cooldown :
+                act.type == ACT_STASH_PANEL ? day->stash_cooldown :
                 fish ? day_fish_cooldown(day,who,false,fields) : day_work_cooldown(day,who,spar);
-    if ((is_bot(who) || is_officer(who)) && g->fast) ticks = (ticks+19)/20;
+    ticks = ui_job_eta(g,ticks);
     if (!fish && (who != SANDY || spar)) {
         if (!ticks) return false;
-        ui_text(ui,ui->art->title,TextFormat("Cooldown %s",ui_countdown(ticks)),p,18,UI_HONEY);
+        ui_text(ui,ui->art->title,TextFormat("Cooldown %s",ui_countdown(ticks)),p,size,UI_HONEY);
         return true;
     }
     int team = fish ? day_fish_cooldown(day,who,true,fields) : day_work_cooldown(day,SANDY,true);
+    team = ui_job_eta(g,team);
     if (!ticks && !team) return false;
     int partner = fish && who == SPONGEBOB ? PATRICK : SPONGEBOB;
     bool solo_free = ui_activity_available(g,who) && (fish || day->work[who].phase == WORK_IDLE);
@@ -457,10 +568,14 @@ static void popup(Ui *ui)
                 ui_fit(f,resident_names[who],24,box.width-24),UI_HONEY);
     }
     int step = row_height(count);
+    int offset = step < 40 ? 8 : 10, status_size = step < 40 ? 15 : 18;
     for (int i = 0; i < count; ++i) {
         Choice c = choices[i];
-        Rectangle row = {box.x+7,box.y+34+i*step,box.width-14,step-5};
-        bool blocked = who == DAVE && g->day.movie && c.act.type == ACT_WORK_PANEL;
+        Rectangle row = {box.x+7,box.y+34+i*step,box.width-14,step-(count >= 8 ? 2 : 5)};
+        bool blocked = c.act.type == ACT_WORK_PANEL &&
+                       ((who == DAVE && g->day.movie) || (who == PATRICK && g->day.stash) ||
+                         (who == JUDY && g->day.museum_visit) || contest_member(&g->day,who) ||
+                         allowance_member(&g->day,who));
         bool hot = !blocked && ui_hover(ui,row);
         if (hot) ui->act = c.act;
         if (!ui->draw) continue;
@@ -469,16 +584,20 @@ static void popup(Ui *ui)
         DrawRectangleRoundedLinesEx(row,.5f,12,hot ? 3 : 1,hot ? WHITE : UI_AQUA);
         float icon = fminf(42,row.height-2);
         Vector2 image = {row.x+26,p.y};
-        if (c.act.type == ACT_LEASH_PANEL) leash_portrait(ui,c.act.value,image,icon);
+        if (c.act.type == ACT_OUTING_PANEL) outing_portraits(ui,image,icon,WHITE);
+        else if (c.act.type == ACT_LEASH_PANEL) leash_portrait(ui,c.act.value,image,icon,WHITE);
         else ui_image(ui,choice_icon(ui->art,c.act),around(image,icon,icon),WHITE,true);
         Font f = ui->art->title;
-        bool timed = cooldown_line(ui,c.act,(Vector2){p.x+12,p.y+10});
-        if (blocked && !timed) {
-            ui_text(ui,f,"Dave is busy",(Vector2){p.x+12,p.y+10},18,UI_HONEY);
+        Vector2 line = {p.x+12,p.y+offset};
+        bool timed = !blocked && cooldown_line(ui,c.act,line,status_size);
+        if (blocked) {
+            const char *reason = who == JUDY && judy_returned(g) ? "Claim visit reward" :
+                                 TextFormat("%s is busy",resident_names[who]);
+            ui_text(ui,f,reason,line,status_size,UI_HONEY);
             timed = true;
         }
-        ui_text(ui,f,c.label,(Vector2){p.x+12,p.y-(timed ? 10 : 0)},
-                ui_fit(f,c.label,timed ? 21 : 25,151),hot ? WHITE : UI_CREAM);
+        ui_text(ui,f,c.label,(Vector2){p.x+12,p.y-(timed ? offset : 0)},
+                ui_fit(f,c.label,timed ? (step < 40 ? 18 : 21) : 25,151),hot ? WHITE : UI_CREAM);
         if (!blocked) ui_text(ui,f,">",(Vector2){p.x+98,p.y},24,UI_HONEY);
     }
 }
@@ -496,23 +615,27 @@ void activity_hud_avoiding(Ui *ui, const Rectangle *pickups, int count)
         g->drag_food >= 0 || g->panning) return;
     bool gift = day_police_ready(d);
     bool active = gift || g->activity_open || d->moments || d->beach.kind || d->lagoon.phase || g->lagoon_walker ||
-                  d->school.kind || d->lab_ticks ||
+                  d->school.kind || d->lab_ticks || d->outing.kind ||
                   d->leash.kind || d->tiki.phase != TIKI_HOME || d->trips[0].members || d->trips[1].members;
     for (int i = 0; i < RESIDENT_COUNT && !active; ++i) active = d->work[i].phase != WORK_IDLE;
     if (!active) return;
     Layout layout = {0};
     for (int i = 0; i < count; ++i) layout.placed[layout.used++] = pickups[i];
+    for (int i = 0; i < FIND_COUNT; ++i)
+        if (d->finds.item[i].tile) layout.placed[layout.used++] = ground_find_box(g,i);
     bool open = g->activity_open && g->focus_left > 0 && resident_available(g,g->focus_who);
     if (open) layout.placed[layout.used++] = g->activity_box;
     reserve_stations(&layout,g);
-    layout.busy[layout.count++] = (Rectangle){262,110,756,52};
+    layout.busy[layout.count++] = (Rectangle){262,view_bounds().y+110,756,52};
     for (int i = 0; i < RESIDENT_COUNT; ++i) {
         if (!resident_available(g,i)) {
             if (lagoon_gate(g,i) > 0) layout.placed[layout.used++] = resident_box(g,i);
             continue;
         }
         layout.placed[layout.used++] = performance_box(g,i);
-        if (day_hungry(d,i)) layout.placed[layout.used++] = wish_box(g,i);
+        if (day_hungry(d,i)) layout.placed[layout.used++] = meal_cloud_box(g,i);
+        if (showing_gifts(g) && (gift_target(g,i,BOUQUET) || gift_target(g,i,CAPSIZE)))
+            layout.placed[layout.used++] = wish_box(g,i);
     }
     if (d->work[PATRICK].phase == WORK_OUTSIDE)
         layout.placed[layout.used++] = building(g,PATRICK_LOT);
@@ -521,7 +644,32 @@ void activity_hud_avoiding(Ui *ui, const Rectangle *pickups, int count)
     for (int who = 0; who < RESIDENT_COUNT; ++who) {
         IndoorJob job = d->work[who];
         if (job.phase == WORK_IDLE || !day_work_unlocked(d,who)) continue;
-        if (job.phase == WORK_READY || job.phase == WORK_SPAR_READY)
+        if (allowance_member(d,who)) {
+            if (who == KRABS) continue;
+            Rectangle grill = building(g,-1);
+            bool inside = job.phase == WORK_INSIDE && d->work[KRABS].phase == WORK_INSIDE;
+            if (job.phase == WORK_READY)
+                reward(ui,&layout,grill,(Action){ACT_ALLOWANCE_CLAIM,PEARL});
+            else timer(ui,&layout,grill,(Action){ACT_ALLOWANCE,PEARL},job.ticks,inside ? ALLOWANCE_TICKS : 0);
+        } else if (contest_member(d,who)) {
+            if (who == SPONGEBOB) continue;
+            Rectangle grill = building(g,-1);
+            bool cooking = job.phase == WORK_INSIDE && d->work[SPONGEBOB].phase == WORK_INSIDE;
+            if (job.phase == WORK_READY)
+                reward(ui,&layout,grill,(Action){ACT_COOKOFF_CLAIM,NEPTUNE});
+            else timer(ui,&layout,grill,(Action){ACT_COOKOFF,NEPTUNE},job.ticks,cooking ? GRILL_CONTEST_TICKS : 0);
+        } else if (who == JUDY && d->museum_visit) {
+            if (judy_returned(g))
+                reward(ui,&layout,resident_anchor(g,JUDY),(Action){ACT_MUSEUM_CLAIM,JUDY});
+            else timer(ui,&layout,building(g,MUSEUM_LOT),(Action){ACT_MUSEUM,JUDY},job.ticks,
+                       job.phase == WORK_INSIDE ? MUSEUM_TICKS : 0);
+        } else if (who == PATRICK && d->stash) {
+            Rectangle rock = building(g,PATRICK_LOT);
+            if (job.phase == WORK_READY)
+                reward(ui,&layout,rock,(Action){ACT_STASH_CLAIM,PATRICK});
+            else timer(ui,&layout,rock,(Action){ACT_STASH_PANEL,PATRICK},
+                       job.ticks,job.phase == WORK_GOING ? 0 : STASH_TICKS);
+        } else if (job.phase == WORK_READY || job.phase == WORK_SPAR_READY)
             reward(ui,&layout,resident_anchor(g,who),(Action){ACT_WORK_CLAIM,who});
         else if (who == DAVE && d->movie)
             timer(ui,&layout,building(g,CINEMA_LOT),(Action){ACT_MOVIE_PANEL,DAVE},
@@ -551,6 +699,14 @@ void activity_hud_avoiding(Ui *ui, const Rectangle *pickups, int count)
         }
         if ((d->moments & (1 << who)) && resident_available(g,who))
             reward(ui,&layout,resident_anchor(g,who),(Action){ACT_MOMENT_CLAIM,who});
+    }
+    if (d->outing.kind) {
+        int kind = d->outing.kind;
+        Rectangle anchor = building(g,outing_defs[kind].lot);
+        if (d->outing.ticks)
+            timer(ui,&layout,anchor,(Action){ACT_OUTING_PANEL,0},d->outing.ticks,
+                  d->outing.inside == OUTING_PAIR ? outing_defs[kind].ticks : 0);
+        else reward(ui,&layout,anchor,(Action){ACT_OUTING_CLAIM,kind});
     }
     if (d->leash.kind) {
         Rectangle anchor = resident_anchor(g,SPONGEBOB);

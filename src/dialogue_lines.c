@@ -34,11 +34,11 @@ static const StoryLine scenes[TALK_COUNT][6] = {
     [TALK_BAKERY] = { // 11, 37, 96: 15, 73, 152 adapted for the open bakery
         {SPONGEBOB, FACE_HAPPY, "The Bakery is open for business!"},
         {KRABS, FACE_HAPPY, "At last! A supplier for warm, toasty buns!"},
-        {SPONGEBOB, FACE_HAPPY, "Hey! We should buy a Land Expansion so we'll have more room to build stuff!"},
+        {SPONGEBOB, FACE_HAPPY, "Need more room to build? Press L in town to pick a parcel next to ours!"},
     },
     [TALK_LAND] = { // 98: 155, with the desktop clearing action
         {SPONGEBOB, FACE_HAPPY, "Way to go buddy! Look at all that extra space."},
-        {SPONGEBOB, FACE_NORMAL, "Now let's tidy up! Click a plant, rock or shell on our land, then press Clear."},
+        {SPONGEBOB, FACE_NORMAL, "We can tidy up anytime! Click a plant, rock or shell on our land, then press Clear."},
     },
     [TALK_CLEAR] = { // 40036, 40038: 846, 854 adapted for either new neighbor
         {DAVE, FACE_HAPPY, "I love this place! It's in the middle of nowhere so I can eat my burger in peace and quiet..."},
@@ -53,6 +53,12 @@ static const StoryLine scenes[TALK_COUNT][6] = {
         {KAREN_SPEAKER, FACE_NORMAL, "You mean, how will you get anyone's attention? "
                                      "Or do you mean, how will you not get stepped on?"},
         {PLANKTON, FACE_HAPPY, "I know how to do BOTH of those things AND drum up some business!"},
+    },
+    [TALK_PEARL] = { // Desktop welcome at the Anchor House.
+        {PEARL, FACE_NORMAL, "Daddy! You said my new room had an ocean view!"},
+        {KRABS, FACE_HAPPY, "Aye, Pearl! Just look out the porthole."},
+        {PEARL, FACE_NORMAL, "We LIVE in the ocean! At least tell me you saved me a Krabby Patty."},
+        {KRABS, FACE_HAPPY, "One Krabby Patty for me little girl! I'll even draw a heart in the ketchup."},
     },
 };
 

@@ -25,8 +25,10 @@
 
 enum {
     PATH_MAX_LEN = 1024,
-    TITLE_SIZE = 54,
-    BODY_SIZE = 36,
+    // Rasterize near the on-screen sizes of the 4K HUD. The mip chain
+    // supplies smaller glyphs in windowed mode.
+    TITLE_SIZE = 108,
+    BODY_SIZE = 90,
     LOD_BIAS_PERCENT = -50, /* -0.5 mip level: sharper minification. */
     TERRAIN_ANISOTROPY = 4
 };
@@ -39,6 +41,8 @@ static const char *const ui_paths[UI_COUNT] = {
     [UI_HOME] = "shared/frames/SpongebobUI/GoHomeMenuButton.png",
     [UI_BOAT] = "shared/frames/debrisdeco/Boat1.png",
     [UI_TODAY] = "shared/frames/SpongebobUI/DailyBonus_TodayPanel.png",
+    [UI_TREASURE] = "shared/frames/debrisdeco/TreasureChest_Closed.png",
+    [UI_DRIFTWOOD] = "shared/frames/debrisdeco/Driftwood.png",
     [UI_TICK] = "shared/frames/SpongebobUI/AcceptCircleBtn.png",
     [UI_CANCEL] = "shared/frames/SpongebobUI/CancelCircleBtn.png",
     [UI_ROUND] = "shared/frames/SpongebobUI/MenuButton_blank.png",
@@ -77,7 +81,6 @@ static const char *const ui_paths[UI_COUNT] = {
     [UI_MEAL_FACES] = "desktop/meal-faces.png",
     [UI_NEIGHBOR_MEALS] = "desktop/neighbor-meals.png",
     [UI_PATRICK_CHEER] = "characters/patrick/obb/portraits/Portrait_Patrick.png",
-    [UI_SPONGE_GRIN] = "characters/spongebob/obb/portraits/spongebob_excited.png",
     [UI_KRABS_FEAST] = "characters/mr-krabs/obb/portraits/Portrait_MrKrabs_CoveredInFood.png",
     [UI_MUSIC_ON] = "shared/frames/SpongebobUI/MusicOnButton.png",
     [UI_MUSIC_OFF] = "shared/frames/SpongebobUI/MusicOffButton.png",
@@ -113,6 +116,18 @@ static const char *const food_paths[FOOD_COUNT] = {
     [CITRUS_SLURVEY] = "shared/frames/debrisdeco/CitrusSlurveySmoothie.png",
     [FOOD_KELP] = "shared/frames/debrisdeco/kelp.png",
     [KELP_SHAKE] = "desktop/kelp-shake.png",
+    [SEA_SALT] = "shared/frames/debrisdeco/SeaSaltIceCream.png",
+    [BANANA] = "shared/frames/debrisdeco/Banana.png",
+    [BANANA_ICE] = "shared/frames/debrisdeco/BananaIceCream.png",
+    [SALTY_BANANA] = "shared/frames/debrisdeco/SaltyBananaMilkshake.png",
+    [POTATO] = "shared/frames/debrisdeco/potato.png",
+    [KELP_FRIES] = "shared/frames/debrisdeco/KelpFries.png",
+    [SPONGE_CAKE] = "shared/frames/debrisdeco/SpongeCakeSquareBake.png",
+    [BANANA_BREAD] = "shared/frames/debrisdeco/BananaBananaBread.png",
+    [SEA_FLOWER] = "shared/frames/debrisdeco/Flower.png",
+    [CUP_CORAL] = "shared/frames/debrisdeco/CupCoralFlower.png",
+    [BOUQUET] = "shared/frames/debrisdeco/FriendlyFlowerBouquet.png",
+    [CAPSIZE] = "shared/frames/debrisdeco/Perfume2.png",
 };
 
 static const char *const crop_paths[FOOD_COUNT][3] = {
@@ -120,6 +135,7 @@ static const char *const crop_paths[FOOD_COUNT][3] = {
     [TOMATO] = {"shared/frames/debrisdeco/Tomato_Seeded.png", "shared/frames/debrisdeco/Tomato_HalfGrown.png", "shared/frames/debrisdeco/Tomato_FullGrown.png"},
     [ONION] = {"shared/frames/debrisdeco/Onion_Seeded.png", "shared/frames/debrisdeco/Onion_HalfGrown.png", "shared/frames/debrisdeco/Onion_FullGrown.png"},
     [FOOD_KELP] = {"shared/frames/debrisdeco/Kelp_Seeded.png", "shared/frames/debrisdeco/Kelp_HalfGrown.png", "shared/frames/debrisdeco/Kelp_FullGrown.png"},
+    [POTATO] = {"shared/frames/debrisdeco/Potato_Seeded.png", "shared/frames/debrisdeco/Potato_HalfGrown.png", "shared/frames/debrisdeco/Potato_FullGrown.png"},
 };
 
 static const char *const people_paths[RESIDENT_COUNT] = {
@@ -138,7 +154,11 @@ static const char *const people_paths[RESIDENT_COUNT] = {
     [BOT_GREEN] = "characters/toasterbot-green/portraits/Portrait_RobotMinion_Green.png",
     [BOT_BLUE] = "characters/toasterbot-blue/portraits/Portrait_RobotMinion_Blue.png",
     [OFFICER_TALL] = "desktop/officer-sage-portrait.png",
-    [OFFICER_SHORT] = "desktop/officer-coral-portrait.png"
+    [OFFICER_SHORT] = "desktop/officer-coral-portrait.png",
+    [NEPTUNE] = "characters/king-neptune/obb/portraits/Portrait_Neptune.png",
+    [PEARL] = "characters/pearl/obb/portraits/Portrait_PearlKrabs.png",
+    [GENE] = "characters/gene/obb/portraits/Portrait_GeneScallops.png",
+    [MAN_RAY] = "characters/man-ray/obb/portraits/Portrait_ManRay.png"
 };
 
 enum { SHEET_COLUMNS = SQUIDWARD + 1 };
@@ -157,6 +177,10 @@ static const char *const face_paths[RESIDENT_COUNT][FACE_COUNT-1] = {
         [FACE_HAPPY-1] = "characters/plankton/obb/portraits/Portrait_Plankton_Energized.png",
         [FACE_CURIOUS-1] = "characters/plankton/obb/portraits/Portrait_Plankton_Baffled.png",
         [FACE_ANNOYED-1] = "characters/plankton/obb/portraits/Portrait_Plankton_Angry.png",
+    },
+    [GENE] = {
+        [FACE_HAPPY-1] = "characters/gene/obb/portraits/GeneScallops_Jovial.png",
+        [FACE_ANNOYED-1] = "characters/gene/obb/portraits/GeneScallops_Cross.png",
     },
 };
 
@@ -510,15 +534,35 @@ static void load_cast(Art *art, LoadReport *report)
         [HARRY] = "shared/obb/shared-models/Blue_Male_Average.png",
         [PLANKTON] = "characters/plankton/obb/parts/Plankton_S.png",
         [LARRY] = "characters/larry/obb/parts/LarrytheLobster_Body.png",
-        [PUFF] = "characters/mrs-puff/obb/parts/MrsPuff_Body.png"
+        [PUFF] = "characters/mrs-puff/obb/parts/MrsPuff_Body.png",
+        [NEPTUNE] = "characters/king-neptune/obb/parts/KingNeptune_Body.png",
+        [PEARL] = "characters/pearl/obb/parts/PearlKrabs_S.png",
+        [GENE] = "characters/gene/obb/parts/GeneScallops_Body.png",
+        [MAN_RAY] = "characters/man-ray/obb/parts/ManRay_Body.png"
     };
     Cast *cast = art->cast = calloc(1,sizeof *cast);
     if (!cast || !cast_init(cast)) {
         ++report->failed;
         return;
     }
+    Image pearl = {0};
     for (int i = 0; i < RESIDENT_COUNT; ++i)
-        if (!is_bot(i) && !is_officer(i)) load_texture(&cast->skin[i], NULL, skins[i], false, report);
+        if (!is_bot(i) && !is_officer(i))
+            load_texture(&cast->skin[i],i == PEARL ? &pearl : NULL,skins[i],false,report);
+    if (pearl.data && pearl.width == 256 && pearl.height == 256) {
+        // The mesh reverses the P. Reflect just the initial, narrowing the
+        // last four rows to stay inside the curved edge of the waistband.
+        for (int y = 220; y < 244; ++y) {
+            Color *row = (Color *)pearl.data + y*pearl.width;
+            for (int x = y < 240 ? 54 : 58; x < 62; ++x) {
+                Color swap = row[x];
+                row[x] = row[123-x];
+                row[123-x] = swap;
+            }
+        }
+        upload(&cast->pearl_reverse,&pearl,false,skins[PEARL],report);
+    } else if (pearl.data) ++report->failed;
+    UnloadImage(pearl);
     load_bot_skins(cast,report);
     load_officers(cast,report);
     load_texture(&cast->gary_skin,NULL,"characters/gary/obb/parts/Gary_Body.png",false,report);
@@ -526,6 +570,10 @@ static void load_cast(Art *art, LoadReport *report)
     load_texture(&cast->gloves,NULL,"characters/sandy/props/Sandy_Prop.png",false,report);
     load_texture(&cast->wand,NULL,"characters/spongebob/obb/props/Spongebob_T3.png",false,report);
     load_texture(&cast->money,NULL,"characters/mr-krabs/obb/props/MrKrabs_Prop.png",false,report);
+    load_texture(&cast->camera,NULL,"desktop/sightseeing-camera.png",false,report);
+    load_texture(&cast->bun,NULL,"desktop/fresh-bun.png",false,report);
+    load_texture(&cast->presents[0],NULL,"desktop/held-bouquet.png",false,report);
+    load_texture(&cast->presents[1],NULL,"desktop/held-perfume.png",false,report);
     load_texture(&cast->headguard,NULL,"desktop/karate-headguard.png",false,report);
     load_texture(&cast->clarinet,NULL,"characters/squidward/obb/props/Squidward_T.png",false,report);
     const char *prop = "characters/plankton/obb/props/Plankton_props.png";
@@ -627,6 +675,7 @@ bool art_load(Art *art)
     load_texture(&art->lifted_rock,&art->lifted_rock_mask,"desktop/patrick-rock-lift.png",false,&report);
     load_texture(&art->rock_sand,NULL,"desktop/patrick-rock-sand.png",false,&report);
     load_texture(&art->builder,NULL,"desktop/patrick-builder.png",false,&report);
+    load_texture(&art->barbell,NULL,"desktop/contest-barbell.png",false,&report);
     load_texture(&art->bathers[0],NULL,"characters/sophie/portraits/Portrait_Sophie.png",false,&report);
     load_texture(&art->bathers[1],NULL,"characters/tyler/portraits/Portrait_Tyler.png",false,&report);
     load_texture(&art->bathers[2],NULL,"characters/martha/portraits/Portrait_Martha.png",false,&report);
@@ -724,6 +773,7 @@ void art_unload(Art *art)
     free_texture(&art->corner);
     free_texture(&art->spill);
     free_texture(&art->lifted_rock);
+    free_texture(&art->barbell);
     free_texture(&art->lifted_rear);
     if (art->lifted_rear_mask.data) UnloadImage(art->lifted_rear_mask);
     art->lifted_rear_mask = (Image){0};

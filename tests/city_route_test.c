@@ -1,0 +1,358 @@
+#include "core/city_route.h"
+#include "core/streets.h"
+
+#include <limits.h>
+#include <stdio.h>
+#include <stdlib.h>
+
+#define CHECK(expr) do { if (!(expr)) { \
+    fprintf(stderr,"%s:%d: %s\n",__FILE__,__LINE__,#expr); exit(EXIT_FAILURE); \
+} } while (0)
+
+static bool same(Cell a, Cell b)
+{
+    return a.x == b.x && a.y == b.y;
+}
+
+static Cell check_path(const City *city, Cell start, const CityRoute *path)
+{
+    CHECK(path->status == CITY_ROUTE_ENTRANCE || path->status == CITY_ROUTE_TRANSFER);
+    CHECK((path->count != 0) == (path->hops != NULL));
+    Cell c = start;
+    for (size_t i = 0; i < path->count; ++i) {
+        Cell n = path->hops[i];
+        CHECK(llabs((int64_t)n.x-c.x) + llabs((int64_t)n.y-c.y) == 1);
+        CHECK(city_owned(city,n) && !city_at(city,n) && !city_obstacle(city,n));
+        c = n;
+    }
+    return c;
+}
+
+static void check_empty(const City *city, Cell start, CityId id, CityRouteStatus status)
+{
+    CityRoute route = city_route(city,start,id);
+    CHECK(route.status == status && !route.count && !route.hops);
+    city_route_free(&route);
+}
+
+// Compare all legal starts, including ties on the way to a street and
+// transfers from a street end that already holds the walker.
+static void compare(const FirstDay *d, const Town *town, int index)
+{
+    City *city = city_import(d,11);
+    Object house = town->objects[index];
+    CityId id = city_at(city,(Cell){house.x,house.y});
+    CHECK(city && id);
+    for (int y = 0; y < TOWN_SIZE; ++y) {
+        for (int x = 0; x < TOWN_SIZE; ++x) {
+            Cell start = {x,y}, hops[TOWN_SIZE*TOWN_SIZE];
+            if (!day_owned(d,start) || town_at(town,footprints,start) >= 0) continue;
+            int n = street_route(d,town,start,house,hops);
+            CityRoute route = city_route(city,start,id);
+            CHECK(n >= 0 && route.count == (size_t)n);
+            Cell end = check_path(city,start,&route);
+            for (int i = 0; i < n; ++i) {
+                CHECK(same(route.hops[i],hops[i]));
+                CHECK(!city_paved(city,i ? hops[i-1] : start) || city_paved(city,hops[i]));
+            }
+            bool door = street_at_entrance(end,house,town->flipped[index]);
+            CHECK(route.status == (door ? CITY_ROUTE_ENTRANCE : CITY_ROUTE_TRANSFER));
+            city_route_free(&route);
+        }
+    }
+    city_free(city);
+}
+
+static void legacy(void)
+{
+    FirstDay d;
+    Town town;
+    day_init(&d);
+    CHECK(day_town(&d,&town));
+    compare(&d,&town,0);
+    CHECK(day_build(&d,&town,(Object){PINEAPPLE,11,22}));
+    d.kitchen.coins = 50000;
+    d.harvests = 63;
+    d.kitchen.stock[BURGER] = 1;
+    CHECK(day_build(&d,&town,(Object){DAVE_HOME,21,21}));
+    int home = day_lot_index(&d,DAVE_LOT);
+    for (int facing = 0; facing < 4; ++facing) {
+        CHECK(day_move_facing(&d,&town,home,d.lots[DAVE_LOT],facing));
+        compare(&d,&town,home);
+    }
+    for (int y = 0; y < TOWN_SIZE; ++y)
+        for (int x = 0; x < TOWN_SIZE; ++x)
+            if (town.paths[y][x]) CHECK(day_road(&d,&town,(Cell){x,y},false));
+    compare(&d,&town,home);
+
+    // A loop without an entrance, then the same loop with a distant dead end.
+    for (int x = 17; x <= 24; ++x) {
+        CHECK(day_road(&d,&town,(Cell){x,18},true));
+        CHECK(day_road(&d,&town,(Cell){x,24},true));
+    }
+    for (int y = 19; y < 24; ++y) {
+        CHECK(day_road(&d,&town,(Cell){17,y},true));
+        CHECK(day_road(&d,&town,(Cell){24,y},true));
+    }
+    compare(&d,&town,home);
+    CHECK(day_road(&d,&town,(Cell){16,20},true));
+    compare(&d,&town,home);
+
+    // The school's occupied course extends beyond its catalog footprint.
+    CHECK(day_deliver(&d,DAVE,0,NULL));
+    CHECK(day_build(&d,&town,(Object){BAKERY,20,9}));
+    d.kitchen.xp = 1000;
+    d.sectors = 0xffff;
+    CHECK(day_build(&d,&town,(Object){BOATING_SCHOOL,0,0}));
+    City *city = city_import(&d,11);
+    CityId school = city_at(city,(Cell){0,0});
+    CHECK(school && city_at(city,(Cell){5,5}) == school);
+    check_empty(city,(Cell){6,5},school,CITY_ROUTE_ENTRANCE);
+    check_empty(city,(Cell){5,5},school,CITY_ROUTE_INVALID);
+    city_free(city);
+}
+
+static City *new_city(uint64_t seed)
+{
+    FirstDay d;
+    day_init(&d);
+    d.kitchen.coins = 10000000;
+    City *city = city_import(&d,seed);
+    CHECK(city);
+    return city;
+}
+
+static void purchase(City *city, int px, int py)
+{
+    CityQuote quote;
+    CHECK(city_quote(city,(Cell){px,py},&quote) && city_purchase(city,quote));
+}
+
+static void buy(City *city, int px, int py, const Cell *keep)
+{
+    purchase(city,px,py);
+    for (int y = 0; y < DAY_EDGE; ++y)
+        for (int x = 0; x < DAY_EDGE; ++x) {
+            Cell c = {px*DAY_EDGE+x,py*DAY_EDGE+y};
+            if (!keep || !same(*keep,c)) CHECK(city_clear(city,c,0));
+        }
+}
+
+static CityId place(City *city, int kind, int x, int y, int facing)
+{
+    CityId id = city_add(city,(CityRecord){.type=CITY_BUILDING,
+        .building={.object={kind,x,y},.placement=CITY_PLACED,.facing=facing}});
+    CHECK(id);
+    return id;
+}
+
+static void check_walk(const City *city, Cell start, CityId id, CityRouteStatus status,
+                       size_t count, Cell finish)
+{
+    CityRoute route = city_route(city,start,id);
+    CHECK(route.status == status && route.count == count);
+    CHECK(same(check_path(city,start,&route),finish));
+    city_route_free(&route);
+}
+
+static void nearby_shop(void)
+{
+    // On the untouched seed-42 terrain, the old street search walked 23–25
+    // hops east to (10,19) for a transfer instead of one hop west to the door.
+    City *city = new_city(42);
+    purchase(city,0,1);
+    purchase(city,-1,1);
+    CityId shop = place(city,KRUSTY_KRAB,-9,9,0);
+    for (int y = 9; y <= 11; ++y)
+        check_walk(city,(Cell){-5,y},shop,CITY_ROUTE_ENTRANCE,1,(Cell){-6,y});
+
+    // An isolated tile must neither capture a passerby nor keep a walker
+    // replanning at the same dead end. Connecting it makes the road useful.
+    Cell start = {-5,11}, stub = {-5,12};
+    CHECK(city_pave(city,stub,true));
+    check_walk(city,start,shop,CITY_ROUTE_ENTRANCE,1,(Cell){-6,11});
+    check_walk(city,stub,shop,CITY_ROUTE_ENTRANCE,1,(Cell){-6,12});
+    CHECK(city_pave(city,(Cell){-6,12},true));
+    check_walk(city,start,shop,CITY_ROUTE_ENTRANCE,2,(Cell){-6,12});
+    CHECK(city_pave(city,(Cell){-6,12},false));
+    check_walk(city,start,shop,CITY_ROUTE_ENTRANCE,1,(Cell){-6,11});
+
+    // A signed start also changes how we approach a classic home.
+    CityId cone = city_at(city,(Cell){14,10});
+    CityRoute inward = city_route(city,(Cell){-1,13},cone);
+    CHECK(inward.status == CITY_ROUTE_ENTRANCE);
+    Cell end = check_path(city,(Cell){-1,13},&inward);
+    CHECK(street_at_entrance(end,(Object){CONE_HOME,14,10},0));
+    city_route_free(&inward);
+
+    // A dynamic destination keeps the same policy inside the original grid.
+    CHECK(city_move(city,shop,(Cell){1,10},0));
+    check_walk(city,(Cell){5,11},shop,CITY_ROUTE_ENTRANCE,1,(Cell){4,11});
+    city_free(city);
+}
+
+static void detour_and_transfer(void)
+{
+    City *city = new_city(11);
+    buy(city,0,1,NULL);
+    for (int py = 1; py >= -5; --py) buy(city,-1,py,NULL);
+    CityId shop = place(city,KRUSTY_KRAB,-9,9,0);
+    // The U reaches the shop's north edge after more than 100 paved hops.
+    // The east edge across one sand cell remains the better entrance.
+    for (int y = -45; y <= 9; ++y) CHECK(city_pave(city,(Cell){-5,y},true));
+    for (int y = -45; y <= 8; ++y) CHECK(city_pave(city,(Cell){-8,y},true));
+    CHECK(city_pave(city,(Cell){-7,-45},true) && city_pave(city,(Cell){-6,-45},true));
+    check_walk(city,(Cell){-5,9},shop,CITY_ROUTE_ENTRANCE,1,(Cell){-6,9});
+    city_free(city);
+
+    // No west or north parcel. Seal the two remaining sides, so a transfer
+    // is genuinely needed. Opening one gap permits walking from the endpoint.
+    city = new_city(11);
+    buy(city,0,1,NULL);
+    buy(city,-1,1,NULL);
+    shop = place(city,KRUSTY_KRAB,-9,9,0);
+    for (int y = 9; y <= 13; ++y) place(city,BENCH,-6,y,0);
+    for (int x = -9; x <= -7; ++x) place(city,BENCH,x,14,0);
+    for (int x = -5; x <= -1; ++x) CHECK(city_pave(city,(Cell){x,11},true));
+    Cell end = {-5,11}, gap = {-6,11};
+    check_walk(city,(Cell){-1,11},shop,CITY_ROUTE_TRANSFER,4,end);
+    check_empty(city,end,shop,CITY_ROUTE_TRANSFER);
+    CHECK(city_remove(city,city_at(city,gap)));
+    check_walk(city,end,shop,CITY_ROUTE_ENTRANCE,1,gap);
+    city_free(city);
+}
+
+static void obstacles(void)
+{
+    City *city = new_city(11);
+    Cell start = {-5,-4}, rock = {-5,-3}; // Version 1, seed 11.
+    buy(city,0,1,NULL);
+    buy(city,0,0,NULL);
+    buy(city,-1,0,NULL);
+    buy(city,-1,-1,&rock);
+    buy(city,0,-1,NULL);
+    CHECK(city_obstacle(city,rock));
+    CityId home = place(city,CONE_HOME,-5,-2,0);
+    place(city,BENCH,-5,-5,0);
+    for (int y = -4; y <= -3; ++y) {
+        place(city,BENCH,-6,y,0);
+        place(city,BENCH,-4,y,0);
+    }
+    check_empty(city,rock,home,CITY_ROUTE_INVALID);
+    check_empty(city,start,home,CITY_ROUTE_BLOCKED);
+    CHECK(city_clear(city,rock,0));
+    CityRoute path = city_route(city,start,home);
+    CHECK(path.status == CITY_ROUTE_ENTRANCE && path.count == 1);
+    CHECK(same(check_path(city,start,&path),rock));
+    city_route_free(&path);
+    check_empty(city,rock,home,CITY_ROUTE_ENTRANCE);
+
+    CityId stored = city_add(city,(CityRecord){.type=CITY_BUILDING,
+        .building={.object.kind=BENCH,.placement=CITY_STORED}});
+    CityId neighbor = city_add(city,(CityRecord){.type=CITY_NEIGHBOR,.neighbor={home,BURGER,0,0}});
+    CHECK(stored && neighbor);
+    check_empty(NULL,start,home,CITY_ROUTE_INVALID);
+    check_empty(city,start,0,CITY_ROUTE_INVALID);
+    check_empty(city,start,UINT64_MAX,CITY_ROUTE_INVALID);
+    check_empty(city,start,stored,CITY_ROUTE_INVALID);
+    check_empty(city,start,neighbor,CITY_ROUTE_INVALID);
+    check_empty(city,(Cell){-5,-5},home,CITY_ROUTE_INVALID);
+    check_empty(city,(Cell){-10,-1},home,CITY_ROUTE_INVALID);
+    check_empty(city,(Cell){INT_MIN,INT_MAX},home,CITY_ROUTE_INVALID);
+    check_empty(city,(Cell){INT_MAX,INT_MIN},home,CITY_ROUTE_INVALID);
+
+    // A rotated 5x3 restaurant straddles both axes. Unpaving the rear
+    // entrance leaves it accessible. Blocking the entire edge forces transfer.
+    CityId grill = place(city,KRUSTY_KRAB,-2,-2,3);
+    start = (Cell){3,-2};
+    Cell door = {2,-3};
+    CHECK(city_pave(city,start,true) && city_pave(city,(Cell){3,-3},true));
+    CHECK(city_pave(city,door,true));
+    path = city_route(city,start,grill);
+    CHECK(path.status == CITY_ROUTE_ENTRANCE && path.count == 2);
+    CHECK(same(check_path(city,start,&path),door));
+    city_route_free(&path);
+    CHECK(city_pave(city,door,false));
+    check_walk(city,start,grill,CITY_ROUTE_ENTRANCE,2,door);
+    for (int x = -2; x <= 2; ++x) place(city,BENCH,x,-3,0);
+    check_empty(city,start,grill,CITY_ROUTE_TRANSFER);
+    CHECK(city_move(city,grill,(Cell){-2,-2},1));
+    check_empty(city,start,grill,CITY_ROUTE_ENTRANCE);
+    CHECK(city_remove(city,grill));
+    check_empty(city,start,grill,CITY_ROUTE_INVALID);
+    city_free(city);
+}
+
+static void long_route(void)
+{
+    City *city = new_city(11);
+    enum { ARM = 80, BEND = (1-ARM)*DAY_EDGE+4 };
+    for (int n = 0; n < ARM; ++n) buy(city,-n,1,NULL);
+    for (int n = 0; n < ARM; ++n) buy(city,1-ARM,-n,NULL);
+    CHECK(city_purchases(city) == 2*ARM && !city_owned(city,(Cell){0,0}));
+
+    // Seal the original streets off from the L. Place more than the old
+    // object ceiling before the destination, leaving both long legs open.
+    for (int y = 9; y <= 17; ++y) place(city,BENCH,8,y,0);
+    for (int i = 1; i <= 520; ++i) place(city,BENCH,-i,16,0);
+    CityId home = place(city,CONE_HOME,BEND,BEND,0);
+    Cell start = {7,13};
+    CityRoute sand = city_route(city,start,home);
+    CHECK(sand.status == CITY_ROUTE_ENTRANCE && sand.count > TOWN_SIZE*TOWN_SIZE);
+    Cell end = check_path(city,start,&sand);
+    CHECK(same(end,(Cell){BEND+1,BEND+2}) || same(end,(Cell){BEND+2,BEND+1}));
+    CHECK(sand.count == (size_t)(start.x+start.y-2*BEND-3));
+    city_route_free(&sand);
+
+    for (int x = start.x; x >= BEND; --x) CHECK(city_pave(city,(Cell){x,start.y},true));
+    for (int y = start.y-1; y >= BEND+2; --y) CHECK(city_pave(city,(Cell){BEND,y},true));
+    CityRoute direct = city_route(city,start,home);
+    CHECK(direct.status == CITY_ROUTE_ENTRANCE && direct.count == (size_t)(start.x+start.y-2*BEND-2));
+    CHECK(same(check_path(city,start,&direct),(Cell){BEND,BEND+2}));
+
+    CHECK(city_pave(city,(Cell){0,13},false));
+    CityRoute broken = city_route(city,start,home);
+    CHECK(broken.status == CITY_ROUTE_ENTRANCE && broken.count == direct.count);
+    CHECK(same(check_path(city,start,&broken),(Cell){BEND,BEND+2}));
+    CHECK(same(broken.hops[6],(Cell){0,13}) && !city_paved(city,broken.hops[6]));
+    city_route_free(&broken);
+    // Two equal detours across zero. Replanning must choose the same hops.
+    for (int x = -1; x <= 1; ++x) {
+        CHECK(city_pave(city,(Cell){x,12},true));
+        CHECK(city_pave(city,(Cell){x,14},true));
+    }
+    CityRoute a = city_route(city,start,home), b = city_route(city,start,home);
+    CHECK(a.status == CITY_ROUTE_ENTRANCE && a.count == direct.count+2);
+    CHECK(same(check_path(city,start,&a),(Cell){BEND,BEND+2}));
+    CHECK(a.status == b.status && a.count == b.count && a.hops != b.hops);
+    for (size_t i = 0; i < a.count; ++i) {
+        CHECK(same(a.hops[i],b.hops[i]));
+        CHECK(city_paved(city,a.hops[i]));
+    }
+    city_route_free(&a);
+    city_route_free(&b);
+
+    CHECK(city_remove(city,city_at(city,(Cell){-1,16})));
+    CHECK(city_move(city,home,(Cell){BEND+1,0},0));
+    CityRoute moved = city_route(city,start,home);
+    CHECK(moved.status == CITY_ROUTE_ENTRANCE && moved.count < direct.count);
+    CHECK(same(check_path(city,start,&moved),(Cell){BEND,1}));
+    city_free(city);
+    CHECK(same(direct.hops[6],(Cell){0,13}));
+    CHECK(same(moved.hops[moved.count-1],(Cell){BEND,1}));
+    city_route_free(&direct);
+    city_route_free(&moved);
+    CHECK(!moved.hops && !moved.count);
+    city_route_free(&moved);
+    city_route_free(NULL);
+}
+
+int main(void)
+{
+    legacy();
+    nearby_shop();
+    detour_and_transfer();
+    obstacles();
+    long_route();
+    return 0;
+}

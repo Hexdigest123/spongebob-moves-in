@@ -23,6 +23,7 @@ static const Label labels[] = {
     {BAKERY, 152, 375, 289, 29, -.224f, -.004f},
     {CHUM_BUCKET, 110, 262, 344, 47, -.25f, -.0025f},
     {FLOWER_SHOP, 187, 306, 103, 37, -.5f, 0},
+    {PERFUME_SHOP, 164, 215, 352, 16, -.34f, 0},
     {JUICE_BAR, 217, 302, 51, 19, -.242f, .011f},
     {JUICE_BAR, 227, 281, 126, 18, -.5f, .009f},
     {KELPSHAKE, 88, 311, 410, 36, 0, 0},
@@ -86,6 +87,11 @@ static void swap_boards(Image flipped, Image source)
 static Color lettering(int kind, Color old, Color ink)
 {
     switch (kind) {
+    case PERFUME_SHOP:
+        // Only reverse the dark pink ink inside the slanted gold pendant.
+        if (ink.b < 50 || ink.g > 100)
+            return old.b >= 50 && old.g <= 100 ? (Color){255,221,68,255} : old;
+        break;
     case WANTED_POSTER:
         // The curled corner and thumbtack graze the lettering.
         if (ink.r <= ink.g + 10)

@@ -12,7 +12,7 @@ static bool willing(const Game *g, int who)
     if (!resident_available(g,who) || w->phase != STROLL || w->offsite || w->at_work ||
         w->lifting || w->lagoon_guest || w->approach || w->teleport || w->build_site ||
         g->lagoon_walker == who+1 || (!aboard && d->visits[who]) || day_trip(d,who) >= 0 ||
-        day_working(d,who) || d->work[who].phase != WORK_IDLE || (!aboard && enjoying_meal(g,who)) ||
+        day_working(d,who) || d->work[who].phase != WORK_IDLE || (!aboard && reacting(g,who)) ||
         (!aboard && (g->focus_left > 0 || g->activity_open) && g->focus_who == who)) return false;
 
     // Unclaimed shared jobs can outlive their timers and the trip home.
@@ -80,19 +80,13 @@ void bubble_invite(Game *g)
 {
     g->encounters.rider = 0;
     if (g->mode != STORY || !willing(g,SPONGEBOB)) return;
-    float best = INFINITY, z = zoom_scale(g->camera.zoom);
+    int rider = -1;
+    float best = INFINITY;
     for (int i = 0; i < RESIDENT_COUNT; ++i) {
         if (i == SPONGEBOB || !willing(g,i)) continue;
         Vector2 delta = separation(g,i);
         if (!within_reach(delta) || !landing(g,i)) continue;
 
-        // Leave the tray, top bar and the rider's moving wish clear. Test
-        // framing only at invitation time: panning mustn't drop the rider.
-        Rectangle b = resident_box(g,i);
-        float x = b.x+b.width*.5f;
-        float room = b.y-80-(day_hungry(&g->day,i) ? 65 : 28*z);
-        if (x < 155+96*z || x > VIEW_W-85-96*z || room < 35*z ||
-            b.y+b.height > VIEW_H-90) continue;
         float score = fabsf(fabsf(delta.x)-120)+1.4f*fabsf(delta.y);
         // A rider on the far side of a house can rise above its roof.
         // Prefer an open view, but don't lose the event to a tall facade.
@@ -100,10 +94,17 @@ void bubble_invite(Game *g)
         if (walk_obscured(&g->town,project(p.x,p.y))) score += 240;
         if (score < best) {
             best = score;
-            g->encounters.rider = i+1;
-            g->encounters.lift_scale = fminf(1,room/(92*z));
+            rider = i;
         }
     }
+    if (rider < 0) return;
+    // Fit the animation to the headroom at launch. A crowded HUD can
+    // shorten the rise, but it can't change who rides or pause a new walker.
+    float z = zoom_scale(g->camera.zoom);
+    Rectangle b = resident_box(g,rider);
+    float room = b.y-view_bounds().y-80-(day_hungry(&g->day,rider) ? 65 : 28*z);
+    g->encounters.lift_scale = fminf(1,fmaxf(35*z,room)/(92*z));
+    g->encounters.rider = rider+1;
 }
 
 bool bubble_rider(const Game *g, int who)

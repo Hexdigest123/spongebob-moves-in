@@ -106,10 +106,10 @@ static void work(FirstDay d)
     for (int i = BOT_RED; i <= BOT_BLUE; ++i) {
         CHECK(!strcmp(work_name(i),names[i-BOT_RED]));
         CHECK(day_work_start(&d,i) && d.work[i].phase == WORK_OUTSIDE);
-        CHECK(d.work[i].ticks == 14400*SIM_HZ && !day_away(&d,i));
+        CHECK(d.work[i].ticks == 3600*SIM_HZ && !day_away(&d,i));
     }
     CHECK(day_valid(&d));
-    day_advance(&d,720*SIM_HZ-1,true);
+    day_advance(&d,180*SIM_HZ-1,true);
     CHECK(d.work[BOT_RED].ticks == 20 && !day_work_claim(&d,BOT_RED,NULL));
     CHECK(day_advance(&d,1,true));
     int coins = d.kitchen.coins, xp = d.kitchen.xp;

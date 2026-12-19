@@ -1,4 +1,5 @@
 #include "editor.h"
+#include "clear_brush.h"
 #include "ui/widgets.h"
 #include <math.h>
 #include <string.h>
@@ -7,12 +8,14 @@ static void end_drag(Game *game)
 {
     if (game->mode == STORY && game->painting) story_layout_changed(game,-1);
     game->pressed = game->panning = game->painting = false;
+    game->stroke_cell = false;
     game->drag_food = -1;
     game->last_cell = (Cell){-1, -1};
 }
 
 void editor_cancel_pointer(Game *game)
 {
+    if (game->tool == CLEAR_BRUSH && game->panel == NO_PANEL) brush_begin(game);
     end_drag(game);
     game->over_world = false;
     game->hovered = -1;
@@ -32,8 +35,22 @@ static ActionType shortcut(const Game *game)
 {
     if (IsKeyPressed(KEY_ESCAPE)) return ACT_CLOSE;
     if (game->panel != NAME_PANEL && IsKeyPressed(KEY_M)) return ACT_MUTE;
+    if (game->mode == STORY && (game->tool == BROWSE || game->tool == ROADS || game->tool == CLEAR_BRUSH) &&
+        (game->panel == NO_PANEL || (game->panel == LAND_PANEL && game->city) ||
+         (game->panel == BRUSH_PANEL && game->tool == CLEAR_BRUSH))) {
+        if (IsKeyPressed(KEY_L)) return ACT_LAND;
+        if (IsKeyPressed(KEY_R)) return ACT_ROADS;
+        if (IsKeyPressed(KEY_C)) return ACT_BRUSH;
+    }
+    if (game->panel == LAND_PANEL && game->city) {
+        if (IsKeyPressed(KEY_HOME)) return ACT_HOME;
+        if (game->land_selected && (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER)))
+            return game->land_quote.cost ? ACT_EXPAND : ACT_VISIT;
+    }
     if (game->panel == TALK_PANEL)
         return IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER) ? ACT_TALK_NEXT : ACT_NONE;
+    if (game->panel == ALLOWANCE_PANEL && (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER)))
+        return ACT_ALLOWANCE_LINE;
     if (game->panel == NAME_PANEL && (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER)))
         return ACT_CREATE;
     if (game->mode == STORY && IsKeyPressed(KEY_V)) {
@@ -45,7 +62,10 @@ static ActionType shortcut(const Game *game)
                                 game->panel == FISH_PANEL || game->panel == DESTINATION_PANEL ||
                                 game->panel == WORK_PANEL || game->panel == LAB_PANEL || game->panel == SCHOOL_PANEL ||
                                  game->panel == WORKSHOP_PANEL || game->panel == POLICE_PANEL ||
-                                 game->panel == LEASH_PANEL) &&
+                                 game->panel == LEASH_PANEL || game->panel == OUTING_PANEL ||
+                                 game->panel == MUSEUM_PANEL || game->panel == COOKOFF_PANEL ||
+                                 game->panel == ALLOWANCE_PANEL || game->panel == CINEMA_PANEL || game->panel == JAIL_PANEL ||
+                                 game->panel == FINDS_PANEL) &&
         IsKeyPressed(KEY_SPACE)) return ACT_SPEED;
     ActionType turn = turn_key(game);
     if (game->panel == DESTINATION_PANEL) {
@@ -61,20 +81,21 @@ static ActionType shortcut(const Game *game)
         if (IsKeyPressed(KEY_Q)) return ACT_CLOSE;
         if (IsKeyPressed(KEY_B)) return ACT_BUILD;
     }
+    if (game->panel == FINDS_PANEL && IsKeyPressed(KEY_T)) return ACT_CLOSE;
     if (game->mode == STORY && game->panel == BUILD_PANEL && IsKeyPressed(KEY_R)) return ACT_ROADS;
     if (game->panel == DECOR_PANEL) return turn;
     if (game->panel != NO_PANEL) return ACT_NONE;
     if (turn != ACT_NONE && ((game->tool == PLACE && catalog_flippable(game->preview.kind)) ||
         (game->mode == SANDBOX && game->tool == BROWSE && game->selected >= 0))) return turn;
     if (game->mode == STORY && game->tool == BROWSE) {
+        if (IsKeyPressed(KEY_T)) return ACT_FINDS;
         if (IsKeyPressed(KEY_Q)) return ACT_GUIDE;
-        if (IsKeyPressed(KEY_L)) return ACT_LAND;
         if (IsKeyPressed(KEY_E)) return ACT_MOVE;
         if (IsKeyPressed(KEY_I)) return ACT_PANTRY;
         if (IsKeyPressed(KEY_O)) return ACT_RESIDENT;
     }
     if (IsKeyPressed(KEY_B) && (game->mode == SANDBOX || game->tool == BROWSE)) return ACT_BUILD;
-    if (IsKeyPressed(KEY_R)) return ACT_ROADS;
+    if (game->mode == SANDBOX && IsKeyPressed(KEY_R)) return ACT_ROADS;
     if (IsKeyPressed(KEY_G)) return ACT_GRID;
     if (IsKeyPressed(KEY_HOME)) return ACT_HOME;
     if ((IsKeyDown(KEY_LEFT_CONTROL) || IsKeyDown(KEY_RIGHT_CONTROL)) &&
@@ -100,8 +121,13 @@ static void camera_controls(Game *game, float dt)
         if (x || y || steps) destination_camera(game,delta,steps,anchor);
         return;
     }
-    if (x || y) camera_pan(&game->camera,delta);
-    if (steps) camera_zoom(&game->camera, steps, anchor);
+    if (game->mode == STORY && game->city) {
+        if (x || y) story_pan(&game->camera,delta);
+        if (steps) story_zoom(&game->camera,steps,anchor);
+    } else {
+        if (x || y) camera_pan(&game->camera,delta);
+        if (steps) camera_zoom(&game->camera, steps, anchor);
+    }
 }
 
 // Include the release frame. A chord cancels capture rather than switching
@@ -117,7 +143,7 @@ static int active_button(void)
     return active;
 }
 
-static bool capture_ui(Game *game, int button, Action hit)
+static bool capture_ui(Game *game, const Art *art, int button, Action hit)
 {
     // Promote only the winning pickup hit, never a bubble under another control.
     if (game->batch_shift && hit.type == ACT_COLLECT) hit.type = ACT_COLLECT_ALL;
@@ -130,7 +156,7 @@ static bool capture_ui(Game *game, int button, Action hit)
         game->panning = game->pressed && button == MOUSE_BUTTON_MIDDLE;
         game->press_at = game->pointer;
         game->pressed_action = hit;
-        if (game->pressed && hit.type == ACT_MEAL) editor_action(game,hit);
+        if (game->pressed && (hit.type == ACT_MEAL || hit.type == ACT_GIFT_DRAG)) editor_action(game,hit);
         // Only a gesture that began on the map has a world drag anchor.
         game->last_pointer = game->over_world ? game->pointer : (Vector2){-1, -1};
     }
@@ -140,7 +166,7 @@ static bool capture_ui(Game *game, int button, Action hit)
     if (IsMouseButtonReleased(button)) {
         // A newly ready job can change the layout while the mouse is down.
         Action start = game->pressed_action;
-        if (start.type == ACT_MEAL) {
+        if (start.type == ACT_MEAL || start.type == ACT_GIFT_DRAG) {
             if (game->drag_food >= 0 && hit.type == ACT_RESIDENT)
                 story_drop(game,hit.value);
             else if (game->drag_food >= 0 && hit.type == ACT_MEAL)
@@ -152,9 +178,11 @@ static bool capture_ui(Game *game, int button, Action hit)
         }
         end_drag(game);
         bool pickup = game->panel == NO_PANEL && (start.type == ACT_MOMENT_CLAIM ||
-                       start.type == ACT_FISH_CLAIM || start.type == ACT_WORK_CLAIM ||
+                        start.type == ACT_FISH_CLAIM || start.type == ACT_WORK_CLAIM ||
+                        start.type == ACT_STASH_CLAIM || start.type == ACT_MUSEUM_CLAIM ||
+                        start.type == ACT_COOKOFF_CLAIM || start.type == ACT_ALLOWANCE_CLAIM ||
                         start.type == ACT_CLASS_CLAIM || start.type == ACT_POLICE_RENT ||
-                        start.type == ACT_LEASH_CLAIM);
+                        start.type == ACT_LEASH_CLAIM || start.type == ACT_OUTING_CLAIM);
         if (pickup && fabsf(game->pointer.x-game->press_at.x) < 6 &&
             fabsf(game->pointer.y-game->press_at.y) < 6) {
             story_deselect(game);
@@ -163,7 +191,18 @@ static bool capture_ui(Game *game, int button, Action hit)
             if (game->mode == STORY && hit.type != ACT_RESIDENT && hit.type != ACT_POPUP &&
                 hit.type != ACT_TRAY_SCROLL)
                 story_deselect(game);
-            editor_action(game, hit);
+            if (hit.type == ACT_BRUSH_APPLY && game->panel == BRUSH_PANEL && game->tool == CLEAR_BRUSH) {
+                int count = game->brush.count;
+                bool ok = brush_confirm(game,art);
+                brush_begin(game);
+                game->panel = NO_PANEL;
+                game->dirty |= ok;
+                game->cue = ok ? CUE_PLANT : CUE_CLOSE;
+                editor_message(game,ok ? TextFormat("Clearing %d. Collect the stars when ready.",count) :
+                                     "Selection changed. Drag again to check the price.");
+            } else if (hit.type == ACT_CAKE_PREVIEW || hit.type == ACT_CAKE_USE)
+                editor_cake(game,art,hit.type);
+            else editor_action(game, hit);
         }
     }
     return true;
@@ -178,6 +217,7 @@ static void drag_view(Game *game)
     game->panning = true;
     Vector2 delta = {point.x - game->last_pointer.x, point.y - game->last_pointer.y};
     if (game->panel == DESTINATION_PANEL) destination_camera(game,delta,0,point);
+    else if (game->mode == STORY && game->city) story_pan(&game->camera,delta);
     else camera_pan(&game->camera,delta);
     game->last_pointer = point;
 }
@@ -186,7 +226,16 @@ static void story_bounds(Game *game)
 {
     // Let the camera follow an irregular coastline without trapping the
     // player behind the old edges or letting them pan far into empty water.
-    Vector2 c = screen_grid(game->camera, (Vector2){VIEW_W/2, VIEW_H/2});
+    Vector2 center = {VIEW_W/2,VIEW_H/2};
+    Vector2 c = screen_grid(game->camera, center);
+    if (game->city) {
+        Cell p = city_nearest_parcel(game->city,screen_cell(game->camera,center));
+        float margin = game->panel == LAND_PANEL ? DAY_EDGE+.5f : .5f;
+        float x = fmaxf(p.x*DAY_EDGE-margin,fminf(p.x*DAY_EDGE+8+margin,c.x));
+        float y = fmaxf(p.y*DAY_EDGE-margin,fminf(p.y*DAY_EDGE+8+margin,c.y));
+        if (x != c.x || y != c.y) game->camera.center = project(x,y);
+        return;
+    }
     Vector2 nearest = c;
     float best = INFINITY;
     for (int i = 0; i < MAP_PARCELS; i++) {
@@ -245,8 +294,11 @@ void editor_update(Game *game, const Art *art, float dt)
         game->batch_shift = IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT);
     Action hit = inside ? menus(game, art, false) : (Action){ACT_BLOCK, 0};
     bool on_resident = hit.type == ACT_RESIDENT && hit.value >= 0;
-    game->over_world = (hit.type == ACT_NONE || on_resident || hit.type == ACT_GARY) && game->panel == NO_PANEL;
+    game->over_world = (hit.type == ACT_NONE || on_resident || hit.type == ACT_GARY ||
+                        hit.type == ACT_CLAIM_FIND) && game->panel == NO_PANEL;
     bool destination = game->panel == DESTINATION_PANEL;
+    bool land = game->panel == LAND_PANEL && game->city;
+    if (land) game->over_world = hit.type == ACT_CITY_PICK;
     if (destination)
         game->over_world = on_resident || hit.type == ACT_DEST_TILE || hit.type == ACT_SITE_SELECT ||
                            hit.type == ACT_SITE_CLAIM || hit.type == ACT_TIKI_MEET ||
@@ -255,10 +307,20 @@ void editor_update(Game *game, const Art *art, float dt)
     game->hovered = -1;
     game->hover_cell = (Cell){-1, -1};
     int button = active_button();
-    if (capture_ui(game, button, hit)) return;
+    if (capture_ui(game, art, button, hit)) return;
 
-    if (!game->pressed && (game->panel == NO_PANEL || destination)) camera_controls(game, dt);
-    if (game->pressed && (game->panning || game->tool != ROADS)) drag_view(game);
+    if (!game->pressed && (game->panel == NO_PANEL || destination || land)) camera_controls(game, dt);
+    if (game->pressed && (game->panning || (game->tool != ROADS && game->tool != CLEAR_BRUSH)))
+        drag_view(game);
+    if (land) {
+        story_bounds(game);
+        if (game->pressed && IsMouseButtonReleased(button)) {
+            bool click = !game->panning && game->over_world && game->pressed_action.type == ACT_CITY_PICK;
+            end_drag(game);
+            if (click) editor_action(game,(Action){ACT_CITY_PICK,0});
+        }
+        return;
+    }
     if (destination) {
         if (game->pressed && IsMouseButtonReleased(button)) {
             // A net or a fast-moving bell may have left the pointer in
@@ -295,7 +357,29 @@ void editor_update(Game *game, const Art *art, float dt)
         if (released) end_drag(game);
         return;
     }
-    if (game->tool == ROADS) {
+    if (hit.type == ACT_CLAIM_FIND || (game->pressed && game->pressed_action.type == ACT_CLAIM_FIND)) {
+        if (click && button == MOUSE_BUTTON_LEFT && hit.type == game->pressed_action.type &&
+            hit.value == game->pressed_action.value)
+            editor_action(game,hit);
+        if (released) end_drag(game);
+        return;
+    }
+    if (game->tool == CLEAR_BRUSH && game->panel == NO_PANEL) {
+        if (game->pressed && !game->panning && button == MOUSE_BUTTON_LEFT) {
+            if (IsMouseButtonPressed(button)) brush_begin(game);
+            if (game->over_world) {
+                Vector2 start = game->stroke_cell ? game->last_pointer : game->pointer;
+                brush_sample(game,art,start,game->pointer);
+                game->last_pointer = game->pointer;
+            }
+            game->stroke_cell = game->over_world;
+            if (released && game->brush.count) {
+                game->panel = BRUSH_PANEL;
+                game->cue = CUE_TAP;
+            } else if (released) editor_message(game,game->brush.full ?
+                "All clearing slots are busy." : "Drag over a plant or rock on your land.");
+        }
+    } else if (game->tool == ROADS) {
         if (game->pressed && !game->panning)
             editor_paint(game, game->erasing || button == MOUSE_BUTTON_RIGHT);
     } else if (game->tool == PLACE) {

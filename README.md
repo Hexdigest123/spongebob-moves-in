@@ -25,3 +25,7 @@ Close the game first. On Windows, run the new installer over the existing instal
 On Linux, replace the AppImage. Saves live in `$XDG_DATA_HOME/bikini-bottom` (normally `~/.local/share/bikini-bottom`).
 
 [Build and release instructions](docs/RELEASE.md)
+
+## Contributor
+
+Want to contribute a custom model or help in another way? Email [pierre@merckel.dev](mailto:pierre@merckel.dev) with a short description of your idea.

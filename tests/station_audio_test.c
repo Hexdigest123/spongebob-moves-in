@@ -1,0 +1,198 @@
+/* Headless station interactions. LoadWave only decodes; never open a device. */
+#include "editor.h"
+#include "core/elapsed.h"
+#include "platform/mixer.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+
+#define CHECK(expr) do { if (!(expr)) { \
+    fprintf(stderr,"%s:%d: %s\n",__FILE__,__LINE__,#expr); exit(EXIT_FAILURE); \
+} } while (0)
+
+static Game game;
+static Art art;
+
+static AudioCue act(ActionType type, int value)
+{
+    game.cue = CUE_NONE;
+    game.speech = SPEECH_NONE;
+    editor_action(&game,(Action){type,value});
+    return game.cue;
+}
+
+static AudioCue select_building(int index)
+{
+    game.cue = CUE_NONE;
+    story_click(&game,index);
+    return game.cue;
+}
+
+static AudioCue button(int x, int y, ActionType type, int value)
+{
+    game.pointer = (Vector2){x,y};
+    Action hit = menus(&game,&art,false);
+    CHECK(hit.type == type && hit.value == value);
+    return act(hit.type,hit.value);
+}
+
+static void town(void)
+{
+    game_init(&game);
+    game.mode = STORY;
+    day_init(&game.day);
+    CHECK(day_town(&game.day,&game.town));
+    story_camera(&game.camera);
+    CHECK(select_building(0) == CUE_NONE && game.panel == NO_PANEL);
+    CHECK(day_build(&game.day,&game.town,(Object){PINEAPPLE,11,22}));
+    story_neighbors(&game);
+    CHECK(select_building(day_lot_index(&game.day,PINEAPPLE_LOT)) == CUE_NONE); // Rent only
+}
+
+static void grill(void)
+{
+    town();
+    FirstDay *d = &game.day;
+    Kitchen *k = &d->kitchen;
+    int first = job_slot(GRILL,0), second = job_slot(GRILL,1);
+    CHECK(act(ACT_FIND,KRUSTY_KRAB) == CUE_TAP && game.find_index == 0);
+    CHECK(act(ACT_RESIDENT,SPONGEBOB) == CUE_TAP && game.speech == SPEECH_SELECT);
+    CHECK(select_building(0) == CUE_KK_SELECT && game.speech == SPEECH_SELECT);
+    CHECK(game.panel == PRODUCTION_PANEL && game.station == GRILL);
+    CHECK(select_building(0) == CUE_NONE);
+    CHECK(act(ACT_UPGRADE_PANEL,GRILL) == CUE_OPEN);
+    CHECK(act(ACT_CLOSE,0) == CUE_CLOSE && game.panel == PRODUCTION_PANEL);
+
+    // Missing ingredients, a stale action and an occupied grill stay quiet.
+    CHECK(button(1060,530,ACT_BLOCK,0) == CUE_NONE);
+    CHECK(act(ACT_START_JOB,BURGER) == CUE_NONE);
+    CHECK(act(ACT_START_JOB,LETTUCE) == CUE_NONE);
+    CHECK(button(1060,345,ACT_START_JOB,PATTY) == CUE_GRILL);
+    CHECK(button(1060,437,ACT_START_JOB,KETCHUP) == CUE_GRILL_PREP);
+    CHECK(k->jobs[first].food == PATTY && k->jobs[second].food == KETCHUP);
+    CHECK(button(1060,345,ACT_BLOCK,0) == CUE_NONE);
+    CHECK(act(ACT_START_ALL,PATTY) == CUE_NONE && act(ACT_COLLECT,second) == CUE_NONE);
+    CHECK(day_production_step(d,4*SIM_HZ,false));
+    CHECK(button(950,200,ACT_COLLECT,second) == CUE_INGREDIENT);
+    CHECK(act(ACT_COLLECT,second) == CUE_NONE && k->jobs[first].ticks > 0);
+
+    // Work on a second station; a pickup on the map follows its own slot.
+    act(ACT_CLOSE,0);
+    CHECK(select_building(2) == CUE_OPEN && game.station == FARM);
+    CHECK(act(ACT_START_ALL,LETTUCE) == CUE_PLANT);
+    CHECK(day_production_step(d,26*SIM_HZ,false));
+    CHECK(act(ACT_COLLECT,first) == CUE_NONE);
+    CHECK(act(ACT_COLLECT_ALL,job_slot(FARM,0)) == CUE_HARVEST);
+    act(ACT_CLOSE,0);
+    game.encounters.cue = CUE_CHASE;
+    CHECK(act(ACT_COLLECT,first) == CUE_COLLECT && game.encounters.cue == CUE_CHASE);
+    CHECK(k->stock[PATTY] == 1 && k->stock[KETCHUP] == 1);
+    CHECK(select_building(0) == CUE_KK_SELECT);
+    CHECK(button(1060,530,ACT_START_JOB,BURGER) == CUE_GRILL);
+    CHECK(day_production_step(d,120*SIM_HZ,false));
+    CHECK(act(ACT_COLLECT,first) == CUE_COLLECT && k->stock[BURGER] == 1);
+}
+
+static void mixed_batches(void)
+{
+    town();
+    FirstDay *d = &game.day;
+    Kitchen *k = &d->kitchen;
+    int first = job_slot(GRILL,0), second = job_slot(GRILL,1);
+    k->stock[TOMATO] = 8;
+    select_building(0);
+    for (int blocked = 0; blocked < 2; ++blocked) {
+        CHECK(act(ACT_START_JOB,PATTY) == CUE_GRILL);
+        CHECK(act(ACT_START_JOB,KETCHUP) == CUE_GRILL_PREP);
+        CHECK(day_production_step(d,30*SIM_HZ,false));
+        if (blocked) k->stock[KETCHUP] = day_stock_limit(d,KETCHUP);
+        CHECK(act(ACT_COLLECT_ALL,second) == (blocked ? CUE_COLLECT : CUE_INGREDIENT));
+        CHECK(k->jobs[first].food == -1 && k->jobs[second].food == (blocked ? KETCHUP : -1));
+    }
+    CHECK(act(ACT_COLLECT,second) == CUE_OPEN && game.panel == FULL_PANEL);
+    CHECK(act(ACT_COLLECT,second) == CUE_NONE);
+    --k->stock[KETCHUP];
+    CHECK(act(ACT_COLLECT,second) == CUE_INGREDIENT);
+    // VeggieItemStarted has no staged voice. Use the existing grill fallback.
+    CHECK(act(ACT_START_JOB,SALAD) == CUE_GRILL && game.speech == SPEECH_NONE);
+}
+
+static void simultaneous_opening(void)
+{
+    town();
+    FirstDay *d = &game.day;
+    d->harvests = 63;
+    d->kitchen.coins = 500;
+    d->kitchen.stock[BURGER] = 1;
+    CHECK(day_build(d,&game.town,(Object){DAVE_HOME,20,21}) && day_deliver(d,DAVE,0,NULL));
+    CHECK(day_begin_build(d,&game.town,(Object){BAKERY,20,9},0));
+    select_building(0);
+    CHECK(act(ACT_START_ALL,PATTY) == CUE_GRILL && available_slot(&game) == -1);
+    story_build_step(&game,build_ticks(BAKERY_LOT));
+    CHECK(day_built(d,BAKERY_LOT) && game.cue == CUE_GRILL);
+    act(ACT_TALK_SKIP,0);
+    act(ACT_CLOSE,0);
+    CHECK(select_building(day_lot_index(d,BAKERY_LOT)) == CUE_OPEN);
+    CHECK(act(ACT_START_JOB,BUN) == CUE_PREP);
+    act(ACT_CLOSE,0);
+
+    d->kitchen.coins = 5000;
+    CHECK(day_expand(d,1) && day_start_clearing(d,(Cell){26,9},0,CLAM,NULL));
+    CHECK(day_build(d,&game.town,(Object){MOAI,10,1}));
+    CHECK(day_build(d,&game.town,(Object){ROCK_HOME,15,1}));
+    CHECK(day_build(d,&game.town,(Object){NET_STORE,12,5}));
+    CHECK(select_building(day_lot_index(d,PINEAPPLE_LOT)) == CUE_HOME_SELECT);
+    CHECK(game.station == HOME_KITCHEN && day_valid(d));
+}
+
+static void mix(void)
+{
+    Wave theme = LoadWave("assets/moves-in/audio/effects/PirateTheme.wav");
+    CHECK(IsWaveValid(theme) && theme.channels == 2 && theme.sampleRate == 44100 && theme.frameCount == 106264);
+    UnloadWave(theme);
+    Wave laugh = LoadWave("assets/moves-in/characters/mr-krabs/voice/en/Krabs_Laugh.wav");
+    CHECK(IsWaveValid(laugh) && laugh.channels == 2 && laugh.frameCount == 48384);
+    UnloadWave(laugh);
+    Wave hey = LoadWave("assets/moves-in/characters/pearl/voice/en/PK_43_EN.wav");
+    CHECK(IsWaveValid(hey) && hey.channels == 1 && hey.frameCount == 36326);
+    UnloadWave(hey);
+
+    const struct { AudioCue event, sound, fallback; } routes[] = {
+        {CUE_KK_SELECT,CUE_KK_SELECT,CUE_OPEN}, {CUE_HOME_SELECT,CUE_MEOW,CUE_OPEN},
+        {CUE_KRABS_LAUGH,CUE_KRABS_LAUGH,CUE_TAP},
+        {CUE_PEARL_HEY,CUE_PEARL_HEY,CUE_TAP},
+        {CUE_GRILL_PREP,CUE_PLANT,CUE_GRILL}, {CUE_PREP,CUE_PLANT,CUE_BAKE},
+        {CUE_INGREDIENT,CUE_HARVEST,CUE_COLLECT},
+    };
+    for (size_t i = 0; i < sizeof routes / sizeof *routes; ++i) {
+        CHECK(mixer_action_sound(routes[i].event,true) == routes[i].sound);
+        CHECK(mixer_action_sound(routes[i].event,false) == routes[i].fallback);
+    }
+    AudioSettings *s = &game.sound;
+    s->level[MIX_EFFECTS] = 50;
+    const AudioCue sounds[] = {CUE_KK_SELECT,CUE_MEOW,CUE_GRILL,CUE_PLANT,CUE_HARVEST,CUE_COLLECT,CUE_READY};
+    for (size_t i = 0; i < sizeof sounds / sizeof *sounds; ++i) {
+        CHECK(mixer_effect_level(s,sounds[i],false) == .5f);
+        float quiet = mixer_effect_level(s,sounds[i],true);
+        CHECK(quiet > 0 && quiet < .25f);
+    }
+    CHECK(mixer_effect_level(s,CUE_CHASE,true) == .5f);
+    CHECK(mixer_effect_level(s,CUE_CAKE_BOOM,true) == .15f);
+    CHECK(mixer_effect_level(s,CUE_CAKE_BOOM,false) == .5f);
+    CHECK(mixer_effect_level(s,CUE_POP,true) == .5f);
+    act(ACT_MUTE,0);
+    CHECK(s->muted && mixer_effect_level(s,CUE_KK_SELECT,false) == 0);
+    CHECK(!mixer_effect_level(s,CUE_CAKE_BOOM,false));
+    act(ACT_MUTE,0);
+    s->level[MIX_EFFECTS] = 0;
+    CHECK(!s->muted && mixer_effect_level(s,CUE_GRILL,false) == 0);
+}
+
+int main(void)
+{
+    grill();
+    mixed_batches();
+    simultaneous_opening();
+    mix();
+    return 0;
+}

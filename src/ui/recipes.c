@@ -6,10 +6,11 @@
 static const Kind buildings[STATION_COUNT] = {
     [FARM] = SEED_SHOP, [GRILL] = KRUSTY_KRAB, [OVEN] = BAKERY,
     [HOME_KITCHEN] = PINEAPPLE, [FRUIT] = MARKET, [JUICER] = JUICE_BAR,
-    [CHUM_MILL] = CHUMINATOR, [CHUM_GRILL] = CHUM_BUCKET, [SHAKE_BAR] = KELPSHAKE
+    [CHUM_MILL] = CHUMINATOR, [CHUM_GRILL] = CHUM_BUCKET, [SHAKE_BAR] = KELPSHAKE,
+    [FREEZER] = ICE_CREAM, [POTS] = FLOWER_POT, [FLORIST] = FLOWER_SHOP, [PERFUMERY] = PERFUME_SHOP
 };
 
-static Kind source_kind(int food)
+Kind recipe_source(int food)
 {
     if (food == LEMON) return LEMON_TREE;
     if (food == FOOD_LIME) return LIME_TREE;
@@ -56,6 +57,21 @@ static const char *hint(const FirstDay *d, int food, bool built, int slot, bool 
         case ORANGE_NUT: return "Reach level 8, open the Juice Bar and plant an Orange Tree.";
         case CITRUS_SLURVEY: return "Open the Juice Bar and plant both Lemon and Lime Trees.";
         case FOOD_KELP: return "Open the Net Store, then plant kelp in a garden plot.";
+        case SEA_SALT: return "Reach level 23 and open the Ice Cream Shop in Places.";
+        case BANANA: return "Reach level 8 and open Barg'N-Mart to buy bananas.";
+        case SPONGE_CAKE: return "Reach level 8 and open the Bakery.";
+        case POTATO: return "Reach level 9 and open the Net Store to grow potatoes.";
+        case SEA_FLOWER: return flower_learned(d) ? "Recipe earned! Open the Flower Shop at level 27." :
+                                                   "Reach level 13 to learn the Flower recipe.";
+        case CUP_CORAL: case BOUQUET: return "Level 27: open the Flower Shop in Build > Gifts.";
+        case CAPSIZE: return "Level 30: a Flower Pot and Judy or Mrs. Puff unlock the Perfume Shop.";
+        case KELP_FRIES: case BANANA_BREAD:
+            if (!day_recipe(d,CROUTONS)) return "Serve Mr. Krabs plain Toast to learn Croutons first.";
+            return food == KELP_FRIES ? "Reach level 9 and open the Net Store for potatoes and kelp." :
+                                        "Reach level 8 and open Barg'N-Mart for bananas.";
+        case BANANA_ICE: case SALTY_BANANA:
+            return day_built(d,ICE_CREAM_LOT) ? "Open Barg'N-Mart to buy bananas." :
+                   "Open Barg'N-Mart and the level 23 Ice Cream Shop.";
         case KELP_SHAKE:
             if (!d->kelp_harvests) return "Harvest kelp in the garden and open the Chum Bucket.";
             if (!day_built(d,CHUM_LOT)) return "Open the Chum Bucket in Places.";
@@ -65,10 +81,16 @@ static const char *hint(const FirstDay *d, int food, bool built, int slot, bool 
                                          : "Open the Chum Bucket, then build the Chuminator.";
         }
     }
+    if ((food == SEA_FLOWER || food == CUP_CORAL || food == BOUQUET) && !day_built(d,FIRST_POT))
+        return "Open the Flower Shop and place a free pot to start growing.";
     if (!built) return food == BUN && !d->wishes[DAVE].served ? "Serve Dave his first lunch, then build the Bakery."
                                    : "Build this station to make more.";
     if (!day_built(d, PINEAPPLE_LOT)) return "Place SpongeBob's Pineapple to start production.";
     if (slot < 0) return "All slots are full. Collect a batch to free one up.";
+    if (food == KELP_FRIES) return "Keep a serving in stock for Sandy or Pearl.";
+    if (food == BANANA_BREAD) return "Stock a loaf for SpongeBob, Dave or Larry.";
+    int who = gift_recipient(d,food);
+    if (who >= 0) return TextFormat("Gift for %s. Collect it and drag it from Gifts.",resident_names[who]);
     if (ready) return "Click the building in town to start a batch.";
     if (d->kitchen.coins < recipes[food].price) return "Fill wishes or collect rent to earn more coins.";
     if (d->jelly < recipe_jelly(food)) return "Go jellyfishing to collect more jelly.";
@@ -135,7 +157,7 @@ static void ingredients(Ui *ui, int food)
                              coins ? (d->wishes[DAVE].served ? "Wishes, rent and sales" : "Wishes and rent") :
                              i == APPLE ? "Barg'N-Mart or Apple Tree" :
                              i == FOOD_ORANGE ? "Barg'N-Mart or Orange Tree" :
-                             catalog[source_kind(i)].name;
+                             catalog[recipe_source(i)].name;
         Color ink = have < need ? UI_CORAL : UI_KELP;
         bool full = !jar && !coins && !day_batch_fits(d,i);
         const char *stock = jar || coins ? NULL :
@@ -234,7 +256,7 @@ void recipes_panel(Ui *ui)
     }
     for (int i = 0; i < FOOD_COUNT; ++i) {
         Station s = recipes[i].station;
-        bool known = day_recipe(d, i);
+        bool known = i == SEA_FLOWER ? flower_learned(d) : day_recipe(d,i);
         learned += known;
         ready[i] = !orchard_only(i) && built[s] && slot[s] >= 0 && day_can_start(d, slot[s], i);
         if (i >= first && i < first + capacity)
@@ -242,7 +264,7 @@ void recipes_panel(Ui *ui)
     }
     const Recipe *r = &recipes[food];
     Station s = r->station;
-    Kind kind = source_kind(food);
+    Kind kind = recipe_source(food);
     bool tree = orchard_only(food);
     bool located = tree ? placed(g,kind) : built[s];
     if (ui->draw) {
@@ -257,7 +279,7 @@ void recipes_panel(Ui *ui)
         ui_image(ui, ui->art->food[food], (Rectangle){612, 129, 100, 100}, WHITE, true);
         label(ui, r->name, 867, 156, 292, 40, UI_SEA);
         DrawRectangleRounded((Rectangle){1022, 134, 152, 44}, 1, 12, UI_SEA);
-        bool known = day_recipe(d, food);
+        bool known = food == SEA_FLOWER ? flower_learned(d) : day_recipe(d,food);
         bool full = known && !day_batch_fits(d,food);
         label(ui, full ? "Make room" : ready[food] ? "Ready" : !known ? "Locked" : tree ? "Planted" : "Learned",
               1098, 156, 140, 27, full ? UI_CORAL : ready[food] ? UI_KELP : known ? UI_HONEY : UI_CORAL);
@@ -277,6 +299,7 @@ void recipes_panel(Ui *ui)
                   find_bucket ? "Find Bucket" : located ? "Locate" : tree ? "Not planted" : "Not built",
                   (Action){ACT_FIND, find_bucket ? CHUM_BUCKET : kind}, located || find_bucket);
     ui_bar_button(ui, UI_BLUE, (Rectangle){646, 41, 236, 58}, "Task journal", (Action){ACT_GUIDE, 0}, true);
-    ui_bar_button(ui, UI_BLUE, (Rectangle){904, 41, 222, 58}, "Back to pantry", (Action){ACT_CLOSE, 0}, true);
+    ui_bar_button(ui, UI_BLUE, (Rectangle){904, 41, 222, 58}, g->passport_book ? "Town Passport" : "Back to pantry",
+                  (Action){ACT_CLOSE, 0}, true);
     ui_icon_button(ui, UI_CANCEL, GLYPH_NONE, (Vector2){1180, 62}, 74, NULL, (Action){ACT_CLOSE, 0}, true);
 }

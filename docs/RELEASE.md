@@ -51,9 +51,24 @@ The separate `windows-tests.zip` and `package-profile.exe` are CI inputs only.
 The Windows runner executes CTest and compiles Setup from the Play ZIP.
 A fresh runner checks the actual installation, optional shortcut, upgrades,
 backups and uninstall. Linux verifies the AppImage's bundled libraries and
-FUSE-free launch on both the build system and a newer runner. Both platforms
-check decoded video and audio from all seven movies and a production save
-round trip without audio output. A missing intro must fail. Before a stable
+FUSE-free launch on both the build system and a newer runner. On both platforms,
+`--smoke-test` checks every packaged asset against its compiled path, size and
+SHA-256, decodes video and audio from all seven movies, then saves, reloads and
+collects a crop. Each release check separately removes the intro, removes the
+Perfume Shop and changes one byte of Man Ray's rig. Each case must fail and
+name the affected file. Restore each file before testing the next case.
+
+For a silent local check, give `TOWN_SAVE_PATH` a **new, unused** path. Smoke
+creates and removes a private directory there. It opens no display or speakers.
+For example, from a configured build directory:
+
+```bash
+TOWN_SAVE_PATH="$PWD/smoke.v1" ./bikini-bottom --smoke-test
+```
+
+`packaging/check.sh` covers both video modes. A `TOWN_VIDEO=OFF` development
+build explicitly skips movies and still checks all its assets and saves.
+Downloads require video. The checks use raylib 6.2 or newer. Before a stable
 release, also verify real display, sound, input and save continuity by hand.
 
 ## Update and recovery
@@ -73,6 +88,11 @@ release, also verify real display, sound, input and save continuity by hand.
   copy the desired `layout.v1*` files from a completed backup into the save
   directory. Ignore `.partial` directories. On Linux, back up the XDG save
   directory manually before replacing the AppImage.
+- If saving fails, keep the window open. Check free space and write access,
+  then retry the switch or quit. **Go back** resumes the previous view and
+  autosave attempts. **Quit without saving** needs a second confirmation.
+  The game loads the last committed file and ignores a leftover `.tmp`.
+  An unsupported Story slot cannot be opened, replaced or deleted in-game.
 
 ## Publication and rollback
 

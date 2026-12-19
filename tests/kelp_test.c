@@ -1,5 +1,6 @@
 #include "core/elapsed.h"
 #include "core/preferences.h"
+#include "core/quests.h"
 #include "core/selling.h"
 
 #include <stdio.h>
@@ -112,6 +113,15 @@ static void gates(FirstDay d)
     CHECK(day_build(&movie,&town,(Object){MARKET,18,1}));
     CHECK(day_build(&movie,&town,(Object){JUICE_BAR,23,1}));
     CHECK(day_build(&movie,&town,(Object){CINEMA,18,6}));
+    // A held lunch for Dave can't reserve the Juice Bar indefinitely.
+    FirstDay lunch = movie;
+    unsigned pair = (1u<<DAVE) | (1u<<SQUIDWARD);
+    lunch.kitchen.stock[SALAD] = lunch.kitchen.stock[BURGER] = 2;
+    CHECK(day_request_accept(&lunch,pair,request_preview(&lunch,pair,NULL)));
+    for (int i = 0; i < 500 && lunch.wishes[PATRICK].food != ORANGE_JUICE; ++i)
+        expire(&lunch,PATRICK);
+    CHECK(lunch.wishes[PATRICK].food == ORANGE_JUICE && request_pending(&lunch,DAVE));
+    CHECK(day_valid(&lunch));
     CHECK(day_movie_start(&movie) && day_work_enter(&movie,DAVE));
     for (int i = 0; i < 500 && movie.wishes[PATRICK].food != ORANGE_JUICE; ++i) {
         expire(&movie,PATRICK);

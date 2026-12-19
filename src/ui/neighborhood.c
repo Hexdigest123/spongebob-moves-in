@@ -21,7 +21,7 @@ static void inset(const Ui *ui, Rectangle r, Color bg, Color edge)
 
 static bool decor_page(int page)
 {
-    return page == 2 || page == 4 || page == 5;
+    return page == 2 || page == 4 || page == 5 || page == STORAGE_PAGE;
 }
 
 static void planner(Ui *ui)
@@ -49,7 +49,9 @@ static void planner(Ui *ui)
                       tabs[i].label,(Action){active ? ACT_BLOCK : open,page},true);
     }
     if (build) {
-        ui_bar_button(ui,UI_BLUE,(Rectangle){910,47,190,57},"Asphalt (R)",(Action){ACT_ROADS,0},
+        ui_bar_button(ui,ui->game->build_page == GIFT_PAGE ? UI_BLUE : UI_PLANK,
+                      (Rectangle){850,47,121,57},"Gifts",(Action){ACT_BUILD_PAGE,GIFT_PAGE},true);
+        ui_bar_button(ui,UI_BLUE,(Rectangle){974,47,150,57},"Asphalt (R)",(Action){ACT_ROADS,0},
                       day_built(&ui->game->day,PINEAPPLE_LOT));
     }
     inset(ui,(Rectangle){153,55,198,52},UI_BARK,UI_HONEY);
@@ -86,8 +88,14 @@ static const char *card_hint(const FirstDay *d, int lot, bool unlocked)
         if (lot == HARRY_LOT) return "Net Store, level 5, 6 residents";
         if (lot == MARKET_LOT) return "Open the Net Store";
         if (lot == JUICE_LOT) return "Open Barg'N-Mart";
-        if (lot == CINEMA_LOT || lot == SCHOOL_LOT) return "Level 5 + Bakery";
+        if (lot == ICE_CREAM_LOT) return "Level 23 + Pineapple";
+        if (lot == FLOWER_LOT) return "Level 27 + Pineapple";
+        if (lot >= FIRST_POT && lot <= LAST_POT) return "Open the Flower Shop";
+        if (lot == PERFUME_LOT)
+            return !day_built(d,FIRST_POT) ? "Level 30 + Flower Pot" : "Level 30 + Judy or Mrs. Puff";
+        if (lot == ANCHOR_LOT || lot == CINEMA_LOT || lot == SCHOOL_LOT) return "Level 5 + Bakery";
         if (lot == POLICE_LOT) return "Level 4 + Bakery";
+        if (lot == JAIL_LOT) return "Level 18 + Bakery";
         if (lot == PUFF_LOT) return "Open the Boating School";
         if (lot == MUSEUM_LOT) return "Finish Mrs. Puff's house";
         if (lot == CHUMINATOR_LOT) return "Open the Chum Bucket";
@@ -115,6 +123,10 @@ static const char *card_hint(const FirstDay *d, int lot, bool unlocked)
         }
         if (lot == DAVE_LOT) return "Harvest both crops & start a burger";
         if (lot == BAKERY_LOT) return "Serve Dave his first order";
+        if (lot == PATRICK_LOT || lot == SQUIDWARD_LOT) {
+            if (!day_built(d,BAKERY_LOT)) return "Open the Bakery";
+            if (day_expansions(d)) return "Clear one piece of scenery";
+        }
         return "Expand and clear one piece";
     }
     if (lot == FIELDS_LOT) return "Jellyfish traps and trips";
@@ -123,14 +135,21 @@ static const char *card_hint(const FirstDay *d, int lot, bool unlocked)
     if (lot == GYM_LOT) return "Larry's home and workout";
     if (lot == MARKET_LOT) return "Fruit orders and rotating specials";
     if (lot == JUICE_LOT) return "Press fruit into fresh juice";
-    if (lot == CINEMA_LOT) return "Popcorn outing with Dave";
+    if (lot == ICE_CREAM_LOT) return "Scoops and shakes";
+    if (lot == FLOWER_LOT) return "Arrange Friendly Flower Bouquets";
+    if (lot == PERFUME_LOT) return "Blend Capsize For Her";
+    if (lot >= FIRST_POT && lot <= LAST_POT) return "Plant Flowers and Cup Coral";
+    if (lot == CINEMA_LOT) return "Gene Scallops and movie nights";
+    if (lot == ROCKET_LOT) return "Pretend trip to Mars";
     if (lot == SCHOOL_LOT) return "Includes a driving course";
     if (lot == PUFF_LOT) return "Welcome Mrs. Puff";
-    if (lot == MUSEUM_LOT) return "Class field trips";
+    if (lot == ANCHOR_LOT) return "Welcome Pearl   +10 XP";
+    if (lot == MUSEUM_LOT) return "Judy, Neptune & class trips";
     if (lot == CHUMINATOR_LOT) return "Make Chum Chunks";
     if (lot == KELPSHAKE_LOT) return "Blend kelp shakes   +10 XP";
     if (lot == WORKSHOP_LOT) return "Welcome three robots   +10 XP";
     if (lot == POLICE_LOT) return "Welcome two officers   +10 XP";
+    if (lot == JAIL_LOT) return "Welcome Man Ray";
     if (lot == CHUM_LOT) return "Welcome Plankton";
     if (lot >= POSTER_LOT) return "Town decoration";
     if (lot == NET_LOT) return "Reusable jellyfish nets";
@@ -146,15 +165,16 @@ static void building_card(Ui *ui, int lot, Rectangle box)
     bool plot = lot == PLOT_OFFER, light = lot >= LIGHT_OFFER;
     int kind = light ? light_kinds[lot-LIGHT_OFFER] : plot ? GARDEN : lot_kinds[lot];
     int index = plot || light ? -1 : day_lot_index(d,lot);
-    bool placed = index >= 0;
+    bool placed = index >= 0, stored = day_stored(d,lot);
     int left = placed ? d->construction[lot] : 0;
     int plots = day_slots(d,FARM);
     bool full = light ? day_lights(d) >= LIGHT_LIMIT : plot && plots == PLOT_COUNT;
     bool unlocked = light ? !full && day_built(d,PINEAPPLE_LOT) :
                     plot ? plots < day_plot_limit(d) : day_unlocked(d,lot);
     int price = light ? light_prices[lot-LIGHT_OFFER] : plot ? day_plot_price(d) : lot_prices[lot];
-    bool can_place = placed || (unlocked && d->kitchen.coins >= price);
-    Action click = placed ? (Action){ACT_MOVE,index} : (Action){ACT_LOT,lot};
+    bool can_place = placed || stored || (unlocked && d->kitchen.coins >= price);
+    Action click = placed ? (Action){ACT_MOVE,index} :
+                   (Action){stored ? ACT_RESTORE_DECOR : ACT_LOT,lot};
     float x = box.x+box.width/2, y = box.y;
     bool hot = can_place && ui_hover(ui,box);
     if (hot) ui->act = click;
@@ -166,6 +186,7 @@ static void building_card(Ui *ui, int lot, Rectangle box)
         inset(ui,(Rectangle){box.x+13,y+13,icon,94},(Color){184,231,236,255},UI_SEA);
         Rectangle picture = {box.x+18,y+17,icon-10,83};
         if (placed) ui_placed_image(ui,index,picture,WHITE);
+        else if (stored) ui_facing_image(ui,kind,day_lot_facing(d,lot),picture,WHITE);
         else ui_image(ui,ui->art->objects[kind],picture,WHITE,true);
         const char *name = plot ? (full ? "Garden plots" : TextFormat("Garden plot %d",plots+1)) :
                             lot == SQUIDWARD_LOT ? "Squidward's House" :
@@ -173,23 +194,35 @@ static void building_card(Ui *ui, int lot, Rectangle box)
         Font f = ui->art->title;
         ui_text(ui,f,name,(Vector2){text_x,y+(compact ? 21 : 29)},ui_fit(f,name,30,width),UI_CREAM);
         int duration = plot || light ? 0 : build_ticks(lot);
-        const char *cost = placed ? "In town" : plot && full ? "Complete" : price ? TextFormat("%d coins",price) : "Free";
+        const char *cost = placed ? "In town" : stored ? "In storage" : plot && full ? "Complete" :
+                           price ? TextFormat("%d coins",price) : "Free";
         if (left) cost = TextFormat("Building   %s",ui_countdown(left));
         else if (!placed && duration) cost = TextFormat("%s   %s",cost,ui_countdown(duration));
         caption(ui,cost,text_x,y+(compact ? 49 : 62),width,26,UI_SEA);
-        Footprint size = placed ? town_footprint(&ui->game->town,footprints,index) : footprints[kind];
+        Footprint size = placed ? town_footprint(&ui->game->town,footprints,index) :
+                         stored ? oriented(footprints[kind],day_lot_facing(d,lot)) : footprints[kind];
         if (lot == SCHOOL_LOT && !placed) size = (Footprint){CAMPUS_SIZE,CAMPUS_SIZE};
         Vector2 chip = compact ? (Vector2){box.x+13+icon/2,y+116} : (Vector2){text_x,y+93};
         ui_key_chip(ui,TextFormat("%dx%d",size.w,size.h),chip,25);
-        const char *hint = left ? "Click site to finish with jelly" : placed ? "Move for free" : card_hint(d,lot,unlocked);
+        const char *hint = left ? "Click site to finish with jelly" : stored ? "Already yours" :
+                           placed ? "Move for free" : card_hint(d,lot,unlocked);
         caption(ui,hint,compact ? text_x : x,
                 y+(compact ? 76 : 128),compact ? width : box.width-22,23,UI_BARK);
     }
-    const char *label = placed ? "Move" : full ? (light ? "Max lights" : "Max plots") : !unlocked ? "Locked" :
+    const char *label = placed ? "Move" : stored ? "Place for free" :
+                        full ? (light ? "Max lights" : "Max plots") : !unlocked ? "Locked" :
                         can_place ? "Choose spot" : TextFormat("Need %d more coins",price-d->kitchen.coins);
     Rectangle button = compact ? (Rectangle){box.x+icon+22,y+92,box.width-icon-32,42} :
                                  (Rectangle){box.x+12,y+146,box.width-24,52};
-    if (left || (placed && (lot == KELPSHAKE_LOT || lot == TICKI_LOT))) {
+    if (placed && lot >= POSTER_LOT && lot <= JUKEBOX_LOT) {
+        bool store = can_store_decor(ui->game,lot);
+        float width = (button.width-6)*.46f;
+        Rectangle shelf = {button.x+width+6,button.y,button.width-width-6,button.height};
+        ui_bar_button(ui,UI_PLANK,shelf,store ? "Put away" : "In use",(Action){ACT_STORE_DECOR,lot},store);
+        button.width = width;
+    } else if (left || (placed && (lot == KELPSHAKE_LOT || lot == TICKI_LOT || lot == ICE_CREAM_LOT ||
+                                   lot == FLOWER_LOT || lot == PERFUME_LOT || lot == ANCHOR_LOT ||
+                                   lot == CINEMA_LOT || lot == JAIL_LOT))) {
         Rectangle find = button;
         find.width = button.width*.54f;
         ui_bar_button(ui,UI_BLUE,find,left ? "Find site" : "Find",(Action){ACT_FIND,kind},true);
@@ -199,6 +232,68 @@ static void building_card(Ui *ui, int lot, Rectangle box)
     ui_bar_button(ui,placed ? UI_BLUE : UI_GREEN,button,label,click,can_place);
 }
 
+static void storage(Ui *ui, int count)
+{
+    const Game *g = ui->game;
+    const FirstDay *d = &g->day;
+    Font title = ui->art->title;
+    if (!count) {
+        if (!ui->draw) return;
+        inset(ui,(Rectangle){204,219,872,360},UI_SEA,UI_BARK);
+        const int kinds[] = {HAMMOCK,WISHING_WELL,GLOVE_BALLOON};
+        for (int i = 0; i < 3; ++i)
+            ui_image(ui,ui->art->objects[kinds[i]],(Rectangle){366+190*i,247,168,158},WHITE,true);
+        ui_text(ui,title,"Storage is empty",(Vector2){640,458},40,UI_HONEY);
+        ui_text(ui,title,"Select a decoration and choose Put away.",(Vector2){640,509},28,UI_CREAM);
+        return;
+    }
+
+    int last = (count-1)/STORED_PER_PAGE;
+    int page = g->storage_page > last ? last : g->storage_page;
+    int first = page*STORED_PER_PAGE, n = 0;
+    if (last) {
+        ui_bar_button(ui,UI_BLUE,(Rectangle){138,189,198,49},"Previous",
+                      (Action){ACT_STORAGE_PAGE,page-1},page > 0);
+        ui_bar_button(ui,UI_BLUE,(Rectangle){944,189,198,49},"Next",
+                      (Action){ACT_STORAGE_PAGE,page+1},page < last);
+    }
+    if (ui->draw) {
+        const char *heading = last ? TextFormat("Decoration storage    %d / %d",page+1,last+1) :
+                                     "Decoration storage";
+        ui_text(ui,title,heading,(Vector2){640,211},32,UI_CREAM);
+    }
+    bool single_row = count-first <= 3;
+    if (single_row && ui->draw) {
+        inset(ui,(Rectangle){203,473,874,92},UI_SEA,UI_BARK);
+        ui_text(ui,title,"Your decorations keep their facing.",(Vector2){640,502},27,UI_HONEY);
+        ui_text(ui,title,"Pick a spot and confirm, or press Esc to keep the item here.",
+                (Vector2){640,538},24,UI_CREAM);
+    }
+    for (int lot = POSTER_LOT; lot <= JUKEBOX_LOT; ++lot) {
+        if (!day_stored(d,lot)) continue;
+        int i = n++ - first;
+        if (i < 0 || i >= STORED_PER_PAGE) continue;
+        int kind = lot_kinds[lot], facing = day_lot_facing(d,lot);
+        int cols = count-first-(i/3)*3;
+        if (cols > 3) cols = 3;
+        float x = 640+(i%3-(cols-1)*.5f)*340, y = single_row ? 269 : 247+185*(i/3);
+        Rectangle box = {x-161,y,322,170};
+        Action restore = {ACT_RESTORE_DECOR,lot};
+        bool hot = ui_hover(ui,box);
+        if (hot) ui->act = restore;
+        if (ui->draw) {
+            inset(ui,box,hot ? UI_CREAM : UI_PARCH,hot ? UI_AQUA : UI_TEAK);
+            inset(ui,(Rectangle){x-149,y+12,115,146},(Color){184,231,236,255},UI_SEA);
+            ui_facing_image(ui,kind,facing,(Rectangle){x-141,y+21,99,124},WHITE);
+            const char *name = catalog[kind].name;
+            ui_text(ui,title,name,(Vector2){x+59,y+37},ui_fit(title,name,28,173),UI_CREAM);
+            Footprint size = oriented(footprints[kind],facing);
+            caption(ui,TextFormat("%d x %d",size.w,size.h),x+59,y+76,152,24,UI_BARK);
+        }
+        ui_bar_button(ui,UI_GREEN,(Rectangle){x-26,y+102,176,54},"Place for free",restore,true);
+    }
+}
+
 static void decor_cards(Ui *ui)
 {
     static const struct { int page, tab, first, last; } groups[] = {
@@ -206,9 +301,14 @@ static void decor_cards(Ui *ui)
         {4,LANDMARKS_TAB,WISHING_LOT,HIVE_LOT},
         {5,BEACH_TAB,TOWER_LOT,JUKEBOX_LOT}
     };
+    int stored = day_storage_count(&ui->game->day);
+    bool shelf = ui->game->build_page == STORAGE_PAGE;
+    ui_bar_button(ui,shelf ? UI_BLUE : UI_PLANK,(Rectangle){901,625,238,50},
+                  TextFormat("Storage (%d)",stored),(Action){shelf ? ACT_BLOCK : ACT_BUILD_PAGE,STORAGE_PAGE},true);
+    if (shelf) storage(ui,stored);
     for (int i = 0; i < 3; ++i) {
         bool active = ui->game->build_page == groups[i].page;
-        ui_bar_button(ui,active ? UI_BLUE : UI_PLANK,(Rectangle){271+250*i,625,238,50},
+        ui_bar_button(ui,active ? UI_BLUE : UI_PLANK,(Rectangle){157+248*i,625,238,50},
                       i ? tab_names[groups[i].tab] : "Classics",
                       (Action){active ? ACT_BLOCK : ACT_BUILD_PAGE,groups[i].page},true);
         if (!active) continue;
@@ -234,12 +334,12 @@ static void workshop_step(Ui *ui, const char *label, float x, bool done)
 
 static void services(Ui *ui)
 {
-    static const int schools[] = {SCHOOL_LOT,PUFF_LOT,MUSEUM_LOT};
+    static const int venues[] = {SCHOOL_LOT,PUFF_LOT,MUSEUM_LOT,JAIL_LOT};
     static const int businesses[] = {CHUMINATOR_LOT,WORKSHOP_LOT,POLICE_LOT,KELPSHAKE_LOT};
-    for (int i = 0; i < 3; ++i)
-        building_card(ui,schools[i],(Rectangle){139+341*i,188,320,140});
-    for (int i = 0; i < 4; ++i)
+    for (int i = 0; i < 4; ++i) {
+        building_card(ui,venues[i],(Rectangle){139+254*i,188,240,140});
         building_card(ui,businesses[i],(Rectangle){139+254*i,434,240,208});
+    }
     if (!ui->draw) return;
 
     const FirstDay *d = &ui->game->day;
@@ -343,6 +443,24 @@ void neighborhood_panel(Ui *ui)
         move_list(ui);
         return;
     }
+    if (ui->game->build_page == GIFT_PAGE) {
+        const FirstDay *d = &ui->game->day;
+        int n = day_slots(d,POTS);
+        building_card(ui,FLOWER_LOT,(Rectangle){139,197,320,208});
+        building_card(ui,n < POT_COUNT ? FIRST_POT+n : FIRST_POT,(Rectangle){480,197,320,208});
+        building_card(ui,PERFUME_LOT,(Rectangle){821,197,320,208});
+        if (!ui->draw) return;
+        inset(ui,(Rectangle){139,423,1002,200},UI_SEA,UI_BARK);
+        ui_image(ui,ui->art->food[SEA_FLOWER],(Rectangle){170,438,74,74},WHITE,true);
+        ui_image(ui,ui->art->food[BOUQUET],(Rectangle){163,508,94,93},WHITE,true);
+        ui_image(ui,ui->art->food[CAPSIZE],(Rectangle){1010,460,90,120},WHITE,true);
+        ui_text(ui,ui->art->title,flower_learned(d) ? "Level 13 Flower recipe earned!" :
+                "Earn the Flower recipe at level 13",(Vector2){640,458},30,UI_HONEY);
+        caption(ui,TextFormat("Flower Shop: level 27     Free pots placed: %d / %d",n,POT_COUNT),640,501,707,26,UI_CREAM);
+        caption(ui,"Perfume Shop: level 30, one pot and Judy or Mrs. Puff",640,539,710,25,UI_CREAM);
+        caption(ui,"Collect a gift, then drag it to its neighbor from Gifts.",640,582,726,25,UI_AQUA);
+        return;
+    }
     if (ui->game->build_page == 7) {
         orchard_cards(ui);
         return;
@@ -352,15 +470,14 @@ void neighborhood_panel(Ui *ui)
         return;
     }
     if (ui->game->build_page == 1) {
-        static const int homes[] = {SANDY_LOT,JUDY_LOT,HARRY_LOT};
+        static const int homes[] = {SANDY_LOT,JUDY_LOT,HARRY_LOT,ANCHOR_LOT};
         static const int places[] = {FIELDS_LOT,LAGOON_LOT,TICKI_LOT,CINEMA_LOT};
-        static const int shops[] = {MARKET_LOT,JUICE_LOT,CHUM_LOT};
-        for (int i = 0; i < 3; ++i) {
-            building_card(ui,homes[i],(Rectangle){139+341*i,188,320,140});
-            building_card(ui,shops[i],(Rectangle){139+341*i,490,320,140});
-        }
-        for (int i = 0; i < 4; ++i)
+        static const int shops[] = {MARKET_LOT,JUICE_LOT,CHUM_LOT,ICE_CREAM_LOT};
+        for (int i = 0; i < 4; ++i) {
+            building_card(ui,homes[i],(Rectangle){139+254*i,188,240,140});
             building_card(ui,places[i],(Rectangle){139+254*i,339,240,140});
+            building_card(ui,shops[i],(Rectangle){139+254*i,490,240,140});
+        }
         return;
     }
     if (decor_page(ui->game->build_page)) {
@@ -391,9 +508,9 @@ static Vector2 chart(float x, float y)
     return (Vector2){468 + (x-y)*s, 405 + (x+y-TOWN_SIZE+1)*s*.5f};
 }
 
-static void parcel_tile(Vector2 p, Color fill, Color outline, float thickness)
+static void parcel_tile(Vector2 p, float w, Color fill, Color outline, float thickness)
 {
-    Vector2 q[] = {{p.x,p.y-40},{p.x-80,p.y},{p.x,p.y+40},{p.x+80,p.y}};
+    Vector2 q[] = {{p.x,p.y-w/2},{p.x-w,p.y},{p.x,p.y+w/2},{p.x+w,p.y}};
     if (fill.a) {
         DrawTriangle(q[0],q[1],q[2],fill);
         DrawTriangle(q[0],q[2],q[3],fill);
@@ -420,7 +537,7 @@ static void land_chart(Ui *ui)
         bool owned = day_owned(&g->day,parcel_origin(id)), available = day_adjacent(&g->day,id);
         Color color = owned ? UI_PARCH : available ? (Color){32,157,166,255} : (Color){49,88,117,255};
         if (hot) color = ColorBrightness(color,.25f);
-        parcel_tile(p,color,UI_SEA,3);
+        parcel_tile(p,80,color,UI_SEA,3);
         if (available) ui_glyph(ui,GLYPH_PLUS,p,36);
         if (!owned && !available)
             ui_image(ui,ui->art->objects[REEF],(Rectangle){p.x-30,p.y-23,60,44},(Color){175,208,230,200},false);
@@ -437,45 +554,239 @@ static void land_chart(Ui *ui)
         ui_placed_image(ui,i,(Rectangle){p.x-w/2,p.y-w*.72f,w,w},WHITE);
     }
     if (g->parcel >= 0)
-        parcel_tile(parcel_center(g->parcel),ColorAlpha(UI_HONEY,.22f),UI_HONEY,5);
+        parcel_tile(parcel_center(g->parcel),80,ColorAlpha(UI_HONEY,.22f),UI_HONEY,5);
     caption(ui,"Sand: your land       +  Neighboring parcels",468,596,626,25,UI_CREAM);
+}
+
+static Vector2 plot_center(TownCamera camera, Cell plot)
+{
+    float half = (DAY_EDGE-1)*.5f;
+    return cell_screen(camera,plot.x*DAY_EDGE+half,plot.y*DAY_EDGE+half);
+}
+
+static void owned_edges(const City *city, Cell origin, Vector2 p, float w)
+{
+    Vector2 corners[] = {{p.x,p.y-w/2},{p.x-w,p.y},{p.x,p.y+w/2},{p.x+w,p.y}};
+    const Cell across[] = {{-1,0},{0,DAY_EDGE},{DAY_EDGE,0},{0,-1}};
+    for (int i = 0; i < 4; ++i) {
+        Vector2 a = corners[i], b = corners[(i+1)%4];
+        Cell c = {origin.x+across[i].x,origin.y+across[i].y};
+        if (city_owned(city,c)) {
+            // Draw shared edges once, lightly enough to see the town through them.
+            if (i == 0 || i == 3) DrawLineEx(a,b,2,ColorAlpha(UI_SEA,.45f));
+        } else {
+            DrawLineEx(a,b,6,UI_SEA);
+            DrawLineEx(a,b,3,UI_AQUA);
+        }
+    }
+}
+
+// Keep a plus on the visible part of its own diamond, even when the center
+// scrolls under a control. Leave tiny slivers unmarked until the player pans.
+enum { LAND_CONTROLS = 5 };
+static void plot_plus(const Ui *ui, Vector2 center, float w, bool hot,
+                      const Rectangle controls[LAND_CONTROLS])
+{
+    Rectangle v = view_bounds();
+    const float margin = 32;
+    Vector2 p = {fminf(v.x+v.width-margin,fmaxf(v.x+margin,center.x)),
+                 fminf(v.y+v.height-margin,fmaxf(v.y+margin,center.y))};
+    for (int i = 0; i < LAND_CONTROLS; ++i) {
+        Rectangle box = controls[i];
+        if (!box.width) continue;
+        if (!CheckCollisionCircleRec(p,margin,box)) continue;
+        float side = p.x < box.x+box.width/2 ? box.x-margin : box.x+box.width+margin;
+        float y = i == 3 ? box.y-margin : box.y+box.height+margin;
+        if (side >= v.x+margin && side <= v.x+v.width-margin && fabsf(side-p.x) < 2*fabsf(y-p.y))
+            p.x = side;
+        else p.y = y;
+    }
+    // Perpendicular distance to the nearest side of the projected diamond.
+    float room = (w-fabsf(p.x-center.x)-2*fabsf(p.y-center.y))/sqrtf(5);
+    if (room < margin) return;
+    float r = hot ? 28 : 24;
+    DrawCircleV((Vector2){p.x,p.y+3},r+2,ColorAlpha(UI_INK,.36f));
+    DrawCircleV(p,r+2,UI_SEA);
+    DrawCircleV(p,r-1,hot ? UI_HONEY : UI_AQUA);
+    DrawCircleV(p,r-4,hot ? (Color){231,131,22,255} : (Color){11,144,157,255});
+    ui_glyph(ui,GLYPH_PLUS,p,r*1.14f);
+}
+
+static void land_overlay(const Ui *ui, const Rectangle controls[LAND_CONTROLS])
+{
+    const Game *g = ui->game;
+    TownCamera camera = g->camera;
+    Rectangle v = view_bounds();
+    // In this projection x increases toward the lower right, y toward the
+    // lower left. Use the same signed tile and parcel rounding as a click.
+    float l = v.x-5, t = v.y-5, r = v.x+v.width+5, b = v.y+v.height+5;
+    int x0 = city_parcel(screen_cell(camera,(Vector2){l,t})).x;
+    int x1 = city_parcel(screen_cell(camera,(Vector2){r,b})).x;
+    int y0 = city_parcel(screen_cell(camera,(Vector2){r,t})).y;
+    int y1 = city_parcel(screen_cell(camera,(Vector2){l,b})).y;
+    float w = project(DAY_EDGE*zoom_scale(camera.zoom),0).x;
+    bool over = ui->live && ui->act.type == ACT_CITY_PICK && !g->panning && in_view(g->pointer);
+    Cell hover = city_parcel(screen_cell(camera,g->pointer));
+    for (int y = y0; y <= y1; ++y)
+        for (int x = x0; x <= x1; ++x) {
+            Cell plot = {x,y}, origin = {x*DAY_EDGE,y*DAY_EDGE};
+            Vector2 p = plot_center(camera,plot);
+            if (p.x+w < l || p.x-w > r || p.y+w/2 < t || p.y-w/2 > b) continue;
+            bool hot = over && hover.x == x && hover.y == y;
+            bool selected = g->land_selected && g->land_plot.x == x && g->land_plot.y == y;
+            CityQuote quote;
+            if (city_owned(g->city,origin)) owned_edges(g->city,origin,p,w);
+            else if (city_quote(g->city,plot,&quote)) plot_plus(ui,p,w,selected || hot,controls);
+            else continue;
+            if (hot && !g->land_selected)
+                parcel_tile(p,w,ColorAlpha(UI_AQUA,.16f),UI_CREAM,3);
+        }
+    if (g->land_selected) {
+        Vector2 p = plot_center(camera,g->land_plot);
+        parcel_tile(p,w,ColorAlpha(UI_HONEY,.27f),UI_INK,9);
+        parcel_tile(p,w,BLANK,UI_HONEY,5);
+    }
+}
+
+static void land_details(Ui *ui, Rectangle box, bool owned, bool caution)
+{
+    const Game *g = ui->game;
+    CityQuote q = g->land_quote;
+    float x = box.x+box.width/2, y = box.y, bottom = y+box.height;
+    if (ui->draw) {
+        ui_panel(ui,(Rectangle){box.x,y+16,box.width,box.height-16});
+        ui_plank(ui,(Rectangle){box.x+25,y,box.width-50,55});
+        const char *name = TextFormat("Parcel  %d, %d",g->land_plot.x,g->land_plot.y);
+        Font f = ui->art->title;
+        ui_text(ui,f,name,(Vector2){x,y+26},ui_fit(f,name,32,box.width-78),UI_CREAM);
+        inset(ui,(Rectangle){box.x+17,y+65,box.width-34,box.height-(owned || q.cost ? 146 : 85)},
+              UI_SEA,UI_BARK);
+        if (owned || !q.cost) {
+            caption(ui,owned ? "Your land   /   9 x 9 tiles" : "Choose a parcel that shares",
+                    x,y+91,292,24,UI_CREAM);
+            caption(ui,owned ? TextFormat("Next parcel: %d coins",city_price(city_purchases(g->city))) :
+                               "an edge with your land.",
+                    x,y+120,292,23,UI_AQUA);
+        } else {
+            const char *unit = q.balance == -1 || q.balance == 1 ? "coin" : "coins";
+            const char *balance = q.balance < 0 ? TextFormat("Need %d more %s",-q.balance,unit) :
+                                                 TextFormat("After purchase: %d %s",q.balance,unit);
+            ui_text(ui,f,balance,(Vector2){x,y+91},ui_fit(f,balance,27,292),
+                    q.balance < 0 ? UI_CORAL : UI_CREAM);
+            caption(ui,TextFormat("Next parcel: %d coins",q.next_cost),x,y+121,292,23,UI_AQUA);
+            if (q.first_bonus)
+                caption(ui,"First parcel: +10 coins, +25 XP",x,y+151,292,22,UI_KELP);
+            if (caution) {
+                bool dave = day_placed(&g->day,DAVE_LOT);
+                const char *note = dave || q.balance >= DAVE_PRICE ? "Buying may delay the Bakery." :
+                                                                    "Buying may delay Dave's house.";
+                if (q.first_bonus || q.balance < 0)
+                    note = dave ? TextFormat("Save %d coins for the Bakery.",BAKERY_PRICE) :
+                                  TextFormat("Save %d coins for Dave's house.",DAVE_PRICE);
+                caption(ui,note,x,bottom-127,292,22,UI_HONEY);
+                caption(ui,day_built(&g->day,PINEAPPLE_LOT) ? "Collect Pineapple rent for coins." :
+                        "Open the Pineapple to earn rent.",x,bottom-101,292,21,UI_CREAM);
+            }
+        }
+    }
+    if (!owned && !q.cost) return;
+    Rectangle button = {box.x+18,bottom-71,box.width-36,57};
+    bool can_buy = q.balance >= 0 && g->day.kitchen.coins >= q.cost;
+    ui_bar_button(ui,owned ? UI_BLUE : UI_GREEN,button,
+                  owned ? "Visit" : TextFormat("Buy for %d coins",q.cost),
+                  (Action){owned ? ACT_VISIT : ACT_EXPAND,0},owned || can_buy);
+}
+
+static void city_land_panel(Ui *ui)
+{
+    const Game *g = ui->game;
+    Rectangle v = view_bounds();
+    float right = v.x+v.width, bottom = v.y+v.height;
+    Rectangle title = {v.x+20,v.y+28,246,64};
+    Rectangle info = {396,bottom-72,488,50};
+    bool owned = false, caution = false;
+    if (g->land_selected) {
+        Cell p = g->land_plot;
+        owned = city_owned(g->city,(Cell){p.x*DAY_EDGE,p.y*DAY_EDGE});
+        CityQuote q = g->land_quote;
+        int reserve = BAKERY_PRICE + (day_placed(&g->day,DAVE_LOT) ? 0 : DAVE_PRICE);
+        caution = q.cost && !day_placed(&g->day,BAKERY_LOT) && q.balance < reserve;
+        float height = owned || q.cost ? 226 : 165;
+        if (q.first_bonus) height += 30;
+        if (caution) height += 58;
+        // Put the confirmation in the corner opposite the selected parcel.
+        float left = plot_center(g->camera,p).x > VIEW_W/2 ? v.x+18 : right-366;
+        info = (Rectangle){left,bottom-height-16,348,height};
+    }
+    bool roads = day_built(&g->day,PINEAPPLE_LOT), clear = day_has_cleared(&g->day);
+    Rectangle tools = {title.x+255,v.y+30,roads || clear ? 277 : 0,60};
+    Rectangle controls[LAND_CONTROLS] = {title,{565,v.y+29,150,62},{right-184,v.y+20,170,80},info,tools};
+    for (int i = 0; i < LAND_CONTROLS; ++i)
+        if (controls[i].width) ui_block(ui,controls[i]);
+    if (ui->draw) {
+        land_overlay(ui,controls);
+        ui_plank(ui,title);
+        size_t count = city_purchases(g->city);
+        ui_text(ui,ui->art->title,"Land",(Vector2){title.x+57,title.y+30},36,UI_CREAM);
+        inset(ui,(Rectangle){title.x+108,title.y+11,125,40},UI_SEA,UI_BARK);
+        caption(ui,TextFormat("%zu owned",count+4),title.x+170,title.y+31,112,23,UI_CREAM);
+        if (!g->land_selected) {
+            inset(ui,info,UI_SEA,UI_AQUA);
+            caption(ui,"Drag to pan   /   Choose a +",info.x+147,info.y+25,265,24,UI_CREAM);
+            ui_image(ui,ui->art->ui[UI_COINS],(Rectangle){info.x+291,info.y+3,44,44},WHITE,true);
+            caption(ui,TextFormat("%d coins",city_price(count)),info.x+405,info.y+25,136,25,UI_HONEY);
+        }
+    }
+    ui_balance(ui,UI_COINS,g->day.kitchen.coins,568);
+    if (roads || clear) {
+        ui_bar_button(ui,UI_BLUE,(Rectangle){tools.x,tools.y,136,tools.height},
+                      "Road (R)",(Action){ACT_ROADS,0},roads);
+        ui_bar_button(ui,UI_BLUE,(Rectangle){tools.x+139,tools.y,138,tools.height},
+                      "Clear (C)",(Action){ACT_BRUSH,0},clear);
+    }
+    ui_icon_button(ui,UI_HOME,GLYPH_NONE,(Vector2){right-142,v.y+60},70,NULL,(Action){ACT_HOME,0},true);
+    ui_icon_button(ui,UI_CANCEL,GLYPH_NONE,(Vector2){right-55,v.y+60},76,NULL,(Action){ACT_CLOSE,0},true);
+    if (g->land_selected) land_details(ui,info,owned,caution);
 }
 
 void land_panel(Ui *ui)
 {
     const Game *g = ui->game;
+    if (g->city) {
+        city_land_panel(ui);
+        return;
+    }
     const FirstDay *d = &g->day;
     int id = g->parcel, price = day_price(d), count = day_expansions(d);
     bool owned = id >= 0 && day_owned(d,parcel_origin(id));
-    bool available = day_adjacent(d,id), open = day_built(d,BAKERY_LOT);
-    bool can_buy = open && available && d->kitchen.coins >= price;
+    bool available = day_adjacent(d,id);
+    bool can_buy = available && d->kitchen.coins >= price;
     planner(ui);
     land_chart(ui);
     inset(ui,(Rectangle){826,198,323,430},UI_PARCH,UI_TEAK);
     if (ui->draw) {
         const char *title = id < 0 ? "Town map" : TextFormat("Parcel %c%d",'A'+id%MAP_SIDE,1+id/MAP_SIDE);
         ui_text(ui,ui->art->title,title,(Vector2){987,240},38,UI_CREAM);
-        caption(ui,TextFormat("%d of 16 parcels owned",count+4),987,286,295,26,UI_SEA);
+        caption(ui,TextFormat("%u parcels owned",(unsigned)count+4),987,286,295,26,UI_SEA);
         DrawLineEx((Vector2){855,312},(Vector2){1119,312},2,UI_TEAK);
-        const char *hint = owned ? "Already yours" : !price ? "All land is yours!" :
+        const char *hint = owned ? "Already yours" :
             id < 0 ? "Choose a + on the map" : available ? "9 x 9 new tiles" : "Out of reach";
         caption(ui,hint,987,348,295,28,UI_SEA);
-        if (owned || !price) {
+        if (owned) {
             ui_image(ui,ui->art->ui[UI_HOME],(Rectangle){940,370,94,94},WHITE,true);
             caption(ui,"Pick a parcel to visit.",987,504,286,24,UI_BARK);
         } else {
             ui_image(ui,ui->art->ui[UI_COINS],(Rectangle){868,381,60,60},WHITE,true);
             caption(ui,TextFormat("%d coins",price),1017,410,178,31,UI_BARK);
-            const char *note = !open ? "Open the bakery to expand." :
-                id >= 0 && !available ? "Buy land next to it first." :
+            const char *note = id >= 0 && !available ? "Buy land next to it first." :
                 price > d->kitchen.coins ? TextFormat("Need %d more coins",price-d->kitchen.coins) :
                 !count ? "First purchase bonus" : "Adds 81 buildable tiles.";
             caption(ui,note,987,473,296,24,UI_BARK);
-            if (!count && open && (available || id < 0) && price <= d->kitchen.coins)
+            if (!count && (available || id < 0) && price <= d->kitchen.coins)
                 caption(ui,"+10 coins   +25 XP",987,505,280,25,UI_SEA);
         }
     }
     ui_bar_button(ui,owned ? UI_BLUE : UI_GREEN,(Rectangle){849,538,277,66},
-                  owned ? "Visit" : !price ? "Fully expanded" : "Buy parcel",
+                  owned ? "Visit" : "Buy parcel",
                   (Action){owned ? ACT_VISIT : ACT_EXPAND,id},owned || can_buy);
 }

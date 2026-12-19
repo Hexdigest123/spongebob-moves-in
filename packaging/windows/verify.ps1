@@ -30,24 +30,55 @@ $snapshot = @{}
 $backups = [Collections.Generic.List[string]]::new()
 $shell = New-Object -ComObject WScript.Shell
 
-function Invoke-Checked($exe, $options, [switch]$ExpectFailure) {
+function Invoke-Checked($exe, $options, [switch]$ExpectFailure, [string]$MediaError) {
     Write-Host "Running $exe $options"
     $start = [Diagnostics.ProcessStartInfo]::new($exe, $options)
     $start.UseShellExecute = $false
     $start.WorkingDirectory = Join-Path $temp 'empty'
     $start.Environment['PATH'] = "$env:SystemRoot\System32;$env:SystemRoot"
     $start.Environment['TOWN_SAVE_PATH'] = "$temp\isolated\layout.v1"
+    $smoke = $options -eq '--smoke-test'
+    $start.RedirectStandardOutput = $smoke
+    $start.RedirectStandardError = $smoke
     $process = [Diagnostics.Process]::Start($start)
     try {
+        if ($smoke) {
+            $stdout = $process.StandardOutput.ReadToEndAsync()
+            $stderr = $process.StandardError.ReadToEndAsync()
+        }
         if (!$process.WaitForExit(120000)) {
             $process.Kill($true)
             throw "Timed out: $exe"
         }
         $code = $process.ExitCode
-        if ($ExpectFailure) {
-            if ($code -le 0) { throw "Expected a clean failure with missing media, got $code" }
+        if ($smoke) {
+            $text = $stdout.GetAwaiter().GetResult() + $stderr.GetAwaiter().GetResult()
+            Write-Host $text
+            if ($MediaError) {
+                if ($code -ne 1 -or !$text.Contains($MediaError)) { throw "Expected $MediaError; got exit code $code" }
+            } elseif ($code -or !$text.Contains('Smoke test: decoded video and audio from 7 movies')) {
+                throw "Player builds must pass smoke and decode all seven movies; got exit code $code"
+            }
+        } elseif ($ExpectFailure) {
+            if ($code -le 0) { throw "Expected a clean failure from $exe, got $code" }
         } elseif ($code) { throw "$exe exited with $code" }
     } finally { $process.Dispose() }
+}
+
+function Test-BadMedia([string]$name, [switch]$Damage) {
+    $path = Join-Path $play $name
+    $backup = Join-Path $temp 'original'
+    [IO.File]::Move($path, $backup)
+    try {
+        $reason = 'missing'
+        if ($Damage) {
+            $reason = 'SHA-256 mismatch'
+            $bytes = [IO.File]::ReadAllBytes($backup)
+            $bytes[0] = $bytes[0] -bxor 1
+            [IO.File]::WriteAllBytes($path, $bytes)
+        }
+        Invoke-Checked "$play\bikini-bottom.exe" '--smoke-test' -MediaError "Smoke test: media ${reason}: $name"
+    } finally { [IO.File]::Move($backup, $path, $true) }
 }
 
 function Test-Profile($dir) {
@@ -123,9 +154,10 @@ try {
         $hashes[[IO.Path]::GetRelativePath($play, $file.FullName)] = (Get-FileHash -LiteralPath $file.FullName).Hash
     }
     Invoke-Checked "$play\bikini-bottom.exe" '--smoke-test'
-    # Negative control on the extracted copy, after recording its original hashes.
-    Remove-Item -LiteralPath "$play\assets\moves-in\shared\video\1_intro.m4v"
-    Invoke-Checked "$play\bikini-bottom.exe" '--smoke-test' -ExpectFailure
+    # Restore the original file after each negative control on the extracted Play copy.
+    Test-BadMedia 'assets/moves-in/shared/video/1_intro.m4v'
+    Test-BadMedia 'assets/moves-in/shared/frames/building/PerfumeShop.png'
+    Test-BadMedia 'assets/desktop/rigs/manray.rig' -Damage
 
     # Simulate an existing player's files before the first install.
     Invoke-Checked $helper "create `"$saves`""

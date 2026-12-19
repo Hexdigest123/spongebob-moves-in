@@ -1,6 +1,7 @@
 #include "ui/widgets.h"
 #include "core/level.h"
 
+#include <math.h>
 #include <stdio.h>
 
 static void caption(const Ui *ui, const char *text, float x, float y, float width, float size, Color ink)
@@ -28,8 +29,8 @@ static void save_card(Ui *ui, int i)
             // Rank milestones rather than serialized resident IDs. A new
             // early-game resident shouldn't replace an advanced town's icon.
             static const Lot milestones[] = {
-                WORKSHOP_LOT, PUFF_LOT, GYM_LOT, CHUM_LOT, HARRY_LOT, JUDY_LOT,
-                SANDY_LOT, SQUIDWARD_LOT, PATRICK_LOT, POLICE_LOT, DAVE_LOT, PINEAPPLE_LOT
+                JAIL_LOT, WORKSHOP_LOT, PUFF_LOT, GYM_LOT, CHUM_LOT, HARRY_LOT, ANCHOR_LOT, JUDY_LOT,
+                SANDY_LOT, CINEMA_LOT, SQUIDWARD_LOT, PATRICK_LOT, POLICE_LOT, DAVE_LOT, PINEAPPLE_LOT
             };
             int kind = KRUSTY_KRAB;
             for (unsigned j = 0; j < sizeof milestones/sizeof *milestones; ++j)
@@ -54,9 +55,10 @@ static void save_card(Ui *ui, int i)
         } else {
             char text[48];
             snprintf(text, sizeof text, "Bikini Bottom %d", i+1);
-            ui_glyph(ui, GLYPH_PLUS, (Vector2){786,y+54}, 41);
+            if (valid) ui_glyph(ui, GLYPH_PLUS, (Vector2){786,y+54}, 41);
+            else ui_text(ui,ui->art->title,"!",(Vector2){786,y+54},54,UI_HONEY);
             caption(ui, text, 844, y+17, 290, 34, UI_BARK);
-            caption(ui, valid ? "Start a new town" : "Cannot read save", 844, y+59, 280, 27, UI_SEA);
+            caption(ui, valid ? "Start a new town" : "Cannot read save. File kept.", 844, y+59, 333, 27, UI_SEA);
             if (valid) ui_key_chip(ui, "NEW", (Vector2){1135,y+54}, 37);
         }
     }
@@ -134,20 +136,45 @@ static void beta_notice(Ui *ui)
     DrawLineEx((Vector2){x,687},(Vector2){x+width,687},1.5f,ink);
 }
 
+static void splash(const Ui *ui)
+{
+    // Fit the painted scene vertically without stretching it. The bottom
+    // of the supplied sheet contains button art; sample only the town.
+    Rectangle v = view_bounds();
+    Texture2D image = ui->art->ui[UI_SPLASH];
+    float width = VIEW_W * v.height / VIEW_H;
+    DrawTexturePro(image, (Rectangle){0,0,2048,1151},
+                   (Rectangle){(VIEW_W-width)/2,v.y,width,v.height}, (Vector2){0}, 0, WHITE);
+    if (v.x >= 0) return;
+
+    Color top = {147,221,222,255}, bottom = {8,79,137,255};
+    for (int i = 0; i < 2; ++i) {
+        float edge = i ? VIEW_W : 0;
+        float feather = fminf(125, -v.x);
+        Rectangle sea = {i ? edge : v.x,0,-v.x,VIEW_H};
+        DrawRectangleGradientEx(sea,top,bottom,bottom,top);
+        Rectangle blend = {i ? edge-feather : 0,0,feather,VIEW_H};
+        if (i) DrawRectangleGradientEx(blend,Fade(top,0),Fade(bottom,0),bottom,top);
+        else DrawRectangleGradientEx(blend,top,bottom,Fade(bottom,0),Fade(top,0));
+        for (int j = 0; j < 12; ++j) {
+            float size = 23 + (j*37 % 62);
+            float x = edge + (i ? 1 : -1)*(68 + (j*153 % 590));
+            Rectangle bubble = {x-size/2, (i*423 + j*127) % 695, size, size};
+            ui_image(ui,ui->art->ui[UI_BUBBLE],bubble,Fade(WHITE,.55f),false);
+        }
+    }
+}
+
 void title_screen(Ui *ui)
 {
-    if (ui->draw) {
-        // The illustration occupies the top 2048 x 1152 of the supplied sheet.
-        DrawTexturePro(ui->art->ui[UI_SPLASH], (Rectangle){0,0,2048,1151},
-                       (Rectangle){0,0,VIEW_W,VIEW_H}, (Vector2){0}, 0, WHITE);
-    }
+    if (ui->draw) splash(ui);
     if (ui->game->panel == SOUND_PANEL) return;
     if (ui->game->panel != TITLE_PANEL) {
         confirm_panel(ui);
         return;
     }
-    ui_icon_button(ui, ui->game->sound.muted ? UI_SOUND_OFF : UI_SOUND_ON, GLYPH_NONE,
-                   (Vector2){82,628}, 104, "Sound", (Action){ACT_SOUND,0}, true);
+    ui_icon_button(ui, UI_OPTIONS, GLYPH_NONE, (Vector2){82,628}, 104,
+                   "Settings", (Action){ACT_SOUND,0}, true);
     beta_notice(ui);
     ui_panel(ui, (Rectangle){686,70,556,602});
     ui_plank(ui, (Rectangle){707,62,514,84});

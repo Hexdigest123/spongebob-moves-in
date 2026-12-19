@@ -20,7 +20,8 @@ Review examples and feedback live on the corresponding Linear tickets.
 | Windows wizard, upgrades and backups | `packaging/windows/{build.ps1,setup.iss,game.rc.in,game.manifest,verify.ps1,profile.c}`, `src/main.c`, `src/platform/{storage.c,mixer.c,wall_clock.h,loop.c}`, `src/render/jellies.c` | HEX-494–495, HEX-567 · A stable per-user app ID remembers the previous directory. Setup snapshots the five save files before copying program files. |
 | Game icon and Windows panels | `packaging/bikini-bottom.{png,ico}`, `packaging/windows/welcome.png`, `src/render/sprites.c` | HEX-565–566 · Adapted from `assets/moves-in/shared/interface/splash_bg.png`. Icon crop `(469,309)`–`(1009,849)`, rounded rim, ten ICO sizes 16–256. The 410×785 welcome and finish panel uses the town scene with extended sky and sand. |
 | Linux x86_64 AppImage | `packaging/linux/{build,verify}.sh`, `packaging/bikini-bottom.png` | HEX-498 · AppRun launches `usr/bikini-bottom` with the supplied libraries in `usr/lib/`. |
-| Offline package smoke mode | `src/main.c`, `src/platform/{smoke,intro}.{c,h}` | HEX-495 · `--smoke-test` requires a fresh disposable `TOWN_SAVE_PATH`. It decodes samples and frames without opening a display or audio device. |
+| Offline package smoke mode | `src/main.c`, `src/platform/{smoke,intro}.{c,h}`, `CMakeLists.txt`, `tests/rig_data_test.c`, `packaging/{check.sh,linux/verify.sh,windows/verify.ps1}` | HEX-310, HEX-495 · `--smoke-test` needs a fresh disposable `TOWN_SAVE_PATH`. The build generates `town-media.inc` and `town-media.txt` from `town_asset()`. Check every installed file’s size and SHA-256, decode samples and frames, then save and resume production. No display or audio device needed. |
+| Save recovery and desktop progression | `src/core/{save.c,save_file.h,day_save.c,town.h}`, `src/{game.h,editor.c,editor.h}`, `src/platform/{loop.c,mixer.c}`, `src/ui/{menus.c,passport.c}`, `tests/{editor,core,save_recovery,progression,day_save}_test.c`, `CMakeLists.txt`, `packaging/controls.txt`, `docs/RELEASE.md` | HEX-10, HEX-31, HEX-310 · Story and Sandbox share the staged write and replacement routine. Exercise failed writes and replacements, interrupted saves, future versions, three independent slots, outstanding claims and the level 35 Passport. |
 
 ## Present · desktop game and sandbox
 
@@ -31,7 +32,7 @@ The original ZIP and complete asset library are local development references.
 Building and playing require neither of them.
 
 From the project root, with CMake 3.20+, a C11 compiler, pkg-config, raylib
-6.x (tested with 6.2.0 on Linux) and FFmpeg 6+ development libraries
+6.2+ (tested with 6.2.0 on Linux) and FFmpeg 6+ development libraries
 (`libavcodec`, `libavformat`, `libswscale`, `libavutil`, `libswresample`):
 
 ```sh
@@ -55,6 +56,14 @@ community recreation of the original *SpongeBob Moves In!* Click the
 fishhook or **merckel.dev** to open `https://merckel.dev` in the
 default browser.
 
+If a save fails during play, the game retries after five seconds. On a
+failed switch or quit, the town stays open. Check disk space and folder
+access, then choose **Save and switch** or **Save and quit**. **Go back**
+returns to the previous view with autosave enabled. Only **Quit without
+saving → Quit and discard** abandons changes since the last successful save.
+Unreadable Story slots stay locked. An unreadable Sandbox layout opens a
+temporary, unsaved session and leaves the original file alone.
+
 **Film Collection:** press V in a Story town, or Esc → Movies. The seven cards
 use saved milestones: Intro is always unlocked, the Pineapple unlocks
 SpongeBob, the first patty on the grill unlocks Mr. Krabs, and opening their
@@ -73,7 +82,17 @@ clearing each trigger a scene once. A reload uses the current milestones.
 After the Chum Bucket movie, Karen and Plankton talk. Resume on the saved
 line or replay the conversation from Plankton → Talk to Karen.
 
-**Sound:** open Sound at the bottom left of the selector or on the pause
+**Display:** press F11 or use the Fullscreen switch under Settings on the
+town selector or pause menu. The game fills the current monitor at its
+desktop resolution. Toggle again to restore the window. F11 works during
+films, too. Settings shows the current render size. The game starts windowed
+on each launch and keeps the selected mode when switching towns.
+
+The map fills windows from 4:3 through 32:9. Extra width reveals more of
+the street; taller windows show more above and below. Panels stay centered
+and movies keep their original aspect ratios. Resizing ends a pointer drag.
+
+**Sound:** open Settings at the bottom left of the selector or on the pause
 panel. The four levels control music, ambient loops, action effects and the
 intro soundtrack. M toggles mute, including during the movie; when entering
 a name it types normally. The `MIX1` settings file adds `.audio` to the
@@ -83,8 +102,13 @@ uses it exclusively while the mixer is suspended.
 Directly selecting SpongeBob alternates a greeting and a brief laugh. A completed
 activity plays a separate line on collection. The effects slider controls
 speech; the mixer drops repeat taps and defers completion until the voice is free.
-Each of the eight street events has its own sound on the effects slider.
+Street event sounds follow the effects slider.
 Street cues play alongside player actions, once at each animation beat.
+Opening the Krusty Krab plays the supplied pirate theme. A Patty or
+Krabby Patty sizzles on the grill; ketchup and fries start with a short
+pop. Collect a patty and ketchup to hear the different pickup cues. The
+Pineapple kitchen opens with a meow. Station effects soften during speech.
+A Shift-click plays one action sound, and disabled recipes stay quiet.
 
 **Story controls:** Q or the bottom-left tracker opens the task journal.
 The tracker follows actual harvests, ingredients, jobs and deliveries. Click
@@ -107,7 +131,8 @@ already on site. Crops, batches, trees, clearing, rent, fishing, running
 activities, lab work, destination jobs and cooldowns advance. School and
 beach trips first use up their fixed travel delay at 1×. Pickups wait for
 collection. Walking, visits, hunger, wish expiry and market rotation require
-live play. While focused, Pause, Help, Reset, Sound and the film gallery
+live play. While focused, Pause, Help, Reset, Settings, the save error
+prompt and the film gallery
 stop both clocks; time away from the window still counts for production.
 
 **Batch production:** hold either Shift key and click a recipe to fill every
@@ -138,13 +163,17 @@ to whole batches. Capacity is derived from the town, not stored separately.
 
 | Item | Starting capacity | Fully expanded |
 |---|---:|---:|
-| Tomatoes, lettuce, onions and kelp | 40 (3 plots) | 130 (12 plots) |
-| Krabby Patty, Salad, Sea Sir Salad and Jelly Patty | 10 (2 grills) | 35 (7 grills) |
+| Tomatoes, lettuce, onions, potatoes and kelp | 40 (3 plots) | 130 (12 plots) |
+| Krabby Patty, Salad, Sea Sir Salad, Jelly Patty and Kelp Fries | 10 (2 grills) | 35 (7 grills) |
 | Patty and ketchup | 20 | 45 |
-| Bun and plain Toast | 20 | 40 |
+| Bun, plain Toast and Sponge Cake Square Bake | 20 | 40 |
+| Banana Banana Bread | 10 | 30 |
 | Croutons | 24 (3 batches) | 56 (7 batches) |
 | Jellied Toast | 10 (1 kitchen slot) | 35 (6 slots) |
-| Each of four fruits / each of six Juice Bar drinks | 40 / 10 | 50 / 15 |
+| Each of five fruits / each of six Juice Bar drinks | 40 / 10 | 50 / 15 |
+| Sea Salt Ice Cream and Salty Banana / Banana Ice Cream | 10 / 20 | 40 / 50 |
+| Flower and Cup Coral | 40 (1 pot) | 90 (6 pots) |
+| Friendly Flower Bouquet and Capsize For Her | 10 (1 slot) | 40 (7 slots) |
 | Kelp Shake | 10 (2 blenders) | 10 |
 | Chum Chunks / Patty / Burger | 21 / 20 / 10 | 21 / 25 / 15 |
 
@@ -156,7 +185,7 @@ keeps the goods at the station until collected. Discard frees only that
 slot, without XP, progress or changes to existing stock. Shift-collect
 skips blocked batches while collecting those that fit.
 
-**Pantry:** I → Recipe book shows all 28 recipes on two pages (24 + 4),
+**Pantry:** I → Recipe book shows all 40 recipes on two pages (24 + 16),
 with missing stock, unlock conditions, quantities and times. Select an
 ingredient to follow its recipe; Back retraces links across pages. Locate
 centers the actual station. Pantry and Sell use a single page through 28
@@ -166,19 +195,29 @@ with − / + or Max and review the return before confirming. Jelly stays in
 the wallet. Desktop prices are based on one fifth of the wish coin reward,
 rounded down and capped by production cost (one coin minimum).
 
-**Day and night:** town, Fields and Lagoon lighting follow the local system clock.
+**Day and night:** town, Jellyfish Fields, Goo Lagoon and Ticki Tacka Town
+lighting follow the local system clock.
 Every quarter-hour begins with ten minutes of day followed by five of night
 (`:10–:15`, `:25–:30`, `:40–:45`, `:55–:00`). Dawn and dusk blend around
 the boundary. The sun/moon badge counts down to the next change. Opening a
 save, changing towns or resuming uses the current phase. Sky phase is not saved.
-SpongeBob's giant street bubble, its burst, wish clouds and rent pickups
-take on the colors of the sky, with a brighter minimum for the small icons.
+Ground finds, meals, costumes, nets and companion walks receive the street's
+sky and local lighting. Giant bubbles, wish clouds, placement ghosts and
+reward bubbles take on sky colors with a brighter minimum. Collected items
+brighten as they fly to the HUD. The rocket's portholes light up at night;
+the island jukebox uses the same cycling light as the one in town.
 
 **Decor and lights:** once the Pineapple opens, B → Decor → Classics has
 the Hall Monitor poster, Bubble Stand, Town Sign and Palm Hammock. Click the
 poster in town to turn it upside down. Landmarks and Beach & fun add 13
 pieces, from the Wishing Well to the jukebox. Each Story piece has its own
 lot. The Glove World balloon bobs; the Dutchman’s eyes and jukebox light up.
+Use **Put away** on a piece or its Decor card, then **B → Decor → Storage**
+to place it again for free. Each of the 17 pieces stays owned and keeps
+its facing. Esc cancels the preview and leaves the item stored. Removing
+a decoration keeps its journal progress. The rocket stays in use through
+the Mars trip, reward and exit; afterward it can be stored even on cooldown.
+The outing panel can restore a stored rocket. Light returns still refund coins.
 B → Lights offers seven kinds, up to
 24 total lights per Story town. Click one to preview night colors (original,
 amber, aqua, rose, violet), set Off / Dim / Bright, move or return it for its
@@ -204,6 +243,20 @@ stock as the pantry. Rewards are committed on drop, before the flight.
 Up to six full-width rows are visible. Scroll with the wheel over the tray
 or use the footer arrows. Selecting a hungry resident reveals their row.
 
+Feeding stays drag-only in town and at Goo Lagoon, including after Dave's
+first lunch. Clicking a resident or a wish never spends food (HEX-262).
+
+**Lunch for Two:** after Patrick and Squidward move in, **Q → Requests**
+offers two current wishes from neighbors outside. Both meals must be in
+stock, including two servings for two identical wishes. Plankton and the
+Toasterbots aren't on the supplied guest list. Another pair cycles through
+eligible combinations. An expired preview must be refreshed before acceptance.
+Accepting holds the two wish timers without reserving food. Find each diner
+and drag the dish onto their Q-marked cloud in either order. If stock runs
+out, Find kitchen locates the producer. Q tracks both drops, then offers
+one extra 10% of the combined base wish coins (rounded up) and 10 XP.
+Canceling resumes the remaining timers and keeps any delivery already made.
+
 Each ordinary offer lasts five active minutes, independent of production
 speed. The cloud bar shows time left; hover, select, or wait for the last
 30 seconds for a countdown. Unavailable residents inside or away suspend
@@ -213,11 +266,13 @@ stock, deliveries or quest progress. A missed Toast lesson can return.
 New towns roll a seed once and save the evolving stream. The ordinary menu
 respects unlocks, diets and individual preferences. Common meals get more
 weight than drinks, jelly recipes and Sea Sir Salad. Across current and
-queued requests, new rolls allow one drink across all seven recipes, two jelly meals
+queued requests, new rolls allow one drink across all eight recipes, two jelly meals
 and one Sea Sir Salad. Rare families do not repeat back-to-back. Requests
 from older saves remain valid until served or refreshed.
 Each meal lasts 50 active ticks. Solid food uses two bites and a chew;
-all seven drinks use the supplied LiquidSlurp at straw contact (tick 5).
+all eight drinks use the supplied LiquidSlurp at straw contact (tick 5).
+SpongeBob's eating clip moves the arms and mouth on the walking rig.
+The food follows the mouth while the leash stays attached to his hand.
 After a successful delivery, SpongeBob blows bubbles, Mr. Krabs counts
 bills, Sandy does karate, Mrs. Puff inflates, Larry flexes, Plankton drums
 and Patrick cartwheels. Each gets 54 active ticks after eating. Squidward
@@ -273,8 +328,8 @@ travel signs, plots, decorations, lights and Sandbox have no construction delay.
 | Pineapple / Dave's house / Bakery | 0:30 / 0:45 / 1:00 |
 | Net Store, Judy's house, Barg'N-Mart | 2:00 |
 | Harry's house | 3:00 |
-| Patrick's Rock, Squidward's house, Juice Bar, Chum Bucket, Chuminator, Police Station, KelpShake | 5:00 |
-| Treedome, Reef Cinema, Gym, Boating School, Mrs. Puff's house, Fry Cook Museum, Plankton's Workshop | 10:00 |
+| Patrick's Rock, Squidward's house, Juice Bar, Chum Bucket, Chuminator, Police Station, KelpShake, Ice Cream Shop | 5:00 |
+| Treedome, Reef Cinema, Gym, Boating School, Mrs. Puff's house, Fry Cook Museum, Plankton's Workshop, Jail | 10:00 |
 
 **Asphalt:** once the Pineapple opens press R or click Build → Asphalt.
 Left drag paints, right drag erases, middle drag pans. The Erase toggle also
@@ -285,16 +340,46 @@ Routes replan after a stroke or undo. If no street is reachable, walkers
 can cross open sand to a reachable doorstep. Disconnected street networks
 still use the closest reachable street end for transfers.
 
-**Land:** L, Build → Land or clicking unowned sand opens the parcel map.
-Choose an owned diamond to visit or a neighboring + to see the price and
-confirm a purchase. The central 18×18 is four 9×9 parcels. After building
-the bakery, extend it by up to 12 more, to 36×36. The desktop price curve
-is 10, 50, 160, 240, 400, 700, then 1,200 coins each, adapted from
-`assets/moves-in/source/obb/assets/Spreadsheets/export/{Terrain,TerrainSlots,InitialUnlocks}.csv`.
-The original `Quests/q_2.json` quest 40039 requires both the bakery and
-a later fish house and points at a specific sector. This slice uses the
-bakery and any adjacent parcel, with the supplied first reward of 10 coins
-and 25 XP.
+**Land:** L, Build → Land or clicking unowned sand opens the map in Story
+from day one. Pan to an edge and choose a neighboring +. Review the price,
+balance and next price. Enter confirms, Esc cancels and Home recenters.
+An owned parcel offers Visit. R and C enter Road and Clear directly from
+Land once unlocked. L returns to Land from either tool. The starter 18×18 contains four free 9×9
+parcels. The first seven purchases cost 10, 50, 160, 240, 400, 700 and
+1,200 coins. Each later purchase costs 1,000 more, up to 50,000 from
+purchase 56 onward. Quest 40039 pays back the first 10 coins and grants
+25 XP once. Older 16-parcel towns keep all 12 purchases. Their next one
+costs 7,200. Buying early can delay Dave and the Bakery; the free
+Pineapple still pays rent.
+
+The original 36×36 map and all new parcels share one view. Signed terrain
+supports ownership, paving, clearing and cakes. Buildings, ordinary town
+walkers and production addresses still use the original 36×36 area.
+
+**Town finds:** after Dave’s first lunch, T or the Finds chest opens a
+list of free pickups and their timers. Its badge counts available items.
+Notices wait for conversations and messages to finish. Zoom or drag
+from either pickup to move the view without collecting it.
+Locate centers a find. Click it on the sand or use Collect on its row.
+New chests favor clear sand just to the left or right of a building,
+with a brief glint on the clasp. If both sides are blocked, search open
+sand before resorting to the last legal gaps. Loose wood favors open sand.
+Each reward is rolled on arrival and remains until collected. A waiting
+find occupies one tile; collect before building or paving there. A full
+town retries after five seconds. Searches use active time at either speed;
+editing the layout, pausing and time away do not advance them.
+
+The desktop introduction places four pieces of loose driftwood together
+after 10–20 seconds and the first treasure chest after 30 seconds. The
+driftwood tutorial starts after lunch because the original seasonal
+building gate in quest 2530 is unavailable. The Pantry holds resource
+9004 separately from food. Click its tile to reopen Finds. Buried
+driftwood still uses the paid clearing rules below.
+
+Claiming restarts that item's regular schedule: one chest every 16–36
+active hours, one bundle of 1–5 driftwood every 5–120 active minutes.
+A chest pays 5, 10, 15, 20 or 25 XP and 0, 1, 2, 3 or 10 jelly. The
+five jelly weights total 101 and are drawn proportionally.
 
 **Clearing:** after the first expansion, click an individual piece on owned
 land, review its price, time and reward, then confirm Clear. The journal's
@@ -302,9 +387,23 @@ Locate button highlights an example. The first chosen piece adapts quest
 40040 and tutorial debris 4095: 5 coins, instant, +5 XP and 1–2 jelly,
 plus 25 coins and 25 XP once. Other pieces show timer bubbles; pop the XP
 star to collect. Up to 16 jobs run at production speed. A job reserves its
-root until collection. Other scenery remains decorative during placement.
+root until collection. After the first clear, C or Asphalt → Clear starts
+multi-selection. Drag over scenery, review the total and confirm once. Esc
+cancels. Middle drag pans. A paid batch shares the same job slots as
+individual clearings. Outer roots need clearing before paving.
 
-**New neighbors:** after expanding and clearing one piece, Q or B offers both
+**Exploding cake:** at level 8 with the Bakery open and the first ordinary
+clear complete, click scenery and choose Exploding cake. The free 5×5 preview
+shows the price, current jelly balance and any shortfall. Back or Esc returns
+to the single-piece offer. **Spend 25 jelly** buys and uses one cake, clearing
+all gold-outlined pieces instantly. A changed area requires a fresh preview.
+The price covers the entire area. No coins or Pantry items are spent and
+there is no reward. Both parts of a clump can count. Roads, buildings,
+decorations, ground finds, unowned tiles and roots with active or ready
+clearing jobs stay intact. The cake lands after ten active ticks. Its
+three-quarter-second boom follows the Effects slider and softens during speech.
+
+**New neighbors:** after opening the Bakery, expanding and clearing one piece, Q or B offers both
 new homes in either order. Patrick’s Rock costs 800 coins and pays 70 coins
 and 6 XP every 12 production hours. Squidward’s Easter Island house costs
 1,200 coins and pays 30 coins and 2 XP every hour. Each gives 10 XP, plays
@@ -327,9 +426,30 @@ the next award. These base capacities come from the neighborhood and wishes:
 
 Plots 6–12 unlock individually at 25, 40, 55, 75, 100, 125 and 150 new
 deliveries. B → Build or Q offers each available plot for coins, in order:
-25, 50, 75, 100, 150, 200, 250, 300, 400. Kitchen slots unlock automatically.
+25, 50, 75, 100, 150, 200, 250, 300, 400. Kitchen slots unlock automatically
+except additional Ice Cream Shop freezers, which cost 25 jelly each.
 Use `job_slot` for a station and its zero-based position. Use `day_lot_index`
 for compact live town indices.
+
+**Town Passport:** XP star → Town Passport opens the first ready stamp, or
+the first unfinished goal. Five tabs preview every goal from 11 through 35.
+The level unlocks its stamp, not the existing resident or business. Earlier
+progress counts. Click a card for its next step and a shortcut. **Stamp it!**
+adds one jelly per card, five for Full house, separate from the automatic
+level payout. No order is required. Stock checks leave the drink in the
+Pantry, and the stamp stays after serving or selling it.
+
+| Levels | Stamp goals in order |
+|---|---|
+| 11–15 | Welcome Judy, open Barg'N-Mart, unlock Jelly Patty, plant an Apple Tree, stock Apple Juice |
+| 16–20 | Welcome Harry, plant a Lemon Tree, stock Lemonade, plant a Lime Tree, unlock Citrus Slurvey |
+| 21–25 | Welcome Mrs. Puff, claim Judy’s Museum visit, open Ice Cream, stock Salty Banana, collect Patrick’s stash |
+| 26–30 | Welcome Neptune, open the Flower Shop, place a pot, deliver a bouquet, open the Perfume Shop |
+| 31–35 | Deliver perfume, collect the grill prize, welcome Larry, open the Workshop, welcome 17 residents |
+
+Level 13 still teaches Flower. Its producer opens at 27. At 35, the XP
+star shows stamp progress and the next unfinished goal or a completed
+Passport. The star’s red ! can mean a daily bonus or a ready stamp.
 
 **Daily bonus:** click the XP star → Daily bonus. The red ! marks an
 available reward. Click Today or Collect bonus once per local calendar
@@ -385,6 +505,23 @@ Krusty Krab for 900 production seconds (45 seconds at 20×). Discovery
 happens on delivery, independently of journal claims. Completed goals
 count even if they precede earlier claims. Collect the five rewards in
 order. The pantry locates ingredients and dishes on the map.
+
+**Grill and Bakery specials:** serve Mr. Krabs his Toast wish to learn
+Croutons. The following two finished dishes also require that discovery.
+Their ingredients unlock independently, and only collected stock beyond
+current and queued wishes can generate a new request.
+
+| Recipe | Source | Ingredients | Time | XP | Sell |
+|---|---|---|---|---:|---:|
+| Sponge Cake Square Bake | Level 8, Bakery | 25 coins | 15 min | 1 | 14 |
+| Banana Banana Bread | Bakery | 1 cake base + 4 market bananas | 5 min | 13 | 23 |
+| Potato ×2 | Level 9, Net Store open, Seed Shop | 18 coins | 20 min | 4 | 8 each |
+| Kelp Fries | Krusty Krab | 5 potatoes + 3 kelp | 1 h | 20 | 26 |
+
+SpongeBob, Dave, Larry and Gene can ask for bread (118 coins, 10 minutes full).
+Sandy or Pearl can ask for fries (132 coins, 90 minutes full). Each gives 1 XP plus
+the normal bonus. At 20×, baking bread takes 15 seconds and frying a side
+takes three minutes.
 
 **Jelly recipes:** The Pineapple has
 one kitchen slot when the store opens. Combine Toast with one jar there.
@@ -511,6 +648,23 @@ teacher and all pupils. They stay inside the museum after arrival, including
 on reload, and leave by its current door on completion. Claim the shared
 reward once before choosing another class.
 
+The Museum also hosts Judy’s independent visit and is King Neptune’s home.
+After collecting a Krabby Patty and opening the Museum (either order), choose
+**Welcome Neptune** there for one resident and 10 XP. A previously built
+Museum uses the same invitation. Neptune starts with a Krabby Patty wish;
+his other table 12 meals are Toast, Jellied Toast, Jelly Patty, Apple Juice
+and Salty Banana. Museum rent pays 80 coins and 12 XP every three hours.
+Judy can visit before the invitation. She shares her work slot with Sniff
+fresh buns but keeps separate rewards and cooldowns. Collect at Judy’s
+return bubble or the Museum after she steps out.
+
+Open **Grill contest** from the Museum, the Krusty Krab or either chef.
+Both walk to the Krusty Krab; the clock starts with the second arrival.
+The contest uses no kitchen slots. Click the restaurant timer to watch
+the chefs. SpongeBob is free when the timer ends. The single prize waits
+at the restaurant until three patties fit. Each new activity has its own
+two-minute cooldown after collection.
+
 The Story school includes its attached 6×6 driving course. Click the building
 or the track to open lessons. The course moves and flips with the school.
 Older 3×3 schools use a compact course until all 36 cells are free and owned.
@@ -542,28 +696,45 @@ sparring. Each location has two solo fishing timers and one shared team
 timer. Both partners see the same team cooldown. 20× speeds up work timers;
 walks, individual movements and musical phrases stay at normal speed.
 
+Indoor assignments give the player time to restock before residents
+return for their next meal. Street performers can still eat during a job.
+The shorter desktop timers keep the same rewards. For example, Weekly
+allowance earns 70 coins per resident-hour before the
+cooldown. For comparison, two Salads earn 26 coins, cost 5 coins in crops
+and keep each recipient full for just over five minutes. Serving meals
+regularly can earn more when ingredients and kitchen slots are available.
+
 | Resident | Action | Production time | Claim |
 |---|---|---|---|
 | Mr. Krabs | Count money at the Krusty Krab (after Pineapple placement) | 5 min | 5 XP, 11 coins |
+| Pearl + Mr. Krabs | Weekly allowance at the Krusty Krab | 1 hour | 140 coins and 30 XP together |
 | SpongeBob | Jellyfish Dance at home (after opening the Net Store) | 2 min | 15 XP, 1 jelly |
 | SpongeBob | Walk Gary (after Pineapple; follows at snail pace and waits at turns) | 5 min | 5 XP, 25 coins |
 | SpongeBob | Walk a jellyfish (after Net Store; releases it without a catch) | 5 min | 5 XP, 25 coins |
+| SpongeBob + Patrick | Mermaid Man movie night at the Reef Cinema | 45 min | 27 XP, 120 coins, 1 jelly together |
+| SpongeBob + Patrick | Pretend trip to Mars in Sandy's rocket | 30 min | 25 XP, 100 coins, 1 jelly together |
 | Dave | Sightseeing with a camera | 3 min | 5 XP |
-| Dave | Popcorn outing at the Reef Cinema | 2 hours | 11 XP, 50 coins |
-| Plankton | Drum up business outside the Chum Bucket | 4 hours | 14 XP, 65 coins |
-| Red T119C / Green T119A / Blue T119B | Breakdance / Short-Circuit / Malfunction | 4 hours each | 14 XP, 65 coins each |
-| Larry | Pump iron at the Gym | 4 hours | 14 XP, 65 coins |
-| Larry | Lifeguard shift at Goo Lagoon | 2 hours | 11 XP, 50 coins |
-| Larry + Sandy | Weightlifting contest | 1 hour | 29 XP, 125 coins, 1 jelly together |
+| Dave | Popcorn outing at the Reef Cinema | 45 min | 11 XP, 50 coins |
+| Gene Scallops | Brainstorm puns at the Reef Cinema | 1 hour | 14 XP, 65 coins and a review |
+| Man Ray | Visit cronies at the Jail | 1 hour | 18 XP, 70 coins |
+| Plankton | Drum up business outside the Chum Bucket | 1 hour | 14 XP, 65 coins |
+| Plankton | Mini robot experiment with Karen | 15 min | 8 XP, 20 coins, 1 part |
+| Red T119C / Green T119A / Blue T119B | Breakdance / Short-Circuit / Malfunction | 1 hour each | 14 XP, 65 coins each |
+| Larry | Pump iron at the Gym | 1 hour | 14 XP, 65 coins |
+| Larry | Lifeguard shift at Goo Lagoon | 45 min | 11 XP, 50 coins |
+| Larry + Sandy | Weightlifting contest | 45 min | 29 XP, 125 coins, 1 jelly together |
 | Mrs. Puff | Chat with lamp at home | 5 min | 5 XP, 11 coins |
-| Mrs. Puff + SpongeBob | Driving lesson at school | 1 hour | 10 XP, 40 coins |
-| Mrs. Puff + Squidward | Compare notes at home | 4 hours | 14 XP, 65 coins |
-| Mrs. Puff + 1–3 pupils | Museum field trip | 1 hour | 10 XP + 5 XP per pupil, 40 coins |
+| Mrs. Puff + SpongeBob | Driving lesson at school | 15 min | 10 XP, 40 coins |
+| Mrs. Puff + Squidward | Compare notes at home | 30 min | 14 XP, 65 coins |
+| Mrs. Puff + 1–3 pupils | Museum field trip | 15 min | 10 XP + 5 XP per pupil, 40 coins |
 | Patrick | Lift my rock | 2 min | 5 XP |
+| Patrick | Secret ice cream (after the Ice Cream Shop opens) | 30 min | 1 Sea Salt Ice Cream, 40 coins, 10 XP |
 | Squidward | Clarinet parade | 5 min | 5 XP, 11 coins |
 | Sandy | Karate practice | 5 min | 5 XP, 11 coins |
 | Sandy + SpongeBob | Spar by the Treedome | 5 min | 12 XP, 22 coins together |
 | Judy | Sniff fresh buns | 5 min | 5 XP, 11 coins |
+| Judy | Admire the exhibits at the Fry Cook Museum | 90 min | 26 XP, 85 coins |
+| King Neptune + SpongeBob | Grill contest at the Krusty Krab | 1 hour | 33 XP, 3 Krabby Patties including the team bonus |
 | Harry | Practice scowling | 5 min | 5 XP, 11 coins |
 
 Outdoor jobs unlock when that resident moves in. Patrick walks to his actual
@@ -604,7 +775,7 @@ eligible event every 40–60 active seconds in town, at either speed. Each
 choice excludes the previous event type. If none can run, the game tries
 again in 2–5 seconds. The clock, previous pick and individual cooldowns
 are local to the current session. Building and destination views pause
-the countdown. There are eight possibilities:
+the countdown. There are nine possibilities:
 
 - Two passing neighbors wave, nod and exchange a pair of chirps. A solo
   walker can do a little two-step to a banjo riff with floating notes.
@@ -614,6 +785,10 @@ the countdown. There are eight possibilities:
   animation and does not change the player's balance.
 - Plankton sneaks up to the Krusty Krab and Mr. Krabs shouts as he gives chase.
 - Gary meows as he wanders off for a short search.
+- Man Ray tries to hand a dropped coin back to a passing neighbor on a
+  paved street. The four-second scene has a 120–210 second cooldown. A
+  selection, delivery or new job ends the encounter. The player's wallet
+  and both wishes stay unchanged by the gag.
 - Patrick snores on a street or SpongeBob blows an enormous bubble that
   whooshes and pops. A nearby idle neighbor can ride inside the bubble,
   then land back on the same stretch of street. The rider's wish stays
@@ -623,6 +798,11 @@ the countdown. There are eight possibilities:
   waits 90–150 seconds before becoming eligible and has a random
   4–7 minute cooldown after each appearance. Each of these two moments earns 1 XP
   and a 10% chance of 1 jelly. One pickup per actor can wait.
+
+**Offscreen play:** street events, invitations, routes and rewards use
+world positions, including while panning. A sound that starts offscreen
+stays silent when the camera returns. The bubble's visible lift can adapt
+to the height of the HUD.
 
 **Street reactions:**
 The Pineapple's vibration, lights and notes follow the 125 BPM recording;
@@ -648,10 +828,85 @@ for plots 6–12 intact. Their homes cost 1,500/250/600 coins. The Treedome
 pays 100 coins and 18 XP per six production hours; the other two homes
 each pay 40 coins and 3 XP every three hours.
 
+**Pearl:** level 5 and an open Bakery unlock the Anchor House at
+**B → Places**. The desktop price is 720 coins and construction takes
+five production minutes. Opening pays 10 XP and welcomes Pearl. Next or
+Enter advances her four-line conversation with Mr. Krabs; Skip or Esc
+ends it. An interrupted welcome resumes on the saved line.
+Pearl starts with a Krabby Patty wish. If it expires, serve the dish
+shown in her new cloud. Her other requests follow wish table 13.
+Select Pearl → Anchor House to locate it.
+Her hourly visit pays 60 coins and 8 XP on collection. Moving or turning
+the house preserves rent and the completed introduction. Mr. Krabs
+stays at the restaurant.
+
+**Weekly allowance:** after Pearl's introduction, click her or Mr. Krabs
+and choose Weekly allowance, or open the Krusty Krab → Allowance. Read
+their exchange with Next line or Enter, then start talks. Both must be free.
+The second coin rolls back into the till during Mr. Krabs’s counteroffer
+and returns to Pearl on the final line. Read again replays the exchange
+without changing the wallet or restarting a job.
+The timer starts when the second arrives at the restaurant. Cooking and
+other residents' activities continue. Click the timer to check on them.
+At 20×, one production hour takes three minutes. Both leave at the end.
+Collect once from Pearl’s bubble at the restaurant or from the panel for
+140 coins and 30 XP, including a team bonus of 10 coins and 2 XP. The
+two-minute cooldown is independent of Count money. A blocked trip cancels
+for both with no payout or cooldown.
+
+**Man Ray:** at level 18 with the Bakery open, use B → Services → Jail.
+Place the 4×4 site for 12,000 coins. It takes ten production minutes to
+open. Man Ray moves in for 10 XP and asks for a Krabby Patty. Later
+wishes include Toast and stocked Lemonade. His rent pays 120 coins and
+10 XP every 24 production hours. Click Man Ray → Find Jail to locate
+the building, or use the Jail's Find Man Ray button to locate him outside.
+
+Open the Jail for **Visiting hours**. Serve one meal and claim a Visit
+cronies reward in either order. The two checkmarks use the saved delivery
+and job counts. The visit takes one production hour after he enters
+(3 minutes at 20×), with a two-minute cooldown on collection.
+Man Ray speaks when the Jail opens. Direct clicks cycle through three
+short reactions. He comments after finishing his food or drink. At the start
+of Visit cronies, listen for the latch when he enters, followed by his line.
+Collecting the reward triggers a separate response. These use the Effects
+slider. Muting or switching towns clears waiting lines.
+
 **Reef Cinema:** level 5 and a Bakery unlock the 1,600-coin theater in
-B → Places. Click the theater or Dave → Popcorn outing. The screening
-starts when he enters (six minutes at 20×). His reward and two-minute
-cooldown are independent of sightseeing. The two jobs share Dave's time.
+B → Places. Click the theater → Dave's outing or Dave → Popcorn outing.
+The screening starts when he enters (2:15 at 20×). His reward and
+two-minute cooldown are independent of sightseeing. The two jobs share
+Dave's time.
+
+**Gene Scallops:** click an open Reef Cinema → Welcome Gene, including
+in older towns. Gene moves in once for 10 XP. Drag Toast to his first
+wish. His table 5 also includes Sea Sir Salad, Orange Nut, Lemonade and
+Banana Banana Bread. Select Gene → Reef Cinema to locate his home. Collect
+60 coins and 5 XP every eight production hours at the theater. The town
+holds 20 Story residents. The Full house stamp still requires 17.
+
+Click Gene or the cinema → Brainstorm puns → Start writing. Once inside,
+he works for an hour (3 minutes at 20×). Claim at his bubble or through
+the panel. His latest review stays on the cinema stage. The two-minute
+cooldown starts on collection. Gene, Dave and the movie-night pair can
+use the same door and work independently.
+
+**Movie or Mars:** once Patrick moves in, click either friend → Movie or
+Mars. The cinema's Movie night for two button and the rocket's Trip to Mars
+button open the same choice. Place the 100-coin rocket using B → Decor →
+Landmarks or directly from the outing panel. Start movie night or Blast off!
+reserves both friends. Follow the portraits to the venue; the first arrival
+waits inside. Moving the venue changes the route and the exit. A blocked
+walk cancels after 30 seconds with no cooldown. Both may eat on the way.
+
+The marquee lights or rocket exhaust start with the second arrival.
+Smoke rolls continuously from the fins until the trip ends. The rocket
+is silent at launch and while panning or zooming. At 20×
+the show takes 2:15 and the imaginary flight takes 1:30. The clock
+continues offline once both are inside. They return together and leave a
+single pickup at the venue. Claim it there or in the panel. Each total
+includes a teamwork bonus of 20 coins, 5 XP and 1 jelly. Collect before
+choosing another outing. Only the one just claimed rests for two production
+minutes. Dave can use the cinema at the same time.
 
 **Chum Bucket:** collect a Krabby Patty at the grill and open the Net Store
 to unlock the 500-coin restaurant under B → Places. On first opening
@@ -659,7 +914,7 @@ Plankton arrives in his original skippable short. He roams and asks for
 plain Toast, switching to Salad if missed. Like Mr. Krabs, he works from a business without home rent.
 Click Plankton → Drum up business for a march around the entrance. The
 timer starts on arrival. The 56-frame mallet pattern and drum sound run
-in real time even at 20× (12 minutes for the job).
+in real time even at 20× (three minutes for the job).
 
 Click the Chum Bucket or choose B → Services to place the Chuminator
 (500 coins). The mill and the Bucket start with two independent slots
@@ -670,6 +925,71 @@ Patty in 1 hour, then combine one patty and one bun into a Chum Burger in
 in stock for Plankton’s next eligible wish. Drag it from the Wishes tray
 for 50 coins and 1 XP plus the ordinary bonus. The Toasterbots can request it
 after they move in. New requests account for burgers already spoken for.
+
+**Flowers and perfume:** **B → Gifts** shows the two shops and free pots.
+Level 13 (6,150 XP) teaches Flower, including in older towns. This is a
+recipe, not an item. Level 27 (189,975 XP) and an open Pineapple allow
+the 2×3 Flower Shop for 7,000 coins. Open it to place up to six 1×1 pots
+for free (+5 XP each). Click a pot to plant there or use **Manage pots**
+at the shop for all six. Shift-click plants or collects across pots.
+Each growing job stays with its pot when moved. Shop and pot upgrades
+and boosts are independent.
+
+Level 30 (329,075 XP), a placed pot and Judy or Mrs. Puff unlock the 2×2
+Perfume Shop for 10,000 coins. Both shops open in five production minutes
+for 10 XP, start with one slot and offer six more at 25 jelly each.
+
+| Product | Station | Cost | Time | XP | Sell |
+|---|---|---|---|---:|---:|
+| Flower | Flower Pot | 20 coins | 5 min | 1 | 11 |
+| Cup Coral | Flower Pot | 30 coins | 15 min | 3 | 15 |
+| Friendly Flower Bouquet | Flower Shop | 5 Flowers | 30 min | 20 | 36 |
+| Capsize For Her | Perfume Shop | 2 Flowers + 2 Cup Coral | 15 min | 22 | 43 |
+
+Collect a finished gift, use **Find** on the purple Gifts tray and drag
+the item to its recipient or heart. Meal clouds remain visible beside the
+hearts, including Q markers and timers. **Wishes** returns to the food tray.
+Each shop shows the current recipient and payout. Bouquets rotate between
+SpongeBob, Dave and Judy (180 coins, 1 XP). Perfume rotates between Judy
+and Mrs. Puff (215 coins, 1 XP). Only residents in town enter the rotation.
+Each gift has its own two-minute production cooldown (6 seconds at 20×).
+The Flower Shop rotates four ways; pots and the Perfume Shop flip. Wrong drops keep
+stock. Handoffs use a separate 90-tick pose on each recipient. The wrapper
+meets the hand or fin at tick 10. Two sniffs or a spritz at tick 29 precede
+a happy hop and a return to the same walk. Meals and new assignments wait
+for the three-second reaction. Each recipient has independent sound playback.
+Hearts and scent effects use the live clock even at 20×. Each reward is
+committed on the drop; no pose is
+saved. Gifts do not advance wish progress, change hunger, draw a new meal
+or complete a lunch request.
+The desktop scent uses the current cast's tables instead of the original
+starter 70006, which only Sophie requests. Cup Coral yields the flower
+ingredient alone; the separate Coral Bits resource is outside this chain.
+
+**Ice Cream Shop:** at level 23 (84,175 XP) with the Pineapple open, use
+B → Places to buy the 2×2 shop for 6,500 coins. It uses the Juice Bar's
+five-minute desktop build time and pays 10 XP. Start with one freezer.
+Add up to six more for 25 jelly each. Jobs run in parallel and move with
+the building. The station has its own upgrade tiers and boost.
+
+| Recipe | Source | Ingredients | Time | XP | Sell |
+|---|---|---|---|---:|---:|
+| Sea Salt Ice Cream | Ice Cream Shop | 8 coins | 5 min | 1 | 7 |
+| Banana ×2 | Level 8, Barg'N-Mart | 12 coins | 10 sec | 1 | 5 each |
+| Banana Ice Cream | Ice Cream Shop | 4 bananas | 10 min | 17 | 17 |
+| Salty Banana | Ice Cream Shop | 1 of each scoop | 5 min | 13 | 18 |
+
+Bananas are a regular order, independent of rotating specials. The banana
+scoop is an ingredient. SpongeBob and Dave roll for Sea Salt (38 coins)
+or Salty Banana (94 coins); King Neptune can also request Salty Banana.
+Both require stock beyond existing requests. Both pay
+1 XP plus the ordinary bonus and give ten minutes of fullness.
+
+Click Patrick → Secret ice cream to send him inside his rock. His search
+timer starts on arrival. The rock shakes in place. Claim the scoop beside
+the rock or in his activity panel. A full Pantry or wallet keeps the reward
+waiting. The search and Lift my rock use separate counts and two-minute
+cooldowns, but Patrick can only do one at a time.
 
 **KelpShake:** opening the Net Store unlocks kelp at the Seed Shop and
 Q → Best Frenemies. Plant for 12 coins per plot. Collect two kelp and 2 XP
@@ -682,7 +1002,9 @@ Pantry sales pay 5 coins per kelp and 11 per shake.
 
 **Best Frenemies:** follow Mr. Krabs and Plankton from rivalry to truce in
 the journal. Collect two shakes. Dave has priority for the next drink when
-available and hungry or between tastes. Existing orders stay in place.
+available with a timed wish or between tastes. Holding his lunch in
+Requests before the first taste leaves the Juice Bar open to others.
+Existing orders stay in place.
 Serve his current wish, then
 give him two requested shakes within 20 active minutes, with a normal meal
 between them. Each shake pays 55 coins and 1 XP plus the usual bonus and
@@ -705,7 +1027,7 @@ neighborhood before another approach. It gives no reward, takes no job slot
 and runs on the normal walking clock.
 
 **Karen’s lab:** click the Chum Bucket or Plankton → Karen’s lab. An idle
-Plankton can run a 30-minute experiment while the kitchens work. Claim 20
+Plankton can run a 15-minute experiment while the kitchens work. Claim 20
 coins, 8 XP and one robot part. The lab has its own two-minute cooldown.
 Store up to 20 parts. Click their pantry tile to find the Bucket; trade
 them at the lab for 10 coins each.
@@ -716,7 +1038,7 @@ and claim Drum up business. Sold robot parts still count. The 2×2 Workshop
 costs 500 coins and takes ten production minutes. Opening pays 10 XP, adds
 three residents and introduces the trio through the Workshop panel. Click
 the Workshop to assign several jobs in succession or a robot to follow a
-single job. Each takes 12 minutes at 20×. Each robot has a separate cooldown
+single job. Each takes three minutes at 20×. Each robot has a separate cooldown
 and asks for Toast or an available Chum Burger. Red represents the household
 for one rent visit and one 100-coin, 18-XP payment every six production hours.
 
@@ -745,10 +1067,10 @@ only with uncommitted stock. Fullness precedes a 1–3 second wish delay.
 
 | Drink | Additional gate | Ingredients | Base time | Fullness | Residents |
 |---|---|---|---:|---:|---|
-| Apple Juice | None | 4 apples | 2 min | 360 s | Judy, Harry, Sage, Coral |
+| Apple Juice | None | 4 apples | 2 min | 360 s | Judy, Harry, Sage, Coral, King Neptune |
 | Orange Juice | None | 4 oranges | 1 min | 420 s | Patrick, Harry |
-| Orange Nut | Level 8 and an Orange Tree | 4 oranges, 1 Orange Juice | 5 min | 600 s | Patrick |
-| Lemonade | Lemon Tree | 4 lemons | 4 min | 480 s | Sandy |
+| Orange Nut | Level 8 and an Orange Tree | 4 oranges, 1 Orange Juice | 5 min | 600 s | Patrick, Gene |
+| Lemonade | Lemon Tree | 4 lemons | 4 min | 480 s | Sandy, Gene, Man Ray |
 | Limeade | Lime Tree | 4 limes | 8 min | 864 s | Squidward, Harry |
 | Citrus Slurvey | Lemon and Lime Trees | 1 Orange Juice, 4 Lemonade, 4 Limeade | 6 h | 21,600 s | Mr. Krabs, Harry |
 
@@ -882,14 +1204,122 @@ YYYYMMDD at 5,823, the card position at 5,827 and level at collection
 at 5,831. FNV-1a is at 5,835. A town uses BBE1 after its first daily
 claim, including when no Fields hunt is active. Earlier saves start
 with an unclaimed card.
-Destination slots are stable; removing a lamp compacts its facing bit with
-its color and brightness. An unplaced item cannot have a facing bit set.
+BBE2 (5,867 bytes) adds the shared outing kind, arrival mask and remaining
+ticks at 5,835, 5,839 and 5,843. Movie and Mars claim counts start at
+5,847, cooldowns at 5,855 and FNV-1a at 5,863. The daily card can be blank.
+The first outing uses BBE2 even during the walk. Reload restores each
+indoor guest and replans any unfinished route. A kind with zero ticks is
+an unclaimed team result. Prior saves start with both outings idle.
+BBE3 (5,907 bytes) begins when town searches start. The private seed
+and driftwood count are at 5,863 and 5,867. Chest and wood records at
+5,871 and 5,887 each store active ticks, one-based row-major tile
+(zero while waiting), jelly or wood amount, and XP. FNV-1a is at 5,903.
+Older eligible towns begin the introduction on their first active tick.
+BBE4 (6,019 bytes) begins on placement of the Ice Cream Shop. At 5,903:
+lot 41's origin, flip and construction ticks. The rear bit stays in BBDQ.
+Four stocks (28–31) start at 5,919; seven jobs (45–51) at 5,935. Freezer
+tier, boost and purchased slot count begin at 5,991. Patrick's search flag,
+claim count and cooldown start at 6,003. FNV-1a is at 6,015. The search
+uses Patrick's existing work phase and ticks. Earlier towns have no shop
+or search, and the finds clock may be unstarted in BBE4.
+BBE5 (6,023 bytes) appends a 32-bit storage mask at 6,015, followed by
+FNV-1a at 6,019. Bits 12–28 correspond to the single-copy decor lots.
+Stored pieces have no live cell, but retain their BBD9/BBDQ facing bits.
+The shop is optional. Emptying storage returns to the earliest compatible
+format. Destination slots are stable; removing a lamp compacts its facing
+bit with its color and brightness. Unowned lots cannot have facing bits.
+BBE6 (6,063 bytes) stores Potato, Kelp Fries, Sponge Cake Square Bake and
+Banana Banana Bread (food IDs 32–35) at 6,019. At 6,035 two request lines
+each store a resident ID, food ID and next delivery count. Zero targets
+mean no request. The resident's existing served counter tracks completion.
+FNV-1a is at 6,059. BBE6 also covers bananas ordered before the Ice Cream
+Shop, new jobs in old slots, new wishes and fullness beyond the old menu.
+BBE7 (6,399 bytes) begins on placement of the Flower Shop. The two
+shops start at 6,059 (origin, flip, construction ticks); the six ordered
+pot origins and flip bits start at 6,091. The Flower Shop rear bit stays
+in BBDQ. Four stocks (IDs 36–39) begin at 6,163. Jobs 52–57 are pots,
+58–64 the florist, 65–71 perfume (from 6,179). Three station tiers and
+boosts begin at 6,339. From 6,363 each shop stores recipient + 1,
+delivery count, cooldown and extra slots. FNV-1a is at 6,395.
+BBE8 (6,455 bytes) begins when Neptune joins or Judy starts her first
+Museum visit. From 6,395: welcome flag, rent, resident 16’s nine fields
+(wish, wait, served, age, visit, work phase, ticks, claims, cooldown)
+and Judy’s visit flag, claims and cooldown. FNV-1a is at 6,451. BBDV’s
+shake arrays keep 16 slots and BBDD’s group cooldown offsets stay fixed.
+Older saves load without an automatic welcome. While the chefs compete,
+their existing work records store arrivals separately, then the same
+remaining time. Only Neptune keeps a ready record.
+BBE9 (6,459 bytes) starts on the first explicit Passport claim. At 6,451,
+one unsigned word stores stamps 11–35 in bits 0–24. FNV-1a is at 6,455.
+Reject unknown bits, unmet permanent goals and stamps above the town level.
+All earlier layouts start unstamped; opening a preview pays nothing.
+BBEA (6,519 bytes) starts with Anchor House placement. At 6,455 it appends
+the origin, low facing bit and construction ticks. The rear bit uses BBDQ.
+Pearl’s rent starts at 6,471 and her nine resident fields at 6,475.
+Her one-based welcome line at 6,511 is zero once dismissed. FNV-1a is
+at 6,515. Earlier saves keep their existing homes, cooldowns and stamps.
+BBEB uses the same 6,519 bytes once an allowance job starts. Pearl’s
+previously unused work, completion and cooldown fields record the shared
+assignment. Mr. Krabs has a matching trip and timer until the talks end.
+BBEC (6,563 bytes) begins when Gene joins. At 6,515 it adds his welcome
+flag, rent and resident 18’s nine fields in BBE8 order. The checksum
+starts at 6,559. Earlier cinemas keep their existing screenings and offer
+the invitation. Gene’s new job stores desktop ticks directly.
+BBED (6,619 bytes) begins with Jail placement. At 6,559 it adds the
+origin, low facing bit and construction ticks. The rear bit uses BBDQ.
+Man Ray’s rent is at 6,575, followed by resident 19’s nine fields in
+BBE8 order at 6,579. The checksum starts at 6,615.
+Long assignment timers retain their original units on disk. Convert the
+remaining fraction to desktop ticks on load, rounding up. Reverse the
+conversion on save, rounding down. This preserves existing progress and
+avoids accumulating rounding errors on repeated saves. Walking, travel,
+production slots, rent and cooldowns keep their existing units.
 The writer selects the earliest compatible format from
-BBD3 onward; a stamped Story town uses at least BBDT. Sandbox BBTOWN 2 adds per-object light mode and BBTOWN 3 adds
+BBD3 onward; a Story town with a clock timestamp uses at least BBDT. Sandbox BBTOWN 2 adds per-object light mode and BBTOWN 3 adds
 facing; version 4 uses the same columns and permits rear facings 2 and 3
 on buildings. Default layouts still use version 1. BBD1 and BBD2 upgrade on the next save;
 BBD1 starts with the original six positions and four parcels. Unreadable
 slots are not offered as empty.
+
+### Infinity City · Story land and engineering checks
+
+The first land purchase in this build upgrades that slot to `BBC2`. Keep
+a backup before opening a town in a different build. Earlier executables
+cannot open expanded slots. No separate land executable is required.
+`BBC1` is the isolated engineering format. Story rejects it and the
+engineering writer refuses to replace Story files.
+
+| What | Path | Linear |
+|---|---|---|
+| Sparse parcels and persistent IDs | `src/core/{city.h,city_internal.h,city.c}`, `tests/city_test.c` | HEX-573, HEX-577 · The owner of a `City` frees it once. Keep the existing `FirstDay`, `Town` and their snapshots free of owning pointers. |
+| Story image and expanded save | `src/core/{day_codec.h,day_save.c,city_save.c,save.c,save_file.h}`, `src/platform/loop.c`, `tests/{city,day_save,save_recovery,live_land}_test.c` | HEX-577 · The session owns the city and lends it the active `Game.day`. The selector validates extended saves before offering Continue. |
+| Land quotes and purchases | `src/core/{city.h,city.c,day.c,day.h}`, `src/{story.c,dialogue_lines.c,game.h,editor.c,platform/input.c}`, `src/ui/{menus,neighborhood,level,passport,tasks}.c`, `tests/{city,live_land,land_panel,progression,dialogue,day,story}_test.c`, `docs/progression.html`, `packaging/controls.txt` | HEX-587 · Opening purchase before the Pineapple, one-time award, stale quotes, migration and the price ceiling. The Bakery still gates the original neighbors. |
+| Versioned parcel terrain | `src/core/{terrain.h,terrain.c,city.c}`, `tests/{terrain,city}_test.c` | HEX-583 · Reserve space for a 3×5 or 5×3 shop and routes between the four edges. Sample from signed cells, version and town seed, then apply root edits. |
+| Signed map and seams | `CMakeLists.txt`, `src/render/{view.h,projection.c,landscape.c,scenery.h,town.c}`, `tests/{projection,landscape_city}_test.c`, `src/ui/title.c` | HEX-580, HEX-587 · Camera-relative terrain, ownership boundaries, road joins and input over signed cells. |
+| Sparse street search | `src/core/city_route.{c,h}`, `tests/city_route_test.c` | HEX-580 · Use a permanent building ID. Paths return an entrance, transfer, blocked, invalid or allocation failure result. The caller releases the hop list with `city_route_free`. |
+| Road strokes, clearing jobs and cakes | `src/core/{city_clear.h,city_stroke.c,city_stroke.h,day.c,city.c}`, `src/{clear_brush.h,clear_brush.c,clearing.c,editor.c,platform/input.c}`, `src/ui/{clearing.c,menus.c}`, `tests/{city_stroke,live_land,outer_clear,clear_brush,cake}_test.c` | HEX-580, HEX-583 · Shared costs and time rules on both sides of the old map edge. Ctrl+Z restores both parts of a road stroke. |
+| Story simulation baseline | `src/render/{walk.c,encounters.c,bubble_ride.c}`, `tests/{camera_sim,bubble_ride,good_deed}_test.c` | HEX-581 · `camera_sim_test` compares 18,000 ticks across fixed, distant and panning views at both speeds in two Story towns. Use `--repro` for the two-resident bubble case or `--benchmark` for timing. The full baseline has 20 Story residents and 16 parcels. |
+
+The original 4×4 mask produces one owned parcel per set bit. The central
+four are free. All later parcels are 9×9, indexed by signed coordinates,
+and must share a full edge with an earlier purchase. Floor division puts
+cell `(-1,-1)` in parcel `(-1,-1)` at local cell `(8,8)`. A separate
+placement state marks items in storage. The existing Story layout and
+jobs remain authoritative in the original parcels. The example uses
+the Cone House as a placeholder for a civilian address.
+
+Both city formats store a 44-byte little-endian header: magic, Story byte count,
+64-bit terrain seed, generation version, next 64-bit ID and two 64-bit
+counts. After the embedded Story image, `BBC2` adds a 32-bit mask: bit 0
+marks any cleared outer root, bits 1–16 identify clearing jobs stored
+with signed x, y, kind and ticks. The extra parcels follow in purchase order
+(two signed coordinates and 81 edit bytes each), then dynamic buildings,
+civilians and production orders in increasing ID order, then FNV-1a.
+Each cell stores road and two clearing flags. Rebuild occupancy from
+validated footprints. Derived Story IDs below 4096 refer to their source
+slots; a new record takes the next ID, even after deleting the last one.
+Each civilian refers to a home and each order to a kitchen and local slot.
+Loading builds a replacement city before releasing the live one.
 
 ### Ticki Tacka Town assets
 
@@ -933,6 +1363,31 @@ product 14. `Resources.csv` lists kelp as non-consumable with Reward Gold 38.
 
 | What to find | Path | Linear |
 |---|---|---|
+| Gene Scallops, shared Reef Cinema, Brainstorm puns and BBEC | `src/core/{day.h,day.c,day_save.c,work.c,preferences.c}`, `src/{game.h,story.c,platform/input.c}`, `src/render/{town.c,walk.c}`, `src/ui/{cinema.c,widgets.h,activities.c,level.c,menus.c,neighborhood.c,passport.c,pickups.c,title.c,wishes.c,work.c}`, `tests/{gene,gene_walk,cinema,outings,day_save,preferences,requests,story,police,lagoon_guest}_test.c`, `CMakeLists.txt`, `docs/progression.html`, `packaging/controls.txt`. Source `assets/moves-in/source/obb/assets/Spreadsheets/export/{CharacterBuildings,Units,Wishtables,Tasks}.csv`, building 1007, unit 3011, table 5, task 50. The four-hour source job takes one hour on desktop. | [HEX-291](https://linear.app/hexdigest/issue/HEX-291) |
+| Allowance conversation, gestures and register | `src/ui/allowance.c`, `src/render/{actors.c,art.h,rig_mood.c}`, `src/{audio.h,game.h,story.c}`, `src/platform/{loop.c,mixer.c,mixer.h}`, `tests/{allowance_story,mood,station_audio}_test.c`, `docs/runtime-assets.tsv`. Supplied `assets/moves-in/characters/mr-krabs/voice/en/Krabs_Laugh.wav` for his counteroffer, `assets/moves-in/characters/pearl/voice/en/PK_43_EN.wav` for her “Hey!” and `assets/moves-in/audio/effects/coin_big.wav` for the register. | [HEX-323](https://linear.app/hexdigest/issue/HEX-323) |
+| Shorter resident assignments, saved progress and time at 20× | `src/core/{day.h,work.c,day_save.c}`, `src/ui/{widgets.h,activities.c,work.c,beach.c,fields.c,fishing.c,museum.c,school.c}`, `tests/{activities,allowance,cinema,day_save,drumming,larry,museum,outings,school,workshop}_test.c`, `docs/progression.html`, `packaging/controls.txt` | [HEX-572](https://linear.app/hexdigest/issue/HEX-572) |
+| Silent rocket with continuous exhaust and beacon | `src/render/{town,lighting}.c`, `src/core/work.c`, `src/platform/{input.c,loop.c,mixer.c,mixer.h}`, `tests/{outings,rocket_audio}_test.c`, `CMakeLists.txt` | [HEX-344](https://linear.app/hexdigest/issue/HEX-344) |
+| Weekly allowance, Krusty Krab meetings and BBEB | `src/core/{day.h,work.c,day_save.c}`, `src/{game.h,story.c,editor.c}`, `src/platform/{input,loop}.c`, `src/render/walk.c`, `src/ui/{allowance.c,activities.c,production.c,menus.c,widgets.h,work.c}`, `tests/{allowance,allowance_story,day_save,pearl,lagoon_guest}_test.c`, `CMakeLists.txt`, `docs/progression.html`, `packaging/controls.txt`. Adapted from `assets/moves-in/source/obb/assets/Spreadsheets/export/Tasks.csv` DIDs 54 and 22, both at building 1018. | [HEX-323](https://linear.app/hexdigest/issue/HEX-323) |
+| Pearl Krabs · supplied model, skin, portrait and clips | `assets/desktop/rigs/pearl.rig`, `tools/rigs/export.py`, `assets/moves-in/characters/pearl/{obb/parts/PearlKrabs_S.png,obb/portraits/Portrait_PearlKrabs.png,frames/building/MrKrabsHouse.png,animations/}`, `src/render/{art.h,actors.c,sprites.c,meal.c,rig_mood.c,mood.c}`, `src/ui/widgets.c`, `tests/{rig_data,mood}_test.c`, `docs/runtime-assets.tsv`, `CMakeLists.txt`. Use the full figure with the ponytail and sneakers for scale. | [HEX-39](https://linear.app/hexdigest/issue/HEX-39), HEX-277 |
+| Pearl’s Anchor House, introduction, meals, visits and BBEA | `src/core/{day.h,day.c,day_save.c,preferences.c,work.c}`, `src/{game.h,story.c,editor.c,dialogue.h,dialogue_lines.c}`, `src/render/{town.c,walk.h,walk.c}`, `src/ui/{dialogue,level,neighborhood,activities,lagoon,pickups,title,wishes,recipes,passport}.c`, `tests/{pearl,pearl_story,preferences,day_save,requests,lagoon_guest}_test.c`, `docs/progression.html`, `packaging/controls.txt`, `CMakeLists.txt`. Original building 1013 and unit 3004 in `assets/moves-in/source/obb/assets/Spreadsheets/export/{CharacterBuildings,ItemIdentities,Units,Wishtables}.csv`. Desktop adaptation of 72 premium jelly and 12 hours to 720 coins and five minutes. | [HEX-277](https://linear.app/hexdigest/issue/HEX-277) |
+| Production sounds, fallback effects and voice priority | `assets/moves-in/audio/effects/PirateTheme.wav`, `src/{audio.h,story.c}`, `src/platform/mixer.{c,h}`, `tests/station_audio_test.c`, `CMakeLists.txt`, `docs/runtime-assets.tsv`. `assets/moves-in/source/obb/assets/Spreadsheets/export/{Shops,Recipes,Resources,Sound}.csv`: 1018 → KK_Select → PirateTheme (294, 688). | [HEX-308](https://linear.app/hexdigest/issue/HEX-308) |
+| Exploding cake impact audio | `src/{audio.h,game.h}`, `src/platform/{loop.c,mixer.c,mixer.h}`, `tests/station_audio_test.c` · `CUE_CAKE_BOOM` plays on landing. A generated 24 kHz mono effect combines a descending thump, low rumble and crumbling bits. | HEX-571 |
+| Exploding cake, target preview and burst | `src/core/day.{c,h}`, `src/{game.h,clearing.c,editor.c,editor.h}`, `src/platform/{input,loop}.c`, `src/render/{town.c,scenery.h,landscape.c}`, `src/ui/{clearing.c,cake.c,menus.c,widgets.h}`, `tests/cake_test.c`, `CMakeLists.txt`, `packaging/controls.txt`. Draws a fuse on `assets/moves-in/shared/frames/debrisdeco/SpongeCakeSquareBake.png` and reuses the clearing bits for each piece. The 25-jelly price and 5×5 area are desktop rules. | [HEX-571](https://linear.app/hexdigest/issue/HEX-571) |
+| Settings, F11, native fullscreen and movie controls | `src/{game.h,editor.c}`, `src/platform/{loop,intro}.c`, `src/ui/{title,menus}.c`, `tests/editor_test.c`, `packaging/controls.txt`. Uses raylib's borderless windowed mode. | [HEX-569](https://linear.app/hexdigest/issue/HEX-569) |
+| WQHD, 4K, expanded map and HUD | `src/render/{view.h,projection.c,sprites.c,landscape.c,destination_land.c,town.c,lighting.c,shadows.c,school.c,encounters.c,bubble_ride.c,walk.c,jellies.c}`, `src/platform/loop.c`, `src/game.h`, `src/ui/{widgets.h,widgets.c,title.c,menus.c,story.c,decor.c,tasks.c,finds.c,clearing.c,pickups.c,activities.c,wishes.c,destination.c,fields.c,lagoon.c,tiki.c}`, `packaging/windows/game.manifest`, `tests/{projection,editor,story,activities,gifts,juice}_test.c` | [HEX-570](https://linear.app/hexdigest/issue/HEX-570) |
+| Town Passport, milestone shortcuts and BBE9 | `src/core/{level.c,level.h,day.c,day.h,day_save.c}`, `src/{game.h,story.c,editor.c}`, `src/ui/{passport.c,level.c,menus.c,widgets.h,recipes.c,story.c,pickups.c}`, `tests/{passport,day_save}_test.c`, `CMakeLists.txt`, `docs/progression.html`, `packaging/controls.txt`. Uses the existing cast, lot, food, tree and tick art. Source gates in `assets/moves-in/source/obb/assets/Spreadsheets/export/{Leveling,Trees,CharacterBuildings,Recipes,Shops}.csv`. | HEX-254, HEX-256 |
+| Fry Cook Museum dashboard, Judy’s visit, Neptune’s welcome, rent, paired grill contest and BBE8 | `src/core/{day.h,day.c,day_save.c,preferences.c,work.c}`, `src/{game.h,story.c,editor.c}`, `src/platform/loop.c`, `src/render/{walk.h,walk.c,town.c,party.h,art.h,actors.c,mood.c,rig_mood.c,meal.c,encounters.c,sprites.c}`, `src/ui/{museum.c,widgets.h,activities.c,lagoon.c,level.c,menus.c,neighborhood.c,production.c,school.c,wishes.c,work.c}`, `tests/{museum,day_save,leash_story,rig_data,icecream,story,mood,lagoon_guest}_test.c`, `tools/rigs/export.py`, `CMakeLists.txt`, `docs/{runtime-assets.tsv,progression.html}`, `packaging/controls.txt`. Building 1006, unit 3001, wish table 12, tasks 33 and 154 under `assets/moves-in/source/obb/assets/Spreadsheets/export/`. | HEX-46, HEX-275, HEX-294, HEX-330 |
+| Articulated gift reactions | `assets/desktop/held-{bouquet,perfume}.{svg,png}` (192×192, `rsvg-convert`), `src/{game.h,story.c}`, `src/render/{art.h,actors.c,rig_mood.c,walk.c,meal.c,town.c,encounters.c,bubble_ride.c,sprites.c}`, `src/ui/{wishes,activities,fields,fishing,leash,outings,school,tiki,work}.c`, `src/platform/mixer.{c,h}`, `tests/gifts_test.c`, `CMakeLists.txt`. Uses the town rigs: SpongeBob’s right palm, Mrs. Puff’s right fin and Dave and Judy’s near fins. The original item icons stay in the tray. | HEX-273, HEX-276 |
+| Flower Shop, individual pots and Friendly Flower Bouquet | `assets/desktop/flower-pot.{svg,png}`, `assets/moves-in/shared/frames/building/FlowerShop.png`, `assets/moves-in/shared/frames/debrisdeco/{Flower,CupCoralFlower,FriendlyFlowerBouquet}.png`, `assets/moves-in/audio/effects/Flowers.wav`, `src/render/{town,sprites}.c`, `src/ui/{level,production,neighborhood,pickups,activities}.c`. Sources under `assets/moves-in/source/obb/assets/Spreadsheets/export/`: `Leveling.csv` (13), `Annexes.csv` (1104), `Shops.csv` (1055), `ProductionSlots.csv`, `CraftBuildings.csv`, `Recipes.csv` (60002, 60001, 60014). | HEX-273 |
+| Perfume Shop and Capsize For Her | `assets/moves-in/shared/frames/building/PerfumeShop.png`, `assets/moves-in/shared/frames/debrisdeco/Perfume2.png`, `assets/moves-in/audio/effects/Spritz.wav`, `src/render/{sprites,signage,lighting}.c`. Sources: `assets/moves-in/source/obb/assets/Spreadsheets/export/{Shops,ItemIdentities,ProductionSlots,Recipes,Resources,Wishtables}.csv` (1057, 70001, tables 8 and 20). | HEX-276 |
+| Gift production, delivery, staging and BBE7 | `src/{catalog.h,catalog.c,game.h,audio.h,story.c}`, `src/core/{gifts.c,day.c,day.h,day_save.c,level.c,production.c,production.h,selling.c}`, `src/platform/{input,loop,mixer}.c`, `src/render/actors.c`, `src/ui/{wishes,recipes,production,neighborhood,pickups,activities}.c`, `tests/{gifts,pantry,production}_test.c`, `docs/{runtime-assets.tsv,progression.html}`, `packaging/controls.txt`, `CMakeLists.txt`. Story-only pot and perfume kinds 97–98, lots 42–49. | HEX-273, HEX-276 |
+| Lunch for Two repeatable requests and BBE6 | `src/core/{day.h,day.c,day_save.c,quests.h,quests.c}`, `src/{game.h,story.c}`, `src/ui/{tasks,wishes}.c`, `tests/requests_test.c`, `CMakeLists.txt`, `docs/progression.html`, `packaging/controls.txt`. Adapted from `assets/moves-in/source/obb/assets/Spreadsheets/export/{AutoQuest,AutoQuestCategories,AutoQuestDialog}.csv` (Fast Food 8: two servings, guest pool and 1.1× coins; desktop pairs actual wishes and gives 10 bonus XP). | HEX-259 |
+| Potato, Kelp Fries and the Bakery dessert chain | `assets/moves-in/shared/frames/debrisdeco/{potato,Potato_Seeded,Potato_HalfGrown,Potato_FullGrown,KelpFries,SpongeCakeSquareBake,BananaBananaBread}.png`, `src/core/{production.h,production.c,preferences.c,selling.c,day.h,day.c,day_save.c}`, `src/render/sprites.c`, `src/ui/{production.c,recipes.c,story.c,tasks.c,widgets.h,wishes.c}`, `tests/{requests,production,preferences,pantry}_test.c`, `docs/{runtime-assets.tsv,progression.html}`, `packaging/controls.txt`. Source: `assets/moves-in/source/obb/assets/Spreadsheets/export/{Recipes,Resources,Wishtables}.csv` (recipes 1002, 18, 80015, 80000; tables 14, 1, 2, 19). | HEX-264 |
+| Town treasure chest | `assets/moves-in/shared/frames/debrisdeco/TreasureChest_Closed.png`, `src/render/{art.h,sprites.c}`, `docs/runtime-assets.tsv` | HEX-282 |
+| Loose driftwood, resource 9004 | `assets/moves-in/shared/frames/debrisdeco/Driftwood.png`, `src/render/{art.h,sprites.c}`, `docs/runtime-assets.tsv` | HEX-306 |
+| Town finds, ground pickup rules, Pantry and BBE3 | `src/core/{finds.c,day.c,day.h,day_save.c,scenery.h}`, `src/render/landscape.c`, `src/{catalog.c,game.h,story.c,editor.c,editor.h}`, `src/platform/{input,loop}.c`, `src/ui/{finds.c,story.c,menus.c,pickups.c,widgets.h}`, `CMakeLists.txt`, `tests/{finds,day_save}_test.c`, `packaging/controls.txt`, `docs/progression.html`. Sources: `assets/moves-in/source/obb/assets/Spreadsheets/export/{Treasure,TreasureSpawn,Resources}.csv` DIDs 20000, 26666/26667, 9004 and `assets/moves-in/source/obb/assets/Quests/{q_3,q_2}.json` 40032, 2530. | HEX-282, HEX-306 |
+| Ice Cream Shop, banana orders and BBE4 | `assets/moves-in/shared/frames/building/IceCreamStore.png`, `assets/moves-in/shared/frames/debrisdeco/{SeaSaltIceCream,Banana,BananaIceCream,SaltyBananaMilkshake}.png`, `src/core/{production.h,production.c,day.h,day.c,day_save.c,preferences.c,selling.c}`, `src/{game.h,story.c,render/sprites.c,render/meal.c}`, `src/ui/{neighborhood,production,pickups,activities,story,tasks,recipes,wishes,level}.c`, `tests/{production,pantry,icecream}_test.c`, `CMakeLists.txt`, `docs/{runtime-assets.tsv,progression.html}`, `packaging/controls.txt`. Source: `assets/moves-in/source/obb/assets/Spreadsheets/export/{Shops,ItemIdentities,ProductionSlots,Recipes,Resources,Wishtables}.csv` (1056, recipes 107/101/114, wish tables 1 and 2). | HEX-272 |
+| Patrick's secret stash | `src/core/{work.c,day.c,day.h,day_save.c}`, `src/{game.h,story.c,render/walk.c,render/town.c,ui/work.c,ui/activities.c}`, `tests/icecream_test.c`. Source: `assets/moves-in/source/obb/assets/Spreadsheets/export/Tasks.csv` 874. The desktop assignment uses his own rock in place of building 23000 and adds one scoop to the original payout. | HEX-325 |
 | Startup, desktop frame loop, letterboxing, focus and pause | `CMakeLists.txt`, `src/main.c`, `src/platform/loop.c`, `src/game.h` | HEX-2 |
 | Ticki Tacka Town, sign and island editor | `src/{catalog.c,catalog.h,destination.c,game.h,story.c}`, `src/core/{town.h,day.h,day.c,destinations.c}`, `src/platform/input.c`, `src/ui/{destination,neighborhood,activities}.c`, `src/render/{art.h,sprites.c,signage.c,destination_land.c,lighting.c,lighting.h}` | [HEX-430](https://linear.app/hexdigest/issue/HEX-430), HEX-432–433 |
 | Music Grove visits, greetings, timing, BBDW | `src/core/{day.c,work.c,day_save.c}`, `src/ui/{tiki,tiki_cast,fields,fishing,school,work}.c`, `src/ui/widgets.h`, `src/render/actors.c`, `src/platform/loop.c`, `tests/{ticki,day_save,activities,catalog}_test.c` | HEX-431, HEX-435–438 |
@@ -962,6 +1417,8 @@ product 14. `Resources.csv` lists kelp as non-consumable with Reward Gold 38.
 | Officers, expressions and street encounter | `assets/desktop/officer-{sage,coral}.{svg,png}` (rasterize at 1024×640 with `rsvg-convert`), `assets/desktop/officer-{sage,coral}-portrait.png` (idle cast cells), `src/render/{art.h,actors.c,sprites.c,meal.c,mood.c,town.c,walk.c,encounters.c}`, `tools/rigs/export.py`, `tests/{rig_data,visits,encounters}_test.c`. Top row: normal, happy, curious and impatient. Bottom: blink, bite and two local gaze directions. | HEX-49, HEX-485–489 |
 | Workshop, bot households, work and BBDR | `assets/moves-in/shared/frames/debrisdeco/PlanktonsWorkshop.png`, `assets/desktop/rear-views.png` (cell 30), `src/{catalog,game}.h`, `src/{catalog,story,editor}.c`, `src/core/{day.h,day.c,day_save.c,work.c,preferences.c}`, `src/platform/input.c`, `src/ui/{lab,activities,menus,work,neighborhood,level,production,pickups,wishes}.c`, `src/ui/widgets.h`, `src/render/{actors,walk,meal,mood,rig_mood,town,routines,sprites,lighting,shadows}.c`, `src/render/art.h`, `tests/{workshop,day_save,preferences,chum,activities,walk,visits,rig_data}_test.c` | HEX-281, HEX-471–480 |
 | Street pursuit by the Krusty Krab | `src/render/{encounters.h,encounters.c,walk.c}`, `tests/encounters_test.c` | HEX-335, HEX-481–482 |
+| Man Ray’s awkward good deed | `src/render/{encounters.h,encounters.c,rig_mood.c}`, `tests/{good_deed,encounters}_test.c`, `docs/progression.html`, `CMakeLists.txt`. Uses the existing coin artwork. | [HEX-333](https://linear.app/hexdigest/issue/HEX-333) |
+| Jail, Visiting hours, Man Ray’s routine and BBED | `assets/moves-in/characters/man-ray/frames/building/Jail.png`, `src/core/{day.h,day.c,day_save.c,preferences.c,work.c}`, `src/{game.h,story.c,platform/input.c}`, `src/render/{walk,town}.c`, `src/ui/{jail.c,widgets.h,activities.c,lagoon.c,level.c,menus.c,neighborhood.c,passport.c,pickups.c,title.c,wishes.c,work.c}`, `tests/{manray,manray_walk,jail,preferences,day_save,gene}_test.c`, `CMakeLists.txt`, `docs/progression.html`, `packaging/controls.txt`. Source `assets/moves-in/source/obb/assets/Spreadsheets/export/{CharacterBuildings,ItemIdentities,Units,Wishtables,Tasks}.csv`, building 1002, unit 3010, table 17, task 120. Desktop: require an open Bakery, shorten the original day of construction to ten minutes and the six-hour visit to one hour. | [HEX-298](https://linear.app/hexdigest/issue/HEX-298) |
 | Full quarter turns, rear art and entrances | `assets/desktop/rear-views.png` · 6×6 cells, longest side 512 px, top-left aligned, adapted from the front sprites in `src/catalog.c` and desktop destination art. Order: `load_rear_views` in `src/render/sprites.c`; the tower is shared. `src/{game.h,catalog.h,editor.c,story.c,destination.c,platform/input.c}`, `src/core/{grid.c,save.c,town.h,day.c,day.h,day_save.c,streets.c,streets.h,destinations.c}`, `src/render/{art.h,town.c,walk.c,routines.c,encounters.c,school.c,lighting.c,lighting.h,shadows.c,shadows.h}`, `src/ui/{menus,widgets,decor,destination}.c`, `src/ui/widgets.h`, `tests/{core,editor,day,day_save,fields,destinations,lighting,picking,plankton,streets,commute,school}_test.c`. | HEX-422–429 |
 | Chum production, wishes, lab and BBDN | `src/{catalog,game}.h`, `src/{catalog,editor,story}.c`, `src/core/{production,day}.{c,h}`, `src/core/{day_save,selling,preferences,work}.c`, `src/ui/{lab,production,neighborhood,activities,pickups,recipes,story,wishes,menus}.c`, `src/ui/widgets.h`, `src/render/{sprites,shadows}.c`, `src/platform/{input,loop}.c`, `tests/{chum,plankton,production,day_save,pantry}_test.c`. Supplied `assets/moves-in/shared/obb/decorations/Chuminator.png` (loose corner parts excluded on load), `assets/moves-in/shared/frames/debrisdeco/{ChumChunks,ChumPatty,ChumBurger}.png`. | HEX-270, HEX-321, HEX-411–415 |
 | School campus, driving, impact and seated rigs | `src/core/{town.h,grid.c,day.c,day.h}`, `src/{game.h,story.c,editor.c}`, `src/render/{town,school,actors,lighting,landscape,walk}.c`, `src/render/art.h`, `src/ui/{school,activities,neighborhood,story,pickups,wishes}.c`, `src/platform/{loop.c,mixer.c,mixer.h}`, `tests/{school,day_save}_test.c`. `SCHOOL_DRIVER` and `SCHOOL_TEACHER` use the supplied rigs with seat-local arm targets. `assets/moves-in/audio/effects/{ItemDropBounce,Bwoop}.wav` | HEX-113, HEX-406, HEX-410, HEX-416, HEX-419–420 |
@@ -979,7 +1436,9 @@ product 14. `Resources.csv` lists kelp as non-consumable with Reward Gold 38.
 | Default resident preferences and compatibility | `src/core/preferences.{c,h}`, `src/core/day.c`, `tests/{preferences,day,jelly_food,juice}_test.c`. `assets/moves-in/source/obb/assets/Spreadsheets/export/{Units,Wishtables,Resources}.csv` | HEX-260 |
 | Five opening conversations | `src/{dialogue.h,dialogue_lines.c,game.h,story.c,editor.c}`, `src/ui/{dialogue,menus}.c`, `src/platform/{loop,input}.c`, `tests/dialogue_test.c`. Source `assets/moves-in/source/obb/assets/Spreadsheets/export/Dialogs.csv`, `assets/moves-in/data/localization-data/EN_Sheet1.xml` | HEX-252 |
 | SpongeBob greetings and completion | `src/{audio.h,game.h,story.c}`, `src/platform/{loop.c,mixer.c,mixer.h}`, `assets/moves-in/characters/spongebob/voice/en/{SB554,SB722,SB293}_EN.wav` | HEX-268, HEX-348 |
+| Man Ray voice and Jail latch | `src/{audio.h,story.c,render/walk.c}`, `src/platform/{mixer.c,mixer.h}`, `tests/{manray_audio,manray_walk,jail}_test.c`, `CMakeLists.txt`, `docs/runtime-assets.tsv`, `packaging/controls.txt`, `assets/moves-in/characters/man-ray/voice/en/MR_{4,43,44,46,50,97,366}_EN.wav`, `assets/moves-in/audio/effects/SB_JAIL_CLOSE_FX.wav` | HEX-268, [HEX-597](https://linear.app/hexdigest/issue/HEX-597) · Jail welcome 4, touch 44/46/50, task 120 start 43. Desktop choices: JailClose on entry, 366 after the meal and 97 on collection. See `assets/moves-in/catalog/sound-events.tsv` and `assets/moves-in/source/obb/assets/Spreadsheets/export/{CharacterBuildings,Tasks,Sound}.csv`. |
 | Reef Cinema, alternate Dave assignment | `src/core/{day.h,day.c,day_save.c,work.c}`, `src/{story.c,game.h}`, `src/render/walk.{c,h}`, `src/ui/{neighborhood,activities,work}.c`, `tests/{cinema,day_save}_test.c`. Source `assets/moves-in/characters/gene/frames/building/ReefCinema.png`, `Tasks.csv` DID 24. | HEX-249 |
+| Movie night, imaginary Mars trip and BBE2 | `CMakeLists.txt`, `src/core/{day.h,day.c,work.c,day_save.c}`, `src/{game.h,story.c}`, `src/platform/{input,loop}.c`, `src/render/{walk.h,walk.c,town.c}`, `src/ui/{outings,activities,work,decor,neighborhood,menus,fishing,fields,school,tiki}.c`, `src/ui/widgets.h`, `tests/{outings,day_save}_test.c`, `docs/progression.html`. Uses Reef Cinema above and `assets/moves-in/shared/frames/obj_portraits/Rocket.png`. Source `assets/moves-in/source/obb/assets/Quests/q_0.json` 3306, 3726, 3728 and `Spreadsheets/export/Tasks.csv` DIDs 213/203, 607/608. | [HEX-108](https://linear.app/hexdigest/issue/HEX-108), HEX-343–344 |
 | Plankton's move-in and original movie | `src/core/{day.h,day.c,day_save.c,preferences.c}`, `src/{story.c,game.h}`, `src/platform/{loop.c,intro.c,intro.h}`, `src/ui/{neighborhood,level,title}.c`, `tests/{plankton,day_save}_test.c`. `assets/moves-in/characters/plankton/{frames/building/ChumBucket.png,video/3_plankton.m4v,obb/portraits/}`. | HEX-144, HEX-349 |
 | Padded karate headguard, arm reach and depth | `assets/desktop/karate-headguard.aseprite` → `assets/desktop/karate-headguard.png`. `src/render/{actors.c,sprites.c,art.h}`. | HEX-245, HEX-350 |
 | Recipe book and sales | `src/core/selling.{c,h}`, `src/ui/{story,recipes,menus}.c`, `src/{story,editor}.c`, `tests/{selling,pantry}_test.c` | HEX-253, HEX-263 |
@@ -995,14 +1454,19 @@ product 14. `Resources.csv` lists kelp as non-consumable with Reward Gold 38.
 | Mrs. Puff, Boating School, Fry Cook Museum, home visits, lessons and BBDM | `src/core/{day.h,day.c,day_save.c,preferences.c,work.c}`, `src/{game.h,story.c}`, `src/platform/{loop,input}.c`, `src/ui/{school,neighborhood,activities,work,menus,level,pickups}.c`, `src/ui/widgets.h`, `src/render/{art.h,school.c,town.c,walk.c,lighting.c,signage.c,actors.c,meal.c,mood.c,rig_mood.c,sprites.c}`, `tests/{school,commute,mood,rig_data,day_save}_test.c`. Supplied `assets/moves-in/shared/frames/{building/BoatingSchool.png,debrisdeco/Boat1.png}`, `assets/moves-in/characters/{mrs-puff/frames/building/MrsPuffsHouse.png,king-neptune/frames/building/FryCookMuseum.png}`, `assets/moves-in/characters/mrs-puff/obb/portraits/Portrait_MrsPuff{,_Puffed}.png`. | HEX-38, HEX-112–113, HEX-148, HEX-328, HEX-405–410 |
 | Outdoor assignments, cooldowns and collections | `src/core/{day.h,work.c,fishing.c}`, `src/{game.h,story.c}`, `src/ui/{activities,work,wishes,fields,fishing,pickups}.c`, `src/platform/{loop,input}.c`, `tests/{activities,work,commute}_test.c` | HEX-196, HEX-213–214, HEX-221, HEX-225 |
 | Outdoor performance drawing and walking | `src/render/{town,routines,walk}.c`, `src/render/walk.h`. Patrick uses `assets/moves-in/characters/patrick/{frames/building/PatricksRock.png,obb/portraits/Portrait_Patrick.png}`. Solo references: `assets/moves-in/source/obb/assets/Spreadsheets/export/Tasks.csv` DIDs 25, 41, 86, 31, 104. | HEX-110 (Squidward), HEX-222–224, HEX-226 |
+| Dave's camera and Judy's bun | `assets/desktop/{sightseeing-camera,fresh-bun}.svg` → matching PNGs (rsvg-convert), `CMakeLists.txt`, `src/{game.h,render/art.h,render/sprites.c,render/actors.c,render/routines.c,ui/activities.c}`. In each cast cell the near fin overlaps the prop. Dave's straps run to the collar. Judy's fin curves under the roll; the inventory keeps `shared/frames/debrisdeco/Bun.png`. Flash and steam follow the same grip in town and the job preview. | HEX-542, HEX-546, HEX-544 |
+| Goo Lagoon contest bars | `assets/desktop/contest-barbell.svg` → `assets/desktop/contest-barbell.png` (rsvg-convert), `CMakeLists.txt`, `src/{render/art.h,render/sprites.c,render/actors.c,ui/beach.c}`. The top row passes behind Larry's pincer openings. Sandy uses the center span behind her helmet and the second row in front of her sleeves and tail. Glove reference: `assets/moves-in/characters/sandy/props/Sandy_Prop.png`. | HEX-542, HEX-421 |
 | Patrick's airborne rock and stationary sand | `assets/desktop/patrick-rock-lift.aseprite` → `assets/desktop/{patrick-rock-lift,patrick-rock-sand}.png`. Original dome and aerial plus a rounded underside; the separate sand rim stays at the footprint. `src/render/{actors,town,routines,sprites,lighting}.c`, `src/render/art.h`, `src/ui/{activities,work}.c` | HEX-222, HEX-246 |
 | Stationary activity popup | `src/game.h`, `src/story.c`, `src/ui/activities.c`, `tests/activities_test.c`. `pin_activity_popup` chooses its bounds once on selection. | HEX-213 |
+| SpongeBob's articulated meal | `assets/desktop/rigs/spongebob.rig`, `tools/rigs/export.py`, `src/{game.h,render/actors.c,render/art.h,render/meal.c,render/companions.c,render/sprites.c}`, `tests/rig_data_test.c`, `docs/runtime-assets.tsv`. Clip 4 uses the 50 supplied Eating frames. Retarget `BN_MOUTH_OPENMOUTH` and `BN_MOUTH_SMILEOPEN` to the town skin; mouth vertices 8–11 provide a separate food socket. | HEX-311 |
 | Independent drink and solid meal playback | `assets/moves-in/audio/effects/{Drink,Eat}.wav`, `src/audio.h`, `src/platform/mixer.{h,c}`, `src/core/production.{c,h}`, `src/render/meal.c`, `src/story.c`, `tests/juice_test.c`. | HEX-92, HEX-247 |
 | Clarinet, moving model arms and musical phrases | `assets/desktop/clarinet.wav` (3 s mono 48 kHz), `assets/moves-in/shared/frames/debrisdeco/Icon_Clarinet.png` (menu), `src/render/{sprites.c,art.h,town.c,walk.c,actors.c}`, `src/platform/{loop,mixer}.c`, `tests/encounters_test.c`. Former portrait prototype `assets/desktop/clarinet-player.{aseprite,png}` is reference only. The playing model uses the original body, both wrist/finger chains, blowing mouth and hand-mounted instrument. | HEX-191–192, HEX-195, HEX-223, HEX-232 |
 | Skeletal models, animation sampling and rendering | `tools/rigs/{model,curves,export}.py`, `assets/desktop/rigs/`, `src/render/{rig_data.h,rig_data.c,rig_mood.c,actors.c,art.h,sprites.c,town.c,routines.c,walk.c,meal.c}`, `src/game.h`, `src/platform/loop.c`, `src/ui/{fields,work}.c`, `tests/rig_data_test.c`. See **Character models** below. | HEX-73, HEX-227–232 |
 | Karate travel, concurrency, rewards and menus | `src/core/{day.h,work.c,day_save.c}`, `src/render/{walk.h,walk.c,actors.c,routines.c,landscape.c}`, `src/{game.h,story.c}`, `src/ui/{work,activities,fields,fishing,wishes}.c`, `tests/{activities,work,commute,day_save}_test.c` | HEX-117, HEX-241–245 |
 | Directional shadows, shaded swimmers and sign | `src/render/{shadows.c,shadows.h,lighting.c,encounters.c,jellies.c,jelly_art.c,town.c}`, `tests/lighting_test.c` | HEX-193–194, HEX-197 |
 | Series decorations, stable IDs 75–87 | `src/catalog.{c,h}`, `src/ui/{decor,menus,neighborhood}.c`, `src/render/{town,lighting}.c`, `tests/decor_test.c`. Source paths below. | HEX-198–212 |
+| Story decoration storage and BBE5 | `src/core/{day.h,day.c,quests.c,work.c,day_save.c}`, `src/{game.h,story.c,editor.c}`, `src/ui/{activities,decor,menus,neighborhood,outings,widgets}.c`, `src/ui/widgets.h`, `tests/{decor,outings}_test.c`, `docs/progression.html`, `packaging/controls.txt`. Desktop eligibility uses the single-copy Decor collection, not the sale column in `assets/moves-in/source/obb/assets/Spreadsheets/export/ItemIdentities.csv` or the building flags in `RentOnlyBuildings.csv`. | HEX-257 |
+| Sand export and diamond alignment | `assets/moves-in/shared/frames/terrainsheet/sand.png`, `assets/moves-in/data/atlas-data/terrainsheet.json`, `src/render/{sprites,landscape,projection}.c`, `src/editor.c`, `tests/projection_test.c`. Supplied 128×128 crop at (2,399) of a 1024×1024 atlas; untrimmed, unrotated, zero offset. Center anchor (64,64) maps to the 64×32 diamond center at 100%. Shared edges select the higher coordinate. Native and in-town 3×3 examples on the ticket. | HEX-14, HEX-84 |
 | Turn buildings and preserve shop lettering | `src/render/{signage.c,signage.h,town.c,walk.c,lighting.c}`, `src/core/{town.h,grid.c,day.c,save.c,streets.c}`, `src/{editor,story}.c`, `src/ui/menus.c`, `src/platform/input.c`, `tests/{core,editor,picking,commute}_test.c`. | HEX-215–218 |
 | Story paving, connected strokes, projected routes and road-only undo | `src/{game.h,editor.c,story.c,editor.h}`, `src/platform/input.c`, `src/ui/{menus,neighborhood}.c`, `src/render/{town,landscape,walk}.c`, `src/core/{day,streets}.c`, `tests/{editor,day,streets,picking,commute,visits}_test.c` | HEX-219–220 |
 | BBD8, BBD9, BBDA and BBDB save extensions | `src/core/{day.h,day_save.c}`, `tests/day_save_test.c` | HEX-198, HEX-218, HEX-220–221 |
@@ -1011,6 +1475,7 @@ product 14. `Resources.csv` lists kelp as non-consumable with Reward Gold 38.
 | Treedome interior after dark | `src/render/{lighting.h,lighting.c,town.c,actors.c,school.c,shadows.c}`, `src/game.h`, `tests/lighting_test.c`. Full-color light textures are made at load from the supplied Treedome and the rear atlas. The depth-only cutout pass protects moving silhouettes in front of the garden. | [HEX-483](https://linear.app/hexdigest/issue/HEX-483) |
 | Patrick’s street nap lighting | `src/render/{town.c,encounters.c,encounters.h,lighting.c}`. Finish the street before the sky pass, then light Patrick’s sideways pose on the same pass as pedestrians. His floating Zs use the foreground tint. | [HEX-484](https://linear.app/hexdigest/issue/HEX-484) |
 | Giant bubble, wish and rent lighting | `src/render/{lighting.h,lighting.c,bubble_ride.c}`, `src/ui/{wishes,pickups}.c`. `bubble_tint()` follows the sky across dawn, noon, dusk and night. | HEX-547 |
+| Night lighting across town and destinations | `src/game.h`, `src/render/{town.c,lighting.c,lighting.h,actors.c,art.h,fur.c,encounters.c,encounters.h,walk.c}`, `src/ui/{finds,pickups,activities,destination,leash,outings}.c`, `src/ui/widgets.h`, `tests/lighting_test.c`. Draw physical poses and finds before the sky. Replay their silhouettes with the cutout shader for ground light, glass and the Treedome. Keep emitting bulbs, previews and sky-tinted bubbles above the street. | [HEX-568](https://linear.app/hexdigest/issue/HEX-568), HEX-282, HEX-306 |
 | Bubble passenger and Patrick’s net mishap | `src/{game.h,story.c}`, `src/render/{encounters.h,encounters.c,bubble_ride.c,walk.c,actors.c,rig_mood.c,lighting.c,net.h,net.c,town.c}`, `tests/{bubble_ride,encounters,retreat}_test.c`, `CMakeLists.txt`. Reuses SpongeBob’s `SpongeBob_S_IdleBubble` wand clip, the cast rigs and net, with `assets/moves-in/audio/effects/{BubbleWoosh,SB_NET_FX,Pop}.wav`. | HEX-326, HEX-338, HEX-560 |
 | Random city events and animation | `src/render/{encounters.h,encounters.c,walk.h,walk.c,gary.c,actors.c,rig_mood.c,town.c}`, `src/game.h`, `tests/{encounters,walk,gary}_test.c`. Shared clock, encounter eligibility, facing, raised fins, stumble and two-step. | HEX-116, HEX-334, HEX-337, HEX-548–549, HEX-551 |
 | Citizen stumble voice | `src/audio.h`, `src/platform/mixer.c`, `assets/moves-in/characters/bottomite/voice/en/Bottomite1_17_EN.wav` (`Citizen_Ouch` in `assets/moves-in/catalog/sound-events.tsv`). Effects volume and mute apply to the yelp. | HEX-550 |
@@ -1051,7 +1516,7 @@ product 14. `Resources.csv` lists kelp as non-consumable with Reward Gold 38.
 | Toast, Jellied Toast and Jelly Patty | `assets/moves-in/shared/frames/debrisdeco/{Toast,Toast_Jam,JellyPatty}.png`, `src/render/sprites.c` | HEX-154, HEX-158–159 |
 | Home door transfers and passing | `src/render/walk.c`, `src/render/town.c`, `tests/traffic_test.c`, `tests/visits_test.c` | HEX-130–131 |
 | Mixer, loop transitions, effect paths and preferences | `src/audio.h`, `src/platform/mixer.h`, `src/platform/mixer.c`, `src/platform/loop.c` | HEX-77, HEX-78 |
-| Sound panel and mute controls | `src/ui/menus.c`, `src/ui/title.c`, `src/platform/input.c`, `src/editor.c`, `src/story.c` | HEX-76, HEX-78 |
+| Settings audio levels and mute controls | `src/ui/menus.c`, `src/ui/title.c`, `src/platform/input.c`, `src/editor.c`, `src/story.c` | HEX-76, HEX-78, HEX-569 |
 | First neighborhood, prerequisites, milestones, rewards and repeat wishes | `src/core/day.h`, `src/core/day.c`, `src/story.c` | HEX-8, HEX-9, HEX-61 |
 | Inventory and timed recipes | `src/core/production.h`, `src/core/production.c` | HEX-5 |
 | Versioned, checksummed town slots | `src/core/day_save.c` | HEX-74, HEX-10 |
@@ -1099,7 +1564,7 @@ pages are placeable. Scenery draws on unoccupied sand without
 claiming a plot. Append stable IDs rather than reordering saved kinds. CMake
 stages the PNG paths in the runtime tables plus `path0.png` through
 `path15.png` under `build/assets/`. Keep these paths literal and relative to
-`assets/moves-in/`. CMake stages the 23 file-backed effects, including
+`assets/moves-in/`. CMake stages the 25 file-backed effects, including
 `desktop/krabs-money.wav`, the supplied loops and voices, the Stadium Rave
 and Ticki tracks, and the clarinet phrase. The `desktop/` prefix resolves
 under `assets/` instead. The mixer generates the snore and two chirps.
@@ -1114,7 +1579,7 @@ pauses. F3 toggles the simulation clock, frame rate and cursor cell.
 
 ## Character models
 
-Sixteen residents use thirteen weighted rigs. Gary has a separate pet rig.
+Seventeen residents use fourteen weighted rigs. Gary has a separate pet rig.
 The three Toasterbots share
 one mesh and motion set but have separate materials and poses. The two
 officers share a uniform and motions, with individual head drawings, body
@@ -1129,8 +1594,9 @@ and the referenced textures for the runtime. No Unity engine is required.
 | Runtime file in `assets/desktop/rigs/` | Skeleton · walk/idle prefix | Body sheet under `assets/moves-in/` | Linear |
 |---|---|---|---|
 | `krabs.rig` | MrKrabs_S · MrKrabs_S, CountMoney | `characters/mr-krabs/obb/parts/MrKrabs_Body_S.png` | HEX-236, HEX-535 |
-| `spongebob.rig` | SpongeBob_S · SpongeBob_S, WalkKite and IdleBubble | `characters/spongebob/obb/parts/SpongeBob_Body.png` | HEX-240, HEX-245, HEX-531 |
+| `spongebob.rig` | SpongeBob_S · SpongeBob_S, WalkKite, IdleBubble and Eating | `characters/spongebob/obb/parts/SpongeBob_Body.png` | HEX-240, HEX-245, HEX-531, HEX-311 |
 | `gary.rig` | Gary_S · 60 frames each, foot height normalized per frame | `characters/gary/obb/parts/Gary_Body.png` | HEX-524 |
+| `manray.rig` | ManRay_S · `characters/man-ray/animations/ManRay_{Bare_Idle,Bare_Walk,S_Cheer,S_Eating}.json`. The Jail and work panel have a separate preview from the street figure. | `characters/man-ray/obb/parts/ManRay_Body.png`, `characters/man-ray/obb/portraits/Portrait_ManRay.png`. `tools/rigs/export.py`, `src/render/{art.h,actors.c,sprites.c,meal.c,mood.c}`, `tests/{rig_data,mood}_test.c`, `docs/runtime-assets.tsv`. | [HEX-51](https://linear.app/hexdigest/issue/HEX-51), HEX-298 |
 | `dave.rig` | Green_Male_Average_Bare · Male_Average_Bare | `shared/obb/shared-models/Green_Male_Average.png` | HEX-234 |
 | `patrick.rig` | Patrick_S · Patrick_Bare | `characters/patrick/obb/parts/Patrick_S.png` | HEX-238 |
 | `squidward.rig` | Squidward_S · Squidward_Bare | `characters/squidward/obb/parts/Squidward_S.png` | HEX-237 |
@@ -1142,6 +1608,8 @@ and the referenced textures for the runtime. No Unity engine is required.
 | `puff.rig` | MrsPuff_S · MrsPuff_Bare, S_Cheer and S_Eating | `characters/mrs-puff/obb/parts/MrsPuff_Body.png` | HEX-38, HEX-407 |
 | `toasterbot.rig` | RobotMinion_S_R · RobotMinion_S, normal costumes 15–17. `shared/animations/RobotMinion_S_*.json`, `characters/toasterbot-{red,green,blue}/portraits/Portrait_RobotMinion_{Red,Green,Blue}.png` | `shared/obb/shared-models/RobotMinion.png`, `characters/plankton/obb/props/Plankton_props.png`. Original alpha-coloring materials affect the casing only. Clips 2–6: dance, short, fall, eat and cheer. Seasonal costumes 18–20 are separate. | HEX-471, HEX-473–474, HEX-479 |
 | `officer.rig` | PoliceFish_S · PoliceFish_Bare. `characters/police-fish/animations/PoliceFish_{Bare_Idle,Bare_Walk,S_Cheer,S_Eating}.json` | `characters/police-fish/obb/parts/PoliceFish_S.png`. Retain the animated `BN_HEAD` joint for the two sets of desktop expressions. | HEX-49, HEX-485–488 |
+| `neptune.rig` | KingNeptune_S · `characters/king-neptune/animations/KingNeptune_{Bare_Idle,Bare_Walk,S_Cheer,Eating}.json`. Export the cheer at ⅔ scale, restore at the feet in town. | `characters/king-neptune/obb/parts/KingNeptune_Body.png`, `characters/king-neptune/obb/portraits/Portrait_Neptune.png`. Mouth vertices 78–81, contest grip 64–67. | HEX-46, HEX-294, HEX-330 |
+| `gene.rig` | GeneScallops_S · `characters/gene/animations/GeneScallops_{Bare_Idle,Bare_Walk,S_Cheer,S_Eating}.json`. The lobby and work panel use the separate activity preview. | `characters/gene/obb/parts/GeneScallops_Body.png`, `characters/gene/obb/portraits/{Portrait_GeneScallops,GeneScallops_Cross,GeneScallops_Jovial}.png`. `tools/rigs/export.py`, `src/render/{art.h,actors.c,sprites.c,meal.c,rig_mood.c,mood.c}`, `src/ui/{tasks,dialogue,activities}.c`, `tests/{rig_data,mood}_test.c`, `docs/runtime-assets.tsv`. | [HEX-48](https://linear.app/hexdigest/issue/HEX-48), HEX-291 |
 
 `RIG1` holds named joints, texture coordinates, four preweighted bind-space
 positions per vertex, triangle indices and 30 Hz world transforms for each
@@ -1199,8 +1667,8 @@ independent of the C game.
 | Audio references | `catalog/audio.tsv` gives mappings and confidence, duration for WAVs and hashes. `catalog/sound-events.tsv` indexes the OBB event names. |
 | Buildings, UI, items and tiles | `shared/frames/{building,SpongebobUI,debrisdeco,terrainsheet}/`, `characters/<slug>/frames/`. `data/atlas-data/` holds atlas metadata. |
 | Wishes tray and reaction | `shared/frames/SpongebobUI/{FoodMenu,wishlisttab,wish_list_footer,wish_cloud_full}.png`. See `source/obb/assets/Quests/q_3.json` quest 40032 for Dave's inventory-to-resident gesture. |
-| Bite expressions and finishes | Full figures below, with facial pieces adapted from `characters/mr-krabs/parts/MrKrabs_Swiss.png`, `characters/spongebob/parts/SpongeBob_Body.png` and `shared/obb/shared-models/Green_Male_Average_Swiss.png`. Finishes: `characters/spongebob/obb/portraits/spongebob_excited.png`, `characters/mr-krabs/obb/portraits/Portrait_MrKrabs_CoveredInFood.png`, `shared/frames/SpongebobUI/valentine_heartIcon.png`. |
-| Eating timing references | `audio/effects/Eat.wav`, `characters/spongebob/animations/SpongeBob_S_Eating.json`, `characters/mr-krabs/animations/MrKrabs_S_Eating.json`, `shared/animations/Male_Average_Eating.json`. The desktop renderer adapts their timing to the portraits. |
+| Bite expressions and finishes | Full figures below, with facial pieces adapted from `characters/mr-krabs/parts/MrKrabs_Swiss.png`, `characters/spongebob/parts/SpongeBob_Body.png` and `shared/obb/shared-models/Green_Male_Average_Swiss.png`. Finishes: `characters/mr-krabs/obb/portraits/Portrait_MrKrabs_CoveredInFood.png`, `shared/frames/SpongebobUI/valentine_heartIcon.png`. The earlier `characters/spongebob/obb/portraits/spongebob_excited.png` is source-only. |
+| Eating timing references | `audio/effects/Eat.wav`, `characters/spongebob/animations/SpongeBob_S_Eating.json`, `characters/mr-krabs/animations/MrKrabs_S_Eating.json`, `shared/animations/Male_Average_Eating.json`. The desktop rig uses SpongeBob's actual clip; Mr. Krabs and Dave use timed portraits. |
 | Added reef variants, IDs 49–63 | `shared/frames/debrisdeco/{SeaWeed_Medium_Blue,Seaweed_Medium_Teel,Kelp4_Medium,seaplanttall2,BumpyPlant1_Medium,Plant1_Medium,Plant5_Medium,WhiteFlower_Small,WeirdCactusFormation,CoralTreeMedium,KelpOnRock,LifeOnRock,LargeCoralFormationV1,GiantClam,DriftwoodBuried}.png`. ID 64 is the Net Store. |
 | Landmarks (HEX-200, HEX-202, HEX-204, HEX-206–208, HEX-212) | `shared/frames/building/{WishingWell,GoldenSpatula}.png`, `shared/obb/object-icons/GloveWorldBalloon_Portrait.png`, `shared/frames/obj_portraits/{FlyingDutchmanStatue,Rocket}.png`, `shared/frames/debrisdeco/{SpongeBuckStatue,JellyHivePremium}.png` |
 | Beach & fun (HEX-201, HEX-203, HEX-205, HEX-209–211) | `shared/frames/debrisdeco/{LifeGuardTower,BeachUmbrella,MusselBeachSign,MM_KrabbyPattyStatue,BB_KrabbyPattyStatue,Jukebox}.png` |
@@ -1237,9 +1705,11 @@ and `obb/` appear where available. Named townsfolk can share bodies under
 | Gary | `characters/gary/parts/Gary_Body.png` | HEX-41 |
 | Plankton | `characters/plankton/parts/Plankton_S.png` | HEX-37 |
 | Karen | `characters/karen/obb/portraits/Portrait_Karen.png`, restored to the 242:147 crop in `data/atlas-data/portraits.json` · no separate resident rig found | HEX-40, HEX-351 |
-| Pearl | `characters/pearl/parts/PearlKrabs_S.png` | HEX-39 |
+| Pearl | `characters/pearl/obb/{parts/PearlKrabs_S.png,portraits/Portrait_PearlKrabs.png}` and `characters/pearl/frames/building/MrKrabsHouse.png` | HEX-39, HEX-277 |
 | Mrs. Puff | `characters/mrs-puff/parts/MrsPuff_Body.png` | HEX-38 |
 | Dave | `characters/dave/index.json` → shared `Green_Male_Average` | HEX-54 |
+| Gene Scallops | `characters/gene/review.png` → supplied portrait, regular waistcoat and bow tie, model parts and Reef Cinema | HEX-48, HEX-291 |
+| Man Ray | `characters/man-ray/review.png` → supplied helmet, shoulder, belt and boot references, body sheet and Jail | HEX-51, HEX-298 |
 | Larry | `characters/larry/index.json` → Gym 1009, rig `LarrytheLobster_S` and ten clips | HEX-42, HEX-404 |
 | Kevin the Sea Cucumber | `characters/kevin/index.json` · unit 3012, rig `KevinSeaCucumber_S`, `characters/kevin/frames/building/JellySpottersStand.png` | HEX-50 |
 
@@ -1251,12 +1721,10 @@ for decoded objects and appends the frame name for individual atlas crops.
 
 | Question | Location | Linear |
 |---|---|---|
-| Held prop follow-ups | See `src/render/routines.c` and `src/render/actors.c` for Judy's bun and Dave's camera. The beach weights remain a separate polish pass. | HEX-542, HEX-544, HEX-546, HEX-421 |
 | Partner patrol at both hero introductions | Schedule after HEX-293 and HEX-296. MP4 review HEX-468 precedes gameplay integration. SpongeBob and Patrick meet the passing heroes and fully disappear in tornadoes before changing into the two supplied costumes (`assets/moves-in/characters/spongebob/obb/costumes/SpongeBob_MermaidMan.png`, `assets/moves-in/characters/patrick/obb/costumes/Patrick_Costume_BarnacleBoy.png`). Separate from the Boatmobile patrol. | [HEX-463](https://linear.app/hexdigest/issue/HEX-463), HEX-464–470 |
 | Next citizens and their quests | Extend the Judy and Harry level/population rules. Major unlocks: Kevin via jellyfishing. Order open. See `src/core/level.h` and `assets/moves-in/catalog/units.tsv`. | HEX-141, HEX-146 |
 | Further assignments and interactions | Extend the activity roster. See `assets/moves-in/source/obb/assets/Spreadsheets/export/Tasks.csv` for solo references. | [HEX-100](https://linear.app/hexdigest/issue/HEX-100) |
-| Further food and drink choices | Beyond the 28 current products, consult `assets/moves-in/source/obb/assets/Spreadsheets/export/Resources.csv`: 116 food/drink consumables, including 94 on enabled units’ default wish lists. | HEX-160 |
-| Additional activities | Paired movie night and pretend Mars trip. | HEX-108 |
+| Further food and drink choices | Beyond the 36 food products and four floral products, consult `assets/moves-in/source/obb/assets/Spreadsheets/export/Resources.csv`: 116 food/drink consumables, including 94 on enabled units’ default wish lists. | HEX-160 |
 | Remaining player-approved activities and town events | See Linear for outstanding encounters and assignments such as the clarinet duel. Patrick’s street nap, Squidward’s sign, karate and the museum field trip are playable. Source: `assets/moves-in/source/obb/assets/Spreadsheets/export/Tasks.csv`. | [HEX-116](https://linear.app/hexdigest/issue/HEX-116), [HEX-117](https://linear.app/hexdigest/issue/HEX-117) |
 | Far future: what arrives with Kevin the Sea Cucumber? | King Jellyfish roams above Bikini Bottom and randomly zaps outdoor residents. Plan a reusable flying-character system with air-to-ground targeting, a King Jellyfish model and zap animation, and individual zapped models that recover and resume their activities. | [HEX-93](https://linear.app/hexdigest/issue/HEX-93) · Kevin sources HEX-50, rigs HEX-73 |
 | Far future: who else uses flight and targeting? | The Flying Dutchman and his ghost ship roam the sky and scare random residents. Plan scared models and recovery. Supplied references: `assets/moves-in/shared/frames/obj_portraits/{FlyingDutchmanStatue,GhostShip}.png` and the scared portraits under `assets/moves-in/characters/{spongebob,mr-krabs}/obb/portraits/`. | [HEX-94](https://linear.app/hexdigest/issue/HEX-94) |
@@ -1272,7 +1740,6 @@ runtime exports separate from this source library.
 
 | What | Current source | Linear |
 |---|---|---|
-| Sand | `shared/frames/terrainsheet/sand.png` | HEX-14 |
 | Lettuce | `shared/frames/debrisdeco/Lettuce_Seeded.png` | HEX-15 |
 | Krusty Krab | `characters/mr-krabs/frames/building/KrustyKrab.png` | HEX-16 |
 | Pineapple | `characters/spongebob/frames/building/PineappleHouse.png` | HEX-17 |
@@ -1293,7 +1760,9 @@ runtime exports separate from this source library.
   Suspend live ticks on pause or focus loss. Apply Story clock catch-up on
   return from focus loss. Ordinary browsing does not stop timers.
   Read timers and starter balances from the supplied tables.
-- **View:** 1280×720 design units (640×360 logical canvas). At 100%, project
+- **View:** `viewport_fit` sets the current `view_bounds()` around the 1280×720
+  design area. Its center stays at (640,360); visible positions can have
+  negative x on wide monitors or negative y on tall ones. At 100%, project
   square cell `(x,y)` to `origin + (32*(x-y), 16*(x+y))`. Zoom levels are
   62.5%, 80%, 100%, 125%, 150% and 200%. The 32×32 template is a reference;
   verify character scale against the part sheets and rig data.

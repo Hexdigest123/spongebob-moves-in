@@ -1,5 +1,5 @@
-/* A short performance over the supplied full figures. The served food is
- * captured at drop time: the resident's next wish has already been rolled. */
+/* Meals use the resident's rig or illustrated poses. Capture the served
+ * food on delivery: the next wish has already been rolled. */
 #include "game.h"
 
 #include <math.h>
@@ -72,6 +72,11 @@ void draw_celebration(const Game *g, const Art *art, int who, Rectangle body, Co
 {
     bool left = meal_left(g,who);
     float f = celebration_frame(g,who);
+    if (who == NEPTUNE || who == MAN_RAY) {
+        // Both cheers are stored at two-thirds size to fit the cast sheet.
+        body.y -= body.height*.5f;
+        body.height *= 1.5f;
+    }
     if (who == PUFF) inflate(art,body,left,f,tint);
     else draw_actor(art,who,body,left,tint);
     if (who == PLANKTON) drum_notes(body,left,f);
@@ -84,6 +89,75 @@ static void icon(Texture2D tex, Vector2 center, float size, float angle, float a
     float w = tex.width*scale, h = tex.height*scale;
     DrawTexturePro(tex,(Rectangle){0,0,tex.width,tex.height},(Rectangle){center.x,center.y,w,h},
                    (Vector2){w/2,h/2},angle,ColorAlpha(WHITE,alpha));
+}
+
+// Unlike a meal the object stays intact in the recipient's hand. Its quad
+// is depth-sorted inside the cast cell from the moment of contact onward.
+void draw_receiving(const Game *g, const Art *art, int who, Rectangle body)
+{
+    GiftReaction reaction = g->receiving[who];
+    bool left = g->walkers[who].left, perfume = reaction.food == CAPSIZE;
+    float side = left ? -1 : 1, z = zoom_scale(g->camera.zoom);
+    float f = gift_frame(g,who);
+    GiftProp prop = art->cast->gift[who];
+    float angle = side*prop.angle*DEG2RAD;
+    Vector2 feet = {body.x+body.width/2,body.y+body.height};
+    Vector2 hand = {feet.x+side*z*prop.grip.x,feet.y+z*prop.grip.y};
+    draw_actor(art,who,body,left,WHITE);
+    // Keep the handheld drawing out of the green fur shader.
+    if (f < GIFT_CATCH || art->cast->furry[who]) {
+        float u = ramp(f,0,GIFT_CATCH), distance = (prop.handle-.5f)*prop.size*z;
+        Vector2 start = reaction.from;
+        Vector2 center = {start.x+(hand.x+distance*sinf(angle)-start.x)*u,
+                          start.y+(hand.y-distance*cosf(angle)-start.y)*u-32*sinf(u*PI)};
+        Texture2D tex = art->cast->presents[perfume];
+        float size = 74+(prop.size*z-74)*u;
+        if (size > .2f)
+            DrawTexturePro(tex,(Rectangle){0,0,side*tex.width,tex.height},(Rectangle){center.x,center.y,size,size},
+                           (Vector2){size/2,size/2},side*(prop.angle*u-24*sinf(u*PI)),WHITE);
+        if (f < GIFT_CATCH) return;
+    }
+    if (art->cast->masking) return;
+    // The atomizer emits from the cap, not the character's mouth.
+    float d = (prop.handle-(perfume ? .16f : .32f))*z*prop.size;
+    Vector2 top = {hand.x+d*sinf(angle),hand.y-d*cosf(angle)};
+    if (perfume) {
+        float spout = side*.32f*z*prop.size;
+        top.x -= spout*cosf(angle);
+        top.y -= spout*sinf(angle);
+        for (int i = 0; i < 19; ++i) {
+            float t = (f-SPRITZ_TICK-i%6)/17;
+            if (t <= 0 || t >= 1) continue;
+            float a = -.48f+.062f*((i*7)%17), r = (9+(i*11)%14)*z*t;
+            Vector2 p = {top.x-side*r*cosf(a),top.y+r*sinf(a)-5*z*t*t};
+            float size = z*(.6f+.35f*(i%4)+1.4f*t);
+            DrawCircleV(p,size,ColorAlpha(i%3 ? PINK : WHITE,.85f*(1-t)));
+            if (i%3 == 0) DrawCircleLinesV(p,size,ColorAlpha(WHITE,1-t));
+        }
+    } else {
+        // Two short trails curl in from the flowers on the two breaths.
+        for (int j = 0; j < 2; ++j) {
+            float t = (f-22-13*j)/13;
+            if (t < 0 || t > 1) continue;
+            for (int k = 0; k < 2; ++k) {
+                Vector2 last = top;
+                for (int i = 0; i <= 12; ++i) {
+                    float u = i/12.f;
+                    float x = 5+6*u+2*sinf(u*7-4*t+k)+k*4;
+                    Vector2 p = {top.x-side*z*x,top.y-z*(6+9*u+5*t)};
+                    if (i) DrawLineEx(last,p,1.3f*z,ColorAlpha(WHITE,.88f*sinf(t*PI)*sinf(u*PI)));
+                    last = p;
+                }
+            }
+        }
+    }
+    for (int i = 0; i < 3; ++i) {
+        float t = (f-50-5*i)/26;
+        if (t < 0 || t >= 1) continue;
+        Vector2 p = {feet.x+side*z*((i-1)*(16+9*t)+4*sinf(5*t+i)),
+                     body.y-z*(9+25*t+10*sinf(PI*t))};
+        icon(art->ui[UI_HEART],p,z*(i == 1 ? 18 : 13)*ramp(t,0,.24f),side*(i-1)*15,1-ramp(t,.65f,1));
+    }
 }
 
 static void crumbs(Vector2 mouth, float side, float h, float age, int food)
@@ -101,7 +175,8 @@ static void crumbs(Vector2 mouth, float side, float h, float age, int food)
         float r = h*(.026f+.009f*(i%3))*(1-t*t);
         Color fill = fleck;
         if (jelly && (i == 1 || i == 3)) fill = (Color){255,83,175,255};
-        if (!jelly && i == 2) fill = (Color){255,99,66,255};
+        if (food == SEA_SALT) fill = i%2 ? (Color){255,247,189,255} : (Color){255,225,96,255};
+        else if (!jelly && i == 2) fill = (Color){255,99,66,255};
         DrawCircleV(p,r+.85f,ColorAlpha((Color){106,58,18,255},1-t));
         DrawCircleV(p,r,ColorAlpha(fill,1-t*t));
     }
@@ -116,27 +191,10 @@ static MealMotion motion(int who, float f)
     float crouch = beat(f,23,29);
     float jump = beat(f,28,40);
     float land = beat(f,40,46);
-    float tilt = 5*bite-3*chew-(who == SPONGEBOB ? 10*jump : 0);
+    float tilt = 5*bite-3*chew;
     float squash = .11f*bite+.055f*chew+.14f*crouch-.08f*jump+.1f*land;
     if (who == PATRICK) squash += .08f*crouch + .1f*land;
     return (MealMotion){bite,chew,jump,tilt,squash};
-}
-
-// Keep the leash in the same hand when the animated rig gives way to
-// the supplied meal portraits. The grin has a slightly higher wrist.
-Vector2 sponge_hand(const Game *g, const Art *art, Rectangle body)
-{
-    bool left = g->walkers[SPONGEBOB].left;
-    float f = meal_frame(g,SPONGEBOB);
-    if (!g->meals[SPONGEBOB].left || f < 2 || f >= 46)
-        return actor_anchor(art,SPONGEBOB,body,left);
-    MealMotion m = motion(SPONGEBOB,f);
-    float side = left ? -1 : 1;
-    float x = side*body.width*(1+m.squash*.65f)*(f < 25 ? -.41f : -.39f);
-    float y = -body.height*(1-m.squash)*(f < 25 ? .20f : .25f);
-    float a = side*m.tilt*DEG2RAD;
-    return (Vector2){body.x+body.width*.5f+x*cosf(a)-y*sinf(a),
-                     body.y+body.height*(1-.31f*m.jump)+x*sinf(a)+y*cosf(a)};
 }
 
 void draw_meal(const Game *g, const Art *art, int who, Rectangle body)
@@ -153,12 +211,9 @@ void draw_meal(const Game *g, const Art *art, int who, Rectangle body)
     MealMotion m = motion(who,f);
     float bite = m.bite, chew = m.chew, jump = m.jump;
     float tilt = m.tilt, lift = 0, squash = m.squash;
-    bool rigged = who == LARRY || who == PUFF || is_bot(who) || is_officer(who);
-    if (is_bot(who)) {
+    bool rigged = actor_eats_on_rig(who);
+    if (is_bot(who) || who == SPONGEBOB || who == PEARL || who == GENE || who == MAN_RAY) {
         squash = tilt = 0;
-    } else if (who == SPONGEBOB) {
-        // A broad grin, then spring up and stretch before landing.
-        lift = .31f*jump;
     } else if (who == KRABS) {
         // A very enthusiastic, slightly messy claw salute.
         lift = .12f*jump;
@@ -215,10 +270,7 @@ void draw_meal(const Game *g, const Art *art, int who, Rectangle body)
         float pivot = .5f;
         // Plankton's long left antenna puts his feet right of center.
         if (who == PLANKTON) pivot += side*.15f;
-        if (f >= 25 && who == SPONGEBOB) {
-            tex = art->ui[UI_SPONGE_GRIN];
-            src = (Rectangle){1,2,125,251};
-        } else if (f >= 25 && who == KRABS) {
+        if (f >= 25 && who == KRABS) {
             // The raised claw makes this portrait wider. Keep his feet fixed.
             tex = art->ui[UI_KRABS_FEAST];
             src = (Rectangle){0,0,tex.width,tex.height};
@@ -250,7 +302,7 @@ void draw_meal(const Game *g, const Art *art, int who, Rectangle body)
         // Mouth anchors measured on the unmirrored portraits, relative to
         // the feet. Apply the same lean and squash as the character.
         static const Vector2 lips[RESIDENT_COUNT] = {
-            [KRABS] = {.025f,-.49f}, [SPONGEBOB] = {.12f,-.56f}, [DAVE] = {.24f,-.72f},
+            [KRABS] = {.025f,-.49f}, [DAVE] = {.24f,-.72f},
             [PATRICK] = {.06f,-.57f}, [SQUIDWARD] = {-.08f,-.72f},
             [SANDY] = {.06f,-.65f}, [JUDY] = {.23f,-.72f}, [HARRY] = {.29f,-.75f},
             [PLANKTON] = {.08f,-.26f}
@@ -258,21 +310,37 @@ void draw_meal(const Game *g, const Art *art, int who, Rectangle body)
         float x = side*width*lips[who].x, y = height*lips[who].y;
         float c = cosf(angle*DEG2RAD), s = sinf(angle*DEG2RAD);
         Vector2 mouth = {feet.x+x*c-y*s,feet.y+x*s+y*c};
-        if (rigged) mouth = actor_anchor(art,who,body,left);
+        if (who == SPONGEBOB) {
+            Vector2 lip = art->cast->sponge_mouth;
+            mouth = (Vector2){feet.x+side*h*lip.x,feet.y+h*lip.y};
+        } else if (rigged) mouth = actor_anchor(art,who,body,left);
         bool drink = recipe_drink(meal->food);
         float reach = ramp(f,0,drink ? SIP_TICK : 4.5f);
         float first = ramp(f,5,8), last = drink ? ramp(f,23,28) : ramp(f,15,18);
-        float size = (74*(1-reach)+h*reach*(.41f-.15f*first))*(1-last);
-        Vector2 p = {mouth.x+side*size*(.34f+.45f*chew),mouth.y+size*.16f};
+        float portion = who == MAN_RAY && !drink ? .75f : 1;
+        float size = (74*(1-reach)+h*reach*portion*(.41f-.15f*first))*(1-last);
+        float turn = side*(15*chew-10*bite);
+        float reach_out = who == SPONGEBOB ? .25f+.18f*chew : .34f+.45f*chew;
+        Vector2 p = {mouth.x+side*size*reach_out,mouth.y+size*.16f};
+        // Pearl cups the food under her chin, below the heart on her cheek.
+        if (who == PEARL) p = (Vector2){mouth.x+side*size*(.15f+.3f*chew),mouth.y+size*.34f};
+        // Gene brings both fins together just below his moustache.
+        if (who == GENE) p = (Vector2){mouth.x+side*size*(.12f+.2f*chew),mouth.y+size*.29f};
+        // Man Ray's glove closes under the grille. Leave the eyes visible.
+        if (who == MAN_RAY) p = (Vector2){mouth.x+side*size*(.10f+.2f*chew),mouth.y+size*.38f};
         if (is_bot(who)) p = (Vector2){mouth.x,mouth.y-size*(.21f+.45f*chew)};
         if (drink) {
-            // Align the carton straw to the lips, then lower between sips.
-            p.x = mouth.x-size*.21f;
-            p.y = mouth.y+size*(.46f+.32f*chew);
+            // Rotate the cup around the straw tip (or the open glass rim),
+            // not its center. The labels stay readable in both facings.
+            float tip = meal->food == ORANGE_NUT ? 0 : meal->food == SALTY_BANANA ? .11f :
+                        meal->food == CITRUS_SLURVEY ? .17f : .21f;
+            float a = turn*DEG2RAD;
+            p.x = mouth.x-size*(tip*cosf(a)+.44f*sinf(a));
+            p.y = mouth.y+size*(.44f*cosf(a)-tip*sinf(a));
         }
         p.x += (meal->from.x-p.x)*(1-reach);
         p.y += (meal->from.y-p.y)*(1-reach)-h*.16f*beat(f,0,4.5f);
-        icon(art->food[meal->food],p,size,side*(15*chew-10*bite),1);
+        icon(art->food[meal->food],p,size,turn,1);
         if (!drink) {
             crumbs(mouth,side,h,f-5,meal->food);
             crumbs(mouth,side,h,f-17,meal->food);

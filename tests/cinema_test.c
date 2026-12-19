@@ -1,5 +1,6 @@
 #include "editor.h"
 #include "core/streets.h"
+#include "core/level.h"
 #include "ui/widgets.h"
 
 #include <limits.h>
@@ -13,6 +14,7 @@
 } } while (0)
 
 static Game game;
+static Art art;
 
 static void reset(void)
 {
@@ -42,11 +44,11 @@ static void reload(void)
 {
     const char *path = "cinema-test.town";
     FirstDay before = game.day, *d = &game.day;
-    bool flipped = game.town.flipped[cinema()];
+    int facing = game.town.flipped[cinema()];
     CHECK(day_valid(d) && day_save(d,path));
     reset();
     CHECK(day_load(d,path) && !remove(path));
-    CHECK(day_town(d,&game.town) && game.town.flipped[cinema()] == flipped);
+    CHECK(day_town(d,&game.town) && game.town.flipped[cinema()] == facing);
     CHECK(d->movie == before.movie && d->movie_done == before.movie_done);
     CHECK(d->movie_cooldown == before.movie_cooldown && d->cooldown[DAVE] == before.cooldown[DAVE]);
     CHECK(d->work[DAVE].phase == before.work[DAVE].phase && d->work[DAVE].ticks == before.work[DAVE].ticks);
@@ -93,11 +95,95 @@ static void setup(void)
 
 static Action work_button(void)
 {
-    static Art art;
     game.pointer = (Vector2){640,537};
     Ui ui = {.game=&game,.art=&art,.live=true};
     work_panel(&ui);
     return ui.act;
+}
+
+static void press(int x, int y, ActionType type)
+{
+    game.pointer = (Vector2){x,y};
+    Action hit = menus(&game,&art,false);
+    CHECK(hit.type == type);
+    editor_action(&game,hit);
+}
+
+static void invitation(void)
+{
+    setup();
+    FirstDay *d = &game.day;
+    int residents = day_population(d), xp = d->kitchen.xp;
+    editor_action(&game,(Action){ACT_WELCOME_GENE,0});
+    CHECK(!day_present(d,GENE));
+    story_click(&game,cinema());
+    CHECK(game.panel == CINEMA_PANEL);
+    press(930,554,ACT_BLOCK); // Patrick has yet to move in.
+    press(1122,117,ACT_CLOSE);
+    reload();
+    CHECK(!day_present(d,GENE) && d->kitchen.xp == xp);
+    story_click(&game,cinema());
+    d->kitchen.xp = INT_MAX;
+    press(390,550,ACT_BLOCK);
+    editor_action(&game,(Action){ACT_WELCOME_GENE,0});
+    CHECK(day_population(d) == residents && game.panel == CINEMA_PANEL);
+    d->kitchen.xp = xp;
+    game.dirty = false;
+    press(390,550,ACT_WELCOME_GENE);
+    CHECK(game.dirty && game.panel == NO_PANEL && !game.arrivals && game.focus_who == GENE);
+    CHECK(d->kitchen.xp == xp+10 && day_population(d) == residents+1 && day_valid(d));
+    CHECK(game.walkers[GENE].phase == EXIT_HOUSE && !resident_available(&game,GENE));
+    walk_step(&game,DOOR_TICKS+CELEBRATION_TICKS);
+    CHECK(resident_available(&game,GENE) && day_hungry(d,GENE) && d->wishes[GENE].food == TOAST);
+    d->kitchen.stock[TOAST] = 2;
+    Vector2 toast = meal_center(&game,TOAST);
+    press((int)toast.x,(int)toast.y,ACT_MEAL);
+    story_drop(&game,GENE);
+    CHECK(game.meals[GENE].left && d->wishes[GENE].served == 1 && d->kitchen.stock[TOAST] == 1);
+    story_click(&game,cinema());
+    editor_action(&game,(Action){ACT_WELCOME_GENE,0});
+    CHECK(game.panel == CINEMA_PANEL && day_population(d) == residents+1);
+    press(470,551,ACT_WORK_PANEL);
+    CHECK(game.worker == GENE && game.work_return == CINEMA_PANEL);
+    CHECK(work_button().type == ACT_BLOCK); // Still eating.
+    editor_action(&game,(Action){ACT_CLOSE,0});
+    CHECK(game.panel == CINEMA_PANEL);
+    editor_action(&game,(Action){ACT_CLOSE,0});
+    walk_step(&game,MEAL_TICKS+CELEBRATION_TICKS);
+    story_click(&game,cinema());
+    press(260,550,ACT_RESIDENT);
+    CHECK(game.panel == NO_PANEL && game.focus_who == GENE);
+    editor_action(&game,(Action){ACT_RESIDENT,GENE});
+    CHECK(game.activity_open);
+    press(game.activity_box.x+100,game.activity_box.y+55,ACT_WORK_PANEL);
+    CHECK(game.worker == GENE && game.work_return == NO_PANEL);
+    editor_action(&game,(Action){ACT_CLOSE,0});
+    story_click(&game,cinema());
+    press(470,551,ACT_WORK_PANEL);
+    press(640,537,ACT_WORK_START);
+    CHECK(game.panel == NO_PANEL && d->work[GENE].phase == WORK_GOING);
+    CHECK(day_work_enter(d,GENE));
+    CHECK(day_move_facing(d,&game.town,cinema(),(Cell){16,16},3));
+    int coins = d->kitchen.coins;
+    xp = d->kitchen.xp;
+    reload();
+    story_neighbors(&game);
+    CHECK(day_population(d) == residents+1 && d->kitchen.coins == coins && d->kitchen.xp == xp);
+    CHECK(game.town.flipped[cinema()] == 3 && d->wishes[GENE].served == 1 && d->work[GENE].ticks == GENE_JOB_TICKS);
+    d->gene_rent = SIM_HZ;
+    CHECK(day_step(d,GENE_JOB_TICKS) && d->work[GENE].phase == WORK_READY && !d->gene_rent);
+    story_click(&game,cinema());
+    press(260,550,ACT_RENT);
+    CHECK(d->kitchen.coins == coins+60 && d->kitchen.xp == xp+5 && d->gene_rent == GENE_RENT_TICKS);
+    CHECK(d->work[GENE].phase == WORK_READY && game.panel == CINEMA_PANEL);
+    press(470,551,ACT_WORK_PANEL);
+    press(640,537,ACT_WORK_CLAIM);
+    CHECK(game.panel == NO_PANEL && d->work_done[GENE] == 1 && d->cooldown[GENE] == ACTIVITY_COOLDOWN_TICKS);
+    CHECK(d->kitchen.coins == coins+125 && d->kitchen.xp == xp+19 && strstr(game.message,gene_review(1)));
+    CHECK(strcmp(gene_review(1),gene_review(2)) != 0);
+    reload();
+    CHECK(!day_welcome_gene(d) && !day_take_rent(d,GENE) && !day_work_claim(d,GENE,NULL));
+    CHECK(day_valid(d) && day_population(d) == residents+1 && d->kitchen.coins == coins+125);
 }
 
 static void travel(void)
@@ -106,12 +192,16 @@ static void travel(void)
     Walker *w = &game.walkers[DAVE];
     IndoorJob *job = &d->work[DAVE];
     story_click(&game,cinema());
+    CHECK(game.panel == CINEMA_PANEL && !day_present(d,GENE));
+    press(927,321,ACT_MOVIE_PANEL);
     CHECK(game.panel == WORK_PANEL && game.worker == DAVE && game.movie_preview);
     game.meals[DAVE].left = 1;
     CHECK(work_button().type == ACT_BLOCK);
     editor_action(&game,(Action){ACT_MOVIE_START,DAVE});
     CHECK(!d->movie && job->phase == WORK_IDLE);
     game.meals[DAVE].left = 0;
+    editor_action(&game,(Action){ACT_CLOSE,0});
+    CHECK(game.panel == CINEMA_PANEL);
     editor_action(&game,(Action){ACT_CLOSE,0});
     editor_action(&game,(Action){ACT_MOVIE_PANEL,DAVE});
     CHECK(game.panel == WORK_PANEL && game.worker == DAVE && game.movie_preview);
@@ -139,7 +229,7 @@ static void travel(void)
         }
     }
     CHECK(entering == DOOR_TICKS && job->phase == WORK_INSIDE && d->movie == 1);
-    CHECK(job->ticks == MOVIE_TICKS && MOVIE_TICKS == 6*60*20*SIM_HZ);
+    CHECK(job->ticks == MOVIE_TICKS && MOVIE_TICKS == 45*60*SIM_HZ);
     CHECK(w->at_work && day_away(d,DAVE) && !resident_available(&game,DAVE));
     CHECK(!day_movie_start(d) && !day_work_start(d,DAVE));
     CHECK(w->position.x >= 16 && w->position.x < 18 && w->position.y >= 16 && w->position.y < 19);
@@ -245,5 +335,6 @@ int main(void)
     screening();
     collect();
     blocked();
+    invitation();
     return 0;
 }

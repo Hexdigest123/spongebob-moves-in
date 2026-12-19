@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="240" height="180" viewBox="0 0 120 90">
+  <defs>
+    <linearGradient id="case" x2="0" y2="1">
+      <stop stop-color="#ff9953"/>
+      <stop offset=".45" stop-color="#ff6239"/>
+      <stop offset="1" stop-color="#c33532"/>
+    </linearGradient>
+    <linearGradient id="barrel" x2="0" y2="1">
+      <stop stop-color="#d8fbfa"/>
+      <stop offset=".24" stop-color="#75d9e3"/>
+      <stop offset=".5" stop-color="#387699"/>
+      <stop offset=".8" stop-color="#203458"/>
+      <stop offset="1" stop-color="#486689"/>
+    </linearGradient>
+    <linearGradient id="glass" x2=".35" y2="1">
+      <stop stop-color="#509ec4"/>
+      <stop offset=".52" stop-color="#17305e"/>
+      <stop offset="1" stop-color="#10233e"/>
+    </linearGradient>
+  </defs>
+  <g stroke="#24223b" stroke-width="5" stroke-linejoin="round" stroke-linecap="round">
+    <!-- The back corner and the front panel meet at the grip. -->
+    <path d="M6 24Q6 16 15 16L78 11Q84 11 89 14L105 24V72L35 84L10 75Q6 73 6 67Z" fill="#942d36"/>
+    <path d="M7 25Q6 17 15 16L78 11Q84 11 89 14L105 24L33 34Z" fill="#ffe8a3"/>
+    <path d="M7 23L32 32V48L7 39Z" fill="#db643b" stroke-width="3"/>
+    <path d="M31 38Q31 31 39 30L101 23Q109 22 109 30V65Q109 72 102 73L39 84Q31 85 31 77Z" fill="url(#case)"/>
+    <path d="M34 38Q34 34 39 33L101 26Q106 25 106 30V38L34 47Z" fill="#ffe89a" stroke="none"/>
+    <path d="M42 77L101 68" stroke="#f5944a" stroke-width="3"/>
+    <path d="M18 18V12L36 10V17Q29 21 18 18Z" fill="#ec4732" stroke-width="4"/>
+    <path d="M59 20V10L86 6L96 11V25L69 29Z" fill="#547490"/>
+    <path d="M68 14L96 11V25L68 29Z" fill="#fffdf3" stroke-width="4"/>
+    <circle cx="45" cy="40" r="4" fill="#24223b" stroke="none"/>
+    <!-- Offset end caps expose the cylinder wall and the focusing ring. -->
+    <path d="M88 81L69 76C44 69 48 30 71 29L91 31Z" fill="url(#barrel)"/>
+    <path d="M72 31C54 37 53 67 69 75" fill="none" stroke-width="3"/>
+    <ellipse cx="92" cy="56" rx="22.5" ry="25.5" fill="#7ae8f0"/>
+    <ellipse cx="93" cy="56" rx="15.5" ry="18.5" fill="url(#glass)" stroke-width="3"/>
+    <path d="M92 70Q102 70 105 59" stroke="#3b96be" stroke-width="3" fill="none"/>
+    <ellipse cx="88" cy="49" rx="5.5" ry="6.5" fill="white" stroke="none"/>
+    <circle cx="99" cy="56" r="2.5" fill="#e1fdff" stroke="none"/>
+  </g>
+</svg>

@@ -1,6 +1,7 @@
 /* Immediate-mode widgets shared by the menus. One call both lays out and hit-tests
  * a widget; drawing happens only when Ui.draw is set. Later widgets win hits, so
- * call them in back-to-front order. All coordinates are 1280x720 design units. */
+ * call them in back-to-front order. The 1280x720 center uses design units;
+ * view_bounds() gives the edges of the current canvas in the same units. */
 #ifndef TOWN_UI_WIDGETS_H
 #define TOWN_UI_WIDGETS_H
 
@@ -37,6 +38,7 @@ void ui_text_left(const Ui *ui, Font font, const char *text, Vector2 at, float s
 
 /* Aspect-fit a whole texture into dest (centred), with an optional drop shadow. */
 void ui_image(const Ui *ui, Texture2D tex, Rectangle dest, Color tint, bool shadow);
+void ui_facing_image(const Ui *ui, int kind, int facing, Rectangle dest, Color tint);
 void ui_placed_image(const Ui *ui, int index, Rectangle dest, Color tint);
 /* Nine-slice: border is a fraction of the source size, drawn `scale` times larger. */
 void ui_nine(const Ui *ui, Texture2D tex, Rectangle dest, float border, float scale, Color tint);
@@ -58,6 +60,11 @@ bool ui_icon_button(Ui *ui, UiImage image, UiGlyph glyph, Vector2 center, float 
 bool ui_bar_button(Ui *ui, UiImage image, Rectangle r, const char *label, Action act, bool enabled);
 void ui_journal_tab(Ui *ui, int page, const char *label, bool selected, bool ready);
 const char *ui_countdown(int ticks);
+/* Work and cooldowns follow production speed. Travel stays in real time. */
+static inline int ui_job_eta(const Game *g, int ticks)
+{
+    return g->fast && ticks > 0 ? 1+(ticks-1)/20 : ticks;
+}
 /* Keep the action label above its remaining cooldown. Preview tabs stay selectable. */
 void ui_activity_button(Ui *ui, UiImage image, Rectangle r, const char *label,
                         Action act, bool enabled, int cooldown);
@@ -77,11 +84,15 @@ void construction_panel(Ui *ui);
 void upgrade_panel(Ui *ui);
 void full_panel(Ui *ui);
 void story_hud(Ui *ui);
+void finds_map(Ui *ui);
+void finds_button(Ui *ui);
+void finds_panel(Ui *ui);
 void ui_balance(Ui *ui, UiImage icon, int value, float x);
 void task_tracker(Ui *ui);
 void task_panel(Ui *ui);
 void dialogue_panel(Ui *ui);
 void level_panel(Ui *ui);
+void passport_panel(Ui *ui);
 void daily_panel(Ui *ui);
 void level_banner(const Ui *ui, float y);
 void fishing_panel(Ui *ui);
@@ -104,9 +115,13 @@ void workshop_panel(Ui *ui);
 void police_panel(Ui *ui);
 void fields_chase(Ui *ui, TownCamera camera);
 void work_panel(Ui *ui);
+void cinema_panel(Ui *ui);
+void jail_panel(Ui *ui);
+void outing_panel(Ui *ui);
+void outing_portraits(const Ui *ui, Vector2 center, float size, Color tint);
 void leash_panel(Ui *ui);
 const char *leash_title(int kind);
-void leash_portrait(const Ui *ui, int kind, Vector2 center, float size);
+void leash_portrait(const Ui *ui, int kind, Vector2 center, float size, Color tint);
 void decor_panel(Ui *ui);
 void sky_clock(Ui *ui);
 void pickup_bubbles(Ui *ui);
@@ -115,15 +130,23 @@ void pickup_effects(Ui *ui);
 void neighborhood_panel(Ui *ui);
 void land_panel(Ui *ui);
 void clearing_panel(Ui *ui);
+void cake_preview(Ui *ui);
+void cake_burst(const Ui *ui);
+void cake_icon(const Ui *ui, Vector2 center, float size);
 void wish_markers(Ui *ui);
 void meal_tray(Ui *ui);
 void meal_overlay(Ui *ui);
 Rectangle wish_box(const Game *g, int who);
+Rectangle meal_cloud_box(const Game *g, int who);
 Rectangle tray_box(void);
 Vector2 meal_center(const Game *g, int food);
 void pantry_panel(Ui *ui);
 void product_pages(Ui *ui, ActionType type, int page, int count, float x, float y);
 void recipes_panel(Ui *ui);
+void museum_panel(Ui *ui);
+void cookoff_panel(Ui *ui);
+void allowance_panel(Ui *ui);
+Kind recipe_source(int food);
 void sale_panel(Ui *ui);
 
 #endif

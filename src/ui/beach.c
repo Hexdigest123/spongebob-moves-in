@@ -91,17 +91,16 @@ static void activity(Ui *ui, float x, int kind)
     bool ready = current && !job.travel && !job.ticks;
     Payout pay = beach_reward(kind);
     card(ui,x,pair ? "Weightlifting contest" : "Lifeguard shift",current);
-    const char *duration = pair ? (g->fast ? "3 min at 20x" : "1 hour") :
-                                  (g->fast ? "6 min at 20x" : "2 hours");
+    int total = pair ? CONTEST_TICKS : GUARD_TICKS;
     if (ui->draw) {
         ui_image(ui,ui->art->people[LARRY],(Rectangle){x-168,490,71,72},WHITE,true);
         Texture2D partner = pair ? ui->art->people[SANDY] : ui->art->objects[LIFEGUARD_TOWER];
         ui_image(ui,partner,(Rectangle){x-108,490,65,72},WHITE,true);
         line(ui,x+65,502,pair ? "Larry + Sandy" : "Larry on patrol",24,UI_CREAM);
-        line(ui,x+65,529,duration,22,UI_AQUA);
+        line(ui,x+65,529,TextFormat("%s at %dx",ui_countdown(ui_job_eta(g,total)),g->fast ? 20 : 1),22,UI_AQUA);
         if (current && !ready) {
             float fraction = job.travel > 0 ? 1-job.travel/(float)BEACH_TRAVEL :
-                             1-job.ticks/(float)(pair ? CONTEST_TICKS : GUARD_TICKS);
+                             1-job.ticks/(float)total;
             Rectangle bar = {x-36,555,202,7};
             DrawRectangleRounded(bar,1,8,UI_INK);
             bar.width *= fraction;
@@ -120,7 +119,7 @@ static void activity(Ui *ui, float x, int kind)
         reason = "Walking to sign";
     } else if (current) {
         reason = TextFormat("%s  %s",job.travel ? "Arriving" : pair ? "Lifting" : "On duty",
-                            ui_countdown(job.travel ? job.travel : job.ticks));
+                            ui_countdown(job.travel ? job.travel : ui_job_eta(g,job.ticks)));
     } else if (job.kind) {
         reason = job.travel || job.ticks ? "Larry is busy" : "Collect beach reward";
     } else if (!day_built(d,GYM_LOT)) {
@@ -134,7 +133,7 @@ static void activity(Ui *ui, float x, int kind)
     const char *label = ready ? "Collect" : pair ? "Start contest" : "Start shift";
     ui_activity_button(ui,UI_GREEN,(Rectangle){x-158,607,316,64},reason ? reason : label,
                        (Action){ready ? ACT_BEACH_CLAIM : ACT_BEACH_START,kind},!reason,
-                       job.cooldown[kind-1]);
+                       ui_job_eta(g,job.cooldown[kind-1]));
 }
 
 void beach_panel(Ui *ui)
@@ -156,30 +155,16 @@ void beach_panel(Ui *ui)
     ui_icon_button(ui,UI_CANCEL,GLYPH_NONE,(Vector2){1232,425},66,NULL,(Action){ACT_CLOSE,0},true);
 }
 
-static void barbell(Vector2 center, float z, bool sandy, bool behind)
+static void barbell(Texture2D tex, Vector2 center, float z, bool sandy, bool behind)
 {
-    Color iron = {39,38,64,255}, steel = {90,104,144,255};
-    float x = center.x, y = center.y, width = (sandy ? 49 : 68)*z;
-    if (behind) {
-        DrawLineEx((Vector2){x-width,y},(Vector2){x+width,y},6*z,iron);
-        DrawLineEx((Vector2){x-width,y},(Vector2){x+width,y},3*z,LIGHTGRAY);
-        return;
-    }
-    for (int side = -1; side <= 1; side += 2) {
-        // Outside the gloves the sleeves and plates sit in front of the tail.
-        if (sandy) {
-            Vector2 a = {x+side*26*z,y}, b = {x+side*width,y};
-            DrawLineEx(a,b,6*z,iron);
-            DrawLineEx(a,b,3*z,LIGHTGRAY);
-        }
-        for (int i = 0; i < 2; ++i) {
-            float h = (sandy ? 13 : 17)*z-i*4*z;
-            Vector2 p = {x+side*(width-(15-8*i)*z),y};
-            DrawEllipseV(p,7*z,h,iron);
-            DrawEllipseV(p,5*z,h-2*z,steel);
-            DrawEllipseV((Vector2){p.x-z,y-h*.45f},2*z,h*.27f,UI_AQUA);
-        }
-    }
+    // Both rows use the same projection. Only the center span passes
+    // behind Sandy: her gripping gloves and the plates cover her tail.
+    float unit = sandy ? z*SANDY_GRIP/31 : z;
+    float width = sandy && behind ? 64 : 160;
+    float w = tex.width*width/160, h = tex.height*.5f;
+    Rectangle src = {(tex.width-w)*.5f,behind ? 0 : h,w,h};
+    Rectangle dst = {center.x,center.y,width*unit,44*unit};
+    DrawTexturePro(tex,src,dst,(Vector2){dst.width*.5f,dst.height*.5f},0,WHITE);
 }
 
 void beach_actors(Ui *ui, TownCamera camera)
@@ -219,8 +204,8 @@ void beach_actors(Ui *ui, TownCamera camera)
         int who = sandy ? SANDY : LARRY;
         // A behind-the-neck press: the shaft passes behind the head and palms.
         Vector2 center = actor_anchor(ui->art,who,box,left);
-        if (active && pair) barbell(center,z,sandy,true);
+        if (active && pair) barbell(ui->art->barbell,center,z,sandy,true);
         draw_actor(ui->art,who,box,left,ColorAlpha(WHITE,visible));
-        if (active && pair) barbell(center,z,sandy,false);
+        if (active && pair && sandy) barbell(ui->art->barbell,center,z,sandy,false);
     }
 }

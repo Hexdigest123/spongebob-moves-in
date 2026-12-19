@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="192" height="192" viewBox="0 0 160 160">
+  <defs>
+    <path id="petals" stroke="#68253d" stroke-width="3.5" stroke-linejoin="round" d="M-5-8C-16-30 13-33 7-8 26-23 32 6 10 4 29 24 0 29 0 10-10 33-30 12-10 4-36 3-25-24-5-8Z"/>
+    <g id="middle">
+      <circle r="7" stroke="#932f29" stroke-width="2.5" fill="#ffbe30"/>
+      <ellipse cx="-2" cy="-2" rx="3" ry="2" fill="#fff690"/>
+    </g>
+  </defs>
+  <g stroke-linejoin="round" stroke-linecap="round" stroke-width="4">
+    <path d="M72 96Q27 97 14 53L40 58 26 25 64 42 71 16 101 31 130 19 123 55 146 40Q142 83 99 97Z" fill="#58b844" stroke="#174738"/>
+    <path d="m29 64 31 15m74-25-20 23m-74-38 21 21" stroke="#bce951"/>
+    <path d="m69 112 4 37 15 3 5-43Z" fill="#66b644" stroke="#1b5733"/>
+    <path d="M67 124 31 74 64 84 87 69 128 80 93 127Z" fill="#48ccc6" stroke="#14476b"/>
+    <path d="M82 124 114 80 127 80 92 126Z" fill="#21a3ad" stroke="none"/>
+    <path d="m48 85 21 28m24-26-11 20" fill="none" stroke="#adfff3" stroke-width="5"/>
+    <g transform="translate(79 33) rotate(-8)"><use href="#petals" fill="#ff8976"/><use href="#middle"/></g>
+    <g transform="translate(46 51) rotate(-26)"><use href="#petals" fill="#ffda40"/><use href="#middle"/></g>
+    <g transform="translate(112 52) rotate(26)"><use href="#petals" fill="#c982ff"/><use href="#middle"/></g>
+    <g transform="translate(101 72) scale(.93)"><use href="#petals" fill="#ffed96"/><use href="#middle"/></g>
+    <g transform="translate(67 67) rotate(15) scale(1.13)"><use href="#petals" fill="#ff537f"/><use href="#middle"/></g>
+    <path d="M78 113Q47 92 51 115T79 121Q114 144 110 116T78 113Z" fill="#ff4d7b" stroke="#791844"/>
+    <path d="m77 118-21 22 13-3 3 10 10-27 21 23 1-13" fill="#ef3271" stroke="#791844"/>
+    <circle cx="80" cy="117" r="8" fill="#ffaf33" stroke="#791844"/>
+  </g>
+</svg>

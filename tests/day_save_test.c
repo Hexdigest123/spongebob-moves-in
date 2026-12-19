@@ -1,6 +1,7 @@
 #include "core/day.h"
 #include "core/daily.h"
 #include "core/elapsed.h"
+#include "core/level.h"
 #include "core/quests.h"
 #include "core/selling.h"
 
@@ -12,6 +13,8 @@
 
 #define PATH_NAME "day_save_test.v1"
 #define OTHER_PATH "day_save_test.other"
+// Job fields retain their original durations on disk.
+enum { HOUR_TICKS = 3600 * SIM_HZ };
 enum { SQUID_FOOD = 757, GROWTH_OFFSET = 985, BBD5_SIZE = 993, BBD5_JOBS = 24,
        NET_OFFSET = 989, SEED_OFFSET = 997, FIRST_TRIP = 1001, SECOND_TRIP = 1017,
        TOAST_STOCK = 1033, HOME_JOB = 1045, TOAST_FLAG = 1053, BBD6_SIZE = 1061,
@@ -20,7 +23,8 @@ enum { SQUID_FOOD = 757, GROWTH_OFFSET = 985, BBD5_SIZE = 993, BBD5_JOBS = 24,
        QUEST_BITS = 1281, LIGHTS = 1285, BBD7_SIZE = 1673,
        DECOR_ORIGIN = 1669, JUKEBOX_ORIGIN = 1765, MOMENTS_OFFSET = 1773, BBD8_SIZE = 1781,
        OPENING_FLIPS = 1777, LOT_FLIPS = 1781, BBD9_SIZE = 1789,
-       ROADS_OFFSET = 1785, BBDA_SIZE = 1951, DAVE_JOB = 1947, BBDB_SIZE = 2023,
+       ROADS_OFFSET = 1785, BBDA_SIZE = 1951, DAVE_JOB = 1947, PATRICK_JOB = 1959,
+       JUDY_JOB = 1995, BBDB_SIZE = 2023,
        COOLDOWN_OFFSET = 2019, BBDD_SIZE = 2083, LAGOON_ORIGIN = 2079,
        EXTRA_HOME = 2087, MEADOW_SITES = 2127, LAGOON_SITES = 2767,
        SITE_BYTES = 20, BBDE_SIZE = 3411,
@@ -73,7 +77,22 @@ enum { SQUID_FOOD = 757, GROWTH_OFFSET = 985, BBD5_SIZE = 993, BBD5_JOBS = 24,
        LAGOON_PHASE = 5791, LAGOON_TIMER = 5795, LAGOON_VISITOR = 5799, LAGOON_DEPARTURE = 5803, BBDZ_SIZE = 5811,
        FIRST_TARGET = 5807, SECOND_TARGET = 5811, FIRST_FINISH = 5815, SECOND_FINISH = 5819,
        BBE0_SIZE = 5827, DAILY_DATE = 5823, DAILY_STEP = 5827, DAILY_LEVEL = 5831,
-       BBE1_SIZE = 5839 };
+       BBE1_SIZE = 5839, OUTING_KIND = 5835, OUTING_INSIDE = 5839, OUTING_TICKS = 5843,
+       MOVIE_NIGHT_DONE = 5847, MOVIE_NIGHT_COOLDOWN = 5855, BBE2_SIZE = 5867,
+       FIND_SEED = 5863, WOOD_STOCK = 5867, CHEST_TIMER = 5871, CHEST_TILE = 5875,
+       CHEST_JELLY = 5879, CHEST_XP = 5883, WOOD_TIMER = 5887, WOOD_TILE = 5891,
+       WOOD_AMOUNT = 5895, BBE3_SIZE = 5907, SECOND_REQUEST = 6047,
+       KING_JOINED = 6395, KING_RENT = 6399, KING_FOOD = 6403, KING_AGE = 6415,
+       KING_VISIT = 6419, KING_JOB = 6423, JUDY_TOUR = 6439, BBE8_SIZE = 6455,
+       STAMPS = 6451, BBE9_SIZE = 6459,
+       ANCHOR_ORIGIN = 6455, ANCHOR_FLIP = 6463, ANCHOR_BUILD = 6467,
+       PEARL_RENT = 6471, PEARL_FOOD = 6475, PEARL_AGE = 6487, PEARL_VISIT = 6491,
+       PEARL_JOB = 6495, PEARL_LINE = 6511, BBEA_SIZE = 6519,
+       GENE_JOINED = 6515, GENE_RENT = 6519, GENE_FOOD = 6523, GENE_AGE = 6535,
+       GENE_VISIT = 6539, GENE_JOB = 6543, BBEC_SIZE = 6563,
+       JAIL_ORIGIN = 6559, JAIL_FLIP = 6567, JAIL_BUILD = 6571, MAN_RAY_RENT = 6575,
+       MAN_RAY_FOOD = 6579, MAN_RAY_AGE = 6591, MAN_RAY_VISIT = 6595,
+       MAN_RAY_JOB = 6599, BBED_SIZE = 6619 };
 #define CHECK(cond) do { \
     if (!(cond)) { \
         fprintf(stderr, "%s:%d: CHECK failed: %s\n", __FILE__, __LINE__, #cond); \
@@ -94,7 +113,17 @@ static void check_same(const FirstDay *a, const FirstDay *b)
     CHECK(strcmp(a->name, b->name) == 0);
     CHECK(a->daily.date == b->daily.date && a->daily.step == b->daily.step);
     CHECK(a->daily.level == b->daily.level);
-    CHECK(a->sectors == b->sectors);
+    CHECK(!memcmp(&a->outing, &b->outing, sizeof a->outing));
+    CHECK(!memcmp(&a->finds, &b->finds, sizeof a->finds));
+    CHECK(!memcmp(&a->request, &b->request, sizeof a->request));
+    CHECK(a->neptune_joined == b->neptune_joined && a->neptune_rent == b->neptune_rent);
+    CHECK(a->pearl_rent == b->pearl_rent && a->pearl_line == b->pearl_line);
+    CHECK(a->gene_joined == b->gene_joined && a->gene_rent == b->gene_rent);
+    CHECK(a->man_ray_rent == b->man_ray_rent);
+    CHECK(a->stamps == b->stamps);
+    CHECK(a->museum_visit == b->museum_visit && a->museum_done == b->museum_done &&
+          a->museum_cooldown == b->museum_cooldown);
+    CHECK(a->sectors == b->sectors && a->outer_parcels == b->outer_parcels);
     CHECK(a->growth_orders == b->growth_orders);
     CHECK(a->jelly_toast_made == b->jelly_toast_made);
     CHECK(a->fishing_seed == b->fishing_seed);
@@ -105,6 +134,7 @@ static void check_same(const FirstDay *a, const FirstDay *b)
     CHECK(a->moments == b->moments);
     CHECK(a->movie == b->movie && a->movie_done == b->movie_done);
     CHECK(a->movie_cooldown == b->movie_cooldown);
+    CHECK(a->stash == b->stash && a->stash_done == b->stash_done && a->stash_cooldown == b->stash_cooldown);
     CHECK(a->karen_line == b->karen_line);
     CHECK(a->builder == b->builder);
     CHECK(a->lab_ticks == b->lab_ticks && a->lab_done == b->lab_done);
@@ -291,8 +321,9 @@ static void check_legacy(const FirstDay *expected)
     reject(legacy, sizeof legacy - 2);
     reject(legacy, sizeof legacy);
     write_bytes(legacy, sizeof legacy - 1);
-    FirstDay migrated;
+    FirstDay migrated = {.outer_parcels = 1};
     CHECK(day_load(&migrated, PATH_NAME));
+    CHECK(!migrated.outer_parcels && !day_expansions(&migrated));
     check_same(expected, &migrated);
     CHECK(day_save(&migrated, PATH_NAME));
     CHECK(day_load(&migrated, PATH_NAME));
@@ -300,13 +331,25 @@ static void check_legacy(const FirstDay *expected)
     check_due_legacy(legacy, sizeof legacy - 1, *expected);
 }
 
+static uint32_t saved_field(const unsigned char *data, int offset)
+{
+    uint32_t value = 0;
+    for (int i = 0; i < 4; ++i) value |= (uint32_t)data[offset + i] << (8 * i);
+    return value;
+}
+
+static void set_field(unsigned char *data, int offset, uint32_t value)
+{
+    for (int i = 0; i < 4; ++i) data[offset + i] = (unsigned char)(value >> (8 * i));
+}
+
 static void reject_field(const unsigned char *original, size_t size, int offset, uint32_t value)
 {
     // Recompute the checksum so the loader reaches semantic validation.
-    unsigned char data[BBE1_SIZE];
+    unsigned char data[BBED_SIZE];
     CHECK(size <= sizeof data && offset >= 0 && (size_t)offset + 8 <= size);
     memcpy(data, original, size);
-    for (int i = 0; i < 4; ++i) data[offset + i] = (unsigned char)(value >> (8 * i));
+    set_field(data, offset, value);
     sign_save(data, size);
     reject(data, size);
 }
@@ -912,6 +955,8 @@ static void check_outdoor_work(FirstDay day)
     roundtrip_arrivals(&day);
     read_save(data, BBDB_SIZE, "BBDB");
     CHECK(data[DAVE_JOB] == WORK_OUTSIDE && data[DAVE_JOB + 12] == WORK_GOING);
+    CHECK(saved_field(data, DAVE_JOB + 4) == (uint32_t)work_duration(DAVE));
+    CHECK(saved_field(data, JUDY_JOB + 4) == (uint32_t)work_duration(JUDY));
     reject(data, BBDB_SIZE - 1);
     reject(data, BBDB_SIZE + 1);
     reject_field(data, BBDB_SIZE, DAVE_JOB, WORK_INSIDE);
@@ -919,6 +964,9 @@ static void check_outdoor_work(FirstDay day)
     reject_field(data, BBDB_SIZE, DAVE_JOB + 16, TRIP_LIMIT);
     reject_field(data, BBDB_SIZE, BBDB_SIZE - 8, UINT32_MAX);
     CHECK(day_work_enter(&day, PATRICK));
+    roundtrip_arrivals(&day);
+    read_save(data, BBDB_SIZE, "BBDB");
+    CHECK(saved_field(data, PATRICK_JOB + 4) == (uint32_t)work_duration(PATRICK));
     CHECK(work_step(&day, 120 * SIM_HZ));
     roundtrip_arrivals(&day);
     CHECK(day_work_claim(&day, PATRICK, NULL));
@@ -1211,6 +1259,402 @@ static void check_discoveries(FirstDay day)
     reject(data, BBDF_SIZE); // stale checksum
 }
 
+static void check_finds_save(FirstDay day)
+{
+    unsigned char data[BBE3_SIZE + 1] = {0};
+    Town town;
+    CHECK(day_town(&day,&town));
+    CHECK(!day_finds_step(&day,&town,1));
+    roundtrip(&day);
+    read_save(data,BBE3_SIZE,"BBE3");
+    reject_field(data,BBE3_SIZE,FIND_SEED,0);
+    reject_field(data,BBE3_SIZE,CHEST_TIMER,129600*SIM_HZ+1);
+    reject_field(data,BBE3_SIZE,WOOD_TIMER,20*SIM_HZ+1);
+    reject_field(data,BBE3_SIZE,WOOD_AMOUNT,4);
+    CHECK(day_finds_step(&day,&town,INT_MAX) == 3);
+    roundtrip(&day);
+    read_save(data,BBE3_SIZE,"BBE3");
+    reject(data,BBE3_SIZE-1);
+    reject(data,BBE3_SIZE+1);
+    reject_field(data,BBE3_SIZE,WOOD_STOCK,3);
+    reject_field(data,BBE3_SIZE,CHEST_TIMER,1);
+    reject_field(data,BBE3_SIZE,CHEST_TILE,0);
+    reject_field(data,BBE3_SIZE,CHEST_TILE,day.finds.item[FIND_WOOD].tile);
+    reject_field(data,BBE3_SIZE,CHEST_TILE,1+day.opening[0].x+TOWN_SIZE*day.opening[0].y);
+    reject_field(data,BBE3_SIZE,CHEST_XP,12);
+    reject_field(data,BBE3_SIZE,CHEST_JELLY,7);
+    reject_field(data,BBE3_SIZE,WOOD_TILE,TOWN_SIZE*TOWN_SIZE+1);
+    reject_field(data,BBE3_SIZE,WOOD_AMOUNT,1);
+    CHECK(day_find_claim(&day,FIND_CHEST,NULL) && day_find_claim(&day,FIND_WOOD,NULL));
+    roundtrip(&day);
+    CHECK(day.finds.driftwood == 4 && !day_find_claim(&day,FIND_WOOD,NULL));
+    read_save(data,BBE3_SIZE,"BBE3");
+    reject_field(data,BBE3_SIZE,WOOD_TIMER,7200*SIM_HZ+1);
+    reject_field(data,BBE3_SIZE,WOOD_STOCK,UINT32_MAX);
+}
+
+static void check_outing_save(FirstDay day)
+{
+    unsigned char data[BBE2_SIZE + 1] = {0};
+    day.visits[PATRICK] = day.visits[SPONGEBOB] = 0;
+    CHECK(day_outing_start(&day, MOVIE_NIGHT));
+    CHECK(day_outing_enter(&day, SPONGEBOB));
+    roundtrip(&day);
+    read_save(data, BBE2_SIZE, "BBE2");
+    CHECK(data[OUTING_INSIDE] == 1 << SPONGEBOB && !day.daily.date);
+    reject(data, BBE2_SIZE - 1);
+    reject(data, BBE2_SIZE + 1);
+    reject_field(data, BBE2_SIZE, OUTING_KIND, OUTING_COUNT);
+    reject_field(data, BBE2_SIZE, OUTING_INSIDE, 1 << DAVE);
+    CHECK(saved_field(data, OUTING_TICKS) == 2 * HOUR_TICKS);
+    reject_field(data, BBE2_SIZE, OUTING_TICKS, 2 * HOUR_TICKS - 1); // Still waiting for Patrick.
+    reject_field(data, BBE2_SIZE, OUTING_TICKS, 0);
+    reject_field(data, BBE2_SIZE, OUTING_TICKS, 2 * HOUR_TICKS + 1);
+    reject_field(data, BBE2_SIZE, MOVIE_NIGHT_COOLDOWN, 1);
+    reject_field(data, BBE2_SIZE, DAILY_STEP, 1);
+    CHECK(day_outing_enter(&day, PATRICK));
+    CHECK(!work_step(&day, 1));
+    roundtrip(&day);
+    read_save(data, BBE2_SIZE, "BBE2");
+    CHECK(saved_field(data, OUTING_TICKS) == 2 * HOUR_TICKS - 3);
+    day_step(&day, MOVIE_TICKS);
+    CHECK(day_outing_claim(&day, MOVIE_NIGHT, NULL));
+    roundtrip(&day);
+    read_save(data, BBE2_SIZE, "BBE2");
+    reject_field(data, BBE2_SIZE, MOVIE_NIGHT_DONE, 0);
+    reject_field(data, BBE2_SIZE, MOVIE_NIGHT_COOLDOWN, ACTIVITY_COOLDOWN_TICKS + 1);
+    memset(data + OUTING_KIND, 0, BBE2_SIZE - OUTING_KIND - 4);
+    sign_save(data, BBE2_SIZE);
+    reject(data, BBE2_SIZE); // Empty extension.
+
+    Town town;
+    CHECK(day_town(&day, &town) && day_build(&day, &town, (Object){ROCKET,31,5}));
+    day.visits[PATRICK] = day.visits[SPONGEBOB] = 0;
+    CHECK(day_outing_start(&day, MARS_TRIP));
+    roundtrip(&day);
+    read_save(data, BBE2_SIZE, "BBE2");
+    CHECK(saved_field(data, OUTING_TICKS) == HOUR_TICKS);
+    reject_field(data, BBE2_SIZE, OUTING_TICKS, HOUR_TICKS - 1); // Both still walking.
+    CHECK(day_outing_enter(&day, PATRICK) && day_outing_enter(&day, SPONGEBOB));
+    roundtrip(&day);
+    read_save(data, BBE2_SIZE, "BBE2");
+    reject_field(data, BBE2_SIZE, OUTING_TICKS, HOUR_TICKS + 1);
+    set_field(data, OUTING_TICKS, HOUR_TICKS / 2 + 1);
+    sign_save(data, BBE2_SIZE);
+    write_bytes(data, BBE2_SIZE);
+    CHECK(day_load(&day, PATH_NAME) && day.outing.ticks == MARS_TICKS / 2 + 1);
+    roundtrip(&day);
+}
+
+// An earlier format must never silently discard progress for an absent resident.
+static void check_absent_resident(FirstDay *day, int who, int *rent)
+{
+    int *defaults[] = {rent, &day->wishes[who].food, &day->wishes[who].wait,
+                       &day->wishes[who].served, &day->wish_age[who], &day->visits[who],
+                       &day->work[who].phase, &day->work[who].ticks, &day->work_done[who],
+                       &day->cooldown[who], &day->shake_window[who], &day->fur_ticks[who]};
+    for (size_t i = 0; i < sizeof defaults / sizeof defaults[0]; ++i) {
+        int saved = *defaults[i];
+        *defaults[i] = 1;
+        CHECK(!day_save(day, PATH_NAME));
+        *defaults[i] = saved;
+    }
+}
+
+static void check_gene(FirstDay day)
+{
+    unsigned char data[BBEC_SIZE + 1] = {0};
+    CHECK(day_built(&day, CINEMA_LOT) && !day_present(&day, GENE));
+    CHECK(!day.gene_joined && day.gene_rent == GENE_RENT_TICKS && day.wishes[GENE].food == TOAST);
+    check_absent_resident(&day, GENE, &day.gene_rent);
+    read_save(data, BBDG_SIZE, "BBDG");
+    CHECK(day_load(&day, PATH_NAME) && day_welcome_gene(&day));
+    roundtrip(&day);
+    read_save(data, BBEC_SIZE, "BBEC");
+    CHECK(day_present(&day, GENE) && !day_welcome_gene(&day));
+    CHECK(data[GENE_JOINED] == 1 && saved_field(data, GENE_RENT) == 8 * HOUR_TICKS);
+    CHECK(data[GENE_FOOD] == TOAST && !data[GENE_JOB] && data[ANCHOR_ORIGIN] == 255);
+    reject(data, BBEC_SIZE - 1);
+    reject(data, BBEC_SIZE + 1);
+    reject_field(data, BBEC_SIZE, GENE_JOINED, 0); // Otherwise valid empty extension.
+    reject_field(data, BBEC_SIZE, GENE_JOINED, 2);
+    reject_field(data, BBEC_SIZE, CONSTRUCTION + 4 * CINEMA_LOT, 1);
+    reject_field(data, BBEC_SIZE, GENE_RENT, UINT32_MAX);
+    reject_field(data, BBEC_SIZE, GENE_RENT, GENE_RENT_TICKS + 1);
+    reject_field(data, BBEC_SIZE, GENE_FOOD, BURGER);
+    reject_field(data, BBEC_SIZE, GENE_FOOD + 4, 1);
+    reject_field(data, BBEC_SIZE, GENE_FOOD + 8, UINT32_MAX);
+    reject_field(data, BBEC_SIZE, GENE_AGE, WISH_TICKS);
+    reject_field(data, BBEC_SIZE, GENE_VISIT, VISIT_TICKS + 1);
+    reject_field(data, BBEC_SIZE, GENE_VISIT, UINT32_MAX - TRIP_LIMIT);
+    reject_field(data, BBEC_SIZE, GENE_JOB + 4, 1);
+    reject_field(data, BBEC_SIZE, GENE_JOB + 8, UINT32_MAX);
+    reject_field(data, BBEC_SIZE, GENE_JOB + 12, 1);
+    data[GENE_AGE] = 1;
+    reject(data, BBEC_SIZE); // Valid age, stale checksum.
+    data[GENE_AGE] = 0;
+    memset(data + CINEMA_ORIGIN, 255, 8);
+    sign_save(data, BBEC_SIZE);
+    reject(data, BBEC_SIZE); // No cinema.
+
+    day.wish_age[GENE] = WISH_TICKS - 1;
+    CHECK(day_work_start(&day, GENE));
+    day.work[GENE].ticks = TRIP_LIMIT - 1;
+    day.saved_at = 10000;
+    roundtrip(&day);
+    read_save(data, BBEC_SIZE, "BBEC");
+    CHECK(data[GENE_JOB] == WORK_GOING && saved_field(data, GENE_JOB + 4) == TRIP_LIMIT - 1);
+    CHECK(saved_field(data, GENE_AGE) == WISH_TICKS - 1);
+    reject_field(data, BBEC_SIZE, GENE_JOB + 4, TRIP_LIMIT);
+    CHECK(day_work_enter(&day, GENE));
+    roundtrip(&day);
+    read_save(data, BBEC_SIZE, "BBEC");
+    CHECK(data[GENE_JOB] == WORK_INSIDE && saved_field(data, GENE_JOB + 4) == HOUR_TICKS);
+    reject_field(data, BBEC_SIZE, GENE_JOB, WORK_OUTSIDE);
+    reject_field(data, BBEC_SIZE, GENE_JOB + 4, 0);
+    reject_field(data, BBEC_SIZE, GENE_JOB + 4, GENE_JOB_TICKS + 1);
+    reject_field(data, BBEC_SIZE, GENE_VISIT, 1);
+    CHECK(!day_elapsed(&day, day.saved_at + GENE_JOB_TICKS - 1));
+    roundtrip(&day);
+    read_save(data, BBEC_SIZE, "BBEC");
+    CHECK(saved_field(data, GENE_JOB + 4) == 1 && day.work[GENE].ticks == 1);
+    CHECK(!day_elapsed(&day, day.saved_at + 1));
+    roundtrip(&day);
+    CHECK(day.work[GENE].phase == WORK_READY && day_work_claim(&day, GENE, NULL));
+    ++day.kitchen.stock[TOAST];
+    CHECK(day_deliver(&day, GENE, 0, NULL));
+    roundtrip(&day);
+    read_save(data, BBEC_SIZE, "BBEC");
+    CHECK(!day_work_claim(&day, GENE, NULL) && day.gene_rent == 7 * HOUR_TICKS);
+    CHECK(saved_field(data, GENE_FOOD + 4) > 0 && data[GENE_FOOD + 8] == 1);
+    CHECK(data[GENE_JOB + 8] == 1 && saved_field(data, GENE_JOB + 12) == ACTIVITY_COOLDOWN_TICKS);
+    reject_field(data, BBEC_SIZE, GENE_JOB, WORK_READY);
+    reject_field(data, BBEC_SIZE, GENE_JOB + 8, 0);
+    reject_field(data, BBEC_SIZE, GENE_JOB + 12, ACTIVITY_COOLDOWN_TICKS + 1);
+    FirstDay invalid = day;
+    invalid.shake_window[GENE] = 1;
+    CHECK(!day_save(&invalid, PATH_NAME));
+    invalid = day;
+    invalid.fur_ticks[GENE] = 1;
+    CHECK(!day_save(&invalid, PATH_NAME));
+
+    CHECK(!day_elapsed(&day, day.saved_at + day.gene_rent));
+    CHECK(!day.gene_rent && day.visits[GENE] == -1 && !day.cooldown[GENE]);
+    day.visits[GENE] = -TRIP_LIMIT;
+    roundtrip(&day);
+    day.visits[GENE] = VISIT_TICKS;
+    CHECK(day_take_rent(&day, GENE));
+    roundtrip(&day);
+    CHECK(day.gene_rent == GENE_RENT_TICKS && !day_take_rent(&day, GENE));
+}
+
+static void check_man_ray(FirstDay day)
+{
+    unsigned char data[BBED_SIZE + 1] = {0};
+    Town town;
+    int population = day_population(&day);
+    int xp = passport_xp(18);
+    day.kitchen.xp = xp;
+    day.kitchen.coins = 12000;
+    day.saved_at = INT64_C(0x123456789);
+    roundtrip(&day);
+    CHECK(!day_placed(&day, JAIL_LOT) && !day_present(&day, MAN_RAY));
+    CHECK(day.man_ray_rent == 24 * HOUR_TICKS && day.wishes[MAN_RAY].food == BURGER);
+    check_absent_resident(&day, MAN_RAY, &day.man_ray_rent);
+    read_save(data, BBDT_SIZE, "BBDT"); // Eligibility alone adds no fields.
+
+    CHECK(day_town(&day, &town) && day_begin_build(&day, &town, (Object){JAIL,9,9}, 0));
+    CHECK(!day.kitchen.coins && day.construction[JAIL_LOT] == 600 * SIM_HZ);
+    CHECK(!day_build_step(&day, 17));
+    roundtrip(&day);
+    read_save(data, BBED_SIZE, "BBED");
+    CHECK(data[ANCHOR_ORIGIN] == 255 && !data[GENE_JOINED]);
+    CHECK(data[JAIL_ORIGIN] == 9 && data[JAIL_ORIGIN + 4] == 9 && !data[JAIL_FLIP]);
+    CHECK(saved_field(data, JAIL_BUILD) == 600 * SIM_HZ - 17);
+    CHECK(saved_field(data, MAN_RAY_RENT) == 24 * HOUR_TICKS && data[MAN_RAY_FOOD] == BURGER);
+    CHECK(day_population(&day) == population && day_rent_left(&day, MAN_RAY) == -1);
+    reject(data, BBED_SIZE - 1);
+    reject(data, BBED_SIZE + 1);
+    reject_field(data, BBED_SIZE, 8, xp - 1);
+    reject_field(data, BBED_SIZE, CONSTRUCTION + 4 * BAKERY_LOT, 1);
+    reject_field(data, BBED_SIZE, JAIL_ORIGIN, TOWN_SIZE);
+    reject_field(data, BBED_SIZE, JAIL_ORIGIN + 4, UINT32_MAX);
+    reject_field(data, BBED_SIZE, JAIL_FLIP, 2);
+    reject_field(data, BBED_SIZE, JAIL_FLIP, UINT32_MAX);
+    reject_field(data, BBED_SIZE, JAIL_BUILD, 600 * SIM_HZ + 1);
+    reject_field(data, BBED_SIZE, MAN_RAY_RENT, 0);
+    reject_field(data, BBED_SIZE, MAN_RAY_FOOD, TOAST);
+    reject_field(data, BBED_SIZE, MAN_RAY_AGE, 1);
+    reject_field(data, BBED_SIZE, MAN_RAY_VISIT, UINT32_MAX);
+    reject_field(data, BBED_SIZE, MAN_RAY_JOB, WORK_READY);
+    reject_field(data, BBED_SIZE, MAN_RAY_JOB + 8, 1);
+    memset(data + JAIL_ORIGIN, 255, 8);
+    set_field(data, JAIL_BUILD, 0);
+    sign_save(data, BBED_SIZE);
+    reject(data, BBED_SIZE); // Otherwise valid town without the Jail.
+
+    int jail = day_lot_index(&day, JAIL_LOT);
+    for (int facing = 1; facing <= 3; ++facing) {
+        CHECK(day_move_facing(&day, &town, jail, (Cell){23,21}, facing));
+        roundtrip(&day);
+        read_save(data, BBED_SIZE, "BBED");
+        CHECK(data[JAIL_ORIGIN] == 23 && data[JAIL_ORIGIN + 4] == 21);
+        CHECK(data[JAIL_FLIP] == (facing & 1) && data[LOT_BACKS + 6] == ((facing & 2) ? 8 : 0));
+        CHECK(day_town(&day, &town) && town.flipped[jail] == facing);
+        CHECK(day.construction[JAIL_LOT] == 600 * SIM_HZ - 17);
+    }
+    int64_t now = day.saved_at + day.construction[JAIL_LOT] + 23;
+    CHECK(day_elapsed(&day, now) == (UINT64_C(1) << JAIL_LOT));
+    roundtrip(&day);
+    CHECK(!day_elapsed(&day, now) && day.kitchen.xp == xp + 10 && day_population(&day) == population + 1);
+    CHECK(day_hungry(&day, MAN_RAY) && day.wishes[MAN_RAY].food == BURGER);
+    CHECK(day.man_ray_rent == MAN_RAY_RENT_TICKS - 23);
+    read_save(data, BBED_SIZE, "BBED");
+    reject_field(data, BBED_SIZE, MAN_RAY_RENT, MAN_RAY_RENT_TICKS + 1);
+    reject_field(data, BBED_SIZE, MAN_RAY_RENT, UINT32_MAX);
+    reject_field(data, BBED_SIZE, MAN_RAY_FOOD, SALAD);
+    reject_field(data, BBED_SIZE, MAN_RAY_FOOD + 4, 1);
+    reject_field(data, BBED_SIZE, MAN_RAY_FOOD + 8, UINT32_MAX);
+    reject_field(data, BBED_SIZE, MAN_RAY_AGE, WISH_TICKS);
+    reject_field(data, BBED_SIZE, MAN_RAY_VISIT, VISIT_TICKS + 1);
+    reject_field(data, BBED_SIZE, MAN_RAY_VISIT, UINT32_MAX - TRIP_LIMIT);
+    reject_field(data, BBED_SIZE, MAN_RAY_JOB + 4, 1);
+    reject_field(data, BBED_SIZE, MAN_RAY_JOB + 8, UINT32_MAX);
+    reject_field(data, BBED_SIZE, MAN_RAY_JOB + 12, 1);
+    data[MAN_RAY_AGE] = 1;
+    reject(data, BBED_SIZE); // Valid age, stale checksum.
+
+    day_wish_step(&day, 37);
+    CHECK(day_work_start(&day, MAN_RAY));
+    day.work[MAN_RAY].ticks = TRIP_LIMIT - 1;
+    roundtrip(&day);
+    read_save(data, BBED_SIZE, "BBED");
+    CHECK(data[MAN_RAY_AGE] == 37 && data[MAN_RAY_JOB] == WORK_GOING);
+    CHECK(saved_field(data, MAN_RAY_JOB + 4) == TRIP_LIMIT - 1);
+    reject_field(data, BBED_SIZE, MAN_RAY_JOB + 4, TRIP_LIMIT);
+    CHECK(day_work_enter(&day, MAN_RAY));
+    roundtrip(&day);
+    read_save(data, BBED_SIZE, "BBED");
+    CHECK(data[MAN_RAY_JOB] == WORK_INSIDE && saved_field(data, MAN_RAY_JOB + 4) == HOUR_TICKS);
+    reject_field(data, BBED_SIZE, MAN_RAY_JOB, WORK_OUTSIDE);
+    reject_field(data, BBED_SIZE, MAN_RAY_JOB + 4, 0);
+    reject_field(data, BBED_SIZE, MAN_RAY_JOB + 4, MAN_RAY_JOB_TICKS + 1);
+    reject_field(data, BBED_SIZE, MAN_RAY_VISIT, 1);
+    CHECK(!day_elapsed(&day, day.saved_at + MAN_RAY_JOB_TICKS - 1));
+    roundtrip(&day);
+    read_save(data, BBED_SIZE, "BBED");
+    CHECK(saved_field(data, MAN_RAY_JOB + 4) == 1 && day.work[MAN_RAY].ticks == 1);
+    CHECK(!day_elapsed(&day, day.saved_at + 1));
+    roundtrip(&day);
+    CHECK(day.work[MAN_RAY].phase == WORK_READY && day_work_claim(&day, MAN_RAY, NULL));
+    ++day.kitchen.stock[BURGER];
+    CHECK(day_deliver(&day, MAN_RAY, 0, NULL));
+    roundtrip(&day);
+    read_save(data, BBED_SIZE, "BBED");
+    CHECK(!day_work_claim(&day, MAN_RAY, NULL) && day.man_ray_rent == 23 * HOUR_TICKS - 23);
+    CHECK(saved_field(data, MAN_RAY_FOOD + 4) > 0 && data[MAN_RAY_FOOD + 8] == 1);
+    CHECK(data[MAN_RAY_JOB + 8] == 1 && saved_field(data, MAN_RAY_JOB + 12) == ACTIVITY_COOLDOWN_TICKS);
+    reject_field(data, BBED_SIZE, MAN_RAY_JOB, WORK_READY);
+    reject_field(data, BBED_SIZE, MAN_RAY_JOB + 8, 0);
+    reject_field(data, BBED_SIZE, MAN_RAY_JOB + 12, ACTIVITY_COOLDOWN_TICKS + 1);
+    CHECK(!day_elapsed(&day, day.saved_at + ACTIVITY_COOLDOWN_TICKS - 1));
+    roundtrip(&day);
+    CHECK(day.cooldown[MAN_RAY] == 1 && !day_work_start(&day, MAN_RAY));
+    CHECK(!day_elapsed(&day, day.saved_at + day.man_ray_rent));
+    CHECK(!day.man_ray_rent && day.visits[MAN_RAY] == -1 && !day.cooldown[MAN_RAY]);
+    day.visits[MAN_RAY] = -TRIP_LIMIT;
+    roundtrip(&day);
+    day.visits[MAN_RAY] = VISIT_TICKS;
+    CHECK(day_take_rent(&day, MAN_RAY));
+    roundtrip(&day);
+    CHECK(day.man_ray_rent == MAN_RAY_RENT_TICKS && !day_take_rent(&day, MAN_RAY));
+}
+
+static void check_jail_legacy(FirstDay day)
+{
+    unsigned char legacy[BBEC_SIZE], data[BBED_SIZE];
+    size_t size = day.gene_joined ? BBEC_SIZE : BBEA_SIZE;
+    const char *magic = day.gene_joined ? "BBEC" : "BBEB";
+    Town town;
+    day.saved_at = INT64_C(0x123456789);
+    day.saved_fast = true;
+    CHECK(passport_claim(&day, 11, NULL));
+    roundtrip(&day);
+    read_save(legacy, size, magic);
+    reject_field(legacy, size, LOT_BACKS + 4, saved_field(legacy, LOT_BACKS + 4) | (1u << (JAIL_LOT - 32)));
+    reject_field(legacy, size, BUILDER, JAIL_LOT + 1);
+    reject_field(legacy, size, BUILDER, UINT32_MAX - JAIL_LOT);
+    reject_field(legacy, size, MOMENTS_OFFSET, 1u << MAN_RAY);
+    FirstDay old = day;
+    CHECK(day_town(&day, &town) && day_begin_build(&day, &town, (Object){JAIL,31,5}, 1));
+    roundtrip(&day);
+    read_save(data, sizeof data, "BBED");
+    // Only the header and purchase price change in the earlier payload.
+    CHECK(!memcmp(data + 8, legacy + 8, size - 12));
+    CHECK(!day.cooldown[MAN_RAY] && data[ANCHOR_FLIP] == 1 && data[JAIL_FLIP] == 1);
+    CHECK(day_send_builder(&day, JAIL_LOT));
+    roundtrip(&day);
+    CHECK(day.builder == -52);
+    day.builder = 52;
+    CHECK(!day_build_step(&day, 7));
+    roundtrip(&day);
+    CHECK(day.builder == 52 && day.construction[JAIL_LOT] == 600 * SIM_HZ - 14);
+    CHECK(day_build_step(&day, MAX_BUILD_TICKS) == (UINT64_C(1) << JAIL_LOT));
+    CHECK(day_work_start(&day, MAN_RAY) && day_work_enter(&day, MAN_RAY));
+    CHECK(day_move_facing(&day, &town, day_lot_index(&day, JAIL_LOT), day.lots[JAIL_LOT], 2));
+    roundtrip(&day);
+    read_save(data, sizeof data, "BBED");
+    CHECK(data[LOT_BACKS + 6] == 12 && data[ANCHOR_FLIP] && !data[JAIL_FLIP]); // Rear bits 50 and 51.
+    CHECK(saved_field(data, MAN_RAY_JOB + 4) == HOUR_TICKS);
+    for (int i = 0; i < 7; ++i) CHECK(data[COOLDOWN_OFFSET + 4 * (8+i)] == 31 + i);
+    write_bytes(legacy, size);
+    CHECK(day_load(&day, PATH_NAME));
+    check_same(&old, &day);
+    CHECK(!day_placed(&day, JAIL_LOT) && !day_present(&day, MAN_RAY));
+    CHECK(day.man_ray_rent == MAN_RAY_RENT_TICKS && day.work[MAN_RAY].phase == WORK_IDLE);
+    roundtrip(&day);
+    read_save(data, size, magic);
+    CHECK(!memcmp(data, legacy, size));
+}
+
+static void check_gene_legacy(FirstDay day)
+{
+    unsigned char legacy[BBEA_SIZE], data[BBEC_SIZE];
+    Town town;
+    CHECK(day_town(&day, &town) && day_build_facing(&day, &town, (Object){ANCHOR_HOME,29,10}, 3));
+    day.pearl_line = 0;
+    day.visits[DAVE] = 0;
+    CHECK(day_movie_start(&day) && day_work_enter(&day, DAVE));
+    CHECK(day_allowance_start(&day) && day_work_enter(&day, PEARL) && day_work_enter(&day, KRABS));
+    CHECK(!work_step(&day, 17));
+    day.work_done[SANDY] = 1;
+    day.fishing_done = 6;
+    for (int i = 0; i < 7; ++i) day.cooldown[COOLDOWN_SPAR + i] = 31 + i;
+    day.moments = (1 << PATRICK) | (1 << (PATRICK + MOMENT_BONUS_SHIFT));
+    roundtrip(&day);
+    read_save(legacy, sizeof legacy, "BBEB");
+    CHECK(!day.gene_joined && day.gene_rent == GENE_RENT_TICKS && !day.cooldown[GENE]);
+    reject_field(legacy, sizeof legacy, MOMENTS_OFFSET, 1u << GENE);
+    check_jail_legacy(day);
+    FirstDay old = day;
+    CHECK(day_welcome_gene(&day) && day_work_start(&day, GENE) && day_work_enter(&day, GENE));
+    roundtrip(&day);
+    read_save(data, sizeof data, "BBEC");
+    // The welcome grants XP. All earlier fields after the balances stay byte-identical.
+    CHECK(!memcmp(data + 12, legacy + 12, GENE_JOINED - 12));
+    CHECK(saved_field(data, DAVE_JOB + 4) == 2 * HOUR_TICKS - 46);
+    CHECK(saved_field(data, PEARL_JOB + 4) == 4 * HOUR_TICKS - 68);
+    CHECK(saved_field(data, GENE_JOB + 4) == HOUR_TICKS && !day.cooldown[GENE]);
+    for (int i = 0; i < 7; ++i) CHECK(data[COOLDOWN_OFFSET + 4 * (8+i)] == 31 + i);
+    check_jail_legacy(day);
+    write_bytes(legacy, sizeof legacy);
+    CHECK(day_load(&day, PATH_NAME));
+    check_same(&old, &day);
+    roundtrip(&day);
+    read_save(data, sizeof legacy, "BBEB");
+    CHECK(!memcmp(data, legacy, sizeof legacy));
+}
+
 static void check_cinema(FirstDay day)
 {
     unsigned char data[BBDG_SIZE + 1] = {0};
@@ -1223,6 +1667,8 @@ static void check_cinema(FirstDay day)
     read_save(data, BBDG_SIZE, "BBDG");
     CHECK(data[CINEMA_ORIGIN] == 27 && data[CINEMA_ORIGIN + 4] == 5);
     CHECK(data[CHUM_ORIGIN] == 255 && data[PLANKTON_FOOD] == TOAST);
+    check_gene(day);
+    check_gene_legacy(day);
     reject(data, BBDG_SIZE - 1);
     reject(data, BBDG_SIZE + 1);
     reject_field(data, BBDG_SIZE, CINEMA_ORIGIN, TOWN_SIZE);
@@ -1232,6 +1678,8 @@ static void check_cinema(FirstDay day)
     sign_save(data, BBDG_SIZE);
     reject(data, BBDG_SIZE); // redundant extension
 
+    check_outing_save(day);
+    check_finds_save(day);
     day.visits[DAVE] = 0;
     CHECK(day_movie_start(&day));
     roundtrip_arrivals(&day);
@@ -1244,7 +1692,8 @@ static void check_cinema(FirstDay day)
     CHECK(data[DAVE_JOB] == WORK_INSIDE && data[MOVIE_FLAG] == 1);
     reject_field(data, BBDG_SIZE, MOVIE_FLAG, 0);
     reject_field(data, BBDG_SIZE, MOVIE_FLAG, 2);
-    reject_field(data, BBDG_SIZE, DAVE_JOB + 4, MOVIE_TICKS + 1);
+    CHECK(saved_field(data, DAVE_JOB + 4) == 2 * HOUR_TICKS - 46);
+    reject_field(data, BBDG_SIZE, DAVE_JOB + 4, 2 * HOUR_TICKS + 1);
     day_step(&day, day.work[DAVE].ticks);
     roundtrip_arrivals(&day);
     CHECK(day.movie && day.work[DAVE].phase == WORK_READY);
@@ -1274,7 +1723,8 @@ static void check_lab(FirstDay day)
     reject(data, BBDN_SIZE + 1);
     reject_field(data, BBDN_SIZE, LAB_JOB, 0); // redundant extension
     reject_field(data, BBDN_SIZE, LAB_JOB, UINT32_MAX - 1);
-    reject_field(data, BBDN_SIZE, LAB_JOB, LAB_TICKS + 1);
+    CHECK(saved_field(data, LAB_JOB) == HOUR_TICKS / 2 - 34);
+    reject_field(data, BBDN_SIZE, LAB_JOB, HOUR_TICKS / 2 + 1);
     reject_field(data, BBDN_SIZE, ROBOT_PARTS, 1);
     reject_field(data, BBDN_SIZE, MILL_FLIP, 1);
     reject_field(data, BBDN_SIZE, CHUM_STOCK, 1);
@@ -1403,16 +1853,20 @@ static void check_workshop(FirstDay day)
     }
     roundtrip_arrivals(&day);
     CHECK(day.work[BOT_RED].ticks == BOT_JOB_TICKS - 9);
+    read_save(data, BBDR_SIZE, "BBDR");
+    CHECK(saved_field(data, RED_FOOD + 24) == 4 * HOUR_TICKS - 36);
+    CHECK(saved_field(data, GREEN_FOOD + 24) == 4 * HOUR_TICKS - 24);
+    CHECK(saved_field(data, BLUE_FOOD + 24) == 4 * HOUR_TICKS - 12);
     CHECK(work_step(&day, BOT_JOB_TICKS - 6));
     CHECK(day_work_claim(&day, BOT_RED, NULL));
     roundtrip_arrivals(&day);
     read_save(data, BBDR_SIZE, "BBDR");
     CHECK(data[RED_FOOD + 28] == 1 && data[RED_FOOD + 32] == (ACTIVITY_COOLDOWN_TICKS & 255));
-    CHECK(data[GREEN_FOOD + 20] == WORK_READY && data[BLUE_FOOD + 24] == 3);
+    CHECK(data[GREEN_FOOD + 20] == WORK_READY && saved_field(data, BLUE_FOOD + 24) == 12);
     CHECK(!day_work_claim(&day, BOT_RED, NULL));
     reject_field(data, BBDR_SIZE, RED_FOOD + 28, 0);
     reject_field(data, BBDR_SIZE, GREEN_FOOD + 20, WORK_SPAR);
-    reject_field(data, BBDR_SIZE, BLUE_FOOD + 24, BOT_JOB_TICKS + 1);
+    reject_field(data, BBDR_SIZE, BLUE_FOOD + 24, 4 * HOUR_TICKS + 1);
     reject_field(data, BBDR_SIZE, BLUE_FOOD + 32, 1);
     data[BLUE_FOOD + 24] ^= 1;
     reject(data, BBDR_SIZE);
@@ -1528,7 +1982,8 @@ static void check_chum(FirstDay day)
     read_save(latest, BBDI_SIZE, "BBDI");
     reject_field(latest, BBDI_SIZE, KAREN_LINE, UINT32_MAX);
     reject_field(latest, BBDI_SIZE, DRUM_JOB, WORK_INSIDE);
-    reject_field(latest, BBDI_SIZE, DRUM_JOB+4, DRUM_TICKS+1);
+    CHECK(saved_field(latest, DRUM_JOB + 4) == 4 * HOUR_TICKS);
+    reject_field(latest, BBDI_SIZE, DRUM_JOB + 4, 4 * HOUR_TICKS + 1);
     reject_field(latest, BBDI_SIZE, DRUM_JOB+12, 1);
     FirstDay timed = day;
     timed.wish_age[KRABS] = 17;
@@ -1537,7 +1992,7 @@ static void check_chum(FirstDay day)
     read_save(latest, BBDJ_SIZE, "BBDJ");
     CHECK(latest[KAREN_LINE] == 3 && latest[DRUM_JOB] == day.work[PLANKTON].phase);
     CHECK(latest[UPGRADES + 4 * JUICER] == 2);
-    reject_field(latest, BBDJ_SIZE, DRUM_JOB + 4, DRUM_TICKS + 1);
+    reject_field(latest, BBDJ_SIZE, DRUM_JOB + 4, 4 * HOUR_TICKS + 1);
     reject_field(latest, BBDJ_SIZE, WISH_AGES + 4 * PLANKTON, 1); // waiting after delivery
     timed.boost[JUICER] = BOOST_MAX_TICKS;
     roundtrip_arrivals(&timed);
@@ -1615,7 +2070,8 @@ static void check_larry(FirstDay day)
     roundtrip_arrivals(&day);
     read_save(data, BBDL_SIZE, "BBDL");
     CHECK(data[LARRY_JOB] == WORK_INSIDE && day.work[LARRY].ticks == GYM_TICKS - 17);
-    reject_field(data, BBDL_SIZE, LARRY_JOB + 4, GYM_TICKS + 1);
+    CHECK(saved_field(data, LARRY_JOB + 4) == 4 * HOUR_TICKS - 68);
+    reject_field(data, BBDL_SIZE, LARRY_JOB + 4, 4 * HOUR_TICKS + 1);
     CHECK(work_step(&day, GYM_TICKS) && day_work_claim(&day, LARRY, NULL));
     CHECK(day_larry_claim(&day, NULL));
     CHECK(day_beach_start(&day, LIFEGUARD));
@@ -1630,7 +2086,8 @@ static void check_larry(FirstDay day)
     reject_field(data, BBDL_SIZE, LARRY_JOB + 8, 0);
     reject_field(data, BBDL_SIZE, BEACH_JOB, CONTEST + 1);
     reject_field(data, BBDL_SIZE, BEACH_JOB + 4, BEACH_TRAVEL + 1);
-    reject_field(data, BBDL_SIZE, BEACH_JOB + 8, GUARD_TICKS - 1); // still traveling
+    CHECK(saved_field(data, BEACH_JOB + 8) == 2 * HOUR_TICKS);
+    reject_field(data, BBDL_SIZE, BEACH_JOB + 8, 2 * HOUR_TICKS - 1); // still traveling
     CHECK(day_beach_step(&day, BEACH_TRAVEL + GUARD_TICKS, false));
     roundtrip_arrivals(&day);
     CHECK(day_beach_claim(&day, LIFEGUARD, NULL));
@@ -1641,7 +2098,8 @@ static void check_larry(FirstDay day)
     CHECK(beach_busy(&day, SANDY) && !day_away(&day, SANDY));
     read_save(data, BBDL_SIZE, "BBDL");
     reject_field(data, BBDL_SIZE, BEACH_JOB + 4, (uint32_t)(BEACH_APPROACH - 1));
-    reject_field(data, BBDL_SIZE, BEACH_JOB + 8, CONTEST_TICKS - 1);
+    CHECK(saved_field(data, BEACH_JOB + 8) == HOUR_TICKS);
+    reject_field(data, BBDL_SIZE, BEACH_JOB + 8, HOUR_TICKS - 1);
     FirstDay offline = day;
     offline.saved_at = 1;
     offline.saved_fast = true;
@@ -1652,6 +2110,9 @@ static void check_larry(FirstDay day)
     day_beach_step(&day, BEACH_TRAVEL + 1, false);
     roundtrip_arrivals(&day);
     CHECK(day.beach.ticks == CONTEST_TICKS - 1 && day.beach.cooldown[0] > 0);
+    read_save(data, BBDL_SIZE, "BBDL");
+    CHECK(saved_field(data, BEACH_JOB + 8) == HOUR_TICKS - 2);
+    reject_field(data, BBDL_SIZE, BEACH_JOB + 8, HOUR_TICKS + 1);
     CHECK(day_beach_step(&day, CONTEST_TICKS, false));
     CHECK(day_beach_claim(&day, CONTEST, NULL));
     roundtrip_arrivals(&day);
@@ -1661,6 +2122,386 @@ static void check_larry(FirstDay day)
     reject_field(data, BBDL_SIZE, BEACH_COOLDOWN + 4, ACTIVITY_COOLDOWN_TICKS + 1);
     data[BEACH_COOLDOWN + 4] ^= 1;
     reject(data, BBDL_SIZE);
+}
+
+static void check_legacy_job_timers(FirstDay day)
+{
+    // Both chefs are inside. Start three alternate jobs and a class alongside them.
+    unsigned char data[BBE8_SIZE];
+    Town town;
+    CHECK(day_town(&day, &town) && day_build(&day, &town, (Object){CINEMA,19,5}));
+    CHECK(day_build(&day, &town, (Object){ICE_CREAM,23,5}));
+    day.saved_at = 10000;
+    day.saved_fast = true;
+    day.visits[DAVE] = day.visits[PATRICK] = day.visits[JUDY] = day.visits[SQUIDWARD] = 0;
+    CHECK(day_movie_start(&day) && day_stash_start(&day) && day_museum_start(&day));
+    CHECK(day_school_start(&day, COMPLAINT, 0));
+    day.work[DAVE].ticks = 37;
+    day.work[PATRICK].ticks = 83;
+    day.work[JUDY].ticks = TRIP_LIMIT - 1;
+    roundtrip(&day);
+    read_save(data, sizeof data, "BBE8");
+    CHECK(saved_field(data, DAVE_JOB + 4) == 37 && saved_field(data, PATRICK_JOB + 4) == 83);
+    CHECK(saved_field(data, JUDY_JOB + 4) == TRIP_LIMIT - 1);
+    CHECK(saved_field(data, CLASS_JOB + 12) == 4 * HOUR_TICKS);
+    reject_field(data, sizeof data, JUDY_JOB + 4, TRIP_LIMIT);
+    reject_field(data, sizeof data, CLASS_JOB + 12, 4 * HOUR_TICKS - 1);
+    CHECK(!day_elapsed(&day, day.saved_at + CLASS_TRAVEL + 1));
+    CHECK(!day.school.travel && day.school.ticks == COMPLAINT_TICKS - 20);
+    CHECK(day.work[DAVE].ticks == 37 && day.work[PATRICK].ticks == 83 && day.work[JUDY].ticks == TRIP_LIMIT - 1);
+
+    CHECK(day_work_enter(&day, DAVE) && day_work_enter(&day, PATRICK) && day_work_enter(&day, JUDY));
+    roundtrip(&day);
+    FirstDay invalid = day;
+    ++invalid.work[JUDY].ticks;
+    CHECK(!day_save(&invalid, PATH_NAME)); // The larger disk bound never applies to a live job.
+    read_save(data, sizeof data, "BBE8");
+    CHECK(saved_field(data, JUDY_JOB + 4) == 10 * HOUR_TICKS);
+    CHECK(saved_field(data, PATRICK_JOB + 4) == HOUR_TICKS);
+    reject_field(data, sizeof data, JUDY_JOB + 4, 10 * HOUR_TICKS + 1);
+    reject_field(data, sizeof data, JUDY_JOB + 4, UINT32_MAX);
+    reject_field(data, sizeof data, PATRICK_JOB + 4, HOUR_TICKS + 1);
+    reject_field(data, sizeof data, CLASS_JOB + 12, 4 * HOUR_TICKS + 1);
+    set_field(data, KING_JOB + 4, 4 * HOUR_TICKS + 1);
+    reject_field(data, sizeof data, DANCE_JOB + 4, 4 * HOUR_TICKS + 1);
+
+    // Old saves can contain any remaining tick, including one past halfway
+    // and the very last tick. Only the production timers should change.
+    set_field(data, DAVE_JOB + 4, HOUR_TICKS + 1);
+    set_field(data, PATRICK_JOB + 4, 1);
+    set_field(data, JUDY_JOB + 4, 5 * HOUR_TICKS + 1);
+    set_field(data, CLASS_JOB + 12, 2 * HOUR_TICKS + 1);
+    set_field(data, KING_JOB + 4, 77);
+    set_field(data, DANCE_JOB + 4, 77);
+    sign_save(data, sizeof data);
+    write_bytes(data, sizeof data);
+    FirstDay expected = day;
+    expected.work[DAVE].ticks = MOVIE_TICKS / 2 + 1;
+    expected.work[PATRICK].ticks = 1;
+    expected.work[JUDY].ticks = MUSEUM_TICKS / 2 + 1;
+    expected.school.ticks = COMPLAINT_TICKS / 2 + 1;
+    expected.work[NEPTUNE].ticks = expected.work[SPONGEBOB].ticks = 20;
+    CHECK(day_load(&day, PATH_NAME));
+    check_same(&expected, &day);
+    for (int i = 0; i < 3; ++i) roundtrip(&day);
+    read_save(data, sizeof data, "BBE8");
+    CHECK(saved_field(data, DAVE_JOB + 4) == HOUR_TICKS + 2);
+    CHECK(saved_field(data, PATRICK_JOB + 4) == 2);
+    CHECK(saved_field(data, JUDY_JOB + 4) == 5 * HOUR_TICKS + 6);
+    CHECK(saved_field(data, CLASS_JOB + 12) == 2 * HOUR_TICKS + 8);
+    CHECK(saved_field(data, KING_JOB + 4) == 80 && saved_field(data, DANCE_JOB + 4) == 80);
+
+    CHECK(!day_elapsed(&day, day.saved_at + 1));
+    CHECK(day.work[NEPTUNE].phase == WORK_READY && day.work[SPONGEBOB].phase == WORK_IDLE);
+    CHECK(day.work[PATRICK].phase == WORK_READY && day.stash);
+    CHECK(day.work[DAVE].ticks == MOVIE_TICKS / 2 - 19 && day.work[JUDY].ticks == MUSEUM_TICKS / 2 - 19);
+    CHECK(day.school.ticks == COMPLAINT_TICKS / 2 - 19);
+    roundtrip(&day);
+}
+
+static void check_museum(FirstDay day)
+{
+    unsigned char data[BBE8_SIZE + 1] = {0};
+    CHECK(!day.neptune_joined && day.neptune_rent == NEPTUNE_RENT_TICKS);
+    day.harvests |= 32; // first collected Krabby Patty
+    roundtrip(&day);
+    CHECK(day_neptune_ready(&day) && day_welcome_neptune(&day));
+    roundtrip(&day);
+    read_save(data, BBE8_SIZE, "BBE8");
+    reject(data, BBE8_SIZE - 1);
+    reject(data, BBE8_SIZE + 1);
+    reject_field(data, BBE8_SIZE, KING_JOINED, 0); // redundant extension
+    reject_field(data, BBE8_SIZE, KING_JOINED, 2);
+    reject_field(data, BBE8_SIZE, KING_RENT, NEPTUNE_RENT_TICKS + 1);
+    reject_field(data, BBE8_SIZE, KING_FOOD, SALAD);
+    reject_field(data, BBE8_SIZE, KING_FOOD + 4, 1);
+    reject_field(data, BBE8_SIZE, KING_FOOD + 8, UINT32_MAX);
+    reject_field(data, BBE8_SIZE, KING_AGE, WISH_TICKS);
+    reject_field(data, BBE8_SIZE, KING_VISIT, VISIT_TICKS + 1);
+    reject_field(data, BBE8_SIZE, KING_JOB, WORK_GOING); // missing second chef
+    reject_field(data, BBE8_SIZE, KING_JOB + 4, 1);
+    reject_field(data, BBE8_SIZE, KING_JOB + 8, UINT32_MAX);
+    reject_field(data, BBE8_SIZE, KING_JOB + 12, 1);
+    reject_field(data, BBE8_SIZE, JUDY_TOUR, 1); // no visit in Judy's work slot
+    reject_field(data, BBE8_SIZE, JUDY_TOUR + 4, UINT32_MAX);
+    reject_field(data, BBE8_SIZE, JUDY_TOUR + 8, 1);
+    CHECK(day_contest_start(&day) && day_work_enter(&day, NEPTUNE));
+    CHECK(!work_step(&day, GRILL_CONTEST_TICKS));
+    roundtrip(&day);
+    read_save(data, BBE8_SIZE, "BBE8");
+    CHECK(saved_field(data, KING_JOB + 4) == 4 * HOUR_TICKS);
+    reject_field(data, BBE8_SIZE, KING_JOB + 4, 4 * HOUR_TICKS - 1);
+    CHECK(day_work_enter(&day, SPONGEBOB) && !work_step(&day, 1));
+    roundtrip(&day);
+    read_save(data, BBE8_SIZE, "BBE8");
+    CHECK(saved_field(data, KING_JOB + 4) == 4 * HOUR_TICKS - 4);
+    CHECK(saved_field(data, DANCE_JOB + 4) == 4 * HOUR_TICKS - 4);
+    reject_field(data, BBE8_SIZE, KING_JOB + 4, 4 * HOUR_TICKS);
+    reject_field(data, BBE8_SIZE, DANCE_JOB + 4, 4 * HOUR_TICKS - 5); // Rounds to the same tick.
+    check_legacy_job_timers(day);
+    day.kitchen.xp = 84175; // already met Mrs. Puff, below the cap
+    CHECK(passport_claim(&day,21,NULL));
+    roundtrip(&day);
+    unsigned char stamped[BBE9_SIZE+1] = {0};
+    read_save(stamped,BBE9_SIZE,"BBE9");
+    reject(stamped,BBE9_SIZE-1);
+    reject(stamped,BBE9_SIZE+1);
+    reject_field(stamped,BBE9_SIZE,STAMPS,0);
+    reject_field(stamped,BBE9_SIZE,STAMPS,1u<<25);
+    reject_field(stamped,BBE9_SIZE,STAMPS,1u<<24); // wrong level and population
+    reject_field(stamped,BBE9_SIZE,STAMPS,1u<<12); // Ice Cream Shop is not open
+}
+
+static void check_allowance(FirstDay day)
+{
+    unsigned char legacy[BBEA_SIZE], data[BBEA_SIZE + 1] = {0};
+    day.saved_fast = true;
+    CHECK(day_work_start(&day, KRABS) && day_work_enter(&day, KRABS));
+    CHECK(work_step(&day, COUNT_TICKS) && day_work_claim(&day, KRABS, NULL));
+    roundtrip(&day);
+    read_save(legacy, BBEA_SIZE, "BBEA");
+    // The welcome is over, but even a valid pickup or history needs BBEB.
+    reject_field(legacy, BBEA_SIZE, PEARL_JOB, WORK_READY);
+    reject_field(legacy, BBEA_SIZE, PEARL_JOB + 8, 1);
+    memcpy(data, legacy, BBEA_SIZE);
+    data[3] = 'B';
+    sign_save(data, BBEA_SIZE);
+    reject(data, BBEA_SIZE); // No allowance state.
+
+    CHECK(day_allowance_start(&day));
+    roundtrip(&day);
+    read_save(data, BBEA_SIZE, "BBEB");
+    CHECK(data[COUNT_JOB] == WORK_GOING && data[PEARL_JOB] == WORK_GOING);
+    CHECK(day.cooldown[KRABS] == ACTIVITY_COOLDOWN_TICKS && !day.cooldown[PEARL]);
+    reject(data, BBEA_SIZE - 1);
+    reject(data, BBEA_SIZE + 1);
+    reject_field(data, BBEA_SIZE, PEARL_LINE, 1);
+    reject_field(data, BBEA_SIZE, ANCHOR_BUILD, 1);
+    reject_field(data, BBEA_SIZE, PEARL_VISIT, 1);
+    reject_field(data, BBEA_SIZE, PEARL_JOB, WORK_OUTSIDE);
+    reject_field(data, BBEA_SIZE, COUNT_JOB, WORK_IDLE);
+    reject_field(data, BBEA_SIZE, COUNT_JOB, WORK_READY);
+    reject_field(data, BBEA_SIZE, PEARL_JOB + 4, TRIP_LIMIT);
+    reject_field(data, BBEA_SIZE, COUNT_JOB + 4, TRIP_LIMIT);
+    reject_field(data, BBEA_SIZE, PEARL_JOB + 8, UINT32_MAX);
+    reject_field(data, BBEA_SIZE, PEARL_JOB + 12, 1);
+    data[3] = 'A';
+    sign_save(data, BBEA_SIZE);
+    reject(data, BBEA_SIZE);
+
+    day.work[PEARL].ticks = TRIP_LIMIT - 1;
+    CHECK(day_work_enter(&day, KRABS));
+    roundtrip(&day);
+    read_save(data, BBEA_SIZE, "BBEB");
+    CHECK(saved_field(data, COUNT_JOB + 4) == 4 * HOUR_TICKS);
+    CHECK(saved_field(data, PEARL_JOB + 4) == TRIP_LIMIT - 1);
+    reject_field(data, BBEA_SIZE, COUNT_JOB + 4, 4 * HOUR_TICKS - 1);
+    FirstDay blocked = day;
+    day_work_abandon(&blocked, PEARL);
+    roundtrip(&blocked);
+    read_save(data, BBEA_SIZE, "BBEA");
+    CHECK(!memcmp(data, legacy, BBEA_SIZE));
+
+    CHECK(!day_elapsed(&day, day.saved_at + 7));
+    CHECK(day.work[KRABS].ticks == ALLOWANCE_TICKS && day.work[PEARL].ticks == TRIP_LIMIT - 1);
+    CHECK(day.cooldown[KRABS] == ACTIVITY_COOLDOWN_TICKS - 140);
+    CHECK(day_work_enter(&day, PEARL));
+    roundtrip(&day);
+    CHECK(!day_elapsed(&day, day.saved_at + ALLOWANCE_TICKS / 20 - 1));
+    CHECK(day.work[KRABS].ticks == 20 && day.work[PEARL].ticks == 20);
+    CHECK(!day.cooldown[KRABS] && day.visits[PEARL] == -1);
+    roundtrip(&day);
+    read_save(data, BBEA_SIZE, "BBEB");
+    CHECK(saved_field(data, PEARL_JOB + 4) == 80 && saved_field(data, COUNT_JOB + 4) == 80);
+    reject_field(data, BBEA_SIZE, PEARL_JOB + 4, 79); // Unequal even though both round to 20.
+    reject_field(data, BBEA_SIZE, COUNT_JOB + 4, 81);
+    reject_field(data, BBEA_SIZE, COUNT_JOB, WORK_GOING); // First arrival must have the full timer.
+    data[PEARL_JOB + 4] = data[COUNT_JOB + 4] = 0;
+    sign_save(data, BBEA_SIZE);
+    reject(data, BBEA_SIZE);
+
+    CHECK(!day_elapsed(&day, day.saved_at + 1));
+    CHECK(day.work[PEARL].phase == WORK_READY && day.work[KRABS].phase == WORK_IDLE);
+    roundtrip(&day);
+    read_save(data, BBEA_SIZE, "BBEB");
+    reject_field(data, BBEA_SIZE, PEARL_JOB + 4, 1);
+    CHECK(day_work_start(&day, KRABS) && day_work_enter(&day, KRABS));
+    roundtrip(&day);
+    read_save(data, BBEA_SIZE, "BBEB");
+    reject_field(data, BBEA_SIZE, COUNT_JOB + 4, COUNT_TICKS + 1);
+    CHECK(day_allowance_claim(&day, NULL) && day.work[KRABS].ticks == COUNT_TICKS);
+    roundtrip(&day);
+    read_save(data, BBEA_SIZE, "BBEB");
+    CHECK(data[PEARL_JOB + 8] == 1 && day.cooldown[PEARL] == ACTIVITY_COOLDOWN_TICKS);
+    reject_field(data, BBEA_SIZE, PEARL_JOB, WORK_READY);
+    reject_field(data, BBEA_SIZE, PEARL_JOB + 8, 0);
+    reject_field(data, BBEA_SIZE, PEARL_JOB + 12, ACTIVITY_COOLDOWN_TICKS + 1);
+    reject_field(data, BBEA_SIZE, PEARL_JOB + 12, UINT32_MAX);
+    CHECK(!day_elapsed(&day, INT64_MAX) && !day.cooldown[PEARL]);
+    roundtrip(&day);
+    read_save(data, BBEA_SIZE, "BBEB"); // The claim count alone keeps the new version.
+    CHECK(!day_allowance_claim(&day, NULL) && day.work[KRABS].phase == WORK_READY);
+    write_bytes(legacy, BBEA_SIZE);
+    CHECK(day_load(&day, PATH_NAME) && !day.work_done[PEARL] && !day.cooldown[PEARL]);
+    CHECK(day.cooldown[KRABS] == ACTIVITY_COOLDOWN_TICKS && day_allowance_start(&day));
+}
+
+static void check_pearl(FirstDay day)
+{
+    unsigned char data[BBEA_SIZE + 1] = {0};
+    Town town;
+    CHECK(day_town(&day, &town));
+    int population = day_population(&day);
+    day.kitchen.xp = 800; // Level 5, Bakery open, no Passport stamps.
+    day.kitchen.coins = 720;
+    CHECK(day_begin_build(&day, &town, (Object){ANCHOR_HOME,9,9}, 1));
+    CHECK(!day.kitchen.coins && day.construction[ANCHOR_LOT] == 300 * SIM_HZ);
+    CHECK(!day_build_step(&day, 17));
+    day.saved_at = 10000;
+    roundtrip(&day);
+    FirstDay invalid = day;
+    invalid.pearl_line = 1;
+    CHECK(!day_save(&invalid, PATH_NAME));
+    read_save(data, BBEA_SIZE, "BBEA");
+    CHECK(!data[STAMPS] && data[ANCHOR_ORIGIN] == 9 && data[ANCHOR_ORIGIN + 4] == 9);
+    CHECK(data[ANCHOR_FLIP] == 1 && day.construction[ANCHOR_LOT] == 300 * SIM_HZ - 17);
+    CHECK(day_population(&day) == population && !day_present(&day, PEARL));
+    CHECK(!day.pearl_line && day_rent_left(&day, PEARL) == -1);
+    reject(data, BBEA_SIZE - 1);
+    reject(data, BBEA_SIZE + 1);
+    reject_field(data, BBEA_SIZE, 8, 799);
+    reject_field(data, BBEA_SIZE, CONSTRUCTION + 4 * BAKERY_LOT, 1);
+    reject_field(data, BBEA_SIZE, ANCHOR_ORIGIN, UINT32_C(0x80000000));
+    reject_field(data, BBEA_SIZE, ANCHOR_ORIGIN + 4, UINT32_MAX);
+    reject_field(data, BBEA_SIZE, ANCHOR_ORIGIN, INT_MAX);
+    reject_field(data, BBEA_SIZE, ANCHOR_FLIP, 2);
+    reject_field(data, BBEA_SIZE, ANCHOR_BUILD, 300 * SIM_HZ + 1);
+    reject_field(data, BBEA_SIZE, PEARL_RENT, 0);
+    reject_field(data, BBEA_SIZE, PEARL_FOOD, TOAST);
+    reject_field(data, BBEA_SIZE, PEARL_AGE, 1);
+    reject_field(data, BBEA_SIZE, PEARL_VISIT, UINT32_MAX);
+    reject_field(data, BBEA_SIZE, PEARL_LINE, 1);
+    memset(data + ANCHOR_ORIGIN, 255, 8);
+    memset(data + ANCHOR_FLIP, 0, 8);
+    sign_save(data, BBEA_SIZE);
+    reject(data, BBEA_SIZE); // Otherwise valid town without the house.
+
+    int house = day_lot_index(&day, ANCHOR_LOT);
+    CHECK(day_move_facing(&day, &town, house, (Cell){23,21}, 2));
+    roundtrip(&day);
+    read_save(data, BBEA_SIZE, "BBEA");
+    CHECK(!data[ANCHOR_FLIP] && data[LOT_BACKS + 6] == 4); // BBDQ bit 50
+    CHECK(day_town(&day, &town) && town.flipped[house] == 2);
+    CHECK(day.construction[ANCHOR_LOT] == 300 * SIM_HZ - 17);
+    int64_t now = day.saved_at + day.construction[ANCHOR_LOT] + 23;
+    CHECK(day_elapsed(&day, now) == (UINT64_C(1) << ANCHOR_LOT));
+    roundtrip(&day);
+    CHECK(day.kitchen.xp == 810 && day_population(&day) == population + 1);
+    CHECK(day_hungry(&day, PEARL) && day.wishes[PEARL].food == BURGER && day.pearl_line == 1);
+    CHECK(day.pearl_rent == PEARL_RENT_TICKS - 23 && day_rent_left(&day, KRABS) == -1);
+    CHECK(!day_work_start(&day, PEARL) && !day_elapsed(&day, now));
+    read_save(data, BBEA_SIZE, "BBEA");
+    CHECK(data[PEARL_LINE] == 1 && data[PEARL_FOOD] == BURGER && !data[ANCHOR_BUILD]);
+    reject_field(data, BBEA_SIZE, PEARL_RENT, PEARL_RENT_TICKS + 1);
+    reject_field(data, BBEA_SIZE, PEARL_FOOD, INT_MAX);
+    reject_field(data, BBEA_SIZE, PEARL_FOOD + 4, 1); // No delivery yet.
+    reject_field(data, BBEA_SIZE, PEARL_FOOD + 8, UINT32_MAX);
+    reject_field(data, BBEA_SIZE, PEARL_AGE, WISH_TICKS);
+    reject_field(data, BBEA_SIZE, PEARL_VISIT, VISIT_TICKS + 1);
+    reject_field(data, BBEA_SIZE, PEARL_JOB, WORK_READY);
+    reject_field(data, BBEA_SIZE, PEARL_JOB + 4, 1);
+    reject_field(data, BBEA_SIZE, PEARL_JOB + 8, 1);
+    reject_field(data, BBEA_SIZE, PEARL_JOB + 12, 1);
+    reject_field(data, BBEA_SIZE, PEARL_LINE, PEARL_LINES + 1);
+    reject_field(data, BBEA_SIZE, PEARL_LINE, UINT32_MAX);
+    data[PEARL_LINE] = 2;
+    reject(data, BBEA_SIZE); // Valid next line, stale checksum.
+
+    day.pearl_line = PEARL_LINES;
+    day_wish_step(&day, 37);
+    roundtrip(&day);
+    CHECK(day.pearl_line == 4 && day.wish_age[PEARL] == 37);
+    day.pearl_line = 0;
+    check_allowance(day);
+    ++day.kitchen.stock[BURGER];
+    CHECK(day_deliver(&day, PEARL, 0, NULL));
+    CHECK(day_move(&day, &town, house, (Cell){9,20}));
+    roundtrip(&day);
+    CHECK(!day.pearl_line && day.wishes[PEARL].served == 1 && day.wishes[PEARL].wait > 0);
+    CHECK(day.pearl_rent == PEARL_RENT_TICKS - 23 && day_lot_facing(&day, ANCHOR_LOT) == 2);
+    CHECK(!day_elapsed(&day, now + day.pearl_rent));
+    roundtrip(&day);
+    CHECK(!day.pearl_line && !day.pearl_rent && day.visits[PEARL] == -1);
+    day.visits[PEARL] = VISIT_TICKS;
+    CHECK(day_take_rent(&day, PEARL));
+    roundtrip(&day);
+    CHECK(day.pearl_rent == PEARL_RENT_TICKS && day.visits[PEARL] == VISIT_TICKS);
+    CHECK(!day_take_rent(&day, PEARL));
+}
+
+static void check_pearl_legacy(FirstDay day)
+{
+    unsigned char legacy[BBE9_SIZE], data[BBEA_SIZE];
+    Town town;
+    CHECK(passport_claim(&day, 11, NULL)); // Judy's stamp
+    day.work_done[SANDY] = 1;
+    day.fishing_done = 6;
+    for (int i = 0; i < 7; ++i) day.cooldown[COOLDOWN_SPAR + i] = 31 + i;
+    unsigned guests = (1u << KRABS) | (1u << JUDY);
+    day.kitchen.stock[BURGER] = 2;
+    CHECK(day_request_accept(&day, guests, request_preview(&day, guests, NULL)));
+    roundtrip(&day);
+    read_save(legacy, sizeof legacy, "BBE9");
+    CHECK(legacy[STAMPS] == 1 && legacy[SECOND_REQUEST] == JUDY);
+    for (int i = 0; i < 7; ++i) CHECK(legacy[COOLDOWN_OFFSET + 4 * (8+i)] == 31 + i);
+    reject_field(legacy, sizeof legacy, LOT_BACKS + 4, 1u << (ANCHOR_LOT - 32));
+    reject_field(legacy, sizeof legacy, BUILDER, ANCHOR_LOT + 1);
+    reject_field(legacy, sizeof legacy, BUILDER, UINT32_MAX - ANCHOR_LOT);
+    reject_field(legacy, sizeof legacy, MOMENTS_OFFSET, 1u << PEARL);
+    reject_field(legacy, sizeof legacy, SECOND_REQUEST, PEARL);
+
+    FirstDay old = day;
+    CHECK(day_town(&day, &town));
+    CHECK(day_begin_build(&day, &town, (Object){ANCHOR_HOME,27,5}, 1));
+    roundtrip(&day);
+    read_save(data, sizeof data, "BBEA");
+    // Apart from the magic and purchase price, the BBE9 payload stays byte-identical.
+    CHECK(!memcmp(data + 8, legacy + 8, ANCHOR_ORIGIN - 8));
+    CHECK(!day.cooldown[PEARL] && !data[PEARL_JOB + 12]);
+    CHECK(day_send_builder(&day, ANCHOR_LOT));
+    roundtrip(&day);
+    CHECK(day.builder == -51);
+    day.builder = 51;
+    CHECK(!day_build_step(&day, 7));
+    roundtrip(&day);
+    int house = day_lot_index(&day, ANCHOR_LOT);
+    CHECK(day_move_facing(&day, &town, house, (Cell){29,10}, 3));
+    roundtrip(&day);
+    CHECK(day.builder == -51 && day.construction[ANCHOR_LOT] == 300 * SIM_HZ - 14);
+    CHECK(day_town(&day, &town) && town.flipped[house] == 3);
+    CHECK(day_build_step(&day, MAX_BUILD_TICKS) == (UINT64_C(1) << ANCHOR_LOT));
+    roundtrip(&day);
+    CHECK(day.pearl_line == 1 && day.stamps == old.stamps);
+    CHECK(day_request_cancel(&day));
+    guests = (1u << KRABS) | (1u << PEARL);
+    CHECK(day_request_accept(&day, guests, request_preview(&day, guests, NULL)));
+    CHECK(day_build(&day, &town, (Object){GOO_SIGN,27,5}));
+    CHECK(day_lagoon_visit(&day, PEARL));
+    roundtrip(&day);
+    read_save(data, sizeof data, "BBEA");
+    CHECK(data[SECOND_REQUEST] == PEARL && data[LAGOON_VISITOR] == PEARL);
+    reject_field(data, sizeof data, SECOND_REQUEST, INT_MAX);
+    reject_field(data, sizeof data, LAGOON_VISITOR, INT_MAX);
+
+    // Switching back to a BBE9 slot clears the new household and preserves every cooldown.
+    write_bytes(legacy, sizeof legacy);
+    CHECK(day_load(&day, PATH_NAME));
+    check_same(&day, &old);
+    CHECK(!day_placed(&day, ANCHOR_LOT) && !day_present(&day, PEARL) && !day.pearl_line);
+    CHECK(day.pearl_rent == PEARL_RENT_TICKS && !day.cooldown[PEARL]);
+    roundtrip(&day);
+    read_save(data, sizeof legacy, "BBE9");
+    CHECK(!memcmp(data, legacy, sizeof legacy));
 }
 
 static void check_school(FirstDay day)
@@ -1730,7 +2571,9 @@ static void check_school(FirstDay day)
     reject_field(data, BBDM_SIZE, CLASS_JOB + 4, 0);
     reject_field(data, BBDM_SIZE, CLASS_JOB + 4, 1 << RESIDENT_COUNT);
     reject_field(data, BBDM_SIZE, CLASS_JOB + 8, CLASS_TRAVEL + 1);
-    reject_field(data, BBDM_SIZE, CLASS_JOB + 12, DRIVING_TICKS + 1);
+    CHECK(saved_field(data, CLASS_JOB + 12) == HOUR_TICKS);
+    reject_field(data, BBDM_SIZE, CLASS_JOB + 12, HOUR_TICKS - 1);
+    reject_field(data, BBDM_SIZE, CLASS_JOB + 12, HOUR_TICKS + 1);
     day_school_step(&day, CLASS_TRAVEL, false);
     roundtrip_arrivals(&day);
     CHECK(day.school.ticks == DRIVING_TICKS - 1);
@@ -1763,12 +2606,16 @@ static void check_school(FirstDay day)
     CHECK(day.school.cooldown[DRIVING - 1] == ACTIVITY_COOLDOWN_TICKS - 13);
     read_save(data, BBDM_SIZE, "BBDM");
     CHECK(data[PUFF_JOB + 8] == 1 && data[PUFF_JOB + 12] == (ACTIVITY_COOLDOWN_TICKS & 255));
+    CHECK(saved_field(data, CLASS_JOB + 12) == HOUR_TICKS);
+    reject_field(data, BBDM_SIZE, CLASS_JOB + 12, HOUR_TICKS - 1);
     reject_field(data, BBDM_SIZE, CLASS_JOB + 4, guests); // missing teacher
+    reject_field(data, BBDM_SIZE, CLASS_JOB + 4, (1 << PUFF) | (1 << PEARL));
     CHECK(day_school_step(&day, CLASS_TRAVEL + FIELD_TRIP_TICKS, false));
     CHECK(day_school_claim(&day, FIELD_TRIP, NULL));
     roundtrip_arrivals(&day);
     read_save(data, BBDM_SIZE, "BBDM");
     CHECK(data[CLASS_DONE + 8] == 1 && data[CLASS_COOLDOWN + 8] == (ACTIVITY_COOLDOWN_TICKS & 255));
+    check_museum(day);
 }
 
 static void check_market(FirstDay day)
@@ -2323,6 +3170,7 @@ static void check_lagoon_save(FirstDay day)
     reject_field(data, BBDZ_SIZE, LAGOON_TIMER, LAGOON_TRAVEL + 1);
     reject_field(data, BBDZ_SIZE, LAGOON_TIMER, UINT32_MAX);
     reject_field(data, BBDZ_SIZE, LAGOON_VISITOR, RESIDENT_COUNT);
+    reject_field(data, BBDZ_SIZE, LAGOON_VISITOR, PEARL);
     reject_field(data, BBDZ_SIZE, LAGOON_VISITOR, UINT32_MAX);
     reject_field(data, BBDZ_SIZE, LAGOON_VISITOR, PLANKTON); // Not moved in
     reject_field(data, BBDZ_SIZE, DANCE_JOB, WORK_READY);
@@ -2617,6 +3465,7 @@ static void check_expanded_town(FirstDay day)
     day.lots[HAMMOCK_LOT] = (Cell){0,15};
     check_market(day);
     check_orchard(day);
+    check_pearl_legacy(day);
     check_police(day);
     check_kelp(day);
     check_ticki(day);
@@ -3071,11 +3920,16 @@ int main(void)
     CHECK(day_town(&day, &town));
     CHECK(day_build(&day, &town, (Object){BAKERY,20,9}));
     check_early_toast(day);
+    check_pearl(day);
+    check_man_ray(day);
     CHECK(day_expand(&day, 1));
     CHECK(day_move(&day, &town, 0, (Cell){10,2}));
     CHECK(day_move(&day, &town, 8, (Cell){14,2}));
     CHECK(day_save(&day, PATH_NAME));
     FirstDay invalid = day;
+    invalid.outer_parcels = 1; // A standalone save would lose this purchase.
+    CHECK(day_valid(&invalid) && !day_save(&invalid, PATH_NAME));
+    invalid = day;
     invalid.kitchen.coins = -1;
     CHECK(!day_save(&invalid, PATH_NAME));
     invalid = day;

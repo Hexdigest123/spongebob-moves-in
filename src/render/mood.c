@@ -4,7 +4,8 @@ static const int patience[RESIDENT_COUNT] = {
     [KRABS] = 35, [SPONGEBOB] = 60, [DAVE] = 45, [PATRICK] = 52, [SQUIDWARD] = 25,
     [SANDY] = 40, [JUDY] = 48, [HARRY] = 30, [PLANKTON] = 27, [LARRY] = 42,
     [PUFF] = 32, [BOT_RED] = 36, [BOT_GREEN] = 31, [BOT_BLUE] = 44,
-    [OFFICER_TALL] = 40, [OFFICER_SHORT] = 33
+    [OFFICER_TALL] = 40, [OFFICER_SHORT] = 33, [NEPTUNE] = 38, [PEARL] = 34, [GENE] = 29,
+    [MAN_RAY] = 26
 };
 
 static uint32_t roll(Mood *m)
