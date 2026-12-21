@@ -49,52 +49,8 @@ section{margin-bottom:34px}
 .art:after{content:"";position:absolute;top:15%;right:9%;height:13px;width:13px;border-radius:50%;box-shadow:inset 2px 2px 2px #ffffff90,0 0 0 1.5px #ffffff9e,-12px 19px 0 -3px #ffffff80}
 .street .art{height:194px;align-items:end;padding-bottom:12px}
 .sprite,.portrait{display:block;position:relative;background-repeat:no-repeat;filter:drop-shadow(0 3px 0 #08344820)}
-.sprite{height:160px;aspect-ratio:112/160;background-size:1800% 400%;animation:cycle 3s steps(18) infinite;background-position-y:var(--row,0%)}
-@keyframes cycle{from{background-position-x:0}to{background-position-x:105.882353%}}
-[data-pose=walk] .sprite{--row:33.333333%;animation-duration:.6s}
-[data-pose=eat] .sprite{--row:66.666667%;animation-duration:calc(50s / 30)}
-[data-pose=sip] .sprite{--row:100%;animation-duration:calc(50s / 30)}
-/* Each crowd design occupies four columns and four rows in a 28×28 sheet.
-   Background percentages measure the distance between the first and last cells. */
-.crowd{
-  height:153px;aspect-ratio:96/136;background-size:2800% 2800%;
-  background-position:calc((var(--col) + var(--x,0))*100%/27) calc((var(--line) + var(--y,0))*100%/27);
-  animation:crowd-idle 3s step-end infinite
-}
-[data-pose=walk] .crowd{animation-name:crowd-walk}
-[data-pose=eat] .crowd{animation-name:crowd-eat}
-[data-pose=sip] .crowd{animation-name:crowd-sip}
-@keyframes crowd-idle{
-  0%,38%,81%,100%{--x:0}
-  19%,58%{--x:1}
-  77%{--x:2}
-}
-@keyframes crowd-walk{
-  0%,100%{--x:3;--y:0}
-  12.5%{--x:0;--y:1}
-  25%{--x:1;--y:1}
-  37.5%{--x:2;--y:1}
-  50%{--x:3;--y:1}
-  62.5%{--x:0;--y:2}
-  75%{--x:1;--y:2}
-  87.5%{--x:2;--y:2}
-}
-/* At 30 Hz, each tick of a 50-tick meal spans 2% of the clip. */
-@keyframes crowd-eat{
-  0%,72%,100%{--x:0;--y:0}
-  4%{--x:3;--y:2}
-  8%,30%{--x:0;--y:3}
-  18%,38%{--x:1;--y:3}
-  50%{--x:3;--y:3}
-}
-@keyframes crowd-sip{
-  0%,66%,100%{--x:0;--y:0}
-  4%,54%{--x:3;--y:2}
-  8%,30%{--x:2;--y:3}
-  20%,40%{--x:3;--y:3}
-}
-[data-pose=still] .sprite{animation:none}
-body:has(dialog[open]) .grid .sprite{animation-play-state:paused}
+.sprite{height:160px;aspect-ratio:192/160;object-fit:contain;object-position:center bottom}
+.art{grid-template-columns:minmax(0,1fr)}
 .portrait{width:min(90%,130px);aspect-ratio:1;background-image:url(fish-portraits.png);background-size:800% 600%}
 .ground{position:absolute;width:74px;height:12px;bottom:8px;border-radius:50%;background:#11665f25;z-index:-1}
 .copy{display:grid;align-content:center;justify-items:center;gap:3px;padding:10px 6px 12px;min-height:70px;flex:1;overflow-wrap:anywhere;text-wrap:balance}
@@ -111,7 +67,11 @@ dialog{border:none;background:#fffdf6;width:min(460px,92%);color:var(--ink);bord
 dialog::backdrop{background:#002c41b5;backdrop-filter:blur(4px)}
 #large{position:relative}
 dialog .art{height:auto;padding:36px 0 18px}
-dialog .sprite{height:auto;width:min(204px,calc(100% - 112px),max(120px,24vh))}
+dialog .sprite{height:auto;width:min(344px,calc(100% - 60px),max(142px,38vh))}
+dialog .scrub{display:flex;align-items:center;gap:12px;padding:17px 7px 0}
+.scrub input{flex:1;min-width:0;accent-color:var(--sea)}
+.scrub output{font-variant-numeric:tabular-nums;font-size:14px}
+.scrub button{width:64px;font-weight:850;color:var(--sea)}
 dialog .portrait{width:min(280px,calc(100% - 112px),max(160px,36vh))}
 dialog .ground{bottom:10px;width:130px;height:20px}
 dialog .id{top:14px;left:16px;font-size:14px}
@@ -132,7 +92,7 @@ dialog .eyebrow{color:var(--sea);text-wrap:balance}
   .totals{gap:7px 13px;padding:0}.totals div{display:flex;gap:5px;min-width:auto}.totals strong{font-size:26px}.totals small{font-size:13px}
   .grid{grid-template-columns:repeat(auto-fill,minmax(min(100%,135px),1fr))}
   .search{flex-basis:100%}nav button{padding:7px 10px;font-size:14px}.switch button{padding:7px 9px}
-  .card .art{height:145px}.street .art{height:178px}.street .sprite{height:140px}.street .crowd{height:136px}
+  .card .art{height:145px}.street .art{height:178px}.street .sprite{height:140px}
   .street .name{font-size:19px}.note{font-size:14px}h2{font-size:26px}
 }
 @media(max-width:360px){nav,.switch{gap:3px}nav button,.switch button{padding:8px 7px}}
@@ -166,7 +126,7 @@ dialog .eyebrow{color:var(--sea);text-wrap:balance}
   <div class="visually-hidden" role="status" id="results"></div>
   <div id="sections"></div>
   <div id="empty" hidden><p>No characters match that search.</p><button class="all">Show all characters</button></div>
-  <footer>Wave 26 · The game has 63 fish entries, including three background swimmers. Sophie and Tyler share designs with Judy and Dave. The archive groups identical portraits together. Other cast members are outside the fish count.</footer>
+  <footer>Wave 29 · The game has 63 fish entries, including three background swimmers. Sophie and Tyler share designs with Judy and Dave. The archive groups identical portraits together. Other cast members are outside the fish count.</footer>
 </main>
 <dialog aria-labelledby="detail-name" aria-describedby="category description">
   <div id="large">
@@ -180,10 +140,15 @@ dialog .eyebrow{color:var(--sea);text-wrap:balance}
       <div class="eyebrow" id="category"></div><h2 id="detail-name"></h2><p id="description"></p>
     </div>
     <div id="detail-controls"></div>
+    <div class="scrub" hidden><button type="button" id="toggle">Pause</button>
+      <input type="range" min="0" max="17" step="1" value="0" aria-label="Animation frame">
+      <output>1 / 18</output>
+    </div>
   </div>
 </dialog>
+<script src="fish-poses.js"></script>
 <script>
-// In civilian-crowd.png order: incidental ID, series name if listed, title, visual description.
+// In saved order: incidental ID, series name if listed, title, visual description.
 const crowd = [
   ['37B','Morty','Ripped Pants','Morty wears a green cap over his yellow eyes and yellow shorts patterned in orange.'],
   ['38','Scooter','Ripped Pants','Scooter has a broad grin, a lavender back fin and green shorts with a yellow pattern.'],
@@ -236,7 +201,7 @@ const crowd = [
   ['110','','Valentine’s Day','An olive green fish with bright pink lips, a lavender shirt and purple pants.']
 ];
 const groups = [
-  ['street','Civilian fish','The 49 new designs come first. Named fish keep their series names on their first appearance. Later neighbors get local names.',[
+  ['street','Civilian fish','Choose a pose, then open a fish to play or step through its 18 frames.',[
     ...crowd.map(([id,name,title,detail],i)=>[name||`Incidental ${id}`,title,'crowd',detail,id,i]),
     ['Fred','Incidental 001','fred','The first civilian in a new town. Look for his striped back fin, brown trousers and gold buckle.','001'],
     ['Yellow fish','Incidental 041','yellow','Purple lips, a dark belly and light blue shorts. The name above the wish comes from the household.','041'],
@@ -266,7 +231,7 @@ const groups = [
 ];
 const $ = s=>document.querySelector(s);
 const colors=['#c5ecdc','#d0e7f6','#fde7b7','#f9d6cb','#dcdcf4','#bee9ef','#f9e1d3'];
-const dialog=$('dialog'), search=$('input'), items=[], numbers=new Set();
+const dialog=$('dialog'), search=$('input[type=search]'), items=[], numbers=new Set();
 let filter='all', current=0;
 const reduced=matchMedia('(prefers-reduced-motion: reduce)');
 document.body.dataset.pose=reduced.matches?'still':'idle';
@@ -276,6 +241,9 @@ function button(text,run,cls=''){
 }
 function setPose(key){
   document.body.dataset.pose=key;
+  start=performance.now();paused=false;
+  $('.scrub').hidden=key==='still'||!dialog.open||$('#detail-controls').hidden;
+  $('#toggle').textContent='Pause';
   document.querySelectorAll('[data-clip]').forEach(el=>el.setAttribute('aria-pressed',el.dataset.clip===key));
 }
 function poses(){
@@ -287,18 +255,98 @@ function poses(){
   }
   return bar;
 }
+const sheets=new Map(), active=new Set(), slider=$('.scrub input');
+let start=performance.now(),paused=false;
+const observer=new IntersectionObserver(entries=>{
+  for(const entry of entries){
+    if(entry.isIntersecting)active.add(entry.target);
+    else active.delete(entry.target);
+  }
+});
+function load(url){
+  if(!sheets.has(url)){
+    const img=new Image();
+    img.src=url;sheets.set(url,img);
+  }
+  return sheets.get(url);
+}
+const burger=load('../assets/moves-in/shared/frames/debrisdeco/KrabbyPatty.png');
+const lemonade=load('../assets/moves-in/shared/frames/debrisdeco/Lemonade.png');
+function paint(canvas,row,frame){
+  const {source,index}=canvas.dataset, packed=source==='crowd';
+  const slot=+index, look=packed?4+slot:['fred','yellow','spotted','salmon'].indexOf(source);
+  const name=packed?'crowd-'+Math.floor(slot/5):source;
+  const sheet=load(`../assets/desktop/civilian-${name}.png`);
+  const served=row===2&&frame<8?burger:row===3&&frame<11?lemonade:null;
+  if(!sheet.naturalWidth||(served&&!served.naturalWidth))return;
+  const token=row*18+frame;
+  if(canvas.drawn===token)return;
+  const ctx=canvas.getContext('2d');
+  ctx.clearRect(0,0,192,160);
+  const [width,bites,sips]=fishPoses[look];
+  const w=2*width;
+  const margin=(192-w)/2-(row>=2?14:0);
+  ctx.drawImage(sheet,112*frame+3,160*(row+(packed?slot%5*4:0))+2,106,156,margin,2,w,156);
+  if(served){
+    const sip=row===3, [x,y]=(sip?sips:bites)[frame], tick=frame*50/18;
+    const ramp=(a,b)=>{let v=Math.min(1,Math.max(0,(tick-a)/(b-a)));return v*v*(3-2*v)};
+    const approach=1-ramp(0,4.5), chew=ramp(6,10)-ramp(11,17), lower=ramp(24,30);
+    const size=sip?70-20*lower:(58-20*ramp(5,8))*(1-ramp(17,21));
+    ctx.save();
+    const tip=sip?.71:.18;
+    const contact=margin+(x-3)*w/106;
+    const offset=Math.min(32*approach+(sip?0:10*chew),192-contact-size*(sip?tip:1-tip));
+    ctx.translate(contact+offset,y+18*approach+(sip?28*lower:16*chew));
+    ctx.rotate((12*approach+(sip?-4*chew:14*chew))*Math.PI/180);
+    if(sip){ctx.scale(-1,1);ctx.globalAlpha=1-lower}
+    ctx.drawImage(served,-size*tip,-size*(sip?.06:.34),size,size);
+    ctx.restore();
+  }
+  canvas.drawn=token;
+}
+function animate(now){
+  const key=document.body.dataset.pose;
+  const row=Math.max(0,['idle','walk','eat','sip'].indexOf(key));
+  const duration=[3000,600,50000/30,50000/30][row];
+  for(const canvas of active){
+    if(!canvas.isConnected){active.delete(canvas);continue}
+    if(dialog.open!==dialog.contains(canvas))continue;
+    const phase=Math.max(0,now-start)/duration;
+    const frame=key==='still'?0:dialog.open&&paused?+slider.value:
+      Math.floor(18*phase+(dialog.open||row!==0?0:canvas.order*7))%18;
+    if(dialog.open){
+      slider.value=frame;
+      $('.scrub output').textContent=`${frame+1} / 18`;
+    }
+    paint(canvas,row,frame);
+  }
+  requestAnimationFrame(animate);
+}
+slider.oninput=()=>{paused=true;$('#toggle').textContent='Play'};
+$('#toggle').onclick=()=>{
+  paused=!paused;
+  const duration={idle:3000,walk:600,eat:50000/30,sip:50000/30}[document.body.dataset.pose];
+  if(!paused)start=performance.now()-duration*slider.value/18;
+  $('#toggle').textContent=paused?'Play':'Pause';
+};
+requestAnimationFrame(animate);
 function picture([,,source,,number,index]){
   const box=document.createElement('span');box.className='art';box.setAttribute('aria-hidden','true');
-  const image=document.createElement('span');
+  const image=document.createElement(typeof source==='string'?'canvas':'span');
   if(typeof source==='string'){
     box.innerHTML=`<span class="ground"></span><span class="id">#${number}</span>`;
-    image.className='sprite';image.style.backgroundImage=`url(../assets/desktop/civilian-${source}.png)`;
+    image.className='sprite';image.width=192;image.height=160;
+    image.dataset.source=source;image.dataset.index=index??0;image.order=items.length;
+    observer.observe(image);
     if(source==='crowd'){
       const col=index%7, row=Math.floor(index/7);
       box.style.setProperty('--water',colors[(col+row*3)%colors.length]);
-      image.classList.add('crowd');
-      image.style.setProperty('--col',col*4);
-      image.style.setProperty('--line',row*4);
+      // Start the first screen before the observer's initial callback.
+      if(index<21) {
+        const sheet=load(`../assets/desktop/civilian-crowd-${Math.floor(index/5)}.png`);
+        if(sheet.complete)paint(image,0,0);
+        else sheet.addEventListener('load',()=>paint(image,0,0),{once:true});
+      }
     }else{
       box.style.setProperty('--water',colors[['fred','yellow','spotted','salmon'].indexOf(source)]);
     }
@@ -312,6 +360,8 @@ function visible(){return items.filter(item=>!item.button.hidden&&!item.section.
 function show(item){
   const matches=visible();current=matches.indexOf(item);
   const [name,tag,source,detail,number,index]=item.data;
+  const old=$('#preview canvas');
+  if(old){observer.unobserve(old);active.delete(old)}
   $('#preview').replaceChildren(picture(item.data));
   $('.prev').hidden=$('.next').hidden=matches.length===1;
   $('#detail-name').textContent=name;
@@ -320,6 +370,7 @@ function show(item){
   $('#description').textContent=detail||item.group[2];
   $('#detail-controls').hidden=!number;
   if(!dialog.open)dialog.showModal();
+  $('.scrub').hidden=!number||document.body.dataset.pose==='still';
   dialog.scrollTop=0;
 }
 function move(by){const list=visible();show(list[(current+by+list.length)%list.length])}
@@ -327,7 +378,7 @@ $('#detail-controls').append(poses());
 $('.close').onclick=()=>dialog.close();
 $('.prev').onclick=()=>move(-1);
 $('.next').onclick=()=>move(1);
-dialog.onkeydown=e=>{if(e.key==='ArrowRight')move(1);if(e.key==='ArrowLeft')move(-1)};
+dialog.onkeydown=e=>{if(e.target===slider)return;if(e.key==='ArrowRight')move(1);if(e.key==='ArrowLeft')move(-1)};
 dialog.onclick=e=>{if(e.target===dialog)dialog.close()};
 function words(text){
   return text.toLowerCase().replace(/['’]/g,'').replace(/\b0+(?=\d)/g,'').match(/[a-z0-9]+/g)||[];

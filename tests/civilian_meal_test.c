@@ -56,10 +56,10 @@ static void check_mask(const CityHome *h, Image rgba, FishPose pose, float phase
 static void poses(CityHome *h, Image rgba)
 {
     CityHome before = *h;
-    const int idle[] = {0,27,71};
-    for (int i = 0; i < 3; ++i) {
-        game.clock.ticks = idle[i]+3*SIM_HZ-h->appearance%(3*SIM_HZ);
-        check_mask(h,rgba,FISH_WAIT,idle[i]/(3.f*SIM_HZ));
+    for (int i = 0; i < FISH_FRAMES; ++i) {
+        int tick = i*3*SIM_HZ/FISH_FRAMES;
+        game.clock.ticks = tick+3*SIM_HZ-h->appearance%(3*SIM_HZ);
+        check_mask(h,rgba,FISH_WAIT,(float)i/FISH_FRAMES);
     }
     ++h->next.x;
     for (int i = 0; i < HOUSE_STEP; ++i) {
@@ -93,19 +93,20 @@ static void load_sheets(CityHome *h, bool draw)
             art.civilians[i] = LoadTextureFromImage(rgba);
             CHECK(IsTextureValid(art.civilians[i]));
         }
-        art.civilian_masks[i] = i == STREET_CROWD ? ImageCopy(rgba) : rgba;
+        bool packed = i >= STREET_CROWD;
+        art.civilian_masks[i] = packed ? ImageCopy(rgba) : rgba;
         CHECK(civilian_prepare_mask(i,&art.civilian_masks[i]));
-        CHECK(art.civilian_masks[i].format == (i == STREET_CROWD ?
+        CHECK(art.civilian_masks[i].format == (packed ?
               PIXELFORMAT_UNCOMPRESSED_GRAYSCALE : PIXELFORMAT_UNCOMPRESSED_R8G8B8A8));
-        int end = i == STREET_CROWD ? CIVILIAN_LOOKS : i+1;
-        for (int look = i; look < end; ++look) {
+        for (int look = 0; look < CIVILIAN_LOOKS; ++look) {
+            if (civilian_sheet(look) != i) continue;
             h->look = look;
             for (int side = 0; side < 2; ++side) {
                 h->left = side;
                 poses(h,rgba);
             }
         }
-        if (i == STREET_CROWD) UnloadImage(rgba);
+        if (packed) UnloadImage(rgba);
     }
     game.clock.ticks = 0;
     *h = before;
@@ -227,8 +228,8 @@ static void render(CityHome *h, int food, bool left)
             Vector2 lip = civilian_mouth(s.box,h->look,left,sip ? FISH_SIP : FISH_EAT,
                                          (float)f/CIVILIAN_MEAL_TICKS);
             // Pale straw or orange bun on the posed lip in both facings.
-            // Scaling the shared cells gives fractional contact points.
-            int tolerance = h->look >= STREET_CROWD ? 1 : 0;
+            // Horizontally scaled cells can have fractional contact points.
+            int tolerance = s.box.width == 106 ? 0 : 1;
             bool contact = false;
             for (int y = (int)lip.y-tolerance; y <= (int)lip.y+tolerance; ++y)
                 for (int x = (int)lip.x-tolerance; x <= (int)lip.x+tolerance; ++x) {

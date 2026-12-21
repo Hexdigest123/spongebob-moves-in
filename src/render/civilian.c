@@ -8,7 +8,16 @@ const char *const civilian_sheets[STREET_SHEET_COUNT] = {
     [STREET_YELLOW] = "desktop/civilian-yellow.png",
     [STREET_SPOTTED] = "desktop/civilian-spotted.png",
     [STREET_SALMON] = "desktop/civilian-salmon.png",
-    [STREET_CROWD] = "desktop/civilian-crowd.png",
+    [STREET_CROWD] = "desktop/civilian-crowd-0.png",
+    "desktop/civilian-crowd-1.png",
+    "desktop/civilian-crowd-2.png",
+    "desktop/civilian-crowd-3.png",
+    "desktop/civilian-crowd-4.png",
+    "desktop/civilian-crowd-5.png",
+    "desktop/civilian-crowd-6.png",
+    "desktop/civilian-crowd-7.png",
+    "desktop/civilian-crowd-8.png",
+    "desktop/civilian-crowd-9.png",
 };
 
 // Lip contact in the untrimmed Aseprite cells, in tag order: idle, walk,
@@ -57,33 +66,50 @@ static const Lip lips[STREET_CROWD][FISH_ROWS][FISH_FRAMES] = {
     },
 };
 
-// A 7x7 grid of characters, each in a 4x4 block of full cells.
-enum { CROWD_GRID = 7, CROWD_BLOCK = 4, CROWD_WIDTH = 96, CROWD_HEIGHT = 136 };
-static const struct { unsigned char foot, trim; Lip lips[16]; } crowd[] = {
+// A crowd sheet stacks complete four-row looks, with no padding between them.
+enum { CROWD_LOOKS = CIVILIAN_LOOKS-STREET_CROWD,
+       CROP_X = 3, CROP_Y = 2, CROP_WIDTH = FISH_WIDTH-2*CROP_X, CROP_HEIGHT = FISH_HEIGHT-2*CROP_Y };
+static const struct { unsigned char foot, width; Lip lips[FISH_ROWS][FISH_FRAMES]; } crowd[] = {
 #include "render/crowd.inc"
 };
-_Static_assert(sizeof crowd/sizeof *crowd == CIVILIAN_LOOKS-STREET_CROWD, "Missing crowd anchors");
-_Static_assert(CROWD_GRID*CROWD_GRID == CIVILIAN_LOOKS-STREET_CROWD, "Wrong crowd grid");
+_Static_assert(sizeof crowd/sizeof *crowd == CROWD_LOOKS, "Missing crowd anchors");
+_Static_assert((CROWD_LOOKS+CROWD_PER_SHEET-1)/CROWD_PER_SHEET == STREET_SHEET_COUNT-STREET_CROWD,
+               "Wrong number of crowd sheets");
+
+static int valid_look(int look)
+{
+    return (unsigned)look < CIVILIAN_LOOKS ? look : STREET_FRED;
+}
 
 int civilian_sheet(int look)
 {
-    if ((unsigned)look >= CIVILIAN_LOOKS) return STREET_FRED;
-    return look < STREET_CROWD ? look : STREET_CROWD;
+    look = valid_look(look);
+    return look < STREET_CROWD ? look : STREET_CROWD+(look-STREET_CROWD)/CROWD_PER_SHEET;
 }
 
 bool civilian_prepare_mask(int sheet, Image *image)
 {
-    if (!IsImageValid(*image)) return false;
-    if (sheet != STREET_CROWD)
-        return image->width == FISH_FRAMES*FISH_WIDTH && image->height == FISH_ROWS*FISH_HEIGHT;
-    if (image->width != CROWD_GRID*CROWD_BLOCK*CROWD_WIDTH ||
-        image->height != CROWD_GRID*CROWD_BLOCK*CROWD_HEIGHT ||
-        image->format != PIXELFORMAT_UNCOMPRESSED_R8G8B8A8) return false;
+    if ((unsigned)sheet >= STREET_SHEET_COUNT || !image || !IsImageValid(*image)) return false;
+    int looks = 1;
+    if (sheet >= STREET_CROWD) {
+        looks = CROWD_LOOKS-(sheet-STREET_CROWD)*CROWD_PER_SHEET;
+        if (looks > CROWD_PER_SHEET) looks = CROWD_PER_SHEET;
+    }
+    if (image->width != FISH_FRAMES*FISH_WIDTH || image->height != looks*FISH_ROWS*FISH_HEIGHT)
+        return false;
+    if (sheet < STREET_CROWD) return true;
+    if (image->format != PIXELFORMAT_UNCOMPRESSED_R8G8B8A8) return false;
     Image alpha = ImageFromChannel(*image,3);
     if (!IsImageValid(alpha)) return false;
     UnloadImage(*image);
     *image = alpha;
     return true;
+}
+
+static float crop_x(float x, bool left)
+{
+    float u = (x-CROP_X)/CROP_WIDTH;
+    return left ? 1-u : u;
 }
 
 // Center the standing soles on the path when switching directions. The
@@ -93,20 +119,15 @@ Vector2 civilian_foot(int look, bool left)
     static const float soles[STREET_CROWD] = {
         [STREET_FRED]=62.5f, [STREET_YELLOW]=63, [STREET_SPOTTED]=56.5f, [STREET_SALMON]=58
     };
-    int sheet = civilian_sheet(look);
-    Vector2 foot;
-    if (sheet == STREET_CROWD) {
-        int i = look-STREET_CROWD;
-        foot = (Vector2){crowd[i].foot/(float)CROWD_WIDTH,1-1.f/(CROWD_HEIGHT-crowd[i].trim)};
-    } else foot = (Vector2){(soles[sheet]-3)/106.f,1};
-    if (left) foot.x = 1-foot.x;
-    return foot;
+    look = valid_look(look);
+    float x = look < STREET_CROWD ? soles[look] : crowd[look-STREET_CROWD].foot;
+    return (Vector2){crop_x(x,left),1};
 }
 
 float civilian_width(int look)
 {
-    if (civilian_sheet(look) != STREET_CROWD) return 53;
-    return 53.f*CROWD_HEIGHT/(CROWD_HEIGHT-crowd[look-STREET_CROWD].trim);
+    look = valid_look(look);
+    return look < STREET_CROWD ? 53 : crowd[look-STREET_CROWD].width;
 }
 
 static int row(FishPose pose)
@@ -126,66 +147,21 @@ static int frame(float phase)
     return (int)floorf(phase*FISH_FRAMES+.5f)%FISH_FRAMES;
 }
 
-static int crowd_frame(FishPose pose, float phase)
-{
-    if (!(phase >= 0 && phase < 1)) phase = 0;
-    float tick = phase*CIVILIAN_MEAL_TICKS;
-    switch (pose) {
-    case FISH_WAIT:
-        if (phase < .19f) return 0;
-        if (phase < .38f) return 1;
-        if (phase < .58f) return 0;
-        if (phase < .77f) return 1;
-        return phase < .81f ? 2 : 0;
-    case FISH_WALK: case FISH_ENTER:
-        return 3+(int)(phase*8);
-    case FISH_EAT:
-        if (tick < 2) return 0;
-        if (tick < 4) return 11;
-        if (tick < 9) return 12;
-        if (tick < 15) return 13;
-        if (tick < 19) return 12;
-        if (tick < 25) return 13;
-        return tick < 36 ? 15 : 0;
-    case FISH_SIP:
-        if (tick < 2) return 0;
-        if (tick < 4) return 11;
-        if (tick < 10) return 14;
-        if (tick < 15) return 15;
-        if (tick < 20) return 14;
-        if (tick < 27) return 15;
-        return tick < 33 ? 11 : 0;
-    }
-    return 0;
-}
-
 Rectangle civilian_frame(int look, FishPose pose, float phase)
 {
-    if (civilian_sheet(look) == STREET_CROWD) {
-        int index = look-STREET_CROWD, f = crowd_frame(pose,phase);
-        int x = index%CROWD_GRID*CROWD_BLOCK + f%CROWD_BLOCK;
-        int y = index/CROWD_GRID*CROWD_BLOCK + f/CROWD_BLOCK;
-        int trim = crowd[index].trim;
-        return (Rectangle){x*CROWD_WIDTH,y*CROWD_HEIGHT+trim,CROWD_WIDTH,CROWD_HEIGHT-trim};
-    }
-    return (Rectangle){frame(phase)*FISH_WIDTH+3,row(pose)*FISH_HEIGHT+2,106,156};
+    look = valid_look(look);
+    int slot = look < STREET_CROWD ? 0 : (look-STREET_CROWD)%CROWD_PER_SHEET;
+    return (Rectangle){frame(phase)*FISH_WIDTH+CROP_X,(slot*FISH_ROWS+row(pose))*FISH_HEIGHT+CROP_Y,
+                       CROP_WIDTH,CROP_HEIGHT};
 }
 
 Vector2 civilian_mouth(Rectangle box, int look, bool left, FishPose pose, float phase)
 {
-    int sheet = civilian_sheet(look);
-    float x, y;
-    if (sheet == STREET_CROWD) {
-        int i = look-STREET_CROWD;
-        Lip lip = crowd[i].lips[crowd_frame(pose,phase)];
-        x = lip.x/(float)CROWD_WIDTH;
-        y = (lip.y-crowd[i].trim)/(float)(CROWD_HEIGHT-crowd[i].trim);
-    } else {
-        Lip lip = lips[sheet][row(pose)][frame(phase)];
-        x = (lip.x-3)/106.f;
-        y = (lip.y-2)/156.f;
-    }
-    return (Vector2){box.x+(left ? 1-x : x)*box.width,box.y+y*box.height};
+    look = valid_look(look);
+    int r = row(pose), f = frame(phase);
+    Lip lip = look < STREET_CROWD ? lips[look][r][f] : crowd[look-STREET_CROWD].lips[r][f];
+    float y = (lip.y-CROP_Y)/(float)CROP_HEIGHT;
+    return (Vector2){box.x+crop_x(lip.x,left)*box.width,box.y+y*box.height};
 }
 
 void draw_civilian(const Art *art, Rectangle box, int look, bool left,

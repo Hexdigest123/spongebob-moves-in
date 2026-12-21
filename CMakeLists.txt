@@ -127,11 +127,14 @@ town_asset("packaging/bikini-bottom.png" "assets/desktop/bikini-bottom.png")
 foreach(sprite daves-house meal-faces neighbor-meals moods net-store wanted-poster fields-sign twin-light sunset-light
                patrick-rock-lift patrick-rock-sand patrick-builder jelly-trap sand-castle sand-stadium karate-headguard
                sightseeing-camera fresh-bun contest-barbell flower-pot held-bouquet held-perfume
-               rear-views civilian-house-rear civilian-fred civilian-yellow civilian-spotted civilian-salmon civilian-crowd
+               rear-views civilian-house-rear civilian-fred civilian-yellow civilian-spotted civilian-salmon
                civilian-tower-rear civilian-bend-rear civilian-terrace-rear civilian-pier-rear
                officer-sage officer-sage-portrait officer-coral officer-coral-portrait
                kelpshake kelpshake-rear kelp-shake ticki-sign ticki-shore music-grove tikis ticki-canoe ticki-paddler)
     town_asset("assets/desktop/${sprite}.png")
+endforeach()
+foreach(i RANGE 0 9)
+    town_asset("assets/desktop/civilian-crowd-${i}.png")
 endforeach()
 foreach(actor krabs spongebob dave patrick squidward sandy judy harry plankton larry puff toasterbot officer neptune pearl gene manray gary)
     town_asset("assets/desktop/rigs/${actor}.rig")

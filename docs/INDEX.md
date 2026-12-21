@@ -12,7 +12,7 @@ Review examples and feedback live on the corresponding Linear tickets.
 |---|---|---|
 | Agent entry point | `AGENTS.md` | Maintenance rules |
 | Player introduction and installation steps | `README.md`, `docs/town-scenes.jpg` · Include the strip in the Source ZIP only. | [HEX-497](https://linear.app/hexdigest/issue/HEX-497) |
-| [Fish of Bikini Bottom](fish.html) | `docs/fish.html`, `docs/fish-portraits.png`, `tools/fish_portraits.py` | HEX-578, HEX-598 · Offline gallery of 53 civilian designs, seven Story fish, three beach swimmers, extra portraits and other cast. Five sheets and two fonts load from the checkout. Rebuild stills with Pillow and the full local import. |
+| [Fish of Bikini Bottom](fish.html) | `docs/fish.html`, `docs/fish-poses.js`, `docs/fish-portraits.png`, `tools/fish_portraits.py` | HEX-578, HEX-598 · Offline gallery of 53 civilian designs, seven Story fish, three beach swimmers, extra portraits and other cast. Select a pose, open a card and use Pause or the frame slider. The gallery loads the same 14 animation sheets as the game. Rebuild the static cast portraits with Pillow and the full local import. |
 | Scope, review and decisions | [HEX-1](https://linear.app/hexdigest/issue/HEX-1) | [Project P-HEX-10](https://linear.app/hexdigest/project/spongebob-my-bikini-bottom-2a611fe033d7) |
 | Playable and planned progression | [Offline dependency tree](progression.html) · `docs/progression.html` | HEX-417 · Inline JSON `#data` holds the entries and `#art` the thumbnails. `needs` requires all parents, `any` one alternative, `planned` marks proposals and `unconfirmed` an unknown gate. Use Connections, Unlock path or Whole tree. The snapshot is independent of town saves. |
 | Local 32×32 placement template | `assets/templates/placement.aseprite`, `assets/templates/placement.png` | [HEX-33](https://linear.app/hexdigest/issue/HEX-33) · Alignment test for HEX-29. Hide `Marker`, use `Artwork` and align the `placement` slice pivot `(16,28)` to the cell center. Keep guides hidden on export. |
@@ -1370,7 +1370,7 @@ engineering writer refuses to replace Story files.
 | Full house eligibility, purchase and address book | `src/core/level.{c,h}`, `src/{game.h,story.c,editor.h,editor.c,platform/input.c,ui/level.c,ui/menus.c,ui/neighborhood.c,ui/passport.c,ui/story.c,ui/housing.c,ui/widgets.h}`, `tests/passport_test.c`, `packaging/controls.txt` | HEX-575, HEX-582 · The claimed level 35 stamp requires 17 Story residents. Occupied civilian homes are counted separately. |
 | Persistent households, rent and walking | `src/core/{housing.h,housing.c,house_walk.c,city.c,city_internal.h,city_route.c,city_save.c}`, `src/platform/loop.c`, `tests/{housing,house_walk,house_save,camera_sim}_test.c` | HEX-577, HEX-581, HEX-582 · One ID pair per address. The session owns the array; never retain an element pointer across purchases or slot changes. |
 | Civilian fish and houses on the street | `assets/desktop/civilian-{fred,yellow,spotted,salmon}.{aseprite,png}`, `src/render/{art.h,sprites.c,civilian.h,civilian.c,homes.h,homes.c,town.c,lighting.c,shadows.c,walk.c,gary.c,bubble_ride.c,encounters.c}`, `tests/{civilian_art,house_render}_test.c`, `CMakeLists.txt` | HEX-578, HEX-582 · Look IDs 0–3 use individual sheets in the listed order. Export 18 columns of untrimmed 112×160 cells, tags Idle/Walk/Eat/Sip. Use the same cell for painting and alpha picking. `civilian_art_test --render` checks both directions in a hidden window. |
-| Expanded civilian crowd | `assets/desktop/civilian-crowd.{aseprite,png}`, `tools/crowd.py`, `src/render/{crowd.inc,civilian.c,sprites.c,homes.c}`, `src/ui/{housing,wishes}.c`, `src/core/{housing.h,housing.c,city_save.c}`, `tests/{house_save,civilian_save,civilian_art,civilian_meal}_test.c` | HEX-598 · Look IDs 4–52 follow the 49 tagged Aseprite frames. Preserve order when editing the gallery and named look table. Export the poses untrimmed in seven columns, then run `tools/crowd.py` with NumPy and OpenCV as described in its header. The output has 16 frames per look in 4×4 blocks. The game retains one grayscale picking mask for the whole sheet. |
+| Expanded civilian crowd | `assets/desktop/civilian-crowd-{0..9}.{aseprite,png}`, `tools/street/{design,surf,bathers,beach,neighbors,downtown,motion,bake}.py`, `tools/street/timeline.lua`, `src/render/{art.h,crowd.inc,civilian.h,civilian.c,sprites.c,homes.c}`, `src/ui/{housing,wishes}.c`, `src/core/{housing.h,housing.c,city_save.c}`, `tests/{house_save,civilian_save,civilian_art,civilian_meal}_test.c`, `CMakeLists.txt` | HEX-598 · Preserve the order of looks 4–52 and the named look table. Each design has 72 frames: Idle, Walk, Eat and Sip. Each PNG contains five designs stacked vertically, except the last with four. Keep one grayscale picking mask per sheet. |
 | Civilian wishes, food drops and meal counts | `src/core/{civilian_wishes.c,house_walk.c,housing.h,city_save.c,day.c,day.h}`, `src/{game.h,story.c,editor.h,platform/input.c,platform/loop.c,render/homes.c,ui/housing.c,ui/wishes.c}`, `tests/{civilian_wishes,civilian_save,civilian_meal,passport,camera_sim}_test.c` | HEX-584 · Capture fish IDs and offer serials at pickup. The pointer gesture owns the snapshot. `city_deliver` commits the stock, payout and count together. Use `civilian_meal_test --render` for the hidden bite and straw contact check. |
 | Occupied land and clearing | `src/core/{day.h,day.c,finds.c}`, `src/{clearing.c,clear_brush.c,render/landscape.c,ui/finds.c}`, `tests/house_land_test.c` | HEX-580, HEX-582 · The city occupant index also covers the original portion of a civilian home. Check it before placing finds, clearing, painting roads or restoring a stroke. |
 | Road strokes, clearing jobs and cakes | `src/core/{city_clear.h,city_stroke.c,city_stroke.h,day.c,city.c}`, `src/{clear_brush.h,clear_brush.c,clearing.c,editor.c,platform/input.c}`, `src/ui/{clearing.c,menus.c}`, `tests/{city_stroke,live_land,outer_clear,clear_brush,cake}_test.c` | HEX-580, HEX-583 · Shared costs and time rules on both sides of the old map edge. Ctrl+Z restores both parts of a road stroke. |
@@ -1431,9 +1431,28 @@ blue fish (067). The salmon fish resembles 002 but wears teal trousers in
 the supplied footage. Check the actual shirt, fin and face in the shorts
 when editing. The 49 additional looks come from the player's eleven supplied
 screenshots of the list. Morty (37B) appears twice, 067 is already in the
-original set, and Steve (107/107A) has one shared reference row. The tagged
-Aseprite poses contain the cleaned character art. The game and gallery work
-offline without those screenshots.
+original set, and Steve (107/107A) has one shared reference row. The new
+artwork uses drawn silhouettes, clothing, articulated limbs, eyes and mouths.
+No screenshots are needed for drawing, building or playing.
+
+**Crowd animation export:** From the repository root, with Pillow,
+`rsvg-convert` and Aseprite 1.3, use a fresh working directory:
+
+```sh
+python tools/street/bake.py build/fish
+aseprite -b --script build/fish/timeline.lua
+```
+
+The Python pass draws the layered cells and writes contact points in
+`src/render/crowd.inc` and `docs/fish-poses.js`. The Lua pass assembles
+nine layers and 18-frame animation tags in Aseprite, then exports each
+composited PNG. The rebuild replaces the Aseprite files. To keep manual cel
+edits, run the generated script with `--script-param export=1` before
+`--script`, and adjust contact data if the feet or mouth moved. Use
+`--script-param pack=3` to export just the fourth group. Keep 112×160 cells,
+18 columns, no gutters. The renderer crops to (3,2,106,156). The ground is
+the bottom of that crop. Hold durations sum to 3 s, 600 ms, 1667 ms and
+1667 ms respectively.
 
 ### Ticki Tacka Town assets
 

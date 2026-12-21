@@ -27,7 +27,7 @@ static const char *const names[] = {
     "Odin", "Zia", "Ellery", "Celia", "Timo", "Mae", "Ezra", "Lyra"
 };
 // Append only: the row plus FRED_NAME is the saved name ID. New look IDs
-// follow the CAST order in tools/crowd.py, offset by the original four.
+// follow the ORDER in tools/street/bake.py, offset by the original four.
 static const struct { uint8_t look; const char *name; } named[] = {
     {0,"Fred"}, {4,"Morty"}, {5,"Scooter"}, {7,"Lou"}, {8,"Harold"},
     {27,"Suzy"}, {37,"Old Man Walker"}, {47,"Steve"}

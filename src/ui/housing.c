@@ -29,7 +29,7 @@ static void portrait(const Ui *ui, const CityHome *home, float x, float y, float
             width = radius*1.8f;
         }
         int period = home->look < STREET_CROWD ? 72 : 3*SIM_HZ;
-        float t = (ui->game->clock.ticks % period)/(float)period;
+        float t = ((ui->game->clock.ticks+home->appearance) % period)/(float)period;
         draw_civilian(ui->art,(Rectangle){x-width*.5f,y-height*.5f,width,height},home->look,
                       false,FISH_WAIT,t,WHITE);
     } else {
@@ -89,7 +89,8 @@ static void directory(Ui *ui)
         ui_plank(ui,(Rectangle){387,38,506,86});
         label(ui,"Civilian homes",640,79,438,45,UI_CREAM);
         label(ui,TextFormat("%zu moved in   /   %zu building",occupied,n-occupied),333,153,360,26,UI_CREAM);
-        label(ui,TextFormat("%llu meals served",(unsigned long long)city_served(g->city)),659,153,268,26,UI_CREAM);
+        unsigned long long served = (unsigned long long)city_served(g->city);
+        label(ui,TextFormat("%llu %s served",served,served == 1 ? "meal" : "meals"),659,153,268,26,UI_CREAM);
         label(ui,TextFormat("%d / %d stamps",passport_count(&g->day,STAMP_TAKEN),STAMP_COUNT),
               976,153,264,29,UI_CREAM);
         if (!n) {
