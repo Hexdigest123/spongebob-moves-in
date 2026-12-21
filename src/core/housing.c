@@ -55,17 +55,35 @@ int city_fish_look(uint32_t appearance)
 
 size_t city_home_count(const City *city) { return city ? city->home_count : 0; }
 
-int city_work_slots(const City *city, const FirstDay *day)
+// Walk the same order as the elapsed-time scheduler. Stop as soon as the
+// target has been reached or both workers have been accounted for.
+static int slots_before(const City *city, const FirstDay *day, const int *timer)
 {
     if (!day) return 0;
     int slots = TOWN_WORK_LIMIT;
-    for (int lot = 0; slots && lot < LOT_COUNT; ++lot)
+    for (int lot = 0; slots && lot < LOT_COUNT; ++lot) {
+        if (timer == &day->construction[lot]) return slots;
         slots -= day->construction[lot] > 0;
-    for (int j = 0; slots && j < CLEAR_JOB_COUNT; ++j)
+    }
+    for (int j = 0; slots && j < CLEAR_JOB_COUNT; ++j) {
+        if (timer == &day->clearing[j].ticks) return slots;
         slots -= day->clearing[j].ticks > 0;
-    for (size_t i = 0; slots && i < city_home_count(city); ++i)
+    }
+    for (size_t i = 0; slots && i < city_home_count(city); ++i) {
+        if (timer == &city->homes[i].construction) return slots;
         slots -= city->homes[i].construction > 0;
+    }
     return slots;
+}
+
+int city_work_slots(const City *city, const FirstDay *day)
+{
+    return slots_before(city,day,NULL);
+}
+
+bool city_work_queued(const City *city, const FirstDay *day, const int *timer)
+{
+    return day && timer && *timer > 0 && !slots_before(city,day,timer);
 }
 
 int city_house_kind(CityId id)

@@ -285,7 +285,8 @@ int pickup_targets(Ui *ui, Rectangle bounds[PICKUP_CAPACITY])
         int ticks = clearing ? day->clearing[slot].ticks : 0;
         if (hot && ticks > 0) {
             int left = (ticks-1)/SIM_HZ + 1;
-            const char *label = TextFormat("%d:%02d",left/60,left%60);
+            const char *label = city_work_queued(ui->game->city,day,&day->clearing[slot].ticks) ?
+                                "Wait" : TextFormat("%d:%02d",left/60,left%60);
             Font font = ui->art->title;
             ui_text(ui,font,label,p,ui_fit(font,label,20,size*1.72f),UI_CREAM);
         } else {

@@ -43,6 +43,7 @@ static const char *time_left(const Game *g, const CityHome *h)
 {
     int left = h->construction ? h->construction : h->rent;
     if (!left) return TextFormat("Collect %d coins",HOUSE_COINS);
+    if (city_work_queued(g->city,&g->day,&h->construction)) return "Waiting for a worker";
     return TextFormat("%s   %s",h->construction ? "Building" : "Rent in",ui_countdown(ui_job_eta(g,left)));
 }
 

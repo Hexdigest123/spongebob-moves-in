@@ -185,7 +185,9 @@ void story_clear_job(Game *g, int index)
     if (!job.kind || (unsigned)job.kind >= KIND_COUNT || job.ticks < 0 || city_at(g->city,job.cell)) return;
     if (job.ticks) {
         int s = 1 + (job.ticks-1)/SIM_HZ;
-        editor_message(g,TextFormat("Clearing %s   %d:%02d left",catalog[job.kind].name,s/60,s%60));
+        bool queued = city_work_queued(g->city,&g->day,&g->day.clearing[index].ticks);
+        editor_message(g,queued ? "Waiting for a free worker. Clearing will resume automatically." :
+                       TextFormat("Clearing %s   %d:%02d left",catalog[job.kind].name,s/60,s%60));
         g->cue = CUE_TAP;
         return;
     }

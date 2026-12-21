@@ -405,6 +405,10 @@ static void old_backlog(void)
         day.saved_fast = true;
         city = reload_work(city);
         CHECK(!city_work_slots(city,&day));
+        CHECK(!city_work_queued(city,&day,&day.construction[MARKET_LOT]));
+        CHECK(!city_work_queued(city,&day,&day.clearing[0].ticks));
+        CHECK(city_work_queued(city,&day,&city_home(city,0)->construction));
+        CHECK(city_work_queued(city,&day,&city_home(city,1)->construction));
         if (live) {
             city_street_step(city,1,true);
             day_advance(&day,1,true);
@@ -416,6 +420,7 @@ static void old_backlog(void)
         CHECK(day_built(&day,MARKET_LOT) && !day.clearing[0].ticks);
         CHECK(city_home(city,0)->construction == HOUSE_BUILD-12);
         CHECK(city_home(city,1)->construction == HOUSE_BUILD-8);
+        CHECK(!city_work_queued(city,&day,&city_home(city,1)->construction));
         CHECK(!city_work_slots(city,&day));
         city = reload_work(city);
         city_houses_away(city,HOUSE_BUILD-12,false);

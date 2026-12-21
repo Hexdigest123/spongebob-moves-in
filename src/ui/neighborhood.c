@@ -207,7 +207,8 @@ static void building_card(Ui *ui, int lot, Rectangle box)
         int duration = plot || light ? 0 : build_ticks(lot);
         const char *cost = placed ? "In town" : stored ? "In storage" : plot && full ? "Complete" :
                            price ? TextFormat("%d coins",price) : "Free";
-        if (left) cost = TextFormat("Building   %s",ui_countdown(left));
+        if (left) cost = city_work_queued(NULL,d,&d->construction[lot]) ? "Waiting for a worker" :
+                         TextFormat("Building   %s",ui_countdown(left));
         else if (!placed && duration) cost = TextFormat("%s   %s",cost,ui_countdown(duration));
         caption(ui,cost,text_x,y+(compact ? 49 : 62),width,26,UI_SEA);
         Footprint size = placed ? town_footprint(&ui->game->town,footprints,index) :
@@ -222,8 +223,8 @@ static void building_card(Ui *ui, int lot, Rectangle box)
     }
     const char *label = placed ? "Move" : stored ? "Place for free" :
                         full ? (light ? "Max lights" : "Max plots") : !unlocked ? "Locked" :
-                         busy ? "2 / 2 jobs busy" : can_place ? "Choose spot" :
-                         TextFormat("Need %d more coins",price-d->kitchen.coins);
+                        busy ? "2 / 2 jobs busy" : can_place ? "Choose spot" :
+                        TextFormat("Need %d more coins",price-d->kitchen.coins);
     Rectangle button = compact ? (Rectangle){box.x+icon+22,y+92,box.width-icon-32,42} :
                                  (Rectangle){box.x+12,y+146,box.width-24,52};
     if (placed && lot >= POSTER_LOT && lot <= JUKEBOX_LOT) {

@@ -1,4 +1,5 @@
 #include "core/day.h"
+#include "core/housing.h"
 #include "core/level.h"
 
 #include <limits.h>
@@ -813,6 +814,7 @@ bool day_beach_claim(FirstDay *day, int kind, Payout *paid)
 bool day_send_builder(FirstDay *day, int lot)
 {
     if (!day_skip_cost(day,lot) || !available(day,PATRICK) || !work_valid(day)) return false;
+    if (city_work_queued(NULL,day,&day->construction[lot])) return false;
     day->builder = -(lot+1);
     return true;
 }

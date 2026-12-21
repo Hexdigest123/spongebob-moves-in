@@ -2,7 +2,9 @@
 
 int work_reserve(WorkQueue *queue, int duration)
 {
-    int next = queue->free_at[1] < queue->free_at[0];
+    int next = 0;
+    for (int i = 1; i < TOWN_WORK_LIMIT; ++i)
+        if (queue->free_at[i] < queue->free_at[next]) next = i;
     int start = queue->free_at[next];
     queue->free_at[next] = duration > INT_MAX-start ? INT_MAX : start+duration;
     return start;

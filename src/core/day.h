@@ -465,6 +465,7 @@ bool day_valid(const FirstDay *day);
 bool day_built(const FirstDay *day, int lot);
 bool day_placed(const FirstDay *day, int lot);
 int build_ticks(int lot);
+// Standalone Story model without a City. Attached games use city_begin_build.
 bool day_begin_build(FirstDay *day, Town *town, Object object, int flipped);
 uint64_t day_build_step(FirstDay *day, int ticks); // bit per newly completed lot
 int day_skip_cost(const FirstDay *day, int lot);
@@ -487,6 +488,7 @@ bool day_clear(FirstDay *day, Cell cell, int part);
 bool day_has_cleared(const FirstDay *day);
 ClearOffer day_clear_offer(const FirstDay *day, Kind kind);
 int day_clearing(const FirstDay *day, Cell cell, int part); // job index or -1
+// Standalone Story model. Attached games use city_start_clearing on all parcels.
 bool day_start_clearing(FirstDay *day, Cell cell, int part, Kind kind, Payout *paid);
 bool day_collect_clearing(FirstDay *day, int index, Payout *paid);
 bool day_cake_unlocked(const FirstDay *day);

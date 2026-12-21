@@ -244,7 +244,7 @@ static Rectangle barricade(Placement p, float zoom)
 // Keep the full blueprint faintly visible and assemble the painted building
 // from its base upward. The striped sawhorse faces the player on both sides.
 static void paint_site(const Art *art, Placement p, int k, int facing, int ticks, int total,
-                       bool hovered, bool builder, float zoom)
+                       bool hovered, bool builder, bool queued, float zoom)
 {
     bool flip = facing & 1;
     Texture2D tex = facing >= 2 ? art->rear[k] : art->objects[k];
@@ -281,7 +281,7 @@ static void paint_site(const Art *art, Placement p, int k, int facing, int ticks
     DrawRectangleRounded((Rectangle){5,16,98,27},.18f,8,(Color){13,52,76,255});
     for (int x = 11; x <= 97; x+=86) DrawCircle(x,29,2.4f,trim);
     int sec = (ticks+SIM_HZ-1)/SIM_HZ;
-    const char *time = TextFormat("%d:%02d",sec/60,sec%60);
+    const char *time = queued ? "Queued" : TextFormat("%d:%02d",sec/60,sec%60);
     Font font = art->title;
     Vector2 size = MeasureTextEx(font,time,25,.5f);
     DrawTextEx(font,time,(Vector2){54-size.x/2,29-size.y/2},25,.5f,builder ? HL_VALID : WHITE);
@@ -291,7 +291,8 @@ static void paint_site(const Art *art, Placement p, int k, int facing, int ticks
 static void draw_site(const Game *g, const Art *art, Placement p, int index, int lot, float zoom)
 {
     paint_site(art,p,lot_kinds[lot],g->town.flipped[index],g->day.construction[lot],
-               build_ticks(lot),index == g->hovered,g->day.builder == lot+1,zoom);
+               build_ticks(lot),index == g->hovered,g->day.builder == lot+1,
+               city_work_queued(NULL,&g->day,&g->day.construction[lot]),zoom);
 }
 
 static bool grill_cooking(const Game *game)
@@ -1126,7 +1127,8 @@ static void draw_home_sprite(const Game *g, const Art *art, HomeSprite s, bool m
         }
     }
     if (h->construction)
-        paint_site(art,p,o.kind,facing,h->construction,HOUSE_BUILD,hovered,false,z);
+        paint_site(art,p,o.kind,facing,h->construction,HOUSE_BUILD,hovered,false,
+                   city_work_queued(g->city,&g->day,&h->construction),z);
     else draw_object(g,art,tex,o.kind,facing,p.dst,WHITE);
 }
 

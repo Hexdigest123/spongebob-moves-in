@@ -15,6 +15,8 @@ enum { CIVILIAN_MEAL_TICKS = 50, CIVILIAN_LOOKS = 53 };
 // Job records outlive their timers: a finished star waiting for pickup
 // reserves a clearing record, but frees its shared work slot immediately.
 int city_work_slots(const City *city, const FirstDay *day);
+// Pass the address of the live construction or clearing timer, not a copy.
+bool city_work_queued(const City *city, const FirstDay *day, const int *timer);
 bool city_begin_build(City *city, FirstDay *day, Town *town, Object object, int flipped);
 typedef struct {
     uint64_t offer; // Serial within a fish's own permanent ID. Zero before the first offer.
