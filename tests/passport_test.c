@@ -674,6 +674,7 @@ static void second_grill(void)
     int price = branch_skip_cost(b), jelly = d->jelly;
     press(880,521,ACT_BRANCH_FINISH);
     CHECK(!b->construction && b->opening && d->jelly == jelly-price);
+    CHECK(!branch_can_start(city,b->id,0,PATTY) && !branch_boost(city,b->id,5));
     press(873,521,ACT_BRANCH_WELCOME);
     CHECK(!b->opening && game.panel == PRODUCTION_PANEL && game.station == GRILL);
     CHECK(game.branch_selected == b->id && game.production_index == -1);

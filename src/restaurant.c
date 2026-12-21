@@ -53,7 +53,7 @@ static void place_restaurant(Game *g, const CityBranch *b)
     g->preview.kind = KRUSTY_KRAB;
     g->preview_flipped = facing;
     g->pinned = false;
-    editor_preview_at(g,(Vector2){640,360});
+    editor_preview_at(g,(Vector2){VIEW_W*.5f,VIEW_H*.5f});
 }
 
 void restaurant_confirm(Game *g)
@@ -191,7 +191,7 @@ void restaurant_panel(Ui *ui)
         } else {
             ui_text(ui,f,"Two new grill slots are ready!",(Vector2){771,316},31,UI_CREAM);
             ui_text(ui,f,"Both kitchens share recipes and stock.",(Vector2){771,363},25,UI_AQUA);
-            ui_text(ui,f,"Orders and boosts stay here.",(Vector2){771,401},25,UI_AQUA);
+            ui_text(ui,f,"Jobs and boosts stay here.",(Vector2){771,401},25,UI_AQUA);
         }
     }
     ui_bar_button(ui,UI_PLANK,(Rectangle){252,488,135,65},site ? "Wait" : "Later",(Action){ACT_CLOSE,0},true);

@@ -302,7 +302,7 @@ void recipes_panel(Ui *ui)
         else ui_image(ui, ui->art->objects[kind], (Rectangle){617, 567, 104, 76}, WHITE, true);
         const char *name = catalog[kind].name;
         if (s == GRILL && city_locations(g->city,GRILL,true) > 1)
-            name = TextFormat("%s #%d",name,branch ? branch->number : 1);
+            name = TextFormat("%s %d",name,branch ? branch->number : 1);
         label(ui, name, 844, 605, 224, 32, UI_SEA);
     }
     if (!tree) ingredients(ui, food);

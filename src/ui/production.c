@@ -317,7 +317,7 @@ void full_panel(Ui *ui)
     if (ready && fits) {
         ui_panel(ui,(Rectangle){292,205,696,310});
         if (ui->draw) {
-            const char *title = second ? TextFormat("Krusty Krab #%d: Room available!",number) : "Room available!";
+            const char *title = second ? TextFormat("Krusty Krab %d: Room available!",number) : "Room available!";
             ui_text(ui,ui->art->title,title,(Vector2){640,275},ui_fit(ui->art->title,title,44,612),UI_HONEY);
             ui_text(ui,ui->art->title,TextFormat("%s   %d / %d",recipes[food].name,have,limit),
                     (Vector2){640,342},29,UI_CREAM);
@@ -330,7 +330,7 @@ void full_panel(Ui *ui)
     if (ui->draw) {
         Font f = ui_font(&ui->art->title);
         const char *title = ready ? "Not enough room" : "Batch changed";
-        if (second) title = TextFormat("Krusty Krab #%d: %s",number,title);
+        if (second) title = TextFormat("Krusty Krab %d: %s",number,title);
         ui_text(ui,f,title,(Vector2){640,164},ui_fit(f,title,46,666),UI_HONEY);
         Rectangle card = {307,212,666,184};
         DrawRectangleRounded(card,.17f,10,UI_PARCH);
@@ -396,7 +396,7 @@ void upgrade_panel(Ui *ui)
         if (branch) ui_second_grill(ui,branch->facing,false,(Rectangle){266,54,114,88});
         else ui_image(ui, ui->art->objects[kind], (Rectangle){266, 54, 114, 88}, WHITE, true);
         int number = branch ? branch->number : 1;
-        const char *name = second ? TextFormat("%s #%d",catalog[kind].name,number) : catalog[kind].name;
+        const char *name = second ? TextFormat("%s %d",catalog[kind].name,number) : catalog[kind].name;
         ui_text(ui, f, name, (Vector2){550, 81}, ui_fit(f,name,43,325), UI_CREAM);
         ui_text(ui, f, "Upgrades & boosts", (Vector2){550, 121}, 26, UI_HONEY);
         DrawRectangleRounded((Rectangle){735, 66, 251, 70}, 1, 12, UI_SEA);
@@ -428,7 +428,7 @@ void upgrade_panel(Ui *ui)
         Rectangle quick = {264,427,752,165};
         DrawRectangleRounded(quick,.16f,10,UI_SEA);
         DrawRectangleRoundedLinesEx(quick,.16f,10,3,UI_AQUA);
-        label(ui, second ? TextFormat("Temporary boost: 2x at Krusty Krab #%d only",number)
+        label(ui, second ? TextFormat("Temporary boost: 2x at Krusty Krab %d only",number)
                          : "Temporary boost: 2x production",640,456,705,33,UI_HONEY);
         label(ui, second ? "Town speed won't shorten the boost."
                          : "Only active play counts. Town speed won't shorten the boost.",640,489,700,22,UI_CREAM);
@@ -643,7 +643,7 @@ void production_panel(Ui *ui)
         if (branch) ui_second_grill(ui,branch->facing,false,(Rectangle){116,80,108,76});
         else ui_image(ui, ui->art->objects[all_pots ? FLOWER_POT : kind], (Rectangle){116, 80, 108, 76}, WHITE, true);
         const char *name = all_pots ? "Flower Pots" : catalog[kind].name;
-        if (second) name = TextFormat("%s #%d",name,branch ? branch->number : 1);
+        if (second) name = TextFormat("%s %d",name,branch ? branch->number : 1);
         bool has_button = branch || contest || allowance;
         float size = ui_fit(f, name, has_button ? 34 : kind == SEED_SHOP ? 38 : 48, 278);
         ui_text(ui, f, name, (Vector2){236 + ui_measure(f, name, size).x / 2,

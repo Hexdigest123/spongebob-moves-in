@@ -41,7 +41,7 @@ static void milestones(const Ui *ui, CityProgress p)
     if (!ui->draw) return;
     CityMilestone next = city_milestone(p,0), later = city_milestone(p,1);
     strip(ui,166,96,false);
-    label(ui,"Next expansion",311,192,336,23,UI_AQUA);
+    label(ui,next.station == GRILL ? "Next expansion" : "Future expansion",311,192,336,23,UI_AQUA);
     label(ui,goal_name(next),311,229,345,33,UI_CREAM);
     meter(ui,661,p.homes,next.goal.homes,"Homes");
     meter(ui,990,p.meals,next.goal.meals,"Meals");
@@ -76,7 +76,10 @@ static void growth_row(Ui *ui, Station s, CityProgress p, float y)
             label(ui,TextFormat("%d building",built-open),505,y+12,158,21,UI_HONEY);
         } else label(ui,open ? TextFormat("%d open",open) : "Original needed",505,y,158,23,
                      open ? UI_KELP : UI_HONEY);
-        label(ui,TextFormat("%" PRIu64 " allowed",allowed),662,y,142,24,allowed > 1 ? UI_HONEY : UI_CREAM);
+        bool future = s != GRILL || allowed > 2;
+        label(ui,TextFormat("%" PRIu64 " allowed",allowed),662,y-(future ? 12 : 0),142,24,
+              allowed > 1 && !future ? UI_HONEY : UI_CREAM);
+        if (future) label(ui,"Preview",662,y+13,142,20,UI_AQUA);
         if (offer) {
             label(ui,TextFormat("%d coins  /  2 slots",SECOND_GRILL_PRICE),858,y-13,222,22,UI_HONEY);
             label(ui,TextFormat("3x5   /   %s",ui_countdown(ui_job_eta(g,SECOND_GRILL_BUILD))),858,y+12,222,21,UI_CREAM);
@@ -87,7 +90,7 @@ static void growth_row(Ui *ui, Station s, CityProgress p, float y)
     }
     if (offer)
         ui_bar_button(ui,UI_GREEN,(Rectangle){981,y-27,165,54},
-                      busy ? "2 jobs busy" : afford ? "Build #2" : "Need coins",
+                      busy ? "2 jobs busy" : afford ? "Build 2nd" : "Need coins",
                       (Action){ACT_BRANCH_BUILD,2},afford && !busy);
     else ui_bar_button(ui,UI_BLUE,(Rectangle){981,y-27,165,54},built > 1 ? "Locations" : built ? "Locate" : "See Build",
                        built > 1 ? (Action){ACT_CITY_TAB,CITY_SHOPS} : (Action){ACT_CITY_SHOP,s},true);
@@ -100,7 +103,7 @@ static void shop_row(Ui *ui, int item, float y)
     const CityBranch *b = item < STATION_COUNT ? NULL : city_branch(g->city,item-STATION_COUNT);
     Station s = b ? b->station : (Station)item;
     int kind = chain_kind(s), index = shop_index(g,kind);
-    bool open = b ? !b->construction : chain_open(d,s);
+    bool open = b ? !b->construction && !b->opening : chain_open(d,s);
     strip(ui,y-43,86,false);
     if (ui->draw) {
         if (b) ui_second_grill(ui,b->facing,b->opening,(Rectangle){132,y-36,92,72});
@@ -127,7 +130,8 @@ static void shop_row(Ui *ui, int item, float y)
             label(ui,TextFormat("%d %s",slots,slots == 1 ? "slot" : "slots"),906,y-15,128,24,UI_CREAM);
             label(ui,boost ? TextFormat("2x  %s",ui_countdown(boost)) : "No boost",
                   906,y+15,133,22,boost ? UI_KELP : UI_AQUA);
-        } else label(ui,b ? TextFormat("Building   /   %s left",ui_countdown(ui_job_eta(g,b->construction))) :
+        } else label(ui,b && b->opening ? "Grand Opening! Click the restaurant to start." :
+                     b ? TextFormat("Building   /   %s left",ui_countdown(ui_job_eta(g,b->construction))) :
                      index >= 0 ? "Under construction" : "Open the first shop to use this allowance.",
                      721,y,461,24,UI_CREAM);
     }
@@ -256,7 +260,7 @@ void city_panel(Ui *ui)
         milestones(ui,p);
         for (int i = 0; i < v.count; ++i) growth_row(ui,v.items[i],p,340+72*i);
     } else if (tab == CITY_SHOPS) {
-        label(ui,"Locate a shop, then click it on the map to manage its orders.",640,193,1018,26,UI_CREAM);
+        label(ui,"Locate a shop, then click it on the map to manage its jobs.",640,193,1018,26,UI_CREAM);
         for (int i = 0; i < v.count; ++i) shop_row(ui,v.items[i],258+94*i);
     } else demand(ui,&v);
     ui_bar_button(ui,UI_PLANK,(Rectangle){130,598,235,58},g->overview.dish >= 0 ? "All dishes" : "Back",

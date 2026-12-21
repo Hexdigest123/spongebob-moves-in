@@ -67,7 +67,7 @@ const CityBranch *city_suggest_branch(const City *city, int food)
     }
     for (size_t i = 0; i < city->branch_count; ++i) {
         const CityBranch *b = city_branch(city,i);
-        if (b->station != s || b->construction) continue;
+        if (b->station != s || b->construction || b->opening) continue;
         for (int j = 0; j < b->slots; ++j) {
             int score = convenience(b->jobs[j],food);
             if (score > best) {

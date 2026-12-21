@@ -91,7 +91,7 @@ static CityBranch *open_branch(const City *city, CityId id)
 {
     if (!city || !city->attached || !id) return NULL;
     const CityBranch *b = city_location(city,id);
-    if (!b || b->construction || !branch_jobs_valid(city->story,b)) return NULL;
+    if (!b || b->construction || b->opening || !branch_jobs_valid(city->story,b)) return NULL;
     return &city->branches[b-city->branches];
 }
 
