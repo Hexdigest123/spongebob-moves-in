@@ -2,6 +2,7 @@
 #define TOWN_CITY_INTERNAL_H
 
 #include "core/city.h"
+#include "core/housing.h"
 
 enum {
     CITY_CELLS = DAY_EDGE*DAY_EDGE,
@@ -31,6 +32,8 @@ struct City {
     size_t used, reserved;
     Cell *paving; // Coordinates toggled by live road strokes, never serialized.
     size_t painted, paving_capacity;
+    CityHome *homes; // In permanent ID order. Independent of the compact Story slots.
+    size_t home_count, home_capacity;
 };
 
 // Replay already paid purchases without debiting the wallet a second time.
@@ -38,6 +41,9 @@ bool city_extend(City *city, Cell parcel);
 bool city_connected(const City *city);
 // Live traversal cost: blocked 0, paved 1, sand 3.
 int city_step_cost(const City *city, Cell cell);
+void city_house_occupy(City *city, Cell at, CityId id);
+bool city_house_restore(City *city, const Town *town, CityHome home);
+bool city_houses_valid(const City *city, const Town *town);
 // Import records in increasing ID order, preserving gaps after removals.
 bool city_restore(City *city, CityRecord record);
 

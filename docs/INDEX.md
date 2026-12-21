@@ -447,12 +447,23 @@ adds one jelly per card, five for Full house, separate from the automatic
 level payout. No order is required. Stock checks leave the drink in the
 Pantry, and the stamp stays after serving or selling it.
 
-**Civilian House preview:** From level 11, Build → Houses links to Full
-house. At level 35, claim that stamp with 17 Story residents to preview
-a 2×2 house on owned sand. Turn or pin the preview and press Back, Esc or
-Enter to return. Previewing leaves the layout, coins and population alone.
-In Sandbox, Build → Homes places the house permanently and supports free
-moves, four turns and undo. Paid Story households are a separate step.
+**Civilian homes:** From level 11, Build → Houses links to Full house.
+At level 35, claim that stamp with 17 Story residents. The other stamps
+can wait. Choose Later to return to the Passport or start a house in the
+same town. Reopen the list from Build → Houses or the XP star. Previewing,
+turning or cancelling costs nothing. Confirm a 2×2 site on owned sand with
+an open step in front of the door. The first playtest uses 500 coins, 60
+production seconds to build, and 25 coins per 30 production minutes in rent.
+At 20×, that is three seconds to build and 90 seconds between payments.
+Construction and rent advance while away. Walking and door visits use live time.
+
+Each finished house has one named fish. Click the building, the fish, the
+rent bubble or the address in the directory to find home, follow the fish,
+move for free or collect one waiting payment. The resident and timers stay
+with the address on a move. Households never add to the Story cast or unlock
+named tasks. The favorite is informational until civilian service is introduced.
+Sandbox's Build → Homes card places the four-facing building without a tenant.
+Earlier builds cannot read a Sandbox layout containing the new house.
 
 | Levels | Stamp goals in order |
 |---|---|
@@ -1299,10 +1310,11 @@ slots are not offered as empty.
 ### Infinity City · Story land and engineering checks
 
 The first land purchase upgrades that slot to `BBC2`. Saving a Story
-footprint outside the original square upgrades it to `BBC3`. A slot keeps
-this format even if the player moves everything back. Keep a backup before
-switching builds: Wave 20 cannot read `BBC3`. Older unexpanded slots remain
-in the existing Story formats. No separate land executable is required.
+footprint outside the original square upgrades it to `BBC3`. A first
+civilian house requires `BBC4`, even on the original sand. Keep a backup
+before switching builds: Wave 20 cannot read `BBC3` and Wave 23 cannot
+read `BBC4`. Existing towns that use none of these features retain their
+Story formats. No separate land executable is required.
 `BBC1` is the isolated engineering format. Story rejects it and the
 engineering writer refuses to replace Story files.
 
@@ -1317,7 +1329,10 @@ engineering writer refuses to replace Story files.
 | Cross-boundary walking and camera follow | `src/render/{walk.h,walk.c,gary.c,bubble_ride.c,encounters.c}`, `src/{game.h,story.c,editor.h,editor.c,platform/input.c,platform/loop.c,ui/level.c,ui/story.c}`, `tests/{outer_walk,outer_companions,outer_story,camera_sim}_test.c`, `packaging/controls.txt` | HEX-580, HEX-581 · A long trip uses successive route segments and the current doorway. Only blocked time counts against the timeout. Camera tracking is independent of interaction focus. |
 | Sparse street search | `src/core/city_route.{c,h}`, `tests/city_route_test.c` | HEX-580 · Use a permanent building ID or an exact cell. Expanded trips use A* with a lower bound for unavoidable sand. Classic roads retain their original ordering. The caller releases the hop list with `city_route_free`. |
 | Civilian House art and Sandbox | `assets/moves-in/shared/frames/building_accents/FishHouse3_LightBlue.png`, `assets/desktop/civilian-house-rear.{svg,png}`, `src/{catalog.h,catalog.c,ui/menus.c,render/sprites.c,render/lighting.c,render/walk.c}`, `src/core/city.c`, `tests/civilian_house_test.c`, `CMakeLists.txt`, `docs/runtime-assets.tsv` | HEX-574 · Use the complete supplied accent as the front. Export the rear SVG at 490×802 with rsvg-convert. The orange door sill is at (172,365) in the 245×401 front. |
-| Full house eligibility and free Story preview | `src/core/level.{c,h}`, `src/{game.h,story.c,editor.c,ui/level.c,ui/menus.c,ui/neighborhood.c,ui/passport.c}`, `tests/passport_test.c`, `packaging/controls.txt` | HEX-575 · The claimed level 35 stamp requires 17 Story residents. The other 24 stamps and civilian population have no bearing on the preview. |
+| Full house eligibility, purchase and address book | `src/core/level.{c,h}`, `src/{game.h,story.c,editor.h,editor.c,platform/input.c,ui/level.c,ui/menus.c,ui/neighborhood.c,ui/passport.c,ui/story.c,ui/housing.c,ui/widgets.h}`, `tests/passport_test.c`, `packaging/controls.txt` | HEX-575, HEX-582 · The claimed level 35 stamp requires 17 Story residents. Occupied civilian homes are counted separately. |
+| Persistent households, rent and walking | `src/core/{housing.h,housing.c,house_walk.c,city.c,city_internal.h,city_route.c,city_save.c}`, `src/platform/loop.c`, `tests/{housing,house_walk,house_save,camera_sim}_test.c` | HEX-577, HEX-581, HEX-582 · One ID pair per address. The session owns the array; never retain an element pointer across purchases or slot changes. |
+| Civilian fish and houses on the street | `src/render/{civilian.h,civilian.c,homes.h,homes.c,town.c,lighting.c,shadows.c,walk.c,gary.c,bubble_ride.c,encounters.c}`, `tests/{civilian_art,house_render}_test.c`, `CMakeLists.txt` | HEX-578, HEX-582 · One original vector fish with seeded fins, coloring and shirt, a shared mouth point and separate walk and door poses. `civilian_art_test --render` checks rendered masks with a hidden window. |
+| Occupied land and clearing | `src/core/{day.h,day.c,finds.c}`, `src/{clearing.c,clear_brush.c,render/landscape.c,ui/finds.c}`, `tests/house_land_test.c` | HEX-580, HEX-582 · The city occupant index also covers the original portion of a civilian home. Check it before placing finds, clearing, painting roads or restoring a stroke. |
 | Road strokes, clearing jobs and cakes | `src/core/{city_clear.h,city_stroke.c,city_stroke.h,day.c,city.c}`, `src/{clear_brush.h,clear_brush.c,clearing.c,editor.c,platform/input.c}`, `src/ui/{clearing.c,menus.c}`, `tests/{city_stroke,live_land,outer_clear,clear_brush,cake}_test.c` | HEX-580, HEX-583 · Shared costs and time rules on both sides of the old map edge. Ctrl+Z restores both parts of a road stroke. |
 | Story simulation baseline | `src/render/{walk.c,encounters.c,bubble_ride.c}`, `tests/{camera_sim,bubble_ride,good_deed}_test.c` | HEX-581 · `camera_sim_test` compares 18,000 ticks across three views at both speeds in three Story towns. Use `--repro` for the two-resident bubble case or `--benchmark` for timing. The full baseline has 20 Story residents and 16 parcels. The eight-parcel case follows Dave across zero while paving changes and a batch finishes. |
 
@@ -1329,7 +1344,7 @@ placement state marks items in storage. The existing Story layout and
 jobs remain authoritative in every parcel. The engineering example accepts
 the Civilian House and the earlier Cone House placeholder as distinct kinds.
 
-All three city formats store a 44-byte little-endian header: magic, Story byte count,
+All four city formats store a 44-byte little-endian header: magic, Story byte count,
 64-bit terrain seed, generation version, next 64-bit ID and two 64-bit
 counts. `BBC3` retains the signed 32-bit Story coordinates and inserts 16 bytes
 after the embedded image: a 64-bit lot mask and 32-bit extra plot mask for
@@ -1345,6 +1360,13 @@ validated footprints. Derived Story IDs below 4096 refer to their source
 slots; a new record takes the next ID, even after deleting the last one.
 Each civilian refers to a home and each order to a kitchen and local slot.
 Loading builds a replacement city before releasing the live one.
+
+`BBC4` stores the same placement masks (zero when no exterior land exists),
+then an unsigned 64-bit household count before the clearing mask. Each 84-byte
+home after the dynamic records stores the address and fish IDs, position,
+facing, construction, rent, appearance, random state, name, favorite, walk
+phase, both ends of a stride, elapsed ticks, rest and facing direction.
+Verify every occupant and reference before replacing the current save.
 
 ### Ticki Tacka Town assets
 

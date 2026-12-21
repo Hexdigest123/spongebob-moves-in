@@ -30,6 +30,8 @@ static void catch_up(Game *game, int64_t now) {
     return;
   LevelProgress progress = level_progress(&game->day);
   int stage = story_stage(&game->day);
+  if (game->day.saved_at > 0 && now > game->day.saved_at)
+    city_houses_away(game->city,now-game->day.saved_at,game->day.saved_fast);
   uint64_t completed = day_elapsed(&game->day, now);
   story_build_feedback(game, completed, progress, stage);
   game->dirty = true;
@@ -407,6 +409,8 @@ int run_game(void) {
         game.focus_left -= (float)ticks / SIM_HZ;
       if (game.find_left > 0)
         game.find_left -= (float)ticks / SIM_HZ;
+      if (game.house_highlight > 0)
+        game.house_highlight -= (float)ticks / SIM_HZ;
     }
     if (game.mode == STORY && ticks) {
       game.level_ticks =
@@ -487,6 +491,10 @@ int run_game(void) {
         editor_message(&game, "Heading home! Your meal is back in the tray.");
       }
       companion_step(&game, ticks);
+      if (city_home_count(game.city)) {
+        ready |= city_houses_step(game.city,ticks,game.fast);
+        timer_changed = true;
+      }
       story_build_step(&game, production);
       game.party_ticks = party_active(&game) ? game.party_ticks + ticks : 0;
       if (game.day.work[SANDY].phase != WORK_SPAR)
@@ -550,7 +558,7 @@ int run_game(void) {
         timer_changed = true;
     }
     was_focused = focused;
-    if (game.following) story_follow_camera(&game);
+    if (game.following || game.house_follow) story_follow_camera(&game);
 
     // Save transactions immediately and checkpoint ticking jobs periodically.
     if (timer_changed &&

@@ -7,7 +7,7 @@ static const Cell dirs[] = {{1,0},{0,1},{-1,0},{0,-1}};
 
 static bool clear(const Game *g, Cell c)
 {
-    bool open = g->city && g->day.signed_layout ?
+    bool open = street_layout(g) ?
         city_owned(g->city,c) && !city_at(g->city,c) && !city_obstacle(g->city,c) :
         day_owned(&g->day,c) && town_at(&g->town,footprints,c) < 0;
     return open && day_clearing(&g->day,c,0) < 0 && day_clearing(&g->day,c,1) < 0;
@@ -95,7 +95,7 @@ static bool visit(const GaryState *s, Cell c, bool seen[][TOWN_SIZE])
 static bool route(Game *g, Cell entry)
 {
     GaryState *s = &g->gary;
-    if (s->returning && g->city && g->day.signed_layout) {
+    if (s->returning && street_layout(g)) {
         CityRoute path = city_route_cell(g->city,s->target,entry);
         bool found = path.status == CITY_ROUTE_ENTRANCE && path.count && clear(g,path.hops[0]);
         if (found) s->target = path.hops[0];

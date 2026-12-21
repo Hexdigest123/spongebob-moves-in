@@ -267,6 +267,9 @@ int day_find_at(const FirstDay *day, Cell cell); // -1 for no pickup
 bool finds_valid(const FirstDay *day);
 bool finds_room(const FirstDay *day, const Town *town);
 unsigned day_finds_step(FirstDay *day, const Town *town, int active_ticks); // bit per arrival
+struct City;
+bool city_finds_room(const struct City *city, const FirstDay *day, const Town *town);
+unsigned city_finds_step(const struct City *city, FirstDay *day, const Town *town, int active_ticks);
 bool day_find_claim(FirstDay *day, int kind, GroundFind *paid);
 
 MarketOffer day_market_offer(const FirstDay *day, int index); // food -1 if unavailable

@@ -310,8 +310,8 @@ void level_panel(Ui *ui)
         ui_bar_button(ui,UI_GREEN,(Rectangle){887,46,242,65},"Fry Cook Museum",(Action){ACT_MUSEUM,NEPTUNE},true);
     else if (town_level(d->kitchen.xp).number >= PASSPORT_FIRST)
         ui_bar_button(ui,UI_BLUE,(Rectangle){887,46,242,65},
-                      day_housing_status(d) == HOUSING_READY ? "House preview" : "Full house",
-                      (Action){ACT_HOUSE_PREVIEW,0},true);
+                      day_housing_status(d) == HOUSING_READY ? "Civilian homes" : "Full house",
+                      (Action){ACT_HOUSES,0},true);
     bool show_store = !day_built(d,NET_LOT) && day_unlocked(d,NET_LOT);
     float x = show_store ? 135 : 265;
     ui_bar_button(ui,UI_BLUE,(Rectangle){x,572,230,62},"Journal",(Action){ACT_GUIDE,0},true);

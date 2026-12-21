@@ -5,7 +5,12 @@
 #include <limits.h>
 #include <stdlib.h>
 
-typedef struct { int left, top, right, bottom, facing; } Bounds;
+typedef struct { int left, top, right, bottom, facing; bool front; } Bounds;
+
+static bool live_streets(const City *city)
+{
+    return city->attached && (city->story->outer_parcels || city->home_count);
+}
 
 static bool destination(const City *city, CityId id, Bounds *out)
 {
@@ -14,8 +19,11 @@ static bool destination(const City *city, CityId id, Bounds *out)
         r.building.placement != CITY_PLACED) return false;
     Object o = r.building.object;
     if (city_at(city,(Cell){o.x,o.y}) != id) return false;
+    // A live Story doorway opens on the two visible edges. The Lagoon
+    // board and Plankton's parade only need a place to stand beside the lot.
+    bool front = live_streets(city) && id < CITY_DYNAMIC && o.kind != GOO_SIGN && o.kind != CHUM_BUCKET;
+    Bounds b = {o.x,o.y,o.x,o.y,r.building.facing,front};
     // Occupied rectangles include the school's actual compact or expanded campus.
-    Bounds b = {o.x,o.y,o.x,o.y,r.building.facing};
     while (b.right < INT_MAX && city_at(city,(Cell){b.right+1,o.y}) == id) ++b.right;
     while (b.bottom < INT_MAX && city_at(city,(Cell){o.x,b.bottom+1}) == id) ++b.bottom;
     *out = b;
@@ -38,7 +46,7 @@ static bool entrance_side(Cell c, Bounds b)
 {
     if (b.facing == 2) return c.x < b.left;
     if (b.facing == 3) return c.y < b.top;
-    return true;
+    return !b.front || c.x > b.right || c.y > b.bottom;
 }
 
 static bool closer(Cell a, Cell b, Bounds edge, bool cheaper)
@@ -278,7 +286,7 @@ CityRoute city_route_cell(const City *city, Cell start, Cell goal)
 {
     if (!city || !city_step_cost(city,start) || !city_step_cost(city,goal))
         return (CityRoute){.status=CITY_ROUTE_INVALID};
-    return plan(city,start,(Bounds){goal.x,goal.y,goal.x,goal.y,0},EXACT);
+    return plan(city,start,(Bounds){goal.x,goal.y,goal.x,goal.y,0,false},EXACT);
 }
 
 CityRoute city_route(const City *city, Cell start, CityId building)
@@ -289,7 +297,7 @@ CityRoute city_route(const City *city, Cell start, CityId building)
     if (adjacent(start,house) && entrance_side(start,house))
         return (CityRoute){.status=CITY_ROUTE_ENTRANCE};
     // Even two original addresses may need a detour through outer land.
-    bool expanded = (city->attached && city->story->outer_parcels) ||
+    bool expanded = live_streets(city) ||
                     building >= CITY_DYNAMIC || !town_inside(start) ||
                     !town_inside((Cell){house.left,house.top}) ||
                     !town_inside((Cell){house.right,house.bottom});

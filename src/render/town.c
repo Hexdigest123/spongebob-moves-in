@@ -1,6 +1,7 @@
 /* Town object rendering and picking (HEX-29).
  * Called after the terrain renderer, inside the gameplay view transform. */
 #include "game.h"
+#include "render/homes.h"
 #include "render/scenery.h"
 #include "render/lighting.h"
 #include "render/shadows.h"
@@ -242,17 +243,16 @@ static Rectangle barricade(Placement p, float zoom)
 
 // Keep the full blueprint faintly visible and assemble the painted building
 // from its base upward. The striped sawhorse faces the player on both sides.
-static void draw_site(const Game *g, const Art *art, Placement p, int index, int lot, float zoom)
+static void paint_site(const Art *art, Placement p, int k, int facing, int ticks, int total,
+                       bool hovered, bool builder, float zoom)
 {
-    int k = lot_kinds[lot];
-    int facing = g->town.flipped[index];
     bool flip = facing & 1;
     Texture2D tex = facing >= 2 ? art->rear[k] : art->objects[k];
     if (facing == 1 && art->reverse[k].id) {
         tex = art->reverse[k];
         flip = false;
     }
-    float remaining = g->day.construction[lot]/(float)build_ticks(lot);
+    float remaining = ticks/(float)total;
     draw_facing(tex,flip,p.dst,(Color){152,232,255,86});
     Rectangle built = p.dst;
     built.y += remaining*built.height;
@@ -263,7 +263,7 @@ static void draw_site(const Game *g, const Art *art, Placement p, int index, int
     Rectangle sign = barricade(p,zoom);
     float s = sign.width/108;
     Color ink = {47,34,41,255}, wood = {179,102,47,255}, paint = {255,135,31,255};
-    Color trim = index == g->hovered ? HL_AQUA : (Color){255,220,128,255};
+    Color trim = hovered ? HL_AQUA : (Color){255,220,128,255};
     rlPushMatrix();
     rlTranslatef(sign.x,sign.y,0);
     rlScalef(s,s,1);
@@ -280,13 +280,18 @@ static void draw_site(const Game *g, const Art *art, Placement p, int index, int
         DrawLineEx((Vector2){11+19*i,13},(Vector2){19+19*i,7},6,WHITE);
     DrawRectangleRounded((Rectangle){5,16,98,27},.18f,8,(Color){13,52,76,255});
     for (int x = 11; x <= 97; x+=86) DrawCircle(x,29,2.4f,trim);
-    int sec = (g->day.construction[lot]+SIM_HZ-1)/SIM_HZ;
+    int sec = (ticks+SIM_HZ-1)/SIM_HZ;
     const char *time = TextFormat("%d:%02d",sec/60,sec%60);
     Font font = art->title;
     Vector2 size = MeasureTextEx(font,time,25,.5f);
-    DrawTextEx(font,time,(Vector2){54-size.x/2,29-size.y/2},25,.5f,
-               g->day.builder == lot+1 ? HL_VALID : WHITE);
+    DrawTextEx(font,time,(Vector2){54-size.x/2,29-size.y/2},25,.5f,builder ? HL_VALID : WHITE);
     rlPopMatrix();
+}
+
+static void draw_site(const Game *g, const Art *art, Placement p, int index, int lot, float zoom)
+{
+    paint_site(art,p,lot_kinds[lot],g->town.flipped[index],g->day.construction[lot],
+               build_ticks(lot),index == g->hovered,g->day.builder == lot+1,zoom);
 }
 
 static bool grill_cooking(const Game *game)
@@ -454,7 +459,8 @@ static void draw_road_hover(const Game *game)
     const Cell c = game->hover_cell;
     if (!game->over_world || (!town_inside(c) && !game->city)) return;
     const bool blocked = !town_land(game,c) || town_at(&game->town,footprints,c) >= 0 ||
-        (!town_inside(c) && (city_obstacle(game->city,c) || city_at(game->city,c))) ||
+        (!town_inside(c) && city_obstacle(game->city,c)) ||
+        (game->mode == STORY && game->city && city_at(game->city,c)) ||
         (game->mode == STORY && (day_clearing(&game->day,c,0) >= 0 || day_clearing(&game->day,c,1) >= 0));
     const Color tint = blocked ? HL_INVALID : game->erasing ? (Color){ 255, 168, 120, 255 } : HL_AQUA;
     Vector2 q[4];
@@ -1089,6 +1095,51 @@ static void mask_performers(const Game *g, const Art *art, float base)
     art->cast->masking = false;
 }
 
+static Placement home_placement(const Game *g, HomeSprite s)
+{
+    Vector2 ground = {s.box.x+s.box.width*.5f,depth_screen(g->camera,s.depth)};
+    return (Placement){s.box,ground};
+}
+
+// The depth-only replay uses the same pose, billboard and sawhorse. Never
+// change the shader while replaying the silhouettes for a light cutout.
+static void draw_home_sprite(const Game *g, const Art *art, HomeSprite s, bool mask)
+{
+    Placement p = home_placement(g,s);
+    if (s.fish) {
+        if (!mask) draw_shadow(p.ground,s.box.width,.43f,s.opacity);
+        civilian_pose(g,s,mask);
+        return;
+    }
+    const CityHome *h = s.home;
+    int facing = h->facing;
+    float z = zoom_scale(g->camera.zoom);
+    Texture2D tex = lot_texture(g,art,home_object(h),facing);
+    bool selected = s.foreground || (g->panel == HOUSE_PANEL && g->house_selected == h->id);
+    bool hovered = g->house_hover == h->id && !g->fish_hover;
+    if (selected || hovered) {
+        if (mask) outline_layers(tex,p.dst,WHITE,z,facing & 1);
+        else {
+            float pulse = s.foreground ? 1.5f+.4f*sinf(g->house_highlight*2*PI) : 1;
+            draw_outline(tex,p.dst,selected ? HL_GOLD : HL_AQUA,z*pulse,facing & 1);
+        }
+    }
+    if (h->construction)
+        paint_site(art,p,CIVILIAN_HOME,facing,h->construction,HOUSE_BUILD,hovered,false,z);
+    else draw_object(g,art,tex,CIVILIAN_HOME,facing,p.dst,WHITE);
+}
+
+void draw_home_blockers(const Game *g, const Art *art, HomeView view, Rectangle area, int index)
+{
+    int64_t depth = index < 0 ? INT64_MIN : object_depth(&g->town,index);
+    for (size_t i = view.count; i > 0; --i) {
+        HomeSprite s = view.items[i-1];
+        if (index == MASK_FOREGROUND && (!s.foreground || !s.fish)) break;
+        if (before_lot(s,depth)) break;
+        if (CheckCollisionRecs(s.box,area)) draw_home_sprite(g,art,s,true);
+    }
+}
+
 // Depth-only pass. Reuse the current poses, cropped plants, signs and
 // swimming silhouettes rather than punching rectangular holes in the lawn.
 void draw_light_blockers(const Game *g, const Art *art, Rectangle box, int index)
@@ -1188,7 +1239,7 @@ void draw_town(const Game *game, const Art *art)
         }
     }
     if (game->tool == ROADS) draw_road_hover(game);
-    if (game->tool == BROWSE && game->grid && game->over_world && game->hovered < 0 &&
+    if (game->tool == BROWSE && game->grid && game->over_world && game->hovered < 0 && !game->house_hover &&
         town_land(game, game->hover_cell)) {
         Vector2 q[4];
         diamond(game->camera, game->hover_cell.x, game->hover_cell.y, 1, 1, q);
@@ -1196,9 +1247,9 @@ void draw_town(const Game *game, const Art *art)
     }
 
     const int n = depth_order(town, order);
+    HomeView homes = scene_homes(game,art);
     Shadows shadows;
-    plan_shadows(&shadows,game,art);
-    draw_shadows(&shadows,art);
+    draw_scene_shadows(&shadows,game,art,homes);
 
     // Keep an origin ghost for long moves. Hiding it under a nearby preview
     // prevents the previous sign, doorway or chimney showing through a turn.
@@ -1213,6 +1264,11 @@ void draw_town(const Game *game, const Art *art)
     }
 
     // Shadows first so neighbours never darken a sprite drawn earlier.
+    for (size_t i = 0; i < homes.count; ++i) {
+        HomeSprite s = homes.items[i];
+        if (s.fish || !on_screen(s.box,64)) continue;
+        draw_shadow(home_placement(game,s).ground,s.box.width,catalog[CIVILIAN_HOME].shadow,1);
+    }
     for (int i = 0; i < n; i++) {
         const int index = order[i].index;
         if (index == hidden) continue;
@@ -1232,23 +1288,32 @@ void draw_town(const Game *game, const Art *art)
     bool drawn[RESIDENT_COUNT+1] = {false};
     Vector2 sign;
     bool sign_pending = quiet_sign_base(game,&sign);
-    for (int i = 0; i < n; i++) {
-        const int index = order[i].index;
-        if (index == hidden) continue;
-        const Object o = town->objects[index];
-        int flipped = town->flipped[index];
-        const Texture2D tex = lot_texture(game,art,o,flipped);
-        if (!texture_ok(tex)) continue;
-        const Placement p = place_object(game,art,o,flipped);
+    // Merge the two ordered streams without reserving any Town slots.
+    size_t next = 0;
+    for (int i = 0; i < n || next < homes.count;) {
+        bool home = next < homes.count && (i == n || before_lot(homes.items[next],order[i].depth));
+        if (home && homes.items[next].foreground) break;
         // Interleave with the footprint center even when the sprite sits
         // off-center inside a school course or rises off the sand.
-        float base = depth_screen(game->camera,order[i].depth);
+        float base = depth_screen(game->camera,home ? homes.items[next].depth : order[i].depth);
         if (sign_pending && sign.y <= base) {
             residents(game,art,sign.y,drawn);
             draw_quiet_sign(game,art,&shadows,sign);
             sign_pending = false;
         }
         residents(game, art, base, drawn);
+        if (home) {
+            HomeSprite s = homes.items[next++];
+            if (on_screen(s.box,24)) draw_home_sprite(game,art,s,false);
+            continue;
+        }
+        const int index = order[i++].index;
+        if (index == hidden) continue;
+        const Object o = town->objects[index];
+        int flipped = town->flipped[index];
+        const Texture2D tex = lot_texture(game,art,o,flipped);
+        if (!texture_ok(tex)) continue;
+        const Placement p = place_object(game,art,o,flipped);
         bool lesson = driving(game,o.kind) ||
                       (o.kind == MUSEUM && game->mode == STORY &&
                        game->day.school.kind == FIELD_TRIP && game->day.school.travel > 0);
@@ -1317,12 +1382,25 @@ void draw_town(const Game *game, const Art *art)
     residents(game, art, INFINITY, drawn);
     if (game->day.work[SANDY].phase == WORK_SPAR) draw_sparring(game,art);
     draw_encounter_props(game,art);
+    // Follow and Find keep one target above even a dense block of towers.
+    for (; next < homes.count; ++next)
+        if (on_screen(homes.items[next].box,24)) draw_home_sprite(game,art,homes.items[next],false);
     if (game->mode == STORY && game->tool == PLACE && game->preview.kind == BOATING_SCHOOL &&
         (game->pinned || game->over_world))
         draw_course(game,game->preview,campus_size(game,game->preview,game->preview_flipped),
                     game->preview_flipped,true);
-    draw_lighting(game,art);
+    draw_scene_lighting(game,art,homes);
     draw_encounters(game,art);
+    draw_rents(game,art,homes);
+    free_home_view(homes);
+    if (game->tool == RELOCATE && game->house_hover) {
+        const CityHome *h = city_address(game->city,game->house_hover);
+        if (h) {
+            Vector2 q[4];
+            diamond(game->camera,h->at.x,h->at.y,2,2,q);
+            draw_diamond(q,fade(HL_AQUA,.22f),HL_AQUA,3);
+        }
+    }
     if (game->tool == RELOCATE && game->hovered >= 0) {
         Object o = town->objects[game->hovered];
         Footprint f = town_footprint(town,footprints,game->hovered);
@@ -1349,8 +1427,19 @@ static bool mask_hit(const Image *mask, Rectangle dst, Vector2 point, bool flipp
     return a >= 48;
 }
 
-int pick_object(const Game *game, const Art *art, Vector2 point)
+bool home_sprite_hit(const Game *g, const Art *art, HomeSprite s, Vector2 point)
 {
+    if (s.fish) return civilian_hit(g,s,point);
+    const CityHome *h = s.home;
+    if (h->construction &&
+        CheckCollisionPointRec(point,barricade(home_placement(g,s),zoom_scale(g->camera.zoom)))) return true;
+    return CheckCollisionPointRec(point,s.box) &&
+           mask_hit(object_mask(g,art,home_object(h),h->facing),s.box,point,h->facing & 1);
+}
+
+static int pick_lot(const Game *game, const Art *art, Vector2 point, int64_t *depth)
+{
+    *depth = INT64_MIN; // The school course is on the ground behind every sprite.
     // The out-of-window pointer sentinel is in screen space. Its namesake
     // in world space is a normal tile, including when a shop spans (0,0).
     if (!isfinite(point.x) || !isfinite(point.y) || (point.x == -1 && point.y == -1)) return -1;
@@ -1362,14 +1451,70 @@ int pick_object(const Game *game, const Art *art, Vector2 point)
         if (!interactive(o.kind)) continue;
         int flipped = game->town.flipped[index];
         const Placement p = place_object(game,art,o,flipped);
-        if (construction_site(game,o.kind) >= 0 &&
-            CheckCollisionPointRec(point,barricade(p,zoom_scale(game->camera.zoom)))) return index;
-        if (!CheckCollisionPointRec(point, p.dst)) continue;
-        if (mask_hit(object_mask(game,art,o,flipped),p.dst,point,flipped & 1)) return index;
+        bool sign = construction_site(game,o.kind) >= 0 &&
+                    CheckCollisionPointRec(point,barricade(p,zoom_scale(game->camera.zoom)));
+        if (sign || (CheckCollisionPointRec(point,p.dst) &&
+                     mask_hit(object_mask(game,art,o,flipped),p.dst,point,flipped & 1))) {
+            *depth = order[i].depth;
+            return index;
+        }
     }
     if (game->mode == STORY && day_placed(&game->day,SCHOOL_LOT)) {
         int i = town_at(&game->town,footprints,screen_cell(game->camera,point));
         if (i >= 0 && game->town.objects[i].kind == BOATING_SCHOOL) return i;
     }
     return -1;
+}
+
+static bool walker_in_front(const Game *g, Vector2 point, float base)
+{
+    if (g->gary.visible) {
+        Rectangle b = gary_box(g);
+        if ((g->gary.transfer || b.y+b.height > base) && CheckCollisionPointRec(point,b)) return true;
+    }
+    for (int i = 0; i < RESIDENT_COUNT; ++i) {
+        if (!resident_available(g,i)) continue;
+        Rectangle b = resident_box(g,i);
+        if (CheckCollisionPointRec(point,b) && (resident_foreground(g,i) || b.y+b.height > base)) return true;
+    }
+    return false;
+}
+
+static CityId pick_address(const Game *g, const Art *art, Vector2 point, int64_t lot, bool *fish)
+{
+    // Include the sign overhang at minimum zoom and the bubble above the roof.
+    Rectangle area = {point.x-68,point.y-68,136,140};
+    HomeView near = visible_homes(g,art,area);
+    HomeSprite hit = {0};
+    for (size_t i = near.count; i > 0; --i) {
+        HomeSprite s = near.items[i-1];
+        if (rent_hit(g,near,s,point) || (s.foreground && home_sprite_hit(g,art,s,point))) {
+            hit = s;
+            break;
+        }
+        if (hit.home || before_lot(s,lot) || !home_sprite_hit(g,art,s,point)) continue;
+        if (!walker_in_front(g,point,depth_screen(g->camera,s.depth))) hit = s;
+    }
+    free_home_view(near);
+    if (fish) *fish = hit.fish;
+    return hit.home ? hit.home->id : 0;
+}
+
+CityId pick_house(const Game *g, const Art *art, Vector2 point, bool *fish)
+{
+    if (fish) *fish = false;
+    if (g->mode != STORY || !city_home_count(g->city) || !isfinite(point.x) || !isfinite(point.y) ||
+        (point.x == -1 && point.y == -1)) return 0;
+    int64_t depth;
+    pick_lot(g,art,point,&depth);
+    return pick_address(g,art,point,depth,fish);
+}
+
+int pick_object(const Game *g, const Art *art, Vector2 point)
+{
+    int64_t depth;
+    int i = pick_lot(g,art,point,&depth);
+    if (i >= 0 && g->mode == STORY && city_home_count(g->city) &&
+        pick_address(g,art,point,depth,NULL)) return -1;
+    return i;
 }

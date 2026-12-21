@@ -52,6 +52,7 @@ static void commit(Game *game, const Town *next)
 
 static bool pave(Game *g, Town *town, Cell cell, bool enabled)
 {
+    if (g->mode == STORY && city_at(g->city,cell)) return false;
     if (g->mode == STORY && g->city && !town_inside(cell))
         return city_paint_road(g->city,cell,enabled);
     return g->mode == STORY ? day_road(&g->day,town,cell,enabled) :
@@ -216,6 +217,11 @@ static void back(Game *game)
     if (game->panel == BRUSH_PANEL) {
         game->panel = NO_PANEL;
         brush_begin(game);
+    } else if (game->panel == HOUSE_PANEL || game->panel == HOUSES_PANEL) {
+        game->panel = game->panel == HOUSE_PANEL && game->house_from_list ? HOUSES_PANEL :
+                      game->panel == HOUSE_PANEL ? NO_PANEL : game->house_return;
+        game->house_selected = 0;
+        game->message_time = 0;
     } else if (game->panel == LAND_PANEL && game->city && game->land_selected) {
         game->land_selected = false;
         game->message_time = 0;
@@ -280,8 +286,8 @@ static void back(Game *game)
         bool restore = game->restore_lot != 0;
         enter_tool(game, BROWSE);
         if (game->mode == STORY && game->preview.kind == CIVILIAN_HOME) {
-            game->panel = game->house_return;
-            game->house_return = NO_PANEL;
+            game->panel = game->house_moving ? HOUSE_PANEL : HOUSES_PANEL;
+            game->house_moving = 0;
             game->message_time = 0;
         }
         if (restore) {
@@ -434,10 +440,11 @@ static void save_error_action(Game *g, Action action)
 
 void editor_action(Game *game, Action action)
 {
-    if (game->following && action.type != ACT_BLOCK && action.type != ACT_NONE &&
+    if ((game->following || game->house_follow) && action.type != ACT_BLOCK && action.type != ACT_NONE &&
         action.type != ACT_SPEED && action.type != ACT_MUTE && action.type != ACT_FULLSCREEN &&
         action.type != ACT_GRID && action.type != ACT_ZOOM) {
         game->following = 0;
+        game->house_follow = 0;
         if (action.type == ACT_CLOSE && game->panel == NO_PANEL && game->tool == BROWSE) return;
     }
     if (action.type == ACT_FULLSCREEN) {
@@ -648,6 +655,7 @@ void editor_action(Game *game, Action action)
             Town town = game->town;
             int last = game->history_count-1;
             if (day_roads_restore(&next,&town,game->road_history[last]) &&
+                (!game->city || city_validate_layout(game->city,&town)) &&
                 (!game->city || city_undo_roads(game->city,game->road_marks[last]))) {
                 game->town = town;
                 game->day = next;

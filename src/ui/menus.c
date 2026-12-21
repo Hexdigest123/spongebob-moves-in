@@ -219,12 +219,14 @@ static void place_bar(Ui *ui)
     bool turn = catalog_rotatable(g->preview.kind);
     bool flip = catalog_flippable(g->preview.kind);
     if (g->mode == STORY && g->preview.kind == CIVILIAN_HOME) {
-        banner(ui,"Civilian House Preview",ok ? "Try a spot for free. No house will be built." : line,
-               ok ? UI_KELP : UI_CORAL);
-        float y = 636-view_bounds().y;
-        ui_turn_buttons(ui,y,g->preview_flipped);
-        ui_bar_button(ui,UI_PLANK,(Rectangle){922,y-33,164,66},"Back",ACT(ACT_CLOSE,0),true);
-        return;
+        if (g->house_moving) {
+            snprintf(title,sizeof title,"Move Civilian House");
+            if (ok) line = "Free move  /  The resident keeps this house";
+        } else if (ok) {
+            line = TextFormat("%d coins  /  %s  /  %s",HOUSE_PRICE,ui_countdown(ui_job_eta(g,HOUSE_BUILD)),
+                              g->pinned ? "Confirm to build" : "Click to pin");
+        }
+        if (result == PLACE_OCCUPIED) line = "Clear the lot and leave an open doorstep";
     }
     if (flip && !g->pinned && g->moving >= 0 && ok)
         line = turn ? "Turn in place or click a new spot" : "Flip in place or click a new spot";
@@ -801,6 +803,7 @@ Action menus(const Game *game, const Art *art, bool draw)
             else build_panel(&ui);
             break;
         case LIST_PANEL: neighborhood_panel(&ui); break;
+        case HOUSE_PANEL: case HOUSES_PANEL: housing_panel(&ui); break;
         case LAND_PANEL: land_panel(&ui); break;
         case CLEAR_PANEL: clearing_panel(&ui); break;
         case BRUSH_PANEL: brush_panel(&ui); break;
@@ -845,7 +848,8 @@ Action menus(const Game *game, const Art *art, bool draw)
                                game->panel == TASK_PANEL || game->panel == POLICE_PANEL ||
                                game->panel == MUSEUM_PANEL || game->panel == COOKOFF_PANEL ||
                                game->panel == ALLOWANCE_PANEL || game->panel == CINEMA_PANEL || game->panel == JAIL_PANEL ||
-                               game->panel == DAILY_PANEL || game->panel == PASSPORT_PANEL))
+                               game->panel == DAILY_PANEL || game->panel == PASSPORT_PANEL ||
+                               game->panel == HOUSE_PANEL || game->panel == HOUSES_PANEL))
         pickup_effects(&ui);
     if (game->drag_food >= 0 && game->panel == NO_PANEL) meal_overlay(&ui);
     return ui.act;

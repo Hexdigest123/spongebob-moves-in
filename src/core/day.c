@@ -1871,6 +1871,7 @@ bool city_start_clearing(City *city, FirstDay *day, Cell cell, int part, Kind ki
 {
     if (!day || !day_expansions(day) || day_clearing(day,cell,part) >= 0) return false;
     if (town_inside(cell)) {
+        if (city_at(city,cell)) return false;
         if (clear_bit(day, cell, part) < 0 || paved_at(day, cell) || day_tree_at(day,cell) >= 0 ||
             day_find_at(day,cell) >= 0 || day_cleared(day, cell, part)) return false;
         if (signed_layout(day) || day_placed(day,SCHOOL_LOT)) {
@@ -1949,7 +1950,7 @@ int day_cake_parts(const FirstDay *day, const Town *town, Cell cell)
 
 int city_cake_parts(const City *city, const FirstDay *day, const Town *town, Cell cell)
 {
-    if (town_inside(cell)) return day_cake_parts(day,town,cell);
+    if (town_inside(cell)) return city_at(city,cell) ? 0 : day_cake_parts(day,town,cell);
     return day && town && outer_root(city,day,cell) >= 0 && day_clearing(day,cell,0) < 0;
 }
 

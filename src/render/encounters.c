@@ -192,7 +192,7 @@ static bool nets_nearby(const Game *g, bool *at_home)
 
 static bool paved(const Game *g, Cell c)
 {
-    bool open = g->city && g->day.signed_layout ?
+    bool open = street_layout(g) ?
         city_paved(g->city,c) && !city_at(g->city,c) && !city_obstacle(g->city,c) :
         town_inside(c) && g->town.paths[c.y][c.x] && day_owned(&g->day,c) &&
         town_at(&g->town,footprints,c) < 0;

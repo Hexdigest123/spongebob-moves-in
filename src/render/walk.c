@@ -236,7 +236,7 @@ static const Cell dirs[] = {{1,0},{0,1},{-1,0},{0,-1}};
 
 static bool expanded(const Game *g)
 {
-    return g->city && g->day.signed_layout;
+    return street_layout(g);
 }
 
 static bool clearing(const FirstDay *day, Cell c)
@@ -582,19 +582,23 @@ static bool plan_route(const Game *g, int who, const Destination *station, Walke
     bool lagoon = station && station->house.kind == GOO_SIGN;
     bool retreat = station && station->house.kind == MOAI;
     bool door_edge = retreat || (station && station->house.kind == JAIL);
+    // A local traffic detour must honor the same visible edges as the city route.
     bool front = station && !(station->facing & 2) &&
-                 (station->house.kind == CINEMA || station->house.kind == ROCKET ||
+                 ((expanded(g) && station->house.kind != CHUM_BUCKET) ||
+                  station->house.kind == CINEMA || station->house.kind == ROCKET ||
                   station->house.kind == KRUSTY_KRAB);
     bool patrol = !station && patrolling(g,who);
     bool touring = station || patrol || roaming(g,who);
     bool explore = !touring && can_explore(g,who);
     bool across = explore && roll(w,3) == 0;
     Cell aim = {0}, buddy = {0};
+    Vector2 sill = {0};
     if (lagoon) {
         aim = (Cell){station->house.x,station->house.y};
     } else if (station) {
-        Vector2 step = door(*station);
-        aim = (Cell){(int)roundf(step.x),(int)roundf(step.y)};
+        sill = door(*station);
+        aim = (Cell){(int)roundf(sill.x),(int)roundf(sill.y)};
+        if (!expanded(g)) sill = (Vector2){aim.x,aim.y};
     } else if (patrol) {
         const Walker *patrick = &g->walkers[PATRICK];
         aim = encounter_napping(g,PATRICK) ? patrick->cell : ahead(patrick);
@@ -641,8 +645,8 @@ static bool plan_route(const Game *g, int who, const Destination *station, Walke
                 best = 0;
                 break;
             }
-            int dx = from.cell.x-aim.x, dy = from.cell.y-aim.y;
-            int cost = 10*(dx*dx+dy*dy) + from.steps - from.roads;
+            double dx = from.cell.x-sill.x, dy = from.cell.y-sill.y;
+            double cost = 10*(dx*dx+dy*dy) + from.steps - from.roads;
             if (cost < best) {
                 best = cost;
                 goal = i;
@@ -851,11 +855,16 @@ static bool city_commute(Game *g, int who, Destination target)
         w->duration = pace[who].return_ticks;
         w->phase = RETURN_HOME;
         w->teleport = !w->more_hops && transfer && who != PLANKTON;
-        if (!transfer && use_door_route(&g->day,who)) {
-            // The city path leads to the footprint. Line up with the actual
-            // stair locally, including shared entrances and the Jail's sill.
-            if (w->remaining) w->more_hops = true;
-            else if (!plan(g,who,&target)) w->teleport = true;
+        if (!transfer && who != PLANKTON) {
+            // A legal front edge can still be several tiles from the sill.
+            // Walk around the corner before starting the short entry pose.
+            Vector2 sill = door(target);
+            bool far = !(target.facing & 2) && (fabsf(end.x-sill.x) > 1 || fabsf(end.y-sill.y) > 1);
+            bool stair = use_door_route(&g->day,who);
+            if (far || stair) {
+                if (w->remaining) w->more_hops = true;
+                else if (!plan(g,who,&target) && stair) w->teleport = true;
+            }
         }
     }
     city_route_free(&route);
@@ -1209,12 +1218,13 @@ void walk_layout_changed(Game *g, int changed_kind)
             w->sign_wait = 0;
         }
         Cell from = {(int)roundf(w->trail.from.x),(int)roundf(w->trail.from.y)};
-        if (w->trail.ticks && (town_at(&g->town,footprints,from) >= 0 ||
+        if (w->trail.ticks && (city_at(g->city,from) || city_at(g->city,w->trail.to) ||
+                               town_at(&g->town,footprints,from) >= 0 ||
                                town_at(&g->town,footprints,w->trail.to) >= 0))
             w->trail.ticks = 0;
         bool new_arrival = !w->random;
         bool moved_home = changed_kind == destination(g,i).house.kind;
-        bool covered = town_at(&g->town,footprints,w->cell) >= 0;
+        bool covered = city_at(g->city,w->cell) || town_at(&g->town,footprints,w->cell) >= 0;
         if (w->phase == EXIT_HOUSE && w->approach >= 0) {
             if (moved_home || covered) start_exit(g,i);
             continue;
@@ -1241,7 +1251,7 @@ void walk_layout_changed(Game *g, int changed_kind)
             Cell dest = w->route[0];
             // Reverse the remaining fraction smoothly if a building has
             // just been pinned in front of this walker.
-            if (town_at(&g->town,footprints,dest) >= 0) {
+            if (city_at(g->city,dest) || town_at(&g->town,footprints,dest) >= 0) {
                 // A reversed hop would make the newly covered tile Gary's
                 // next breadcrumb. Keep the pair on the clear side instead.
                 if (i == SPONGEBOB && g->day.leash.ticks > 0 && g->day.leash.kind == LEASH_GARY) {
@@ -1552,7 +1562,7 @@ static void retreat_step(Game *g)
     } else if (w->remaining) {
         if (!w->elapsed) {
             Cell next = w->route[w->remaining-1];
-            if (clearing(&g->day,next) || town_at(&g->town,footprints,next) >= 0) {
+            if (clearing(&g->day,next) || !walkable(g,next)) {
                 cancel_retreat(g);
                 return;
             }

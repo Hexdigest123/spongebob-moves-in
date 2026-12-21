@@ -7,6 +7,7 @@
  * show seams at any zoom. The texture rectangle maps TL -> top, TR -> right,
  * BR -> bottom, BL -> left, i.e. texture u follows grid +x and v follows grid +y. */
 #include "render/scenery.h"
+#include "render/homes.h"
 #include "core/scenery.h"
 #include "core/terrain.h"
 
@@ -300,7 +301,7 @@ void draw_landscape(const Game *game, const Art *art)
             TerrainSample sample;
             bool exterior = exterior_sample(game,cell,&sample);
             uint32_t h = exterior ? sample.variant : cell_hash(cell.x-213,cell.y+67);
-            if (h % 13 || paved(game,cell) || (exterior && city_at(game->city,cell))) continue;
+            if (h % 13 || paved(game,cell) || (expanded(game) && city_at(game->city,cell))) continue;
             p.x += (fraction(h >> 8) - .5f) * 13 * z;
             p.y += (fraction(h >> 16) - .5f) * 6 * z;
             float radius = (8 + 8 * fraction(h >> 24)) * z;
@@ -416,6 +417,9 @@ static int cluster(const Game *game, const Art *art, Cell cell, SceneryHit piece
     int roll = (int)(h % 1000);
     if (roll >= WILD_END) return 0;
     if (land(game,cell) && (roll < REEF_END || roll >= OWNED_END)) return 0;
+    // The Town occupancy mask covers the fixed slots. A civilian site or
+    // home can hide both parts of a classic root, even during a cake toss.
+    if (expanded(game) && city_at(game->city,cell)) return 0;
     uint32_t seed = plant_hash(x, y);
     Kind kind = species(roll, seed >> 24);
     if (crowded(x, y, kind, roll)) return 0;
@@ -476,13 +480,13 @@ static bool opaque(Image mask, SceneryHit piece, Vector2 point)
 
 // Unlike idle classic plants, an uncleared obstacle next to a new road
 // must stay visible and selectable. Exclude only the pixels that would
-// cover a road or lot, leaving the old town's internal overlaps unchanged.
+// cover a road or lot. Inside the old town, keep the original overlaps
+// except where a frond crosses a new civilian footprint.
 static bool protected_tile(const Game *g, Cell root, Cell tile)
 {
-    if (town_inside(tile))
-        return !town_inside(root) && (g->town.paths[tile.y][tile.x] ||
-                                      town_at(&g->town,footprints,tile) >= 0);
-    return city_paved(g->city,tile) || city_at(g->city,tile);
+    if (!town_inside(tile)) return city_paved(g->city,tile) || city_at(g->city,tile);
+    if (town_inside(root)) return city_address(g->city,city_at(g->city,tile)) != NULL;
+    return g->town.paths[tile.y][tile.x] || city_at(g->city,tile) || town_at(&g->town,footprints,tile) >= 0;
 }
 
 // Clip one convex polygon against an axis-aligned sprite edge. Each edge
@@ -537,7 +541,8 @@ static bool draw_clipped(const Game *g, const Basis *b, SceneryHit piece, Textur
     float top = (box.y-b->origin.y)/(2*b->ex.y), bottom = top+box.height/(2*b->ex.y);
     int x0 = (int)floorf(top+left+.5f), x1 = (int)floorf(bottom+right+.5f);
     int y0 = (int)floorf(top-right+.5f), y1 = (int)floorf(bottom-left+.5f);
-    if (town_inside(piece.cell) && town_inside((Cell){b->offset.x+x0,b->offset.y+y0}) &&
+    if (!city_home_count(g->city) && town_inside(piece.cell) &&
+        town_inside((Cell){b->offset.x+x0,b->offset.y+y0}) &&
         town_inside((Cell){b->offset.x+x1,b->offset.y+y1})) return false;
     bool clip = false;
     for (int y = y0; !clip && y <= y1; ++y)
@@ -599,6 +604,9 @@ static bool visit_scenery(const Game *game, const Art *art, const Vector2 *point
                     if (!opaque(art->masks[piece.kind], piece, *point)) continue;
                     if (expanded(game) && protected_tile(game,cell,at)) continue;
                     if (!land(game,cell)) return false;
+                    // Above the footprint, an opaque roof can still cover
+                    // an otherwise selectable plant or brush sample.
+                    if (pick_house(game,art,*point,NULL)) return false;
                     if (hit) *hit = piece;
                     return true;
                 }

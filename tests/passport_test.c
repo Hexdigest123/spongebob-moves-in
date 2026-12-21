@@ -235,36 +235,133 @@ static void finale(void)
 static void housing_preview(void)
 {
     full_town();
+    game.city = city_import(&game.day,881);
+    CHECK(game.city && city_attach(game.city,&game.day));
     game.panel = BUILD_PANEL;
     game.day.kitchen.xp = passport_xp(35)-1;
-    press(344,74,ACT_HOUSE_PREVIEW);
+    press(344,74,ACT_HOUSES);
     CHECK(game.panel == PASSPORT_PANEL && game.passport_level == 35 && game.tool == BROWSE);
     game.day.kitchen.xp++;
     int jelly = game.day.jelly;
     press(990,557,ACT_STAMP_CLAIM);
-    CHECK(game.day.jelly == jelly+5);
+    CHECK(game.day.jelly == jelly+5 && game.panel == HOUSES_PANEL);
     game.dirty = false;
     FirstDay before = game.day;
     Town town = game.town;
-    press(990,557,ACT_HOUSE_PREVIEW);
+    press(384,593,ACT_CLOSE); // Later
+    CHECK(game.panel == PASSPORT_PANEL && !city_home_count(game.city));
+    press(990,557,ACT_HOUSES);
+    CHECK(game.panel == HOUSES_PANEL);
+    press(735,593,ACT_HOUSE_BUILD);
     CHECK(game.tool == PLACE && game.panel == NO_PANEL && game.preview.kind == CIVILIAN_HOME);
     game.pinned = true;
     editor_action(&game,(Action){ACT_FLIP,0});
     CHECK(game.preview_flipped == 1);
-    editor_action(&game,(Action){ACT_CONFIRM,0});
+    editor_action(&game,(Action){ACT_CLOSE,0});
+    CHECK(game.panel == HOUSES_PANEL);
+    editor_action(&game,(Action){ACT_CLOSE,0});
     CHECK(game.panel == PASSPORT_PANEL && game.tool == BROWSE && !game.dirty);
     editor_action(&game,(Action){ACT_CLOSE,0});
     CHECK(game.panel == LEVEL_PANEL);
-    press(991,77,ACT_HOUSE_PREVIEW);
-    CHECK(game.tool == PLACE);
-    press(996,633,ACT_CLOSE);
+    press(991,77,ACT_HOUSES);
+    CHECK(game.panel == HOUSES_PANEL);
+    press(384,593,ACT_CLOSE);
     CHECK(game.tool == BROWSE && game.panel == LEVEL_PANEL);
     editor_action(&game,(Action){ACT_BUILD,0});
-    press(344,74,ACT_HOUSE_PREVIEW);
-    CHECK(game.tool == PLACE);
+    press(344,74,ACT_HOUSES);
+    CHECK(game.panel == HOUSES_PANEL);
     editor_action(&game,(Action){ACT_CLOSE,0});
     CHECK(game.tool == BROWSE && game.panel == BUILD_PANEL && !game.dirty);
     CHECK(!memcmp(&game.day,&before,sizeof before) && !memcmp(&game.town,&town,sizeof town));
+    city_free(game.city);
+    game.city = NULL;
+}
+
+static void check_house_actions(void)
+{
+    full_town();
+    FirstDay *d = &game.day;
+    CHECK(passport_claim(d,35,NULL));
+    game.city = city_import(d,991);
+    CHECK(game.city && city_attach(game.city,d));
+    CityQuote q;
+    CHECK(city_quote(game.city,(Cell){-1,2},&q) && city_purchase(game.city,q));
+    for (int x = -9; x < 0; ++x)
+        for (int y = 18; y < 27; ++y) {
+            if (!city_obstacle(game.city,(Cell){x,y})) continue;
+            CHECK(city_clear(game.city,(Cell){x,y},0));
+            d->outer_cleared = true;
+        }
+    story_neighbors(&game);
+    CHECK(day_population(d) == 17 && !city_home_count(game.city));
+    int coins = d->kitchen.coins;
+    for (int i = 0; i < 2; ++i) {
+        editor_action(&game,(Action){ACT_BUILD,0});
+        press(344,74,ACT_HOUSES);
+        press(710,588,ACT_HOUSE_BUILD);
+        CHECK(game.panel == NO_PANEL && game.tool == PLACE && !game.house_moving);
+        game.pinned = true;
+        game.preview = (Object){CIVILIAN_HOME,-10,19};
+        editor_action(&game,(Action){ACT_CONFIRM,0});
+        CHECK(game.tool == PLACE && city_home_count(game.city) == (size_t)i);
+        game.preview.x = -8+4*i;
+        CHECK(preview_result(&game) == PLACE_OK);
+        press(958,634,ACT_CONFIRM);
+        CHECK(game.tool == BROWSE && game.dirty && game.panel == NO_PANEL);
+        CHECK(city_home_count(game.city) == (size_t)i+1 && !city_occupied_homes(game.city));
+        CHECK(d->kitchen.coins == coins-HOUSE_PRICE*(i+1));
+        if (!i) city_houses_step(game.city,SIM_HZ,true);
+    }
+    CityId a = city_home(game.city,0)->id, b = city_home(game.city,1)->id;
+    CHECK(a != b && city_at(game.city,(Cell){-8,19}) == a);
+    story_house_select(&game,a,false);
+    CHECK(game.panel == HOUSE_PANEL);
+    press(477,534,ACT_HOUSE_MOVE);
+    CHECK(game.pinned && game.house_moving == a);
+    game.preview.x = -4;
+    editor_action(&game,(Action){ACT_CONFIRM,0});
+    CHECK(game.tool == PLACE && city_at(game.city,(Cell){-4,19}) == b);
+    game.preview.y = 23;
+    editor_action(&game,(Action){ACT_FLIP,0});
+    editor_action(&game,(Action){ACT_CONFIRM,0});
+    CHECK(game.tool == BROWSE && !game.house_moving && !city_at(game.city,(Cell){-8,19}));
+    CHECK(city_at(game.city,(Cell){-4,23}) == a && city_address(game.city,a)->facing == 1);
+    CHECK(city_address(game.city,a)->construction == HOUSE_BUILD-20*SIM_HZ);
+    CHECK(city_houses_step(game.city,2*SIM_HZ,true));
+    CHECK(city_occupied_homes(game.city) == 1);
+    city_houses_away(game.city,SIM_HZ,true);
+    CHECK(city_occupied_homes(game.city) == 2 && day_population(d) == 17);
+    CHECK(passport_count(d,STAMP_TAKEN) == 1);
+    city_houses_away(game.city,HOUSE_RENT,false);
+    CHECK(!city_address(game.city,a)->rent && !city_address(game.city,b)->rent);
+    editor_action(&game,(Action){ACT_LEVEL,0});
+    press(991,77,ACT_HOUSES);
+    press(518,276,ACT_HOUSE_SELECT);
+    CHECK(game.house_selected == a && game.panel == HOUSE_PANEL);
+    press(914,540,ACT_HOUSE_RENT);
+    editor_action(&game,(Action){ACT_HOUSE_RENT,0});
+    CHECK(d->kitchen.coins == coins-2*HOUSE_PRICE+HOUSE_COINS);
+    CHECK(city_address(game.city,a)->rent == HOUSE_RENT && !city_address(game.city,b)->rent);
+    press(669,536,ACT_HOUSE_FOLLOW);
+    CHECK(game.house_follow == a && game.panel == NO_PANEL);
+    editor_action(&game,(Action){ACT_CLOSE,0});
+    CHECK(!game.house_follow && game.panel == NO_PANEL);
+    story_house_select(&game,b,false);
+    press(290,538,ACT_HOUSE_VIEW);
+    CHECK(in_view(cell_screen(game.camera,-4,19)));
+    editor_action(&game,(Action){ACT_ROADS,0});
+    game.over_world = true;
+    game.hover_cell = (Cell){-4,19};
+    editor_paint(&game,false);
+    CHECK(!city_paved(game.city,game.hover_cell) && !game.history_count);
+    editor_action(&game,(Action){ACT_ROADS,0});
+    const char *path = "passport-homes.town3";
+    CHECK(city_slot_save(game.city,path));
+    CHECK(city_slot_load(&game.city,path,1) && city_attach(game.city,d) && day_town(d,&game.town));
+    CHECK(city_address(game.city,a)->rent == HOUSE_RENT && !city_address(game.city,b)->rent);
+    CHECK(city_occupied_homes(game.city) == 2 && day_population(d) == 17 && !remove(path));
+    city_free(game.city);
+    game.city = NULL;
 }
 
 int main(void)
@@ -273,5 +370,6 @@ int main(void)
     shops();
     finale();
     housing_preview();
+    check_house_actions();
     return 0;
 }

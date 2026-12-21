@@ -113,12 +113,14 @@ void story_clear(Game *g)
 {
     if (g->mode != STORY || g->tool != BROWSE || g->panel != CLEAR_PANEL || g->cake.preview) return;
     Cell c = g->clear_cell;
-    if (town_inside(c) && (g->town.paths[c.y][c.x] || town_at(&g->town,footprints,c) >= 0)) return;
+    if (city_at(g->city,c) || (town_inside(c) && g->town.paths[c.y][c.x]) ||
+        town_at(&g->town,footprints,c) >= 0) return;
     Payout paid;
     if (!city_start_clearing(g->city,&g->day,c,g->clear_part,g->clear_kind,&paid)) {
         editor_message(g,"Couldn't start clearing here.");
         return;
     }
+    if (city_home_count(g->city)) city_houses_replan(g->city);
     g->panel = NO_PANEL;
     if (paid.xp) reward(g,cell_screen(g->camera,c.x,c.y),g->clear_kind,paid);
     else {
@@ -176,7 +178,7 @@ void story_clear_job(Game *g, int index)
     if (g->mode != STORY || g->tool != BROWSE || g->panel != NO_PANEL ||
         index < 0 || index >= CLEAR_JOB_COUNT) return;
     ClearingJob job = g->day.clearing[index];
-    if (!job.kind || (unsigned)job.kind >= KIND_COUNT || job.ticks < 0) return;
+    if (!job.kind || (unsigned)job.kind >= KIND_COUNT || job.ticks < 0 || city_at(g->city,job.cell)) return;
     if (job.ticks) {
         int s = 1 + (job.ticks-1)/SIM_HZ;
         editor_message(g,TextFormat("Clearing %s   %d:%02d left",catalog[job.kind].name,s/60,s%60));

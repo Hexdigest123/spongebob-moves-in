@@ -8,6 +8,7 @@
 #include "render/jellies.h"
 #include "render/encounters.h"
 #include "core/city.h"
+#include "core/housing.h"
 #include "audio.h"
 #include "pickups.h"
 #include <stddef.h>
@@ -20,7 +21,7 @@ typedef enum { NO_PANEL, BUILD_PANEL, PAUSE_PANEL, HELP_PANEL, RESET_PANEL,
                  CONSTRUCTION_PANEL, UPGRADE_PANEL, FULL_PANEL, FILMS_PANEL, SCHOOL_PANEL, LAB_PANEL,
                    WORKSHOP_PANEL, POLICE_PANEL, LEASH_PANEL, DAILY_PANEL, OUTING_PANEL, FINDS_PANEL,
                       MUSEUM_PANEL, COOKOFF_PANEL, PASSPORT_PANEL, ALLOWANCE_PANEL, CINEMA_PANEL, JAIL_PANEL,
-                      SAVE_ERROR_PANEL, BRUSH_PANEL } Panel;
+                       SAVE_ERROR_PANEL, BRUSH_PANEL, HOUSES_PANEL, HOUSE_PANEL } Panel;
 typedef enum { SANDBOX, STORY } Mode;
 typedef enum { SLOT_FREE, SLOT_SAVED, SLOT_INVALID } SlotState;
 typedef struct { SlotState state; FirstDay day; } SaveSlot;
@@ -66,10 +67,12 @@ typedef enum {
     ACT_PASSPORT, ACT_STAMP_SELECT, ACT_STAMP_CLAIM, ACT_STAMP_RECIPE,
     ACT_ALLOWANCE, ACT_ALLOWANCE_START, ACT_ALLOWANCE_CLAIM, ACT_ALLOWANCE_LINE,
     ACT_WELCOME_GENE, ACT_RETRY_SAVE, ACT_DISCARD_QUIT, ACT_CITY_PICK, ACT_BRUSH, ACT_BRUSH_APPLY,
-    ACT_FIND_ADDRESS, ACT_FOLLOW, ACT_HOUSE_PREVIEW
+    ACT_FIND_ADDRESS, ACT_FOLLOW, ACT_HOUSES, ACT_HOUSE_BUILD, ACT_HOUSE_SELECT,
+    ACT_HOUSE_PAGE, ACT_HOUSE_RENT, ACT_HOUSE_MOVE, ACT_HOUSE_VIEW, ACT_HOUSE_FOLLOW
 } ActionType;
 const char *gene_review(int edition);
 enum { STORAGE_PAGE = 8, GIFT_PAGE, STORED_PER_PAGE = 6 };
+enum { HOUSE_PAGE_SIZE = 4 };
 enum { ALLOWANCE_LINES = 4, ALLOWANCE_TILL_OPEN = 28 };
 static inline AudioCue allowance_reaction(int line)
 {
@@ -126,6 +129,11 @@ typedef struct {
     Town town;
     FirstDay day;
     City *city; // Borrowed from the platform session. Game snapshots never free this.
+    CityId house_moving, house_hover, house_selected, house_follow, house_press;
+    bool fish_hover;
+    float house_highlight;
+    size_t house_page;
+    bool house_from_list;
     Mode mode;
     Station station;
     int slot, production_index, construction_lot;
@@ -497,10 +505,17 @@ static inline bool resident_foreground(const Game *g, int who)
 }
 static inline PlaceResult preview_result(const Game *g)
 {
+    if (g->mode == STORY && g->preview.kind == CIVILIAN_HOME)
+        return city_house_check(g->city,&g->town,(Cell){g->preview.x,g->preview.y},
+                                g->preview_flipped,g->house_moving);
     if (g->mode == STORY && g->city)
         return city_check_story(g->city,&g->town,g->preview,g->moving,g->preview_flipped);
     return g->mode == STORY ? day_check_facing(&g->day,&g->town,g->preview,g->moving,g->preview_flipped) :
            town_check_facing(&g->town,footprints,g->preview,g->moving,g->preview_flipped);
+}
+static inline bool street_layout(const Game *g)
+{
+    return g->city && (g->day.signed_layout || city_home_count(g->city));
 }
 static inline bool town_land(const Game *g, Cell c)
 {

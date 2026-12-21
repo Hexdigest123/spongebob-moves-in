@@ -1,6 +1,7 @@
 #include "editor.h"
 #include "clear_brush.h"
 #include "ui/widgets.h"
+#include "render/homes.h"
 #include <math.h>
 #include <string.h>
 
@@ -9,6 +10,7 @@ static void end_drag(Game *game)
     if (game->mode == STORY && game->painting) story_layout_changed(game,-1);
     game->pressed = game->panning = game->painting = false;
     game->stroke_cell = false;
+    game->house_press = 0;
     game->drag_food = -1;
     game->last_cell = (Cell){-1, -1};
 }
@@ -19,6 +21,7 @@ void editor_cancel_pointer(Game *game)
     end_drag(game);
     game->over_world = false;
     game->hovered = -1;
+    game->house_hover = 0;
     game->hover_cell = (Cell){-1, -1};
 }
 
@@ -122,7 +125,10 @@ static void camera_controls(Game *game, float dt)
         return;
     }
     if (game->mode == STORY && game->city) {
-        if (x || y) game->following = 0;
+        if (x || y) {
+            game->following = 0;
+            game->house_follow = 0;
+        }
         if (x || y) story_pan(&game->camera,delta);
         if (steps) story_zoom(&game->camera,steps,anchor);
     } else {
@@ -216,6 +222,7 @@ static void drag_view(Game *game)
     if (!game->panning && dx * dx + dy * dy < 25.0f) return;
     if (game->activity_open) story_deselect(game);
     game->following = 0;
+    game->house_follow = 0;
     game->panning = true;
     Vector2 delta = {point.x - game->last_pointer.x, point.y - game->last_pointer.y};
     if (game->panel == DESTINATION_PANEL) destination_camera(game,delta,0,point);
@@ -307,6 +314,8 @@ void editor_update(Game *game, const Art *art, float dt)
                            hit.type == ACT_FIELD_JELLY || hit.type == ACT_FIELDS ||
                            (hit.type == ACT_TIKI_PANEL && hit.value == 1);
     game->hovered = -1;
+    game->house_hover = 0;
+    game->fish_hover = false;
     game->hover_cell = (Cell){-1, -1};
     int button = active_button();
     if (capture_ui(game, art, button, hit)) return;
@@ -341,6 +350,30 @@ void editor_update(Game *game, const Art *art, float dt)
     if (game->over_world) game->hover_cell = screen_cell(game->camera, game->pointer);
     bool released = game->pressed && IsMouseButtonReleased(button);
     bool click = released && !game->panning && game->over_world;
+    if (game->mode == STORY && game->panel == NO_PANEL && !game->panning &&
+        (game->tool == BROWSE || game->tool == RELOCATE) && city_home_count(game->city)) {
+        if (hit.type == ACT_NONE && game->over_world) {
+            game->house_hover = pick_house(game,art,game->pointer,&game->fish_hover);
+            if (game->tool == RELOCATE) {
+                CityId tile = city_at(game->city,game->hover_cell);
+                if (city_address(game->city,tile)) game->house_hover = tile;
+            }
+        }
+        if (button == MOUSE_BUTTON_LEFT && IsMouseButtonPressed(button))
+            game->house_press = game->house_hover;
+        if (game->house_press || (game->house_hover && !game->pressed)) {
+            if (click && button == MOUSE_BUTTON_LEFT)
+                story_house_select(game,game->house_press,false);
+            else if (game->house_hover && !game->fish_hover && turn_key(game) != ACT_NONE) {
+                ActionType turn = turn_key(game);
+                story_house_select(game,game->house_hover,false);
+                if (game->panel == HOUSE_PANEL) editor_action(game,(Action){ACT_HOUSE_MOVE,0});
+                editor_action(game,(Action){turn,0});
+            }
+            if (released) end_drag(game);
+            return;
+        }
+    }
     // Let wheel zoom and a map drag start on a walking resident, but never
     // turn the release into an accidental building click underneath them.
     if (hit.type == ACT_GARY || (game->pressed && game->pressed_action.type == ACT_GARY)) {
@@ -386,7 +419,7 @@ void editor_update(Game *game, const Art *art, float dt)
             editor_paint(game, game->erasing || button == MOUSE_BUTTON_RIGHT);
     } else if (game->tool == PLACE) {
         if (game->over_world && (!game->pinned || click)) editor_preview_at(game, game->pointer);
-    if (click) {
+        if (click) {
             game->pinned = game->mode == SANDBOX || preview_result(game) == PLACE_OK;
             game->message_time = 0;
         }
@@ -409,7 +442,10 @@ void editor_update(Game *game, const Art *art, float dt)
                 return;
             }
             bool scenery = index < 0 && story_scenery(game,art,click);
-            if (click) game->following = 0;
+            if (click) {
+                game->following = 0;
+                game->house_follow = 0;
+            }
             if (click && !scenery) story_click(game,index);
         } else if (click && game->selected != game->hovered) {
             game->selected = game->hovered;

@@ -267,7 +267,7 @@ int city_step_cost(const City *city, Cell c)
     if (p->occupant[i] || (p->roots[i] && !(p->edits[i] & CITY_CLEAR_0))) return 0;
     // An outer clearing job always has its root until collection. Original
     // scenery only blocks passage while one of its pieces is being cleared.
-    if (city->attached && town_inside(c)) {
+    if ((city->attached || city->expanded_save) && town_inside(c)) {
         for (int j = 0; j < CLEAR_JOB_COUNT; ++j) {
             const ClearingJob *job = &city->story->clearing[j];
             if (job->kind && job->cell.x == c.x && job->cell.y == c.y) return 0;
@@ -301,12 +301,40 @@ PlaceResult city_check_story(const City *city, const Town *town, Object o, int m
     if (o.kind == BOATING_SCHOOL &&
         (moving < 0 || town->expanded_index_plus1 || town->objects[moving].x != o.x ||
          town->objects[moving].y != o.y)) f = (Footprint){CAMPUS_SIZE,CAMPUS_SIZE};
-    return parcel_space(city,o,f);
+    result = parcel_space(city,o,f);
+    if (result != PLACE_OK || !city->home_count) return result;
+    CityId old = 0;
+    if (moving >= 0) {
+        Object from = town->objects[moving];
+        old = city_at(city,(Cell){from.x,from.y});
+    }
+    // Keep at least one of the two steps in front of each house open.
+    // A move may free one step at the same time as it takes the other.
+    for (size_t i = 0; i < city->home_count; ++i) {
+        const CityHome *home = city->homes+i;
+        int side = home->facing & 2 ? -1 : 2;
+        bool blocked = false, open = false;
+        for (int j = 0; j < 2; ++j) {
+            Cell c = {home->at.x+(home->facing & 1 ? j : side),
+                      home->at.y+(home->facing & 1 ? side : j)};
+            if (c.x >= o.x && c.x < o.x+f.w && c.y >= o.y && c.y < o.y+f.h) blocked = true;
+            else if ((old && city_at(city,c) == old) || city_step_cost(city,c)) open = true;
+        }
+        if (blocked && !open) return PLACE_OCCUPIED;
+    }
+    return PLACE_OK;
 }
 
 bool city_validate_layout(const City *city, const Town *town)
 {
     if (!city || !town || town->count < DAY_OPENING || town->count > MAX_OBJECTS) return false;
+    for (size_t i = 0; i < city->home_count; ++i) {
+        Cell c = city->homes[i].at;
+        if (c.x < -1 || c.y < -1 || c.x >= TOWN_SIZE || c.y >= TOWN_SIZE) continue;
+        for (int y = c.y; y < c.y+2; ++y)
+            for (int x = c.x; x < c.x+2; ++x)
+                if (town_inside((Cell){x,y}) && town->paths[y][x]) return false;
+    }
     for (int i = 0; i < town->count; ++i) {
         Footprint f = town_footprint(town,footprints,i);
         Object o = town->objects[i];
@@ -403,6 +431,19 @@ static bool story_order(const FirstDay *day, int i, CityRecord *out)
 
 bool city_get(const City *city, CityId id, CityRecord *out)
 {
+    if (city && out && id >= CITY_DYNAMIC && city->home_count) {
+        const CityHome *home = city_address(city,id);
+        if (home && home->id == id) {
+            CityBuilding b = {.object={CIVILIAN_HOME,home->at.x,home->at.y},.facing=home->facing,
+                              .placement=CITY_PLACED,.construction=home->construction};
+            *out = (CityRecord){.type=CITY_BUILDING,.id=id,.building=b};
+            return true;
+        }
+        if (home && home->fish == id && !home->construction) {
+            *out = (CityRecord){.type=CITY_NEIGHBOR,.id=id,.neighbor={home->id,home->favorite,0,0}};
+            return true;
+        }
+    }
     // Timers and pickups change between layout edits. Read those fields
     // directly from the live Story slots, including newly started batches.
     if (city && out && city->attached && id >= JOB_ID && id < JOB_ID+JOB_COUNT)
@@ -440,6 +481,11 @@ static void occupy(City *city, Object o, Footprint size, CityId id)
             CityParcel *p = parcel_at(city,city_parcel(c));
             p->occupant[local_cell(c)] = id;
         }
+}
+
+void city_house_occupy(City *city, Cell at, CityId id)
+{
+    occupy(city,(Object){CIVILIAN_HOME,at.x,at.y},footprints[CIVILIAN_HOME],id);
 }
 
 static bool story_building(City *city, const Town *town, int index, CityId id, int construction)
@@ -595,6 +641,7 @@ void city_free(City *city)
     free(city->parcels);
     free(city->lookup);
     free(city->records);
+    free(city->homes);
     free(city->paving);
     free(city);
 }
@@ -703,7 +750,8 @@ static bool valid_owner(const City *city, const CityRecord *record)
 
 bool city_restore(City *city, CityRecord record)
 {
-    if (!city || record.id < city->next_id || record.id == UINT64_MAX) return false;
+    // BBC4 stores all engineering records before its permanent ID pairs.
+    if (!city || city->home_count || record.id < city->next_id || record.id == UINT64_MAX) return false;
     if (record.type == CITY_BUILDING) {
         if (!city_can_place(city,record.building,0)) return false;
     } else if (!valid_owner(city,&record)) return false;

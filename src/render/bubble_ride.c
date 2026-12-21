@@ -28,7 +28,7 @@ static bool willing(const Game *g, int who)
 
 static bool open_cell(const Game *g, Cell c)
 {
-    bool open = g->city && g->day.signed_layout ?
+    bool open = street_layout(g) ?
         city_owned(g->city,c) && !city_at(g->city,c) && !city_obstacle(g->city,c) :
         day_owned(&g->day,c) && town_at(&g->town,footprints,c) < 0;
     return open && day_clearing(&g->day,c,0) < 0 && day_clearing(&g->day,c,1) < 0;

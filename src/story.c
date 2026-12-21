@@ -6,6 +6,7 @@
 #include "core/selling.h"
 #include "platform/intro.h"
 #include "render/hunt.h"
+#include "render/homes.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -79,7 +80,7 @@ void story_milestone(Game *g, int before)
 void story_finds_step(Game *g, int ticks)
 {
     if (g->mode != STORY || g->tool != BROWSE || ticks <= 0) return;
-    unsigned arrived = day_finds_step(&g->day,&g->town,ticks);
+    unsigned arrived = city_finds_step(g->city,&g->day,&g->town,ticks);
     g->dirty |= arrived != 0;
     g->pending_finds |= arrived;
     if (g->panel == FINDS_PANEL) g->pending_finds = 0;
@@ -120,7 +121,7 @@ static void home_spots(Game *g)
         for (int y = top; y < top+TOWN_SIZE; ++y) {
             for (int x = left; x < left+TOWN_SIZE; ++x) {
                 Cell c = {x,y};
-                if (!town_land(g,c) || (!town_inside(c) && (city_at(g->city,c) || city_obstacle(g->city,c))) ||
+                if (!town_land(g,c) || city_at(g->city,c) || (!town_inside(c) && city_obstacle(g->city,c)) ||
                     town_at(town,footprints,c) >= 0) continue;
                 float dx = x - (home.x + size.w + 1), dy = y - (home.y + size.h - 1);
                 bool road = town_inside(c) ? town->paths[y][x] : city_paved(g->city,c);
@@ -151,17 +152,27 @@ static void home_spots(Game *g)
 
 void story_neighbors(Game *g)
 {
-    if (g->city && !city_sync_story(g->city,&g->town)) return;
+    if (g->city && !city_sync_story(g->city,&g->town)) {
+        TraceLog(LOG_ERROR,"Story: could not initialize the town layout");
+        editor_message(g,"Couldn't restore the streets. Check the town layout.");
+        return;
+    }
     home_spots(g);
     walk_reset(g);
     fields_restore(g);
 }
 
-void story_layout_changed(Game *g, int kind)
+bool story_layout_changed(Game *g, int kind)
 {
-    if (g->city && !city_sync_story(g->city,&g->town)) return;
+    if (g->city && !city_sync_story(g->city,&g->town)) {
+        TraceLog(LOG_WARNING,"Story: conflicting layout after editing building kind %d",kind);
+        editor_message(g,"This edit conflicts with another address.");
+        return false;
+    }
+    if (city_home_count(g->city)) city_houses_replan(g->city);
     home_spots(g);
     walk_layout_changed(g,kind);
+    return true;
 }
 
 static bool single_plot(const Game *g)
@@ -193,6 +204,7 @@ static void center_building(Game *g, int index)
 
 static void preview(Game *g, int kind, int moving)
 {
+    g->house_moving = 0;
     g->restore_lot = 0;
     g->pinned = moving >= 0 && g->panel == LIST_PANEL && catalog_flippable(kind);
     g->panel = NO_PANEL;
@@ -208,6 +220,104 @@ static void preview(Game *g, int kind, int moving)
     } else editor_preview_at(g, g->pointer);
     g->cue = CUE_TAP;
     g->message_time = 0;
+}
+
+static void house_list(Game *g, Panel from)
+{
+    g->house_return = from;
+    g->panel = HOUSES_PANEL;
+    g->house_selected = 0;
+    size_t n = city_home_count(g->city);
+    g->house_page = n ? (n-1)/HOUSE_PAGE_SIZE : 0;
+    g->cue = CUE_OPEN;
+    g->message_time = g->find_left = 0;
+}
+
+void story_house_select(Game *g, CityId address, bool from_list)
+{
+    const CityHome *home = city_address(g->city,address);
+    if (!home || home->id != address || g->mode != STORY || g->drag_food >= 0 ||
+        (from_list ? g->panel != HOUSES_PANEL : g->panel != NO_PANEL)) return;
+    if (g->tool != BROWSE && g->tool != RELOCATE) return;
+    story_deselect(g);
+    g->following = 0;
+    g->house_follow = 0;
+    g->house_from_list = from_list;
+    g->house_selected = home->id;
+    g->house_highlight = 0;
+    g->message_time = g->find_left = 0;
+    g->panel = HOUSE_PANEL;
+    g->cue = CUE_OPEN;
+    if (g->tool == RELOCATE) {
+        g->tool = BROWSE;
+        story_action(g,(Action){ACT_HOUSE_MOVE,0});
+    }
+}
+
+static void house_tools(Game *g, Action action)
+{
+    if (g->mode != STORY || g->tool != BROWSE || g->drag_food >= 0 || !g->city) return;
+    if (action.type == ACT_HOUSES) {
+        if (g->panel != LEVEL_PANEL && g->panel != BUILD_PANEL && g->panel != PASSPORT_PANEL) return;
+        if (day_housing_status(&g->day) == HOUSING_READY) house_list(g,g->panel);
+        else {
+            g->passport_level = PASSPORT_LAST;
+            g->panel = PASSPORT_PANEL;
+            g->cue = CUE_OPEN;
+            g->message_time = 0;
+        }
+        return;
+    }
+    if (day_housing_status(&g->day) != HOUSING_READY) return;
+    if (g->panel == HOUSES_PANEL) {
+        if (action.type == ACT_HOUSE_BUILD) {
+            if (g->day.kitchen.coins >= HOUSE_PRICE) preview(g,CIVILIAN_HOME,-1);
+        } else if (action.type == ACT_HOUSE_SELECT && (unsigned)action.value < HOUSE_PAGE_SIZE) {
+            size_t index = g->house_page*HOUSE_PAGE_SIZE+(unsigned)action.value;
+            const CityHome *h = city_home(g->city,index);
+            if (h) story_house_select(g,h->id,true);
+        } else if (action.type == ACT_HOUSE_PAGE) {
+            if (action.value == -1 && g->house_page) --g->house_page;
+            else if (action.value == 1 && (g->house_page+1)*HOUSE_PAGE_SIZE < city_home_count(g->city))
+                ++g->house_page;
+            else return;
+            g->cue = CUE_TAP;
+        }
+        return;
+    }
+    if (g->panel != HOUSE_PANEL) return;
+    const CityHome *h = city_address(g->city,g->house_selected);
+    if (!h || h->id != g->house_selected) return;
+    if (action.type == ACT_HOUSE_RENT) {
+        Payout paid;
+        if (!city_house_collect(g->city,h->id,&paid)) {
+            editor_message(g,h->rent ? "Rent isn't due yet." : "No room for coins. Rent is waiting.");
+            return;
+        }
+        pickup_reward(g,g->pointer,paid);
+        g->dirty = true;
+        g->cue = CUE_COINS;
+        editor_message(g,TextFormat("Rent collected: +%d coins",paid.coins));
+    } else if (action.type == ACT_HOUSE_FOLLOW && !h->construction) {
+        g->house_follow = h->id;
+        g->panel = NO_PANEL;
+        g->cue = CUE_TAP;
+        story_follow_camera(g);
+    } else if (action.type == ACT_HOUSE_MOVE || action.type == ACT_HOUSE_VIEW) {
+        g->camera.center = project(h->at.x+.5f,h->at.y+.5f);
+        g->camera.center.y -= 52;
+        g->panel = NO_PANEL;
+        g->cue = CUE_TAP;
+        g->message_time = 0;
+        g->house_highlight = action.type == ACT_HOUSE_VIEW ? 4 : 0;
+        if (action.type == ACT_HOUSE_MOVE) {
+            preview(g,CIVILIAN_HOME,-1);
+            g->house_moving = h->id;
+            g->preview = (Object){CIVILIAN_HOME,h->at.x,h->at.y};
+            g->preview_flipped = h->facing;
+            g->pinned = true;
+        }
+    }
 }
 
 static void preview_lot(Game *g, int lot)
@@ -326,10 +436,6 @@ void story_build_feedback(Game *g, uint64_t completed, LevelProgress progress, i
 static void confirm_lot(Game *g)
 {
     if (g->tool != PLACE || g->panel != NO_PANEL) return;
-    if (g->preview.kind == CIVILIAN_HOME) {
-        editor_action(g,(Action){ACT_CLOSE,0});
-        return;
-    }
     if (!g->pinned) {
         editor_message(g, "Click an open spot on your land first.");
         return;
@@ -341,6 +447,29 @@ static void confirm_lot(Game *g)
         editor_message(g,"Choose a clear spot entirely on your land.");
         return;
     }
+    if (o.kind == CIVILIAN_HOME) {
+        Cell at = {o.x,o.y};
+        bool move = g->house_moving != 0;
+        bool ok = move ? city_house_move(g->city,&g->town,g->house_moving,at,g->preview_flipped) :
+                         city_house_buy(g->city,&g->town,at,g->preview_flipped) != 0;
+        if (!ok) {
+            editor_message(g,move ? "Couldn't move this house. Try an open doorstep." :
+                                  "Couldn't build this house. Check the site and your coins.");
+            return;
+        }
+        g->tool = BROWSE;
+        g->house_moving = g->house_selected = g->house_hover = 0;
+        g->pinned = false;
+        g->preview_flipped = 0;
+        g->cue = CUE_PLACE;
+        g->dirty = true;
+        story_layout_changed(g,CIVILIAN_HOME);
+        editor_message(g,move ? "House moved for free." : "House started! Check progress in Build > Houses.");
+        return;
+    }
+    FirstDay before = g->day;
+    Town previous = g->town;
+    int restore_lot = g->restore_lot;
     bool changed = true;
     if (g->moving >= 0) {
         Object original = g->town.objects[g->moving];
@@ -386,7 +515,14 @@ static void confirm_lot(Game *g)
         else editor_message(g,TextFormat("%s placed!",catalog[o.kind].name));
     }
     if (changed) {
-        story_layout_changed(g,o.kind);
+        if (!story_layout_changed(g,o.kind)) {
+            // city_sync_story publishes the whole new index or leaves the
+            // old one intact. Restore the corresponding fixed slots too.
+            g->town = previous;
+            g->day = before;
+            g->restore_lot = restore_lot;
+            return;
+        }
         g->dirty = true;
     }
     g->tool = BROWSE;
@@ -538,6 +674,18 @@ static void center_resident(Game *g, int who)
 // When they go inside, leave the player at the active venue or travel sign.
 void story_follow_camera(Game *g)
 {
+    if (g->house_follow) {
+        const CityHome *h = city_address(g->city,g->house_follow);
+        if (g->panel != NO_PANEL || g->tool != BROWSE || !h || h->construction) {
+            g->house_follow = 0;
+            return;
+        }
+        Vector2 p = h->phase == HOUSE_INSIDE ? building_door((Object){CIVILIAN_HOME,h->at.x,h->at.y},h->facing) :
+                                               civilian_position(h);
+        g->camera.center = project(p.x,p.y);
+        g->camera.center.y -= 50;
+        return;
+    }
     int who = g->following-1;
     if ((unsigned)who >= RESIDENT_COUNT || g->mode != STORY || g->tool != BROWSE ||
         g->panel != NO_PANEL || !day_present(&g->day,who)) {
@@ -1911,18 +2059,9 @@ void story_action(Game *g, Action action)
             editor_message(g,"Light removed. Coins returned.");
         }
         break;
-    case ACT_HOUSE_PREVIEW:
-        if (g->mode != STORY || g->tool != BROWSE || g->drag_food >= 0 ||
-            (g->panel != LEVEL_PANEL && g->panel != BUILD_PANEL && g->panel != PASSPORT_PANEL)) return;
-        if (day_housing_status(d) != HOUSING_READY) {
-            g->passport_level = PASSPORT_LAST;
-            g->panel = PASSPORT_PANEL;
-            g->cue = CUE_OPEN;
-            g->message_time = 0;
-        } else {
-            g->house_return = g->panel;
-            preview(g,CIVILIAN_HOME,-1);
-        }
+    case ACT_HOUSES: case ACT_HOUSE_SELECT: case ACT_HOUSE_BUILD: case ACT_HOUSE_PAGE:
+    case ACT_HOUSE_RENT: case ACT_HOUSE_MOVE: case ACT_HOUSE_VIEW: case ACT_HOUSE_FOLLOW:
+        house_tools(g,action);
         break;
     case ACT_PASSPORT:
         if (g->mode != STORY || g->tool != BROWSE || g->panel != LEVEL_PANEL) return;
@@ -1952,6 +2091,12 @@ void story_action(Game *g, Action action)
             pickup_reward(g,(Vector2){222+209*((value-PASSPORT_FIRST)%STAMPS_PER_PAGE),297},prize);
             g->cue = CUE_COLLECT;
             g->dirty = true;
+            if (g->city && value == PASSPORT_LAST && day_housing_status(d) == HOUSING_READY) {
+                house_list(g,PASSPORT_PANEL);
+                g->cue = CUE_COLLECT;
+                editor_message(g,"Full house! You earned 5 jelly.");
+                return;
+            }
         }
         g->message_time = 0;
         break;

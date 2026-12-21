@@ -245,10 +245,10 @@ static void details(Ui *ui, int level, int done)
     if (goal->kind == STAMP_POPULATION) {
         HousingStatus housing = day_housing_status(d);
         if (housing == HOUSING_READY)
-            r = (Route){done == STAMP_COUNT ? "All 25 stamps collected! Try the civilian house preview." :
-                        "Try the 2x2 civilian house on your map for free.","House preview",{ACT_HOUSE_PREVIEW,0}};
+            r = (Route){done == STAMP_COUNT ? "All 25 stamps collected! Add homes whenever you like." :
+                        "Each civilian house welcomes one new neighbor.","Civilian homes",{ACT_HOUSES,0}};
         else if (housing == HOUSING_NEEDS_STAMP && state == STAMP_READY && r.action.type != ACT_BLOCK)
-            r.hint = "Stamp Full house for 5 jelly and the civilian house preview.";
+            r.hint = "Stamp Full house for 5 jelly and unlock civilian homes.";
         else if (housing == HOUSING_NEEDS_RESIDENTS) {
             int left = FULL_TOWN-day_population(d);
             r.hint = TextFormat("Welcome %d more Story %s. Civilian homes count separately.",

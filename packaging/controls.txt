@@ -27,9 +27,14 @@ Click the XP star > Town Passport to preview 25 goals across levels 11-35.
 Pick a card for directions. Use Stamp it! to collect jelly once per goal.
 Drink stamps check your Pantry and leave the drink there for a wish.
 From level 11, Build > Houses shows the Full house goal. Claim it with
-17 Story residents at level 35 to preview a Civilian House. Pin it, turn
-it with F, then press Esc to return. This preview costs nothing.
-In Sandbox, Build > Homes lets you place and save the house.
+17 Story residents at level 35 to start a civilian street. Choose Later
+to come back whenever you like. Pin the 2x2 house, leave a clear doorstep
+and press Enter to spend 500 coins. Press Esc to cancel for free.
+Each home takes one minute to build at 1x and welcomes one neighbor.
+Click the fish or house to follow, find home, move or collect rent.
+Build > Houses lists every address. A home holds one payment of 25 coins.
+In Sandbox, Build > Homes lets you place and save the house without a tenant.
+Older versions cannot open towns or Sandbox layouts containing these houses.
 Drag meals from the Wishes tray onto a resident or their wish cloud.
 Use Shift-click to fill free slots or collect every ready job at a station.
 Once Patrick and Squidward move in, Q > Requests pairs two stocked wishes.

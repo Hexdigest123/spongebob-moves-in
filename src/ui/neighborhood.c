@@ -56,7 +56,7 @@ static void planner(Ui *ui)
                       day_built(&ui->game->day,PINEAPPLE_LOT));
     }
     bool housing = build && town_level(ui->game->day.kitchen.xp).number >= PASSPORT_FIRST;
-    float wallet = housing ? 98 : 153;
+    float wallet = housing ? 103 : 153;
     inset(ui,(Rectangle){wallet,55,housing ? 166 : 198,52},UI_BARK,UI_HONEY);
     ui_image(ui,ui->art->ui[UI_COINS],(Rectangle){wallet-12,47,64,64},WHITE,true);
     if (ui->draw) {
@@ -65,7 +65,7 @@ static void planner(Ui *ui)
                 ui_fit(ui->art->title,coins,33,housing ? 105 : 134),UI_CREAM);
     }
     if (housing)
-        ui_bar_button(ui,UI_BLUE,(Rectangle){271,47,155,57},"Houses",(Action){ACT_HOUSE_PREVIEW,0},true);
+        ui_bar_button(ui,UI_BLUE,(Rectangle){271,47,155,57},"Houses",(Action){ACT_HOUSES,0},true);
 }
 
 static const char *card_hint(const FirstDay *d, int lot, bool unlocked)

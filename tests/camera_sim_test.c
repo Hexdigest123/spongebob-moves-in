@@ -157,6 +157,7 @@ static unsigned frame(Game *g)
     story_finds_step(g,1);
     if (day_advance_meal(&g->day,1,g->fast,pause)) fields_end(g,&before);
     companion_step(g,1);
+    if (city_home_count(g->city)) city_houses_step(g->city,1,g->fast);
     story_build_step(g,production_ticks(1,g->fast));
     g->party_ticks = party_active(g) ? g->party_ticks+1 : 0;
     encounter_step(g,1);
@@ -179,6 +180,17 @@ static void compare(int view)
     const Game *a = &game[HOME], *b = &game[view];
 #define SAME(field) equal(view,#field,&a->field,&b->field,sizeof a->field)
     SAME(clock); SAME(fast); SAME(town); SAME(neighbors); SAME(walk_seed);
+    size_t homes = city_home_count(a->city);
+    CHECK(city_home_count(b->city) == homes);
+    for (size_t i = 0; i < homes; ++i) {
+        const CityHome *x = city_home(a->city,i), *y = city_home(b->city,i);
+        CHECK(x->id == y->id && x->fish == y->fish && x->at.x == y->at.x && x->at.y == y->at.y &&
+              x->facing == y->facing && x->construction == y->construction && x->rent == y->rent &&
+              x->appearance == y->appearance && x->random == y->random && x->name == y->name &&
+              x->favorite == y->favorite && x->phase == y->phase && x->cell.x == y->cell.x &&
+              x->cell.y == y->cell.y && x->next.x == y->next.x && x->next.y == y->next.y &&
+              x->elapsed == y->elapsed && x->rest == y->rest && x->left == y->left);
+    }
     SAME(day); // All saved fields, including wishes, visits, rewards, jobs, rent and cooldowns.
     SAME(jellies); SAME(meals); SAME(celebration_left); SAME(clarinet_left); SAME(receiving);
     SAME(coin); SAME(gary); SAME(gait); SAME(moods); SAME(party_ticks);
@@ -361,6 +373,66 @@ static void west(bool fast, bool benchmark)
     if (benchmark) for (int i = 0; i < VIEWS; ++i) timings(i);
 }
 
+static void neighborhood(bool fast)
+{
+    printf("20 Story residents and 36 civilian homes, %dx, %d ticks per view\n",fast ? 20 : 1,TICKS);
+    setup(true,fast);
+    for (int v = 0; v < VIEWS; ++v) {
+        Game *g = &game[v];
+        CHECK(passport_claim(&g->day,35,NULL));
+        g->city = city_import(&g->day,9981);
+        CHECK(g->city && city_attach(g->city,&g->day));
+        for (int x = -1; x >= -4; --x) {
+            CityQuote q;
+            CHECK(city_quote(g->city,(Cell){x,1},&q) && city_purchase(g->city,q));
+            for (int j = 0; j < DAY_EDGE*DAY_EDGE; ++j) {
+                Cell c = {x*DAY_EDGE+j%DAY_EDGE,DAY_EDGE+j/DAY_EDGE};
+                if (!city_obstacle(g->city,c)) continue;
+                CHECK(city_clear(g->city,c,0));
+                g->day.outer_cleared = true;
+            }
+            for (int j = 0; j < 9; ++j) {
+                Cell at = {x*DAY_EDGE+3*(j%3),DAY_EDGE+3*(j/3)};
+                CHECK(city_house_buy(g->city,&g->town,at,j%2));
+            }
+        }
+        CHECK(city_home_count(g->city) == 36 && city_occupied_homes(g->city) == 0);
+        // The player returns ten production seconds before all rents are due.
+        city_houses_away(g->city,HOUSE_BUILD+HOUSE_RENT-10*SIM_HZ,false);
+        CHECK(city_occupied_homes(g->city) == 36 && day_population(&g->day) == 20);
+        story_layout_changed(g,CIVILIAN_HOME);
+        if (v == DISTANT) {
+            g->house_follow = city_home(g->city,30)->id;
+            story_follow_camera(g);
+        }
+        if (v == TOUR) g->camera.center = project(-12,13);
+    }
+    for (int t = 0; t < TICKS; ++t) {
+        for (int v = 0; v < VIEWS; ++v) {
+            Game *g = &game[v];
+            if (v == TOUR) tour(g,t);
+            if (t == EDIT || t == EDIT*2) {
+                CHECK(city_pave(g->city,(Cell){-1,14},t == EDIT));
+                story_layout_changed(g,-1);
+            }
+            if (t == EDIT*3) {
+                CHECK(city_house_collect(g->city,city_home(g->city,30)->id,NULL));
+                CHECK(!city_house_collect(g->city,city_home(g->city,30)->id,NULL));
+            }
+            frame(g);
+            if (g->house_follow) story_follow_camera(g);
+        }
+        for (int i = 1; i < VIEWS; ++i) compare(i);
+    }
+    for (int v = 0; v < VIEWS; ++v) {
+        Game *g = &game[v];
+        CHECK(day_population(&g->day) == 20 && city_occupied_homes(g->city) == 36);
+        CHECK(day_valid(&g->day) && city_validate_layout(g->city,&g->town));
+        city_free(g->city);
+        g->city = NULL;
+    }
+}
+
 int main(int argc, char **argv)
 {
     bool benchmark = argc == 2 && !strcmp(argv[1],"--benchmark");
@@ -376,6 +448,7 @@ int main(int argc, char **argv)
         for (int fast = 0; fast <= 1; ++fast)
             replay(full,fast,benchmark);
     for (int fast = 0; fast <= 1; ++fast) west(fast,benchmark);
+    for (int fast = 0; fast <= 1; ++fast) neighborhood(fast);
     puts("Story simulation matched at every tick across all three camera paths.");
     return EXIT_SUCCESS;
 }

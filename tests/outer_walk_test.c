@@ -74,6 +74,83 @@ static void check_door(int who, int index)
     CHECK(fabsf(feet.x-door.x) < .001f && fabsf(feet.y-door.y) < .001f);
 }
 
+static void front_entries(void)
+{
+    const Cell starts[] = {{10,19},{9,20},{14,19},{10,25},{16,25},{15,21},{10,22},{11,21}};
+    setup();
+    buy(-1,1,true);
+    game.neighbors[KRABS] = (Cell){20,12};
+    int home = day_lot_index(&game.day,PINEAPPLE_LOT);
+    Walker *w = &game.walkers[SPONGEBOB];
+    for (int facing = 0; facing < 2; ++facing) {
+        CHECK(day_move_facing(&game.day,&game.town,home,(Cell){11,22},facing));
+        Vector2 door = building_door(game.town.objects[home],facing);
+        for (size_t i = 0; i < sizeof starts/sizeof *starts; ++i) {
+            game.day.rent = 1;
+            CHECK(day_rent_step(&game.day,1));
+            reset(SPONGEBOB,starts[i]);
+            for (int t = 0; t < TRIP_LIMIT && w->phase != ENTER_HOUSE; ++t) {
+                walk_step(&game,1);
+                check_open(w->cell);
+                CHECK(!w->teleport);
+            }
+            CHECK(w->phase == ENTER_HOUSE && w->doorway == 1);
+            CHECK((w->cell.x == 13 && w->cell.y >= 22 && w->cell.y <= 23) ||
+                  (w->cell.y == 24 && w->cell.x >= 11 && w->cell.x <= 12));
+            // Only the final part of the shrinking pose can be inside the wall.
+            for (int t = 1; t < DOOR_TICKS; ++t) {
+                Vector2 p = w->position;
+                if (p.x > 10.65f && p.x < 12.35f && p.y > 21.65f && p.y < 23.35f)
+                    CHECK(hypotf(p.x-door.x,p.y-door.y) <= .6f);
+                walk_step(&game,1);
+            }
+            check_door(SPONGEBOB,home);
+            CHECK(game.day.visits[SPONGEBOB] == VISIT_TICKS);
+            walk_step(&game,VISIT_TICKS+DOOR_TICKS);
+        }
+    }
+
+    // Both visible edges face unowned land. Use a puff even if the walker
+    // starts on a perfectly reachable step beside the back wall.
+    CHECK(day_move_facing(&game.day,&game.town,home,(Cell){25,25},0));
+    game.day.rent = 1;
+    CHECK(day_rent_step(&game.day,1));
+    reset(SPONGEBOB,(Cell){24,25});
+    walk_step(&game,1);
+    CHECK(w->phase == ENTER_HOUSE && w->teleport && !distance(w->cell,(Cell){24,25}));
+    Vector2 door = building_door(game.town.objects[home],0);
+    CHECK(hypotf(w->position.x-door.x,w->position.y-door.y) < .5f);
+    walk_step(&game,DOOR_TICKS-1);
+    CHECK(game.day.visits[SPONGEBOB] == VISIT_TICKS);
+    check_door(SPONGEBOB,home);
+    city_free(game.city);
+}
+
+static void campus(void)
+{
+    setup();
+    buy(-1,1,true);
+    Cell school = {-7,10}, start = {-8,12};
+    game.day.lots[SCHOOL_LOT] = school;
+    reset(KRABS,start);
+    CityId id = city_at(game.city,school);
+    CHECK(id && city_at(game.city,(Cell){-2,15}) == id);
+    CityRoute route = city_route(game.city,start,id);
+    CHECK(route.status == CITY_ROUTE_ENTRANCE && route.count);
+    for (size_t i = 0; i < route.count; ++i) check_open(route.hops[i]);
+    Cell end = route.hops[route.count-1];
+    CHECK(end.x == school.x+CAMPUS_SIZE || end.y == school.y+CAMPUS_SIZE);
+    city_route_free(&route);
+    CHECK(day_work_start(&game.day,KRABS));
+    Walker *w = &game.walkers[KRABS];
+    for (int t = 0; t < 2*TRIP_LIMIT && !w->at_work; ++t) {
+        walk_step(&game,1);
+        check_open(w->cell);
+    }
+    CHECK(w->at_work && !w->teleport);
+    city_free(game.city);
+}
+
 // The shortest legal walk exceeds both the old grid's cell count and the
 // blocked-trip budget. The end of a stored prefix isn't a doorstep.
 static void long_rent(void)
@@ -414,6 +491,8 @@ static void entrances(void)
 
 int main(void)
 {
+    front_entries();
+    campus();
     long_rent();
     replan();
     wander();
