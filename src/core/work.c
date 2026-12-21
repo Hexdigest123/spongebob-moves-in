@@ -94,7 +94,8 @@ bool contest_room(const FirstDay *d)
 
 bool city_contest_room(const City *city, const FirstDay *d)
 {
-    return d && d->kitchen.stock[BURGER] <= city_stock_limit(city,d,BURGER)-CONTEST_PATTIES;
+    return d && d->kitchen.stock[BURGER] <=
+                city_stock_limit(city,d,BURGER)-counter_held(city,BURGER)-CONTEST_PATTIES;
 }
 
 static bool pair_valid(const FirstDay *d, WorkPair pair)

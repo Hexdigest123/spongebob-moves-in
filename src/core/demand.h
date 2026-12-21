@@ -11,8 +11,9 @@ typedef enum {
 } DemandFilter;
 
 typedef struct {
-    size_t story, civilians, assigned, wanted;
-    int stock, held, ready, cooking; // Servings, including the full yield of each job.
+    size_t story, civilians, assigned, wanted; // Assigned diners are included in civilians.
+    int stock, held;    // Free pantry servings and all counter portions, respectively.
+    int ready, cooking; // Servings, including the full yield of each job.
     size_t missing, make;
     int slots, active; // Station capacity and occupied slots, including pending pickups.
     int ingredient;    // Largest direct pantry shortfall, or -1.
@@ -34,6 +35,7 @@ typedef struct {
     int food;
     int ticks;      // Active ticks to expiry, or -1 for an untimed wish.
     uint64_t offer;
+    int counter;    // Krusty Krab number, or zero if unassigned.
 } Diner;
 
 // Food -1 selects all dishes. Returns the total before pagination, even with rows == NULL.

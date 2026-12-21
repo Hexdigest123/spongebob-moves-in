@@ -121,9 +121,14 @@ static void summarize(const City *city, Demand *d)
 {
     const FirstDay *day = city->story;
     *d = (Demand){0};
-    for (int food = 0; food < FOOD_COUNT; ++food)
-        if (on_menu(day,food))
-            d->supply[food] = family[food] == COMMON ? 1 : spare_servings(day,food);
+    for (int food = 0; food < FOOD_COUNT; ++food) {
+        if (!on_menu(day,food)) continue;
+        if (family[food] == COMMON) d->supply[food] = 1;
+        else {
+            int held = counter_held(city,food), spare = spare_servings(day,food);
+            d->supply[food] = spare > INT_MAX-held ? INT_MAX : spare+held;
+        }
+    }
     size_t occupied = 0;
     for (size_t i = 0; i < city->home_count; ++i) {
         const CityHome *h = city->homes+i;
@@ -229,6 +234,7 @@ bool city_wishes_step(City *city, int active_ticks, bool fast)
                 rolling = true;
             }
             // Test the window at this expiry, even if the step spans several offers.
+            counter_release(city,h->fish);
             refresh(h,&demand,true,window > active_ticks-ticks);
             changed = true;
         }
@@ -237,15 +243,16 @@ bool city_wishes_step(City *city, int active_ticks, bool fast)
     return changed;
 }
 
-bool city_deliver(City *city, CityId fish, uint64_t offer, int food, Payout *paid)
+static bool deliver(City *city, CityId fish, uint64_t offer, int food,
+                    CounterPortion *portion, Payout *paid)
 {
     const CityHome *home = city_address(city,fish);
     if (!home || home->fish != fish || !city->attached || !civilian_hungry(home) ||
         home->wish.offer != offer || home->wish.food != food || home->wish.served == INT_MAX)
         return false;
     FirstDay *day = city->story;
-    if (day_housing_status(day) != HOUSING_READY || !city_wish_valid(day,home) ||
-        day->kitchen.stock[food] <= 0) return false;
+    if (day_housing_status(day) != HOUSING_READY || !city_wish_valid(day,home)) return false;
+    if (!portion && (day->kitchen.stock[food] <= 0 || civilian_reserved(day,food))) return false;
     Demand demand;
     summarize(city,&demand);
     if (demand.supply[food] <= 0) return false;
@@ -259,7 +266,9 @@ bool city_deliver(City *city, CityId fish, uint64_t offer, int food, Payout *pai
         p.xp += value < 23 ? 15 : value < 55 ? 10 : 5;
     } else p.jelly = roll(&seed,100) < 66 ? 1 : 2;
     if (!day_credit(day,p)) return false;
-    --day->kitchen.stock[food];
+    if (portion) *portion = (CounterPortion){0};
+    else --day->kitchen.stock[food];
+    counter_release(city,fish);
     CityHome *h = &city->homes[home-city->homes];
     CivilianWish *w = &h->wish;
     ++w->served;
@@ -280,4 +289,21 @@ bool city_deliver(City *city, CityId fish, uint64_t offer, int food, Payout *pai
     refresh(h,&demand,false,w->shake_window > 0);
     if (paid) *paid = p;
     return true;
+}
+
+bool city_deliver(City *city, CityId fish, uint64_t offer, int food, Payout *paid)
+{
+    return deliver(city,fish,offer,food,NULL,paid);
+}
+
+bool counter_serve(City *city, CounterPortion *portion, Payout *paid)
+{
+    if (!portion || !counter_open(city)) return false;
+    for (int i = 0; i < COUNTER_SHOPS; ++i)
+        for (int j = 0; j < COUNTER_SIZE; ++j) {
+            if (portion != &city->counters[i][j]) continue;
+            if (!portion->fish || !counter_food(city->story,portion->food)) return false;
+            return deliver(city,portion->fish,portion->offer,portion->food,portion,paid);
+        }
+    return false;
 }

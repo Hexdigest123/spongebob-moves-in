@@ -947,6 +947,88 @@ static void city_garden(void)
     game.city = NULL;
 }
 
+static void counter_controls(void)
+{
+    shake_town();
+    City *city = game.city;
+    FirstDay *d = &game.day;
+    int *stock = d->kitchen.stock;
+    stock[BURGER] = 24;
+    CityId id = city_branch_buy(city,&game.town,GRILL,2,(Cell){-8,11},0);
+    CHECK(id);
+    city_houses_away(city,SECOND_GRILL_BUILD,false);
+    story_click(&game,0);
+    editor_action(&game,(Action){ACT_COUNTER,1});
+    CHECK(game.panel == PRODUCTION_PANEL && !counter_open(city));
+    CHECK(city_branch_welcome(city,id));
+    press(1114,35,ACT_COUNTER);
+    CHECK(game.panel == COUNTER_PANEL && selected_counter(&game) == 1);
+    int coins = d->kitchen.coins, jelly = d->jelly;
+    game.dirty = false;
+    press(915,257,ACT_COUNTER_STOCK);
+    CHECK(game.panel == COUNTER_EDIT_PANEL && game.counter.food == BURGER && game.counter.maximum == 4);
+    int first = game.counter.serial;
+    press(798,290,ACT_COUNTER_DELTA);
+    editor_action(&game,(Action){ACT_COUNTER_CONFIRM,first});
+    CHECK(game.panel == COUNTER_EDIT_PANEL && game.counter.count == 2 && !game.dirty);
+    press(526,543,ACT_CLOSE);
+    CHECK(game.panel == COUNTER_PANEL && !counter_held(city,BURGER) && stock[BURGER] == 24);
+    press(915,257,ACT_COUNTER_STOCK);
+    --stock[BURGER];
+    CHECK(!counter_review_current(&game));
+    editor_action(&game,(Action){ACT_COUNTER_CONFIRM,game.counter.serial});
+    CHECK(game.panel == COUNTER_EDIT_PANEL && !counter_held(city,-1) && !game.dirty);
+    ++stock[BURGER];
+    press(526,543,ACT_CLOSE);
+    press(915,257,ACT_COUNTER_STOCK);
+    press(798,290,ACT_COUNTER_DELTA);
+    press(732,543,ACT_COUNTER_CONFIRM);
+    CHECK(game.panel == COUNTER_PANEL && counter_count(city,1,BURGER) == 2 && game.dirty);
+    CHECK(!counter_count(city,2,-1) && stock[BURGER] == 22);
+    CHECK(d->kitchen.coins == coins && d->jelly == jelly);
+    press(1170,106,ACT_CLOSE);
+    CHECK(game.panel == PRODUCTION_PANEL && !game.branch_selected);
+    editor_action(&game,(Action){ACT_CLOSE,0});
+    restaurant_select(&game,id);
+    press(1114,35,ACT_COUNTER);
+    press(915,257,ACT_COUNTER_STOCK);
+    CHECK(selected_counter(&game) == 2);
+    press(732,543,ACT_COUNTER_CONFIRM);
+    CHECK(counter_count(city,1,BURGER) == 2 && counter_count(city,2,BURGER) == 1);
+    CHECK(counter_held(city,-1) == 3 && stock[BURGER] == 21);
+    press(1067,257,ACT_COUNTER_WITHDRAW);
+    CHECK(game.counter.withdraw && game.counter.maximum == 1);
+    press(732,543,ACT_COUNTER_CONFIRM);
+    CHECK(counter_held(city,BURGER) == 2 && stock[BURGER] == 22);
+    press(1170,106,ACT_CLOSE);
+    CHECK(game.panel == PRODUCTION_PANEL && game.branch_selected == id);
+    editor_action(&game,(Action){ACT_CLOSE,0});
+    CityHome *fred = city->homes;
+    if (fred->wish.excluded == BURGER) {
+        fred->wish.excluded = fred->wish.fallback;
+        fred->wish.fallback = BURGER;
+    }
+    fred->wish.food = BURGER;
+    fred->wish.age = 100*SIM_HZ;
+    city_street_step(city,2,false);
+    CHECK(counter_assigned(city,fred->fish) == 1);
+    story_click(&game,0);
+    press(1114,35,ACT_COUNTER);
+    press(1067,257,ACT_COUNTER_WITHDRAW);
+    CHECK(counter_review_current(&game));
+    counter_release(city,fred->fish);
+    CHECK(!counter_review_current(&game));
+    editor_action(&game,(Action){ACT_COUNTER_CONFIRM,game.counter.serial});
+    CHECK(counter_held(city,BURGER) == 2 && stock[BURGER] == 22);
+    press(526,543,ACT_CLOSE);
+    press(1067,257,ACT_COUNTER_WITHDRAW);
+    press(798,290,ACT_COUNTER_DELTA);
+    press(732,543,ACT_COUNTER_CONFIRM);
+    CHECK(!counter_held(city,-1) && stock[BURGER] == 24 && counters_valid(city));
+    city_free(city);
+    game.city = NULL;
+}
+
 int main(void)
 {
     middle();
@@ -957,6 +1039,7 @@ int main(void)
     second_grill();
     second_shake();
     city_garden();
+    counter_controls();
     feed_civilian();
     visiting_and_expired();
     shared_meal();

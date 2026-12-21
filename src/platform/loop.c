@@ -1,4 +1,5 @@
 #include "core/day_codec.h"
+#include "core/counter.h"
 #include "core/elapsed.h"
 #include "dialogue.h"
 #include "editor.h"
@@ -501,7 +502,17 @@ int run_game(void) {
       // Process branches and homes before the clearing and Story clocks
       // change, so the shared queue sees the same starting deadlines.
       int restaurant_ready = restaurant_ready_count(game.city);
+      int portions = counter_held(game.city,-1);
       bool street_ready = city_street_step(game.city,ticks,game.fast);
+      if (portions && street_ready && game.panel == NO_PANEL && game.tool == BROWSE &&
+          game.drag_food < 0 && game.message_time <= 0) {
+        int served = portions-counter_held(game.city,-1);
+        if (served > 0)
+          editor_message(&game,TextFormat("Counter: %d %s served   +%d coins   +%d XP",
+                         served,served == 1 ? "meal" : "meals",
+                         game.day.kitchen.coins-before.kitchen.coins,
+                         game.day.kitchen.xp-before.kitchen.xp));
+      }
       game.pending_shake_open |= before.shake_site && !game.day.shake_site;
       bool ready = day_advance_meal(&game.day, ticks, game.fast, shore_pause);
       if (game.panel == ALLOWANCE_PANEL && before.work[PEARL].phase != WORK_READY &&

@@ -1,6 +1,7 @@
 /* Wishes stay on the map. The tray displays the kitchen's actual counts;
  * carrying a meal only changes pointer state until a successful drop. */
 #include "ui/widgets.h"
+#include "core/counter.h"
 #include "core/quests.h"
 #include "render/homes.h"
 #include "render/civilian.h"
@@ -310,6 +311,24 @@ static void wish_countdown(const Ui *ui, Rectangle cloud, int left)
             left <= 30*SIM_HZ ? UI_CORAL : UI_HONEY);
 }
 
+static void civilian_tag(const Ui *ui, const CityHome *h, Rectangle cloud, bool hover)
+{
+    const Game *g = ui->game;
+    float x = cloud.x+cloud.width*.5f;
+    int left = WISH_TICKS-h->wish.age;
+    int counter = counter_assigned(g->city,h->fish);
+    const char *tag = TextFormat("%s   %s",city_first_name(h->name),ui_countdown(left));
+    DrawRectangleRounded((Rectangle){x-76,cloud.y-27,152,28},1,8,UI_SEA);
+    ui_text(ui,ui->art->title,tag,(Vector2){x,cloud.y-14},
+            ui_fit(ui->art->title,tag,20,137),left <= 30*SIM_HZ ? UI_CORAL : UI_CREAM);
+    if (counter || (g->drag_food < 0 && hover && civilian_reserved(&g->day,h->wish.food))) {
+        float width = counter ? 152 : 234;
+        DrawRectangleRounded((Rectangle){x-width/2,cloud.y-53,width,26},1,8,UI_SEA);
+        ui_text(ui,ui->art->title,counter ? TextFormat("Krusty Krab %d",counter) : "Reserved for Story wishes",
+                (Vector2){x,cloud.y-40},19,UI_HONEY);
+    }
+}
+
 // Draw matching clouds last. Resolve both casts by distance to the nearest
 // matching body or cloud, with Story winning an exact tie.
 static void civilian_markers(Ui *ui, float named_distance)
@@ -323,6 +342,9 @@ static void civilian_markers(Ui *ui, float named_distance)
     enum { OTHER, BLOCKED, MATCH };
     int best_kind = OTHER;
     Rectangle view = view_bounds();
+    const CityHome *followed = NULL;
+    Rectangle followed_cloud = {0};
+    bool followed_hover = false;
     float z = zoom_scale(g->camera.zoom);
     float width = fminf(78,fmaxf(50,z*64)), height = width*.70f;
     for (int pass = 0; pass <= (int)carrying; ++pass) {
@@ -357,7 +379,8 @@ static void civilian_markers(Ui *ui, float named_distance)
             ui_image(ui,ui->art->ui[UI_WISH],cloud,tint,true);
             float size = height*.71f;
             ui_image(ui,ui->art->food[h->wish.food],(Rectangle){p.x-size/2,cloud.y+2,size,size},tint,false);
-            if (!carrying || matches) {
+            bool following = g->house_follow == h->id;
+            if (!carrying || matches || (following && counter_assigned(g->city,h->fish))) {
                 int left = WISH_TICKS-h->wish.age;
                 Rectangle bar = {p.x-width*.27f,cloud.y+height*.74f,width*.54f,5};
                 DrawRectangleRounded(bar,1,6,UI_SEA);
@@ -367,20 +390,18 @@ static void civilian_markers(Ui *ui, float named_distance)
                 bar.height -= 2;
                 DrawRectangleRounded(bar,1,6,left <= 30*SIM_HZ ? UI_CORAL : UI_HONEY);
                 bool hover = on_cloud || on_body || (g->fish_hover && g->house_hover == h->id);
-                if (hover || g->house_follow == h->id) {
-                    const char *tag = TextFormat("%s   %s",city_first_name(h->name),ui_countdown(left));
-                    DrawRectangleRounded((Rectangle){p.x-76,cloud.y-27,152,28},1,8,UI_SEA);
-                    ui_text(ui,ui->art->title,tag,(Vector2){p.x,cloud.y-14},
-                            ui_fit(ui->art->title,tag,20,137),left <= 30*SIM_HZ ? UI_CORAL : UI_CREAM);
-                    if (!carrying && hover && civilian_reserved(&g->day,h->wish.food)) {
-                        DrawRectangleRounded((Rectangle){p.x-117,cloud.y-53,234,26},1,8,UI_SEA);
-                        ui_text(ui,ui->art->title,"Reserved for Story wishes",(Vector2){p.x,cloud.y-40},19,UI_HONEY);
-                    }
-                } else if (left <= 30*SIM_HZ) wish_countdown(ui,cloud,left);
+                if (following) {
+                    followed = h;
+                    followed_cloud = cloud;
+                    followed_hover = hover;
+                } else if (hover) civilian_tag(ui,h,cloud,true);
+                else if (left <= 30*SIM_HZ) wish_countdown(ui,cloud,left);
             }
             if (matches) ui_image(ui,ui->art->ui[UI_TICK],(Rectangle){p.x+width*.2f,cloud.y+height*.43f,27,27},WHITE,true);
         }
     }
+    // Keep the destination and expiry above overlapping civilian wishes.
+    if (followed) civilian_tag(ui,followed,followed_cloud,followed_hover);
     // A blocked wish explains the reservation or expiry if no one can eat.
     bool wins = best_kind == MATCH ? nearest < named_distance :
                 best_kind == BLOCKED ? !isfinite(named_distance) : ui->act.type == ACT_NONE;

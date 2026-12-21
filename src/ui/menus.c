@@ -852,6 +852,7 @@ Action menus(const Game *game, const Art *art, bool draw)
         case SALE_PANEL: sale_panel(&ui); break;
         case RECIPES_PANEL: recipes_panel(&ui); break;
         case PRODUCTION_PANEL: case PLANT_PANEL: production_panel(&ui); break;
+        case COUNTER_PANEL: case COUNTER_EDIT_PANEL: counter_panel(&ui); break;
         case UPGRADE_PANEL: upgrade_panel(&ui); break;
         case FULL_PANEL: full_panel(&ui); break;
         case FILMS_PANEL: films_panel(&ui); break;
@@ -869,6 +870,7 @@ Action menus(const Game *game, const Art *art, bool draw)
         level_banner(&ui,690);
     }
     if (game->mode == STORY && (game->panel == PRODUCTION_PANEL || game->panel == PLANT_PANEL ||
+                               game->panel == COUNTER_PANEL || game->panel == COUNTER_EDIT_PANEL ||
                                game->panel == TASK_PANEL || game->panel == POLICE_PANEL ||
                                game->panel == MUSEUM_PANEL || game->panel == COOKOFF_PANEL ||
                                game->panel == ALLOWANCE_PANEL || game->panel == CINEMA_PANEL || game->panel == JAIL_PANEL ||

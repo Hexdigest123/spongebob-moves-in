@@ -10,6 +10,7 @@
 #include "core/city.h"
 #include "core/housing.h"
 #include "core/branches.h"
+#include "core/counter.h"
 #include "audio.h"
 #include "pickups.h"
 #include <stddef.h>
@@ -23,7 +24,7 @@ typedef enum { NO_PANEL, BUILD_PANEL, PAUSE_PANEL, HELP_PANEL, RESET_PANEL,
                    WORKSHOP_PANEL, POLICE_PANEL, LEASH_PANEL, DAILY_PANEL, OUTING_PANEL, FINDS_PANEL,
                       MUSEUM_PANEL, COOKOFF_PANEL, PASSPORT_PANEL, ALLOWANCE_PANEL, CINEMA_PANEL, JAIL_PANEL,
                        SAVE_ERROR_PANEL, BRUSH_PANEL, HOUSES_PANEL, HOUSE_PANEL, CITY_PANEL,
-                       RESTAURANT_PANEL, PLANT_PANEL } Panel;
+                        RESTAURANT_PANEL, PLANT_PANEL, COUNTER_PANEL, COUNTER_EDIT_PANEL } Panel;
 typedef enum { SANDBOX, STORY } Mode;
 typedef enum { SLOT_FREE, SLOT_SAVED, SLOT_INVALID } SlotState;
 typedef struct { SlotState state; FirstDay day; } SaveSlot;
@@ -74,7 +75,8 @@ typedef enum {
     ACT_HOUSE_PAGE, ACT_HOUSE_RENT, ACT_HOUSE_MOVE, ACT_HOUSE_VIEW, ACT_HOUSE_FOLLOW, ACT_CIVILIAN,
     ACT_CITY, ACT_CITY_TAB, ACT_CITY_PAGE, ACT_CITY_FILTER, ACT_CITY_DISH, ACT_CITY_DINER,
     ACT_CITY_HOME, ACT_CITY_SHOP, ACT_BRANCH_BUILD, ACT_BRANCH_FIND, ACT_BRANCH_MOVE,
-    ACT_BRANCH_WELCOME, ACT_BRANCH_FINISH, ACT_BRANCH_PICKUP, ACT_BRANCH_BUILDER
+    ACT_BRANCH_WELCOME, ACT_BRANCH_FINISH, ACT_BRANCH_PICKUP, ACT_BRANCH_BUILDER,
+    ACT_COUNTER, ACT_COUNTER_STOCK, ACT_COUNTER_WITHDRAW, ACT_COUNTER_DELTA, ACT_COUNTER_CONFIRM
 } ActionType;
 enum { CITY_GROWTH, CITY_DEMAND, CITY_SHOPS, CITY_TABS, CITY_ROWS = 4 };
 const char *gene_review(int edition);
@@ -91,6 +93,15 @@ enum { BOOK_PAGED = FOOD_COUNT > 26, PANTRY_CAPACITY = 28, PRODUCTS_PER_PAGE = 2
        PANTRY_JAR = FOOD_COUNT, PANTRY_PARTS, PANTRY_WOOD, PANTRY_ITEMS };
 int pantry_items(const FirstDay *day, int items[PANTRY_ITEMS]);
 typedef struct { ActionType type; int value; } Action;
+
+typedef struct {
+    CityId location;
+    int number, serial, food, count, maximum;
+    bool withdraw;
+    int pantry, available, stocked, claimed, total, customers;
+    unsigned story_wishes;
+    CounterPortion orders[COUNTER_SIZE]; // A new diner can replace one who just left.
+} CounterReview;
 
 typedef struct { int xp; unsigned slots; } LevelProgress;
 
@@ -137,6 +148,7 @@ typedef struct {
     FirstDay day;
     City *city; // Borrowed from the platform session. Game snapshots never free this.
     CityId branch_selected, branch_moving;
+    CounterReview counter;
     bool branch_preview;
     Station branch_station;
     CityId house_moving, house_hover, house_selected, house_follow, house_press;
@@ -390,6 +402,9 @@ void tray_reveal(Game *g, int food);
 void pin_activity_popup(Game *game);
 const char *meal_hint(int food);
 int available_slot(const Game *game);
+int selected_counter(const Game *game); // Location number, or zero outside an open grill.
+bool counter_over_limit(const Game *game, int food);
+bool counter_review_current(const Game *game);
 void pickup_begin(Game *g, int food, int coins, int xp);
 void pickup_reward(Game *g, Vector2 origin, Payout paid);
 void draw_meal(const Game *g, const Art *art, int who, Rectangle body);

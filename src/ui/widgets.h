@@ -81,6 +81,7 @@ void ui_glyph(const Ui *ui, UiGlyph glyph, Vector2 c, float s);
 
 void title_screen(Ui *ui);
 void production_panel(Ui *ui);
+void counter_panel(Ui *ui);
 void construction_panel(Ui *ui);
 void upgrade_panel(Ui *ui);
 void full_panel(Ui *ui);

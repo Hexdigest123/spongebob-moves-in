@@ -1,4 +1,5 @@
 #include "ui/widgets.h"
+#include "core/counter.h"
 
 #include <math.h>
 #include <stddef.h>
@@ -162,7 +163,8 @@ static void ingredients(Ui *ui, int food)
                              catalog[recipe_source(i)].name;
         Color ink = have < need ? UI_CORAL : UI_KELP;
         bool full = !jar && !coins && !city_batch_fits(ui->game->city,d,i);
-        const char *stock = jar || coins ? NULL :
+        int held = jar || coins ? 0 : counter_held(ui->game->city,i);
+        const char *stock = jar || coins ? NULL : held ? TextFormat("%d available, %d held",have,held) :
             TextFormat("Stock: %d/%d",have,city_stock_limit(ui->game->city,d,i));
         DrawRectangleRounded(box, compact ? .34f : .16f, 8, UI_SEA);
         if (hover) DrawRectangleRoundedLinesEx(box, compact ? .34f : .16f, 8, 4, UI_HONEY);
@@ -226,7 +228,7 @@ static void batch_details(Ui *ui, int food, bool built, int slot, bool ready, bo
                                                ui_countdown(d->construction[site])) :
                                   hint(d,food,built,slot,ready);
     if (full) {
-        int excess = d->kitchen.stock[food] - (city_stock_limit(g->city,d,food) - r->yield);
+        int excess = d->kitchen.stock[food]+counter_held(g->city,food)-(city_stock_limit(g->city,d,food)-r->yield);
         const char *action = d->wishes[DAVE].served ? "Use or sell" : "Use";
         label(ui, TextFormat("%s %d to make room for a batch of %d.",action,excess,r->yield),
               891, 519, 566, 23, (Color){161,52,33,255});
@@ -294,7 +296,9 @@ void recipes_panel(Ui *ui)
         ui_image(ui, ui->art->ui[UI_TIMER], (Rectangle){727, 187, 36, 36}, WHITE, false);
         int have = d->kitchen.stock[food], limit = city_stock_limit(g->city,d,food);
         Color warning = {161, 52, 33, 255};
-        label(ui, TextFormat("Stock: %d/%d", have, limit), 1084, 205, 176, 26, full ? warning : UI_BARK);
+        int held = counter_held(g->city,food);
+        label(ui,held ? TextFormat("%d free, %d held",have,held) : TextFormat("Stock: %d/%d",have,limit),
+              1084,205,176,26,full ? warning : UI_BARK);
         if (tree) tree_details(ui,kind,full);
         else batch_details(ui,food,built[s],branch ? free_slot(d,s,branch) : slot[s],ready[food],full,branch);
         DrawRectangleRounded((Rectangle){608, 562, 566, 86}, .34f, 8, UI_CREAM);

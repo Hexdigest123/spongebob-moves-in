@@ -1,4 +1,5 @@
 #include "ui/widgets.h"
+#include "core/counter.h"
 #include "core/level.h"
 #include "render/civilian.h"
 
@@ -57,7 +58,11 @@ static void address_card(Ui *ui, const CityHome *h, int column, int columns, siz
     if (!ui->draw) return;
     bool due = !h->construction && !h->rent;
     plate(box,hot ? (Color){17,90,122,255} : UI_SEA,hot ? UI_AQUA : due ? UI_HONEY : UI_BARK);
-    label(ui,TextFormat("House %zu",number),x,221,198,25,UI_AQUA);
+    int counter = counter_assigned(ui->game->city,h->fish);
+    label(ui,TextFormat("House %zu",number),x,counter ? 211 : 221,198,25,UI_AQUA);
+    if (counter)
+        label(ui,TextFormat("Krusty Krab %d   /   %s",counter,ui_countdown(WISH_TICKS-h->wish.age)),
+              x,235,202,20,UI_HONEY);
     portrait(ui,h,x,309,57);
     if (civilian_hungry(h)) {
         DrawCircleV((Vector2){x+55,345},27,UI_BARK);
@@ -152,7 +157,9 @@ static void details(Ui *ui, const CityHome *h)
                 label(ui,TextFormat("%s   %s active time left",furry ? "Green fur" : "1/2 Kelp Shakes",
                                     ui_countdown(ticks)),640,395,390,23,UI_HONEY);
         }
+        int counter = counter_assigned(g->city,h->fish);
         label(ui,site ? "Moving keeps the time left on the build." :
+              counter ? TextFormat("A meal is waiting for %s at Krusty Krab %d.",name,counter) :
               civilian_hungry(h) ? TextFormat("Follow %s and drag %s onto the wish.",name,recipes[h->wish.food].name) :
               TextFormat("Meals served: %d. Moving the house keeps this neighbor.",h->wish.served),
               640,463,823,25,UI_CREAM);

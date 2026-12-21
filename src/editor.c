@@ -277,6 +277,12 @@ static void back(Game *game)
     } else if (game->panel == FULL_PANEL) {
         game->panel = game->full_return;
         game->message_time = 0;
+    } else if (game->panel == COUNTER_EDIT_PANEL || game->panel == COUNTER_PANEL) {
+        if (!selected_counter(game)) {
+            game->branch_selected = 0;
+            game->panel = NO_PANEL;
+        } else game->panel = game->panel == COUNTER_EDIT_PANEL ? COUNTER_PANEL : PRODUCTION_PANEL;
+        game->message_time = 0;
     } else if (game->panel == UPGRADE_PANEL || game->panel == PLANT_PANEL) {
         game->panel = PRODUCTION_PANEL;
         game->message_time = 0;

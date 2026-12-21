@@ -4,6 +4,7 @@
 #include "core/city.h"
 #include "core/housing.h"
 #include "core/branches.h"
+#include "core/counter.h"
 
 enum {
     CITY_CELLS = DAY_EDGE*DAY_EDGE,
@@ -23,6 +24,8 @@ struct City {
     bool attached; // A running Story borrows Game.day. Standalone cities own this allocation.
     bool expanded_save; // A live extended slot must never be downgraded.
     bool signed_save; // BBC3 once the saved layout crosses the original boundary.
+    uint32_t slot_hash; // Checksum of the last successfully read or written slot.
+    bool has_slot_hash;
     uint64_t seed;
     uint32_t generation;
     CityId next_id;
@@ -37,6 +40,8 @@ struct City {
     size_t home_count, home_capacity;
     CityBranch *branches;
     size_t branch_count, branch_capacity;
+    CounterPortion counters[COUNTER_SHOPS][COUNTER_SIZE];
+    int counter_retry; // Live retry delay for unmatched portions.
 };
 
 // Replay already paid purchases without debiting the wallet a second time.
@@ -51,6 +56,10 @@ void city_occupy(City *city, Object o, Footprint size, CityId id);
 void city_house_occupy(City *city, Cell at, CityId id);
 bool city_house_restore(City *city, const Town *town, CityHome home);
 bool city_houses_valid(const City *city, const Town *town);
+void counter_release(City *city, CityId fish);
+bool counter_serve(City *city, CounterPortion *portion, Payout *paid);
+bool counter_step(City *city);
+void counter_replan(City *city);
 // Import records in increasing ID order, preserving gaps after removals.
 bool city_restore(City *city, CityRecord record);
 

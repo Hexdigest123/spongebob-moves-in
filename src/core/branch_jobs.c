@@ -33,18 +33,29 @@ int city_stock_limit(const City *city, const FirstDay *day, int food)
 bool city_batch_fits(const City *city, const FirstDay *day, int food)
 {
     if (!day || (city && city->story != day) || (unsigned)food >= FOOD_COUNT) return false;
-    return batch_fits(&day->kitchen,food,city_slots(city,day,recipes[food].station));
+    int room = city_stock_limit(city,day,food)-counter_held(city,food);
+    return day->kitchen.stock[food] >= 0 && day->kitchen.stock[food] <= room-recipes[food].yield;
 }
 
 bool city_original_collect(City *city, FirstDay *day, int slot)
 {
-    return live(city,day) && day_collect_with_slots(day,slot,city_slots(city,day,job_station(slot)));
+    return live(city,day) && (unsigned)slot < JOB_COUNT &&
+           city_batch_fits(city,day,day->kitchen.jobs[slot].food) &&
+           day_collect_with_slots(day,slot,city_slots(city,day,job_station(slot)));
 }
 
 bool city_original_discard(City *city, FirstDay *day, int slot, int food)
 {
-    return live(city,day) &&
-           day_discard_with_slots(day,slot,food,city_slots(city,day,job_station(slot)));
+    if (!live(city,day) || (unsigned)food >= FOOD_COUNT) return false;
+    int slots = city_slots(city,day,job_station(slot)), held = counter_held(city,food);
+    if (!held) return day_discard_with_slots(day,slot,food,slots);
+    // Use the ordinary discard checks against total occupied storage.
+    FirstDay preview = *day;
+    if (preview.kitchen.stock[food] > INT_MAX-held) return false;
+    preview.kitchen.stock[food] += held;
+    if (!day_discard_with_slots(&preview,slot,food,slots)) return false;
+    day->kitchen.jobs[slot] = preview.kitchen.jobs[slot];
+    return true;
 }
 
 static int kelp_reserved(const Job *jobs, int count)
@@ -85,7 +96,8 @@ static bool jobs_valid(const FirstDay *day, const CityBranch *b, const City *cit
         k->stock[KELP_SHAKE] > day->shakes_made-day->shakes_served) return false;
     int64_t used = k->stock[FOOD_KELP] +
                    (int64_t)day->shakes_made * recipes[KELP_SHAKE].needs[FOOD_KELP] +
-                   (int64_t)k->stock[KELP_FRIES] * recipes[KELP_FRIES].needs[FOOD_KELP] +
+                   ((int64_t)k->stock[KELP_FRIES]+counter_held(city,KELP_FRIES)) *
+                       recipes[KELP_FRIES].needs[FOOD_KELP] +
                    kelp_reserved(k->jobs,JOB_COUNT) + kelp_reserved(b->jobs,BRANCH_JOB_COUNT);
     for (size_t i = 0; i < city_branch_count(city); ++i) {
         const CityBranch *other = &city->branches[i];

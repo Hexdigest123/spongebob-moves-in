@@ -2075,6 +2075,7 @@ void walk_step(Game *g, int ticks)
     if (ticks <= 0) return;
     bool held = (g->tool != BROWSE && g->tool != ROADS) || (g->panel != NO_PANEL && g->panel != WORK_PANEL &&
                 g->panel != PRODUCTION_PANEL && g->panel != PLANT_PANEL && g->panel != UPGRADE_PANEL &&
+                g->panel != COUNTER_PANEL && g->panel != COUNTER_EDIT_PANEL &&
                 g->panel != SCHOOL_PANEL && g->panel != WORKSHOP_PANEL && g->panel != POLICE_PANEL &&
                 g->panel != DESTINATION_PANEL && g->panel != LEASH_PANEL && g->panel != OUTING_PANEL &&
                 g->panel != MUSEUM_PANEL && g->panel != COOKOFF_PANEL && g->panel != ALLOWANCE_PANEL &&

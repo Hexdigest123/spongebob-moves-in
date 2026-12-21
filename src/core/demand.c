@@ -1,6 +1,7 @@
 #include "core/demand.h"
 #include "core/housing.h"
 #include "core/branches.h"
+#include "core/counter.h"
 #include "core/level.h"
 
 #include <limits.h>
@@ -12,9 +13,8 @@ static size_t shortfall(size_t need, size_t have)
 
 void demand_totals(DishDemand *dish)
 {
-    size_t available = shortfall((size_t)dish->stock,(size_t)dish->held);
     dish->wanted = shortfall(dish->story+dish->civilians,dish->assigned);
-    dish->missing = shortfall(dish->wanted,available);
+    dish->missing = shortfall(dish->wanted,(size_t)dish->stock);
     dish->make = shortfall(dish->missing,(size_t)dish->ready+(size_t)dish->cooking);
 }
 
@@ -50,6 +50,7 @@ static void add_diner(Diners *list, Diner diner)
         DishDemand *dish = &list->summary->dish[diner.food];
         if (diner.resident < 0) ++dish->civilians;
         else ++dish->story;
+        if (diner.counter) ++dish->assigned;
     }
     if (list->rows && list->total >= list->skip && list->total-list->skip < list->capacity)
         list->rows[list->total-list->skip] = diner;
@@ -59,8 +60,8 @@ static void add_diner(Diners *list, Diner diner)
 static void scan(const City *city, const FirstDay *day, DemandFilter filter, int food, Diners *list)
 {
     // Lunch for Two pins a timer but doesn't assign a serving to a counter.
-    if (!day || (unsigned)filter >= DEMAND_FILTERS || filter == DEMAND_ASSIGNED) return;
-    if (filter != DEMAND_CIVILIANS) {
+    if (!day || (unsigned)filter >= DEMAND_FILTERS) return;
+    if (filter != DEMAND_CIVILIANS && filter != DEMAND_ASSIGNED) {
         for (int who = 0; who < RESIDENT_COUNT; ++who) {
             Wish w = day->wishes[who];
             if (food != -1 && food != w.food) continue;
@@ -86,8 +87,10 @@ static void scan(const City *city, const FirstDay *day, DemandFilter filter, int
         if (filter == DEMAND_READY && (day->kitchen.stock[w->food] <= 0 ||
             civilian_reserved(day,w->food) ||
             !reward_fits(day,(Payout){meal_coins(w->food),1,0},w->random))) continue;
+        int counter = counter_assigned(city,home->fish);
+        if (filter == DEMAND_ASSIGNED && !counter) continue;
         add_diner(list,(Diner){.resident=-1,.fish=home->fish,.address=i+1,.food=w->food,
-                              .ticks=WISH_TICKS-w->age,.offer=w->offer});
+                              .ticks=WISH_TICKS-w->age,.offer=w->offer,.counter=counter});
     }
 }
 
@@ -151,6 +154,7 @@ void city_demand(const City *city, const FirstDay *day, DemandFilter filter, Cit
     for (int i = 0; i < FOOD_COUNT; ++i) {
         DishDemand *dish = &out->dish[i];
         dish->stock = day->kitchen.stock[i];
+        dish->held = counter_held(city,i);
         dish->slots = slots[recipes[i].station];
         dish->active = active[recipes[i].station];
         demand_totals(dish);

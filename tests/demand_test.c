@@ -1,4 +1,4 @@
-/* HEX-592: live meal demand and paged diners share one read-only view. */
+/* HEX-592, HEX-589: live meal demand and paged diners share one read-only view. */
 #include "core/demand.h"
 #include "core/city_internal.h"
 #include "core/level.h"
@@ -18,13 +18,15 @@ static void totals(void)
     DishDemand d = {.story=2,.civilians=4,.assigned=2,.stock=1,.ready=1,.cooking=1};
     demand_totals(&d);
     CHECK(d.wanted == 4 && d.missing == 3 && d.make == 1);
-    d.stock = 3;
-    d.held = 2;
+    d.held = 2; // The one free serving is already separate from both counters.
     demand_totals(&d);
     CHECK(d.wanted == 4 && d.missing == 3 && d.make == 1);
     d.cooking = INT_MAX;
     demand_totals(&d);
     CHECK(d.missing == 3 && !d.make);
+    d.stock = 3;
+    demand_totals(&d);
+    CHECK(d.missing == 1 && !d.make);
     d.assigned = 7;
     demand_totals(&d);
     CHECK(!d.wanted && !d.missing && !d.make);
@@ -170,6 +172,52 @@ static void wallet(void)
     CHECK(accepted && accepted < 128);
 }
 
+static void assigned(void)
+{
+    FirstDay day;
+    City city;
+    CityHome homes[4];
+    populate(&city,&day,homes,4);
+    CityBranch grill = {.id=CITY_DYNAMIC,.station=GRILL,.number=2,.slots=2,.jobs={{-1,0},{-1,0}}};
+    city.branches = &grill;
+    city.branch_count = 1;
+    CHECK(counter_open(&city));
+    homes[3].wish.age = WISH_TICKS-1;
+    homes[3].wish.offer = UINT64_C(0x100000005);
+    city.counters[0][0] = (CounterPortion){BURGER,homes[1].fish,homes[1].wish.offer};
+    city.counters[0][1] = (CounterPortion){.food=BURGER}; // Still waiting for a diner.
+    city.counters[1][0] = (CounterPortion){BURGER,homes[3].fish,homes[3].wish.offer};
+    city.counters[1][1] = (CounterPortion){.food=SALAD};
+    day.kitchen.stock[BURGER] = 1;
+    day.kitchen.jobs[job_slot(GRILL,0)] = (Job){BURGER,0};
+    day.kitchen.jobs[job_slot(GRILL,1)] = (Job){BURGER,5};
+
+    CityDemand summary;
+    const size_t named[] = {2,2,0,2,0}, civilians[] = {4,0,4,4,2}, claims[] = {2,0,2,2,2};
+    for (int f = 0; f < DEMAND_FILTERS; ++f) {
+        city_demand(&city,&day,f,&summary);
+        DishDemand d = summary.dish[BURGER];
+        CHECK(d.story == named[f] && d.civilians == civilians[f] && d.assigned == claims[f]);
+        CHECK(d.stock == 1 && d.held == 3 && summary.dish[SALAD].held == 1);
+        CHECK(d.wanted == d.story+d.civilians-d.assigned);
+        CHECK(city_diners(&city,&day,f,BURGER,0,NULL,0) == d.wanted+d.assigned);
+        if (f == DEMAND_ALL) CHECK(d.wanted == 4 && d.missing == 3 && d.make == 1);
+        if (f == DEMAND_ASSIGNED) CHECK(!d.wanted && !d.missing && !d.make && !d.shortage);
+    }
+
+    day.kitchen.stock[BURGER] = 0;
+    CHECK(!city_diners(&city,&day,DEMAND_READY,-1,0,NULL,0));
+    Diner rows[2];
+    CHECK(city_diners(&city,&day,DEMAND_ASSIGNED,-1,0,rows,2) == 2);
+    CHECK(rows[0].address == 2 && rows[0].counter == 1 && rows[0].ticks == WISH_TICKS);
+    CHECK(rows[1].address == 4 && rows[1].counter == 2 && rows[1].ticks == 1);
+    CHECK(rows[1].fish == homes[3].fish && rows[1].offer == homes[3].wish.offer);
+    ++homes[3].wish.offer; // A replacement wish never inherits the previous assignment.
+    city_demand(&city,&day,DEMAND_ALL,&summary);
+    CHECK(summary.dish[BURGER].held == 3 && summary.dish[BURGER].assigned == 1);
+    CHECK(city_diners(&city,&day,DEMAND_ASSIGNED,-1,0,rows,2) == 1 && rows[0].counter == 1);
+}
+
 static void reserved(void)
 {
     FirstDay day;
@@ -241,6 +289,7 @@ int main(void)
     totals();
     story();
     crowd();
+    assigned();
     reserved();
     wallet();
     production();

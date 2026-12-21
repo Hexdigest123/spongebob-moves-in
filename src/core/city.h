@@ -46,7 +46,7 @@ City *city_import(const FirstDay *story, uint64_t seed);
 // and keeps it alive until city_free. The review tool never attaches.
 bool city_attach(City *city, FirstDay *day);
 bool city_slot_load(City **out, const char *path, uint64_t legacy_seed);
-bool city_slot_save(const City *city, const char *path);
+bool city_slot_save(City *city, const char *path);
 bool city_slot_summary(FirstDay *day, const char *path);
 void city_free(City *city);
 const FirstDay *city_story(const City *city);
@@ -103,6 +103,6 @@ bool city_remove(City *city, CityId id);
 // city_load accepts original Story files and the extended format. Only
 // replace *out (initially NULL or an owned City) after full validation.
 bool city_load(City **out, const char *path, uint64_t legacy_seed);
-bool city_save(const City *city, const char *path);
+bool city_save(City *city, const char *path);
 
 #endif

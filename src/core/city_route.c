@@ -19,9 +19,10 @@ static bool destination(const City *city, CityId id, Bounds *out)
         r.building.placement != CITY_PLACED) return false;
     Object o = r.building.object;
     if (city_at(city,(Cell){o.x,o.y}) != id) return false;
-    // A live Story doorway opens on the two visible edges. The Lagoon
-    // board and Plankton's parade only need a place to stand beside the lot.
-    bool front = live_streets(city) && id < CITY_DYNAMIC && o.kind != GOO_SIGN && o.kind != CHUM_BUCKET;
+    // Both live grills use the same visible edges. The Lagoon board and
+    // Plankton's parade only need a place to stand beside the lot.
+    bool front = live_streets(city) && (id < CITY_DYNAMIC || o.kind == KRUSTY_KRAB) &&
+                 o.kind != GOO_SIGN && o.kind != CHUM_BUCKET;
     Bounds b = {o.x,o.y,o.x,o.y,r.building.facing,front};
     // Occupied rectangles include the school's actual compact or expanded campus.
     while (b.right < INT_MAX && city_at(city,(Cell){b.right+1,o.y}) == id) ++b.right;

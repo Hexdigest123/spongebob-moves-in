@@ -139,6 +139,134 @@ void restaurant_select(Game *g, CityId id)
     g->cue = b->station == GRILL && !b->construction ? CUE_KK_SELECT : CUE_OPEN;
 }
 
+int selected_counter(const Game *g)
+{
+    if (g->mode != STORY || g->tool != BROWSE || g->drag_food >= 0 || g->station != GRILL ||
+        !g->city || city_story(g->city) != &g->day) return 0;
+    int number = g->branch_selected ? 2 : 1;
+    CityId id = counter_location(g->city,number);
+    if (!id) return 0;
+    if (g->branch_selected) {
+        if (g->branch_selected != id) return 0;
+    } else {
+        int i = g->production_index;
+        if (i < 0 || i >= g->town.count || g->town.objects[i].kind != KRUSTY_KRAB) return 0;
+        Object o = g->town.objects[i];
+        if (city_at(g->city,(Cell){o.x,o.y}) != id) return 0;
+    }
+    if (g->panel == PRODUCTION_PANEL) return number;
+    if ((g->panel == COUNTER_PANEL || g->panel == COUNTER_EDIT_PANEL) &&
+        g->counter.number == number && g->counter.location == id) return number;
+    return 0;
+}
+
+bool counter_over_limit(const Game *g, int food)
+{
+    // Older towns can have a pantry stack above today's limit. Moving a
+    // portion to the counter would still count it against that same limit.
+    return (unsigned)food >= FOOD_COUNT ||
+           g->day.kitchen.stock[food] > city_stock_limit(g->city,&g->day,food)-counter_held(g->city,food);
+}
+
+static unsigned story_orders(const FirstDay *day, int food)
+{
+    unsigned wishes = 0;
+    for (int i = 0; i < RESIDENT_COUNT; ++i)
+        if (day->wishes[i].food == food && day_present(day,i)) wishes |= 1u << i;
+    return wishes;
+}
+
+static int next_review(int serial)
+{
+    return serial == INT_MAX ? 1 : serial+1;
+}
+
+static void review_counter(Game *g, int number, int food, bool withdraw)
+{
+    if (!counter_food(&g->day,food) || counter_over_limit(g,food)) return;
+    const City *city = g->city;
+    CounterReview q = {
+        .location=g->counter.location, .number=number, .serial=next_review(g->counter.serial),
+        .food=food, .count=1, .withdraw=withdraw, .pantry=g->day.kitchen.stock[food],
+        .available=counter_available(city,food), .story_wishes=story_orders(&g->day,food),
+        .stocked=counter_count(city,number,food), .claimed=counter_claimed(city,number,food),
+        .total=counter_count(city,number,-1), .customers=counter_claimed(city,number,-1)
+    };
+    q.maximum = withdraw ? q.stocked : COUNTER_SIZE-q.total;
+    if (!withdraw && q.maximum > q.available) q.maximum = q.available;
+    if (q.maximum <= 0) return;
+
+    // Capture the diners once. While the panel is open only these (at most
+    // four) IDs need checking, even if a town has thousands of households.
+    int found = 0;
+    for (size_t i = 0; found < q.customers && i < city_home_count(city); ++i) {
+        const CityHome *h = city_home(city,i);
+        if (counter_assigned(city,h->fish) == number)
+            q.orders[found++] = (CounterPortion){h->wish.food,h->fish,h->wish.offer};
+    }
+    if (found != q.customers) return;
+    g->counter = q;
+    g->message_time = 0;
+    g->panel = COUNTER_EDIT_PANEL;
+    g->cue = CUE_OPEN;
+}
+
+bool counter_review_current(const Game *g)
+{
+    const CounterReview *q = &g->counter;
+    const City *city = g->city;
+    int number = selected_counter(g), food = q->food;
+    if (!number || g->panel != COUNTER_EDIT_PANEL || !counter_food(&g->day,food) ||
+        q->count < 1 || q->count > q->maximum || counter_over_limit(g,food) ||
+        q->pantry != g->day.kitchen.stock[food] || q->available != counter_available(city,food) ||
+        q->story_wishes != story_orders(&g->day,food) ||
+        q->stocked != counter_count(city,number,food) || q->claimed != counter_claimed(city,number,food) ||
+        q->total != counter_count(city,number,-1) || q->customers != counter_claimed(city,number,-1)) return false;
+    for (int i = 0; i < q->customers; ++i) {
+        CounterPortion p = q->orders[i];
+        const CityHome *h = city_address(city,p.fish);
+        if (!h || h->wish.food != p.food || h->wish.offer != p.offer ||
+            counter_assigned(city,p.fish) != number) return false;
+    }
+    return true;
+}
+
+void counter_action(Game *g, Action action)
+{
+    int number = selected_counter(g);
+    if (!number) return;
+    CounterReview *q = &g->counter;
+    if (g->panel == PRODUCTION_PANEL) {
+        if (action.type != ACT_COUNTER || action.value != number) return;
+        q->number = number;
+        q->location = counter_location(g->city,number);
+        g->message_time = 0;
+        g->panel = COUNTER_PANEL;
+        g->cue = CUE_OPEN;
+    } else if (g->panel == COUNTER_PANEL) {
+        if (action.type == ACT_COUNTER_STOCK || action.type == ACT_COUNTER_WITHDRAW)
+            review_counter(g,number,action.value,action.type == ACT_COUNTER_WITHDRAW);
+    } else if (counter_review_current(g)) {
+        if (action.type == ACT_COUNTER_DELTA && (action.value == -1 || action.value == 1)) {
+            int count = q->count+action.value;
+            if (count < 1 || count > q->maximum) return;
+            q->count = count;
+            q->serial = next_review(q->serial);
+            g->cue = CUE_TAP;
+        } else if (action.type == ACT_COUNTER_CONFIRM && action.value == q->serial) {
+            if (!counter_change(g->city,number,q->food,q->withdraw ? -q->count : q->count)) {
+                editor_message(g,"Check the counter again. No meals moved.");
+            } else {
+                g->dirty = true;
+                g->cue = CUE_TAP;
+                editor_message(g,TextFormat("%s: %d x %s",q->withdraw ? "Returned to pantry" : "Stocked",
+                                            q->count,recipes[q->food].name));
+            }
+            g->panel = COUNTER_PANEL;
+        }
+    }
+}
+
 void restaurant_action(Game *g, Action action)
 {
     if (g->mode != STORY || !g->city || g->tool != BROWSE || g->drag_food >= 0) return;

@@ -1,4 +1,5 @@
 #include "city_menu.h"
+#include "core/counter.h"
 #include "core/level.h"
 #include "editor.h"
 
@@ -101,7 +102,8 @@ void city_menu_action(Game *g, Action a)
         g->overview.dish = -1;
         break;
     case ACT_CITY_FILTER:
-        if (g->overview.tab != CITY_DEMAND || (unsigned)value >= DEMAND_ASSIGNED) return;
+        if (g->overview.tab != CITY_DEMAND || (unsigned)value >= DEMAND_FILTERS ||
+            (value == DEMAND_ASSIGNED && !counter_open(g->city))) return;
         g->overview.filter = value;
         g->overview.page = g->overview.dish_page = 0;
         break;

@@ -1823,6 +1823,10 @@ static void allowance_action(Game *g, Action action)
 void story_action(Game *g, Action action)
 {
     if (g->panel == SOUND_PANEL || g->panel == TALK_PANEL) return;
+    if (action.type == ACT_COUNTER || g->panel == COUNTER_PANEL || g->panel == COUNTER_EDIT_PANEL) {
+        counter_action(g,action);
+        return;
+    }
     if (g->panel == PLANT_PANEL) {
         if (action.type == ACT_PLANT_DELTA && planting_current(g) &&
             (action.value == -1 || action.value == 1)) {

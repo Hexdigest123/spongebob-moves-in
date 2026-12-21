@@ -24,6 +24,7 @@ void story_follow_camera(Game *game);
 void story_house_select(Game *game, CityId address, bool from_list);
 void restaurant_select(Game *game, CityId address);
 void restaurant_action(Game *game, Action action);
+void counter_action(Game *game, Action action);
 void restaurant_confirm(Game *game);
 int restaurant_ready_count(const City *city);
 void restaurant_ready_cue(Game *game, int before);

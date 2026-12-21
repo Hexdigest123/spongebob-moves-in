@@ -147,6 +147,9 @@ static void walk(const City *city, CityHome *h, int ticks)
             continue;
         }
         if ((h->phase == HOUSE_STROLL || h->phase == HOUSE_RETURN) && same(h->cell,h->next)) {
+            // Counter trips use the usual stride clock. At a stop, wait for
+            // the live wish check before choosing a hop or eating.
+            if (counter_assigned(city,h->fish)) return;
             if (h->phase == HOUSE_STROLL && nearby(h,h->cell)) stroll(city,h,h->cell);
             else toward_home(city,h);
             if (h->rest) continue;
@@ -167,6 +170,7 @@ static void walk(const City *city, CityHome *h, int ticks)
         else {
             Cell previous = h->cell;
             h->cell = h->next;
+            if (counter_assigned(city,h->fish)) return;
             if (h->phase == HOUSE_RETURN) {
                 if (at_door(h)) cross_door(h,HOUSE_ENTER,h->cell,0);
             } else if (nearby(h,h->cell)) {
@@ -177,10 +181,13 @@ static void walk(const City *city, CityHome *h, int ticks)
     }
 }
 
-static void visit(CityHome *h)
+static void visit(const City *city, CityHome *h)
 {
     if (h->phase == HOUSE_STROLL) {
         h->phase = HOUSE_RETURN;
+        // Rent can come due during a counter trip, including while away.
+        // Keep the pending hop and resume the visit after the meal.
+        if (counter_assigned(city,h->fish)) return;
         h->rest = 0;
         if (!h->elapsed) h->next = h->cell;
     } else if (h->phase == HOUSE_EXIT) {
@@ -225,7 +232,7 @@ static bool advance(City *city, int active, bool fast, bool live, WorkQueue queu
             if (live && !h->wish.eating) walk(city,h,due-start);
             start = due;
             h->rent = 0;
-            visit(h);
+            visit(city,h);
             changed = true;
         }
         if (live && !h->wish.eating) walk(city,h,active-start);
@@ -256,6 +263,7 @@ bool city_street_step(City *city, int active_ticks, bool fast)
         for (int j = 0; j < TOWN_WORK_LIMIT; ++j)
             queue.free_at[j] = queue.free_at[j] > rate ? queue.free_at[j]-rate : 0;
         changed |= city_wishes_step(city,1,fast);
+        changed |= counter_step(city);
     }
     return changed;
 }
@@ -287,7 +295,7 @@ void city_houses_replan(City *city)
         }
         // Preserve a legal hop, even after moving the house. The next
         // decision uses its new address and the latest paving and roots.
-        if (h->phase == HOUSE_RETURN) h->rest = 0;
+        if (h->phase == HOUSE_RETURN && !counter_assigned(city,h->fish)) h->rest = 0;
         if (clear) {
             if (!city_step_cost(city,h->next)) stop(h,h->phase,h->cell);
         } else {
@@ -298,4 +306,5 @@ void city_houses_replan(City *city)
             else stop(h,HOUSE_INSIDE,h->at);
         }
     }
+    counter_replan(city);
 }

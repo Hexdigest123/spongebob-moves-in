@@ -249,7 +249,9 @@ static void recipe_row(Ui *ui, int food, int slot, int boost, float y, float hei
         ui_image(ui, ui->art->food[food], stage, WHITE, true);
         label(ui, recipe->name, 320, y + layout.name_y, 194, layout.name_size, UI_SEA);
         char text[64];
-        snprintf(text, sizeof text, "Stock: %d / %d", d->kitchen.stock[food],city_stock_limit(g->city,d,food));
+        int held = counter_held(g->city,food);
+        if (held) snprintf(text,sizeof text,"%d free, %d held",d->kitchen.stock[food],held);
+        else snprintf(text,sizeof text,"Stock: %d / %d",d->kitchen.stock[food],city_stock_limit(g->city,d,food));
         label(ui, text, 320, y + layout.stock_y, 190, layout.stock_size,
               fits ? UI_BARK : (Color){162,43,24,255});
         timer(ui, 482, y, production_eta(boost,day_recipe_ticks(d,food),g->fast));
@@ -309,7 +311,8 @@ void full_panel(Ui *ui)
                 if (job_slot(station,i) == slot) job = &second->jobs[i];
     }
     int number = g->branch_selected && second ? second->number : 1;
-    int limit = city_stock_limit(g->city,&g->day,food), have = k->stock[food], quantity = recipes[food].yield;
+    int held = counter_held(g->city,food);
+    int limit = city_stock_limit(g->city,&g->day,food), have = k->stock[food]+held, quantity = recipes[food].yield;
     bool ready = job && job->food == food && !job->ticks;
     bool fits = city_batch_fits(g->city,&g->day,food);
     // Completing a new home can expand production while this panel is open.
@@ -336,7 +339,8 @@ void full_panel(Ui *ui)
         DrawRectangleRoundedLinesEx(card,.17f,10,3,UI_TEAK);
         ui_image(ui,ui->art->food[food],(Rectangle){338,230,152,145},WHITE,true);
         label(ui,recipes[food].name,726,250,425,36,UI_SEA);
-        label(ui,TextFormat("In pantry: %d / %d",have,limit),726,305,425,30,UI_BARK);
+        label(ui,held ? TextFormat("Storage: %d / %d   (%d held)",have,limit,held) :
+                       TextFormat("In pantry: %d / %d",have,limit),726,305,425,30,UI_BARK);
         label(ui,ready ? TextFormat("Ready: %d     Free up: %d",quantity,have-(limit-quantity))
                          : "Check the slot again.",
               726,351,425,26,(Color){162,43,24,255});
@@ -704,6 +708,11 @@ void production_panel(Ui *ui)
                   (Action){ACT_SPEED, 0}, true);
     ui_icon_button(ui, UI_CANCEL, GLYPH_NONE, (Vector2){1170, 106}, 74, NULL, (Action){ACT_CLOSE, 0}, true);
 
+    int counter = selected_counter(g);
+    if (counter)
+        ui_bar_button(ui,UI_GREEN,(Rectangle){1022,9,184,52},
+                      TextFormat("Counter %d/%d",counter_count(g->city,counter,-1),COUNTER_SIZE),
+                      (Action){ACT_COUNTER,counter},true);
     if (branch)
         ui_bar_button(ui,UI_BLUE,(Rectangle){234,113,216,44},"Move",(Action){ACT_BRANCH_MOVE,0},true);
     if (contest)
