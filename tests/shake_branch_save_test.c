@@ -509,6 +509,20 @@ static void personal_tastings(bool garden)
     city_houses_away(city,SHAKE_WINDOW,false);
     roundtrip("BBCA");
     CHECK(!city_slot_save(stale,path));
+    unchanged(saved);
+
+    // Keep every delivery and offer current; rewind only one active timer.
+    CHECK(city_slot_load(&stale,path,0) && city_attach(stale,&old));
+    ++stale->homes[1].wish.shake_window;
+    CHECK(stale->homes[1].wish.shakes == 1 && city_wish_valid(&old,&stale->homes[1]));
+    CHECK(!city_slot_save(stale,path));
+    unchanged(saved);
+
+    CHECK(city_slot_load(&stale,path,0) && city_attach(stale,&old));
+    ++stale->homes[0].wish.fur_ticks;
+    CHECK(stale->homes[0].wish.shakes == 2 && city_wish_valid(&old,&stale->homes[0]));
+    CHECK(!city_slot_save(stale,path));
+    unchanged(saved);
     city_free(stale);
     size_t counters = shops+BRANCH;
     fault(3,'9');
