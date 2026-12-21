@@ -1413,11 +1413,12 @@ The station identifies the shop Patrick is helping. A grill alone keeps `BBC7`.
 The first paid City plot uses `BBC9`. The branch count can be zero. After
 the counts come four bytes for the number of paid City plots and six
 16-byte records for plots 13–18 (signed x, y, crop and remaining ticks).
-Wave 25 cannot load `BBC6`. Keep a
-backup before switching builds: Wave 20 cannot read `BBC3`, Wave 23 cannot
-read `BBC4` and Wave 24 cannot read `BBC5` or the new Fred name index in a
-construction-only `BBC4`. Existing towns that use none of these features retain their
-Story formats. No separate land executable is required.
+Back up the town before switching builds. The earliest readers for `BBC6`,
+`BBC7`, `BBC8`, `BBC9` and `BBCA` are Waves 26, 31, 34, 35 and 36 respectively.
+Wave 20 cannot read `BBC3`, Wave 23 cannot read `BBC4` and Wave 24 cannot
+read `BBC5` or the new Fred name index in a construction-only `BBC4`.
+Existing towns that use none of these features retain their Story formats.
+No separate land executable is required.
 
 **Personal Kelp Shake tastings (HEX-591):** After Dave first turns green,
 `src/core/{housing.h,civilian_wishes.c}` allows spare drinks in civilian
