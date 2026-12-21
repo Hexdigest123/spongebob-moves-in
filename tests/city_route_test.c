@@ -155,6 +155,133 @@ static void check_walk(const City *city, Cell start, CityId id, CityRouteStatus 
     city_route_free(&route);
 }
 
+static void live_addresses(void)
+{
+    FirstDay day;
+    City *city = new_city(11);
+    CHECK(city_attach(city,&day));
+    CityId home = city_at(city,day.opening[1]);
+    Cell start = {18,11};
+    // Both addresses stay in the original map. Buying outer land lets the
+    // walker leave this dead end and cross two sand cells to the door.
+    purchase(city,0,1);
+    check_empty(city,start,home,CITY_ROUTE_TRANSFER);
+    purchase(city,-1,1);
+    check_walk(city,start,home,CITY_ROUTE_ENTRANCE,2,(Cell){16,11});
+    Cell clearing = {17,11};
+    CHECK(day_clear(&day,clearing,0));
+    CHECK(day_start_clearing(&day,clearing,1,SPROUT,NULL));
+    check_empty(city,clearing,home,CITY_ROUTE_INVALID);
+    check_walk(city,start,home,CITY_ROUTE_ENTRANCE,3,(Cell){16,10});
+    day.clearing[0].ticks = 0;
+    check_empty(city,clearing,home,CITY_ROUTE_INVALID);
+    CHECK(day_collect_clearing(&day,0,NULL));
+    check_walk(city,start,home,CITY_ROUTE_ENTRANCE,2,(Cell){16,11});
+    city_free(city);
+}
+
+static int path_cost(const City *city, const CityRoute *route)
+{
+    int total = 0;
+    for (size_t i = 0; i < route->count; ++i) total += city_paved(city,route->hops[i]) ? 1 : 3;
+    return total;
+}
+
+enum { W = 2*DAY_EDGE, H = DAY_EDGE, INF = 3*W*H };
+
+// Bellman-Ford uses the generated costs directly, independent of the sparse
+// search, its queue order and the city's traversal index.
+static void reference_costs(int step[H][W], int dist[H][W])
+{
+    bool changed;
+    do {
+        changed = false;
+        for (int y = 0; y < H; ++y) {
+            for (int x = 0; x < W; ++x) {
+                if (!step[y][x]) continue;
+                int best = dist[y][x];
+                if (x && dist[y][x-1] < best) best = dist[y][x-1];
+                if (y && dist[y-1][x] < best) best = dist[y-1][x];
+                if (x+1 < W && dist[y][x+1] < best) best = dist[y][x+1];
+                if (y+1 < H && dist[y+1][x] < best) best = dist[y+1][x];
+                if (best + step[y][x] >= dist[y][x]) continue;
+                dist[y][x] = best + step[y][x];
+                changed = true;
+            }
+        }
+    } while (changed);
+}
+
+// Two isolated parcels, translated into the classic grid for its door tests.
+static void randomized_costs(void)
+{
+    uint32_t seed = 580;
+    for (int trial = 0; trial < 64; ++trial) {
+        City *city = new_city(11);
+        // Vary the road range, including towns without any paving.
+        if (trial >= 32) city_sync_roads(city,&(Town){0});
+        int road_width = trial < 32 ? W : trial%(W+1);
+        for (int px = 0; px >= -2; --px) buy(city,px,1,NULL);
+        for (int y = 0; y < H; ++y) place(city,BENCH,0,H+y,0);
+        int facing = trial%4;
+        Object shop = {KRUSTY_KRAB,W-7,2};
+        CityId id = place(city,shop.kind,shop.x-W,shop.y+H,facing);
+        Cell start = {-W,H+trial%H};
+        int step[H][W] = {0}, dist[H][W];
+        for (int y = 0; y < H; ++y) {
+            for (int x = 0; x < W; ++x) {
+                Cell c = {x-W,y+H};
+                dist[y][x] = same(c,start) ? 0 : INF;
+                if (city_at(city,c)) continue;
+                seed = 1664525u*seed + 1013904223u;
+                unsigned roll = (seed >> 16)%10;
+                if (roll < 2 && !same(c,start)) place(city,BENCH,c.x,c.y,0);
+                else {
+                    step[y][x] = roll < 6 && x >= W-road_width ? 1 : 3;
+                    if (step[y][x] == 1) CHECK(city_pave(city,c,true));
+                }
+            }
+        }
+        reference_costs(step,dist);
+
+        int entrance = INF, edge = INF;
+        bool street = false;
+        for (int y = 0; y < H; ++y) {
+            for (int x = 0; x < W; ++x) {
+                Cell local = {x,y}, goal = {x-W,y+H};
+                int d = dist[y][x];
+                if (d < entrance && street_at_entrance(local,shop,facing)) entrance = d;
+                if (d < edge && street_at_door_facing(local,shop,facing)) edge = d;
+                if (d < INF && step[y][x] == 1) street = true;
+                CityRoute route = city_route_cell(city,start,goal);
+                if (d == INF) {
+                    CHECK(route.status == (step[y][x] ? CITY_ROUTE_BLOCKED : CITY_ROUTE_INVALID));
+                    CHECK(!route.count && !route.hops);
+                } else {
+                    CHECK(route.status == CITY_ROUTE_ENTRANCE);
+                    CHECK(same(check_path(city,start,&route),goal) && path_cost(city,&route) == d);
+                }
+                city_route_free(&route);
+            }
+        }
+        CityRoute route = city_route(city,start,id);
+        if (entrance < INF || edge < INF || street) {
+            Cell end = check_path(city,start,&route);
+            Cell local = {end.x+W,end.y-H};
+            CHECK((unsigned)local.x < W && (unsigned)local.y < H);
+            CHECK(route.status == (entrance < INF ? CITY_ROUTE_ENTRANCE : CITY_ROUTE_TRANSFER));
+            CHECK(path_cost(city,&route) == dist[local.y][local.x]);
+            if (entrance < INF) {
+                CHECK(street_at_entrance(local,shop,facing) && path_cost(city,&route) == entrance);
+            } else if (edge < INF) {
+                CHECK(street_at_door_facing(local,shop,facing) && path_cost(city,&route) == edge);
+            } else CHECK(city_paved(city,end));
+        } else CHECK(route.status == CITY_ROUTE_BLOCKED && !route.count && !route.hops);
+        city_route_free(&route);
+        city_free(city);
+    }
+}
+
 static void nearby_shop(void)
 {
     // On the untouched seed-42 terrain, the old street search walked 23–25
@@ -219,6 +346,19 @@ static void detour_and_transfer(void)
     check_empty(city,end,shop,CITY_ROUTE_TRANSFER);
     CHECK(city_remove(city,city_at(city,gap)));
     check_walk(city,end,shop,CITY_ROUTE_ENTRANCE,1,gap);
+    city_free(city);
+
+    // Both street ends are ten cells from the sealed home by Euclidean
+    // distance. A* reaches (2,10) first, but (0,16) costs seven versus nine.
+    city = new_city(11);
+    buy(city,0,1,NULL);
+    buy(city,-1,1,NULL);
+    CityId home = place(city,CONE_HOME,-9,9,0);
+    for (int y = 9; y <= 10; ++y) place(city,BENCH,-7,y,0);
+    for (int x = -9; x <= -8; ++x) place(city,BENCH,x,11,0);
+    for (int y = 10; y <= 12; ++y) CHECK(city_pave(city,(Cell){2,y},true));
+    CHECK(city_pave(city,(Cell){0,16},true));
+    check_walk(city,(Cell){1,14},home,CITY_ROUTE_TRANSFER,3,(Cell){0,16});
     city_free(city);
 }
 
@@ -350,6 +490,8 @@ static void long_route(void)
 int main(void)
 {
     legacy();
+    live_addresses();
+    randomized_costs();
     nearby_shop();
     detour_and_transfer();
     obstacles();

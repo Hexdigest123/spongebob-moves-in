@@ -7,11 +7,14 @@
 #include <limits.h>
 #include <string.h>
 
-/* BBC1 review / BBC2 live: little-endian header, one complete Story image, extra parcels in
- * purchase order, dynamic records in ID order, then FNV-1a over all of it.
+/* BBC1 review / BBC2 and BBC3 live: little-endian header, one Story image,
+ * extra parcels in purchase order, dynamic records in ID order, then FNV-1a
+ * over all of it. BBC3 uses signed origins in the image and inserts a 64-bit
+ * lot mask, a 32-bit plot mask and a 32-bit outer campus flag immediately
+ * before the BBC2 clearing data.
  * Each parcel is x, y and 81 edit bytes. Records start with ID and type;
- * the payload follows the field order in city.h. Only IDs, the seed and
- * the two counts take 64 bits. All other numbers take 32 bits. */
+ * the payload follows the field order in city.h. IDs, the seed and the
+ * two counts take 64 bits. Other record and header numbers take 32 bits. */
 enum {
     STORY_SIZE = 4, SEED = 8, GENERATION = 16, NEXT_ID = 20,
     PARCELS = 28, RECORDS = 36, HEADER_SIZE = 44,
@@ -195,7 +198,7 @@ static bool write_clearing(Stream *s, const FirstDay *day)
     return true;
 }
 
-static bool write_city(FILE *file, const City *city, const uint8_t *story, size_t size)
+static bool write_city(FILE *file, const City *city, const uint8_t *story, size_t size, bool signed_save)
 {
     Stream s = {file, fnv_basis};
     const FirstDay *day = city->story;
@@ -209,7 +212,7 @@ static bool write_city(FILE *file, const City *city, const uint8_t *story, size_
     if (city->attached) {
         if (city->count-base != (size_t)day->outer_parcels || !city_connected(city) || !clear_state(city))
             return false;
-        header[3] = '2';
+        header[3] = signed_save ? '3' : '2';
     }
     put32(header + STORY_SIZE, (uint32_t)size);
     put64(header + SEED, city->seed);
@@ -218,6 +221,13 @@ static bool write_city(FILE *file, const City *city, const uint8_t *story, size_
     put64(header + PARCELS, city->count - base);
     put64(header + RECORDS, city->used - first);
     if (!write_bytes(&s, header, sizeof header) || !write_bytes(&s, story, size)) return false;
+    if (signed_save) {
+        uint8_t layout[16];
+        put64(layout,day->seam_lots);
+        put32(layout+8,day->seam_plots);
+        put32(layout+12,day->outer_campus);
+        if (!write_bytes(&s,layout,sizeof layout)) return false;
+    }
     if (city->attached && !write_clearing(&s,day)) return false;
     size_t saved = 0;
     for (size_t i = 0; i < city->count; ++i) {
@@ -278,7 +288,8 @@ static City *read_city(FILE *file, uint64_t legacy_seed, bool live)
     uint8_t header[HEADER_SIZE], data[DAY_SAVE_BYTES];
     FirstDay story;
     if (!read_bytes(&s, header, 4)) return NULL;
-    if (memcmp(header, live ? "BBC2" : "BBC1", 4)) {
+    bool signed_save = live && !memcmp(header,"BBC3",4);
+    if (!signed_save && memcmp(header, live ? "BBC2" : "BBC1", 4)) {
         memcpy(data, header, 4);
         size_t size = 4 + fread(data + 4, 1, sizeof data - 4, file);
         return day_decode(&story, data, size) ? city_import(&story, legacy_seed) : NULL;
@@ -286,12 +297,19 @@ static City *read_city(FILE *file, uint64_t legacy_seed, bool live)
     if (!read_bytes(&s, header + 4, sizeof header - 4)) return NULL;
     uint32_t size = get32(header + STORY_SIZE);
     uint64_t extra = live ? get64(header+PARCELS) : 0;
+    if (extra > INT_MAX-12 || (signed_save && !extra) || size > sizeof data ||
+        !read_bytes(&s, data, size)) return NULL;
+    DayLayout layout;
+    if (signed_save) {
+        uint8_t bytes[16];
+        if (!read_bytes(&s,bytes,sizeof bytes) || get32(bytes+12) > 1) return NULL;
+        layout = (DayLayout){get64(bytes),get32(bytes+8),get32(bytes+12) != 0};
+    }
     uint8_t fields[16] = {0};
-    if (extra > INT_MAX-12 || size > sizeof data || !read_bytes(&s, data, size) ||
-        (live && !read_bytes(&s,fields,4))) return NULL;
+    if (live && !read_bytes(&s,fields,4)) return NULL;
     uint32_t mask = get32(fields);
-    if (mask >> (CLEAR_JOB_COUNT+1) || !day_decode_city(&story,data,size,(int)extra,(mask&1) != 0))
-        return NULL;
+    if (mask >> (CLEAR_JOB_COUNT+1) ||
+        !day_decode_city(&story,data,size,(int)extra,(mask&1) != 0,signed_save ? &layout : NULL)) return NULL;
     for (int i = 0; i < CLEAR_JOB_COUNT; ++i) {
         if (!(mask & (2u << i))) continue;
         if (story.clearing[i].kind || !read_bytes(&s,fields,sizeof fields)) return NULL;
@@ -301,8 +319,14 @@ static City *read_city(FILE *file, uint64_t legacy_seed, bool live)
         story.clearing[i] = (ClearingJob){c,0,(Kind)kind,get_int(fields+12)};
     }
     City *city = city_import(&story, get64(header + SEED));
-    if (city) city->expanded_save = live;
-    if (city && (!read_extension(&s, city, header) || (live && !clear_state(city)))) {
+    if (!city) return NULL;
+    city->expanded_save = live;
+    city->signed_save = signed_save;
+    // Install outer ownership, roads, roots and dynamic occupants before
+    // checking and indexing the Story footprints in the replacement city.
+    Town town;
+    if (!read_extension(&s, city, header) ||
+        (live && (!day_town(&story,&town) || !city_sync_story(city,&town) || !clear_state(city)))) {
         city_free(city);
         return NULL;
     }
@@ -358,15 +382,33 @@ bool city_slot_save(const City *city, const char *path)
     return city_save(city,path);
 }
 
+static bool needs_signed_layout(const Town *town)
+{
+    for (int i = 0; i < town->count; ++i) {
+        Object o = town->objects[i];
+        Footprint f = town_footprint(town,footprints,i);
+        if (o.x < 0 || o.y < 0 || o.x > TOWN_SIZE-f.w || o.y > TOWN_SIZE-f.h) return true;
+    }
+    return false;
+}
+
 bool city_save(const City *city, const char *path)
 {
-    if (!city || !path || !*path || (city->expanded_save && !city->attached)) return false;
+    if (!city || !path || !*path) return false;
+    if (!city->attached && (city->expanded_save || city->story->outer_parcels || city->story->signed_layout))
+        return false;
     char tmp[4096];
     int n = snprintf(tmp, sizeof tmp, "%s.tmp", path);
     if (n < 0 || (size_t)n >= sizeof tmp) return false;
     uint8_t story[DAY_SAVE_BYTES];
     size_t size = day_encode(city->story, story);
     if (!size) return false;
+    bool signed_save = city->signed_save;
+    if (city->attached) {
+        Town town;
+        if (!day_town(city->story,&town) || !city_validate_layout(city,&town)) return false;
+        signed_save = signed_save || needs_signed_layout(&town);
+    }
 
     // The standalone review can import Story for comparison, but may
     // replace only a previous review file. Live migration is explicit.
@@ -382,10 +424,13 @@ bool city_save(const City *city, const char *path)
         }
         City *previous = read_and_close(old, city->seed, city->attached);
         if (!previous) return false;
+        // The first BBC3 save may have happened earlier in this same session.
+        signed_save = signed_save || previous->signed_save;
         city_free(previous);
     } else if (errno != ENOENT) return false;
 
+    if (signed_save && (!city->attached || !city->story->outer_parcels)) return false;
     FILE *file = fopen(tmp, "wb");
     if (!file) return false;
-    return save_finish(file, write_city(file, city, story, size), tmp, path);
+    return save_finish(file, write_city(file, city, story, size, signed_save), tmp, path);
 }

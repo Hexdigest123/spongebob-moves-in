@@ -40,7 +40,7 @@ int campus_size(const Game *g, Object o, int flipped)
 
 static Campus campus(const Game *g, Object o, int size, int flipped)
 {
-    float mid = (size-1)*.5f;
+    double mid = (size-1)*.5;
     return (Campus){cell_screen(g->camera,o.x+mid,o.y+mid),
                     zoom_scale(g->camera.zoom)*size/CAMPUS_SIZE,
                     (flipped & 1) ? -1 : 1,(flipped & 2) ? -1 : 1};

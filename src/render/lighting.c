@@ -1,5 +1,6 @@
 #include "render/lighting.h"
 #include "render/party.h"
+#include "render/scenery.h"
 
 #include <math.h>
 #include <rlgl.h>
@@ -128,6 +129,7 @@ static const Pane panes[KIND_COUNT][4] = {
     [DAVE_HOME]      = {{75,93,13,6},{85,143,10,5}},
     [JUDY_HOME]      = {{75,93,13,6},{85,143,10,5}},
     [HARRY_HOME]     = {{156,110,11,8},{52,187,10,8},{119,195,6,4}},
+    [CIVILIAN_HOME]  = {{54,149.5f,8,7},{167,105.5f,8,11}},
     [NET_STORE]      = {{56,156,6,6},{177,119,6,6}},
     [WORKSHOP]       = {{89,182,6,7}},
     [ROCKET]         = {{62,37,8,4},{27,53,8,6},{99,73,8,5}},
@@ -167,6 +169,7 @@ static const Pane rear_panes[KIND_COUNT][4] = {
     [DAVE_HOME]      = {{145,93,13,6},{135,143,10,5}},
     [JUDY_HOME]      = {{145,93,13,6},{135,143,10,5}},
     [HARRY_HOME]     = {{64,110,11,8},{168,187,10,8}},
+    [CIVILIAN_HOME]  = {{55,115,8,7},{148,143,8,11}},
     [WORKSHOP]       = {{131,182,6,7},{35,132,4,4}},
 };
 
@@ -344,12 +347,15 @@ static const Vector2 thresholds[KIND_COUNT] = {
     [POLICE_STATION]={184,199}, [GYM]={152,189}, [CINEMA]={168,188},
     [JAIL]={196,193}, [MUSEUM]={157,188}, [NET_STORE]={108,178},
     [DAVE_HOME]={119,182}, [JUDY_HOME]={119,182}, [HARRY_HOME]={119,212},
+    [CIVILIAN_HOME]={154,200},
     [WORKSHOP]={171,194}, [KELPSHAKE]={169,205}, [PERFUME_SHOP]={154,205}
 };
 
 typedef struct {
     Rectangle box;
-    int kind, depth, town_index;
+    int kind;
+    int64_t depth;
+    int town_index;
     bool preview;
     int facing;
 } Sprite;
@@ -375,8 +381,7 @@ static int visible_sprites(const Game *g, const Art *art, Sprite sprites[MAX_OBJ
         int facing = preview ? g->preview_flipped : g->town.flipped[i];
         Rectangle box = object_box(g,art,o,facing);
         if (!CheckCollisionRecs(box,region)) continue;
-        Footprint f = preview ? oriented(footprints[o.kind],facing) : town_footprint(&g->town,footprints,i);
-        int depth = 2*(o.x+o.y)+f.w+f.h-2;
+        int64_t depth = preview ? 0 : object_depth(&g->town,i);
         sprites[count++] = (Sprite){box,o.kind,depth,preview ? g->moving : i,preview,facing};
     }
     return count;
@@ -387,22 +392,22 @@ static bool covered(const Game *g, const Sprite *sprites, int count, int index, 
     if (sprites[index].preview) return false;
     // Foreground performances and finds have a separate pixel cutout.
     if (g->mode == STORY) {
-        float base = sprites[index].box.y + sprites[index].box.height*catalog[sprites[index].kind].anchor;
+        float base = depth_screen(g->camera,sprites[index].depth);
         if (g->gary.visible) {
             Rectangle pet = gary_box(g);
-            if (pet.y+pet.height >= base && CheckCollisionPointRec(p,pet)) return true;
+            if (pet.y+pet.height > base && CheckCollisionPointRec(p,pet)) return true;
         }
         for (int i = 0; i < RESIDENT_COUNT; ++i) {
             if (!day_present(&g->day,i) || day_away(&g->day,i) || g->day.visits[i] > 0) continue;
             Rectangle body = resident_box(g,i);
-            if (body.y+body.height >= base && CheckCollisionPointRec(p,body) && !resident_foreground(g,i))
+            if (body.y+body.height > base && CheckCollisionPointRec(p,body) && !resident_foreground(g,i))
                 return true;
         }
     }
     for (int j = 0; j < count; ++j) {
         Sprite other = sprites[j];
         if (!other.preview && (other.depth < sprites[index].depth ||
-            (other.depth == sprites[index].depth && j <= index))) continue;
+            (other.depth == sprites[index].depth && other.town_index <= sprites[index].town_index))) continue;
         Rectangle b = other.box;
         if (p.x < b.x || p.x >= b.x+b.width || p.y < b.y || p.y >= b.y+b.height) continue;
         Object o = other.town_index < 0 ? g->preview : g->town.objects[other.town_index];

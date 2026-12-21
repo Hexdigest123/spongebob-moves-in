@@ -90,7 +90,11 @@ void story_hud(Ui *ui)
     Rectangle view = view_bounds();
     locator(ui);
     wish_markers(ui);
-    if (ui->draw && g->gary.searching && !g->level_ticks && g->message_time <= 0 &&
+    if (g->following && !g->level_ticks && g->message_time <= 0 && g->panel == NO_PANEL) {
+        ui_bar_button(ui,UI_BLUE,(Rectangle){465,view.y+105,350,48},
+                      TextFormat("Following %s   /   Stop",resident_names[g->following-1]),
+                      (Action){ACT_CLOSE,0},true);
+    } else if (ui->draw && g->gary.searching && !g->level_ticks && g->message_time <= 0 &&
         g->panel == NO_PANEL && g->drag_food < 0 && !g->activity_open) {
         Rectangle box = {390,view.y+108,500,58};
         DrawRectangleRounded(box,1,10,UI_SEA);

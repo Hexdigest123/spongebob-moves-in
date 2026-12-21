@@ -1,4 +1,5 @@
 #include "game.h"
+#include "core/city_route.h"
 
 #include <math.h>
 
@@ -6,8 +7,10 @@ static const Cell dirs[] = {{1,0},{0,1},{-1,0},{0,-1}};
 
 static bool clear(const Game *g, Cell c)
 {
-    return day_owned(&g->day,c) && town_at(&g->town,footprints,c) < 0 &&
-           day_clearing(&g->day,c,0) < 0 && day_clearing(&g->day,c,1) < 0;
+    bool open = g->city && g->day.signed_layout ?
+        city_owned(g->city,c) && !city_at(g->city,c) && !city_obstacle(g->city,c) :
+        day_owned(&g->day,c) && town_at(&g->town,footprints,c) < 0;
+    return open && day_clearing(&g->day,c,0) < 0 && day_clearing(&g->day,c,1) < 0;
 }
 
 static bool same(Cell a, Cell b)
@@ -57,35 +60,61 @@ static bool stair(const Game *g, Cell *out)
     return false;
 }
 
+static bool has_step(const Walker *w)
+{
+    return w->remaining > 0 && w->remaining <= TOWN_SIZE*TOWN_SIZE;
+}
+
 static bool busy(const Game *g, Cell c)
 {
     for (int i = 0; i < RESIDENT_COUNT; ++i) {
         if (!resident_available(g,i)) continue;
         const Walker *w = &g->walkers[i];
-        if (gap(w->position,c) < .95f || (w->elapsed && same(w->route[w->remaining-1],c)))
+        if (gap(w->position,c) < .95f ||
+            (w->elapsed && has_step(w) && same(w->route[w->remaining-1],c)))
             return true;
     }
     return false;
+}
+
+// Center the short outing on its starting stair, even across a parcel seam.
+// Only a return in a classic town uses the whole original grid.
+static bool visit(const GaryState *s, Cell c, bool seen[][TOWN_SIZE])
+{
+    if (!s->returning) {
+        c.x = c.x-s->target.x+GARY_RANGE;
+        c.y = c.y-s->target.y+GARY_RANGE;
+    }
+    if (!town_inside(c) || seen[c.y][c.x]) return false;
+    seen[c.y][c.x] = true;
+    return true;
 }
 
 // Outings fit in a tiny stack. On the way home, even after a relocation
 // or a long leash walk, retain just the first step to the live entrance.
 static bool route(Game *g, Cell entry)
 {
+    GaryState *s = &g->gary;
+    if (s->returning && g->city && g->day.signed_layout) {
+        CityRoute path = city_route_cell(g->city,s->target,entry);
+        bool found = path.status == CITY_ROUTE_ENTRANCE && path.count && clear(g,path.hops[0]);
+        if (found) s->target = path.hops[0];
+        city_route_free(&path);
+        return found;
+    }
+
     typedef struct { Cell cell; int parent, steps; } Stop;
     Stop queue[TOWN_SIZE*TOWN_SIZE];
     bool seen[TOWN_SIZE][TOWN_SIZE] = {0};
-    GaryState *s = &g->gary;
+    if (!visit(s,s->target,seen)) return false;
     queue[0] = (Stop){.cell=s->target};
-    seen[s->target.y][s->target.x] = true;
     int count = 1, goal = 0, best = -1;
     for (int i = 0; i < count; ++i) {
         Stop from = queue[i];
         if (!s->returning && from.steps == GARY_RANGE) continue;
         for (int j = 0; j < 4; ++j) {
             Cell c = {from.cell.x+dirs[j].x,from.cell.y+dirs[j].y};
-            if (!day_owned(&g->day,c) || seen[c.y][c.x] || !clear(g,c)) continue;
-            seen[c.y][c.x] = true;
+            if (!visit(s,c,seen) || !clear(g,c)) continue;
             int at = count++;
             queue[at] = (Stop){c,i,from.steps+1};
             if (s->returning) {
@@ -121,7 +150,7 @@ static void join(Game *g)
     float best = -1;
     for (int j = 0; j < 4; ++j) {
         Cell c = {w->cell.x+dirs[j].x,w->cell.y+dirs[j].y};
-        if (!clear(g,c) || (w->remaining && same(c,w->route[w->remaining-1]))) continue;
+        if (!clear(g,c) || (has_step(w) && same(c,w->route[w->remaining-1]))) continue;
         float score = gap(w->position,c) + !busy(g,c);
         if (score > best) {
             start = c;
@@ -159,7 +188,7 @@ bool gary_wait(const Game *g)
     const Walker *w = &g->walkers[SPONGEBOB];
     const GaryState *s = &g->gary;
     if (on_leash(g) && s->transfer) return true;
-    if (!on_leash(g) || !s->leashed || !w->remaining || w->elapsed) return false;
+    if (!on_leash(g) || !s->leashed || !has_step(w) || w->elapsed) return false;
     if (!same(s->target,w->cell)) return true;
     Cell next = w->route[w->remaining-1];
     float dx = w->cell.x-s->position.x, dy = w->cell.y-s->position.y;

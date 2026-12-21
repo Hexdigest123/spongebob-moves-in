@@ -187,6 +187,8 @@ static void full_town(void)
     d->lab_done = d->work_done[PLANKTON] = d->larry_met = 1;
     place(WORKSHOP);
     place(GYM);
+    CHECK(day_population(d) == 16 && day_housing_status(d) == HOUSING_NEEDS_RESIDENTS);
+    CHECK(!passport_claim(d,35,NULL));
     CHECK(day_welcome_neptune(d));
     d->jelly_toast_made = d->museum_done = d->stash_done = d->work_done[NEPTUNE] = 1;
     d->kitchen.stock[LEMONADE] = d->kitchen.stock[APPLE_JUICE] = d->kitchen.stock[SALTY_BANANA] = 1;
@@ -198,13 +200,26 @@ static void finale(void)
 {
     full_town();
     FirstDay *d = &game.day;
-    d->kitchen.xp = 754075;
+    d->kitchen.xp = 754074;
+    CHECK(day_population(d) == 17 && town_level(d->kitchen.xp).number == 34);
+    CHECK(day_housing_status(d) == HOUSING_NEEDS_XP && !passport_claim(d,35,NULL));
+    CHECK(day_credit(d,(Payout){.xp=1}));
     reload(false);
     CHECK(!d->stamps && passport_count(d,STAMP_READY) == 25);
+    CHECK(day_housing_status(d) == HOUSING_NEEDS_STAMP);
+    FirstDay other = *d;
+    CHECK(passport_claim(&other,34,NULL) && day_housing_status(&other) == HOUSING_NEEDS_STAMP);
     d->jelly = INT_MAX-4;
     CHECK(!passport_claim(d,35,NULL) && !d->stamps);
+    CHECK(day_housing_status(d) == HOUSING_NEEDS_STAMP && d->jelly == INT_MAX-4);
     d->jelly = 10;
-    for (int level = 35; level >= 11; --level) {
+    Payout paid;
+    CHECK(passport_claim(d,35,&paid) && paid.jelly == 5 && !paid.coins && !paid.xp);
+    CHECK(day_housing_status(d) == HOUSING_READY && !passport_claim(d,35,NULL) && d->jelly == 15);
+    reload(true); // BBE9 with only Full house stamped.
+    CHECK(d->stamps == (1u<<24) && day_housing_status(d) == HOUSING_READY);
+    CHECK(!passport_claim(d,35,NULL) && d->jelly == 15);
+    for (int level = 34; level >= 11; --level) {
         CHECK(passport_claim(d,level,NULL) && !passport_claim(d,level,NULL));
         CHECK(day_valid(d));
     }
@@ -213,6 +228,43 @@ static void finale(void)
     CHECK(passport_count(d,STAMP_TAKEN) == 25 && !passport_count(d,STAMP_READY));
     CHECK(day_credit(d,(Payout){.xp=100}) && d->jelly == 39 && !passport_claim(d,35,NULL));
     CHECK(town_level(d->kitchen.xp).number == 35 && !town_level(d->kitchen.xp).next_xp);
+    place(ANCHOR_HOME);
+    CHECK(day_population(d) == 18 && day_housing_status(d) == HOUSING_READY);
+}
+
+static void housing_preview(void)
+{
+    full_town();
+    game.panel = BUILD_PANEL;
+    game.day.kitchen.xp = passport_xp(35)-1;
+    press(344,74,ACT_HOUSE_PREVIEW);
+    CHECK(game.panel == PASSPORT_PANEL && game.passport_level == 35 && game.tool == BROWSE);
+    game.day.kitchen.xp++;
+    int jelly = game.day.jelly;
+    press(990,557,ACT_STAMP_CLAIM);
+    CHECK(game.day.jelly == jelly+5);
+    game.dirty = false;
+    FirstDay before = game.day;
+    Town town = game.town;
+    press(990,557,ACT_HOUSE_PREVIEW);
+    CHECK(game.tool == PLACE && game.panel == NO_PANEL && game.preview.kind == CIVILIAN_HOME);
+    game.pinned = true;
+    editor_action(&game,(Action){ACT_FLIP,0});
+    CHECK(game.preview_flipped == 1);
+    editor_action(&game,(Action){ACT_CONFIRM,0});
+    CHECK(game.panel == PASSPORT_PANEL && game.tool == BROWSE && !game.dirty);
+    editor_action(&game,(Action){ACT_CLOSE,0});
+    CHECK(game.panel == LEVEL_PANEL);
+    press(991,77,ACT_HOUSE_PREVIEW);
+    CHECK(game.tool == PLACE);
+    press(996,633,ACT_CLOSE);
+    CHECK(game.tool == BROWSE && game.panel == LEVEL_PANEL);
+    editor_action(&game,(Action){ACT_BUILD,0});
+    press(344,74,ACT_HOUSE_PREVIEW);
+    CHECK(game.tool == PLACE);
+    editor_action(&game,(Action){ACT_CLOSE,0});
+    CHECK(game.tool == BROWSE && game.panel == BUILD_PANEL && !game.dirty);
+    CHECK(!memcmp(&game.day,&before,sizeof before) && !memcmp(&game.town,&town,sizeof town));
 }
 
 int main(void)
@@ -220,5 +272,6 @@ int main(void)
     middle();
     shops();
     finale();
+    housing_preview();
     return 0;
 }

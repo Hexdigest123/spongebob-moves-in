@@ -119,6 +119,7 @@ void editor_paint(Game *game, bool erase)
             bool expanded = !game->town.expanded_index_plus1 && next.expanded_index_plus1;
             game->town = next;
             if (expanded) story_layout_changed(game,BOATING_SCHOOL);
+            else city_sync_roads(game->city,&game->town);
             game->dirty = true;
         } else commit(game, &next);
         if (!game->painting) game->cue = CUE_PATH;
@@ -278,6 +279,11 @@ static void back(Game *game)
         int original = game->moving;
         bool restore = game->restore_lot != 0;
         enter_tool(game, BROWSE);
+        if (game->mode == STORY && game->preview.kind == CIVILIAN_HOME) {
+            game->panel = game->house_return;
+            game->house_return = NO_PANEL;
+            game->message_time = 0;
+        }
         if (restore) {
             game->panel = BUILD_PANEL;
             game->message_time = 0;
@@ -428,6 +434,12 @@ static void save_error_action(Game *g, Action action)
 
 void editor_action(Game *game, Action action)
 {
+    if (game->following && action.type != ACT_BLOCK && action.type != ACT_NONE &&
+        action.type != ACT_SPEED && action.type != ACT_MUTE && action.type != ACT_FULLSCREEN &&
+        action.type != ACT_GRID && action.type != ACT_ZOOM) {
+        game->following = 0;
+        if (action.type == ACT_CLOSE && game->panel == NO_PANEL && game->tool == BROWSE) return;
+    }
     if (action.type == ACT_FULLSCREEN) {
         game->toggle_fullscreen = true;
         game->cue = CUE_TAP;

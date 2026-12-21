@@ -179,6 +179,11 @@ typedef struct {
     int sectors; // owned bits, row-major 4x4
     int outer_parcels; // Derived from the city extension; never indexed into the fixed grid.
     bool outer_cleared; // Checked against the signed root edits at load.
+    bool signed_layout; // Only the city extension can authorize outer Story placements.
+    bool outer_campus; // Explicit 6x6 placement when only the old 3x3 fits the original map.
+    // A set bit means the corresponding placed origin really is (-1,-1).
+    uint64_t seam_lots;
+    uint32_t seam_plots;
     unsigned char paving[ROAD_BYTES]; // XOR with starter roads, row-major, low bit first
     Cell lots[LOT_COUNT];  // (-1, -1) until placed or while stored
     int construction[LOT_COUNT]; // production ticks until open; the lot is already occupied
@@ -471,6 +476,8 @@ int day_production_eta(const FirstDay *day, int food, int ticks, bool fast);
 int day_recipe_ticks(const FirstDay *day, int food);
 bool day_unlocked(const FirstDay *day, int lot);
 bool day_owned(const FirstDay *day, Cell cell);
+// Original ownership or a plausible outer coordinate. City checks actual outer terrain.
+bool day_layout_cell(const FirstDay *day, Cell cell);
 // Part 0 is the main piece, 1 its companion. Caller verifies a visible hit.
 bool day_cleared(const FirstDay *day, Cell cell, int part);
 bool day_clear(FirstDay *day, Cell cell, int part);

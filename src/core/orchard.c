@@ -45,7 +45,7 @@ bool orchard_valid(const FirstDay *day)
         }
         if (!orchard_kind(t.kind) || t.yield < 2 || t.yield > 6 ||
             t.ticks < 0 || t.ticks > tree_defs[t.kind-APPLE_TREE].seconds * SIM_HZ ||
-            !day_owned(day,(Cell){t.x,t.y}) || day_tree_at(day,(Cell){t.x,t.y}) != i)
+            !day_layout_cell(day,(Cell){t.x,t.y}) || day_tree_at(day,(Cell){t.x,t.y}) != i)
             return false;
         ++counts[t.kind-APPLE_TREE];
     }

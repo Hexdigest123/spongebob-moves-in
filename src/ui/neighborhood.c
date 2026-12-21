@@ -1,4 +1,5 @@
 #include "ui/widgets.h"
+#include "core/level.h"
 
 #include <math.h>
 #include <stddef.h>
@@ -54,12 +55,17 @@ static void planner(Ui *ui)
         ui_bar_button(ui,UI_BLUE,(Rectangle){974,47,150,57},"Asphalt (R)",(Action){ACT_ROADS,0},
                       day_built(&ui->game->day,PINEAPPLE_LOT));
     }
-    inset(ui,(Rectangle){153,55,198,52},UI_BARK,UI_HONEY);
-    ui_image(ui,ui->art->ui[UI_COINS],(Rectangle){141,47,64,64},WHITE,true);
+    bool housing = build && town_level(ui->game->day.kitchen.xp).number >= PASSPORT_FIRST;
+    float wallet = housing ? 98 : 153;
+    inset(ui,(Rectangle){wallet,55,housing ? 166 : 198,52},UI_BARK,UI_HONEY);
+    ui_image(ui,ui->art->ui[UI_COINS],(Rectangle){wallet-12,47,64,64},WHITE,true);
     if (ui->draw) {
         const char *coins = TextFormat("%d", ui->game->day.kitchen.coins);
-        ui_text(ui,ui->art->title,coins,(Vector2){268,80},ui_fit(ui->art->title,coins,33,134),UI_CREAM);
+        ui_text(ui,ui->art->title,coins,(Vector2){wallet+(housing ? 104 : 115),80},
+                ui_fit(ui->art->title,coins,33,housing ? 105 : 134),UI_CREAM);
     }
+    if (housing)
+        ui_bar_button(ui,UI_BLUE,(Rectangle){271,47,155,57},"Houses",(Action){ACT_HOUSE_PREVIEW,0},true);
 }
 
 static const char *card_hint(const FirstDay *d, int lot, bool unlocked)
@@ -411,6 +417,8 @@ static void move_list(Ui *ui)
     enum { PAGE_SIZE = 9 };
     int last = (town->count-1)/PAGE_SIZE, page = ui->game->move_page;
     if (page < 0 || page > last) page = 0;
+    if (ui->game->city)
+        caption(ui,"Click a picture to move it, or Find to visit.",827,148,617,26,UI_SEA);
     int plot = 0, start = PAGE_SIZE*page;
     for (int i = 0; i < town->count && i < start+PAGE_SIZE; i++) {
         Object o = town->objects[i];
@@ -420,13 +428,20 @@ static void move_list(Ui *ui)
         Rectangle box = {x-160,y-52,320,104};
         bool hot = ui_hover(ui,box);
         if (hot) ui->act = (Action){ACT_MOVE,i};
+        CityId address = city_at(ui->game->city,(Cell){o.x,o.y});
+        Rectangle locate = {x-47,y+1,192,42};
+        bool find = address && ui_hover(ui,locate);
+        if (find) ui->act = (Action){ACT_FIND_ADDRESS,(int)address};
         if (!ui->draw) continue;
         inset(ui,box,hot ? UI_CREAM : UI_PARCH, hot ? UI_AQUA : UI_TEAK);
         ui_placed_image(ui,i,(Rectangle){x-146,y-43,90,84},WHITE);
         const char *title = o.kind == GARDEN ? TextFormat("Garden plot %d",plot) :
                             o.kind == MOAI ? "Squidward's House" : catalog[o.kind].name;
         caption(ui,title,x+49,y-17,194,29,UI_SEA);
-        caption(ui,TextFormat("Tile %d, %d",o.x+1,o.y+1),x+49,y+19,190,23,UI_TEAK);
+        if (address) {
+            inset(ui,locate,find ? UI_AQUA : UI_SEA,UI_BARK);
+            caption(ui,TextFormat("Find   %d, %d",o.x+1,o.y+1),x+49,y+22,174,23,find ? UI_SEA : UI_CREAM);
+        } else caption(ui,TextFormat("Tile %d, %d",o.x+1,o.y+1),x+49,y+19,190,23,UI_TEAK);
     }
     ui_bar_button(ui,UI_BLUE,(Rectangle){460,570,360,61},"Choose on map",(Action){ACT_MOVE,-1},true);
     if (last) {

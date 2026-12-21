@@ -81,11 +81,11 @@ static int location_rank(const FirstDay *day, const Town *town, Cell c, int kind
     for (int i = 0; i < town->count; ++i) {
         Object o = town->objects[i];
         Footprint f = town_footprint(town,footprints,i);
-        int dx = 2*(c.x-o.x)-f.w+1, dy = 2*(c.y-o.y)-f.h+1;
-        int depth = (dx+dy)*8;
+        int64_t dx = 2*((int64_t)c.x-o.x)-f.w+1, dy = 2*((int64_t)c.y-o.y)-f.h+1;
+        int64_t depth = (dx+dy)*8;
         // The school sits off-center inside its driving course.
         float half = o.kind == BOATING_SCHOOL ? 32*f.w : catalog[o.kind].width/2;
-        float gap = abs(dx-dy)*16-half;
+        float gap = llabs(dx-dy)*16-half;
         if (gap < 22 && depth > -220 && depth < 80) return TIGHT;
         if (kind != FIND_CHEST || !catalog_rotatable(o.kind) || f.w+f.h < 3 ||
             depth < 0 || depth > 48 || gap > 72) continue;

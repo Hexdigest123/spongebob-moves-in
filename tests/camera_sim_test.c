@@ -95,8 +95,13 @@ static void tour(Game *g, int t)
     static const Vector2 delta[] = {{2,1},{-2,1},{-2,-1},{2,-1}};
     int side = t/(10*SIM_HZ)%4, phase = t%(10*SIM_HZ);
     g->pressed = g->panning = phase > 6*SIM_HZ && phase < 9*SIM_HZ;
-    if (!phase) camera_zoom(&g->camera,side < 2 ? -2 : 2,(Vector2){500,350});
-    camera_pan(&g->camera,delta[side]);
+    if (g->city) {
+        if (!phase) story_zoom(&g->camera,side < 2 ? -2 : 2,(Vector2){500,350});
+        story_pan(&g->camera,delta[side]);
+    } else {
+        if (!phase) camera_zoom(&g->camera,side < 2 ? -2 : 2,(Vector2){500,350});
+        camera_pan(&g->camera,delta[side]);
+    }
 }
 
 // Replay logical targets at fixed times. Screen clicks at the same pixel
@@ -290,6 +295,72 @@ static void replay(bool full, bool fast, bool benchmark)
     if (benchmark) for (int i = 0; i < VIEWS; ++i) timings(i);
 }
 
+// Exercise the live expansion with three independent parcel stores. Keep
+// the same occupants, clocks and road intervention under different cameras.
+static void west(bool fast, bool benchmark)
+{
+    printf("8 parcels/3 residents, west of zero, %dx, %d ticks per view\n",fast ? 20 : 1,TICKS);
+    for (int run = 0; run < (benchmark ? RUNS : 1); ++run) {
+        setup(false,fast);
+        for (int i = 0; i < VIEWS; ++i) {
+            Game *g = &game[i];
+            g->city = city_import(&g->day,42);
+            CHECK(g->city && city_attach(g->city,&g->day));
+            for (int x = 0; x >= -3; --x) {
+                CityQuote q;
+                CHECK(city_quote(g->city,(Cell){x,1},&q) && city_purchase(g->city,q));
+            }
+            for (int x = -27; x < 0; ++x)
+                for (int y = 9; y <= 17; ++y) {
+                    if (!city_obstacle(g->city,(Cell){x,y})) continue;
+                    CHECK(city_clear(g->city,(Cell){x,y},0));
+                    g->day.outer_cleared = true;
+                }
+            CHECK(day_move(&g->day,&g->town,day_lot_index(&g->day,DAVE_LOT),(Cell){-24,12}));
+            CHECK(day_move(&g->day,&g->town,day_lot_index(&g->day,BAKERY_LOT),(Cell){-2,10}));
+            CHECK(day_move(&g->day,&g->town,0,(Cell){-14,9}));
+            for (int x = -24; x < 0; ++x) CHECK(city_pave(g->city,(Cell){x,14},true));
+            for (int x = 0; x <= 10; ++x) CHECK(day_road(&g->day,&g->town,(Cell){x,14},true));
+            g->day.dave_rent = SIM_HZ;
+            story_layout_changed(g,DAVE_HOME);
+            if (i == DISTANT) {
+                editor_action(g,(Action){ACT_LEVEL,0});
+                editor_action(g,(Action){ACT_FOLLOW,DAVE});
+                CHECK(g->following == DAVE+1);
+            }
+            if (i == TOUR) g->camera.center = project(-7,13);
+            CHECK(day_start(&g->day,job_slot(OVEN,0),BUN));
+        }
+        bool crossed = false, arrived = false;
+        for (int t = 0; t < TICKS; ++t) {
+            for (int i = 0; i < VIEWS; ++i) {
+                Game *g = &game[i];
+                double start = benchmark ? now_us() : 0;
+                if (i == TOUR) tour(g,t);
+                if (t == EDIT || t == EDIT*2) {
+                    CHECK(city_pave(g->city,(Cell){-8,14},t != EDIT));
+                    story_layout_changed(g,-1);
+                }
+                frame(g);
+                if (g->following) story_follow_camera(g);
+                if (benchmark) samples[i][run*TICKS+t] = now_us()-start;
+            }
+            crossed |= game[HOME].walkers[DAVE].cell.x < 0;
+            arrived |= game[HOME].day.visits[DAVE] > 0;
+            for (int i = 1; i < VIEWS; ++i) compare(i);
+        }
+        CHECK(crossed && arrived);
+        for (int i = 0; i < VIEWS; ++i) {
+            Game *g = &game[i];
+            CHECK(day_valid(&g->day) && city_validate_layout(g->city,&g->town));
+            CHECK(!g->day.kitchen.jobs[job_slot(OVEN,0)].ticks);
+            city_free(g->city);
+            g->city = NULL;
+        }
+    }
+    if (benchmark) for (int i = 0; i < VIEWS; ++i) timings(i);
+}
+
 int main(int argc, char **argv)
 {
     bool benchmark = argc == 2 && !strcmp(argv[1],"--benchmark");
@@ -304,6 +375,7 @@ int main(int argc, char **argv)
     for (int full = 0; full <= 1; ++full)
         for (int fast = 0; fast <= 1; ++fast)
             replay(full,fast,benchmark);
+    for (int fast = 0; fast <= 1; ++fast) west(fast,benchmark);
     puts("Story simulation matched at every tick across all three camera paths.");
     return EXIT_SUCCESS;
 }

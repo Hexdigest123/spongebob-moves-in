@@ -4,12 +4,20 @@
 #include "core/day.h"
 #include <stddef.h>
 
-// The city extension embeds exactly one standalone Story save. Keep its
-// migration, byte order, validation and timer conversions in one place.
+// The city extension embeds one Story image. BBC3 alone supplies the
+// masks distinguishing a placement at (-1,-1) from an absent object
+// and the explicit campus expansion across the original boundary.
+typedef struct {
+    uint64_t seam_lots;
+    uint32_t seam_plots;
+    bool outer_campus;
+} DayLayout;
+
 enum { DAY_SAVE_BYTES = 6619 };
 size_t day_encode(const FirstDay *day, uint8_t data[DAY_SAVE_BYTES]);
 bool day_decode(FirstDay *day, const uint8_t *data, size_t size);
-bool day_decode_city(FirstDay *day, const uint8_t *data, size_t size, int outer_parcels, bool outer_cleared);
+bool day_decode_city(FirstDay *day, const uint8_t *data, size_t size, int outer_parcels,
+                     bool outer_cleared, const DayLayout *layout);
 
 // Only an open failure for a missing file permits a new slot. Unsupported
 // formats and damaged files stay occupied even if errno still says ENOENT.

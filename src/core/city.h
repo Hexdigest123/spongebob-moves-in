@@ -62,6 +62,13 @@ bool city_cleared(const City *city, Cell world, int part);
 bool city_obstacle(const City *city, Cell world);
 int city_root_kind(const City *city, Cell world); // -1 when no generated root remains.
 
+// day_town reconstructs the fixed Story slots. Check their footprints against
+// the purchased land and edits before publishing a new layout or saving it.
+PlaceResult city_check_story(const City *city, const Town *town, Object object, int moving, int facing);
+bool city_validate_layout(const City *city, const Town *town);
+bool city_sync_story(City *city, const Town *town);
+void city_sync_roads(City *city, const Town *town);
+
 typedef struct {
     Cell parcel;
     size_t purchased;

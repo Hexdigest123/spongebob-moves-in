@@ -122,6 +122,7 @@ static void camera_controls(Game *game, float dt)
         return;
     }
     if (game->mode == STORY && game->city) {
+        if (x || y) game->following = 0;
         if (x || y) story_pan(&game->camera,delta);
         if (steps) story_zoom(&game->camera,steps,anchor);
     } else {
@@ -214,6 +215,7 @@ static void drag_view(Game *game)
     float dx = point.x - game->press_at.x, dy = point.y - game->press_at.y;
     if (!game->panning && dx * dx + dy * dy < 25.0f) return;
     if (game->activity_open) story_deselect(game);
+    game->following = 0;
     game->panning = true;
     Vector2 delta = {point.x - game->last_pointer.x, point.y - game->last_pointer.y};
     if (game->panel == DESTINATION_PANEL) destination_camera(game,delta,0,point);
@@ -384,7 +386,7 @@ void editor_update(Game *game, const Art *art, float dt)
             editor_paint(game, game->erasing || button == MOUSE_BUTTON_RIGHT);
     } else if (game->tool == PLACE) {
         if (game->over_world && (!game->pinned || click)) editor_preview_at(game, game->pointer);
-        if (click) {
+    if (click) {
             game->pinned = game->mode == SANDBOX || preview_result(game) == PLACE_OK;
             game->message_time = 0;
         }
@@ -407,6 +409,7 @@ void editor_update(Game *game, const Art *art, float dt)
                 return;
             }
             bool scenery = index < 0 && story_scenery(game,art,click);
+            if (click) game->following = 0;
             if (click && !scenery) story_click(game,index);
         } else if (click && game->selected != game->hovered) {
             game->selected = game->hovered;

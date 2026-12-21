@@ -12,6 +12,7 @@ enum {
 typedef struct {
     Cell at;
     uint8_t edits[CITY_CELLS];
+    uint8_t roots[CITY_CELLS]; // Generated kind + 1; independent of the mutable clear bits.
     CityId occupant[CITY_CELLS]; // Rebuilt from placements, never serialized.
 } CityParcel;
 
@@ -19,6 +20,7 @@ struct City {
     FirstDay *story;
     bool attached; // A running Story borrows Game.day. Standalone cities own this allocation.
     bool expanded_save; // A live extended slot must never be downgraded.
+    bool signed_save; // BBC3 once the saved layout crosses the original boundary.
     uint64_t seed;
     uint32_t generation;
     CityId next_id;
@@ -34,6 +36,8 @@ struct City {
 // Replay already paid purchases without debiting the wallet a second time.
 bool city_extend(City *city, Cell parcel);
 bool city_connected(const City *city);
+// Live traversal cost: blocked 0, paved 1, sand 3.
+int city_step_cost(const City *city, Cell cell);
 // Import records in increasing ID order, preserving gaps after removals.
 bool city_restore(City *city, CityRecord record);
 

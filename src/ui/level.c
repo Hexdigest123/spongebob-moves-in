@@ -125,19 +125,26 @@ static void experience(Ui *ui, const FirstDay *d)
 static void neighbors(Ui *ui, const FirstDay *day)
 {
     Rectangle sheet = {126,222,763,176};
-    DrawRectangleRounded(sheet,.2f,12,UI_PARCH);
-    DrawRectangleRoundedLinesEx(sheet,.2f,12,3,UI_BARK);
-    ui_text(ui,ui->art->title,TextFormat("Population   %d / %d",day_population(day),RESIDENT_COUNT),
-            (Vector2){508,241},28,UI_CREAM);
+    if (ui->draw) {
+        DrawRectangleRounded(sheet,.2f,12,UI_PARCH);
+        DrawRectangleRoundedLinesEx(sheet,.2f,12,3,UI_BARK);
+        ui_text(ui,ui->art->title,TextFormat("Population   %d / %d",day_population(day),RESIDENT_COUNT),
+                (Vector2){285,241},26,UI_CREAM);
+        ui_text_left(ui,ui->art->body,"Click a resident to follow them",
+                     (Vector2){492,227},24,UI_SEA);
+    }
     for (int i = 0; i < RESIDENT_COUNT; ++i) {
         bool here = day_present(day,i);
         int columns = (RESIDENT_COUNT+1)/2;
         int row_count = i < columns ? columns : RESIDENT_COUNT-columns;
         float width = sheet.width/row_count;
         float x = sheet.x + width*(i%columns+.5f), y = 279+68*(i/columns);
+        bool hot = here && ui_hover(ui,(Rectangle){x-width*.5f,y-22,width,66});
+        if (hot) ui->act = (Action){ACT_FOLLOW,i};
+        if (!ui->draw) continue;
         int lot = day_home_lot(i);
         int kind = lot < 0 ? KRUSTY_KRAB : lot_kinds[lot];
-        DrawCircleV((Vector2){x,y},21,here ? UI_SEA : UI_TEAK);
+        DrawCircleV((Vector2){x,y},hot ? 24 : 21,hot ? UI_HONEY : here ? UI_SEA : UI_TEAK);
         DrawCircleV((Vector2){x,y},19,here ? UI_AQUA : UI_CREAM);
         ui_image(ui,here ? ui->art->people[i] : ui->art->objects[kind],(Rectangle){x-18,y-18,36,36},
                  here ? WHITE : ColorAlpha(UI_SEA,.38f),here);
@@ -282,7 +289,6 @@ void level_panel(Ui *ui)
         ui_plank(ui,(Rectangle){413,24,454,80});
         ui_text(ui,ui->art->title,"Town progress",(Vector2){640,62},45,UI_CREAM);
         experience(ui,day);
-        neighbors(ui,day);
         Rectangle slots = {901,222,253,176};
         DrawRectangleRounded(slots,.2f,12,UI_PARCH);
         DrawRectangleRoundedLinesEx(slots,.2f,12,3,UI_BARK);
@@ -294,6 +300,7 @@ void level_panel(Ui *ui)
         const char *line = goal(day);
         ui_text(ui,ui->art->body,line,(Vector2){640,548},ui_fit(ui->art->body,line,27,1010),UI_CREAM);
     }
+    neighbors(ui,&ui->game->day);
     ui_icon_button(ui,UI_CANCEL,GLYPH_NONE,(Vector2){1176,72},82,NULL,(Action){ACT_CLOSE,0},true);
     const FirstDay *d = &ui->game->day;
     bool ready = daily_available(d,ui->game->local_date);
@@ -301,6 +308,10 @@ void level_panel(Ui *ui)
                   ready ? "Daily bonus!" : "Daily bonus",(Action){ACT_DAILY,0},true);
     if (day_neptune_ready(d))
         ui_bar_button(ui,UI_GREEN,(Rectangle){887,46,242,65},"Fry Cook Museum",(Action){ACT_MUSEUM,NEPTUNE},true);
+    else if (town_level(d->kitchen.xp).number >= PASSPORT_FIRST)
+        ui_bar_button(ui,UI_BLUE,(Rectangle){887,46,242,65},
+                      day_housing_status(d) == HOUSING_READY ? "House preview" : "Full house",
+                      (Action){ACT_HOUSE_PREVIEW,0},true);
     bool show_store = !day_built(d,NET_LOT) && day_unlocked(d,NET_LOT);
     float x = show_store ? 135 : 265;
     ui_bar_button(ui,UI_BLUE,(Rectangle){x,572,230,62},"Journal",(Action){ACT_GUIDE,0},true);

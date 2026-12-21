@@ -18,12 +18,15 @@ typedef struct {
 } CityRoute;
 
 // Classic trips to original buildings approach the nearest street and stay
-// on its paving, or use sand if no street is reachable. Trips outside the
-// original grid or to a dynamic building seek the lowest-cost walk to an
+// on its paving, or use sand if no street is reachable. Live towns with
+// outer land and trips to dynamic buildings seek the lowest-cost walk to an
 // entrance (paving 1, sand 3), transferring only if no entrance is reachable.
 // Both successful statuses allow zero hops. Replan by the same ID after edits.
 // The caller owns the returned path independently of the city's lifetime.
 CityRoute city_route(const City *city, Cell start, CityId building);
+// Route to an exact walkable cell. Success is CITY_ROUTE_ENTRANCE, including
+// a zero-hop route when already there. An isolated goal has no transfer.
+CityRoute city_route_cell(const City *city, Cell start, Cell goal);
 void city_route_free(CityRoute *route);
 
 #endif

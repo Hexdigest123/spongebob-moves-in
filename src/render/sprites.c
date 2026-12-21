@@ -367,17 +367,22 @@ static void load_rear_views(Art *art, LoadReport *report)
     static const int sites[] = {SITE_TRAP,SITE_CASTLE,SITE_STADIUM};
     enum { TOWN_FRAMES = sizeof buildings / sizeof *buildings };
     _Static_assert(TOWN_FRAMES + sizeof sites / sizeof *sites == 36, "Check rear elevation atlas");
-    for (int i = 0; i <= 36; ++i) {
-        // The original atlas is full. Later shops supply a matching rear file.
-        bool separate = i == 36;
+    // The original atlas is full. Later buildings supply a matching rear file.
+    static const struct { int kind; const char *path; } extra[] = {
+        {KELPSHAKE,"desktop/kelpshake-rear.png"},
+        {CIVILIAN_HOME,"desktop/civilian-house-rear.png"}
+    };
+    for (int i = 0; i < 36+(int)(sizeof extra/sizeof *extra); ++i) {
+        bool separate = i >= 36;
         bool site = !separate && i >= TOWN_FRAMES;
-        int k = separate ? KELPSHAKE : site ? sites[i-TOWN_FRAMES] : buildings[i];
+        int k = separate ? extra[i-36].kind : site ? sites[i-TOWN_FRAMES] : buildings[i];
         Texture2D front = site ? art->ui[UI_TRAP+i-TOWN_FRAMES] : art->objects[k];
         int span = front.width > front.height ? front.width : front.height;
         if (!span) continue; // Missing front already reported.
         Rectangle box = {(i%COLUMNS)*SIDE,(i/COLUMNS)*SIDE,
                          (SIDE*front.width+span/2)/span,(SIDE*front.height+span/2)/span};
-        Image frame = separate ? load_image("desktop/kelpshake-rear.png",report) : ImageFromImage(sheet,box);
+        const char *source = separate ? extra[i-36].path : path;
+        Image frame = separate ? load_image(source,report) : ImageFromImage(sheet,box);
         if (!frame.data) {
             ++report->failed;
             continue;
@@ -388,7 +393,7 @@ static void load_rear_views(Art *art, LoadReport *report)
             continue;
         }
         art->rear_masks[k] = frame;
-        upload(&art->rear[k],&frame,false,path,report);
+        upload(&art->rear[k],&frame,false,source,report);
         if (k == ROCK_HOME && art->lifted_rock_mask.data) {
             // Both elevations share the dome outline below the weather vane.
             // Keep the new vane and markings, but use the rounded underside
@@ -403,12 +408,12 @@ static void load_rear_views(Art *art, LoadReport *report)
         }
         Image cast = shadow_mask(k,k == ROCK_HOME ? art->lifted_rear_mask : frame);
         if (cast.data) {
-            upload(&art->rear_shadow[k],&cast,false,path,report);
+            upload(&art->rear_shadow[k],&cast,false,source,report);
             UnloadImage(cast);
         }
         Image glass = rear_light_mask(k,frame);
         if (glass.data) {
-            upload(&art->rear_glass[k],&glass,false,path,report);
+            upload(&art->rear_glass[k],&glass,false,source,report);
             UnloadImage(glass);
         }
     }

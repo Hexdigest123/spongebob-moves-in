@@ -17,9 +17,19 @@ Click a plant or rock to clear it. After your first clear, press C to
 drag over several pieces and review the total before paying.
 In Land, select an owned parcel and press R or C to edit it directly.
 L switches back to the land map from either tool.
+Build and move across owned parcels. Clear plants and rocks on new sand first.
+In Build > Move, click the picture to move a building or Find to visit it.
+Click the XP star, then a resident to follow them. Pan, press Esc or click Stop
+to take control of the camera again. Home returns to the original town.
+After building beyond the original map, keep a backup before switching builds.
+Older versions cannot open the new save format.
 Click the XP star > Town Passport to preview 25 goals across levels 11-35.
 Pick a card for directions. Use Stamp it! to collect jelly once per goal.
 Drink stamps check your Pantry and leave the drink there for a wish.
+From level 11, Build > Houses shows the Full house goal. Claim it with
+17 Story residents at level 35 to preview a Civilian House. Pin it, turn
+it with F, then press Esc to return. This preview costs nothing.
+In Sandbox, Build > Homes lets you place and save the house.
 Drag meals from the Wishes tray onto a resident or their wish cloud.
 Use Shift-click to fill free slots or collect every ready job at a station.
 Once Patrick and Squidward move in, Q > Requests pairs two stocked wishes.

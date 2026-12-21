@@ -127,7 +127,7 @@ town_asset("packaging/bikini-bottom.png" "assets/desktop/bikini-bottom.png")
 foreach(sprite daves-house meal-faces neighbor-meals moods net-store wanted-poster fields-sign twin-light sunset-light
                patrick-rock-lift patrick-rock-sand patrick-builder jelly-trap sand-castle sand-stadium karate-headguard
                sightseeing-camera fresh-bun contest-barbell flower-pot held-bouquet held-perfume
-               rear-views officer-sage officer-sage-portrait officer-coral officer-coral-portrait
+                rear-views civilian-house-rear officer-sage officer-sage-portrait officer-coral officer-coral-portrait
                kelpshake kelpshake-rear kelp-shake ticki-sign ticki-shore music-grove tikis ticki-canoe ticki-paddler)
     town_asset("assets/desktop/${sprite}.png")
 endforeach()
@@ -161,11 +161,12 @@ if(BUILD_TESTING)
                   lagoon_guest bubble_ride retreat daily outings finds icecream requests gifts museum passport cake station_audio
                   pearl pearl_story allowance allowance_story rocket_audio gene gene_walk manray manray_walk jail good_deed
                   progression save_recovery manray_audio city terrain city_route camera_sim city_stroke live_land
-                  land_panel landscape_city outer_clear clear_brush)
+                  land_panel landscape_city outer_clear clear_brush outer_story signed_day outer_save outer_companions
+                  outer_render outer_walk civilian_house)
         add_executable(${test}_test tests/${test}_test.c)
-        if(test MATCHES "^(core|catalog|production|day|day_save|streets|level|fishing|quests|destinations|preferences|selling|workshop|market|orchard|drinks|elapsed|police|kelp|ticki|leash|daily|pearl|allowance|gene|manray|progression|save_recovery|city|terrain|city_route|city_stroke)$")
+        if(test MATCHES "^(core|catalog|production|day|day_save|streets|level|fishing|quests|destinations|preferences|selling|workshop|market|orchard|drinks|elapsed|police|kelp|ticki|leash|daily|pearl|allowance|gene|manray|progression|save_recovery|city|terrain|city_route|city_stroke|signed_day|outer_save)$")
             target_link_libraries(${test}_test PRIVATE town_core)
-        elseif(test MATCHES "^(editor|story|walk|visits|traffic|mood|jellies|fish_walk|fishing_story|jelly_food|commute|work|fields|encounters|juice|decor|activities|discovery|dialogue|cinema|plankton|pantry|drumming|larry|films|school|chum|orchard_story|kelp_quest|kelp_story|gary|leash_story|tiki_guest|lagoon_guest|bubble_ride|retreat|outings|finds|icecream|requests|gifts|museum|passport|cake|station_audio|pearl_story|allowance_story|jail|good_deed|camera_sim|live_land|land_panel|landscape_city|outer_clear|clear_brush)$")
+        elseif(test MATCHES "^(editor|story|walk|visits|traffic|mood|jellies|fish_walk|fishing_story|jelly_food|commute|work|fields|encounters|juice|decor|activities|discovery|dialogue|cinema|plankton|pantry|drumming|larry|films|school|chum|orchard_story|kelp_quest|kelp_story|gary|leash_story|tiki_guest|lagoon_guest|bubble_ride|retreat|outings|finds|icecream|requests|gifts|museum|passport|cake|station_audio|pearl_story|allowance_story|jail|good_deed|camera_sim|live_land|land_panel|landscape_city|outer_clear|clear_brush|outer_story|outer_companions|outer_render|outer_walk|civilian_house)$")
             target_link_libraries(${test}_test PRIVATE town_play)
         else()
             target_link_libraries(${test}_test PRIVATE town_view)

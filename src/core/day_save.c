@@ -120,7 +120,8 @@
  * BBED (6619 bytes) appends Jail x, y, low facing bit and construction
  * at 6559 (rear in BBDQ), Man Ray's rent at 6575 and nine BBDR fields
  * at 6579. His work uses live ticks. FNV-1a follows at 6615.
- * Besides -1 sentinels, visits and the builder can be negative. */
+ * Besides -1 sentinels, visits and the builder can be negative.
+ * Embedded in BBC3, Story object origins are signed 32-bit cells. */
 enum { LEGACY_FOODS = 8, LEGACY_JOBS = 24, BBD6_FOODS = 11, BBD6_JOBS = 25,
        BBD7_FOODS = 15, BBD7_JOBS = 29, BBD8_LOTS = 29,
        LEGACY_RESIDENTS = 8, BBDD_COOLDOWNS = 15, BBDE_JOBS = 34, BBDE_MAPS = 2,
@@ -462,6 +463,8 @@ static bool fits_menu(const FirstDay *d, int foods)
 static bool needs_bbd7(const FirstDay *d, int **values)
 {
     if (!fits_menu(d, day_built(d, NET_LOT) ? BBD6_FOODS : LEGACY_FOODS)) return true;
+    // A placed decoration at (-1,-1) has the same origins as an empty slot.
+    if (d->seam_lots >> FIELDS_LOT) return true;
     // Compare with exactly what loading an older save would supply.
     FirstDay initial;
     day_init(&initial);
@@ -1084,15 +1087,40 @@ static uint32_t get32(const uint8_t *p)
     return value;
 }
 
-static bool read_fields(const uint8_t *data, int **values, int count)
+// Only the five groups of Story origins can exceed the old negative range.
+// Check field identity on that uncommon path: these same blocks also store
+// jobs, visits, inventory, and destination coordinates with their old limits.
+static bool signed_coordinate(const FirstDay *day, const int *field)
+{
+    if (!day || !day->signed_layout) return false;
+    for (int i = 0; i < DAY_OPENING; ++i)
+        if (field == &day->opening[i].x || field == &day->opening[i].y) return true;
+    for (int i = 0; i < LOT_COUNT; ++i)
+        if (field == &day->lots[i].x || field == &day->lots[i].y) return true;
+    for (int i = 0; i < EXTRA_PLOTS; ++i)
+        if (field == &day->extra_plots[i].x || field == &day->extra_plots[i].y) return true;
+    for (int i = 0; i < TREE_LIMIT; ++i)
+        if (field == &day->trees[i].x || field == &day->trees[i].y) return true;
+    for (int i = 0; i < LIGHT_LIMIT; ++i)
+        if (field == &day->lights[i].x || field == &day->lights[i].y) return true;
+    return false;
+}
+
+static bool read_layout_fields(const FirstDay *day, const uint8_t *data, int **values, int count)
 {
     for (int i = 0; i < count; i++) {
         uint32_t v = get32(data + 4 * i);
         // day_valid checks the tighter bounds for each field.
-        if (v > INT_MAX && v < UINT32_MAX - (TRIP_LIMIT - 1u)) return false;
+        if (v > INT_MAX && v < UINT32_MAX - (TRIP_LIMIT - 1u) &&
+            !signed_coordinate(day,values[i])) return false;
         *values[i] = v > INT_MAX ? -1 - (int)(UINT32_MAX - v) : (int)v;
     }
     return true;
+}
+
+static bool read_fields(const uint8_t *data, int **values, int count)
+{
+    return read_layout_fields(NULL,data,values,count);
 }
 
 static uint32_t checksum(const uint8_t *data, int length)
@@ -1513,7 +1541,8 @@ size_t day_encode(const FirstDay *day, uint8_t data[DAY_SAVE_BYTES])
 
 bool day_save(const FirstDay *day, const char *path)
 {
-    if (!day || day->outer_parcels || day->outer_cleared || !path || !*path) return false;
+    if (!day || day->outer_parcels || day->outer_cleared || day->signed_layout || day->outer_campus ||
+        day->seam_lots || day->seam_plots || !path || !*path) return false;
     char tmp[4096];
     int n = snprintf(tmp, sizeof tmp, "%s.tmp", path);
     if (n < 0 || (size_t)n >= sizeof tmp) return false;
@@ -1555,13 +1584,15 @@ bool day_save_slot(const FirstDay *day, const char *path, bool creating)
 
 bool day_decode(FirstDay *day, const uint8_t *data, size_t size)
 {
-    return day_decode_city(day,data,size,0,false);
+    return day_decode_city(day,data,size,0,false,NULL);
 }
 
-bool day_decode_city(FirstDay *day, const uint8_t *data, size_t size, int outer_parcels, bool outer_cleared)
+bool day_decode_city(FirstDay *day, const uint8_t *data, size_t size, int outer_parcels,
+                     bool outer_cleared, const DayLayout *layout)
 {
     if (!day || !data || size < 4 || size > SAVE_SIZE ||
-        outer_parcels < 0 || outer_parcels > INT_MAX-12 || (outer_cleared && !outer_parcels)) return false;
+        outer_parcels < 0 || outer_parcels > INT_MAX-12 ||
+        (!outer_parcels && (outer_cleared || layout))) return false;
     int version;
     if (!memcmp(data, "BBED", 4)) version = 49;
     else if (!memcmp(data, "BBEC", 4)) version = 48;
@@ -1635,9 +1666,15 @@ bool day_decode_city(FirstDay *day, const uint8_t *data, size_t size, int outer_
     day_init(&next); // BBD1 had fixed opening origins and only the center sectors.
     next.outer_parcels = outer_parcels;
     next.outer_cleared = outer_cleared;
+    if (layout) {
+        next.signed_layout = true;
+        next.seam_lots = layout->seam_lots;
+        next.seam_plots = layout->seam_plots;
+        next.outer_campus = layout->outer_campus;
+    }
     int *values[BBD3_FIELDS];
     fields(&next, values);
-    if (!read_fields(data + 4, values, count)) return false;
+    if (!read_layout_fields(&next, data + 4, values, count)) return false;
     next.random = get32(data + name - 4);
     memcpy(next.name, data + name, NAME_SIZE);
     if (version >= 4) memcpy(next.cleared, data + CLEAR_OFFSET, DAY_CLEAR_BYTES);
@@ -1653,21 +1690,21 @@ bool day_decode_city(FirstDay *day, const uint8_t *data, size_t size, int outer_
     if (version >= 5) {
         int *extra[EXTRA_FIELDS];
         extra_fields(&next, extra);
-        if (!read_fields(data + EXTRA_OFFSET, extra, EXTRA_FIELDS) ||
+        if (!read_layout_fields(&next, data + EXTRA_OFFSET, extra, EXTRA_FIELDS) ||
             (version < 7 && !day_built(&next, PATRICK_LOT) && !day_built(&next, SQUIDWARD_LOT)))
             return false;
     }
     if (version >= 6) {
         int *store[STORE_FIELDS];
         store_fields(&next, store);
-        if (!read_fields(data + STORE_OFFSET, store, STORE_FIELDS) ||
+        if (!read_layout_fields(&next, data + STORE_OFFSET, store, STORE_FIELDS) ||
             (version == 6 && !day_built(&next, NET_LOT)))
             return false;
     }
     if (version >= 7) {
         int *extension[BBD7_FIELDS];
         bbd7_fields(&next, extension);
-        if (!read_fields(data + BBD7_OFFSET, extension, BBD7_FIELDS)) return false;
+        if (!read_layout_fields(&next, data + BBD7_OFFSET, extension, BBD7_FIELDS)) return false;
     } else {
         if (!fits_menu(&next, version == 6 ? BBD6_FOODS : LEGACY_FOODS)) return false;
         // BBD5 allowed a burger as Squidward's first or next wish.
@@ -1677,7 +1714,7 @@ bool day_decode_city(FirstDay *day, const uint8_t *data, size_t size, int outer_
     if (version >= 8) {
         int *decor[BBD8_FIELDS];
         bbd8_fields(&next, decor);
-        if (!read_fields(data + BBD8_OFFSET, decor, BBD8_FIELDS) ||
+        if (!read_layout_fields(&next, data + BBD8_OFFSET, decor, BBD8_FIELDS) ||
             (version == 8 && !needs_bbd8(&next)))
             return false;
     }
@@ -1707,7 +1744,7 @@ bool day_decode_city(FirstDay *day, const uint8_t *data, size_t size, int outer_
     if (version >= 14) {
         int *destinations[BBDE_FIELDS];
         bbde_fields(&next, destinations);
-        if (!read_fields(data + BBDE_OFFSET, destinations, BBDE_FIELDS) ||
+        if (!read_layout_fields(&next, data + BBDE_OFFSET, destinations, BBDE_FIELDS) ||
             (version == 14 && !needs_bbde(&next)))
             return false;
     } else if (version >= 11 && activity_version(&next) != version) return false;
@@ -1721,7 +1758,7 @@ bool day_decode_city(FirstDay *day, const uint8_t *data, size_t size, int outer_
     if (version >= 16) {
         int *places[BBDG_FIELDS];
         bbdg_fields(&next, places);
-        if (!read_fields(data + BBDG_OFFSET, places, BBDG_FIELDS) ||
+        if (!read_layout_fields(&next, data + BBDG_OFFSET, places, BBDG_FIELDS) ||
             (version < 19 && !needs_bbdg(&next)))
             return false;
     }
@@ -1753,14 +1790,14 @@ bool day_decode_city(FirstDay *day, const uint8_t *data, size_t size, int outer_
         int gym_flip;
         int *larry[BBDL_FIELDS];
         bbdl_fields(&next, &gym_flip, larry);
-        if (!read_fields(data + BBDL_OFFSET, larry, BBDL_FIELDS) ||
+        if (!read_layout_fields(&next, data + BBDL_OFFSET, larry, BBDL_FIELDS) ||
             (version == 21 && next.larry_met != 1) || (unsigned)gym_flip > 1) return false;
         next.lot_flips |= (uint64_t)gym_flip << GYM_LOT;
     }
     if (version >= 22) {
         int flips[BBDM_LOTS], *puff[BBDM_FIELDS];
         bbdm_fields(&next, flips, puff);
-        if (!read_fields(data + BBDM_OFFSET, puff, BBDM_FIELDS) ||
+        if (!read_layout_fields(&next, data + BBDM_OFFSET, puff, BBDM_FIELDS) ||
             (version == 22 && !day_placed(&next, SCHOOL_LOT))) return false;
         for (int i = 0; i < BBDM_LOTS; ++i) {
             if ((unsigned)flips[i] > 1) return false;
@@ -1770,7 +1807,7 @@ bool day_decode_city(FirstDay *day, const uint8_t *data, size_t size, int outer_
     if (version >= 23) {
         int mill_flip, *chum[BBDN_FIELDS];
         bbdn_fields(&next, &mill_flip, chum);
-        if (!read_fields(data + BBDN_OFFSET, chum, BBDN_FIELDS) || (unsigned)mill_flip > 1)
+        if (!read_layout_fields(&next, data + BBDN_OFFSET, chum, BBDN_FIELDS) || (unsigned)mill_flip > 1)
             return false;
         next.lot_flips |= (uint64_t)mill_flip << CHUMINATOR_LOT;
     }
@@ -1794,7 +1831,7 @@ bool day_decode_city(FirstDay *day, const uint8_t *data, size_t size, int outer_
     if (version >= 27) {
         int workshop_flip, *bots[BBDR_FIELDS];
         bbdr_fields(&next, &workshop_flip, bots);
-        if (!read_fields(data + BBDR_OFFSET, bots, BBDR_FIELDS) ||
+        if (!read_layout_fields(&next, data + BBDR_OFFSET, bots, BBDR_FIELDS) ||
             (unsigned)workshop_flip > 1 || (version == 27 && !day_placed(&next, WORKSHOP_LOT)))
             return false;
         next.lot_flips |= (uint64_t)workshop_flip << WORKSHOP_LOT;
@@ -1809,7 +1846,7 @@ bool day_decode_city(FirstDay *day, const uint8_t *data, size_t size, int outer_
     if (version >= 29) {
         int *orchard[BBDT_FIELDS];
         bbdt_fields(&next, orchard);
-        if (!read_fields(data + BBDT_OFFSET, orchard, BBDT_FIELDS)) return false;
+        if (!read_layout_fields(&next, data + BBDT_OFFSET, orchard, BBDT_FIELDS)) return false;
         next.tree_seed = get32(data + TREE_SEED_OFFSET);
         uint64_t stamp = get32(data + SAVED_AT_OFFSET) |
                          ((uint64_t)get32(data + SAVED_AT_OFFSET + 4) << 32);
@@ -1821,7 +1858,7 @@ bool day_decode_city(FirstDay *day, const uint8_t *data, size_t size, int outer_
     if (version >= 30) {
         int police_flip, *police[BBDU_FIELDS];
         bbdu_fields(&next, &police_flip, police);
-        if (!read_fields(data + BBDU_OFFSET, police, BBDU_FIELDS) ||
+        if (!read_layout_fields(&next, data + BBDU_OFFSET, police, BBDU_FIELDS) ||
             (unsigned)police_flip > 1 || (version == 30 && !day_placed(&next, POLICE_LOT)))
             return false;
         next.lot_flips |= (uint64_t)police_flip << POLICE_LOT;
@@ -1829,14 +1866,14 @@ bool day_decode_city(FirstDay *day, const uint8_t *data, size_t size, int outer_
     if (version >= 31) {
         int shake_flip, *kelp[BBDV_FIELDS];
         bbdv_fields(&next, &shake_flip, kelp);
-        if (!read_fields(data + BBDV_OFFSET, kelp, BBDV_FIELDS) || (unsigned)shake_flip > 1)
+        if (!read_layout_fields(&next, data + BBDV_OFFSET, kelp, BBDV_FIELDS) || (unsigned)shake_flip > 1)
             return false;
         next.lot_flips |= (uint64_t)shake_flip << KELPSHAKE_LOT;
     }
     if (version >= 32) {
         int sign_flip, *ticki[BBDW_FIELDS];
         bbdw_fields(&next, &sign_flip, ticki);
-        if (!read_fields(data + BBDW_OFFSET, ticki, BBDW_FIELDS) || (unsigned)sign_flip > 1 ||
+        if (!read_layout_fields(&next, data + BBDW_OFFSET, ticki, BBDW_FIELDS) || (unsigned)sign_flip > 1 ||
             (version == 32 && !day_placed(&next, TICKI_LOT))) return false;
         next.lot_flips |= (uint64_t)sign_flip << TICKI_LOT;
         next.site_flips[TICKI] = get32(data + TICKI_MASKS);
@@ -1885,7 +1922,7 @@ bool day_decode_city(FirstDay *day, const uint8_t *data, size_t size, int outer_
     if (version >= 40) {
         int flip, *ice[BBE4_FIELDS];
         bbe4_fields(&next, &flip, ice);
-        if (!read_fields(data + BBE4_OFFSET, ice, BBE4_FIELDS) || (unsigned)flip > 1 ||
+        if (!read_layout_fields(&next, data + BBE4_OFFSET, ice, BBE4_FIELDS) || (unsigned)flip > 1 ||
             (version == 40 && !day_placed(&next, ICE_CREAM_LOT))) return false;
         next.lot_flips |= (uint64_t)flip << ICE_CREAM_LOT;
     }
@@ -1901,7 +1938,7 @@ bool day_decode_city(FirstDay *day, const uint8_t *data, size_t size, int outer_
     if (version >= 43) {
         int flips[BBE7_LOTS], *gifts[BBE7_FIELDS];
         bbe7_fields(&next,flips,gifts);
-        if (!read_fields(data+BBE7_OFFSET,gifts,BBE7_FIELDS) ||
+        if (!read_layout_fields(&next, data+BBE7_OFFSET,gifts,BBE7_FIELDS) ||
             (version == 43 && !day_placed(&next,FLOWER_LOT))) return false;
         for (int i = 0; i < BBE7_LOTS; ++i) {
             if ((unsigned)flips[i] > 1) return false;
@@ -1921,7 +1958,7 @@ bool day_decode_city(FirstDay *day, const uint8_t *data, size_t size, int outer_
     if (version >= 46) {
         int flip, *pearl[BBEA_FIELDS];
         bbea_fields(&next, &flip, pearl);
-        if (!read_fields(data + BBEA_OFFSET, pearl, BBEA_FIELDS) || (unsigned)flip > 1 ||
+        if (!read_layout_fields(&next, data + BBEA_OFFSET, pearl, BBEA_FIELDS) || (unsigned)flip > 1 ||
             (version == 46 && (!day_placed(&next, ANCHOR_LOT) || needs_bbeb(&next))) ||
             (version == 47 && !needs_bbeb(&next))) return false;
         next.lot_flips |= (uint64_t)flip << ANCHOR_LOT;
@@ -1935,7 +1972,7 @@ bool day_decode_city(FirstDay *day, const uint8_t *data, size_t size, int outer_
     if (version >= 49) {
         int flip, *jail[BBED_FIELDS];
         bbed_fields(&next, &flip, jail);
-        if (!read_fields(data + BBED_OFFSET, jail, BBED_FIELDS) || (unsigned)flip > 1 ||
+        if (!read_layout_fields(&next, data + BBED_OFFSET, jail, BBED_FIELDS) || (unsigned)flip > 1 ||
             (version == 49 && !day_placed(&next, JAIL_LOT))) return false;
         next.lot_flips |= (uint64_t)flip << JAIL_LOT;
     }
@@ -1944,6 +1981,12 @@ bool day_decode_city(FirstDay *day, const uint8_t *data, size_t size, int outer_
     // The later extensions identify jobs that share the early work slots.
     if (!convert_job_timers(&next, READ_TIMERS) || !day_valid(&next))
         return false;
+    if (next.seam_lots || next.seam_plots) {
+        // A mask cannot create a lot or plot missing from this image version.
+        int *extension[BBD7_FIELDS];
+        bbd7_fields(&next,extension);
+        if (save_version(&next,extension) > version) return false;
+    }
     *day = next;
     return true;
 }

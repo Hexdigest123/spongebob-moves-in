@@ -65,7 +65,8 @@ typedef enum {
     ACT_COOKOFF, ACT_COOKOFF_START, ACT_COOKOFF_CLAIM,
     ACT_PASSPORT, ACT_STAMP_SELECT, ACT_STAMP_CLAIM, ACT_STAMP_RECIPE,
     ACT_ALLOWANCE, ACT_ALLOWANCE_START, ACT_ALLOWANCE_CLAIM, ACT_ALLOWANCE_LINE,
-    ACT_WELCOME_GENE, ACT_RETRY_SAVE, ACT_DISCARD_QUIT, ACT_CITY_PICK, ACT_BRUSH, ACT_BRUSH_APPLY
+    ACT_WELCOME_GENE, ACT_RETRY_SAVE, ACT_DISCARD_QUIT, ACT_CITY_PICK, ACT_BRUSH, ACT_BRUSH_APPLY,
+    ACT_FIND_ADDRESS, ACT_FOLLOW, ACT_HOUSE_PREVIEW
 } ActionType;
 const char *gene_review(int edition);
 enum { STORAGE_PAGE = 8, GIFT_PAGE, STORED_PER_PAGE = 6 };
@@ -192,6 +193,7 @@ typedef struct {
     int lagoon_walker; // One-based casual candidate, still available for assignments.
     int beach_blocked; // Time the assigned crew spent waiting for a route.
     int drag_food, focus_who, find_index, tray_scroll;
+    int following; // Resident + 1. Camera only; never holds the walker for interaction.
     bool gift_tray;
     int gift_serial, gift_focus; // Delivery count when the drag began; selected product.
     GiftReaction receiving[RESIDENT_COUNT];
@@ -205,6 +207,7 @@ typedef struct {
     int stamp_level;
     uint64_t stamp_start;
     bool passport_book, passport_return;
+    Panel house_return;
     int level_ticks;
     int discovery, discovery_ticks;
     int book_product, sale_food, sale_quantity, sale_stock;
@@ -365,6 +368,7 @@ int campus_size(const Game *g, Object o, int flipped);
 void lesson_preview(const Game *g,const Art *art,Rectangle box);
 void routine_preview(const Game *g, const Art *art, int who, Rectangle box);
 Vector2 spar_center(const Game *g);
+bool spar_position(const Game *g, Vector2 *out);
 void draw_karate_preview(const Game *g, const Art *art, bool pair);
 void draw_clarinet(const Game *g, const Art *art, Rectangle box, Color tint, bool preview);
 float rock_lift(const Game *g);
@@ -493,6 +497,8 @@ static inline bool resident_foreground(const Game *g, int who)
 }
 static inline PlaceResult preview_result(const Game *g)
 {
+    if (g->mode == STORY && g->city)
+        return city_check_story(g->city,&g->town,g->preview,g->moving,g->preview_flipped);
     return g->mode == STORY ? day_check_facing(&g->day,&g->town,g->preview,g->moving,g->preview_flipped) :
            town_check_facing(&g->town,footprints,g->preview,g->moving,g->preview_flipped);
 }

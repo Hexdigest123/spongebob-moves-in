@@ -110,12 +110,21 @@ static void home_spots(Game *g)
         Object home = town->objects[index];
         Footprint size = town_footprint(town,footprints,index);
         float best = INFINITY;
-        for (int y = 0; y < TOWN_SIZE; ++y) {
-            for (int x = 0; x < TOWN_SIZE; ++x) {
+        // Search around the current home, independent of how far the rest
+        // of the town stretches. Keep the original search order for old towns.
+        int left = 0, top = 0;
+        if (g->city && g->day.outer_parcels) {
+            left = home.x - TOWN_SIZE/2;
+            top = home.y - TOWN_SIZE/2;
+        }
+        for (int y = top; y < top+TOWN_SIZE; ++y) {
+            for (int x = left; x < left+TOWN_SIZE; ++x) {
                 Cell c = {x,y};
-                if (!day_owned(&g->day,c) || town_at(town,footprints,c) >= 0) continue;
+                if (!town_land(g,c) || (!town_inside(c) && (city_at(g->city,c) || city_obstacle(g->city,c))) ||
+                    town_at(town,footprints,c) >= 0) continue;
                 float dx = x - (home.x + size.w + 1), dy = y - (home.y + size.h - 1);
-                float score = dx*dx + dy*dy + (town->paths[y][x] ? 0 : 6);
+                bool road = town_inside(c) ? town->paths[y][x] : city_paved(g->city,c);
+                float score = dx*dx + dy*dy + (road ? 0 : 6);
                 if (score >= best) continue;
                 Vector2 p = project(x,y);
                 for (int j = 0; j < who; ++j) {
@@ -142,6 +151,7 @@ static void home_spots(Game *g)
 
 void story_neighbors(Game *g)
 {
+    if (g->city && !city_sync_story(g->city,&g->town)) return;
     home_spots(g);
     walk_reset(g);
     fields_restore(g);
@@ -149,6 +159,7 @@ void story_neighbors(Game *g)
 
 void story_layout_changed(Game *g, int kind)
 {
+    if (g->city && !city_sync_story(g->city,&g->town)) return;
     home_spots(g);
     walk_layout_changed(g,kind);
 }
@@ -315,11 +326,21 @@ void story_build_feedback(Game *g, uint64_t completed, LevelProgress progress, i
 static void confirm_lot(Game *g)
 {
     if (g->tool != PLACE || g->panel != NO_PANEL) return;
+    if (g->preview.kind == CIVILIAN_HOME) {
+        editor_action(g,(Action){ACT_CLOSE,0});
+        return;
+    }
     if (!g->pinned) {
         editor_message(g, "Click an open spot on your land first.");
         return;
     }
     Object o = g->preview;
+    // A turn or an edit after pinning can invalidate even one corner of
+    // the site. Check again before spending or changing the old address.
+    if (preview_result(g) != PLACE_OK) {
+        editor_message(g,"Choose a clear spot entirely on your land.");
+        return;
+    }
     bool changed = true;
     if (g->moving >= 0) {
         Object original = g->town.objects[g->moving];
@@ -468,6 +489,17 @@ static void station(Game *g, int index)
     g->find_left = g->message_time = 0;
 }
 
+static void show_address(Game *g, int index)
+{
+    if (index < 0 || index >= g->town.count) return;
+    center_building(g,index);
+    g->find_index = index;
+    g->find_left = 5;
+    g->panel = NO_PANEL;
+    g->message_time = 0;
+    g->cue = CUE_TAP;
+}
+
 static void find_building(Game *g, int kind)
 {
     int target = -1;
@@ -487,16 +519,48 @@ static void find_building(Game *g, int kind)
         }
     }
     if (target >= 0) {
-        center_building(g, target);
-        g->find_index = target;
-        g->find_left = 5;
-        g->panel = NO_PANEL;
-        g->message_time = 0;
-        g->cue = CUE_TAP;
+        show_address(g,target);
         return;
     }
     editor_message(g, orchard_kind(kind) ? "Plant a tree in Build > Orchard." :
                    kind == BAKERY ? "Build the bakery to bake buns." : "This building isn't here yet.");
+}
+
+static void center_resident(Game *g, int who)
+{
+    Rectangle b = resident_box(g,who);
+    Vector2 shift = {VIEW_W/2 - b.x - b.width/2, VIEW_H/2 - b.y};
+    if (g->city) story_pan(&g->camera,shift);
+    else camera_pan(&g->camera,shift);
+}
+
+// Unlike the meal picker, following a resident must never pause the trip.
+// When they go inside, leave the player at the active venue or travel sign.
+void story_follow_camera(Game *g)
+{
+    int who = g->following-1;
+    if ((unsigned)who >= RESIDENT_COUNT || g->mode != STORY || g->tool != BROWSE ||
+        g->panel != NO_PANEL || !day_present(&g->day,who)) {
+        g->following = 0;
+        return;
+    }
+    const FirstDay *d = &g->day;
+    const Walker *w = &g->walkers[who];
+    if (day_away(d,who)) {
+        int lot = w->venue ? w->venue-1 : day_home_lot(who);
+        if (tiki_busy(d,who)) lot = TICKI_LOT;
+        else if (lagoon_busy(d,who) || beach_busy(d,who)) lot = LAGOON_LOT;
+        else if (school_busy(d,who)) lot = school_lot(d->school.kind);
+        else if (who == PLANKTON && d->lab_ticks > 0) lot = CHUMINATOR_LOT;
+        else if (day_trip(d,who) >= 0) lot = FIELDS_LOT;
+        else if (outing_busy(d,who)) lot = outing_defs[d->outing.kind].lot;
+        int index = lot < 0 ? 0 : day_lot_index(d,lot);
+        if (index >= 0 && index < g->town.count) center_building(g,index);
+        g->following = 0;
+        return;
+    }
+    g->camera.center = project(w->position.x,w->position.y);
+    g->camera.center.y -= 50;
 }
 
 static void focus_resident(Game *g, int who)
@@ -570,10 +634,7 @@ static void focus_resident(Game *g, int who)
     g->find_left = 0;
     g->cue = CUE_TAP;
     if (!shore) g->panel = NO_PANEL;
-    if (locate && !shore) {
-        Rectangle b = resident_box(g,who);
-        camera_pan(&g->camera,(Vector2){VIEW_W/2 - b.x - b.width/2, VIEW_H/2 - b.y});
-    }
+    if (locate && !shore) center_resident(g,who);
     Wish w = g->day.wishes[who];
     char text[128];
     if (day_hungry(&g->day,who)) {
@@ -1008,8 +1069,8 @@ static void work_action(Game *g, Action action)
     } else if (action.type == ACT_SPAR_START) {
         if (who != SANDY || !g->spar_preview || !resident_available(g,SANDY) ||
             !resident_available(g,SPONGEBOB) || enjoying_meal(g,SANDY) || reacting(g,SPONGEBOB)) return;
-        Vector2 p = spar_center(g);
-        if (p.y < 0) {
+        Vector2 p;
+        if (!spar_position(g,&p)) {
             editor_message(g,"Give Sandy and SpongeBob a little more room to spar.");
             return;
         }
@@ -1850,6 +1911,19 @@ void story_action(Game *g, Action action)
             editor_message(g,"Light removed. Coins returned.");
         }
         break;
+    case ACT_HOUSE_PREVIEW:
+        if (g->mode != STORY || g->tool != BROWSE || g->drag_food >= 0 ||
+            (g->panel != LEVEL_PANEL && g->panel != BUILD_PANEL && g->panel != PASSPORT_PANEL)) return;
+        if (day_housing_status(d) != HOUSING_READY) {
+            g->passport_level = PASSPORT_LAST;
+            g->panel = PASSPORT_PANEL;
+            g->cue = CUE_OPEN;
+            g->message_time = 0;
+        } else {
+            g->house_return = g->panel;
+            preview(g,CIVILIAN_HOME,-1);
+        }
+        break;
     case ACT_PASSPORT:
         if (g->mode != STORY || g->tool != BROWSE || g->panel != LEVEL_PANEL) return;
         g->passport_level = passport_next(d);
@@ -1968,6 +2042,24 @@ void story_action(Game *g, Action action)
     case ACT_FIND:
         find_building(g, value);
         break;
+    case ACT_FOLLOW:
+        if (g->panel != LEVEL_PANEL || g->tool != BROWSE || (unsigned)value >= RESIDENT_COUNT ||
+            !day_present(d,value)) return;
+        story_deselect(g);
+        g->following = value+1;
+        g->panel = NO_PANEL;
+        g->find_left = g->message_time = 0;
+        g->cue = CUE_TAP;
+        story_follow_camera(g);
+        break;
+    case ACT_FIND_ADDRESS: {
+        CityRecord address;
+        if (g->panel != LIST_PANEL || value <= 0 || !city_get(g->city,(CityId)value,&address) ||
+            address.type != CITY_BUILDING || address.building.placement != CITY_PLACED) return;
+        Object o = address.building.object;
+        show_address(g,town_at(&g->town,footprints,(Cell){o.x,o.y}));
+        break;
+    }
     case ACT_FIND_SCENERY:
         if (g->panel == TASK_PANEL && day_expansions(d)) {
             g->panel = NO_PANEL;
@@ -2088,8 +2180,7 @@ void story_action(Game *g, Action action)
         g->activity_open = false;
         g->cue = CUE_TAP;
         if (action.type == ACT_GIFT_FIND) {
-            Rectangle b = resident_box(g,who);
-            camera_pan(&g->camera,(Vector2){VIEW_W/2 - b.x - b.width/2, VIEW_H/2 - b.y});
+            center_resident(g,who);
             g->focus_who = who;
             g->focus_left = 4;
             editor_message(g,TextFormat("Drag %s to %s's pink heart.",recipes[value].name,resident_names[who]));

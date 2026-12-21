@@ -20,12 +20,12 @@ typedef enum {
     ROCKET, JELLY_HIVE, LIFEGUARD_TOWER, BEACH_UMBRELLA, MUSSEL_SIGN,
     MERMAID_STATUE, BARNACLE_STATUE, JUKEBOX, GOO_SIGN, CHUMINATOR, WORKSHOP,
     APPLE_TREE, ORANGE_TREE, LEMON_TREE, LIME_TREE, KELPSHAKE,
-    TICKI_SIGN = 96, FLOWER_POT, PERFUME_SHOP, KIND_COUNT
+    TICKI_SIGN = 96, FLOWER_POT, PERFUME_SHOP, CIVILIAN_HOME, KIND_COUNT
 } Kind;
 static inline bool orchard_kind(int kind) { return kind >= APPLE_TREE && kind <= LIME_TREE; }
 
 enum { DECOR_TAB = 3, NIGHT_TAB, LANDMARKS_TAB, BEACH_TAB, TAB_COUNT };
-enum { TAB_SIZE = 8, BUILDABLE_COUNT = 32 };
+enum { ORIGINAL_TAB_SIZE = 8, TAB_SIZE = 9, BUILDABLE_COUNT = 32 };
 int catalog_item(int tab, int slot);
 bool catalog_placeable(int kind);
 bool catalog_flippable(int kind);

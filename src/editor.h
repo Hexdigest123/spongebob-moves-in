@@ -20,6 +20,7 @@ void story_deselect(Game *game);
 void story_click(Game *game, int index);
 void story_camera(TownCamera *camera);
 void story_neighbors(Game *game);
+void story_follow_camera(Game *game);
 void story_layout_changed(Game *game, int kind);
 void story_drop(Game *game, int who);
 void story_locate_scenery(Game *game, const Art *art);

@@ -297,14 +297,16 @@ street end and the actual entry at the resident’s own door. Followers wait
 briefly for a moving leader and detour around a stopped one; 30 seconds
 blocked cancels the visit without consuming rent. Inside, the resident and
 wish disappear for five active seconds. Pink, blue, lilac and gold jellyfish
-drift over the town with their own random stream, one per owned parcel.
+drift over the original town with their own random stream, one per owned original parcel.
 Each visitor fades out after 50–110 active seconds. New arrivals are 95%
 pink, 3% blue, 1.5% lilac and 0.5% gold. There are no guaranteed rare spawns.
 
 **Town planning:** B opens Build. Pick a building, move the preview over
 your land, click to pin (click again to change spots), then confirm with
 Enter or the checkmark. Esc cancels. E or Move lets you choose any existing
-building or plot on the map or from a list. Moving is free, keeps production
+building or plot on the map. In Build → Move, click the picture to move
+an item or its Find button to center the view without picking it up.
+Moving is free, keeps production
 and rent, and lets walkers replan from their current positions. Hover a
 building and press F to turn right or Shift+F to turn left. Each press turns
 90°; keep going through 0°, 90°, 180°, 270° and back to 0°. Turn left and
@@ -336,9 +338,12 @@ Left drag paints, right drag erases, middle drag pans. The Erase toggle also
 works with the left button. Ctrl+Z undoes a whole stroke without undoing
 production, purchases or other progress. R, Esc or Done returns to town.
 Paving is free on owned, unoccupied tiles outside active clearing roots.
-Routes replan after a stroke or undo. If no street is reachable, walkers
-can cross open sand to a reachable doorstep. Disconnected street networks
-still use the closest reachable street end for transfers.
+Routes replan after a stroke or undo. In towns with outer parcels, residents
+can leave a disconnected road and cross open sand to reach their destination.
+Each paved step costs one and each sand step costs three. If the entrance
+is sealed, a transfer can still be made from an accessible edge or street end.
+Click the XP star and a resident portrait to follow a walk. Drag the map,
+use the movement keys, press Esc or click Stop to release the camera.
 
 **Land:** L, Build → Land or clicking unowned sand opens the map in Story
 from day one. Pan to an edge and choose a neighboring +. Review the price,
@@ -352,9 +357,12 @@ purchase 56 onward. Quest 40039 pays back the first 10 coins and grants
 costs 7,200. Buying early can delay Dave and the Bakery; the free
 Pineapple still pays rent.
 
-The original 36×36 map and all new parcels share one view. Signed terrain
-supports ownership, paving, clearing and cakes. Buildings, ordinary town
-walkers and production addresses still use the original 36×36 area.
+The original 36×36 map and all new parcels share one view. Story sites,
+homes, shops, gardens, orchards, decorations and lights can span purchased
+parcel boundaries. Clear obstructing scenery on the new sand first. Rent,
+jobs, boosts and construction stay with the same address during a move.
+Trips use the current entrance, including visits west and north of zero.
+Town finds and drifting jellyfish still originate in the original square.
 
 **Town finds:** after Dave’s first lunch, T or the Finds chest opens a
 list of free pickups and their timers. Its badge counts available items.
@@ -438,6 +446,13 @@ progress counts. Click a card for its next step and a shortcut. **Stamp it!**
 adds one jelly per card, five for Full house, separate from the automatic
 level payout. No order is required. Stock checks leave the drink in the
 Pantry, and the stamp stays after serving or selling it.
+
+**Civilian House preview:** From level 11, Build → Houses links to Full
+house. At level 35, claim that stamp with 17 Story residents to preview
+a 2×2 house on owned sand. Turn or pin the preview and press Back, Esc or
+Enter to return. Previewing leaves the layout, coins and population alone.
+In Sandbox, Build → Homes places the house permanently and supports free
+moves, four turns and undo. Paid Story households are a separate step.
 
 | Levels | Stamp goals in order |
 |---|---|
@@ -1283,9 +1298,11 @@ slots are not offered as empty.
 
 ### Infinity City · Story land and engineering checks
 
-The first land purchase in this build upgrades that slot to `BBC2`. Keep
-a backup before opening a town in a different build. Earlier executables
-cannot open expanded slots. No separate land executable is required.
+The first land purchase upgrades that slot to `BBC2`. Saving a Story
+footprint outside the original square upgrades it to `BBC3`. A slot keeps
+this format even if the player moves everything back. Keep a backup before
+switching builds: Wave 20 cannot read `BBC3`. Older unexpanded slots remain
+in the existing Story formats. No separate land executable is required.
 `BBC1` is the isolated engineering format. Story rejects it and the
 engineering writer refuses to replace Story files.
 
@@ -1293,25 +1310,33 @@ engineering writer refuses to replace Story files.
 |---|---|---|
 | Sparse parcels and persistent IDs | `src/core/{city.h,city_internal.h,city.c}`, `tests/city_test.c` | HEX-573, HEX-577 · The owner of a `City` frees it once. Keep the existing `FirstDay`, `Town` and their snapshots free of owning pointers. |
 | Story image and expanded save | `src/core/{day_codec.h,day_save.c,city_save.c,save.c,save_file.h}`, `src/platform/loop.c`, `tests/{city,day_save,save_recovery,live_land}_test.c` | HEX-577 · The session owns the city and lends it the active `Game.day`. The selector validates extended saves before offering Continue. |
+| Signed Story placement, construction and storage | `src/core/{town.h,grid.c,day.h,day.c,orchard.c,finds.c,city.h,city_internal.h,city.c,day_codec.h,day_save.c,city_save.c}`, `src/{game.h,story.c,editor.c,ui/menus.c,ui/neighborhood.c}`, `tests/{signed_day,outer_save,outer_story}_test.c` | HEX-577, HEX-580 · `day_town` checks structural validity. `city_check_story` checks the preview and confirmation against live ownership, roads and obstacles. `city_sync_story` publishes the rebuilt addresses after edits. Use `city_validate_layout` before saving. |
 | Land quotes and purchases | `src/core/{city.h,city.c,day.c,day.h}`, `src/{story.c,dialogue_lines.c,game.h,editor.c,platform/input.c}`, `src/ui/{menus,neighborhood,level,passport,tasks}.c`, `tests/{city,live_land,land_panel,progression,dialogue,day,story}_test.c`, `docs/progression.html`, `packaging/controls.txt` | HEX-587 · Opening purchase before the Pineapple, one-time award, stale quotes, migration and the price ceiling. The Bakery still gates the original neighbors. |
 | Versioned parcel terrain | `src/core/{terrain.h,terrain.c,city.c}`, `tests/{terrain,city}_test.c` | HEX-583 · Reserve space for a 3×5 or 5×3 shop and routes between the four edges. Sample from signed cells, version and town seed, then apply root edits. |
-| Signed map and seams | `CMakeLists.txt`, `src/render/{view.h,projection.c,landscape.c,scenery.h,town.c}`, `tests/{projection,landscape_city}_test.c`, `src/ui/title.c` | HEX-580, HEX-587 · Camera-relative terrain, ownership boundaries, road joins and input over signed cells. |
-| Sparse street search | `src/core/city_route.{c,h}`, `tests/city_route_test.c` | HEX-580 · Use a permanent building ID. Paths return an entrance, transfer, blocked, invalid or allocation failure result. The caller releases the hop list with `city_route_free`. |
+| Signed map and seams | `CMakeLists.txt`, `src/render/{view.h,projection.c,landscape.c,scenery.h,town.c,lighting.c,school.c}`, `tests/{projection,landscape_city,outer_render}_test.c`, `src/ui/title.c` | HEX-580, HEX-587 · Camera-relative terrain, ownership boundaries, road joins, depth ordering, lighting and input over signed cells. |
+| Cross-boundary walking and camera follow | `src/render/{walk.h,walk.c,gary.c,bubble_ride.c,encounters.c}`, `src/{game.h,story.c,editor.h,editor.c,platform/input.c,platform/loop.c,ui/level.c,ui/story.c}`, `tests/{outer_walk,outer_companions,outer_story,camera_sim}_test.c`, `packaging/controls.txt` | HEX-580, HEX-581 · A long trip uses successive route segments and the current doorway. Only blocked time counts against the timeout. Camera tracking is independent of interaction focus. |
+| Sparse street search | `src/core/city_route.{c,h}`, `tests/city_route_test.c` | HEX-580 · Use a permanent building ID or an exact cell. Expanded trips use A* with a lower bound for unavoidable sand. Classic roads retain their original ordering. The caller releases the hop list with `city_route_free`. |
+| Civilian House art and Sandbox | `assets/moves-in/shared/frames/building_accents/FishHouse3_LightBlue.png`, `assets/desktop/civilian-house-rear.{svg,png}`, `src/{catalog.h,catalog.c,ui/menus.c,render/sprites.c,render/lighting.c,render/walk.c}`, `src/core/city.c`, `tests/civilian_house_test.c`, `CMakeLists.txt`, `docs/runtime-assets.tsv` | HEX-574 · Use the complete supplied accent as the front. Export the rear SVG at 490×802 with rsvg-convert. The orange door sill is at (172,365) in the 245×401 front. |
+| Full house eligibility and free Story preview | `src/core/level.{c,h}`, `src/{game.h,story.c,editor.c,ui/level.c,ui/menus.c,ui/neighborhood.c,ui/passport.c}`, `tests/passport_test.c`, `packaging/controls.txt` | HEX-575 · The claimed level 35 stamp requires 17 Story residents. The other 24 stamps and civilian population have no bearing on the preview. |
 | Road strokes, clearing jobs and cakes | `src/core/{city_clear.h,city_stroke.c,city_stroke.h,day.c,city.c}`, `src/{clear_brush.h,clear_brush.c,clearing.c,editor.c,platform/input.c}`, `src/ui/{clearing.c,menus.c}`, `tests/{city_stroke,live_land,outer_clear,clear_brush,cake}_test.c` | HEX-580, HEX-583 · Shared costs and time rules on both sides of the old map edge. Ctrl+Z restores both parts of a road stroke. |
-| Story simulation baseline | `src/render/{walk.c,encounters.c,bubble_ride.c}`, `tests/{camera_sim,bubble_ride,good_deed}_test.c` | HEX-581 · `camera_sim_test` compares 18,000 ticks across fixed, distant and panning views at both speeds in two Story towns. Use `--repro` for the two-resident bubble case or `--benchmark` for timing. The full baseline has 20 Story residents and 16 parcels. |
+| Story simulation baseline | `src/render/{walk.c,encounters.c,bubble_ride.c}`, `tests/{camera_sim,bubble_ride,good_deed}_test.c` | HEX-581 · `camera_sim_test` compares 18,000 ticks across three views at both speeds in three Story towns. Use `--repro` for the two-resident bubble case or `--benchmark` for timing. The full baseline has 20 Story residents and 16 parcels. The eight-parcel case follows Dave across zero while paving changes and a batch finishes. |
 
 The original 4×4 mask produces one owned parcel per set bit. The central
 four are free. All later parcels are 9×9, indexed by signed coordinates,
 and must share a full edge with an earlier purchase. Floor division puts
 cell `(-1,-1)` in parcel `(-1,-1)` at local cell `(8,8)`. A separate
 placement state marks items in storage. The existing Story layout and
-jobs remain authoritative in the original parcels. The example uses
-the Cone House as a placeholder for a civilian address.
+jobs remain authoritative in every parcel. The engineering example accepts
+the Civilian House and the earlier Cone House placeholder as distinct kinds.
 
-Both city formats store a 44-byte little-endian header: magic, Story byte count,
+All three city formats store a 44-byte little-endian header: magic, Story byte count,
 64-bit terrain seed, generation version, next 64-bit ID and two 64-bit
-counts. After the embedded Story image, `BBC2` adds a 32-bit mask: bit 0
-marks any cleared outer root, bits 1–16 identify clearing jobs stored
+counts. `BBC3` retains the signed 32-bit Story coordinates and inserts 16 bytes
+after the embedded image: a 64-bit lot mask and 32-bit extra plot mask for
+items placed at exactly `(-1,-1)`, then a 32-bit flag distinguishing an
+explicitly placed outer school course from a compact legacy school. The
+rest follows `BBC2`. Its 32-bit clearing mask uses bit 0 to
+mark any cleared outer root; bits 1–16 identify clearing jobs stored
 with signed x, y, kind and ticks. The extra parcels follow in purchase order
 (two signed coordinates and 81 edit bytes each), then dynamic buildings,
 civilians and production orders in increasing ID order, then FNV-1a.
@@ -1559,8 +1584,8 @@ product 14. `Resources.csv` lists kelp as non-consumable with Reward Gold 38.
 | Headless checks | `tests/core_test.c`, `tests/catalog_test.c`, `tests/projection_test.c`, `tests/picking_test.c`, `tests/editor_test.c` | HEX-57 |
 
 The sandbox’s editable 36×36 map starts with 40 objects and 133 street tiles. The first
-32 catalog entries and 21 additional entries on the last three `catalog_item`
-pages are placeable. Scenery draws on unoccupied sand without
+32 catalog entries, the ninth Homes card and 21 additional entries on the
+last three `catalog_item` pages are placeable. Scenery draws on unoccupied sand without
 claiming a plot. Append stable IDs rather than reordering saved kinds. CMake
 stages the PNG paths in the runtime tables plus `path0.png` through
 `path15.png` under `build/assets/`. Keep these paths literal and relative to

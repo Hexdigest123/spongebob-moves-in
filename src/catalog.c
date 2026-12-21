@@ -12,13 +12,14 @@ const char *const tab_names[TAB_COUNT] = {
 
 int catalog_item(int tab, int slot)
 {
-    static const int extra[][TAB_SIZE] = {
+    static const int extra[][ORIGINAL_TAB_SIZE] = {
         {WANTED_POSTER,LANTERN,GAS_LAMP,JACK_LANTERN,TIKI_TORCH,FIELDS_SIGN,TWIN_LIGHT,SUNSET_LIGHT},
         {WISHING_WELL,GLOVE_BALLOON,DUTCHMAN_STATUE,GOLDEN_SPATULA,SPONGEBUCK,ROCKET,JELLY_HIVE,-1},
         {LIFEGUARD_TOWER,BEACH_UMBRELLA,MUSSEL_SIGN,MERMAID_STATUE,BARNACLE_STATUE,JUKEBOX,-1,-1}
     };
     if (slot < 0 || slot >= TAB_SIZE || tab < 0 || tab >= TAB_COUNT) return -1;
-    return tab >= NIGHT_TAB ? extra[tab-NIGHT_TAB][slot] : tab*TAB_SIZE+slot;
+    if (slot == ORIGINAL_TAB_SIZE) return tab == 0 ? CIVILIAN_HOME : -1;
+    return tab >= NIGHT_TAB ? extra[tab-NIGHT_TAB][slot] : tab*ORIGINAL_TAB_SIZE+slot;
 }
 
 bool catalog_flippable(int kind)
@@ -30,14 +31,14 @@ bool catalog_flippable(int kind)
 bool catalog_rotatable(int kind)
 {
     return (kind >= PINEAPPLE && kind <= MUSEUM) || kind == DAVE_HOME ||
-           kind == NET_STORE || kind == JUDY_HOME || kind == HARRY_HOME ||
+           kind == NET_STORE || kind == JUDY_HOME || kind == HARRY_HOME || kind == CIVILIAN_HOME ||
            kind == CHUMINATOR || kind == BUBBLE_STAND || kind == WISHING_WELL ||
            kind == LIFEGUARD_TOWER || kind == WORKSHOP || kind == KELPSHAKE;
 }
 
 bool catalog_placeable(int kind)
 {
-    return (kind >= 0 && kind < BUILDABLE_COUNT) || kind == FIELDS_SIGN || kind == WANTED_POSTER ||
+    return (kind >= 0 && kind < BUILDABLE_COUNT) || kind == FIELDS_SIGN || kind == WANTED_POSTER || kind == CIVILIAN_HOME ||
            (kind >= LANTERN && kind <= JUKEBOX);
 }
 
@@ -74,6 +75,7 @@ const Footprint footprints[MAX_KINDS] = {
     [KELPSHAKE] = {3,3},
     [TICKI_SIGN] = {1,1},
     [FLOWER_POT] = {1,1}, [PERFUME_SHOP] = {2,2},
+    [CIVILIAN_HOME] = {2,2},
     [APPLE_TREE] = {1,1}, [ORANGE_TREE] = {1,1}, [LEMON_TREE] = {1,1}, [LIME_TREE] = {1,1},
 };
 
@@ -178,6 +180,7 @@ const Definition catalog[KIND_COUNT] = {
     [LEMON_TREE] = {"Lemon Tree", "shared/frames/debrisdeco/LemonTree.png", 76, .83f, .41f},
     [LIME_TREE] = {"Lime Tree", "shared/frames/debrisdeco/LimeTree.png", 76, .83f, .41f},
     [KELPSHAKE] = {"KelpShake", "desktop/kelpshake.png", 138, .84f, .44f},
+    [CIVILIAN_HOME] = {"Civilian House", "shared/frames/building_accents/FishHouse3_LightBlue.png", 105, .84f, .40f},
 };
 
 void starter_town(Town *town)

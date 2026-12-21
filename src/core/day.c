@@ -86,9 +86,25 @@ void day_init(FirstDay *day)
     kitchen_init(&day->kitchen);
 }
 
+static bool signed_layout(const FirstDay *day)
+{
+    return day->signed_layout && day->outer_parcels > 0;
+}
+
+static bool sentinel(Cell origin)
+{
+    return origin.x == -1 && origin.y == -1;
+}
+
+static bool placed_origin(const FirstDay *day, Cell origin, bool seam)
+{
+    return signed_layout(day) ? !sentinel(origin) || seam : origin.x >= 0;
+}
+
 bool day_placed(const FirstDay *day, int lot)
 {
-    return lot >= 0 && lot < LOT_COUNT && day->lots[lot].x >= 0;
+    return lot >= 0 && lot < LOT_COUNT &&
+           placed_origin(day, day->lots[lot], day->seam_lots & (UINT64_C(1) << lot));
 }
 
 bool day_built(const FirstDay *day, int lot)
@@ -223,7 +239,8 @@ int day_slots(const FirstDay *day, Station station)
     }
     if (station == FARM) {
         int n = 0;
-        while (n < EXTRA_PLOTS && day->extra_plots[n].x >= 0) ++n;
+        while (n < EXTRA_PLOTS && placed_origin(day, day->extra_plots[n],
+                                                day->seam_plots & (UINT32_C(1) << n))) ++n;
         return START_PLOTS + n;
     }
     int limit = day_plot_limit(day);
@@ -369,12 +386,31 @@ static bool valid_outer_count(const FirstDay *day)
     return day->outer_parcels >= 0 && day->outer_parcels <= INT_MAX - 12;
 }
 
+static int layout_margin(const FirstDay *day)
+{
+    if (!signed_layout(day) || !valid_outer_count(day)) return 0;
+    // Each connected purchase extends an axis by at most one parcel. Leave
+    // space for local offsets even when checking an untrusted save image.
+    int64_t reach = (int64_t)day->outer_parcels * DAY_EDGE;
+    int limit = INT_MAX - TOWN_SIZE - 64;
+    return reach < limit ? (int)reach : limit;
+}
+
+bool day_layout_cell(const FirstDay *day, Cell cell)
+{
+    if (town_inside(cell)) return day_owned(day,cell);
+    int margin = layout_margin(day);
+    return cell.x >= -margin && cell.x < TOWN_SIZE + margin &&
+           cell.y >= -margin && cell.y < TOWN_SIZE + margin;
+}
+
 int day_clearing(const FirstDay *day, Cell cell, int part)
 {
     bool original = town_inside(cell);
     if (original) {
         if (clear_bit(day, cell, part) < 0) return -1;
-    } else if (!day || part || !valid_outer_count(day) || !day->outer_parcels) {
+    } else if (!day || part || !valid_outer_count(day) || !day->outer_parcels ||
+               (day->signed_layout && !day_layout_cell(day,cell))) {
         return -1;
     }
     for (int i = 0; i < CLEAR_JOB_COUNT; ++i) {
@@ -416,7 +452,7 @@ int day_price(const FirstDay *day)
 
 static bool valid_sectors(const FirstDay *day)
 {
-    if (!valid_outer_count(day) || (day->outer_cleared && !day->outer_parcels) ||
+    if (!valid_outer_count(day) || ((day->outer_cleared || day->signed_layout) && !day->outer_parcels) ||
         (day->sectors & CENTER) != CENTER ||
         (day->sectors & ~ALL_SECTORS)) return false;
     // An outer route can reach a corner from beyond this mask. The city
@@ -482,11 +518,34 @@ int day_lot_facing(const FirstDay *day, int lot)
     return (day->lot_flips & bit ? 1 : 0) | (day->lot_backs & bit ? 2 : 0);
 }
 
-static void set_lot_facing(FirstDay *day, int lot, int facing)
+static bool original_square(Cell c, int size)
 {
+    return c.x >= 0 && c.y >= 0 && c.x <= TOWN_SIZE-size && c.y <= TOWN_SIZE-size;
+}
+
+// Only these origins could mean either an old compact school or a new
+// campus that the player explicitly placed across the eastern/southern edge.
+static bool campus_crossing(Cell c)
+{
+    return original_square(c,footprints[BOATING_SCHOOL].w) && !original_square(c,CAMPUS_SIZE);
+}
+
+static void place_lot(FirstDay *day, int lot, Cell origin, int facing)
+{
+    if (lot == SCHOOL_LOT && (day->lots[lot].x != origin.x || day->lots[lot].y != origin.y))
+        day->outer_campus = signed_layout(day) && campus_crossing(origin);
+    day->lots[lot] = origin;
     uint64_t bit = UINT64_C(1) << lot;
+    day->seam_lots = (day->seam_lots & ~bit) | (sentinel(origin) ? bit : 0);
     day->lot_flips = (day->lot_flips & ~bit) | (facing & 1 ? bit : 0);
     day->lot_backs = (day->lot_backs & ~bit) | (facing & 2 ? bit : 0);
+}
+
+static void place_plot(FirstDay *day, int plot, Cell origin)
+{
+    day->extra_plots[plot] = origin;
+    uint32_t bit = UINT32_C(1) << plot;
+    day->seam_plots = (day->seam_plots & ~bit) | (sentinel(origin) ? bit : 0);
 }
 
 static bool valid_facing(int kind, int facing)
@@ -501,13 +560,15 @@ static PlaceResult check_site(const FirstDay *day, const Town *town, Object obje
     if (object.kind < 0 || object.kind >= MAX_KINDS ||
         !valid_facing(object.kind, flipped)) return PLACE_INVALID;
     Footprint f = campus ? (Footprint){CAMPUS_SIZE,CAMPUS_SIZE} : oriented(footprints[object.kind], flipped);
-    PlaceResult result = town_check_footprint(town, footprints, object, moving, f);
+    PlaceResult result = town_check_extended(town, footprints, object, moving, f, layout_margin(day));
     if (result != PLACE_OK) return result;
     if (moving >= 0 && town->objects[moving].kind != object.kind) return PLACE_INVALID;
     for (int y = object.y; y < object.y + f.h; ++y)
         for (int x = object.x; x < object.x + f.w; ++x) {
-            if (!day_owned(day, (Cell){x,y})) return PLACE_OUTSIDE;
-            if (day_find_at(day,(Cell){x,y}) >= 0) return PLACE_OCCUPIED;
+            Cell cell = {x,y};
+            if (!town_inside(cell)) continue; // City checks the outer cells.
+            if (!day_owned(day,cell)) return PLACE_OUTSIDE;
+            if (day_find_at(day,cell) >= 0) return PLACE_OCCUPIED;
         }
     for (int i = 0; i < CLEAR_JOB_COUNT; ++i) {
         const ClearingJob *j = &day->clearing[i];
@@ -523,8 +584,10 @@ bool day_reserve_campus(const FirstDay *day, Town *town)
 {
     if (town->expanded_index_plus1) return false;
     int i = day_lot_index(day,SCHOOL_LOT);
-    if (i < 0 || i >= town->count || town->objects[i].kind != BOATING_SCHOOL ||
-        check_site(day,town,town->objects[i],i,town->flipped[i],true) != PLACE_OK) return false;
+    if (i < 0 || i >= town->count) return false;
+    Object school = town->objects[i];
+    if (school.kind != BOATING_SCHOOL || !original_square((Cell){school.x,school.y},CAMPUS_SIZE) ||
+        check_site(day,town,school,i,town->flipped[i],true) != PLACE_OK) return false;
     town->expanded_index_plus1 = i+1;
     town->expanded_size = (Footprint){CAMPUS_SIZE,CAMPUS_SIZE};
     return true;
@@ -563,10 +626,14 @@ bool day_town(const FirstDay *day, Town *town)
         KRUSTY_KRAB, CONE_HOME, SEED_SHOP, GARDEN, GARDEN, GARDEN
     };
     if (!valid_sectors(day)) return false;
+    if (!signed_layout(day) && (day->seam_lots || day->seam_plots || day->outer_campus)) return false;
+    if (day->outer_campus && !campus_crossing(day->lots[SCHOOL_LOT])) return false;
     if ((day->stored_decor & ~DECOR_MASK) ||
         (day->stored_decor && !day_built(day,PINEAPPLE_LOT))) return false;
     _Static_assert(LOT_COUNT <= sizeof day->lot_flips * CHAR_BIT, "Extend saved facing mask");
-    if ((day->lot_flips | day->lot_backs) & ~(UINT64_MAX >> (64 - LOT_COUNT))) return false;
+    _Static_assert(EXTRA_PLOTS <= 32, "Extend plot origin mask");
+    if ((day->lot_flips | day->lot_backs | day->seam_lots) & ~(UINT64_MAX >> (64 - LOT_COUNT)) ||
+        (day->seam_plots & ~(UINT32_MAX >> (32 - EXTRA_PLOTS)))) return false;
     if (((unsigned)day->opening_flips | day->opening_backs) >= (1u << DAY_OPENING)) return false;
     Town next = {0};
     for (int y = 0; y < TOWN_SIZE; ++y) {
@@ -592,16 +659,26 @@ bool day_town(const FirstDay *day, Town *town)
         int flipped = opening ? ((day->opening_flips >> i) & 1) |
                                 (day->opening_backs & (1u << i) ? 2 : 0)
                               : day_lot_facing(day, i - DAY_OPENING);
+        bool seam = !opening && (day->seam_lots & (UINT64_C(1) << (i-DAY_OPENING)));
+        if (seam && !sentinel(c)) return false;
         if (!opening && day_stored(day,i-DAY_OPENING)) {
-            if (c.x != -1 || c.y != -1 || !valid_facing(lot_kinds[i-DAY_OPENING],flipped)) return false;
+            if (seam || !sentinel(c) || !valid_facing(lot_kinds[i-DAY_OPENING],flipped)) return false;
             continue;
         }
-        if (!opening && c.x == -1 && c.y == -1) {
+        if (!opening && sentinel(c) && !seam) {
             if (flipped) return false;
             continue;
         }
         Object o = {opening ? kinds[i] : lot_kinds[i - DAY_OPENING], c.x, c.y};
-        if (check_site(day, &next, o, -1, flipped, false) != PLACE_OK) return false;
+        // A school that could not be a legacy placement must reserve the
+        // entire course now, before adding any later lots, trees or lights.
+        bool campus = o.kind == BOATING_SCHOOL &&
+                      (day->outer_campus || !original_square(c,footprints[BOATING_SCHOOL].w));
+        if (check_site(day, &next, o, -1, flipped, campus) != PLACE_OK) return false;
+        if (campus) {
+            next.expanded_index_plus1 = next.count+1;
+            next.expanded_size = (Footprint){CAMPUS_SIZE,CAMPUS_SIZE};
+        }
         next.flipped[next.count] = (unsigned char)flipped;
         next.objects[next.count++] = o;
     }
@@ -609,8 +686,10 @@ bool day_town(const FirstDay *day, Town *town)
     if (START_PLOTS + purchased > day_plot_limit(day)) return false;
     for (int i = 0; i < EXTRA_PLOTS; ++i) {
         Cell c = day->extra_plots[i];
+        bool seam = day->seam_plots & (UINT32_C(1) << i);
+        if (seam && !sentinel(c)) return false;
         if (i >= purchased) {
-            if (c.x != -1 || c.y != -1) return false;
+            if (seam || !sentinel(c)) return false;
             continue;
         }
         Object o = {GARDEN, c.x, c.y};
@@ -1190,6 +1269,7 @@ bool day_store_decor(FirstDay *day, Town *town, int lot)
     if (index < 0 || index >= town->count || town->objects[index].kind != lot_kinds[lot]) return false;
     FirstDay next = *day;
     next.lots[lot] = (Cell){-1,-1};
+    next.seam_lots &= ~(UINT64_C(1) << lot);
     next.stored_decor |= 1u << lot;
     if (!day_town(&next,town)) return false;
     *day = next;
@@ -1203,8 +1283,7 @@ bool day_restore_decor(FirstDay *day, Town *town, Object object, int facing)
         day_check_facing(day,town,object,-1,facing) != PLACE_OK) return false;
     FirstDay next = *day;
     next.stored_decor &= ~(1u << lot);
-    next.lots[lot] = (Cell){object.x,object.y};
-    set_lot_facing(&next,lot,facing);
+    place_lot(&next,lot,(Cell){object.x,object.y},facing);
     if (!day_town(&next,town)) return false;
     *day = next;
     return true;
@@ -1254,12 +1333,11 @@ bool day_move_facing(FirstDay *day, Town *town, int index, Cell origin, int flip
                 (origin.x != next.lots[lot].x || origin.y != next.lots[lot].y ||
                  flipped != town->flipped[index]))
                 next.builder = -next.builder;
-            next.lots[lot] = origin;
-            set_lot_facing(&next, lot, flipped);
+            place_lot(&next, lot, origin, flipped);
         } else {
             if (object.kind != GARDEN || offset >= day_slots(day, FARM) - START_PLOTS)
                 return false;
-            next.extra_plots[offset] = origin;
+            place_plot(&next, offset, origin);
         }
     }
     if (!day_town(&next, town)) return false;
@@ -1340,10 +1418,10 @@ uint64_t day_build_step(FirstDay *day, int ticks)
 static bool place_build(FirstDay *day, Town *town, Object object, int flipped, bool timed)
 {
     Cell origin = {object.x, object.y};
-    if (!town_inside(origin) || !valid_facing(object.kind, flipped)) return false;
+    if (!day_layout_cell(day,origin) || !valid_facing(object.kind, flipped)) return false;
     // Validate before reconstructing: a new object must never force an
     // existing campus into the compact compatibility layout.
-    if ((timed && object.kind == BOATING_SCHOOL) || day_placed(day,SCHOOL_LOT)) {
+    if ((object.kind == BOATING_SCHOOL && (timed || signed_layout(day))) || day_placed(day,SCHOOL_LOT)) {
         Town current;
         if (!day_town(day,&current) || day_check_facing(day,&current,object,-1,flipped) != PLACE_OK)
             return false;
@@ -1362,15 +1440,14 @@ static bool place_build(FirstDay *day, Town *town, Object object, int flipped, b
     } else if (object.kind == GARDEN) {
         int plots = day_slots(day, FARM), price = day_plot_price(day);
         if (plots >= day_plot_limit(day) || day->kitchen.coins < price) return false;
-        next.extra_plots[plots - START_PLOTS] = origin;
+        place_plot(&next, plots - START_PLOTS, origin);
         next.kitchen.coins -= price;
     } else {
         int lot = 0;
         while (lot < LOT_COUNT && (object.kind != lot_kinds[lot] || day_placed(day,lot))) ++lot;
         if (lot == LOT_COUNT || !day_unlocked(day, lot) || day->kitchen.coins < lot_prices[lot])
             return false;
-        next.lots[lot] = origin;
-        set_lot_facing(&next, lot, flipped);
+        place_lot(&next, lot, origin, flipped);
         next.kitchen.coins -= lot_prices[lot];
         if (timed && build_ticks(lot)) {
             if (!day_can_credit(&next, build_bonus[lot])) return false;
@@ -1796,7 +1873,7 @@ bool city_start_clearing(City *city, FirstDay *day, Cell cell, int part, Kind ki
     if (town_inside(cell)) {
         if (clear_bit(day, cell, part) < 0 || paved_at(day, cell) || day_tree_at(day,cell) >= 0 ||
             day_find_at(day,cell) >= 0 || day_cleared(day, cell, part)) return false;
-        if (day_placed(day,SCHOOL_LOT)) {
+        if (signed_layout(day) || day_placed(day,SCHOOL_LOT)) {
             Town current;
             if (!day_town(day,&current) || town_at(&current,footprints,cell) >= 0) return false;
         }

@@ -207,8 +207,8 @@ static bool launch(Game *game, SavePaths *paths, Mixer *mixer) {
   }
   game->lesson_start = game->clock.ticks + game->day.school.travel;
   if (day_sparring(&game->day)) {
-    Vector2 p = spar_center(game);
-    if (p.y >= 0) {
+    Vector2 p;
+    if (spar_position(game, &p)) {
       game->camera.center = project(p.x, p.y);
       game->camera.center.y -= 55;
     }
@@ -550,6 +550,7 @@ int run_game(void) {
         timer_changed = true;
     }
     was_focused = focused;
+    if (game.following) story_follow_camera(&game);
 
     // Save transactions immediately and checkpoint ticking jobs periodically.
     if (timer_changed &&

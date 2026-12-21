@@ -184,9 +184,15 @@ static void place_bar(Ui *ui)
         } else if (result == PLACE_OCCUPIED) {
             Footprint f = g->preview.kind == BOATING_SCHOOL ? (Footprint){CAMPUS_SIZE,CAMPUS_SIZE} :
                           oriented(footprints[g->preview.kind],g->preview_flipped);
+            for (int y = 0; g->city && y < f.h; ++y)
+                for (int x = 0; x < f.w; ++x) {
+                    Cell c = {g->preview.x+x,g->preview.y+y};
+                    if (!town_inside(c) && city_obstacle(g->city,c))
+                        line = "Clear the plants or rocks here first";
+                }
             for (int i = 0; i < FIND_COUNT; ++i) {
                 Cell c = find_cell(&g->day.finds.item[i]);
-                if (c.x >= g->preview.x && c.x < g->preview.x+f.w &&
+                if (town_inside(c) && c.x >= g->preview.x && c.x < g->preview.x+f.w &&
                     c.y >= g->preview.y && c.y < g->preview.y+f.h) {
                     line = i == FIND_CHEST ? "Collect the chest first (Esc, then T)" :
                                              "Pick up the driftwood first (Esc, then T)";
@@ -212,6 +218,14 @@ static void place_bar(Ui *ui)
     }
     bool turn = catalog_rotatable(g->preview.kind);
     bool flip = catalog_flippable(g->preview.kind);
+    if (g->mode == STORY && g->preview.kind == CIVILIAN_HOME) {
+        banner(ui,"Civilian House Preview",ok ? "Try a spot for free. No house will be built." : line,
+               ok ? UI_KELP : UI_CORAL);
+        float y = 636-view_bounds().y;
+        ui_turn_buttons(ui,y,g->preview_flipped);
+        ui_bar_button(ui,UI_PLANK,(Rectangle){922,y-33,164,66},"Back",ACT(ACT_CLOSE,0),true);
+        return;
+    }
     if (flip && !g->pinned && g->moving >= 0 && ok)
         line = turn ? "Turn in place or click a new spot" : "Flip in place or click a new spot";
     banner(ui, title, line, ok ? UI_KELP : UI_CORAL);
@@ -355,7 +369,7 @@ static void build_panel(Ui *ui)
         }
     }
 
-    // 4 x 2 cards of real object art.
+    // The Homes page has five cards along the bottom, within the same inset.
     float cw = 222, ch = 196, cg = 20, rg = 18;
     float gx = 640 - (4 * cw + 3 * cg) / 2, gy = decor ? 207 : 214;
     inset(ui, (Rectangle){gx - 14, gy - 12, 4 * cw + 3 * cg + 28, 2 * ch + rg + 30}, (Color){150, 84, 36, 120});
@@ -364,6 +378,11 @@ static void build_panel(Ui *ui)
         if (!valid_kind(kind))
             continue;
         Rectangle c = {gx + (i % 4) * (cw + cg), gy + (float)(i / 4) * (ch + rg), cw, ch};
+        if (tab == 0 && i >= 4) {
+            c.width = (4*cw-cg)/5;
+            c.x = gx + (i-4)*(c.width+cg);
+            c.y = gy + ch + rg;
+        }
         if (i >= 4 && tab == LANDMARKS_TAB) c.x += (cw + cg) / 2;
         if (i >= 4 && tab == BEACH_TAB) c.x += cw + cg;
         build_card(ui, c, kind);

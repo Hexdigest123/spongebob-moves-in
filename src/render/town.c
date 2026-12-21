@@ -23,6 +23,16 @@ static bool kind_ok(int kind) { return kind >= 0 && kind < KIND_COUNT; }
 
 static bool texture_ok(Texture2D t) { return t.id != 0 && t.width > 0 && t.height > 0; }
 
+static Footprint preview_footprint(const Game *game)
+{
+    Object o = game->preview;
+    if (game->mode == STORY && o.kind == BOATING_SCHOOL) {
+        int side = campus_size(game,o,game->preview_flipped);
+        return (Footprint){side,side};
+    }
+    return oriented(footprints[o.kind],game->preview_flipped);
+}
+
 static Placement place_object(const Game *game, const Art *art, Object obj, int flipped)
 {
     const Footprint fp = oriented(footprints[obj.kind],flipped);
@@ -33,8 +43,7 @@ static Placement place_object(const Game *game, const Art *art, Object obj, int 
     const float height = texture_ok(tex) ? width * (float)tex.height / (float)tex.width : width;
     Placement p;
     p.ground = campus ? school_base(game,obj,campus,flipped) :
-               cell_screen(game->camera, (float)obj.x + (float)(fp.w - 1) / 2.0f,
-                           (float)obj.y + (float)(fp.h - 1) / 2.0f);
+               cell_screen(game->camera, obj.x + (fp.w - 1) * .5, obj.y + (fp.h - 1) * .5);
     p.dst = (Rectangle){ p.ground.x - width / 2.0f, p.ground.y - catalog[obj.kind].anchor * height,
                          width, height };
     if (obj.kind == ROCK_HOME)
@@ -79,34 +88,39 @@ const Image *object_mask(const Game *g, const Art *art, Object object, int facin
 
 /* ---- stable depth order ------------------------------------------------ */
 
-typedef struct { float depth; int index; } DepthKey;
+typedef struct { int64_t depth; int index; } DepthKey;
 
 static bool key_before(DepthKey a, DepthKey b)
 {
     return a.depth < b.depth || (a.depth == b.depth && a.index < b.index);
 }
 
-static DepthKey depth_key(const Town *town, int i)
+int64_t object_depth(const Town *town, int i)
 {
     Object o = town->objects[i];
     Footprint fp = town_footprint(town,footprints,i);
     // Footprint center, in half cells. The school sprite is offset from it.
-    return (DepthKey){2*(o.x+o.y)+fp.w+fp.h-2,i};
+    return 2*((int64_t)o.x+o.y)+fp.w+fp.h-2;
 }
 
-/* Fills order with valid object indices, back to front. Returns the count. */
-static int depth_order(const Town *town, int order[MAX_OBJECTS])
+static DepthKey depth_key(const Town *town, int i)
 {
-    static DepthKey keys[MAX_OBJECTS], tmp[MAX_OBJECTS];
+    return (DepthKey){object_depth(town,i),i};
+}
+
+/* Fills order with valid objects, back to front. Returns the count. */
+static int depth_order(const Town *town, DepthKey order[MAX_OBJECTS])
+{
+    static DepthKey tmp[MAX_OBJECTS];
     int n = 0;
     const int count = town->count < MAX_OBJECTS ? town->count : MAX_OBJECTS;
     for (int i = 0; i < count; i++) {
         const Object o = town->objects[i];
         if (!kind_ok(o.kind)) continue;
-        keys[n++] = depth_key(town,i);
+        order[n++] = depth_key(town,i);
     }
     // Bottom-up merge sort: stable, O(n log n), no allocation.
-    DepthKey *src = keys, *dst = tmp;
+    DepthKey *src = order, *dst = tmp;
     for (int width = 1; width < n; width *= 2) {
         for (int lo = 0; lo < n; lo += 2 * width) {
             int mid = lo + width < n ? lo + width : n;
@@ -118,7 +132,8 @@ static int depth_order(const Town *town, int order[MAX_OBJECTS])
         }
         DepthKey *swap = src; src = dst; dst = swap;
     }
-    for (int i = 0; i < n; i++) order[i] = src[i].index;
+    if (src != order)
+        for (int i = 0; i < n; i++) order[i] = src[i];
     return n;
 }
 
@@ -143,10 +158,11 @@ static void fill_tri(Vector2 a, Vector2 b, Vector2 c, Color color)
 /* Screen corners of the cell rectangle [x, x+w) x [y, y+h). */
 static void diamond(TownCamera cam, int x, int y, int w, int h, Vector2 q[4])
 {
-    q[0] = cell_screen(cam, (float)x - 0.5f, (float)y - 0.5f);
-    q[1] = cell_screen(cam, (float)(x + w) - 0.5f, (float)y - 0.5f);
-    q[2] = cell_screen(cam, (float)(x + w) - 0.5f, (float)(y + h) - 0.5f);
-    q[3] = cell_screen(cam, (float)x - 0.5f, (float)(y + h) - 0.5f);
+    double left = x-.5, top = y-.5;
+    q[0] = cell_screen(cam,left,top);
+    q[1] = cell_screen(cam,left+w,top);
+    q[2] = cell_screen(cam,left+w,top+h);
+    q[3] = cell_screen(cam,left,top+h);
 }
 
 static void draw_diamond(const Vector2 q[4], Color fill, Color line, float thick)
@@ -413,14 +429,16 @@ static void draw_grid(const Game *game)
     const TownCamera cam = game->camera;
     const Color line = { 67, 87, 100, game->grid ? 90 : 62 };
     const float t = 1.25f;
-    Cell center = city_parcel(screen_cell(cam,(Vector2){VIEW_W/2,VIEW_H/2}));
+    Cell cell;
+    if (!landscape_center(cam,&cell)) return;
+    Cell center = city_parcel(cell);
     int reach = 2+(int)ceilf((view_bounds().width/128+view_bounds().height/64)/
                              (DAY_EDGE*zoom_scale(cam.zoom)));
     for (int py = center.y-reach; py <= center.y+reach; ++py) {
       for (int px = center.x-reach; px <= center.x+reach; ++px) {
         Cell p = {px*DAY_EDGE,py*DAY_EDGE};
         if (!town_land(game,p)) continue;
-        float x = p.x - .5f, y = p.y - .5f;
+        double x = p.x - .5, y = p.y - .5;
         for (int i = 0; i <= DAY_EDGE; i++) {
             if (i || !town_land(game, (Cell){p.x, p.y-1}))
                 DrawLineEx(cell_screen(cam, x, y+i), cell_screen(cam, x+DAY_EDGE, y+i), t, line);
@@ -484,11 +502,7 @@ static void draw_placement(const Game *game, const Art *art)
 {
     const Object g = game->preview;
     if (!kind_ok(g.kind) || !(game->pinned || game->over_world)) return;
-    Footprint fp = oriented(footprints[g.kind],game->preview_flipped);
-    if (game->mode == STORY && g.kind == BOATING_SCHOOL) {
-        int side = campus_size(game,g,game->preview_flipped);
-        fp = (Footprint){side,side};
-    }
+    Footprint fp = preview_footprint(game);
     const bool ok = preview_result(game) == PLACE_OK;
     const Color tint = ok ? HL_VALID : HL_INVALID;
     const TownCamera cam = game->camera;
@@ -1010,7 +1024,11 @@ static void rocket_smoke(const Game *g, int facing, Rectangle box)
 
 Rectangle ground_find_box(const Game *g, int kind)
 {
+    if ((unsigned)kind >= FIND_COUNT) return (Rectangle){0};
     Cell c = find_cell(&g->day.finds.item[kind]);
+    // Finds still use one-based classic tile IDs. An absent find decodes
+    // to (-1,-1), which can now be an occupied Story location.
+    if (!town_inside(c)) return (Rectangle){0};
     Vector2 base = cell_screen(g->camera,c.x,c.y);
     float size = 40*zoom_scale(g->camera.zoom);
     return (Rectangle){base.x-size*.5f,base.y-size*.86f,size,size};
@@ -1081,8 +1099,8 @@ void draw_light_blockers(const Game *g, const Art *art, Rectangle box, int index
     }
     const Town *town = &g->town;
     float z = zoom_scale(g->camera.zoom);
-    float base = index < 0 ? -INFINITY : place_object(g,art,town->objects[index],town->flipped[index]).ground.y;
     DepthKey dome = index < 0 ? (DepthKey){0} : depth_key(town,index);
+    float base = index < 0 ? -INFINITY : depth_screen(g->camera,dome.depth);
     Rectangle region = {box.x-8*z,box.y-8*z,box.width+16*z,box.height+16*z};
     if (index < 0) draw_scenery(g,art);
     for (int i = 0; i < town->count; ++i) {
@@ -1136,7 +1154,7 @@ static void sign_walk(const Game *g, const Art *art, Vector2 sign, bool behind)
 
 void draw_town(const Game *game, const Art *art)
 {
-    static int order[MAX_OBJECTS];
+    static DepthKey order[MAX_OBJECTS];
     const Town *town = &game->town;
     const float scale = zoom_scale(game->camera.zoom);
 
@@ -1185,18 +1203,18 @@ void draw_town(const Game *game, const Art *art)
     // Keep an origin ghost for long moves. Hiding it under a nearby preview
     // prevents the previous sign, doorway or chimney showing through a turn.
     int hidden = -1;
-    if (game->tool == PLACE && game->moving >= 0 && game->moving < town->count &&
+    if (game->tool == PLACE && kind_ok(game->preview.kind) && game->moving >= 0 && game->moving < town->count &&
         (game->pinned || game->over_world)) {
         Object from = town->objects[game->moving], to = game->preview;
         Footprint old = town_footprint(town,footprints,game->moving);
-        Footprint next = oriented(footprints[to.kind],game->preview_flipped);
-        if (from.x < to.x+next.w && from.y < to.y+next.h &&
-            to.x < from.x+old.w && to.y < from.y+old.h) hidden = game->moving;
+        Footprint next = preview_footprint(game);
+        int64_t dx = (int64_t)from.x-to.x, dy = (int64_t)from.y-to.y;
+        if (dx < next.w && dy < next.h && dx > -old.w && dy > -old.h) hidden = game->moving;
     }
 
     // Shadows first so neighbours never darken a sprite drawn earlier.
     for (int i = 0; i < n; i++) {
-        const int index = order[i];
+        const int index = order[i].index;
         if (index == hidden) continue;
         const Object o = town->objects[index];
         const Placement p = place_object(game,art,o,town->flipped[index]);
@@ -1215,19 +1233,22 @@ void draw_town(const Game *game, const Art *art)
     Vector2 sign;
     bool sign_pending = quiet_sign_base(game,&sign);
     for (int i = 0; i < n; i++) {
-        const int index = order[i];
+        const int index = order[i].index;
         if (index == hidden) continue;
         const Object o = town->objects[index];
         int flipped = town->flipped[index];
         const Texture2D tex = lot_texture(game,art,o,flipped);
         if (!texture_ok(tex)) continue;
         const Placement p = place_object(game,art,o,flipped);
-        if (sign_pending && sign.y <= p.ground.y) {
+        // Interleave with the footprint center even when the sprite sits
+        // off-center inside a school course or rises off the sand.
+        float base = depth_screen(game->camera,order[i].depth);
+        if (sign_pending && sign.y <= base) {
             residents(game,art,sign.y,drawn);
             draw_quiet_sign(game,art,&shadows,sign);
             sign_pending = false;
         }
-        residents(game, art, p.ground.y, drawn);
+        residents(game, art, base, drawn);
         bool lesson = driving(game,o.kind) ||
                       (o.kind == MUSEUM && game->mode == STORY &&
                        game->day.school.kind == FIELD_TRIP && game->day.school.travel > 0);
@@ -1330,10 +1351,13 @@ static bool mask_hit(const Image *mask, Rectangle dst, Vector2 point, bool flipp
 
 int pick_object(const Game *game, const Art *art, Vector2 point)
 {
-    static int order[MAX_OBJECTS];
+    // The out-of-window pointer sentinel is in screen space. Its namesake
+    // in world space is a normal tile, including when a shop spans (0,0).
+    if (!isfinite(point.x) || !isfinite(point.y) || (point.x == -1 && point.y == -1)) return -1;
+    static DepthKey order[MAX_OBJECTS];
     const int n = depth_order(&game->town, order);
     for (int i = n - 1; i >= 0; i--) { // Frontmost first.
-        const int index = order[i];
+        const int index = order[i].index;
         const Object o = game->town.objects[index];
         if (!interactive(o.kind)) continue;
         int flipped = game->town.flipped[index];
