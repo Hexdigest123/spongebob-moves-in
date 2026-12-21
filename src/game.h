@@ -436,6 +436,7 @@ void draw_coin(const Game *g, const Art *art);
 Vector2 fishing_target(const Game *g, int trip);
 void mood_step(Game *g, int ticks);
 void jelly_step(Game *g, int ticks);
+int ambient_jelly_limit(const Game *g);
 void encounter_step(Game *g, int ticks);
 void encounter_greet(Game *g, int who);
 bool encounter_holds(const Game *g, int who);

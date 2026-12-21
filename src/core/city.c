@@ -198,6 +198,16 @@ bool city_purchase(City *city, CityQuote quote)
 }
 
 size_t city_purchases(const City *city) { return city ? city->count-4 : 0; }
+size_t city_parcel_count(const City *city) { return city ? city->count : 0; }
+
+bool city_parcel_origin(const City *city, size_t index, Cell *origin)
+{
+    if (!origin || index >= city_parcel_count(city)) return false;
+    Cell p = city->parcels[index].at;
+    *origin = (Cell){p.x*DAY_EDGE,p.y*DAY_EDGE};
+    return true;
+}
+
 const FirstDay *city_story(const City *city) { return city ? city->story : NULL; }
 uint64_t city_seed(const City *city) { return city ? city->seed : 0; }
 uint32_t city_generation(const City *city) { return city ? city->generation : 0; }

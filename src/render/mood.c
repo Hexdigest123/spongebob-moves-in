@@ -17,10 +17,13 @@ static uint32_t roll(Mood *m)
     return m->random = x;
 }
 
-static void choose(Mood *m, bool impatient)
+static void choose(Mood *m, bool impatient, bool squidward)
 {
-    // Favor resting faces and smiles. Always move on after one hold.
-    static const int weights[FACE_COUNT] = {5, 4, 2, 2};
+    // Always move on after one hold. Squidward mostly alternates between
+    // his resting frown and a skeptical glance, even with a full stomach.
+    static const int usual[FACE_COUNT] = {5, 4, 2, 2};
+    static const int reserved[FACE_COUNT] = {9, 1, 5, 2};
+    const int *weights = squidward ? reserved : usual;
     int count = impatient ? FACE_COUNT : FACE_ANNOYED;
     int total = 0;
     for (int i = 0; i < count; ++i)
@@ -45,11 +48,15 @@ void mood_step(Game *g, int ticks)
             *m = (Mood){0};
             continue;
         }
-        if (!resident_available(g,i) && !(g->day.lagoon.phase == LAGOON_STROLL && lagoon_busy(&g->day,i)))
+        bool squidward = i == SQUIDWARD;
+        if (!resident_available(g,i) && !(g->day.lagoon.phase == LAGOON_STROLL && lagoon_busy(&g->day,i))) {
+            // Don't freeze a fleeting smile through the doorway and back out.
+            if (squidward && m->face == FACE_HAPPY) m->face = FACE_NORMAL;
             continue;
+        }
         if (!m->random) {
             m->random = (g->walk_seed ^ (i+1)*0x85ebca6bu) | 1u;
-            m->face = (Face)(roll(m) % FACE_ANNOYED);
+            m->face = squidward ? FACE_NORMAL : (Face)(roll(m) % FACE_ANNOYED);
             m->left = SIM_HZ + (int)(roll(m) % (2*SIM_HZ));
         }
 
@@ -58,8 +65,10 @@ void mood_step(Game *g, int ticks)
         bool hungry = day_hungry(&g->day,i);
         if (eating || (!hungry && m->hungry_ticks)) {
             m->hungry_ticks = 0;
-            m->face = FACE_HAPPY;
-            m->left = 3*SIM_HZ;
+            // His illustrated meal ends with a pleased nod. Match it on
+            // the rig for the last half-second, then the clarinet takes over.
+            m->face = squidward && eating-ticks > SIM_HZ/2 ? FACE_NORMAL : FACE_HAPPY;
+            m->left = squidward ? SIM_HZ/3 : 3*SIM_HZ;
         }
         int limit = patience[i]*SIM_HZ;
         for (int t = eating; t < ticks; ++t) {
@@ -67,9 +76,11 @@ void mood_step(Game *g, int ticks)
             if (hungry && m->hungry_ticks < limit && ++m->hungry_ticks == limit)
                 m->face = FACE_ANNOYED;
             else if (--m->left <= 0)
-                choose(m,m->hungry_ticks == limit);
+                choose(m,m->hungry_ticks == limit,squidward);
             else continue;
-            m->left = SIM_HZ*3/2 + (int)(roll(m) % (SIM_HZ*3/2));
+            m->left = squidward && m->face == FACE_HAPPY ?
+                      SIM_HZ/2 + (int)(roll(m) % (SIM_HZ/3)) :
+                      SIM_HZ*3/2 + (int)(roll(m) % (SIM_HZ*3/2));
         }
     }
 }

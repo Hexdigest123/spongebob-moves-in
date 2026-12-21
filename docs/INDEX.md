@@ -283,7 +283,9 @@ reactions. Meals can overlap; a pending home visit resumes after the last
 pose. Celebrations pay no extra reward and do not replay on reload.
 Expressions change independently. Outdoor waits trigger a look of impatience
 after 25 seconds for Squidward, 35 for Mr. Krabs, 45 for Dave, 52 for Patrick
-and 60 for SpongeBob. No penalty. A meal resets the wait and gives a smile.
+and 60 for SpongeBob. No penalty. A meal resets the wait. Squidward usually
+looks unimpressed or skeptical. His smiles are brief, and he keeps his
+clarinet flourish after a meal.
 
 **Street life:** walkers favor streets. After one expansion or four residents,
 one in three ordinary route searches looks for an open spot at least 12
@@ -299,7 +301,9 @@ street end and the actual entry at the resident’s own door. Followers wait
 briefly for a moving leader and detour around a stopped one; 30 seconds
 blocked cancels the visit without consuming rent. Inside, the resident and
 wish disappear for five active seconds. Pink, blue, lilac and gold jellyfish
-drift over the original town with their own random stream, one per owned original parcel.
+drift over owned land using their own random stream. The city shows at
+most three jellyfish at a time, including those being chased, walked on a
+leash or released. Jellyfish Fields keeps its separate population.
 Each visitor fades out after 50–110 active seconds. New arrivals are 95%
 pink, 3% blue, 1.5% lilac and 0.5% gold. There are no guaranteed rare spawns.
 
@@ -1615,9 +1619,9 @@ product 14. `Resources.csv` lists kelp as non-consumable with Reward Gold 38.
 | Level 6–10 job bonuses | `src/core/{level.h,level.c,day.c,production.h,production.c,day_save.c}`, `src/ui/{level,production,tasks}.c`, `src/{game.h,story.c,platform/loop.c,render/town.c}`, `tests/{level,production,chum,juice,story,day_save}_test.c` | [HEX-255](https://linear.app/hexdigest/issue/HEX-255) |
 | Barg'N-Mart ingredient specials and BBDS | `src/core/{market.c,day.h,day.c,day_save.c}`, `src/game.h`, `src/story.c`, `src/ui/{production,neighborhood}.c`, `tests/{market,day_save,juice,pantry}_test.c`, `assets/moves-in/source/obb/assets/Spreadsheets/export/{Vendors,VendingStock}.csv` | [HEX-271](https://linear.app/hexdigest/issue/HEX-271) |
 | Click-away selection and resident hints | `src/editor.c`, `src/platform/input.c`, `src/story.c`, `src/clearing.c`, `tests/editor_test.c` | HEX-120 |
-| Expressions and patience | `src/render/mood.h`, `src/render/mood.c`, `src/render/sprites.c`, `src/render/town.c`, `tests/mood_test.c`. `assets/desktop/moods.aseprite` → `assets/desktop/moods.png`. Columns in resident order, rows happy, curious and impatient, 128×256 with 8 px gutters. | HEX-132–138 |
+| Expressions and patience | `src/render/{mood.h,mood.c,rig_mood.c,actors.c,sprites.c,town.c}`, `tests/mood_test.c`. `assets/desktop/moods.aseprite` → `assets/desktop/moods.png`. Columns in resident order, rows happy, curious and impatient, 128×256 with 8 px gutters. Squidward has separate weights and smile timing. His default panel and gallery portrait is `assets/moves-in/characters/squidward/obb/portraits/Squidward_Annoyed.png`. The original `Portrait_Squidward.png` remains a source reference. | HEX-132–138 |
 | Patrick and Squidward meal faces | `assets/desktop/neighbor-meals.aseprite` → `assets/desktop/neighbor-meals.png`, `src/render/meal.c`. Patrick then Squidward, open bite above chew. | HEX-118–119 |
-| Wild jellyfish motion and palettes | `src/render/jellies.h`, `src/render/jellies.c`, `src/render/jelly_art.c`, `tests/jellies_test.c`. World-space motion, procedurally drawn bells and tendrils, no click capture. | HEX-139–140 |
+| Wild jellyfish motion and palettes | `src/game.h`, `src/core/city.{c,h}`, `src/render/{jellies.h,jellies.c,jelly_art.c,town.c,companions.c}`, `tests/{jellies,camera_sim}_test.c`. Three city swimmers at most. Local fishing targets and the leash take priority over ambient swimmers. No click capture. | HEX-139–140 |
 | Net Store, planning and fishing controls | `src/catalog.h`, `src/catalog.c`, `src/core/day.c`, `src/story.c`, `src/ui/{neighborhood,tasks,level,fishing,story,menus}.c`, `src/platform/input.c`, `src/game.h` | HEX-101–103 |
 | Net Store and menu icon | `assets/desktop/net-store.aseprite` → `assets/desktop/net-store.png`. Adapted from `assets/moves-in/shared/frames/building/BubbleStand.png`, `assets/moves-in/shared/frames/debrisdeco/Icon_JellyFishNet.png`. Sound `assets/moves-in/audio/effects/SB_NET_FX.wav`, `src/platform/mixer.c`. | HEX-153 |
 | Shared rarity weights, two-minute trips, claims and persistence | `src/core/fishing.c`, `src/core/day.h`, `src/core/day_save.c`, `src/platform/loop.c`, `tests/{fishing,fishing_story,day_save,jellies}_test.c` | HEX-149–151 |

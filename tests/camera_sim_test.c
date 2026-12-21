@@ -305,9 +305,9 @@ static void replay(bool full, bool fast, bool benchmark)
             CHECK(refreshed[i] && refreshed[i] == refreshed[HOME]);
             CHECK(!full || (g->day.fishing_done && g->day.market.round == 2));
             int swimmers = 0;
-            for (int j = 0; j < MAP_PARCELS; ++j)
+            for (int j = 0; j < TOWN_JELLIES; ++j)
                 if (g->jellies.swimmers[j].random) ++swimmers;
-            CHECK(swimmers == (full ? 16 : 4));
+            CHECK(swimmers == 3);
         }
     }
     if (benchmark) for (int i = 0; i < VIEWS; ++i) timings(i);

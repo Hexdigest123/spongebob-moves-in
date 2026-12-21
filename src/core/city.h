@@ -53,6 +53,9 @@ const FirstDay *city_story(const City *city);
 uint64_t city_seed(const City *city);
 uint32_t city_generation(const City *city);
 size_t city_purchases(const City *city);
+// Includes the four starting parcels. Origins are in world cells.
+size_t city_parcel_count(const City *city);
+bool city_parcel_origin(const City *city, size_t index, Cell *origin);
 Cell city_parcel(Cell world);
 bool city_owned(const City *city, Cell world);
 Cell city_nearest_parcel(const City *city, Cell world);
