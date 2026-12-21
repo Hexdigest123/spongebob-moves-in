@@ -206,8 +206,9 @@ static void job_unlocks(Ui *ui, const FirstDay *day)
     }
 }
 
-static const char *goal(const FirstDay *day)
+static const char *goal(const Game *g)
 {
+    const FirstDay *day = &g->day;
     if (!town_level(day->kitchen.xp).next_xp) {
         if (passport_count(day,STAMP_TAKEN) == STAMP_COUNT)
             return "All 25 stamps collected! Keep the town busy with Lunch for Two in the journal.";
@@ -254,11 +255,11 @@ static const char *goal(const FirstDay *day)
         preview.growth_orders = next;
         bool extra_slots = day_slots(&preview,GRILL) > day_slots(day,GRILL);
         return TextFormat("%d / %d new wishes served   -   Next: plot %d%s",
-                          day->growth_orders,next,day_plot_limit(&preview),
+                          day->growth_orders,next,city_plot_limit(g->city,day)+1,
                           extra_slots ? " and an extra slot at both the grill and Bakery" : "");
     }
-    if (day_slots(day,FARM) < day_plot_limit(day))
-        return TextFormat("All plots unlocked! Add another garden plot for %d coins.",day_plot_price(day));
+    if (day_slots(day,FARM) < city_plot_limit(g->city,day))
+        return TextFormat("Add another garden plot in Build for %d coins.",city_plot_price(g->city,day));
     if (!day_built(day,NET_LOT)) return "Build the Net Store to open the Pineapple kitchen and grow kelp.";
     if (!day_present(day,PLANKTON))
         return day_unlocked(day,CHUM_LOT) ? "Build the Chum Bucket in Places to welcome Plankton."
@@ -292,12 +293,12 @@ void level_panel(Ui *ui)
         Rectangle slots = {901,222,253,176};
         DrawRectangleRounded(slots,.2f,12,UI_PARCH);
         DrawRectangleRoundedLinesEx(slots,.2f,12,3,UI_BARK);
-        capacity(ui,GARDEN,247,TextFormat("Plots  %d / %d",day_slots(day,FARM),day_plot_limit(day)));
+        capacity(ui,GARDEN,247,TextFormat("Plots  %d / %d",day_slots(day,FARM),city_plot_limit(ui->game->city,day)));
         capacity(ui,KRUSTY_KRAB,289,TextFormat("Grill slots  %d",day_slots(day,GRILL)));
         capacity(ui,BAKERY,331,TextFormat("Bakery slots  %d",day_slots(day,OVEN)));
         capacity(ui,PINEAPPLE,373,TextFormat("Home  %d / %d",day_slots(day,HOME_KITCHEN),HOME_COUNT));
         job_unlocks(ui,day);
-        const char *line = goal(day);
+        const char *line = goal(ui->game);
         ui_text(ui,ui->art->body,line,(Vector2){640,548},ui_fit(ui->art->body,line,27,1010),UI_CREAM);
     }
     neighbors(ui,&ui->game->day);

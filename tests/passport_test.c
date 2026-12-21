@@ -829,6 +829,79 @@ static void second_shake(void)
     game.city = NULL;
 }
 
+static void city_garden(void)
+{
+    shake_town();
+    FirstDay *d = &game.day;
+    d->growth_orders = d->wishes[SPONGEBOB].served = 150;
+    CHECK(city_plot_limit(game.city,d) == 18);
+    for (int i = 3; i < 18; ++i) {
+        int coins = d->kitchen.coins;
+        editor_action(&game,(Action){ACT_BUILD,0});
+        press(1015,589,ACT_LOT);
+        CHECK(game.tool == PLACE && game.preview.kind == GARDEN && game.plot_number == i+1);
+        game.pinned = true;
+        game.preview = (Object){GARDEN,-10+(i-3)%5,10+(i-3)/5};
+        if (i == 12) {
+            CHECK(game.plot_cost == 400);
+            d->kitchen.coins = 399;
+            editor_action(&game,(Action){ACT_CONFIRM,0});
+            CHECK(game.tool == PLACE && day_slots(d,FARM) == 12 && d->kitchen.coins == 399);
+            d->kitchen.coins = coins;
+        }
+        press(714,630,ACT_CONFIRM);
+        CHECK(game.tool == BROWSE && day_slots(d,FARM) == i+1);
+        CHECK(d->kitchen.coins == coins-game.plot_cost);
+    }
+    CHECK(d->city_plots == 6);
+    int coins = d->kitchen.coins;
+    story_click(&game,2); // Seed Shop
+    CHECK(game.panel == PRODUCTION_PANEL && game.station == FARM && game.slot == -1);
+    game.batch_shift = true;
+    editor_action(&game,(Action){ACT_START_ALL,FOOD_KELP});
+    CHECK(game.panel == PLANT_PANEL && game.planting.count == 18 && d->kitchen.coins == coins);
+    int stale = game.planting.serial;
+    press(408,480,ACT_CLOSE);
+    CHECK(game.panel == PRODUCTION_PANEL && d->kitchen.coins == coins);
+    editor_action(&game,(Action){ACT_START_ALL,FOOD_KELP});
+    editor_action(&game,(Action){ACT_PLANT_CONFIRM,stale});
+    CHECK(game.panel == PLANT_PANEL && d->kitchen.coins == coins);
+    --d->kitchen.coins;
+    editor_action(&game,(Action){ACT_PLANT_CONFIRM,game.planting.serial});
+    CHECK(game.panel == PRODUCTION_PANEL && d->kitchen.coins == coins-1 && available_slot(&game) == 0);
+    ++d->kitchen.coins;
+    editor_action(&game,(Action){ACT_START_ALL,FOOD_KELP});
+    for (int i = 0; i < 5; ++i) press(462,264,ACT_PLANT_DELTA);
+    press(919,264,ACT_PLANT_DELTA);
+    CHECK(game.planting.count == 14);
+    press(807,480,ACT_PLANT_CONFIRM);
+    CHECK(game.panel == PRODUCTION_PANEL && d->kitchen.coins == coins-14*12);
+    CHECK(available_slot(&game) == job_slot(FARM,14));
+    editor_action(&game,(Action){ACT_CLOSE,0});
+    int last = town_at(&game.town,footprints,d->extra_plots[14]);
+    story_click(&game,last);
+    CHECK(game.slot == 77 && game.panel == PRODUCTION_PANEL);
+    editor_action(&game,(Action){ACT_START_JOB,ONION});
+    CHECK(d->kitchen.jobs[77].food == ONION && d->kitchen.jobs[76].food == -1);
+    editor_action(&game,(Action){ACT_START_ALL,TOMATO});
+    CHECK(game.panel == PLANT_PANEL && game.planting.count == 3);
+    press(807,480,ACT_PLANT_CONFIRM);
+    CHECK(d->kitchen.jobs[76].food == TOMATO && d->kitchen.jobs[77].food == ONION);
+    editor_action(&game,(Action){ACT_CLOSE,0});
+    const char *path = "passport-garden.town3";
+    CHECK(city_slot_save(game.city,path));
+    CHECK(city_slot_load(&game.city,path,5) && city_attach(game.city,d) && day_town(d,&game.town));
+    CHECK(!remove(path) && d->extra_plots[14].x == -6);
+    CHECK(day_advance(d,30*SIM_HZ,true));
+    story_click(&game,2);
+    press(1115,260,ACT_COLLECT_ALL);
+    CHECK(d->kelp_harvests == 14 && d->kitchen.stock[FOOD_KELP] == 28);
+    CHECK(d->kitchen.stock[ONION] == 3 && d->kitchen.stock[TOMATO] == 9);
+    CHECK(day_valid(d) && available_slot(&game) == 0);
+    city_free(game.city);
+    game.city = NULL;
+}
+
 int main(void)
 {
     middle();
@@ -838,6 +911,7 @@ int main(void)
     check_house_actions();
     second_grill();
     second_shake();
+    city_garden();
     feed_civilian();
     visiting_and_expired();
     shared_meal();

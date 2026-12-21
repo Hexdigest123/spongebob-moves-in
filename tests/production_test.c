@@ -13,8 +13,8 @@
 
 static void saved_slots(void)
 {
-    const int slots[][12] = {
-        [FARM] = {0, 1, 2, 8, 9, 10, 11, 12, 13, 14, 15, 16},
+    const int slots[][18] = {
+        [FARM] = {0, 1, 2, 8, 9, 10, 11, 12, 13, 14, 15, 16, 72, 73, 74, 75, 76, 77},
         [GRILL] = {3, 4, 17, 18, 19, 20, 42},
         [OVEN] = {5, 6, 7, 21, 22, 23, 38},
         [HOME_KITCHEN] = {24, 29, 30, 31, 32, 33},
@@ -28,19 +28,19 @@ static void saved_slots(void)
         [FLORIST] = {58, 59, 60, 61, 62, 63, 64},
         [PERFUMERY] = {65, 66, 67, 68, 69, 70, 71},
     };
-    const int counts[] = {12, 7, 7, 6, 3, 3, 2, 3, 2, 7, 6, 7, 7};
+    const int counts[] = {18, 7, 7, 6, 3, 3, 2, 3, 2, 7, 6, 7, 7};
     const int foods[] = {LETTUCE, PATTY, BUN, JELLIED_TOAST, APPLE, ORANGE_JUICE,
                          CHUM_CHUNKS, CHUM_PATTY, KELP_SHAKE, SEA_SALT, SEA_FLOWER, BOUQUET, CAPSIZE};
     Kitchen k;
     kitchen_init(&k);
     k.stock[TOAST] = HOME_COUNT;
-    k.coins = 256 + 7*8 + 6*20;
+    k.coins = 256 + 7*8 + 6*20 + 6*3;
     k.stock[SEA_FLOWER] = 49;
     k.stock[CUP_CORAL] = 14;
     k.stock[CHUM_CHUNKS] = 3;
     k.stock[FOOD_ORANGE] = 12;
     k.stock[FOOD_KELP] = 4;
-    CHECK(JOB_COUNT == 72);
+    CHECK(STORY_JOBS == 72 && JOB_COUNT == 78);
     for (Station s = FARM; s < STATION_COUNT; ++s) {
         CHECK(job_slot(s, -1) == -1 && job_slot(s, counts[s]) == -1);
         for (int i = 0; i < counts[s]; ++i) {
@@ -53,7 +53,7 @@ static void saved_slots(void)
     CHECK(job_station(-1) == STATION_COUNT && job_station(JOB_COUNT) == STATION_COUNT);
     CHECK(kitchen_step(&k, 3600 * SIM_HZ));
     for (int i = 0; i < JOB_COUNT; ++i) CHECK(kitchen_collect(&k, i));
-    CHECK(k.stock[LETTUCE] == 25 && k.stock[PATTY] == 7 && k.stock[BUN] == 14);
+    CHECK(k.stock[LETTUCE] == 37 && k.stock[PATTY] == 7 && k.stock[BUN] == 14);
     CHECK(k.stock[JELLIED_TOAST] == 6 && !k.stock[TOAST]);
     CHECK(!k.coins && k.stock[APPLE] == 6 && !k.stock[FOOD_ORANGE] && k.stock[ORANGE_JUICE] == 3);
     CHECK(k.stock[CHUM_CHUNKS] == 6 && k.stock[CHUM_PATTY] == 3);

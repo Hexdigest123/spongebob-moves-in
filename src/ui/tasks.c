@@ -98,7 +98,7 @@ static int remaining(const Game *g, int food)
         if (job.food == food && (ticks < 0 || job.ticks < ticks)) ticks = job.ticks;
     }
     if (ticks < 0) return -1;
-    return (day_production_eta(&g->day,food,ticks,g->fast) + SIM_HZ - 1) / SIM_HZ;
+    return (ui_job_eta(g,day_production_eta(&g->day,food,ticks,g->fast)) + SIM_HZ - 1) / SIM_HZ;
 }
 
 static int hungry(const FirstDay *d)
@@ -140,8 +140,8 @@ static const char *summary(const Game *g, Chapter page)
         int arrived = day_built(d,PATRICK_LOT) + day_built(d,SQUIDWARD_LOT);
         int lot = day_built(d,PATRICK_LOT) ? SQUIDWARD_LOT : PATRICK_LOT;
         int shortfall = lot_prices[lot] - k->coins;
-        if (arrived && day_slots(d,FARM) < day_plot_limit(d) && k->coins >= day_plot_price(d))
-            return TextFormat("1/2    Plot 4: %d coins",day_plot_price(d));
+        if (arrived && day_slots(d,FARM) < city_plot_limit(g->city,d) && k->coins >= city_plot_price(g->city,d))
+            return TextFormat("1/2    Plot %d: %d coins",day_slots(d,FARM)+1,city_plot_price(g->city,d));
         if (shortfall > 0) return TextFormat("%d/2    Need %d more coins",arrived,shortfall);
         return arrived ? "1/2    Place the next home" : "0/2    Choose a home";
     }
@@ -152,8 +152,8 @@ static const char *summary(const Game *g, Chapter page)
                                    TextFormat("Choose a spot: %d coins",NET_PRICE);
         }
         int plots = day_slots(d,FARM), next = day_next_plot_wishes(d);
-        if (plots < day_plot_limit(d))
-            return TextFormat("Plot %d: %d coins",plots+1,day_plot_price(d));
+        if (plots < city_plot_limit(g->city,d))
+            return TextFormat("Plot %d: %d coins",plots+1,city_plot_price(g->city,d));
         if (next) return TextFormat("Plot %d: %d/%d wishes",plots+1,d->growth_orders,next);
         return "Click the Net Store";
     }
@@ -193,7 +193,8 @@ void task_tracker(Ui *ui)
     ui_key_chip(ui,"Q",(Vector2){box.x+337,box.y+31},26);
     ui_text(ui,f,"Task journal",(Vector2){box.x+213,box.y+31},25,hover ? UI_AQUA : UI_HONEY);
     const char *title = gift ? "Best Frenemies" :
-                        progress < 0 && page == TOWN_LIFE && day_built(d,NET_LOT) && day_slots(d,FARM) < PLOT_COUNT ?
+                        progress < 0 && page == TOWN_LIFE && day_built(d,NET_LOT) &&
+                        (day_next_plot_wishes(d) || day_slots(d,FARM) < city_plot_limit(ui->game->city,d)) ?
                         "Grow the garden" : r.title;
     ui_text(ui,f,title,(Vector2){box.x+232,box.y+62},ui_fit(f,title,30,242),UI_CREAM);
     const char *hint = gift ? "Claim your gift!" : progress >= 0 ? r.request : summary(ui->game, page);
@@ -391,7 +392,8 @@ static void invite_row(Ui *ui, int index, int lot)
 static void growth(Ui *ui, Chapter page)
 {
     const FirstDay *d = &ui->game->day;
-    int plots = day_slots(d,FARM), limit = day_plot_limit(d), price = day_plot_price(d);
+    const City *city = ui->game->city;
+    int plots = day_slots(d,FARM), limit = city_plot_limit(city,d), price = city_plot_price(city,d);
     int next = day_next_plot_wishes(d);
     bool available = plots < limit, affordable = price <= d->kitchen.coins;
     if (page == INVITE) {
@@ -408,17 +410,19 @@ static void growth(Ui *ui, Chapter page)
             building(ui,NET_LOT,NET_PRICE,"Net Store for reusable nets","Place store");
         const char *goal = next ? TextFormat("%d / %d wishes since both moved in. Next: plot %d.",
                                               d->growth_orders,next,limit+1) :
-                                  "All 12 garden plots unlocked!";
+                                  "All Story garden plots unlocked!";
         row(ui,1,ui->art->food[SALAD],TextFormat("Total wishes served: %d     Hungry: %d",day_fulfilled(d),hungry(d)),
             goal,!next,NULL,(Action){0});
         if (ui->draw) {
-            const char *upgrade = limit < 8 ? "At 55 wishes: +1 slot each." :
-                                  limit < PLOT_COUNT ? "At 150 wishes: +1 slot each." : "All wish bonuses earned!";
+            int story_limit = day_plot_limit(d);
+            const char *upgrade = story_limit < 8 ? "At 55 wishes: +1 slot each." :
+                                  story_limit < PLOT_COUNT ? "At 150 wishes: +1 slot each." : "All wish bonuses earned!";
             line(ui,TextFormat("Grill: %d slots     Bakery: %d slots     %s",day_slots(d,GRILL),
                                day_slots(d,OVEN),upgrade),175,560,940,27,UI_INK);
         }
     }
-    const char *detail = "All 12 plots are ready for planting!";
+    bool full = plots == PLOT_COUNT+CITY_PLOTS;
+    const char *detail = "All garden plots placed!";
     if (available)
         detail = affordable ? TextFormat("Plot %d costs %d coins. Pick a spot to plant.",plots+1,price) :
                  TextFormat("Plot %d costs %d coins. Need %d more.",plots+1,price,price-d->kitchen.coins);
@@ -426,9 +430,15 @@ static void growth(Ui *ui, Chapter page)
         detail = limit == START_PLOTS ? "Welcome either neighbor to unlock plot 4." :
                                         "Welcome both to unlock plot 5 and a bakery slot.";
     else if (next)
-        detail = TextFormat("Plot %d: %d coins after %d wishes.",plots+1,price,next);
+        detail = price ? TextFormat("Plot %d: %d coins after %d wishes.",plots+1,price,next) :
+                         TextFormat("Plot %d unlocks after %d wishes.",plots+1,next);
+    else if (!full) {
+        CityProgress goal = city_milestone(city_progress(city),0).goal;
+        detail = TextFormat("For 3 more plots: %d occupied civilian homes and %d civilian meals.",
+                            (int)goal.homes,(int)goal.meals);
+    }
     row(ui,2,ui->art->objects[GARDEN],TextFormat("Garden plots: %d placed / %d unlocked",plots,limit),
-        detail,plots == PLOT_COUNT,available ? "Place plot" : NULL,
+        detail,full,available ? "Place plot" : NULL,
         (Action){available && affordable ? ACT_LOT : ACT_BLOCK,PLOT_OFFER});
 }
 

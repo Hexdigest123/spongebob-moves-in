@@ -69,6 +69,15 @@ blender. Each shake takes two kelp and three minutes at base speed.
 Both shops share upgrades, pantry space and Dave's Best Frenemies story.
 Buying KelpShake 2 upgrades this town to BBC8. Back up before switching builds.
 Other chains show their future goals.
+Garden plots: earn 3 extra spaces at 5 homes and 20 meals, then 3 more
+at 10 homes and 50 meals. Choose a garden plot in Build. Available Story
+plots come first at their usual prices. Each City plot costs 400 coins.
+Your first City plot upgrades this town to BBC9. No second shop is required.
+With a City plot placed, Shift-click a crop at the Seed Shop or any plot.
+Use -/+ to choose how many to plant and check the total before paying.
+Shift-click a ripe crop to harvest every ready plot with room in the pantry.
+With all 18 plots, try 14 for kelp and four for other crops. Keep a little
+kelp in reserve between harvests if all four blenders are running.
 Drag meals from the Wishes tray onto a resident or their wish cloud.
 Use Shift-click to fill free slots or collect every ready job at a station.
 Once Patrick and Squidward move in, Q > Requests pairs two stocked wishes.

@@ -76,8 +76,9 @@ static void planner(Ui *ui)
         ui_bar_button(ui,UI_GREEN,(Rectangle){384,47,90,57},"City",(Action){ACT_CITY,0},true);
 }
 
-static const char *card_hint(const FirstDay *d, int lot, bool unlocked)
+static const char *card_hint(const Game *g, int lot, bool unlocked)
 {
+    const FirstDay *d = &g->day;
     if (lot >= LIGHT_OFFER) {
         if (!day_built(d,PINEAPPLE_LOT)) return "Finish the Pineapple";
         return TextFormat("Lights up at night   %d/%d",day_lights(d),LIGHT_LIMIT);
@@ -87,7 +88,11 @@ static const char *card_hint(const FirstDay *d, int lot, bool unlocked)
         if (unlocked) return TextFormat("Raises each crop limit to %d",
                                         stock_limit(TOMATO,day_slots(d,FARM)+1));
         if (next) return TextFormat("New wishes: %d / %d",d->growth_orders,next);
-        if (day_plot_limit(d) == PLOT_COUNT) return "All garden plots placed";
+        if (day_slots(d,FARM) == PLOT_COUNT+CITY_PLOTS) return "All garden plots placed";
+        if (day_plot_limit(d) == PLOT_COUNT) {
+            CityProgress goal = city_milestone(city_progress(g->city),0).goal;
+            return TextFormat("City: %d homes + %d meals",(int)goal.homes,(int)goal.meals);
+        }
         if (day_built(d,PATRICK_LOT)) return "Welcome Squidward";
         if (day_built(d,SQUIDWARD_LOT)) return "Welcome Patrick";
         return "Welcome Patrick or Squidward";
@@ -182,10 +187,10 @@ static void building_card(Ui *ui, int lot, Rectangle box)
     bool placed = index >= 0, stored = day_stored(d,lot);
     int left = placed ? d->construction[lot] : 0;
     int plots = day_slots(d,FARM);
-    bool full = light ? day_lights(d) >= LIGHT_LIMIT : plot && plots == PLOT_COUNT;
+    bool full = light ? day_lights(d) >= LIGHT_LIMIT : plot && plots == PLOT_COUNT+CITY_PLOTS;
     bool unlocked = light ? !full && day_built(d,PINEAPPLE_LOT) :
-                    plot ? plots < day_plot_limit(d) : day_unlocked(d,lot);
-    int price = light ? light_prices[lot-LIGHT_OFFER] : plot ? day_plot_price(d) : lot_prices[lot];
+                    plot ? plots < city_plot_limit(ui->game->city,d) : day_unlocked(d,lot);
+    int price = light ? light_prices[lot-LIGHT_OFFER] : plot ? city_plot_price(ui->game->city,d) : lot_prices[lot];
     bool busy = !placed && !stored && !plot && !light && unlocked && build_ticks(lot) &&
                 !city_work_slots(ui->game->city,d);
     bool can_place = placed || stored || (!busy && unlocked && d->kitchen.coins >= price);
@@ -211,7 +216,7 @@ static void building_card(Ui *ui, int lot, Rectangle box)
         ui_text(ui,f,name,(Vector2){text_x,y+(compact ? 21 : 29)},ui_fit(f,name,30,width),UI_CREAM);
         int duration = plot || light ? 0 : build_ticks(lot);
         const char *cost = placed ? "In town" : stored ? "In storage" : plot && full ? "Complete" :
-                           price ? TextFormat("%d coins",price) : "Free";
+                           price ? TextFormat("%d coins",price) : plot ? "Locked" : "Free";
         if (left) cost = city_work_queued(NULL,d,&d->construction[lot]) ? "Waiting for a worker" :
                          TextFormat("Building   %s",ui_countdown(left));
         else if (!placed && duration) cost = TextFormat("%s   %s",cost,ui_countdown(duration));
@@ -222,7 +227,7 @@ static void building_card(Ui *ui, int lot, Rectangle box)
         Vector2 chip = compact ? (Vector2){box.x+13+icon/2,y+116} : (Vector2){text_x,y+93};
         ui_key_chip(ui,TextFormat("%dx%d",size.w,size.h),chip,25);
         const char *hint = left ? "Click site to finish with jelly" : stored ? "Already yours" :
-                           placed ? "Move for free" : card_hint(d,lot,unlocked);
+                           placed ? "Move for free" : card_hint(ui->game,lot,unlocked);
         caption(ui,hint,compact ? text_x : x,
                 y+(compact ? 76 : 128),compact ? width : box.width-22,23,UI_BARK);
     }

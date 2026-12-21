@@ -23,7 +23,7 @@ typedef enum { NO_PANEL, BUILD_PANEL, PAUSE_PANEL, HELP_PANEL, RESET_PANEL,
                    WORKSHOP_PANEL, POLICE_PANEL, LEASH_PANEL, DAILY_PANEL, OUTING_PANEL, FINDS_PANEL,
                       MUSEUM_PANEL, COOKOFF_PANEL, PASSPORT_PANEL, ALLOWANCE_PANEL, CINEMA_PANEL, JAIL_PANEL,
                        SAVE_ERROR_PANEL, BRUSH_PANEL, HOUSES_PANEL, HOUSE_PANEL, CITY_PANEL,
-                       RESTAURANT_PANEL } Panel;
+                       RESTAURANT_PANEL, PLANT_PANEL } Panel;
 typedef enum { SANDBOX, STORY } Mode;
 typedef enum { SLOT_FREE, SLOT_SAVED, SLOT_INVALID } SlotState;
 typedef struct { SlotState state; FirstDay day; } SaveSlot;
@@ -48,7 +48,8 @@ typedef enum {
     ACT_MOVIE_PANEL, ACT_MOVIE_START, ACT_RECIPES, ACT_BOOK_SELECT,
     ACT_SELL_MODE, ACT_SALE_OPEN, ACT_SALE_DELTA, ACT_SALE_ALL, ACT_SALE_CONFIRM, ACT_KAREN,
     ACT_TRAY_SCROLL, ACT_SKIP_BUILD, ACT_UPGRADE_PANEL, ACT_UPGRADE, ACT_BUILDER,
-    ACT_START_ALL, ACT_COLLECT_ALL, ACT_BOOST_5, ACT_BOOST_10, ACT_DISCARD_BATCH,
+    ACT_START_ALL, ACT_COLLECT_ALL, ACT_PLANT_CONFIRM, ACT_PLANT_DELTA,
+    ACT_BOOST_5, ACT_BOOST_10, ACT_DISCARD_BATCH,
     ACT_BEACH_PANEL, ACT_BEACH_START, ACT_BEACH_CLAIM, ACT_LARRY_CLAIM, ACT_GYM_SITE,
     ACT_FILMS, ACT_PLAY_FILM, ACT_SCHOOL_PANEL, ACT_CLASS_SELECT, ACT_CLASS_GUEST,
     ACT_CLASS_START, ACT_CLASS_CLAIM, ACT_PUFF_CLAIM, ACT_LAB_PANEL, ACT_LAB_START, ACT_LAB_CLAIM,
@@ -152,6 +153,11 @@ typedef struct {
     Mode mode;
     Station station;
     int slot, production_index, construction_lot;
+    struct {
+        int serial, food, slot, count, maximum, balance;
+        uint32_t empty; // Bit per garden ordinal, independent of the job slot IDs.
+    } planting;
+    int plot_number, plot_cost; // Build quote for a new plot; moves are free.
     int full_slot, full_food;
     Panel full_return;
     bool fast, leave, launch, new_game, erase_save;
@@ -299,6 +305,35 @@ typedef struct {
 static inline bool cake_airborne(const Game *g)
 {
     return g->cake.until > g->clock.ticks + (CAKE_BURST_TICKS - CAKE_TOSS_TICKS);
+}
+
+static inline bool expanded_garden(const FirstDay *day)
+{
+    return day->city_plots > 0 || day_slots(day,FARM) > PLOT_COUNT;
+}
+
+static inline uint32_t empty_plots(const FirstDay *day)
+{
+    _Static_assert(PLOT_COUNT+CITY_PLOTS <= 32, "Extend planting mask");
+    uint32_t empty = 0;
+    int plots = day_slots(day,FARM);
+    for (int i = 0; i < plots; ++i)
+        if (day->kitchen.jobs[job_slot(FARM,i)].food < 0) empty |= UINT32_C(1)<<i;
+    return empty;
+}
+
+static inline bool planting_current(const Game *g)
+{
+    return g->station == FARM && !g->branch_selected && g->slot == g->planting.slot &&
+           g->day.kitchen.coins == g->planting.balance && g->planting.empty == empty_plots(&g->day);
+}
+
+static inline bool plot_offer_current(const Game *g)
+{
+    return g->plot_number == day_slots(&g->day,FARM)+1 &&
+           g->plot_number <= city_plot_limit(g->city,&g->day) &&
+           g->plot_cost > 0 && g->plot_cost == city_plot_price(g->city,&g->day) &&
+           g->plot_cost <= g->day.kitchen.coins;
 }
 
 // The recording starts at the same cue on each entry. Production speed

@@ -4,13 +4,18 @@
 #include "core/day.h"
 #include <stddef.h>
 
-// The city extension embeds one Story image. BBC3 alone supplies the
+// The city extension embeds one Story image. BBC3 and later supply the
 // masks distinguishing a placement at (-1,-1) from an absent object
 // and the explicit campus expansion across the original boundary.
 typedef struct {
     uint64_t seam_lots;
     uint32_t seam_plots;
     bool outer_campus;
+    // BBC9 restores these before validating the Story image. Early plot
+    // purchases can use the City allowance even below twelve placed plots.
+    int city_plots;
+    Cell tail_plots[CITY_PLOTS];
+    Job tail_jobs[CITY_PLOTS];
 } DayLayout;
 
 enum { DAY_SAVE_BYTES = 6619 };

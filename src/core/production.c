@@ -132,6 +132,7 @@ static const struct { Station station; int count; } runs[] = {
     {SHAKE_BAR, SHAKE_COUNT},
     {FREEZER, FREEZER_COUNT},
     {POTS, POT_COUNT}, {FLORIST, GIFT_SLOTS}, {PERFUMERY, GIFT_SLOTS},
+    {FARM, CITY_PLOTS},
 };
 
 int job_slot(Station station, int ordinal)

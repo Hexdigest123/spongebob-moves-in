@@ -200,7 +200,7 @@ static void place_bar(Ui *ui)
                 }
             }
         } else if (ok) {
-            int cost = g->preview.kind == GARDEN ? day_plot_price(&g->day) : 0;
+            int cost = g->preview.kind == GARDEN ? g->plot_cost : 0;
             if (orchard_kind(g->preview.kind)) cost = tree_defs[g->preview.kind-APPLE_TREE].price;
             int light = light_type(g->preview.kind);
             if (light >= 0) cost = light_prices[light];
@@ -235,6 +235,10 @@ static void place_bar(Ui *ui)
                               g->pinned ? "Confirm to build" : "Click to pin");
         }
         if (result == PLACE_OCCUPIED) line = "Clear the lot and leave an open doorstep";
+    }
+    if (ok && g->mode == STORY && g->preview.kind == GARDEN && g->moving < 0 && !plot_offer_current(g)) {
+        ok = false;
+        line = "Check your coins and choose a plot again in Build.";
     }
     if (ok && placement_needs_work(g) && !city_work_slots(g->city,&g->day)) {
         ok = false;
@@ -845,7 +849,7 @@ Action menus(const Game *game, const Art *art, bool draw)
         case PANTRY_PANEL: pantry_panel(&ui); break;
         case SALE_PANEL: sale_panel(&ui); break;
         case RECIPES_PANEL: recipes_panel(&ui); break;
-        case PRODUCTION_PANEL: production_panel(&ui); break;
+        case PRODUCTION_PANEL: case PLANT_PANEL: production_panel(&ui); break;
         case UPGRADE_PANEL: upgrade_panel(&ui); break;
         case FULL_PANEL: full_panel(&ui); break;
         case FILMS_PANEL: films_panel(&ui); break;

@@ -21,7 +21,8 @@ typedef enum {
     FLOWER_LOT, PERFUME_LOT, FIRST_POT, LAST_POT = FIRST_POT + POT_COUNT - 1, ANCHOR_LOT,
     JAIL_LOT, LOT_COUNT
 } Lot;
-enum { PLOT_OFFER = LOT_COUNT, EXTRA_PLOTS = PLOT_COUNT - START_PLOTS };
+enum { PLOT_OFFER = LOT_COUNT, STORY_EXTRA_PLOTS = PLOT_COUNT - START_PLOTS,
+       EXTRA_PLOTS = STORY_EXTRA_PLOTS + CITY_PLOTS };
 enum { GRILL_BUILDER = LOT_COUNT+1, SHAKE_BUILDER }; // Signed like lot+1, saved with the branch.
 enum { LIGHT_OFFER = LOT_COUNT + 1, LIGHT_COUNT = 7, LIGHT_LIMIT = 24 };
 enum { TREE_OFFER = LIGHT_OFFER + LIGHT_COUNT, TREE_TYPES = 4, TREE_LIMIT = 24 };
@@ -198,6 +199,7 @@ typedef struct {
     uint32_t opening_backs; // high facing bits in the same order as flips
     uint64_t lot_backs;
     Cell extra_plots[EXTRA_PLOTS]; // purchased in order; (-1, -1) until placed
+    int city_plots; // Paid City purchases anywhere in that sequence.
     Object lights[LIGHT_LIMIT]; // compact list following the plots in the live town
     int light_modes[LIGHT_LIMIT];
     uint32_t light_flips; // bit per compact light slot
@@ -455,8 +457,8 @@ int day_slots(const FirstDay *day, Station station); // usable slots, including 
 bool day_add_freezer(FirstDay *day);
 int day_stock_limit(const FirstDay *day, int food);
 bool day_batch_fits(const FirstDay *day, int food);
-int day_plot_limit(const FirstDay *day);
-int day_plot_price(const FirstDay *day); // next plot, 0 at the absolute maximum
+int day_plot_limit(const FirstDay *day); // Story milestones only, including kitchen bonuses
+int day_plot_price(const FirstDay *day); // next Story price even if locked, 0 after plot 12
 int day_fulfilled(const FirstDay *day);
 int day_next_plot_wishes(const FirstDay *day); // total needed, 0 if gated by residents or at max
 

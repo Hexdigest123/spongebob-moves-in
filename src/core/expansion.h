@@ -15,6 +15,11 @@ CityProgress city_progress(const City *city);
 // Zero previews the next unmet goal, one the goal after it.
 CityMilestone city_milestone(CityProgress progress, int ahead);
 
+// Total earned capacity; only placed plots contribute to day_slots(FARM).
+int city_plot_limit(const City *city, const FirstDay *day);
+// Next earned purchase, Story first. Zero when no plot is available.
+int city_plot_price(const City *city, const FirstDay *day);
+
 // The allowance includes the original shop, even before it opens. Other
 // stations have zero allowance, kind -1 and an empty name.
 uint64_t city_allowance(CityProgress progress, Station s);

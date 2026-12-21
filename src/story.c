@@ -9,6 +9,7 @@
 #include "render/hunt.h"
 #include "render/homes.h"
 
+#include <limits.h>
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -373,9 +374,11 @@ static void preview_lot(Game *g, int lot)
         return;
     }
     if (lot == PLOT_OFFER) {
-        if (day_slots(&g->day,FARM) < day_plot_limit(&g->day) &&
-            day_plot_price(&g->day) <= g->day.kitchen.coins)
-            preview(g,GARDEN,-1);
+        int number = day_slots(&g->day,FARM)+1, cost = city_plot_price(g->city,&g->day);
+        if (number > city_plot_limit(g->city,&g->day) || cost <= 0 || cost > g->day.kitchen.coins) return;
+        g->plot_number = number;
+        g->plot_cost = cost;
+        preview(g,GARDEN,-1);
         return;
     }
     if ((unsigned)lot >= LOT_COUNT || !day_unlocked(&g->day, lot)) return;
@@ -408,7 +411,7 @@ static void open_building(Game *g, int lot)
     } else if (who == PATRICK || who == SQUIDWARD) {
         editor_message(g,TextFormat("%s moved in!   +10 XP   Grill: %d   Bakery: %d   Plots: up to %d",
                        resident_names[who],day_slots(&g->day,GRILL),
-                       day_slots(&g->day,OVEN),day_plot_limit(&g->day)));
+                       day_slots(&g->day,OVEN),city_plot_limit(g->city,&g->day)));
     } else if (who == PEARL) {
         editor_message(g,"Pearl moved into the Anchor House!   +10 XP");
     } else if (who == MAN_RAY) {
@@ -535,6 +538,10 @@ static void confirm_lot(Game *g)
         g->restore_lot = 0;
         editor_message(g,TextFormat("%s is back in town!",catalog[o.kind].name));
     } else {
+        if (o.kind == GARDEN && !plot_offer_current(g)) {
+            editor_message(g,"Check your coins and choose a plot again in Build.");
+            return;
+        }
         if (!city_begin_build(g->city, &g->day, &g->town, o, g->preview_flipped)) {
             editor_message(g, preview_result(g) == PLACE_OK ? "Couldn't build here. Check your coins and lot."
                                                            : "Not enough room here. Choose another spot.");
@@ -637,6 +644,13 @@ static void visit_parcel(Game *g, Action action)
     g->panel = NO_PANEL;
 }
 
+static int garden_slot(const Game *g, int index)
+{
+    int plot = 0;
+    for (int i = 0; i < index; ++i) plot += g->town.objects[i].kind == GARDEN;
+    return job_slot(FARM,plot);
+}
+
 // Only an actual object click can open production. The seed shop oversees
 // all plots; a specific garden never silently redirects to an empty neighbor.
 static void station(Game *g, int index)
@@ -660,9 +674,7 @@ static void station(Game *g, int index)
     if (kind == FLOWER_POT) {
         g->slot = job_slot(POTS,index-day_lot_index(&g->day,FIRST_POT));
     } else if (kind == GARDEN) {
-        int plot = 0;
-        for (int i = 0; i < index; ++i) plot += g->town.objects[i].kind == GARDEN;
-        g->slot = job_slot(FARM,plot);
+        g->slot = garden_slot(g,index);
     }
     // Shops.csv: KK_Select. CharacterBuildings.csv: PineappleSelect includes
     // GaryMeow_Normal. Rent, Locate and returning from upgrades bypass this.
@@ -927,7 +939,7 @@ void story_drop(Game *g, int who)
              paid.coins,paid.xp,paid.jelly == 2 ? "   +2 jelly" : paid.jelly ? "   +1 jelly" : "");
     if (day_plot_limit(&g->day) > limit) {
         size_t used = strlen(text);
-        snprintf(text+used,sizeof text-used,"   Plot %d unlocked in Build!%s",limit+1,
+        snprintf(text+used,sizeof text-used,"   Plot %d unlocked in Build!%s",city_plot_limit(g->city,&g->day),
                  limit+1 == 8 || limit+1 == 12 ? "   +1 grill and oven slot" : "");
     } else if (is_officer(who) && !w.served && day_police_ready(&g->day)) {
         size_t used = strlen(text);
@@ -1444,14 +1456,70 @@ static AudioCue collect_sound(int food)
     }
 }
 
+// Prioritize the selected plot when supplies are limited. A garden quote
+// runs these same starts against a copy, including all recipe checks.
+static int start_original_jobs(const Game *g, FirstDay *d, int food, bool all, int limit, int *vacant)
+{
+    int first = available_slot(g);
+    *vacant = first >= 0;
+    int started = *vacant && day_start(d,first,food);
+    int count = all ? day_slots(d,g->station) : 0;
+    for (int i = 0; i < count && started < limit; ++i) {
+        int slot = job_slot(g->station,i);
+        if (slot == first || d->kitchen.jobs[slot].food >= 0) continue;
+        ++(*vacant);
+        if (day_start(d,slot,food)) ++started;
+    }
+    return started;
+}
+
+static int plant_batch(Game *g, int food, int *vacant)
+{
+    int index = g->production_index;
+    if (g->mode != STORY || g->branch_selected || g->drag_food >= 0 ||
+        index < 0 || index >= g->town.count) return 0;
+    int kind = g->town.objects[index].kind;
+    if (kind != SEED_SHOP && kind != GARDEN) return 0;
+    if (g->slot != (kind == GARDEN ? garden_slot(g,index) : -1)) return 0;
+
+    FirstDay next = g->day;
+    int limit = g->panel == PLANT_PANEL ? g->planting.count : JOB_COUNT;
+    int count = start_original_jobs(g,&next,food,true,limit,vacant);
+    if (g->panel == PRODUCTION_PANEL) {
+        if (!count) return 0;
+        g->planting.serial = g->planting.serial == INT_MAX ? 1 : g->planting.serial+1;
+        g->planting.food = food;
+        g->planting.slot = g->slot;
+        g->planting.maximum = g->planting.count = count;
+        g->planting.balance = g->day.kitchen.coins;
+        g->planting.empty = empty_plots(&g->day);
+        g->panel = PLANT_PANEL;
+        g->cue = CUE_OPEN;
+        g->message_time = 0;
+        return 0;
+    }
+
+    // Keep progress made while the offer was open. Never buy a smaller
+    // batch or redirect a planting to newly vacant plots on confirmation.
+    g->panel = PRODUCTION_PANEL;
+    if (!count || count != g->planting.count || !planting_current(g)) {
+        editor_message(g,"The garden or your coins changed. Shift-click again to review.");
+        return 0;
+    }
+    g->day = next;
+    return count;
+}
+
 static void start_jobs(Game *g, int food, bool all)
 {
     FirstDay *d = &g->day;
-    if (g->panel != PRODUCTION_PANEL || g->tool != BROWSE || food < 0 ||
-        food >= FOOD_COUNT || recipes[food].station != g->station) return;
-    // Prioritize the selected plot when supplies are limited.
+    if (g->tool != BROWSE || (unsigned)food >= FOOD_COUNT || recipes[food].station != g->station) return;
+    bool review = all && g->station == FARM && expanded_garden(d);
+    if (g->panel != PRODUCTION_PANEL && !(review && g->panel == PLANT_PANEL)) return;
     int vacant = 0, started = 0;
-    if (g->branch_selected) {
+    if (review) {
+        started = plant_batch(g,food,&vacant);
+    } else if (g->branch_selected) {
         const CityBranch *b = city_location(g->city,g->branch_selected);
         if (!b || b->station != g->station || b->construction || b->opening) return;
         for (int i = 0; i < b->slots; ++i) {
@@ -1460,18 +1528,7 @@ static void start_jobs(Game *g, int food, bool all)
             if (branch_start(g->city,b->id,i,food)) ++started;
             if (!all) break;
         }
-    } else {
-        int first = available_slot(g);
-        vacant = first >= 0;
-        started = vacant && day_start(d,first,food);
-        int count = all ? day_slots(d,g->station) : 0;
-        for (int i = 0; i < count; ++i) {
-            int slot = job_slot(g->station,i);
-            if (slot == first || d->kitchen.jobs[slot].food >= 0) continue;
-            ++vacant;
-            if (day_start(d,slot,food)) ++started;
-        }
-    }
+    } else started = start_original_jobs(g,d,food,all,JOB_COUNT,&vacant);
     if (!started) return;
     g->cue = start_sound(food);
     g->dirty = true;
@@ -1766,6 +1823,19 @@ static void allowance_action(Game *g, Action action)
 void story_action(Game *g, Action action)
 {
     if (g->panel == SOUND_PANEL || g->panel == TALK_PANEL) return;
+    if (g->panel == PLANT_PANEL) {
+        if (action.type == ACT_PLANT_DELTA && planting_current(g) &&
+            (action.value == -1 || action.value == 1)) {
+            int count = g->planting.count + action.value;
+            if (count > 0 && count <= g->planting.maximum) {
+                g->planting.count = count;
+                g->cue = CUE_TAP;
+            }
+        }
+        if (action.type == ACT_PLANT_CONFIRM && action.value == g->planting.serial && action.value > 0)
+            start_jobs(g,g->planting.food,true);
+        return;
+    }
     FirstDay *d = &g->day;
     Kitchen *k = &d->kitchen;
     char text[128];

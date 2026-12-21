@@ -1369,6 +1369,20 @@ two local activity lights. Check Patrick, map pickups and navigation in
 and `CMakeLists.txt` for purchase order, job accounting and save checks.
 `docs/progression.html` and `packaging/controls.txt` describe the unlock.
 
+**City gardens (HEX-593):** `src/core/{expansion,production,day}.{c,h}` keeps
+three additional paid plots available at 5/20 and six total at 10/50.
+`day_plot_limit` still governs Story milestones. `city_plot_limit` includes
+the additional allowance and `city_plot_price` charges for any earned Story
+plots first. Jobs 72–77 follow the 72 original IDs. The array of physical
+sites stays in purchase order. `src/{game.h,editor.c,story.c}` and
+`src/ui/{activities,level,menus,neighborhood,production,recipes,tasks}.c`
+handle individual plots and Seed Shop quantity, cost and timing.
+`src/core/{city_save.c,day_save.c,day_codec.h}` restore all jobs and origins
+before validating the layout, then check allowances after reading the homes.
+`tests/{day_save,production,passport,shake_branch_save}_test.c` cover old
+layouts, new jobs, offline harvesting, mixed purchases and both restaurant
+chains. See `packaging/controls.txt` and `docs/progression.html` for play.
+
 The first land purchase upgrades that slot to `BBC2`. Saving a Story
 footprint outside the original square upgrades it to `BBC3`. A first
 civilian house requires `BBC4`, even on the original sand. Loading a town
@@ -1380,6 +1394,9 @@ including seven job positions and the opening or builder state. The original
 Story image keeps its own builder indices. Earlier builds cannot open `BBC7`.
 Buying KelpShake 2 uses `BBC8`, with one or two records in purchase order.
 The station identifies the shop Patrick is helping. A grill alone keeps `BBC7`.
+The first paid City plot uses `BBC9`. The branch count can be zero. After
+the counts come four bytes for the number of paid City plots and six
+16-byte records for plots 13–18 (signed x, y, crop and remaining ticks).
 Wave 25 cannot load `BBC6`. Keep a
 backup before switching builds: Wave 20 cannot read `BBC3`, Wave 23 cannot
 read `BBC4` and Wave 24 cannot read `BBC5` or the new Fred name index in a

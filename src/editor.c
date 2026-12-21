@@ -277,7 +277,7 @@ static void back(Game *game)
     } else if (game->panel == FULL_PANEL) {
         game->panel = game->full_return;
         game->message_time = 0;
-    } else if (game->panel == UPGRADE_PANEL) {
+    } else if (game->panel == UPGRADE_PANEL || game->panel == PLANT_PANEL) {
         game->panel = PRODUCTION_PANEL;
         game->message_time = 0;
     } else if (game->panel == RECIPES_PANEL && game->passport_book) {

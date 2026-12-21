@@ -1,6 +1,12 @@
 #include "core/expansion.h"
+#include "core/level.h"
 
-CityProgress city_progress(const City *city)
+static bool reached(CityProgress progress, CityProgress goal)
+{
+    return progress.homes >= goal.homes && progress.meals >= goal.meals;
+}
+
+static CityProgress count_progress(const City *city, CityProgress stop)
 {
     // Households are permanent. Count both goals in one pass, including
     // earlier saves whose occupied homes have yet to roll a first offer.
@@ -12,8 +18,14 @@ CityProgress city_progress(const City *city)
         ++progress.homes;
         uint64_t served = home->wish.served;
         progress.meals = served > UINT64_MAX-progress.meals ? UINT64_MAX : progress.meals+served;
+        if (stop.homes && reached(progress,stop)) break;
     }
     return progress;
+}
+
+CityProgress city_progress(const City *city)
+{
+    return count_progress(city,(CityProgress){0});
 }
 
 int chain_kind(Station s)
@@ -47,11 +59,6 @@ static const CityMilestone early[] = {
     {{5,20},GRILL,2},
     {{10,50},SHAKE_BAR,2}
 };
-
-static bool reached(CityProgress progress, CityProgress goal)
-{
-    return progress.homes >= goal.homes && progress.meals >= goal.meals;
-}
 
 enum { HOME_OFFSET = 5, HOMES_PER_BRANCH = 10, MEALS_PER_BRANCH = 100 };
 
@@ -87,6 +94,30 @@ uint64_t city_allowance(CityProgress progress, Station s)
     uint64_t locations = shared_allowance(progress);
     if (locations == 1 && reached(progress,chain_goal(s,2))) return 2;
     return locations;
+}
+
+int city_plot_limit(const City *city, const FirstDay *day)
+{
+    if (!day) return 0;
+    int story = day_plot_limit(day);
+    if (!city || city_story(city) != day || day_housing_status(day) != HOUSING_READY) return story;
+    // The goals apply even without the shops. Stop counting at the last garden unlock.
+    CityProgress progress = count_progress(city,chain_goal(SHAKE_BAR,2));
+    if (city_allowance(progress,SHAKE_BAR) >= 2) return story + CITY_PLOTS;
+    if (city_allowance(progress,GRILL) >= 2) return story + CITY_PLOTS/2;
+    return story;
+}
+
+int city_plot_price(const City *city, const FirstDay *day)
+{
+    if (!day || (city && city_story(city) != day) || (unsigned)day->city_plots > CITY_PLOTS) return 0;
+    int story = day_plot_limit(day), owned = day_slots(day,FARM) - day->city_plots;
+    if (owned < START_PLOTS || owned > story) return 0;
+    if (owned < story && !day->city_plots) return day_plot_price(day);
+    int earned = city_plot_limit(city,day) - story;
+    if (day->city_plots > earned) return 0;
+    if (owned < story) return day_plot_price(day);
+    return day->city_plots < earned ? 400 : 0;
 }
 
 CityMilestone city_milestone(CityProgress progress, int ahead)

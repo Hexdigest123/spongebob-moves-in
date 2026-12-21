@@ -140,7 +140,7 @@ _Static_assert(TOAST == 8 && JELLIED_TOAST == 9 && JELLY_PATTY == 10 &&
                SPONGE_CAKE == 34 && BANANA_BREAD == 35 && SEA_FLOWER == 36 && CUP_CORAL == 37 &&
                BOUQUET == 38 && CAPSIZE == 39 && FOOD_COUNT == 40 &&
                TREE_LIMIT == 24 && TREE_TYPES == 4 &&
-               START_JOBS == 8 && JOB_COUNT == 72 && FREEZER_COUNT == 7 && SHAKE_COUNT == 2 && HOME_COUNT == 6 &&
+               START_JOBS == 8 && STORY_JOBS == 72 && FREEZER_COUNT == 7 && SHAKE_COUNT == 2 && HOME_COUNT == 6 &&
                LEVEL_JOB_COUNT == 5 && MARKET_OFFERS == 3 &&
                PLOT_COUNT == 12 && GRILL_COUNT == 6 && OVEN_COUNT == 6 &&
                FRUIT_COUNT == 2 && JUICER_COUNT == 2 &&
@@ -149,7 +149,7 @@ _Static_assert(TOAST == 8 && JELLIED_TOAST == 9 && JELLY_PATTY == 10 &&
                FRUIT == 4 && JUICER == 5 && CHUM_MILL == 6 && CHUM_GRILL == 7 &&
                SHAKE_BAR == 8 && FREEZER == 9 && POTS == 10 && FLORIST == 11 && PERFUMERY == 12 &&
                STATION_COUNT == 13 && POT_COUNT == 6 && GIFT_SLOTS == 7 &&
-               EXTRA_PLOTS == 9 &&
+               STORY_EXTRA_PLOTS == 9 &&
                PATRICK_LOT == 3 && SQUIDWARD_LOT == 4 && NET_LOT == 5 &&
                FIELDS_LOT == 6 && HAMMOCK_LOT == 15 && WISHING_LOT == 16 &&
                JUKEBOX_LOT == 28 && LAGOON_LOT == 29 &&
@@ -185,7 +185,7 @@ _Static_assert(UINT_MAX == UINT32_MAX, "Expected a 32-bit PRNG");
 enum { BBD1_FIELDS = 2 + LEGACY_FOODS + 2 * START_JOBS + 2 * 3 + 3 * 3 + 3,
        BBD2_FIELDS = BBD1_FIELDS + 2 * DAY_OPENING + 1,
        BBD3_FIELDS = BBD2_FIELDS + 1 + 3,
-       EXTRA_FIELDS = 2 * 7 + 2 * EXTRA_PLOTS + 2 * (LEGACY_JOBS - START_JOBS) + 1,
+       EXTRA_FIELDS = 2 * 7 + 2 * STORY_EXTRA_PLOTS + 2 * (LEGACY_JOBS - START_JOBS) + 1,
        STORE_FIELDS = 3 + 4 * TRIP_COUNT + (BBD6_FOODS - LEGACY_FOODS) + 2 + 1,
        BBD7_FIELDS = 2 * (WISHING_LOT - FIELDS_LOT) + 5 * (LEGACY_RESIDENTS - SANDY) +
                      (BBD7_FOODS - BBD6_FOODS) + 2 * (BBD7_JOBS - BBD6_JOBS) +
@@ -260,7 +260,7 @@ enum { BBD1_FIELDS = 2 + LEGACY_FOODS + 2 * START_JOBS + 2 * 3 + 3 * 3 + 3,
        BBE5_OFFSET = BBE4_OFFSET + BBE4_FIELDS * 4,
        BBE6_OFFSET = BBE5_OFFSET + 4, BBE6_FIELDS = 4 + 2 * 3,
        BBE7_OFFSET = BBE6_OFFSET + BBE6_FIELDS * 4,
-       BBE7_FIELDS = 3 * BBE7_LOTS + 2 + 4 + 2 * (JOB_COUNT - BBE4_JOBS) + 6 + 8,
+       BBE7_FIELDS = 3 * BBE7_LOTS + 2 + 4 + 2 * (STORY_JOBS - BBE4_JOBS) + 6 + 8,
        BBE8_OFFSET = BBE7_OFFSET + BBE7_FIELDS * 4,
        BBE8_FIELDS = RESIDENT_FIELDS + 5,
        BBE9_OFFSET = BBE8_OFFSET + BBE8_FIELDS * 4,
@@ -364,7 +364,7 @@ static void extra_fields(FirstDay *d, int **out)
     *out++ = &d->squidward_rent;
     *out++ = &d->visits[PATRICK];
     *out++ = &d->visits[SQUIDWARD];
-    for (int i = 0; i < EXTRA_PLOTS; i++) {
+    for (int i = 0; i < STORY_EXTRA_PLOTS; i++) {
         *out++ = &d->extra_plots[i].x;
         *out++ = &d->extra_plots[i].y;
     }
@@ -964,7 +964,7 @@ static void bbe7_fields(FirstDay *d, int *flips, int **out)
         if (lot < FIRST_POT) *out++ = &d->construction[lot];
     }
     for (int i = BBE6_FOODS; i < FOOD_COUNT; ++i) *out++ = &d->kitchen.stock[i];
-    for (int i = BBE4_JOBS; i < JOB_COUNT; ++i) {
+    for (int i = BBE4_JOBS; i < STORY_JOBS; ++i) {
         *out++ = &d->kitchen.jobs[i].food;
         *out++ = &d->kitchen.jobs[i].ticks;
     }
@@ -1545,7 +1545,7 @@ size_t day_encode(const FirstDay *day, uint8_t data[DAY_SAVE_BYTES])
 
 bool day_save(const FirstDay *day, const char *path)
 {
-    if (!day || day->grill_site || day->shake_site || day->outer_parcels || day->outer_cleared ||
+    if (!day || day->city_plots || day->grill_site || day->shake_site || day->outer_parcels || day->outer_cleared ||
         day->signed_layout || day->outer_campus || day->seam_lots || day->seam_plots || !path || !*path)
         return false;
     char tmp[4096];
@@ -1597,7 +1597,8 @@ bool day_decode_city(FirstDay *day, const uint8_t *data, size_t size, int outer_
 {
     if (!day || !data || size < 4 || size > SAVE_SIZE ||
         outer_parcels < 0 || outer_parcels > INT_MAX-12 ||
-        (!outer_parcels && (outer_cleared || layout))) return false;
+        (!outer_parcels && (outer_cleared || (layout && (!layout->city_plots ||
+            layout->seam_lots || layout->seam_plots || layout->outer_campus))))) return false;
     int version;
     if (!memcmp(data, "BBED", 4)) version = 49;
     else if (!memcmp(data, "BBEC", 4)) version = 48;
@@ -1672,10 +1673,15 @@ bool day_decode_city(FirstDay *day, const uint8_t *data, size_t size, int outer_
     next.outer_parcels = outer_parcels;
     next.outer_cleared = outer_cleared;
     if (layout) {
-        next.signed_layout = true;
+        next.signed_layout = outer_parcels > 0;
         next.seam_lots = layout->seam_lots;
         next.seam_plots = layout->seam_plots;
         next.outer_campus = layout->outer_campus;
+        if (layout->city_plots) {
+            next.city_plots = layout->city_plots;
+            memcpy(next.extra_plots+STORY_EXTRA_PLOTS,layout->tail_plots,sizeof layout->tail_plots);
+            memcpy(next.kitchen.jobs+STORY_JOBS,layout->tail_jobs,sizeof layout->tail_jobs);
+        }
     }
     int *values[BBD3_FIELDS];
     fields(&next, values);

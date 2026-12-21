@@ -189,7 +189,7 @@ static void tree_details(Ui *ui, Kind kind, bool full)
     const FirstDay *d = &ui->game->day;
     const TreeDef *tree = &tree_defs[kind - APPLE_TREE];
     int count = day_trees(d,kind);
-    label(ui, ui_countdown(tree->seconds * SIM_HZ), 808, 205, 72, 26, UI_BARK);
+    label(ui, ui_countdown(ui_job_eta(ui->game,tree->seconds * SIM_HZ)), 808, 205, 72, 26, UI_BARK);
     label(ui, "Regrowth", 922, 205, 128, 26, UI_BARK);
     label(ui, "Build > Orchard", 891, 253, 540, 27, UI_TEAK);
     DrawRectangleRounded((Rectangle){608,280,566,224},.16f,8,UI_SEA);
@@ -213,7 +213,7 @@ static void batch_details(Ui *ui, int food, bool built, int slot, bool ready, bo
     int boost = branch ? branch->boost : d->boost[r->station];
     int eta = day_recipe(d,food) ? production_eta(boost,day_recipe_ticks(d,food),g->fast)
                                 : r->seconds * SIM_HZ;
-    label(ui, ui_countdown(eta), 808, 205, 72, 26, UI_BARK);
+    label(ui, ui_countdown(ui_job_eta(g,eta)), 808, 205, 72, 26, UI_BARK);
     label(ui, TextFormat("Makes %d", r->yield), 922, 205, 128, 26, UI_BARK);
     label(ui, "Ingredients  (have / need)", 891, 253, 540, 27, UI_TEAK);
     int site = construction_site(g,buildings[r->station]);

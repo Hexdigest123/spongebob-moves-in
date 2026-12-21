@@ -4,6 +4,7 @@
 #include "core/city_stroke.h"
 #include "core/daily.h"
 #include "core/elapsed.h"
+#include "core/expansion.h"
 #include "core/housing.h"
 #include "core/level.h"
 #include "core/quests.h"
@@ -296,9 +297,10 @@ static bool station_open(const FirstDay *day, Station station)
 
 int day_plot_price(const FirstDay *day)
 {
-    static const int prices[EXTRA_PLOTS] = {25,50,75,100,150,200,250,300,400};
-    int purchased = day_slots(day, FARM) - START_PLOTS;
-    return purchased == EXTRA_PLOTS ? 0 : prices[purchased];
+    static const int prices[STORY_EXTRA_PLOTS] = {25,50,75,100,150,200,250,300,400};
+    if (!day || (unsigned)day->city_plots > CITY_PLOTS) return 0;
+    int purchased = day_slots(day, FARM) - START_PLOTS - day->city_plots;
+    return (unsigned)purchased < STORY_EXTRA_PLOTS ? prices[purchased] : 0;
 }
 
 static bool slot_open(const FirstDay *day, int slot)
@@ -684,7 +686,9 @@ bool day_town(const FirstDay *day, Town *town)
         next.objects[next.count++] = o;
     }
     int purchased = day_slots(day, FARM) - START_PLOTS;
-    if (START_PLOTS + purchased > day_plot_limit(day)) return false;
+    if ((unsigned)day->city_plots > CITY_PLOTS || day->city_plots > purchased ||
+        START_PLOTS + purchased - day->city_plots > day_plot_limit(day) ||
+        (day->city_plots && day_housing_status(day) != HOUSING_READY)) return false;
     for (int i = 0; i < EXTRA_PLOTS; ++i) {
         Cell c = day->extra_plots[i];
         bool seam = day->seam_plots & (UINT32_C(1) << i);
@@ -1430,7 +1434,11 @@ static bool place_build(City *city, FirstDay *day, Town *town, Object object, in
     if (!day_layout_cell(day,origin) || !valid_facing(object.kind, flipped)) return false;
     // Validate before reconstructing: a new object must never force an
     // existing campus into the compact compatibility layout.
-    if ((object.kind == BOATING_SCHOOL && (timed || signed_layout(day))) || day_placed(day,SCHOOL_LOT)) {
+    if (city && object.kind == GARDEN) {
+        Town current;
+        if (!day_town(day,&current) || town->count != current.count ||
+            city_check_story(city,&current,object,-1,flipped) != PLACE_OK) return false;
+    } else if ((object.kind == BOATING_SCHOOL && (timed || signed_layout(day))) || day_placed(day,SCHOOL_LOT)) {
         Town current;
         if (!day_town(day,&current) || day_check_facing(day,&current,object,-1,flipped) != PLACE_OK)
             return false;
@@ -1447,8 +1455,10 @@ static bool place_build(City *city, FirstDay *day, Town *town, Object object, in
     } else if (orchard_kind(object.kind)) {
         if (flipped || !orchard_plant(&next,object)) return false;
     } else if (object.kind == GARDEN) {
-        int plots = day_slots(day, FARM), price = day_plot_price(day);
-        if (plots >= day_plot_limit(day) || day->kitchen.coins < price) return false;
+        int plots = day_slots(day, FARM), price = city_plot_price(city,day);
+        if (!price || day->kitchen.coins < price) return false;
+        // The last Story plot and a City plot can have the same price.
+        if (plots - day->city_plots == day_plot_limit(day)) ++next.city_plots;
         place_plot(&next, plots - START_PLOTS, origin);
         next.kitchen.coins -= price;
     } else {

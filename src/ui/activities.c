@@ -9,7 +9,7 @@ enum { MAX_CHOICES = 9, BUBBLE = 64 };
 static const int leaders[TRIP_COUNT] = {SPONGEBOB,PATRICK};
 
 typedef struct {
-    Rectangle busy[2*STATION_COUNT + PLOT_COUNT + POT_COUNT + 5];
+    Rectangle busy[2*STATION_COUNT + PLOT_COUNT + CITY_PLOTS + POT_COUNT + 5];
     // Body, wish and job per resident, plus the rock, popup, trips, moments and companion.
     Rectangle placed[PICKUP_CAPACITY + FIND_COUNT + 3*RESIDENT_COUNT + 14 + 2*TRIP_COUNT];
     int count, used;
@@ -150,7 +150,7 @@ static void reserve_stations(Layout *layout, const Game *g)
     }
     if (ready[FARM]) {
         int plot = 0;
-        for (int i = 0; i < g->town.count && plot < PLOT_COUNT; ++i) {
+        for (int i = 0; i < g->town.count && plot < PLOT_COUNT+CITY_PLOTS; ++i) {
             Object o = g->town.objects[i];
             if (o.kind != GARDEN) continue;
             Job job = g->day.kitchen.jobs[job_slot(FARM,plot++)];
