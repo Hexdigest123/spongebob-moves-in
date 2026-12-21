@@ -152,54 +152,47 @@ def fin(f, side, shoulder, lip, swing, reach, lift, beat):
         y -= max(0,1-lift*.25)*(f.length+3+beat*3)
         x += max(0,1-lift*.25)*(27 if side<0 else 21)
         rest_y += 16
-    if f.fin=='muscle':
-        x += side*8
-        y -= 13
-        rest_x += side*9
-        rest_y += 4
-        if f.key=='71':
-            y -= 21
-            x += side*4
-            rest_y+=20
-            x += extension*2.35
-            y += swing*side*13
-            rest_x += extension*2
-        elif f.key=='24A':
-            y -= 7+side*9*swing
-            x += extension*.4
-            rest_y += side*6*swing
     mx, my = lip
     # The stooped elder braces his wrist beneath the meal with the far fin.
     grip = -4 if f.key=='85' and side<0 else 15 if side>0 else 6
-    x = x*(1-reach)+(mx+grip)*reach
-    y = y*(1-reach)+(my+(14 if side>0 else 19))*reach
-    x = clamp(x,11+scale,103-scale)
-    y = clamp(y,12,140)
+    target_x, target_y = mx+grip, my+(14 if side>0 else 19)
+    if f.fin=='muscle':
+        # Swing the whole fin below the shoulder. Leave room for the belly
+        # on 71 and shorten the backswing as the tip nears the cell edge.
+        span = 39 if f.key=='24A' else 36
+        rest = (33 if side>0 else 21) if f.key=='71' else (20 if side>0 else 11)
+        angle = radians(rest+2.6*beat-swing*(23+6*swing))
+        dx = side*span*sin(angle)*(1-reach)+(min(target_x,103-scale)-sx)*reach
+        dy = span*cos(angle)*(1-reach)+(target_y-sy)*reach
+        # A continuous shoulder, broad upper arm and swept fin tip. Bend
+        # the profile under the food as the tip turns toward the mouth.
+        length = hypot(dx,dy)
+        dx,dy = dx/length,dy/length
+        width = 7.6 if f.key=='71' else 10.8
+        bend = side*4*(1-reach)-(16 if side<0 else 9)*reach
+        tip = .14+.23*reach
+        def p(u,t):
+            across = width*u + 4*t*(1-t)*bend
+            return f'{across:.2f} {length*t:.2f} '
+        shape = (f'M0 -5 C{width} -5 {p(1.45,.29)}{p(.84,.52)}'
+                 f'C{p(.68,.62)}{p(.72,.86)}{p(tip,1)}Q0 {length+1+3*reach} {p(-tip,1)}'
+                 f'C{p(-.68,.88)}{p(-.78,.7)}{p(-.9,.52)}'
+                 f'C{p(-1.32,.26)}{-width} -5 0 -5Z')
+        art = path(shape,fill,ink,2.1)
+        art += line(f'M{p(-.29,.04)}Q{p(-.63,.16)}{p(-.53,.36)}',tint(fill,.48),2)
+        art += line(f'M{p(-.26,.56)}Q{p(-.33,.75)}{p(-.09,.9)}'
+                    f'M{p(.24,.6)}Q{p(.25,.74)}{p(.1,.82)}',tint(fill,-.35),1.35)
+        return transform(art,f'matrix({dy} {-dx} {dx} {dy} {sx} {sy})')
+    x = clamp(x*(1-reach)+target_x*reach,11+scale,103-scale)
+    y = clamp(y*(1-reach)+target_y*reach,12,140)
     cx = rest_x*(1-reach)+(sx+(-5 if side<0 else 12))*reach
     cy = rest_y*(1-reach)+(max(sy,y)+21)*reach
     if f.key=='85' and side<0:
         cx+=12*reach
         cy-=10*reach
     cx = clamp(cx,7+scale,106-scale)
-    # For curled fins draw the upper arm and forearm as overlapping lobes
-    # instead of pinching a quadratic curve at the elbow.
-    if f.fin=='muscle':
-        ex,ey=(sx+cx+x)/3+side*6,(sy+2*cy+y)*.25+3
-        ex=clamp(ex,19,92)
-        if f.key=='71':
-            ey+=side*swing*5
-        # Turn a muscular forearm with its clenched fin and keep the
-        # elbow rounded, even as the arm doubles back during a flex.
-        joint=7 if f.key!='71' else 6
-        bones=f'M{sx} {sy+2}Q{sx} {ey} {ex} {ey}Q{x} {ey+1} {x} {y}'
-        art=line(bones,ink,2*joint+4)+line(bones,fill,2*joint)
-        art+=oval(sx,sy+3,joint+2,joint+1,fill,ink,2)
-        art+=oval(x,y,joint,joint*.89,fill,ink,1.8)
-        art+=line(f'M{x-3} {y+1}l1 3M{x+1} {y}l1 3',ink,1.2)
-        art+=line(f'M{sx-5} {sy+2}q4 -6 10 -3M{x-3} {y-2}q2 -2 5 -1',tint(fill,.44),2)
-    else:
-        bands={'107B':'#cfe581','107C':'#cd542f'}.get(f.key,'')
-        art=limb((sx,sy),(cx,cy),(x,y),scale,fill,ink,side<0,True,bands)
+    bands={'107B':'#cfe581','107C':'#cd542f'}.get(f.key,'')
+    art=limb((sx,sy),(cx,cy),(x,y),scale,fill,ink,side<0,True,bands)
     if f.sleeve:
         dx,dy=cx-sx,cy-sy
         length=max(hypot(dx,dy),1)
@@ -259,6 +252,29 @@ def mouth(f, opened, full, sip, beat):
         art+=path(f'M{x-r*.68} {y+2}q{-4*full} {6+full*2} {5+full*3} {7+full*3}'
                   f'q6 0 7 -6Z',tint(f.skin,.09))
         art+=line(f'M{x-r*.68} {y+3}q{-3*full} {4+full*2} {4+full*3} {5+full*2}',ink,1.4)
+    if f.key=='27':
+        # The grin climbs the left cheek. Fold it down on the chew, then
+        # let the corner rise again as the small exhale subsides.
+        gape=0 if opened<0 else max(opened,1-3*opened)
+        bite=max(0,opened-.3)
+        cx,cy=51+4.5*gape-2*full,42-14*gape+2*full
+        y+=1.5*gape-full
+        lip=x+r*.28+5+3*bite+full
+        tip=y+5*bite
+        contact=(lip-1,tip-.5)
+        upper=f'C{cx-1-2*gape} {cy+7} {55+6*bite} {y-4*gape} {lip} {tip}'
+        crease=line(f'M{cx-3} {cy+1}q3 -4 5.5 -1',ink,1.8)
+        if not gape:
+            return art+line(f'M{cx} {cy}'+upper,ink,2.3)+crease,contact
+        chin=y+11*gape
+        base=f'M60 {chin}C59 {y+16*gape} 50 {y+16*gape} {52-3*gape} {48+10*gape}'
+        rim=base+f'Q{50-4*gape} {45-5*gape} {cx} {cy}'
+        d=rim+upper+f'Q{63-2*gape+2*bite} {tip+3*gape} 60 {chin}Z'
+        art=line(rim,'#908032',6.5)+path(d,'#522033')
+        if gape>.4:
+            art+=path(base+f'Q51 {48+6*gape} 54 {51+6*gape}Q59 {51+5*gape} 60 {chin}Z',
+                      '#f69aa9')
+        return art+line(d,'#391e23',2.2)+crease,contact
     if f.key in ('7','7A','85') and smile>.15:
         h=clamp(smile*(11 if f.key=='85' else 16),5,12)
         d=(f'M{x-5} {y-h*.86}Q{x+3} {y-h} {x+6} {y-h*.63}'
@@ -267,22 +283,29 @@ def mouth(f, opened, full, sip, beat):
         art+=oval(x-1,y+h*.46,2.8,h*.21,'#fd8c7c')
         return art,(x+3,y)
     if f.key=='40' and smile>.15:
-        # Harold's bared teeth and open shout point outwards rather than up.
-        h=clamp(15*smile,8,15)
-        d=(f'M83 {42-h*.65}C69 {31-h} 47 {36-h*.25} 48 48'
-           f'Q57 {55+h} 79 {49+h*.52}Q62 49 69 44Q75 39 83 {42-h*.65}Z')
-        art+=path(d,color,ink,5.6)+path(d,'#622039',color,3.8)
-        art+=path(f'M62 {36-h*.28}Q70 {31-h*.36} 81 {42-h*.68}L75 {43-h*.57}L72 {41-h*.6}'
-                  f'L69 {44-h*.54}L65 {40-h*.31}Z','#fff8e6')
-        art+=path(f'M52 48Q55 43 61 47Q66 45 68 51Q56 {54+h*.42} 52 48Z','#f4859b')
-        return art,(67,46)
+        # Only the lower jaw drops for a bite. Keep the throat recessed
+        # behind both rows of teeth and leave the space between them open.
+        h=(smile-.58)*10
+        rim=f'M84 38C70 32 53 39 48 50C51 {60+h} 67 {64+h} 78 {57+h}'
+        inside=f'67 {53+h}Q65 46 79 38'
+        art+=path(rim+f'Q75 {54+h} {inside}Z','#622039',ink,1.8)
+        art+=line('M'+inside,ink,4)+line('M'+inside,color,2.3)
+        art+=path(f'M50 51Q55 46 60 50Q65 49 67 {55+h}Q56 {58+h} 50 51Z','#f4859b')
+        art+=path('M59 39L62 44L66 42L70 43L73 42L78 44L81 38Q71 34 59 39Z','#fff8e6',ink,1.3)
+        art+=path(f'M58 {59+h}Q60 {53+h} 65 {55+h}L69 {54+h}L70 {52+h}'
+                  f'L76 {55+h}L77 {58+h}Q67 {63+h} 58 {59+h}Z','#fff8e6',ink,1.3)
+        art+=line(rim,ink,6.2)+line(rim,color,4.2)
+        # A quarter of the way along the inner lip, between the teeth.
+        return art,(67,49.44+h*.5625)
     if f.key in ('38','38A') and smile>.15:
-        h=smile*9
-        d=(f'M49 49Q69 57 81 30Q86 {54+h} 66 {55+h}Q55 {56+h} 49 49Z')
+        # The high corner sits out on the cheek, clear of the lower lids.
+        h=(smile-.72)*12
+        d=(f'M43 40Q64 62 84 44Q79 53 85 {54+h}'
+           f'C73 {72+h} 42 {65+h} 43 40Z')
         art+=path(d,color,ink,5)+path(d,'#55253b',color,3.6)
-        art+=path(f'M59 {52+h*.57}Q66 {47+h*.5} 68 {49+h*.48}Q72 {44+h*.67} 76 {48+h*.62}'
-                  f'Q69 {55+h} 59 {52+h*.57}Z','#ff98aa')
-        return art,(76,48)
+        art+=path(f'M50 {52+h*.5}Q55 {50+h*.5} 59 {54+h*.6}Q64 {54+h*.6} 69 {60+h*.8}'
+                  f'Q57 {62+h} 50 {52+h*.5}Z','#ff98aa')
+        return art,(82,50+h*.5)
     if f.key=='37B' and smile<=.15 and full<.1:
         art+=path('M55 51Q63 50 72 54Q84 59 78 61Q72 64 66 59L62 55L56 56Z',color,ink,1.65)
         art+=line('M65 55Q75 60 79 60',ink,1.35)
@@ -357,6 +380,10 @@ def pose(f, row, frame):
     for side in (1,-1):
         hip=locate((cx+side*f.hips[2],cy))
         layers.append(leg(f,side,hip,stride,lift,drop))
-    layers.extend([carry(turn(f.back,1.8*sin(phase-.6),cx,cy-32)),carry(f.body),
+    body=f.body
+    if f.key=='40' and (opened<0 or (row==3 and 1<=frame<=10)):
+        from surf import harold_body
+        body=harold_body(f.ink,open_jaw=False)
+    layers.extend([carry(turn(f.back,1.8*sin(phase-.6),cx,cy-32)),carry(body),
                    carry(eyes(f,blink,gaze,reach)),carry(lips),carry(f.detail),arm(-1)])
     return layers,lip

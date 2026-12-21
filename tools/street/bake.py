@@ -8,7 +8,7 @@ from io import BytesIO
 from pathlib import Path
 import subprocess
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 
 from motion import DURATIONS, LAYERS, TAGS, pose
 
@@ -45,7 +45,18 @@ def draw(f, directory):
             points.append(lip)
     master=Image.new('RGBA',(W*N,H*4))
     for j,page in enumerate(pages):
-        master.alpha_composite(raster(page,d/f'{j}.png'))
+        layer=raster(page,d/f'{j}.png')
+        # A grin can climb into an eye during a bite. Check the actual cels
+        # before the mouth covers the evidence in the flattened sheet.
+        if f.key in ('27','38','38A','40') and LAYERS[j] in ('Eyes','Mouth'):
+            mask=layer.getchannel('A').point(lambda a: 255 if a>=48 else 0)
+            if LAYERS[j]=='Eyes':
+                eye_margin=mask.filter(ImageFilter.MaxFilter(3))
+            else:
+                overlap=ImageChops.multiply(eye_margin,mask).getbbox()
+                if overlap:
+                    raise ValueError(f'{f.key}: eye and mouth touch near {overlap[:2]}')
+        master.alpha_composite(layer)
     master.save(d/'proof.png')
     preview=Image.new('RGB',(W*10,H*3),'#e1f4ef')
     title=ImageDraw.Draw(preview)

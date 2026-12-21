@@ -44,16 +44,16 @@ def scooter(blue):
     back+=path('M45 75Q26 89 21 86Q24 96 33 102L16 116Q33 115 45 105Z',tail,ink,2.15)
     back+=line('M29 93L39 90M25 112L36 107',tint(skin,-.16),1.5)
     body=path('M33 95C26 77 17 47 37 21Q46 10 56 7C63 5 64 15 79 21Q91 26 83 35'
-              'Q88 60 81 93L59 104Z',skin,ink,2.5)
+              'Q84 60 81 93L59 104Z',skin,ink,2.5)
     body+=path('M33 91Q16 46 41 19Q28 44 39 73Q42 88 47 94Z',tint(skin,-.22))
     body+=line('M40 23Q47 15 55 12M79 70Q79 80 76 88',tint(skin,.6),2.6)
-    body+=line('M36 51Q39 59 47 61M35 56Q38 62 45 65M35 61L40 66',ink,1.55)
+    body+=line('M35 51Q38 59 45 61M34 56Q37 62 43 65M34 61L39 66',ink,1.55)
     body+=path('M33 90Q55 101 81 88L78 123L61 124L58 121L53 127L33 124Z','#73dda5',ink,2.3)
     body+=path('M35 94L43 97L40 124L34 123Z','#40ac85')
     body+=floral(47,108,'#fff462',1.15)+floral(68,111,'#fced58',1.26)
     body+=line('M36 94Q54 104 79 92M57 121L54 116M39 121L39 124M66 123L65 119',ink,1.45)
     detail=line('M47 25Q55 26 60 18Q63 26 78 24M52 17Q55 13 57 13',ink,2.2)
-    return Fish(key,skin,ink,body,((72,29,8,7.6),(57,30,8.5,8.4)),(66,48,17),
+    return Fish(key,skin,ink,body,((72,29,8,7.6),(57,30,8.5,8.4)),(66,52,17),
                 (40,68),(77,66),(56,119,11),back=back,detail=detail,
                 lips='#81e6b1',expression='grin',pupil=.34,arm=tail,leg_width=8,legs=tail,foot=tail,
                 length=34,knee=8,step=1.05)
@@ -80,14 +80,13 @@ def lou():
                 arm='#2472bd',sleeve='#d1e4ff',leg_width=7,knee=6,legs='#2074bd',foot='#155aa0')
 
 
-def harold():
-    ink='#194554'
-    back=path('M43 22Q20 45 15 75L37 55Z','#419dd2',ink,2)
-    back+=line('M21 62Q27 48 36 42','#70c6e8',1.7)
-    body=path('M30 99Q25 64 28 42C30 10 48 6 63 10Q79 13 85 34Q81 51 77 62Q68 65 70 86'
+def harold_body(ink, open_jaw):
+    # Tuck the profile behind the throat when the jaws part.
+    jaw='Q65 34 53 48Q56 60 74 61L74 63' if open_jaw else 'Q81 51 77 62'
+    body=path(f'M30 99Q25 64 28 42C30 10 48 6 63 10Q82 13 84 38{jaw}Q68 65 70 86'
               'L74 105Q49 113 30 99Z','#52cecb',ink,2.5)
     body+=path('M31 83Q22 25 47 14Q32 34 43 67Z','#3ba2ae')
-    body+=path('M51 51Q58 62 76 59L69 74L42 66Z','#a7f6d4')
+    body+=path('M51 51Q58 62 73 61L69 74L42 66Z','#a7f6d4')
     body+=line('M40 24Q46 12 60 13','#a0f7df',2.2)
     for x,y in [(38,35),(36,41),(42,39),(40,47)]:
         body+=oval(x,y,1.65,2.85,'#d34875')
@@ -96,8 +95,16 @@ def harold():
     body+=path('M29 53Q36 51 38 62Q48 81 70 69L72 97Q49 94 27 106Q22 104 29 53Z','#fffefa',ink,2.4)
     body+=path('M30 62Q28 86 28 101L40 96L35 75Z','#c9dfed')
     body+=line('M36 91Q48 86 67 91M42 85Q50 86 55 89','#a3b8c2',1.5)
-    detail=line('M52 19Q58 19 63 14M70 13L78 16','#1e202f',2.8)
-    return Fish('40','#59ceca',ink,body,((74,23,6,6.8),(60,23,8.5,7.7)),(65,44,16),
+    return body
+
+
+def harold():
+    ink='#194554'
+    back=path('M43 22Q20 45 15 75L37 55Z','#419dd2',ink,2)
+    back+=line('M21 62Q27 48 36 42','#70c6e8',1.7)
+    body=harold_body(ink,open_jaw=True)
+    detail=line('M52 17Q58 17 63 12M70 11L78 14','#1e202f',2.8)
+    return Fish('40','#59ceca',ink,body,((74,21,6,6.8),(60,21,8.5,7.7)),(67,47,16),
                 (36,66),(67,69),(55,116,12),back=back,detail=detail,lips='#f1789b',
                 expression='open',length=32,leg_width=6,knee=10,step=1.1)
 

@@ -243,8 +243,6 @@ def hotdog():
              'Q84 58 70 58 Q65 65 62 80 Q43 82 32 70Z', skin, ink, 2.2)
         + path('M36 67 Q41 48 53 33 Q38 65 60 68 L65 63 L61 77Z', '#bd9144')
         + path('M52 34 Q66 8 80 19 Q68 15 52 34', '#f8e796')
-        + line('M55 33 Q52 30 48 35', '#795031', 1.65)
-        + path('M49 58 Q57 68 67 61 Q56 70 49 58', '#c19e4d')
     )
     shorts = (
         path('M29 104 L61 101 Q67 112 66 122 L54 126 L51 122 L52 127 '
@@ -263,7 +261,7 @@ def hotdog():
         + line('M60 82 L57 91', '#ddcff8', 1.85)
     )
     return Fish('27', skin, ink, face + shorts + shirt,
-                ((84, 32, 6.4, 9.5), (70, 30, 8.3, 10.5)), (60, 49, 16),
+                ((84, 32, 6.4, 9.5), (70, 30, 8.3, 10.5)), (58, 50.5, 11),
                 (36, 78), (57, 81), (49, 120, 8.5), back=back,
                 expression='grin', pupil=.37, sleeve=tee, fin='tiny', length=35,
                 leg_width=5.5, step=1.05, knee=7, width=56)

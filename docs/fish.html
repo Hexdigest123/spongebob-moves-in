@@ -120,7 +120,7 @@ dialog .eyebrow{color:var(--sea);text-wrap:balance}
     <nav aria-label="Show characters"></nav>
     <label class="search">
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M15 15L22 22"/></svg>
-      <input type="search" aria-label="Search by name, number or title" placeholder="Name, number or title">
+      <input type="search" aria-label="Search by name, number or title" placeholder="Name, number or title" title="Compare fish by entering numbers separated by commas, like 24, 24A, 71">
     </label>
   </div>
   <div class="visually-hidden" role="status" id="results"></div>
@@ -386,6 +386,7 @@ function words(text){
 function display(){
   const query=words(search.value);
   const phrase=query.join(' ');
+  const compare=query.length>1&&query.every(word=>/^\d/.test(word));
   const include=id=>filter==='all'||filter===id||(filter==='live'&&['street','story','lagoon'].includes(id));
   // An exact name wins over a mention in another card’s caption or description.
   const exact=items.find(it=>it.name===phrase&&include(it.group[0]));
@@ -395,9 +396,10 @@ function display(){
     let count=0;
     for(const entry of items.filter(it=>it.group[0]===id)){
       // Prefer an exact ID (#7, #107A); a partial ID like #37 shows both variants.
-      entry.button.hidden=exact?entry!==exact:!query.every(word=>/^\d/.test(word)
+      const matches=word=>/^\d/.test(word)
         ? entry.ids.some(id=>numbers.has(word)?id===word:id.startsWith(word))
-        : entry.text.includes(word));
+        : entry.text.includes(word);
+      entry.button.hidden=exact?entry!==exact:!(compare?query.some(matches):query.every(matches));
       if(!entry.button.hidden)count++;
     }
     section.hidden=!include(id)||count===0;section.querySelector('.count').textContent=count;
@@ -433,6 +435,9 @@ for(const group of groups){
   section.append(grid);$('#sections').append(section);
 }
 $('.all').onclick=()=>{search.value='';filter='all';display();search.focus()};
+const params=new URLSearchParams(location.search);
+search.value=params.get('q')||'';
+if(!reduced.matches&&['idle','walk','eat','sip','still'].includes(params.get('pose')))setPose(params.get('pose'));
 search.oninput=display;display();
 </script>
 </body>

@@ -376,7 +376,7 @@ int run_game(void) {
       // A new home reserves its occupant at confirmation. Check the sheet
       // on entering placement so missing media can never cost the player.
       bool preview = previewing_home(&game);
-      if (preview != had_preview && !art_sync_civilians(&art,game.city,preview)) {
+      if (preview != had_preview && !art_sync_civilians(&art,game.city,preview) && preview) {
         editor_cancel_pointer(&game);
         editor_action(&game,(Action){ACT_CLOSE,0});
         editor_message(&game,"Couldn't load this neighbor's artwork. No coins spent.");
