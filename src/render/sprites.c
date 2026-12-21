@@ -696,11 +696,13 @@ bool art_load(Art *art)
     load_texture(&art->paddler,NULL,"desktop/ticki-paddler.png",false,&report);
     load_grill(art,&report);
     load_texture(&art->garden_closed,NULL,"shared/frames/debrisdeco/GardenPlot_PreOpen.png",false,&report);
-    for (int i = 0; i < STREET_FISH_COUNT; ++i) {
+    for (int i = 0; i < STREET_SHEET_COUNT; ++i) {
         Image *sheet = &art->civilian_masks[i];
         load_texture(&art->civilians[i],sheet,civilian_sheets[i],false,&report);
-        if (sheet->width != FISH_FRAMES*FISH_WIDTH || sheet->height != FISH_ROWS*FISH_HEIGHT)
+        if (sheet->data && !civilian_prepare_mask(i,sheet)) {
+            TraceLog(LOG_WARNING,"ART: Invalid civilian mask: %s",civilian_sheets[i]);
             ++report.failed;
+        }
     }
     static const char *const growing[TREE_TYPES] = {
         "shared/frames/debrisdeco/AppleTree_Unfruited.png",
@@ -794,7 +796,7 @@ void art_unload(Art *art)
     if (art->lifted_rear_mask.data) UnloadImage(art->lifted_rear_mask);
     art->lifted_rear_mask = (Image){0};
     free_texture(&art->garden_closed);
-    for (int i = 0; i < STREET_FISH_COUNT; ++i) {
+    for (int i = 0; i < STREET_SHEET_COUNT; ++i) {
         free_texture(&art->civilians[i]);
         if (art->civilian_masks[i].data) UnloadImage(art->civilian_masks[i]);
         art->civilian_masks[i] = (Image){0};

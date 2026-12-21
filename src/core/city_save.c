@@ -8,17 +8,19 @@
 #include <limits.h>
 #include <string.h>
 
-/* BBC1 review / BBC2–5 live: little-endian header, one Story image,
+/* BBC1 review / BBC2–6 live: little-endian header, one Story image,
  * extra parcels in purchase order, dynamic records in ID order, then FNV-1a
  * over all of it. BBC3 uses signed origins in the image and inserts a 64-bit
  * lot mask, a 32-bit plot mask and a 32-bit outer campus flag immediately
  * before the BBC2 clearing data. BBC4 inserts a positive 64-bit home count
  * after those flags and appends the homes in ID order before the checksum.
  * BBC5 follows the complete home array with one wish per home in that order.
+ * BBC6 keeps that wish array (even when all zero) and appends one look byte
+ * per home, in the same order, if any look differs from the legacy mapping.
  * Without outer land the flags are zero and the Story uses original bounds.
  * Each parcel is x, y and 81 edit bytes. Records start with ID and type;
  * homes start with home and fish IDs. Payloads follow city.h and housing.h.
- * IDs, offer serials, seed and record counts take 64 bits. Other numbers take 32 bits. */
+ * IDs, offer serials, seed and record counts take 64 bits. Other fields take 32 bits. */
 enum {
     STORY_SIZE = 4, SEED = 8, GENERATION = 16, NEXT_ID = 20,
     PARCELS = 28, RECORDS = 36, HEADER_SIZE = 44,
@@ -195,7 +197,8 @@ static bool read_home(Stream *s, City *city, const Town *town, CityId limit)
         .cell = {get_int(data + 56), get_int(data + 60)},
         .next = {get_int(data + 64), get_int(data + 68)},
         .elapsed = get_int(data + 72), .rest = get_int(data + 76),
-        .left = get32(data + 80) != 0
+        .left = get32(data + 80) != 0,
+        .look = (uint8_t)city_fish_look(get32(data + 36))
     };
     return home.id >= city->next_id && home.id < home.fish && home.fish < limit &&
            city_house_restore(city, town, home);
@@ -231,15 +234,17 @@ static bool read_wish(Stream *s, CivilianWish *w)
     return true;
 }
 
-static bool valid_wishes(const City *city, bool *active)
+// Select the earliest lossless encoding. A zero result means corrupt wishes.
+static uint8_t home_version(const City *city)
 {
-    *active = false;
+    uint8_t version = '4';
     for (size_t i = 0; i < city->home_count; ++i) {
         const CityHome *home = &city->homes[i];
-        if (!city_wish_valid(city->story,home)) return false;
-        if (home->wish.offer) *active = true;
+        if (!city_wish_valid(city->story,home)) return 0;
+        if (home->look != city_fish_look(home->appearance)) version = '6';
+        else if (home->wish.offer && version == '4') version = '5';
     }
-    return true;
+    return version;
 }
 
 // BBC2 keeps the 16 clearing slots shared with the original town. The first
@@ -341,9 +346,13 @@ static bool write_city(FILE *file, const City *city, const uint8_t *story, size_
         if (!write_record(&s, &city->records[i])) return false;
     for (size_t i = 0; i < city->home_count; ++i)
         if (!write_home(&s, &city->homes[i])) return false;
-    if (version == '5') {
+    if (version >= '5') {
         for (size_t i = 0; i < city->home_count; ++i)
             if (!write_wish(&s, &city->homes[i].wish)) return false;
+    }
+    if (version == '6') {
+        for (size_t i = 0; i < city->home_count; ++i)
+            if (!write_bytes(&s, &city->homes[i].look, 1)) return false;
     }
     uint8_t sum[4];
     put32(sum, s.hash);
@@ -386,15 +395,18 @@ static bool read_extension(Stream *s, City *city, const uint8_t *header, uint64_
             return false;
         for (uint64_t i = 0; i < homes; ++i)
             if (!read_home(s,city,&town,next)) return false;
-        // Homes are permanent. Unlike removable engineering records, the
-        // last pair must end exactly at the header's next unused ID.
-        if (homes && (next != city->next_id || !city_houses_valid(city,&town))) return false;
-        if (header[3] == '5') {
+        if (header[3] >= '5') {
             for (size_t i = 0; i < city->home_count; ++i)
                 if (!read_wish(s,&city->homes[i].wish)) return false;
         }
-        bool wishes;
-        if (!valid_wishes(city,&wishes) || wishes != (header[3] == '5')) return false;
+        if (header[3] == '6') {
+            for (size_t i = 0; i < city->home_count; ++i)
+                if (!read_bytes(s,&city->homes[i].look,1)) return false;
+        }
+        // Homes are permanent. Unlike removable engineering records, the
+        // last pair must end exactly at the header's next unused ID.
+        if (homes && (next != city->next_id || !city_houses_valid(city,&town) ||
+                      home_version(city) != header[3])) return false;
     }
     if (next < city->next_id) return false;
     city->next_id = next;
@@ -410,7 +422,7 @@ static City *read_city(FILE *file, uint64_t legacy_seed, bool live)
     FirstDay story;
     if (!read_bytes(&s, header, 4)) return NULL;
     bool bbc3 = live && !memcmp(header,"BBC3",4);
-    bool has_homes = live && (!memcmp(header,"BBC4",4) || !memcmp(header,"BBC5",4));
+    bool has_homes = live && !memcmp(header,"BBC",3) && header[3] >= '4' && header[3] <= '6';
     if (!bbc3 && !has_homes && memcmp(header, live ? "BBC2" : "BBC1", 4)) {
         memcpy(data, header, 4);
         size_t size = 4 + fread(data + 4, 1, sizeof data - 4, file);
@@ -526,10 +538,14 @@ static bool keeps_households(const City *city, const City *previous)
 {
     if (city->home_count < previous->home_count) return false;
     for (size_t i = 0; i < previous->home_count; ++i) {
-        const CivilianWish *old = &previous->homes[i].wish, *now = &city->homes[i].wish;
+        const CityHome *a = &previous->homes[i], *b = &city->homes[i];
+        // Even a site without an offer already owns its resident and look.
+        if (city->seed != previous->seed || a->fish != b->fish || a->look != b->look ||
+            a->appearance != b->appearance || a->name != b->name || a->favorite != b->favorite ||
+            b->construction > a->construction) return false;
+        const CivilianWish *old = &a->wish, *now = &b->wish;
         if (!old->offer) continue;
-        if (city->seed != previous->seed || city->homes[i].fish != previous->homes[i].fish ||
-            !now->offer || now->served < old->served) return false;
+        if (!now->offer || now->served < old->served) return false;
         // Compare serials across wrap (UINT64_MAX advances to 1). During
         // one offer age can only increase and both countdowns can only fall.
         if (now->offer - old->offer > UINT64_MAX/2) return false;
@@ -551,11 +567,11 @@ bool city_save(const City *city, const char *path)
     uint8_t story[DAY_SAVE_BYTES];
     size_t size = day_encode(city->story, story);
     if (!size) return false;
-    bool signed_save = city->signed_save, wishes = false;
+    bool signed_save = city->signed_save;
     if (city->attached) {
         Town town;
         if (!day_town(city->story,&town) || !city_houses_valid(city,&town) ||
-            !valid_wishes(city,&wishes) || !city_validate_layout(city,&town)) return false;
+            !city_validate_layout(city,&town)) return false;
         signed_save = signed_save || needs_signed_layout(&town);
     }
 
@@ -582,7 +598,10 @@ bool city_save(const City *city, const char *path)
 
     if (signed_save && (!city->attached || !city->story->outer_parcels)) return false;
     uint8_t version = !city->attached ? '1' : signed_save ? '3' : '2';
-    if (city->home_count) version = wishes ? '5' : '4';
+    if (city->home_count) {
+        version = home_version(city);
+        if (!version) return false;
+    }
     FILE *file = fopen(tmp, "wb");
     if (!file) return false;
     return save_finish(file, write_city(file, city, story, size, version), tmp, path);

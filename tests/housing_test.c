@@ -293,7 +293,8 @@ static void lifecycle(void)
     city_houses_step(city,37,false);
     CHECK(city_house_move(city,&town,id,at,3));
     CHECK(h->phase == HOUSE_INSIDE && h->elapsed == 37 && !h->rent && !day.kitchen.coins);
-    CHECK(h->fish == before.fish && h->name == before.name && h->appearance == before.appearance &&
+    CHECK(h->fish == before.fish && h->name == before.name && h->look == before.look &&
+          h->appearance == before.appearance &&
           h->favorite == before.favorite && h->random == before.random);
     CHECK(city_houses_valid(city,&town) && day_population(&day) == FULL_TOWN);
 
@@ -353,6 +354,8 @@ static void restore(void)
     REJECT(fish,home.id);
     REJECT(facing,-1);
     REJECT(appearance,0);
+    REJECT(look,CIVILIAN_LOOKS);
+    REJECT(look,UINT8_MAX);
     REJECT(random,0);
     REJECT(favorite,KETCHUP);
     REJECT(name,INT_MAX);
@@ -476,7 +479,7 @@ static void growth(void)
         const CityHome *h = city_home(city,i);
         CHECK(h == city_address(city,saved[i].fish) && h->id == saved[i].id);
         check_building(city,h->id,kinds[i],saved[i].at,saved[i].facing);
-        CHECK(h->name == saved[i].name && h->appearance == saved[i].appearance &&
+        CHECK(h->name == saved[i].name && h->look == saved[i].look && h->appearance == saved[i].appearance &&
               h->favorite == saved[i].favorite);
         footprint(city,saved[i].at,h->id);
     }
@@ -484,6 +487,48 @@ static void growth(void)
     CityId next = city_house_buy(city,&town,(Cell){-6,3},3);
     CHECK(next == CITY_DYNAMIC+2u*COUNT);
     check_building(city,next,next_kind,(Cell){-6,3},3);
+    city_free(city);
+}
+
+static void switch_towns(void)
+{
+    const char *paths[] = {"housing-switch-test.town1","housing-switch-test.town2"};
+    const uint64_t seeds[] = {seed,seed+1};
+    enum { COUNT = 8 };
+    CityHome before[2][COUNT+1];
+    int different = 0;
+    for (int slot = 0; slot < 2; ++slot) {
+        full_town();
+        City *city = city_import(&day,seeds[slot]);
+        CHECK(city && city_attach(city,&day));
+        for (int i = 0; i < COUNT; ++i)
+            CHECK(city_house_buy(city,&town,(Cell){3*i,0},0));
+        CHECK(city_houses_step(city,HOUSE_BUILD+HOUSE_DOOR,false));
+        city_wishes_init(city);
+        city_wishes_step(city,37+slot,false);
+        CHECK(city_slot_save(city,paths[slot]));
+        // The next purchase after switching back must match uninterrupted play.
+        CHECK(city_house_buy(city,&town,(Cell){3*COUNT,0},0));
+        for (int i = 0; i <= COUNT; ++i) {
+            before[slot][i] = *city_home(city,i);
+            if (slot && before[slot][i].look != before[0][i].look) ++different;
+        }
+        city_free(city);
+    }
+    CHECK(different > COUNT/2);
+    City *city = NULL;
+    for (int slot = 0; slot < 2; ++slot) {
+        CHECK(city_slot_load(&city,paths[slot],0) && city_attach(city,&day));
+        CHECK(city_seed(city) == seeds[slot] && day_town(&day,&town));
+        CHECK(city_house_buy(city,&town,(Cell){3*COUNT,0},0));
+        for (int i = 0; i <= COUNT; ++i) {
+            const CityHome *old = &before[slot][i], *h = city_home(city,i);
+            CHECK(h->fish == old->fish && h->look == old->look && h->appearance == old->appearance);
+            CHECK(h->name == old->name && h->favorite == old->favorite && h->random == old->random);
+            CHECK(h->wish.age == (i == COUNT ? 0 : 37+slot) && h->wish.random == old->wish.random);
+        }
+        CHECK(city_slot_save(city,paths[slot]) && !remove(paths[slot]));
+    }
     city_free(city);
 }
 
@@ -496,5 +541,6 @@ int main(void)
     lifecycle();
     restore();
     growth();
+    switch_towns();
     return 0;
 }

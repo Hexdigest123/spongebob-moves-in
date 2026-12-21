@@ -1,4 +1,4 @@
-/* HEX-584: BBC4 migration, saved personal offers and stale autosaves. */
+/* HEX-584: legacy and explicit looks, saved personal offers and stale autosaves. */
 #include "core/city_internal.h"
 #include "core/day_codec.h"
 #include "core/level.h"
@@ -15,6 +15,7 @@ enum { HEADER = 44, HOME = 84, WISH = 44, LIMIT = DAY_SAVE_BYTES+1024 };
 static const char path[] = "civilian-save-test.town1";
 static FirstDay day;
 static City *city;
+static bool expanded;
 
 static void setup(void)
 {
@@ -43,6 +44,11 @@ static void setup(void)
     CHECK(city_house_buy(city,&town,(Cell){30,30},3));
     CHECK(city_houses_step(city,HOUSE_BUILD+HOUSE_DOOR,false));
     CHECK(city_house_buy(city,&town,(Cell){26,30},1));
+    CHECK(city->homes[0].look == 0 && city->homes[1].look >= 4);
+    if (!expanded) {
+        city->homes[1].look = city_fish_look(city->homes[1].appearance);
+        city->homes[1].name = 84;
+    }
 }
 
 static size_t read_file(uint8_t data[LIMIT])
@@ -86,14 +92,18 @@ static void check_record(const uint8_t *data, const CivilianWish *w)
 static void roundtrip(void)
 {
     uint8_t data[LIMIT];
+    uint8_t looks[] = {city->homes[0].look,city->homes[1].look};
     CHECK(city_slot_save(city,path));
     size_t size = read_file(data);
-    CHECK(size >= HEADER+2*(HOME+WISH)+4 && !memcmp(data,"BBC5",4));
+    CHECK(size >= HEADER+2*(HOME+WISH)+4 && !memcmp(data,expanded ? "BBC6" : "BBC5",4));
+    size_t end = size-4-(expanded ? sizeof looks : 0);
+    if (expanded) CHECK(!memcmp(data+end,looks,sizeof looks));
     for (size_t i = 0; i < 2; ++i)
-        check_record(data+size-4-(2-i)*WISH,&city_home(city,i)->wish);
+        check_record(data+end-(2-i)*WISH,&city_home(city,i)->wish);
     FirstDay summary;
     CHECK(city_slot_summary(&summary,path) && summary.signed_layout == (day.outer_parcels != 0));
     CHECK(city_slot_load(&city,path,0) && city_attach(city,&day) && city_home_count(city) == 2);
+    CHECK(city->homes[0].look == looks[0] && city->homes[1].look == looks[1]);
     city_wishes_init(city);
     CHECK(city_slot_save(city,path));
     unchanged(data,size);
@@ -104,7 +114,13 @@ static void migrate(void)
     uint8_t old[LIMIT], data[LIMIT];
     CHECK(city_slot_save(city,path));
     size_t bytes = read_file(old);
-    CHECK(bytes == HEADER+day_encode(&day,data)+28+2*HOME+4 && !memcmp(old,"BBC4",4));
+    size_t homes_end = HEADER+day_encode(&day,data)+28+2*HOME;
+    CHECK(bytes == homes_end+4+(expanded ? 2*(WISH+1) : 0));
+    CHECK(!memcmp(old,expanded ? "BBC6" : "BBC4",4));
+    if (expanded) {
+        for (size_t i = 0; i < 2*WISH; ++i) CHECK(!old[homes_end+i]);
+        CHECK(!old[bytes-6] && old[bytes-5] == city->homes[1].look);
+    }
     CHECK(city_slot_load(&city,path,0) && city_attach(city,&day));
     CHECK(!city_home(city,0)->wish.offer && !city_home(city,1)->wish.offer);
     CHECK(city_slot_save(city,path));
@@ -112,6 +128,10 @@ static void migrate(void)
     city->homes[1].wish.random = 1; // Zero serial must not silently discard a partial record.
     CHECK(!city_slot_save(city,path));
     city->homes[1].wish.random = 0;
+    uint8_t look = city->homes[1].look;
+    city->homes[1].look = expanded ? city_fish_look(city->homes[1].appearance) : 52;
+    CHECK(!city_slot_save(city,path)); // Same IDs and no offers; the site's look is permanent.
+    city->homes[1].look = look;
     unchanged(old,bytes);
 
     City *stale = NULL;
@@ -123,7 +143,7 @@ static void migrate(void)
     CHECK(!city_home(city,1)->wish.offer && !city_served(city));
     roundtrip();
     size_t size = read_file(data);
-    CHECK(size == bytes+2*WISH && !memcmp(old+4,data+4,bytes-8));
+    CHECK(size == bytes+(expanded ? 0 : 2*WISH) && !memcmp(old+4,data+4,homes_end-4));
     CHECK(!city_slot_save(stale,path) && !day_save_slot(&other,path,false));
     city_wishes_init(stale);
     CHECK(!city_slot_save(stale,path)); // Same offer, before the saved 29 ticks.
@@ -155,7 +175,7 @@ static void reject(uint8_t *data, size_t size, bool checksum)
 static void malformed(void)
 {
     uint8_t original[LIMIT], bad[LIMIT];
-    size_t size = read_file(original), first = size-4-2*WISH;
+    size_t size = read_file(original), first = size-4-2*WISH-(expanded ? 2 : 0);
     const struct { int offset; uint32_t value; } faults[] = {
         {0,0}, {8,0}, {12,FOOD_COUNT}, {16,FOOD_COUNT}, {20,FOOD_COUNT}, {24,FOOD_COUNT},
         {28,WISH_TICKS}, {32,UINT32_MAX}, {36,UINT32_MAX}, {40,CIVILIAN_MEAL_TICKS+1},
@@ -169,10 +189,36 @@ static void malformed(void)
     memcpy(bad,original,size);
     memcpy(bad+first+WISH,bad+first,WISH); // A construction site cannot have an offer.
     reject(bad,size,true);
-    memset(bad+first,0,2*WISH); // An entirely inactive town belongs in BBC4.
-    reject(bad,size,true);
+    if (expanded) {
+        size_t looks = first+2*WISH;
+        // A reserved name requires its matching look and its first purchase.
+        memcpy(bad,original,size);
+        put32(bad+first-HOME+44,129);
+        bad[looks+1] = 5; // Morty's name on Scooter.
+        reject(bad,size,true);
+        bad[looks] = bad[looks+1] = 4;
+        put32(bad+first-2*HOME+44,84); // The earlier look 4 already has a town name.
+        reject(bad,size,true);
+        put32(bad+first-2*HOME+44,129);
+        reject(bad,size,true);
+        memcpy(bad,original,size);
+        bad[looks] = CIVILIAN_LOOKS;
+        reject(bad,size,true);
+        memcpy(bad,original,size);
+        bad[looks+1] = UINT8_MAX;
+        reject(bad,size,true);
+        bad[looks+1] = city_fish_look(city->homes[1].appearance); // Both fit BBC5.
+        reject(bad,size,true);
+        reject(original,looks+1,false);
+        memcpy(bad,original,size);
+        bad[looks+1] ^= 1;
+        reject(bad,size,false);
+    } else {
+        memset(bad+first,0,2*WISH); // An entirely inactive legacy town belongs in BBC4.
+        reject(bad,size,true);
+    }
     memcpy(bad,original,size);
-    bad[3] = '6';
+    bad[3] = expanded ? '5' : '6';
     reject(bad,size,true);
     reject(original,first+WISH-1,false);
     reject(original,size-1,false);
@@ -247,14 +293,22 @@ static void wrapped_serial(void)
     CHECK(!city_slot_save(city,path));
 }
 
-int main(void)
+static void run(bool with_looks)
 {
+    expanded = with_looks;
     setup();
     migrate();
     malformed();
     serve_once();
     wrapped_serial();
     city_free(city);
+    city = NULL;
     CHECK(!remove(path));
+}
+
+int main(void)
+{
+    run(false);
+    run(true);
     return 0;
 }

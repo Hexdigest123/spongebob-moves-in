@@ -40,6 +40,9 @@ wish replaces an expired one for free. Some food is reserved for Story.
 Each address keeps its look when moved. Sandbox > Build > Homes cycles
 through five house styles without tenants. Back up your towns before
 switching versions: earlier builds cannot load civilian wishes or new styles.
+New towns welcome 53 civilian designs before a design repeats. Existing
+neighbors keep their faces and names. Buying a home with a new look upgrades
+the save to BBC6, which Wave 25 and earlier builds cannot open.
 Drag meals from the Wishes tray onto a resident or their wish cloud.
 Use Shift-click to fill free slots or collect every ready job at a station.
 Once Patrick and Squidward move in, Q > Requests pairs two stocked wishes.

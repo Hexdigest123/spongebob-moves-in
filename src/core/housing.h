@@ -10,7 +10,7 @@ enum {
     HOUSE_COINS = 25, HOUSE_STEP = 18, HOUSE_DOOR = 15, HOUSE_VISIT = 5*SIM_HZ
 };
 typedef enum { HOUSE_SITE, HOUSE_STROLL, HOUSE_RETURN, HOUSE_ENTER, HOUSE_INSIDE, HOUSE_EXIT } HousePhase;
-enum { CIVILIAN_MEAL_TICKS = 50, CIVILIAN_LOOKS = 4 };
+enum { CIVILIAN_MEAL_TICKS = 50, CIVILIAN_LOOKS = 53 };
 typedef struct {
     uint64_t offer; // Serial within a fish's own permanent ID. Zero before the first offer.
     uint32_t random;
@@ -28,6 +28,7 @@ typedef struct {
     int elapsed, rest;
     bool left;
     CivilianWish wish;
+    uint8_t look; // Permanent visual ID, reserved even while the house is a site.
 } CityHome;
 
 size_t city_home_count(const City *city);
@@ -35,6 +36,7 @@ size_t city_occupied_homes(const City *city);
 const CityHome *city_home(const City *city, size_t index);
 const CityHome *city_address(const City *city, CityId home_or_fish);
 const char *city_first_name(int name);
+// BBC4 and BBC5 only. Use CityHome.look for live residents.
 int city_fish_look(uint32_t appearance);
 int city_house_kind(CityId id);
 int city_next_house_kind(const City *city);

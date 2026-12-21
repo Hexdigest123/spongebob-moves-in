@@ -14,7 +14,7 @@ body{margin:0;background:#f8f6ec;color:var(--ink);font:650 16px/1.45 var(--body)
 button,input{font:inherit;color:inherit}
 button{cursor:pointer;border:none;background:none;padding:0}
 button:focus-visible,input:focus-visible{outline:3px solid #ef652a;outline-offset:4px}
-.wrap{width:min(1190px,92%);margin:auto}
+.wrap{width:min(1240px,92%);margin:auto}
 header{background:linear-gradient(112deg,#073b56,#00697a);color:white;position:relative;overflow:hidden;border-bottom:5px solid #ffcb48}
 header .wrap{position:relative;display:flex;align-items:center;justify-content:space-between;gap:20px;padding:31px 0 34px}
 .flowers{position:absolute;height:100%;width:100%;color:#96ece2;opacity:.16}
@@ -22,7 +22,7 @@ header .wrap{position:relative;display:flex;align-items:center;justify-content:s
 h1,h2,h3,p{margin:0}
 h1{font:400 clamp(39px,5vw,68px)/1.1 var(--display);letter-spacing:-1.6px;text-shadow:0 4px #06394e;margin-top:3px}
 h1 span{color:#ffdc65}
-.totals{display:flex;gap:24px;padding-right:10px}
+.totals{display:flex;flex-wrap:wrap;gap:24px;padding-right:10px}
 .totals div{display:grid;justify-items:center;gap:2px;min-width:76px}
 .totals strong{color:#ffe28c;font:400 44px/1 var(--display)}
 .totals small{font-weight:850;font-size:14px}
@@ -35,34 +35,73 @@ nav button[aria-pressed=true],.switch button[aria-pressed=true],.all{color:#fff;
 .search input{padding:10px 0;width:205px;border:0;background:none;font-size:15px}
 .search input:focus{outline:none}
 .search:focus-within{box-shadow:0 0 0 3px #ef9b52}
-.heading{display:flex;justify-content:space-between;gap:12px;align-items:center;margin-bottom:15px}
+.heading{display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px;align-items:center;margin-bottom:15px}
+.heading>div:first-child{flex:1 1 540px}
 h2{display:flex;gap:11px;align-items:center;font:400 29px/1.2 var(--display)}
 .count{background:#e2ece4;color:#336269;font:900 14px var(--body);padding:3px 10px;border-radius:12px}
 .note{color:#4b6a75;font-size:15px;margin-top:4px}
 section{margin-bottom:34px}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(144px,1fr));gap:15px}
-.grid.street{grid-template-columns:repeat(4,1fr);gap:18px}
-.grid.small{grid-template-columns:repeat(auto-fill,minmax(149px,1fr))}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,150px),1fr));gap:14px}
 .card{display:flex;flex-direction:column;align-items:stretch;min-width:0;border-radius:19px;background:white;box-shadow:0 3px 0 #123a4c18,0 0 0 1px #123a4c14;overflow:hidden;transition:transform .15s,box-shadow .15s}
 .card:hover{transform:translateY(-3px);box-shadow:0 6px 0 #123a4c14,0 0 0 2px var(--sea)}
 .art{display:grid;place-items:center;position:relative;isolation:isolate;height:157px;background:var(--water,#d6ece6);overflow:hidden}
 .art:before{content:"";position:absolute;inset:0;z-index:-1;background:radial-gradient(ellipse at 50% 77%,#ffffff66,transparent 71%)}
 .art:after{content:"";position:absolute;top:15%;right:9%;height:13px;width:13px;border-radius:50%;box-shadow:inset 2px 2px 2px #ffffff90,0 0 0 1.5px #ffffff9e,-12px 19px 0 -3px #ffffff80}
-.street .art{height:196px}
+.street .art{height:194px;align-items:end;padding-bottom:12px}
 .sprite,.portrait{display:block;position:relative;background-repeat:no-repeat;filter:drop-shadow(0 3px 0 #08344820)}
 .sprite{height:160px;aspect-ratio:112/160;background-size:1800% 400%;animation:cycle 3s steps(18) infinite;background-position-y:var(--row,0%)}
 @keyframes cycle{from{background-position-x:0}to{background-position-x:105.882353%}}
 [data-pose=walk] .sprite{--row:33.333333%;animation-duration:.6s}
-[data-pose=eat] .sprite{--row:66.666667%;animation-duration:1.667s}
-[data-pose=sip] .sprite{--row:100%;animation-duration:1.667s}
+[data-pose=eat] .sprite{--row:66.666667%;animation-duration:calc(50s / 30)}
+[data-pose=sip] .sprite{--row:100%;animation-duration:calc(50s / 30)}
+/* Each crowd design occupies four columns and four rows in a 28×28 sheet.
+   Background percentages measure the distance between the first and last cells. */
+.crowd{
+  height:153px;aspect-ratio:96/136;background-size:2800% 2800%;
+  background-position:calc((var(--col) + var(--x,0))*100%/27) calc((var(--line) + var(--y,0))*100%/27);
+  animation:crowd-idle 3s step-end infinite
+}
+[data-pose=walk] .crowd{animation-name:crowd-walk}
+[data-pose=eat] .crowd{animation-name:crowd-eat}
+[data-pose=sip] .crowd{animation-name:crowd-sip}
+@keyframes crowd-idle{
+  0%,38%,81%,100%{--x:0}
+  19%,58%{--x:1}
+  77%{--x:2}
+}
+@keyframes crowd-walk{
+  0%,100%{--x:3;--y:0}
+  12.5%{--x:0;--y:1}
+  25%{--x:1;--y:1}
+  37.5%{--x:2;--y:1}
+  50%{--x:3;--y:1}
+  62.5%{--x:0;--y:2}
+  75%{--x:1;--y:2}
+  87.5%{--x:2;--y:2}
+}
+/* At 30 Hz, each tick of a 50-tick meal spans 2% of the clip. */
+@keyframes crowd-eat{
+  0%,72%,100%{--x:0;--y:0}
+  4%{--x:3;--y:2}
+  8%,30%{--x:0;--y:3}
+  18%,38%{--x:1;--y:3}
+  50%{--x:3;--y:3}
+}
+@keyframes crowd-sip{
+  0%,66%,100%{--x:0;--y:0}
+  4%,54%{--x:3;--y:2}
+  8%,30%{--x:2;--y:3}
+  20%,40%{--x:3;--y:3}
+}
 [data-pose=still] .sprite{animation:none}
+body:has(dialog[open]) .grid .sprite{animation-play-state:paused}
 .portrait{width:min(90%,130px);aspect-ratio:1;background-image:url(fish-portraits.png);background-size:800% 600%}
-.ground{position:absolute;width:74px;height:12px;bottom:15px;border-radius:50%;background:#11665f25;z-index:-1}
-.copy{display:grid;align-content:center;justify-items:center;gap:2px;padding:12px 4px 14px;min-height:75px;flex:1}
+.ground{position:absolute;width:74px;height:12px;bottom:8px;border-radius:50%;background:#11665f25;z-index:-1}
+.copy{display:grid;align-content:center;justify-items:center;gap:3px;padding:10px 6px 12px;min-height:70px;flex:1;overflow-wrap:anywhere;text-wrap:balance}
 .name{font:400 20px/1.1 var(--display)}
-.street .name{font-size:24px}
+.street .name{font-size:21px}
 .copy small{font-size:13px;font-weight:790;color:#496675}
-.id{position:absolute;top:12px;left:13px;color:#17465b;background:#ffffffa8;padding:3px 9px;border-radius:12px;font-size:13px;font-weight:900;font-variant-numeric:tabular-nums}
+.id{position:absolute;top:8px;left:9px;color:#17465b;background:#ffffffb8;padding:2px 8px;border-radius:12px;font-size:12px;font-weight:900;font-variant-numeric:tabular-nums}
 .switch{padding:4px;background:white;border-radius:26px;box-shadow:0 0 0 1px #123a4c15}
 .switch button{font-size:14px;padding:6px 13px}
 #empty{text-align:center;padding:56px 10px}
@@ -70,21 +109,34 @@ section{margin-bottom:34px}
 footer{font-size:14px;color:#4b6a75;border-top:1px solid #cdd9d4;padding:22px 0 31px}
 dialog{border:none;background:#fffdf6;width:min(460px,92%);color:var(--ink);border-radius:24px;overflow:auto;text-align:center;padding:0}
 dialog::backdrop{background:#002c41b5;backdrop-filter:blur(4px)}
-dialog .art{height:clamp(190px,42vh,360px)}
-dialog .sprite{height:min(88%,304px);max-width:95%}
-dialog .portrait{width:min(84%,280px,36vh)}
-dialog .ground{bottom:4%;width:130px;height:20px}
-dialog .info{padding:20px 24px 24px}
+#large{position:relative}
+dialog .art{height:auto;padding:36px 0 18px}
+dialog .sprite{height:auto;width:min(204px,calc(100% - 112px),max(120px,24vh))}
+dialog .portrait{width:min(280px,calc(100% - 112px),max(160px,36vh))}
+dialog .ground{bottom:10px;width:130px;height:20px}
+dialog .id{top:14px;left:16px;font-size:14px}
+dialog .info{padding:20px 16px 24px}
 dialog h2{justify-content:center;margin:5px 0 8px}
 dialog .switch{justify-content:center;margin:16px auto 0;width:fit-content}
-dialog .eyebrow{color:var(--sea)}
+dialog .eyebrow{color:var(--sea);text-wrap:balance}
 .round{position:absolute;width:38px;height:38px;border-radius:50%;color:var(--ink);background:#fffc;font:24px/1 var(--display);z-index:2;display:grid;place-items:center;top:calc(50% - 19px)}
 .close{top:12px;right:12px}.prev{left:12px}.next{right:12px}
 .round:hover{background:#fff}
+.visually-hidden{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden;white-space:nowrap}
 [hidden]{display:none!important}
-@media(max-width:940px){.totals{gap:7px}.totals strong{font-size:36px}.grid.street{gap:12px}.street .name{font-size:21px}.id{font-size:11px;top:7px;left:7px}.toolbar{margin:18px 0}.heading{flex-wrap:wrap}.search{flex:1}.search input{min-width:130px;width:100%}}
-@media(max-width:740px){header .wrap{align-items:flex-start;flex-direction:column;padding:23px 0;gap:15px}.totals{gap:17px}.totals div{display:flex;gap:5px;min-width:auto}.totals strong{font-size:26px}.totals small{font-size:13px}.grid.street{grid-template-columns:repeat(2,1fr)}.grid,.grid.small{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.search{flex-basis:100%}nav button{padding:7px 10px;font-size:14px}.switch button{padding:6px 10px}.art{height:145px}.street .art{height:179px}.street .sprite{height:142px}.ground{bottom:13px}.note{font-size:14px}h2{font-size:26px}}
-@media(prefers-reduced-motion:reduce){.card{transition:none}}
+@media(max-width:1100px){.search{flex:1 1 235px}.search input{min-width:130px;width:100%}}
+@media(max-width:940px){.totals{gap:7px}.totals strong{font-size:36px}.toolbar{margin:18px 0}.grid{gap:12px}}
+@media(max-width:740px){
+  header .wrap{align-items:flex-start;flex-direction:column;padding:23px 0;gap:15px}
+  header .eyebrow{font-size:clamp(10px,2.7vw,13px);letter-spacing:1.5px}h1{font-size:clamp(30px,10.5vw,39px)}
+  .totals{gap:7px 13px;padding:0}.totals div{display:flex;gap:5px;min-width:auto}.totals strong{font-size:26px}.totals small{font-size:13px}
+  .grid{grid-template-columns:repeat(auto-fill,minmax(min(100%,135px),1fr))}
+  .search{flex-basis:100%}nav button{padding:7px 10px;font-size:14px}.switch button{padding:7px 9px}
+  .card .art{height:145px}.street .art{height:178px}.street .sprite{height:140px}.street .crowd{height:136px}
+  .street .name{font-size:19px}.note{font-size:14px}h2{font-size:26px}
+}
+@media(max-width:360px){nav,.switch{gap:3px}nav button,.switch button{padding:8px 7px}}
+@media(prefers-reduced-motion:reduce){.card{transition:none}.card:hover{transform:none}}
 </style>
 </head>
 <body>
@@ -97,7 +149,7 @@ dialog .eyebrow{color:var(--sea)}
   <div class="wrap"><div><div class="eyebrow">My Bikini Bottom &nbsp; / &nbsp; Character gallery</div>
     <h1>Fish of <span>Bikini Bottom</span></h1></div>
     <div class="totals" aria-label="Fish in the desktop game">
-      <div><strong>4</strong><small>Civilians</small></div>
+      <div><strong>53</strong><small>Civilians</small></div>
       <div><strong>7</strong><small>Story fish</small></div>
       <div><strong>3</strong><small>Swimmers</small></div>
     </div>
@@ -108,19 +160,84 @@ dialog .eyebrow{color:var(--sea)}
     <nav aria-label="Show characters"></nav>
     <label class="search">
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M15 15L22 22"/></svg>
-      <input type="search" aria-label="Search by name or number" placeholder="Find a name or number">
+      <input type="search" aria-label="Search by name, number or title" placeholder="Name, number or title">
     </label>
   </div>
+  <div class="visually-hidden" role="status" id="results"></div>
   <div id="sections"></div>
-  <div id="empty" hidden><p>No characters match that search.</p><button class="all">Show all fish</button></div>
-  <footer>Wave 25 · The game has 14 fish entries, including three background swimmers. Sophie and Tyler share designs with Judy and Dave. Each civilian household has its own identity, even when a design repeats. The archive groups identical portraits together.</footer>
+  <div id="empty" hidden><p>No characters match that search.</p><button class="all">Show all characters</button></div>
+  <footer>Wave 26 · The game has 63 fish entries, including three background swimmers. Sophie and Tyler share designs with Judy and Dave. The archive groups identical portraits together. Other cast members are outside the fish count.</footer>
 </main>
-<dialog aria-labelledby="detail-name"><div id="large"></div>
-  <div class="info"><div class="eyebrow" id="category"></div><h2 id="detail-name"></h2><p id="description"></p><div id="detail-controls"></div></div>
+<dialog aria-labelledby="detail-name" aria-describedby="category description">
+  <div id="large">
+    <div id="preview"></div>
+    <button class="round close" aria-label="Close" autofocus>×</button>
+    <button class="round prev" aria-label="Previous character">‹</button>
+    <button class="round next" aria-label="Next character">›</button>
+  </div>
+  <div class="info">
+    <div aria-live="polite" aria-atomic="true">
+      <div class="eyebrow" id="category"></div><h2 id="detail-name"></h2><p id="description"></p>
+    </div>
+    <div id="detail-controls"></div>
+  </div>
 </dialog>
 <script>
+// In civilian-crowd.png order: incidental ID, series name if listed, title, visual description.
+const crowd = [
+  ['37B','Morty','Ripped Pants','Morty wears a green cap over his yellow eyes and yellow shorts patterned in orange.'],
+  ['38','Scooter','Ripped Pants','Scooter has a broad grin, a lavender back fin and green shorts with a yellow pattern.'],
+  ['38A','','Squirrel Jokes','A blue fish with a wide smile, a pale striped fin and green and yellow shorts.'],
+  ['39','Lou','Ripped Pants','Lou wears a folded white hat and an apron with pink splashes.'],
+  ['40','Harold','Ripped Pants','Look for the pink cheek spots, white tank top and bright red shorts.'],
+  ['37A','','Ripped Pants','A gray fish with long, outstretched fins and lime green patterned shorts.'],
+  ['25','','Boating School','A wide-eyed green fish in a white cap and a collared shirt with a red-trimmed pocket.'],
+  ['26','','Boating School','The same white cap and shirt as #25, with half-closed eyes.'],
+  ['27','','Boating School','A yellow fish with a wide grin, an orange back fin and a lavender shirt.'],
+  ['28','','Hall Monitor','A tall orange fin curves over a pale yellow face with an orange-ringed eye.'],
+  ['29','','Ripped Pants','Wavy yellow stripes run across a deep blue body above lime green shorts.'],
+  ['22','','Ripped Pants','A peach fish in a purple seashell top, a ruffled skirt and black sandals.'],
+  ['23','','Ripped Pants','A round turquoise fish with a broad blue fin and bright orange trunks.'],
+  ['23A','','Grandma’s Kisses','A dark purple fish with pink stripes on the fins and reddish brown trunks.'],
+  ['24','','Ripped Pants','A muscular orange fish in black trunks, with a pointed crest and a wide stance.'],
+  ['24A','','Ripped Pants','A broad gray fish with tiny eyes, a long flat mouth and turquoise trunks.'],
+  ['12','','Ripped Pants','A pale lilac fish with a peach back fin and a coral swimsuit.'],
+  ['13','','Ripped Pants','A mint green fish with yellow eyes and navy shorts patterned in white.'],
+  ['14','','Ripped Pants','A pink fish with an orange back fin and a red ruffled skirt.'],
+  ['15','','Ripped Pants','Tiny orange eyes sit low on a tall green head above purple patterned shorts.'],
+  ['16','','Ripped Pants','A round blue-gray fish with dark purple spots, lilac fins and lime green shorts.'],
+  ['17','','Ripped Pants','A green sun hat and a black and white striped swimsuit frame an orange face.'],
+  ['18','','Squeaky Boots','Oversized square glasses surround two orange eyes. Red spots dot the forehead.'],
+  ['7','Suzy','Squeaky Boots','Suzy has a white ponytail, blue-gray fins and a bright yellow dress.'],
+  ['7A','','Wigstruck','A green fish with an orange ponytail, a purple headband and a matching dress.'],
+  ['8','','Squeaky Boots','A white belt divides a teal outfit. White spots run down a dark red back fin.'],
+  ['9','','Squeaky Boots','Blue stripes wrap around an orange body, with one stripe running right across the eyes.'],
+  ['10','','Squeaky Boots','A small fish with a yellow face, a dark gray body and bright orange fins.'],
+  ['66','','Valentine’s Day','A green fish with long whiskers, a pale shirt and high-waisted brown trousers.'],
+  ['68','','Pickles','A long blue face curves up above a yellow shirt and brown trousers.'],
+  ['69','','Pickles','A huge pale green fin fans out behind a peach face with a round chin.'],
+  ['70','','Pickles','An orange fish with a round belly and one long fin raised overhead.'],
+  ['71','','Pickles','An olive green fish with a wide stance and both fins curled up.'],
+  ['83','Old Man Walker','Mermaid Man and Barnacle Boy','Old Man Walker wears round blue glasses and a loose pale blue shirt.'],
+  ['85','','Mermaid Man and Barnacle Boy','A thin orange fish with wispy hair and a pale blue collared shirt.'],
+  ['96','','Valentine’s Day','A tall tan fish in a pink dress with round puff sleeves.'],
+  ['97','','Valentine’s Day','A slim green fish with thick lips and a lilac polo shirt.'],
+  ['98','','Valentine’s Day','A red heart stands out on this peach fish’s blue shirt.'],
+  ['99','','Valentine’s Day','A purple fish with dark spots and loose tan trousers.'],
+  ['100','','Valentine’s Day','A blue-gray fish in a pale green shirt, olive trousers and black shoes.'],
+  ['101','','Valentine’s Day','A tall orange fish in a short blue top and dark teal shorts.'],
+  ['102','','Valentine’s Day','A small blue fish in a flared lavender dress and white shoes.'],
+  ['106','','Valentine’s Day','A mauve fish with a slight smile, a black belt and dark trousers.'],
+  ['107/107A','Steve','Valentine’s Day','Both numbers refer to Steve, the ochre fish in bright blue trousers.'],
+  ['107B','','Just Desserts','A light blue fish in brown trousers from the Nickelodeon Magazine comic.'],
+  ['107C','','The SpongeBob SquarePants Movie','A tall orange fish with a striped back fin and charcoal gray trousers.'],
+  ['108','','Valentine’s Day','A brown fish with gray fins, a long frown and a red-orange shirt.'],
+  ['109','','Valentine’s Day','A small green fish in a red propeller cap and blue shorts with two white buttons.'],
+  ['110','','Valentine’s Day','An olive green fish with bright pink lips, a lavender shirt and purple pants.']
+];
 const groups = [
-  ['street','Civilian fish','Four designs rotate through new households. Choose a pose or open a card for a closer look.',[
+  ['street','Civilian fish','The 49 new designs come first. Named fish keep their series names on their first appearance. Later neighbors get local names.',[
+    ...crowd.map(([id,name,title,detail],i)=>[name||`Incidental ${id}`,title,'crowd',detail,id,i]),
     ['Fred','Incidental 001','fred','The first civilian in a new town. Look for his striped back fin, brown trousers and gold buckle.','001'],
     ['Yellow fish','Incidental 041','yellow','Purple lips, a dark belly and light blue shorts. The name above the wish comes from the household.','041'],
     ['Spotted fish','Incidental 067','spotted','A pale blue fish with four spots and a wide mouth. Each address keeps its own favorite food.','067'],
@@ -149,31 +266,42 @@ const groups = [
 ];
 const $ = s=>document.querySelector(s);
 const colors=['#c5ecdc','#d0e7f6','#fde7b7','#f9d6cb','#dcdcf4','#bee9ef','#f9e1d3'];
-const dialog=$('dialog'), search=$('input'), items=[];
-let filter='fish', current=0;
-document.body.dataset.pose=matchMedia('(prefers-reduced-motion: reduce)').matches?'still':'idle';
+const dialog=$('dialog'), search=$('input'), items=[], numbers=new Set();
+let filter='all', current=0;
+const reduced=matchMedia('(prefers-reduced-motion: reduce)');
+document.body.dataset.pose=reduced.matches?'still':'idle';
+reduced.addEventListener('change',()=>{if(reduced.matches)setPose('still')});
 function button(text,run,cls=''){
   const b=document.createElement('button');b.textContent=text;b.className=cls;b.onclick=run;return b;
+}
+function setPose(key){
+  document.body.dataset.pose=key;
+  document.querySelectorAll('[data-clip]').forEach(el=>el.setAttribute('aria-pressed',el.dataset.clip===key));
 }
 function poses(){
   const bar=document.createElement('div');bar.className='switch';bar.setAttribute('role','group');bar.setAttribute('aria-label','Civilian animation');
   for(const label of ['Still','Idle','Walk','Eat','Sip']){
     const key=label.toLowerCase();
-    const b=button(label,()=>{
-      document.body.dataset.pose=key;
-      document.querySelectorAll('[data-clip]').forEach(el=>el.setAttribute('aria-pressed',el.dataset.clip===key));
-    });
+    const b=button(label,()=>setPose(key));
     b.dataset.clip=key;b.setAttribute('aria-pressed',key===document.body.dataset.pose);bar.append(b);
   }
   return bar;
 }
-function picture([name,tag,source,description,number]){
+function picture([,,source,,number,index]){
   const box=document.createElement('span');box.className='art';box.setAttribute('aria-hidden','true');
   const image=document.createElement('span');
   if(typeof source==='string'){
-    box.style.setProperty('--water',colors[['fred','yellow','spotted','salmon'].indexOf(source)]);
     box.innerHTML=`<span class="ground"></span><span class="id">#${number}</span>`;
     image.className='sprite';image.style.backgroundImage=`url(../assets/desktop/civilian-${source}.png)`;
+    if(source==='crowd'){
+      const col=index%7, row=Math.floor(index/7);
+      box.style.setProperty('--water',colors[(col+row*3)%colors.length]);
+      image.classList.add('crowd');
+      image.style.setProperty('--col',col*4);
+      image.style.setProperty('--line',row*4);
+    }else{
+      box.style.setProperty('--water',colors[['fred','yellow','spotted','salmon'].indexOf(source)]);
+    }
   }else{
     box.style.setProperty('--water',colors[(source*3+2)%colors.length]);
     image.className='portrait';image.style.backgroundPosition=`${source%8*100/7}% ${Math.floor(source/8)*20}%`;
@@ -183,63 +311,77 @@ function picture([name,tag,source,description,number]){
 function visible(){return items.filter(item=>!item.button.hidden&&!item.section.hidden)}
 function show(item){
   const matches=visible();current=matches.indexOf(item);
-  const [name,tag,,detail]=item.data;
-  const box=picture(item.data);
-  box.removeAttribute('aria-hidden');
-  const close=button('×',()=>dialog.close(),'round close');close.setAttribute('aria-label','Close');
-  box.append(close);
-  if(matches.length>1){
-    for (const [step,label,cls] of [[-1,'‹','prev'],[1,'›','next']]){
-      const b=button(label,()=>move(step),'round '+cls);b.setAttribute('aria-label',step<0?'Previous character':'Next character');box.append(b);
-    }
-  }
-  $('#large').replaceChildren(box);$('#detail-name').textContent=name;
-  $('#category').textContent=item.group[1]+' · '+tag;
+  const [name,tag,source,detail,number,index]=item.data;
+  $('#preview').replaceChildren(picture(item.data));
+  $('.prev').hidden=$('.next').hidden=matches.length===1;
+  $('#detail-name').textContent=name;
+  const named=source==='crowd'&&crowd[index][1];
+  $('#category').textContent=(named?'Incidental '+number:item.group[1])+' · '+tag;
   $('#description').textContent=detail||item.group[2];
-  $('#detail-controls').replaceChildren();
-  if(detail) $('#detail-controls').append(poses());
+  $('#detail-controls').hidden=!number;
   if(!dialog.open)dialog.showModal();
-  close.focus();
+  dialog.scrollTop=0;
 }
 function move(by){const list=visible();show(list[(current+by+list.length)%list.length])}
+$('#detail-controls').append(poses());
+$('.close').onclick=()=>dialog.close();
+$('.prev').onclick=()=>move(-1);
+$('.next').onclick=()=>move(1);
 dialog.onkeydown=e=>{if(e.key==='ArrowRight')move(1);if(e.key==='ArrowLeft')move(-1)};
 dialog.onclick=e=>{if(e.target===dialog)dialog.close()};
+function words(text){
+  return text.toLowerCase().replace(/['’]/g,'').replace(/\b0+(?=\d)/g,'').match(/[a-z0-9]+/g)||[];
+}
 function display(){
-  const query=search.value.toLowerCase().trim().replace(/^#|^0+(?=\d)/,'');
+  const query=words(search.value);
+  const phrase=query.join(' ');
+  const include=id=>filter==='all'||filter===id||(filter==='live'&&['street','story','lagoon'].includes(id));
+  // An exact name wins over a mention in another card’s caption or description.
+  const exact=items.find(it=>it.name===phrase&&include(it.group[0]));
   for(const b of document.querySelectorAll('nav button'))b.setAttribute('aria-pressed',b.dataset.filter===filter);
   for(const [id] of groups){
     const section=document.getElementById(id);
-    const include=filter==='fish'?id!=='cast':filter==='live'?['street','story','lagoon'].includes(id):filter===id;
     let count=0;
     for(const entry of items.filter(it=>it.group[0]===id)){
-      const [name,label,,,,]=entry.data;
-      entry.button.hidden=!(name+' '+label+' '+entry.group[1]).toLowerCase().includes(query);
+      // Prefer an exact ID (#7, #107A); a partial ID like #37 shows both variants.
+      entry.button.hidden=exact?entry!==exact:!query.every(word=>/^\d/.test(word)
+        ? entry.ids.some(id=>numbers.has(word)?id===word:id.startsWith(word))
+        : entry.text.includes(word));
       if(!entry.button.hidden)count++;
     }
-    section.hidden=!include||count===0;section.querySelector('.count').textContent=count;
+    section.hidden=!include(id)||count===0;section.querySelector('.count').textContent=count;
   }
-  $('#empty').hidden=visible().length>0;
+  const total=visible().length;
+  $('#empty').hidden=total>0;
+  $('#results').textContent=total===1?'1 character shown':`${total} characters shown`;
 }
-for(const [id,label] of [['fish','All fish'],['live','In game · 14'],['street','Civilians'],['story','Story'],['lagoon','Lagoon'],['archive','Archive'],['cast','Other cast']]){
+for(const [id,label] of [['all','All characters'],['live','In game · 63'],['street','Civilians'],['story','Story'],['lagoon','Lagoon'],['archive','Archive'],['cast','Other cast']]){
   const b=button(label,()=>{filter=id;display()});b.dataset.filter=id;$('nav').append(b);
 }
 for(const group of groups){
   const [id,title,note,list]=group,section=document.createElement('section');section.id=id;
   section.innerHTML=`<div class="heading"><div><h2>${title} <span class="count"></span></h2><p class="note">${note}</p></div></div>`;
   if(id==='street')section.firstChild.append(poses());
-  const grid=document.createElement('div');grid.className='grid '+(id==='street'?'street':id==='story'?'':'small');
+  const grid=document.createElement('div');grid.className=id==='street'?'grid street':'grid';
   for(const data of list){
-    const item={data,section,group};
+    const [name,tag,source,detail,number]=data;
+    const ids=words(number||'');
+    ids.forEach(n=>numbers.add(n));
+    const text=words([title,name,tag,detail,number?'Incidental':''].join(' ')).join(' ');
+    const item={data,section,group,ids,text,name:words(name).join(' ')};
     item.button=button('',()=>show(item),'card');
     item.button.setAttribute('aria-haspopup','dialog');
+    if(source==='crowd'&&!name.startsWith('Incidental ')){
+      item.button.setAttribute('aria-label',`${name}, Incidental ${number}, ${tag}`);
+    }
     item.button.append(picture(data));
     const copy=document.createElement('span');copy.className='copy';
-    copy.innerHTML=`<span class="name">${data[0]}</span><small>${data[1]}</small>`;
+    copy.innerHTML=`<span class="name">${name}</span><small>${tag}</small>`;
     item.button.append(copy);grid.append(item.button);items.push(item);
   }
   section.append(grid);$('#sections').append(section);
 }
-$('.all').onclick=()=>{search.value='';filter='fish';display()};
+$('.all').onclick=()=>{search.value='';filter='all';display();search.focus()};
 search.oninput=display;display();
 </script>
 </body>

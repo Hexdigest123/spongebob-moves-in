@@ -127,7 +127,7 @@ town_asset("packaging/bikini-bottom.png" "assets/desktop/bikini-bottom.png")
 foreach(sprite daves-house meal-faces neighbor-meals moods net-store wanted-poster fields-sign twin-light sunset-light
                patrick-rock-lift patrick-rock-sand patrick-builder jelly-trap sand-castle sand-stadium karate-headguard
                sightseeing-camera fresh-bun contest-barbell flower-pot held-bouquet held-perfume
-               rear-views civilian-house-rear civilian-fred civilian-yellow civilian-spotted civilian-salmon
+               rear-views civilian-house-rear civilian-fred civilian-yellow civilian-spotted civilian-salmon civilian-crowd
                civilian-tower-rear civilian-bend-rear civilian-terrace-rear civilian-pier-rear
                officer-sage officer-sage-portrait officer-coral officer-coral-portrait
                kelpshake kelpshake-rear kelp-shake ticki-sign ticki-shore music-grove tikis ticki-canoe ticki-paddler)

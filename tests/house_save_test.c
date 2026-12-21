@@ -22,7 +22,7 @@
     fprintf(stderr,"%s:%d: %s\n",__FILE__,__LINE__,#expr); exit(EXIT_FAILURE); \
 } } while (0)
 
-enum { HEADER = 44, HOME = 84, WISH = 44, CROWD = 132, LIMIT = DAY_SAVE_BYTES+2048+CROWD*(HOME+WISH) };
+enum { HEADER = 44, HOME = 84, WISH = 44, CROWD = 140, LIMIT = DAY_SAVE_BYTES+2048+CROWD*(HOME+WISH+1) };
 static const char path[] = "house-save-test.town1";
 static const uint64_t seed = UINT64_C(0x76543210fedcba98);
 static FirstDay day;
@@ -85,7 +85,7 @@ static void same_home(CityHome a, const CityHome *b)
     CHECK(city_address(city,a.id) == b && city_address(city,a.fish) == b);
     CHECK(a.at.x == b->at.x && a.at.y == b->at.y && a.facing == b->facing);
     CHECK(a.construction == b->construction && a.rent == b->rent);
-    CHECK(a.appearance == b->appearance && a.random == b->random);
+    CHECK(a.appearance == b->appearance && a.random == b->random && a.look == b->look);
     CHECK(a.name == b->name && a.favorite == b->favorite && a.phase == b->phase);
     CHECK(a.cell.x == b->cell.x && a.cell.y == b->cell.y && a.next.x == b->next.x && a.next.y == b->next.y);
     CHECK(a.elapsed == b->elapsed && a.rest == b->rest && a.left == b->left);
@@ -164,6 +164,12 @@ static void failed_writes(void)
     city->homes[0].fish = saved.id;
     CHECK(!city_slot_save(city,path));
     city->homes[0] = saved;
+    city->homes[0].look = CIVILIAN_LOOKS;
+    CHECK(!city_slot_save(city,path));
+    city->homes[0] = saved;
+    city->homes[0].appearance ^= 4;
+    CHECK(!city_slot_save(city,path));
+    city->homes[0] = saved;
     ++city->next_id;
     CHECK(!city_slot_save(city,path));
     --city->next_id;
@@ -204,7 +210,7 @@ static void malformed(void)
         {first,1}, {first+8,0}, {first+8,(uint32_t)city->homes[0].id}, {first+12,UINT32_MAX},
         {first+16,INT32_MAX}, {first+20,(uint32_t)INT32_MIN}, {first+24,4},
         {first+28,HOUSE_BUILD+1}, {first+32,HOUSE_RENT+1}, {first+36,0}, {first+40,0},
-        {first+44,129}, {first+44,UINT32_MAX}, {first+48,INT32_MAX}, {first+52,HOUSE_SITE},
+        {first+44,129}, {first+44,136}, {first+44,UINT32_MAX}, {first+48,INT32_MAX}, {first+52,HOUSE_SITE},
         {first+52,HOUSE_EXIT+1}, {first+56,(uint32_t)INT32_MIN},
         {first+68,INT32_MAX}, {first+72,UINT32_MAX}, {first+76,INT32_MAX}, {first+80,2},
         {second,(uint32_t)city->homes[0].fish}, {second+8,(uint32_t)city->homes[0].id},
@@ -260,6 +266,9 @@ static void original_land(void)
     city_houses_away(city,HOUSE_BUILD,false);
     CityId second = city_house_buy(city,&town,(Cell){26,30},1);
     CHECK(second > city_home(city,0)->fish);
+    // Recreate a pre-expansion second purchase for the BBC4 layout checks.
+    city->homes[1].look = city_fish_look(city->homes[1].appearance);
+    city->homes[1].name = 104;
     city_houses_step(city,23,false);
     roundtrip("BBC4");
     CHECK(city_occupied_homes(city) == 1 && day.kitchen.coins == coins-2*HOUSE_PRICE);
@@ -276,8 +285,10 @@ static void legacy_names(void)
     // The original purchases for this town used both unmodified hashes.
     // In particular, the first fish already has look 0 and a town name.
     city->homes[0].appearance = 0x87189af0u;
+    city->homes[0].look = 0;
     city->homes[0].name = 104;
     city->homes[1].appearance = 0x16586efbu;
+    city->homes[1].look = 3;
     city->homes[1].name = 81;
     roundtrip("BBC4");
     city_houses_away(city,HOUSE_BUILD,false);
@@ -287,8 +298,11 @@ static void legacy_names(void)
     CHECK(!strcmp(city_first_name(city->homes[1].name),"Ada"));
     CHECK(city_house_buy(city,&town,(Cell){22,30},1));
     CHECK(!strcmp(city_first_name(city->homes[2].name),"Noor"));
-    int look = city_fish_look(city->homes[2].appearance);
-    CHECK(look == 1 || look == 2);
+    int bits = city_fish_look(city->homes[2].appearance);
+    CHECK((bits == 1 || bits == 2) && city->homes[2].look >= 4);
+    roundtrip("BBC6");
+    CHECK(city->homes[0].look == 0 && city->homes[0].appearance == 0x87189af0u);
+    CHECK(city->homes[1].look == 3 && city->homes[1].appearance == 0x16586efbu);
     finish();
 }
 
@@ -301,15 +315,85 @@ static void zero_hash(void)
     CHECK(city_house_buy(city,&town,(Cell){30,30},3));
     CHECK(city_slot_save(city,path) && city_slot_load(&city,path,seed));
     const CityHome *h = city_home(city,0);
-    CHECK(h && h->appearance && city_fish_look(h->appearance) == 0);
+    CHECK(h && h->appearance == 4 && h->look == 0);
     CHECK(!strcmp(city_first_name(h->name),"Fred") && h->favorite == BURGER);
     finish();
 }
 
-static void crowd(void)
+static void construction_only(void)
 {
     setup();
-    CHECK(CIVILIAN_LOOKS == 4);
+    CHECK(city_house_buy(city,&town,(Cell){30,30},3));
+    CHECK(city_house_buy(city,&town,(Cell){26,30},1));
+    // Even a look in 0..3 needs BBC6 if the seed would select another fish.
+    int bits = city_fish_look(city->homes[1].appearance);
+    city->homes[1].look = 1+bits%3;
+    city->homes[1].name = 104;
+    roundtrip("BBC6");
+    City *stale = NULL;
+    FirstDay earlier;
+    CHECK(city_slot_load(&stale,path,0) && city_attach(stale,&earlier));
+    city_houses_away(city,HOUSE_BUILD/2,false);
+    roundtrip("BBC6");
+    uint8_t data[LIMIT];
+    size_t size = read_file(data);
+    CHECK(!city_slot_save(stale,path));
+    unchanged(data,size);
+    city_free(stale);
+    CHECK(!city_occupied_homes(city) && city->homes[1].look != bits);
+    finish();
+}
+
+// This seed's original sequence begins Wren, Ada, Noor and wraps after 128.
+static int town_name(int index)
+{
+    return (104+105*index)%128;
+}
+
+typedef enum { FRESH, OLD_FOUR, BEFORE_LABELS } CrowdStart;
+
+static void check_names(CrowdStart start)
+{
+    static const struct { int look; const char *name; } labels[] = {
+        {0,"Fred"}, {4,"Morty"}, {5,"Scooter"}, {7,"Lou"}, {8,"Harold"},
+        {27,"Suzy"}, {37,"Old Man Walker"}, {47,"Steve"}
+    };
+    bool seen[CIVILIAN_LOOKS] = {false};
+    int ordinary = 0;
+    for (int i = 0; i < CROWD; ++i) {
+        const CityHome *h = city_home(city,i);
+        const char *name = city_first_name(h->name);
+        CHECK(*name);
+        // The older slot has Wren instead of Fred. The first BBC6 build
+        // already gave town names to the other seven designs.
+        bool existing = (start == OLD_FOUR && !i) ||
+                        (start == BEFORE_LABELS && i > 0 && i < CIVILIAN_LOOKS);
+        int special = -1;
+        if (!existing && !seen[h->look]) {
+            for (size_t j = 0; j < sizeof labels/sizeof *labels; ++j)
+                if (labels[j].look == h->look) special = (int)j;
+        }
+        seen[h->look] = true;
+        if (special >= 0) {
+            CHECK(h->name == 128+special && !strcmp(name,labels[special].name));
+        } else {
+            CHECK(h->name == town_name(ordinary));
+            ++ordinary;
+        }
+        if (ordinary <= 128) {
+            for (int j = 0; j < i; ++j) CHECK(strcmp(name,city_first_name(city_home(city,j)->name)));
+        }
+    }
+    CHECK(CROWD-ordinary == (start == FRESH ? 8 : start == OLD_FOUR ? 7 : 1));
+    CHECK(!*city_first_name(136));
+}
+
+static void crowd(CrowdStart start)
+{
+    enum { OLD = 65 };
+    bool legacy = start == OLD_FOUR;
+    setup();
+    CHECK(CIVILIAN_LOOKS == 53);
     for (int i = 0; i < 4; ++i) CHECK(city_fish_look(0xfffffffcu+i) == i);
 
     // Nine houses per extension, enough to see the town names wrap once.
@@ -325,36 +409,69 @@ static void crowd(void)
         }
     }
     uint32_t random = day.random;
-    unsigned seen = 0, favorites[CIVILIAN_LOOKS] = {0};
+    uint32_t profile = 2166136261u;
+    bool seen[CIVILIAN_LOOKS] = {false};
+    int distinct = 0;
     for (int i = 0; i < CROWD; ++i) {
         Cell at = {TOWN_SIZE+3*(i/3),3*(i%3)};
         CHECK(city_house_buy(city,&town,at,0));
-        const CityHome *h = city_home(city,i);
-        int look = city_fish_look(h->appearance);
-        CHECK(h->appearance && (unsigned)look < CIVILIAN_LOOKS);
-        if (!(i%CIVILIAN_LOOKS)) {
-            seen = 0;
-            if (i) CHECK(look != city_fish_look(city_home(city,i-CIVILIAN_LOOKS)->appearance));
+        if (legacy && i < OLD) {
+            // This save predates explicit looks. Even an identical seed on
+            // two residents with different names must survive both formats.
+            if (i == OLD-1) city->homes[i].appearance = city->homes[0].appearance;
+            city->homes[i].look = city_fish_look(city->homes[i].appearance);
+            city->homes[i].name = town_name(i);
+        } else if (start == BEFORE_LABELS && i > 0 && i < CIVILIAN_LOOKS) {
+            city->homes[i].name = town_name(i-1);
         }
-        CHECK(!(seen & (1u << look)));
-        seen |= 1u << look;
-        favorites[look] |= 1u << h->favorite;
-        if (i) CHECK(look != city_fish_look(city_home(city,i-1)->appearance));
-        const char *name = city_first_name(h->name);
-        CHECK(*name);
-        if (!i) CHECK(!look && h->name == 128 && !strcmp(name,"Fred"));
-        else CHECK(h->name < 128);
-        if (i <= 128) {
-            for (int j = 0; j < i; ++j) CHECK(strcmp(name,city_first_name(city_home(city,j)->name)));
-        } else CHECK(h->name == city_home(city,i-128)->name);
-        if (i == 64) roundtrip("BBC4"); // Resume in the middle of a group.
+        const CityHome *h = city_home(city,i);
+        int look = h->look;
+        CHECK(h->appearance && look < CIVILIAN_LOOKS);
+        const uint32_t fields[] = {h->appearance,h->random,h->favorite};
+        for (size_t j = 0; j < sizeof fields/sizeof *fields; ++j)
+            profile = (profile ^ fields[j])*16777619u;
+        // Snapshot of the first 132 purchases from before the name expansion.
+        if (!legacy && i == 131) CHECK(profile == 0x70875e29u);
+        if (!legacy || i >= OLD) {
+            CHECK(!seen[look]);
+            if (i) CHECK(look != city_home(city,i-1)->look);
+            if (i && !distinct) CHECK(look != city_home(city,i-CIVILIAN_LOOKS)->look);
+        }
+        if (!seen[look]) ++distinct;
+        seen[look] = true;
+        if (distinct == CIVILIAN_LOOKS) {
+            memset(seen,0,sizeof seen);
+            distinct = 0;
+        }
+        if (legacy && i >= OLD && i < OLD+CIVILIAN_LOOKS-4) CHECK(look >= 4);
+        if (!i) CHECK(!look);
+        if (h->name >= 128) {
+            int name = h->name;
+            CHECK(city_house_move(city,&town,h->id,(Cell){30,30},3));
+            CHECK(city_house_move(city,&town,h->id,at,0));
+            CHECK(h->name == name && h->look == look);
+        }
+        if (!legacy && i == CIVILIAN_LOOKS-1) roundtrip("BBC6");
+        if (legacy && i == OLD-1) {
+            CHECK(distinct == 4);
+            roundtrip("BBC4");
+            city_houses_away(city,HOUSE_BUILD,false);
+            city_wishes_init(city);
+            roundtrip("BBC5");
+        }
+        if (i == OLD+5) roundtrip("BBC6"); // Resume partway through a group.
     }
-    roundtrip("BBC4");
-    for (int i = 0; i < CIVILIAN_LOOKS; ++i)
-        CHECK(favorites[i] == ((1u<<BURGER) | (1u<<SALAD) | (1u<<TOAST)));
+    check_names(start);
+    roundtrip("BBC6");
     city_houses_away(city,HOUSE_BUILD,false);
     city_wishes_init(city);
-    roundtrip("BBC5");
+    roundtrip("BBC6");
+    check_names(start);
+    if (legacy) {
+        CHECK(city->homes[OLD-1].appearance == city->homes[0].appearance);
+        for (int i = 0; i < OLD; ++i)
+            CHECK(city->homes[i].look == city_fish_look(city->homes[i].appearance));
+    }
     const CityHome *second = city_home(city,1);
     CHECK(day.random == random && second->favorite == BURGER && second->random == 0xff6851bcu);
     CHECK(second->wish.random == 0x0cba7846u);
@@ -388,18 +505,18 @@ static void outer_land(void)
     CityId second = city_house_buy(city,&town,(Cell){-7,14},0);
     CHECK(first > tenant && second > first);
     city_houses_away(city,HOUSE_BUILD+HOUSE_RENT,false);
-    roundtrip("BBC4");
+    roundtrip("BBC6");
     CityRecord r;
     CHECK(city_get(city,tenant,&r) && r.neighbor.home == cone && city_at(city,(Cell){-7,10}) == cone);
     CHECK(day.seam_lots == (UINT64_C(1)<<SIGN_LOT) && city_at(city,(Cell){-1,-1}));
     CHECK(city_at(city,(Cell){0,5}) == first && city_paved(city,(Cell){-8,6}));
     CHECK(city_house_collect(city,first,NULL) && !city_house_collect(city,first,NULL));
-    roundtrip("BBC4");
+    roundtrip("BBC6");
     CHECK(!city_house_collect(city,first,NULL) && city_house_collect(city,second,NULL));
 
     uint8_t data[LIMIT];
     size_t size = read_file(data);
-    size_t home = size-4-2*HOME, neighbor = home-32;
+    size_t home = size-4-2*(HOME+WISH+1), neighbor = home-32;
     CHECK(home == HEADER+DAY_SAVE_BYTES+28+3*89+40+32);
     // Both IDs have the same high word. The old tenant cannot refer forward
     // to a new household even if its own record still looks well formed.
@@ -418,7 +535,10 @@ int main(void)
     original_land();
     legacy_names();
     zero_hash();
-    crowd();
+    construction_only();
+    crowd(FRESH);
+    crowd(OLD_FOUR);
+    crowd(BEFORE_LABELS);
     outer_land();
     return 0;
 }

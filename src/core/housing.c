@@ -4,6 +4,7 @@
 
 #include <limits.h>
 #include <stdlib.h>
+#include <string.h>
 
 // Indices are saved with the fish. Only the original names cycle.
 enum { TOWN_NAMES = 128, FRED_NAME = TOWN_NAMES };
@@ -23,21 +24,29 @@ static const char *const names[] = {
     "Ansel", "Nola", "Leif", "Sia", "Kai", "Yara", "Pax", "Lola",
     "Wren", "Adele", "Rio", "Livia", "Maxim", "Naomi", "Lyle", "Della",
     "Sonny", "Frida", "Alden", "Alma", "Ira", "Naya", "Bruno", "Leona",
-    "Odin", "Zia", "Ellery", "Celia", "Timo", "Mae", "Ezra", "Lyra",
-    [FRED_NAME] = "Fred"
+    "Odin", "Zia", "Ellery", "Celia", "Timo", "Mae", "Ezra", "Lyra"
 };
-enum { NAME_COUNT = sizeof names / sizeof *names };
+// Append only: the row plus FRED_NAME is the saved name ID. New look IDs
+// follow the CAST order in tools/crowd.py, offset by the original four.
+static const struct { uint8_t look; const char *name; } named[] = {
+    {0,"Fred"}, {4,"Morty"}, {5,"Scooter"}, {7,"Lou"}, {8,"Harold"},
+    {27,"Suzy"}, {37,"Old Man Walker"}, {47,"Steve"}
+};
+enum { NAME_COUNT = FRED_NAME + sizeof named / sizeof *named };
+_Static_assert(sizeof names / sizeof *names == TOWN_NAMES, "Preserve the town name permutation");
 _Static_assert(!(TOWN_NAMES & (TOWN_NAMES-1)), "Odd name strides require a power of two");
 
 const char *city_first_name(int name)
 {
-    return (unsigned)name < NAME_COUNT ? names[name] : "";
+    if ((unsigned)name >= NAME_COUNT) return "";
+    return name < TOWN_NAMES ? names[name] : named[name-FRED_NAME].name;
 }
 
 // BBC4 and BBC5 appearance seeds always use the low two bits for these
 // four looks, even when later releases add more residents.
 enum { LOOK_MASK = 3 };
-_Static_assert(CIVILIAN_LOOKS == LOOK_MASK+1, "Preserve the saved four-look mapping");
+_Static_assert(CIVILIAN_LOOKS > LOOK_MASK+1 && CIVILIAN_LOOKS <= UINT8_MAX+1,
+               "Keep the original four looks and one byte per saved look");
 
 int city_fish_look(uint32_t appearance)
 {
@@ -211,35 +220,78 @@ static bool append(City *city, CityHome home)
     return true;
 }
 
-static int next_look(const City *city, uint32_t order)
+// Preserve the complete appearance seed sequence, including the low bits
+// used by older releases. The seed still offsets each fish's animation.
+static int appearance_bits(const City *city, uint32_t order)
 {
+    enum { ORIGINAL = LOOK_MASK+1 };
     size_t n = city->home_count;
     if (!n) return 0;
-    // Choose among the looks missing from this group, using purchase order
-    // even if older records left gaps in the IDs. At a boundary, avoid both
-    // the last neighbor and starting the next group the same way.
-    bool used[CIVILIAN_LOOKS] = {false};
-    size_t start = n - n%CIVILIAN_LOOKS;
+    bool used[ORIGINAL] = {false};
+    size_t start = n - n%ORIGINAL;
     if (start == n) {
         used[city_fish_look(city->homes[n-1].appearance)] = true;
-        used[city_fish_look(city->homes[n-CIVILIAN_LOOKS].appearance)] = true;
+        used[city_fish_look(city->homes[n-ORIGINAL].appearance)] = true;
     }
     for (size_t i = start; i < n; ++i) used[city_fish_look(city->homes[i].appearance)] = true;
-    int choices[CIVILIAN_LOOKS], count = 0;
-    for (int i = 0; i < CIVILIAN_LOOKS; ++i)
+    int choices[ORIGINAL], count = 0;
+    for (int i = 0; i < ORIGINAL; ++i)
         if (!used[i]) choices[count++] = i;
     return choices[cell_hash((int)order,(int)n) % count];
 }
 
+static uint8_t next_look(const City *city, uint32_t order)
+{
+    size_t n = city->home_count;
+    if (!n) return 0;
+
+    // Replay the actual purchases: any number of repeated legacy residents
+    // still leaves every unseen look available. Sites reserve their look too.
+    bool used[CIVILIAN_LOOKS] = {false}, original_only = true;
+    int distinct = 0;
+    for (size_t i = 0; i < n; ++i) {
+        int look = city->homes[i].look;
+        if (look >= CIVILIAN_LOOKS || used[look]) continue;
+        if (look > LOOK_MASK) original_only = false;
+        used[look] = true;
+        if (++distinct == CIVILIAN_LOOKS) {
+            memset(used,0,sizeof used);
+            distinct = 0;
+        }
+    }
+    int last = city->homes[n-1].look;
+    uint8_t choices[CIVILIAN_LOOKS];
+    int count = 0;
+    // Show one of the additions immediately in towns with only old looks.
+    for (int look = original_only ? LOOK_MASK+1 : 0; look < CIVILIAN_LOOKS; ++look) {
+        if (!used[look] && look != last) choices[count++] = (uint8_t)look;
+    }
+    // Prefer a different opening and space out neighboring variants. If no
+    // choice passes, the entire set of unused looks is still available.
+    int preferred = 0;
+    for (int i = 0; i < count; ++i) {
+        int look = choices[i];
+        if (abs(look-last) <= 2 || (n > 1 && abs(look-city->homes[n-2].look) <= 2)) continue;
+        if (!distinct && n >= CIVILIAN_LOOKS && look == city->homes[n-CIVILIAN_LOOKS].look) continue;
+        choices[preferred++] = (uint8_t)look;
+    }
+    return choices[cell_hash((int)order,(int)n) % (preferred ? preferred : count)];
+}
+
 static int next_name(const City *city, uint32_t order, int look)
 {
-    // A legacy fish with look zero keeps its town name and its place in
-    // the permutation. Only a newly purchased first Fred skips that cycle.
-    size_t first = 0, used = city->home_count;
-    while (first < used && city_fish_look(city->homes[first].appearance) != 0) ++first;
-    if (first == used) {
-        if (!look) return FRED_NAME;
-    } else if (city->homes[first].name == FRED_NAME) --used;
+    // A legacy resident keeps both its name and its place in the sequence,
+    // including when it was the first fish with a now-named look.
+    bool first = true;
+    size_t used = 0;
+    for (size_t i = 0; i < city->home_count; ++i) {
+        if (city->homes[i].look == look) first = false;
+        if (city->homes[i].name < TOWN_NAMES) ++used;
+    }
+    if (first) {
+        for (int id = FRED_NAME; id < NAME_COUNT; ++id)
+            if (named[id-FRED_NAME].look == look) return id;
+    }
     return (int)((order+used*((order >> 16) | 1u)) % TOWN_NAMES);
 }
 
@@ -255,13 +307,13 @@ CityId city_house_buy(City *city, const Town *town, Cell at, int facing)
     uint64_t key = city->seed + id * UINT64_C(0x9e3779b97f4a7c15);
     uint32_t identity = cell_hash((int)key,(int)(key >> 32));
     uint32_t random = cell_hash((int)(key >> 32),(int)key ^ 0x68bc21eb);
-    int look = next_look(city,order);
-    uint32_t appearance = (identity & ~LOOK_MASK) | look;
+    uint8_t look = next_look(city,order);
+    uint32_t appearance = (identity & ~LOOK_MASK) | appearance_bits(city,order);
     CityHome home = {
         .id=id, .fish=id+1, .at=at, .facing=facing, .construction=HOUSE_BUILD, .rent=HOUSE_RENT,
         .appearance=appearance ? appearance : LOOK_MASK+1, .random=random ? random : 1,
         .name=next_name(city,order,look), .favorite=favorites[identity % 3],
-        .phase=HOUSE_SITE, .cell=at, .next=at
+        .phase=HOUSE_SITE, .cell=at, .next=at, .look=look
     };
     if (!append(city,home)) return 0;
     city->story->kitchen.coins -= HOUSE_PRICE;
@@ -298,7 +350,7 @@ static bool valid(const City *city, const CityHome *h, CityId minimum)
     if (h->id < minimum || h->id < CITY_DYNAMIC || h->id > UINT64_MAX-2 || h->fish != h->id+1 ||
         (unsigned)h->facing > 3 || (unsigned)h->construction > HOUSE_BUILD ||
         (unsigned)h->rent > HOUSE_RENT || !h->appearance || !h->random ||
-        (unsigned)h->name >= NAME_COUNT ||
+        (unsigned)h->name >= NAME_COUNT || h->look >= CIVILIAN_LOOKS ||
         (h->favorite != BURGER && h->favorite != SALAD && h->favorite != TOAST)) return false;
     if (h->construction)
         return h->phase == HOUSE_SITE && h->rent == HOUSE_RENT && !h->elapsed && !h->rest &&
@@ -342,9 +394,15 @@ bool city_houses_valid(const City *city, const Town *town)
     CityId last = city->used ? city->records[city->used-1].id : 0;
     if (last == UINT64_MAX) return false;
     CityId next = last < CITY_DYNAMIC ? CITY_DYNAMIC : last+1;
+    bool seen[CIVILIAN_LOOKS] = {false};
     for (size_t i = 0; i < city->home_count; ++i) {
         const CityHome *h = city->homes+i;
         if (site(city,town,h->at,h->id,true) != PLACE_OK || !valid(city,h,next)) return false;
+        // BBC6's look array is available only after restoring every home.
+        // Keep accepting all prior name IDs; new ones belong to one first look.
+        if (h->name > FRED_NAME && (seen[h->look] || named[h->name-FRED_NAME].look != h->look))
+            return false;
+        seen[h->look] = true;
         next = h->fish+1;
     }
     return city->next_id == next;

@@ -23,9 +23,14 @@ static void portrait(const Ui *ui, const CityHome *home, float x, float y, float
     DrawCircleV((Vector2){x-radius*.61f,y-radius*.5f},radius*.1f,ColorAlpha(WHITE,.52f));
     DrawCircleV((Vector2){x-radius*.45f,y-radius*.68f},radius*.06f,ColorAlpha(WHITE,.45f));
     if (home && !home->construction) {
-        float height = radius*1.76f, width = height*53/78;
-        float t = (ui->game->clock.ticks % 72)/72.f;
-        draw_civilian(ui->art,(Rectangle){x-width*.5f,y-height*.5f,width,height},home->appearance,
+        float height = radius*1.76f, width = height*civilian_width(home->look)/78;
+        if (width > radius*1.8f) {
+            height *= radius*1.8f/width;
+            width = radius*1.8f;
+        }
+        int period = home->look < STREET_CROWD ? 72 : 3*SIM_HZ;
+        float t = (ui->game->clock.ticks % period)/(float)period;
+        draw_civilian(ui->art,(Rectangle){x-width*.5f,y-height*.5f,width,height},home->look,
                       false,FISH_WAIT,t,WHITE);
     } else {
         ui_facing_image(ui,home ? city_house_kind(home->id) : city_next_house_kind(ui->game->city),

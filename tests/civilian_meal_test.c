@@ -4,16 +4,19 @@
 #include "render/civilian.h"
 #include "render/homes.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #define CHECK(expr) do { if (!(expr)) { \
-    fprintf(stderr,"%s:%d: %s\n",__FILE__,__LINE__,#expr); exit(EXIT_FAILURE); \
+    fprintf(stderr,"%s:%d: look %d left %d eating %d: %s\n", \
+            __FILE__,__LINE__,subject->look,subject->left,subject->wish.eating,#expr); exit(EXIT_FAILURE); \
 } } while (0)
 
 static Game game;
 static Art art;
+static const CityHome *subject;
 
 static HomeSprite walker(const CityHome *h)
 {
@@ -24,6 +27,88 @@ static HomeSprite walker(const CityHome *h)
     free_home_view(v);
     CHECK(s.home == h);
     return s;
+}
+
+// Compare the picker with the original PNG, even when the CPU mask is
+// stored as a single channel. Sample texel centers in screen coordinates.
+static void check_mask(const CityHome *h, Image rgba, FishPose pose, float phase)
+{
+    HomeSprite s = walker(h);
+    Rectangle src = civilian_frame(h->look,pose,phase), b = s.box;
+    Vector2 pos = civilian_position(h), feet = cell_screen(game.camera,pos.x,pos.y);
+    Vector2 anchor = civilian_foot(h->look,h->left);
+    if (pose != FISH_ENTER) CHECK(b.width == civilian_width(h->look) && b.height == 78);
+    CHECK(fabsf(b.x+anchor.x*b.width-feet.x) < .001f);
+    CHECK(fabsf(b.y+anchor.y*b.height-feet.y) < .001f);
+    int hits = 0, misses = 0;
+    for (int y = 2; y < src.height; y += 7)
+        for (int x = 2; x < src.width; x += 7) {
+            Vector2 point = {b.x+b.width*(x+.5f)/src.width,b.y+b.height*(y+.5f)/src.height};
+            int sx = h->left ? (int)src.width-1-x : x;
+            bool solid = GetImageColor(rgba,(int)src.x+sx,(int)src.y+y).a >= 48;
+            CHECK(civilian_hit(&game,&art,s,point) == solid);
+            if (solid) ++hits;
+            else ++misses;
+        }
+    CHECK(hits && misses);
+}
+
+static void poses(CityHome *h, Image rgba)
+{
+    CityHome before = *h;
+    const int idle[] = {0,27,71};
+    for (int i = 0; i < 3; ++i) {
+        game.clock.ticks = idle[i]+3*SIM_HZ-h->appearance%(3*SIM_HZ);
+        check_mask(h,rgba,FISH_WAIT,idle[i]/(3.f*SIM_HZ));
+    }
+    ++h->next.x;
+    for (int i = 0; i < HOUSE_STEP; ++i) {
+        h->elapsed = i;
+        check_mask(h,rgba,FISH_WALK,(float)i/HOUSE_STEP);
+    }
+    h->phase = HOUSE_ENTER;
+    h->elapsed = HOUSE_DOOR/3;
+    check_mask(h,rgba,FISH_ENTER,(float)h->elapsed/HOUSE_DOOR);
+    *h = before;
+    for (int sip = 0; sip < 2; ++sip) {
+        h->wish.previous = sip ? LEMONADE : BURGER;
+        for (int i = 0; i < CIVILIAN_MEAL_TICKS; ++i) {
+            h->wish.eating = CIVILIAN_MEAL_TICKS-i;
+            check_mask(h,rgba,sip ? FISH_SIP : FISH_EAT,(float)i/CIVILIAN_MEAL_TICKS);
+        }
+    }
+    *h = before;
+}
+
+static void load_sheets(CityHome *h, bool draw)
+{
+    CityHome before = *h;
+    game.camera.center = project(9,9);
+    game.camera.zoom = ZOOM_HOME;
+    for (int i = 0; i < STREET_SHEET_COUNT; ++i) {
+        Image rgba = LoadImage(TextFormat("assets/%s",civilian_sheets[i]));
+        CHECK(IsImageValid(rgba));
+        ImageFormat(&rgba,PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
+        if (draw) {
+            art.civilians[i] = LoadTextureFromImage(rgba);
+            CHECK(IsTextureValid(art.civilians[i]));
+        }
+        art.civilian_masks[i] = i == STREET_CROWD ? ImageCopy(rgba) : rgba;
+        CHECK(civilian_prepare_mask(i,&art.civilian_masks[i]));
+        CHECK(art.civilian_masks[i].format == (i == STREET_CROWD ?
+              PIXELFORMAT_UNCOMPRESSED_GRAYSCALE : PIXELFORMAT_UNCOMPRESSED_R8G8B8A8));
+        int end = i == STREET_CROWD ? CIVILIAN_LOOKS : i+1;
+        for (int look = i; look < end; ++look) {
+            h->look = look;
+            for (int side = 0; side < 2; ++side) {
+                h->left = side;
+                poses(h,rgba);
+            }
+        }
+        if (i == STREET_CROWD) UnloadImage(rgba);
+    }
+    game.clock.ticks = 0;
+    *h = before;
 }
 
 // Find a solid part of this pose under the tall lot. The same point must
@@ -139,12 +224,19 @@ static void render(CityHome *h, int food, bool left)
         Image image = capture(target,&art,s,i == 1); // The lighting replay includes the meal.
         Image base = capture(target,&bare,s,i == 1);
         if (f <= 17) {
-            Vector2 lip = civilian_mouth(s.box,h->appearance,left,sip ? FISH_SIP : FISH_EAT,
+            Vector2 lip = civilian_mouth(s.box,h->look,left,sip ? FISH_SIP : FISH_EAT,
                                          (float)f/CIVILIAN_MEAL_TICKS);
-            Color c = GetImageColor(image,(int)lip.x,(int)lip.y);
             // Pale straw or orange bun on the posed lip in both facings.
-            if (sip) CHECK(c.g > 180 && c.b > 180);
-            else CHECK(c.r > 240 && c.g > 130 && c.b < 50);
+            // Scaling the shared cells gives fractional contact points.
+            int tolerance = h->look >= STREET_CROWD ? 1 : 0;
+            bool contact = false;
+            for (int y = (int)lip.y-tolerance; y <= (int)lip.y+tolerance; ++y)
+                for (int x = (int)lip.x-tolerance; x <= (int)lip.x+tolerance; ++x) {
+                    Color c = GetImageColor(image,x,y);
+                    if (ColorIsEqual(c,GetImageColor(base,x,y))) continue;
+                    contact |= sip ? c.g > 180 && c.b > 180 : c.r > 240 && c.g > 130 && c.b < 50;
+                }
+            CHECK(contact);
         }
         int prop = 0, heart = 0, coin = 0;
         for (int y = 0; y < image.height; ++y)
@@ -176,36 +268,40 @@ int main(int argc, char **argv)
     game.moving = -1;
     CityHome homes[2] = {
         {.id=4096,.fish=4097,.at={8,13},.cell={9,9},.next={9,9},.phase=HOUSE_STROLL,
-         .rent=HOUSE_RENT,.appearance=27,.wish={.offer=2,.food=BURGER,.previous=LEMONADE}},
+         .rent=HOUSE_RENT,.appearance=27,.look=STREET_CROWD,.wish={.offer=2,.food=BURGER,.previous=LEMONADE}},
         {.id=4098,.fish=4099,.at={13,8},.cell={12,8},.next={12,8},.phase=HOUSE_STROLL,
          .rent=HOUSE_RENT,.wish={.offer=1,.food=BURGER}}
     };
     City city = {.story=&game.day,.home_count=2,.homes=homes};
     game.city = &city;
-    layers(homes);
-    if (argc == 2 && !strcmp(argv[1],"--render")) {
+    subject = homes;
+    bool draw = argc == 2 && !strcmp(argv[1],"--render");
+    if (draw) {
         SetConfigFlags(FLAG_WINDOW_HIDDEN);
         InitWindow(64,64,"Civilian meals");
         CHECK(IsWindowReady());
-        for (int i = 0; i < STREET_FISH_COUNT; ++i)
-            art.civilians[i] = LoadTexture(TextFormat("assets/%s",civilian_sheets[i]));
+    }
+    load_sheets(homes,draw);
+    layers(homes);
+    if (draw) {
         art.food[BURGER] = LoadTexture("assets/moves-in/shared/frames/debrisdeco/KrabbyPatty.png");
         art.food[LEMONADE] = LoadTexture("assets/moves-in/shared/frames/debrisdeco/Lemonade.png");
         art.ui[UI_HEART] = LoadTexture("assets/moves-in/shared/frames/SpongebobUI/valentine_heartIcon.png");
         art.ui[UI_COINS] = LoadTexture("assets/moves-in/shared/frames/debrisdeco/IconMoney_1.png");
-        for (int i = 0; i < STREET_FISH_COUNT; ++i) {
-            homes->appearance = i;
+        for (int i = 0; i < CIVILIAN_LOOKS; ++i) {
+            homes->look = i;
             for (int side = 0; side < 2; ++side) {
                 render(homes,BURGER,side);
                 render(homes,LEMONADE,side);
             }
-            UnloadTexture(art.civilians[i]);
         }
+        for (int i = 0; i < STREET_SHEET_COUNT; ++i) UnloadTexture(art.civilians[i]);
         UnloadTexture(art.food[BURGER]);
         UnloadTexture(art.food[LEMONADE]);
         UnloadTexture(art.ui[UI_HEART]);
         UnloadTexture(art.ui[UI_COINS]);
         CloseWindow();
     }
+    for (int i = 0; i < STREET_SHEET_COUNT; ++i) UnloadImage(art.civilian_masks[i]);
     return 0;
 }

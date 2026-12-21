@@ -3,18 +3,18 @@
 
 #include <math.h>
 
-_Static_assert((int)STREET_FISH_COUNT == CIVILIAN_LOOKS, "Each saved look needs a sheet");
-const char *const civilian_sheets[STREET_FISH_COUNT] = {
+const char *const civilian_sheets[STREET_SHEET_COUNT] = {
     [STREET_FRED] = "desktop/civilian-fred.png",
     [STREET_YELLOW] = "desktop/civilian-yellow.png",
     [STREET_SPOTTED] = "desktop/civilian-spotted.png",
     [STREET_SALMON] = "desktop/civilian-salmon.png",
+    [STREET_CROWD] = "desktop/civilian-crowd.png",
 };
 
 // Lip contact in the untrimmed Aseprite cells, in tag order: idle, walk,
 // eat, sip. Mirror around the foot anchor along with the character.
 typedef struct { unsigned char x,y; } Lip;
-static const Lip lips[STREET_FISH_COUNT][FISH_ROWS][FISH_FRAMES] = {
+static const Lip lips[STREET_CROWD][FISH_ROWS][FISH_FRAMES] = {
     [STREET_FRED] = {
         {{71,38},{71,38},{72,38},{72,38},{72,39},{72,39},{72,40},{72,40},{73,40},
          {73,40},{73,40},{72,40},{72,40},{72,39},{72,39},{72,38},{72,38},{71,38}},
@@ -57,20 +57,56 @@ static const Lip lips[STREET_FISH_COUNT][FISH_ROWS][FISH_FRAMES] = {
     },
 };
 
-int civilian_model(uint32_t appearance)
+// A 7x7 grid of characters, each in a 4x4 block of full cells.
+enum { CROWD_GRID = 7, CROWD_BLOCK = 4, CROWD_WIDTH = 96, CROWD_HEIGHT = 136 };
+static const struct { unsigned char foot, trim; Lip lips[16]; } crowd[] = {
+#include "render/crowd.inc"
+};
+_Static_assert(sizeof crowd/sizeof *crowd == CIVILIAN_LOOKS-STREET_CROWD, "Missing crowd anchors");
+_Static_assert(CROWD_GRID*CROWD_GRID == CIVILIAN_LOOKS-STREET_CROWD, "Wrong crowd grid");
+
+int civilian_sheet(int look)
 {
-    return city_fish_look(appearance);
+    if ((unsigned)look >= CIVILIAN_LOOKS) return STREET_FRED;
+    return look < STREET_CROWD ? look : STREET_CROWD;
+}
+
+bool civilian_prepare_mask(int sheet, Image *image)
+{
+    if (!IsImageValid(*image)) return false;
+    if (sheet != STREET_CROWD)
+        return image->width == FISH_FRAMES*FISH_WIDTH && image->height == FISH_ROWS*FISH_HEIGHT;
+    if (image->width != CROWD_GRID*CROWD_BLOCK*CROWD_WIDTH ||
+        image->height != CROWD_GRID*CROWD_BLOCK*CROWD_HEIGHT ||
+        image->format != PIXELFORMAT_UNCOMPRESSED_R8G8B8A8) return false;
+    Image alpha = ImageFromChannel(*image,3);
+    if (!IsImageValid(alpha)) return false;
+    UnloadImage(*image);
+    *image = alpha;
+    return true;
 }
 
 // Center the standing soles on the path when switching directions. The
 // source cells leave extra space on the side where the fish reaches.
-float civilian_foot_x(uint32_t appearance, bool left)
+Vector2 civilian_foot(int look, bool left)
 {
-    static const float soles[STREET_FISH_COUNT] = {
+    static const float soles[STREET_CROWD] = {
         [STREET_FRED]=62.5f, [STREET_YELLOW]=63, [STREET_SPOTTED]=56.5f, [STREET_SALMON]=58
     };
-    float x = (soles[civilian_model(appearance)]-3)/106.f;
-    return left ? 1-x : x;
+    int sheet = civilian_sheet(look);
+    Vector2 foot;
+    if (sheet == STREET_CROWD) {
+        int i = look-STREET_CROWD;
+        foot = (Vector2){crowd[i].foot/(float)CROWD_WIDTH,1-1.f/(CROWD_HEIGHT-crowd[i].trim)};
+    } else foot = (Vector2){(soles[sheet]-3)/106.f,1};
+    if (left) foot.x = 1-foot.x;
+    return foot;
+}
+
+float civilian_width(int look)
+{
+    if (civilian_sheet(look) != STREET_CROWD) return 53;
+    return 53.f*CROWD_HEIGHT/(CROWD_HEIGHT-crowd[look-STREET_CROWD].trim);
 }
 
 static int row(FishPose pose)
@@ -90,23 +126,73 @@ static int frame(float phase)
     return (int)floorf(phase*FISH_FRAMES+.5f)%FISH_FRAMES;
 }
 
-Rectangle civilian_frame(FishPose pose, float phase)
+static int crowd_frame(FishPose pose, float phase)
 {
+    if (!(phase >= 0 && phase < 1)) phase = 0;
+    float tick = phase*CIVILIAN_MEAL_TICKS;
+    switch (pose) {
+    case FISH_WAIT:
+        if (phase < .19f) return 0;
+        if (phase < .38f) return 1;
+        if (phase < .58f) return 0;
+        if (phase < .77f) return 1;
+        return phase < .81f ? 2 : 0;
+    case FISH_WALK: case FISH_ENTER:
+        return 3+(int)(phase*8);
+    case FISH_EAT:
+        if (tick < 2) return 0;
+        if (tick < 4) return 11;
+        if (tick < 9) return 12;
+        if (tick < 15) return 13;
+        if (tick < 19) return 12;
+        if (tick < 25) return 13;
+        return tick < 36 ? 15 : 0;
+    case FISH_SIP:
+        if (tick < 2) return 0;
+        if (tick < 4) return 11;
+        if (tick < 10) return 14;
+        if (tick < 15) return 15;
+        if (tick < 20) return 14;
+        if (tick < 27) return 15;
+        return tick < 33 ? 11 : 0;
+    }
+    return 0;
+}
+
+Rectangle civilian_frame(int look, FishPose pose, float phase)
+{
+    if (civilian_sheet(look) == STREET_CROWD) {
+        int index = look-STREET_CROWD, f = crowd_frame(pose,phase);
+        int x = index%CROWD_GRID*CROWD_BLOCK + f%CROWD_BLOCK;
+        int y = index/CROWD_GRID*CROWD_BLOCK + f/CROWD_BLOCK;
+        int trim = crowd[index].trim;
+        return (Rectangle){x*CROWD_WIDTH,y*CROWD_HEIGHT+trim,CROWD_WIDTH,CROWD_HEIGHT-trim};
+    }
     return (Rectangle){frame(phase)*FISH_WIDTH+3,row(pose)*FISH_HEIGHT+2,106,156};
 }
 
-Vector2 civilian_mouth(Rectangle box, uint32_t appearance, bool left, FishPose pose, float phase)
+Vector2 civilian_mouth(Rectangle box, int look, bool left, FishPose pose, float phase)
 {
-    Lip lip = lips[civilian_model(appearance)][row(pose)][frame(phase)];
-    float x = (lip.x-3)/106.f, y = (lip.y-2)/156.f;
+    int sheet = civilian_sheet(look);
+    float x, y;
+    if (sheet == STREET_CROWD) {
+        int i = look-STREET_CROWD;
+        Lip lip = crowd[i].lips[crowd_frame(pose,phase)];
+        x = lip.x/(float)CROWD_WIDTH;
+        y = (lip.y-crowd[i].trim)/(float)(CROWD_HEIGHT-crowd[i].trim);
+    } else {
+        Lip lip = lips[sheet][row(pose)][frame(phase)];
+        x = (lip.x-3)/106.f;
+        y = (lip.y-2)/156.f;
+    }
     return (Vector2){box.x+(left ? 1-x : x)*box.width,box.y+y*box.height};
 }
 
-void draw_civilian(const Art *art, Rectangle box, uint32_t appearance, bool left,
+void draw_civilian(const Art *art, Rectangle box, int look, bool left,
                    FishPose pose, float phase, Color tint)
 {
-    Texture2D texture = art->civilians[civilian_model(appearance)];
-    Rectangle src = civilian_frame(pose,phase);
+    Texture2D texture = art->civilians[civilian_sheet(look)];
+    Rectangle src = civilian_frame(look,pose,phase);
     if (left) src.width = -src.width;
     if (texture.id) DrawTexturePro(texture,src,box,(Vector2){0},0,tint);
 }

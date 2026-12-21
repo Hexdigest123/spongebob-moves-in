@@ -3,6 +3,7 @@
 #include "ui/widgets.h"
 #include "core/quests.h"
 #include "render/homes.h"
+#include "render/civilian.h"
 #include "render/lighting.h"
 
 #include <limits.h>
@@ -333,7 +334,10 @@ static void civilian_markers(Ui *ui, float named_distance)
             Vector2 pos = civilian_position(h);
             Vector2 p = cell_screen(g->camera,pos.x,pos.y);
             Rectangle cloud = {p.x-width*.5f,p.y-78*z-height-4,width,height};
-            Rectangle body = {p.x-26.5f*z-8,p.y-78*z-5,53*z+16,78*z+10};
+            float span = civilian_width(h->look)*z;
+            // Center the forgiving drag target on the walking path so
+            // turning around cannot change which nearby wish wins a tie.
+            Rectangle body = {p.x-span*.5f-8,p.y-78*z-5,span+16,78*z+10};
             if (!CheckCollisionRecs(view,cloud) && !CheckCollisionRecs(view,body)) continue;
             bool on_cloud = ui_hover(ui,cloud);
             bool on_body = carrying && ui_hover(ui,body);

@@ -70,8 +70,9 @@ HomeView visible_homes(const Game *g, const Art *art, Rectangle area)
         Vector2 pos = civilian_position(h);
         Vector2 feet = cell_screen(g->camera,pos.x,pos.y);
         float scale = z*(.52f+.48f*opacity);
-        float anchor = civilian_foot_x(h->appearance,h->left);
-        Rectangle box = {feet.x-53*anchor*scale,feet.y-78*scale,53*scale,78*scale};
+        Vector2 anchor = civilian_foot(h->look,h->left);
+        float width = civilian_width(h->look)*scale;
+        Rectangle box = {feet.x-width*anchor.x,feet.y-78*anchor.y*scale,width,78*scale};
         bool match = civilian_match(g,i,h);
         bool front = g->house_follow == h->id || h->wish.eating > 0 || match;
         if (front) opacity = fmaxf(.5f,opacity);
@@ -121,16 +122,17 @@ bool civilian_hit(const Game *g, const Art *art, HomeSprite s, Vector2 point)
     const CityHome *h = s.home;
     float phase;
     FishPose pose = animation(g,h,&phase);
-    Image image = art->civilian_masks[civilian_model(h->appearance)];
+    Image image = art->civilian_masks[civilian_sheet(h->look)];
     if (image.data) {
-        Rectangle src = civilian_frame(pose,phase);
+        Rectangle src = civilian_frame(h->look,pose,phase);
         int x = (int)((point.x-s.box.x)*src.width/s.box.width);
         int y = (int)((point.y-s.box.y)*src.height/s.box.height);
         if (x < 0 || y < 0 || x >= src.width || y >= src.height) return false;
         if (h->left) x = (int)src.width-1-x;
-        return GetImageColor(image,(int)src.x+x,(int)src.y+y).a >= 48;
+        Color c = GetImageColor(image,(int)src.x+x,(int)src.y+y);
+        return (image.format == PIXELFORMAT_UNCOMPRESSED_GRAYSCALE ? c.r : c.a) >= 48;
     }
-    Vector2 lip = civilian_mouth(s.box,h->appearance,h->left,pose,phase);
+    Vector2 lip = civilian_mouth(s.box,h->look,h->left,pose,phase);
     float dx = (point.x-lip.x)*53/s.box.width*(h->left ? -1 : 1);
     float dy = (point.y-lip.y)*78/s.box.height;
     float u = (dx+16)/21, v = (dy+7)/17;
@@ -161,7 +163,7 @@ static void meal(const Art *art, HomeSprite s, FishPose pose, float phase)
     if (f >= 26) {
         float rise = ramp(f,26,43), pop = ramp(f,26,32)+.16f*sinf(PI*rise);
         Color tint = Fade(WHITE,s.opacity*(1-ramp(f,43,CIVILIAN_MEAL_TICKS)));
-        float anchor = civilian_foot_x(h->appearance,h->left);
+        float anchor = civilian_foot(h->look,h->left).x;
         Vector2 p = {s.box.x+s.box.width*anchor-3*z,s.box.y-(8+16*rise)*z};
         icon(art->ui[UI_HEART],p,13*z*pop,tint);
         p.x += 14*z;
@@ -177,7 +179,7 @@ static void meal(const Art *art, HomeSprite s, FishPose pose, float phase)
 
     // Lift from just outside the fins. Keep the bite edge or straw tip at
     // the moving lip as the food turns and shrinks, in either facing.
-    Vector2 lip = civilian_mouth(s.box,h->appearance,h->left,pose,phase);
+    Vector2 lip = civilian_mouth(s.box,h->look,h->left,pose,phase);
     float approach = 1-ramp(f,0,sip ? SIP_TICK : 4.5f);
     float x = 16*approach, y = 9*approach, angle = 12*approach;
     float tip = .32f, size, alpha = s.opacity;
@@ -210,12 +212,13 @@ void civilian_pose(const Game *g, const Art *art, HomeSprite s, bool mask)
     float phase;
     FishPose pose = animation(g,h,&phase);
     if (!mask && (s.foreground || (g->house_hover == h->id && g->fish_hover))) {
-        Vector2 p = {s.box.x+s.box.width*civilian_foot_x(h->appearance,h->left),s.box.y+s.box.height};
+        Vector2 anchor = civilian_foot(h->look,h->left);
+        Vector2 p = {s.box.x+s.box.width*anchor.x,s.box.y+s.box.height*anchor.y};
         float r = s.box.width*.52f;
         DrawEllipseV(p,r,r*.35f,Fade(GOLD,.44f*s.opacity));
         DrawEllipseLinesV(p,r,r*.35f,Fade(GOLD,s.opacity));
     }
-    draw_civilian(art,s.box,h->appearance,h->left,pose,phase,Fade(WHITE,s.opacity));
+    draw_civilian(art,s.box,h->look,h->left,pose,phase,Fade(WHITE,s.opacity));
     if (pose == FISH_EAT || pose == FISH_SIP) meal(art,s,pose,phase);
 }
 
