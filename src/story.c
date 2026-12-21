@@ -2423,11 +2423,11 @@ void story_action(Game *g, Action action)
             value < 0 || value / MARKET_OFFERS != d->market.round) return;
         int index = value % MARKET_OFFERS;
         MarketOffer offer = day_market_offer(d,index);
-        if (!day_market_buy(d,index)) return;
+        if (!city_market_buy(g->city,d,index)) return;
         g->dirty = true;
         g->cue = CUE_STASH;
         editor_message(g,TextFormat("+1 %s   -%d coins   Pantry: %d / %d",recipes[offer.food].name,
-                                    offer.price,k->stock[offer.food],day_stock_limit(d,offer.food)));
+                                    offer.price,k->stock[offer.food],city_stock_limit(g->city,d,offer.food)));
         break;
     }
     case ACT_COLLECT: case ACT_COLLECT_ALL:

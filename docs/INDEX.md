@@ -140,7 +140,9 @@ stop both clocks; time away from the window still counts for production.
 free slot at that station, up to available ingredients, coins and jelly.
 Shift-click a finished item on the map or in production to collect every
 ready job at that station, including different recipes. A single garden
-plot also reaches the entire garden with Shift. Ordinary clicks affect one slot.
+plot also reaches the entire garden with Shift. Once the first City plot is
+placed, Shift-planting previews the affordable quantity, yield and total
+cost. Change the quantity with − / +, then confirm. Ordinary clicks affect one slot.
 Running jobs and uncollected items occupy their slots.
 
 **Efficiency:** click Upgrade & boost in production to review and buy permanent
@@ -152,7 +154,8 @@ Temporary boosts cost 10 jelly for five minutes or 20 for ten. They
 double production for running and new batches at that station, including
 at maximum tier. At 20× town speed production runs at 40× but the boost
 counts down at 1× even when idle or away. Only the part of an absence
-covered by the boost gets double speed. One saved boost per station at a time.
+covered by the boost gets double speed. Each production address can have
+one saved boost. The Seed Shop controls the whole garden.
 
 **Stack limits:** start at 40 for crops and fruit, 20 for prepared ingredients
 (including plain Toast) and 10 for finished meals and drinks. Each additional
@@ -164,9 +167,9 @@ to whole batches. Capacity is derived from the town, not stored separately.
 
 | Item | Starting capacity | Fully expanded |
 |---|---:|---:|
-| Tomatoes, lettuce, onions, potatoes and kelp | 40 (3 plots) | 130 (12 plots) |
-| Krabby Patty, Salad, Sea Sir Salad, Jelly Patty and Kelp Fries | 10 (2 grills) | 35 (7 grills) |
-| Patty and ketchup | 20 | 45 |
+| Tomatoes, lettuce, onions, potatoes and kelp | 40 (3 plots) | 190 (18 plots) |
+| Krabby Patty, Salad, Sea Sir Salad, Jelly Patty and Kelp Fries | 10 (2 grill slots) | 45 (7 original + 2 second grill slots) |
+| Patty and ketchup | 20 | 55 |
 | Bun, plain Toast and Sponge Cake Square Bake | 20 | 40 |
 | Banana Banana Bread | 10 | 30 |
 | Croutons | 24 (3 batches) | 56 (7 batches) |
@@ -175,7 +178,7 @@ to whole batches. Capacity is derived from the town, not stored separately.
 | Sea Salt Ice Cream and Salty Banana / Banana Ice Cream | 10 / 20 | 40 / 50 |
 | Flower and Cup Coral | 40 (1 pot) | 90 (6 pots) |
 | Friendly Flower Bouquet and Capsize For Her | 10 (1 slot) | 40 (7 slots) |
-| Kelp Shake | 10 (2 blenders) | 10 |
+| Kelp Shake | 10 (2 blenders) | 20 (4 blenders) |
 | Chum Chunks / Patty / Burger | 21 / 20 / 10 | 21 / 25 / 15 |
 
 Currency is separate. Older over-limit stock remains
@@ -185,6 +188,10 @@ and the station's Full button offer Wait, Pantry or Discard batch. Waiting
 keeps the goods at the station until collected. Discard frees only that
 slot, without XP, progress or changes to existing stock. Shift-collect
 skips blocked batches while collecting those that fit.
+
+At the original limits of twelve plots and seven grill slots, each crop
+holds 130, each grilled meal holds 35 and Patty and Ketchup hold 45.
+The rotating market offers use the same total storage as the Pantry.
 
 **Pantry:** I → Recipe book shows all 40 recipes on two pages (24 + 16),
 with missing stock, unlock conditions, quantities and times. Select an
@@ -492,8 +499,9 @@ or cloud. A delivery consumes one serving and credits one reward and one
 civilian meal. Build → Houses shows the town total. Each resident has a
 favorite, an inexpensive alternative and a food they never request. Scarce
 orders require spare stock after Story reservations. Each scarce family has
-one slot per five occupied homes, rounded up. Chum Burgers and Kelp Shakes
-remain exclusive to Story. Civilian meals never advance named tasks.
+one slot per five occupied homes, rounded up. Chum Burgers remain exclusive
+to Story. Kelp Shakes join the civilian drink menu after Dave first turns
+green. Civilian meals never advance named tasks.
 The five-minute wish clock pauses at the door, inside and while away.
 Fullness uses production speed during live play. Expiry replaces the offer
 without a charge or reward. A meal held across expiry must be picked up again.
@@ -1052,7 +1060,8 @@ after ten production minutes. One collected harvest and an open Chum Bucket
 unlock the 3×3 restaurant in B → Services or the journal. Pay 1,000 coins;
 it opens after five production minutes for 10 XP. Click the restaurant to
 blend two kelp into one Kelp Shake in three production minutes for 12 XP.
-Both slots share their own upgrades and boost, independent of the Juice Bar.
+Each location has two slots and its own boost. Both locations share their
+permanent tier. The Juice Bar upgrades separately.
 Pantry sales pay 5 coins per kelp and 11 per shake.
 
 **Best Frenemies:** follow Mr. Krabs and Plankton from rivalry to truce in
@@ -1067,7 +1076,9 @@ gives 240 seconds of fullness. Dave grows green fur on the second shake.
 After he recovers, claim the partners’ gift once: 100 coins, 25 XP and 1 jelly.
 
 From Dave’s first transformation, SpongeBob and Patrick can also request
-stocked shakes. Each drinker has a separate 20-minute window and 90-second
+stocked shakes. Civilians can request spare portions and can ask for a
+second after the first drink's fullness ends. Check Build → Houses for the
+personal timer. Each drinker has a separate 20-minute window and 90-second
 fur timer. A late shake starts a new window; extra shakes during the effect
 do not extend it. Both timers use active play at 1× even at 20× production
 speed. They resume on reload without counting time away.
@@ -1381,7 +1392,9 @@ handle individual plots and Seed Shop quantity, cost and timing.
 before validating the layout, then check allowances after reading the homes.
 `tests/{day_save,production,passport,shake_branch_save}_test.c` cover old
 layouts, new jobs, offline harvesting, mixed purchases and both restaurant
-chains. See `packaging/controls.txt` and `docs/progression.html` for play.
+chains. `four_blenders` checks an hour of 12, 14 and 18 kelp plots at 1× and
+20× with an eight-kelp buffer and a reload halfway through. See
+`packaging/controls.txt` and `docs/progression.html` for play.
 
 The first land purchase upgrades that slot to `BBC2`. Saving a Story
 footprint outside the original square upgrades it to `BBC3`. A first
@@ -1402,6 +1415,7 @@ backup before switching builds: Wave 20 cannot read `BBC3`, Wave 23 cannot
 read `BBC4` and Wave 24 cannot read `BBC5` or the new Fred name index in a
 construction-only `BBC4`. Existing towns that use none of these features retain their
 Story formats. No separate land executable is required.
+
 **Personal Kelp Shake tastings (HEX-591):** After Dave first turns green,
 `src/core/{housing.h,civilian_wishes.c}` allows spare drinks in civilian
 wishes. `src/core/city_save.c` writes `BBCA` when a civilian requests or
@@ -1700,7 +1714,7 @@ product 14. `Resources.csv` lists kelp as non-consumable with Reward Gold 38.
 | Daily reward card and BBE1 | `src/core/{daily.h,daily.c,day.h,day.c,day_save.c}`, `src/{game.h,story.c,editor.c}`, `src/platform/{loop,mixer}.c`, `src/ui/{story.c,level.c,menus.c,widgets.h}`, `CMakeLists.txt`, `tests/{daily,day_save,story}_test.c`. See the level table above and `assets/moves-in/data/localization-data/EN_Sheet1.xml`. | HEX-284, HEX-561–563 |
 | Daily bonus · Today panel | `assets/moves-in/shared/frames/SpongebobUI/DailyBonus_TodayPanel.png` at the supplied 178:200 aspect, `src/render/{art.h,sprites.c}`. | HEX-564 |
 | Level 6–10 job bonuses | `src/core/{level.h,level.c,day.c,production.h,production.c,day_save.c}`, `src/ui/{level,production,tasks}.c`, `src/{game.h,story.c,platform/loop.c,render/town.c}`, `tests/{level,production,chum,juice,story,day_save}_test.c` | [HEX-255](https://linear.app/hexdigest/issue/HEX-255) |
-| Barg'N-Mart ingredient specials and BBDS | `src/core/{market.c,day.h,day.c,day_save.c}`, `src/game.h`, `src/story.c`, `src/ui/{production,neighborhood}.c`, `tests/{market,day_save,juice,pantry}_test.c`, `assets/moves-in/source/obb/assets/Spreadsheets/export/{Vendors,VendingStock}.csv` | [HEX-271](https://linear.app/hexdigest/issue/HEX-271) |
+| Barg'N-Mart ingredient specials and BBDS | `src/core/{market.c,day.h,day.c,day_save.c,branch_jobs.c}`, `src/game.h`, `src/story.c`, `src/ui/{production,neighborhood}.c`, `tests/{market,day_save,juice,pantry,passport}_test.c`, `assets/moves-in/source/obb/assets/Spreadsheets/export/{Vendors,VendingStock}.csv` | [HEX-271](https://linear.app/hexdigest/issue/HEX-271) · `city_market_buy` checks the same shared capacity as the Buy button. |
 | Click-away selection and resident hints | `src/editor.c`, `src/platform/input.c`, `src/story.c`, `src/clearing.c`, `tests/editor_test.c` | HEX-120 |
 | Expressions and patience | `src/render/{mood.h,mood.c,rig_mood.c,actors.c,sprites.c,town.c}`, `tests/mood_test.c`. `assets/desktop/moods.aseprite` → `assets/desktop/moods.png`. Columns in resident order, rows happy, curious and impatient, 128×256 with 8 px gutters. Squidward has separate weights and smile timing. His default panel and gallery portrait is `assets/moves-in/characters/squidward/obb/portraits/Squidward_Annoyed.png`. The original `Portrait_Squidward.png` remains a source reference. | HEX-132–138 |
 | Patrick and Squidward meal faces | `assets/desktop/neighbor-meals.aseprite` → `assets/desktop/neighbor-meals.png`, `src/render/meal.c`. Patrick then Squidward, open bite above chew. | HEX-118–119 |

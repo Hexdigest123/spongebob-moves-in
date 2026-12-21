@@ -619,6 +619,33 @@ static void rent_under_wish(void)
     game.city = NULL;
 }
 
+static void second_grill_special(void)
+{
+    FirstDay *d = &game.day;
+    int limit = city_stock_limit(game.city,d,PATTY);
+    CHECK(limit > day_stock_limit(d,PATTY) && d->kitchen.stock[PATTY] == limit);
+    story_click(&game,day_lot_index(d,MARKET_LOT));
+    market_step(d,2*MARKET_TICKS);
+    MarketOffer offer = day_market_offer(d,1);
+    CHECK(offer.food == PATTY && offer.price == 7 && offer.left == 3);
+    --d->kitchen.stock[PATTY];
+    CHECK(!day_market_buy(d,1)); // A standalone kitchen has no second grill.
+    int coins = d->kitchen.coins;
+    game.dirty = false;
+    press(720,624,ACT_MARKET_BUY);
+    CHECK(game.dirty && d->kitchen.stock[PATTY] == limit && d->kitchen.coins == coins-offer.price);
+    CHECK(day_market_offer(d,1).left == offer.left-1);
+    CHECK(strstr(game.message,TextFormat("Pantry: %d / %d",limit,limit)));
+
+    // Replaying the enabled action after taking the last space must also fail.
+    game.dirty = false;
+    press(720,624,ACT_BLOCK);
+    FirstDay before;
+    memcpy(&before,d,sizeof before);
+    editor_action(&game,(Action){ACT_MARKET_BUY,d->market.round*MARKET_OFFERS+1});
+    CHECK(!game.dirty && !memcmp(&before,d,sizeof before));
+}
+
 // Exercise the City controls through the same full Story fixture as feeding.
 static void second_grill(void)
 {
@@ -718,6 +745,7 @@ static void second_grill(void)
     editor_action(&game,(Action){ACT_BRANCH_PICKUP,1});
     CHECK(b->jobs[1].food == -1 && d->kitchen.jobs[first].food == PATTY);
     CHECK(d->kitchen.stock[PATTY] == city_stock_limit(city,d,PATTY) && day_valid(d));
+    second_grill_special();
     city_free(city);
     game.city = NULL;
 }

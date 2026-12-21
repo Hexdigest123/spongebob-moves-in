@@ -278,6 +278,7 @@ bool day_find_claim(FirstDay *day, int kind, GroundFind *paid);
 
 MarketOffer day_market_offer(const FirstDay *day, int index); // food -1 if unavailable
 bool day_market_buy(FirstDay *day, int index);
+bool city_market_buy(const struct City *city, FirstDay *day, int index);
 bool market_valid(const FirstDay *day);
 void market_step(FirstDay *day, int active_ticks);
 

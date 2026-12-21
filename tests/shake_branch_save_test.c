@@ -3,6 +3,7 @@
 #include "core/day_codec.h"
 #include "core/elapsed.h"
 #include "core/level.h"
+#include "core/selling.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -399,6 +400,50 @@ static void garden_saves(void)
     teardown();
 }
 
+// One production hour from the first harvest. The starting eight kelp
+// buffer the gap between each three-minute batch and ten-minute harvest.
+// Collect immediately; sell shakes to keep pantry space out of the result.
+static void four_blenders(int plots, bool fast)
+{
+    setup();
+    story_gardens();
+    while (day_slots(&day,FARM) < plots) add_plot(city_plot_price(city,&day));
+    CityId bar = city_branch_buy(city,&town,SHAKE_BAR,2,(Cell){9,28},1);
+    CHECK(bar);
+    city_houses_away(city,branch_duration(SHAKE_BAR),false);
+    int minute = (fast ? 3 : 60)*SIM_HZ;
+    for (int i = 0; i < plots; ++i) CHECK(day_start(&day,job_slot(FARM,i),FOOD_KELP));
+    CHECK(day_production_step(&day,10*minute,fast));
+    for (int m = 0; m <= 60; ++m) {
+        if (m % 10 == 0 && m < 60) {
+            for (int i = 0; i < plots; ++i) {
+                int slot = job_slot(FARM,i);
+                CHECK(city_original_collect(city,&day,slot));
+                if (m < 50) CHECK(day_start(&day,slot,FOOD_KELP));
+            }
+        }
+        for (int i = 0; i < 2; ++i) {
+            int slot = job_slot(SHAKE_BAR,i);
+            city_original_collect(city,&day,slot);
+            branch_collect(city,bar,i);
+            if (m < 60) {
+                day_start(&day,slot,KELP_SHAKE);
+                branch_start(city,bar,i,KELP_SHAKE);
+            }
+        }
+        int ready = day.kitchen.stock[KELP_SHAKE];
+        if (ready) CHECK(day_sell(&day,KELP_SHAKE,ready));
+        if (m == 30) roundtrip(plots == 12 ? "BBC8" : "BBC9");
+        if (m == 60) break;
+        day_production_step(&day,minute,fast);
+        city_branches_step(city,minute,fast);
+    }
+    CHECK(day.shakes_made == (plots == 12 ? 76 : 80));
+    CHECK(day.kitchen.stock[FOOD_KELP] == 8+12*plots-2*day.shakes_made);
+    CHECK(day_valid(&day) && !day.shakes_served && !day.kelp_reward);
+    teardown();
+}
+
 static void personal_tastings(bool garden)
 {
     setup();
@@ -493,6 +538,11 @@ int main(void)
     purchase(GRILL);
     purchase(SHAKE_BAR);
     garden_saves();
+    for (int fast = 0; fast <= 1; ++fast) {
+        four_blenders(12,fast);
+        four_blenders(14,fast);
+        four_blenders(18,fast);
+    }
     personal_tastings(false);
     personal_tastings(true);
     return 0;
