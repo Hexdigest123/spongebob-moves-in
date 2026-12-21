@@ -12,36 +12,45 @@ static const char *shader =
     "uniform sampler2D texture0; uniform vec4 region; uniform vec2 size;\n"
     // Style: palette, premultiplied stage flag, animated civilian lip (x,y).
     "uniform vec4 style;\n"
-    "vec4 sampleAt(vec2 p){\n"
+    "vec4 sampleAt(vec2 p,float lod){\n"
     "  vec2 uv=p/size;\n"
     "  if(any(lessThan(uv,vec2(0))) || any(greaterThan(uv,vec2(1))))return vec4(0);\n"
-    "  return textureLod(texture0,region.xy+uv*region.zw,0.0);\n"
+    "  return textureLod(texture0,region.xy+uv*region.zw,lod);\n"
     "}\n"
     "float tuft(float x){float u=fract(x);return min(u*1.35,(1.-u)*3.86);}\n"
     "void main(){\n"
     " vec2 p=(fragTexCoord-region.xy)*size/region.zw;\n"
-    " vec4 c=sampleAt(p); bool stage=style.y>0.;\n"
+    " vec4 c=sampleAt(p,0.); bool stage=style.y>0.;\n"
     " vec2 q=vec2(p.x-size.x*.5,p.y-(stage?120.:size.y));\n"
     " if(stage)c.rgb/=max(.001,c.a);\n"
     " float edge=0.; vec3 tint=vec3(.11,.37,.09);\n"
     " float level=1.-smoothstep(-19.,-5.,q.y);\n"
-    // Measure the facial opening in the same proportions as the original
-    // cells, even on a wide fish. Taper the fringe around the mouth and eyes.
+    // The opening follows the lip even on a wide fish. Keep its sharp
+    // transition out of the ray length: a longer ray beyond that transition
+    // could reach the head while the intervening pixels missed it.
     " bool civilian=style.x==4.; float coat=1.;\n"
     " if(civilian){\n"
     "   vec2 lip=(p-style.zw)*vec2(sign(region.z)*53./size.x,1.);\n"
     "   coat=smoothstep(.82,1.08,length((lip+vec2(5.,5.))/vec2(21.,18.)));\n"
-    "   level*=mix(.25,1.,coat);\n"
+    "   float chin=smoothstep(-15.,-4.,lip.x);\n"
+    "   level=mix(smoothstep(-32.,2.,lip.y),smoothstep(5.,19.,lip.y),chin);\n"
+    "   level*=smoothstep(7.,24.,p.y)*(1.-smoothstep(54.,70.,p.y));\n"
     " }\n"
     " if(c.a<.85 && level>0.){\n"
-    // Measure each lock along a single ray back to its root. Keeping the
-    // length constant along the ray avoids detached tips near a narrow fin.
+    // Measure each lock along one ray. Civilian cells have less room for
+    // narrow tips: use 22 locks per turn, with a broad crest on each side.
+    // Shorten the locks near the center where the rays converge.
     "   vec2 root=q+vec2(.001,43.); float a=atan(root.y,root.x);\n"
-    "   float tip=tuft(a*5.252113+.19*sin(9.*a)+.08*sin(4.*a));\n"
+    "   float tip;\n"
+    "   if(civilian){\n"
+    "     float u=fract(a*3.501409+.62+.075*sin(7.*a)+.04*sin(4.*a));\n"
+    "     tip=min(1.,min(u*1.90,(1.-u)*2.80));\n"
+    "     level*=min(.93,length(root)/23.);\n"
+    "   }else tip=tuft(a*5.252113+.19*sin(9.*a)+.08*sin(4.*a));\n"
     "   vec2 lock=root/max(length(root),.01)*(1.7+5.6*tip)*level;\n"
     "   for(int i=1;i<=8;i++){\n"
     "     float f=float(i)*.125;\n"
-    "     edge=max(edge,sampleAt(p-lock*f).a*(1.-f*.52));\n"
+    "     edge=max(edge,sampleAt(p-lock*f,civilian?1.:0.).a*(1.-f*.52));\n"
     "   }\n"
     "   tint=mix(vec3(.048,.245,.09),vec3(.28,.65,.085),smoothstep(.51,.68,edge));\n"
     "   tint+=vec3(.12,.09,.015)*(tip-.45);\n"
@@ -63,10 +72,16 @@ static const char *shader =
     "   vec3 moss=mix(vec3(.02,.31,.095),vec3(.59,.96,.16),value);\n"
     "   float lock=a*(.20*exp(-48.*(d-.10)*(d-.10))-.51*(1.-seam));\n"
     "   moss*=1.+(1.-face)*lock;\n"
-    // Civilian skin and clothes span the whole palette. Keep the ink,
-    // highlights and original face colors independent of the body hue.
+    // Keep clothing colors through the middle and tint the flanks more
+    // strongly. A deeper green gives lime skin visible contrast too.
     "   float amount=.96-.11*face;\n"
-    "   if(civilian)amount=.84*coat*level*smoothstep(.21,.41,value)*(1.-smoothstep(.84,.94,value));\n"
+    "   if(civilian){\n"
+    "     float green=smoothstep(.0,.14,rgb.g-max(rgb.r,rgb.b));\n"
+    "     float flank=smoothstep(.05,.31,abs(q.x)/size.x);\n"
+    "     moss*=mix(vec3(1.),vec3(.60,.84,.68),green);\n"
+    "     amount=mix(.16,.88,max(green,flank))*coat*level;\n"
+    "     amount*=smoothstep(.21,.41,value)*(1.-smoothstep(.84,.94,value));\n"
+    "   }\n"
     "   rgb=mix(rgb,moss,amount);\n"
     " } else if(style.x==3. && rgb.r>.31 && rgb.g<.36 && rgb.r>rgb.g*1.6){\n"
     "   rgb=mix(rgb,vec3(.055,.24,.085),.84);\n"
@@ -95,8 +110,8 @@ static void draw_fur(const Cast *cast, Vector4 style, Texture2D texture, Rectang
     Vector4 region = {(src.x-fminf(src.width,0))/texture.width,
                       (src.y-fminf(src.height,0))/texture.height,
                       src.width/texture.width,src.height/texture.height};
-    // Extend only the drawing quad. sampleAt rejects points outside the
-    // original region; level 0 keeps filtering inside the atlas gutter.
+    // Extend only the drawing quad. The civilian crop has a 3x2 texel
+    // gutter, enough for the half-resolution alpha probes along each lock.
     if (!style.y) {
         float du = 9*fabsf(src.width)/size.x, dv = 9*fabsf(src.height)/size.y;
         src.x -= du;
