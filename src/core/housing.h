@@ -45,6 +45,8 @@ const CityHome *city_address(const City *city, CityId home_or_fish);
 const char *city_first_name(int name);
 // BBC4 and BBC5 only. Use CityHome.look for live residents.
 int city_fish_look(uint32_t appearance);
+// Pure preview: allows art loading to fail before a confirmed purchase.
+int city_next_fish_look(const City *city);
 int city_house_kind(CityId id);
 int city_next_house_kind(const City *city);
 // Would covering this rectangle leave a step open at every neighboring house?

@@ -2,6 +2,7 @@
 #include "core/housing.h"
 
 #include <math.h>
+#include <stdlib.h>
 
 const char *const civilian_sheets[STREET_SHEET_COUNT] = {
     [STREET_FRED] = "desktop/civilian-fred.png",
@@ -87,23 +88,31 @@ int civilian_sheet(int look)
     return look < STREET_CROWD ? look : STREET_CROWD+(look-STREET_CROWD)/CROWD_PER_SHEET;
 }
 
-bool civilian_prepare_mask(int sheet, Image *image)
+unsigned char *civilian_mask(int sheet, Image image)
 {
-    if ((unsigned)sheet >= STREET_SHEET_COUNT || !image || !IsImageValid(*image)) return false;
+    if ((unsigned)sheet >= STREET_SHEET_COUNT || !IsImageValid(image) ||
+        image.format != PIXELFORMAT_UNCOMPRESSED_R8G8B8A8) return NULL;
     int looks = 1;
     if (sheet >= STREET_CROWD) {
         looks = CROWD_LOOKS-(sheet-STREET_CROWD)*CROWD_PER_SHEET;
         if (looks > CROWD_PER_SHEET) looks = CROWD_PER_SHEET;
     }
-    if (image->width != FISH_FRAMES*FISH_WIDTH || image->height != looks*FISH_ROWS*FISH_HEIGHT)
-        return false;
-    if (sheet < STREET_CROWD) return true;
-    if (image->format != PIXELFORMAT_UNCOMPRESSED_R8G8B8A8) return false;
-    Image alpha = ImageFromChannel(*image,3);
-    if (!IsImageValid(alpha)) return false;
-    UnloadImage(*image);
-    *image = alpha;
-    return true;
+    if (image.width != FISH_FRAMES*FISH_WIDTH || image.height != looks*FISH_ROWS*FISH_HEIGHT)
+        return NULL;
+    size_t count = (size_t)image.width*image.height;
+    const Color *pixels = image.data;
+    unsigned char *bits = calloc((count+7)/8,1);
+    if (!bits) return NULL;
+    for (size_t i = 0; i < count; ++i)
+        if (pixels[i].a >= 48) bits[i/8] |= 1u << (i%8);
+    return bits;
+}
+
+bool civilian_mask_hit(const unsigned char *mask, int x, int y)
+{
+    // The caller has already checked the cell bounds against civilian_frame.
+    size_t offset = (size_t)y*(FISH_WIDTH*FISH_FRAMES)+x;
+    return (mask[offset/8] & (1u << (offset%8))) != 0;
 }
 
 static float crop_x(float x, bool left)

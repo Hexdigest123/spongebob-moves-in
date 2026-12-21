@@ -65,7 +65,7 @@ enum { STREET_FRED, STREET_YELLOW, STREET_SPOTTED, STREET_SALMON,
 typedef struct {
     Texture2D sand, outskirts, edge, corner, path[16];
     Texture2D civilians[STREET_SHEET_COUNT];
-    Image civilian_masks[STREET_SHEET_COUNT];
+    unsigned char *civilian_masks[STREET_SHEET_COUNT]; // One hit bit per full-resolution pixel.
     Texture2D objects[KIND_COUNT], ui[UI_COUNT];
     Texture2D lifted_rock, rock_sand, builder, barbell;
     Texture2D lifted_rear;

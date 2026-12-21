@@ -271,10 +271,11 @@ static int appearance_bits(const City *city, uint32_t order)
     return choices[cell_hash((int)order,(int)n) % count];
 }
 
-static uint8_t next_look(const City *city, uint32_t order)
+int city_next_fish_look(const City *city)
 {
-    size_t n = city->home_count;
+    size_t n = city_home_count(city);
     if (!n) return 0;
+    uint32_t order = cell_hash((int)city->seed,(int)(city->seed >> 32));
 
     // Replay the actual purchases: any number of repeated legacy residents
     // still leaves every unseen look available. Sites reserve their look too.
@@ -338,7 +339,7 @@ CityId city_house_buy(City *city, const Town *town, Cell at, int facing)
     uint64_t key = city->seed + id * UINT64_C(0x9e3779b97f4a7c15);
     uint32_t identity = cell_hash((int)key,(int)(key >> 32));
     uint32_t random = cell_hash((int)(key >> 32),(int)key ^ 0x68bc21eb);
-    uint8_t look = next_look(city,order);
+    uint8_t look = (uint8_t)city_next_fish_look(city);
     uint32_t appearance = (identity & ~LOOK_MASK) | appearance_bits(city,order);
     CityHome home = {
         .id=id, .fish=id+1, .at=at, .facing=facing, .construction=HOUSE_BUILD, .rent=HOUSE_RENT,

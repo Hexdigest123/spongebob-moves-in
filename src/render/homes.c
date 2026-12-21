@@ -122,15 +122,14 @@ bool civilian_hit(const Game *g, const Art *art, HomeSprite s, Vector2 point)
     const CityHome *h = s.home;
     float phase;
     FishPose pose = animation(g,h,&phase);
-    Image image = art->civilian_masks[civilian_sheet(h->look)];
-    if (image.data) {
+    const unsigned char *mask = art->civilian_masks[civilian_sheet(h->look)];
+    if (mask) {
         Rectangle src = civilian_frame(h->look,pose,phase);
         int x = (int)((point.x-s.box.x)*src.width/s.box.width);
         int y = (int)((point.y-s.box.y)*src.height/s.box.height);
         if (x < 0 || y < 0 || x >= src.width || y >= src.height) return false;
         if (h->left) x = (int)src.width-1-x;
-        Color c = GetImageColor(image,(int)src.x+x,(int)src.y+y);
-        return (image.format == PIXELFORMAT_UNCOMPRESSED_GRAYSCALE ? c.r : c.a) >= 48;
+        return civilian_mask_hit(mask,(int)src.x+x,(int)src.y+y);
     }
     Vector2 lip = civilian_mouth(s.box,h->look,h->left,pose,phase);
     float dx = (point.x-lip.x)*53/s.box.width*(h->left ? -1 : 1);

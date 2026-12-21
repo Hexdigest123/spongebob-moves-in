@@ -6,6 +6,7 @@
 #include "platform/mixer.h"
 #include "platform/storage.h"
 #include "platform/wall_clock.h"
+#include "render/civilian.h"
 #include "render/hunt.h"
 #include "render/party.h"
 
@@ -138,7 +139,7 @@ static bool save_game(Game *game, const SavePaths *paths) {
   return false;
 }
 
-static bool launch(Game *game, SavePaths *paths, Mixer *mixer) {
+static bool launch(Game *game, SavePaths *paths, Mixer *mixer, Art *art) {
   game->launch = false;
   if (game->next_mode == SANDBOX) {
     reset_session(game);
@@ -182,8 +183,15 @@ static bool launch(Game *game, SavePaths *paths, Mixer *mixer) {
     editor_message(game, "Couldn't open this town. The file was left intact.");
     return false;
   }
+  if (!art_sync_civilians(art,paths->city,false)) {
+    art_sync_civilians(art,NULL,false);
+    choose_town(game,paths);
+    editor_message(game, "Couldn't load the civilian artwork. Your save is unchanged.");
+    return false;
+  }
   reset_session(game);
   if (!city_attach(paths->city,&game->day)) {
+    art_sync_civilians(art,NULL,false);
     choose_town(game,paths);
     editor_message(game, "Couldn't load the expanded town. The file was left intact.");
     return false;
@@ -217,6 +225,11 @@ static bool launch(Game *game, SavePaths *paths, Mixer *mixer) {
     }
   }
   return true;
+}
+
+static bool previewing_home(const Game *game) {
+  return game->mode == STORY && game->tool == PLACE && !game->house_moving &&
+         civilian_house_kind(game->preview.kind);
 }
 
 static Viewport window_view(Game *game) {
@@ -358,7 +371,16 @@ int run_game(void) {
       LevelProgress before =
           playing ? level_progress(&game.day) : (LevelProgress){0};
       int stage = playing ? story_stage(&game.day) : 0;
+      bool had_preview = previewing_home(&game);
       editor_update(&game, &art, fminf(dt, 0.1f));
+      // A new home reserves its occupant at confirmation. Check the sheet
+      // on entering placement so missing media can never cost the player.
+      bool preview = previewing_home(&game);
+      if (preview != had_preview && !art_sync_civilians(&art,game.city,preview)) {
+        editor_cancel_pointer(&game);
+        editor_action(&game,(Action){ACT_CLOSE,0});
+        editor_message(&game,"Couldn't load this neighbor's artwork. No coins spent.");
+      }
       if (game.toggle_fullscreen) {
         game.toggle_fullscreen = false;
         editor_cancel_pointer(&game);
@@ -385,7 +407,7 @@ int run_game(void) {
     }
     bool launching = game.launch;
     if (launching) {
-      writable = launch(&game, &paths, &mixer);
+      writable = launch(&game, &paths, &mixer, &art);
       if (game.quit)
         break;
       local_clock(&game);
@@ -626,6 +648,7 @@ int run_game(void) {
         retry_after = GetTime() + 5;
       } else {
         choose_town(&game, &paths);
+        art_sync_civilians(&art,NULL,false);
         pending_movies = 0;
         timer_changed = writable = diagnostics = false;
       }

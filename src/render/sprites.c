@@ -696,14 +696,6 @@ bool art_load(Art *art)
     load_texture(&art->paddler,NULL,"desktop/ticki-paddler.png",false,&report);
     load_grill(art,&report);
     load_texture(&art->garden_closed,NULL,"shared/frames/debrisdeco/GardenPlot_PreOpen.png",false,&report);
-    for (int i = 0; i < STREET_SHEET_COUNT; ++i) {
-        Image *sheet = &art->civilian_masks[i];
-        load_texture(&art->civilians[i],sheet,civilian_sheets[i],false,&report);
-        if (sheet->data && !civilian_prepare_mask(i,sheet)) {
-            TraceLog(LOG_WARNING,"ART: Invalid civilian mask: %s",civilian_sheets[i]);
-            ++report.failed;
-        }
-    }
     static const char *const growing[TREE_TYPES] = {
         "shared/frames/debrisdeco/AppleTree_Unfruited.png",
         "shared/frames/debrisdeco/OrangeTree_Unfruited.png",
@@ -775,6 +767,38 @@ static void free_texture(Texture2D *tex)
     *tex = (Texture2D){ 0 };
 }
 
+bool art_sync_civilians(Art *art, const City *city, bool preview)
+{
+    bool needed[STREET_SHEET_COUNT] = {false};
+    for (size_t i = 0; i < city_home_count(city); ++i)
+        needed[civilian_sheet(city_home(city,i)->look)] = true;
+    if (city && preview) needed[civilian_sheet(city_next_fish_look(city))] = true;
+    for (int i = 0; i < STREET_SHEET_COUNT; ++i) {
+        if (needed[i]) continue;
+        free_texture(&art->civilians[i]);
+        free(art->civilian_masks[i]);
+        art->civilian_masks[i] = NULL;
+    }
+
+    LoadReport report = {0};
+    for (int i = 0; i < STREET_SHEET_COUNT; ++i) {
+        if (!needed[i] || art->civilians[i].id) continue;
+        const char *path = civilian_sheets[i];
+        Image image = load_image(path,&report);
+        if (!image.data) return false;
+        unsigned char *mask = civilian_mask(i,image);
+        bool loaded = mask && upload(&art->civilians[i],&image,false,path,&report);
+        UnloadImage(image);
+        if (!loaded) {
+            TraceLog(LOG_WARNING,"ART: Could not prepare civilian sheet %s",path);
+            free(mask);
+            return false;
+        }
+        art->civilian_masks[i] = mask;
+    }
+    return true;
+}
+
 static void free_font(Font *font)
 {
     if (font_loaded(*font)) UnloadFont(*font);
@@ -796,11 +820,7 @@ void art_unload(Art *art)
     if (art->lifted_rear_mask.data) UnloadImage(art->lifted_rear_mask);
     art->lifted_rear_mask = (Image){0};
     free_texture(&art->garden_closed);
-    for (int i = 0; i < STREET_SHEET_COUNT; ++i) {
-        free_texture(&art->civilians[i]);
-        if (art->civilian_masks[i].data) UnloadImage(art->civilian_masks[i]);
-        art->civilian_masks[i] = (Image){0};
-    }
+    art_sync_civilians(art,NULL,false);
     for (int i = 0; i < TREE_TYPES; ++i) {
         free_texture(&art->growing[i]);
         if (art->growing_masks[i].data) UnloadImage(art->growing_masks[i]);

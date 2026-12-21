@@ -28,7 +28,7 @@ static void portrait(const Ui *ui, const CityHome *home, float x, float y, float
             height *= radius*1.8f/width;
             width = radius*1.8f;
         }
-        int period = home->look < STREET_CROWD ? 72 : 3*SIM_HZ;
+        int period = 3*SIM_HZ;
         float t = ((ui->game->clock.ticks+home->appearance) % period)/(float)period;
         draw_civilian(ui->art,(Rectangle){x-width*.5f,y-height*.5f,width,height},home->look,
                       false,FISH_WAIT,t,WHITE);

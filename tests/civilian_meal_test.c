@@ -93,11 +93,15 @@ static void load_sheets(CityHome *h, bool draw)
             art.civilians[i] = LoadTextureFromImage(rgba);
             CHECK(IsTextureValid(art.civilians[i]));
         }
-        bool packed = i >= STREET_CROWD;
-        art.civilian_masks[i] = packed ? ImageCopy(rgba) : rgba;
-        CHECK(civilian_prepare_mask(i,&art.civilian_masks[i]));
-        CHECK(art.civilian_masks[i].format == (packed ?
-              PIXELFORMAT_UNCOMPRESSED_GRAYSCALE : PIXELFORMAT_UNCOMPRESSED_R8G8B8A8));
+        art.civilian_masks[i] = civilian_mask(i,rgba);
+        CHECK(art.civilian_masks[i]);
+        const Color *pixels = rgba.data;
+        for (int y = 0; y < rgba.height; ++y)
+            for (int x = 0; x < rgba.width; ++x)
+                CHECK(civilian_mask_hit(art.civilian_masks[i],x,y) == (pixels[y*rgba.width+x].a >= 48));
+        Image invalid = rgba;
+        invalid.width--;
+        CHECK(!civilian_mask(i,invalid));
         for (int look = 0; look < CIVILIAN_LOOKS; ++look) {
             if (civilian_sheet(look) != i) continue;
             h->look = look;
@@ -106,7 +110,7 @@ static void load_sheets(CityHome *h, bool draw)
                 poses(h,rgba);
             }
         }
-        if (packed) UnloadImage(rgba);
+        UnloadImage(rgba);
     }
     game.clock.ticks = 0;
     *h = before;
@@ -260,6 +264,43 @@ static void render(CityHome *h, int food, bool left)
     UnloadRenderTexture(target);
 }
 
+static void check_residency(void)
+{
+    CityHome residents[3] = {{.look=0},{.look=STREET_CROWD},{.look=STREET_CROWD+1}};
+    City town = {.homes=residents,.seed=392};
+    CHECK(art_sync_civilians(&art,&town,false));
+    for (int i = 0; i < STREET_SHEET_COUNT; ++i)
+        CHECK(!art.civilians[i].id && !art.civilian_masks[i]);
+    CHECK(art_sync_civilians(&art,&town,true)); // Free preview of Fred.
+    unsigned fred = art.civilians[0].id;
+    CHECK(fred && art.civilian_masks[0]);
+    CHECK(art_sync_civilians(&art,&town,false)); // Cancel before spending.
+    CHECK(!art.civilians[0].id && !art.civilian_masks[0]);
+    town.home_count = 1;
+    CHECK(art_sync_civilians(&art,&town,false));
+    fred = art.civilians[0].id;
+    CHECK(fred && art.civilian_masks[0]);
+    CHECK(art_sync_civilians(&art,&town,true));
+    int next = civilian_sheet(city_next_fish_look(&town));
+    CHECK(next >= STREET_CROWD && art.civilians[next].id && art.civilian_masks[next]);
+    town.home_count = 2;
+    CHECK(art_sync_civilians(&art,&town,false));
+    unsigned group = art.civilians[STREET_CROWD].id;
+    CHECK(group && art.civilians[0].id == fred);
+    town.home_count = 3;
+    CHECK(art_sync_civilians(&art,&town,false));
+    CHECK(art.civilians[STREET_CROWD].id == group);
+    residents[0].look = CIVILIAN_LOOKS-1;
+    town.home_count = 1;
+    CHECK(art_sync_civilians(&art,&town,false)); // Same art owner, different town.
+    for (int i = 0; i < STREET_SHEET_COUNT; ++i) {
+        CHECK((art.civilians[i].id != 0) == (i == STREET_SHEET_COUNT-1));
+        CHECK((art.civilian_masks[i] != NULL) == (i == STREET_SHEET_COUNT-1));
+    }
+    CHECK(art_sync_civilians(&art,NULL,false));
+    CHECK(art_sync_civilians(&art,NULL,false));
+}
+
 int main(int argc, char **argv)
 {
     SetTraceLogLevel(LOG_WARNING);
@@ -281,6 +322,7 @@ int main(int argc, char **argv)
         SetConfigFlags(FLAG_WINDOW_HIDDEN);
         InitWindow(64,64,"Civilian meals");
         CHECK(IsWindowReady());
+        check_residency();
     }
     load_sheets(homes,draw);
     layers(homes);
@@ -303,6 +345,6 @@ int main(int argc, char **argv)
         UnloadTexture(art.ui[UI_COINS]);
         CloseWindow();
     }
-    for (int i = 0; i < STREET_SHEET_COUNT; ++i) UnloadImage(art.civilian_masks[i]);
+    for (int i = 0; i < STREET_SHEET_COUNT; ++i) free(art.civilian_masks[i]);
     return 0;
 }
