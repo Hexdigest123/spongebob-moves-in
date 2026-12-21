@@ -31,8 +31,11 @@ static void catch_up(Game *game, int64_t now) {
     return;
   LevelProgress progress = level_progress(&game->day);
   int stage = story_stage(&game->day);
-  if (game->day.saved_at > 0 && now > game->day.saved_at)
+  if (game->day.saved_at > 0 && now > game->day.saved_at) {
+    bool building = game->day.shake_site;
     city_houses_away(game->city,now-game->day.saved_at,game->day.saved_fast);
+    game->pending_shake_open |= building && !game->day.shake_site;
+  }
   uint64_t completed = day_elapsed(&game->day, now);
   story_build_feedback(game, completed, progress, stage);
   game->dirty = true;
@@ -497,7 +500,9 @@ int run_game(void) {
       int production = production_ticks(ticks, game.fast);
       // Process branches and homes before the clearing and Story clocks
       // change, so the shared queue sees the same starting deadlines.
+      int restaurant_ready = restaurant_ready_count(game.city);
       bool street_ready = city_street_step(game.city,ticks,game.fast);
+      game.pending_shake_open |= before.shake_site && !game.day.shake_site;
       bool ready = day_advance_meal(&game.day, ticks, game.fast, shore_pause);
       if (game.panel == ALLOWANCE_PANEL && before.work[PEARL].phase != WORK_READY &&
           game.day.work[PEARL].phase == WORK_READY) {
@@ -571,6 +576,8 @@ int run_game(void) {
               (game.day.work[i].phase == WORK_READY ||
                game.day.work[i].phase == WORK_SPAR_READY))
             game.cue = CUE_READY;
+        if (street_ready)
+          restaurant_ready_cue(&game, restaurant_ready);
       }
       if (game.panel == ALLOWANCE_PANEL && game.allowance_line == ALLOWANCE_LINES-1 &&
           game.cue == CUE_NONE) {
@@ -653,6 +660,8 @@ int run_game(void) {
         timer_changed = writable = diagnostics = false;
       }
     }
+    if (game.pending_shake_open && focused && !paused(&game) && !pending_movies)
+      restaurant_open_notice(&game);
     mixer_update(&mixer, &game, focused, dt);
     draw_frame(&game, &art, view, diagnostics);
   }

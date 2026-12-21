@@ -3,6 +3,32 @@
 #include "ui/widgets.h"
 #include <limits.h>
 
+int restaurant_ready_count(const City *city)
+{
+    int ready = 0;
+    for (size_t i = 0; i < city_branch_count(city); ++i) {
+        const CityBranch *b = city_branch(city,i);
+        for (int j = 0; j < b->slots; ++j)
+            if (b->jobs[j].food >= 0 && !b->jobs[j].ticks) ++ready;
+    }
+    return ready;
+}
+
+void restaurant_ready_cue(Game *g, int before)
+{
+    // The street step can finish several orders, but never collects one.
+    if (g->cue == CUE_NONE && restaurant_ready_count(g->city) > before)
+        g->cue = CUE_READY;
+}
+
+void restaurant_open_notice(Game *g)
+{
+    if (!g->pending_shake_open || g->message_time > 0 || g->level_ticks || g->discovery_ticks ||
+        g->panel == TALK_PANEL || g->pending_talk || g->cake.preview || cake_airborne(g)) return;
+    editor_message(g,"KelpShake 2 is open with two blenders!");
+    g->pending_shake_open = false;
+}
+
 static void center(Game *g, Station station, Cell at, int facing)
 {
     Footprint f = oriented(footprints[chain_kind(station)],facing);

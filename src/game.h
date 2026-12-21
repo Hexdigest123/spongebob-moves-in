@@ -163,6 +163,7 @@ typedef struct {
     bool fast, leave, launch, new_game, erase_save;
     unsigned arrivals; // bit per resident awaiting a saved move-in cinematic
     unsigned pending_finds; // Announce new arrivals once the map is visible.
+    bool pending_shake_open; // Show once, after any higher-priority Story message.
     Panel finds_return;
     int pending_talk;
     int replay; // selected film + 1, consumed by the platform loop

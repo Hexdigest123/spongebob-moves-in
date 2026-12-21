@@ -1,10 +1,12 @@
 /* Headless station interactions. LoadWave only decodes; never open a device. */
 #include "editor.h"
+#include "core/city_internal.h"
 #include "core/elapsed.h"
 #include "platform/mixer.h"
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #define CHECK(expr) do { if (!(expr)) { \
     fprintf(stderr,"%s:%d: %s\n",__FILE__,__LINE__,#expr); exit(EXIT_FAILURE); \
@@ -145,6 +147,56 @@ static void simultaneous_opening(void)
     CHECK(game.station == HOME_KITCHEN && day_valid(d));
 }
 
+static void second_locations(void)
+{
+    town();
+    CityBranch shops[] = {
+        {.station=SHAKE_BAR,.number=2,.slots=2,.construction=1},
+        {.station=GRILL,.number=2,.slots=2}
+    };
+    for (int i = 0; i < 2; ++i)
+        for (int j = 0; j < BRANCH_JOB_COUNT; ++j) shops[i].jobs[j].food = -1;
+    City city = {.story=&game.day,.attached=true,.branches=shops,.branch_count=2,.branch_capacity=2};
+    game.city = &city;
+    game.day.shake_site = true;
+    game.cue = CUE_NONE;
+    shops[1].jobs[0] = (Job){PATTY,1};
+    city_houses_away(&city,1,false);
+    CHECK(!game.day.shake_site && !shops[0].construction && restaurant_ready_count(&city) == 1);
+    game.pending_shake_open = true;
+    editor_message(&game,"Another building opened.");
+    restaurant_open_notice(&game);
+    CHECK(game.pending_shake_open && !strcmp(game.message,"Another building opened."));
+    game.message_time = 0;
+    restaurant_open_notice(&game);
+    CHECK(!game.pending_shake_open && game.message_time > 0 && strstr(game.message,"KelpShake 2 is open"));
+    game.message_time = 0;
+    restaurant_open_notice(&game);
+    CHECK(!game.message_time && game.cue == CUE_NONE);
+
+    // The offline pickup stays put. A new order at either address can finish
+    // alone or together, and a higher-priority action wins for that frame.
+    shops[0].jobs[0] = (Job){KELP_SHAKE,1};
+    shops[1].jobs[1] = (Job){KETCHUP,2};
+    for (int i = 0; i < 3; ++i) {
+        int before = restaurant_ready_count(&city);
+        game.cue = CUE_NONE;
+        city_street_step(&city,1,false);
+        restaurant_ready_cue(&game,before);
+        CHECK(game.cue == (i < 2 ? CUE_READY : CUE_NONE));
+    }
+    shops[0].jobs[1] = (Job){KELP_SHAKE,20};
+    shops[1].jobs[0] = (Job){PATTY,20};
+    int before = restaurant_ready_count(&city);
+    CHECK(city_street_step(&city,1,true) && restaurant_ready_count(&city) == before+2);
+    restaurant_ready_cue(&game,before);
+    CHECK(game.cue == CUE_READY);
+    game.cue = CUE_COLLECT;
+    restaurant_ready_cue(&game,before);
+    CHECK(game.cue == CUE_COLLECT);
+    game.city = NULL;
+}
+
 static void mix(void)
 {
     Wave theme = LoadWave("assets/moves-in/audio/effects/PirateTheme.wav");
@@ -193,6 +245,7 @@ int main(void)
     grill();
     mixed_batches();
     simultaneous_opening();
+    second_locations();
     mix();
     return 0;
 }

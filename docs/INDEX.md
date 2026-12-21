@@ -1373,7 +1373,10 @@ and navigation. The UI can expose the Assigned filter once counter service is ac
 `src/core/{day,branches}.h` support two blenders per address, one shared harvest
 history and one builder. `src/{game.h,restaurant.c,city_menu.c,story.c}` and
 `src/ui/{activities,city,menus,pickups,production,recipes}.c` select the chain
-before placement and the permanent address after purchase. `src/render/{homes.h,town.c,lighting.c,walk.c}`
+before placement and the permanent address after purchase. `src/platform/loop.c`,
+`src/editor.h`, `src/restaurant.c` and `tests/station_audio_test.c` handle the
+opening message and the usual order-ready cue for live branch pickups.
+`src/render/{homes.h,town.c,lighting.c,walk.c}`
 use `assets/desktop/{kelpshake,kelpshake-rear}.png` with upright numbers and
 two local activity lights. Check Patrick, map pickups and navigation in
 `tests/{passport,branch_render}_test.c`; see `tests/{branches,branch_jobs,shake_branch_save}_test.c`
