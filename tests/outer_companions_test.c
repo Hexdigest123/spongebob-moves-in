@@ -89,7 +89,7 @@ static void roam(void)
         Vector2 p = g.gary.position;
         if (g.gary.moving && (p.x < -.5f || p.y < -.5f)) break;
     }
-    CHECK(g.gary.visible && g.gary.moving);
+    CHECK(g.gary.visible && g.gary.moving && (g.gary.position.x < -.5f || g.gary.position.y < -.5f));
     gary_greet(&g);
     CHECK(g.cue == CUE_MEOW && g.gary.reaction == SIM_HZ);
     return_home(-1,-2);

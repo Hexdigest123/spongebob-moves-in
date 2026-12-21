@@ -107,8 +107,10 @@ int main(void)
     open_walk(LEASH_GARY);
     // Gary's ordinary wander cannot block the player's walk.
     game.gary.visible = game.gary.moving = true;
+    game.gary.position = (Vector2){21,14};
     CHECK(hit(640,504).type == ACT_LEASH_START);
     close_panel();
+    game.gary = (GaryState){0};
 
     d->lots[PATRICK_LOT] = (Cell){12,19};
     d->lots[SQUIDWARD_LOT] = (Cell){14,19};
