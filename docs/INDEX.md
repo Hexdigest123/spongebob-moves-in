@@ -1679,6 +1679,7 @@ product 14. `Resources.csv` lists kelp as non-consumable with Reward Gold 38.
 | Building-specific production, pantry, location hints, balances | `src/ui/production.c`, `src/ui/story.c`, `src/ui/tasks.c`, `src/story.c` | HEX-66, HEX-85 |
 | Single-column Wishes tray, scroll, moving targets, drag capture and payout | `src/ui/wishes.c`, `src/ui/widgets.h`, `src/platform/input.c`, `src/story.c`, `src/ui/pickups.c`, `tests/juice_test.c` | HEX-61, HEX-87, HEX-356 |
 | HUD rail, payout endpoints and fixed journal tabs | `src/ui/{menus,story,decor,pickups,widgets,tasks}.c` | HEX-357–358 |
+| High-resolution Move, Pantry and Build buttons | `assets/desktop/hud-{move,pantry,build}.{aseprite,png}`, `src/render/sprites.c`, `CMakeLists.txt`, `docs/runtime-assets.tsv` | HEX-357 · Export each 512×512 RGBA frame without trimming. Keep the labels and hit areas in `src/ui/{story,widgets}.c`. The wood comes from `assets/moves-in/shared/frames/SpongebobUI/MenuButton_blank.png`, the house from `assets/moves-in/characters/spongebob/frames/building/PineappleHouse.png`. The original `EditToggle_Building.png`, `InventoryIcon_Big.png` and `StoreIcon_Big.png` remain in the local import as references. |
 | Seeded meal demand, expiry, no-penalty refresh and lesson retries | `src/core/{day.c,day.h,preferences.c}`, `src/platform/loop.c`, `src/ui/wishes.c`, `tests/{preferences,day,jelly_food}_test.c` | HEX-359–360 |
 | Story construction, dynamic striped sign, earned jelly skips and save extension | `src/core/{day.h,day.c,day_save.c}`, `src/{story,editor}.c`, `src/platform/loop.c`, `src/render/{town,lighting}.c`, `src/ui/{construction,level,tasks,neighborhood,fishing,menus}.c`, `tests/{day,story,day_save,dialogue,plankton}_test.c` | HEX-258, HEX-362–363, HEX-365 |
 | Permanent station efficiency and Shift-click batches | `src/core/day.c`, `src/{game.h,story.c,editor.c}`, `src/ui/{production,recipes}.c`, `src/platform/input.c`, `tests/{juice,pantry}_test.c` | HEX-364, HEX-385 |
@@ -1907,7 +1908,7 @@ runtime exports separate from this source library.
 | Bun, XP, onion, salad, ketchup and grilled patty | `shared/frames/debrisdeco/{Bun,IconXP_1,onion,Salad,KetchupPacket,Patty}.png` | HEX-62, HEX-63, HEX-65, HEX-67, HEX-68, HEX-71 |
 | Crop stages | `shared/frames/debrisdeco/{Lettuce,Tomato,Onion}_{Seeded,HalfGrown,FullGrown}.png` | HEX-15, HEX-20, HEX-65 |
 | Town menu | `shared/interface/splash_bg.png` (top 2048×1152), `shared/frames/SaveGameUI/title.png` | HEX-70 |
-| Wish bubble, timer, bag and jelly | `shared/frames/SpongebobUI/{wish_cloud,TimerIcon,InventoryIcon_Big,IconJellyfishJelly}.png` | HEX-69, HEX-66 |
+| Wish bubble, timer and jelly | `shared/frames/SpongebobUI/{wish_cloud,TimerIcon,IconJellyfishJelly}.png` | HEX-69, HEX-66 · See HEX-357 for the Pantry case. |
 | First residents | `characters/{spongebob,mr-krabs,dave}/obb/portraits/` → `Portrait_SpongeBob.png`, `Portrait_MrKrabs.png`, `Portrait_Dave.png` respectively | HEX-11, HEX-35, HEX-54 |
 
 ## Handoff rules

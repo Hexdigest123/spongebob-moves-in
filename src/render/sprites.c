@@ -37,7 +37,7 @@ enum {
 /* Paths are relative to assets/moves-in/ and confirmed in catalog/files.tsv. */
 static const char *const ui_paths[UI_COUNT] = {
     [UI_OPTIONS] = "shared/frames/SpongebobUI/OptionsIcon_Big.png",
-    [UI_BUILD] = "shared/frames/SpongebobUI/StoreIcon_Big.png",
+    [UI_BUILD] = "desktop/hud-build.png",
     [UI_PATH] = "shared/frames/SpongebobUI/EditToggle_Path.png",
     [UI_HOME] = "shared/frames/SpongebobUI/GoHomeMenuButton.png",
     [UI_BOAT] = "shared/frames/debrisdeco/Boat1.png",
@@ -47,7 +47,7 @@ static const char *const ui_paths[UI_COUNT] = {
     [UI_TICK] = "shared/frames/SpongebobUI/AcceptCircleBtn.png",
     [UI_CANCEL] = "shared/frames/SpongebobUI/CancelCircleBtn.png",
     [UI_ROUND] = "shared/frames/SpongebobUI/MenuButton_blank.png",
-    [UI_MOVE] = "shared/frames/SpongebobUI/EditToggle_Building.png",
+    [UI_MOVE] = "desktop/hud-move.png",
     [UI_REMOVE] = "shared/frames/SpongebobUI/ActionStrip_Stash.png",
     [UI_BUBBLE] = "shared/frames/debrisdeco/Bubble.png",
     [UI_FLOWER] = "shared/frames/SpongebobUI/LoadingScreen_Flower.png",
@@ -68,7 +68,7 @@ static const char *const ui_paths[UI_COUNT] = {
     [UI_STADIUM] = "desktop/sand-stadium.png",
     [UI_KAREN] = "characters/karen/obb/portraits/Portrait_Karen.png",
     [UI_TIMER] = "shared/frames/SpongebobUI/TimerIcon.png",
-    [UI_INVENTORY] = "shared/frames/SpongebobUI/InventoryIcon_Big.png",
+    [UI_INVENTORY] = "desktop/hud-pantry.png",
     [UI_WISH] = "shared/frames/SpongebobUI/wish_cloud.png",
     [UI_SPLASH] = "shared/interface/splash_bg.png",
     [UI_CHOOSE] = "shared/frames/SaveGameUI/title.png",

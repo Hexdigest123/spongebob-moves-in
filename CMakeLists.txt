@@ -127,7 +127,7 @@ foreach(asset IN LISTS media)
 endforeach()
 town_asset("packaging/bikini-bottom.png" "assets/desktop/bikini-bottom.png")
 foreach(sprite daves-house meal-faces neighbor-meals moods net-store wanted-poster fields-sign twin-light sunset-light
-               grill-marquee
+               grill-marquee hud-move hud-pantry hud-build
                patrick-rock-lift patrick-rock-sand patrick-builder jelly-trap sand-castle sand-stadium karate-headguard
                sightseeing-camera fresh-bun contest-barbell flower-pot held-bouquet held-perfume
                rear-views civilian-house-rear civilian-fred civilian-yellow civilian-spotted civilian-salmon
