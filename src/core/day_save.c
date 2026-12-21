@@ -1203,7 +1203,7 @@ size_t day_encode(const FirstDay *day, uint8_t data[DAY_SAVE_BYTES])
     FirstDay snapshot = *day;
     // The branch record carries Patrick's destination. Never write a
     // non-Story lot index into the standalone Story image.
-    if (snapshot.builder == GRILL_BUILDER || snapshot.builder == -GRILL_BUILDER)
+    if (snapshot.builder < -LOT_COUNT || snapshot.builder > LOT_COUNT)
         snapshot.builder = 0;
     int *extension[BBD7_FIELDS];
     bbd7_fields(&snapshot, extension);
@@ -1545,8 +1545,9 @@ size_t day_encode(const FirstDay *day, uint8_t data[DAY_SAVE_BYTES])
 
 bool day_save(const FirstDay *day, const char *path)
 {
-    if (!day || day->grill_site || day->outer_parcels || day->outer_cleared || day->signed_layout || day->outer_campus ||
-        day->seam_lots || day->seam_plots || !path || !*path) return false;
+    if (!day || day->grill_site || day->shake_site || day->outer_parcels || day->outer_cleared ||
+        day->signed_layout || day->outer_campus || day->seam_lots || day->seam_plots || !path || !*path)
+        return false;
     char tmp[4096];
     int n = snprintf(tmp, sizeof tmp, "%s.tmp", path);
     if (n < 0 || (size_t)n >= sizeof tmp) return false;

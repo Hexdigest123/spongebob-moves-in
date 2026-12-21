@@ -389,11 +389,12 @@ static LightAddress light_address(const Game *g, Object o, int index)
 {
     // A moving preview keeps the address's dusk phase and construction state
     // even over an empty cell. The original grill retains its own Town index.
-    if (index < 0 && g->mode == STORY && g->city && (civilian_house_kind(o.kind) || o.kind == KRUSTY_KRAB)) {
+    if (index < 0 && g->mode == STORY && g->city &&
+        (civilian_house_kind(o.kind) || o.kind == KRUSTY_KRAB || o.kind == KELPSHAKE)) {
         CityId id = city_at(g->city,(Cell){o.x,o.y});
         bool preview = !id && g->tool == PLACE && o.kind == g->preview.kind &&
                        o.x == g->preview.x && o.y == g->preview.y;
-        if (o.kind == KRUSTY_KRAB) {
+        if (o.kind == KRUSTY_KRAB || o.kind == KELPSHAKE) {
             const CityBranch *b = city_location(g->city,preview ? g->branch_moving : id);
             if (b) return (LightAddress){b->id,b->construction > 0};
         } else {
@@ -724,6 +725,12 @@ static void illuminate(const Game *g, const Art *art, const LightScene *scene,
     }
     if (!brightness) return;
     Rectangle b = s.box;
+    if (k == KELPSHAKE && glass && g->mode == STORY && !s.preview &&
+        city_second(g->city,SHAKE_BAR) && !covered(g,scene,s,art,shake_badge(b,s.facing))) {
+        const CityBranch *branch = city_location(g->city,s.address.id);
+        draw_shake_number(g,art,b,s.facing,branch ? branch->number : 1,branch,
+                          Fade(WHITE,.90f*brightness),true);
+    }
     if (k == KRUSTY_KRAB && s.address.id && !ground && art->marquee.id) {
         float u = (s.facing & 1) ? 198 : 484;
         Vector2 top = {b.x+u*b.width/682,b.y+96*b.height/546};

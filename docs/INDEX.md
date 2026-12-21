@@ -1357,6 +1357,18 @@ and navigation. The UI can expose the Assigned filter once counter service is ac
 | Number and opening ribbon | `assets/desktop/grill-marquee.{aseprite,png}`, `src/render/{art.h,sprites.c,homes.h,homes.c,town.c,lighting.c,shadows.c,walk.c,landscape.c}` | The supplied `assets/moves-in/characters/mr-krabs/frames/building/{KrustyKrab,KrustyKrab_producing}.png` stay intact. Export the entire transparent 1364×1092 canvas. Each 682×546 column uses forward lettering for even or odd facing. Draw the upper row for the illuminated 2 and the lower row until the first opening acknowledgment. |
 | Address and gameplay checks | `tests/{branch_jobs,branches,branch_save,branch_render,passport}_test.c`, `CMakeLists.txt`, `packaging/controls.txt` | Check a free move across the boundary, separate boosts, shared upgrade, split jobs, Patrick's arrival, save recovery and the once-only opening. |
 
+**KelpShake 2 (HEX-591):** At ten occupied homes and fifty civilian meals,
+`src/core/{expansion,branches,branch_jobs,work,day_save,city_save}.c` and
+`src/core/{day,branches}.h` support two blenders per address, one shared harvest
+history and one builder. `src/{game.h,restaurant.c,city_menu.c,story.c}` and
+`src/ui/{activities,city,menus,pickups,production,recipes}.c` select the chain
+before placement and the permanent address after purchase. `src/render/{homes.h,town.c,lighting.c,walk.c}`
+use `assets/desktop/{kelpshake,kelpshake-rear}.png` with upright numbers and
+two local activity lights. Check Patrick, map pickups and navigation in
+`tests/{passport,branch_render}_test.c`; see `tests/{branches,branch_jobs,shake_branch_save}_test.c`
+and `CMakeLists.txt` for purchase order, job accounting and save checks.
+`docs/progression.html` and `packaging/controls.txt` describe the unlock.
+
 The first land purchase upgrades that slot to `BBC2`. Saving a Story
 footprint outside the original square upgrades it to `BBC3`. A first
 civilian house requires `BBC4`, even on the original sand. Loading a town
@@ -1366,6 +1378,8 @@ Buying Krusty Krab 2 upgrades it to `BBC7`. After the home count comes a
 64-bit branch count. After the look bytes comes a 100-byte record per shop,
 including seven job positions and the opening or builder state. The original
 Story image keeps its own builder indices. Earlier builds cannot open `BBC7`.
+Buying KelpShake 2 uses `BBC8`, with one or two records in purchase order.
+The station identifies the shop Patrick is helping. A grill alone keeps `BBC7`.
 Wave 25 cannot load `BBC6`. Keep a
 backup before switching builds: Wave 20 cannot read `BBC3`, Wave 23 cannot
 read `BBC4` and Wave 24 cannot read `BBC5` or the new Fred name index in a

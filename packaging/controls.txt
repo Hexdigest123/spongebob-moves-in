@@ -59,7 +59,16 @@ Open the kitchen to take down the Grand Opening banner. Both restaurants
 share recipes, stock and permanent upgrades. Jobs and boosts are local.
 Krusty Krab 2 has two grill slots. Shift-click affects just that location.
 Moving a restaurant keeps its orders. Older builds cannot load a town
-after it buys Krusty Krab 2 (BBC7). Other chains show their future goals.
+after it buys Krusty Krab 2 (BBC7).
+At 10 occupied homes and 50 civilian meals, City > Expansion offers
+KelpShake 2. Open the Chum Bucket, harvest kelp and open the original
+KelpShake in Build > Services first. You can skip Krusty Krab 2.
+Confirm a 3x3 site for 2,500 coins. After five minutes at 1x, two more
+blenders are ready. Each green light beside a shop number means one busy
+blender. Each shake takes two kelp and three minutes at base speed.
+Both shops share upgrades, pantry space and Dave's Best Frenemies story.
+Buying KelpShake 2 upgrades this town to BBC8. Back up before switching builds.
+Other chains show their future goals.
 Drag meals from the Wishes tray onto a resident or their wish cloud.
 Use Shift-click to fill free slots or collect every ready job at a station.
 Once Patrick and Squidward move in, Q > Requests pairs two stocked wishes.

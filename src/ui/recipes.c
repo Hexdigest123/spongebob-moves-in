@@ -24,7 +24,7 @@ static bool placed(const Game *g, int kind)
     return false;
 }
 
-// A selected grill uses local ordinals. Other stations search the original
+// A suggested branch uses local ordinals. Other stations search the original
 // kitchen, including all plots when the book is opened from the pantry.
 static int free_slot(const FirstDay *d, Station station, const CityBranch *branch)
 {
@@ -298,10 +298,11 @@ void recipes_panel(Ui *ui)
         if (tree) tree_details(ui,kind,full);
         else batch_details(ui,food,built[s],branch ? free_slot(d,s,branch) : slot[s],ready[food],full,branch);
         DrawRectangleRounded((Rectangle){608, 562, 566, 86}, .34f, 8, UI_CREAM);
-        if (branch) ui_second_grill(ui,branch->facing,branch->opening,(Rectangle){617,567,104,76});
-        else ui_image(ui, ui->art->objects[kind], (Rectangle){617, 567, 104, 76}, WHITE, true);
+        Rectangle image = {617,567,104,76};
+        if (branch && s == GRILL) ui_second_grill(ui,branch->facing,branch->opening,image);
+        else ui_facing_image(ui,kind,branch ? branch->facing : 0,image,WHITE);
         const char *name = catalog[kind].name;
-        if (s == GRILL && city_locations(g->city,GRILL,true) > 1)
+        if (city_second(g->city,s))
             name = TextFormat("%s %d",name,branch ? branch->number : 1);
         label(ui, name, 844, 605, 224, 32, UI_SEA);
     }

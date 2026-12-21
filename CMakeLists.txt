@@ -172,9 +172,9 @@ if(BUILD_TESTING)
                   land_panel landscape_city outer_clear clear_brush outer_story signed_day outer_save outer_companions
                   outer_render outer_walk civilian_house housing house_walk house_save house_land house_render civilian_art
                   civilian_save civilian_wishes civilian_meal expansion demand city_menu
-                  branches branch_jobs branch_save branch_render)
+                  branches branch_jobs branch_save shake_branch_save branch_render)
         add_executable(${test}_test tests/${test}_test.c)
-        if(test MATCHES "^(housing|house_walk|house_save|civilian_save|civilian_wishes|expansion|demand|branches|branch_jobs|branch_save)$")
+        if(test MATCHES "^(housing|house_walk|house_save|civilian_save|civilian_wishes|expansion|demand|branches|branch_jobs|branch_save|shake_branch_save)$")
             target_link_libraries(${test}_test PRIVATE town_core)
         elseif(test MATCHES "^(house_land|house_render|civilian_meal|city_menu|branch_render)$")
             target_link_libraries(${test}_test PRIVATE town_play)

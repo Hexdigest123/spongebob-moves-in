@@ -32,7 +32,7 @@ static void meter(const Ui *ui, float x, uint64_t have, uint64_t want, const cha
 
 static const char *goal_name(CityMilestone m)
 {
-    if (m.station == STATION_COUNT) return TextFormat("%" PRIu64 " of each shop",m.locations);
+    if (m.station == STATION_COUNT) return TextFormat("%" PRIu64 " of each shop (preview)",m.locations);
     return TextFormat("%s %" PRIu64,chain_name(m.station),m.locations);
 }
 
@@ -41,7 +41,7 @@ static void milestones(const Ui *ui, CityProgress p)
     if (!ui->draw) return;
     CityMilestone next = city_milestone(p,0), later = city_milestone(p,1);
     strip(ui,166,96,false);
-    label(ui,next.station == GRILL ? "Next expansion" : "Future expansion",311,192,336,23,UI_AQUA);
+    label(ui,branch_price(next.station) ? "Next expansion" : "Future expansion",311,192,336,23,UI_AQUA);
     label(ui,goal_name(next),311,229,345,33,UI_CREAM);
     meter(ui,661,p.homes,next.goal.homes,"Homes");
     meter(ui,990,p.meals,next.goal.meals,"Meals");
@@ -63,36 +63,46 @@ static void growth_row(Ui *ui, Station s, CityProgress p, float y)
     int open = city_locations(g->city,s,false), built = city_locations(g->city,s,true);
     uint64_t allowed = city_allowance(p,s);
     CityProgress target = chain_goal(s,allowed+1);
-    bool offer = s == GRILL && open == 1 && built == 1 && allowed >= 2;
-    bool busy = !city_work_slots(g->city,&g->day);
-    bool afford = g->day.kitchen.coins >= SECOND_GRILL_PRICE;
+    int price = branch_price(s);
+    bool offer = price && open == 1 && built == 1 && allowed >= 2;
+    bool busy = offer && !city_work_slots(g->city,&g->day);
+    bool afford = g->day.kitchen.coins >= price;
     strip(ui,y-32,64,false);
     if (ui->draw) {
-        if (offer) ui_second_grill(ui,0,false,(Rectangle){134,y-27,69,54});
+        if (offer && s == GRILL) ui_second_grill(ui,0,false,(Rectangle){134,y-27,69,54});
         else ui_image(ui,ui->art->objects[kind],(Rectangle){134,y-27,69,54},WHITE,true);
-        label(ui,chain_name(s),314,y,211,27,UI_CREAM);
+        label(ui,offer ? TextFormat("%s 2",chain_name(s)) : chain_name(s),314,y,211,27,UI_CREAM);
         if (built > open) {
             label(ui,TextFormat("%d open",open),505,y-12,158,22,UI_KELP);
             label(ui,TextFormat("%d building",built-open),505,y+12,158,21,UI_HONEY);
         } else label(ui,open ? TextFormat("%d open",open) : "Original needed",505,y,158,23,
                      open ? UI_KELP : UI_HONEY);
-        bool future = s != GRILL || allowed > 2;
+        bool future = !price || allowed > 2;
         label(ui,TextFormat("%" PRIu64 " allowed",allowed),662,y-(future ? 12 : 0),142,24,
               allowed > 1 && !future ? UI_HONEY : UI_CREAM);
-        if (future) label(ui,"Preview",662,y+13,142,20,UI_AQUA);
+        if (future) label(ui,price ? "3+ preview" : "Preview",662,y+13,142,20,UI_AQUA);
         if (offer) {
-            label(ui,TextFormat("%d coins  /  2 slots",SECOND_GRILL_PRICE),858,y-13,222,22,UI_HONEY);
-            label(ui,TextFormat("3x5   /   %s",ui_countdown(ui_job_eta(g,SECOND_GRILL_BUILD))),858,y+12,222,21,UI_CREAM);
+            Footprint f = footprints[kind];
+            label(ui,TextFormat("%d coins  /  2 %s",price,s == SHAKE_BAR ? "blenders" : "slots"),
+                  858,y-13,222,22,UI_HONEY);
+            label(ui,TextFormat("%dx%d   /   %s",f.w,f.h,ui_countdown(ui_job_eta(g,branch_duration(s)))),
+                  858,y+12,222,21,UI_CREAM);
+        } else if (s == SHAKE_BAR && !open && allowed >= 2) {
+            label(ui,"Open KelpShake 1 first",858,y-13,222,21,UI_HONEY);
+            label(ui,built ? "Finish construction" : "Build > Services",858,y+12,222,21,UI_CREAM);
         } else {
-            label(ui,TextFormat("Next: %" PRIu64 " homes",target.homes),858,y-13,222,21,UI_AQUA);
+            label(ui,TextFormat("%s: %" PRIu64 " homes",price && allowed == 2 ? "Preview" : "Next",target.homes),
+                  858,y-13,222,21,UI_AQUA);
             label(ui,TextFormat("%" PRIu64 " meals",target.meals),858,y+12,222,21,UI_CREAM);
         }
     }
     if (offer)
         ui_bar_button(ui,UI_GREEN,(Rectangle){981,y-27,165,54},
                       busy ? "2 jobs busy" : afford ? "Build 2nd" : "Need coins",
-                      (Action){ACT_BRANCH_BUILD,2},afford && !busy);
-    else ui_bar_button(ui,UI_BLUE,(Rectangle){981,y-27,165,54},built > 1 ? "Locations" : built ? "Locate" : "See Build",
+                      (Action){ACT_BRANCH_BUILD,s},afford && !busy);
+    else ui_bar_button(ui,UI_BLUE,(Rectangle){981,y-27,165,54},
+                       built > 1 ? "Locations" : built ? (open ? "Locate" : "Find site") :
+                       s == SHAKE_BAR ? "Services" : "See Build",
                        built > 1 ? (Action){ACT_CITY_TAB,CITY_SHOPS} : (Action){ACT_CITY_SHOP,s},true);
 }
 
@@ -106,8 +116,9 @@ static void shop_row(Ui *ui, int item, float y)
     bool open = b ? !b->construction && !b->opening : chain_open(d,s);
     strip(ui,y-43,86,false);
     if (ui->draw) {
-        if (b) ui_second_grill(ui,b->facing,b->opening,(Rectangle){132,y-36,92,72});
-        else ui_image(ui,ui->art->objects[kind],(Rectangle){132,y-36,92,72},WHITE,true);
+        Rectangle image = {132,y-36,92,72};
+        if (b && s == GRILL) ui_second_grill(ui,b->facing,b->opening,image);
+        else ui_facing_image(ui,kind,b ? b->facing : 0,image,WHITE);
         label(ui,TextFormat("%s %d",chain_name(s),b ? b->number : 1),351,y-15,243,27,UI_HONEY);
         if (b || index >= 0) {
             Object o = b ? (Object){kind,b->at.x,b->at.y} : g->town.objects[index];
@@ -127,15 +138,21 @@ static void shop_row(Ui *ui, int item, float y)
                 label(ui,j.ticks ? ui_countdown(ui_job_eta(g,eta)) : full ? "Full" : "Ready",
                       x,y+24,50,19,j.ticks ? UI_CREAM : full ? UI_CORAL : UI_KELP);
             }
-            label(ui,TextFormat("%d %s",slots,slots == 1 ? "slot" : "slots"),906,y-15,128,24,UI_CREAM);
+            label(ui,TextFormat("%d %s",slots,s == SHAKE_BAR ? "blenders" : slots == 1 ? "slot" : "slots"),
+                  906,y-15,128,24,UI_CREAM);
             label(ui,boost ? TextFormat("2x  %s",ui_countdown(boost)) : "No boost",
                   906,y+15,133,22,boost ? UI_KELP : UI_AQUA);
-        } else label(ui,b && b->opening ? "Grand Opening! Click the restaurant to start." :
-                     b ? TextFormat("Building   /   %s left",ui_countdown(ui_job_eta(g,b->construction))) :
-                     index >= 0 ? "Under construction" : "Open the first shop to use this allowance.",
-                     721,y,461,24,UI_CREAM);
+        } else {
+            int left = b ? b->construction : 0;
+            if (b && d->builder == branch_builder(s)) left = (left+1)/2;
+            label(ui,b && b->opening ? "Grand Opening! Click the restaurant to start." :
+                  b ? TextFormat("Building   /   %s left",ui_countdown(ui_job_eta(g,left))) :
+                  index >= 0 ? "Under construction" : s == SHAKE_BAR ? "Open KelpShake 1 in Build > Services." :
+                  "Open the first shop to use this allowance.",721,y,461,24,UI_CREAM);
+        }
     }
-    ui_bar_button(ui,UI_BLUE,(Rectangle){981,y-28,165,56},index >= 0 ? "Locate" : "See Build",
+    ui_bar_button(ui,UI_BLUE,(Rectangle){981,y-28,165,56},
+                  b || index >= 0 ? "Locate" : s == SHAKE_BAR ? "Services" : "See Build",
                   b ? (Action){ACT_BRANCH_FIND,item-STATION_COUNT} : (Action){ACT_CITY_SHOP,s},true);
 }
 
@@ -186,7 +203,8 @@ static void supplier_button(Ui *ui, int food, Rectangle box)
     if (b)
         ui_bar_button(ui,UI_BLUE,box,TextFormat("Find %s %d",catalog[kind].name,b->number),
                       (Action){ACT_BRANCH_FIND,(int)(b-city_branch(city,0))},true);
-    else ui_bar_button(ui,UI_BLUE,box,TextFormat("Find %s",catalog[kind].name),(Action){ACT_FIND,kind},true);
+    else ui_bar_button(ui,UI_BLUE,box,TextFormat("Find %s%s",catalog[kind].name,
+                       city_second(city,recipes[food].station) ? " 1" : ""),(Action){ACT_FIND,kind},true);
 }
 
 static void dish_header(Ui *ui, int food, const DishDemand *d)

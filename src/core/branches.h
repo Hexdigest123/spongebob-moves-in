@@ -3,7 +3,11 @@
 
 #include "core/expansion.h"
 
-enum { BRANCH_JOB_COUNT = 7, SECOND_GRILL_PRICE = 5000, SECOND_GRILL_BUILD = 120*SIM_HZ };
+enum {
+    BRANCH_JOB_COUNT = 7,
+    SECOND_GRILL_PRICE = 5000, SECOND_GRILL_BUILD = 120*SIM_HZ,
+    SECOND_SHAKE_PRICE = 2500, SECOND_SHAKE_BUILD = 300*SIM_HZ
+};
 typedef struct {
     CityId id;
     Station station;
@@ -14,9 +18,14 @@ typedef struct {
     Job jobs[BRANCH_JOB_COUNT];
 } CityBranch;
 
+// Second locations only. Unsupported stations return zero. Duration is in production ticks.
+int branch_price(Station station);
+int branch_duration(Station station);
+int branch_builder(Station station);
 size_t city_branch_count(const City *city);
 const CityBranch *city_branch(const City *city, size_t index);
 const CityBranch *city_location(const City *city, CityId id);
+const CityBranch *city_second(const City *city, Station station);
 int city_locations(const City *city, Station station, bool include_sites);
 // Prefer a waiting pickup, then a free slot. Ties stay at the original.
 const CityBranch *city_suggest_branch(const City *city, int food);
@@ -43,6 +52,8 @@ bool branch_collect(City *city, CityId id, int slot);
 bool branch_discard(City *city, CityId id, int slot, int food);
 bool branch_boost(City *city, CityId id, int minutes);
 bool branch_jobs_valid(const FirstDay *day, const CityBranch *branch);
+// Includes ingredients committed at other addresses, also during restore.
+bool city_branch_jobs_valid(const City *city, const CityBranch *branch);
 bool branch_jobs_step(CityBranch *branch, int active_ticks, bool fast);
 
 #endif

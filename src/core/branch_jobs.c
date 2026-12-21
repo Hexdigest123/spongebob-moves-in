@@ -47,11 +47,24 @@ bool city_original_discard(City *city, FirstDay *day, int slot, int food)
            day_discard_with_slots(day,slot,food,city_slots(city,day,job_station(slot)));
 }
 
-bool branch_jobs_valid(const FirstDay *day, const CityBranch *b)
+static int kelp_reserved(const Job *jobs, int count)
 {
-    if (!day || !b || b->station != GRILL || b->slots != 2 || !chain_open(day,b->station) ||
+    int total = 0;
+    for (int i = 0; i < count; ++i) {
+        int food = jobs[i].food;
+        if (food == KELP_FRIES || food == KELP_SHAKE) total += recipes[food].needs[FOOD_KELP];
+    }
+    return total;
+}
+
+static bool jobs_valid(const FirstDay *day, const CityBranch *b, const City *city)
+{
+    if (!day || !b) return false;
+    int duration = branch_duration(b->station);
+    if (!duration || b->slots != 2 || !chain_open(day,b->station) ||
         (unsigned)day->upgrades[b->station] > UPGRADE_LIMIT ||
-        (unsigned)b->construction > SECOND_GRILL_BUILD || (unsigned)b->boost > BOOST_MAX_TICKS ||
+        b->construction < 0 || b->construction > duration ||
+        (unsigned)b->boost > BOOST_MAX_TICKS || (b->opening && b->station != GRILL) ||
         (b->construction && (b->opening || b->boost))) return false;
     // Every saved position, including unused capacity, has a canonical idle state.
     for (int i = 0; i < BRANCH_JOB_COUNT; ++i) {
@@ -65,7 +78,30 @@ bool branch_jobs_valid(const FirstDay *day, const CityBranch *b)
             !day_recipe(day,job.food) || job.ticks < 0 ||
             job.ticks > day_recipe_ticks(day,job.food)) return false;
     }
-    return true;
+    // Match Story's kelp accounting, including ready batches. During restore
+    // the candidate has yet to join the city's list; live jobs count once.
+    const Kitchen *k = &day->kitchen;
+    if (day->kelp_harvests < 0 || day->shakes_made < 0 || day->shakes_served < 0 ||
+        k->stock[KELP_SHAKE] > day->shakes_made-day->shakes_served) return false;
+    int64_t used = k->stock[FOOD_KELP] +
+                   (int64_t)day->shakes_made * recipes[KELP_SHAKE].needs[FOOD_KELP] +
+                   (int64_t)k->stock[KELP_FRIES] * recipes[KELP_FRIES].needs[FOOD_KELP] +
+                   kelp_reserved(k->jobs,JOB_COUNT) + kelp_reserved(b->jobs,BRANCH_JOB_COUNT);
+    for (size_t i = 0; i < city_branch_count(city); ++i) {
+        const CityBranch *other = &city->branches[i];
+        if (other->id != b->id) used += kelp_reserved(other->jobs,BRANCH_JOB_COUNT);
+    }
+    return used <= (int64_t)day->kelp_harvests * recipes[FOOD_KELP].yield;
+}
+
+bool branch_jobs_valid(const FirstDay *day, const CityBranch *b)
+{
+    return jobs_valid(day,b,NULL);
+}
+
+bool city_branch_jobs_valid(const City *city, const CityBranch *b)
+{
+    return city && jobs_valid(city->story,b,city);
 }
 
 bool city_upgrade(City *city, FirstDay *day, Station station)
@@ -74,7 +110,7 @@ bool city_upgrade(City *city, FirstDay *day, Station station)
     size_t count = city_branch_count(city);
     for (size_t i = 0; i < count; ++i) {
         const CityBranch *b = &city->branches[i];
-        if (b->station == station && !branch_jobs_valid(day,b)) return false;
+        if (b->station == station && !city_branch_jobs_valid(city,b)) return false;
     }
     // This charges the wallet once and adjusts the original jobs.
     if (!day_upgrade(day,station)) return false;
@@ -91,7 +127,7 @@ static CityBranch *open_branch(const City *city, CityId id)
 {
     if (!city || !city->attached || !id) return NULL;
     const CityBranch *b = city_location(city,id);
-    if (!b || b->construction || b->opening || !branch_jobs_valid(city->story,b)) return NULL;
+    if (!b || b->construction || b->opening || !city_branch_jobs_valid(city,b)) return NULL;
     return &city->branches[b-city->branches];
 }
 
@@ -130,10 +166,12 @@ bool branch_collect(City *city, CityId id, int slot)
 {
     Job *job = ready_job(city,id,slot);
     if (!job || !city_batch_fits(city,city->story,job->food)) return false;
-    // Ordinary recipe XP and level rewards only. The original kitchen owns
-    // first-cook bonuses, lessons and other Story progress.
+    // Both blenders draw from one harvest history. Count the drink without
+    // replaying first-cook bonuses, lessons or other Story events.
+    if (job->food == KELP_SHAKE && city->story->shakes_made == INT_MAX) return false;
     const Recipe *r = &recipes[job->food];
     if (!day_credit(city->story,(Payout){.xp=r->xp})) return false;
+    if (job->food == KELP_SHAKE) ++city->story->shakes_made;
     city->story->kitchen.stock[job->food] += r->yield;
     *job = (Job){-1,0};
     return true;

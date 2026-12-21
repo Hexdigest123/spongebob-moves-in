@@ -137,6 +137,7 @@ typedef struct {
     City *city; // Borrowed from the platform session. Game snapshots never free this.
     CityId branch_selected, branch_moving;
     bool branch_preview;
+    Station branch_station;
     CityId house_moving, house_hover, house_selected, house_follow, house_press;
     bool fish_hover, rent_press;
     float house_highlight;
@@ -548,7 +549,7 @@ static inline bool resident_foreground(const Game *g, int who)
 static inline PlaceResult preview_result(const Game *g)
 {
     if (g->mode == STORY && g->branch_preview)
-        return city_branch_check(g->city,&g->town,GRILL,(Cell){g->preview.x,g->preview.y},
+        return city_branch_check(g->city,&g->town,g->branch_station,(Cell){g->preview.x,g->preview.y},
                                  g->preview_flipped,g->branch_moving);
     if (g->mode == STORY && civilian_house_kind(g->preview.kind))
         return city_house_check(g->city,&g->town,(Cell){g->preview.x,g->preview.y},

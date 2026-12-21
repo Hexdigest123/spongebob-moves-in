@@ -24,14 +24,16 @@ static CityId pick(Vector2 point)
     return id;
 }
 
-static void turns(void)
+static void turns(Station station)
 {
+    shop.station = station;
+    int kind = chain_kind(station);
     Color front[] = {WHITE,BLANK}, rear[] = {BLANK,WHITE};
-    art.masks[KRUSTY_KRAB] = (Image){front,2,1,1,PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
-    art.rear_masks[KRUSTY_KRAB] = (Image){rear,2,1,1,PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
+    art.masks[kind] = (Image){front,2,1,1,PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
+    art.rear_masks[kind] = (Image){rear,2,1,1,PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
     for (int facing = 0; facing < 4; ++facing) {
         shop.facing = facing;
-        Footprint fp = oriented(footprints[KRUSTY_KRAB],facing);
+        Footprint fp = oriented(footprints[kind],facing);
         float x = shop.at.x+(fp.w-1)*.5f, y = shop.at.y+(fp.h-1)*.5f;
         game.camera.center = project(x,y);
         for (int zoom = ZOOM_MIN; zoom <= ZOOM_MAX; ++zoom) {
@@ -43,7 +45,7 @@ static void turns(void)
             CHECK(s.depth == 2*(x+y) && home_sprite_timer(s) == &shop.construction);
             Rectangle box = s.box;
             CHECK(fabsf(box.x+box.width*.5f-VIEW_W*.5f) < .001f);
-            CHECK(fabsf(box.y+box.height*catalog[KRUSTY_KRAB].anchor-VIEW_H*.5f) < .001f);
+            CHECK(fabsf(box.y+box.height*catalog[kind].anchor-VIEW_H*.5f) < .001f);
             Vector2 left = {box.x+box.width*.2f,box.y+box.height*.1f};
             Vector2 right = {box.x+box.width*.8f,left.y};
             bool solid_left = facing == 0 || facing == 3;
@@ -55,9 +57,9 @@ static void turns(void)
         }
         Shadows field;
         plan_shadows(&field,&game,&art);
-        CHECK(field.count == 1 && field.casts[0].kind == KRUSTY_KRAB && field.casts[0].facing == facing);
+        CHECK(field.count == 1 && field.casts[0].kind == kind && field.casts[0].facing == facing);
     }
-    art.masks[KRUSTY_KRAB] = art.rear_masks[KRUSTY_KRAB] = (Image){0};
+    art.masks[kind] = art.rear_masks[kind] = (Image){0};
 }
 
 static void overlays(void)
@@ -134,7 +136,9 @@ int main(void)
     game.moving = game.drag_food = -1;
     game.walkers[KRABS].position = (Vector2){100,100};
     art.objects[KRUSTY_KRAB] = (Texture2D){.id=1,.width=682,.height=546};
-    turns();
+    art.objects[KELPSHAKE] = (Texture2D){.id=2,.width=600,.height=800};
+    turns(SHAKE_BAR);
+    turns(GRILL);
     overlays();
     overlap();
     return 0;

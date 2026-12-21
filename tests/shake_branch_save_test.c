@@ -1,0 +1,301 @@
+/* HEX-591: BBC8 keeps the two chains in purchase order, even across a home. */
+#include "core/city_internal.h"
+#include "core/day_codec.h"
+#include "core/level.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define CHECK(expr) do { if (!(expr)) { \
+    fprintf(stderr,"%s:%d: %s\n",__FILE__,__LINE__,#expr); exit(EXIT_FAILURE); \
+} } while (0)
+
+enum { HEADER = 44, HOME = 84, WISH = 44, BRANCH = 100, LIMIT = DAY_SAVE_BYTES+2048 };
+static const char path[] = "shake-branch-save-test.town1";
+static FirstDay day;
+static Town town;
+static City *city;
+static uint8_t saved[LIMIT];
+static size_t size, count_at, shops;
+
+static void setup(void)
+{
+    day_init(&day);
+    day.sectors = 0xffff;
+    day.kitchen.xp = passport_xp(PASSPORT_LAST);
+    day.kitchen.coins = 200000;
+    day.jelly = 100;
+    CHECK(day_town(&day,&town) && day_build(&day,&town,(Object){PINEAPPLE,11,22}));
+    day.harvests = 63;
+    day.kitchen.stock[BURGER] = 1;
+    CHECK(day_build(&day,&town,(Object){DAVE_HOME,20,21}) && day_deliver(&day,DAVE,0,NULL));
+    CHECK(day_build(&day,&town,(Object){BAKERY,20,9}) && day_clear(&day,(Cell){26,9},0));
+    const Object sites[] = {
+        {JAIL,9,9}, {MOAI,10,1}, {ROCK_HOME,15,1}, {NET_STORE,12,5}, {GOO_SIGN,16,4},
+        {CINEMA,23,17}, {JUDY_HOME,0,0}, {HARRY_HOME,2,0}, {TREEDOME,18,0},
+        {POLICE_STATION,25,0}, {ANCHOR_HOME,28,0}, {BOATING_SCHOOL,0,9},
+        {PUFF_HOME,0,16}, {MUSEUM,0,20}, {CHUM_BUCKET,0,29}, {MARKET,31,0}
+    };
+    for (size_t i = 0; i < sizeof sites/sizeof *sites; ++i) CHECK(day_build(&day,&town,sites[i]));
+    day.larry_met = 1;
+    day.kelp_harvests = 4;
+    day.kitchen.stock[FOOD_KELP] = 8;
+    CHECK(day_build(&day,&town,(Object){GYM,0,25}) && day_build(&day,&town,(Object){KELPSHAKE,5,0}));
+    CHECK(day_welcome_gene(&day) && day_welcome_neptune(&day) && passport_claim(&day,PASSPORT_LAST,NULL));
+    CHECK(day_save_slot(&day,path,true) && city_slot_load(&city,path,15) && city_attach(city,&day));
+    for (int i = 0; i < 10; ++i) {
+        CHECK(city_house_buy(city,&town,(Cell){3+3*i,33},0));
+        if (i%2) city_houses_away(city,HOUSE_BUILD,false);
+    }
+    city_wishes_init(city);
+    CivilianWish *wish = &city->homes[0].wish;
+    wish->served = 50;
+    wish->offer = 51;
+    wish->previous = wish->food;
+    CHECK(city_occupied_homes(city) == 10 && city_served(city) == 50);
+}
+
+static void teardown(void)
+{
+    city_free(city);
+    city = NULL;
+    CHECK(!remove(path));
+}
+
+static size_t read_file(uint8_t data[LIMIT])
+{
+    FILE *f = fopen(path,"rb");
+    CHECK(f);
+    size_t n = fread(data,1,LIMIT,f);
+    CHECK(feof(f) && !ferror(f) && !fclose(f));
+    return n;
+}
+
+static void write_file(const uint8_t *data)
+{
+    FILE *f = fopen(path,"wb");
+    CHECK(f && fwrite(data,1,size,f) == size && !fclose(f));
+}
+
+static void unchanged(const uint8_t *data)
+{
+    uint8_t disk[LIMIT];
+    CHECK(read_file(disk) == size && !memcmp(data,disk,size));
+}
+
+static void roundtrip(const char *magic)
+{
+    size_t n = city_branch_count(city), homes = city_home_count(city);
+    uint8_t image[DAY_SAVE_BYTES];
+    size_t bytes = day_encode(&day,image);
+    CHECK(bytes && city_slot_save(city,path));
+    size = read_file(saved);
+    count_at = HEADER+bytes+16+8;
+    shops = count_at+8+4+homes*(HOME+WISH+1);
+    CHECK(size == shops+n*BRANCH+4 && !memcmp(saved,magic,4));
+    CHECK(!memcmp(saved+HEADER,image,bytes) && saved[count_at] == n);
+    FirstDay summary;
+    CHECK(day_decode(&summary,image,bytes) && !summary.builder && !summary.grill_site && !summary.shake_site);
+    CHECK(city_slot_summary(&summary,path) && summary.builder == day.builder &&
+          summary.grill_site == day.grill_site && summary.shake_site == day.shake_site);
+    CHECK(city_slot_load(&city,path,0) && city_attach(city,&day) && day_town(&day,&town));
+    CHECK(city_branch_count(city) == n && city_home_count(city) == homes && city_served(city) == 50);
+    for (size_t i = 0; i < n; ++i) {
+        const CityBranch *b = city_branch(city,i);
+        CHECK(city_at(city,b->at) == b->id && city_second(city,b->station) == b);
+        CHECK(saved[shops+i*BRANCH+8] == b->station && b->number == 2 && b->slots == 2);
+    }
+    CHECK(city_slot_save(city,path));
+    unchanged(saved);
+}
+
+static void put32(uint8_t *p, uint32_t value)
+{
+    for (int i = 0; i < 4; ++i) p[i] = (uint8_t)(value >> (8*i));
+}
+
+// Recompute the checksum so a bad address, state or version reaches validation.
+static void reject(uint8_t *bad)
+{
+    uint32_t hash = 2166136261u;
+    for (size_t i = 0; i < size-4; ++i) hash = (hash ^ bad[i])*16777619u;
+    put32(bad+size-4,hash);
+    write_file(bad);
+    City *before = city;
+    FirstDay summary = {.name="keep"};
+    CHECK(!city_slot_summary(&summary,path) && !strcmp(summary.name,"keep"));
+    CHECK(!city_slot_load(&city,path,1) && city == before && city_story(city) == &day);
+    CHECK(!city_slot_save(city,path));
+    unchanged(bad);
+    write_file(saved);
+}
+
+static void fault(size_t offset, uint32_t value)
+{
+    uint8_t bad[LIMIT];
+    memcpy(bad,saved,size);
+    if (offset == 3) bad[3] = (uint8_t)value;
+    else put32(bad+offset,value);
+    reject(bad);
+}
+
+static void reject_story(const FirstDay *other)
+{
+    uint8_t bad[LIMIT];
+    memcpy(bad,saved,size);
+    CHECK(day_encode(other,bad+HEADER) == count_at-HEADER-24);
+    reject(bad);
+}
+
+static void shake_gates(void)
+{
+    size_t wishes = shops-10*(WISH+1), last = wishes-HOME;
+    fault(wishes+36,49);
+    // Return the newest household to its paid site, leaving nine occupants.
+    uint8_t bad[LIMIT];
+    memcpy(bad,saved,size);
+    put32(bad+last+28,1);
+    put32(bad+last+52,HOUSE_SITE);
+    memcpy(bad+last+56,bad+last+16,8);
+    memcpy(bad+last+64,bad+last+16,8);
+    memset(bad+wishes+9*WISH,0,WISH);
+    reject(bad);
+
+    FirstDay other = day;
+    other.builder = 0;
+    other.construction[KELPSHAKE_LOT] = 1;
+    reject_story(&other); // The original must already be open.
+    other.construction[KELPSHAKE_LOT] = 0;
+    other.construction[MARKET_LOT] = 1;
+    other.builder = MARKET_LOT+1;
+    reject_story(&other); // Patrick is already working in Story.
+}
+
+static void shake_only(void)
+{
+    setup();
+    CityId id = city_branch_buy(city,&town,SHAKE_BAR,2,(Cell){9,28},1);
+    CHECK(id);
+    roundtrip("BBC8");
+    City *stale = NULL;
+    FirstDay old;
+    CHECK(city_slot_load(&stale,path,0) && city_attach(stale,&old));
+    city_houses_away(city,300*SIM_HZ,false);
+    CHECK(branch_start(city,id,1,KELP_SHAKE) && branch_boost(city,id,5));
+    roundtrip("BBC8");
+    CHECK(city_branch_count(city) == 1 && !city_second(city,GRILL));
+    CHECK(city_location(city,id)->jobs[1].food == KELP_SHAKE && city_location(city,id)->boost);
+    CHECK(!city_slot_save(stale,path)); // Same address, still under construction.
+    unchanged(saved);
+    city_free(stale);
+    teardown();
+}
+
+static void production(CityId shake, CityId grill)
+{
+    CHECK(!city_location(city,shake)->opening && !city_branch_welcome(city,shake));
+    CHECK(city_branch_welcome(city,grill) && branch_start(city,grill,0,PATTY));
+    for (int i = 0; i < 2; ++i) {
+        CHECK(day_start(&day,job_slot(SHAKE_BAR,i),KELP_SHAKE));
+        CHECK(branch_start(city,shake,i,KELP_SHAKE));
+    }
+    CHECK(!day.kitchen.stock[FOOD_KELP] && branch_boost(city,shake,5));
+    city_houses_away(city,7,false);
+    day_step(&day,7);
+    roundtrip("BBC8");
+    const CityBranch *b = city_location(city,shake);
+    CHECK(b && b->boost == 300*SIM_HZ-7 && !day.boost[SHAKE_BAR]);
+    CHECK(city_location(city,grill)->jobs[0].food == PATTY && !city_location(city,grill)->boost);
+    int ticks = day_recipe_ticks(&day,KELP_SHAKE);
+    for (int i = 0; i < 2; ++i) {
+        Job job = day.kitchen.jobs[job_slot(SHAKE_BAR,i)];
+        CHECK(job.food == KELP_SHAKE && job.ticks == ticks-7);
+        CHECK(b->jobs[i].food == KELP_SHAKE && b->jobs[i].ticks == ticks-14);
+    }
+    FirstDay other = day;
+    --other.kelp_harvests; // Enough for Story alone, too little for all four drinks.
+    reject_story(&other);
+    size_t record = shops+(b == city_branch(city,0) ? 0 : BRANCH);
+    fault(record+32,BOOST_MAX_TICKS+1);
+    fault(record+36,3);
+    fault(record+40,1); // No opening banner for KelpShake.
+    fault(record+40,2); // No builder at a finished site.
+    fault(record+44,PATTY);
+    fault(record+56,ticks+1);
+    fault(record+60,KELP_SHAKE);
+    CHECK(city_branches_step(city,ticks,false));
+    CHECK(branch_collect(city,shake,0));
+    roundtrip("BBC8");
+    CHECK(day.shakes_made == 1 && day.kitchen.stock[KELP_SHAKE] == 1);
+    CHECK(!branch_collect(city,shake,0) && branch_collect(city,shake,1));
+}
+
+static void purchase(Station first)
+{
+    setup();
+    Station second = first == GRILL ? SHAKE_BAR : GRILL;
+    CityId a = city_branch_buy(city,&town,first,2,(Cell){9,28},1);
+    CHECK(a && city_send_builder(city,a));
+    const char *magic = first == GRILL ? "BBC7" : "BBC8";
+    roundtrip(magic);
+    CHECK(!city_second(city,second) && day.builder == -branch_builder(first));
+    CHECK(city_location(city,a)->construction == branch_duration(first));
+    fault(3,first == GRILL ? '8' : '7'); // A single shop has exactly one canonical version.
+    if (first == SHAKE_BAR) {
+        fault(count_at,0);
+        fault(count_at,3);
+        fault(count_at+4,1);
+        fault(shops+28,300*SIM_HZ+1);
+        shake_gates();
+    }
+
+    CHECK(city_house_buy(city,&town,(Cell){33,33},0) == a+1);
+    city_houses_away(city,HOUSE_BUILD,false);
+    city_wishes_init(city);
+    roundtrip(magic);
+    City *stale = NULL;
+    FirstDay old;
+    CHECK(city_slot_load(&stale,path,0) && city_attach(stale,&old));
+    CityId b = city_branch_buy(city,&town,second,2,(Cell){18,28},3);
+    CHECK(b == a+3 && !city_send_builder(city,b));
+    day.builder = branch_builder(first);
+    city_houses_away(city,5,false);
+    roundtrip("BBC8");
+    CHECK(!city_slot_save(stale,path) && !day_save_slot(&old,path,false));
+    city_free(stale);
+    unchanged(saved);
+    CHECK(city_home(city,10)->fish == b-1 && city->next_id == b+1);
+    CHECK(day.grill_site && day.shake_site && day.builder == branch_builder(first));
+    CHECK(city_location(city,a)->construction == branch_duration(first)-HOUSE_BUILD-10);
+    CHECK(city_location(city,b)->construction == branch_duration(second)-5);
+    CHECK(saved[shops+40] == 3 && !saved[shops+BRANCH+40]);
+    size_t shake = first == SHAKE_BAR ? shops : shops+BRANCH;
+    size_t grill = first == GRILL ? shops : shops+BRANCH;
+    fault(3,'7');
+    fault(shops,(uint32_t)b);
+    fault(shops,(uint32_t)city_home(city,10)->fish);
+    fault(shops+BRANCH+16,9); // Overlapping shops.
+    fault(shops+BRANCH+40,2); // Patrick cannot appear in both records.
+    fault(grill+8,SHAKE_BAR);
+    fault(shake+8,OVEN);
+    fault(shake+12,3);
+
+    day.builder = 0;
+    CHECK(city_send_builder(city,b));
+    roundtrip("BBC8");
+    CHECK(!saved[shops+40] && saved[shops+BRANCH+40] == 2 && day.builder == -branch_builder(second));
+    city_houses_away(city,300*SIM_HZ,false);
+    roundtrip("BBC8");
+    CHECK(!day.builder && !day.grill_site && !day.shake_site);
+    production(first == SHAKE_BAR ? a : b,first == GRILL ? a : b);
+    teardown();
+}
+
+int main(void)
+{
+    shake_only();
+    purchase(GRILL);
+    purchase(SHAKE_BAR);
+    return 0;
+}

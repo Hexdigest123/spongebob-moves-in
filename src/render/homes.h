@@ -8,6 +8,13 @@
 // Buildings return the permanent home or branch ID. Pedestrians select their home.
 CityId pick_house(const Game *g, const Art *art, Vector2 point, bool *fish);
 Vector2 civilian_position(const CityHome *home);
+static inline Vector2 shake_badge(Rectangle box, int facing)
+{
+    float x = facing & 2 ? .54f : .485f;
+    return (Vector2){box.x+box.width*(facing & 1 ? 1-x : x),box.y+box.height*.408f};
+}
+void draw_shake_number(const Game *g, const Art *art, Rectangle box, int facing,
+                       int number, const CityBranch *branch, Color tint, bool lights_only);
 
 // A frame borrows one of home or branch per sprite. Only homes have walkers,
 // with independent bounds and depth keys; either can be far off camera.

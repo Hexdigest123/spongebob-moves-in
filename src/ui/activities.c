@@ -319,15 +319,19 @@ static void timer(Ui *ui, Layout *layout, Rectangle anchor, Action act, int tick
 
 typedef struct { const char *label; Action act; } Choice;
 
-static Texture2D choice_icon(const Art *art, Action act)
+static Texture2D choice_icon(const Ui *ui, Action act)
 {
+    const Art *art = ui->art;
     if (act.type == ACT_MUSEUM) return art->objects[MUSEUM];
     if (act.type == ACT_COOKOFF) return art->food[BURGER];
     if (act.type == ACT_ALLOWANCE) return art->people[act.value == KRABS ? PEARL : KRABS];
     if (act.type == ACT_BEACH_PANEL) return art->objects[GOO_SIGN];
     if (act.type == ACT_SCHOOL_PANEL) return art->objects[lot_kinds[school_lot(act.value)]];
     if (act.type == ACT_FIND) return art->objects[act.value];
-    if (act.type == ACT_BRANCH_FIND) return art->objects[KRUSTY_KRAB];
+    if (act.type == ACT_BRANCH_FIND) {
+        const CityBranch *b = city_branch(ui->game->city,(size_t)act.value);
+        return b ? art->objects[chain_kind(b->station)] : (Texture2D){0};
+    }
     if (act.type == ACT_FISH_PANEL) return art->ui[UI_NET];
     if (act.type == ACT_FIELDS) return art->objects[FIELDS_SIGN];
     if (act.type == ACT_MOVIE_PANEL) return art->objects[CINEMA];
@@ -366,8 +370,15 @@ static int choices_for(const Game *g, Choice choices[MAX_CHOICES])
     }
     if (who == PATRICK && g->day.builder) {
         int site = g->day.builder > 0 ? g->day.builder : -g->day.builder;
-        choices[count++] = site == GRILL_BUILDER ? (Choice){"Find work site",{ACT_BRANCH_FIND,0}} :
-                                                   (Choice){"Find work site",{ACT_FIND,lot_kinds[site-1]}};
+        if (site <= LOT_COUNT)
+            choices[count++] = (Choice){"Find work site",{ACT_FIND,lot_kinds[site-1]}};
+        else {
+            for (size_t i = 0; i < city_branch_count(g->city); ++i) {
+                if (branch_builder(city_branch(g->city,i)->station) != site) continue;
+                choices[count++] = (Choice){"Find work site",{ACT_BRANCH_FIND,(int)i}};
+                break;
+            }
+        }
     } else if (who != NEPTUNE && who != PEARL && day_work_unlocked(&g->day,who))
         choices[count++] = (Choice){work_name(who),{ACT_WORK_PANEL,who}};
     if ((who == PEARL || who == KRABS) && day_present(&g->day,PEARL) && !g->day.pearl_line)
@@ -588,7 +599,7 @@ static void popup(Ui *ui)
         Vector2 image = {row.x+26,p.y};
         if (c.act.type == ACT_OUTING_PANEL) outing_portraits(ui,image,icon,WHITE);
         else if (c.act.type == ACT_LEASH_PANEL) leash_portrait(ui,c.act.value,image,icon,WHITE);
-        else ui_image(ui,choice_icon(ui->art,c.act),around(image,icon,icon),WHITE,true);
+        else ui_image(ui,choice_icon(ui,c.act),around(image,icon,icon),WHITE,true);
         Font f = ui->art->title;
         Vector2 line = {p.x+12,p.y+offset};
         bool timed = !blocked && cooldown_line(ui,c.act,line,status_size);

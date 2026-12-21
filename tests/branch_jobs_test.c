@@ -224,6 +224,105 @@ static void validation(void)
     CHECK(day.jelly == 10 && day.kitchen.coins == 100);
 }
 
+static void blenders(void)
+{
+    setup();
+    CityBranch shops[2] = {grill,grill};
+    city.branches = shops;
+    city.branch_count = city.branch_capacity = 2;
+    CityBranch *bar = &shops[1];
+    bar->id = id+1;
+    bar->station = SHAKE_BAR;
+    CHECK(!branch_jobs_valid(&day,bar));
+    day.lots[NET_LOT] = (Cell){12,11};
+    day.lots[KELPSHAKE_LOT] = (Cell){16,11};
+    day.learned[0] = recipes[CROUTONS].did;
+    day.jelly = 60;
+    Kitchen *k = &day.kitchen;
+    k->xp = 3000;
+    k->stock[POTATO] = 10;
+    for (int i = 0; i < 7; ++i) {
+        CHECK(day_start(&day,0,FOOD_KELP));
+        CHECK(day_production_step(&day,600*SIM_HZ,false) && city_original_collect(&city,&day,0));
+    }
+    CHECK(day.kelp_harvests == 7 && k->stock[FOOD_KELP] == 14);
+    bar->construction = SECOND_SHAKE_BUILD+1;
+    CHECK(!branch_jobs_valid(&day,bar));
+    --bar->construction;
+    CHECK(branch_jobs_valid(&day,bar) && !branch_boost(&city,bar->id,5));
+    CHECK(city_stock_limit(&city,&day,KELP_SHAKE) == 10);
+    bar->construction = 0;
+    bar->opening = true;
+    CHECK(!branch_jobs_valid(&day,bar));
+    bar->opening = false;
+    CHECK(city_slots(&city,&day,SHAKE_BAR) == 4 && city_stock_limit(&city,&day,KELP_SHAKE) == 20);
+    CHECK(!branch_start(&city,bar->id,2,KELP_SHAKE) && !branch_start(&city,bar->id,0,KELP_FRIES));
+    CHECK(!branch_start(&city,id,0,KELP_SHAKE));
+
+    // Both grills and all four blenders draw down the same seven harvests.
+    int a = job_slot(SHAKE_BAR,0), b = job_slot(SHAKE_BAR,1), fries = job_slot(GRILL,0);
+    CHECK(day_start(&day,fries,KELP_FRIES) && branch_start(&city,id,0,KELP_FRIES));
+    CHECK(day_start(&day,a,KELP_SHAKE) && day_start(&day,b,KELP_SHAKE));
+    CHECK(city_suggest_branch(&city,KELP_SHAKE) == bar);
+    CHECK(branch_start(&city,bar->id,0,KELP_SHAKE) && branch_start(&city,bar->id,1,KELP_SHAKE));
+    CHECK(!k->stock[FOOD_KELP] && !k->stock[POTATO] && !city_suggest_branch(&city,KELP_SHAKE));
+    CHECK(city_branch_jobs_valid(&city,bar) && city_branch_jobs_valid(&city,shops));
+    ++k->stock[FOOD_KELP];
+    CHECK(branch_jobs_valid(&day,bar) && branch_jobs_valid(&day,shops));
+    CHECK(!city_branch_jobs_valid(&city,bar) && !city_branch_jobs_valid(&city,shops));
+    CHECK(!city_upgrade(&city,&day,SHAKE_BAR) && day.jelly == 60);
+    --k->stock[FOOD_KELP];
+
+    CHECK(!day_production_step(&day,20*SIM_HZ,false) && !city_branches_step(&city,20*SIM_HZ,false));
+    CHECK(city_upgrade(&city,&day,SHAKE_BAR) && day.upgrades[SHAKE_BAR] == 1 && day.jelly == 10);
+    CHECK(!day.upgrades[GRILL] && branch_boost(&city,bar->id,5) && !day.jelly);
+    CHECK(!day.boost[SHAKE_BAR] && !shops[0].boost && bar->boost == 300*SIM_HZ);
+    for (int i = 0; i < 2; ++i) {
+        CHECK(k->jobs[job_slot(SHAKE_BAR,i)].ticks == 144*SIM_HZ);
+        CHECK(bar->jobs[i].ticks == 144*SIM_HZ);
+    }
+    CHECK(!day_production_step(&day,72*SIM_HZ,false) && city_branches_step(&city,72*SIM_HZ,false));
+    CHECK(bar->boost == 228*SIM_HZ && city_suggest_branch(&city,KELP_SHAKE) == bar);
+    CHECK(k->jobs[a].ticks == 72*SIM_HZ && k->jobs[b].ticks == 72*SIM_HZ);
+    CHECK(shops[0].jobs[0].ticks == (3600-92)*SIM_HZ && k->jobs[fries].ticks == shops[0].jobs[0].ticks);
+    int xp = k->xp;
+    day.shakes_made = INT_MAX;
+    CHECK(!branch_collect(&city,bar->id,0) && !k->stock[KELP_SHAKE] && k->xp == xp);
+    day.shakes_made = 0;
+    k->xp = INT_MAX;
+    CHECK(!branch_collect(&city,bar->id,0) && !day.shakes_made && bar->jobs[0].food == KELP_SHAKE);
+    k->xp = xp;
+    CHECK(branch_collect(&city,bar->id,0) && branch_collect(&city,bar->id,1));
+    CHECK(!branch_collect(&city,bar->id,1) && day.shakes_made == 2 && !day.shakes_served);
+    CHECK(!day.kelp_reward && !day.kelp_furry && !day.quests && !day.harvests);
+    CHECK(day_production_step(&day,72*SIM_HZ,false) && !city_branches_step(&city,72*SIM_HZ,false));
+    CHECK(city_original_collect(&city,&day,a) && city_original_collect(&city,&day,b));
+    CHECK(day.shakes_made == 4 && k->stock[KELP_SHAKE] == 4 && k->xp == xp+48);
+    CHECK(!city_suggest_branch(&city,KELP_SHAKE) && city_branch_jobs_valid(&city,bar));
+    CHECK(day_production_step(&day,3600*SIM_HZ,false) && city_branches_step(&city,3600*SIM_HZ,false));
+    CHECK(branch_collect(&city,id,0) && city_original_collect(&city,&day,fries));
+    CHECK(k->stock[KELP_FRIES] == 2 && !bar->boost && city_branch_jobs_valid(&city,bar));
+
+    // Just one more drink: an original order invalidates the branch's preview.
+    CHECK(day_start(&day,0,FOOD_KELP) && day_production_step(&day,600*SIM_HZ,false));
+    CHECK(city_original_collect(&city,&day,0) && branch_can_start(&city,bar->id,0,KELP_SHAKE));
+    CHECK(day_start(&day,a,KELP_SHAKE) && !branch_start(&city,bar->id,0,KELP_SHAKE));
+    CHECK(!k->stock[FOOD_KELP] && bar->jobs[0].food == -1 && k->jobs[a].ticks == 162*SIM_HZ);
+
+    // Both locations get the expanded pantry. Only the drink actually
+    // collected can advance the blend count; a discarded one earns no XP.
+    day.kelp_harvests = 24;
+    k->stock[KELP_SHAKE] = day.shakes_made = 19;
+    k->stock[FOOD_KELP] = 2;
+    CHECK(branch_start(&city,bar->id,0,KELP_SHAKE));
+    CHECK(day_production_step(&day,162*SIM_HZ,false) && city_branches_step(&city,162*SIM_HZ,false));
+    CHECK(!day_batch_fits(&day,KELP_SHAKE) && city_batch_fits(&city,&day,KELP_SHAKE));
+    CHECK(!branch_discard(&city,bar->id,0,KELP_SHAKE) && city_original_collect(&city,&day,a));
+    xp = k->xp;
+    CHECK(!branch_collect(&city,bar->id,0) && branch_discard(&city,bar->id,0,KELP_SHAKE));
+    CHECK(k->stock[KELP_SHAKE] == 20 && day.shakes_made == 20 && k->xp == xp);
+}
+
 int main(void)
 {
     shared_pantry();
@@ -232,5 +331,6 @@ int main(void)
     upgrades();
     boosts();
     validation();
+    blenders();
     return 0;
 }

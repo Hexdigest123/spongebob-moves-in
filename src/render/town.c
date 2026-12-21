@@ -371,6 +371,41 @@ void draw_marquee(const Art *art, Rectangle box, int facing, bool opening, Color
     }
 }
 
+// A numbered porthole sits above the bottle label. Light one brass stud
+// per busy blender; both lights read only this address's queue.
+void draw_shake_number(const Game *g, const Art *art, Rectangle box, int facing,
+                       int number, const CityBranch *branch, Color tint, bool lights_only)
+{
+    if (!art->title.texture.id) return;
+    Vector2 center = shake_badge(box,facing);
+    float r = box.width*.131f;
+    const Color ink = ColorTint((Color){41,48,13,255},tint);
+    const Color gold = ColorTint((Color){255,231,96,255},tint);
+    if (!lights_only) {
+        DrawCircleV((Vector2){center.x,center.y+.09f*r},r*1.03f,ink);
+        DrawCircleV(center,r,ink);
+        DrawCircleV(center,r*.92f,gold);
+        DrawCircleV(center,r*.79f,ColorTint((Color){121,26,23,255},tint));
+        DrawCircleV(center,r*.70f,ColorTint((Color){185,42,30,255},tint));
+    }
+    for (int i = 0; i < SHAKE_COUNT; ++i) {
+        Job j = branch ? branch->jobs[i] :
+                number == 1 ? g->day.kitchen.jobs[job_slot(SHAKE_BAR,i)] : (Job){-1,0};
+        bool busy = j.food == KELP_SHAKE && j.ticks;
+        Vector2 light = {center.x+(2*i-1)*r*.92f,center.y};
+        if (lights_only && !busy) continue;
+        if (!lights_only) DrawCircleV(light,r*.239f,ink);
+        DrawCircleV(light,r*.159f,busy ? ColorTint((Color){153,255,90,255},tint) :
+                                       ColorTint((Color){160,136,59,255},tint));
+        DrawCircleV((Vector2){light.x-r*.044f,light.y-r*.055f},.057f*r,busy ? tint : gold);
+    }
+    const char *digit = number == 1 ? "1" : "2";
+    float scale = 1.55f*r;
+    Vector2 m = MeasureTextEx(art->title,digit,scale,0);
+    DrawTextEx(art->title,digit,(Vector2){center.x-m.x*.5f,center.y-m.y*.51f},
+               scale,0,ColorTint((Color){255,252,205,255},tint));
+}
+
 static void outline_layers(Texture2D tex, Rectangle dst, Color color, float scale, bool mirror)
 {
     Rectangle src = {0,0,mirror ? -tex.width : tex.width,tex.height};
@@ -555,12 +590,15 @@ static void draw_placement(const Game *game, const Art *art)
     const Placement p = place_object(game,art,g,game->preview_flipped);
     draw_shadow(p.ground, p.dst.width, catalog[g.kind].shadow, 0.6f);
     Color ghost = ok ? (Color){ 235, 255, 240, 218 } : (Color){ 255, 170, 170, 170 };
-    bool second = game->mode == STORY && g.kind == KRUSTY_KRAB && (game->branch_preview || game->branch_moving);
+    bool second = game->mode == STORY && game->branch_preview;
     const CityBranch *branch = second ? city_location(game->city,game->branch_moving) : NULL;
     bool cooking = second ? branch_cooking(branch) : grill_cooking(game,g.kind);
     draw_object(game,art,tex,g.kind,game->preview_flipped,p.dst,ColorTint(ghost,bubble_tint(game->sky_ticks)),cooking);
     if (ok) preview_light(game,art,p.dst);
-    if (second) draw_marquee(art,p.dst,game->preview_flipped,branch && branch->opening,ghost);
+    if (second && g.kind == KRUSTY_KRAB)
+        draw_marquee(art,p.dst,game->preview_flipped,branch && branch->opening,ghost);
+    if (g.kind == KELPSHAKE && (second || city_second(game->city,SHAKE_BAR)))
+        draw_shake_number(game,art,p.dst,game->preview_flipped,second ? 2 : 1,branch,ghost,false);
     if (catalog_rotatable(g.kind)) {
         // Mark the entrance edge even when the door faces away from the camera.
         int side = (game->preview_flipped + 1) % 4;
@@ -1153,12 +1191,14 @@ static void draw_home_sprite(const Game *g, const Art *art, HomeSprite s, bool m
     }
     const int *timer = home_sprite_timer(s);
     if (*timer)
-        paint_site(art,p,o.kind,facing,*timer,s.branch ? SECOND_GRILL_BUILD : HOUSE_BUILD,
-                   hovered,s.branch && g->day.builder == GRILL_BUILDER,
+        paint_site(art,p,o.kind,facing,*timer,s.branch ? branch_duration(s.branch->station) : HOUSE_BUILD,
+                   hovered,s.branch && g->day.builder == branch_builder(s.branch->station),
                    city_work_queued(g->city,&g->day,timer),z);
     else draw_object(g,art,tex,o.kind,facing,p.dst,WHITE,branch_cooking(s.branch));
     if (s.branch && s.branch->station == GRILL && !*timer)
         draw_marquee(art,p.dst,facing,s.branch->opening,WHITE);
+    if (!mask && s.branch && s.branch->station == SHAKE_BAR && !*timer)
+        draw_shake_number(g,art,p.dst,facing,s.branch->number,s.branch,WHITE,false);
 }
 
 void draw_home_blockers(const Game *g, const Art *art, HomeView view, Rectangle area, int index)
@@ -1371,6 +1411,8 @@ void draw_town(const Game *game, const Art *art)
         if (o.kind == GOO_SIGN) sign_walk(game,art,p.ground,true);
         bool cooking = grill_cooking(game,o.kind);
         draw_object(game,art,tex,o.kind,flipped,box,tint,cooking);
+        if (o.kind == KELPSHAKE && city_second(game->city,SHAKE_BAR))
+            draw_shake_number(game,art,box,flipped,1,NULL,tint,false);
         if (index != game->moving && o.kind == ROCKET) rocket_smoke(game,flipped,box);
         if (o.kind == GOO_SIGN) sign_walk(game,art,p.ground,false);
         if (lesson && flipped < 2) draw_school_trip(game,art);

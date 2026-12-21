@@ -1142,7 +1142,8 @@ static void stage_builder(Game *g)
 {
     Walker *w = &g->walkers[PATRICK];
     int lot = abs(g->day.builder)-1;
-    const CityBranch *branch = lot == GRILL_BUILDER-1 ? city_branch(g->city,0) : NULL;
+    const CityBranch *branch = lot == GRILL_BUILDER-1 ? city_second(g->city,GRILL) :
+                               lot == SHAKE_BUILDER-1 ? city_second(g->city,SHAKE_BAR) : NULL;
     if (!branch && (unsigned)lot >= LOT_COUNT) {
         g->day.builder = 0;
         release_builder(w);
@@ -1151,7 +1152,7 @@ static void stage_builder(Game *g)
     Cell origin = branch ? branch->at : g->day.lots[lot];
     int facing = branch ? branch->facing : day_lot_facing(&g->day,lot);
     bool rear = facing & 2;
-    int kind = branch ? KRUSTY_KRAB : lot_kinds[lot];
+    int kind = branch ? chain_kind(branch->station) : lot_kinds[lot];
     Footprint f = branch ? oriented(footprints[kind],facing) :
                            town_footprint(&g->town,footprints,day_lot_index(&g->day,lot));
     int best = INT_MAX;

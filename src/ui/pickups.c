@@ -206,8 +206,9 @@ static void place_markers(Layout *layout, const Ui *ui)
         if (b->construction || b->id == g->branch_moving) continue;
         Footprint f = oriented(footprints[chain_kind(b->station)],b->facing);
         Vector2 roof = cell_screen(g->camera,b->at.x+(f.w-1)*.5f,b->at.y+(f.h-1)*.5f);
-        if (!visible_column(view,roof,roof.y-138*z)) continue;
-        roof.y -= 138*z;
+        float height = b->station == SHAKE_BAR ? 199 : 138;
+        if (!visible_column(view,roof,roof.y-height*z)) continue;
+        roof.y -= height*z;
         for (int j = 0; j < b->slots; ++j) {
             Job job = b->jobs[j];
             if (job.food < 0 || job.ticks) continue;
