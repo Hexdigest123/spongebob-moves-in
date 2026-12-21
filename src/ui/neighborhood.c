@@ -28,12 +28,15 @@ static bool decor_page(int page)
 static void planner(Ui *ui)
 {
     bool decor = ui->game->panel == BUILD_PANEL && decor_page(ui->game->build_page);
+    bool city = ui->game->panel == BUILD_PANEL && ui->game->city &&
+                day_housing_status(&ui->game->day) == HOUSING_READY;
     ui_panel(ui, (Rectangle){90,66,1100,decor ? 628 : 602});
-    ui_plank(ui, (Rectangle){433,30,414,76});
+    ui_plank(ui, city ? (Rectangle){476,30,371,76} : (Rectangle){433,30,414,76});
     int busy = TOWN_WORK_LIMIT-city_work_slots(ui->game->city,&ui->game->day);
-    ui_text(ui, ui->art->title, "Town planning", (Vector2){640,53}, 33, UI_CREAM);
+    float center = city ? 662 : 640;
+    ui_text(ui, ui->art->title, "Town planning", (Vector2){center,53}, 33, UI_CREAM);
     ui_text(ui, ui->art->title, TextFormat("Build & clear: %d / %d busy",busy,TOWN_WORK_LIMIT),
-            (Vector2){640,84}, 20, busy == TOWN_WORK_LIMIT ? UI_HONEY : UI_CREAM);
+            (Vector2){center,84}, 20, busy == TOWN_WORK_LIMIT ? UI_HONEY : UI_CREAM);
     ui_icon_button(ui,UI_CANCEL,GLYPH_NONE,(Vector2){1175,85},82,NULL,(Action){ACT_CLOSE,0},true);
     static const struct { const char *label; Panel panel; int page; ActionType open; } tabs[] = {
         {"Build", BUILD_PANEL, 0, ACT_BUILD}, {"Move", LIST_PANEL, 0, ACT_LIST},
@@ -68,7 +71,9 @@ static void planner(Ui *ui)
                 ui_fit(ui->art->title,coins,33,housing ? 105 : 134),UI_CREAM);
     }
     if (housing)
-        ui_bar_button(ui,UI_BLUE,(Rectangle){271,47,155,57},"Houses",(Action){ACT_HOUSES,0},true);
+        ui_bar_button(ui,UI_BLUE,(Rectangle){271,47,city ? 112 : 155,57},"Houses",(Action){ACT_HOUSES,0},true);
+    if (city)
+        ui_bar_button(ui,UI_GREEN,(Rectangle){384,47,90,57},"City",(Action){ACT_CITY,0},true);
 }
 
 static const char *card_hint(const FirstDay *d, int lot, bool unlocked)

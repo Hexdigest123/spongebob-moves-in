@@ -329,6 +329,10 @@ void editor_update(Game *game, const Art *art, float dt)
     }
 
     bool inside = in_view(game->pointer);
+    if (inside && game->panel == CITY_PANEL && !game->pressed && active_button() < 0) {
+        float wheel = GetMouseWheelMove();
+        if (wheel) editor_action(game,(Action){ACT_CITY_PAGE,wheel > 0 ? -1 : 1});
+    }
     if (game->mode == STORY && (game->panel == NO_PANEL || lagoon_tray(game)) && game->tool == BROWSE &&
         !game->pressed && active_button() < 0 && CheckCollisionPointRec(game->pointer,tray_box())) {
         float wheel = GetMouseWheelMove();

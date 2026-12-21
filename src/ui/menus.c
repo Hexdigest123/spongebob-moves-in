@@ -813,6 +813,7 @@ Action menus(const Game *game, const Art *art, bool draw)
             break;
         case LIST_PANEL: neighborhood_panel(&ui); break;
         case HOUSE_PANEL: case HOUSES_PANEL: housing_panel(&ui); break;
+        case CITY_PANEL: city_panel(&ui); break;
         case LAND_PANEL: land_panel(&ui); break;
         case CLEAR_PANEL: clearing_panel(&ui); break;
         case BRUSH_PANEL: brush_panel(&ui); break;

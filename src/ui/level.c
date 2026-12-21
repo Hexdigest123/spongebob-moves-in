@@ -313,14 +313,17 @@ void level_panel(Ui *ui)
                       day_housing_status(d) == HOUSING_READY ? "Civilian homes" : "Full house",
                       (Action){ACT_HOUSES,0},true);
     bool show_store = !day_built(d,NET_LOT) && day_unlocked(d,NET_LOT);
-    float x = show_store ? 135 : 265;
+    bool city = ui->game->city && day_housing_status(d) == HOUSING_READY;
+    float x = show_store || city ? 135 : 265;
     ui_bar_button(ui,UI_BLUE,(Rectangle){x,572,230,62},"Journal",(Action){ACT_GUIDE,0},true);
     ui_bar_button(ui,UI_GREEN,(Rectangle){x+260,572,230,62},"Build",(Action){ACT_BUILD,0},true);
     int stamps = passport_count(d,STAMP_READY);
     ui_bar_button(ui,stamps ? UI_GREEN : UI_BLUE,(Rectangle){x+520,572,230,62},
                   stamps ? TextFormat("Town Passport (%d)",stamps) : "Town Passport",
                   (Action){ACT_PASSPORT,0},true);
-    if (show_store)
+    if (city)
+        ui_bar_button(ui,UI_GREEN,(Rectangle){x+780,572,230,62},"City",(Action){ACT_CITY,0},true);
+    else if (show_store)
         ui_bar_button(ui,UI_GREEN,(Rectangle){x+780,572,230,62},TextFormat("Net Store: %d coins",NET_PRICE),
                       (Action){ACT_LOT,NET_LOT},d->kitchen.coins >= NET_PRICE);
 }

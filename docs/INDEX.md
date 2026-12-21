@@ -1342,6 +1342,16 @@ slots are not offered as empty.
 
 ### Infinity City · Story land and engineering checks
 
+**City after Full house (HEX-586, HEX-592):** `src/core/expansion.{c,h}`
+derives each chain's allowance from the permanent occupied homes and cumulative
+civilian meal counts. Both survive moves and reloads; no duplicate save counter
+is needed. `src/core/demand.{c,h}` shares a single scan between the dish totals
+and named diners. `src/city_menu.{c,h}`, `src/ui/{city,level,neighborhood,menus}.c`,
+`src/ui/widgets.h`, `src/{game.h,story.c,editor.c,platform/input.c}` route
+Build and Town progress to the City pages. `tests/{city_menu,expansion,demand}_test.c`,
+`CMakeLists.txt`, `packaging/controls.txt` cover thresholds, stock, scrolling
+and navigation. The UI can expose the Assigned filter once counter service is active.
+
 The first land purchase upgrades that slot to `BBC2`. Saving a Story
 footprint outside the original square upgrades it to `BBC3`. A first
 civilian house requires `BBC4`, even on the original sand. Loading a town

@@ -2,6 +2,7 @@
 #include "dialogue.h"
 #include "core/level.h"
 #include "core/daily.h"
+#include "city_menu.h"
 #include "core/quests.h"
 #include "core/selling.h"
 #include "platform/intro.h"
@@ -258,7 +259,8 @@ static void house_tools(Game *g, Action action)
 {
     if (g->mode != STORY || g->tool != BROWSE || g->drag_food >= 0 || !g->city) return;
     if (action.type == ACT_HOUSES) {
-        if (g->panel != LEVEL_PANEL && g->panel != BUILD_PANEL && g->panel != PASSPORT_PANEL) return;
+        if (g->panel != LEVEL_PANEL && g->panel != BUILD_PANEL && g->panel != PASSPORT_PANEL &&
+            g->panel != CITY_PANEL) return;
         if (day_housing_status(&g->day) == HOUSING_READY) house_list(g,g->panel);
         else {
             g->passport_level = PASSPORT_LAST;
@@ -2094,6 +2096,10 @@ void story_action(Game *g, Action action)
             story_layout_changed(g,-1);
             editor_message(g,"Light removed. Coins returned.");
         }
+        break;
+    case ACT_CITY: case ACT_CITY_TAB: case ACT_CITY_PAGE: case ACT_CITY_FILTER: case ACT_CITY_DISH:
+    case ACT_CITY_DINER: case ACT_CITY_HOME: case ACT_CITY_SHOP:
+        city_menu_action(g,action);
         break;
     case ACT_HOUSES: case ACT_HOUSE_SELECT: case ACT_HOUSE_BUILD: case ACT_HOUSE_PAGE:
     case ACT_HOUSE_RENT: case ACT_HOUSE_MOVE: case ACT_HOUSE_VIEW: case ACT_HOUSE_FOLLOW:

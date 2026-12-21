@@ -217,6 +217,12 @@ static void back(Game *game)
     if (game->panel == BRUSH_PANEL) {
         game->panel = NO_PANEL;
         brush_begin(game);
+    } else if (game->panel == CITY_PANEL) {
+        if (game->overview.dish >= 0) {
+            game->overview.dish = -1;
+            game->overview.page = game->overview.dish_page;
+        } else game->panel = game->overview.parent;
+        game->message_time = 0;
     } else if (game->panel == HOUSE_PANEL || game->panel == HOUSES_PANEL) {
         game->panel = game->panel == HOUSE_PANEL && game->house_from_list ? HOUSES_PANEL :
                       game->panel == HOUSE_PANEL ? NO_PANEL : game->house_return;

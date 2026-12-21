@@ -129,6 +129,7 @@ int pickup_targets(Ui *ui, Rectangle bounds[PICKUP_CAPACITY]);
 void pickup_effects(Ui *ui);
 void neighborhood_panel(Ui *ui);
 void housing_panel(Ui *ui);
+void city_panel(Ui *ui);
 void land_panel(Ui *ui);
 void clearing_panel(Ui *ui);
 void cake_preview(Ui *ui);
