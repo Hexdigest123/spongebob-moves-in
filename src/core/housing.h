@@ -23,6 +23,7 @@ typedef struct {
     uint32_t random;
     int food, fallback, excluded, previous;
     int age, wait, served, eating;
+    int shakes, shake_window, fur_ticks; // Lifetime shakes, then two clocks in active ticks.
 } CivilianWish;
 typedef struct {
     CityId id, fish;

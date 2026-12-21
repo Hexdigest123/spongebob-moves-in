@@ -181,3 +181,17 @@ void draw_civilian(const Art *art, Rectangle box, int look, bool left,
     if (left) src.width = -src.width;
     if (texture.id) DrawTexturePro(texture,src,box,(Vector2){0},0,tint);
 }
+
+void draw_civilian_portrait(const Art *art, const CityHome *home, SimClock clock,
+                            Vector2 center, float width, float height)
+{
+    // Reserve room for the longest tufts in both the small diner row and
+    // the circular home portraits. Keep the standing pose centered.
+    float w = civilian_width(home->look);
+    float pad = home->wish.fur_ticks > 0 ? 7.5f : 0;
+    float scale = fminf(width/(w+2*pad),height/(78+2*pad));
+    Rectangle box = {center.x-w*scale*.5f,center.y-39*scale,w*scale,78*scale};
+    int period = 3*SIM_HZ;
+    float phase = ((clock.ticks+home->appearance)%period)/(float)period;
+    draw_home_fish(art,box,home,false,FISH_WAIT,phase,WHITE);
+}

@@ -810,6 +810,10 @@ static void second_shake(void)
     day_advance(d,81*SIM_HZ,false);
     CHECK(!b->jobs[1].ticks && d->kitchen.jobs[first].ticks == 81*SIM_HZ);
     CHECK(city_suggest_branch(city,KELP_SHAKE) == b);
+    editor_action(&game,(Action){ACT_GUIDE,0});
+    editor_action(&game,(Action){ACT_QUEST_PAGE,KELP_PAGE});
+    press(995,475,ACT_BRANCH_FIND);
+    CHECK(game.house_selected == b->id && game.panel == NO_PANEL && game.house_highlight);
     editor_action(&game,(Action){ACT_BRANCH_PICKUP,1});
     CHECK(d->shakes_made == 1 && b->jobs[1].food == -1 && b->jobs[0].food == KELP_SHAKE);
     editor_action(&game,(Action){ACT_BUILD,0});
@@ -838,6 +842,11 @@ static void city_garden(void)
     for (int i = 3; i < 18; ++i) {
         int coins = d->kitchen.coins;
         editor_action(&game,(Action){ACT_BUILD,0});
+        if (i == 12) {
+            press(425,75,ACT_CITY);
+            press(260,80,ACT_BUILD);
+            CHECK(game.panel == BUILD_PANEL && !game.build_page);
+        }
         press(1015,589,ACT_LOT);
         CHECK(game.tool == PLACE && game.preview.kind == GARDEN && game.plot_number == i+1);
         game.pinned = true;

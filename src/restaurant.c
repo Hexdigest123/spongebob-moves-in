@@ -133,7 +133,8 @@ void restaurant_action(Game *g, Action action)
         if (!b) return;
         int builder = branch_builder(b->station);
         bool assigned = b->construction && (g->day.builder == builder || g->day.builder == -builder);
-        if (g->panel != CITY_PANEL && g->panel != RECIPES_PANEL &&
+        bool tasting = g->panel == TASK_PANEL && g->quest_page == KELP_PAGE && b->station == SHAKE_BAR;
+        if (g->panel != CITY_PANEL && g->panel != RECIPES_PANEL && !tasting &&
             !(g->panel == NO_PANEL && assigned)) return;
         story_deselect(g);
         g->panel = NO_PANEL;

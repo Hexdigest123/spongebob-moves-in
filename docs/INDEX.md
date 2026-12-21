@@ -1402,6 +1402,20 @@ backup before switching builds: Wave 20 cannot read `BBC3`, Wave 23 cannot
 read `BBC4` and Wave 24 cannot read `BBC5` or the new Fred name index in a
 construction-only `BBC4`. Existing towns that use none of these features retain their
 Story formats. No separate land executable is required.
+**Personal Kelp Shake tastings (HEX-591):** After Dave first turns green,
+`src/core/{housing.h,civilian_wishes.c}` allows spare drinks in civilian
+wishes. `src/core/city_save.c` writes `BBCA` when a civilian requests or
+has consumed a shake. It allows a zero paid-plot count and appends three
+32-bit fields per home after the branches: lifetime drinks, tasting ticks,
+fur ticks. Validate the sum against collected drinks less named servings
+and stock. Story retains its own named counters and one gift.
+`src/render/{civilian.h,civilian.c,fur.c,homes.c}` applies the effect to
+the current animation frame using the mouth position and `assets/desktop/kelp-shake.png`.
+`src/ui/{housing,city,menus,production,tasks}.c` and `src/restaurant.c` show timers,
+eligibility and the next pickup. See `tests/{civilian_wishes,civilian_meal,shake_branch_save,passport}_test.c`,
+`docs/progression.html` and `packaging/controls.txt`. Run `civilian_meal_test --render`
+to check the straw against all 53 mouths in both directions.
+
 `BBC1` is the isolated engineering format. Story rejects it and the
 engineering writer refuses to replace Story files.
 

@@ -182,11 +182,8 @@ static void diner_row(Ui *ui, const Diner *d, float y)
     int key = h ? (int)d->address : -1-d->resident;
     strip(ui,y-29,58,false);
     if (ui->draw) {
-        if (h) {
-            float w = civilian_width(h->look)*53/78;
-            float phase = ((g->clock.ticks+h->appearance)%(3*SIM_HZ))/(float)(3*SIM_HZ);
-            draw_civilian(ui->art,(Rectangle){171-w/2,y-27,w,53},h->look,false,FISH_WAIT,phase,WHITE);
-        } else ui_image(ui,ui->art->people[d->resident],(Rectangle){145,y-25,52,50},WHITE,true);
+        if (h) draw_civilian_portrait(ui->art,h,g->clock,(Vector2){171,y-.5f},58,53);
+        else ui_image(ui,ui->art->people[d->resident],(Rectangle){145,y-25,52,50},WHITE,true);
         label(ui,h ? city_first_name(h->name) : resident_names[d->resident],326,y,239,28,UI_CREAM);
         label(ui,h ? TextFormat("House %zu",d->address) : "Story",535,y,159,24,UI_AQUA);
         label(ui,d->ticks < 0 ? "No timer" : ui_countdown(d->ticks),702,y,141,25,UI_HONEY);
@@ -266,7 +263,14 @@ void city_panel(Ui *ui)
     ui_panel(ui,(Rectangle){77,51,1126,630});
     ui_plank(ui,(Rectangle){438,17,404,82});
     label(ui,"City",640,56,340,46,UI_CREAM);
-    label(ui,TextFormat("%d Story residents",day_population(&g->day)),261,83,292,26,UI_CREAM);
+    int capacity = city_plot_limit(g->city,&g->day);
+    if (tab == CITY_GROWTH && capacity > day_plot_limit(&g->day)) {
+        int plots = day_slots(&g->day,FARM);
+        if (plots < capacity)
+            ui_bar_button(ui,UI_GREEN,(Rectangle){128,61,282,41},
+                          TextFormat("Build plots   %d / %d",plots,capacity),(Action){ACT_BUILD,0},true);
+        else label(ui,TextFormat("Garden plots   %d / %d",plots,capacity),261,83,292,26,UI_CREAM);
+    } else label(ui,TextFormat("%d Story residents",day_population(&g->day)),261,83,292,26,UI_CREAM);
     label(ui,TextFormat("%d coins",g->day.kitchen.coins),995,83,261,27,UI_HONEY);
     ui_icon_button(ui,UI_CANCEL,GLYPH_NONE,(Vector2){1182,67},82,NULL,(Action){ACT_CLOSE,0},true);
     static const char *const tabs[] = {"Expansion","Live wishes","Locations"};

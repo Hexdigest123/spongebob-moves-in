@@ -23,6 +23,8 @@
  * for KelpShake 2, with or without Krusty Krab 2.
  * BBC9 allows zero branches. After both counts come the number of paid
  * City plots and the six plot origins and jobs beyond the Story image.
+ * BBCA permits zero paid plots and adds three 32-bit values per household
+ * after all branches: shakes served, tasting window and green fur timer.
  * Without outer land the flags are zero and the Story uses original bounds.
  * Each parcel is x, y and 81 edit bytes. Records start with ID and type;
  * homes start with home and fish IDs. Payloads follow city.h and housing.h.
@@ -308,12 +310,14 @@ static bool write_garden(Stream *s, const FirstDay *day)
 static bool read_garden(Stream *s, DayLayout *layout)
 {
     uint8_t bytes[4+16*CITY_PLOTS];
-    if (!read_bytes(s,bytes,sizeof bytes) || !get32(bytes) || get32(bytes) > CITY_PLOTS) return false;
+    if (!read_bytes(s,bytes,sizeof bytes) || get32(bytes) > CITY_PLOTS) return false;
     layout->city_plots = get_int(bytes);
     for (int i = 0; i < CITY_PLOTS; ++i) {
         const uint8_t *p = bytes+4+16*i;
         layout->tail_plots[i] = (Cell){get_int(p),get_int(p+4)};
         layout->tail_jobs[i] = (Job){get_int(p+8),get_int(p+12)};
+        if (!layout->city_plots && (get_int(p) != -1 || get_int(p+4) != -1 ||
+                                    get_int(p+8) != -1 || get_int(p+12))) return false;
     }
     return true;
 }
@@ -322,17 +326,24 @@ static bool read_garden(Stream *s, DayLayout *layout)
 static uint8_t home_version(const City *city)
 {
     uint8_t version = '4';
+    const FirstDay *day = city->story;
+    // The Story image counts named tastings. Each home accounts for its
+    // own drinks. Any remainder can have been sold or discarded.
+    int64_t spare = (int64_t)day->shakes_made-day->shakes_served-day->kitchen.stock[KELP_SHAKE];
+    bool drinks = false;
     for (size_t i = 0; i < city->home_count; ++i) {
         const CityHome *home = &city->homes[i];
-        if (!city_wish_valid(city->story,home)) return 0;
+        if (!city_wish_valid(day,home) || home->wish.shakes > spare) return 0;
+        spare -= home->wish.shakes;
+        drinks |= home->wish.shakes || home->wish.food == KELP_SHAKE;
         if (home->look != city_fish_look(home->appearance)) version = '6';
         else if (home->wish.offer && version == '4') version = '5';
     }
     bool grill = city_second(city,GRILL) != NULL;
     bool shake = city_second(city,SHAKE_BAR) != NULL;
     if (city->branch_count != (size_t)grill + shake) return 0;
-    const FirstDay *day = city->story;
     if (day->city_plots > city_plot_limit(city,day)-day_plot_limit(day)) return 0;
+    if (drinks) return 'A';
     return day->city_plots ? '9' : shake ? '8' : grill ? '7' : version;
 }
 
@@ -450,6 +461,16 @@ static bool write_city(FILE *file, const City *city, const uint8_t *story, size_
     }
     for (size_t i = 0; i < city->branch_count; ++i)
         if (!write_branch(&s,&city->branches[i],city->story->builder)) return false;
+    if (version == 'A') {
+        for (size_t i = 0; i < city->home_count; ++i) {
+            const CivilianWish *w = &city->homes[i].wish;
+            uint8_t data[12];
+            put32(data,(uint32_t)w->shakes);
+            put32(data+4,(uint32_t)w->shake_window);
+            put32(data+8,(uint32_t)w->fur_ticks);
+            if (!write_bytes(&s,data,sizeof data)) return false;
+        }
+    }
     uint8_t sum[4];
     put32(sum, s.hash);
     return fwrite(sum, 1, sizeof sum, file) == sizeof sum && !ferror(file);
@@ -504,6 +525,16 @@ static bool read_extension(Stream *s, City *city, const uint8_t *header, uint64_
         // occupancy map and shared ID cursor can validate both arrays.
         for (uint64_t i = 0; i < branches; ++i)
             if (!read_branch(s,city,&town,next)) return false;
+        if (header[3] == 'A') {
+            for (size_t i = 0; i < city->home_count; ++i) {
+                uint8_t data[12];
+                if (!read_bytes(s,data,sizeof data)) return false;
+                CivilianWish *w = &city->homes[i].wish;
+                w->shakes = get_int(data);
+                w->shake_window = get_int(data+4);
+                w->fur_ticks = get_int(data+8);
+            }
+        }
         if (homes && (!city_houses_valid(city,&town) || !city_branches_valid(city,&town) ||
                       next != city->next_id || home_version(city) != header[3])) return false;
     }
@@ -521,7 +552,8 @@ static City *read_city(FILE *file, uint64_t legacy_seed, bool live)
     FirstDay story;
     if (!read_bytes(&s, header, 4)) return NULL;
     bool bbc3 = live && !memcmp(header,"BBC3",4);
-    bool has_homes = live && !memcmp(header,"BBC",3) && header[3] >= '4' && header[3] <= '9';
+    bool has_homes = live && !memcmp(header,"BBC",3) &&
+                     ((header[3] >= '4' && header[3] <= '9') || header[3] == 'A');
     if (!bbc3 && !has_homes && memcmp(header, live ? "BBC2" : "BBC1", 4)) {
         memcpy(data, header, 4);
         size_t size = 4 + fread(data + 4, 1, sizeof data - 4, file);
@@ -656,7 +688,10 @@ static bool keeps_households(const City *city, const City *previous)
             b->construction > a->construction) return false;
         const CivilianWish *old = &a->wish, *now = &b->wish;
         if (!old->offer) continue;
-        if (!now->offer || now->served < old->served) return false;
+        if (!now->offer || now->served < old->served || now->shakes < old->shakes ||
+            now->shakes-old->shakes > now->served-old->served) return false;
+        if (now->shakes == old->shakes &&
+            (now->shake_window > old->shake_window || now->fur_ticks > old->fur_ticks)) return false;
         // Compare serials across wrap (UINT64_MAX advances to 1). During
         // one offer age can only increase and both countdowns can only fall.
         if (now->offer - old->offer > UINT64_MAX/2) return false;

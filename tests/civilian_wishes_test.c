@@ -1,4 +1,4 @@
-/* HEX-584: independent meals and shared stock in a Full house town. */
+/* HEX-584, HEX-591: independent meals and shared stock in a Full house town. */
 #include "core/city_internal.h"
 #include "core/level.h"
 #include "core/quests.h"
@@ -154,6 +154,17 @@ static void reject(City *city, CityId id, uint64_t offer, int food)
     CHECK(!memcmp(&day,&before,sizeof day) && !memcmp(city->homes,&first,sizeof first));
 }
 
+static void after_dave(int portions)
+{
+    day.wishes[DAVE] = (Wish){SALAD,0,4};
+    day.shakes_made = portions+2;
+    day.shakes_served = 2;
+    day.kelp_furry = 1;
+    day.fur_ticks[DAVE] = FUR_TICKS;
+    day.kitchen.stock[KELP_SHAKE] = portions;
+    CHECK(day_valid(&day));
+}
+
 static void validation(void)
 {
     City *city = opened(1);
@@ -180,6 +191,35 @@ static void validation(void)
     INVALID(age,1);
     INVALID(wait,first.wait+1);
     INVALID(previous,first.excluded);
+    first.wait = 0;
+    first.shakes = 1;
+    INVALID(previous,KELP_SHAKE); // Even a historical serving requires Dave's transformation.
+    after_dave(3);
+    INVALID(previous,first.fallback); // All meals counted as shakes.
+    first.previous = KELP_SHAKE;
+    first.shake_window = SHAKE_WINDOW;
+    h.wish = first;
+    CHECK(city_wish_valid(&day,&h));
+    INVALID(shakes,-1);
+    INVALID(shakes,2);
+    INVALID(shake_window,-1);
+    INVALID(shake_window,SHAKE_WINDOW+1);
+    INVALID(wait,meal_fullness(KELP_SHAKE)+3*SIM_HZ+1);
+    first.shake_window = 0;
+    INVALID(shakes,0);
+    INVALID(fur_ticks,1);
+    first.shakes = first.served = 2;
+    first.fur_ticks = FUR_TICKS;
+    INVALID(shake_window,1);
+    INVALID(fur_ticks,-1);
+    INVALID(fur_ticks,FUR_TICKS+1);
+    first = city->homes[0].wish;
+    INVALID(shake_window,1);
+    INVALID(fur_ticks,1);
+    first = (CivilianWish){0};
+    INVALID(shakes,1);
+    INVALID(shake_window,1);
+    INVALID(fur_ticks,1);
 #undef INVALID
     city_free(city);
 }
@@ -377,6 +417,146 @@ static void queued(void)
     city_free(city);
 }
 
+static void shake_service(void)
+{
+    City *city = opened(1);
+    CityHome *h = city->homes;
+    CivilianWish *w = &h->wish;
+    // Stock alone must leave the pre-transformation menu and random stream intact.
+    day.shakes_made = 4;
+    for (int i = 0; i < 100; ++i) {
+        CivilianWish start = *w;
+        day.kitchen.stock[KELP_SHAKE] = 0;
+        CHECK(city_wishes_step(city,WISH_TICKS,false));
+        CivilianWish empty = *w;
+        *w = start;
+        day.kitchen.stock[KELP_SHAKE] = 4;
+        CHECK(city_wishes_step(city,WISH_TICKS,false));
+        CHECK(w->food == empty.food && w->random == empty.random && w->offer == empty.offer);
+    }
+    CivilianWish initial = *w;
+    w->food = KELP_SHAKE;
+    reject(city,h->fish,w->offer,KELP_SHAKE);
+    *w = initial;
+    after_dave(4);
+    for (int i = 0; i < 500 && w->food != KELP_SHAKE; ++i)
+        CHECK(city_wishes_step(city,WISH_TICKS,false));
+    CHECK(w->food == KELP_SHAKE && city_wish_valid(&day,h));
+    uint64_t first = w->offer;
+    FirstDay before = day;
+    CivilianWish order = *w;
+    day.kitchen.coins = INT_MAX-meal_coins(KELP_SHAKE)+1;
+    reject(city,h->fish,first,KELP_SHAKE);
+    day = before;
+    day.kitchen.xp = INT_MAX-1;
+    w->random = 1; // Base XP fits, bonus XP does not.
+    reject(city,h->fish,first,KELP_SHAKE);
+    day = before;
+    day.jelly = INT_MAX-1;
+    w->random = 56; // Two bonus jelly.
+    reject(city,h->fish,first,KELP_SHAKE);
+    day = before;
+    w->previous = KELP_SHAKE;
+    w->served = w->shakes = INT_MAX;
+    reject(city,h->fish,first,KELP_SHAKE);
+    *w = order;
+
+    FirstDay named = day;
+    named.random = w->random;
+    named.wishes[DAVE].food = KELP_SHAKE;
+    Payout p, reference;
+    CHECK(day_deliver(&named,DAVE,named.wishes[DAVE].served,&reference));
+    CHECK(city_deliver(city,h->fish,first,KELP_SHAKE,&p));
+    CHECK(p.coins == 55 && p.coins == reference.coins && p.xp == reference.xp && p.jelly == reference.jelly);
+    before.kitchen.coins += p.coins;
+    before.kitchen.xp += p.xp;
+    before.jelly += p.jelly;
+    --before.kitchen.stock[KELP_SHAKE];
+    CHECK(!memcmp(&day,&before,sizeof day) && w->wait == named.wishes[DAVE].wait);
+    CHECK(w->served == 1 && w->shakes == 1 && w->shake_window == SHAKE_WINDOW && !w->fur_ticks);
+    CHECK(w->food == KELP_SHAKE && w->offer == first+1 && !civilian_hungry(h));
+    city_houses_away(city,SHAKE_WINDOW,true);
+    CHECK(w->shake_window == SHAKE_WINDOW && w->eating == CIVILIAN_MEAL_TICKS);
+    int ticks = (w->wait+19)/20;
+    CHECK(city_wishes_step(city,ticks,true) && w->shake_window == SHAKE_WINDOW-ticks);
+    reject(city,h->fish,first,KELP_SHAKE); // Same drink, new offer.
+    CHECK(city_deliver(city,h->fish,w->offer,KELP_SHAKE,NULL));
+    CHECK(w->shakes == 2 && !w->shake_window && w->fur_ticks == FUR_TICKS && !recipe_drink(w->food));
+    uint64_t next = w->offer;
+    city_houses_away(city,FUR_TICKS,true);
+    CHECK(w->fur_ticks == FUR_TICKS);
+    city_street_step(city,CIVILIAN_MEAL_TICKS-1,true);
+    CHECK(w->eating == 1 && w->previous == KELP_SHAKE && w->offer == next && city_wish_valid(&day,h));
+    CHECK(w->fur_ticks == FUR_TICKS-CIVILIAN_MEAL_TICKS+1);
+    CHECK(city_wishes_step(city,(w->wait+19)/20,true));
+    w->food = KELP_SHAKE;
+    int left = w->fur_ticks;
+    CHECK(left && city_deliver(city,h->fish,w->offer,KELP_SHAKE,NULL));
+    CHECK(w->shakes == 3 && !w->shake_window && w->fur_ticks == left && !recipe_drink(w->food));
+    h->phase = HOUSE_INSIDE;
+    city_wishes_step(city,left-1,false);
+    CHECK(w->fur_ticks == 1 && city_wishes_step(city,1,true) && !w->fur_ticks);
+    CHECK(city_served(city) == 3 && day.shakes_served == 2 && day.fur_ticks[DAVE] == FUR_TICKS);
+    CHECK(!day.kelp_recovered && city_wish_valid(&day,h) && day_valid(&day));
+    city_free(city);
+}
+
+static void shake_supply(void)
+{
+    City *city = opened(5);
+    CityHome *h = city->homes;
+    CivilianWish *w = &h->wish, *other = &h[1].wish;
+    after_dave(2);
+    w->food = KELP_SHAKE;
+    day.wishes[PATRICK] = (Wish){KELP_SHAKE,SIM_HZ,1};
+    day.kitchen.stock[KELP_SHAKE] = 1;
+    CHECK(civilian_reserved(&day,KELP_SHAKE));
+    reject(city,h->fish,w->offer,KELP_SHAKE);
+    day.wishes[PATRICK].wait = 0;
+    reject(city,h->fish,w->offer,KELP_SHAKE);
+    ++day.kitchen.stock[KELP_SHAKE];
+    CHECK(city_deliver(city,h->fish,w->offer,KELP_SHAKE,NULL));
+    CHECK(!recipe_drink(w->food) && civilian_reserved(&day,KELP_SHAKE));
+    CHECK(city_wishes_step(city,w->wait,false));
+    ++day.shakes_made;
+    ++day.kitchen.stock[KELP_SHAKE];
+    other->food = APPLE_JUICE;
+    w->age = WISH_TICKS-1;
+    CHECK(city_wishes_step(city,1,false) && !recipe_drink(w->food)); // One shared drink slot.
+    other->age = WISH_TICKS-1;
+    CHECK(city_wishes_step(city,1,false) && !recipe_drink(other->food));
+    w->age = WISH_TICKS-1;
+    CHECK(city_wishes_step(city,1,false) && w->food == KELP_SHAKE);
+    w->age = WISH_TICKS-1;
+    CHECK(city_wishes_step(city,1,false) && !recipe_drink(w->food)); // Missed second taste.
+    w->age = WISH_TICKS-1;
+    CHECK(city_wishes_step(city,1,false) && w->food == KELP_SHAKE);
+    h->phase = HOUSE_INSIDE;
+    city_wishes_step(city,w->shake_window-1,true);
+    CHECK(w->shake_window == 1 && !w->age);
+    city_wishes_step(city,1,false);
+    CHECK(!w->shake_window && w->food == KELP_SHAKE);
+    h->phase = HOUSE_STROLL;
+    CHECK(city_deliver(city,h->fish,w->offer,KELP_SHAKE,NULL));
+    CHECK(w->shakes == 2 && !w->fur_ticks && w->shake_window == SHAKE_WINDOW && !recipe_drink(w->food));
+    CHECK(day.kitchen.stock[KELP_SHAKE] == 1 && day_valid(&day));
+    city_free(city);
+
+    city = opened(6);
+    after_dave(3);
+    h = city->homes;
+    w = &h->wish;
+    other = &h[1].wish;
+    w->food = other->food = KELP_SHAKE;
+    CHECK(city_deliver(city,h->fish,w->offer,KELP_SHAKE,NULL) && w->food == KELP_SHAKE);
+    CHECK(city_deliver(city,h[1].fish,other->offer,KELP_SHAKE,NULL));
+    CHECK(!recipe_drink(other->food) && other->shake_window == SHAKE_WINDOW && !other->fur_ticks);
+    CHECK(city_wishes_step(city,w->wait,false));
+    CHECK(city_deliver(city,h->fish,w->offer,KELP_SHAKE,NULL) && w->fur_ticks == FUR_TICKS);
+    CHECK(other->shake_window && !other->fur_ticks && other->shakes == 1 && !day.kitchen.stock[KELP_SHAKE]);
+    city_free(city);
+}
+
 int main(void)
 {
     full_town();
@@ -385,6 +565,8 @@ int main(void)
     service();
     bonuses();
     queued();
+    shake_service();
+    shake_supply();
     rolls(1);
     rolls(5);
     rolls(6);

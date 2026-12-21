@@ -808,6 +808,8 @@ Action menus(const Game *game, const Art *art, bool draw)
             ui_key_chip(&ui, turn ? "Shift+F: Left  /  F: Right" : "F: Flip", p, 27);
         }
         discovery(&ui);
+        // Keep the payout text readable while the coins fly up to the HUD.
+        if (game->mode == STORY) pickup_effects(&ui);
         float y = view_bounds().y + (game->tool == BROWSE ? 110 : 132);
         level_banner(&ui,y+28);
         if (!cake_airborne(game)) toast(&ui,game->level_ticks ? y+70 : y);
@@ -866,7 +868,7 @@ Action menus(const Game *game, const Art *art, bool draw)
         toast(&ui,game->panel == SCHOOL_PANEL ? 658 : 5);
         level_banner(&ui,690);
     }
-    if (game->mode == STORY && (game->panel == NO_PANEL || game->panel == PRODUCTION_PANEL ||
+    if (game->mode == STORY && (game->panel == PRODUCTION_PANEL ||
                                game->panel == TASK_PANEL || game->panel == POLICE_PANEL ||
                                game->panel == MUSEUM_PANEL || game->panel == COOKOFF_PANEL ||
                                game->panel == ALLOWANCE_PANEL || game->panel == CINEMA_PANEL || game->panel == JAIL_PANEL ||

@@ -652,6 +652,7 @@ void production_panel(Ui *ui)
     // Keep at least 48 px of content in even the busiest grill.
     float recipe_space = count == 7 ? 398 : g->station == FARM && count >= 4 ? 384 : 368;
     bool freezer = g->station == FREEZER;
+    bool shakes = g->station == SHAKE_BAR && city_home_count(g->city);
     float step = market ? 188.f/count : freezer ? 98 : fminf(144, (recipe_space - extra) / count);
     bool home = g->station == HOME_KITCHEN;
     int tier = g->day.upgrades[g->station];
@@ -659,7 +660,7 @@ void production_panel(Ui *ui)
     bool contest = !branch && g->station == GRILL && day_present(&g->day,NEPTUNE);
     bool allowance = !branch && g->station == GRILL && day_present(&g->day,PEARL) && !g->day.pearl_line;
     ui_panel(ui, (Rectangle){80, 70, 1120, gifts ? 590 : g->station == POTS ? 604 : bucket || market ? 614 :
-                            242 + extra + count * step + (home ? 84 : freezer ? 74 : 0)});
+                            242 + extra + count * step + (home ? 84 : freezer ? 74 : shakes ? 90 : 0)});
     if (ui->draw) {
         Font f = ui_font(&ui->art->title);
         if (g->message_time <= 0) {
@@ -725,6 +726,17 @@ void production_panel(Ui *ui)
     }
     if (market) market_shelf(ui);
     if (gifts) gifts_footer(ui,foods[0],slots);
+    if (shakes && ui->draw) {
+        const FirstDay *d = &g->day;
+        DrawRectangleRounded((Rectangle){116,440,1048,78},.3f,10,UI_SEA);
+        const char *title = d->kelp_furry ? "Civilian shake wishes" : "Best Frenemies: Dave tastes first";
+        const char *hint = d->kelp_furry ?
+            "Serve the same fish twice within 20 active minutes for 90 seconds of green fur." :
+            d->shake_window[DAVE] ? "Serve Dave his meal, then a second shake before his tasting timer runs out." :
+            "Keep two shakes in stock. Give Dave both within 20 active minutes, with a meal in between.";
+        label(ui,title,640,461,1000,27,UI_HONEY);
+        label(ui,hint,640,495,1000,23,UI_CREAM);
+    }
     if (g->station == POTS) {
         int n = day_slots(&g->day,POTS);
         if (ui->draw) {

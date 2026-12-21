@@ -231,7 +231,7 @@ static void render(CityHome *h, int food, bool left)
         if (f <= 17) {
             Vector2 lip = civilian_mouth(s.box,h->look,left,sip ? FISH_SIP : FISH_EAT,
                                          (float)f/CIVILIAN_MEAL_TICKS);
-            // Pale straw or orange bun on the posed lip in both facings.
+            // Striped or pale straw, or orange bun, on the lip in both facings.
             // Horizontally scaled cells can have fractional contact points.
             int tolerance = s.box.width == 106 ? 0 : 1;
             bool contact = false;
@@ -239,7 +239,8 @@ static void render(CityHome *h, int food, bool left)
                 for (int x = (int)lip.x-tolerance; x <= (int)lip.x+tolerance; ++x) {
                     Color c = GetImageColor(image,x,y);
                     if (ColorIsEqual(c,GetImageColor(base,x,y))) continue;
-                    contact |= sip ? c.g > 180 && c.b > 180 : c.r > 240 && c.g > 130 && c.b < 50;
+                    contact |= food == KELP_SHAKE ? c.r > 145 && c.g < 125 && c.b < 125 :
+                               sip ? c.g > 180 && c.b > 180 : c.r > 240 && c.g > 130 && c.b < 50;
                 }
             CHECK(contact);
         }
@@ -327,8 +328,12 @@ int main(int argc, char **argv)
     load_sheets(homes,draw);
     layers(homes);
     if (draw) {
+        static Cast cast;
+        art.cast = &cast;
+        CHECK(fur_init(&cast));
         art.food[BURGER] = LoadTexture("assets/moves-in/shared/frames/debrisdeco/KrabbyPatty.png");
         art.food[LEMONADE] = LoadTexture("assets/moves-in/shared/frames/debrisdeco/Lemonade.png");
+        art.food[KELP_SHAKE] = LoadTexture("assets/desktop/kelp-shake.png");
         art.ui[UI_HEART] = LoadTexture("assets/moves-in/shared/frames/SpongebobUI/valentine_heartIcon.png");
         art.ui[UI_COINS] = LoadTexture("assets/moves-in/shared/frames/debrisdeco/IconMoney_1.png");
         for (int i = 0; i < CIVILIAN_LOOKS; ++i) {
@@ -336,11 +341,16 @@ int main(int argc, char **argv)
             for (int side = 0; side < 2; ++side) {
                 render(homes,BURGER,side);
                 render(homes,LEMONADE,side);
+                homes->wish.fur_ticks = FUR_TICKS;
+                render(homes,KELP_SHAKE,side);
+                homes->wish.fur_ticks = 0;
             }
         }
         for (int i = 0; i < STREET_SHEET_COUNT; ++i) UnloadTexture(art.civilians[i]);
         UnloadTexture(art.food[BURGER]);
         UnloadTexture(art.food[LEMONADE]);
+        UnloadTexture(art.food[KELP_SHAKE]);
+        UnloadShader(cast.fur);
         UnloadTexture(art.ui[UI_HEART]);
         UnloadTexture(art.ui[UI_COINS]);
         CloseWindow();

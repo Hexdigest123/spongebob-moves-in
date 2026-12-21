@@ -3,13 +3,12 @@
 #include "core/level.h"
 #include "core/scenery.h"
 
-// Keep the menu explicit. Chum Burgers and Kelp Shakes belong to Story,
-// including the second serving Dave needs during his tasting window.
+// Chum Burgers stay exclusive to Story. Dave gets the first shake tasting.
 enum { NONE, COMMON, DRINK, JELLY_MEAL, LARGE_SALAD, SPECIAL, FAMILIES };
 static const unsigned char family[FOOD_COUNT] = {
     [BURGER]=COMMON, [SALAD]=COMMON, [TOAST]=COMMON,
     [APPLE_JUICE]=DRINK, [ORANGE_JUICE]=DRINK, [LEMONADE]=DRINK, [LIMEADE]=DRINK,
-    [ORANGE_NUT]=DRINK, [CITRUS_SLURVEY]=DRINK, [SALTY_BANANA]=DRINK,
+    [ORANGE_NUT]=DRINK, [CITRUS_SLURVEY]=DRINK, [SALTY_BANANA]=DRINK, [KELP_SHAKE]=DRINK,
     [JELLIED_TOAST]=JELLY_MEAL, [JELLY_PATTY]=JELLY_MEAL,
     [SEA_SIR_SALAD]=LARGE_SALAD,
     [SEA_SALT]=SPECIAL, [BANANA_BREAD]=SPECIAL, [KELP_FRIES]=SPECIAL
@@ -48,9 +47,9 @@ void city_wishes_init(City *city)
     }
 }
 
-static bool accepts(const FirstDay *day, const CivilianWish *w, int food)
+static bool on_menu(const FirstDay *day, int food)
 {
-    return group(food) != NONE && food != w->excluded && day_recipe(day,food);
+    return group(food) != NONE && (food != KELP_SHAKE || day->kelp_furry == 1) && day_recipe(day,food);
 }
 
 bool city_wish_valid(const FirstDay *day, const CityHome *home)
@@ -60,17 +59,25 @@ bool city_wish_valid(const FirstDay *day, const CityHome *home)
     // BBC4 households and construction sites have no profile yet.
     if (!w->offer)
         return !w->random && !w->food && !w->fallback && !w->excluded && !w->previous &&
-               !w->age && !w->wait && !w->served && !w->eating;
+               !w->age && !w->wait && !w->served && !w->eating &&
+               !w->shakes && !w->shake_window && !w->fur_ticks;
     if (home->construction || home->phase == HOUSE_SITE || !w->random ||
         group(home->favorite) != COMMON || group(w->fallback) != COMMON || group(w->excluded) != COMMON ||
         home->favorite == w->fallback || home->favorite == w->excluded || w->fallback == w->excluded ||
-        !accepts(day,w,w->food) || (unsigned)w->age >= WISH_TICKS || w->wait < 0 ||
+        !on_menu(day,w->food) || w->food == w->excluded || (unsigned)w->age >= WISH_TICKS || w->wait < 0 ||
         w->served < 0 || (unsigned)w->eating > CIVILIAN_MEAL_TICKS ||
         (w->age && w->wait) || (w->eating && !w->wait)) return false;
+    if (w->shakes < 0 || w->shakes > w->served || (w->shakes && !on_menu(day,KELP_SHAKE)) ||
+        (unsigned)w->shake_window > SHAKE_WINDOW || (unsigned)w->fur_ticks > FUR_TICKS ||
+        (w->shake_window && (!w->shakes || w->fur_ticks)) || (w->fur_ticks && w->shakes < 2))
+        return false;
     // A sale or a named delivery can use the last serving after a roll.
     // The previous meal sets fullness, independently of the queued dish.
     if (!w->served) return w->previous == -1 && !w->wait;
-    return accepts(day,w,w->previous) && w->wait <= meal_fullness(w->previous)+3*SIM_HZ;
+    if ((w->previous == KELP_SHAKE && !w->shakes) ||
+        (w->previous != KELP_SHAKE && w->shakes == w->served)) return false;
+    return on_menu(day,w->previous) && w->previous != w->excluded &&
+           w->wait <= meal_fullness(w->previous)+3*SIM_HZ;
 }
 
 bool civilian_hungry(const CityHome *home)
@@ -115,7 +122,7 @@ static void summarize(const City *city, Demand *d)
     const FirstDay *day = city->story;
     *d = (Demand){0};
     for (int food = 0; food < FOOD_COUNT; ++food)
-        if (family[food] && day_recipe(day,food))
+        if (on_menu(day,food))
             d->supply[food] = family[food] == COMMON ? 1 : spare_servings(day,food);
     size_t occupied = 0;
     for (size_t i = 0; i < city->home_count; ++i) {
@@ -131,14 +138,10 @@ static void summarize(const City *city, Demand *d)
     d->limit = (occupied+4)/5;
 }
 
-static void refresh(CityHome *h, Demand *d, bool expired)
+static int next_food(CityHome *h, const Demand *d, bool expired, bool tasting)
 {
     CivilianWish *w = &h->wish;
     int old = w->food;
-    if (family[old] > COMMON) {
-        --d->used[family[old]];
-        --d->orders[old];
-    }
     unsigned weights[FOOD_COUNT] = {0}, total = 0;
     for (int food = 0; food < FOOD_COUNT; ++food) {
         if (d->supply[food] <= 0 || food == w->excluded || (expired && food == old)) continue;
@@ -147,8 +150,10 @@ static void refresh(CityHome *h, Demand *d, bool expired)
             weights[food] = food == h->favorite ? 16 : 10;
             if (food == old) weights[food] /= 2;
         } else {
-            if (kind == family[old] || kind == group(w->previous) || d->used[kind] >= d->limit ||
-                d->orders[food] >= (size_t)d->supply[food]) continue;
+            if (d->used[kind] >= d->limit || d->orders[food] >= (size_t)d->supply[food]) continue;
+            // A second taste can repeat the drink family, but never renew an expired shake.
+            if (food == KELP_SHAKE && tasting) return food;
+            if (kind == family[old] || kind == group(w->previous)) continue;
             weights[food] = 1;
         }
         total += weights[food];
@@ -158,18 +163,33 @@ static void refresh(CityHome *h, Demand *d, bool expired)
     if (!total) weights[old] = total = 1;
     unsigned pick = roll(&w->random,total);
     for (int food = 0; food < FOOD_COUNT; ++food) {
-        if (pick < weights[food]) {
-            w->food = food;
-            break;
-        }
+        if (pick < weights[food]) return food;
         pick -= weights[food];
     }
+    return old;
+}
+
+static void refresh(CityHome *h, Demand *d, bool expired, bool tasting)
+{
+    CivilianWish *w = &h->wish;
+    if (family[w->food] > COMMON) {
+        --d->used[family[w->food]];
+        --d->orders[w->food];
+    }
+    w->food = next_food(h,d,expired,tasting);
     if (family[w->food] > COMMON) {
         ++d->used[family[w->food]];
         ++d->orders[w->food];
     }
     w->age = 0;
     w->offer = w->offer == UINT64_MAX ? 1 : w->offer+1;
+}
+
+static bool countdown(int *left, int ticks)
+{
+    if (!*left) return false;
+    *left = *left > ticks ? *left-ticks : 0;
+    return !*left;
 }
 
 bool city_wishes_step(City *city, int active_ticks, bool fast)
@@ -186,7 +206,11 @@ bool city_wishes_step(City *city, int active_ticks, bool fast)
             city_wishes_init(city);
             changed = true;
         }
-        w->eating = w->eating > active_ticks ? w->eating-active_ticks : 0;
+        // These clocks keep running through fullness and visits, at walking speed.
+        int window = w->shake_window;
+        changed |= countdown(&w->shake_window,active_ticks);
+        changed |= countdown(&w->fur_ticks,active_ticks);
+        countdown(&w->eating,active_ticks);
         int ticks = active_ticks;
         if (w->wait > work) {
             w->wait -= work;
@@ -204,7 +228,8 @@ bool city_wishes_step(City *city, int active_ticks, bool fast)
                 summarize(city,&demand);
                 rolling = true;
             }
-            refresh(h,&demand,true);
+            // Test the window at this expiry, even if the step spans several offers.
+            refresh(h,&demand,true,window > active_ticks-ticks);
             changed = true;
         }
         w->age += ticks;
@@ -238,11 +263,21 @@ bool city_deliver(City *city, CityId fish, uint64_t offer, int food, Payout *pai
     CityHome *h = &city->homes[home-city->homes];
     CivilianWish *w = &h->wish;
     ++w->served;
+    if (food == KELP_SHAKE) {
+        --demand.supply[food]; // The snapshot includes the portion just consumed.
+        ++w->shakes;
+        if (!w->fur_ticks) {
+            if (w->shake_window) {
+                w->shake_window = 0;
+                w->fur_ticks = FUR_TICKS;
+            } else w->shake_window = SHAKE_WINDOW;
+        }
+    }
     w->previous = food;
     w->eating = CIVILIAN_MEAL_TICKS;
     w->wait = meal_fullness(food)+(1+(int)roll(&seed,3))*SIM_HZ;
     w->random = seed;
-    refresh(h,&demand,false);
+    refresh(h,&demand,false,w->shake_window > 0);
     if (paid) *paid = p;
     return true;
 }

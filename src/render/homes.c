@@ -202,7 +202,7 @@ static void meal(const Art *art, HomeSprite s, FishPose pose, float phase)
     float x = 16*approach, y = 9*approach, angle = 12*approach;
     float tip = .32f, size, alpha = s.opacity;
     if (sip) {
-        tip = food == ORANGE_NUT ? 0 : food == SALTY_BANANA ? .11f :
+        tip = food == KELP_SHAKE ? .22f : food == ORANGE_NUT ? 0 : food == SALTY_BANANA ? .11f :
               food == CITRUS_SLURVEY ? .17f : .21f;
         float lower = ramp(f,24,30);
         angle -= 5*(ramp(f,5,10)-ramp(f,10,15)+ramp(f,15,20)-ramp(f,20,25));
@@ -237,7 +237,9 @@ void civilian_pose(const Game *g, const Art *art, HomeSprite s, bool mask)
         DrawEllipseV(p,r,r*.35f,Fade(GOLD,.44f*s.opacity));
         DrawEllipseLinesV(p,r,r*.35f,Fade(GOLD,s.opacity));
     }
-    draw_civilian(art,s.box,h->look,h->left,pose,phase,Fade(WHITE,s.opacity));
+    Color tint = Fade(WHITE,s.opacity);
+    if (mask) draw_civilian(art,s.box,h->look,h->left,pose,phase,tint);
+    else draw_home_fish(art,s.box,h,h->left,pose,phase,tint);
     if (pose == FISH_EAT || pose == FISH_SIP) meal(art,s,pose,phase);
 }
 

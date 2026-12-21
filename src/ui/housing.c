@@ -23,15 +23,7 @@ static void portrait(const Ui *ui, const CityHome *home, float x, float y, float
     DrawCircleV((Vector2){x-radius*.61f,y-radius*.5f},radius*.1f,ColorAlpha(WHITE,.52f));
     DrawCircleV((Vector2){x-radius*.45f,y-radius*.68f},radius*.06f,ColorAlpha(WHITE,.45f));
     if (home && !home->construction) {
-        float height = radius*1.76f, width = height*civilian_width(home->look)/78;
-        if (width > radius*1.8f) {
-            height *= radius*1.8f/width;
-            width = radius*1.8f;
-        }
-        int period = 3*SIM_HZ;
-        float t = ((ui->game->clock.ticks+home->appearance) % period)/(float)period;
-        draw_civilian(ui->art,(Rectangle){x-width*.5f,y-height*.5f,width,height},home->look,
-                      false,FISH_WAIT,t,WHITE);
+        draw_civilian_portrait(ui->art,home,ui->game->clock,(Vector2){x,y},radius*1.8f,radius*1.76f);
     } else {
         ui_facing_image(ui,home ? city_house_kind(home->id) : city_next_house_kind(ui->game->city),
                         home ? home->facing : 0,
@@ -152,8 +144,13 @@ static void details(Ui *ui, const CityHome *h)
             label(ui,"Moving in soon",940,298,201,25,UI_AQUA);
         } else {
             portrait(ui,h,940,293,89);
-            label(ui,TextFormat("Favorite: %s",recipes[h->favorite].name),640,334,390,23,UI_AQUA);
-            label(ui,appetite(g,h),640,382,404,29,UI_KELP);
+            bool furry = h->wish.fur_ticks > 0;
+            int ticks = furry ? h->wish.fur_ticks : h->wish.shake_window;
+            label(ui,TextFormat("Favorite: %s",recipes[h->favorite].name),640,ticks ? 323 : 334,390,23,UI_AQUA);
+            label(ui,appetite(g,h),640,ticks ? 358 : 382,404,29,UI_KELP);
+            if (ticks > 0)
+                label(ui,TextFormat("%s   %s active time left",furry ? "Green fur" : "1/2 Kelp Shakes",
+                                    ui_countdown(ticks)),640,395,390,23,UI_HONEY);
         }
         label(ui,site ? "Moving keeps the time left on the build." :
               civilian_hungry(h) ? TextFormat("Follow %s and drag %s onto the wish.",name,recipes[h->wish.food].name) :

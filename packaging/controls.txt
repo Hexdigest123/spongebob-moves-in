@@ -78,6 +78,12 @@ Use -/+ to choose how many to plant and check the total before paying.
 Shift-click a ripe crop to harvest every ready plot with room in the pantry.
 With all 18 plots, try 14 for kelp and four for other crops. Keep a little
 kelp in reserve between harvests if all four blenders are running.
+Once Dave turns green in Best Frenemies, civilians can ask for spare
+Kelp Shakes. Named residents keep their portions. Serve the same fish
+twice within 20 active minutes for 90 active seconds of green fur.
+Check the timer under Build > Houses. It pauses while away and always
+runs at 1x. Extra drinks during the effect do not extend it.
+Civilian shake wishes and tastings use BBCA. Back up before switching builds.
 Drag meals from the Wishes tray onto a resident or their wish cloud.
 Use Shift-click to fill free slots or collect every ready job at a station.
 Once Patrick and Squidward move in, Q > Requests pairs two stocked wishes.

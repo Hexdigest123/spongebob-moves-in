@@ -20,7 +20,13 @@ bool art_sync_civilians(Art *art, const City *city, bool preview);
 Vector2 civilian_foot(int look, bool left); // Fraction of the display box.
 float civilian_width(int look); // Width at the nominal 78-pixel street height.
 Rectangle civilian_frame(int look, FishPose pose, float phase);
+// The raw frame also supplies the silhouette for the lighting pass. Visible
+// fish use their own household's shake timer, even when sharing a look.
 void draw_civilian(const Art *art, Rectangle box, int look, bool left, FishPose pose, float phase, Color tint);
+void draw_home_fish(const Art *art, Rectangle box, const CityHome *home, bool left,
+                    FishPose pose, float phase, Color tint);
+void draw_civilian_portrait(const Art *art, const CityHome *home, SimClock clock,
+                            Vector2 center, float width, float height);
 Vector2 civilian_mouth(Rectangle box, int look, bool left, FishPose pose, float phase);
 
 #endif

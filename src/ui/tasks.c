@@ -90,15 +90,32 @@ static void speaker(Ui *ui, int who, float x, float y, float height)
 }
 
 // A later slot can be ready before an earlier one. Zero means collect, -1 means absent.
-static int remaining(const Game *g, int food)
+static int next_batch(const Game *g, int food, int *branch)
 {
+    if (branch) *branch = -1;
     int ticks = -1;
     for (int i = 0; i < JOB_COUNT; ++i) {
         Job job = g->day.kitchen.jobs[i];
         if (job.food == food && (ticks < 0 || job.ticks < ticks)) ticks = job.ticks;
     }
-    if (ticks < 0) return -1;
-    return (ui_job_eta(g,day_production_eta(&g->day,food,ticks,g->fast)) + SIM_HZ - 1) / SIM_HZ;
+    if (ticks >= 0) ticks = day_production_eta(&g->day,food,ticks,g->fast);
+    for (size_t i = 0; i < city_branch_count(g->city); ++i) {
+        const CityBranch *b = city_branch(g->city,i);
+        if (b->station != recipes[food].station || b->construction || b->opening) continue;
+        for (int j = 0; j < b->slots; ++j) {
+            if (b->jobs[j].food != food) continue;
+            int eta = production_eta(b->boost,b->jobs[j].ticks,g->fast);
+            if (ticks >= 0 && eta >= ticks) continue;
+            ticks = eta;
+            if (branch) *branch = (int)i;
+        }
+    }
+    return ticks < 0 ? -1 : (ui_job_eta(g,ticks)+SIM_HZ-1)/SIM_HZ;
+}
+
+static int remaining(const Game *g, int food)
+{
+    return next_batch(g,food,NULL);
 }
 
 static int hungry(const FirstDay *d)
@@ -222,7 +239,8 @@ static void row(Ui *ui, int index, Texture2D icon, const char *title, const char
         line(ui,detail,260,y+16,label ? 606 : 842,25,UI_BARK);
     }
     if (label) {
-        bool locate = action.type == ACT_FIND || action.type == ACT_FIND_SCENERY || action.type == ACT_RESIDENT;
+        bool locate = action.type == ACT_FIND || action.type == ACT_BRANCH_FIND ||
+                      action.type == ACT_FIND_SCENERY || action.type == ACT_RESIDENT;
         ui_bar_button(ui,locate ? UI_BLUE : UI_GREEN,
                       (Rectangle){883,y-30,232,60},label,action,action.type != ACT_BLOCK);
     }
@@ -832,12 +850,14 @@ static void kelp_shop(Ui *ui)
             (Action){unlocked && d->kitchen.coins >= cost ? ACT_LOT : ACT_BLOCK,lot});
         return;
     }
-    int sec = remaining(ui->game,KELP_SHAKE);
+    int branch;
+    int sec = next_batch(ui->game,KELP_SHAKE,&branch);
     const char *hint = !sec ? "Pop the Kelp Shake bubble to collect!" :
                        sec > 0 ? TextFormat("Next shake in %d:%02d. Collect it on the map.",sec/60,sec%60) :
                        TextFormat("2 kelp per shake. Shakes in pantry: %d",d->kitchen.stock[KELP_SHAKE]);
     row(ui,2,ui->art->objects[KELPSHAKE],TextFormat("KelpShake: collect 2 batches   (%d made)",d->shakes_made),
-        hint,d->shakes_made >= 2,"Find stand",(Action){ACT_FIND,KELPSHAKE});
+        hint,d->shakes_made >= 2,branch >= 0 ? "Find stand 2" : "Find stand",
+        branch >= 0 ? (Action){ACT_BRANCH_FIND,branch} : (Action){ACT_FIND,KELPSHAKE});
 }
 
 static void kelp_panel(Ui *ui)
@@ -867,7 +887,11 @@ static void kelp_panel(Ui *ui)
                         d->kelp_furry ? TextFormat("Green fur! Recovery in %s",ui_countdown(d->fur_ticks[DAVE])) :
                         window ? TextFormat("Dave: 1/2 shakes   %s left",ui_countdown(window)) :
                         "Dave: 2 shakes within 20 active minutes";
-    const char *hint = d->kelp_furry ? TextFormat("Town shakes served: %d. Fur lasts 90 active seconds.",d->shakes_served) :
+    int served = d->shakes_served;
+    if (d->kelp_furry)
+        for (size_t i = 0; i < city_home_count(ui->game->city); ++i)
+            served += city_home(ui->game->city,i)->wish.shakes;
+    const char *hint = d->kelp_furry ? TextFormat("Town shakes served: %d. Fur lasts 90 active seconds.",served) :
                        wish.food == KELP_SHAKE ? "Drag a Kelp Shake from the Wishes tray onto Dave." :
                        window ? TextFormat("Serve his %s between shakes. Keep a shake in stock!",recipes[wish.food].name) :
                        "Keep shakes in stock. Serve one normal meal between them.";
