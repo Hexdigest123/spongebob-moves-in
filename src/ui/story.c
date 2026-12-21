@@ -96,14 +96,6 @@ void story_hud(Ui *ui)
         ui_bar_button(ui,UI_BLUE,(Rectangle){465,view.y+105,350,48},
                       TextFormat("Following %s   /   Stop",name),
                       (Action){ACT_CLOSE,0},true);
-    } else if (ui->draw && g->gary.searching && !g->level_ticks && g->message_time <= 0 &&
-        g->panel == NO_PANEL && g->drag_food < 0 && !g->activity_open) {
-        Rectangle box = {390,view.y+108,500,58};
-        DrawRectangleRounded(box,1,10,UI_SEA);
-        DrawRectangleRoundedLinesEx(box,1,10,3,UI_AQUA);
-        ui_image(ui,ui->art->gary_portrait,(Rectangle){404,box.y+5,48,48},WHITE,false);
-        ui_text(ui,ui->art->title,"Where's Gary? Look near the Pineapple!",
-                (Vector2){660,box.y+28},23,UI_HONEY);
     }
     Rectangle pickups[PICKUP_CAPACITY];
     int count = g->drag_food < 0 ? pickup_targets(ui,pickups) : 0;

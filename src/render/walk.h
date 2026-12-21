@@ -49,10 +49,10 @@ typedef struct {
 enum { GARY_RANGE = 5, GARY_PACE = 40, GARY_TRANSFER = SIM_HZ };
 typedef struct {
     Vector2 position; // Fractional grid coordinates at Gary's foot.
-    bool visible, left, moving, searching;
+    bool visible, left, moving;
     int reaction; // Active ticks remaining after a click.
     Cell target, route[GARY_RANGE];
-    int remaining, rest, search_delay;
+    int remaining, rest;
     bool returning, leashed;
     Vector2 departure;
     int transfer;

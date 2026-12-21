@@ -381,7 +381,6 @@ void draw_gary_layer(const Art *art, Rectangle box, bool left, Color tint);
 void gary_reset(Game *g);
 void gary_join_walk(Game *g);
 void gary_step(Game *g);
-bool gary_search_start(Game *g);
 void gary_layout_changed(Game *g);
 bool gary_wait(const Game *g);
 void gary_greet(Game *g);

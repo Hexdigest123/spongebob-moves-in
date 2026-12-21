@@ -260,7 +260,7 @@ static bool ambient_open(const Game *g)
 {
     const Encounters *e = &g->encounters;
     return browsing_street(g) && !g->activity_open && !e->left && !e->retreat &&
-           !e->rivals.phase && !g->coin.left && !g->gary.searching && day_built(&g->day,PINEAPPLE_LOT);
+           !e->rivals.phase && !g->coin.left && day_built(&g->day,PINEAPPLE_LOT);
 }
 
 // Keep the planner's existing stride intact. Both endpoints must still be
@@ -414,7 +414,6 @@ static bool start_moment(Game *g, EncounterKind kind)
         }
         return rivalry_start(g);
     }
-    case GARY_SEARCH: return gary_search_start(g);
     default: return false;
     }
     e->kind = kind;
@@ -497,12 +496,11 @@ void encounter_greet(Game *g, int who)
 }
 
 // Hold each beat until the next one so a frame spanning several ticks
-// still reaches the mixer. The three travelling events own separate clocks.
+// still reaches the mixer. The coin dash and restaurant chase use separate clocks.
 static AudioCue street_beat(const Game *g)
 {
     const Encounters *e = &g->encounters;
     if (g->coin.left) return CUE_MONEY;
-    if (g->gary.searching) return CUE_MEOW;
     if (e->rivals.phase == RIVAL_RUN) return CUE_CHASE;
     switch (e->kind) {
     case STREET_STUMBLE:
@@ -545,7 +543,6 @@ static bool beat_visible(const Game *g, AudioCue cue)
                street_view(g,g->walkers[who].position);
     }
     case CUE_SNORE: return street_view(g,g->walkers[PATRICK].position);
-    case CUE_MEOW: return street_view(g,g->gary.position);
     case CUE_MONEY: {
         Rectangle view = view_bounds();
         Vector2 coin = cell_screen(g->camera,g->coin.target.x,g->coin.target.y);

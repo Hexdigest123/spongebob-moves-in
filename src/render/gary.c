@@ -159,7 +159,7 @@ static void join(Game *g)
     }
     GaryState *s = &g->gary;
     s->visible = s->leashed = true;
-    s->searching = s->returning = false;
+    s->returning = false;
     s->remaining = s->rest = 0;
     s->target = w->cell;
     s->position = (Vector2){start.x,start.y};
@@ -209,7 +209,7 @@ static void follow(Game *g)
 void gary_reset(Game *g)
 {
     GaryState *s = &g->gary;
-    *s = (GaryState){.random=g->walk_seed,.search_delay=30*SIM_HZ};
+    *s = (GaryState){.random=g->walk_seed};
     if (g->mode != STORY || !day_built(&g->day,PINEAPPLE_LOT)) return;
     if (on_leash(g)) join(g);
     else if (stair(g,&s->target)) {
@@ -228,7 +228,6 @@ void gary_layout_changed(Game *g)
         if (!s->leashed || gap(g->walkers[SPONGEBOB].position,s->target) > 1)
             join(g);
     } else {
-        s->searching = false;
         s->returning = true;
         s->remaining = s->rest = 0;
     }
@@ -240,30 +239,6 @@ void gary_greet(Game *g)
     if (!s->visible) return;
     g->cue = CUE_MEOW;
     s->reaction = SIM_HZ;
-    if (s->searching) {
-        s->searching = false;
-        s->rest = 0;
-    }
-}
-
-bool gary_search_start(Game *g)
-{
-    GaryState *s = &g->gary;
-    if (g->mode != STORY || !day_built(&g->day,PINEAPPLE_LOT) || !s->visible ||
-        s->search_delay || s->searching || s->reaction || s->transfer ||
-        s->leashed || g->day.leash.ticks) return false;
-
-    Cell here = nearest(s->position), entry;
-    if (!stair(g,&entry) || same(here,entry) || !clear(g,here) || busy(g,here) ||
-        walk_obscured(&g->town,project(s->position.x,s->position.y))) return false;
-
-    // Pause in place, then finish the current step before routing home.
-    s->moving = false;
-    s->remaining = 0;
-    s->returning = s->searching = true;
-    s->rest = 15*SIM_HZ;
-    s->search_delay = 120*SIM_HZ;
-    return true;
 }
 
 void gary_step(Game *g)
@@ -292,14 +267,8 @@ void gary_step(Game *g)
         s->leashed = false;
         s->returning = true;
     }
-    if (s->search_delay) --s->search_delay;
-    if (s->searching && g->day.leash.ticks > 0) {
-        s->searching = false;
-        s->rest = 0;
-    }
     if (s->reaction) return;
     if (s->rest && --s->rest) return;
-    s->searching = false;
     Cell entry;
     if (!stair(g,&entry)) {
         s->visible = false;

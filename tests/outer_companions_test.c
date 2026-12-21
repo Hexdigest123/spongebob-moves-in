@@ -84,14 +84,14 @@ static void return_home(int x, int y)
 static void roam(void)
 {
     return_home(-1,-2);
-    g.gary.search_delay = 0;
     for (int i = 0; i < 30*SIM_HZ; ++i) {
         gary_step(&g);
         Vector2 p = g.gary.position;
-        if (g.gary.moving && (p.x < -.5f || p.y < -.5f) && gary_search_start(&g)) break;
+        if (g.gary.moving && (p.x < -.5f || p.y < -.5f)) break;
     }
-    CHECK(g.gary.searching);
+    CHECK(g.gary.visible && g.gary.moving);
     gary_greet(&g);
+    CHECK(g.cue == CUE_MEOW && g.gary.reaction == SIM_HZ);
     return_home(-1,-2);
     move(3,-1,-2,0);
     gary_layout_changed(&g);

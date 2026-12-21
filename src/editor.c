@@ -635,7 +635,6 @@ void editor_action(Game *game, Action action)
             if (game->panel == NO_PANEL && game->tool == BROWSE && game->drag_food < 0 &&
                 game->gary.visible) {
                 story_deselect(game);
-                if (game->gary.searching) editor_message(game,"You found Gary!");
                 gary_greet(game);
             }
             return;

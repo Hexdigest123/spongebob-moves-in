@@ -1170,8 +1170,8 @@ static void leash_action(Game *g, Action action)
     bool bubble = action.type == ACT_LEASH_CLAIM && g->panel == NO_PANEL;
     if (!bubble && (g->panel != LEASH_PANEL || g->companion != kind)) return;
     if (action.type == ACT_LEASH_START) {
-        if ((kind == LEASH_GARY && g->gary.searching) || reacting(g,SPONGEBOB) ||
-            !resident_available(g,SPONGEBOB) || !day_leash_start(&g->day,kind)) return;
+        if (reacting(g,SPONGEBOB) || !resident_available(g,SPONGEBOB) ||
+            !day_leash_start(&g->day,kind)) return;
         // A click can be drawn before the next simulation tick. Attach Gary
         // now so the first frame never stretches the leash back to his house.
         if (kind == LEASH_GARY) gary_join_walk(g);

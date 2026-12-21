@@ -735,12 +735,9 @@ lesson payout, remaining production time, stock or wish rolls.
 
 **Gary the Snail:** the Pineapple’s open door lets him wander out, glide
 around and return. He has no resident slot, rent, meals or population bonus.
-Click him to hear the supplied meow and see a heart. After at least 30
-active seconds, a random street event can start a 15-second search when
-he's out wandering.
-Click Gary to find him or let him go home. Searches wait at least two
-minutes before repeating and cannot take him from a leash walk. On a
-new walk, a bubble brings Gary over if needed. SpongeBob waits for the
+Click him to hear the supplied meow and see a heart. His wander never
+prompts the player or blocks a leash walk. On a new walk, a bubble
+brings Gary over if needed. SpongeBob waits for the
 landing, then Gary follows his last step and slides clear of his heels.
 
 **Resident activities:** click a resident to open their action popup. The
@@ -834,7 +831,7 @@ eligible event every 40–60 active seconds in town, at either speed. Each
 choice excludes the previous event type. If none can run, the game tries
 again in 2–5 seconds. The clock, previous pick and individual cooldowns
 are local to the current session. Building and destination views pause
-the countdown. There are nine possibilities:
+the countdown. There are eight possibilities:
 
 - Two passing neighbors wave, nod and exchange a pair of chirps. A solo
   walker can do a little two-step to a banjo riff with floating notes.
@@ -843,7 +840,6 @@ the countdown. There are nine possibilities:
 - Mr. Krabs cries “Money, money, money!” and sprints to scoop up a loose coin. The coin is part of the
   animation and does not change the player's balance.
 - Plankton sneaks up to the Krusty Krab and Mr. Krabs shouts as he gives chase.
-- Gary meows as he wanders off for a short search.
 - Man Ray tries to hand a dropped coin back to a passing neighbor on a
   paved street. The four-second scene has a 120–210 second cooldown. A
   selection, delivery or new job ends the encounter. The player's wallet
@@ -1241,8 +1237,8 @@ Earlier formats retain exactly two destination arrays and open no new sign.
 BBDX (5,791 bytes) stores companion walks with or without the island:
 kind and ticks at 5,763, Gary and jellyfish completion counts at 5,771,
 their cooldowns at 5,779 and FNV-1a at 5,787. A nonzero kind with zero
-ticks waits for collection. The walk timers advance offline. Routes and
-the ambient Gary search are transient. BBDY (5,795 bytes) stores an active
+ticks waits for collection. The walk timers advance offline. Routes are
+transient. BBDY (5,795 bytes) stores an active
 Squidward island visit at 5,787 and FNV-1a at 5,791. Active visits in W
 and X imply SpongeBob. BBDZ (5,811 bytes) adds the active Lagoon phase,
 remaining ticks, guest and remaining stroll time at early departure at
@@ -1555,7 +1551,7 @@ product 14. `Resources.csv` lists kelp as non-consumable with Reward Gold 38.
 | Spontaneous beach visits, meals and BBDZ | `src/core/{day.h,day.c,work.c,day_save.c}`, `src/{game.h,story.c,destination.c}`, `src/ui/{activities,destination,lagoon,tiki,school,fishing,work,wishes,menus}.c`, `src/ui/widgets.h`, `src/render/{town,actors,walk,meal}.c`, `src/platform/{input,loop}.c`, `tests/{lagoon_guest,fields,day_save,walk}_test.c`, `CMakeLists.txt` | HEX-523, HEX-538, HEX-543 |
 | Goo Lagoon sign walks and shoreline entrance | `src/{game.h,destination.c}`, `src/core/{day.h,day.c,work.c,elapsed.c}`, `src/render/{walk.h,walk.c,town.c,actors.c}`, `src/ui/{activities,lagoon,beach,destination,tasks,school,work}.c`, `src/platform/loop.c`, `tests/{walk,fields,commute,larry,day_save}_test.c`. | HEX-538, HEX-552–554 |
 | Wish granted · independent celebrations | `src/{game.h,story.c,destination.c}`, `src/render/{actors,meal,town,walk,routines,encounters,sprites}.c`, `src/render/art.h`, `src/platform/{loop.c,mixer.c,mixer.h}`, `src/ui/{activities,beach,fields,fishing,lab,leash,school,tiki,work}.c`, `tests/{story,visits,rig_data}_test.c`. Only a successful drop arms a reaction. Use the same delivery path for future cast additions. | [HEX-522](https://linear.app/hexdigest/issue/HEX-522), HEX-529–535 |
-| Gary at the Pineapple, click and search | `src/render/{gary.c,walk.c,walk.h,actors.c,art.h,sprites.c,town.c,lighting.c}`, `src/{game.h,editor.c,audio.h}`, `src/ui/{wishes,story}.c`, `src/platform/{input,mixer}.c`, `tests/gary_test.c`. Supplied `assets/moves-in/characters/gary/{portraits/Gary_Portrait.png,voice/en/GA006_rev1.wav,animations/Gary_S_Idle.json,animations/Gary_S_Walk.json}`. | HEX-41, HEX-274, HEX-331, HEX-524 |
+| Gary at the Pineapple, click and walks | `src/render/{gary.c,walk.c,walk.h,actors.c,art.h,sprites.c,town.c,lighting.c,encounters.c,encounters.h}`, `src/{game.h,editor.c,story.c,audio.h}`, `src/ui/{wishes,story,leash}.c`, `src/platform/{input,mixer}.c`, `tests/{gary,encounters,outer_companions,leash_story}_test.c`, `docs/progression.html`. Supplied `assets/moves-in/characters/gary/{portraits/Gary_Portrait.png,voice/en/GA006_rev1.wav,animations/Gary_S_Idle.json,animations/Gary_S_Walk.json}`. | HEX-41, HEX-274, HEX-331, HEX-524 |
 | Companion walks, release, cooldown and BBDX | `src/core/{day.h,work.c,day_save.c}`, `src/render/{companions,walk,gary,meal,town}.c`, `src/ui/{activities,leash,menus}.c`, `src/ui/widgets.h`, `src/{game.h,story.c}`, `src/platform/{input,loop}.c`, `tests/{leash,leash_story,gary,day_save}_test.c`. | HEX-114, HEX-340, HEX-342, HEX-525 |
 | Orchard placement, growth, harvest and relocation | `src/catalog.{c,h}`, `src/{game.h,story.c}`, `src/core/{orchard.c,day.c,day.h}`, `src/ui/{menus,neighborhood,pickups}.c`, `src/render/{art.h,sprites.c,town.c,lighting.c}`, `tests/{orchard,orchard_story}_test.c`. Source `assets/moves-in/source/obb/assets/Spreadsheets/export/{Trees,ItemIdentities}.csv`. | HEX-261 |
 | 28 products, drink gates, sales, preferences, fullness and slurp | `src/core/{production,day,preferences}.{c,h}`, `src/core/selling.c`, `src/ui/{production,story,recipes,wishes}.c`, `src/render/{sprites,meal}.c`, `src/platform/mixer.c`, `tests/{drinks,preferences,production,pantry,juice}_test.c`. Source `assets/moves-in/source/obb/assets/Spreadsheets/export/{Recipes,Resources,Units,Wishtables}.csv`. | HEX-266, HEX-260, HEX-455, HEX-458–459 |
@@ -1635,7 +1631,7 @@ product 14. `Resources.csv` lists kelp as non-consumable with Reward Gold 38.
 | Bubble passenger and Patrick’s net mishap | `src/{game.h,story.c}`, `src/render/{encounters.h,encounters.c,bubble_ride.c,walk.c,actors.c,rig_mood.c,lighting.c,net.h,net.c,town.c}`, `tests/{bubble_ride,encounters,retreat}_test.c`, `CMakeLists.txt`. Reuses SpongeBob’s `SpongeBob_S_IdleBubble` wand clip, the cast rigs and net, with `assets/moves-in/audio/effects/{BubbleWoosh,SB_NET_FX,Pop}.wav`. | HEX-326, HEX-338, HEX-560 |
 | Random city events and animation | `src/render/{encounters.h,encounters.c,walk.h,walk.c,gary.c,actors.c,rig_mood.c,town.c}`, `src/game.h`, `tests/{encounters,walk,gary}_test.c`. Shared clock, encounter eligibility, facing, raised fins, stumble and two-step. | HEX-116, HEX-334, HEX-337, HEX-548–549, HEX-551 |
 | Citizen stumble voice | `src/audio.h`, `src/platform/mixer.c`, `assets/moves-in/characters/bottomite/voice/en/Bottomite1_17_EN.wav` (`Citizen_Ouch` in `assets/moves-in/catalog/sound-events.tsv`). Effects volume and mute apply to the yelp. | HEX-550 |
-| Street sounds and wordless stumble | `src/audio.h`, `src/render/encounters.{c,h}`, `src/platform/mixer.{c,h}`, `tests/encounters_test.c`. The mixer plays each beat once, independently of player actions. Greeting chirps and snoring are generated in the mixer. Supplied `assets/moves-in/audio/effects/{SB_BANJO_FX,BubbleWoosh,Pop}.wav`, `assets/moves-in/characters/mr-krabs/voice/en/MrKrabs_44_EN.wav` and Gary's meow. | HEX-557–558 |
+| Street sounds and wordless stumble | `src/audio.h`, `src/render/encounters.{c,h}`, `src/platform/mixer.{c,h}`, `tests/encounters_test.c`. The mixer plays each beat once, independently of player actions. Greeting chirps and snoring are generated in the mixer. Supplied `assets/moves-in/audio/effects/{SB_BANJO_FX,BubbleWoosh,Pop}.wav`, `assets/moves-in/characters/mr-krabs/voice/en/MrKrabs_44_EN.wav`. | HEX-557–558 |
 | Mr. Krabs’ coin dash voice | `assets/desktop/krabs-money.wav` · Consecutive “Money, money, money!” calls from `assets/moves-in/characters/mr-krabs/voice/en/MrKrabs_161_EN.wav` (`MK_MoneyGonnaMakeMoney`), samples `[42777,78849)` at 44.1 kHz mono PCM16, 10 ms sine-squared fade in and 60 ms cosine-squared fade out. `CMakeLists.txt`, `src/platform/mixer.c`. | HEX-559 |
 | Decor, lights, moves, refunds, Sandbox undo and saves | `src/catalog.{c,h}`, `src/core/{day.c,grid.c,town.h,save.c}`, `src/{editor,story}.c`, `src/ui/{menus,neighborhood,decor}.c`, `tests/{decor,core}_test.c` | HEX-167, HEX-179–189 |
 | Player's Hall Monitor screenshot adaptation | `assets/desktop/wanted-poster.aseprite` → `assets/desktop/wanted-poster.png` · post, paper, lettering, yellow sketch | HEX-168, HEX-186 |

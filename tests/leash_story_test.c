@@ -105,11 +105,8 @@ int main(void)
     editor_action(&game,(Action){ACT_LEASH_PANEL,LEASH_JELLY});
     CHECK(game.panel == NO_PANEL);
     open_walk(LEASH_GARY);
-    game.gary.searching = true;
-    CHECK(hit(640,504).type == ACT_BLOCK);
-    editor_action(&game,(Action){ACT_LEASH_START,LEASH_GARY});
-    CHECK(!d->leash.kind);
-    game.gary.searching = false;
+    // Gary's ordinary wander cannot block the player's walk.
+    game.gary.visible = game.gary.moving = true;
     CHECK(hit(640,504).type == ACT_LEASH_START);
     close_panel();
 
@@ -155,7 +152,6 @@ int main(void)
     open_walk(LEASH_GARY);
     CHECK(hit(640,504).type == ACT_BLOCK);
     close_panel();
-    game.gary.searching = true;
     open_walk(LEASH_JELLY);
     press(hit(640,504),ACT_LEASH_START,LEASH_JELLY);
     CHECK(d->leash.kind == LEASH_JELLY);

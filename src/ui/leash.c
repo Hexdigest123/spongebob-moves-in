@@ -19,14 +19,13 @@ void leash_portrait(const Ui *ui, int kind, Vector2 center, float size, Color ti
     }
 }
 
-static const char *blocked(const Game *g, int kind)
+static const char *blocked(const Game *g)
 {
     const FirstDay *d = &g->day;
     if (d->leash.kind == LEASH_GARY)
         return d->leash.ticks ? "SpongeBob is walking Gary" : "Collect Gary's walk reward first";
     if (d->leash.kind == LEASH_JELLY)
         return d->leash.ticks ? "SpongeBob is walking a jellyfish" : "Collect the jellyfish walk reward first";
-    if (kind == LEASH_GARY && g->gary.searching) return "Find Gary near the Pineapple";
     if (g->meals[SPONGEBOB].left) return "SpongeBob is eating";
     if (g->receiving[SPONGEBOB].left) return "SpongeBob is enjoying a gift";
     if (g->celebration_left[SPONGEBOB]) return "SpongeBob is blowing bubbles";
@@ -88,7 +87,7 @@ void leash_panel(Ui *ui)
         ui_bar_button(ui,UI_GREEN,button,room ? "Collect reward" : "Balance full",
                       (Action){ACT_LEASH_CLAIM,kind},room);
     } else {
-        const char *reason = blocked(g,kind);
+        const char *reason = blocked(g);
         ui_activity_button(ui,UI_GREEN,button,reason ? reason : "Start walk",
                            (Action){ACT_LEASH_START,kind},!reason,cooldown);
     }
