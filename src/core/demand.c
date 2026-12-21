@@ -1,5 +1,6 @@
 #include "core/demand.h"
 #include "core/housing.h"
+#include "core/branches.h"
 #include "core/level.h"
 
 #include <limits.h>
@@ -129,6 +130,19 @@ void city_demand(const City *city, const FirstDay *day, DemandFilter filter, Cit
             Job job = day->kitchen.jobs[slot];
             if ((unsigned)job.food >= FOOD_COUNT) continue;
             ++active[s];
+            DishDemand *dish = &out->dish[job.food];
+            if (job.ticks) dish->cooking += recipes[job.food].yield;
+            else dish->ready += recipes[job.food].yield;
+        }
+    }
+    for (size_t i = 0; i < city_branch_count(city); ++i) {
+        const CityBranch *b = city_branch(city,i);
+        if (b->construction) continue;
+        slots[b->station] += b->slots;
+        for (int j = 0; j < b->slots; ++j) {
+            Job job = b->jobs[j];
+            if ((unsigned)job.food >= FOOD_COUNT) continue;
+            ++active[b->station];
             DishDemand *dish = &out->dish[job.food];
             if (job.ticks) dish->cooking += recipes[job.food].yield;
             else dish->ready += recipes[job.food].yield;

@@ -1,5 +1,6 @@
 #include "core/day.h"
 #include "core/housing.h"
+#include "core/city_internal.h"
 #include "core/level.h"
 
 #include <limits.h>
@@ -88,7 +89,12 @@ bool allowance_member(const FirstDay *d, int who)
 
 bool contest_room(const FirstDay *d)
 {
-    return d && d->kitchen.stock[BURGER] <= day_stock_limit(d,BURGER)-CONTEST_PATTIES;
+    return city_contest_room(NULL,d);
+}
+
+bool city_contest_room(const City *city, const FirstDay *d)
+{
+    return d && d->kitchen.stock[BURGER] <= city_stock_limit(city,d,BURGER)-CONTEST_PATTIES;
 }
 
 static bool pair_valid(const FirstDay *d, WorkPair pair)
@@ -471,10 +477,10 @@ bool work_valid(const FirstDay *day)
     if (day->lab_ticks && day->robot_parts == PARTS_LIMIT) return false;
     if (day->lab_ticks > 0 && day->work[PLANKTON].phase != WORK_IDLE) return false;
     if (day->builder) {
-        if (day->builder < -LOT_COUNT || day->builder > LOT_COUNT ||
+        if (day->builder < -GRILL_BUILDER || day->builder > GRILL_BUILDER ||
             !day_present(day,PATRICK) || day->work[PATRICK].phase != WORK_IDLE) return false;
         int lot = (day->builder > 0 ? day->builder : -day->builder)-1;
-        if (!day_skip_cost(day,lot)) return false;
+        if (lot == GRILL_BUILDER-1 ? !day->grill_site : !day_skip_cost(day,lot)) return false;
     }
     if (day->movie < 0 || day->movie > 1 || day->movie_done < 0 ||
         day->movie_cooldown < 0 || day->movie_cooldown > ACTIVITY_COOLDOWN_TICKS ||
@@ -819,6 +825,16 @@ bool day_send_builder(FirstDay *day, int lot)
     return true;
 }
 
+bool city_send_builder(City *city, CityId address)
+{
+    const CityBranch *b = city_location(city,address);
+    if (!b || !b->construction || b->station != GRILL || !city->attached ||
+        !city->story->grill_site || !available(city->story,PATRICK) ||
+        !work_valid(city->story) || city_work_queued(city,city->story,&b->construction)) return false;
+    city->story->builder = -GRILL_BUILDER;
+    return true;
+}
+
 bool day_spar_start(FirstDay *day)
 {
     if (!available(day,SANDY) || !available(day,SPONGEBOB) ||
@@ -885,7 +901,12 @@ static bool pair_claim(FirstDay *d, int lead, Payout *paid)
 
 bool day_contest_claim(FirstDay *d, Payout *paid)
 {
-    if (!contest_room(d) || !pair_claim(d,NEPTUNE,paid)) return false;
+    return city_contest_claim(NULL,d,paid);
+}
+
+bool city_contest_claim(const City *city, FirstDay *d, Payout *paid)
+{
+    if (!city_contest_room(city,d) || !pair_claim(d,NEPTUNE,paid)) return false;
     d->kitchen.stock[BURGER] += CONTEST_PATTIES;
     return true;
 }

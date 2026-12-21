@@ -1,0 +1,208 @@
+#include "editor.h"
+#include "city_menu.h"
+#include "ui/widgets.h"
+#include <limits.h>
+
+static void center(Game *g, Cell at, int facing)
+{
+    Footprint f = oriented(footprints[KRUSTY_KRAB],facing);
+    g->camera.center = project(at.x+(f.w-1)*.5f,at.y+(f.h-1)*.5f);
+    g->camera.center.y -= 52;
+}
+
+static void pin(Game *g, Cell at, int facing)
+{
+    g->preview = (Object){KRUSTY_KRAB,at.x,at.y};
+    g->preview_flipped = facing;
+    g->pinned = true;
+    center(g,at,facing);
+}
+
+static void place_restaurant(Game *g, const CityBranch *b)
+{
+    g->tool = PLACE;
+    g->branch_preview = true;
+    g->branch_moving = b ? b->id : 0;
+    g->house_moving = g->restore_lot = 0;
+    g->selected = g->hovered = g->moving = -1;
+    g->panel = NO_PANEL;
+    g->message_time = g->find_left = g->house_highlight = 0;
+    g->cue = CUE_TAP;
+    if (b) {
+        pin(g,b->at,b->facing);
+        return;
+    }
+
+    // Suggest the same orientation just across one tile of sand. Keep a
+    // clear gap on the doorstep side; even a suggestion needs confirmation.
+    Object first = g->town.objects[0];
+    int facing = g->town.flipped[0];
+    Footprint f = oriented(footprints[KRUSTY_KRAB],facing);
+    for (int gap = 1; gap >= 0; --gap)
+        for (int side = 0; side < 4; ++side) {
+            int64_t x = first.x, y = first.y;
+            if (side < 2) x += (side ? -1 : 1)*(f.w+gap);
+            else y += (side == 2 ? 1 : -1)*(f.h+gap);
+            if (x <= INT_MIN || x >= INT_MAX || y <= INT_MIN || y >= INT_MAX) continue;
+            Cell at = {(int)x,(int)y};
+            if (city_branch_check(g->city,&g->town,GRILL,at,facing,0) == PLACE_OK) {
+                pin(g,at,facing);
+                return;
+            }
+        }
+    g->preview.kind = KRUSTY_KRAB;
+    g->preview_flipped = facing;
+    g->pinned = false;
+    editor_preview_at(g,(Vector2){640,360});
+}
+
+void restaurant_confirm(Game *g)
+{
+    if (!g->branch_preview || g->preview.kind != KRUSTY_KRAB || !g->pinned ||
+        g->mode != STORY || g->tool != PLACE || g->panel != NO_PANEL) return;
+    Cell at = {g->preview.x,g->preview.y};
+    CityId moving = g->branch_moving;
+    bool ok = moving ? city_branch_move(g->city,&g->town,moving,at,g->preview_flipped) :
+                       city_branch_buy(g->city,&g->town,GRILL,2,at,g->preview_flipped) != 0;
+    if (!ok) {
+        editor_message(g,"Check your coins, workers and building site.");
+        return;
+    }
+    g->dirty = true;
+    g->tool = BROWSE;
+    g->branch_moving = g->branch_selected = g->house_hover = 0;
+    g->pinned = g->branch_preview = false;
+    g->preview_flipped = 0;
+    g->cue = CUE_PLACE;
+    story_layout_changed(g,KRUSTY_KRAB);
+    editor_message(g,moving ? "Krusty Krab 2 moved for free." : "Krusty Krab 2 started! Find it in City > Locations.");
+}
+
+void restaurant_select(Game *g, CityId id)
+{
+    const CityBranch *b = city_location(g->city,id);
+    if (!b || g->mode != STORY || g->panel != NO_PANEL || g->drag_food >= 0 ||
+        (g->tool != BROWSE && g->tool != RELOCATE)) return;
+    g->branch_selected = id;
+    g->following = 0;
+    g->house_follow = 0;
+    g->house_selected = id;
+    g->house_highlight = g->message_time = g->find_left = 0;
+    story_deselect(g);
+    if (g->tool == RELOCATE) {
+        place_restaurant(g,b);
+        return;
+    }
+    g->production_index = g->slot = -1;
+    g->station = b->station;
+    g->panel = b->construction || b->opening ? RESTAURANT_PANEL : PRODUCTION_PANEL;
+    g->cue = b->construction ? CUE_OPEN : CUE_KK_SELECT;
+}
+
+void restaurant_action(Game *g, Action action)
+{
+    if (g->mode != STORY || !g->city || g->tool != BROWSE || g->drag_food >= 0) return;
+    if (action.type == ACT_BRANCH_BUILD) {
+        if (g->panel != CITY_PANEL || g->overview.tab != CITY_GROWTH || g->overview.page ||
+            action.value != 2 || city_locations(g->city,GRILL,true) != 1 ||
+            city_allowance(city_progress(g->city),GRILL) < 2 ||
+            !chain_open(&g->day,GRILL) || !city_work_slots(g->city,&g->day) ||
+            g->day.kitchen.coins < SECOND_GRILL_PRICE) return;
+        place_restaurant(g,NULL);
+        return;
+    }
+    if (action.type == ACT_BRANCH_FIND) {
+        bool assigned = g->day.builder == GRILL_BUILDER || g->day.builder == -GRILL_BUILDER;
+        if ((g->panel != CITY_PANEL && g->panel != RECIPES_PANEL &&
+             !(g->panel == NO_PANEL && assigned)) || action.value < 0) return;
+        const CityBranch *b = city_branch(g->city,(size_t)action.value);
+        if (!b) return;
+        g->panel = NO_PANEL;
+        g->following = 0;
+        g->house_follow = 0;
+        g->house_selected = b->id;
+        g->house_highlight = 5;
+        g->message_time = g->find_left = 0;
+        g->cue = CUE_TAP;
+        center(g,b->at,b->facing);
+        return;
+    }
+    const CityBranch *b = city_location(g->city,g->branch_selected);
+    if (!b || (g->panel != RESTAURANT_PANEL && g->panel != PRODUCTION_PANEL)) return;
+    if (action.type == ACT_BRANCH_MOVE) {
+        place_restaurant(g,b);
+        return;
+    }
+    if (g->panel != RESTAURANT_PANEL) return;
+    if (action.type == ACT_BRANCH_BUILDER && b->construction) {
+        if (g->day.builder == GRILL_BUILDER || g->day.builder == -GRILL_BUILDER) {
+            g->day.builder = 0;
+            editor_message(g,"Patrick is off duty. Construction continues.");
+        } else {
+            if (!resident_available(g,PATRICK) || enjoying_meal(g,PATRICK) ||
+                !city_send_builder(g->city,b->id)) return;
+            editor_message(g,"Patrick is on his way to Krusty Krab 2!");
+        }
+        g->panel = NO_PANEL;
+        g->branch_selected = 0;
+        g->dirty = true;
+        g->cue = CUE_TAP;
+    } else if (action.type == ACT_BRANCH_FINISH && city_branch_finish(g->city,b->id,action.value)) {
+        g->dirty = true;
+        g->cue = CUE_PLACE;
+    } else if (action.type == ACT_BRANCH_WELCOME && city_branch_welcome(g->city,b->id)) {
+        g->dirty = true;
+        g->panel = PRODUCTION_PANEL;
+        g->cue = CUE_OPEN;
+    }
+}
+
+void restaurant_panel(Ui *ui)
+{
+    const Game *g = ui->game;
+    const CityBranch *b = city_location(g->city,g->branch_selected);
+    if (!b) return;
+    bool site = b->construction > 0;
+    int cost = branch_skip_cost(b);
+    bool afford = g->day.jelly >= cost;
+    bool helping = g->day.builder == GRILL_BUILDER, walking = g->day.builder == -GRILL_BUILDER;
+    ui_panel(ui,(Rectangle){198,132,884,468});
+    ui_plank(ui,(Rectangle){376,90,528,88});
+    if (ui->draw) {
+        Font f = ui->art->title;
+        ui_text(ui,f,"Krusty Krab 2",(Vector2){640,131},48,UI_CREAM);
+        Rectangle box = {249,202,782,249};
+        DrawRectangleRounded(box,.15f,12,UI_SEA);
+        DrawRectangleRoundedLinesEx(box,.15f,12,3,UI_BARK);
+        ui_second_grill(ui,b->facing,b->opening,(Rectangle){280,231,236,191});
+        ui_text(ui,f,site ? "Under construction" : "Grand Opening!",(Vector2){771,251},41,UI_HONEY);
+        if (site) {
+            Rectangle meter = {567,295,404,21};
+            DrawRectangleRounded(meter,1,12,UI_INK);
+            meter.width *= 1.f-b->construction/(float)SECOND_GRILL_BUILD;
+            if (meter.width > 0) DrawRectangleRounded(meter,1,12,UI_KELP);
+            int left = helping ? (b->construction+1)/2 : b->construction;
+            const char *pace = helping ? "Patrick building at 2x" : walking ? "Patrick on the way" :
+                               g->fast ? "Town speed 20x" : "Town speed 1x";
+            ui_text(ui,f,TextFormat("%s left   /   %s",ui_countdown(ui_job_eta(g,left)),pace),
+                    (Vector2){771,353},28,UI_CREAM);
+            ui_text(ui,f,TextFormat("%d jelly   /   Finish for 1 per 30 sec",g->day.jelly),
+                    (Vector2){771,400},24,afford ? UI_AQUA : UI_CORAL);
+        } else {
+            ui_text(ui,f,"Two new grill slots are ready!",(Vector2){771,316},31,UI_CREAM);
+            ui_text(ui,f,"Both kitchens share recipes and stock.",(Vector2){771,363},25,UI_AQUA);
+            ui_text(ui,f,"Orders and boosts stay here.",(Vector2){771,401},25,UI_AQUA);
+        }
+    }
+    ui_bar_button(ui,UI_PLANK,(Rectangle){252,488,135,65},site ? "Wait" : "Later",(Action){ACT_CLOSE,0},true);
+    ui_bar_button(ui,UI_BLUE,(Rectangle){394,488,site ? 135 : 275,65},site ? "Move" : "Move for free",
+                  (Action){ACT_BRANCH_MOVE,0},true);
+    if (site)
+        ui_bar_button(ui,UI_BLUE,(Rectangle){534,488,235,65},helping || walking ? "Recall Patrick" : "Send Patrick",
+                      (Action){ACT_BRANCH_BUILDER,0},helping || walking ||
+                      (ui_activity_available(g,PATRICK) && !city_work_queued(g->city,&g->day,&b->construction)));
+    ui_bar_button(ui,UI_GREEN,(Rectangle){site ? 774 : 689,488,site ? 254 : 339,65},
+                  site ? TextFormat("Finish: %d jelly",cost) : "Open kitchen",
+                  (Action){site ? ACT_BRANCH_FINISH : ACT_BRANCH_WELCOME,cost},!site || afford);
+    ui_icon_button(ui,UI_CANCEL,GLYPH_NONE,(Vector2){1058,151},78,NULL,(Action){ACT_CLOSE,0},true);
+}

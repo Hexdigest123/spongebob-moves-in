@@ -1,0 +1,179 @@
+#include "core/city_internal.h"
+#include "core/level.h"
+
+#include <limits.h>
+
+// Standalone Story callers have no City. Never use another town's capacity
+// or charge a detached preview for a live action.
+static bool live(const City *city, const FirstDay *day)
+{
+    return day && (!city || (city->attached && city->story == day));
+}
+
+int city_slots(const City *city, const FirstDay *day, Station station)
+{
+    if (!day || (unsigned)station >= STATION_COUNT || (city && city->story != day)) return 0;
+    int total = day_slots(day,station);
+    for (size_t i = 0; i < city_branch_count(city); ++i) {
+        const CityBranch *b = &city->branches[i];
+        if (b->station != station || b->construction || b->slots <= 0 || b->slots > BRANCH_JOB_COUNT)
+            continue;
+        if (b->slots > INT_MAX-total) return INT_MAX;
+        total += b->slots;
+    }
+    return total;
+}
+
+int city_stock_limit(const City *city, const FirstDay *day, int food)
+{
+    if (!day || (city && city->story != day) || (unsigned)food >= FOOD_COUNT) return 0;
+    return stock_limit(food,city_slots(city,day,recipes[food].station));
+}
+
+bool city_batch_fits(const City *city, const FirstDay *day, int food)
+{
+    if (!day || (city && city->story != day) || (unsigned)food >= FOOD_COUNT) return false;
+    return batch_fits(&day->kitchen,food,city_slots(city,day,recipes[food].station));
+}
+
+bool city_original_collect(City *city, FirstDay *day, int slot)
+{
+    return live(city,day) && day_collect_with_slots(day,slot,city_slots(city,day,job_station(slot)));
+}
+
+bool city_original_discard(City *city, FirstDay *day, int slot, int food)
+{
+    return live(city,day) &&
+           day_discard_with_slots(day,slot,food,city_slots(city,day,job_station(slot)));
+}
+
+bool branch_jobs_valid(const FirstDay *day, const CityBranch *b)
+{
+    if (!day || !b || b->station != GRILL || b->slots != 2 || !chain_open(day,b->station) ||
+        (unsigned)day->upgrades[b->station] > UPGRADE_LIMIT ||
+        (unsigned)b->construction > SECOND_GRILL_BUILD || (unsigned)b->boost > BOOST_MAX_TICKS ||
+        (b->construction && (b->opening || b->boost))) return false;
+    // Every saved position, including unused capacity, has a canonical idle state.
+    for (int i = 0; i < BRANCH_JOB_COUNT; ++i) {
+        Job job = b->jobs[i];
+        if (job.food == -1) {
+            if (job.ticks) return false;
+            continue;
+        }
+        if (b->construction || i >= b->slots || (unsigned)job.food >= FOOD_COUNT ||
+            orchard_only(job.food) || recipes[job.food].station != b->station ||
+            !day_recipe(day,job.food) || job.ticks < 0 ||
+            job.ticks > day_recipe_ticks(day,job.food)) return false;
+    }
+    return true;
+}
+
+bool city_upgrade(City *city, FirstDay *day, Station station)
+{
+    if (!live(city,day)) return false;
+    size_t count = city_branch_count(city);
+    for (size_t i = 0; i < count; ++i) {
+        const CityBranch *b = &city->branches[i];
+        if (b->station == station && !branch_jobs_valid(day,b)) return false;
+    }
+    // This charges the wallet once and adjusts the original jobs.
+    if (!day_upgrade(day,station)) return false;
+    for (size_t i = 0; i < count; ++i) {
+        CityBranch *b = &city->branches[i];
+        if (b->station != station || b->construction) continue;
+        for (int j = 0; j < b->slots; ++j)
+            job_apply_upgrade(&b->jobs[j],day->upgrades[station]);
+    }
+    return true;
+}
+
+static CityBranch *open_branch(const City *city, CityId id)
+{
+    if (!city || !city->attached || !id) return NULL;
+    const CityBranch *b = city_location(city,id);
+    if (!b || b->construction || !branch_jobs_valid(city->story,b)) return NULL;
+    return &city->branches[b-city->branches];
+}
+
+static CityBranch *order_at(const City *city, CityId id, int slot, int food)
+{
+    CityBranch *b = open_branch(city,id);
+    if (!b || slot < 0 || slot >= b->slots || (unsigned)food >= FOOD_COUNT ||
+        !day_recipe(city->story,food) || city->story->jelly < recipe_jelly(food)) return NULL;
+    return b;
+}
+
+bool branch_can_start(const City *city, CityId id, int slot, int food)
+{
+    const CityBranch *b = order_at(city,id,slot,food);
+    return b && kitchen_can_start_at(&city->story->kitchen,b->station,&b->jobs[slot],food);
+}
+
+bool branch_start(City *city, CityId id, int slot, int food)
+{
+    CityBranch *b = order_at(city,id,slot,food);
+    if (!b || !kitchen_start_at(&city->story->kitchen,b->station,&b->jobs[slot],food)) return false;
+    city->story->jelly -= recipe_jelly(food);
+    b->jobs[slot].ticks = day_recipe_ticks(city->story,food);
+    return true;
+}
+
+static Job *ready_job(City *city, CityId id, int slot)
+{
+    CityBranch *b = open_branch(city,id);
+    if (!b || slot < 0 || slot >= b->slots || !kitchen_valid(&city->story->kitchen)) return NULL;
+    Job *job = &b->jobs[slot];
+    return job->food != -1 && !job->ticks ? job : NULL;
+}
+
+bool branch_collect(City *city, CityId id, int slot)
+{
+    Job *job = ready_job(city,id,slot);
+    if (!job || !city_batch_fits(city,city->story,job->food)) return false;
+    // Ordinary recipe XP and level rewards only. The original kitchen owns
+    // first-cook bonuses, lessons and other Story progress.
+    const Recipe *r = &recipes[job->food];
+    if (!day_credit(city->story,(Payout){.xp=r->xp})) return false;
+    city->story->kitchen.stock[job->food] += r->yield;
+    *job = (Job){-1,0};
+    return true;
+}
+
+bool branch_discard(City *city, CityId id, int slot, int food)
+{
+    Job *job = ready_job(city,id,slot);
+    if (!job || job->food != food || city_batch_fits(city,city->story,food)) return false;
+    *job = (Job){-1,0};
+    return true;
+}
+
+bool branch_boost(City *city, CityId id, int minutes)
+{
+    CityBranch *b = open_branch(city,id);
+    int price = boost_price(minutes);
+    if (!b || b->boost || !price || city->story->jelly < price) return false;
+    city->story->jelly -= price;
+    b->boost = minutes*60*SIM_HZ;
+    return true;
+}
+
+bool branch_jobs_step(CityBranch *b, int active_ticks, bool fast)
+{
+    if (!b || b->construction || active_ticks <= 0 || b->slots <= 0 || b->slots > BRANCH_JOB_COUNT ||
+        (unsigned)b->boost > BOOST_MAX_TICKS) return false;
+    int used = b->boost < active_ticks ? b->boost : active_ticks;
+    b->boost -= used;
+    // Large offline intervals can saturate production_ticks before the bonus.
+    int64_t work = (int64_t)production_ticks(active_ticks,fast) + production_ticks(used,fast);
+    bool ready = false;
+    for (int i = 0; i < b->slots; ++i) {
+        Job *job = &b->jobs[i];
+        if (job->ticks <= 0) continue;
+        if (work < job->ticks) job->ticks -= (int)work;
+        else {
+            job->ticks = 0;
+            ready = true;
+        }
+    }
+    return ready;
+}

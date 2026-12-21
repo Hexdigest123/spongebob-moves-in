@@ -9,6 +9,7 @@
 #include "render/encounters.h"
 #include "core/city.h"
 #include "core/housing.h"
+#include "core/branches.h"
 #include "audio.h"
 #include "pickups.h"
 #include <stddef.h>
@@ -21,7 +22,8 @@ typedef enum { NO_PANEL, BUILD_PANEL, PAUSE_PANEL, HELP_PANEL, RESET_PANEL,
                  CONSTRUCTION_PANEL, UPGRADE_PANEL, FULL_PANEL, FILMS_PANEL, SCHOOL_PANEL, LAB_PANEL,
                    WORKSHOP_PANEL, POLICE_PANEL, LEASH_PANEL, DAILY_PANEL, OUTING_PANEL, FINDS_PANEL,
                       MUSEUM_PANEL, COOKOFF_PANEL, PASSPORT_PANEL, ALLOWANCE_PANEL, CINEMA_PANEL, JAIL_PANEL,
-                       SAVE_ERROR_PANEL, BRUSH_PANEL, HOUSES_PANEL, HOUSE_PANEL, CITY_PANEL } Panel;
+                       SAVE_ERROR_PANEL, BRUSH_PANEL, HOUSES_PANEL, HOUSE_PANEL, CITY_PANEL,
+                       RESTAURANT_PANEL } Panel;
 typedef enum { SANDBOX, STORY } Mode;
 typedef enum { SLOT_FREE, SLOT_SAVED, SLOT_INVALID } SlotState;
 typedef struct { SlotState state; FirstDay day; } SaveSlot;
@@ -70,7 +72,8 @@ typedef enum {
     ACT_FIND_ADDRESS, ACT_FOLLOW, ACT_HOUSES, ACT_HOUSE_BUILD, ACT_HOUSE_SELECT,
     ACT_HOUSE_PAGE, ACT_HOUSE_RENT, ACT_HOUSE_MOVE, ACT_HOUSE_VIEW, ACT_HOUSE_FOLLOW, ACT_CIVILIAN,
     ACT_CITY, ACT_CITY_TAB, ACT_CITY_PAGE, ACT_CITY_FILTER, ACT_CITY_DISH, ACT_CITY_DINER,
-    ACT_CITY_HOME, ACT_CITY_SHOP
+    ACT_CITY_HOME, ACT_CITY_SHOP, ACT_BRANCH_BUILD, ACT_BRANCH_FIND, ACT_BRANCH_MOVE,
+    ACT_BRANCH_WELCOME, ACT_BRANCH_FINISH, ACT_BRANCH_PICKUP, ACT_BRANCH_BUILDER
 } ActionType;
 enum { CITY_GROWTH, CITY_DEMAND, CITY_SHOPS, CITY_TABS, CITY_ROWS = 4 };
 const char *gene_review(int edition);
@@ -132,6 +135,8 @@ typedef struct {
     Town town;
     FirstDay day;
     City *city; // Borrowed from the platform session. Game snapshots never free this.
+    CityId branch_selected, branch_moving;
+    bool branch_preview;
     CityId house_moving, house_hover, house_selected, house_follow, house_press;
     bool fish_hover, rent_press;
     float house_highlight;
@@ -319,6 +324,7 @@ enum { MAP_SIDE = TOWN_SIZE / DAY_EDGE, MAP_PARCELS = MAP_SIDE * MAP_SIDE };
 static inline bool placement_needs_work(const Game *g)
 {
     if (g->mode != STORY || g->moving >= 0 || g->house_moving || g->restore_lot) return false;
+    if (g->branch_preview) return !g->branch_moving;
     if (civilian_house_kind(g->preview.kind)) return true;
     for (int i = 0; i < LOT_COUNT; ++i)
         if (lot_kinds[i] == g->preview.kind) return build_ticks(i) > 0;
@@ -542,6 +548,9 @@ static inline bool resident_foreground(const Game *g, int who)
 }
 static inline PlaceResult preview_result(const Game *g)
 {
+    if (g->mode == STORY && g->branch_preview)
+        return city_branch_check(g->city,&g->town,GRILL,(Cell){g->preview.x,g->preview.y},
+                                 g->preview_flipped,g->branch_moving);
     if (g->mode == STORY && civilian_house_kind(g->preview.kind))
         return city_house_check(g->city,&g->town,(Cell){g->preview.x,g->preview.y},
                                 g->preview_flipped,g->house_moving);

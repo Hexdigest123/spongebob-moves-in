@@ -323,15 +323,24 @@ PlaceResult city_check_story(const City *city, const Town *town, Object o, int m
     return city_keeps_house_access(city,town,(Cell){o.x,o.y},f,old) ? PLACE_OK : PLACE_OCCUPIED;
 }
 
+static bool clear_of_paths(const Town *town, Cell at, Footprint f)
+{
+    if (at.x <= -f.w || at.y <= -f.h || at.x >= TOWN_SIZE || at.y >= TOWN_SIZE) return true;
+    for (int y = at.y; y < at.y+f.h; ++y)
+        for (int x = at.x; x < at.x+f.w; ++x)
+            if (town_inside((Cell){x,y}) && town->paths[y][x]) return false;
+    return true;
+}
+
 bool city_validate_layout(const City *city, const Town *town)
 {
     if (!city || !town || town->count < DAY_OPENING || town->count > MAX_OBJECTS) return false;
-    for (size_t i = 0; i < city->home_count; ++i) {
-        Cell c = city->homes[i].at;
-        if (c.x < -1 || c.y < -1 || c.x >= TOWN_SIZE || c.y >= TOWN_SIZE) continue;
-        for (int y = c.y; y < c.y+2; ++y)
-            for (int x = c.x; x < c.x+2; ++x)
-                if (town_inside((Cell){x,y}) && town->paths[y][x]) return false;
+    for (size_t i = 0; i < city->home_count; ++i)
+        if (!clear_of_paths(town,city->homes[i].at,footprints[CIVILIAN_HOME])) return false;
+    for (size_t i = 0; i < city->branch_count; ++i) {
+        const CityBranch *b = city->branches+i;
+        int kind = chain_kind(b->station);
+        if (kind < 0 || !clear_of_paths(town,b->at,oriented(footprints[kind],b->facing))) return false;
     }
     for (int i = 0; i < town->count; ++i) {
         Footprint f = town_footprint(town,footprints,i);
@@ -429,7 +438,15 @@ static bool story_order(const FirstDay *day, int i, CityRecord *out)
 
 bool city_get(const City *city, CityId id, CityRecord *out)
 {
-    if (city && out && id >= CITY_DYNAMIC && city->home_count) {
+    if (city && out && id >= CITY_DYNAMIC) {
+        const CityBranch *branch = city_location(city,id);
+        if (branch) {
+            CityBuilding b = {.object={chain_kind(branch->station),branch->at.x,branch->at.y},
+                              .facing=branch->facing,.placement=CITY_PLACED,
+                              .construction=branch->construction,.boost=branch->boost};
+            *out = (CityRecord){.type=CITY_BUILDING,.id=id,.building=b};
+            return true;
+        }
         const CityHome *home = city_address(city,id);
         if (home && home->id == id) {
             CityBuilding b = {.object={city_house_kind(home->id),home->at.x,home->at.y},.facing=home->facing,
@@ -473,7 +490,7 @@ static bool append_record(City *city, CityRecord record)
     return true;
 }
 
-static void occupy(City *city, Object o, Footprint size, CityId id)
+void city_occupy(City *city, Object o, Footprint size, CityId id)
 {
     for (int y = 0; y < size.h; ++y)
         for (int x = 0; x < size.w; ++x) {
@@ -485,7 +502,7 @@ static void occupy(City *city, Object o, Footprint size, CityId id)
 
 void city_house_occupy(City *city, Cell at, CityId id)
 {
-    occupy(city,(Object){CIVILIAN_HOME,at.x,at.y},footprints[CIVILIAN_HOME],id);
+    city_occupy(city,(Object){CIVILIAN_HOME,at.x,at.y},footprints[CIVILIAN_HOME],id);
 }
 
 static bool story_building(City *city, const Town *town, int index, CityId id, int construction)
@@ -563,7 +580,7 @@ static void index_story(City *city, const Town *town)
     for (size_t i = 0; i < city->used && city->records[i].id < CITY_DYNAMIC; ++i) {
         CityRecord *r = city->records+i;
         if (r->type != CITY_BUILDING || r->building.placement != CITY_PLACED) continue;
-        occupy(city,r->building.object,town_footprint(town,footprints,index++),r->id);
+        city_occupy(city,r->building.object,town_footprint(town,footprints,index++),r->id);
     }
     city_sync_roads(city,town);
 }
@@ -642,6 +659,7 @@ void city_free(City *city)
     free(city->lookup);
     free(city->records);
     free(city->homes);
+    free(city->branches);
     free(city->paving);
     free(city);
 }
@@ -750,8 +768,9 @@ static bool valid_owner(const City *city, const CityRecord *record)
 
 bool city_restore(City *city, CityRecord record)
 {
-    // BBC4 stores all engineering records before its permanent ID pairs.
-    if (!city || city->home_count || record.id < city->next_id || record.id == UINT64_MAX) return false;
+    // Engineering records precede all permanent houses and shops.
+    if (!city || city->home_count || city->branch_count ||
+        record.id < city->next_id || record.id == UINT64_MAX) return false;
     if (record.type == CITY_BUILDING) {
         if (!city_can_place(city,record.building,0)) return false;
     } else if (!valid_owner(city,&record)) return false;
@@ -759,7 +778,7 @@ bool city_restore(City *city, CityRecord record)
     city->next_id = record.id+1;
     if (record.type == CITY_BUILDING && record.building.placement == CITY_PLACED) {
         Object o = record.building.object;
-        occupy(city,o,oriented(footprints[o.kind],record.building.facing),record.id);
+        city_occupy(city,o,oriented(footprints[o.kind],record.building.facing),record.id);
     }
     return true;
 }
@@ -783,8 +802,8 @@ bool city_move(City *city, CityId id, Cell to, int facing)
     if (!city_can_place(city,b,id)) return false;
     Footprint size = footprints[b.object.kind];
     if (r->building.placement == CITY_PLACED)
-        occupy(city,r->building.object,oriented(size,r->building.facing),0);
-    occupy(city,b.object,oriented(size,b.facing),id);
+        city_occupy(city,r->building.object,oriented(size,r->building.facing),0);
+    city_occupy(city,b.object,oriented(size,b.facing),id);
     r->building = b;
     return true;
 }
@@ -798,7 +817,7 @@ bool city_remove(City *city, CityId id)
             if (owner(city->records+i) == id) return false;
         CityBuilding b = r->building;
         if (b.placement == CITY_PLACED)
-            occupy(city,b.object,oriented(footprints[b.object.kind],b.facing),0);
+            city_occupy(city,b.object,oriented(footprints[b.object.kind],b.facing),0);
     }
     size_t tail = city->used-(size_t)(r-city->records)-1;
     memmove(r,r+1,tail*sizeof *r);

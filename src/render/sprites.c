@@ -695,6 +695,8 @@ bool art_load(Art *art)
     load_texture(&art->canoe,NULL,"desktop/ticki-canoe.png",false,&report);
     load_texture(&art->paddler,NULL,"desktop/ticki-paddler.png",false,&report);
     load_grill(art,&report);
+    load_texture(&art->marquee,&art->marquee_mask,"desktop/grill-marquee.png",false,&report);
+    if (art->marquee.width != 1364 || art->marquee.height != 1092) ++report.failed;
     load_texture(&art->garden_closed,NULL,"shared/frames/debrisdeco/GardenPlot_PreOpen.png",false,&report);
     static const char *const growing[TREE_TYPES] = {
         "shared/frames/debrisdeco/AppleTree_Unfruited.png",
@@ -837,6 +839,9 @@ void art_unload(Art *art)
     art->tiki_masks = (Image){0};
     free_texture(&art->rock_sand);
     free_texture(&art->builder);
+    free_texture(&art->marquee);
+    if (art->marquee_mask.data) UnloadImage(art->marquee_mask);
+    art->marquee_mask = (Image){0};
     for (int i = 0; i < 4; ++i) {
         free_texture(&art->grill[i][0]);
         free_texture(&art->grill[i][1]);

@@ -3,6 +3,7 @@
 
 #include "core/city.h"
 #include "core/housing.h"
+#include "core/branches.h"
 
 enum {
     CITY_CELLS = DAY_EDGE*DAY_EDGE,
@@ -34,6 +35,8 @@ struct City {
     size_t painted, paving_capacity;
     CityHome *homes; // In permanent ID order. Independent of the compact Story slots.
     size_t home_count, home_capacity;
+    CityBranch *branches;
+    size_t branch_count, branch_capacity;
 };
 
 // Replay already paid purchases without debiting the wallet a second time.
@@ -41,6 +44,10 @@ bool city_extend(City *city, Cell parcel);
 bool city_connected(const City *city);
 // Live traversal cost: blocked 0, paved 1, sand 3.
 int city_step_cost(const City *city, Cell cell);
+bool city_cursor_valid(const City *city);
+PlaceResult city_dynamic_site(const City *city, const Town *town, Cell at, Footprint size,
+                              CityId id, bool indexed);
+void city_occupy(City *city, Object o, Footprint size, CityId id);
 void city_house_occupy(City *city, Cell at, CityId id);
 bool city_house_restore(City *city, const Town *town, CityHome home);
 bool city_houses_valid(const City *city, const Town *town);

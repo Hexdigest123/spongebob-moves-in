@@ -201,6 +201,21 @@ static void place_markers(Layout *layout, const Ui *ui)
         }
     }
 
+    for (size_t i = 0; i < city_branch_count(g->city); ++i) {
+        const CityBranch *b = city_branch(g->city,i);
+        if (b->construction || b->id == g->branch_moving) continue;
+        Footprint f = oriented(footprints[chain_kind(b->station)],b->facing);
+        Vector2 roof = cell_screen(g->camera,b->at.x+(f.w-1)*.5f,b->at.y+(f.h-1)*.5f);
+        if (!visible_column(view,roof,roof.y-138*z)) continue;
+        roof.y -= 138*z;
+        for (int j = 0; j < b->slots; ++j) {
+            Job job = b->jobs[j];
+            if (job.food < 0 || job.ticks) continue;
+            Vector2 target = {roof.x+(2*j-b->slots+1)*(r+8),roof.y-r-15};
+            add_marker(layout,roof,target,ACT_BRANCH_PICKUP,(int)i*BRANCH_JOB_COUNT+j,job.food);
+        }
+    }
+
     // Let ripe trees spread around existing jobs without moving those targets.
     for (int i = 0; i < g->town.count; ++i) {
         Object o = g->town.objects[i];
@@ -274,8 +289,8 @@ int pickup_targets(Ui *ui, Rectangle bounds[PICKUP_CAPACITY])
         float size = hot ? r+3 : r;
         Color sea = ColorTint(UI_SEA,tint);
         DrawCircleV((Vector2){p.x,p.y+2},size+1,ColorAlpha(sea,.36f));
-        bool full = yield ? day->kitchen.stock[m.food] > day_stock_limit(day,m.food)-yield :
-                            m.food >= 0 && !day_batch_fits(day,m.food);
+        bool full = yield ? day->kitchen.stock[m.food] > city_stock_limit(ui->game->city,day,m.food)-yield :
+                            m.food >= 0 && !city_batch_fits(ui->game->city,day,m.food);
         DrawCircleV(p,size,ColorAlpha(full ? UI_HONEY : ColorTint(UI_AQUA,tint),.75f));
         DrawRing(p,size-1,size+2,0,360,48,hot ? UI_HONEY : full ? UI_CORAL : sea);
         ui_image(ui,ui->art->ui[UI_BUBBLE],square(p,size),ColorAlpha(tint,.82f),false);

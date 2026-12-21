@@ -32,7 +32,8 @@ static int compare_sprites(const void *a, const void *b)
     if (x->foreground && x->fish != y->fish) return x->fish ? 1 : -1;
     if (x->depth != y->depth) return x->depth < y->depth ? -1 : 1;
     if (x->fish != y->fish) return x->fish ? -1 : 1;
-    return (x->home->id > y->home->id) - (x->home->id < y->home->id);
+    CityId a_id = home_sprite_id(*x), b_id = home_sprite_id(*y);
+    return (a_id > b_id) - (a_id < b_id);
 }
 
 static bool append(HomeView *view, size_t *capacity, HomeSprite sprite)
@@ -49,6 +50,21 @@ static bool append(HomeView *view, size_t *capacity, HomeSprite sprite)
     return true;
 }
 
+static bool append_building(const Game *g, const Art *art, Rectangle area, HomeView *view,
+                            size_t *capacity, HomeSprite s)
+{
+    Object o = home_sprite_object(s);
+    if ((unsigned)o.kind >= KIND_COUNT) return true;
+    int facing = home_sprite_facing(s);
+    s.box = object_box(g,art,o,facing);
+    if (!CheckCollisionRecs(s.box,area)) return true;
+    Footprint fp = oriented(footprints[o.kind],facing);
+    s.depth = 2*((double)o.x+o.y)+fp.w+fp.h-2;
+    s.opacity = 1;
+    s.foreground = located_address(g,home_sprite_id(s));
+    return append(view,capacity,s);
+}
+
 HomeView visible_homes(const Game *g, const Art *art, Rectangle area)
 {
     HomeView view = {0};
@@ -57,12 +73,8 @@ HomeView visible_homes(const Game *g, const Art *art, Rectangle area)
     float z = zoom_scale(g->camera.zoom);
     for (size_t i = 0; i < count; ++i) {
         const CityHome *h = city_home(g->city,i);
-        if (g->tool != PLACE || g->house_moving != h->id) {
-            Rectangle box = object_box(g,art,home_object(h),h->facing);
-            double depth = 2*((double)h->at.x+h->at.y+1); // Center of the 2x2 lot.
-            HomeSprite house = {h,box,depth,1,false,located_house(g,h)};
-            if (CheckCollisionRecs(box,area) && !append(&view,&capacity,house)) break;
-        }
+        if ((g->tool != PLACE || g->house_moving != h->id) &&
+            !append_building(g,art,area,&view,&capacity,(HomeSprite){.home=h})) break;
         if (h->construction || h->phase == HOUSE_SITE || h->phase == HOUSE_INSIDE) continue;
         float opacity = 1;
         if (h->phase == HOUSE_ENTER || h->phase == HOUSE_EXIT) opacity -= door_progress(h);
@@ -76,8 +88,15 @@ HomeView visible_homes(const Game *g, const Art *art, Rectangle area)
         bool match = civilian_match(g,i,h);
         bool front = g->house_follow == h->id || h->wish.eating > 0 || match;
         if (front) opacity = fmaxf(.5f,opacity);
-        HomeSprite fish = {h,box,2*((double)pos.x+pos.y),opacity,true,front};
+        HomeSprite fish = {.home=h,.box=box,.depth=2*((double)pos.x+pos.y),
+                           .opacity=opacity,.fish=true,.foreground=front};
         if (CheckCollisionRecs(box,area) && !append(&view,&capacity,fish)) break;
+    }
+    count = city_branch_count(g->city);
+    for (size_t i = 0; i < count; ++i) {
+        const CityBranch *b = city_branch(g->city,i);
+        if (g->tool == PLACE && g->branch_moving == b->id) continue;
+        if (!append_building(g,art,area,&view,&capacity,(HomeSprite){.branch=b})) break;
     }
     if (view.count > 1) qsort(view.items,view.count,sizeof *view.items,compare_sprites);
     return view;
@@ -116,7 +135,7 @@ static FishPose animation(const Game *g, const CityHome *h, float *phase)
 
 bool civilian_hit(const Game *g, const Art *art, HomeSprite s, Vector2 point)
 {
-    if (s.opacity*255 < 48 || !CheckCollisionPointRec(point,s.box)) return false;
+    if (!s.home || !s.fish || s.opacity*255 < 48 || !CheckCollisionPointRec(point,s.box)) return false;
     // Sample the same frame and direction as the renderer, including
     // transparent spaces between fins and legs.
     const CityHome *h = s.home;
@@ -207,6 +226,7 @@ static void meal(const Art *art, HomeSprite s, FishPose pose, float phase)
 
 void civilian_pose(const Game *g, const Art *art, HomeSprite s, bool mask)
 {
+    if (!s.home || !s.fish) return;
     const CityHome *h = s.home;
     float phase;
     FishPose pose = animation(g,h,&phase);
@@ -224,7 +244,7 @@ void civilian_pose(const Game *g, const Art *art, HomeSprite s, bool mask)
 // Keep the coin pick target on its roof throughout the little bob.
 static float rent_marker(const Game *g, HomeView view, HomeSprite s, Vector2 *center)
 {
-    if (s.fish || s.home->construction || s.home->rent || g->tool != BROWSE) return 0;
+    if (!s.home || s.fish || s.home->construction || s.home->rent || g->tool != BROWSE) return 0;
     float radius = fminf(28,27*zoom_scale(g->camera.zoom));
     *center = (Vector2){s.box.x+s.box.width*.5f,s.box.y-radius-8};
     // Keep every foreground recipient clear of a neighbor's coin.

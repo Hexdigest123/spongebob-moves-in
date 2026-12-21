@@ -327,6 +327,7 @@ static Texture2D choice_icon(const Art *art, Action act)
     if (act.type == ACT_BEACH_PANEL) return art->objects[GOO_SIGN];
     if (act.type == ACT_SCHOOL_PANEL) return art->objects[lot_kinds[school_lot(act.value)]];
     if (act.type == ACT_FIND) return art->objects[act.value];
+    if (act.type == ACT_BRANCH_FIND) return art->objects[KRUSTY_KRAB];
     if (act.type == ACT_FISH_PANEL) return art->ui[UI_NET];
     if (act.type == ACT_FIELDS) return art->objects[FIELDS_SIGN];
     if (act.type == ACT_MOVIE_PANEL) return art->objects[CINEMA];
@@ -365,7 +366,8 @@ static int choices_for(const Game *g, Choice choices[MAX_CHOICES])
     }
     if (who == PATRICK && g->day.builder) {
         int site = g->day.builder > 0 ? g->day.builder : -g->day.builder;
-        choices[count++] = (Choice){"Find work site",{ACT_FIND,lot_kinds[site-1]}};
+        choices[count++] = site == GRILL_BUILDER ? (Choice){"Find work site",{ACT_BRANCH_FIND,0}} :
+                                                   (Choice){"Find work site",{ACT_FIND,lot_kinds[site-1]}};
     } else if (who != NEPTUNE && who != PEARL && day_work_unlocked(&g->day,who))
         choices[count++] = (Choice){work_name(who),{ACT_WORK_PANEL,who}};
     if ((who == PEARL || who == KRABS) && day_present(&g->day,PEARL) && !g->day.pearl_line)

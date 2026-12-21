@@ -1142,10 +1142,18 @@ static void stage_builder(Game *g)
 {
     Walker *w = &g->walkers[PATRICK];
     int lot = abs(g->day.builder)-1;
-    Cell origin = g->day.lots[lot];
-    int facing = day_lot_facing(&g->day,lot);
+    const CityBranch *branch = lot == GRILL_BUILDER-1 ? city_branch(g->city,0) : NULL;
+    if (!branch && (unsigned)lot >= LOT_COUNT) {
+        g->day.builder = 0;
+        release_builder(w);
+        return;
+    }
+    Cell origin = branch ? branch->at : g->day.lots[lot];
+    int facing = branch ? branch->facing : day_lot_facing(&g->day,lot);
     bool rear = facing & 2;
-    Footprint f = town_footprint(&g->town,footprints,day_lot_index(&g->day,lot));
+    int kind = branch ? KRUSTY_KRAB : lot_kinds[lot];
+    Footprint f = branch ? oriented(footprints[kind],facing) :
+                           town_footprint(&g->town,footprints,day_lot_index(&g->day,lot));
     int best = INT_MAX;
     for (int y = -2; y <= f.h+1; ++y) {
         for (int x = -2; x <= f.w+1; ++x) {
@@ -1157,7 +1165,7 @@ static void stage_builder(Game *g)
             if (dx && dy) cost += 8;
             if (!dx && !dy) cost += 6;
             if (facing & 1 ? dy : dx) ++cost;
-            if (obscured(&g->town,project(c.x,c.y),rear ? lot_kinds[lot] : -1)) cost += 12;
+            if (obscured(&g->town,project(c.x,c.y),rear ? kind : -1)) cost += 12;
             if (cost < best) {
                 best = cost;
                 w->build_mark = c;
@@ -2203,7 +2211,8 @@ void walk_step(Game *g, int ticks)
             }
             if (i == PATRICK && g->day.builder) {
                 if (!w->build_site) stage_builder(g);
-                if ((!held || (g->panel == CONSTRUCTION_PANEL && g->tool == BROWSE)) &&
+                if ((!held || ((g->panel == CONSTRUCTION_PANEL || g->panel == RESTAURANT_PANEL) &&
+                               g->tool == BROWSE)) &&
                     g->day.builder < 0) {
                     gather(g,i);
                     if (on_mark(w)) {

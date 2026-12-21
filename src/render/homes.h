@@ -5,14 +5,15 @@
 #include "core/housing.h"
 #include "render/shadows.h"
 
-// Both a pedestrian and their building select the same permanent address.
+// Buildings return the permanent home or branch ID. Pedestrians select their home.
 CityId pick_house(const Game *g, const Art *art, Vector2 point, bool *fish);
 Vector2 civilian_position(const CityHome *home);
 
-// A frame borrows the visible addresses from City. The house and its walker
-// have independent bounds and depth keys; either can be far off camera.
+// A frame borrows one of home or branch per sprite. Only homes have walkers,
+// with independent bounds and depth keys; either can be far off camera.
 typedef struct {
     const CityHome *home;
+    const CityBranch *branch;
     Rectangle box;
     double depth; // Twice the sum of the feet's grid coordinates, like object_depth().
     float opacity;
@@ -29,21 +30,41 @@ static inline Object home_object(const CityHome *h)
     return (Object){city_house_kind(h->id),h->at.x,h->at.y};
 }
 
+static inline Object branch_object(const CityBranch *b)
+{
+    return (Object){chain_kind(b->station),b->at.x,b->at.y};
+}
+
+static inline CityId home_sprite_id(HomeSprite s)
+{
+    return s.branch ? s.branch->id : s.home ? s.home->id : 0;
+}
+
+static inline Object home_sprite_object(HomeSprite s)
+{
+    return s.branch ? branch_object(s.branch) : home_object(s.home);
+}
+
+static inline int home_sprite_facing(HomeSprite s)
+{
+    return s.branch ? s.branch->facing : s.home->facing;
+}
+
+// The work queue compares the live timer's address, not its value.
+static inline const int *home_sprite_timer(HomeSprite s)
+{
+    return s.branch ? &s.branch->construction : &s.home->construction;
+}
+
 static inline bool before_lot(HomeSprite s, int64_t depth)
 {
     // At a tie, pedestrians precede buildings and Story lots precede houses.
     return !s.foreground && (s.depth < depth || (s.depth == depth && s.fish));
 }
 
-static inline bool located_house(const Game *g, const CityHome *h)
+static inline bool located_address(const Game *g, CityId id)
 {
-    return !g->house_follow && g->house_highlight > 0 && g->house_selected == h->id;
-}
-
-static inline int home_light_phase(const CityHome *h)
-{
-    // A small stable seed for the dusk animation, never a Town array index.
-    return (int)(h->id % 65536);
+    return id && !g->house_follow && g->house_highlight > 0 && g->house_selected == id;
 }
 
 HomeView visible_homes(const Game *g, const Art *art, Rectangle area);

@@ -71,6 +71,8 @@ typedef struct {
     Texture2D lifted_rear;
     Image lifted_rear_mask;
     Texture2D grill[4][2]; // Production frame, facing
+    Texture2D marquee; // Facing columns, permanent numeral and removable ribbon rows.
+    Image marquee_mask;
     Image lifted_rock_mask;
     Texture2D reverse[KIND_COUNT]; // Signs corrected for the alternate facing
     Texture2D rear[KIND_COUNT], rear_shadow[KIND_COUNT], rear_glass[KIND_COUNT];
@@ -94,6 +96,7 @@ typedef struct {
 } Art;
 
 bool art_load(Art *art);
+void draw_marquee(const Art *art, Rectangle box, int facing, bool opening, Color tint);
 void art_unload(Art *art);
 bool cast_init(Cast *cast);
 void cast_free(Cast *cast);

@@ -22,6 +22,7 @@ typedef enum {
     JAIL_LOT, LOT_COUNT
 } Lot;
 enum { PLOT_OFFER = LOT_COUNT, EXTRA_PLOTS = PLOT_COUNT - START_PLOTS };
+enum { GRILL_BUILDER = LOT_COUNT+1 }; // Signed like lot+1, serialized only by BBC7.
 enum { LIGHT_OFFER = LOT_COUNT + 1, LIGHT_COUNT = 7, LIGHT_LIMIT = 24 };
 enum { TREE_OFFER = LIGHT_OFFER + LIGHT_COUNT, TREE_TYPES = 4, TREE_LIMIT = 24 };
 typedef struct { int kind, x, y, ticks, yield; } FruitTree;
@@ -190,6 +191,7 @@ typedef struct {
     int upgrades[STATION_COUNT]; // permanent efficiency tier per production building
     int boost[STATION_COUNT]; // double production, remaining active (not production) ticks
     int builder; // Patrick: 0 free, -(lot+1) walking, +(lot+1) hammering
+    bool grill_site; // Derived from the second restaurant's construction on load.
     int opening_flips;
     uint64_t lot_flips; // bit per Lot, independent of live Town order
     uint32_t stored_decor; // Owned, off-map lots retain their facing bits.
@@ -287,6 +289,8 @@ bool day_contest_start(FirstDay *day);
 bool contest_member(const FirstDay *day, int who);
 bool contest_room(const FirstDay *day);
 bool day_contest_claim(FirstDay *day, Payout *paid);
+bool city_contest_room(const struct City *city, const FirstDay *day);
+bool city_contest_claim(const struct City *city, FirstDay *day, Payout *paid);
 bool day_allowance_start(FirstDay *day);
 bool allowance_member(const FirstDay *day, int who);
 bool day_allowance_claim(FirstDay *day, Payout *paid);
@@ -471,12 +475,15 @@ uint64_t day_build_step(FirstDay *day, int ticks); // bit per newly completed lo
 int day_skip_cost(const FirstDay *day, int lot);
 bool day_skip_build(FirstDay *day, int lot);
 bool day_send_builder(FirstDay *day, int lot);
+bool city_send_builder(struct City *city, uint64_t address);
 int day_upgrade_cost(const FirstDay *day, Station station);
 int upgrade_price(int tier); // one-based
+void job_apply_upgrade(Job *job, int tier); // tier just purchased
 bool day_upgrade(FirstDay *day, Station station);
 int boost_price(int minutes);
 bool day_boost(FirstDay *day, Station station, int minutes);
 int day_production_eta(const FirstDay *day, int food, int ticks, bool fast);
+int production_eta(int boost, int ticks, bool fast);
 int day_recipe_ticks(const FirstDay *day, int food);
 bool day_unlocked(const FirstDay *day, int lot);
 bool day_owned(const FirstDay *day, Cell cell);
@@ -514,6 +521,9 @@ bool day_can_start(const FirstDay *day, int slot, int food);
 bool day_start(FirstDay *day, int slot, int food);
 bool day_collect(FirstDay *day, int slot);
 bool day_discard(FirstDay *day, int slot, int food);
+// The job stays in its original slot. Capacity includes other open locations.
+bool day_collect_with_slots(FirstDay *day, int slot, int slots);
+bool day_discard_with_slots(FirstDay *day, int slot, int food, int slots);
 int day_rent_left(const FirstDay *day, int who); // simulation ticks, -1 without a home
 bool day_take_rent(FirstDay *day, int who);
 bool day_rent(FirstDay *day);

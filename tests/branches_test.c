@@ -1,0 +1,309 @@
+/* HEX-590: permanent shops share land, IDs and builders with civilian homes. */
+#include "core/city_clear.h"
+#include "core/city_internal.h"
+#include "core/level.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define CHECK(expr) do { if (!(expr)) { \
+    fprintf(stderr,"%s:%d: %s\n",__FILE__,__LINE__,#expr); exit(EXIT_FAILURE); \
+} } while (0)
+
+static FirstDay day;
+static Town town;
+static const Cell shop = {23,1};
+
+// Keep the northern row of parcels available for the test street.
+static void place(int kind)
+{
+    for (int y = DAY_EDGE; y < TOWN_SIZE; ++y)
+        for (int x = 0; x < TOWN_SIZE; ++x) {
+            Object o = {kind,x,y};
+            if (day_check(&day,&town,o,-1) != PLACE_OK) continue;
+            CHECK(day_build(&day,&town,o));
+            return;
+        }
+    CHECK(false);
+}
+
+static City *start(void)
+{
+    day_init(&day);
+    day.sectors = 0xffff;
+    day.kitchen.coins = 200000;
+    day.kitchen.xp = passport_xp(PASSPORT_LAST);
+    CHECK(day_town(&day,&town));
+    place(PINEAPPLE);
+    day.harvests = 63;
+    day.kitchen.stock[BURGER] = 1;
+    place(DAVE_HOME);
+    CHECK(day_deliver(&day,DAVE,0,NULL) && day_clear(&day,(Cell){26,9},0));
+    const int sites[] = {BAKERY,MOAI,ROCK_HOME,NET_STORE,JUDY_HOME,HARRY_HOME,TREEDOME,
+                         POLICE_STATION,CHUM_BUCKET,CHUMINATOR,ANCHOR_HOME,JAIL,CINEMA};
+    for (size_t i = 0; i < sizeof sites/sizeof sites[0]; ++i) place(sites[i]);
+    CHECK(day_welcome_gene(&day));
+    day.chum_made = day.chum_served = day.wishes[PLANKTON].served = 1;
+    day.lab_done = day.work_done[PLANKTON] = 1;
+    place(WORKSHOP);
+    CHECK(passport_claim(&day,PASSPORT_LAST,NULL) && day_valid(&day));
+    City *city = city_import(&day,11);
+    CHECK(city && city_attach(city,&day));
+    for (int i = 0; i < 5; ++i) {
+        if (!city_work_slots(city,&day)) city_houses_away(city,HOUSE_BUILD,false);
+        CHECK(city_house_buy(city,&town,(Cell){1+i*4,1},1));
+    }
+    CHECK(city_occupied_homes(city) == 4);
+    city_wishes_init(city);
+    CivilianWish *wish = &city->homes[0].wish;
+    wish->served = 20;
+    wish->offer = 21;
+    wish->previous = wish->food;
+    CHECK(city_wish_valid(&day,city_home(city,0)));
+    CHECK(!city_branch_buy(city,&town,GRILL,2,shop,0));
+    city_houses_away(city,HOUSE_BUILD,false);
+    city_wishes_init(city);
+    CHECK(city_occupied_homes(city) == 5 && city_served(city) == 20);
+    return city;
+}
+
+static void availability(void)
+{
+    CHECK(!city_branch_count(NULL) && !city_branch(NULL,0) && !city_location(NULL,1));
+    CHECK(!city_locations(NULL,GRILL,true) && !city_branches_step(NULL,20,true));
+    day_init(&day);
+    City *city = city_import(&day,11);
+    CHECK(city && !city_locations(city,GRILL,false) && city_locations(city,GRILL,true) == 1);
+    CHECK(!city_locations(city,OVEN,true) && !city_locations(city,FARM,true));
+    city_free(city);
+
+    city = start();
+    CHECK(city_locations(city,GRILL,false) == 1 && city_locations(city,OVEN,true) == 1);
+    CHECK(!city_locations(city,STATION_COUNT,true));
+    --city->homes[0].wish.served;
+    CHECK(!city_branch_buy(city,&town,GRILL,2,shop,0));
+    ++city->homes[0].wish.served;
+    day.construction[PINEAPPLE_LOT] = 1;
+    CHECK(!city_branch_buy(city,&town,GRILL,2,shop,0));
+    day.construction[PINEAPPLE_LOT] = 0;
+    day.kitchen.coins = SECOND_GRILL_PRICE-1;
+    CHECK(!city_branch_buy(city,&town,GRILL,2,shop,0));
+    ++day.kitchen.coins;
+    CityId next = city->next_id;
+    FirstDay before = day;
+    CHECK(!city_branch_buy(city,&town,GRILL,1,shop,0));
+    CHECK(!city_branch_buy(city,&town,GRILL,3,shop,0));
+    CHECK(!city_branch_buy(city,&town,OVEN,2,shop,0));
+    CHECK(!city_branch_buy(city,&town,STATION_COUNT,2,shop,0));
+    CHECK(!city_branch_buy(city,NULL,GRILL,2,shop,0));
+    CHECK(!city_branch_buy(city,&town,GRILL,2,shop,-1));
+    CHECK(!city_branch_buy(city,&town,GRILL,2,shop,4));
+    CHECK(!city_branch_buy(city,&town,GRILL,2,(Cell){INT_MIN,INT_MAX},0));
+    CHECK(!city_branch_buy(city,&town,GRILL,2,day.opening[0],0));
+    CHECK(!city_branch_buy(city,&town,GRILL,2,city_home(city,0)->at,0));
+    CHECK(!city_branch_buy(city,&town,GRILL,2,(Cell){1,3},0)); // Both door steps.
+    CHECK(!city_branch_count(city) && city->next_id == next && !memcmp(&before,&day,sizeof day));
+    CityId id = city_branch_buy(city,&town,GRILL,2,shop,0);
+    CHECK(id == next && city->next_id == id+1 && city_branch_count(city) == 1);
+    before.kitchen.coins = 0;
+    before.grill_site = true;
+    CHECK(!memcmp(&before,&day,sizeof day));
+    const CityBranch *b = city_branch(city,0);
+    CHECK(b && b == city_location(city,id) && !city_branch(city,1) && !city_address(city,id));
+    CHECK(b->slots == 2 && b->construction == SECOND_GRILL_BUILD && !b->opening);
+    for (int i = 0; i < BRANCH_JOB_COUNT; ++i) CHECK(b->jobs[i].food == -1 && !b->jobs[i].ticks);
+    CHECK(!city_branch_welcome(city,id) && !branch_start(city,id,0,PATTY));
+    CHECK(city_locations(city,GRILL,true) == 2 && city_locations(city,GRILL,false) == 1);
+    CityRecord r;
+    CHECK(city_get(city,id,&r) && r.type == CITY_BUILDING && r.id == id &&
+          r.building.object.kind == KRUSTY_KRAB && r.building.placement == CITY_PLACED &&
+          r.building.construction == SECOND_GRILL_BUILD);
+    CHECK(!city_remove(city,id) && !city_move(city,id,(Cell){24,2},1));
+    day.kitchen.coins = 50000;
+    CHECK(!city_branch_buy(city,&town,GRILL,2,(Cell){29,1},0));
+    CHECK(day.kitchen.coins == 50000 && !city_branches_step(city,-1,true));
+    CHECK(!city_houses_step(city,SECOND_GRILL_BUILD-21,false));
+    CHECK(!city_houses_step(city,1,true) && b->construction == 1);
+    CHECK(city_houses_step(city,1,false) && b->opening && !b->construction);
+    CHECK(city_locations(city,GRILL,false) == 2 && city_work_slots(city,&day) == 2);
+    CHECK(!city_branch_welcome(city,id-1) && city_branch_welcome(city,id));
+    CHECK(!city_branch_welcome(city,id) && !city_branches_step(city,20,true));
+    CHECK(!b->opening && city_branches_valid(city,&town) && city_houses_valid(city,&town));
+    city_free(city);
+}
+
+static void footprint(const City *city, Cell at, int facing, CityId id)
+{
+    Footprint f = oriented(footprints[KRUSTY_KRAB],facing);
+    for (int y = 0; y < f.h; ++y)
+        for (int x = 0; x < f.w; ++x) {
+            Cell c = {at.x+x,at.y+y};
+            CHECK(city_at(city,c) == id && !city_step_cost(city,c));
+        }
+}
+
+static void moves(void)
+{
+    City *city = start();
+    Cell corner = {shop.x+2,shop.y+4};
+    day.finds.item[FIND_WOOD].tile = 1+corner.y*TOWN_SIZE+corner.x;
+    CHECK(city_branch_check(city,&town,GRILL,shop,0,0) == PLACE_OCCUPIED);
+    day.finds.item[FIND_WOOD].tile = 0;
+    day.clearing[0] = (ClearingJob){corner,0,CLAM,0};
+    CHECK(city_branch_check(city,&town,GRILL,shop,0,0) == PLACE_OCCUPIED);
+    day.clearing[0] = (ClearingJob){0};
+    town.paths[corner.y][corner.x] = true;
+    CHECK(city_branch_check(city,&town,GRILL,shop,0,0) == PLACE_PATH);
+    town.paths[corner.y][corner.x] = false;
+    CityId id = city_branch_buy(city,&town,GRILL,2,shop,0);
+    CHECK(id && !city_branch_move(city,&town,id-1,shop,0));
+    CHECK(!city_branch_move(city,&town,id,(Cell){1,3},2));
+    CHECK(!city_branch_move(city,&town,id,(Cell){-1,4},0));
+    CHECK(!city_house_buy(city,&town,corner,0));
+    CHECK(city_check_story(city,&town,(Object){SIGN,corner.x,corner.y},-1,0) == PLACE_OCCUPIED);
+    town.paths[corner.y][corner.x] = true;
+    CHECK(!city_validate_layout(city,&town) && !city_sync_story(city,&town));
+    town.paths[corner.y][corner.x] = false;
+    CHECK(city_sync_story(city,&town));
+    footprint(city,shop,0,id);
+    const CityBranch *b = city_location(city,id);
+    CHECK(!city_branches_step(city,14,false));
+    for (int facing = 1; facing <= 3; ++facing) {
+        CHECK(city_branch_move(city,&town,id,shop,facing));
+        CHECK(b->construction == SECOND_GRILL_BUILD-14 && b->facing == facing);
+        footprint(city,shop,facing,id);
+        CHECK(city_at(city,corner) == (facing & 1 ? 0 : id));
+    }
+    // Cover one of the door steps occupied by an exiting fish.
+    const CityHome *home = city_home(city,0);
+    CHECK(home->phase == HOUSE_EXIT && home->cell.x == 2);
+    CHECK(city_branch_move(city,&town,id,(Cell){2,3},0));
+    CHECK(home->cell.x == 1 && home->next.x == 1 && city_houses_valid(city,&town));
+    CHECK(!city_at(city,shop));
+
+    CityQuote quote;
+    CHECK(city_quote(city,(Cell){-1,0},&quote) && city_purchase(city,quote));
+    for (int i = 0; i < CITY_CELLS; ++i) {
+        Cell c = {-DAY_EDGE+i%DAY_EDGE,i/DAY_EDGE};
+        if (!city_obstacle(city,c)) continue;
+        CHECK(city_branch_check(city,&town,GRILL,c,0,id) == PLACE_OCCUPIED);
+        CHECK(city_clear(city,c,0));
+        day.outer_cleared = true;
+    }
+    Cell seam = {-1,4};
+    CHECK(city_pave(city,seam,true) && !city_branch_move(city,&town,id,seam,2));
+    CHECK(city_pave(city,seam,false) && city_branch_move(city,&town,id,seam,2));
+    footprint(city,seam,2,id);
+    CHECK(!city_pave(city,seam,true) && city_branches_valid(city,&town));
+    city_houses_away(city,SECOND_GRILL_BUILD,true);
+    CHECK(b->opening && city_branch_welcome(city,id) && branch_start(city,id,0,PATTY));
+    day.jelly = 20;
+    CHECK(branch_boost(city,id,5));
+    int ticks = b->jobs[0].ticks, boost = b->boost, balance = day.kitchen.coins;
+    CHECK(city_branch_move(city,&town,id,(Cell){-7,1},3));
+    CHECK(b->jobs[0].ticks == ticks && b->boost == boost && day.kitchen.coins == balance);
+    CityRecord r;
+    CHECK(city_get(city,id,&r) && r.building.boost == boost && r.building.object.x == -7 &&
+          !r.building.construction && r.building.facing == 3);
+    city_street_step(city,3,true);
+    CHECK(b->boost == boost-3 && b->jobs[0].ticks == ticks-120);
+    city_houses_away(city,INT64_MAX,true);
+    CHECK(!b->boost && b->jobs[0].food == PATTY && !b->jobs[0].ticks && !b->opening);
+    CHECK(city_houses_valid(city,&town) && city_branches_valid(city,&town));
+    city_free(city);
+}
+
+static void shared_work(void)
+{
+    for (int live = 0; live <= 1; ++live) {
+        City *city = start();
+        CHECK(city_begin_build(city,&day,&town,(Object){MARKET,29,1},0));
+        CHECK(city_sync_story(city,&town));
+        CHECK(!city_locations(city,FRUIT,false) && city_locations(city,FRUIT,true) == 1);
+        CHECK(city_house_buy(city,&town,(Cell){17,5},1));
+        CHECK(!city_work_slots(city,&day) && !city_branch_buy(city,&town,GRILL,2,shop,0));
+        day.construction[MARKET_LOT] = 0;
+        CityId id = city_branch_buy(city,&town,GRILL,2,shop,0);
+        CHECK(id && !city_work_slots(city,&day) && !city_house_buy(city,&town,(Cell){12,5},1));
+        CHECK(!city_begin_build(city,&day,&town,(Object){JUICE_BAR,32,1},0));
+        CHECK(!city_start_clearing(city,&day,(Cell){6,6},0,CLAM,NULL));
+        const CityBranch *b = city_location(city,id);
+        CHECK(!city_work_queued(city,&day,&b->construction));
+        // Simulate an older paid backlog. At 20x one worker spends 12
+        // ticks on the market; the other spends 8 clearing and 3 building.
+        day.construction[MARKET_LOT] = 12;
+        day.clearing[0] = (ClearingJob){{6,6},0,CLAM,8};
+        city->homes[5].construction = 3;
+        CHECK(city_work_queued(city,&day,&b->construction));
+        if (live) city_street_step(city,1,true);
+        else city_houses_away(city,1,true);
+        CHECK(b->construction == SECOND_GRILL_BUILD-9 && !city_home(city,5)->construction);
+        CHECK(day.construction[MARKET_LOT] == 12 && day.clearing[0].ticks == 8);
+        day_advance(&day,1,true);
+        day_build_step(&day,20);
+        CHECK(city_work_slots(city,&day) == 1 && !city_work_queued(city,&day,&b->construction));
+        city_free(city);
+    }
+}
+
+static void restore(void)
+{
+    City *city = start();
+    CityId id = city_branch_buy(city,&town,GRILL,2,shop,0);
+    CHECK(id == city_home(city,4)->fish+1);
+    CityBranch b = *city_location(city,id);
+    CHECK(city_house_buy(city,&town,(Cell){17,5},1) == id+1);
+    CHECK(city->next_id == id+3 && city_houses_valid(city,&town) && city_branches_valid(city,&town));
+    City *copy = city_import(&day,11);
+    CHECK(copy);
+    for (size_t i = 0; i < city_home_count(city); ++i)
+        CHECK(city_house_restore(copy,&town,*city_home(city,i)));
+    CityId next = copy->next_id;
+    CHECK(next == id+3);
+#define REJECT(field,value) do { \
+    CityBranch bad = b; bad.field = (value); \
+    CHECK(!city_branch_restore(copy,&town,bad) && !city_branch_count(copy) && copy->next_id == next); \
+} while (0)
+    REJECT(id,city_home(city,0)->id);
+    REJECT(id,city_home(city,5)->fish);
+    REJECT(id,1);
+    REJECT(id,UINT64_MAX);
+    REJECT(number,3);
+    REJECT(station,OVEN);
+    REJECT(slots,3);
+    REJECT(at,city_home(city,0)->at);
+    REJECT(at,day.opening[0]);
+    REJECT(facing,4);
+    REJECT(construction,-1);
+    REJECT(construction,SECOND_GRILL_BUILD+1);
+    REJECT(opening,true);
+    REJECT(boost,1);
+    REJECT(jobs[0].food,PATTY);
+#undef REJECT
+    CHECK(city_branch_restore(copy,&town,b) && copy->next_id == next);
+    CHECK(!city_branch_restore(copy,&town,b) && city_branch_count(copy) == 1);
+    CHECK(city_houses_valid(copy,&town) && city_branches_valid(copy,&town));
+    CHECK(!city_branch_move(copy,&town,id,(Cell){24,1},1));
+    ++copy->next_id;
+    CHECK(!city_houses_valid(copy,&town) && !city_branches_valid(copy,&town));
+    --copy->next_id;
+    copy->branches[0].id = city_home(copy,1)->fish;
+    CHECK(!city_houses_valid(copy,&town) && !city_branches_valid(copy,&town));
+    copy->branches[0] = b;
+    CHECK(city_attach(copy,&day));
+    CHECK(city_branch_move(copy,&town,id,(Cell){24,1},1));
+    CHECK(city_houses_valid(copy,&town) && city_branches_valid(copy,&town));
+    city_free(copy);
+    city_free(city);
+}
+
+int main(void)
+{
+    availability();
+    moves();
+    shared_work();
+    restore();
+    puts("Branch purchases, shared work, signed moves and interleaved addresses passed.");
+    return 0;
+}

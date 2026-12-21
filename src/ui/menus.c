@@ -219,6 +219,12 @@ static void place_bar(Ui *ui)
     }
     bool turn = catalog_rotatable(g->preview.kind);
     bool flip = catalog_flippable(g->preview.kind);
+    if (g->mode == STORY && g->branch_preview) {
+        snprintf(title,sizeof title,"%s Krusty Krab 2",g->branch_moving ? "Move" : "Place");
+        if (ok) line = g->branch_moving ? "Free move  /  Keep all orders and progress" :
+            TextFormat("%d coins  /  %s  /  %s",SECOND_GRILL_PRICE,ui_countdown(ui_job_eta(g,SECOND_GRILL_BUILD)),
+                       g->pinned ? "Confirm to build" : "Click to pin");
+    }
     if (g->mode == STORY && civilian_house_kind(g->preview.kind)) {
         if (g->house_moving) {
             snprintf(title,sizeof title,"Move Civilian House");
@@ -814,6 +820,7 @@ Action menus(const Game *game, const Art *art, bool draw)
         case LIST_PANEL: neighborhood_panel(&ui); break;
         case HOUSE_PANEL: case HOUSES_PANEL: housing_panel(&ui); break;
         case CITY_PANEL: city_panel(&ui); break;
+        case RESTAURANT_PANEL: restaurant_panel(&ui); break;
         case LAND_PANEL: land_panel(&ui); break;
         case CLEAR_PANEL: clearing_panel(&ui); break;
         case BRUSH_PANEL: brush_panel(&ui); break;

@@ -190,8 +190,8 @@ void pantry_panel(Ui *ui)
         float left = eligible ? coin+6 : 10, badge_width = compact ? 70 : 88;
         ui_image(ui,icon,(Rectangle){box.x+left,box.y+5,box.width-left-badge_width-6,height},WHITE,true);
         int have = wood ? d->finds.driftwood : jar ? d->jelly : parts ? d->robot_parts : d->kitchen.stock[i];
-        int limit = jar || wood ? 0 : parts ? PARTS_LIMIT : day_stock_limit(d,i);
-        bool full = parts ? have >= limit : i < FOOD_COUNT && !day_batch_fits(d,i);
+        int limit = jar || wood ? 0 : parts ? PARTS_LIMIT : city_stock_limit(ui->game->city,d,i);
+        bool full = parts ? have >= limit : i < FOOD_COUNT && !city_batch_fits(ui->game->city,d,i);
         const char *amount = !limit ? TextFormat("%d",have) : TextFormat("%d/%d",have,limit);
         float x = box.x+box.width-5-badge_width/2, y = box.y+5+height/2;
         Rectangle badge = {x-badge_width/2,y-(full ? 22 : 16),badge_width,full ? 44 : 32};
@@ -252,7 +252,7 @@ void sale_panel(Ui *ui)
                    (Action){ACT_SALE_DELTA,1},quantity < stock && price > 0);
     ui_bar_button(ui,UI_BLUE,(Rectangle){939,260,122,66},"Max",(Action){ACT_SALE_ALL,0},
                   stock > 0 && quantity != stock && price > 0);
-    int limit = item ? day_stock_limit(d,food) : 0;
+    int limit = item ? city_stock_limit(ui->game->city,d,food) : 0;
     text(ui,TextFormat("In stock: %d/%d",stock,limit),683,365,254,26,UI_BARK);
     text(ui,TextFormat("After sale: %d/%d",valid ? stock-quantity : stock,limit),957,365,254,26,UI_BARK);
 

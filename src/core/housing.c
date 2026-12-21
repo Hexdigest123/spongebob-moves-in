@@ -73,6 +73,10 @@ static int slots_before(const City *city, const FirstDay *day, const int *timer)
         if (timer == &city->homes[i].construction) return slots;
         slots -= city->homes[i].construction > 0;
     }
+    for (size_t i = 0; slots && i < city_branch_count(city); ++i) {
+        if (timer == &city->branches[i].construction) return slots;
+        slots -= city->branches[i].construction > 0;
+    }
     return slots;
 }
 
@@ -133,6 +137,23 @@ static CityHome *address(const City *city, CityId id)
 
 const CityHome *city_address(const City *city, CityId id) { return address(city,id); }
 
+// Houses and shops are permanent. Their separate arrays are in purchase
+// order, so the latest purchase in either one fixes the shared cursor.
+bool city_cursor_valid(const City *city)
+{
+    if (!city || city->used > city->reserved || (city->used && !city->records) ||
+        city->home_count > city->home_capacity || (city->home_count && !city->homes) ||
+        city->branch_count > city->branch_capacity || (city->branch_count && !city->branches) ||
+        city->next_id < CITY_DYNAMIC) return false;
+    CityId last = city->used ? city->records[city->used-1].id : 0;
+    if (city->next_id <= last) return false;
+    // Earlier removable records can leave a gap before the first purchase.
+    if (!city->home_count && !city->branch_count) return true;
+    CityId fish = city->home_count ? city->homes[city->home_count-1].fish : 0;
+    CityId shop = city->branch_count ? city->branches[city->branch_count-1].id : 0;
+    return city->next_id-1 == (shop > fish ? shop : fish);
+}
+
 static bool same(Cell a, Cell b) { return a.x == b.x && a.y == b.y; }
 
 static bool covers(Cell at, Footprint size, Cell c)
@@ -148,15 +169,17 @@ static bool reserved(const FirstDay *day, Cell c)
     return false;
 }
 
-// A move may overlap its old address. When validating a save, all four
+// A move may overlap its old address. When validating a save, all
 // cells must already belong to this address in the parcel index.
-static PlaceResult site(const City *city, const Town *town, Cell at, CityId id, bool indexed)
+PlaceResult city_dynamic_site(const City *city, const Town *town, Cell at, Footprint size,
+                              CityId id, bool indexed)
 {
-    if (!town || (unsigned)town->count > MAX_OBJECTS) return PLACE_INVALID;
-    if (at.x <= INT_MIN || at.y <= INT_MIN || at.x > INT_MAX-2 || at.y > INT_MAX-2)
+    if (!town || (unsigned)town->count > MAX_OBJECTS || size.w <= 0 || size.h <= 0)
+        return PLACE_INVALID;
+    if (at.x == INT_MIN || at.y == INT_MIN || at.x > INT_MAX-size.w || at.y > INT_MAX-size.h)
         return PLACE_OUTSIDE;
-    for (int y = at.y; y <= at.y+1; ++y)
-        for (int x = at.x; x <= at.x+1; ++x) {
+    for (int y = at.y; y < at.y+size.h; ++y)
+        for (int x = at.x; x < at.x+size.w; ++x) {
             Cell c = {x,y};
             if (!city_owned(city,c)) return PLACE_OUTSIDE;
             CityId occupant = city_at(city,c);
@@ -170,7 +193,7 @@ static PlaceResult site(const City *city, const Town *town, Cell at, CityId id, 
         Object o = town->objects[i];
         Footprint f = o.kind == BOATING_SCHOOL ? (Footprint){CAMPUS_SIZE,CAMPUS_SIZE} :
                       town_footprint(town,footprints,i);
-        if (at.x+1 >= o.x && at.y+1 >= o.y && (int64_t)at.x-o.x < f.w &&
+        if (at.x+size.w > o.x && at.y+size.h > o.y && (int64_t)at.x-o.x < f.w &&
             (int64_t)at.y-o.y < f.h) return PLACE_OCCUPIED;
     }
     return PLACE_OK;
@@ -226,8 +249,8 @@ PlaceResult city_house_check(const City *city, const Town *town, Cell at, int fa
     if (moving) {
         const CityHome *home = city_address(city,moving);
         if (!home || home->id != moving) return PLACE_INVALID;
-    } else if (city->next_id < CITY_DYNAMIC || city->next_id > UINT64_MAX-2) return PLACE_FULL;
-    PlaceResult result = site(city,town,at,moving,false);
+    } else if (!city_cursor_valid(city) || city->next_id > UINT64_MAX-2) return PLACE_FULL;
+    PlaceResult result = city_dynamic_site(city,town,at,footprints[CIVILIAN_HOME],moving,false);
     if (result != PLACE_OK) return result;
     if (!open_step(city,town,doorstep(at,facing,0),moving) &&
         !open_step(city,town,doorstep(at,facing,1),moving)) return PLACE_OCCUPIED;
@@ -411,25 +434,25 @@ static bool valid(const City *city, const CityHome *h, CityId minimum)
 
 bool city_house_restore(City *city, const Town *town, CityHome home)
 {
-    return city && !city->attached && day_housing_status(city->story) == HOUSING_READY &&
-           site(city,town,home.at,0,false) == PLACE_OK && valid(city,&home,city->next_id) &&
+    return city && !city->attached && !city->branch_count && day_housing_status(city->story) == HOUSING_READY &&
+           city_dynamic_site(city,town,home.at,footprints[CIVILIAN_HOME],0,false) == PLACE_OK &&
+           valid(city,&home,city->next_id) &&
            append(city,home);
 }
 
 bool city_houses_valid(const City *city, const Town *town)
 {
-    if (!city || !town || city->home_count > city->home_capacity || city->used > city->reserved)
-        return false;
-    if (!city->home_count) return true;
-    if (!city->homes || !city->expanded_save || day_housing_status(city->story) != HOUSING_READY)
-        return false;
+    if (!town || !city_cursor_valid(city)) return false;
+    if (!city->home_count) return !city->branch_count;
+    if (!city->expanded_save || day_housing_status(city->story) != HOUSING_READY) return false;
     CityId last = city->used ? city->records[city->used-1].id : 0;
     if (last == UINT64_MAX) return false;
     CityId next = last < CITY_DYNAMIC ? CITY_DYNAMIC : last+1;
     bool seen[CIVILIAN_LOOKS] = {false};
     for (size_t i = 0; i < city->home_count; ++i) {
         const CityHome *h = city->homes+i;
-        if (site(city,town,h->at,h->id,true) != PLACE_OK || !valid(city,h,next)) return false;
+        if (city_dynamic_site(city,town,h->at,footprints[CIVILIAN_HOME],h->id,true) != PLACE_OK ||
+            !valid(city,h,next) || city_location(city,h->id) || city_location(city,h->fish)) return false;
         // BBC6's look array is available only after restoring every home.
         // Keep accepting all prior name IDs; new ones belong to one first look.
         if (h->name > FRED_NAME && (seen[h->look] || named[h->name-FRED_NAME].look != h->look))
@@ -437,5 +460,5 @@ bool city_houses_valid(const City *city, const Town *town)
         seen[h->look] = true;
         next = h->fish+1;
     }
-    return city->next_id == next;
+    return true;
 }

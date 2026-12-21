@@ -214,6 +214,9 @@ static void open_panel(Game *game, Panel panel)
 static void back(Game *game)
 {
     game->cue = CUE_CLOSE;
+    if (game->panel == RESTAURANT_PANEL || game->panel == PRODUCTION_PANEL ||
+        (game->panel == FULL_PANEL && game->full_return == NO_PANEL))
+        game->branch_selected = 0;
     if (game->panel == BRUSH_PANEL) {
         game->panel = NO_PANEL;
         brush_begin(game);
@@ -290,7 +293,15 @@ static void back(Game *game)
     } else if (game->tool == PLACE) {
         int original = game->moving;
         bool restore = game->restore_lot != 0;
+        bool branch = game->branch_preview;
         enter_tool(game, BROWSE);
+        if (branch) {
+            CityId moving = game->branch_moving;
+            game->branch_preview = false;
+            game->branch_moving = 0;
+            if (moving) restaurant_select(game,moving);
+            else game->panel = CITY_PANEL;
+        }
         if (game->mode == STORY && civilian_house_kind(game->preview.kind)) {
             game->panel = game->house_moving ? HOUSE_PANEL : HOUSES_PANEL;
             game->house_moving = 0;

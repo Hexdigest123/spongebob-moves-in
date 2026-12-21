@@ -38,7 +38,7 @@ extern const Recipe recipes[FOOD_COUNT];
 int recipe_jelly(int food);
 bool recipe_drink(int food);
 bool wish_food(int food);
-int stock_limit(int food, int slots); // zero slots uses the starter capacity
+int stock_limit(int food, int slots); // all usable slots; zero uses the starter capacity
 
 /* Empty is {-1, 0}; occupied jobs with zero remaining ticks await collection. */
 typedef struct { int food; int ticks; } Job;
@@ -53,6 +53,9 @@ bool batch_fits(const Kitchen *k, int food, int slots);
 Station job_station(int slot);
 int job_slot(Station station, int ordinal); // zero-based, -1 if out of range
 bool kitchen_valid(const Kitchen *k);
+/* Jobs can live at another address while drawing from the same pantry. */
+bool kitchen_can_start_at(const Kitchen *k, Station station, const Job *job, int food);
+bool kitchen_start_at(Kitchen *k, Station station, Job *job, int food);
 bool kitchen_can_start(const Kitchen *k, int slot, int food);
 bool kitchen_start(Kitchen *k, int slot, int food);
 bool kitchen_collect(Kitchen *k, int slot);

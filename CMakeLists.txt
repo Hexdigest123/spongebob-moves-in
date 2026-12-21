@@ -28,7 +28,7 @@ add_library(town_core src/core/grid.c src/core/save.c src/core/sim.c src/catalog
     src/core/selling.c src/core/market.c src/core/orchard.c src/core/elapsed.c src/core/daily.c
     src/core/finds.c src/core/city.c src/core/city_save.c src/core/terrain.c src/core/city_route.c
     src/core/city_stroke.c src/core/housing.c src/core/house_walk.c src/core/civilian_wishes.c
-    src/core/expansion.c src/core/demand.c)
+    src/core/expansion.c src/core/demand.c src/core/branches.c src/core/branch_jobs.c)
 target_include_directories(town_core PUBLIC src)
 if(NOT MSVC)
     target_link_libraries(town_core PUBLIC m)
@@ -48,7 +48,8 @@ add_library(town_play src/editor.c src/story.c src/clearing.c src/clear_brush.c 
     src/dialogue_lines.c src/ui/dialogue.c src/ui/recipes.c src/ui/construction.c
     src/ui/beach.c src/ui/films.c src/ui/school.c src/ui/lab.c src/ui/tiki.c src/ui/tiki_cast.c
     src/ui/leash.c src/ui/lagoon.c src/ui/outings.c src/ui/finds.c src/ui/museum.c src/ui/passport.c
-    src/ui/allowance.c src/ui/cinema.c src/ui/jail.c src/ui/housing.c src/city_menu.c src/ui/city.c)
+    src/ui/allowance.c src/ui/cinema.c src/ui/jail.c src/ui/housing.c src/city_menu.c src/ui/city.c
+    src/restaurant.c)
 target_link_libraries(town_play PUBLIC town_view)
 add_executable(bikini-bottom src/main.c src/platform/smoke.c src/platform/loop.c src/platform/storage.c src/platform/mixer.c
     src/platform/input.c src/platform/intro.c)
@@ -126,6 +127,7 @@ foreach(asset IN LISTS media)
 endforeach()
 town_asset("packaging/bikini-bottom.png" "assets/desktop/bikini-bottom.png")
 foreach(sprite daves-house meal-faces neighbor-meals moods net-store wanted-poster fields-sign twin-light sunset-light
+               grill-marquee
                patrick-rock-lift patrick-rock-sand patrick-builder jelly-trap sand-castle sand-stadium karate-headguard
                sightseeing-camera fresh-bun contest-barbell flower-pot held-bouquet held-perfume
                rear-views civilian-house-rear civilian-fred civilian-yellow civilian-spotted civilian-salmon
@@ -169,11 +171,12 @@ if(BUILD_TESTING)
                   progression save_recovery manray_audio city terrain city_route camera_sim city_stroke live_land
                   land_panel landscape_city outer_clear clear_brush outer_story signed_day outer_save outer_companions
                   outer_render outer_walk civilian_house housing house_walk house_save house_land house_render civilian_art
-                  civilian_save civilian_wishes civilian_meal expansion demand city_menu)
+                  civilian_save civilian_wishes civilian_meal expansion demand city_menu
+                  branches branch_jobs branch_save branch_render)
         add_executable(${test}_test tests/${test}_test.c)
-        if(test MATCHES "^(housing|house_walk|house_save|civilian_save|civilian_wishes|expansion|demand)$")
+        if(test MATCHES "^(housing|house_walk|house_save|civilian_save|civilian_wishes|expansion|demand|branches|branch_jobs|branch_save)$")
             target_link_libraries(${test}_test PRIVATE town_core)
-        elseif(test MATCHES "^(house_land|house_render|civilian_meal|city_menu)$")
+        elseif(test MATCHES "^(house_land|house_render|civilian_meal|city_menu|branch_render)$")
             target_link_libraries(${test}_test PRIVATE town_play)
         elseif(test MATCHES "^(core|catalog|production|day|day_save|streets|level|fishing|quests|destinations|preferences|selling|workshop|market|orchard|drinks|elapsed|police|kelp|ticki|leash|daily|pearl|allowance|gene|manray|progression|save_recovery|city|terrain|city_route|city_stroke|signed_day|outer_save)$")
             target_link_libraries(${test}_test PRIVATE town_core)

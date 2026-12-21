@@ -39,6 +39,7 @@ void ui_text_left(const Ui *ui, Font font, const char *text, Vector2 at, float s
 /* Aspect-fit a whole texture into dest (centred), with an optional drop shadow. */
 void ui_image(const Ui *ui, Texture2D tex, Rectangle dest, Color tint, bool shadow);
 void ui_facing_image(const Ui *ui, int kind, int facing, Rectangle dest, Color tint);
+void ui_second_grill(const Ui *ui, int facing, bool opening, Rectangle dest);
 void ui_placed_image(const Ui *ui, int index, Rectangle dest, Color tint);
 /* Nine-slice: border is a fraction of the source size, drawn `scale` times larger. */
 void ui_nine(const Ui *ui, Texture2D tex, Rectangle dest, float border, float scale, Color tint);
@@ -130,6 +131,7 @@ void pickup_effects(Ui *ui);
 void neighborhood_panel(Ui *ui);
 void housing_panel(Ui *ui);
 void city_panel(Ui *ui);
+void restaurant_panel(Ui *ui);
 void land_panel(Ui *ui);
 void clearing_panel(Ui *ui);
 void cake_preview(Ui *ui);

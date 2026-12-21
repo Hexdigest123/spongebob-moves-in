@@ -495,8 +495,8 @@ int run_game(void) {
       // preview or a stroke in progress, or count time away from the game.
       story_finds_step(&game, ticks);
       int production = production_ticks(ticks, game.fast);
-      // Older towns can have a backlog. Process homes before the clearing
-      // and Story clocks change, so all three see the same starting timers.
+      // Process branches and homes before the clearing and Story clocks
+      // change, so the shared queue sees the same starting deadlines.
       bool street_ready = city_street_step(game.city,ticks,game.fast);
       bool ready = day_advance_meal(&game.day, ticks, game.fast, shore_pause);
       if (game.panel == ALLOWANCE_PANEL && before.work[PEARL].phase != WORK_READY &&

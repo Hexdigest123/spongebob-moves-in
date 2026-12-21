@@ -205,6 +205,8 @@ static void center_building(Game *g, int index)
 
 static void preview(Game *g, int kind, int moving)
 {
+    g->branch_preview = false;
+    g->branch_moving = 0;
     g->house_moving = 0;
     g->restore_lot = 0;
     g->pinned = moving >= 0 && g->panel == LIST_PANEL && catalog_flippable(kind);
@@ -486,6 +488,10 @@ static void confirm_lot(Game *g)
         editor_message(g,"Both jobs are busy. Wait for a build or clearing to finish.");
         return;
     }
+    if (g->branch_preview) {
+        restaurant_confirm(g);
+        return;
+    }
     if (civilian_house_kind(o.kind)) {
         Cell at = {o.x,o.y};
         bool move = g->house_moving != 0;
@@ -649,6 +655,7 @@ static void station(Game *g, int index)
                  kind == PERFUME_SHOP ? PERFUMERY :
                  kind == PINEAPPLE ? HOME_KITCHEN : FARM;
     g->production_index = index;
+    g->branch_selected = 0;
     g->slot = -1;
     if (kind == FLOWER_POT) {
         g->slot = job_slot(POTS,index-day_lot_index(&g->day,FIRST_POT));
@@ -1443,15 +1450,27 @@ static void start_jobs(Game *g, int food, bool all)
     if (g->panel != PRODUCTION_PANEL || g->tool != BROWSE || food < 0 ||
         food >= FOOD_COUNT || recipes[food].station != g->station) return;
     // Prioritize the selected plot when supplies are limited.
-    int first = available_slot(g);
-    int vacant = first >= 0;
-    int started = vacant && day_start(d,first,food);
-    int count = all ? day_slots(d,g->station) : 0;
-    for (int i = 0; i < count; ++i) {
-        int slot = job_slot(g->station,i);
-        if (slot == first || d->kitchen.jobs[slot].food >= 0) continue;
-        ++vacant;
-        if (day_start(d,slot,food)) ++started;
+    int vacant = 0, started = 0;
+    if (g->branch_selected) {
+        const CityBranch *b = city_location(g->city,g->branch_selected);
+        if (!b || b->station != g->station || b->construction || b->opening) return;
+        for (int i = 0; i < b->slots; ++i) {
+            if (b->jobs[i].food >= 0) continue;
+            ++vacant;
+            if (branch_start(g->city,b->id,i,food)) ++started;
+            if (!all) break;
+        }
+    } else {
+        int first = available_slot(g);
+        vacant = first >= 0;
+        started = vacant && day_start(d,first,food);
+        int count = all ? day_slots(d,g->station) : 0;
+        for (int i = 0; i < count; ++i) {
+            int slot = job_slot(g->station,i);
+            if (slot == first || d->kitchen.jobs[slot].food >= 0) continue;
+            ++vacant;
+            if (day_start(d,slot,food)) ++started;
+        }
     }
     if (!started) return;
     g->cue = start_sound(food);
@@ -1466,44 +1485,63 @@ static void start_jobs(Game *g, int food, bool all)
     }
 }
 
-static void collect_jobs(Game *g, int target, bool all)
+// Panel actions carry legacy slot values. Only the selected location maps
+// these to its own job array. A map pickup supplies its address directly.
+static int local_slot(const CityBranch *b, int slot)
+{
+    for (int i = 0; i < b->slots; ++i)
+        if (job_slot(b->station,i) == slot) return i;
+    return -1;
+}
+
+static void collect_jobs(Game *g, int target, bool all, CityId address)
 {
     FirstDay *d = &g->day;
     Kitchen *k = &d->kitchen;
     Station station = job_station(target);
     if (station == STATION_COUNT || g->tool != BROWSE || g->drag_food >= 0) return;
+    const CityBranch *b = city_location(g->city,address);
+    if (address && (!b || b->construction || b->station != station)) return;
+    int first = b ? local_slot(b,target) : target;
+    if (first < 0) return;
+    const Job *jobs = b ? b->jobs : k->jobs;
+    int food = jobs[first].food;
+    if (food < 0 || jobs[first].ticks) return;
+    if (g->panel == FULL_PANEL) {
+        if (all || target != g->full_slot || food != g->full_food || !city_batch_fits(g->city,d,food)) return;
+        g->panel = g->full_return;
+        if (g->panel == NO_PANEL) g->branch_selected = 0;
+    }
     if (g->panel == PRODUCTION_PANEL) {
         if (station != g->station || (single_plot(g) && target != g->slot)) return;
     } else if (g->panel != NO_PANEL) return;
 
-    // A stale pickup must not claim newly finished neighbors.
-    int food = k->jobs[target].food;
-    if (food < 0 || k->jobs[target].ticks) return;
     int xp = k->xp, earned = 0, collected = 0, waiting = 0;
     bool mixed = false, knew_patty = d->jelly_toast_made, invited = day_neptune_ready(d);
-    int count = all ? day_slots(d,station) : 1;
+    int count = all ? (b ? b->slots : day_slots(d,station)) : 1;
     for (int i = 0; i < count; ++i) {
-        int slot = all ? job_slot(station,i) : target;
-        Job job = k->jobs[slot];
+        int slot = all ? (b ? i : job_slot(station,i)) : first;
+        Job job = jobs[slot];
         if (job.food < 0 || job.ticks) continue;
         // Check each yield against the updated pantry. Other ready recipes
         // at the same building can still fit even if the clicked one cannot.
-        if (!day_batch_fits(d,job.food)) {
+        if (!city_batch_fits(g->city,d,job.food)) {
             ++waiting;
             continue;
         }
         int coins = k->coins, before = k->xp;
-        if (!day_collect(d,slot)) continue;
+        if (!(b ? branch_collect(g->city,b->id,slot) : city_original_collect(g->city,d,slot))) continue;
         int bonus = k->coins - coins - level_rewards(before,k->xp).coins;
         pickup_begin(g,job.food,bonus,k->xp-before);
         earned += bonus;
         // One cue per click. Prefer the selected result if it fit.
         if (collected) mixed |= job.food != food;
-        if (!collected || slot == target) food = job.food;
+        if (!collected || slot == first) food = job.food;
         ++collected;
     }
     if (!collected) {
-        if (!day_batch_fits(d,food)) {
+        if (!city_batch_fits(g->city,d,food)) {
+            g->branch_selected = address;
             g->full_slot = target;
             g->full_food = food;
             g->full_return = g->panel;
@@ -1650,7 +1688,7 @@ static void museum_action(Game *g, Action action)
         break;
     case ACT_COOKOFF:
         if (!day_present(d,NEPTUNE) || (!map && !museum &&
-            !(g->panel == PRODUCTION_PANEL && g->station == GRILL))) return;
+            !(g->panel == PRODUCTION_PANEL && g->station == GRILL && !g->branch_selected))) return;
         g->event_return = g->panel;
         g->panel = COOKOFF_PANEL;
         g->cue = CUE_OPEN;
@@ -1665,11 +1703,11 @@ static void museum_action(Game *g, Action action)
         break;
     case ACT_COOKOFF_CLAIM:
         if ((!map && g->panel != COOKOFF_PANEL) || d->work[NEPTUNE].phase != WORK_READY) return;
-        if (!contest_room(d)) {
+        if (!city_contest_room(g->city,d)) {
             editor_message(g,"Make room for 3 Krabby Patties in the Pantry first.");
             return;
         }
-        if (!day_contest_claim(d,&paid)) return;
+        if (!city_contest_claim(g->city,d,&paid)) return;
         pickup_begin(g,BURGER,0,paid.xp);
         tray_reveal(g,BURGER);
         editor_message(g,TextFormat("Grill contest!   +%d Krabby Patties   +%d XP",CONTEST_PATTIES,paid.xp));
@@ -1695,7 +1733,8 @@ static void allowance_action(Game *g, Action action)
         !day_present(d,PEARL) || d->pearl_line) return;
     bool panel = g->panel == ALLOWANCE_PANEL;
     if (action.type == ACT_ALLOWANCE) {
-        if (g->panel != NO_PANEL && !(g->panel == PRODUCTION_PANEL && g->station == GRILL)) return;
+        if (g->panel != NO_PANEL &&
+            !(g->panel == PRODUCTION_PANEL && g->station == GRILL && !g->branch_selected)) return;
         g->event_return = g->panel;
         g->panel = ALLOWANCE_PANEL;
         g->allowance_line = d->work[PEARL].phase == WORK_READY ? ALLOWANCE_LINES-1 : 0;
@@ -1836,13 +1875,19 @@ void story_action(Game *g, Action action)
     }
     case ACT_POPUP: break;
     case ACT_TRAY_SCROLL: tray_scroll_by(g,value); break;
-    case ACT_DISCARD_BATCH:
-        if (g->panel != FULL_PANEL || g->full_slot != value || !day_discard(d,value,g->full_food)) return;
+    case ACT_DISCARD_BATCH: {
+        if (g->panel != FULL_PANEL || g->full_slot != value) return;
+        if (g->branch_selected) {
+            const CityBranch *b = city_location(g->city,g->branch_selected);
+            if (!b || !branch_discard(g->city,b->id,local_slot(b,value),g->full_food)) return;
+        } else if (!city_original_discard(g->city,d,value,g->full_food)) return;
         g->panel = g->full_return;
+        if (g->panel == NO_PANEL) g->branch_selected = 0;
         g->dirty = true;
         g->cue = CUE_STASH;
         editor_message(g,TextFormat("Discarded one batch of %s. Slot available.",recipes[g->full_food].name));
         break;
+    }
     case ACT_SKIP_BUILD:
         if (g->panel == CONSTRUCTION_PANEL && g->construction_lot == value &&
             day_skip_build(d,value)) open_building(g,value);
@@ -1893,7 +1938,9 @@ void story_action(Game *g, Action action)
         break;
     case ACT_BOOST_5: case ACT_BOOST_10: {
         int minutes = action.type == ACT_BOOST_5 ? 5 : 10;
-        if (g->panel != UPGRADE_PANEL || value != (int)g->station || !day_boost(d,g->station,minutes)) return;
+        if (g->panel != UPGRADE_PANEL || value != (int)g->station) return;
+        if (!(g->branch_selected ? branch_boost(g->city,g->branch_selected,minutes) :
+                                  day_boost(d,g->station,minutes))) return;
         g->panel = PRODUCTION_PANEL;
         g->dirty = true;
         g->cue = CUE_COLLECT;
@@ -1901,7 +1948,7 @@ void story_action(Game *g, Action action)
         break;
     }
     case ACT_UPGRADE:
-        if (g->panel != UPGRADE_PANEL || value != (int)g->station || !day_upgrade(d,g->station)) return;
+        if (g->panel != UPGRADE_PANEL || value != (int)g->station || !city_upgrade(g->city,d,g->station)) return;
         g->panel = PRODUCTION_PANEL;
         g->dirty = true;
         g->cue = CUE_COLLECT;
@@ -2096,6 +2143,10 @@ void story_action(Game *g, Action action)
             story_layout_changed(g,-1);
             editor_message(g,"Light removed. Coins returned.");
         }
+        break;
+    case ACT_BRANCH_BUILD: case ACT_BRANCH_MOVE: case ACT_BRANCH_WELCOME:
+    case ACT_BRANCH_FINISH: case ACT_BRANCH_FIND: case ACT_BRANCH_BUILDER:
+        restaurant_action(g,action);
         break;
     case ACT_CITY: case ACT_CITY_TAB: case ACT_CITY_PAGE: case ACT_CITY_FILTER: case ACT_CITY_DISH:
     case ACT_CITY_DINER: case ACT_CITY_HOME: case ACT_CITY_SHOP:
@@ -2310,19 +2361,23 @@ void story_action(Game *g, Action action)
         break;
     }
     case ACT_COLLECT: case ACT_COLLECT_ALL:
-        if (g->panel == FULL_PANEL) {
-            if (action.type != ACT_COLLECT || value != g->full_slot || job_station(value) == STATION_COUNT ||
-                k->jobs[value].food != g->full_food || !day_batch_fits(d,g->full_food)) return;
-            g->panel = g->full_return;
-        }
-        collect_jobs(g,value,action.type == ACT_COLLECT_ALL);
+        collect_jobs(g,value,action.type == ACT_COLLECT_ALL,g->panel == NO_PANEL ? 0 : g->branch_selected);
         break;
+    case ACT_BRANCH_PICKUP: {
+        if (g->panel != NO_PANEL || value < 0) return;
+        const CityBranch *b = city_branch(g->city,(size_t)value/BRANCH_JOB_COUNT);
+        int local = value%BRANCH_JOB_COUNT;
+        if (b && local < b->slots)
+            collect_jobs(g,job_slot(b->station,local),g->batch_shift,b->id);
+        break;
+    }
     case ACT_SPEED:
         fields_speed_change(g);
         g->fast = !g->fast;
         g->cue = CUE_TAP;
         break;
     case ACT_PANTRY:
+        g->branch_selected = 0;
         g->pantry_page = 0;
         g->selling = false;
         g->panel = PANTRY_PANEL;

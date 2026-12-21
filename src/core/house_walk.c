@@ -235,15 +235,20 @@ static bool advance(City *city, int active, bool fast, bool live, WorkQueue queu
 
 bool city_houses_step(City *city, int active_ticks, bool fast)
 {
-    return city && advance(city,active_ticks,fast,true,work_after_clearing(city->story));
+    if (!city || active_ticks <= 0) return false;
+    bool changed = city_branches_step(city,active_ticks,fast);
+    changed |= advance(city,active_ticks,fast,true,work_after_clearing(city->story));
+    return changed;
 }
 
 bool city_street_step(City *city, int active_ticks, bool fast)
 {
     // A meal can finish, a home open or a resident step indoors during a
     // multi-tick frame. Keep those boundaries identical at every frame rate.
-    bool changed = false;
-    if (!city_home_count(city)) return false;
+    // Branches are last in the work queue. Read the original household
+    // deadlines once before advancing the individual live street ticks.
+    bool changed = city_branches_step(city,active_ticks,fast);
+    if (!city_home_count(city)) return changed;
     WorkQueue queue = work_after_clearing(city->story);
     int rate = production_ticks(1,fast);
     for (int i = 0; i < active_ticks; ++i) {
@@ -257,8 +262,10 @@ bool city_street_step(City *city, int active_ticks, bool fast)
 
 void city_houses_away(City *city, int64_t active_ticks, bool fast)
 {
-    if (city && active_ticks > 0)
-        advance(city,active_ticks > INT_MAX ? INT_MAX : (int)active_ticks,fast,false,work_after_clearing(city->story));
+    if (!city || active_ticks <= 0) return;
+    int ticks = active_ticks > INT_MAX ? INT_MAX : (int)active_ticks;
+    city_branches_step(city,ticks,fast);
+    advance(city,ticks,fast,false,work_after_clearing(city->story));
 }
 
 void city_houses_replan(City *city)

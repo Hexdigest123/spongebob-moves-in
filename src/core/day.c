@@ -1672,7 +1672,12 @@ int day_recipe_ticks(const FirstDay *day, int food)
 int day_production_eta(const FirstDay *day, int food, int ticks, bool fast)
 {
     if (!day || food < 0 || food >= FOOD_COUNT || ticks <= 0) return 0;
-    int boost = day->boost[recipes[food].station];
+    return production_eta(day->boost[recipes[food].station],ticks,fast);
+}
+
+int production_eta(int boost, int ticks, bool fast)
+{
+    if (ticks <= 0) return 0;
     if (boost <= 0) return ticks;
     int savings = production_ticks(boost,fast);
     return ticks - (savings < ticks/2 ? savings : ticks/2);
@@ -1705,18 +1710,22 @@ int day_upgrade_cost(const FirstDay *day, Station station)
     return tier < UPGRADE_LIMIT ? upgrade_price(tier+1) : 0;
 }
 
+void job_apply_upgrade(Job *job, int tier)
+{
+    if (!job || tier < 1 || tier > UPGRADE_LIMIT) return;
+    // Keep the remaining fraction, rounding up so the final tick stays live.
+    int old = 10-(tier-1);
+    job->ticks -= job->ticks / old;
+}
+
 bool day_upgrade(FirstDay *day, Station station)
 {
     int cost = day_upgrade_cost(day,station);
     if (!cost || cost > day->jelly) return false;
     day->jelly -= cost;
-    // Retain the completed fraction of each live batch; never finish it early
-    // by rounding the last remaining tick down to zero.
-    int old = 10-day->upgrades[station]++;
-    for (int i = 0; i < day_slots(day,station); ++i) {
-        Job *job = &day->kitchen.jobs[job_slot(station,i)];
-        job->ticks -= job->ticks / old;
-    }
+    int tier = ++day->upgrades[station];
+    for (int i = 0; i < day_slots(day,station); ++i)
+        job_apply_upgrade(&day->kitchen.jobs[job_slot(station,i)],tier);
     return true;
 }
 
@@ -1743,21 +1752,31 @@ bool day_start(FirstDay *day, int slot, int food)
 
 bool day_discard(FirstDay *day, int slot, int food)
 {
-    if (!day || food < 0 || food >= FOOD_COUNT || !slot_open(day,slot) ||
+    return day && day_discard_with_slots(day,slot,food,day_slots(day,job_station(slot)));
+}
+
+bool day_discard_with_slots(FirstDay *day, int slot, int food, int slots)
+{
+    if (!day || slots <= 0 || food < 0 || food >= FOOD_COUNT || !slot_open(day,slot) ||
         !day_recipe(day,food) || !kitchen_valid(&day->kitchen)) return false;
     Job *job = &day->kitchen.jobs[slot];
-    if (job->food != food || job->ticks || day_batch_fits(day,food)) return false;
+    if (job->food != food || job->ticks || batch_fits(&day->kitchen,food,slots)) return false;
     *job = (Job){-1, 0};
     return true;
 }
 
 bool day_collect(FirstDay *day, int slot)
 {
-    if (!slot_open(day, slot)) return false;
+    return day && day_collect_with_slots(day,slot,day_slots(day,job_station(slot)));
+}
+
+bool day_collect_with_slots(FirstDay *day, int slot, int slots)
+{
+    if (!day || slots <= 0 || !slot_open(day,slot)) return false;
     int food = day->kitchen.jobs[slot].food;
     if (!day_recipe(day, food)) return false;
     FirstDay next = *day;
-    if (!kitchen_collect_with_slots(&next.kitchen,slot,day_slots(day,job_station(slot)))) return false;
+    if (!kitchen_collect_with_slots(&next.kitchen,slot,slots)) return false;
     // The standalone kitchen already credited the recipe XP. Settle that
     // crossing before evaluating any first-harvest bonuses on the same copy.
     if (!day_credit(&next,level_rewards(day->kitchen.xp,next.kitchen.xp))) return false;

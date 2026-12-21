@@ -1352,11 +1352,24 @@ Build and Town progress to the City pages. `tests/{city_menu,expansion,demand}_t
 `CMakeLists.txt`, `packaging/controls.txt` cover thresholds, stock, scrolling
 and navigation. The UI can expose the Assigned filter once counter service is active.
 
+**Krusty Krab 2 (HEX-576, HEX-577, HEX-579, HEX-586, HEX-590, HEX-592):**
+
+| What to find | Path | Context |
+|---|---|---|
+| Paid sites, production and saved addresses | `src/core/{branches.h,branches.c,branch_jobs.c,production.h,production.c,day.h,day.c,day_save.c,city.c,city_internal.h,city_save.c,housing.c,house_walk.c,demand.c,work.c}` | City owns the extra address. The original jobs stay in Story. The new grill receives two local slots and its own boost. Both use the same recipe book, tier and pantry. `city_street_step` and `city_houses_away` advance branches before earlier work changes its deadlines. |
+| Restaurant interaction | `src/{game.h,editor.h,editor.c,restaurant.c,city_menu.c,story.c,platform/input.c,platform/loop.c}`, `src/ui/{widgets.h,widgets.c,activities.c,city.c,menus.c,museum.c,pickups.c,production.c,recipes.c,story.c}` | Expansion offers the second grill at five occupied homes and twenty civilian meals. Locate in City → Locations. The permanent building ID and job ordinal identify each pickup. The preview and the confirmation both check the selected lot. |
+| Number and opening ribbon | `assets/desktop/grill-marquee.{aseprite,png}`, `src/render/{art.h,sprites.c,homes.h,homes.c,town.c,lighting.c,shadows.c,walk.c,landscape.c}` | The supplied `assets/moves-in/characters/mr-krabs/frames/building/{KrustyKrab,KrustyKrab_producing}.png` stay intact. Export the entire transparent 1364×1092 canvas. Each 682×546 column uses forward lettering for even or odd facing. Draw the upper row for the illuminated 2 and the lower row until the first opening acknowledgment. |
+| Address and gameplay checks | `tests/{branch_jobs,branches,branch_save,branch_render,passport}_test.c`, `CMakeLists.txt`, `packaging/controls.txt` | Check a free move across the boundary, separate boosts, shared upgrade, split jobs, Patrick's arrival, save recovery and the once-only opening. |
+
 The first land purchase upgrades that slot to `BBC2`. Saving a Story
 footprint outside the original square upgrades it to `BBC3`. A first
 civilian house requires `BBC4`, even on the original sand. Loading a town
 with occupied homes initializes wishes; the next save uses at least `BBC5`.
 The first purchase that needs a stored look ID upgrades the town to `BBC6`.
+Buying Krusty Krab 2 upgrades it to `BBC7`. After the home count comes a
+64-bit branch count. After the look bytes comes a 100-byte record per shop,
+including seven job positions and the opening or builder state. The original
+Story image keeps its own builder indices. Earlier builds cannot open `BBC7`.
 Wave 25 cannot load `BBC6`. Keep a
 backup before switching builds: Wave 20 cannot read `BBC3`, Wave 23 cannot
 read `BBC4` and Wave 24 cannot read `BBC5` or the new Fred name index in a

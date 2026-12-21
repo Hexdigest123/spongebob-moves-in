@@ -402,7 +402,7 @@ void editor_update(Game *game, const Art *art, float dt)
             game->house_hover = pick_house(game,art,game->pointer,&game->fish_hover);
             if (game->tool == RELOCATE) {
                 CityId tile = city_at(game->city,game->hover_cell);
-                if (city_address(game->city,tile)) game->house_hover = tile;
+                if (city_address(game->city,tile) || city_location(game->city,tile)) game->house_hover = tile;
             }
         }
         if (button == MOUSE_BUTTON_LEFT && IsMouseButtonPressed(button)) {
@@ -411,7 +411,7 @@ void editor_update(Game *game, const Art *art, float dt)
                 HomeView view = scene_homes(game,art);
                 for (size_t i = 0; i < view.count; ++i) {
                     HomeSprite s = view.items[i];
-                    if (s.home->id == game->house_press && rent_hit(game,view,s,game->pointer)) {
+                    if (s.home && s.home->id == game->house_press && rent_hit(game,view,s,game->pointer)) {
                         game->rent_press = true;
                         break;
                     }
@@ -421,7 +421,8 @@ void editor_update(Game *game, const Art *art, float dt)
         }
         if (game->house_press || (game->house_hover && !game->pressed)) {
             if (click && button == MOUSE_BUTTON_LEFT) {
-                story_house_select(game,game->house_press,false);
+                if (city_location(game->city,game->house_press)) restaurant_select(game,game->house_press);
+                else story_house_select(game,game->house_press,false);
                 if (game->rent_press && game->panel == HOUSE_PANEL) {
                     editor_action(game,(Action){ACT_HOUSE_RENT,0});
                     game->panel = NO_PANEL;
@@ -429,7 +430,10 @@ void editor_update(Game *game, const Art *art, float dt)
                 }
             } else if (game->house_hover && !game->fish_hover && turn_key(game) != ACT_NONE) {
                 ActionType turn = turn_key(game);
-                story_house_select(game,game->house_hover,false);
+                if (city_location(game->city,game->house_hover)) {
+                    game->tool = RELOCATE;
+                    restaurant_select(game,game->house_hover);
+                } else story_house_select(game,game->house_hover,false);
                 if (game->panel == HOUSE_PANEL) editor_action(game,(Action){ACT_HOUSE_MOVE,0});
                 editor_action(game,(Action){turn,0});
             }

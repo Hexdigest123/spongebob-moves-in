@@ -50,8 +50,16 @@ the save to BBC6, which Wave 25 and earlier builds cannot open.
 After Full house, open City from Town progress or Build. Expansion shows
 the next two goals. Each chain keeps its own allowance. Live wishes compares
 orders with the pantry, pickups and cooking. Pick a dish, then Follow or
-Find home. Use the wheel or arrows for more results. Locations shows each
+Find home. Use the wheel or on-screen arrows for more results. Locations shows each
 shop's orders. Locate only moves the camera; click the shop to cook.
+At 5 occupied civilian homes and 20 civilian meals, open City > Expansion
+to place Krusty Krab 2. Confirm a 3x5 site for 5,000 coins. It takes two
+minutes at 1x. Click the site to send Patrick or finish with jelly.
+Open the kitchen to take down the Grand Opening banner. Both restaurants
+share recipes, stock and permanent upgrades. Jobs and boosts are local.
+Krusty Krab 2 has two grill slots. Shift-click affects just that location.
+Moving a restaurant keeps its orders. Older builds cannot load a town
+after it buys Krusty Krab 2 (BBC7). Other chains show their future goals.
 Drag meals from the Wishes tray onto a resident or their wish cloud.
 Use Shift-click to fill free slots or collect every ready job at a station.
 Once Patrick and Squidward move in, Q > Requests pairs two stocked wishes.

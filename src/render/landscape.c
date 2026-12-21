@@ -481,11 +481,14 @@ static bool opaque(Image mask, SceneryHit piece, Vector2 point)
 // Unlike idle classic plants, an uncleared obstacle next to a new road
 // must stay visible and selectable. Exclude only the pixels that would
 // cover a road or lot. Inside the old town, keep the original overlaps
-// except where a frond crosses a new civilian footprint.
+// except where a frond crosses a new civilian or branch footprint.
 static bool protected_tile(const Game *g, Cell root, Cell tile)
 {
     if (!town_inside(tile)) return city_paved(g->city,tile) || city_at(g->city,tile);
-    if (town_inside(root)) return city_address(g->city,city_at(g->city,tile)) != NULL;
+    if (town_inside(root)) {
+        CityId id = city_at(g->city,tile);
+        return city_address(g->city,id) || city_location(g->city,id);
+    }
     return g->town.paths[tile.y][tile.x] || city_at(g->city,tile) || town_at(&g->town,footprints,tile) >= 0;
 }
 

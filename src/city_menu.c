@@ -18,8 +18,20 @@ void city_menu_page(const Game *g, CityPage *v)
     *v = (CityPage){0};
     int dish = g->overview.dish;
     if (g->overview.tab != CITY_DEMAND) {
-        size_t first = paginate(v,g->overview.page,sizeof shops/sizeof shops[0]);
-        for (int i = 0; i < v->count; ++i) v->items[i] = shops[first+i];
+        size_t n = sizeof shops/sizeof shops[0];
+        bool locations = g->overview.tab == CITY_SHOPS;
+        size_t first = paginate(v,g->overview.page,n+(locations ? city_branch_count(g->city) : 0));
+        size_t row = 0;
+        for (size_t i = 0; i < n; ++i) {
+            if (row >= first && row < first+CITY_ROWS) v->items[row-first] = shops[i];
+            ++row;
+            if (!locations) continue;
+            for (size_t j = 0; j < city_branch_count(g->city); ++j) {
+                if (city_branch(g->city,j)->station != shops[i]) continue;
+                if (row >= first && row < first+CITY_ROWS) v->items[row-first] = STATION_COUNT+(int)j;
+                ++row;
+            }
+        }
         return;
     }
 
