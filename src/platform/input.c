@@ -68,6 +68,7 @@ static ActionType shortcut(const Game *game)
             return ACT_FILMS;
     }
     if (game->mode == STORY && (game->panel == NO_PANEL || game->panel == PRODUCTION_PANEL ||
+                                game->panel == COUNTER_PANEL || game->panel == COUNTER_EDIT_PANEL ||
                                 game->panel == FISH_PANEL || game->panel == DESTINATION_PANEL ||
                                 game->panel == WORK_PANEL || game->panel == LAB_PANEL || game->panel == SCHOOL_PANEL ||
                                  game->panel == WORKSHOP_PANEL || game->panel == POLICE_PANEL ||

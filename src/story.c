@@ -1315,13 +1315,13 @@ static void work_action(Game *g, Action action)
         bool stash = who == PATRICK && d->stash;
         if (stash != (action.type == ACT_STASH_CLAIM) ||
             (!bubble && who == PATRICK && stash != g->stash_preview)) return;
-        if (stash && !day_batch_fits(d,SEA_SALT)) {
+        if (stash && !city_batch_fits(g->city,d,SEA_SALT)) {
             editor_message(g,"Make room for Sea Salt Ice Cream in the Pantry first.");
             return;
         }
         bool pair = d->work[who].phase == WORK_SPAR_READY;
         bool first_shift = is_officer(who) && !day_police_ready(d);
-        if (!day_work_claim(d,who,&paid)) return;
+        if (!city_work_claim(g->city,d,who,&paid)) return;
         if (who == SPONGEBOB || pair) g->speech |= SPEECH_FINISH;
         else if (who == MAN_RAY) g->speech |= SPEECH_RAY_FINISH;
         if (stash) {
@@ -1823,7 +1823,8 @@ static void allowance_action(Game *g, Action action)
 void story_action(Game *g, Action action)
 {
     if (g->panel == SOUND_PANEL || g->panel == TALK_PANEL) return;
-    if (action.type == ACT_COUNTER || g->panel == COUNTER_PANEL || g->panel == COUNTER_EDIT_PANEL) {
+    if (action.type == ACT_COUNTER || (action.type != ACT_SPEED &&
+        (g->panel == COUNTER_PANEL || g->panel == COUNTER_EDIT_PANEL))) {
         counter_action(g,action);
         return;
     }
@@ -2431,7 +2432,8 @@ void story_action(Game *g, Action action)
         g->dirty = true;
         g->cue = CUE_STASH;
         editor_message(g,TextFormat("+1 %s   -%d coins   Pantry: %d / %d",recipes[offer.food].name,
-                                    offer.price,k->stock[offer.food],city_stock_limit(g->city,d,offer.food)));
+                                    offer.price,k->stock[offer.food]+counter_held(g->city,offer.food),
+                                    city_stock_limit(g->city,d,offer.food)));
         break;
     }
     case ACT_COLLECT: case ACT_COLLECT_ALL:

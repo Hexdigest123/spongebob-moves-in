@@ -117,10 +117,13 @@ static void shop_row(Ui *ui, int item, float y)
     bool open = b ? !b->construction && !b->opening : chain_open(d,s);
     strip(ui,y-43,86,false);
     if (ui->draw) {
+        int number = b ? b->number : 1;
+        int counter = counter_index(s,number);
         Rectangle image = {132,y-36,92,72};
         if (b && s == GRILL) ui_second_grill(ui,b->facing,b->opening,image);
         else ui_facing_image(ui,kind,b ? b->facing : 0,image,WHITE);
-        label(ui,TextFormat("%s %d",chain_name(s),b ? b->number : 1),351,y-15,243,27,UI_HONEY);
+        label(ui,counter ? counter_name(counter) : TextFormat("%s %d",chain_name(s),number),
+              351,y-15,243,27,UI_HONEY);
         if (b || index >= 0) {
             Object o = b ? (Object){kind,b->at.x,b->at.y} : g->town.objects[index];
             label(ui,TextFormat("Tile %d, %d",o.x+1,o.y+1),351,y+16,237,22,UI_AQUA);
@@ -139,13 +142,13 @@ static void shop_row(Ui *ui, int item, float y)
                 label(ui,j.ticks ? ui_countdown(ui_job_eta(g,eta)) : full ? "Full" : "Ready",
                       x,y+24,50,19,j.ticks ? UI_CREAM : full ? UI_CORAL : UI_KELP);
             }
-            bool counter = s == GRILL && counter_open(g->city);
+            bool serving = counter && counter_location(g->city,counter);
             label(ui,TextFormat("%d %s",slots,s == SHAKE_BAR ? "blenders" : slots == 1 ? "slot" : "slots"),
-                  906,y-(counter ? 25 : 15),128,24,UI_CREAM);
+                  906,y-(serving ? 25 : 15),128,24,UI_CREAM);
             label(ui,boost ? TextFormat("2x  %s",ui_countdown(boost)) : "No boost",
-                  906,y+(counter ? 0 : 15),133,22,boost ? UI_KELP : UI_AQUA);
-            if (counter) {
-                int stocked = counter_count(g->city,b ? b->number : 1,-1);
+                  906,y+(serving ? 0 : 15),133,22,boost ? UI_KELP : UI_AQUA);
+            if (serving) {
+                int stocked = counter_count(g->city,counter,-1);
                 label(ui,TextFormat("Stocked %d/%d",stocked,COUNTER_SIZE),906,y+25,133,21,UI_HONEY);
             }
         } else {
@@ -209,7 +212,7 @@ static void diner_row(Ui *ui, const Diner *d, float y)
         else ui_image(ui,ui->art->people[d->resident],(Rectangle){145,y-25,52,50},WHITE,true);
         label(ui,h ? city_first_name(h->name) : resident_names[d->resident],326,y,239,28,UI_CREAM);
         label(ui,h ? TextFormat("House %zu",d->address) : "Story",535,y-(d->counter ? 12 : 0),159,24,UI_AQUA);
-        if (d->counter) label(ui,TextFormat("Krusty Krab %d",d->counter),535,y+12,167,21,UI_KELP);
+        if (d->counter) label(ui,counter_name(d->counter),535,y+12,167,21,UI_KELP);
         label(ui,d->ticks < 0 ? "No timer" : ui_countdown(d->ticks),702,y,141,25,
               d->ticks >= 0 && d->ticks <= 30*SIM_HZ ? UI_CORAL : UI_HONEY);
     }
@@ -251,19 +254,22 @@ static void dish_header(Ui *ui, int food, const DishDemand *d)
         label(ui,hint,697,286,404,23,d->shortage ? UI_CORAL : UI_KELP);
     }
     int source = recipe_source(food);
-    // With every meal spoken for, find the actual pickup instead of
-    // suggesting a free cooking slot at a different restaurant.
+    // A dish can have pickups at both locations, even across diner pages.
     if (d->assigned && !d->wanted) {
         const City *city = ui->game->city;
-        bool first = counter_claimed(city,1,food) > 0;
-        const CityBranch *second = counter_claimed(city,2,food) ? city_second(city,GRILL) : NULL;
+        Station station = recipes[food].station;
+        int first = counter_index(station,1), second = counter_index(station,2);
+        bool original = counter_claimed(city,first,food) && counter_location(city,first);
+        const CityBranch *branch = second && counter_claimed(city,second,food) ?
+                                   city_location(city,counter_location(city,second)) : NULL;
         Rectangle box = {923,242,224,56};
-        if (first && second)
+        if (original && branch)
             ui_bar_button(ui,UI_BLUE,box,"Both locations",(Action){ACT_CITY_TAB,CITY_SHOPS},true);
-        else if (second)
-            ui_bar_button(ui,UI_BLUE,box,"Find Krusty Krab 2",
-                          (Action){ACT_BRANCH_FIND,(int)(second-city_branch(city,0))},true);
-        else ui_bar_button(ui,UI_BLUE,box,"Find Krusty Krab 1",(Action){ACT_FIND,KRUSTY_KRAB},true);
+        else if (branch)
+            ui_bar_button(ui,UI_BLUE,box,TextFormat("Find %s",counter_name(second)),
+                          (Action){ACT_BRANCH_FIND,(int)(branch-city_branch(city,0))},true);
+        else if (original)
+            ui_bar_button(ui,UI_BLUE,box,TextFormat("Find %s",counter_name(first)),(Action){ACT_FIND,source},true);
         return;
     }
     int supplier = d->shortage && (unsigned)d->ingredient < FOOD_COUNT ? (int)recipe_source(d->ingredient) : source;

@@ -85,8 +85,10 @@ twice within 20 active minutes for 90 active seconds of green fur.
 Check the timer under Build > Houses. It pauses while away and always
 runs at 1x. Extra drinks during the effect do not extend it.
 Civilian shake wishes and tastings use BBCA. Back up before switching builds.
-After opening Krusty Krab 2, click either restaurant > Counter. Each
-location starts empty and has room for four prepared meals. Choose Stock,
+After opening Krusty Krab 2 or KelpShake 2, click a Krusty Krab, the
+Bakery, Juice Bar or Ice Cream Shop and choose Counter. KelpShake counters
+also require Dave's first transformation. Each location starts empty
+and has room for four finished items from its own menu. Choose Stock,
 adjust the quantity with -/+ and confirm. Story wishes keep their portions.
 Held meals still use pantry space. Withdraw returns them to free stock.
 City > Live wishes > Assigned shows which civilian is walking to each
@@ -94,7 +96,8 @@ restaurant. Pick a dish and Follow to see the trip. The oldest matching
 wish gets priority. The customer eats at the restaurant during live play.
 You can still deliver a free serving by hand. The held meal then stays
 on the counter for another customer. Withdraw everything for manual play.
-Stocked counters use BBCB. Back up before switching to an earlier build.
+Towns with both grills open and only grill counters stocked use BBCB.
+Other stocked towns use BBCC. Back up before switching to an earlier build.
 Drag meals from the Wishes tray onto a resident or their wish cloud.
 Use Shift-click to fill free slots or collect every ready job at a station.
 Once Patrick and Squidward move in, Q > Requests pairs two stocked wishes.

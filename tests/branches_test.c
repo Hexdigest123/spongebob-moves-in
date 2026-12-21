@@ -493,7 +493,7 @@ static void inventory(void)
     CityId branch = counter_location(city,2);
     int *stock = day.kitchen.stock;
     for (int food = -1; food <= FOOD_COUNT; ++food)
-        CHECK(counter_food(&day,food) == (food == BURGER || food == SALAD));
+        CHECK(counter_accepts(&day,COUNTER_GRILL,food) == (food == BURGER || food == SALAD));
     CHECK(!counter_change(city,1,PATTY,1) && !counter_change(city,1,BURGER,INT_MIN));
     CHECK(!counter_change(city,0,BURGER,1) && !counter_change(city,1,BURGER,5));
     int limit = city_stock_limit(city,&day,BURGER);
@@ -602,6 +602,115 @@ static void counter_across_seam(void)
     city_free(city);
 }
 
+static void mixed_counters(void)
+{
+    City *city = shake_ready();
+    place(MARKET);
+    place(JUICE_BAR);
+    place(ICE_CREAM);
+    CHECK(city_sync_story(city,&town));
+    CityId second = city_branch_buy(city,&town,SHAKE_BAR,2,bar,0);
+    CHECK(second && !counter_open(city));
+    city_houses_away(city,SECOND_SHAKE_BUILD,false);
+    CHECK(counter_open(city) && !city_second(city,GRILL) && !counter_location(city,COUNTER_GRILL_2));
+    CHECK(counter_location(city,COUNTER_GRILL) && counter_location(city,COUNTER_BAKERY));
+    CHECK(counter_location(city,COUNTER_JUICE) && counter_location(city,COUNTER_ICE));
+    CHECK(!counter_location(city,INT_MIN) && !counter_location(city,COUNTER_SHOPS+1));
+    int *stock = day.kitchen.stock;
+    day.kelp_harvests = 12;
+    day.shakes_made = stock[KELP_SHAKE] = 8;
+    CHECK(!counter_change(city,COUNTER_SHAKE,KELP_SHAKE,1));
+    CHECK(!counter_change(city,COUNTER_SHAKE_2,KELP_SHAKE,1));
+    CHECK(!counter_location(city,COUNTER_SHAKE_2));
+    for (int i = 0; i < 2; ++i) {
+        Wish *dave = &day.wishes[DAVE];
+        day_advance(&day,dave->wait,false);
+        dave->food = KELP_SHAKE;
+        CHECK(day_deliver(&day,DAVE,dave->served,NULL));
+    }
+    CHECK(day.kelp_furry && counter_location(city,COUNTER_SHAKE_2) == second);
+    CHECK(day_valid(&day) && city_branches_valid(city,&town));
+    for (int i = 1; i <= COUNTER_SHOPS; ++i) {
+        CHECK(counter_index(counter_station(i),counter_number(i)) == i);
+        CHECK(*counter_name(i));
+    }
+    CHECK(!counter_index(HOME_KITCHEN,1) && !counter_index(JUICER,2));
+    CHECK(!counter_change(city,COUNTER_JUICE,KELP_SHAKE,1));
+    CHECK(!counter_change(city,COUNTER_BAKERY,BUN,1));
+    CHECK(!counter_change(city,COUNTER_ICE,BANANA_ICE,1));
+    CHECK(!counter_change(city,COUNTER_ICE,APPLE_JUICE,1));
+    CHECK(!counter_change(city,COUNTER_GRILL,TOAST,1));
+
+    // Market purchases and Patrick's stash share space with held food.
+    stock[TOAST] = city_stock_limit(city,&day,TOAST);
+    CHECK(counter_change(city,COUNTER_BAKERY,TOAST,2));
+    day.market = (MarketStock){.round=2};
+    CHECK(day_market_offer(&day,0).food == TOAST);
+    CHECK(!city_market_buy(city,&day,0));
+    CHECK(day_sell(&day,TOAST,1) && city_market_buy(city,&day,0));
+    CHECK(!city_batch_fits(city,&day,TOAST));
+    CHECK(counter_change(city,COUNTER_BAKERY,TOAST,-2));
+    CHECK(stock[TOAST] == city_stock_limit(city,&day,TOAST));
+    stock[SEA_SALT] = city_stock_limit(city,&day,SEA_SALT);
+    CHECK(counter_change(city,COUNTER_ICE,SEA_SALT,1));
+    CHECK(day_stash_start(&day) && day_work_enter(&day,PATRICK));
+    CHECK(day_production_step(&day,STASH_TICKS,false));
+    CHECK(!city_work_claim(city,&day,PATRICK,NULL) && day.stash);
+    CHECK(day_sell(&day,SEA_SALT,1) && city_work_claim(city,&day,PATRICK,NULL));
+    CHECK(counter_change(city,COUNTER_ICE,SEA_SALT,-1));
+    CHECK(stock[SEA_SALT] == city_stock_limit(city,&day,SEA_SALT));
+    stock[APPLE_JUICE] = 4;
+    CHECK(counter_change(city,COUNTER_JUICE,APPLE_JUICE,1) && stock[APPLE_JUICE] == 3);
+    CHECK(counter_change(city,COUNTER_JUICE,APPLE_JUICE,-1));
+    CHECK(stock[APPLE_JUICE] == 4 && !counter_held(city,-1));
+
+    // Walk to the bottle restaurant twice. Both servings are held and
+    // unavailable to a manual drag, but the second taste can still roll.
+    city_street_step(city,HOUSE_DOOR,false);
+    CityHome *h = city->homes;
+    h->wish.food = KELP_SHAKE;
+    CHECK(civilian_hungry(h) && counter_change(city,COUNTER_SHAKE_2,KELP_SHAKE,2));
+    CHECK(day_sell(&day,KELP_SHAKE,stock[KELP_SHAKE]) && !stock[KELP_SHAKE]);
+    CHECK(!city_deliver(city,h->fish,h->wish.offer,KELP_SHAKE,NULL));
+    int coins = day.kitchen.coins;
+    for (int i = 0; i < 100*SIM_HZ && h->wish.shakes < 2; ++i)
+        city_street_step(city,1,true);
+    CHECK(h->wish.shakes == 2 && h->wish.fur_ticks == FUR_TICKS);
+    CHECK(!h->wish.shake_window && h->wish.previous == KELP_SHAKE);
+    CHECK(!counter_held(city,-1) && day.kitchen.coins == coins+2*meal_coins(KELP_SHAKE));
+    CHECK(day.shakes_served == 2 && city_served(city) == 52 && !day.kelp_reward);
+    CHECK(counters_valid(city) && day_valid(&day));
+    city_free(city);
+}
+
+static void pickup_deadlines(void)
+{
+    City *city = restaurants();
+    CityHome *a = city->homes, *b = city->homes+1;
+    a->wish.food = b->wish.food = BURGER;
+    a->wish.age = WISH_TICKS-2;
+    CHECK(counter_change(city,2,BURGER,1));
+    CHECK(counter_step(city) && counter_assigned(city,b->fish) == 2);
+    CHECK(!counter_assigned(city,a->fish) && counter_change(city,2,BURGER,-1));
+    b->wish.food = b->wish.excluded == TOAST ? SALAD : TOAST;
+
+    // At one stride from the entrance, expiry on the arrival tick takes
+    // precedence. One more tick is enough to complete this order.
+    a->cell = a->next = (Cell){27,4};
+    a->elapsed = a->rest = 0;
+    a->wish.age = WISH_TICKS-HOUSE_STEP;
+    CHECK(counter_change(city,2,BURGER,1));
+    counter_step(city);
+    CHECK(!counter_assigned(city,a->fish) && counter_held(city,BURGER) == 1);
+    CHECK(counter_change(city,2,BURGER,-1));
+    --a->wish.age;
+    CHECK(counter_change(city,2,BURGER,1) && counter_step(city));
+    CHECK(counter_assigned(city,a->fish) == 2);
+    city_street_step(city,HOUSE_STEP,true);
+    CHECK(!counter_held(city,BURGER) && a->wish.eating && city_served(city) == 21);
+    city_free(city);
+}
+
 static void blocked_counter(void)
 {
     City *city = restaurants();
@@ -665,6 +774,8 @@ int main(void)
     counter_trip();
     counter_across_seam();
     blocked_counter();
+    pickup_deadlines();
+    mixed_counters();
     puts("Branch purchases, shared work, signed moves and interleaved addresses passed.");
     return 0;
 }

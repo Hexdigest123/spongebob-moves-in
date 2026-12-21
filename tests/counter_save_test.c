@@ -16,7 +16,10 @@
     fprintf(stderr,"%s:%d: %s\n",__FILE__,__LINE__,#expr); exit(EXIT_FAILURE); \
 } } while (0)
 
-enum { HEADER = 44, PORTION = 20, COUNTERS = 8*PORTION, LIMIT = DAY_SAVE_BYTES+2048 };
+enum {
+    HEADER = 44, PORTION = 20, GRILLS = 8*PORTION, ALL_COUNTERS = 28*PORTION,
+    LIMIT = DAY_SAVE_BYTES+3072
+};
 static const char path[] = "counter-save-test.town1";
 static FirstDay day;
 static Town town;
@@ -29,11 +32,14 @@ static void resume(void)
 {
     CHECK(city_slot_load(&city,path,0) && city_attach(city,&day) && day_town(&day,&town));
     CHECK(counter_location(city,1) == original && counter_location(city,2) == second);
-    CHECK(city_at(city,day.opening[0]) == original && city_at(city,city_second(city,GRILL)->at) == second);
+    CHECK(city_at(city,day.opening[0]) == original);
+    if (second) CHECK(city_at(city,city_second(city,GRILL)->at) == second);
+    else CHECK(!city_second(city,GRILL));
 }
 
-static void setup(void)
+static void setup(Station first)
 {
+    bool shake_first = first == SHAKE_BAR;
     day_init(&day);
     day.sectors = 0xffff;
     day.kitchen.xp = passport_xp(PASSPORT_LAST);
@@ -61,26 +67,36 @@ static void setup(void)
     CHECK(day_deliver(&day,KRABS,0,NULL) && day_recipe(&day,KELP_FRIES));
     CHECK(day_build(&day,&town,(Object){GYM,0,25}) && day_build(&day,&town,(Object){KELPSHAKE,5,0}));
     CHECK(day_welcome_gene(&day) && day_welcome_neptune(&day) && passport_claim(&day,PASSPORT_LAST,NULL));
+    if (shake_first) {
+        CHECK(day_build(&day,&town,(Object){MARKET,31,0}));
+        CHECK(day_build(&day,&town,(Object){JUICE_BAR,9,5}));
+        CHECK(day_build(&day,&town,(Object){ICE_CREAM,23,5}));
+    }
     CHECK(day_save_slot(&day,path,true) && city_slot_load(&city,path,15) && city_attach(city,&day));
     CHECK(!city->has_slot_hash); // The first expanded save migrates a plain Story.
 
     // Both halves of IDs and offers must survive loading.
     city->next_id = UINT64_C(0x100001234);
-    for (int i = 0; i < 5; ++i) {
+    int homes = shake_first ? 10 : 5, meals = shake_first ? 50 : 20;
+    for (int i = 0; i < homes; ++i) {
         CHECK(city_house_buy(city,&town,(Cell){3+3*i,33},0));
         city_houses_away(city,HOUSE_BUILD,false);
     }
     city_street_step(city,HOUSE_DOOR,false);
     const CityHome *h = city_home(city,0);
-    for (int i = 0; i < 20; ++i) {
+    for (int i = 0; i < meals; ++i) {
         ++day.kitchen.stock[h->wish.food];
         CHECK(city_deliver(city,h->fish,h->wish.offer,h->wish.food,NULL));
         city_wishes_step(city,h->wish.wait,false);
     }
-    CHECK(city_served(city) == 20);
-    second = city_branch_buy(city,&town,GRILL,2,(Cell){9,28},1);
-    CHECK(second && city_branches_step(city,SECOND_GRILL_BUILD,false));
-    CHECK(city_branch_welcome(city,second) && counter_open(city));
+    CHECK(city_served(city) == (uint64_t)meals);
+    // Cover both direct Story migration and upgrading an existing City slot.
+    if (shake_first) CHECK(city_slot_save(city,path) && city->has_slot_hash);
+    CityId branch = city_branch_buy(city,&town,first,2,(Cell){9,28},1);
+    CHECK(branch && !counter_open(city) && city_branches_step(city,branch_duration(first),false));
+    second = shake_first ? 0 : branch;
+    if (second) CHECK(!counter_open(city) && city_branch_welcome(city,second));
+    CHECK(counter_open(city));
     original = counter_location(city,1);
     CHECK(original && original != second);
     for (size_t i = 0; i < city_home_count(city); ++i) {
@@ -133,19 +149,17 @@ static void roundtrip(const char *magic)
     put32(hash,city->slot_hash);
     CHECK(city->has_slot_hash && size >= 4 && !memcmp(hash,saved+size-4,4));
     // No outer purchases or optional clearing records in this fixture.
-    size_t base = HEADER+story+16+16+4+homes*(84+44+1)+100+4;
+    size_t base = HEADER+story+16+16+4+homes*(84+44+1)+100*city_branch_count(city)+4;
     if (magic[3] >= '9') base += 100;
     if (magic[3] >= 'A') base += 12*homes;
-    if (magic[3] == 'B') base += COUNTERS;
-    CHECK(size == base && !memcmp(saved,magic,4) && !memcmp(saved+HEADER,image,story));
-    if (magic[3] == 'B') {
-        const uint8_t *bytes = saved+size-4-COUNTERS;
-        for (int i = 0; i < COUNTER_SHOPS; ++i) {
-            for (int j = 0; j < COUNTER_SIZE; ++j, bytes += PORTION) {
-                const CounterPortion *p = &city->counters[i][j];
-                CHECK(bytes[0] == p->food && !bytes[1] && !bytes[2] && !bytes[3]);
-                CHECK(get64(bytes+4) == p->fish && get64(bytes+12) == p->offer);
-            }
+    size_t counters = magic[3] == 'C' ? ALL_COUNTERS : magic[3] == 'B' ? GRILLS : 0;
+    CHECK(size == base+counters && !memcmp(saved,magic,4) && !memcmp(saved+HEADER,image,story));
+    const uint8_t *bytes = saved+base-4;
+    for (size_t i = 0; i < counters/(4*PORTION); ++i) {
+        for (int j = 0; j < 4; ++j, bytes += PORTION) {
+            const CounterPortion *p = &city->counters[i][j];
+            CHECK(bytes[0] == p->food && !bytes[1] && !bytes[2] && !bytes[3]);
+            CHECK(get64(bytes+4) == p->fish && get64(bytes+12) == p->offer);
         }
     }
     FirstDay summary;
@@ -178,7 +192,7 @@ static void reject(uint8_t *bad, size_t n, bool resign)
 static void malformed(void)
 {
     uint8_t bad[LIMIT];
-    size_t first = size-4-COUNTERS, other = first+4*PORTION;
+    size_t first = size-4-GRILLS, other = first+4*PORTION;
     CHECK(get64(saved+first+4) > UINT32_MAX && get64(saved+first+12) > UINT32_MAX);
     CHECK(get64(saved+other+4) && get64(saved+other+4) != get64(saved+first+4));
     const struct { size_t at; uint32_t value; } faults[] = {
@@ -202,7 +216,7 @@ static void malformed(void)
     memset(bad+first+12,0,8); // Diner without offer.
     reject(bad,size,true);
     memcpy(bad,saved,size);
-    memset(bad+first,0,COUNTERS); // An empty counter has an earlier encoding.
+    memset(bad+first,0,GRILLS); // An empty counter has an earlier encoding.
     reject(bad,size,true);
     memcpy(bad,saved,size);
     FirstDay full = day;
@@ -226,6 +240,26 @@ static void malformed(void)
     unchanged(saved,size);
 }
 
+static void retry_longer_save(void)
+{
+#ifdef __linux__
+    // Let the old file fit but fail the longer write or final flush.
+    // A retry must still compare against the original checksum.
+    uint32_t previous = city->slot_hash;
+    struct rlimit old;
+    CHECK(!getrlimit(RLIMIT_FSIZE,&old));
+    struct rlimit limit = old;
+    limit.rlim_cur = size;
+    void (*handler)(int) = signal(SIGXFSZ,SIG_IGN);
+    CHECK(handler != SIG_ERR && !setrlimit(RLIMIT_FSIZE,&limit));
+    bool wrote = city_slot_save(city,path);
+    CHECK(!setrlimit(RLIMIT_FSIZE,&old) && signal(SIGXFSZ,handler) != SIG_ERR);
+    CHECK(!wrote && city->has_slot_hash && city->slot_hash == previous);
+    unchanged(saved,size);
+#endif
+    CHECK(city_slot_save(city,path));
+}
+
 static void inventory(void)
 {
     CHECK(branch_start(city,second,0,KELP_FRIES));
@@ -235,22 +269,7 @@ static void inventory(void)
     uint8_t empty[LIMIT];
     size_t n = read_file(empty);
     CHECK(counter_change(city,2,KELP_FRIES,1) && !day.kitchen.stock[KELP_FRIES]);
-#ifdef __linux__
-    // Let the old file fit but fail the longer BBCB write or final flush.
-    // A retry must still compare against the original BBC7 checksum.
-    uint32_t previous = city->slot_hash;
-    struct rlimit old;
-    CHECK(!getrlimit(RLIMIT_FSIZE,&old));
-    struct rlimit limit = old;
-    limit.rlim_cur = n;
-    void (*handler)(int) = signal(SIGXFSZ,SIG_IGN);
-    CHECK(handler != SIG_ERR && !setrlimit(RLIMIT_FSIZE,&limit));
-    bool wrote = city_slot_save(city,path);
-    CHECK(!setrlimit(RLIMIT_FSIZE,&old) && signal(SIGXFSZ,handler) != SIG_ERR);
-    CHECK(!wrote && city->has_slot_hash && city->slot_hash == previous);
-    unchanged(empty,n);
-#endif
-    CHECK(city_slot_save(city,path));
+    retry_longer_save();
     roundtrip("BBCB");
     CHECK(counter_held(city,KELP_FRIES) == 1 && !counter_claimed(city,2,-1));
     // Two loose kelp + three in a branch job fit six. The held fries need three more.
@@ -324,6 +343,7 @@ static void stale_sessions(void)
     CHECK(counter_change(city,1,KELP_FRIES,1));
     roundtrip("BBCB");
     CHECK(!city_slot_save(stale,path)); // No wish age changed when the item was stocked.
+    CHECK(city_slot_conflict(stale) && !city_slot_conflict(city));
     unchanged(saved,size);
     CHECK(city_slot_load(&stale,path,0) && city_attach(stale,&other));
     CHECK(counter_change(city,1,KELP_FRIES,-1));
@@ -343,6 +363,27 @@ static void stale_sessions(void)
     CHECK(!city_slot_save(stale,path));
     unchanged(saved,size);
     city_free(stale);
+
+    // The slot was deleted and reused for a new, plain Story. Its lack of
+    // a City checksum cannot authorize this session to migrate it again.
+    CHECK(!remove(path));
+    day_init(&other);
+    CHECK(day_save_slot(&other,path,true));
+    uint8_t fresh[LIMIT];
+    size_t n = read_file(fresh);
+    CHECK(city->has_slot_hash && !city_slot_save(city,path));
+    unchanged(fresh,n);
+}
+
+static void dave_tastes(void)
+{
+    for (int i = 0; i < 2; ++i) {
+        Wish *w = &day.wishes[DAVE];
+        day_advance(&day,w->wait,false);
+        w->food = KELP_SHAKE;
+        CHECK(day_deliver(&day,DAVE,w->served,NULL));
+    }
+    CHECK(day.kelp_furry && day.shakes_served == 2);
 }
 
 static void garden_and_tasting(void)
@@ -372,13 +413,12 @@ static void garden_and_tasting(void)
         day_advance(&day,day_recipe_ticks(&day,KELP_SHAKE),false);
         CHECK(city_original_collect(city,&day,blender));
     }
-    for (int i = 0; i < 2; ++i) {
-        Wish *w = &day.wishes[DAVE];
-        day_advance(&day,w->wait,false);
-        w->food = KELP_SHAKE;
-        CHECK(day_deliver(&day,DAVE,w->served,NULL));
-    }
-    CHECK(day.kelp_furry);
+    dave_tastes();
+    CHECK(!counter_change(city,COUNTER_SHAKE_2,KELP_SHAKE,1));
+    CHECK(counter_change(city,COUNTER_SHAKE,KELP_SHAKE,1));
+    roundtrip("BBCC"); // Krusty Krab 2 is the only branch.
+    CHECK(counter_change(city,COUNTER_SHAKE,KELP_SHAKE,-1));
+    roundtrip("BBC9");
     size_t i = 0;
     while (i < city_home_count(city) && !civilian_hungry(city_home(city,i))) ++i;
     CHECK(i < city_home_count(city));
@@ -396,13 +436,193 @@ static void garden_and_tasting(void)
     unchanged(before,n);
 }
 
+static void before_transformation(void)
+{
+    uint8_t bad[LIMIT];
+    size_t first = size-4-ALL_COUNTERS;
+    for (int i = COUNTER_SHAKE; i <= COUNTER_SHAKE_2; ++i) {
+        CHECK(!counter_change(city,i,KELP_SHAKE,1));
+        // The drink really exists and both shops are open. Dave still has
+        // priority, even for an unclaimed portion with a valid checksum.
+        memcpy(bad,saved,size);
+        FirstDay other = day;
+        --other.kitchen.stock[KELP_SHAKE];
+        CHECK(day_encode(&other,bad+HEADER));
+        put32(bad+first+(i-1)*4*PORTION,KELP_SHAKE);
+        reject(bad,size,true);
+    }
+    memcpy(bad,saved,size);
+    put32(bad+first+4*PORTION,SALAD); // No second grill at this address.
+    reject(bad,size,true);
+    memcpy(bad,saved,size);
+    memset(bad+first+GRILLS,0,ALL_COUNTERS-GRILLS);
+    // Even the original grill needs Wave 38 when only KelpShake 2 exists.
+    bad[3] = 'B';
+    reject(bad,size-ALL_COUNTERS+GRILLS,true);
+    bad[3] = 'C';
+    memset(bad+first,0,GRILLS);
+    reject(bad,size,true); // An empty BBCC is never canonical.
+    memcpy(bad,saved,size);
+    bad[3] = 'B';
+    reject(bad,size,true);
+    bad[3] = 'D';
+    reject(bad,size,true);
+    memcpy(bad,saved,size);
+    reject(bad,size-PORTION,true);
+}
+
+static void shake_first(void)
+{
+    setup(SHAKE_BAR);
+    CityId bar = city_second(city,SHAKE_BAR)->id;
+    CHECK(!city_second(city,GRILL) && !day.kelp_furry);
+    day.kitchen.stock[TOAST] = 20;
+    day.kitchen.stock[APPLE_JUICE] = 5;
+    day.kitchen.stock[SEA_SALT] = 5;
+    day.kelp_harvests = 8;
+    day.kitchen.stock[FOOD_KELP] = 16;
+    roundtrip("BBC8");
+    FirstDay old;
+    City *stale = NULL;
+    CHECK(city_slot_load(&stale,path,0) && city_attach(stale,&old));
+    CHECK(branch_start(city,bar,0,KELP_SHAKE));
+    roundtrip("BBC8");
+    CHECK(!city_slot_save(stale,path)); // Same wish clocks, intervening blender order.
+    unchanged(saved,size);
+    for (int i = 0; i < 8; ++i) {
+        if (i) CHECK(branch_start(city,bar,0,KELP_SHAKE));
+        CHECK(city_branches_step(city,day_recipe_ticks(&day,KELP_SHAKE),false));
+        CHECK(branch_collect(city,bar,0));
+    }
+    CHECK(day.shakes_made == 8 && !day.kitchen.stock[FOOD_KELP]);
+    roundtrip("BBC8");
+    CHECK(city_slot_load(&stale,path,0) && city_attach(stale,&old));
+    CHECK(counter_change(city,COUNTER_GRILL,BURGER,1));
+    retry_longer_save();
+    roundtrip("BBCC");
+    CHECK(!city_slot_save(stale,path));
+    unchanged(saved,size);
+
+    uint8_t grill[LIMIT];
+    size_t n = read_file(grill);
+    CHECK(counter_change(city,COUNTER_BAKERY,TOAST,1));
+    roundtrip("BBCC");
+    before_transformation();
+    CHECK(counter_change(city,COUNTER_BAKERY,TOAST,-1));
+    roundtrip("BBCC");
+    unchanged(grill,n);
+    CHECK(city_slot_load(&stale,path,0) && city_attach(stale,&old));
+    CHECK(counter_change(city,COUNTER_GRILL,BURGER,-1));
+    roundtrip("BBC8");
+    CHECK(!city_slot_save(stale,path)); // Empty counters still need stale-write protection.
+    unchanged(saved,size);
+    city_free(stale);
+}
+
+static void shake_claim(void)
+{
+    dave_tastes();
+    CityHome *a = &city->homes[0], *b = &city->homes[1];
+    a->wish.food = b->wish.food = KELP_SHAKE;
+    CityId fish = b->fish;
+    uint64_t offer = b->wish.offer;
+    CHECK(city_deliver(city,a->fish,a->wish.offer,KELP_SHAKE,NULL));
+    CHECK(counter_change(city,COUNTER_SHAKE,KELP_SHAKE,1));
+    CHECK(counter_change(city,COUNTER_SHAKE_2,KELP_SHAKE,2));
+    roundtrip("BBCC");
+    FirstDay old;
+    City *stale = NULL;
+    CHECK(city_slot_load(&stale,path,0) && city_attach(stale,&old));
+    CHECK(counter_step(city));
+    int assigned = counter_assigned(city,fish);
+    CHECK(assigned == COUNTER_SHAKE || assigned == COUNTER_SHAKE_2);
+    roundtrip("BBCC");
+    CHECK(counter_assigned(city,fish) == assigned && counter_held(city,KELP_SHAKE) == 3);
+    CHECK(counter_claimed(city,COUNTER_SHAKE,-1)+counter_claimed(city,COUNTER_SHAKE_2,-1) == 1);
+    city_wishes_step(stale,1,false);
+    CHECK(!city_slot_save(stale,path)); // A later clock cannot erase the new claim.
+    unchanged(saved,size);
+    city_free(stale);
+
+    // Eight collected = two named + one civilian + two free + three held.
+    // The Story image alone would accept one more free drink.
+    CHECK(day.kitchen.stock[KELP_SHAKE] == 2 && city_home(city,0)->wish.shakes == 1);
+    uint8_t bad[LIMIT];
+    memcpy(bad,saved,size);
+    ++day.kitchen.stock[KELP_SHAKE];
+    CHECK(day_encode(&day,bad+HEADER) && !city_slot_save(city,path));
+    --day.kitchen.stock[KELP_SHAKE];
+    reject(bad,size,true);
+    size_t first = size-4-ALL_COUNTERS, claim = first+(assigned-1)*4*PORTION;
+    memcpy(bad,saved,size);
+    put32(bad+first+GRILLS+PORTION,KELP_SHAKE); // No unaccounted drink to put here.
+    reject(bad,size,true);
+    memcpy(bad,saved,size);
+    memcpy(bad+first+GRILLS+(assigned == COUNTER_SHAKE ? 4 : 0)*PORTION,bad+claim,PORTION);
+    reject(bad,size,true); // One customer at both blenders.
+    memcpy(bad,saved,size);
+    bad[claim+12] ^= 1;
+    reject(bad,size,true);
+
+    city_street_step(city,WISH_TICKS/2,false);
+    CHECK(!counter_assigned(city,fish) && city_address(city,fish)->wish.shakes == 1);
+    CHECK(counter_held(city,KELP_SHAKE) == 2 && day.kitchen.stock[KELP_SHAKE] == 2);
+    roundtrip("BBCC");
+    CHECK(!city_deliver(city,fish,offer,KELP_SHAKE,NULL));
+    CHECK(!city->counters[assigned-1][0].food);
+    CHECK(counter_change(city,assigned,KELP_SHAKE,1));
+}
+
+static void mixed_stock(void)
+{
+    // Stock the originals with only KelpShake 2 open, then buy the grill.
+    CHECK(counter_change(city,COUNTER_JUICE,APPLE_JUICE,1));
+    CHECK(counter_change(city,COUNTER_ICE,SEA_SALT,1));
+    CHECK(counter_change(city,COUNTER_BAKERY,TOAST,4));
+    CHECK(counter_change(city,COUNTER_GRILL,BURGER,1));
+    roundtrip("BBCC");
+    second = city_branch_buy(city,&town,GRILL,2,(Cell){18,28},3);
+    CHECK(second && city_branches_step(city,SECOND_GRILL_BUILD,false));
+    CHECK(counter_open(city) && !counter_location(city,COUNTER_GRILL_2));
+    CHECK(city_branch_welcome(city,second) && counter_change(city,COUNTER_GRILL_2,SALAD,1));
+    roundtrip("BBCC");
+    CHECK(city_branch(city,0)->station == SHAKE_BAR && city_branch(city,1)->station == GRILL);
+    const uint8_t order[7][4] = {
+        {BURGER}, {SALAD}, {KELP_SHAKE}, {KELP_SHAKE,KELP_SHAKE},
+        {APPLE_JUICE}, {SEA_SALT}, {TOAST,TOAST,TOAST,TOAST}
+    };
+    size_t first = size-4-ALL_COUNTERS;
+    for (size_t i = 0; i < 7; ++i)
+        for (size_t j = 0; j < 4; ++j)
+            CHECK(saved[first+(i*4+j)*PORTION] == order[i][j]);
+    uint8_t bad[LIMIT];
+    memcpy(bad,saved,size);
+    put32(bad+size-4-PORTION,APPLE_JUICE); // Valid drink, wrong counter.
+    reject(bad,size,true);
+    city->counters[COUNTER_BAKERY-1][3].food = APPLE_JUICE;
+    CHECK(!city_slot_save(city,path));
+    city->counters[COUNTER_BAKERY-1][3].food = TOAST;
+    unchanged(saved,size);
+    for (int i = 3; i <= 7; ++i)
+        CHECK(counter_change(city,i,order[i-1][0],-counter_count(city,i,-1)));
+    roundtrip("BBCB");
+    CHECK(counter_change(city,1,BURGER,-1) && counter_change(city,2,SALAD,-1));
+    roundtrip("BBCA");
+}
+
 int main(void)
 {
-    setup();
+    setup(GRILL);
     inventory();
     trips();
     garden_and_tasting();
     stale_sessions();
+    city_free(city);
+    city = NULL;
+    CHECK(!remove(path));
+    shake_first();
+    shake_claim();
+    mixed_stock();
     city_free(city);
     CHECK(!remove(path));
     return 0;

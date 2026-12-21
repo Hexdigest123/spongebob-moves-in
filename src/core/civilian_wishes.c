@@ -302,7 +302,8 @@ bool counter_serve(City *city, CounterPortion *portion, Payout *paid)
     for (int i = 0; i < COUNTER_SHOPS; ++i)
         for (int j = 0; j < COUNTER_SIZE; ++j) {
             if (portion != &city->counters[i][j]) continue;
-            if (!portion->fish || !counter_food(city->story,portion->food)) return false;
+            if (!portion->fish || !counter_location(city,i+1) ||
+                !counter_accepts(city->story,i+1,portion->food)) return false;
             return deliver(city,portion->fish,portion->offer,portion->food,portion,paid);
         }
     return false;

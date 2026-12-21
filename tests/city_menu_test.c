@@ -73,7 +73,7 @@ static void assigned(City *city)
     }
     press(780,625,ACT_CITY_PAGE);
     city_menu_page(&game,&v);
-    CHECK(v.page == 1 && v.count == 1 && v.diners[0].counter == 2 && v.diners[0].address == 5);
+    CHECK(v.page == 1 && v.count == 1 && v.diners[0].counter == COUNTER_GRILL_2 && v.diners[0].address == 5);
     press(839,190,ACT_CITY_FILTER);
     city_menu_page(&game,&v);
     CHECK(game.overview.filter == DEMAND_READY && !v.page && !v.count);
@@ -91,6 +91,73 @@ static void assigned(City *city)
     city->branch_count = 0;
 }
 
+static void destinations(City *city)
+{
+    // KelpShake 2 opened first. A branch's position in this array is independent of its counter ID.
+    CityBranch branches[] = {
+        {.id=CITY_DYNAMIC,.station=SHAKE_BAR,.number=2,.at={10,10},.slots=2,.construction=1,
+         .jobs={{-1,0},{-1,0}}},
+        {.id=CITY_DYNAMIC+1,.station=GRILL,.number=2,.at={23,9},.slots=2,.jobs={{-1,0},{-1,0}}}
+    };
+    city->branches = branches;
+    city->branch_count = 1;
+    memset(city->counters,0,sizeof city->counters);
+    CHECK(!counter_open(city));
+    branches[0].construction = 0;
+    CHECK(counter_open(city) && !counter_location(city,COUNTER_GRILL_2));
+    CHECK(!counter_location(city,COUNTER_SHAKE) && !counter_location(city,COUNTER_SHAKE_2));
+
+    static const struct { int counter, food, kind; } cases[] = {
+        {COUNTER_GRILL,BURGER,KRUSTY_KRAB}, {COUNTER_BAKERY,TOAST,BAKERY},
+        {COUNTER_JUICE,APPLE_JUICE,JUICE_BAR}, {COUNTER_ICE,SEA_SALT,ICE_CREAM},
+        {COUNTER_SHAKE,KELP_SHAKE,KELPSHAKE}, {COUNTER_SHAKE_2,KELP_SHAKE,KELPSHAKE},
+        {COUNTER_GRILL_2,BURGER,KRUSTY_KRAB}
+    };
+    CityHome *h = city->homes;
+    h->wish.excluded = SALAD;
+    h->wish.fallback = TOAST;
+    for (size_t i = 0; i < sizeof cases/sizeof *cases; ++i) {
+        int counter = cases[i].counter, food = cases[i].food;
+        if (counter == COUNTER_SHAKE) game.day.kelp_furry = 1;
+        if (counter == COUNTER_GRILL_2) city->branch_count = 2;
+        CityId id = counter_location(city,counter);
+        CHECK(id && counter_accepts(&game.day,counter,food));
+        h->wish.food = food;
+        city->counters[counter-1][0] = (CounterPortion){food,h->fish,h->wish.offer};
+        editor_action(&game,(Action){ACT_BUILD,0});
+        press(424,72,ACT_CITY);
+        press(640,130,ACT_CITY_TAB);
+        press(1039,190,ACT_CITY_FILTER);
+        CHECK(game.overview.filter == DEMAND_ASSIGNED);
+        press(303,301,ACT_CITY_DISH);
+        CHECK(game.overview.dish == food);
+        if (counter == COUNTER_SHAKE) {
+            CityHome *other = h+1;
+            other->wish.food = KELP_SHAKE;
+            CounterPortion *extra = city->counters[COUNTER_SHAKE_2-1];
+            *extra = (CounterPortion){food,other->fish,other->wish.offer};
+            CHECK(hit(1035,270).type == ACT_CITY_TAB && hit(1035,270).value == CITY_SHOPS);
+            *extra = (CounterPortion){.food=food}; // Stock without a diner isn't a pickup.
+        }
+        if (counter_number(counter) == 1) {
+            press(1035,270,ACT_FIND);
+            CHECK(game.find_left && game.town.objects[game.find_index].kind == cases[i].kind);
+            Object o = game.town.objects[game.find_index];
+            CHECK(city_at(city,(Cell){o.x,o.y}) == id);
+        } else {
+            press(1035,270,ACT_BRANCH_FIND);
+            CHECK(game.house_highlight && game.house_selected == id);
+            const CityBranch *b = city_location(city,id);
+            CHECK(b && chain_kind(b->station) == cases[i].kind);
+        }
+        CHECK(game.panel == NO_PANEL && !game.dirty);
+        memset(city->counters,0,sizeof city->counters);
+    }
+    game.day.kelp_furry = 0;
+    city->branches = NULL;
+    city->branch_count = 0;
+}
+
 int main(void)
 {
     viewport_fit(640,360);
@@ -98,22 +165,31 @@ int main(void)
     game.mode = STORY;
     FirstDay *d = &game.day;
     day_init(d);
-    CHECK(day_town(d,&game.town));
+    // Index real shop addresses before adding the synthetic roster.
+    City *city = city_import(d,0);
+    CHECK(city && city_attach(city,d));
+    game.city = city;
+    d->lots[BAKERY_LOT] = (Cell){10,21};
+    d->lots[JUICE_LOT] = (Cell){14,21};
+    d->lots[ICE_CREAM_LOT] = (Cell){20,21};
+    d->lots[KELPSHAKE_LOT] = (Cell){23,21};
+    CHECK(day_town(d,&game.town) && city_sync_story(city,&game.town));
     game.panel = LEVEL_PANEL;
     editor_action(&game,(Action){ACT_CITY,0});
     CHECK(game.panel == LEVEL_PANEL);
     // Keep a full roster in memory. Long IDs must not be truncated in the UI.
-    CityHome homes[105];
-    City city = {.attached=true,.story=d,.homes=homes,.home_count=105};
-    game.city = &city;
-    for (int lot = 0; lot < LOT_COUNT; ++lot) d->lots[lot] = (Cell){lot,0};
+    city->home_capacity = city->home_count = 105;
+    CityHome *homes = city->homes = calloc(city->home_count,sizeof *homes);
+    CHECK(homes);
+    for (int lot = 0; lot < LOT_COUNT; ++lot)
+        if (!day_placed(d,lot)) d->lots[lot] = (Cell){lot,0};
     d->kitchen.xp = passport_xp(35);
     CHECK(passport_claim(d,35,NULL));
-    for (size_t i = 0; i < city.home_count; ++i) {
+    for (size_t i = 0; i < city->home_count; ++i) {
         CityId id = UINT64_C(0x100000000)+2*i;
         homes[i] = (CityHome){.id=id,.fish=id+1,.phase=HOUSE_STROLL,.favorite=BURGER};
     }
-    city_wishes_init(&city);
+    city_wishes_init(city);
     FirstDay before = *d;
     press(1014,604,ACT_CITY);
     CHECK(game.panel == CITY_PANEL && game.overview.tab == CITY_GROWTH);
@@ -147,7 +223,7 @@ int main(void)
     press(303,301,ACT_CITY_DISH);
     for (int i = 0; i < 30; ++i) editor_action(&game,(Action){ACT_CITY_PAGE,1});
     CHECK(game.overview.page == 25);
-    for (size_t i = 2; i < city.home_count; ++i) homes[i].wish.wait = 1;
+    for (size_t i = 2; i < city->home_count; ++i) homes[i].wish.wait = 1;
     CityPage v;
     city_menu_page(&game,&v);
     CHECK(!v.page && v.count == 1 && v.diners[0].fish == homes[1].fish);
@@ -158,7 +234,10 @@ int main(void)
     press(900,130,ACT_CITY_TAB);
     press(1058,262,ACT_CITY_SHOP);
     CHECK(game.panel == NO_PANEL && game.find_left && game.town.objects[game.find_index].kind == KRUSTY_KRAB);
-    assigned(&city);
+    assigned(city);
     CHECK(!memcmp(&before,d,sizeof before) && !game.dirty);
+    destinations(city);
+    CHECK(!memcmp(&before,d,sizeof before) && !game.dirty);
+    city_free(city);
     return 0;
 }

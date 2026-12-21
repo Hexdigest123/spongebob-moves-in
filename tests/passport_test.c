@@ -967,6 +967,9 @@ static void counter_controls(void)
     game.dirty = false;
     press(915,257,ACT_COUNTER_STOCK);
     CHECK(game.panel == COUNTER_EDIT_PANEL && game.counter.food == BURGER && game.counter.maximum == 4);
+    editor_action(&game,(Action){ACT_SPEED,0});
+    CHECK(game.fast && game.panel == COUNTER_EDIT_PANEL && counter_review_current(&game));
+    editor_action(&game,(Action){ACT_SPEED,0});
     int first = game.counter.serial;
     press(798,290,ACT_COUNTER_DELTA);
     editor_action(&game,(Action){ACT_COUNTER_CONFIRM,first});
@@ -1029,6 +1032,140 @@ static void counter_controls(void)
     game.city = NULL;
 }
 
+static void stock_portion(int index, int food, int y)
+{
+    int before = game.day.kitchen.stock[food];
+    CHECK(game.panel == COUNTER_PANEL && selected_counter(&game) == index);
+    press(915,y,ACT_COUNTER_STOCK);
+    CHECK(counter_review_current(&game) && game.counter.food == food && game.counter.count == 1);
+    press(732,543,ACT_COUNTER_CONFIRM);
+    CHECK(game.panel == COUNTER_PANEL && counter_count(game.city,index,food) == 1);
+    CHECK(game.day.kitchen.stock[food] == before-1);
+}
+
+static void leave_counter(int footer)
+{
+    press(245,footer,ACT_CLOSE);
+    CHECK(game.panel == PRODUCTION_PANEL);
+    press(1170,106,ACT_CLOSE);
+    CHECK(game.panel == NO_PANEL);
+}
+
+static void shop_counters(void)
+{
+    shake_town();
+    City *city = game.city;
+    FirstDay *d = &game.day;
+    int *stock = d->kitchen.stock;
+    place(ORANGE_TREE); // Unlock the sixth Juice Bar recipe.
+    d->kelp_harvests = 6;
+    CHECK(day_build(d,&game.town,(Object){KELPSHAKE,-9,10}) && city_sync_story(city,&game.town));
+    CityId second = city_branch_buy(city,&game.town,SHAKE_BAR,2,(Cell){-5,10},0);
+    CHECK(second && !counter_open(city));
+    city_houses_away(city,SECOND_SHAKE_BUILD,false);
+    CHECK(counter_open(city) && !city_second(city,GRILL));
+    story_click(&game,0);
+    CHECK(selected_counter(&game) == COUNTER_GRILL);
+    press(1170,106,ACT_CLOSE);
+
+    // Both shake counters wait for Dave even after the second shop opens.
+    int first = day_lot_index(d,KELPSHAKE_LOT);
+    story_click(&game,first);
+    press(1114,35,ACT_BLOCK);
+    press(1170,106,ACT_CLOSE);
+    restaurant_select(&game,second);
+    press(1114,35,ACT_BLOCK);
+    d->shakes_made = 6;
+    d->shakes_served = 2;
+    d->wishes[DAVE].served = 3;
+    d->kelp_furry = 1;
+    d->fur_ticks[DAVE] = FUR_TICKS;
+    stock[KELP_SHAKE] = 4;
+    CHECK(day_valid(d));
+    press(1114,35,ACT_COUNTER);
+    press(915,257,ACT_COUNTER_STOCK);
+    CHECK(counter_review_current(&game) && game.counter.location == second);
+    int stale = game.counter.serial;
+    game.branch_selected = 0;
+    game.production_index = first;
+    CHECK(!counter_review_current(&game));
+    editor_action(&game,(Action){ACT_COUNTER_CONFIRM,stale});
+    CHECK(!counter_held(city,-1) && stock[KELP_SHAKE] == 4);
+    press(640,395,ACT_CLOSE);
+    CHECK(game.panel == NO_PANEL);
+    story_click(&game,first);
+    press(1114,35,ACT_COUNTER);
+    stock_portion(COUNTER_SHAKE,KELP_SHAKE,257);
+    leave_counter(333);
+    restaurant_select(&game,second);
+    press(1114,35,ACT_COUNTER);
+    stock_portion(COUNTER_SHAKE_2,KELP_SHAKE,257);
+    CHECK(counter_count(city,COUNTER_SHAKE,KELP_SHAKE) == 1 && stock[KELP_SHAKE] == 2);
+    leave_counter(333);
+
+    story_click(&game,day_lot_index(d,JUICE_LOT));
+    editor_action(&game,(Action){ACT_COUNTER,COUNTER_ICE});
+    CHECK(game.panel == PRODUCTION_PANEL);
+    game.station = FREEZER; // The selected building is still the Juice Bar.
+    CHECK(!selected_counter(&game));
+    game.station = JUICER;
+    press(1114,35,ACT_COUNTER);
+    editor_action(&game,(Action){ACT_COUNTER_STOCK,KELP_SHAKE});
+    CHECK(game.panel == COUNTER_PANEL && stock[KELP_SHAKE] == 2);
+    const int drinks[] = {APPLE_JUICE,ORANGE_JUICE,LEMONADE,LIMEADE,ORANGE_NUT,CITRUS_SLURVEY};
+    for (int i = 0; i < 6; ++i) {
+        stock[drinks[i]] = 5;
+        game.pointer = (Vector2){915,257+64*i};
+        Action hit = menus(&game,&art,false);
+        CHECK(hit.type == ACT_COUNTER_STOCK && hit.value == drinks[i]);
+    }
+    stock_portion(COUNTER_JUICE,CITRUS_SLURVEY,577);
+    press(915,257,ACT_COUNTER_STOCK);
+    CHECK(game.counter.maximum == 3);
+    press(798,290,ACT_COUNTER_DELTA);
+    press(798,290,ACT_COUNTER_DELTA);
+    press(732,543,ACT_COUNTER_CONFIRM);
+    CHECK(counter_count(city,COUNTER_JUICE,-1) == 4 && stock[APPLE_JUICE] == 2);
+    press(915,321,ACT_BLOCK);
+    press(1067,577,ACT_COUNTER_WITHDRAW);
+    press(732,543,ACT_COUNTER_CONFIRM);
+    CHECK(stock[CITRUS_SLURVEY] == 5 && counter_count(city,COUNTER_JUICE,-1) == 3);
+    leave_counter(645);
+
+    story_click(&game,day_lot_index(d,ICE_CREAM_LOT));
+    press(1114,35,ACT_COUNTER);
+    stock[SALTY_BANANA] = 3;
+    stock_portion(COUNTER_ICE,SALTY_BANANA,329);
+    leave_counter(405);
+
+    // Barg'N-Mart must include the serving left on the Bakery counter.
+    int limit = city_stock_limit(city,d,TOAST);
+    d->wishes[KRABS].served = 1;
+    d->learned[0] = recipes[CROUTONS].did;
+    stock[BANANA_BREAD] = 3;
+    stock[TOAST] = limit;
+    story_click(&game,day_lot_index(d,BAKERY_LOT));
+    press(1114,35,ACT_COUNTER);
+    stock_portion(COUNTER_BAKERY,TOAST,257);
+    stock_portion(COUNTER_BAKERY,BANANA_BREAD,329);
+    leave_counter(405);
+    story_click(&game,day_lot_index(d,MARKET_LOT));
+    press(1114,35,ACT_BLOCK);
+    market_step(d,2*MARKET_TICKS);
+    CHECK(day_market_offer(d,0).food == TOAST);
+    press(365,624,ACT_BLOCK);
+    --stock[TOAST];
+    press(365,624,ACT_MARKET_BUY);
+    CHECK(stock[TOAST] == limit-1 && counter_held(city,TOAST) == 1);
+    CHECK(strstr(game.message,TextFormat("Pantry: %d / %d",limit,limit)));
+    press(365,624,ACT_BLOCK);
+    editor_action(&game,(Action){ACT_MARKET_BUY,d->market.round*MARKET_OFFERS});
+    CHECK(stock[TOAST] == limit-1 && day_market_offer(d,0).left == 1);
+    CHECK(counters_valid(city) && day_valid(d));
+    city_free(city);
+    game.city = NULL;
+}
+
 int main(void)
 {
     middle();
@@ -1040,6 +1177,7 @@ int main(void)
     second_shake();
     city_garden();
     counter_controls();
+    shop_counters();
     feed_civilian();
     visiting_and_expired();
     shared_meal();

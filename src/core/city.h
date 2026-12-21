@@ -47,6 +47,7 @@ City *city_import(const FirstDay *story, uint64_t seed);
 bool city_attach(City *city, FirstDay *day);
 bool city_slot_load(City **out, const char *path, uint64_t legacy_seed);
 bool city_slot_save(City *city, const char *path);
+bool city_slot_conflict(const City *city);
 bool city_slot_summary(FirstDay *day, const char *path);
 void city_free(City *city);
 const FirstDay *city_story(const City *city);

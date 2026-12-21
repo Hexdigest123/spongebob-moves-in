@@ -59,7 +59,8 @@ bool city_market_buy(const City *city, FirstDay *day, int index)
     MarketOffer offer = day_market_offer(day,index);
     // Specials occupy one space even when the recipe yields a larger batch.
     if (!offer.left || !kitchen_valid(&day->kitchen) || day->kitchen.coins < offer.price ||
-        day->kitchen.stock[offer.food] >= city_stock_limit(city,day,offer.food)) return false;
+        day->kitchen.stock[offer.food] >= city_stock_limit(city,day,offer.food)-counter_held(city,offer.food))
+        return false;
     day->kitchen.coins -= offer.price;
     ++day->kitchen.stock[offer.food];
     ++day->market.sold[index];

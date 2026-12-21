@@ -93,7 +93,8 @@ static bool jobs_valid(const FirstDay *day, const CityBranch *b, const City *cit
     // the candidate has yet to join the city's list; live jobs count once.
     const Kitchen *k = &day->kitchen;
     if (day->kelp_harvests < 0 || day->shakes_made < 0 || day->shakes_served < 0 ||
-        k->stock[KELP_SHAKE] > day->shakes_made-day->shakes_served) return false;
+        (int64_t)k->stock[KELP_SHAKE]+counter_held(city,KELP_SHAKE)+day->shakes_served > day->shakes_made)
+        return false;
     int64_t used = k->stock[FOOD_KELP] +
                    (int64_t)day->shakes_made * recipes[KELP_SHAKE].needs[FOOD_KELP] +
                    ((int64_t)k->stock[KELP_FRIES]+counter_held(city,KELP_FRIES)) *

@@ -95,8 +95,8 @@ int pantry_items(const FirstDay *day, int items[PANTRY_ITEMS]);
 typedef struct { ActionType type; int value; } Action;
 
 typedef struct {
-    CityId location;
-    int number, serial, food, count, maximum;
+    CityId location; // Physical building that opened this review.
+    int index, serial, food, count, maximum;
     bool withdraw;
     int pantry, available, stocked, claimed, total, customers;
     unsigned story_wishes;
@@ -176,6 +176,8 @@ typedef struct {
     unsigned arrivals; // bit per resident awaiting a saved move-in cinematic
     unsigned pending_finds; // Announce new arrivals once the map is visible.
     bool pending_shake_open; // Show once, after any higher-priority Story message.
+    int counter_meals;
+    Payout counter_rewards; // Combine live pickups until the HUD can show them.
     Panel finds_return;
     int pending_talk;
     int replay; // selected film + 1, consumed by the platform loop
@@ -402,7 +404,7 @@ void tray_reveal(Game *g, int food);
 void pin_activity_popup(Game *game);
 const char *meal_hint(int food);
 int available_slot(const Game *game);
-int selected_counter(const Game *game); // Location number, or zero outside an open grill.
+int selected_counter(const Game *game); // Counter ID, or zero outside an eligible kitchen.
 bool counter_over_limit(const Game *game, int food);
 bool counter_review_current(const Game *game);
 void pickup_begin(Game *g, int food, int coins, int xp);

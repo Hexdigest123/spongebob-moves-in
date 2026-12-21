@@ -256,8 +256,8 @@ or use the footer arrows. Selecting a hungry resident reveals their row.
 
 Drag meals to a matching wish in town and at Goo Lagoon, including after
 Dave's first lunch. Clicking a resident or a wish never spends food (HEX-262).
-After opening the second Krusty Krab, the player can also put ready meals
-on the two restaurant counters for civilian pickup (HEX-589).
+After opening a second Krusty Krab or KelpShake, the player can also put
+ready meals and drinks on shop counters for civilian pickup (HEX-589).
 
 **Lunch for Two:** after Patrick and Squidward move in, **Q → Requests**
 offers two current wishes from neighbors outside. Both meals must be in
@@ -1440,9 +1440,11 @@ eligibility and the next pickup. See `tests/{civilian_wishes,civilian_meal,shake
 `docs/progression.html` and `packaging/controls.txt`. Run `civilian_meal_test --render`
 to check the straw against all 53 mouths in both directions.
 
-**Krusty Krab counters (HEX-589, HEX-592):** Open the second kitchen to
-enable four optional spaces at each grill. The player chooses prepared
-meals and quantities. Stocking moves each serving out of `Kitchen.stock`,
+**Civilian counters (HEX-589, HEX-592):** Open either second restaurant to
+enable four optional spaces at each open Krusty Krab, Bakery, Juice Bar
+and Ice Cream Shop. KelpShake counters also require Dave's first
+transformation. The player chooses prepared meals and quantities.
+Stocking moves each serving out of `Kitchen.stock`,
 which always means free stock. Counter meals still occupy storage. A
 withdrawal returns the serving, taking unclaimed food first. Named Story
 orders have priority when stocking. A manual delivery can use a separate
@@ -1450,18 +1452,22 @@ serving and release the customer's claim.
 
 | What to find | Path | Checks |
 |---|---|---|
-| Stocking and delivery | `src/core/{counter.h,counter.c,city_internal.h,civilian_wishes.c,branch_jobs.c,work.c}` | Only finished grill meals. Include held portions when checking collection, discards, contest rewards and committed kelp. Recheck the wish and credit the same reward once, at arrival. |
+| Stocking and delivery | `src/core/{counter.h,counter.c,city_internal.h,civilian_wishes.c,branch_jobs.c,work.c,day.h,market.c}` | Only finished meals accepted by the selected shop. Include held portions in collection, discards, contest rewards, market Toast, Patrick's stash and committed kelp. Recheck the wish and credit the same reward once, at arrival. |
 | Live trips | `src/core/{counter_walk,city_route,house_walk}.c`, `src/platform/loop.c` | Match by waiting time, travel distance and permanent identity. Check for an entrance at every hop. Keep the wish clock running. No pickup while away. |
-| Player controls | `src/{game.h,editor.h,editor.c,restaurant.c,story.c}`, `src/ui/{counter.c,widgets.h,menus.c,production.c,recipes.c,story.c}`, `src/render/walk.c` | Counter → Stock or Withdraw → quantity → confirm. Check the original and selected branch independently. |
+| Player controls | `src/{game.h,editor.h,editor.c,restaurant.c,story.c}`, `src/ui/{counter.c,widgets.h,menus.c,production.c,recipes.c,story.c,work.c}`, `src/platform/input.c`, `src/render/walk.c` | Counter → Stock or Withdraw → quantity → confirm. Check the original and selected branch independently. |
 | Customer tracking | `src/core/demand.{c,h}`, `src/city_menu.c`, `src/ui/{city,housing,wishes}.c` | City → Live wishes → Assigned. Follow the actual fish across a parcel boundary. Show held and free quantities and the destination. |
 | Persistence and tests | `src/core/{city.h,city_save.c}`, `tests/{counter_save,branches,city_menu,demand,passport}_test.c`, `CMakeLists.txt`, `packaging/controls.txt`, `docs/progression.html` | Save and reload a tick before pickup, move a restaurant, withdraw, try a stale confirmation and serve by hand while the diner walks. |
 
 `BBCB` requires Wave 37 or newer. It includes the `BBCA` fields followed by
 eight 20-byte records in grill and slot order: a food index (zero means
 empty), fish ID and offer serial. Unassigned meals have zero IDs. Routes
-resume from the household's saved cell and stride. Emptying both counters
+resume from the household's saved cell and stride. `BBCC` requires Wave 38:
+if another shop holds food, the counter section includes both grills, both
+KelpShakes, the Juice Bar, Ice Cream Shop and Bakery, in that order. `BBCC`
+also covers a stocked original grill before Krusty Krab 2 has opened. The
+four spaces at each address keep their positions. Emptying the counters
 restores the earliest format that can hold the town. For towns with a second
-grill, compare the last loaded or saved slot checksum before replacing an
+restaurant, compare the last loaded or saved slot checksum before replacing an
 existing City file, including after withdrawing the last meal.
 
 `BBC1` is the isolated engineering format. Story rejects it and the

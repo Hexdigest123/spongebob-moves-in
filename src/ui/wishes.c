@@ -80,11 +80,7 @@ Vector2 meal_center(const Game *g, int food)
 
 const char *meal_hint(int food)
 {
-    const char *place = recipes[food].station == FREEZER ? "Ice Cream Shop" :
-                        food == KELP_SHAKE ? "KelpShake" : recipes[food].station == JUICER ? "Juice Bar" :
-                        food == CHUM_BURGER ? "Chum Bucket" : recipes[food].station == OVEN ? "Bakery" :
-                        food == JELLIED_TOAST ? "Pineapple" : "Krusty Krab";
-    return TextFormat("Make %s at the %s",recipes[food].name,place);
+    return TextFormat("Make %s at the %s",recipes[food].name,catalog[recipe_source(food)].name);
 }
 
 static void tray_slot(Ui *ui, int food, Vector2 p)
@@ -322,10 +318,10 @@ static void civilian_tag(const Ui *ui, const CityHome *h, Rectangle cloud, bool 
     ui_text(ui,ui->art->title,tag,(Vector2){x,cloud.y-14},
             ui_fit(ui->art->title,tag,20,137),left <= 30*SIM_HZ ? UI_CORAL : UI_CREAM);
     if (counter || (g->drag_food < 0 && hover && civilian_reserved(&g->day,h->wish.food))) {
+        const char *hint = counter ? counter_name(counter) : "Reserved for Story wishes";
         float width = counter ? 152 : 234;
         DrawRectangleRounded((Rectangle){x-width/2,cloud.y-53,width,26},1,8,UI_SEA);
-        ui_text(ui,ui->art->title,counter ? TextFormat("Krusty Krab %d",counter) : "Reserved for Story wishes",
-                (Vector2){x,cloud.y-40},19,UI_HONEY);
+        ui_text(ui,ui->art->title,hint,(Vector2){x,cloud.y-40},ui_fit(ui->art->title,hint,19,width-14),UI_HONEY);
     }
 }
 

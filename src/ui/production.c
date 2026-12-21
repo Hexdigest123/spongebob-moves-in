@@ -517,7 +517,8 @@ static void market_shelf(Ui *ui)
     for (int i = 0; i < MARKET_OFFERS; ++i) {
         MarketOffer offer = day_market_offer(day, i);
         if (offer.food < 0 || offer.food >= FOOD_COUNT) continue;
-        int have = day->kitchen.stock[offer.food], limit = city_stock_limit(ui->game->city,day,offer.food);
+        int have = day->kitchen.stock[offer.food]+counter_held(ui->game->city,offer.food);
+        int limit = city_stock_limit(ui->game->city,day,offer.food);
         bool afford = day->kitchen.coins >= offer.price;
         const char *reason = offer.left <= 0 ? "Sold out" : have >= limit ? "Pantry full" :
                              !afford ? "Need coins" : NULL;
@@ -663,6 +664,7 @@ void production_panel(Ui *ui)
     bool gifts = g->station == FLORIST || g->station == PERFUMERY;
     bool contest = !branch && g->station == GRILL && day_present(&g->day,NEPTUNE);
     bool allowance = !branch && g->station == GRILL && day_present(&g->day,PEARL) && !g->day.pearl_line;
+    int counter = selected_counter(g);
     ui_panel(ui, (Rectangle){80, 70, 1120, gifts ? 590 : g->station == POTS ? 604 : bucket || market ? 614 :
                             242 + extra + count * step + (home ? 84 : freezer ? 74 : shakes ? 90 : 0)});
     if (ui->draw) {
@@ -679,7 +681,8 @@ void production_panel(Ui *ui)
         bool all_pots = g->station == POTS && !single;
         production_icon(ui,all_pots ? FLOWER_POT : kind,branch,(Rectangle){116,80,108,76});
         const char *name = all_pots ? "Flower Pots" : catalog[kind].name;
-        if (second) name = TextFormat("%s %d",name,branch ? branch->number : 1);
+        if (counter) name = counter_name(counter);
+        else if (second) name = TextFormat("%s %d",name,branch ? branch->number : 1);
         bool has_button = branch || contest || allowance;
         float size = ui_fit(f, name, has_button ? 34 : kind == SEED_SHOP ? 38 : 48, 278);
         ui_text(ui, f, name, (Vector2){236 + ui_measure(f, name, size).x / 2,
@@ -708,7 +711,6 @@ void production_panel(Ui *ui)
                   (Action){ACT_SPEED, 0}, true);
     ui_icon_button(ui, UI_CANCEL, GLYPH_NONE, (Vector2){1170, 106}, 74, NULL, (Action){ACT_CLOSE, 0}, true);
 
-    int counter = selected_counter(g);
     if (counter)
         ui_bar_button(ui,UI_GREEN,(Rectangle){1022,9,184,52},
                       TextFormat("Counter %d/%d",counter_count(g->city,counter,-1),COUNTER_SIZE),
@@ -738,7 +740,9 @@ void production_panel(Ui *ui)
     if (shakes && ui->draw) {
         const FirstDay *d = &g->day;
         DrawRectangleRounded((Rectangle){116,440,1048,78},.3f,10,UI_SEA);
-        const char *title = d->kelp_furry ? "Civilian shake wishes" : "Best Frenemies: Dave tastes first";
+        const char *title = d->kelp_furry ? "Civilian shake wishes" :
+                            counter_open(g->city) ? "Turn Dave green to open the shake counters" :
+                            "Best Frenemies: Dave tastes first";
         const char *hint = d->kelp_furry ?
             "Serve the same fish twice within 20 active minutes for 90 seconds of green fur." :
             d->shake_window[DAVE] ? "Serve Dave his meal, then a second shake before his tasting timer runs out." :

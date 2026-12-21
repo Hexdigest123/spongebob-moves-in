@@ -139,7 +139,9 @@ static bool save_game(Game *game, const SavePaths *paths) {
     return true;
   }
   TraceLog(LOG_WARNING, "Could not save layout: %s", path);
-  editor_message(game, "Couldn't save changes. Retrying shortly.");
+  editor_message(game, game->mode == STORY && city_slot_conflict(paths->city)
+                         ? "This slot changed in another session. Its save was kept."
+                         : "Couldn't save changes. Retrying shortly.");
   return false;
 }
 
@@ -503,15 +505,16 @@ int run_game(void) {
       // change, so the shared queue sees the same starting deadlines.
       int restaurant_ready = restaurant_ready_count(game.city);
       int portions = counter_held(game.city,-1);
+      Payout wallet = {game.day.kitchen.coins,game.day.kitchen.xp,game.day.jelly};
       bool street_ready = city_street_step(game.city,ticks,game.fast);
-      if (portions && street_ready && game.panel == NO_PANEL && game.tool == BROWSE &&
-          game.drag_food < 0 && game.message_time <= 0) {
+      if (portions && street_ready) {
         int served = portions-counter_held(game.city,-1);
-        if (served > 0)
-          editor_message(&game,TextFormat("Counter: %d %s served   +%d coins   +%d XP",
-                         served,served == 1 ? "meal" : "meals",
-                         game.day.kitchen.coins-before.kitchen.coins,
-                         game.day.kitchen.xp-before.kitchen.xp));
+        if (served > 0) {
+          game.counter_meals += served;
+          game.counter_rewards.coins += game.day.kitchen.coins-wallet.coins;
+          game.counter_rewards.xp += game.day.kitchen.xp-wallet.xp;
+          game.counter_rewards.jelly += game.day.jelly-wallet.jelly;
+        }
       }
       game.pending_shake_open |= before.shake_site && !game.day.shake_site;
       bool ready = day_advance_meal(&game.day, ticks, game.fast, shore_pause);
@@ -673,6 +676,16 @@ int run_game(void) {
     }
     if (game.pending_shake_open && focused && !paused(&game) && !pending_movies)
       restaurant_open_notice(&game);
+    if (game.counter_meals && game.panel == NO_PANEL && game.tool == BROWSE && focused &&
+        game.drag_food < 0 && game.message_time <= 0 && !game.level_ticks &&
+        !game.discovery_ticks && !game.pending_talk && !pending_movies && !cake_airborne(&game)) {
+      Payout p = game.counter_rewards;
+      editor_message(&game,TextFormat("Counter: %d %s served   +%d coins   +%d XP%s",
+                     game.counter_meals,game.counter_meals == 1 ? "meal" : "meals",
+                     p.coins,p.xp,p.jelly ? TextFormat("   +%d jelly",p.jelly) : ""));
+      game.counter_meals = 0;
+      game.counter_rewards = (Payout){0};
+    }
     mixer_update(&mixer, &game, focused, dt);
     draw_frame(&game, &art, view, diagnostics);
   }

@@ -232,7 +232,8 @@ static void batch_details(Ui *ui, int food, bool built, int slot, bool ready, bo
         const char *action = d->wishes[DAVE].served ? "Use or sell" : "Use";
         label(ui, TextFormat("%s %d to make room for a batch of %d.",action,excess,r->yield),
               891, 519, 566, 23, (Color){161,52,33,255});
-        help = "Finished batches can wait at the station or be discarded.";
+        help = counter_held(g->city,food) ? "Withdraw held servings before using or selling them." :
+                                          "Finished batches can wait at the station or be discarded.";
     }
     label(ui, help, 891, full ? 546 : 534, 566, 24, UI_BARK);
 }

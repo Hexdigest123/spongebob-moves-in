@@ -13,18 +13,18 @@ static void strip(Rectangle box)
     DrawRectangleRoundedLinesEx(box,.24f,10,3,UI_BARK);
 }
 
-static void counter_header(const Ui *ui, int number, int total, const int *foods, int count)
+static void counter_header(const Ui *ui, int index, int total, const int *foods, int count)
 {
     const City *city = ui->game->city;
-    int customers = counter_claimed(city,number,-1);
-    label(ui,TextFormat("Krusty Krab %d counter",number),329,106,407,42,UI_CREAM);
+    int customers = counter_claimed(city,index,-1);
+    label(ui,TextFormat("%s counter",counter_name(index)),329,106,407,42,UI_CREAM);
     strip((Rectangle){552,76,566,63});
     label(ui,TextFormat("%d / %d stocked",total,COUNTER_SIZE),632,107,143,26,UI_HONEY);
     int space = 0;
     for (int i = 0; i < COUNTER_SIZE; ++i)
         DrawCircle(732+46*i,107,20,ColorAlpha(WHITE,.16f));
     for (int i = 0; i < count; ++i) {
-        int food = foods[i], portions = counter_count(city,number,food);
+        int food = foods[i], portions = counter_count(city,index,food);
         for (int j = 0; j < portions; ++j) {
             int x = 732+46*space++;
             DrawCircle(x,107,20,UI_PARCH);
@@ -33,34 +33,36 @@ static void counter_header(const Ui *ui, int number, int total, const int *foods
     }
     label(ui,TextFormat("%d %s en route",customers,customers == 1 ? "customer" : "customers"),
           1003,107,204,24,customers ? UI_AQUA : UI_CREAM);
-    label(ui,"Civilian customers walk here to collect meals. All dishes share four spaces.",
+    label(ui,"Civilian customers walk here to collect orders. All items share four spaces.",
           640,158,1010,26,UI_CREAM);
-    label(ui,"Meal",266,199,254,26,UI_HONEY);
+    label(ui,"Item",266,199,254,26,UI_HONEY);
     label(ui,"Free after",489,188,172,22,UI_HONEY);
     label(ui,"Story wishes",489,210,172,22,UI_HONEY);
     label(ui,"Stocked",644,199,128,26,UI_HONEY);
     label(ui,"En route",780,199,125,26,UI_HONEY);
 }
 
-static void counter_row(Ui *ui, int number, int total, int food, float y)
+static void counter_row(Ui *ui, int index, int total, int food, float y, float height)
 {
     const Game *g = ui->game;
-    int stocked = counter_count(g->city,number,food);
+    int stocked = counter_count(g->city,index,food);
     int available = counter_available(g->city,food);
     bool full = total >= COUNTER_SIZE, over = counter_over_limit(g,food);
+    float radius = height/2-5;
     if (ui->draw) {
-        int claimed = counter_claimed(g->city,number,food);
-        strip((Rectangle){118,y-32,1044,64});
-        DrawCircleV((Vector2){164,y},27,UI_PARCH);
-        ui_image(ui,ui->art->food[food],(Rectangle){139,y-25,50,50},WHITE,true);
+        int claimed = counter_claimed(g->city,index,food);
+        strip((Rectangle){118,y-height/2,1044,height});
+        DrawCircleV((Vector2){164,y},radius,UI_PARCH);
+        float icon = radius-2;
+        ui_image(ui,ui->art->food[food],(Rectangle){164-icon,y-icon,2*icon,2*icon},WHITE,true);
         label(ui,recipes[food].name,297,y,191,28,UI_CREAM);
         label(ui,TextFormat("%d",available),489,y,170,31,available ? UI_KELP : UI_CREAM);
         label(ui,TextFormat("%d",stocked),644,y,115,31,stocked ? UI_HONEY : UI_CREAM);
         label(ui,TextFormat("%d",claimed),780,y,115,31,claimed ? UI_AQUA : UI_CREAM);
     }
-    ui_bar_button(ui,UI_GREEN,(Rectangle){852,y-27,126,54},over ? "Over limit" : full ? "Full" : "Stock",
+    ui_bar_button(ui,UI_GREEN,(Rectangle){852,y-radius,126,2*radius},over ? "Over limit" : full ? "Full" : "Stock",
                   (Action){ACT_COUNTER_STOCK,food},available > 0 && !full && !over);
-    ui_bar_button(ui,UI_BLUE,(Rectangle){980,y-27,174,54},"Withdraw",
+    ui_bar_button(ui,UI_BLUE,(Rectangle){980,y-radius,174,2*radius},"Withdraw",
                   (Action){ACT_COUNTER_WITHDRAW,food},stocked > 0 && !over);
 }
 
@@ -72,7 +74,7 @@ static void edit_counter(Ui *ui)
     const char *verb = q->withdraw ? "Withdraw" : "Stock";
     ui_panel(ui,(Rectangle){220,108,840,504});
     if (ui->draw) {
-        label(ui,TextFormat("%s at Krusty Krab %d",verb,q->number),640,157,746,42,UI_CREAM);
+        label(ui,TextFormat("%s at %s",verb,counter_name(q->index)),640,157,746,42,UI_CREAM);
         strip((Rectangle){259,194,762,141});
         DrawCircle(354,264,58,UI_PARCH);
         ui_image(ui,ui->art->food[q->food],(Rectangle){300,210,108,108},WHITE,true);
@@ -110,8 +112,8 @@ static void edit_counter(Ui *ui)
 void counter_panel(Ui *ui)
 {
     const Game *g = ui->game;
-    int number = selected_counter(g);
-    if (!number || (g->panel == COUNTER_EDIT_PANEL && (unsigned)g->counter.food >= FOOD_COUNT)) {
+    int index = selected_counter(g);
+    if (!index || (g->panel == COUNTER_EDIT_PANEL && !counter_accepts(&g->day,index,g->counter.food))) {
         ui_panel(ui,(Rectangle){315,237,650,246});
         label(ui,"This kitchen changed. Open it again.",640,310,573,33,UI_CREAM);
         ui_bar_button(ui,UI_BLUE,(Rectangle){524,362,232,66},"Close",(Action){ACT_CLOSE,0},true);
@@ -123,14 +125,16 @@ void counter_panel(Ui *ui)
     }
     int foods[FOOD_COUNT], count = 0;
     for (int food = 0; food < FOOD_COUNT; ++food)
-        if (counter_food(&g->day,food)) foods[count++] = food;
-    int total = counter_count(g->city,number,-1);
-    float footer = 261+72*count;
+        if (counter_accepts(&g->day,index,food)) foods[count++] = food;
+    int total = counter_count(g->city,index,-1);
+    // Fit all six Juice Bar drinks without moving the first row or shrinking the text.
+    float step = count > 5 ? 64 : 72;
+    float footer = 261+step*count;
     ui_panel(ui,(Rectangle){80,58,1120,footer-4});
-    if (ui->draw) counter_header(ui,number,total,foods,count);
+    if (ui->draw) counter_header(ui,index,total,foods,count);
     for (int i = 0; i < count; ++i)
-        counter_row(ui,number,total,foods[i],257+72*i);
+        counter_row(ui,index,total,foods[i],257+step*i,step-8);
     ui_bar_button(ui,UI_BLUE,(Rectangle){118,footer-30,254,60},"Back to kitchen",(Action){ACT_CLOSE,0},true);
-    label(ui,"Meals on the counter still count toward pantry limits.",770,footer,754,25,UI_CREAM);
+    label(ui,"Food and drinks here still count toward pantry limits.",770,footer,754,25,UI_CREAM);
     ui_icon_button(ui,UI_CANCEL,GLYPH_NONE,(Vector2){1170,106},74,NULL,(Action){ACT_CLOSE,0},true);
 }

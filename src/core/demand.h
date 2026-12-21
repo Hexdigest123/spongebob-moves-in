@@ -35,7 +35,7 @@ typedef struct {
     int food;
     int ticks;      // Active ticks to expiry, or -1 for an untimed wish.
     uint64_t offer;
-    int counter;    // Krusty Krab number, or zero if unassigned.
+    int counter;    // Counter ID for counter_name(), or zero if unassigned.
 } Diner;
 
 // Food -1 selects all dishes. Returns the total before pagination, even with rows == NULL.

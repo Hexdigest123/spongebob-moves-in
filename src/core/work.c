@@ -1012,12 +1012,18 @@ bool work_step(FirstDay *day, int ticks)
 
 bool day_work_claim(FirstDay *day, int who, Payout *paid)
 {
+    return city_work_claim(NULL,day,who,paid);
+}
+
+bool city_work_claim(const City *city, FirstDay *day, int who, Payout *paid)
+{
+    if (city && (!city->attached || city->story != day)) return false;
     if (!worker(who) || !work_valid(day) || active_pair(day,who)) return false;
     int phase = day->work[who].phase;
     if (phase != WORK_READY && phase != WORK_SPAR_READY) return false;
     bool movie = who == DAVE && day->movie;
     bool stash = who == PATRICK && day->stash;
-    if (stash && !day_batch_fits(day,SEA_SALT)) return false;
+    if (stash && !city_batch_fits(city,day,SEA_SALT)) return false;
     bool visiting = who == JUDY && day->museum_visit;
     Payout reward = movie ? movie_reward() : stash ? stash_reward() : visiting ? museum_reward() :
                     phase == WORK_SPAR_READY ? spar_reward() : work_reward(who);

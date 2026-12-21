@@ -209,13 +209,61 @@ static void assigned(void)
     CHECK(!city_diners(&city,&day,DEMAND_READY,-1,0,NULL,0));
     Diner rows[2];
     CHECK(city_diners(&city,&day,DEMAND_ASSIGNED,-1,0,rows,2) == 2);
-    CHECK(rows[0].address == 2 && rows[0].counter == 1 && rows[0].ticks == WISH_TICKS);
-    CHECK(rows[1].address == 4 && rows[1].counter == 2 && rows[1].ticks == 1);
+    CHECK(rows[0].address == 2 && rows[0].counter == COUNTER_GRILL && rows[0].ticks == WISH_TICKS);
+    CHECK(rows[1].address == 4 && rows[1].counter == COUNTER_GRILL_2 && rows[1].ticks == 1);
     CHECK(rows[1].fish == homes[3].fish && rows[1].offer == homes[3].wish.offer);
     ++homes[3].wish.offer; // A replacement wish never inherits the previous assignment.
     city_demand(&city,&day,DEMAND_ALL,&summary);
     CHECK(summary.dish[BURGER].held == 3 && summary.dish[BURGER].assigned == 1);
-    CHECK(city_diners(&city,&day,DEMAND_ASSIGNED,-1,0,rows,2) == 1 && rows[0].counter == 1);
+    CHECK(city_diners(&city,&day,DEMAND_ASSIGNED,-1,0,rows,2) == 1 && rows[0].counter == COUNTER_GRILL);
+}
+
+static void shop_pickups(void)
+{
+    static const struct { int counter, food; const char *name; } pickups[] = {
+        {COUNTER_SHAKE_2,KELP_SHAKE,"KelpShake 2"}, {COUNTER_JUICE,APPLE_JUICE,"Juice Bar"},
+        {COUNTER_BAKERY,TOAST,"Bakery"}, {COUNTER_ICE,SEA_SALT,"Ice Cream Shop"},
+        {COUNTER_SHAKE,KELP_SHAKE,"KelpShake 1"}
+    };
+    enum { COUNT = sizeof pickups/sizeof *pickups };
+    FirstDay day;
+    City city;
+    CityHome homes[COUNT];
+    populate(&city,&day,homes,COUNT);
+    CityBranch shake = {.id=CITY_DYNAMIC,.station=SHAKE_BAR,.number=2,.slots=2,.jobs={{-1,0},{-1,0}}};
+    city.branches = &shake;
+    city.branch_count = 1;
+    CHECK(counter_open(&city) && !counter_food(&day,KELP_SHAKE));
+    day.kelp_furry = 1;
+    for (int i = 0; i < COUNT; ++i) {
+        int counter = pickups[i].counter, food = pickups[i].food;
+        CityHome *h = homes+i;
+        h->wish.food = food;
+        h->wish.excluded = SALAD;
+        h->wish.fallback = TOAST;
+        CHECK(counter_accepts(&day,counter,food) && city_wish_valid(&day,h));
+        city.counters[counter-1][0] = (CounterPortion){food,h->fish,h->wish.offer};
+    }
+    city.counters[COUNTER_SHAKE-1][1] = (CounterPortion){.food=KELP_SHAKE};
+    CityDemand summary;
+    city_demand(&city,&day,DEMAND_ASSIGNED,&summary);
+    Diner rows[COUNT];
+    CHECK(city_diners(&city,&day,DEMAND_ASSIGNED,-1,0,rows,COUNT) == COUNT);
+    for (int i = 0; i < COUNT; ++i) {
+        Diner r = rows[i];
+        CHECK(r.fish == homes[i].fish && r.counter == pickups[i].counter && r.food == pickups[i].food);
+        CHECK(counter_station(r.counter) == recipes[r.food].station);
+        CHECK(!strcmp(counter_name(r.counter),pickups[i].name));
+        DishDemand d = summary.dish[r.food];
+        CHECK(d.assigned == (r.food == KELP_SHAKE ? 2u : 1u) && d.held == (r.food == KELP_SHAKE ? 3 : 1));
+        CHECK(!d.wanted && !d.missing && !d.make);
+    }
+    counter_release(&city,homes[0].fish);
+    city_demand(&city,&day,DEMAND_CIVILIANS,&summary);
+    DishDemand d = summary.dish[KELP_SHAKE];
+    CHECK(d.assigned == 1 && d.held == 3 && d.wanted == 1 && d.make == 1);
+    CHECK(city_diners(&city,&day,DEMAND_ASSIGNED,KELP_SHAKE,0,rows,COUNT) == 1);
+    CHECK(rows[0].counter == COUNTER_SHAKE && rows[0].fish == homes[COUNT-1].fish);
 }
 
 static void reserved(void)
@@ -290,6 +338,7 @@ int main(void)
     story();
     crowd();
     assigned();
+    shop_pickups();
     reserved();
     wallet();
     production();

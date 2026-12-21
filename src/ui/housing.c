@@ -61,7 +61,7 @@ static void address_card(Ui *ui, const CityHome *h, int column, int columns, siz
     int counter = counter_assigned(ui->game->city,h->fish);
     label(ui,TextFormat("House %zu",number),x,counter ? 211 : 221,198,25,UI_AQUA);
     if (counter)
-        label(ui,TextFormat("Krusty Krab %d   /   %s",counter,ui_countdown(WISH_TICKS-h->wish.age)),
+        label(ui,TextFormat("%s   /   %s",counter_name(counter),ui_countdown(WISH_TICKS-h->wish.age)),
               x,235,202,20,UI_HONEY);
     portrait(ui,h,x,309,57);
     if (civilian_hungry(h)) {
@@ -159,7 +159,7 @@ static void details(Ui *ui, const CityHome *h)
         }
         int counter = counter_assigned(g->city,h->fish);
         label(ui,site ? "Moving keeps the time left on the build." :
-              counter ? TextFormat("A meal is waiting for %s at Krusty Krab %d.",name,counter) :
+              counter ? TextFormat("%s is heading to %s for %s.",name,counter_name(counter),recipes[h->wish.food].name) :
               civilian_hungry(h) ? TextFormat("Follow %s and drag %s onto the wish.",name,recipes[h->wish.food].name) :
               TextFormat("Meals served: %d. Moving the house keeps this neighbor.",h->wish.served),
               640,463,823,25,UI_CREAM);
