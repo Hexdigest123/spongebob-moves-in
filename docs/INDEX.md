@@ -12,6 +12,7 @@ Review examples and feedback live on the corresponding Linear tickets.
 |---|---|---|
 | Agent entry point | `AGENTS.md` | Maintenance rules |
 | Player introduction and installation steps | `README.md`, `docs/town-scenes.jpg` · Include the strip in the Source ZIP only. | [HEX-497](https://linear.app/hexdigest/issue/HEX-497) |
+| [Fish of Bikini Bottom](fish.html) | `docs/fish.html`, `docs/fish-portraits.png`, `tools/fish_portraits.py` | HEX-578 · Offline gallery of civilian designs, Story fish, beach swimmers and extra portraits. The four live sheets and fonts load from the checkout. Rebuild stills with Pillow and the full local import. |
 | Scope, review and decisions | [HEX-1](https://linear.app/hexdigest/issue/HEX-1) | [Project P-HEX-10](https://linear.app/hexdigest/project/spongebob-my-bikini-bottom-2a611fe033d7) |
 | Playable and planned progression | [Offline dependency tree](progression.html) · `docs/progression.html` | HEX-417 · Inline JSON `#data` holds the entries and `#art` the thumbnails. `needs` requires all parents, `any` one alternative, `planned` marks proposals and `unconfirmed` an unknown gate. Use Connections, Unlock path or Whole tree. The snapshot is independent of town saves. |
 | Local 32×32 placement template | `assets/templates/placement.aseprite`, `assets/templates/placement.png` | [HEX-33](https://linear.app/hexdigest/issue/HEX-33) · Alignment test for HEX-29. Hide `Marker`, use `Artwork` and align the `placement` slice pivot `(16,28)` to the cell center. Keep guides hidden on export. |
