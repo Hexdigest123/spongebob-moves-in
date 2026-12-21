@@ -97,6 +97,7 @@ static void clocks(bool fast)
     FirstDay a, b;
     City *single = start(&a,0), *batch = start(&b,0);
     CHECK(city_house_buy(single,&town,(Cell){30,3},3));
+    CHECK(!city_work_slots(single,&a) && city_work_slots(batch,&b) == 1);
     const CityHome *h = city_home(single,0), *other = city_home(single,1);
     const CityHome *alone = city_home(batch,0);
     CHECK(h->random != other->random && !city_occupied_homes(single));

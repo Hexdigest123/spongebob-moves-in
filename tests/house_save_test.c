@@ -413,6 +413,7 @@ static void crowd(CrowdStart start)
     bool seen[CIVILIAN_LOOKS] = {false};
     int distinct = 0;
     for (int i = 0; i < CROWD; ++i) {
+        if (!city_work_slots(city,&day)) city_houses_away(city,HOUSE_BUILD,false);
         Cell at = {TOWN_SIZE+3*(i/3),3*(i%3)};
         CHECK(city_house_buy(city,&town,at,0));
         if (legacy && i < OLD) {

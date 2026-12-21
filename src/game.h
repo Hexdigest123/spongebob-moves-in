@@ -308,6 +308,15 @@ static inline int bot_performance_frame(const Game *g, int who)
 }
 
 enum { MAP_SIDE = TOWN_SIZE / DAY_EDGE, MAP_PARCELS = MAP_SIDE * MAP_SIDE };
+static inline bool placement_needs_work(const Game *g)
+{
+    if (g->mode != STORY || g->moving >= 0 || g->house_moving || g->restore_lot) return false;
+    if (civilian_house_kind(g->preview.kind)) return true;
+    for (int i = 0; i < LOT_COUNT; ++i)
+        if (lot_kinds[i] == g->preview.kind) return build_ticks(i) > 0;
+    return false;
+}
+
 static inline int construction_site(const Game *g, int kind)
 {
     if (g->mode == STORY)

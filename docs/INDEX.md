@@ -391,12 +391,23 @@ active hours, one bundle of 1–5 driftwood every 5–120 active minutes.
 A chest pays 5, 10, 15, 20 or 25 XP and 0, 1, 2, 3 or 10 jelly. The
 five jelly weights total 101 and are drawn proportionally.
 
+**Building and clearing:** each Story town has two shared slots. Each
+timed Story building, civilian house or piece of scenery uses one. Check
+the counter in Build. A third start costs nothing and must be tried again
+after a timer finishes. A ready star already frees its slot. The first
+instant clear, cakes, immediate placements, moves, roads, kitchen queues
+and resident assignments have separate rules. If an older save has more
+than two paid jobs, the excess wait with their time left intact. Story
+lots go first, then debris records, then homes in address order. Waiting
+jobs start automatically, including while away.
+
 **Clearing:** after the first expansion, click an individual piece on owned
 land, review its price, time and reward, then confirm Clear. The journal's
 Locate button highlights an example. The first chosen piece adapts quest
 40040 and tutorial debris 4095: 5 coins, instant, +5 XP and 1–2 jelly,
 plus 25 coins and 25 XP once. Other pieces show timer bubbles; pop the XP
-star to collect. Up to 16 jobs run at production speed. A job reserves its
+star to collect. The save holds 16 clearing records, including unclaimed
+stars. Timers run at production speed. A job reserves its
 root until collection. After the first clear, C or Asphalt → Clear starts
 multi-selection. Drag over scenery, review the total and confirm once. Esc
 cancels. Middle drag pans. A paid batch shares the same job slots as
@@ -1358,6 +1369,7 @@ engineering writer refuses to replace Story files.
 | Civilian wishes, food drops and meal counts | `src/core/{civilian_wishes.c,house_walk.c,housing.h,city_save.c,day.c,day.h}`, `src/{game.h,story.c,editor.h,platform/input.c,platform/loop.c,render/homes.c,ui/housing.c,ui/wishes.c}`, `tests/{civilian_wishes,civilian_save,civilian_meal,passport,camera_sim}_test.c` | HEX-584 · Capture fish IDs and offer serials at pickup. The pointer gesture owns the snapshot. `city_deliver` commits the stock, payout and count together. Use `civilian_meal_test --render` for the hidden bite and straw contact check. |
 | Occupied land and clearing | `src/core/{day.h,day.c,finds.c}`, `src/{clearing.c,clear_brush.c,render/landscape.c,ui/finds.c}`, `tests/house_land_test.c` | HEX-580, HEX-582 · The city occupant index also covers the original portion of a civilian home. Check it before placing finds, clearing, painting roads or restoring a stroke. |
 | Road strokes, clearing jobs and cakes | `src/core/{city_clear.h,city_stroke.c,city_stroke.h,day.c,city.c}`, `src/{clear_brush.h,clear_brush.c,clearing.c,editor.c,platform/input.c}`, `src/ui/{clearing.c,menus.c}`, `tests/{city_stroke,live_land,outer_clear,clear_brush,cake}_test.c` | HEX-580, HEX-583 · Shared costs and time rules on both sides of the old map edge. Ctrl+Z restores both parts of a road stroke. |
+| Shared building and clearing limit | `src/core/{elapsed.h,elapsed.c,day.c,housing.h,housing.c,house_walk.c}`, `src/{game.h,story.c,clearing.c,clear_brush.c,platform/input.c,platform/loop.c}`, `src/ui/{menus,neighborhood,housing,clearing}.c`, `tests/{day,elapsed,housing,house_walk,house_save,camera_sim,civilian_wishes,clear_brush,outer_clear}_test.c` | HEX-599 · Recheck `city_work_slots` on confirmation. Story uses `city_begin_build` with the attached city. `WorkQueue` assigns existing paid work to two available workers. For each interval advance homes before clearing, and clearing before Story construction, so each uses the original deadlines. |
 | Story simulation baseline | `src/render/{walk.c,encounters.c,bubble_ride.c}`, `tests/{camera_sim,bubble_ride,good_deed}_test.c` | HEX-581 · `camera_sim_test` compares 18,000 ticks across three views at both speeds in three Story towns. Use `--repro` for the two-resident bubble case or `--benchmark` for timing. The full baseline has 20 Story residents and 16 parcels. The eight-parcel case follows Dave across zero while paving changes and a batch finishes. |
 
 The original 4×4 mask produces one owned parcel per set bit. The central

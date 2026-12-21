@@ -148,6 +148,7 @@ static void placement(void)
     CHECK(first && !city_house_buy(city,&town,corner,1));
     CHECK(city_check_story(city,&town,(Object){SIGN,corner.x,corner.y},-1,0) == PLACE_OCCUPIED);
     CHECK(!city_house_buy(city,&town,(Cell){12,29},0)); // Both east steps sealed.
+    city_houses_away(city,HOUSE_BUILD,false);
     CityId second = city_house_buy(city,&town,(Cell){12,28},0);
     CHECK(second && !city_house_buy(city,&town,(Cell){12,30},0));
     CHECK(city_house_move(city,&town,second,(Cell){12,30},0)); // Free one step and take the other.
@@ -189,6 +190,8 @@ static void doorstep_access(void)
     CityId first = city_house_buy(city,&town,at,0);
     CityId second = city_house_buy(city,&town,lower,0);
     CHECK(first && second);
+    // Both clearing starts must have room so only the doorstep can block them.
+    city_houses_away(city,HOUSE_BUILD,false);
     FirstDay before = day;
     Payout paid = {-1,-1,-1};
     CHECK(!city_start_clearing(city,&day,upper,0,CLAM,&paid));
@@ -215,7 +218,6 @@ static void doorstep_access(void)
     CHECK(city_step_cost(city,upper) && !city_house_buy(city,&town,(Cell){6,0},0));
     CHECK(city_house_move(city,&town,second,lower,0));
     CHECK(city_house_check(city,&town,at,0,first) == PLACE_OK);
-    city_houses_away(city,HOUSE_BUILD,false);
     const CityHome *h = city_address(city,first);
     CHECK(h->phase == HOUSE_EXIT && day_find_at(&day,h->cell) == FIND_WOOD);
     CHECK(city_house_move(city,&town,second,(Cell){9,2},0));
@@ -310,6 +312,117 @@ static void lifecycle(void)
     CHECK(city_house_collect(city,id,NULL) && !city_house_collect(city,id,NULL));
     CHECK(day.kitchen.coins == HOUSE_COINS && h->elapsed == 37 && city_houses_valid(city,&town));
     city_free(city);
+}
+
+static City *reload_work(City *city)
+{
+    const char *path = "housing-work-test.town1";
+    CHECK(city_slot_save(city,path) && city_slot_load(&city,path,0) && !remove(path));
+    CHECK(city_attach(city,&day) && day_town(&day,&town));
+    return city;
+}
+
+static void work_slots(void)
+{
+    City *city = start();
+    int coins = day.kitchen.coins;
+    Cell third = {12,29};
+    CHECK(city_work_slots(city,&day) == 2);
+    CityId first = city_house_buy(city,&town,(Cell){3,29},0);
+    CHECK(first && city_work_slots(city,&day) == 1);
+    city_houses_away(city,HOUSE_BUILD-1,false);
+    CityId second = city_house_buy(city,&town,(Cell){7,29},0);
+    CHECK(second && !city_work_slots(city,&day) && day.kitchen.coins == coins-2*HOUSE_PRICE);
+
+    CityId next = city->next_id;
+    FirstDay before = day;
+    CHECK(!city_house_buy(city,&town,third,0));
+    CHECK(city_home_count(city) == 2 && city->next_id == next && city_seed(city) == seed);
+    footprint(city,third,0);
+    CHECK(city_house_move(city,&town,first,(Cell){16,29},1));
+    CHECK(!memcmp(&before,&day,sizeof day) && !city_work_slots(city,&day));
+
+    city = reload_work(city);
+    CHECK(!city_work_slots(city,&day) && !city_house_buy(city,&town,third,0));
+    CHECK(city_address(city,first)->construction == 1 && city_address(city,second)->construction == HOUSE_BUILD);
+    CHECK(city_houses_step(city,1,false) && city_work_slots(city,&day) == 1);
+    city = reload_work(city);
+    CHECK(city_work_slots(city,&day) == 1 && city_occupied_homes(city) == 1);
+    CHECK(city_house_buy(city,&town,third,0) == next && !city_work_slots(city,&day));
+    CHECK(day.kitchen.coins == coins-3*HOUSE_PRICE && day.random == before.random);
+    city_houses_away(city,HOUSE_BUILD,false);
+    CHECK(city_work_slots(city,&day) == 2 && city_occupied_homes(city) == 3);
+    city_free(city);
+}
+
+static void mixed_work(void)
+{
+    City *city = start();
+    Cell sprout = {6,2}, clam = {6,1}, next = {12,29};
+    Object market = {MARKET,24,29};
+    CHECK(city_house_buy(city,&town,(Cell){3,29},0));
+    CHECK(city_start_clearing(city,&day,sprout,1,SPROUT,NULL) && !city_work_slots(city,&day));
+    FirstDay before = day;
+    CHECK(!city_begin_build(city,&day,&town,market,0) && !city_house_buy(city,&town,next,0));
+    CHECK(!memcmp(&before,&day,sizeof day));
+
+    // The star still owns its root, but the market can use the freed slot.
+    int ticks = day.clearing[0].ticks;
+    CHECK(ticks > 0 && ticks < HOUSE_BUILD && day_step(&day,ticks));
+    city_houses_away(city,ticks,false);
+    city = reload_work(city);
+    CHECK(day_clearing(&day,sprout,1) == 0 && !day.clearing[0].ticks && city_work_slots(city,&day) == 1);
+    CHECK(city_begin_build(city,&day,&town,market,0) && city_sync_story(city,&town));
+    CHECK(!city_work_slots(city,&day) && !city_start_clearing(city,&day,clam,0,CLAM,NULL));
+    CHECK(!city_house_buy(city,&town,next,0));
+    city_houses_away(city,HOUSE_BUILD-ticks,false);
+    CHECK(city_work_slots(city,&day) == 1 && city_start_clearing(city,&day,clam,0,CLAM,NULL));
+    CHECK(!city_work_slots(city,&day) && !city_house_buy(city,&town,next,0));
+    CHECK(city_collect_clearing(city,&day,0,NULL) && !city_work_slots(city,&day));
+    CHECK(day_build_step(&day,build_ticks(MARKET_LOT)) && city_work_slots(city,&day) == 1);
+    CHECK(city_house_buy(city,&town,next,0) && !city_work_slots(city,&day));
+    city_free(city);
+}
+
+static void old_backlog(void)
+{
+    // Older versions could start a market, a clearing and multiple houses.
+    // Restore all four and compare a single 20x step with 20 ticks away.
+    for (int live = 0; live <= 1; ++live) {
+        City *city = start();
+        CHECK(city_begin_build(city,&day,&town,(Object){MARKET,24,29},0));
+        CHECK(city_sync_story(city,&town));
+        CHECK(city_start_clearing(city,&day,(Cell){6,2},1,SPROUT,NULL));
+        ClearingJob saved = day.clearing[0];
+        day.clearing[0] = (ClearingJob){0};
+        day.construction[MARKET_LOT] = 0;
+        CHECK(city_house_buy(city,&town,(Cell){3,29},0));
+        CHECK(city_house_buy(city,&town,(Cell){7,29},0));
+        day.clearing[0] = saved;
+        day.clearing[0].ticks = 8;
+        day.construction[MARKET_LOT] = 12;
+        day.saved_at = 100;
+        day.saved_fast = true;
+        city = reload_work(city);
+        CHECK(!city_work_slots(city,&day));
+        if (live) {
+            city_street_step(city,1,true);
+            day_advance(&day,1,true);
+            day_build_step(&day,20);
+        } else {
+            city_houses_away(city,1,true);
+            day_elapsed(&day,101);
+        }
+        CHECK(day_built(&day,MARKET_LOT) && !day.clearing[0].ticks);
+        CHECK(city_home(city,0)->construction == HOUSE_BUILD-12);
+        CHECK(city_home(city,1)->construction == HOUSE_BUILD-8);
+        CHECK(!city_work_slots(city,&day));
+        city = reload_work(city);
+        city_houses_away(city,HOUSE_BUILD-12,false);
+        CHECK(city_occupied_homes(city) == 1 && city_work_slots(city,&day) == 1);
+        CHECK(city_home(city,1)->construction == 4);
+        city_free(city);
+    }
 }
 
 static void check_building(const City *city, CityId id, int kind, Cell at, int facing)
@@ -424,6 +537,7 @@ static void growth(void)
     unsigned random = day.random, foods = 0;
     CHECK(city_next_house_kind(city) == CIVILIAN_HOME);
     for (int i = 0; i < COUNT; ++i) {
+        if (!city_work_slots(city,&day)) city_houses_away(city,HOUSE_BUILD,false);
         Cell at = {3*(i%12),i < 12 ? 0 : 24+3*(i/12)};
         kinds[i] = city_next_house_kind(city);
         CHECK(civilian_house_kind(kinds[i]));
@@ -447,7 +561,7 @@ static void growth(void)
     int next_kind = city_next_house_kind(city);
     CHECK(next_kind == city_house_kind(CITY_DYNAMIC+2u*COUNT));
     CHECK(foods == ((1u<<BURGER) | (1u<<SALAD) | (1u<<TOAST)));
-    CHECK(city_home_count(city) == COUNT && !city_occupied_homes(city) && city_houses_valid(city,&town));
+    CHECK(city_home_count(city) == COUNT && city_occupied_homes(city) == COUNT-2 && city_houses_valid(city,&town));
     CHECK(day.random == random && day.kitchen.coins == coins-COUNT*HOUSE_PRICE);
     CHECK(city_houses_step(city,HOUSE_BUILD/20,true) && city_occupied_homes(city) == COUNT);
 
@@ -501,9 +615,13 @@ static void switch_towns(void)
         full_town();
         City *city = city_import(&day,seeds[slot]);
         CHECK(city && city_attach(city,&day));
-        for (int i = 0; i < COUNT; ++i)
+        for (int i = 0; i < COUNT; ++i) {
+            if (!city_work_slots(city,&day)) city_houses_away(city,HOUSE_BUILD,false);
             CHECK(city_house_buy(city,&town,(Cell){3*i,0},0));
-        CHECK(city_houses_step(city,HOUSE_BUILD+HOUSE_DOOR,false));
+        }
+        city_houses_away(city,HOUSE_BUILD,false);
+        city_houses_step(city,HOUSE_DOOR,false);
+        CHECK(city_occupied_homes(city) == COUNT);
         city_wishes_init(city);
         city_wishes_step(city,37+slot,false);
         CHECK(city_slot_save(city,paths[slot]));
@@ -539,6 +657,9 @@ int main(void)
     placement();
     seam();
     lifecycle();
+    work_slots();
+    mixed_work();
+    old_backlog();
     restore();
     growth();
     switch_towns();

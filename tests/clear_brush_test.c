@@ -1,6 +1,7 @@
 /* CPU-only: use the actual scenery masks, paid jobs and collection paths. */
 #include "clear_brush.h"
 #include "core/city_clear.h"
+#include "core/housing.h"
 #include "render/scenery.h"
 
 #include <stdio.h>
@@ -90,7 +91,7 @@ static void classic(void)
     brush_sample(&game,&art,main,main);
     CHECK(game.brush.count == 1 && game.brush.cost == 50);
     brush_sample(&game,&art,sprout,sprout);
-    CHECK(game.brush.count == 2 && game.brush.cost == 55 && !game.brush.full);
+    CHECK(game.brush.count == 2 && game.brush.cost == 55 && game.brush.full);
     CHECK(!memcmp(&before,&game.day,sizeof before));
     reject(); // No review panel yet.
     game.panel = BRUSH_PANEL;
@@ -105,13 +106,14 @@ static void classic(void)
     game.panel = NO_PANEL;
     brush_begin(&game);
     day_step(&game.day,15*SIM_HZ-1);
-    CHECK(!day_collect_clearing(&game.day,1,NULL));
-    CHECK(day_step(&game.day,1) && brush_slots(&game) == CLEAR_JOB_COUNT-2);
+    CHECK(!day_collect_clearing(&game.day,1,NULL) && !brush_slots(&game));
+    CHECK(day_step(&game.day,1) && brush_slots(&game) == 1);
     brush_sample(&game,&art,main,main);
     brush_sample(&game,&art,sprout,sprout);
     CHECK(!game.brush.count && !game.brush.cost); // Running and ready.
     Payout paid;
     CHECK(day_collect_clearing(&game.day,1,&paid) && paid.xp == 5 && !paid.coins);
+    CHECK(brush_slots(&game) == 1);
     CHECK(day_cleared(&game.day,clam,1) && !day_cleared(&game.day,clam,0));
     CHECK(day_step(&game.day,585*SIM_HZ) && day_collect_clearing(&game.day,0,&paid));
     CHECK(paid.xp == 25 && !paid.coins && day_valid(&game.day));
@@ -165,46 +167,59 @@ static void mixed(void)
     int coins = d->kitchen.coins;
     brush_begin(&game);
     sweep(false);
-    CHECK(game.brush.count == 4 && game.brush.cost == 175);
+    CHECK(game.brush.count == 2 && game.brush.full && game.brush.cost == 50);
     sweep(true);
-    CHECK(game.brush.count == 4 && game.brush.cost == 175 && d->kitchen.coins == coins);
-    CHECK(brush_slots(&game) == CLEAR_JOB_COUNT);
+    CHECK(game.brush.count == 2 && game.brush.cost == 50 && d->kitchen.coins == coins);
+    CHECK(brush_slots(&game) == 2);
     game.panel = BRUSH_PANEL;
-    d->kitchen.coins = 174;
+    ClearingJob second = game.brush.items[1];
+    game.brush.items[1] = game.brush.items[0];
+    reject(); // Duplicate coral, same total price.
+    game.brush.items[1] = second;
+    CHECK(brush_confirm(&game,&art) && !brush_slots(&game) && d->kitchen.coins == coins-50);
+    CHECK(d->clearing[0].ticks == 300*SIM_HZ && d->clearing[1].ticks == 300*SIM_HZ);
+    CHECK(!city_collect_clearing(game.city,d,0,NULL));
+    CHECK(day_step(d,300*SIM_HZ) && city_obstacle(game.city,coral) && brush_slots(&game) == 2);
+
+    // Leave both stars in place. The next sweep reaches the remaining
+    // generated coral and the classic leaf, in that order.
+    game.panel = NO_PANEL;
+    brush_begin(&game);
+    sweep(false);
+    CHECK(game.brush.count == 2 && game.brush.full && game.brush.cost == 125);
+    game.panel = BRUSH_PANEL;
+    d->kitchen.coins = 124;
     reject();
-    d->kitchen.coins = coins;
+    d->kitchen.coins = coins-50;
     ++game.brush.cost;
     reject();
     --game.brush.cost;
-    ClearingJob last = game.brush.items[3];
+    ClearingJob last = game.brush.items[1];
     CHECK(last.kind == BROAD_LEAF && last.cell.x == leaf.x && last.cell.y == leaf.y);
-    --game.brush.items[3].ticks;
+    --game.brush.items[1].ticks;
     reject();
-    game.brush.items[3] = last;
-    ClearingJob second = game.brush.items[1];
-    game.brush.items[1] = game.brush.items[0];
-    reject();
-    game.brush.items[1] = second;
+    game.brush.items[1] = last;
     d->finds.item[FIND_WOOD].tile = 1+leaf.x+TOWN_SIZE*leaf.y;
     reject();
     d->finds.item[FIND_WOOD].tile = 0;
     // A stale rendered town still shows the leaf. The authoritative start
-    // rejects the fourth job, so the first three must also be rolled back.
+    // rejects the leaf, so the new coral start and charge must roll back.
     Town changed = game.town;
     CHECK(day_road(d,&changed,leaf,true));
     reject();
-    CHECK(city_obstacle(game.city,coral) && brush_slots(&game) == CLEAR_JOB_COUNT);
+    CHECK(city_obstacle(game.city,game.brush.items[0].cell) && brush_slots(&game) == 2);
     CHECK(day_road(d,&changed,leaf,false));
 
     CHECK(brush_confirm(&game,&art) && day_valid(d));
-    CHECK(d->kitchen.coins == coins-175 && brush_slots(&game) == CLEAR_JOB_COUNT-4);
+    CHECK(d->kitchen.coins == coins-175 && !brush_slots(&game));
     for (int i = 0; i < 4; ++i) {
         ClearingJob j = d->clearing[i];
-        CHECK(day_clearing(d,j.cell,j.part) == i && j.ticks == (i == 3 ? 6000 : 300)*SIM_HZ);
+        CHECK(day_clearing(d,j.cell,j.part) == i);
         if (i < 3) CHECK(city_root_kind(game.city,j.cell) == (int)j.kind && j.cell.x == i-4);
     }
-    CHECK(!city_collect_clearing(game.city,d,0,NULL));
-    CHECK(day_step(d,300*SIM_HZ) && city_obstacle(game.city,coral));
+    CHECK(!d->clearing[0].ticks && !d->clearing[1].ticks);
+    CHECK(d->clearing[2].ticks == 300*SIM_HZ && d->clearing[3].ticks == 6000*SIM_HZ);
+    CHECK(day_step(d,300*SIM_HZ) && city_obstacle(game.city,coral) && brush_slots(&game) == 1);
     Payout paid;
     for (int i = 0; i < 3; ++i) {
         Cell c = d->clearing[i].cell;
@@ -218,18 +233,46 @@ static void mixed(void)
     reject();
 }
 
+static void construction(void)
+{
+    setup(true);
+    tutorial();
+    FirstDay *d = &game.day;
+    d->harvests = 63;
+    d->kitchen.stock[BURGER] = 1;
+    brush_begin(&game);
+    sweep(false);
+    CHECK(game.brush.count == 2 && game.brush.cost == 50);
+    game.panel = BRUSH_PANEL;
+    CHECK(city_begin_build(game.city,d,&game.town,(Object){DAVE_HOME,24,13},0));
+    CHECK(brush_slots(&game) == 1);
+    reject(); // The reviewed pair no longer fits, even with all 16 records free.
+
+    int coins = d->kitchen.coins;
+    game.panel = NO_PANEL;
+    brush_begin(&game);
+    sweep(true);
+    CHECK(game.brush.count == 1 && game.brush.full && game.brush.cost == 100);
+    CHECK(game.brush.items[0].kind == BROAD_LEAF);
+    game.panel = BRUSH_PANEL;
+    CHECK(brush_confirm(&game,&art) && !brush_slots(&game) && d->kitchen.coins == coins-100);
+    CHECK(day_build_step(d,45*SIM_HZ) && brush_slots(&game) == 1 && day_valid(d));
+}
+
 static void limits(void)
 {
     setup(true);
     tutorial();
     FirstDay *d = &game.day;
-    for (int y = 0; y < 9 && brush_slots(&game) > 2; ++y)
-        for (int x = 0; x < TOWN_SIZE && brush_slots(&game) > 2; ++x) {
+    int n = 0;
+    for (int y = 0; y < 9 && n < CLEAR_JOB_COUNT-2; ++y)
+        for (int x = 0; x < TOWN_SIZE && n < CLEAR_JOB_COUNT-2; ++x) {
             SceneryHit h;
-            if (scenery_piece(&game,&art,(Cell){x,y},0,&h))
-                CHECK(day_start_clearing(d,h.cell,h.part,h.kind,NULL));
+            if (!scenery_piece(&game,&art,(Cell){x,y},0,&h)) continue;
+            CHECK(day_start_clearing(d,h.cell,h.part,h.kind,NULL));
+            if (++n % 2 == 0) CHECK(day_step(d,43200*SIM_HZ));
         }
-    CHECK(day_step(d,43200*SIM_HZ) && brush_slots(&game) == 2);
+    CHECK(n == CLEAR_JOB_COUNT-2 && brush_slots(&game) == 2);
     brush_begin(&game);
     sweep(false);
     CHECK(game.brush.count == 2 && game.brush.full && game.brush.cost == 50);
@@ -237,12 +280,18 @@ static void limits(void)
     CHECK(city_start_clearing(game.city,d,(Cell){-2,10},0,BLUE_CORAL,NULL));
     CHECK(brush_slots(&game) == 1);
     reject();
-    CHECK(day_collect_clearing(d,0,NULL) && brush_confirm(&game,&art));
+    CHECK(day_collect_clearing(d,0,NULL) && brush_slots(&game) == 1);
+    reject(); // Freeing another record doesn't finish the running coral.
+    CHECK(day_step(d,300*SIM_HZ) && brush_slots(&game) == 2 && brush_confirm(&game,&art));
     CHECK(!brush_slots(&game) && day_valid(d));
+    CHECK(day_step(d,300*SIM_HZ) && city_work_slots(game.city,d) == 2 && !brush_slots(&game));
     game.panel = NO_PANEL;
     brush_begin(&game);
     sweep(false);
     CHECK(!game.brush.count && !game.brush.cost && game.brush.full);
+    CHECK(day_collect_clearing(d,1,NULL) && brush_slots(&game) == 1);
+    sweep(false);
+    CHECK(game.brush.count == 1 && game.brush.cost == 100 && game.brush.full);
 }
 
 int main(void)
@@ -258,6 +307,7 @@ int main(void)
     classic();
     canopy();
     mixed();
+    construction();
     limits();
     city_free(game.city);
     for (int k = KELP; k <= DRIFTWOOD; ++k)

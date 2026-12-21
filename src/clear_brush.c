@@ -9,7 +9,8 @@ int brush_slots(const Game *g)
 {
     int slots = 0;
     for (int i = 0; i < CLEAR_JOB_COUNT; ++i) slots += !g->day.clearing[i].kind;
-    return slots;
+    int available = city_work_slots(g->city,&g->day);
+    return slots < available ? slots : available;
 }
 
 void brush_begin(Game *g)

@@ -82,6 +82,7 @@ static void directory(Ui *ui)
     size_t pages = n ? 1+(n-1)/HOUSE_PAGE_SIZE : 1;
     size_t page = g->house_page < pages ? g->house_page : pages-1;
     bool afford = g->day.kitchen.coins >= HOUSE_PRICE;
+    bool busy = !city_work_slots(g->city,&g->day);
     if (ui->draw) {
         ui_panel(ui,(Rectangle){100,73,1080,585});
         ui_plank(ui,(Rectangle){387,38,506,86});
@@ -120,9 +121,10 @@ static void directory(Ui *ui)
     ui_bar_button(ui,UI_PLANK,(Rectangle){pages > 1 ? 479 : 288,557,218,69},n ? "Back" : "Later",
                   (Action){ACT_CLOSE,0},true);
     ui_bar_button(ui,UI_GREEN,(Rectangle){pages > 1 ? 713 : 524,557,423,69},
+                  busy ? "Build & clear: 2 / 2 busy" :
                   afford ? n ? TextFormat("Build: %s",catalog[city_next_house_kind(g->city)].name) :
                                "Build a civilian house" : TextFormat("Need %d more coins",HOUSE_PRICE-g->day.kitchen.coins),
-                  (Action){ACT_HOUSE_BUILD,0},afford);
+                  (Action){ACT_HOUSE_BUILD,0},afford && !busy);
     ui_icon_button(ui,UI_CANCEL,GLYPH_NONE,(Vector2){1160,87},82,NULL,(Action){ACT_CLOSE,0},true);
 }
 

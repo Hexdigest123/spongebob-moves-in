@@ -61,6 +61,7 @@ static City *sites(int count)
 {
     City *city = city_import(&base,15);
     CHECK(city && city_attach(city,&day));
+    size_t finished = 0;
     for (int x = -1; count > 0; --x) {
         CityQuote q;
         CHECK(city_quote(city,(Cell){x,1},&q) && city_purchase(city,q));
@@ -72,11 +73,17 @@ static City *sites(int count)
             }
         }
         for (int j = 0; j < 9 && count; ++j, --count) {
+            if (!city_work_slots(city,&day)) {
+                city_houses_away(city,HOUSE_BUILD,false);
+                finished = city_home_count(city);
+                // Keep early residents out of rent visits while building the 100-house town.
+                for (size_t i = 0; i < finished; ++i) city->homes[i].rent = HOUSE_RENT;
+            }
             Cell at = {x*DAY_EDGE+3*(j%3),DAY_EDGE+3*(j/3)};
             CHECK(city_house_buy(city,&town,at,0));
         }
     }
-    CHECK(city_houses_valid(city,&town) && !city_occupied_homes(city));
+    CHECK(city_houses_valid(city,&town) && city_occupied_homes(city) == finished);
     return city;
 }
 

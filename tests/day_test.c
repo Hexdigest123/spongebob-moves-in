@@ -215,9 +215,14 @@ static void check_early_land(FirstDay d, Town t)
     CHECK(!day_begin_build(&d, &t, (Object){PINEAPPLE,13,3}, 0));
     d.kitchen.coins = 0;
     CHECK(day_begin_build(&d, &t, (Object){PINEAPPLE,9,0}, 0));
+    // The seaweed and the Pineapple share the two timers.
+    FirstDay busy = d;
+    busy.kitchen.coins = 5;
+    CHECK(!day_start_clearing(&busy, (Cell){11,3}, 0, FLOWERS, NULL) && busy.kitchen.coins == 5);
     CHECK(day_elapsed(&d, d.saved_at + 2 * SIM_HZ) == (1u << PINEAPPLE_LOT));
     CHECK(d.kitchen.coins == 10 && d.rent == RENT_TICKS - 10 * SIM_HZ);
     CHECK(d.clearing[0].ticks == 20 * SIM_HZ);
+    CHECK(day_start_clearing(&d, (Cell){11,3}, 0, FLOWERS, NULL) && d.kitchen.coins == 5);
     CHECK(!day_step(&d, 20 * SIM_HZ - 1) && d.clearing[0].ticks == 1);
     CHECK(day_step(&d, 1) && day_collect_clearing(&d, 0, NULL) && day_valid(&d));
 }
@@ -401,11 +406,21 @@ static void check_clearing(FirstDay d, Town t)
     CHECK(day_cleared(&d, root, 0) && day_move(&d, &t, 3, root));
 
     d.kitchen.coins = 500;
-    for (int n = 0; n < CLEAR_JOB_COUNT; ++n)
-        CHECK(day_start_clearing(&d, (Cell){9+n/2,6}, n%2, BLUE_ROCK, NULL));
+    for (int n = 0; n < CLEAR_JOB_COUNT; ++n) {
+        Cell rock = {9+n/2,6};
+        if (n && n % 2 == 0) {
+            FirstDay before = d;
+            CHECK(!day_start_clearing(&d, rock, 0, BLUE_ROCK, NULL));
+            CHECK(!memcmp(&before, &d, sizeof d));
+            // Leave the stars unclaimed and start the next pair in fresh records.
+            CHECK(day_step(&d, 300 * SIM_HZ));
+        }
+        CHECK(day_start_clearing(&d, rock, n%2, BLUE_ROCK, NULL));
+    }
     CHECK(day_valid(&d) && d.kitchen.coins == 100);
     CHECK(!day_start_clearing(&d, (Cell){9,7}, 0, KELP, NULL) && d.kitchen.coins == 100);
     CHECK(day_step(&d, INT_MAX) && day_valid(&d));
+    CHECK(!day_start_clearing(&d, (Cell){9,7}, 0, KELP, NULL) && d.kitchen.coins == 100);
     CHECK(day_collect_clearing(&d, 0, &paid) && paid.xp == 25 && !paid.jelly);
     CHECK(day_start_clearing(&d, (Cell){9,7}, 0, KELP, NULL));
     CHECK(!d.kitchen.coins && d.clearing[0].ticks == 1800 * SIM_HZ && day_valid(&d));

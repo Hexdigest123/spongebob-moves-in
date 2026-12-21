@@ -30,7 +30,10 @@ static void planner(Ui *ui)
     bool decor = ui->game->panel == BUILD_PANEL && decor_page(ui->game->build_page);
     ui_panel(ui, (Rectangle){90,66,1100,decor ? 628 : 602});
     ui_plank(ui, (Rectangle){433,30,414,76});
-    ui_text(ui, ui->art->title, "Town planning", (Vector2){640,65}, 42, UI_CREAM);
+    int busy = TOWN_WORK_LIMIT-city_work_slots(ui->game->city,&ui->game->day);
+    ui_text(ui, ui->art->title, "Town planning", (Vector2){640,53}, 33, UI_CREAM);
+    ui_text(ui, ui->art->title, TextFormat("Build & clear: %d / %d busy",busy,TOWN_WORK_LIMIT),
+            (Vector2){640,84}, 20, busy == TOWN_WORK_LIMIT ? UI_HONEY : UI_CREAM);
     ui_icon_button(ui,UI_CANCEL,GLYPH_NONE,(Vector2){1175,85},82,NULL,(Action){ACT_CLOSE,0},true);
     static const struct { const char *label; Panel panel; int page; ActionType open; } tabs[] = {
         {"Build", BUILD_PANEL, 0, ACT_BUILD}, {"Move", LIST_PANEL, 0, ACT_LIST},
@@ -178,7 +181,9 @@ static void building_card(Ui *ui, int lot, Rectangle box)
     bool unlocked = light ? !full && day_built(d,PINEAPPLE_LOT) :
                     plot ? plots < day_plot_limit(d) : day_unlocked(d,lot);
     int price = light ? light_prices[lot-LIGHT_OFFER] : plot ? day_plot_price(d) : lot_prices[lot];
-    bool can_place = placed || stored || (unlocked && d->kitchen.coins >= price);
+    bool busy = !placed && !stored && !plot && !light && unlocked && build_ticks(lot) &&
+                !city_work_slots(ui->game->city,d);
+    bool can_place = placed || stored || (!busy && unlocked && d->kitchen.coins >= price);
     Action click = placed ? (Action){ACT_MOVE,index} :
                    (Action){stored ? ACT_RESTORE_DECOR : ACT_LOT,lot};
     float x = box.x+box.width/2, y = box.y;
@@ -217,7 +222,8 @@ static void building_card(Ui *ui, int lot, Rectangle box)
     }
     const char *label = placed ? "Move" : stored ? "Place for free" :
                         full ? (light ? "Max lights" : "Max plots") : !unlocked ? "Locked" :
-                        can_place ? "Choose spot" : TextFormat("Need %d more coins",price-d->kitchen.coins);
+                         busy ? "2 / 2 jobs busy" : can_place ? "Choose spot" :
+                         TextFormat("Need %d more coins",price-d->kitchen.coins);
     Rectangle button = compact ? (Rectangle){box.x+icon+22,y+92,box.width-icon-32,42} :
                                  (Rectangle){box.x+12,y+146,box.width-24,52};
     if (placed && lot >= POSTER_LOT && lot <= JUKEBOX_LOT) {

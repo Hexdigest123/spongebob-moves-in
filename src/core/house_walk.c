@@ -192,7 +192,7 @@ static void visit(CityHome *h)
     }
 }
 
-static bool advance(City *city, int active, bool fast, bool live)
+static bool advance(City *city, int active, bool fast, bool live, WorkQueue queue)
 {
     if (!city || active <= 0) return false;
     int work = production_ticks(active,fast), rate = production_ticks(1,fast);
@@ -200,9 +200,15 @@ static bool advance(City *city, int active, bool fast, bool live)
     for (size_t i = 0; i < city->home_count; ++i) {
         CityHome *h = city->homes+i;
         int build = h->construction;
-        if (build > work) {
-            h->construction -= work;
-            continue;
+        if (build) {
+            int delay = work_reserve(&queue,build);
+            if (delay >= work) continue;
+            if (build > work-delay) {
+                h->construction -= work-delay;
+                continue;
+            }
+            // Only rent and walking after the actual opening count.
+            build += delay;
         }
         // Round only the live animation boundaries. A speed change may
         // leave part of the opening tick available for the first rent.
@@ -210,12 +216,12 @@ static bool advance(City *city, int active, bool fast, bool live)
         if (build) {
             h->construction = 0;
             use_door(city,h,HOUSE_EXIT,0);
-            start = (build+rate-1)/rate;
+            start = 1+(build-1)/rate;
             changed = true;
         }
         if (h->rent > work-build) h->rent -= work-build;
         else if (h->rent) {
-            int due = (build+h->rent+rate-1)/rate;
+            int due = 1+(build+h->rent-1)/rate;
             if (live && !h->wish.eating) walk(city,h,due-start);
             start = due;
             h->rent = 0;
@@ -229,7 +235,7 @@ static bool advance(City *city, int active, bool fast, bool live)
 
 bool city_houses_step(City *city, int active_ticks, bool fast)
 {
-    return advance(city,active_ticks,fast,true);
+    return city && advance(city,active_ticks,fast,true,work_after_clearing(city->story));
 }
 
 bool city_street_step(City *city, int active_ticks, bool fast)
@@ -238,8 +244,12 @@ bool city_street_step(City *city, int active_ticks, bool fast)
     // multi-tick frame. Keep those boundaries identical at every frame rate.
     bool changed = false;
     if (!city_home_count(city)) return false;
+    WorkQueue queue = work_after_clearing(city->story);
+    int rate = production_ticks(1,fast);
     for (int i = 0; i < active_ticks; ++i) {
-        changed |= city_houses_step(city,1,fast);
+        changed |= advance(city,1,fast,true,queue);
+        for (int j = 0; j < TOWN_WORK_LIMIT; ++j)
+            queue.free_at[j] = queue.free_at[j] > rate ? queue.free_at[j]-rate : 0;
         changed |= city_wishes_step(city,1,fast);
     }
     return changed;
@@ -247,8 +257,8 @@ bool city_street_step(City *city, int active_ticks, bool fast)
 
 void city_houses_away(City *city, int64_t active_ticks, bool fast)
 {
-    if (active_ticks > 0)
-        advance(city,active_ticks > INT_MAX ? INT_MAX : (int)active_ticks,fast,false);
+    if (city && active_ticks > 0)
+        advance(city,active_ticks > INT_MAX ? INT_MAX : (int)active_ticks,fast,false,work_after_clearing(city->story));
 }
 
 void city_houses_replan(City *city)

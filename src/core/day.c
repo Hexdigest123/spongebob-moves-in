@@ -1410,18 +1410,21 @@ uint64_t day_build_step(FirstDay *day, int ticks)
 {
     if (ticks <= 0) return 0;
     uint64_t completed = 0;
+    WorkQueue queue = {0};
     for (int i = 0; i < LOT_COUNT; ++i) {
         int left = day->construction[i];
         if (!left) continue;
+        int available = ticks-work_reserve(&queue,work_lot_duration(day,i));
+        if (available <= 0) continue;
         int rate = day->builder == i + 1 ? 2 : 1;
-        if (ticks <= (left - 1) / rate) day->construction[i] -= ticks * rate;
+        if (available <= (left - 1) / rate) day->construction[i] -= available * rate;
         else if (finish_build(day, i)) completed |= UINT64_C(1) << i;
         else day->construction[i] = 1; // Retry if the wallet filled during construction.
     }
     return completed;
 }
 
-static bool place_build(FirstDay *day, Town *town, Object object, int flipped, bool timed)
+static bool place_build(City *city, FirstDay *day, Town *town, Object object, int flipped, bool timed)
 {
     Cell origin = {object.x, object.y};
     if (!day_layout_cell(day,origin) || !valid_facing(object.kind, flipped)) return false;
@@ -1456,7 +1459,7 @@ static bool place_build(FirstDay *day, Town *town, Object object, int flipped, b
         place_lot(&next, lot, origin, flipped);
         next.kitchen.coins -= lot_prices[lot];
         if (timed && build_ticks(lot)) {
-            if (!day_can_credit(&next, build_bonus[lot])) return false;
+            if (!city_work_slots(city,day) || !day_can_credit(&next, build_bonus[lot])) return false;
             next.construction[lot] = build_ticks(lot);
         } else if (!finish_build(&next, lot)) return false;
     }
@@ -1467,12 +1470,18 @@ static bool place_build(FirstDay *day, Town *town, Object object, int flipped, b
 
 bool day_build_facing(FirstDay *day, Town *town, Object object, int flipped)
 {
-    return place_build(day, town, object, flipped, false);
+    return place_build(NULL, day, town, object, flipped, false);
 }
 
 bool day_begin_build(FirstDay *day, Town *town, Object object, int flipped)
 {
-    return place_build(day, town, object, flipped, true);
+    return city_begin_build(NULL,day,town,object,flipped);
+}
+
+bool city_begin_build(City *city, FirstDay *day, Town *town, Object object, int flipped)
+{
+    if (!day || !town || (city && city_story(city) != day)) return false;
+    return place_build(city,day,town,object,flipped,true);
 }
 
 bool day_present(const FirstDay *day, int who)
@@ -1572,8 +1581,13 @@ bool day_rent_step(FirstDay *day, int ticks)
     bool ready = false;
     // This clock also runs for the full absence when the Pineapple opens
     // partway through it. Clearing starts as soon as the player buys land.
-    for (int i = 0; i < CLEAR_JOB_COUNT; ++i)
-        ready |= countdown(&day->clearing[i].ticks, ticks);
+    WorkQueue queue = work_after_lots(day);
+    for (int i = 0; i < CLEAR_JOB_COUNT; ++i) {
+        int *left = &day->clearing[i].ticks;
+        if (!*left) continue;
+        int available = ticks-work_reserve(&queue,*left);
+        if (available > 0) ready |= countdown(left,available);
+    }
     // Only the transition to due queues a walk. Inside time uses the real-time walker clock.
     for (int i = 0; i < RESIDENT_COUNT; ++i) {
         int left = day_rent_left(day, i);
@@ -1887,6 +1901,7 @@ bool city_start_clearing(City *city, FirstDay *day, Cell cell, int part, Kind ki
     } else if (part || outer_root(city,day,cell) != (int)kind) return false;
     ClearOffer offer = day_clear_offer(day, kind);
     if (!offer.cost || day->kitchen.coins < offer.cost) return false;
+    if (offer.seconds && !city_work_slots(city,day)) return false;
     // An original root blocks walking only while a timed job occupies it.
     // Keep this check read-only so a brush can roll back the Story snapshot.
     if (offer.seconds && town_inside(cell) &&

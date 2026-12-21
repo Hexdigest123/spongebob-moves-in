@@ -13,8 +13,12 @@ The first parcel gives back 10 coins and pays 25 XP. Later plots cost up
 to 50,000 coins each. Home returns to your original neighborhood.
 After the Pineapple opens, use R to pave. Drag left to paint and right to
 erase. Ctrl+Z undoes a stroke, even across the original town boundary.
+Story buildings, civilian homes and scenery clearing share two jobs per
+town. Open Build to see how many are busy. A job frees its slot when its
+timer ends, even before you collect the star. Extra paid jobs from an
+older save wait their turn and start automatically.
 Click a plant or rock to clear it. After your first clear, press C to
-drag over several pieces and review the total before paying.
+select up to two pieces, then review the total before paying.
 In Land, select an owned parcel and press R or C to edit it directly.
 L switches back to the land map from either tool.
 Build and move across owned parcels. Clear plants and rocks on new sand first.

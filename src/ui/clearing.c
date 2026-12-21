@@ -28,8 +28,10 @@ void clearing_panel(Ui *ui)
     bool first = !day_has_cleared(d);
     bool space = first;
     for (int i = 0; i < CLEAR_JOB_COUNT; ++i) space |= !d->clearing[i].kind;
+    int slots = city_work_slots(g->city,d);
+    bool busy = offer.seconds && !slots;
     int missing = offer.cost - d->kitchen.coins;
-    bool enabled = offer.cost && space && missing <= 0;
+    bool enabled = offer.cost && space && !busy && missing <= 0;
     bool cake = day_cake_unlocked(d) && cake_center_in_range(hit.cell) &&
                 (city_cake_parts(g->city,d,&g->town,hit.cell) & (1 << hit.part));
 
@@ -59,6 +61,8 @@ void clearing_panel(Ui *ui)
         ui_image(ui,ui->art->ui[UI_XP],(Rectangle){x+246,y+48,42,42},WHITE,true);
         label(ui,TextFormat("+%d XP",offer.xp),(Vector2){x+333,y+69},90,UI_BARK);
         const char *detail = first ? "First clear: +25 coins, +25 XP" :
+            busy ? "Wait for a build or clear to finish." :
+            !space ? "Collect a clearing star first." :
             offer.jelly_max == 10 ? "Chance of 2-10 jelly" :
             offer.jelly_max > 1 ? TextFormat("Chance of 1-%d jelly",offer.jelly_max) :
             offer.jelly_max ? "Chance of 1 jelly" : "Collect the star when ready.";
@@ -66,7 +70,8 @@ void clearing_panel(Ui *ui)
         if (first) label(ui,"Plus 1 or 2 jelly!",(Vector2){x+243,y+121},266,UI_BARK);
     }
     char text[48];
-    if (!space) snprintf(text,sizeof text,"All slots busy");
+    if (busy) snprintf(text,sizeof text,"2 / 2 jobs busy");
+    else if (!space) snprintf(text,sizeof text,"Collect a star");
     else if (missing > 0) snprintf(text,sizeof text,"Need %d more coins",missing);
     else snprintf(text,sizeof text,"Clear for %d coins",offer.cost);
     ui_bar_button(ui,UI_BLUE,(Rectangle){x+15,y+148,127,58},"Cancel",(Action){ACT_CLOSE,0},true);

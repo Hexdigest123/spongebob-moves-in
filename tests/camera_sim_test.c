@@ -2,6 +2,7 @@
  * --repro runs just the two-resident regression. --benchmark times three runs.
  * No window, devices, platform input, save files or wall-clock progression. */
 #include "editor.h"
+#include "core/city_internal.h"
 #include "core/elapsed.h"
 #include "core/level.h"
 #include "platform/wall_clock.h"
@@ -155,9 +156,9 @@ static unsigned frame(Game *g)
     for (int i = 0; i < RESIDENT_COUNT; ++i)
         if (refreshed & (1u<<i)) g->moods[i].hungry_ticks = 0;
     story_finds_step(g,1);
+    city_street_step(g->city,1,g->fast);
     if (day_advance_meal(&g->day,1,g->fast,pause)) fields_end(g,&before);
     companion_step(g,1);
-    if (city_home_count(g->city)) city_street_step(g->city,1,g->fast);
     story_build_step(g,production_ticks(1,g->fast));
     g->party_ticks = party_active(g) ? g->party_ticks+1 : 0;
     encounter_step(g,1);
@@ -397,13 +398,17 @@ static void neighborhood(bool fast)
                 g->day.outer_cleared = true;
             }
             for (int j = 0; j < 9; ++j) {
+                if (!city_work_slots(g->city,&g->day)) city_houses_away(g->city,HOUSE_BUILD,false);
                 Cell at = {x*DAY_EDGE+3*(j%3),DAY_EDGE+3*(j/3)};
                 CHECK(city_house_buy(g->city,&g->town,at,j%2));
             }
         }
-        CHECK(city_home_count(g->city) == 36 && city_occupied_homes(g->city) == 0);
-        // The player returns ten production seconds before all rents are due.
-        city_houses_away(g->city,HOUSE_BUILD+HOUSE_RENT-10*SIM_HZ,false);
+        CHECK(city_home_count(g->city) == 36 && city_occupied_homes(g->city) == 34);
+        city_houses_away(g->city,HOUSE_BUILD,false);
+        // Synchronize all 36 rents after the staggered openings. The player
+        // returns ten production seconds before every rent comes due.
+        for (size_t i = 0; i < city_home_count(g->city); ++i) g->city->homes[i].rent = HOUSE_RENT;
+        city_houses_away(g->city,HOUSE_RENT-10*SIM_HZ,false);
         CHECK(city_occupied_homes(g->city) == 36 && day_population(&g->day) == 20);
         story_layout_changed(g,CIVILIAN_HOME);
         if (v == DISTANT) {

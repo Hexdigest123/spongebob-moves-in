@@ -470,8 +470,9 @@ void editor_update(Game *game, const Art *art, float dt)
             if (released && game->brush.count) {
                 game->panel = BRUSH_PANEL;
                 game->cue = CUE_TAP;
-            } else if (released) editor_message(game,game->brush.full ?
-                "All clearing slots are busy." : "Drag over a plant or rock on your land.");
+            } else if (released) editor_message(game,!game->brush.full ? "Drag over a plant or rock on your land." :
+                city_work_slots(game->city,&game->day) ? "Collect a clearing star first." :
+                "Both jobs are busy. Wait for a build or clearing to finish.");
         }
     } else if (game->tool == ROADS) {
         if (game->pressed && !game->panning)

@@ -1,6 +1,7 @@
 /* HUD, tool bars and modal panels. One immediate-mode layout serves both drawing
  * and hit testing; panels stay centered as the map expands around them. */
 #include "game.h"
+#include "clear_brush.h"
 #include "ui/widgets.h"
 
 #include <math.h>
@@ -227,6 +228,10 @@ static void place_bar(Ui *ui)
                               g->pinned ? "Confirm to build" : "Click to pin");
         }
         if (result == PLACE_OCCUPIED) line = "Clear the lot and leave an open doorstep";
+    }
+    if (ok && placement_needs_work(g) && !city_work_slots(g->city,&g->day)) {
+        ok = false;
+        line = "2 / 2 jobs busy. Wait for a build or clear to finish.";
     }
     if (flip && !g->pinned && g->moving >= 0 && ok)
         line = turn ? "Turn in place or click a new spot" : "Flip in place or click a new spot";
@@ -547,9 +552,11 @@ static void brush_bar(Ui *ui)
     ui_block(ui,hud);
     if (ui->draw) {
         inset(ui,hud,UI_SEA);
+        int slots = brush_slots(g);
         const char *price = g->brush.count ? TextFormat("%d selected    /    %d coins",
                                                         g->brush.count,g->brush.cost) :
-                                            "Review the price before clearing";
+                            slots ? TextFormat("Select up to %d %s",slots,slots == 1 ? "piece" : "pieces") :
+                            city_work_slots(g->city,&g->day) ? "Collect a clearing star first" : "2 / 2 jobs busy";
         ui_text(ui,title_font(ui),price,(Vector2){587,hud.y+35},27,UI_CREAM);
     }
     if (day_built(&g->day,PINEAPPLE_LOT))
@@ -562,12 +569,13 @@ static void brush_panel(Ui *ui)
     const Game *g = ui->game;
     int amount = g->brush.cost, count = g->brush.count;
     bool enough = amount <= g->day.kitchen.coins;
+    int slots = brush_slots(g);
     panel_frame(ui,(Rectangle){299,186,682,355},"Clear scenery?",false);
     if (ui->draw) {
         inset(ui,(Rectangle){336,249,608,148},UI_SEA);
         const char *title = TextFormat("%d %s   /   %d coins",count,count == 1 ? "piece" : "pieces",amount);
-        const char *hint = g->brush.full ? "Only the highlighted pieces fit the free slots." :
-                                            "Each piece uses one clearing slot.";
+        const char *hint = count > slots ? "Wait for a job to finish, then try again." :
+                           "Building and clearing share two jobs.";
         ui_text(ui,title_font(ui),title,(Vector2){640,278},32,UI_HONEY);
         ui_text(ui,body_font(ui),hint,(Vector2){640,323},24,UI_CREAM);
         const char *wallet = enough ? TextFormat("After clearing: %d coins",g->day.kitchen.coins-amount)
@@ -576,7 +584,7 @@ static void brush_panel(Ui *ui)
     }
     ui_bar_button(ui,UI_BLUE,(Rectangle){337,418,234,72},"Cancel",ACT(ACT_CLOSE,0),true);
     ui_bar_button(ui,UI_GREEN,(Rectangle){587,418,356,72},TextFormat("Spend %d coins",amount),
-                  ACT(ACT_BRUSH_APPLY,0),enough && count > 0);
+                  ACT(ACT_BRUSH_APPLY,0),enough && count > 0 && count <= slots);
 }
 
 static void reset_panel(Ui *ui)

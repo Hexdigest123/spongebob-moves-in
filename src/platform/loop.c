@@ -473,6 +473,9 @@ int run_game(void) {
       // preview or a stroke in progress, or count time away from the game.
       story_finds_step(&game, ticks);
       int production = production_ticks(ticks, game.fast);
+      // Older towns can have a backlog. Process homes before the clearing
+      // and Story clocks change, so all three see the same starting timers.
+      bool street_ready = city_street_step(game.city,ticks,game.fast);
       bool ready = day_advance_meal(&game.day, ticks, game.fast, shore_pause);
       if (game.panel == ALLOWANCE_PANEL && before.work[PEARL].phase != WORK_READY &&
           game.day.work[PEARL].phase == WORK_READY) {
@@ -492,10 +495,8 @@ int run_game(void) {
         editor_message(&game, "Heading home! Your meal is back in the tray.");
       }
       companion_step(&game, ticks);
-      if (city_home_count(game.city)) {
-        ready |= city_street_step(game.city,ticks,game.fast);
-        timer_changed = true;
-      }
+      ready |= street_ready;
+      if (city_home_count(game.city)) timer_changed = true;
       story_build_step(&game, production);
       game.party_ticks = party_active(&game) ? game.party_ticks + ticks : 0;
       if (game.day.work[SANDY].phase != WORK_SPAR)

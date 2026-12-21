@@ -480,6 +480,10 @@ static void confirm_lot(Game *g)
         editor_message(g,"Choose a clear spot entirely on your land.");
         return;
     }
+    if (placement_needs_work(g) && !city_work_slots(g->city,&g->day)) {
+        editor_message(g,"Both jobs are busy. Wait for a build or clearing to finish.");
+        return;
+    }
     if (civilian_house_kind(o.kind)) {
         Cell at = {o.x,o.y};
         bool move = g->house_moving != 0;
@@ -523,7 +527,7 @@ static void confirm_lot(Game *g)
         g->restore_lot = 0;
         editor_message(g,TextFormat("%s is back in town!",catalog[o.kind].name));
     } else {
-        if (!day_begin_build(&g->day, &g->town, o, g->preview_flipped)) {
+        if (!city_begin_build(g->city, &g->day, &g->town, o, g->preview_flipped)) {
             editor_message(g, preview_result(g) == PLACE_OK ? "Couldn't build here. Check your coins and lot."
                                                            : "Not enough room here. Choose another spot.");
             return;

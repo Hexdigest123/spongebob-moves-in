@@ -2,6 +2,7 @@
 #define TOWN_HOUSING_H
 
 #include "core/city.h"
+#include "core/elapsed.h"
 
 // Each address reserves its occupant at purchase. A building under
 // construction contributes neither population nor rent until it opens.
@@ -11,6 +12,10 @@ enum {
 };
 typedef enum { HOUSE_SITE, HOUSE_STROLL, HOUSE_RETURN, HOUSE_ENTER, HOUSE_INSIDE, HOUSE_EXIT } HousePhase;
 enum { CIVILIAN_MEAL_TICKS = 50, CIVILIAN_LOOKS = 53 };
+// Job records outlive their timers: a finished star waiting for pickup
+// reserves a clearing record, but frees its shared work slot immediately.
+int city_work_slots(const City *city, const FirstDay *day);
+bool city_begin_build(City *city, FirstDay *day, Town *town, Object object, int flipped);
 typedef struct {
     uint64_t offer; // Serial within a fish's own permanent ID. Zero before the first offer.
     uint32_t random;

@@ -55,6 +55,19 @@ int city_fish_look(uint32_t appearance)
 
 size_t city_home_count(const City *city) { return city ? city->home_count : 0; }
 
+int city_work_slots(const City *city, const FirstDay *day)
+{
+    if (!day) return 0;
+    int slots = TOWN_WORK_LIMIT;
+    for (int lot = 0; slots && lot < LOT_COUNT; ++lot)
+        slots -= day->construction[lot] > 0;
+    for (int j = 0; slots && j < CLEAR_JOB_COUNT; ++j)
+        slots -= day->clearing[j].ticks > 0;
+    for (size_t i = 0; slots && i < city_home_count(city); ++i)
+        slots -= city->homes[i].construction > 0;
+    return slots;
+}
+
 int city_house_kind(CityId id)
 {
     // Deal a complete set of silhouettes before repeating. Turn the order
@@ -298,7 +311,7 @@ static int next_name(const City *city, uint32_t order, int look)
 CityId city_house_buy(City *city, const Town *town, Cell at, int facing)
 {
     if (city_house_check(city,town,at,facing,0) != PLACE_OK ||
-        city->story->kitchen.coins < HOUSE_PRICE) return 0;
+        city->story->kitchen.coins < HOUSE_PRICE || !city_work_slots(city,city->story)) return 0;
 
     // Keep the original favorite and walking seeds independent of the look.
     static const int favorites[] = {BURGER,SALAD,TOAST};

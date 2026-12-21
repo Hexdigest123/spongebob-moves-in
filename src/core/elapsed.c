@@ -1,13 +1,44 @@
 #include "core/elapsed.h"
 
+int work_reserve(WorkQueue *queue, int duration)
+{
+    int next = queue->free_at[1] < queue->free_at[0];
+    int start = queue->free_at[next];
+    queue->free_at[next] = duration > INT_MAX-start ? INT_MAX : start+duration;
+    return start;
+}
+
+int work_lot_duration(const FirstDay *day, int lot)
+{
+    int left = day->construction[lot];
+    return day->builder == lot+1 ? left/2 + left%2 : left;
+}
+
+WorkQueue work_after_lots(const FirstDay *day)
+{
+    WorkQueue queue = {0};
+    for (int i = 0; i < LOT_COUNT; ++i)
+        if (day->construction[i]) work_reserve(&queue,work_lot_duration(day,i));
+    return queue;
+}
+
+WorkQueue work_after_clearing(const FirstDay *day)
+{
+    WorkQueue queue = work_after_lots(day);
+    for (int i = 0; i < CLEAR_JOB_COUNT; ++i)
+        if (day->clearing[i].ticks) work_reserve(&queue,day->clearing[i].ticks);
+    return queue;
+}
+
 // Construction can start rent, but never another build. Use the original
 // deadlines so a full wallet leaving a site at one tick cannot cause a loop.
 static uint64_t advance_lots(FirstDay *day, int ticks)
 {
     int due[LOT_COUNT];
+    WorkQueue queue = {0};
     for (int i = 0; i < LOT_COUNT; ++i) {
-        int left = day->construction[i];
-        due[i] = day->builder == i + 1 ? left / 2 + left % 2 : left;
+        int duration = work_lot_duration(day,i);
+        due[i] = duration ? work_reserve(&queue,duration)+duration : 0;
     }
 
     uint64_t opened = 0;

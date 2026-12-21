@@ -1,6 +1,7 @@
 /* Signed Story clearing, using the live actions and CPU hit tests only. */
 #include "core/city_clear.h"
 #include "core/elapsed.h"
+#include "core/housing.h"
 #include "editor.h"
 #include "render/scenery.h"
 #include "ui/widgets.h"
@@ -138,6 +139,13 @@ static void first_outside(void)
     CHECK(d->clearing[1].ticks == 300*SIM_HZ && d->kitchen.coins == 40 && d->kitchen.xp == 55);
     CHECK(city_obstacle(game.city,coral) && !city_pave(game.city,coral,true));
     reject_start(coral,0,PINK_CORAL);
+    Cell next = {-2,10};
+    select_root(next);
+    CHECK(game.clear_kind == BLUE_CORAL && button(ACT_CLEAR).type == ACT_NONE);
+    FirstDay before = *d;
+    CHECK(!city_start_clearing(game.city,d,next,0,BLUE_CORAL,NULL));
+    CHECK(!memcmp(&before,d,sizeof before) && city_obstacle(game.city,next));
+    reject_start(next,0,BLUE_CORAL);
     FirstDay bad = *d;
     bad.clearing[1].part = 1;
     CHECK(!day_valid(&bad) && !day_town(&bad,&game.town));
@@ -150,7 +158,10 @@ static void first_outside(void)
     bad = *d;
     bad.outer_parcels = 0;
     CHECK(!day_valid(&bad) && !day_town(&bad,&game.town));
-    CHECK(day_step(d,15*SIM_HZ) && day_collect_clearing(d,0,NULL));
+    CHECK(day_step(d,15*SIM_HZ) && city_work_slots(game.city,d) == 1);
+    select_root(next);
+    CHECK(button(ACT_CLEAR).type == ACT_CLEAR); // The sprout's star is still waiting.
+    CHECK(day_collect_clearing(d,0,NULL));
     d->saved_at = 100;
     d->saved_fast = true;
     reload();
@@ -199,6 +210,7 @@ static void first_inside(void)
     d->kitchen.coins = 100000;
     buy(3,1);
     buy(4,1);
+    ClearingJob legacy[CLEAR_JOB_COUNT];
     int n = 0;
     for (int x = -9; x < 45 && n < CLEAR_JOB_COUNT; ++x) {
         for (int y = 9; y < 18 && n < CLEAR_JOB_COUNT; ++y) {
@@ -206,13 +218,21 @@ static void first_inside(void)
             int kind = city_root_kind(game.city,c);
             if (kind < 0) continue;
             CHECK(city_start_clearing(game.city,d,c,0,(Kind)kind,NULL));
-            CHECK(day_clearing(d,c,0) == n++);
+            CHECK(day_clearing(d,c,0) == n);
+            legacy[n] = d->clearing[n];
+            if (++n % 2 == 0) CHECK(day_step(d,INT_MAX));
         }
     }
     CHECK(n == CLEAR_JOB_COUNT && d->clearing[n-1].cell.x >= TOWN_SIZE);
+    CHECK(city_work_slots(game.city,d) == 2 && !day_start_clearing(d,clam,1,SPROUT,NULL));
     reject_start((Cell){44,17},0,BLUE_CORAL);
+    // Older towns could save all sixteen roots with time still remaining.
+    memcpy(d->clearing,legacy,sizeof legacy);
     reload();
-    CHECK(d->clearing[n-1].cell.x >= TOWN_SIZE && day_valid(d));
+    CHECK(!memcmp(d->clearing,legacy,sizeof legacy) && day_valid(d));
+    CHECK(city_work_slots(game.city,d) == 0 && day_step(d,INT_MAX));
+    CHECK(city_work_slots(game.city,d) == 2 && city_collect_clearing(game.city,d,n-1,NULL));
+    CHECK(day_start_clearing(d,clam,1,SPROUT,NULL) && day_clearing(d,clam,1) == n-1);
     city_free(game.city);
 }
 

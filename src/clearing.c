@@ -116,6 +116,10 @@ void story_clear(Game *g)
     if (city_at(g->city,c) || (town_inside(c) && g->town.paths[c.y][c.x]) ||
         town_at(&g->town,footprints,c) >= 0) return;
     Payout paid;
+    if (day_clear_offer(&g->day,g->clear_kind).seconds && !city_work_slots(g->city,&g->day)) {
+        editor_message(g,"Both jobs are busy. Wait for a build or clearing to finish.");
+        return;
+    }
     if (!city_start_clearing(g->city,&g->day,c,g->clear_part,g->clear_kind,&paid)) {
         editor_message(g,"Couldn't start clearing here.");
         return;
