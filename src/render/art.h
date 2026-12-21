@@ -59,13 +59,20 @@ typedef struct {
     int preview_actor;
 } Cast;
 
+// The first four looks each have a sheet. The ten crowd sheets follow in look order.
+enum { STREET_FRED, STREET_YELLOW, STREET_SPOTTED, STREET_SALMON,
+       STREET_CROWD, STREET_SHEET_COUNT = STREET_CROWD+10 };
 typedef struct {
     Texture2D sand, outskirts, edge, corner, path[16];
+    Texture2D civilians[STREET_SHEET_COUNT];
+    unsigned char *civilian_masks[STREET_SHEET_COUNT]; // One hit bit per full-resolution pixel.
     Texture2D objects[KIND_COUNT], ui[UI_COUNT];
     Texture2D lifted_rock, rock_sand, builder, barbell;
     Texture2D lifted_rear;
     Image lifted_rear_mask;
     Texture2D grill[4][2]; // Production frame, facing
+    Texture2D marquee; // Facing columns, permanent numeral and removable ribbon rows.
+    Image marquee_mask;
     Image lifted_rock_mask;
     Texture2D reverse[KIND_COUNT]; // Signs corrected for the alternate facing
     Texture2D rear[KIND_COUNT], rear_shadow[KIND_COUNT], rear_glass[KIND_COUNT];
@@ -89,6 +96,7 @@ typedef struct {
 } Art;
 
 bool art_load(Art *art);
+void draw_marquee(const Art *art, Rectangle box, int facing, bool opening, Color tint);
 void art_unload(Art *art);
 bool cast_init(Cast *cast);
 void cast_free(Cast *cast);

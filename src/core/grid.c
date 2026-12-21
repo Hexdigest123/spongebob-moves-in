@@ -1,3 +1,4 @@
+#include <limits.h>
 #include <string.h>
 
 #include "town.h"
@@ -56,12 +57,20 @@ PlaceResult town_check_facing(const Town *t, const Footprint *sizes, Object obj,
 
 PlaceResult town_check_footprint(const Town *t, const Footprint *sizes, Object obj, int moving, Footprint f)
 {
-    if (moving < -1 || moving >= t->count || !kind_valid(sizes, obj.kind) || f.w <= 0 || f.h <= 0)
+    return town_check_extended(t, sizes, obj, moving, f, 0);
+}
+
+PlaceResult town_check_extended(const Town *t, const Footprint *sizes, Object obj, int moving,
+                                Footprint f, int margin)
+{
+    if (moving < -1 || moving >= t->count || !kind_valid(sizes, obj.kind) || f.w <= 0 || f.h <= 0 ||
+        margin < 0 || margin > INT_MAX - TOWN_SIZE)
         return PLACE_INVALID;
     if (moving == -1 && t->count >= MAX_OBJECTS)
         return PLACE_FULL;
 
-    if (!town_inside((Cell){obj.x, obj.y}) || f.w > TOWN_SIZE - obj.x || f.h > TOWN_SIZE - obj.y)
+    int end = TOWN_SIZE + margin;
+    if (obj.x < -margin || obj.y < -margin || obj.x > end - f.w || obj.y > end - f.h)
         return PLACE_OUTSIDE;
 
     for (int i = 0; i < t->count; i++) {
@@ -69,8 +78,8 @@ PlaceResult town_check_footprint(const Town *t, const Footprint *sizes, Object o
         Footprint other = town_footprint(t, sizes, i);
         if (other.w && overlaps(obj, f, t->objects[i], other)) return PLACE_OCCUPIED;
     }
-    for (int y = obj.y; y < obj.y + f.h; y++)
-        for (int x = obj.x; x < obj.x + f.w; x++)
+    for (int y = obj.y < 0 ? 0 : obj.y; y < TOWN_SIZE && y < obj.y + f.h; y++)
+        for (int x = obj.x < 0 ? 0 : obj.x; x < TOWN_SIZE && x < obj.x + f.w; x++)
             if (t->paths[y][x])
                 return PLACE_PATH;
     return PLACE_OK;

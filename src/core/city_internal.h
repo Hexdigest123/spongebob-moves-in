@@ -2,6 +2,9 @@
 #define TOWN_CITY_INTERNAL_H
 
 #include "core/city.h"
+#include "core/housing.h"
+#include "core/branches.h"
+#include "core/counter.h"
 
 enum {
     CITY_CELLS = DAY_EDGE*DAY_EDGE,
@@ -12,6 +15,7 @@ enum {
 typedef struct {
     Cell at;
     uint8_t edits[CITY_CELLS];
+    uint8_t roots[CITY_CELLS]; // Generated kind + 1; independent of the mutable clear bits.
     CityId occupant[CITY_CELLS]; // Rebuilt from placements, never serialized.
 } CityParcel;
 
@@ -19,6 +23,10 @@ struct City {
     FirstDay *story;
     bool attached; // A running Story borrows Game.day. Standalone cities own this allocation.
     bool expanded_save; // A live extended slot must never be downgraded.
+    bool signed_save; // BBC3 once the saved layout crosses the original boundary.
+    uint32_t slot_hash; // Checksum of the last successfully read or written slot.
+    bool has_slot_hash;
+    bool slot_conflict; // Last replacement refused because the slot changed.
     uint64_t seed;
     uint32_t generation;
     CityId next_id;
@@ -29,11 +37,30 @@ struct City {
     size_t used, reserved;
     Cell *paving; // Coordinates toggled by live road strokes, never serialized.
     size_t painted, paving_capacity;
+    CityHome *homes; // In permanent ID order. Independent of the compact Story slots.
+    size_t home_count, home_capacity;
+    CityBranch *branches;
+    size_t branch_count, branch_capacity;
+    CounterPortion counters[COUNTER_SHOPS][COUNTER_SIZE];
+    int counter_retry; // Live retry delay for unmatched portions.
 };
 
 // Replay already paid purchases without debiting the wallet a second time.
 bool city_extend(City *city, Cell parcel);
 bool city_connected(const City *city);
+// Live traversal cost: blocked 0, paved 1, sand 3.
+int city_step_cost(const City *city, Cell cell);
+bool city_cursor_valid(const City *city);
+PlaceResult city_dynamic_site(const City *city, const Town *town, Cell at, Footprint size,
+                              CityId id, bool indexed);
+void city_occupy(City *city, Object o, Footprint size, CityId id);
+void city_house_occupy(City *city, Cell at, CityId id);
+bool city_house_restore(City *city, const Town *town, CityHome home);
+bool city_houses_valid(const City *city, const Town *town);
+void counter_release(City *city, CityId fish);
+bool counter_serve(City *city, CounterPortion *portion, Payout *paid);
+bool counter_step(City *city);
+void counter_replan(City *city);
 // Import records in increasing ID order, preserving gaps after removals.
 bool city_restore(City *city, CityRecord record);
 

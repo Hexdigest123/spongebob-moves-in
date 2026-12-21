@@ -52,6 +52,7 @@ static void commit(Game *game, const Town *next)
 
 static bool pave(Game *g, Town *town, Cell cell, bool enabled)
 {
+    if (g->mode == STORY && city_at(g->city,cell)) return false;
     if (g->mode == STORY && g->city && !town_inside(cell))
         return city_paint_road(g->city,cell,enabled);
     return g->mode == STORY ? day_road(&g->day,town,cell,enabled) :
@@ -119,6 +120,7 @@ void editor_paint(Game *game, bool erase)
             bool expanded = !game->town.expanded_index_plus1 && next.expanded_index_plus1;
             game->town = next;
             if (expanded) story_layout_changed(game,BOATING_SCHOOL);
+            else city_sync_roads(game->city,&game->town);
             game->dirty = true;
         } else commit(game, &next);
         if (!game->painting) game->cue = CUE_PATH;
@@ -212,9 +214,23 @@ static void open_panel(Game *game, Panel panel)
 static void back(Game *game)
 {
     game->cue = CUE_CLOSE;
+    if (game->panel == RESTAURANT_PANEL || game->panel == PRODUCTION_PANEL ||
+        (game->panel == FULL_PANEL && game->full_return == NO_PANEL))
+        game->branch_selected = 0;
     if (game->panel == BRUSH_PANEL) {
         game->panel = NO_PANEL;
         brush_begin(game);
+    } else if (game->panel == CITY_PANEL) {
+        if (game->overview.dish >= 0) {
+            game->overview.dish = -1;
+            game->overview.page = game->overview.dish_page;
+        } else game->panel = game->overview.parent;
+        game->message_time = 0;
+    } else if (game->panel == HOUSE_PANEL || game->panel == HOUSES_PANEL) {
+        game->panel = game->panel == HOUSE_PANEL && game->house_from_list ? HOUSES_PANEL :
+                      game->panel == HOUSE_PANEL ? NO_PANEL : game->house_return;
+        game->house_selected = 0;
+        game->message_time = 0;
     } else if (game->panel == LAND_PANEL && game->city && game->land_selected) {
         game->land_selected = false;
         game->message_time = 0;
@@ -261,7 +277,13 @@ static void back(Game *game)
     } else if (game->panel == FULL_PANEL) {
         game->panel = game->full_return;
         game->message_time = 0;
-    } else if (game->panel == UPGRADE_PANEL) {
+    } else if (game->panel == COUNTER_EDIT_PANEL || game->panel == COUNTER_PANEL) {
+        if (!selected_counter(game)) {
+            game->branch_selected = 0;
+            game->panel = NO_PANEL;
+        } else game->panel = game->panel == COUNTER_EDIT_PANEL ? COUNTER_PANEL : PRODUCTION_PANEL;
+        game->message_time = 0;
+    } else if (game->panel == UPGRADE_PANEL || game->panel == PLANT_PANEL) {
         game->panel = PRODUCTION_PANEL;
         game->message_time = 0;
     } else if (game->panel == RECIPES_PANEL && game->passport_book) {
@@ -277,7 +299,20 @@ static void back(Game *game)
     } else if (game->tool == PLACE) {
         int original = game->moving;
         bool restore = game->restore_lot != 0;
+        bool branch = game->branch_preview;
         enter_tool(game, BROWSE);
+        if (branch) {
+            CityId moving = game->branch_moving;
+            game->branch_preview = false;
+            game->branch_moving = 0;
+            if (moving) restaurant_select(game,moving);
+            else game->panel = CITY_PANEL;
+        }
+        if (game->mode == STORY && civilian_house_kind(game->preview.kind)) {
+            game->panel = game->house_moving ? HOUSE_PANEL : HOUSES_PANEL;
+            game->house_moving = 0;
+            game->message_time = 0;
+        }
         if (restore) {
             game->panel = BUILD_PANEL;
             game->message_time = 0;
@@ -428,6 +463,13 @@ static void save_error_action(Game *g, Action action)
 
 void editor_action(Game *game, Action action)
 {
+    if ((game->following || game->house_follow) && action.type != ACT_BLOCK && action.type != ACT_NONE &&
+        action.type != ACT_SPEED && action.type != ACT_MUTE && action.type != ACT_FULLSCREEN &&
+        action.type != ACT_GRID && action.type != ACT_ZOOM) {
+        game->following = 0;
+        game->house_follow = 0;
+        if (action.type == ACT_CLOSE && game->panel == NO_PANEL && game->tool == BROWSE) return;
+    }
     if (action.type == ACT_FULLSCREEN) {
         game->toggle_fullscreen = true;
         game->cue = CUE_TAP;
@@ -599,7 +641,6 @@ void editor_action(Game *game, Action action)
             if (game->panel == NO_PANEL && game->tool == BROWSE && game->drag_food < 0 &&
                 game->gary.visible) {
                 story_deselect(game);
-                if (game->gary.searching) editor_message(game,"You found Gary!");
                 gary_greet(game);
             }
             return;
@@ -636,6 +677,7 @@ void editor_action(Game *game, Action action)
             Town town = game->town;
             int last = game->history_count-1;
             if (day_roads_restore(&next,&town,game->road_history[last]) &&
+                (!game->city || city_validate_layout(game->city,&town)) &&
                 (!game->city || city_undo_roads(game->city,game->road_marks[last]))) {
                 game->town = town;
                 game->day = next;

@@ -2,6 +2,7 @@
 
 #include <limits.h>
 #include <stddef.h>
+#include <stdint.h>
 
 /* Recipes.csv Product ID matches Resources.csv DID. Ingredient 3 is money. */
 const Recipe recipes[FOOD_COUNT] = {
@@ -78,7 +79,7 @@ bool wish_food(int food)
 
 int stock_limit(int food, int slots)
 {
-    if (food < 0 || food >= FOOD_COUNT || slots < 0 || slots > JOB_COUNT) return 0;
+    if (food < 0 || food >= FOOD_COUNT || slots < 0) return 0;
     const Recipe *r = &recipes[food];
     static const int starter[STATION_COUNT] = {
         [FARM]=START_PLOTS, [GRILL]=2, [OVEN]=3, [HOME_KITCHEN]=1, [FRUIT]=2, [JUICER]=2,
@@ -87,16 +88,20 @@ int stock_limit(int food, int slots)
     };
     bool raw = r->station == FARM || r->station == FRUIT || r->station == POTS;
     bool finished = (wish_food(food) && food != TOAST) || gift_item(food);
-    int limit = raw ? 40 : finished ? 10 : 20;
-    int extra = slots-starter[r->station];
+    // The total across locations can exceed the original kitchen's job array.
+    int64_t limit = raw ? 40 : finished ? 10 : 20;
+    int64_t extra = slots-starter[r->station];
     if (extra > 0) limit += extra*(raw ? 10 : 5);
 
     // Fit a full run of every slot (including eight-unit Crouton batches)
     // and the largest ingredient requirement, rounded up to whole batches.
-    if (slots*r->yield > limit) limit = slots*r->yield;
+    int64_t run = (int64_t)slots*r->yield;
+    if (run > limit) limit = run;
     for (int i = 0; i < FOOD_COUNT; ++i)
         if (recipes[i].needs[food] > limit) limit = recipes[i].needs[food];
-    return (limit + r->yield - 1) / r->yield * r->yield;
+    int64_t batches = (limit + r->yield - 1) / r->yield;
+    if (batches > INT_MAX / r->yield) batches = INT_MAX / r->yield;
+    return (int)batches * r->yield;
 }
 
 bool batch_fits(const Kitchen *k, int food, int slots)
@@ -127,6 +132,7 @@ static const struct { Station station; int count; } runs[] = {
     {SHAKE_BAR, SHAKE_COUNT},
     {FREEZER, FREEZER_COUNT},
     {POTS, POT_COUNT}, {FLORIST, GIFT_SLOTS}, {PERFUMERY, GIFT_SLOTS},
+    {FARM, CITY_PLOTS},
 };
 
 int job_slot(Station station, int ordinal)
@@ -173,26 +179,38 @@ bool kitchen_valid(const Kitchen *k)
     return true;
 }
 
-bool kitchen_can_start(const Kitchen *k, int slot, int food)
+bool kitchen_can_start_at(const Kitchen *k, Station station, const Job *job, int food)
 {
-    if (food < 0 || food >= FOOD_COUNT || orchard_only(food) || !kitchen_valid(k)) return false;
+    if (!job || job->food != -1 || job->ticks || (unsigned)food >= FOOD_COUNT ||
+        orchard_only(food) || !kitchen_valid(k)) return false;
     const Recipe *r = &recipes[food];
-    if (job_station(slot) != r->station || k->jobs[slot].food != -1 ||
-        k->coins < r->price) return false;
+    if (station != r->station || k->coins < r->price) return false;
     for (int i = 0; i < FOOD_COUNT; i++) {
         if (k->stock[i] < r->needs[i]) return false;
     }
     return true;
 }
 
-bool kitchen_start(Kitchen *k, int slot, int food)
+bool kitchen_start_at(Kitchen *k, Station station, Job *job, int food)
 {
-    if (!kitchen_can_start(k, slot, food)) return false;
+    if (!kitchen_can_start_at(k,station,job,food)) return false;
     const Recipe *r = &recipes[food];
     k->coins -= r->price;
     for (int i = 0; i < FOOD_COUNT; i++) k->stock[i] -= r->needs[i];
-    k->jobs[slot] = (Job){food, r->seconds * SIM_HZ};
+    *job = (Job){food, r->seconds * SIM_HZ};
     return true;
+}
+
+bool kitchen_can_start(const Kitchen *k, int slot, int food)
+{
+    return k && (unsigned)slot < JOB_COUNT &&
+           kitchen_can_start_at(k,job_station(slot),&k->jobs[slot],food);
+}
+
+bool kitchen_start(Kitchen *k, int slot, int food)
+{
+    return k && (unsigned)slot < JOB_COUNT &&
+           kitchen_start_at(k,job_station(slot),&k->jobs[slot],food);
 }
 
 bool kitchen_collect(Kitchen *k, int slot)

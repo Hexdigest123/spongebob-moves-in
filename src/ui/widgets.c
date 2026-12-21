@@ -96,6 +96,16 @@ void ui_facing_image(const Ui *ui, int kind, int facing, Rectangle dest, Color t
     fitted_image(ui,tex,dest,tint,true,(facing & 1) && !reverse);
 }
 
+void ui_second_grill(const Ui *ui, int facing, bool opening, Rectangle dest)
+{
+    if (!ui->draw) return;
+    ui_facing_image(ui,KRUSTY_KRAB,facing,dest,WHITE);
+    float scale = fminf(dest.width/682,dest.height/546);
+    Rectangle box = {dest.x+(dest.width-682*scale)*.5f,dest.y+(dest.height-546*scale)*.5f,
+                     682*scale,546*scale};
+    draw_marquee(ui->art,box,facing,opening,WHITE);
+}
+
 void ui_placed_image(const Ui *ui, int index, Rectangle dest, Color tint)
 {
     const Town *town = &ui->game->town;

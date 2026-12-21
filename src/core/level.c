@@ -166,6 +166,15 @@ StampState passport_state(const FirstDay *d, int level)
     return reached(d,goal,false) ? STAMP_READY : STAMP_OPEN;
 }
 
+HousingStatus day_housing_status(const FirstDay *day)
+{
+    StampState state = passport_state(day,PASSPORT_LAST);
+    if (state == STAMP_LOCKED) return HOUSING_NEEDS_XP;
+    if (state == STAMP_READY) return HOUSING_NEEDS_STAMP;
+    if (state == STAMP_TAKEN && day_population(day) >= FULL_TOWN) return HOUSING_READY;
+    return HOUSING_NEEDS_RESIDENTS;
+}
+
 bool passport_valid(const FirstDay *d)
 {
     if (d->stamps >> STAMP_COUNT) return false;

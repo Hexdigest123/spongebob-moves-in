@@ -475,7 +475,8 @@ void rig_mood(const Game *g, int who, const RigData *r, RigMatrix *pose)
                 for (int k = 0; k < 4; ++k)
                     pose[i].m[j][k] += weight*(action[i].m[j][k]-pose[i].m[j][k]);
         if (who == MAN_RAY) return;
-        face = f < DEED_CATCH ? FACE_CURIOUS : FACE_HAPPY;
+        face = f < DEED_CATCH ? FACE_CURIOUS :
+               who == SQUIDWARD ? FACE_NORMAL : FACE_HAPPY;
     } else if (bubble_rider(g,who)) {
         float f = BUBBLE_TICKS-g->encounters.left+g->clock.remainder;
         float air = fmaxf(0,fminf(1,fminf((f-34)/14,(112-f)/10)));
@@ -487,7 +488,8 @@ void rig_mood(const Game *g, int who, const RigData *r, RigMatrix *pose)
         raise_leg(r,pose,false,-.32f*air+.28f*wobble);
         for (int j = 0; j < r->bones; ++j)
             incline(&pose[j],0,0,cosf(tilt),sinf(tilt),1-.11f*accent(f,113,6));
-        face = f < 52 || f > 101 ? FACE_CURIOUS : FACE_HAPPY;
+        face = f < 52 || f > 101 ? FACE_CURIOUS :
+               who == SQUIDWARD ? FACE_ANNOYED : FACE_HAPPY;
     } else if ((who == PATRICK || who == SQUIDWARD) && net_mishap(g)) {
         float f = mishap_frame(g);
         float wind = accent(f,36,16), thump = accent(f,NET_CONTACT,7);
@@ -512,8 +514,9 @@ void rig_mood(const Game *g, int who, const RigData *r, RigMatrix *pose)
             incline(&pose[j],0,0,cosf(tilt),sinf(tilt),stretch);
     } else if (street_reaction(g,who)) {
         street_pose(g,who,r,pose);
-        face = g->encounters.kind != STREET_STUMBLE ? FACE_HAPPY :
-               g->encounters.lead == who ? FACE_ANNOYED : FACE_CURIOUS;
+        if (g->encounters.kind == STREET_STUMBLE)
+            face = g->encounters.lead == who ? FACE_ANNOYED : FACE_CURIOUS;
+        else face = who == SQUIDWARD ? FACE_CURIOUS : FACE_HAPPY;
     }
     bool happy = face == FACE_HAPPY, curious = face == FACE_CURIOUS;
     bool annoyed = face == FACE_ANNOYED;
@@ -613,12 +616,12 @@ void rig_mood(const Game *g, int who, const RigData *r, RigMatrix *pose)
                 else if (happy) m->m[2][3] += .16f;
             }
         } else if (who == SQUIDWARD) {
-            // Preserve the clip's coordinated pupil/lid blink.
+            // A sideways glance under heavy lids. Keep the clip's blink.
             if (!strcmp(name,"BN_EYES_PUPILS")) {
-                m->m[0][3] += curious ? -.035f : annoyed ? -.08f : 0;
-                m->m[1][3] += curious ? .07f : 0;
+                m->m[0][3] += curious ? -.10f : annoyed ? -.08f : 0;
+                m->m[1][3] += curious ? .03f : 0;
             } else if (!blink && !strcmp(name,"BN_EYES_UPLIDS")) {
-                m->m[1][3] += curious ? .16f : annoyed ? -.085f : happy ? .07f : 0;
+                m->m[1][3] += curious ? .045f : annoyed ? -.085f : happy ? .07f : 0;
             }
         } else if (eye) {
             // Krabs, Larry, Sandy and Pearl have closed lids painted under

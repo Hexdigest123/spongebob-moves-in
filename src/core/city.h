@@ -46,13 +46,17 @@ City *city_import(const FirstDay *story, uint64_t seed);
 // and keeps it alive until city_free. The review tool never attaches.
 bool city_attach(City *city, FirstDay *day);
 bool city_slot_load(City **out, const char *path, uint64_t legacy_seed);
-bool city_slot_save(const City *city, const char *path);
+bool city_slot_save(City *city, const char *path);
+bool city_slot_conflict(const City *city);
 bool city_slot_summary(FirstDay *day, const char *path);
 void city_free(City *city);
 const FirstDay *city_story(const City *city);
 uint64_t city_seed(const City *city);
 uint32_t city_generation(const City *city);
 size_t city_purchases(const City *city);
+// Includes the four starting parcels. Origins are in world cells.
+size_t city_parcel_count(const City *city);
+bool city_parcel_origin(const City *city, size_t index, Cell *origin);
 Cell city_parcel(Cell world);
 bool city_owned(const City *city, Cell world);
 Cell city_nearest_parcel(const City *city, Cell world);
@@ -61,6 +65,13 @@ bool city_paved(const City *city, Cell world);
 bool city_cleared(const City *city, Cell world, int part);
 bool city_obstacle(const City *city, Cell world);
 int city_root_kind(const City *city, Cell world); // -1 when no generated root remains.
+
+// day_town reconstructs the fixed Story slots. Check their footprints against
+// the purchased land and edits before publishing a new layout or saving it.
+PlaceResult city_check_story(const City *city, const Town *town, Object object, int moving, int facing);
+bool city_validate_layout(const City *city, const Town *town);
+bool city_sync_story(City *city, const Town *town);
+void city_sync_roads(City *city, const Town *town);
 
 typedef struct {
     Cell parcel;
@@ -93,6 +104,6 @@ bool city_remove(City *city, CityId id);
 // city_load accepts original Story files and the extended format. Only
 // replace *out (initially NULL or an owned City) after full validation.
 bool city_load(City **out, const char *path, uint64_t legacy_seed);
-bool city_save(const City *city, const char *path);
+bool city_save(City *city, const char *path);
 
 #endif

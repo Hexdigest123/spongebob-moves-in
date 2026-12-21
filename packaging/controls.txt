@@ -13,13 +13,91 @@ The first parcel gives back 10 coins and pays 25 XP. Later plots cost up
 to 50,000 coins each. Home returns to your original neighborhood.
 After the Pineapple opens, use R to pave. Drag left to paint and right to
 erase. Ctrl+Z undoes a stroke, even across the original town boundary.
+Story buildings, civilian homes and scenery clearing share two jobs per
+town. Open Build to see how many are busy. A job frees its slot when its
+timer ends, even before you collect the star. Extra paid jobs from an
+older save wait their turn and start automatically.
 Click a plant or rock to clear it. After your first clear, press C to
-drag over several pieces and review the total before paying.
+select up to two pieces, then review the total before paying.
 In Land, select an owned parcel and press R or C to edit it directly.
 L switches back to the land map from either tool.
+Build and move across owned parcels. Clear plants and rocks on new sand first.
+In Build > Move, click the picture to move a building or Find to visit it.
+Click the XP star, then a resident to follow them. Pan, press Esc or click Stop
+to take control of the camera again. Home returns to the original town.
+After building beyond the original map, keep a backup before switching builds.
+Older versions cannot open the new save format.
 Click the XP star > Town Passport to preview 25 goals across levels 11-35.
 Pick a card for directions. Use Stamp it! to collect jelly once per goal.
 Drink stamps check your Pantry and leave the drink there for a wish.
+From level 11, Build > Houses shows the Full house goal. Claim it with
+17 Story residents at level 35 to start a civilian street. Choose Later
+to come back whenever you like. Pin the 2x2 house, leave a clear doorstep
+and press Enter to spend 500 coins. Press Esc to cancel for free.
+Each home takes one minute to build at 1x and welcomes one neighbor.
+Click the fish or house to follow, find home, move or collect rent.
+Click the coin above a home to collect its waiting payment of 25 coins.
+Build > Houses lists every address and counts civilian meals. Choose Follow
+to find a neighbor and reveal their order. Drag the dish onto the fish or
+wish cloud. The five-minute timer pauses indoors and while away. A new
+wish replaces an expired one for free. Some food is reserved for Story.
+Each address keeps its look when moved. Sandbox > Build > Homes cycles
+through five house styles without tenants. Back up your towns before
+switching versions: earlier builds cannot load civilian wishes or new styles.
+New towns welcome 53 civilian designs before a design repeats. Existing
+neighbors keep their faces and names. Buying a home with a new look upgrades
+the save to BBC6, which Wave 25 and earlier builds cannot open.
+After Full house, open City from Town progress or Build. Expansion shows
+the next two goals. Each chain keeps its own allowance. Live wishes compares
+orders with the pantry, pickups and cooking. Pick a dish, then Follow or
+Find home. Use the wheel or on-screen arrows for more results. Locations shows each
+shop's orders. Locate only moves the camera; click the shop to cook.
+At 5 occupied civilian homes and 20 civilian meals, open City > Expansion
+to place Krusty Krab 2. Confirm a 3x5 site for 5,000 coins. It takes two
+minutes at 1x. Click the site to send Patrick or finish with jelly.
+Open the kitchen to take down the Grand Opening banner. Both restaurants
+share recipes, stock and permanent upgrades. Jobs and boosts are local.
+Krusty Krab 2 has two grill slots. Shift-click affects just that location.
+Moving a restaurant keeps its orders. Older builds cannot load a town
+after it buys Krusty Krab 2 (BBC7).
+At 10 occupied homes and 50 civilian meals, City > Expansion offers
+KelpShake 2. Open the Chum Bucket, harvest kelp and open the original
+KelpShake in Build > Services first. You can skip Krusty Krab 2.
+Confirm a 3x3 site for 2,500 coins. After five minutes at 1x, two more
+blenders are ready. Each green light beside a shop number means one busy
+blender. Each shake takes two kelp and three minutes at base speed.
+Both shops share upgrades, pantry space and Dave's Best Frenemies story.
+Buying KelpShake 2 upgrades this town to BBC8. Back up before switching builds.
+Other chains show their future goals.
+Garden plots: earn 3 extra spaces at 5 homes and 20 meals, then 3 more
+at 10 homes and 50 meals. Choose a garden plot in Build. Available Story
+plots come first at their usual prices. Each City plot costs 400 coins.
+Your first City plot upgrades this town to BBC9. No second shop is required.
+Back up before switching builds. Wave 34 and earlier cannot load BBC9.
+With a City plot placed, Shift-click a crop at the Seed Shop or any plot.
+Use -/+ to choose how many to plant and check the total before paying.
+Shift-click a ripe crop to harvest every ready plot with room in the pantry.
+With all 18 plots, try 14 for kelp and four for other crops. Keep a little
+kelp in reserve between harvests if all four blenders are running.
+Once Dave turns green in Best Frenemies, civilians can ask for spare
+Kelp Shakes. Named residents keep their portions. Serve the same fish
+twice within 20 active minutes for 90 active seconds of green fur.
+Check the timer under Build > Houses. It pauses while away and always
+runs at 1x. Extra drinks during the effect do not extend it.
+Civilian shake wishes and tastings use BBCA. Back up before switching builds.
+After opening Krusty Krab 2 or KelpShake 2, click a Krusty Krab, the
+Bakery, Juice Bar or Ice Cream Shop and choose Counter. KelpShake counters
+also require Dave's first transformation. Each location starts empty
+and has room for four finished items from its own menu. Choose Stock,
+adjust the quantity with -/+ and confirm. Story wishes keep their portions.
+Held meals still use pantry space. Withdraw returns them to free stock.
+City > Live wishes > Assigned shows which civilian is walking to each
+restaurant. Pick a dish and Follow to see the trip. The oldest matching
+wish gets priority. The customer eats at the restaurant during live play.
+You can still deliver a free serving by hand. The held meal then stays
+on the counter for another customer. Withdraw everything for manual play.
+Towns with both grills open and only grill counters stocked use BBCB.
+Other stocked towns use BBCC. Back up before switching to an earlier build.
 Drag meals from the Wishes tray onto a resident or their wish cloud.
 Use Shift-click to fill free slots or collect every ready job at a station.
 Once Patrick and Squidward move in, Q > Requests pairs two stocked wishes.

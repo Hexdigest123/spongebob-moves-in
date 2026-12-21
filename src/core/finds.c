@@ -1,4 +1,4 @@
-#include "core/day.h"
+#include "core/city.h"
 #include "core/level.h"
 #include "core/scenery.h"
 
@@ -81,11 +81,11 @@ static int location_rank(const FirstDay *day, const Town *town, Cell c, int kind
     for (int i = 0; i < town->count; ++i) {
         Object o = town->objects[i];
         Footprint f = town_footprint(town,footprints,i);
-        int dx = 2*(c.x-o.x)-f.w+1, dy = 2*(c.y-o.y)-f.h+1;
-        int depth = (dx+dy)*8;
+        int64_t dx = 2*((int64_t)c.x-o.x)-f.w+1, dy = 2*((int64_t)c.y-o.y)-f.h+1;
+        int64_t depth = (dx+dy)*8;
         // The school sits off-center inside its driving course.
         float half = o.kind == BOATING_SCHOOL ? 32*f.w : catalog[o.kind].width/2;
-        float gap = abs(dx-dy)*16-half;
+        float gap = llabs(dx-dy)*16-half;
         if (gap < 22 && depth > -220 && depth < 80) return TIGHT;
         if (kind != FIND_CHEST || !catalog_rotatable(o.kind) || f.w+f.h < 3 ||
             depth < 0 || depth > 48 || gap > 72) continue;
@@ -95,21 +95,28 @@ static int location_rank(const FirstDay *day, const Town *town, Cell c, int kind
     return rank;
 }
 
-static bool free_sand(const FirstDay *day, const Town *town, Cell c)
+static bool free_sand(const City *city, const FirstDay *day, const Town *town, Cell c)
 {
+    // Finds use original grid tiles, including the inside half of a house
+    // that straddles the boundary. Civilian addresses aren't in Town.
     return !town->paths[c.y][c.x] && sand(day,c) && day_find_at(day,c) < 0 &&
-           town_at(town,footprints,c) < 0;
+           town_at(town,footprints,c) < 0 && !city_at(city,c);
 }
 
 bool finds_room(const FirstDay *day, const Town *town)
 {
+    return city_finds_room(NULL,day,town);
+}
+
+bool city_finds_room(const City *city, const FirstDay *day, const Town *town)
+{
     for (int y = 0; y < TOWN_SIZE; ++y)
         for (int x = 0; x < TOWN_SIZE; ++x)
-            if (free_sand(day,town,(Cell){x,y})) return true;
+            if (free_sand(city,day,town,(Cell){x,y})) return true;
     return false;
 }
 
-static void arrive(FirstDay *day, const Town *town, int kind)
+static void arrive(const City *city, FirstDay *day, const Town *town, int kind)
 {
     TownFinds *f = &day->finds;
     GroundFind *item = &f->item[kind];
@@ -117,7 +124,7 @@ static void arrive(FirstDay *day, const Town *town, int kind)
     for (int y = 0; y < TOWN_SIZE; ++y) {
         for (int x = 0; x < TOWN_SIZE; ++x) {
             Cell c = {x,y};
-            if (!free_sand(day,town,c)) continue;
+            if (!free_sand(city,day,town,c)) continue;
             int rank = location_rank(day,town,c,kind);
             if (rank < best) continue;
             if (rank > best) {
@@ -144,7 +151,7 @@ static void arrive(FirstDay *day, const Town *town, int kind)
     }
 }
 
-unsigned day_finds_step(FirstDay *day, const Town *town, int active_ticks)
+unsigned city_finds_step(const City *city, FirstDay *day, const Town *town, int active_ticks)
 {
     if (!day || !town || active_ticks <= 0 || !day->wishes[DAVE].served) return 0;
     TownFinds *f = &day->finds;
@@ -165,11 +172,16 @@ unsigned day_finds_step(FirstDay *day, const Town *town, int active_ticks)
         if (active_ticks < item->ticks) item->ticks -= active_ticks;
         else {
             item->ticks = 0;
-            arrive(day,town,i);
+            arrive(city,day,town,i);
             if (item->tile) arrived |= 1u<<i;
         }
     }
     return arrived;
+}
+
+unsigned day_finds_step(FirstDay *day, const Town *town, int active_ticks)
+{
+    return city_finds_step(NULL,day,town,active_ticks);
 }
 
 bool day_find_claim(FirstDay *day, int kind, GroundFind *paid)

@@ -190,11 +190,20 @@ static bool nets_nearby(const Game *g, bool *at_home)
     return by_house;
 }
 
+static bool paved(const Game *g, Cell c)
+{
+    bool open = street_layout(g) ?
+        city_paved(g->city,c) && !city_at(g->city,c) && !city_obstacle(g->city,c) :
+        town_inside(c) && g->town.paths[c.y][c.x] && day_owned(&g->day,c) &&
+        town_at(&g->town,footprints,c) < 0;
+    return open && day_clearing(&g->day,c,0) < 0 && day_clearing(&g->day,c,1) < 0;
+}
+
 static bool on_street(const Game *g)
 {
     Vector2 p = g->walkers[PATRICK].position;
     Cell c = {(int)roundf(p.x),(int)roundf(p.y)};
-    return town_inside(c) && g->town.paths[c.y][c.x];
+    return paved(g,c);
 }
 
 // Local rolls never consume the walking, fishing or payout streams.
@@ -251,13 +260,7 @@ static bool ambient_open(const Game *g)
 {
     const Encounters *e = &g->encounters;
     return browsing_street(g) && !g->activity_open && !e->left && !e->retreat &&
-           !e->rivals.phase && !g->coin.left && !g->gary.searching && day_built(&g->day,PINEAPPLE_LOT);
-}
-
-static bool paved(const Game *g, Cell c)
-{
-    return day_owned(&g->day,c) && g->town.paths[c.y][c.x] && town_at(&g->town,footprints,c) < 0 &&
-           day_clearing(&g->day,c,0) < 0 && day_clearing(&g->day,c,1) < 0;
+           !e->rivals.phase && !g->coin.left && day_built(&g->day,PINEAPPLE_LOT);
 }
 
 // Keep the planner's existing stride intact. Both endpoints must still be
@@ -277,11 +280,11 @@ static bool deed_walker(const Game *g, int who)
         if (w->remaining < 1 || w->remaining > TOWN_SIZE*TOWN_SIZE ||
             w->elapsed < 0 || w->elapsed >= w->duration) return false;
         b = w->route[w->remaining-1];
-        if (!paved(g,b) || abs(a.x-b.x)+abs(a.y-b.y) != 1) return false;
+        if (!paved(g,b) || llabs((int64_t)a.x-b.x)+llabs((int64_t)a.y-b.y) != 1) return false;
     }
     float u = w->elapsed ? (float)w->elapsed/w->duration : 0;
-    return fabsf(w->position.x-a.x-u*(b.x-a.x)) < .001f &&
-           fabsf(w->position.y-a.y-u*(b.y-a.y)) < .001f;
+    return fabsf(w->position.x-(a.x+u*(b.x-a.x))) < .001f &&
+           fabsf(w->position.y-(a.y+u*(b.y-a.y))) < .001f;
 }
 
 // Yield to a commuter who needs the next hop, including one who was sent
@@ -411,7 +414,6 @@ static bool start_moment(Game *g, EncounterKind kind)
         }
         return rivalry_start(g);
     }
-    case GARY_SEARCH: return gary_search_start(g);
     default: return false;
     }
     e->kind = kind;
@@ -494,12 +496,11 @@ void encounter_greet(Game *g, int who)
 }
 
 // Hold each beat until the next one so a frame spanning several ticks
-// still reaches the mixer. The three travelling events own separate clocks.
+// still reaches the mixer. The coin dash and restaurant chase use separate clocks.
 static AudioCue street_beat(const Game *g)
 {
     const Encounters *e = &g->encounters;
     if (g->coin.left) return CUE_MONEY;
-    if (g->gary.searching) return CUE_MEOW;
     if (e->rivals.phase == RIVAL_RUN) return CUE_CHASE;
     switch (e->kind) {
     case STREET_STUMBLE:
@@ -542,7 +543,6 @@ static bool beat_visible(const Game *g, AudioCue cue)
                street_view(g,g->walkers[who].position);
     }
     case CUE_SNORE: return street_view(g,g->walkers[PATRICK].position);
-    case CUE_MEOW: return street_view(g,g->gary.position);
     case CUE_MONEY: {
         Rectangle view = view_bounds();
         Vector2 coin = cell_screen(g->camera,g->coin.target.x,g->coin.target.y);

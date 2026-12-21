@@ -1,4 +1,5 @@
 #include "ui/widgets.h"
+#include "core/level.h"
 
 #include <math.h>
 #include <stddef.h>
@@ -27,9 +28,15 @@ static bool decor_page(int page)
 static void planner(Ui *ui)
 {
     bool decor = ui->game->panel == BUILD_PANEL && decor_page(ui->game->build_page);
+    bool city = ui->game->panel == BUILD_PANEL && ui->game->city &&
+                day_housing_status(&ui->game->day) == HOUSING_READY;
     ui_panel(ui, (Rectangle){90,66,1100,decor ? 628 : 602});
-    ui_plank(ui, (Rectangle){433,30,414,76});
-    ui_text(ui, ui->art->title, "Town planning", (Vector2){640,65}, 42, UI_CREAM);
+    ui_plank(ui, city ? (Rectangle){476,30,371,76} : (Rectangle){433,30,414,76});
+    int busy = TOWN_WORK_LIMIT-city_work_slots(ui->game->city,&ui->game->day);
+    float center = city ? 662 : 640;
+    ui_text(ui, ui->art->title, "Town planning", (Vector2){center,53}, 33, UI_CREAM);
+    ui_text(ui, ui->art->title, TextFormat("Build & clear: %d / %d busy",busy,TOWN_WORK_LIMIT),
+            (Vector2){center,84}, 20, busy == TOWN_WORK_LIMIT ? UI_HONEY : UI_CREAM);
     ui_icon_button(ui,UI_CANCEL,GLYPH_NONE,(Vector2){1175,85},82,NULL,(Action){ACT_CLOSE,0},true);
     static const struct { const char *label; Panel panel; int page; ActionType open; } tabs[] = {
         {"Build", BUILD_PANEL, 0, ACT_BUILD}, {"Move", LIST_PANEL, 0, ACT_LIST},
@@ -54,16 +61,24 @@ static void planner(Ui *ui)
         ui_bar_button(ui,UI_BLUE,(Rectangle){974,47,150,57},"Asphalt (R)",(Action){ACT_ROADS,0},
                       day_built(&ui->game->day,PINEAPPLE_LOT));
     }
-    inset(ui,(Rectangle){153,55,198,52},UI_BARK,UI_HONEY);
-    ui_image(ui,ui->art->ui[UI_COINS],(Rectangle){141,47,64,64},WHITE,true);
+    bool housing = build && town_level(ui->game->day.kitchen.xp).number >= PASSPORT_FIRST;
+    float wallet = housing ? 103 : 153;
+    inset(ui,(Rectangle){wallet,55,housing ? 166 : 198,52},UI_BARK,UI_HONEY);
+    ui_image(ui,ui->art->ui[UI_COINS],(Rectangle){wallet-12,47,64,64},WHITE,true);
     if (ui->draw) {
         const char *coins = TextFormat("%d", ui->game->day.kitchen.coins);
-        ui_text(ui,ui->art->title,coins,(Vector2){268,80},ui_fit(ui->art->title,coins,33,134),UI_CREAM);
+        ui_text(ui,ui->art->title,coins,(Vector2){wallet+(housing ? 104 : 115),80},
+                ui_fit(ui->art->title,coins,33,housing ? 105 : 134),UI_CREAM);
     }
+    if (housing)
+        ui_bar_button(ui,UI_BLUE,(Rectangle){271,47,city ? 112 : 155,57},"Houses",(Action){ACT_HOUSES,0},true);
+    if (city)
+        ui_bar_button(ui,UI_GREEN,(Rectangle){384,47,90,57},"City",(Action){ACT_CITY,0},true);
 }
 
-static const char *card_hint(const FirstDay *d, int lot, bool unlocked)
+static const char *card_hint(const Game *g, int lot, bool unlocked)
 {
+    const FirstDay *d = &g->day;
     if (lot >= LIGHT_OFFER) {
         if (!day_built(d,PINEAPPLE_LOT)) return "Finish the Pineapple";
         return TextFormat("Lights up at night   %d/%d",day_lights(d),LIGHT_LIMIT);
@@ -73,7 +88,11 @@ static const char *card_hint(const FirstDay *d, int lot, bool unlocked)
         if (unlocked) return TextFormat("Raises each crop limit to %d",
                                         stock_limit(TOMATO,day_slots(d,FARM)+1));
         if (next) return TextFormat("New wishes: %d / %d",d->growth_orders,next);
-        if (day_plot_limit(d) == PLOT_COUNT) return "All garden plots placed";
+        if (day_slots(d,FARM) == PLOT_COUNT+CITY_PLOTS) return "All garden plots placed";
+        if (day_plot_limit(d) == PLOT_COUNT) {
+            CityProgress goal = city_milestone(city_progress(g->city),0).goal;
+            return TextFormat("City: %d homes + %d meals",(int)goal.homes,(int)goal.meals);
+        }
         if (day_built(d,PATRICK_LOT)) return "Welcome Squidward";
         if (day_built(d,SQUIDWARD_LOT)) return "Welcome Patrick";
         return "Welcome Patrick or Squidward";
@@ -168,11 +187,13 @@ static void building_card(Ui *ui, int lot, Rectangle box)
     bool placed = index >= 0, stored = day_stored(d,lot);
     int left = placed ? d->construction[lot] : 0;
     int plots = day_slots(d,FARM);
-    bool full = light ? day_lights(d) >= LIGHT_LIMIT : plot && plots == PLOT_COUNT;
+    bool full = light ? day_lights(d) >= LIGHT_LIMIT : plot && plots == PLOT_COUNT+CITY_PLOTS;
     bool unlocked = light ? !full && day_built(d,PINEAPPLE_LOT) :
-                    plot ? plots < day_plot_limit(d) : day_unlocked(d,lot);
-    int price = light ? light_prices[lot-LIGHT_OFFER] : plot ? day_plot_price(d) : lot_prices[lot];
-    bool can_place = placed || stored || (unlocked && d->kitchen.coins >= price);
+                    plot ? plots < city_plot_limit(ui->game->city,d) : day_unlocked(d,lot);
+    int price = light ? light_prices[lot-LIGHT_OFFER] : plot ? city_plot_price(ui->game->city,d) : lot_prices[lot];
+    bool busy = !placed && !stored && !plot && !light && unlocked && build_ticks(lot) &&
+                !city_work_slots(ui->game->city,d);
+    bool can_place = placed || stored || (!busy && unlocked && d->kitchen.coins >= price);
     Action click = placed ? (Action){ACT_MOVE,index} :
                    (Action){stored ? ACT_RESTORE_DECOR : ACT_LOT,lot};
     float x = box.x+box.width/2, y = box.y;
@@ -195,8 +216,9 @@ static void building_card(Ui *ui, int lot, Rectangle box)
         ui_text(ui,f,name,(Vector2){text_x,y+(compact ? 21 : 29)},ui_fit(f,name,30,width),UI_CREAM);
         int duration = plot || light ? 0 : build_ticks(lot);
         const char *cost = placed ? "In town" : stored ? "In storage" : plot && full ? "Complete" :
-                           price ? TextFormat("%d coins",price) : "Free";
-        if (left) cost = TextFormat("Building   %s",ui_countdown(left));
+                           price ? TextFormat("%d coins",price) : plot ? "Locked" : "Free";
+        if (left) cost = city_work_queued(NULL,d,&d->construction[lot]) ? "Waiting for a worker" :
+                         TextFormat("Building   %s",ui_countdown(left));
         else if (!placed && duration) cost = TextFormat("%s   %s",cost,ui_countdown(duration));
         caption(ui,cost,text_x,y+(compact ? 49 : 62),width,26,UI_SEA);
         Footprint size = placed ? town_footprint(&ui->game->town,footprints,index) :
@@ -205,13 +227,14 @@ static void building_card(Ui *ui, int lot, Rectangle box)
         Vector2 chip = compact ? (Vector2){box.x+13+icon/2,y+116} : (Vector2){text_x,y+93};
         ui_key_chip(ui,TextFormat("%dx%d",size.w,size.h),chip,25);
         const char *hint = left ? "Click site to finish with jelly" : stored ? "Already yours" :
-                           placed ? "Move for free" : card_hint(d,lot,unlocked);
+                           placed ? "Move for free" : card_hint(ui->game,lot,unlocked);
         caption(ui,hint,compact ? text_x : x,
                 y+(compact ? 76 : 128),compact ? width : box.width-22,23,UI_BARK);
     }
     const char *label = placed ? "Move" : stored ? "Place for free" :
                         full ? (light ? "Max lights" : "Max plots") : !unlocked ? "Locked" :
-                        can_place ? "Choose spot" : TextFormat("Need %d more coins",price-d->kitchen.coins);
+                        busy ? "2 / 2 jobs busy" : can_place ? "Choose spot" :
+                        TextFormat("Need %d more coins",price-d->kitchen.coins);
     Rectangle button = compact ? (Rectangle){box.x+icon+22,y+92,box.width-icon-32,42} :
                                  (Rectangle){box.x+12,y+146,box.width-24,52};
     if (placed && lot >= POSTER_LOT && lot <= JUKEBOX_LOT) {
@@ -411,6 +434,8 @@ static void move_list(Ui *ui)
     enum { PAGE_SIZE = 9 };
     int last = (town->count-1)/PAGE_SIZE, page = ui->game->move_page;
     if (page < 0 || page > last) page = 0;
+    if (ui->game->city)
+        caption(ui,"Click a picture to move it, or Find to visit.",827,148,617,26,UI_SEA);
     int plot = 0, start = PAGE_SIZE*page;
     for (int i = 0; i < town->count && i < start+PAGE_SIZE; i++) {
         Object o = town->objects[i];
@@ -420,13 +445,20 @@ static void move_list(Ui *ui)
         Rectangle box = {x-160,y-52,320,104};
         bool hot = ui_hover(ui,box);
         if (hot) ui->act = (Action){ACT_MOVE,i};
+        CityId address = city_at(ui->game->city,(Cell){o.x,o.y});
+        Rectangle locate = {x-47,y+1,192,42};
+        bool find = address && ui_hover(ui,locate);
+        if (find) ui->act = (Action){ACT_FIND_ADDRESS,(int)address};
         if (!ui->draw) continue;
         inset(ui,box,hot ? UI_CREAM : UI_PARCH, hot ? UI_AQUA : UI_TEAK);
         ui_placed_image(ui,i,(Rectangle){x-146,y-43,90,84},WHITE);
         const char *title = o.kind == GARDEN ? TextFormat("Garden plot %d",plot) :
                             o.kind == MOAI ? "Squidward's House" : catalog[o.kind].name;
         caption(ui,title,x+49,y-17,194,29,UI_SEA);
-        caption(ui,TextFormat("Tile %d, %d",o.x+1,o.y+1),x+49,y+19,190,23,UI_TEAK);
+        if (address) {
+            inset(ui,locate,find ? UI_AQUA : UI_SEA,UI_BARK);
+            caption(ui,TextFormat("Find   %d, %d",o.x+1,o.y+1),x+49,y+22,174,23,find ? UI_SEA : UI_CREAM);
+        } else caption(ui,TextFormat("Tile %d, %d",o.x+1,o.y+1),x+49,y+19,190,23,UI_TEAK);
     }
     ui_bar_button(ui,UI_BLUE,(Rectangle){460,570,360,61},"Choose on map",(Action){ACT_MOVE,-1},true);
     if (last) {

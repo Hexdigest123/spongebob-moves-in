@@ -1,5 +1,7 @@
 #include "editor.h"
 #include "ui/widgets.h"
+#include "core/city_internal.h"
+#include "core/demand.h"
 #include "core/level.h"
 #include "core/selling.h"
 
@@ -14,6 +16,17 @@
 
 static Game game;
 static Art art;
+
+// Exercise the real drag and release handler without opening a device.
+static int mouse_phase;
+#define IsMouseButtonPressed(b)  ((b) == MOUSE_BUTTON_LEFT && mouse_phase == 1)
+#define IsMouseButtonDown(b)     ((b) == MOUSE_BUTTON_LEFT && mouse_phase != 3)
+#define IsMouseButtonReleased(b) ((b) == MOUSE_BUTTON_LEFT && mouse_phase == 3)
+#define IsKeyPressed(k) false
+#define IsKeyPressedRepeat(k) false
+#define IsKeyDown(k) false
+#define GetMouseWheelMove() 0
+#include "platform/input.c"
 
 static void press(int x, int y, ActionType type)
 {
@@ -187,6 +200,8 @@ static void full_town(void)
     d->lab_done = d->work_done[PLANKTON] = d->larry_met = 1;
     place(WORKSHOP);
     place(GYM);
+    CHECK(day_population(d) == 16 && day_housing_status(d) == HOUSING_NEEDS_RESIDENTS);
+    CHECK(!passport_claim(d,35,NULL));
     CHECK(day_welcome_neptune(d));
     d->jelly_toast_made = d->museum_done = d->stash_done = d->work_done[NEPTUNE] = 1;
     d->kitchen.stock[LEMONADE] = d->kitchen.stock[APPLE_JUICE] = d->kitchen.stock[SALTY_BANANA] = 1;
@@ -198,13 +213,26 @@ static void finale(void)
 {
     full_town();
     FirstDay *d = &game.day;
-    d->kitchen.xp = 754075;
+    d->kitchen.xp = 754074;
+    CHECK(day_population(d) == 17 && town_level(d->kitchen.xp).number == 34);
+    CHECK(day_housing_status(d) == HOUSING_NEEDS_XP && !passport_claim(d,35,NULL));
+    CHECK(day_credit(d,(Payout){.xp=1}));
     reload(false);
     CHECK(!d->stamps && passport_count(d,STAMP_READY) == 25);
+    CHECK(day_housing_status(d) == HOUSING_NEEDS_STAMP);
+    FirstDay other = *d;
+    CHECK(passport_claim(&other,34,NULL) && day_housing_status(&other) == HOUSING_NEEDS_STAMP);
     d->jelly = INT_MAX-4;
     CHECK(!passport_claim(d,35,NULL) && !d->stamps);
+    CHECK(day_housing_status(d) == HOUSING_NEEDS_STAMP && d->jelly == INT_MAX-4);
     d->jelly = 10;
-    for (int level = 35; level >= 11; --level) {
+    Payout paid;
+    CHECK(passport_claim(d,35,&paid) && paid.jelly == 5 && !paid.coins && !paid.xp);
+    CHECK(day_housing_status(d) == HOUSING_READY && !passport_claim(d,35,NULL) && d->jelly == 15);
+    reload(true); // BBE9 with only Full house stamped.
+    CHECK(d->stamps == (1u<<24) && day_housing_status(d) == HOUSING_READY);
+    CHECK(!passport_claim(d,35,NULL) && d->jelly == 15);
+    for (int level = 34; level >= 11; --level) {
         CHECK(passport_claim(d,level,NULL) && !passport_claim(d,level,NULL));
         CHECK(day_valid(d));
     }
@@ -213,6 +241,929 @@ static void finale(void)
     CHECK(passport_count(d,STAMP_TAKEN) == 25 && !passport_count(d,STAMP_READY));
     CHECK(day_credit(d,(Payout){.xp=100}) && d->jelly == 39 && !passport_claim(d,35,NULL));
     CHECK(town_level(d->kitchen.xp).number == 35 && !town_level(d->kitchen.xp).next_xp);
+    place(ANCHOR_HOME);
+    CHECK(day_population(d) == 18 && day_housing_status(d) == HOUSING_READY);
+}
+
+static void housing_preview(void)
+{
+    full_town();
+    game.city = city_import(&game.day,881);
+    CHECK(game.city && city_attach(game.city,&game.day));
+    game.panel = BUILD_PANEL;
+    game.day.kitchen.xp = passport_xp(35)-1;
+    press(344,74,ACT_HOUSES);
+    CHECK(game.panel == PASSPORT_PANEL && game.passport_level == 35 && game.tool == BROWSE);
+    game.day.kitchen.xp++;
+    int jelly = game.day.jelly;
+    press(990,557,ACT_STAMP_CLAIM);
+    CHECK(game.day.jelly == jelly+5 && game.panel == HOUSES_PANEL);
+    game.dirty = false;
+    FirstDay before = game.day;
+    Town town = game.town;
+    press(384,593,ACT_CLOSE); // Later
+    CHECK(game.panel == PASSPORT_PANEL && !city_home_count(game.city));
+    press(990,557,ACT_HOUSES);
+    CHECK(game.panel == HOUSES_PANEL);
+    press(735,593,ACT_HOUSE_BUILD);
+    CHECK(game.tool == PLACE && game.panel == NO_PANEL && game.preview.kind == CIVILIAN_HOME);
+    game.pinned = true;
+    editor_action(&game,(Action){ACT_FLIP,0});
+    CHECK(game.preview_flipped == 1);
+    editor_action(&game,(Action){ACT_CLOSE,0});
+    CHECK(game.panel == HOUSES_PANEL);
+    editor_action(&game,(Action){ACT_CLOSE,0});
+    CHECK(game.panel == PASSPORT_PANEL && game.tool == BROWSE && !game.dirty);
+    editor_action(&game,(Action){ACT_CLOSE,0});
+    CHECK(game.panel == LEVEL_PANEL);
+    press(991,77,ACT_HOUSES);
+    CHECK(game.panel == HOUSES_PANEL);
+    press(384,593,ACT_CLOSE);
+    CHECK(game.tool == BROWSE && game.panel == LEVEL_PANEL);
+    editor_action(&game,(Action){ACT_BUILD,0});
+    press(344,74,ACT_HOUSES);
+    CHECK(game.panel == HOUSES_PANEL);
+    editor_action(&game,(Action){ACT_CLOSE,0});
+    CHECK(game.tool == BROWSE && game.panel == BUILD_PANEL && !game.dirty);
+    CHECK(!memcmp(&game.day,&before,sizeof before) && !memcmp(&game.town,&town,sizeof town));
+    city_free(game.city);
+    game.city = NULL;
+}
+
+static void check_house_actions(void)
+{
+    full_town();
+    FirstDay *d = &game.day;
+    CHECK(passport_claim(d,35,NULL));
+    game.city = city_import(d,991);
+    CHECK(game.city && city_attach(game.city,d));
+    CityQuote q;
+    CHECK(city_quote(game.city,(Cell){-1,2},&q) && city_purchase(game.city,q));
+    for (int x = -9; x < 0; ++x)
+        for (int y = 18; y < 27; ++y) {
+            if (!city_obstacle(game.city,(Cell){x,y})) continue;
+            CHECK(city_clear(game.city,(Cell){x,y},0));
+            d->outer_cleared = true;
+        }
+    story_neighbors(&game);
+    CHECK(day_population(d) == 17 && !city_home_count(game.city));
+    int coins = d->kitchen.coins;
+    for (int i = 0; i < 2; ++i) {
+        editor_action(&game,(Action){ACT_BUILD,0});
+        press(344,74,ACT_HOUSES);
+        press(710,588,ACT_HOUSE_BUILD);
+        CHECK(game.panel == NO_PANEL && game.tool == PLACE && !game.house_moving);
+        game.pinned = true;
+        game.preview = (Object){CIVILIAN_HOME,-10,19};
+        editor_action(&game,(Action){ACT_CONFIRM,0});
+        CHECK(game.tool == PLACE && city_home_count(game.city) == (size_t)i);
+        game.preview.x = -8+4*i;
+        CHECK(preview_result(&game) == PLACE_OK);
+        press(958,634,ACT_CONFIRM);
+        CHECK(game.tool == BROWSE && game.dirty && game.panel == NO_PANEL);
+        CHECK(city_home_count(game.city) == (size_t)i+1 && !city_occupied_homes(game.city));
+        CHECK(d->kitchen.coins == coins-HOUSE_PRICE*(i+1));
+        if (!i) city_houses_step(game.city,SIM_HZ,true);
+    }
+    CityId a = city_home(game.city,0)->id, b = city_home(game.city,1)->id;
+    CHECK(a != b && city_at(game.city,(Cell){-8,19}) == a);
+    story_house_select(&game,a,false);
+    CHECK(game.panel == HOUSE_PANEL);
+    press(477,534,ACT_HOUSE_MOVE);
+    CHECK(game.pinned && game.house_moving == a);
+    game.preview.x = -4;
+    editor_action(&game,(Action){ACT_CONFIRM,0});
+    CHECK(game.tool == PLACE && city_at(game.city,(Cell){-4,19}) == b);
+    game.preview.y = 23;
+    editor_action(&game,(Action){ACT_FLIP,0});
+    editor_action(&game,(Action){ACT_CONFIRM,0});
+    CHECK(game.tool == BROWSE && !game.house_moving && !city_at(game.city,(Cell){-8,19}));
+    CHECK(city_at(game.city,(Cell){-4,23}) == a && city_address(game.city,a)->facing == 1);
+    CHECK(city_address(game.city,a)->construction == HOUSE_BUILD-20*SIM_HZ);
+    CHECK(city_houses_step(game.city,2*SIM_HZ,true));
+    CHECK(city_occupied_homes(game.city) == 1);
+    city_houses_away(game.city,SIM_HZ,true);
+    CHECK(city_occupied_homes(game.city) == 2 && day_population(d) == 17);
+    CHECK(passport_count(d,STAMP_TAKEN) == 1);
+    city_houses_away(game.city,HOUSE_RENT,false);
+    CHECK(!city_address(game.city,a)->rent && !city_address(game.city,b)->rent);
+    editor_action(&game,(Action){ACT_LEVEL,0});
+    press(991,77,ACT_HOUSES);
+    press(518,276,ACT_HOUSE_SELECT);
+    CHECK(game.house_selected == a && game.panel == HOUSE_PANEL);
+    press(914,540,ACT_HOUSE_RENT);
+    editor_action(&game,(Action){ACT_HOUSE_RENT,0});
+    CHECK(d->kitchen.coins == coins-2*HOUSE_PRICE+HOUSE_COINS);
+    CHECK(city_address(game.city,a)->rent == HOUSE_RENT && !city_address(game.city,b)->rent);
+    press(669,536,ACT_HOUSE_FOLLOW);
+    CHECK(game.house_follow == a && game.panel == NO_PANEL);
+    editor_action(&game,(Action){ACT_CLOSE,0});
+    CHECK(!game.house_follow && game.panel == NO_PANEL);
+    story_house_select(&game,b,false);
+    press(290,538,ACT_HOUSE_VIEW);
+    CHECK(in_view(cell_screen(game.camera,-4,19)));
+    editor_action(&game,(Action){ACT_ROADS,0});
+    game.over_world = true;
+    game.hover_cell = (Cell){-4,19};
+    editor_paint(&game,false);
+    CHECK(!city_paved(game.city,game.hover_cell) && !game.history_count);
+    editor_action(&game,(Action){ACT_ROADS,0});
+    const char *path = "passport-homes.town3";
+    CHECK(city_slot_save(game.city,path));
+    CHECK(city_slot_load(&game.city,path,1) && city_attach(game.city,d) && day_town(d,&game.town));
+    CHECK(city_address(game.city,a)->rent == HOUSE_RENT && !city_address(game.city,b)->rent);
+    CHECK(city_occupied_homes(game.city) == 2 && day_population(d) == 17 && !remove(path));
+    city_free(game.city);
+    game.city = NULL;
+}
+
+static void drag(int phase, Vector2 target)
+{
+    mouse_phase = phase;
+    game.pointer = target;
+    editor_update(&game,&art,0);
+}
+
+static void lunch_town(void)
+{
+    full_town();
+    FirstDay *d = &game.day;
+    CHECK(passport_claim(d,35,NULL));
+    game.city = city_import(d,709);
+    CHECK(game.city && city_attach(game.city,d));
+    for (int x = -1; x >= -4; --x) {
+        CityQuote q;
+        CHECK(city_quote(game.city,(Cell){x,1},&q) && city_purchase(game.city,q));
+    }
+    for (int x = -36; x < -27; ++x)
+        for (int y = 9; y < 18; ++y) {
+            if (!city_obstacle(game.city,(Cell){x,y})) continue;
+            CHECK(city_clear(game.city,(Cell){x,y},0));
+            d->outer_cleared = true;
+        }
+    CityId a = city_house_buy(game.city,&game.town,(Cell){-35,12},0);
+    CityId b = city_house_buy(game.city,&game.town,(Cell){-29,15},2);
+    CHECK(a && b);
+    story_neighbors(&game);
+    city_houses_away(game.city,HOUSE_BUILD,false);
+    city_street_step(game.city,HOUSE_DOOR,false);
+    game.camera.zoom = ZOOM_HOME;
+    story_house_select(&game,a,false);
+    editor_action(&game,(Action){ACT_HOUSE_FOLLOW,0});
+    CHECK(game.house_follow == a && game.drag_food < 0);
+}
+
+static Vector2 fish_point(const CityHome *h, int above_feet)
+{
+    Vector2 pos = civilian_position(h);
+    Vector2 p = cell_screen(game.camera,pos.x,pos.y);
+    p.y -= above_feet*zoom_scale(game.camera.zoom);
+    return p;
+}
+
+static void feed_civilian(void)
+{
+    lunch_town();
+    FirstDay *d = &game.day;
+    const CityHome *home = city_home(game.city,0);
+    CHECK(civilian_hungry(home) && !home->wish.served);
+    int meal = home->wish.food;
+    int wrong = meal == SALAD ? BURGER : SALAD;
+    d->kitchen.stock[meal] = d->kitchen.stock[wrong] = 1;
+    Vector2 body = fish_point(home,39), cloud = fish_point(home,104);
+    for (int i = 0; i < 2; ++i) {
+        int food = i ? meal : wrong;
+        tray_reveal(&game,food);
+        Vector2 start = meal_center(&game,food);
+        CHECK(start.y > 0);
+        drag(1,start);
+        CHECK(game.drag_food == food && d->kitchen.stock[food] == 1);
+        drag(2,cloud);
+        CHECK(game.drag_fish == home->fish && game.drag_offer == home->wish.offer);
+        if (i) {
+            // The serial captured on hover is stale by release time.
+            --game.drag_offer;
+        }
+        drag(3,cloud);
+        CHECK(game.drag_food < 0 && !city_served(game.city) && d->kitchen.stock[food] == 1);
+    }
+    uint64_t offer = home->wish.offer;
+    int coins = d->kitchen.coins;
+    unsigned random = d->random;
+    drag(1,meal_center(&game,meal));
+    drag(2,body);
+    CHECK(game.drag_fish == home->fish);
+    drag(3,body);
+    CHECK(home->wish.served == 1 && home->wish.eating == CIVILIAN_MEAL_TICKS);
+    CHECK(!city_home(game.city,1)->wish.served && city_served(game.city) == 1);
+    CHECK(d->kitchen.coins == coins+meal_coins(meal) && d->random == random);
+    CHECK(!d->kitchen.stock[meal] && d->kitchen.stock[wrong] == 1);
+    CHECK(!city_deliver(game.city,home->fish,offer,meal,NULL));
+    city_street_step(game.city,CIVILIAN_MEAL_TICKS,true);
+    CHECK(!home->wish.eating && home->wish.wait > 0 && city_served(game.city) == 1);
+
+    // Pick up the queued meal while still full. Its age starts only after
+    // the wait ends, long after the pointer went down.
+    meal = home->wish.food;
+    offer = home->wish.offer;
+    d->kitchen.stock[meal] = 1;
+    tray_reveal(&game,meal);
+    drag(1,meal_center(&game,meal));
+    int ticks = (home->wish.wait+19)/20+3;
+    city_street_step(game.city,ticks,true);
+    game.clock.ticks += ticks;
+    story_follow_camera(&game);
+    CHECK(civilian_hungry(home) && home->wish.age == 3 && home->wish.offer == offer);
+    CHECK(game.clock.ticks-game.drag_started > (unsigned)home->wish.age);
+    cloud = fish_point(home,104);
+    drag(2,cloud);
+    CHECK(game.drag_fish == home->fish && game.drag_offer == offer);
+    drag(3,cloud);
+    CHECK(home->wish.served == 2 && !d->kitchen.stock[meal]);
+    city_free(game.city);
+    game.city = NULL;
+}
+
+static void visiting_and_expired(void)
+{
+    lunch_town();
+    const CityHome *home = city_home(game.city,0);
+    int meal = home->wish.food;
+    memset(game.day.kitchen.stock,0,sizeof game.day.kitchen.stock);
+    game.day.kitchen.stock[meal] = 1;
+    tray_reveal(&game,meal);
+    Vector2 start = meal_center(&game,meal);
+    Vector2 cloud = fish_point(home,104);
+    // With just two common choices, the same dish comes back after two
+    // expirations. Reject it even if the pointer first arrives after both.
+    for (int hover = 0; hover < 2; ++hover) {
+        uint64_t offer = home->wish.offer;
+        drag(1,start);
+        if (hover) drag(2,cloud);
+        CHECK(city_wishes_step(game.city,2*WISH_TICKS,false));
+        game.clock.ticks += 2*WISH_TICKS;
+        CHECK(home->wish.food == meal && home->wish.offer == offer+2);
+        drag(2,cloud);
+        CHECK(game.drag_offer == offer && !civilian_match(&game,0,home));
+        drag(3,cloud);
+        CHECK(strstr(game.message,"changed") && !city_served(game.city) && game.day.kitchen.stock[meal] == 1);
+    }
+
+    // Rent sends the fish indoors at the doorstep. The serial survives.
+    uint64_t offer = home->wish.offer;
+    int age = home->wish.age;
+    city_houses_away(game.city,HOUSE_RENT,false);
+    CHECK(home->phase == HOUSE_RETURN);
+    drag(1,start);
+    city_street_step(game.city,HOUSE_DOOR,false);
+    CHECK(home->phase == HOUSE_INSIDE && !civilian_hungry(home));
+    city_street_step(game.city,HOUSE_VISIT+HOUSE_DOOR,false);
+    game.clock.ticks += HOUSE_VISIT+2*HOUSE_DOOR;
+    story_follow_camera(&game);
+    CHECK(civilian_hungry(home) && home->wish.offer == offer && home->wish.age == age+1);
+    drag(3,fish_point(home,104)); // First contact on release.
+    CHECK(home->wish.served == 1 && !game.day.kitchen.stock[meal]);
+    city_free(game.city);
+    game.city = NULL;
+}
+
+static bool raised(const CityHome *home)
+{
+    HomeView view = scene_homes(&game,&art);
+    bool found = false, front = false;
+    for (size_t i = 0; i < view.count; ++i) {
+        HomeSprite s = view.items[i];
+        if (!s.fish || s.home != home) continue;
+        found = true;
+        front = s.foreground;
+    }
+    free_home_view(view);
+    CHECK(found);
+    return front;
+}
+
+static void shared_meal(void)
+{
+    lunch_town();
+    game.house_follow = 0;
+    CityHome *home = game.city->homes;
+    FirstDay *d = &game.day;
+    home->wish.food = APPLE_JUICE;
+    d->wishes[JUDY] = (Wish){APPLE_JUICE,SIM_HZ,1};
+    d->kitchen.stock[APPLE_JUICE] = 1;
+    tray_reveal(&game,APPLE_JUICE);
+    Vector2 start = meal_center(&game,APPLE_JUICE);
+    Vector2 cloud = fish_point(home,104);
+    drag(1,start);
+    drag(2,cloud);
+    CHECK(game.drag_fish == home->fish && !civilian_match(&game,0,home) && !raised(home));
+    const char *why = civilian_drop_blocker(&game,home,game.drag_offer);
+    CHECK(why && strstr(why,"reserved") && strstr(why,"Story"));
+    drag(3,cloud);
+    CHECK(!strcmp(game.message,why) && d->kitchen.stock[APPLE_JUICE] == 1 && !city_served(game.city));
+
+    // Judy's body center is 16 pixels right of the civilian's. With one
+    // serving she has priority even at the fish's center. With two, the
+    // nearest matching center wins and the midpoint goes to Judy.
+    d->wishes[JUDY].wait = 0;
+    Vector2 body = fish_point(home,39);
+    game.walkers[JUDY].position = screen_grid(game.camera,
+        (Vector2){body.x+16,body.y+resident_box(&game,JUDY).height/2});
+    CHECK(day_hungry(d,JUDY));
+    drag(1,start);
+    drag(2,body);
+    Action hit = menus(&game,&art,false);
+    CHECK(hit.type == ACT_RESIDENT && hit.value == JUDY);
+    editor_cancel_pointer(&game);
+    CHECK(!game.drag_wishes && !game.drag_wish_count && !game.drag_fish && game.drag_food < 0);
+    d->kitchen.stock[APPLE_JUICE] = 2;
+    drag(1,start);
+    CHECK(raised(home));
+    for (int dx = 7; dx <= 9; ++dx) {
+        drag(2,(Vector2){body.x+dx,body.y});
+        hit = menus(&game,&art,false);
+        if (dx == 7) CHECK(hit.type == ACT_CIVILIAN && hit.value == 0);
+        else CHECK(hit.type == ACT_RESIDENT && hit.value == JUDY);
+    }
+    drag(3,body);
+    CHECK(home->wish.served == 1 && d->wishes[JUDY].served == 1 && d->kitchen.stock[APPLE_JUICE] == 1);
+    city_free(game.city);
+    game.city = NULL;
+}
+
+static void rent_under_wish(void)
+{
+    lunch_town();
+    game.house_follow = 0;
+    CityHome *roof = game.city->homes, *fish = roof+1;
+    roof->rent = 0;
+    fish->cell = fish->next = (Cell){roof->at.x-1,roof->at.y-1};
+    Vector2 p = fish_point(fish,90);
+    bool person;
+    CHECK(pick_house(&game,&art,p,&person) == roof->id && !person);
+    int coins = game.day.kitchen.coins;
+    // The menu paints the wish over the coin. Clicking it opens the fish's
+    // address even when the underlying roof belongs to someone else.
+    drag(1,p);
+    CHECK(game.house_press == fish->id && !game.rent_press);
+    drag(3,p);
+    CHECK(game.panel == HOUSE_PANEL && game.house_selected == fish->id);
+    CHECK(!roof->rent && game.day.kitchen.coins == coins);
+    editor_action(&game,(Action){ACT_CLOSE,0});
+    fish->phase = HOUSE_INSIDE;
+    drag(1,p);
+    CHECK(game.house_press == roof->id && game.rent_press);
+    drag(3,p);
+    CHECK(roof->rent == HOUSE_RENT && game.day.kitchen.coins == coins+HOUSE_COINS);
+    city_free(game.city);
+    game.city = NULL;
+}
+
+static void second_grill_special(void)
+{
+    FirstDay *d = &game.day;
+    int limit = city_stock_limit(game.city,d,PATTY);
+    CHECK(limit > day_stock_limit(d,PATTY) && d->kitchen.stock[PATTY] == limit);
+    story_click(&game,day_lot_index(d,MARKET_LOT));
+    market_step(d,2*MARKET_TICKS);
+    MarketOffer offer = day_market_offer(d,1);
+    CHECK(offer.food == PATTY && offer.price == 7 && offer.left == 3);
+    --d->kitchen.stock[PATTY];
+    CHECK(!day_market_buy(d,1)); // A standalone kitchen has no second grill.
+    int coins = d->kitchen.coins;
+    game.dirty = false;
+    press(720,624,ACT_MARKET_BUY);
+    CHECK(game.dirty && d->kitchen.stock[PATTY] == limit && d->kitchen.coins == coins-offer.price);
+    CHECK(day_market_offer(d,1).left == offer.left-1);
+    CHECK(strstr(game.message,TextFormat("Pantry: %d / %d",limit,limit)));
+
+    // Replaying the enabled action after taking the last space must also fail.
+    game.dirty = false;
+    press(720,624,ACT_BLOCK);
+    FirstDay before;
+    memcpy(&before,d,sizeof before);
+    editor_action(&game,(Action){ACT_MARKET_BUY,d->market.round*MARKET_OFFERS+1});
+    CHECK(!game.dirty && !memcmp(&before,d,sizeof before));
+}
+
+// Exercise the City controls through the same full Story fixture as feeding.
+static void second_grill(void)
+{
+    lunch_town();
+    editor_action(&game,(Action){ACT_CLOSE,0});
+    FirstDay *d = &game.day;
+    City *city = game.city;
+    d->jelly = 200;
+    for (int x = -27; x < -9; ++x)
+        for (int y = 9; y < 18; ++y)
+            if (city_obstacle(city,(Cell){x,y})) CHECK(city_clear(city,(Cell){x,y},0));
+    for (int x = -26; x <= -18; x += 4) {
+        CHECK(city_house_buy(city,&game.town,(Cell){x,10},1));
+        city_houses_away(city,HOUSE_BUILD,false);
+    }
+    city_wishes_init(city);
+    CivilianWish *wish = &city->homes[0].wish;
+    wish->served = 19;
+    wish->offer = 20;
+    wish->previous = wish->food;
+    d->kitchen.stock[wish->food] = 3;
+    editor_action(&game,(Action){ACT_BUILD,0});
+    press(425,75,ACT_CITY);
+    editor_action(&game,(Action){ACT_BRANCH_BUILD,GRILL});
+    CHECK(game.panel == CITY_PANEL && !game.branch_preview);
+    CHECK(city_deliver(city,city->homes[0].fish,wish->offer,wish->food,NULL));
+    int coins = d->kitchen.coins;
+    press(1058,342,ACT_BRANCH_BUILD);
+    CHECK(game.tool == PLACE && game.branch_preview);
+    editor_action(&game,(Action){ACT_CLOSE,0});
+    CHECK(game.panel == CITY_PANEL && !game.branch_preview && d->kitchen.coins == coins);
+    press(1058,342,ACT_BRANCH_BUILD);
+    game.pinned = true;
+    game.preview = (Object){KRUSTY_KRAB,-15,11};
+    game.preview_flipped = 0;
+    CHECK(preview_result(&game) == PLACE_OK);
+    press(958,634,ACT_CONFIRM);
+    CHECK(game.tool == BROWSE && game.panel == NO_PANEL && !game.branch_preview);
+    const CityBranch *b = city_branch(city,0);
+    CHECK(b && b->construction && d->kitchen.coins == coins-SECOND_GRILL_PRICE);
+    restaurant_select(&game,b->id);
+    press(650,520,ACT_BRANCH_BUILDER);
+    CHECK(d->builder == -GRILL_BUILDER && game.panel == NO_PANEL);
+    for (int i = 0; i < 2*TRIP_LIMIT && d->builder < 0; ++i) walk_step(&game,1);
+    CHECK(d->builder == GRILL_BUILDER && game.walkers[PATRICK].cell.x < 0);
+    CHECK(!day_work_start(d,PATRICK));
+    city_street_step(city,10,false);
+    CHECK(b->construction == SECOND_GRILL_BUILD-20);
+    restaurant_select(&game,b->id);
+    press(650,520,ACT_BRANCH_BUILDER);
+    CHECK(!d->builder && !game.branch_selected);
+    restaurant_select(&game,b->id);
+    int price = branch_skip_cost(b), jelly = d->jelly;
+    press(880,521,ACT_BRANCH_FINISH);
+    CHECK(!b->construction && b->opening && d->jelly == jelly-price);
+    CHECK(!branch_can_start(city,b->id,0,PATTY) && !branch_boost(city,b->id,5));
+    press(873,521,ACT_BRANCH_WELCOME);
+    CHECK(!b->opening && game.panel == PRODUCTION_PANEL && game.station == GRILL);
+    CHECK(game.branch_selected == b->id && game.production_index == -1);
+    editor_action(&game,(Action){ACT_COOKOFF,NEPTUNE});
+    CHECK(game.panel == PRODUCTION_PANEL);
+    editor_action(&game,(Action){ACT_START_ALL,PATTY});
+    CHECK(b->jobs[0].ticks && b->jobs[1].ticks && d->kitchen.jobs[job_slot(GRILL,0)].food == -1);
+    press(632,132,ACT_UPGRADE_PANEL);
+    press(450,540,ACT_BOOST_5);
+    CHECK(b->boost && !d->boost[GRILL]);
+    press(326,133,ACT_BRANCH_MOVE);
+    CHECK(game.branch_moving == b->id && game.pinned);
+    editor_action(&game,(Action){ACT_FLIP,0});
+    game.preview = (Object){KRUSTY_KRAB,-25,14};
+    press(960,634,ACT_CONFIRM);
+    CHECK(b->at.x == -25 && b->facing == 1 && b->boost);
+    CHECK(game.tool == BROWSE && !game.branch_selected && !game.branch_preview);
+    game.house_hover = 0;
+    story_click(&game,0);
+    CHECK(game.panel == PRODUCTION_PANEL && !game.branch_selected);
+    editor_action(&game,(Action){ACT_START_JOB,PATTY});
+    int first = job_slot(GRILL,0);
+    press(632,132,ACT_UPGRADE_PANEL);
+    press(800,363,ACT_UPGRADE);
+    CHECK(d->upgrades[GRILL] == 1 && b->jobs[0].ticks == day_recipe_ticks(d,PATTY));
+    CHECK(d->kitchen.jobs[first].ticks == b->jobs[0].ticks);
+    editor_action(&game,(Action){ACT_CLOSE,0});
+    city_street_step(city,21,true);
+    day_advance(d,21,true);
+    CHECK(!b->jobs[0].ticks && d->kitchen.jobs[first].ticks);
+    CityDemand orders;
+    city_demand(city,d,DEMAND_ALL,&orders);
+    CHECK(orders.dish[PATTY].ready == 2 && orders.dish[PATTY].cooking == 1);
+    CHECK(city_suggest_branch(city,PATTY) == b && !city_suggest_branch(city,BURGER));
+    d->kitchen.stock[PATTY] = city_stock_limit(city,d,PATTY);
+    editor_action(&game,(Action){ACT_BRANCH_PICKUP,0});
+    CHECK(game.panel == FULL_PANEL && game.branch_selected == b->id);
+    press(837,604,ACT_DISCARD_BATCH);
+    CHECK(game.panel == NO_PANEL && !game.branch_selected && b->jobs[0].food == -1 && b->jobs[1].food == PATTY);
+    --d->kitchen.stock[PATTY];
+    editor_action(&game,(Action){ACT_BRANCH_PICKUP,1});
+    CHECK(b->jobs[1].food == -1 && d->kitchen.jobs[first].food == PATTY);
+    CHECK(d->kitchen.stock[PATTY] == city_stock_limit(city,d,PATTY) && day_valid(d));
+    second_grill_special();
+    city_free(city);
+    game.city = NULL;
+}
+
+static void shake_town(void)
+{
+    lunch_town();
+    editor_action(&game,(Action){ACT_CLOSE,0});
+    FirstDay *d = &game.day;
+    City *city = game.city;
+    d->jelly = 200;
+    for (int x = -27; x < 0; ++x)
+        for (int y = 9; y < 18; ++y)
+            if (city_obstacle(city,(Cell){x,y})) CHECK(city_clear(city,(Cell){x,y},0));
+    for (int x = -26; x <= -14; x += 4)
+        for (int y = 10; y <= 14; y += 4) {
+            CHECK(city_house_buy(city,&game.town,(Cell){x,y},0));
+            city_houses_away(city,HOUSE_BUILD,false);
+        }
+    city_wishes_init(city);
+    CivilianWish *wish = &city->homes[0].wish;
+    wish->served = 50;
+    wish->offer = 51;
+    wish->previous = wish->food;
+    CHECK(city_occupied_homes(city) == 10 && city_served(city) == 50);
+}
+
+static void second_shake(void)
+{
+    shake_town();
+    FirstDay *d = &game.day;
+    City *city = game.city;
+    editor_action(&game,(Action){ACT_BUILD,0});
+    press(425,75,ACT_CITY);
+    editor_action(&game,(Action){ACT_BRANCH_BUILD,SHAKE_BAR});
+    CHECK(game.panel == CITY_PANEL && !game.branch_preview);
+    press(1058,412,ACT_CITY_SHOP);
+    CHECK(game.panel == BUILD_PANEL && game.build_page == 6);
+    editor_action(&game,(Action){ACT_CLOSE,0});
+    d->kelp_harvests = 4;
+    d->kitchen.stock[FOOD_KELP] = 8;
+    CHECK(day_build(d,&game.town,(Object){KELPSHAKE,-9,10}));
+    CHECK(city_sync_story(city,&game.town));
+    editor_action(&game,(Action){ACT_BUILD,0});
+    press(425,75,ACT_CITY);
+    int coins = d->kitchen.coins;
+    press(1058,412,ACT_BRANCH_BUILD);
+    CHECK(game.branch_preview && game.branch_station == SHAKE_BAR && game.preview.kind == KELPSHAKE);
+    game.pinned = true;
+    game.preview = (Object){KELPSHAKE,-5,10};
+    CHECK(preview_result(&game) == PLACE_OK);
+    press(958,634,ACT_CONFIRM);
+    const CityBranch *b = city_second(city,SHAKE_BAR);
+    CHECK(b && !city_second(city,GRILL) && d->kitchen.coins == coins-2500);
+    CHECK(b->construction == 300*SIM_HZ && city_slots(city,d,SHAKE_BAR) == 2);
+    restaurant_select(&game,b->id);
+    press(650,520,ACT_BRANCH_BUILDER);
+    CHECK(d->builder == -SHAKE_BUILDER);
+    for (int i = 0; i < 2*TRIP_LIMIT && d->builder < 0; ++i) walk_step(&game,1);
+    CHECK(d->builder == SHAKE_BUILDER && game.walkers[PATRICK].cell.x < 0);
+    restaurant_select(&game,b->id);
+    city_street_step(city,150*SIM_HZ,false);
+    CHECK(!d->builder && !b->construction && !b->opening && city_slots(city,d,SHAKE_BAR) == 4);
+    press(873,521,ACT_BRANCH_WELCOME);
+    CHECK(game.panel == PRODUCTION_PANEL && game.station == SHAKE_BAR);
+    editor_action(&game,(Action){ACT_START_ALL,KELP_SHAKE});
+    CHECK(b->jobs[0].ticks == 180*SIM_HZ && b->jobs[1].ticks && d->kitchen.stock[FOOD_KELP] == 4);
+    press(632,132,ACT_UPGRADE_PANEL);
+    press(450,540,ACT_BOOST_5);
+    CHECK(b->boost && !d->boost[SHAKE_BAR]);
+    press(326,133,ACT_BRANCH_MOVE);
+    CHECK(game.branch_moving == b->id && game.branch_station == SHAKE_BAR);
+    editor_action(&game,(Action){ACT_FLIP,0});
+    game.preview.y = 14;
+    press(960,634,ACT_CONFIRM);
+    CHECK(b->at.y == 14 && b->facing == 1 && b->boost && b->jobs[1].ticks);
+    int original = 0;
+    while (original < game.town.count && game.town.objects[original].kind != KELPSHAKE) ++original;
+    CHECK(original < game.town.count);
+    story_click(&game,original);
+    CHECK(game.panel == PRODUCTION_PANEL && !game.branch_selected && game.station == SHAKE_BAR);
+    editor_action(&game,(Action){ACT_START_ALL,KELP_SHAKE});
+    CHECK(!d->kitchen.stock[FOOD_KELP]);
+    press(632,132,ACT_UPGRADE_PANEL);
+    press(800,363,ACT_UPGRADE);
+    int first = job_slot(SHAKE_BAR,0);
+    CHECK(b->jobs[0].ticks == 162*SIM_HZ && d->kitchen.jobs[first].ticks == b->jobs[1].ticks);
+    editor_action(&game,(Action){ACT_CLOSE,0});
+    city_street_step(city,81*SIM_HZ,false);
+    day_advance(d,81*SIM_HZ,false);
+    CHECK(!b->jobs[1].ticks && d->kitchen.jobs[first].ticks == 81*SIM_HZ);
+    CHECK(city_suggest_branch(city,KELP_SHAKE) == b);
+    editor_action(&game,(Action){ACT_GUIDE,0});
+    editor_action(&game,(Action){ACT_QUEST_PAGE,KELP_PAGE});
+    press(995,475,ACT_BRANCH_FIND);
+    CHECK(game.house_selected == b->id && game.panel == NO_PANEL && game.house_highlight);
+    editor_action(&game,(Action){ACT_BRANCH_PICKUP,1});
+    CHECK(d->shakes_made == 1 && b->jobs[1].food == -1 && b->jobs[0].food == KELP_SHAKE);
+    editor_action(&game,(Action){ACT_BUILD,0});
+    press(425,75,ACT_CITY);
+    press(1058,412,ACT_CITY_TAB);
+    press(1058,446,ACT_BRANCH_FIND);
+    CHECK(game.house_selected == b->id && game.panel == NO_PANEL && game.house_highlight);
+    restaurant_select(&game,b->id);
+    editor_action(&game,(Action){ACT_COLLECT_ALL,first});
+    CHECK(d->shakes_made == 2 && d->kitchen.jobs[first].ticks && b->jobs[0].food == -1);
+    day_advance(d,81*SIM_HZ,false);
+    editor_action(&game,(Action){ACT_CLOSE,0});
+    editor_action(&game,(Action){ACT_COLLECT_ALL,first});
+    CHECK(d->shakes_made == 4 && d->kitchen.stock[KELP_SHAKE] == 4 && !d->shakes_served);
+    CHECK(day_valid(d) && city_branches_valid(city,&game.town) && !d->kelp_reward);
+    city_free(city);
+    game.city = NULL;
+}
+
+static void city_garden(void)
+{
+    shake_town();
+    FirstDay *d = &game.day;
+    d->growth_orders = d->wishes[SPONGEBOB].served = 149;
+    CHECK(city_plot_limit(game.city,d) == 17 && day_plot_limit(d) == 11);
+    for (int i = 3; i < 18; ++i) {
+        if (i == 11) {
+            // Earn the final Story plot with all six City plots still unbought.
+            game.drag_food = d->wishes[SPONGEBOB].food = SALAD;
+            d->kitchen.stock[SALAD] = 1;
+            story_drop(&game,SPONGEBOB);
+            CHECK(city_plot_limit(game.city,d) == 18 && !d->city_plots);
+            CHECK(strstr(game.message,"+1 garden plot") && strstr(game.message,"+1 grill and oven slot"));
+        }
+        int coins = d->kitchen.coins;
+        editor_action(&game,(Action){ACT_BUILD,0});
+        if (i == 12) {
+            press(425,75,ACT_CITY);
+            press(260,80,ACT_BUILD);
+            CHECK(game.panel == BUILD_PANEL && !game.build_page);
+        }
+        press(1015,589,ACT_LOT);
+        CHECK(game.tool == PLACE && game.preview.kind == GARDEN && game.plot_number == i+1);
+        game.pinned = true;
+        game.preview = (Object){GARDEN,-10+(i-3)%5,10+(i-3)/5};
+        if (i == 12) {
+            CHECK(game.plot_cost == 400);
+            d->kitchen.coins = 399;
+            editor_action(&game,(Action){ACT_CONFIRM,0});
+            CHECK(game.tool == PLACE && day_slots(d,FARM) == 12 && d->kitchen.coins == 399);
+            d->kitchen.coins = coins;
+        }
+        press(714,630,ACT_CONFIRM);
+        CHECK(game.tool == BROWSE && day_slots(d,FARM) == i+1);
+        CHECK(d->kitchen.coins == coins-game.plot_cost);
+    }
+    CHECK(d->city_plots == 6);
+    int coins = d->kitchen.coins;
+    story_click(&game,2); // Seed Shop
+    CHECK(game.panel == PRODUCTION_PANEL && game.station == FARM && game.slot == -1);
+    game.batch_shift = true;
+    editor_action(&game,(Action){ACT_START_ALL,FOOD_KELP});
+    CHECK(game.panel == PLANT_PANEL && game.planting.count == 18 && d->kitchen.coins == coins);
+    int stale = game.planting.serial;
+    press(408,480,ACT_CLOSE);
+    CHECK(game.panel == PRODUCTION_PANEL && d->kitchen.coins == coins);
+    editor_action(&game,(Action){ACT_START_ALL,FOOD_KELP});
+    editor_action(&game,(Action){ACT_PLANT_CONFIRM,stale});
+    CHECK(game.panel == PLANT_PANEL && d->kitchen.coins == coins);
+    --d->kitchen.coins;
+    editor_action(&game,(Action){ACT_PLANT_CONFIRM,game.planting.serial});
+    CHECK(game.panel == PRODUCTION_PANEL && d->kitchen.coins == coins-1 && available_slot(&game) == 0);
+    ++d->kitchen.coins;
+    editor_action(&game,(Action){ACT_START_ALL,FOOD_KELP});
+    for (int i = 0; i < 5; ++i) press(462,264,ACT_PLANT_DELTA);
+    press(919,264,ACT_PLANT_DELTA);
+    CHECK(game.planting.count == 14);
+    press(807,480,ACT_PLANT_CONFIRM);
+    CHECK(game.panel == PRODUCTION_PANEL && d->kitchen.coins == coins-14*12);
+    CHECK(available_slot(&game) == job_slot(FARM,14));
+    editor_action(&game,(Action){ACT_CLOSE,0});
+    int last = town_at(&game.town,footprints,d->extra_plots[14]);
+    story_click(&game,last);
+    CHECK(game.slot == 77 && game.panel == PRODUCTION_PANEL);
+    editor_action(&game,(Action){ACT_START_JOB,ONION});
+    CHECK(d->kitchen.jobs[77].food == ONION && d->kitchen.jobs[76].food == -1);
+    editor_action(&game,(Action){ACT_START_ALL,TOMATO});
+    CHECK(game.panel == PLANT_PANEL && game.planting.count == 3);
+    press(807,480,ACT_PLANT_CONFIRM);
+    CHECK(d->kitchen.jobs[76].food == TOMATO && d->kitchen.jobs[77].food == ONION);
+    editor_action(&game,(Action){ACT_CLOSE,0});
+    const char *path = "passport-garden.town3";
+    CHECK(city_slot_save(game.city,path));
+    CHECK(city_slot_load(&game.city,path,5) && city_attach(game.city,d) && day_town(d,&game.town));
+    CHECK(!remove(path) && d->extra_plots[14].x == -6);
+    CHECK(day_advance(d,30*SIM_HZ,true));
+    story_click(&game,2);
+    press(1115,260,ACT_COLLECT_ALL);
+    CHECK(d->kelp_harvests == 14 && d->kitchen.stock[FOOD_KELP] == 28);
+    CHECK(d->kitchen.stock[ONION] == 3 && d->kitchen.stock[TOMATO] == 9);
+    CHECK(day_valid(d) && available_slot(&game) == 0);
+    city_free(game.city);
+    game.city = NULL;
+}
+
+static void counter_controls(void)
+{
+    shake_town();
+    City *city = game.city;
+    FirstDay *d = &game.day;
+    int *stock = d->kitchen.stock;
+    stock[BURGER] = 24;
+    CityId id = city_branch_buy(city,&game.town,GRILL,2,(Cell){-8,11},0);
+    CHECK(id);
+    city_houses_away(city,SECOND_GRILL_BUILD,false);
+    story_click(&game,0);
+    editor_action(&game,(Action){ACT_COUNTER,1});
+    CHECK(game.panel == PRODUCTION_PANEL && !counter_open(city));
+    CHECK(city_branch_welcome(city,id));
+    press(1114,35,ACT_COUNTER);
+    CHECK(game.panel == COUNTER_PANEL && selected_counter(&game) == 1);
+    int coins = d->kitchen.coins, jelly = d->jelly;
+    game.dirty = false;
+    press(915,257,ACT_COUNTER_STOCK);
+    CHECK(game.panel == COUNTER_EDIT_PANEL && game.counter.food == BURGER && game.counter.maximum == 4);
+    editor_action(&game,(Action){ACT_SPEED,0});
+    CHECK(game.fast && game.panel == COUNTER_EDIT_PANEL && counter_review_current(&game));
+    editor_action(&game,(Action){ACT_SPEED,0});
+    int first = game.counter.serial;
+    press(798,290,ACT_COUNTER_DELTA);
+    editor_action(&game,(Action){ACT_COUNTER_CONFIRM,first});
+    CHECK(game.panel == COUNTER_EDIT_PANEL && game.counter.count == 2 && !game.dirty);
+    press(526,543,ACT_CLOSE);
+    CHECK(game.panel == COUNTER_PANEL && !counter_held(city,BURGER) && stock[BURGER] == 24);
+    press(915,257,ACT_COUNTER_STOCK);
+    --stock[BURGER];
+    CHECK(!counter_review_current(&game));
+    editor_action(&game,(Action){ACT_COUNTER_CONFIRM,game.counter.serial});
+    CHECK(game.panel == COUNTER_EDIT_PANEL && !counter_held(city,-1) && !game.dirty);
+    ++stock[BURGER];
+    press(526,543,ACT_CLOSE);
+    press(915,257,ACT_COUNTER_STOCK);
+    press(798,290,ACT_COUNTER_DELTA);
+    press(732,543,ACT_COUNTER_CONFIRM);
+    CHECK(game.panel == COUNTER_PANEL && counter_count(city,1,BURGER) == 2 && game.dirty);
+    CHECK(!counter_count(city,2,-1) && stock[BURGER] == 22);
+    CHECK(d->kitchen.coins == coins && d->jelly == jelly);
+    press(1170,106,ACT_CLOSE);
+    CHECK(game.panel == PRODUCTION_PANEL && !game.branch_selected);
+    editor_action(&game,(Action){ACT_CLOSE,0});
+    restaurant_select(&game,id);
+    press(1114,35,ACT_COUNTER);
+    press(915,257,ACT_COUNTER_STOCK);
+    CHECK(selected_counter(&game) == 2);
+    press(732,543,ACT_COUNTER_CONFIRM);
+    CHECK(counter_count(city,1,BURGER) == 2 && counter_count(city,2,BURGER) == 1);
+    CHECK(counter_held(city,-1) == 3 && stock[BURGER] == 21);
+    press(1067,257,ACT_COUNTER_WITHDRAW);
+    CHECK(game.counter.withdraw && game.counter.maximum == 1);
+    press(732,543,ACT_COUNTER_CONFIRM);
+    CHECK(counter_held(city,BURGER) == 2 && stock[BURGER] == 22);
+    press(1170,106,ACT_CLOSE);
+    CHECK(game.panel == PRODUCTION_PANEL && game.branch_selected == id);
+    editor_action(&game,(Action){ACT_CLOSE,0});
+    CityHome *fred = city->homes;
+    if (fred->wish.excluded == BURGER) {
+        fred->wish.excluded = fred->wish.fallback;
+        fred->wish.fallback = BURGER;
+    }
+    fred->wish.food = BURGER;
+    fred->wish.age = 100*SIM_HZ;
+    city_street_step(city,2,false);
+    CHECK(counter_assigned(city,fred->fish) == 1);
+    story_click(&game,0);
+    press(1114,35,ACT_COUNTER);
+    press(1067,257,ACT_COUNTER_WITHDRAW);
+    CHECK(counter_review_current(&game));
+    counter_release(city,fred->fish);
+    CHECK(!counter_review_current(&game));
+    editor_action(&game,(Action){ACT_COUNTER_CONFIRM,game.counter.serial});
+    CHECK(counter_held(city,BURGER) == 2 && stock[BURGER] == 22);
+    press(526,543,ACT_CLOSE);
+    press(1067,257,ACT_COUNTER_WITHDRAW);
+    press(798,290,ACT_COUNTER_DELTA);
+    press(732,543,ACT_COUNTER_CONFIRM);
+    CHECK(!counter_held(city,-1) && stock[BURGER] == 24 && counters_valid(city));
+    city_free(city);
+    game.city = NULL;
+}
+
+static void stock_portion(int index, int food, int y)
+{
+    int before = game.day.kitchen.stock[food];
+    CHECK(game.panel == COUNTER_PANEL && selected_counter(&game) == index);
+    press(915,y,ACT_COUNTER_STOCK);
+    CHECK(counter_review_current(&game) && game.counter.food == food && game.counter.count == 1);
+    press(732,543,ACT_COUNTER_CONFIRM);
+    CHECK(game.panel == COUNTER_PANEL && counter_count(game.city,index,food) == 1);
+    CHECK(game.day.kitchen.stock[food] == before-1);
+}
+
+static void leave_counter(int footer)
+{
+    press(245,footer,ACT_CLOSE);
+    CHECK(game.panel == PRODUCTION_PANEL);
+    press(1170,106,ACT_CLOSE);
+    CHECK(game.panel == NO_PANEL);
+}
+
+static void shop_counters(void)
+{
+    shake_town();
+    City *city = game.city;
+    FirstDay *d = &game.day;
+    int *stock = d->kitchen.stock;
+    place(ORANGE_TREE); // Unlock the sixth Juice Bar recipe.
+    d->kelp_harvests = 6;
+    CHECK(day_build(d,&game.town,(Object){KELPSHAKE,-9,10}) && city_sync_story(city,&game.town));
+    CityId second = city_branch_buy(city,&game.town,SHAKE_BAR,2,(Cell){-5,10},0);
+    CHECK(second && !counter_open(city));
+    city_houses_away(city,SECOND_SHAKE_BUILD,false);
+    CHECK(counter_open(city) && !city_second(city,GRILL));
+    story_click(&game,0);
+    CHECK(selected_counter(&game) == COUNTER_GRILL);
+    press(1170,106,ACT_CLOSE);
+
+    // Both shake counters wait for Dave even after the second shop opens.
+    int first = day_lot_index(d,KELPSHAKE_LOT);
+    story_click(&game,first);
+    press(1114,35,ACT_BLOCK);
+    press(1170,106,ACT_CLOSE);
+    restaurant_select(&game,second);
+    press(1114,35,ACT_BLOCK);
+    d->shakes_made = 6;
+    d->shakes_served = 2;
+    d->wishes[DAVE].served = 3;
+    d->kelp_furry = 1;
+    d->fur_ticks[DAVE] = FUR_TICKS;
+    stock[KELP_SHAKE] = 4;
+    CHECK(day_valid(d));
+    press(1114,35,ACT_COUNTER);
+    press(915,257,ACT_COUNTER_STOCK);
+    CHECK(counter_review_current(&game) && game.counter.location == second);
+    int stale = game.counter.serial;
+    game.branch_selected = 0;
+    game.production_index = first;
+    CHECK(!counter_review_current(&game));
+    editor_action(&game,(Action){ACT_COUNTER_CONFIRM,stale});
+    CHECK(!counter_held(city,-1) && stock[KELP_SHAKE] == 4);
+    press(640,395,ACT_CLOSE);
+    CHECK(game.panel == NO_PANEL);
+    story_click(&game,first);
+    press(1114,35,ACT_COUNTER);
+    stock_portion(COUNTER_SHAKE,KELP_SHAKE,257);
+    leave_counter(333);
+    restaurant_select(&game,second);
+    press(1114,35,ACT_COUNTER);
+    stock_portion(COUNTER_SHAKE_2,KELP_SHAKE,257);
+    CHECK(counter_count(city,COUNTER_SHAKE,KELP_SHAKE) == 1 && stock[KELP_SHAKE] == 2);
+    leave_counter(333);
+
+    story_click(&game,day_lot_index(d,JUICE_LOT));
+    editor_action(&game,(Action){ACT_COUNTER,COUNTER_ICE});
+    CHECK(game.panel == PRODUCTION_PANEL);
+    game.station = FREEZER; // The selected building is still the Juice Bar.
+    CHECK(!selected_counter(&game));
+    game.station = JUICER;
+    press(1114,35,ACT_COUNTER);
+    editor_action(&game,(Action){ACT_COUNTER_STOCK,KELP_SHAKE});
+    CHECK(game.panel == COUNTER_PANEL && stock[KELP_SHAKE] == 2);
+    const int drinks[] = {APPLE_JUICE,ORANGE_JUICE,LEMONADE,LIMEADE,ORANGE_NUT,CITRUS_SLURVEY};
+    for (int i = 0; i < 6; ++i) {
+        stock[drinks[i]] = 5;
+        game.pointer = (Vector2){915,257+64*i};
+        Action hit = menus(&game,&art,false);
+        CHECK(hit.type == ACT_COUNTER_STOCK && hit.value == drinks[i]);
+    }
+    stock_portion(COUNTER_JUICE,CITRUS_SLURVEY,577);
+    press(915,257,ACT_COUNTER_STOCK);
+    CHECK(game.counter.maximum == 3);
+    press(798,290,ACT_COUNTER_DELTA);
+    press(798,290,ACT_COUNTER_DELTA);
+    press(732,543,ACT_COUNTER_CONFIRM);
+    CHECK(counter_count(city,COUNTER_JUICE,-1) == 4 && stock[APPLE_JUICE] == 2);
+    press(915,321,ACT_BLOCK);
+    press(1067,577,ACT_COUNTER_WITHDRAW);
+    press(732,543,ACT_COUNTER_CONFIRM);
+    CHECK(stock[CITRUS_SLURVEY] == 5 && counter_count(city,COUNTER_JUICE,-1) == 3);
+    leave_counter(645);
+
+    story_click(&game,day_lot_index(d,ICE_CREAM_LOT));
+    press(1114,35,ACT_COUNTER);
+    stock[SALTY_BANANA] = 3;
+    stock_portion(COUNTER_ICE,SALTY_BANANA,329);
+    leave_counter(405);
+
+    // Barg'N-Mart must include the serving left on the Bakery counter.
+    int limit = city_stock_limit(city,d,TOAST);
+    d->wishes[KRABS].served = 1;
+    d->learned[0] = recipes[CROUTONS].did;
+    stock[BANANA_BREAD] = 3;
+    stock[TOAST] = limit;
+    story_click(&game,day_lot_index(d,BAKERY_LOT));
+    press(1114,35,ACT_COUNTER);
+    stock_portion(COUNTER_BAKERY,TOAST,257);
+    stock_portion(COUNTER_BAKERY,BANANA_BREAD,329);
+    leave_counter(405);
+    story_click(&game,day_lot_index(d,MARKET_LOT));
+    press(1114,35,ACT_BLOCK);
+    market_step(d,2*MARKET_TICKS);
+    CHECK(day_market_offer(d,0).food == TOAST);
+    press(365,624,ACT_BLOCK);
+    --stock[TOAST];
+    press(365,624,ACT_MARKET_BUY);
+    CHECK(stock[TOAST] == limit-1 && counter_held(city,TOAST) == 1);
+    CHECK(strstr(game.message,TextFormat("Pantry: %d / %d",limit,limit)));
+    press(365,624,ACT_BLOCK);
+    editor_action(&game,(Action){ACT_MARKET_BUY,d->market.round*MARKET_OFFERS});
+    CHECK(stock[TOAST] == limit-1 && day_market_offer(d,0).left == 1);
+    CHECK(counters_valid(city) && day_valid(d));
+    city_free(city);
+    game.city = NULL;
 }
 
 int main(void)
@@ -220,5 +1171,16 @@ int main(void)
     middle();
     shops();
     finale();
+    housing_preview();
+    check_house_actions();
+    second_grill();
+    second_shake();
+    city_garden();
+    counter_controls();
+    shop_counters();
+    feed_civilian();
+    visiting_and_expired();
+    shared_meal();
+    rent_under_wish();
     return 0;
 }

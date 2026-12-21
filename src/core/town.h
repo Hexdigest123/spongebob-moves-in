@@ -48,6 +48,10 @@ bool town_inside(Cell cell);
 Footprint town_footprint(const Town *t, const Footprint *sizes, int index);
 /* Check a proposed, already oriented footprint against the live layout. */
 PlaceResult town_check_footprint(const Town *t, const Footprint *sizes, Object obj, int moving, Footprint size);
+/* Story can extend the coordinate bounds by margin cells on each side.
+ * Paths remain confined to the original grid. */
+PlaceResult town_check_extended(const Town *t, const Footprint *sizes, Object obj, int moving,
+                                Footprint size, int margin);
 /* Index of the object covering cell, or -1 when empty. */
 int town_at(const Town *t, const Footprint *sizes, Cell cell);
 /* moving = -1 checks an addition; moving >= 0 checks replacing that object,

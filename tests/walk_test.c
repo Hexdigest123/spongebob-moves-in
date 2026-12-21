@@ -173,6 +173,21 @@ static int check_coin_dash(bool fast)
     return ticks;
 }
 
+static void check_plant_panel(FirstDay day)
+{
+    game = (Game){.mode=STORY,.day=day,.drag_food=-1};
+    game.day.lots[NET_LOT] = (Cell){10,9};
+    game.day.fishing_seed = 47;
+    CHECK(day_town(&game.day,&game.town));
+    story_neighbors(&game);
+    CHECK(day_fish_start(&game.day,SPONGEBOB,false));
+    Vector2 start = game.walkers[KRABS].position;
+    game.panel = PLANT_PANEL;
+    walk_step(&game,SIM_HZ);
+    CHECK(distance(start,game.walkers[KRABS].position) > 0);
+    CHECK(game.walkers[SPONGEBOB].trail.ticks == SIM_HZ);
+}
+
 static int check_beach_outing(FirstDay day, bool fast)
 {
     game = (Game){.mode=STORY,.day=day,.drag_food=-1,.fast=fast,.walk_seed=1329};
@@ -470,6 +485,7 @@ int main(void)
     for (int i = 0; i < RESIDENT_COUNT; ++i) CHECK(resident_available(&game,i) == (i <= SQUIDWARD));
     check_routes(true);
     FirstDay day = game.day;
+    check_plant_panel(day);
     int normal = check_beach_outing(day,false);
     CHECK(check_beach_outing(day,true) == normal);
     check_sign_walk();

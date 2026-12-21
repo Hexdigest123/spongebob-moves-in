@@ -20,8 +20,11 @@ Vector2 viewport_pointer(Viewport viewport, Vector2 mouse);
 bool in_view(Vector2 point);
 float zoom_scale(int level);
 Vector2 project(float x, float y);
-Vector2 cell_screen(TownCamera camera, float x, float y);
+Vector2 cell_screen(TownCamera camera, double x, double y);
+// Project a footprint's depth (twice the sum of its center coordinates).
+float depth_screen(TownCamera camera, double depth);
 Vector2 screen_grid(TownCamera camera, Vector2 point);
+// Also used for offscreen footprint corners. (-1,-1) is a real world cell.
 Cell screen_cell(TownCamera camera, Vector2 point);
 TownCamera destination_site_camera(TownCamera camera, int map, Cell origin);
 // Pick a footprint by its centre. Ticki water and off-grid points return {-1,-1}.

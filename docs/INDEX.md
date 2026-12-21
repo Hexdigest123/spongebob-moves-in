@@ -12,6 +12,7 @@ Review examples and feedback live on the corresponding Linear tickets.
 |---|---|---|
 | Agent entry point | `AGENTS.md` | Maintenance rules |
 | Player introduction and installation steps | `README.md`, `docs/town-scenes.jpg` · Include the strip in the Source ZIP only. | [HEX-497](https://linear.app/hexdigest/issue/HEX-497) |
+| [Fish of Bikini Bottom](fish.html) | `docs/fish.html`, `docs/fish-poses.js`, `docs/fish-portraits.png`, `tools/fish_portraits.py` | HEX-578, HEX-598 · Offline gallery of 53 civilian designs, seven Story fish, three beach swimmers, extra portraits and other cast. Compare multiple IDs with a comma-separated search or [review the seven corrections](fish.html?q=24,24A,71,38,38A,40,27&pose=walk). Select a pose, open a card and use Pause or the frame slider. The gallery loads the same 14 animation sheets as the game. Rebuild the static cast portraits with Pillow and the full local import. |
 | Scope, review and decisions | [HEX-1](https://linear.app/hexdigest/issue/HEX-1) | [Project P-HEX-10](https://linear.app/hexdigest/project/spongebob-my-bikini-bottom-2a611fe033d7) |
 | Playable and planned progression | [Offline dependency tree](progression.html) · `docs/progression.html` | HEX-417 · Inline JSON `#data` holds the entries and `#art` the thumbnails. `needs` requires all parents, `any` one alternative, `planned` marks proposals and `unconfirmed` an unknown gate. Use Connections, Unlock path or Whole tree. The snapshot is independent of town saves. |
 | Local 32×32 placement template | `assets/templates/placement.aseprite`, `assets/templates/placement.png` | [HEX-33](https://linear.app/hexdigest/issue/HEX-33) · Alignment test for HEX-29. Hide `Marker`, use `Artwork` and align the `placement` slice pivot `(16,28)` to the cell center. Keep guides hidden on export. |
@@ -139,19 +140,24 @@ stop both clocks; time away from the window still counts for production.
 free slot at that station, up to available ingredients, coins and jelly.
 Shift-click a finished item on the map or in production to collect every
 ready job at that station, including different recipes. A single garden
-plot also reaches the entire garden with Shift. Ordinary clicks affect one slot.
+plot also reaches the entire garden with Shift. Once the first City plot is
+placed, Shift-planting previews the affordable quantity, yield and total
+cost. Change the quantity with − / +, then confirm. Ordinary clicks affect one slot.
 Running jobs and uncollected items occupy their slots.
 
 **Efficiency:** click Upgrade & boost in production to review and buy permanent
 10%, 20% and 30% reductions from the base recipe duration. Successive tiers
 cost 50, 100 and 150 earned jelly. Existing tiers are kept. Each station upgrades separately;
 the Seed Shop covers all garden plots. Active batches keep their completed
-fraction. The recipe book and production panels show the adjusted times.
+fraction. The recipe book, production panels, City locations and task
+tracker show time remaining at the selected speed, including boosts.
+For example, a three-minute shake takes nine real seconds at 20×.
 Temporary boosts cost 10 jelly for five minutes or 20 for ten. They
 double production for running and new batches at that station, including
 at maximum tier. At 20× town speed production runs at 40× but the boost
 counts down at 1× even when idle or away. Only the part of an absence
-covered by the boost gets double speed. One saved boost per station at a time.
+covered by the boost gets double speed. Each production address can have
+one saved boost. The Seed Shop controls the whole garden.
 
 **Stack limits:** start at 40 for crops and fruit, 20 for prepared ingredients
 (including plain Toast) and 10 for finished meals and drinks. Each additional
@@ -163,9 +169,9 @@ to whole batches. Capacity is derived from the town, not stored separately.
 
 | Item | Starting capacity | Fully expanded |
 |---|---:|---:|
-| Tomatoes, lettuce, onions, potatoes and kelp | 40 (3 plots) | 130 (12 plots) |
-| Krabby Patty, Salad, Sea Sir Salad, Jelly Patty and Kelp Fries | 10 (2 grills) | 35 (7 grills) |
-| Patty and ketchup | 20 | 45 |
+| Tomatoes, lettuce, onions, potatoes and kelp | 40 (3 plots) | 190 (18 plots) |
+| Krabby Patty, Salad, Sea Sir Salad, Jelly Patty and Kelp Fries | 10 (2 grill slots) | 45 (7 original + 2 second grill slots) |
+| Patty and ketchup | 20 | 55 |
 | Bun, plain Toast and Sponge Cake Square Bake | 20 | 40 |
 | Banana Banana Bread | 10 | 30 |
 | Croutons | 24 (3 batches) | 56 (7 batches) |
@@ -174,7 +180,7 @@ to whole batches. Capacity is derived from the town, not stored separately.
 | Sea Salt Ice Cream and Salty Banana / Banana Ice Cream | 10 / 20 | 40 / 50 |
 | Flower and Cup Coral | 40 (1 pot) | 90 (6 pots) |
 | Friendly Flower Bouquet and Capsize For Her | 10 (1 slot) | 40 (7 slots) |
-| Kelp Shake | 10 (2 blenders) | 10 |
+| Kelp Shake | 10 (2 blenders) | 20 (4 blenders) |
 | Chum Chunks / Patty / Burger | 21 / 20 / 10 | 21 / 25 / 15 |
 
 Currency is separate. Older over-limit stock remains
@@ -184,6 +190,10 @@ and the station's Full button offer Wait, Pantry or Discard batch. Waiting
 keeps the goods at the station until collected. Discard frees only that
 slot, without XP, progress or changes to existing stock. Shift-collect
 skips blocked batches while collecting those that fit.
+
+At the original limits of twelve plots and seven grill slots, each crop
+holds 130, each grilled meal holds 35 and Patty and Ketchup hold 45.
+The rotating market offers use the same total storage as the Pantry.
 
 **Pantry:** I → Recipe book shows all 40 recipes on two pages (24 + 16),
 with missing stock, unlock conditions, quantities and times. Select an
@@ -236,15 +246,18 @@ lamps as his walk, including when he passes the last building on the street.
 resident or their white wish cloud. Click a resident for a brief hint; click
 elsewhere to release them immediately. Holding the mouse, dragging meals and
 panning leave walkers and nets moving. Clicks follow the pressed resident;
-where targets overlap the nearest matching meal recipient wins. O or
-the Wishes header finds the next hungry resident. A wrong meal, an
+where targets overlap the nearest matching meal recipient wins, with Story
+residents winning exact ties. O or the Wishes header finds the next hungry
+Story resident. Use Build → Houses → Follow to find a civilian. A wrong meal, an
 empty drop, Esc or focus loss costs nothing. Food counts come from the same
 stock as the pantry. Rewards are committed on drop, before the flight.
 Up to six full-width rows are visible. Scroll with the wheel over the tray
 or use the footer arrows. Selecting a hungry resident reveals their row.
 
-Feeding stays drag-only in town and at Goo Lagoon, including after Dave's
-first lunch. Clicking a resident or a wish never spends food (HEX-262).
+Drag meals to a matching wish in town and at Goo Lagoon, including after
+Dave's first lunch. Clicking a resident or a wish never spends food (HEX-262).
+After opening a second Krusty Krab or KelpShake, the player can also put
+ready meals and drinks on shop counters for civilian pickup (HEX-589).
 
 **Lunch for Two:** after Patrick and Squidward move in, **Q → Requests**
 offers two current wishes from neighbors outside. Both meals must be in
@@ -281,7 +294,9 @@ reactions. Meals can overlap; a pending home visit resumes after the last
 pose. Celebrations pay no extra reward and do not replay on reload.
 Expressions change independently. Outdoor waits trigger a look of impatience
 after 25 seconds for Squidward, 35 for Mr. Krabs, 45 for Dave, 52 for Patrick
-and 60 for SpongeBob. No penalty. A meal resets the wait and gives a smile.
+and 60 for SpongeBob. No penalty. A meal resets the wait. Squidward usually
+looks unimpressed or skeptical. His smiles are brief, and he keeps his
+clarinet flourish after a meal.
 
 **Street life:** walkers favor streets. After one expansion or four residents,
 one in three ordinary route searches looks for an open spot at least 12
@@ -297,14 +312,18 @@ street end and the actual entry at the resident’s own door. Followers wait
 briefly for a moving leader and detour around a stopped one; 30 seconds
 blocked cancels the visit without consuming rent. Inside, the resident and
 wish disappear for five active seconds. Pink, blue, lilac and gold jellyfish
-drift over the town with their own random stream, one per owned parcel.
+drift over owned land using their own random stream. The city shows at
+most three jellyfish at a time, including those being chased, walked on a
+leash or released. Jellyfish Fields keeps its separate population.
 Each visitor fades out after 50–110 active seconds. New arrivals are 95%
 pink, 3% blue, 1.5% lilac and 0.5% gold. There are no guaranteed rare spawns.
 
 **Town planning:** B opens Build. Pick a building, move the preview over
 your land, click to pin (click again to change spots), then confirm with
 Enter or the checkmark. Esc cancels. E or Move lets you choose any existing
-building or plot on the map or from a list. Moving is free, keeps production
+building or plot on the map. In Build → Move, click the picture to move
+an item or its Find button to center the view without picking it up.
+Moving is free, keeps production
 and rent, and lets walkers replan from their current positions. Hover a
 building and press F to turn right or Shift+F to turn left. Each press turns
 90°; keep going through 0°, 90°, 180°, 270° and back to 0°. Turn left and
@@ -336,9 +355,12 @@ Left drag paints, right drag erases, middle drag pans. The Erase toggle also
 works with the left button. Ctrl+Z undoes a whole stroke without undoing
 production, purchases or other progress. R, Esc or Done returns to town.
 Paving is free on owned, unoccupied tiles outside active clearing roots.
-Routes replan after a stroke or undo. If no street is reachable, walkers
-can cross open sand to a reachable doorstep. Disconnected street networks
-still use the closest reachable street end for transfers.
+Routes replan after a stroke or undo. In towns with outer parcels, residents
+can leave a disconnected road and cross open sand to reach their destination.
+Each paved step costs one and each sand step costs three. If the entrance
+is sealed, a transfer can still be made from an accessible edge or street end.
+Click the XP star and a resident portrait to follow a walk. Drag the map,
+use the movement keys, press Esc or click Stop to release the camera.
 
 **Land:** L, Build → Land or clicking unowned sand opens the map in Story
 from day one. Pan to an edge and choose a neighboring +. Review the price,
@@ -352,9 +374,12 @@ purchase 56 onward. Quest 40039 pays back the first 10 coins and grants
 costs 7,200. Buying early can delay Dave and the Bakery; the free
 Pineapple still pays rent.
 
-The original 36×36 map and all new parcels share one view. Signed terrain
-supports ownership, paving, clearing and cakes. Buildings, ordinary town
-walkers and production addresses still use the original 36×36 area.
+The original 36×36 map and all new parcels share one view. Story sites,
+homes, shops, gardens, orchards, decorations and lights can span purchased
+parcel boundaries. Clear obstructing scenery on the new sand first. Rent,
+jobs, boosts and construction stay with the same address during a move.
+Trips use the current entrance, including visits west and north of zero.
+Town finds and drifting jellyfish still originate in the original square.
 
 **Town finds:** after Dave’s first lunch, T or the Finds chest opens a
 list of free pickups and their timers. Its badge counts available items.
@@ -381,12 +406,24 @@ active hours, one bundle of 1–5 driftwood every 5–120 active minutes.
 A chest pays 5, 10, 15, 20 or 25 XP and 0, 1, 2, 3 or 10 jelly. The
 five jelly weights total 101 and are drawn proportionally.
 
+**Building and clearing:** each Story town has two shared slots. Each
+timed Story building, civilian house or piece of scenery uses one. Check
+the counter in Build. A third start costs nothing and must be tried again
+after a timer finishes. A ready star already frees its slot. The first
+instant clear, cakes, immediate placements, moves, roads, kitchen queues
+and resident assignments have separate rules. If an older save has more
+than two paid jobs, the excess wait with their time left intact. Story
+lots go first, then debris records, then homes in address order. Waiting
+jobs start automatically, including while away. Their signs read **Queued**.
+Wait for construction to resume before sending Patrick to a queued site.
+
 **Clearing:** after the first expansion, click an individual piece on owned
 land, review its price, time and reward, then confirm Clear. The journal's
 Locate button highlights an example. The first chosen piece adapts quest
 40040 and tutorial debris 4095: 5 coins, instant, +5 XP and 1–2 jelly,
 plus 25 coins and 25 XP once. Other pieces show timer bubbles; pop the XP
-star to collect. Up to 16 jobs run at production speed. A job reserves its
+star to collect. The save holds 16 clearing records, including unclaimed
+stars. Timers run at production speed. A job reserves its
 root until collection. After the first clear, C or Asphalt → Clear starts
 multi-selection. Drag over scenery, review the total and confirm once. Esc
 cancels. Middle drag pans. A paid batch shares the same job slots as
@@ -438,6 +475,40 @@ progress counts. Click a card for its next step and a shortcut. **Stamp it!**
 adds one jelly per card, five for Full house, separate from the automatic
 level payout. No order is required. Stock checks leave the drink in the
 Pantry, and the stamp stays after serving or selling it.
+
+**Civilian homes:** From level 11, Build → Houses links to Full house.
+At level 35, claim that stamp with 17 Story residents. The other stamps
+can wait. Choose Later to return to the Passport or start a house in the
+same town. Reopen the list from Build → Houses or the XP star. Previewing,
+turning or cancelling costs nothing. Confirm a 2×2 site on owned sand with
+an open step in front of the door. The first playtest uses 500 coins, 60
+production seconds to build, and 25 coins per 30 production minutes in rent.
+At 20×, that is three seconds to build and 90 seconds between payments.
+Construction and rent advance while away. Walking and door visits use live time.
+
+Each finished house has one named fish. Click the building, fish or directory
+entry to find home, follow the fish, move for free or collect one waiting
+payment. Click a rent bubble to collect directly. Moving keeps the household,
+house style, resident and timers together. The first five addresses use five
+different buildings. Sandbox's Build → Homes card cycles through the same
+four-facing buildings without tenants. Older builds cannot read new styles.
+
+Fresh towns use all 53 civilian looks, starting with Fred, before repeating
+one. Lettered variants are separate looks. The first Morty, Scooter, Lou,
+Harold, Suzy, Old Man Walker and Steve get their reference names. Repeated
+looks draw from the town name list. Older households keep their names,
+appearances and seeds. Their next purchase draws from the new designs.
+Click Follow to reveal the requested dish in the tray. Drag it to the fish
+or cloud. A delivery consumes one serving and credits one reward and one
+civilian meal. Build → Houses shows the town total. Each resident has a
+favorite, an inexpensive alternative and a food they never request. Scarce
+orders require spare stock after Story reservations. Each scarce family has
+one slot per five occupied homes, rounded up. Chum Burgers remain exclusive
+to Story. Kelp Shakes join the civilian drink menu after Dave first turns
+green. Civilian meals never advance named tasks.
+The five-minute wish clock pauses at the door, inside and while away.
+Fullness uses production speed during live play. Expiry replaces the offer
+without a charge or reward. A meal held across expiry must be picked up again.
 
 | Levels | Stamp goals in order |
 |---|---|
@@ -676,12 +747,9 @@ lesson payout, remaining production time, stock or wish rolls.
 
 **Gary the Snail:** the Pineapple’s open door lets him wander out, glide
 around and return. He has no resident slot, rent, meals or population bonus.
-Click him to hear the supplied meow and see a heart. After at least 30
-active seconds, a random street event can start a 15-second search when
-he's out wandering.
-Click Gary to find him or let him go home. Searches wait at least two
-minutes before repeating and cannot take him from a leash walk. On a
-new walk, a bubble brings Gary over if needed. SpongeBob waits for the
+Click him to hear the supplied meow and see a heart. His wander never
+prompts the player or blocks a leash walk. On a new walk, a bubble
+brings Gary over if needed. SpongeBob waits for the
 landing, then Gary follows his last step and slides clear of his heels.
 
 **Resident activities:** click a resident to open their action popup. The
@@ -775,7 +843,7 @@ eligible event every 40–60 active seconds in town, at either speed. Each
 choice excludes the previous event type. If none can run, the game tries
 again in 2–5 seconds. The clock, previous pick and individual cooldowns
 are local to the current session. Building and destination views pause
-the countdown. There are nine possibilities:
+the countdown. There are eight possibilities:
 
 - Two passing neighbors wave, nod and exchange a pair of chirps. A solo
   walker can do a little two-step to a banjo riff with floating notes.
@@ -784,7 +852,6 @@ the countdown. There are nine possibilities:
 - Mr. Krabs cries “Money, money, money!” and sprints to scoop up a loose coin. The coin is part of the
   animation and does not change the player's balance.
 - Plankton sneaks up to the Krusty Krab and Mr. Krabs shouts as he gives chase.
-- Gary meows as he wanders off for a short search.
 - Man Ray tries to hand a dropped coin back to a passing neighbor on a
   paved street. The four-second scene has a 120–210 second cooldown. A
   selection, delivery or new job ends the encounter. The player's wallet
@@ -997,7 +1064,8 @@ after ten production minutes. One collected harvest and an open Chum Bucket
 unlock the 3×3 restaurant in B → Services or the journal. Pay 1,000 coins;
 it opens after five production minutes for 10 XP. Click the restaurant to
 blend two kelp into one Kelp Shake in three production minutes for 12 XP.
-Both slots share their own upgrades and boost, independent of the Juice Bar.
+Each location has two slots and its own boost. Both locations share their
+permanent tier. The Juice Bar upgrades separately.
 Pantry sales pay 5 coins per kelp and 11 per shake.
 
 **Best Frenemies:** follow Mr. Krabs and Plankton from rivalry to truce in
@@ -1012,7 +1080,9 @@ gives 240 seconds of fullness. Dave grows green fur on the second shake.
 After he recovers, claim the partners’ gift once: 100 coins, 25 XP and 1 jelly.
 
 From Dave’s first transformation, SpongeBob and Patrick can also request
-stocked shakes. Each drinker has a separate 20-minute window and 90-second
+stocked shakes. Civilians can request spare portions and can ask for a
+second after the first drink's fullness ends. Check Build → Houses for the
+personal timer. Each drinker has a separate 20-minute window and 90-second
 fur timer. A late shake starts a new window; extra shakes during the effect
 do not extend it. Both timers use active play at 1× even at 20× production
 speed. They resume on reload without counting time away.
@@ -1182,8 +1252,8 @@ Earlier formats retain exactly two destination arrays and open no new sign.
 BBDX (5,791 bytes) stores companion walks with or without the island:
 kind and ticks at 5,763, Gary and jellyfish completion counts at 5,771,
 their cooldowns at 5,779 and FNV-1a at 5,787. A nonzero kind with zero
-ticks waits for collection. The walk timers advance offline. Routes and
-the ambient Gary search are transient. BBDY (5,795 bytes) stores an active
+ticks waits for collection. The walk timers advance offline. Routes are
+transient. BBDY (5,795 bytes) stores an active
 Squidward island visit at 5,787 and FNV-1a at 5,791. Active visits in W
 and X imply SpongeBob. BBDZ (5,811 bytes) adds the active Lagoon phase,
 remaining ticks, guest and remaining stroll time at early departure at
@@ -1283,9 +1353,123 @@ slots are not offered as empty.
 
 ### Infinity City · Story land and engineering checks
 
-The first land purchase in this build upgrades that slot to `BBC2`. Keep
-a backup before opening a town in a different build. Earlier executables
-cannot open expanded slots. No separate land executable is required.
+**City after Full house (HEX-586, HEX-592):** `src/core/expansion.{c,h}`
+derives each chain's allowance from the permanent occupied homes and cumulative
+civilian meal counts. Both survive moves and reloads; no duplicate save counter
+is needed. `src/core/demand.{c,h}` shares a single scan between the dish totals
+and named diners. `src/city_menu.{c,h}`, `src/ui/{city,level,neighborhood,menus}.c`,
+`src/ui/widgets.h`, `src/{game.h,story.c,editor.c,platform/input.c}` route
+Build and Town progress to the City pages. `tests/{city_menu,expansion,demand}_test.c`,
+`CMakeLists.txt`, `packaging/controls.txt` cover thresholds, stock, scrolling
+and navigation. The Assigned filter lists civilians walking to stocked counters.
+
+**Krusty Krab 2 (HEX-576, HEX-577, HEX-579, HEX-586, HEX-590, HEX-592):**
+
+| What to find | Path | Context |
+|---|---|---|
+| Paid sites, production and saved addresses | `src/core/{branches.h,branches.c,branch_jobs.c,production.h,production.c,day.h,day.c,day_save.c,city.c,city_internal.h,city_save.c,housing.c,house_walk.c,demand.c,work.c}` | City owns the extra address. The original jobs stay in Story. The new grill receives two local slots and its own boost. Both use the same recipe book, tier and pantry. `city_street_step` and `city_houses_away` advance branches before earlier work changes its deadlines. |
+| Restaurant interaction | `src/{game.h,editor.h,editor.c,restaurant.c,city_menu.c,story.c,platform/input.c,platform/loop.c}`, `src/ui/{widgets.h,widgets.c,activities.c,city.c,menus.c,museum.c,pickups.c,production.c,recipes.c,story.c}` | Expansion offers the second grill at five occupied homes and twenty civilian meals. Locate in City → Locations. The permanent building ID and job ordinal identify each pickup. The preview and the confirmation both check the selected lot. |
+| Number and opening ribbon | `assets/desktop/grill-marquee.{aseprite,png}`, `src/render/{art.h,sprites.c,homes.h,homes.c,town.c,lighting.c,shadows.c,walk.c,landscape.c}` | The supplied `assets/moves-in/characters/mr-krabs/frames/building/{KrustyKrab,KrustyKrab_producing}.png` stay intact. Export the entire transparent 1364×1092 canvas. Each 682×546 column uses forward lettering for even or odd facing. Draw the upper row for the illuminated 2 and the lower row until the first opening acknowledgment. |
+| Address and gameplay checks | `tests/{branch_jobs,branches,branch_save,branch_render,passport}_test.c`, `CMakeLists.txt`, `packaging/controls.txt` | Check a free move across the boundary, separate boosts, shared upgrade, split jobs, Patrick's arrival, save recovery and the once-only opening. |
+
+**KelpShake 2 (HEX-591):** At ten occupied homes and fifty civilian meals,
+`src/core/{expansion,branches,branch_jobs,work,day_save,city_save}.c` and
+`src/core/{day,branches}.h` support two blenders per address, one shared harvest
+history and one builder. `src/{game.h,restaurant.c,city_menu.c,story.c}` and
+`src/ui/{activities,city,menus,pickups,production,recipes}.c` select the chain
+before placement and the permanent address after purchase. `src/platform/loop.c`,
+`src/editor.h`, `src/restaurant.c` and `tests/station_audio_test.c` handle the
+opening message and the usual order-ready cue for live branch pickups.
+`src/render/{homes.h,town.c,lighting.c,walk.c}`
+use `assets/desktop/{kelpshake,kelpshake-rear}.png` with upright numbers and
+two local activity lights. Check Patrick, map pickups and navigation in
+`tests/{passport,branch_render}_test.c`; see `tests/{branches,branch_jobs,shake_branch_save}_test.c`
+and `CMakeLists.txt` for purchase order, job accounting and save checks.
+`docs/progression.html` and `packaging/controls.txt` describe the unlock.
+
+**City gardens (HEX-593):** `src/core/{expansion,production,day}.{c,h}` keeps
+three additional paid plots available at 5/20 and six total at 10/50.
+`day_plot_limit` still governs Story milestones. `city_plot_limit` includes
+the additional allowance and `city_plot_price` charges for any earned Story
+plots first. Jobs 72–77 follow the 72 original IDs. The array of physical
+sites stays in purchase order. `src/{game.h,editor.c,story.c}` and
+`src/ui/{activities,level,menus,neighborhood,production,recipes,tasks}.c`
+handle individual plots and Seed Shop quantity, cost and timing. The
+planting review keeps street movement and pickups active through
+`src/render/walk.c` and `src/ui/menus.c`.
+`src/core/{city_save.c,day_save.c,day_codec.h}` restore all jobs and origins
+before validating the layout, then check allowances after reading the homes.
+`tests/{day_save,production,passport,shake_branch_save,walk}_test.c` cover old
+layouts, new jobs, offline harvesting, mixed purchases and both restaurant
+chains. `four_blenders` checks an hour of 12, 14 and 18 kelp plots at 1× and
+20× with an eight-kelp buffer and a reload halfway through. See
+`packaging/controls.txt` and `docs/progression.html` for play.
+
+The first land purchase upgrades that slot to `BBC2`. Saving a Story
+footprint outside the original square upgrades it to `BBC3`. A first
+civilian house requires `BBC4`, even on the original sand. Loading a town
+with occupied homes initializes wishes; the next save uses at least `BBC5`.
+The first purchase that needs a stored look ID upgrades the town to `BBC6`.
+Buying Krusty Krab 2 upgrades it to `BBC7`. After the home count comes a
+64-bit branch count. After the look bytes comes a 100-byte record per shop,
+including seven job positions and the opening or builder state. The original
+Story image keeps its own builder indices. Earlier builds cannot open `BBC7`.
+Buying KelpShake 2 uses `BBC8`, with one or two records in purchase order.
+The station identifies the shop Patrick is helping. A grill alone keeps `BBC7`.
+The first paid City plot uses `BBC9`. The branch count can be zero. After
+the counts come four bytes for the number of paid City plots and six
+16-byte records for plots 13–18 (signed x, y, crop and remaining ticks).
+Back up the town before switching builds. The earliest readers for `BBC6`,
+`BBC7`, `BBC8`, `BBC9` and `BBCA` are Waves 26, 31, 34, 35 and 36 respectively.
+Wave 20 cannot read `BBC3`, Wave 23 cannot read `BBC4` and Wave 24 cannot
+read `BBC5` or the new Fred name index in a construction-only `BBC4`.
+Existing towns that use none of these features retain their Story formats.
+No separate land executable is required.
+
+**Personal Kelp Shake tastings (HEX-591):** After Dave first turns green,
+`src/core/{housing.h,civilian_wishes.c}` allows spare drinks in civilian
+wishes. `src/core/city_save.c` writes `BBCA` when a civilian requests or
+has consumed a shake. It allows a zero paid-plot count and appends three
+32-bit fields per home after the branches: lifetime drinks, tasting ticks,
+fur ticks. Validate the sum against collected drinks less named servings
+and stock. Story retains its own named counters and one gift.
+`src/render/{civilian.h,civilian.c,fur.c,homes.c}` applies the effect to
+the current animation frame using the mouth position and `assets/desktop/kelp-shake.png`.
+`src/ui/{housing,city,menus,production,tasks}.c` and `src/restaurant.c` show timers,
+eligibility and the next pickup. See `tests/{civilian_wishes,civilian_meal,shake_branch_save,passport}_test.c`,
+`docs/progression.html` and `packaging/controls.txt`. Run `civilian_meal_test --render`
+to check the straw against all 53 mouths in both directions.
+
+**Civilian counters (HEX-589, HEX-592):** Open either second restaurant to
+enable four optional spaces at each open Krusty Krab, Bakery, Juice Bar
+and Ice Cream Shop. KelpShake counters also require Dave's first
+transformation. The player chooses prepared meals and quantities.
+Stocking moves each serving out of `Kitchen.stock`,
+which always means free stock. Counter meals still occupy storage. A
+withdrawal returns the serving, taking unclaimed food first. Named Story
+orders have priority when stocking. A manual delivery can use a separate
+serving and release the customer's claim.
+
+| What to find | Path | Checks |
+|---|---|---|
+| Stocking and delivery | `src/core/{counter.h,counter.c,city_internal.h,civilian_wishes.c,branch_jobs.c,work.c,day.h,market.c}` | Only finished meals accepted by the selected shop. Include held portions in collection, discards, contest rewards, market Toast, Patrick's stash and committed kelp. Recheck the wish and credit the same reward once, at arrival. |
+| Live trips | `src/core/{counter_walk,city_route,house_walk}.c`, `src/platform/loop.c` | Match by waiting time, travel distance and permanent identity. Check for an entrance at every hop. Keep the wish clock running. No pickup while away. |
+| Player controls | `src/{game.h,editor.h,editor.c,restaurant.c,story.c}`, `src/ui/{counter.c,widgets.h,menus.c,production.c,recipes.c,story.c,work.c}`, `src/platform/input.c`, `src/render/walk.c` | Counter → Stock or Withdraw → quantity → confirm. Check the original and selected branch independently. |
+| Customer tracking | `src/core/demand.{c,h}`, `src/city_menu.c`, `src/ui/{city,housing,wishes}.c` | City → Live wishes → Assigned. Follow the actual fish across a parcel boundary. Show held and free quantities and the destination. |
+| Persistence and tests | `src/core/{city.h,city_save.c}`, `tests/{counter_save,branches,city_menu,demand,passport}_test.c`, `CMakeLists.txt`, `packaging/controls.txt`, `docs/progression.html` | Save and reload a tick before pickup, move a restaurant, withdraw, try a stale confirmation and serve by hand while the diner walks. |
+
+`BBCB` requires Wave 37 or newer. It includes the `BBCA` fields followed by
+eight 20-byte records in grill and slot order: a food index (zero means
+empty), fish ID and offer serial. Unassigned meals have zero IDs. Routes
+resume from the household's saved cell and stride. `BBCC` requires Wave 38:
+if another shop holds food, the counter section includes both grills, both
+KelpShakes, the Juice Bar, Ice Cream Shop and Bakery, in that order. `BBCC`
+also covers a stocked original grill before Krusty Krab 2 has opened. The
+four spaces at each address keep their positions. Emptying the counters
+restores the earliest format that can hold the town. For towns with a second
+restaurant, compare the last loaded or saved slot checksum before replacing an
+existing City file, including after withdrawing the last meal.
+
 `BBC1` is the isolated engineering format. Story rejects it and the
 engineering writer refuses to replace Story files.
 
@@ -1293,25 +1477,40 @@ engineering writer refuses to replace Story files.
 |---|---|---|
 | Sparse parcels and persistent IDs | `src/core/{city.h,city_internal.h,city.c}`, `tests/city_test.c` | HEX-573, HEX-577 · The owner of a `City` frees it once. Keep the existing `FirstDay`, `Town` and their snapshots free of owning pointers. |
 | Story image and expanded save | `src/core/{day_codec.h,day_save.c,city_save.c,save.c,save_file.h}`, `src/platform/loop.c`, `tests/{city,day_save,save_recovery,live_land}_test.c` | HEX-577 · The session owns the city and lends it the active `Game.day`. The selector validates extended saves before offering Continue. |
+| Signed Story placement, construction and storage | `src/core/{town.h,grid.c,day.h,day.c,orchard.c,finds.c,city.h,city_internal.h,city.c,day_codec.h,day_save.c,city_save.c}`, `src/{game.h,story.c,editor.c,ui/menus.c,ui/neighborhood.c}`, `tests/{signed_day,outer_save,outer_story}_test.c` | HEX-577, HEX-580 · `day_town` checks structural validity. `city_check_story` checks the preview and confirmation against live ownership, roads and obstacles. `city_sync_story` publishes the rebuilt addresses after edits. Use `city_validate_layout` before saving. |
 | Land quotes and purchases | `src/core/{city.h,city.c,day.c,day.h}`, `src/{story.c,dialogue_lines.c,game.h,editor.c,platform/input.c}`, `src/ui/{menus,neighborhood,level,passport,tasks}.c`, `tests/{city,live_land,land_panel,progression,dialogue,day,story}_test.c`, `docs/progression.html`, `packaging/controls.txt` | HEX-587 · Opening purchase before the Pineapple, one-time award, stale quotes, migration and the price ceiling. The Bakery still gates the original neighbors. |
 | Versioned parcel terrain | `src/core/{terrain.h,terrain.c,city.c}`, `tests/{terrain,city}_test.c` | HEX-583 · Reserve space for a 3×5 or 5×3 shop and routes between the four edges. Sample from signed cells, version and town seed, then apply root edits. |
-| Signed map and seams | `CMakeLists.txt`, `src/render/{view.h,projection.c,landscape.c,scenery.h,town.c}`, `tests/{projection,landscape_city}_test.c`, `src/ui/title.c` | HEX-580, HEX-587 · Camera-relative terrain, ownership boundaries, road joins and input over signed cells. |
-| Sparse street search | `src/core/city_route.{c,h}`, `tests/city_route_test.c` | HEX-580 · Use a permanent building ID. Paths return an entrance, transfer, blocked, invalid or allocation failure result. The caller releases the hop list with `city_route_free`. |
+| Signed map and seams | `CMakeLists.txt`, `src/render/{view.h,projection.c,landscape.c,scenery.h,town.c,lighting.c,school.c}`, `tests/{projection,landscape_city,outer_render}_test.c`, `src/ui/title.c` | HEX-580, HEX-587 · Camera-relative terrain, ownership boundaries, road joins, depth ordering, lighting and input over signed cells. |
+| Cross-boundary walking and camera follow | `src/render/{walk.h,walk.c,gary.c,bubble_ride.c,encounters.c}`, `src/{game.h,story.c,editor.h,editor.c,platform/input.c,platform/loop.c,ui/level.c,ui/story.c}`, `tests/{outer_walk,outer_companions,outer_story,camera_sim}_test.c`, `packaging/controls.txt` | HEX-580, HEX-581 · A long trip uses successive route segments and the current doorway. Only blocked time counts against the timeout. Camera tracking is independent of interaction focus. |
+| Sparse street search | `src/core/city_route.{c,h}`, `tests/city_route_test.c` | HEX-580 · Use a permanent building ID or an exact cell. Expanded trips use A* with a lower bound for unavoidable sand. Classic roads retain their original ordering. The caller releases the hop list with `city_route_free`. |
+| Civilian House art and Sandbox | `assets/moves-in/shared/frames/building_accents/FishHouse3_LightBlue.png`, `assets/desktop/civilian-house-rear.{svg,png}`, `src/{catalog.h,catalog.c,ui/menus.c,render/sprites.c,render/lighting.c,render/walk.c}`, `src/core/city.c`, `tests/civilian_house_test.c`, `CMakeLists.txt`, `docs/runtime-assets.tsv` | HEX-574 · Use the complete supplied accent as the front. Export the rear SVG at 490×802 with rsvg-convert. The orange door sill is at (172,365) in the 245×401 front. |
+| Additional house styles | `assets/moves-in/shared/frames/building_accents/FishHouse{1_Green,4_Orange,5_Purple,2_Red}.png`, `tools/civilian_rears.py` → `assets/desktop/civilian-{tower,bend,terrace,pier}-rear.png`, `src/core/housing.c`, `tests/{catalog,civilian_house,housing,house_render}_test.c` | HEX-574 · Run `python tools/civilian_rears.py` with Pillow and rsvg-convert to rebuild the four backs. Styles share a 2×2 lot. A Story address determines its style. Keep Sandbox kind IDs in save order. |
+| Full house eligibility, purchase and address book | `src/core/level.{c,h}`, `src/{game.h,story.c,editor.h,editor.c,platform/input.c,ui/level.c,ui/menus.c,ui/neighborhood.c,ui/passport.c,ui/story.c,ui/housing.c,ui/widgets.h}`, `tests/passport_test.c`, `packaging/controls.txt` | HEX-575, HEX-582 · The claimed level 35 stamp requires 17 Story residents. Occupied civilian homes are counted separately. |
+| Persistent households, rent and walking | `src/core/{housing.h,housing.c,house_walk.c,city.c,city_internal.h,city_route.c,city_save.c}`, `src/platform/loop.c`, `tests/{housing,house_walk,house_save,camera_sim}_test.c` | HEX-577, HEX-581, HEX-582 · One ID pair per address. The session owns the array; never retain an element pointer across purchases or slot changes. |
+| Civilian fish and houses on the street | `assets/desktop/civilian-{fred,yellow,spotted,salmon}.{aseprite,png}`, `src/render/{art.h,sprites.c,civilian.h,civilian.c,homes.h,homes.c,town.c,lighting.c,shadows.c,walk.c,gary.c,bubble_ride.c,encounters.c}`, `tests/{civilian_art,house_render}_test.c`, `CMakeLists.txt` | HEX-578, HEX-582 · Look IDs 0–3 use individual sheets in the listed order. Export 18 columns of untrimmed 112×160 cells, tags Idle/Walk/Eat/Sip. Use the same cell for painting and alpha picking. `civilian_art_test --render` checks both directions in a hidden window. |
+| Expanded civilian crowd | `assets/desktop/civilian-crowd-{0..9}.{aseprite,png}`, `tools/street/{design,surf,bathers,beach,neighbors,downtown,motion,bake}.py`, `tools/street/timeline.lua`, `src/render/{art.h,crowd.inc,civilian.h,civilian.c,sprites.c,homes.c}`, `src/platform/loop.c`, `src/ui/{housing,wishes}.c`, `src/core/{housing.h,housing.c,city_save.c}`, `tests/{house_save,civilian_save,civilian_art,civilian_meal}_test.c`, `CMakeLists.txt` | HEX-598 · Preserve the order of looks 4–52 and the named look table. Each design has 72 frames: Idle, Walk, Eat and Sip. Each PNG contains five designs stacked vertically, except the last with four. Load only sheets needed by this town and its current purchase preview. Keep one picking bit per source pixel at alpha ≥48. |
+| Civilian wishes, food drops and meal counts | `src/core/{civilian_wishes.c,house_walk.c,housing.h,city_save.c,day.c,day.h}`, `src/{game.h,story.c,editor.h,platform/input.c,platform/loop.c,render/homes.c,ui/housing.c,ui/wishes.c}`, `tests/{civilian_wishes,civilian_save,civilian_meal,passport,camera_sim}_test.c` | HEX-584 · Capture fish IDs and offer serials at pickup. The pointer gesture owns the snapshot. `city_deliver` commits the stock, payout and count together. Use `civilian_meal_test --render` for the hidden bite and straw contact check. |
+| Occupied land and clearing | `src/core/{day.h,day.c,finds.c}`, `src/{clearing.c,clear_brush.c,render/landscape.c,ui/finds.c}`, `tests/house_land_test.c` | HEX-580, HEX-582 · The city occupant index also covers the original portion of a civilian home. Check it before placing finds, clearing, painting roads or restoring a stroke. |
 | Road strokes, clearing jobs and cakes | `src/core/{city_clear.h,city_stroke.c,city_stroke.h,day.c,city.c}`, `src/{clear_brush.h,clear_brush.c,clearing.c,editor.c,platform/input.c}`, `src/ui/{clearing.c,menus.c}`, `tests/{city_stroke,live_land,outer_clear,clear_brush,cake}_test.c` | HEX-580, HEX-583 · Shared costs and time rules on both sides of the old map edge. Ctrl+Z restores both parts of a road stroke. |
-| Story simulation baseline | `src/render/{walk.c,encounters.c,bubble_ride.c}`, `tests/{camera_sim,bubble_ride,good_deed}_test.c` | HEX-581 · `camera_sim_test` compares 18,000 ticks across fixed, distant and panning views at both speeds in two Story towns. Use `--repro` for the two-resident bubble case or `--benchmark` for timing. The full baseline has 20 Story residents and 16 parcels. |
+| Shared building and clearing limit | `src/core/{elapsed.h,elapsed.c,day.h,day.c,housing.h,housing.c,house_walk.c,work.c}`, `src/{game.h,story.c,clearing.c,clear_brush.h,clear_brush.c,platform/input.c,platform/loop.c,render/town.c}`, `src/ui/{menus,neighborhood,housing,clearing,construction,pickups}.c`, `tests/{day,elapsed,housing,house_walk,house_save,camera_sim,civilian_wishes,clear_brush,outer_clear}_test.c` | HEX-599 · Recheck `city_work_slots` on confirmation. Story uses `city_begin_build` with the attached city. `WorkQueue` assigns existing paid work to two available workers. For each interval advance homes before clearing, and clearing before Story construction, so each uses the original deadlines. |
+| Story simulation baseline | `src/render/{walk.c,encounters.c,bubble_ride.c}`, `tests/{camera_sim,bubble_ride,good_deed}_test.c` | HEX-581 · `camera_sim_test` compares 18,000 ticks across three views at both speeds in three Story towns. Use `--repro` for the two-resident bubble case or `--benchmark` for timing. The full baseline has 20 Story residents and 16 parcels. The eight-parcel case follows Dave across zero while paving changes and a batch finishes. |
 
 The original 4×4 mask produces one owned parcel per set bit. The central
 four are free. All later parcels are 9×9, indexed by signed coordinates,
 and must share a full edge with an earlier purchase. Floor division puts
 cell `(-1,-1)` in parcel `(-1,-1)` at local cell `(8,8)`. A separate
 placement state marks items in storage. The existing Story layout and
-jobs remain authoritative in the original parcels. The example uses
-the Cone House as a placeholder for a civilian address.
+jobs remain authoritative in every parcel. The engineering example accepts
+the Civilian House and the earlier Cone House placeholder as distinct kinds.
 
-Both city formats store a 44-byte little-endian header: magic, Story byte count,
+All four city formats store a 44-byte little-endian header: magic, Story byte count,
 64-bit terrain seed, generation version, next 64-bit ID and two 64-bit
-counts. After the embedded Story image, `BBC2` adds a 32-bit mask: bit 0
-marks any cleared outer root, bits 1–16 identify clearing jobs stored
+counts. `BBC3` retains the signed 32-bit Story coordinates and inserts 16 bytes
+after the embedded image: a 64-bit lot mask and 32-bit extra plot mask for
+items placed at exactly `(-1,-1)`, then a 32-bit flag distinguishing an
+explicitly placed outer school course from a compact legacy school. The
+rest follows `BBC2`. Its 32-bit clearing mask uses bit 0 to
+mark any cleared outer root; bits 1–16 identify clearing jobs stored
 with signed x, y, kind and ticks. The extra parcels follow in purchase order
 (two signed coordinates and 81 edit bytes each), then dynamic buildings,
 civilians and production orders in increasing ID order, then FNV-1a.
@@ -1320,6 +1519,58 @@ validated footprints. Derived Story IDs below 4096 refer to their source
 slots; a new record takes the next ID, even after deleting the last one.
 Each civilian refers to a home and each order to a kitchen and local slot.
 Loading builds a replacement city before releasing the live one.
+
+`BBC4` stores the same placement masks (zero when no exterior land exists),
+then an unsigned 64-bit household count before the clearing mask. Each 84-byte
+home after the dynamic records stores the address and fish IDs, position,
+facing, construction, rent, appearance, random state, name, favorite, walk
+phase, both ends of a stride, elapsed ticks, rest and facing direction.
+`BBC5` appends one 44-byte wish record per home in the same order, before
+the checksum. It stores the offer serial, random state, current, fallback,
+excluded and previous dish, offer age, fullness, serving count and meal
+animation time. At least one record has a nonzero offer serial. Unopened
+houses have all-zero records. A stale save cannot roll back a delivery.
+`BBC6` includes the full wish array even if every house is under construction.
+One byte per address follows it, in the same order, specifying the permanent
+look. Use `CityHome.look` for the portrait, street art, foot and mouth.
+`appearance` still offsets idle motion and supplies the legacy low two bits
+when loading `BBC4` and `BBC5`. Use the oldest format that preserves all
+households. Loading alone never replaces an old fish.
+Verify every occupant and reference before replacing the current save.
+
+**Crowd artwork:** the supplied `assets/moves-in/shared/video/1_intro.m4v`
+at 00:39 shows all four designs outside the Krusty Krab. Additional views
+under `assets/moves-in/characters/` are `spongebob/video/7_spongebob.m4v`
+at 00:29 and 00:34, `plankton/video/3_plankton.m4v` at 00:19 and
+`sandy/video/2_sandy.m4v` at 00:08.5 and 00:16. The desktop poses are
+new adaptations of these frames. The [incidental list](https://spongebob.fandom.com/wiki/List_of_incidental_characters)
+identifies Fred (001), the yellow fish in blue shorts (041) and the spotted
+blue fish (067). The salmon fish resembles 002 but wears teal trousers in
+the supplied footage. Check the actual shirt, fin and face in the shorts
+when editing. The 49 additional looks come from the player's eleven supplied
+screenshots of the list. Morty (37B) appears twice, 067 is already in the
+original set, and Steve (107/107A) has one shared reference row. The new
+artwork uses drawn silhouettes, clothing, articulated limbs, eyes and mouths.
+No screenshots are needed for drawing, building or playing.
+
+**Crowd animation export:** From the repository root, with Pillow,
+`rsvg-convert` and Aseprite 1.3, use a fresh working directory:
+
+```sh
+python tools/street/bake.py build/fish
+aseprite -b --script build/fish/timeline.lua
+```
+
+The Python pass draws the layered cells and writes contact points in
+`src/render/crowd.inc` and `docs/fish-poses.js`. The Lua pass assembles
+nine layers and 18-frame animation tags in Aseprite, then exports each
+composited PNG. The rebuild replaces the Aseprite files. To keep manual cel
+edits, run the generated script with `--script-param export=1` before
+`--script`, and adjust contact data if the feet or mouth moved. Use
+`--script-param pack=3` to export just the fourth group. Keep 112×160 cells,
+18 columns, no gutters. The renderer crops to (3,2,106,156). The ground is
+the bottom of that crop. Hold durations sum to 3 s, 600 ms, 1667 ms and
+1667 ms respectively.
 
 ### Ticki Tacka Town assets
 
@@ -1399,7 +1650,7 @@ product 14. `Resources.csv` lists kelp as non-consumable with Reward Gold 38.
 | Spontaneous beach visits, meals and BBDZ | `src/core/{day.h,day.c,work.c,day_save.c}`, `src/{game.h,story.c,destination.c}`, `src/ui/{activities,destination,lagoon,tiki,school,fishing,work,wishes,menus}.c`, `src/ui/widgets.h`, `src/render/{town,actors,walk,meal}.c`, `src/platform/{input,loop}.c`, `tests/{lagoon_guest,fields,day_save,walk}_test.c`, `CMakeLists.txt` | HEX-523, HEX-538, HEX-543 |
 | Goo Lagoon sign walks and shoreline entrance | `src/{game.h,destination.c}`, `src/core/{day.h,day.c,work.c,elapsed.c}`, `src/render/{walk.h,walk.c,town.c,actors.c}`, `src/ui/{activities,lagoon,beach,destination,tasks,school,work}.c`, `src/platform/loop.c`, `tests/{walk,fields,commute,larry,day_save}_test.c`. | HEX-538, HEX-552–554 |
 | Wish granted · independent celebrations | `src/{game.h,story.c,destination.c}`, `src/render/{actors,meal,town,walk,routines,encounters,sprites}.c`, `src/render/art.h`, `src/platform/{loop.c,mixer.c,mixer.h}`, `src/ui/{activities,beach,fields,fishing,lab,leash,school,tiki,work}.c`, `tests/{story,visits,rig_data}_test.c`. Only a successful drop arms a reaction. Use the same delivery path for future cast additions. | [HEX-522](https://linear.app/hexdigest/issue/HEX-522), HEX-529–535 |
-| Gary at the Pineapple, click and search | `src/render/{gary.c,walk.c,walk.h,actors.c,art.h,sprites.c,town.c,lighting.c}`, `src/{game.h,editor.c,audio.h}`, `src/ui/{wishes,story}.c`, `src/platform/{input,mixer}.c`, `tests/gary_test.c`. Supplied `assets/moves-in/characters/gary/{portraits/Gary_Portrait.png,voice/en/GA006_rev1.wav,animations/Gary_S_Idle.json,animations/Gary_S_Walk.json}`. | HEX-41, HEX-274, HEX-331, HEX-524 |
+| Gary at the Pineapple, click and walks | `src/render/{gary.c,walk.c,walk.h,actors.c,art.h,sprites.c,town.c,lighting.c,encounters.c,encounters.h}`, `src/{game.h,editor.c,story.c,audio.h}`, `src/ui/{wishes,story,leash}.c`, `src/platform/{input,mixer}.c`, `tests/{gary,encounters,outer_companions,leash_story}_test.c`, `docs/progression.html`. Supplied `assets/moves-in/characters/gary/{portraits/Gary_Portrait.png,voice/en/GA006_rev1.wav,animations/Gary_S_Idle.json,animations/Gary_S_Walk.json}`. | HEX-41, HEX-274, HEX-331, HEX-524 |
 | Companion walks, release, cooldown and BBDX | `src/core/{day.h,work.c,day_save.c}`, `src/render/{companions,walk,gary,meal,town}.c`, `src/ui/{activities,leash,menus}.c`, `src/ui/widgets.h`, `src/{game.h,story.c}`, `src/platform/{input,loop}.c`, `tests/{leash,leash_story,gary,day_save}_test.c`. | HEX-114, HEX-340, HEX-342, HEX-525 |
 | Orchard placement, growth, harvest and relocation | `src/catalog.{c,h}`, `src/{game.h,story.c}`, `src/core/{orchard.c,day.c,day.h}`, `src/ui/{menus,neighborhood,pickups}.c`, `src/render/{art.h,sprites.c,town.c,lighting.c}`, `tests/{orchard,orchard_story}_test.c`. Source `assets/moves-in/source/obb/assets/Spreadsheets/export/{Trees,ItemIdentities}.csv`. | HEX-261 |
 | 28 products, drink gates, sales, preferences, fullness and slurp | `src/core/{production,day,preferences}.{c,h}`, `src/core/selling.c`, `src/ui/{production,story,recipes,wishes}.c`, `src/render/{sprites,meal}.c`, `src/platform/mixer.c`, `tests/{drinks,preferences,production,pantry,juice}_test.c`. Source `assets/moves-in/source/obb/assets/Spreadsheets/export/{Recipes,Resources,Units,Wishtables}.csv`. | HEX-266, HEX-260, HEX-455, HEX-458–459 |
@@ -1479,7 +1730,7 @@ product 14. `Resources.csv` lists kelp as non-consumable with Reward Gold 38.
 | Bubble passenger and Patrick’s net mishap | `src/{game.h,story.c}`, `src/render/{encounters.h,encounters.c,bubble_ride.c,walk.c,actors.c,rig_mood.c,lighting.c,net.h,net.c,town.c}`, `tests/{bubble_ride,encounters,retreat}_test.c`, `CMakeLists.txt`. Reuses SpongeBob’s `SpongeBob_S_IdleBubble` wand clip, the cast rigs and net, with `assets/moves-in/audio/effects/{BubbleWoosh,SB_NET_FX,Pop}.wav`. | HEX-326, HEX-338, HEX-560 |
 | Random city events and animation | `src/render/{encounters.h,encounters.c,walk.h,walk.c,gary.c,actors.c,rig_mood.c,town.c}`, `src/game.h`, `tests/{encounters,walk,gary}_test.c`. Shared clock, encounter eligibility, facing, raised fins, stumble and two-step. | HEX-116, HEX-334, HEX-337, HEX-548–549, HEX-551 |
 | Citizen stumble voice | `src/audio.h`, `src/platform/mixer.c`, `assets/moves-in/characters/bottomite/voice/en/Bottomite1_17_EN.wav` (`Citizen_Ouch` in `assets/moves-in/catalog/sound-events.tsv`). Effects volume and mute apply to the yelp. | HEX-550 |
-| Street sounds and wordless stumble | `src/audio.h`, `src/render/encounters.{c,h}`, `src/platform/mixer.{c,h}`, `tests/encounters_test.c`. The mixer plays each beat once, independently of player actions. Greeting chirps and snoring are generated in the mixer. Supplied `assets/moves-in/audio/effects/{SB_BANJO_FX,BubbleWoosh,Pop}.wav`, `assets/moves-in/characters/mr-krabs/voice/en/MrKrabs_44_EN.wav` and Gary's meow. | HEX-557–558 |
+| Street sounds and wordless stumble | `src/audio.h`, `src/render/encounters.{c,h}`, `src/platform/mixer.{c,h}`, `tests/encounters_test.c`. The mixer plays each beat once, independently of player actions. Greeting chirps and snoring are generated in the mixer. Supplied `assets/moves-in/audio/effects/{SB_BANJO_FX,BubbleWoosh,Pop}.wav`, `assets/moves-in/characters/mr-krabs/voice/en/MrKrabs_44_EN.wav`. | HEX-557–558 |
 | Mr. Krabs’ coin dash voice | `assets/desktop/krabs-money.wav` · Consecutive “Money, money, money!” calls from `assets/moves-in/characters/mr-krabs/voice/en/MrKrabs_161_EN.wav` (`MK_MoneyGonnaMakeMoney`), samples `[42777,78849)` at 44.1 kHz mono PCM16, 10 ms sine-squared fade in and 60 ms cosine-squared fade out. `CMakeLists.txt`, `src/platform/mixer.c`. | HEX-559 |
 | Decor, lights, moves, refunds, Sandbox undo and saves | `src/catalog.{c,h}`, `src/core/{day.c,grid.c,town.h,save.c}`, `src/{editor,story}.c`, `src/ui/{menus,neighborhood,decor}.c`, `tests/{decor,core}_test.c` | HEX-167, HEX-179–189 |
 | Player's Hall Monitor screenshot adaptation | `assets/desktop/wanted-poster.aseprite` → `assets/desktop/wanted-poster.png` · post, paper, lettering, yellow sketch | HEX-168, HEX-186 |
@@ -1503,11 +1754,11 @@ product 14. `Resources.csv` lists kelp as non-consumable with Reward Gold 38.
 | Daily reward card and BBE1 | `src/core/{daily.h,daily.c,day.h,day.c,day_save.c}`, `src/{game.h,story.c,editor.c}`, `src/platform/{loop,mixer}.c`, `src/ui/{story.c,level.c,menus.c,widgets.h}`, `CMakeLists.txt`, `tests/{daily,day_save,story}_test.c`. See the level table above and `assets/moves-in/data/localization-data/EN_Sheet1.xml`. | HEX-284, HEX-561–563 |
 | Daily bonus · Today panel | `assets/moves-in/shared/frames/SpongebobUI/DailyBonus_TodayPanel.png` at the supplied 178:200 aspect, `src/render/{art.h,sprites.c}`. | HEX-564 |
 | Level 6–10 job bonuses | `src/core/{level.h,level.c,day.c,production.h,production.c,day_save.c}`, `src/ui/{level,production,tasks}.c`, `src/{game.h,story.c,platform/loop.c,render/town.c}`, `tests/{level,production,chum,juice,story,day_save}_test.c` | [HEX-255](https://linear.app/hexdigest/issue/HEX-255) |
-| Barg'N-Mart ingredient specials and BBDS | `src/core/{market.c,day.h,day.c,day_save.c}`, `src/game.h`, `src/story.c`, `src/ui/{production,neighborhood}.c`, `tests/{market,day_save,juice,pantry}_test.c`, `assets/moves-in/source/obb/assets/Spreadsheets/export/{Vendors,VendingStock}.csv` | [HEX-271](https://linear.app/hexdigest/issue/HEX-271) |
+| Barg'N-Mart ingredient specials and BBDS | `src/core/{market.c,day.h,day.c,day_save.c,branch_jobs.c}`, `src/game.h`, `src/story.c`, `src/ui/{production,neighborhood}.c`, `tests/{market,day_save,juice,pantry,passport}_test.c`, `assets/moves-in/source/obb/assets/Spreadsheets/export/{Vendors,VendingStock}.csv` | [HEX-271](https://linear.app/hexdigest/issue/HEX-271) · `city_market_buy` checks the same shared capacity as the Buy button. |
 | Click-away selection and resident hints | `src/editor.c`, `src/platform/input.c`, `src/story.c`, `src/clearing.c`, `tests/editor_test.c` | HEX-120 |
-| Expressions and patience | `src/render/mood.h`, `src/render/mood.c`, `src/render/sprites.c`, `src/render/town.c`, `tests/mood_test.c`. `assets/desktop/moods.aseprite` → `assets/desktop/moods.png`. Columns in resident order, rows happy, curious and impatient, 128×256 with 8 px gutters. | HEX-132–138 |
+| Expressions and patience | `src/render/{mood.h,mood.c,rig_mood.c,actors.c,sprites.c,town.c}`, `tests/mood_test.c`. `assets/desktop/moods.aseprite` → `assets/desktop/moods.png`. Columns in resident order, rows happy, curious and impatient, 128×256 with 8 px gutters. Squidward has separate weights and smile timing. His default panel and gallery portrait is `assets/moves-in/characters/squidward/obb/portraits/Squidward_Annoyed.png`. The original `Portrait_Squidward.png` remains a source reference. | HEX-132–138 |
 | Patrick and Squidward meal faces | `assets/desktop/neighbor-meals.aseprite` → `assets/desktop/neighbor-meals.png`, `src/render/meal.c`. Patrick then Squidward, open bite above chew. | HEX-118–119 |
-| Wild jellyfish motion and palettes | `src/render/jellies.h`, `src/render/jellies.c`, `src/render/jelly_art.c`, `tests/jellies_test.c`. World-space motion, procedurally drawn bells and tendrils, no click capture. | HEX-139–140 |
+| Wild jellyfish motion and palettes | `src/game.h`, `src/core/city.{c,h}`, `src/render/{jellies.h,jellies.c,jelly_art.c,town.c,companions.c}`, `tests/{jellies,camera_sim}_test.c`. Three city swimmers at most. Local fishing targets and the leash take priority over ambient swimmers. No click capture. | HEX-139–140 |
 | Net Store, planning and fishing controls | `src/catalog.h`, `src/catalog.c`, `src/core/day.c`, `src/story.c`, `src/ui/{neighborhood,tasks,level,fishing,story,menus}.c`, `src/platform/input.c`, `src/game.h` | HEX-101–103 |
 | Net Store and menu icon | `assets/desktop/net-store.aseprite` → `assets/desktop/net-store.png`. Adapted from `assets/moves-in/shared/frames/building/BubbleStand.png`, `assets/moves-in/shared/frames/debrisdeco/Icon_JellyFishNet.png`. Sound `assets/moves-in/audio/effects/SB_NET_FX.wav`, `src/platform/mixer.c`. | HEX-153 |
 | Shared rarity weights, two-minute trips, claims and persistence | `src/core/fishing.c`, `src/core/day.h`, `src/core/day_save.c`, `src/platform/loop.c`, `tests/{fishing,fishing_story,day_save,jellies}_test.c` | HEX-149–151 |
@@ -1523,6 +1774,7 @@ product 14. `Resources.csv` lists kelp as non-consumable with Reward Gold 38.
 | Building-specific production, pantry, location hints, balances | `src/ui/production.c`, `src/ui/story.c`, `src/ui/tasks.c`, `src/story.c` | HEX-66, HEX-85 |
 | Single-column Wishes tray, scroll, moving targets, drag capture and payout | `src/ui/wishes.c`, `src/ui/widgets.h`, `src/platform/input.c`, `src/story.c`, `src/ui/pickups.c`, `tests/juice_test.c` | HEX-61, HEX-87, HEX-356 |
 | HUD rail, payout endpoints and fixed journal tabs | `src/ui/{menus,story,decor,pickups,widgets,tasks}.c` | HEX-357–358 |
+| High-resolution Move, Pantry and Build buttons | `assets/desktop/hud-{move,pantry,build}.{aseprite,png}`, `src/render/sprites.c`, `CMakeLists.txt`, `docs/runtime-assets.tsv` | HEX-357 · Export each 512×512 RGBA frame without trimming. Keep the labels and hit areas in `src/ui/{story,widgets}.c`. The wood comes from `assets/moves-in/shared/frames/SpongebobUI/MenuButton_blank.png`, the house from `assets/moves-in/characters/spongebob/frames/building/PineappleHouse.png`. The original `EditToggle_Building.png`, `InventoryIcon_Big.png` and `StoreIcon_Big.png` remain in the local import as references. |
 | Seeded meal demand, expiry, no-penalty refresh and lesson retries | `src/core/{day.c,day.h,preferences.c}`, `src/platform/loop.c`, `src/ui/wishes.c`, `tests/{preferences,day,jelly_food}_test.c` | HEX-359–360 |
 | Story construction, dynamic striped sign, earned jelly skips and save extension | `src/core/{day.h,day.c,day_save.c}`, `src/{story,editor}.c`, `src/platform/loop.c`, `src/render/{town,lighting}.c`, `src/ui/{construction,level,tasks,neighborhood,fishing,menus}.c`, `tests/{day,story,day_save,dialogue,plankton}_test.c` | HEX-258, HEX-362–363, HEX-365 |
 | Permanent station efficiency and Shift-click batches | `src/core/day.c`, `src/{game.h,story.c,editor.c}`, `src/ui/{production,recipes}.c`, `src/platform/input.c`, `tests/{juice,pantry}_test.c` | HEX-364, HEX-385 |
@@ -1559,8 +1811,8 @@ product 14. `Resources.csv` lists kelp as non-consumable with Reward Gold 38.
 | Headless checks | `tests/core_test.c`, `tests/catalog_test.c`, `tests/projection_test.c`, `tests/picking_test.c`, `tests/editor_test.c` | HEX-57 |
 
 The sandbox’s editable 36×36 map starts with 40 objects and 133 street tiles. The first
-32 catalog entries and 21 additional entries on the last three `catalog_item`
-pages are placeable. Scenery draws on unoccupied sand without
+32 catalog entries, the ninth Homes card and 21 additional entries on the
+last three `catalog_item` pages are placeable. Scenery draws on unoccupied sand without
 claiming a plot. Append stable IDs rather than reordering saved kinds. CMake
 stages the PNG paths in the runtime tables plus `path0.png` through
 `path15.png` under `build/assets/`. Keep these paths literal and relative to
@@ -1751,7 +2003,7 @@ runtime exports separate from this source library.
 | Bun, XP, onion, salad, ketchup and grilled patty | `shared/frames/debrisdeco/{Bun,IconXP_1,onion,Salad,KetchupPacket,Patty}.png` | HEX-62, HEX-63, HEX-65, HEX-67, HEX-68, HEX-71 |
 | Crop stages | `shared/frames/debrisdeco/{Lettuce,Tomato,Onion}_{Seeded,HalfGrown,FullGrown}.png` | HEX-15, HEX-20, HEX-65 |
 | Town menu | `shared/interface/splash_bg.png` (top 2048×1152), `shared/frames/SaveGameUI/title.png` | HEX-70 |
-| Wish bubble, timer, bag and jelly | `shared/frames/SpongebobUI/{wish_cloud,TimerIcon,InventoryIcon_Big,IconJellyfishJelly}.png` | HEX-69, HEX-66 |
+| Wish bubble, timer and jelly | `shared/frames/SpongebobUI/{wish_cloud,TimerIcon,IconJellyfishJelly}.png` | HEX-69, HEX-66 · See HEX-357 for the Pantry case. |
 | First residents | `characters/{spongebob,mr-krabs,dave}/obb/portraits/` → `Portrait_SpongeBob.png`, `Portrait_MrKrabs.png`, `Portrait_Dave.png` respectively | HEX-11, HEX-35, HEX-54 |
 
 ## Handoff rules

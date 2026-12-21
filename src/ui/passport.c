@@ -242,6 +242,19 @@ static void details(Ui *ui, int level, int done)
                     "Stamped! Your jelly has been added to the jar.","Next goal",{ACT_STAMP_SELECT,passport_next(d)}};
         if (done == STAMP_COUNT) r = (Route){r.hint,"Town progress",{ACT_CLOSE,0}};
     } else r = route(d,level,goal);
+    if (goal->kind == STAMP_POPULATION) {
+        HousingStatus housing = day_housing_status(d);
+        if (housing == HOUSING_READY)
+            r = (Route){done == STAMP_COUNT ? "All 25 stamps collected! Add homes whenever you like." :
+                        "Each civilian house welcomes one new neighbor.","Civilian homes",{ACT_HOUSES,0}};
+        else if (housing == HOUSING_NEEDS_STAMP && state == STAMP_READY && r.action.type != ACT_BLOCK)
+            r.hint = "Stamp Full house for 5 jelly and unlock civilian homes.";
+        else if (housing == HOUSING_NEEDS_RESIDENTS) {
+            int left = FULL_TOWN-day_population(d);
+            r.hint = TextFormat("Welcome %d more Story %s. Civilian homes count separately.",
+                                left,left == 1 ? "resident" : "residents");
+        }
+    }
 
     if (ui->draw) {
         Rectangle box = {125,449,1030,172};

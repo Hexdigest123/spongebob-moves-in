@@ -8,6 +8,7 @@
  * clamped and given a small negative LOD bias so minified art stays crisp.
  * Terrain also gets anisotropic filtering for the 2:1 diamond squash. */
 #include "render/art.h"
+#include "render/civilian.h"
 #include "render/lighting.h"
 #include "render/shadows.h"
 #include "render/signage.h"
@@ -36,7 +37,7 @@ enum {
 /* Paths are relative to assets/moves-in/ and confirmed in catalog/files.tsv. */
 static const char *const ui_paths[UI_COUNT] = {
     [UI_OPTIONS] = "shared/frames/SpongebobUI/OptionsIcon_Big.png",
-    [UI_BUILD] = "shared/frames/SpongebobUI/StoreIcon_Big.png",
+    [UI_BUILD] = "desktop/hud-build.png",
     [UI_PATH] = "shared/frames/SpongebobUI/EditToggle_Path.png",
     [UI_HOME] = "shared/frames/SpongebobUI/GoHomeMenuButton.png",
     [UI_BOAT] = "shared/frames/debrisdeco/Boat1.png",
@@ -46,7 +47,7 @@ static const char *const ui_paths[UI_COUNT] = {
     [UI_TICK] = "shared/frames/SpongebobUI/AcceptCircleBtn.png",
     [UI_CANCEL] = "shared/frames/SpongebobUI/CancelCircleBtn.png",
     [UI_ROUND] = "shared/frames/SpongebobUI/MenuButton_blank.png",
-    [UI_MOVE] = "shared/frames/SpongebobUI/EditToggle_Building.png",
+    [UI_MOVE] = "desktop/hud-move.png",
     [UI_REMOVE] = "shared/frames/SpongebobUI/ActionStrip_Stash.png",
     [UI_BUBBLE] = "shared/frames/debrisdeco/Bubble.png",
     [UI_FLOWER] = "shared/frames/SpongebobUI/LoadingScreen_Flower.png",
@@ -67,7 +68,7 @@ static const char *const ui_paths[UI_COUNT] = {
     [UI_STADIUM] = "desktop/sand-stadium.png",
     [UI_KAREN] = "characters/karen/obb/portraits/Portrait_Karen.png",
     [UI_TIMER] = "shared/frames/SpongebobUI/TimerIcon.png",
-    [UI_INVENTORY] = "shared/frames/SpongebobUI/InventoryIcon_Big.png",
+    [UI_INVENTORY] = "desktop/hud-pantry.png",
     [UI_WISH] = "shared/frames/SpongebobUI/wish_cloud.png",
     [UI_SPLASH] = "shared/interface/splash_bg.png",
     [UI_CHOOSE] = "shared/frames/SaveGameUI/title.png",
@@ -143,7 +144,7 @@ static const char *const people_paths[RESIDENT_COUNT] = {
     [SPONGEBOB] = "characters/spongebob/obb/portraits/Portrait_SpongeBob.png",
     [DAVE] = "characters/dave/obb/portraits/Portrait_Dave.png",
     [PATRICK] = "characters/patrick/obb/portraits/Portrait_Patrick_Neutral.png",
-    [SQUIDWARD] = "characters/squidward/obb/portraits/Portrait_Squidward.png",
+    [SQUIDWARD] = "characters/squidward/obb/portraits/Squidward_Annoyed.png",
     [SANDY] = "characters/sandy/obb/portraits/Portrait_Sandy.png",
     [JUDY] = "characters/judy/obb/portraits/Portrait_Judy.png",
     [HARRY] = "characters/harry/obb/portraits/Portrait_Harry.png",
@@ -367,17 +368,26 @@ static void load_rear_views(Art *art, LoadReport *report)
     static const int sites[] = {SITE_TRAP,SITE_CASTLE,SITE_STADIUM};
     enum { TOWN_FRAMES = sizeof buildings / sizeof *buildings };
     _Static_assert(TOWN_FRAMES + sizeof sites / sizeof *sites == 36, "Check rear elevation atlas");
-    for (int i = 0; i <= 36; ++i) {
-        // The original atlas is full. Later shops supply a matching rear file.
-        bool separate = i == 36;
+    // The original atlas is full. Later buildings supply a matching rear file.
+    static const struct { int kind; const char *path; } extra[] = {
+        {KELPSHAKE,"desktop/kelpshake-rear.png"},
+        {CIVILIAN_HOME,"desktop/civilian-house-rear.png"},
+        {CIVILIAN_TOWER,"desktop/civilian-tower-rear.png"},
+        {CIVILIAN_BEND,"desktop/civilian-bend-rear.png"},
+        {CIVILIAN_TERRACE,"desktop/civilian-terrace-rear.png"},
+        {CIVILIAN_PIER,"desktop/civilian-pier-rear.png"}
+    };
+    for (int i = 0; i < 36+(int)(sizeof extra/sizeof *extra); ++i) {
+        bool separate = i >= 36;
         bool site = !separate && i >= TOWN_FRAMES;
-        int k = separate ? KELPSHAKE : site ? sites[i-TOWN_FRAMES] : buildings[i];
+        int k = separate ? extra[i-36].kind : site ? sites[i-TOWN_FRAMES] : buildings[i];
         Texture2D front = site ? art->ui[UI_TRAP+i-TOWN_FRAMES] : art->objects[k];
         int span = front.width > front.height ? front.width : front.height;
         if (!span) continue; // Missing front already reported.
         Rectangle box = {(i%COLUMNS)*SIDE,(i/COLUMNS)*SIDE,
                          (SIDE*front.width+span/2)/span,(SIDE*front.height+span/2)/span};
-        Image frame = separate ? load_image("desktop/kelpshake-rear.png",report) : ImageFromImage(sheet,box);
+        const char *source = separate ? extra[i-36].path : path;
+        Image frame = separate ? load_image(source,report) : ImageFromImage(sheet,box);
         if (!frame.data) {
             ++report->failed;
             continue;
@@ -388,7 +398,7 @@ static void load_rear_views(Art *art, LoadReport *report)
             continue;
         }
         art->rear_masks[k] = frame;
-        upload(&art->rear[k],&frame,false,path,report);
+        upload(&art->rear[k],&frame,false,source,report);
         if (k == ROCK_HOME && art->lifted_rock_mask.data) {
             // Both elevations share the dome outline below the weather vane.
             // Keep the new vane and markings, but use the rounded underside
@@ -403,12 +413,12 @@ static void load_rear_views(Art *art, LoadReport *report)
         }
         Image cast = shadow_mask(k,k == ROCK_HOME ? art->lifted_rear_mask : frame);
         if (cast.data) {
-            upload(&art->rear_shadow[k],&cast,false,path,report);
+            upload(&art->rear_shadow[k],&cast,false,source,report);
             UnloadImage(cast);
         }
         Image glass = rear_light_mask(k,frame);
         if (glass.data) {
-            upload(&art->rear_glass[k],&glass,false,path,report);
+            upload(&art->rear_glass[k],&glass,false,source,report);
             UnloadImage(glass);
         }
     }
@@ -685,6 +695,8 @@ bool art_load(Art *art)
     load_texture(&art->canoe,NULL,"desktop/ticki-canoe.png",false,&report);
     load_texture(&art->paddler,NULL,"desktop/ticki-paddler.png",false,&report);
     load_grill(art,&report);
+    load_texture(&art->marquee,&art->marquee_mask,"desktop/grill-marquee.png",false,&report);
+    if (art->marquee.width != 1364 || art->marquee.height != 1092) ++report.failed;
     load_texture(&art->garden_closed,NULL,"shared/frames/debrisdeco/GardenPlot_PreOpen.png",false,&report);
     static const char *const growing[TREE_TYPES] = {
         "shared/frames/debrisdeco/AppleTree_Unfruited.png",
@@ -757,6 +769,38 @@ static void free_texture(Texture2D *tex)
     *tex = (Texture2D){ 0 };
 }
 
+bool art_sync_civilians(Art *art, const City *city, bool preview)
+{
+    bool needed[STREET_SHEET_COUNT] = {false};
+    for (size_t i = 0; i < city_home_count(city); ++i)
+        needed[civilian_sheet(city_home(city,i)->look)] = true;
+    if (city && preview) needed[civilian_sheet(city_next_fish_look(city))] = true;
+    for (int i = 0; i < STREET_SHEET_COUNT; ++i) {
+        if (needed[i]) continue;
+        free_texture(&art->civilians[i]);
+        free(art->civilian_masks[i]);
+        art->civilian_masks[i] = NULL;
+    }
+
+    LoadReport report = {0};
+    for (int i = 0; i < STREET_SHEET_COUNT; ++i) {
+        if (!needed[i] || art->civilians[i].id) continue;
+        const char *path = civilian_sheets[i];
+        Image image = load_image(path,&report);
+        if (!image.data) return false;
+        unsigned char *mask = civilian_mask(i,image);
+        bool loaded = mask && upload(&art->civilians[i],&image,false,path,&report);
+        UnloadImage(image);
+        if (!loaded) {
+            TraceLog(LOG_WARNING,"ART: Could not prepare civilian sheet %s",path);
+            free(mask);
+            return false;
+        }
+        art->civilian_masks[i] = mask;
+    }
+    return true;
+}
+
 static void free_font(Font *font)
 {
     if (font_loaded(*font)) UnloadFont(*font);
@@ -778,6 +822,7 @@ void art_unload(Art *art)
     if (art->lifted_rear_mask.data) UnloadImage(art->lifted_rear_mask);
     art->lifted_rear_mask = (Image){0};
     free_texture(&art->garden_closed);
+    art_sync_civilians(art,NULL,false);
     for (int i = 0; i < TREE_TYPES; ++i) {
         free_texture(&art->growing[i]);
         if (art->growing_masks[i].data) UnloadImage(art->growing_masks[i]);
@@ -794,6 +839,9 @@ void art_unload(Art *art)
     art->tiki_masks = (Image){0};
     free_texture(&art->rock_sand);
     free_texture(&art->builder);
+    free_texture(&art->marquee);
+    if (art->marquee_mask.data) UnloadImage(art->marquee_mask);
+    art->marquee_mask = (Image){0};
     for (int i = 0; i < 4; ++i) {
         free_texture(&art->grill[i][0]);
         free_texture(&art->grill[i][1]);

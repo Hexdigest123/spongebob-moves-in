@@ -192,9 +192,10 @@ void cookoff_panel(Ui *ui)
     bool inside = king.phase == WORK_INSIDE && cook.phase == WORK_INSIDE;
     bool sponge_free = !cook.phase && ui_activity_available(g,SPONGEBOB);
     bool available = sponge_free && ui_activity_available(g,NEPTUNE);
-    bool room = contest_room(d) && day_can_credit(d,work_reward(NEPTUNE));
+    bool space = city_contest_room(g->city,d);
+    bool room = space && day_can_credit(d,work_reward(NEPTUNE));
     if (ui->draw) {
-        const char *status = ready ? room ? "Both chefs are done!" : !contest_room(d) ?
+        const char *status = ready ? room ? "Both chefs are done!" : !space ?
                              "Make room for 3 Krabby Patties" : "Balance full" :
                              inside ? TextFormat("Cooking!   %s left",ui_countdown(ui_job_eta(g,king.ticks))) :
                              king.phase ? king.phase == WORK_INSIDE ? "Waiting for SpongeBob" :
@@ -209,7 +210,7 @@ void cookoff_panel(Ui *ui)
     ui_bar_button(ui,UI_BLUE,(Rectangle){187,565,267,59},"Museum",(Action){ACT_MUSEUM,NEPTUNE},true);
     ui_bar_button(ui,UI_BLUE,(Rectangle){461,565,288,59},"Find Krusty Krab",(Action){ACT_FIND,KRUSTY_KRAB},true);
     Rectangle button = {755,565,343,59};
-    if (ready && !contest_room(d))
+    if (ready && !space)
         ui_bar_button(ui,UI_BLUE,button,"Pantry",(Action){ACT_PANTRY,0},true);
     else if (ready)
         ui_bar_button(ui,UI_GREEN,button,room ? "Collect prize" : "Balance full",

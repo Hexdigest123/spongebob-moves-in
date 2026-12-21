@@ -21,10 +21,11 @@ enum { START_PLOTS = 3, START_JOBS = 8, PLOT_COUNT = 12,
        GRILL_COUNT = 6, OVEN_COUNT = 6, FRUIT_COUNT = 2, JUICER_COUNT = 2,
        HOME_COUNT = 6, HOME_WISHES = 55,
        MILL_COUNT = 2, CHUM_GRILL_COUNT = 2, LEVEL_JOB_COUNT = 5, SHAKE_COUNT = 2, FREEZER_COUNT = 7,
-        POT_COUNT = 6, GIFT_SLOTS = 7,
-        JOB_COUNT = PLOT_COUNT + GRILL_COUNT + OVEN_COUNT + HOME_COUNT + FRUIT_COUNT + JUICER_COUNT +
-                      MILL_COUNT + CHUM_GRILL_COUNT + LEVEL_JOB_COUNT + SHAKE_COUNT + FREEZER_COUNT +
-                      POT_COUNT + 2 * GIFT_SLOTS };
+       POT_COUNT = 6, GIFT_SLOTS = 7,
+       STORY_JOBS = PLOT_COUNT + GRILL_COUNT + OVEN_COUNT + HOME_COUNT + FRUIT_COUNT + JUICER_COUNT +
+                    MILL_COUNT + CHUM_GRILL_COUNT + LEVEL_JOB_COUNT + SHAKE_COUNT + FREEZER_COUNT +
+                    POT_COUNT + 2 * GIFT_SLOTS,
+       CITY_PLOTS = 6, JOB_COUNT = STORY_JOBS + CITY_PLOTS };
 
 typedef struct {
     const char *name;
@@ -38,7 +39,7 @@ extern const Recipe recipes[FOOD_COUNT];
 int recipe_jelly(int food);
 bool recipe_drink(int food);
 bool wish_food(int food);
-int stock_limit(int food, int slots); // zero slots uses the starter capacity
+int stock_limit(int food, int slots); // all usable slots; zero uses the starter capacity
 
 /* Empty is {-1, 0}; occupied jobs with zero remaining ticks await collection. */
 typedef struct { int food; int ticks; } Job;
@@ -53,6 +54,9 @@ bool batch_fits(const Kitchen *k, int food, int slots);
 Station job_station(int slot);
 int job_slot(Station station, int ordinal); // zero-based, -1 if out of range
 bool kitchen_valid(const Kitchen *k);
+/* Jobs can live at another address while drawing from the same pantry. */
+bool kitchen_can_start_at(const Kitchen *k, Station station, const Job *job, int food);
+bool kitchen_start_at(Kitchen *k, Station station, Job *job, int food);
 bool kitchen_can_start(const Kitchen *k, int slot, int food);
 bool kitchen_start(Kitchen *k, int slot, int food);
 bool kitchen_collect(Kitchen *k, int slot);

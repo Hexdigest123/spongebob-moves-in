@@ -2,6 +2,7 @@
 #include "core/level.h"
 #include "core/daily.h"
 #include "core/selling.h"
+#include "core/counter.h"
 
 #include <stdio.h>
 
@@ -90,14 +91,12 @@ void story_hud(Ui *ui)
     Rectangle view = view_bounds();
     locator(ui);
     wish_markers(ui);
-    if (ui->draw && g->gary.searching && !g->level_ticks && g->message_time <= 0 &&
-        g->panel == NO_PANEL && g->drag_food < 0 && !g->activity_open) {
-        Rectangle box = {390,view.y+108,500,58};
-        DrawRectangleRounded(box,1,10,UI_SEA);
-        DrawRectangleRoundedLinesEx(box,1,10,3,UI_AQUA);
-        ui_image(ui,ui->art->gary_portrait,(Rectangle){404,box.y+5,48,48},WHITE,false);
-        ui_text(ui,ui->art->title,"Where's Gary? Look near the Pineapple!",
-                (Vector2){660,box.y+28},23,UI_HONEY);
+    const CityHome *home = g->house_follow ? city_address(g->city,g->house_follow) : NULL;
+    if ((g->following || home) && !g->level_ticks && g->message_time <= 0 && g->panel == NO_PANEL) {
+        const char *name = home ? city_first_name(home->name) : resident_names[g->following-1];
+        ui_bar_button(ui,UI_BLUE,(Rectangle){465,view.y+105,350,48},
+                      TextFormat("Following %s   /   Stop",name),
+                      (Action){ACT_CLOSE,0},true);
     }
     Rectangle pickups[PICKUP_CAPACITY];
     int count = g->drag_food < 0 ? pickup_targets(ui,pickups) : 0;
@@ -184,14 +183,16 @@ void pantry_panel(Ui *ui)
         float left = eligible ? coin+6 : 10, badge_width = compact ? 70 : 88;
         ui_image(ui,icon,(Rectangle){box.x+left,box.y+5,box.width-left-badge_width-6,height},WHITE,true);
         int have = wood ? d->finds.driftwood : jar ? d->jelly : parts ? d->robot_parts : d->kitchen.stock[i];
-        int limit = jar || wood ? 0 : parts ? PARTS_LIMIT : day_stock_limit(d,i);
-        bool full = parts ? have >= limit : i < FOOD_COUNT && !day_batch_fits(d,i);
-        const char *amount = !limit ? TextFormat("%d",have) : TextFormat("%d/%d",have,limit);
+        int held = i < FOOD_COUNT ? counter_held(ui->game->city,i) : 0;
+        int limit = jar || wood ? 0 : parts ? PARTS_LIMIT : city_stock_limit(ui->game->city,d,i);
+        bool full = parts ? have >= limit : i < FOOD_COUNT && !city_batch_fits(ui->game->city,d,i);
+        const char *amount = !limit ? TextFormat("%d",have) : TextFormat("%d/%d",have+held,limit);
         float x = box.x+box.width-5-badge_width/2, y = box.y+5+height/2;
-        Rectangle badge = {x-badge_width/2,y-(full ? 22 : 16),badge_width,full ? 44 : 32};
+        Rectangle badge = {x-badge_width/2,y-(full || held ? 22 : 16),badge_width,full || held ? 44 : 32};
         if (ui->draw) DrawRectangleRounded(badge,.5f,8,full ? (Color){161,52,33,255} : UI_SEA);
-        text(ui,amount,x,y-(full ? 9 : 0),badge_width-8,full ? 21 : 24,UI_CREAM);
-        if (full) {
+        text(ui,amount,x,y-(full || held ? 9 : 0),badge_width-8,full || held ? 21 : 24,UI_CREAM);
+        if (held) text(ui,TextFormat("%d held",held),x,y+11,badge_width-8,19,UI_HONEY);
+        else if (full) {
             int space = limit-have;
             text(ui,space > 0 ? TextFormat("%d free",space) : "Full",x,y+11,badge_width-8,19,UI_CREAM);
         }
@@ -203,7 +204,9 @@ void pantry_panel(Ui *ui)
         if (ui->draw && selling && !eligible)
             DrawRectangleRounded(box,.14f,10,ColorAlpha(UI_PARCH,.58f));
     }
-    const char *hint = "More plots and production slots raise storage limits.";
+    const char *hint = counter_held(ui->game->city,-1) ?
+                       "Held servings are on restaurant counters." :
+                       "More plots and production slots raise storage limits.";
     if (!unlocked) hint = "Serve Dave his first meal to unlock selling.";
     else if (selling) hint = any ? "Pick an item marked with a coin." :
                              paged ? "No items to sell on this page." : "No items to sell right now.";
@@ -246,9 +249,11 @@ void sale_panel(Ui *ui)
                    (Action){ACT_SALE_DELTA,1},quantity < stock && price > 0);
     ui_bar_button(ui,UI_BLUE,(Rectangle){939,260,122,66},"Max",(Action){ACT_SALE_ALL,0},
                   stock > 0 && quantity != stock && price > 0);
-    int limit = item ? day_stock_limit(d,food) : 0;
-    text(ui,TextFormat("In stock: %d/%d",stock,limit),683,365,254,26,UI_BARK);
-    text(ui,TextFormat("After sale: %d/%d",valid ? stock-quantity : stock,limit),957,365,254,26,UI_BARK);
+    int limit = item ? city_stock_limit(ui->game->city,d,food) : 0;
+    int held = item ? counter_held(g->city,food) : 0;
+    text(ui,held ? TextFormat("%d available, %d held",stock,held) : TextFormat("In stock: %d/%d",stock,limit),
+         683,365,254,26,UI_BARK);
+    text(ui,TextFormat("After sale: %d/%d",stock+held-(valid ? quantity : 0),limit),957,365,254,26,UI_BARK);
 
     if (ui->draw) DrawRectangleRounded((Rectangle){559,405,522,78},1,16,UI_SEA);
     ui_image(ui,ui->art->ui[UI_COINS],(Rectangle){581,413,62,62},WHITE,true);

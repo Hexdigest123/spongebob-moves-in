@@ -1,4 +1,6 @@
 #include "core/day.h"
+#include "core/housing.h"
+#include "core/city_internal.h"
 #include "core/level.h"
 
 #include <limits.h>
@@ -87,7 +89,13 @@ bool allowance_member(const FirstDay *d, int who)
 
 bool contest_room(const FirstDay *d)
 {
-    return d && d->kitchen.stock[BURGER] <= day_stock_limit(d,BURGER)-CONTEST_PATTIES;
+    return city_contest_room(NULL,d);
+}
+
+bool city_contest_room(const City *city, const FirstDay *d)
+{
+    return d && d->kitchen.stock[BURGER] <=
+                city_stock_limit(city,d,BURGER)-counter_held(city,BURGER)-CONTEST_PATTIES;
 }
 
 static bool pair_valid(const FirstDay *d, WorkPair pair)
@@ -457,6 +465,13 @@ static bool leash_valid(const FirstDay *day)
     return true;
 }
 
+static bool builder_site(const FirstDay *day, int owner)
+{
+    if (owner == GRILL_BUILDER) return day->grill_site;
+    if (owner == SHAKE_BUILDER) return day->shake_site;
+    return day_skip_cost(day,owner-1) > 0;
+}
+
 bool work_valid(const FirstDay *day)
 {
     if (!day || !beach_valid(day) || !school_valid(day) || !tiki_valid(day) ||
@@ -470,10 +485,9 @@ bool work_valid(const FirstDay *day)
     if (day->lab_ticks && day->robot_parts == PARTS_LIMIT) return false;
     if (day->lab_ticks > 0 && day->work[PLANKTON].phase != WORK_IDLE) return false;
     if (day->builder) {
-        if (day->builder < -LOT_COUNT || day->builder > LOT_COUNT ||
+        if (day->builder < -SHAKE_BUILDER || day->builder > SHAKE_BUILDER ||
             !day_present(day,PATRICK) || day->work[PATRICK].phase != WORK_IDLE) return false;
-        int lot = (day->builder > 0 ? day->builder : -day->builder)-1;
-        if (!day_skip_cost(day,lot)) return false;
+        if (!builder_site(day,day->builder > 0 ? day->builder : -day->builder)) return false;
     }
     if (day->movie < 0 || day->movie > 1 || day->movie_done < 0 ||
         day->movie_cooldown < 0 || day->movie_cooldown > ACTIVITY_COOLDOWN_TICKS ||
@@ -813,7 +827,19 @@ bool day_beach_claim(FirstDay *day, int kind, Payout *paid)
 bool day_send_builder(FirstDay *day, int lot)
 {
     if (!day_skip_cost(day,lot) || !available(day,PATRICK) || !work_valid(day)) return false;
+    if (city_work_queued(NULL,day,&day->construction[lot])) return false;
     day->builder = -(lot+1);
+    return true;
+}
+
+bool city_send_builder(City *city, CityId address)
+{
+    const CityBranch *b = city_location(city,address);
+    if (!b || b->number != 2 || !b->construction || !city->attached) return false;
+    int owner = branch_builder(b->station);
+    if (!owner || !builder_site(city->story,owner) || !available(city->story,PATRICK) ||
+        !work_valid(city->story) || city_work_queued(city,city->story,&b->construction)) return false;
+    city->story->builder = -owner;
     return true;
 }
 
@@ -883,7 +909,12 @@ static bool pair_claim(FirstDay *d, int lead, Payout *paid)
 
 bool day_contest_claim(FirstDay *d, Payout *paid)
 {
-    if (!contest_room(d) || !pair_claim(d,NEPTUNE,paid)) return false;
+    return city_contest_claim(NULL,d,paid);
+}
+
+bool city_contest_claim(const City *city, FirstDay *d, Payout *paid)
+{
+    if (!city_contest_room(city,d) || !pair_claim(d,NEPTUNE,paid)) return false;
     d->kitchen.stock[BURGER] += CONTEST_PATTIES;
     return true;
 }
@@ -981,12 +1012,18 @@ bool work_step(FirstDay *day, int ticks)
 
 bool day_work_claim(FirstDay *day, int who, Payout *paid)
 {
+    return city_work_claim(NULL,day,who,paid);
+}
+
+bool city_work_claim(const City *city, FirstDay *day, int who, Payout *paid)
+{
+    if (city && (!city->attached || city->story != day)) return false;
     if (!worker(who) || !work_valid(day) || active_pair(day,who)) return false;
     int phase = day->work[who].phase;
     if (phase != WORK_READY && phase != WORK_SPAR_READY) return false;
     bool movie = who == DAVE && day->movie;
     bool stash = who == PATRICK && day->stash;
-    if (stash && !day_batch_fits(day,SEA_SALT)) return false;
+    if (stash && !city_batch_fits(city,day,SEA_SALT)) return false;
     bool visiting = who == JUDY && day->museum_visit;
     Payout reward = movie ? movie_reward() : stash ? stash_reward() : visiting ? museum_reward() :
                     phase == WORK_SPAR_READY ? spar_reward() : work_reward(who);

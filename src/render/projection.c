@@ -71,12 +71,23 @@ static Vector2 unproject(Vector2 world)
     return (Vector2){(sum + difference) * 0.5f, (sum - difference) * 0.5f};
 }
 
-Vector2 cell_screen(TownCamera camera, float x, float y)
+// Invert the projected camera before subtracting it from a signed origin.
+// Terrain, shop footprints and the pointer must agree even on a half step.
+static CityCamera world_camera(TownCamera camera)
 {
-    Vector2 world = project(x, y);
-    float scale = zoom_scale(camera.zoom);
-    return (Vector2){view_center.x + (world.x - camera.center.x) * scale,
-                     view_center.y + (world.y - camera.center.y) * scale};
+    double a = .5 * camera.center.x / HALF_TILE_W;
+    double b = .5 * camera.center.y / HALF_TILE_H;
+    return (CityCamera){b+a,b-a,camera.zoom};
+}
+
+Vector2 cell_screen(TownCamera camera, double x, double y)
+{
+    return city_screen(world_camera(camera),x,y);
+}
+
+float depth_screen(TownCamera camera, double depth)
+{
+    return view_center.y + (depth*(HALF_TILE_H*.5)-camera.center.y)*zoom_scale(camera.zoom);
 }
 
 Vector2 screen_grid(TownCamera camera, Vector2 point)
@@ -87,14 +98,26 @@ Vector2 screen_grid(TownCamera camera, Vector2 point)
     return unproject(world);
 }
 
-Cell screen_cell(TownCamera camera, Vector2 point)
+static bool projected_cell(CityCamera camera, Vector2 point, Cell *out)
 {
-    Vector2 cell = screen_grid(camera, point);
+    double z = zoom_scale(camera.zoom);
+    double a = ((double)point.x-view_center.x)/(2*HALF_TILE_W*z);
+    double b = ((double)point.y-view_center.y)/(2*HALF_TILE_H*z);
     // Shared edges belong to the higher coordinate. A fractional pan can
     // put an exact tie a few millionths of a tile below the half step.
     // This tolerance is under 0.001 screen pixels even at maximum zoom.
-    const float half = .5f + .000005f;
-    return (Cell){(int)floorf(cell.x + half), (int)floorf(cell.y + half)};
+    double x = floor(camera.x + b + a + .500005);
+    double y = floor(camera.y + b - a + .500005);
+    if (!(x >= INT_MIN && x <= INT_MAX && y >= INT_MIN && y <= INT_MAX)) return false;
+    *out = (Cell){(int)x,(int)y};
+    return true;
+}
+
+Cell screen_cell(TownCamera camera, Vector2 point)
+{
+    Cell cell;
+    if (!projected_cell(world_camera(camera),point,&cell)) return (Cell){INT_MIN,INT_MIN};
+    return cell;
 }
 
 enum { SIDE = -80, NORTH = -32, SOUTH = 56 };
@@ -188,22 +211,14 @@ void camera_zoom(TownCamera *camera, int steps, Vector2 screen_anchor)
 
 Vector2 city_screen(CityCamera camera, double x, double y)
 {
-    Vector2 offset = project((float)(x-camera.x),(float)(y-camera.y));
-    float z = zoom_scale(camera.zoom);
-    return (Vector2){view_center.x + z*offset.x,view_center.y + z*offset.y};
+    double dx = x-camera.x, dy = y-camera.y, z = zoom_scale(camera.zoom);
+    return (Vector2){view_center.x + z*HALF_TILE_W*(dx-dy),
+                     view_center.y + z*HALF_TILE_H*(dx+dy)};
 }
 
 bool city_pick(CityCamera camera, Vector2 point, Cell *out)
 {
-    if (!out || !in_view(point)) return false;
-    double z = zoom_scale(camera.zoom);
-    double a = (point.x-view_center.x)/(2*HALF_TILE_W*z);
-    double b = (point.y-view_center.y)/(2*HALF_TILE_H*z);
-    double x = floor(camera.x + b + a + .500005);
-    double y = floor(camera.y + b - a + .500005);
-    if (!(x >= INT_MIN && x <= INT_MAX && y >= INT_MIN && y <= INT_MAX)) return false;
-    *out = (Cell){(int)x,(int)y};
-    return true;
+    return out && in_view(point) && projected_cell(camera,point,out);
 }
 
 static void city_shift(CityCamera *camera, double dx, double dy)

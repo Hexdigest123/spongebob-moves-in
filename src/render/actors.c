@@ -494,6 +494,7 @@ static bool perform(const Game *g, int slot, int who, const RigData *r, RigMatri
             blend(r,bones,walk,stride);
         }
         if (who == PLANKTON) center_plankton(r,bones);
+        if (who == SQUIDWARD && g->day.lagoon.phase == LAGOON_STROLL) rig_mood(g,who,r,bones);
         return false;
     }
     bool island = slot == SPONGEBOB && who == SPONGEBOB && g->panel == DESTINATION_PANEL &&

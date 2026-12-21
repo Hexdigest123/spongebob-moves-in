@@ -1,6 +1,7 @@
 /* HUD, tool bars and modal panels. One immediate-mode layout serves both drawing
  * and hit testing; panels stay centered as the map expands around them. */
 #include "game.h"
+#include "clear_brush.h"
 #include "ui/widgets.h"
 
 #include <math.h>
@@ -184,16 +185,22 @@ static void place_bar(Ui *ui)
         } else if (result == PLACE_OCCUPIED) {
             Footprint f = g->preview.kind == BOATING_SCHOOL ? (Footprint){CAMPUS_SIZE,CAMPUS_SIZE} :
                           oriented(footprints[g->preview.kind],g->preview_flipped);
+            for (int y = 0; g->city && y < f.h; ++y)
+                for (int x = 0; x < f.w; ++x) {
+                    Cell c = {g->preview.x+x,g->preview.y+y};
+                    if (!town_inside(c) && city_obstacle(g->city,c))
+                        line = "Clear the plants or rocks here first";
+                }
             for (int i = 0; i < FIND_COUNT; ++i) {
                 Cell c = find_cell(&g->day.finds.item[i]);
-                if (c.x >= g->preview.x && c.x < g->preview.x+f.w &&
+                if (town_inside(c) && c.x >= g->preview.x && c.x < g->preview.x+f.w &&
                     c.y >= g->preview.y && c.y < g->preview.y+f.h) {
                     line = i == FIND_CHEST ? "Collect the chest first (Esc, then T)" :
                                              "Pick up the driftwood first (Esc, then T)";
                 }
             }
         } else if (ok) {
-            int cost = g->preview.kind == GARDEN ? day_plot_price(&g->day) : 0;
+            int cost = g->preview.kind == GARDEN ? g->plot_cost : 0;
             if (orchard_kind(g->preview.kind)) cost = tree_defs[g->preview.kind-APPLE_TREE].price;
             int light = light_type(g->preview.kind);
             if (light >= 0) cost = light_prices[light];
@@ -212,6 +219,31 @@ static void place_bar(Ui *ui)
     }
     bool turn = catalog_rotatable(g->preview.kind);
     bool flip = catalog_flippable(g->preview.kind);
+    if (g->mode == STORY && g->branch_preview) {
+        Station station = g->branch_station;
+        snprintf(title,sizeof title,"%s %s 2",g->branch_moving ? "Move" : "Place",chain_name(station));
+        if (ok) line = g->branch_moving ? "Free move  /  Keep all orders and progress" :
+            TextFormat("%d coins  /  %s  /  %s",branch_price(station),ui_countdown(ui_job_eta(g,branch_duration(station))),
+                       g->pinned ? "Confirm to build" : "Click to pin");
+    }
+    if (g->mode == STORY && civilian_house_kind(g->preview.kind)) {
+        if (g->house_moving) {
+            snprintf(title,sizeof title,"Move Civilian House");
+            if (ok) line = "Free move  /  The resident keeps this house";
+        } else if (ok) {
+            line = TextFormat("%d coins  /  %s  /  %s",HOUSE_PRICE,ui_countdown(ui_job_eta(g,HOUSE_BUILD)),
+                              g->pinned ? "Confirm to build" : "Click to pin");
+        }
+        if (result == PLACE_OCCUPIED) line = "Clear the lot and leave an open doorstep";
+    }
+    if (ok && g->mode == STORY && g->preview.kind == GARDEN && g->moving < 0 && !plot_offer_current(g)) {
+        ok = false;
+        line = "Check your coins and choose a plot again in Build.";
+    }
+    if (ok && placement_needs_work(g) && !city_work_slots(g->city,&g->day)) {
+        ok = false;
+        line = "2 / 2 jobs busy. Wait for a build or clear to finish.";
+    }
     if (flip && !g->pinned && g->moving >= 0 && ok)
         line = turn ? "Turn in place or click a new spot" : "Flip in place or click a new spot";
     banner(ui, title, line, ok ? UI_KELP : UI_CORAL);
@@ -355,15 +387,21 @@ static void build_panel(Ui *ui)
         }
     }
 
-    // 4 x 2 cards of real object art.
+    // The Homes page has five cards along the bottom, within the same inset.
     float cw = 222, ch = 196, cg = 20, rg = 18;
     float gx = 640 - (4 * cw + 3 * cg) / 2, gy = decor ? 207 : 214;
     inset(ui, (Rectangle){gx - 14, gy - 12, 4 * cw + 3 * cg + 28, 2 * ch + rg + 30}, (Color){150, 84, 36, 120});
     for (int i = 0; i < TAB_SIZE; i++) {
         int kind = catalog_item(tab,i);
+        if (kind == CIVILIAN_HOME) kind = sandbox_house_kind(&g->town);
         if (!valid_kind(kind))
             continue;
         Rectangle c = {gx + (i % 4) * (cw + cg), gy + (float)(i / 4) * (ch + rg), cw, ch};
+        if (tab == 0 && i >= 4) {
+            c.width = (4*cw-cg)/5;
+            c.x = gx + (i-4)*(c.width+cg);
+            c.y = gy + ch + rg;
+        }
         if (i >= 4 && tab == LANDMARKS_TAB) c.x += (cw + cg) / 2;
         if (i >= 4 && tab == BEACH_TAB) c.x += cw + cg;
         build_card(ui, c, kind);
@@ -493,9 +531,12 @@ static void save_error_panel(Ui *ui)
     panel_frame(ui,frame,discard ? "Quit without saving?" : "Couldn't save",false);
     if (ui->draw) {
         const char *name = g->mode == STORY ? g->day.name : "Sandbox";
+        bool conflict = g->mode == STORY && city_slot_conflict(g->city);
         const char *a = discard ? "Unsaved changes to this town will be lost." :
+                        conflict ? "Another session changed this slot." :
                                   "Your changes are still in this window.";
         const char *b = discard ? "You can go back and try saving again." :
+                        conflict ? "The saved town is safe. Changes here are unsaved." :
                                   "Check disk space and access to the save folder.";
         inset(ui,(Rectangle){333,219,614,150},UI_SEA);
         ui_text(ui,title_font(ui),name,(Vector2){640,248},ui_fit(title_font(ui),name,35,568),UI_HONEY);
@@ -525,9 +566,11 @@ static void brush_bar(Ui *ui)
     ui_block(ui,hud);
     if (ui->draw) {
         inset(ui,hud,UI_SEA);
+        int slots = brush_slots(g);
         const char *price = g->brush.count ? TextFormat("%d selected    /    %d coins",
                                                         g->brush.count,g->brush.cost) :
-                                            "Review the price before clearing";
+                            slots ? TextFormat("Select up to %d %s",slots,slots == 1 ? "piece" : "pieces") :
+                            city_work_slots(g->city,&g->day) ? "Collect a clearing star first" : "2 / 2 jobs busy";
         ui_text(ui,title_font(ui),price,(Vector2){587,hud.y+35},27,UI_CREAM);
     }
     if (day_built(&g->day,PINEAPPLE_LOT))
@@ -540,12 +583,13 @@ static void brush_panel(Ui *ui)
     const Game *g = ui->game;
     int amount = g->brush.cost, count = g->brush.count;
     bool enough = amount <= g->day.kitchen.coins;
+    int slots = brush_slots(g);
     panel_frame(ui,(Rectangle){299,186,682,355},"Clear scenery?",false);
     if (ui->draw) {
         inset(ui,(Rectangle){336,249,608,148},UI_SEA);
         const char *title = TextFormat("%d %s   /   %d coins",count,count == 1 ? "piece" : "pieces",amount);
-        const char *hint = g->brush.full ? "Only the highlighted pieces fit the free slots." :
-                                            "Each piece uses one clearing slot.";
+        const char *hint = count > slots ? "Wait for a job to finish, then try again." :
+                           "Building and clearing share two jobs.";
         ui_text(ui,title_font(ui),title,(Vector2){640,278},32,UI_HONEY);
         ui_text(ui,body_font(ui),hint,(Vector2){640,323},24,UI_CREAM);
         const char *wallet = enough ? TextFormat("After clearing: %d coins",g->day.kitchen.coins-amount)
@@ -554,7 +598,7 @@ static void brush_panel(Ui *ui)
     }
     ui_bar_button(ui,UI_BLUE,(Rectangle){337,418,234,72},"Cancel",ACT(ACT_CLOSE,0),true);
     ui_bar_button(ui,UI_GREEN,(Rectangle){587,418,356,72},TextFormat("Spend %d coins",amount),
-                  ACT(ACT_BRUSH_APPLY,0),enough && count > 0);
+                  ACT(ACT_BRUSH_APPLY,0),enough && count > 0 && count <= slots);
 }
 
 static void reset_panel(Ui *ui)
@@ -767,6 +811,8 @@ Action menus(const Game *game, const Art *art, bool draw)
             ui_key_chip(&ui, turn ? "Shift+F: Left  /  F: Right" : "F: Flip", p, 27);
         }
         discovery(&ui);
+        // Keep the payout text readable while the coins fly up to the HUD.
+        if (game->mode == STORY) pickup_effects(&ui);
         float y = view_bounds().y + (game->tool == BROWSE ? 110 : 132);
         level_banner(&ui,y+28);
         if (!cake_airborne(game)) toast(&ui,game->level_ticks ? y+70 : y);
@@ -782,6 +828,9 @@ Action menus(const Game *game, const Art *art, bool draw)
             else build_panel(&ui);
             break;
         case LIST_PANEL: neighborhood_panel(&ui); break;
+        case HOUSE_PANEL: case HOUSES_PANEL: housing_panel(&ui); break;
+        case CITY_PANEL: city_panel(&ui); break;
+        case RESTAURANT_PANEL: restaurant_panel(&ui); break;
         case LAND_PANEL: land_panel(&ui); break;
         case CLEAR_PANEL: clearing_panel(&ui); break;
         case BRUSH_PANEL: brush_panel(&ui); break;
@@ -805,7 +854,8 @@ Action menus(const Game *game, const Art *art, bool draw)
         case PANTRY_PANEL: pantry_panel(&ui); break;
         case SALE_PANEL: sale_panel(&ui); break;
         case RECIPES_PANEL: recipes_panel(&ui); break;
-        case PRODUCTION_PANEL: production_panel(&ui); break;
+        case PRODUCTION_PANEL: case PLANT_PANEL: production_panel(&ui); break;
+        case COUNTER_PANEL: case COUNTER_EDIT_PANEL: counter_panel(&ui); break;
         case UPGRADE_PANEL: upgrade_panel(&ui); break;
         case FULL_PANEL: full_panel(&ui); break;
         case FILMS_PANEL: films_panel(&ui); break;
@@ -822,11 +872,13 @@ Action menus(const Game *game, const Art *art, bool draw)
         toast(&ui,game->panel == SCHOOL_PANEL ? 658 : 5);
         level_banner(&ui,690);
     }
-    if (game->mode == STORY && (game->panel == NO_PANEL || game->panel == PRODUCTION_PANEL ||
+    if (game->mode == STORY && (game->panel == PRODUCTION_PANEL || game->panel == PLANT_PANEL ||
+                               game->panel == COUNTER_PANEL || game->panel == COUNTER_EDIT_PANEL ||
                                game->panel == TASK_PANEL || game->panel == POLICE_PANEL ||
                                game->panel == MUSEUM_PANEL || game->panel == COOKOFF_PANEL ||
                                game->panel == ALLOWANCE_PANEL || game->panel == CINEMA_PANEL || game->panel == JAIL_PANEL ||
-                               game->panel == DAILY_PANEL || game->panel == PASSPORT_PANEL))
+                               game->panel == DAILY_PANEL || game->panel == PASSPORT_PANEL ||
+                               game->panel == HOUSE_PANEL || game->panel == HOUSES_PANEL))
         pickup_effects(&ui);
     if (game->drag_food >= 0 && game->panel == NO_PANEL) meal_overlay(&ui);
     return ui.act;

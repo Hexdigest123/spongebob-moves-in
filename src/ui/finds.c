@@ -82,7 +82,7 @@ static void find_card(Ui *ui, int kind, float y)
             const char *label = !wood ? "XP and a chance of jelly" :
                                 d->finds.driftwood ? "1 to 5 pieces" : "4 pieces";
             ui_text(ui,f,label,(Vector2){575,cy},24,UI_CREAM);
-            bool full = item.ticks <= 5*SIM_HZ && !finds_room(d,&ui->game->town);
+            bool full = item.ticks <= 5*SIM_HZ && !city_finds_room(ui->game->city,d,&ui->game->town);
             ui_text(ui,f,full ? "Need open sand" : "Next search in",(Vector2){862,cy-24},24,
                     full ? UI_CORAL : UI_CREAM);
             ui_text(ui,f,ui_countdown(item.ticks),(Vector2){862,cy+18},38,color);

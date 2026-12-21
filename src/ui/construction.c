@@ -11,12 +11,13 @@ void construction_panel(Ui *ui)
     int kind = lot_kinds[lot], left = d->construction[lot];
     bool helping = d->builder == lot+1, walking = d->builder == -(lot+1);
     bool assigned = helping || walking;
-    bool free = ui_activity_available(g,PATRICK) && d->work[PATRICK].phase == WORK_IDLE;
+    bool queued = city_work_queued(NULL,d,&d->construction[lot]);
+    bool free = !queued && ui_activity_available(g,PATRICK) && d->work[PATRICK].phase == WORK_IDLE;
     bool affordable = d->jelly >= price;
     ui_panel(ui,(Rectangle){256,120,768,480});
     if (ui->draw) {
         Font f = ui->art->title;
-        ui_text(ui,f,"Under construction",(Vector2){640,170},46,UI_HONEY);
+        ui_text(ui,f,queued ? "Waiting for a worker" : "Under construction",(Vector2){640,170},46,UI_HONEY);
         ui_image(ui,ui->art->objects[kind],(Rectangle){303,210,177,150},WHITE,true);
         const char *name = catalog[kind].name;
         ui_text(ui,f,name,(Vector2){735,230},ui_fit(f,name,38,434),UI_CREAM);
@@ -25,13 +26,14 @@ void construction_panel(Ui *ui)
         DrawRectangleRoundedLinesEx(track,1,12,3,UI_HONEY);
         track.width *= 1.f-left/(float)build_ticks(lot);
         if (track.width > 0) DrawRectangleRounded(track,1,12,UI_KELP);
-        const char *pace = helping ? "Patrick building at 2x" : walking ? "Patrick on the way" :
+        const char *pace = queued ? "Starts automatically" : helping ? "Patrick building at 2x" : walking ? "Patrick on the way" :
                            g->fast ? "Town speed 20x" : "Town speed 1x";
         ui_text(ui,f,TextFormat("%s left   /   %s",ui_countdown(left),pace),(Vector2){735,319},27,UI_CREAM);
         DrawRectangleRounded((Rectangle){300,367,680,103},.29f,10,UI_SEA);
         DrawTexturePro(ui->art->builder,(Rectangle){0,0,384,416},
                        (Rectangle){297,365,96,104},(Vector2){0},0,WHITE);
-        const char *status = assigned ? "Patrick is assigned here" : free ? "Build twice as fast for free" :
+        const char *status = assigned ? "Patrick is assigned here" : queued ? "Waiting for a free slot" :
+                             free ? "Build twice as fast for free" :
                              !day_present(d,PATRICK) ? "Move Patrick in to get help" :
                              d->builder ? "Helping at another site" : d->visits[PATRICK] ? "Patrick is visiting home" :
                              day_trip(d,PATRICK) >= 0 ? "Patrick is on a fishing trip" : "Patrick is busy";

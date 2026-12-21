@@ -1,9 +1,13 @@
 /* Wishes stay on the map. The tray displays the kitchen's actual counts;
  * carrying a meal only changes pointer state until a successful drop. */
 #include "ui/widgets.h"
+#include "core/counter.h"
 #include "core/quests.h"
+#include "render/homes.h"
+#include "render/civilian.h"
 #include "render/lighting.h"
 
+#include <limits.h>
 #include <math.h>
 
 static const int meals[] = {
@@ -76,11 +80,7 @@ Vector2 meal_center(const Game *g, int food)
 
 const char *meal_hint(int food)
 {
-    const char *place = recipes[food].station == FREEZER ? "Ice Cream Shop" :
-                        food == KELP_SHAKE ? "KelpShake" : recipes[food].station == JUICER ? "Juice Bar" :
-                        food == CHUM_BURGER ? "Chum Bucket" : recipes[food].station == OVEN ? "Bakery" :
-                        food == JELLIED_TOAST ? "Pineapple" : "Krusty Krab";
-    return TextFormat("Make %s at the %s",recipes[food].name,place);
+    return TextFormat("Make %s at the %s",recipes[food].name,catalog[recipe_source(food)].name);
 }
 
 static void tray_slot(Ui *ui, int food, Vector2 p)
@@ -94,6 +94,10 @@ static void tray_slot(Ui *ui, int food, Vector2 p)
     int who = lagoon_tray(g) ? g->day.lagoon.visitor : g->focus_who;
     bool focused = (lagoon_tray(g) || g->focus_left > 0) && meal_target(g,who) &&
                    day_hungry(&g->day,who) && g->day.wishes[who].food == food;
+    if (g->house_follow) {
+        const CityHome *home = city_address(g->city,g->house_follow);
+        focused = home && civilian_hungry(home) && home->wish.food == food && !civilian_reserved(&g->day,food);
+    }
     bool carrying = g->drag_food == food;
     bool lit = focused || hot || carrying;
     Rectangle well = {x-width/2,p.y-27,width,54};
@@ -290,6 +294,117 @@ Rectangle meal_cloud_box(const Game *g, int who)
     return box;
 }
 
+static float center_distance(const Game *g, Rectangle box)
+{
+    return hypotf(g->pointer.x-(box.x+box.width*.5f),g->pointer.y-(box.y+box.height*.5f));
+}
+
+static void wish_countdown(const Ui *ui, Rectangle cloud, int left)
+{
+    float x = cloud.x+cloud.width*.5f;
+    DrawRectangleRounded((Rectangle){x-25,cloud.y-16,50,22},1,8,UI_SEA);
+    ui_text(ui,ui->art->title,ui_countdown(left),(Vector2){x,cloud.y-6},19,
+            left <= 30*SIM_HZ ? UI_CORAL : UI_HONEY);
+}
+
+static void civilian_tag(const Ui *ui, const CityHome *h, Rectangle cloud, bool hover)
+{
+    const Game *g = ui->game;
+    float x = cloud.x+cloud.width*.5f;
+    int left = WISH_TICKS-h->wish.age;
+    int counter = counter_assigned(g->city,h->fish);
+    const char *tag = TextFormat("%s   %s",city_first_name(h->name),ui_countdown(left));
+    DrawRectangleRounded((Rectangle){x-76,cloud.y-27,152,28},1,8,UI_SEA);
+    ui_text(ui,ui->art->title,tag,(Vector2){x,cloud.y-14},
+            ui_fit(ui->art->title,tag,20,137),left <= 30*SIM_HZ ? UI_CORAL : UI_CREAM);
+    if (counter || (g->drag_food < 0 && hover && civilian_reserved(&g->day,h->wish.food))) {
+        const char *hint = counter ? counter_name(counter) : "Reserved for Story wishes";
+        float width = counter ? 152 : 234;
+        DrawRectangleRounded((Rectangle){x-width/2,cloud.y-53,width,26},1,8,UI_SEA);
+        ui_text(ui,ui->art->title,hint,(Vector2){x,cloud.y-40},ui_fit(ui->art->title,hint,19,width-14),UI_HONEY);
+    }
+}
+
+// Draw matching clouds last. Resolve both casts by distance to the nearest
+// matching body or cloud, with Story winning an exact tie.
+static void civilian_markers(Ui *ui, float named_distance)
+{
+    const Game *g = ui->game;
+    if (g->mode != STORY || g->panel != NO_PANEL || g->tool != BROWSE ||
+        !city_home_count(g->city) || showing_gifts(g)) return;
+    bool carrying = g->drag_food >= 0;
+    int best = -1;
+    float nearest = INFINITY;
+    enum { OTHER, BLOCKED, MATCH };
+    int best_kind = OTHER;
+    Rectangle view = view_bounds();
+    const CityHome *followed = NULL;
+    Rectangle followed_cloud = {0};
+    bool followed_hover = false;
+    float z = zoom_scale(g->camera.zoom);
+    float width = fminf(78,fmaxf(50,z*64)), height = width*.70f;
+    for (int pass = 0; pass <= (int)carrying; ++pass) {
+        for (size_t i = 0; i < city_home_count(g->city); ++i) {
+            const CityHome *h = city_home(g->city,i);
+            if (!civilian_hungry(h)) continue;
+            bool matches = carrying && civilian_match(g,i,h);
+            if ((int)matches != pass) continue;
+            Vector2 pos = civilian_position(h);
+            Vector2 p = cell_screen(g->camera,pos.x,pos.y);
+            Rectangle cloud = {p.x-width*.5f,p.y-78*z-height-4,width,height};
+            float span = civilian_width(h->look)*z;
+            // Center the forgiving drag target on the walking path so
+            // turning around cannot change which nearby wish wins a tie.
+            Rectangle body = {p.x-span*.5f-8,p.y-78*z-5,span+16,78*z+10};
+            if (!CheckCollisionRecs(view,cloud) && !CheckCollisionRecs(view,body)) continue;
+            bool on_cloud = ui_hover(ui,cloud);
+            bool on_body = carrying && ui_hover(ui,body);
+            float distance = on_cloud ? center_distance(g,cloud) : INFINITY;
+            if (on_body) distance = fminf(distance,center_distance(g,body));
+            int kind = matches ? MATCH : g->drag_food == h->wish.food ? BLOCKED : OTHER;
+            if ((on_cloud || on_body) && i <= INT_MAX &&
+                (kind > best_kind || (kind == best_kind && distance < nearest))) {
+                best = (int)i;
+                best_kind = kind;
+                nearest = distance;
+            }
+            if (!ui->draw) continue;
+            Color tint = bubble_tint(g->sky_ticks);
+            if (carrying && !matches) tint = ColorAlpha(tint,.35f);
+            if (matches) target_light(ui,body,on_cloud || on_body);
+            ui_image(ui,ui->art->ui[UI_WISH],cloud,tint,true);
+            float size = height*.71f;
+            ui_image(ui,ui->art->food[h->wish.food],(Rectangle){p.x-size/2,cloud.y+2,size,size},tint,false);
+            bool following = g->house_follow == h->id;
+            if (!carrying || matches || (following && counter_assigned(g->city,h->fish))) {
+                int left = WISH_TICKS-h->wish.age;
+                Rectangle bar = {p.x-width*.27f,cloud.y+height*.74f,width*.54f,5};
+                DrawRectangleRounded(bar,1,6,UI_SEA);
+                bar.x += 1;
+                bar.y += 1;
+                bar.width = (bar.width-2)*left/WISH_TICKS;
+                bar.height -= 2;
+                DrawRectangleRounded(bar,1,6,left <= 30*SIM_HZ ? UI_CORAL : UI_HONEY);
+                bool hover = on_cloud || on_body || (g->fish_hover && g->house_hover == h->id);
+                if (following) {
+                    followed = h;
+                    followed_cloud = cloud;
+                    followed_hover = hover;
+                } else if (hover) civilian_tag(ui,h,cloud,true);
+                else if (left <= 30*SIM_HZ) wish_countdown(ui,cloud,left);
+            }
+            if (matches) ui_image(ui,ui->art->ui[UI_TICK],(Rectangle){p.x+width*.2f,cloud.y+height*.43f,27,27},WHITE,true);
+        }
+    }
+    // Keep the destination and expiry above overlapping civilian wishes.
+    if (followed) civilian_tag(ui,followed,followed_cloud,followed_hover);
+    // A blocked wish explains the reservation or expiry if no one can eat.
+    bool wins = best_kind == MATCH ? nearest < named_distance :
+                best_kind == BLOCKED ? !isfinite(named_distance) : ui->act.type == ACT_NONE;
+    if (best >= 0 && wins)
+        ui->act = (Action){ACT_CIVILIAN,best};
+}
+
 void wish_markers(Ui *ui)
 {
     const Game *g = ui->game;
@@ -330,8 +445,8 @@ void wish_markers(Ui *ui)
         // A passing resident's wish can overlap another resident's body.
         // While carrying food, prefer the closest matching target under it.
         if (matches && (over_body || over_wish)) {
-            float dist = over_body ? hypotf(g->pointer.x-hit.x-hit.width/2,g->pointer.y-hit.y-hit.height/2) : INFINITY;
-            if (over_wish) dist = fminf(dist,hypotf(g->pointer.x-box.x-43,g->pointer.y-box.y-30));
+            float dist = over_body ? center_distance(g,hit) : INFINITY;
+            if (over_wish) dist = fminf(dist,center_distance(g,box));
             if (dist < closest_meal) {
                 closest_meal = dist;
                 recipient = i;
@@ -340,7 +455,7 @@ void wish_markers(Ui *ui)
         // A visible meal clock never makes the meal cloud a gift drop target.
         if (over_wish || (!carrying && over_meal)) {
             Rectangle target = over_wish ? box : meal;
-            float dist = hypotf(g->pointer.x-target.x-43,g->pointer.y-target.y-30);
+            float dist = center_distance(g,target);
             if (dist < nearest) {
                 nearest = dist;
                 cloud = i;
@@ -375,10 +490,8 @@ void wish_markers(Ui *ui)
                 bar.height -= 2;
                 bar.width = 44.f*left/WISH_TICKS;
                 DrawRectangleRounded(bar,1,6,ink);
-                if (over_meal || over_body || (g->focus_left > 0 && g->focus_who == i) || left <= 30*SIM_HZ) {
-                    DrawRectangleRounded((Rectangle){box.x+18,box.y-16,50,22},1,8,UI_SEA);
-                    ui_text(ui,ui->art->title,ui_countdown(left),(Vector2){box.x+43,box.y-6},19,ink);
-                }
+                if (over_meal || over_body || (g->focus_left > 0 && g->focus_who == i) || left <= 30*SIM_HZ)
+                    wish_countdown(ui,box,left);
             }
             if (matches && !gifts)
                 ui_image(ui,ui->art->ui[UI_TICK],(Rectangle){box.x+56,box.y+26,35,35},WHITE,true);
@@ -392,6 +505,7 @@ void wish_markers(Ui *ui)
         if (pet.y+pet.height >= depth && ui_hover(ui,pet) && (g->gary.transfer || visible_body(ui,pet)))
             ui->act = (Action){ACT_GARY,0};
     }
+    if (!shore) civilian_markers(ui,closest_meal);
 }
 
 void meal_overlay(Ui *ui)
@@ -399,6 +513,7 @@ void meal_overlay(Ui *ui)
     if (!ui->draw) return;
     const Game *g = ui->game;
     int who = ui->act.type == ACT_RESIDENT ? ui->act.value : -1;
+    const CityHome *home = ui->act.type == ACT_CIVILIAN ? city_home(g->city,(size_t)ui->act.value) : NULL;
     bool match = day_hungry(&g->day,who) && g->day.wishes[who].food == g->drag_food;
     const char *hint = "Drop on a matching wish";
     if (gift_item(g->drag_food)) {
@@ -406,6 +521,11 @@ void meal_overlay(Ui *ui)
         if (target < 0) return;
         match = gift_target(g,who,g->drag_food);
         hint = TextFormat(match ? "Give to %s" : "Gift for %s",resident_names[target]);
+    } else if (home) {
+        uint64_t offer = civilian_drag_offer(g,(size_t)ui->act.value,home);
+        const char *why = civilian_drop_blocker(g,home,offer);
+        match = !why;
+        hint = why ? why : TextFormat("Feed %s",city_first_name(home->name));
     } else if (who >= 0 && g->receiving[who].left) {
         match = false;
         hint = "Wait for the gift reaction to finish";
@@ -417,14 +537,15 @@ void meal_overlay(Ui *ui)
     }
     Vector2 p = g->pointer;
     DrawCircleV(p,9,UI_INK);
-    DrawCircleV(p,6,match ? UI_KELP : who >= 0 ? UI_CORAL : UI_HONEY);
-    Vector2 center = carried_meal(p,match && meal_left(g,who));
+    DrawCircleV(p,6,match ? UI_KELP : who >= 0 || home ? UI_CORAL : UI_HONEY);
+    Vector2 center = carried_meal(p,match && (home ? home->left : meal_left(g,who)));
     if (gift_item(g->drag_food)) {
         Texture2D item = ui->art->cast->presents[g->drag_food-BOUQUET];
         bool flip = match && meal_left(g,who);
         DrawTexturePro(item,(Rectangle){0,0,flip ? -item.width : item.width,item.height},
                        (Rectangle){center.x-37,center.y-37,74,74},(Vector2){0},0,WHITE);
     } else ui_image(ui,ui->art->food[g->drag_food],(Rectangle){center.x-37,center.y-37,74,74},WHITE,true);
-    ui_text(ui,ui->art->title,hint,(Vector2){640,view_bounds().y+132},32,
-            match ? UI_KELP : who >= 0 ? UI_CORAL : UI_CREAM);
+    float y = view_bounds().y+(g->house_follow || g->following ? 178 : 132);
+    ui_text(ui,ui->art->title,hint,(Vector2){640,y},32,
+            match ? UI_KELP : who >= 0 || home ? UI_CORAL : UI_CREAM);
 }

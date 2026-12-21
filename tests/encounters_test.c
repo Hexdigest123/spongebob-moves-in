@@ -232,12 +232,16 @@ static void reactions(void)
     encounter_step(&g,1);
     CHECK(e->cue == CUE_MONEY);
     g.coin.left = 0;
-    g.gary.visible = g.gary.searching = true;
-    encounter_step(&g,1);
-    CHECK(e->cue == CUE_MEOW);
+    g.gary.visible = true;
+    for (int i = 0; i < 5*60*SIM_HZ; ++i) {
+        gary_step(&g);
+        encounter_step(&g,1);
+        CHECK(e->cue != CUE_MEOW && !g.gary.reaction && g.gary.rest <= 4*SIM_HZ);
+    }
+    g.gary.visible = true;
     gary_greet(&g);
     encounter_step(&g,1);
-    CHECK(e->cue == CUE_NONE && g.cue == CUE_MEOW);
+    CHECK(e->cue != CUE_MEOW && g.cue == CUE_MEOW);
 }
 
 static void meals_near_pearl(void)

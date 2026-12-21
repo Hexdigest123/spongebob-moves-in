@@ -1,0 +1,122 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     width="490" height="802" viewBox="0 0 245 401" stroke-linecap="round" stroke-linejoin="round">
+  <title>Light blue civilian house · rear</title>
+  <!-- The viewBox uses FishHouse3_LightBlue.png coordinates. Export at 2x:
+       rsvg-convert civilian-house-rear.svg -o civilian-house-rear.png -->
+  <defs>
+    <path id="walls" d="M18 105H223V334Q217 338 215 343Q206 343 197 356
+        Q190 356 184 362Q169 364 162 374Q155 373 150 380Q143 374 130 391
+        Q124 388 116 395.3Q102.8 390 95 390.5Q89 382 77 379Q71 372 61 372
+        Q52 358 32 355Q27 347 18 343Z"/>
+    <clipPath id="wall-cut"><use xlink:href="#walls"/></clipPath>
+    <g id="rivet" fill="#446688">
+      <ellipse rx="2.1" ry="3"/>
+      <ellipse cy="14.5" rx="2.1" ry="3"/>
+      <ellipse cy="29" rx="2.1" ry="3"/>
+    </g>
+    <g id="screw">
+      <ellipse rx="2.1" ry="2.9" fill="#003388"/>
+      <ellipse cy=".2" rx="1" ry="1.6" fill="#2277bb"/>
+      <ellipse cx=".25" cy="-.6" rx=".8" ry="1" fill="#66ccff"/>
+    </g>
+    <g id="louver" fill="none">
+      <path d="M0 2.5L31 18" stroke="#99bbcc" stroke-width="4"/>
+      <path d="M0 0L31 15.5" stroke="#446688" stroke-width="5"/>
+      <path d="M1 0L30 14.5" stroke="#334466" stroke-width="2.4"/>
+    </g>
+  </defs>
+
+  <g id="hull">
+    <use xlink:href="#walls" fill="#99ccdd"/>
+    <g clip-path="url(#wall-cut)">
+      <path d="M17 107H110.5V398H17Z" fill="#7799aa"/>
+      <g fill="none" stroke="#446688" stroke-width="3.8">
+        <path d="M17 170L110 216L224 159M17 236L110 282L224 225"/>
+        <path d="M17 306L83 339V269M83 325L110 338L129 328V207"/>
+        <path d="M110 338L205 290V123M205 290L224 281M182 302V368"/>
+      </g>
+      <use xlink:href="#rivet" x="27" y="188"/>
+      <use xlink:href="#rivet" x="196" y="183"/>
+      <use xlink:href="#rivet" x="138" y="334"/>
+      <path d="M110.5 165V397" stroke="#eeffff" stroke-width="4.3"/>
+    </g>
+    <path d="M18 127V342M223 110V332.5" stroke="#334455" stroke-width="4.6"/>
+    <g id="air-slots">
+      <use xlink:href="#louver" x="36" y="274"/>
+      <use xlink:href="#louver" x="36" y="286"/>
+      <use xlink:href="#louver" x="36" y="298"/>
+    </g>
+  </g>
+
+  <!-- Window origins are the glass centers. The recessed jambs face the
+       opposite way on the two walls; the outside bevel catches the sky. -->
+  <g id="upper-window" transform="translate(61 210)">
+    <path fill="#66ccff" d="M-25.5-34.5L-14-40L30-18V36L19.5 41.5L-25.5 18.5Z"/>
+    <path fill="#0066dd" d="M-25.5-34.5L19.5-12.5V41.5L-25.5 18.5Z"/>
+    <path fill="#77eeff" d="M-25.5-34.5L-14-40L30-18L19.5-12.5Z"/>
+    <path fill="none" stroke="#bbccff" stroke-width="2.7" d="M-25.5-34.5L19.5-12.5L30-18M19.5-12.5V41.5"/>
+    <path fill="none" stroke="#003388" stroke-width="3.1" d="M-25.5-34.5L-14-40L30-18V36L19.5 41.5L-25.5 18.5Z"/>
+    <path fill="#66ccff" d="M-15-19L10-6.5V22L-15 9.5Z"/>
+    <path fill="#77eeff" d="M-15 9.5L-9 6.5L10 16V22Z"/>
+    <path fill="#11ffdd" stroke="#003388" stroke-width="2.7" d="M-10-16.5L10-6.5V16.5L-10 6.5Z"/>
+    <path fill="none" stroke="#003388" stroke-width="3" d="M-15-19L10-6.5V22L-15 9.5Z"/>
+    <use xlink:href="#screw" x="-19" y="-24"/>
+    <use xlink:href="#screw" x="14" y="-7.5"/>
+    <use xlink:href="#screw" x="-19" y="13.5"/>
+    <use xlink:href="#screw" x="14" y="30"/>
+  </g>
+
+  <g id="lower-window" transform="translate(165 260)">
+    <path fill="#66ccff" d="M-30-25L14.5-47.5L25.5-42.5V21.5L-20 44.5L-30 39Z"/>
+    <path fill="#0066dd" d="M-30-25L-20-20V44.5L-30 39Z"/>
+    <path fill="#77eeff" d="M-30-25L14.5-47.5L25.5-42.5L-20-20Z"/>
+    <path fill="none" stroke="#bbccff" stroke-width="2.7" d="M-30-25L-20-20L25.5-42.5M-20-20V44.5"/>
+    <path fill="none" stroke="#003388" stroke-width="3.1" d="M-30-25L14.5-47.5L25.5-42.5V21.5L-20 44.5L-30 39Z"/>
+    <path fill="#004499" d="M-10-13L15.5-25.75V15.5L-10 28.25Z"/>
+    <path fill="#66ccff" d="M-10 22.75L10 12.75L15.5 15.5L-10 28.25Z"/>
+    <path fill="#11ffdd" stroke="#003388" stroke-width="2.7" d="M-10-13L10-23V13L-10 23Z"/>
+    <path fill="none" stroke="#003388" stroke-width="3" d="M-10-13L15.5-25.75V15.5L-10 28.25Z"/>
+    <use xlink:href="#screw" x="-14" y="-16.5"/>
+    <use xlink:href="#screw" x="20" y="-33.5"/>
+    <use xlink:href="#screw" x="-14" y="34"/>
+    <use xlink:href="#screw" x="20" y="17"/>
+  </g>
+
+  <g id="roof">
+    <path fill="#99ccdd" d="M2.5 93L137.5 24L241.7 75V105.5L104 173L2.5 123Z"/>
+    <path fill="#7799aa" d="M2.5 93L104 143V173L2.5 123Z"/>
+    <path fill="#bbddee" d="M2.5 93L137.5 24L241.7 75L104 143Z"/>
+    <g fill="none" stroke="#7799cc" stroke-width="4">
+      <path d="M23 103L63 83L146 123M81 92L177 43"/>
+      <ellipse cx="169.5" cy="79.5" rx="24" ry="13.8"/>
+    </g>
+    <path stroke="#7799cc" stroke-width="4.2" d="M64 91L66 92M79 98.5L81 99.5M95 106L97 107M110 113.5L112 114.5M125 121L127 122"/>
+    <path stroke="#446688" stroke-width="4" d="M146 122V152"/>
+    <path fill="none" stroke="#eeffff" stroke-width="4" d="M2.5 93L104 143L241.7 75M104 143V173"/>
+    <path fill="none" stroke="#334455" stroke-width="4.6" d="M2.5 93L137.5 24L241.7 75V105.5L104 173L2.5 123Z"/>
+  </g>
+
+  <g id="bent-pipe">
+    <path fill="#55aabb" d="M161 79C160 58 160 54 169 49L189 37Q187 26 188 11
+        C188 .3 216 .3 217 10Q218 25 216 39Q215 46 209 50L178 68L178 79
+        C178 87 162 87 161 79Z"/>
+    <path fill="#88ccdd" d="M205 13L217 10Q218 25 216 39Q215 46 209 50L178 68V79
+        Q177 83 171.5 84L171 68Q171 63 177 59L201 44Q206 41 205 35Z"/>
+    <path fill="#88ccdd" d="M161 79Q157 55 169 49L189 37Q187 24 188 11L193 13
+        Q193 25 195 38Q195 41 191 43L171 55Q165 58 165 65L165.5 83Z"/>
+    <path fill="#99eeee" d="M188 10.5C188-.5 216-.5 217 10.5C217 20 188 20 188 10.5Z"/>
+    <ellipse cx="202.5" cy="10" rx="6.6" ry="3.35" fill="#55aabb"/>
+    <path fill="none" stroke="#004455" stroke-width="2.4"
+          d="M188.5 25C194 31 210 31 217 25M185 40Q195 43 198 56M161 72Q169 77 178 72"/>
+    <path fill="none" stroke="#004455" stroke-width="4.7" d="M161 79C160 58 160 54 169 49L189 37Q187 26 188 11
+        C188 .3 216 .3 217 10Q218 25 216 39Q215 46 209 50L178 68L178 79
+        C178 87 162 87 161 79Z"/>
+  </g>
+
+  <g id="sand-line" fill="none" stroke="#665522" stroke-width="2.8">
+    <path d="M13 343Q21 342 32 355M22 354Q49 355 61 372M54 373Q66 369 77 379
+        M70 380Q82 376 95 390M87 394Q95 385 124 399M116 396Q122 388 131 391
+        M130 393Q143 374 150 380M144 387Q155 372 164 375M161 378Q168 364 185 362
+        M181 367Q190 354 201 356M198 355.5Q206 339 227 344M215 342Q224 331 230 330"/>
+  </g>
+</svg>

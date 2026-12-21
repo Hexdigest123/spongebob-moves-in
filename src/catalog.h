@@ -20,12 +20,16 @@ typedef enum {
     ROCKET, JELLY_HIVE, LIFEGUARD_TOWER, BEACH_UMBRELLA, MUSSEL_SIGN,
     MERMAID_STATUE, BARNACLE_STATUE, JUKEBOX, GOO_SIGN, CHUMINATOR, WORKSHOP,
     APPLE_TREE, ORANGE_TREE, LEMON_TREE, LIME_TREE, KELPSHAKE,
-    TICKI_SIGN = 96, FLOWER_POT, PERFUME_SHOP, KIND_COUNT
+    TICKI_SIGN = 96, FLOWER_POT, PERFUME_SHOP, CIVILIAN_HOME,
+    CIVILIAN_TOWER, CIVILIAN_BEND, CIVILIAN_TERRACE, CIVILIAN_PIER, KIND_COUNT
 } Kind;
+// Append new civilian elevations together; all share a 2x2 foundation.
+enum { CIVILIAN_LAST = CIVILIAN_PIER, CIVILIAN_STYLES = CIVILIAN_LAST-CIVILIAN_HOME+1 };
+static inline bool civilian_house_kind(int kind) { return kind >= CIVILIAN_HOME && kind <= CIVILIAN_LAST; }
 static inline bool orchard_kind(int kind) { return kind >= APPLE_TREE && kind <= LIME_TREE; }
 
 enum { DECOR_TAB = 3, NIGHT_TAB, LANDMARKS_TAB, BEACH_TAB, TAB_COUNT };
-enum { TAB_SIZE = 8, BUILDABLE_COUNT = 32 };
+enum { ORIGINAL_TAB_SIZE = 8, TAB_SIZE = 9, BUILDABLE_COUNT = 32 };
 int catalog_item(int tab, int slot);
 bool catalog_placeable(int kind);
 bool catalog_flippable(int kind);

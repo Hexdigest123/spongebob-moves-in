@@ -20,8 +20,9 @@ typedef struct {
 
 typedef struct {
     Vector2 position; // Fractional grid coordinates, shared by drawing and picking.
-    Cell cell, route[TOWN_SIZE*TOWN_SIZE]; // Outings and trips home can span the whole town.
+    Cell cell, route[TOWN_SIZE*TOWN_SIZE]; // Stack of upcoming hops, nearest last.
     int remaining, elapsed, duration, rest, passing;
+    bool more_hops; // Replan at the end of this leg before entering the building.
     unsigned random;
     float breath;
     bool left, uphill;
@@ -31,11 +32,13 @@ typedef struct {
     bool at_work, offsite; // Remember the return even if the reward was claimed between ticks.
     bool arriving; // One-time welcome after walking out of a new home.
     bool lagoon_guest; // Preserve the sign exit even if travel finishes between walking ticks.
+    bool sign_route; // A cached approach to the Lagoon sign, interrupted by edits or a new job.
     int sign_wait; // Steps behind the board while waiting for the other contestant.
     int venue; // Alternate lot + 1 through the exit; -1 is the opening restaurant.
     int outing_wait, outing_delay; // Total blocked time and current traffic delay.
     bool lifting; // Use the Rock's center through the last step of Patrick's exit.
-    Cell spar_mark; // (0,0) is never part of a horizontal pair.
+    Cell spar_mark;
+    bool spar_reserved; // Both partners can stand on either side of row zero.
     Cell build_mark;
     int build_site; // Signed builder assignment owning the reserved mark.
     bool build_left;
@@ -46,10 +49,10 @@ typedef struct {
 enum { GARY_RANGE = 5, GARY_PACE = 40, GARY_TRANSFER = SIM_HZ };
 typedef struct {
     Vector2 position; // Fractional grid coordinates at Gary's foot.
-    bool visible, left, moving, searching;
+    bool visible, left, moving;
     int reaction; // Active ticks remaining after a click.
     Cell target, route[GARY_RANGE];
-    int remaining, rest, search_delay;
+    int remaining, rest;
     bool returning, leashed;
     Vector2 departure;
     int transfer;

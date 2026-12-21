@@ -9,7 +9,8 @@ int brush_slots(const Game *g)
 {
     int slots = 0;
     for (int i = 0; i < CLEAR_JOB_COUNT; ++i) slots += !g->day.clearing[i].kind;
-    return slots;
+    int available = city_work_slots(g->city,&g->day);
+    return slots < available ? slots : available;
 }
 
 void brush_begin(Game *g)
@@ -94,12 +95,11 @@ bool brush_confirm(Game *g, const Art *art)
     FirstDay before = g->day;
     for (int i = 0; i < g->brush.count; ++i) {
         ClearingJob j = g->brush.items[i];
-        bool ok = town_inside(j.cell) ? day_start_clearing(&g->day,j.cell,j.part,j.kind,NULL) :
-                  city_start_clearing(g->city,&g->day,j.cell,j.part,j.kind,NULL);
-        if (!ok) {
+        if (!city_start_clearing(g->city,&g->day,j.cell,j.part,j.kind,NULL)) {
             g->day = before;
             return false;
         }
     }
+    if (city_home_count(g->city)) city_houses_replan(g->city);
     return true;
 }

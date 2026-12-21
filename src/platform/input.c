@@ -1,7 +1,9 @@
 #include "editor.h"
 #include "clear_brush.h"
 #include "ui/widgets.h"
+#include "render/homes.h"
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
 
 static void end_drag(Game *game)
@@ -9,6 +11,12 @@ static void end_drag(Game *game)
     if (game->mode == STORY && game->painting) story_layout_changed(game,-1);
     game->pressed = game->panning = game->painting = false;
     game->stroke_cell = false;
+    game->house_press = 0;
+    game->rent_press = false;
+    game->drag_fish = game->drag_offer = 0;
+    free(game->drag_wishes);
+    game->drag_wishes = NULL;
+    game->drag_wish_count = 0;
     game->drag_food = -1;
     game->last_cell = (Cell){-1, -1};
 }
@@ -19,6 +27,7 @@ void editor_cancel_pointer(Game *game)
     end_drag(game);
     game->over_world = false;
     game->hovered = -1;
+    game->house_hover = 0;
     game->hover_cell = (Cell){-1, -1};
 }
 
@@ -59,6 +68,7 @@ static ActionType shortcut(const Game *game)
             return ACT_FILMS;
     }
     if (game->mode == STORY && (game->panel == NO_PANEL || game->panel == PRODUCTION_PANEL ||
+                                game->panel == COUNTER_PANEL || game->panel == COUNTER_EDIT_PANEL ||
                                 game->panel == FISH_PANEL || game->panel == DESTINATION_PANEL ||
                                 game->panel == WORK_PANEL || game->panel == LAB_PANEL || game->panel == SCHOOL_PANEL ||
                                  game->panel == WORKSHOP_PANEL || game->panel == POLICE_PANEL ||
@@ -122,6 +132,10 @@ static void camera_controls(Game *game, float dt)
         return;
     }
     if (game->mode == STORY && game->city) {
+        if (x || y) {
+            game->following = 0;
+            game->house_follow = 0;
+        }
         if (x || y) story_pan(&game->camera,delta);
         if (steps) story_zoom(&game->camera,steps,anchor);
     } else {
@@ -143,6 +157,26 @@ static int active_button(void)
     return active;
 }
 
+static void capture_wishes(Game *game)
+{
+    size_t count = city_home_count(game->city);
+    if (!count || game->panel != NO_PANEL || game->drag_food < 0) return;
+    // Age pauses during a visit and starts only after fullness wears off.
+    // Keep the offer already queued at pickup, even before the first hover.
+    game->drag_wishes = calloc(count,sizeof *game->drag_wishes);
+    if (!game->drag_wishes) {
+        end_drag(game);
+        editor_message(game,"Couldn't check wishes. Try dragging the meal again.");
+        return;
+    }
+    game->drag_wish_count = count;
+    for (size_t i = 0; i < count; ++i) {
+        const CityHome *h = city_home(game->city,i);
+        game->drag_wishes[i].fish = h->fish;
+        game->drag_wishes[i].offer = h->wish.offer;
+    }
+}
+
 static bool capture_ui(Game *game, const Art *art, int button, Action hit)
 {
     // Promote only the winning pickup hit, never a bubble under another control.
@@ -156,19 +190,29 @@ static bool capture_ui(Game *game, const Art *art, int button, Action hit)
         game->panning = game->pressed && button == MOUSE_BUTTON_MIDDLE;
         game->press_at = game->pointer;
         game->pressed_action = hit;
-        if (game->pressed && (hit.type == ACT_MEAL || hit.type == ACT_GIFT_DRAG)) editor_action(game,hit);
+        if (game->pressed && (hit.type == ACT_MEAL || hit.type == ACT_GIFT_DRAG)) {
+            editor_action(game,hit);
+            if (hit.type == ACT_MEAL) capture_wishes(game);
+        }
         // Only a gesture that began on the map has a world drag anchor.
         game->last_pointer = game->over_world ? game->pointer : (Vector2){-1, -1};
     }
 
     if (!game->pressed || in_view(game->last_pointer)) return false;
     game->over_world = false;
+    const CityHome *recipient = hit.type == ACT_CIVILIAN ? city_home(game->city,(size_t)hit.value) : NULL;
+    if (game->drag_food >= 0 && recipient && recipient->fish != game->drag_fish) {
+        game->drag_offer = civilian_drag_offer(game,(size_t)hit.value,recipient);
+        game->drag_fish = recipient->fish;
+    }
     if (IsMouseButtonReleased(button)) {
         // A newly ready job can change the layout while the mouse is down.
         Action start = game->pressed_action;
         if (start.type == ACT_MEAL || start.type == ACT_GIFT_DRAG) {
             if (game->drag_food >= 0 && hit.type == ACT_RESIDENT)
                 story_drop(game,hit.value);
+            else if (game->drag_food >= 0 && recipient)
+                story_feed_fish(game,game->drag_fish,game->drag_offer);
             else if (game->drag_food >= 0 && hit.type == ACT_MEAL)
                 editor_message(game,"Drag the meal onto a hungry neighbor or their wish.");
             else if (game->drag_food >= 0 && lagoon_tray(game))
@@ -214,6 +258,8 @@ static void drag_view(Game *game)
     float dx = point.x - game->press_at.x, dy = point.y - game->press_at.y;
     if (!game->panning && dx * dx + dy * dy < 25.0f) return;
     if (game->activity_open) story_deselect(game);
+    game->following = 0;
+    game->house_follow = 0;
     game->panning = true;
     Vector2 delta = {point.x - game->last_pointer.x, point.y - game->last_pointer.y};
     if (game->panel == DESTINATION_PANEL) destination_camera(game,delta,0,point);
@@ -284,6 +330,10 @@ void editor_update(Game *game, const Art *art, float dt)
     }
 
     bool inside = in_view(game->pointer);
+    if (inside && game->panel == CITY_PANEL && !game->pressed && active_button() < 0) {
+        float wheel = GetMouseWheelMove();
+        if (wheel) editor_action(game,(Action){ACT_CITY_PAGE,wheel > 0 ? -1 : 1});
+    }
     if (game->mode == STORY && (game->panel == NO_PANEL || lagoon_tray(game)) && game->tool == BROWSE &&
         !game->pressed && active_button() < 0 && CheckCollisionPointRec(game->pointer,tray_box())) {
         float wheel = GetMouseWheelMove();
@@ -294,7 +344,7 @@ void editor_update(Game *game, const Art *art, float dt)
         game->batch_shift = IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT);
     Action hit = inside ? menus(game, art, false) : (Action){ACT_BLOCK, 0};
     bool on_resident = hit.type == ACT_RESIDENT && hit.value >= 0;
-    game->over_world = (hit.type == ACT_NONE || on_resident || hit.type == ACT_GARY ||
+    game->over_world = (hit.type == ACT_NONE || on_resident || hit.type == ACT_CIVILIAN || hit.type == ACT_GARY ||
                         hit.type == ACT_CLAIM_FIND) && game->panel == NO_PANEL;
     bool destination = game->panel == DESTINATION_PANEL;
     bool land = game->panel == LAND_PANEL && game->city;
@@ -305,6 +355,8 @@ void editor_update(Game *game, const Art *art, float dt)
                            hit.type == ACT_FIELD_JELLY || hit.type == ACT_FIELDS ||
                            (hit.type == ACT_TIKI_PANEL && hit.value == 1);
     game->hovered = -1;
+    game->house_hover = 0;
+    game->fish_hover = false;
     game->hover_cell = (Cell){-1, -1};
     int button = active_button();
     if (capture_ui(game, art, button, hit)) return;
@@ -339,6 +391,57 @@ void editor_update(Game *game, const Art *art, float dt)
     if (game->over_world) game->hover_cell = screen_cell(game->camera, game->pointer);
     bool released = game->pressed && IsMouseButtonReleased(button);
     bool click = released && !game->panning && game->over_world;
+    if (game->mode == STORY && game->panel == NO_PANEL && !game->panning &&
+        (game->tool == BROWSE || game->tool == RELOCATE) && city_home_count(game->city)) {
+        if (hit.type == ACT_CIVILIAN) {
+            const CityHome *home = city_home(game->city,(size_t)hit.value);
+            if (home) {
+                game->house_hover = home->id;
+                game->fish_hover = true;
+            }
+        } else if (hit.type == ACT_NONE && game->over_world) {
+            game->house_hover = pick_house(game,art,game->pointer,&game->fish_hover);
+            if (game->tool == RELOCATE) {
+                CityId tile = city_at(game->city,game->hover_cell);
+                if (city_address(game->city,tile) || city_location(game->city,tile)) game->house_hover = tile;
+            }
+        }
+        if (button == MOUSE_BUTTON_LEFT && IsMouseButtonPressed(button)) {
+            game->house_press = game->house_hover;
+            if (game->house_press && !game->fish_hover && game->tool == BROWSE) {
+                HomeView view = scene_homes(game,art);
+                for (size_t i = 0; i < view.count; ++i) {
+                    HomeSprite s = view.items[i];
+                    if (s.home && s.home->id == game->house_press && rent_hit(game,view,s,game->pointer)) {
+                        game->rent_press = true;
+                        break;
+                    }
+                }
+                free_home_view(view);
+            }
+        }
+        if (game->house_press || (game->house_hover && !game->pressed)) {
+            if (click && button == MOUSE_BUTTON_LEFT) {
+                if (city_location(game->city,game->house_press)) restaurant_select(game,game->house_press);
+                else story_house_select(game,game->house_press,false);
+                if (game->rent_press && game->panel == HOUSE_PANEL) {
+                    editor_action(game,(Action){ACT_HOUSE_RENT,0});
+                    game->panel = NO_PANEL;
+                    game->house_selected = 0;
+                }
+            } else if (game->house_hover && !game->fish_hover && turn_key(game) != ACT_NONE) {
+                ActionType turn = turn_key(game);
+                if (city_location(game->city,game->house_hover)) {
+                    game->tool = RELOCATE;
+                    restaurant_select(game,game->house_hover);
+                } else story_house_select(game,game->house_hover,false);
+                if (game->panel == HOUSE_PANEL) editor_action(game,(Action){ACT_HOUSE_MOVE,0});
+                editor_action(game,(Action){turn,0});
+            }
+            if (released) end_drag(game);
+            return;
+        }
+    }
     // Let wheel zoom and a map drag start on a walking resident, but never
     // turn the release into an accidental building click underneath them.
     if (hit.type == ACT_GARY || (game->pressed && game->pressed_action.type == ACT_GARY)) {
@@ -376,8 +479,9 @@ void editor_update(Game *game, const Art *art, float dt)
             if (released && game->brush.count) {
                 game->panel = BRUSH_PANEL;
                 game->cue = CUE_TAP;
-            } else if (released) editor_message(game,game->brush.full ?
-                "All clearing slots are busy." : "Drag over a plant or rock on your land.");
+            } else if (released) editor_message(game,!game->brush.full ? "Drag over a plant or rock on your land." :
+                city_work_slots(game->city,&game->day) ? "Collect a clearing star first." :
+                "Both jobs are busy. Wait for a build or clearing to finish.");
         }
     } else if (game->tool == ROADS) {
         if (game->pressed && !game->panning)
@@ -407,6 +511,10 @@ void editor_update(Game *game, const Art *art, float dt)
                 return;
             }
             bool scenery = index < 0 && story_scenery(game,art,click);
+            if (click) {
+                game->following = 0;
+                game->house_follow = 0;
+            }
             if (click && !scenery) story_click(game,index);
         } else if (click && game->selected != game->hovered) {
             game->selected = game->hovered;

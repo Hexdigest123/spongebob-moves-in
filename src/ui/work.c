@@ -239,7 +239,7 @@ void work_panel(Ui *ui)
                            (Action){ACT_BLOCK,0},false,cooldown);
     } else if (phase == WORK_READY || phase == WORK_SPAR_READY) {
         bool room = day_can_credit(day,paid);
-        bool full = stash && !day_batch_fits(day,SEA_SALT);
+        bool full = stash && !city_batch_fits(g->city,day,SEA_SALT);
         ui_bar_button(ui,UI_GREEN,button,full ? "Pantry full" : room ? "Claim reward" : "Balance full",
                       (Action){stash ? ACT_STASH_CLAIM : ACT_WORK_CLAIM,who},room && !full);
     } else if (who == SPONGEBOB && day_sparring(day)) {

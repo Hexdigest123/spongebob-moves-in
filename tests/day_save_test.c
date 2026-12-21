@@ -900,7 +900,7 @@ static void check_full_decor(FirstDay day)
 {
     Town town;
     CHECK(day_town(&day, &town));
-    int first_plot = town.count - LIGHT_LIMIT - EXTRA_PLOTS;
+    int first_plot = town.count - LIGHT_LIMIT - STORY_EXTRA_PLOTS;
     CHECK(first_plot == DAY_OPENING + WISHING_LOT);
     for (int lot = JUKEBOX_LOT; lot >= WISHING_LOT; --lot) {
         CHECK(day.lots[lot].x == -1 && day.lots[lot].y == -1); // loaded from BBD7
@@ -914,11 +914,11 @@ static void check_full_decor(FirstDay day)
     roundtrip_arrivals(&day);
     CHECK(day_town(&day, &town));
     first_plot += 13;
-    CHECK(town.count == first_plot + EXTRA_PLOTS + LIGHT_LIMIT);
-    for (int i = 0; i < EXTRA_PLOTS; ++i)
+    CHECK(town.count == first_plot + STORY_EXTRA_PLOTS + LIGHT_LIMIT);
+    for (int i = 0; i < STORY_EXTRA_PLOTS; ++i)
         CHECK(town_at(&town, footprints, day.extra_plots[i]) == first_plot + i);
     for (int i = 0; i < LIGHT_LIMIT; ++i) {
-        int index = first_plot + EXTRA_PLOTS + i;
+        int index = first_plot + STORY_EXTRA_PLOTS + i;
         CHECK(town.objects[index].kind == day.lights[i].kind);
         CHECK(town.light_mode[index] == i % 11);
     }
@@ -3785,7 +3785,7 @@ static void check_arrivals(FirstDay day, int first)
 
     day.wishes[DAVE].served += 149;
     day.growth_orders = 150;
-    for (int i = 2; i < EXTRA_PLOTS; ++i)
+    for (int i = 2; i < STORY_EXTRA_PLOTS; ++i)
         CHECK(day_build(&day, &town, (Object){GARDEN,9+i,8}));
     CHECK(day_start_clearing(&day, (Cell){12,1}, 1, KELP, NULL));
     for (int i = 0; i < BBD5_JOBS; ++i) {

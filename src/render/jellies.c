@@ -1,4 +1,6 @@
 #include "game.h"
+#include "core/city.h"
+#include "core/scenery.h"
 #include "platform/wall_clock.h"
 #include "render/shadows.h"
 
@@ -19,10 +21,54 @@ static Cell ground_cell(Vector2 p)
     return (Cell){(int)floorf(p.x+.5f), (int)floorf(p.y+.5f)};
 }
 
-static void spawn(Jelly *j, Cell home)
+static bool choose_home(const Game *g, uint32_t roll, Cell *home)
 {
-    // Keep the parcel's random stream across visits, but reset all motion.
-    *j = (Jelly){.random = j->random};
+    // Sample the live parcel list directly, including land west and north of
+    // zero. Sandbox and standalone Story sessions only have the original grid.
+    const City *city = g->mode == STORY ? g->city : NULL;
+    Cell original[MAP_PARCELS];
+    size_t count = city_parcel_count(city);
+    if (!city) {
+        for (int id = 0; id < MAP_PARCELS; ++id) {
+            Cell p = parcel_origin(id);
+            if (town_land(g,p)) original[count++] = p;
+        }
+    }
+
+    // Skip occupied homes, including the departing visitor's. Even the
+    // starter town has four parcels, so at most four probes are needed.
+    size_t index = ((uint64_t)roll * count) >> 32;
+    for (size_t n = 0; n < count; ++n) {
+        Cell p;
+        if (city) {
+            if (!city_parcel_origin(city,index,&p)) return false;
+        } else p = original[index];
+        bool busy = false;
+        for (int i = 0; i < TOWN_JELLIES; ++i) {
+            const Jelly *other = &g->jellies.swimmers[i];
+            if (other->random && other->home.x == p.x && other->home.y == p.y) busy = true;
+        }
+        if (!busy) {
+            *home = p;
+            return true;
+        }
+        index = (index+1)%count;
+    }
+    return false;
+}
+
+static void spawn(Game *g, Jelly *j)
+{
+    // Each arrival starts its own motion stream. Extra navigation rolls near
+    // a land boundary cannot change future colors or lifetimes.
+    JellySchool *school = &g->jellies;
+    uint32_t seed = cell_hash((int)school->seed,(int)++school->arrivals);
+    Cell home;
+    if (!choose_home(g,seed,&home)) {
+        *j = (Jelly){0};
+        return;
+    }
+    *j = (Jelly){.home=home,.random=seed | 1u};
     j->position.x = home.x + range(j, 2, 6);
     j->position.y = home.y + range(j, 2, 6);
     j->width = range(j, 28, 38);
@@ -34,10 +80,11 @@ static void spawn(Jelly *j, Cell home)
     j->target = j->position;
 }
 
-static void destination(const Game *g, Jelly *j, Cell home)
+static void destination(const Game *g, Jelly *j)
 {
     // Overlapping ranges allow excursions across purchased boundaries without
     // gradually emptying out the center of a large town.
+    Cell home = j->home;
     for (int attempt = 0; attempt < 8; ++attempt) {
         Vector2 p;
         p.x = home.x + range(j, -2, DAY_EDGE+1);
@@ -50,10 +97,10 @@ static void destination(const Game *g, Jelly *j, Cell home)
     j->target = (Vector2){home.x+4, home.y+4};
 }
 
-static void swim(const Game *g, Jelly *j, Cell home)
+static void swim(const Game *g, Jelly *j)
 {
     if (hypotf(j->target.x-j->position.x,j->target.y-j->position.y) < .5f) {
-        destination(g,j,home);
+        destination(g,j);
         j->left = 0;
     }
     if (!j->left) {
@@ -81,7 +128,7 @@ static void swim(const Game *g, Jelly *j, Cell home)
     j->velocity.y += ((d.y+d.x*sway)*thrust-j->velocity.y) * (4.f/SIM_HZ);
     Vector2 p = {j->position.x+j->velocity.x/SIM_HZ, j->position.y+j->velocity.y/SIM_HZ};
     if (town_land(g,ground_cell(p))) j->position = p;
-    else destination(g,j,home); // Inertia or a shortcut across an unowned corner.
+    else destination(g,j); // Inertia or a shortcut across an unowned corner.
 }
 
 void jelly_step(Game *g, int ticks)
@@ -97,17 +144,13 @@ void jelly_step(Game *g, int ticks)
             school->seed = ((uint32_t)now.tv_sec ^ (uint32_t)now.tv_nsec) | 1u;
         }
     }
-    for (int id = 0; id < MAP_PARCELS; ++id) {
-        Jelly *j = &school->swimmers[id];
-        Cell home = parcel_origin(id);
-        if (!town_land(g,home)) {
-            *j = (Jelly){0};
-            continue;
-        }
-        if (!j->random) j->random = (school->seed ^ (id+1)*0x9e3779b9u) | 1u;
-        for (int t = 0; t < ticks; ++t) {
-            if (++j->age >= j->lifetime) spawn(j,home);
-            swim(g,j,home);
+    // Handoffs share the available parcels. Process them in tick order even
+    // when several ticks arrive in one frame.
+    for (int t = 0; t < ticks; ++t) {
+        for (int id = 0; id < TOWN_JELLIES; ++id) {
+            Jelly *j = &school->swimmers[id];
+            if (++j->age >= j->lifetime) spawn(g,j);
+            if (j->random) swim(g,j);
         }
     }
 }
@@ -135,11 +178,27 @@ static float visibility(const Game *g, Vector2 center, float size)
     return alpha;
 }
 
+int ambient_jelly_limit(const Game *g)
+{
+    // Activities can start between ticks. Give them priority at draw time,
+    // without pausing, replacing or rerolling the ambient visitors.
+    int slots = TOWN_JELLIES - (g->jelly_release > 0);
+    if (g->mode == STORY) {
+        for (int i = 0; i < TRIP_COUNT; ++i) {
+            FishingTrip trip = g->day.trips[i];
+            if (trip.ticks > 0 && !trip.fields) --slots;
+        }
+        if (g->day.leash.kind == LEASH_JELLY && g->day.leash.ticks > 0) --slots;
+    }
+    return slots > 0 ? slots : 0;
+}
+
 void draw_jellies(const Game *g, const Shadows *shadows)
 {
     Rectangle view = view_bounds();
     float z = zoom_scale(g->camera.zoom);
-    for (int id = 0; id < MAP_PARCELS; ++id) {
+    int limit = ambient_jelly_limit(g);
+    for (int id = 0; id < limit; ++id) {
         const Jelly *j = &g->jellies.swimmers[id];
         if (!j->random) continue;
         Vector2 ground = cell_screen(g->camera,j->position.x,j->position.y);

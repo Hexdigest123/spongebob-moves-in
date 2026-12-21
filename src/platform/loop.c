@@ -1,4 +1,5 @@
 #include "core/day_codec.h"
+#include "core/counter.h"
 #include "core/elapsed.h"
 #include "dialogue.h"
 #include "editor.h"
@@ -6,6 +7,7 @@
 #include "platform/mixer.h"
 #include "platform/storage.h"
 #include "platform/wall_clock.h"
+#include "render/civilian.h"
 #include "render/hunt.h"
 #include "render/party.h"
 
@@ -30,6 +32,11 @@ static void catch_up(Game *game, int64_t now) {
     return;
   LevelProgress progress = level_progress(&game->day);
   int stage = story_stage(&game->day);
+  if (game->day.saved_at > 0 && now > game->day.saved_at) {
+    bool building = game->day.shake_site;
+    city_houses_away(game->city,now-game->day.saved_at,game->day.saved_fast);
+    game->pending_shake_open |= building && !game->day.shake_site;
+  }
   uint64_t completed = day_elapsed(&game->day, now);
   story_build_feedback(game, completed, progress, stage);
   game->dirty = true;
@@ -132,11 +139,13 @@ static bool save_game(Game *game, const SavePaths *paths) {
     return true;
   }
   TraceLog(LOG_WARNING, "Could not save layout: %s", path);
-  editor_message(game, "Couldn't save changes. Retrying shortly.");
+  editor_message(game, game->mode == STORY && city_slot_conflict(paths->city)
+                         ? "This slot changed in another session. Its save was kept."
+                         : "Couldn't save changes. Retrying shortly.");
   return false;
 }
 
-static bool launch(Game *game, SavePaths *paths, Mixer *mixer) {
+static bool launch(Game *game, SavePaths *paths, Mixer *mixer, Art *art) {
   game->launch = false;
   if (game->next_mode == SANDBOX) {
     reset_session(game);
@@ -180,8 +189,15 @@ static bool launch(Game *game, SavePaths *paths, Mixer *mixer) {
     editor_message(game, "Couldn't open this town. The file was left intact.");
     return false;
   }
+  if (!art_sync_civilians(art,paths->city,false)) {
+    art_sync_civilians(art,NULL,false);
+    choose_town(game,paths);
+    editor_message(game, "Couldn't load the civilian artwork. Your save is unchanged.");
+    return false;
+  }
   reset_session(game);
   if (!city_attach(paths->city,&game->day)) {
+    art_sync_civilians(art,NULL,false);
     choose_town(game,paths);
     editor_message(game, "Couldn't load the expanded town. The file was left intact.");
     return false;
@@ -204,16 +220,22 @@ static bool launch(Game *game, SavePaths *paths, Mixer *mixer) {
     if (game->day.karen_line)
       story_talk(game, TALK_KAREN);
     catch_up(game, utc_ticks());
+    city_wishes_init(game->city);
   }
   game->lesson_start = game->clock.ticks + game->day.school.travel;
   if (day_sparring(&game->day)) {
-    Vector2 p = spar_center(game);
-    if (p.y >= 0) {
+    Vector2 p;
+    if (spar_position(game, &p)) {
       game->camera.center = project(p.x, p.y);
       game->camera.center.y -= 55;
     }
   }
   return true;
+}
+
+static bool previewing_home(const Game *game) {
+  return game->mode == STORY && game->tool == PLACE && !game->house_moving &&
+         civilian_house_kind(game->preview.kind);
 }
 
 static Viewport window_view(Game *game) {
@@ -355,7 +377,16 @@ int run_game(void) {
       LevelProgress before =
           playing ? level_progress(&game.day) : (LevelProgress){0};
       int stage = playing ? story_stage(&game.day) : 0;
+      bool had_preview = previewing_home(&game);
       editor_update(&game, &art, fminf(dt, 0.1f));
+      // A new home reserves its occupant at confirmation. Check the sheet
+      // on entering placement so missing media can never cost the player.
+      bool preview = previewing_home(&game);
+      if (preview != had_preview && !art_sync_civilians(&art,game.city,preview) && preview) {
+        editor_cancel_pointer(&game);
+        editor_action(&game,(Action){ACT_CLOSE,0});
+        editor_message(&game,"Couldn't load this neighbor's artwork. No coins spent.");
+      }
       if (game.toggle_fullscreen) {
         game.toggle_fullscreen = false;
         editor_cancel_pointer(&game);
@@ -382,7 +413,7 @@ int run_game(void) {
     }
     bool launching = game.launch;
     if (launching) {
-      writable = launch(&game, &paths, &mixer);
+      writable = launch(&game, &paths, &mixer, &art);
       if (game.quit)
         break;
       local_clock(&game);
@@ -407,6 +438,8 @@ int run_game(void) {
         game.focus_left -= (float)ticks / SIM_HZ;
       if (game.find_left > 0)
         game.find_left -= (float)ticks / SIM_HZ;
+      if (game.house_highlight > 0)
+        game.house_highlight -= (float)ticks / SIM_HZ;
     }
     if (game.mode == STORY && ticks) {
       game.level_ticks =
@@ -468,6 +501,22 @@ int run_game(void) {
       // preview or a stroke in progress, or count time away from the game.
       story_finds_step(&game, ticks);
       int production = production_ticks(ticks, game.fast);
+      // Process branches and homes before the clearing and Story clocks
+      // change, so the shared queue sees the same starting deadlines.
+      int restaurant_ready = restaurant_ready_count(game.city);
+      int portions = counter_held(game.city,-1);
+      Payout wallet = {game.day.kitchen.coins,game.day.kitchen.xp,game.day.jelly};
+      bool street_ready = city_street_step(game.city,ticks,game.fast);
+      if (portions && street_ready) {
+        int served = portions-counter_held(game.city,-1);
+        if (served > 0) {
+          game.counter_meals += served;
+          game.counter_rewards.coins += game.day.kitchen.coins-wallet.coins;
+          game.counter_rewards.xp += game.day.kitchen.xp-wallet.xp;
+          game.counter_rewards.jelly += game.day.jelly-wallet.jelly;
+        }
+      }
+      game.pending_shake_open |= before.shake_site && !game.day.shake_site;
       bool ready = day_advance_meal(&game.day, ticks, game.fast, shore_pause);
       if (game.panel == ALLOWANCE_PANEL && before.work[PEARL].phase != WORK_READY &&
           game.day.work[PEARL].phase == WORK_READY) {
@@ -487,6 +536,8 @@ int run_game(void) {
         editor_message(&game, "Heading home! Your meal is back in the tray.");
       }
       companion_step(&game, ticks);
+      ready |= street_ready;
+      if (city_home_count(game.city)) timer_changed = true;
       story_build_step(&game, production);
       game.party_ticks = party_active(&game) ? game.party_ticks + ticks : 0;
       if (game.day.work[SANDY].phase != WORK_SPAR)
@@ -539,6 +590,8 @@ int run_game(void) {
               (game.day.work[i].phase == WORK_READY ||
                game.day.work[i].phase == WORK_SPAR_READY))
             game.cue = CUE_READY;
+        if (street_ready)
+          restaurant_ready_cue(&game, restaurant_ready);
       }
       if (game.panel == ALLOWANCE_PANEL && game.allowance_line == ALLOWANCE_LINES-1 &&
           game.cue == CUE_NONE) {
@@ -550,6 +603,7 @@ int run_game(void) {
         timer_changed = true;
     }
     was_focused = focused;
+    if (game.following || game.house_follow) story_follow_camera(&game);
 
     // Save transactions immediately and checkpoint ticking jobs periodically.
     if (timer_changed &&
@@ -615,14 +669,28 @@ int run_game(void) {
         retry_after = GetTime() + 5;
       } else {
         choose_town(&game, &paths);
+        art_sync_civilians(&art,NULL,false);
         pending_movies = 0;
         timer_changed = writable = diagnostics = false;
       }
+    }
+    if (game.pending_shake_open && focused && !paused(&game) && !pending_movies)
+      restaurant_open_notice(&game);
+    if (game.counter_meals && game.panel == NO_PANEL && game.tool == BROWSE && focused &&
+        game.drag_food < 0 && game.message_time <= 0 && !game.level_ticks &&
+        !game.discovery_ticks && !game.pending_talk && !pending_movies && !cake_airborne(&game)) {
+      Payout p = game.counter_rewards;
+      editor_message(&game,TextFormat("Counter: %d %s served   +%d coins   +%d XP%s",
+                     game.counter_meals,game.counter_meals == 1 ? "meal" : "meals",
+                     p.coins,p.xp,p.jelly ? TextFormat("   +%d jelly",p.jelly) : ""));
+      game.counter_meals = 0;
+      game.counter_rewards = (Payout){0};
     }
     mixer_update(&mixer, &game, focused, dt);
     draw_frame(&game, &art, view, diagnostics);
   }
 
+  editor_cancel_pointer(&game);
   mixer_close(&mixer, &game.sound);
   city_free(paths.city);
   unload_outline();

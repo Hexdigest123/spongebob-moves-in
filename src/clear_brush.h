@@ -3,8 +3,8 @@
 
 #include "game.h"
 
-// Free paid-job slots before applying the selection. Ready stars still
-// occupy their slots until collected.
+// Free workers and free clearing records both limit a selection. Only the
+// record stays occupied when its timer finishes and a star appears.
 int brush_slots(const Game *g);
 void brush_begin(Game *g);
 // Both endpoints are on the unobscured map. Use the same point for a click.

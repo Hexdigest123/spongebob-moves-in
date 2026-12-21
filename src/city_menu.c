@@ -1,0 +1,155 @@
+#include "city_menu.h"
+#include "core/counter.h"
+#include "core/level.h"
+#include "editor.h"
+
+static const Station shops[] = {GRILL,SHAKE_BAR,OVEN,JUICER,FREEZER,FRUIT,FLORIST,PERFUMERY};
+
+static size_t paginate(CityPage *v, size_t page, size_t total)
+{
+    v->pages = total ? (total-1)/CITY_ROWS+1 : 1;
+    v->page = page < v->pages ? page : v->pages-1;
+    size_t offset = v->page*CITY_ROWS;
+    v->count = total-offset > CITY_ROWS ? CITY_ROWS : (int)(total-offset);
+    return offset;
+}
+
+void city_menu_page(const Game *g, CityPage *v)
+{
+    *v = (CityPage){0};
+    int dish = g->overview.dish;
+    if (g->overview.tab != CITY_DEMAND) {
+        size_t n = sizeof shops/sizeof shops[0];
+        bool locations = g->overview.tab == CITY_SHOPS;
+        size_t first = paginate(v,g->overview.page,n+(locations ? city_branch_count(g->city) : 0));
+        size_t row = 0;
+        for (size_t i = 0; i < n; ++i) {
+            if (row >= first && row < first+CITY_ROWS) v->items[row-first] = shops[i];
+            ++row;
+            if (!locations) continue;
+            for (size_t j = 0; j < city_branch_count(g->city); ++j) {
+                if (city_branch(g->city,j)->station != shops[i]) continue;
+                if (row >= first && row < first+CITY_ROWS) v->items[row-first] = STATION_COUNT+(int)j;
+                ++row;
+            }
+        }
+        return;
+    }
+
+    DemandFilter filter = g->overview.filter;
+    city_demand(g->city,&g->day,filter,&v->demand);
+    if ((unsigned)dish < FOOD_COUNT) {
+        const DishDemand *d = &v->demand.dish[dish];
+        size_t skip = paginate(v,g->overview.page,d->story+d->civilians);
+        city_diners(g->city,&g->day,filter,dish,skip,v->diners,CITY_ROWS);
+        return;
+    }
+    int foods[FOOD_COUNT], n = 0;
+    for (int i = 0; i < FOOD_COUNT; ++i) {
+        const DishDemand *d = &v->demand.dish[i];
+        if (d->story || d->civilians) foods[n++] = i;
+    }
+    size_t first = paginate(v,g->overview.page,n);
+    for (int i = 0; i < v->count; ++i) v->items[i] = foods[first+i];
+}
+
+static void locate_diner(Game *g, const Diner *d, bool home)
+{
+    if (d->resident >= 0) {
+        if (home || !day_hungry(&g->day,d->resident)) return;
+        g->panel = LEVEL_PANEL;
+        story_action(g,(Action){ACT_FOLLOW,d->resident});
+        tray_reveal(g,d->food);
+        return;
+    }
+    const CityHome *h = city_address(g->city,d->fish);
+    if (!civilian_hungry(h) || h->wish.offer != d->offer || h->wish.food != d->food) return;
+    g->panel = NO_PANEL;
+    story_house_select(g,h->id,false);
+    story_action(g,(Action){home ? ACT_HOUSE_VIEW : ACT_HOUSE_FOLLOW,0});
+}
+
+void city_menu_action(Game *g, Action a)
+{
+    if (!g->city || g->mode != STORY || g->tool != BROWSE || g->drag_food >= 0 ||
+        day_housing_status(&g->day) != HOUSING_READY) return;
+    if (a.type == ACT_CITY) {
+        if (g->panel != BUILD_PANEL && g->panel != LEVEL_PANEL) return;
+        g->overview.parent = g->panel;
+        g->overview.tab = CITY_GROWTH;
+        g->overview.page = g->overview.dish_page = 0;
+        g->overview.dish = -1;
+        g->overview.filter = DEMAND_ALL;
+        g->panel = CITY_PANEL;
+        g->cue = CUE_OPEN;
+        g->message_time = 0;
+        return;
+    }
+    if (g->panel != CITY_PANEL) return;
+    CityPage v;
+    city_menu_page(g,&v);
+    int value = a.value;
+    switch (a.type) {
+    case ACT_CITY_PAGE:
+        if (value == -1 && v.page) g->overview.page = v.page-1;
+        else if (value == 1 && v.page+1 < v.pages) g->overview.page = v.page+1;
+        else return;
+        break;
+    case ACT_CITY_TAB:
+        if ((unsigned)value >= CITY_TABS) return;
+        g->overview.tab = value;
+        g->overview.page = g->overview.dish_page = 0;
+        g->overview.dish = -1;
+        break;
+    case ACT_CITY_FILTER:
+        if (g->overview.tab != CITY_DEMAND || (unsigned)value >= DEMAND_FILTERS ||
+            (value == DEMAND_ASSIGNED && !counter_open(g->city))) return;
+        g->overview.filter = value;
+        g->overview.page = g->overview.dish_page = 0;
+        break;
+    case ACT_CITY_DISH:
+        if (g->overview.tab != CITY_DEMAND || g->overview.dish >= 0) return;
+        for (int i = 0; i < v.count; ++i) {
+            if (v.items[i] != value) continue;
+            g->overview.dish = value;
+            g->overview.dish_page = v.page;
+            g->overview.page = 0;
+            g->cue = CUE_TAP;
+            return;
+        }
+        return;
+    case ACT_CITY_DINER: case ACT_CITY_HOME:
+        if (g->overview.tab != CITY_DEMAND || g->overview.dish < 0) return;
+        for (int i = 0; i < v.count; ++i) {
+            const Diner *d = v.diners+i;
+            // Mouse-down and release must identify the same person even if
+            // someone earlier in the list has just left or changed orders.
+            if (value == (d->resident >= 0 ? -1-d->resident : (int)d->address)) {
+                locate_diner(g,d,a.type == ACT_CITY_HOME);
+                return;
+            }
+        }
+        return;
+    case ACT_CITY_SHOP: {
+        if (g->overview.tab == CITY_DEMAND || (unsigned)value >= STATION_COUNT ||
+            chain_kind(value) < 0) return;
+        for (int i = 0; i < v.count; ++i) {
+            if (v.items[i] != value) continue;
+            int kind = chain_kind(value);
+            for (int j = 0; j < g->town.count; ++j) {
+                if (g->town.objects[j].kind != kind) continue;
+                story_action(g,(Action){ACT_FIND,kind});
+                return;
+            }
+            story_action(g,(Action){ACT_BUILD,0});
+            g->build_page = value == SHAKE_BAR ? 6 : value == OVEN ? 0 :
+                            value == FLORIST || value == PERFUMERY ? GIFT_PAGE : 1;
+            return;
+        }
+        return;
+    }
+    default: return;
+    }
+    g->message_time = 0;
+    g->cue = CUE_TAP;
+}

@@ -1,0 +1,59 @@
+#ifndef TOWN_BRANCHES_H
+#define TOWN_BRANCHES_H
+
+#include "core/expansion.h"
+
+enum {
+    BRANCH_JOB_COUNT = 7,
+    SECOND_GRILL_PRICE = 5000, SECOND_GRILL_BUILD = 120*SIM_HZ,
+    SECOND_SHAKE_PRICE = 2500, SECOND_SHAKE_BUILD = 300*SIM_HZ
+};
+typedef struct {
+    CityId id;
+    Station station;
+    int number;
+    Cell at;
+    int facing, construction, boost, slots;
+    bool opening;
+    Job jobs[BRANCH_JOB_COUNT];
+} CityBranch;
+
+// Second locations only. Unsupported stations return zero. Duration is in production ticks.
+int branch_price(Station station);
+int branch_duration(Station station);
+int branch_builder(Station station);
+size_t city_branch_count(const City *city);
+const CityBranch *city_branch(const City *city, size_t index);
+const CityBranch *city_location(const City *city, CityId id);
+const CityBranch *city_second(const City *city, Station station);
+int city_locations(const City *city, Station station, bool include_sites);
+// Prefer a waiting pickup, then a free slot. Ties stay at the original.
+const CityBranch *city_suggest_branch(const City *city, int food);
+PlaceResult city_branch_check(const City *city, const Town *town, Station station, Cell at, int facing, CityId moving);
+CityId city_branch_buy(City *city, const Town *town, Station station, int number, Cell at, int facing);
+bool city_branch_move(City *city, const Town *town, CityId id, Cell at, int facing);
+bool city_branch_welcome(City *city, CityId id);
+int branch_skip_cost(const CityBranch *b);
+bool city_branch_finish(City *city, CityId id, int price);
+bool city_branch_restore(City *city, const Town *town, CityBranch branch);
+bool city_branches_valid(const City *city, const Town *town);
+bool city_branches_step(City *city, int active_ticks, bool fast);
+
+// Production at a branch uses local ordinals, beginning at zero.
+int city_slots(const City *city, const FirstDay *day, Station station);
+int city_stock_limit(const City *city, const FirstDay *day, int food);
+bool city_batch_fits(const City *city, const FirstDay *day, int food);
+bool city_original_collect(City *city, FirstDay *day, int slot);
+bool city_original_discard(City *city, FirstDay *day, int slot, int food);
+bool city_upgrade(City *city, FirstDay *day, Station station);
+bool branch_can_start(const City *city, CityId id, int slot, int food);
+bool branch_start(City *city, CityId id, int slot, int food);
+bool branch_collect(City *city, CityId id, int slot);
+bool branch_discard(City *city, CityId id, int slot, int food);
+bool branch_boost(City *city, CityId id, int minutes);
+bool branch_jobs_valid(const FirstDay *day, const CityBranch *branch);
+// Includes ingredients committed at other addresses, also during restore.
+bool city_branch_jobs_valid(const City *city, const CityBranch *branch);
+bool branch_jobs_step(CityBranch *branch, int active_ticks, bool fast);
+
+#endif

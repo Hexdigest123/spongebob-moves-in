@@ -2,6 +2,7 @@
  * --repro runs just the two-resident regression. --benchmark times three runs.
  * No window, devices, platform input, save files or wall-clock progression. */
 #include "editor.h"
+#include "core/city_internal.h"
 #include "core/elapsed.h"
 #include "core/level.h"
 #include "platform/wall_clock.h"
@@ -95,8 +96,13 @@ static void tour(Game *g, int t)
     static const Vector2 delta[] = {{2,1},{-2,1},{-2,-1},{2,-1}};
     int side = t/(10*SIM_HZ)%4, phase = t%(10*SIM_HZ);
     g->pressed = g->panning = phase > 6*SIM_HZ && phase < 9*SIM_HZ;
-    if (!phase) camera_zoom(&g->camera,side < 2 ? -2 : 2,(Vector2){500,350});
-    camera_pan(&g->camera,delta[side]);
+    if (g->city) {
+        if (!phase) story_zoom(&g->camera,side < 2 ? -2 : 2,(Vector2){500,350});
+        story_pan(&g->camera,delta[side]);
+    } else {
+        if (!phase) camera_zoom(&g->camera,side < 2 ? -2 : 2,(Vector2){500,350});
+        camera_pan(&g->camera,delta[side]);
+    }
 }
 
 // Replay logical targets at fixed times. Screen clicks at the same pixel
@@ -150,6 +156,7 @@ static unsigned frame(Game *g)
     for (int i = 0; i < RESIDENT_COUNT; ++i)
         if (refreshed & (1u<<i)) g->moods[i].hungry_ticks = 0;
     story_finds_step(g,1);
+    city_street_step(g->city,1,g->fast);
     if (day_advance_meal(&g->day,1,g->fast,pause)) fields_end(g,&before);
     companion_step(g,1);
     story_build_step(g,production_ticks(1,g->fast));
@@ -174,6 +181,22 @@ static void compare(int view)
     const Game *a = &game[HOME], *b = &game[view];
 #define SAME(field) equal(view,#field,&a->field,&b->field,sizeof a->field)
     SAME(clock); SAME(fast); SAME(town); SAME(neighbors); SAME(walk_seed);
+    size_t homes = city_home_count(a->city);
+    CHECK(city_home_count(b->city) == homes);
+    for (size_t i = 0; i < homes; ++i) {
+        const CityHome *x = city_home(a->city,i), *y = city_home(b->city,i);
+        CHECK(x->id == y->id && x->fish == y->fish && x->at.x == y->at.x && x->at.y == y->at.y &&
+              x->facing == y->facing && x->construction == y->construction && x->rent == y->rent &&
+              x->appearance == y->appearance && x->random == y->random && x->name == y->name &&
+              x->favorite == y->favorite && x->phase == y->phase && x->cell.x == y->cell.x &&
+              x->cell.y == y->cell.y && x->next.x == y->next.x && x->next.y == y->next.y &&
+              x->elapsed == y->elapsed && x->rest == y->rest && x->left == y->left);
+        CHECK(x->wish.offer == y->wish.offer && x->wish.random == y->wish.random &&
+              x->wish.food == y->wish.food && x->wish.excluded == y->wish.excluded &&
+              x->wish.fallback == y->wish.fallback && x->wish.previous == y->wish.previous &&
+              x->wish.age == y->wish.age && x->wish.wait == y->wish.wait &&
+              x->wish.served == y->wish.served && x->wish.eating == y->wish.eating);
+    }
     SAME(day); // All saved fields, including wishes, visits, rewards, jobs, rent and cooldowns.
     SAME(jellies); SAME(meals); SAME(celebration_left); SAME(clarinet_left); SAME(receiving);
     SAME(coin); SAME(gary); SAME(gait); SAME(moods); SAME(party_ticks);
@@ -282,12 +305,148 @@ static void replay(bool full, bool fast, bool benchmark)
             CHECK(refreshed[i] && refreshed[i] == refreshed[HOME]);
             CHECK(!full || (g->day.fishing_done && g->day.market.round == 2));
             int swimmers = 0;
-            for (int j = 0; j < MAP_PARCELS; ++j)
+            for (int j = 0; j < TOWN_JELLIES; ++j)
                 if (g->jellies.swimmers[j].random) ++swimmers;
-            CHECK(swimmers == (full ? 16 : 4));
+            CHECK(swimmers == 3);
         }
     }
     if (benchmark) for (int i = 0; i < VIEWS; ++i) timings(i);
+}
+
+// Exercise the live expansion with three independent parcel stores. Keep
+// the same occupants, clocks and road intervention under different cameras.
+static void west(bool fast, bool benchmark)
+{
+    printf("8 parcels/3 residents, west of zero, %dx, %d ticks per view\n",fast ? 20 : 1,TICKS);
+    for (int run = 0; run < (benchmark ? RUNS : 1); ++run) {
+        setup(false,fast);
+        for (int i = 0; i < VIEWS; ++i) {
+            Game *g = &game[i];
+            g->city = city_import(&g->day,42);
+            CHECK(g->city && city_attach(g->city,&g->day));
+            for (int x = 0; x >= -3; --x) {
+                CityQuote q;
+                CHECK(city_quote(g->city,(Cell){x,1},&q) && city_purchase(g->city,q));
+            }
+            for (int x = -27; x < 0; ++x)
+                for (int y = 9; y <= 17; ++y) {
+                    if (!city_obstacle(g->city,(Cell){x,y})) continue;
+                    CHECK(city_clear(g->city,(Cell){x,y},0));
+                    g->day.outer_cleared = true;
+                }
+            CHECK(day_move(&g->day,&g->town,day_lot_index(&g->day,DAVE_LOT),(Cell){-24,12}));
+            CHECK(day_move(&g->day,&g->town,day_lot_index(&g->day,BAKERY_LOT),(Cell){-2,10}));
+            CHECK(day_move(&g->day,&g->town,0,(Cell){-14,9}));
+            for (int x = -24; x < 0; ++x) CHECK(city_pave(g->city,(Cell){x,14},true));
+            for (int x = 0; x <= 10; ++x) CHECK(day_road(&g->day,&g->town,(Cell){x,14},true));
+            g->day.dave_rent = SIM_HZ;
+            story_layout_changed(g,DAVE_HOME);
+            if (i == DISTANT) {
+                editor_action(g,(Action){ACT_LEVEL,0});
+                editor_action(g,(Action){ACT_FOLLOW,DAVE});
+                CHECK(g->following == DAVE+1);
+            }
+            if (i == TOUR) g->camera.center = project(-7,13);
+            CHECK(day_start(&g->day,job_slot(OVEN,0),BUN));
+        }
+        bool crossed = false, arrived = false;
+        for (int t = 0; t < TICKS; ++t) {
+            for (int i = 0; i < VIEWS; ++i) {
+                Game *g = &game[i];
+                double start = benchmark ? now_us() : 0;
+                if (i == TOUR) tour(g,t);
+                if (t == EDIT || t == EDIT*2) {
+                    CHECK(city_pave(g->city,(Cell){-8,14},t != EDIT));
+                    story_layout_changed(g,-1);
+                }
+                frame(g);
+                if (g->following) story_follow_camera(g);
+                if (benchmark) samples[i][run*TICKS+t] = now_us()-start;
+            }
+            crossed |= game[HOME].walkers[DAVE].cell.x < 0;
+            arrived |= game[HOME].day.visits[DAVE] > 0;
+            for (int i = 1; i < VIEWS; ++i) compare(i);
+        }
+        CHECK(crossed && arrived);
+        for (int i = 0; i < VIEWS; ++i) {
+            Game *g = &game[i];
+            CHECK(day_valid(&g->day) && city_validate_layout(g->city,&g->town));
+            CHECK(!g->day.kitchen.jobs[job_slot(OVEN,0)].ticks);
+            city_free(g->city);
+            g->city = NULL;
+        }
+    }
+    if (benchmark) for (int i = 0; i < VIEWS; ++i) timings(i);
+}
+
+static void neighborhood(bool fast)
+{
+    printf("20 Story residents and 36 civilian homes, %dx, %d ticks per view\n",fast ? 20 : 1,TICKS);
+    setup(true,fast);
+    for (int v = 0; v < VIEWS; ++v) {
+        Game *g = &game[v];
+        CHECK(passport_claim(&g->day,35,NULL));
+        g->city = city_import(&g->day,9981);
+        CHECK(g->city && city_attach(g->city,&g->day));
+        for (int x = -1; x >= -4; --x) {
+            CityQuote q;
+            CHECK(city_quote(g->city,(Cell){x,1},&q) && city_purchase(g->city,q));
+            for (int j = 0; j < DAY_EDGE*DAY_EDGE; ++j) {
+                Cell c = {x*DAY_EDGE+j%DAY_EDGE,DAY_EDGE+j/DAY_EDGE};
+                if (!city_obstacle(g->city,c)) continue;
+                CHECK(city_clear(g->city,c,0));
+                g->day.outer_cleared = true;
+            }
+            for (int j = 0; j < 9; ++j) {
+                if (!city_work_slots(g->city,&g->day)) city_houses_away(g->city,HOUSE_BUILD,false);
+                Cell at = {x*DAY_EDGE+3*(j%3),DAY_EDGE+3*(j/3)};
+                CHECK(city_house_buy(g->city,&g->town,at,j%2));
+            }
+        }
+        CHECK(city_home_count(g->city) == 36 && city_occupied_homes(g->city) == 34);
+        city_houses_away(g->city,HOUSE_BUILD,false);
+        // Synchronize all 36 rents after the staggered openings. The player
+        // returns ten production seconds before every rent comes due.
+        for (size_t i = 0; i < city_home_count(g->city); ++i) g->city->homes[i].rent = HOUSE_RENT;
+        city_houses_away(g->city,HOUSE_RENT-10*SIM_HZ,false);
+        CHECK(city_occupied_homes(g->city) == 36 && day_population(&g->day) == 20);
+        story_layout_changed(g,CIVILIAN_HOME);
+        if (v == DISTANT) {
+            g->house_follow = city_home(g->city,30)->id;
+            story_follow_camera(g);
+        }
+        if (v == TOUR) g->camera.center = project(-12,13);
+    }
+    for (int t = 0; t < TICKS; ++t) {
+        for (int v = 0; v < VIEWS; ++v) {
+            Game *g = &game[v];
+            if (v == TOUR) tour(g,t);
+            if (t == EDIT || t == EDIT*2) {
+                CHECK(city_pave(g->city,(Cell){-1,14},t == EDIT));
+                story_layout_changed(g,-1);
+            }
+            if (t == EDIT*3) {
+                CHECK(city_house_collect(g->city,city_home(g->city,30)->id,NULL));
+                CHECK(!city_house_collect(g->city,city_home(g->city,30)->id,NULL));
+            }
+            if (t == EDIT*4) {
+                const CityHome *h = city_home(g->city,30);
+                CHECK(civilian_hungry(h));
+                g->day.kitchen.stock[h->wish.food] = 2;
+                CHECK(city_deliver(g->city,h->fish,h->wish.offer,h->wish.food,NULL));
+            }
+            frame(g);
+            if (g->house_follow) story_follow_camera(g);
+        }
+        for (int i = 1; i < VIEWS; ++i) compare(i);
+    }
+    for (int v = 0; v < VIEWS; ++v) {
+        Game *g = &game[v];
+        CHECK(day_population(&g->day) == 20 && city_occupied_homes(g->city) == 36 && city_served(g->city) == 1);
+        CHECK(day_valid(&g->day) && city_validate_layout(g->city,&g->town));
+        city_free(g->city);
+        g->city = NULL;
+    }
 }
 
 int main(int argc, char **argv)
@@ -304,6 +463,8 @@ int main(int argc, char **argv)
     for (int full = 0; full <= 1; ++full)
         for (int fast = 0; fast <= 1; ++fast)
             replay(full,fast,benchmark);
+    for (int fast = 0; fast <= 1; ++fast) west(fast,benchmark);
+    for (int fast = 0; fast <= 1; ++fast) neighborhood(fast);
     puts("Story simulation matched at every tick across all three camera paths.");
     return EXIT_SUCCESS;
 }

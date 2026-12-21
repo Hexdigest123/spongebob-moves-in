@@ -28,8 +28,10 @@ static bool willing(const Game *g, int who)
 
 static bool open_cell(const Game *g, Cell c)
 {
-    return day_owned(&g->day,c) && town_at(&g->town,footprints,c) < 0 &&
-           day_clearing(&g->day,c,0) < 0 && day_clearing(&g->day,c,1) < 0;
+    bool open = street_layout(g) ?
+        city_owned(g->city,c) && !city_at(g->city,c) && !city_obstacle(g->city,c) :
+        day_owned(&g->day,c) && town_at(&g->town,footprints,c) < 0;
+    return open && day_clearing(&g->day,c,0) < 0 && day_clearing(&g->day,c,1) < 0;
 }
 
 static bool same(Cell a, Cell b)
@@ -48,7 +50,7 @@ static bool landing(const Game *g, int who)
         if (w->elapsed < 0 || w->elapsed >= w->duration || w->remaining <= 0 ||
             w->remaining > TOWN_SIZE*TOWN_SIZE) return false;
         b = w->route[w->remaining-1];
-        if (!open_cell(g,b) || abs(a.x-b.x)+abs(a.y-b.y) != 1) return false;
+        if (!open_cell(g,b) || llabs((int64_t)a.x-b.x)+llabs((int64_t)a.y-b.y) != 1) return false;
     }
     float u = w->elapsed ? (float)w->elapsed/w->duration : 0;
     if (fabsf(w->position.x-(a.x+u*(b.x-a.x))) > .001f ||

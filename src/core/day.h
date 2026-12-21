@@ -21,7 +21,9 @@ typedef enum {
     FLOWER_LOT, PERFUME_LOT, FIRST_POT, LAST_POT = FIRST_POT + POT_COUNT - 1, ANCHOR_LOT,
     JAIL_LOT, LOT_COUNT
 } Lot;
-enum { PLOT_OFFER = LOT_COUNT, EXTRA_PLOTS = PLOT_COUNT - START_PLOTS };
+enum { PLOT_OFFER = LOT_COUNT, STORY_EXTRA_PLOTS = PLOT_COUNT - START_PLOTS,
+       EXTRA_PLOTS = STORY_EXTRA_PLOTS + CITY_PLOTS };
+enum { GRILL_BUILDER = LOT_COUNT+1, SHAKE_BUILDER }; // Signed like lot+1, saved with the branch.
 enum { LIGHT_OFFER = LOT_COUNT + 1, LIGHT_COUNT = 7, LIGHT_LIMIT = 24 };
 enum { TREE_OFFER = LIGHT_OFFER + LIGHT_COUNT, TREE_TYPES = 4, TREE_LIMIT = 24 };
 typedef struct { int kind, x, y, ticks, yield; } FruitTree;
@@ -179,18 +181,25 @@ typedef struct {
     int sectors; // owned bits, row-major 4x4
     int outer_parcels; // Derived from the city extension; never indexed into the fixed grid.
     bool outer_cleared; // Checked against the signed root edits at load.
+    bool signed_layout; // Only the city extension can authorize outer Story placements.
+    bool outer_campus; // Explicit 6x6 placement when only the old 3x3 fits the original map.
+    // A set bit means the corresponding placed origin really is (-1,-1).
+    uint64_t seam_lots;
+    uint32_t seam_plots;
     unsigned char paving[ROAD_BYTES]; // XOR with starter roads, row-major, low bit first
     Cell lots[LOT_COUNT];  // (-1, -1) until placed or while stored
     int construction[LOT_COUNT]; // production ticks until open; the lot is already occupied
     int upgrades[STATION_COUNT]; // permanent efficiency tier per production building
     int boost[STATION_COUNT]; // double production, remaining active (not production) ticks
     int builder; // Patrick: 0 free, -(lot+1) walking, +(lot+1) hammering
+    bool grill_site, shake_site; // Derived from each second location's construction on load.
     int opening_flips;
     uint64_t lot_flips; // bit per Lot, independent of live Town order
     uint32_t stored_decor; // Owned, off-map lots retain their facing bits.
     uint32_t opening_backs; // high facing bits in the same order as flips
     uint64_t lot_backs;
     Cell extra_plots[EXTRA_PLOTS]; // purchased in order; (-1, -1) until placed
+    int city_plots; // Paid City purchases anywhere in that sequence.
     Object lights[LIGHT_LIMIT]; // compact list following the plots in the live town
     int light_modes[LIGHT_LIMIT];
     uint32_t light_flips; // bit per compact light slot
@@ -262,10 +271,14 @@ int day_find_at(const FirstDay *day, Cell cell); // -1 for no pickup
 bool finds_valid(const FirstDay *day);
 bool finds_room(const FirstDay *day, const Town *town);
 unsigned day_finds_step(FirstDay *day, const Town *town, int active_ticks); // bit per arrival
+struct City;
+bool city_finds_room(const struct City *city, const FirstDay *day, const Town *town);
+unsigned city_finds_step(const struct City *city, FirstDay *day, const Town *town, int active_ticks);
 bool day_find_claim(FirstDay *day, int kind, GroundFind *paid);
 
 MarketOffer day_market_offer(const FirstDay *day, int index); // food -1 if unavailable
 bool day_market_buy(FirstDay *day, int index);
+bool city_market_buy(const struct City *city, FirstDay *day, int index);
 bool market_valid(const FirstDay *day);
 void market_step(FirstDay *day, int active_ticks);
 
@@ -279,6 +292,8 @@ bool day_contest_start(FirstDay *day);
 bool contest_member(const FirstDay *day, int who);
 bool contest_room(const FirstDay *day);
 bool day_contest_claim(FirstDay *day, Payout *paid);
+bool city_contest_room(const struct City *city, const FirstDay *day);
+bool city_contest_claim(const struct City *city, FirstDay *day, Payout *paid);
 bool day_allowance_start(FirstDay *day);
 bool allowance_member(const FirstDay *day, int who);
 bool day_allowance_claim(FirstDay *day, Payout *paid);
@@ -406,6 +421,7 @@ bool day_spar_begin(FirstDay *day);
 bool day_sparring(const FirstDay *day);
 Payout spar_reward(void);
 bool day_work_claim(FirstDay *day, int who, Payout *paid);
+bool city_work_claim(const struct City *city, FirstDay *day, int who, Payout *paid);
 bool work_valid(const FirstDay *day);
 bool work_step(FirstDay *day, int ticks);
 bool day_moments_valid(const FirstDay *day);
@@ -443,8 +459,8 @@ int day_slots(const FirstDay *day, Station station); // usable slots, including 
 bool day_add_freezer(FirstDay *day);
 int day_stock_limit(const FirstDay *day, int food);
 bool day_batch_fits(const FirstDay *day, int food);
-int day_plot_limit(const FirstDay *day);
-int day_plot_price(const FirstDay *day); // next plot, 0 at the absolute maximum
+int day_plot_limit(const FirstDay *day); // Story milestones only, including kitchen bonuses
+int day_plot_price(const FirstDay *day); // next Story price even if locked, 0 after plot 12
 int day_fulfilled(const FirstDay *day);
 int day_next_plot_wishes(const FirstDay *day); // total needed, 0 if gated by residents or at max
 
@@ -457,26 +473,33 @@ bool day_valid(const FirstDay *day);
 bool day_built(const FirstDay *day, int lot);
 bool day_placed(const FirstDay *day, int lot);
 int build_ticks(int lot);
+// Standalone Story model without a City. Attached games use city_begin_build.
 bool day_begin_build(FirstDay *day, Town *town, Object object, int flipped);
 uint64_t day_build_step(FirstDay *day, int ticks); // bit per newly completed lot
 int day_skip_cost(const FirstDay *day, int lot);
 bool day_skip_build(FirstDay *day, int lot);
 bool day_send_builder(FirstDay *day, int lot);
+bool city_send_builder(struct City *city, uint64_t address);
 int day_upgrade_cost(const FirstDay *day, Station station);
 int upgrade_price(int tier); // one-based
+void job_apply_upgrade(Job *job, int tier); // tier just purchased
 bool day_upgrade(FirstDay *day, Station station);
 int boost_price(int minutes);
 bool day_boost(FirstDay *day, Station station, int minutes);
 int day_production_eta(const FirstDay *day, int food, int ticks, bool fast);
+int production_eta(int boost, int ticks, bool fast);
 int day_recipe_ticks(const FirstDay *day, int food);
 bool day_unlocked(const FirstDay *day, int lot);
 bool day_owned(const FirstDay *day, Cell cell);
+// Original ownership or a plausible outer coordinate. City checks actual outer terrain.
+bool day_layout_cell(const FirstDay *day, Cell cell);
 // Part 0 is the main piece, 1 its companion. Caller verifies a visible hit.
 bool day_cleared(const FirstDay *day, Cell cell, int part);
 bool day_clear(FirstDay *day, Cell cell, int part);
 bool day_has_cleared(const FirstDay *day);
 ClearOffer day_clear_offer(const FirstDay *day, Kind kind);
 int day_clearing(const FirstDay *day, Cell cell, int part); // job index or -1
+// Standalone Story model. Attached games use city_start_clearing on all parcels.
 bool day_start_clearing(FirstDay *day, Cell cell, int part, Kind kind, Payout *paid);
 bool day_collect_clearing(FirstDay *day, int index, Payout *paid);
 bool day_cake_unlocked(const FirstDay *day);
@@ -502,6 +525,9 @@ bool day_can_start(const FirstDay *day, int slot, int food);
 bool day_start(FirstDay *day, int slot, int food);
 bool day_collect(FirstDay *day, int slot);
 bool day_discard(FirstDay *day, int slot, int food);
+// The job stays in its original slot. Capacity includes other open locations.
+bool day_collect_with_slots(FirstDay *day, int slot, int slots);
+bool day_discard_with_slots(FirstDay *day, int slot, int food, int slots);
 int day_rent_left(const FirstDay *day, int who); // simulation ticks, -1 without a home
 bool day_take_rent(FirstDay *day, int who);
 bool day_rent(FirstDay *day);
@@ -513,6 +539,7 @@ int day_wish_wait_limit(const FirstDay *day, int foods); // maximum ticks for a 
 unsigned day_wish_step(FirstDay *day, int ticks); // bit per refreshed resident
 Payout day_offer(const FirstDay *day, int who);
 int meal_coins(int food);
+int meal_fullness(int food); // Production ticks before the 1–3 second wish delay.
 bool day_deliver(FirstDay *day, int who, int served, Payout *paid);
 bool day_save(const FirstDay *day, const char *path);
 bool day_load(FirstDay *day, const char *path);

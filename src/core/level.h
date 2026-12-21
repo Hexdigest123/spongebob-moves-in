@@ -46,4 +46,10 @@ Payout passport_prize(int level);
 bool passport_claim(FirstDay *day, int level, Payout *paid);
 bool passport_valid(const FirstDay *day);
 
+// First civilian housing uses the Full house stamp alone, including in older towns.
+typedef enum {
+    HOUSING_NEEDS_XP, HOUSING_NEEDS_RESIDENTS, HOUSING_NEEDS_STAMP, HOUSING_READY
+} HousingStatus;
+HousingStatus day_housing_status(const FirstDay *day);
+
 #endif
