@@ -149,7 +149,9 @@ Running jobs and uncollected items occupy their slots.
 10%, 20% and 30% reductions from the base recipe duration. Successive tiers
 cost 50, 100 and 150 earned jelly. Existing tiers are kept. Each station upgrades separately;
 the Seed Shop covers all garden plots. Active batches keep their completed
-fraction. The recipe book and production panels show the adjusted times.
+fraction. The recipe book, production panels, City locations and task
+tracker show time remaining at the selected speed, including boosts.
+For example, a three-minute shake takes nine real seconds at 20×.
 Temporary boosts cost 10 jelly for five minutes or 20 for ten. They
 double production for running and new batches at that station, including
 at maximum tier. At 20× town speed production runs at 40× but the boost
@@ -1390,10 +1392,12 @@ the additional allowance and `city_plot_price` charges for any earned Story
 plots first. Jobs 72–77 follow the 72 original IDs. The array of physical
 sites stays in purchase order. `src/{game.h,editor.c,story.c}` and
 `src/ui/{activities,level,menus,neighborhood,production,recipes,tasks}.c`
-handle individual plots and Seed Shop quantity, cost and timing.
+handle individual plots and Seed Shop quantity, cost and timing. The
+planting review keeps street movement and pickups active through
+`src/render/walk.c` and `src/ui/menus.c`.
 `src/core/{city_save.c,day_save.c,day_codec.h}` restore all jobs and origins
 before validating the layout, then check allowances after reading the homes.
-`tests/{day_save,production,passport,shake_branch_save}_test.c` cover old
+`tests/{day_save,production,passport,shake_branch_save,walk}_test.c` cover old
 layouts, new jobs, offline harvesting, mixed purchases and both restaurant
 chains. `four_blenders` checks an hour of 12, 14 and 18 kelp plots at 1× and
 20× with an eight-kelp buffer and a reload halfway through. See

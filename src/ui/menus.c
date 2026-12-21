@@ -868,7 +868,7 @@ Action menus(const Game *game, const Art *art, bool draw)
         toast(&ui,game->panel == SCHOOL_PANEL ? 658 : 5);
         level_banner(&ui,690);
     }
-    if (game->mode == STORY && (game->panel == PRODUCTION_PANEL ||
+    if (game->mode == STORY && (game->panel == PRODUCTION_PANEL || game->panel == PLANT_PANEL ||
                                game->panel == TASK_PANEL || game->panel == POLICE_PANEL ||
                                game->panel == MUSEUM_PANEL || game->panel == COOKOFF_PANEL ||
                                game->panel == ALLOWANCE_PANEL || game->panel == CINEMA_PANEL || game->panel == JAIL_PANEL ||

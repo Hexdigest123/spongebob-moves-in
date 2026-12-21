@@ -865,9 +865,17 @@ static void city_garden(void)
 {
     shake_town();
     FirstDay *d = &game.day;
-    d->growth_orders = d->wishes[SPONGEBOB].served = 150;
-    CHECK(city_plot_limit(game.city,d) == 18);
+    d->growth_orders = d->wishes[SPONGEBOB].served = 149;
+    CHECK(city_plot_limit(game.city,d) == 17 && day_plot_limit(d) == 11);
     for (int i = 3; i < 18; ++i) {
+        if (i == 11) {
+            // Earn the final Story plot with all six City plots still unbought.
+            game.drag_food = d->wishes[SPONGEBOB].food = SALAD;
+            d->kitchen.stock[SALAD] = 1;
+            story_drop(&game,SPONGEBOB);
+            CHECK(city_plot_limit(game.city,d) == 18 && !d->city_plots);
+            CHECK(strstr(game.message,"+1 garden plot") && strstr(game.message,"+1 grill and oven slot"));
+        }
         int coins = d->kitchen.coins;
         editor_action(&game,(Action){ACT_BUILD,0});
         if (i == 12) {

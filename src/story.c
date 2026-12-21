@@ -939,7 +939,7 @@ void story_drop(Game *g, int who)
              paid.coins,paid.xp,paid.jelly == 2 ? "   +2 jelly" : paid.jelly ? "   +1 jelly" : "");
     if (day_plot_limit(&g->day) > limit) {
         size_t used = strlen(text);
-        snprintf(text+used,sizeof text-used,"   Plot %d unlocked in Build!%s",city_plot_limit(g->city,&g->day),
+        snprintf(text+used,sizeof text-used,"   +1 garden plot in Build!%s",
                  limit+1 == 8 || limit+1 == 12 ? "   +1 grill and oven slot" : "");
     } else if (is_officer(who) && !w.served && day_police_ready(&g->day)) {
         size_t used = strlen(text);

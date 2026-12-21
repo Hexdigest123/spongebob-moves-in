@@ -73,6 +73,7 @@ Garden plots: earn 3 extra spaces at 5 homes and 20 meals, then 3 more
 at 10 homes and 50 meals. Choose a garden plot in Build. Available Story
 plots come first at their usual prices. Each City plot costs 400 coins.
 Your first City plot upgrades this town to BBC9. No second shop is required.
+Back up before switching builds. Wave 34 and earlier cannot load BBC9.
 With a City plot placed, Shift-click a crop at the Seed Shop or any plot.
 Use -/+ to choose how many to plant and check the total before paying.
 Shift-click a ripe crop to harvest every ready plot with room in the pantry.

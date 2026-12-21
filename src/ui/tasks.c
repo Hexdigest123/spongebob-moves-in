@@ -426,8 +426,8 @@ static void growth(Ui *ui, Chapter page)
                 "Go fishing",(Action){ACT_FISH_PANEL,SPONGEBOB});
         else
             building(ui,NET_LOT,NET_PRICE,"Net Store for reusable nets","Place store");
-        const char *goal = next ? TextFormat("%d / %d wishes since both moved in. Next: plot %d.",
-                                              d->growth_orders,next,limit+1) :
+        const char *goal = next ? TextFormat("%d / %d wishes since both moved in. Next: +1 garden plot.",
+                                              d->growth_orders,next) :
                                   "All Story garden plots unlocked!";
         row(ui,1,ui->art->food[SALAD],TextFormat("Total wishes served: %d     Hungry: %d",day_fulfilled(d),hungry(d)),
             goal,!next,NULL,(Action){0});
@@ -448,8 +448,7 @@ static void growth(Ui *ui, Chapter page)
         detail = limit == START_PLOTS ? "Welcome either neighbor to unlock plot 4." :
                                         "Welcome both to unlock plot 5 and a bakery slot.";
     else if (next)
-        detail = price ? TextFormat("Plot %d: %d coins after %d wishes.",plots+1,price,next) :
-                         TextFormat("Plot %d unlocks after %d wishes.",plots+1,next);
+        detail = TextFormat("Plot %d: %d coins after %d wishes.",plots+1,day_plot_price(d),next);
     else if (!full) {
         CityProgress goal = city_milestone(city_progress(city),0).goal;
         detail = TextFormat("For 3 more plots: %d occupied civilian homes and %d civilian meals.",

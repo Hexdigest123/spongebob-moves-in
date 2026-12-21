@@ -254,8 +254,8 @@ static const char *goal(const Game *g)
         FirstDay preview = *day;
         preview.growth_orders = next;
         bool extra_slots = day_slots(&preview,GRILL) > day_slots(day,GRILL);
-        return TextFormat("%d / %d new wishes served   -   Next: plot %d%s",
-                          day->growth_orders,next,city_plot_limit(g->city,day)+1,
+        return TextFormat("%d / %d new wishes served   -   Next: +1 garden plot%s",
+                          day->growth_orders,next,
                           extra_slots ? " and an extra slot at both the grill and Bakery" : "");
     }
     if (day_slots(day,FARM) < city_plot_limit(g->city,day))
