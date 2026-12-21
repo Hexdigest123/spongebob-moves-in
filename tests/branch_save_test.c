@@ -164,6 +164,9 @@ static void purchase(void)
     day.builder = GRILL_BUILDER;
     roundtrip();
     CHECK(day.builder == GRILL_BUILDER);
+    const CityBranch *site = city_location(city,grill);
+    CHECK(city_branch_move(city,&town,grill,site->at,site->facing));
+    CHECK(day.builder == GRILL_BUILDER);
     city_houses_away(city,7,false);
     CHECK(city_location(city,grill)->construction == SECOND_GRILL_BUILD-51);
     roundtrip();

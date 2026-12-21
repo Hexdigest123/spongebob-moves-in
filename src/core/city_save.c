@@ -251,6 +251,7 @@ static bool write_branch(Stream *s, const CityBranch *b, int builder)
     put32(data + 32, (uint32_t)b->boost);
     put32(data + 36, (uint32_t)b->slots);
     // Mutually exclusive states: normal, opening, walking, hammering.
+    if (!b->construction || b->station != GRILL || b->number != 2) builder = 0;
     put32(data + 40, builder == -GRILL_BUILDER ? 2 : builder == GRILL_BUILDER ? 3 : b->opening);
     for (int i = 0; i < BRANCH_JOB_COUNT; ++i) {
         put32(data + 44 + 8*i, (uint32_t)b->jobs[i].food);

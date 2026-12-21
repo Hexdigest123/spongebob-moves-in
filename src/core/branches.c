@@ -154,6 +154,7 @@ bool city_branch_move(City *city, const Town *town, CityId id, Cell at, int faci
 {
     CityBranch *b = location(city,id);
     if (!b || city_branch_check(city,town,b->station,at,facing,id) != PLACE_OK) return false;
+    if (b->at.x == at.x && b->at.y == at.y && b->facing == facing) return true;
     occupy(city,b,0);
     if (city->story->builder == GRILL_BUILDER) city->story->builder = -GRILL_BUILDER;
     b->at = at;
@@ -240,7 +241,7 @@ bool city_branches_step(City *city, int active_ticks, bool fast)
                 if (city->homes[j].construction) work_reserve(&queue,city->homes[j].construction);
             reserved = true;
         }
-        int speed = city->story->builder == GRILL_BUILDER ? 2 : 1;
+        int speed = b->station == GRILL && b->number == 2 && city->story->builder == GRILL_BUILDER ? 2 : 1;
         int available = ticks-work_reserve(&queue,(b->construction+speed-1)/speed);
         if (available <= 0) continue;
         if (available < (b->construction+speed-1)/speed) b->construction -= available*speed;
