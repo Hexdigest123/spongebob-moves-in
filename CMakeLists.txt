@@ -27,7 +27,7 @@ add_library(town_core src/core/grid.c src/core/save.c src/core/sim.c src/catalog
     src/core/gifts.c
     src/core/selling.c src/core/market.c src/core/orchard.c src/core/elapsed.c src/core/daily.c
     src/core/finds.c src/core/city.c src/core/city_save.c src/core/terrain.c src/core/city_route.c
-    src/core/city_stroke.c src/core/housing.c src/core/house_walk.c)
+    src/core/city_stroke.c src/core/housing.c src/core/house_walk.c src/core/civilian_wishes.c)
 target_include_directories(town_core PUBLIC src)
 if(NOT MSVC)
     target_link_libraries(town_core PUBLIC m)
@@ -127,7 +127,9 @@ town_asset("packaging/bikini-bottom.png" "assets/desktop/bikini-bottom.png")
 foreach(sprite daves-house meal-faces neighbor-meals moods net-store wanted-poster fields-sign twin-light sunset-light
                patrick-rock-lift patrick-rock-sand patrick-builder jelly-trap sand-castle sand-stadium karate-headguard
                sightseeing-camera fresh-bun contest-barbell flower-pot held-bouquet held-perfume
-                rear-views civilian-house-rear officer-sage officer-sage-portrait officer-coral officer-coral-portrait
+               rear-views civilian-house-rear civilian-fred civilian-yellow civilian-spotted civilian-salmon
+               civilian-tower-rear civilian-bend-rear civilian-terrace-rear civilian-pier-rear
+               officer-sage officer-sage-portrait officer-coral officer-coral-portrait
                kelpshake kelpshake-rear kelp-shake ticki-sign ticki-shore music-grove tikis ticki-canoe ticki-paddler)
     town_asset("assets/desktop/${sprite}.png")
 endforeach()
@@ -162,11 +164,12 @@ if(BUILD_TESTING)
                   pearl pearl_story allowance allowance_story rocket_audio gene gene_walk manray manray_walk jail good_deed
                   progression save_recovery manray_audio city terrain city_route camera_sim city_stroke live_land
                   land_panel landscape_city outer_clear clear_brush outer_story signed_day outer_save outer_companions
-                  outer_render outer_walk civilian_house housing house_walk house_save house_land house_render civilian_art)
+                  outer_render outer_walk civilian_house housing house_walk house_save house_land house_render civilian_art
+                  civilian_save civilian_wishes civilian_meal)
         add_executable(${test}_test tests/${test}_test.c)
-        if(test MATCHES "^(housing|house_walk|house_save)$")
+        if(test MATCHES "^(housing|house_walk|house_save|civilian_save|civilian_wishes)$")
             target_link_libraries(${test}_test PRIVATE town_core)
-        elseif(test MATCHES "^(house_land|house_render)$")
+        elseif(test MATCHES "^(house_land|house_render|civilian_meal)$")
             target_link_libraries(${test}_test PRIVATE town_play)
         elseif(test MATCHES "^(core|catalog|production|day|day_save|streets|level|fishing|quests|destinations|preferences|selling|workshop|market|orchard|drinks|elapsed|police|kelp|ticki|leash|daily|pearl|allowance|gene|manray|progression|save_recovery|city|terrain|city_route|city_stroke|signed_day|outer_save)$")
             target_link_libraries(${test}_test PRIVATE town_core)

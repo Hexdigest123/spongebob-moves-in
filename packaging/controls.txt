@@ -32,9 +32,14 @@ to come back whenever you like. Pin the 2x2 house, leave a clear doorstep
 and press Enter to spend 500 coins. Press Esc to cancel for free.
 Each home takes one minute to build at 1x and welcomes one neighbor.
 Click the fish or house to follow, find home, move or collect rent.
-Build > Houses lists every address. A home holds one payment of 25 coins.
-In Sandbox, Build > Homes lets you place and save the house without a tenant.
-Older versions cannot open towns or Sandbox layouts containing these houses.
+Click the coin above a home to collect its waiting payment of 25 coins.
+Build > Houses lists every address and counts civilian meals. Choose Follow
+to find a neighbor and reveal their order. Drag the dish onto the fish or
+wish cloud. The five-minute timer pauses indoors and while away. A new
+wish replaces an expired one for free. Some food is reserved for Story.
+Each address keeps its look when moved. Sandbox > Build > Homes cycles
+through five house styles without tenants. Back up your towns before
+switching versions: earlier builds cannot load civilian wishes or new styles.
 Drag meals from the Wishes tray onto a resident or their wish cloud.
 Use Shift-click to fill free slots or collect every ready job at a station.
 Once Patrick and Squidward move in, Q > Requests pairs two stocked wishes.

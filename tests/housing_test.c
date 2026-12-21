@@ -1,3 +1,4 @@
+#include "core/city_clear.h"
 #include "core/city_internal.h"
 #include "core/level.h"
 
@@ -164,6 +165,71 @@ static void placement(void)
     city = city_import(&day,seed);
     CHECK(city && city_attach(city,&day) && !city_at(city,(Cell){33,27}));
     CHECK(city_house_check(city,&town,(Cell){33,27},0,0) == PLACE_OCCUPIED);
+    // Both steps at (30,29) and (30,30) would disappear with the road.
+    CHECK(!city_house_buy(city,&town,(Cell){28,29},0));
+    CityId home = city_house_buy(city,&town,(Cell){28,31},0);
+    CHECK(home && !city_house_move(city,&town,home,(Cell){28,29},0));
+    // One step lies outside the future course. Keep that particular step free.
+    CHECK(city_check_story(city,&town,(Object){SIGN,30,32},-1,0) == PLACE_OCCUPIED);
+    CHECK(!city_house_buy(city,&town,(Cell){30,32},0));
+    CHECK(!city_start_clearing(city,&day,(Cell){30,32},0,CLAM,NULL));
+    CHECK(day_road(&day,&town,(Cell){35,31},false) && town.expanded_index_plus1);
+    CHECK(city_sync_story(city,&town));
+    city_houses_away(city,HOUSE_BUILD,false);
+    const CityHome *h = city_address(city,home);
+    CHECK(h->phase == HOUSE_EXIT && h->cell.x == 30 && h->cell.y == 32);
+    CHECK(city_houses_valid(city,&town));
+    city_free(city);
+}
+
+static void doorstep_access(void)
+{
+    City *city = start();
+    Cell at = {4,1}, upper = {6,1}, lower = {6,2};
+    CityId first = city_house_buy(city,&town,at,0);
+    CityId second = city_house_buy(city,&town,lower,0);
+    CHECK(first && second);
+    FirstDay before = day;
+    Payout paid = {-1,-1,-1};
+    CHECK(!city_start_clearing(city,&day,upper,0,CLAM,&paid));
+    CHECK(!memcmp(&before,&day,sizeof day) && paid.coins == -1);
+    CHECK(city_check_story(city,&town,(Object){SIGN,6,1},-1,0) == PLACE_OCCUPIED);
+
+    CHECK(city_house_move(city,&town,second,(Cell){9,2},0));
+    CHECK(city_check_story(city,&town,(Object){HAMMOCK,6,1},-1,0) == PLACE_OCCUPIED);
+    CHECK(city_check_story(city,&town,(Object){HAMMOCK,6,1},-1,1) == PLACE_OK);
+    // As in the brush, each accepted job must be visible to the next start.
+    // Restoring just the Story snapshot rolls back all reservations and costs.
+    before = day;
+    CHECK(city_start_clearing(city,&day,upper,0,CLAM,NULL));
+    CHECK(!city_start_clearing(city,&day,lower,1,SPROUT,NULL));
+    CHECK(!city_house_move(city,&town,second,lower,0));
+    CHECK(city_check_story(city,&town,(Object){SIGN,6,2},-1,0) == PLACE_OCCUPIED);
+    day.clearing[0].ticks = 0;
+    CHECK(!city_start_clearing(city,&day,lower,1,SPROUT,NULL));
+    day = before;
+    CHECK(city_step_cost(city,upper) && city_step_cost(city,lower));
+
+    // A ground find reserves its tile for building, but a fish can cross it.
+    day.finds.item[FIND_WOOD].tile = 1+upper.y*TOWN_SIZE+upper.x;
+    CHECK(city_step_cost(city,upper) && !city_house_buy(city,&town,(Cell){6,0},0));
+    CHECK(city_house_move(city,&town,second,lower,0));
+    CHECK(city_house_check(city,&town,at,0,first) == PLACE_OK);
+    city_houses_away(city,HOUSE_BUILD,false);
+    const CityHome *h = city_address(city,first);
+    CHECK(h->phase == HOUSE_EXIT && day_find_at(&day,h->cell) == FIND_WOOD);
+    CHECK(city_house_move(city,&town,second,(Cell){9,2},0));
+    day.finds.item[FIND_WOOD].tile = 0;
+
+    // A Story move can switch which step it occupies in one transaction.
+    CHECK(day_build(&day,&town,(Object){SIGN,6,1}) && city_sync_story(city,&town));
+    city_houses_replan(city);
+    int sign = day_lot_index(&day,SIGN_LOT);
+    CHECK(city_check_story(city,&town,(Object){SIGN,6,2},sign,0) == PLACE_OK);
+    CHECK(day_move(&day,&town,sign,lower) && city_sync_story(city,&town));
+    city_houses_replan(city);
+    CHECK(!city_start_clearing(city,&day,upper,0,CLAM,NULL));
+    CHECK(city_houses_valid(city,&town));
     city_free(city);
 }
 
@@ -245,6 +311,15 @@ static void lifecycle(void)
     city_free(city);
 }
 
+static void check_building(const City *city, CityId id, int kind, Cell at, int facing)
+{
+    CityRecord r;
+    CHECK(city_house_kind(id) == kind);
+    CHECK(city_get(city,id,&r) && r.type == CITY_BUILDING && r.id == id);
+    CHECK(r.building.object.kind == kind && r.building.facing == facing);
+    CHECK(r.building.object.x == at.x && r.building.object.y == at.y && city_at(city,at) == id);
+}
+
 static void restore(void)
 {
     City *city = start();
@@ -254,6 +329,9 @@ static void restore(void)
     CHECK(retained && removed == retained+1 && city_remove(city,removed));
     bench.id = retained;
     Cell at = {5,29};
+    // The preview follows the next permanent ID, even with no homes yet.
+    int kind = city_next_house_kind(city);
+    CHECK(kind == city_house_kind(removed+1));
     CHECK(city_house_buy(city,&town,at,0) == removed+1);
     CityHome home = *city_home(city,0);
     CHECK(!city_house_restore(city,&town,home) && city_houses_valid(city,&town));
@@ -261,6 +339,8 @@ static void restore(void)
     CHECK(city_slot_save(city,path) && city_slot_load(&city,path,0) && !remove(path));
     CHECK(!city_address(city,removed) && city_address(city,home.id) == city_home(city,0));
     CHECK(city_address(city,home.fish) == city_home(city,0) && city->next_id == home.fish+1);
+    check_building(city,home.id,kind,at,0);
+    CHECK(city_next_house_kind(city) == city_house_kind(home.fish+1));
     city_free(city);
     city = city_import(&day,seed);
     CHECK(city && city_restore(city,bench) && city->next_id == removed);
@@ -336,12 +416,19 @@ static void growth(void)
     enum { COUNT = 48 };
     City *city = start();
     CityHome saved[COUNT];
+    int kinds[COUNT];
     int coins = day.kitchen.coins;
     unsigned random = day.random, foods = 0;
+    CHECK(city_next_house_kind(city) == CIVILIAN_HOME);
     for (int i = 0; i < COUNT; ++i) {
         Cell at = {3*(i%12),i < 12 ? 0 : 24+3*(i/12)};
+        kinds[i] = city_next_house_kind(city);
+        CHECK(civilian_house_kind(kinds[i]));
+        // Every group, starting with the first purchase, uses each style once.
+        for (int j = i-i%CIVILIAN_STYLES; j < i; ++j) CHECK(kinds[i] != kinds[j]);
         CityId id = city_house_buy(city,&town,at,0);
         CHECK(id == CITY_DYNAMIC+2u*i);
+        check_building(city,id,kinds[i],at,0);
         const CityHome *h = city_address(city,id);
         CHECK(h && h->fish == id+1 && h->random && h->appearance && *city_first_name(h->name));
         CHECK(h->favorite == BURGER || h->favorite == SALAD || h->favorite == TOAST);
@@ -352,6 +439,10 @@ static void growth(void)
         }
         saved[i] = *h;
     }
+    if (CIVILIAN_STYLES > 1)
+        CHECK(memcmp(kinds,kinds+CIVILIAN_STYLES,CIVILIAN_STYLES*sizeof *kinds));
+    int next_kind = city_next_house_kind(city);
+    CHECK(next_kind == city_house_kind(CITY_DYNAMIC+2u*COUNT));
     CHECK(foods == ((1u<<BURGER) | (1u<<SALAD) | (1u<<TOAST)));
     CHECK(city_home_count(city) == COUNT && !city_occupied_homes(city) && city_houses_valid(city,&town));
     CHECK(day.random == random && day.kitchen.coins == coins-COUNT*HOUSE_PRICE);
@@ -365,24 +456,41 @@ static void growth(void)
         CityHome old = saved[i];
         city_houses_step(city,11,false);
         CHECK(city_house_move(city,&town,old.id,(Cell){-6,3},2));
+        check_building(city,old.id,kinds[i],(Cell){-6,3},2);
         footprint(city,old.at,0);
-        CHECK(city_house_move(city,&town,old.id,old.at,old.facing));
+        // Keep a relocated, rear-facing copy of each style in the save.
+        if (i < CIVILIAN_STYLES) {
+            ++saved[i].at.x;
+            saved[i].facing = 2;
+        }
+        CHECK(city_house_move(city,&town,old.id,saved[i].at,saved[i].facing));
+        check_building(city,old.id,kinds[i],saved[i].at,saved[i].facing);
         CHECK(city_houses_valid(city,&town));
     }
+    CHECK(city_next_house_kind(city) == next_kind);
+    const char *path = "housing-growth-test.town1";
+    CHECK(city_slot_save(city,path) && city_slot_load(&city,path,0) && !remove(path));
+    CHECK(city_attach(city,&day) && day_town(&day,&town) && city_houses_valid(city,&town));
+    CHECK(city_home_count(city) == COUNT && city_next_house_kind(city) == next_kind);
     for (int i = 0; i < COUNT; ++i) {
         const CityHome *h = city_home(city,i);
         CHECK(h == city_address(city,saved[i].fish) && h->id == saved[i].id);
+        check_building(city,h->id,kinds[i],saved[i].at,saved[i].facing);
         CHECK(h->name == saved[i].name && h->appearance == saved[i].appearance &&
               h->favorite == saved[i].favorite);
         footprint(city,saved[i].at,h->id);
     }
     CHECK(day.random == random && city_occupied_homes(city) == COUNT && day_population(&day) == FULL_TOWN);
+    CityId next = city_house_buy(city,&town,(Cell){-6,3},3);
+    CHECK(next == CITY_DYNAMIC+2u*COUNT);
+    check_building(city,next,next_kind,(Cell){-6,3},3);
     city_free(city);
 }
 
 int main(void)
 {
     availability();
+    doorstep_access();
     placement();
     seam();
     lifecycle();

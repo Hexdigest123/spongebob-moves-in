@@ -28,6 +28,8 @@ static int compare_sprites(const void *a, const void *b)
 {
     const HomeSprite *x = a, *y = b;
     if (x->foreground != y->foreground) return x->foreground ? 1 : -1;
+    // A located house can share the foreground with several meal recipients.
+    if (x->foreground && x->fish != y->fish) return x->fish ? 1 : -1;
     if (x->depth != y->depth) return x->depth < y->depth ? -1 : 1;
     if (x->fish != y->fish) return x->fish ? -1 : 1;
     return (x->home->id > y->home->id) - (x->home->id < y->home->id);
@@ -68,10 +70,12 @@ HomeView visible_homes(const Game *g, const Art *art, Rectangle area)
         Vector2 pos = civilian_position(h);
         Vector2 feet = cell_screen(g->camera,pos.x,pos.y);
         float scale = z*(.52f+.48f*opacity);
-        Rectangle box = {feet.x-26.5f*scale,feet.y-78*scale,53*scale,78*scale};
-        bool following = g->house_follow == h->id;
-        if (following) opacity = fmaxf(.5f,opacity);
-        HomeSprite fish = {h,box,2*((double)pos.x+pos.y),opacity,true,following};
+        float anchor = civilian_foot_x(h->appearance,h->left);
+        Rectangle box = {feet.x-53*anchor*scale,feet.y-78*scale,53*scale,78*scale};
+        bool match = civilian_match(g,i,h);
+        bool front = g->house_follow == h->id || h->wish.eating > 0 || match;
+        if (front) opacity = fmaxf(.5f,opacity);
+        HomeSprite fish = {h,box,2*((double)pos.x+pos.y),opacity,true,front};
         if (CheckCollisionRecs(box,area) && !append(&view,&capacity,fish)) break;
     }
     if (view.count > 1) qsort(view.items,view.count,sizeof *view.items,compare_sprites);
@@ -93,6 +97,10 @@ void free_home_view(HomeView view)
 
 static FishPose animation(const Game *g, const CityHome *h, float *phase)
 {
+    if (h->wish.eating > 0) {
+        *phase = (CIVILIAN_MEAL_TICKS-h->wish.eating+g->clock.remainder)/CIVILIAN_MEAL_TICKS;
+        return recipe_drink(h->wish.previous) ? FISH_SIP : FISH_EAT;
+    }
     if (h->phase == HOUSE_ENTER || h->phase == HOUSE_EXIT) {
         *phase = door_progress(h);
         return FISH_ENTER;
@@ -105,14 +113,23 @@ static FishPose animation(const Game *g, const CityHome *h, float *phase)
     return FISH_WAIT;
 }
 
-bool civilian_hit(const Game *g, HomeSprite s, Vector2 point)
+bool civilian_hit(const Game *g, const Art *art, HomeSprite s, Vector2 point)
 {
     if (s.opacity*255 < 48 || !CheckCollisionPointRec(point,s.box)) return false;
-    // The figure is vector art. Track its moving head by the lip socket,
-    // narrowing the target below the shirt so empty corners click through.
+    // Sample the same frame and direction as the renderer, including
+    // transparent spaces between fins and legs.
     const CityHome *h = s.home;
     float phase;
     FishPose pose = animation(g,h,&phase);
+    Image image = art->civilian_masks[civilian_model(h->appearance)];
+    if (image.data) {
+        Rectangle src = civilian_frame(pose,phase);
+        int x = (int)((point.x-s.box.x)*src.width/s.box.width);
+        int y = (int)((point.y-s.box.y)*src.height/s.box.height);
+        if (x < 0 || y < 0 || x >= src.width || y >= src.height) return false;
+        if (h->left) x = (int)src.width-1-x;
+        return GetImageColor(image,(int)src.x+x,(int)src.y+y).a >= 48;
+    }
     Vector2 lip = civilian_mouth(s.box,h->appearance,h->left,pose,phase);
     float dx = (point.x-lip.x)*53/s.box.width*(h->left ? -1 : 1);
     float dy = (point.y-lip.y)*78/s.box.height;
@@ -123,18 +140,83 @@ bool civilian_hit(const Game *g, HomeSprite s, Vector2 point)
     return y >= 32 && fabsf(x-26.5f) <= (y < 60 ? 17 : 12);
 }
 
-void civilian_pose(const Game *g, HomeSprite s, bool mask)
+static void icon(Texture2D tex, Vector2 p, float r, Color tint)
+{
+    if (!tex.id || r <= 0) return;
+    Rectangle src = {0,0,tex.width,tex.height}, dst = {p.x-r,p.y-r,2*r,2*r};
+    DrawTexturePro(tex,src,dst,(Vector2){0},0,tint);
+}
+
+static float ramp(float f, float start, float end)
+{
+    float t = fminf(1,fmaxf(0,(f-start)/(end-start)));
+    return t*t*(3-2*t);
+}
+
+static void meal(const Art *art, HomeSprite s, FishPose pose, float phase)
+{
+    const CityHome *h = s.home;
+    float f = phase*CIVILIAN_MEAL_TICKS, z = s.box.height/78;
+    float side = h->left ? -1 : 1;
+    if (f >= 26) {
+        float rise = ramp(f,26,43), pop = ramp(f,26,32)+.16f*sinf(PI*rise);
+        Color tint = Fade(WHITE,s.opacity*(1-ramp(f,43,CIVILIAN_MEAL_TICKS)));
+        float anchor = civilian_foot_x(h->appearance,h->left);
+        Vector2 p = {s.box.x+s.box.width*anchor-3*z,s.box.y-(8+16*rise)*z};
+        icon(art->ui[UI_HEART],p,13*z*pop,tint);
+        p.x += 14*z;
+        p.y += 6*z;
+        icon(art->ui[UI_COINS],p,8*z*ramp(f,30,36),tint);
+    }
+
+    bool sip = pose == FISH_SIP;
+    int food = h->wish.previous;
+    if (f >= (sip ? 30 : 21) || (unsigned)food >= FOOD_COUNT) return;
+    Texture2D tex = art->food[food];
+    if (!tex.id) return;
+
+    // Lift from just outside the fins. Keep the bite edge or straw tip at
+    // the moving lip as the food turns and shrinks, in either facing.
+    Vector2 lip = civilian_mouth(s.box,h->appearance,h->left,pose,phase);
+    float approach = 1-ramp(f,0,sip ? SIP_TICK : 4.5f);
+    float x = 16*approach, y = 9*approach, angle = 12*approach;
+    float tip = .32f, size, alpha = s.opacity;
+    if (sip) {
+        tip = food == ORANGE_NUT ? 0 : food == SALTY_BANANA ? .11f :
+              food == CITRUS_SLURVEY ? .17f : .21f;
+        float lower = ramp(f,24,30);
+        angle -= 5*(ramp(f,5,10)-ramp(f,10,15)+ramp(f,15,20)-ramp(f,20,25));
+        y += 14*lower;
+        alpha *= 1-lower;
+        size = 35-10*lower;
+    } else {
+        float chew = ramp(f,6,10)-ramp(f,11,17);
+        x += 5*chew;
+        y += 8*chew;
+        angle += 14*chew;
+        size = (29-10*ramp(f,5,8))*(1-ramp(f,17,21));
+    }
+    size *= z;
+    float scale = size/fmaxf(tex.width,tex.height);
+    Rectangle src = {0,0,(sip ? -side : side)*tex.width,tex.height};
+    Rectangle dst = {lip.x+side*z*x,lip.y+z*y,tex.width*scale,tex.height*scale};
+    Vector2 pivot = {dst.width*.5f-side*tip*size,dst.height*.5f-(sip ? .44f : .16f)*size};
+    DrawTexturePro(tex,src,dst,pivot,side*angle,Fade(WHITE,alpha));
+}
+
+void civilian_pose(const Game *g, const Art *art, HomeSprite s, bool mask)
 {
     const CityHome *h = s.home;
     float phase;
     FishPose pose = animation(g,h,&phase);
     if (!mask && (s.foreground || (g->house_hover == h->id && g->fish_hover))) {
-        Vector2 p = {s.box.x+s.box.width*.5f,s.box.y+s.box.height};
+        Vector2 p = {s.box.x+s.box.width*civilian_foot_x(h->appearance,h->left),s.box.y+s.box.height};
         float r = s.box.width*.52f;
         DrawEllipseV(p,r,r*.35f,Fade(GOLD,.44f*s.opacity));
         DrawEllipseLinesV(p,r,r*.35f,Fade(GOLD,s.opacity));
     }
-    draw_civilian(s.box,h->appearance,h->left,pose,phase,Fade(WHITE,s.opacity));
+    draw_civilian(art,s.box,h->appearance,h->left,pose,phase,Fade(WHITE,s.opacity));
+    if (pose == FISH_EAT || pose == FISH_SIP) meal(art,s,pose,phase);
 }
 
 // Keep the coin pick target on its roof throughout the little bob.
@@ -143,9 +225,9 @@ static float rent_marker(const Game *g, HomeView view, HomeSprite s, Vector2 *ce
     if (s.fish || s.home->construction || s.home->rent || g->tool != BROWSE) return 0;
     float radius = fminf(28,27*zoom_scale(g->camera.zoom));
     *center = (Vector2){s.box.x+s.box.width*.5f,s.box.y-radius-8};
-    // Let a tracked walker pass in front of a neighbor's coin as well.
-    HomeSprite front = view.items[view.count-1];
-    if (front.foreground && CheckCollisionCircleRec(*center,radius+5,front.box)) return 0;
+    // Keep every foreground recipient clear of a neighbor's coin.
+    for (size_t i = view.count; i && view.items[i-1].foreground; --i)
+        if (CheckCollisionCircleRec(*center,radius+5,view.items[i-1].box)) return 0;
     return radius;
 }
 
@@ -154,13 +236,6 @@ bool rent_hit(const Game *g, HomeView view, HomeSprite s, Vector2 point)
     Vector2 p;
     float r = rent_marker(g,view,s,&p);
     return r && CheckCollisionPointCircle(point,p,r+3);
-}
-
-static void icon(Texture2D tex, Vector2 p, float r, Color tint)
-{
-    if (!tex.id) return;
-    Rectangle src = {0,0,tex.width,tex.height}, dst = {p.x-r,p.y-r,2*r,2*r};
-    DrawTexturePro(tex,src,dst,(Vector2){0},0,tint);
 }
 
 void draw_rents(const Game *g, const Art *art, HomeView view)

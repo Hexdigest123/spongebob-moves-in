@@ -218,7 +218,7 @@ static void place_bar(Ui *ui)
     }
     bool turn = catalog_rotatable(g->preview.kind);
     bool flip = catalog_flippable(g->preview.kind);
-    if (g->mode == STORY && g->preview.kind == CIVILIAN_HOME) {
+    if (g->mode == STORY && civilian_house_kind(g->preview.kind)) {
         if (g->house_moving) {
             snprintf(title,sizeof title,"Move Civilian House");
             if (ok) line = "Free move  /  The resident keeps this house";
@@ -377,6 +377,7 @@ static void build_panel(Ui *ui)
     inset(ui, (Rectangle){gx - 14, gy - 12, 4 * cw + 3 * cg + 28, 2 * ch + rg + 30}, (Color){150, 84, 36, 120});
     for (int i = 0; i < TAB_SIZE; i++) {
         int kind = catalog_item(tab,i);
+        if (kind == CIVILIAN_HOME) kind = sandbox_house_kind(&g->town);
         if (!valid_kind(kind))
             continue;
         Rectangle c = {gx + (i % 4) * (cw + cg), gy + (float)(i / 4) * (ch + rg), cw, ch};

@@ -8,20 +8,21 @@
 #include <limits.h>
 #include <string.h>
 
-/* BBC1 review / BBC2–4 live: little-endian header, one Story image,
+/* BBC1 review / BBC2–5 live: little-endian header, one Story image,
  * extra parcels in purchase order, dynamic records in ID order, then FNV-1a
  * over all of it. BBC3 uses signed origins in the image and inserts a 64-bit
  * lot mask, a 32-bit plot mask and a 32-bit outer campus flag immediately
  * before the BBC2 clearing data. BBC4 inserts a positive 64-bit home count
  * after those flags and appends the homes in ID order before the checksum.
+ * BBC5 follows the complete home array with one wish per home in that order.
  * Without outer land the flags are zero and the Story uses original bounds.
  * Each parcel is x, y and 81 edit bytes. Records start with ID and type;
  * homes start with home and fish IDs. Payloads follow city.h and housing.h.
- * IDs, seed and counts take 64 bits. All other numbers take 32 bits. */
+ * IDs, offer serials, seed and record counts take 64 bits. Other numbers take 32 bits. */
 enum {
     STORY_SIZE = 4, SEED = 8, GENERATION = 16, NEXT_ID = 20,
     PARCELS = 28, RECORDS = 36, HEADER_SIZE = 44,
-    BUILDING_SIZE = 40, NEIGHBOR_SIZE = 32, ORDER_SIZE = 32, HOME_SIZE = 84
+    BUILDING_SIZE = 40, NEIGHBOR_SIZE = 32, ORDER_SIZE = 32, HOME_SIZE = 84, WISH_SIZE = 44
 };
 _Static_assert(INT_MIN == INT32_MIN && INT_MAX == INT32_MAX, "Expected 32-bit coordinates");
 _Static_assert(CITY_CELLS == 81 && CITY_ROAD == 1 && CITY_CLEAR_0 == 2 && CITY_CLEAR_1 == 4 &&
@@ -200,6 +201,47 @@ static bool read_home(Stream *s, City *city, const Town *town, CityId limit)
            city_house_restore(city, town, home);
 }
 
+static bool write_wish(Stream *s, const CivilianWish *w)
+{
+    uint8_t data[WISH_SIZE];
+    put64(data, w->offer);
+    put32(data + 8, w->random);
+    put32(data + 12, (uint32_t)w->food);
+    put32(data + 16, (uint32_t)w->fallback);
+    put32(data + 20, (uint32_t)w->excluded);
+    put32(data + 24, (uint32_t)w->previous);
+    put32(data + 28, (uint32_t)w->age);
+    put32(data + 32, (uint32_t)w->wait);
+    put32(data + 36, (uint32_t)w->served);
+    put32(data + 40, (uint32_t)w->eating);
+    return write_bytes(s, data, sizeof data);
+}
+
+static bool read_wish(Stream *s, CivilianWish *w)
+{
+    uint8_t data[WISH_SIZE];
+    if (!read_bytes(s, data, sizeof data)) return false;
+    *w = (CivilianWish){
+        .offer = get64(data), .random = get32(data + 8),
+        .food = get_int(data + 12), .fallback = get_int(data + 16),
+        .excluded = get_int(data + 20), .previous = get_int(data + 24),
+        .age = get_int(data + 28), .wait = get_int(data + 32),
+        .served = get_int(data + 36), .eating = get_int(data + 40)
+    };
+    return true;
+}
+
+static bool valid_wishes(const City *city, bool *active)
+{
+    *active = false;
+    for (size_t i = 0; i < city->home_count; ++i) {
+        const CityHome *home = &city->homes[i];
+        if (!city_wish_valid(city->story,home)) return false;
+        if (home->wish.offer) *active = true;
+    }
+    return true;
+}
+
 // BBC2 keeps the 16 clearing slots shared with the original town. The first
 // bit marks an outer clear. Other bits identify jobs requiring signed cells.
 static bool clear_state(const City *city)
@@ -249,7 +291,7 @@ static bool write_clearing(Stream *s, const FirstDay *day)
     return true;
 }
 
-static bool write_city(FILE *file, const City *city, const uint8_t *story, size_t size, bool signed_save)
+static bool write_city(FILE *file, const City *city, const uint8_t *story, size_t size, uint8_t version)
 {
     Stream s = {file, fnv_basis};
     const FirstDay *day = city->story;
@@ -258,12 +300,10 @@ static bool write_city(FILE *file, const City *city, const uint8_t *story, size_
     size_t first = 0;
     while (first < city->used && city->records[first].id < CITY_DYNAMIC) ++first;
 
-    uint8_t header[HEADER_SIZE] = "BBC1";
-    if (city->attached) {
-        if (city->count-base != (size_t)day->outer_parcels || !city_connected(city) || !clear_state(city))
-            return false;
-        header[3] = city->home_count ? '4' : signed_save ? '3' : '2';
-    }
+    if (city->attached && (city->count-base != (size_t)day->outer_parcels ||
+                           !city_connected(city) || !clear_state(city))) return false;
+    uint8_t header[HEADER_SIZE] = "BBC";
+    header[3] = version;
     put32(header + STORY_SIZE, (uint32_t)size);
     put64(header + SEED, city->seed);
     put32(header + GENERATION, city->generation);
@@ -271,7 +311,7 @@ static bool write_city(FILE *file, const City *city, const uint8_t *story, size_
     put64(header + PARCELS, city->count - base);
     put64(header + RECORDS, city->used - first);
     if (!write_bytes(&s, header, sizeof header) || !write_bytes(&s, story, size)) return false;
-    if (signed_save || city->home_count) {
+    if (version >= '3') {
         uint8_t layout[16];
         put64(layout,day->seam_lots);
         put32(layout+8,day->seam_plots);
@@ -301,6 +341,10 @@ static bool write_city(FILE *file, const City *city, const uint8_t *story, size_
         if (!write_record(&s, &city->records[i])) return false;
     for (size_t i = 0; i < city->home_count; ++i)
         if (!write_home(&s, &city->homes[i])) return false;
+    if (version == '5') {
+        for (size_t i = 0; i < city->home_count; ++i)
+            if (!write_wish(&s, &city->homes[i].wish)) return false;
+    }
     uint8_t sum[4];
     put32(sum, s.hash);
     return fwrite(sum, 1, sizeof sum, file) == sizeof sum && !ferror(file);
@@ -345,6 +389,12 @@ static bool read_extension(Stream *s, City *city, const uint8_t *header, uint64_
         // Homes are permanent. Unlike removable engineering records, the
         // last pair must end exactly at the header's next unused ID.
         if (homes && (next != city->next_id || !city_houses_valid(city,&town))) return false;
+        if (header[3] == '5') {
+            for (size_t i = 0; i < city->home_count; ++i)
+                if (!read_wish(s,&city->homes[i].wish)) return false;
+        }
+        bool wishes;
+        if (!valid_wishes(city,&wishes) || wishes != (header[3] == '5')) return false;
     }
     if (next < city->next_id) return false;
     city->next_id = next;
@@ -360,8 +410,8 @@ static City *read_city(FILE *file, uint64_t legacy_seed, bool live)
     FirstDay story;
     if (!read_bytes(&s, header, 4)) return NULL;
     bool bbc3 = live && !memcmp(header,"BBC3",4);
-    bool bbc4 = live && !memcmp(header,"BBC4",4);
-    if (!bbc3 && !bbc4 && memcmp(header, live ? "BBC2" : "BBC1", 4)) {
+    bool has_homes = live && (!memcmp(header,"BBC4",4) || !memcmp(header,"BBC5",4));
+    if (!bbc3 && !has_homes && memcmp(header, live ? "BBC2" : "BBC1", 4)) {
         memcpy(data, header, 4);
         size_t size = 4 + fread(data + 4, 1, sizeof data - 4, file);
         return day_decode(&story, data, size) ? city_import(&story, legacy_seed) : NULL;
@@ -372,15 +422,15 @@ static City *read_city(FILE *file, uint64_t legacy_seed, bool live)
     if (extra > INT_MAX-12 || (bbc3 && !extra) || size > sizeof data ||
         !read_bytes(&s, data, size)) return NULL;
     DayLayout layout;
-    bool signed_save = bbc3 || (bbc4 && extra);
-    if (bbc3 || bbc4) {
+    bool signed_save = bbc3 || (has_homes && extra);
+    if (bbc3 || has_homes) {
         uint8_t bytes[16];
         if (!read_bytes(&s,bytes,sizeof bytes) || get32(bytes+12) > 1) return NULL;
         layout = (DayLayout){get64(bytes),get32(bytes+8),get32(bytes+12) != 0};
         if (!extra && (layout.seam_lots || layout.seam_plots || layout.outer_campus)) return NULL;
     }
     uint64_t homes = 0;
-    if (bbc4) {
+    if (has_homes) {
         uint8_t count[8];
         if (!read_bytes(&s,count,sizeof count)) return NULL;
         homes = get64(count);
@@ -470,6 +520,25 @@ static bool needs_signed_layout(const Town *town)
     return false;
 }
 
+// Homes are append-only. An older session can have just as many homes,
+// or even newer offers from expiry, while missing a committed delivery.
+static bool keeps_households(const City *city, const City *previous)
+{
+    if (city->home_count < previous->home_count) return false;
+    for (size_t i = 0; i < previous->home_count; ++i) {
+        const CivilianWish *old = &previous->homes[i].wish, *now = &city->homes[i].wish;
+        if (!old->offer) continue;
+        if (city->seed != previous->seed || city->homes[i].fish != previous->homes[i].fish ||
+            !now->offer || now->served < old->served) return false;
+        // Compare serials across wrap (UINT64_MAX advances to 1). During
+        // one offer age can only increase and both countdowns can only fall.
+        if (now->offer - old->offer > UINT64_MAX/2) return false;
+        if (now->offer == old->offer &&
+            (now->age < old->age || now->wait > old->wait || now->eating > old->eating)) return false;
+    }
+    return true;
+}
+
 bool city_save(const City *city, const char *path)
 {
     if (!city || !path || !*path || city->count > city->capacity || city->used > city->reserved)
@@ -482,11 +551,11 @@ bool city_save(const City *city, const char *path)
     uint8_t story[DAY_SAVE_BYTES];
     size_t size = day_encode(city->story, story);
     if (!size) return false;
-    bool signed_save = city->signed_save;
+    bool signed_save = city->signed_save, wishes = false;
     if (city->attached) {
         Town town;
         if (!day_town(city->story,&town) || !city_houses_valid(city,&town) ||
-            !city_validate_layout(city,&town)) return false;
+            !valid_wishes(city,&wishes) || !city_validate_layout(city,&town)) return false;
         signed_save = signed_save || needs_signed_layout(&town);
     }
 
@@ -505,14 +574,16 @@ bool city_save(const City *city, const char *path)
         City *previous = read_and_close(old, city->seed, city->attached);
         if (!previous) return false;
         // Never downgrade a live slot, including on a stale autosave.
-        bool lost_homes = previous->home_count > city->home_count;
+        bool kept = keeps_households(city,previous);
         signed_save = signed_save || previous->signed_save;
         city_free(previous);
-        if (lost_homes) return false;
+        if (!kept) return false;
     } else if (errno != ENOENT) return false;
 
     if (signed_save && (!city->attached || !city->story->outer_parcels)) return false;
+    uint8_t version = !city->attached ? '1' : signed_save ? '3' : '2';
+    if (city->home_count) version = wishes ? '5' : '4';
     FILE *file = fopen(tmp, "wb");
     if (!file) return false;
-    return save_finish(file, write_city(file, city, story, size, signed_save), tmp, path);
+    return save_finish(file, write_city(file, city, story, size, version), tmp, path);
 }

@@ -206,6 +206,7 @@ static bool launch(Game *game, SavePaths *paths, Mixer *mixer) {
     if (game->day.karen_line)
       story_talk(game, TALK_KAREN);
     catch_up(game, utc_ticks());
+    city_wishes_init(game->city);
   }
   game->lesson_start = game->clock.ticks + game->day.school.travel;
   if (day_sparring(&game->day)) {
@@ -492,7 +493,7 @@ int run_game(void) {
       }
       companion_step(&game, ticks);
       if (city_home_count(game.city)) {
-        ready |= city_houses_step(game.city,ticks,game.fast);
+        ready |= city_street_step(game.city,ticks,game.fast);
         timer_changed = true;
       }
       story_build_step(&game, production);
@@ -632,6 +633,7 @@ int run_game(void) {
     draw_frame(&game, &art, view, diagnostics);
   }
 
+  editor_cancel_pointer(&game);
   mixer_close(&mixer, &game.sound);
   city_free(paths.city);
   unload_outline();

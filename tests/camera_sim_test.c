@@ -157,7 +157,7 @@ static unsigned frame(Game *g)
     story_finds_step(g,1);
     if (day_advance_meal(&g->day,1,g->fast,pause)) fields_end(g,&before);
     companion_step(g,1);
-    if (city_home_count(g->city)) city_houses_step(g->city,1,g->fast);
+    if (city_home_count(g->city)) city_street_step(g->city,1,g->fast);
     story_build_step(g,production_ticks(1,g->fast));
     g->party_ticks = party_active(g) ? g->party_ticks+1 : 0;
     encounter_step(g,1);
@@ -190,6 +190,11 @@ static void compare(int view)
               x->favorite == y->favorite && x->phase == y->phase && x->cell.x == y->cell.x &&
               x->cell.y == y->cell.y && x->next.x == y->next.x && x->next.y == y->next.y &&
               x->elapsed == y->elapsed && x->rest == y->rest && x->left == y->left);
+        CHECK(x->wish.offer == y->wish.offer && x->wish.random == y->wish.random &&
+              x->wish.food == y->wish.food && x->wish.excluded == y->wish.excluded &&
+              x->wish.fallback == y->wish.fallback && x->wish.previous == y->wish.previous &&
+              x->wish.age == y->wish.age && x->wish.wait == y->wish.wait &&
+              x->wish.served == y->wish.served && x->wish.eating == y->wish.eating);
     }
     SAME(day); // All saved fields, including wishes, visits, rewards, jobs, rent and cooldowns.
     SAME(jellies); SAME(meals); SAME(celebration_left); SAME(clarinet_left); SAME(receiving);
@@ -419,6 +424,12 @@ static void neighborhood(bool fast)
                 CHECK(city_house_collect(g->city,city_home(g->city,30)->id,NULL));
                 CHECK(!city_house_collect(g->city,city_home(g->city,30)->id,NULL));
             }
+            if (t == EDIT*4) {
+                const CityHome *h = city_home(g->city,30);
+                CHECK(civilian_hungry(h));
+                g->day.kitchen.stock[h->wish.food] = 2;
+                CHECK(city_deliver(g->city,h->fish,h->wish.offer,h->wish.food,NULL));
+            }
             frame(g);
             if (g->house_follow) story_follow_camera(g);
         }
@@ -426,7 +437,7 @@ static void neighborhood(bool fast)
     }
     for (int v = 0; v < VIEWS; ++v) {
         Game *g = &game[v];
-        CHECK(day_population(&g->day) == 20 && city_occupied_homes(g->city) == 36);
+        CHECK(day_population(&g->day) == 20 && city_occupied_homes(g->city) == 36 && city_served(g->city) == 1);
         CHECK(day_valid(&g->day) && city_validate_layout(g->city,&g->town));
         city_free(g->city);
         g->city = NULL;

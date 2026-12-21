@@ -285,7 +285,7 @@ static void back(Game *game)
         int original = game->moving;
         bool restore = game->restore_lot != 0;
         enter_tool(game, BROWSE);
-        if (game->mode == STORY && game->preview.kind == CIVILIAN_HOME) {
+        if (game->mode == STORY && civilian_house_kind(game->preview.kind)) {
             game->panel = game->house_moving ? HOUSE_PANEL : HOUSES_PANEL;
             game->house_moving = 0;
             game->message_time = 0;

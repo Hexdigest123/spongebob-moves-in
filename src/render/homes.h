@@ -26,7 +26,7 @@ typedef struct {
 
 static inline Object home_object(const CityHome *h)
 {
-    return (Object){CIVILIAN_HOME,h->at.x,h->at.y};
+    return (Object){city_house_kind(h->id),h->at.x,h->at.y};
 }
 
 static inline bool before_lot(HomeSprite s, int64_t depth)
@@ -49,8 +49,8 @@ static inline int home_light_phase(const CityHome *h)
 HomeView visible_homes(const Game *g, const Art *art, Rectangle area);
 HomeView scene_homes(const Game *g, const Art *art);
 void free_home_view(HomeView view);
-void civilian_pose(const Game *g, HomeSprite s, bool mask);
-bool civilian_hit(const Game *g, HomeSprite s, Vector2 point);
+void civilian_pose(const Game *g, const Art *art, HomeSprite s, bool mask);
+bool civilian_hit(const Game *g, const Art *art, HomeSprite s, Vector2 point);
 bool home_sprite_hit(const Game *g, const Art *art, HomeSprite s, Vector2 point);
 bool rent_hit(const Game *g, HomeView view, HomeSprite s, Vector2 point);
 void draw_rents(const Game *g, const Art *art, HomeView view);

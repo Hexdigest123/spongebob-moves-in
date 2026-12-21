@@ -1,0 +1,140 @@
+"""Rebuild civilian rear elevations from the supplied fronts (Pillow + rsvg-convert).
+
+Keep the original roof, pipework and window art. Replace the entrance and
+front steps in source coordinates, then turn the building around. The light
+blue house has its own full drawing in assets/desktop/civilian-house-rear.svg.
+"""
+import argparse
+from io import BytesIO
+from pathlib import Path
+import subprocess
+
+from PIL import Image, ImageDraw, ImageOps
+
+ASSETS = Path(__file__).resolve().parents[1] / "assets"
+FRONTS = ASSETS / "moves-in/shared/frames/building_accents"
+
+
+def paint(image, cutoff, drawing, keep=None, left=0):
+    """Keep the original above the cut and repaint the lower wall at 2x."""
+    w, h = image.size
+    svg = f'''<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}"
+        stroke-linecap="round" stroke-linejoin="round">{drawing}</svg>'''
+    overlay = subprocess.check_output(["rsvg-convert", "-z", "2"], input=svg.encode())
+    back = image.resize((w*2, h*2), Image.Resampling.LANCZOS)
+    back.paste((0, 0, 0, 0), (left*2, cutoff*2, w*2, h*2))
+    back.alpha_composite(Image.open(BytesIO(overlay)))
+    if keep:
+        # A nearby porthole can project below the top of the old entrance.
+        original = image.resize(back.size, Image.Resampling.LANCZOS)
+        region = tuple(v*2 for v in keep)
+        back.paste(original.crop(region), region)
+    return ImageOps.mirror(back)
+
+
+def tower(image):
+    return paint(image, 317, '''
+    <path d="M30 315V389Q37 392 44 402Q54 400 62 409Q74 408 83 415Q92 408 100 407
+        Q109 398 115 400Q120 390 128 391L127 315" fill="#556633" stroke="#223300" stroke-width="4"/>
+    <path d="M86 315L86 411Q95 404 99 405Q110 396 114 398L126 389L125 315" fill="#889933"/>
+    <path d="M63 321V374Q89 379 125 372" fill="none" stroke="#334411" stroke-width="3"/>
+    <path d="M48 337L88 341V370L48 366Z" fill="#899b42" stroke="#223300" stroke-width="3"/>
+    <path d="M53 344L83 347M53 352L83 355M53 360L83 363" stroke="#334411" stroke-width="4"/>
+    <path d="M53 347L83 350M53 355L83 358M53 363L83 366" stroke="#c6d45e" stroke-width="1.7"/>
+    <path d="M25 393Q37 382 47 403Q54 400 62 409Q74 407 83 415Q92 408 100 407
+        Q109 398 115 400Q120 390 133 390" fill="none" stroke="#443300" stroke-width="3"/>''',
+        (50, 312, 96, 330))
+
+
+def bend(image):
+    return paint(image, 392, '''
+    <path d="M25 391V463Q34 468 38 480Q47 477 54 481Q68 481 85 488Q97 480 108 482
+        Q121 475 127 473L127 390" fill="#ee8822" stroke="#551111" stroke-width="4"/>
+    <path d="M27 390V462L39 477L52 478L51 390Z" fill="#cc7711"/>
+    <path d="M51 390V478M75 438Q101 438 126 429" fill="none" stroke="#aa3300" stroke-width="4"/>
+    <path d="M87 400L116 392V420L87 428Z" fill="#ffaa33" stroke="#873415" stroke-width="3"/>
+    <path d="M92 405L111 400M92 412L111 407M92 419L111 414" stroke="#aa3300" stroke-width="4"/>
+    <path d="M19 459Q31 461 38 480Q47 477 54 481Q68 481 85 488Q97 480 108 482
+        Q121 475 133 471" fill="none" stroke="#553311" stroke-width="3"/>''',
+        (25, 379, 85, 452))
+
+
+def terrace(image):
+    # From behind, the extension peeks out beyond the cylinder. Keep the
+    # square lower window on the new wall, below the round roof overhang.
+    back = paint(image, 299, '''
+    <path d="M202 277L284 318V425L203 456Z" fill="#9966bb" stroke="#441155" stroke-width="4"/>
+    <path d="M200 269L307 322V349L202 402Z" fill="#bb77ee" stroke="#441155" stroke-width="4"/>
+    <path d="M201 272L304 322L207 371Z" fill="#cc99ff"/>
+    <path d="M263 302L290 315V296H263Z" fill="#cc99ff"/>
+    <path d="M213 368L305 322" stroke="#eee0ff" stroke-width="3"/>
+    <path d="M251 295L225 308M221 410L282 380M262 391V433" stroke="#774488" stroke-width="3.5"/>
+    <ellipse cx="249" cy="320" rx="20" ry="10" fill="#cc99ff" stroke="#9955bb" stroke-width="4"/>
+    <path d="M249 319V312Q249 305 264 299Q276 295 276 275" fill="none" stroke="#004455" stroke-width="25"/>
+    <path d="M249 319V312Q249 305 264 299Q276 295 276 275" fill="none" stroke="#55aabb" stroke-width="18"/>
+    <path d="M244 317Q243 303 262 295Q272 291 272 277" fill="none" stroke="#88ccdd" stroke-width="5"/>
+    <path d="M238 312Q247 317 259 313M265 279Q276 285 287 279" fill="none" stroke="#004455" stroke-width="3"/>
+    <path d="M18 281H214V446Q210 455 196 460Q155 483 120 488
+        Q58 470 18 440Z" fill="#9966bb" stroke="#441155" stroke-width="4"/>
+    <path d="M109 285H212V447Q165 479 109 483Z" fill="#bb77ee"/>
+    <path d="M18 399Q100 451 214 400M64 421V463M109 316V485M167 420V472"
+        fill="none" stroke="#774488" stroke-width="3.8"/>
+    <path d="M16 287Q115 348 220 283V292Q124 351 16 296Z" fill="#6c3e85" opacity=".55"/>
+    <path d="M87 347L104 351V381L87 377Z" fill="#cc99ff" stroke="#663378" stroke-width="3"/>
+    <path d="M91 355L100 357M91 363L100 365M91 371L100 373" stroke="#663378" stroke-width="3"/>
+    <path d="M8 439Q20 436 28 448Q37 447 52 460Q59 458 72 470Q84 468 96 481
+        Q110 481 120 491Q133 481 142 483Q152 473 168 473Q175 464 191 462
+        Q203 451 214 451Q223 442 234 443Q245 432 256 436Q265 424 275 426Q285 418 294 420"
+        fill="none" stroke="#553322" stroke-width="3"/>''')
+    # Lay the drum rim over the far roof. The top of the original front
+    # pipe interrupts the rim, so complete the short arc between the bands.
+    wall = ImageOps.mirror(back)
+    original = image.resize(wall.size, Image.Resampling.LANCZOS)
+    rim = Image.new("L", wall.size)
+    seam = [(0, 0), (235, 0), (235, 262), (225, 279), (207, 295), (185, 304),
+            (164, 310), (133, 315), (104, 315), (66, 310), (38, 302), (10, 285), (0, 270)]
+    ImageDraw.Draw(rim).polygon([(x*2, y*2) for x, y in seam], fill=255)
+    wall.paste(original, mask=rim)
+    draw = ImageDraw.Draw(wall)
+    draw.polygon([(262, 595), (330, 591), (330, 620), (262, 629)], fill="#bb77ee")
+    draw.line([(250, 631), (280, 629), (310, 625), (337, 619)], fill="#441155", width=7)
+    frame = original.crop((44, 638, 172, 832))
+    mask = Image.new("L", frame.size)
+    points = [(2, 8), (17, 0), (62, 24), (62, 89), (49, 96), (2, 72)]
+    ImageDraw.Draw(mask).polygon([(x*2, y*2) for x, y in points], fill=255)
+    wall.paste(frame, (44, 638), mask)
+    wall.paste(ImageOps.mirror(frame), (274, 642), ImageOps.mirror(mask))
+    return ImageOps.mirror(wall)
+
+
+def pier(image):
+    return paint(image, 337, '''
+    <path d="M151 312H217V375L204 383Q195 383 185 393Q175 391 166 402Q155 402 151 410Z"
+        fill="#dd5511"/>
+    <path d="M217 318L283 286V342L270 347Q260 348 256 354Q248 353 241 363
+        Q230 361 217 375Z" fill="#dd5511"/>
+    <path d="M218 306V374M283 286V341" stroke="#331100" stroke-width="5"/>
+    <path d="M237 307V330L282 308M151 322L178 309V391M178 355L216 336"
+        fill="none" stroke="#882200" stroke-width="4"/>
+    <path d="M164 338L201 320V353L164 372Z" fill="#ff7733" stroke="#662211" stroke-width="4"/>
+    <path d="M171 343L195 331M171 351L195 339M171 359L195 347" stroke="#662211" stroke-width="4"/>
+    <path d="M146 410Q155 402 166 402Q175 391 185 393Q195 383 204 383L218 374Q230 361 241 363
+        Q248 353 256 354Q260 348 270 347Q282 338 293 341" fill="none" stroke="#443300" stroke-width="4"/>''',
+        left=151)
+
+
+STYLES = {
+    "tower": ("1_Green", tower),
+    "bend": ("4_Orange", bend),
+    "terrace": ("5_Purple", terrace),
+    "pier": ("2_Red", pier),
+}
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("styles", nargs="*", default=list(STYLES))
+    for style in parser.parse_args().styles:
+        source, rear = STYLES[style]
+        with Image.open(FRONTS / f"FishHouse{source}.png") as front:
+            rear(front.convert("RGBA")).save(ASSETS / f"desktop/civilian-{style}-rear.png")

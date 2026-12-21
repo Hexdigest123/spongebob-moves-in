@@ -131,6 +131,10 @@ static const Pane panes[KIND_COUNT][4] = {
     [JUDY_HOME]      = {{75,93,13,6},{85,143,10,5}},
     [HARRY_HOME]     = {{156,110,11,8},{52,187,10,8},{119,195,6,4}},
     [CIVILIAN_HOME]  = {{54,149.5f,8,7},{167,105.5f,8,11}},
+    [CIVILIAN_TOWER] = {{75,93,13,6},{85,143,10,5}},
+    [CIVILIAN_BEND]  = {{156,110,11,8},{52,187,10,8},{119,195,6,4}},
+    [CIVILIAN_TERRACE] = {{52,89,8,7},{111,90,8,7},{38,153,7,7},{95,190,7,6}},
+    [CIVILIAN_PIER] = {{43,114,8,8},{115,89,8,8},{91,161,8,8}},
     [NET_STORE]      = {{56,156,6,6},{177,119,6,6}},
     [WORKSHOP]       = {{89,182,6,7}},
     [ROCKET]         = {{62,37,8,4},{27,53,8,6},{99,73,8,5}},
@@ -171,6 +175,10 @@ static const Pane rear_panes[KIND_COUNT][4] = {
     [JUDY_HOME]      = {{145,93,13,6},{135,143,10,5}},
     [HARRY_HOME]     = {{64,110,11,8},{168,187,10,8}},
     [CIVILIAN_HOME]  = {{55,115,8,7},{148,143,8,11}},
+    [CIVILIAN_TOWER] = {{145,93,13,6},{135,143,10,5}},
+    [CIVILIAN_BEND]  = {{64,110,11,8},{168,187,10,8}},
+    [CIVILIAN_TERRACE] = {{168,89,8,7},{109,90,8,7},{182,153,7,7},{100,154,7,7}},
+    [CIVILIAN_PIER] = {{177,114,8,8},{105,89,8,8},{129,161,8,8}},
     [WORKSHOP]       = {{131,182,6,7},{35,132,4,4}},
 };
 
@@ -349,6 +357,8 @@ static const Vector2 thresholds[KIND_COUNT] = {
     [JAIL]={196,193}, [MUSEUM]={157,188}, [NET_STORE]={108,178},
     [DAVE_HOME]={119,182}, [JUDY_HOME]={119,182}, [HARRY_HOME]={119,212},
     [CIVILIAN_HOME]={154,200},
+    [CIVILIAN_TOWER]={130,192}, [CIVILIAN_BEND]={116,210},
+    [CIVILIAN_TERRACE]={169,204}, [CIVILIAN_PIER]={150,189},
     [WORKSHOP]={171,194}, [KELPSHAKE]={169,205}, [PERFUME_SHOP]={154,205}
 };
 
@@ -373,6 +383,17 @@ static Vector2 frame_point(Rectangle box, int facing, float x, float y)
     return (Vector2){box.x+box.width*((facing & 1) ? 220-x : x)/220,box.y+box.height*y/220};
 }
 
+static const CityHome *light_address(const Game *g, Object o)
+{
+    if (g->mode != STORY || !g->city || !civilian_house_kind(o.kind)) return NULL;
+    CityId id = city_at(g->city,(Cell){o.x,o.y});
+    // A move keeps the address's dusk phase and construction state even
+    // while the preview is over an empty site.
+    if (!id && g->tool == PLACE && o.kind == g->preview.kind &&
+        o.x == g->preview.x && o.y == g->preview.y) id = g->house_moving;
+    return city_address(g->city,id);
+}
+
 // Match town.c's stable footprint-center order, using half cells. The
 // placement ghost is last even if it is currently over an invalid cell.
 static int visible_sprites(const Game *g, const Art *art, Sprite sprites[MAX_OBJECTS+1], float margin)
@@ -390,7 +411,8 @@ static int visible_sprites(const Game *g, const Art *art, Sprite sprites[MAX_OBJ
         Rectangle box = object_box(g,art,o,facing);
         if (!CheckCollisionRecs(box,region)) continue;
         int64_t depth = preview ? 0 : object_depth(&g->town,i);
-        sprites[count++] = (Sprite){box,o.kind,depth,preview ? g->moving : i,preview,facing,NULL};
+        sprites[count++] = (Sprite){box,o.kind,depth,preview ? g->moving : i,preview,facing,
+                                    preview ? light_address(g,o) : NULL};
     }
     return count;
 }
@@ -402,7 +424,7 @@ static bool source_sprite(const LightScene *scene, size_t i, Sprite *s)
         HomeSprite entry = scene->homes.items[i-scene->count];
         const CityHome *h = entry.home;
         if (entry.fish || h->construction) return false;
-        *s = (Sprite){entry.box,CIVILIAN_HOME,(int64_t)entry.depth,-1,false,h->facing,h};
+        *s = (Sprite){entry.box,city_house_kind(h->id),(int64_t)entry.depth,-1,false,h->facing,h};
     }
     return windows(s->kind,s->facing)[0].rx != 0;
 }
@@ -538,12 +560,10 @@ float light_source(const Game *g, const Art *art, Object o, int index, int facin
 {
     int k = o.kind;
     const Pane *row = windows(k,facing);
-    if (!row[0].rx || construction_site(g,k) >= 0) return 0;
-    if (k == CIVILIAN_HOME && g->mode == STORY && g->city) {
-        const CityHome *h = city_address(g->city,city_at(g->city,(Cell){o.x,o.y}));
-        if (h && h->construction) return 0;
-        if (h) index = home_light_phase(h);
-    }
+    if (!row[0].rx) return 0;
+    const CityHome *h = light_address(g,o);
+    if (h ? h->construction : construction_site(g,k) >= 0) return 0;
+    if (h) index = home_light_phase(h);
     float power = power_at(k,index,night_amount(g->sky_ticks));
     if (!power) return 0;
     Rectangle box = object_box(g,art,o,facing);
@@ -644,7 +664,7 @@ static void illuminate(const Game *g, const Art *art, const LightScene *scene,
 {
     int k = s.kind;
     const Pane *row = windows(k,s.facing);
-    if (!row[0].rx || construction_site(g,k) >= 0) return;
+    if (!row[0].rx || (s.home ? s.home->construction : construction_site(g,k) >= 0)) return;
     if (s.preview && preview_result(g) != PLACE_OK) return;
     bool glass = pass == LIT_GLASS;
     bool ground = pass == GROUND_LIGHT;
@@ -792,7 +812,7 @@ void preview_light(const Game *g, const Art *art, Rectangle box)
 {
     float night = night_amount(g->sky_ticks);
     if (night <= .08f) return;
-    Sprite s = {box,g->preview.kind,0,g->moving,true,g->preview_flipped,NULL};
+    Sprite s = {box,g->preview.kind,0,g->moving,true,g->preview_flipped,light_address(g,g->preview)};
     float z = zoom_scale(g->camera.zoom);
     float time = (float)((double)g->clock.ticks+g->clock.remainder)/SIM_HZ;
     illuminate(g,art,NULL,s,night,z,time,LIT_GLASS);

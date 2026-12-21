@@ -1108,13 +1108,14 @@ static void draw_home_sprite(const Game *g, const Art *art, HomeSprite s, bool m
     Placement p = home_placement(g,s);
     if (s.fish) {
         if (!mask) draw_shadow(p.ground,s.box.width,.43f,s.opacity);
-        civilian_pose(g,s,mask);
+        civilian_pose(g,art,s,mask);
         return;
     }
     const CityHome *h = s.home;
+    Object o = home_object(h);
     int facing = h->facing;
     float z = zoom_scale(g->camera.zoom);
-    Texture2D tex = lot_texture(g,art,home_object(h),facing);
+    Texture2D tex = lot_texture(g,art,o,facing);
     bool selected = s.foreground || (g->panel == HOUSE_PANEL && g->house_selected == h->id);
     bool hovered = g->house_hover == h->id && !g->fish_hover;
     if (selected || hovered) {
@@ -1125,8 +1126,8 @@ static void draw_home_sprite(const Game *g, const Art *art, HomeSprite s, bool m
         }
     }
     if (h->construction)
-        paint_site(art,p,CIVILIAN_HOME,facing,h->construction,HOUSE_BUILD,hovered,false,z);
-    else draw_object(g,art,tex,CIVILIAN_HOME,facing,p.dst,WHITE);
+        paint_site(art,p,o.kind,facing,h->construction,HOUSE_BUILD,hovered,false,z);
+    else draw_object(g,art,tex,o.kind,facing,p.dst,WHITE);
 }
 
 void draw_home_blockers(const Game *g, const Art *art, HomeView view, Rectangle area, int index)
@@ -1267,7 +1268,7 @@ void draw_town(const Game *game, const Art *art)
     for (size_t i = 0; i < homes.count; ++i) {
         HomeSprite s = homes.items[i];
         if (s.fish || !on_screen(s.box,64)) continue;
-        draw_shadow(home_placement(game,s).ground,s.box.width,catalog[CIVILIAN_HOME].shadow,1);
+        draw_shadow(home_placement(game,s).ground,s.box.width,catalog[city_house_kind(s.home->id)].shadow,1);
     }
     for (int i = 0; i < n; i++) {
         const int index = order[i].index;
@@ -1429,7 +1430,7 @@ static bool mask_hit(const Image *mask, Rectangle dst, Vector2 point, bool flipp
 
 bool home_sprite_hit(const Game *g, const Art *art, HomeSprite s, Vector2 point)
 {
-    if (s.fish) return civilian_hit(g,s,point);
+    if (s.fish) return civilian_hit(g,art,s,point);
     const CityHome *h = s.home;
     if (h->construction &&
         CheckCollisionPointRec(point,barricade(home_placement(g,s),zoom_scale(g->camera.zoom)))) return true;

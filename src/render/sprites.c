@@ -8,6 +8,7 @@
  * clamped and given a small negative LOD bias so minified art stays crisp.
  * Terrain also gets anisotropic filtering for the 2:1 diamond squash. */
 #include "render/art.h"
+#include "render/civilian.h"
 #include "render/lighting.h"
 #include "render/shadows.h"
 #include "render/signage.h"
@@ -370,7 +371,11 @@ static void load_rear_views(Art *art, LoadReport *report)
     // The original atlas is full. Later buildings supply a matching rear file.
     static const struct { int kind; const char *path; } extra[] = {
         {KELPSHAKE,"desktop/kelpshake-rear.png"},
-        {CIVILIAN_HOME,"desktop/civilian-house-rear.png"}
+        {CIVILIAN_HOME,"desktop/civilian-house-rear.png"},
+        {CIVILIAN_TOWER,"desktop/civilian-tower-rear.png"},
+        {CIVILIAN_BEND,"desktop/civilian-bend-rear.png"},
+        {CIVILIAN_TERRACE,"desktop/civilian-terrace-rear.png"},
+        {CIVILIAN_PIER,"desktop/civilian-pier-rear.png"}
     };
     for (int i = 0; i < 36+(int)(sizeof extra/sizeof *extra); ++i) {
         bool separate = i >= 36;
@@ -691,6 +696,12 @@ bool art_load(Art *art)
     load_texture(&art->paddler,NULL,"desktop/ticki-paddler.png",false,&report);
     load_grill(art,&report);
     load_texture(&art->garden_closed,NULL,"shared/frames/debrisdeco/GardenPlot_PreOpen.png",false,&report);
+    for (int i = 0; i < STREET_FISH_COUNT; ++i) {
+        Image *sheet = &art->civilian_masks[i];
+        load_texture(&art->civilians[i],sheet,civilian_sheets[i],false,&report);
+        if (sheet->width != FISH_FRAMES*FISH_WIDTH || sheet->height != FISH_ROWS*FISH_HEIGHT)
+            ++report.failed;
+    }
     static const char *const growing[TREE_TYPES] = {
         "shared/frames/debrisdeco/AppleTree_Unfruited.png",
         "shared/frames/debrisdeco/OrangeTree_Unfruited.png",
@@ -783,6 +794,11 @@ void art_unload(Art *art)
     if (art->lifted_rear_mask.data) UnloadImage(art->lifted_rear_mask);
     art->lifted_rear_mask = (Image){0};
     free_texture(&art->garden_closed);
+    for (int i = 0; i < STREET_FISH_COUNT; ++i) {
+        free_texture(&art->civilians[i]);
+        if (art->civilian_masks[i].data) UnloadImage(art->civilian_masks[i]);
+        art->civilian_masks[i] = (Image){0};
+    }
     for (int i = 0; i < TREE_TYPES; ++i) {
         free_texture(&art->growing[i]);
         if (art->growing_masks[i].data) UnloadImage(art->growing_masks[i]);

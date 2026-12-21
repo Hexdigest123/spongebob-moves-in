@@ -25,10 +25,11 @@ static void portrait(const Ui *ui, const CityHome *home, float x, float y, float
     if (home && !home->construction) {
         float height = radius*1.76f, width = height*53/78;
         float t = (ui->game->clock.ticks % 72)/72.f;
-        draw_civilian((Rectangle){x-width*.5f,y-height*.5f,width,height},home->appearance,
+        draw_civilian(ui->art,(Rectangle){x-width*.5f,y-height*.5f,width,height},home->appearance,
                       false,FISH_WAIT,t,WHITE);
     } else {
-        ui_facing_image(ui,CIVILIAN_HOME,home ? home->facing : 0,
+        ui_facing_image(ui,home ? city_house_kind(home->id) : city_next_house_kind(ui->game->city),
+                        home ? home->facing : 0,
                         (Rectangle){x-radius*.7f,y-radius*.88f,radius*1.4f,radius*1.76f},WHITE);
     }
 }
@@ -38,6 +39,15 @@ static const char *time_left(const Game *g, const CityHome *h)
     int left = h->construction ? h->construction : h->rent;
     if (!left) return TextFormat("Collect %d coins",HOUSE_COINS);
     return TextFormat("%s   %s",h->construction ? "Building" : "Rent in",ui_countdown(ui_job_eta(g,left)));
+}
+
+static const char *appetite(const Game *g, const CityHome *h)
+{
+    const CivilianWish *wish = &h->wish;
+    if (wish->eating) return recipe_drink(wish->previous) ? "Enjoying a drink" : "Enjoying a meal";
+    if (wish->wait) return TextFormat("Full for %s",ui_countdown(ui_job_eta(g,wish->wait)));
+    if (!civilian_hungry(h)) return h->phase == HOUSE_INSIDE ? "Visiting home" : "At the door";
+    return TextFormat("%s   /   %s",recipes[wish->food].name,ui_countdown(WISH_TICKS-wish->age));
 }
 
 static void address_card(Ui *ui, const CityHome *h, int column, int columns, size_t number)
@@ -51,6 +61,11 @@ static void address_card(Ui *ui, const CityHome *h, int column, int columns, siz
     plate(box,hot ? (Color){17,90,122,255} : UI_SEA,hot ? UI_AQUA : due ? UI_HONEY : UI_BARK);
     label(ui,TextFormat("House %zu",number),x,221,198,25,UI_AQUA);
     portrait(ui,h,x,309,57);
+    if (civilian_hungry(h)) {
+        DrawCircleV((Vector2){x+55,345},27,UI_BARK);
+        DrawCircleV((Vector2){x+55,345},24,UI_CREAM);
+        ui_image(ui,ui->art->food[h->wish.food],(Rectangle){x+36,326,38,38},WHITE,false);
+    }
     label(ui,h->construction ? "Moving in" : city_first_name(h->name),x,394,201,30,UI_CREAM);
     label(ui,time_left(ui->game,h),x,431,198,23,due ? UI_HONEY : UI_KELP);
 }
@@ -66,8 +81,8 @@ static void directory(Ui *ui)
         ui_panel(ui,(Rectangle){100,73,1080,585});
         ui_plank(ui,(Rectangle){387,38,506,86});
         label(ui,"Civilian homes",640,79,438,45,UI_CREAM);
-        label(ui,TextFormat("%zu moved in",occupied),299,153,269,29,UI_CREAM);
-        label(ui,TextFormat("%zu building",n-occupied),640,153,269,29,UI_CREAM);
+        label(ui,TextFormat("%zu moved in   /   %zu building",occupied,n-occupied),333,153,360,26,UI_CREAM);
+        label(ui,TextFormat("%llu meals served",(unsigned long long)city_served(g->city)),659,153,268,26,UI_CREAM);
         label(ui,TextFormat("%d / %d stamps",passport_count(&g->day,STAMP_TAKEN),STAMP_COUNT),
               976,153,264,29,UI_CREAM);
         if (!n) {
@@ -100,7 +115,8 @@ static void directory(Ui *ui)
     ui_bar_button(ui,UI_PLANK,(Rectangle){pages > 1 ? 479 : 288,557,218,69},n ? "Back" : "Later",
                   (Action){ACT_CLOSE,0},true);
     ui_bar_button(ui,UI_GREEN,(Rectangle){pages > 1 ? 713 : 524,557,423,69},
-                  afford ? "Build a civilian house" : TextFormat("Need %d more coins",HOUSE_PRICE-g->day.kitchen.coins),
+                  afford ? n ? TextFormat("Build: %s",catalog[city_next_house_kind(g->city)].name) :
+                               "Build a civilian house" : TextFormat("Need %d more coins",HOUSE_PRICE-g->day.kitchen.coins),
                   (Action){ACT_HOUSE_BUILD,0},afford);
     ui_icon_button(ui,UI_CANCEL,GLYPH_NONE,(Vector2){1160,87},82,NULL,(Action){ACT_CLOSE,0},true);
 }
@@ -116,10 +132,10 @@ static void details(Ui *ui, const CityHome *h)
         ui_plank(ui,(Rectangle){381,63,518,86});
         label(ui,TextFormat("House %zu",number),640,104,446,44,UI_CREAM);
         plate((Rectangle){209,166,862,260},UI_SEA,UI_BARK);
-        ui_facing_image(ui,CIVILIAN_HOME,h->facing,(Rectangle){238,185,160,209},WHITE);
-        label(ui,site ? "Under construction" : name,640,215,388,37,UI_HONEY);
-        label(ui,TextFormat("Tile %d, %d",h->at.x+1,h->at.y+1),640,264,390,25,UI_AQUA);
-        label(ui,time_left(g,h),640,311,394,30,UI_CREAM);
+        ui_facing_image(ui,city_house_kind(h->id),h->facing,(Rectangle){238,185,160,209},WHITE);
+        label(ui,site ? "Under construction" : name,640,207,388,37,UI_HONEY);
+        label(ui,TextFormat("Tile %d, %d",h->at.x+1,h->at.y+1),640,247,390,25,UI_AQUA);
+        label(ui,time_left(g,h),640,288,394,28,UI_CREAM);
         if (site) {
             float built = 1-h->construction/(float)HOUSE_BUILD;
             DrawRectangleRounded((Rectangle){508,355,264,16},1,12,UI_INK);
@@ -127,10 +143,12 @@ static void details(Ui *ui, const CityHome *h)
             label(ui,"Moving in soon",940,298,201,25,UI_AQUA);
         } else {
             portrait(ui,h,940,293,89);
-            label(ui,TextFormat("Favorite: %s",recipes[h->favorite].name),640,366,404,25,UI_KELP);
+            label(ui,TextFormat("Favorite: %s",recipes[h->favorite].name),640,334,390,23,UI_AQUA);
+            label(ui,appetite(g,h),640,382,404,29,UI_KELP);
         }
         label(ui,site ? "Moving keeps the time left on the build." :
-              h->phase == HOUSE_INSIDE ? "At home for a short visit." : "Moving is free. Your neighbor keeps the same address.",
+              civilian_hungry(h) ? TextFormat("Follow %s and drag %s onto the wish.",name,recipes[h->wish.food].name) :
+              TextFormat("Meals served: %d. Moving the house keeps this neighbor.",h->wish.served),
               640,463,823,25,UI_CREAM);
     }
     ui_bar_button(ui,UI_BLUE,(Rectangle){211,500,186,67},"Find home",(Action){ACT_HOUSE_VIEW,0},true);

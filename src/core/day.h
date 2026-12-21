@@ -523,6 +523,7 @@ int day_wish_wait_limit(const FirstDay *day, int foods); // maximum ticks for a 
 unsigned day_wish_step(FirstDay *day, int ticks); // bit per refreshed resident
 Payout day_offer(const FirstDay *day, int who);
 int meal_coins(int food);
+int meal_fullness(int food); // Production ticks before the 1–3 second wish delay.
 bool day_deliver(FirstDay *day, int who, int served, Payout *paid);
 bool day_save(const FirstDay *day, const char *path);
 bool day_load(FirstDay *day, const char *path);

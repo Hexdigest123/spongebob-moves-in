@@ -4,6 +4,7 @@
 #include "core/city_stroke.h"
 #include "core/daily.h"
 #include "core/elapsed.h"
+#include "core/housing.h"
 #include "core/level.h"
 #include "core/quests.h"
 #include "core/preferences.h"
@@ -875,6 +876,11 @@ static const int fullness[FOOD_COUNT] = {
     [KELP_SHAKE]=240, [SEA_SALT]=600, [SALTY_BANANA]=600,
     [KELP_FRIES]=5400, [BANANA_BREAD]=600
 };
+
+int meal_fullness(int food)
+{
+    return (unsigned)food < FOOD_COUNT ? fullness[food]*SIM_HZ : 0;
+}
 
 int day_wish_wait_limit(const FirstDay *day, int foods)
 {
@@ -1881,6 +1887,10 @@ bool city_start_clearing(City *city, FirstDay *day, Cell cell, int part, Kind ki
     } else if (part || outer_root(city,day,cell) != (int)kind) return false;
     ClearOffer offer = day_clear_offer(day, kind);
     if (!offer.cost || day->kitchen.coins < offer.cost) return false;
+    // An original root blocks walking only while a timed job occupies it.
+    // Keep this check read-only so a brush can roll back the Story snapshot.
+    if (offer.seconds && town_inside(cell) &&
+        !city_keeps_house_access(city,NULL,cell,(Footprint){1,1},0)) return false;
     int slot = 0;
     while (slot < CLEAR_JOB_COUNT && day->clearing[slot].kind) ++slot;
     if (slot == CLEAR_JOB_COUNT) return false;

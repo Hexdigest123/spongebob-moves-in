@@ -308,21 +308,9 @@ PlaceResult city_check_story(const City *city, const Town *town, Object o, int m
         Object from = town->objects[moving];
         old = city_at(city,(Cell){from.x,from.y});
     }
-    // Keep at least one of the two steps in front of each house open.
-    // A move may free one step at the same time as it takes the other.
-    for (size_t i = 0; i < city->home_count; ++i) {
-        const CityHome *home = city->homes+i;
-        int side = home->facing & 2 ? -1 : 2;
-        bool blocked = false, open = false;
-        for (int j = 0; j < 2; ++j) {
-            Cell c = {home->at.x+(home->facing & 1 ? j : side),
-                      home->at.y+(home->facing & 1 ? side : j)};
-            if (c.x >= o.x && c.x < o.x+f.w && c.y >= o.y && c.y < o.y+f.h) blocked = true;
-            else if ((old && city_at(city,c) == old) || city_step_cost(city,c)) open = true;
-        }
-        if (blocked && !open) return PLACE_OCCUPIED;
-    }
-    return PLACE_OK;
+    // Even an in-place turn of a compact school retains its future course.
+    if (o.kind == BOATING_SCHOOL) f = (Footprint){CAMPUS_SIZE,CAMPUS_SIZE};
+    return city_keeps_house_access(city,town,(Cell){o.x,o.y},f,old) ? PLACE_OK : PLACE_OCCUPIED;
 }
 
 bool city_validate_layout(const City *city, const Town *town)
@@ -434,13 +422,15 @@ bool city_get(const City *city, CityId id, CityRecord *out)
     if (city && out && id >= CITY_DYNAMIC && city->home_count) {
         const CityHome *home = city_address(city,id);
         if (home && home->id == id) {
-            CityBuilding b = {.object={CIVILIAN_HOME,home->at.x,home->at.y},.facing=home->facing,
+            CityBuilding b = {.object={city_house_kind(home->id),home->at.x,home->at.y},.facing=home->facing,
                               .placement=CITY_PLACED,.construction=home->construction};
             *out = (CityRecord){.type=CITY_BUILDING,.id=id,.building=b};
             return true;
         }
         if (home && home->fish == id && !home->construction) {
-            *out = (CityRecord){.type=CITY_NEIGHBOR,.id=id,.neighbor={home->id,home->favorite,0,0}};
+            CivilianWish w = home->wish;
+            *out = (CityRecord){.type=CITY_NEIGHBOR,.id=id,
+                                .neighbor={home->id,w.offer ? w.food : home->favorite,w.wait,w.served}};
             return true;
         }
     }
@@ -685,9 +675,9 @@ bool city_can_place(const City *city, CityBuilding b, CityId moving)
             r->building.object.kind != o.kind) return false;
     }
     Station station = branch_station(o.kind);
-    // BBC1 accepts the first house alongside the old placeholder. Live
+    // BBC1 accepts civilian houses alongside the old placeholder. Live
     // purchases need a household transaction before they can use this type.
-    bool house = o.kind == CIVILIAN_HOME && !city->attached && !city->expanded_save;
+    bool house = civilian_house_kind(o.kind) && !city->attached && !city->expanded_save;
     if (station == STATION_COUNT && o.kind != CONE_HOME && o.kind != BENCH && !house) return false;
     if ((unsigned)b.facing > 3 || (b.facing && !catalog_flippable(o.kind)) ||
         (b.facing > 1 && !catalog_rotatable(o.kind))) return false;
@@ -726,7 +716,7 @@ static bool valid_owner(const City *city, const CityRecord *record)
     int kind = parent->building.object.kind;
     if (record->type == CITY_NEIGHBOR) {
         CityNeighbor n = record->neighbor;
-        if ((kind != CONE_HOME && kind != CIVILIAN_HOME) || (unsigned)n.food >= FOOD_COUNT || !wish_food(n.food) ||
+        if ((kind != CONE_HOME && !civilian_house_kind(kind)) || (unsigned)n.food >= FOOD_COUNT || !wish_food(n.food) ||
             !day_recipe(city->story,n.food) || n.served < 0 || n.wait < 0 ||
             n.wait > day_wish_wait_limit(city->story,FOOD_COUNT) || (n.wait && !n.served)) return false;
     } else if (record->type == CITY_ORDER) {

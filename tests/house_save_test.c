@@ -22,7 +22,7 @@
     fprintf(stderr,"%s:%d: %s\n",__FILE__,__LINE__,#expr); exit(EXIT_FAILURE); \
 } } while (0)
 
-enum { HEADER = 44, HOME = 84, LIMIT = DAY_SAVE_BYTES+2048 };
+enum { HEADER = 44, HOME = 84, WISH = 44, CROWD = 132, LIMIT = DAY_SAVE_BYTES+2048+CROWD*(HOME+WISH) };
 static const char path[] = "house-save-test.town1";
 static const uint64_t seed = UINT64_C(0x76543210fedcba98);
 static FirstDay day;
@@ -95,8 +95,8 @@ static void same_home(CityHome a, const CityHome *b)
 static void roundtrip(const char *magic)
 {
     size_t count = city_home_count(city);
-    CityHome before[2];
-    CHECK(count <= 2);
+    CityHome before[CROWD];
+    CHECK(count <= CROWD);
     for (size_t i = 0; i < count; ++i) before[i] = *city_home(city,i);
     CityId next = city->next_id;
     uint8_t data[LIMIT], image[DAY_SAVE_BYTES];
@@ -204,7 +204,7 @@ static void malformed(void)
         {first,1}, {first+8,0}, {first+8,(uint32_t)city->homes[0].id}, {first+12,UINT32_MAX},
         {first+16,INT32_MAX}, {first+20,(uint32_t)INT32_MIN}, {first+24,4},
         {first+28,HOUSE_BUILD+1}, {first+32,HOUSE_RENT+1}, {first+36,0}, {first+40,0},
-        {first+44,UINT32_MAX}, {first+48,INT32_MAX}, {first+52,HOUSE_SITE},
+        {first+44,129}, {first+44,UINT32_MAX}, {first+48,INT32_MAX}, {first+52,HOUSE_SITE},
         {first+52,HOUSE_EXIT+1}, {first+56,(uint32_t)INT32_MIN},
         {first+68,INT32_MAX}, {first+72,UINT32_MAX}, {first+76,INT32_MAX}, {first+80,2},
         {second,(uint32_t)city->homes[0].fish}, {second+8,(uint32_t)city->homes[0].id},
@@ -268,6 +268,99 @@ static void original_land(void)
     finish();
 }
 
+static void legacy_names(void)
+{
+    setup();
+    CHECK(city_house_buy(city,&town,(Cell){30,30},3));
+    CHECK(city_house_buy(city,&town,(Cell){26,30},1));
+    // The original purchases for this town used both unmodified hashes.
+    // In particular, the first fish already has look 0 and a town name.
+    city->homes[0].appearance = 0x87189af0u;
+    city->homes[0].name = 104;
+    city->homes[1].appearance = 0x16586efbu;
+    city->homes[1].name = 81;
+    roundtrip("BBC4");
+    city_houses_away(city,HOUSE_BUILD,false);
+    city_wishes_init(city);
+    roundtrip("BBC5");
+    CHECK(!strcmp(city_first_name(city->homes[0].name),"Wren"));
+    CHECK(!strcmp(city_first_name(city->homes[1].name),"Ada"));
+    CHECK(city_house_buy(city,&town,(Cell){22,30},1));
+    CHECK(!strcmp(city_first_name(city->homes[2].name),"Noor"));
+    int look = city_fish_look(city->homes[2].appearance);
+    CHECK(look == 1 || look == 2);
+    finish();
+}
+
+static void zero_hash(void)
+{
+    setup();
+    // Cancel the first address's contribution to the identity hash.
+    uint64_t special = UINT64_C(0x8864680b583eb000);
+    CHECK(city_slot_load(&city,path,special) && city_attach(city,&day) && city_seed(city) == special);
+    CHECK(city_house_buy(city,&town,(Cell){30,30},3));
+    CHECK(city_slot_save(city,path) && city_slot_load(&city,path,seed));
+    const CityHome *h = city_home(city,0);
+    CHECK(h && h->appearance && city_fish_look(h->appearance) == 0);
+    CHECK(!strcmp(city_first_name(h->name),"Fred") && h->favorite == BURGER);
+    finish();
+}
+
+static void crowd(void)
+{
+    setup();
+    CHECK(CIVILIAN_LOOKS == 4);
+    for (int i = 0; i < 4; ++i) CHECK(city_fish_look(0xfffffffcu+i) == i);
+
+    // Nine houses per extension, enough to see the town names wrap once.
+    day.kitchen.coins = 500000;
+    for (int p = 0; p*9 < CROWD; ++p) {
+        CityQuote q;
+        CHECK(city_quote(city,(Cell){4+p,0},&q) && city_purchase(city,q));
+        for (int j = 0; j < CITY_CELLS; ++j) {
+            Cell c = {(4+p)*DAY_EDGE+j%DAY_EDGE,j/DAY_EDGE};
+            if (!city_obstacle(city,c)) continue;
+            CHECK(city_clear(city,c,0));
+            day.outer_cleared = true;
+        }
+    }
+    uint32_t random = day.random;
+    unsigned seen = 0, favorites[CIVILIAN_LOOKS] = {0};
+    for (int i = 0; i < CROWD; ++i) {
+        Cell at = {TOWN_SIZE+3*(i/3),3*(i%3)};
+        CHECK(city_house_buy(city,&town,at,0));
+        const CityHome *h = city_home(city,i);
+        int look = city_fish_look(h->appearance);
+        CHECK(h->appearance && (unsigned)look < CIVILIAN_LOOKS);
+        if (!(i%CIVILIAN_LOOKS)) {
+            seen = 0;
+            if (i) CHECK(look != city_fish_look(city_home(city,i-CIVILIAN_LOOKS)->appearance));
+        }
+        CHECK(!(seen & (1u << look)));
+        seen |= 1u << look;
+        favorites[look] |= 1u << h->favorite;
+        if (i) CHECK(look != city_fish_look(city_home(city,i-1)->appearance));
+        const char *name = city_first_name(h->name);
+        CHECK(*name);
+        if (!i) CHECK(!look && h->name == 128 && !strcmp(name,"Fred"));
+        else CHECK(h->name < 128);
+        if (i <= 128) {
+            for (int j = 0; j < i; ++j) CHECK(strcmp(name,city_first_name(city_home(city,j)->name)));
+        } else CHECK(h->name == city_home(city,i-128)->name);
+        if (i == 64) roundtrip("BBC4"); // Resume in the middle of a group.
+    }
+    roundtrip("BBC4");
+    for (int i = 0; i < CIVILIAN_LOOKS; ++i)
+        CHECK(favorites[i] == ((1u<<BURGER) | (1u<<SALAD) | (1u<<TOAST)));
+    city_houses_away(city,HOUSE_BUILD,false);
+    city_wishes_init(city);
+    roundtrip("BBC5");
+    const CityHome *second = city_home(city,1);
+    CHECK(day.random == random && second->favorite == BURGER && second->random == 0xff6851bcu);
+    CHECK(second->wish.random == 0x0cba7846u);
+    finish();
+}
+
 static void outer_land(void)
 {
     setup();
@@ -323,6 +416,9 @@ static void outer_land(void)
 int main(void)
 {
     original_land();
+    legacy_names();
+    zero_hash();
+    crowd();
     outer_land();
     return 0;
 }

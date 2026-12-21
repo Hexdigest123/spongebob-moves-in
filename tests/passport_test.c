@@ -1,5 +1,6 @@
 #include "editor.h"
 #include "ui/widgets.h"
+#include "core/city_internal.h"
 #include "core/level.h"
 #include "core/selling.h"
 
@@ -14,6 +15,17 @@
 
 static Game game;
 static Art art;
+
+// Exercise the real drag and release handler without opening a device.
+static int mouse_phase;
+#define IsMouseButtonPressed(b)  ((b) == MOUSE_BUTTON_LEFT && mouse_phase == 1)
+#define IsMouseButtonDown(b)     ((b) == MOUSE_BUTTON_LEFT && mouse_phase != 3)
+#define IsMouseButtonReleased(b) ((b) == MOUSE_BUTTON_LEFT && mouse_phase == 3)
+#define IsKeyPressed(k) false
+#define IsKeyPressedRepeat(k) false
+#define IsKeyDown(k) false
+#define GetMouseWheelMove() 0
+#include "platform/input.c"
 
 static void press(int x, int y, ActionType type)
 {
@@ -364,6 +376,248 @@ static void check_house_actions(void)
     game.city = NULL;
 }
 
+static void drag(int phase, Vector2 target)
+{
+    mouse_phase = phase;
+    game.pointer = target;
+    editor_update(&game,&art,0);
+}
+
+static void lunch_town(void)
+{
+    full_town();
+    FirstDay *d = &game.day;
+    CHECK(passport_claim(d,35,NULL));
+    game.city = city_import(d,709);
+    CHECK(game.city && city_attach(game.city,d));
+    for (int x = -1; x >= -4; --x) {
+        CityQuote q;
+        CHECK(city_quote(game.city,(Cell){x,1},&q) && city_purchase(game.city,q));
+    }
+    for (int x = -36; x < -27; ++x)
+        for (int y = 9; y < 18; ++y) {
+            if (!city_obstacle(game.city,(Cell){x,y})) continue;
+            CHECK(city_clear(game.city,(Cell){x,y},0));
+            d->outer_cleared = true;
+        }
+    CityId a = city_house_buy(game.city,&game.town,(Cell){-35,12},0);
+    CityId b = city_house_buy(game.city,&game.town,(Cell){-29,15},2);
+    CHECK(a && b);
+    story_neighbors(&game);
+    city_houses_away(game.city,HOUSE_BUILD,false);
+    city_street_step(game.city,HOUSE_DOOR,false);
+    game.camera.zoom = ZOOM_HOME;
+    story_house_select(&game,a,false);
+    editor_action(&game,(Action){ACT_HOUSE_FOLLOW,0});
+    CHECK(game.house_follow == a && game.drag_food < 0);
+}
+
+static Vector2 fish_point(const CityHome *h, int above_feet)
+{
+    Vector2 pos = civilian_position(h);
+    Vector2 p = cell_screen(game.camera,pos.x,pos.y);
+    p.y -= above_feet*zoom_scale(game.camera.zoom);
+    return p;
+}
+
+static void feed_civilian(void)
+{
+    lunch_town();
+    FirstDay *d = &game.day;
+    const CityHome *home = city_home(game.city,0);
+    CHECK(civilian_hungry(home) && !home->wish.served);
+    int meal = home->wish.food;
+    int wrong = meal == SALAD ? BURGER : SALAD;
+    d->kitchen.stock[meal] = d->kitchen.stock[wrong] = 1;
+    Vector2 body = fish_point(home,39), cloud = fish_point(home,104);
+    for (int i = 0; i < 2; ++i) {
+        int food = i ? meal : wrong;
+        tray_reveal(&game,food);
+        Vector2 start = meal_center(&game,food);
+        CHECK(start.y > 0);
+        drag(1,start);
+        CHECK(game.drag_food == food && d->kitchen.stock[food] == 1);
+        drag(2,cloud);
+        CHECK(game.drag_fish == home->fish && game.drag_offer == home->wish.offer);
+        if (i) {
+            // The serial captured on hover is stale by release time.
+            --game.drag_offer;
+        }
+        drag(3,cloud);
+        CHECK(game.drag_food < 0 && !city_served(game.city) && d->kitchen.stock[food] == 1);
+    }
+    uint64_t offer = home->wish.offer;
+    int coins = d->kitchen.coins;
+    unsigned random = d->random;
+    drag(1,meal_center(&game,meal));
+    drag(2,body);
+    CHECK(game.drag_fish == home->fish);
+    drag(3,body);
+    CHECK(home->wish.served == 1 && home->wish.eating == CIVILIAN_MEAL_TICKS);
+    CHECK(!city_home(game.city,1)->wish.served && city_served(game.city) == 1);
+    CHECK(d->kitchen.coins == coins+meal_coins(meal) && d->random == random);
+    CHECK(!d->kitchen.stock[meal] && d->kitchen.stock[wrong] == 1);
+    CHECK(!city_deliver(game.city,home->fish,offer,meal,NULL));
+    city_street_step(game.city,CIVILIAN_MEAL_TICKS,true);
+    CHECK(!home->wish.eating && home->wish.wait > 0 && city_served(game.city) == 1);
+
+    // Pick up the queued meal while still full. Its age starts only after
+    // the wait ends, long after the pointer went down.
+    meal = home->wish.food;
+    offer = home->wish.offer;
+    d->kitchen.stock[meal] = 1;
+    tray_reveal(&game,meal);
+    drag(1,meal_center(&game,meal));
+    int ticks = (home->wish.wait+19)/20+3;
+    city_street_step(game.city,ticks,true);
+    game.clock.ticks += ticks;
+    story_follow_camera(&game);
+    CHECK(civilian_hungry(home) && home->wish.age == 3 && home->wish.offer == offer);
+    CHECK(game.clock.ticks-game.drag_started > (unsigned)home->wish.age);
+    cloud = fish_point(home,104);
+    drag(2,cloud);
+    CHECK(game.drag_fish == home->fish && game.drag_offer == offer);
+    drag(3,cloud);
+    CHECK(home->wish.served == 2 && !d->kitchen.stock[meal]);
+    city_free(game.city);
+    game.city = NULL;
+}
+
+static void visiting_and_expired(void)
+{
+    lunch_town();
+    const CityHome *home = city_home(game.city,0);
+    int meal = home->wish.food;
+    memset(game.day.kitchen.stock,0,sizeof game.day.kitchen.stock);
+    game.day.kitchen.stock[meal] = 1;
+    tray_reveal(&game,meal);
+    Vector2 start = meal_center(&game,meal);
+    Vector2 cloud = fish_point(home,104);
+    // With just two common choices, the same dish comes back after two
+    // expirations. Reject it even if the pointer first arrives after both.
+    for (int hover = 0; hover < 2; ++hover) {
+        uint64_t offer = home->wish.offer;
+        drag(1,start);
+        if (hover) drag(2,cloud);
+        CHECK(city_wishes_step(game.city,2*WISH_TICKS,false));
+        game.clock.ticks += 2*WISH_TICKS;
+        CHECK(home->wish.food == meal && home->wish.offer == offer+2);
+        drag(2,cloud);
+        CHECK(game.drag_offer == offer && !civilian_match(&game,0,home));
+        drag(3,cloud);
+        CHECK(strstr(game.message,"changed") && !city_served(game.city) && game.day.kitchen.stock[meal] == 1);
+    }
+
+    // Rent sends the fish indoors at the doorstep. The serial survives.
+    uint64_t offer = home->wish.offer;
+    int age = home->wish.age;
+    city_houses_away(game.city,HOUSE_RENT,false);
+    CHECK(home->phase == HOUSE_RETURN);
+    drag(1,start);
+    city_street_step(game.city,HOUSE_DOOR,false);
+    CHECK(home->phase == HOUSE_INSIDE && !civilian_hungry(home));
+    city_street_step(game.city,HOUSE_VISIT+HOUSE_DOOR,false);
+    game.clock.ticks += HOUSE_VISIT+2*HOUSE_DOOR;
+    story_follow_camera(&game);
+    CHECK(civilian_hungry(home) && home->wish.offer == offer && home->wish.age == age+1);
+    drag(3,fish_point(home,104)); // First contact on release.
+    CHECK(home->wish.served == 1 && !game.day.kitchen.stock[meal]);
+    city_free(game.city);
+    game.city = NULL;
+}
+
+static bool raised(const CityHome *home)
+{
+    HomeView view = scene_homes(&game,&art);
+    bool found = false, front = false;
+    for (size_t i = 0; i < view.count; ++i) {
+        HomeSprite s = view.items[i];
+        if (!s.fish || s.home != home) continue;
+        found = true;
+        front = s.foreground;
+    }
+    free_home_view(view);
+    CHECK(found);
+    return front;
+}
+
+static void shared_meal(void)
+{
+    lunch_town();
+    game.house_follow = 0;
+    CityHome *home = game.city->homes;
+    FirstDay *d = &game.day;
+    home->wish.food = APPLE_JUICE;
+    d->wishes[JUDY] = (Wish){APPLE_JUICE,SIM_HZ,1};
+    d->kitchen.stock[APPLE_JUICE] = 1;
+    tray_reveal(&game,APPLE_JUICE);
+    Vector2 start = meal_center(&game,APPLE_JUICE);
+    Vector2 cloud = fish_point(home,104);
+    drag(1,start);
+    drag(2,cloud);
+    CHECK(game.drag_fish == home->fish && !civilian_match(&game,0,home) && !raised(home));
+    const char *why = civilian_drop_blocker(&game,home,game.drag_offer);
+    CHECK(why && strstr(why,"reserved") && strstr(why,"Story"));
+    drag(3,cloud);
+    CHECK(!strcmp(game.message,why) && d->kitchen.stock[APPLE_JUICE] == 1 && !city_served(game.city));
+
+    // Judy's body center is 16 pixels right of the civilian's. With one
+    // serving she has priority even at the fish's center. With two, the
+    // nearest matching center wins and the midpoint goes to Judy.
+    d->wishes[JUDY].wait = 0;
+    Vector2 body = fish_point(home,39);
+    game.walkers[JUDY].position = screen_grid(game.camera,
+        (Vector2){body.x+16,body.y+resident_box(&game,JUDY).height/2});
+    CHECK(day_hungry(d,JUDY));
+    drag(1,start);
+    drag(2,body);
+    Action hit = menus(&game,&art,false);
+    CHECK(hit.type == ACT_RESIDENT && hit.value == JUDY);
+    editor_cancel_pointer(&game);
+    CHECK(!game.drag_wishes && !game.drag_wish_count && !game.drag_fish && game.drag_food < 0);
+    d->kitchen.stock[APPLE_JUICE] = 2;
+    drag(1,start);
+    CHECK(raised(home));
+    for (int dx = 7; dx <= 9; ++dx) {
+        drag(2,(Vector2){body.x+dx,body.y});
+        hit = menus(&game,&art,false);
+        if (dx == 7) CHECK(hit.type == ACT_CIVILIAN && hit.value == 0);
+        else CHECK(hit.type == ACT_RESIDENT && hit.value == JUDY);
+    }
+    drag(3,body);
+    CHECK(home->wish.served == 1 && d->wishes[JUDY].served == 1 && d->kitchen.stock[APPLE_JUICE] == 1);
+    city_free(game.city);
+    game.city = NULL;
+}
+
+static void rent_under_wish(void)
+{
+    lunch_town();
+    game.house_follow = 0;
+    CityHome *roof = game.city->homes, *fish = roof+1;
+    roof->rent = 0;
+    fish->cell = fish->next = (Cell){roof->at.x-1,roof->at.y-1};
+    Vector2 p = fish_point(fish,90);
+    bool person;
+    CHECK(pick_house(&game,&art,p,&person) == roof->id && !person);
+    int coins = game.day.kitchen.coins;
+    // The menu paints the wish over the coin. Clicking it opens the fish's
+    // address even when the underlying roof belongs to someone else.
+    drag(1,p);
+    CHECK(game.house_press == fish->id && !game.rent_press);
+    drag(3,p);
+    CHECK(game.panel == HOUSE_PANEL && game.house_selected == fish->id);
+    CHECK(!roof->rent && game.day.kitchen.coins == coins);
+    editor_action(&game,(Action){ACT_CLOSE,0});
+    fish->phase = HOUSE_INSIDE;
+    drag(1,p);
+    CHECK(game.house_press == roof->id && game.rent_press);
+    drag(3,p);
+    CHECK(roof->rent == HOUSE_RENT && game.day.kitchen.coins == coins+HOUSE_COINS);
+    city_free(game.city);
+    game.city = NULL;
+}
+
 int main(void)
 {
     middle();
@@ -371,5 +625,9 @@ int main(void)
     finale();
     housing_preview();
     check_house_actions();
+    feed_civilian();
+    visiting_and_expired();
+    shared_meal();
+    rent_under_wish();
     return 0;
 }

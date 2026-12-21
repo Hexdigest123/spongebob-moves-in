@@ -1,0 +1,211 @@
+/* HEX-584: a matching drag and the entire meal stay above tall lots.
+ * The optional --render check uses a hidden window and no audio device. */
+#include "core/city_internal.h"
+#include "render/civilian.h"
+#include "render/homes.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define CHECK(expr) do { if (!(expr)) { \
+    fprintf(stderr,"%s:%d: %s\n",__FILE__,__LINE__,#expr); exit(EXIT_FAILURE); \
+} } while (0)
+
+static Game game;
+static Art art;
+
+static HomeSprite walker(const CityHome *h)
+{
+    HomeView v = scene_homes(&game,&art);
+    HomeSprite s = {0};
+    for (size_t i = 0; i < v.count; ++i)
+        if (v.items[i].fish && v.items[i].home == h) s = v.items[i];
+    free_home_view(v);
+    CHECK(s.home == h);
+    return s;
+}
+
+// Find a solid part of this pose under the tall lot. The same point must
+// select the lot when the fish is behind it and the fish when raised.
+static Vector2 overlap(HomeSprite s)
+{
+    Rectangle lot = object_box(&game,&art,game.town.objects[0],0);
+    Rectangle b = GetCollisionRec(s.box,lot);
+    CHECK(b.width > 0 && b.height > 0);
+    for (int y = 1; y < 8; ++y)
+        for (int x = 1; x < 8; ++x) {
+            Vector2 p = {b.x+b.width*x/8,b.y+b.height*y/8};
+            if (home_sprite_hit(&game,&art,s,p)) return p;
+        }
+    fprintf(stderr,"No fish hit inside the overlapping lot at zoom %d\n",game.camera.zoom);
+    exit(EXIT_FAILURE);
+}
+
+static void check_pick(const CityHome *h, bool raised)
+{
+    HomeSprite s = walker(h);
+    CHECK(s.foreground == raised);
+    Vector2 p = overlap(s);
+    bool fish;
+    CityId id = pick_house(&game,&art,p,&fish);
+    if (id != (raised ? h->id : 0) || fish != raised)
+        fprintf(stderr,"zoom %d drag %d eating %d raised %d: picked %llu fish %d at (%g,%g)\n",
+                game.camera.zoom,game.drag_food,h->wish.eating,raised,(unsigned long long)id,fish,p.x,p.y);
+    CHECK(id == (raised ? h->id : 0));
+    CHECK(fish == raised);
+    CHECK(pick_object(&game,&art,p) == (raised ? -1 : 0));
+}
+
+static void layers(CityHome *h)
+{
+    game.town = (Town){.count=1,.objects={{PINEAPPLE,10,10}}};
+    art.objects[PINEAPPLE] = (Texture2D){.id=1,.width=100,.height=260};
+    game.camera.center = project(9,9);
+    for (int z = ZOOM_MIN; z <= ZOOM_MAX; ++z) {
+        game.camera.zoom = z;
+        game.drag_food = LEMONADE;
+        check_pick(h,false);
+        game.drag_food = BURGER;
+        check_pick(h,true);
+        h->wish.wait = 1;
+        check_pick(h,false);
+        h->wish.wait = 0;
+        game.drag_food = -1;
+        for (int t = CIVILIAN_MEAL_TICKS; t > 0; --t) {
+            h->wish.eating = t;
+            check_pick(h,true);
+        }
+        h->wish.eating = 0;
+        check_pick(h,false);
+    }
+
+    // Find can lift a building while one fish eats and another wants lunch.
+    game.house_selected = h->id;
+    game.house_highlight = 1;
+    game.drag_food = BURGER;
+    h->wish.eating = 20;
+    HomeView v = scene_homes(&game,&art);
+    CHECK(v.count == 4 && v.items[1].foreground && !v.items[1].fish);
+    CHECK(v.items[2].foreground && v.items[2].fish && v.items[2].home == h);
+    CHECK(v.items[3].foreground && v.items[3].fish && v.items[3].home == h+1);
+    // A rent bubble behind the first fish stays hidden even with a second
+    // foreground fish farther down the street.
+    h->rent = 0;
+    Vector2 p = overlap(v.items[2]);
+    HomeSprite roof = {.home=h,.box={p.x-50,p.y+35,100,150}};
+    CHECK(!rent_hit(&game,v,roof,p));
+    CHECK(rent_hit(&game,(HomeView){v.items,1},roof,p));
+    free_home_view(v);
+    game.mode = SANDBOX;
+    v = scene_homes(&game,&art);
+    CHECK(!v.count);
+    free_home_view(v);
+    game.mode = STORY;
+}
+
+static Image capture(RenderTexture2D target, const Art *assets, HomeSprite s, bool mask)
+{
+    BeginTextureMode(target);
+    ClearBackground(BLANK);
+    civilian_pose(&game,assets,s,mask);
+    EndTextureMode();
+    Image image = LoadImageFromTexture(target.texture);
+    CHECK(IsImageValid(image));
+    ImageFlipVertical(&image);
+    return image;
+}
+
+static void render(CityHome *h, int food, bool left)
+{
+    bool sip = recipe_drink(food);
+    h->wish.previous = food;
+    h->wish.food = sip ? BURGER : LEMONADE;
+    h->left = left;
+    HomeSprite s = walker(h);
+    int pad = (int)s.box.height;
+    s.box.x = s.box.y = pad;
+    RenderTexture2D target = LoadRenderTexture(s.box.width+2*pad,s.box.height+2*pad);
+    CHECK(IsRenderTextureValid(target));
+    // Compare the same pose without attachments so a different silhouette
+    // or fin color cannot count as a remaining bite or reward.
+    Art bare = art;
+    bare.food[food] = bare.ui[UI_HEART] = bare.ui[UI_COINS] = (Texture2D){0};
+    const int frames[] = {5,17,23,37,49};
+    int first = 0;
+    for (int i = 0; i < 5; ++i) {
+        int f = frames[i];
+        h->wish.eating = CIVILIAN_MEAL_TICKS-f;
+        Image image = capture(target,&art,s,i == 1); // The lighting replay includes the meal.
+        Image base = capture(target,&bare,s,i == 1);
+        if (f <= 17) {
+            Vector2 lip = civilian_mouth(s.box,h->appearance,left,sip ? FISH_SIP : FISH_EAT,
+                                         (float)f/CIVILIAN_MEAL_TICKS);
+            Color c = GetImageColor(image,(int)lip.x,(int)lip.y);
+            // Pale straw or orange bun on the posed lip in both facings.
+            if (sip) CHECK(c.g > 180 && c.b > 180);
+            else CHECK(c.r > 240 && c.g > 130 && c.b < 50);
+        }
+        int prop = 0, heart = 0, coin = 0;
+        for (int y = 0; y < image.height; ++y)
+            for (int x = 0; x < image.width; ++x) {
+                Color c = GetImageColor(image,x,y);
+                if (c.a < 128 || ColorIsEqual(c,GetImageColor(base,x,y))) continue;
+                if (y < s.box.y) {
+                    heart += c.r > 180 && c.g < 100;
+                    coin += c.r > 200 && c.g > 150 && c.b < 100;
+                } else ++prop;
+            }
+        if (f == 5) first = prop;
+        if (f == 17 && !sip) CHECK(prop < first);
+        CHECK((prop > 0) == (f <= 17 || (sip && f == 23)));
+        CHECK((heart > 0) == (f == 37));
+        CHECK((coin > 0) == (f == 37));
+        UnloadImage(base);
+        UnloadImage(image);
+    }
+    UnloadRenderTexture(target);
+}
+
+int main(int argc, char **argv)
+{
+    SetTraceLogLevel(LOG_WARNING);
+    viewport_fit(VIEW_W,VIEW_H);
+    day_init(&game.day);
+    game.mode = STORY;
+    game.moving = -1;
+    CityHome homes[2] = {
+        {.id=4096,.fish=4097,.at={8,13},.cell={9,9},.next={9,9},.phase=HOUSE_STROLL,
+         .rent=HOUSE_RENT,.appearance=27,.wish={.offer=2,.food=BURGER,.previous=LEMONADE}},
+        {.id=4098,.fish=4099,.at={13,8},.cell={12,8},.next={12,8},.phase=HOUSE_STROLL,
+         .rent=HOUSE_RENT,.wish={.offer=1,.food=BURGER}}
+    };
+    City city = {.story=&game.day,.home_count=2,.homes=homes};
+    game.city = &city;
+    layers(homes);
+    if (argc == 2 && !strcmp(argv[1],"--render")) {
+        SetConfigFlags(FLAG_WINDOW_HIDDEN);
+        InitWindow(64,64,"Civilian meals");
+        CHECK(IsWindowReady());
+        for (int i = 0; i < STREET_FISH_COUNT; ++i)
+            art.civilians[i] = LoadTexture(TextFormat("assets/%s",civilian_sheets[i]));
+        art.food[BURGER] = LoadTexture("assets/moves-in/shared/frames/debrisdeco/KrabbyPatty.png");
+        art.food[LEMONADE] = LoadTexture("assets/moves-in/shared/frames/debrisdeco/Lemonade.png");
+        art.ui[UI_HEART] = LoadTexture("assets/moves-in/shared/frames/SpongebobUI/valentine_heartIcon.png");
+        art.ui[UI_COINS] = LoadTexture("assets/moves-in/shared/frames/debrisdeco/IconMoney_1.png");
+        for (int i = 0; i < STREET_FISH_COUNT; ++i) {
+            homes->appearance = i;
+            for (int side = 0; side < 2; ++side) {
+                render(homes,BURGER,side);
+                render(homes,LEMONADE,side);
+            }
+            UnloadTexture(art.civilians[i]);
+        }
+        UnloadTexture(art.food[BURGER]);
+        UnloadTexture(art.food[LEMONADE]);
+        UnloadTexture(art.ui[UI_HEART]);
+        UnloadTexture(art.ui[UI_COINS]);
+        CloseWindow();
+    }
+    return 0;
+}

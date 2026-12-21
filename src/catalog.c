@@ -31,14 +31,15 @@ bool catalog_flippable(int kind)
 bool catalog_rotatable(int kind)
 {
     return (kind >= PINEAPPLE && kind <= MUSEUM) || kind == DAVE_HOME ||
-           kind == NET_STORE || kind == JUDY_HOME || kind == HARRY_HOME || kind == CIVILIAN_HOME ||
+           kind == NET_STORE || kind == JUDY_HOME || kind == HARRY_HOME || civilian_house_kind(kind) ||
            kind == CHUMINATOR || kind == BUBBLE_STAND || kind == WISHING_WELL ||
            kind == LIFEGUARD_TOWER || kind == WORKSHOP || kind == KELPSHAKE;
 }
 
 bool catalog_placeable(int kind)
 {
-    return (kind >= 0 && kind < BUILDABLE_COUNT) || kind == FIELDS_SIGN || kind == WANTED_POSTER || kind == CIVILIAN_HOME ||
+    return (kind >= 0 && kind < BUILDABLE_COUNT) || kind == FIELDS_SIGN || kind == WANTED_POSTER ||
+           civilian_house_kind(kind) ||
            (kind >= LANTERN && kind <= JUKEBOX);
 }
 
@@ -75,7 +76,8 @@ const Footprint footprints[MAX_KINDS] = {
     [KELPSHAKE] = {3,3},
     [TICKI_SIGN] = {1,1},
     [FLOWER_POT] = {1,1}, [PERFUME_SHOP] = {2,2},
-    [CIVILIAN_HOME] = {2,2},
+    [CIVILIAN_HOME] = {2,2}, [CIVILIAN_TOWER] = {2,2}, [CIVILIAN_BEND] = {2,2},
+    [CIVILIAN_TERRACE] = {2,2}, [CIVILIAN_PIER] = {2,2},
     [APPLE_TREE] = {1,1}, [ORANGE_TREE] = {1,1}, [LEMON_TREE] = {1,1}, [LIME_TREE] = {1,1},
 };
 
@@ -181,6 +183,10 @@ const Definition catalog[KIND_COUNT] = {
     [LIME_TREE] = {"Lime Tree", "shared/frames/debrisdeco/LimeTree.png", 76, .83f, .41f},
     [KELPSHAKE] = {"KelpShake", "desktop/kelpshake.png", 138, .84f, .44f},
     [CIVILIAN_HOME] = {"Civilian House", "shared/frames/building_accents/FishHouse3_LightBlue.png", 105, .84f, .40f},
+    [CIVILIAN_TOWER] = {"Green Tower", "shared/frames/building_accents/FishHouse1_Green.png", 88, .82f, .33f},
+    [CIVILIAN_BEND] = {"Orange Bend", "shared/frames/building_accents/FishHouse4_Orange.png", 87, .90f, .33f},
+    [CIVILIAN_TERRACE] = {"Purple Terrace", "shared/frames/building_accents/FishHouse5_Purple.png", 119, .85f, .42f},
+    [CIVILIAN_PIER] = {"Red Pier House", "shared/frames/building_accents/FishHouse2_Red.png", 114, .79f, .42f},
 };
 
 void starter_town(Town *town)

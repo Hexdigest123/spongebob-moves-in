@@ -8,6 +8,7 @@
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #define CHECK(expr) do { if (!(expr)) { \
     fprintf(stderr,"%s:%d: %s\n",__FILE__,__LINE__,#expr); exit(EXIT_FAILURE); \
@@ -24,15 +25,27 @@ static CityHome address(size_t i, int x, int y)
                       .appearance=39,.cell={x,y},.next={x,y}};
 }
 
+// A large starting ID can fall in the middle of a group of house styles.
+static CityHome sample(int kind, size_t start, int x, int y)
+{
+    for (size_t i = start; i < start+2*CIVILIAN_STYLES; ++i) {
+        CityHome h = address(i,x,y);
+        if (city_house_kind(h.id) == kind) return h;
+    }
+    fprintf(stderr,"No sample address for house kind %d\n",kind);
+    exit(EXIT_FAILURE);
+}
+
 #define check_pick(...) expect_pick(__LINE__,__VA_ARGS__)
 static void expect_pick(int line, Vector2 point, CityId id, bool person)
 {
     bool fish = !person;
     CityId actual = pick_house(&game,&art,point,&fish);
     if (actual == id && fish == person) return;
-    fprintf(stderr,"%s:%d: pick at (%g,%g), zoom %d, facing %d: "
+    const CityHome *h = city_home(game.city,0);
+    fprintf(stderr,"%s:%d: pick at (%g,%g), zoom %d, kind %d, facing %d: "
                    "expected %" PRIu64 " fish=%d, got %" PRIu64 " fish=%d\n",
-            __FILE__,line,point.x,point.y,game.camera.zoom,city_home(game.city,0)->facing,
+            __FILE__,line,point.x,point.y,game.camera.zoom,city_house_kind(h->id),h->facing,
             id,person,actual,fish);
     exit(EXIT_FAILURE);
 }
@@ -42,16 +55,24 @@ static Rectangle box(const CityHome *h)
     return object_box(&game,&art,home_object(h),h->facing);
 }
 
-static void silhouettes(CityHome *h)
+static void silhouettes(CityHome *h, int kind)
 {
-    *h = address(0,-6,4);
+    *h = sample(kind,0,-6,4);
+    Object o = home_object(h);
+    CHECK(o.kind == kind && o.x == -6 && o.y == 4);
+    CHECK(footprints[kind].w == 2 && footprints[kind].h == 2);
     game.camera.center = project(-5.5f,4.5f);
     for (int facing = 0; facing < 4; ++facing) {
         h->facing = facing;
-        Image mask = facing < 2 ? art.masks[CIVILIAN_HOME] : art.rear_masks[CIVILIAN_HOME];
+        Vector2 door = building_door(o,facing), inside = civilian_position(h);
+        CHECK(door.x == inside.x && door.y == inside.y);
+        Image mask = facing < 2 ? art.masks[kind] : art.rear_masks[kind];
         for (int z = ZOOM_MIN; z <= ZOOM_MAX; ++z) {
             game.camera.zoom = z;
             Rectangle b = box(h);
+            CHECK(fabsf(b.width-catalog[kind].width*zoom_scale(z)) < .001f);
+            CHECK(fabsf(b.x+b.width*.5f-VIEW_W*.5f) < .001f);
+            CHECK(fabsf(b.y+b.height*catalog[kind].anchor-VIEW_H*.5f) < .001f);
             int hit = 0, miss = 0;
             for (int y = 8; y < mask.height; y += 37) {
                 for (int x = 4; x < mask.width; x += 23) {
@@ -70,7 +91,7 @@ static void silhouettes(CityHome *h)
     check_pick((Vector2){NAN,0},0,false);
     game.camera.zoom = ZOOM_MIN;
     Vector2 center = cell_screen(game.camera,-5.5,4.5);
-    Vector2 sign = {center.x+42,center.y-11};
+    Vector2 sign = {center.x+47,center.y-11};
     check_pick(sign,0,false); // Beyond the right wall, inside the sawhorse.
     h->construction = HOUSE_BUILD/2;
     h->phase = HOUSE_SITE;
@@ -87,9 +108,9 @@ static void silhouettes(CityHome *h)
     game.house_moving = 0;
 }
 
-static void motion(CityHome *h)
+static void door_motion(CityHome *h, int kind)
 {
-    *h = address(0,-4,-4);
+    *h = sample(kind,0,-4,-4);
     game.camera = (TownCamera){project(-3.5f,-3.5f),ZOOM_HOME};
     for (int facing = 0; facing < 4; ++facing) {
         h->facing = facing;
@@ -110,7 +131,12 @@ static void motion(CityHome *h)
         CHECK(view.count == 1 && !view.items[0].fish); // Fully faded at the sill.
         free_home_view(view);
     }
-    h->facing = 0;
+}
+
+static void motion(CityHome *h)
+{
+    *h = sample(CIVILIAN_HOME,0,-4,-4);
+    game.camera = (TownCamera){project(-3.5f,-3.5f),ZOOM_HOME};
     h->cell = (Cell){-2,-3};
     h->next = (Cell){-1,-3};
     h->elapsed = HOUSE_STEP/2;
@@ -150,7 +176,7 @@ static void motion(CityHome *h)
 
 static void occlusion(CityHome *h)
 {
-    *h = address(0,-4,-4);
+    *h = sample(CIVILIAN_HOME,0,-4,-4);
     game.camera = (TownCamera){project(-3.5f,-3.5f),ZOOM_HOME};
     game.town = (Town){.count=1,.objects={{PINEAPPLE,-2,-2}}};
     art.objects[PINEAPPLE] = (Texture2D){.id=2,.width=100,.height=260};
@@ -187,7 +213,7 @@ static void occlusion(CityHome *h)
 
     game.town.count = 0;
     game.city->home_count = 2;
-    h[1] = address(1,-6,-6);
+    h[1] = sample(CIVILIAN_HOME,2*CIVILIAN_STYLES,-6,-6);
     p.y -= 28;
     check_pick(p,h->id,false); // Later ID, farther from camera.
     Vector2 coin = {VIEW_W/2,box(h).y-35};
@@ -202,9 +228,9 @@ static void occlusion(CityHome *h)
     art.masks[PINEAPPLE] = (Image){0};
 }
 
-static void lights(CityHome *h)
+static void lights(CityHome *h, int kind)
 {
-    *h = address(0,10,10);
+    *h = sample(kind,0,10,10);
     city_house_occupy(game.city,h->at,h->id);
     game.camera = (TownCamera){project(10.5f,10.5f),ZOOM_HOME};
     Shadows field;
@@ -213,13 +239,36 @@ static void lights(CityHome *h)
     game.sky_ticks = 750*SIM_HZ;
     h->construction = 1;
     CHECK(!light_source(&game,&art,home_object(h),-1,0,&foot,&range));
+    game.tool = PLACE;
+    game.house_moving = h->id;
+    game.preview = (Object){kind,10,20};
+    CHECK(!city_at(game.city,(Cell){game.preview.x,game.preview.y}));
+    CHECK(!light_source(&game,&art,game.preview,-1,0,&foot,&range));
     h->construction = 0;
+    game.sky_ticks = DAYLIGHT_TICKS;
+    float power = light_source(&game,&art,home_object(h),-1,0,&foot,&range);
+    CHECK(power > 0 && light_source(&game,&art,game.preview,-1,0,&foot,&range) == power);
+    game.tool = BROWSE;
+    game.house_moving = 0;
+    game.sky_ticks = 750*SIM_HZ;
     game.town = (Town){.count=1,.objects={{TWIN_LIGHT,9,12}}};
+    Vector2 ground = cell_screen(game.camera,h->at.x+.5,h->at.y+.5);
+    float rear_x = 0;
     for (int i = 0; i < 4; ++i) {
         h->facing = i;
-        CHECK(light_source(&game,&art,home_object(h),-1,i,&foot,&range) > 0);
+        CHECK(light_source(&game,&art,home_object(h),-1,i,&foot,&range) > 0 && range > 0);
+        if (i < 2) {
+            Vector2 door = civilian_position(h);
+            Vector2 sill = cell_screen(game.camera,door.x,door.y);
+            CHECK(hypotf(foot.x-sill.x,foot.y-sill.y) < 1);
+        } else {
+            // The rear windows light the ground under them, mirrored on the last turn.
+            CHECK(fabsf(foot.y-ground.y) < .001f);
+            if (i == 2) rear_x = foot.x;
+            else CHECK(fabsf(foot.x+rear_x-2*ground.x) < .001f);
+        }
         plan_shadows(&field,&game,&art);
-        CHECK(field.count == 1 && field.casts[0].kind == CIVILIAN_HOME && field.casts[0].facing == i);
+        CHECK(field.count == 1 && field.casts[0].kind == kind && field.casts[0].facing == i);
     }
     game.town.objects[0] = (Object){ROCK_HOME,12,10};
     plan_shadows(&field,&game,&art);
@@ -227,17 +276,19 @@ static void lights(CityHome *h)
     game.town.count = 0;
     game.sky_ticks = 300*SIM_HZ;
     plan_shadows(&field,&game,&art);
-    CHECK(field.count == 1 && field.casts[0].kind == CIVILIAN_HOME);
+    CHECK(field.count == 1 && field.casts[0].kind == kind);
+    city_house_occupy(game.city,h->at,0);
 }
 
 static void culling(CityHome *h)
 {
+    game.camera = (TownCamera){project(10.5f,10.5f),ZOOM_HOME};
     game.city->home_count = ADDRESSES;
     for (int i = 0; i < ADDRESSES; ++i) h[i] = address(i,3000+3*i,3000);
     h[0].phase = HOUSE_STROLL;
     h[0].cell = h[0].next = (Cell){10,10};
     CityHome *last = h+ADDRESSES-1;
-    last->at = (Cell){10,10};
+    *last = sample(CIVILIAN_HOME,ADDRESSES-1,10,10);
     HomeView view = scene_homes(&game,&art);
     CHECK(view.count == 2 && view.items[0].fish && view.items[0].home == h);
     CHECK(!view.items[1].fish && view.items[1].home == last);
@@ -263,19 +314,32 @@ int main(void)
     CHECK(game.city->homes);
     game.city->home_count = 1;
     game.city->home_capacity = ADDRESSES;
-    Image front = LoadImage(TextFormat("assets/moves-in/%s",catalog[CIVILIAN_HOME].path));
-    Image rear = LoadImage("assets/desktop/civilian-house-rear.png");
-    CHECK(IsImageValid(front) && IsImageValid(rear));
-    art.masks[CIVILIAN_HOME] = front;
-    art.rear_masks[CIVILIAN_HOME] = rear;
-    art.objects[CIVILIAN_HOME] = (Texture2D){.id=1,.width=front.width,.height=front.height};
-    silhouettes(game.city->homes);
+    static const char *const styles[] = {"house","tower","bend","terrace","pier"};
+    CHECK(CIVILIAN_STYLES <= sizeof styles/sizeof styles[0]);
+    for (int k = CIVILIAN_HOME; k <= CIVILIAN_LAST; ++k) {
+        const char *path = catalog[k].path;
+        CHECK(path && *path);
+        const char *root = strncmp(path,"desktop/",8) ? "assets/moves-in" : "assets";
+        Image front = LoadImage(TextFormat("%s/%s",root,path));
+        Image rear = LoadImage(TextFormat("assets/desktop/civilian-%s-rear.png",styles[k-CIVILIAN_HOME]));
+        CHECK(IsImageValid(front) && IsImageValid(rear));
+        art.masks[k] = front;
+        art.rear_masks[k] = rear;
+        art.objects[k] = (Texture2D){.id=1,.width=front.width,.height=front.height};
+        art.rear[k] = (Texture2D){.id=2,.width=rear.width,.height=rear.height};
+    }
+    for (int k = CIVILIAN_HOME; k <= CIVILIAN_LAST; ++k) {
+        silhouettes(game.city->homes,k);
+        door_motion(game.city->homes,k);
+        lights(game.city->homes,k);
+    }
     motion(game.city->homes);
     occlusion(game.city->homes);
-    lights(game.city->homes);
     culling(game.city->homes);
     city_free(game.city);
-    UnloadImage(front);
-    UnloadImage(rear);
+    for (int k = CIVILIAN_HOME; k <= CIVILIAN_LAST; ++k) {
+        UnloadImage(art.masks[k]);
+        UnloadImage(art.rear_masks[k]);
+    }
     return 0;
 }

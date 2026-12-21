@@ -216,13 +216,13 @@ static bool advance(City *city, int active, bool fast, bool live)
         if (h->rent > work-build) h->rent -= work-build;
         else if (h->rent) {
             int due = (build+h->rent+rate-1)/rate;
-            if (live) walk(city,h,due-start);
+            if (live && !h->wish.eating) walk(city,h,due-start);
             start = due;
             h->rent = 0;
             visit(h);
             changed = true;
         }
-        if (live) walk(city,h,active-start);
+        if (live && !h->wish.eating) walk(city,h,active-start);
     }
     return changed;
 }
@@ -230,6 +230,19 @@ static bool advance(City *city, int active, bool fast, bool live)
 bool city_houses_step(City *city, int active_ticks, bool fast)
 {
     return advance(city,active_ticks,fast,true);
+}
+
+bool city_street_step(City *city, int active_ticks, bool fast)
+{
+    // A meal can finish, a home open or a resident step indoors during a
+    // multi-tick frame. Keep those boundaries identical at every frame rate.
+    bool changed = false;
+    if (!city_home_count(city)) return false;
+    for (int i = 0; i < active_ticks; ++i) {
+        changed |= city_houses_step(city,1,fast);
+        changed |= city_wishes_step(city,1,fast);
+    }
+    return changed;
 }
 
 void city_houses_away(City *city, int64_t active_ticks, bool fast)

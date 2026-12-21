@@ -271,7 +271,7 @@ static void house_tools(Game *g, Action action)
     if (day_housing_status(&g->day) != HOUSING_READY) return;
     if (g->panel == HOUSES_PANEL) {
         if (action.type == ACT_HOUSE_BUILD) {
-            if (g->day.kitchen.coins >= HOUSE_PRICE) preview(g,CIVILIAN_HOME,-1);
+            if (g->day.kitchen.coins >= HOUSE_PRICE) preview(g,city_next_house_kind(g->city),-1);
         } else if (action.type == ACT_HOUSE_SELECT && (unsigned)action.value < HOUSE_PAGE_SIZE) {
             size_t index = g->house_page*HOUSE_PAGE_SIZE+(unsigned)action.value;
             const CityHome *h = city_home(g->city,index);
@@ -302,6 +302,7 @@ static void house_tools(Game *g, Action action)
         g->house_follow = h->id;
         g->panel = NO_PANEL;
         g->cue = CUE_TAP;
+        if (civilian_hungry(h)) tray_reveal(g,h->wish.food);
         story_follow_camera(g);
     } else if (action.type == ACT_HOUSE_MOVE || action.type == ACT_HOUSE_VIEW) {
         g->camera.center = project(h->at.x+.5f,h->at.y+.5f);
@@ -311,13 +312,45 @@ static void house_tools(Game *g, Action action)
         g->message_time = 0;
         g->house_highlight = action.type == ACT_HOUSE_VIEW ? 4 : 0;
         if (action.type == ACT_HOUSE_MOVE) {
-            preview(g,CIVILIAN_HOME,-1);
+            preview(g,city_house_kind(h->id),-1);
             g->house_moving = h->id;
-            g->preview = (Object){CIVILIAN_HOME,h->at.x,h->at.y};
+            g->preview = (Object){city_house_kind(h->id),h->at.x,h->at.y};
             g->preview_flipped = h->facing;
             g->pinned = true;
         }
     }
+}
+
+const char *civilian_drop_blocker(const Game *g, const CityHome *home, uint64_t offer)
+{
+    int food = g->drag_food;
+    if (!civilian_hungry(home) || home->wish.offer != offer)
+        return "That wish has changed. Pick up the meal again.";
+    if (home->wish.food != food)
+        return TextFormat("%s wants %s.",city_first_name(home->name),recipes[home->wish.food].name);
+    if (!g->day.kitchen.stock[food]) return "That meal is out of stock.";
+    if (civilian_reserved(&g->day,food)) return "All servings are reserved for Story wishes.";
+    return NULL;
+}
+
+void story_feed_fish(Game *g, CityId fish, uint64_t offer)
+{
+    if (g->mode != STORY || g->tool != BROWSE || g->panel != NO_PANEL ||
+        g->drag_food < 0 || !wish_food(g->drag_food) || showing_gifts(g)) return;
+    const CityHome *home = city_address(g->city,fish);
+    if (!home || home->fish != fish) return;
+    int food = g->drag_food;
+    Payout paid;
+    if (!city_deliver(g->city,fish,offer,food,&paid)) {
+        const char *why = civilian_drop_blocker(g,home,offer);
+        editor_message(g,why ? why : "Can't collect the reward. Your meal is back in the tray.");
+        return;
+    }
+    g->dirty = true;
+    g->cue = recipe_drink(food) ? CUE_DRINK : CUE_FEED;
+    pickup_reward(g,g->pointer,paid);
+    editor_message(g,TextFormat("%s: +%d coins   +%d XP%s",city_first_name(home->name),paid.coins,paid.xp,
+                                paid.jelly == 2 ? "   +2 jelly" : paid.jelly ? "   +1 jelly" : ""));
 }
 
 static void preview_lot(Game *g, int lot)
@@ -447,7 +480,7 @@ static void confirm_lot(Game *g)
         editor_message(g,"Choose a clear spot entirely on your land.");
         return;
     }
-    if (o.kind == CIVILIAN_HOME) {
+    if (civilian_house_kind(o.kind)) {
         Cell at = {o.x,o.y};
         bool move = g->house_moving != 0;
         bool ok = move ? city_house_move(g->city,&g->town,g->house_moving,at,g->preview_flipped) :
@@ -680,8 +713,7 @@ void story_follow_camera(Game *g)
             g->house_follow = 0;
             return;
         }
-        Vector2 p = h->phase == HOUSE_INSIDE ? building_door((Object){CIVILIAN_HOME,h->at.x,h->at.y},h->facing) :
-                                               civilian_position(h);
+        Vector2 p = civilian_position(h);
         g->camera.center = project(p.x,p.y);
         g->camera.center.y -= 50;
         return;
@@ -2341,6 +2373,8 @@ void story_action(Game *g, Action action)
             showing_gifts(g) || !wish_food(value) || !day_recipe(d,value)) return;
         if (k->stock[value]) {
             g->drag_food = value;
+            g->drag_started = g->clock.ticks;
+            g->drag_fish = g->drag_offer = 0;
             g->message_time = g->find_left = 0;
             g->cue = CUE_TAP;
         } else editor_message(g,meal_hint(value));

@@ -68,7 +68,7 @@ typedef enum {
     ACT_ALLOWANCE, ACT_ALLOWANCE_START, ACT_ALLOWANCE_CLAIM, ACT_ALLOWANCE_LINE,
     ACT_WELCOME_GENE, ACT_RETRY_SAVE, ACT_DISCARD_QUIT, ACT_CITY_PICK, ACT_BRUSH, ACT_BRUSH_APPLY,
     ACT_FIND_ADDRESS, ACT_FOLLOW, ACT_HOUSES, ACT_HOUSE_BUILD, ACT_HOUSE_SELECT,
-    ACT_HOUSE_PAGE, ACT_HOUSE_RENT, ACT_HOUSE_MOVE, ACT_HOUSE_VIEW, ACT_HOUSE_FOLLOW
+    ACT_HOUSE_PAGE, ACT_HOUSE_RENT, ACT_HOUSE_MOVE, ACT_HOUSE_VIEW, ACT_HOUSE_FOLLOW, ACT_CIVILIAN
 } ActionType;
 const char *gene_review(int edition);
 enum { STORAGE_PAGE = 8, GIFT_PAGE, STORED_PER_PAGE = 6 };
@@ -130,10 +130,16 @@ typedef struct {
     FirstDay day;
     City *city; // Borrowed from the platform session. Game snapshots never free this.
     CityId house_moving, house_hover, house_selected, house_follow, house_press;
-    bool fish_hover;
+    bool fish_hover, rent_press;
     float house_highlight;
     size_t house_page;
     bool house_from_list;
+    CityId drag_fish;
+    uint64_t drag_offer;
+    // The pointer gesture owns this snapshot, including full and visiting fish.
+    struct { CityId fish; uint64_t offer; } *drag_wishes;
+    size_t drag_wish_count;
+    unsigned long long drag_started;
     Mode mode;
     Station station;
     int slot, production_index, construction_lot;
@@ -480,6 +486,19 @@ static inline bool meal_target(const Game *g, int who)
     if (g->panel == NO_PANEL) return resident_available(g,who);
     return lagoon_tray(g) && g->day.lagoon.phase == LAGOON_STROLL && lagoon_busy(&g->day,who);
 }
+static inline uint64_t civilian_drag_offer(const Game *g, size_t index, const CityHome *h)
+{
+    if (g->drag_fish == h->fish) return g->drag_offer;
+    if (!g->drag_wishes) return h->wish.offer;
+    if (index >= g->drag_wish_count || g->drag_wishes[index].fish != h->fish) return 0;
+    return g->drag_wishes[index].offer;
+}
+static inline bool civilian_match(const Game *g, size_t index, const CityHome *h)
+{
+    return g->drag_food == h->wish.food && civilian_hungry(h) &&
+           h->wish.offer == civilian_drag_offer(g,index,h) && !civilian_reserved(&g->day,g->drag_food);
+}
+const char *civilian_drop_blocker(const Game *g, const CityHome *h, uint64_t offer);
 static inline int shore_reaction(const Game *g)
 {
     if (g->day.lagoon.phase != LAGOON_STROLL) return 0;
@@ -505,7 +524,7 @@ static inline bool resident_foreground(const Game *g, int who)
 }
 static inline PlaceResult preview_result(const Game *g)
 {
-    if (g->mode == STORY && g->preview.kind == CIVILIAN_HOME)
+    if (g->mode == STORY && civilian_house_kind(g->preview.kind))
         return city_house_check(g->city,&g->town,(Cell){g->preview.x,g->preview.y},
                                 g->preview_flipped,g->house_moving);
     if (g->mode == STORY && g->city)
@@ -516,6 +535,12 @@ static inline PlaceResult preview_result(const Game *g)
 static inline bool street_layout(const Game *g)
 {
     return g->city && (g->day.signed_layout || city_home_count(g->city));
+}
+static inline int sandbox_house_kind(const Town *town)
+{
+    unsigned houses = 0;
+    for (int i = 0; i < town->count; ++i) houses += civilian_house_kind(town->objects[i].kind);
+    return CIVILIAN_HOME+houses%CIVILIAN_STYLES;
 }
 static inline bool town_land(const Game *g, Cell c)
 {

@@ -814,6 +814,10 @@ static Vector2 door_offset(int kind)
     case JUDY_HOME: return threshold(kind,202,462,120,410); // Top stair, like Dave's 2×1 home.
     case HARRY_HOME: return threshold(kind,231,496,122,474);
     case CIVILIAN_HOME: return threshold(kind,245,401,172,365);
+    case CIVILIAN_TOWER: return threshold(kind,202,462,119,404);
+    case CIVILIAN_BEND: return threshold(kind,231,496,122,474);
+    case CIVILIAN_TERRACE: return threshold(kind,309,530,237,491);
+    case CIVILIAN_PIER: return threshold(kind,300,458,204,394);
     case ANCHOR_HOME: return threshold(kind,566,640,315,560);
     case PINEAPPLE: return (Vector2){1.47f,.69f};
     // The blue house has a shallow 2x1 footprint. Aim at the top stair.

@@ -236,8 +236,9 @@ lamps as his walk, including when he passes the last building on the street.
 resident or their white wish cloud. Click a resident for a brief hint; click
 elsewhere to release them immediately. Holding the mouse, dragging meals and
 panning leave walkers and nets moving. Clicks follow the pressed resident;
-where targets overlap the nearest matching meal recipient wins. O or
-the Wishes header finds the next hungry resident. A wrong meal, an
+where targets overlap the nearest matching meal recipient wins, with Story
+residents winning exact ties. O or the Wishes header finds the next hungry
+Story resident. Use Build → Houses → Follow to find a civilian. A wrong meal, an
 empty drop, Esc or focus loss costs nothing. Food counts come from the same
 stock as the pantry. Rewards are committed on drop, before the flight.
 Up to six full-width rows are visible. Scroll with the wheel over the tray
@@ -457,13 +458,25 @@ production seconds to build, and 25 coins per 30 production minutes in rent.
 At 20×, that is three seconds to build and 90 seconds between payments.
 Construction and rent advance while away. Walking and door visits use live time.
 
-Each finished house has one named fish. Click the building, the fish, the
-rent bubble or the address in the directory to find home, follow the fish,
-move for free or collect one waiting payment. The resident and timers stay
-with the address on a move. Households never add to the Story cast or unlock
-named tasks. The favorite is informational until civilian service is introduced.
-Sandbox's Build → Homes card places the four-facing building without a tenant.
-Earlier builds cannot read a Sandbox layout containing the new house.
+Each finished house has one named fish. Click the building, fish or directory
+entry to find home, follow the fish, move for free or collect one waiting
+payment. Click a rent bubble to collect directly. Moving keeps the household,
+house style, resident and timers together. The first five addresses use five
+different buildings. Sandbox's Build → Homes card cycles through the same
+four-facing buildings without tenants. Older builds cannot read new styles.
+
+The first four new neighbors in a fresh town have four different appearances,
+starting with Fred. Older households keep their names and appearance seeds.
+Click Follow to reveal the requested dish in the tray. Drag it to the fish
+or cloud. A delivery consumes one serving and credits one reward and one
+civilian meal. Build → Houses shows the town total. Each resident has a
+favorite, an inexpensive alternative and a food they never request. Scarce
+orders require spare stock after Story reservations. Each scarce family has
+one slot per five occupied homes, rounded up. Chum Burgers and Kelp Shakes
+remain exclusive to Story. Civilian meals never advance named tasks.
+The five-minute wish clock pauses at the door, inside and while away.
+Fullness uses production speed during live play. Expiry replaces the offer
+without a charge or reward. A meal held across expiry must be picked up again.
 
 | Levels | Stamp goals in order |
 |---|---|
@@ -1311,9 +1324,11 @@ slots are not offered as empty.
 
 The first land purchase upgrades that slot to `BBC2`. Saving a Story
 footprint outside the original square upgrades it to `BBC3`. A first
-civilian house requires `BBC4`, even on the original sand. Keep a backup
-before switching builds: Wave 20 cannot read `BBC3` and Wave 23 cannot
-read `BBC4`. Existing towns that use none of these features retain their
+civilian house requires `BBC4`, even on the original sand. Loading a town
+with occupied homes initializes wishes; the next save uses `BBC5`. Keep a
+backup before switching builds: Wave 20 cannot read `BBC3`, Wave 23 cannot
+read `BBC4` and Wave 24 cannot read `BBC5` or the new Fred name index in a
+construction-only `BBC4`. Existing towns that use none of these features retain their
 Story formats. No separate land executable is required.
 `BBC1` is the isolated engineering format. Story rejects it and the
 engineering writer refuses to replace Story files.
@@ -1329,9 +1344,11 @@ engineering writer refuses to replace Story files.
 | Cross-boundary walking and camera follow | `src/render/{walk.h,walk.c,gary.c,bubble_ride.c,encounters.c}`, `src/{game.h,story.c,editor.h,editor.c,platform/input.c,platform/loop.c,ui/level.c,ui/story.c}`, `tests/{outer_walk,outer_companions,outer_story,camera_sim}_test.c`, `packaging/controls.txt` | HEX-580, HEX-581 · A long trip uses successive route segments and the current doorway. Only blocked time counts against the timeout. Camera tracking is independent of interaction focus. |
 | Sparse street search | `src/core/city_route.{c,h}`, `tests/city_route_test.c` | HEX-580 · Use a permanent building ID or an exact cell. Expanded trips use A* with a lower bound for unavoidable sand. Classic roads retain their original ordering. The caller releases the hop list with `city_route_free`. |
 | Civilian House art and Sandbox | `assets/moves-in/shared/frames/building_accents/FishHouse3_LightBlue.png`, `assets/desktop/civilian-house-rear.{svg,png}`, `src/{catalog.h,catalog.c,ui/menus.c,render/sprites.c,render/lighting.c,render/walk.c}`, `src/core/city.c`, `tests/civilian_house_test.c`, `CMakeLists.txt`, `docs/runtime-assets.tsv` | HEX-574 · Use the complete supplied accent as the front. Export the rear SVG at 490×802 with rsvg-convert. The orange door sill is at (172,365) in the 245×401 front. |
+| Additional house styles | `assets/moves-in/shared/frames/building_accents/FishHouse{1_Green,4_Orange,5_Purple,2_Red}.png`, `tools/civilian_rears.py` → `assets/desktop/civilian-{tower,bend,terrace,pier}-rear.png`, `src/core/housing.c`, `tests/{catalog,civilian_house,housing,house_render}_test.c` | HEX-574 · Run `python tools/civilian_rears.py` with Pillow and rsvg-convert to rebuild the four backs. Styles share a 2×2 lot. A Story address determines its style. Keep Sandbox kind IDs in save order. |
 | Full house eligibility, purchase and address book | `src/core/level.{c,h}`, `src/{game.h,story.c,editor.h,editor.c,platform/input.c,ui/level.c,ui/menus.c,ui/neighborhood.c,ui/passport.c,ui/story.c,ui/housing.c,ui/widgets.h}`, `tests/passport_test.c`, `packaging/controls.txt` | HEX-575, HEX-582 · The claimed level 35 stamp requires 17 Story residents. Occupied civilian homes are counted separately. |
 | Persistent households, rent and walking | `src/core/{housing.h,housing.c,house_walk.c,city.c,city_internal.h,city_route.c,city_save.c}`, `src/platform/loop.c`, `tests/{housing,house_walk,house_save,camera_sim}_test.c` | HEX-577, HEX-581, HEX-582 · One ID pair per address. The session owns the array; never retain an element pointer across purchases or slot changes. |
-| Civilian fish and houses on the street | `src/render/{civilian.h,civilian.c,homes.h,homes.c,town.c,lighting.c,shadows.c,walk.c,gary.c,bubble_ride.c,encounters.c}`, `tests/{civilian_art,house_render}_test.c`, `CMakeLists.txt` | HEX-578, HEX-582 · One original vector fish with seeded fins, coloring and shirt, a shared mouth point and separate walk and door poses. `civilian_art_test --render` checks rendered masks with a hidden window. |
+| Civilian fish and houses on the street | `assets/desktop/civilian-{fred,yellow,spotted,salmon}.{aseprite,png}`, `src/render/{art.h,sprites.c,civilian.h,civilian.c,homes.h,homes.c,town.c,lighting.c,shadows.c,walk.c,gary.c,bubble_ride.c,encounters.c}`, `tests/{civilian_art,house_render}_test.c`, `CMakeLists.txt` | HEX-578, HEX-582 · The low two bits of the saved appearance select the sheet in the listed order. Export 18 columns of untrimmed 112×160 cells, tags Idle/Walk/Eat/Sip. Use the same cell for painting and alpha picking. `civilian_art_test --render` checks both directions in a hidden window. |
+| Civilian wishes, food drops and meal counts | `src/core/{civilian_wishes.c,house_walk.c,housing.h,city_save.c,day.c,day.h}`, `src/{game.h,story.c,editor.h,platform/input.c,platform/loop.c,render/homes.c,ui/housing.c,ui/wishes.c}`, `tests/{civilian_wishes,civilian_save,civilian_meal,passport,camera_sim}_test.c` | HEX-584 · Capture fish IDs and offer serials at pickup. The pointer gesture owns the snapshot. `city_deliver` commits the stock, payout and count together. Use `civilian_meal_test --render` for the hidden bite and straw contact check. |
 | Occupied land and clearing | `src/core/{day.h,day.c,finds.c}`, `src/{clearing.c,clear_brush.c,render/landscape.c,ui/finds.c}`, `tests/house_land_test.c` | HEX-580, HEX-582 · The city occupant index also covers the original portion of a civilian home. Check it before placing finds, clearing, painting roads or restoring a stroke. |
 | Road strokes, clearing jobs and cakes | `src/core/{city_clear.h,city_stroke.c,city_stroke.h,day.c,city.c}`, `src/{clear_brush.h,clear_brush.c,clearing.c,editor.c,platform/input.c}`, `src/ui/{clearing.c,menus.c}`, `tests/{city_stroke,live_land,outer_clear,clear_brush,cake}_test.c` | HEX-580, HEX-583 · Shared costs and time rules on both sides of the old map edge. Ctrl+Z restores both parts of a road stroke. |
 | Story simulation baseline | `src/render/{walk.c,encounters.c,bubble_ride.c}`, `tests/{camera_sim,bubble_ride,good_deed}_test.c` | HEX-581 · `camera_sim_test` compares 18,000 ticks across three views at both speeds in three Story towns. Use `--repro` for the two-resident bubble case or `--benchmark` for timing. The full baseline has 20 Story residents and 16 parcels. The eight-parcel case follows Dave across zero while paving changes and a batch finishes. |
@@ -1366,7 +1383,23 @@ then an unsigned 64-bit household count before the clearing mask. Each 84-byte
 home after the dynamic records stores the address and fish IDs, position,
 facing, construction, rent, appearance, random state, name, favorite, walk
 phase, both ends of a stride, elapsed ticks, rest and facing direction.
+`BBC5` appends one 44-byte wish record per home in the same order, before
+the checksum. It stores the offer serial, random state, current, fallback,
+excluded and previous dish, offer age, fullness, serving count and meal
+animation time. At least one record has a nonzero offer serial. Unopened
+houses have all-zero records. A stale save cannot roll back a delivery.
 Verify every occupant and reference before replacing the current save.
+
+**Crowd artwork:** the supplied `assets/moves-in/shared/video/1_intro.m4v`
+at 00:39 shows all four designs outside the Krusty Krab. Additional views
+under `assets/moves-in/characters/` are `spongebob/video/7_spongebob.m4v`
+at 00:29 and 00:34, `plankton/video/3_plankton.m4v` at 00:19 and
+`sandy/video/2_sandy.m4v` at 00:08.5 and 00:16. The desktop poses are
+new adaptations of these frames. The [incidental list](https://spongebob.fandom.com/wiki/List_of_incidental_characters)
+identifies Fred (001), the yellow fish in blue shorts (041) and the spotted
+blue fish (067). The salmon fish resembles 002 but wears teal trousers in
+the supplied footage. Check the actual shirt, fin and face in the shorts
+when editing. No web image is used at runtime.
 
 ### Ticki Tacka Town assets
 
