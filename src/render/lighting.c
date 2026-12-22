@@ -164,6 +164,7 @@ static const Pane rear_panes[KIND_COUNT][4] = {
     [JUICE_BAR]      = {{149,160,7,8}},
     [KELPSHAKE]      = {{69,83,14,9},{173,63,12,8},{169,175,12,9}},
     [ICE_CREAM]      = {{50,154,22,18},{111,146,7,8}},
+    [MARKET]         = {{29,186,5,7},{52,195,5,7},{75,203,5,7},{107,204,3,7}},
     [BOATING_SCHOOL] = {{116,167,6,8},{186,136,6,8},{52,110,3,3}},
     [LIGHTHOUSE]     = {{105,48,42,10},{169,82,7,4},{55,112,6,4}},
     [HOSPITAL]       = {{34,111,5,5},{158,64,7,7},{82,194,5,6},{109,197,5,6}},
@@ -388,15 +389,14 @@ static Vector2 frame_point(Rectangle box, int facing, float x, float y)
 static LightAddress light_address(const Game *g, Object o, int index)
 {
     // A moving preview keeps the address's dusk phase and construction state
-    // even over an empty cell. The original grill retains its own Town index.
-    if (index < 0 && g->mode == STORY && g->city &&
-        (civilian_house_kind(o.kind) || o.kind == KRUSTY_KRAB || o.kind == KELPSHAKE)) {
+    // even over an empty cell. Original shops retain their own Town indices.
+    if (index < 0 && g->mode == STORY && g->city) {
         CityId id = city_at(g->city,(Cell){o.x,o.y});
         bool preview = !id && g->tool == PLACE && o.kind == g->preview.kind &&
                        o.x == g->preview.x && o.y == g->preview.y;
-        if (o.kind == KRUSTY_KRAB || o.kind == KELPSHAKE) {
+        if (!civilian_house_kind(o.kind)) {
             const CityBranch *b = city_location(g->city,preview ? g->branch_moving : id);
-            if (b) return (LightAddress){b->id,b->construction > 0};
+            if (b && chain_kind(b->station) == o.kind) return (LightAddress){b->id,b->construction > 0};
         } else {
             const CityHome *h = city_address(g->city,preview ? g->house_moving : id);
             if (h) return (LightAddress){h->id,h->construction > 0};
@@ -439,9 +439,13 @@ static bool source_sprite(const LightScene *scene, size_t i, Sprite *s)
     if (i < (size_t)scene->count) *s = scene->lots[i];
     else {
         HomeSprite entry = scene->homes.items[i-scene->count];
-        if (entry.fish || *home_sprite_timer(entry)) return false;
-        *s = (Sprite){entry.box,home_sprite_object(entry).kind,(int64_t)entry.depth,-1,false,
-                      home_sprite_facing(entry),{home_sprite_id(entry),false}};
+        if (entry.fish) return false;
+        bool site = *home_sprite_timer(entry) > 0;
+        int kind = home_sprite_object(entry).kind;
+        if (site && (!entry.branch || (entry.branch->number == 2 &&
+            kind != FLOWER_SHOP && kind != PERFUME_SHOP))) return false;
+        *s = (Sprite){entry.box,kind,(int64_t)entry.depth,-1,false,
+                      home_sprite_facing(entry),{home_sprite_id(entry),site}};
     }
     return windows(s->kind,s->facing)[0].rx != 0;
 }
@@ -725,13 +729,13 @@ static void illuminate(const Game *g, const Art *art, const LightScene *scene,
     }
     if (!brightness) return;
     Rectangle b = s.box;
-    if (k == KELPSHAKE && glass && g->mode == STORY && !s.preview &&
-        city_second(g->city,SHAKE_BAR) && !covered(g,scene,s,art,shake_badge(b,s.facing))) {
+    if (glass && g->mode == STORY && !s.preview) {
         const CityBranch *branch = city_location(g->city,s.address.id);
-        draw_shake_number(g,art,b,s.facing,branch ? branch->number : 1,branch,
-                          Fade(WHITE,.90f*brightness),true);
+        ShopBadge badge = shop_badge(g,k,b,s.facing,branch,false);
+        if (badge.number && !covered(g,scene,s,art,badge.center))
+            draw_shop_badge(g,art,badge,Fade(WHITE,.90f*brightness),true);
     }
-    if (k == KRUSTY_KRAB && s.address.id && !ground && art->marquee.id) {
+    if (k == KRUSTY_KRAB && !ground && art->marquee.id && grill_marquee(city_location(g->city,s.address.id))) {
         float u = (s.facing & 1) ? 198 : 484;
         Vector2 top = {b.x+u*b.width/682,b.y+96*b.height/546};
         if (!covered(g,scene,s,art,top)) {
@@ -781,6 +785,23 @@ void draw_sky(int ticks)
     sky(night,twilight,morning_sky(ticks));
 }
 
+// The compact construction signs need contrast at minimum zoom. Pick out just
+// the ink on each visible sign; the site still has no lit glass or spill.
+static void site_ink(const Game *g, const Art *art, const LightScene *scene, Sprite s,
+                     HomeSprite home, float night)
+{
+    const CityBranch *b = home.branch;
+    ShopBadge badge = shop_badge(g,s.kind,s.box,s.facing,b,false);
+    float opacity = .6f*night;
+    if (!covered(g,scene,s,art,badge.center))
+        draw_shop_badge(g,art,badge,Fade(WHITE,opacity),true);
+    Rectangle sign = home_barricade(g,home,badge);
+    Vector2 center = {sign.x+sign.width*.5f,sign.y+sign.height*.5f};
+    if (!covered(g,scene,s,art,center))
+        draw_site_timer(art,sign,b->construction,g->day.builder == branch_target(b->station,b->number),
+                        city_work_queued(g->city,&g->day,&b->construction),opacity);
+}
+
 void draw_scene_lighting(const Game *g, const Art *art, HomeView homes)
 {
     draw_sky(g->sky_ticks);
@@ -819,7 +840,9 @@ void draw_scene_lighting(const Game *g, const Art *art, HomeView homes)
         if (front && !masked) mask_light(g,art,view,MASK_FOREGROUND,homes);
         if (!front && masked) unmask_light();
         masked = front;
-        illuminate(g,art,&scene,s,night,z,time,LIT_GLASS);
+        if (s.address.site && i >= (size_t)scene.count)
+            site_ink(g,art,&scene,s,homes.items[i-scene.count],night);
+        else illuminate(g,art,&scene,s,night,z,time,LIT_GLASS);
         if (outing) outing_bulbs(g,art,&scene,s,time);
     }
     if (masked) unmask_light();

@@ -8,13 +8,25 @@
 // Buildings return the permanent home or branch ID. Pedestrians select their home.
 CityId pick_house(const Game *g, const Art *art, Vector2 point, bool *fish);
 Vector2 civilian_position(const CityHome *home);
-static inline Vector2 shake_badge(Rectangle box, int facing)
+
+// The street, placement ghost and night pass share a single upright inscription.
+typedef struct {
+    Vector2 center;
+    float scale; // Includes zoom and the space available on this shop.
+    float max_width; // Width before scaling, including the two screws.
+    int kind, number; // Zero until another address is purchased.
+    const CityBranch *branch;
+} ShopBadge;
+ShopBadge shop_plate(int kind, int number, Rectangle box, int facing, float scale);
+ShopBadge shop_badge(const Game *g, int kind, Rectangle box, int facing,
+                     const CityBranch *branch, bool preview);
+void draw_shop_badge(const Game *g, const Art *art, ShopBadge badge, Color tint, bool lights_only);
+
+// The two atlas rows (lit numeral and opening ribbon) belong to this address only.
+static inline bool grill_marquee(const CityBranch *b)
 {
-    float x = facing & 2 ? .54f : .485f;
-    return (Vector2){box.x+box.width*(facing & 1 ? 1-x : x),box.y+box.height*.408f};
+    return b && b->station == GRILL && b->number == 2;
 }
-void draw_shake_number(const Game *g, const Art *art, Rectangle box, int facing,
-                       int number, const CityBranch *branch, Color tint, bool lights_only);
 
 // A frame borrows one of home or branch per sprite. Only homes have walkers,
 // with independent bounds and depth keys; either can be far off camera.
@@ -31,6 +43,10 @@ typedef struct {
     HomeSprite *items;
     size_t count;
 } HomeView;
+
+// The street, hit test and night pass use the same construction sign.
+Rectangle home_barricade(const Game *g, HomeSprite s, ShopBadge badge);
+void draw_site_timer(const Art *art, Rectangle sign, int ticks, bool builder, bool queued, float opacity);
 
 static inline Object home_object(const CityHome *h)
 {

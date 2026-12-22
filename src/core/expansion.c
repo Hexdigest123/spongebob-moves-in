@@ -1,4 +1,5 @@
 #include "core/expansion.h"
+#include "core/city_internal.h"
 #include "core/level.h"
 
 static bool reached(CityProgress progress, CityProgress goal)
@@ -96,28 +97,66 @@ uint64_t city_allowance(CityProgress progress, Station s)
     return locations;
 }
 
+int city_plot_allowance(CityProgress progress)
+{
+    // These are cumulative totals, even when the town has earned more shops.
+    if (reached(progress,shared_goal(2))) return CITY_PLOTS;
+    if (reached(progress,chain_goal(SHAKE_BAR,2))) return 6;
+    if (reached(progress,chain_goal(GRILL,2))) return 3;
+    return 0;
+}
+
 int city_plot_limit(const City *city, const FirstDay *day)
 {
     if (!day) return 0;
     int story = day_plot_limit(day);
     if (!city || city_story(city) != day || day_housing_status(day) != HOUSING_READY) return story;
-    // The goals apply even without the shops. Stop counting at the last garden unlock.
-    CityProgress progress = count_progress(city,chain_goal(SHAKE_BAR,2));
-    if (city_allowance(progress,SHAKE_BAR) >= 2) return story + CITY_PLOTS;
-    if (city_allowance(progress,GRILL) >= 2) return story + CITY_PLOTS/2;
-    return story;
+    return story + city_plot_allowance(count_progress(city,shared_goal(2)));
+}
+
+static bool shared_expansion_ready(const City *city, const FirstDay *day)
+{
+    CityProgress goal = shared_goal(2);
+    return city_story(city) == day && day_housing_status(day) == HOUSING_READY &&
+           reached(count_progress(city,goal),goal);
+}
+
+int city_tree_limit(const City *city, const FirstDay *day, int kind)
+{
+    if (!day) return 0;
+    int story = day_tree_limit(day,kind);
+    return story == STORY_TREES_PER_KIND && shared_expansion_ready(city,day) ? TREES_PER_KIND : story;
+}
+
+int city_pot_limit(const City *city, const FirstDay *day)
+{
+    if (!day || !day_built(day,FLOWER_LOT)) return 0;
+    return shared_expansion_ready(city,day) ? POT_LIMIT : POT_COUNT;
+}
+
+bool city_pot_available(const City *city, const FirstDay *day, int lot)
+{
+    if (!day || (city && (!city->attached || city->story != day))) return false;
+    int n = day_slots(day,POTS);
+    if (n == POT_LIMIT || lot != pot_lot(n) || day_placed(day,lot)) return false;
+    Job job = day->kitchen.jobs[job_slot(POTS,n)];
+    if (job.food != -1 || job.ticks) return false;
+    return n < POT_COUNT ? day_unlocked(day,lot) : n < city_pot_limit(city,day);
 }
 
 int city_plot_price(const City *city, const FirstDay *day)
 {
-    if (!day || (city && city_story(city) != day) || (unsigned)day->city_plots > CITY_PLOTS) return 0;
-    int story = day_plot_limit(day), owned = day_slots(day,FARM) - day->city_plots;
-    if (owned < START_PLOTS || owned > story) return 0;
+    if (!day || (city && city_story(city) != day)) return 0;
+    int owned = day_story_plots(day);
+    if (!owned) return 0;
+    int slot = job_slot(FARM,owned + day->city_plots);
+    if (slot < 0 || day->kitchen.jobs[slot].food != -1 || day->kitchen.jobs[slot].ticks) return 0;
+    int story = day_plot_limit(day);
     if (owned < story && !day->city_plots) return day_plot_price(day);
     int earned = city_plot_limit(city,day) - story;
     if (day->city_plots > earned) return 0;
     if (owned < story) return day_plot_price(day);
-    return day->city_plots < earned ? 400 : 0;
+    return day->city_plots < earned ? CITY_PLOT_PRICE : 0;
 }
 
 CityMilestone city_milestone(CityProgress progress, int ahead)

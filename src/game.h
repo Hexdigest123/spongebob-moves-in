@@ -74,9 +74,10 @@ typedef enum {
     ACT_FIND_ADDRESS, ACT_FOLLOW, ACT_HOUSES, ACT_HOUSE_BUILD, ACT_HOUSE_SELECT,
     ACT_HOUSE_PAGE, ACT_HOUSE_RENT, ACT_HOUSE_MOVE, ACT_HOUSE_VIEW, ACT_HOUSE_FOLLOW, ACT_CIVILIAN,
     ACT_CITY, ACT_CITY_TAB, ACT_CITY_PAGE, ACT_CITY_FILTER, ACT_CITY_DISH, ACT_CITY_DINER,
-    ACT_CITY_HOME, ACT_CITY_SHOP, ACT_BRANCH_BUILD, ACT_BRANCH_FIND, ACT_BRANCH_MOVE,
+    ACT_CITY_HOME, ACT_CITY_SHOP, ACT_CITY_LOCATIONS, ACT_BRANCH_BUILD, ACT_BRANCH_FIND, ACT_BRANCH_MOVE,
     ACT_BRANCH_WELCOME, ACT_BRANCH_FINISH, ACT_BRANCH_PICKUP, ACT_BRANCH_BUILDER,
-    ACT_COUNTER, ACT_COUNTER_STOCK, ACT_COUNTER_WITHDRAW, ACT_COUNTER_DELTA, ACT_COUNTER_CONFIRM
+    ACT_COUNTER, ACT_COUNTER_STOCK, ACT_COUNTER_WITHDRAW, ACT_COUNTER_DELTA, ACT_COUNTER_CONFIRM,
+    ACT_GIFT_EXPANSION, ACT_GIFT_MOVE, ACT_FIND_POT
 } ActionType;
 enum { CITY_GROWTH, CITY_DEMAND, CITY_SHOPS, CITY_TABS, CITY_ROWS = 4 };
 const char *gene_review(int edition);
@@ -151,6 +152,7 @@ typedef struct {
     CounterReview counter;
     bool branch_preview;
     Station branch_station;
+    int branch_number; // Address quoted in the preview, including for a new site.
     CityId house_moving, house_hover, house_selected, house_follow, house_press;
     bool fish_hover, rent_press;
     float house_highlight;
@@ -166,16 +168,17 @@ typedef struct {
     Station station;
     int slot, production_index, construction_lot;
     struct {
-        int serial, food, slot, count, maximum, balance;
-        uint32_t empty; // Bit per garden ordinal, independent of the job slot IDs.
+        int serial, food, index, slot, count, maximum, balance;
+        uint32_t empty; // Bit per plot or pot ordinal, independent of the job slot IDs.
     } planting;
     int plot_number, plot_cost; // Build quote for a new plot; moves are free.
+    int pot_offer; // Exact lot quoted before placement, including the free pots.
     int full_slot, full_food;
     Panel full_return;
     bool fast, leave, launch, new_game, erase_save;
     unsigned arrivals; // bit per resident awaiting a saved move-in cinematic
     unsigned pending_finds; // Announce new arrivals once the map is visible.
-    bool pending_shake_open; // Show once, after any higher-priority Story message.
+    uint32_t pending_branch_open; // One notice per address, after higher-priority Story messages.
     int counter_meals;
     Payout counter_rewards; // Combine live pickups until the HUD can show them.
     Panel finds_return;
@@ -322,25 +325,43 @@ static inline bool cake_airborne(const Game *g)
     return g->cake.until > g->clock.ticks + (CAKE_BURST_TICKS - CAKE_TOSS_TICKS);
 }
 
-static inline bool expanded_garden(const FirstDay *day)
+static inline bool review_planting(const Game *g)
 {
-    return day->city_plots > 0 || day_slots(day,FARM) > PLOT_COUNT;
+    if (g->station == POTS) return day_slots(&g->day,POTS) > POT_COUNT;
+    return g->station == FARM && (g->day.city_plots > 0 || day_slots(&g->day,FARM) > PLOT_COUNT);
 }
 
-static inline uint32_t empty_plots(const FirstDay *day)
+// Garden numbers follow purchase order across moves, unlike the job slot IDs.
+static inline int garden_number(const Game *g, int index)
 {
-    _Static_assert(PLOT_COUNT+CITY_PLOTS <= 32, "Extend planting mask");
+    int number = 1;
+    for (int i = 0; i < index; ++i) number += g->town.objects[i].kind == GARDEN;
+    return number;
+}
+
+static inline int pot_number(const Game *g, int index)
+{
+    if (index < 0 || index >= g->town.count) return 0;
+    Object o = g->town.objects[index];
+    return o.kind == FLOWER_POT ? day_pot_at(&g->day,(Cell){o.x,o.y})+1 : 0;
+}
+
+static inline uint32_t empty_planting_slots(const FirstDay *day, Station station)
+{
+    _Static_assert(PLOT_COUNT+CITY_PLOTS <= 32 && POT_LIMIT <= 32, "Extend planting mask");
     uint32_t empty = 0;
-    int plots = day_slots(day,FARM);
-    for (int i = 0; i < plots; ++i)
-        if (day->kitchen.jobs[job_slot(FARM,i)].food < 0) empty |= UINT32_C(1)<<i;
+    int count = day_slots(day,station);
+    for (int i = 0; i < count; ++i)
+        if (day->kitchen.jobs[job_slot(station,i)].food < 0) empty |= UINT32_C(1)<<i;
     return empty;
 }
 
-static inline bool planting_current(const Game *g)
+bool planting_current(const Game *g);
+
+static inline bool pot_offer_current(const Game *g)
 {
-    return g->station == FARM && !g->branch_selected && g->slot == g->planting.slot &&
-           g->day.kitchen.coins == g->planting.balance && g->planting.empty == empty_plots(&g->day);
+    return city_pot_available(g->city,&g->day,g->pot_offer) &&
+           g->day.kitchen.coins >= lot_prices[g->pot_offer];
 }
 
 static inline bool plot_offer_current(const Game *g)
@@ -349,6 +370,26 @@ static inline bool plot_offer_current(const Game *g)
            g->plot_number <= city_plot_limit(g->city,&g->day) &&
            g->plot_cost > 0 && g->plot_cost == city_plot_price(g->city,&g->day) &&
            g->plot_cost <= g->day.kitchen.coins;
+}
+
+static inline bool branch_preview_current(const Game *g)
+{
+    Station s = g->branch_station;
+    int number = g->branch_number;
+    if (!g->branch_preview || city_story(g->city) != &g->day || !branch_price(s) ||
+        g->preview.kind != chain_kind(s) || number < 2 || number > BRANCH_LIMIT) return false;
+    if (g->branch_moving) {
+        const CityBranch *b = city_numbered(g->city,s,number);
+        return b && b->id == g->branch_moving;
+    }
+    return number == city_locations(g->city,s,true)+1 && g->day.kitchen.coins >= branch_price(s);
+}
+
+// Enter sends zero and pot offers use positive values. Bind a checkmark
+// click to the shop number and distinguish a free move from a purchase.
+static inline int branch_confirm_value(const Game *g)
+{
+    return -2*branch_target(g->branch_station,g->branch_number)-(g->branch_moving != 0);
 }
 
 // The recording starts at the same cue on each entry. Production speed
@@ -396,6 +437,9 @@ static inline Cell parcel_origin(int id)
 
 // All screen positions below are in design units. Use the same layout for hits and drawing.
 Action menus(const Game *game, const Art *art, bool draw);
+uint32_t auto_open_sites(const FirstDay *day);
+const char *branch_capacity_label(Station station);
+const char *garden_goal(const Game *g);
 bool film_unlocked(const FirstDay *day, int movie);
 LevelProgress level_progress(const FirstDay *day);
 void level_feedback(Game *g, LevelProgress before);
@@ -404,6 +448,9 @@ void tray_reveal(Game *g, int food);
 void pin_activity_popup(Game *game);
 const char *meal_hint(int food);
 int available_slot(const Game *game);
+// Pantry and recipe book: a whole ripe harvest for lemons/limes, a station batch otherwise.
+bool story_product_fits(const Game *g, int food);
+int story_pot_target(const Game *g, int food); // Zero-based ordinal, -1 if no pot is placed.
 int selected_counter(const Game *game); // Counter ID, or zero outside an eligible kitchen.
 bool counter_over_limit(const Game *game, int food);
 bool counter_review_current(const Game *game);
@@ -601,9 +648,11 @@ static inline bool resident_foreground(const Game *g, int who)
 }
 static inline PlaceResult preview_result(const Game *g)
 {
-    if (g->mode == STORY && g->branch_preview)
+    if (g->mode == STORY && g->branch_preview) {
+        if (!branch_preview_current(g)) return PLACE_INVALID;
         return city_branch_check(g->city,&g->town,g->branch_station,(Cell){g->preview.x,g->preview.y},
                                  g->preview_flipped,g->branch_moving);
+    }
     if (g->mode == STORY && civilian_house_kind(g->preview.kind))
         return city_house_check(g->city,&g->town,(Cell){g->preview.x,g->preview.y},
                                 g->preview_flipped,g->house_moving);

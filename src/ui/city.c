@@ -31,10 +31,30 @@ static void meter(const Ui *ui, float x, uint64_t have, uint64_t want, const cha
     if (bar.width > 0) DrawRectangleRounded(bar,1,12,ink);
 }
 
-static const char *goal_name(CityMilestone m)
+// The next purchase can still be a Story plot even after the last City goal.
+// The tracker and Town progress use the same price and remaining goals.
+const char *garden_goal(const Game *g)
 {
-    if (m.station == STATION_COUNT) return TextFormat("%" PRIu64 " of each shop (preview)",m.locations);
-    return TextFormat("%s %" PRIu64,chain_name(m.station),m.locations);
+    const FirstDay *d = &g->day;
+    int plots = day_slots(d,FARM), price = city_plot_price(g->city,d);
+    if (price) return TextFormat("Plot %d: %d coins",plots+1,price);
+    if (plots == PLOT_COUNT+CITY_PLOTS) return TextFormat("All %d plots placed!",plots);
+    int next = day_next_plot_wishes(d);
+    if (next) return TextFormat("Plot %d: %d/%d wishes",plots+1,d->growth_orders,next);
+    if (city_story(g->city) != d || day_housing_status(d) != HOUSING_READY) return NULL;
+    CityProgress p = city_progress(g->city), goal = city_milestone(p,0).goal;
+    int gain = city_plot_allowance(goal)-city_plot_allowance(p);
+    return gain ? TextFormat("+%d plots: %d homes, %d meals",gain,(int)goal.homes,(int)goal.meals) : NULL;
+}
+
+static const char *goal_name(CityMilestone m, CityProgress from)
+{
+    int gain = city_plot_allowance(m.goal)-city_plot_allowance(from);
+    if (m.locations > BRANCH_LIMIT) return TextFormat("%" PRIu64 " of each shop (preview)",m.locations);
+    if (m.locations > 2) return TextFormat("%" PRIu64 " of each shop",m.locations);
+    if (m.station == STATION_COUNT)
+        return TextFormat("2 per shop, +%d plots, +%d trees, +%d pots",gain,TREE_LIMIT-STORY_TREES,CITY_POTS);
+    return TextFormat("%s 2 + %d plots",chain_name(m.station),gain);
 }
 
 static void milestones(const Ui *ui, CityProgress p)
@@ -42,12 +62,27 @@ static void milestones(const Ui *ui, CityProgress p)
     if (!ui->draw) return;
     CityMilestone next = city_milestone(p,0), later = city_milestone(p,1);
     strip(ui,166,96,false);
-    label(ui,branch_price(next.station) ? "Next expansion" : "Future expansion",311,192,336,23,UI_AQUA);
-    label(ui,goal_name(next),311,229,345,33,UI_CREAM);
-    meter(ui,661,p.homes,next.goal.homes,"Homes");
-    meter(ui,990,p.meals,next.goal.meals,"Meals");
-    label(ui,TextFormat("Then: %s   /   %" PRIu64 " occupied homes and %" PRIu64 " civilian meals",
-          goal_name(later),later.goal.homes,later.goal.meals),640,284,1010,25,UI_CREAM);
+    if (next.station == STATION_COUNT && next.locations == 2) {
+        label(ui,"Next: 2 of each shop",311,192,336,23,UI_AQUA);
+        int plots = city_plot_allowance(next.goal)-city_plot_allowance(p);
+        label(ui,TextFormat("+%d plots, +%d trees, +%d pots",plots,TREE_LIMIT-STORY_TREES,CITY_POTS),
+              311,229,345,30,UI_CREAM);
+    } else {
+        label(ui,next.locations <= BRANCH_LIMIT ? "Next expansion" : "Future expansion",311,192,336,23,UI_AQUA);
+        label(ui,goal_name(next,p),311,229,345,33,UI_CREAM);
+    }
+    meter(ui,661,p.homes,next.goal.homes,"Occupied homes");
+    meter(ui,990,p.meals,next.goal.meals,"Civilian meals");
+    label(ui,TextFormat("Then: %s  /  %" PRIu64 " homes, %" PRIu64 " meals",
+          goal_name(later,next.goal),later.goal.homes,later.goal.meals),414,284,564,23,UI_CREAM);
+    const Game *g = ui->game;
+    int story = day_plot_limit(&g->day), extra = city_plot_allowance(p);
+    int price = city_plot_price(g->city,&g->day), wishes = day_next_plot_wishes(&g->day);
+    const char *hint = price ? TextFormat("Plot %d: %d coins",day_slots(&g->day,FARM)+1,price) :
+                       wishes ? TextFormat("+1 at %d Story wishes",wishes) :
+                       extra == CITY_PLOTS ? "All plots placed!" :
+                       TextFormat("%d coins per City plot",CITY_PLOT_PRICE);
+    label(ui,TextFormat("%d Story + %d City  /  %s",story,extra,hint),935,284,432,23,UI_HONEY);
 }
 
 static int shop_index(const Game *g, int kind)
@@ -55,6 +90,16 @@ static int shop_index(const Game *g, int kind)
     for (int i = 0; i < g->town.count; ++i)
         if (g->town.objects[i].kind == kind) return i;
     return -1;
+}
+
+static const char *build_tab(Station s)
+{
+    switch (s) {
+    case JUICER: case FREEZER: case FRUIT: return "Places";
+    case SHAKE_BAR: return "Services";
+    case FLORIST: case PERFUMERY: return "Gifts";
+    default: return "Build";
+    }
 }
 
 static void growth_row(Ui *ui, Station s, CityProgress p, float y)
@@ -65,46 +110,52 @@ static void growth_row(Ui *ui, Station s, CityProgress p, float y)
     uint64_t allowed = city_allowance(p,s);
     CityProgress target = chain_goal(s,allowed+1);
     int price = branch_price(s);
-    bool offer = price && open == 1 && built == 1 && allowed >= 2;
+    int offer = city_menu_offer(g,s,p);
     bool busy = offer && !city_work_slots(g->city,&g->day);
     bool afford = g->day.kitchen.coins >= price;
     strip(ui,y-32,64,false);
     if (ui->draw) {
-        if (offer && s == GRILL) ui_second_grill(ui,0,false,(Rectangle){134,y-27,69,54});
+        if (offer && s == GRILL) ui_grill_image(ui,offer,0,false,(Rectangle){134,y-27,69,54});
         else ui_image(ui,ui->art->objects[kind],(Rectangle){134,y-27,69,54},WHITE,true);
-        label(ui,offer ? TextFormat("%s 2",chain_name(s)) : chain_name(s),314,y,211,27,UI_CREAM);
+        label(ui,offer ? TextFormat("%s %d",chain_name(s),offer) : chain_name(s),314,y,211,27,UI_CREAM);
         if (built > open) {
             label(ui,TextFormat("%d open",open),505,y-12,158,22,UI_KELP);
             label(ui,TextFormat("%d building",built-open),505,y+12,158,21,UI_HONEY);
         } else label(ui,open ? TextFormat("%d open",open) : "Original needed",505,y,158,23,
                      open ? UI_KELP : UI_HONEY);
-        bool future = !price || allowed > 2;
-        label(ui,TextFormat("%" PRIu64 " allowed",allowed),662,y-(future ? 12 : 0),142,24,
-              allowed > 1 && !future ? UI_HONEY : UI_CREAM);
-        if (future) label(ui,price ? "3+ preview" : "Preview",662,y+13,142,20,UI_AQUA);
+        bool future = allowed > BRANCH_LIMIT;
+        label(ui,TextFormat("%d allowed",future ? BRANCH_LIMIT : (int)allowed),
+              662,y-(future ? 12 : 0),142,24,allowed > 1 ? UI_HONEY : UI_CREAM);
+        if (future) label(ui,TextFormat("%d+ preview",BRANCH_LIMIT+1),662,y+13,142,20,UI_AQUA);
         if (offer) {
             Footprint f = footprints[kind];
-            label(ui,TextFormat("%d coins  /  2 %s",price,s == SHAKE_BAR ? "blenders" : "slots"),
+            label(ui,TextFormat("%d coins / %s",price,branch_capacity_label(s)),
                   858,y-13,222,22,UI_HONEY);
             label(ui,TextFormat("%dx%d   /   %s",f.w,f.h,ui_countdown(ui_job_eta(g,branch_duration(s)))),
                   858,y+12,222,21,UI_CREAM);
-        } else if (s == SHAKE_BAR && !open && allowed >= 2) {
-            label(ui,"Open KelpShake 1 first",858,y-13,222,21,UI_HONEY);
-            label(ui,built ? "Finish construction" : "Build > Services",858,y+12,222,21,UI_CREAM);
+        } else if (!open && allowed >= 2) {
+            const char *step = s == PERFUMERY && !day_built(&g->day,FIRST_POT) ?
+                               "Place a free pot first" : "Open the original first";
+            label(ui,step,858,y-13,222,21,UI_HONEY);
+            label(ui,built ? "Finish construction" : TextFormat("Use the %s tab",build_tab(s)),
+                  858,y+12,222,21,UI_CREAM);
+        } else if (allowed == 2) {
+            label(ui,TextFormat("3rd: %" PRIu64 "/%" PRIu64 " homes",p.homes,target.homes),858,y-13,222,21,UI_AQUA);
+            label(ui,TextFormat("%" PRIu64 "/%" PRIu64 " meals",p.meals,target.meals),858,y+12,222,21,UI_CREAM);
         } else {
-            label(ui,TextFormat("%s: %" PRIu64 " homes",price && allowed == 2 ? "Preview" : "Next",target.homes),
+            label(ui,TextFormat("%s: %" PRIu64 " homes",allowed < BRANCH_LIMIT ? "Next" : "Preview",target.homes),
                   858,y-13,222,21,UI_AQUA);
             label(ui,TextFormat("%" PRIu64 " meals",target.meals),858,y+12,222,21,UI_CREAM);
         }
     }
     if (offer)
         ui_bar_button(ui,UI_GREEN,(Rectangle){981,y-27,165,54},
-                      busy ? "2 jobs busy" : afford ? "Build 2nd" : "Need coins",
-                      (Action){ACT_BRANCH_BUILD,s},afford && !busy);
+                      busy ? "2 jobs busy" : !afford ? "Need coins" : offer == 2 ? "Build 2nd" : "Build 3rd",
+                      (Action){ACT_BRANCH_BUILD,branch_offer_key(s,offer)},afford && !busy);
     else ui_bar_button(ui,UI_BLUE,(Rectangle){981,y-27,165,54},
                        built > 1 ? "Locations" : built ? (open ? "Locate" : "Find site") :
-                       s == SHAKE_BAR ? "Services" : "See Build",
-                       built > 1 ? (Action){ACT_CITY_TAB,CITY_SHOPS} : (Action){ACT_CITY_SHOP,s},true);
+                       build_tab(s),
+                       (Action){built > 1 ? ACT_CITY_LOCATIONS : ACT_CITY_SHOP,s},true);
 }
 
 static void shop_row(Ui *ui, int item, float y)
@@ -120,31 +171,34 @@ static void shop_row(Ui *ui, int item, float y)
         int number = b ? b->number : 1;
         int counter = counter_index(s,number);
         Rectangle image = {132,y-36,92,72};
-        if (b && s == GRILL) ui_second_grill(ui,b->facing,b->opening,image);
+        if (b && s == GRILL) ui_grill_image(ui,number,b->facing,b->opening,image);
         else ui_facing_image(ui,kind,b ? b->facing : 0,image,WHITE);
-        label(ui,counter ? counter_name(counter) : TextFormat("%s %d",chain_name(s),number),
-              351,y-15,243,27,UI_HONEY);
+        label(ui,counter ? counter_title(g->city,counter) :
+              city_second(g->city,s) ? TextFormat("%s %d",chain_name(s),number) : chain_name(s),
+              344,y-15,230,27,UI_HONEY);
         if (b || index >= 0) {
             Object o = b ? (Object){kind,b->at.x,b->at.y} : g->town.objects[index];
-            label(ui,TextFormat("Tile %d, %d",o.x+1,o.y+1),351,y+16,237,22,UI_AQUA);
-        } else label(ui,"Original needed",351,y+16,220,23,UI_AQUA);
+            label(ui,TextFormat("Tile %d, %d",o.x+1,o.y+1),344,y+16,230,22,UI_AQUA);
+        } else label(ui,"Original needed",344,y+16,220,23,UI_AQUA);
         if (open) {
             int slots = b ? b->slots : day_slots(d,s);
             int boost = b ? b->boost : d->boost[s];
             for (int i = 0; i < slots; ++i) {
                 Job j = b ? b->jobs[i] : d->kitchen.jobs[job_slot(s,i)];
-                float x = 660+(i-(slots-1)*.5f)*51;
+                float x = 651+(i-(slots-1)*.5f)*51;
                 DrawCircleV((Vector2){x,y-9},21,ColorAlpha(WHITE,.17f));
                 if (j.food < 0) continue;
                 ui_image(ui,ui->art->food[j.food],(Rectangle){x-19,y-28,38,38},WHITE,false);
                 bool full = !j.ticks && !city_batch_fits(g->city,d,j.food);
                 int eta = production_eta(boost,j.ticks,g->fast);
                 label(ui,j.ticks ? ui_countdown(ui_job_eta(g,eta)) : full ? "Full" : "Ready",
-                      x,y+24,50,19,j.ticks ? UI_CREAM : full ? UI_CORAL : UI_KELP);
+                      x,y+24,46,19,j.ticks ? UI_CREAM : full ? UI_CORAL : UI_KELP);
             }
             bool serving = counter && counter_location(g->city,counter);
-            label(ui,TextFormat("%d %s",slots,s == SHAKE_BAR ? "blenders" : slots == 1 ? "slot" : "slots"),
-                  906,y-(serving ? 25 : 15),128,24,UI_CREAM);
+            const char *unit = s == FREEZER ? (slots == 1 ? "freezer" : "freezers") :
+                               s == JUICER ? "presses" : s == OVEN ? "ovens" :
+                               s == SHAKE_BAR ? "blenders" : slots == 1 ? "slot" : "slots";
+            label(ui,TextFormat("%d %s",slots,unit),906,y-(serving ? 25 : 15),128,24,UI_CREAM);
             label(ui,boost ? TextFormat("2x  %s",ui_countdown(boost)) : "No boost",
                   906,y+(serving ? 0 : 15),133,22,boost ? UI_KELP : UI_AQUA);
             if (serving) {
@@ -153,15 +207,16 @@ static void shop_row(Ui *ui, int item, float y)
             }
         } else {
             int left = b ? b->construction : 0;
-            if (b && d->builder == branch_builder(s)) left = (left+1)/2;
+            if (b && d->builder == branch_target(s,number)) left = (left+1)/2;
             label(ui,b && b->opening ? "Grand Opening! Click the restaurant to start." :
+                  b && city_work_queued(g->city,d,&b->construction) ? "Waiting for a worker" :
                   b ? TextFormat("Building   /   %s left",ui_countdown(ui_job_eta(g,left))) :
-                  index >= 0 ? "Under construction" : s == SHAKE_BAR ? "Open KelpShake 1 in Build > Services." :
-                  "Open the first shop to use this allowance.",721,y,461,24,UI_CREAM);
+                  index >= 0 ? "Under construction" : TextFormat("Open the original in %s.",build_tab(s)),
+                  721,y,461,24,UI_CREAM);
         }
     }
     ui_bar_button(ui,UI_BLUE,(Rectangle){981,y-28,165,56},
-                  b || index >= 0 ? "Locate" : s == SHAKE_BAR ? "Services" : "See Build",
+                  b || index >= 0 ? "Locate" : build_tab(s),
                   b ? (Action){ACT_BRANCH_FIND,item-STATION_COUNT} : (Action){ACT_CITY_SHOP,s},true);
 }
 
@@ -212,7 +267,7 @@ static void diner_row(Ui *ui, const Diner *d, float y)
         else ui_image(ui,ui->art->people[d->resident],(Rectangle){145,y-25,52,50},WHITE,true);
         label(ui,h ? city_first_name(h->name) : resident_names[d->resident],326,y,239,28,UI_CREAM);
         label(ui,h ? TextFormat("House %zu",d->address) : "Story",535,y-(d->counter ? 12 : 0),159,24,UI_AQUA);
-        if (d->counter) label(ui,counter_name(d->counter),535,y+12,167,21,UI_KELP);
+        if (d->counter) label(ui,counter_title(g->city,d->counter),535,y+12,167,21,UI_KELP);
         label(ui,d->ticks < 0 ? "No timer" : ui_countdown(d->ticks),702,y,141,25,
               d->ticks >= 0 && d->ticks <= 30*SIM_HZ ? UI_CORAL : UI_HONEY);
     }
@@ -223,13 +278,12 @@ static void diner_row(Ui *ui, const Diner *d, float y)
 static void supplier_button(Ui *ui, int food, Rectangle box)
 {
     const City *city = ui->game->city;
-    int kind = recipe_source(food);
-    const CityBranch *b = city_suggest_branch(city,food);
-    if (b)
-        ui_bar_button(ui,UI_BLUE,box,TextFormat("Find %s %d",catalog[kind].name,b->number),
-                      (Action){ACT_BRANCH_FIND,(int)(b-city_branch(city,0))},true);
-    else ui_bar_button(ui,UI_BLUE,box,TextFormat("Find %s%s",catalog[kind].name,
-                       city_second(city,recipes[food].station) ? " 1" : ""),(Action){ACT_FIND,kind},true);
+    Action target = ui_producer_target(ui->game,food,NULL);
+    const CityBranch *b = target.type == ACT_BRANCH_FIND ? city_branch(city,target.value) : NULL;
+    const char *name = catalog[recipe_source(food)].name;
+    bool numbered = !orchard_only(food) && city_second(city,recipes[food].station);
+    ui_bar_button(ui,UI_BLUE,box,numbered ? TextFormat("Find %s %d",name,b ? b->number : 1) :
+                  TextFormat("Find %s",name),target,true);
 }
 
 static void dish_header(Ui *ui, int food, const DishDemand *d)
@@ -254,22 +308,27 @@ static void dish_header(Ui *ui, int food, const DishDemand *d)
         label(ui,hint,697,286,404,23,d->shortage ? UI_CORAL : UI_KELP);
     }
     int source = recipe_source(food);
-    // A dish can have pickups at both locations, even across diner pages.
+    // Include pickups across all diner pages, even when the original has none.
     if (d->assigned && !d->wanted) {
         const City *city = ui->game->city;
         Station station = recipes[food].station;
-        int first = counter_index(station,1), second = counter_index(station,2);
-        bool original = counter_claimed(city,first,food) && counter_location(city,first);
-        const CityBranch *branch = second && counter_claimed(city,second,food) ?
-                                   city_location(city,counter_location(city,second)) : NULL;
         Rectangle box = {923,242,224,56};
-        if (original && branch)
-            ui_bar_button(ui,UI_BLUE,box,"Both locations",(Action){ACT_CITY_TAB,CITY_SHOPS},true);
-        else if (branch)
-            ui_bar_button(ui,UI_BLUE,box,TextFormat("Find %s",counter_name(second)),
-                          (Action){ACT_BRANCH_FIND,(int)(branch-city_branch(city,0))},true);
-        else if (original)
-            ui_bar_button(ui,UI_BLUE,box,TextFormat("Find %s",counter_name(first)),(Action){ACT_FIND,source},true);
+        int pickup = 0;
+        for (int n = 1; n <= BRANCH_LIMIT; ++n) {
+            int index = counter_index(station,n);
+            if (!counter_claimed(city,index,food) || !counter_location(city,index)) continue;
+            if (pickup) {
+                ui_bar_button(ui,UI_BLUE,box,city_numbered(city,station,3) ? "Locations" : "Both locations",
+                              (Action){ACT_CITY_LOCATIONS,station},true);
+                return;
+            }
+            pickup = index;
+        }
+        if (!pickup) return;
+        const CityBranch *branch = city_location(city,counter_location(city,pickup));
+        ui_bar_button(ui,UI_BLUE,box,TextFormat("Find %s",counter_title(city,pickup)),
+                      branch ? (Action){ACT_BRANCH_FIND,(int)(branch-city_branch(city,0))} :
+                               (Action){ACT_FIND,source},true);
         return;
     }
     int supplier = d->shortage && (unsigned)d->ingredient < FOOD_COUNT ? (int)recipe_source(d->ingredient) : source;
@@ -315,15 +374,24 @@ void city_panel(Ui *ui)
     ui_panel(ui,(Rectangle){77,51,1126,630});
     ui_plank(ui,(Rectangle){438,17,404,82});
     label(ui,"City",640,56,340,46,UI_CREAM);
-    int capacity = city_plot_limit(g->city,&g->day);
-    if (tab == CITY_GROWTH && capacity > day_plot_limit(&g->day)) {
-        int plots = day_slots(&g->day,FARM);
-        if (plots < capacity)
-            ui_bar_button(ui,UI_GREEN,(Rectangle){128,61,282,41},
-                          TextFormat("Build plots   %d / %d",plots,capacity),(Action){ACT_BUILD,0},true);
-        else label(ui,TextFormat("Garden plots   %d / %d",plots,capacity),261,83,292,26,UI_CREAM);
+    if (tab == CITY_GROWTH) {
+        int plots = day_slots(&g->day,FARM), capacity = city_plot_limit(g->city,&g->day);
+        int limit = city_pot_limit(g->city,&g->day);
+        bool pots = limit > POT_COUNT;
+        if (pots)
+            ui_bar_button(ui,UI_GREEN,(Rectangle){305,61,125,41},
+                          TextFormat("Pots  %d/%d",day_slots(&g->day,POTS),limit),(Action){ACT_BUILD,GIFT_PAGE},true);
+        if (plots < capacity && city_plot_price(g->city,&g->day))
+            ui_bar_button(ui,UI_GREEN,(Rectangle){128,61,pots ? 176 : 282,41},
+                          TextFormat(pots ? "Plots   %d / %d" : "Build plots   %d / %d",plots,capacity),
+                          (Action){ACT_BUILD,0},true);
+        else label(ui,TextFormat(pots ? "Plots   %d / %d" : "Garden plots   %d / %d",plots,capacity),
+                   pots ? 216 : 261,83,pots ? 174 : 292,26,UI_CREAM);
     } else label(ui,TextFormat("%d Story residents",day_population(&g->day)),261,83,292,26,UI_CREAM);
-    label(ui,TextFormat("%d coins",g->day.kitchen.coins),995,83,261,27,UI_HONEY);
+    bool orchard = tab == CITY_GROWTH && city_tree_limit(g->city,&g->day,APPLE_TREE) > STORY_TREES_PER_KIND;
+    if (orchard)
+        ui_bar_button(ui,UI_GREEN,(Rectangle){848,61,132,41},"Orchard",(Action){ACT_BUILD,7},true);
+    label(ui,TextFormat("%d coins",g->day.kitchen.coins),orchard ? 1060 : 995,83,orchard ? 148 : 261,27,UI_HONEY);
     ui_icon_button(ui,UI_CANCEL,GLYPH_NONE,(Vector2){1182,67},82,NULL,(Action){ACT_CLOSE,0},true);
     static const char *const tabs[] = {"Expansion","Live wishes","Locations"};
     for (int i = 0; i < CITY_TABS; ++i)

@@ -305,6 +305,7 @@ static void back(Game *game)
             CityId moving = game->branch_moving;
             game->branch_preview = false;
             game->branch_moving = 0;
+            game->branch_number = 0;
             if (moving) restaurant_select(game,moving);
             else game->panel = CITY_PANEL;
         }

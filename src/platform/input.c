@@ -231,6 +231,9 @@ static bool capture_ui(Game *game, const Art *art, int button, Action hit)
             fabsf(game->pointer.y-game->press_at.y) < 6) {
             story_deselect(game);
             editor_action(game,start);
+        } else if (start.type == ACT_BRANCH_FINISH && hit.type == ACT_BRANCH_FINISH &&
+                   start.value != hit.value) {
+            editor_message(game,"The site or price changed. Check the jelly cost and try again.");
         } else if (start.type == hit.type && start.value == hit.value) {
             if (game->mode == STORY && hit.type != ACT_RESIDENT && hit.type != ACT_POPUP &&
                 hit.type != ACT_TRAY_SCROLL)

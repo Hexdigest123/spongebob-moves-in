@@ -1,7 +1,9 @@
 /* HEX-589: a counter owns each portion from stocking through the last hop. */
 #include "core/city_internal.h"
 #include "core/day_codec.h"
+#include "core/elapsed.h"
 #include "core/level.h"
+#include "core/selling.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -18,7 +20,7 @@
 
 enum {
     HEADER = 44, PORTION = 20, GRILLS = 8*PORTION, ALL_COUNTERS = 28*PORTION,
-    LIMIT = DAY_SAVE_BYTES+3072
+    ADDRESS = 8+COUNTER_SIZE*PORTION, LIMIT = DAY_SAVE_BYTES+12288
 };
 static const char path[] = "counter-save-test.town1";
 static FirstDay day;
@@ -37,9 +39,8 @@ static void resume(void)
     else CHECK(!city_second(city,GRILL));
 }
 
-static void setup(Station first)
+static void neighborhood(bool shake_first)
 {
-    bool shake_first = first == SHAKE_BAR;
     day_init(&day);
     day.sectors = 0xffff;
     day.kitchen.xp = passport_xp(PASSPORT_LAST);
@@ -92,6 +93,12 @@ static void setup(Station first)
     CHECK(city_served(city) == (uint64_t)meals);
     // Cover both direct Story migration and upgrading an existing City slot.
     if (shake_first) CHECK(city_slot_save(city,path) && city->has_slot_hash);
+}
+
+static void setup(Station first)
+{
+    bool shake_first = first == SHAKE_BAR;
+    neighborhood(shake_first);
     CityId branch = city_branch_buy(city,&town,first,2,(Cell){9,28},1);
     CHECK(branch && !counter_open(city) && city_branches_step(city,branch_duration(first),false));
     second = shake_first ? 0 : branch;
@@ -610,6 +617,724 @@ static void mixed_stock(void)
     roundtrip("BBCA");
 }
 
+static void shop_roundtrip(int stocked)
+{
+    uint8_t image[DAY_SAVE_BYTES];
+    FirstDay before = day;
+    size_t bytes = day_encode(&day,image);
+    CHECK(bytes && city_slot_save(city,path));
+    size = read_file(saved);
+    size_t count = HEADER+bytes+16+16+100+4+city_home_count(city)*(84+44+1+12)+city_branch_count(city)*100;
+    const char *magic = city_second(city,FLORIST) || city_second(city,PERFUMERY) ? "BBCF" :
+                        city_second(city,JUICER) || city_second(city,FREEZER) ? "BBCE" : "BBCD";
+    CHECK(size == count+4+stocked*ADDRESS+4 && !memcmp(saved,magic,4));
+    CHECK(saved[count] == stocked);
+    size_t pos = count+4;
+    for (int i = 1; i <= COUNTER_SHOPS; ++i) {
+        if (!counter_count(city,i,-1)) continue;
+        CHECK(get64(saved+pos) == counter_location(city,i));
+        pos += ADDRESS;
+    }
+    CHECK(pos == size-4);
+    FirstDay summary;
+    CHECK(city_slot_summary(&summary,path) && summary.builder == before.builder);
+    CHECK(city_slot_load(&city,path,0) && city_attach(city,&day) && day_town(&day,&town));
+    CHECK(day.builder == before.builder && day.kitchen.coins == before.kitchen.coins);
+    CHECK(!memcmp(&day.market,&before.market,sizeof day.market));
+    CHECK(!memcmp(day.gifts,before.gifts,sizeof day.gifts));
+    CHECK(!memcmp(day.kitchen.stock,before.kitchen.stock,sizeof day.kitchen.stock));
+    CHECK(city_slot_save(city,path));
+    unchanged(saved,size);
+}
+
+static void grow_street(void)
+{
+    for (int y = 28; y >= 0 && city_home_count(city) < 15; --y)
+        for (int x = 33; x >= 23 && city_home_count(city) < 15; --x) {
+            if (!city_house_buy(city,&town,(Cell){x,y},0)) continue;
+            city_houses_away(city,HOUSE_BUILD,false);
+        }
+    city_street_step(city,HOUSE_DOOR,false);
+    CHECK(city_occupied_homes(city) == 15);
+    CivilianWish *wish = &city->homes[0].wish;
+    CHECK(city_served(city) < 100);
+    int extra = 100-(int)city_served(city);
+    wish->served += extra;
+    wish->offer += extra;
+    CHECK(city_served(city) == 100);
+}
+
+static void orchard_capacity(void)
+{
+    neighborhood(true);
+    grow_street();
+    // Plant different numbers of each kind with just the original market.
+    const int foods[] = {APPLE,FOOD_ORANGE,LEMON,FOOD_LIME};
+    for (int i = 0; i < TREE_TYPES; ++i) {
+        int planted = 0;
+        for (int y = 0; y < 28 && planted < 12-i; ++y)
+            for (int x = 0; x < TOWN_SIZE && planted < 12-i; ++x) {
+                Object tree = {APPLE_TREE+i,x,y};
+                if (city_check_story(city,&town,tree,-1,0) != PLACE_OK) continue;
+                CHECK(city_begin_build(city,&day,&town,tree,0) && city_sync_story(city,&town));
+                ++planted;
+                int limit = planted <= 8 ? 50 : 6*planted;
+                CHECK(day_stock_limit(&day,foods[i]) == limit && city_stock_limit(city,&day,foods[i]) == limit);
+            }
+        CHECK(planted == 12-i);
+    }
+    CHECK(city_slots(city,&day,FRUIT) == 3 && city_stock_limit(city,&day,BANANA) == 50);
+    for (int i = 0; i < 12; ++i) {
+        day.trees[i].ticks = 0;
+        day.trees[i].yield = 6;
+        CHECK(city_harvest_tree(city,&day,i));
+    }
+    CHECK(day.kitchen.stock[APPLE] == 72);
+    int slot = job_slot(FRUIT,0);
+    CHECK(day_sell(&day,APPLE,1));
+    CHECK(day_start(&day,slot,APPLE) && kitchen_step(&day.kitchen,10*SIM_HZ));
+    CHECK(!day_batch_fits(&day,APPLE) && !day_collect(&day,slot));
+    CHECK(day_sell(&day,APPLE,1));
+    CHECK(day_batch_fits(&day,APPLE) && !day_discard(&day,slot,APPLE));
+    CHECK(day_collect(&day,slot) && day.kitchen.stock[APPLE] == 72);
+
+    CityId market = city_branch_buy(city,&town,FRUIT,2,(Cell){9,28},0);
+    CHECK(market && city_stock_limit(city,&day,FOOD_ORANGE) == 66);
+    CHECK(city_branches_step(city,SECOND_FRUIT_BUILD,false));
+    CHECK(city_slots(city,&day,FRUIT) == 5 && city_stock_limit(city,&day,BANANA) == 70);
+    for (int i = 0; i < TREE_TYPES; ++i)
+        CHECK(city_stock_limit(city,&day,foods[i]) == (i ? 70 : 72));
+
+    // A batch can use the last two spaces at either address. Recheck a stale discard.
+    CHECK(day_start(&day,slot,APPLE) && branch_start(city,market,0,APPLE) && branch_start(city,market,1,APPLE));
+    CHECK(kitchen_step(&day.kitchen,10*SIM_HZ) && city_branches_step(city,10*SIM_HZ,false));
+    CHECK(!city_original_collect(city,&day,slot) && !branch_collect(city,market,0));
+    CHECK(day_sell(&day,APPLE,2));
+    CHECK(!city_original_discard(city,&day,slot,APPLE) && !branch_discard(city,market,0,APPLE));
+    CHECK(city_original_collect(city,&day,slot) && day.kitchen.stock[APPLE] == 72);
+    CHECK(!branch_collect(city,market,0) && branch_discard(city,market,0,APPLE));
+    CHECK(day_sell(&day,APPLE,2) && branch_collect(city,market,1) && day.kitchen.stock[APPLE] == 72);
+    city_free(city);
+    city = NULL;
+    CHECK(!remove(path));
+}
+
+static void shop_sites(Station first)
+{
+    neighborhood(true);
+    grow_street();
+    const Station next = first == OVEN ? FRUIT : OVEN;
+    CityId a = city_branch_buy(city,&town,first,2,(Cell){9,28},0);
+    CHECK(a > UINT32_MAX && city_send_builder(city,a));
+    shop_roundtrip(0);
+    CHECK(day.builder == -branch_builder(first) && city_at(city,(Cell){9,28}) == a);
+    CityId b = city_branch_buy(city,&town,next,2,(Cell){18,28},0);
+    CHECK(b && !city_work_slots(city,&day) && !counter_open(city));
+    day.builder = branch_builder(first);
+    shop_roundtrip(0);
+    CHECK(city_location(city,a)->station == first && city_location(city,b)->station == next);
+    city_houses_away(city,branch_duration(first)/2,false);
+    CHECK(!day.builder && !city_location(city,a)->construction && !city_location(city,a)->opening);
+    shop_roundtrip(0);
+    city_houses_away(city,branch_duration(next),false);
+    CHECK(city_work_slots(city,&day) == 2 && !counter_open(city));
+    CityId oven = city_second(city,OVEN)->id, fruit = city_second(city,FRUIT)->id;
+    CHECK(branch_start(city,oven,2,SPONGE_CAKE) && branch_start(city,fruit,1,BANANA));
+    CHECK(branch_boost(city,fruit,5) && city_branch_move(city,&town,oven,(Cell){5,22},3));
+    day.market = (MarketStock){.round=4,.elapsed=MARKET_TICKS-1};
+    CHECK(city_market_buy(city,&day,2) && !city_market_buy(city,&day,2));
+    shop_roundtrip(0);
+    CHECK(!day_market_offer(&day,2).left && city_location(city,oven)->facing == 3);
+    CHECK(city_location(city,oven)->jobs[2].food == SPONGE_CAKE);
+    CHECK(city_location(city,fruit)->jobs[1].food == BANANA && city_location(city,fruit)->boost);
+    market_step(&day,1);
+    CHECK(day.market.round == 5 && day_market_offer(&day,2).left);
+
+    // The trees and both markets use exactly the same new stack limit.
+    CHECK(day_build(&day,&town,(Object){APPLE_TREE,9,0}) && city_sync_story(city,&town));
+    day.trees[0].ticks = 0;
+    int capacity = city_stock_limit(city,&day,APPLE);
+    CHECK(capacity == day_stock_limit(&day,APPLE)+20);
+    day.kitchen.stock[APPLE] = capacity-day.trees[0].yield+1;
+    CHECK(!city_harvest_tree(city,&day,0) && !day.trees[0].ticks);
+    --day.kitchen.stock[APPLE];
+    CHECK(!day_harvest_tree(&day,0) && city_harvest_tree(city,&day,0));
+    CHECK(day.kitchen.stock[APPLE] == capacity && day.trees[0].ticks > 0);
+    shop_roundtrip(0);
+    city_free(city);
+    city = NULL;
+    CHECK(!remove(path));
+}
+
+static void bakery_pickup(void)
+{
+    // Migrate a stocked Wave 38 town with both restaurants already open.
+    grow_street();
+    day.kitchen.stock[TOAST] = 18;
+    CHECK(counter_change(city,COUNTER_BAKERY,TOAST,1));
+    roundtrip("BBCC");
+    CityId bakery = city_branch_buy(city,&town,OVEN,2,(Cell){5,22},0);
+    CityId market = city_branch_buy(city,&town,FRUIT,2,(Cell){14,26},2);
+    CHECK(bakery && market && !counter_location(city,COUNTER_BAKERY_2));
+    shop_roundtrip(1);
+    city_houses_away(city,branch_duration(FRUIT),false);
+    CHECK(city_branch_count(city) == 4 && counter_location(city,COUNTER_BAKERY_2) == bakery);
+    CHECK(!counter_index(FRUIT,2) && !counter_change(city,COUNTER_BAKERY_2,BUN,1));
+    CHECK(counter_change(city,COUNTER_BAKERY_2,TOAST,2));
+    shop_roundtrip(2);
+    size_t first = size-4-2*ADDRESS, last = first+ADDRESS;
+    uint8_t bad[LIMIT];
+    memcpy(bad,saved,size);
+    put32(bad+first-4,UINT32_MAX);
+    reject(bad,size,true);
+    memcpy(bad,saved,size);
+    memcpy(bad+last,bad+first,8); // Same building twice.
+    reject(bad,size,true);
+    memcpy(bad,saved,size);
+    put32(bad+last,(uint32_t)market); // Existing address with no counter.
+    reject(bad,size,true);
+    memcpy(bad,saved,size);
+    memset(bad+last+8,0,ADDRESS-8); // Empty shelves are always omitted.
+    reject(bad,size,true);
+    memcpy(bad,saved,size);
+    put32(bad+last+8,SALAD);
+    reject(bad,size,true);
+    CHECK(counter_change(city,COUNTER_BAKERY,TOAST,-1));
+    CHECK(counter_change(city,COUNTER_BAKERY_2,TOAST,-1));
+    for (size_t i = 0; i < city_home_count(city); ++i) {
+        CityHome *h = city->homes+i;
+        h->wish.food = h->wish.excluded == TOAST ? h->favorite : TOAST;
+    }
+    city_street_step(city,2,false);
+    CityId fish = city->counters[COUNTER_BAKERY_2-1][0].fish;
+    CHECK(fish && counter_assigned(city,fish) == COUNTER_BAKERY_2);
+    shop_roundtrip(1);
+    CHECK(counter_assigned(city,fish) == COUNTER_BAKERY_2);
+    city_houses_away(city,60*SIM_HZ,true);
+    CHECK(counter_assigned(city,fish) == COUNTER_BAKERY_2 && counter_held(city,TOAST) == 1);
+    uint64_t served = city_served(city);
+    int coins = day.kitchen.coins;
+    city_street_step(city,120*SIM_HZ,false);
+    CHECK(!counter_held(city,TOAST) && city_served(city) == served+1);
+    CHECK(day.kitchen.coins == coins+meal_coins(TOAST) && day.kitchen.stock[TOAST] == 17);
+    shop_roundtrip(0);
+}
+
+static void cold_shops(void)
+{
+    // Keep a stocked Bakery 2 portion in the Wave 39 format while adding
+    // two more addresses. The shop IDs have nonzero upper words.
+    day.kitchen.stock[BANANA_BREAD] = day.kitchen.stock[SEA_SALT] = 8;
+    day.kitchen.stock[APPLE_JUICE] = 6;
+    CHECK(counter_change(city,COUNTER_BAKERY_2,BANANA_BREAD,1));
+    shop_roundtrip(1);
+    CHECK(day_add_freezer(&day));
+    CityId ice = city_branch_buy(city,&town,FREEZER,2,(Cell){6,27},0);
+    CHECK(ice > UINT32_MAX && city_send_builder(city,ice));
+    shop_roundtrip(1);
+    CHECK(day.builder == -branch_builder(FREEZER) && !counter_location(city,COUNTER_ICE_2));
+    uint8_t bad[LIMIT];
+    memcpy(bad,saved,size);
+    bad[3] = 'D';
+    reject(bad,size,true); // Same layout, but a Wave 39 reader cannot resume these jobs.
+    size_t site = size-4-ADDRESS-4-12*city_home_count(city)-100;
+    CHECK(get64(saved+site) == ice);
+    memcpy(bad,saved,size);
+    put32(bad+site+36,2);
+    reject(bad,size,true); // Additional freezers require an open shop.
+    CityId juice = city_branch_buy(city,&town,JUICER,2,(Cell){13,22},1);
+    CHECK(juice && !city_work_slots(city,&day));
+    day.builder = branch_builder(FREEZER);
+    shop_roundtrip(1);
+    city_houses_away(city,150*SIM_HZ,false);
+    CHECK(!day.builder && counter_location(city,COUNTER_ICE_2) == ice);
+    CHECK(!counter_location(city,COUNTER_JUICE_2));
+    CHECK(day_slots(&day,FREEZER) == 2 && city_slots(city,&day,FREEZER) == 3);
+    CHECK(!strcmp(counter_title(city,COUNTER_ICE),"Ice Cream Shop 1"));
+    CHECK(!strcmp(counter_title(city,COUNTER_JUICE_2),"Juice Bar 2"));
+    CHECK(branch_add_freezer(city,ice,1));
+    shop_roundtrip(1);
+    CHECK(!branch_add_freezer(city,ice,1) && city_location(city,ice)->slots == 2);
+    day.extra_freezers = 0;
+    CHECK(!city_slot_save(city,path) && city_slot_conflict(city));
+    day.extra_freezers = 1;
+    CityBranch *b = &city->branches[4];
+    CHECK(b->id == ice);
+    b->slots = 1;
+    CHECK(!city_slot_save(city,path) && city_slot_conflict(city));
+    b->slots = 2;
+    unchanged(saved,size);
+
+    day.jelly = 500;
+    for (int i = 2; i < FREEZER_COUNT; ++i) CHECK(branch_add_freezer(city,ice,i));
+    CHECK(!branch_add_freezer(city,ice,FREEZER_COUNT));
+    CHECK(day.jelly == 500-5*FREEZER_SLOT_PRICE && day_slots(&day,FREEZER) == 2);
+    CHECK(branch_start(city,ice,6,SEA_SALT) && branch_boost(city,ice,5));
+    CHECK(city_branch_move(city,&town,ice,(Cell){6,27},3));
+    shop_roundtrip(1);
+    CHECK(city_location(city,ice)->slots == 7 && city_location(city,ice)->jobs[6].food == SEA_SALT);
+    CHECK(get64(saved+site) == ice);
+    const int invalid[] = {0,6,8};
+    for (size_t i = 0; i < sizeof invalid/sizeof *invalid; ++i) {
+        memcpy(bad,saved,size);
+        put32(bad+site+36,invalid[i]);
+        reject(bad,size,true);
+    }
+    city_houses_away(city,150*SIM_HZ,false);
+    CHECK(city_location(city,ice)->boost == 150*SIM_HZ && branch_collect(city,ice,6));
+    CHECK(counter_location(city,COUNTER_JUICE_2) == juice && city_branch_count(city) == 6);
+    CHECK(!counter_change(city,COUNTER_JUICE_2,SEA_SALT,1));
+    CHECK(!counter_change(city,COUNTER_ICE_2,BANANA_ICE,1));
+    CHECK(counter_change(city,COUNTER_JUICE_2,APPLE_JUICE,1));
+    CHECK(counter_change(city,COUNTER_ICE_2,SEA_SALT,1));
+    CHECK(counter_change(city,COUNTER_BAKERY_2,BANANA_BREAD,-1));
+    CHECK(!counter_held(city,BANANA_BREAD));
+    for (size_t i = 0; i < city_home_count(city); ++i) {
+        CityHome *h = &city->homes[i];
+        h->wish.food = i == 0 ? APPLE_JUICE : i == 1 ? SEA_SALT : h->favorite;
+        h->wish.wait = h->wish.eating = 0;
+        if (i < 2) {
+            // Start away from either door so both claims can be saved mid-trip.
+            h->cell = h->next = (Cell){2+(int)i,32};
+            h->elapsed = h->rest = 0;
+        }
+    }
+    city_street_step(city,4,false);
+    CHECK(counter_claimed(city,COUNTER_JUICE_2,APPLE_JUICE) == 1);
+    CHECK(counter_claimed(city,COUNTER_ICE_2,SEA_SALT) == 1);
+    shop_roundtrip(2);
+    CHECK(counter_assigned(city,city_home(city,0)->fish) == COUNTER_JUICE_2);
+    CHECK(counter_assigned(city,city_home(city,1)->fish) == COUNTER_ICE_2);
+    uint64_t served = city_served(city);
+    int coins = day.kitchen.coins;
+    city_houses_away(city,600*SIM_HZ,true);
+    CHECK(counter_held(city,-1) == 2 && city_served(city) == served);
+    city_street_step(city,120*SIM_HZ,false);
+    CHECK(city_served(city) == served+2 && !counter_held(city,-1));
+    CHECK(day.kitchen.coins == coins+meal_coins(APPLE_JUICE)+meal_coins(SEA_SALT));
+    CHECK(day.kitchen.stock[SEA_SALT] == 8 && day.kitchen.stock[APPLE_JUICE] == 5);
+    shop_roundtrip(0);
+}
+
+static void place_gift_lot(int kind)
+{
+    for (int y = 0; y < TOWN_SIZE; ++y)
+        for (int x = 0; x < TOWN_SIZE; ++x) {
+            Object o = {kind,x,y};
+            if (city_check_story(city,&town,o,-1,0) != PLACE_OK) continue;
+            CHECK(day_build(&day,&town,o) && city_sync_story(city,&town));
+            city_houses_replan(city);
+            return;
+        }
+    CHECK(false);
+}
+
+static CityId buy_shop_number(Station s, int number)
+{
+    for (int y = 0; y < TOWN_SIZE; ++y)
+        for (int x = 0; x < TOWN_SIZE; ++x) {
+            Cell at = {x,y};
+            if (city_branch_check(city,&town,s,at,0,0) == PLACE_OK)
+                return city_branch_buy(city,&town,s,number,at,0);
+        }
+    return 0;
+}
+
+static CityId buy_gift_shop(Station s)
+{
+    return buy_shop_number(s,2);
+}
+
+// HEX-593: the six original pots precede Anchor House and Jail. The six
+// paid lots follow those buildings, and their jobs follow all garden jobs.
+static void pot_roundtrip(void)
+{
+    FirstDay before = day;
+    int n = day_slots(&day,POTS);
+    CHECK(n > POT_COUNT && n <= POT_LIMIT && city_slot_save(city,path));
+    size = read_file(saved);
+    CHECK(!memcmp(saved,"BBCI",4));
+    FirstDay summary;
+    CHECK(city_slot_summary(&summary,path) && day_slots(&summary,POTS) == n);
+    CHECK(city_slot_load(&city,path,0) && city_attach(city,&day) && day_town(&day,&town));
+    CHECK(!memcmp(before.lots,day.lots,sizeof day.lots) && before.seam_lots == day.seam_lots &&
+          before.lot_flips == day.lot_flips && before.builder == day.builder);
+    CHECK(!memcmp(before.gifts,day.gifts,sizeof day.gifts) && before.stamps == day.stamps);
+    CHECK(!memcmp(before.kitchen.jobs,day.kitchen.jobs,sizeof day.kitchen.jobs) &&
+          !memcmp(before.kitchen.stock,day.kitchen.stock,sizeof day.kitchen.stock));
+    CHECK(before.kitchen.coins == day.kitchen.coins && before.kitchen.xp == day.kitchen.xp);
+    for (int i = 0; i < n; ++i) {
+        int lot = pot_lot(i), slot = job_slot(POTS,i);
+        CityId id = 256+lot;
+        CHECK(day_pot_at(&day,day.lots[lot]) == i && city_at(city,day.lots[lot]) == id);
+        CityRecord record;
+        if (day.kitchen.jobs[slot].food != -1) {
+            CHECK(city_get(city,1280+slot,&record) && record.type == CITY_ORDER);
+            CHECK(record.order.kitchen == id && !record.order.slot);
+        }
+    }
+    CHECK(city_slot_save(city,path));
+    unchanged(saved,size);
+}
+
+static void add_pot(int ordinal)
+{
+    int coins = day.kitchen.coins, xp = day.kitchen.xp;
+    CHECK(day_slots(&day,POTS) == ordinal);
+    for (int y = 0; y < TOWN_SIZE; ++y)
+        for (int x = 0; x < TOWN_SIZE; ++x) {
+            Object o = {FLOWER_POT,x,y};
+            if (city_check_story(city,&town,o,-1,ordinal%2) != PLACE_OK) continue;
+            CHECK(city_begin_build(city,&day,&town,o,ordinal%2) && city_sync_story(city,&town));
+            city_houses_replan(city);
+            CHECK(day.kitchen.coins == coins-(ordinal < POT_COUNT ? 0 : 400) && day.kitchen.xp == xp+5);
+            CHECK(day_pot_at(&day,(Cell){x,y}) == ordinal);
+            return;
+        }
+    CHECK(false);
+}
+
+static void city_pots(void)
+{
+    neighborhood(true);
+    grow_street();
+    place_gift_lot(FLOWER_SHOP);
+    for (int i = 0; i < POT_COUNT; ++i) add_pot(i);
+    CHECK(!city_branch_count(city) && !day.city_plots && !day_trees(&day,-1));
+    CHECK(day_start(&day,52,SEA_FLOWER) && day_start(&day,57,CUP_CORAL));
+    CHECK(city_slot_save(city,path));
+    size = read_file(saved);
+    CHECK(saved[3] < 'I');
+    City *stale = NULL;
+    FirstDay old;
+    CHECK(city_slot_load(&stale,path,0) && city_attach(stale,&old));
+    for (int i = POT_COUNT; i < POT_LIMIT; ++i) {
+        add_pot(i);
+        CHECK(day_start(&day,job_slot(POTS,i),i%2 ? CUP_CORAL : SEA_FLOWER));
+        CHECK(!day_save(&day,path));
+        pot_roundtrip();
+    }
+    CHECK(!city_slot_save(stale,path) && city_slot_conflict(stale));
+    unchanged(saved,size);
+    city_free(stale);
+    stale = NULL;
+    uint8_t image[DAY_SAVE_BYTES], bad[LIMIT];
+    size_t bytes = day_encode(&day,image);
+    CHECK(bytes && day_decode(&old,image,bytes) && day_slots(&old,POTS) == 6);
+    size_t count = HEADER+bytes+16+16+4+4; // No paid plots or expanded orchard.
+    size_t first = count+4, last = first+5*20;
+    size_t wishes = last+20+4+15*84;
+    CHECK(saved[count] == 6 && saved[last+8] == 1 && saved[last+12] == CUP_CORAL);
+    CHECK(size == wishes+15*(44+1+12)+4+4);
+    const struct { size_t pos; uint32_t value; } faults[] = {
+        {count,0},{count,7},{count-4,1},{last+8,2},{last+12,BOUQUET},
+        {last+12,UINT32_MAX},{last+16,900*SIM_HZ+1},{wishes+36,99}
+    };
+    for (size_t i = 0; i < sizeof faults/sizeof *faults; ++i) {
+        memcpy(bad,saved,size);
+        put32(bad+faults[i].pos,faults[i].value);
+        reject(bad,size,true);
+    }
+    memcpy(bad,saved,size);
+    bad[3] = 'H';
+    reject(bad,size,true);
+    bad[3] = 'J';
+    reject(bad,size,true);
+    memcpy(bad,saved,size);
+    memcpy(bad+last,bad+first,8);
+    reject(bad,size,true);
+    memset(bad+last,0xff,8);
+    reject(bad,size,true);
+
+    CityQuote q;
+    CHECK(city_quote(city,(Cell){-1,0},&q) && city_purchase(city,q));
+    CHECK(city_quote(city,(Cell){-1,-1},&q) && city_purchase(city,q));
+    Cell negative = {-1,-1};
+    if (city_obstacle(city,negative)) {
+        CHECK(city_clear(city,negative,0));
+        day.outer_cleared = true;
+    }
+    int index = day_lot_index(&day,LAST_CITY_POT);
+    CHECK(city_check_story(city,&town,(Object){FLOWER_POT,-1,-1},index,1) == PLACE_OK);
+    CHECK(day_move_facing(&day,&town,index,negative,1) && city_sync_story(city,&town));
+    day.saved_at = 1;
+    day.saved_fast = true;
+    day_elapsed(&day,1+44*SIM_HZ);
+    CHECK(day.kitchen.jobs[89].ticks == 20*SIM_HZ && !day.kitchen.jobs[84].ticks);
+    pot_roundtrip();
+    CHECK(day.seam_lots == (UINT64_C(1)<<LAST_CITY_POT) && day_pot_at(&day,negative) == 11);
+    memcpy(bad,saved,size);
+    bad[HEADER+bytes+7] = 0; // A pot at (-1,-1) must have its presence bit.
+    reject(bad,size,true);
+    day_elapsed(&day,1+45*SIM_HZ);
+    day.kitchen.stock[CUP_CORAL] = 150;
+    CHECK(!city_original_collect(city,&day,89));
+    pot_roundtrip();
+    CHECK(city_slot_load(&stale,path,0) && city_attach(stale,&old));
+    CHECK(day_sell(&day,CUP_CORAL,1) && city_original_collect(city,&day,89));
+    CHECK(day.kitchen.stock[CUP_CORAL] == 150 && !city_original_collect(city,&day,89));
+    pot_roundtrip();
+    CHECK(!city_slot_save(stale,path) && city_slot_conflict(stale));
+    unchanged(saved,size);
+    city_free(stale);
+    // Builder assignments are stored by shop, not by the size of the
+    // Story lot array. Preserve both phases and the paid pot's own timer.
+    CityId flowers = buy_gift_shop(FLORIST);
+    CHECK(flowers && city_send_builder(city,flowers) && day_start(&day,89,SEA_FLOWER));
+    pot_roundtrip();
+    CHECK(day.builder == -branch_builder(FLORIST));
+    day.builder = branch_builder(FLORIST);
+    pot_roundtrip();
+    city_houses_away(city,branch_duration(FLORIST)/2,false);
+    day_production_step(&day,branch_duration(FLORIST)/2,false);
+    CHECK(!day.builder && !city_location(city,flowers)->construction);
+    CHECK(day.kitchen.jobs[89].ticks == 150*SIM_HZ);
+    pot_roundtrip();
+    city_free(city);
+    city = NULL;
+    CHECK(!remove(path));
+}
+
+static void gift_shops(void)
+{
+    // Keep an unrelated counter intact while migrating a six-branch town.
+    CHECK(counter_change(city,COUNTER_ICE_2,SEA_SALT,1));
+    place_gift_lot(FLOWER_SHOP);
+    shop_roundtrip(1);
+    CHECK(!memcmp(saved,"BBCE",4));
+    CityId flowers = buy_gift_shop(FLORIST);
+    CHECK(flowers && city_send_builder(city,flowers));
+    shop_roundtrip(1);
+    CHECK(!memcmp(saved,"BBCF",4) && day.builder == -branch_builder(FLORIST));
+    city_houses_away(city,branch_duration(FLORIST),false);
+    CHECK(!day.builder && !day_slots(&day,POTS));
+    shop_roundtrip(1);
+    // A real site can open before the first pot, but cannot already have
+    // made a bouquet. Check the payload independently of the checksum.
+    size_t site = size-4-ADDRESS-4-12*city_home_count(city)-100;
+    CHECK(get64(saved+site) == flowers);
+    uint8_t bad[LIMIT];
+    memcpy(bad,saved,size);
+    bad[3] = 'E';
+    reject(bad,size,true);
+    memcpy(bad,saved,size);
+    put32(bad+site+44,BOUQUET);
+    reject(bad,size,true);
+
+    place_gift_lot(FLOWER_POT);
+    place_gift_lot(PERFUME_SHOP);
+    CityId perfume = buy_gift_shop(PERFUMERY);
+    CHECK(perfume && city_branch_count(city) == 8 && city_send_builder(city,perfume));
+    day.builder = branch_builder(PERFUMERY);
+    shop_roundtrip(1);
+    city_houses_away(city,branch_duration(PERFUMERY)/2,false);
+    CHECK(!day.builder && !city_location(city,perfume)->construction);
+    CHECK(!counter_index(FLORIST,2) && !counter_index(PERFUMERY,2));
+
+    day.jelly = 500;
+    day.kitchen.stock[SEA_FLOWER] = 14;
+    day.kitchen.stock[CUP_CORAL] = 4;
+    for (int i = 0; i < 2; ++i) {
+        Station station = i ? PERFUMERY : FLORIST;
+        CityId id = i ? perfume : flowers;
+        CHECK(day_add_gift_slot(&day,station));
+        for (int j = 1; j < GIFT_SLOTS; ++j) CHECK(branch_add_gift_slot(city,id,station,j));
+        CHECK(branch_start(city,id,GIFT_SLOTS-1,BOUQUET+i));
+        CHECK(branch_boost(city,id,5) && day_start(&day,job_slot(station,1),BOUQUET+i));
+    }
+    CHECK(!day.kitchen.stock[SEA_FLOWER] && !day.kitchen.stock[CUP_CORAL]);
+    shop_roundtrip(1);
+    for (int i = 0; i < 2; ++i) {
+        Station station = i ? PERFUMERY : FLORIST;
+        const CityBranch *b = city_second(city,station);
+        CHECK(b->slots == GIFT_SLOTS && b->jobs[GIFT_SLOTS-1].food == BOUQUET+i);
+        CHECK(b->boost == 300*SIM_HZ && !day.boost[station] && day_slots(&day,station) == 2);
+    }
+    city_houses_away(city,90*SIM_HZ,true);
+    day_production_step(&day,90*SIM_HZ,true);
+    CHECK(!day.gifts[0].delivered && !day.gifts[1].delivered);
+    uint64_t served = city_served(city);
+    int coins = day.kitchen.coins;
+    for (int i = 0; i < 2; ++i) {
+        Station station = i ? PERFUMERY : FLORIST;
+        CHECK(branch_collect(city,i ? perfume : flowers,GIFT_SLOTS-1));
+        CHECK(city_original_collect(city,&day,job_slot(station,1)));
+        int who = gift_recipient(&day,BOUQUET+i);
+        CHECK(day_give(&day,who,BOUQUET+i,0,NULL));
+        CHECK(!day_give(&day,who,BOUQUET+i,0,NULL));
+    }
+    CHECK(day.kitchen.coins == coins+395 && city_served(city) == served);
+    CHECK(passport_claim(&day,29,NULL) && passport_claim(&day,31,NULL));
+    shop_roundtrip(1);
+    CHECK(!passport_claim(&day,29,NULL) && !passport_claim(&day,31,NULL));
+    for (int i = 0; i < 2; ++i) {
+        GiftOrder *order = &day.gifts[i];
+        CHECK(order->delivered == 1 && order->cooldown == ACTIVITY_COOLDOWN_TICKS);
+        CHECK(!day_give(&day,gift_recipient(&day,BOUQUET+i),BOUQUET+i,1,NULL));
+        --order->extra_slots;
+        CHECK(!city_slot_save(city,path) && city_slot_conflict(city));
+        ++order->extra_slots;
+        CityBranch *b = &city->branches[6+i];
+        --b->slots;
+        CHECK(!city_slot_save(city,path) && city_slot_conflict(city));
+        ++b->slots;
+        unchanged(saved,size);
+    }
+    day_production_step(&day,ACTIVITY_COOLDOWN_TICKS,false);
+    shop_roundtrip(1);
+    CHECK(counter_change(city,COUNTER_ICE_2,SEA_SALT,-1));
+    CHECK(city_served(city) == served && !day.gifts[0].cooldown && !day.gifts[1].cooldown);
+    shop_roundtrip(0);
+    // Migrate a BBCF street with both gift histories and a held counter serving.
+    CHECK(counter_change(city,COUNTER_ICE_2,SEA_SALT,1));
+    for (int i = 1; i < POT_COUNT; ++i) add_pot(i);
+    shop_roundtrip(1);
+    for (int i = POT_COUNT; i < POT_LIMIT; ++i) add_pot(i);
+    CHECK(day_start(&day,89,SEA_FLOWER));
+    pot_roundtrip();
+    CHECK(city_branch_count(city) == 8 && city_served(city) == served &&
+          counter_count(city,COUNTER_ICE_2,SEA_SALT) == 1);
+    CHECK(!passport_claim(&day,29,NULL) && !passport_claim(&day,31,NULL));
+}
+
+// HEX-594: a third address uses the branch's existing number field, including
+// when two sites of one type are open and Patrick is working on just one.
+static void third_roundtrip(void)
+{
+    FirstDay before = day;
+    CityBranch branches[16];
+    size_t n = city_branch_count(city);
+    CHECK(n >= 2 && n <= 16);
+    memcpy(branches,city->branches,n*sizeof *branches);
+    CHECK(city_slot_save(city,path));
+    size = read_file(saved);
+    CHECK(!memcmp(saved,"BBCJ",4));
+    FirstDay summary;
+    CHECK(city_slot_summary(&summary,path) && summary.builder == before.builder &&
+          summary.branch_sites == before.branch_sites);
+    CHECK(city_slot_load(&city,path,0) && city_attach(city,&day) && day_town(&day,&town));
+    CHECK(city_branch_count(city) == n && day.builder == before.builder &&
+          day.branch_sites == before.branch_sites && day.kitchen.coins == before.kitchen.coins &&
+          day.jelly == before.jelly && day.kitchen.xp == before.kitchen.xp &&
+          !memcmp(&day.kitchen,&before.kitchen,sizeof day.kitchen));
+    for (size_t i = 0; i < n; ++i) {
+        const CityBranch *b = city_branch(city,i), *a = branches+i;
+        CHECK(b == city_numbered(city,a->station,a->number) && b->id == a->id && city_at(city,a->at) == a->id);
+        CHECK(b->slots == a->slots && b->construction == a->construction && b->boost == a->boost &&
+              b->opening == a->opening && b->facing == a->facing && !memcmp(b->jobs,a->jobs,sizeof a->jobs));
+    }
+    CHECK(city_slot_save(city,path));
+    unchanged(saved,size);
+}
+
+static void third_shops(void)
+{
+    neighborhood(true);
+    grow_street();
+    place_gift_lot(FLOWER_SHOP);
+    place_gift_lot(FLOWER_POT);
+    place_gift_lot(PERFUME_SHOP);
+    for (int y = TOWN_SIZE-2; y >= 0 && city_home_count(city) < 25; --y)
+        for (int x = TOWN_SIZE-2; x >= 0 && city_home_count(city) < 25; --x) {
+            if (!city_house_buy(city,&town,(Cell){x,y},1)) continue;
+            city_houses_away(city,HOUSE_BUILD,false);
+        }
+    city_wishes_init(city);
+    CHECK(city_occupied_homes(city) == 25 && city_served(city) == 100);
+    day.jelly = 900;
+    city->homes[0].wish.served += 99;
+    city->homes[0].wish.offer += 99;
+    CityId a = buy_shop_number(GRILL,2);
+    CHECK(a && !buy_shop_number(GRILL,3));
+    ++city->homes[0].wish.served;
+    ++city->homes[0].wish.offer;
+    CHECK(city_served(city) == 200 && city_slot_save(city,path));
+    size = read_file(saved);
+    CHECK(!memcmp(saved,"BBC7",4)); // Unlocking permission does not upgrade the file.
+    City *stale = NULL;
+    FirstDay prior;
+    CHECK(city_slot_load(&stale,path,0) && city_attach(stale,&prior));
+    CityId b = buy_shop_number(GRILL,3);
+    CHECK(b && city_send_builder(city,b) && !city_work_slots(city,&day));
+    third_roundtrip();
+    CHECK(day.builder == -branch_target(GRILL,3));
+    CHECK(!city_slot_save(stale,path) && city_slot_conflict(stale));
+    unchanged(saved,size);
+    city_free(stale);
+    uint8_t bad[LIMIT], image[DAY_SAVE_BYTES];
+    size_t base = HEADER+day_encode(&day,image)+16+16;
+    CHECK(!get64(saved+base) && !saved[base+8]); // No paid plots, expanded orchard or paid pots.
+    size_t wishes = base+12+4+25*84, first = wishes+25*(44+1), third = first+100;
+    CHECK(get64(saved+first) == a && get64(saved+third) == b && saved[third+40] == 2);
+    const struct { size_t pos; uint32_t value; } faults[] = {
+        {first+12,3}, {third+12,2}, {third+12,4}, {third+12,UINT32_MAX},
+        {third+36,3}, {first+40,3}, {third+40,1}, {wishes+36,199},
+        {base+8,7}, {third+28,SECOND_GRILL_BUILD+1}
+    };
+    for (size_t i = 0; i < sizeof faults/sizeof *faults; ++i) {
+        memcpy(bad,saved,size);
+        put32(bad+faults[i].pos,faults[i].value);
+        reject(bad,size,true);
+    }
+    memcpy(bad,saved,size);
+    bad[3] = 'I';
+    reject(bad,size,true);
+    bad[3] = 'K';
+    reject(bad,size,true);
+    memcpy(bad,saved,size);
+    memcpy(bad+third+16,bad+first+16,8);
+    reject(bad,size,true);
+
+    day.builder = branch_target(GRILL,3);
+    third_roundtrip();
+    city_houses_away(city,SECOND_GRILL_BUILD/2,false);
+    CHECK(!day.builder && city_location(city,a)->construction == SECOND_GRILL_BUILD/2);
+    CHECK(!city_location(city,b)->construction && !city_location(city,b)->opening);
+    CHECK(!counter_location(city,COUNTER_GRILL_2) && counter_location(city,COUNTER_GRILL_3) == b);
+    CHECK(counter_change(city,COUNTER_GRILL_3,BURGER,2));
+    CHECK(branch_boost(city,b,5) && branch_start(city,b,1,PATTY));
+    third_roundtrip();
+    CHECK(counter_held(city,BURGER) == 2 && city_location(city,b)->boost == 300*SIM_HZ);
+    memcpy(bad,saved,size);
+    put32(bad+third+40,1); // The only Grand Opening belongs to grill two.
+    reject(bad,size,true);
+    CHECK(city_branch_finish(city,a,branch_skip_cost(city_location(city,a))));
+    CHECK(city_location(city,a)->opening && !city_branch_welcome(city,b));
+    third_roundtrip();
+    CHECK(city_branch_welcome(city,a) && counter_change(city,COUNTER_GRILL_2,BURGER,1));
+    third_roundtrip();
+    CHECK(counter_count(city,COUNTER_GRILL_2,BURGER) == 1 && counter_count(city,COUNTER_GRILL_3,BURGER) == 2);
+    memcpy(bad,saved,size);
+    memcpy(bad+size-4-ADDRESS,bad+size-4-2*ADDRESS,8);
+    reject(bad,size,true);
+
+    // Keep the grill servings through construction in every other chain.
+    const Station other[] = {OVEN,JUICER,SHAKE_BAR,FRUIT,FREEZER,FLORIST,PERFUMERY};
+    for (size_t i = 0; i < sizeof other/sizeof *other; ++i) {
+        Station s = other[i];
+        CityId two = buy_shop_number(s,2), three = buy_shop_number(s,3);
+        CHECK(two && three && city_send_builder(city,two));
+        third_roundtrip();
+        CHECK(day.builder == -branch_target(s,2));
+        city_houses_away(city,branch_duration(s),false);
+        CHECK(!day.builder && city_locations(city,s,false) == 3);
+        if (s == FREEZER) CHECK(branch_add_freezer(city,three,1));
+        if (s == FLORIST || s == PERFUMERY) CHECK(branch_add_gift_slot(city,three,s,1));
+        CHECK(branch_boost(city,three,5) && !city_location(city,two)->boost);
+        third_roundtrip();
+    }
+    CHECK(city_branch_count(city) == 16 && !day.branch_sites);
+    day.kitchen.stock[SEA_FLOWER] = 14;
+    day.kitchen.stock[CUP_CORAL] = 4;
+    CHECK(branch_start(city,city_numbered(city,FLORIST,3)->id,1,BOUQUET));
+    CHECK(branch_start(city,city_numbered(city,PERFUMERY,3)->id,1,CAPSIZE));
+    third_roundtrip();
+    CHECK(day.kitchen.stock[SEA_FLOWER] == 7 && day.kitchen.stock[CUP_CORAL] == 2);
+    city_free(city);
+    city = NULL;
+    CHECK(!remove(path));
+}
+
 int main(void)
 {
     setup(GRILL);
@@ -623,7 +1348,16 @@ int main(void)
     shake_first();
     shake_claim();
     mixed_stock();
+    bakery_pickup();
+    cold_shops();
+    gift_shops();
     city_free(city);
+    city = NULL;
     CHECK(!remove(path));
+    shop_sites(OVEN);
+    shop_sites(FRUIT);
+    orchard_capacity();
+    city_pots();
+    third_shops();
     return 0;
 }

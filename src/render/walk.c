@@ -1141,10 +1141,11 @@ static void release_builder(Walker *w)
 static void stage_builder(Game *g)
 {
     Walker *w = &g->walkers[PATRICK];
-    int lot = abs(g->day.builder)-1;
-    const CityBranch *branch = lot == GRILL_BUILDER-1 ? city_second(g->city,GRILL) :
-                               lot == SHAKE_BUILDER-1 ? city_second(g->city,SHAKE_BAR) : NULL;
-    if (!branch && (unsigned)lot >= LOT_COUNT) {
+    int builder = g->day.builder;
+    int lot = builder < -LOT_COUNT || builder > LOT_COUNT ? -1 : abs(builder)-1;
+    const CityBranch *branch = lot < 0 ? city_numbered(g->city,branch_builder_station(builder),
+                                                      branch_builder_number(builder)) : NULL;
+    if (lot < 0 && (!branch || !branch->construction)) {
         g->day.builder = 0;
         release_builder(w);
         return;

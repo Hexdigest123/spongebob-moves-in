@@ -25,7 +25,8 @@ enum { START_PLOTS = 3, START_JOBS = 8, PLOT_COUNT = 12,
        STORY_JOBS = PLOT_COUNT + GRILL_COUNT + OVEN_COUNT + HOME_COUNT + FRUIT_COUNT + JUICER_COUNT +
                     MILL_COUNT + CHUM_GRILL_COUNT + LEVEL_JOB_COUNT + SHAKE_COUNT + FREEZER_COUNT +
                     POT_COUNT + 2 * GIFT_SLOTS,
-       CITY_PLOTS = 6, JOB_COUNT = STORY_JOBS + CITY_PLOTS };
+       CITY_PLOTS = 12, CITY_POTS = 6, POT_LIMIT = POT_COUNT + CITY_POTS,
+       JOB_COUNT = STORY_JOBS + CITY_PLOTS + CITY_POTS };
 
 typedef struct {
     const char *name;
@@ -50,6 +51,7 @@ typedef struct {
 
 void kitchen_init(Kitchen *k);
 bool batch_fits(const Kitchen *k, int food, int slots);
+bool batch_fits_limit(const Kitchen *k, int food, int limit);
 /* Returns STATION_COUNT for an invalid slot. */
 Station job_station(int slot);
 int job_slot(Station station, int ordinal); // zero-based, -1 if out of range
@@ -61,6 +63,7 @@ bool kitchen_can_start(const Kitchen *k, int slot, int food);
 bool kitchen_start(Kitchen *k, int slot, int food);
 bool kitchen_collect(Kitchen *k, int slot);
 bool kitchen_collect_with_slots(Kitchen *k, int slot, int slots);
+bool kitchen_collect_with_limit(Kitchen *k, int slot, int limit);
 /* Advances all occupied slots; true only if a job became ready this step. */
 bool kitchen_step(Kitchen *k, int ticks);
 

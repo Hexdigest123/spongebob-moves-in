@@ -3,8 +3,8 @@
 
 #include <limits.h>
 
-// IDs are append-only. A new menu cannot reorder the eight saved BBCB
-// portions. Original shop positions always come from their live Story lot.
+// IDs are append-only. BBCB and BBCC store fixed prefixes of this table.
+// Original shop positions always come from their live Story lot.
 static const struct {
     Station station;
     int number, lot;
@@ -14,9 +14,17 @@ static const struct {
     [COUNTER_GRILL_2] = {GRILL,2,-1,"Krusty Krab 2"},
     [COUNTER_SHAKE]   = {SHAKE_BAR,1,KELPSHAKE_LOT,"KelpShake 1"},
     [COUNTER_SHAKE_2] = {SHAKE_BAR,2,-1,"KelpShake 2"},
-    [COUNTER_JUICE]   = {JUICER,1,JUICE_LOT,"Juice Bar"},
-    [COUNTER_ICE]     = {FREEZER,1,ICE_CREAM_LOT,"Ice Cream Shop"},
-    [COUNTER_BAKERY]  = {OVEN,1,BAKERY_LOT,"Bakery"}
+    [COUNTER_JUICE]   = {JUICER,1,JUICE_LOT,"Juice Bar 1"},
+    [COUNTER_ICE]     = {FREEZER,1,ICE_CREAM_LOT,"Ice Cream Shop 1"},
+    [COUNTER_BAKERY]  = {OVEN,1,BAKERY_LOT,"Bakery 1"},
+    [COUNTER_BAKERY_2]= {OVEN,2,-1,"Bakery 2"},
+    [COUNTER_JUICE_2] = {JUICER,2,-1,"Juice Bar 2"},
+    [COUNTER_ICE_2]   = {FREEZER,2,-1,"Ice Cream Shop 2"},
+    [COUNTER_GRILL_3] = {GRILL,3,-1,"Krusty Krab 3"},
+    [COUNTER_SHAKE_3] = {SHAKE_BAR,3,-1,"KelpShake 3"},
+    [COUNTER_BAKERY_3]= {OVEN,3,-1,"Bakery 3"},
+    [COUNTER_JUICE_3] = {JUICER,3,-1,"Juice Bar 3"},
+    [COUNTER_ICE_3]   = {FREEZER,3,-1,"Ice Cream Shop 3"}
 };
 
 int counter_index(Station station, int number)
@@ -41,16 +49,28 @@ const char *counter_name(int index)
     return index > 0 && index <= COUNTER_SHOPS ? shops[index].name : "";
 }
 
-static bool open_second(const City *city, Station station)
+const char *counter_title(const City *city, int index)
 {
-    const CityBranch *b = city_second(city,station);
-    return b && !b->construction && !b->opening && chain_open(city->story,station);
+    if (counter_number(index) != 1) return counter_name(index);
+    Station station = counter_station(index);
+    for (int n = 2; n <= BRANCH_LIMIT; ++n)
+        if (city_numbered(city,station,n)) return counter_name(index);
+    return chain_name(station);
+}
+
+static CityId open_branch(const City *city, Station station, int number)
+{
+    const CityBranch *b = city_numbered(city,station,number);
+    return b && !b->construction && !b->opening && chain_open(city->story,station) ? b->id : 0;
 }
 
 bool counter_open(const City *city)
 {
-    return (open_second(city,GRILL) || open_second(city,SHAKE_BAR)) &&
-           day_housing_status(city->story) == HOUSING_READY;
+    // A third location can finish while the second is still a site or awaiting its banner.
+    for (int n = 2; n <= BRANCH_LIMIT; ++n)
+        if (open_branch(city,GRILL,n) || open_branch(city,SHAKE_BAR,n))
+            return day_housing_status(city->story) == HOUSING_READY;
+    return false;
 }
 
 bool counter_food(const FirstDay *day, int food)
@@ -66,11 +86,12 @@ bool counter_accepts(const FirstDay *day, int index, int food)
 
 CityId counter_location(const City *city, int index)
 {
+    int number = counter_number(index);
     Station station = counter_station(index);
-    if (!counter_open(city) || !chain_open(city->story,station) ||
-        (station == SHAKE_BAR && !city->story->kelp_furry)) return 0;
-    if (shops[index].number == 2)
-        return open_second(city,station) ? city_second(city,station)->id : 0;
+    if (!number || !counter_open(city) || (station == SHAKE_BAR && city->story->kelp_furry != 1))
+        return 0;
+    if (number > 1) return open_branch(city,station,number);
+    if (!chain_open(city->story,station)) return 0;
     Cell at = station == GRILL ? city->story->opening[0] : city->story->lots[shops[index].lot];
     return city_at(city,at);
 }

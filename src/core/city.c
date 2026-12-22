@@ -522,7 +522,7 @@ static CityId story_kitchen(Station station, int slot)
         [FREEZER]=LOT_ID+ICE_CREAM_LOT, [FLORIST]=LOT_ID+FLOWER_LOT, [PERFUMERY]=LOT_ID+PERFUME_LOT
     };
     if (station == FARM) return slot < START_PLOTS ? OPENING_ID+3+slot : PLOT_ID+slot-START_PLOTS;
-    if (station == POTS) return LOT_ID+FIRST_POT+slot;
+    if (station == POTS) return LOT_ID+pot_lot(slot);
     return kitchens[station];
 }
 

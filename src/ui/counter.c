@@ -17,7 +17,7 @@ static void counter_header(const Ui *ui, int index, int total, const int *foods,
 {
     const City *city = ui->game->city;
     int customers = counter_claimed(city,index,-1);
-    label(ui,TextFormat("%s counter",counter_name(index)),329,106,407,42,UI_CREAM);
+    label(ui,TextFormat("%s counter",counter_title(city,index)),329,106,407,42,UI_CREAM);
     strip((Rectangle){552,76,566,63});
     label(ui,TextFormat("%d / %d stocked",total,COUNTER_SIZE),632,107,143,26,UI_HONEY);
     int space = 0;
@@ -74,7 +74,7 @@ static void edit_counter(Ui *ui)
     const char *verb = q->withdraw ? "Withdraw" : "Stock";
     ui_panel(ui,(Rectangle){220,108,840,504});
     if (ui->draw) {
-        label(ui,TextFormat("%s at %s",verb,counter_name(q->index)),640,157,746,42,UI_CREAM);
+        label(ui,TextFormat("%s at %s",verb,counter_title(g->city,q->index)),640,157,746,42,UI_CREAM);
         strip((Rectangle){259,194,762,141});
         DrawCircle(354,264,58,UI_PARCH);
         ui_image(ui,ui->art->food[q->food],(Rectangle){300,210,108,108},WHITE,true);

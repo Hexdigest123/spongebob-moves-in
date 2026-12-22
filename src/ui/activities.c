@@ -9,7 +9,7 @@ enum { MAX_CHOICES = 9, BUBBLE = 64 };
 static const int leaders[TRIP_COUNT] = {SPONGEBOB,PATRICK};
 
 typedef struct {
-    Rectangle busy[2*STATION_COUNT + PLOT_COUNT + CITY_PLOTS + POT_COUNT + 5];
+    Rectangle busy[2*STATION_COUNT + PLOT_COUNT + CITY_PLOTS + POT_LIMIT + 5];
     // Body, wish and job per resident, plus the rock, popup, trips, moments and companion.
     Rectangle placed[PICKUP_CAPACITY + FIND_COUNT + 3*RESIDENT_COUNT + 14 + 2*TRIP_COUNT];
     int count, used;
@@ -139,10 +139,11 @@ static void reserve_stations(Layout *layout, const Game *g)
         }
     }
     if (ready[POTS]) {
-        for (int i = 0; i < day_slots(&g->day,POTS); ++i) {
+        int pots = day_slots(&g->day,POTS);
+        for (int i = 0; i < pots; ++i) {
             Job job = g->day.kitchen.jobs[job_slot(POTS,i)];
             if (job.food < 0 || job.ticks) continue;
-            Cell c = g->day.lots[FIRST_POT+i];
+            Cell c = g->day.lots[pot_lot(i)];
             Vector2 p = cell_screen(g->camera,c.x,c.y);
             p.y -= 28+76*zoom_scale(g->camera.zoom);
             layout->busy[layout->count++] = around(p,112,92);
@@ -369,15 +370,14 @@ static int choices_for(const Game *g, Choice choices[MAX_CHOICES])
         if (fields) choices[count++] = (Choice){"Jellyfish Fields",{ACT_FIELDS,who}};
     }
     if (who == PATRICK && g->day.builder) {
-        int site = g->day.builder > 0 ? g->day.builder : -g->day.builder;
-        if (site <= LOT_COUNT)
-            choices[count++] = (Choice){"Find work site",{ACT_FIND,lot_kinds[site-1]}};
-        else {
-            for (size_t i = 0; i < city_branch_count(g->city); ++i) {
-                if (branch_builder(city_branch(g->city,i)->station) != site) continue;
-                choices[count++] = (Choice){"Find work site",{ACT_BRANCH_FIND,(int)i}};
-                break;
-            }
+        int site = g->day.builder;
+        if (site >= -LOT_COUNT && site <= LOT_COUNT) {
+            int lot = (site > 0 ? site : -site)-1;
+            choices[count++] = (Choice){"Find work site",{ACT_FIND,lot_kinds[lot]}};
+        } else {
+            const CityBranch *b = city_numbered(g->city,branch_builder_station(site),branch_builder_number(site));
+            if (b && b->construction)
+                choices[count++] = (Choice){"Find work site",{ACT_BRANCH_FIND,(int)(b-city_branch(g->city,0))}};
         }
     } else if (who != NEPTUNE && who != PEARL && day_work_unlocked(&g->day,who))
         choices[count++] = (Choice){work_name(who),{ACT_WORK_PANEL,who}};
@@ -478,7 +478,7 @@ static void mode_time(const Ui *ui, Vector2 p, const char *mode, int ticks, bool
 
 static bool cooldown_line(const Ui *ui, Action act, Vector2 p, int size)
 {
-    if (act.type == ACT_KAREN || act.type == ACT_FIND || act.type == ACT_BEACH_PANEL ||
+    if (act.type == ACT_KAREN || act.type == ACT_FIND || act.type == ACT_BRANCH_FIND || act.type == ACT_BEACH_PANEL ||
         act.type == ACT_SCHOOL_PANEL || act.type == ACT_LAB_PANEL ||
         act.type == ACT_WORKSHOP || act.type == ACT_POLICE) return false;
     const Game *g = ui->game;
@@ -608,6 +608,10 @@ static void popup(Ui *ui)
                                  TextFormat("%s is busy",resident_names[who]);
             ui_text(ui,f,reason,line,status_size,UI_HONEY);
             timed = true;
+        }
+        if (c.act.type == ACT_BRANCH_FIND) {
+            const CityBranch *b = city_branch(g->city,c.act.value);
+            if (b) c.label = TextFormat("Find %s %d",chain_name(b->station),b->number);
         }
         ui_text(ui,f,c.label,(Vector2){p.x+12,p.y-(timed ? offset : 0)},
                 ui_fit(f,c.label,timed ? (step < 40 ? 18 : 21) : 25,151),hot ? WHITE : UI_CREAM);

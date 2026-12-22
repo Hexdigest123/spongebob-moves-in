@@ -25,7 +25,8 @@ struct City {
     bool expanded_save; // A live extended slot must never be downgraded.
     bool signed_save; // BBC3 once the saved layout crosses the original boundary.
     uint32_t slot_hash; // Checksum of the last successfully read or written slot.
-    bool has_slot_hash;
+    bool has_slot_hash; // Live City file.
+    bool has_story_hash; // Plain Story file, including before the first City write.
     bool slot_conflict; // Last replacement refused because the slot changed.
     uint64_t seed;
     uint32_t generation;

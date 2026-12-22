@@ -132,5 +132,14 @@ int main(void)
     CHECK(click(ACT_HARVEST_TREE,1));
     CHECK(k->stock[LEMON] == yield && k->xp == xp+2 && d->trees[1].ticks == first.ticks);
     CHECK(!click(ACT_HARVEST_TREE,1));
+
+    // At level 19 the second lemon is the last one. The next still opens at 21.
+    k->coins = 2500;
+    orchard();
+    CHECK(!click(ACT_LOT,offer));
+    editor_action(&game,(Action){ACT_LOT,offer});
+    CHECK(game.panel == BUILD_PANEL && game.tool == BROWSE);
+    k->xp = 52275;
+    CHECK(click(ACT_LOT,offer) && game.preview.kind == LEMON_TREE);
     return 0;
 }

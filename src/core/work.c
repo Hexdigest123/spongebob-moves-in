@@ -465,11 +465,11 @@ static bool leash_valid(const FirstDay *day)
     return true;
 }
 
-static bool builder_site(const FirstDay *day, int owner)
+static bool builder_site(const FirstDay *day, int builder)
 {
-    if (owner == GRILL_BUILDER) return day->grill_site;
-    if (owner == SHAKE_BUILDER) return day->shake_site;
-    return day_skip_cost(day,owner-1) > 0;
+    if (builder < -LOT_COUNT || builder > LOT_COUNT)
+        return day->branch_sites & branch_site_bit(branch_builder_station(builder),branch_builder_number(builder));
+    return day_skip_cost(day,(builder > 0 ? builder : -builder)-1) > 0;
 }
 
 bool work_valid(const FirstDay *day)
@@ -485,9 +485,8 @@ bool work_valid(const FirstDay *day)
     if (day->lab_ticks && day->robot_parts == PARTS_LIMIT) return false;
     if (day->lab_ticks > 0 && day->work[PLANKTON].phase != WORK_IDLE) return false;
     if (day->builder) {
-        if (day->builder < -SHAKE_BUILDER || day->builder > SHAKE_BUILDER ||
-            !day_present(day,PATRICK) || day->work[PATRICK].phase != WORK_IDLE) return false;
-        if (!builder_site(day,day->builder > 0 ? day->builder : -day->builder)) return false;
+        if (!day_present(day,PATRICK) || day->work[PATRICK].phase != WORK_IDLE ||
+            !builder_site(day,day->builder)) return false;
     }
     if (day->movie < 0 || day->movie > 1 || day->movie_done < 0 ||
         day->movie_cooldown < 0 || day->movie_cooldown > ACTIVITY_COOLDOWN_TICKS ||
@@ -835,8 +834,8 @@ bool day_send_builder(FirstDay *day, int lot)
 bool city_send_builder(City *city, CityId address)
 {
     const CityBranch *b = city_location(city,address);
-    if (!b || b->number != 2 || !b->construction || !city->attached) return false;
-    int owner = branch_builder(b->station);
+    if (!b || b->construction <= 0 || !city->attached) return false;
+    int owner = branch_target(b->station,b->number);
     if (!owner || !builder_site(city->story,owner) || !available(city->story,PATRICK) ||
         !work_valid(city->story) || city_work_queued(city,city->story,&b->construction)) return false;
     city->story->builder = -owner;

@@ -1,4 +1,5 @@
-#include "core/day.h"
+#include "core/city_internal.h"
+#include "core/expansion.h"
 #include "core/level.h"
 
 // Trees.csv (level, rent time and product odds), ItemIdentities.csv (gold).
@@ -29,7 +30,19 @@ int day_tree_limit(const FirstDay *day, int kind)
     if (!orchard_kind(kind) || !day_built(day,MARKET_LOT)) return 0;
     int levels = town_level(day->kitchen.xp).number - tree_defs[kind-APPLE_TREE].level;
     if (levels < 0) return 0;
-    return levels >= 10 ? 6 : 1 + levels/2;
+    int limit = 1 + levels/2;
+    return limit < STORY_TREES_PER_KIND ? limit : STORY_TREES_PER_KIND;
+}
+
+bool city_orchard(const FirstDay *day)
+{
+    if (!day) return false;
+    int counts[TREE_TYPES] = {0};
+    for (int i = 0; i < TREE_LIMIT && day->trees[i].kind; ++i) {
+        int kind = day->trees[i].kind;
+        if (orchard_kind(kind) && ++counts[kind-APPLE_TREE] > STORY_TREES_PER_KIND) return true;
+    }
+    return false;
 }
 
 bool orchard_valid(const FirstDay *day)
@@ -49,9 +62,15 @@ bool orchard_valid(const FirstDay *day)
             return false;
         ++counts[t.kind-APPLE_TREE];
     }
-    for (int i = 0; i < TREE_TYPES; ++i)
-        if (counts[i] > day_tree_limit(day,APPLE_TREE+i)) return false;
-    return true;
+    // The City save checks civilian progress once its households are available.
+    bool expanded = false;
+    for (int i = 0; i < TREE_TYPES; ++i) {
+        int story = day_tree_limit(day,APPLE_TREE+i);
+        if (counts[i] <= story) continue;
+        if (story != STORY_TREES_PER_KIND || counts[i] > TREES_PER_KIND) return false;
+        expanded = true;
+    }
+    return !expanded || day_housing_status(day) == HOUSING_READY;
 }
 
 static void grow(FirstDay *day, FruitTree *tree)
@@ -70,19 +89,28 @@ static void grow(FirstDay *day, FruitTree *tree)
 
 bool orchard_plant(FirstDay *day, Object tree)
 {
+    return orchard_plant_next(NULL,day,tree,day);
+}
+
+bool orchard_plant_next(const City *city, const FirstDay *day, Object tree, FirstDay *next)
+{
+    if (!day || !next || !orchard_kind(tree.kind)) return false;
+    if (city && (!city->attached || city->story != day || next == day)) return false;
+    if (!city && city_orchard(day)) return false;
     int slot = day_trees(day,-1);
-    if (!orchard_kind(tree.kind) || slot == TREE_LIMIT ||
-        day_trees(day,tree.kind) >= day_tree_limit(day,tree.kind))
+    if (slot >= (city ? TREE_LIMIT : STORY_TREES) ||
+        day_trees(day,tree.kind) >= city_tree_limit(city,day,tree.kind))
         return false;
     int price = tree_defs[tree.kind-APPLE_TREE].price;
     if (day->kitchen.coins < price) return false;
-    day->kitchen.coins -= price;
-    if (!day_credit(day,(Payout){.xp=1})) {
-        day->kitchen.coins += price;
+    *next = *day;
+    next->kitchen.coins -= price;
+    if (!day_credit(next,(Payout){.xp=1})) {
+        next->kitchen.coins += price;
         return false;
     }
-    day->trees[slot] = (FruitTree){tree.kind,tree.x,tree.y,0,0};
-    grow(day,&day->trees[slot]);
+    next->trees[slot] = (FruitTree){tree.kind,tree.x,tree.y,0,0};
+    grow(next,&next->trees[slot]);
     return true;
 }
 
@@ -101,11 +129,17 @@ bool orchard_step(FirstDay *day, int ticks)
 
 bool day_harvest_tree(FirstDay *day, int slot)
 {
-    if (!day || slot < 0 || slot >= TREE_LIMIT || !orchard_valid(day)) return false;
+    return city_harvest_tree(NULL,day,slot);
+}
+
+bool city_harvest_tree(const City *city, FirstDay *day, int slot)
+{
+    if (!day || (city && (!city->attached || city->story != day)) ||
+        slot < 0 || slot >= TREE_LIMIT || !orchard_valid(day)) return false;
     FruitTree *tree = &day->trees[slot];
     if (!tree->kind || tree->ticks) return false;
     int food = tree_defs[tree->kind-APPLE_TREE].food;
-    if (day->kitchen.stock[food] > day_stock_limit(day,food) - tree->yield ||
+    if (day->kitchen.stock[food] > city_stock_limit(city,day,food) - tree->yield ||
         !day_credit(day,(Payout){.xp=1})) return false;
     day->kitchen.stock[food] += tree->yield;
     grow(day,tree);

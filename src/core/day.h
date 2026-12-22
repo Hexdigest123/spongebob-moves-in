@@ -19,13 +19,17 @@ typedef enum {
     CINEMA_LOT, CHUM_LOT, GYM_LOT, SCHOOL_LOT, PUFF_LOT, MUSEUM_LOT, CHUMINATOR_LOT,
     WORKSHOP_LOT, POLICE_LOT, KELPSHAKE_LOT, TICKI_LOT, ICE_CREAM_LOT,
     FLOWER_LOT, PERFUME_LOT, FIRST_POT, LAST_POT = FIRST_POT + POT_COUNT - 1, ANCHOR_LOT,
-    JAIL_LOT, LOT_COUNT
+    JAIL_LOT, FIRST_CITY_POT, LAST_CITY_POT = FIRST_CITY_POT + CITY_POTS - 1, LOT_COUNT
 } Lot;
 enum { PLOT_OFFER = LOT_COUNT, STORY_EXTRA_PLOTS = PLOT_COUNT - START_PLOTS,
        EXTRA_PLOTS = STORY_EXTRA_PLOTS + CITY_PLOTS };
-enum { GRILL_BUILDER = LOT_COUNT+1, SHAKE_BUILDER }; // Signed like lot+1, saved with the branch.
+// Signed like lot+1. These targets are for location 2; branch_target maps later locations.
+enum { GRILL_BUILDER = LOT_COUNT+1, SHAKE_BUILDER, OVEN_BUILDER, FRUIT_BUILDER,
+       JUICE_BUILDER, ICE_BUILDER, FLOWER_BUILDER, PERFUME_BUILDER };
 enum { LIGHT_OFFER = LOT_COUNT + 1, LIGHT_COUNT = 7, LIGHT_LIMIT = 24 };
-enum { TREE_OFFER = LIGHT_OFFER + LIGHT_COUNT, TREE_TYPES = 4, TREE_LIMIT = 24 };
+enum { TREE_OFFER = LIGHT_OFFER + LIGHT_COUNT, TREE_TYPES = 4,
+       STORY_TREES_PER_KIND = 6, STORY_TREES = STORY_TREES_PER_KIND * TREE_TYPES,
+       TREE_LIMIT = 48, TREES_PER_KIND = TREE_LIMIT / TREE_TYPES };
 typedef struct { int kind, x, y, ticks, yield; } FruitTree;
 typedef struct { int food, level, price, seconds; } TreeDef;
 extern const TreeDef tree_defs[TREE_TYPES]; // Indexed by Kind minus APPLE_TREE.
@@ -192,7 +196,7 @@ typedef struct {
     int upgrades[STATION_COUNT]; // permanent efficiency tier per production building
     int boost[STATION_COUNT]; // double production, remaining active (not production) ticks
     int builder; // Patrick: 0 free, -(lot+1) walking, +(lot+1) hammering
-    bool grill_site, shake_site; // Derived from each second location's construction on load.
+    uint32_t branch_sites; // Derived from City construction, one bit per station and location.
     int opening_flips;
     uint64_t lot_flips; // bit per Lot, independent of live Town order
     uint32_t stored_decor; // Owned, off-map lots retain their facing bits.
@@ -438,9 +442,12 @@ int day_home_lot(int who); // -1 without a Story home
 int day_tenant(int lot);   // -1 for non-residential lots
 int day_lot_index(const FirstDay *day, int lot); // live Town index or -1
 int day_lot_facing(const FirstDay *day, int lot);
+int pot_lot(int ordinal); // zero-based pot ordinal to permanent lot ID, -1 if invalid
+int day_pot_at(const FirstDay *day, Cell cell); // zero-based pot ordinal, -1 if absent
 int day_lights(const FirstDay *day);
 int day_trees(const FirstDay *day, int kind); // -1 counts all trees
-int day_tree_limit(const FirstDay *day, int kind);
+int day_tree_limit(const FirstDay *day, int kind); // Story milestones only
+bool city_orchard(const FirstDay *day); // At least one kind exceeds the Story cap.
 int day_tree_at(const FirstDay *day, Cell cell); // stable tree slot, -1 if absent
 bool day_harvest_tree(FirstDay *day, int slot);
 bool orchard_valid(const FirstDay *day);
@@ -458,8 +465,10 @@ bool day_set_light(FirstDay *day, Town *town, int index, int mode);
 int day_slots(const FirstDay *day, Station station); // usable slots, including placed plots only
 bool day_add_freezer(FirstDay *day);
 int day_stock_limit(const FirstDay *day, int food);
+int day_stock_limit_with_slots(const FirstDay *day, int food, int slots); // include open branches
 bool day_batch_fits(const FirstDay *day, int food);
 int day_plot_limit(const FirstDay *day); // Story milestones only, including kitchen bonuses
+int day_story_plots(const FirstDay *day); // placed Story plots, zero for impossible purchase counts
 int day_plot_price(const FirstDay *day); // next Story price even if locked, 0 after plot 12
 int day_fulfilled(const FirstDay *day);
 int day_next_plot_wishes(const FirstDay *day); // total needed, 0 if gated by residents or at max

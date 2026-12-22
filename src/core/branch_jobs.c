@@ -16,25 +16,40 @@ int city_slots(const City *city, const FirstDay *day, Station station)
     int total = day_slots(day,station);
     for (size_t i = 0; i < city_branch_count(city); ++i) {
         const CityBranch *b = &city->branches[i];
-        if (b->station != station || b->construction || b->slots <= 0 || b->slots > BRANCH_JOB_COUNT)
-            continue;
+        if (b->station != station || b->construction || !branch_slots_valid(b)) continue;
         if (b->slots > INT_MAX-total) return INT_MAX;
         total += b->slots;
     }
     return total;
 }
 
+int day_stock_limit_with_slots(const FirstDay *day, int food, int slots)
+{
+    if (!day || (unsigned)food >= FOOD_COUNT || slots < 0) return 0;
+    int limit = stock_limit(food,slots);
+    if (recipes[food].station != FRUIT) return limit;
+
+    // Leave room for one maximum harvest of this fruit across all planted trees.
+    for (int i = 0; i < TREE_TYPES; ++i) {
+        if (tree_defs[i].food != food) continue;
+        int harvest = 6 * day_trees(day,APPLE_TREE+i);
+        if (harvest > limit) limit = harvest;
+        break;
+    }
+    return limit;
+}
+
 int city_stock_limit(const City *city, const FirstDay *day, int food)
 {
     if (!day || (city && city->story != day) || (unsigned)food >= FOOD_COUNT) return 0;
-    return stock_limit(food,city_slots(city,day,recipes[food].station));
+    return day_stock_limit_with_slots(day,food,city_slots(city,day,recipes[food].station));
 }
 
 bool city_batch_fits(const City *city, const FirstDay *day, int food)
 {
     if (!day || (city && city->story != day) || (unsigned)food >= FOOD_COUNT) return false;
     int room = city_stock_limit(city,day,food)-counter_held(city,food);
-    return day->kitchen.stock[food] >= 0 && day->kitchen.stock[food] <= room-recipes[food].yield;
+    return batch_fits_limit(&day->kitchen,food,room);
 }
 
 bool city_original_collect(City *city, FirstDay *day, int slot)
@@ -68,15 +83,22 @@ static int kelp_reserved(const Job *jobs, int count)
     return total;
 }
 
+static bool branch_recipe(const FirstDay *day, int food)
+{
+    // The Flower Shop teaches bouquets before the first pot can supply them.
+    return day_recipe(day,food) && (!gift_item(food) || day_built(day,FIRST_POT));
+}
+
 static bool jobs_valid(const FirstDay *day, const CityBranch *b, const City *city)
 {
     if (!day || !b) return false;
     int duration = branch_duration(b->station);
-    if (!duration || b->slots != 2 || !chain_open(day,b->station) ||
+    if (!branch_target(b->station,b->number) || !branch_slots_valid(b) || !chain_open(day,b->station) ||
         (unsigned)day->upgrades[b->station] > UPGRADE_LIMIT ||
         b->construction < 0 || b->construction > duration ||
-        (unsigned)b->boost > BOOST_MAX_TICKS || (b->opening && b->station != GRILL) ||
-        (b->construction && (b->opening || b->boost))) return false;
+        (unsigned)b->boost > BOOST_MAX_TICKS ||
+        (b->opening && (b->station != GRILL || b->number != 2 || b->construction)) ||
+        ((b->construction || b->opening) && b->boost)) return false;
     // Every saved position, including unused capacity, has a canonical idle state.
     for (int i = 0; i < BRANCH_JOB_COUNT; ++i) {
         Job job = b->jobs[i];
@@ -84,9 +106,9 @@ static bool jobs_valid(const FirstDay *day, const CityBranch *b, const City *cit
             if (job.ticks) return false;
             continue;
         }
-        if (b->construction || i >= b->slots || (unsigned)job.food >= FOOD_COUNT ||
+        if (b->construction || b->opening || i >= b->slots || (unsigned)job.food >= FOOD_COUNT ||
             orchard_only(job.food) || recipes[job.food].station != b->station ||
-            !day_recipe(day,job.food) || job.ticks < 0 ||
+            !branch_recipe(day,job.food) || job.ticks < 0 ||
             job.ticks > day_recipe_ticks(day,job.food)) return false;
     }
     // Match Story's kelp accounting, including ready batches. During restore
@@ -114,7 +136,15 @@ bool branch_jobs_valid(const FirstDay *day, const CityBranch *b)
 
 bool city_branch_jobs_valid(const City *city, const CityBranch *b)
 {
-    return city && jobs_valid(city->story,b,city);
+    if (!city || !b) return false;
+    const CityBranch *existing = city_numbered(city,b->station,b->number);
+    if (existing && existing->id != b->id) return false;
+    // A site can be paid for before the preceding location finishes, never before it exists.
+    if (b->number > 2) {
+        const CityBranch *previous = city_numbered(city,b->station,b->number-1);
+        if (!previous || previous->id >= b->id) return false;
+    }
+    return jobs_valid(city->story,b,city);
 }
 
 bool city_upgrade(City *city, FirstDay *day, Station station)
@@ -144,11 +174,32 @@ static CityBranch *open_branch(const City *city, CityId id)
     return &city->branches[b-city->branches];
 }
 
+static bool add_slot(City *city, CityId id, Station station, int expected_slots, int limit, int price)
+{
+    CityBranch *b = open_branch(city,id);
+    if (!b || b->station != station || b->slots != expected_slots ||
+        b->slots >= limit || city->story->jelly < price) return false;
+    city->story->jelly -= price;
+    ++b->slots;
+    return true;
+}
+
+bool branch_add_freezer(City *city, CityId id, int expected_slots)
+{
+    return add_slot(city,id,FREEZER,expected_slots,FREEZER_COUNT,FREEZER_SLOT_PRICE);
+}
+
+bool branch_add_gift_slot(City *city, CityId id, Station station, int expected_slots)
+{
+    if (station != FLORIST && station != PERFUMERY) return false;
+    return add_slot(city,id,station,expected_slots,GIFT_SLOTS,GIFT_SLOT_PRICE);
+}
+
 static CityBranch *order_at(const City *city, CityId id, int slot, int food)
 {
     CityBranch *b = open_branch(city,id);
     if (!b || slot < 0 || slot >= b->slots || (unsigned)food >= FOOD_COUNT ||
-        !day_recipe(city->story,food) || city->story->jelly < recipe_jelly(food)) return NULL;
+        !branch_recipe(city->story,food) || city->story->jelly < recipe_jelly(food)) return NULL;
     return b;
 }
 
@@ -179,13 +230,16 @@ bool branch_collect(City *city, CityId id, int slot)
 {
     Job *job = ready_job(city,id,slot);
     if (!job || !city_batch_fits(city,city->story,job->food)) return false;
-    // Both blenders draw from one harvest history. Count the drink without
-    // replaying first-cook bonuses, lessons or other Story events.
-    if (job->food == KELP_SHAKE && city->story->shakes_made == INT_MAX) return false;
+    // Count collected batches for the shared harvest history and Bakery
+    // journal. First-cook rewards and recipe discovery have separate triggers.
+    FirstDay *day = city->story;
+    if (job->food == KELP_SHAKE && day->shakes_made == INT_MAX) return false;
     const Recipe *r = &recipes[job->food];
-    if (!day_credit(city->story,(Payout){.xp=r->xp})) return false;
-    if (job->food == KELP_SHAKE) ++city->story->shakes_made;
-    city->story->kitchen.stock[job->food] += r->yield;
+    if (!day_credit(day,(Payout){.xp=r->xp})) return false;
+    if (job->food == KELP_SHAKE) ++day->shakes_made;
+    if (job->food == CROUTONS && day->croutons_made < INT_MAX) ++day->croutons_made;
+    if (job->food == SEA_SIR_SALAD && day->salads_made < INT_MAX) ++day->salads_made;
+    day->kitchen.stock[job->food] += r->yield;
     *job = (Job){-1,0};
     return true;
 }
@@ -210,7 +264,7 @@ bool branch_boost(City *city, CityId id, int minutes)
 
 bool branch_jobs_step(CityBranch *b, int active_ticks, bool fast)
 {
-    if (!b || b->construction || active_ticks <= 0 || b->slots <= 0 || b->slots > BRANCH_JOB_COUNT ||
+    if (!b || b->construction || active_ticks <= 0 || !branch_slots_valid(b) ||
         (unsigned)b->boost > BOOST_MAX_TICKS) return false;
     int used = b->boost < active_ticks ? b->boost : active_ticks;
     b->boost -= used;

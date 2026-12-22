@@ -104,6 +104,18 @@ static void unlock(void)
     for (int i = 1; i < POT_COUNT; ++i)
         CHECK(day_build(d,t,(Object){FLOWER_POT,19+i,18}));
     CHECK(!day_build(d,t,(Object){FLOWER_POT,24,20}) && day_slots(d,POTS) == 6);
+    // On the original track, every route stops after the sixth free pot.
+    editor_action(&game,(Action){ACT_BUILD,0});
+    press(910,75,ACT_BUILD_PAGE,GIFT_PAGE);
+    press(640,369,ACT_BLOCK,0);
+    editor_action(&game,(Action){ACT_LOT,FIRST_CITY_POT});
+    CHECK(game.panel == BUILD_PANEL && game.tool == BROWSE);
+    editor_action(&game,(Action){ACT_CLOSE,0});
+    story_click(&game,day_lot_index(d,FLOWER_LOT));
+    press(965,524,ACT_BLOCK,0);
+    press(945,475,ACT_FLOWER_STATION,POTS);
+    press(1040,614,ACT_BLOCK,0);
+    editor_action(&game,(Action){ACT_CLOSE,0});
     d->kitchen.xp = 329075;
     CHECK(!day_unlocked(d,PERFUME_LOT));
     CHECK(day_build(d,t,(Object){JUDY_HOME,16,13}));
@@ -127,7 +139,9 @@ static void craft(void)
     press(1060,379,ACT_START_JOB,SEA_FLOWER);
     CHECK(!day_start(d,56,CUP_CORAL) && k->jobs[56].food == SEA_FLOWER);
     game.batch_shift = true;
+    int coins = k->coins;
     press(1060,379,ACT_START_ALL,SEA_FLOWER);
+    CHECK(game.panel == PRODUCTION_PANEL && k->coins == coins-5*20 && game.cue == CUE_PLANT);
     CHECK(day_move_facing(d,&game.town,first+4,(Cell){22,20},1));
     CHECK(d->lots[FIRST_POT+4].x == 22 && k->jobs[56].ticks == 300*SIM_HZ);
     CHECK(day_upgrade(d,POTS) && day_boost(d,POTS,5));
@@ -152,12 +166,26 @@ static void craft(void)
     CHECK(day_start(d,65,CAPSIZE) && !k->stock[CUP_CORAL] && !k->stock[SEA_FLOWER]);
     CHECK(!day_start(d,59,BOUQUET) && !day_start(d,66,CAPSIZE));
     CHECK(!day_add_gift_slot(d,POTS));
-    story_click(&game,day_lot_index(d,PERFUME_LOT));
     int jars = d->jelly;
-    press(965,601,ACT_GIFT_SLOT,1);
-    editor_action(&game,(Action){ACT_GIFT_SLOT,1});
+    story_click(&game,day_lot_index(d,FLOWER_LOT));
+    game.pointer = (Vector2){965,601};
+    Action flowers = menus(&game,&art,false);
+    CHECK(flowers.type == ACT_GIFT_SLOT);
+    editor_action(&game,(Action){ACT_CLOSE,0});
+    story_click(&game,day_lot_index(d,PERFUME_LOT));
+    Action perfume = menus(&game,&art,false);
+    CHECK(perfume.type == ACT_GIFT_SLOT && perfume.value != flowers.value);
+    editor_action(&game,flowers);
+    CHECK(d->jelly == jars && day_slots(d,PERFUMERY) == 1);
+    editor_action(&game,perfume);
+    editor_action(&game,perfume); // Stale count.
     CHECK(d->jelly == jars-25 && day_slots(d,PERFUMERY) == 2 && day_slots(d,FLORIST) == 1);
-    CHECK(day_add_gift_slot(d,FLORIST));
+    editor_action(&game,(Action){ACT_CLOSE,0});
+    story_click(&game,day_lot_index(d,FLOWER_LOT));
+    editor_action(&game,flowers);
+    CHECK(d->jelly == jars-50 && day_slots(d,FLORIST) == 2);
+    editor_action(&game,(Action){ACT_CLOSE,0});
+    story_click(&game,day_lot_index(d,PERFUME_LOT));
     reload();
     CHECK(day_production_step(d,900*SIM_HZ,false) && day_collect(d,58));
     press(483,200,ACT_COLLECT,65);

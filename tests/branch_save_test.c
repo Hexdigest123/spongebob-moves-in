@@ -177,7 +177,7 @@ static void purchase(void)
 
     city_branches_step(city,SECOND_GRILL_BUILD-37,false);
     CHECK(!city_location(city,grill)->construction && city_location(city,grill)->opening);
-    CHECK(!day.builder && !day.grill_site);
+    CHECK(!day.builder && !day.branch_sites);
     roundtrip();
     CHECK(city_branch_welcome(city,grill));
     roundtrip();

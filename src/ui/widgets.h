@@ -39,7 +39,7 @@ void ui_text_left(const Ui *ui, Font font, const char *text, Vector2 at, float s
 /* Aspect-fit a whole texture into dest (centred), with an optional drop shadow. */
 void ui_image(const Ui *ui, Texture2D tex, Rectangle dest, Color tint, bool shadow);
 void ui_facing_image(const Ui *ui, int kind, int facing, Rectangle dest, Color tint);
-void ui_second_grill(const Ui *ui, int facing, bool opening, Rectangle dest);
+void ui_grill_image(const Ui *ui, int number, int facing, bool opening, Rectangle dest);
 void ui_placed_image(const Ui *ui, int index, Rectangle dest, Color tint);
 /* Nine-slice: border is a fraction of the source size, drawn `scale` times larger. */
 void ui_nine(const Ui *ui, Texture2D tex, Rectangle dest, float border, float scale, Color tint);
@@ -92,6 +92,8 @@ void finds_panel(Ui *ui);
 void ui_balance(Ui *ui, UiImage icon, int value, float x);
 void task_tracker(Ui *ui);
 void task_panel(Ui *ui);
+Action ui_producer_target(const Game *g, int food, int *seconds);
+bool task_branch_target(const Game *g, int index);
 void dialogue_panel(Ui *ui);
 void level_panel(Ui *ui);
 void passport_panel(Ui *ui);
@@ -148,6 +150,7 @@ Vector2 meal_center(const Game *g, int food);
 void pantry_panel(Ui *ui);
 void product_pages(Ui *ui, ActionType type, int page, int count, float x, float y);
 void recipes_panel(Ui *ui);
+bool ui_recipe_ready(const Game *g, int food);
 void museum_panel(Ui *ui);
 void cookoff_panel(Ui *ui);
 void allowance_panel(Ui *ui);

@@ -161,26 +161,30 @@ one saved boost. The Seed Shop controls the whole garden.
 
 **Stack limits:** start at 40 for crops and fruit, 20 for prepared ingredients
 (including plain Toast) and 10 for finished meals and drinks. Each additional
-placed garden plot adds 10 per crop; a third fruit slot adds 10 per fruit.
-Each extra kitchen slot adds 5 per
-prepared ingredient or meal at that station. The minimum covers one full
+placed garden plot adds 10 per crop; each extra market slot adds 10 per fruit.
+For each tree fruit, the pantry uses the greater of the market limit and
+six times the number of that kind planted. Twelve orange trees give room
+for 72 oranges, including in a town with just the original market.
+Each extra kitchen slot adds 5 per prepared ingredient or meal at that
+station. The minimum covers one full
 run of every usable slot and the largest ingredient requirement, rounded up
 to whole batches. Capacity is derived from the town, not stored separately.
 
 | Item | Starting capacity | Fully expanded |
 |---|---:|---:|
-| Tomatoes, lettuce, onions, potatoes and kelp | 40 (3 plots) | 190 (18 plots) |
-| Krabby Patty, Salad, Sea Sir Salad, Jelly Patty and Kelp Fries | 10 (2 grill slots) | 45 (7 original + 2 second grill slots) |
-| Patty and ketchup | 20 | 55 |
-| Bun, plain Toast and Sponge Cake Square Bake | 20 | 40 |
-| Banana Banana Bread | 10 | 30 |
-| Croutons | 24 (3 batches) | 56 (7 batches) |
+| Tomatoes, lettuce, onions, potatoes and kelp | 40 (3 plots) | 250 (24 plots) |
+| Krabby Patty, Salad, Sea Sir Salad, Jelly Patty and Kelp Fries | 10 (2 grill slots) | 55 (7 original + 2 per additional grill) |
+| Patty and ketchup | 20 | 65 |
+| Bun, plain Toast and Sponge Cake Square Bake | 20 | 70 (7 original + 3 per additional Bakery) |
+| Banana Banana Bread | 10 | 60 |
+| Croutons | 24 (3 batches) | 104 (13 batches) |
 | Jellied Toast | 10 (1 kitchen slot) | 35 (6 slots) |
-| Each of five fruits / each of six Juice Bar drinks | 40 / 10 | 50 / 15 |
-| Sea Salt Ice Cream and Salty Banana / Banana Ice Cream | 10 / 20 | 40 / 50 |
-| Flower and Cup Coral | 40 (1 pot) | 90 (6 pots) |
-| Friendly Flower Bouquet and Capsize For Her | 10 (1 slot) | 40 (7 slots) |
-| Kelp Shake | 10 (2 blenders) | 20 (4 blenders) |
+| Apples, oranges, lemons and limes | 40 | 90 each (7 market slots); 12 matching trees guarantee at least 72 |
+| Bananas / each of six Juice Bar drinks | 40 / 10 | 90 (7 fruit slots) / 35 (7 presses) |
+| Sea Salt Ice Cream and Salty Banana / Banana Ice Cream | 10 / 20 | 110 / 120 (21 freezers) |
+| Flower and Cup Coral | 40 (1 pot) | 150 (12 pots) |
+| Friendly Flower Bouquet and Capsize For Her | 10 (1 slot) | 110 per gift (7 slots at each of three addresses) |
+| Kelp Shake | 10 (2 blenders) | 30 (6 blenders) |
 | Chum Chunks / Patty / Burger | 21 / 20 / 10 | 21 / 25 / 15 |
 
 Currency is separate. Older over-limit stock remains
@@ -266,7 +270,8 @@ Toasterbots aren't on the supplied guest list. Another pair cycles through
 eligible combinations. An expired preview must be refreshed before acceptance.
 Accepting holds the two wish timers without reserving food. Find each diner
 and drag the dish onto their Q-marked cloud in either order. If stock runs
-out, Find kitchen locates the producer. Q tracks both drops, then offers
+out, Find kitchen locates a ready batch, the batch due first or a kitchen
+with room to start one. Q tracks both drops, then offers
 one extra 10% of the combined base wish coins (rounded up) and 10 XP.
 Canceling resumes the remaining timers and keeps any delivery already made.
 
@@ -993,12 +998,15 @@ in stock for Plankton’s next eligible wish. Drag it from the Wishes tray
 for 50 coins and 1 XP plus the ordinary bonus. The Toasterbots can request it
 after they move in. New requests account for burgers already spoken for.
 
-**Flowers and perfume:** **B → Gifts** shows the two shops and free pots.
+**Flowers and perfume:** **B → Gifts** shows the shops and the next pot.
 Level 13 (6,150 XP) teaches Flower, including in older towns. This is a
 recipe, not an item. Level 27 (189,975 XP) and an open Pineapple allow
 the 2×3 Flower Shop for 7,000 coins. Open it to place up to six 1×1 pots
-for free (+5 XP each). Click a pot to plant there or use **Manage pots**
-at the shop for all six. Shift-click plants or collects across pots.
+for free. At 15 occupied civilian homes and 100 civilian meals, buy up to
+six more at 400 coins each. Each placement grants 5 XP. Click a pot to
+plant there or use **Manage pots** at any gift shop to see them all.
+Once a paid pot is placed, Shift-click a recipe to review quantity and
+cost. Shift-click a ripe plant to collect all that fit. Full stacks wait.
 Each growing job stays with its pot when moved. Shop and pot upgrades
 and boosts are independent.
 
@@ -1016,6 +1024,8 @@ for 10 XP, start with one slot and offer six more at 25 jelly each.
 Collect a finished gift, use **Find** on the purple Gifts tray and drag
 the item to its recipient or heart. Meal clouds remain visible beside the
 hearts, including Q markers and timers. **Wishes** returns to the food tray.
+When a gift is out of stock, **Shop** locates a ready batch, the batch
+due first or an open slot. The number identifies which shop to visit.
 Each shop shows the current recipient and payout. Bouquets rotate between
 SpongeBob, Dave and Judy (180 coins, 1 XP). Perfume rotates between Judy
 and Mrs. Puff (215 coins, 1 XP). Only residents in town enter the rotation.
@@ -1037,7 +1047,8 @@ ingredient alone; the separate Coral Bits resource is outside this chain.
 B → Places to buy the 2×2 shop for 6,500 coins. It uses the Juice Bar's
 five-minute desktop build time and pays 10 XP. Start with one freezer.
 Add up to six more for 25 jelly each. Jobs run in parallel and move with
-the building. The station has its own upgrade tiers and boost.
+the building. The two shops share permanent upgrades. Boosts and freezer
+purchases apply only to the selected shop.
 
 | Recipe | Source | Ingredients | Time | XP | Sell |
 |---|---|---|---|---:|---:|
@@ -1114,7 +1125,11 @@ for one rent visit and one 100-coin, 18-XP payment every six production hours.
 
 **Orchard:** the Net Store unlocks Barg'N-Mart (350 coins). Open it to
 use B → Orchard. Plant one 1×1 tree of each kind at its unlock level, then
-one more of that kind every two levels, up to six each (24 total).
+one more of that kind every two levels, up to six each (24 total) in
+Story. At 15 occupied civilian homes and 100 civilian meals, the limit
+rises to twelve each (48 total). No second shop is required. Each card
+shows how many are planted and ripe. **Find ripe tree** prefers a crop
+that fits in the pantry. A click collects one tree even with Shift held.
 
 | Tree | Level | Coins | Growth at 1× |
 |---|---:|---:|---:|
@@ -1387,23 +1402,104 @@ two local activity lights. Check Patrick, map pickups and navigation in
 and `CMakeLists.txt` for purchase order, job accounting and save checks.
 `docs/progression.html` and `packaging/controls.txt` describe the unlock.
 
+**Bakery 2 and Barg'N-Mart 2 (HEX-594, HEX-586, HEX-592):** At 15 occupied
+homes and 100 civilian meals, open City → Expansion. Bakery 2 is on page one
+(2,000 coins, one production minute, three ovens). Barg'N-Mart 2 is on page
+two (2,500 coins, two production minutes, two fruit slots). Each needs its
+original open. Both can be built before buying another restaurant. The two
+markets share specials, quantities and refresh time. Baking Croutons at
+either Bakery counts toward the next lesson. Only a delivery to the named
+resident teaches the recipe.
+
+| What to find | Path | Checks |
+|---|---|---|
+| Sites and production | `src/core/{branches.h,branches.c,branch_jobs.c,work.c,day.h,day_save.c,orchard.c,market.c}` | Slot counts, Patrick, auto-opening, shared upgrades, local boosts. Use `city_harvest_tree` for the whole fruit batch against storage from both markets. Lemons and limes still come from trees. |
+| Numbered locations and controls | `src/{game.h,restaurant.c,city_menu.c,story.c,platform/loop.c}`, `src/ui/{city,menus,activities,pickups,production,recipes}.c`, `src/render/{town.c,homes.h,lighting.c,walk.c}` | The existing shop art carries upright number plates. Locations keeps pairs on the same page. Confirm the last special at one shop, then check the other. |
+| Counter addresses and saves | `src/core/{counter.h,counter.c,city_route.c,city_save.c}`, `tests/{branch_save,shake_branch_save,counter_save,branches,branch_render,city_menu,demand,passport,station_audio}_test.c` | Migrate both purchase orders, resume Patrick and local queues, and serve Toast or Banana Banana Bread at either Bakery. `docs/progression.html` and `packaging/controls.txt` cover play. |
+
+**Juice Bar 2 and Ice Cream Shop 2 (HEX-594, HEX-592):** With 15 occupied
+homes and 100 civilian meals, open City → Expansion. Page one offers Juice
+Bar 2 (3,000 coins, two presses). Page two offers Ice Cream Shop 2 (6,500
+coins, one freezer). Each original must be open. Either new shop takes
+five production minutes and opens automatically. Buy up to six additional
+freezers at each shop for 25 jelly apiece. Patrick's Secret ice cream job
+still uses his Rock and a single cooldown.
+
+| What to find | Path | Checks |
+|---|---|---|
+| Extra presses and freezers | `src/core/{day.h,branches.h,branches.c,branch_jobs.c,city_save.c}`, `src/{game.h,restaurant.c,story.c}`, `src/ui/{menus,production,recipes}.c` | Use `branch_slots` for starting capacity and the address's `slots` for owned capacity. Recheck the shop and count on purchase. Include all working freezers in stock limits. |
+| Addresses and customers | `src/core/{counter.h,counter.c}`, `src/city_menu.c`, `src/ui/{city,counter,housing,wishes}.c`, `src/render/{town.c,homes.h,lighting.c}` | Juice and ice cream counters join service when Krusty Krab 2 or KelpShake 2 opens. Only numbered pairs display the original's 1. Follow either customer and compare both shops' jobs in Locations. |
+| Capacity and task journal | `src/ui/{level,tasks}.c`, `src/ui/widgets.h`, `src/restaurant.c`, `tests/{discovery,requests,passport}_test.c` | Count slots across both grills and bakeries. Bakery guidance and Lunch for Two follow a ready or earlier batch and can find space at a second shop. Recheck the site and price before using jelly to finish a branch. |
+| Checks and player directions | `tests/{branches,branch_render,counter_save,demand,discovery,level,passport,city_menu,station_audio}_test.c`, `docs/progression.html`, `packaging/controls.txt` | Test independent purchases, wrong-shop and stale confirmations, moves, Boost and Upgrade, the seventh freezer, Patrick's single reward and simultaneous pickups. |
+
+**Flower Shop 2 and Perfume Shop 2 (HEX-594, HEX-592):** At 15 occupied
+homes and 100 civilian meals, every chain in City → Expansion can have
+two locations. On page two, Flower Shop 2 costs 7,000 coins and Perfume
+Shop 2 costs 10,000. Each needs its own original open and takes five
+production minutes. Each starts with one slot and can buy six more for
+25 jelly each. All gift shops use the same set of up to twelve pots. Each product keeps
+one recipient, cooldown and Passport history. Gifts stay on the Gifts
+tray and never count as civilian meals. After Full house, Build → Gifts
+lists additional addresses below the originals. Find or move an owned
+shop, including one still under construction. For an unpurchased location,
+open its Expansion page and use Back to return to Gifts.
+
+| What to find | Path | Checks |
+|---|---|---|
+| Sites, production and saved gifts | `src/core/{branches.h,branches.c,branch_jobs.c,day.h,gifts.c,city_save.c}`, `tests/{branches,counter_save}_test.c` | Open the second Flower Shop before placing a pot. Verify that only a town with a pot can have a paid bouquet job. Preserve the slots at each shop and the two shared gift histories. |
+| Navigation and gift controls | `src/{game.h,story.c,restaurant.c,city_menu.c,platform/input.c}`, `src/ui/{city,menus,neighborhood,production,recipes,tasks,wishes}.c`, `src/ui/widgets.h` | Build → Gifts links to each branch by address. Manage pots returns to the selected address. `ui_producer_target` locates the next pickup or available shop. Add slot checks the shop and count. A changed finish price cancels the payment. |
+| Address signs and pickup bubbles | `src/render/{town.c,homes.h,lighting.c}`, `src/pickups.h`, `src/ui/pickups.c`, `tests/{branch_render,pantry}_test.c` | Four Flower Shop facings and two Perfume Shop facings. Seven slots use rows of four and three. If pickups cannot fit near their buildings, the visible bubbles use a compact grid. Check 218 pickups at once after time away. |
+| Walkthroughs and controls | `tests/{city_menu,gifts,passport,station_audio}_test.c`, `docs/progression.html`, `packaging/controls.txt` | Check the two shop pairs in either order. Retrieve gifts, give them to their named recipients and verify the single reward and cooldown for each. |
+
 **City gardens (HEX-593):** `src/core/{expansion,production,day}.{c,h}` keeps
-three additional paid plots available at 5/20 and six total at 10/50.
+three additional paid plots available at 5/20, six total at 10/50 and
+twelve total at 15 occupied civilian homes and 100 civilian meals. The
+garden can reach 24 plots without a second shop. Each City plot costs
+400 coins and adds ten spaces per crop when placed.
 `day_plot_limit` still governs Story milestones. `city_plot_limit` includes
 the additional allowance and `city_plot_price` charges for any earned Story
-plots first. Jobs 72–77 follow the 72 original IDs. The array of physical
-sites stays in purchase order. `src/{game.h,editor.c,story.c}` and
+plots first. Jobs 72–77 retain their IDs and plots 19–24 use jobs 78–83.
+The array of physical sites stays in purchase order. The Seed Shop
+shows up to two rows of twelve jobs. Shift-click a crop to set the
+quantity and review the total. Shift-collect skips full stacks and
+keeps those batches ready. `src/{game.h,editor.c,story.c}` and
 `src/ui/{activities,level,menus,neighborhood,production,recipes,tasks}.c`
 handle individual plots and Seed Shop quantity, cost and timing. The
 planting review keeps street movement and pickups active through
 `src/render/walk.c` and `src/ui/menus.c`.
 `src/core/{city_save.c,day_save.c,day_codec.h}` restore all jobs and origins
 before validating the layout, then check allowances after reading the homes.
-`tests/{day_save,production,passport,shake_branch_save,walk}_test.c` cover old
+`tests/{day,day_save,production,expansion,city_menu,pantry,passport,shake_branch_save,walk}_test.c` cover old
 layouts, new jobs, offline harvesting, mixed purchases and both restaurant
-chains. `four_blenders` checks an hour of 12, 14 and 18 kelp plots at 1× and
+chains. `four_blenders` checks an hour of 12, 14, 18 and 24 kelp plots at 1× and
 20× with an eight-kelp buffer and a reload halfway through. See
 `packaging/controls.txt` and `docs/progression.html` for play.
+
+**City orchards (HEX-593):** `city_tree_limit` in `src/core/expansion.c`
+checks the original market, Story milestones and the shared 15/100 goal.
+`src/core/{day.c,day.h,orchard.c}` keep trees in purchase order.
+`src/core/{branch_jobs.c,production.c,production.h}` apply the same fruit
+limit to both markets and to each whole harvest. `src/{game.h,story.c}` and
+`src/ui/{city,neighborhood,recipes,story}.c` cover purchases, the City shortcut,
+ripe counts and recipe details. For lemons and limes, `story_product_fits`
+uses the actual ripe yield to warn about space. Apples and oranges still
+have two-fruit market orders. Check `tests/{orchard,orchard_story,expansion,city_menu,passport,pantry,counter_save,day_save,shake_branch_save}_test.c`
+for placement, storage, offline growth and cross-version validation.
+
+**City flower pots (HEX-593):** `src/core/{day,expansion,production}.{c,h}`
+and `src/core/city.c` keep free pots in lots 44–49 (jobs 52–57) and paid
+pots in lots 52–57 (jobs 84–89). Use `pot_lot`, `day_pot_at` and
+`job_slot(POTS,ordinal)` to skip Anchor House, Jail, gift shops and gardens.
+The original Flower Shop is required. Each placed pot adds ten spaces per
+ingredient after the first. Twelve pots can supply 98 Flowers and 28 Cup
+Coral for fourteen bouquets and fourteen perfume orders at once.
+`src/{game.h,story.c}`, `src/render/town.c` and
+`src/ui/{activities,city,level,menus,neighborhood,pickups,production,recipes,story}.c`
+handle offers, batch planting, numbered pot jobs and returning to the
+selected shop. The recipe book and pantry use `story_pot_target` to
+find the requested harvest or an available pot.
+`tests/{day,expansion,production,branches,gifts,city_menu,passport,pantry,counter_save}_test.c`
+cover payments, mixed harvests, plant timers, shop addresses and saves.
 
 The first land purchase upgrades that slot to `BBC2`. Saving a Story
 footprint outside the original square upgrades it to `BBC3`. A first
@@ -1440,7 +1536,7 @@ eligibility and the next pickup. See `tests/{civilian_wishes,civilian_meal,shake
 `docs/progression.html` and `packaging/controls.txt`. Run `civilian_meal_test --render`
 to check the straw against all 53 mouths in both directions.
 
-**Civilian counters (HEX-589, HEX-592):** Open either second restaurant to
+**Civilian counters (HEX-589, HEX-592):** Open any extra Krusty Krab or KelpShake to
 enable four optional spaces at each open Krusty Krab, Bakery, Juice Bar
 and Ice Cream Shop. KelpShake counters also require Dave's first
 transformation. The player chooses prepared meals and quantities.
@@ -1469,6 +1565,80 @@ four spaces at each address keep their positions. Emptying the counters
 restores the earliest format that can hold the town. For towns with a second
 restaurant, compare the last loaded or saved slot checksum before replacing an
 existing City file, including after withdrawing the last meal.
+
+Buying Bakery 2 or Barg'N-Mart 2 requires `BBCD` (Wave 39). Keep the
+100-byte branch records in purchase order. After the tasting records,
+write a 32-bit count of stocked counters. Each has a 64-bit building ID
+and four 20-byte portions, in counter index order. Skip empty counters and
+reject unknown, duplicate or out-of-order addresses. The previous seven
+counter indices and `BBCB` / `BBCC` layouts stay fixed for earlier saves.
+
+Buying Juice Bar 2 or Ice Cream Shop 2 uses `BBCE` (Wave 40) with the
+same layout as `BBCD`. The second freezer shop's purchased capacity is
+the slot count in its 100-byte record. Story retains the first shop's
+extra freezer count. Reject a replacement that loses a paid freezer at
+either location. After the Bakery 2 counter come Juice Bar 2 and Ice
+Cream Shop 2 in the address order used for stocked counters.
+
+Buying Flower Shop 2 or Perfume Shop 2 uses `BBCF` (Wave 41). Both use
+the branch record's local slot count. The Story image keeps both sets of
+gift recipients, delivery counts, cooldowns and original slot upgrades.
+Neither gift shop adds a food counter. Earlier towns keep their formats.
+
+The seventh paid City plot requires `BBCG` (Wave 42), even if not all
+twelve Story plots have been earned. Keep `BBC9` through `BBCF` at six
+16-byte garden records. `BBCG` stores one record per paid City plot
+after the count. These cover physical plots 13 onward, with unused entries
+empty until outstanding Story purchases fill the gaps. A move onto
+(-1, -1) sets the corresponding plot mask bit. With paid City plots,
+an intervening save also blocks stale replacements in towns without branches.
+
+The seventh tree of any one kind requires `BBCH` (Wave 43), even if
+the orchard still fits in the original 24 records. `src/core/{day_codec.h,day_save.c,city_save.c}`
+leave `BBDT` and every earlier City layout intact. `BBCH` uses one garden
+record per paid City plot, including zero when none were bought, then a
+32-bit total tree count and one 20-byte record for each tree from 25 on
+(kind, signed x and y, remaining ticks, yield). Restore these before checking
+the Story layout, then verify the unlock against the loaded households.
+The tree kind marks presence, so (-1, -1) needs no separate mask.
+For both plain Story and City slots, `src/core/{city_internal.h,city_save.c}`
+track the checksum read from disk or returned after a successful save.
+If either copy has a tree, an intervening save blocks the older session
+from replacing it. This also applies when a town first buys outer land.
+`tests/{outer_save,shake_branch_save}_test.c` cover both formats and the
+transition between them.
+
+The seventh flower pot requires `BBCI` (Wave 44). The original six stay
+in the `BBE7` section. `src/core/{city_save.c,day_save.c,day_codec.h}`
+write one record per paid garden plot, followed by the `BBCH` orchard
+section (zero count unless a kind exceeds six), then a 32-bit paid pot
+count from one to six. Each 20-byte pot record stores signed x and y,
+facing, crop and remaining ticks. The existing lot mask distinguishes
+(-1, -1) from an absent pot. A stale save cannot replace a pot placement,
+move or harvest, including in Story before the first paid pot.
+
+**Third locations (HEX-586, HEX-592, HEX-594):** At 25 occupied civilian
+homes and 200 civilian meals, each eligible chain can have three locations.
+Open the original and buy number 2 before buying number 3. Sites count, so
+the two purchases can overlap if both workers are free. Each address uses
+the second shop's price, duration and starting capacity. Only Krusty Krab 2
+has the illuminated marquee and Grand Opening. Number 3 uses a numbered
+plate and opens automatically. The 35/300 milestone is a preview.
+With eight kelp in reserve and immediate harvesting, twenty kelp plots
+can supply all six base-speed blenders for 120 shakes per production hour.
+
+| What | Paths | Checks |
+|---|---|---|
+| Ownership, work and production | `src/core/{branches.c,branches.h,branch_jobs.c,work.c,day.h,city_save.c}`, `tests/{branches,branch_jobs,counter_save}_test.c` | Look up a sibling with `city_numbered`, retain its permanent ID. `branch_target` and `branch_site_bit` use the station and address number. Move, finish and reload one site while Patrick is working at another. |
+| Locations, menus and guidance | `src/{city_menu.c,city_menu.h,editor.c,game.h,restaurant.c,story.c}`, `src/ui/{activities,city,level,menus,neighborhood,production,recipes,story,tasks,wishes}.c`, `tests/{city_menu,passport,station_audio}_test.c` | Group each chain on one Locations page. Check Build → Gifts, local purchases, boosts, shared upgrades, blocked pickups, the selected pot return address and stale confirmations. |
+| Map and pickups | `src/render/{town.c,lighting.c,homes.h,walk.c}`, `src/ui/{widgets.c,widgets.h,pickups.c}`, `src/pickups.h`, `tests/{branch_render,pantry}_test.c` | Reuse existing shop art. Check placement, signs, all facings, night lighting, hit targets, free moves and full queues at all three shops. |
+| Counter addresses | `src/core/{counter.h,counter.c,counter_walk.c,demand.c}`, `tests/{civilian_wishes,demand,counter_save}_test.c` | Counters 11–15 belong to the third grill, shake bar, Bakery, Juice Bar and Ice Cream Shop, respectively. All 15 can hold 60 servings in total. |
+
+Buying any third location requires `BBCJ` (Wave 45). Keep the 100-byte
+branch records in purchase order with a unique number per chain. The
+builder flag applies to one record. The paid pot count may now be zero.
+Counter records continue to identify permanent addresses. Existing towns
+stay on the earliest format that represents their actual purchases.
 
 `BBC1` is the isolated engineering format. Story rejects it and the
 engineering writer refuses to replace Story files.

@@ -27,14 +27,17 @@ const int lot_kinds[LOT_COUNT] = {
     BARNACLE_STATUE, JUKEBOX, GOO_SIGN, CINEMA, CHUM_BUCKET, GYM, BOATING_SCHOOL, PUFF_HOME,
     MUSEUM, CHUMINATOR, WORKSHOP, POLICE_STATION, KELPSHAKE, TICKI_SIGN, ICE_CREAM,
     FLOWER_SHOP, PERFUME_SHOP, FLOWER_POT, FLOWER_POT, FLOWER_POT, FLOWER_POT, FLOWER_POT, FLOWER_POT,
-    [ANCHOR_LOT]=ANCHOR_HOME, [JAIL_LOT]=JAIL
+    [ANCHOR_LOT]=ANCHOR_HOME, [JAIL_LOT]=JAIL,
+    [FIRST_CITY_POT]=FLOWER_POT, FLOWER_POT, FLOWER_POT, FLOWER_POT, FLOWER_POT, FLOWER_POT
 };
 const int lot_prices[LOT_COUNT] = {
     0, DAVE_PRICE, BAKERY_PRICE, PATRICK_PRICE, SQUIDWARD_PRICE, NET_PRICE,
     200, 1500, 250, 600, 350, 1500, 15, 50, 25, 30,
     45, 25, 90, 120, 75, 100, 40, 60, 15, 30, 80, 80, 50, 200, CINEMA_PRICE, CHUM_PRICE, GYM_PRICE,
     SCHOOL_PRICE, PUFF_PRICE, MUSEUM_PRICE, CHUMINATOR_PRICE, WORKSHOP_PRICE, POLICE_PRICE,
-    KELPSHAKE_PRICE, 300, 6500, 7000, 10000, [ANCHOR_LOT]=ANCHOR_PRICE, [JAIL_LOT]=JAIL_PRICE
+    KELPSHAKE_PRICE, 300, 6500, 7000, 10000, [ANCHOR_LOT]=ANCHOR_PRICE, [JAIL_LOT]=JAIL_PRICE,
+    [FIRST_CITY_POT]=CITY_POT_PRICE, CITY_POT_PRICE, CITY_POT_PRICE,
+    CITY_POT_PRICE, CITY_POT_PRICE, CITY_POT_PRICE
 };
 const int light_kinds[LIGHT_COUNT] = {
     LANTERN, GAS_LAMP, JACK_LANTERN, TIKI_TORCH, STREET_LIGHT, TWIN_LIGHT, SUNSET_LIGHT
@@ -196,6 +199,23 @@ int day_lot_index(const FirstDay *day, int lot)
     return index;
 }
 
+int pot_lot(int ordinal)
+{
+    if ((unsigned)ordinal >= POT_LIMIT) return -1;
+    return ordinal < POT_COUNT ? FIRST_POT+ordinal : FIRST_CITY_POT+ordinal-POT_COUNT;
+}
+
+int day_pot_at(const FirstDay *day, Cell cell)
+{
+    if (!day) return -1;
+    for (int i = 0; i < POT_LIMIT; ++i) {
+        int lot = pot_lot(i);
+        if (!day_placed(day,lot)) break;
+        if (day->lots[lot].x == cell.x && day->lots[lot].y == cell.y) return i;
+    }
+    return -1;
+}
+
 int day_fulfilled(const FirstDay *day)
 {
     int total = 0;
@@ -231,8 +251,12 @@ int day_next_plot_wishes(const FirstDay *day)
 int day_slots(const FirstDay *day, Station station)
 {
     if (station == POTS) {
+        if (!day_built(day,FLOWER_LOT)) return 0;
         int n = 0;
-        while (n < POT_COUNT && day_built(day,FIRST_POT+n)) ++n;
+        while (n < POT_LIMIT && day_built(day,pot_lot(n))) {
+            if (n == POT_COUNT && day_housing_status(day) != HOUSING_READY) break;
+            ++n;
+        }
         return n;
     }
     if (station == FLORIST || station == PERFUMERY) {
@@ -280,13 +304,12 @@ bool day_add_freezer(FirstDay *day)
 int day_stock_limit(const FirstDay *day, int food)
 {
     if (!day || food < 0 || food >= FOOD_COUNT) return 0;
-    return stock_limit(food,day_slots(day,recipes[food].station));
+    return day_stock_limit_with_slots(day,food,day_slots(day,recipes[food].station));
 }
 
 bool day_batch_fits(const FirstDay *day, int food)
 {
-    if (!day || food < 0 || food >= FOOD_COUNT) return false;
-    return batch_fits(&day->kitchen,food,day_slots(day,recipes[food].station));
+    return day && batch_fits_limit(&day->kitchen,food,day_stock_limit(day,food));
 }
 
 static bool station_open(const FirstDay *day, Station station)
@@ -295,11 +318,20 @@ static bool station_open(const FirstDay *day, Station station)
            day_slots(day,station) > 0;
 }
 
+int day_story_plots(const FirstDay *day)
+{
+    if (!day || (unsigned)day->city_plots > CITY_PLOTS) return 0;
+    int story = day_slots(day,FARM) - day->city_plots;
+    // Full house requires Patrick and Squidward, so both of their plots must
+    // precede the first City purchase. Delivery milestones can come later.
+    int minimum = day->city_plots ? START_PLOTS + 2 : START_PLOTS;
+    return story >= minimum && story <= day_plot_limit(day) ? story : 0;
+}
+
 int day_plot_price(const FirstDay *day)
 {
     static const int prices[STORY_EXTRA_PLOTS] = {25,50,75,100,150,200,250,300,400};
-    if (!day || (unsigned)day->city_plots > CITY_PLOTS) return 0;
-    int purchased = day_slots(day, FARM) - START_PLOTS - day->city_plots;
+    int purchased = day_story_plots(day) - START_PLOTS;
     return (unsigned)purchased < STORY_EXTRA_PLOTS ? prices[purchased] : 0;
 }
 
@@ -638,6 +670,13 @@ bool day_town(const FirstDay *day, Town *town)
     if ((day->lot_flips | day->lot_backs | day->seam_lots) & ~(UINT64_MAX >> (64 - LOT_COUNT)) ||
         (day->seam_plots & ~(UINT32_MAX >> (32 - EXTRA_PLOTS)))) return false;
     if (((unsigned)day->opening_flips | day->opening_backs) >= (1u << DAY_OPENING)) return false;
+    // Both runs form one sequence. The City save checks civilian progress
+    // once the households have been read.
+    for (int i = day_slots(day,POTS); i < POT_LIMIT; ++i) {
+        int lot = pot_lot(i);
+        Job job = day->kitchen.jobs[job_slot(POTS,i)];
+        if (day_placed(day,lot) || day->construction[lot] || job.food != -1 || job.ticks) return false;
+    }
     Town next = {0};
     for (int y = 0; y < TOWN_SIZE; ++y) {
         for (int x = 0; x < TOWN_SIZE; ++x) {
@@ -685,10 +724,9 @@ bool day_town(const FirstDay *day, Town *town)
         next.flipped[next.count] = (unsigned char)flipped;
         next.objects[next.count++] = o;
     }
-    int purchased = day_slots(day, FARM) - START_PLOTS;
-    if ((unsigned)day->city_plots > CITY_PLOTS || day->city_plots > purchased ||
-        START_PLOTS + purchased - day->city_plots > day_plot_limit(day) ||
-        (day->city_plots && day_housing_status(day) != HOUSING_READY)) return false;
+    int story = day_story_plots(day);
+    if (!story || (day->city_plots && day_housing_status(day) != HOUSING_READY)) return false;
+    int purchased = story - START_PLOTS + day->city_plots;
     for (int i = 0; i < EXTRA_PLOTS; ++i) {
         Cell c = day->extra_plots[i];
         bool seam = day->seam_plots & (UINT32_C(1) << i);
@@ -905,8 +943,7 @@ static bool new_lot_allowed(const FirstDay *day, int lot)
 {
     if (lot == FLOWER_LOT)
         return day_built(day,PINEAPPLE_LOT) && town_level(day->kitchen.xp).number >= FLOWER_LEVEL;
-    if (lot >= FIRST_POT && lot <= LAST_POT)
-        return day_built(day,FLOWER_LOT) && (lot == FIRST_POT || day_built(day,lot-1));
+    if (lot_kinds[lot] == FLOWER_POT) return day_built(day,FLOWER_LOT);
     if (lot == PERFUME_LOT)
         return day_built(day,FIRST_POT) && town_level(day->kitchen.xp).number >= PERFUME_LEVEL &&
                (day_present(day,JUDY) || day_present(day,PUFF));
@@ -1216,7 +1253,10 @@ bool day_valid(const FirstDay *day)
 
 bool day_unlocked(const FirstDay *day, int lot)
 {
-    return lot >= 0 && lot < LOT_COUNT && !day_placed(day,lot) && !day_stored(day,lot) && lot_allowed(day,lot);
+    if (lot < 0 || lot >= LOT_COUNT || day_placed(day,lot) || day_stored(day,lot)) return false;
+    if (lot_kinds[lot] == FLOWER_POT && (lot > LAST_POT || pot_lot(day_slots(day,POTS)) != lot))
+        return false;
+    return lot_allowed(day,lot);
 }
 
 PlaceResult day_check(const FirstDay *day, const Town *town, Object object, int moving)
@@ -1372,7 +1412,7 @@ static const Payout build_bonus[LOT_COUNT] = {
 
 static bool finish_build(FirstDay *day, int lot)
 {
-    Payout reward = lot >= FIRST_POT && lot <= LAST_POT ? (Payout){0,5,0} : build_bonus[lot];
+    Payout reward = lot_kinds[lot] == FLOWER_POT ? (Payout){0,5,0} : build_bonus[lot];
     if (!day_credit(day,reward)) return false;
     if (lot == NET_LOT) {
         // Separate stream: fishing never changes the next wish or bonus.
@@ -1434,44 +1474,51 @@ static bool place_build(City *city, FirstDay *day, Town *town, Object object, in
     if (!day_layout_cell(day,origin) || !valid_facing(object.kind, flipped)) return false;
     // Validate before reconstructing: a new object must never force an
     // existing campus into the compact compatibility layout.
-    if (city && object.kind == GARDEN) {
+    if (city && (object.kind == GARDEN || object.kind == FLOWER_POT || orchard_kind(object.kind))) {
+        // A stale preview can have the same object count but a different occupied cell.
         Town current;
         if (!day_town(day,&current) || town->count != current.count ||
+            day_check_facing(day,town,object,-1,flipped) != PLACE_OK ||
             city_check_story(city,&current,object,-1,flipped) != PLACE_OK) return false;
     } else if ((object.kind == BOATING_SCHOOL && (timed || signed_layout(day))) || day_placed(day,SCHOOL_LOT)) {
         Town current;
         if (!day_town(day,&current) || day_check_facing(day,&current,object,-1,flipped) != PLACE_OK)
             return false;
     }
-    FirstDay next = *day;
-    int type = light_type(object.kind);
-    if (type >= 0) {
-        int n = day_lights(day);
-        if (!day_built(day,PINEAPPLE_LOT) || n == LIGHT_LIMIT ||
-            day->kitchen.coins < light_prices[type]) return false;
-        next.lights[n] = object;
-        if (flipped) next.light_flips |= UINT32_C(1) << n;
-        next.kitchen.coins -= light_prices[type];
-    } else if (orchard_kind(object.kind)) {
-        if (flipped || !orchard_plant(&next,object)) return false;
-    } else if (object.kind == GARDEN) {
-        int plots = day_slots(day, FARM), price = city_plot_price(city,day);
-        if (!price || day->kitchen.coins < price) return false;
-        // The last Story plot and a City plot can have the same price.
-        if (plots - day->city_plots == day_plot_limit(day)) ++next.city_plots;
-        place_plot(&next, plots - START_PLOTS, origin);
-        next.kitchen.coins -= price;
+    FirstDay next;
+    if (orchard_kind(object.kind)) {
+        if (flipped || !orchard_plant_next(city,day,object,&next)) return false;
     } else {
-        int lot = 0;
-        while (lot < LOT_COUNT && (object.kind != lot_kinds[lot] || day_placed(day,lot))) ++lot;
-        if (lot == LOT_COUNT || !day_unlocked(day, lot) || day->kitchen.coins < lot_prices[lot])
-            return false;
-        place_lot(&next, lot, origin, flipped);
-        next.kitchen.coins -= lot_prices[lot];
-        if (timed && build_ticks(lot)) {
-            if (!city_work_slots(city,day) || !day_can_credit(&next, build_bonus[lot])) return false;
-            next.construction[lot] = build_ticks(lot);
-        } else if (!finish_build(&next, lot)) return false;
+        next = *day;
+        int type = light_type(object.kind);
+        if (type >= 0) {
+            int n = day_lights(day);
+            if (!day_built(day,PINEAPPLE_LOT) || n == LIGHT_LIMIT ||
+                day->kitchen.coins < light_prices[type]) return false;
+            next.lights[n] = object;
+            if (flipped) next.light_flips |= UINT32_C(1) << n;
+            next.kitchen.coins -= light_prices[type];
+        } else if (object.kind == GARDEN) {
+            int plots = day_slots(day, FARM), price = city_plot_price(city,day);
+            if (!price || day->kitchen.coins < price) return false;
+            // The last Story plot and a City plot can have the same price.
+            if (plots - day->city_plots == day_plot_limit(day)) ++next.city_plots;
+            place_plot(&next, plots - START_PLOTS, origin);
+            next.kitchen.coins -= price;
+        } else {
+            int lot = 0;
+            while (lot < LOT_COUNT && (object.kind != lot_kinds[lot] || day_placed(day,lot))) ++lot;
+            if (lot == LOT_COUNT || day->kitchen.coins < lot_prices[lot]) return false;
+            bool available = object.kind == FLOWER_POT ? city_pot_available(city,day,lot) :
+                                                        day_unlocked(day,lot);
+            if (!available) return false;
+            place_lot(&next, lot, origin, flipped);
+            next.kitchen.coins -= lot_prices[lot];
+            if (timed && build_ticks(lot)) {
+                if (!city_work_slots(city,day) || !day_can_credit(&next, build_bonus[lot])) return false;
+                next.construction[lot] = build_ticks(lot);
+            } else if (!finish_build(&next, lot)) return false;
+        }
     }
     if (!day_town(&next, town)) return false;
     *day = next;
@@ -1770,7 +1817,8 @@ bool day_discard_with_slots(FirstDay *day, int slot, int food, int slots)
     if (!day || slots <= 0 || food < 0 || food >= FOOD_COUNT || !slot_open(day,slot) ||
         !day_recipe(day,food) || !kitchen_valid(&day->kitchen)) return false;
     Job *job = &day->kitchen.jobs[slot];
-    if (job->food != food || job->ticks || batch_fits(&day->kitchen,food,slots)) return false;
+    if (job->food != food || job->ticks ||
+        batch_fits_limit(&day->kitchen,food,day_stock_limit_with_slots(day,food,slots))) return false;
     *job = (Job){-1, 0};
     return true;
 }
@@ -1786,7 +1834,8 @@ bool day_collect_with_slots(FirstDay *day, int slot, int slots)
     int food = day->kitchen.jobs[slot].food;
     if (!day_recipe(day, food)) return false;
     FirstDay next = *day;
-    if (!kitchen_collect_with_slots(&next.kitchen,slot,slots)) return false;
+    int limit = day_stock_limit_with_slots(day,food,slots);
+    if (!kitchen_collect_with_limit(&next.kitchen,slot,limit)) return false;
     // The standalone kitchen already credited the recipe XP. Settle that
     // crossing before evaluating any first-harvest bonuses on the same copy.
     if (!day_credit(&next,level_rewards(day->kitchen.xp,next.kitchen.xp))) return false;

@@ -8,6 +8,7 @@
 #include "platform/intro.h"
 #include "render/hunt.h"
 #include "render/homes.h"
+#include "ui/widgets.h"
 
 #include <limits.h>
 #include <math.h>
@@ -184,8 +185,44 @@ static bool single_plot(const Game *g)
             g->town.objects[g->production_index].kind == FLOWER_POT);
 }
 
+// Manage pots uses the original shop's index for the shared grid, with the
+// optional branch address reserved for the return trip.
+static bool pot_selection(const Game *g)
+{
+    int index = g->production_index;
+    const FirstDay *d = &g->day;
+    if (g->station != POTS || g->branch_selected || index < 0 || index >= g->town.count ||
+        (g->city && city_story(g->city) != d) || !day_slots(d,POTS)) return false;
+    int kind = g->town.objects[index].kind;
+    if (kind == FLOWER_POT)
+        return g->slot >= 0 && g->slot == job_slot(POTS,pot_number(g,index)-1);
+    if (g->slot != -1 || (kind != FLOWER_SHOP && kind != PERFUME_SHOP)) return false;
+    Station shop = kind == FLOWER_SHOP ? FLORIST : PERFUMERY;
+    if (!chain_open(d,shop) || index != day_lot_index(d,shop == FLORIST ? FLOWER_LOT : PERFUME_LOT))
+        return false;
+    if (!g->house_selected) return true;
+    const CityBranch *b = city_location(g->city,g->house_selected);
+    return b && b->station == shop && !b->construction && !b->opening;
+}
+
+// A branch uses its permanent address in place of a Story object index.
+static const CityBranch *production_branch(const Game *g)
+{
+    const CityBranch *b = city_location(g->city,g->branch_selected);
+    if (!b || b->station != g->station || b->construction || b->opening || !branch_slots_valid(b) ||
+        g->production_index != -1 || city_story(g->city) != &g->day) return NULL;
+    return b;
+}
+
 int available_slot(const Game *g)
 {
+    if (g->branch_selected) {
+        const CityBranch *b = production_branch(g);
+        if (b)
+            for (int i = 0; i < b->slots; ++i)
+                if (b->jobs[i].food < 0) return i;
+        return -1;
+    }
     const Job *jobs = g->day.kitchen.jobs;
     int count = day_slots(&g->day,g->station);
     bool single = single_plot(g);
@@ -207,7 +244,7 @@ static void center_building(Game *g, int index)
 static void preview(Game *g, int kind, int moving)
 {
     g->branch_preview = false;
-    g->branch_moving = 0;
+    g->branch_moving = g->branch_selected = 0;
     g->house_moving = 0;
     g->restore_lot = 0;
     g->pinned = moving >= 0 && g->panel == LIST_PANEL && catalog_flippable(kind);
@@ -358,12 +395,15 @@ void story_feed_fish(Game *g, CityId fish, uint64_t offer)
                                 paid.jelly == 2 ? "   +2 jelly" : paid.jelly ? "   +1 jelly" : ""));
 }
 
+static bool gift_shop_selected(const Game *g);
+
 static void preview_lot(Game *g, int lot)
 {
     if (lot >= TREE_OFFER && lot < TREE_OFFER+TREE_TYPES) {
         int i = lot-TREE_OFFER, kind = APPLE_TREE+i;
-        if (day_trees(&g->day,-1) < TREE_LIMIT &&
-            day_trees(&g->day,kind) < day_tree_limit(&g->day,kind) &&
+        int limit = city_tree_limit(g->city,&g->day,kind);
+        int capacity = limit > STORY_TREES_PER_KIND ? TREE_LIMIT : STORY_TREES;
+        if (day_trees(&g->day,-1) < capacity && day_trees(&g->day,kind) < limit &&
             g->day.kitchen.coins >= tree_defs[i].price) preview(g,kind,-1);
         return;
     }
@@ -381,7 +421,14 @@ static void preview_lot(Game *g, int lot)
         preview(g,GARDEN,-1);
         return;
     }
-    if ((unsigned)lot >= LOT_COUNT || !day_unlocked(&g->day, lot)) return;
+    if ((unsigned)lot >= LOT_COUNT) return;
+    if (lot_kinds[lot] == FLOWER_POT) {
+        bool gifts = g->panel == BUILD_PANEL && g->build_page == GIFT_PAGE;
+        bool shop = g->panel == PRODUCTION_PANEL &&
+                    (pot_selection(g) || (g->station == FLORIST && gift_shop_selected(g)));
+        if (g->tool != BROWSE || g->drag_food >= 0 || (!gifts && !shop) ||
+            !city_pot_available(g->city,&g->day,lot)) return;
+    } else if (!day_unlocked(&g->day,lot)) return;
     if (lot == DAVE_LOT && g->day.kitchen.coins < DAVE_PRICE) {
         editor_message(g, "Dave's house costs 150 coins. Collect Pineapple rent.");
         return;
@@ -395,6 +442,7 @@ static void preview_lot(Game *g, int lot)
                                      lot_prices[lot]-g->day.kitchen.coins));
         return;
     }
+    if (lot_kinds[lot] == FLOWER_POT) g->pot_offer = lot;
     preview(g, lot_kinds[lot], -1);
 }
 
@@ -410,8 +458,8 @@ static void open_building(Game *g, int lot)
         editor_message(g,"Plankton opened the Chum Bucket!   +10 XP");
     } else if (who == PATRICK || who == SQUIDWARD) {
         editor_message(g,TextFormat("%s moved in!   +10 XP   Grill: %d   Bakery: %d   Plots: up to %d",
-                       resident_names[who],day_slots(&g->day,GRILL),
-                       day_slots(&g->day,OVEN),city_plot_limit(g->city,&g->day)));
+                       resident_names[who],city_slots(g->city,&g->day,GRILL),
+                       city_slots(g->city,&g->day,OVEN),city_plot_limit(g->city,&g->day)));
     } else if (who == PEARL) {
         editor_message(g,"Pearl moved into the Anchor House!   +10 XP");
     } else if (who == MAN_RAY) {
@@ -542,6 +590,10 @@ static void confirm_lot(Game *g)
             editor_message(g,"Check your coins and choose a plot again in Build.");
             return;
         }
+        if (o.kind == FLOWER_POT && !pot_offer_current(g)) {
+            editor_message(g,"Check your coins and choose a pot again in Build > Gifts.");
+            return;
+        }
         if (!city_begin_build(g->city, &g->day, &g->town, o, g->preview_flipped)) {
             editor_message(g, preview_result(g) == PLACE_OK ? "Couldn't build here. Check your coins and lot."
                                                            : "Not enough room here. Choose another spot.");
@@ -646,9 +698,7 @@ static void visit_parcel(Game *g, Action action)
 
 static int garden_slot(const Game *g, int index)
 {
-    int plot = 0;
-    for (int i = 0; i < index; ++i) plot += g->town.objects[i].kind == GARDEN;
-    return job_slot(FARM,plot);
+    return job_slot(FARM,garden_number(g,index)-1);
 }
 
 // Only an actual object click can open production. The seed shop oversees
@@ -672,7 +722,8 @@ static void station(Game *g, int index)
     g->branch_selected = 0;
     g->slot = -1;
     if (kind == FLOWER_POT) {
-        g->slot = job_slot(POTS,index-day_lot_index(&g->day,FIRST_POT));
+        g->slot = job_slot(POTS,pot_number(g,index)-1);
+        if (g->slot < 0) return;
     } else if (kind == GARDEN) {
         g->slot = garden_slot(g,index);
     }
@@ -687,6 +738,9 @@ static void show_address(Game *g, int index)
 {
     if (index < 0 || index >= g->town.count) return;
     center_building(g,index);
+    g->following = 0;
+    g->house_follow = g->branch_selected = 0;
+    g->house_highlight = 0;
     g->find_index = index;
     g->find_left = 5;
     g->panel = NO_PANEL;
@@ -694,23 +748,93 @@ static void show_address(Game *g, int index)
     g->cue = CUE_TAP;
 }
 
+// Find and the stock warnings agree on which crop can be picked. Keep the
+// first ripe tree as a fallback when all harvests need more pantry space.
+static const FruitTree *tree_target(const Game *g, int food, bool *fits)
+{
+    const FirstDay *d = &g->day;
+    int room = city_stock_limit(g->city,d,food)-d->kitchen.stock[food];
+    const FruitTree *first = NULL, *ripe = NULL;
+    for (int i = 0; i < TREE_LIMIT && d->trees[i].kind; ++i) {
+        const FruitTree *tree = d->trees+i;
+        if (!orchard_kind(tree->kind) || tree_defs[tree->kind-APPLE_TREE].food != food) continue;
+        if (!first) first = tree;
+        if (tree->ticks) continue;
+        if (!ripe) ripe = tree;
+        if (tree->yield <= room) {
+            ripe = tree;
+            break;
+        }
+    }
+    // Until a tree ripens, keep the usual minimum-yield warning.
+    if (fits) *fits = room >= (ripe ? ripe->yield : recipes[food].yield);
+    return ripe ? ripe : first;
+}
+
+bool story_product_fits(const Game *g, int food)
+{
+    if (!g) return false;
+    if (!orchard_only(food)) return city_batch_fits(g->city,&g->day,food);
+    bool fits;
+    tree_target(g,food,&fits);
+    return fits;
+}
+
+// Locate the requested harvest first. While it grows, a vacant pot lets
+// the player start another batch. A full pantry points back to the harvest.
+int story_pot_target(const Game *g, int food)
+{
+    if (food != SEA_FLOWER && food != CUP_CORAL) return -1;
+    const FirstDay *d = &g->day;
+    int count = day_slots(d,POTS), empty = -1, match = -1, ticks = INT_MAX;
+    for (int i = 0; i < count; ++i) {
+        Job job = d->kitchen.jobs[job_slot(POTS,i)];
+        if (job.food < 0 && empty < 0) empty = i;
+        if (job.food != food || job.ticks >= ticks) continue;
+        if (!job.ticks) return i;
+        match = i;
+        ticks = job.ticks;
+    }
+    if (empty >= 0 && (match < 0 ||
+        (story_product_fits(g,food) && day_can_start(d,job_slot(POTS,empty),food))))
+        return empty;
+    return match >= 0 ? match : count ? 0 : -1;
+}
+
+static void find_pot(Game *g, int food)
+{
+    int pot = story_pot_target(g,food);
+    if (pot >= 0) show_address(g,day_lot_index(&g->day,pot_lot(pot)));
+    else editor_message(g,"Place a Flower Pot in Build > Gifts.");
+}
+
 static void find_building(Game *g, int kind)
 {
+    if (g->panel == RECIPES_PANEL && kind != NET_STORE && kind != CHUM_BUCKET) {
+        int i = 0;
+        while (i < FOOD_COUNT && recipes[i].did != g->book_product) ++i;
+        Action current = ui_producer_target(g,i,NULL);
+        if (current.type != ACT_FIND || current.value != kind) return;
+    }
+    if (g->panel == NO_PANEL && showing_gifts(g) && (kind == FLOWER_SHOP || kind == PERFUME_SHOP)) {
+        int food = kind == FLOWER_SHOP ? BOUQUET : CAPSIZE;
+        if (g->day.kitchen.stock[food] || ui_producer_target(g,food,NULL).type != ACT_FIND) return;
+    }
+    if (kind == FLOWER_POT && g->panel == RECIPES_PANEL) {
+        if (g->book_product == recipes[SEA_FLOWER].did) find_pot(g,SEA_FLOWER);
+        if (g->book_product == recipes[CUP_CORAL].did) find_pot(g,CUP_CORAL);
+        return;
+    }
     int target = -1;
-    for (int i = 0; i < g->town.count; ++i) {
-        Object o = g->town.objects[i];
-        if (o.kind != kind) continue;
-        if (!orchard_kind(kind)) {
-            target = i;
-            break;
-        }
-        int slot = day_tree_at(&g->day,(Cell){o.x,o.y});
-        if (slot < 0) continue;
-        if (target < 0) target = i;
-        if (!g->day.trees[slot].ticks) {
-            target = i;
-            break;
-        }
+    if (orchard_kind(kind)) {
+        const FruitTree *tree = tree_target(g,tree_defs[kind-APPLE_TREE].food,NULL);
+        if (tree) target = town_at(&g->town,footprints,(Cell){tree->x,tree->y});
+    } else {
+        for (int i = 0; i < g->town.count; ++i)
+            if (g->town.objects[i].kind == kind) {
+                target = i;
+                break;
+            }
     }
     if (target >= 0) {
         show_address(g,target);
@@ -718,6 +842,24 @@ static void find_building(Game *g, int kind)
     }
     editor_message(g, orchard_kind(kind) ? "Plant a tree in Build > Orchard." :
                    kind == BAKERY ? "Build the bakery to bake buns." : "This building isn't here yet.");
+}
+
+static void tray_hint(Game *g, int food)
+{
+    Station s = recipes[food].station;
+    if (!city_second(g->city,s)) {
+        editor_message(g,food == BOUQUET ? "Arrange a bouquet at the Flower Shop." :
+                         food == CAPSIZE ? "Mix a bottle at the Perfume Shop." : meal_hint(food));
+        return;
+    }
+    int seconds;
+    Action target = ui_producer_target(g,food,&seconds);
+    const CityBranch *b = target.type == ACT_BRANCH_FIND ? city_branch(g->city,target.value) : NULL;
+    const char *shop = TextFormat("%s %d",chain_name(s),b ? b->number : 1);
+    const char *name = recipes[food].name;
+    editor_message(g,seconds == 0 ? TextFormat("Collect %s at the %s.",name,shop) :
+                     seconds > 0 ? TextFormat("%s: %s ready in %d:%02d.",shop,name,seconds/60,seconds%60) :
+                                   TextFormat("Make %s at the %s.",name,shop));
 }
 
 static void center_resident(Game *g, int who)
@@ -1456,7 +1598,7 @@ static AudioCue collect_sound(int food)
     }
 }
 
-// Prioritize the selected plot when supplies are limited. A garden quote
+// Prioritize the selected plot or pot when supplies are limited. A quote
 // runs these same starts against a copy, including all recipe checks.
 static int start_original_jobs(const Game *g, FirstDay *d, int food, bool all, int limit, int *vacant)
 {
@@ -1473,26 +1615,49 @@ static int start_original_jobs(const Game *g, FirstDay *d, int food, bool all, i
     return started;
 }
 
-static int plant_batch(Game *g, int food, int *vacant)
+// A confirmation belongs to the exact quantity and total shown on its button.
+static void renew_planting_quote(Game *g)
+{
+    g->planting.serial = g->planting.serial == INT_MAX ? 1 : g->planting.serial+1;
+}
+
+static bool planting_selection(const Game *g)
 {
     int index = g->production_index;
-    if (g->mode != STORY || g->branch_selected || g->drag_food >= 0 ||
-        index < 0 || index >= g->town.count) return 0;
+    if (g->mode != STORY || g->tool != BROWSE || g->branch_selected || g->drag_food >= 0 ||
+        index < 0 || index >= g->town.count) return false;
+    if (g->station == POTS) return pot_selection(g);
     int kind = g->town.objects[index].kind;
-    if (kind != SEED_SHOP && kind != GARDEN) return 0;
-    if (g->slot != (kind == GARDEN ? garden_slot(g,index) : -1)) return 0;
+    return g->station == FARM && (kind == SEED_SHOP || kind == GARDEN) &&
+           g->slot == (kind == GARDEN ? garden_slot(g,index) : -1);
+}
 
+bool planting_current(const Game *g)
+{
+    int food = g->planting.food;
+    return (unsigned)food < FOOD_COUNT && recipes[food].station == g->station &&
+           g->production_index == g->planting.index && g->slot == g->planting.slot &&
+           review_planting(g) && planting_selection(g) && day_recipe(&g->day,food) &&
+           g->planting.count > 0 && g->planting.count <= g->planting.maximum &&
+           g->day.kitchen.coins == g->planting.balance &&
+           g->planting.empty == empty_planting_slots(&g->day,g->station);
+}
+
+static int plant_batch(Game *g, int food, int *vacant)
+{
+    if (!planting_selection(g)) return 0;
     FirstDay next = g->day;
     int limit = g->panel == PLANT_PANEL ? g->planting.count : JOB_COUNT;
     int count = start_original_jobs(g,&next,food,true,limit,vacant);
     if (g->panel == PRODUCTION_PANEL) {
         if (!count) return 0;
-        g->planting.serial = g->planting.serial == INT_MAX ? 1 : g->planting.serial+1;
+        renew_planting_quote(g);
         g->planting.food = food;
+        g->planting.index = g->production_index;
         g->planting.slot = g->slot;
         g->planting.maximum = g->planting.count = count;
         g->planting.balance = g->day.kitchen.coins;
-        g->planting.empty = empty_plots(&g->day);
+        g->planting.empty = empty_planting_slots(&g->day,g->station);
         g->panel = PLANT_PANEL;
         g->cue = CUE_OPEN;
         g->message_time = 0;
@@ -1500,35 +1665,129 @@ static int plant_batch(Game *g, int food, int *vacant)
     }
 
     // Keep progress made while the offer was open. Never buy a smaller
-    // batch or redirect a planting to newly vacant plots on confirmation.
+    // batch or redirect a planting to newly vacant slots on confirmation.
     g->panel = PRODUCTION_PANEL;
     if (!count || count != g->planting.count || !planting_current(g)) {
-        editor_message(g,"The garden or your coins changed. Shift-click again to review.");
+        editor_message(g,"The planting order changed. Shift-click again to review.");
         return 0;
     }
     g->day = next;
     return count;
 }
 
+// Match the address range from shop_action before using the local value.
+// The full-pantry review also retains the original button's address, even
+// when opened by a map pickup without an active production panel.
+static bool production_value(const Game *g, Action action, int *value)
+{
+    if (action.value < 0 || g->mode != STORY || g->tool != BROWSE || g->drag_food >= 0 ||
+        (g->city && city_story(g->city) != &g->day)) return false;
+    CityId address = g->branch_selected;
+    if (g->panel == FULL_PANEL) {
+        if (action.value != g->full_slot) return false;
+    } else if (g->panel == NO_PANEL) {
+        address = 0; // Branch map bubbles use ACT_BRANCH_PICKUP instead.
+    } else if (g->panel == PRODUCTION_PANEL || g->panel == UPGRADE_PANEL) {
+        if ((unsigned)g->station >= STATION_COUNT) return false;
+        if (address) {
+            if (!production_branch(g)) return false;
+        } else if (g->station == POTS) {
+            if (!pot_selection(g)) return false;
+            if (action.type == ACT_FLOWER_STATION && !single_plot(g)) address = g->house_selected;
+        } else if (chain_kind(g->station) >= 0) {
+            int i = g->production_index;
+            if (i < 0 || i >= g->town.count || g->town.objects[i].kind != chain_kind(g->station) ||
+                !chain_open(&g->day,g->station)) return false;
+        }
+    } else return false;
+    const CityBranch *b = city_location(g->city,address);
+    if (address && (!b || b->construction || b->opening)) return false;
+    int target = b ? branch_target(b->station,b->number) : 0;
+    if (action.value / JOB_COUNT != target) return false;
+    *value = action.value % JOB_COUNT;
+    return true;
+}
+
+static bool gift_shop_selected(const Game *g)
+{
+    Station s = g->station;
+    if ((s != FLORIST && s != PERFUMERY) || (g->city && city_story(g->city) != &g->day) ||
+        !chain_open(&g->day,s)) return false;
+    if (g->branch_selected) return production_branch(g) != NULL;
+    int index = g->production_index;
+    return index >= 0 && index < g->town.count &&
+           index == day_lot_index(&g->day,s == FLORIST ? FLOWER_LOT : PERFUME_LOT) &&
+           g->town.objects[index].kind == chain_kind(s);
+}
+
+static void flower_station(Game *g, int target)
+{
+    const FirstDay *d = &g->day;
+    if (g->mode != STORY || g->panel != PRODUCTION_PANEL || g->tool != BROWSE || g->drag_food >= 0) return;
+    if (target == POTS) {
+        if (!gift_shop_selected(g) || !day_slots(d,POTS)) return;
+        // The pot grid belongs to Story. Keep the selected map address for
+        // the return button only; jobs and boosts must use the shared pots.
+        g->house_selected = g->branch_selected;
+        g->house_highlight = 0;
+        g->branch_selected = 0;
+        g->production_index = day_lot_index(d,g->station == FLORIST ? FLOWER_LOT : PERFUME_LOT);
+        g->station = POTS;
+    } else {
+        if (!pot_selection(g)) return;
+        int kind = g->town.objects[g->production_index].kind;
+        Station shop = kind == PERFUME_SHOP ? PERFUMERY : FLORIST;
+        CityId address = kind == FLOWER_POT ? 0 : g->house_selected;
+        if (target != (int)shop || !chain_open(d,shop)) return;
+        g->station = shop;
+        g->branch_selected = address;
+        g->production_index = address ? -1 : day_lot_index(d,shop == FLORIST ? FLOWER_LOT : PERFUME_LOT);
+    }
+    g->slot = -1;
+    g->message_time = 0;
+    g->cue = CUE_TAP;
+}
+
+static void add_gift_slot(Game *g, int quote)
+{
+    if (g->mode != STORY || g->panel != PRODUCTION_PANEL || g->tool != BROWSE ||
+        g->drag_food >= 0 || !gift_shop_selected(g)) return;
+    const CityBranch *b = city_location(g->city,g->branch_selected);
+    int slots = b ? b->slots : day_slots(&g->day,g->station);
+    // The next job slot identifies the recipe station and the local count.
+    if (slots < 1 || slots >= GIFT_SLOTS) return;
+    if (quote != job_slot(g->station,slots)) return;
+    if (!(b ? branch_add_gift_slot(g->city,b->id,g->station,slots) :
+              day_add_gift_slot(&g->day,g->station))) return;
+    g->dirty = true;
+    g->cue = CUE_COLLECT;
+    const char *name = chain_name(g->station);
+    if (city_second(g->city,g->station)) name = TextFormat("%s %d",name,b ? b->number : 1);
+    editor_message(g,TextFormat("%s: Slot %d ready!   %d jelly left",name,slots+1,g->day.jelly));
+}
+
 static void start_jobs(Game *g, int food, bool all)
 {
     FirstDay *d = &g->day;
     if (g->tool != BROWSE || (unsigned)food >= FOOD_COUNT || recipes[food].station != g->station) return;
-    bool review = all && g->station == FARM && expanded_garden(d);
+    bool review = all && review_planting(g);
     if (g->panel != PRODUCTION_PANEL && !(review && g->panel == PLANT_PANEL)) return;
     int vacant = 0, started = 0;
     if (review) {
         started = plant_batch(g,food,&vacant);
     } else if (g->branch_selected) {
-        const CityBranch *b = city_location(g->city,g->branch_selected);
-        if (!b || b->station != g->station || b->construction || b->opening) return;
+        const CityBranch *b = production_branch(g);
+        if (!b) return;
         for (int i = 0; i < b->slots; ++i) {
             if (b->jobs[i].food >= 0) continue;
             ++vacant;
             if (branch_start(g->city,b->id,i,food)) ++started;
             if (!all) break;
         }
-    } else started = start_original_jobs(g,d,food,all,JOB_COUNT,&vacant);
+    } else {
+        if (g->station == POTS && !pot_selection(g)) return;
+        started = start_original_jobs(g,d,food,all,JOB_COUNT,&vacant);
+    }
     if (!started) return;
     g->cue = start_sound(food);
     g->dirty = true;
@@ -1542,8 +1801,7 @@ static void start_jobs(Game *g, int food, bool all)
     }
 }
 
-// Panel actions carry legacy slot values. Only the selected location maps
-// these to its own job array. A map pickup supplies its address directly.
+// The selected location maps Story slot values to its own job array.
 static int local_slot(const CityBranch *b, int slot)
 {
     for (int i = 0; i < b->slots; ++i)
@@ -1558,14 +1816,14 @@ static void collect_jobs(Game *g, int target, bool all, CityId address)
     Station station = job_station(target);
     if (station == STATION_COUNT || g->tool != BROWSE || g->drag_food >= 0) return;
     const CityBranch *b = city_location(g->city,address);
-    if (address && (!b || b->construction || b->station != station)) return;
+    if (address && (!b || b->construction || b->opening || b->station != station || !branch_slots_valid(b))) return;
     int first = b ? local_slot(b,target) : target;
     if (first < 0) return;
     const Job *jobs = b ? b->jobs : k->jobs;
     int food = jobs[first].food;
     if (food < 0 || jobs[first].ticks) return;
     if (g->panel == FULL_PANEL) {
-        if (all || target != g->full_slot || food != g->full_food || !city_batch_fits(g->city,d,food)) return;
+        if (all || target != g->full_slot % JOB_COUNT || food != g->full_food || !city_batch_fits(g->city,d,food)) return;
         g->panel = g->full_return;
         if (g->panel == NO_PANEL) g->branch_selected = 0;
     }
@@ -1599,7 +1857,7 @@ static void collect_jobs(Game *g, int target, bool all, CityId address)
     if (!collected) {
         if (!city_batch_fits(g->city,d,food)) {
             g->branch_selected = address;
-            g->full_slot = target;
+            g->full_slot = target + (b ? branch_target(station,b->number)*JOB_COUNT : 0);
             g->full_food = food;
             g->full_return = g->panel;
             g->panel = FULL_PANEL;
@@ -1834,6 +2092,7 @@ void story_action(Game *g, Action action)
             int count = g->planting.count + action.value;
             if (count > 0 && count <= g->planting.maximum) {
                 g->planting.count = count;
+                renew_planting_quote(g);
                 g->cue = CUE_TAP;
             }
         }
@@ -1850,6 +2109,14 @@ void story_action(Game *g, Action action)
             (g->films_available & (1u<<value)) && film_unlocked(d,value))
             g->replay = value+1;
         return;
+    }
+    switch (action.type) {
+    case ACT_START_JOB: case ACT_START_ALL: case ACT_COLLECT: case ACT_COLLECT_ALL:
+    case ACT_DISCARD_BATCH: case ACT_UPGRADE_PANEL: case ACT_UPGRADE: case ACT_BOOST_5: case ACT_BOOST_10:
+    case ACT_ADD_FREEZER: case ACT_GIFT_SLOT: case ACT_FLOWER_STATION: case ACT_GIFT_TRAY: case ACT_MARKET_BUY:
+        if (!production_value(g,action,&value)) return;
+        break;
+    default: break;
     }
     switch (action.type) {
     case ACT_POLICE: case ACT_WORKSHOP: {
@@ -1951,7 +2218,7 @@ void story_action(Game *g, Action action)
     case ACT_POPUP: break;
     case ACT_TRAY_SCROLL: tray_scroll_by(g,value); break;
     case ACT_DISCARD_BATCH: {
-        if (g->panel != FULL_PANEL || g->full_slot != value) return;
+        if (g->panel != FULL_PANEL) return;
         if (g->branch_selected) {
             const CityBranch *b = city_location(g->city,g->branch_selected);
             if (!b || !branch_discard(g->city,b->id,local_slot(b,value),g->full_food)) return;
@@ -1981,29 +2248,30 @@ void story_action(Game *g, Action action)
         g->cue = CUE_TAP;
         break;
     case ACT_FLOWER_STATION:
-        if (g->panel != PRODUCTION_PANEL || g->tool != BROWSE || g->drag_food >= 0 ||
-            (g->station != FLORIST && g->station != POTS && g->station != PERFUMERY) ||
-            (value != FLORIST && value != POTS) || !day_slots(d,value)) return;
-        g->station = (Station)value;
-        g->production_index = day_lot_index(d,FLOWER_LOT);
-        g->slot = -1;
-        g->message_time = 0;
-        g->cue = CUE_TAP;
+        flower_station(g,value);
         break;
     case ACT_GIFT_SLOT:
-        if (g->panel != PRODUCTION_PANEL || value != day_slots(d,g->station) ||
-            !day_add_gift_slot(d,g->station)) return;
+        add_gift_slot(g,value);
+        break;
+    case ACT_ADD_FREEZER: {
+        if (g->mode != STORY || g->tool != BROWSE || g->drag_food >= 0 ||
+            g->panel != PRODUCTION_PANEL || g->station != FREEZER) return;
+        const CityBranch *b = production_branch(g);
+        if (b) {
+            if (!branch_add_freezer(g->city,b->id,value)) return;
+        } else {
+            int index = g->production_index;
+            if (index < 0 || index >= g->town.count || index != day_lot_index(d,ICE_CREAM_LOT) ||
+                g->town.objects[index].kind != ICE_CREAM || (g->city && city_story(g->city) != d) ||
+                value != day_slots(d,FREEZER) || !day_add_freezer(d)) return;
+        }
         g->dirty = true;
         g->cue = CUE_COLLECT;
-        editor_message(g,TextFormat("Slot %d ready!   %d jelly left",value+1,d->jelly));
+        int counter = counter_index(FREEZER,b ? b->number : 1);
+        editor_message(g,TextFormat("%s: Freezer %d is ready!   %d jelly left",
+                                    counter_title(g->city,counter),value+1,d->jelly));
         break;
-    case ACT_ADD_FREEZER:
-        if (g->panel != PRODUCTION_PANEL || g->station != FREEZER ||
-            value != day_slots(d,FREEZER) || !day_add_freezer(d)) return;
-        g->dirty = true;
-        g->cue = CUE_COLLECT;
-        editor_message(g,TextFormat("Freezer %d is ready!   %d jelly left",value+1,d->jelly));
-        break;
+    }
     case ACT_UPGRADE_PANEL:
         if (g->panel != PRODUCTION_PANEL || value != (int)g->station || (unsigned)value >= STATION_COUNT ||
             !day_built(d,PINEAPPLE_LOT) || !day_slots(d,g->station)) return;
@@ -2022,13 +2290,16 @@ void story_action(Game *g, Action action)
         editor_message(g,TextFormat("2x production for %d minutes!   %d jelly left",minutes,d->jelly));
         break;
     }
-    case ACT_UPGRADE:
-        if (g->panel != UPGRADE_PANEL || value != (int)g->station || !city_upgrade(g->city,d,g->station)) return;
+    case ACT_UPGRADE: {
+        if (g->panel != UPGRADE_PANEL) return;
+        int tier = city_second(g->city,g->station) ? d->upgrades[g->station] : 0;
+        if (value != (int)g->station+tier*STATION_COUNT || !city_upgrade(g->city,d,g->station)) return;
         g->panel = PRODUCTION_PANEL;
         g->dirty = true;
         g->cue = CUE_COLLECT;
         editor_message(g,TextFormat("Upgraded!   %d%% less production time.",d->upgrades[g->station]*10));
         break;
+    }
     case ACT_KAREN:
         if (g->panel == NO_PANEL && !g->arrivals && g->drag_food < 0) story_talk(g,TALK_KAREN);
         break;
@@ -2219,12 +2490,17 @@ void story_action(Game *g, Action action)
             editor_message(g,"Light removed. Coins returned.");
         }
         break;
-    case ACT_BRANCH_BUILD: case ACT_BRANCH_MOVE: case ACT_BRANCH_WELCOME:
+    case ACT_BRANCH_BUILD: case ACT_BRANCH_MOVE: case ACT_BRANCH_WELCOME: case ACT_GIFT_MOVE:
     case ACT_BRANCH_FINISH: case ACT_BRANCH_FIND: case ACT_BRANCH_BUILDER:
+        if (action.type == ACT_BRANCH_FIND && g->panel == RECIPES_PANEL && !task_branch_target(g,value)) return;
+        if (action.type == ACT_BRANCH_MOVE && g->panel == PRODUCTION_PANEL) {
+            const CityBranch *b = production_branch(g);
+            if (!b || value != branch_target(b->station,b->number)) return;
+        }
         restaurant_action(g,action);
         break;
     case ACT_CITY: case ACT_CITY_TAB: case ACT_CITY_PAGE: case ACT_CITY_FILTER: case ACT_CITY_DISH:
-    case ACT_CITY_DINER: case ACT_CITY_HOME: case ACT_CITY_SHOP:
+    case ACT_CITY_DINER: case ACT_CITY_HOME: case ACT_CITY_SHOP: case ACT_CITY_LOCATIONS: case ACT_GIFT_EXPANSION:
         city_menu_action(g,action);
         break;
     case ACT_HOUSES: case ACT_HOUSE_SELECT: case ACT_HOUSE_BUILD: case ACT_HOUSE_PAGE:
@@ -2307,6 +2583,9 @@ void story_action(Game *g, Action action)
         if (action.type == ACT_BUILD && g->panel == MUSEUM_PANEL) g->build_page = 1;
         if (action.type == ACT_BUILD && g->panel == PASSPORT_PANEL && (unsigned)value <= GIFT_PAGE)
             g->build_page = value;
+        if (action.type == ACT_BUILD && g->panel == CITY_PANEL && g->overview.tab == CITY_GROWTH &&
+            (value == 7 || value == GIFT_PAGE))
+            g->build_page = value;
         if (action.type == ACT_GUIDE && value == KELP_PAGE && day_kelp_ready(d))
             g->quest_page = KELP_PAGE;
         else if (action.type == ACT_GUIDE && request_progress(d) >= 0)
@@ -2350,10 +2629,17 @@ void story_action(Game *g, Action action)
         preview_lot(g, value);
         break;
     case ACT_CONFIRM:
+        // Enter sends zero. A click belongs to the displayed shop or pot.
+        if (value && (g->branch_preview ? value != branch_confirm_value(g) :
+                      g->preview.kind != FLOWER_POT || g->moving >= 0 || value != g->pot_offer)) return;
         confirm_lot(g);
         break;
     case ACT_FIND:
         find_building(g, value);
+        break;
+    case ACT_FIND_POT:
+        if (g->panel == PANTRY_PANEL && !g->selling && (value == SEA_FLOWER || value == CUP_CORAL))
+            find_pot(g,value);
         break;
     case ACT_FOLLOW:
         if (g->panel != LEVEL_PANEL || g->tool != BROWSE || (unsigned)value >= RESIDENT_COUNT ||
@@ -2407,8 +2693,8 @@ void story_action(Game *g, Action action)
             return;
         }
         int xp = k->xp, stock = k->stock[food];
-        int space = day_stock_limit(d,food)-stock;
-        if (!day_harvest_tree(d,value)) {
+        int space = city_stock_limit(g->city,d,food)-stock;
+        if (!city_harvest_tree(g->city,d,value)) {
             editor_message(g,space < tree.yield ?
                 TextFormat("Pantry full! Make room for %s x%d. Space left: %d.",name,tree.yield,space) :
                 "Couldn't harvest this tree.");
@@ -2423,9 +2709,10 @@ void story_action(Game *g, Action action)
     case ACT_MARKET_BUY: {
         // A refresh between press and release invalidates the displayed price.
         if (g->mode != STORY || g->tool != BROWSE || g->panel != PRODUCTION_PANEL ||
-            g->station != FRUIT || g->production_index < 0 ||
-            g->production_index != day_lot_index(d,MARKET_LOT) ||
+            g->station != FRUIT || g->drag_food >= 0 ||
             value < 0 || value / MARKET_OFFERS != d->market.round) return;
+        if (g->branch_selected ? !production_branch(g) :
+            g->production_index < 0 || g->production_index != day_lot_index(d,MARKET_LOT)) return;
         int index = value % MARKET_OFFERS;
         MarketOffer offer = day_market_offer(d,index);
         if (!city_market_buy(g->city,d,index)) return;
@@ -2470,6 +2757,11 @@ void story_action(Game *g, Action action)
     case ACT_GIFT_TRAY:
         if ((g->panel != NO_PANEL && g->panel != PRODUCTION_PANEL) || g->tool != BROWSE ||
             g->drag_food >= 0 || !day_built(d,FLOWER_LOT)) return;
+        if (g->panel == PRODUCTION_PANEL) {
+            if (!gift_shop_selected(g)) return;
+            g->gift_focus = g->station == FLORIST ? BOUQUET : CAPSIZE;
+            g->branch_selected = 0;
+        }
         g->panel = NO_PANEL;
         g->gift_tray = value != 0;
         g->focus_left = g->message_time = 0;
@@ -2505,8 +2797,7 @@ void story_action(Game *g, Action action)
         } else if (k->stock[value]) {
             g->drag_food = value;
             g->gift_serial = d->gifts[value-BOUQUET].delivered;
-        } else editor_message(g,value == BOUQUET ? "Arrange a bouquet at the Flower Shop." :
-                                                  "Mix a bottle at the Perfume Shop.");
+        } else tray_hint(g,value);
         break;
     }
     case ACT_MEAL:
@@ -2518,7 +2809,7 @@ void story_action(Game *g, Action action)
             g->drag_fish = g->drag_offer = 0;
             g->message_time = g->find_left = 0;
             g->cue = CUE_TAP;
-        } else editor_message(g,meal_hint(value));
+        } else tray_hint(g,value);
         break;
     case ACT_POLICE_RENT: case ACT_RENT: {
         bool police = action.type == ACT_POLICE_RENT;

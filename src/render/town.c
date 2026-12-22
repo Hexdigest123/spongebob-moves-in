@@ -235,16 +235,39 @@ static const Color HL_AQUA = { 92, 236, 228, 255 };
 static const Color HL_VALID = { 96, 232, 132, 255 };
 static const Color HL_INVALID = { 255, 92, 92, 255 };
 
-static Rectangle barricade(Placement p, float zoom)
+static Rectangle barricade(Placement p, float zoom, ShopBadge badge)
 {
     float s = fminf(1.35f, .72f+zoom*.28f);
-    return (Rectangle){p.ground.x-54*s,p.ground.y+p.dst.width*.18f-58*s,108*s,58*s};
+    float base = p.ground.y+p.dst.width*.18f;
+    // At low zoom the timer would grow over the plate on these shorter roofs.
+    if (badge.kind == JUICE_BAR || badge.kind == ICE_CREAM || badge.kind == FLOWER_SHOP)
+        s = fminf(s,(base-badge.center.y-20*badge.scale)/58);
+    if (badge.kind == PERFUME_SHOP) {
+        // Stand at the front of the 2x2 lot, below the gold shop pendant.
+        base = p.ground.y+32*zoom;
+        s = fminf(s,(base-p.dst.y-.79f*p.dst.height)/58);
+    }
+    return (Rectangle){p.ground.x-54*s,base-58*s,108*s,58*s};
+}
+
+void draw_site_timer(const Art *art, Rectangle sign, int ticks, bool builder, bool queued, float opacity)
+{
+    int sec = (ticks+SIM_HZ-1)/SIM_HZ;
+    const char *time = queued ? "Queued" : TextFormat("%d:%02d",sec/60,sec%60);
+    Font font = art->title;
+    Vector2 size = MeasureTextEx(font,time,25,.5f);
+    float s = sign.width/108;
+    rlPushMatrix();
+    rlTranslatef(sign.x,sign.y,0);
+    rlScalef(s,s,1);
+    DrawTextEx(font,time,(Vector2){54-size.x/2,29-size.y/2},25,.5f,Fade(builder ? HL_VALID : WHITE,opacity));
+    rlPopMatrix();
 }
 
 // Keep the full blueprint faintly visible and assemble the painted building
 // from its base upward. The striped sawhorse faces the player on both sides.
 static void paint_site(const Art *art, Placement p, int k, int facing, int ticks, int total,
-                       bool hovered, bool builder, bool queued, float zoom)
+                       bool hovered, bool builder, bool queued, Rectangle sign)
 {
     bool flip = facing & 1;
     Texture2D tex = facing >= 2 ? art->rear[k] : art->objects[k];
@@ -260,7 +283,6 @@ static void paint_site(const Art *art, Placement p, int k, int facing, int ticks
     Rectangle src = {0,remaining*tex.height,flip ? -tex.width : tex.width,(1-remaining)*tex.height};
     DrawTexturePro(tex,src,built,(Vector2){0},0,WHITE);
 
-    Rectangle sign = barricade(p,zoom);
     float s = sign.width/108;
     Color ink = {47,34,41,255}, wood = {179,102,47,255}, paint = {255,135,31,255};
     Color trim = hovered ? HL_AQUA : (Color){255,220,128,255};
@@ -280,19 +302,15 @@ static void paint_site(const Art *art, Placement p, int k, int facing, int ticks
         DrawLineEx((Vector2){11+19*i,13},(Vector2){19+19*i,7},6,WHITE);
     DrawRectangleRounded((Rectangle){5,16,98,27},.18f,8,(Color){13,52,76,255});
     for (int x = 11; x <= 97; x+=86) DrawCircle(x,29,2.4f,trim);
-    int sec = (ticks+SIM_HZ-1)/SIM_HZ;
-    const char *time = queued ? "Queued" : TextFormat("%d:%02d",sec/60,sec%60);
-    Font font = art->title;
-    Vector2 size = MeasureTextEx(font,time,25,.5f);
-    DrawTextEx(font,time,(Vector2){54-size.x/2,29-size.y/2},25,.5f,builder ? HL_VALID : WHITE);
     rlPopMatrix();
+    draw_site_timer(art,sign,ticks,builder,queued,1);
 }
 
 static void draw_site(const Game *g, const Art *art, Placement p, int index, int lot, float zoom)
 {
     paint_site(art,p,lot_kinds[lot],g->town.flipped[index],g->day.construction[lot],
                build_ticks(lot),index == g->hovered,g->day.builder == lot+1,
-               city_work_queued(NULL,&g->day,&g->day.construction[lot]),zoom);
+               city_work_queued(NULL,&g->day,&g->day.construction[lot]),barricade(p,zoom,(ShopBadge){0}));
 }
 
 static bool grill_cooking(const Game *game, int kind)
@@ -371,14 +389,79 @@ void draw_marquee(const Art *art, Rectangle box, int facing, bool opening, Color
     }
 }
 
+static int branch_number(const Game *g, const CityBranch *branch)
+{
+    if (branch) return branch->number;
+    return g->branch_number ? g->branch_number : 2;
+}
+
+ShopBadge shop_badge(const Game *g, int kind, Rectangle box, int facing,
+                     const CityBranch *branch, bool preview)
+{
+    if (g->mode != STORY || civilian_house_kind(kind)) return (ShopBadge){0};
+    int number = 0;
+    if (branch || (preview && g->branch_preview && chain_kind(g->branch_station) == kind))
+        number = branch_number(g,branch);
+    else if (kind != KRUSTY_KRAB) {
+        // A paid site already distinguishes the original, even before opening.
+        for (size_t i = 0, n = city_branch_count(g->city); i < n; ++i) {
+            if (chain_kind(city_branch(g->city,i)->station) == kind) {
+                number = 1;
+                break;
+            }
+        }
+    }
+    if (!number) return (ShopBadge){0};
+    ShopBadge badge = shop_plate(kind,number,box,facing,zoom_scale(g->camera.zoom));
+    if (badge.number) badge.branch = branch;
+    return badge;
+}
+
+ShopBadge shop_plate(int kind, int number, Rectangle box, int facing, float scale)
+{
+    // Keep the original grill unmarked and the second grill's existing marquee.
+    if (!number || (kind == KRUSTY_KRAB && number <= 2)) return (ShopBadge){0};
+
+    // Stay on opaque artwork in both elevations so the existing pick and
+    // shadow masks include the whole plate. Mirror the mount, never the type.
+    Vector2 mount = {.5f,.36f};
+    float max_width = 54;
+    if (kind == KRUSTY_KRAB) {
+        // On the far roof arch, clear of the smokestack, flags and side window.
+        mount = (Vector2){.72f,.315f};
+        max_width = 42;
+    }
+    if (kind == BAKERY) mount = (Vector2){.525f,.36f}; // Front bread roll.
+    if (kind == MARKET) mount = (Vector2){.355f,.48f};  // Left signpost.
+    if (kind == JUICE_BAR) mount = (Vector2){.61f,.43f}; // Thatch below the barbell.
+    if (kind == FLOWER_SHOP) {
+        // The tiles below the right signpost clear the rear entrance arrow.
+        mount = (Vector2){.58f,.45f};
+        scale *= .8f;
+    }
+    if (kind == PERFUME_SHOP) {
+        // Low on the neck, clear of the pendant and both rows of pickups.
+        // Keep a full-height digit even though the plate can't widen as far.
+        mount = (Vector2){.47f,.572f};
+        scale *= .78f;
+        max_width = 40;
+    }
+    if (kind == ICE_CREAM) {
+        // The narrow roof panel clears ICE. On the back, use the blank sign
+        // instead so the entrance chevron stays clear at minimum zoom.
+        mount = facing & 2 ? (Vector2){.64f,.34f} : (Vector2){.24f,.42f};
+        scale *= .75f;
+    }
+    if (kind == KELPSHAKE) mount = (Vector2){facing & 2 ? .54f : .485f,.408f};
+    Vector2 center = {box.x+box.width*(facing & 1 ? 1-mount.x : mount.x),box.y+box.height*mount.y};
+    return (ShopBadge){center,scale,max_width,kind,number,NULL};
+}
+
 // A numbered porthole sits above the bottle label. Light one brass stud
 // per busy blender; both lights read only this address's queue.
-void draw_shake_number(const Game *g, const Art *art, Rectangle box, int facing,
-                       int number, const CityBranch *branch, Color tint, bool lights_only)
+static void shake_porthole(const Game *g, ShopBadge badge, float r, Color tint, bool lights_only)
 {
-    if (!art->title.texture.id) return;
-    Vector2 center = shake_badge(box,facing);
-    float r = box.width*.131f;
+    Vector2 center = badge.center;
     const Color ink = ColorTint((Color){41,48,13,255},tint);
     const Color gold = ColorTint((Color){255,231,96,255},tint);
     if (!lights_only) {
@@ -389,8 +472,8 @@ void draw_shake_number(const Game *g, const Art *art, Rectangle box, int facing,
         DrawCircleV(center,r*.70f,ColorTint((Color){185,42,30,255},tint));
     }
     for (int i = 0; i < SHAKE_COUNT; ++i) {
-        Job j = branch ? branch->jobs[i] :
-                number == 1 ? g->day.kitchen.jobs[job_slot(SHAKE_BAR,i)] : (Job){-1,0};
+        Job j = badge.branch ? badge.branch->jobs[i] :
+                badge.number == 1 ? g->day.kitchen.jobs[job_slot(SHAKE_BAR,i)] : (Job){-1,0};
         bool busy = j.food == KELP_SHAKE && j.ticks;
         Vector2 light = {center.x+(2*i-1)*r*.92f,center.y};
         if (lights_only && !busy) continue;
@@ -399,11 +482,55 @@ void draw_shake_number(const Game *g, const Art *art, Rectangle box, int facing,
                                        ColorTint((Color){160,136,59,255},tint));
         DrawCircleV((Vector2){light.x-r*.044f,light.y-r*.055f},.057f*r,busy ? tint : gold);
     }
-    const char *digit = number == 1 ? "1" : "2";
-    float scale = 1.55f*r;
-    Vector2 m = MeasureTextEx(art->title,digit,scale,0);
-    DrawTextEx(art->title,digit,(Vector2){center.x-m.x*.5f,center.y-m.y*.51f},
-               scale,0,ColorTint((Color){255,252,205,255},tint));
+}
+
+// Two brass screws hold the enamel face. Widen it for longer addresses
+// before reducing the type size; the mount stays fixed on a turn.
+static void address_plate(Vector2 center, float z, float width, Color enamel, Color tint)
+{
+    Color ink = ColorTint((Color){49,27,24,255},tint);
+    Color brass = ColorTint((Color){203,115,31,255},tint);
+    Color gold = ColorTint((Color){255,223,93,255},tint);
+    float half = width*.5f;
+    rlPushMatrix();
+    rlTranslatef(center.x,center.y,0);
+    rlScalef(z,z,1);
+    DrawRectangleRounded((Rectangle){-half,-15,width,32},.65f,8,ink);
+    DrawRectangleRounded((Rectangle){2-half,-13,width-4,28},.60f,8,brass);
+    DrawRectangleRounded((Rectangle){2-half,-13,width-4,25},.66f,8,gold);
+    DrawRectangleRounded((Rectangle){4-half,-11,width-8,21},.62f,8,ColorTint(enamel,tint));
+    for (int side = -1; side <= 1; side += 2) {
+        float x = side*(half-4);
+        DrawCircleV((Vector2){x,0},2.4f,ink);
+        DrawCircleV((Vector2){x,-.4f},1.6f,gold);
+    }
+    rlPopMatrix();
+}
+
+void draw_shop_badge(const Game *g, const Art *art, ShopBadge badge, Color tint, bool lights_only)
+{
+    if (!badge.number || !art->title.texture.id) return;
+    float z = badge.scale;
+    const char *text = TextFormat("%d",badge.number);
+    float r = catalog[KELPSHAKE].width*z*.131f;
+    bool shake = badge.kind == KELPSHAKE;
+    float size = shake ? 1.55f*r : 25*z, span = shake ? 1.20f*r : (badge.max_width-20)*z;
+    Vector2 m = MeasureTextEx(art->title,text,size,0);
+    if (shake) shake_porthole(g,badge,r,tint,lights_only);
+    else if (!lights_only) {
+        Color face = badge.kind == BAKERY ? (Color){159,36,23,255} : (Color){22,48,83,255};
+        if (badge.kind == JUICE_BAR) face = (Color){9,82,72,255};
+        if (badge.kind == ICE_CREAM) face = (Color){136,26,81,255};
+        if (badge.kind == FLOWER_SHOP) face = (Color){37,81,32,255};
+        if (badge.kind == PERFUME_SHOP) face = (Color){96,25,98,255};
+        address_plate(badge.center,z,fminf(badge.max_width,fmaxf(36,m.x/z+20)),face,tint);
+    }
+    if (m.x > span) {
+        size *= span/m.x;
+        m = MeasureTextEx(art->title,text,size,0);
+    }
+    Vector2 p = {badge.center.x-m.x*.5f,badge.center.y-m.y*.51f};
+    DrawTextEx(art->title,text,p,size,0,ColorTint((Color){255,252,205,255},tint));
 }
 
 static void outline_layers(Texture2D tex, Rectangle dst, Color color, float scale, bool mirror)
@@ -590,15 +717,16 @@ static void draw_placement(const Game *game, const Art *art)
     const Placement p = place_object(game,art,g,game->preview_flipped);
     draw_shadow(p.ground, p.dst.width, catalog[g.kind].shadow, 0.6f);
     Color ghost = ok ? (Color){ 235, 255, 240, 218 } : (Color){ 255, 170, 170, 170 };
-    bool second = game->mode == STORY && game->branch_preview;
-    const CityBranch *branch = second ? city_location(game->city,game->branch_moving) : NULL;
-    bool cooking = second ? branch_cooking(branch) : grill_cooking(game,g.kind);
+    bool extra = game->mode == STORY && game->branch_preview;
+    const CityBranch *branch = extra ? city_location(game->city,game->branch_moving) : NULL;
+    bool cooking = extra ? branch_cooking(branch) : grill_cooking(game,g.kind);
     draw_object(game,art,tex,g.kind,game->preview_flipped,p.dst,ColorTint(ghost,bubble_tint(game->sky_ticks)),cooking);
     if (ok) preview_light(game,art,p.dst);
-    if (second && g.kind == KRUSTY_KRAB)
+    if (extra && g.kind == KRUSTY_KRAB && branch_number(game,branch) == 2)
         draw_marquee(art,p.dst,game->preview_flipped,branch && branch->opening,ghost);
-    if (g.kind == KELPSHAKE && (second || city_second(game->city,SHAKE_BAR)))
-        draw_shake_number(game,art,p.dst,game->preview_flipped,second ? 2 : 1,branch,ghost,false);
+    ShopBadge badge = shop_badge(game,g.kind,p.dst,game->preview_flipped,branch,true);
+    // Keep the address legible even through the red invalid-placement wash.
+    draw_shop_badge(game,art,badge,g.kind == KELPSHAKE ? ghost : ColorLerp(ghost,WHITE,.6f),false);
     if (catalog_rotatable(g.kind)) {
         // Mark the entrance edge even when the door faces away from the camera.
         int side = (game->preview_flipped + 1) % 4;
@@ -990,9 +1118,9 @@ static bool interactive(int kind)
     return false;
 }
 
-static void bloom(const Game *g, const Art *art, int index, Placement p)
+static void bloom(const Game *g, const Art *art, Object o, Placement p)
 {
-    int pot = index-day_lot_index(&g->day,FIRST_POT);
+    int pot = day_pot_at(&g->day,(Cell){o.x,o.y});
     int slot = job_slot(POTS,pot);
     if (slot < 0) return;
     Job job = g->day.kitchen.jobs[slot];
@@ -1164,6 +1292,18 @@ static Placement home_placement(const Game *g, HomeSprite s)
     return (Placement){s.box,ground};
 }
 
+Rectangle home_barricade(const Game *g, HomeSprite s, ShopBadge badge)
+{
+    return barricade(home_placement(g,s),zoom_scale(g->camera.zoom),badge);
+}
+
+static ShopBadge branch_badge(const Game *g, HomeSprite s)
+{
+    if (!s.branch || (s.branch->construction && s.branch->station == SHAKE_BAR && s.branch->number == 2))
+        return (ShopBadge){0};
+    return shop_badge(g,chain_kind(s.branch->station),s.box,s.branch->facing,s.branch,false);
+}
+
 // The depth-only replay uses the same pose, billboard and sawhorse. Never
 // change the shader while replaying the silhouettes for a light cutout.
 static void draw_home_sprite(const Game *g, const Art *art, HomeSprite s, bool mask)
@@ -1190,15 +1330,15 @@ static void draw_home_sprite(const Game *g, const Art *art, HomeSprite s, bool m
         }
     }
     const int *timer = home_sprite_timer(s);
+    ShopBadge badge = branch_badge(g,s);
     if (*timer)
         paint_site(art,p,o.kind,facing,*timer,s.branch ? branch_duration(s.branch->station) : HOUSE_BUILD,
-                   hovered,s.branch && g->day.builder == branch_builder(s.branch->station),
-                   city_work_queued(g->city,&g->day,timer),z);
+                   hovered,s.branch && g->day.builder == branch_target(s.branch->station,s.branch->number),
+                   city_work_queued(g->city,&g->day,timer),home_barricade(g,s,badge));
     else draw_object(g,art,tex,o.kind,facing,p.dst,WHITE,branch_cooking(s.branch));
-    if (s.branch && s.branch->station == GRILL && !*timer)
+    if (grill_marquee(s.branch) && !*timer)
         draw_marquee(art,p.dst,facing,s.branch->opening,WHITE);
-    if (!mask && s.branch && s.branch->station == SHAKE_BAR && !*timer)
-        draw_shake_number(g,art,p.dst,facing,s.branch->number,s.branch,WHITE,false);
+    if (!mask && s.branch) draw_shop_badge(g,art,badge,WHITE,false);
 }
 
 void draw_home_blockers(const Game *g, const Art *art, HomeView view, Rectangle area, int index)
@@ -1242,7 +1382,7 @@ void draw_light_blockers(const Game *g, const Art *art, Rectangle box, int index
             draw_object(g,art,tex,o.kind,facing,animated_box(g,o.kind,facing,p.dst),WHITE,
                         grill_cooking(g,o.kind));
             if (g->mode == STORY && o.kind == GARDEN) crop(g,art,i,p);
-            if (g->mode == STORY && o.kind == FLOWER_POT) bloom(g,art,i,p);
+            if (g->mode == STORY && o.kind == FLOWER_POT) bloom(g,art,o,p);
         }
     }
     if (g->mode == STORY && g->gary.visible) {
@@ -1411,14 +1551,14 @@ void draw_town(const Game *game, const Art *art)
         if (o.kind == GOO_SIGN) sign_walk(game,art,p.ground,true);
         bool cooking = grill_cooking(game,o.kind);
         draw_object(game,art,tex,o.kind,flipped,box,tint,cooking);
-        if (o.kind == KELPSHAKE && city_second(game->city,SHAKE_BAR))
-            draw_shake_number(game,art,box,flipped,1,NULL,tint,false);
+        ShopBadge badge = shop_badge(game,o.kind,box,flipped,NULL,false);
+        draw_shop_badge(game,art,badge,tint,false);
         if (index != game->moving && o.kind == ROCKET) rocket_smoke(game,flipped,box);
         if (o.kind == GOO_SIGN) sign_walk(game,art,p.ground,false);
         if (lesson && flipped < 2) draw_school_trip(game,art);
         if (dancing && night_amount(game->sky_ticks) <= .08f) draw_party(game,box,flipped & 1);
         if (game->mode == STORY && o.kind == GARDEN && index != game->moving) crop(game, art, index, p);
-        if (game->mode == STORY && o.kind == FLOWER_POT && index != game->moving) bloom(game,art,index,p);
+        if (game->mode == STORY && o.kind == FLOWER_POT && index != game->moving) bloom(game,art,o,p);
 
         if (index == game->selected && index != game->moving && catalog_placeable(o.kind)) {
             // Gentle warm sheen so the selection reads even when partly covered.
@@ -1510,11 +1650,13 @@ bool home_sprite_hit(const Game *g, const Art *art, HomeSprite s, Vector2 point)
 {
     if (!s.home && !s.branch) return false;
     if (s.fish) return civilian_hit(g,art,s,point);
-    if (*home_sprite_timer(s) &&
-        CheckCollisionPointRec(point,barricade(home_placement(g,s),zoom_scale(g->camera.zoom)))) return true;
+    if (*home_sprite_timer(s)) {
+        Rectangle sign = home_barricade(g,s,branch_badge(g,s));
+        if (CheckCollisionPointRec(point,sign)) return true;
+    }
     if (!CheckCollisionPointRec(point,s.box)) return false;
     int facing = home_sprite_facing(s);
-    if (s.branch && s.branch->station == GRILL && !s.branch->construction && art->marquee_mask.data) {
+    if (grill_marquee(s.branch) && !s.branch->construction && art->marquee_mask.data) {
         Rectangle atlas = s.box;
         atlas.x -= (facing & 1)*s.box.width;
         atlas.width *= 2;
@@ -1541,7 +1683,7 @@ static int pick_lot(const Game *game, const Art *art, Vector2 point, int64_t *de
         int flipped = game->town.flipped[index];
         const Placement p = place_object(game,art,o,flipped);
         bool sign = construction_site(game,o.kind) >= 0 &&
-                    CheckCollisionPointRec(point,barricade(p,zoom_scale(game->camera.zoom)));
+                    CheckCollisionPointRec(point,barricade(p,zoom_scale(game->camera.zoom),(ShopBadge){0}));
         if (sign || (CheckCollisionPointRec(point,p.dst) &&
                      mask_hit(object_mask(game,art,o,flipped),p.dst,point,flipped & 1))) {
             *depth = order[i].depth;

@@ -117,6 +117,13 @@ static void tray_slot(Ui *ui, int food, Vector2 p)
         ui_key_chip(ui,amount,(Vector2){x+28,p.y+6},29);
     if (hot && !carrying) {
         const char *label = count ? recipes[food].name : meal_hint(food);
+        if (!count && city_second(g->city,recipes[food].station)) {
+            int seconds;
+            Action target = ui_producer_target(g,food,&seconds);
+            const CityBranch *b = target.type == ACT_BRANCH_FIND ? city_branch(g->city,target.value) : NULL;
+            label = TextFormat("%s %s at the %s %d",seconds == 0 ? "Collect" : seconds > 0 ? "Making" : "Make",
+                               recipes[food].name,chain_name(recipes[food].station),b ? b->number : 1);
+        }
         ui_text(ui,ui->art->title,label,(Vector2){x+80+ui_measure(ui->art->title,label,24).x/2,p.y},24,UI_CREAM);
     }
 }
@@ -159,6 +166,8 @@ static void gift_shelf(Ui *ui, Rectangle box)
         float y = box.y+47+i*174;
         int stock = d->kitchen.stock[food], left = d->gifts[i].cooldown;
         bool ready = gift_target(g,who,food);
+        int seconds = -1;
+        Action find = stock ? (Action){ACT_GIFT_FIND,food} : ui_producer_target(g,food,&seconds);
         Rectangle tile = {box.x+5,y,box.width-10,168};
         bool hot = ui_hover(ui,tile);
         if (hot) ui->act = (Action){ACT_GIFT_DRAG,food};
@@ -171,16 +180,21 @@ static void gift_shelf(Ui *ui, Rectangle box)
                      ColorAlpha(WHITE,stock && ready ? 1 : .45f),true);
             ui_key_chip(ui,TextFormat("%d",stock),(Vector2){x+34,y+85},28);
             const char *hint = left ? ui_countdown(g->fast ? (left+19)/20 : left) :
-                               !stock ? "Make gift" : g->meals[who].left ? "Eating" : !ready ? "Busy" : "Drag gift";
+                               !stock ? (seconds == 0 ? "Job ready" : seconds > 0 ? "Making gift" : "Make gift") :
+                               g->meals[who].left ? "Eating" : !ready ? "Busy" : "Drag gift";
             ui_text(ui,title,hint,(Vector2){x,y+112},22,UI_HONEY);
             if (hot && g->drag_food < 0) {
                 Payout p = gift_reward(food);
                 const char *label = TextFormat("%s   +%d coins   +%d XP",recipes[food].name,p.coins,p.xp);
-                ui_text(ui,title,label,(Vector2){x+79+ui_measure(title,label,24).x/2,y+65},24,UI_CREAM);
+                float width = ui_measure(title,label,24).x+32;
+                DrawRectangleRounded((Rectangle){x+73,y+44,width,42},1,12,UI_SEA);
+                ui_text(ui,title,label,(Vector2){x+73+width/2,y+65},24,UI_CREAM);
             }
         }
-        Action find = stock ? (Action){ACT_GIFT_FIND,food} : (Action){ACT_FIND,recipe_source(food)};
-        ui_bar_button(ui,UI_BLUE,(Rectangle){tile.x+2,y+124,tile.width-4,43},stock ? "Find" : "Shop",find,!stock || !left);
+        const CityBranch *b = find.type == ACT_BRANCH_FIND ? city_branch(g->city,find.value) : NULL;
+        const char *label = stock ? "Find" : b ? TextFormat("Shop %d",b->number) :
+                            city_second(g->city,recipes[food].station) ? "Shop 1" : "Shop";
+        ui_bar_button(ui,UI_BLUE,(Rectangle){tile.x+2,y+124,tile.width-4,43},label,find,!stock || !left);
     }
 }
 
@@ -318,7 +332,7 @@ static void civilian_tag(const Ui *ui, const CityHome *h, Rectangle cloud, bool 
     ui_text(ui,ui->art->title,tag,(Vector2){x,cloud.y-14},
             ui_fit(ui->art->title,tag,20,137),left <= 30*SIM_HZ ? UI_CORAL : UI_CREAM);
     if (counter || (g->drag_food < 0 && hover && civilian_reserved(&g->day,h->wish.food))) {
-        const char *hint = counter ? counter_name(counter) : "Reserved for Story wishes";
+        const char *hint = counter ? counter_title(g->city,counter) : "Reserved for Story wishes";
         float width = counter ? 152 : 234;
         DrawRectangleRounded((Rectangle){x-width/2,cloud.y-53,width,26},1,8,UI_SEA);
         ui_text(ui,ui->art->title,hint,(Vector2){x,cloud.y-40},ui_fit(ui->art->title,hint,19,width-14),UI_HONEY);

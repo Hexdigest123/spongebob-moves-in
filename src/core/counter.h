@@ -9,8 +9,10 @@
 // actual portion and optionally the diner and offer claiming it.
 enum {
     COUNTER_GRILL = 1, COUNTER_GRILL_2, COUNTER_SHAKE, COUNTER_SHAKE_2,
-    COUNTER_JUICE, COUNTER_ICE, COUNTER_BAKERY,
-    COUNTER_SHOPS = COUNTER_BAKERY, COUNTER_SIZE = 4
+    COUNTER_JUICE, COUNTER_ICE, COUNTER_BAKERY, COUNTER_BAKERY_2,
+    COUNTER_JUICE_2, COUNTER_ICE_2,
+    COUNTER_GRILL_3, COUNTER_SHAKE_3, COUNTER_BAKERY_3, COUNTER_JUICE_3, COUNTER_ICE_3,
+    COUNTER_SHOPS = COUNTER_ICE_3, COUNTER_SIZE = 4
 };
 typedef struct {
     int food; // 0 is an empty space. Lettuce is never a finished meal.
@@ -22,14 +24,15 @@ bool counter_open(const City *city);
 int counter_index(Station station, int number); // Zero for non-counter shops.
 Station counter_station(int index);
 int counter_number(int index);
-const char *counter_name(int index); // Player-visible shop and number.
+const char *counter_name(int index); // Full address including the shop number.
+const char *counter_title(const City *city, int index); // Omit the number for a single shop.
 bool counter_food(const FirstDay *day, int food);
 bool counter_accepts(const FirstDay *day, int index, int food);
 CityId counter_location(const City *city, int index); // Zero if unavailable.
 int counter_assigned(const City *city, CityId fish); // Counter ID, zero if none.
 int counter_count(const City *city, int index, int food); // -1 for all dishes
 int counter_claimed(const City *city, int index, int food);
-int counter_held(const City *city, int food); // both locations, -1 for all dishes
+int counter_held(const City *city, int food); // all locations, -1 for all dishes
 int counter_available(const City *city, int food); // free after Story wishes
 bool counter_change(City *city, int index, int food, int delta); // positive stocks, negative withdraws
 bool counters_valid(const City *city);
