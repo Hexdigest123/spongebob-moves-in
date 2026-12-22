@@ -2724,7 +2724,7 @@ static void check_orchard(FirstDay day)
     sign_save(data, BBDT_SIZE);
     reject(data, BBDT_SIZE); // Redundant extension.
 
-    for (int i = 1; i < TREE_LIMIT; ++i) {
+    for (int i = 1; i < STORY_TREES; ++i) {
         Object tree = {APPLE_TREE + i % TREE_TYPES, 2 * (i % 12), 30 + 3 * (i / 12)};
         CHECK(day_build(&day, &town, tree));
     }

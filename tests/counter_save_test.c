@@ -2,6 +2,7 @@
 #include "core/city_internal.h"
 #include "core/day_codec.h"
 #include "core/level.h"
+#include "core/selling.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -662,6 +663,61 @@ static void grow_street(void)
     CHECK(city_served(city) == 100);
 }
 
+static void orchard_capacity(void)
+{
+    neighborhood(true);
+    grow_street();
+    // Plant different numbers of each kind with just the original market.
+    const int foods[] = {APPLE,FOOD_ORANGE,LEMON,FOOD_LIME};
+    for (int i = 0; i < TREE_TYPES; ++i) {
+        int planted = 0;
+        for (int y = 0; y < 28 && planted < 12-i; ++y)
+            for (int x = 0; x < TOWN_SIZE && planted < 12-i; ++x) {
+                Object tree = {APPLE_TREE+i,x,y};
+                if (city_check_story(city,&town,tree,-1,0) != PLACE_OK) continue;
+                CHECK(city_begin_build(city,&day,&town,tree,0) && city_sync_story(city,&town));
+                ++planted;
+                int limit = planted <= 8 ? 50 : 6*planted;
+                CHECK(day_stock_limit(&day,foods[i]) == limit && city_stock_limit(city,&day,foods[i]) == limit);
+            }
+        CHECK(planted == 12-i);
+    }
+    CHECK(city_slots(city,&day,FRUIT) == 3 && city_stock_limit(city,&day,BANANA) == 50);
+    for (int i = 0; i < 12; ++i) {
+        day.trees[i].ticks = 0;
+        day.trees[i].yield = 6;
+        CHECK(city_harvest_tree(city,&day,i));
+    }
+    CHECK(day.kitchen.stock[APPLE] == 72);
+    int slot = job_slot(FRUIT,0);
+    CHECK(day_sell(&day,APPLE,1));
+    CHECK(day_start(&day,slot,APPLE) && kitchen_step(&day.kitchen,10*SIM_HZ));
+    CHECK(!day_batch_fits(&day,APPLE) && !day_collect(&day,slot));
+    CHECK(day_sell(&day,APPLE,1));
+    CHECK(day_batch_fits(&day,APPLE) && !day_discard(&day,slot,APPLE));
+    CHECK(day_collect(&day,slot) && day.kitchen.stock[APPLE] == 72);
+
+    CityId market = city_branch_buy(city,&town,FRUIT,2,(Cell){9,28},0);
+    CHECK(market && city_stock_limit(city,&day,FOOD_ORANGE) == 66);
+    CHECK(city_branches_step(city,SECOND_FRUIT_BUILD,false));
+    CHECK(city_slots(city,&day,FRUIT) == 5 && city_stock_limit(city,&day,BANANA) == 70);
+    for (int i = 0; i < TREE_TYPES; ++i)
+        CHECK(city_stock_limit(city,&day,foods[i]) == (i ? 70 : 72));
+
+    // A batch can use the last two spaces at either address. Recheck a stale discard.
+    CHECK(day_start(&day,slot,APPLE) && branch_start(city,market,0,APPLE) && branch_start(city,market,1,APPLE));
+    CHECK(kitchen_step(&day.kitchen,10*SIM_HZ) && city_branches_step(city,10*SIM_HZ,false));
+    CHECK(!city_original_collect(city,&day,slot) && !branch_collect(city,market,0));
+    CHECK(day_sell(&day,APPLE,2));
+    CHECK(!city_original_discard(city,&day,slot,APPLE) && !branch_discard(city,market,0,APPLE));
+    CHECK(city_original_collect(city,&day,slot) && day.kitchen.stock[APPLE] == 72);
+    CHECK(!branch_collect(city,market,0) && branch_discard(city,market,0,APPLE));
+    CHECK(day_sell(&day,APPLE,2) && branch_collect(city,market,1) && day.kitchen.stock[APPLE] == 72);
+    city_free(city);
+    city = NULL;
+    CHECK(!remove(path));
+}
+
 static void shop_sites(Station first)
 {
     neighborhood(true);
@@ -996,5 +1052,6 @@ int main(void)
     CHECK(!remove(path));
     shop_sites(OVEN);
     shop_sites(FRUIT);
+    orchard_capacity();
     return 0;
 }

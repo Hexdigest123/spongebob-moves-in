@@ -1,3 +1,4 @@
+#include "core/branches.h"
 #include "core/city_clear.h"
 #include "core/day_codec.h"
 #include "core/level.h"
@@ -80,6 +81,75 @@ static void roundtrip(const char *magic)
     CHECK(city_slot_load(&city,path,123) && city_seed(city) == 11);
     CHECK(city_attach(city,&day) && day_town(&day,&town) && city_validate_layout(city,&town));
     CHECK(size == day_encode(&day,after) && !memcmp(before,after,size));
+}
+
+static void orchard_conflict(City *stale)
+{
+    uint8_t before[DAY_SAVE_BYTES+256]; // Plain Story or BBC2 with one outer parcel.
+    FILE *f = fopen(path,"rb");
+    CHECK(f);
+    size_t size = fread(before,1,sizeof before,f);
+    CHECK(size && feof(f) && !ferror(f) && !fclose(f));
+    CHECK(!city_slot_save(stale,path) && city_slot_conflict(stale));
+    f = fopen(path,"rb");
+    CHECK(f);
+    for (size_t i = 0; i < size; ++i) CHECK(fgetc(f) == before[i]);
+    CHECK(fgetc(f) == EOF && !ferror(f) && !fclose(f));
+}
+
+static void story_orchard(void)
+{
+    setup();
+    CHECK(day_build(&day,&town,(Object){PINEAPPLE,11,22}));
+    bakery();
+    CHECK(day_clear(&day,(Cell){26,9},0));
+    CHECK(day_build(&day,&town,(Object){ROCK_HOME,15,1}));
+    CHECK(day_build(&day,&town,(Object){MOAI,10,1}));
+    CHECK(day_build(&day,&town,(Object){NET_STORE,12,5}));
+    CHECK(day_build(&day,&town,(Object){MARKET,15,5}));
+    CHECK(city_slot_save(city,path));
+
+    City *stale = NULL;
+    FirstDay old;
+    Town map;
+    Object tree = {ORANGE_TREE,9,0};
+    CHECK(city_slot_load(&stale,path,11) && city_attach(stale,&old));
+    day.saved_at = 1;
+    save("BBDT");
+    CHECK(day_town(&old,&map) && day_build(&old,&map,tree));
+    orchard_conflict(stale); // Only the stale session has planted a tree.
+
+    CHECK(city_slot_load(&stale,path,11) && city_attach(stale,&old));
+    CHECK(day_build(&day,&town,tree) && orchard_step(&day,1200*SIM_HZ));
+    save("BBDT");
+    orchard_conflict(stale); // Only the committed slot has a tree.
+
+    CHECK(city_slot_load(&stale,path,11) && city_attach(stale,&old));
+    CHECK(city_harvest_tree(city,&day,0));
+    save("BBDT");
+    orchard_conflict(stale);
+    CityQuote quote;
+    CHECK(city_quote(stale,(Cell){4,1},&quote) && city_purchase(stale,quote));
+    orchard_conflict(stale); // Migrating cannot roll back the harvest either.
+
+    CHECK(day_build(&day,&town,(Object){JAIL,9,9}));
+    save("BBED");
+    CHECK(city_slot_load(&stale,path,11) && city_attach(stale,&old));
+    int index = town_at(&town,footprints,(Cell){tree.x,tree.y});
+    CHECK(day_move(&day,&town,index,(Cell){10,0}) && city_sync_story(city,&town));
+    save("BBED");
+    orchard_conflict(stale);
+
+    CHECK(city_slot_load(&stale,path,11) && city_attach(stale,&old));
+    buy(4,1);
+    save("BBC2");
+    orchard_conflict(stale);
+    const char *copy = "outer-save-test.town2";
+    CHECK(city_slot_save(stale,copy) && !city_slot_conflict(stale));
+    CHECK(day_load(&old,copy) && !remove(copy));
+    city_free(stale);
+    roundtrip("BBC2");
+    finish();
 }
 
 static void crossing(void)
@@ -264,6 +334,7 @@ static void malformed(void)
 
 int main(void)
 {
+    story_orchard();
     crossing();
     signed_sites();
     malformed();

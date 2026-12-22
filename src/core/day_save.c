@@ -139,7 +139,7 @@ _Static_assert(TOAST == 8 && JELLIED_TOAST == 9 && JELLY_PATTY == 10 &&
                BANANA_ICE == 30 && SALTY_BANANA == 31 && POTATO == 32 && KELP_FRIES == 33 &&
                SPONGE_CAKE == 34 && BANANA_BREAD == 35 && SEA_FLOWER == 36 && CUP_CORAL == 37 &&
                BOUQUET == 38 && CAPSIZE == 39 && FOOD_COUNT == 40 &&
-               TREE_LIMIT == 24 && TREE_TYPES == 4 &&
+               STORY_TREES == 24 && TREE_TYPES == 4 &&
                START_JOBS == 8 && STORY_JOBS == 72 && FREEZER_COUNT == 7 && SHAKE_COUNT == 2 && HOME_COUNT == 6 &&
                LEVEL_JOB_COUNT == 5 && MARKET_OFFERS == 3 &&
                PLOT_COUNT == 12 && GRILL_COUNT == 6 && OVEN_COUNT == 6 &&
@@ -205,7 +205,7 @@ enum { BBD1_FIELDS = 2 + LEGACY_FOODS + 2 * START_JOBS + 2 * 3 + 3 * 3 + 3,
        RESIDENT_FIELDS = 9,
        BBDR_FIELDS = 6 + RESIDENT_FIELDS * (BOT_BLUE - BOT_RED + 1),
        BBDS_FIELDS = 2 + MARKET_OFFERS + 2 * (BBDS_JOBS - BBDN_JOBS),
-       BBDT_FIELDS = BBDT_FOODS - BBDN_FOODS + 5 * TREE_LIMIT,
+       BBDT_FIELDS = BBDT_FOODS - BBDN_FOODS + 5 * STORY_TREES,
        BBDU_FIELDS = 6 + (1 + RESIDENT_FIELDS) * (OFFICER_SHORT - OFFICER_TALL + 1),
        BBDV_FIELDS = 4 + (BBDV_FOODS - BBDT_FOODS) + 2 * (BBDV_JOBS - BBDS_JOBS) +
                      2 + 6 + 2 * BBDV_RESIDENTS,
@@ -775,7 +775,7 @@ static void bbdt_fields(FirstDay *d, int **out)
 {
     for (int i = BBDN_FOODS; i < BBDT_FOODS; ++i)
         *out++ = &d->kitchen.stock[i];
-    for (int i = 0; i < TREE_LIMIT; ++i) {
+    for (int i = 0; i < STORY_TREES; ++i) {
         FruitTree *tree = &d->trees[i];
         *out++ = &tree->kind;
         *out++ = &tree->x;
@@ -1099,7 +1099,7 @@ static bool signed_coordinate(const FirstDay *day, const int *field)
         if (field == &day->lots[i].x || field == &day->lots[i].y) return true;
     for (int i = 0; i < EXTRA_PLOTS; ++i)
         if (field == &day->extra_plots[i].x || field == &day->extra_plots[i].y) return true;
-    for (int i = 0; i < TREE_LIMIT; ++i)
+    for (int i = 0; i < STORY_TREES; ++i)
         if (field == &day->trees[i].x || field == &day->trees[i].y) return true;
     for (int i = 0; i < LIGHT_LIMIT; ++i)
         if (field == &day->lights[i].x || field == &day->lights[i].y) return true;
@@ -1543,9 +1543,9 @@ size_t day_encode(const FirstDay *day, uint8_t data[DAY_SAVE_BYTES])
     return (size_t)payload + 4;
 }
 
-bool day_save(const FirstDay *day, const char *path)
+bool day_save_with_hash(const FirstDay *day, const char *path, uint32_t *hash)
 {
-    if (!day || day->city_plots || day->branch_sites ||
+    if (!day || day->city_plots || day->branch_sites || city_orchard(day) ||
         day->outer_parcels || day->outer_cleared ||
         day->signed_layout || day->outer_campus || day->seam_lots || day->seam_plots || !path || !*path)
         return false;
@@ -1558,7 +1558,14 @@ bool day_save(const FirstDay *day, const char *path)
     FILE *f = fopen(tmp, "wb");
     if (!f)
         return false;
-    return save_finish(f, fwrite(data, 1, size, f) == size, tmp, path);
+    if (!save_finish(f, fwrite(data, 1, size, f) == size, tmp, path)) return false;
+    if (hash) *hash = get32(data + size - 4);
+    return true;
+}
+
+bool day_save(const FirstDay *day, const char *path)
+{
+    return day_save_with_hash(day,path,NULL);
 }
 
 StoryFileState day_read_file(FirstDay *day, const char *path)
@@ -1597,9 +1604,12 @@ bool day_decode_city(FirstDay *day, const uint8_t *data, size_t size, int outer_
                      bool outer_cleared, const DayLayout *layout)
 {
     if (!day || !data || size < 4 || size > SAVE_SIZE ||
-        outer_parcels < 0 || outer_parcels > INT_MAX-12 ||
-        (!outer_parcels && (outer_cleared || (layout && (!layout->city_plots ||
-            layout->seam_lots || layout->seam_plots || layout->outer_campus))))) return false;
+        outer_parcels < 0 || outer_parcels > INT_MAX-12) return false;
+    if (!outer_parcels) {
+        if (outer_cleared) return false;
+        if (layout && ((!layout->city_plots && !layout->orchard_count) ||
+            layout->seam_lots || layout->seam_plots || layout->outer_campus)) return false;
+    }
     int version;
     if (!memcmp(data, "BBED", 4)) version = 49;
     else if (!memcmp(data, "BBEC", 4)) version = 48;
@@ -1683,6 +1693,8 @@ bool day_decode_city(FirstDay *day, const uint8_t *data, size_t size, int outer_
             memcpy(next.extra_plots+STORY_EXTRA_PLOTS,layout->tail_plots,sizeof layout->tail_plots);
             memcpy(next.kitchen.jobs+STORY_JOBS,layout->tail_jobs,sizeof layout->tail_jobs);
         }
+        if (layout->orchard_count)
+            memcpy(next.trees+STORY_TREES,layout->tail_trees,sizeof layout->tail_trees);
     }
     int *values[BBD3_FIELDS];
     fields(&next, values);
@@ -1993,6 +2005,11 @@ bool day_decode_city(FirstDay *day, const uint8_t *data, size_t size, int outer_
     // The later extensions identify jobs that share the early work slots.
     if (!convert_job_timers(&next, READ_TIMERS) || !day_valid(&next))
         return false;
+    // The per-kind limit can be exceeded before the Story array is full.
+    // Standalone saves and earlier City formats must keep the original limit.
+    int orchard_count = layout ? layout->orchard_count : 0;
+    if (city_orchard(&next) != (orchard_count > 0) ||
+        (orchard_count && orchard_count != day_trees(&next,-1))) return false;
     if (next.seam_lots || next.seam_plots) {
         // A mask cannot create a lot or plot missing from this image version.
         int *extension[BBD7_FIELDS];

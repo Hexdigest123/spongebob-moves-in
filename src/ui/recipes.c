@@ -121,7 +121,7 @@ static void entry(Ui *ui, int index, int food, bool selected, bool learned, bool
     label(ui, recipes[food].name, r.x + 138, r.y + 10, 178, 20, selected ? UI_CREAM : UI_SEA);
     Color ink = selected ? (ready ? UI_KELP : UI_HONEY) :
                 ready ? (Color){24, 111, 58, 255} : learned ? UI_TEAK : (Color){161, 52, 33, 255};
-    bool full = learned && !city_batch_fits(ui->game->city,&ui->game->day,food);
+    bool full = learned && !story_product_fits(ui->game,food);
     const char *status = !learned ? "Locked" : full ? "Make room" : ready ? "Ready" :
                          orchard_only(food) ? "Planted" : "Learned";
     label(ui, status, r.x + 138, r.y + 27, 170, 16,
@@ -162,7 +162,7 @@ static void ingredients(Ui *ui, int food)
                              i == FOOD_ORANGE ? "Barg'N-Mart or Orange Tree" :
                              catalog[recipe_source(i)].name;
         Color ink = have < need ? UI_CORAL : UI_KELP;
-        bool full = !jar && !coins && !city_batch_fits(ui->game->city,d,i);
+        bool full = !jar && !coins && !story_product_fits(ui->game,i);
         int held = jar || coins ? 0 : counter_held(ui->game->city,i);
         const char *stock = jar || coins ? NULL : held ? TextFormat("%d available, %d held",have,held) :
             TextFormat("Stock: %d/%d",have,city_stock_limit(ui->game->city,d,i));
@@ -190,7 +190,7 @@ static void tree_details(Ui *ui, Kind kind, bool full)
 {
     const FirstDay *d = &ui->game->day;
     const TreeDef *tree = &tree_defs[kind - APPLE_TREE];
-    int count = day_trees(d,kind);
+    int count = day_trees(d,kind), limit = city_tree_limit(ui->game->city,d,kind);
     label(ui, ui_countdown(ui_job_eta(ui->game,tree->seconds * SIM_HZ)), 808, 205, 72, 26, UI_BARK);
     label(ui, "Regrowth", 922, 205, 128, 26, UI_BARK);
     label(ui, "Build > Orchard", 891, 253, 540, 27, UI_TEAK);
@@ -198,9 +198,11 @@ static void tree_details(Ui *ui, Kind kind, bool full)
     ui_image(ui,ui->art->objects[kind],(Rectangle){626,295,192,194},WHITE,true);
     label(ui,catalog[kind].name,990,324,326,36,UI_CREAM);
     label(ui,TextFormat("Level %d   /   %d coins",tree->level,tree->price),990,373,326,27,UI_HONEY);
-    label(ui,TextFormat("Trees planted: %d",count),990,419,326,26,UI_AQUA);
+    label(ui,limit ? TextFormat("Trees planted: %d / %d",count,limit) : "Tree locked",
+          990,419,326,26,UI_AQUA);
     label(ui,"2 to 6 fruit per harvest",990,461,326,24,UI_CREAM);
     const char *help = !day_built(d,MARKET_LOT) ? "Open Barg'N-Mart to unlock the orchard." :
+                       !limit ? TextFormat("Reach level %d to plant this tree.",tree->level) :
                        !count ? "Plant this tree from Build > Orchard." :
                        full ? "Use or sell fruit to make room for the harvest." :
                        "Click a ripe tree in town to harvest its fruit.";
@@ -304,7 +306,7 @@ void recipes_panel(Ui *ui)
         label(ui, r->name, 867, 156, 292, 40, UI_SEA);
         DrawRectangleRounded((Rectangle){1022, 134, 152, 44}, 1, 12, UI_SEA);
         bool known = food == SEA_FLOWER ? flower_learned(d) : day_recipe(d,food);
-        bool full = known && !city_batch_fits(g->city,d,food);
+        bool full = known && !story_product_fits(g,food);
         label(ui, full ? "Make room" : ready[food] ? "Ready" : !known ? "Locked" : tree ? "Planted" : "Learned",
               1098, 156, 140, 27, full ? UI_CORAL : ready[food] ? UI_KELP : known ? UI_HONEY : UI_CORAL);
         ui_image(ui, ui->art->ui[UI_TIMER], (Rectangle){727, 187, 36, 36}, WHITE, false);

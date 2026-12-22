@@ -106,9 +106,14 @@ int stock_limit(int food, int slots)
 
 bool batch_fits(const Kitchen *k, int food, int slots)
 {
-    if (!k || food < 0 || food >= FOOD_COUNT) return false;
+    return batch_fits_limit(k,food,stock_limit(food,slots));
+}
+
+bool batch_fits_limit(const Kitchen *k, int food, int limit)
+{
+    if (!k || (unsigned)food >= FOOD_COUNT || limit < 0) return false;
     // Older towns can already hold more than the limit, up to INT_MAX.
-    return k->stock[food] >= 0 && k->stock[food] <= stock_limit(food,slots) - recipes[food].yield;
+    return k->stock[food] >= 0 && k->stock[food] <= limit - recipes[food].yield;
 }
 
 void kitchen_init(Kitchen *k)
@@ -220,11 +225,17 @@ bool kitchen_collect(Kitchen *k, int slot)
 
 bool kitchen_collect_with_slots(Kitchen *k, int slot, int slots)
 {
+    if (!k || (unsigned)slot >= JOB_COUNT) return false;
+    return kitchen_collect_with_limit(k,slot,stock_limit(k->jobs[slot].food,slots));
+}
+
+bool kitchen_collect_with_limit(Kitchen *k, int slot, int limit)
+{
     if (slot < 0 || slot >= JOB_COUNT || !kitchen_valid(k)) return false;
     Job job = k->jobs[slot];
     if (job.food == -1 || job.ticks != 0) return false;
     const Recipe *r = &recipes[job.food];
-    if (!batch_fits(k,job.food,slots) || k->xp > INT_MAX - r->xp) return false;
+    if (!batch_fits_limit(k,job.food,limit) || k->xp > INT_MAX - r->xp) return false;
     k->stock[job.food] += r->yield;
     k->xp += r->xp;
     k->jobs[slot] = (Job){-1, 0};

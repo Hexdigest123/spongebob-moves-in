@@ -362,8 +362,9 @@ static void preview_lot(Game *g, int lot)
 {
     if (lot >= TREE_OFFER && lot < TREE_OFFER+TREE_TYPES) {
         int i = lot-TREE_OFFER, kind = APPLE_TREE+i;
-        if (day_trees(&g->day,-1) < TREE_LIMIT &&
-            day_trees(&g->day,kind) < day_tree_limit(&g->day,kind) &&
+        int limit = city_tree_limit(g->city,&g->day,kind);
+        int capacity = limit > STORY_TREES_PER_KIND ? TREE_LIMIT : STORY_TREES;
+        if (day_trees(&g->day,-1) < capacity && day_trees(&g->day,kind) < limit &&
             g->day.kitchen.coins >= tree_defs[i].price) preview(g,kind,-1);
         return;
     }
@@ -692,23 +693,50 @@ static void show_address(Game *g, int index)
     g->cue = CUE_TAP;
 }
 
+// Find and the stock warnings agree on which crop can be picked. Keep the
+// first ripe tree as a fallback when all harvests need more pantry space.
+static const FruitTree *tree_target(const Game *g, int food, bool *fits)
+{
+    const FirstDay *d = &g->day;
+    int room = city_stock_limit(g->city,d,food)-d->kitchen.stock[food];
+    const FruitTree *first = NULL, *ripe = NULL;
+    for (int i = 0; i < TREE_LIMIT && d->trees[i].kind; ++i) {
+        const FruitTree *tree = d->trees+i;
+        if (!orchard_kind(tree->kind) || tree_defs[tree->kind-APPLE_TREE].food != food) continue;
+        if (!first) first = tree;
+        if (tree->ticks) continue;
+        if (!ripe) ripe = tree;
+        if (tree->yield <= room) {
+            ripe = tree;
+            break;
+        }
+    }
+    // Until a tree ripens, keep the usual minimum-yield warning.
+    if (fits) *fits = room >= (ripe ? ripe->yield : recipes[food].yield);
+    return ripe ? ripe : first;
+}
+
+bool story_product_fits(const Game *g, int food)
+{
+    if (!g) return false;
+    if (!orchard_only(food)) return city_batch_fits(g->city,&g->day,food);
+    bool fits;
+    tree_target(g,food,&fits);
+    return fits;
+}
+
 static void find_building(Game *g, int kind)
 {
     int target = -1;
-    for (int i = 0; i < g->town.count; ++i) {
-        Object o = g->town.objects[i];
-        if (o.kind != kind) continue;
-        if (!orchard_kind(kind)) {
-            target = i;
-            break;
-        }
-        int slot = day_tree_at(&g->day,(Cell){o.x,o.y});
-        if (slot < 0) continue;
-        if (target < 0) target = i;
-        if (!g->day.trees[slot].ticks) {
-            target = i;
-            break;
-        }
+    if (orchard_kind(kind)) {
+        const FruitTree *tree = tree_target(g,tree_defs[kind-APPLE_TREE].food,NULL);
+        if (tree) target = town_at(&g->town,footprints,(Cell){tree->x,tree->y});
+    } else {
+        for (int i = 0; i < g->town.count; ++i)
+            if (g->town.objects[i].kind == kind) {
+                target = i;
+                break;
+            }
     }
     if (target >= 0) {
         show_address(g,target);
@@ -2397,6 +2425,8 @@ void story_action(Game *g, Action action)
         g->build_page = g->quest_page = 0;
         if (action.type == ACT_BUILD && g->panel == MUSEUM_PANEL) g->build_page = 1;
         if (action.type == ACT_BUILD && g->panel == PASSPORT_PANEL && (unsigned)value <= GIFT_PAGE)
+            g->build_page = value;
+        if (action.type == ACT_BUILD && g->panel == CITY_PANEL && g->overview.tab == CITY_GROWTH && value == 7)
             g->build_page = value;
         if (action.type == ACT_GUIDE && value == KELP_PAGE && day_kelp_ready(d))
             g->quest_page = KELP_PAGE;

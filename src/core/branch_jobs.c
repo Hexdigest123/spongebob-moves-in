@@ -23,17 +23,33 @@ int city_slots(const City *city, const FirstDay *day, Station station)
     return total;
 }
 
+int day_stock_limit_with_slots(const FirstDay *day, int food, int slots)
+{
+    if (!day || (unsigned)food >= FOOD_COUNT || slots < 0) return 0;
+    int limit = stock_limit(food,slots);
+    if (recipes[food].station != FRUIT) return limit;
+
+    // Leave room for one maximum harvest of this fruit across all planted trees.
+    for (int i = 0; i < TREE_TYPES; ++i) {
+        if (tree_defs[i].food != food) continue;
+        int harvest = 6 * day_trees(day,APPLE_TREE+i);
+        if (harvest > limit) limit = harvest;
+        break;
+    }
+    return limit;
+}
+
 int city_stock_limit(const City *city, const FirstDay *day, int food)
 {
     if (!day || (city && city->story != day) || (unsigned)food >= FOOD_COUNT) return 0;
-    return stock_limit(food,city_slots(city,day,recipes[food].station));
+    return day_stock_limit_with_slots(day,food,city_slots(city,day,recipes[food].station));
 }
 
 bool city_batch_fits(const City *city, const FirstDay *day, int food)
 {
     if (!day || (city && city->story != day) || (unsigned)food >= FOOD_COUNT) return false;
     int room = city_stock_limit(city,day,food)-counter_held(city,food);
-    return day->kitchen.stock[food] >= 0 && day->kitchen.stock[food] <= room-recipes[food].yield;
+    return batch_fits_limit(&day->kitchen,food,room);
 }
 
 bool city_original_collect(City *city, FirstDay *day, int slot)

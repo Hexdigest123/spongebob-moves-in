@@ -23,6 +23,11 @@ int city_plot_limit(const City *city, const FirstDay *day);
 // Next earned purchase, Story first. Zero when no plot is available.
 int city_plot_price(const City *city, const FirstDay *day);
 
+// Per kind, including the Story allowance. No second market is required.
+int city_tree_limit(const City *city, const FirstDay *day, int kind);
+// Stage a purchase for place_build; publish only after rebuilding the layout.
+bool orchard_plant_next(const City *city, const FirstDay *day, Object tree, FirstDay *next);
+
 // The allowance includes the original shop, even before it opens. Other
 // stations have zero allowance, kind -1 and an empty name.
 uint64_t city_allowance(CityProgress progress, Station s);

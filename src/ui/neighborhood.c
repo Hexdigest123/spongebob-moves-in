@@ -1,6 +1,7 @@
 #include "ui/widgets.h"
 #include "core/level.h"
 
+#include <inttypes.h>
 #include <math.h>
 #include <stddef.h>
 
@@ -394,17 +395,23 @@ static void services(Ui *ui)
 
 static void orchard_cards(Ui *ui)
 {
-    const FirstDay *d = &ui->game->day;
+    const Game *g = ui->game;
+    const FirstDay *d = &g->day;
     int total = day_trees(d,-1);
     bool market = day_built(d,MARKET_LOT);
-    caption(ui,market ? TextFormat("Orchard: %d / %d trees    -    Pick ripe fruit in town. Trees grow another crop for free.",total,TREE_LIMIT)
-                      : "Open Barg'N-Mart in Places to start your orchard.",
-            640,205,990,25,UI_SEA);
+    int capacity = STORY_TREES;
     for (int i = 0; i < TREE_TYPES; ++i) {
         int kind = APPLE_TREE+i;
         TreeDef def = tree_defs[i];
-        int count = day_trees(d,kind), limit = day_tree_limit(d,kind);
-        bool full = total >= TREE_LIMIT || (limit && count >= limit);
+        int count = 0, ripe = 0;
+        for (int j = 0; j < total; ++j) {
+            if (d->trees[j].kind != kind) continue;
+            ++count;
+            if (!d->trees[j].ticks) ++ripe;
+        }
+        int limit = city_tree_limit(g->city,d,kind);
+        if (limit > STORY_TREES_PER_KIND) capacity = TREE_LIMIT;
+        bool full = total >= capacity || (limit && count >= limit);
         bool enabled = limit && !full && d->kitchen.coins >= def.price;
         Action plant = {ACT_LOT,TREE_OFFER+i};
         float x = 259+254*i;
@@ -416,23 +423,40 @@ static void orchard_cards(Ui *ui)
             const char *name = catalog[kind].name;
             Font title = ui->art->title;
             ui_text(ui,title,name,(Vector2){x,259},ui_fit(title,name,32,214),UI_CREAM);
-            inset(ui,(Rectangle){x-104,284,208,142},(Color){184,231,236,255},UI_SEA);
-            ui_image(ui,ui->art->objects[kind],(Rectangle){x-97,290,194,130},WHITE,true);
-            ui_image(ui,ui->art->food[def.food],(Rectangle){x-96,380,42,42},WHITE,true);
-            int speed = ui->game->fast ? 20 : 1;
+            inset(ui,(Rectangle){x-104,282,208,122},(Color){184,231,236,255},UI_SEA);
+            ui_image(ui,ui->art->objects[kind],(Rectangle){x-97,288,194,110},WHITE,true);
+            ui_image(ui,ui->art->food[def.food],(Rectangle){x-96,358,42,42},WHITE,true);
+            int speed = g->fast ? 20 : 1;
             caption(ui,TextFormat("2-6 in %s at %dx",ui_countdown(def.seconds*SIM_HZ/speed),speed),
-                    x,450,216,25,UI_SEA);
-            caption(ui,TextFormat("Level %d   /   %d coins",def.level,def.price),x,484,216,24,UI_BARK);
+                    x,425,216,25,UI_SEA);
+            caption(ui,TextFormat("Level %d   /   %d coins",def.level,def.price),x,455,216,24,UI_BARK);
         }
-        if (count)
-            ui_bar_button(ui,UI_BLUE,(Rectangle){x-108,507,216,48},TextFormat("Find   %d / %d",count,limit),
+        if (count) {
+            caption(ui,TextFormat("%d/%d planted    %d ripe",count,limit,ripe),x,485,216,23,UI_TEAK);
+            ui_bar_button(ui,UI_BLUE,(Rectangle){x-108,507,216,48},ripe ? "Find ripe tree" : "Find tree",
                           (Action){ACT_FIND,kind},true);
-        else
-            caption(ui,limit ? TextFormat("0 / %d planted",limit) : "None planted",x,531,210,23,UI_TEAK);
+        } else caption(ui,limit ? TextFormat("0 / %d planted",limit) : "None planted",x,510,216,23,UI_TEAK);
         const char *label = !market ? "Market locked" : !limit ? TextFormat("Level %d",def.level) :
                             full ? "Limit reached" : enabled ? "Choose spot" :
                             TextFormat("Need %d more coins",def.price-d->kitchen.coins);
         ui_bar_button(ui,UI_GREEN,(Rectangle){x-108,565,216,55},label,plant,enabled);
+    }
+    if (!ui->draw) return;
+    bool goal = market && capacity == STORY_TREES;
+    const char *hint = market ? "Click a ripe tree in town. The next crop grows for free." :
+                                "Open Barg'N-Mart in Places to start your orchard.";
+    caption(ui,TextFormat("Orchard: %d / %d trees    -    %s",total,capacity,hint),
+            640,goal ? 192 : 205,990,goal ? 23 : 25,UI_SEA);
+    if (goal) {
+        CityProgress target = chain_goal(FRUIT,2);
+        const char *step = TextFormat("For %d trees: claim Full house, fill %d civilian homes and serve %d civilian meals.",
+                                      TREE_LIMIT,(int)target.homes,(int)target.meals);
+        if (day_housing_status(d) == HOUSING_READY) {
+            CityProgress p = city_progress(g->city);
+            step = TextFormat("For %d trees:   %" PRIu64 " / %d occupied homes    %" PRIu64 " / %d civilian meals",
+                              TREE_LIMIT,p.homes,(int)target.homes,p.meals,(int)target.meals);
+        }
+        caption(ui,step,640,216,990,22,UI_BARK);
     }
 }
 

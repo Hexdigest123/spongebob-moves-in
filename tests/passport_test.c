@@ -1195,6 +1195,158 @@ static void expansion_town(void)
     wish->served = 100;
 }
 
+static void orchard_room(void)
+{
+    FirstDay *d = &game.day, before = *d;
+    for (int i = 0; i < TREE_TYPES; ++i) {
+        int kind = APPLE_TREE+i, food = tree_defs[i].food;
+        FruitTree *first = NULL, *last = NULL;
+        for (int j = 0; j < TREE_LIMIT; ++j) {
+            if (d->trees[j].kind != kind) continue;
+            if (!first) first = &d->trees[j];
+            last = &d->trees[j];
+        }
+        CHECK(first && last != first && city_stock_limit(game.city,d,food) == 72);
+        d->kitchen.stock[food] = 70;
+        first->ticks = 0;
+        first->yield = 6;
+        last->yield = 2;
+        // A growing pair cannot clear the warning. Apple and Orange still have market orders.
+        bool market = food == APPLE || food == FOOD_ORANGE;
+        CHECK(city_batch_fits(game.city,d,food) && story_product_fits(&game,food) == market);
+        CHECK((int)recipe_source(food) == (market ? MARKET : kind));
+        last->ticks = 0;
+        CHECK(story_product_fits(&game,food));
+        d->kitchen.stock[food] = 71;
+        CHECK(!story_product_fits(&game,food));
+        d->kitchen.stock[food] = 70;
+        press(259+254*i,531,ACT_FIND);
+        int index = town_at(&game.town,footprints,(Cell){last->x,last->y});
+        CHECK(index >= 0 && game.find_left && game.find_index == index);
+        if (!market) {
+            editor_action(&game,(Action){ACT_PANTRY,0});
+            editor_action(&game,(Action){ACT_RECIPES,0});
+            editor_action(&game,(Action){ACT_BOOK_SELECT,recipes[food].did});
+            press(1058,603,ACT_FIND);
+            CHECK(game.find_index == index && d->kitchen.stock[food] == 70);
+        }
+        *d = before;
+        editor_action(&game,(Action){ACT_BUILD,0});
+        press(830,148,ACT_BUILD_PAGE);
+    }
+}
+
+static void full_city_orchard(void)
+{
+    expansion_town();
+    City *city = game.city;
+    FirstDay *d = &game.day;
+    Kitchen *k = &d->kitchen;
+    CHECK(!city_branch_count(city) && day_trees(d,-1) == 3);
+    k->coins = 100000;
+    press(914,80,ACT_BUILD);
+    for (int i = 0; i < TREE_TYPES; ++i) {
+        int kind = APPLE_TREE+i, x = 259+254*i;
+        for (int n = day_trees(d,kind); n < 12; ++n) {
+            int coins = k->coins, xp = k->xp, slot = day_trees(d,-1);
+            int price = tree_defs[i].price;
+            bool seventh = !i && n == 6;
+            if (seventh) {
+                // A seventh of one kind can precede the 24th tree. Recheck a captured offer.
+                unsigned stamps = d->stamps;
+                d->stamps = 0;
+                press(x,593,ACT_BLOCK);
+                d->stamps = stamps;
+                city->homes[14].construction = 1;
+                press(x,593,ACT_BLOCK);
+                city->homes[14].construction = 0;
+                city->homes[0].wish.served = 99;
+                press(x,593,ACT_BLOCK);
+                editor_action(&game,(Action){ACT_LOT,TREE_OFFER+i});
+                CHECK(game.panel == BUILD_PANEL && game.tool == BROWSE);
+                city->homes[0].wish.served = 100;
+                k->coins = price-1;
+                press(x,593,ACT_BLOCK);
+                k->coins = coins;
+            }
+            press(x,593,ACT_LOT);
+            CHECK(game.tool == PLACE && game.preview.kind == kind && k->coins == coins);
+            game.pinned = true;
+            game.preview = (Object){kind,-10+(slot-3)%9,10+(slot-3)/9};
+            if (seventh) {
+                city->homes[0].wish.served = 99;
+                editor_action(&game,(Action){ACT_CONFIRM,0});
+                CHECK(game.tool == PLACE && k->coins == coins && day_trees(d,kind) == 6);
+                city->homes[0].wish.served = 100;
+            }
+            press(714,630,ACT_CONFIRM);
+            CHECK(game.tool == BROWSE && k->coins == coins-price && k->xp == xp+1);
+            CHECK(day_trees(d,kind) == n+1 && d->trees[slot].kind == kind);
+            editor_action(&game,(Action){ACT_BUILD,0});
+            press(830,148,ACT_BUILD_PAGE);
+        }
+        press(x,593,ACT_BLOCK);
+        editor_action(&game,(Action){ACT_LOT,TREE_OFFER+i});
+        CHECK(game.panel == BUILD_PANEL && game.tool == BROWSE && day_trees(d,kind) == 12);
+    }
+
+    CHECK(day_trees(d,-1) == 48 && !city_branch_count(city) && day_valid(d));
+    orchard_room();
+    FruitTree *last = &d->trees[47];
+    Cell old = {last->x,last->y}, moved = {-1,16};
+    CityId address = city_at(city,old);
+    int index = town_at(&game.town,footprints,old), coins = k->coins, xp = k->xp;
+    CHECK(index >= 0 && address && last->kind == LIME_TREE);
+    int ticks = last->ticks, yield = last->yield;
+    editor_action(&game,(Action){ACT_CLOSE,0});
+    editor_action(&game,(Action){ACT_MOVE,index});
+    game.pinned = true;
+    game.preview = (Object){LIME_TREE,moved.x,moved.y};
+    press(714,630,ACT_CONFIRM);
+    CHECK(city_at(city,moved) == address && !city_at(city,old) && day_tree_at(d,moved) == 47);
+    CHECK(k->coins == coins && last->ticks == ticks && last->yield == yield);
+
+    // Find the only ripe lime, even with eleven growing trees ahead of it.
+    last->ticks = 1;
+    d->trees[46].ticks = 2;
+    CHECK(orchard_step(d,1));
+    editor_action(&game,(Action){ACT_BUILD,0});
+    press(830,148,ACT_BUILD_PAGE);
+    press(1021,531,ACT_FIND);
+    CHECK(game.panel == NO_PANEL && game.find_left && game.find_index == index);
+    int limit = city_stock_limit(city,d,FOOD_LIME);
+    k->stock[FOOD_LIME] = limit-yield+1;
+    story_click(&game,index);
+    CHECK(strstr(game.message,"Pantry full") && !last->ticks && last->yield == yield && k->xp == xp);
+    CHECK(orchard_step(d,1));
+    k->stock[FOOD_LIME] = 0;
+    game.batch_shift = true;
+    Ui ui = {.game=&game,.art=&art,.live=true};
+    Rectangle boxes[PICKUP_CAPACITY];
+    int count = pickup_targets(&ui,boxes);
+    for (int i = 0; i < count; ++i) {
+        game.pointer = (Vector2){boxes[i].x+boxes[i].width/2,boxes[i].y+boxes[i].height/2};
+        Action a = menus(&game,&art,false);
+        if (a.type != ACT_HARVEST_TREE || a.value != 47) continue;
+        editor_action(&game,a);
+        break;
+    }
+    game.batch_shift = false;
+    CHECK(last->ticks == ticks && !d->trees[46].ticks && k->stock[FOOD_LIME] == yield && k->xp == xp+1);
+    editor_action(&game,(Action){ACT_PANTRY,0});
+    editor_action(&game,(Action){ACT_RECIPES,0});
+    editor_action(&game,(Action){ACT_BOOK_SELECT,recipes[FOOD_LIME].did});
+    press(1058,603,ACT_FIND);
+    CHECK(game.find_left && game.find_index >= 0);
+    Object next = game.town.objects[game.find_index];
+    CHECK(day_tree_at(d,(Cell){next.x,next.y}) == 46);
+    k->stock[FOOD_LIME] = limit-d->trees[46].yield;
+    story_click(&game,game.find_index);
+    CHECK(k->stock[FOOD_LIME] == limit && k->xp == xp+2 && day_valid(d));
+    city_free(city);
+    game.city = NULL;
+}
+
 static Action seed_hit(Viewport view, int x, int y)
 {
     // Round down to a physical mouse pixel, including at the minimum window size.
@@ -2094,6 +2246,7 @@ int main(void)
     second_gift_shops();
     city_garden();
     full_city_garden();
+    full_city_orchard();
     counter_controls();
     shop_counters();
     feed_civilian();

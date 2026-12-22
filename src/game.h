@@ -417,6 +417,8 @@ void tray_reveal(Game *g, int food);
 void pin_activity_popup(Game *game);
 const char *meal_hint(int food);
 int available_slot(const Game *game);
+// Pantry and recipe book: a whole ripe harvest for lemons/limes, a station batch otherwise.
+bool story_product_fits(const Game *g, int food);
 int selected_counter(const Game *game); // Counter ID, or zero outside an eligible kitchen.
 bool counter_over_limit(const Game *game, int food);
 bool counter_review_current(const Game *game);

@@ -280,13 +280,12 @@ bool day_add_freezer(FirstDay *day)
 int day_stock_limit(const FirstDay *day, int food)
 {
     if (!day || food < 0 || food >= FOOD_COUNT) return 0;
-    return stock_limit(food,day_slots(day,recipes[food].station));
+    return day_stock_limit_with_slots(day,food,day_slots(day,recipes[food].station));
 }
 
 bool day_batch_fits(const FirstDay *day, int food)
 {
-    if (!day || food < 0 || food >= FOOD_COUNT) return false;
-    return batch_fits(&day->kitchen,food,day_slots(day,recipes[food].station));
+    return day && batch_fits_limit(&day->kitchen,food,day_stock_limit(day,food));
 }
 
 static bool station_open(const FirstDay *day, Station station)
@@ -1442,7 +1441,7 @@ static bool place_build(City *city, FirstDay *day, Town *town, Object object, in
     if (!day_layout_cell(day,origin) || !valid_facing(object.kind, flipped)) return false;
     // Validate before reconstructing: a new object must never force an
     // existing campus into the compact compatibility layout.
-    if (city && object.kind == GARDEN) {
+    if (city && (object.kind == GARDEN || orchard_kind(object.kind))) {
         // A stale preview can have the same object count but a different occupied cell.
         Town current;
         if (!day_town(day,&current) || town->count != current.count ||
@@ -1453,35 +1452,38 @@ static bool place_build(City *city, FirstDay *day, Town *town, Object object, in
         if (!day_town(day,&current) || day_check_facing(day,&current,object,-1,flipped) != PLACE_OK)
             return false;
     }
-    FirstDay next = *day;
-    int type = light_type(object.kind);
-    if (type >= 0) {
-        int n = day_lights(day);
-        if (!day_built(day,PINEAPPLE_LOT) || n == LIGHT_LIMIT ||
-            day->kitchen.coins < light_prices[type]) return false;
-        next.lights[n] = object;
-        if (flipped) next.light_flips |= UINT32_C(1) << n;
-        next.kitchen.coins -= light_prices[type];
-    } else if (orchard_kind(object.kind)) {
-        if (flipped || !orchard_plant(&next,object)) return false;
-    } else if (object.kind == GARDEN) {
-        int plots = day_slots(day, FARM), price = city_plot_price(city,day);
-        if (!price || day->kitchen.coins < price) return false;
-        // The last Story plot and a City plot can have the same price.
-        if (plots - day->city_plots == day_plot_limit(day)) ++next.city_plots;
-        place_plot(&next, plots - START_PLOTS, origin);
-        next.kitchen.coins -= price;
+    FirstDay next;
+    if (orchard_kind(object.kind)) {
+        if (flipped || !orchard_plant_next(city,day,object,&next)) return false;
     } else {
-        int lot = 0;
-        while (lot < LOT_COUNT && (object.kind != lot_kinds[lot] || day_placed(day,lot))) ++lot;
-        if (lot == LOT_COUNT || !day_unlocked(day, lot) || day->kitchen.coins < lot_prices[lot])
-            return false;
-        place_lot(&next, lot, origin, flipped);
-        next.kitchen.coins -= lot_prices[lot];
-        if (timed && build_ticks(lot)) {
-            if (!city_work_slots(city,day) || !day_can_credit(&next, build_bonus[lot])) return false;
-            next.construction[lot] = build_ticks(lot);
-        } else if (!finish_build(&next, lot)) return false;
+        next = *day;
+        int type = light_type(object.kind);
+        if (type >= 0) {
+            int n = day_lights(day);
+            if (!day_built(day,PINEAPPLE_LOT) || n == LIGHT_LIMIT ||
+                day->kitchen.coins < light_prices[type]) return false;
+            next.lights[n] = object;
+            if (flipped) next.light_flips |= UINT32_C(1) << n;
+            next.kitchen.coins -= light_prices[type];
+        } else if (object.kind == GARDEN) {
+            int plots = day_slots(day, FARM), price = city_plot_price(city,day);
+            if (!price || day->kitchen.coins < price) return false;
+            // The last Story plot and a City plot can have the same price.
+            if (plots - day->city_plots == day_plot_limit(day)) ++next.city_plots;
+            place_plot(&next, plots - START_PLOTS, origin);
+            next.kitchen.coins -= price;
+        } else {
+            int lot = 0;
+            while (lot < LOT_COUNT && (object.kind != lot_kinds[lot] || day_placed(day,lot))) ++lot;
+            if (lot == LOT_COUNT || !day_unlocked(day, lot) || day->kitchen.coins < lot_prices[lot])
+                return false;
+            place_lot(&next, lot, origin, flipped);
+            next.kitchen.coins -= lot_prices[lot];
+            if (timed && build_ticks(lot)) {
+                if (!city_work_slots(city,day) || !day_can_credit(&next, build_bonus[lot])) return false;
+                next.construction[lot] = build_ticks(lot);
+            } else if (!finish_build(&next, lot)) return false;
+        }
     }
     if (!day_town(&next, town)) return false;
     *day = next;
@@ -1780,7 +1782,8 @@ bool day_discard_with_slots(FirstDay *day, int slot, int food, int slots)
     if (!day || slots <= 0 || food < 0 || food >= FOOD_COUNT || !slot_open(day,slot) ||
         !day_recipe(day,food) || !kitchen_valid(&day->kitchen)) return false;
     Job *job = &day->kitchen.jobs[slot];
-    if (job->food != food || job->ticks || batch_fits(&day->kitchen,food,slots)) return false;
+    if (job->food != food || job->ticks ||
+        batch_fits_limit(&day->kitchen,food,day_stock_limit_with_slots(day,food,slots))) return false;
     *job = (Job){-1, 0};
     return true;
 }
@@ -1796,7 +1799,8 @@ bool day_collect_with_slots(FirstDay *day, int slot, int slots)
     int food = day->kitchen.jobs[slot].food;
     if (!day_recipe(day, food)) return false;
     FirstDay next = *day;
-    if (!kitchen_collect_with_slots(&next.kitchen,slot,slots)) return false;
+    int limit = day_stock_limit_with_slots(day,food,slots);
+    if (!kitchen_collect_with_limit(&next.kitchen,slot,limit)) return false;
     // The standalone kitchen already credited the recipe XP. Settle that
     // crossing before evaluating any first-harvest bonuses on the same copy.
     if (!day_credit(&next,level_rewards(day->kitchen.xp,next.kitchen.xp))) return false;

@@ -185,7 +185,7 @@ void pantry_panel(Ui *ui)
         int have = wood ? d->finds.driftwood : jar ? d->jelly : parts ? d->robot_parts : d->kitchen.stock[i];
         int held = i < FOOD_COUNT ? counter_held(ui->game->city,i) : 0;
         int limit = jar || wood ? 0 : parts ? PARTS_LIMIT : city_stock_limit(ui->game->city,d,i);
-        bool full = parts ? have >= limit : i < FOOD_COUNT && !city_batch_fits(ui->game->city,d,i);
+        bool full = parts ? have >= limit : i < FOOD_COUNT && !story_product_fits(ui->game,i);
         const char *amount = !limit ? TextFormat("%d",have) : TextFormat("%d/%d",have+held,limit);
         float x = box.x+box.width-5-badge_width/2, y = box.y+5+height/2;
         Rectangle badge = {x-badge_width/2,y-(full || held ? 22 : 16),badge_width,full || held ? 44 : 32};

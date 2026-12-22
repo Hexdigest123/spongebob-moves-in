@@ -13,10 +13,14 @@ typedef struct {
     bool outer_campus;
     // Restore these before validating the Story image. Physical plots 13+
     // are in purchase order, even when City purchases came before Story ones.
-    // BBC9–BBCF have six records; BBCG stores one per paid City plot.
+    // BBC9–BBCF have six records; BBCG onward stores one per paid City plot.
     int city_plots;
     Cell tail_plots[CITY_PLOTS];
     Job tail_jobs[CITY_PLOTS];
+    // BBCH supplies the total even when the seventh tree of one kind
+    // still fits inside the original 24 records.
+    int orchard_count;
+    FruitTree tail_trees[TREE_LIMIT-STORY_TREES];
 } DayLayout;
 
 enum { DAY_SAVE_BYTES = 6619 };
@@ -30,5 +34,7 @@ bool day_decode_city(FirstDay *day, const uint8_t *data, size_t size, int outer_
 typedef enum { STORY_UNREADABLE, STORY_ABSENT, STORY_SAVED } StoryFileState;
 StoryFileState day_read_file(FirstDay *day, const char *path);
 bool day_save_slot(const FirstDay *day, const char *path, bool creating);
+// Like day_save, returning the exact checksum only after replacement succeeds.
+bool day_save_with_hash(const FirstDay *day, const char *path, uint32_t *hash);
 
 #endif

@@ -244,12 +244,23 @@ static void garden_goals(City *city)
         for (int j = 0; j < gates[i].plots-START_PLOTS; ++j) d->extra_plots[j] = (Cell){j,4};
         d->city_plots = gates[i].plots-PLOT_COUNT;
         CHECK(!strcmp(garden_goal(&game),gates[i].goal));
-        CHECK(hit(260,80).type == ACT_BLOCK);
+        CHECK(hit(260,80).type == ACT_BLOCK && hit(914,80).type == ACT_BLOCK);
     }
 
     city->homes[0].wish.served = 100;
     CHECK(city_plot_price(city,d) == CITY_PLOT_PRICE && CITY_PLOT_PRICE == 400);
     CHECK(!strcmp(garden_goal(&game),"Plot 19: 400 coins"));
+    // Orchard and Build plots are independent shortcuts. Only an open original market is needed.
+    d->construction[MARKET_LOT] = 1;
+    CHECK(hit(914,80).type == ACT_BLOCK && hit(260,80).type == ACT_BUILD);
+    d->construction[MARKET_LOT] = 0;
+    CHECK(!city_branch_count(city));
+    press(914,80,ACT_BUILD);
+    CHECK(game.panel == BUILD_PANEL && game.build_page == 7 && !game.dirty);
+    press(424,72,ACT_CITY);
+    press(254,625,ACT_CLOSE);
+    CHECK(game.panel == BUILD_PANEL && game.build_page == 7);
+    press(424,72,ACT_CITY);
     press(260,80,ACT_BUILD);
     d->kitchen.coins = 399;
     CHECK(hit(1015,589).type == ACT_BLOCK);

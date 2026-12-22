@@ -93,9 +93,9 @@ Find or move an owned shop there, or open Expansion to see an offer.
 Garden plots: earn 3 extra spaces at 5 occupied civilian homes and 20
 civilian meals, 6 total at 10/50, and 12 total at 15/100. With all 12
 Story plots earned, you can have 24 plots and store 250 of each crop.
-Choose a garden plot in Build. Available Story
-plots come first at their usual prices. Each City plot costs 400 coins.
-Your first City plot upgrades this town to BBC9. No second shop is required.
+Choose a garden plot in Build. Available Story plots come first at their
+usual prices. Each City plot costs 400 coins. No second shop is required.
+The first City plot needs Wave 35 or later (BBC9).
 The seventh City plot uses BBCG and requires Wave 42 or later, even if
 some Story plots are still locked. Back up before switching builds.
 With a City plot placed, Shift-click a crop at the Seed Shop or any plot.
@@ -103,6 +103,14 @@ Use -/+ to choose how many to plant and check the total before paying.
 Shift-click a ripe crop to harvest every ready plot with room in the pantry.
 With all 24 plots, try 14 for kelp and ten for other crops. Keep a little
 kelp in reserve between harvests if all four blenders are running.
+Orchard: open Barg'N-Mart and choose Build > Orchard. Story unlocks
+up to six trees of each kind. At 15 occupied civilian homes and 100 meals
+you can buy up to 12 of each kind, 48 trees in all. Find ripe tree favors
+a crop that fits. Click the tree or its bubble to collect 2-6 fruit.
+The whole crop waits if it won't fit. Moving a tree keeps the crop and timer.
+Each fruit stack holds at least six fruit per matching tree. Twelve orange
+trees give room for 72 oranges, even with one market.
+Planting a seventh tree of any one kind requires Wave 43 or later (BBCH).
 Once Dave turns green in Best Frenemies, civilians can ask for spare
 Kelp Shakes. Named residents keep their portions. Serve the same fish
 twice within 20 active minutes for 90 active seconds of green fur.

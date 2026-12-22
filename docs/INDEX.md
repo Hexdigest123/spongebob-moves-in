@@ -162,8 +162,11 @@ one saved boost. The Seed Shop controls the whole garden.
 **Stack limits:** start at 40 for crops and fruit, 20 for prepared ingredients
 (including plain Toast) and 10 for finished meals and drinks. Each additional
 placed garden plot adds 10 per crop; each extra market slot adds 10 per fruit.
-Each extra kitchen slot adds 5 per
-prepared ingredient or meal at that station. The minimum covers one full
+For each tree fruit, the pantry uses the greater of the market limit and
+six times the number of that kind planted. Twelve orange trees give room
+for 72 oranges, including in a town with just the original market.
+Each extra kitchen slot adds 5 per prepared ingredient or meal at that
+station. The minimum covers one full
 run of every usable slot and the largest ingredient requirement, rounded up
 to whole batches. Capacity is derived from the town, not stored separately.
 
@@ -176,7 +179,8 @@ to whole batches. Capacity is derived from the town, not stored separately.
 | Banana Banana Bread | 10 | 45 |
 | Croutons | 24 (3 batches) | 80 (10 batches) |
 | Jellied Toast | 10 (1 kitchen slot) | 35 (6 slots) |
-| Each of five fruits / each of six Juice Bar drinks | 40 / 10 | 70 (5 fruit slots) / 25 (5 presses) |
+| Apples, oranges, lemons and limes | 40 | 72 each (12 matching trees) |
+| Bananas / each of six Juice Bar drinks | 40 / 10 | 70 (5 fruit slots) / 25 (5 presses) |
 | Sea Salt Ice Cream and Salty Banana / Banana Ice Cream | 10 / 20 | 75 / 85 (14 freezers) |
 | Flower and Cup Coral | 40 (1 pot) | 90 (6 pots) |
 | Friendly Flower Bouquet and Capsize For Her | 10 (1 slot) | 75 per gift (7 slots at each address) |
@@ -1118,7 +1122,11 @@ for one rent visit and one 100-coin, 18-XP payment every six production hours.
 
 **Orchard:** the Net Store unlocks Barg'N-Mart (350 coins). Open it to
 use B → Orchard. Plant one 1×1 tree of each kind at its unlock level, then
-one more of that kind every two levels, up to six each (24 total).
+one more of that kind every two levels, up to six each (24 total) in
+Story. At 15 occupied civilian homes and 100 civilian meals, the limit
+rises to twelve each (48 total). No second shop is required. Each card
+shows how many are planted and ripe. **Find ripe tree** prefers a crop
+that fits in the pantry. A click collects one tree even with Shift held.
 
 | Tree | Level | Coins | Growth at 1× |
 |---|---:|---:|---:|
@@ -1437,7 +1445,7 @@ open its Expansion page and use Back to return to Gifts.
 |---|---|---|
 | Sites, production and saved gifts | `src/core/{branches.h,branches.c,branch_jobs.c,day.h,gifts.c,city_save.c}`, `tests/{branches,counter_save}_test.c` | Open the second Flower Shop before placing a pot. Verify that only a town with a pot can have a paid bouquet job. Preserve the slots at each shop and the two shared gift histories. |
 | Navigation and gift controls | `src/{game.h,story.c,restaurant.c,city_menu.c,platform/input.c}`, `src/ui/{city,menus,neighborhood,production,recipes,tasks,wishes}.c`, `src/ui/widgets.h` | Build → Gifts links to each branch by address. Manage pots returns to the selected address. `ui_producer_target` locates the next pickup or available shop. Add slot checks the shop and count. A changed finish price cancels the payment. |
-| Address signs and pickup bubbles | `src/render/{town.c,homes.h,lighting.c}`, `src/pickups.h`, `src/ui/pickups.c`, `tests/{branch_render,pantry}_test.c` | Four Flower Shop facings and two Perfume Shop facings. Seven slots use rows of four and three. If pickups cannot fit near their buildings, the visible bubbles use a compact grid. Check 156 pickups at once after time away. |
+| Address signs and pickup bubbles | `src/render/{town.c,homes.h,lighting.c}`, `src/pickups.h`, `src/ui/pickups.c`, `tests/{branch_render,pantry}_test.c` | Four Flower Shop facings and two Perfume Shop facings. Seven slots use rows of four and three. If pickups cannot fit near their buildings, the visible bubbles use a compact grid. Check 180 pickups at once after time away. |
 | Walkthroughs and controls | `tests/{city_menu,gifts,passport,station_audio}_test.c`, `docs/progression.html`, `packaging/controls.txt` | Check the two shop pairs in either order. Retrieve gifts, give them to their named recipients and verify the single reward and cooldown for each. |
 
 **City gardens (HEX-593):** `src/core/{expansion,production,day}.{c,h}` keeps
@@ -1463,6 +1471,17 @@ layouts, new jobs, offline harvesting, mixed purchases and both restaurant
 chains. `four_blenders` checks an hour of 12, 14, 18 and 24 kelp plots at 1× and
 20× with an eight-kelp buffer and a reload halfway through. See
 `packaging/controls.txt` and `docs/progression.html` for play.
+
+**City orchards (HEX-593):** `city_tree_limit` in `src/core/expansion.c`
+checks the original market, Story milestones and the shared 15/100 goal.
+`src/core/{day.c,day.h,orchard.c}` keep trees in purchase order.
+`src/core/{branch_jobs.c,production.c,production.h}` apply the same fruit
+limit to both markets and to each whole harvest. `src/{game.h,story.c}` and
+`src/ui/{city,neighborhood,recipes,story}.c` cover purchases, the City shortcut,
+ripe counts and recipe details. For lemons and limes, `story_product_fits`
+uses the actual ripe yield to warn about space. Apples and oranges still
+have two-fruit market orders. Check `tests/{orchard,orchard_story,expansion,city_menu,passport,pantry,counter_save,day_save,shake_branch_save}_test.c`
+for placement, storage, offline growth and cross-version validation.
 
 The first land purchase upgrades that slot to `BBC2`. Saving a Story
 footprint outside the original square upgrades it to `BBC3`. A first
@@ -1555,6 +1574,21 @@ after the count. These cover physical plots 13 onward, with unused entries
 empty until outstanding Story purchases fill the gaps. A move onto
 (-1, -1) sets the corresponding plot mask bit. With paid City plots,
 an intervening save also blocks stale replacements in towns without branches.
+
+The seventh tree of any one kind requires `BBCH` (Wave 43), even if
+the orchard still fits in the original 24 records. `src/core/{day_codec.h,day_save.c,city_save.c}`
+leave `BBDT` and every earlier City layout intact. `BBCH` uses one garden
+record per paid City plot, including zero when none were bought, then a
+32-bit total tree count and one 20-byte record for each tree from 25 on
+(kind, signed x and y, remaining ticks, yield). Restore these before checking
+the Story layout, then verify the unlock against the loaded households.
+The tree kind marks presence, so (-1, -1) needs no separate mask.
+For both plain Story and City slots, `src/core/{city_internal.h,city_save.c}`
+track the checksum read from disk or returned after a successful save.
+If either copy has a tree, an intervening save blocks the older session
+from replacing it. This also applies when a town first buys outer land.
+`tests/{outer_save,shake_branch_save}_test.c` cover both formats and the
+transition between them.
 
 `BBC1` is the isolated engineering format. Story rejects it and the
 engineering writer refuses to replace Story files.

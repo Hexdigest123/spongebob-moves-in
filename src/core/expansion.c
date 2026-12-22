@@ -113,6 +113,16 @@ int city_plot_limit(const City *city, const FirstDay *day)
     return story + city_plot_allowance(count_progress(city,shared_goal(2)));
 }
 
+int city_tree_limit(const City *city, const FirstDay *day, int kind)
+{
+    if (!day) return 0;
+    int story = day_tree_limit(day,kind);
+    if (story != STORY_TREES_PER_KIND || city_story(city) != day ||
+        day_housing_status(day) != HOUSING_READY) return story;
+    CityProgress goal = shared_goal(2);
+    return reached(count_progress(city,goal),goal) ? TREES_PER_KIND : story;
+}
+
 int city_plot_price(const City *city, const FirstDay *day)
 {
     if (!day || (city && city_story(city) != day)) return 0;

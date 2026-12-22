@@ -51,7 +51,8 @@ static const char *goal_name(CityMilestone m, CityProgress from)
 {
     int gain = city_plot_allowance(m.goal)-city_plot_allowance(from);
     if (m.locations > 2) return TextFormat("%" PRIu64 " of each shop (preview)",m.locations);
-    if (m.station == STATION_COUNT) return TextFormat("2 of each shop + %d plots",gain);
+    if (m.station == STATION_COUNT)
+        return TextFormat("2 of each shop + %d plots + %d trees",gain,TREE_LIMIT-STORY_TREES);
     return TextFormat("%s 2 + %d plots",chain_name(m.station),gain);
 }
 
@@ -365,7 +366,10 @@ void city_panel(Ui *ui)
                           TextFormat("Build plots   %d / %d",plots,capacity),(Action){ACT_BUILD,0},true);
         else label(ui,TextFormat("Garden plots   %d / %d",plots,capacity),261,83,292,26,UI_CREAM);
     } else label(ui,TextFormat("%d Story residents",day_population(&g->day)),261,83,292,26,UI_CREAM);
-    label(ui,TextFormat("%d coins",g->day.kitchen.coins),995,83,261,27,UI_HONEY);
+    bool orchard = tab == CITY_GROWTH && city_tree_limit(g->city,&g->day,APPLE_TREE) > STORY_TREES_PER_KIND;
+    if (orchard)
+        ui_bar_button(ui,UI_GREEN,(Rectangle){848,61,132,41},"Orchard",(Action){ACT_BUILD,7},true);
+    label(ui,TextFormat("%d coins",g->day.kitchen.coins),orchard ? 1060 : 995,83,orchard ? 148 : 261,27,UI_HONEY);
     ui_icon_button(ui,UI_CANCEL,GLYPH_NONE,(Vector2){1182,67},82,NULL,(Action){ACT_CLOSE,0},true);
     static const char *const tabs[] = {"Expansion","Live wishes","Locations"};
     for (int i = 0; i < CITY_TABS; ++i)

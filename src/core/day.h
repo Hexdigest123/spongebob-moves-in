@@ -27,7 +27,9 @@ enum { PLOT_OFFER = LOT_COUNT, STORY_EXTRA_PLOTS = PLOT_COUNT - START_PLOTS,
 enum { GRILL_BUILDER = LOT_COUNT+1, SHAKE_BUILDER, OVEN_BUILDER, FRUIT_BUILDER,
        JUICE_BUILDER, ICE_BUILDER, FLOWER_BUILDER, PERFUME_BUILDER };
 enum { LIGHT_OFFER = LOT_COUNT + 1, LIGHT_COUNT = 7, LIGHT_LIMIT = 24 };
-enum { TREE_OFFER = LIGHT_OFFER + LIGHT_COUNT, TREE_TYPES = 4, TREE_LIMIT = 24 };
+enum { TREE_OFFER = LIGHT_OFFER + LIGHT_COUNT, TREE_TYPES = 4,
+       STORY_TREES_PER_KIND = 6, STORY_TREES = STORY_TREES_PER_KIND * TREE_TYPES,
+       TREE_LIMIT = 48, TREES_PER_KIND = TREE_LIMIT / TREE_TYPES };
 typedef struct { int kind, x, y, ticks, yield; } FruitTree;
 typedef struct { int food, level, price, seconds; } TreeDef;
 extern const TreeDef tree_defs[TREE_TYPES]; // Indexed by Kind minus APPLE_TREE.
@@ -442,7 +444,8 @@ int day_lot_index(const FirstDay *day, int lot); // live Town index or -1
 int day_lot_facing(const FirstDay *day, int lot);
 int day_lights(const FirstDay *day);
 int day_trees(const FirstDay *day, int kind); // -1 counts all trees
-int day_tree_limit(const FirstDay *day, int kind);
+int day_tree_limit(const FirstDay *day, int kind); // Story milestones only
+bool city_orchard(const FirstDay *day); // At least one kind exceeds the Story cap.
 int day_tree_at(const FirstDay *day, Cell cell); // stable tree slot, -1 if absent
 bool day_harvest_tree(FirstDay *day, int slot);
 bool orchard_valid(const FirstDay *day);
@@ -460,6 +463,7 @@ bool day_set_light(FirstDay *day, Town *town, int index, int mode);
 int day_slots(const FirstDay *day, Station station); // usable slots, including placed plots only
 bool day_add_freezer(FirstDay *day);
 int day_stock_limit(const FirstDay *day, int food);
+int day_stock_limit_with_slots(const FirstDay *day, int food, int slots); // include open branches
 bool day_batch_fits(const FirstDay *day, int food);
 int day_plot_limit(const FirstDay *day); // Story milestones only, including kitchen bonuses
 int day_story_plots(const FirstDay *day); // placed Story plots, zero for impossible purchase counts
