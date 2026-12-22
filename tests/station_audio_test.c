@@ -154,11 +154,14 @@ static void second_locations(void)
         {.station=SHAKE_BAR,.number=2,.slots=2,.construction=1},
         {.station=GRILL,.number=2,.slots=2},
         {.station=OVEN,.number=2,.slots=3},
-        {.station=FRUIT,.number=2,.slots=2}
+        {.station=FRUIT,.number=2,.slots=2},
+        {.station=JUICER,.number=2,.slots=2},
+        {.station=FREEZER,.number=2,.slots=1}
     };
-    for (int i = 0; i < 4; ++i)
+    size_t count = sizeof shops/sizeof *shops;
+    for (size_t i = 0; i < count; ++i)
         for (int j = 0; j < BRANCH_JOB_COUNT; ++j) shops[i].jobs[j].food = -1;
-    City city = {.story=&game.day,.attached=true,.branches=shops,.branch_count=4,.branch_capacity=4};
+    City city = {.story=&game.day,.attached=true,.branches=shops,.branch_count=count,.branch_capacity=count};
     game.city = &city;
     game.day.branch_sites = 1u << SHAKE_BAR;
     game.cue = CUE_NONE;
@@ -172,28 +175,35 @@ static void second_locations(void)
     CHECK(game.pending_branch_open && !strcmp(game.message,"Another building opened."));
     game.message_time = 0;
     restaurant_open_notice(&game);
-    CHECK(!game.pending_branch_open && game.message_time > 0 && strstr(game.message,"KelpShake 2 is open"));
+    CHECK(!game.pending_branch_open && game.message_time > 0 &&
+          !strcmp(game.message,"KelpShake 2 is open with 2 blenders!"));
 
     // Both workers can finish on the same tick, during play or while away.
     // Preserve each opening behind the earlier notice, with no repeat on resume.
-    for (int away = 0; away < 2; ++away) {
-        game.day.branch_sites = (1u << OVEN) | (1u << FRUIT);
-        shops[2].construction = shops[3].construction = 20;
-        sites = auto_open_sites(&game.day);
-        if (away) city_houses_away(&city,1,true);
-        else CHECK(city_street_step(&city,1,true));
-        game.pending_branch_open |= sites & ~auto_open_sites(&game.day);
-        CHECK(game.pending_branch_open == ((1u << OVEN) | (1u << FRUIT)));
-        restaurant_open_notice(&game);
-        CHECK(game.pending_branch_open == sites);
-        game.message_time = 0;
-        restaurant_open_notice(&game);
-        CHECK(game.message_time > 0 && strstr(game.message,"Bakery 2 is open with 3 baking slots"));
-        CHECK(game.pending_branch_open == (1u << FRUIT));
-        game.message_time = 0;
-        restaurant_open_notice(&game);
-        CHECK(game.message_time > 0 && strstr(game.message,"Barg'N-Mart 2 is open with 2 fruit order slots"));
-        CHECK(!game.pending_branch_open && !auto_open_sites(&game.day));
+    const char *const notices[STATION_COUNT] = {
+        [OVEN]="Bakery 2 is open with 3 ovens!", [FRUIT]="Barg'N-Mart 2 is open with 2 fruit slots!",
+        [JUICER]="Juice Bar 2 is open with 2 presses!", [FREEZER]="Ice Cream Shop 2 is open with 1 freezer!"
+    };
+    for (size_t i = 2; i < count; i += 2) {
+        for (int away = 0; away < 2; ++away) {
+            game.day.branch_sites = (1u << shops[i].station) | (1u << shops[i+1].station);
+            shops[i].construction = shops[i+1].construction = 20;
+            sites = auto_open_sites(&game.day);
+            CHECK(sites == game.day.branch_sites);
+            if (away) city_houses_away(&city,1,true);
+            else CHECK(city_street_step(&city,1,true));
+            game.pending_branch_open |= sites & ~auto_open_sites(&game.day);
+            restaurant_open_notice(&game);
+            CHECK(game.pending_branch_open == sites);
+            for (size_t j = i; j <= i+1; ++j) {
+                game.message_time = 0;
+                restaurant_open_notice(&game);
+                CHECK(game.message_time > 0 && !strcmp(game.message,notices[shops[j].station]));
+                sites &= ~(1u << shops[j].station);
+                CHECK(game.pending_branch_open == sites);
+            }
+            CHECK(!auto_open_sites(&game.day));
+        }
     }
     game.message_time = 0;
     restaurant_open_notice(&game);
@@ -212,8 +222,11 @@ static void second_locations(void)
     }
     shops[0].jobs[1] = (Job){KELP_SHAKE,20};
     shops[1].jobs[0] = (Job){PATTY,20};
+    shops[4].jobs[1] = (Job){APPLE_JUICE,20};
+    shops[5].slots = FREEZER_COUNT;
+    shops[5].jobs[FREEZER_COUNT-1] = (Job){SEA_SALT,20};
     int before = restaurant_ready_count(&city);
-    CHECK(city_street_step(&city,1,true) && restaurant_ready_count(&city) == before+2);
+    CHECK(city_street_step(&city,1,true) && restaurant_ready_count(&city) == before+4);
     restaurant_ready_cue(&game,before);
     CHECK(game.cue == CUE_READY);
     game.cue = CUE_COLLECT;

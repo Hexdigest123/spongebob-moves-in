@@ -83,7 +83,18 @@ static void overlays(Station station)
     // The Krusty Krab keeps the separate marquee on its second address.
     Rectangle box = object_box(&game,&art,branch_object(&shop),0);
     CHECK(shop_badge(&game,kind,box,0,NULL,false).number == (station == GRILL ? 0 : 1));
-    CHECK(!shop_badge(&game,JUICE_BAR,box,0,NULL,false).number);
+    int other = station == JUICER ? ICE_CREAM : JUICE_BAR;
+    CHECK(!shop_badge(&game,other,box,0,NULL,false).number);
+    // With a transparent building only the construction sign is hittable.
+    // Even at minimum zoom it must stop below the roof plate.
+    if (station == JUICER || station == FREEZER) {
+        game.camera.zoom = ZOOM_MIN;
+        Rectangle small = object_box(&game,&art,branch_object(&shop),0);
+        ShopBadge plate = shop_badge(&game,kind,small,0,&shop,false);
+        CHECK(!pick((Vector2){VIEW_W/2,plate.center.y+17*plate.scale}));
+        CHECK(pick((Vector2){VIEW_W/2,VIEW_H/2}) == shop.id);
+        game.camera.zoom = ZOOM_HOME;
+    }
     Shadows field;
     plan_shadows(&field,&game,&art);
     CHECK(!field.count);
@@ -126,6 +137,26 @@ static void overlays(Station station)
     art.masks[KRUSTY_KRAB] = (Image){0};
 }
 
+// Project even the widest plate onto the unmirrored artwork. The whole
+// rectangle needs a solid backing clear of the illuminated windows.
+static void check_surface(ShopBadge badge, Rectangle box, Image source, bool rear)
+{
+    Image glass = rear ? rear_light_mask(badge.kind,source) : light_mask(badge.kind,source);
+    CHECK(glass.data);
+    if (rear) CHECK(GetImageAlphaBorder(glass,.5f).width > 0);
+    float x = badge.center.x-box.x, y = badge.center.y-box.y;
+    int left = (int)((x-27*badge.scale)*source.width/box.width);
+    int right = (int)((x+27*badge.scale)*source.width/box.width);
+    int top = (int)((y-15*badge.scale)*source.height/box.height);
+    int bottom = (int)((y+17*badge.scale)*source.height/box.height);
+    for (int j = top; j <= bottom; ++j)
+        for (int i = left; i <= right; ++i) {
+            CHECK(GetImageColor(source,i,j).a >= 240);
+            CHECK(!GetImageColor(glass,i,j).a);
+        }
+    UnloadImage(glass);
+}
+
 static void badges(Station station, int rear_cell, Image sheet)
 {
     int kind = chain_kind(station);
@@ -137,37 +168,37 @@ static void badges(Station station, int rear_cell, Image sheet)
     art.masks[kind] = front;
     art.rear_masks[kind] = rear;
     art.objects[kind] = (Texture2D){.id=1,.width=front.width,.height=front.height};
-    Image glass = rear_light_mask(kind,rear);
-    CHECK(glass.data && GetImageAlphaBorder(glass,.5f).width > 0);
-    UnloadImage(glass);
-
     shop.station = station;
     shop.at = (Cell){-1,-1};
     game.camera = (TownCamera){project(0,0),ZOOM_HOME};
     game.town = (Town){.count=1,.objects={{kind,-5,3}}};
-    game.city->branch_count = 0;
     game.branch_station = station;
-    game.branch_preview = true;
-    CHECK(!shop_badge(&game,kind,frame,0,NULL,false).number);
-    CHECK(shop_badge(&game,kind,frame,0,NULL,true).number == 2);
-    game.branch_preview = false;
-    game.city->branch_count = 1;
     for (int facing = 0; facing < 4; ++facing) {
         shop.facing = game.town.flipped[0] = facing;
         Object o = branch_object(&shop);
         Rectangle box = object_box(&game,&art,o,facing);
         Rectangle original = object_box(&game,&art,game.town.objects[0],facing);
+        game.city->branch_count = 0;
+        game.branch_preview = true;
+        CHECK(!shop_badge(&game,kind,original,facing,NULL,false).number);
+        ShopBadge preview = shop_badge(&game,kind,box,facing,NULL,true);
+        CHECK(preview.number == 2 && !preview.branch);
+        game.branch_preview = false;
+        game.city->branch_count = 1;
         ShopBadge first = shop_badge(&game,kind,original,facing,NULL,false);
         ShopBadge second = shop_badge(&game,kind,box,facing,&shop,false);
         CHECK(first.number == 1 && !first.branch && pick_object(&game,&art,first.center) == 0);
         CHECK(second.number == 2 && second.branch == &shop && pick(second.center) == shop.id);
+        CHECK(preview.center.x == second.center.x && preview.center.y == second.center.y);
+        CHECK(preview.scale == second.scale && second.scale == first.scale && first.scale > 0);
+        CHECK(shop_badge(&game,kind,original,facing,NULL,true).number == 1);
         ShopBadge flip = shop_badge(&game,kind,box,facing^1,&shop,true);
         CHECK(fabsf(flip.center.x+second.center.x-2*box.x-box.width) < .001f);
         CHECK(flip.center.y == second.center.y && flip.number == second.number);
-        // Even the widest address plate fits the supplied opaque silhouette.
+        if (!(facing & 1)) check_surface(second,box,facing ? rear : front,facing != 0);
         for (int dx = -27; dx <= 27; dx += 54)
             for (int dy = -15; dy <= 17; dy += 32)
-                CHECK(pick((Vector2){second.center.x+dx,second.center.y+dy}) == shop.id);
+                CHECK(pick((Vector2){second.center.x+dx*second.scale,second.center.y+dy*second.scale}) == shop.id);
     }
     shop.number = 12;
     CHECK(shop_badge(&game,kind,frame,1,&shop,true).number == 12);
@@ -221,8 +252,10 @@ int main(void)
     CHECK(sheet.data);
     badges(OVEN,10,sheet);
     badges(FRUIT,15,sheet);
+    badges(JUICER,13,sheet);
+    badges(FREEZER,14,sheet);
     UnloadImage(sheet);
-    const Station shops[] = {OVEN,FRUIT,SHAKE_BAR,GRILL};
+    const Station shops[] = {OVEN,FRUIT,JUICER,FREEZER,SHAKE_BAR,GRILL};
     for (size_t i = 0; i < sizeof shops/sizeof *shops; ++i) {
         turns(shops[i]);
         overlays(shops[i]);

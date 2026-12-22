@@ -101,7 +101,7 @@ static int next_batch(const Game *g, int food, int *branch)
     if (ticks >= 0) ticks = day_production_eta(&g->day,food,ticks,g->fast);
     for (size_t i = 0; i < city_branch_count(g->city); ++i) {
         const CityBranch *b = city_branch(g->city,i);
-        if (b->station != recipes[food].station || b->construction || b->opening) continue;
+        if (b->station != recipes[food].station || b->construction || b->opening || !branch_slots_valid(b)) continue;
         for (int j = 0; j < b->slots; ++j) {
             if (b->jobs[j].food != food) continue;
             int eta = production_eta(b->boost,b->jobs[j].ticks,g->fast);
@@ -271,7 +271,7 @@ static void building(Ui *ui, int lot, int price, const char *title, const char *
         (Action){enabled ? ACT_LOT : ACT_BLOCK,lot});
 }
 
-static bool has_space(const FirstDay *d, Station station)
+static bool original_has_space(const FirstDay *d, Station station)
 {
     int count = day_slots(d,station);
     for (int i = 0; i < count; ++i)
@@ -290,7 +290,7 @@ static const char *status(const Game *g, int food, bool done)
     const Recipe *r = &recipes[food];
     if (k->coins < r->price) return TextFormat("need %d coins",r->price);
     if (food == KETCHUP && k->stock[TOMATO] < r->needs[TOMATO]) return "need 2 tomatoes";
-    if (!has_space(d,r->station)) return "slots full";
+    if (!original_has_space(d,r->station)) return "slots full";
     return r->station == FARM ? "plant" : "cook";
 }
 
@@ -321,7 +321,7 @@ static void burger_row(Ui *ui, int index)
             snprintf(missing+n,sizeof missing-n,"%s%s",n ? ", " : "Need: ",recipes[i].name);
         }
         if (*missing) detail = missing;
-        else if (!has_space(&ui->game->day,GRILL))
+        else if (!original_has_space(&ui->game->day,GRILL))
             detail = "Ingredients ready! Free a grill slot first.";
     }
     row(ui,index,ui->art->food[BURGER],"Krabby Patty at the Krusty Krab",detail,k->stock[BURGER] > 0,
@@ -435,8 +435,8 @@ static void growth(Ui *ui, Chapter page)
             int story_limit = day_plot_limit(d);
             const char *upgrade = story_limit < 8 ? "At 55 wishes: +1 slot each." :
                                   story_limit < PLOT_COUNT ? "At 150 wishes: +1 slot each." : "All wish bonuses earned!";
-            line(ui,TextFormat("Grill: %d slots     Bakery: %d slots     %s",day_slots(d,GRILL),
-                               day_slots(d,OVEN),upgrade),175,560,940,27,UI_INK);
+            line(ui,TextFormat("Grill: %d slots     Bakery: %d slots     %s",city_slots(city,d,GRILL),
+                               city_slots(city,d,OVEN),upgrade),175,560,940,27,UI_INK);
         }
     }
     bool full = plots == PLOT_COUNT+CITY_PLOTS;
@@ -593,19 +593,31 @@ static BakeryGuide make_food(const Game *g, int food)
 {
     const FirstDay *d = &g->day;
     const Recipe *r = &recipes[food];
-    int sec = remaining(g,food);
+    int index;
+    int sec = next_batch(g,food,&index);
+    // Follow the earliest batch, even if another address has an empty slot.
+    // With no matching batch, a suggested branch has room to start one.
+    const CityBranch *branch = sec < 0 ? city_suggest_branch(g->city,food) :
+                               index >= 0 ? city_branch(g->city,index) : NULL;
+    Kind kind = recipe_source(food);
+    const char *source = catalog[kind].name;
+    if (city_second(g->city,r->station) && !orchard_only(food))
+        source = TextFormat("%s %d",source,branch ? branch->number : 1);
     const char *hint;
-    if (!sec) hint = TextFormat("Pop the %s bubble to collect.",r->name);
-    else if (sec > 0) hint = TextFormat("%s ready in %d:%02d. Pop the bubble when it's done.",r->name,sec/60,sec%60);
+    if (!sec) hint = TextFormat("%s: Pop the %s bubble to collect.",source,r->name);
+    else if (sec > 0) hint = TextFormat("%s: %s ready in %d:%02d.",source,r->name,sec/60,sec%60);
     else if (d->kitchen.coins < r->price)
         hint = TextFormat("Earn %d more coins from rent or wishes for %s.",r->price-d->kitchen.coins,r->name);
-    else if (!has_space(d,r->station)) hint = TextFormat("Collect a finished job to make room for %s.",r->name);
-    else if (food == TOAST) hint = "Bake plain Toast at the Bakery. Jellied Toast won't work.";
+    else if (!branch && !original_has_space(d,r->station))
+        hint = TextFormat("Collect a finished job to make room for %s.",r->name);
+    else if (food == TOAST) hint = TextFormat("Bake plain Toast at the %s. Jellied Toast won't work.",source);
     else if (food == LETTUCE) hint = "Plant Lettuce at the Seed Shop and collect it from your plots.";
-    else if (food == CROUTONS) hint = "Bake Croutons at the Bakery, then pop the bubble to collect.";
-    else if (food == SEA_SIR_SALAD) hint = "Cook Sea Sir Salad at the Krusty Krab, then pop its bubble.";
-    else hint = TextFormat("Make %s for the current wish. Plain Toast comes next.",r->name);
-    return (BakeryGuide){hint,"Locate",{ACT_FIND,recipe_source(food)}};
+    else if (food == CROUTONS) hint = TextFormat("Bake Croutons at the %s, then pop the bubble to collect.",source);
+    else if (food == SEA_SIR_SALAD) hint = TextFormat("Cook Sea Sir Salad at the %s, then pop its bubble.",source);
+    else hint = TextFormat("%s: Make %s for the current wish. Plain Toast comes next.",source,r->name);
+    Action locate = branch ? (Action){ACT_BRANCH_FIND,(int)(branch-city_branch(g->city,0))} :
+                             (Action){ACT_FIND,kind};
+    return (BakeryGuide){hint,"Locate",locate};
 }
 
 static BakeryGuide bakery_guide(const Game *g, int step)
@@ -656,6 +668,15 @@ static BakeryGuide bakery_guide(const Game *g, int step)
         if (k->stock[CROUTONS] >= recipes[SEA_SIR_SALAD].needs[CROUTONS]) return make_food(g,SEA_SIR_SALAD);
     }
     return make_food(g,k->stock[TOAST] || remaining(g,CROUTONS) >= 0 ? CROUTONS : TOAST);
+}
+
+bool bakery_branch_target(const Game *g, int index)
+{
+    if (g->panel != TASK_PANEL || g->quest_page != BAKERY_PAGE) return false;
+    int step = bakery_current(&g->day);
+    if (step < 0) return false;
+    Action action = bakery_guide(g,step).action;
+    return action.type == ACT_BRANCH_FIND && action.value == index;
 }
 
 static void journal_header(Ui *ui, Request r)
@@ -714,7 +735,8 @@ static void bakery_panel(Ui *ui)
                 line(ui,claimed ? "Claimed" : done ? "Goal met" : "Up next",923,y,180,24,UI_BARK);
         }
         if (i == current) {
-            bool locate = guide.action.type == ACT_FIND || guide.action.type == ACT_RESIDENT;
+            bool locate = guide.action.type == ACT_FIND || guide.action.type == ACT_BRANCH_FIND ||
+                          guide.action.type == ACT_RESIDENT;
             ui_bar_button(ui,locate ? UI_BLUE : UI_GREEN,(Rectangle){883,y-26,232,52},
                           guide.label,guide.action,guide.action.type != ACT_BLOCK);
         }
@@ -1082,7 +1104,7 @@ void task_panel(Ui *ui)
             line(ui,"Harvest both crops and start a Krabby Patty to unlock Dave's house.",175,560,940,27,UI_INK);
         else if (page == INVITE)
             line(ui,TextFormat("Wishes served: %d     Grill: %d slots     Bakery: %d slots",day_fulfilled(d),
-                               day_slots(d,GRILL),day_slots(d,OVEN)),175,560,940,27,UI_INK);
+                               city_slots(ui->game->city,d,GRILL),city_slots(ui->game->city,d,OVEN)),175,560,940,27,UI_INK);
         else if (page >= BREAD && page < INVITE)
             line(ui,"Drag a meal from the left tray onto a hungry neighbor or their wish.",175,560,940,27,UI_INK);
         int sec = (d->rent + SIM_HZ - 1) / SIM_HZ;

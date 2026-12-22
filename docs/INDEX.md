@@ -176,8 +176,8 @@ to whole batches. Capacity is derived from the town, not stored separately.
 | Banana Banana Bread | 10 | 45 |
 | Croutons | 24 (3 batches) | 80 (10 batches) |
 | Jellied Toast | 10 (1 kitchen slot) | 35 (6 slots) |
-| Each of five fruits / each of six Juice Bar drinks | 40 / 10 | 70 (3 original + 2 second market slots) / 15 |
-| Sea Salt Ice Cream and Salty Banana / Banana Ice Cream | 10 / 20 | 40 / 50 |
+| Each of five fruits / each of six Juice Bar drinks | 40 / 10 | 70 (5 fruit slots) / 25 (5 presses) |
+| Sea Salt Ice Cream and Salty Banana / Banana Ice Cream | 10 / 20 | 75 / 85 (14 freezers) |
 | Flower and Cup Coral | 40 (1 pot) | 90 (6 pots) |
 | Friendly Flower Bouquet and Capsize For Her | 10 (1 slot) | 40 (7 slots) |
 | Kelp Shake | 10 (2 blenders) | 20 (4 blenders) |
@@ -1037,7 +1037,8 @@ ingredient alone; the separate Coral Bits resource is outside this chain.
 B → Places to buy the 2×2 shop for 6,500 coins. It uses the Juice Bar's
 five-minute desktop build time and pays 10 XP. Start with one freezer.
 Add up to six more for 25 jelly each. Jobs run in parallel and move with
-the building. The station has its own upgrade tiers and boost.
+the building. The two shops share permanent upgrades. Boosts and freezer
+purchases apply only to the selected shop.
 
 | Recipe | Source | Ingredients | Time | XP | Sell |
 |---|---|---|---|---:|---:|
@@ -1402,6 +1403,21 @@ resident teaches the recipe.
 | Numbered locations and controls | `src/{game.h,restaurant.c,city_menu.c,story.c,platform/loop.c}`, `src/ui/{city,menus,activities,pickups,production,recipes}.c`, `src/render/{town.c,homes.h,lighting.c,walk.c}` | The existing shop art carries upright number plates. Locations keeps pairs on the same page. Confirm the last special at one shop, then check the other. |
 | Counter addresses and saves | `src/core/{counter.h,counter.c,city_route.c,city_save.c}`, `tests/{branch_save,shake_branch_save,counter_save,branches,branch_render,city_menu,demand,passport,station_audio}_test.c` | Migrate both purchase orders, resume Patrick and local queues, and serve Toast or Banana Banana Bread at either Bakery. `docs/progression.html` and `packaging/controls.txt` cover play. |
 
+**Juice Bar 2 and Ice Cream Shop 2 (HEX-594, HEX-592):** With 15 occupied
+homes and 100 civilian meals, open City → Expansion. Page one offers Juice
+Bar 2 (3,000 coins, two presses). Page two offers Ice Cream Shop 2 (6,500
+coins, one freezer). Each original must be open. Either new shop takes
+five production minutes and opens automatically. Buy up to six additional
+freezers at each shop for 25 jelly apiece. Patrick's Secret ice cream job
+still uses his Rock and a single cooldown.
+
+| What to find | Path | Checks |
+|---|---|---|
+| Extra presses and freezers | `src/core/{day.h,branches.h,branches.c,branch_jobs.c,city_save.c}`, `src/{game.h,restaurant.c,story.c}`, `src/ui/{menus,production,recipes}.c` | Use `branch_slots` for starting capacity and the address's `slots` for owned capacity. Recheck the shop and count on purchase. Include all working freezers in stock limits. |
+| Addresses and customers | `src/core/{counter.h,counter.c}`, `src/city_menu.c`, `src/ui/{city,counter,housing,wishes}.c`, `src/render/{town.c,homes.h,lighting.c}` | Juice and ice cream counters join service when Krusty Krab 2 or KelpShake 2 opens. Only numbered pairs display the original's 1. Follow either customer and compare both shops' jobs in Locations. |
+| Capacity and task journal | `src/ui/{level,tasks}.c`, `src/ui/widgets.h`, `src/restaurant.c` | Count slots across both grills and bakeries. Bakery guidance follows a ready or earlier batch and can find a free oven or grill at the second shop. |
+| Checks and player directions | `tests/{branches,branch_render,counter_save,demand,discovery,level,passport,city_menu,station_audio}_test.c`, `docs/progression.html`, `packaging/controls.txt` | Test independent purchases, wrong-shop and stale confirmations, moves, Boost and Upgrade, the seventh freezer, Patrick's single reward and simultaneous pickups. |
+
 **City gardens (HEX-593):** `src/core/{expansion,production,day}.{c,h}` keeps
 three additional paid plots available at 5/20 and six total at 10/50.
 `day_plot_limit` still governs Story milestones. `city_plot_limit` includes
@@ -1491,6 +1507,13 @@ write a 32-bit count of stocked counters. Each has a 64-bit building ID
 and four 20-byte portions, in counter index order. Skip empty counters and
 reject unknown, duplicate or out-of-order addresses. The previous seven
 counter indices and `BBCB` / `BBCC` layouts stay fixed for earlier saves.
+
+Buying Juice Bar 2 or Ice Cream Shop 2 uses `BBCE` (Wave 40) with the
+same layout as `BBCD`. The second freezer shop's purchased capacity is
+the slot count in its 100-byte record. Story retains the first shop's
+extra freezer count. Reject a replacement that loses a paid freezer at
+either location. After the Bakery 2 counter come Juice Bar 2 and Ice
+Cream Shop 2 in the address order used for stocked counters.
 
 `BBC1` is the isolated engineering format. Story rejects it and the
 engineering writer refuses to replace Story files.

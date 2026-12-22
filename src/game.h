@@ -397,6 +397,7 @@ static inline Cell parcel_origin(int id)
 // All screen positions below are in design units. Use the same layout for hits and drawing.
 Action menus(const Game *game, const Art *art, bool draw);
 unsigned auto_open_sites(const FirstDay *day);
+const char *branch_capacity_label(Station station);
 bool film_unlocked(const FirstDay *day, int movie);
 LevelProgress level_progress(const FirstDay *day);
 void level_feedback(Game *g, LevelProgress before);

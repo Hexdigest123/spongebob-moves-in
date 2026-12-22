@@ -318,7 +318,7 @@ static void civilian_tag(const Ui *ui, const CityHome *h, Rectangle cloud, bool 
     ui_text(ui,ui->art->title,tag,(Vector2){x,cloud.y-14},
             ui_fit(ui->art->title,tag,20,137),left <= 30*SIM_HZ ? UI_CORAL : UI_CREAM);
     if (counter || (g->drag_food < 0 && hover && civilian_reserved(&g->day,h->wish.food))) {
-        const char *hint = counter ? counter_name(counter) : "Reserved for Story wishes";
+        const char *hint = counter ? counter_title(g->city,counter) : "Reserved for Story wishes";
         float width = counter ? 152 : 234;
         DrawRectangleRounded((Rectangle){x-width/2,cloud.y-53,width,26},1,8,UI_SEA);
         ui_text(ui,ui->art->title,hint,(Vector2){x,cloud.y-40},ui_fit(ui->art->title,hint,19,width-14),UI_HONEY);

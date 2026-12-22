@@ -683,7 +683,7 @@ void production_panel(Ui *ui)
         bool all_pots = g->station == POTS && !single;
         production_icon(ui,all_pots ? FLOWER_POT : kind,branch,(Rectangle){116,80,108,76});
         const char *name = all_pots ? "Flower Pots" : catalog[kind].name;
-        if (counter) name = counter_name(counter);
+        if (counter) name = counter_title(g->city,counter);
         else if (second) name = TextFormat("%s %d",name,branch ? branch->number : 1);
         bool has_button = branch || contest || allowance;
         float size = ui_fit(f, name, has_button ? 34 : kind == SEED_SHOP ? 38 : 48, 278);
@@ -769,14 +769,14 @@ void production_panel(Ui *ui)
         if (ui->draw) {
             ui_image(ui,ui->art->ui[UI_JELLY],(Rectangle){121,row-26,52,52},WHITE,true);
             label(ui,TextFormat("%d jelly",g->day.jelly),246,row,144,26,UI_SEA);
-            const char *hint = count == 1 ? "Open Barg'N-Mart for banana recipes" :
-                               TextFormat("%d / %d freezers",slots,FREEZER_COUNT);
-            label(ui,hint,566,row,466,28,UI_SEA);
+            label(ui,TextFormat("%d / %d freezers%s",slots,FREEZER_COUNT,second ? " here" : ""),
+                  566,count == 1 ? row-14 : row,466,28,UI_SEA);
+            if (count == 1) label(ui,"Open Barg'N-Mart for banana recipes",566,row+15,466,22,UI_SEA);
         }
         bool more = slots < FREEZER_COUNT;
         ui_bar_button(ui,UI_BLUE,(Rectangle){828,row-28,336,56},
                       more ? TextFormat("Add freezer: %d jelly",FREEZER_SLOT_PRICE) : "All freezers open",
-                      (Action){ACT_ADD_FREEZER,slots},more && g->day.jelly >= FREEZER_SLOT_PRICE);
+                      (Action){ACT_ADD_FREEZER,branch ? -slots : slots},more && g->day.jelly >= FREEZER_SLOT_PRICE);
     }
     if (bucket) bucket_footer(ui);
     if (home) {

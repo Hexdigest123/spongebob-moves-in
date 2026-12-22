@@ -98,8 +98,11 @@ static void destinations(City *city)
         {.id=CITY_DYNAMIC,.station=SHAKE_BAR,.number=2,.at={10,10},.slots=2,.construction=1,
          .jobs={{-1,0},{-1,0}}},
         {.id=CITY_DYNAMIC+1,.station=GRILL,.number=2,.at={23,9},.slots=2,.jobs={{-1,0},{-1,0}}},
-        {.id=CITY_DYNAMIC+2,.station=OVEN,.number=2,.at={18,11},.slots=3,.jobs={{-1,0},{-1,0},{-1,0}}}
+        {.id=CITY_DYNAMIC+2,.station=OVEN,.number=2,.at={18,11},.slots=3,.jobs={{-1,0},{-1,0},{-1,0}}},
+        {.id=CITY_DYNAMIC+3,.station=FREEZER,.number=2,.at={14,11},.slots=FREEZER_COUNT},
+        {.id=CITY_DYNAMIC+4,.station=JUICER,.number=2,.at={21,15},.slots=2,.jobs={{-1,0},{-1,0}}}
     };
+    for (int i = 0; i < FREEZER_COUNT; ++i) branches[3].jobs[i] = (Job){SEA_SALT,i};
     city->branches = branches;
     city->branch_count = 1;
     memset(city->counters,0,sizeof city->counters);
@@ -107,12 +110,15 @@ static void destinations(City *city)
     branches[0].construction = 0;
     CHECK(counter_open(city) && !counter_location(city,COUNTER_GRILL_2));
     CHECK(!counter_location(city,COUNTER_SHAKE) && !counter_location(city,COUNTER_SHAKE_2));
+    CHECK(!strcmp(counter_title(city,COUNTER_ICE),"Ice Cream Shop"));
+    CHECK(!strcmp(counter_title(city,COUNTER_JUICE),"Juice Bar"));
 
     static const struct { int counter, food, kind; } cases[] = {
         {COUNTER_GRILL,BURGER,KRUSTY_KRAB}, {COUNTER_BAKERY,TOAST,BAKERY},
         {COUNTER_JUICE,APPLE_JUICE,JUICE_BAR}, {COUNTER_ICE,SEA_SALT,ICE_CREAM},
         {COUNTER_SHAKE,KELP_SHAKE,KELPSHAKE}, {COUNTER_SHAKE_2,KELP_SHAKE,KELPSHAKE},
-        {COUNTER_GRILL_2,BURGER,KRUSTY_KRAB}, {COUNTER_BAKERY_2,TOAST,BAKERY}
+        {COUNTER_GRILL_2,BURGER,KRUSTY_KRAB}, {COUNTER_BAKERY_2,TOAST,BAKERY},
+        {COUNTER_ICE_2,SEA_SALT,ICE_CREAM}, {COUNTER_JUICE_2,APPLE_JUICE,JUICE_BAR}
     };
     CityHome *h = city->homes;
     h->wish.excluded = SALAD;
@@ -122,6 +128,8 @@ static void destinations(City *city)
         if (counter == COUNTER_SHAKE) game.day.kelp_furry = 1;
         if (counter == COUNTER_GRILL_2) city->branch_count = 2;
         if (counter == COUNTER_BAKERY_2) city->branch_count = 3;
+        if (counter == COUNTER_ICE_2) city->branch_count = 4;
+        if (counter == COUNTER_JUICE_2) city->branch_count = 5;
         CityId id = counter_location(city,counter);
         CHECK(id && counter_accepts(&game.day,counter,food));
         h->wish.food = food;
@@ -141,16 +149,22 @@ static void destinations(City *city)
             CHECK(hit(1035,270).type == ACT_CITY_LOCATIONS && hit(1035,270).value == SHAKE_BAR);
             *extra = (CounterPortion){.food=food}; // Stock without a diner isn't a pickup.
         }
-        if (counter == COUNTER_BAKERY_2) {
+        if (counter == COUNTER_BAKERY_2 || counter == COUNTER_ICE_2 || counter == COUNTER_JUICE_2) {
+            Station station = counter_station(counter);
+            int original = counter_index(station,1);
+            CHECK(hit(1035,270).type == ACT_BRANCH_FIND && hit(1035,270).value == (int)city->branch_count-1);
+            CHECK(!strcmp(counter_title(city,original),counter_name(original)));
             CityHome *other = h+1;
             other->wish.food = food;
-            city->counters[COUNTER_BAKERY-1][0] = (CounterPortion){food,other->fish,other->wish.offer};
+            city->counters[original-1][0] = (CounterPortion){food,other->fish,other->wish.offer};
             press(1035,270,ACT_CITY_LOCATIONS);
-            CHECK(game.overview.tab == CITY_SHOPS && game.overview.page == 1);
+            size_t page = station == FREEZER ? 2 : 1;
+            CHECK(game.overview.tab == CITY_SHOPS && game.overview.page == page);
             editor_action(&game,(Action){ACT_BRANCH_FIND,1}); // A stale click on the previous page.
-            CHECK(game.panel == CITY_PANEL && game.overview.page == 1);
-            CHECK(hit(1058,262).type == ACT_CITY_SHOP && hit(1058,262).value == OVEN);
-            press(1058,353,ACT_BRANCH_FIND);
+            CHECK(game.panel == CITY_PANEL && game.overview.page == page);
+            int y = station == JUICER ? 446 : 258;
+            CHECK(hit(1058,y).type == ACT_CITY_SHOP && hit(1058,y).value == (int)station);
+            press(1058,y+94,ACT_BRANCH_FIND);
             CHECK(game.house_highlight && game.house_selected == id);
         } else if (counter_number(counter) == 1) {
             press(1035,270,ACT_FIND);
@@ -169,6 +183,26 @@ static void destinations(City *city)
     game.day.kelp_furry = 0;
     city->branches = NULL;
     city->branch_count = 0;
+}
+
+static void missing_shops(void)
+{
+    // Both the Expansion and Locations shortcuts should land on the card
+    // for the original shop in Build > Places.
+    game.town.count = DAY_OPENING;
+    game.day.lots[JUICE_LOT] = game.day.lots[ICE_CREAM_LOT] = (Cell){-1,-1};
+    game.day.kitchen.coins = 10000;
+    editor_action(&game,(Action){ACT_BUILD,0});
+    press(424,72,ACT_CITY);
+    press(1058,556,ACT_CITY_SHOP);
+    CHECK(game.panel == BUILD_PANEL && game.build_page == 1);
+    CHECK(hit(540,600).type == ACT_LOT && hit(540,600).value == JUICE_LOT);
+    press(424,72,ACT_CITY);
+    press(900,130,ACT_CITY_TAB);
+    press(780,625,ACT_CITY_PAGE);
+    press(1058,258,ACT_CITY_SHOP);
+    CHECK(game.panel == BUILD_PANEL && game.build_page == 1);
+    CHECK(hit(1050,600).type == ACT_LOT && hit(1050,600).value == ICE_CREAM_LOT);
 }
 
 int main(void)
@@ -251,6 +285,7 @@ int main(void)
     CHECK(!memcmp(&before,d,sizeof before) && !game.dirty);
     destinations(city);
     CHECK(!memcmp(&before,d,sizeof before) && !game.dirty);
+    missing_shops();
     city_free(city);
     return 0;
 }

@@ -92,6 +92,7 @@ void finds_panel(Ui *ui);
 void ui_balance(Ui *ui, UiImage icon, int value, float x);
 void task_tracker(Ui *ui);
 void task_panel(Ui *ui);
+bool bakery_branch_target(const Game *g, int index);
 void dialogue_panel(Ui *ui);
 void level_panel(Ui *ui);
 void passport_panel(Ui *ui);

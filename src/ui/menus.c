@@ -223,8 +223,8 @@ static void place_bar(Ui *ui)
         Station station = g->branch_station;
         snprintf(title,sizeof title,"%s %s 2",g->branch_moving ? "Move" : "Place",chain_name(station));
         if (ok) line = g->branch_moving ? "Free move  /  Keep all orders and progress" :
-            TextFormat("%d coins  /  %s  /  %d slots  /  %s",branch_price(station),
-                       ui_countdown(ui_job_eta(g,branch_duration(station))),branch_slots(station),
+            TextFormat("%d coins / %s / %s / %s",branch_price(station),
+                       ui_countdown(ui_job_eta(g,branch_duration(station))),branch_capacity_label(station),
                        g->pinned ? "Confirm to build" : "Click to pin");
     }
     if (g->mode == STORY && civilian_house_kind(g->preview.kind)) {

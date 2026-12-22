@@ -221,8 +221,8 @@ static void assigned(void)
 static void shop_pickups(void)
 {
     static const struct { int counter, food; const char *name; } pickups[] = {
-        {COUNTER_SHAKE_2,KELP_SHAKE,"KelpShake 2"}, {COUNTER_JUICE,APPLE_JUICE,"Juice Bar"},
-        {COUNTER_BAKERY,TOAST,"Bakery 1"}, {COUNTER_ICE,SEA_SALT,"Ice Cream Shop"},
+        {COUNTER_SHAKE_2,KELP_SHAKE,"KelpShake 2"}, {COUNTER_JUICE,APPLE_JUICE,"Juice Bar 1"},
+        {COUNTER_BAKERY,TOAST,"Bakery 1"}, {COUNTER_ICE,SEA_SALT,"Ice Cream Shop 1"},
         {COUNTER_SHAKE,KELP_SHAKE,"KelpShake 1"}
     };
     enum { COUNT = sizeof pickups/sizeof *pickups };
@@ -234,6 +234,11 @@ static void shop_pickups(void)
     city.branches = &shake;
     city.branch_count = 1;
     CHECK(counter_open(&city) && !counter_food(&day,KELP_SHAKE));
+    CHECK(!strcmp(counter_title(&city,COUNTER_BAKERY),"Bakery"));
+    CHECK(!strcmp(counter_title(&city,COUNTER_JUICE),"Juice Bar"));
+    CHECK(!strcmp(counter_title(&city,COUNTER_ICE),"Ice Cream Shop"));
+    CHECK(!strcmp(counter_title(&city,COUNTER_SHAKE),"KelpShake 1"));
+    CHECK(!strcmp(counter_title(&city,COUNTER_SHAKE_2),"KelpShake 2"));
     day.kelp_furry = 1;
     for (int i = 0; i < COUNT; ++i) {
         int counter = pickups[i].counter, food = pickups[i].food;

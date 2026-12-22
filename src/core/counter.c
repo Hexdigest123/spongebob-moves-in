@@ -14,10 +14,12 @@ static const struct {
     [COUNTER_GRILL_2] = {GRILL,2,-1,"Krusty Krab 2"},
     [COUNTER_SHAKE]   = {SHAKE_BAR,1,KELPSHAKE_LOT,"KelpShake 1"},
     [COUNTER_SHAKE_2] = {SHAKE_BAR,2,-1,"KelpShake 2"},
-    [COUNTER_JUICE]   = {JUICER,1,JUICE_LOT,"Juice Bar"},
-    [COUNTER_ICE]     = {FREEZER,1,ICE_CREAM_LOT,"Ice Cream Shop"},
+    [COUNTER_JUICE]   = {JUICER,1,JUICE_LOT,"Juice Bar 1"},
+    [COUNTER_ICE]     = {FREEZER,1,ICE_CREAM_LOT,"Ice Cream Shop 1"},
     [COUNTER_BAKERY]  = {OVEN,1,BAKERY_LOT,"Bakery 1"},
-    [COUNTER_BAKERY_2]= {OVEN,2,-1,"Bakery 2"}
+    [COUNTER_BAKERY_2]= {OVEN,2,-1,"Bakery 2"},
+    [COUNTER_JUICE_2] = {JUICER,2,-1,"Juice Bar 2"},
+    [COUNTER_ICE_2]   = {FREEZER,2,-1,"Ice Cream Shop 2"}
 };
 
 int counter_index(Station station, int number)
@@ -40,6 +42,13 @@ int counter_number(int index)
 const char *counter_name(int index)
 {
     return index > 0 && index <= COUNTER_SHOPS ? shops[index].name : "";
+}
+
+const char *counter_title(const City *city, int index)
+{
+    Station station = counter_station(index);
+    if (counter_number(index) == 1 && !city_second(city,station)) return chain_name(station);
+    return counter_name(index);
 }
 
 static bool open_second(const City *city, Station station)

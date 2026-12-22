@@ -7,9 +7,12 @@ static const struct { int price, duration, slots, builder; } second[STATION_COUN
     [GRILL]     = {SECOND_GRILL_PRICE, SECOND_GRILL_BUILD, 2, GRILL_BUILDER},
     [SHAKE_BAR] = {SECOND_SHAKE_PRICE, SECOND_SHAKE_BUILD, 2, SHAKE_BUILDER},
     [OVEN]      = {SECOND_OVEN_PRICE,  SECOND_OVEN_BUILD,  3, OVEN_BUILDER},
-    [FRUIT]     = {SECOND_FRUIT_PRICE, SECOND_FRUIT_BUILD, 2, FRUIT_BUILDER}
+    [FRUIT]     = {SECOND_FRUIT_PRICE, SECOND_FRUIT_BUILD, 2, FRUIT_BUILDER},
+    [JUICER]    = {SECOND_JUICE_PRICE, SECOND_JUICE_BUILD, 2, JUICE_BUILDER},
+    [FREEZER]   = {SECOND_ICE_PRICE,   SECOND_ICE_BUILD,   1, ICE_BUILDER}
 };
 _Static_assert(STATION_COUNT <= 32, "One branch site bit per station");
+_Static_assert((int)FREEZER_COUNT <= BRANCH_JOB_COUNT, "All purchased freezers need a job slot");
 
 int branch_price(Station station)
 {
@@ -24,6 +27,13 @@ int branch_duration(Station station)
 int branch_slots(Station station)
 {
     return (unsigned)station < STATION_COUNT ? second[station].slots : 0;
+}
+
+bool branch_slots_valid(const CityBranch *b)
+{
+    if (!b || b->slots <= 0 || b->slots > BRANCH_JOB_COUNT) return false;
+    if (b->station == FREEZER && !b->construction) return b->slots <= FREEZER_COUNT;
+    return b->slots == branch_slots(b->station);
 }
 
 int branch_builder(Station station)
@@ -123,7 +133,7 @@ const CityBranch *city_suggest_branch(const City *city, int food)
     }
     for (size_t i = 0; i < city->branch_count; ++i) {
         const CityBranch *b = city_branch(city,i);
-        if (b->station != s || b->construction || b->opening || b->slots != branch_slots(s)) continue;
+        if (b->station != s || b->construction || b->opening || !branch_slots_valid(b)) continue;
         for (int j = 0; j < b->slots; ++j) {
             int score = convenience(b->jobs[j],food);
             if (score > best) {

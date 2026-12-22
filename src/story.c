@@ -2007,13 +2007,29 @@ void story_action(Game *g, Action action)
         g->cue = CUE_COLLECT;
         editor_message(g,TextFormat("Slot %d ready!   %d jelly left",value+1,d->jelly));
         break;
-    case ACT_ADD_FREEZER:
-        if (g->panel != PRODUCTION_PANEL || g->station != FREEZER ||
-            value != day_slots(d,FREEZER) || !day_add_freezer(d)) return;
+    case ACT_ADD_FREEZER: {
+        if (g->mode != STORY || g->tool != BROWSE || g->drag_food >= 0 ||
+            g->panel != PRODUCTION_PANEL || g->station != FREEZER) return;
+        // The sign binds the displayed slot count to the original (+) or
+        // second (-) shop, even when both have the same number of freezers.
+        if (g->branch_selected) {
+            const CityBranch *b = production_branch(g);
+            if (!b || value >= 0 || value <= -FREEZER_COUNT) return;
+            value = -value;
+            if (!branch_add_freezer(g->city,b->id,value)) return;
+        } else {
+            int index = g->production_index;
+            if (index < 0 || index >= g->town.count || index != day_lot_index(d,ICE_CREAM_LOT) ||
+                g->town.objects[index].kind != ICE_CREAM || (g->city && city_story(g->city) != d) ||
+                value != day_slots(d,FREEZER) || !day_add_freezer(d)) return;
+        }
         g->dirty = true;
         g->cue = CUE_COLLECT;
-        editor_message(g,TextFormat("Freezer %d is ready!   %d jelly left",value+1,d->jelly));
+        int counter = g->branch_selected ? COUNTER_ICE_2 : COUNTER_ICE;
+        editor_message(g,TextFormat("%s: Freezer %d is ready!   %d jelly left",
+                                    counter_title(g->city,counter),value+1,d->jelly));
         break;
+    }
     case ACT_UPGRADE_PANEL:
         if (g->panel != PRODUCTION_PANEL || value != (int)g->station || (unsigned)value >= STATION_COUNT ||
             (g->branch_selected && !production_branch(g)) ||

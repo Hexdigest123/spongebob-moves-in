@@ -19,8 +19,12 @@ static FirstDay day;
 static Town town;
 static const Cell shop = {23,1};
 static const Cell bar = {29,1};
-static const Cell bakery = {28,5};
-static const Cell market = {32,3};
+static const struct { Cell at; Lot lot; Food food; int skip; } shops[STATION_COUNT] = {
+    [OVEN] = {{28,5},BAKERY_LOT,BUN,2},
+    [FRUIT] = {{32,3},MARKET_LOT,APPLE,4},
+    [JUICER] = {{23,6},JUICE_LOT,APPLE_JUICE,10},
+    [FREEZER] = {{26,1},ICE_CREAM_LOT,SEA_SALT,10}
+};
 
 // Keep the northern row of parcels available for the test street.
 static void place(int kind)
@@ -277,7 +281,7 @@ static void restore(void)
     REJECT(id,1);
     REJECT(id,UINT64_MAX);
     REJECT(number,3);
-    REJECT(station,JUICER);
+    REJECT(station,FARM);
     REJECT(slots,3);
     REJECT(at,city_home(city,0)->at);
     REJECT(at,day.opening[0]);
@@ -465,13 +469,17 @@ static void two_sites(bool shake_first)
     city_free(city);
 }
 
-static City *pantry_shops(bool market_first)
+// Any pair at the shared 15-home, 100-meal milestone can be the first two branches.
+static City *shop_pair(Station first, Station second)
 {
     City *city = shake_ready();
     place(MARKET);
     place(LEMON_TREE);
     place(LIME_TREE);
+    place(JUICE_BAR);
+    place(ICE_CREAM);
     CHECK(city_sync_story(city,&town));
+    Cell a = shops[first].at, b = shops[second].at;
     for (int i = 0; i < 5; ++i) {
         if (!city_work_slots(city,&day)) city_houses_away(city,HOUSE_BUILD,false);
         CHECK(city_house_buy(city,&town,(Cell){3+i*4,1},1));
@@ -480,20 +488,18 @@ static City *pantry_shops(bool market_first)
     wish->served = 100;
     wish->offer = 101;
     CHECK(city_occupied_homes(city) == 14 && city_served(city) == 100);
-    CHECK(!city_branch_buy(city,&town,OVEN,2,bakery,0));
-    CHECK(!city_branch_buy(city,&town,FRUIT,2,market,0));
+    CHECK(!city_branch_buy(city,&town,first,2,a,0));
+    CHECK(!city_branch_buy(city,&town,second,2,b,0));
     city_houses_away(city,HOUSE_BUILD,false);
     city_wishes_init(city);
     CHECK(city_occupied_homes(city) == 15);
     --wish->served;
-    CHECK(!city_branch_buy(city,&town,OVEN,2,bakery,0));
-    CHECK(!city_branch_buy(city,&town,FRUIT,2,market,0));
+    CHECK(!city_branch_buy(city,&town,first,2,a,0));
+    CHECK(!city_branch_buy(city,&town,second,2,b,0));
     ++wish->served;
 
-    Station first = market_first ? FRUIT : OVEN, second = market_first ? OVEN : FRUIT;
-    Cell a = market_first ? market : bakery, b = market_first ? bakery : market;
     int coins = day.kitchen.coins, xp = day.kitchen.xp;
-    int lot = market_first ? MARKET_LOT : BAKERY_LOT;
+    int lot = shops[first].lot, total = branch_price(first)+branch_price(second);
     day.construction[lot] = 1;
     CHECK(!city_branch_buy(city,&town,first,2,a,0));
     CHECK(city_branch_check(city,&town,second,b,0,0) == PLACE_OK);
@@ -507,12 +513,20 @@ static City *pantry_shops(bool market_first)
     CHECK(branch_building(&day,first) && !branch_building(&day,second));
     CHECK(!city_branch_buy(city,&town,first,2,b,0) && city_send_builder(city,one));
     CityId two = city_branch_buy(city,&town,second,2,b,0);
-    CHECK(two == one+1 && day.kitchen.coins == coins-4500 && day.builder == -branch_builder(first));
-    CHECK(day.branch_sites == ((1u << OVEN) | (1u << FRUIT)));
+    CHECK(two == one+1 && day.kitchen.coins == coins-total && day.builder == -branch_builder(first));
+    CHECK(day.branch_sites == ((1u << first) | (1u << second)));
     CHECK(!city_work_slots(city,&day) && !city_branch_buy(city,&town,GRILL,2,shop,0));
     CHECK(!city_send_builder(city,two) && !city_send_builder(city,one) && !day_work_start(&day,PATRICK));
-    CHECK(!branch_boost(city,one,5) && !branch_start(city,one,0,market_first ? APPLE : BUN));
-    CHECK(city_slots(city,&day,OVEN) == day_slots(&day,OVEN) && city_slots(city,&day,FRUIT) == 3);
+    day.jelly = 100;
+    CHECK(!branch_boost(city,one,5) && !branch_start(city,one,0,shops[first].food));
+    CHECK(city_slots(city,&day,first) == day_slots(&day,first));
+    CHECK(city_slots(city,&day,second) == day_slots(&day,second));
+    if (first == FREEZER || second == FREEZER) {
+        CityBranch site = *city_second(city,FREEZER);
+        CHECK(!branch_add_freezer(city,site.id,1) && day.jelly == 100);
+        site.slots = 2;
+        CHECK(!city_branch_jobs_valid(city,&site));
+    }
     CHECK(city_branches_valid(city,&town) && day_valid(&day));
     const CityBranch *left = city_location(city,one), *right = city_location(city,two);
     CHECK(left == city_second(city,first) && right == city_second(city,second));
@@ -523,7 +537,7 @@ static City *pantry_shops(bool market_first)
     city_houses_away(city,1,true);
     CHECK(left->construction == branch_duration(first)-60 && right->construction == branch_duration(second)-40);
     CHECK(city_branch_move(city,&town,one,a,2) && day.builder == -branch_builder(first));
-    CHECK(city_at(city,a) == one && city_at(city,b) == two && day.kitchen.coins == coins-4500);
+    CHECK(city_at(city,a) == one && city_at(city,b) == two && day.kitchen.coins == coins-total);
     CHECK(!city_branch_move(city,&town,one,b,0));
 
     // The branch record owns both the site and Patrick's assignment.
@@ -540,7 +554,7 @@ static City *pantry_shops(bool market_first)
     day.branch_sites = active;
     CHECK(day_valid(&day) && city_branches_valid(city,&town));
     int cost = branch_skip_cost(right), jelly = day.jelly;
-    CHECK(cost == (market_first ? 2 : 4) && city_branch_finish(city,two,cost));
+    CHECK(cost == shops[second].skip && city_branch_finish(city,two,cost));
     CHECK(!city_branch_finish(city,two,cost) && !city_branch_welcome(city,two) && !right->opening);
     CHECK(day.builder == branch_builder(first) && !branch_building(&day,second));
     CHECK(city_work_slots(city,&day) == 1 && day.jelly == jelly-cost);
@@ -549,14 +563,14 @@ static City *pantry_shops(bool market_first)
     CHECK(city_branches_step(city,1,false) && !left->opening && !city_branch_welcome(city,one));
     CHECK(!day.builder && !day.branch_sites && !city_send_builder(city,one));
     CHECK(!city_branches_step(city,1,false) && city_work_slots(city,&day) == 2);
-    CHECK(day.kitchen.coins == coins-4500 && day.kitchen.xp == xp && day.jelly == jelly-cost);
+    CHECK(day.kitchen.coins == coins-total && day.kitchen.xp == xp && day.jelly == jelly-cost);
     CHECK(city_branches_valid(city,&town) && city_houses_valid(city,&town) && day_valid(&day));
     return city;
 }
 
-static void four_shops(void)
+static void six_shops(void)
 {
-    City *city = pantry_shops(true);
+    City *city = shop_pair(FRUIT,OVEN);
     CityId grill = city_branch_buy(city,&town,GRILL,2,shop,0);
     CityId shake = city_branch_buy(city,&town,SHAKE_BAR,2,bar,0);
     CHECK(grill && shake == grill+1 && city_branch_count(city) == 4);
@@ -569,6 +583,17 @@ static void four_shops(void)
     city_houses_away(city,SECOND_SHAKE_BUILD,false);
     CHECK(!day.builder && city_branch_welcome(city,grill) && !city_branch_welcome(city,shake));
     CHECK(branch_start(city,grill,0,PATTY) && branch_start(city,shake,1,KELP_SHAKE));
+    CHECK(day_add_freezer(&day));
+    CityId juice = city_branch_buy(city,&town,JUICER,2,shops[JUICER].at,0);
+    CityId ice = city_branch_buy(city,&town,FREEZER,2,shops[FREEZER].at,0);
+    CHECK(juice && ice == juice+1 && city_branch_count(city) == 6);
+    CHECK(!counter_location(city,COUNTER_JUICE_2) && !counter_location(city,COUNTER_ICE_2));
+    city_houses_away(city,SECOND_ICE_BUILD,false);
+    CHECK(counter_location(city,COUNTER_JUICE_2) == juice && counter_location(city,COUNTER_ICE_2) == ice);
+    CHECK(day_slots(&day,FREEZER) == 2 && city_location(city,ice)->slots == 1);
+    CHECK(branch_add_freezer(city,ice,1) && branch_start(city,ice,1,SEA_SALT));
+    day.kitchen.stock[APPLE] = 4;
+    CHECK(branch_start(city,juice,1,APPLE_JUICE));
 
     City *copy = city_import(&day,11);
     CHECK(copy);
@@ -580,17 +605,127 @@ static void four_shops(void)
         CHECK(city_second(copy,branch.station)->id == branch.id && city_at(copy,branch.at) == branch.id);
     }
     CHECK(city_branches_valid(copy,&town) && city_houses_valid(copy,&town) && copy->next_id == city->next_id);
+    CHECK(!branch_add_freezer(copy,ice,2));
     CHECK(city_attach(copy,&day));
     CHECK(branch_collect(copy,city_second(copy,FRUIT)->id,1));
     CHECK(branch_collect(copy,city_second(copy,OVEN)->id,2));
-    CHECK(!branch_collect(copy,grill,0) && !branch_collect(copy,shake,1));
+    CHECK(branch_collect(copy,grill,0) && branch_collect(copy,shake,1));
+    CHECK(!branch_collect(copy,juice,1) && !branch_collect(copy,ice,1));
+    CHECK(city_branches_step(copy,300*SIM_HZ,false));
+    CHECK(branch_collect(copy,juice,1) && branch_collect(copy,ice,1));
+    CHECK(counter_change(copy,COUNTER_JUICE_2,APPLE_JUICE,1) && counter_change(copy,COUNTER_ICE_2,SEA_SALT,1));
+    CHECK(counters_valid(copy) && city_branches_valid(copy,&town));
     city_free(copy);
+    city_free(city);
+}
+
+static void freezer_slots(void)
+{
+    City *city = shop_pair(JUICER,FREEZER);
+    CityBranch *ice = &city->branches[1];
+    CityId id = ice->id, original = city_at(city,day.lots[ICE_CREAM_LOT]);
+    CHECK(ice == city_second(city,FREEZER) && ice->slots == 1 && day_slots(&day,FREEZER) == 1);
+    CHECK(!counter_open(city) && city_stock_limit(city,&day,SEA_SALT) == 15);
+    day.jelly = 24;
+    CHECK(!branch_add_freezer(city,id,1) && ice->slots == 1 && day.jelly == 24);
+    day.jelly = 150;
+    CHECK(!branch_add_freezer(NULL,id,1) && !branch_add_freezer(city,original,1));
+    CHECK(!branch_add_freezer(city,id+1,1) && !branch_add_freezer(city,city_second(city,JUICER)->id,2));
+    CHECK(!branch_add_freezer(city,id,2) && !branch_add_freezer(city,id,0));
+    ice->slots = 0;
+    CHECK(!city_branch_jobs_valid(city,ice) && !branch_add_freezer(city,id,0));
+    ice->slots = FREEZER_COUNT+1;
+    CHECK(!city_branches_valid(city,&town) && !branch_jobs_step(ice,1,false));
+    CHECK(city_slots(city,&day,FREEZER) == 1 && !branch_add_freezer(city,id,ice->slots));
+    ice->slots = 1;
+    ice->jobs[1] = (Job){SEA_SALT,0};
+    CHECK(!branch_add_freezer(city,id,1) && day.jelly == 150);
+    ice->jobs[1] = (Job){-1,0};
+
+    // Patrick has one stash. A new freezer makes room for its blocked pickup.
+    day.kitchen.stock[SEA_SALT] = 15;
+    CHECK(day_stash_start(&day) && !day_stash_start(&day) && day_work_enter(&day,PATRICK));
+    CHECK(day_production_step(&day,STASH_TICKS,false));
+    CHECK(!city_work_claim(city,&day,PATRICK,NULL) && day.stash && !day.stash_done);
+    for (int slots = 1; slots < FREEZER_COUNT; ++slots) {
+        CHECK(!branch_can_start(city,id,slots,SEA_SALT) && branch_add_freezer(city,id,slots));
+        CHECK(!branch_add_freezer(city,id,slots) && day.jelly == 150-25*slots);
+        CHECK(ice->slots == slots+1 && branch_slots(FREEZER) == 1 && !day.extra_freezers);
+        CHECK(branch_can_start(city,id,slots,SEA_SALT) && !day_can_start(&day,job_slot(FREEZER,slots),SEA_SALT));
+        CHECK(city_stock_limit(city,&day,SEA_SALT) == 15+5*slots);
+        CHECK(city_slots(city,&day,FREEZER) == slots+2 && city_branches_valid(city,&town));
+    }
+    CHECK(!day.jelly);
+    day.jelly = 175;
+    CHECK(!branch_add_freezer(city,id,FREEZER_COUNT) && day.jelly == 175);
+    CHECK(city_work_claim(city,&day,PATRICK,NULL) && !city_work_claim(city,&day,PATRICK,NULL));
+    CHECK(day.kitchen.stock[SEA_SALT] == 16 && !day.stash && day.stash_done == 1 && !day_stash_start(&day));
+    for (int i = 1; i < FREEZER_COUNT; ++i) CHECK(day_add_freezer(&day));
+    CHECK(ice->slots == 7 && day_slots(&day,FREEZER) == 7 && city_slots(city,&day,FREEZER) == 14);
+    CHECK(!day_add_freezer(&day) && !branch_add_freezer(city,id,7) && day.jelly == 25);
+    CHECK(city_stock_limit(city,&day,SEA_SALT) == 75 && city_stock_limit(city,&day,SALTY_BANANA) == 75);
+    CHECK(city_stock_limit(city,&day,BANANA_ICE) == 85 && city_branches_valid(city,&town) && day_valid(&day));
+    city_free(city);
+}
+
+static void cold_production(void)
+{
+    City *city = shop_pair(FREEZER,JUICER);
+    const CityBranch *juice = city_second(city,JUICER), *ice = city_second(city,FREEZER);
+    Kitchen *k = &day.kitchen;
+    int j = job_slot(JUICER,0), f = job_slot(FREEZER,0), coins = k->coins;
+    CHECK(city_slots(city,&day,JUICER) == 5 && city_stock_limit(city,&day,APPLE_JUICE) == 25);
+    k->stock[APPLE] = 20;
+    for (int i = 0; i < 3; ++i) CHECK(day_start(&day,job_slot(JUICER,i),APPLE_JUICE));
+    CHECK(city_suggest_branch(city,APPLE_JUICE) == juice && !branch_start(city,juice->id,2,APPLE_JUICE));
+    CHECK(branch_start(city,juice->id,0,APPLE_JUICE) && branch_start(city,juice->id,1,APPLE_JUICE));
+    CHECK(!k->stock[APPLE] && !city_suggest_branch(city,APPLE_JUICE));
+
+    // Fill each new freezer as it is purchased, leaving only the last one free.
+    day.jelly = 270;
+    k->stock[BANANA] = 24;
+    CHECK(day_start(&day,f,SEA_SALT));
+    for (int i = 0; i < 6; ++i) {
+        CHECK(branch_start(city,ice->id,i,BANANA_ICE) && branch_add_freezer(city,ice->id,i+1));
+    }
+    CHECK(!k->stock[BANANA] && city_suggest_branch(city,SEA_SALT) == ice);
+    CHECK(!branch_start(city,ice->id,7,SEA_SALT) && branch_start(city,ice->id,6,SEA_SALT));
+    CHECK(k->coins == coins-16 && !city_suggest_branch(city,SEA_SALT));
+    CHECK(city_upgrade(city,&day,JUICER) && city_upgrade(city,&day,FREEZER) && day.jelly == 20);
+    CHECK(k->jobs[j].ticks == 108*SIM_HZ && juice->jobs[1].ticks == k->jobs[j].ticks);
+    CHECK(k->jobs[f].ticks == 270*SIM_HZ && ice->jobs[6].ticks == k->jobs[f].ticks);
+    CHECK(branch_boost(city,juice->id,5) && branch_boost(city,ice->id,5) && !day.jelly);
+    CHECK(!day.boost[JUICER] && !day.boost[FREEZER]);
+    CHECK(city_branch_move(city,&town,juice->id,bar,3) && city_branch_move(city,&town,ice->id,shop,2));
+    city_street_step(city,1,false);
+    CHECK(!day_production_step(&day,1,false));
+    CHECK(juice->jobs[1].ticks == k->jobs[j].ticks-1 && ice->jobs[6].ticks == k->jobs[f].ticks-1);
+    city_houses_away(city,54*SIM_HZ-1,false);
+    day_production_step(&day,54*SIM_HZ-1,false);
+    CHECK(city_suggest_branch(city,APPLE_JUICE) == juice && k->jobs[j].ticks == 54*SIM_HZ);
+    CHECK(branch_collect(city,juice->id,1) && !branch_collect(city,ice->id,6));
+    city_houses_away(city,81*SIM_HZ,false);
+    CHECK(day_production_step(&day,81*SIM_HZ,false));
+    CHECK(ice->boost == 165*SIM_HZ && juice->boost == ice->boost && ice->jobs[5].ticks == 270*SIM_HZ);
+    CHECK(city_suggest_branch(city,SEA_SALT) == ice && k->jobs[f].ticks == 135*SIM_HZ);
+    CHECK(!city_suggest_branch(city,APPLE_JUICE) && city_original_collect(city,&day,j));
+    CHECK(k->stock[APPLE_JUICE] == 2);
+
+    k->stock[SEA_SALT] = 44;
+    CHECK(branch_collect(city,ice->id,6) && !branch_collect(city,ice->id,6));
+    city_houses_away(city,165*SIM_HZ,false);
+    CHECK(day_production_step(&day,165*SIM_HZ,false) && !ice->boost && !juice->boost);
+    CHECK(k->stock[SEA_SALT] == 45 && !city_original_collect(city,&day,f));
+    CHECK(branch_collect(city,ice->id,5) && branch_start(city,ice->id,6,SALTY_BANANA));
+    CHECK(!k->stock[BANANA_ICE] && city_original_collect(city,&day,f));
+    CHECK(city_branches_step(city,270*SIM_HZ,false) && branch_collect(city,ice->id,6));
+    CHECK(k->stock[SALTY_BANANA] == 1 && !day.stash_done && day_valid(&day) && city_branches_valid(city,&town));
     city_free(city);
 }
 
 static void pantry_production(void)
 {
-    City *city = pantry_shops(false);
+    City *city = shop_pair(OVEN,FRUIT);
     const CityBranch *oven = city_second(city,OVEN), *fruit = city_second(city,FRUIT);
     Kitchen *k = &day.kitchen;
     day.growth_orders = day.wishes[KRABS].served = 150;
@@ -866,7 +1001,8 @@ static void mixed_counters(void)
         CHECK(counter_index(counter_station(i),counter_number(i)) == i);
         CHECK(*counter_name(i));
     }
-    CHECK(!counter_index(HOME_KITCHEN,1) && !counter_index(JUICER,2));
+    CHECK(!counter_index(HOME_KITCHEN,1) && !counter_index(JUICER,3));
+    CHECK(counter_index(JUICER,2) == COUNTER_JUICE_2 && counter_index(FREEZER,2) == COUNTER_ICE_2);
     CHECK(!counter_change(city,COUNTER_JUICE,KELP_SHAKE,1));
     CHECK(!counter_change(city,COUNTER_BAKERY,BUN,1));
     CHECK(!counter_change(city,COUNTER_ICE,BANANA_ICE,1));
@@ -997,8 +1133,10 @@ int main(void)
     CHECK(branch_price(OVEN) == 2000 && branch_duration(OVEN) == 60*SIM_HZ && branch_slots(OVEN) == 3);
     CHECK(branch_price(FRUIT) == 2500 && branch_duration(FRUIT) == 120*SIM_HZ && branch_slots(FRUIT) == 2);
     CHECK(branch_slots(GRILL) == 2 && branch_slots(SHAKE_BAR) == 2);
-    CHECK(!branch_price(JUICER) && !branch_duration(STATION_COUNT) && !branch_builder((Station)-1));
-    CHECK(!branch_slots(JUICER) && !branch_slots(STATION_COUNT) && !branch_slots((Station)-1));
+    CHECK(branch_price(JUICER) == 3000 && branch_duration(JUICER) == 300*SIM_HZ && branch_slots(JUICER) == 2);
+    CHECK(branch_price(FREEZER) == 6500 && branch_duration(FREEZER) == 300*SIM_HZ && branch_slots(FREEZER) == 1);
+    CHECK(!branch_price(FARM) && !branch_duration(STATION_COUNT) && !branch_builder((Station)-1));
+    CHECK(!branch_slots(FARM) && !branch_slots(STATION_COUNT) && !branch_slots((Station)-1));
     CHECK(!branch_building(NULL,OVEN) && !branch_building(&day,STATION_COUNT));
     CHECK(branch_builder_station(INT_MIN) == STATION_COUNT && branch_builder_station(0) == STATION_COUNT);
     for (int s = 0; s < STATION_COUNT; ++s) {
@@ -1012,8 +1150,10 @@ int main(void)
     restore();
     two_sites(false);
     two_sites(true);
-    four_shops();
+    six_shops();
     pantry_production();
+    freezer_slots();
+    cold_production();
     inventory();
     counter_trip();
     counter_across_seam();

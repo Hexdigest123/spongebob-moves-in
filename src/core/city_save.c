@@ -8,7 +8,7 @@
 #include <limits.h>
 #include <string.h>
 
-/* BBC1 review / BBC2–BBCD live: little-endian header, one Story image,
+/* BBC1 review / BBC2–BBCE live: little-endian header, one Story image,
  * extra parcels in purchase order, dynamic records in ID order, then FNV-1a
  * over all of it. BBC3 uses signed origins in the image and inserts a 64-bit
  * lot mask, a 32-bit plot mask and a 32-bit outer campus flag immediately
@@ -33,6 +33,8 @@
  * BBCD permits Bakery and market branches. The fixed counter section becomes
  * a 32-bit stocked-address count, then the permanent building ID and all
  * four portions at each stocked address, in increasing counter index order.
+ * BBCE adds juice and ice cream branches in the same record layout.
+ * A freezer branch's slot count includes its locally purchased freezers.
  * Without outer land the flags are zero and the Story uses original bounds.
  * Each parcel is x, y and 81 edit bytes. Records start with ID and type;
  * homes start with home and fish IDs. Payloads follow city.h and housing.h.
@@ -50,7 +52,8 @@ _Static_assert(CITY_CELLS == 81 && CITY_ROAD == 1 && CITY_CLEAR_0 == 2 && CITY_C
                CITY_STORED == 0 && CITY_PLACED == 1, "Preserve the BBC1 layout");
 _Static_assert(HOUSE_SITE == 0 && HOUSE_STROLL == 1 && HOUSE_RETURN == 2 &&
                HOUSE_ENTER == 3 && HOUSE_INSIDE == 4 && HOUSE_EXIT == 5, "Preserve BBC4 phases");
-_Static_assert(GRILL == 1 && SHAKE_BAR == 8 && OVEN == 2 && FRUIT == 4 && BRANCH_SIZE == 100,
+_Static_assert(GRILL == 1 && SHAKE_BAR == 8 && OVEN == 2 && FRUIT == 4 &&
+               JUICER == 5 && FREEZER == 9 && BRANCH_SIZE == 100,
                "Preserve branch records");
 _Static_assert(CITY_PLOTS == 6 && JOB_COUNT == STORY_JOBS+6, "Preserve BBC9 gardens");
 _Static_assert(COUNTER_GRILL == 1 && COUNTER_GRILL_2 == 2 && COUNTER_SIZE == 4 && LETTUCE == 0,
@@ -58,6 +61,8 @@ _Static_assert(COUNTER_GRILL == 1 && COUNTER_GRILL_2 == 2 && COUNTER_SIZE == 4 &
 _Static_assert(COUNTER_SHAKE == 3 && COUNTER_SHAKE_2 == 4 && COUNTER_JUICE == 5 &&
                COUNTER_ICE == 6 && COUNTER_BAKERY == 7,
                "Preserve BBCC counters");
+_Static_assert(COUNTER_BAKERY_2 == 8 && COUNTER_JUICE_2 == 9 && COUNTER_ICE_2 == 10,
+               "Preserve BBCD/E counter order");
 
 static const uint32_t fnv_basis = 2166136261u;
 
@@ -345,7 +350,7 @@ static int fixed_counters(uint8_t version)
 static bool write_counters(Stream *s, const City *city, uint8_t version)
 {
     int count = fixed_counters(version);
-    if (version == 'D') {
+    if (version >= 'D') {
         count = COUNTER_SHOPS;
         uint32_t stocked = 0;
         for (int i = 1; i <= count; ++i) stocked += counter_count(city,i,-1) != 0;
@@ -354,7 +359,7 @@ static bool write_counters(Stream *s, const City *city, uint8_t version)
         if (!write_bytes(s,bytes,sizeof bytes)) return false;
     }
     for (int i = 1; i <= count; ++i) {
-        if (version == 'D') {
+        if (version >= 'D') {
             if (!counter_count(city,i,-1)) continue;
             uint8_t address[8];
             put64(address,counter_location(city,i));
@@ -375,7 +380,7 @@ static bool write_counters(Stream *s, const City *city, uint8_t version)
 static bool read_counters(Stream *s, City *city, uint8_t version)
 {
     int count = fixed_counters(version);
-    if (version == 'D') {
+    if (version >= 'D') {
         uint8_t bytes[4];
         if (!read_bytes(s,bytes,sizeof bytes) || get32(bytes) > COUNTER_SHOPS) return false;
         count = (int)get32(bytes);
@@ -383,7 +388,7 @@ static bool read_counters(Stream *s, City *city, uint8_t version)
     int index = 0;
     for (int i = 0; i < count; ++i) {
         ++index;
-        if (version == 'D') {
+        if (version >= 'D') {
             uint8_t address[8];
             if (!read_bytes(s,address,sizeof address)) return false;
             CityId id = get64(address);
@@ -397,7 +402,7 @@ static bool read_counters(Stream *s, City *city, uint8_t version)
             if (!read_bytes(s,bytes,sizeof bytes)) return false;
             city->counters[index-1][j] = (CounterPortion){get_int(bytes),get64(bytes+4),get64(bytes+12)};
         }
-        if (version == 'D' && !counter_count(city,index,-1)) return false;
+        if (version >= 'D' && !counter_count(city,index,-1)) return false;
     }
     return true;
 }
@@ -424,6 +429,7 @@ static uint8_t home_version(const City *city)
     bool shake = city_second(city,SHAKE_BAR) != NULL;
     if (day->city_plots > city_plot_limit(city,day)-day_plot_limit(day)) return 0;
     // Branch validation has already checked each chain, number and allowance.
+    if (city_second(city,JUICER) || city_second(city,FREEZER)) return 'E';
     if (city->branch_count > (size_t)grill + shake) return 'D';
     for (int index = BBCC_COUNTERS; index > 0; --index) {
         if (!counter_count(city,index,-1)) continue;
@@ -644,7 +650,7 @@ static City *read_city(FILE *file, uint64_t legacy_seed, bool live)
     if (!read_bytes(&s, header, 4)) return NULL;
     bool bbc3 = live && !memcmp(header,"BBC3",4);
     bool has_homes = live && !memcmp(header,"BBC",3) &&
-                     ((header[3] >= '4' && header[3] <= '9') || (header[3] >= 'A' && header[3] <= 'D'));
+                     ((header[3] >= '4' && header[3] <= '9') || (header[3] >= 'A' && header[3] <= 'E'));
     if (!bbc3 && !has_homes && memcmp(header, live ? "BBC2" : "BBC1", 4)) {
         memcpy(data, header, 4);
         size_t size = 4 + fread(data + 4, 1, sizeof data - 4, file);
@@ -804,11 +810,13 @@ static bool keeps_households(const City *city, const City *previous)
 
 static bool keeps_branches(const City *city, const City *previous)
 {
-    if (city->branch_count < previous->branch_count) return false;
+    if (city->branch_count < previous->branch_count ||
+        city->story->extra_freezers < previous->story->extra_freezers) return false;
     for (size_t i = 0; i < previous->branch_count; ++i) {
         const CityBranch *a = &previous->branches[i], *b = &city->branches[i];
         if (a->id != b->id || a->station != b->station || a->number != b->number ||
-            b->construction > a->construction || (!a->construction && !a->opening && b->opening))
+            b->slots < a->slots || b->construction > a->construction ||
+            (!a->construction && !a->opening && b->opening))
             return false;
     }
     return true;

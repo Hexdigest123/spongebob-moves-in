@@ -10,7 +10,8 @@
 enum {
     COUNTER_GRILL = 1, COUNTER_GRILL_2, COUNTER_SHAKE, COUNTER_SHAKE_2,
     COUNTER_JUICE, COUNTER_ICE, COUNTER_BAKERY, COUNTER_BAKERY_2,
-    COUNTER_SHOPS = COUNTER_BAKERY_2, COUNTER_SIZE = 4
+    COUNTER_JUICE_2, COUNTER_ICE_2,
+    COUNTER_SHOPS = COUNTER_ICE_2, COUNTER_SIZE = 4
 };
 typedef struct {
     int food; // 0 is an empty space. Lettuce is never a finished meal.
@@ -22,7 +23,8 @@ bool counter_open(const City *city);
 int counter_index(Station station, int number); // Zero for non-counter shops.
 Station counter_station(int index);
 int counter_number(int index);
-const char *counter_name(int index); // Player-visible shop and number.
+const char *counter_name(int index); // Full address including the shop number.
+const char *counter_title(const City *city, int index); // Omit the number for a single shop.
 bool counter_food(const FirstDay *day, int food);
 bool counter_accepts(const FirstDay *day, int index, int food);
 CityId counter_location(const City *city, int index); // Zero if unavailable.

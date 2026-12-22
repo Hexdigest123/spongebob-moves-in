@@ -10,18 +10,13 @@ static bool live(const City *city, const FirstDay *day)
     return day && (!city || (city->attached && city->story == day));
 }
 
-static bool slots_valid(const CityBranch *b)
-{
-    return b->slots > 0 && b->slots <= BRANCH_JOB_COUNT && b->slots == branch_slots(b->station);
-}
-
 int city_slots(const City *city, const FirstDay *day, Station station)
 {
     if (!day || (unsigned)station >= STATION_COUNT || (city && city->story != day)) return 0;
     int total = day_slots(day,station);
     for (size_t i = 0; i < city_branch_count(city); ++i) {
         const CityBranch *b = &city->branches[i];
-        if (b->station != station || b->construction || !slots_valid(b)) continue;
+        if (b->station != station || b->construction || !branch_slots_valid(b)) continue;
         if (b->slots > INT_MAX-total) return INT_MAX;
         total += b->slots;
     }
@@ -76,7 +71,7 @@ static bool jobs_valid(const FirstDay *day, const CityBranch *b, const City *cit
 {
     if (!day || !b) return false;
     int duration = branch_duration(b->station);
-    if (!duration || !slots_valid(b) || !chain_open(day,b->station) ||
+    if (!duration || !branch_slots_valid(b) || !chain_open(day,b->station) ||
         (unsigned)day->upgrades[b->station] > UPGRADE_LIMIT ||
         b->construction < 0 || b->construction > duration ||
         (unsigned)b->boost > BOOST_MAX_TICKS || (b->opening && b->station != GRILL) ||
@@ -148,6 +143,16 @@ static CityBranch *open_branch(const City *city, CityId id)
     return &city->branches[b-city->branches];
 }
 
+bool branch_add_freezer(City *city, CityId id, int expected_slots)
+{
+    CityBranch *b = open_branch(city,id);
+    if (!b || b->station != FREEZER || b->number != 2 || b->slots != expected_slots ||
+        b->slots >= FREEZER_COUNT || city->story->jelly < FREEZER_SLOT_PRICE) return false;
+    city->story->jelly -= FREEZER_SLOT_PRICE;
+    ++b->slots;
+    return true;
+}
+
 static CityBranch *order_at(const City *city, CityId id, int slot, int food)
 {
     CityBranch *b = open_branch(city,id);
@@ -217,7 +222,7 @@ bool branch_boost(City *city, CityId id, int minutes)
 
 bool branch_jobs_step(CityBranch *b, int active_ticks, bool fast)
 {
-    if (!b || b->construction || active_ticks <= 0 || !slots_valid(b) ||
+    if (!b || b->construction || active_ticks <= 0 || !branch_slots_valid(b) ||
         (unsigned)b->boost > BOOST_MAX_TICKS) return false;
     int used = b->boost < active_ticks ? b->boost : active_ticks;
     b->boost -= used;

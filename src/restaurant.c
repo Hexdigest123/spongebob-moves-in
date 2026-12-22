@@ -27,11 +27,14 @@ unsigned auto_open_sites(const FirstDay *day)
     return day->branch_sites & ~(1u << GRILL);
 }
 
-static const char *capacity(Station station)
+const char *branch_capacity_label(Station station)
 {
-    const char *unit = station == SHAKE_BAR ? "blenders" : station == OVEN ? "baking slots" :
-                       station == FRUIT ? "fruit order slots" : "grill slots";
-    return TextFormat("%d %s",branch_slots(station),unit);
+    static const char *const units[STATION_COUNT] = {
+        [GRILL]="grill slots", [SHAKE_BAR]="blenders", [OVEN]="ovens",
+        [FRUIT]="fruit slots", [JUICER]="presses", [FREEZER]="freezer"
+    };
+    int slots = branch_slots(station);
+    return slots ? TextFormat("%d %s",slots,units[station]) : "";
 }
 
 void restaurant_open_notice(Game *g)
@@ -40,7 +43,7 @@ void restaurant_open_notice(Game *g)
         g->panel == TALK_PANEL || g->pending_talk || g->cake.preview || cake_airborne(g)) return;
     for (int s = 0; s < STATION_COUNT; ++s) {
         if (!(g->pending_branch_open & (1u << s))) continue;
-        editor_message(g,TextFormat("%s 2 is open with %s!",chain_name(s),capacity(s)));
+        editor_message(g,TextFormat("%s 2 is open with %s!",chain_name(s),branch_capacity_label(s)));
         g->pending_branch_open &= ~(1u << s);
         break;
     }
@@ -321,7 +324,7 @@ void restaurant_action(Game *g, Action action)
         bool listed = g->panel == CITY_PANEL &&
             ((g->overview.tab == CITY_SHOPS && visible_shop(g,STATION_COUNT+action.value)) ||
              (g->overview.tab == CITY_DEMAND && (unsigned)g->overview.dish < FOOD_COUNT));
-        if (!listed && g->panel != RECIPES_PANEL && !tasting &&
+        if (!listed && g->panel != RECIPES_PANEL && !tasting && !bakery_branch_target(g,action.value) &&
             !(g->panel == NO_PANEL && assigned)) return;
         story_deselect(g);
         g->panel = NO_PANEL;
@@ -408,10 +411,12 @@ void restaurant_panel(Ui *ui)
             ui_text(ui,f,TextFormat("%d jelly   /   Finish for 1 per 30 sec",g->day.jelly),
                     (Vector2){771,400},24,afford ? UI_AQUA : UI_CORAL);
         } else {
-            ui_text(ui,f,TextFormat("%s are ready!",capacity(b->station)),(Vector2){771,316},31,UI_CREAM);
+            ui_text(ui,f,TextFormat("%s %s ready!",branch_capacity_label(b->station),
+                    b->slots == 1 ? "is" : "are"),(Vector2){771,316},31,UI_CREAM);
             ui_text(ui,f,b->station == FRUIT ? "Both markets share specials and stock." :
                         "Both kitchens share recipes and stock.",(Vector2){771,363},25,UI_AQUA);
-            ui_text(ui,f,"Jobs and boosts stay here.",(Vector2){771,401},25,UI_AQUA);
+            ui_text(ui,f,b->station == FREEZER ? "Extra freezers stay at this shop." :
+                        "Jobs and boosts stay here.",(Vector2){771,401},25,UI_AQUA);
         }
     }
     ui_bar_button(ui,UI_PLANK,(Rectangle){252,488,135,65},site ? "Wait" : "Later",(Action){ACT_CLOSE,0},true);
@@ -423,7 +428,8 @@ void restaurant_panel(Ui *ui)
                       (ui_activity_available(g,PATRICK) && !city_work_queued(g->city,&g->day,&b->construction)));
     ui_bar_button(ui,UI_GREEN,(Rectangle){site ? 774 : 689,488,site ? 254 : 339,65},
                   site ? TextFormat("Finish: %d jelly",cost) : b->station == FRUIT ? "Open market" :
-                  b->station == OVEN ? "Open bakery" : "Open kitchen",
+                  b->station == OVEN ? "Open bakery" : b->station == JUICER ? "Open juice bar" :
+                  b->station == FREEZER ? "Open shop" : "Open kitchen",
                   (Action){site ? ACT_BRANCH_FINISH : ACT_BRANCH_WELCOME,cost},!site || afford);
     ui_icon_button(ui,UI_CANCEL,GLYPH_NONE,(Vector2){1058,151},78,NULL,(Action){ACT_CLOSE,0},true);
 }

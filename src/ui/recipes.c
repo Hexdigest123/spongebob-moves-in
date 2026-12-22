@@ -227,6 +227,18 @@ static void batch_details(Ui *ui, int food, bool built, int slot, bool ready, bo
     const char *help = site >= 0 ? TextFormat("Building %s   %s",catalog[lot_kinds[site]].name,
                                                ui_countdown(d->construction[site])) :
                                   hint(d,food,built,slot,ready);
+    // Locate prefers a pickup to an empty slot. Explain that choice even
+    // when all the presses or freezers at the suggested shop are busy.
+    if (!full && city_second(g->city,r->station)) {
+        int count = branch ? branch->slots : day_slots(d,r->station);
+        for (int i = 0; i < count; ++i) {
+            Job job = branch ? branch->jobs[i] : d->kitchen.jobs[job_slot(r->station,i)];
+            if (job.food == food && !job.ticks) {
+                help = "A batch is ready to collect at this location.";
+                break;
+            }
+        }
+    }
     if (full) {
         int excess = d->kitchen.stock[food]+counter_held(g->city,food)-(city_stock_limit(g->city,d,food)-r->yield);
         const char *action = d->wishes[DAVE].served ? "Use or sell" : "Use";
@@ -306,9 +318,11 @@ void recipes_panel(Ui *ui)
         Rectangle image = {617,567,104,76};
         if (branch && s == GRILL) ui_second_grill(ui,branch->facing,branch->opening,image);
         else ui_facing_image(ui,kind,branch ? branch->facing : 0,image,WHITE);
-        const char *name = catalog[kind].name;
-        if (!tree && city_second(g->city,s))
-            name = TextFormat("%s %d",name,branch ? branch->number : 1);
+        int number = branch ? branch->number : 1;
+        int counter = counter_index(s,number);
+        const char *name = counter ? counter_title(g->city,counter) :
+                           !tree && city_second(g->city,s) ? TextFormat("%s %d",catalog[kind].name,number) :
+                           catalog[kind].name;
         label(ui, name, 844, 605, 224, 32, UI_SEA);
     }
     if (!tree) ingredients(ui, food);

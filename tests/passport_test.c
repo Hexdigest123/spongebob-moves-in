@@ -1122,7 +1122,7 @@ static void local_orders(Station station, int food, int lot, int slots)
     // Both addresses have pickups. Shift stays at the address under the pointer.
     day_advance(d,original->ticks,false);
     CHECK(!original->ticks);
-    if (station == OVEN) {
+    if (station != FRUIT) {
         restaurant_select(&game,b->id);
         press(1050,202,ACT_COLLECT_ALL);
         press(1170,106,ACT_CLOSE);
@@ -1143,11 +1143,11 @@ static void local_orders(Station station, int food, int lot, int slots)
     for (int i = 0; i < slots; ++i) CHECK(b->jobs[i].food == -1);
 }
 
-static void second_market_and_bakery(void)
+// Leave Expansion on page two at the shared 15-home, 100-meal goal.
+static void expansion_town(void)
 {
     shake_town();
     City *city = game.city;
-    FirstDay *d = &game.day;
     CityQuote q;
     CHECK(city_quote(city,(Cell){-5,1},&q) && city_purchase(city,q));
     for (int x = -45; x < -36; ++x)
@@ -1163,14 +1163,23 @@ static void second_market_and_bakery(void)
     editor_action(&game,(Action){ACT_BUILD,0});
     press(425,75,ACT_CITY);
     editor_action(&game,(Action){ACT_BRANCH_BUILD,OVEN});
+    editor_action(&game,(Action){ACT_BRANCH_BUILD,JUICER});
     CHECK(city_occupied_homes(city) == 14 && !game.branch_preview);
     city_houses_away(city,HOUSE_BUILD,false);
     city_wishes_init(city);
     wish->served = 99;
     press(780,625,ACT_CITY_PAGE);
     editor_action(&game,(Action){ACT_BRANCH_BUILD,FRUIT});
+    editor_action(&game,(Action){ACT_BRANCH_BUILD,FREEZER});
     CHECK(city_occupied_homes(city) == 15 && !game.branch_preview);
     wish->served = 100;
+}
+
+static void second_market_and_bakery(void)
+{
+    expansion_town();
+    City *city = game.city;
+    FirstDay *d = &game.day;
     editor_action(&game,(Action){ACT_BRANCH_BUILD,OVEN}); // Stale first-page action.
     CHECK(!game.branch_preview);
     d->construction[MARKET_LOT] = 1;
@@ -1191,7 +1200,7 @@ static void second_market_and_bakery(void)
     CHECK(city_branch(city,0)->station == FRUIT && city_branch(city,0)->construction == 120*SIM_HZ);
     editor_action(&game,(Action){ACT_BUILD,0});
     press(425,75,ACT_CITY);
-    editor_action(&game,(Action){ACT_BRANCH_BUILD,JUICER});
+    editor_action(&game,(Action){ACT_BRANCH_BUILD,FREEZER}); // Stale second-page action.
     CHECK(!game.branch_preview);
     d->construction[BAKERY_LOT] = 1;
     editor_action(&game,(Action){ACT_BRANCH_BUILD,OVEN});
@@ -1257,6 +1266,128 @@ static void second_market_and_bakery(void)
     stock_portion(COUNTER_BAKERY_2,TOAST,257);
     CHECK(!counter_count(city,COUNTER_BAKERY,TOAST) && counters_valid(city));
     CHECK(day_valid(d) && city_branches_valid(city,&game.town));
+    city_free(city);
+    game.city = NULL;
+}
+
+static void local_freezers(void)
+{
+    FirstDay *d = &game.day;
+    const CityBranch *ice = city_second(game.city,FREEZER);
+    int original = day_lot_index(d,ICE_CREAM_LOT);
+    Vector2 add = {999,614};
+    int jelly = d->jelly;
+    CHECK(ice && ice->slots == 1 && day_slots(d,FREEZER) == 1);
+    game.dirty = false;
+    story_click(&game,original);
+    drag(1,add);
+    Action first = game.pressed_action;
+    CHECK(first.type == ACT_ADD_FREEZER && first.value == 1);
+    editor_action(&game,(Action){ACT_CLOSE,0});
+    restaurant_select(&game,ice->id);
+    drag(3,add); // Same count and button, different shop.
+    editor_action(&game,first);
+    drag(1,add);
+    Action second = game.pressed_action;
+    CHECK(second.type == ACT_ADD_FREEZER && second.value != first.value);
+    editor_action(&game,(Action){ACT_CLOSE,0});
+    story_click(&game,original);
+    drag(3,add);
+    editor_action(&game,second);
+    game.production_index = day_lot_index(d,JUICE_LOT);
+    editor_action(&game,first);
+    CHECK(!game.dirty && d->jelly == jelly && ice->slots == 1 && day_slots(d,FREEZER) == 1);
+    game.production_index = original;
+    press(999,614,ACT_ADD_FREEZER);
+    editor_action(&game,first); // Stale count.
+    CHECK(d->jelly == jelly-25 && day_slots(d,FREEZER) == 2 && ice->slots == 1);
+    CHECK(strstr(game.message,"Ice Cream Shop 1"));
+    press(1170,106,ACT_CLOSE);
+
+    restaurant_select(&game,ice->id);
+    game.dirty = false;
+    game.production_index = original;
+    editor_action(&game,second); // A branch must not have a Story index.
+    game.production_index = -1;
+    editor_action(&game,(Action){ACT_ADD_FREEZER,INT_MIN});
+    CHECK(!game.dirty && d->jelly == jelly-25 && ice->slots == 1);
+    d->jelly = 24;
+    press(999,614,ACT_BLOCK);
+    editor_action(&game,second);
+    CHECK(!game.dirty && d->jelly == 24 && ice->slots == 1);
+    d->jelly = jelly-25;
+    for (int slots = 2; slots <= FREEZER_COUNT; ++slots) {
+        game.dirty = false;
+        press(999,614,ACT_ADD_FREEZER);
+        editor_action(&game,second);
+        CHECK(game.dirty && ice->slots == slots && d->jelly == jelly-25*slots);
+        CHECK(strstr(game.message,"Ice Cream Shop 2") && day_slots(d,FREEZER) == 2);
+    }
+    press(999,614,ACT_BLOCK);
+    CHECK(city_slots(game.city,d,FREEZER) == 9 && city_stock_limit(game.city,d,SEA_SALT) == 50);
+    press(1170,106,ACT_CLOSE);
+}
+
+static void second_juice_and_ice(bool ice_first)
+{
+    expansion_town();
+    City *city = game.city;
+    FirstDay *d = &game.day;
+    d->jelly = 500;
+    for (int i = 0; i < 2; ++i) {
+        bool ice = i ? !ice_first : ice_first;
+        Station station = ice ? FREEZER : JUICER;
+        int lot = ice ? ICE_CREAM_LOT : JUICE_LOT;
+        int price = ice ? 6500 : 3000;
+        int y = ice ? 340 : 556;
+        if (i) {
+            editor_action(&game,(Action){ACT_BUILD,0});
+            press(425,75,ACT_CITY);
+        }
+        if (game.overview.page != (ice ? 1u : 0u)) press(ice ? 780 : 490,625,ACT_CITY_PAGE);
+        d->construction[lot] = 1;
+        editor_action(&game,(Action){ACT_BRANCH_BUILD,station});
+        CHECK(!game.branch_preview);
+        d->construction[lot] = 0;
+        int coins = d->kitchen.coins;
+        d->kitchen.coins = price-1;
+        press(1058,y,ACT_BLOCK);
+        d->kitchen.coins = coins;
+        press(1058,y,ACT_BRANCH_BUILD);
+        CHECK(game.branch_preview && game.branch_station == station && game.preview.kind == lot_kinds[lot]);
+        game.pinned = true;
+        game.preview = (Object){lot_kinds[lot],ice ? -9 : -5,10};
+        game.preview_flipped = 0;
+        press(958,634,ACT_CONFIRM);
+        const CityBranch *b = city_branch(city,i);
+        CHECK(b && b->station == station && b->construction == 300*SIM_HZ && d->kitchen.coins == coins-price);
+    }
+    CHECK(!city_work_slots(city,d));
+    city_houses_away(city,300*SIM_HZ,false);
+    CHECK(!counter_open(city) && !d->branch_sites && !d->stash && d->stash_done == 1);
+    CHECK(!d->kelp_furry && !d->shakes_made && !d->shakes_served);
+    local_freezers();
+    d->kitchen.stock[APPLE] = 12;
+    local_orders(JUICER,APPLE_JUICE,JUICE_LOT,2);
+    CHECK(!d->kitchen.stock[APPLE] && city_stock_limit(city,d,APPLE_JUICE) == 25);
+    local_orders(FREEZER,SEA_SALT,ICE_CREAM_LOT,7);
+
+    CityId grill = city_branch_buy(city,&game.town,GRILL,2,(Cell){-5,14},1);
+    CHECK(grill);
+    city_houses_away(city,SECOND_GRILL_BUILD,false);
+    CHECK(city_branch_welcome(city,grill) && counter_open(city));
+    restaurant_select(&game,city_second(city,JUICER)->id);
+    press(1114,35,ACT_COUNTER);
+    stock_portion(COUNTER_JUICE_2,APPLE_JUICE,257);
+    leave_counter(621);
+    restaurant_select(&game,city_second(city,FREEZER)->id);
+    editor_action(&game,(Action){ACT_STASH_PANEL,PATRICK});
+    CHECK(game.panel == PRODUCTION_PANEL && !d->stash);
+    press(1114,35,ACT_COUNTER);
+    stock_portion(COUNTER_ICE_2,SEA_SALT,257);
+    leave_counter(405);
+    CHECK(!counter_count(city,COUNTER_ICE,-1) && !counter_count(city,COUNTER_JUICE,-1));
+    CHECK(counters_valid(city) && day_valid(d) && city_branches_valid(city,&game.town));
     city_free(city);
     game.city = NULL;
 }
@@ -1386,6 +1517,8 @@ int main(void)
     second_grill();
     second_shake();
     second_market_and_bakery();
+    second_juice_and_ice(true);
+    second_juice_and_ice(false);
     city_garden();
     counter_controls();
     shop_counters();

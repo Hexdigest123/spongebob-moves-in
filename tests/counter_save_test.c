@@ -623,7 +623,8 @@ static void shop_roundtrip(int stocked)
     CHECK(bytes && city_slot_save(city,path));
     size = read_file(saved);
     size_t count = HEADER+bytes+16+16+100+4+city_home_count(city)*(84+44+1+12)+city_branch_count(city)*100;
-    CHECK(size == count+4+stocked*ADDRESS+4 && !memcmp(saved,"BBCD",4));
+    const char *magic = city_second(city,JUICER) || city_second(city,FREEZER) ? "BBCE" : "BBCD";
+    CHECK(size == count+4+stocked*ADDRESS+4 && !memcmp(saved,magic,4));
     CHECK(saved[count] == stocked);
     size_t pos = count+4;
     for (int i = 1; i <= COUNTER_SHOPS; ++i) {
@@ -760,6 +761,102 @@ static void bakery_pickup(void)
     shop_roundtrip(0);
 }
 
+static void cold_shops(void)
+{
+    // Keep a stocked Bakery 2 portion in the Wave 39 format while adding
+    // two more addresses. The shop IDs have nonzero upper words.
+    day.kitchen.stock[BANANA_BREAD] = day.kitchen.stock[SEA_SALT] = 8;
+    day.kitchen.stock[APPLE_JUICE] = 6;
+    CHECK(counter_change(city,COUNTER_BAKERY_2,BANANA_BREAD,1));
+    shop_roundtrip(1);
+    CHECK(day_add_freezer(&day));
+    CityId ice = city_branch_buy(city,&town,FREEZER,2,(Cell){6,27},0);
+    CHECK(ice > UINT32_MAX && city_send_builder(city,ice));
+    shop_roundtrip(1);
+    CHECK(day.builder == -branch_builder(FREEZER) && !counter_location(city,COUNTER_ICE_2));
+    uint8_t bad[LIMIT];
+    memcpy(bad,saved,size);
+    bad[3] = 'D';
+    reject(bad,size,true); // Same layout, but a Wave 39 reader cannot resume these jobs.
+    size_t site = size-4-ADDRESS-4-12*city_home_count(city)-100;
+    CHECK(get64(saved+site) == ice);
+    memcpy(bad,saved,size);
+    put32(bad+site+36,2);
+    reject(bad,size,true); // Additional freezers require an open shop.
+    CityId juice = city_branch_buy(city,&town,JUICER,2,(Cell){13,22},1);
+    CHECK(juice && !city_work_slots(city,&day));
+    day.builder = branch_builder(FREEZER);
+    shop_roundtrip(1);
+    city_houses_away(city,150*SIM_HZ,false);
+    CHECK(!day.builder && counter_location(city,COUNTER_ICE_2) == ice);
+    CHECK(!counter_location(city,COUNTER_JUICE_2));
+    CHECK(day_slots(&day,FREEZER) == 2 && city_slots(city,&day,FREEZER) == 3);
+    CHECK(!strcmp(counter_title(city,COUNTER_ICE),"Ice Cream Shop 1"));
+    CHECK(!strcmp(counter_title(city,COUNTER_JUICE_2),"Juice Bar 2"));
+    CHECK(branch_add_freezer(city,ice,1));
+    shop_roundtrip(1);
+    CHECK(!branch_add_freezer(city,ice,1) && city_location(city,ice)->slots == 2);
+    day.extra_freezers = 0;
+    CHECK(!city_slot_save(city,path) && city_slot_conflict(city));
+    day.extra_freezers = 1;
+    CityBranch *b = &city->branches[4];
+    CHECK(b->id == ice);
+    b->slots = 1;
+    CHECK(!city_slot_save(city,path) && city_slot_conflict(city));
+    b->slots = 2;
+    unchanged(saved,size);
+
+    day.jelly = 500;
+    for (int i = 2; i < FREEZER_COUNT; ++i) CHECK(branch_add_freezer(city,ice,i));
+    CHECK(!branch_add_freezer(city,ice,FREEZER_COUNT));
+    CHECK(day.jelly == 500-5*FREEZER_SLOT_PRICE && day_slots(&day,FREEZER) == 2);
+    CHECK(branch_start(city,ice,6,SEA_SALT) && branch_boost(city,ice,5));
+    CHECK(city_branch_move(city,&town,ice,(Cell){6,27},3));
+    shop_roundtrip(1);
+    CHECK(city_location(city,ice)->slots == 7 && city_location(city,ice)->jobs[6].food == SEA_SALT);
+    CHECK(get64(saved+site) == ice);
+    const int invalid[] = {0,6,8};
+    for (size_t i = 0; i < sizeof invalid/sizeof *invalid; ++i) {
+        memcpy(bad,saved,size);
+        put32(bad+site+36,invalid[i]);
+        reject(bad,size,true);
+    }
+    city_houses_away(city,150*SIM_HZ,false);
+    CHECK(city_location(city,ice)->boost == 150*SIM_HZ && branch_collect(city,ice,6));
+    CHECK(counter_location(city,COUNTER_JUICE_2) == juice && city_branch_count(city) == 6);
+    CHECK(!counter_change(city,COUNTER_JUICE_2,SEA_SALT,1));
+    CHECK(!counter_change(city,COUNTER_ICE_2,BANANA_ICE,1));
+    CHECK(counter_change(city,COUNTER_JUICE_2,APPLE_JUICE,1));
+    CHECK(counter_change(city,COUNTER_ICE_2,SEA_SALT,1));
+    CHECK(counter_change(city,COUNTER_BAKERY_2,BANANA_BREAD,-1));
+    CHECK(!counter_held(city,BANANA_BREAD));
+    for (size_t i = 0; i < city_home_count(city); ++i) {
+        CityHome *h = &city->homes[i];
+        h->wish.food = i == 0 ? APPLE_JUICE : i == 1 ? SEA_SALT : h->favorite;
+        h->wish.wait = h->wish.eating = 0;
+        if (i < 2) {
+            // Start away from either door so both claims can be saved mid-trip.
+            h->cell = h->next = (Cell){2+(int)i,32};
+            h->elapsed = h->rest = 0;
+        }
+    }
+    city_street_step(city,4,false);
+    CHECK(counter_claimed(city,COUNTER_JUICE_2,APPLE_JUICE) == 1);
+    CHECK(counter_claimed(city,COUNTER_ICE_2,SEA_SALT) == 1);
+    shop_roundtrip(2);
+    CHECK(counter_assigned(city,city_home(city,0)->fish) == COUNTER_JUICE_2);
+    CHECK(counter_assigned(city,city_home(city,1)->fish) == COUNTER_ICE_2);
+    uint64_t served = city_served(city);
+    int coins = day.kitchen.coins;
+    city_houses_away(city,600*SIM_HZ,true);
+    CHECK(counter_held(city,-1) == 2 && city_served(city) == served);
+    city_street_step(city,120*SIM_HZ,false);
+    CHECK(city_served(city) == served+2 && !counter_held(city,-1));
+    CHECK(day.kitchen.coins == coins+meal_coins(APPLE_JUICE)+meal_coins(SEA_SALT));
+    CHECK(day.kitchen.stock[SEA_SALT] == 8 && day.kitchen.stock[APPLE_JUICE] == 5);
+    shop_roundtrip(0);
+}
+
 int main(void)
 {
     setup(GRILL);
@@ -774,6 +871,7 @@ int main(void)
     shake_claim();
     mixed_stock();
     bakery_pickup();
+    cold_shops();
     city_free(city);
     city = NULL;
     CHECK(!remove(path));

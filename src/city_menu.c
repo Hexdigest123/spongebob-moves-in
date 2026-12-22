@@ -170,8 +170,12 @@ void city_menu_action(Game *g, Action a)
                 return;
             }
             story_action(g,(Action){ACT_BUILD,0});
-            g->build_page = value == SHAKE_BAR ? 6 : value == OVEN ? 0 :
-                            value == FLORIST || value == PERFUMERY ? GIFT_PAGE : 1;
+            switch (value) {
+            case JUICER: case FREEZER: case FRUIT: g->build_page = 1; break; // Places
+            case SHAKE_BAR: g->build_page = 6; break; // Services
+            case FLORIST: case PERFUMERY: g->build_page = GIFT_PAGE; break;
+            default: break; // Bakery is on the main Build tab.
+            }
             return;
         }
         return;

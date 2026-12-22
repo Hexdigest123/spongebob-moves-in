@@ -12,6 +12,7 @@ Vector2 civilian_position(const CityHome *home);
 // The street, placement ghost and night pass share a single upright inscription.
 typedef struct {
     Vector2 center;
+    float scale; // Includes zoom and the space available on this shop.
     int kind, number; // Zero until another address is purchased.
     const CityBranch *branch;
 } ShopBadge;

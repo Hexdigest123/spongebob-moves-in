@@ -294,8 +294,8 @@ void level_panel(Ui *ui)
         DrawRectangleRounded(slots,.2f,12,UI_PARCH);
         DrawRectangleRoundedLinesEx(slots,.2f,12,3,UI_BARK);
         capacity(ui,GARDEN,247,TextFormat("Plots  %d / %d",day_slots(day,FARM),city_plot_limit(ui->game->city,day)));
-        capacity(ui,KRUSTY_KRAB,289,TextFormat("Grill slots  %d",day_slots(day,GRILL)));
-        capacity(ui,BAKERY,331,TextFormat("Bakery slots  %d",day_slots(day,OVEN)));
+        capacity(ui,KRUSTY_KRAB,289,TextFormat("Grill slots  %d",city_slots(ui->game->city,day,GRILL)));
+        capacity(ui,BAKERY,331,TextFormat("Bakery slots  %d",city_slots(ui->game->city,day,OVEN)));
         capacity(ui,PINEAPPLE,373,TextFormat("Home  %d / %d",day_slots(day,HOME_KITCHEN),HOME_COUNT));
         job_unlocks(ui,day);
         const char *line = goal(ui->game);
