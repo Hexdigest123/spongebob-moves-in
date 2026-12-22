@@ -15,6 +15,9 @@ CityProgress city_progress(const City *city);
 // Zero previews the next unmet goal, one the goal after it.
 CityMilestone city_milestone(CityProgress progress, int ahead);
 
+enum { CITY_PLOT_PRICE = 400 };
+// Extra plots earned at the first three City milestones, independent of shop ownership.
+int city_plot_allowance(CityProgress progress);
 // Total earned capacity; only placed plots contribute to day_slots(FARM).
 int city_plot_limit(const City *city, const FirstDay *day);
 // Next earned purchase, Story first. Zero when no plot is available.

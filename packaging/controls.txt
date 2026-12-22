@@ -90,15 +90,18 @@ six pots from any of the four gift shops. Return to the numbered shop
 to continue crafting. Either purchase requires Wave 41 or later (BBCF).
 After Full house, Build > Gifts shows both locations of each shop.
 Find or move an owned shop there, or open Expansion to see an offer.
-Garden plots: earn 3 extra spaces at 5 homes and 20 meals, then 3 more
-at 10 homes and 50 meals. Choose a garden plot in Build. Available Story
+Garden plots: earn 3 extra spaces at 5 occupied civilian homes and 20
+civilian meals, 6 total at 10/50, and 12 total at 15/100. With all 12
+Story plots earned, you can have 24 plots and store 250 of each crop.
+Choose a garden plot in Build. Available Story
 plots come first at their usual prices. Each City plot costs 400 coins.
 Your first City plot upgrades this town to BBC9. No second shop is required.
-Back up before switching builds. Wave 34 and earlier cannot load BBC9.
+The seventh City plot uses BBCG and requires Wave 42 or later, even if
+some Story plots are still locked. Back up before switching builds.
 With a City plot placed, Shift-click a crop at the Seed Shop or any plot.
 Use -/+ to choose how many to plant and check the total before paying.
 Shift-click a ripe crop to harvest every ready plot with room in the pantry.
-With all 18 plots, try 14 for kelp and four for other crops. Keep a little
+With all 24 plots, try 14 for kelp and ten for other crops. Keep a little
 kelp in reserve between harvests if all four blenders are running.
 Once Dave turns green in Best Frenemies, civilians can ask for spare
 Kelp Shakes. Named residents keep their portions. Serve the same fish

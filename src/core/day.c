@@ -295,11 +295,20 @@ static bool station_open(const FirstDay *day, Station station)
            day_slots(day,station) > 0;
 }
 
+int day_story_plots(const FirstDay *day)
+{
+    if (!day || (unsigned)day->city_plots > CITY_PLOTS) return 0;
+    int story = day_slots(day,FARM) - day->city_plots;
+    // Full house requires Patrick and Squidward, so both of their plots must
+    // precede the first City purchase. Delivery milestones can come later.
+    int minimum = day->city_plots ? START_PLOTS + 2 : START_PLOTS;
+    return story >= minimum && story <= day_plot_limit(day) ? story : 0;
+}
+
 int day_plot_price(const FirstDay *day)
 {
     static const int prices[STORY_EXTRA_PLOTS] = {25,50,75,100,150,200,250,300,400};
-    if (!day || (unsigned)day->city_plots > CITY_PLOTS) return 0;
-    int purchased = day_slots(day, FARM) - START_PLOTS - day->city_plots;
+    int purchased = day_story_plots(day) - START_PLOTS;
     return (unsigned)purchased < STORY_EXTRA_PLOTS ? prices[purchased] : 0;
 }
 
@@ -685,10 +694,9 @@ bool day_town(const FirstDay *day, Town *town)
         next.flipped[next.count] = (unsigned char)flipped;
         next.objects[next.count++] = o;
     }
-    int purchased = day_slots(day, FARM) - START_PLOTS;
-    if ((unsigned)day->city_plots > CITY_PLOTS || day->city_plots > purchased ||
-        START_PLOTS + purchased - day->city_plots > day_plot_limit(day) ||
-        (day->city_plots && day_housing_status(day) != HOUSING_READY)) return false;
+    int story = day_story_plots(day);
+    if (!story || (day->city_plots && day_housing_status(day) != HOUSING_READY)) return false;
+    int purchased = story - START_PLOTS + day->city_plots;
     for (int i = 0; i < EXTRA_PLOTS; ++i) {
         Cell c = day->extra_plots[i];
         bool seam = day->seam_plots & (UINT32_C(1) << i);
@@ -1435,8 +1443,10 @@ static bool place_build(City *city, FirstDay *day, Town *town, Object object, in
     // Validate before reconstructing: a new object must never force an
     // existing campus into the compact compatibility layout.
     if (city && object.kind == GARDEN) {
+        // A stale preview can have the same object count but a different occupied cell.
         Town current;
         if (!day_town(day,&current) || town->count != current.count ||
+            day_check_facing(day,town,object,-1,flipped) != PLACE_OK ||
             city_check_story(city,&current,object,-1,flipped) != PLACE_OK) return false;
     } else if ((object.kind == BOATING_SCHOOL && (timed || signed_layout(day))) || day_placed(day,SCHOOL_LOT)) {
         Town current;

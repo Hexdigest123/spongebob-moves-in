@@ -482,6 +482,13 @@ static void check_capacity(FirstDay d, Town t)
     }
     CHECK(day_slots(&d, FARM) == 12 && !day_plot_price(&d) && !day_next_plot_wishes(&d));
     CHECK(!day_build(&d, &t, (Object){GARDEN,9,8}));
+    for (int i = PLOT_COUNT; i < PLOT_COUNT + CITY_PLOTS; ++i) {
+        int slot = job_slot(FARM,i);
+        CHECK(!day_can_start(&d,slot,ONION) && !day_start(&d,slot,ONION));
+        FirstDay bad = d;
+        bad.kitchen.jobs[slot] = (Job){ONION,0};
+        CHECK(!day_valid(&bad) && !day_collect(&bad,slot));
+    }
     CHECK(day_start(&d, job_slot(GRILL,5), PATTY) && day_start(&d, job_slot(OVEN,5), BUN));
     CHECK(day_move(&d, &t, t.count-1, (Cell){9,8}) && d.extra_plots[8].y == 8);
     CHECK(day_step(&d, INT_MAX));

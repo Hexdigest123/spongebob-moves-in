@@ -224,6 +224,62 @@ static void gift_shortcuts(City *city)
     editor_action(&game,(Action){ACT_CLOSE,0});
 }
 
+static void garden_goals(City *city)
+{
+    FirstDay *d = &game.day, before = *d;
+    size_t homes = city->home_count;
+    CivilianWish wish = city->homes[0].wish;
+    d->growth_orders = 150;
+    editor_action(&game,(Action){ACT_BUILD,0});
+    press(424,72,ACT_CITY);
+    static const struct { int plots, homes, meals; const char *goal; } gates[] = {
+        {12, 4, 20, "+3 plots: 5 homes, 20 meals"},
+        {15, 5, 20, "+3 plots: 10 homes, 50 meals"},
+        {18,14,100, "+6 plots: 15 homes, 100 meals"},
+        {18,15, 99, "+6 plots: 15 homes, 100 meals"}
+    };
+    for (size_t i = 0; i < sizeof gates/sizeof *gates; ++i) {
+        city->home_count = gates[i].homes;
+        city->homes[0].wish.served = gates[i].meals;
+        for (int j = 0; j < gates[i].plots-START_PLOTS; ++j) d->extra_plots[j] = (Cell){j,4};
+        d->city_plots = gates[i].plots-PLOT_COUNT;
+        CHECK(!strcmp(garden_goal(&game),gates[i].goal));
+        CHECK(hit(260,80).type == ACT_BLOCK);
+    }
+
+    city->homes[0].wish.served = 100;
+    CHECK(city_plot_price(city,d) == CITY_PLOT_PRICE && CITY_PLOT_PRICE == 400);
+    CHECK(!strcmp(garden_goal(&game),"Plot 19: 400 coins"));
+    press(260,80,ACT_BUILD);
+    d->kitchen.coins = 399;
+    CHECK(hit(1015,589).type == ACT_BLOCK);
+    d->kitchen.coins = 400;
+    CHECK(hit(1015,589).type == ACT_LOT && hit(1015,589).value == PLOT_OFFER);
+
+    // The same 18 sites can consist of six Story plots and twelve City plots.
+    // No further shop milestone awards plots. Story prices still apply.
+    d->growth_orders = 25;
+    d->city_plots = 12;
+    CHECK(!strcmp(garden_goal(&game),"Plot 19: 25/40 wishes") && hit(1015,589).type == ACT_BLOCK);
+    d->growth_orders = 40;
+    CHECK(!strcmp(garden_goal(&game),"Plot 19: 100 coins"));
+    d->kitchen.coins = 99;
+    CHECK(hit(1015,589).type == ACT_BLOCK);
+    d->kitchen.coins = 100;
+    CHECK(hit(1015,589).type == ACT_LOT);
+
+    d->growth_orders = 150;
+    for (int j = 18-START_PLOTS; j < EXTRA_PLOTS; ++j) d->extra_plots[j] = (Cell){j,4};
+    CHECK(!strcmp(garden_goal(&game),"All 24 plots placed!") && hit(1015,589).type == ACT_BLOCK);
+    press(424,72,ACT_CITY);
+    CHECK(hit(260,80).type == ACT_BLOCK && !game.dirty);
+    press(254,625,ACT_CLOSE);
+    editor_action(&game,(Action){ACT_CLOSE,0});
+    *d = before;
+    city->home_count = homes;
+    city->homes[0].wish = wish;
+}
+
 static void missing_shops(void)
 {
     // Both the Expansion and Locations shortcuts lead to the Build tab
@@ -346,6 +402,7 @@ int main(void)
     destinations(city);
     CHECK(!memcmp(&before,d,sizeof before) && !game.dirty);
     gift_shortcuts(city);
+    garden_goals(city);
     missing_shops();
     city_free(city);
     return 0;

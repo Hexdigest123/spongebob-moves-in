@@ -11,8 +11,9 @@ typedef struct {
     uint64_t seam_lots;
     uint32_t seam_plots;
     bool outer_campus;
-    // BBC9 restores these before validating the Story image. Early plot
-    // purchases can use the City allowance even below twelve placed plots.
+    // Restore these before validating the Story image. Physical plots 13+
+    // are in purchase order, even when City purchases came before Story ones.
+    // BBC9–BBCF have six records; BBCG stores one per paid City plot.
     int city_plots;
     Cell tail_plots[CITY_PLOTS];
     Job tail_jobs[CITY_PLOTS];

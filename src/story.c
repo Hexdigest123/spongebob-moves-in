@@ -646,9 +646,7 @@ static void visit_parcel(Game *g, Action action)
 
 static int garden_slot(const Game *g, int index)
 {
-    int plot = 0;
-    for (int i = 0; i < index; ++i) plot += g->town.objects[i].kind == GARDEN;
-    return job_slot(FARM,plot);
+    return job_slot(FARM,garden_number(g,index)-1);
 }
 
 // Only an actual object click can open production. The seed shop oversees
@@ -1473,6 +1471,12 @@ static int start_original_jobs(const Game *g, FirstDay *d, int food, bool all, i
     return started;
 }
 
+// A confirmation belongs to the exact quantity and total shown on its button.
+static void renew_planting_quote(Game *g)
+{
+    g->planting.serial = g->planting.serial == INT_MAX ? 1 : g->planting.serial+1;
+}
+
 static int plant_batch(Game *g, int food, int *vacant)
 {
     int index = g->production_index;
@@ -1487,7 +1491,7 @@ static int plant_batch(Game *g, int food, int *vacant)
     int count = start_original_jobs(g,&next,food,true,limit,vacant);
     if (g->panel == PRODUCTION_PANEL) {
         if (!count) return 0;
-        g->planting.serial = g->planting.serial == INT_MAX ? 1 : g->planting.serial+1;
+        renew_planting_quote(g);
         g->planting.food = food;
         g->planting.slot = g->slot;
         g->planting.maximum = g->planting.count = count;
@@ -1912,6 +1916,7 @@ void story_action(Game *g, Action action)
             int count = g->planting.count + action.value;
             if (count > 0 && count <= g->planting.maximum) {
                 g->planting.count = count;
+                renew_planting_quote(g);
                 g->cue = CUE_TAP;
             }
         }

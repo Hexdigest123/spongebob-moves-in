@@ -31,11 +31,28 @@ static void meter(const Ui *ui, float x, uint64_t have, uint64_t want, const cha
     if (bar.width > 0) DrawRectangleRounded(bar,1,12,ink);
 }
 
-static const char *goal_name(CityMilestone m)
+// The next purchase can still be a Story plot even after the last City goal.
+// The tracker and Town progress use the same price and remaining goals.
+const char *garden_goal(const Game *g)
 {
-    if (m.station == STATION_COUNT && m.locations == 2) return "2 of each shop";
-    if (m.station == STATION_COUNT) return TextFormat("%" PRIu64 " of each shop (preview)",m.locations);
-    return TextFormat("%s %" PRIu64,chain_name(m.station),m.locations);
+    const FirstDay *d = &g->day;
+    int plots = day_slots(d,FARM), price = city_plot_price(g->city,d);
+    if (price) return TextFormat("Plot %d: %d coins",plots+1,price);
+    if (plots == PLOT_COUNT+CITY_PLOTS) return TextFormat("All %d plots placed!",plots);
+    int next = day_next_plot_wishes(d);
+    if (next) return TextFormat("Plot %d: %d/%d wishes",plots+1,d->growth_orders,next);
+    if (city_story(g->city) != d || day_housing_status(d) != HOUSING_READY) return NULL;
+    CityProgress p = city_progress(g->city), goal = city_milestone(p,0).goal;
+    int gain = city_plot_allowance(goal)-city_plot_allowance(p);
+    return gain ? TextFormat("+%d plots: %d homes, %d meals",gain,(int)goal.homes,(int)goal.meals) : NULL;
+}
+
+static const char *goal_name(CityMilestone m, CityProgress from)
+{
+    int gain = city_plot_allowance(m.goal)-city_plot_allowance(from);
+    if (m.locations > 2) return TextFormat("%" PRIu64 " of each shop (preview)",m.locations);
+    if (m.station == STATION_COUNT) return TextFormat("2 of each shop + %d plots",gain);
+    return TextFormat("%s 2 + %d plots",chain_name(m.station),gain);
 }
 
 static void milestones(const Ui *ui, CityProgress p)
@@ -44,11 +61,19 @@ static void milestones(const Ui *ui, CityProgress p)
     CityMilestone next = city_milestone(p,0), later = city_milestone(p,1);
     strip(ui,166,96,false);
     label(ui,next.locations == 2 ? "Next expansion" : "Future expansion",311,192,336,23,UI_AQUA);
-    label(ui,goal_name(next),311,229,345,33,UI_CREAM);
+    label(ui,goal_name(next,p),311,229,345,33,UI_CREAM);
     meter(ui,661,p.homes,next.goal.homes,"Occupied homes");
     meter(ui,990,p.meals,next.goal.meals,"Civilian meals");
-    label(ui,TextFormat("Then: %s   /   %" PRIu64 " homes, %" PRIu64 " meals",
-          goal_name(later),later.goal.homes,later.goal.meals),640,284,1010,25,UI_CREAM);
+    label(ui,TextFormat("Then: %s  /  %" PRIu64 " homes, %" PRIu64 " meals",
+          goal_name(later,next.goal),later.goal.homes,later.goal.meals),414,284,564,23,UI_CREAM);
+    const Game *g = ui->game;
+    int story = day_plot_limit(&g->day), extra = city_plot_allowance(p);
+    int price = city_plot_price(g->city,&g->day), wishes = day_next_plot_wishes(&g->day);
+    const char *hint = price ? TextFormat("Plot %d: %d coins",day_slots(&g->day,FARM)+1,price) :
+                       wishes ? TextFormat("+1 at %d Story wishes",wishes) :
+                       extra == CITY_PLOTS ? "All plots placed!" :
+                       TextFormat("%d coins per City plot",CITY_PLOT_PRICE);
+    label(ui,TextFormat("%d Story + %d City  /  %s",story,extra,hint),935,284,432,23,UI_HONEY);
 }
 
 static int shop_index(const Game *g, int kind)
@@ -333,10 +358,9 @@ void city_panel(Ui *ui)
     ui_panel(ui,(Rectangle){77,51,1126,630});
     ui_plank(ui,(Rectangle){438,17,404,82});
     label(ui,"City",640,56,340,46,UI_CREAM);
-    int capacity = city_plot_limit(g->city,&g->day);
-    if (tab == CITY_GROWTH && capacity > day_plot_limit(&g->day)) {
-        int plots = day_slots(&g->day,FARM);
-        if (plots < capacity)
+    if (tab == CITY_GROWTH) {
+        int plots = day_slots(&g->day,FARM), capacity = city_plot_limit(g->city,&g->day);
+        if (plots < capacity && city_plot_price(g->city,&g->day))
             ui_bar_button(ui,UI_GREEN,(Rectangle){128,61,282,41},
                           TextFormat("Build plots   %d / %d",plots,capacity),(Action){ACT_BUILD,0},true);
         else label(ui,TextFormat("Garden plots   %d / %d",plots,capacity),261,83,292,26,UI_CREAM);

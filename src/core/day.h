@@ -462,6 +462,7 @@ bool day_add_freezer(FirstDay *day);
 int day_stock_limit(const FirstDay *day, int food);
 bool day_batch_fits(const FirstDay *day, int food);
 int day_plot_limit(const FirstDay *day); // Story milestones only, including kitchen bonuses
+int day_story_plots(const FirstDay *day); // placed Story plots, zero for impossible purchase counts
 int day_plot_price(const FirstDay *day); // next Story price even if locked, 0 after plot 12
 int day_fulfilled(const FirstDay *day);
 int day_next_plot_wishes(const FirstDay *day); // total needed, 0 if gated by residents or at max

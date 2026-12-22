@@ -1195,6 +1195,154 @@ static void expansion_town(void)
     wish->served = 100;
 }
 
+static Action seed_hit(Viewport view, int x, int y)
+{
+    // Round down to a physical mouse pixel, including at the minimum window size.
+    game.pointer = viewport_pointer(view,(Vector2){(int)(x*view.scale),(int)(y*view.scale)});
+    return menus(&game,&art,false);
+}
+
+static void check_seed_shop(bool ripe)
+{
+    static const int crops[] = {LETTUCE,TOMATO,ONION,FOOD_KELP,POTATO};
+    for (int scale = 1; scale <= 2; ++scale) {
+        Viewport view = viewport_fit(640*scale,360*scale);
+        CHECK(seed_hit(view,630,132).type == ACT_UPGRADE_PANEL && seed_hit(view,1010,120).type == ACT_SPEED);
+        for (int shift = 0; shift <= 1; ++shift) {
+            game.batch_shift = shift;
+            for (int i = 0; i < 24; ++i) {
+                Action card = seed_hit(view,269+78*(i%12),192+68*(i/12));
+                if (!ripe) CHECK(card.type == ACT_BLOCK);
+                else {
+                    CHECK(card.type == (shift ? ACT_COLLECT_ALL : ACT_COLLECT));
+                    CHECK(card.value == job_slot(FARM,i));
+                }
+            }
+            CHECK(seed_hit(view,1127,226).type == ACT_BLOCK && seed_hit(view,1127,310).type == ACT_BLOCK);
+            for (int i = 0; i < 5; ++i) {
+                Action plant = seed_hit(view,1064,376+68*i);
+                if (ripe) CHECK(plant.type == ACT_BLOCK);
+                else CHECK(plant.type == (shift ? ACT_START_ALL : ACT_START_JOB) && plant.value == crops[i]);
+            }
+        }
+    }
+    game.batch_shift = false;
+}
+
+static void full_city_garden(void)
+{
+    expansion_town();
+    FirstDay *d = &game.day;
+    Kitchen *k = &d->kitchen;
+    d->growth_orders = d->wishes[SPONGEBOB].served = 100;
+    CHECK(day_plot_limit(d) == 10 && city_plot_limit(game.city,d) == 22);
+    press(260,80,ACT_BUILD);
+    for (int i = 3; i < 24; ++i) {
+        if (i == 19) d->growth_orders = d->wishes[SPONGEBOB].served = 150;
+        if (i != 3) editor_action(&game,(Action){i == 23 ? ACT_GUIDE : ACT_BUILD,0});
+        if (i == 23) press(995,475,ACT_LOT);
+        else press(1015,589,ACT_LOT);
+        int coins = k->coins;
+        Object plot = {GARDEN,-10+(i-3)%5,10+(i-3)/5};
+        game.pinned = true;
+        game.preview = plot;
+        if (i == 18) {
+            // A newly earned Story plot takes priority over a quoted City plot.
+            CHECK(game.plot_cost == 400 && d->city_plots == 8);
+            d->growth_orders = d->wishes[SPONGEBOB].served = 125;
+            CHECK(!plot_offer_current(&game) && city_plot_price(game.city,d) == 300);
+            press(714,630,ACT_BLOCK);
+            editor_action(&game,(Action){ACT_CONFIRM,0});
+            CHECK(game.tool == PLACE && day_slots(d,FARM) == 18 && k->coins == coins);
+            editor_action(&game,(Action){ACT_CLOSE,0});
+            editor_action(&game,(Action){ACT_BUILD,0});
+            press(1015,589,ACT_LOT);
+            game.pinned = true;
+            game.preview = plot;
+        }
+        int price = i < 10 ? day_plot_price(d) : i == 18 ? 300 : 400;
+        CHECK(game.plot_cost == price && game.plot_number == i+1 && plot_offer_current(&game));
+        press(714,630,ACT_CONFIRM);
+        CHECK(game.tool == BROWSE && day_slots(d,FARM) == i+1 && k->coins == coins-price);
+    }
+    CHECK(d->city_plots == 12 && day_valid(d) && city_stock_limit(game.city,d,POTATO) == 250);
+    int coins = k->coins;
+    story_click(&game,2);
+    check_seed_shop(false);
+    game.batch_shift = true;
+    press(1064,580,ACT_START_ALL);
+    CHECK(game.panel == PLANT_PANEL && game.planting.maximum == 24 && game.planting.empty == 0xffffffu);
+    // Same balance, only the highest ordinal changed. Don't redirect a stale order.
+    CHECK(day_start(d,83,POTATO));
+    k->coins = coins;
+    CHECK(!planting_current(&game));
+    press(807,480,ACT_BLOCK);
+    editor_action(&game,(Action){ACT_PLANT_CONFIRM,game.planting.serial});
+    CHECK(game.panel == PRODUCTION_PANEL && k->coins == coins && empty_plots(d) == 0x7fffffu);
+    editor_action(&game,(Action){ACT_CLOSE,0});
+    int last = town_at(&game.town,footprints,d->extra_plots[20]);
+    CityId address = city_at(game.city,d->extra_plots[20]);
+    CHECK(last >= 0 && address && garden_number(&game,last) == 24);
+    editor_action(&game,(Action){ACT_MOVE,last});
+    game.pinned = true;
+    game.preview = (Object){GARDEN,-1,16};
+    press(714,630,ACT_CONFIRM);
+    CHECK(city_at(game.city,(Cell){-1,16}) == address && k->coins == coins);
+    story_click(&game,last);
+    CHECK(game.slot == 83 && k->jobs[83].food == POTATO && k->jobs[83].ticks == 1200*SIM_HZ);
+    editor_action(&game,(Action){ACT_CLOSE,0});
+
+    story_click(&game,2);
+    press(1064,580,ACT_START_ALL);
+    CHECK(game.panel == PLANT_PANEL && game.planting.maximum == 23 && game.planting.food == FOOD_KELP);
+    int stale = game.planting.serial;
+    press(462,264,ACT_PLANT_DELTA);
+    editor_action(&game,(Action){ACT_PLANT_CONFIRM,stale});
+    CHECK(game.panel == PLANT_PANEL && game.planting.count == 22 && k->coins == coins);
+    press(807,480,ACT_PLANT_CONFIRM);
+    CHECK(k->coins == coins-22*12 && available_slot(&game) == 82 && k->jobs[81].food == FOOD_KELP);
+    game.batch_shift = false;
+    press(1064,376,ACT_START_JOB);
+    CHECK(k->jobs[82].food == LETTUCE && k->jobs[83].food == POTATO && !empty_plots(d));
+    int seconds;
+    Action target = ui_producer_target(&game,POTATO,&seconds);
+    CHECK(target.type == ACT_FIND && target.value == SEED_SHOP && seconds == 1200);
+    press(1010,120,ACT_SPEED);
+    CHECK(game.fast && ui_producer_target(&game,POTATO,&seconds).value == SEED_SHOP && seconds == 60);
+    CHECK(day_advance(d,60*SIM_HZ-1,game.fast));
+    CHECK(!k->jobs[82].ticks && k->jobs[83].ticks == 20);
+    for (int scale = 1; scale <= 2; ++scale) {
+        Viewport view = viewport_fit(640*scale,360*scale);
+        CHECK(seed_hit(view,1049,270).type == ACT_COLLECT && seed_hit(view,1127,270).type == ACT_BLOCK);
+    }
+    CHECK(day_advance(d,1,game.fast));
+    k->stock[POTATO] = 249;
+    check_seed_shop(true);
+    press(1127,260,ACT_COLLECT);
+    CHECK(game.panel == FULL_PANEL && game.full_slot == 83);
+    press(405,602,ACT_CLOSE);
+    press(1049,260,ACT_COLLECT);
+    CHECK(k->stock[LETTUCE] == 3 && k->jobs[82].food == -1 && k->jobs[81].food == FOOD_KELP);
+    game.batch_shift = true;
+    press(1127,260,ACT_COLLECT_ALL);
+    CHECK(d->kelp_harvests == 22 && k->stock[FOOD_KELP] == 44 && empty_plots(d) == 0x7fffffu);
+    CHECK(k->stock[POTATO] == 249 && k->jobs[83].food == POTATO && strstr(game.message,"1 waiting"));
+    --k->stock[POTATO];
+    game.batch_shift = false;
+    press(1127,260,ACT_COLLECT);
+    CHECK(k->stock[POTATO] == 250 && empty_plots(d) == 0xffffffu && day_valid(d));
+    editor_action(&game,(Action){ACT_CLOSE,0});
+    story_click(&game,last);
+    k->coins = 17;
+    game.batch_shift = true;
+    editor_action(&game,(Action){ACT_START_ALL,ONION});
+    CHECK(game.panel == PLANT_PANEL && game.planting.maximum == 2 && game.planting.slot == 83);
+    press(807,480,ACT_PLANT_CONFIRM);
+    CHECK(k->coins == 1 && k->jobs[83].food == ONION && k->jobs[0].food == ONION && k->jobs[1].food < 0);
+    city_free(game.city);
+    game.city = NULL;
+}
+
 static void second_market_and_bakery(void)
 {
     expansion_town();
@@ -1945,6 +2093,7 @@ int main(void)
     first_pot_at_second_shop();
     second_gift_shops();
     city_garden();
+    full_city_garden();
     counter_controls();
     shop_counters();
     feed_civilian();

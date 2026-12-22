@@ -328,6 +328,14 @@ static inline bool expanded_garden(const FirstDay *day)
     return day->city_plots > 0 || day_slots(day,FARM) > PLOT_COUNT;
 }
 
+// Garden numbers follow purchase order across moves, unlike the job slot IDs.
+static inline int garden_number(const Game *g, int index)
+{
+    int number = 1;
+    for (int i = 0; i < index; ++i) number += g->town.objects[i].kind == GARDEN;
+    return number;
+}
+
 static inline uint32_t empty_plots(const FirstDay *day)
 {
     _Static_assert(PLOT_COUNT+CITY_PLOTS <= 32, "Extend planting mask");
@@ -341,6 +349,7 @@ static inline uint32_t empty_plots(const FirstDay *day)
 static inline bool planting_current(const Game *g)
 {
     return g->station == FARM && !g->branch_selected && g->slot == g->planting.slot &&
+           g->planting.count > 0 && g->planting.count <= g->planting.maximum &&
            g->day.kitchen.coins == g->planting.balance && g->planting.empty == empty_plots(&g->day);
 }
 
@@ -399,6 +408,7 @@ static inline Cell parcel_origin(int id)
 Action menus(const Game *game, const Art *art, bool draw);
 unsigned auto_open_sites(const FirstDay *day);
 const char *branch_capacity_label(Station station);
+const char *garden_goal(const Game *g);
 bool film_unlocked(const FirstDay *day, int movie);
 LevelProgress level_progress(const FirstDay *day);
 void level_feedback(Game *g, LevelProgress before);

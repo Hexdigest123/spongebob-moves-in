@@ -56,23 +56,31 @@ static void compact_job(Ui *ui, int slot, Job job, int boost, Rectangle r, bool 
         label(ui, next ? "Next" : "Empty", x, y, r.width - 16, 25, next ? UI_AQUA : UI_CREAM);
         return;
     }
-    // At 13-18 plots the Seed Shop uses two short rows of narrow cards.
+    // At 19-24 plots each row has 10-12 cards. Keep the crop above its
+    // status and leave an inset on both sides of even the longest timer.
     bool stacked = r.width < 140;
     bool small = stacked && r.height < 70;
-    Rectangle icon = small ? (Rectangle){x - 12, y - 23, 24, 24} :
-                     stacked ? (Rectangle){x - 18, y - 34, 36, 36} :
-                               (Rectangle){x - 64, y - 22, 44, 44};
+    bool narrow = r.width < 90;
+    Rectangle icon = small ? (Rectangle){x - 12, r.y + (narrow ? 4 : 5), 24, 24} :
+                      stacked ? (Rectangle){x - 18, y - 34, 36, 36} :
+                                (Rectangle){x - 64, y - 22, 44, 44};
     ui_image(ui, ui->art->food[job.food], icon, WHITE, true);
     if (ready) {
-        ui_text(ui, ui_font(&ui->art->title), full ? "Full" : ui->game->batch_shift ? "Take all" : "Collect",
-                stacked ? (Vector2){x, y + (small ? 10 : 17)} : (Vector2){x + 22, y - 1},
-                small ? 19 : 22, full ? UI_HONEY : UI_CREAM);
+        const char *action = full ? "Full" : ui->game->batch_shift ? (narrow ? "All" : "Take all") :
+                             narrow ? "Pick" : "Collect";
+        Font font = ui_font(&ui->art->title);
+        float size = narrow ? ui_fit(font,action,21,r.width-16) : small ? 19 : 22;
+        ui_text(ui, font, action,
+                stacked ? (Vector2){x, y + (narrow ? 12 : small ? 10 : 17)} : (Vector2){x + 22, y - 1},
+                size, full ? UI_HONEY : UI_CREAM);
     } else {
         int eta = production_eta(boost,job.ticks,ui->game->fast);
         float cx = stacked ? x : x + 23;
-        label(ui, ui_countdown(ui_job_eta(ui->game,eta)), cx, y + (small ? 9 : stacked ? 15 : -6), 74,
-              small ? 19 : stacked ? 24 : 28, UI_SEA);
-        Rectangle track = {cx - 36, y + (small ? 20 : stacked ? 30 : 11), 72, small ? 4 : stacked ? 5 : 7};
+        float width = fminf(72,r.width-16);
+        label(ui, ui_countdown(ui_job_eta(ui->game,eta)), cx, y + (narrow ? 10 : small ? 9 : stacked ? 15 : -6),
+              width + 2, narrow ? 20 : small ? 19 : stacked ? 24 : 28, UI_SEA);
+        Rectangle track = {cx - width/2, small ? r.y + r.height - 8 : y + (stacked ? 30 : 11),
+                           width, small ? 4 : stacked ? 5 : 7};
         DrawRectangleRounded(track, 1, 6, UI_SEA);
         track.width *= 1 - (float)job.ticks / day_recipe_ticks(&ui->game->day, job.food);
         if (track.width > 0) DrawRectangleRounded(track, 1, 6, UI_KELP);
@@ -114,7 +122,8 @@ static int jobs(Ui *ui, const CityBranch *branch, int boost, int count, bool sin
     bool two_rows = count > 7;
     int columns = two_rows ? (count + 1) / 2 : count;
     float step = 936.0f / columns;
-    float height = two_rows ? 56 : 80;
+    float gap = columns > 9 ? 6 : 12;
+    float height = columns > 9 ? 60 : two_rows ? 56 : 80;
     int used = 0;
     for (int i = 0; i < count; ++i) {
         int slot = single_plot ? g->slot : job_slot(g->station, i);
@@ -122,8 +131,8 @@ static int jobs(Ui *ui, const CityBranch *branch, int boost, int count, bool sin
         if (job->food >= 0) ++used;
         else if (branch && free_slot < 0) free_slot = i;
         bool next = (branch ? i : slot) == free_slot;
-        Rectangle r = {236 + (i % columns) * step, 162 + (i / columns) * (height + 12),
-                       step - 12, height};
+        Rectangle r = {230 + gap/2 + (i % columns) * step, 162 + (i / columns) * 68,
+                       step - gap, height};
         if (count > 3) compact_job(ui, slot, *job, boost, r, next);
         else job_card(ui, slot, job, boost, r, count > 1 && next);
     }
@@ -131,8 +140,9 @@ static int jobs(Ui *ui, const CityBranch *branch, int boost, int count, bool sin
         char text[24];
         snprintf(text, sizeof text, "%d / %d", used, count);
         float y = two_rows ? 224 : 202;
-        ui_text(ui, ui_font(&ui->art->title), "Jobs", (Vector2){174, y - 19}, 30, UI_CREAM);
-        ui_text(ui, ui_font(&ui->art->title), text, (Vector2){174, y + 17}, 30, UI_HONEY);
+        Font font = ui_font(&ui->art->title);
+        ui_text(ui, font, "Jobs", (Vector2){174, y - 19}, 30, UI_CREAM);
+        ui_text(ui, font, text, (Vector2){174, y + 17}, ui_fit(font,text,30,104), UI_HONEY);
     }
     return free_slot;
 }
@@ -690,6 +700,7 @@ void production_panel(Ui *ui)
         production_icon(ui,all_pots ? FLOWER_POT : kind,branch,(Rectangle){116,80,108,76});
         const char *name = all_pots ? "Flower Pots" : catalog[kind].name;
         if (counter) name = counter_title(g->city,counter);
+        else if (kind == GARDEN) name = TextFormat("Garden plot %d",garden_number(g,g->production_index));
         else if (second) name = TextFormat("%s %d",name,branch ? branch->number : 1);
         bool has_button = branch || contest || allowance;
         float size = ui_fit(f, name, has_button ? 34 : kind == SEED_SHOP ? 38 : 48, 278);
@@ -697,8 +708,11 @@ void production_panel(Ui *ui)
                                       has_button ? 96 : kind == SEED_SHOP ? 105 : 122}, size, UI_CREAM);
         if (kind == SEED_SHOP) {
             int limit = city_plot_limit(g->city,&g->day);
-            const char *plots = TextFormat("%d/%d plots placed%s", slots, limit,
-                                           slots < limit ? " - Add in Build" : "");
+            int price = city_plot_price(g->city,&g->day);
+            const char *plots = price ? TextFormat("%d/%d plots - Build: %d coins",slots,limit,price) :
+                                limit < PLOT_COUNT+CITY_PLOTS && day_housing_status(&g->day) == HOUSING_READY ?
+                                TextFormat("%d/%d - Esc, then Q for goals",slots,limit) :
+                                TextFormat("%d/%d plots placed",slots,limit);
             ui_text(ui, f, plots, (Vector2){370, 140}, ui_fit(f, plots, 23, 276), UI_HONEY);
         }
         const char *rate = boost ? TextFormat("2x boost   %s",ui_countdown(boost)) :

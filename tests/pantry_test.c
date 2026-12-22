@@ -953,7 +953,7 @@ static void offline_pickups(void)
     Rectangle boxes[PICKUP_CAPACITY];
     int n = pickup_targets(&ui,boxes);
     if (n != total) fprintf(stderr,"Offline pickup targets: %d of %d\n",n,total);
-    CHECK(n == total);
+    CHECK(n == total && n == 156);
     Action hits[PICKUP_CAPACITY];
     for (int i = 0; i < n; ++i) {
         Vector2 p = center(boxes[i]);
@@ -973,6 +973,58 @@ static void offline_pickups(void)
     }
     CHECK(!pickup_targets(&ui,NULL));
     game.city = NULL;
+}
+
+// Regroup the paid plots beside the starter patch in the just-collected town.
+static void garden_pickups(void)
+{
+    FirstDay *d = &game.day;
+    Kitchen *k = &d->kitchen;
+    for (int i = 0; i < EXTRA_PLOTS; ++i) d->extra_plots[i] = (Cell){20+i%7,20+i/7};
+    CHECK(day_town(d,&game.town) && day_slots(d,FARM) == 24);
+    for (int i = 0; i < 24; ++i)
+        CHECK(day_start(d,job_slot(FARM,i),i%2 ? TOMATO : LETTUCE));
+    CHECK(day_step(d,40*SIM_HZ));
+
+    d->work[KRABS].phase = WORK_READY;
+    game.walkers[KRABS].position = (Vector2){23,19};
+    Ui ui = {.game=&game,.art=&art,.live=true};
+    Rectangle boxes[PICKUP_CAPACITY];
+    for (int z = ZOOM_MIN; z <= ZOOM_MAX; ++z) {
+        game.camera = (TownCamera){project(23,19),z};
+        CHECK(pickup_targets(&ui,boxes) == 24);
+        game.clock.ticks += SIM_HZ;
+        for (int i = 0; i < 24; ++i) {
+            game.pointer = center(boxes[i]);
+            Action hit = menus(&game,&art,false);
+            CHECK(hit.type == ACT_COLLECT && hit.value == job_slot(FARM,i));
+        }
+    }
+    CHECK(button(ACT_WORK_CLAIM,KRABS));
+
+    // Click plots 19 and 18 at their original centers, then replant only 19.
+    for (int i = 18; i >= 17; --i) {
+        game.pointer = center(boxes[i]);
+        editor_action(&game,menus(&game,&art,false));
+    }
+    CHECK(k->jobs[77].food == -1 && day_start(d,78,ONION));
+    // The last perfume slot precedes the City crops in the save and must
+    // survive Shift-collect on plot 24.
+    k->jobs[71] = (Job){CAPSIZE,0};
+    int lettuce = k->stock[LETTUCE], tomato = k->stock[TOMATO];
+    camera_home(&game.camera);
+    game.camera.zoom = ZOOM_MIN;
+    CHECK(pickup_targets(&ui,boxes) == 23);
+    game.pointer = center(boxes[22]);
+    Action hit = menus(&game,&art,false);
+    CHECK(hit.type == ACT_COLLECT && hit.value == 83);
+    editor_action(&game,(Action){ACT_COLLECT_ALL,hit.value});
+    CHECK(k->stock[LETTUCE] == lettuce+22 && k->stock[TOMATO] == tomato+22);
+    CHECK(k->jobs[78].food == ONION && k->jobs[78].ticks == 120*SIM_HZ);
+    CHECK(pickup_targets(&ui,boxes) == 1);
+    game.pointer = center(boxes[0]);
+    hit = menus(&game,&art,false);
+    CHECK(hit.type == ACT_COLLECT && hit.value == 71 && k->jobs[71].food == CAPSIZE);
 }
 
 int main(void)
@@ -999,5 +1051,6 @@ int main(void)
     shop_grid(FLOWER_LOT,BOUQUET);
     shop_grid(PERFUME_LOT,CAPSIZE);
     offline_pickups();
+    garden_pickups();
     return 0;
 }

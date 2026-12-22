@@ -169,7 +169,7 @@ to whole batches. Capacity is derived from the town, not stored separately.
 
 | Item | Starting capacity | Fully expanded |
 |---|---:|---:|
-| Tomatoes, lettuce, onions, potatoes and kelp | 40 (3 plots) | 190 (18 plots) |
+| Tomatoes, lettuce, onions, potatoes and kelp | 40 (3 plots) | 250 (24 plots) |
 | Krabby Patty, Salad, Sea Sir Salad, Jelly Patty and Kelp Fries | 10 (2 grill slots) | 45 (7 original + 2 second grill slots) |
 | Patty and ketchup | 20 | 55 |
 | Bun, plain Toast and Sponge Cake Square Bake | 20 | 55 (7 original + 3 second Bakery slots) |
@@ -1437,24 +1437,30 @@ open its Expansion page and use Back to return to Gifts.
 |---|---|---|
 | Sites, production and saved gifts | `src/core/{branches.h,branches.c,branch_jobs.c,day.h,gifts.c,city_save.c}`, `tests/{branches,counter_save}_test.c` | Open the second Flower Shop before placing a pot. Verify that only a town with a pot can have a paid bouquet job. Preserve the slots at each shop and the two shared gift histories. |
 | Navigation and gift controls | `src/{game.h,story.c,restaurant.c,city_menu.c,platform/input.c}`, `src/ui/{city,menus,neighborhood,production,recipes,tasks,wishes}.c`, `src/ui/widgets.h` | Build → Gifts links to each branch by address. Manage pots returns to the selected address. `ui_producer_target` locates the next pickup or available shop. Add slot checks the shop and count. A changed finish price cancels the payment. |
-| Address signs and pickup bubbles | `src/render/{town.c,homes.h,lighting.c}`, `src/pickups.h`, `src/ui/pickups.c`, `tests/{branch_render,pantry}_test.c` | Four Flower Shop facings and two Perfume Shop facings. Seven slots use rows of four and three. If pickups cannot fit near their buildings, the visible bubbles use a compact grid. Check 150 pickups at once after time away. |
+| Address signs and pickup bubbles | `src/render/{town.c,homes.h,lighting.c}`, `src/pickups.h`, `src/ui/pickups.c`, `tests/{branch_render,pantry}_test.c` | Four Flower Shop facings and two Perfume Shop facings. Seven slots use rows of four and three. If pickups cannot fit near their buildings, the visible bubbles use a compact grid. Check 156 pickups at once after time away. |
 | Walkthroughs and controls | `tests/{city_menu,gifts,passport,station_audio}_test.c`, `docs/progression.html`, `packaging/controls.txt` | Check the two shop pairs in either order. Retrieve gifts, give them to their named recipients and verify the single reward and cooldown for each. |
 
 **City gardens (HEX-593):** `src/core/{expansion,production,day}.{c,h}` keeps
-three additional paid plots available at 5/20 and six total at 10/50.
+three additional paid plots available at 5/20, six total at 10/50 and
+twelve total at 15 occupied civilian homes and 100 civilian meals. The
+garden can reach 24 plots without a second shop. Each City plot costs
+400 coins and adds ten spaces per crop when placed.
 `day_plot_limit` still governs Story milestones. `city_plot_limit` includes
 the additional allowance and `city_plot_price` charges for any earned Story
-plots first. Jobs 72–77 follow the 72 original IDs. The array of physical
-sites stays in purchase order. `src/{game.h,editor.c,story.c}` and
+plots first. Jobs 72–77 retain their IDs and plots 19–24 use jobs 78–83.
+The array of physical sites stays in purchase order. The Seed Shop
+shows up to two rows of twelve jobs. Shift-click a crop to set the
+quantity and review the total. Shift-collect skips full stacks and
+keeps those batches ready. `src/{game.h,editor.c,story.c}` and
 `src/ui/{activities,level,menus,neighborhood,production,recipes,tasks}.c`
 handle individual plots and Seed Shop quantity, cost and timing. The
 planting review keeps street movement and pickups active through
 `src/render/walk.c` and `src/ui/menus.c`.
 `src/core/{city_save.c,day_save.c,day_codec.h}` restore all jobs and origins
 before validating the layout, then check allowances after reading the homes.
-`tests/{day_save,production,passport,shake_branch_save,walk}_test.c` cover old
+`tests/{day,day_save,production,expansion,city_menu,pantry,passport,shake_branch_save,walk}_test.c` cover old
 layouts, new jobs, offline harvesting, mixed purchases and both restaurant
-chains. `four_blenders` checks an hour of 12, 14 and 18 kelp plots at 1× and
+chains. `four_blenders` checks an hour of 12, 14, 18 and 24 kelp plots at 1× and
 20× with an eight-kelp buffer and a reload halfway through. See
 `packaging/controls.txt` and `docs/progression.html` for play.
 
@@ -1541,6 +1547,14 @@ Buying Flower Shop 2 or Perfume Shop 2 uses `BBCF` (Wave 41). Both use
 the branch record's local slot count. The Story image keeps both sets of
 gift recipients, delivery counts, cooldowns and original slot upgrades.
 Neither gift shop adds a food counter. Earlier towns keep their formats.
+
+The seventh paid City plot requires `BBCG` (Wave 42), even if not all
+twelve Story plots have been earned. Keep `BBC9` through `BBCF` at six
+16-byte garden records. `BBCG` stores one record per paid City plot
+after the count. These cover physical plots 13 onward, with unused entries
+empty until outstanding Story purchases fill the gaps. A move onto
+(-1, -1) sets the corresponding plot mask bit. With paid City plots,
+an intervening save also blocks stale replacements in towns without branches.
 
 `BBC1` is the isolated engineering format. Story rejects it and the
 engineering writer refuses to replace Story files.

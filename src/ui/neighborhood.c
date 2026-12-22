@@ -94,11 +94,11 @@ static const char *card_hint(const Game *g, int lot, bool unlocked)
         int next = day_next_plot_wishes(d);
         if (unlocked) return TextFormat("Raises each crop limit to %d",
                                         stock_limit(TOMATO,day_slots(d,FARM)+1));
-        if (next) return TextFormat("New wishes: %d / %d",d->growth_orders,next);
+        if (next) return TextFormat("Story wishes: %d / %d",d->growth_orders,next);
         if (day_slots(d,FARM) == PLOT_COUNT+CITY_PLOTS) return "All garden plots placed";
         if (day_plot_limit(d) == PLOT_COUNT) {
-            CityProgress goal = city_milestone(city_progress(g->city),0).goal;
-            return TextFormat("City: %d homes + %d meals",(int)goal.homes,(int)goal.meals);
+            const char *goal = garden_goal(g);
+            return goal ? goal : "Claim the Full house stamp";
         }
         if (day_built(d,PATRICK_LOT)) return "Welcome Squidward";
         if (day_built(d,SQUIDWARD_LOT)) return "Welcome Patrick";
@@ -195,9 +195,8 @@ static void building_card(Ui *ui, int lot, Rectangle box)
     int left = placed ? d->construction[lot] : 0;
     int plots = day_slots(d,FARM);
     bool full = light ? day_lights(d) >= LIGHT_LIMIT : plot && plots == PLOT_COUNT+CITY_PLOTS;
-    bool unlocked = light ? !full && day_built(d,PINEAPPLE_LOT) :
-                    plot ? plots < city_plot_limit(ui->game->city,d) : day_unlocked(d,lot);
     int price = light ? light_prices[lot-LIGHT_OFFER] : plot ? city_plot_price(ui->game->city,d) : lot_prices[lot];
+    bool unlocked = light ? !full && day_built(d,PINEAPPLE_LOT) : plot ? price > 0 : day_unlocked(d,lot);
     bool busy = !placed && !stored && !plot && !light && unlocked && build_ticks(lot) &&
                 !city_work_slots(ui->game->city,d);
     bool can_place = placed || stored || (!busy && unlocked && d->kitchen.coins >= price);
@@ -222,8 +221,10 @@ static void building_card(Ui *ui, int lot, Rectangle box)
         Font f = ui->art->title;
         ui_text(ui,f,name,(Vector2){text_x,y+(compact ? 21 : 29)},ui_fit(f,name,30,width),UI_CREAM);
         int duration = plot || light ? 0 : build_ticks(lot);
+        int shown = plot && !unlocked ? day_plot_price(d) : price;
+        if (plot && !shown && !full) shown = CITY_PLOT_PRICE;
         const char *cost = placed ? "In town" : stored ? "In storage" : plot && full ? "Complete" :
-                           price ? TextFormat("%d coins",price) : plot ? "Locked" : "Free";
+                           shown ? TextFormat("%d coins",shown) : "Free";
         if (left) cost = city_work_queued(NULL,d,&d->construction[lot]) ? "Waiting for a worker" :
                          TextFormat("Building   %s",ui_countdown(left));
         else if (!placed && duration) cost = TextFormat("%s   %s",cost,ui_countdown(duration));

@@ -110,9 +110,13 @@ static void experience(Ui *ui, const FirstDay *d)
     if (track.width > 0) DrawRectangleRounded(track,1,12,UI_AQUA);
     if (!level.next_xp) {
         int stamps = passport_count(d,STAMP_TAKEN);
+        const char *garden = ui->game->city && day_housing_status(d) == HOUSING_READY ?
+                             garden_goal(ui->game) : NULL;
         ui_text(ui,title,"Maximum level",(Vector2){615,190},23,UI_AQUA);
         ui_text(ui,title,stamps == STAMP_COUNT ? "Passport complete!" :
-                TextFormat("%d / %d stamps",stamps,STAMP_COUNT),(Vector2){972,166},30,UI_HONEY);
+                TextFormat("%d / %d stamps",stamps,STAMP_COUNT),(Vector2){972,garden ? 146 : 166},30,UI_HONEY);
+        if (garden)
+            ui_text(ui,title,garden,(Vector2){972,185},ui_fit(title,garden,24,326),UI_CREAM);
         return;
     }
     ui_text(ui,title,TextFormat("%d XP to go",level.next_xp-xp),(Vector2){615,190},23,UI_AQUA);

@@ -96,28 +96,36 @@ uint64_t city_allowance(CityProgress progress, Station s)
     return locations;
 }
 
+int city_plot_allowance(CityProgress progress)
+{
+    // These are cumulative totals, even when the town has earned more shops.
+    if (reached(progress,shared_goal(2))) return CITY_PLOTS;
+    if (reached(progress,chain_goal(SHAKE_BAR,2))) return 6;
+    if (reached(progress,chain_goal(GRILL,2))) return 3;
+    return 0;
+}
+
 int city_plot_limit(const City *city, const FirstDay *day)
 {
     if (!day) return 0;
     int story = day_plot_limit(day);
     if (!city || city_story(city) != day || day_housing_status(day) != HOUSING_READY) return story;
-    // The goals apply even without the shops. Stop counting at the last garden unlock.
-    CityProgress progress = count_progress(city,chain_goal(SHAKE_BAR,2));
-    if (city_allowance(progress,SHAKE_BAR) >= 2) return story + CITY_PLOTS;
-    if (city_allowance(progress,GRILL) >= 2) return story + CITY_PLOTS/2;
-    return story;
+    return story + city_plot_allowance(count_progress(city,shared_goal(2)));
 }
 
 int city_plot_price(const City *city, const FirstDay *day)
 {
-    if (!day || (city && city_story(city) != day) || (unsigned)day->city_plots > CITY_PLOTS) return 0;
-    int story = day_plot_limit(day), owned = day_slots(day,FARM) - day->city_plots;
-    if (owned < START_PLOTS || owned > story) return 0;
+    if (!day || (city && city_story(city) != day)) return 0;
+    int owned = day_story_plots(day);
+    if (!owned) return 0;
+    int slot = job_slot(FARM,owned + day->city_plots);
+    if (slot < 0 || day->kitchen.jobs[slot].food != -1 || day->kitchen.jobs[slot].ticks) return 0;
+    int story = day_plot_limit(day);
     if (owned < story && !day->city_plots) return day_plot_price(day);
     int earned = city_plot_limit(city,day) - story;
     if (day->city_plots > earned) return 0;
     if (owned < story) return day_plot_price(day);
-    return day->city_plots < earned ? 400 : 0;
+    return day->city_plots < earned ? CITY_PLOT_PRICE : 0;
 }
 
 CityMilestone city_milestone(CityProgress progress, int ahead)

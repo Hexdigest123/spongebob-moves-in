@@ -232,6 +232,9 @@ static void place_bar(Ui *ui)
         if (city_second(g->city,shop)) snprintf(title,sizeof title,"Move %s 1",chain_name(shop));
     } else if (g->mode == STORY && g->preview.kind == FLOWER_POT && g->moving < 0) {
         snprintf(title,sizeof title,"Place Flower Pot %d of %d",day_slots(&g->day,POTS)+1,POT_COUNT);
+    } else if (g->mode == STORY && g->preview.kind == GARDEN) {
+        int number = g->moving >= 0 ? garden_number(g,g->moving) : g->plot_number;
+        snprintf(title,sizeof title,"%s garden plot %d",g->moving >= 0 ? "Move" : "Place",number);
     }
     if (g->mode == STORY && civilian_house_kind(g->preview.kind)) {
         if (g->house_moving) {
