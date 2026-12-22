@@ -1,5 +1,6 @@
 #include "editor.h"
 #include "city_menu.h"
+#include "core/level.h"
 #include "ui/widgets.h"
 #include <limits.h>
 
@@ -330,16 +331,23 @@ void restaurant_action(Game *g, Action action)
         place_restaurant(g,station,NULL);
         return;
     }
-    if (action.type == ACT_BRANCH_FIND) {
+    if (action.type == ACT_BRANCH_FIND || action.type == ACT_GIFT_MOVE) {
         if (action.value < 0) return;
         const CityBranch *b = city_branch(g->city,(size_t)action.value);
         if (!b) return;
+        bool gift_card = g->panel == BUILD_PANEL && g->build_page == GIFT_PAGE &&
+            (b->station == FLORIST || b->station == PERFUMERY) && city_second(g->city,b->station) == b &&
+            day_housing_status(&g->day) == HOUSING_READY;
+        if (action.type == ACT_GIFT_MOVE) {
+            if (gift_card) place_restaurant(g,b->station,b);
+            return;
+        }
         int builder = branch_builder(b->station);
         bool assigned = b->construction && (g->day.builder == builder || g->day.builder == -builder);
         bool listed = g->panel == CITY_PANEL &&
             ((g->overview.tab == CITY_SHOPS && visible_shop(g,STATION_COUNT+action.value)) ||
              (g->overview.tab == CITY_DEMAND && (unsigned)g->overview.dish < FOOD_COUNT));
-        if (!listed && g->panel != RECIPES_PANEL && !task_branch_target(g,action.value) &&
+        if (!gift_card && !listed && g->panel != RECIPES_PANEL && !task_branch_target(g,action.value) &&
             !(g->panel == NO_PANEL && (assigned || gift_shop_target(g,b,action.value)))) return;
         story_deselect(g);
         g->panel = NO_PANEL;

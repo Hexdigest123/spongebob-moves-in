@@ -185,6 +185,45 @@ static void destinations(City *city)
     city->branch_count = 0;
 }
 
+static void gift_shortcuts(City *city)
+{
+    const FirstDay before = game.day;
+    const Action flower = {ACT_GIFT_EXPANSION,FLORIST};
+    editor_action(&game,(Action){ACT_BUILD,0});
+    editor_action(&game,flower);
+    CHECK(game.panel == BUILD_PANEL && game.build_page != GIFT_PAGE);
+    press(903,74,ACT_BUILD_PAGE);
+    CHECK(game.build_page == GIFT_PAGE);
+    editor_action(&game,(Action){ACT_GIFT_EXPANSION,GRILL});
+    CHECK(game.panel == BUILD_PANEL);
+    for (int i = 0; i < 2; ++i) {
+        Station station = i ? PERFUMERY : FLORIST;
+        game.overview.tab = CITY_DEMAND;
+        game.overview.dish = BURGER;
+        game.overview.page = 17;
+        game.overview.filter = DEMAND_CIVILIANS;
+        editor_action(&game,(Action){ACT_GIFT_EXPANSION,station});
+        CityPage v;
+        city_menu_page(&game,&v);
+        CHECK(game.panel == CITY_PANEL && game.overview.tab == CITY_GROWTH);
+        CHECK(game.overview.page == v.page && v.page == 1 && v.count == 4);
+        CHECK(game.overview.filter == DEMAND_ALL && game.overview.dish == -1);
+        CHECK(v.items[2+i] == (int)station && !game.branch_preview);
+        press(254,625,ACT_CLOSE);
+        CHECK(game.panel == BUILD_PANEL && game.build_page == GIFT_PAGE);
+    }
+    // A site may already exist when a previously captured shortcut arrives.
+    CityBranch site = {.station=FLORIST,.id=CITY_DYNAMIC,.number=2,.construction=1,.slots=1};
+    city->branches = &site;
+    city->branch_count = 1;
+    editor_action(&game,flower);
+    CHECK(game.panel == BUILD_PANEL && !game.branch_preview);
+    city->branches = NULL;
+    city->branch_count = 0;
+    CHECK(!memcmp(&game.day,&before,sizeof before) && !game.dirty);
+    editor_action(&game,(Action){ACT_CLOSE,0});
+}
+
 static void missing_shops(void)
 {
     // Both the Expansion and Locations shortcuts lead to the Build tab
@@ -306,6 +345,7 @@ int main(void)
     CHECK(!memcmp(&before,d,sizeof before) && !game.dirty);
     destinations(city);
     CHECK(!memcmp(&before,d,sizeof before) && !game.dirty);
+    gift_shortcuts(city);
     missing_shops();
     city_free(city);
     return 0;

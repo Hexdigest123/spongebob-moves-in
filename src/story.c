@@ -2305,12 +2305,12 @@ void story_action(Game *g, Action action)
             editor_message(g,"Light removed. Coins returned.");
         }
         break;
-    case ACT_BRANCH_BUILD: case ACT_BRANCH_MOVE: case ACT_BRANCH_WELCOME:
+    case ACT_BRANCH_BUILD: case ACT_BRANCH_MOVE: case ACT_BRANCH_WELCOME: case ACT_GIFT_MOVE:
     case ACT_BRANCH_FINISH: case ACT_BRANCH_FIND: case ACT_BRANCH_BUILDER:
         restaurant_action(g,action);
         break;
     case ACT_CITY: case ACT_CITY_TAB: case ACT_CITY_PAGE: case ACT_CITY_FILTER: case ACT_CITY_DISH:
-    case ACT_CITY_DINER: case ACT_CITY_HOME: case ACT_CITY_SHOP: case ACT_CITY_LOCATIONS:
+    case ACT_CITY_DINER: case ACT_CITY_HOME: case ACT_CITY_SHOP: case ACT_CITY_LOCATIONS: case ACT_GIFT_EXPANSION:
         city_menu_action(g,action);
         break;
     case ACT_HOUSES: case ACT_HOUSE_SELECT: case ACT_HOUSE_BUILD: case ACT_HOUSE_PAGE:

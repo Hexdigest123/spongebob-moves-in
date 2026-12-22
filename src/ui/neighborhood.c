@@ -435,6 +435,45 @@ static void orchard_cards(Ui *ui)
     }
 }
 
+static void gift_branch_card(Ui *ui, Station s, const CityBranch *b, float x)
+{
+    const Game *g = ui->game;
+    Rectangle box = {x,423,491,178};
+    int index = b ? (int)(b-city_branch(g->city,0)) : -1;
+    Action click = b ? (Action){ACT_GIFT_MOVE,index} : (Action){ACT_GIFT_EXPANSION,s};
+    bool hot = ui_hover(ui,box);
+    if (hot) ui->act = click;
+    if (ui->draw) {
+        inset(ui,box,hot ? UI_CREAM : UI_PARCH,hot ? UI_AQUA : UI_TEAK);
+        inset(ui,(Rectangle){x+13,436,134,94},(Color){184,231,236,255},UI_SEA);
+        ui_facing_image(ui,chain_kind(s),b ? b->facing : 0,(Rectangle){x+18,440,124,83},WHITE);
+        Font f = ui->art->title;
+        const char *name = TextFormat("%s 2",chain_name(s));
+        float cx = x+319;
+        ui_text(ui,f,name,(Vector2){cx,449},ui_fit(f,name,31,312),UI_CREAM);
+        if (b) {
+            const char *status;
+            if (city_work_queued(g->city,&g->day,&b->construction)) status = "Waiting for a worker";
+            else if (b->construction) {
+                int left = g->day.builder == branch_builder(s) ? (b->construction+1)/2 : b->construction;
+                status = TextFormat("Building   /   %s left",ui_countdown(ui_job_eta(g,left)));
+            } else status = TextFormat("Open   /   %d %s",b->slots,b->slots == 1 ? "slot" : "slots");
+            caption(ui,status,cx,482,312,25,UI_SEA);
+            caption(ui,TextFormat("Tile %d, %d",b->at.x+1,b->at.y+1),cx,513,312,23,UI_BARK);
+        } else {
+            caption(ui,TextFormat("%d coins   /   %s",branch_price(s),ui_countdown(ui_job_eta(g,branch_duration(s)))),
+                    cx,482,312,25,UI_SEA);
+            caption(ui,chain_open(&g->day,s) ? "Original shop open" : "Open the original shop first",
+                    cx,513,312,23,UI_BARK);
+        }
+    }
+    if (b) {
+        ui_bar_button(ui,UI_BLUE,(Rectangle){x+12,540,231,52},b->construction ? "Find site" : "Find",
+                      (Action){ACT_BRANCH_FIND,index},true);
+        ui_bar_button(ui,UI_BLUE,(Rectangle){x+248,540,231,52},"Move",click,true);
+    } else ui_bar_button(ui,UI_BLUE,(Rectangle){x+12,540,467,52},"City > Expansion",click,true);
+}
+
 static void move_list(Ui *ui)
 {
     const Town *town = &ui->game->town;
@@ -488,19 +527,30 @@ void neighborhood_panel(Ui *ui)
         building_card(ui,FLOWER_LOT,(Rectangle){139,197,320,208});
         building_card(ui,n < POT_COUNT ? FIRST_POT+n : FIRST_POT,(Rectangle){480,197,320,208});
         building_card(ui,PERFUME_LOT,(Rectangle){821,197,320,208});
+        const City *city = ui->game->city;
+        if (city_story(city) == d && day_housing_status(d) == HOUSING_READY) {
+            const CityBranch *flowers = city_second(city,FLORIST), *perfume = city_second(city,PERFUMERY);
+            gift_branch_card(ui,FLORIST,flowers,139);
+            gift_branch_card(ui,PERFUMERY,perfume,650);
+            if (!ui->draw) return;
+            CityProgress goal = chain_goal(FLORIST,2);
+            const char *hint = flowers && perfume ? "All locations share pots and gift recipients." :
+                TextFormat("Second shops need %d occupied homes and %d civilian meals.",(int)goal.homes,(int)goal.meals);
+            const char *line = TextFormat("Free pots placed: %d / %d      %s",n,POT_COUNT,hint);
+            Font f = ui->art->title;
+            ui_text(ui,f,line,(Vector2){640,625},ui_fit(f,line,25,994),UI_CREAM);
+            return;
+        }
         if (!ui->draw) return;
         inset(ui,(Rectangle){139,423,1002,200},UI_SEA,UI_BARK);
         ui_image(ui,ui->art->food[SEA_FLOWER],(Rectangle){170,438,74,74},WHITE,true);
         ui_image(ui,ui->art->food[BOUQUET],(Rectangle){163,508,94,93},WHITE,true);
         ui_image(ui,ui->art->food[CAPSIZE],(Rectangle){1010,460,90,120},WHITE,true);
-        bool city = ui->game->city && day_housing_status(d) == HOUSING_READY;
-        const char *title = city ? "Second shops: City > Expansion" :
-                            flower_learned(d) ? "Level 13 Flower recipe earned!" : "Earn the Flower recipe at level 13";
+        const char *title = flower_learned(d) ? "Level 13 Flower recipe earned!" : "Earn the Flower recipe at level 13";
         ui_text(ui,ui->art->title,title,(Vector2){640,458},30,UI_HONEY);
         caption(ui,TextFormat("Flower Shop: level 27     Free pots placed: %d / %d",n,POT_COUNT),640,501,707,26,UI_CREAM);
         caption(ui,"Perfume Shop: level 30, one pot and Judy or Mrs. Puff",640,539,710,25,UI_CREAM);
-        caption(ui,city ? "All locations share the same pots and gift recipients." :
-                          "Collect a gift, then drag it to its neighbor from Gifts.",640,582,726,25,UI_AQUA);
+        caption(ui,"Collect a gift, then drag it to its neighbor from Gifts.",640,582,726,25,UI_AQUA);
         return;
     }
     if (ui->game->build_page == 7) {

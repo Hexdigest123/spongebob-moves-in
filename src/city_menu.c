@@ -86,11 +86,24 @@ void city_menu_action(Game *g, Action a)
 {
     if (!g->city || g->mode != STORY || g->tool != BROWSE || g->drag_food >= 0 ||
         day_housing_status(&g->day) != HOUSING_READY) return;
-    if (a.type == ACT_CITY) {
+    if (a.type == ACT_CITY || a.type == ACT_GIFT_EXPANSION) {
         if (g->panel != BUILD_PANEL && g->panel != LEVEL_PANEL) return;
+        size_t page = 0;
+        if (a.type == ACT_GIFT_EXPANSION) {
+            if (g->panel != BUILD_PANEL || g->build_page != GIFT_PAGE ||
+                city_story(g->city) != &g->day || (a.value != FLORIST && a.value != PERFUMERY) ||
+                city_second(g->city,a.value)) return;
+            // Use the same shop order as Expansion so Back returns to Gifts
+            // even if the shop rows are rearranged.
+            size_t row = 0;
+            while (row < SHOP_COUNT && shops[row] != (Station)a.value) ++row;
+            if (row == SHOP_COUNT) return;
+            page = row/CITY_ROWS;
+        }
         g->overview.parent = g->panel;
         g->overview.tab = CITY_GROWTH;
-        g->overview.page = g->overview.dish_page = 0;
+        g->overview.page = page;
+        g->overview.dish_page = 0;
         g->overview.dish = -1;
         g->overview.filter = DEMAND_ALL;
         g->panel = CITY_PANEL;

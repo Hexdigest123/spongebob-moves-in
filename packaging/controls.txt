@@ -88,6 +88,8 @@ Each takes five minutes at 1x and starts with one slot. Add up to six
 more slots at that address for 25 jelly each. Manage pots opens the same
 six pots from any of the four gift shops. Return to the numbered shop
 to continue crafting. Either purchase requires Wave 41 or later (BBCF).
+After Full house, Build > Gifts shows both locations of each shop.
+Find or move an owned shop there, or open Expansion to see an offer.
 Garden plots: earn 3 extra spaces at 5 homes and 20 meals, then 3 more
 at 10 homes and 50 meals. Choose a garden plot in Build. Available Story
 plots come first at their usual prices. Each City plot costs 400 coins.

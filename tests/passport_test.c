@@ -1463,6 +1463,143 @@ static void second_juice_and_ice(bool ice_first)
     game.city = NULL;
 }
 
+static void gifts_page(void)
+{
+    editor_action(&game,(Action){ACT_BUILD,0});
+    press(910,75,ACT_BUILD_PAGE);
+    CHECK(game.panel == BUILD_PANEL && game.build_page == GIFT_PAGE);
+}
+
+static void original_gift_cards(void)
+{
+    full_town();
+    FirstDay *d = &game.day;
+    d->gifts[1] = (GiftOrder){0};
+    d->construction[PERFUME_LOT] = build_ticks(PERFUME_LOT);
+    game.city = city_import(d,881);
+    CHECK(game.city && city_attach(game.city,d));
+    gifts_page();
+    press(385,566,ACT_BLOCK); // The tutorial stays until Full house is stamped.
+    press(896,566,ACT_BLOCK);
+    press(913,369,ACT_FIND);
+    CHECK(game.panel == NO_PANEL && game.find_index == day_lot_index(d,PERFUME_LOT));
+    CHECK(passport_claim(d,35,NULL));
+    int coins = d->kitchen.coins;
+    // Both shortcuts work before the first house or the original perfume opening.
+    for (int i = 0; i < 2; ++i) {
+        gifts_page();
+        press(i ? 896 : 385,566,ACT_GIFT_EXPANSION);
+        CHECK(game.panel == CITY_PANEL && game.overview.page == 1);
+        press(1058,i ? 556 : 484,ACT_CITY_SHOP);
+        CHECK(game.panel == NO_PANEL && game.find_index == day_lot_index(d,i ? PERFUME_LOT : FLOWER_LOT));
+        CHECK(!city_branch_count(game.city) && d->kitchen.coins == coins);
+    }
+    city_free(game.city);
+    game.city = NULL;
+}
+
+static void find_gift_card(Station s)
+{
+    const CityBranch *b = city_second(game.city,s);
+    CHECK(b);
+    gifts_page();
+    press(s == FLORIST ? 267 : 778,566,ACT_BRANCH_FIND);
+    CHECK(game.panel == NO_PANEL && game.tool == BROWSE && !game.branch_selected);
+    CHECK(game.house_highlight && game.house_selected == b->id && !game.find_left);
+    Footprint f = oriented(footprints[chain_kind(s)],b->facing);
+    Vector2 center = project(b->at.x+(f.w-1)*.5f,b->at.y+(f.h-1)*.5f);
+    CHECK(game.camera.center.x == center.x && game.camera.center.y == center.y-52);
+}
+
+static void gift_cards(bool perfume_first)
+{
+    expansion_town();
+    City *city = game.city;
+    FirstDay *d = &game.day;
+    editor_action(&game,(Action){ACT_CLOSE,0});
+    editor_action(&game,(Action){ACT_CLOSE,0});
+    // Vary both the purchase order and the starting branch index.
+    if (perfume_first) {
+        CHECK(city_branch_buy(city,&game.town,OVEN,2,(Cell){-5,14},0));
+        city_houses_away(city,SECOND_OVEN_BUILD,false);
+    }
+    int coins = d->kitchen.coins, jelly = d->jelly;
+    for (int i = 0; i < 2; ++i) {
+        bool perfume = i ? !perfume_first : perfume_first;
+        Station s = perfume ? PERFUMERY : FLORIST;
+        gifts_page();
+        game.pointer = (Vector2){perfume ? 896 : 385,566};
+        Action expand = menus(&game,&art,false);
+        CHECK(expand.type == ACT_GIFT_EXPANSION && expand.value == (int)s);
+        editor_action(&game,expand);
+        CHECK(game.panel == CITY_PANEL && game.overview.tab == CITY_GROWTH && game.overview.page == 1);
+        press(1058,perfume ? 556 : 484,ACT_BRANCH_BUILD);
+        CHECK(game.branch_preview && game.branch_station == s && d->kitchen.coins == coins);
+        game.pinned = true;
+        game.preview = (Object){chain_kind(s),perfume ? -5 : -9,10};
+        game.preview_flipped = 0;
+        press(perfume ? 800 : 958,634,ACT_CONFIRM);
+        coins -= branch_price(s);
+        CHECK(city_second(city,s) && city_second(city,s)->construction);
+        find_gift_card(s);
+        CHECK(d->kitchen.coins == coins && d->jelly == jelly);
+    }
+
+    // A card cannot be replayed on another Build tab or used for another chain.
+    int first = perfume_first ? 1 : 0;
+    editor_action(&game,(Action){ACT_BUILD,0});
+    editor_action(&game,(Action){ACT_BRANCH_FIND,first});
+    editor_action(&game,(Action){ACT_GIFT_MOVE,first});
+    CHECK(game.panel == BUILD_PANEL && game.tool == BROWSE);
+    press(910,75,ACT_BUILD_PAGE);
+    editor_action(&game,(Action){ACT_BRANCH_FIND,first-1});
+    editor_action(&game,(Action){ACT_GIFT_MOVE,first-1});
+    CHECK(game.panel == BUILD_PANEL && game.tool == BROWSE);
+    press(503,566,ACT_GIFT_MOVE);
+    CHECK(game.branch_moving == city_second(city,FLORIST)->id && game.pinned);
+    editor_action(&game,(Action){ACT_CLOSE,0});
+    CHECK(game.panel == RESTAURANT_PANEL && game.branch_selected == city_second(city,FLORIST)->id);
+    editor_action(&game,(Action){ACT_GIFT_MOVE,first});
+    CHECK(game.panel == RESTAURANT_PANEL && !game.branch_preview);
+    editor_action(&game,(Action){ACT_CLOSE,0});
+    city_houses_away(city,300*SIM_HZ,false);
+    d->kitchen.stock[SEA_FLOWER] = 7;
+    d->kitchen.stock[CUP_CORAL] = 2;
+    for (int i = 0; i < 2; ++i) {
+        Station s = i ? PERFUMERY : FLORIST;
+        int original = day_lot_index(d,i ? PERFUME_LOT : FLOWER_LOT);
+        gifts_page();
+        press(i ? 913 : 231,369,ACT_FIND);
+        CHECK(game.panel == NO_PANEL && game.find_left && game.find_index == original);
+        gifts_page();
+        press(i ? 1063 : 381,369,ACT_MOVE);
+        CHECK(game.tool == PLACE && game.moving == original && !game.branch_preview);
+        editor_action(&game,(Action){ACT_CLOSE,0});
+
+        const CityBranch *b = city_second(city,s);
+        CityId id = b->id;
+        int food = i ? CAPSIZE : BOUQUET;
+        CHECK(!b->construction && branch_start(city,id,0,food));
+        int ticks = b->jobs[0].ticks;
+        gifts_page();
+        press(i ? 1014 : 503,566,ACT_GIFT_MOVE);
+        CHECK(game.branch_moving == id && game.branch_station == s && game.pinned);
+        editor_action(&game,(Action){ACT_FLIP,0});
+        game.preview.y = 12;
+        press(i ? 800 : 958,634,ACT_CONFIRM);
+        CHECK(game.tool == BROWSE && !game.branch_preview && city_second(city,s)->id == id);
+        CHECK(b->at.y == 12 && b->facing == 1 && b->jobs[0].food == food && b->jobs[0].ticks == ticks);
+        find_gift_card(s);
+        CHECK(d->kitchen.coins == coins && d->jelly == jelly);
+    }
+    gifts_page();
+    press(640,369,ACT_LOT);
+    CHECK(game.preview.kind == FLOWER_POT && game.tool == PLACE && !game.branch_preview);
+    CHECK(day_slots(d,POTS) == 1 && city_branches_valid(city,&game.town));
+    city_free(city);
+    game.city = NULL;
+}
+
 static void open_gift_shop(Station s, bool second)
 {
     if (second) restaurant_select(&game,city_second(game.city,s)->id);
@@ -1802,6 +1939,9 @@ int main(void)
     finish_quotes();
     second_juice_and_ice(true);
     second_juice_and_ice(false);
+    original_gift_cards();
+    gift_cards(false);
+    gift_cards(true);
     first_pot_at_second_shop();
     second_gift_shops();
     city_garden();
