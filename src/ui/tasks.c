@@ -120,8 +120,12 @@ static int remaining(const Game *g, int food)
 
 // Follow the earliest batch, even if another address has an empty slot.
 // With no matching batch, a suggested branch has room to start one.
-static Action kitchen_target(const Game *g, int food, int *seconds)
+Action ui_producer_target(const Game *g, int food, int *seconds)
 {
+    if (!g || (unsigned)food >= FOOD_COUNT) {
+        if (seconds) *seconds = -1;
+        return (Action){ACT_NONE,0};
+    }
     int index;
     int sec = next_batch(g,food,&index);
     if (seconds) *seconds = sec;
@@ -304,7 +308,7 @@ static const char *status(const Game *g, int food, bool done)
     const Recipe *r = &recipes[food];
     if (k->coins < r->price) return TextFormat("need %d coins",r->price);
     if (food == KETCHUP && k->stock[TOMATO] < r->needs[TOMATO]) return "need 2 tomatoes";
-    if (!original_has_space(d,r->station)) return "slots full";
+    if (!original_has_space(d,r->station) && !city_suggest_branch(g->city,food)) return "slots full";
     return r->station == FARM ? "plant" : "cook";
 }
 
@@ -335,7 +339,7 @@ static void burger_row(Ui *ui, int index)
             snprintf(missing+n,sizeof missing-n,"%s%s",n ? ", " : "Need: ",recipes[i].name);
         }
         if (*missing) detail = missing;
-        else if (!original_has_space(&ui->game->day,GRILL))
+        else if (!original_has_space(&ui->game->day,GRILL) && !city_suggest_branch(ui->game->city,BURGER))
             detail = "Ingredients ready! Free a grill slot first.";
     }
     row(ui,index,ui->art->food[BURGER],"Krabby Patty at the Krusty Krab",detail,k->stock[BURGER] > 0,
@@ -608,7 +612,7 @@ static BakeryGuide make_food(const Game *g, int food)
     const FirstDay *d = &g->day;
     const Recipe *r = &recipes[food];
     int sec;
-    Action locate = kitchen_target(g,food,&sec);
+    Action locate = ui_producer_target(g,food,&sec);
     const CityBranch *branch = locate.type == ACT_BRANCH_FIND ? city_branch(g->city,locate.value) : NULL;
     const char *source = catalog[recipe_source(food)].name;
     if (city_second(g->city,r->station) && !orchard_only(food))
@@ -682,7 +686,7 @@ static Action lunch_target(const Game *g, RequestLine meal)
 {
     if (!request_pending(&g->day,meal.who)) return (Action){ACT_NONE,0};
     if (g->day.kitchen.stock[meal.food]) return (Action){ACT_RESIDENT,meal.who};
-    return kitchen_target(g,meal.food,NULL);
+    return ui_producer_target(g,meal.food,NULL);
 }
 
 bool task_branch_target(const Game *g, int index)

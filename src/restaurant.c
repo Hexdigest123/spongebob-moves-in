@@ -31,7 +31,8 @@ const char *branch_capacity_label(Station station)
 {
     static const char *const units[STATION_COUNT] = {
         [GRILL]="grill slots", [SHAKE_BAR]="blenders", [OVEN]="ovens",
-        [FRUIT]="fruit slots", [JUICER]="presses", [FREEZER]="freezer"
+        [FRUIT]="fruit slots", [JUICER]="presses", [FREEZER]="freezer",
+        [FLORIST]="slot", [PERFUMERY]="slot"
     };
     int slots = branch_slots(station);
     return slots ? TextFormat("%d %s",slots,units[station]) : "";
@@ -306,6 +307,15 @@ static int finish_quote(const City *city, const CityBranch *b, int cost)
     return cost*STATION_COUNT+(int)(b-city_branch(city,0));
 }
 
+static bool gift_shop_target(const Game *g, const CityBranch *b, int index)
+{
+    if (!showing_gifts(g) || (b->station != FLORIST && b->station != PERFUMERY)) return false;
+    int food = b->station == FLORIST ? BOUQUET : CAPSIZE;
+    if (g->day.kitchen.stock[food] || gift_recipient(&g->day,food) < 0) return false;
+    Action target = ui_producer_target(g,food,NULL);
+    return target.type == ACT_BRANCH_FIND && target.value == index;
+}
+
 void restaurant_action(Game *g, Action action)
 {
     if (g->mode != STORY || city_story(g->city) != &g->day || g->tool != BROWSE || g->drag_food >= 0) return;
@@ -330,7 +340,7 @@ void restaurant_action(Game *g, Action action)
             ((g->overview.tab == CITY_SHOPS && visible_shop(g,STATION_COUNT+action.value)) ||
              (g->overview.tab == CITY_DEMAND && (unsigned)g->overview.dish < FOOD_COUNT));
         if (!listed && g->panel != RECIPES_PANEL && !task_branch_target(g,action.value) &&
-            !(g->panel == NO_PANEL && assigned)) return;
+            !(g->panel == NO_PANEL && (assigned || gift_shop_target(g,b,action.value)))) return;
         story_deselect(g);
         g->panel = NO_PANEL;
         g->branch_selected = 0;
@@ -421,9 +431,12 @@ void restaurant_panel(Ui *ui)
         } else {
             ui_text(ui,f,TextFormat("%s %s ready!",branch_capacity_label(b->station),
                     b->slots == 1 ? "is" : "are"),(Vector2){771,316},31,UI_CREAM);
+            bool gifts = b->station == FLORIST || b->station == PERFUMERY;
             ui_text(ui,f,b->station == FRUIT ? "Both markets share specials and stock." :
-                        "Both kitchens share recipes and stock.",(Vector2){771,363},25,UI_AQUA);
+                        gifts ? "Both shops serve the same gift recipient." :
+                        "Both shops share recipes and stock.",(Vector2){771,363},25,UI_AQUA);
             ui_text(ui,f,b->station == FREEZER ? "Extra freezers stay at this shop." :
+                        gifts ? "Buy extra slots here for 25 jelly each." :
                         "Jobs and boosts stay here.",(Vector2){771,401},25,UI_AQUA);
         }
     }
@@ -437,7 +450,7 @@ void restaurant_panel(Ui *ui)
     ui_bar_button(ui,UI_GREEN,(Rectangle){site ? 774 : 689,488,site ? 254 : 339,65},
                   site ? TextFormat("Finish: %d jelly",cost) : b->station == FRUIT ? "Open market" :
                   b->station == OVEN ? "Open bakery" : b->station == JUICER ? "Open juice bar" :
-                  b->station == FREEZER ? "Open shop" : "Open kitchen",
+                  b->station == GRILL || b->station == SHAKE_BAR ? "Open kitchen" : "Open shop",
                   site ? (Action){ACT_BRANCH_FINISH,finish_quote(g->city,b,cost)} :
                          (Action){ACT_BRANCH_WELCOME,0},!site || afford);
     ui_icon_button(ui,UI_CANCEL,GLYPH_NONE,(Vector2){1058,151},78,NULL,(Action){ACT_CLOSE,0},true);

@@ -179,7 +179,7 @@ to whole batches. Capacity is derived from the town, not stored separately.
 | Each of five fruits / each of six Juice Bar drinks | 40 / 10 | 70 (5 fruit slots) / 25 (5 presses) |
 | Sea Salt Ice Cream and Salty Banana / Banana Ice Cream | 10 / 20 | 75 / 85 (14 freezers) |
 | Flower and Cup Coral | 40 (1 pot) | 90 (6 pots) |
-| Friendly Flower Bouquet and Capsize For Her | 10 (1 slot) | 40 (7 slots) |
+| Friendly Flower Bouquet and Capsize For Her | 10 (1 slot) | 75 per gift (7 slots at each address) |
 | Kelp Shake | 10 (2 blenders) | 20 (4 blenders) |
 | Chum Chunks / Patty / Burger | 21 / 20 / 10 | 21 / 25 / 15 |
 
@@ -1017,6 +1017,8 @@ for 10 XP, start with one slot and offer six more at 25 jelly each.
 Collect a finished gift, use **Find** on the purple Gifts tray and drag
 the item to its recipient or heart. Meal clouds remain visible beside the
 hearts, including Q markers and timers. **Wishes** returns to the food tray.
+When a gift is out of stock, **Shop** locates a ready batch, the batch
+due first or an open slot. The number identifies which shop to visit.
 Each shop shows the current recipient and payout. Bouquets rotate between
 SpongeBob, Dave and Judy (180 coins, 1 XP). Perfume rotates between Judy
 and Mrs. Puff (215 coins, 1 XP). Only residents in town enter the rotation.
@@ -1419,6 +1421,22 @@ still uses his Rock and a single cooldown.
 | Capacity and task journal | `src/ui/{level,tasks}.c`, `src/ui/widgets.h`, `src/restaurant.c`, `tests/{discovery,requests,passport}_test.c` | Count slots across both grills and bakeries. Bakery guidance and Lunch for Two follow a ready or earlier batch and can find space at a second shop. Recheck the site and price before using jelly to finish a branch. |
 | Checks and player directions | `tests/{branches,branch_render,counter_save,demand,discovery,level,passport,city_menu,station_audio}_test.c`, `docs/progression.html`, `packaging/controls.txt` | Test independent purchases, wrong-shop and stale confirmations, moves, Boost and Upgrade, the seventh freezer, Patrick's single reward and simultaneous pickups. |
 
+**Flower Shop 2 and Perfume Shop 2 (HEX-594, HEX-592):** At 15 occupied
+homes and 100 civilian meals, every chain in City → Expansion can have
+two locations. On page two, Flower Shop 2 costs 7,000 coins and Perfume
+Shop 2 costs 10,000. Each needs its own original open and takes five
+production minutes. Each starts with one slot and can buy six more for
+25 jelly each. All four shops use the same six pots. Each product keeps
+one recipient, cooldown and Passport history. Gifts stay on the Gifts
+tray and never count as civilian meals.
+
+| What to find | Path | Checks |
+|---|---|---|
+| Sites, production and saved gifts | `src/core/{branches.h,branches.c,branch_jobs.c,day.h,gifts.c,city_save.c}`, `tests/{branches,counter_save}_test.c` | Open the second Flower Shop before placing a pot. Verify that only a town with a pot can have a paid bouquet job. Preserve the slots at each shop and the two shared gift histories. |
+| Navigation and gift controls | `src/{story.c,restaurant.c,platform/input.c}`, `src/ui/{city,menus,neighborhood,production,recipes,tasks,wishes}.c`, `src/ui/widgets.h` | Manage pots returns to the selected address. `ui_producer_target` locates the next pickup or available shop. Add slot checks the shop and count. A changed finish price cancels the payment. |
+| Address signs and pickup bubbles | `src/render/{town.c,homes.h,lighting.c}`, `src/pickups.h`, `src/ui/pickups.c`, `tests/{branch_render,pantry}_test.c` | Four Flower Shop facings and two Perfume Shop facings. Seven slots use rows of four and three. If pickups cannot fit near their buildings, the visible bubbles use a compact grid. Check 150 pickups at once after time away. |
+| Walkthroughs and controls | `tests/{city_menu,gifts,passport,station_audio}_test.c`, `docs/progression.html`, `packaging/controls.txt` | Check the two shop pairs in either order. Retrieve gifts, give them to their named recipients and verify the single reward and cooldown for each. |
+
 **City gardens (HEX-593):** `src/core/{expansion,production,day}.{c,h}` keeps
 three additional paid plots available at 5/20 and six total at 10/50.
 `day_plot_limit` still governs Story milestones. `city_plot_limit` includes
@@ -1515,6 +1533,11 @@ the slot count in its 100-byte record. Story retains the first shop's
 extra freezer count. Reject a replacement that loses a paid freezer at
 either location. After the Bakery 2 counter come Juice Bar 2 and Ice
 Cream Shop 2 in the address order used for stocked counters.
+
+Buying Flower Shop 2 or Perfume Shop 2 uses `BBCF` (Wave 41). Both use
+the branch record's local slot count. The Story image keeps both sets of
+gift recipients, delivery counts, cooldowns and original slot upgrades.
+Neither gift shop adds a food counter. Earlier towns keep their formats.
 
 `BBC1` is the isolated engineering format. Story rejects it and the
 engineering writer refuses to replace Story files.

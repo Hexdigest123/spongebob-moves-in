@@ -226,6 +226,12 @@ static void place_bar(Ui *ui)
             TextFormat("%d coins / %s / %s / %s",branch_price(station),
                        ui_countdown(ui_job_eta(g,branch_duration(station))),branch_capacity_label(station),
                        g->pinned ? "Confirm to build" : "Click to pin");
+    } else if (g->mode == STORY && g->moving >= 0 &&
+               (g->preview.kind == FLOWER_SHOP || g->preview.kind == PERFUME_SHOP)) {
+        Station shop = g->preview.kind == FLOWER_SHOP ? FLORIST : PERFUMERY;
+        if (city_second(g->city,shop)) snprintf(title,sizeof title,"Move %s 1",chain_name(shop));
+    } else if (g->mode == STORY && g->preview.kind == FLOWER_POT && g->moving < 0) {
+        snprintf(title,sizeof title,"Place Flower Pot %d of %d",day_slots(&g->day,POTS)+1,POT_COUNT);
     }
     if (g->mode == STORY && civilian_house_kind(g->preview.kind)) {
         if (g->house_moving) {

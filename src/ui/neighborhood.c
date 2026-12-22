@@ -25,6 +25,13 @@ static bool decor_page(int page)
     return page == 2 || page == 4 || page == 5 || page == STORAGE_PAGE;
 }
 
+static const char *original_name(const Game *g, int kind)
+{
+    if (kind != FLOWER_SHOP && kind != PERFUME_SHOP) return catalog[kind].name;
+    Station s = kind == FLOWER_SHOP ? FLORIST : PERFUMERY;
+    return city_second(g->city,s) ? TextFormat("%s 1",catalog[kind].name) : catalog[kind].name;
+}
+
 static void planner(Ui *ui)
 {
     bool decor = ui->game->panel == BUILD_PANEL && decor_page(ui->game->build_page);
@@ -211,7 +218,7 @@ static void building_card(Ui *ui, int lot, Rectangle box)
         else ui_image(ui,ui->art->objects[kind],picture,WHITE,true);
         const char *name = plot ? (full ? "Garden plots" : TextFormat("Garden plot %d",plots+1)) :
                             lot == SQUIDWARD_LOT ? "Squidward's House" :
-                            lot == NET_LOT ? "Net Store" : catalog[kind].name;
+                            lot == NET_LOT ? "Net Store" : original_name(ui->game,kind);
         Font f = ui->art->title;
         ui_text(ui,f,name,(Vector2){text_x,y+(compact ? 21 : 29)},ui_fit(f,name,30,width),UI_CREAM);
         int duration = plot || light ? 0 : build_ticks(lot);
@@ -453,7 +460,7 @@ static void move_list(Ui *ui)
         inset(ui,box,hot ? UI_CREAM : UI_PARCH, hot ? UI_AQUA : UI_TEAK);
         ui_placed_image(ui,i,(Rectangle){x-146,y-43,90,84},WHITE);
         const char *title = o.kind == GARDEN ? TextFormat("Garden plot %d",plot) :
-                            o.kind == MOAI ? "Squidward's House" : catalog[o.kind].name;
+                            o.kind == MOAI ? "Squidward's House" : original_name(ui->game,o.kind);
         caption(ui,title,x+49,y-17,194,29,UI_SEA);
         if (address) {
             inset(ui,locate,find ? UI_AQUA : UI_SEA,UI_BARK);
@@ -486,11 +493,14 @@ void neighborhood_panel(Ui *ui)
         ui_image(ui,ui->art->food[SEA_FLOWER],(Rectangle){170,438,74,74},WHITE,true);
         ui_image(ui,ui->art->food[BOUQUET],(Rectangle){163,508,94,93},WHITE,true);
         ui_image(ui,ui->art->food[CAPSIZE],(Rectangle){1010,460,90,120},WHITE,true);
-        ui_text(ui,ui->art->title,flower_learned(d) ? "Level 13 Flower recipe earned!" :
-                "Earn the Flower recipe at level 13",(Vector2){640,458},30,UI_HONEY);
+        bool city = ui->game->city && day_housing_status(d) == HOUSING_READY;
+        const char *title = city ? "Second shops: City > Expansion" :
+                            flower_learned(d) ? "Level 13 Flower recipe earned!" : "Earn the Flower recipe at level 13";
+        ui_text(ui,ui->art->title,title,(Vector2){640,458},30,UI_HONEY);
         caption(ui,TextFormat("Flower Shop: level 27     Free pots placed: %d / %d",n,POT_COUNT),640,501,707,26,UI_CREAM);
         caption(ui,"Perfume Shop: level 30, one pot and Judy or Mrs. Puff",640,539,710,25,UI_CREAM);
-        caption(ui,"Collect a gift, then drag it to its neighbor from Gifts.",640,582,726,25,UI_AQUA);
+        caption(ui,city ? "All locations share the same pots and gift recipients." :
+                          "Collect a gift, then drag it to its neighbor from Gifts.",640,582,726,25,UI_AQUA);
         return;
     }
     if (ui->game->build_page == 7) {

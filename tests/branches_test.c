@@ -23,7 +23,9 @@ static const struct { Cell at; Lot lot; Food food; int skip; } shops[STATION_COU
     [OVEN] = {{28,5},BAKERY_LOT,BUN,2},
     [FRUIT] = {{32,3},MARKET_LOT,APPLE,4},
     [JUICER] = {{23,6},JUICE_LOT,APPLE_JUICE,10},
-    [FREEZER] = {{26,1},ICE_CREAM_LOT,SEA_SALT,10}
+    [FREEZER] = {{26,1},ICE_CREAM_LOT,SEA_SALT,10},
+    [FLORIST] = {{20,5},FLOWER_LOT,BOUQUET,10},
+    [PERFUMERY] = {{26,4},PERFUME_LOT,CAPSIZE,10}
 };
 
 // Keep the northern row of parcels available for the test street.
@@ -469,6 +471,13 @@ static void two_sites(bool shake_first)
     city_free(city);
 }
 
+static void original_gift_shops(void)
+{
+    place(FLOWER_SHOP);
+    place(FLOWER_POT);
+    place(PERFUME_SHOP);
+}
+
 // Any pair at the shared 15-home, 100-meal milestone can be the first two branches.
 static City *shop_pair(Station first, Station second)
 {
@@ -478,6 +487,8 @@ static City *shop_pair(Station first, Station second)
     place(LIME_TREE);
     place(JUICE_BAR);
     place(ICE_CREAM);
+    if (first == PERFUMERY || second == PERFUMERY) original_gift_shops();
+    else if (first == FLORIST || second == FLORIST) place(FLOWER_SHOP);
     CHECK(city_sync_story(city,&town));
     Cell a = shops[first].at, b = shops[second].at;
     for (int i = 0; i < 5; ++i) {
@@ -521,11 +532,14 @@ static City *shop_pair(Station first, Station second)
     CHECK(!branch_boost(city,one,5) && !branch_start(city,one,0,shops[first].food));
     CHECK(city_slots(city,&day,first) == day_slots(&day,first));
     CHECK(city_slots(city,&day,second) == day_slots(&day,second));
-    if (first == FREEZER || second == FREEZER) {
-        CityBranch site = *city_second(city,FREEZER);
-        CHECK(!branch_add_freezer(city,site.id,1) && day.jelly == 100);
+    for (size_t i = 0; i < city_branch_count(city); ++i) {
+        CityBranch site = *city_branch(city,i);
+        if (site.station == FREEZER) CHECK(!branch_add_freezer(city,site.id,1));
+        else if (site.station == FLORIST || site.station == PERFUMERY)
+            CHECK(!branch_add_gift_slot(city,site.id,site.station,1));
+        else continue;
         site.slots = 2;
-        CHECK(!city_branch_jobs_valid(city,&site));
+        CHECK(!city_branch_jobs_valid(city,&site) && day.jelly == 100);
     }
     CHECK(city_branches_valid(city,&town) && day_valid(&day));
     const CityBranch *left = city_location(city,one), *right = city_location(city,two);
@@ -536,7 +550,8 @@ static City *shop_pair(Station first, Station second)
     CHECK(city_branch_move(city,&town,two,b,1) && day.builder == branch_builder(first));
     city_houses_away(city,1,true);
     CHECK(left->construction == branch_duration(first)-60 && right->construction == branch_duration(second)-40);
-    CHECK(city_branch_move(city,&town,one,a,2) && day.builder == -branch_builder(first));
+    int facing = catalog_rotatable(chain_kind(first)) ? 2 : 1;
+    CHECK(city_branch_move(city,&town,one,a,facing) && day.builder == -branch_builder(first));
     CHECK(city_at(city,a) == one && city_at(city,b) == two && day.kitchen.coins == coins-total);
     CHECK(!city_branch_move(city,&town,one,b,0));
 
@@ -568,7 +583,7 @@ static City *shop_pair(Station first, Station second)
     return city;
 }
 
-static void six_shops(void)
+static void eight_shops(void)
 {
     City *city = shop_pair(FRUIT,OVEN);
     CityId grill = city_branch_buy(city,&town,GRILL,2,shop,0);
@@ -590,11 +605,23 @@ static void six_shops(void)
     CHECK(!counter_location(city,COUNTER_JUICE_2) && !counter_location(city,COUNTER_ICE_2));
     city_houses_away(city,SECOND_ICE_BUILD,false);
     CHECK(counter_location(city,COUNTER_JUICE_2) == juice && counter_location(city,COUNTER_ICE_2) == ice);
+    original_gift_shops();
+    CHECK(city_sync_story(city,&town));
+    CityId flower = city_branch_buy(city,&town,FLORIST,2,shops[FLORIST].at,0);
+    CityId perfume = city_branch_buy(city,&town,PERFUMERY,2,shops[PERFUMERY].at,0);
+    CHECK(flower == ice+1 && perfume == flower+1 && city_branch_count(city) == 8);
+    city_houses_away(city,SECOND_FLOWER_BUILD,false);
+    CHECK(!branch_add_gift_slot(city,ice,FREEZER,1) && !branch_add_gift_slot(city,ice,FLORIST,1));
+    CHECK(branch_add_gift_slot(city,flower,FLORIST,1));
+    day.kitchen.stock[SEA_FLOWER] = 7;
+    day.kitchen.stock[CUP_CORAL] = 2;
+    CHECK(branch_start(city,flower,1,BOUQUET) && branch_start(city,perfume,0,CAPSIZE));
     CHECK(day_slots(&day,FREEZER) == 2 && city_location(city,ice)->slots == 1);
     CHECK(branch_add_freezer(city,ice,1) && branch_start(city,ice,1,SEA_SALT));
     day.kitchen.stock[APPLE] = 4;
     CHECK(branch_start(city,juice,1,APPLE_JUICE));
 
+    day.jelly = 100;
     City *copy = city_import(&day,11);
     CHECK(copy);
     for (size_t i = 0; i < city_home_count(city); ++i)
@@ -605,7 +632,7 @@ static void six_shops(void)
         CHECK(city_second(copy,branch.station)->id == branch.id && city_at(copy,branch.at) == branch.id);
     }
     CHECK(city_branches_valid(copy,&town) && city_houses_valid(copy,&town) && copy->next_id == city->next_id);
-    CHECK(!branch_add_freezer(copy,ice,2));
+    CHECK(!branch_add_freezer(copy,ice,2) && !branch_add_gift_slot(copy,perfume,PERFUMERY,1));
     CHECK(city_attach(copy,&day));
     CHECK(branch_collect(copy,city_second(copy,FRUIT)->id,1));
     CHECK(branch_collect(copy,city_second(copy,OVEN)->id,2));
@@ -614,8 +641,161 @@ static void six_shops(void)
     CHECK(city_branches_step(copy,300*SIM_HZ,false));
     CHECK(branch_collect(copy,juice,1) && branch_collect(copy,ice,1));
     CHECK(counter_change(copy,COUNTER_JUICE_2,APPLE_JUICE,1) && counter_change(copy,COUNTER_ICE_2,SEA_SALT,1));
+    CHECK(!branch_collect(copy,flower,1) && !branch_collect(copy,perfume,0));
+    CHECK(city_branches_step(copy,1500*SIM_HZ,false));
+    CHECK(branch_collect(copy,flower,1) && branch_collect(copy,perfume,0));
+    CHECK(!counter_index(FLORIST,2) && !counter_index(PERFUMERY,2));
+    CHECK(!counter_food(&day,BOUQUET) && !counter_food(&day,CAPSIZE) && city_served(copy) == 100);
     CHECK(counters_valid(copy) && city_branches_valid(copy,&town));
     city_free(copy);
+    city_free(city);
+}
+
+static void before_first_pot(void)
+{
+    City *city = shop_pair(FLORIST,OVEN);
+    CityBranch flower = *city_second(city,FLORIST);
+    CHECK(day_recipe(&day,BOUQUET) && !city_slots(city,&day,POTS));
+    CHECK(!city_branch_buy(city,&town,PERFUMERY,2,shops[PERFUMERY].at,0));
+    CHECK(!city_branch_buy(city,&town,POTS,2,bar,0));
+
+    // The branch can open first, but even a ready bouquet needs a pot in the saved town.
+    City *copy = city_import(&day,11);
+    CHECK(copy);
+    for (size_t i = 0; i < city_home_count(city); ++i)
+        CHECK(city_house_restore(copy,&town,*city_home(city,i)));
+    CityBranch bad = flower;
+    for (int ticks = 0; ticks <= 1; ++ticks) {
+        bad.jobs[0] = (Job){BOUQUET,ticks};
+        CHECK(!branch_jobs_valid(&day,&bad) && !city_branch_restore(copy,&town,bad));
+    }
+    CHECK(city_branch_restore(copy,&town,flower));
+    city_free(copy);
+
+    day.kitchen.stock[SEA_FLOWER] = 5;
+    CHECK(!branch_can_start(city,flower.id,0,BOUQUET) && !branch_start(city,flower.id,0,BOUQUET));
+    CHECK(day.kitchen.stock[SEA_FLOWER] == 5);
+    day.kitchen.stock[SEA_FLOWER] = 0;
+    place(FLOWER_POT);
+    CHECK(city_sync_story(city,&town) && branch_jobs_valid(&day,&bad));
+    int pot = job_slot(POTS,0);
+    for (int i = 0; i < 5; ++i) {
+        CHECK(day_start(&day,pot,SEA_FLOWER) && day_production_step(&day,300*SIM_HZ,false));
+        CHECK(city_original_collect(city,&day,pot));
+    }
+    CHECK(branch_start(city,flower.id,0,BOUQUET) && !day.kitchen.stock[SEA_FLOWER]);
+    CHECK(city_branches_valid(city,&town) && day_valid(&day));
+    city_free(city);
+}
+
+static void gift_slots(void)
+{
+    City *city = shop_pair(PERFUMERY,FLORIST);
+    CHECK(!counter_open(city) && city_slots(city,&day,POTS) == 1);
+    for (int i = 1; i < POT_COUNT; ++i) place(FLOWER_POT);
+    CHECK(city_sync_story(city,&town) && city_slots(city,&day,POTS) == 6);
+    CHECK(city_stock_limit(city,&day,SEA_FLOWER) == 90 && city_stock_limit(city,&day,CUP_CORAL) == 90);
+    Kitchen *k = &day.kitchen;
+    k->stock[SEA_FLOWER] = 14;
+    k->stock[CUP_CORAL] = 4;
+    for (size_t i = 0; i < city_branch_count(city); ++i) {
+        const CityBranch *b = city_branch(city,i);
+        Station s = b->station, other = s == FLORIST ? PERFUMERY : FLORIST;
+        CityId id = b->id, original = city_at(city,day.lots[shops[s].lot]);
+        int food = shops[s].food;
+        CHECK(day_slots(&day,s) == 1 && b->slots == 1 && city_stock_limit(city,&day,food) == 15);
+        day.jelly = GIFT_SLOT_PRICE-1;
+        CHECK(!branch_add_gift_slot(city,id,s,1) && day.jelly == GIFT_SLOT_PRICE-1);
+        day.jelly = 325;
+        CHECK(!branch_add_gift_slot(NULL,id,s,1) && !branch_add_gift_slot(city,original,s,1));
+        CHECK(!branch_add_gift_slot(city,city->next_id,s,1) && !branch_add_gift_slot(city,id,other,1));
+        CHECK(!branch_add_gift_slot(city,id,FREEZER,1) && !branch_add_freezer(city,id,1));
+        CHECK(!branch_add_gift_slot(city,id,STATION_COUNT,1) && !branch_add_gift_slot(city,id,s,0));
+        CHECK(!branch_add_gift_slot(city,id,s,2) && day.jelly == 325);
+        CityBranch bad = *b;
+        bad.slots = GIFT_SLOTS+1;
+        CHECK(!city_branch_jobs_valid(city,&bad));
+        bad = *b;
+        bad.jobs[1] = (Job){food,0};
+        CHECK(!city_branch_jobs_valid(city,&bad));
+        for (int slots = 1; slots < GIFT_SLOTS; ++slots) {
+            CHECK(!branch_can_start(city,id,slots,food) && branch_add_gift_slot(city,id,s,slots));
+            CHECK(!branch_add_gift_slot(city,id,s,slots) && day.jelly == 325-25*slots);
+            CHECK(branch_can_start(city,id,slots,food) && b->slots == slots+1 && day_slots(&day,s) == 1);
+            CHECK(city_stock_limit(city,&day,food) == 15+5*slots);
+        }
+        for (int slots = 1; slots < GIFT_SLOTS; ++slots) CHECK(day_add_gift_slot(&day,s));
+        CHECK(!day_add_gift_slot(&day,s) && !branch_add_gift_slot(city,id,s,GIFT_SLOTS) && day.jelly == 25);
+        CHECK(city_slots(city,&day,s) == 14 && city_stock_limit(city,&day,food) == 75);
+        int last = job_slot(s,GIFT_SLOTS-1);
+        CHECK(day_start(&day,last,food) && branch_start(city,id,GIFT_SLOTS-1,food));
+        CHECK(day_production_step(&day,1800*SIM_HZ,false) && city_branches_step(city,1800*SIM_HZ,false));
+        k->stock[food] = 74;
+        CHECK(!day_batch_fits(&day,food) && city_original_collect(city,&day,last));
+        int xp = k->xp;
+        CHECK(!branch_collect(city,id,GIFT_SLOTS-1) && branch_discard(city,id,GIFT_SLOTS-1,food));
+        CHECK(k->stock[food] == 75 && k->xp == xp && !day.gifts[s-FLORIST].delivered);
+    }
+    CHECK(!k->stock[SEA_FLOWER] && !k->stock[CUP_CORAL] && city_slots(city,&day,POTS) == 6);
+    CHECK(city_branches_valid(city,&town) && day_valid(&day));
+    city_free(city);
+}
+
+static void gift_production(void)
+{
+    City *city = shop_pair(FLORIST,PERFUMERY);
+    place(BOATING_SCHOOL);
+    place(PUFF_HOME);
+    CHECK(city_sync_story(city,&town));
+    const CityBranch *flower = city_second(city,FLORIST), *perfume = city_second(city,PERFUMERY);
+    Kitchen *k = &day.kitchen;
+    int f = job_slot(FLORIST,0), p = job_slot(PERFUMERY,0), coins = k->coins, xp = k->xp;
+    k->stock[SEA_FLOWER] = 14;
+    k->stock[CUP_CORAL] = 4;
+    CHECK(!branch_start(city,flower->id,0,CAPSIZE) && !branch_start(city,perfume->id,0,BOUQUET));
+    CHECK(day_start(&day,f,BOUQUET) && day_start(&day,p,CAPSIZE));
+    CHECK(city_suggest_branch(city,BOUQUET) == flower && city_suggest_branch(city,CAPSIZE) == perfume);
+    CHECK(branch_start(city,flower->id,0,BOUQUET) && branch_start(city,perfume->id,0,CAPSIZE));
+    CHECK(!k->stock[SEA_FLOWER] && !k->stock[CUP_CORAL] && !city_suggest_branch(city,BOUQUET));
+    day.jelly = 120;
+    CHECK(city_upgrade(city,&day,FLORIST) && city_upgrade(city,&day,PERFUMERY) && day.jelly == 20);
+    CHECK(k->jobs[f].ticks == 1620*SIM_HZ && flower->jobs[0].ticks == k->jobs[f].ticks);
+    CHECK(k->jobs[p].ticks == 810*SIM_HZ && perfume->jobs[0].ticks == k->jobs[p].ticks);
+    CHECK(branch_boost(city,flower->id,5) && day_boost(&day,PERFUMERY,5) && !day.jelly);
+    CHECK(!perfume->boost && !day.boost[FLORIST] && !day.boost[POTS] && !day.upgrades[POTS]);
+    CHECK(city_branch_move(city,&town,flower->id,shop,3) && !city_branch_move(city,&town,perfume->id,bar,2));
+    CHECK(city_branch_move(city,&town,perfume->id,bar,1));
+    city_houses_away(city,20*SIM_HZ,true);
+    day_production_step(&day,20*SIM_HZ,true);
+    CHECK(flower->boost == 280*SIM_HZ && flower->jobs[0].ticks == k->jobs[f].ticks-400*SIM_HZ);
+    CHECK(day.boost[PERFUMERY] == flower->boost && perfume->jobs[0].ticks == k->jobs[p].ticks+400*SIM_HZ);
+    CHECK(city_branches_step(city,410*SIM_HZ/20,true) && day_production_step(&day,410*SIM_HZ/20,true));
+    CHECK(!city_original_collect(city,&day,f) && city_suggest_branch(city,BOUQUET) == flower);
+    CHECK(branch_collect(city,flower->id,0) && branch_collect(city,perfume->id,0));
+    CHECK(!branch_collect(city,flower->id,0) && !branch_collect(city,perfume->id,0));
+    CHECK(day_production_step(&day,810*SIM_HZ/20,true));
+    CHECK(k->stock[BOUQUET] == 1 && k->stock[CAPSIZE] == 1 && k->xp == xp+42 && k->coins == coins);
+    CHECK(passport_state(&day,29) == STAMP_OPEN && passport_state(&day,31) == STAMP_OPEN);
+
+    // Picking up the originals during cooldown must leave the same two orders in progress.
+    FirstDay before = day;
+    CHECK(day_give(&day,SPONGEBOB,BOUQUET,0,NULL) && day_give(&day,JUDY,CAPSIZE,0,NULL));
+    CHECK(city_original_collect(city,&day,f) && city_original_collect(city,&day,p));
+    CHECK(gift_recipient(&day,BOUQUET) == DAVE && gift_recipient(&day,CAPSIZE) == PUFF);
+    CHECK(day.gifts[0].delivered == 1 && day.gifts[1].delivered == 1);
+    CHECK(k->coins == coins+395 && k->xp == xp+86 && passport_claim(&day,29,NULL) && passport_claim(&day,31,NULL));
+    CHECK(!passport_claim(&day,29,NULL) && !passport_claim(&day,31,NULL));
+    city_branches_step(city,ACTIVITY_COOLDOWN_TICKS-1,false);
+    day_production_step(&day,ACTIVITY_COOLDOWN_TICKS-1,false);
+    CHECK(day.gifts[0].cooldown == 1 && day.gifts[1].cooldown == 1);
+    CHECK(!day_give(&day,DAVE,BOUQUET,1,NULL) && !day_give(&day,PUFF,CAPSIZE,1,NULL));
+    CHECK(day_production_step(&day,1,false) && !day_give(&day,DAVE,BOUQUET,0,NULL));
+    CHECK(day_give(&day,DAVE,BOUQUET,1,NULL) && day_give(&day,PUFF,CAPSIZE,1,NULL));
+    CHECK(gift_recipient(&day,BOUQUET) == JUDY && gift_recipient(&day,CAPSIZE) == JUDY);
+    CHECK(!k->stock[BOUQUET] && !k->stock[CAPSIZE] && k->coins == coins+790 && k->xp == xp+88);
+    CHECK(!memcmp(before.wishes,day.wishes,sizeof day.wishes) && before.random == day.random);
+    CHECK(day.growth_orders == before.growth_orders && city_served(city) == 100);
+    CHECK(city_branches_valid(city,&town) && day_valid(&day));
     city_free(city);
 }
 
@@ -1135,6 +1315,9 @@ int main(void)
     CHECK(branch_slots(GRILL) == 2 && branch_slots(SHAKE_BAR) == 2);
     CHECK(branch_price(JUICER) == 3000 && branch_duration(JUICER) == 300*SIM_HZ && branch_slots(JUICER) == 2);
     CHECK(branch_price(FREEZER) == 6500 && branch_duration(FREEZER) == 300*SIM_HZ && branch_slots(FREEZER) == 1);
+    CHECK(branch_price(FLORIST) == 7000 && branch_duration(FLORIST) == 300*SIM_HZ && branch_slots(FLORIST) == 1);
+    CHECK(branch_price(PERFUMERY) == 10000 && branch_duration(PERFUMERY) == 300*SIM_HZ && branch_slots(PERFUMERY) == 1);
+    CHECK(!branch_price(POTS) && !branch_slots(POTS) && !branch_builder(POTS));
     CHECK(!branch_price(FARM) && !branch_duration(STATION_COUNT) && !branch_builder((Station)-1));
     CHECK(!branch_slots(FARM) && !branch_slots(STATION_COUNT) && !branch_slots((Station)-1));
     CHECK(!branch_building(NULL,OVEN) && !branch_building(&day,STATION_COUNT));
@@ -1150,7 +1333,10 @@ int main(void)
     restore();
     two_sites(false);
     two_sites(true);
-    six_shops();
+    eight_shops();
+    before_first_pot();
+    gift_slots();
+    gift_production();
     pantry_production();
     freezer_slots();
     cold_production();

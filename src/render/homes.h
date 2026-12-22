@@ -13,6 +13,7 @@ Vector2 civilian_position(const CityHome *home);
 typedef struct {
     Vector2 center;
     float scale; // Includes zoom and the space available on this shop.
+    float max_width; // Width before scaling, including the two screws.
     int kind, number; // Zero until another address is purchased.
     const CityBranch *branch;
 } ShopBadge;
@@ -35,6 +36,10 @@ typedef struct {
     HomeSprite *items;
     size_t count;
 } HomeView;
+
+// The street, hit test and night pass use the same construction sign.
+Rectangle home_barricade(const Game *g, HomeSprite s, ShopBadge badge);
+void draw_site_timer(const Art *art, Rectangle sign, int ticks, bool builder, bool queued, float opacity);
 
 static inline Object home_object(const CityHome *h)
 {

@@ -566,37 +566,43 @@ static void bucket_footer(Ui *ui)
 
 static void gifts_footer(Ui *ui, int food, int slots)
 {
-    const FirstDay *d = &ui->game->day;
+    const Game *g = ui->game;
+    const FirstDay *d = &g->day;
     int who = gift_recipient(d,food);
     if (who < 0) return;
     int pots = day_slots(d,POTS);
     int rest = d->gifts[food-BOUQUET].cooldown;
     Payout reward = gift_reward(food);
+    bool add = pots < POT_COUNT && food == BOUQUET;
+    bool shared = city_second(g->city,g->station) != NULL;
     if (ui->draw) {
         DrawRectangleRounded((Rectangle){116,442,1048,112},.3f,10,UI_SEA);
         ui_image(ui,ui->art->people[who],(Rectangle){138,450,98,94},WHITE,true);
-        const char *title = TextFormat("Gift for %s   +%d coins   +%d XP",resident_names[who],reward.coins,reward.xp);
+        const char *title = TextFormat("%s for %s   +%d coins   +%d XP",shared ? "Shared gift" : "Gift",
+                                       resident_names[who],reward.coins,reward.xp);
         label(ui,title,514,475,540,31,UI_HONEY);
         const char *hint = !pots ? "Place a free Flower Pot to start." :
-                           rest ? TextFormat("Next gift in %s",ui_countdown(ui->game->fast ? (rest+19)/20 : rest)) :
+                           rest ? TextFormat("Next gift in %s",ui_countdown(ui_job_eta(g,rest))) :
                            d->kitchen.stock[food] ? "Drag the gift to the pink heart in town." :
                            "Grow ingredients in Flower Pots. Shift-click to fill them.";
         label(ui,hint,514,520,540,24,UI_CREAM);
         ui_image(ui,ui->art->ui[UI_JELLY],(Rectangle){120,571,54,54},WHITE,true);
         label(ui,TextFormat("%d jelly",d->jelly),248,599,147,26,UI_SEA);
-        label(ui,TextFormat("%d / %d slots",slots,GIFT_SLOTS),476,599,220,27,UI_SEA);
+        label(ui,TextFormat("%d / %d slots%s",slots,GIFT_SLOTS,shared ? " here" : ""),445,599,220,27,UI_SEA);
     }
     if (pots)
         ui_bar_button(ui,UI_BLUE,(Rectangle){817,449,315,48},TextFormat("Manage pots  (%d)",pots),
                       (Action){ACT_FLOWER_STATION,POTS},true);
-    bool add = pots < POT_COUNT && food == BOUQUET;
     Rectangle button = {817,pots ? 500 : 468,315,pots ? 48 : 60};
     ui_bar_button(ui,UI_GREEN,button,add ? TextFormat("Free pot  %d/%d",pots+1,POT_COUNT) : "View gifts",
                   add ? (Action){ACT_LOT,FIRST_POT+pots} : (Action){ACT_GIFT_TRAY,1},true);
+    if (add && pots)
+        ui_bar_button(ui,UI_GREEN,(Rectangle){569,569,196,60},"View gifts",(Action){ACT_GIFT_TRAY,1},true);
+    int next = job_slot(g->station,slots);
     bool more = slots < GIFT_SLOTS;
     ui_bar_button(ui,UI_BLUE,(Rectangle){777,569,370,60},
                   more ? TextFormat("Add slot: %d jelly",GIFT_SLOT_PRICE) : "All slots open",
-                  (Action){ACT_GIFT_SLOT,slots},more && d->jelly >= GIFT_SLOT_PRICE);
+                  (Action){ACT_GIFT_SLOT,g->branch_selected ? -next : next},more && d->jelly >= GIFT_SLOT_PRICE);
 }
 
 static void plant_panel(Ui *ui)
@@ -754,13 +760,18 @@ void production_panel(Ui *ui)
     }
     if (g->station == POTS) {
         int n = day_slots(&g->day,POTS);
+        Station shop = kind == PERFUME_SHOP ? PERFUMERY : FLORIST;
+        const CityBranch *other = city_second(g->city,shop);
+        const char *back = shop == FLORIST ? "Bouquets" : "Perfume";
+        if (other) back = TextFormat("%s %d",chain_name(shop),!single && g->house_selected == other->id ? 2 : 1);
         if (ui->draw) {
             const char *hint = single ? TextFormat("Pot %d of %d   -   Level 13 Flower recipe earned",
                                                    g->slot-job_slot(POTS,0)+1,n) :
-                                        "Five Flowers make a Friendly Flower Bouquet.";
+                               shop == PERFUMERY ? "Capsize For Her takes 2 Flowers and 2 Cup Coral." :
+                               "Five Flowers make a Friendly Flower Bouquet.";
             label(ui,hint,402,614,563,25,UI_SEA);
         }
-        ui_bar_button(ui,UI_BLUE,(Rectangle){698,585,218,58},"Bouquets",(Action){ACT_FLOWER_STATION,FLORIST},true);
+        ui_bar_button(ui,UI_BLUE,(Rectangle){698,585,218,58},back,(Action){ACT_FLOWER_STATION,shop},true);
         ui_bar_button(ui,UI_GREEN,(Rectangle){924,585,235,58},n < POT_COUNT ? "Add free pot" : "All pots placed",
                       (Action){ACT_LOT,FIRST_POT+n},n < POT_COUNT);
     }

@@ -10,7 +10,9 @@ enum {
     SECOND_OVEN_PRICE = 2000, SECOND_OVEN_BUILD = 60*SIM_HZ,
     SECOND_FRUIT_PRICE = 2500, SECOND_FRUIT_BUILD = 120*SIM_HZ,
     SECOND_JUICE_PRICE = 3000, SECOND_JUICE_BUILD = 300*SIM_HZ,
-    SECOND_ICE_PRICE = 6500, SECOND_ICE_BUILD = 300*SIM_HZ
+    SECOND_ICE_PRICE = 6500, SECOND_ICE_BUILD = 300*SIM_HZ,
+    SECOND_FLOWER_PRICE = 7000, SECOND_FLOWER_BUILD = 300*SIM_HZ,
+    SECOND_PERFUME_PRICE = 10000, SECOND_PERFUME_BUILD = 300*SIM_HZ
 };
 typedef struct {
     CityId id;
@@ -58,6 +60,7 @@ bool city_original_discard(City *city, FirstDay *day, int slot, int food);
 bool city_upgrade(City *city, FirstDay *day, Station station);
 // Confirm against the local slot count shown when the player opened the offer.
 bool branch_add_freezer(City *city, CityId id, int expected_slots);
+bool branch_add_gift_slot(City *city, CityId id, Station station, int expected_slots);
 bool branch_can_start(const City *city, CityId id, int slot, int food);
 bool branch_start(City *city, CityId id, int slot, int food);
 bool branch_collect(City *city, CityId id, int slot);

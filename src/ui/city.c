@@ -33,8 +33,7 @@ static void meter(const Ui *ui, float x, uint64_t have, uint64_t want, const cha
 
 static const char *goal_name(CityMilestone m)
 {
-    if (m.station == STATION_COUNT && m.locations == 2)
-        return "Bakery 2, Juice Bar 2, Ice Cream Shop 2 and Barg'N-Mart 2";
+    if (m.station == STATION_COUNT && m.locations == 2) return "2 of each shop";
     if (m.station == STATION_COUNT) return TextFormat("%" PRIu64 " of each shop (preview)",m.locations);
     return TextFormat("%s %" PRIu64,chain_name(m.station),m.locations);
 }
@@ -44,14 +43,8 @@ static void milestones(const Ui *ui, CityProgress p)
     if (!ui->draw) return;
     CityMilestone next = city_milestone(p,0), later = city_milestone(p,1);
     strip(ui,166,96,false);
-    if (next.station == STATION_COUNT && next.locations == 2) {
-        label(ui,"Next shops (any order)",311,184,336,22,UI_AQUA);
-        label(ui,"Bakery 2 and Ice Cream Shop 2",311,212,350,25,UI_CREAM);
-        label(ui,"Juice Bar 2 and Barg'N-Mart 2",311,240,350,25,UI_CREAM);
-    } else {
-        label(ui,next.locations == 2 ? "Next expansion" : "Future expansion",311,192,336,23,UI_AQUA);
-        label(ui,goal_name(next),311,229,345,33,UI_CREAM);
-    }
+    label(ui,next.locations == 2 ? "Next expansion" : "Future expansion",311,192,336,23,UI_AQUA);
+    label(ui,goal_name(next),311,229,345,33,UI_CREAM);
     meter(ui,661,p.homes,next.goal.homes,"Occupied homes");
     meter(ui,990,p.meals,next.goal.meals,"Civilian meals");
     label(ui,TextFormat("Then: %s   /   %" PRIu64 " homes, %" PRIu64 " meals",
@@ -96,23 +89,24 @@ static void growth_row(Ui *ui, Station s, CityProgress p, float y)
             label(ui,TextFormat("%d building",built-open),505,y+12,158,21,UI_HONEY);
         } else label(ui,open ? TextFormat("%d open",open) : "Original needed",505,y,158,23,
                      open ? UI_KELP : UI_HONEY);
-        bool future = !price || allowed > 2;
-        label(ui,TextFormat("%" PRIu64 " %s",allowed,future && allowed > 1 ? "earned" : "allowed"),
-              662,y-(future ? 12 : 0),142,24,
-              price && allowed > 1 ? UI_HONEY : UI_CREAM);
-        if (future) label(ui,price ? "3+ preview" : "2+ preview",662,y+13,142,20,UI_AQUA);
+        bool future = allowed > 2;
+        label(ui,TextFormat("%" PRIu64 " %s",allowed,future ? "earned" : "allowed"),
+              662,y-(future ? 12 : 0),142,24,allowed > 1 ? UI_HONEY : UI_CREAM);
+        if (future) label(ui,"3+ preview",662,y+13,142,20,UI_AQUA);
         if (offer) {
             Footprint f = footprints[kind];
             label(ui,TextFormat("%d coins / %s",price,branch_capacity_label(s)),
                   858,y-13,222,22,UI_HONEY);
             label(ui,TextFormat("%dx%d   /   %s",f.w,f.h,ui_countdown(ui_job_eta(g,branch_duration(s)))),
                   858,y+12,222,21,UI_CREAM);
-        } else if (price && !open && allowed >= 2) {
-            label(ui,"Open the original first",858,y-13,222,21,UI_HONEY);
+        } else if (!open && allowed >= 2) {
+            const char *step = s == PERFUMERY && !day_built(&g->day,FIRST_POT) ?
+                               "Place a free pot first" : "Open the original first";
+            label(ui,step,858,y-13,222,21,UI_HONEY);
             label(ui,built ? "Finish construction" : TextFormat("Use the %s tab",build_tab(s)),
                   858,y+12,222,21,UI_CREAM);
         } else {
-            label(ui,TextFormat("%s: %" PRIu64 " homes",price && allowed < 2 ? "Next" : "Future",target.homes),
+            label(ui,TextFormat("%s: %" PRIu64 " homes",allowed < 2 ? "Next" : "Preview",target.homes),
                   858,y-13,222,21,UI_AQUA);
             label(ui,TextFormat("%" PRIu64 " meals",target.meals),858,y+12,222,21,UI_CREAM);
         }

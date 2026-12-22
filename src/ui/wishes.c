@@ -159,6 +159,8 @@ static void gift_shelf(Ui *ui, Rectangle box)
         float y = box.y+47+i*174;
         int stock = d->kitchen.stock[food], left = d->gifts[i].cooldown;
         bool ready = gift_target(g,who,food);
+        int seconds = -1;
+        Action find = stock ? (Action){ACT_GIFT_FIND,food} : ui_producer_target(g,food,&seconds);
         Rectangle tile = {box.x+5,y,box.width-10,168};
         bool hot = ui_hover(ui,tile);
         if (hot) ui->act = (Action){ACT_GIFT_DRAG,food};
@@ -171,16 +173,20 @@ static void gift_shelf(Ui *ui, Rectangle box)
                      ColorAlpha(WHITE,stock && ready ? 1 : .45f),true);
             ui_key_chip(ui,TextFormat("%d",stock),(Vector2){x+34,y+85},28);
             const char *hint = left ? ui_countdown(g->fast ? (left+19)/20 : left) :
-                               !stock ? "Make gift" : g->meals[who].left ? "Eating" : !ready ? "Busy" : "Drag gift";
+                               !stock ? (seconds == 0 ? "Job ready" : seconds > 0 ? "Making gift" : "Make gift") :
+                               g->meals[who].left ? "Eating" : !ready ? "Busy" : "Drag gift";
             ui_text(ui,title,hint,(Vector2){x,y+112},22,UI_HONEY);
             if (hot && g->drag_food < 0) {
                 Payout p = gift_reward(food);
                 const char *label = TextFormat("%s   +%d coins   +%d XP",recipes[food].name,p.coins,p.xp);
-                ui_text(ui,title,label,(Vector2){x+79+ui_measure(title,label,24).x/2,y+65},24,UI_CREAM);
+                float width = ui_measure(title,label,24).x+32;
+                DrawRectangleRounded((Rectangle){x+73,y+44,width,42},1,12,UI_SEA);
+                ui_text(ui,title,label,(Vector2){x+73+width/2,y+65},24,UI_CREAM);
             }
         }
-        Action find = stock ? (Action){ACT_GIFT_FIND,food} : (Action){ACT_FIND,recipe_source(food)};
-        ui_bar_button(ui,UI_BLUE,(Rectangle){tile.x+2,y+124,tile.width-4,43},stock ? "Find" : "Shop",find,!stock || !left);
+        const char *label = stock ? "Find" : find.type == ACT_BRANCH_FIND ? "Shop 2" :
+                            city_second(g->city,recipes[food].station) ? "Shop 1" : "Shop";
+        ui_bar_button(ui,UI_BLUE,(Rectangle){tile.x+2,y+124,tile.width-4,43},label,find,!stock || !left);
     }
 }
 

@@ -187,8 +187,8 @@ static void destinations(City *city)
 
 static void missing_shops(void)
 {
-    // Both the Expansion and Locations shortcuts should land on the card
-    // for the original shop in Build > Places.
+    // Both the Expansion and Locations shortcuts lead to the Build tab
+    // that sells the original shop, even after the second address unlocks.
     game.town.count = DAY_OPENING;
     game.day.lots[JUICE_LOT] = game.day.lots[ICE_CREAM_LOT] = (Cell){-1,-1};
     game.day.kitchen.coins = 10000;
@@ -203,6 +203,27 @@ static void missing_shops(void)
     press(1058,258,ACT_CITY_SHOP);
     CHECK(game.panel == BUILD_PANEL && game.build_page == 1);
     CHECK(hit(1050,600).type == ACT_LOT && hit(1050,600).value == ICE_CREAM_LOT);
+
+    game.city->homes[0].wish.served = 100;
+    game.day.lots[FLOWER_LOT] = game.day.lots[PERFUME_LOT] = (Cell){-1,-1};
+    for (int lot = FIRST_POT; lot <= LAST_POT; ++lot) game.day.lots[lot] = (Cell){-1,-1};
+    press(424,72,ACT_CITY);
+    press(780,625,ACT_CITY_PAGE);
+    editor_action(&game,(Action){ACT_BRANCH_BUILD,FLORIST});
+    CHECK(!game.branch_preview && hit(1058,484).value == FLORIST);
+    press(1058,484,ACT_CITY_SHOP);
+    CHECK(game.panel == BUILD_PANEL && game.build_page == GIFT_PAGE);
+    CHECK(hit(300,365).type == ACT_LOT && hit(300,365).value == FLOWER_LOT);
+    CHECK(hit(645,365).type == ACT_BLOCK && hit(980,365).type == ACT_BLOCK);
+    game.day.lots[FLOWER_LOT] = (Cell){14,21};
+    game.day.lots[FIRST_POT] = (Cell){17,21};
+    press(424,72,ACT_CITY);
+    press(900,130,ACT_CITY_TAB);
+    press(780,625,ACT_CITY_PAGE);
+    CHECK(hit(1058,540).value == PERFUMERY);
+    press(1058,540,ACT_CITY_SHOP);
+    CHECK(game.panel == BUILD_PANEL && game.build_page == GIFT_PAGE);
+    CHECK(hit(980,365).type == ACT_LOT && hit(980,365).value == PERFUME_LOT);
 }
 
 int main(void)

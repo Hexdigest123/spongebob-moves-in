@@ -8,7 +8,7 @@
 #include <limits.h>
 #include <string.h>
 
-/* BBC1 review / BBC2–BBCE live: little-endian header, one Story image,
+/* BBC1 review / BBC2–BBCF live: little-endian header, one Story image,
  * extra parcels in purchase order, dynamic records in ID order, then FNV-1a
  * over all of it. BBC3 uses signed origins in the image and inserts a 64-bit
  * lot mask, a 32-bit plot mask and a 32-bit outer campus flag immediately
@@ -35,6 +35,8 @@
  * four portions at each stocked address, in increasing counter index order.
  * BBCE adds juice and ice cream branches in the same record layout.
  * A freezer branch's slot count includes its locally purchased freezers.
+ * BBCF adds the two gift shops, also with local slot counts. Only the
+ * Story image holds gift recipients, handoff totals and cooldowns.
  * Without outer land the flags are zero and the Story uses original bounds.
  * Each parcel is x, y and 81 edit bytes. Records start with ID and type;
  * homes start with home and fish IDs. Payloads follow city.h and housing.h.
@@ -53,7 +55,7 @@ _Static_assert(CITY_CELLS == 81 && CITY_ROAD == 1 && CITY_CLEAR_0 == 2 && CITY_C
 _Static_assert(HOUSE_SITE == 0 && HOUSE_STROLL == 1 && HOUSE_RETURN == 2 &&
                HOUSE_ENTER == 3 && HOUSE_INSIDE == 4 && HOUSE_EXIT == 5, "Preserve BBC4 phases");
 _Static_assert(GRILL == 1 && SHAKE_BAR == 8 && OVEN == 2 && FRUIT == 4 &&
-               JUICER == 5 && FREEZER == 9 && BRANCH_SIZE == 100,
+               JUICER == 5 && FREEZER == 9 && FLORIST == 11 && PERFUMERY == 12 && BRANCH_SIZE == 100,
                "Preserve branch records");
 _Static_assert(CITY_PLOTS == 6 && JOB_COUNT == STORY_JOBS+6, "Preserve BBC9 gardens");
 _Static_assert(COUNTER_GRILL == 1 && COUNTER_GRILL_2 == 2 && COUNTER_SIZE == 4 && LETTUCE == 0,
@@ -429,6 +431,7 @@ static uint8_t home_version(const City *city)
     bool shake = city_second(city,SHAKE_BAR) != NULL;
     if (day->city_plots > city_plot_limit(city,day)-day_plot_limit(day)) return 0;
     // Branch validation has already checked each chain, number and allowance.
+    if (city_second(city,FLORIST) || city_second(city,PERFUMERY)) return 'F';
     if (city_second(city,JUICER) || city_second(city,FREEZER)) return 'E';
     if (city->branch_count > (size_t)grill + shake) return 'D';
     for (int index = BBCC_COUNTERS; index > 0; --index) {
@@ -650,7 +653,7 @@ static City *read_city(FILE *file, uint64_t legacy_seed, bool live)
     if (!read_bytes(&s, header, 4)) return NULL;
     bool bbc3 = live && !memcmp(header,"BBC3",4);
     bool has_homes = live && !memcmp(header,"BBC",3) &&
-                     ((header[3] >= '4' && header[3] <= '9') || (header[3] >= 'A' && header[3] <= 'E'));
+                     ((header[3] >= '4' && header[3] <= '9') || (header[3] >= 'A' && header[3] <= 'F'));
     if (!bbc3 && !has_homes && memcmp(header, live ? "BBC2" : "BBC1", 4)) {
         memcpy(data, header, 4);
         size_t size = 4 + fread(data + 4, 1, sizeof data - 4, file);
@@ -812,6 +815,12 @@ static bool keeps_branches(const City *city, const City *previous)
 {
     if (city->branch_count < previous->branch_count ||
         city->story->extra_freezers < previous->story->extra_freezers) return false;
+    for (int i = 0; i < 2; ++i) {
+        const GiftOrder *old = &previous->story->gifts[i], *now = &city->story->gifts[i];
+        if (now->extra_slots < old->extra_slots || now->delivered < old->delivered) return false;
+        if (old->recipient && now->delivered == old->delivered &&
+            (now->recipient != old->recipient || now->cooldown > old->cooldown)) return false;
+    }
     for (size_t i = 0; i < previous->branch_count; ++i) {
         const CityBranch *a = &previous->branches[i], *b = &city->branches[i];
         if (a->id != b->id || a->station != b->station || a->number != b->number ||

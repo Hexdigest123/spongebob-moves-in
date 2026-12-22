@@ -227,14 +227,15 @@ static void batch_details(Ui *ui, int food, bool built, int slot, bool ready, bo
     const char *help = site >= 0 ? TextFormat("Building %s   %s",catalog[lot_kinds[site]].name,
                                                ui_countdown(d->construction[site])) :
                                   hint(d,food,built,slot,ready);
-    // Locate prefers a pickup to an empty slot. Explain that choice even
-    // when all the presses or freezers at the suggested shop are busy.
+    // Locate prefers a pickup to an empty slot, even at a fully busy shop.
     if (!full && city_second(g->city,r->station)) {
         int count = branch ? branch->slots : day_slots(d,r->station);
         for (int i = 0; i < count; ++i) {
             Job job = branch ? branch->jobs[i] : d->kitchen.jobs[job_slot(r->station,i)];
             if (job.food == food && !job.ticks) {
-                help = "A batch is ready to collect at this location.";
+                int who = gift_recipient(d,food);
+                help = who >= 0 ? TextFormat("Collect the gift for %s here.",resident_names[who]) :
+                                  "A batch is ready to collect at this location.";
                 break;
             }
         }

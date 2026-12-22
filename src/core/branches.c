@@ -4,15 +4,18 @@
 #include <stdlib.h>
 
 static const struct { int price, duration, slots, builder; } second[STATION_COUNT] = {
-    [GRILL]     = {SECOND_GRILL_PRICE, SECOND_GRILL_BUILD, 2, GRILL_BUILDER},
-    [SHAKE_BAR] = {SECOND_SHAKE_PRICE, SECOND_SHAKE_BUILD, 2, SHAKE_BUILDER},
-    [OVEN]      = {SECOND_OVEN_PRICE,  SECOND_OVEN_BUILD,  3, OVEN_BUILDER},
-    [FRUIT]     = {SECOND_FRUIT_PRICE, SECOND_FRUIT_BUILD, 2, FRUIT_BUILDER},
-    [JUICER]    = {SECOND_JUICE_PRICE, SECOND_JUICE_BUILD, 2, JUICE_BUILDER},
-    [FREEZER]   = {SECOND_ICE_PRICE,   SECOND_ICE_BUILD,   1, ICE_BUILDER}
+    [GRILL]     = {SECOND_GRILL_PRICE,   SECOND_GRILL_BUILD,   2, GRILL_BUILDER},
+    [SHAKE_BAR] = {SECOND_SHAKE_PRICE,   SECOND_SHAKE_BUILD,   2, SHAKE_BUILDER},
+    [OVEN]      = {SECOND_OVEN_PRICE,    SECOND_OVEN_BUILD,    3, OVEN_BUILDER},
+    [FRUIT]     = {SECOND_FRUIT_PRICE,   SECOND_FRUIT_BUILD,   2, FRUIT_BUILDER},
+    [JUICER]    = {SECOND_JUICE_PRICE,   SECOND_JUICE_BUILD,   2, JUICE_BUILDER},
+    [FREEZER]   = {SECOND_ICE_PRICE,     SECOND_ICE_BUILD,     1, ICE_BUILDER},
+    [FLORIST]   = {SECOND_FLOWER_PRICE,  SECOND_FLOWER_BUILD,  1, FLOWER_BUILDER},
+    [PERFUMERY] = {SECOND_PERFUME_PRICE, SECOND_PERFUME_BUILD, 1, PERFUME_BUILDER}
 };
 _Static_assert(STATION_COUNT <= 32, "One branch site bit per station");
 _Static_assert((int)FREEZER_COUNT <= BRANCH_JOB_COUNT, "All purchased freezers need a job slot");
+_Static_assert((int)GIFT_SLOTS <= BRANCH_JOB_COUNT, "All purchased gift slots must fit in the branch");
 
 int branch_price(Station station)
 {
@@ -32,7 +35,10 @@ int branch_slots(Station station)
 bool branch_slots_valid(const CityBranch *b)
 {
     if (!b || b->slots <= 0 || b->slots > BRANCH_JOB_COUNT) return false;
-    if (b->station == FREEZER && !b->construction) return b->slots <= FREEZER_COUNT;
+    if (!b->construction) {
+        if (b->station == FREEZER) return b->slots <= FREEZER_COUNT;
+        if (b->station == FLORIST || b->station == PERFUMERY) return b->slots <= GIFT_SLOTS;
+    }
     return b->slots == branch_slots(b->station);
 }
 

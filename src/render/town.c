@@ -240,9 +240,28 @@ static Rectangle barricade(Placement p, float zoom, ShopBadge badge)
     float s = fminf(1.35f, .72f+zoom*.28f);
     float base = p.ground.y+p.dst.width*.18f;
     // At low zoom the timer would grow over the plate on these shorter roofs.
-    if (badge.kind == JUICE_BAR || badge.kind == ICE_CREAM)
+    if (badge.kind == JUICE_BAR || badge.kind == ICE_CREAM || badge.kind == FLOWER_SHOP)
         s = fminf(s,(base-badge.center.y-20*badge.scale)/58);
+    if (badge.kind == PERFUME_SHOP) {
+        // Stand at the front of the 2x2 lot, below the gold shop pendant.
+        base = p.ground.y+32*zoom;
+        s = fminf(s,(base-p.dst.y-.79f*p.dst.height)/58);
+    }
     return (Rectangle){p.ground.x-54*s,base-58*s,108*s,58*s};
+}
+
+void draw_site_timer(const Art *art, Rectangle sign, int ticks, bool builder, bool queued, float opacity)
+{
+    int sec = (ticks+SIM_HZ-1)/SIM_HZ;
+    const char *time = queued ? "Queued" : TextFormat("%d:%02d",sec/60,sec%60);
+    Font font = art->title;
+    Vector2 size = MeasureTextEx(font,time,25,.5f);
+    float s = sign.width/108;
+    rlPushMatrix();
+    rlTranslatef(sign.x,sign.y,0);
+    rlScalef(s,s,1);
+    DrawTextEx(font,time,(Vector2){54-size.x/2,29-size.y/2},25,.5f,Fade(builder ? HL_VALID : WHITE,opacity));
+    rlPopMatrix();
 }
 
 // Keep the full blueprint faintly visible and assemble the painted building
@@ -283,12 +302,8 @@ static void paint_site(const Art *art, Placement p, int k, int facing, int ticks
         DrawLineEx((Vector2){11+19*i,13},(Vector2){19+19*i,7},6,WHITE);
     DrawRectangleRounded((Rectangle){5,16,98,27},.18f,8,(Color){13,52,76,255});
     for (int x = 11; x <= 97; x+=86) DrawCircle(x,29,2.4f,trim);
-    int sec = (ticks+SIM_HZ-1)/SIM_HZ;
-    const char *time = queued ? "Queued" : TextFormat("%d:%02d",sec/60,sec%60);
-    Font font = art->title;
-    Vector2 size = MeasureTextEx(font,time,25,.5f);
-    DrawTextEx(font,time,(Vector2){54-size.x/2,29-size.y/2},25,.5f,builder ? HL_VALID : WHITE);
     rlPopMatrix();
+    draw_site_timer(art,sign,ticks,builder,queued,1);
 }
 
 static void draw_site(const Game *g, const Art *art, Placement p, int index, int lot, float zoom)
@@ -396,10 +411,22 @@ ShopBadge shop_badge(const Game *g, int kind, Rectangle box, int facing,
     // Stay on opaque artwork in both elevations so the existing pick and
     // shadow masks include the whole plate. Mirror the mount, never the type.
     Vector2 mount = {.5f,.36f};
-    float scale = zoom_scale(g->camera.zoom);
+    float scale = zoom_scale(g->camera.zoom), max_width = 54;
     if (kind == BAKERY) mount = (Vector2){.525f,.36f}; // Front bread roll.
     if (kind == MARKET) mount = (Vector2){.355f,.48f};  // Left signpost.
     if (kind == JUICE_BAR) mount = (Vector2){.61f,.43f}; // Thatch below the barbell.
+    if (kind == FLOWER_SHOP) {
+        // The tiles below the right signpost clear the rear entrance arrow.
+        mount = (Vector2){.58f,.45f};
+        scale *= .8f;
+    }
+    if (kind == PERFUME_SHOP) {
+        // Low on the neck, clear of the pendant and both rows of pickups.
+        // Keep a full-height digit even though the plate can't widen as far.
+        mount = (Vector2){.47f,.572f};
+        scale *= .78f;
+        max_width = 40;
+    }
     if (kind == ICE_CREAM) {
         // The narrow roof panel clears ICE. On the back, use the blank sign
         // instead so the entrance chevron stays clear at minimum zoom.
@@ -408,7 +435,7 @@ ShopBadge shop_badge(const Game *g, int kind, Rectangle box, int facing,
     }
     if (kind == KELPSHAKE) mount = (Vector2){facing & 2 ? .54f : .485f,.408f};
     Vector2 center = {box.x+box.width*(facing & 1 ? 1-mount.x : mount.x),box.y+box.height*mount.y};
-    return (ShopBadge){center,scale,kind,number,branch};
+    return (ShopBadge){center,scale,max_width,kind,number,branch};
 }
 
 // A numbered porthole sits above the bottle label. Light one brass stud
@@ -468,14 +495,16 @@ void draw_shop_badge(const Game *g, const Art *art, ShopBadge badge, Color tint,
     const char *text = TextFormat("%d",badge.number);
     float r = catalog[KELPSHAKE].width*z*.131f;
     bool shake = badge.kind == KELPSHAKE;
-    float size = shake ? 1.55f*r : 25*z, span = shake ? 1.20f*r : 34*z;
+    float size = shake ? 1.55f*r : 25*z, span = shake ? 1.20f*r : (badge.max_width-20)*z;
     Vector2 m = MeasureTextEx(art->title,text,size,0);
     if (shake) shake_porthole(g,badge,r,tint,lights_only);
     else if (!lights_only) {
         Color face = badge.kind == BAKERY ? (Color){159,36,23,255} : (Color){22,48,83,255};
         if (badge.kind == JUICE_BAR) face = (Color){9,82,72,255};
         if (badge.kind == ICE_CREAM) face = (Color){136,26,81,255};
-        address_plate(badge.center,z,fminf(54,fmaxf(36,m.x/z+20)),face,tint);
+        if (badge.kind == FLOWER_SHOP) face = (Color){37,81,32,255};
+        if (badge.kind == PERFUME_SHOP) face = (Color){96,25,98,255};
+        address_plate(badge.center,z,fminf(badge.max_width,fmaxf(36,m.x/z+20)),face,tint);
     }
     if (m.x > span) {
         size *= span/m.x;
@@ -1244,6 +1273,11 @@ static Placement home_placement(const Game *g, HomeSprite s)
     return (Placement){s.box,ground};
 }
 
+Rectangle home_barricade(const Game *g, HomeSprite s, ShopBadge badge)
+{
+    return barricade(home_placement(g,s),zoom_scale(g->camera.zoom),badge);
+}
+
 static ShopBadge branch_badge(const Game *g, HomeSprite s)
 {
     if (!s.branch || (s.branch->construction && s.branch->station == SHAKE_BAR))
@@ -1281,7 +1315,7 @@ static void draw_home_sprite(const Game *g, const Art *art, HomeSprite s, bool m
     if (*timer)
         paint_site(art,p,o.kind,facing,*timer,s.branch ? branch_duration(s.branch->station) : HOUSE_BUILD,
                    hovered,s.branch && g->day.builder == branch_builder(s.branch->station),
-                   city_work_queued(g->city,&g->day,timer),barricade(p,z,badge));
+                   city_work_queued(g->city,&g->day,timer),home_barricade(g,s,badge));
     else draw_object(g,art,tex,o.kind,facing,p.dst,WHITE,branch_cooking(s.branch));
     if (s.branch && s.branch->station == GRILL && !*timer)
         draw_marquee(art,p.dst,facing,s.branch->opening,WHITE);
@@ -1598,7 +1632,7 @@ bool home_sprite_hit(const Game *g, const Art *art, HomeSprite s, Vector2 point)
     if (!s.home && !s.branch) return false;
     if (s.fish) return civilian_hit(g,art,s,point);
     if (*home_sprite_timer(s)) {
-        Rectangle sign = barricade(home_placement(g,s),zoom_scale(g->camera.zoom),branch_badge(g,s));
+        Rectangle sign = home_barricade(g,s,branch_badge(g,s));
         if (CheckCollisionPointRec(point,sign)) return true;
     }
     if (!CheckCollisionPointRec(point,s.box)) return false;

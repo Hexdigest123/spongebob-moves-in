@@ -33,49 +33,64 @@ static void sparkle(Vector2 p, float r, Color color)
 }
 
 typedef struct {
-    Vector2 source, center;
+    Vector2 source, target, center;
     Action action;
     int food;
     float radius;
 } Marker;
 
 typedef struct {
-    Rectangle view;
+    Rectangle area;
     Marker markers[PICKUP_CAPACITY];
     Rectangle reserved[3+FIND_COUNT];
     int count, occupied;
     float radius;
 } Layout;
 
+static bool clear_of_hud(const Layout *layout, Vector2 p, float radius)
+{
+    for (int i = 0; i < layout->occupied; ++i)
+        if (CheckCollisionCircleRec(p,radius,layout->reserved[i])) return false;
+    return true;
+}
+
+static float distance_squared(Vector2 a, Vector2 b)
+{
+    float dx = a.x-b.x, dy = a.y-b.y;
+    return dx*dx + dy*dy;
+}
+
 // Keep the full hover envelope free, including bob travel. Search outwards
 // from the preferred point only when another marker or resident is in the way.
-static bool free_center(const Layout *layout, Vector2 target, Vector2 *center)
+static bool free_center(Layout *layout, int index)
 {
-    float r = layout->radius + 6;
-    Rectangle view = layout->view;
-    float left = view.x+r+5, right = VIEW_W-left;
-    float top = view.y+118+r, bottom = 566-view.y-r;
+    Marker *marker = &layout->markers[index];
+    Vector2 target = marker->target;
+    float r = marker->radius + 6;
+    Rectangle area = layout->area;
+    float left = area.x+r, right = area.x+area.width-r;
+    float top = area.y+r, bottom = area.y+area.height-r;
     target.x = fminf(right, fmaxf(left, target.x));
     target.y = fminf(bottom, fmaxf(top, target.y));
     float step = r*.5f;
     float cost = INFINITY;
-    for (int ring = 0; ring*step < cost && ring*step < view.width; ++ring) {
+    // If even six diameters away is crowded, fit the whole set together.
+    for (int ring = 0; ring*ring < cost && ring <= 24; ++ring) {
         for (int y = -ring; y <= ring; ++y) {
             for (int x = -ring; x <= ring; ++x) {
                 if (y != -ring && y != ring && x != -ring && x != ring) continue;
                 Vector2 p = {target.x+x*step, target.y+y*step};
                 if (p.x < left || p.x > right || p.y < top || p.y > bottom) continue;
-                float distance = hypotf(x*step, y*step);
+                float distance = x*x+y*y;
                 if (distance >= cost) continue;
-                bool clear = true;
-                for (int i = 0; clear && i < layout->occupied; ++i)
-                    clear = !CheckCollisionCircleRec(p,r,layout->reserved[i]);
-                for (int i = 0; clear && i < layout->count; ++i) {
-                    Marker other = layout->markers[i];
-                    clear = hypotf(p.x-other.center.x,p.y-other.center.y) >= r + other.radius + 6;
+                bool clear = clear_of_hud(layout,p,r);
+                for (int i = 0; clear && i < index; ++i) {
+                    const Marker *other = &layout->markers[i];
+                    float gap = r + other->radius + 6;
+                    clear = distance_squared(p,other->center) >= gap*gap;
                 }
                 if (clear) {
-                    *center = p;
+                    marker->center = p;
                     cost = distance;
                 }
             }
@@ -84,11 +99,51 @@ static bool free_center(const Layout *layout, Vector2 target, Vector2 *center)
     return isfinite(cost);
 }
 
+static void place_markers(Layout *layout)
+{
+    if (!layout->count) return;
+    Rectangle area = layout->area;
+    float r = floorf(layout->markers[0].radius+7);
+    int columns = area.width/(2*r), rows = area.height/(2*r);
+    if (layout->count <= columns*rows) {
+        int i = 0;
+        while (i < layout->count && free_center(layout,i)) ++i;
+        if (i == layout->count) return;
+    }
+
+    // A whole town can finish while away. Find the largest regular spacing
+    // that fits all visible targets, then give each its nearest unused center.
+    enum { MAX_CELLS = 2*PICKUP_CAPACITY };
+    Vector2 cells[MAX_CELLS];
+    int count = 0;
+    for (;; --r) {
+        count = 0;
+        for (float y = area.y+r; y <= area.y+area.height-r; y += 2*r)
+            for (float x = area.x+r; x <= area.x+area.width-r; x += 2*r) {
+                Vector2 p = {x,y};
+                if (count < MAX_CELLS && clear_of_hud(layout,p,r)) cells[count++] = p;
+            }
+        // Even the smallest supported view has 39 x 14 cells at this limit.
+        if (count >= layout->count || r <= 16) break;
+    }
+    if (count < layout->count) layout->count = count;
+    for (int i = 0; i < layout->count; ++i) {
+        Marker *m = &layout->markers[i];
+        int best = 0;
+        for (int j = 1; j < count; ++j)
+            if (distance_squared(m->target,cells[j]) < distance_squared(m->target,cells[best])) best = j;
+        m->center = cells[best];
+        m->radius = fminf(m->radius,r-7);
+        cells[best] = cells[--count];
+    }
+}
+
 static void add_marker(Layout *layout, Vector2 source, Vector2 target, ActionType type, int slot, int food)
 {
-    Vector2 center;
-    if (layout->count == PICKUP_CAPACITY || !free_center(layout,target,&center)) return;
-    layout->markers[layout->count++] = (Marker){source,center,{type,slot},food,layout->radius};
+    if (layout->count == PICKUP_CAPACITY) return;
+    layout->markers[layout->count++] = (Marker){
+        .source=source,.target=target,.action={type,slot},.food=food,.radius=layout->radius
+    };
 }
 
 static Station building_station(int kind)
@@ -116,7 +171,34 @@ static bool visible_column(Rectangle view, Vector2 base, float top)
            base.y >= view.y && top < view.y+view.height;
 }
 
-static void place_markers(Layout *layout, const Ui *ui)
+// Size the rows by owned slots. Collecting one job leaves a gap so the
+// remaining jobs keep their preferred positions, even when some are running.
+static Vector2 slot_target(const Layout *layout, Vector2 roof, int kind, float z, int slots, int ordinal)
+{
+    float r = layout->radius;
+    int width = slots > 6 ? 4 : 3;
+    int row = ordinal / width;
+    int columns = slots - row*width;
+    if (columns > width) columns = width;
+    if (kind == FLOWER_SHOP || kind == PERFUME_SHOP) {
+        // When the HUD would push a row down onto the sign or stopper,
+        // place both rows beside the shop before resolving other collisions.
+        Rectangle toast = layout->reserved[0];
+        float top = roof.y-r-15 - ((slots-1)/width)*2*(r+8);
+        float min_y = toast.y+toast.height+r+8;
+        if (top < min_y) {
+            float half = (slots < width ? slots : width)*(r+8);
+            float offset = half+catalog[kind].width*z*.5f;
+            bool right = roof.x+offset+half <= layout->area.x+layout->area.width;
+            roof.x += right ? offset : -offset;
+            roof.y += min_y-top;
+        }
+    }
+    return (Vector2){roof.x + (2*(ordinal%width)-columns+1)*(r+8),
+                     roof.y - r - 15 - row*2*(r+8)};
+}
+
+static void gather_markers(Layout *layout, const Ui *ui)
 {
     static const float roof_height[KIND_COUNT] = {
         [PINEAPPLE] = 151, [DAVE_HOME] = 165, [ROCK_HOME] = 76, [MOAI] = 130,
@@ -127,7 +209,8 @@ static void place_markers(Layout *layout, const Ui *ui)
         [CHUMINATOR] = 96, [CHUM_BUCKET] = 163, [WORKSHOP] = 129, [POLICE_STATION] = 138,
     };
     const Game *g = ui->game;
-    Rectangle view = layout->view;
+    Rectangle view = view_bounds();
+    layout->area = (Rectangle){view.x+5,view.y+118,view.width-10,566-118-2*view.y};
     // Keep targets stable and exposed while successive collection toasts fade.
     layout->reserved[layout->occupied++] = (Rectangle){262,view.y+110,756,52};
     layout->reserved[layout->occupied++] = tray_box();
@@ -180,16 +263,11 @@ static void place_markers(Layout *layout, const Ui *ui)
                 add_marker(layout,roof,target,ACT_RENT,lot,-1);
             continue;
         }
-        // Keep the remaining bubbles under the player's cursor as the
-        // neighboring slots are collected. Reserve position zero for home rent.
+        // Reserve position zero for home rent.
         int home = station == HOME_KITCHEN;
         int slots = day_slots(&g->day,station) + home;
-        int width = slots > 6 ? 4 : 3;
         for (int j = 0; j < slots; ++j) {
-            int row = j / width;
-            int columns = row ? slots - width : (slots < width ? slots : width);
-            target.x = roof.x + (2*(j%width)-columns+1)*(r+8);
-            target.y = roof.y - r - 15 - row*2*(r+8);
+            target = slot_target(layout,roof,o.kind,z,slots,j);
             if (home && !j) {
                 if (!day_rent_left(&g->day,SPONGEBOB))
                     add_marker(layout,roof,target,ACT_RENT,lot,-1);
@@ -213,7 +291,7 @@ static void place_markers(Layout *layout, const Ui *ui)
         for (int j = 0; j < b->slots; ++j) {
             Job job = b->jobs[j];
             if (job.food < 0 || job.ticks) continue;
-            Vector2 target = {roof.x+(2*j-b->slots+1)*(r+8),roof.y-r-15};
+            Vector2 target = slot_target(layout,roof,kind,z,b->slots,j);
             add_marker(layout,roof,target,ACT_BRANCH_PICKUP,(int)i*BRANCH_JOB_COUNT+j,job.food);
         }
     }
@@ -266,8 +344,9 @@ void pickup_bubbles(Ui *ui)
 
 int pickup_targets(Ui *ui, Rectangle bounds[PICKUP_CAPACITY])
 {
-    Layout layout = {.view=view_bounds()};
-    place_markers(&layout,ui);
+    Layout layout = {0};
+    gather_markers(&layout,ui);
+    place_markers(&layout);
     Color tint = ui->draw ? bubble_tint(ui->game->sky_ticks) : WHITE;
     if (ui->draw)
         for (int i = 0; i < layout.count; ++i) {

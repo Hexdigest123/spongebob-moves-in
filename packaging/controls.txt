@@ -68,7 +68,7 @@ blenders are ready. Each green light beside a shop number means one busy
 blender. Each shake takes two kelp and three minutes at base speed.
 Both shops share upgrades, pantry space and Dave's Best Frenemies story.
 Buying KelpShake 2 upgrades this town to BBC8. Back up before switching builds.
-At 15 occupied homes and 100 civilian meals, City > Expansion offers four
+At 15 occupied homes and 100 civilian meals, City > Expansion offers six
 more shops. Each needs its original open. Buy them in any order, even
 before Krusty Krab 2 or KelpShake 2.
 Page 1: Bakery 2 costs 2,000 coins for three ovens. It opens in one minute.
@@ -83,6 +83,11 @@ six more freezers at each shop for 25 jelly each. Check the address
 before buying: a new freezer belongs to that location.
 Both take five minutes at 1x. Either purchase requires Wave 40 or later
 (BBCE). Patrick's Secret ice cream activity stays at his Rock.
+Page 2: Flower Shop 2 costs 7,000 coins and Perfume Shop 2 costs 10,000.
+Each takes five minutes at 1x and starts with one slot. Add up to six
+more slots at that address for 25 jelly each. Manage pots opens the same
+six pots from any of the four gift shops. Return to the numbered shop
+to continue crafting. Either purchase requires Wave 41 or later (BBCF).
 Garden plots: earn 3 extra spaces at 5 homes and 20 meals, then 3 more
 at 10 homes and 50 meals. Choose a garden plot in Build. Available Story
 plots come first at their usual prices. Each City plot costs 400 coins.
@@ -110,7 +115,7 @@ restaurant. Pick a dish and Follow to see the trip. The oldest matching
 wish gets priority. The customer eats at the restaurant during live play.
 You can still deliver a free serving by hand. The held meal then stays
 on the counter for another customer. Withdraw everything for manual play.
-Before any of the four 15-home shops are purchased, stocked towns use
+Before any of the six 15-home shops are purchased, stocked towns use
 BBCB if both grills are open and only grill counters hold food, or BBCC otherwise.
 Back up before switching to an earlier build.
 Drag meals from the Wishes tray onto a resident or their wish cloud.
@@ -150,6 +155,9 @@ Level 13 teaches Flower. At level 27 open Build > Gifts for the Flower Shop.
 Place free pots, plant and harvest Flowers, then arrange five into a bouquet.
 At level 30 with a pot and Judy or Mrs. Puff, mix perfume at the Perfume Shop.
 Use Find on the Gifts tray. Drag the gift onto the pink heart. Wishes returns to meals.
+When you're out of a gift, use Shop on its row to find a batch or a free slot.
+Both addresses share that gift's recipient and cooldown. Gifts earn coins
+and XP separately from civilian meals.
 Choose Put away on a decoration. Build > Decor > Storage places it again for free.
 Esc cancels placement and keeps its original facing in storage. Lights refund coins.
 

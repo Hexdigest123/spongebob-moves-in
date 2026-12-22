@@ -67,6 +67,12 @@ static int kelp_reserved(const Job *jobs, int count)
     return total;
 }
 
+static bool branch_recipe(const FirstDay *day, int food)
+{
+    // The Flower Shop teaches bouquets before the first pot can supply them.
+    return day_recipe(day,food) && (!gift_item(food) || day_built(day,FIRST_POT));
+}
+
 static bool jobs_valid(const FirstDay *day, const CityBranch *b, const City *city)
 {
     if (!day || !b) return false;
@@ -85,7 +91,7 @@ static bool jobs_valid(const FirstDay *day, const CityBranch *b, const City *cit
         }
         if (b->construction || i >= b->slots || (unsigned)job.food >= FOOD_COUNT ||
             orchard_only(job.food) || recipes[job.food].station != b->station ||
-            !day_recipe(day,job.food) || job.ticks < 0 ||
+            !branch_recipe(day,job.food) || job.ticks < 0 ||
             job.ticks > day_recipe_ticks(day,job.food)) return false;
     }
     // Match Story's kelp accounting, including ready batches. During restore
@@ -143,21 +149,32 @@ static CityBranch *open_branch(const City *city, CityId id)
     return &city->branches[b-city->branches];
 }
 
-bool branch_add_freezer(City *city, CityId id, int expected_slots)
+static bool add_slot(City *city, CityId id, Station station, int expected_slots, int limit, int price)
 {
     CityBranch *b = open_branch(city,id);
-    if (!b || b->station != FREEZER || b->number != 2 || b->slots != expected_slots ||
-        b->slots >= FREEZER_COUNT || city->story->jelly < FREEZER_SLOT_PRICE) return false;
-    city->story->jelly -= FREEZER_SLOT_PRICE;
+    if (!b || b->station != station || b->number != 2 || b->slots != expected_slots ||
+        b->slots >= limit || city->story->jelly < price) return false;
+    city->story->jelly -= price;
     ++b->slots;
     return true;
+}
+
+bool branch_add_freezer(City *city, CityId id, int expected_slots)
+{
+    return add_slot(city,id,FREEZER,expected_slots,FREEZER_COUNT,FREEZER_SLOT_PRICE);
+}
+
+bool branch_add_gift_slot(City *city, CityId id, Station station, int expected_slots)
+{
+    if (station != FLORIST && station != PERFUMERY) return false;
+    return add_slot(city,id,station,expected_slots,GIFT_SLOTS,GIFT_SLOT_PRICE);
 }
 
 static CityBranch *order_at(const City *city, CityId id, int slot, int food)
 {
     CityBranch *b = open_branch(city,id);
     if (!b || slot < 0 || slot >= b->slots || (unsigned)food >= FOOD_COUNT ||
-        !day_recipe(city->story,food) || city->story->jelly < recipe_jelly(food)) return NULL;
+        !branch_recipe(city->story,food) || city->story->jelly < recipe_jelly(food)) return NULL;
     return b;
 }
 

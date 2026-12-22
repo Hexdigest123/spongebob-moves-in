@@ -439,9 +439,12 @@ static bool source_sprite(const LightScene *scene, size_t i, Sprite *s)
     if (i < (size_t)scene->count) *s = scene->lots[i];
     else {
         HomeSprite entry = scene->homes.items[i-scene->count];
-        if (entry.fish || *home_sprite_timer(entry)) return false;
-        *s = (Sprite){entry.box,home_sprite_object(entry).kind,(int64_t)entry.depth,-1,false,
-                      home_sprite_facing(entry),{home_sprite_id(entry),false}};
+        if (entry.fish) return false;
+        bool site = *home_sprite_timer(entry) > 0;
+        int kind = home_sprite_object(entry).kind;
+        if (site && (!entry.branch || (kind != FLOWER_SHOP && kind != PERFUME_SHOP))) return false;
+        *s = (Sprite){entry.box,kind,(int64_t)entry.depth,-1,false,
+                      home_sprite_facing(entry),{home_sprite_id(entry),site}};
     }
     return windows(s->kind,s->facing)[0].rx != 0;
 }
@@ -781,6 +784,23 @@ void draw_sky(int ticks)
     sky(night,twilight,morning_sky(ticks));
 }
 
+// The compact gift shop signs need contrast at minimum zoom. Pick out just
+// the ink on each visible sign; the site still has no lit glass or spill.
+static void site_ink(const Game *g, const Art *art, const LightScene *scene, Sprite s,
+                     HomeSprite home, float night)
+{
+    const CityBranch *b = home.branch;
+    ShopBadge badge = shop_badge(g,s.kind,s.box,s.facing,b,false);
+    float opacity = .6f*night;
+    if (!covered(g,scene,s,art,badge.center))
+        draw_shop_badge(g,art,badge,Fade(WHITE,opacity),true);
+    Rectangle sign = home_barricade(g,home,badge);
+    Vector2 center = {sign.x+sign.width*.5f,sign.y+sign.height*.5f};
+    if (!covered(g,scene,s,art,center))
+        draw_site_timer(art,sign,b->construction,g->day.builder == branch_builder(b->station),
+                        city_work_queued(g->city,&g->day,&b->construction),opacity);
+}
+
 void draw_scene_lighting(const Game *g, const Art *art, HomeView homes)
 {
     draw_sky(g->sky_ticks);
@@ -819,7 +839,9 @@ void draw_scene_lighting(const Game *g, const Art *art, HomeView homes)
         if (front && !masked) mask_light(g,art,view,MASK_FOREGROUND,homes);
         if (!front && masked) unmask_light();
         masked = front;
-        illuminate(g,art,&scene,s,night,z,time,LIT_GLASS);
+        if (s.address.site && i >= (size_t)scene.count)
+            site_ink(g,art,&scene,s,homes.items[i-scene.count],night);
+        else illuminate(g,art,&scene,s,night,z,time,LIT_GLASS);
         if (outing) outing_bulbs(g,art,&scene,s,time);
     }
     if (masked) unmask_light();

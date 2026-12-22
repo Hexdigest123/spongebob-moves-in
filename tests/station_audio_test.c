@@ -156,7 +156,9 @@ static void second_locations(void)
         {.station=OVEN,.number=2,.slots=3},
         {.station=FRUIT,.number=2,.slots=2},
         {.station=JUICER,.number=2,.slots=2},
-        {.station=FREEZER,.number=2,.slots=1}
+        {.station=FREEZER,.number=2,.slots=1},
+        {.station=FLORIST,.number=2,.slots=1},
+        {.station=PERFUMERY,.number=2,.slots=1}
     };
     size_t count = sizeof shops/sizeof *shops;
     for (size_t i = 0; i < count; ++i)
@@ -182,7 +184,8 @@ static void second_locations(void)
     // Preserve each opening behind the earlier notice, with no repeat on resume.
     const char *const notices[STATION_COUNT] = {
         [OVEN]="Bakery 2 is open with 3 ovens!", [FRUIT]="Barg'N-Mart 2 is open with 2 fruit slots!",
-        [JUICER]="Juice Bar 2 is open with 2 presses!", [FREEZER]="Ice Cream Shop 2 is open with 1 freezer!"
+        [JUICER]="Juice Bar 2 is open with 2 presses!", [FREEZER]="Ice Cream Shop 2 is open with 1 freezer!",
+        [FLORIST]="Flower Shop 2 is open with 1 slot!", [PERFUMERY]="Perfume Shop 2 is open with 1 slot!"
     };
     for (size_t i = 2; i < count; i += 2) {
         for (int away = 0; away < 2; ++away) {
@@ -225,8 +228,11 @@ static void second_locations(void)
     shops[4].jobs[1] = (Job){APPLE_JUICE,20};
     shops[5].slots = FREEZER_COUNT;
     shops[5].jobs[FREEZER_COUNT-1] = (Job){SEA_SALT,20};
+    shops[6].slots = shops[7].slots = GIFT_SLOTS;
+    shops[6].jobs[GIFT_SLOTS-1] = (Job){BOUQUET,20};
+    shops[7].jobs[GIFT_SLOTS-1] = (Job){CAPSIZE,20};
     int before = restaurant_ready_count(&city);
-    CHECK(city_street_step(&city,1,true) && restaurant_ready_count(&city) == before+4);
+    CHECK(city_street_step(&city,1,true) && restaurant_ready_count(&city) == before+6);
     restaurant_ready_cue(&game,before);
     CHECK(game.cue == CUE_READY);
     game.cue = CUE_COLLECT;
