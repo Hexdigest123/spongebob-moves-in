@@ -11,9 +11,9 @@ typedef struct {
     int scene; // zero in town, destination index + 1 elsewhere
 } PickupBurst;
 
-// One second address per station, and one rent per resident (including both
-// officers). The map targets and reward flights share this upper bound.
-enum { PICKUP_CAPACITY = JOB_COUNT + STATION_COUNT * BRANCH_JOB_COUNT +
+// JOB_COUNT covers the originals. Allow every extra address its full queue,
+// plus one rent per resident, for both map targets and reward flights.
+enum { PICKUP_CAPACITY = JOB_COUNT + (BRANCH_LIMIT-1) * STATION_COUNT * BRANCH_JOB_COUNT +
                          RESIDENT_COUNT + CLEAR_JOB_COUNT + TREE_LIMIT };
 typedef struct {
     PickupBurst bursts[PICKUP_CAPACITY];

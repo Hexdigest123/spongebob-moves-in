@@ -17,9 +17,16 @@ typedef struct {
     int kind, number; // Zero until another address is purchased.
     const CityBranch *branch;
 } ShopBadge;
+ShopBadge shop_plate(int kind, int number, Rectangle box, int facing, float scale);
 ShopBadge shop_badge(const Game *g, int kind, Rectangle box, int facing,
                      const CityBranch *branch, bool preview);
 void draw_shop_badge(const Game *g, const Art *art, ShopBadge badge, Color tint, bool lights_only);
+
+// The two atlas rows (lit numeral and opening ribbon) belong to this address only.
+static inline bool grill_marquee(const CityBranch *b)
+{
+    return b && b->station == GRILL && b->number == 2;
+}
 
 // A frame borrows one of home or branch per sprite. Only homes have walkers,
 // with independent bounds and depth keys; either can be far off camera.

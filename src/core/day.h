@@ -23,7 +23,7 @@ typedef enum {
 } Lot;
 enum { PLOT_OFFER = LOT_COUNT, STORY_EXTRA_PLOTS = PLOT_COUNT - START_PLOTS,
        EXTRA_PLOTS = STORY_EXTRA_PLOTS + CITY_PLOTS };
-// Signed like lot+1. The City record saves the assignment with its station.
+// Signed like lot+1. These targets are for location 2; branch_target maps later locations.
 enum { GRILL_BUILDER = LOT_COUNT+1, SHAKE_BUILDER, OVEN_BUILDER, FRUIT_BUILDER,
        JUICE_BUILDER, ICE_BUILDER, FLOWER_BUILDER, PERFUME_BUILDER };
 enum { LIGHT_OFFER = LOT_COUNT + 1, LIGHT_COUNT = 7, LIGHT_LIMIT = 24 };
@@ -196,7 +196,7 @@ typedef struct {
     int upgrades[STATION_COUNT]; // permanent efficiency tier per production building
     int boost[STATION_COUNT]; // double production, remaining active (not production) ticks
     int builder; // Patrick: 0 free, -(lot+1) walking, +(lot+1) hammering
-    uint32_t branch_sites; // Derived on load from City construction, one bit per Station.
+    uint32_t branch_sites; // Derived from City construction, one bit per station and location.
     int opening_flips;
     uint64_t lot_flips; // bit per Lot, independent of live Town order
     uint32_t stored_decor; // Owned, off-map lots retain their facing bits.

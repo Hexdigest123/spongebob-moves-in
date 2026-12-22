@@ -3,6 +3,7 @@
 #include "core/level.h"
 #include "core/selling.h"
 #include "editor.h"
+#include "render/homes.h"
 #include "ui/widgets.h"
 
 #include <stdio.h>
@@ -931,7 +932,7 @@ static void orchard_regrowth(Ui *ui)
     CHECK(game.pickups.count == count && pickup_targets(ui,NULL) == TREE_LIMIT);
     CHECK(day_sell(d,FOOD_LIME,1));
     editor_action(&game,menus(&game,&art,false));
-    CHECK(d->trees[last].ticks && d->kitchen.stock[FOOD_LIME] == 72);
+    CHECK(d->trees[last].ticks && d->kitchen.stock[FOOD_LIME] == 90);
     CHECK(game.pickups.count == count+1 && d->kitchen.xp == before.kitchen.xp+1);
 
     for (int i = 0; i < TREE_TYPES; ++i) {
@@ -967,7 +968,7 @@ static void offline_pickups(void)
     d->gene_joined = d->neptune_joined = 1;
     d->wishes[DAVE].served = 1;
     d->growth_orders = 150;
-    d->kelp_harvests = 4;
+    d->kelp_harvests = 6;
     d->extra_freezers = FREEZER_COUNT-1;
     d->gifts[0].extra_slots = d->gifts[1].extra_slots = GIFT_SLOTS-1;
     d->city_plots = CITY_PLOTS;
@@ -975,33 +976,36 @@ static void offline_pickups(void)
     const int foods[STATION_COUNT] = {LETTUCE,PATTY,BUN,JELLIED_TOAST,APPLE,APPLE_JUICE,
         CHUM_CHUNKS,CHUM_PATTY,KELP_SHAKE,SEA_SALT,SEA_FLOWER,BOUQUET,CAPSIZE};
     for (int i = 0; i < JOB_COUNT; ++i) d->kitchen.jobs[i] = (Job){foods[job_station(i)],1};
-    CityBranch shops[STATION_COUNT] = {0};
-    City city = {.story=d,.attached=true,.branches=shops,.branch_capacity=STATION_COUNT};
+    CityBranch shops[(BRANCH_LIMIT-1)*STATION_COUNT] = {0};
+    City city = {.story=d,.attached=true,.branches=shops,.branch_capacity=sizeof shops/sizeof *shops};
     game.city = &city;
     int total = JOB_COUNT + TREE_LIMIT;
-    for (int s = 0; s < STATION_COUNT; ++s) {
-        if (!branch_slots(s)) continue;
-        CityBranch *b = &shops[city.branch_count++];
-        b->id = CITY_DYNAMIC+2*s;
-        b->number = 2;
-        b->station = s;
-        b->at = place_site(&sites,chain_kind(s));
-        b->slots = s == FREEZER ? FREEZER_COUNT : gift_item(foods[s]) ? GIFT_SLOTS : branch_slots(s);
-        for (int j = 0; j < BRANCH_JOB_COUNT; ++j)
-            b->jobs[j] = j < b->slots ? (Job){foods[s],1} : (Job){-1,0};
-        total += b->slots;
+    for (int number = 2; number <= BRANCH_LIMIT; ++number) {
+        for (int s = 0; s < STATION_COUNT; ++s) {
+            if (!branch_slots(s)) continue;
+            CityBranch *b = &shops[city.branch_count++];
+            b->id = CITY_DYNAMIC+2*city.branch_count;
+            b->number = number;
+            b->station = s;
+            b->at = place_site(&sites,chain_kind(s));
+            b->slots = s == FREEZER ? FREEZER_COUNT : gift_item(foods[s]) ? GIFT_SLOTS : branch_slots(s);
+            for (int j = 0; j < BRANCH_JOB_COUNT; ++j)
+                b->jobs[j] = j < b->slots ? (Job){foods[s],1} : (Job){-1,0};
+            total += b->slots;
+        }
     }
-    CHECK(city.branch_count == 8 && day_slots(d,FARM) == 24);
+    CHECK(city.branch_count == 16 && day_slots(d,FARM) == 24);
     CHECK(city_slots(&city,d,POTS) == 12 && city_stock_limit(&city,d,SEA_FLOWER) == 150 &&
           city_stock_limit(&city,d,CUP_CORAL) == 150);
-    // Keep an 8x6 orchard together even at maximum zoom. Five two-apple
-    // orders, twelve crops of five and two stored apples fill the stack.
-    d->kitchen.stock[APPLE] = 2;
+    // Keep an 8x6 orchard together even at maximum zoom. Seven two-apple
+    // orders, twelve crops of five and sixteen stored apples fill the stack.
+    d->kitchen.stock[APPLE] = 16;
+    d->kitchen.stock[FOOD_LIME] = 18;
     d->tree_seed = 1;
     for (int i = 0; i < TREE_LIMIT; ++i) {
         if (i == TREE_LIMIT-1) {
-            CHECK(day_stock_limit(d,FOOD_LIME) == 66 && city_stock_limit(&city,d,FOOD_LIME) == 70);
-            CHECK(city_stock_limit(&city,d,LEMON) == 72 && city_stock_limit(&city,d,BANANA) == 70);
+            CHECK(day_stock_limit(d,FOOD_LIME) == 66 && city_stock_limit(&city,d,FOOD_LIME) == 90);
+            CHECK(city_stock_limit(&city,d,LEMON) == 90 && city_stock_limit(&city,d,BANANA) == 90);
         }
         int kind = APPLE_TREE+i%TREE_TYPES;
         int x = 9+i%8, y = 20+i/8;
@@ -1015,7 +1019,8 @@ static void offline_pickups(void)
         stock[foods[s]] += city_slots(&city,d,s)*recipes[foods[s]].yield;
     for (int i = 0; i < TREE_TYPES; ++i) {
         int food = tree_defs[i].food;
-        CHECK(day_trees(d,APPLE_TREE+i) == 12 && city_stock_limit(&city,d,food) == 72);
+        CHECK(day_trees(d,APPLE_TREE+i) == 12 && day_stock_limit(d,food) == 72);
+        CHECK(city_stock_limit(&city,d,food) == 90);
         stock[food] += 12*(food == APPLE ? 5 : 6);
     }
     d->saved_at = 1;
@@ -1026,7 +1031,20 @@ static void offline_pickups(void)
     Rectangle boxes[PICKUP_CAPACITY];
     int n = pickup_targets(&ui,boxes);
     if (n != total) fprintf(stderr,"Offline pickup targets: %d of %d\n",n,total);
-    CHECK(n == total && n == 186);
+    CHECK(n == total && n == 218);
+    HomeView view = scene_homes(&game,&art);
+    CHECK(view.count == city.branch_count);
+    for (size_t i = 0; i < view.count; ++i) {
+        HomeSprite sprite = view.items[i];
+        const CityBranch *b = sprite.branch;
+        CHECK(b && city_locations(&city,b->station,true) == 3);
+        if (b->number != 3) continue;
+        ShopBadge plate = shop_badge(&game,chain_kind(b->station),sprite.box,b->facing,b,false);
+        CHECK(plate.number == 3);
+        for (int j = 0; j < n; ++j)
+            CHECK(!CheckCollisionPointCircle(plate.center,center(boxes[j]),boxes[j].width/2));
+    }
+    free_home_view(view);
     Action hits[PICKUP_CAPACITY];
     for (int i = 0; i < n; ++i) {
         Vector2 p = center(boxes[i]);

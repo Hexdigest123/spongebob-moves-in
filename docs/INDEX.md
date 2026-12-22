@@ -173,18 +173,18 @@ to whole batches. Capacity is derived from the town, not stored separately.
 | Item | Starting capacity | Fully expanded |
 |---|---:|---:|
 | Tomatoes, lettuce, onions, potatoes and kelp | 40 (3 plots) | 250 (24 plots) |
-| Krabby Patty, Salad, Sea Sir Salad, Jelly Patty and Kelp Fries | 10 (2 grill slots) | 45 (7 original + 2 second grill slots) |
-| Patty and ketchup | 20 | 55 |
-| Bun, plain Toast and Sponge Cake Square Bake | 20 | 55 (7 original + 3 second Bakery slots) |
-| Banana Banana Bread | 10 | 45 |
-| Croutons | 24 (3 batches) | 80 (10 batches) |
+| Krabby Patty, Salad, Sea Sir Salad, Jelly Patty and Kelp Fries | 10 (2 grill slots) | 55 (7 original + 2 per additional grill) |
+| Patty and ketchup | 20 | 65 |
+| Bun, plain Toast and Sponge Cake Square Bake | 20 | 70 (7 original + 3 per additional Bakery) |
+| Banana Banana Bread | 10 | 60 |
+| Croutons | 24 (3 batches) | 104 (13 batches) |
 | Jellied Toast | 10 (1 kitchen slot) | 35 (6 slots) |
-| Apples, oranges, lemons and limes | 40 | 72 each (12 matching trees) |
-| Bananas / each of six Juice Bar drinks | 40 / 10 | 70 (5 fruit slots) / 25 (5 presses) |
-| Sea Salt Ice Cream and Salty Banana / Banana Ice Cream | 10 / 20 | 75 / 85 (14 freezers) |
+| Apples, oranges, lemons and limes | 40 | 90 each (7 market slots); 12 matching trees guarantee at least 72 |
+| Bananas / each of six Juice Bar drinks | 40 / 10 | 90 (7 fruit slots) / 35 (7 presses) |
+| Sea Salt Ice Cream and Salty Banana / Banana Ice Cream | 10 / 20 | 110 / 120 (21 freezers) |
 | Flower and Cup Coral | 40 (1 pot) | 150 (12 pots) |
-| Friendly Flower Bouquet and Capsize For Her | 10 (1 slot) | 75 per gift (7 slots at each address) |
-| Kelp Shake | 10 (2 blenders) | 20 (4 blenders) |
+| Friendly Flower Bouquet and Capsize For Her | 10 (1 slot) | 110 per gift (7 slots at each of three addresses) |
+| Kelp Shake | 10 (2 blenders) | 30 (6 blenders) |
 | Chum Chunks / Patty / Burger | 21 / 20 / 10 | 21 / 25 / 15 |
 
 Currency is separate. Older over-limit stock remains
@@ -1437,10 +1437,10 @@ homes and 100 civilian meals, every chain in City → Expansion can have
 two locations. On page two, Flower Shop 2 costs 7,000 coins and Perfume
 Shop 2 costs 10,000. Each needs its own original open and takes five
 production minutes. Each starts with one slot and can buy six more for
-25 jelly each. All four shops use the same set of up to twelve pots. Each product keeps
+25 jelly each. All gift shops use the same set of up to twelve pots. Each product keeps
 one recipient, cooldown and Passport history. Gifts stay on the Gifts
 tray and never count as civilian meals. After Full house, Build → Gifts
-lists the second addresses below the originals. Find or move an owned
+lists additional addresses below the originals. Find or move an owned
 shop, including one still under construction. For an unpurchased location,
 open its Expansion page and use Back to return to Gifts.
 
@@ -1448,7 +1448,7 @@ open its Expansion page and use Back to return to Gifts.
 |---|---|---|
 | Sites, production and saved gifts | `src/core/{branches.h,branches.c,branch_jobs.c,day.h,gifts.c,city_save.c}`, `tests/{branches,counter_save}_test.c` | Open the second Flower Shop before placing a pot. Verify that only a town with a pot can have a paid bouquet job. Preserve the slots at each shop and the two shared gift histories. |
 | Navigation and gift controls | `src/{game.h,story.c,restaurant.c,city_menu.c,platform/input.c}`, `src/ui/{city,menus,neighborhood,production,recipes,tasks,wishes}.c`, `src/ui/widgets.h` | Build → Gifts links to each branch by address. Manage pots returns to the selected address. `ui_producer_target` locates the next pickup or available shop. Add slot checks the shop and count. A changed finish price cancels the payment. |
-| Address signs and pickup bubbles | `src/render/{town.c,homes.h,lighting.c}`, `src/pickups.h`, `src/ui/pickups.c`, `tests/{branch_render,pantry}_test.c` | Four Flower Shop facings and two Perfume Shop facings. Seven slots use rows of four and three. If pickups cannot fit near their buildings, the visible bubbles use a compact grid. Check 186 pickups at once after time away. |
+| Address signs and pickup bubbles | `src/render/{town.c,homes.h,lighting.c}`, `src/pickups.h`, `src/ui/pickups.c`, `tests/{branch_render,pantry}_test.c` | Four Flower Shop facings and two Perfume Shop facings. Seven slots use rows of four and three. If pickups cannot fit near their buildings, the visible bubbles use a compact grid. Check 218 pickups at once after time away. |
 | Walkthroughs and controls | `tests/{city_menu,gifts,passport,station_audio}_test.c`, `docs/progression.html`, `packaging/controls.txt` | Check the two shop pairs in either order. Retrieve gifts, give them to their named recipients and verify the single reward and cooldown for each. |
 
 **City gardens (HEX-593):** `src/core/{expansion,production,day}.{c,h}` keeps
@@ -1536,7 +1536,7 @@ eligibility and the next pickup. See `tests/{civilian_wishes,civilian_meal,shake
 `docs/progression.html` and `packaging/controls.txt`. Run `civilian_meal_test --render`
 to check the straw against all 53 mouths in both directions.
 
-**Civilian counters (HEX-589, HEX-592):** Open Krusty Krab 2 or KelpShake 2 to
+**Civilian counters (HEX-589, HEX-592):** Open any extra Krusty Krab or KelpShake to
 enable four optional spaces at each open Krusty Krab, Bakery, Juice Bar
 and Ice Cream Shop. KelpShake counters also require Dave's first
 transformation. The player chooses prepared meals and quantities.
@@ -1616,6 +1616,29 @@ count from one to six. Each 20-byte pot record stores signed x and y,
 facing, crop and remaining ticks. The existing lot mask distinguishes
 (-1, -1) from an absent pot. A stale save cannot replace a pot placement,
 move or harvest, including in Story before the first paid pot.
+
+**Third locations (HEX-586, HEX-592, HEX-594):** At 25 occupied civilian
+homes and 200 civilian meals, each eligible chain can have three locations.
+Open the original and buy number 2 before buying number 3. Sites count, so
+the two purchases can overlap if both workers are free. Each address uses
+the second shop's price, duration and starting capacity. Only Krusty Krab 2
+has the illuminated marquee and Grand Opening. Number 3 uses a numbered
+plate and opens automatically. The 35/300 milestone is a preview.
+With eight kelp in reserve and immediate harvesting, twenty kelp plots
+can supply all six base-speed blenders for 120 shakes per production hour.
+
+| What | Paths | Checks |
+|---|---|---|
+| Ownership, work and production | `src/core/{branches.c,branches.h,branch_jobs.c,work.c,day.h,city_save.c}`, `tests/{branches,branch_jobs,counter_save}_test.c` | Look up a sibling with `city_numbered`, retain its permanent ID. `branch_target` and `branch_site_bit` use the station and address number. Move, finish and reload one site while Patrick is working at another. |
+| Locations, menus and guidance | `src/{city_menu.c,city_menu.h,editor.c,game.h,restaurant.c,story.c}`, `src/ui/{activities,city,level,menus,neighborhood,production,recipes,story,tasks,wishes}.c`, `tests/{city_menu,passport,station_audio}_test.c` | Group each chain on one Locations page. Check Build → Gifts, local purchases, boosts, shared upgrades, blocked pickups, the selected pot return address and stale confirmations. |
+| Map and pickups | `src/render/{town.c,lighting.c,homes.h,walk.c}`, `src/ui/{widgets.c,widgets.h,pickups.c}`, `src/pickups.h`, `tests/{branch_render,pantry}_test.c` | Reuse existing shop art. Check placement, signs, all facings, night lighting, hit targets, free moves and full queues at all three shops. |
+| Counter addresses | `src/core/{counter.h,counter.c,counter_walk.c,demand.c}`, `tests/{civilian_wishes,demand,counter_save}_test.c` | Counters 11–15 belong to the third grill, shake bar, Bakery, Juice Bar and Ice Cream Shop, respectively. All 15 can hold 60 servings in total. |
+
+Buying any third location requires `BBCJ` (Wave 45). Keep the 100-byte
+branch records in purchase order with a unique number per chain. The
+builder flag applies to one record. The paid pot count may now be zero.
+Counter records continue to identify permanent addresses. Existing towns
+stay on the earliest format that represents their actual purchases.
 
 `BBC1` is the isolated engineering format. Story rejects it and the
 engineering writer refuses to replace Story files.

@@ -222,8 +222,11 @@ static void place_bar(Ui *ui)
     bool flip = catalog_flippable(g->preview.kind);
     if (g->mode == STORY && g->branch_preview) {
         Station station = g->branch_station;
-        snprintf(title,sizeof title,"%s %s 2",g->branch_moving ? "Move" : "Place",chain_name(station));
-        if (ok) line = g->branch_moving ? "Free move  /  Keep all orders and progress" :
+        snprintf(title,sizeof title,"%s %s %d",g->branch_moving ? "Move" : "Place",chain_name(station),g->branch_number);
+        if (!branch_preview_current(g)) {
+            ok = false;
+            line = "Check your coins and choose the shop again in City.";
+        } else if (ok) line = g->branch_moving ? "Free move  /  Keep all orders and progress" :
             TextFormat("%d coins / %s / %s / %s",branch_price(station),
                        ui_countdown(ui_job_eta(g,branch_duration(station))),branch_capacity_label(station),
                        g->pinned ? "Confirm to build" : "Click to pin");
@@ -273,8 +276,9 @@ static void place_bar(Ui *ui)
         ui_bar_button(ui, UI_BLUE, (Rectangle){558, y-35, 164, 70}, "Flip (F)", ACT(ACT_FLIP, 0), true);
     int spread = turn ? 326 : flip ? 160 : 74;
     ui_icon_button(ui, UI_CANCEL, GLYPH_NONE, (Vector2){640-spread, y}, 96, "Cancel", ACT(ACT_CLOSE, 0), true);
+    int quote = g->mode == STORY && g->branch_preview ? branch_confirm_value(g) : new_pot ? g->pot_offer : 0;
     ui_icon_button(ui, UI_TICK, GLYPH_NONE, (Vector2){640+spread, y-6}, 116, "Confirm",
-                   ACT(ACT_CONFIRM, new_pot ? g->pot_offer : 0), ok && g->pinned);
+                   ACT(ACT_CONFIRM, quote), ok && g->pinned);
 }
 
 static void roads_bar(Ui *ui)

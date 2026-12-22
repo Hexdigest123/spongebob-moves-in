@@ -117,6 +117,13 @@ static void tray_slot(Ui *ui, int food, Vector2 p)
         ui_key_chip(ui,amount,(Vector2){x+28,p.y+6},29);
     if (hot && !carrying) {
         const char *label = count ? recipes[food].name : meal_hint(food);
+        if (!count && city_second(g->city,recipes[food].station)) {
+            int seconds;
+            Action target = ui_producer_target(g,food,&seconds);
+            const CityBranch *b = target.type == ACT_BRANCH_FIND ? city_branch(g->city,target.value) : NULL;
+            label = TextFormat("%s %s at the %s %d",seconds == 0 ? "Collect" : seconds > 0 ? "Making" : "Make",
+                               recipes[food].name,chain_name(recipes[food].station),b ? b->number : 1);
+        }
         ui_text(ui,ui->art->title,label,(Vector2){x+80+ui_measure(ui->art->title,label,24).x/2,p.y},24,UI_CREAM);
     }
 }
@@ -184,7 +191,8 @@ static void gift_shelf(Ui *ui, Rectangle box)
                 ui_text(ui,title,label,(Vector2){x+73+width/2,y+65},24,UI_CREAM);
             }
         }
-        const char *label = stock ? "Find" : find.type == ACT_BRANCH_FIND ? "Shop 2" :
+        const CityBranch *b = find.type == ACT_BRANCH_FIND ? city_branch(g->city,find.value) : NULL;
+        const char *label = stock ? "Find" : b ? TextFormat("Shop %d",b->number) :
                             city_second(g->city,recipes[food].station) ? "Shop 1" : "Shop";
         ui_bar_button(ui,UI_BLUE,(Rectangle){tile.x+2,y+124,tile.width-4,43},label,find,!stock || !left);
     }

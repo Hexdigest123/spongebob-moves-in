@@ -81,7 +81,14 @@ static void locator(Ui *ui)
     Vector2 p = cell_screen(g->camera,o.x+(f.w-1)*.5f,o.y+(f.h-1)*.5f);
     float r = zoom_scale(g->camera.zoom)*(o.kind == BOATING_SCHOOL ? 30*f.w : catalog[o.kind].width*.5f);
     DrawEllipseLinesV(p,r,r*.44f,UI_HONEY);
-    ui_text(ui,ui->art->title,TextFormat("Click the %s",catalog[o.kind].name),
+    const char *name = catalog[o.kind].name;
+    for (size_t i = 0; i < city_branch_count(g->city); ++i) {
+        if (chain_kind(city_branch(g->city,i)->station) == o.kind) {
+            name = TextFormat("%s 1",name);
+            break;
+        }
+    }
+    ui_text(ui,ui->art->title,TextFormat("Click the %s",name),
             (Vector2){p.x,p.y+r*.44f+25},31,UI_CREAM);
 }
 
@@ -173,7 +180,7 @@ void pantry_panel(Ui *ui)
         int kind = wood ? -1 : jar ? NET_STORE : parts ? CHUM_BUCKET : (int)recipe_source(i);
         if (hover) ui->act = selling ? (Action){ACT_SALE_OPEN,i} :
                              wood ? (Action){ACT_FINDS,0} : kind == FLOWER_POT ? (Action){ACT_FIND_POT,i} :
-                             (Action){ACT_FIND,kind};
+                             i < FOOD_COUNT ? ui_producer_target(ui->game,i,NULL) : (Action){ACT_FIND,kind};
         card(ui,box,hover);
         float coin = compact ? 23 : 30;
         if (eligible)
@@ -198,8 +205,14 @@ void pantry_panel(Ui *ui)
             text(ui,space > 0 ? TextFormat("%d free",space) : "Full",x,y+11,badge_width-8,19,UI_CREAM);
         }
         const char *label = wood ? "Driftwood" : jar ? "Jelly" : parts ? "Robot parts" : recipes[i].name;
-        if (hover) label = wood ? "Town finds" : selling ? TextFormat("Sell %s",label) :
-                           TextFormat("Find %s",catalog[kind].name);
+        if (hover) {
+            if (wood) label = "Town finds";
+            else if (selling) label = TextFormat("Sell %s",label);
+            else if (i < FOOD_COUNT && !orchard_only(i) && city_second(ui->game->city,recipes[i].station)) {
+                const CityBranch *b = ui->act.type == ACT_BRANCH_FIND ? city_branch(ui->game->city,ui->act.value) : NULL;
+                label = TextFormat("Find %s %d",catalog[kind].name,b ? b->number : 1);
+            } else label = TextFormat("Find %s",catalog[kind].name);
+        }
         text(ui,label,cx,box.y+(rows >= 4 ? 63 : rows == 3 ? 94 : 140),box.width-18,
              rows >= 4 ? 23 : rows == 3 ? 26 : 30,UI_BARK);
         if (ui->draw && selling && !eligible)

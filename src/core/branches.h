@@ -4,6 +4,7 @@
 #include "core/expansion.h"
 
 enum {
+    BRANCH_LIMIT = 3, // Includes the original Story shop.
     BRANCH_JOB_COUNT = 7,
     SECOND_GRILL_PRICE = 5000, SECOND_GRILL_BUILD = 120*SIM_HZ,
     SECOND_SHAKE_PRICE = 2500, SECOND_SHAKE_BUILD = 300*SIM_HZ,
@@ -24,18 +25,23 @@ typedef struct {
     Job jobs[BRANCH_JOB_COUNT];
 } CityBranch;
 
-// Second locations only. Unsupported stations return zero. Duration is in production ticks.
+// Each extra location has the same price, duration (production ticks) and starting slots.
+// Unsupported stations return zero.
 int branch_price(Station station);
 int branch_duration(Station station);
 int branch_slots(Station station); // Starting capacity. Use CityBranch.slots after purchase.
 bool branch_slots_valid(const CityBranch *branch);
-int branch_builder(Station station);
-bool branch_building(const FirstDay *day, Station station);
-// Both walking and hammering identify the same station. Other assignments return STATION_COUNT.
+int branch_builder(Station station); // Target for location 2.
+int branch_target(Station station, int number); // Positive, or zero for an invalid address.
+uint32_t branch_site_bit(Station station, int number);
+bool branch_building(const FirstDay *day, Station station); // Any site in the chain.
+// Walking and hammering identify the same address. Other assignments return STATION_COUNT and 0.
 Station branch_builder_station(int builder);
+int branch_builder_number(int builder);
 size_t city_branch_count(const City *city);
 const CityBranch *city_branch(const City *city, size_t index);
 const CityBranch *city_location(const City *city, CityId id);
+const CityBranch *city_numbered(const City *city, Station station, int number); // Extras only.
 const CityBranch *city_second(const City *city, Station station);
 int city_locations(const City *city, Station station, bool include_sites);
 // Prefer a waiting pickup, then a free slot. Ties stay at the original.

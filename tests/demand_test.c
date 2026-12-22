@@ -1,4 +1,4 @@
-/* HEX-592, HEX-589: live meal demand and paged diners share one read-only view. */
+/* HEX-592, HEX-589, HEX-594: live meal demand and paged diners share one read-only view. */
 #include "core/demand.h"
 #include "core/city_internal.h"
 #include "core/level.h"
@@ -271,6 +271,84 @@ static void shop_pickups(void)
     CHECK(rows[0].counter == COUNTER_SHAKE && rows[0].fish == homes[COUNT-1].fish);
 }
 
+static void third_shops(void)
+{
+    static const struct { int counter, food; const char *name; } shops[] = {
+        {COUNTER_SHAKE_3,KELP_SHAKE,"KelpShake 3"}, {COUNTER_ICE_3,SEA_SALT,"Ice Cream Shop 3"},
+        {COUNTER_BAKERY_3,TOAST,"Bakery 3"}, {COUNTER_JUICE_3,APPLE_JUICE,"Juice Bar 3"},
+        {COUNTER_GRILL_3,BURGER,"Krusty Krab 3"}
+    };
+    enum { COUNT = sizeof shops/sizeof *shops };
+    CHECK(COUNTER_GRILL_3 == 11 && COUNTER_SHAKE_3 == 12 && COUNTER_BAKERY_3 == 13 &&
+          COUNTER_JUICE_3 == 14 && COUNTER_ICE_3 == 15 && COUNTER_SHOPS == 15);
+    CHECK(!counter_index(FRUIT,3) && !counter_index(FLORIST,3) && !counter_index(PERFUMERY,3));
+    CHECK(!counter_index(GRILL,4) && !counter_location(NULL,COUNTER_GRILL_3));
+    FirstDay day;
+    City city;
+    CityHome homes[COUNT];
+    CityBranch branches[2*COUNT] = {0};
+    populate(&city,&day,homes,COUNT);
+    city.branches = branches;
+    for (int i = 0; i < COUNT; ++i) {
+        int food = shops[i].food, index = shops[i].counter;
+        Station s = recipes[food].station;
+        CHECK(counter_index(s,3) == index && counter_station(index) == s && counter_number(index) == 3);
+        CHECK(!strcmp(counter_name(index),shops[i].name));
+        for (int n = 2; n <= 3; ++n) {
+            CityBranch *b = &branches[2*i+n-2];
+            *b = (CityBranch){.id=CITY_DYNAMIC+2*i+n,.station=s,.number=n,.slots=branch_slots(s)};
+            for (int j = 0; j < BRANCH_JOB_COUNT; ++j) b->jobs[j].food = -1;
+            b->jobs[0] = (Job){food,n == 2 ? 10 : 0};
+        }
+        day.kitchen.jobs[job_slot(s,0)] = (Job){food,0};
+    }
+
+    // KelpShake 3 alone unlocks counters, but Dave must taste the shakes first.
+    city.branch_count = 2;
+    branches[0].construction = 1;
+    branches[0].jobs[0] = (Job){-1,0};
+    CHECK(counter_open(&city) && !counter_location(&city,COUNTER_SHAKE_3));
+    CHECK(!counter_accepts(&day,COUNTER_SHAKE_3,KELP_SHAKE));
+    day.kelp_furry = 1;
+    CHECK(!counter_location(&city,COUNTER_SHAKE_2) && !counter_location(&city,COUNTER_ICE_3));
+    CHECK(counter_location(&city,COUNTER_SHAKE_3) == branches[1].id);
+    city.branch_count = 2*COUNT;
+    for (int i = 0; i < COUNT; ++i) {
+        int food = shops[i].food, index = shops[i].counter;
+        CHECK(counter_location(&city,index) == branches[2*i+1].id);
+        day.kitchen.stock[food] = city_stock_limit(&city,&day,food);
+        CHECK(!counter_accepts(&day,index,shops[(i+1)%COUNT].food));
+        CHECK(counter_change(&city,index,food,4) && !counter_change(&city,index,food,1));
+        CHECK(!city_batch_fits(&city,&day,food));
+        homes[i].wish.food = food;
+        homes[i].wish.fallback = TOAST;
+        homes[i].wish.excluded = SALAD;
+        city.counters[index-1][3] = (CounterPortion){food,homes[i].fish,homes[i].wish.offer};
+    }
+    CHECK(counters_valid(&city) && counter_held(&city,-1) == 4*COUNT);
+    CityDemand summary;
+    Diner rows[COUNT];
+    city_demand(&city,&day,DEMAND_ASSIGNED,&summary);
+    CHECK(city_diners(&city,&day,DEMAND_ASSIGNED,-1,0,rows,COUNT) == COUNT);
+    for (int i = 0; i < COUNT; ++i) {
+        int food = shops[i].food;
+        Station s = recipes[food].station;
+        DishDemand d = summary.dish[food];
+        CHECK(rows[i].counter == shops[i].counter && rows[i].fish == homes[i].fish);
+        CHECK(d.held == 4 && d.assigned == 1 && !d.wanted && d.stock == day.kitchen.stock[food]);
+        CHECK(d.slots == day_slots(&day,s)+(s == SHAKE_BAR ? 1 : 2)*branch_slots(s));
+        CHECK(d.ready == 2 && d.cooking == (s != SHAKE_BAR) && d.active == d.ready+d.cooking);
+    }
+    branches[1].slots = BRANCH_JOB_COUNT+1;
+    city_demand(&city,&day,DEMAND_ALL,&summary);
+    CHECK(summary.dish[KELP_SHAKE].slots == day_slots(&day,SHAKE_BAR) && summary.dish[KELP_SHAKE].ready == 1);
+    branches[1].slots = branch_slots(SHAKE_BAR);
+    branches[1].construction = 1;
+    CHECK(!counters_valid(&city) && !counter_change(&city,COUNTER_SHAKE_3,KELP_SHAKE,-1));
+    CHECK(!counter_serve(&city,&city.counters[COUNTER_SHAKE_3-1][3],NULL));
+    CHECK(counter_held(&city,KELP_SHAKE) == 4 && !city_served(&city));
+}
+
 static void reserved(void)
 {
     FirstDay day;
@@ -344,6 +422,7 @@ int main(void)
     crowd();
     assigned();
     shop_pickups();
+    third_shops();
     reserved();
     wallet();
     production();

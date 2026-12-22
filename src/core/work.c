@@ -468,7 +468,7 @@ static bool leash_valid(const FirstDay *day)
 static bool builder_site(const FirstDay *day, int builder)
 {
     if (builder < -LOT_COUNT || builder > LOT_COUNT)
-        return branch_building(day,branch_builder_station(builder));
+        return day->branch_sites & branch_site_bit(branch_builder_station(builder),branch_builder_number(builder));
     return day_skip_cost(day,(builder > 0 ? builder : -builder)-1) > 0;
 }
 
@@ -834,9 +834,9 @@ bool day_send_builder(FirstDay *day, int lot)
 bool city_send_builder(City *city, CityId address)
 {
     const CityBranch *b = city_location(city,address);
-    if (!b || b->number != 2 || !b->construction || !city->attached) return false;
-    int owner = branch_builder(b->station);
-    if (!owner || !branch_building(city->story,b->station) || !available(city->story,PATRICK) ||
+    if (!b || b->construction <= 0 || !city->attached) return false;
+    int owner = branch_target(b->station,b->number);
+    if (!owner || !builder_site(city->story,owner) || !available(city->story,PATRICK) ||
         !work_valid(city->story) || city_work_queued(city,city->story,&b->construction)) return false;
     city->story->builder = -owner;
     return true;

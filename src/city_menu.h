@@ -12,6 +12,13 @@ typedef struct {
     CityDemand demand;
 } CityPage;
 
+// Build and Gifts use the station ID for shop 2, the next range for shop 3.
+static inline int branch_offer_key(Station station, int number)
+{
+    return (number-2)*STATION_COUNT+(int)station;
+}
+
+int city_menu_offer(const Game *g, Station station, CityProgress progress);
 void city_menu_page(const Game *g, CityPage *view);
 void city_menu_action(Game *g, Action action);
 

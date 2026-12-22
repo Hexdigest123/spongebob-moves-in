@@ -389,15 +389,20 @@ void draw_marquee(const Art *art, Rectangle box, int facing, bool opening, Color
     }
 }
 
+static int branch_number(const Game *g, const CityBranch *branch)
+{
+    if (branch) return branch->number;
+    return g->branch_number ? g->branch_number : 2;
+}
+
 ShopBadge shop_badge(const Game *g, int kind, Rectangle box, int facing,
                      const CityBranch *branch, bool preview)
 {
-    // The Krusty Krab has its own lettered marquee and opening ribbon.
-    if (g->mode != STORY || kind == KRUSTY_KRAB || civilian_house_kind(kind)) return (ShopBadge){0};
+    if (g->mode != STORY || civilian_house_kind(kind)) return (ShopBadge){0};
     int number = 0;
-    if (branch) number = branch->number;
-    else if (preview && g->branch_preview && chain_kind(g->branch_station) == kind) number = 2;
-    else {
+    if (branch || (preview && g->branch_preview && chain_kind(g->branch_station) == kind))
+        number = branch_number(g,branch);
+    else if (kind != KRUSTY_KRAB) {
         // A paid site already distinguishes the original, even before opening.
         for (size_t i = 0, n = city_branch_count(g->city); i < n; ++i) {
             if (chain_kind(city_branch(g->city,i)->station) == kind) {
@@ -407,11 +412,25 @@ ShopBadge shop_badge(const Game *g, int kind, Rectangle box, int facing,
         }
     }
     if (!number) return (ShopBadge){0};
+    ShopBadge badge = shop_plate(kind,number,box,facing,zoom_scale(g->camera.zoom));
+    if (badge.number) badge.branch = branch;
+    return badge;
+}
+
+ShopBadge shop_plate(int kind, int number, Rectangle box, int facing, float scale)
+{
+    // Keep the original grill unmarked and the second grill's existing marquee.
+    if (!number || (kind == KRUSTY_KRAB && number <= 2)) return (ShopBadge){0};
 
     // Stay on opaque artwork in both elevations so the existing pick and
     // shadow masks include the whole plate. Mirror the mount, never the type.
     Vector2 mount = {.5f,.36f};
-    float scale = zoom_scale(g->camera.zoom), max_width = 54;
+    float max_width = 54;
+    if (kind == KRUSTY_KRAB) {
+        // On the far roof arch, clear of the smokestack, flags and side window.
+        mount = (Vector2){.72f,.315f};
+        max_width = 42;
+    }
     if (kind == BAKERY) mount = (Vector2){.525f,.36f}; // Front bread roll.
     if (kind == MARKET) mount = (Vector2){.355f,.48f};  // Left signpost.
     if (kind == JUICE_BAR) mount = (Vector2){.61f,.43f}; // Thatch below the barbell.
@@ -435,7 +454,7 @@ ShopBadge shop_badge(const Game *g, int kind, Rectangle box, int facing,
     }
     if (kind == KELPSHAKE) mount = (Vector2){facing & 2 ? .54f : .485f,.408f};
     Vector2 center = {box.x+box.width*(facing & 1 ? 1-mount.x : mount.x),box.y+box.height*mount.y};
-    return (ShopBadge){center,scale,max_width,kind,number,branch};
+    return (ShopBadge){center,scale,max_width,kind,number,NULL};
 }
 
 // A numbered porthole sits above the bottle label. Light one brass stud
@@ -698,12 +717,12 @@ static void draw_placement(const Game *game, const Art *art)
     const Placement p = place_object(game,art,g,game->preview_flipped);
     draw_shadow(p.ground, p.dst.width, catalog[g.kind].shadow, 0.6f);
     Color ghost = ok ? (Color){ 235, 255, 240, 218 } : (Color){ 255, 170, 170, 170 };
-    bool second = game->mode == STORY && game->branch_preview;
-    const CityBranch *branch = second ? city_location(game->city,game->branch_moving) : NULL;
-    bool cooking = second ? branch_cooking(branch) : grill_cooking(game,g.kind);
+    bool extra = game->mode == STORY && game->branch_preview;
+    const CityBranch *branch = extra ? city_location(game->city,game->branch_moving) : NULL;
+    bool cooking = extra ? branch_cooking(branch) : grill_cooking(game,g.kind);
     draw_object(game,art,tex,g.kind,game->preview_flipped,p.dst,ColorTint(ghost,bubble_tint(game->sky_ticks)),cooking);
     if (ok) preview_light(game,art,p.dst);
-    if (second && g.kind == KRUSTY_KRAB)
+    if (extra && g.kind == KRUSTY_KRAB && branch_number(game,branch) == 2)
         draw_marquee(art,p.dst,game->preview_flipped,branch && branch->opening,ghost);
     ShopBadge badge = shop_badge(game,g.kind,p.dst,game->preview_flipped,branch,true);
     // Keep the address legible even through the red invalid-placement wash.
@@ -1280,7 +1299,7 @@ Rectangle home_barricade(const Game *g, HomeSprite s, ShopBadge badge)
 
 static ShopBadge branch_badge(const Game *g, HomeSprite s)
 {
-    if (!s.branch || (s.branch->construction && s.branch->station == SHAKE_BAR))
+    if (!s.branch || (s.branch->construction && s.branch->station == SHAKE_BAR && s.branch->number == 2))
         return (ShopBadge){0};
     return shop_badge(g,chain_kind(s.branch->station),s.box,s.branch->facing,s.branch,false);
 }
@@ -1314,10 +1333,10 @@ static void draw_home_sprite(const Game *g, const Art *art, HomeSprite s, bool m
     ShopBadge badge = branch_badge(g,s);
     if (*timer)
         paint_site(art,p,o.kind,facing,*timer,s.branch ? branch_duration(s.branch->station) : HOUSE_BUILD,
-                   hovered,s.branch && g->day.builder == branch_builder(s.branch->station),
+                   hovered,s.branch && g->day.builder == branch_target(s.branch->station,s.branch->number),
                    city_work_queued(g->city,&g->day,timer),home_barricade(g,s,badge));
     else draw_object(g,art,tex,o.kind,facing,p.dst,WHITE,branch_cooking(s.branch));
-    if (s.branch && s.branch->station == GRILL && !*timer)
+    if (grill_marquee(s.branch) && !*timer)
         draw_marquee(art,p.dst,facing,s.branch->opening,WHITE);
     if (!mask && s.branch) draw_shop_badge(g,art,badge,WHITE,false);
 }
@@ -1637,7 +1656,7 @@ bool home_sprite_hit(const Game *g, const Art *art, HomeSprite s, Vector2 point)
     }
     if (!CheckCollisionPointRec(point,s.box)) return false;
     int facing = home_sprite_facing(s);
-    if (s.branch && s.branch->station == GRILL && !s.branch->construction && art->marquee_mask.data) {
+    if (grill_marquee(s.branch) && !s.branch->construction && art->marquee_mask.data) {
         Rectangle atlas = s.box;
         atlas.x -= (facing & 1)*s.box.width;
         atlas.width *= 2;

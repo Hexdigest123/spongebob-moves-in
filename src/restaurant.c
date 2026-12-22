@@ -22,10 +22,10 @@ void restaurant_ready_cue(Game *g, int before)
         g->cue = CUE_READY;
 }
 
-unsigned auto_open_sites(const FirstDay *day)
+uint32_t auto_open_sites(const FirstDay *day)
 {
     // The second grill has its own persistent Grand Opening instead.
-    return day->branch_sites & ~(1u << GRILL);
+    return day->branch_sites & ~branch_site_bit(GRILL,2);
 }
 
 const char *branch_capacity_label(Station station)
@@ -43,12 +43,14 @@ void restaurant_open_notice(Game *g)
 {
     if (!g->pending_branch_open || g->message_time > 0 || g->level_ticks || g->discovery_ticks ||
         g->panel == TALK_PANEL || g->pending_talk || g->cake.preview || cake_airborne(g)) return;
-    for (int s = 0; s < STATION_COUNT; ++s) {
-        if (!(g->pending_branch_open & (1u << s))) continue;
-        editor_message(g,TextFormat("%s 2 is open with %s!",chain_name(s),branch_capacity_label(s)));
-        g->pending_branch_open &= ~(1u << s);
-        break;
-    }
+    for (int n = 2; n <= BRANCH_LIMIT; ++n)
+        for (int s = 0; s < STATION_COUNT; ++s) {
+            uint32_t bit = branch_site_bit(s,n);
+            if (!(g->pending_branch_open & bit)) continue;
+            editor_message(g,TextFormat("%s %d is open with %s!",chain_name(s),n,branch_capacity_label(s)));
+            g->pending_branch_open &= ~bit;
+            return;
+        }
 }
 
 static void center(Game *g, Station station, Cell at, int facing)
@@ -67,7 +69,23 @@ static void pin(Game *g, Cell at, int facing)
     center(g,g->branch_station,at,facing);
 }
 
-static void place_restaurant(Game *g, Station station, const CityBranch *b)
+static bool suggest_site(Game *g, Cell anchor, int facing, int gap)
+{
+    Footprint f = oriented(footprints[g->preview.kind],facing);
+    for (int side = 0; side < 4; ++side) {
+        int64_t x = anchor.x, y = anchor.y;
+        if (side < 2) x += (side ? -1 : 1)*(f.w+gap);
+        else y += (side == 2 ? 1 : -1)*(f.h+gap);
+        if (x <= INT_MIN || x >= INT_MAX || y <= INT_MIN || y >= INT_MAX) continue;
+        Cell at = {(int)x,(int)y};
+        if (city_branch_check(g->city,&g->town,g->branch_station,at,facing,0) != PLACE_OK) continue;
+        pin(g,at,facing);
+        return true;
+    }
+    return false;
+}
+
+static void place_restaurant(Game *g, Station station, int number, const CityBranch *b)
 {
     int kind = chain_kind(station), original = 0;
     if (!b) {
@@ -77,6 +95,7 @@ static void place_restaurant(Game *g, Station station, const CityBranch *b)
     g->tool = PLACE;
     g->branch_preview = true;
     g->branch_station = station;
+    g->branch_number = number;
     g->branch_moving = b ? b->id : 0;
     g->preview.kind = kind;
     g->house_moving = g->restore_lot = 0;
@@ -91,23 +110,15 @@ static void place_restaurant(Game *g, Station station, const CityBranch *b)
         return;
     }
 
-    // Suggest the same orientation just across one tile of sand. Keep a
-    // clear gap on the doorstep side; even a suggestion needs confirmation.
+    // Try the previous address first, matching its orientation. Prefer a
+    // tile of space beside either shop before trying adjacent footprints.
+    const CityBranch *previous = number > 2 ? city_numbered(g->city,station,number-1) : NULL;
     Object first = g->town.objects[original];
     int facing = g->town.flipped[original];
-    Footprint f = oriented(footprints[kind],facing);
-    for (int gap = 1; gap >= 0; --gap)
-        for (int side = 0; side < 4; ++side) {
-            int64_t x = first.x, y = first.y;
-            if (side < 2) x += (side ? -1 : 1)*(f.w+gap);
-            else y += (side == 2 ? 1 : -1)*(f.h+gap);
-            if (x <= INT_MIN || x >= INT_MAX || y <= INT_MIN || y >= INT_MAX) continue;
-            Cell at = {(int)x,(int)y};
-            if (city_branch_check(g->city,&g->town,station,at,facing,0) == PLACE_OK) {
-                pin(g,at,facing);
-                return;
-            }
-        }
+    for (int gap = 1; gap >= 0; --gap) {
+        if (previous && suggest_site(g,previous->at,previous->facing,gap)) return;
+        if (suggest_site(g,(Cell){first.x,first.y},facing,gap)) return;
+    }
     g->preview_flipped = facing;
     g->pinned = false;
     editor_preview_at(g,(Vector2){VIEW_W*.5f,VIEW_H*.5f});
@@ -115,16 +126,14 @@ static void place_restaurant(Game *g, Station station, const CityBranch *b)
 
 void restaurant_confirm(Game *g)
 {
-    if (!g->branch_preview || !g->pinned ||
+    if (!branch_preview_current(g) || !g->pinned ||
         g->mode != STORY || g->tool != PLACE || g->panel != NO_PANEL) return;
     Station station = g->branch_station;
-    if (branch_price(station) <= 0 || g->preview.kind != chain_kind(station)) return;
+    int number = g->branch_number;
     Cell at = {g->preview.x,g->preview.y};
     CityId moving = g->branch_moving;
-    const CityBranch *second = city_second(g->city,station);
-    if (moving && (!second || second->id != moving)) return;
     bool ok = moving ? city_branch_move(g->city,&g->town,moving,at,g->preview_flipped) :
-                       city_branch_buy(g->city,&g->town,station,2,at,g->preview_flipped) != 0;
+                       city_branch_buy(g->city,&g->town,station,number,at,g->preview_flipped) != 0;
     if (!ok) {
         editor_message(g,"Check your coins, workers and building site.");
         return;
@@ -132,12 +141,13 @@ void restaurant_confirm(Game *g)
     g->dirty = true;
     g->tool = BROWSE;
     g->branch_moving = g->branch_selected = g->house_hover = 0;
+    g->branch_number = 0;
     g->pinned = g->branch_preview = false;
     g->preview_flipped = 0;
     g->cue = CUE_PLACE;
     story_layout_changed(g,chain_kind(station));
-    editor_message(g,TextFormat(moving ? "%s 2 moved for free." : "%s 2 started! Find it in City > Locations.",
-                                chain_name(station)));
+    editor_message(g,TextFormat(moving ? "%s %d moved for free." : "%s %d started! Find it in City > Locations.",
+                                chain_name(station),number));
 }
 
 void restaurant_select(Game *g, CityId id)
@@ -152,7 +162,7 @@ void restaurant_select(Game *g, CityId id)
     g->house_highlight = g->message_time = g->find_left = 0;
     story_deselect(g);
     if (g->tool == RELOCATE) {
-        place_restaurant(g,b->station,b);
+        place_restaurant(g,b->station,b->number,b);
         return;
     }
     g->production_index = g->slot = -1;
@@ -302,10 +312,9 @@ static bool visible_shop(const Game *g, int item)
     return false;
 }
 
-static int finish_quote(const City *city, const CityBranch *b, int cost)
+static int finish_quote(const CityBranch *b, int cost)
 {
-    // Branches stay in purchase order, with at most one per station.
-    return cost*STATION_COUNT+(int)(b-city_branch(city,0));
+    return cost*(BRANCH_LIMIT-1)*STATION_COUNT+branch_offer_key(b->station,b->number);
 }
 
 static bool gift_shop_target(const Game *g, const CityBranch *b, int index)
@@ -322,13 +331,12 @@ void restaurant_action(Game *g, Action action)
     if (g->mode != STORY || city_story(g->city) != &g->day || g->tool != BROWSE || g->drag_food >= 0) return;
     if (action.type == ACT_BRANCH_BUILD) {
         if (g->panel != CITY_PANEL || g->overview.tab != CITY_GROWTH ||
-            (unsigned)action.value >= STATION_COUNT || !visible_shop(g,action.value)) return;
-        Station station = action.value;
-        int price = branch_price(station);
-        if (price <= 0 || g->day.kitchen.coins < price || !chain_open(&g->day,station) ||
-            city_locations(g->city,station,true) != 1 || !city_work_slots(g->city,&g->day) ||
-            city_allowance(city_progress(g->city),station) < 2) return;
-        place_restaurant(g,station,NULL);
+            (unsigned)action.value >= (BRANCH_LIMIT-1)*STATION_COUNT) return;
+        Station station = action.value%STATION_COUNT;
+        int number = 2+action.value/STATION_COUNT;
+        if (!visible_shop(g,station) || g->day.kitchen.coins < branch_price(station) ||
+            !city_work_slots(g->city,&g->day) || city_menu_offer(g,station,city_progress(g->city)) != number) return;
+        place_restaurant(g,station,number,NULL);
         return;
     }
     if (action.type == ACT_BRANCH_FIND || action.type == ACT_GIFT_MOVE) {
@@ -336,13 +344,13 @@ void restaurant_action(Game *g, Action action)
         const CityBranch *b = city_branch(g->city,(size_t)action.value);
         if (!b) return;
         bool gift_card = g->panel == BUILD_PANEL && g->build_page == GIFT_PAGE &&
-            (b->station == FLORIST || b->station == PERFUMERY) && city_second(g->city,b->station) == b &&
+            (b->station == FLORIST || b->station == PERFUMERY) && city_numbered(g->city,b->station,b->number) == b &&
             day_housing_status(&g->day) == HOUSING_READY;
         if (action.type == ACT_GIFT_MOVE) {
-            if (gift_card) place_restaurant(g,b->station,b);
+            if (gift_card) place_restaurant(g,b->station,b->number,b);
             return;
         }
-        int builder = branch_builder(b->station);
+        int builder = branch_target(b->station,b->number);
         bool assigned = b->construction && (g->day.builder == builder || g->day.builder == -builder);
         bool listed = g->panel == CITY_PANEL &&
             ((g->overview.tab == CITY_SHOPS && visible_shop(g,STATION_COUNT+action.value)) ||
@@ -362,15 +370,15 @@ void restaurant_action(Game *g, Action action)
         return;
     }
     const CityBranch *b = city_location(g->city,g->branch_selected);
-    if (!b || b->station != g->station ||
+    if (!b || b->station != g->station || g->production_index != -1 ||
         (g->panel != RESTAURANT_PANEL && g->panel != PRODUCTION_PANEL)) return;
     if (action.type == ACT_BRANCH_MOVE) {
-        place_restaurant(g,b->station,b);
+        place_restaurant(g,b->station,b->number,b);
         return;
     }
     if (g->panel != RESTAURANT_PANEL) return;
     if (action.type == ACT_BRANCH_BUILDER && b->construction) {
-        int builder = branch_builder(b->station);
+        int builder = branch_target(b->station,b->number);
         if (g->day.builder == builder || g->day.builder == -builder) {
             g->day.builder = 0;
             editor_message(g,"Patrick is off duty. Construction continues.");
@@ -385,9 +393,9 @@ void restaurant_action(Game *g, Action action)
         g->cue = CUE_TAP;
     } else if (action.type == ACT_BRANCH_FINISH) {
         int cost = branch_skip_cost(b);
-        if (g->production_index != -1 || !cost || action.value != finish_quote(g->city,b,cost) ||
+        if (!cost || action.value != finish_quote(b,cost) ||
             !city_branch_finish(g->city,b->id,cost)) return;
-        if (!b->opening) g->pending_branch_open |= 1u << b->station;
+        if (!b->opening) g->pending_branch_open |= branch_site_bit(b->station,b->number);
         g->dirty = true;
         g->cue = CUE_PLACE;
     } else if (action.type == ACT_BRANCH_WELCOME && !b->construction) {
@@ -409,7 +417,7 @@ void restaurant_panel(Ui *ui)
     bool site = b->construction > 0;
     int cost = branch_skip_cost(b);
     bool afford = g->day.jelly >= cost;
-    int builder = branch_builder(b->station);
+    int builder = branch_target(b->station,b->number);
     bool helping = g->day.builder == builder, walking = g->day.builder == -builder;
     ui_panel(ui,(Rectangle){198,132,884,468});
     ui_plank(ui,(Rectangle){376,90,528,88});
@@ -420,7 +428,7 @@ void restaurant_panel(Ui *ui)
         DrawRectangleRounded(box,.15f,12,UI_SEA);
         DrawRectangleRoundedLinesEx(box,.15f,12,3,UI_BARK);
         Rectangle image = {280,231,236,191};
-        if (b->station == GRILL) ui_second_grill(ui,b->facing,b->opening,image);
+        if (b->station == GRILL) ui_grill_image(ui,b->number,b->facing,b->opening,image);
         else ui_facing_image(ui,chain_kind(b->station),b->facing,image,WHITE);
         const char *status = site ? "Under construction" : b->opening ? "Grand Opening!" : "Open for business";
         ui_text(ui,f,status,(Vector2){771,251},41,UI_HONEY);
@@ -440,9 +448,9 @@ void restaurant_panel(Ui *ui)
             ui_text(ui,f,TextFormat("%s %s ready!",branch_capacity_label(b->station),
                     b->slots == 1 ? "is" : "are"),(Vector2){771,316},31,UI_CREAM);
             bool gifts = b->station == FLORIST || b->station == PERFUMERY;
-            ui_text(ui,f,b->station == FRUIT ? "Both markets share specials and stock." :
-                        gifts ? "Both shops serve the same gift recipient." :
-                        "Both shops share recipes and stock.",(Vector2){771,363},25,UI_AQUA);
+            ui_text(ui,f,b->station == FRUIT ? "Markets share specials and stock." :
+                        gifts ? "Shops serve the same gift recipient." :
+                        "Shops share recipes and stock.",(Vector2){771,363},25,UI_AQUA);
             ui_text(ui,f,b->station == FREEZER ? "Extra freezers stay at this shop." :
                         gifts ? "Buy extra slots here for 25 jelly each." :
                         "Jobs and boosts stay here.",(Vector2){771,401},25,UI_AQUA);
@@ -459,7 +467,7 @@ void restaurant_panel(Ui *ui)
                   site ? TextFormat("Finish: %d jelly",cost) : b->station == FRUIT ? "Open market" :
                   b->station == OVEN ? "Open bakery" : b->station == JUICER ? "Open juice bar" :
                   b->station == GRILL || b->station == SHAKE_BAR ? "Open kitchen" : "Open shop",
-                  site ? (Action){ACT_BRANCH_FINISH,finish_quote(g->city,b,cost)} :
+                  site ? (Action){ACT_BRANCH_FINISH,finish_quote(b,cost)} :
                          (Action){ACT_BRANCH_WELCOME,0},!site || afford);
     ui_icon_button(ui,UI_CANCEL,GLYPH_NONE,(Vector2){1058,151},78,NULL,(Action){ACT_CLOSE,0},true);
 }

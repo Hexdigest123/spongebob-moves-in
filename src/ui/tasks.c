@@ -576,7 +576,7 @@ static void quest_row(Ui *ui, int index, int chain)
             if (day_built(d,NET_LOT)) {
                 bool toast = d->kitchen.stock[TOAST] > 0;
                 label = toast ? "Find Pineapple" : "Find Bakery";
-                action = (Action){ACT_FIND,toast ? PINEAPPLE : BAKERY};
+                action = toast ? (Action){ACT_FIND,PINEAPPLE} : ui_producer_target(ui->game,TOAST,NULL);
             } else if (d->construction[NET_LOT]) site = NET_LOT;
             else label = "Need Net Store";
             break;
@@ -692,10 +692,42 @@ static Action lunch_target(const Game *g, RequestLine meal)
     return ui_producer_target(g,meal.food,NULL);
 }
 
+static bool targets_branch(const Game *g, int food, int index)
+{
+    Action target = ui_producer_target(g,food,NULL);
+    return target.type == ACT_BRANCH_FIND && target.value == index;
+}
+
 bool task_branch_target(const Game *g, int index)
 {
-    if (g->panel != TASK_PANEL || index < 0) return false;
+    if (index < 0) return false;
     const FirstDay *d = &g->day;
+    if (g->panel == RECIPES_PANEL) {
+        for (int i = 0; i < FOOD_COUNT; ++i)
+            if (recipes[i].did == g->book_product) return targets_branch(g,i,index);
+        return false;
+    }
+    if (g->panel == PANTRY_PANEL && !g->selling) {
+        int items[PANTRY_ITEMS], count = pantry_items(d,items);
+        bool paged = count > PANTRY_CAPACITY;
+        if (paged && (unsigned)g->pantry_page > (unsigned)(count-1)/PRODUCTS_PER_PAGE) return false;
+        int start = paged ? g->pantry_page*PRODUCTS_PER_PAGE : 0;
+        for (int i = start; i < count && (!paged || i < start+PRODUCTS_PER_PAGE); ++i)
+            if (targets_branch(g,items[i],index)) return true;
+        return false;
+    }
+    if (g->panel != TASK_PANEL) return false;
+    if (g->quest_page > 0 && g->quest_page < BAKERY_PAGE && day_built(d,NET_LOT) &&
+        !d->kitchen.stock[TOAST]) {
+        for (int i = 0; i < CHAINS_PER_PAGE; ++i) {
+            int chain = (g->quest_page-1)*CHAINS_PER_PAGE+i;
+            int id = quest_current(d,chain);
+            if (id < 0) continue;
+            const QuestStep *step = &quest_chains[chain].steps[id%QUEST_STEPS];
+            if (step->goal == QUEST_TOAST && quest_progress(d,id) < step->target)
+                return targets_branch(g,TOAST,index);
+        }
+    }
     if (g->quest_page == BAKERY_PAGE) {
         int step = bakery_current(d);
         if (step < 0) return false;
@@ -709,11 +741,8 @@ bool task_branch_target(const Game *g, int index)
         }
     }
     if (g->quest_page == KELP_PAGE && day_built(d,NET_LOT) &&
-        day_built(d,CHUM_LOT) && day_built(d,KELPSHAKE_LOT)) {
-        int branch;
-        next_batch(g,KELP_SHAKE,&branch);
-        return branch == index;
-    }
+        day_built(d,CHUM_LOT) && day_built(d,KELPSHAKE_LOT))
+        return targets_branch(g,KELP_SHAKE,index);
     return false;
 }
 
@@ -909,14 +938,16 @@ static void kelp_shop(Ui *ui)
             (Action){unlocked && d->kitchen.coins >= cost ? ACT_LOT : ACT_BLOCK,lot});
         return;
     }
-    int branch;
-    int sec = next_batch(ui->game,KELP_SHAKE,&branch);
+    int sec;
+    Action target = ui_producer_target(ui->game,KELP_SHAKE,&sec);
+    const CityBranch *b = target.type == ACT_BRANCH_FIND ? city_branch(ui->game->city,target.value) : NULL;
+    const char *label = city_second(ui->game->city,SHAKE_BAR) ?
+                        TextFormat("Find stand %d",b ? b->number : 1) : "Find stand";
     const char *hint = !sec ? "Pop the Kelp Shake bubble to collect!" :
                        sec > 0 ? TextFormat("Next shake in %d:%02d. Collect it on the map.",sec/60,sec%60) :
                        TextFormat("2 kelp per shake. Shakes in pantry: %d",d->kitchen.stock[KELP_SHAKE]);
     row(ui,2,ui->art->objects[KELPSHAKE],TextFormat("KelpShake: collect 2 batches   (%d made)",d->shakes_made),
-        hint,d->shakes_made >= 2,branch >= 0 ? "Find stand 2" : "Find stand",
-        branch >= 0 ? (Action){ACT_BRANCH_FIND,branch} : (Action){ACT_FIND,KELPSHAKE});
+        hint,d->shakes_made >= 2,label,target);
 }
 
 static void kelp_panel(Ui *ui)

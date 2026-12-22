@@ -442,7 +442,8 @@ static bool source_sprite(const LightScene *scene, size_t i, Sprite *s)
         if (entry.fish) return false;
         bool site = *home_sprite_timer(entry) > 0;
         int kind = home_sprite_object(entry).kind;
-        if (site && (!entry.branch || (kind != FLOWER_SHOP && kind != PERFUME_SHOP))) return false;
+        if (site && (!entry.branch || (entry.branch->number == 2 &&
+            kind != FLOWER_SHOP && kind != PERFUME_SHOP))) return false;
         *s = (Sprite){entry.box,kind,(int64_t)entry.depth,-1,false,
                       home_sprite_facing(entry),{home_sprite_id(entry),site}};
     }
@@ -734,7 +735,7 @@ static void illuminate(const Game *g, const Art *art, const LightScene *scene,
         if (badge.number && !covered(g,scene,s,art,badge.center))
             draw_shop_badge(g,art,badge,Fade(WHITE,.90f*brightness),true);
     }
-    if (k == KRUSTY_KRAB && s.address.id && !ground && art->marquee.id) {
+    if (k == KRUSTY_KRAB && !ground && art->marquee.id && grill_marquee(city_location(g->city,s.address.id))) {
         float u = (s.facing & 1) ? 198 : 484;
         Vector2 top = {b.x+u*b.width/682,b.y+96*b.height/546};
         if (!covered(g,scene,s,art,top)) {
@@ -784,7 +785,7 @@ void draw_sky(int ticks)
     sky(night,twilight,morning_sky(ticks));
 }
 
-// The compact gift shop signs need contrast at minimum zoom. Pick out just
+// The compact construction signs need contrast at minimum zoom. Pick out just
 // the ink on each visible sign; the site still has no lit glass or spill.
 static void site_ink(const Game *g, const Art *art, const LightScene *scene, Sprite s,
                      HomeSprite home, float night)
@@ -797,7 +798,7 @@ static void site_ink(const Game *g, const Art *art, const LightScene *scene, Spr
     Rectangle sign = home_barricade(g,home,badge);
     Vector2 center = {sign.x+sign.width*.5f,sign.y+sign.height*.5f};
     if (!covered(g,scene,s,art,center))
-        draw_site_timer(art,sign,b->construction,g->day.builder == branch_builder(b->station),
+        draw_site_timer(art,sign,b->construction,g->day.builder == branch_target(b->station,b->number),
                         city_work_queued(g->city,&g->day,&b->construction),opacity);
 }
 

@@ -18,15 +18,14 @@ Kind recipe_source(int food)
     return buildings[recipes[food].station];
 }
 
-static bool placed(const Game *g, int kind)
+static int building_index(const Game *g, int kind)
 {
     for (int i = 0; i < g->town.count; ++i)
-        if (g->town.objects[i].kind == kind) return true;
-    return false;
+        if (g->town.objects[i].kind == kind) return i;
+    return -1;
 }
 
-// A suggested branch uses local ordinals. Other stations search the original
-// kitchen, including all plots when the book is opened from the pantry.
+// Branches use local ordinals. The original kitchen includes every plot.
 static int free_slot(const FirstDay *d, Station station, const CityBranch *branch)
 {
     int count = branch ? branch->slots : day_slots(d, station);
@@ -36,6 +35,34 @@ static int free_slot(const FirstDay *d, Station station, const CityBranch *branc
         if (job->food < 0) return slot;
     }
     return -1;
+}
+
+// Locate follows an existing batch. To start another one, look for a
+// vacancy independently, preferring the original when several are free.
+static int start_slot(const Game *g, Station station, const CityBranch **shop)
+{
+    *shop = NULL;
+    int slot = free_slot(&g->day,station,NULL);
+    if (slot >= 0 || !branch_price(station)) return slot;
+    for (int n = 2; n <= BRANCH_LIMIT; ++n) {
+        const CityBranch *b = city_numbered(g->city,station,n);
+        if (!b || b->construction || b->opening || !branch_slots_valid(b)) continue;
+        slot = free_slot(&g->day,station,b);
+        if (slot >= 0) {
+            *shop = b;
+            break;
+        }
+    }
+    return slot;
+}
+
+bool ui_recipe_ready(const Game *g, int food)
+{
+    if (!g || (unsigned)food >= FOOD_COUNT || orchard_only(food) ||
+        building_index(g,recipe_source(food)) < 0 || (g->city && city_story(g->city) != &g->day)) return false;
+    const CityBranch *shop;
+    int next = start_slot(g,recipes[food].station,&shop);
+    return next >= 0 && (shop ? branch_can_start(g->city,shop->id,next,food) : day_can_start(&g->day,next,food));
 }
 
 static const char *hint(const FirstDay *d, int food, bool built, int slot, bool ready)
@@ -146,7 +173,7 @@ static void ingredients(Ui *ui, int food)
         Rectangle box = {count == 1 ? 754 : 608 + 292 * (n % 2), 280 + 78 * (n / 2),
                          274, compact ? 68 : 224};
         ++n;
-        bool link = !coins && (!jar || placed(ui->game, NET_STORE));
+        bool link = !coins && (!jar || building_index(ui->game,NET_STORE) >= 0);
         bool hover = link && ui_hover(ui, box);
         if (hover) ui->act = jar ? (Action){ACT_FIND, NET_STORE}
                                  : (Action){BOOK_PAGED ? ACT_BOOK_LINK : ACT_BOOK_SELECT,
@@ -161,6 +188,12 @@ static void ingredients(Ui *ui, int food)
                              i == APPLE ? "Barg'N-Mart or Apple Tree" :
                              i == FOOD_ORANGE ? "Barg'N-Mart or Orange Tree" :
                              catalog[recipe_source(i)].name;
+        if (!coins && !jar && !orchard_only(i) && city_second(ui->game->city,recipes[i].station)) {
+            Action target = ui_producer_target(ui->game,i,NULL);
+            const CityBranch *b = target.type == ACT_BRANCH_FIND ? city_branch(ui->game->city,target.value) : NULL;
+            source = TextFormat("%s %d%s",chain_name(recipes[i].station),b ? b->number : 1,
+                                i == APPLE ? " or Apple Tree" : i == FOOD_ORANGE ? " or Orange Tree" : "");
+        }
         Color ink = have < need ? UI_CORAL : UI_KELP;
         bool full = !jar && !coins && !story_product_fits(ui->game,i);
         int held = jar || coins ? 0 : counter_held(ui->game->city,i);
@@ -209,13 +242,16 @@ static void tree_details(Ui *ui, Kind kind, bool full)
     label(ui,help,891,534,566,24,UI_BARK);
 }
 
-static void batch_details(Ui *ui, int food, bool built, int slot, bool ready, bool full,
-                          const CityBranch *branch, int pot)
+static void batch_details(Ui *ui, int food, bool built, bool ready, bool full,
+                          const CityBranch *target, int pot, int seconds)
 {
     const Game *g = ui->game;
     const FirstDay *d = &g->day;
     const Recipe *r = &recipes[food];
-    int boost = branch ? branch->boost : d->boost[r->station];
+    const CityBranch *start;
+    int slot = start_slot(g,r->station,&start);
+    const CityBranch *shop = slot >= 0 ? start : target;
+    int boost = shop ? shop->boost : d->boost[r->station];
     int eta = day_recipe(d,food) ? production_eta(boost,day_recipe_ticks(d,food),g->fast)
                                 : r->seconds * SIM_HZ;
     label(ui, ui_countdown(ui_job_eta(g,eta)), 808, 205, 72, 26, UI_BARK);
@@ -235,18 +271,12 @@ static void batch_details(Ui *ui, int food, bool built, int slot, bool ready, bo
         if (job.food == food)
             help = job.ticks ? "This pot is growing your ingredient." : "Collect your ingredient from this pot.";
     }
-    // Locate prefers a pickup to an empty slot, even at a fully busy shop.
-    if (!full && city_second(g->city,r->station)) {
-        int count = branch ? branch->slots : day_slots(d,r->station);
-        for (int i = 0; i < count; ++i) {
-            Job job = branch ? branch->jobs[i] : d->kitchen.jobs[job_slot(r->station,i)];
-            if (job.food == food && !job.ticks) {
-                int who = gift_recipient(d,food);
-                help = who >= 0 ? TextFormat("Collect the gift for %s here.",resident_names[who]) :
-                                  "A batch is ready to collect at this location.";
-                break;
-            }
-        }
+    if (!full && seconds >= 0 && city_second(g->city,r->station)) {
+        int who = gift_recipient(d,food);
+        help = seconds ? TextFormat("Next batch here in %d:%02d.",seconds/60,seconds%60) :
+               who >= 0 ? TextFormat("Collect the gift for %s here.",resident_names[who]) : "Collect a batch here.";
+        if (ready && start != target)
+            help = TextFormat("%s Start another at %s %d.",help,chain_name(r->station),start ? start->number : 1);
     }
     if (full) {
         int excess = d->kitchen.stock[food]+counter_held(g->city,food)-(city_stock_limit(g->city,d,food)-r->yield);
@@ -275,30 +305,25 @@ void recipes_panel(Ui *ui)
         ui_bar_button(ui,UI_BLUE,(Rectangle){426,627,144,46},"Back",
                       (Action){ACT_BOOK_BACK,0},g->book_depth > 0);
     }
-    const CityBranch *branch = NULL;
-    bool built[STATION_COUNT], ready[FOOD_COUNT];
-    int slot[STATION_COUNT];
-    for (int s = 0; s < STATION_COUNT; ++s) {
-        built[s] = placed(g, buildings[s]);
-        slot[s] = free_slot(d, s, NULL);
-    }
+    int seconds;
+    Action target = ui_producer_target(g,food,&seconds);
+    const CityBranch *branch = target.type == ACT_BRANCH_FIND ? city_branch(g->city,target.value) : NULL;
+    bool ready = false;
     for (int i = 0; i < FOOD_COUNT; ++i) {
-        Station s = recipes[i].station;
         bool known = i == SEA_FLOWER ? flower_learned(d) : day_recipe(d,i);
         learned += known;
-        const CityBranch *suggested = city_suggest_branch(g->city,i);
-        if (i == food) branch = suggested;
-        int next = suggested ? free_slot(d,s,suggested) : slot[s];
-        ready[i] = !orchard_only(i) && built[s] && next >= 0 &&
-                   (suggested ? branch_can_start(g->city,suggested->id,next,i) : day_can_start(d,next,i));
-        if (i >= first && i < first + capacity)
-            entry(ui, i-first, i, food == i, known, ready[i]);
+        bool visible = i >= first && i < first + capacity;
+        if (!visible && i != food) continue;
+        bool available = ui->draw && ui_recipe_ready(g,i);
+        if (i == food) ready = available;
+        if (visible) entry(ui,i-first,i,food == i,known,available);
     }
     const Recipe *r = &recipes[food];
     Station s = r->station;
     Kind kind = recipe_source(food);
     bool tree = orchard_only(food);
-    bool located = tree ? placed(g,kind) : built[s];
+    int original = building_index(g,kind);
+    bool located = original >= 0;
     if (ui->draw) {
         Font title = ui_font(&ui->art->title);
         ui_text(ui, title, "Recipe book", (Vector2){230, 69}, 48, UI_CREAM);
@@ -314,8 +339,8 @@ void recipes_panel(Ui *ui)
         bool known = food == SEA_FLOWER ? flower_learned(d) : day_recipe(d,food);
         bool full = known && !story_product_fits(g,food);
         int pot = s == POTS ? story_pot_target(g,food) : -1;
-        label(ui, full ? "Make room" : ready[food] ? "Ready" : !known ? "Locked" : tree ? "Planted" : "Learned",
-              1098, 156, 140, 27, full ? UI_CORAL : ready[food] ? UI_KELP : known ? UI_HONEY : UI_CORAL);
+        label(ui, full ? "Make room" : ready ? "Ready" : !known ? "Locked" : tree ? "Planted" : "Learned",
+              1098, 156, 140, 27, full ? UI_CORAL : ready ? UI_KELP : known ? UI_HONEY : UI_CORAL);
         ui_image(ui, ui->art->ui[UI_TIMER], (Rectangle){727, 187, 36, 36}, WHITE, false);
         int have = d->kitchen.stock[food], limit = city_stock_limit(g->city,d,food);
         Color warning = {161, 52, 33, 255};
@@ -323,10 +348,11 @@ void recipes_panel(Ui *ui)
         label(ui,held ? TextFormat("%d free, %d held",have,held) : TextFormat("Stock: %d/%d",have,limit),
               1084,205,176,26,full ? warning : UI_BARK);
         if (tree) tree_details(ui,kind,full);
-        else batch_details(ui,food,built[s],branch ? free_slot(d,s,branch) : slot[s],ready[food],full,branch,pot);
+        else batch_details(ui,food,located,ready,full,branch,pot,seconds);
         DrawRectangleRounded((Rectangle){608, 562, 566, 86}, .34f, 8, UI_CREAM);
         Rectangle image = {617,567,104,76};
-        if (branch && s == GRILL) ui_second_grill(ui,branch->facing,branch->opening,image);
+        if (branch && s == GRILL) ui_grill_image(ui,branch->number,branch->facing,branch->opening,image);
+        else if (!branch && located && !tree && chain_kind(s) >= 0) ui_placed_image(ui,original,image,WHITE);
         else ui_facing_image(ui,kind,branch ? branch->facing : 0,image,WHITE);
         int number = branch ? branch->number : 1;
         int counter = counter_index(s,number);
@@ -337,11 +363,10 @@ void recipes_panel(Ui *ui)
         label(ui, name, 844, 605, 224, 32, UI_SEA);
     }
     if (!tree) ingredients(ui, food);
-    bool find_bucket = s == CHUM_MILL && !built[s] && built[CHUM_GRILL];
+    bool find_bucket = s == CHUM_MILL && !located && building_index(g,CHUM_BUCKET) >= 0;
     ui_bar_button(ui, UI_GREEN, (Rectangle){964, 574, 194, 62},
                   find_bucket ? "Find Bucket" : located ? "Locate" : tree ? "Not planted" : "Not built",
-                  branch ? (Action){ACT_BRANCH_FIND,(int)(branch-city_branch(g->city,0))} :
-                  (Action){ACT_FIND, find_bucket ? CHUM_BUCKET : kind}, located || find_bucket);
+                  find_bucket ? (Action){ACT_FIND,CHUM_BUCKET} : target, located || find_bucket);
     ui_bar_button(ui, UI_BLUE, (Rectangle){646, 41, 236, 58}, "Task journal", (Action){ACT_GUIDE, 0}, true);
     ui_bar_button(ui, UI_BLUE, (Rectangle){904, 41, 222, 58}, g->passport_book ? "Town Passport" : "Back to pantry",
                   (Action){ACT_CLOSE, 0}, true);

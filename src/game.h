@@ -152,6 +152,7 @@ typedef struct {
     CounterReview counter;
     bool branch_preview;
     Station branch_station;
+    int branch_number; // Address quoted in the preview, including for a new site.
     CityId house_moving, house_hover, house_selected, house_follow, house_press;
     bool fish_hover, rent_press;
     float house_highlight;
@@ -177,7 +178,7 @@ typedef struct {
     bool fast, leave, launch, new_game, erase_save;
     unsigned arrivals; // bit per resident awaiting a saved move-in cinematic
     unsigned pending_finds; // Announce new arrivals once the map is visible.
-    unsigned pending_branch_open; // One notice per station, after higher-priority Story messages.
+    uint32_t pending_branch_open; // One notice per address, after higher-priority Story messages.
     int counter_meals;
     Payout counter_rewards; // Combine live pickups until the HUD can show them.
     Panel finds_return;
@@ -371,6 +372,26 @@ static inline bool plot_offer_current(const Game *g)
            g->plot_cost <= g->day.kitchen.coins;
 }
 
+static inline bool branch_preview_current(const Game *g)
+{
+    Station s = g->branch_station;
+    int number = g->branch_number;
+    if (!g->branch_preview || city_story(g->city) != &g->day || !branch_price(s) ||
+        g->preview.kind != chain_kind(s) || number < 2 || number > BRANCH_LIMIT) return false;
+    if (g->branch_moving) {
+        const CityBranch *b = city_numbered(g->city,s,number);
+        return b && b->id == g->branch_moving;
+    }
+    return number == city_locations(g->city,s,true)+1 && g->day.kitchen.coins >= branch_price(s);
+}
+
+// Enter sends zero and pot offers use positive values. Bind a checkmark
+// click to the shop number and distinguish a free move from a purchase.
+static inline int branch_confirm_value(const Game *g)
+{
+    return -2*branch_target(g->branch_station,g->branch_number)-(g->branch_moving != 0);
+}
+
 // The recording starts at the same cue on each entry. Production speed
 // never changes elapsed audio time or the beat of the singers' animation.
 enum { TIKI_LOOP_SECONDS = 96 };
@@ -416,7 +437,7 @@ static inline Cell parcel_origin(int id)
 
 // All screen positions below are in design units. Use the same layout for hits and drawing.
 Action menus(const Game *game, const Art *art, bool draw);
-unsigned auto_open_sites(const FirstDay *day);
+uint32_t auto_open_sites(const FirstDay *day);
 const char *branch_capacity_label(Station station);
 const char *garden_goal(const Game *g);
 bool film_unlocked(const FirstDay *day, int movie);
@@ -627,9 +648,11 @@ static inline bool resident_foreground(const Game *g, int who)
 }
 static inline PlaceResult preview_result(const Game *g)
 {
-    if (g->mode == STORY && g->branch_preview)
+    if (g->mode == STORY && g->branch_preview) {
+        if (!branch_preview_current(g)) return PLACE_INVALID;
         return city_branch_check(g->city,&g->town,g->branch_station,(Cell){g->preview.x,g->preview.y},
                                  g->preview_flipped,g->branch_moving);
+    }
     if (g->mode == STORY && civilian_house_kind(g->preview.kind))
         return city_house_check(g->city,&g->town,(Cell){g->preview.x,g->preview.y},
                                 g->preview_flipped,g->house_moving);

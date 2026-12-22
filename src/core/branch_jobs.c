@@ -93,11 +93,12 @@ static bool jobs_valid(const FirstDay *day, const CityBranch *b, const City *cit
 {
     if (!day || !b) return false;
     int duration = branch_duration(b->station);
-    if (!duration || !branch_slots_valid(b) || !chain_open(day,b->station) ||
+    if (!branch_target(b->station,b->number) || !branch_slots_valid(b) || !chain_open(day,b->station) ||
         (unsigned)day->upgrades[b->station] > UPGRADE_LIMIT ||
         b->construction < 0 || b->construction > duration ||
-        (unsigned)b->boost > BOOST_MAX_TICKS || (b->opening && b->station != GRILL) ||
-        (b->construction && (b->opening || b->boost))) return false;
+        (unsigned)b->boost > BOOST_MAX_TICKS ||
+        (b->opening && (b->station != GRILL || b->number != 2 || b->construction)) ||
+        ((b->construction || b->opening) && b->boost)) return false;
     // Every saved position, including unused capacity, has a canonical idle state.
     for (int i = 0; i < BRANCH_JOB_COUNT; ++i) {
         Job job = b->jobs[i];
@@ -105,7 +106,7 @@ static bool jobs_valid(const FirstDay *day, const CityBranch *b, const City *cit
             if (job.ticks) return false;
             continue;
         }
-        if (b->construction || i >= b->slots || (unsigned)job.food >= FOOD_COUNT ||
+        if (b->construction || b->opening || i >= b->slots || (unsigned)job.food >= FOOD_COUNT ||
             orchard_only(job.food) || recipes[job.food].station != b->station ||
             !branch_recipe(day,job.food) || job.ticks < 0 ||
             job.ticks > day_recipe_ticks(day,job.food)) return false;
@@ -135,7 +136,15 @@ bool branch_jobs_valid(const FirstDay *day, const CityBranch *b)
 
 bool city_branch_jobs_valid(const City *city, const CityBranch *b)
 {
-    return city && jobs_valid(city->story,b,city);
+    if (!city || !b) return false;
+    const CityBranch *existing = city_numbered(city,b->station,b->number);
+    if (existing && existing->id != b->id) return false;
+    // A site can be paid for before the preceding location finishes, never before it exists.
+    if (b->number > 2) {
+        const CityBranch *previous = city_numbered(city,b->station,b->number-1);
+        if (!previous || previous->id >= b->id) return false;
+    }
+    return jobs_valid(city->story,b,city);
 }
 
 bool city_upgrade(City *city, FirstDay *day, Station station)
@@ -168,7 +177,7 @@ static CityBranch *open_branch(const City *city, CityId id)
 static bool add_slot(City *city, CityId id, Station station, int expected_slots, int limit, int price)
 {
     CityBranch *b = open_branch(city,id);
-    if (!b || b->station != station || b->number != 2 || b->slots != expected_slots ||
+    if (!b || b->station != station || b->slots != expected_slots ||
         b->slots >= limit || city->story->jelly < price) return false;
     city->story->jelly -= price;
     ++b->slots;

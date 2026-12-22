@@ -140,7 +140,7 @@ void city_demand(const City *city, const FirstDay *day, DemandFilter filter, Cit
     }
     for (size_t i = 0; i < city_branch_count(city); ++i) {
         const CityBranch *b = city_branch(city,i);
-        if (b->construction) continue;
+        if (b->construction || !branch_slots_valid(b)) continue;
         slots[b->station] += b->slots;
         for (int j = 0; j < b->slots; ++j) {
             Job job = b->jobs[j];

@@ -1,4 +1,5 @@
 #include "ui/widgets.h"
+#include "city_menu.h"
 #include "core/level.h"
 
 #include <inttypes.h>
@@ -473,43 +474,52 @@ static void orchard_cards(Ui *ui)
     }
 }
 
-static void gift_branch_card(Ui *ui, Station s, const CityBranch *b, float x)
+static const char *gift_shop_status(const Game *g, const CityBranch *b)
+{
+    if (!b->construction) return TextFormat("Open   /   %d %s",b->slots,b->slots == 1 ? "slot" : "slots");
+    if (city_work_queued(g->city,&g->day,&b->construction)) return "Waiting for a worker";
+    bool helping = g->day.builder == branch_target(b->station,b->number);
+    int left = helping ? (b->construction+1)/2 : b->construction;
+    return TextFormat("Building   /   %s left",ui_countdown(ui_job_eta(g,left)));
+}
+
+static void gift_branch_card(Ui *ui, Station s, int number, float x, bool compact)
 {
     const Game *g = ui->game;
-    Rectangle box = {x,423,491,178};
+    const CityBranch *b = city_numbered(g->city,s,number);
+    Rectangle box = compact ? (Rectangle){x,423+(number-2)*93,491,85} : (Rectangle){x,423,491,178};
     int index = b ? (int)(b-city_branch(g->city,0)) : -1;
-    Action click = b ? (Action){ACT_GIFT_MOVE,index} : (Action){ACT_GIFT_EXPANSION,s};
+    Action click = b ? (Action){ACT_GIFT_MOVE,index} : (Action){ACT_GIFT_EXPANSION,branch_offer_key(s,number)};
     bool hot = ui_hover(ui,box);
     if (hot) ui->act = click;
     if (ui->draw) {
         inset(ui,box,hot ? UI_CREAM : UI_PARCH,hot ? UI_AQUA : UI_TEAK);
-        inset(ui,(Rectangle){x+13,436,134,94},(Color){184,231,236,255},UI_SEA);
-        ui_facing_image(ui,chain_kind(s),b ? b->facing : 0,(Rectangle){x+18,440,124,83},WHITE);
+        Rectangle image = compact ? (Rectangle){x+10,box.y+10,75,65} : (Rectangle){x+13,436,134,94};
+        inset(ui,image,(Color){184,231,236,255},UI_SEA);
+        image.x += 5;
+        image.y += 4;
+        image.width -= 10;
+        image.height -= 11;
+        ui_facing_image(ui,chain_kind(s),b ? b->facing : 0,image,WHITE);
         Font f = ui->art->title;
-        const char *name = TextFormat("%s 2",chain_name(s));
-        float cx = x+319;
-        ui_text(ui,f,name,(Vector2){cx,449},ui_fit(f,name,31,312),UI_CREAM);
-        if (b) {
-            const char *status;
-            if (city_work_queued(g->city,&g->day,&b->construction)) status = "Waiting for a worker";
-            else if (b->construction) {
-                int left = g->day.builder == branch_builder(s) ? (b->construction+1)/2 : b->construction;
-                status = TextFormat("Building   /   %s left",ui_countdown(ui_job_eta(g,left)));
-            } else status = TextFormat("Open   /   %d %s",b->slots,b->slots == 1 ? "slot" : "slots");
-            caption(ui,status,cx,482,312,25,UI_SEA);
-            caption(ui,TextFormat("Tile %d, %d",b->at.x+1,b->at.y+1),cx,513,312,23,UI_BARK);
-        } else {
-            caption(ui,TextFormat("%d coins   /   %s",branch_price(s),ui_countdown(ui_job_eta(g,branch_duration(s)))),
-                    cx,482,312,25,UI_SEA);
-            caption(ui,chain_open(&g->day,s) ? "Original shop open" : "Open the original shop first",
-                    cx,513,312,23,UI_BARK);
+        const char *name = TextFormat("%s %d",chain_name(s),number);
+        float cx = x+(compact ? 189 : 319), width = compact ? 197 : 312;
+        ui_text(ui,f,name,(Vector2){cx,box.y+26},ui_fit(f,name,compact ? 26 : 31,width),UI_CREAM);
+        const char *status = b ? gift_shop_status(g,b) :
+            TextFormat("%d coins   /   %s",branch_price(s),ui_countdown(ui_job_eta(g,branch_duration(s))));
+        caption(ui,status,cx,box.y+59,width,compact ? 22 : 25,UI_SEA);
+        if (!compact) {
+            const char *hint = b ? TextFormat("Tile %d, %d",b->at.x+1,b->at.y+1) :
+                               chain_open(&g->day,s) ? "Original shop open" : "Open the original shop first";
+            caption(ui,hint,cx,513,312,23,UI_BARK);
         }
     }
+    float left = x+(compact ? 293 : 12), y = compact ? box.y+16 : 540, width = compact ? 91 : 231;
     if (b) {
-        ui_bar_button(ui,UI_BLUE,(Rectangle){x+12,540,231,52},b->construction ? "Find site" : "Find",
+        ui_bar_button(ui,UI_BLUE,(Rectangle){left,y,width,52},b->construction && !compact ? "Find site" : "Find",
                       (Action){ACT_BRANCH_FIND,index},true);
-        ui_bar_button(ui,UI_BLUE,(Rectangle){x+248,540,231,52},"Move",click,true);
-    } else ui_bar_button(ui,UI_BLUE,(Rectangle){x+12,540,467,52},"City > Expansion",click,true);
+        ui_bar_button(ui,UI_BLUE,(Rectangle){left+width+5,y,width,52},"Move",click,true);
+    } else ui_bar_button(ui,UI_BLUE,(Rectangle){left,y,2*width+5,52},"City > Expansion",click,true);
 }
 
 static void move_list(Ui *ui)
@@ -568,14 +578,20 @@ void neighborhood_panel(Ui *ui)
         building_card(ui,PERFUME_LOT,(Rectangle){821,197,320,208});
         const City *city = ui->game->city;
         if (city_story(city) == d && day_housing_status(d) == HOUSING_READY) {
-            const CityBranch *flowers = city_second(city,FLORIST), *perfume = city_second(city,PERFUMERY);
-            gift_branch_card(ui,FLORIST,flowers,139);
-            gift_branch_card(ui,PERFUMERY,perfume,650);
-            if (!ui->draw) return;
             CityProgress p = city_progress(city), goal = chain_goal(FLORIST,2);
+            for (int i = 0; i < 2; ++i) {
+                Station s = i ? PERFUMERY : FLORIST;
+                bool third = city_second(city,s) && city_allowance(p,s) >= 3;
+                gift_branch_card(ui,s,2,139+511*i,third);
+                if (third) gift_branch_card(ui,s,3,139+511*i,true);
+            }
+            if (!ui->draw) return;
+            bool second = city_second(city,FLORIST) || city_second(city,PERFUMERY);
+            if (second) goal = chain_goal(FLORIST,3);
             const char *hint = p.homes < goal.homes || p.meals < goal.meals ?
-                TextFormat("Extra pots & second shops:   %" PRIu64 "/%d occupied homes   %" PRIu64 "/%d civilian meals",
-                           p.homes,(int)goal.homes,p.meals,(int)goal.meals) :
+                TextFormat("%s:   %" PRIu64 "/%d occupied homes   %" PRIu64 "/%d civilian meals",
+                           second ? "Third shops" : "Extra pots & second shops",p.homes,(int)goal.homes,
+                           p.meals,(int)goal.meals) :
                 TextFormat("First %d free, then %d coins each. All shops share the pots.",POT_COUNT,CITY_POT_PRICE);
             const char *line = TextFormat("Pots placed: %d / %d      %s",n,POT_LIMIT,hint);
             Font f = ui->art->title;

@@ -370,15 +370,14 @@ static int choices_for(const Game *g, Choice choices[MAX_CHOICES])
         if (fields) choices[count++] = (Choice){"Jellyfish Fields",{ACT_FIELDS,who}};
     }
     if (who == PATRICK && g->day.builder) {
-        int site = g->day.builder > 0 ? g->day.builder : -g->day.builder;
-        if (site <= LOT_COUNT)
-            choices[count++] = (Choice){"Find work site",{ACT_FIND,lot_kinds[site-1]}};
-        else {
-            for (size_t i = 0; i < city_branch_count(g->city); ++i) {
-                if (branch_builder(city_branch(g->city,i)->station) != site) continue;
-                choices[count++] = (Choice){"Find work site",{ACT_BRANCH_FIND,(int)i}};
-                break;
-            }
+        int site = g->day.builder;
+        if (site >= -LOT_COUNT && site <= LOT_COUNT) {
+            int lot = (site > 0 ? site : -site)-1;
+            choices[count++] = (Choice){"Find work site",{ACT_FIND,lot_kinds[lot]}};
+        } else {
+            const CityBranch *b = city_numbered(g->city,branch_builder_station(site),branch_builder_number(site));
+            if (b && b->construction)
+                choices[count++] = (Choice){"Find work site",{ACT_BRANCH_FIND,(int)(b-city_branch(g->city,0))}};
         }
     } else if (who != NEPTUNE && who != PEARL && day_work_unlocked(&g->day,who))
         choices[count++] = (Choice){work_name(who),{ACT_WORK_PANEL,who}};

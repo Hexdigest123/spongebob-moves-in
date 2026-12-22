@@ -1143,7 +1143,8 @@ static void stage_builder(Game *g)
     Walker *w = &g->walkers[PATRICK];
     int builder = g->day.builder;
     int lot = builder < -LOT_COUNT || builder > LOT_COUNT ? -1 : abs(builder)-1;
-    const CityBranch *branch = lot < 0 ? city_second(g->city,branch_builder_station(builder)) : NULL;
+    const CityBranch *branch = lot < 0 ? city_numbered(g->city,branch_builder_station(builder),
+                                                      branch_builder_number(builder)) : NULL;
     if (lot < 0 && (!branch || !branch->construction)) {
         g->day.builder = 0;
         release_builder(w);

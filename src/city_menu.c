@@ -15,19 +15,33 @@ static size_t paginate(CityPage *v, size_t page, size_t total)
     return offset;
 }
 
-// Keep each original and its second address together, even if a pair would
-// straddle the page break. A shortcut can request the page for a chain.
+int city_menu_offer(const Game *g, Station station, CityProgress progress)
+{
+    if (!branch_price(station) || !chain_open(&g->day,station) ||
+        day_housing_status(&g->day) != HOUSING_READY) return 0;
+    // A paid site reserves its number even before construction ends.
+    int number = city_locations(g->city,station,true)+1;
+    return number >= 2 && number <= BRANCH_LIMIT && city_allowance(progress,station) >= (uint64_t)number ?
+           number : 0;
+}
+
+// Keep a whole chain on one page, regardless of purchase order. A shortcut
+// can request the page containing a particular chain.
 static void locations(const City *city, CityPage *v, size_t page, Station focus)
 {
-    int rows[2*SHOP_COUNT], start[SHOP_COUNT+1] = {0}, count = 0;
+    _Static_assert((int)BRANCH_LIMIT <= CITY_ROWS,"A chain must fit on one page");
+    int rows[BRANCH_LIMIT*SHOP_COUNT], start[SHOP_COUNT+1] = {0}, count = 0;
     v->pages = 1;
     for (int i = 0; i < SHOP_COUNT; ++i) {
         Station s = shops[i];
-        const CityBranch *b = city_second(city,s);
-        if (count-start[v->pages-1]+1+(b != NULL) > CITY_ROWS) start[v->pages++] = count;
-        if (s == focus) page = v->pages-1;
+        int first = count;
         rows[count++] = s;
-        if (b) rows[count++] = STATION_COUNT+(int)(b-city_branch(city,0));
+        for (int n = 2; n <= BRANCH_LIMIT; ++n) {
+            const CityBranch *b = city_numbered(city,s,n);
+            if (b) rows[count++] = STATION_COUNT+(int)(b-city_branch(city,0));
+        }
+        if (count-start[v->pages-1] > CITY_ROWS) start[v->pages++] = first;
+        if (s == focus) page = v->pages-1;
     }
     start[v->pages] = count;
     v->page = page < v->pages ? page : v->pages-1;
@@ -90,13 +104,17 @@ void city_menu_action(Game *g, Action a)
         if (g->panel != BUILD_PANEL && g->panel != LEVEL_PANEL) return;
         size_t page = 0;
         if (a.type == ACT_GIFT_EXPANSION) {
+            if ((unsigned)a.value >= (BRANCH_LIMIT-1)*STATION_COUNT) return;
+            Station station = a.value%STATION_COUNT;
+            int number = 2+a.value/STATION_COUNT;
             if (g->panel != BUILD_PANEL || g->build_page != GIFT_PAGE ||
-                city_story(g->city) != &g->day || (a.value != FLORIST && a.value != PERFUMERY) ||
-                city_second(g->city,a.value)) return;
+                city_story(g->city) != &g->day || (station != FLORIST && station != PERFUMERY) ||
+                city_numbered(g->city,station,number) ||
+                (number > 2 && city_menu_offer(g,station,city_progress(g->city)) != number)) return;
             // Use the same shop order as Expansion so Back returns to Gifts
             // even if the shop rows are rearranged.
             size_t row = 0;
-            while (row < SHOP_COUNT && shops[row] != (Station)a.value) ++row;
+            while (row < SHOP_COUNT && shops[row] != station) ++row;
             if (row == SHOP_COUNT) return;
             page = row/CITY_ROWS;
         }

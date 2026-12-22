@@ -1,4 +1,4 @@
-/* HEX-584, HEX-591: independent meals and shared stock in a Full house town. */
+/* HEX-584, HEX-591, HEX-594: independent meals and shared stock in a Full house town. */
 #include "core/city_internal.h"
 #include "core/level.h"
 #include "core/quests.h"
@@ -56,6 +56,19 @@ static void full_town(void)
     CHECK(day_valid(&base) && day_housing_status(&base) == HOUSING_READY);
 }
 
+static void clear_block(City *city, Cell parcel)
+{
+    CityQuote q;
+    CHECK(city_quote(city,parcel,&q) && city_purchase(city,q));
+    for (int j = 0; j < CITY_CELLS; ++j) {
+        Cell c = {parcel.x*DAY_EDGE+j%DAY_EDGE,parcel.y*DAY_EDGE+j/DAY_EDGE};
+        if (city_obstacle(city,c)) {
+            CHECK(city_clear(city,c,0));
+            day.outer_cleared = true;
+        }
+    }
+}
+
 // Each 9x9 extension fits nine real addresses, each with a clear doorstep.
 static City *sites(int count)
 {
@@ -63,15 +76,7 @@ static City *sites(int count)
     CHECK(city && city_attach(city,&day));
     size_t finished = 0;
     for (int x = -1; count > 0; --x) {
-        CityQuote q;
-        CHECK(city_quote(city,(Cell){x,1},&q) && city_purchase(city,q));
-        for (int j = 0; j < CITY_CELLS; ++j) {
-            Cell c = {x*DAY_EDGE+j%DAY_EDGE,DAY_EDGE+j/DAY_EDGE};
-            if (city_obstacle(city,c)) {
-                CHECK(city_clear(city,c,0));
-                day.outer_cleared = true;
-            }
-        }
+        clear_block(city,(Cell){x,1});
         for (int j = 0; j < 9 && count; ++j, --count) {
             if (!city_work_slots(city,&day)) {
                 city_houses_away(city,HOUSE_BUILD,false);
@@ -557,6 +562,75 @@ static void shake_supply(void)
     city_free(city);
 }
 
+static void third_grill(void)
+{
+    City *city = opened(25);
+    CityHome *h = city->homes;
+    h->wish.served = 200;
+    h->wish.offer = 201;
+    h->wish.previous = h->favorite;
+    clear_block(city,(Cell){-1,0});
+    CityId second = city_branch_buy(city,&town,GRILL,2,(Cell){-9,1},0);
+    CityId third = city_branch_buy(city,&town,GRILL,3,(Cell){-4,1},0);
+    CHECK(second && third && !counter_open(city));
+    CHECK(city_branch_finish(city,third,branch_skip_cost(city_location(city,third))));
+    CHECK(counter_open(city) && counter_location(city,COUNTER_GRILL_3) == third);
+    CHECK(!counter_location(city,COUNTER_GRILL_2) && city_location(city,second)->construction);
+    day.kitchen.stock[BURGER] = city_stock_limit(city,&day,BURGER);
+    CHECK(!counter_change(city,COUNTER_GRILL_2,BURGER,1));
+    CHECK(counter_change(city,COUNTER_GRILL_3,BURGER,4));
+    city_houses_away(city,branch_duration(GRILL),false);
+    CHECK(city_location(city,second)->opening && !counter_location(city,COUNTER_GRILL_2));
+    CHECK(counter_location(city,COUNTER_GRILL_3) == third && counters_valid(city));
+    CHECK(city_branch_welcome(city,second) && counter_location(city,COUNTER_GRILL_2) == second);
+    CHECK(counter_location(city,COUNTER_GRILL) == city_at(city,day.opening[0]));
+    CHECK(counter_change(city,COUNTER_GRILL,BURGER,4) && counter_change(city,COUNTER_GRILL_2,BURGER,4));
+    CHECK(counter_held(city,BURGER) == 12 && !counter_change(city,COUNTER_GRILL_3,BURGER,1));
+
+    // All thirteen diners start one step from #3. The first would arrive on
+    // the expiry tick; the next has one tick to spare. Break other ties by ID.
+    for (int i = 0; i < 25; ++i) {
+        CivilianWish *w = &h[i].wish;
+        if (i < 13) {
+            if (w->excluded == BURGER) {
+                w->excluded = w->fallback;
+                w->fallback = BURGER;
+            }
+            w->food = BURGER;
+            h[i].cell = h[i].next = (Cell){-3,7};
+        } else w->food = w->excluded == SALAD ? TOAST : SALAD;
+        CHECK(city_wish_valid(&day,h+i));
+    }
+    h[0].wish.age = WISH_TICKS-HOUSE_STEP;
+    h[1].wish.age = WISH_TICKS-HOUSE_STEP-1;
+    CHECK(counter_step(city) && !counter_assigned(city,h[0].fish));
+    for (int i = 1; i <= 12; ++i) {
+        int expected = i <= 4 ? COUNTER_GRILL_3 : i <= 8 ? COUNTER_GRILL_2 : COUNTER_GRILL;
+        CHECK(counter_assigned(city,h[i].fish) == expected);
+    }
+    CHECK(counters_valid(city));
+    CounterPortion *p = city->counters[COUNTER_GRILL_3-1];
+    CounterPortion saved = *p;
+    *p = city->counters[COUNTER_GRILL_2-1][0];
+    CHECK(!counters_valid(city)); // Duplicate claim across addresses.
+    *p = saved;
+
+    // A hand delivery and an expiry each release one portion. Only the two
+    // remaining arrivals should eat from #3 and receive a counter reward.
+    int coins = day.kitchen.coins, stock = day.kitchen.stock[BURGER];
+    CHECK(city_deliver(city,h[2].fish,h[2].wish.offer,BURGER,NULL));
+    CHECK(!counter_assigned(city,h[2].fish) && counter_claimed(city,COUNTER_GRILL_3,BURGER) == 3);
+    h[3].wish.age = WISH_TICKS-1;
+    city_street_step(city,HOUSE_STEP,false);
+    CHECK(h[1].wish.eating && h[4].wish.eating && !h[0].wish.eating && !h[3].wish.eating);
+    CHECK(city_served(city) == 203 && day.kitchen.coins == coins+3*meal_coins(BURGER));
+    CHECK(day.kitchen.stock[BURGER] == stock-1 && counter_held(city,BURGER) == 10);
+    CHECK(!counter_claimed(city,COUNTER_GRILL_3,-1) && counter_change(city,COUNTER_GRILL_3,BURGER,-2));
+    CHECK(day.kitchen.stock[BURGER] == stock+1 && counter_held(city,BURGER) == 8);
+    CHECK(counters_valid(city) && city_houses_valid(city,&town) && city_branches_valid(city,&town) && day_valid(&day));
+    city_free(city);
+}
+
 int main(void)
 {
     full_town();
@@ -567,6 +641,7 @@ int main(void)
     queued();
     shake_service();
     shake_supply();
+    third_grill();
     rolls(1);
     rolls(5);
     rolls(6);

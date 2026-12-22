@@ -241,6 +241,44 @@ static void second_locations(void)
     game.city = NULL;
 }
 
+static void third_locations(void)
+{
+    town();
+    CityBranch shops[2] = {0};
+    City city = {.story=&game.day,.attached=true,.branches=shops,.branch_count=2,.branch_capacity=2};
+    game.city = &city;
+    for (int s = 0; s < STATION_COUNT; ++s) {
+        int slots = branch_slots(s);
+        if (!slots) continue;
+        // Same chain, same deadline. Only the second grill waits for a ribbon.
+        for (int i = 0; i < 2; ++i) {
+            shops[i] = (CityBranch){.station=s,.number=i+2,.slots=slots,.construction=1};
+            for (int j = 0; j < BRANCH_JOB_COUNT; ++j) shops[i].jobs[j].food = -1;
+            game.day.branch_sites |= branch_site_bit(s,i+2);
+        }
+        uint32_t sites = auto_open_sites(&game.day);
+        CHECK(sites & branch_site_bit(s,3));
+        CHECK(!!(sites & branch_site_bit(s,2)) == (s != GRILL));
+        city_houses_away(&city,1,false);
+        CHECK(!game.day.branch_sites && shops[0].opening == (s == GRILL) && !shops[1].opening);
+        game.pending_branch_open |= sites & ~auto_open_sites(&game.day);
+        for (int n = s == GRILL ? 3 : 2; n <= 3; ++n) {
+            game.message_time = 0;
+            restaurant_open_notice(&game);
+            CHECK(game.message_time > 0 && !strcmp(game.message,
+                  TextFormat("%s %d is open with %s!",chain_name(s),n,branch_capacity_label(s))));
+        }
+        CHECK(!game.pending_branch_open);
+    }
+    shops[1].jobs[0] = (Job){CAPSIZE,1};
+    int before = restaurant_ready_count(&city);
+    game.cue = CUE_NONE;
+    CHECK(city_street_step(&city,1,false));
+    restaurant_ready_cue(&game,before);
+    CHECK(game.cue == CUE_READY && restaurant_ready_count(&city) == before+1);
+    game.city = NULL;
+}
+
 static void mix(void)
 {
     Wave theme = LoadWave("assets/moves-in/audio/effects/PirateTheme.wav");
@@ -290,6 +328,7 @@ int main(void)
     mixed_batches();
     simultaneous_opening();
     second_locations();
+    third_locations();
     mix();
     return 0;
 }

@@ -8,7 +8,7 @@
 #include <limits.h>
 #include <string.h>
 
-/* BBC1 review / BBC2–BBCI live: little-endian header, one Story image,
+/* BBC1 review / BBC2–BBCJ live: little-endian header, one Story image,
  * extra parcels in purchase order, dynamic records in ID order, then FNV-1a
  * over all of it. BBC3 uses signed origins in the image and inserts a 64-bit
  * lot mask, a 32-bit plot mask and a 32-bit outer campus flag immediately
@@ -46,6 +46,10 @@
  * BBCI starts at the first paid pot. It uses zero for the orchard count
  * unless a kind exceeds six, then adds a paid pot count and one record
  * per purchase (signed origin, facing, crop and remaining ticks).
+ * BBCJ starts at the first third location, even during construction. It
+ * allows zero paid pots. The branch number and the builder flag in each
+ * existing address record identify a site independently of its siblings.
+ * The five third counters follow all ten existing counter IDs.
  * Without outer land the flags are zero and the Story uses original bounds.
  * Each parcel is x, y and 81 edit bytes. Records start with ID and type;
  * homes start with home and fish IDs. Payloads follow city.h and housing.h.
@@ -75,6 +79,8 @@ _Static_assert(COUNTER_SHAKE == 3 && COUNTER_SHAKE_2 == 4 && COUNTER_JUICE == 5 
                "Preserve BBCC counters");
 _Static_assert(COUNTER_BAKERY_2 == 8 && COUNTER_JUICE_2 == 9 && COUNTER_ICE_2 == 10,
                "Preserve BBCD/E counter order");
+_Static_assert(COUNTER_GRILL_3 == 11 && COUNTER_SHAKE_3 == 12 && COUNTER_BAKERY_3 == 13 &&
+               COUNTER_JUICE_3 == 14 && COUNTER_ICE_3 == 15, "Preserve BBCJ counter order");
 
 static const uint32_t fnv_basis = 2166136261u;
 
@@ -290,7 +296,7 @@ static bool write_branch(Stream *s, const CityBranch *b, int builder)
     put32(data + 32, (uint32_t)b->boost);
     put32(data + 36, (uint32_t)b->slots);
     // Mutually exclusive states: normal, opening, walking, hammering.
-    int target = branch_builder(b->station);
+    int target = branch_target(b->station,b->number);
     if (!target) return false;
     if (!b->construction) builder = 0;
     put32(data + 40, builder == -target ? 2 : builder == target ? 3 : b->opening);
@@ -317,7 +323,7 @@ static bool read_branch(Stream *s, City *city, const Town *town, CityId limit)
         branch.jobs[i] = (Job){get_int(data + 44 + 8*i), get_int(data + 48 + 8*i)};
     if (branch.id >= limit || !city_branch_restore(city,town,branch)) return false;
     if (state < 2) return true;
-    int target = branch_builder(branch.station);
+    int target = branch_target(branch.station,branch.number);
     if (!target || !branch.construction || city->story->builder) return false;
     city->story->builder = state == 2 ? -target : target;
     return day_valid(city->story);
@@ -404,7 +410,8 @@ static bool read_orchard(Stream *s, DayLayout *layout, uint8_t version)
 
 static bool write_pots(Stream *s, const FirstDay *day)
 {
-    int paid = day_slots(day,POTS)-POT_COUNT;
+    int pots = day_slots(day,POTS);
+    int paid = pots > POT_COUNT ? pots-POT_COUNT : 0;
     uint8_t count[4];
     put32(count,(uint32_t)paid);
     if (!write_bytes(s,count,sizeof count)) return false;
@@ -422,11 +429,12 @@ static bool write_pots(Stream *s, const FirstDay *day)
     return true;
 }
 
-static bool read_pots(Stream *s, DayLayout *layout)
+static bool read_pots(Stream *s, DayLayout *layout, uint8_t version)
 {
     uint8_t count[4];
-    if (!read_bytes(s,count,sizeof count) || !get32(count) || get32(count) > CITY_POTS) return false;
+    if (!read_bytes(s,count,sizeof count) || get32(count) > CITY_POTS) return false;
     layout->city_pots = get_int(count);
+    if (!layout->city_pots && version == 'I') return false;
     for (int i = 0; i < layout->city_pots; ++i) {
         uint8_t p[20];
         if (!read_bytes(s,p,sizeof p)) return false;
@@ -532,6 +540,8 @@ static uint8_t home_version(const City *city)
             if (day_trees(day,kind) > city_tree_limit(city,day,kind)) return 0;
         }
     }
+    for (size_t i = 0; i < city->branch_count; ++i)
+        if (city->branches[i].number >= 3) return 'J';
     if (pots > POT_COUNT) return 'I';
     if (orchard) return 'H';
     if (day->city_plots > BBC9_PLOTS) return 'G';
@@ -760,7 +770,7 @@ static City *read_city(FILE *file, uint64_t legacy_seed, bool live)
     if (!read_bytes(&s, header, 4)) return NULL;
     bool bbc3 = live && !memcmp(header,"BBC3",4);
     bool has_homes = live && !memcmp(header,"BBC",3) &&
-                     ((header[3] >= '4' && header[3] <= '9') || (header[3] >= 'A' && header[3] <= 'I'));
+                     ((header[3] >= '4' && header[3] <= '9') || (header[3] >= 'A' && header[3] <= 'J'));
     if (!bbc3 && !has_homes && memcmp(header, live ? "BBC2" : "BBC1", 4)) {
         memcpy(data, header, 4);
         size_t size = 4 + fread(data + 4, 1, sizeof data - 4, file);
@@ -805,7 +815,7 @@ static City *read_city(FILE *file, uint64_t legacy_seed, bool live)
         }
         if (header[3] >= '9' && !read_garden(&s,&layout,header[3])) return NULL;
         if (header[3] >= 'H' && !read_orchard(&s,&layout,header[3])) return NULL;
-        if (header[3] >= 'I' && !read_pots(&s,&layout)) return NULL;
+        if (header[3] >= 'I' && !read_pots(&s,&layout,header[3])) return NULL;
     }
     uint8_t fields[16] = {0};
     if (live && !read_bytes(&s,fields,4)) return NULL;

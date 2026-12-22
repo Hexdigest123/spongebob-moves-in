@@ -151,13 +151,14 @@ static bool follow(City *city, CounterPortion *p, int number, bool live)
 }
 
 // One line per dish and address. Keep as many reachable candidates as
-// there are unclaimed portions of that dish across all addresses.
+// there are unclaimed portions of that dish across all addresses. Each
+// dish belongs to a single chain, with up to BRANCH_LIMIT counters.
 enum { PORTIONS = COUNTER_SHOPS*COUNTER_SIZE };
 typedef struct {
     const Front *front;
     CounterPortion *portions[COUNTER_SIZE];
     int count, filled;
-    Trip waiting[PORTIONS];
+    Trip waiting[BRANCH_LIMIT*COUNTER_SIZE];
     int length, first;
 } Line;
 

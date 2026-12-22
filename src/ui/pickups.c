@@ -1,4 +1,5 @@
 #include "ui/widgets.h"
+#include "render/homes.h"
 #include "render/lighting.h"
 #include "render/scenery.h"
 
@@ -42,7 +43,7 @@ typedef struct {
 typedef struct {
     Rectangle area;
     Marker markers[PICKUP_CAPACITY];
-    Rectangle reserved[3+FIND_COUNT];
+    Rectangle reserved[3+FIND_COUNT+(BRANCH_LIMIT-2)*STATION_COUNT];
     int count, occupied;
     float radius;
 } Layout;
@@ -173,14 +174,14 @@ static bool visible_column(Rectangle view, Vector2 base, float top)
 
 // Size the rows by owned slots. Collecting one job leaves a gap so the
 // remaining jobs keep their preferred positions, even when some are running.
-static Vector2 slot_target(const Layout *layout, Vector2 roof, int kind, float z, int slots, int ordinal)
+static Vector2 slot_target(const Layout *layout, Vector2 roof, float avoid_width, int slots, int ordinal)
 {
     float r = layout->radius;
     int width = slots > 6 ? 4 : 3;
     int row = ordinal / width;
     int columns = slots - row*width;
     if (columns > width) columns = width;
-    if (kind == FLOWER_SHOP || kind == PERFUME_SHOP) {
+    if (avoid_width > 0) {
         // When the HUD would push a row down onto the sign or stopper,
         // place both rows beside the shop before resolving other collisions.
         Rectangle toast = layout->reserved[0];
@@ -188,7 +189,7 @@ static Vector2 slot_target(const Layout *layout, Vector2 roof, int kind, float z
         float min_y = toast.y+toast.height+r+8;
         if (top < min_y) {
             float half = (slots < width ? slots : width)*(r+8);
-            float offset = half+catalog[kind].width*z*.5f;
+            float offset = half+avoid_width*.5f;
             bool right = roof.x+offset+half <= layout->area.x+layout->area.width;
             roof.x += right ? offset : -offset;
             roof.y += min_y-top;
@@ -266,8 +267,9 @@ static void gather_markers(Layout *layout, const Ui *ui)
         // Reserve position zero for home rent.
         int home = station == HOME_KITCHEN;
         int slots = day_slots(&g->day,station) + home;
+        float avoid = station == FLORIST || station == PERFUMERY ? catalog[o.kind].width*z : 0;
         for (int j = 0; j < slots; ++j) {
-            target = slot_target(layout,roof,o.kind,z,slots,j);
+            target = slot_target(layout,roof,avoid,slots,j);
             if (home && !j) {
                 if (!day_rent_left(&g->day,SPONGEBOB))
                     add_marker(layout,roof,target,ACT_RENT,lot,-1);
@@ -281,17 +283,29 @@ static void gather_markers(Layout *layout, const Ui *ui)
 
     for (size_t i = 0; i < city_branch_count(g->city); ++i) {
         const CityBranch *b = city_branch(g->city,i);
-        if (b->construction || b->id == g->branch_moving) continue;
+        if (b->id == g->branch_moving) continue;
         int kind = chain_kind(b->station);
         Footprint f = oriented(footprints[kind],b->facing);
-        Vector2 roof = cell_screen(g->camera,b->at.x+(f.w-1)*.5f,b->at.y+(f.h-1)*.5f);
-        float height = b->station == GRILL ? 138 : roof_height[kind];
-        if (!visible_column(view,roof,roof.y-height*z)) continue;
-        roof.y -= height*z;
-        for (int j = 0; j < b->slots; ++j) {
+        Vector2 base = cell_screen(g->camera,b->at.x+(f.w-1)*.5f,b->at.y+(f.h-1)*.5f);
+        Vector2 roof = {base.x,base.y-(grill_marquee(b) ? 138 : roof_height[kind])*z};
+        float avoid = b->station == FLORIST || b->station == PERFUMERY ? catalog[kind].width*z : 0;
+        if (b->number > 2) {
+            // Even the compact grid must leave the new number readable and clickable.
+            Rectangle box = object_box(g,ui->art,branch_object(b),b->facing);
+            ShopBadge badge = shop_badge(g,kind,box,b->facing,b,false);
+            float w = badge.scale*badge.max_width, h = badge.scale*(kind == KELPSHAKE ? 40 : 34);
+            Rectangle plate = {badge.center.x-w/2,badge.center.y-h/2,w,h};
+            if (CheckCollisionRecs(plate,layout->area) &&
+                layout->occupied < (int)(sizeof layout->reserved/sizeof *layout->reserved))
+                layout->reserved[layout->occupied++] = plate;
+            roof.y = box.y;
+            avoid = box.width;
+        }
+        if (b->construction || !visible_column(view,base,roof.y)) continue;
+        for (int j = 0; j < b->slots && j < BRANCH_JOB_COUNT; ++j) {
             Job job = b->jobs[j];
             if (job.food < 0 || job.ticks) continue;
-            Vector2 target = slot_target(layout,roof,kind,z,b->slots,j);
+            Vector2 target = slot_target(layout,roof,avoid,b->slots,j);
             add_marker(layout,roof,target,ACT_BRANCH_PICKUP,(int)i*BRANCH_JOB_COUNT+j,job.food);
         }
     }
