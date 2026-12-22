@@ -266,7 +266,8 @@ Toasterbots aren't on the supplied guest list. Another pair cycles through
 eligible combinations. An expired preview must be refreshed before acceptance.
 Accepting holds the two wish timers without reserving food. Find each diner
 and drag the dish onto their Q-marked cloud in either order. If stock runs
-out, Find kitchen locates the producer. Q tracks both drops, then offers
+out, Find kitchen locates a ready batch, the batch due first or a kitchen
+with room to start one. Q tracks both drops, then offers
 one extra 10% of the combined base wish coins (rounded up) and 10 XP.
 Canceling resumes the remaining timers and keeps any delivery already made.
 
@@ -1415,7 +1416,7 @@ still uses his Rock and a single cooldown.
 |---|---|---|
 | Extra presses and freezers | `src/core/{day.h,branches.h,branches.c,branch_jobs.c,city_save.c}`, `src/{game.h,restaurant.c,story.c}`, `src/ui/{menus,production,recipes}.c` | Use `branch_slots` for starting capacity and the address's `slots` for owned capacity. Recheck the shop and count on purchase. Include all working freezers in stock limits. |
 | Addresses and customers | `src/core/{counter.h,counter.c}`, `src/city_menu.c`, `src/ui/{city,counter,housing,wishes}.c`, `src/render/{town.c,homes.h,lighting.c}` | Juice and ice cream counters join service when Krusty Krab 2 or KelpShake 2 opens. Only numbered pairs display the original's 1. Follow either customer and compare both shops' jobs in Locations. |
-| Capacity and task journal | `src/ui/{level,tasks}.c`, `src/ui/widgets.h`, `src/restaurant.c` | Count slots across both grills and bakeries. Bakery guidance follows a ready or earlier batch and can find a free oven or grill at the second shop. |
+| Capacity and task journal | `src/ui/{level,tasks}.c`, `src/ui/widgets.h`, `src/restaurant.c`, `tests/{discovery,requests,passport}_test.c` | Count slots across both grills and bakeries. Bakery guidance and Lunch for Two follow a ready or earlier batch and can find space at a second shop. Recheck the site and price before using jelly to finish a branch. |
 | Checks and player directions | `tests/{branches,branch_render,counter_save,demand,discovery,level,passport,city_menu,station_audio}_test.c`, `docs/progression.html`, `packaging/controls.txt` | Test independent purchases, wrong-shop and stale confirmations, moves, Boost and Upgrade, the seventh freezer, Patrick's single reward and simultaneous pickups. |
 
 **City gardens (HEX-593):** `src/core/{expansion,production,day}.{c,h}` keeps

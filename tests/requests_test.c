@@ -1,4 +1,5 @@
 #include "editor.h"
+#include "core/city_internal.h"
 #include "core/elapsed.h"
 #include "core/preferences.h"
 #include "core/quests.h"
@@ -219,10 +220,90 @@ static void matching(void)
     CHECK(day_request_accept(d,outside,request_preview(d,outside,NULL)));
 }
 
+static Action lunch_button(int card, ActionType type, int value)
+{
+    CHECK(game.panel == TASK_PANEL && game.quest_page == REQUEST_PAGE);
+    game.pointer = (Vector2){460+500*card,455};
+    Action button = menus(&game,&art,false);
+    CHECK(button.type == type && button.value == value);
+    return button;
+}
+
+static void find_kitchen(void)
+{
+    neighborhood();
+    FirstDay *d = &game.day;
+    Kitchen *k = &d->kitchen;
+    CityBranch shops[] = {
+        {.id=CITY_DYNAMIC,.station=GRILL,.number=2,.at={10,10},.slots=2},
+        {.id=CITY_DYNAMIC+1,.station=OVEN,.number=2,.at={23,9},.slots=3}
+    };
+    for (int i = 0; i < 2; ++i)
+        for (int j = 0; j < BRANCH_JOB_COUNT; ++j) shops[i].jobs[j].food = -1;
+    City city = {.story=d,.attached=true,.branches=shops,.branch_count=2,.branch_capacity=2};
+    game.city = &city;
+    unsigned guests = (1u<<KRABS)|(1u<<SPONGEBOB);
+    d->wishes[KRABS] = (Wish){SALAD,0,1};
+    d->wishes[SPONGEBOB] = (Wish){TOAST,0,1};
+    k->stock[SALAD] = k->stock[TOAST] = 1;
+    CHECK(day_request_accept(d,guests,request_preview(d,guests,NULL)));
+    editor_action(&game,(Action){ACT_GUIDE,0});
+    lunch_button(0,ACT_RESIDENT,KRABS);
+    lunch_button(1,ACT_RESIDENT,SPONGEBOB);
+    CHECK(day_sell(d,TOAST,1));
+    lunch_button(1,ACT_FIND,BAKERY);
+    for (int i = 0; i < day_slots(d,OVEN); ++i) CHECK(day_start(d,job_slot(OVEN,i),BUN));
+    Action oven = lunch_button(1,ACT_BRANCH_FIND,1);
+    editor_action(&game,(Action){ACT_BRANCH_FIND,0}); // The other diner has food.
+    CHECK(game.panel == TASK_PANEL);
+    editor_action(&game,(Action){ACT_QUEST_PAGE,1});
+    editor_action(&game,oven);
+    CHECK(game.panel == TASK_PANEL && game.quest_page == 1);
+    editor_action(&game,(Action){ACT_QUEST_PAGE,REQUEST_PAGE});
+    editor_action(&game,oven);
+    CHECK(game.panel == NO_PANEL && game.house_highlight && game.house_selected == shops[1].id);
+
+    // Both grills have Salad running. Follow the earlier finish even with idle slots.
+    CHECK(day_sell(d,SALAD,1));
+    k->stock[LETTUCE] = 3;
+    CHECK(day_start(d,job_slot(GRILL,0),SALAD) && branch_start(&city,shops[0].id,1,SALAD));
+    editor_action(&game,(Action){ACT_GUIDE,0});
+    lunch_button(0,ACT_FIND,KRUSTY_KRAB);
+    CHECK(branch_boost(&city,shops[0].id,5));
+    lunch_button(0,ACT_BRANCH_FIND,0);
+    CHECK(branch_jobs_step(&shops[0],23*SIM_HZ,false));
+    Action grill = lunch_button(0,ACT_BRANCH_FIND,0);
+    FirstDay before = *d;
+    editor_action(&game,grill);
+    CHECK(game.panel == NO_PANEL && game.house_highlight && game.house_selected == shops[0].id);
+    CHECK(!memcmp(&before,d,sizeof before) && shops[0].jobs[1].food == SALAD);
+
+    editor_action(&game,(Action){ACT_GUIDE,0});
+    CHECK(branch_collect(&city,shops[0].id,1));
+    editor_action(&game,grill);
+    lunch_button(0,ACT_RESIDENT,KRABS);
+    CHECK(day_deliver(d,KRABS,1,NULL) && request_progress(d) == 1);
+    // A new pickup at the same shop cannot revive a delivered card.
+    CHECK(branch_start(&city,shops[0].id,1,SALAD) && branch_jobs_step(&shops[0],23*SIM_HZ,false));
+    editor_action(&game,grill);
+    lunch_button(1,ACT_BRANCH_FIND,1);
+    press(310,611,ACT_REQUEST_CANCEL);
+    editor_action(&game,oven);
+    CHECK(game.panel == TASK_PANEL && request_progress(d) < 0);
+
+    d->wishes[KRABS] = (Wish){JELLIED_TOAST,0,2};
+    d->jelly_toast_made = k->stock[JELLIED_TOAST] = k->stock[TOAST] = 1;
+    CHECK(day_request_accept(d,guests,request_preview(d,guests,NULL)) && day_sell(d,JELLIED_TOAST,1));
+    editor_action(&game,lunch_button(0,ACT_FIND,PINEAPPLE));
+    CHECK(game.panel == NO_PANEL && game.find_left && game.town.objects[game.find_index].kind == PINEAPPLE);
+    game.city = NULL;
+}
+
 int main(void)
 {
     specials();
     lunch();
     matching();
+    find_kitchen();
     return 0;
 }

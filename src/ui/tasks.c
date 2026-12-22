@@ -118,6 +118,20 @@ static int remaining(const Game *g, int food)
     return next_batch(g,food,NULL);
 }
 
+// Follow the earliest batch, even if another address has an empty slot.
+// With no matching batch, a suggested branch has room to start one.
+static Action kitchen_target(const Game *g, int food, int *seconds)
+{
+    int index;
+    int sec = next_batch(g,food,&index);
+    if (seconds) *seconds = sec;
+    if (sec < 0) {
+        const CityBranch *branch = city_suggest_branch(g->city,food);
+        if (branch) index = (int)(branch-city_branch(g->city,0));
+    }
+    return index >= 0 ? (Action){ACT_BRANCH_FIND,index} : (Action){ACT_FIND,recipe_source(food)};
+}
+
 static int hungry(const FirstDay *d)
 {
     int n = 0;
@@ -593,14 +607,10 @@ static BakeryGuide make_food(const Game *g, int food)
 {
     const FirstDay *d = &g->day;
     const Recipe *r = &recipes[food];
-    int index;
-    int sec = next_batch(g,food,&index);
-    // Follow the earliest batch, even if another address has an empty slot.
-    // With no matching batch, a suggested branch has room to start one.
-    const CityBranch *branch = sec < 0 ? city_suggest_branch(g->city,food) :
-                               index >= 0 ? city_branch(g->city,index) : NULL;
-    Kind kind = recipe_source(food);
-    const char *source = catalog[kind].name;
+    int sec;
+    Action locate = kitchen_target(g,food,&sec);
+    const CityBranch *branch = locate.type == ACT_BRANCH_FIND ? city_branch(g->city,locate.value) : NULL;
+    const char *source = catalog[recipe_source(food)].name;
     if (city_second(g->city,r->station) && !orchard_only(food))
         source = TextFormat("%s %d",source,branch ? branch->number : 1);
     const char *hint;
@@ -615,8 +625,6 @@ static BakeryGuide make_food(const Game *g, int food)
     else if (food == CROUTONS) hint = TextFormat("Bake Croutons at the %s, then pop the bubble to collect.",source);
     else if (food == SEA_SIR_SALAD) hint = TextFormat("Cook Sea Sir Salad at the %s, then pop its bubble.",source);
     else hint = TextFormat("%s: Make %s for the current wish. Plain Toast comes next.",source,r->name);
-    Action locate = branch ? (Action){ACT_BRANCH_FIND,(int)(branch-city_branch(g->city,0))} :
-                             (Action){ACT_FIND,kind};
     return (BakeryGuide){hint,"Locate",locate};
 }
 
@@ -670,13 +678,36 @@ static BakeryGuide bakery_guide(const Game *g, int step)
     return make_food(g,k->stock[TOAST] || remaining(g,CROUTONS) >= 0 ? CROUTONS : TOAST);
 }
 
-bool bakery_branch_target(const Game *g, int index)
+static Action lunch_target(const Game *g, RequestLine meal)
 {
-    if (g->panel != TASK_PANEL || g->quest_page != BAKERY_PAGE) return false;
-    int step = bakery_current(&g->day);
-    if (step < 0) return false;
-    Action action = bakery_guide(g,step).action;
-    return action.type == ACT_BRANCH_FIND && action.value == index;
+    if (!request_pending(&g->day,meal.who)) return (Action){ACT_NONE,0};
+    if (g->day.kitchen.stock[meal.food]) return (Action){ACT_RESIDENT,meal.who};
+    return kitchen_target(g,meal.food,NULL);
+}
+
+bool task_branch_target(const Game *g, int index)
+{
+    if (g->panel != TASK_PANEL || index < 0) return false;
+    const FirstDay *d = &g->day;
+    if (g->quest_page == BAKERY_PAGE) {
+        int step = bakery_current(d);
+        if (step < 0) return false;
+        Action action = bakery_guide(g,step).action;
+        return action.type == ACT_BRANCH_FIND && action.value == index;
+    }
+    if (g->quest_page == REQUEST_PAGE && requests_open(d) && request_progress(d) >= 0) {
+        for (int i = 0; i < 2; ++i) {
+            Action action = lunch_target(g,d->request.line[i]);
+            if (action.type == ACT_BRANCH_FIND && action.value == index) return true;
+        }
+    }
+    if (g->quest_page == KELP_PAGE && day_built(d,NET_LOT) &&
+        day_built(d,CHUM_LOT) && day_built(d,KELPSHAKE_LOT)) {
+        int branch;
+        next_batch(g,KELP_SHAKE,&branch);
+        return branch == index;
+    }
+    return false;
 }
 
 static void journal_header(Ui *ui, Request r)
@@ -928,7 +959,8 @@ static void lunch_card(Ui *ui, RequestLine meal, int index, bool active)
 {
     const Game *g = ui->game;
     int who = meal.who, food = meal.food;
-    bool served = active && !request_pending(&g->day,who);
+    Action action = active ? lunch_target(g,meal) : (Action){ACT_NONE,0};
+    bool served = active && action.type == ACT_NONE;
     int stock = g->day.kitchen.stock[food];
     bool here = resident_available(g,who);
     float x = 390+500*index;
@@ -953,7 +985,6 @@ static void lunch_card(Ui *ui, RequestLine meal, int index, bool active)
     }
     if (active && !served) {
         const char *label = !stock ? "Find kitchen" : !here ? "Away" : TextFormat("Find %s",resident_names[who]);
-        Action action = stock ? (Action){ACT_RESIDENT,who} : (Action){ACT_FIND,recipe_source(food)};
         ui_bar_button(ui,UI_BLUE,(Rectangle){x-65,429,272,52},label,action,!stock || here);
     }
 }

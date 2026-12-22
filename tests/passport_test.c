@@ -1328,6 +1328,56 @@ static void local_freezers(void)
     press(1170,106,ACT_CLOSE);
 }
 
+static void finish_quotes(void)
+{
+    expansion_town();
+    editor_action(&game,(Action){ACT_CLOSE,0});
+    editor_action(&game,(Action){ACT_CLOSE,0});
+    City *city = game.city;
+    CHECK(city_branch_buy(city,&game.town,JUICER,2,(Cell){-5,10},0));
+    CHECK(city_branch_buy(city,&game.town,FREEZER,2,(Cell){-9,10},0));
+    const CityBranch *juice = city_second(city,JUICER), *ice = city_second(city,FREEZER);
+    int jelly = game.day.jelly, price = branch_skip_cost(juice);
+    CHECK(price == 10 && branch_skip_cost(ice) == price);
+    game.dirty = false;
+    Vector2 finish = {880,521};
+    restaurant_select(&game,juice->id);
+    drag(1,finish);
+    Action first = game.pressed_action;
+    CHECK(first.type == ACT_BRANCH_FINISH);
+    editor_action(&game,(Action){ACT_CLOSE,0});
+    restaurant_select(&game,ice->id);
+    drag(3,finish); // Same button and price, different site.
+    editor_action(&game,first);
+    CHECK(!game.dirty && game.day.jelly == jelly && juice->construction && ice->construction);
+
+    Action second = menus(&game,&art,false);
+    CHECK(second.type == ACT_BRANCH_FINISH && second.value != first.value);
+    game.panel = PRODUCTION_PANEL;
+    editor_action(&game,second);
+    game.panel = RESTAURANT_PANEL;
+    game.station = JUICER;
+    editor_action(&game,second);
+    game.station = FREEZER;
+    game.production_index = day_lot_index(&game.day,ICE_CREAM_LOT);
+    editor_action(&game,second);
+    game.production_index = -1;
+    CHECK(!game.dirty && game.day.jelly == jelly && !game.pending_branch_open);
+
+    drag(1,finish);
+    city_branches_step(city,30*SIM_HZ,false);
+    drag(3,finish);
+    editor_action(&game,second);
+    CHECK(!game.dirty && game.day.jelly == jelly && branch_skip_cost(ice) == price-1);
+    drag(1,finish);
+    city_branches_step(city,1,false); // The displayed price stays the same.
+    drag(3,finish);
+    CHECK(game.dirty && !ice->construction && juice->construction && game.day.jelly == jelly-(price-1));
+    CHECK(game.pending_branch_open == (1u << FREEZER));
+    city_free(city);
+    game.city = NULL;
+}
+
 static void second_juice_and_ice(bool ice_first)
 {
     expansion_town();
@@ -1517,6 +1567,7 @@ int main(void)
     second_grill();
     second_shake();
     second_market_and_bakery();
+    finish_quotes();
     second_juice_and_ice(true);
     second_juice_and_ice(false);
     city_garden();

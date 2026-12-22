@@ -300,6 +300,12 @@ static bool visible_shop(const Game *g, int item)
     return false;
 }
 
+static int finish_quote(const City *city, const CityBranch *b, int cost)
+{
+    // Branches stay in purchase order, with at most one per station.
+    return cost*STATION_COUNT+(int)(b-city_branch(city,0));
+}
+
 void restaurant_action(Game *g, Action action)
 {
     if (g->mode != STORY || city_story(g->city) != &g->day || g->tool != BROWSE || g->drag_food >= 0) return;
@@ -320,11 +326,10 @@ void restaurant_action(Game *g, Action action)
         if (!b) return;
         int builder = branch_builder(b->station);
         bool assigned = b->construction && (g->day.builder == builder || g->day.builder == -builder);
-        bool tasting = g->panel == TASK_PANEL && g->quest_page == KELP_PAGE && b->station == SHAKE_BAR;
         bool listed = g->panel == CITY_PANEL &&
             ((g->overview.tab == CITY_SHOPS && visible_shop(g,STATION_COUNT+action.value)) ||
              (g->overview.tab == CITY_DEMAND && (unsigned)g->overview.dish < FOOD_COUNT));
-        if (!listed && g->panel != RECIPES_PANEL && !tasting && !bakery_branch_target(g,action.value) &&
+        if (!listed && g->panel != RECIPES_PANEL && !task_branch_target(g,action.value) &&
             !(g->panel == NO_PANEL && assigned)) return;
         story_deselect(g);
         g->panel = NO_PANEL;
@@ -360,7 +365,10 @@ void restaurant_action(Game *g, Action action)
         g->branch_selected = 0;
         g->dirty = true;
         g->cue = CUE_TAP;
-    } else if (action.type == ACT_BRANCH_FINISH && city_branch_finish(g->city,b->id,action.value)) {
+    } else if (action.type == ACT_BRANCH_FINISH) {
+        int cost = branch_skip_cost(b);
+        if (g->production_index != -1 || !cost || action.value != finish_quote(g->city,b,cost) ||
+            !city_branch_finish(g->city,b->id,cost)) return;
         if (!b->opening) g->pending_branch_open |= 1u << b->station;
         g->dirty = true;
         g->cue = CUE_PLACE;
@@ -430,6 +438,7 @@ void restaurant_panel(Ui *ui)
                   site ? TextFormat("Finish: %d jelly",cost) : b->station == FRUIT ? "Open market" :
                   b->station == OVEN ? "Open bakery" : b->station == JUICER ? "Open juice bar" :
                   b->station == FREEZER ? "Open shop" : "Open kitchen",
-                  (Action){site ? ACT_BRANCH_FINISH : ACT_BRANCH_WELCOME,cost},!site || afford);
+                  site ? (Action){ACT_BRANCH_FINISH,finish_quote(g->city,b,cost)} :
+                         (Action){ACT_BRANCH_WELCOME,0},!site || afford);
     ui_icon_button(ui,UI_CANCEL,GLYPH_NONE,(Vector2){1058,151},78,NULL,(Action){ACT_CLOSE,0},true);
 }
