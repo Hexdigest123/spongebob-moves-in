@@ -279,22 +279,26 @@ static void gift_pickups(Station station, int food)
     for (int facing = 0; facing < facings(o.kind); ++facing) {
         shop.facing = facing;
         Footprint size = oriented(footprints[o.kind],facing);
-        game.camera.center = project(o.x+(size.w-1)*.5f,o.y+(size.h-1)*.5f);
-        game.camera.center.y -= 52;
+        Vector2 center = project(o.x+(size.w-1)*.5f,o.y+(size.h-1)*.5f);
+        center.y -= 52;
         for (int zoom = ZOOM_MIN; zoom <= ZOOM_MAX; ++zoom) {
-            game.camera.zoom = zoom;
-            Rectangle box = object_box(&game,&art,o,facing);
-            ShopBadge b = shop_badge(&game,o.kind,box,facing,&shop,false);
-            float w = b.max_width*b.scale;
-            Rectangle plate = {b.center.x-w*.5f,b.center.y-15*b.scale,w,32*b.scale};
-            Rectangle bubbles[PICKUP_CAPACITY];
-            CHECK(pickup_targets(&ui,bubbles) == GIFT_SLOTS);
-            for (int i = 0; i < GIFT_SLOTS; ++i) {
-                CHECK(!CheckCollisionRecs(plate,bubbles[i]));
-                CHECK(!CheckCollisionRecs(box,bubbles[i]));
-                CHECK(bubbles[i].y == bubbles[i < 4 ? 0 : 4].y);
+            // Repeat near the right edge, where the group must fit on the left.
+            for (int offset = 0; offset <= 400; offset += 400) {
+                game.camera = (TownCamera){center,zoom};
+                game.camera.center.x -= offset/zoom_scale(zoom);
+                Rectangle box = object_box(&game,&art,o,facing);
+                ShopBadge b = shop_badge(&game,o.kind,box,facing,&shop,false);
+                float w = b.max_width*b.scale;
+                Rectangle plate = {b.center.x-w*.5f,b.center.y-15*b.scale,w,32*b.scale};
+                Rectangle bubbles[PICKUP_CAPACITY];
+                CHECK(pickup_targets(&ui,bubbles) == GIFT_SLOTS);
+                for (int i = 0; i < GIFT_SLOTS; ++i) {
+                    CHECK(!CheckCollisionRecs(plate,bubbles[i]));
+                    CHECK(!CheckCollisionRecs(box,bubbles[i]));
+                    CHECK(bubbles[i].y == bubbles[i < 4 ? 0 : 4].y);
+                }
+                CHECK(bubbles[4].y < bubbles[0].y);
             }
-            CHECK(bubbles[4].y < bubbles[0].y);
         }
     }
     shop = saved;
