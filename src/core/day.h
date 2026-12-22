@@ -19,7 +19,7 @@ typedef enum {
     CINEMA_LOT, CHUM_LOT, GYM_LOT, SCHOOL_LOT, PUFF_LOT, MUSEUM_LOT, CHUMINATOR_LOT,
     WORKSHOP_LOT, POLICE_LOT, KELPSHAKE_LOT, TICKI_LOT, ICE_CREAM_LOT,
     FLOWER_LOT, PERFUME_LOT, FIRST_POT, LAST_POT = FIRST_POT + POT_COUNT - 1, ANCHOR_LOT,
-    JAIL_LOT, LOT_COUNT
+    JAIL_LOT, FIRST_CITY_POT, LAST_CITY_POT = FIRST_CITY_POT + CITY_POTS - 1, LOT_COUNT
 } Lot;
 enum { PLOT_OFFER = LOT_COUNT, STORY_EXTRA_PLOTS = PLOT_COUNT - START_PLOTS,
        EXTRA_PLOTS = STORY_EXTRA_PLOTS + CITY_PLOTS };
@@ -442,6 +442,8 @@ int day_home_lot(int who); // -1 without a Story home
 int day_tenant(int lot);   // -1 for non-residential lots
 int day_lot_index(const FirstDay *day, int lot); // live Town index or -1
 int day_lot_facing(const FirstDay *day, int lot);
+int pot_lot(int ordinal); // zero-based pot ordinal to permanent lot ID, -1 if invalid
+int day_pot_at(const FirstDay *day, Cell cell); // zero-based pot ordinal, -1 if absent
 int day_lights(const FirstDay *day);
 int day_trees(const FirstDay *day, int kind); // -1 counts all trees
 int day_tree_limit(const FirstDay *day, int kind); // Story milestones only

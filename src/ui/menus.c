@@ -171,6 +171,7 @@ static void place_bar(Ui *ui)
     PlaceResult result = valid_kind(g->preview.kind)
         ? preview_result(g) : PLACE_INVALID;
     bool ok = result == PLACE_OK;
+    bool new_pot = g->mode == STORY && g->preview.kind == FLOWER_POT && g->moving < 0;
     char title[96];
     snprintf(title, sizeof title, "%s %s", g->moving >= 0 ? "Move" : g->restore_lot ? "Restore" : "Place",
              kind_name(g->preview.kind));
@@ -206,7 +207,7 @@ static void place_bar(Ui *ui)
             if (light >= 0) cost = light_prices[light];
             int duration = 0;
             for (int lot = 0; lot < LOT_COUNT; ++lot)
-                if (lot_kinds[lot] == g->preview.kind) {
+                if (lot_kinds[lot] == g->preview.kind && (!new_pot || lot == g->pot_offer)) {
                     cost = lot_prices[lot];
                     duration = build_ticks(lot);
                 }
@@ -230,8 +231,16 @@ static void place_bar(Ui *ui)
                (g->preview.kind == FLOWER_SHOP || g->preview.kind == PERFUME_SHOP)) {
         Station shop = g->preview.kind == FLOWER_SHOP ? FLORIST : PERFUMERY;
         if (city_second(g->city,shop)) snprintf(title,sizeof title,"Move %s 1",chain_name(shop));
-    } else if (g->mode == STORY && g->preview.kind == FLOWER_POT && g->moving < 0) {
-        snprintf(title,sizeof title,"Place Flower Pot %d of %d",day_slots(&g->day,POTS)+1,POT_COUNT);
+    } else if (new_pot) {
+        if (pot_offer_current(g))
+            snprintf(title,sizeof title,"Place Flower Pot %d of %d",day_slots(&g->day,POTS)+1,
+                     city_pot_limit(g->city,&g->day));
+        else {
+            ok = false;
+            line = "Check your coins and choose a pot again in Build > Gifts.";
+        }
+    } else if (g->mode == STORY && g->preview.kind == FLOWER_POT) {
+        snprintf(title,sizeof title,"Move Flower Pot %d",pot_number(g,g->moving));
     } else if (g->mode == STORY && g->preview.kind == GARDEN) {
         int number = g->moving >= 0 ? garden_number(g,g->moving) : g->plot_number;
         snprintf(title,sizeof title,"%s garden plot %d",g->moving >= 0 ? "Move" : "Place",number);
@@ -264,7 +273,8 @@ static void place_bar(Ui *ui)
         ui_bar_button(ui, UI_BLUE, (Rectangle){558, y-35, 164, 70}, "Flip (F)", ACT(ACT_FLIP, 0), true);
     int spread = turn ? 326 : flip ? 160 : 74;
     ui_icon_button(ui, UI_CANCEL, GLYPH_NONE, (Vector2){640-spread, y}, 96, "Cancel", ACT(ACT_CLOSE, 0), true);
-    ui_icon_button(ui, UI_TICK, GLYPH_NONE, (Vector2){640+spread, y-6}, 116, "Confirm", ACT(ACT_CONFIRM, 0), ok && g->pinned);
+    ui_icon_button(ui, UI_TICK, GLYPH_NONE, (Vector2){640+spread, y-6}, 116, "Confirm",
+                   ACT(ACT_CONFIRM, new_pot ? g->pot_offer : 0), ok && g->pinned);
 }
 
 static void roads_bar(Ui *ui)

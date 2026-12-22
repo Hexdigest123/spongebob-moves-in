@@ -9,7 +9,7 @@ enum { MAX_CHOICES = 9, BUBBLE = 64 };
 static const int leaders[TRIP_COUNT] = {SPONGEBOB,PATRICK};
 
 typedef struct {
-    Rectangle busy[2*STATION_COUNT + PLOT_COUNT + CITY_PLOTS + POT_COUNT + 5];
+    Rectangle busy[2*STATION_COUNT + PLOT_COUNT + CITY_PLOTS + POT_LIMIT + 5];
     // Body, wish and job per resident, plus the rock, popup, trips, moments and companion.
     Rectangle placed[PICKUP_CAPACITY + FIND_COUNT + 3*RESIDENT_COUNT + 14 + 2*TRIP_COUNT];
     int count, used;
@@ -139,10 +139,11 @@ static void reserve_stations(Layout *layout, const Game *g)
         }
     }
     if (ready[POTS]) {
-        for (int i = 0; i < day_slots(&g->day,POTS); ++i) {
+        int pots = day_slots(&g->day,POTS);
+        for (int i = 0; i < pots; ++i) {
             Job job = g->day.kitchen.jobs[job_slot(POTS,i)];
             if (job.food < 0 || job.ticks) continue;
-            Cell c = g->day.lots[FIRST_POT+i];
+            Cell c = g->day.lots[pot_lot(i)];
             Vector2 p = cell_screen(g->camera,c.x,c.y);
             p.y -= 28+76*zoom_scale(g->camera.zoom);
             layout->busy[layout->count++] = around(p,112,92);

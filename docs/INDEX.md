@@ -182,7 +182,7 @@ to whole batches. Capacity is derived from the town, not stored separately.
 | Apples, oranges, lemons and limes | 40 | 72 each (12 matching trees) |
 | Bananas / each of six Juice Bar drinks | 40 / 10 | 70 (5 fruit slots) / 25 (5 presses) |
 | Sea Salt Ice Cream and Salty Banana / Banana Ice Cream | 10 / 20 | 75 / 85 (14 freezers) |
-| Flower and Cup Coral | 40 (1 pot) | 90 (6 pots) |
+| Flower and Cup Coral | 40 (1 pot) | 150 (12 pots) |
 | Friendly Flower Bouquet and Capsize For Her | 10 (1 slot) | 75 per gift (7 slots at each address) |
 | Kelp Shake | 10 (2 blenders) | 20 (4 blenders) |
 | Chum Chunks / Patty / Burger | 21 / 20 / 10 | 21 / 25 / 15 |
@@ -998,12 +998,15 @@ in stock for Plankton’s next eligible wish. Drag it from the Wishes tray
 for 50 coins and 1 XP plus the ordinary bonus. The Toasterbots can request it
 after they move in. New requests account for burgers already spoken for.
 
-**Flowers and perfume:** **B → Gifts** shows the two shops and free pots.
+**Flowers and perfume:** **B → Gifts** shows the shops and the next pot.
 Level 13 (6,150 XP) teaches Flower, including in older towns. This is a
 recipe, not an item. Level 27 (189,975 XP) and an open Pineapple allow
 the 2×3 Flower Shop for 7,000 coins. Open it to place up to six 1×1 pots
-for free (+5 XP each). Click a pot to plant there or use **Manage pots**
-at the shop for all six. Shift-click plants or collects across pots.
+for free. At 15 occupied civilian homes and 100 civilian meals, buy up to
+six more at 400 coins each. Each placement grants 5 XP. Click a pot to
+plant there or use **Manage pots** at any gift shop to see them all.
+Once a paid pot is placed, Shift-click a recipe to review quantity and
+cost. Shift-click a ripe plant to collect all that fit. Full stacks wait.
 Each growing job stays with its pot when moved. Shop and pot upgrades
 and boosts are independent.
 
@@ -1434,7 +1437,7 @@ homes and 100 civilian meals, every chain in City → Expansion can have
 two locations. On page two, Flower Shop 2 costs 7,000 coins and Perfume
 Shop 2 costs 10,000. Each needs its own original open and takes five
 production minutes. Each starts with one slot and can buy six more for
-25 jelly each. All four shops use the same six pots. Each product keeps
+25 jelly each. All four shops use the same set of up to twelve pots. Each product keeps
 one recipient, cooldown and Passport history. Gifts stay on the Gifts
 tray and never count as civilian meals. After Full house, Build → Gifts
 lists the second addresses below the originals. Find or move an owned
@@ -1445,7 +1448,7 @@ open its Expansion page and use Back to return to Gifts.
 |---|---|---|
 | Sites, production and saved gifts | `src/core/{branches.h,branches.c,branch_jobs.c,day.h,gifts.c,city_save.c}`, `tests/{branches,counter_save}_test.c` | Open the second Flower Shop before placing a pot. Verify that only a town with a pot can have a paid bouquet job. Preserve the slots at each shop and the two shared gift histories. |
 | Navigation and gift controls | `src/{game.h,story.c,restaurant.c,city_menu.c,platform/input.c}`, `src/ui/{city,menus,neighborhood,production,recipes,tasks,wishes}.c`, `src/ui/widgets.h` | Build → Gifts links to each branch by address. Manage pots returns to the selected address. `ui_producer_target` locates the next pickup or available shop. Add slot checks the shop and count. A changed finish price cancels the payment. |
-| Address signs and pickup bubbles | `src/render/{town.c,homes.h,lighting.c}`, `src/pickups.h`, `src/ui/pickups.c`, `tests/{branch_render,pantry}_test.c` | Four Flower Shop facings and two Perfume Shop facings. Seven slots use rows of four and three. If pickups cannot fit near their buildings, the visible bubbles use a compact grid. Check 180 pickups at once after time away. |
+| Address signs and pickup bubbles | `src/render/{town.c,homes.h,lighting.c}`, `src/pickups.h`, `src/ui/pickups.c`, `tests/{branch_render,pantry}_test.c` | Four Flower Shop facings and two Perfume Shop facings. Seven slots use rows of four and three. If pickups cannot fit near their buildings, the visible bubbles use a compact grid. Check 186 pickups at once after time away. |
 | Walkthroughs and controls | `tests/{city_menu,gifts,passport,station_audio}_test.c`, `docs/progression.html`, `packaging/controls.txt` | Check the two shop pairs in either order. Retrieve gifts, give them to their named recipients and verify the single reward and cooldown for each. |
 
 **City gardens (HEX-593):** `src/core/{expansion,production,day}.{c,h}` keeps
@@ -1482,6 +1485,21 @@ ripe counts and recipe details. For lemons and limes, `story_product_fits`
 uses the actual ripe yield to warn about space. Apples and oranges still
 have two-fruit market orders. Check `tests/{orchard,orchard_story,expansion,city_menu,passport,pantry,counter_save,day_save,shake_branch_save}_test.c`
 for placement, storage, offline growth and cross-version validation.
+
+**City flower pots (HEX-593):** `src/core/{day,expansion,production}.{c,h}`
+and `src/core/city.c` keep free pots in lots 44–49 (jobs 52–57) and paid
+pots in lots 52–57 (jobs 84–89). Use `pot_lot`, `day_pot_at` and
+`job_slot(POTS,ordinal)` to skip Anchor House, Jail, gift shops and gardens.
+The original Flower Shop is required. Each placed pot adds ten spaces per
+ingredient after the first. Twelve pots can supply 98 Flowers and 28 Cup
+Coral for fourteen bouquets and fourteen perfume orders at once.
+`src/{game.h,story.c}`, `src/render/town.c` and
+`src/ui/{activities,city,level,menus,neighborhood,pickups,production,recipes,story}.c`
+handle offers, batch planting, numbered pot jobs and returning to the
+selected shop. The recipe book and pantry use `story_pot_target` to
+find the requested harvest or an available pot.
+`tests/{day,expansion,production,branches,gifts,city_menu,passport,pantry,counter_save}_test.c`
+cover payments, mixed harvests, plant timers, shop addresses and saves.
 
 The first land purchase upgrades that slot to `BBC2`. Saving a Story
 footprint outside the original square upgrades it to `BBC3`. A first
@@ -1589,6 +1607,15 @@ If either copy has a tree, an intervening save blocks the older session
 from replacing it. This also applies when a town first buys outer land.
 `tests/{outer_save,shake_branch_save}_test.c` cover both formats and the
 transition between them.
+
+The seventh flower pot requires `BBCI` (Wave 44). The original six stay
+in the `BBE7` section. `src/core/{city_save.c,day_save.c,day_codec.h}`
+write one record per paid garden plot, followed by the `BBCH` orchard
+section (zero count unless a kind exceeds six), then a 32-bit paid pot
+count from one to six. Each 20-byte pot record stores signed x and y,
+facing, crop and remaining ticks. The existing lot mask distinguishes
+(-1, -1) from an absent pot. A stale save cannot replace a pot placement,
+move or harvest, including in Story before the first paid pot.
 
 `BBC1` is the isolated engineering format. Story rejects it and the
 engineering writer refuses to replace Story files.

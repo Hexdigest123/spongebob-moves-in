@@ -234,7 +234,7 @@ static void gather_markers(Layout *layout, const Ui *ui)
         Vector2 p = cell_screen(g->camera,o.x+(f.w-1)/2.f,o.y+(f.h-1)/2.f);
         if (o.kind == GARDEN || o.kind == FLOWER_POT) {
             bool pot = o.kind == FLOWER_POT;
-            int slot = pot ? job_slot(POTS,i-day_lot_index(&g->day,FIRST_POT)) : job_slot(FARM,plot++);
+            int slot = pot ? job_slot(POTS,day_pot_at(&g->day,(Cell){o.x,o.y})) : job_slot(FARM,plot++);
             if (slot < 0 || !in_view(p) || jobs[slot].food < 0 || jobs[slot].ticks) continue;
             // Fan out from the back, left and right plots of the starter patch.
             float side = slot == 1 ? -1 : slot == 2 ? 1 : 0;

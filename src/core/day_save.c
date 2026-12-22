@@ -158,7 +158,7 @@ _Static_assert(TOAST == 8 && JELLIED_TOAST == 9 && JELLY_PATTY == 10 &&
                CHUMINATOR_LOT == 36 && WORKSHOP_LOT == 37 && POLICE_LOT == 38 &&
                KELPSHAKE_LOT == 39 && TICKI_LOT == 40 && ICE_CREAM_LOT == 41 &&
                FLOWER_LOT == 42 && PERFUME_LOT == 43 && FIRST_POT == 44 && LAST_POT == 49 &&
-               ANCHOR_LOT == 50 && JAIL_LOT == 51 && LOT_COUNT == 52 &&
+               ANCHOR_LOT == 50 && JAIL_LOT == 51 && FIRST_CITY_POT == 52 &&
                MEADOW == 0 && LAGOON == 1 && TICKI == 2 && DESTINATION_COUNT == 3 && DEST_LIMIT == 32 &&
                SITE_NONE == 0 && SITE_BUBBLES == 13 && SITE_COUNT == 19 &&
                TIKI_HOME == 0 && TIKI_RETURN == 5 && TIKI_COUNT == 14 &&
@@ -1545,7 +1545,7 @@ size_t day_encode(const FirstDay *day, uint8_t data[DAY_SAVE_BYTES])
 
 bool day_save_with_hash(const FirstDay *day, const char *path, uint32_t *hash)
 {
-    if (!day || day->city_plots || day->branch_sites || city_orchard(day) ||
+    if (!day || day->city_plots || day->branch_sites || city_orchard(day) || day_placed(day,FIRST_CITY_POT) ||
         day->outer_parcels || day->outer_cleared ||
         day->signed_layout || day->outer_campus || day->seam_lots || day->seam_plots || !path || !*path)
         return false;
@@ -1607,9 +1607,11 @@ bool day_decode_city(FirstDay *day, const uint8_t *data, size_t size, int outer_
         outer_parcels < 0 || outer_parcels > INT_MAX-12) return false;
     if (!outer_parcels) {
         if (outer_cleared) return false;
-        if (layout && ((!layout->city_plots && !layout->orchard_count) ||
+        if (layout && ((!layout->city_plots && !layout->orchard_count && !layout->city_pots) ||
             layout->seam_lots || layout->seam_plots || layout->outer_campus)) return false;
     }
+    int paid_pots = layout ? layout->city_pots : 0;
+    if ((unsigned)paid_pots > CITY_POTS) return false;
     int version;
     if (!memcmp(data, "BBED", 4)) version = 49;
     else if (!memcmp(data, "BBEC", 4)) version = 48;
@@ -1999,6 +2001,17 @@ bool day_decode_city(FirstDay *day, const uint8_t *data, size_t size, int outer_
         if (!read_layout_fields(&next, data + BBED_OFFSET, jail, BBED_FIELDS) || (unsigned)flip > 1 ||
             (version == 49 && !day_placed(&next, JAIL_LOT))) return false;
         next.lot_flips |= (uint64_t)flip << JAIL_LOT;
+    }
+    // Install these after loading Story's facing masks. Only a paid record
+    // can make (-1, -1) a real City pot instead of an unused lot.
+    if ((next.seam_lots >> FIRST_CITY_POT) >> paid_pots) return false;
+    for (int i = 0; i < paid_pots; ++i) {
+        int lot = FIRST_CITY_POT+i;
+        int flip = layout->pots[i].flipped;
+        next.lots[lot] = layout->pots[i].at;
+        if (!day_placed(&next,lot) || (unsigned)flip > 1) return false;
+        next.lot_flips |= (uint64_t)flip << lot;
+        next.kitchen.jobs[job_slot(POTS,POT_COUNT+i)] = layout->pots[i].job;
     }
     if (count < BBD3_FIELDS && next.rent == 0)
         next.visits[SPONGEBOB] = -1;

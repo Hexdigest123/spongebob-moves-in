@@ -27,14 +27,17 @@ const int lot_kinds[LOT_COUNT] = {
     BARNACLE_STATUE, JUKEBOX, GOO_SIGN, CINEMA, CHUM_BUCKET, GYM, BOATING_SCHOOL, PUFF_HOME,
     MUSEUM, CHUMINATOR, WORKSHOP, POLICE_STATION, KELPSHAKE, TICKI_SIGN, ICE_CREAM,
     FLOWER_SHOP, PERFUME_SHOP, FLOWER_POT, FLOWER_POT, FLOWER_POT, FLOWER_POT, FLOWER_POT, FLOWER_POT,
-    [ANCHOR_LOT]=ANCHOR_HOME, [JAIL_LOT]=JAIL
+    [ANCHOR_LOT]=ANCHOR_HOME, [JAIL_LOT]=JAIL,
+    [FIRST_CITY_POT]=FLOWER_POT, FLOWER_POT, FLOWER_POT, FLOWER_POT, FLOWER_POT, FLOWER_POT
 };
 const int lot_prices[LOT_COUNT] = {
     0, DAVE_PRICE, BAKERY_PRICE, PATRICK_PRICE, SQUIDWARD_PRICE, NET_PRICE,
     200, 1500, 250, 600, 350, 1500, 15, 50, 25, 30,
     45, 25, 90, 120, 75, 100, 40, 60, 15, 30, 80, 80, 50, 200, CINEMA_PRICE, CHUM_PRICE, GYM_PRICE,
     SCHOOL_PRICE, PUFF_PRICE, MUSEUM_PRICE, CHUMINATOR_PRICE, WORKSHOP_PRICE, POLICE_PRICE,
-    KELPSHAKE_PRICE, 300, 6500, 7000, 10000, [ANCHOR_LOT]=ANCHOR_PRICE, [JAIL_LOT]=JAIL_PRICE
+    KELPSHAKE_PRICE, 300, 6500, 7000, 10000, [ANCHOR_LOT]=ANCHOR_PRICE, [JAIL_LOT]=JAIL_PRICE,
+    [FIRST_CITY_POT]=CITY_POT_PRICE, CITY_POT_PRICE, CITY_POT_PRICE,
+    CITY_POT_PRICE, CITY_POT_PRICE, CITY_POT_PRICE
 };
 const int light_kinds[LIGHT_COUNT] = {
     LANTERN, GAS_LAMP, JACK_LANTERN, TIKI_TORCH, STREET_LIGHT, TWIN_LIGHT, SUNSET_LIGHT
@@ -196,6 +199,23 @@ int day_lot_index(const FirstDay *day, int lot)
     return index;
 }
 
+int pot_lot(int ordinal)
+{
+    if ((unsigned)ordinal >= POT_LIMIT) return -1;
+    return ordinal < POT_COUNT ? FIRST_POT+ordinal : FIRST_CITY_POT+ordinal-POT_COUNT;
+}
+
+int day_pot_at(const FirstDay *day, Cell cell)
+{
+    if (!day) return -1;
+    for (int i = 0; i < POT_LIMIT; ++i) {
+        int lot = pot_lot(i);
+        if (!day_placed(day,lot)) break;
+        if (day->lots[lot].x == cell.x && day->lots[lot].y == cell.y) return i;
+    }
+    return -1;
+}
+
 int day_fulfilled(const FirstDay *day)
 {
     int total = 0;
@@ -231,8 +251,12 @@ int day_next_plot_wishes(const FirstDay *day)
 int day_slots(const FirstDay *day, Station station)
 {
     if (station == POTS) {
+        if (!day_built(day,FLOWER_LOT)) return 0;
         int n = 0;
-        while (n < POT_COUNT && day_built(day,FIRST_POT+n)) ++n;
+        while (n < POT_LIMIT && day_built(day,pot_lot(n))) {
+            if (n == POT_COUNT && day_housing_status(day) != HOUSING_READY) break;
+            ++n;
+        }
         return n;
     }
     if (station == FLORIST || station == PERFUMERY) {
@@ -646,6 +670,13 @@ bool day_town(const FirstDay *day, Town *town)
     if ((day->lot_flips | day->lot_backs | day->seam_lots) & ~(UINT64_MAX >> (64 - LOT_COUNT)) ||
         (day->seam_plots & ~(UINT32_MAX >> (32 - EXTRA_PLOTS)))) return false;
     if (((unsigned)day->opening_flips | day->opening_backs) >= (1u << DAY_OPENING)) return false;
+    // Both runs form one sequence. The City save checks civilian progress
+    // once the households have been read.
+    for (int i = day_slots(day,POTS); i < POT_LIMIT; ++i) {
+        int lot = pot_lot(i);
+        Job job = day->kitchen.jobs[job_slot(POTS,i)];
+        if (day_placed(day,lot) || day->construction[lot] || job.food != -1 || job.ticks) return false;
+    }
     Town next = {0};
     for (int y = 0; y < TOWN_SIZE; ++y) {
         for (int x = 0; x < TOWN_SIZE; ++x) {
@@ -912,8 +943,7 @@ static bool new_lot_allowed(const FirstDay *day, int lot)
 {
     if (lot == FLOWER_LOT)
         return day_built(day,PINEAPPLE_LOT) && town_level(day->kitchen.xp).number >= FLOWER_LEVEL;
-    if (lot >= FIRST_POT && lot <= LAST_POT)
-        return day_built(day,FLOWER_LOT) && (lot == FIRST_POT || day_built(day,lot-1));
+    if (lot_kinds[lot] == FLOWER_POT) return day_built(day,FLOWER_LOT);
     if (lot == PERFUME_LOT)
         return day_built(day,FIRST_POT) && town_level(day->kitchen.xp).number >= PERFUME_LEVEL &&
                (day_present(day,JUDY) || day_present(day,PUFF));
@@ -1223,7 +1253,10 @@ bool day_valid(const FirstDay *day)
 
 bool day_unlocked(const FirstDay *day, int lot)
 {
-    return lot >= 0 && lot < LOT_COUNT && !day_placed(day,lot) && !day_stored(day,lot) && lot_allowed(day,lot);
+    if (lot < 0 || lot >= LOT_COUNT || day_placed(day,lot) || day_stored(day,lot)) return false;
+    if (lot_kinds[lot] == FLOWER_POT && (lot > LAST_POT || pot_lot(day_slots(day,POTS)) != lot))
+        return false;
+    return lot_allowed(day,lot);
 }
 
 PlaceResult day_check(const FirstDay *day, const Town *town, Object object, int moving)
@@ -1379,7 +1412,7 @@ static const Payout build_bonus[LOT_COUNT] = {
 
 static bool finish_build(FirstDay *day, int lot)
 {
-    Payout reward = lot >= FIRST_POT && lot <= LAST_POT ? (Payout){0,5,0} : build_bonus[lot];
+    Payout reward = lot_kinds[lot] == FLOWER_POT ? (Payout){0,5,0} : build_bonus[lot];
     if (!day_credit(day,reward)) return false;
     if (lot == NET_LOT) {
         // Separate stream: fishing never changes the next wish or bonus.
@@ -1441,7 +1474,7 @@ static bool place_build(City *city, FirstDay *day, Town *town, Object object, in
     if (!day_layout_cell(day,origin) || !valid_facing(object.kind, flipped)) return false;
     // Validate before reconstructing: a new object must never force an
     // existing campus into the compact compatibility layout.
-    if (city && (object.kind == GARDEN || orchard_kind(object.kind))) {
+    if (city && (object.kind == GARDEN || object.kind == FLOWER_POT || orchard_kind(object.kind))) {
         // A stale preview can have the same object count but a different occupied cell.
         Town current;
         if (!day_town(day,&current) || town->count != current.count ||
@@ -1475,8 +1508,10 @@ static bool place_build(City *city, FirstDay *day, Town *town, Object object, in
         } else {
             int lot = 0;
             while (lot < LOT_COUNT && (object.kind != lot_kinds[lot] || day_placed(day,lot))) ++lot;
-            if (lot == LOT_COUNT || !day_unlocked(day, lot) || day->kitchen.coins < lot_prices[lot])
-                return false;
+            if (lot == LOT_COUNT || day->kitchen.coins < lot_prices[lot]) return false;
+            bool available = object.kind == FLOWER_POT ? city_pot_available(city,day,lot) :
+                                                        day_unlocked(day,lot);
+            if (!available) return false;
             place_lot(&next, lot, origin, flipped);
             next.kitchen.coins -= lot_prices[lot];
             if (timed && build_ticks(lot)) {

@@ -21,6 +21,13 @@ typedef struct {
     // still fits inside the original 24 records.
     int orchard_count;
     FruitTree tail_trees[TREE_LIMIT-STORY_TREES];
+    // BBCI appends only the paid pots. The first six remain in BBE7.
+    int city_pots;
+    struct {
+        Cell at;
+        int flipped;
+        Job job;
+    } pots[CITY_POTS];
 } DayLayout;
 
 enum { DAY_SAVE_BYTES = 6619 };

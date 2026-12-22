@@ -960,7 +960,7 @@ static void offline_pickups(void)
     Town sites;
     CHECK(day_town(d,&sites));
     for (int lot = 0; lot < LOT_COUNT; ++lot)
-        if (build_ticks(lot) || (lot >= FIRST_POT && lot <= LAST_POT))
+        if (build_ticks(lot) || lot_kinds[lot] == FLOWER_POT)
             d->lots[lot] = place_site(&sites,lot_kinds[lot]);
     d->kitchen.xp = 754075;
     d->stamps = 1u << (STAMP_COUNT-1);
@@ -992,6 +992,8 @@ static void offline_pickups(void)
         total += b->slots;
     }
     CHECK(city.branch_count == 8 && day_slots(d,FARM) == 24);
+    CHECK(city_slots(&city,d,POTS) == 12 && city_stock_limit(&city,d,SEA_FLOWER) == 150 &&
+          city_stock_limit(&city,d,CUP_CORAL) == 150);
     // Keep an 8x6 orchard together even at maximum zoom. Five two-apple
     // orders, twelve crops of five and two stored apples fill the stack.
     d->kitchen.stock[APPLE] = 2;
@@ -1024,16 +1026,18 @@ static void offline_pickups(void)
     Rectangle boxes[PICKUP_CAPACITY];
     int n = pickup_targets(&ui,boxes);
     if (n != total) fprintf(stderr,"Offline pickup targets: %d of %d\n",n,total);
-    CHECK(n == total && n == 180);
+    CHECK(n == total && n == 186);
     Action hits[PICKUP_CAPACITY];
     for (int i = 0; i < n; ++i) {
         Vector2 p = center(boxes[i]);
         float hover = boxes[i].width/2-2;
         CHECK(in_view(p) && !CheckCollisionCircleRec(p,hover,tray_box()));
-        for (int j = 0; j < i; ++j)
-            CHECK(!CheckCollisionCircles(p,hover,center(boxes[j]),boxes[j].width/2-2));
         game.pointer = p;
         hits[i] = menus(&game,&art,false);
+        for (int j = 0; j < i; ++j) {
+            CHECK(!CheckCollisionCircles(p,hover,center(boxes[j]),boxes[j].width/2-2));
+            CHECK(hits[i].type != hits[j].type || hits[i].value != hits[j].value);
+        }
         if (i >= n-TREE_LIMIT)
             CHECK(hits[i].type == ACT_HARVEST_TREE && hits[i].value == i-(n-TREE_LIMIT));
     }
@@ -1106,6 +1110,87 @@ static void garden_pickups(void)
     CHECK(hit.type == ACT_COLLECT && hit.value == 71 && k->jobs[71].food == CAPSIZE);
 }
 
+static void pot_pickups(void)
+{
+    game_init(&game);
+    game.mode = STORY;
+    FirstDay *d = &game.day;
+    Kitchen *k = &d->kitchen;
+    day_init(d);
+    d->sectors = 0xffff;
+    City *city = game.city = city_import(d,44);
+    CHECK(city && city_attach(city,d) && day_town(d,&game.town));
+    // Keep Anchor House and Jail between the two runs of pots in the live town.
+    for (int lot = 0; lot < LOT_COUNT; ++lot)
+        if (build_ticks(lot)) d->lots[lot] = place_site(&game.town,lot_kinds[lot]);
+    k->xp = passport_xp(PASSPORT_LAST);
+    k->coins = 20000;
+    d->wishes[DAVE].served = 1;
+    CHECK(passport_claim(d,PASSPORT_LAST,NULL));
+    CHECK(day_town(d,&game.town) && city_sync_story(city,&game.town));
+    for (int i = 0; i < 15; ++i) {
+        CHECK(city_house_buy(city,&game.town,(Cell){1+i*2,30},1));
+        city_houses_away(city,HOUSE_BUILD,false);
+    }
+    city->homes[0].wish.served = 100;
+    CHECK(city_pot_limit(city,d) == 12 && !city_branch_count(city));
+    for (int i = 0; i < POT_LIMIT; ++i) {
+        Object pot = {FLOWER_POT,20+i%6,20+i/6};
+        CHECK(city_begin_build(city,d,&game.town,pot,0));
+        CHECK(day_start(d,job_slot(POTS,i),i%2 ? CUP_CORAL : SEA_FLOWER));
+    }
+    CHECK(day_production_step(d,300*SIM_HZ,false));
+    Ui ui = {.game=&game,.art=&art,.live=true};
+    game.camera = (TownCamera){project(23,20),ZOOM_MIN};
+    CHECK(pickup_targets(&ui,NULL) == 6);
+    int last = day_lot_index(d,pot_lot(11));
+    CHECK(day_move_facing(d,&game.town,last,(Cell){26,21},1));
+    CHECK(k->jobs[89].ticks == 600*SIM_HZ && day_production_step(d,600*SIM_HZ,false));
+
+    // Dave walks alongside the pots. His timer and each ready batch must
+    // remain clickable even as he passes through the row of bubbles.
+    CHECK(day_work_start(d,DAVE));
+    story_neighbors(&game);
+    Walker *w = &game.walkers[DAVE];
+    w->cell = (Cell){21,19};
+    w->position = (Vector2){21,19};
+    w->route[0] = (Cell){22,19};
+    w->remaining = 1;
+    w->duration = SIM_HZ;
+    Rectangle boxes[PICKUP_CAPACITY];
+    for (int z = ZOOM_MIN; z <= ZOOM_MAX; ++z) {
+        game.camera.zoom = z;
+        CHECK(pickup_targets(&ui,boxes) == 12);
+        animate_steps(&game,1);
+        ++game.clock.ticks;
+        for (int i = 0; i < POT_LIMIT; ++i) {
+            game.pointer = center(boxes[i]);
+            Action hit = menus(&game,&art,false);
+            CHECK(hit.type == ACT_COLLECT && hit.value == job_slot(POTS,i));
+        }
+    }
+    CHECK(w->position.x > 21 && button(ACT_WORK_PANEL,DAVE));
+
+    k->stock[SEA_FLOWER] = 144;
+    k->stock[CUP_CORAL] = 150;
+    game.pointer = center(boxes[11]);
+    Action hit = menus(&game,&art,false);
+    CHECK(hit.type == ACT_COLLECT && hit.value == 89);
+    editor_action(&game,hit);
+    CHECK(game.panel == FULL_PANEL && game.full_slot == 89 && game.full_food == CUP_CORAL);
+    click(ACT_CLOSE,0);
+    editor_action(&game,(Action){ACT_COLLECT_ALL,hit.value});
+    CHECK(k->stock[SEA_FLOWER] == 150 && k->stock[CUP_CORAL] == 150);
+    CHECK(game.pickups.count == 6 && pickup_targets(&ui,boxes) == 6);
+    CHECK(day_sell(d,CUP_CORAL,1));
+    game.pointer = center(boxes[5]);
+    editor_action(&game,menus(&game,&art,false));
+    CHECK(k->jobs[89].food == -1 && k->stock[CUP_CORAL] == 150 && game.pickups.count == 7);
+    CHECK(pickup_targets(&ui,NULL) == 5);
+    city_free(city);
+    game.city = NULL;
+}
+
 int main(void)
 {
     early_grill_recovery();
@@ -1131,5 +1216,6 @@ int main(void)
     shop_grid(PERFUME_LOT,CAPSIZE);
     offline_pickups();
     garden_pickups();
+    pot_pickups();
     return 0;
 }

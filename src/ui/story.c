@@ -172,7 +172,8 @@ void pantry_panel(Ui *ui)
         bool hover = over && (!selling || eligible);
         int kind = wood ? -1 : jar ? NET_STORE : parts ? CHUM_BUCKET : (int)recipe_source(i);
         if (hover) ui->act = selling ? (Action){ACT_SALE_OPEN,i} :
-                             wood ? (Action){ACT_FINDS,0} : (Action){ACT_FIND,kind};
+                             wood ? (Action){ACT_FINDS,0} : kind == FLOWER_POT ? (Action){ACT_FIND_POT,i} :
+                             (Action){ACT_FIND,kind};
         card(ui,box,hover);
         float coin = compact ? 23 : 30;
         if (eligible)

@@ -1,6 +1,7 @@
 /* HEX-589: a counter owns each portion from stocking through the last hop. */
 #include "core/city_internal.h"
 #include "core/day_codec.h"
+#include "core/elapsed.h"
 #include "core/level.h"
 #include "core/selling.h"
 
@@ -939,6 +940,156 @@ static CityId buy_gift_shop(Station s)
     return 0;
 }
 
+// HEX-593: the six original pots precede Anchor House and Jail. The six
+// paid lots follow those buildings, and their jobs follow all garden jobs.
+static void pot_roundtrip(void)
+{
+    FirstDay before = day;
+    int n = day_slots(&day,POTS);
+    CHECK(n > POT_COUNT && n <= POT_LIMIT && city_slot_save(city,path));
+    size = read_file(saved);
+    CHECK(!memcmp(saved,"BBCI",4));
+    FirstDay summary;
+    CHECK(city_slot_summary(&summary,path) && day_slots(&summary,POTS) == n);
+    CHECK(city_slot_load(&city,path,0) && city_attach(city,&day) && day_town(&day,&town));
+    CHECK(!memcmp(before.lots,day.lots,sizeof day.lots) && before.seam_lots == day.seam_lots &&
+          before.lot_flips == day.lot_flips && before.builder == day.builder);
+    CHECK(!memcmp(before.gifts,day.gifts,sizeof day.gifts) && before.stamps == day.stamps);
+    CHECK(!memcmp(before.kitchen.jobs,day.kitchen.jobs,sizeof day.kitchen.jobs) &&
+          !memcmp(before.kitchen.stock,day.kitchen.stock,sizeof day.kitchen.stock));
+    CHECK(before.kitchen.coins == day.kitchen.coins && before.kitchen.xp == day.kitchen.xp);
+    for (int i = 0; i < n; ++i) {
+        int lot = pot_lot(i), slot = job_slot(POTS,i);
+        CityId id = 256+lot;
+        CHECK(day_pot_at(&day,day.lots[lot]) == i && city_at(city,day.lots[lot]) == id);
+        CityRecord record;
+        if (day.kitchen.jobs[slot].food != -1) {
+            CHECK(city_get(city,1280+slot,&record) && record.type == CITY_ORDER);
+            CHECK(record.order.kitchen == id && !record.order.slot);
+        }
+    }
+    CHECK(city_slot_save(city,path));
+    unchanged(saved,size);
+}
+
+static void add_pot(int ordinal)
+{
+    int coins = day.kitchen.coins, xp = day.kitchen.xp;
+    CHECK(day_slots(&day,POTS) == ordinal);
+    for (int y = 0; y < TOWN_SIZE; ++y)
+        for (int x = 0; x < TOWN_SIZE; ++x) {
+            Object o = {FLOWER_POT,x,y};
+            if (city_check_story(city,&town,o,-1,ordinal%2) != PLACE_OK) continue;
+            CHECK(city_begin_build(city,&day,&town,o,ordinal%2) && city_sync_story(city,&town));
+            city_houses_replan(city);
+            CHECK(day.kitchen.coins == coins-(ordinal < POT_COUNT ? 0 : 400) && day.kitchen.xp == xp+5);
+            CHECK(day_pot_at(&day,(Cell){x,y}) == ordinal);
+            return;
+        }
+    CHECK(false);
+}
+
+static void city_pots(void)
+{
+    neighborhood(true);
+    grow_street();
+    place_gift_lot(FLOWER_SHOP);
+    for (int i = 0; i < POT_COUNT; ++i) add_pot(i);
+    CHECK(!city_branch_count(city) && !day.city_plots && !day_trees(&day,-1));
+    CHECK(day_start(&day,52,SEA_FLOWER) && day_start(&day,57,CUP_CORAL));
+    CHECK(city_slot_save(city,path));
+    size = read_file(saved);
+    CHECK(saved[3] < 'I');
+    City *stale = NULL;
+    FirstDay old;
+    CHECK(city_slot_load(&stale,path,0) && city_attach(stale,&old));
+    for (int i = POT_COUNT; i < POT_LIMIT; ++i) {
+        add_pot(i);
+        CHECK(day_start(&day,job_slot(POTS,i),i%2 ? CUP_CORAL : SEA_FLOWER));
+        CHECK(!day_save(&day,path));
+        pot_roundtrip();
+    }
+    CHECK(!city_slot_save(stale,path) && city_slot_conflict(stale));
+    unchanged(saved,size);
+    city_free(stale);
+    stale = NULL;
+    uint8_t image[DAY_SAVE_BYTES], bad[LIMIT];
+    size_t bytes = day_encode(&day,image);
+    CHECK(bytes && day_decode(&old,image,bytes) && day_slots(&old,POTS) == 6);
+    size_t count = HEADER+bytes+16+16+4+4; // No paid plots or expanded orchard.
+    size_t first = count+4, last = first+5*20;
+    size_t wishes = last+20+4+15*84;
+    CHECK(saved[count] == 6 && saved[last+8] == 1 && saved[last+12] == CUP_CORAL);
+    CHECK(size == wishes+15*(44+1+12)+4+4);
+    const struct { size_t pos; uint32_t value; } faults[] = {
+        {count,0},{count,7},{count-4,1},{last+8,2},{last+12,BOUQUET},
+        {last+12,UINT32_MAX},{last+16,900*SIM_HZ+1},{wishes+36,99}
+    };
+    for (size_t i = 0; i < sizeof faults/sizeof *faults; ++i) {
+        memcpy(bad,saved,size);
+        put32(bad+faults[i].pos,faults[i].value);
+        reject(bad,size,true);
+    }
+    memcpy(bad,saved,size);
+    bad[3] = 'H';
+    reject(bad,size,true);
+    bad[3] = 'J';
+    reject(bad,size,true);
+    memcpy(bad,saved,size);
+    memcpy(bad+last,bad+first,8);
+    reject(bad,size,true);
+    memset(bad+last,0xff,8);
+    reject(bad,size,true);
+
+    CityQuote q;
+    CHECK(city_quote(city,(Cell){-1,0},&q) && city_purchase(city,q));
+    CHECK(city_quote(city,(Cell){-1,-1},&q) && city_purchase(city,q));
+    Cell negative = {-1,-1};
+    if (city_obstacle(city,negative)) {
+        CHECK(city_clear(city,negative,0));
+        day.outer_cleared = true;
+    }
+    int index = day_lot_index(&day,LAST_CITY_POT);
+    CHECK(city_check_story(city,&town,(Object){FLOWER_POT,-1,-1},index,1) == PLACE_OK);
+    CHECK(day_move_facing(&day,&town,index,negative,1) && city_sync_story(city,&town));
+    day.saved_at = 1;
+    day.saved_fast = true;
+    day_elapsed(&day,1+44*SIM_HZ);
+    CHECK(day.kitchen.jobs[89].ticks == 20*SIM_HZ && !day.kitchen.jobs[84].ticks);
+    pot_roundtrip();
+    CHECK(day.seam_lots == (UINT64_C(1)<<LAST_CITY_POT) && day_pot_at(&day,negative) == 11);
+    memcpy(bad,saved,size);
+    bad[HEADER+bytes+7] = 0; // A pot at (-1,-1) must have its presence bit.
+    reject(bad,size,true);
+    day_elapsed(&day,1+45*SIM_HZ);
+    day.kitchen.stock[CUP_CORAL] = 150;
+    CHECK(!city_original_collect(city,&day,89));
+    pot_roundtrip();
+    CHECK(city_slot_load(&stale,path,0) && city_attach(stale,&old));
+    CHECK(day_sell(&day,CUP_CORAL,1) && city_original_collect(city,&day,89));
+    CHECK(day.kitchen.stock[CUP_CORAL] == 150 && !city_original_collect(city,&day,89));
+    pot_roundtrip();
+    CHECK(!city_slot_save(stale,path) && city_slot_conflict(stale));
+    unchanged(saved,size);
+    city_free(stale);
+    // Builder assignments are stored by shop, not by the size of the
+    // Story lot array. Preserve both phases and the paid pot's own timer.
+    CityId flowers = buy_gift_shop(FLORIST);
+    CHECK(flowers && city_send_builder(city,flowers) && day_start(&day,89,SEA_FLOWER));
+    pot_roundtrip();
+    CHECK(day.builder == -branch_builder(FLORIST));
+    day.builder = branch_builder(FLORIST);
+    pot_roundtrip();
+    city_houses_away(city,branch_duration(FLORIST)/2,false);
+    day_production_step(&day,branch_duration(FLORIST)/2,false);
+    CHECK(!day.builder && !city_location(city,flowers)->construction);
+    CHECK(day.kitchen.jobs[89].ticks == 150*SIM_HZ);
+    pot_roundtrip();
+    city_free(city);
+    city = NULL;
+    CHECK(!remove(path));
+}
+
 static void gift_shops(void)
 {
     // Keep an unrelated counter intact while migrating a six-branch town.
@@ -1029,6 +1180,16 @@ static void gift_shops(void)
     CHECK(counter_change(city,COUNTER_ICE_2,SEA_SALT,-1));
     CHECK(city_served(city) == served && !day.gifts[0].cooldown && !day.gifts[1].cooldown);
     shop_roundtrip(0);
+    // Migrate a BBCF street with both gift histories and a held counter serving.
+    CHECK(counter_change(city,COUNTER_ICE_2,SEA_SALT,1));
+    for (int i = 1; i < POT_COUNT; ++i) add_pot(i);
+    shop_roundtrip(1);
+    for (int i = POT_COUNT; i < POT_LIMIT; ++i) add_pot(i);
+    CHECK(day_start(&day,89,SEA_FLOWER));
+    pot_roundtrip();
+    CHECK(city_branch_count(city) == 8 && city_served(city) == served &&
+          counter_count(city,COUNTER_ICE_2,SEA_SALT) == 1);
+    CHECK(!passport_claim(&day,29,NULL) && !passport_claim(&day,31,NULL));
 }
 
 int main(void)
@@ -1053,5 +1214,6 @@ int main(void)
     shop_sites(OVEN);
     shop_sites(FRUIT);
     orchard_capacity();
+    city_pots();
     return 0;
 }

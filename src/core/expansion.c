@@ -1,4 +1,5 @@
 #include "core/expansion.h"
+#include "core/city_internal.h"
 #include "core/level.h"
 
 static bool reached(CityProgress progress, CityProgress goal)
@@ -113,14 +114,34 @@ int city_plot_limit(const City *city, const FirstDay *day)
     return story + city_plot_allowance(count_progress(city,shared_goal(2)));
 }
 
+static bool shared_expansion_ready(const City *city, const FirstDay *day)
+{
+    CityProgress goal = shared_goal(2);
+    return city_story(city) == day && day_housing_status(day) == HOUSING_READY &&
+           reached(count_progress(city,goal),goal);
+}
+
 int city_tree_limit(const City *city, const FirstDay *day, int kind)
 {
     if (!day) return 0;
     int story = day_tree_limit(day,kind);
-    if (story != STORY_TREES_PER_KIND || city_story(city) != day ||
-        day_housing_status(day) != HOUSING_READY) return story;
-    CityProgress goal = shared_goal(2);
-    return reached(count_progress(city,goal),goal) ? TREES_PER_KIND : story;
+    return story == STORY_TREES_PER_KIND && shared_expansion_ready(city,day) ? TREES_PER_KIND : story;
+}
+
+int city_pot_limit(const City *city, const FirstDay *day)
+{
+    if (!day || !day_built(day,FLOWER_LOT)) return 0;
+    return shared_expansion_ready(city,day) ? POT_LIMIT : POT_COUNT;
+}
+
+bool city_pot_available(const City *city, const FirstDay *day, int lot)
+{
+    if (!day || (city && (!city->attached || city->story != day))) return false;
+    int n = day_slots(day,POTS);
+    if (n == POT_LIMIT || lot != pot_lot(n) || day_placed(day,lot)) return false;
+    Job job = day->kitchen.jobs[job_slot(POTS,n)];
+    if (job.food != -1 || job.ticks) return false;
+    return n < POT_COUNT ? day_unlocked(day,lot) : n < city_pot_limit(city,day);
 }
 
 int city_plot_price(const City *city, const FirstDay *day)

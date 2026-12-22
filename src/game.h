@@ -77,7 +77,7 @@ typedef enum {
     ACT_CITY_HOME, ACT_CITY_SHOP, ACT_CITY_LOCATIONS, ACT_BRANCH_BUILD, ACT_BRANCH_FIND, ACT_BRANCH_MOVE,
     ACT_BRANCH_WELCOME, ACT_BRANCH_FINISH, ACT_BRANCH_PICKUP, ACT_BRANCH_BUILDER,
     ACT_COUNTER, ACT_COUNTER_STOCK, ACT_COUNTER_WITHDRAW, ACT_COUNTER_DELTA, ACT_COUNTER_CONFIRM,
-    ACT_GIFT_EXPANSION, ACT_GIFT_MOVE
+    ACT_GIFT_EXPANSION, ACT_GIFT_MOVE, ACT_FIND_POT
 } ActionType;
 enum { CITY_GROWTH, CITY_DEMAND, CITY_SHOPS, CITY_TABS, CITY_ROWS = 4 };
 const char *gene_review(int edition);
@@ -167,10 +167,11 @@ typedef struct {
     Station station;
     int slot, production_index, construction_lot;
     struct {
-        int serial, food, slot, count, maximum, balance;
-        uint32_t empty; // Bit per garden ordinal, independent of the job slot IDs.
+        int serial, food, index, slot, count, maximum, balance;
+        uint32_t empty; // Bit per plot or pot ordinal, independent of the job slot IDs.
     } planting;
     int plot_number, plot_cost; // Build quote for a new plot; moves are free.
+    int pot_offer; // Exact lot quoted before placement, including the free pots.
     int full_slot, full_food;
     Panel full_return;
     bool fast, leave, launch, new_game, erase_save;
@@ -323,9 +324,10 @@ static inline bool cake_airborne(const Game *g)
     return g->cake.until > g->clock.ticks + (CAKE_BURST_TICKS - CAKE_TOSS_TICKS);
 }
 
-static inline bool expanded_garden(const FirstDay *day)
+static inline bool review_planting(const Game *g)
 {
-    return day->city_plots > 0 || day_slots(day,FARM) > PLOT_COUNT;
+    if (g->station == POTS) return day_slots(&g->day,POTS) > POT_COUNT;
+    return g->station == FARM && (g->day.city_plots > 0 || day_slots(&g->day,FARM) > PLOT_COUNT);
 }
 
 // Garden numbers follow purchase order across moves, unlike the job slot IDs.
@@ -336,21 +338,29 @@ static inline int garden_number(const Game *g, int index)
     return number;
 }
 
-static inline uint32_t empty_plots(const FirstDay *day)
+static inline int pot_number(const Game *g, int index)
 {
-    _Static_assert(PLOT_COUNT+CITY_PLOTS <= 32, "Extend planting mask");
+    if (index < 0 || index >= g->town.count) return 0;
+    Object o = g->town.objects[index];
+    return o.kind == FLOWER_POT ? day_pot_at(&g->day,(Cell){o.x,o.y})+1 : 0;
+}
+
+static inline uint32_t empty_planting_slots(const FirstDay *day, Station station)
+{
+    _Static_assert(PLOT_COUNT+CITY_PLOTS <= 32 && POT_LIMIT <= 32, "Extend planting mask");
     uint32_t empty = 0;
-    int plots = day_slots(day,FARM);
-    for (int i = 0; i < plots; ++i)
-        if (day->kitchen.jobs[job_slot(FARM,i)].food < 0) empty |= UINT32_C(1)<<i;
+    int count = day_slots(day,station);
+    for (int i = 0; i < count; ++i)
+        if (day->kitchen.jobs[job_slot(station,i)].food < 0) empty |= UINT32_C(1)<<i;
     return empty;
 }
 
-static inline bool planting_current(const Game *g)
+bool planting_current(const Game *g);
+
+static inline bool pot_offer_current(const Game *g)
 {
-    return g->station == FARM && !g->branch_selected && g->slot == g->planting.slot &&
-           g->planting.count > 0 && g->planting.count <= g->planting.maximum &&
-           g->day.kitchen.coins == g->planting.balance && g->planting.empty == empty_plots(&g->day);
+    return city_pot_available(g->city,&g->day,g->pot_offer) &&
+           g->day.kitchen.coins >= lot_prices[g->pot_offer];
 }
 
 static inline bool plot_offer_current(const Game *g)
@@ -419,6 +429,7 @@ const char *meal_hint(int food);
 int available_slot(const Game *game);
 // Pantry and recipe book: a whole ripe harvest for lemons/limes, a station batch otherwise.
 bool story_product_fits(const Game *g, int food);
+int story_pot_target(const Game *g, int food); // Zero-based ordinal, -1 if no pot is placed.
 int selected_counter(const Game *game); // Counter ID, or zero outside an eligible kitchen.
 bool counter_over_limit(const Game *game, int food);
 bool counter_review_current(const Game *game);

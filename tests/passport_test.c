@@ -1430,7 +1430,7 @@ static void full_city_garden(void)
     CHECK(!planting_current(&game));
     press(807,480,ACT_BLOCK);
     editor_action(&game,(Action){ACT_PLANT_CONFIRM,game.planting.serial});
-    CHECK(game.panel == PRODUCTION_PANEL && k->coins == coins && empty_plots(d) == 0x7fffffu);
+    CHECK(game.panel == PRODUCTION_PANEL && k->coins == coins && empty_planting_slots(d,FARM) == 0x7fffffu);
     editor_action(&game,(Action){ACT_CLOSE,0});
     int last = town_at(&game.town,footprints,d->extra_plots[20]);
     CityId address = city_at(game.city,d->extra_plots[20]);
@@ -1455,7 +1455,7 @@ static void full_city_garden(void)
     CHECK(k->coins == coins-22*12 && available_slot(&game) == 82 && k->jobs[81].food == FOOD_KELP);
     game.batch_shift = false;
     press(1064,376,ACT_START_JOB);
-    CHECK(k->jobs[82].food == LETTUCE && k->jobs[83].food == POTATO && !empty_plots(d));
+    CHECK(k->jobs[82].food == LETTUCE && k->jobs[83].food == POTATO && !empty_planting_slots(d,FARM));
     int seconds;
     Action target = ui_producer_target(&game,POTATO,&seconds);
     CHECK(target.type == ACT_FIND && target.value == SEED_SHOP && seconds == 1200);
@@ -1477,12 +1477,12 @@ static void full_city_garden(void)
     CHECK(k->stock[LETTUCE] == 3 && k->jobs[82].food == -1 && k->jobs[81].food == FOOD_KELP);
     game.batch_shift = true;
     press(1127,260,ACT_COLLECT_ALL);
-    CHECK(d->kelp_harvests == 22 && k->stock[FOOD_KELP] == 44 && empty_plots(d) == 0x7fffffu);
+    CHECK(d->kelp_harvests == 22 && k->stock[FOOD_KELP] == 44 && empty_planting_slots(d,FARM) == 0x7fffffu);
     CHECK(k->stock[POTATO] == 249 && k->jobs[83].food == POTATO && strstr(game.message,"1 waiting"));
     --k->stock[POTATO];
     game.batch_shift = false;
     press(1127,260,ACT_COLLECT);
-    CHECK(k->stock[POTATO] == 250 && empty_plots(d) == 0xffffffu && day_valid(d));
+    CHECK(k->stock[POTATO] == 250 && empty_planting_slots(d,FARM) == 0xffffffu && day_valid(d));
     editor_action(&game,(Action){ACT_CLOSE,0});
     story_click(&game,last);
     k->coins = 17;
@@ -1909,6 +1909,258 @@ static void open_gift_shop(Station s, bool second)
     press(1114,35,ACT_BLOCK);
 }
 
+static void check_pot_grid(int pots, bool ready)
+{
+    CHECK(game.station == POTS && game.slot == -1 && day_slots(&game.day,POTS) == pots);
+    for (int scale = 1; scale <= 2; ++scale) {
+        Viewport view = viewport_fit(640*scale,360*scale);
+        for (int shift = 0; shift <= 1; ++shift) {
+            game.batch_shift = shift;
+            Action add = seed_hit(view,1040,614);
+            if (pots == POT_LIMIT) CHECK(add.type == ACT_BLOCK);
+            else CHECK(add.type == ACT_LOT && add.value == pot_lot(pots));
+            CHECK(seed_hit(view,820,614).type == ACT_FLOWER_STATION);
+            CHECK(seed_hit(view,1040,578).type == ACT_BLOCK);
+            for (int i = 0; i < 2; ++i) {
+                Action plant = seed_hit(view,1064,388+130*i);
+                if (ready) CHECK(plant.type == ACT_BLOCK);
+                else CHECK(plant.type == (shift ? ACT_START_ALL : ACT_START_JOB) && plant.value == SEA_FLOWER+i);
+            }
+            if (!ready) continue;
+            for (int i = 0; i < POT_LIMIT; ++i) {
+                Action card = seed_hit(view,308+156*(i%6),190+68*(i/6));
+                CHECK(card.type == (shift ? ACT_COLLECT_ALL : ACT_COLLECT));
+                CHECK(card.value == (i < 6 ? 52+i : 84+i-6));
+            }
+        }
+    }
+    game.batch_shift = false;
+}
+
+static void place_city_pots(void)
+{
+    expansion_town();
+    City *city = game.city;
+    FirstDay *d = &game.day;
+    Kitchen *k = &d->kitchen;
+    editor_action(&game,(Action){ACT_CLOSE,0});
+    editor_action(&game,(Action){ACT_CLOSE,0});
+    // Both intervening lots are occupied, so no index subtraction can identify pot 7.
+    place(ANCHOR_HOME);
+    place(JAIL);
+    CHECK(city_sync_story(city,&game.town) && !city_branch_count(city));
+    int coins = k->coins, xp = k->xp;
+    k->coins = 0;
+    for (int i = 1; i < POT_COUNT-1; ++i) {
+        gifts_page();
+        press(640,369,ACT_LOT);
+        game.preview = (Object){FLOWER_POT,-10+i,10};
+        game.pinned = true;
+        press(800,630,ACT_CONFIRM);
+        CHECK(day_slots(d,POTS) == i+1 && !k->coins && k->xp == xp+5*i);
+    }
+    // The last free pot is placed elsewhere while its preview is pinned.
+    gifts_page();
+    press(640,369,ACT_LOT);
+    game.preview = (Object){FLOWER_POT,-10,11};
+    game.pinned = true;
+    game.pointer = (Vector2){800,630};
+    Action free_pot = menus(&game,&art,false);
+    CHECK(free_pot.type == ACT_CONFIRM && free_pot.value == LAST_POT);
+    CHECK(city_begin_build(city,d,&game.town,(Object){FLOWER_POT,-5,10},0) && city_sync_story(city,&game.town));
+    k->coins = coins;
+    game.dirty = false;
+    press(800,630,ACT_BLOCK);
+    editor_action(&game,free_pot);
+    editor_action(&game,(Action){ACT_CONFIRM,0});
+    CHECK(!game.dirty && game.tool == PLACE && day_slots(d,POTS) == 6 && k->coins == coins);
+    editor_action(&game,(Action){ACT_CLOSE,0});
+    gifts_page();
+    editor_action(&game,(Action){ACT_LOT,LAST_POT});
+    CHECK(game.panel == BUILD_PANEL);
+    unsigned stamps = d->stamps;
+    d->stamps = 0;
+    press(640,369,ACT_BLOCK);
+    d->stamps = stamps;
+    city->homes[14].construction = 1;
+    press(640,369,ACT_BLOCK);
+    city->homes[14].construction = 0;
+    city->homes[0].wish.served = 99;
+    press(640,369,ACT_BLOCK);
+    editor_action(&game,(Action){ACT_LOT,FIRST_CITY_POT});
+    CHECK(game.panel == BUILD_PANEL && !game.dirty);
+    city->homes[0].wish.served = 100;
+    k->coins = 399;
+    press(640,369,ACT_BLOCK);
+    k->coins = coins;
+    for (int i = POT_COUNT; i < POT_LIMIT; ++i) {
+        if (i == POT_COUNT) press(640,369,ACT_LOT);
+        else {
+            open_gift_shop(FLORIST,false);
+            press(945,475,ACT_FLOWER_STATION);
+            check_pot_grid(i,false);
+            press(1040,614,ACT_LOT);
+        }
+        CHECK(pot_offer_current(&game) && game.pot_offer == pot_lot(i));
+        game.preview = (Object){FLOWER_POT,-10+i-POT_COUNT,11};
+        game.pinned = true;
+        if (i == POT_COUNT) {
+            editor_action(&game,free_pot); // A free confirmation cannot pay for a fresh offer.
+            CHECK(game.tool == PLACE && k->coins == coins && !game.dirty);
+            city->homes[0].wish.served = 99;
+            press(800,630,ACT_BLOCK);
+            editor_action(&game,(Action){ACT_CONFIRM,0});
+            city->homes[0].wish.served = 100;
+            k->coins = 399;
+            press(800,630,ACT_BLOCK);
+            editor_action(&game,(Action){ACT_CONFIRM,0});
+            CHECK(game.tool == PLACE && k->coins == 399 && !game.dirty);
+            k->coins = coins;
+        }
+        press(800,630,ACT_CONFIRM);
+        coins -= 400;
+        CHECK(game.tool == BROWSE && day_slots(d,POTS) == i+1 && k->coins == coins && k->xp == xp+5*i);
+    }
+    CHECK(!city_branch_count(city) && city_stock_limit(city,d,SEA_FLOWER) == 150 && day_valid(d));
+    gifts_page();
+    press(640,369,ACT_BLOCK);
+    editor_action(&game,(Action){ACT_CLOSE,0});
+}
+
+static void locate_pot(int food, int number, bool pantry)
+{
+    Kitchen before = game.day.kitchen;
+    editor_action(&game,(Action){ACT_PANTRY,0});
+    if (pantry) {
+        int items[PANTRY_ITEMS], count = pantry_items(&game.day,items);
+        int i = PRODUCTS_PER_PAGE;
+        while (i < count && items[i] != food) ++i;
+        CHECK(count > PANTRY_CAPACITY && i < count);
+        press(340,139,ACT_PANTRY_PAGE);
+        i -= PRODUCTS_PER_PAGE;
+        press(160+190*(i%6),212+98*(i/6),ACT_FIND_POT);
+    } else {
+        press(258,580,ACT_RECIPES);
+        press(353,650,ACT_BOOK_PAGE);
+        press(food == SEA_FLOWER ? 204 : 450,390,ACT_BOOK_SELECT);
+        CHECK(game.book_product == recipes[food].did);
+        press(1058,603,ACT_FIND);
+    }
+    CHECK(game.panel == NO_PANEL && game.find_left && game.find_index == day_lot_index(&game.day,pot_lot(number-1)));
+    CHECK(pot_number(&game,game.find_index) == number && !memcmp(&before,&game.day.kitchen,sizeof before));
+}
+
+static void pot_locations(void)
+{
+    Kitchen *k = &game.day.kitchen, before = *k;
+    for (int i = 0; i < 11; ++i) CHECK(day_start(&game.day,job_slot(POTS,i),CUP_CORAL));
+    locate_pot(SEA_FLOWER,12,false);
+    locate_pot(CUP_CORAL,12,true); // Growing coral, but still room to plant another.
+    CHECK(day_start(&game.day,89,CUP_CORAL));
+    locate_pot(SEA_FLOWER,1,false); // All occupied, no matching batch.
+    k->jobs[89].ticks = 1;
+    locate_pot(CUP_CORAL,12,false); // Earliest matching batch.
+    k->jobs[89].ticks = 0;
+    k->jobs[84] = (Job){-1,0};
+    locate_pot(CUP_CORAL,12,false); // Ready coral wins over a vacant pot.
+    locate_pot(SEA_FLOWER,7,true); // Ignore the book's previous recipe.
+    locate_pot(CUP_CORAL,12,true);
+    k->stock[CUP_CORAL] = city_stock_limit(game.city,&game.day,CUP_CORAL);
+    locate_pot(CUP_CORAL,12,false);
+    k->jobs[89].ticks = 1;
+    locate_pot(CUP_CORAL,12,true); // Full storage: keep the growing match over empty pot 7.
+    k->stock[SEA_FLOWER] = city_stock_limit(game.city,&game.day,SEA_FLOWER);
+    locate_pot(SEA_FLOWER,7,false); // No Flowers planted: find the vacancy even when full.
+    k->stock[SEA_FLOWER] = 0;
+    k->coins = 0;
+    locate_pot(SEA_FLOWER,7,true);
+    *k = before;
+}
+
+static void full_city_pots(void)
+{
+    place_city_pots();
+    pot_locations();
+    FirstDay *d = &game.day;
+    Kitchen *k = &d->kitchen;
+    int coins = k->coins;
+    open_gift_shop(FLORIST,false);
+    press(945,475,ACT_FLOWER_STATION);
+    check_pot_grid(12,false);
+    game.batch_shift = true;
+    press(1064,400,ACT_START_ALL);
+    CHECK(game.panel == PLANT_PANEL && game.planting.empty == 0xfff && game.planting.count == 12);
+    CHECK(day_start(d,89,CUP_CORAL));
+    k->coins = coins; // Only the highest ordinal changed; do not redirect this order.
+    press(807,480,ACT_BLOCK);
+    editor_action(&game,(Action){ACT_PLANT_CONFIRM,game.planting.serial});
+    CHECK(game.panel == PRODUCTION_PANEL && k->coins == coins && empty_planting_slots(d,POTS) == 0x7ff);
+    editor_action(&game,(Action){ACT_CLOSE,0});
+    int last = day_lot_index(d,LAST_CITY_POT);
+    CHECK(last == day_lot_index(d,FIRST_POT)+13 && pot_number(&game,last) == 12);
+    story_click(&game,last);
+    CHECK(game.slot == 89 && available_slot(&game) == -1);
+    game.batch_shift = false;
+    press(1064,379,ACT_BLOCK);
+    CHECK(day_production_step(d,900*SIM_HZ,false));
+    press(724,202,ACT_COLLECT);
+    CHECK(k->stock[CUP_CORAL] == 1 && available_slot(&game) == 89);
+    k->coins = 100;
+    game.batch_shift = true;
+    press(1064,379,ACT_START_ALL);
+    CHECK(game.planting.maximum == 5 && game.planting.slot == 89 && k->coins == 100);
+    int stale = game.planting.serial;
+    press(462,264,ACT_PLANT_DELTA);
+    editor_action(&game,(Action){ACT_PLANT_CONFIRM,stale});
+    CHECK(game.panel == PLANT_PANEL && game.planting.count == 4 && k->coins == 100);
+    press(919,264,ACT_PLANT_DELTA);
+    press(807,480,ACT_PLANT_CONFIRM);
+    CHECK(!k->coins && k->jobs[89].food == SEA_FLOWER && k->jobs[55].food == SEA_FLOWER && k->jobs[56].food < 0);
+    k->coins = 210;
+    press(1064,518,ACT_START_ALL); // Shift from busy pot 12 fills the other seven.
+    CHECK(game.planting.count == 7 && game.planting.food == CUP_CORAL && k->coins == 210);
+    --k->coins;
+    press(807,480,ACT_BLOCK);
+    editor_action(&game,(Action){ACT_PLANT_CONFIRM,game.planting.serial});
+    CHECK(game.panel == PRODUCTION_PANEL && k->coins == 209 && k->jobs[56].food == -1);
+    ++k->coins;
+    press(1064,518,ACT_START_ALL);
+    press(807,480,ACT_PLANT_CONFIRM);
+    CHECK(!k->coins && k->jobs[56].food == CUP_CORAL && k->jobs[88].food == CUP_CORAL && game.cue == CUE_PLANT);
+    editor_action(&game,(Action){ACT_CLOSE,0});
+    editor_action(&game,(Action){ACT_MOVE,last});
+    game.preview = (Object){FLOWER_POT,-1,16};
+    game.pinned = true;
+    press(800,630,ACT_CONFIRM);
+    CHECK(pot_number(&game,last) == 12 && k->jobs[89].ticks == 300*SIM_HZ && !k->coins);
+    CHECK(day_production_step(d,900*SIM_HZ,false));
+    open_gift_shop(PERFUMERY,false);
+    press(945,475,ACT_FLOWER_STATION);
+    check_pot_grid(12,true);
+    k->stock[SEA_FLOWER] = 149;
+    game.batch_shift = true;
+    press(1088,258,ACT_COLLECT_ALL);
+    CHECK(k->stock[SEA_FLOWER] == 150 && k->stock[CUP_CORAL] == 8 && game.cue == CUE_HARVEST);
+    CHECK(strstr(game.message,"Collected 8 jobs") && strstr(game.message,"4 waiting"));
+    game.batch_shift = false;
+    press(1088,258,ACT_COLLECT);
+    CHECK(game.panel == FULL_PANEL && game.full_slot == 89);
+    press(405,602,ACT_CLOSE);
+    k->stock[SEA_FLOWER] = 146;
+    game.batch_shift = true;
+    press(1088,258,ACT_COLLECT_ALL);
+    CHECK(k->stock[SEA_FLOWER] == 150 && empty_planting_slots(d,POTS) == 0xfff && day_valid(d));
+    editor_action(&game,(Action){ACT_CLOSE,0});
+    story_click(&game,last);
+    game.batch_shift = false;
+    k->coins = 100;
+    press(1064,518,ACT_START_JOB);
+    CHECK(game.panel == PRODUCTION_PANEL && k->coins == 70 && k->jobs[89].food == CUP_CORAL);
+    CHECK(empty_planting_slots(d,POTS) == 0x7ff && day_valid(d));
+    city_free(game.city);
+    game.city = NULL;
+}
+
 static void first_pot_at_second_shop(void)
 {
     expansion_town();
@@ -2074,8 +2326,44 @@ static void second_gift_shops(void)
         CHECK(game.tool == BROWSE && day_slots(d,POTS) == i+1 && d->kitchen.coins == coins);
     }
     open_gift_shop(FLORIST,true);
-    press(965,524,ACT_GIFT_TRAY);
+    for (int scale = 1; scale <= 2; ++scale) {
+        Viewport view = viewport_fit(640*scale,360*scale);
+        CHECK(seed_hit(view,655,601).type == ACT_GIFT_TRAY);
+        CHECK(seed_hit(view,965,524).type == ACT_LOT && seed_hit(view,965,524).value == FIRST_CITY_POT);
+    }
+    press(655,601,ACT_GIFT_TRAY); // The next pot now has a coin price.
     CHECK(!game.branch_selected && day_slots(d,POTS) == POT_COUNT);
+    for (int i = 0; i < CITY_POTS; ++i) {
+        Station s = i < 4 ? FLORIST : PERFUMERY;
+        open_gift_shop(s,!(i%2));
+        if (i < 2) press(965,524,ACT_LOT); // Both Flower Shop addresses.
+        else {
+            press(945,475,ACT_FLOWER_STATION);
+            press(1040,614,ACT_LOT);
+        }
+        CHECK(game.pot_offer == pot_lot(POT_COUNT+i) && !game.branch_selected && !game.branch_preview);
+        game.preview = (Object){FLOWER_POT,-11,10+i};
+        game.pinned = true;
+        press(800,630,ACT_CONFIRM);
+        coins -= CITY_POT_PRICE;
+        CHECK(game.tool == BROWSE && day_slots(d,POTS) == POT_COUNT+i+1 && d->kitchen.coins == coins);
+    }
+    for (int i = 0; i < 4; ++i) {
+        Station s = i < 2 ? FLORIST : PERFUMERY;
+        open_gift_shop(s,i%2);
+        CityId id = game.branch_selected;
+        press(945,475,ACT_FLOWER_STATION);
+        CHECK(!game.branch_selected && game.station == POTS && game.slot == -1);
+        game.batch_shift = true;
+        press(1064,518,ACT_START_ALL);
+        CHECK(game.planting.count == 12 && game.planting.food == CUP_CORAL && planting_current(&game));
+        game.batch_shift = false;
+        press(408,480,ACT_CLOSE);
+        press(1040,614,ACT_BLOCK);
+        press(820,611,ACT_FLOWER_STATION);
+        CHECK(game.station == s && game.branch_selected == id && d->kitchen.coins == coins);
+        press(965,524,ACT_GIFT_TRAY);
+    }
     gift_slot_quotes();
     d->kitchen.stock[SEA_FLOWER] = 56;
     d->kitchen.stock[CUP_CORAL] = 16;
@@ -2244,6 +2532,7 @@ int main(void)
     gift_cards(true);
     first_pot_at_second_shop();
     second_gift_shops();
+    full_city_pots();
     city_garden();
     full_city_garden();
     full_city_orchard();

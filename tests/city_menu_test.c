@@ -244,15 +244,29 @@ static void garden_goals(City *city)
         for (int j = 0; j < gates[i].plots-START_PLOTS; ++j) d->extra_plots[j] = (Cell){j,4};
         d->city_plots = gates[i].plots-PLOT_COUNT;
         CHECK(!strcmp(garden_goal(&game),gates[i].goal));
-        CHECK(hit(260,80).type == ACT_BLOCK && hit(914,80).type == ACT_BLOCK);
+        CHECK(hit(260,80).type == ACT_BLOCK && hit(365,80).type == ACT_BLOCK && hit(914,80).type == ACT_BLOCK);
     }
 
     city->homes[0].wish.served = 100;
     CHECK(city_plot_price(city,d) == CITY_PLOT_PRICE && CITY_PLOT_PRICE == 400);
     CHECK(!strcmp(garden_goal(&game),"Plot 19: 400 coins"));
-    // Orchard and Build plots are independent shortcuts. Only an open original market is needed.
+    // Each shortcut depends on its own original shop, with no branches required.
+    d->construction[FLOWER_LOT] = 1;
+    CHECK(hit(421,80).type == ACT_BLOCK && hit(914,80).type == ACT_BUILD);
+    d->construction[FLOWER_LOT] = 0;
     d->construction[MARKET_LOT] = 1;
     CHECK(hit(914,80).type == ACT_BLOCK && hit(260,80).type == ACT_BUILD);
+    CHECK(hit(365,80).value == GIFT_PAGE && hit(260,80).value == 0);
+    press(365,80,ACT_BUILD);
+    CHECK(game.panel == BUILD_PANEL && game.build_page == GIFT_PAGE && !game.dirty);
+    d->kitchen.coins = 399;
+    CHECK(hit(640,369).type == ACT_BLOCK);
+    d->kitchen.coins = 400;
+    CHECK(hit(640,369).type == ACT_LOT && hit(640,369).value == FIRST_CITY_POT);
+    press(424,72,ACT_CITY);
+    press(254,625,ACT_CLOSE);
+    CHECK(game.panel == BUILD_PANEL && game.build_page == GIFT_PAGE);
+    press(424,72,ACT_CITY);
     d->construction[MARKET_LOT] = 0;
     CHECK(!city_branch_count(city));
     press(914,80,ACT_BUILD);
@@ -312,7 +326,7 @@ static void missing_shops(void)
 
     game.city->homes[0].wish.served = 100;
     game.day.lots[FLOWER_LOT] = game.day.lots[PERFUME_LOT] = (Cell){-1,-1};
-    for (int lot = FIRST_POT; lot <= LAST_POT; ++lot) game.day.lots[lot] = (Cell){-1,-1};
+    for (int i = 0; i < POT_LIMIT; ++i) game.day.lots[pot_lot(i)] = (Cell){-1,-1};
     press(424,72,ACT_CITY);
     press(780,625,ACT_CITY_PAGE);
     editor_action(&game,(Action){ACT_BRANCH_BUILD,FLORIST});
@@ -355,7 +369,7 @@ int main(void)
     city->home_capacity = city->home_count = 105;
     CityHome *homes = city->homes = calloc(city->home_count,sizeof *homes);
     CHECK(homes);
-    for (int lot = 0; lot < LOT_COUNT; ++lot)
+    for (int lot = 0; lot < FIRST_CITY_POT; ++lot)
         if (!day_placed(d,lot)) d->lots[lot] = (Cell){lot,0};
     d->kitchen.xp = passport_xp(35);
     CHECK(passport_claim(d,35,NULL));

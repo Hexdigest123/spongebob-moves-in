@@ -209,7 +209,8 @@ static void tree_details(Ui *ui, Kind kind, bool full)
     label(ui,help,891,534,566,24,UI_BARK);
 }
 
-static void batch_details(Ui *ui, int food, bool built, int slot, bool ready, bool full, const CityBranch *branch)
+static void batch_details(Ui *ui, int food, bool built, int slot, bool ready, bool full,
+                          const CityBranch *branch, int pot)
 {
     const Game *g = ui->game;
     const FirstDay *d = &g->day;
@@ -229,6 +230,11 @@ static void batch_details(Ui *ui, int food, bool built, int slot, bool ready, bo
     const char *help = site >= 0 ? TextFormat("Building %s   %s",catalog[lot_kinds[site]].name,
                                                ui_countdown(d->construction[site])) :
                                   hint(d,food,built,slot,ready);
+    if (pot >= 0 && !full) {
+        Job job = d->kitchen.jobs[job_slot(POTS,pot)];
+        if (job.food == food)
+            help = job.ticks ? "This pot is growing your ingredient." : "Collect your ingredient from this pot.";
+    }
     // Locate prefers a pickup to an empty slot, even at a fully busy shop.
     if (!full && city_second(g->city,r->station)) {
         int count = branch ? branch->slots : day_slots(d,r->station);
@@ -307,6 +313,7 @@ void recipes_panel(Ui *ui)
         DrawRectangleRounded((Rectangle){1022, 134, 152, 44}, 1, 12, UI_SEA);
         bool known = food == SEA_FLOWER ? flower_learned(d) : day_recipe(d,food);
         bool full = known && !story_product_fits(g,food);
+        int pot = s == POTS ? story_pot_target(g,food) : -1;
         label(ui, full ? "Make room" : ready[food] ? "Ready" : !known ? "Locked" : tree ? "Planted" : "Learned",
               1098, 156, 140, 27, full ? UI_CORAL : ready[food] ? UI_KELP : known ? UI_HONEY : UI_CORAL);
         ui_image(ui, ui->art->ui[UI_TIMER], (Rectangle){727, 187, 36, 36}, WHITE, false);
@@ -316,14 +323,15 @@ void recipes_panel(Ui *ui)
         label(ui,held ? TextFormat("%d free, %d held",have,held) : TextFormat("Stock: %d/%d",have,limit),
               1084,205,176,26,full ? warning : UI_BARK);
         if (tree) tree_details(ui,kind,full);
-        else batch_details(ui,food,built[s],branch ? free_slot(d,s,branch) : slot[s],ready[food],full,branch);
+        else batch_details(ui,food,built[s],branch ? free_slot(d,s,branch) : slot[s],ready[food],full,branch,pot);
         DrawRectangleRounded((Rectangle){608, 562, 566, 86}, .34f, 8, UI_CREAM);
         Rectangle image = {617,567,104,76};
         if (branch && s == GRILL) ui_second_grill(ui,branch->facing,branch->opening,image);
         else ui_facing_image(ui,kind,branch ? branch->facing : 0,image,WHITE);
         int number = branch ? branch->number : 1;
         int counter = counter_index(s,number);
-        const char *name = counter ? counter_title(g->city,counter) :
+        const char *name = pot >= 0 ? TextFormat("Flower Pot %d",pot+1) :
+                           counter ? counter_title(g->city,counter) :
                            !tree && city_second(g->city,s) ? TextFormat("%s %d",catalog[kind].name,number) :
                            catalog[kind].name;
         label(ui, name, 844, 605, 224, 32, UI_SEA);

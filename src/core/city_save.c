@@ -8,7 +8,7 @@
 #include <limits.h>
 #include <string.h>
 
-/* BBC1 review / BBC2–BBCH live: little-endian header, one Story image,
+/* BBC1 review / BBC2–BBCI live: little-endian header, one Story image,
  * extra parcels in purchase order, dynamic records in ID order, then FNV-1a
  * over all of it. BBC3 uses signed origins in the image and inserts a 64-bit
  * lot mask, a 32-bit plot mask and a 32-bit outer campus flag immediately
@@ -43,6 +43,9 @@
  * BBCH starts at the seventh tree of any one kind. After the paid plot
  * count and that many garden records (possibly zero), store the total
  * tree count and trees 25 onward in purchase order, using BBDT fields.
+ * BBCI starts at the first paid pot. It uses zero for the orchard count
+ * unless a kind exceeds six, then adds a paid pot count and one record
+ * per purchase (signed origin, facing, crop and remaining ticks).
  * Without outer land the flags are zero and the Story uses original bounds.
  * Each parcel is x, y and 81 edit bytes. Records start with ID and type;
  * homes start with home and fish IDs. Payloads follow city.h and housing.h.
@@ -366,7 +369,7 @@ static bool read_garden(Stream *s, DayLayout *layout, uint8_t version)
 static bool write_orchard(Stream *s, const FirstDay *day)
 {
     uint8_t count[4];
-    int trees = day_trees(day,-1);
+    int trees = city_orchard(day) ? day_trees(day,-1) : 0;
     put32(count,(uint32_t)trees);
     if (!write_bytes(s,count,sizeof count)) return false;
     for (int i = STORY_TREES; i < trees; ++i) {
@@ -382,18 +385,54 @@ static bool write_orchard(Stream *s, const FirstDay *day)
     return true;
 }
 
-static bool read_orchard(Stream *s, DayLayout *layout)
+static bool read_orchard(Stream *s, DayLayout *layout, uint8_t version)
 {
     uint8_t count[4];
-    if (!read_bytes(s,count,sizeof count) || get32(count) <= STORY_TREES_PER_KIND ||
-        get32(count) > TREE_LIMIT) return false;
+    if (!read_bytes(s,count,sizeof count) || get32(count) > TREE_LIMIT) return false;
     layout->orchard_count = get_int(count);
+    if (!layout->orchard_count) return version >= 'I';
+    if (layout->orchard_count <= STORY_TREES_PER_KIND) return false;
     for (int i = STORY_TREES; i < layout->orchard_count; ++i) {
         uint8_t p[20];
         if (!read_bytes(s,p,sizeof p)) return false;
         layout->tail_trees[i-STORY_TREES] = (FruitTree){
             get_int(p),get_int(p+4),get_int(p+8),get_int(p+12),get_int(p+16)
         };
+    }
+    return true;
+}
+
+static bool write_pots(Stream *s, const FirstDay *day)
+{
+    int paid = day_slots(day,POTS)-POT_COUNT;
+    uint8_t count[4];
+    put32(count,(uint32_t)paid);
+    if (!write_bytes(s,count,sizeof count)) return false;
+    for (int i = 0; i < paid; ++i) {
+        int lot = FIRST_CITY_POT+i;
+        Job job = day->kitchen.jobs[job_slot(POTS,POT_COUNT+i)];
+        uint8_t p[20];
+        put32(p,(uint32_t)day->lots[lot].x);
+        put32(p+4,(uint32_t)day->lots[lot].y);
+        put32(p+8,(uint32_t)day_lot_facing(day,lot));
+        put32(p+12,(uint32_t)job.food);
+        put32(p+16,(uint32_t)job.ticks);
+        if (!write_bytes(s,p,sizeof p)) return false;
+    }
+    return true;
+}
+
+static bool read_pots(Stream *s, DayLayout *layout)
+{
+    uint8_t count[4];
+    if (!read_bytes(s,count,sizeof count) || !get32(count) || get32(count) > CITY_POTS) return false;
+    layout->city_pots = get_int(count);
+    for (int i = 0; i < layout->city_pots; ++i) {
+        uint8_t p[20];
+        if (!read_bytes(s,p,sizeof p)) return false;
+        layout->pots[i].at = (Cell){get_int(p),get_int(p+4)};
+        layout->pots[i].flipped = get_int(p+8);
+        layout->pots[i].job = (Job){get_int(p+12),get_int(p+16)};
     }
     return true;
 }
@@ -484,13 +523,17 @@ static uint8_t home_version(const City *city)
     bool grill = city_second(city,GRILL) != NULL;
     bool shake = city_second(city,SHAKE_BAR) != NULL;
     if (day->city_plots > city_plot_limit(city,day)-day_plot_limit(day)) return 0;
-    if (city_orchard(day)) {
+    int pots = day_slots(day,POTS);
+    if (pots > city_pot_limit(city,day)) return 0;
+    bool orchard = city_orchard(day);
+    if (orchard) {
         for (int i = 0; i < TREE_TYPES; ++i) {
             int kind = APPLE_TREE+i;
             if (day_trees(day,kind) > city_tree_limit(city,day,kind)) return 0;
         }
-        return 'H';
     }
+    if (pots > POT_COUNT) return 'I';
+    if (orchard) return 'H';
     if (day->city_plots > BBC9_PLOTS) return 'G';
     // Branch validation has already checked each chain, number and allowance.
     if (city_second(city,FLORIST) || city_second(city,PERFUMERY)) return 'F';
@@ -591,6 +634,7 @@ static bool write_city(Stream *s, const City *city, const uint8_t *story, size_t
         }
         if (version >= '9' && !write_garden(s,day,version)) return false;
         if (version >= 'H' && !write_orchard(s,day)) return false;
+        if (version >= 'I' && !write_pots(s,day)) return false;
     }
     if (city->attached && !write_clearing(s,day)) return false;
     size_t saved = 0;
@@ -716,7 +760,7 @@ static City *read_city(FILE *file, uint64_t legacy_seed, bool live)
     if (!read_bytes(&s, header, 4)) return NULL;
     bool bbc3 = live && !memcmp(header,"BBC3",4);
     bool has_homes = live && !memcmp(header,"BBC",3) &&
-                     ((header[3] >= '4' && header[3] <= '9') || (header[3] >= 'A' && header[3] <= 'H'));
+                     ((header[3] >= '4' && header[3] <= '9') || (header[3] >= 'A' && header[3] <= 'I'));
     if (!bbc3 && !has_homes && memcmp(header, live ? "BBC2" : "BBC1", 4)) {
         memcpy(data, header, 4);
         size_t size = 4 + fread(data + 4, 1, sizeof data - 4, file);
@@ -760,12 +804,13 @@ static City *read_city(FILE *file, uint64_t legacy_seed, bool live)
             if ((!branches && header[3] < '9') || branches > limit) return NULL;
         }
         if (header[3] >= '9' && !read_garden(&s,&layout,header[3])) return NULL;
-        if (header[3] >= 'H' && !read_orchard(&s,&layout)) return NULL;
+        if (header[3] >= 'H' && !read_orchard(&s,&layout,header[3])) return NULL;
+        if (header[3] >= 'I' && !read_pots(&s,&layout)) return NULL;
     }
     uint8_t fields[16] = {0};
     if (live && !read_bytes(&s,fields,4)) return NULL;
     uint32_t mask = get32(fields);
-    bool use_layout = signed_save || layout.city_plots || layout.orchard_count;
+    bool use_layout = signed_save || layout.city_plots || layout.orchard_count || layout.city_pots;
     if ((!extra && mask) || mask >> (CLEAR_JOB_COUNT+1) ||
         !day_decode_city(&story,data,size,(int)extra,(mask&1) != 0,
                          use_layout ? &layout : NULL) ||
@@ -838,11 +883,13 @@ bool city_slot_conflict(const City *city)
     return city && city->slot_conflict;
 }
 
-static bool keeps_orchard(const City *city, const City *previous)
+static bool keeps_growers(const City *city, const City *previous)
 {
-    // Trees fill consecutive slots from zero, including before BBCH. A
-    // harvest or move can leave every wish clock unchanged.
-    if (!previous->story->trees[0].kind && !city->story->trees[0].kind) return true;
+    // A harvest or move can leave every wish clock unchanged. Check small
+    // Story orchards and pots too, including the first City purchase.
+    int pots = day_slots(city->story,POTS), old = day_slots(previous->story,POTS);
+    if (pots < old) return false;
+    if (!pots && !previous->story->trees[0].kind && !city->story->trees[0].kind) return true;
     if (previous->has_story_hash ? !city->has_story_hash : !city->has_slot_hash) return false;
     if (city->slot_hash != previous->slot_hash) return false;
     // Permanent tree IDs follow planting order, even after a move.
@@ -863,7 +910,7 @@ bool city_slot_save(City *city, const char *path)
         City *previous = read_and_close(old,city->seed,true);
         if (!previous) return false;
         bool plain = previous->has_story_hash;
-        city->slot_conflict = !keeps_orchard(city,previous);
+        city->slot_conflict = !keeps_growers(city,previous);
         city_free(previous);
         // Never downgrade an expanded slot, even in a town without trees.
         if (!plain || city->slot_conflict) return false;
@@ -936,7 +983,8 @@ bool city_save(City *city, const char *path)
     if (city) city->slot_conflict = false;
     if (!city || !path || !*path || city->count > city->capacity || city->used > city->reserved ||
         city->branch_count > city->home_count ||
-        (!city->home_count && (city->story->city_plots || city_orchard(city->story)))) return false;
+        (!city->home_count && (city->story->city_plots || city_orchard(city->story) ||
+                              day_placed(city->story,FIRST_CITY_POT)))) return false;
     if (!city->attached && (city->expanded_save || city->home_count || city->branch_count ||
                             city->story->outer_parcels || city->story->signed_layout)) return false;
     char tmp[4096];
@@ -974,7 +1022,7 @@ bool city_save(City *city, const char *path)
                     keeps_households(city,previous) && keeps_branches(city,previous) &&
                     city->story->city_plots >= previous->story->city_plots &&
                     day_story_plots(city->story) >= day_story_plots(previous->story);
-        if (city->attached && !keeps_orchard(city,previous)) kept = false;
+        if (city->attached && !keeps_growers(city,previous)) kept = false;
         if (previous->has_slot_hash && (previous->branch_count || city->branch_count ||
                                       previous->story->city_plots || city->story->city_plots))
             kept = kept && city->has_slot_hash && city->slot_hash == previous->slot_hash;

@@ -1099,9 +1099,9 @@ static bool interactive(int kind)
     return false;
 }
 
-static void bloom(const Game *g, const Art *art, int index, Placement p)
+static void bloom(const Game *g, const Art *art, Object o, Placement p)
 {
-    int pot = index-day_lot_index(&g->day,FIRST_POT);
+    int pot = day_pot_at(&g->day,(Cell){o.x,o.y});
     int slot = job_slot(POTS,pot);
     if (slot < 0) return;
     Job job = g->day.kitchen.jobs[slot];
@@ -1363,7 +1363,7 @@ void draw_light_blockers(const Game *g, const Art *art, Rectangle box, int index
             draw_object(g,art,tex,o.kind,facing,animated_box(g,o.kind,facing,p.dst),WHITE,
                         grill_cooking(g,o.kind));
             if (g->mode == STORY && o.kind == GARDEN) crop(g,art,i,p);
-            if (g->mode == STORY && o.kind == FLOWER_POT) bloom(g,art,i,p);
+            if (g->mode == STORY && o.kind == FLOWER_POT) bloom(g,art,o,p);
         }
     }
     if (g->mode == STORY && g->gary.visible) {
@@ -1539,7 +1539,7 @@ void draw_town(const Game *game, const Art *art)
         if (lesson && flipped < 2) draw_school_trip(game,art);
         if (dancing && night_amount(game->sky_ticks) <= .08f) draw_party(game,box,flipped & 1);
         if (game->mode == STORY && o.kind == GARDEN && index != game->moving) crop(game, art, index, p);
-        if (game->mode == STORY && o.kind == FLOWER_POT && index != game->moving) bloom(game,art,index,p);
+        if (game->mode == STORY && o.kind == FLOWER_POT && index != game->moving) bloom(game,art,o,p);
 
         if (index == game->selected && index != game->moving && catalog_placeable(o.kind)) {
             // Gentle warm sheen so the selection reads even when partly covered.
