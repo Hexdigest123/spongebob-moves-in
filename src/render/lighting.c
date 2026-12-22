@@ -164,6 +164,7 @@ static const Pane rear_panes[KIND_COUNT][4] = {
     [JUICE_BAR]      = {{149,160,7,8}},
     [KELPSHAKE]      = {{69,83,14,9},{173,63,12,8},{169,175,12,9}},
     [ICE_CREAM]      = {{50,154,22,18},{111,146,7,8}},
+    [MARKET]         = {{29,186,5,7},{52,195,5,7},{75,203,5,7},{107,204,3,7}},
     [BOATING_SCHOOL] = {{116,167,6,8},{186,136,6,8},{52,110,3,3}},
     [LIGHTHOUSE]     = {{105,48,42,10},{169,82,7,4},{55,112,6,4}},
     [HOSPITAL]       = {{34,111,5,5},{158,64,7,7},{82,194,5,6},{109,197,5,6}},
@@ -388,15 +389,14 @@ static Vector2 frame_point(Rectangle box, int facing, float x, float y)
 static LightAddress light_address(const Game *g, Object o, int index)
 {
     // A moving preview keeps the address's dusk phase and construction state
-    // even over an empty cell. The original grill retains its own Town index.
-    if (index < 0 && g->mode == STORY && g->city &&
-        (civilian_house_kind(o.kind) || o.kind == KRUSTY_KRAB || o.kind == KELPSHAKE)) {
+    // even over an empty cell. Original shops retain their own Town indices.
+    if (index < 0 && g->mode == STORY && g->city) {
         CityId id = city_at(g->city,(Cell){o.x,o.y});
         bool preview = !id && g->tool == PLACE && o.kind == g->preview.kind &&
                        o.x == g->preview.x && o.y == g->preview.y;
-        if (o.kind == KRUSTY_KRAB || o.kind == KELPSHAKE) {
+        if (!civilian_house_kind(o.kind)) {
             const CityBranch *b = city_location(g->city,preview ? g->branch_moving : id);
-            if (b) return (LightAddress){b->id,b->construction > 0};
+            if (b && chain_kind(b->station) == o.kind) return (LightAddress){b->id,b->construction > 0};
         } else {
             const CityHome *h = city_address(g->city,preview ? g->house_moving : id);
             if (h) return (LightAddress){h->id,h->construction > 0};
@@ -725,11 +725,11 @@ static void illuminate(const Game *g, const Art *art, const LightScene *scene,
     }
     if (!brightness) return;
     Rectangle b = s.box;
-    if (k == KELPSHAKE && glass && g->mode == STORY && !s.preview &&
-        city_second(g->city,SHAKE_BAR) && !covered(g,scene,s,art,shake_badge(b,s.facing))) {
+    if (glass && g->mode == STORY && !s.preview) {
         const CityBranch *branch = city_location(g->city,s.address.id);
-        draw_shake_number(g,art,b,s.facing,branch ? branch->number : 1,branch,
-                          Fade(WHITE,.90f*brightness),true);
+        ShopBadge badge = shop_badge(g,k,b,s.facing,branch,false);
+        if (badge.number && !covered(g,scene,s,art,badge.center))
+            draw_shop_badge(g,art,badge,Fade(WHITE,.90f*brightness),true);
     }
     if (k == KRUSTY_KRAB && s.address.id && !ground && art->marquee.id) {
         float u = (s.facing & 1) ? 198 : 484;

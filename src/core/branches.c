@@ -3,10 +3,13 @@
 
 #include <stdlib.h>
 
-static const struct { int price, duration, builder; } second[STATION_COUNT] = {
-    [GRILL] = {SECOND_GRILL_PRICE, SECOND_GRILL_BUILD, GRILL_BUILDER},
-    [SHAKE_BAR] = {SECOND_SHAKE_PRICE, SECOND_SHAKE_BUILD, SHAKE_BUILDER}
+static const struct { int price, duration, slots, builder; } second[STATION_COUNT] = {
+    [GRILL]     = {SECOND_GRILL_PRICE, SECOND_GRILL_BUILD, 2, GRILL_BUILDER},
+    [SHAKE_BAR] = {SECOND_SHAKE_PRICE, SECOND_SHAKE_BUILD, 2, SHAKE_BUILDER},
+    [OVEN]      = {SECOND_OVEN_PRICE,  SECOND_OVEN_BUILD,  3, OVEN_BUILDER},
+    [FRUIT]     = {SECOND_FRUIT_PRICE, SECOND_FRUIT_BUILD, 2, FRUIT_BUILDER}
 };
+_Static_assert(STATION_COUNT <= 32, "One branch site bit per station");
 
 int branch_price(Station station)
 {
@@ -18,9 +21,33 @@ int branch_duration(Station station)
     return (unsigned)station < STATION_COUNT ? second[station].duration : 0;
 }
 
+int branch_slots(Station station)
+{
+    return (unsigned)station < STATION_COUNT ? second[station].slots : 0;
+}
+
 int branch_builder(Station station)
 {
     return (unsigned)station < STATION_COUNT ? second[station].builder : 0;
+}
+
+Station branch_builder_station(int builder)
+{
+    if (builder >= -LOT_COUNT && builder <= LOT_COUNT) return STATION_COUNT;
+    for (int s = 0; s < STATION_COUNT; ++s)
+        if (builder == second[s].builder || builder == -second[s].builder) return s;
+    return STATION_COUNT;
+}
+
+bool branch_building(const FirstDay *day, Station station)
+{
+    return day && branch_price(station) && (day->branch_sites & (UINT32_C(1) << station));
+}
+
+static void set_site(FirstDay *day, Station station, bool building)
+{
+    if (building) day->branch_sites |= UINT32_C(1) << station;
+    else day->branch_sites &= ~(UINT32_C(1) << station);
 }
 
 size_t city_branch_count(const City *city) { return city ? city->branch_count : 0; }
@@ -84,7 +111,7 @@ static int convenience(Job job, int food)
 
 const CityBranch *city_suggest_branch(const City *city, int food)
 {
-    if (!city_branch_count(city) || (unsigned)food >= FOOD_COUNT) return NULL;
+    if (!city_branch_count(city) || (unsigned)food >= FOOD_COUNT || orchard_only(food)) return NULL;
     Station s = recipes[food].station;
     if (!branch_price(s)) return NULL;
     const FirstDay *d = city->story;
@@ -96,7 +123,7 @@ const CityBranch *city_suggest_branch(const City *city, int food)
     }
     for (size_t i = 0; i < city->branch_count; ++i) {
         const CityBranch *b = city_branch(city,i);
-        if (b->station != s || b->construction || b->opening) continue;
+        if (b->station != s || b->construction || b->opening || b->slots != branch_slots(s)) continue;
         for (int j = 0; j < b->slots; ++j) {
             int score = convenience(b->jobs[j],food);
             if (score > best) {
@@ -147,12 +174,6 @@ static void occupy(City *city, const CityBranch *b, CityId id)
     city_occupy(city,(Object){kind,b->at.x,b->at.y},oriented(footprints[kind],b->facing),id);
 }
 
-static void set_site(FirstDay *day, Station station, bool building)
-{
-    if (station == GRILL) day->grill_site = building;
-    if (station == SHAKE_BAR) day->shake_site = building;
-}
-
 static bool append(City *city, CityBranch b)
 {
     if (city->branch_count == city->branch_capacity) {
@@ -178,7 +199,7 @@ CityId city_branch_buy(City *city, const Town *town, Station station, int number
     if (number != 2 || city_branch_check(city,town,station,at,facing,0) != PLACE_OK ||
         city->story->kitchen.coins < price || !city_work_slots(city,city->story)) return 0;
     CityBranch b = {.id=city->next_id, .station=station, .number=number, .at=at, .facing=facing,
-                    .construction=branch_duration(station), .slots=2};
+                    .construction=branch_duration(station), .slots=branch_slots(station)};
     for (int i = 0; i < BRANCH_JOB_COUNT; ++i) b.jobs[i].food = -1;
     if (!city_branch_jobs_valid(city,&b) || !append(city,b)) return 0;
     city->story->kitchen.coins -= price;
@@ -251,18 +272,20 @@ bool city_branch_restore(City *city, const Town *town, CityBranch branch)
 
 bool city_branches_valid(const City *city, const Town *town)
 {
-    if (!town || !city_cursor_valid(city)) return false;
+    if (!town || !city_cursor_valid(city) || !city->story) return false;
     if (city->branch_count && !city->expanded_save) return false;
-    const CityBranch *grill = city_second(city,GRILL), *shake = city_second(city,SHAKE_BAR);
-    if (city->story->grill_site != (grill && grill->construction > 0) ||
-        city->story->shake_site != (shake && shake->construction > 0)) return false;
+    uint32_t seen = 0, building = 0;
     CityId last = city->used ? city->records[city->used-1].id : 0;
     for (size_t i = 0; i < city->branch_count; ++i) {
         const CityBranch *b = city->branches+i;
-        if ((b != grill && b != shake) || !valid(city,town,b,last,true)) return false;
+        if (!valid(city,town,b,last,true)) return false;
+        uint32_t bit = UINT32_C(1) << b->station;
+        if (seen & bit) return false;
+        seen |= bit;
+        if (b->construction) building |= bit;
         last = b->id;
     }
-    return true;
+    return city->story->branch_sites == building;
 }
 
 bool city_branches_step(City *city, int active_ticks, bool fast)

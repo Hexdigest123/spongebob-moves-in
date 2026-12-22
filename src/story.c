@@ -1510,6 +1510,16 @@ static int plant_batch(Game *g, int food, int *vacant)
     return count;
 }
 
+// A branch uses its permanent address in place of a Story object index.
+// Check the selected station again before spending coins or jelly there.
+static const CityBranch *production_branch(const Game *g)
+{
+    const CityBranch *b = city_location(g->city,g->branch_selected);
+    if (!b || b->station != g->station || b->construction || b->opening ||
+        g->production_index != -1 || city_story(g->city) != &g->day) return NULL;
+    return b;
+}
+
 static void start_jobs(Game *g, int food, bool all)
 {
     FirstDay *d = &g->day;
@@ -1520,8 +1530,8 @@ static void start_jobs(Game *g, int food, bool all)
     if (review) {
         started = plant_batch(g,food,&vacant);
     } else if (g->branch_selected) {
-        const CityBranch *b = city_location(g->city,g->branch_selected);
-        if (!b || b->station != g->station || b->construction || b->opening) return;
+        const CityBranch *b = production_branch(g);
+        if (!b) return;
         for (int i = 0; i < b->slots; ++i) {
             if (b->jobs[i].food >= 0) continue;
             ++vacant;
@@ -2006,6 +2016,7 @@ void story_action(Game *g, Action action)
         break;
     case ACT_UPGRADE_PANEL:
         if (g->panel != PRODUCTION_PANEL || value != (int)g->station || (unsigned)value >= STATION_COUNT ||
+            (g->branch_selected && !production_branch(g)) ||
             !day_built(d,PINEAPPLE_LOT) || !day_slots(d,g->station)) return;
         g->message_time = 0;
         g->panel = UPGRADE_PANEL;
@@ -2013,7 +2024,8 @@ void story_action(Game *g, Action action)
         break;
     case ACT_BOOST_5: case ACT_BOOST_10: {
         int minutes = action.type == ACT_BOOST_5 ? 5 : 10;
-        if (g->panel != UPGRADE_PANEL || value != (int)g->station) return;
+        if (g->panel != UPGRADE_PANEL || value != (int)g->station ||
+            (g->branch_selected && !production_branch(g))) return;
         if (!(g->branch_selected ? branch_boost(g->city,g->branch_selected,minutes) :
                                   day_boost(d,g->station,minutes))) return;
         g->panel = PRODUCTION_PANEL;
@@ -2023,7 +2035,8 @@ void story_action(Game *g, Action action)
         break;
     }
     case ACT_UPGRADE:
-        if (g->panel != UPGRADE_PANEL || value != (int)g->station || !city_upgrade(g->city,d,g->station)) return;
+        if (g->panel != UPGRADE_PANEL || value != (int)g->station ||
+            (g->branch_selected && !production_branch(g)) || !city_upgrade(g->city,d,g->station)) return;
         g->panel = PRODUCTION_PANEL;
         g->dirty = true;
         g->cue = CUE_COLLECT;
@@ -2224,7 +2237,7 @@ void story_action(Game *g, Action action)
         restaurant_action(g,action);
         break;
     case ACT_CITY: case ACT_CITY_TAB: case ACT_CITY_PAGE: case ACT_CITY_FILTER: case ACT_CITY_DISH:
-    case ACT_CITY_DINER: case ACT_CITY_HOME: case ACT_CITY_SHOP:
+    case ACT_CITY_DINER: case ACT_CITY_HOME: case ACT_CITY_SHOP: case ACT_CITY_LOCATIONS:
         city_menu_action(g,action);
         break;
     case ACT_HOUSES: case ACT_HOUSE_SELECT: case ACT_HOUSE_BUILD: case ACT_HOUSE_PAGE:
@@ -2407,8 +2420,8 @@ void story_action(Game *g, Action action)
             return;
         }
         int xp = k->xp, stock = k->stock[food];
-        int space = day_stock_limit(d,food)-stock;
-        if (!day_harvest_tree(d,value)) {
+        int space = city_stock_limit(g->city,d,food)-stock;
+        if (!city_harvest_tree(g->city,d,value)) {
             editor_message(g,space < tree.yield ?
                 TextFormat("Pantry full! Make room for %s x%d. Space left: %d.",name,tree.yield,space) :
                 "Couldn't harvest this tree.");
@@ -2423,9 +2436,10 @@ void story_action(Game *g, Action action)
     case ACT_MARKET_BUY: {
         // A refresh between press and release invalidates the displayed price.
         if (g->mode != STORY || g->tool != BROWSE || g->panel != PRODUCTION_PANEL ||
-            g->station != FRUIT || g->production_index < 0 ||
-            g->production_index != day_lot_index(d,MARKET_LOT) ||
+            g->station != FRUIT || g->drag_food >= 0 ||
             value < 0 || value / MARKET_OFFERS != d->market.round) return;
+        if (g->branch_selected ? !production_branch(g) :
+            g->production_index < 0 || g->production_index != day_lot_index(d,MARKET_LOT)) return;
         int index = value % MARKET_OFFERS;
         MarketOffer offer = day_market_offer(d,index);
         if (!city_market_buy(g->city,d,index)) return;

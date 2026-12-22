@@ -28,6 +28,9 @@ static void turns(Station station)
 {
     shop.station = station;
     int kind = chain_kind(station);
+    // A solid marquee must never expand another shop's hit area.
+    Color ink = WHITE;
+    if (station != GRILL) art.marquee_mask = (Image){&ink,1,1,1,PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
     Color front[] = {WHITE,BLANK}, rear[] = {BLANK,WHITE};
     art.masks[kind] = (Image){front,2,1,1,PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
     art.rear_masks[kind] = (Image){rear,2,1,1,PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
@@ -60,34 +63,55 @@ static void turns(Station station)
         CHECK(field.count == 1 && field.casts[0].kind == kind && field.casts[0].facing == facing);
     }
     art.masks[kind] = art.rear_masks[kind] = (Image){0};
+    art.marquee_mask = (Image){0};
 }
 
-static void overlays(void)
+static void overlays(Station station)
 {
+    shop.station = station;
+    int kind = chain_kind(station);
     Color clear = BLANK;
-    art.masks[KRUSTY_KRAB] = (Image){&clear,1,1,1,PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
+    art.masks[kind] = (Image){&clear,1,1,1,PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
     shop.facing = 0;
-    game.camera = (TownCamera){project(-6,6),ZOOM_HOME};
+    Footprint fp = footprints[kind];
+    game.camera = (TownCamera){project(shop.at.x+(fp.w-1)*.5f,shop.at.y+(fp.h-1)*.5f),ZOOM_HOME};
     Vector2 barricade = {VIEW_W/2,VIEW_H/2+15};
     CHECK(!pick(barricade));
-    shop.construction = SECOND_GRILL_BUILD/2;
+    shop.construction = branch_duration(station)/2;
+    CHECK(shop.construction > 0);
     CHECK(pick(barricade) == shop.id);
+    // The Krusty Krab keeps the separate marquee on its second address.
+    Rectangle box = object_box(&game,&art,branch_object(&shop),0);
+    CHECK(shop_badge(&game,kind,box,0,NULL,false).number == (station == GRILL ? 0 : 1));
+    CHECK(!shop_badge(&game,JUICE_BAR,box,0,NULL,false).number);
     Shadows field;
     plan_shadows(&field,&game,&art);
     CHECK(!field.count);
 
     game.tool = PLACE;
+    game.branch_preview = true;
+    game.branch_station = station;
     game.branch_moving = shop.id;
-    game.preview = (Object){KRUSTY_KRAB,10,10};
+    game.preview = (Object){kind,4,-3};
     CHECK(!pick(barricade));
     game.sky_ticks = 750*SIM_HZ;
     Vector2 foot;
     float range;
-    CHECK(!light_source(&game,&art,game.preview,-1,0,&foot,&range));
+    for (int facing = 0; facing < 4; ++facing) {
+        CHECK(!light_source(&game,&art,game.preview,-1,facing,&foot,&range));
+        shop.construction = 0;
+        CHECK(light_source(&game,&art,game.preview,-1,facing,&foot,&range) > 0 && range > 0);
+        shop.construction = 1;
+    }
     shop.construction = 0;
-    CHECK(light_source(&game,&art,game.preview,-1,0,&foot,&range) > 0 && range > 0);
+    game.sky_ticks = 300*SIM_HZ;
+    game.branch_preview = false;
     game.branch_moving = 0;
     game.tool = BROWSE;
+    if (station != GRILL) {
+        art.masks[kind] = (Image){0};
+        return;
+    }
     Vector2 band = {VIEW_W/2+34,VIEW_H/2-67};
     CHECK(!pick(band));
     shop.opening = true;
@@ -102,8 +126,64 @@ static void overlays(void)
     art.masks[KRUSTY_KRAB] = (Image){0};
 }
 
+static void badges(Station station, int rear_cell, Image sheet)
+{
+    int kind = chain_kind(station);
+    Image front = LoadImage(TextFormat("assets/moves-in/%s",catalog[kind].path));
+    CHECK(front.data && front.height > front.width);
+    Rectangle frame = {(rear_cell%6)*512,(rear_cell/6)*512,roundf(512.f*front.width/front.height),512};
+    Image rear = ImageFromImage(sheet,frame);
+    CHECK(rear.data);
+    art.masks[kind] = front;
+    art.rear_masks[kind] = rear;
+    art.objects[kind] = (Texture2D){.id=1,.width=front.width,.height=front.height};
+    Image glass = rear_light_mask(kind,rear);
+    CHECK(glass.data && GetImageAlphaBorder(glass,.5f).width > 0);
+    UnloadImage(glass);
+
+    shop.station = station;
+    shop.at = (Cell){-1,-1};
+    game.camera = (TownCamera){project(0,0),ZOOM_HOME};
+    game.town = (Town){.count=1,.objects={{kind,-5,3}}};
+    game.city->branch_count = 0;
+    game.branch_station = station;
+    game.branch_preview = true;
+    CHECK(!shop_badge(&game,kind,frame,0,NULL,false).number);
+    CHECK(shop_badge(&game,kind,frame,0,NULL,true).number == 2);
+    game.branch_preview = false;
+    game.city->branch_count = 1;
+    for (int facing = 0; facing < 4; ++facing) {
+        shop.facing = game.town.flipped[0] = facing;
+        Object o = branch_object(&shop);
+        Rectangle box = object_box(&game,&art,o,facing);
+        Rectangle original = object_box(&game,&art,game.town.objects[0],facing);
+        ShopBadge first = shop_badge(&game,kind,original,facing,NULL,false);
+        ShopBadge second = shop_badge(&game,kind,box,facing,&shop,false);
+        CHECK(first.number == 1 && !first.branch && pick_object(&game,&art,first.center) == 0);
+        CHECK(second.number == 2 && second.branch == &shop && pick(second.center) == shop.id);
+        ShopBadge flip = shop_badge(&game,kind,box,facing^1,&shop,true);
+        CHECK(fabsf(flip.center.x+second.center.x-2*box.x-box.width) < .001f);
+        CHECK(flip.center.y == second.center.y && flip.number == second.number);
+        // Even the widest address plate fits the supplied opaque silhouette.
+        for (int dx = -27; dx <= 27; dx += 54)
+            for (int dy = -15; dy <= 17; dy += 32)
+                CHECK(pick((Vector2){second.center.x+dx,second.center.y+dy}) == shop.id);
+    }
+    shop.number = 12;
+    CHECK(shop_badge(&game,kind,frame,1,&shop,true).number == 12);
+    shop.number = 2;
+    shop.at = (Cell){-7,4};
+    game.town.count = 0;
+    art.masks[kind] = art.rear_masks[kind] = (Image){0};
+    UnloadImage(front);
+    UnloadImage(rear);
+}
+
 static void overlap(void)
 {
+    shop.station = GRILL;
+    shop.facing = 0;
+    game.camera = (TownCamera){project(-6,6),ZOOM_HOME};
     // Same template in a closer Town slot. Find lifts the branch in front.
     game.town = (Town){.count=1,.objects={{KRUSTY_KRAB,-4,7}}};
     Vector2 p = {VIEW_W/2,VIEW_H/2-20};
@@ -137,9 +217,16 @@ int main(void)
     game.walkers[KRABS].position = (Vector2){100,100};
     art.objects[KRUSTY_KRAB] = (Texture2D){.id=1,.width=682,.height=546};
     art.objects[KELPSHAKE] = (Texture2D){.id=2,.width=600,.height=800};
-    turns(SHAKE_BAR);
-    turns(GRILL);
-    overlays();
+    Image sheet = LoadImage("assets/desktop/rear-views.png");
+    CHECK(sheet.data);
+    badges(OVEN,10,sheet);
+    badges(FRUIT,15,sheet);
+    UnloadImage(sheet);
+    const Station shops[] = {OVEN,FRUIT,SHAKE_BAR,GRILL};
+    for (size_t i = 0; i < sizeof shops/sizeof *shops; ++i) {
+        turns(shops[i]);
+        overlays(shops[i]);
+    }
     overlap();
     return 0;
 }

@@ -161,7 +161,7 @@ one saved boost. The Seed Shop controls the whole garden.
 
 **Stack limits:** start at 40 for crops and fruit, 20 for prepared ingredients
 (including plain Toast) and 10 for finished meals and drinks. Each additional
-placed garden plot adds 10 per crop; a third fruit slot adds 10 per fruit.
+placed garden plot adds 10 per crop; each extra market slot adds 10 per fruit.
 Each extra kitchen slot adds 5 per
 prepared ingredient or meal at that station. The minimum covers one full
 run of every usable slot and the largest ingredient requirement, rounded up
@@ -172,11 +172,11 @@ to whole batches. Capacity is derived from the town, not stored separately.
 | Tomatoes, lettuce, onions, potatoes and kelp | 40 (3 plots) | 190 (18 plots) |
 | Krabby Patty, Salad, Sea Sir Salad, Jelly Patty and Kelp Fries | 10 (2 grill slots) | 45 (7 original + 2 second grill slots) |
 | Patty and ketchup | 20 | 55 |
-| Bun, plain Toast and Sponge Cake Square Bake | 20 | 40 |
-| Banana Banana Bread | 10 | 30 |
-| Croutons | 24 (3 batches) | 56 (7 batches) |
+| Bun, plain Toast and Sponge Cake Square Bake | 20 | 55 (7 original + 3 second Bakery slots) |
+| Banana Banana Bread | 10 | 45 |
+| Croutons | 24 (3 batches) | 80 (10 batches) |
 | Jellied Toast | 10 (1 kitchen slot) | 35 (6 slots) |
-| Each of five fruits / each of six Juice Bar drinks | 40 / 10 | 50 / 15 |
+| Each of five fruits / each of six Juice Bar drinks | 40 / 10 | 70 (3 original + 2 second market slots) / 15 |
 | Sea Salt Ice Cream and Salty Banana / Banana Ice Cream | 10 / 20 | 40 / 50 |
 | Flower and Cup Coral | 40 (1 pot) | 90 (6 pots) |
 | Friendly Flower Bouquet and Capsize For Her | 10 (1 slot) | 40 (7 slots) |
@@ -1387,6 +1387,21 @@ two local activity lights. Check Patrick, map pickups and navigation in
 and `CMakeLists.txt` for purchase order, job accounting and save checks.
 `docs/progression.html` and `packaging/controls.txt` describe the unlock.
 
+**Bakery 2 and Barg'N-Mart 2 (HEX-594, HEX-586, HEX-592):** At 15 occupied
+homes and 100 civilian meals, open City → Expansion. Bakery 2 is on page one
+(2,000 coins, one production minute, three ovens). Barg'N-Mart 2 is on page
+two (2,500 coins, two production minutes, two fruit slots). Each needs its
+original open. Both can be built before buying another restaurant. The two
+markets share specials, quantities and refresh time. Baking Croutons at
+either Bakery counts toward the next lesson. Only a delivery to the named
+resident teaches the recipe.
+
+| What to find | Path | Checks |
+|---|---|---|
+| Sites and production | `src/core/{branches.h,branches.c,branch_jobs.c,work.c,day.h,day_save.c,orchard.c,market.c}` | Slot counts, Patrick, auto-opening, shared upgrades, local boosts. Use `city_harvest_tree` for the whole fruit batch against storage from both markets. Lemons and limes still come from trees. |
+| Numbered locations and controls | `src/{game.h,restaurant.c,city_menu.c,story.c,platform/loop.c}`, `src/ui/{city,menus,activities,pickups,production,recipes}.c`, `src/render/{town.c,homes.h,lighting.c,walk.c}` | The existing shop art carries upright number plates. Locations keeps pairs on the same page. Confirm the last special at one shop, then check the other. |
+| Counter addresses and saves | `src/core/{counter.h,counter.c,city_route.c,city_save.c}`, `tests/{branch_save,shake_branch_save,counter_save,branches,branch_render,city_menu,demand,passport,station_audio}_test.c` | Migrate both purchase orders, resume Patrick and local queues, and serve Toast or Banana Banana Bread at either Bakery. `docs/progression.html` and `packaging/controls.txt` cover play. |
+
 **City gardens (HEX-593):** `src/core/{expansion,production,day}.{c,h}` keeps
 three additional paid plots available at 5/20 and six total at 10/50.
 `day_plot_limit` still governs Story milestones. `city_plot_limit` includes
@@ -1440,7 +1455,7 @@ eligibility and the next pickup. See `tests/{civilian_wishes,civilian_meal,shake
 `docs/progression.html` and `packaging/controls.txt`. Run `civilian_meal_test --render`
 to check the straw against all 53 mouths in both directions.
 
-**Civilian counters (HEX-589, HEX-592):** Open either second restaurant to
+**Civilian counters (HEX-589, HEX-592):** Open Krusty Krab 2 or KelpShake 2 to
 enable four optional spaces at each open Krusty Krab, Bakery, Juice Bar
 and Ice Cream Shop. KelpShake counters also require Dave's first
 transformation. The player chooses prepared meals and quantities.
@@ -1469,6 +1484,13 @@ four spaces at each address keep their positions. Emptying the counters
 restores the earliest format that can hold the town. For towns with a second
 restaurant, compare the last loaded or saved slot checksum before replacing an
 existing City file, including after withdrawing the last meal.
+
+Buying Bakery 2 or Barg'N-Mart 2 requires `BBCD` (Wave 39). Keep the
+100-byte branch records in purchase order. After the tasting records,
+write a 32-bit count of stocked counters. Each has a 64-bit building ID
+and four 20-byte portions, in counter index order. Skip empty counters and
+reject unknown, duplicate or out-of-order addresses. The previous seven
+counter indices and `BBCB` / `BBCC` layouts stay fixed for earlier saves.
 
 `BBC1` is the isolated engineering format. Story rejects it and the
 engineering writer refuses to replace Story files.

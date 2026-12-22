@@ -1,4 +1,4 @@
-#include "core/day.h"
+#include "core/city_internal.h"
 #include "core/level.h"
 
 // Trees.csv (level, rent time and product odds), ItemIdentities.csv (gold).
@@ -101,11 +101,17 @@ bool orchard_step(FirstDay *day, int ticks)
 
 bool day_harvest_tree(FirstDay *day, int slot)
 {
-    if (!day || slot < 0 || slot >= TREE_LIMIT || !orchard_valid(day)) return false;
+    return city_harvest_tree(NULL,day,slot);
+}
+
+bool city_harvest_tree(const City *city, FirstDay *day, int slot)
+{
+    if (!day || (city && (!city->attached || city->story != day)) ||
+        slot < 0 || slot >= TREE_LIMIT || !orchard_valid(day)) return false;
     FruitTree *tree = &day->trees[slot];
     if (!tree->kind || tree->ticks) return false;
     int food = tree_defs[tree->kind-APPLE_TREE].food;
-    if (day->kitchen.stock[food] > day_stock_limit(day,food) - tree->yield ||
+    if (day->kitchen.stock[food] > city_stock_limit(city,day,food) - tree->yield ||
         !day_credit(day,(Payout){.xp=1})) return false;
     day->kitchen.stock[food] += tree->yield;
     grow(day,tree);

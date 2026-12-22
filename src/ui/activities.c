@@ -478,7 +478,7 @@ static void mode_time(const Ui *ui, Vector2 p, const char *mode, int ticks, bool
 
 static bool cooldown_line(const Ui *ui, Action act, Vector2 p, int size)
 {
-    if (act.type == ACT_KAREN || act.type == ACT_FIND || act.type == ACT_BEACH_PANEL ||
+    if (act.type == ACT_KAREN || act.type == ACT_FIND || act.type == ACT_BRANCH_FIND || act.type == ACT_BEACH_PANEL ||
         act.type == ACT_SCHOOL_PANEL || act.type == ACT_LAB_PANEL ||
         act.type == ACT_WORKSHOP || act.type == ACT_POLICE) return false;
     const Game *g = ui->game;
@@ -608,6 +608,10 @@ static void popup(Ui *ui)
                                  TextFormat("%s is busy",resident_names[who]);
             ui_text(ui,f,reason,line,status_size,UI_HONEY);
             timed = true;
+        }
+        if (c.act.type == ACT_BRANCH_FIND) {
+            const CityBranch *b = city_branch(g->city,c.act.value);
+            if (b) c.label = TextFormat("Find %s %d",chain_name(b->station),b->number);
         }
         ui_text(ui,f,c.label,(Vector2){p.x+12,p.y-(timed ? offset : 0)},
                 ui_fit(f,c.label,timed ? (step < 40 ? 18 : 21) : 25,151),hot ? WHITE : UI_CREAM);

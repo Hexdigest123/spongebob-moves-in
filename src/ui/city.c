@@ -33,6 +33,7 @@ static void meter(const Ui *ui, float x, uint64_t have, uint64_t want, const cha
 
 static const char *goal_name(CityMilestone m)
 {
+    if (m.station == STATION_COUNT && m.locations == 2) return "Bakery 2 and Barg'N-Mart 2";
     if (m.station == STATION_COUNT) return TextFormat("%" PRIu64 " of each shop (preview)",m.locations);
     return TextFormat("%s %" PRIu64,chain_name(m.station),m.locations);
 }
@@ -42,7 +43,7 @@ static void milestones(const Ui *ui, CityProgress p)
     if (!ui->draw) return;
     CityMilestone next = city_milestone(p,0), later = city_milestone(p,1);
     strip(ui,166,96,false);
-    label(ui,branch_price(next.station) ? "Next expansion" : "Future expansion",311,192,336,23,UI_AQUA);
+    label(ui,next.locations == 2 ? "Next expansion" : "Future expansion",311,192,336,23,UI_AQUA);
     label(ui,goal_name(next),311,229,345,33,UI_CREAM);
     meter(ui,661,p.homes,next.goal.homes,"Homes");
     meter(ui,990,p.meals,next.goal.meals,"Meals");
@@ -79,20 +80,22 @@ static void growth_row(Ui *ui, Station s, CityProgress p, float y)
         } else label(ui,open ? TextFormat("%d open",open) : "Original needed",505,y,158,23,
                      open ? UI_KELP : UI_HONEY);
         bool future = !price || allowed > 2;
-        label(ui,TextFormat("%" PRIu64 " allowed",allowed),662,y-(future ? 12 : 0),142,24,
-              allowed > 1 && !future ? UI_HONEY : UI_CREAM);
-        if (future) label(ui,price ? "3+ preview" : "Preview",662,y+13,142,20,UI_AQUA);
+        label(ui,TextFormat("%" PRIu64 " %s",allowed,future && allowed > 1 ? "earned" : "allowed"),
+              662,y-(future ? 12 : 0),142,24,
+              price && allowed > 1 ? UI_HONEY : UI_CREAM);
+        if (future) label(ui,price ? "3+ preview" : "2+ preview",662,y+13,142,20,UI_AQUA);
         if (offer) {
             Footprint f = footprints[kind];
-            label(ui,TextFormat("%d coins  /  2 %s",price,s == SHAKE_BAR ? "blenders" : "slots"),
+            label(ui,TextFormat("%d coins  /  %d %s",price,branch_slots(s),s == SHAKE_BAR ? "blenders" : "slots"),
                   858,y-13,222,22,UI_HONEY);
             label(ui,TextFormat("%dx%d   /   %s",f.w,f.h,ui_countdown(ui_job_eta(g,branch_duration(s)))),
                   858,y+12,222,21,UI_CREAM);
-        } else if (s == SHAKE_BAR && !open && allowed >= 2) {
-            label(ui,"Open KelpShake 1 first",858,y-13,222,21,UI_HONEY);
-            label(ui,built ? "Finish construction" : "Build > Services",858,y+12,222,21,UI_CREAM);
+        } else if (price && !open && allowed >= 2) {
+            label(ui,TextFormat("Open %s 1 first",chain_name(s)),858,y-13,222,21,UI_HONEY);
+            label(ui,built ? "Finish construction" : s == SHAKE_BAR ? "Build > Services" :
+                  s == FRUIT ? "Build > Places" : "See Build",858,y+12,222,21,UI_CREAM);
         } else {
-            label(ui,TextFormat("%s: %" PRIu64 " homes",price && allowed == 2 ? "Preview" : "Next",target.homes),
+            label(ui,TextFormat("%s: %" PRIu64 " homes",price && allowed < 2 ? "Next" : "Future",target.homes),
                   858,y-13,222,21,UI_AQUA);
             label(ui,TextFormat("%" PRIu64 " meals",target.meals),858,y+12,222,21,UI_CREAM);
         }
@@ -103,8 +106,8 @@ static void growth_row(Ui *ui, Station s, CityProgress p, float y)
                       (Action){ACT_BRANCH_BUILD,s},afford && !busy);
     else ui_bar_button(ui,UI_BLUE,(Rectangle){981,y-27,165,54},
                        built > 1 ? "Locations" : built ? (open ? "Locate" : "Find site") :
-                       s == SHAKE_BAR ? "Services" : "See Build",
-                       built > 1 ? (Action){ACT_CITY_TAB,CITY_SHOPS} : (Action){ACT_CITY_SHOP,s},true);
+                       s == SHAKE_BAR ? "Services" : s == FRUIT ? "Places" : "See Build",
+                       (Action){built > 1 ? ACT_CITY_LOCATIONS : ACT_CITY_SHOP,s},true);
 }
 
 static void shop_row(Ui *ui, int item, float y)
@@ -157,11 +160,12 @@ static void shop_row(Ui *ui, int item, float y)
             label(ui,b && b->opening ? "Grand Opening! Click the restaurant to start." :
                   b ? TextFormat("Building   /   %s left",ui_countdown(ui_job_eta(g,left))) :
                   index >= 0 ? "Under construction" : s == SHAKE_BAR ? "Open KelpShake 1 in Build > Services." :
+                  s == FRUIT ? "Open Barg'N-Mart 1 in Build > Places." :
                   "Open the first shop to use this allowance.",721,y,461,24,UI_CREAM);
         }
     }
     ui_bar_button(ui,UI_BLUE,(Rectangle){981,y-28,165,56},
-                  b || index >= 0 ? "Locate" : s == SHAKE_BAR ? "Services" : "See Build",
+                  b || index >= 0 ? "Locate" : s == SHAKE_BAR ? "Services" : s == FRUIT ? "Places" : "See Build",
                   b ? (Action){ACT_BRANCH_FIND,item-STATION_COUNT} : (Action){ACT_CITY_SHOP,s},true);
 }
 
@@ -229,7 +233,8 @@ static void supplier_button(Ui *ui, int food, Rectangle box)
         ui_bar_button(ui,UI_BLUE,box,TextFormat("Find %s %d",catalog[kind].name,b->number),
                       (Action){ACT_BRANCH_FIND,(int)(b-city_branch(city,0))},true);
     else ui_bar_button(ui,UI_BLUE,box,TextFormat("Find %s%s",catalog[kind].name,
-                       city_second(city,recipes[food].station) ? " 1" : ""),(Action){ACT_FIND,kind},true);
+                       !orchard_only(food) && city_second(city,recipes[food].station) ? " 1" : ""),
+                       (Action){ACT_FIND,kind},true);
 }
 
 static void dish_header(Ui *ui, int food, const DishDemand *d)
@@ -264,7 +269,7 @@ static void dish_header(Ui *ui, int food, const DishDemand *d)
                                    city_location(city,counter_location(city,second)) : NULL;
         Rectangle box = {923,242,224,56};
         if (original && branch)
-            ui_bar_button(ui,UI_BLUE,box,"Both locations",(Action){ACT_CITY_TAB,CITY_SHOPS},true);
+            ui_bar_button(ui,UI_BLUE,box,"Both locations",(Action){ACT_CITY_LOCATIONS,station},true);
         else if (branch)
             ui_bar_button(ui,UI_BLUE,box,TextFormat("Find %s",counter_name(second)),
                           (Action){ACT_BRANCH_FIND,(int)(branch-city_branch(city,0))},true);

@@ -1545,7 +1545,8 @@ size_t day_encode(const FirstDay *day, uint8_t data[DAY_SAVE_BYTES])
 
 bool day_save(const FirstDay *day, const char *path)
 {
-    if (!day || day->city_plots || day->grill_site || day->shake_site || day->outer_parcels || day->outer_cleared ||
+    if (!day || day->city_plots || day->branch_sites ||
+        day->outer_parcels || day->outer_cleared ||
         day->signed_layout || day->outer_campus || day->seam_lots || day->seam_plots || !path || !*path)
         return false;
     char tmp[4096];

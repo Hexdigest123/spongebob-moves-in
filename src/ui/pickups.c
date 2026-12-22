@@ -118,6 +118,14 @@ static bool visible_column(Rectangle view, Vector2 base, float top)
 
 static void place_markers(Layout *layout, const Ui *ui)
 {
+    static const float roof_height[KIND_COUNT] = {
+        [PINEAPPLE] = 151, [DAVE_HOME] = 165, [ROCK_HOME] = 76, [MOAI] = 130,
+        [BAKERY] = 114, [KRUSTY_KRAB] = 107, [MARKET] = 180, [JUICE_BAR] = 128, [KELPSHAKE] = 199,
+        [ICE_CREAM] = 93, [ANCHOR_HOME] = 154, [CINEMA] = 126, [JAIL] = 144,
+        [FLOWER_SHOP] = 119, [PERFUME_SHOP] = 168,
+        [TREEDOME] = 156, [JUDY_HOME] = 165, [HARRY_HOME] = 160, [GYM] = 119, [PUFF_HOME] = 108,
+        [CHUMINATOR] = 96, [CHUM_BUCKET] = 163, [WORKSHOP] = 129, [POLICE_STATION] = 138,
+    };
     const Game *g = ui->game;
     Rectangle view = layout->view;
     // Keep targets stable and exposed while successive collection toasts fade.
@@ -153,14 +161,6 @@ static void place_markers(Layout *layout, const Ui *ui)
         }
 
         // Cull before adjusting for the HUD or spreading out jobs.
-        static const float roof_height[KIND_COUNT] = {
-            [PINEAPPLE] = 151, [DAVE_HOME] = 165, [ROCK_HOME] = 76, [MOAI] = 130,
-            [BAKERY] = 114, [KRUSTY_KRAB] = 107, [MARKET] = 180, [JUICE_BAR] = 128, [KELPSHAKE] = 199,
-            [ICE_CREAM] = 93, [ANCHOR_HOME] = 154, [CINEMA] = 126, [JAIL] = 144,
-            [FLOWER_SHOP] = 119, [PERFUME_SHOP] = 168,
-            [TREEDOME] = 156, [JUDY_HOME] = 165, [HARRY_HOME] = 160, [GYM] = 119, [PUFF_HOME] = 108,
-            [CHUMINATOR] = 96, [CHUM_BUCKET] = 163, [WORKSHOP] = 129, [POLICE_STATION] = 138,
-        };
         Vector2 roof = {p.x,p.y - z*roof_height[o.kind]};
         if (o.kind == ROCK_HOME && g->day.work[PATRICK].phase == WORK_OUTSIDE)
             roof.y -= 86*z;
@@ -204,9 +204,10 @@ static void place_markers(Layout *layout, const Ui *ui)
     for (size_t i = 0; i < city_branch_count(g->city); ++i) {
         const CityBranch *b = city_branch(g->city,i);
         if (b->construction || b->id == g->branch_moving) continue;
-        Footprint f = oriented(footprints[chain_kind(b->station)],b->facing);
+        int kind = chain_kind(b->station);
+        Footprint f = oriented(footprints[kind],b->facing);
         Vector2 roof = cell_screen(g->camera,b->at.x+(f.w-1)*.5f,b->at.y+(f.h-1)*.5f);
-        float height = b->station == SHAKE_BAR ? 199 : 138;
+        float height = b->station == GRILL ? 138 : roof_height[kind];
         if (!visible_column(view,roof,roof.y-height*z)) continue;
         roof.y -= height*z;
         for (int j = 0; j < b->slots; ++j) {

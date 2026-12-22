@@ -101,9 +101,9 @@ static void roundtrip(const char *magic)
     CHECK(!memcmp(saved+HEADER,image,bytes) && saved[count_at] == n);
     FirstDay summary;
     if (!day.city_plots)
-        CHECK(day_decode(&summary,image,bytes) && !summary.builder && !summary.grill_site && !summary.shake_site);
+        CHECK(day_decode(&summary,image,bytes) && !summary.builder && !summary.branch_sites);
     CHECK(city_slot_summary(&summary,path) && summary.builder == day.builder &&
-          summary.grill_site == day.grill_site && summary.shake_site == day.shake_site &&
+          summary.branch_sites == day.branch_sites &&
           summary.city_plots == day.city_plots &&
           !memcmp(summary.extra_plots,day.extra_plots,sizeof day.extra_plots) &&
           !memcmp(summary.kitchen.jobs,day.kitchen.jobs,sizeof day.kitchen.jobs));
@@ -274,7 +274,7 @@ static void purchase(Station first)
     city_free(stale);
     unchanged(saved);
     CHECK(city_home(city,10)->fish == b-1 && city->next_id == b+1);
-    CHECK(day.grill_site && day.shake_site && day.builder == branch_builder(first));
+    CHECK(branch_building(&day,GRILL) && branch_building(&day,SHAKE_BAR) && day.builder == branch_builder(first));
     CHECK(city_location(city,a)->construction == branch_duration(first)-HOUSE_BUILD-10);
     CHECK(city_location(city,b)->construction == branch_duration(second)-5);
     CHECK(saved[shops+40] == 3 && !saved[shops+BRANCH+40]);
@@ -295,7 +295,7 @@ static void purchase(Station first)
     CHECK(!saved[shops+40] && saved[shops+BRANCH+40] == 2 && day.builder == -branch_builder(second));
     city_houses_away(city,300*SIM_HZ,false);
     roundtrip("BBC8");
-    CHECK(!day.builder && !day.grill_site && !day.shake_site);
+    CHECK(!day.builder && !day.branch_sites);
     production(first == SHAKE_BAR ? a : b,first == GRILL ? a : b);
     teardown();
 }

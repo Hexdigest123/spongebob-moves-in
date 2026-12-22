@@ -6,7 +6,9 @@
 enum {
     BRANCH_JOB_COUNT = 7,
     SECOND_GRILL_PRICE = 5000, SECOND_GRILL_BUILD = 120*SIM_HZ,
-    SECOND_SHAKE_PRICE = 2500, SECOND_SHAKE_BUILD = 300*SIM_HZ
+    SECOND_SHAKE_PRICE = 2500, SECOND_SHAKE_BUILD = 300*SIM_HZ,
+    SECOND_OVEN_PRICE = 2000, SECOND_OVEN_BUILD = 60*SIM_HZ,
+    SECOND_FRUIT_PRICE = 2500, SECOND_FRUIT_BUILD = 120*SIM_HZ
 };
 typedef struct {
     CityId id;
@@ -21,7 +23,11 @@ typedef struct {
 // Second locations only. Unsupported stations return zero. Duration is in production ticks.
 int branch_price(Station station);
 int branch_duration(Station station);
+int branch_slots(Station station);
 int branch_builder(Station station);
+bool branch_building(const FirstDay *day, Station station);
+// Both walking and hammering identify the same station. Other assignments return STATION_COUNT.
+Station branch_builder_station(int builder);
 size_t city_branch_count(const City *city);
 const CityBranch *city_branch(const City *city, size_t index);
 const CityBranch *city_location(const City *city, CityId id);
@@ -42,6 +48,7 @@ bool city_branches_step(City *city, int active_ticks, bool fast);
 // Production at a branch uses local ordinals, beginning at zero.
 int city_slots(const City *city, const FirstDay *day, Station station);
 int city_stock_limit(const City *city, const FirstDay *day, int food);
+bool city_harvest_tree(const City *city, FirstDay *day, int slot);
 bool city_batch_fits(const City *city, const FirstDay *day, int food);
 bool city_original_collect(City *city, FirstDay *day, int slot);
 bool city_original_discard(City *city, FirstDay *day, int slot, int food);

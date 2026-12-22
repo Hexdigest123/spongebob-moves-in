@@ -152,24 +152,49 @@ static void second_locations(void)
     town();
     CityBranch shops[] = {
         {.station=SHAKE_BAR,.number=2,.slots=2,.construction=1},
-        {.station=GRILL,.number=2,.slots=2}
+        {.station=GRILL,.number=2,.slots=2},
+        {.station=OVEN,.number=2,.slots=3},
+        {.station=FRUIT,.number=2,.slots=2}
     };
-    for (int i = 0; i < 2; ++i)
+    for (int i = 0; i < 4; ++i)
         for (int j = 0; j < BRANCH_JOB_COUNT; ++j) shops[i].jobs[j].food = -1;
-    City city = {.story=&game.day,.attached=true,.branches=shops,.branch_count=2,.branch_capacity=2};
+    City city = {.story=&game.day,.attached=true,.branches=shops,.branch_count=4,.branch_capacity=4};
     game.city = &city;
-    game.day.shake_site = true;
+    game.day.branch_sites = 1u << SHAKE_BAR;
     game.cue = CUE_NONE;
     shops[1].jobs[0] = (Job){PATTY,1};
+    unsigned sites = auto_open_sites(&game.day);
     city_houses_away(&city,1,false);
-    CHECK(!game.day.shake_site && !shops[0].construction && restaurant_ready_count(&city) == 1);
-    game.pending_shake_open = true;
+    CHECK(!game.day.branch_sites && !shops[0].construction && restaurant_ready_count(&city) == 1);
+    game.pending_branch_open |= sites & ~auto_open_sites(&game.day);
     editor_message(&game,"Another building opened.");
     restaurant_open_notice(&game);
-    CHECK(game.pending_shake_open && !strcmp(game.message,"Another building opened."));
+    CHECK(game.pending_branch_open && !strcmp(game.message,"Another building opened."));
     game.message_time = 0;
     restaurant_open_notice(&game);
-    CHECK(!game.pending_shake_open && game.message_time > 0 && strstr(game.message,"KelpShake 2 is open"));
+    CHECK(!game.pending_branch_open && game.message_time > 0 && strstr(game.message,"KelpShake 2 is open"));
+
+    // Both workers can finish on the same tick, during play or while away.
+    // Preserve each opening behind the earlier notice, with no repeat on resume.
+    for (int away = 0; away < 2; ++away) {
+        game.day.branch_sites = (1u << OVEN) | (1u << FRUIT);
+        shops[2].construction = shops[3].construction = 20;
+        sites = auto_open_sites(&game.day);
+        if (away) city_houses_away(&city,1,true);
+        else CHECK(city_street_step(&city,1,true));
+        game.pending_branch_open |= sites & ~auto_open_sites(&game.day);
+        CHECK(game.pending_branch_open == ((1u << OVEN) | (1u << FRUIT)));
+        restaurant_open_notice(&game);
+        CHECK(game.pending_branch_open == sites);
+        game.message_time = 0;
+        restaurant_open_notice(&game);
+        CHECK(game.message_time > 0 && strstr(game.message,"Bakery 2 is open with 3 baking slots"));
+        CHECK(game.pending_branch_open == (1u << FRUIT));
+        game.message_time = 0;
+        restaurant_open_notice(&game);
+        CHECK(game.message_time > 0 && strstr(game.message,"Barg'N-Mart 2 is open with 2 fruit order slots"));
+        CHECK(!game.pending_branch_open && !auto_open_sites(&game.day));
+    }
     game.message_time = 0;
     restaurant_open_notice(&game);
     CHECK(!game.message_time && game.cue == CUE_NONE);

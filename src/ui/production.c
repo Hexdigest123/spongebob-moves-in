@@ -509,7 +509,9 @@ static void market_shelf(Ui *ui)
     if (ui->draw) {
         DrawRectangleRounded((Rectangle){116, 482, 1048, 46}, .55f, 8, UI_SEA);
         label(ui, "Specials", 216, 505, 174, 34, UI_HONEY);
-        label(ui, "Straight to your pantry, one per click", 560, 505, 486, 24, UI_CREAM);
+        label(ui, city_locations(ui->game->city,FRUIT,false) > 1 ?
+                  "Shared by both markets, one per click" : "Straight to your pantry, one per click",
+              560, 505, 486, 24, UI_CREAM);
         ui_image(ui, ui->art->ui[UI_TIMER], (Rectangle){852, 487, 36, 36}, WHITE, false);
         label(ui, "Refresh in", 966, 505, 138, 25, UI_AQUA);
         label(ui, ui_countdown(MARKET_TICKS - day->market.elapsed), 1090, 505, 106, 31, UI_CREAM);

@@ -307,7 +307,7 @@ void recipes_panel(Ui *ui)
         if (branch && s == GRILL) ui_second_grill(ui,branch->facing,branch->opening,image);
         else ui_facing_image(ui,kind,branch ? branch->facing : 0,image,WHITE);
         const char *name = catalog[kind].name;
-        if (city_second(g->city,s))
+        if (!tree && city_second(g->city,s))
             name = TextFormat("%s %d",name,branch ? branch->number : 1);
         label(ui, name, 844, 605, 224, 32, UI_SEA);
     }

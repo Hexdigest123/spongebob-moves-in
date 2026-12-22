@@ -8,7 +8,7 @@
 #include <limits.h>
 #include <string.h>
 
-/* BBC1 review / BBC2–BBCC live: little-endian header, one Story image,
+/* BBC1 review / BBC2–BBCD live: little-endian header, one Story image,
  * extra parcels in purchase order, dynamic records in ID order, then FNV-1a
  * over all of it. BBC3 uses signed origins in the image and inserts a 64-bit
  * lot mask, a 32-bit plot mask and a 32-bit outer campus flag immediately
@@ -30,6 +30,9 @@
  * BBCC extends the same array with both shake bars, juice, ice cream and
  * bakery, in fixed counter ID order regardless of branch purchase order.
  * It also covers a stocked original grill unlocked by KelpShake 2 alone.
+ * BBCD permits Bakery and market branches. The fixed counter section becomes
+ * a 32-bit stocked-address count, then the permanent building ID and all
+ * four portions at each stocked address, in increasing counter index order.
  * Without outer land the flags are zero and the Story uses original bounds.
  * Each parcel is x, y and 81 edit bytes. Records start with ID and type;
  * homes start with home and fish IDs. Payloads follow city.h and housing.h.
@@ -47,12 +50,13 @@ _Static_assert(CITY_CELLS == 81 && CITY_ROAD == 1 && CITY_CLEAR_0 == 2 && CITY_C
                CITY_STORED == 0 && CITY_PLACED == 1, "Preserve the BBC1 layout");
 _Static_assert(HOUSE_SITE == 0 && HOUSE_STROLL == 1 && HOUSE_RETURN == 2 &&
                HOUSE_ENTER == 3 && HOUSE_INSIDE == 4 && HOUSE_EXIT == 5, "Preserve BBC4 phases");
-_Static_assert(GRILL == 1 && SHAKE_BAR == 8 && BRANCH_SIZE == 100, "Preserve BBC7/8 branch records");
+_Static_assert(GRILL == 1 && SHAKE_BAR == 8 && OVEN == 2 && FRUIT == 4 && BRANCH_SIZE == 100,
+               "Preserve branch records");
 _Static_assert(CITY_PLOTS == 6 && JOB_COUNT == STORY_JOBS+6, "Preserve BBC9 gardens");
 _Static_assert(COUNTER_GRILL == 1 && COUNTER_GRILL_2 == 2 && COUNTER_SIZE == 4 && LETTUCE == 0,
                "Preserve BBCB counters");
 _Static_assert(COUNTER_SHAKE == 3 && COUNTER_SHAKE_2 == 4 && COUNTER_JUICE == 5 &&
-               COUNTER_ICE == 6 && COUNTER_BAKERY == 7 && COUNTER_SHOPS == 7,
+               COUNTER_ICE == 6 && COUNTER_BAKERY == 7,
                "Preserve BBCC counters");
 
 static const uint32_t fnv_basis = 2166136261u;
@@ -333,16 +337,31 @@ static bool read_garden(Stream *s, DayLayout *layout)
     return true;
 }
 
-static int saved_counters(uint8_t version)
+static int fixed_counters(uint8_t version)
 {
     return version == 'C' ? BBCC_COUNTERS : version == 'B' ? BBCB_COUNTERS : 0;
 }
 
-static bool write_counters(Stream *s, const City *city, int count)
+static bool write_counters(Stream *s, const City *city, uint8_t version)
 {
-    for (int i = 0; i < count; ++i) {
+    int count = fixed_counters(version);
+    if (version == 'D') {
+        count = COUNTER_SHOPS;
+        uint32_t stocked = 0;
+        for (int i = 1; i <= count; ++i) stocked += counter_count(city,i,-1) != 0;
+        uint8_t bytes[4];
+        put32(bytes,stocked);
+        if (!write_bytes(s,bytes,sizeof bytes)) return false;
+    }
+    for (int i = 1; i <= count; ++i) {
+        if (version == 'D') {
+            if (!counter_count(city,i,-1)) continue;
+            uint8_t address[8];
+            put64(address,counter_location(city,i));
+            if (!write_bytes(s,address,sizeof address)) return false;
+        }
         for (int j = 0; j < COUNTER_SIZE; ++j) {
-            const CounterPortion *p = &city->counters[i][j];
+            const CounterPortion *p = &city->counters[i-1][j];
             uint8_t bytes[PORTION_SIZE];
             put32(bytes,(uint32_t)p->food);
             put64(bytes+4,p->fish);
@@ -353,14 +372,32 @@ static bool write_counters(Stream *s, const City *city, int count)
     return true;
 }
 
-static bool read_counters(Stream *s, City *city, int count)
+static bool read_counters(Stream *s, City *city, uint8_t version)
 {
+    int count = fixed_counters(version);
+    if (version == 'D') {
+        uint8_t bytes[4];
+        if (!read_bytes(s,bytes,sizeof bytes) || get32(bytes) > COUNTER_SHOPS) return false;
+        count = (int)get32(bytes);
+    }
+    int index = 0;
     for (int i = 0; i < count; ++i) {
+        ++index;
+        if (version == 'D') {
+            uint8_t address[8];
+            if (!read_bytes(s,address,sizeof address)) return false;
+            CityId id = get64(address);
+            if (!id) return false;
+            // Only scan forward: unknown, duplicate and reordered addresses fail.
+            while (index <= COUNTER_SHOPS && counter_location(city,index) != id) ++index;
+            if (index > COUNTER_SHOPS) return false;
+        }
         for (int j = 0; j < COUNTER_SIZE; ++j) {
             uint8_t bytes[PORTION_SIZE];
             if (!read_bytes(s,bytes,sizeof bytes)) return false;
-            city->counters[i][j] = (CounterPortion){get_int(bytes),get64(bytes+4),get64(bytes+12)};
+            city->counters[index-1][j] = (CounterPortion){get_int(bytes),get64(bytes+4),get64(bytes+12)};
         }
+        if (version == 'D' && !counter_count(city,index,-1)) return false;
     }
     return true;
 }
@@ -385,9 +422,10 @@ static uint8_t home_version(const City *city)
     }
     bool grill = city_second(city,GRILL) != NULL;
     bool shake = city_second(city,SHAKE_BAR) != NULL;
-    if (city->branch_count != (size_t)grill + shake) return 0;
     if (day->city_plots > city_plot_limit(city,day)-day_plot_limit(day)) return 0;
-    for (int index = COUNTER_SHOPS; index > 0; --index) {
+    // Branch validation has already checked each chain, number and allowance.
+    if (city->branch_count > (size_t)grill + shake) return 'D';
+    for (int index = BBCC_COUNTERS; index > 0; --index) {
         if (!counter_count(city,index,-1)) continue;
         // Wave 37 cannot resume counter orders until the second grill opens.
         const CityBranch *second = city_second(city,GRILL);
@@ -520,7 +558,7 @@ static bool write_city(Stream *s, const City *city, const uint8_t *story, size_t
             if (!write_bytes(s,data,sizeof data)) return false;
         }
     }
-    if (!write_counters(s,city,saved_counters(version))) return false;
+    if (!write_counters(s,city,version)) return false;
     uint8_t sum[4];
     put32(sum, s->hash);
     return fwrite(sum, 1, sizeof sum, s->file) == sizeof sum && !ferror(s->file);
@@ -586,7 +624,7 @@ static bool read_extension(Stream *s, City *city, const uint8_t *header, uint64_
             }
         }
         // Check shared ingredients again with all held portions and jobs present.
-        if (!read_counters(s,city,saved_counters(header[3]))) return false;
+        if (!read_counters(s,city,header[3])) return false;
         if (homes && (!city_houses_valid(city,&town) || !counters_valid(city) ||
                       !city_branches_valid(city,&town) ||
                       next != city->next_id || home_version(city) != header[3])) return false;
@@ -606,7 +644,7 @@ static City *read_city(FILE *file, uint64_t legacy_seed, bool live)
     if (!read_bytes(&s, header, 4)) return NULL;
     bool bbc3 = live && !memcmp(header,"BBC3",4);
     bool has_homes = live && !memcmp(header,"BBC",3) &&
-                     ((header[3] >= '4' && header[3] <= '9') || (header[3] >= 'A' && header[3] <= 'C'));
+                     ((header[3] >= '4' && header[3] <= '9') || (header[3] >= 'A' && header[3] <= 'D'));
     if (!bbc3 && !has_homes && memcmp(header, live ? "BBC2" : "BBC1", 4)) {
         memcpy(data, header, 4);
         size_t size = 4 + fread(data + 4, 1, sizeof data - 4, file);
@@ -636,9 +674,11 @@ static City *read_city(FILE *file, uint64_t legacy_seed, bool live)
         if (header[3] >= '7') {
             if (!read_bytes(&s,count,sizeof count)) return NULL;
             branches = get64(count);
-            if ((!branches && header[3] < '9') ||
-                branches > (header[3] == '7' ? BBC7_BRANCH_LIMIT : BBC8_BRANCH_LIMIT))
-                return NULL;
+            // Even with all eight chains, the shared progression allows fewer
+            // extra locations than occupied homes. Restore checks each exact gate.
+            uint64_t limit = header[3] == '7' ? BBC7_BRANCH_LIMIT :
+                             header[3] < 'D' ? BBC8_BRANCH_LIMIT : homes;
+            if ((!branches && header[3] < '9') || branches > limit) return NULL;
         }
         if (header[3] >= '9' && !read_garden(&s,&layout)) return NULL;
     }
@@ -778,7 +818,7 @@ bool city_save(City *city, const char *path)
 {
     if (city) city->slot_conflict = false;
     if (!city || !path || !*path || city->count > city->capacity || city->used > city->reserved ||
-        city->branch_count > BBC8_BRANCH_LIMIT || (city->story->city_plots && !city->home_count)) return false;
+        city->branch_count > city->home_count || (city->story->city_plots && !city->home_count)) return false;
     if (!city->attached && (city->expanded_save || city->home_count || city->branch_count ||
                             city->story->outer_parcels || city->story->signed_layout)) return false;
     char tmp[4096];

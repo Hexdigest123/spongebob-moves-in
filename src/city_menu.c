@@ -4,6 +4,7 @@
 #include "editor.h"
 
 static const Station shops[] = {GRILL,SHAKE_BAR,OVEN,JUICER,FREEZER,FRUIT,FLORIST,PERFUMERY};
+enum { SHOP_COUNT = sizeof shops/sizeof shops[0] };
 
 static size_t paginate(CityPage *v, size_t page, size_t total)
 {
@@ -14,25 +15,37 @@ static size_t paginate(CityPage *v, size_t page, size_t total)
     return offset;
 }
 
+// Keep each original and its second address together, even if a pair would
+// straddle the page break. A shortcut can request the page for a chain.
+static void locations(const City *city, CityPage *v, size_t page, Station focus)
+{
+    int rows[2*SHOP_COUNT], start[SHOP_COUNT+1] = {0}, count = 0;
+    v->pages = 1;
+    for (int i = 0; i < SHOP_COUNT; ++i) {
+        Station s = shops[i];
+        const CityBranch *b = city_second(city,s);
+        if (count-start[v->pages-1]+1+(b != NULL) > CITY_ROWS) start[v->pages++] = count;
+        if (s == focus) page = v->pages-1;
+        rows[count++] = s;
+        if (b) rows[count++] = STATION_COUNT+(int)(b-city_branch(city,0));
+    }
+    start[v->pages] = count;
+    v->page = page < v->pages ? page : v->pages-1;
+    v->count = start[v->page+1]-start[v->page];
+    for (int i = 0; i < v->count; ++i) v->items[i] = rows[start[v->page]+i];
+}
+
 void city_menu_page(const Game *g, CityPage *v)
 {
     *v = (CityPage){0};
     int dish = g->overview.dish;
-    if (g->overview.tab != CITY_DEMAND) {
-        size_t n = sizeof shops/sizeof shops[0];
-        bool locations = g->overview.tab == CITY_SHOPS;
-        size_t first = paginate(v,g->overview.page,n+(locations ? city_branch_count(g->city) : 0));
-        size_t row = 0;
-        for (size_t i = 0; i < n; ++i) {
-            if (row >= first && row < first+CITY_ROWS) v->items[row-first] = shops[i];
-            ++row;
-            if (!locations) continue;
-            for (size_t j = 0; j < city_branch_count(g->city); ++j) {
-                if (city_branch(g->city,j)->station != shops[i]) continue;
-                if (row >= first && row < first+CITY_ROWS) v->items[row-first] = STATION_COUNT+(int)j;
-                ++row;
-            }
-        }
+    if (g->overview.tab == CITY_SHOPS) {
+        locations(g->city,v,g->overview.page,STATION_COUNT);
+        return;
+    }
+    if (g->overview.tab == CITY_GROWTH) {
+        size_t first = paginate(v,g->overview.page,SHOP_COUNT);
+        for (int i = 0; i < v->count; ++i) v->items[i] = shops[first+i];
         return;
     }
 
@@ -101,6 +114,21 @@ void city_menu_action(Game *g, Action a)
         g->overview.page = g->overview.dish_page = 0;
         g->overview.dish = -1;
         break;
+    case ACT_CITY_LOCATIONS: {
+        if ((unsigned)value >= STATION_COUNT || !city_second(g->city,value)) return;
+        if (g->overview.tab == CITY_GROWTH) {
+            int row = 0;
+            while (row < v.count && v.items[row] != value) ++row;
+            if (row == v.count) return;
+        } else if (g->overview.tab != CITY_DEMAND || (unsigned)g->overview.dish >= FOOD_COUNT ||
+                   recipes[g->overview.dish].station != (Station)value) return;
+        locations(g->city,&v,0,value);
+        g->overview.tab = CITY_SHOPS;
+        g->overview.page = v.page;
+        g->overview.dish_page = 0;
+        g->overview.dish = -1;
+        break;
+    }
     case ACT_CITY_FILTER:
         if (g->overview.tab != CITY_DEMAND || (unsigned)value >= DEMAND_FILTERS ||
             (value == DEMAND_ASSIGNED && !counter_open(g->city))) return;

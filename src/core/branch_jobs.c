@@ -10,14 +10,18 @@ static bool live(const City *city, const FirstDay *day)
     return day && (!city || (city->attached && city->story == day));
 }
 
+static bool slots_valid(const CityBranch *b)
+{
+    return b->slots > 0 && b->slots <= BRANCH_JOB_COUNT && b->slots == branch_slots(b->station);
+}
+
 int city_slots(const City *city, const FirstDay *day, Station station)
 {
     if (!day || (unsigned)station >= STATION_COUNT || (city && city->story != day)) return 0;
     int total = day_slots(day,station);
     for (size_t i = 0; i < city_branch_count(city); ++i) {
         const CityBranch *b = &city->branches[i];
-        if (b->station != station || b->construction || b->slots <= 0 || b->slots > BRANCH_JOB_COUNT)
-            continue;
+        if (b->station != station || b->construction || !slots_valid(b)) continue;
         if (b->slots > INT_MAX-total) return INT_MAX;
         total += b->slots;
     }
@@ -72,7 +76,7 @@ static bool jobs_valid(const FirstDay *day, const CityBranch *b, const City *cit
 {
     if (!day || !b) return false;
     int duration = branch_duration(b->station);
-    if (!duration || b->slots != 2 || !chain_open(day,b->station) ||
+    if (!duration || !slots_valid(b) || !chain_open(day,b->station) ||
         (unsigned)day->upgrades[b->station] > UPGRADE_LIMIT ||
         b->construction < 0 || b->construction > duration ||
         (unsigned)b->boost > BOOST_MAX_TICKS || (b->opening && b->station != GRILL) ||
@@ -179,13 +183,16 @@ bool branch_collect(City *city, CityId id, int slot)
 {
     Job *job = ready_job(city,id,slot);
     if (!job || !city_batch_fits(city,city->story,job->food)) return false;
-    // Both blenders draw from one harvest history. Count the drink without
-    // replaying first-cook bonuses, lessons or other Story events.
-    if (job->food == KELP_SHAKE && city->story->shakes_made == INT_MAX) return false;
+    // Count collected batches for the shared harvest history and Bakery
+    // journal. First-cook rewards and recipe discovery have separate triggers.
+    FirstDay *day = city->story;
+    if (job->food == KELP_SHAKE && day->shakes_made == INT_MAX) return false;
     const Recipe *r = &recipes[job->food];
-    if (!day_credit(city->story,(Payout){.xp=r->xp})) return false;
-    if (job->food == KELP_SHAKE) ++city->story->shakes_made;
-    city->story->kitchen.stock[job->food] += r->yield;
+    if (!day_credit(day,(Payout){.xp=r->xp})) return false;
+    if (job->food == KELP_SHAKE) ++day->shakes_made;
+    if (job->food == CROUTONS && day->croutons_made < INT_MAX) ++day->croutons_made;
+    if (job->food == SEA_SIR_SALAD && day->salads_made < INT_MAX) ++day->salads_made;
+    day->kitchen.stock[job->food] += r->yield;
     *job = (Job){-1,0};
     return true;
 }
@@ -210,7 +217,7 @@ bool branch_boost(City *city, CityId id, int minutes)
 
 bool branch_jobs_step(CityBranch *b, int active_ticks, bool fast)
 {
-    if (!b || b->construction || active_ticks <= 0 || b->slots <= 0 || b->slots > BRANCH_JOB_COUNT ||
+    if (!b || b->construction || active_ticks <= 0 || !slots_valid(b) ||
         (unsigned)b->boost > BOOST_MAX_TICKS) return false;
     int used = b->boost < active_ticks ? b->boost : active_ticks;
     b->boost -= used;

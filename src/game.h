@@ -74,7 +74,7 @@ typedef enum {
     ACT_FIND_ADDRESS, ACT_FOLLOW, ACT_HOUSES, ACT_HOUSE_BUILD, ACT_HOUSE_SELECT,
     ACT_HOUSE_PAGE, ACT_HOUSE_RENT, ACT_HOUSE_MOVE, ACT_HOUSE_VIEW, ACT_HOUSE_FOLLOW, ACT_CIVILIAN,
     ACT_CITY, ACT_CITY_TAB, ACT_CITY_PAGE, ACT_CITY_FILTER, ACT_CITY_DISH, ACT_CITY_DINER,
-    ACT_CITY_HOME, ACT_CITY_SHOP, ACT_BRANCH_BUILD, ACT_BRANCH_FIND, ACT_BRANCH_MOVE,
+    ACT_CITY_HOME, ACT_CITY_SHOP, ACT_CITY_LOCATIONS, ACT_BRANCH_BUILD, ACT_BRANCH_FIND, ACT_BRANCH_MOVE,
     ACT_BRANCH_WELCOME, ACT_BRANCH_FINISH, ACT_BRANCH_PICKUP, ACT_BRANCH_BUILDER,
     ACT_COUNTER, ACT_COUNTER_STOCK, ACT_COUNTER_WITHDRAW, ACT_COUNTER_DELTA, ACT_COUNTER_CONFIRM
 } ActionType;
@@ -175,7 +175,7 @@ typedef struct {
     bool fast, leave, launch, new_game, erase_save;
     unsigned arrivals; // bit per resident awaiting a saved move-in cinematic
     unsigned pending_finds; // Announce new arrivals once the map is visible.
-    bool pending_shake_open; // Show once, after any higher-priority Story message.
+    unsigned pending_branch_open; // One notice per station, after higher-priority Story messages.
     int counter_meals;
     Payout counter_rewards; // Combine live pickups until the HUD can show them.
     Panel finds_return;
@@ -396,6 +396,7 @@ static inline Cell parcel_origin(int id)
 
 // All screen positions below are in design units. Use the same layout for hits and drawing.
 Action menus(const Game *game, const Art *art, bool draw);
+unsigned auto_open_sites(const FirstDay *day);
 bool film_unlocked(const FirstDay *day, int movie);
 LevelProgress level_progress(const FirstDay *day);
 void level_feedback(Game *g, LevelProgress before);

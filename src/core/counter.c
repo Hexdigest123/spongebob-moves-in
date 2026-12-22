@@ -16,7 +16,8 @@ static const struct {
     [COUNTER_SHAKE_2] = {SHAKE_BAR,2,-1,"KelpShake 2"},
     [COUNTER_JUICE]   = {JUICER,1,JUICE_LOT,"Juice Bar"},
     [COUNTER_ICE]     = {FREEZER,1,ICE_CREAM_LOT,"Ice Cream Shop"},
-    [COUNTER_BAKERY]  = {OVEN,1,BAKERY_LOT,"Bakery"}
+    [COUNTER_BAKERY]  = {OVEN,1,BAKERY_LOT,"Bakery 1"},
+    [COUNTER_BAKERY_2]= {OVEN,2,-1,"Bakery 2"}
 };
 
 int counter_index(Station station, int number)

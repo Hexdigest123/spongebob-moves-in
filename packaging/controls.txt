@@ -68,7 +68,15 @@ blenders are ready. Each green light beside a shop number means one busy
 blender. Each shake takes two kelp and three minutes at base speed.
 Both shops share upgrades, pantry space and Dave's Best Frenemies story.
 Buying KelpShake 2 upgrades this town to BBC8. Back up before switching builds.
-Other chains show their future goals.
+At 15 occupied homes and 100 civilian meals, City > Expansion offers two
+more shops. Open the original of each first. You can buy either one first
+and skip both Krusty Krab 2 and KelpShake 2.
+Page 1: Bakery 2 costs 2,000 coins for three ovens. It opens in one minute.
+Page 2: Barg'N-Mart 2 costs 2,500 coins for two fruit orders. It opens in
+two minutes. Both markets share the same Specials and refresh timer.
+Each address keeps its own orders and temporary boost. A permanent upgrade
+applies to both locations. Use Locations to find the numbered shops.
+Buying either shop upgrades the town to BBCD, which requires Wave 39 or later.
 Garden plots: earn 3 extra spaces at 5 homes and 20 meals, then 3 more
 at 10 homes and 50 meals. Choose a garden plot in Build. Available Story
 plots come first at their usual prices. Each City plot costs 400 coins.
@@ -85,7 +93,7 @@ twice within 20 active minutes for 90 active seconds of green fur.
 Check the timer under Build > Houses. It pauses while away and always
 runs at 1x. Extra drinks during the effect do not extend it.
 Civilian shake wishes and tastings use BBCA. Back up before switching builds.
-After opening Krusty Krab 2 or KelpShake 2, click a Krusty Krab, the
+After opening Krusty Krab 2 or KelpShake 2, click a Krusty Krab,
 Bakery, Juice Bar or Ice Cream Shop and choose Counter. KelpShake counters
 also require Dave's first transformation. Each location starts empty
 and has room for four finished items from its own menu. Choose Stock,
@@ -96,8 +104,9 @@ restaurant. Pick a dish and Follow to see the trip. The oldest matching
 wish gets priority. The customer eats at the restaurant during live play.
 You can still deliver a free serving by hand. The held meal then stays
 on the counter for another customer. Withdraw everything for manual play.
-Towns with both grills open and only grill counters stocked use BBCB.
-Other stocked towns use BBCC. Back up before switching to an earlier build.
+Before buying Bakery 2 or Barg'N-Mart 2, stocked towns use BBCB if both
+grills are open and only grill counters hold food, or BBCC otherwise.
+Back up before switching to an earlier build.
 Drag meals from the Wishes tray onto a resident or their wish cloud.
 Use Shift-click to fill free slots or collect every ready job at a station.
 Once Patrick and Squidward move in, Q > Requests pairs two stocked wishes.

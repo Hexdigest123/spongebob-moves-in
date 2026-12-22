@@ -60,7 +60,7 @@ static void assigned(City *city)
     CHECK(v.count == 1 && v.items[0] == BURGER && v.demand.dish[BURGER].assigned == 5);
     CHECK(!v.demand.dish[BURGER].missing && !v.demand.dish[BURGER].wanted);
     press(303,301,ACT_CITY_DISH);
-    CHECK(hit(1035,270).type == ACT_CITY_TAB && hit(1035,270).value == CITY_SHOPS);
+    CHECK(hit(1035,270).type == ACT_CITY_LOCATIONS && hit(1035,270).value == GRILL);
     CounterPortion pickup = city->counters[1][0];
     city->counters[1][0] = (CounterPortion){0};
     CHECK(hit(1035,270).type == ACT_FIND && hit(1035,270).value == KRUSTY_KRAB);
@@ -97,7 +97,8 @@ static void destinations(City *city)
     CityBranch branches[] = {
         {.id=CITY_DYNAMIC,.station=SHAKE_BAR,.number=2,.at={10,10},.slots=2,.construction=1,
          .jobs={{-1,0},{-1,0}}},
-        {.id=CITY_DYNAMIC+1,.station=GRILL,.number=2,.at={23,9},.slots=2,.jobs={{-1,0},{-1,0}}}
+        {.id=CITY_DYNAMIC+1,.station=GRILL,.number=2,.at={23,9},.slots=2,.jobs={{-1,0},{-1,0}}},
+        {.id=CITY_DYNAMIC+2,.station=OVEN,.number=2,.at={18,11},.slots=3,.jobs={{-1,0},{-1,0},{-1,0}}}
     };
     city->branches = branches;
     city->branch_count = 1;
@@ -111,7 +112,7 @@ static void destinations(City *city)
         {COUNTER_GRILL,BURGER,KRUSTY_KRAB}, {COUNTER_BAKERY,TOAST,BAKERY},
         {COUNTER_JUICE,APPLE_JUICE,JUICE_BAR}, {COUNTER_ICE,SEA_SALT,ICE_CREAM},
         {COUNTER_SHAKE,KELP_SHAKE,KELPSHAKE}, {COUNTER_SHAKE_2,KELP_SHAKE,KELPSHAKE},
-        {COUNTER_GRILL_2,BURGER,KRUSTY_KRAB}
+        {COUNTER_GRILL_2,BURGER,KRUSTY_KRAB}, {COUNTER_BAKERY_2,TOAST,BAKERY}
     };
     CityHome *h = city->homes;
     h->wish.excluded = SALAD;
@@ -120,6 +121,7 @@ static void destinations(City *city)
         int counter = cases[i].counter, food = cases[i].food;
         if (counter == COUNTER_SHAKE) game.day.kelp_furry = 1;
         if (counter == COUNTER_GRILL_2) city->branch_count = 2;
+        if (counter == COUNTER_BAKERY_2) city->branch_count = 3;
         CityId id = counter_location(city,counter);
         CHECK(id && counter_accepts(&game.day,counter,food));
         h->wish.food = food;
@@ -136,10 +138,21 @@ static void destinations(City *city)
             other->wish.food = KELP_SHAKE;
             CounterPortion *extra = city->counters[COUNTER_SHAKE_2-1];
             *extra = (CounterPortion){food,other->fish,other->wish.offer};
-            CHECK(hit(1035,270).type == ACT_CITY_TAB && hit(1035,270).value == CITY_SHOPS);
+            CHECK(hit(1035,270).type == ACT_CITY_LOCATIONS && hit(1035,270).value == SHAKE_BAR);
             *extra = (CounterPortion){.food=food}; // Stock without a diner isn't a pickup.
         }
-        if (counter_number(counter) == 1) {
+        if (counter == COUNTER_BAKERY_2) {
+            CityHome *other = h+1;
+            other->wish.food = food;
+            city->counters[COUNTER_BAKERY-1][0] = (CounterPortion){food,other->fish,other->wish.offer};
+            press(1035,270,ACT_CITY_LOCATIONS);
+            CHECK(game.overview.tab == CITY_SHOPS && game.overview.page == 1);
+            editor_action(&game,(Action){ACT_BRANCH_FIND,1}); // A stale click on the previous page.
+            CHECK(game.panel == CITY_PANEL && game.overview.page == 1);
+            CHECK(hit(1058,262).type == ACT_CITY_SHOP && hit(1058,262).value == OVEN);
+            press(1058,353,ACT_BRANCH_FIND);
+            CHECK(game.house_highlight && game.house_selected == id);
+        } else if (counter_number(counter) == 1) {
             press(1035,270,ACT_FIND);
             CHECK(game.find_left && game.town.objects[game.find_index].kind == cases[i].kind);
             Object o = game.town.objects[game.find_index];

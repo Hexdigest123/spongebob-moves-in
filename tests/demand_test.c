@@ -222,7 +222,7 @@ static void shop_pickups(void)
 {
     static const struct { int counter, food; const char *name; } pickups[] = {
         {COUNTER_SHAKE_2,KELP_SHAKE,"KelpShake 2"}, {COUNTER_JUICE,APPLE_JUICE,"Juice Bar"},
-        {COUNTER_BAKERY,TOAST,"Bakery"}, {COUNTER_ICE,SEA_SALT,"Ice Cream Shop"},
+        {COUNTER_BAKERY,TOAST,"Bakery 1"}, {COUNTER_ICE,SEA_SALT,"Ice Cream Shop"},
         {COUNTER_SHAKE,KELP_SHAKE,"KelpShake 1"}
     };
     enum { COUNT = sizeof pickups/sizeof *pickups };

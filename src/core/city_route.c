@@ -19,9 +19,9 @@ static bool destination(const City *city, CityId id, Bounds *out)
         r.building.placement != CITY_PLACED) return false;
     Object o = r.building.object;
     if (city_at(city,(Cell){o.x,o.y}) != id) return false;
-    // Both restaurant chains use the same visible edges. The Lagoon board and
+    // Branches use the same visible edges as the originals. The Lagoon board and
     // Plankton's parade only need a place to stand beside the lot.
-    bool front = live_streets(city) && (id < CITY_DYNAMIC || o.kind == KRUSTY_KRAB || o.kind == KELPSHAKE) &&
+    bool front = live_streets(city) && (id < CITY_DYNAMIC || city_location(city,id)) &&
                  o.kind != GOO_SIGN && o.kind != CHUM_BUCKET;
     Bounds b = {o.x,o.y,o.x,o.y,r.building.facing,front};
     // Occupied rectangles include the school's actual compact or expanded campus.
