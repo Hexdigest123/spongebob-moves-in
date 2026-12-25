@@ -566,7 +566,7 @@ static void save_error_panel(Ui *ui)
                         busy ? "Another window is saving this town." :
                         lock_error ? "Couldn't lock this town." :
                                      "Your changes are still in this window.";
-        const char *b = conflict ? "Reopen the town from the selector." :
+        const char *b = conflict ? "Another window changed or deleted this town." :
                         discard ? "You can go back and try saving again." :
                         busy ? "Wait a moment, then try saving again." :
                         lock_error ? "Check access to the save folder and .lck file." :

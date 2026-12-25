@@ -451,7 +451,7 @@ static void save_error_action(Game *g, Action action)
         else {
             g->panel = g->save_return;
             g->save_switch = false;
-            editor_message(g,conflict ? "This window can't save edits. Reopen the town from the selector." :
+            editor_message(g,conflict ? "Town changed or deleted. This window can't save edits." :
                                         "Changes still unsaved. Autosave will retry.");
         }
     } else if (action.type == ACT_RETRY_SAVE && !g->confirm_discard && !conflict) {
