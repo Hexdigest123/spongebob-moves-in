@@ -20,6 +20,7 @@ __pycache__/
 *.log
 *.tmp
 *.town[123]
+*.lck
 *.audio
 layout.v1
 .env

@@ -93,6 +93,11 @@ release, also verify real display, sound, input and save continuity by hand.
   autosave attempts. **Quit without saving** needs a second confirmation.
   The game loads the last committed file and ignores a leftover `.tmp`.
   An unsupported Story slot cannot be opened, replaced or deleted in-game.
+- Each town and the Sandbox layout have an empty `.lck` file next to the
+  save. Leave it in place. The operating system releases the lock when
+  the writer closes or exits, even after a crash. Backups need only the
+  actual saves and settings. If a second window commits changes to a town,
+  the older window cannot save over them. There is no automatic merge.
 
 ## Publication and rollback
 

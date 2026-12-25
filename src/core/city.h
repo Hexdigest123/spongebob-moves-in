@@ -47,6 +47,9 @@ City *city_import(const FirstDay *story, uint64_t seed);
 bool city_attach(City *city, FirstDay *day);
 bool city_slot_load(City **out, const char *path, uint64_t legacy_seed);
 bool city_slot_save(City *city, const char *path);
+// A busy writer may release the slot without changing it. A conflict means
+// the committed version differs from the one this session can replace.
+bool city_slot_busy(const City *city);
 bool city_slot_conflict(const City *city);
 bool city_slot_summary(FirstDay *day, const char *path);
 void city_free(City *city);

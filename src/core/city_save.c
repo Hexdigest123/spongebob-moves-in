@@ -900,40 +900,43 @@ bool city_slot_conflict(const City *city)
     return city && city->slot_conflict;
 }
 
+bool city_slot_busy(const City *city)
+{
+    return city && city->slot_busy;
+}
+
+// Check every live slot, including towns without growers, branches or
+// households. A first expansion must still match the plain Story it loaded.
+static bool same_revision(const City *city, const City *previous)
+{
+    return (previous->has_story_hash ? city->has_story_hash : city->has_slot_hash) &&
+           city->slot_hash == previous->slot_hash;
+}
+
 static bool keeps_growers(const City *city, const City *previous)
 {
-    // A harvest or move can leave every wish clock unchanged. Check small
-    // Story orchards and pots too, including the first City purchase.
-    int pots = day_slots(city->story,POTS), old = day_slots(previous->story,POTS);
-    if (pots < old) return false;
-    if (!pots && !previous->story->trees[0].kind && !city->story->trees[0].kind) return true;
-    if (previous->has_story_hash ? !city->has_story_hash : !city->has_slot_hash) return false;
-    if (city->slot_hash != previous->slot_hash) return false;
+    if (day_slots(city->story,POTS) < day_slots(previous->story,POTS)) return false;
     // Permanent tree IDs follow planting order, even after a move.
     for (int i = 0; i < TREE_LIMIT && previous->story->trees[i].kind; ++i)
         if (city->story->trees[i].kind != previous->story->trees[i].kind) return false;
     return true;
 }
 
-bool city_slot_save(City *city, const char *path)
+static bool write_plain_locked(City *city, const char *path)
 {
-    if (city) city->slot_conflict = false;
-    if (!city || !city->attached || !path || !*path) return false;
-    if (city->expanded_save || city->home_count || city->branch_count) return city_save(city,path);
     if (!counters_valid(city)) return false;
 
     FILE *old = fopen(path,"rb");
     if (old) {
         City *previous = read_and_close(old,city->seed,true);
         if (!previous) return false;
-        bool plain = previous->has_story_hash;
-        city->slot_conflict = !keeps_growers(city,previous);
+        city->slot_conflict = !previous->has_story_hash || !same_revision(city,previous) ||
+                              !keeps_growers(city,previous);
         city_free(previous);
-        // Never downgrade an expanded slot, even in a town without trees.
-        if (!plain || city->slot_conflict) return false;
+        if (city->slot_conflict) return false;
     } else if (errno != ENOENT) return false;
 
-    if (!day_save_with_hash(city->story,path,&city->slot_hash)) return false;
+    if (!day_write_locked(city->story,path,&city->slot_hash)) return false;
     city->has_slot_hash = false;
     city->has_story_hash = true;
     return true;
@@ -995,10 +998,9 @@ static bool keeps_branches(const City *city, const City *previous)
     return true;
 }
 
-bool city_save(City *city, const char *path)
+static bool write_city_locked(City *city, const char *path)
 {
-    if (city) city->slot_conflict = false;
-    if (!city || !path || !*path || city->count > city->capacity || city->used > city->reserved ||
+    if (city->count > city->capacity || city->used > city->reserved ||
         city->branch_count > city->home_count ||
         (!city->home_count && (city->story->city_plots || city_orchard(city->story) ||
                               day_placed(city->story,FIRST_CITY_POT)))) return false;
@@ -1033,16 +1035,10 @@ bool city_save(City *city, const char *path)
         }
         City *previous = read_and_close(old, city->seed, city->attached);
         if (!previous) return false;
-        // A plain Story can migrate once. Finding one after a successful
-        // City load or save means the player has reused this slot.
-        bool kept = (!city->has_slot_hash || previous->has_slot_hash) &&
+        bool kept = (!city->attached || (same_revision(city,previous) && keeps_growers(city,previous))) &&
                     keeps_households(city,previous) && keeps_branches(city,previous) &&
                     city->story->city_plots >= previous->story->city_plots &&
                     day_story_plots(city->story) >= day_story_plots(previous->story);
-        if (city->attached && !keeps_growers(city,previous)) kept = false;
-        if (previous->has_slot_hash && (previous->branch_count || city->branch_count ||
-                                      previous->story->city_plots || city->story->city_plots))
-            kept = kept && city->has_slot_hash && city->slot_hash == previous->slot_hash;
         signed_save = signed_save || previous->signed_save;
         city_free(previous);
         if (!kept) {
@@ -1065,4 +1061,33 @@ bool city_save(City *city, const char *path)
     city->has_slot_hash = city->attached;
     city->has_story_hash = false;
     return true;
+}
+
+static bool save_session(City *city, const char *path, bool live)
+{
+    if (!city) return false;
+    city->slot_busy = city->slot_conflict = false;
+    if (live && !city->attached) return false;
+    SaveLock lock;
+    SaveLockResult result = save_lock(&lock,path);
+    if (result != SAVE_LOCKED) {
+        city->slot_busy = result == SAVE_BUSY;
+        return false;
+    }
+    // Both formats share a pathname and a staging file. Keep the same
+    // lock through the previous-file check, replacement and hash update.
+    bool plain = live && !city->expanded_save && !city->home_count && !city->branch_count;
+    bool ok = plain ? write_plain_locked(city,path) : write_city_locked(city,path);
+    save_unlock(&lock);
+    return ok;
+}
+
+bool city_slot_save(City *city, const char *path)
+{
+    return save_session(city,path,true);
+}
+
+bool city_save(City *city, const char *path)
+{
+    return save_session(city,path,false);
 }

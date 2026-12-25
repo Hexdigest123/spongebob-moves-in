@@ -28,6 +28,7 @@ struct City {
     bool has_slot_hash; // Live City file.
     bool has_story_hash; // Plain Story file, including before the first City write.
     bool slot_conflict; // Last replacement refused because the slot changed.
+    bool slot_busy; // Another writer held this slot at the last save attempt.
     uint64_t seed;
     uint32_t generation;
     CityId next_id;

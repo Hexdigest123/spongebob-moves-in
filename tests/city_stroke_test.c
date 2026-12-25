@@ -162,7 +162,9 @@ int main(void)
     city_stroke_cancel(&s);
     CHECK(!memcmp(city_story(city),before,sizeof before));
     city_free(city);
-    CHECK(!remove(path) && !remove_dir(folder));
+    char lock[sizeof path + 4];
+    snprintf(lock,sizeof lock,"%s.lck",path);
+    CHECK(!remove(path) && !remove(lock) && !remove_dir(folder));
     puts("City strokes: connected painting, erase, generated roots, undo and failed writes");
     return 0;
 }

@@ -555,11 +555,14 @@ static void save_error_panel(Ui *ui)
     panel_frame(ui,frame,discard ? "Quit without saving?" : "Couldn't save",false);
     if (ui->draw) {
         const char *name = g->mode == STORY ? g->day.name : "Sandbox";
+        bool busy = g->mode == STORY && city_slot_busy(g->city);
         bool conflict = g->mode == STORY && city_slot_conflict(g->city);
         const char *a = discard ? "Unsaved changes to this town will be lost." :
+                        busy ? "Another window is saving this town." :
                         conflict ? "Another session changed this slot." :
                                   "Your changes are still in this window.";
         const char *b = discard ? "You can go back and try saving again." :
+                        busy ? "Wait a moment, then try saving again." :
                         conflict ? "The saved town is safe. Changes here are unsaved." :
                                   "Check disk space and access to the save folder.";
         inset(ui,(Rectangle){333,219,614,150},UI_SEA);

@@ -23,6 +23,7 @@ Review examples and feedback live on the corresponding Linear tickets.
 | Linux x86_64 AppImage | `packaging/linux/{build,verify}.sh`, `packaging/bikini-bottom.png` | HEX-498 · AppRun launches `usr/bikini-bottom` with the supplied libraries in `usr/lib/`. |
 | Offline package smoke mode | `src/main.c`, `src/platform/{smoke,intro}.{c,h}`, `CMakeLists.txt`, `tests/rig_data_test.c`, `packaging/{check.sh,linux/verify.sh,windows/verify.ps1}` | HEX-310, HEX-495 · `--smoke-test` needs a fresh disposable `TOWN_SAVE_PATH`. The build generates `town-media.inc` and `town-media.txt` from `town_asset()`. Check every installed file’s size and SHA-256, decode samples and frames, then save and resume production. No display or audio device needed. |
 | Save recovery and desktop progression | `src/core/{save.c,save_file.h,day_save.c,town.h}`, `src/{game.h,editor.c,editor.h}`, `src/platform/{loop.c,mixer.c}`, `src/ui/{menus.c,passport.c}`, `tests/{editor,core,save_recovery,progression,day_save}_test.c`, `CMakeLists.txt`, `packaging/controls.txt`, `docs/RELEASE.md` | HEX-10, HEX-31, HEX-310 · Story and Sandbox share the staged write and replacement routine. Exercise failed writes and replacements, interrupted saves, future versions, three independent slots, outstanding claims and the level 35 Passport. |
+| Concurrent saves | `src/core/{save.c,save_file.h,day_codec.h,day_save.c,city.h,city_internal.h,city_save.c}`, `src/platform/{loop,smoke}.c`, `src/ui/menus.c`, `tests/{save_race,save_recovery,city,city_stroke}_test.c`, `CMakeLists.txt` | HEX-601 · Hold a nonblocking, per-path OS lock from before reading the previous save through replacement. Every live town checks its last loaded or saved checksum, including on migration. Keep the empty `.lck` file in place between writes. |
 
 ## Present · desktop game and sandbox
 
@@ -64,6 +65,11 @@ returns to the previous view with autosave enabled. Only **Quit without
 saving → Quit and discard** abandons changes since the last successful save.
 Unreadable Story slots stay locked. An unreadable Sandbox layout opens a
 temporary, unsaved session and leaves the original file alone.
+
+If another window is saving the same town, the game keeps the local edits
+and can retry. If that window has committed a change, the older session
+cannot replace it. Reopen the town to continue the saved version. The
+other two Story slots and Sandbox each have their own lock.
 
 **Film Collection:** press V in a Story town, or Esc → Movies. The seven cards
 use saved milestones: Intro is always unlocked, the Pineapple unlocks
@@ -2196,6 +2202,13 @@ runtime exports separate from this source library.
 - **Art:** reference links first, then Aseprite MCP. Inspect the silhouette,
   palette, shading and outline; check the pose at 1× and 4× against the scene.
   Record the user's feedback and selected version in the asset ticket.
-- **Workflow:** move the active ticket to In Progress, post the example and mark
-  In Review, then close after verification and feedback. Keep only one asset in
-  production or review. Use the existing dependency links for handoff.
+- **Workflow:** use the existing Linear tickets and dependency links. Move
+  the active ticket to In Progress. Split independent implementation and test
+  work among subagents in each wave. Integrate their changes, run silent QA
+  on disposable saves and post the example and results on the owning ticket.
+  Move it to In Review. Use Claude Opus 5.6 (`claude-agent/opus#xhigh`) for
+  independent review. For visual changes, show the player the muted demo
+  during that review and record their feedback before proceeding. Keep one
+  asset in production or review at a time. Routine functional checks such
+  as buying a fourth shop can be verified automatically. Fix and retest
+  findings before closing completed work. See HEX-573 for player decisions.

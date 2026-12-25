@@ -41,7 +41,8 @@ bool day_decode_city(FirstDay *day, const uint8_t *data, size_t size, int outer_
 typedef enum { STORY_UNREADABLE, STORY_ABSENT, STORY_SAVED } StoryFileState;
 StoryFileState day_read_file(FirstDay *day, const char *path);
 bool day_save_slot(const FirstDay *day, const char *path, bool creating);
-// Like day_save, returning the exact checksum only after replacement succeeds.
-bool day_save_with_hash(const FirstDay *day, const char *path, uint32_t *hash);
+// Internal writer. The caller must hold the slot lock from before validation
+// until this returns. Only successful replacement updates the checksum.
+bool day_write_locked(const FirstDay *day, const char *path, uint32_t *hash);
 
 #endif

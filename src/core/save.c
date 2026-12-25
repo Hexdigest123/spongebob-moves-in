@@ -25,11 +25,65 @@
 #include <windows.h>
 #else
 #include <fcntl.h>
+#include <sys/file.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #endif
 
 #define SAVE_HEADER "BBTOWN "
 #define MAX_SAVED_LIGHT_MODE 10
+
+// Keep the empty sidecar in place: replacing the save must not change the
+// file that competing writers lock. Closing the handle releases the lock.
+SaveLockResult save_lock(SaveLock *lock, const char *path)
+{
+    if (!lock || !path || !*path)
+        return SAVE_LOCK_ERROR;
+    char sidecar[4096];
+    int n = snprintf(sidecar, sizeof sidecar, "%s.lck", path);
+    if (n < 0 || (size_t)n >= sizeof sidecar)
+        return SAVE_LOCK_ERROR;
+
+#ifdef _WIN32
+    HANDLE handle = CreateFileA(sidecar, GENERIC_READ | GENERIC_WRITE, 0, NULL,
+                                OPEN_ALWAYS, FILE_FLAG_OPEN_REPARSE_POINT, NULL);
+    if (handle == INVALID_HANDLE_VALUE)
+        return GetLastError() == ERROR_SHARING_VIOLATION ? SAVE_BUSY : SAVE_LOCK_ERROR;
+    BY_HANDLE_FILE_INFORMATION info;
+    if (GetFileType(handle) != FILE_TYPE_DISK || !GetFileInformationByHandle(handle, &info) ||
+        (info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) ||
+        info.nNumberOfLinks != 1 || info.nFileSizeHigh || info.nFileSizeLow) {
+        CloseHandle(handle);
+        return SAVE_LOCK_ERROR;
+    }
+    lock->handle = handle;
+#else
+    int fd = open(sidecar, O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK | O_NOCTTY, 0600);
+    if (fd < 0)
+        return SAVE_LOCK_ERROR;
+    struct stat info;
+    if (fstat(fd, &info) != 0 || !S_ISREG(info.st_mode) || info.st_nlink != 1 || info.st_size != 0) {
+        close(fd);
+        return SAVE_LOCK_ERROR;
+    }
+    if (flock(fd, LOCK_EX | LOCK_NB) != 0) {
+        int error = errno;
+        close(fd);
+        return error == EWOULDBLOCK ? SAVE_BUSY : SAVE_LOCK_ERROR;
+    }
+    lock->fd = fd;
+#endif
+    return SAVE_LOCKED;
+}
+
+void save_unlock(SaveLock *lock)
+{
+#ifdef _WIN32
+    CloseHandle(lock->handle);
+#else
+    close(lock->fd);
+#endif
+}
 
 bool save_finish(FILE *file, bool written, char *tmp, const char *path)
 {
@@ -69,12 +123,9 @@ static bool valid_facing(int kind, int facing)
            ((facing == 2 || facing == 3) && catalog_rotatable(kind));
 }
 
-bool town_save(const Town *t, const char *path)
+static bool write_town_locked(const Town *t, const char *path)
 {
     char tmp[4096];
-    if (!t || !path || !*path || t->count < 0 || t->count > MAX_OBJECTS)
-        return false;
-
     // Replay the serialized layout using the same footprints as Sandbox load.
     // Seeding the roads first also rejects paving under any occupied cell.
     Town placed = {0};
@@ -120,6 +171,16 @@ bool town_save(const Town *t, const char *path)
     }
     ok = ok && fputs("end\n", f) >= 0;
     return save_finish(f,ok,tmp,path);
+}
+
+bool town_save(const Town *t, const char *path)
+{
+    SaveLock lock;
+    if (!t || t->count < 0 || t->count > MAX_OBJECTS || save_lock(&lock,path) != SAVE_LOCKED)
+        return false;
+    bool ok = write_town_locked(t,path);
+    save_unlock(&lock);
+    return ok;
 }
 
 /* Reads one newline-terminated line; rejects overlong lines and embedded NULs. */

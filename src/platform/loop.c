@@ -139,9 +139,12 @@ static bool save_game(Game *game, const SavePaths *paths) {
     return true;
   }
   TraceLog(LOG_WARNING, "Could not save layout: %s", path);
-  editor_message(game, game->mode == STORY && city_slot_conflict(paths->city)
-                         ? "This slot changed in another session. Its save was kept."
-                         : "Couldn't save changes. Retrying shortly.");
+  if (game->mode == STORY && city_slot_busy(paths->city))
+    editor_message(game, "Another window is saving this town. Try again shortly.");
+  else if (game->mode == STORY && city_slot_conflict(paths->city))
+    editor_message(game, "This slot changed in another session. Its save was kept.");
+  else
+    editor_message(game, "Couldn't save changes. Retrying shortly.");
   return false;
 }
 

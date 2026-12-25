@@ -3,8 +3,10 @@
 #define _POSIX_C_SOURCE 200809L
 #endif
 
-#include "core/level.h"
+#include "core/city.h"
 #include "core/day_codec.h"
+#include "core/level.h"
+#include "core/save_file.h"
 
 #include <errno.h>
 #include <stdint.h>
@@ -27,6 +29,7 @@
 #include <fcntl.h>
 #include <signal.h>
 #include <sys/resource.h>
+#include <sys/wait.h>
 #endif
 #endif
 
@@ -41,11 +44,11 @@ typedef struct {
 } Image;
 
 typedef struct {
-    const char *path, *tmp;
+    const char *path, *tmp, *lck;
     Image committed;
 } Slot;
 
-#define SLOT(name) { .path = name, .tmp = name ".tmp" }
+#define SLOT(name) { .path = name, .tmp = name ".tmp", .lck = name ".lck" }
 static Slot layout = SLOT("layout.v1");
 static Slot story = SLOT("layout.v1.town1");
 static Slot legacy = SLOT("layout.v1.town2");
@@ -60,9 +63,11 @@ static void cleanup(void)
     if (!owned) return;
     if (inside) {
         remove(".tmp");
+        remove(".lck");
         for (int i = 0; i < SLOT_COUNT; ++i) {
             Slot *s = slots[i];
             if (remove(s->tmp) != 0) remove_dir(s->tmp);
+            if (remove(s->lck) != 0) remove_dir(s->lck);
             if (remove(s->path) != 0) remove_dir(s->path);
         }
         if (enter_dir("..") != 0) return;
@@ -83,7 +88,7 @@ static void setup(void)
         CHECK(errno == EEXIST);
     }
     CHECK(owned);
-    // Even a broken empty-path writer can only reach this directory's ".tmp".
+    // Confine even a broken empty-path writer's ".tmp" and ".lck" here.
     CHECK(enter_dir(directory) == 0);
     inside = true;
 }
@@ -152,13 +157,17 @@ static void empty_path(void)
 {
     Town starter, loaded;
     starter_town(&starter);
+    SaveLock lock;
+    CHECK(save_lock(&lock, layout.path) == SAVE_LOCKED);
+    CHECK(!town_save(&starter, "./layout.v1") && missing(layout.tmp));
+    save_unlock(&lock);
     CHECK(town_save(&starter, "./layout.v1"));
     remember(&layout, "BBTOWN 1\n");
     CHECK(town_load(&loaded, footprints, layout.path) && loaded.count == starter.count);
 
     CHECK(inside && missing(".tmp"));
     write_file(".tmp", &legacy.committed, legacy.committed.size);
-    CHECK(!town_save(&starter, ""));
+    CHECK(!town_save(&starter, "") && missing(".lck"));
     unchanged(".tmp", &legacy.committed);
     unchanged(layout.path, &layout.committed);
     CHECK(remove(".tmp") == 0);
@@ -287,22 +296,84 @@ static void damaged_files(FirstDay *day, Town *town)
     write_file(layout.path, &layout.committed, layout.committed.size);
 }
 
+static void lock_contention(void)
+{
+    FirstDay day, live;
+    SaveLock lock, probe;
+    day_init(&day);
+    strcpy(day.name, "Old Wharf");
+    CHECK(day_read_file(&day, legacy.path) == STORY_ABSENT);
+    CHECK(make_dir(legacy.lck) == 0);
+    CHECK(save_lock(&lock, legacy.path) == SAVE_LOCK_ERROR);
+    CHECK(!day_save_slot(&day, legacy.path, true) && remove_dir(legacy.lck) == 0);
+
+    City *city = city_import(&day, 1);
+    CHECK(save_lock(&lock, legacy.path) == SAVE_LOCKED);
+    CHECK(!day_save_slot(&day, legacy.path, true));
+    CHECK(city && !city_save(city, legacy.path));
+    CHECK(missing(legacy.path) && missing(legacy.tmp));
+    save_unlock(&lock);
+    CHECK(!missing(legacy.lck));
+    CHECK(day_save_slot(&day, legacy.path, true));
+    remember(&legacy, "BBD3");
+    strcpy(day.name, "Other Harbor");
+    CHECK(!day_save_slot(&day, legacy.path, true));
+    unchanged(legacy.path, &legacy.committed);
+
+    CHECK(city_slot_load(&city, legacy.path, 1) && city_attach(city, &live));
+    int coins = ++live.kitchen.coins;
+    CHECK(save_lock(&lock, legacy.path) == SAVE_LOCKED);
+    // A different slot can still be created while this one is busy.
+    day.saved_at = INT64_C(0x123456789);
+    CHECK(day_save_slot(&day, other.path, true));
+    remember(&other, "BBDT");
+    write_file(legacy.tmp, &other.committed, other.committed.size);
+    CHECK(!day_save(&day, legacy.path) && !day_save_slot(&day, legacy.path, false));
+    CHECK(!city_slot_save(city, legacy.path) && city_slot_busy(city) && !city_slot_conflict(city));
+    CHECK(save_lock(&probe, legacy.path) == SAVE_BUSY);
+    unchanged(legacy.path, &legacy.committed);
+    unchanged(legacy.tmp, &other.committed);
+    save_unlock(&lock);
+
+    // A real staging failure clears the busy indication and releases the lock.
+    CHECK(remove(legacy.tmp) == 0 && make_dir(legacy.tmp) == 0);
+    CHECK(!city_slot_save(city, legacy.path) && !city_slot_busy(city) && !city_slot_conflict(city));
+    unchanged(legacy.path, &legacy.committed);
+    CHECK(remove_dir(legacy.tmp) == 0 && city_slot_save(city, legacy.path));
+    CHECK(!city_slot_busy(city) && !city_slot_conflict(city));
+    CHECK(day_load(&day, legacy.path) && day.kitchen.coins == coins);
+    remember(&legacy, "BBD3");
+    city_free(city);
+}
+
+static void interrupted_story(void)
+{
+    Image partial = other.committed;
+    partial.size /= 2;
+#ifdef __linux__
+    pid_t pid = fork();
+    CHECK(pid >= 0);
+    if (pid == 0) {
+        owned = false; // Only the parent may clean up, even on a failed CHECK.
+        SaveLock lock;
+        CHECK(save_lock(&lock, story.path) == SAVE_LOCKED);
+        write_file(story.tmp, &partial, partial.size);
+        _exit(EXIT_SUCCESS); // No save_unlock or atexit handlers.
+    }
+    int status;
+    CHECK(waitpid(pid, &status, 0) == pid && WIFEXITED(status) && WEXITSTATUS(status) == 0);
+#else
+    write_file(story.tmp, &partial, partial.size);
+#endif
+    CHECK(!missing(story.lck));
+    unchanged(story.tmp, &partial);
+}
+
 int main(void)
 {
     setup();
+    lock_contention();
     FirstDay day;
-    day_init(&day);
-    strcpy(day.name, "Old Wharf");
-    CHECK(day_read_file(&day,legacy.path) == STORY_ABSENT);
-    CHECK(day_save_slot(&day,legacy.path,true));
-    remember(&legacy, "BBD3");
-    strcpy(day.name, "Other Harbor");
-    CHECK(!day_save_slot(&day,legacy.path,true));
-    unchanged(legacy.path,&legacy.committed);
-    day.saved_at = INT64_C(0x123456789);
-    CHECK(day_save(&day, other.path));
-    remember(&other, "BBDT");
-
     day_init(&day);
     strcpy(day.name, "North Shore");
     Town map, town = {0};
@@ -343,7 +414,7 @@ int main(void)
 
     // Simulate an interrupted write by leaving just a prefix in each .tmp.
     Image old_day = story.committed, old_layout = layout.committed;
-    write_file(story.tmp, &other.committed, other.committed.size / 2);
+    interrupted_story();
     write_file(layout.tmp, &old_layout, old_layout.size / 2);
     check_committed(&day, &town);
     retry(&next, &edited, "BBED", "BBTOWN 4\n");

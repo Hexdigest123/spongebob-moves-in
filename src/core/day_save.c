@@ -1543,7 +1543,7 @@ size_t day_encode(const FirstDay *day, uint8_t data[DAY_SAVE_BYTES])
     return (size_t)payload + 4;
 }
 
-bool day_save_with_hash(const FirstDay *day, const char *path, uint32_t *hash)
+bool day_write_locked(const FirstDay *day, const char *path, uint32_t *hash)
 {
     if (!day || day->city_plots || day->branch_sites || city_orchard(day) || day_placed(day,FIRST_CITY_POT) ||
         day->outer_parcels || day->outer_cleared ||
@@ -1565,7 +1565,11 @@ bool day_save_with_hash(const FirstDay *day, const char *path, uint32_t *hash)
 
 bool day_save(const FirstDay *day, const char *path)
 {
-    return day_save_with_hash(day,path,NULL);
+    SaveLock lock;
+    if (!day || save_lock(&lock,path) != SAVE_LOCKED) return false;
+    bool ok = day_write_locked(day,path,NULL);
+    save_unlock(&lock);
+    return ok;
 }
 
 StoryFileState day_read_file(FirstDay *day, const char *path)
@@ -1587,12 +1591,16 @@ bool day_load(FirstDay *day, const char *path)
 
 bool day_save_slot(const FirstDay *day, const char *path, bool creating)
 {
+    SaveLock lock;
+    if (!day || save_lock(&lock,path) != SAVE_LOCKED) return false;
     // A different build may have replaced the file since launch. Never
     // downgrade an expansion save during autosave, retry, switch or quit.
     FirstDay previous;
     StoryFileState state = day_read_file(&previous,path);
-    if (state == STORY_UNREADABLE || (creating && state != STORY_ABSENT)) return false;
-    return day_save(day,path);
+    bool ok = state != STORY_UNREADABLE && (!creating || state == STORY_ABSENT) &&
+              day_write_locked(day,path,NULL);
+    save_unlock(&lock);
+    return ok;
 }
 
 bool day_decode(FirstDay *day, const uint8_t *data, size_t size)
