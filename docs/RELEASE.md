@@ -96,8 +96,10 @@ release, also verify real display, sound, input and save continuity by hand.
 - Each town and the Sandbox layout have an empty `.lck` file next to the
   save. Leave it in place. The operating system releases the lock when
   the writer closes or exits, even after a crash. Backups need only the
-  actual saves and settings. If a second window commits changes to a town,
-  the older window cannot save over them. There is no automatic merge.
+  actual saves and settings. If a second window changes or deletes a town,
+  the older window cannot overwrite it. There is no automatic merge.
+  Use one window for Sandbox: each write takes a lock, but the layout has
+  no version check between writes. Close older game builds before playing.
 
 ## Publication and rollback
 

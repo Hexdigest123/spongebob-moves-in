@@ -5,6 +5,7 @@
 #include "core/housing.h"
 #include "core/branches.h"
 #include "core/counter.h"
+#include "core/save_file.h"
 
 enum {
     CITY_CELLS = DAY_EDGE*DAY_EDGE,
@@ -28,7 +29,7 @@ struct City {
     bool has_slot_hash; // Live City file.
     bool has_story_hash; // Plain Story file, including before the first City write.
     bool slot_conflict; // Last replacement refused because the slot changed.
-    bool slot_busy; // Another writer held this slot at the last save attempt.
+    SaveLockResult slot_lock; // Distinguish another writer from a lock file error.
     uint64_t seed;
     uint32_t generation;
     CityId next_id;

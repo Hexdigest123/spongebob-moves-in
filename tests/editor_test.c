@@ -1,4 +1,5 @@
 #include "editor.h"
+#include "core/city_internal.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -579,9 +580,7 @@ static void story_street(void)
 
 static void save_button(Game *g, int x, int y, ActionType type)
 {
-    static Art art;
-    g->pointer = (Vector2){x,y};
-    Action hit = menus(g,&art,false);
+    Action hit = button_at(g,x,y);
     CHECK(hit.type == type);
     editor_action(g,hit);
 }
@@ -600,7 +599,8 @@ static void test_save_prompt(Mode mode)
     CHECK(!g.leave && !g.quit && g.dirty && g.panel == SAVE_ERROR_PANEL && g.save_switch);
     save_button(&g,612,512,ACT_BLOCK);
     editor_action(&g,(Action){ACT_DISCARD_QUIT,0});
-    CHECK(!g.confirm_discard && !g.quit);
+    editor_action(&g,(Action){ACT_DISCARD_SWITCH,0});
+    CHECK(!g.confirm_discard && !g.quit && !g.leave);
     save_button(&g,817,420,ACT_RETRY_SAVE);
     CHECK(g.leave && !g.quit);
     editor_save_failed(&g,true);
@@ -633,10 +633,67 @@ static void test_save_prompt(Mode mode)
     CHECK(g.quit && g.confirm_discard && !g.leave);
 }
 
+static void test_save_conflict(bool switching)
+{
+    static Game g;
+    game_init(&g);
+    g.mode = STORY;
+    g.panel = PAUSE_PANEL;
+    day_init(&g.day);
+    g.city = city_import(&g.day,1);
+    CHECK(g.city && city_attach(g.city,&g.day));
+
+    // Both lock failures allow retry. The next attempt discovers a changed slot.
+    for (int i = 0; i < 2; ++i) {
+        g.city->slot_lock = i ? SAVE_BUSY : SAVE_LOCK_ERROR;
+        editor_save_failed(&g,switching);
+        CHECK(button_at(&g,612,512).type == (switching ? ACT_BLOCK : ACT_DISCARD_QUIT));
+        save_button(&g,817,420,ACT_RETRY_SAVE);
+        CHECK(g.leave == switching && g.quit == !switching);
+    }
+    g.city->slot_lock = SAVE_LOCKED;
+    g.city->slot_conflict = true;
+    editor_save_failed(&g,switching);
+    ActionType discard = switching ? ACT_DISCARD_SWITCH : ACT_DISCARD_QUIT;
+    ActionType other = switching ? ACT_DISCARD_QUIT : ACT_DISCARD_SWITCH;
+    editor_action(&g,(Action){ACT_RETRY_SAVE,0});
+    editor_action(&g,(Action){other,0});
+    editor_action(&g,(Action){discard,1});
+    CHECK(!g.confirm_discard && !g.leave && !g.quit);
+
+    save_button(&g,817,420,discard);
+    Action confirm = button_at(&g,465,420);
+    CHECK(confirm.type == discard && confirm.value == 1);
+    editor_action(&g,(Action){other,1});
+    editor_action(&g,(Action){discard,0});
+    CHECK(g.confirm_discard && !g.leave && !g.quit);
+    save_button(&g,817,420,ACT_CLOSE); // A double-click lands on Go back.
+    editor_action(&g,confirm);
+    CHECK(g.panel == SAVE_ERROR_PANEL && !g.confirm_discard && !g.leave && !g.quit);
+    save_button(&g,465,420,ACT_CLOSE);
+    editor_action(&g,confirm);
+    CHECK(g.panel == PAUSE_PANEL && g.dirty && !g.save_switch && !g.leave && !g.quit);
+
+    editor_save_failed(&g,switching);
+    save_button(&g,817,420,discard);
+    if (switching) {
+        g.city->slot_conflict = false;
+        editor_action(&g,confirm);
+        CHECK(!g.leave && !g.quit);
+        g.city->slot_conflict = true;
+    }
+    save_button(&g,465,420,discard);
+    CHECK(g.panel == SAVE_ERROR_PANEL && g.save_switch == switching && g.confirm_discard);
+    CHECK(g.leave == switching && g.quit == !switching && g.dirty);
+    city_free(g.city);
+}
+
 int main(void)
 {
     test_save_prompt(STORY);
     test_save_prompt(SANDBOX);
+    test_save_conflict(true);
+    test_save_conflict(false);
     test_settings();
     test_window_edges();
     test_placement();

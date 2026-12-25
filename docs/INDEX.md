@@ -23,7 +23,7 @@ Review examples and feedback live on the corresponding Linear tickets.
 | Linux x86_64 AppImage | `packaging/linux/{build,verify}.sh`, `packaging/bikini-bottom.png` | HEX-498 · AppRun launches `usr/bikini-bottom` with the supplied libraries in `usr/lib/`. |
 | Offline package smoke mode | `src/main.c`, `src/platform/{smoke,intro}.{c,h}`, `CMakeLists.txt`, `tests/rig_data_test.c`, `packaging/{check.sh,linux/verify.sh,windows/verify.ps1}` | HEX-310, HEX-495 · `--smoke-test` needs a fresh disposable `TOWN_SAVE_PATH`. The build generates `town-media.inc` and `town-media.txt` from `town_asset()`. Check every installed file’s size and SHA-256, decode samples and frames, then save and resume production. No display or audio device needed. |
 | Save recovery and desktop progression | `src/core/{save.c,save_file.h,day_save.c,town.h}`, `src/{game.h,editor.c,editor.h}`, `src/platform/{loop.c,mixer.c}`, `src/ui/{menus.c,passport.c}`, `tests/{editor,core,save_recovery,progression,day_save}_test.c`, `CMakeLists.txt`, `packaging/controls.txt`, `docs/RELEASE.md` | HEX-10, HEX-31, HEX-310 · Story and Sandbox share the staged write and replacement routine. Exercise failed writes and replacements, interrupted saves, future versions, three independent slots, outstanding claims and the level 35 Passport. |
-| Concurrent saves | `src/core/{save.c,save_file.h,day_codec.h,day_save.c,city.h,city_internal.h,city_save.c}`, `src/platform/{loop,smoke}.c`, `src/ui/menus.c`, `tests/{save_race,save_recovery,city,city_stroke}_test.c`, `CMakeLists.txt` | HEX-601 · Hold a nonblocking, per-path OS lock from before reading the previous save through replacement. Every live town checks its last loaded or saved checksum, including on migration. Keep the empty `.lck` file in place between writes. |
+| Concurrent saves and deletion | `src/core/{save.c,save_file.h,day_codec.h,day_save.c,city.h,city_internal.h,city_save.c}`, `src/platform/{loop,smoke}.c`, `src/{game.h,editor.c,ui/menus.c}`, `tests/{save_race,save_recovery,city,city_stroke,editor}_test.c`, `CMakeLists.txt` | HEX-601 · Hold a nonblocking, per-path OS lock from before reading the previous save through replacement or deletion. `city_slot_update` verifies the loaded version, including during migration. `city_slot_delete` checks the version from `city_slot_inspect`. Keep the empty `.lck` file in place between writes. |
 
 ## Present · desktop game and sandbox
 
@@ -61,15 +61,18 @@ default browser.
 If a save fails during play, the game retries after five seconds. On a
 failed switch or quit, the town stays open. Check disk space and folder
 access, then choose **Save and switch** or **Save and quit**. **Go back**
-returns to the previous view with autosave enabled. Only **Quit without
+returns to the previous view with autosave enabled. **Quit without
 saving → Quit and discard** abandons changes since the last successful save.
 Unreadable Story slots stay locked. An unreadable Sandbox layout opens a
 temporary, unsaved session and leaves the original file alone.
 
 If another window is saving the same town, the game keeps the local edits
-and can retry. If that window has committed a change, the older session
-cannot replace it. Reopen the town to continue the saved version. The
-other two Story slots and Sandbox each have their own lock.
+and can retry. If that window has saved a change or deleted the town, the
+older session cannot replace it. On a failed switch, the player can discard
+local edits after a second confirmation and return to the town selector.
+Deleting a town requires the version shown on its card. A changed slot
+refreshes the list. Each slot and Sandbox have their own lock. Sandbox
+has no check for edits committed between writes.
 
 **Film Collection:** press V in a Story town, or Esc → Movies. The seven cards
 use saved milestones: Intro is always unlocked, the Pineapple unlocks

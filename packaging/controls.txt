@@ -5,10 +5,12 @@ the pineapple and start cooking. Your town saves automatically.
 If saving fails, check disk space and folder access. Use Save and quit or
 Save and switch to retry. Go back keeps the town open and resumes autosave.
 Quit without saving asks for confirmation before discarding unsaved progress.
-If another window is saving this town, try again shortly. If the town
-has already changed, reopen it to continue from the saved version.
-Unsaved edits in the older window cannot be merged. Leave the empty
-.lck files beside your saves. Locks release when the game exits.
+If another window is saving this town, try again shortly. If that window
+has already changed or deleted the town, you can return to the town list
+by switching without saving and confirming. This discards unsaved edits
+in the older window. Reopen a town to continue from its saved version.
+Leave the empty .lck files beside your saves. Locks release when the game
+exits. Use a single window for Sandbox to avoid overwriting a layout.
 
 Click a producer on the map to start a job. Click finished bubbles to collect.
 Press L or choose Build > Land to buy neighboring parcels from day one.

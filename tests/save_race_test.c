@@ -105,7 +105,7 @@ static void setup(void)
         City *city = load(&day);
         buy(city,0,1);
         buy(city,-1,1);
-        CHECK(city_slot_save(city,SLOT));
+        CHECK(city_slot_update(city,SLOT));
         city_free(city);
     }
 }
@@ -134,7 +134,7 @@ static int contender(int id)
     day.kitchen.stock[TOMATO] = 10+id;
     release(READY,1);
     await(GO);
-    bool saved = city ? city_slot_save(city,SLOT) : day_save_slot(&day,SLOT,true);
+    bool saved = city ? city_slot_update(city,SLOT) : day_save_slot(&day,SLOT,true);
     release(READY,1);
     if (saved) {
         if (city) CHECK(!city_slot_conflict(city) && !city_slot_busy(city));
@@ -142,7 +142,7 @@ static int contender(int id)
         if (city) CHECK(city_slot_conflict(city) || city_slot_busy(city));
         await(RETRY);
         if (city) {
-            CHECK(!city_slot_save(city,SLOT) && city_slot_conflict(city) && !city_slot_busy(city));
+            CHECK(!city_slot_update(city,SLOT) && city_slot_conflict(city) && !city_slot_busy(city));
         } else CHECK(!day_save_slot(&day,SLOT,true));
     }
     city_free(city);
@@ -241,7 +241,7 @@ static void race(void)
         CHECK(city_purchases(city) == 3 && city_owned(city,(Cell){-1,2*winner*DAY_EDGE}));
     if (scenario == CREATION) CHECK(!strcmp(day.name,winner ? "Town 1" : "Town 0"));
     day.saved_at = 200;
-    CHECK(city_slot_save(city,SLOT) && !city_slot_conflict(city) && !city_slot_busy(city));
+    CHECK(city_slot_update(city,SLOT) && !city_slot_conflict(city) && !city_slot_busy(city));
     city_free(city);
     CHECK(city_slot_summary(&day,SLOT) && day.saved_at == 200);
     CHECK(!remove(SLOT));

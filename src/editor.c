@@ -440,25 +440,31 @@ void editor_save_failed(Game *game, bool switching)
     game->leave = game->quit = false;
     game->dirty = true;
     game->message_time = 0;
-    if (retry) editor_message(game,"Couldn't save yet. Your town is still open.");
+    if (retry && !story_save_conflict(game)) editor_message(game,"Couldn't save yet. Your town is still open.");
 }
 
 static void save_error_action(Game *g, Action action)
 {
+    bool conflict = story_save_conflict(g);
     if (action.type == ACT_CLOSE) {
         if (g->confirm_discard) g->confirm_discard = false;
         else {
             g->panel = g->save_return;
             g->save_switch = false;
-            editor_message(g,"Changes still unsaved. Autosave will retry.");
+            editor_message(g,conflict ? "This window can't save edits. Reopen the town from the selector." :
+                                        "Changes still unsaved. Autosave will retry.");
         }
-    } else if (action.type == ACT_RETRY_SAVE && !g->confirm_discard) {
+    } else if (action.type == ACT_RETRY_SAVE && !g->confirm_discard && !conflict) {
         g->leave = g->save_switch;
         g->quit = !g->save_switch;
-    } else if (action.type == ACT_DISCARD_QUIT && !g->save_switch) {
+    } else if ((action.type == ACT_DISCARD_QUIT && !g->save_switch) ||
+               (action.type == ACT_DISCARD_SWITCH && g->save_switch && conflict)) {
         // A second click on the original button must never discard changes.
         if (action.value == 0) g->confirm_discard = true;
-        else if (action.value == 1 && g->confirm_discard) g->quit = true;
+        else if (action.value == 1 && g->confirm_discard) {
+            if (g->save_switch) g->leave = true;
+            else g->quit = true;
+        }
     }
 }
 

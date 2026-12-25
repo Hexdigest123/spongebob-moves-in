@@ -40,6 +40,8 @@ bool day_decode_city(FirstDay *day, const uint8_t *data, size_t size, int outer_
 // formats and damaged files stay occupied even if errno still says ENOENT.
 typedef enum { STORY_UNREADABLE, STORY_ABSENT, STORY_SAVED } StoryFileState;
 StoryFileState day_read_file(FirstDay *day, const char *path);
+// Take the selector's preview and deletion token from one validated read.
+StoryFileState city_slot_inspect(FirstDay *day, const char *path, uint64_t *revision);
 bool day_save_slot(const FirstDay *day, const char *path, bool creating);
 // Internal writer. The caller must hold the slot lock from before validation
 // until this returns. Only successful replacement updates the checksum.

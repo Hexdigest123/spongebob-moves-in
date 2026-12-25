@@ -61,15 +61,17 @@ SaveLockResult save_lock(SaveLock *lock, const char *path)
     int fd = open(sidecar, O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK | O_NOCTTY, 0600);
     if (fd < 0)
         return SAVE_LOCK_ERROR;
-    struct stat info;
-    if (fstat(fd, &info) != 0 || !S_ISREG(info.st_mode) || info.st_nlink != 1 || info.st_size != 0) {
-        close(fd);
-        return SAVE_LOCK_ERROR;
-    }
     if (flock(fd, LOCK_EX | LOCK_NB) != 0) {
         int error = errno;
         close(fd);
         return error == EWOULDBLOCK ? SAVE_BUSY : SAVE_LOCK_ERROR;
+    }
+    // Refuse an orphaned handle if the path changed between open and flock.
+    struct stat info, named;
+    if (fstat(fd, &info) != 0 || !S_ISREG(info.st_mode) || info.st_nlink != 1 || info.st_size != 0 ||
+        lstat(sidecar, &named) != 0 || info.st_dev != named.st_dev || info.st_ino != named.st_ino) {
+        close(fd);
+        return SAVE_LOCK_ERROR;
     }
     lock->fd = fd;
 #endif

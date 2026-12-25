@@ -267,6 +267,8 @@ static void reject(FirstDay *day, Town *town, const Image *binary, const Image *
     memcpy(before_town, town, sizeof *town);
     errno = ENOENT; // A prior missing slot must not turn a bad slot into an empty one.
     CHECK(day_read_file(day,story.path) == STORY_UNREADABLE);
+    uint64_t revision = 1;
+    CHECK(city_slot_inspect(day, story.path, &revision) == STORY_UNREADABLE && !revision);
     CHECK(!day_save_slot(day,story.path,true) && !day_save_slot(day,story.path,false));
     CHECK(!day_load(day, story.path));
     CHECK(!memcmp(before_day, day, sizeof *day));
@@ -343,6 +345,82 @@ static void lock_contention(void)
     CHECK(!city_slot_busy(city) && !city_slot_conflict(city));
     CHECK(day_load(&day, legacy.path) && day.kitchen.coins == coins);
     remember(&legacy, "BBD3");
+
+    // A nonempty sidecar is a lock error, even with no competing writer.
+    ++live.kitchen.coins;
+    write_file(legacy.lck, &other.committed, other.committed.size);
+    CHECK(!city_slot_update(city, legacy.path) && city_slot_lock_error(city));
+    CHECK(!city_slot_busy(city) && !city_slot_conflict(city) && missing(legacy.tmp));
+    unchanged(legacy.lck, &other.committed);
+    unchanged(legacy.path, &legacy.committed);
+    write_file(legacy.lck, &other.committed, 0);
+    CHECK(city_slot_update(city, legacy.path) && !city_slot_lock_error(city));
+    CHECK(day_load(&day, legacy.path) && day.kitchen.coins == live.kitchen.coins);
+    remember(&legacy, "BBD3");
+    city_free(city);
+}
+
+static void retry_deleted(City *city, const Slot *slot)
+{
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        CHECK(!city_slot_update(city, slot->path) && city_slot_conflict(city) && !city_slot_busy(city));
+        CHECK(missing(slot->path) && missing(slot->tmp));
+    }
+}
+
+static uint64_t delete_while_open(City *city, const Slot *slot)
+{
+    FirstDay card;
+    uint64_t stale, current;
+    CHECK(city_slot_inspect(&card, slot->path, &stale) == STORY_SAVED && stale);
+    CHECK(city_slot_update(city, slot->path));
+    Image saved;
+    read_file(slot->path, &saved);
+    CHECK(!city_slot_delete(slot->path, stale));
+    CHECK(city_slot_inspect(&card, slot->path, &current) == STORY_SAVED && current);
+    CHECK(current != stale && card.kitchen.coins == city_story(city)->kitchen.coins);
+
+    SaveLock lock;
+    CHECK(save_lock(&lock, slot->path) == SAVE_LOCKED);
+    CHECK(!city_slot_delete(slot->path, current));
+    CHECK(!city_slot_update(city, slot->path) && city_slot_busy(city));
+    CHECK(!city_slot_lock_error(city) && !city_slot_conflict(city));
+    save_unlock(&lock);
+    unchanged(slot->path, &saved);
+    CHECK(city_slot_delete(slot->path, current) && missing(slot->path) && !missing(slot->lck));
+    retry_deleted(city, slot);
+    return current;
+}
+
+static void concurrent_delete(void)
+{
+    City *city = NULL;
+    FirstDay live, replacement;
+    CHECK(city_slot_load(&city, legacy.path, 1) && city_attach(city, &live));
+    ++live.kitchen.coins;
+    uint64_t deleted = delete_while_open(city, &legacy);
+
+    // The first City save must also respect deletion of its plain Story source.
+    CityQuote quote;
+    CHECK(city_quote(city, (Cell){0,1}, &quote) && city_purchase(city, quote));
+    CHECK(city_quote(city, (Cell){-1,1}, &quote) && city_purchase(city, quote));
+    retry_deleted(city, &legacy);
+
+    uint64_t empty = deleted;
+    CHECK(city_slot_inspect(&replacement, legacy.path, &empty) == STORY_ABSENT && !empty);
+    day_init(&replacement);
+    strcpy(replacement.name, "New Wharf");
+    CHECK(day_save_slot(&replacement, legacy.path, true));
+    remember(&legacy, "BBD3");
+    CHECK(!city_slot_delete(legacy.path, empty) && !city_slot_delete(legacy.path, deleted));
+    CHECK(!city_slot_update(city, legacy.path) && city_slot_conflict(city));
+    unchanged(legacy.path, &legacy.committed);
+
+    // Saving a copy still works. An outer road changes only the City extension.
+    CHECK(city_slot_save(city, story.path));
+    CHECK(city_slot_load(&city, story.path, 1) && city_attach(city, &live));
+    CHECK(city_pave(city, (Cell){-1,13}, true));
+    delete_while_open(city, &story);
     city_free(city);
 }
 
@@ -373,6 +451,7 @@ int main(void)
 {
     setup();
     lock_contention();
+    concurrent_delete();
     FirstDay day;
     day_init(&day);
     strcpy(day.name, "North Shore");

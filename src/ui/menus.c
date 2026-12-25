@@ -550,21 +550,27 @@ static void sound_panel(Ui *ui)
 static void save_error_panel(Ui *ui)
 {
     const Game *g = ui->game;
+    bool conflict = story_save_conflict(g);
     bool discard = g->confirm_discard;
+    ActionType action = g->save_switch ? ACT_DISCARD_SWITCH : ACT_DISCARD_QUIT;
     Rectangle frame = {292,151,696,429};
-    panel_frame(ui,frame,discard ? "Quit without saving?" : "Couldn't save",false);
+    const char *title = discard ? (g->save_switch ? "Switch without saving?" : "Quit without saving?") :
+                        conflict ? "Town slot changed" : "Couldn't save";
+    panel_frame(ui,frame,title,false);
     if (ui->draw) {
         const char *name = g->mode == STORY ? g->day.name : "Sandbox";
         bool busy = g->mode == STORY && city_slot_busy(g->city);
-        bool conflict = g->mode == STORY && city_slot_conflict(g->city);
+        bool lock_error = g->mode == STORY && city_slot_lock_error(g->city);
         const char *a = discard ? "Unsaved changes to this town will be lost." :
+                        conflict ? "This window's edits can't be saved." :
                         busy ? "Another window is saving this town." :
-                        conflict ? "Another session changed this slot." :
-                                  "Your changes are still in this window.";
-        const char *b = discard ? "You can go back and try saving again." :
+                        lock_error ? "Couldn't lock this town." :
+                                     "Your changes are still in this window.";
+        const char *b = conflict ? "Reopen the town from the selector." :
+                        discard ? "You can go back and try saving again." :
                         busy ? "Wait a moment, then try saving again." :
-                        conflict ? "The saved town is safe. Changes here are unsaved." :
-                                  "Check disk space and access to the save folder.";
+                        lock_error ? "Check access to the save folder and .lck file." :
+                                     "Check disk space and access to the save folder.";
         inset(ui,(Rectangle){333,219,614,150},UI_SEA);
         ui_text(ui,title_font(ui),name,(Vector2){640,248},ui_fit(title_font(ui),name,35,568),UI_HONEY);
         ui_text(ui,body_font(ui),a,(Vector2){640,297},ui_fit(body_font(ui),a,28,578),UI_CREAM);
@@ -572,10 +578,16 @@ static void save_error_panel(Ui *ui)
     }
     Rectangle left = {331,391,300,68}, right = {649,391,300,68};
     if (discard) {
-        ui_bar_button(ui,UI_RED,left,"Quit and discard",ACT(ACT_DISCARD_QUIT,1),true);
+        ui_bar_button(ui,UI_RED,left,g->save_switch ? "Discard and switch" : "Quit and discard",
+                      ACT(action,1),true);
         ui_bar_button(ui,UI_BLUE,right,"Go back",ACT(ACT_CLOSE,0),true);
     } else {
         ui_bar_button(ui,UI_BLUE,left,"Go back",ACT(ACT_CLOSE,0),true);
+        if (conflict) {
+            ui_bar_button(ui,UI_PLANK,right,g->save_switch ? "Switch without saving" : "Quit without saving",
+                          ACT(action,0),true);
+            return;
+        }
         ui_bar_button(ui,UI_GREEN,right,g->save_switch ? "Save and switch" : "Save and quit",
                       ACT(ACT_RETRY_SAVE,0),true);
         if (!g->save_switch)

@@ -886,13 +886,43 @@ bool city_slot_load(City **out, const char *path, uint64_t legacy_seed)
     return load(out,path,legacy_seed,true);
 }
 
+// Tag the verified checksum so a plain Story cannot be mistaken for an
+// expanded town with the same checksum. Zero means no version was read.
+static uint64_t slot_revision(const City *city)
+{
+    if (!city->has_slot_hash && !city->has_story_hash) return 0;
+    return ((uint64_t)(city->has_slot_hash ? 2 : 1) << 32) | city->slot_hash;
+}
+
+StoryFileState city_slot_inspect(FirstDay *day, const char *path, uint64_t *revision)
+{
+    if (revision) *revision = 0;
+    if (!day || !path || !*path) return STORY_UNREADABLE;
+    FILE *file = fopen(path,"rb");
+    if (!file) return errno == ENOENT ? STORY_ABSENT : STORY_UNREADABLE;
+    City *city = read_and_close(file,0,true);
+    if (!city) return STORY_UNREADABLE;
+    *day = *city->story;
+    if (revision) *revision = slot_revision(city);
+    city_free(city);
+    return STORY_SAVED;
+}
+
 bool city_slot_summary(FirstDay *day, const char *path)
 {
-    City *city = NULL;
-    if (!day || !city_slot_load(&city,path,0)) return false;
-    *day = *city->story;
-    city_free(city);
-    return true;
+    return city_slot_inspect(day,path,NULL) == STORY_SAVED;
+}
+
+bool city_slot_delete(const char *path, uint64_t revision)
+{
+    SaveLock lock;
+    if (!revision || save_lock(&lock,path) != SAVE_LOCKED) return false;
+    FirstDay day;
+    uint64_t current;
+    bool ok = city_slot_inspect(&day,path,&current) == STORY_SAVED &&
+              current == revision && remove(path) == 0;
+    save_unlock(&lock);
+    return ok;
 }
 
 bool city_slot_conflict(const City *city)
@@ -902,15 +932,19 @@ bool city_slot_conflict(const City *city)
 
 bool city_slot_busy(const City *city)
 {
-    return city && city->slot_busy;
+    return city && city->slot_lock == SAVE_BUSY;
 }
 
-// Check every live slot, including towns without growers, branches or
-// households. A first expansion must still match the plain Story it loaded.
-static bool same_revision(const City *city, const City *previous)
+bool city_slot_lock_error(const City *city)
 {
-    return (previous->has_story_hash ? city->has_story_hash : city->has_slot_hash) &&
-           city->slot_hash == previous->slot_hash;
+    return city && city->slot_lock == SAVE_LOCK_ERROR;
+}
+
+static bool can_create(City *city, bool updating)
+{
+    if (errno != ENOENT) return false;
+    city->slot_conflict = updating;
+    return !updating;
 }
 
 static bool keeps_growers(const City *city, const City *previous)
@@ -922,7 +956,7 @@ static bool keeps_growers(const City *city, const City *previous)
     return true;
 }
 
-static bool write_plain_locked(City *city, const char *path)
+static bool write_plain_locked(City *city, const char *path, bool updating)
 {
     if (!counters_valid(city)) return false;
 
@@ -930,11 +964,11 @@ static bool write_plain_locked(City *city, const char *path)
     if (old) {
         City *previous = read_and_close(old,city->seed,true);
         if (!previous) return false;
-        city->slot_conflict = !previous->has_story_hash || !same_revision(city,previous) ||
+        city->slot_conflict = !previous->has_story_hash || slot_revision(city) != slot_revision(previous) ||
                               !keeps_growers(city,previous);
         city_free(previous);
         if (city->slot_conflict) return false;
-    } else if (errno != ENOENT) return false;
+    } else if (!can_create(city,updating)) return false;
 
     if (!day_write_locked(city->story,path,&city->slot_hash)) return false;
     city->has_slot_hash = false;
@@ -998,7 +1032,7 @@ static bool keeps_branches(const City *city, const City *previous)
     return true;
 }
 
-static bool write_city_locked(City *city, const char *path)
+static bool write_city_locked(City *city, const char *path, bool updating)
 {
     if (city->count > city->capacity || city->used > city->reserved ||
         city->branch_count > city->home_count ||
@@ -1035,7 +1069,8 @@ static bool write_city_locked(City *city, const char *path)
         }
         City *previous = read_and_close(old, city->seed, city->attached);
         if (!previous) return false;
-        bool kept = (!city->attached || (same_revision(city,previous) && keeps_growers(city,previous))) &&
+        bool kept = (!city->attached || (slot_revision(city) == slot_revision(previous) &&
+                                         keeps_growers(city,previous))) &&
                     keeps_households(city,previous) && keeps_branches(city,previous) &&
                     city->story->city_plots >= previous->story->city_plots &&
                     day_story_plots(city->story) >= day_story_plots(previous->story);
@@ -1045,7 +1080,7 @@ static bool write_city_locked(City *city, const char *path)
             city->slot_conflict = true;
             return false;
         }
-    } else if (errno != ENOENT) return false;
+    } else if (!can_create(city,updating)) return false;
 
     if (signed_save && (!city->attached || !city->story->outer_parcels)) return false;
     uint8_t version = !city->attached ? '1' : signed_save ? '3' : '2';
@@ -1063,31 +1098,37 @@ static bool write_city_locked(City *city, const char *path)
     return true;
 }
 
-static bool save_session(City *city, const char *path, bool live)
+typedef enum { CITY_FILE, SLOT_SAVE, SLOT_UPDATE } SaveMode;
+
+static bool save_session(City *city, const char *path, SaveMode mode)
 {
     if (!city) return false;
-    city->slot_busy = city->slot_conflict = false;
-    if (live && !city->attached) return false;
+    city->slot_conflict = false;
+    city->slot_lock = SAVE_LOCKED;
+    if (mode != CITY_FILE && !city->attached) return false;
     SaveLock lock;
-    SaveLockResult result = save_lock(&lock,path);
-    if (result != SAVE_LOCKED) {
-        city->slot_busy = result == SAVE_BUSY;
-        return false;
-    }
+    city->slot_lock = save_lock(&lock,path);
+    if (city->slot_lock != SAVE_LOCKED) return false;
     // Both formats share a pathname and a staging file. Keep the same
     // lock through the previous-file check, replacement and hash update.
-    bool plain = live && !city->expanded_save && !city->home_count && !city->branch_count;
-    bool ok = plain ? write_plain_locked(city,path) : write_city_locked(city,path);
+    bool plain = mode != CITY_FILE && !city->expanded_save && !city->home_count && !city->branch_count;
+    bool ok = plain ? write_plain_locked(city,path,mode == SLOT_UPDATE) :
+                      write_city_locked(city,path,mode == SLOT_UPDATE);
     save_unlock(&lock);
     return ok;
 }
 
 bool city_slot_save(City *city, const char *path)
 {
-    return save_session(city,path,true);
+    return save_session(city,path,SLOT_SAVE);
+}
+
+bool city_slot_update(City *city, const char *path)
+{
+    return save_session(city,path,SLOT_UPDATE);
 }
 
 bool city_save(City *city, const char *path)
 {
-    return save_session(city,path,false);
+    return save_session(city,path,CITY_FILE);
 }
