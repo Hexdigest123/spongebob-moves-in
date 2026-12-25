@@ -8,7 +8,7 @@
 #include <limits.h>
 #include <string.h>
 
-/* BBC1 review / BBC2–BBCJ live: little-endian header, one Story image,
+/* BBC1 review / BBC2–BBCK live: little-endian header, one Story image,
  * extra parcels in purchase order, dynamic records in ID order, then FNV-1a
  * over all of it. BBC3 uses signed origins in the image and inserts a 64-bit
  * lot mask, a 32-bit plot mask and a 32-bit outer campus flag immediately
@@ -50,6 +50,8 @@
  * allows zero paid pots. The branch number and the builder flag in each
  * existing address record identify a site independently of its siblings.
  * The five third counters follow all ten existing counter IDs.
+ * BBCK uses the same layout for a town with any fourth site or shop.
+ * Its five new counters follow the original fifteen in address order.
  * Without outer land the flags are zero and the Story uses original bounds.
  * Each parcel is x, y and 81 edit bytes. Records start with ID and type;
  * homes start with home and fish IDs. Payloads follow city.h and housing.h.
@@ -81,6 +83,8 @@ _Static_assert(COUNTER_BAKERY_2 == 8 && COUNTER_JUICE_2 == 9 && COUNTER_ICE_2 ==
                "Preserve BBCD/E counter order");
 _Static_assert(COUNTER_GRILL_3 == 11 && COUNTER_SHAKE_3 == 12 && COUNTER_BAKERY_3 == 13 &&
                COUNTER_JUICE_3 == 14 && COUNTER_ICE_3 == 15, "Preserve BBCJ counter order");
+_Static_assert(COUNTER_GRILL_4 == 16 && COUNTER_SHAKE_4 == 17 && COUNTER_BAKERY_4 == 18 &&
+               COUNTER_JUICE_4 == 19 && COUNTER_ICE_4 == 20, "Preserve BBCK counter order");
 
 static const uint32_t fnv_basis = 2166136261u;
 
@@ -540,8 +544,11 @@ static uint8_t home_version(const City *city)
             if (day_trees(day,kind) > city_tree_limit(city,day,kind)) return 0;
         }
     }
+    int highest = 1;
     for (size_t i = 0; i < city->branch_count; ++i)
-        if (city->branches[i].number >= 3) return 'J';
+        if (city->branches[i].number > highest) highest = city->branches[i].number;
+    if (highest == 4) return 'K';
+    if (highest == 3) return 'J';
     if (pots > POT_COUNT) return 'I';
     if (orchard) return 'H';
     if (day->city_plots > BBC9_PLOTS) return 'G';
@@ -770,7 +777,7 @@ static City *read_city(FILE *file, uint64_t legacy_seed, bool live)
     if (!read_bytes(&s, header, 4)) return NULL;
     bool bbc3 = live && !memcmp(header,"BBC3",4);
     bool has_homes = live && !memcmp(header,"BBC",3) &&
-                     ((header[3] >= '4' && header[3] <= '9') || (header[3] >= 'A' && header[3] <= 'J'));
+                     ((header[3] >= '4' && header[3] <= '9') || (header[3] >= 'A' && header[3] <= 'K'));
     if (!bbc3 && !has_homes && memcmp(header, live ? "BBC2" : "BBC1", 4)) {
         memcpy(data, header, 4);
         size_t size = 4 + fread(data + 4, 1, sizeof data - 4, file);

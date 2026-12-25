@@ -133,6 +133,14 @@ void city_menu_action(Game *g, Action a)
     CityPage v;
     city_menu_page(g,&v);
     int value = a.value;
+    // A home can open or a diner can collect a meal between press and release.
+    // Once Build replaces Locate or Locations, discard the old shortcut.
+    if (g->overview.tab == CITY_GROWTH && (a.type == ACT_CITY_SHOP || a.type == ACT_CITY_LOCATIONS)) {
+        if ((unsigned)value >= STATION_COUNT || v.page != g->overview.page ||
+            city_menu_offer(g,value,city_progress(g->city))) return;
+        ActionType current = city_second(g->city,value) ? ACT_CITY_LOCATIONS : ACT_CITY_SHOP;
+        if (a.type != current) return;
+    }
     switch (a.type) {
     case ACT_CITY_PAGE:
         if (value == -1 && v.page) g->overview.page = v.page-1;

@@ -897,7 +897,7 @@ static Cell place_site(Town *town, int kind)
     return (Cell){-1,-1};
 }
 
-static void orchard_regrowth(Ui *ui)
+static void orchard_regrowth(Ui *ui, int fruit_limit)
 {
     FirstDay *d = &game.day;
     for (int i = 0; i < TREE_LIMIT; ++i) {
@@ -932,7 +932,7 @@ static void orchard_regrowth(Ui *ui)
     CHECK(game.pickups.count == count && pickup_targets(ui,NULL) == TREE_LIMIT);
     CHECK(day_sell(d,FOOD_LIME,1));
     editor_action(&game,menus(&game,&art,false));
-    CHECK(d->trees[last].ticks && d->kitchen.stock[FOOD_LIME] == 90);
+    CHECK(d->trees[last].ticks && d->kitchen.stock[FOOD_LIME] == fruit_limit);
     CHECK(game.pickups.count == count+1 && d->kitchen.xp == before.kitchen.xp+1);
 
     for (int i = 0; i < TREE_TYPES; ++i) {
@@ -950,8 +950,9 @@ static void orchard_regrowth(Ui *ui)
     CHECK(game.pickups.count == count+TREE_LIMIT && !pickup_targets(ui,NULL));
 }
 
-static void offline_pickups(void)
+static void offline_pickups(int locations, int fruit_limit, int expected_targets)
 {
+    CHECK(locations <= BRANCH_LIMIT);
     game_init(&game);
     game.mode = STORY;
     game.camera.zoom = ZOOM_MIN;
@@ -968,11 +969,18 @@ static void offline_pickups(void)
     d->gene_joined = d->neptune_joined = 1;
     d->wishes[DAVE].served = 1;
     d->growth_orders = 150;
-    d->kelp_harvests = 6;
+    d->kelp_harvests = 2*locations; // One harvest per occupied blender.
     d->extra_freezers = FREEZER_COUNT-1;
     d->gifts[0].extra_slots = d->gifts[1].extra_slots = GIFT_SLOTS-1;
     d->city_plots = CITY_PLOTS;
     for (int i = 0; i < EXTRA_PLOTS; ++i) d->extra_plots[i] = place_site(&sites,GARDEN);
+    // Reserve the 8x6 orchard before fitting the last shops around it.
+    // This keeps all 48 trees in view together at maximum zoom.
+    int orchard = sites.count;
+    for (int i = 0; i < TREE_LIMIT; ++i) {
+        Object tree = {APPLE_TREE+i%TREE_TYPES,9+i%8,20+i/8};
+        CHECK(town_place(&sites,footprints,tree,-1));
+    }
     const int foods[STATION_COUNT] = {LETTUCE,PATTY,BUN,JELLIED_TOAST,APPLE,APPLE_JUICE,
         CHUM_CHUNKS,CHUM_PATTY,KELP_SHAKE,SEA_SALT,SEA_FLOWER,BOUQUET,CAPSIZE};
     for (int i = 0; i < JOB_COUNT; ++i) d->kitchen.jobs[i] = (Job){foods[job_station(i)],1};
@@ -980,7 +988,7 @@ static void offline_pickups(void)
     City city = {.story=d,.attached=true,.branches=shops,.branch_capacity=sizeof shops/sizeof *shops};
     game.city = &city;
     int total = JOB_COUNT + TREE_LIMIT;
-    for (int number = 2; number <= BRANCH_LIMIT; ++number) {
+    for (int number = 2; number <= locations; ++number) {
         for (int s = 0; s < STATION_COUNT; ++s) {
             if (!branch_slots(s)) continue;
             CityBranch *b = &shops[city.branch_count++];
@@ -994,25 +1002,28 @@ static void offline_pickups(void)
             total += b->slots;
         }
     }
-    CHECK(city.branch_count == 16 && day_slots(d,FARM) == 24);
+    CHECK(city.branch_count == 8u*(locations-1) && city_slots(&city,d,FARM) == 24);
+    CHECK(city_slots(&city,d,FREEZER) == 7*locations);
+    CHECK(city_slots(&city,d,FLORIST) == 7*locations && city_slots(&city,d,PERFUMERY) == 7*locations);
+    CHECK(city_slots(&city,d,GRILL) == 7+2*(locations-1) && city_slots(&city,d,OVEN) == 7+3*(locations-1));
+    int market_slots = 3+2*(locations-1);
+    CHECK(city_slots(&city,d,FRUIT) == market_slots && city_slots(&city,d,JUICER) == market_slots);
+    CHECK(city_slots(&city,d,SHAKE_BAR) == 2*locations);
     CHECK(city_slots(&city,d,POTS) == 12 && city_stock_limit(&city,d,SEA_FLOWER) == 150 &&
           city_stock_limit(&city,d,CUP_CORAL) == 150);
-    // Keep an 8x6 orchard together even at maximum zoom. Seven two-apple
-    // orders, twelve crops of five and sixteen stored apples fill the stack.
-    d->kitchen.stock[APPLE] = 16;
-    d->kitchen.stock[FOOD_LIME] = 18;
+    // Market orders and tree harvests should fill both stacks exactly.
+    d->kitchen.stock[APPLE] = fruit_limit-12*5-2*market_slots;
+    d->kitchen.stock[FOOD_LIME] = fruit_limit-12*6;
     d->tree_seed = 1;
     for (int i = 0; i < TREE_LIMIT; ++i) {
         if (i == TREE_LIMIT-1) {
-            CHECK(day_stock_limit(d,FOOD_LIME) == 66 && city_stock_limit(&city,d,FOOD_LIME) == 90);
-            CHECK(city_stock_limit(&city,d,LEMON) == 90 && city_stock_limit(&city,d,BANANA) == 90);
+            CHECK(day_stock_limit(d,FOOD_LIME) == 66 && city_stock_limit(&city,d,FOOD_LIME) == fruit_limit);
+            CHECK(city_stock_limit(&city,d,LEMON) == fruit_limit && city_stock_limit(&city,d,BANANA) == fruit_limit);
         }
-        int kind = APPLE_TREE+i%TREE_TYPES;
-        int x = 9+i%8, y = 20+i/8;
-        CHECK(town_place(&sites,footprints,(Object){kind,x,y},-1));
-        d->trees[i] = (FruitTree){kind,x,y,1,kind == APPLE_TREE ? 5 : 6};
+        Object tree = sites.objects[orchard+i];
+        d->trees[i] = (FruitTree){tree.kind,tree.x,tree.y,1,tree.kind == APPLE_TREE ? 5 : 6};
     }
-    CHECK(day_town(d,&game.town));
+    CHECK(day_trees(d,-1) == 48 && day_town(d,&game.town));
     int stock[FOOD_COUNT];
     memcpy(stock,d->kitchen.stock,sizeof stock);
     for (int s = 0; s < STATION_COUNT; ++s)
@@ -1020,7 +1031,7 @@ static void offline_pickups(void)
     for (int i = 0; i < TREE_TYPES; ++i) {
         int food = tree_defs[i].food;
         CHECK(day_trees(d,APPLE_TREE+i) == 12 && day_stock_limit(d,food) == 72);
-        CHECK(city_stock_limit(&city,d,food) == 90);
+        CHECK(city_stock_limit(&city,d,food) == fruit_limit);
         stock[food] += 12*(food == APPLE ? 5 : 6);
     }
     d->saved_at = 1;
@@ -1031,18 +1042,22 @@ static void offline_pickups(void)
     Rectangle boxes[PICKUP_CAPACITY];
     int n = pickup_targets(&ui,boxes);
     if (n != total) fprintf(stderr,"Offline pickup targets: %d of %d\n",n,total);
-    CHECK(n == total && n == 218);
+    CHECK(n == total && n == expected_targets);
     HomeView view = scene_homes(&game,&art);
     CHECK(view.count == city.branch_count);
     for (size_t i = 0; i < view.count; ++i) {
         HomeSprite sprite = view.items[i];
         const CityBranch *b = sprite.branch;
-        CHECK(b && city_locations(&city,b->station,true) == 3);
-        if (b->number != 3) continue;
+        CHECK(b && city_locations(&city,b->station,true) == locations);
+        CHECK(city_locations(&city,b->station,false) == locations);
+        CHECK(city_numbered(&city,b->station,b->number) == b);
+        if (b->number < 3) continue;
         ShopBadge plate = shop_badge(&game,chain_kind(b->station),sprite.box,b->facing,b,false);
-        CHECK(plate.number == 3);
+        CHECK(plate.number == b->number && plate.branch == b);
+        float w = plate.max_width*plate.scale, h = (plate.kind == KELPSHAKE ? 40 : 34)*plate.scale;
+        Rectangle label = {plate.center.x-w/2,plate.center.y-h/2,w,h};
         for (int j = 0; j < n; ++j)
-            CHECK(!CheckCollisionPointCircle(plate.center,center(boxes[j]),boxes[j].width/2));
+            CHECK(!CheckCollisionCircleRec(center(boxes[j]),boxes[j].width/2,label));
     }
     free_home_view(view);
     Action hits[PICKUP_CAPACITY];
@@ -1068,11 +1083,17 @@ static void offline_pickups(void)
         CHECK(game.pickups.count == i+1);
         PickupBurst b = game.pickups.bursts[i];
         CHECK(b.coins == d->kitchen.coins-coins && b.xp == d->kitchen.xp-xp && b.xp > 0);
+        if (hits[i].type == ACT_BRANCH_PICKUP) {
+            int slot = hits[i].value;
+            const CityBranch *branch = city_branch(&city,slot/BRANCH_JOB_COUNT);
+            CHECK(branch && b.food == foods[branch->station]);
+            CHECK(branch->jobs[slot%BRANCH_JOB_COUNT].food == -1);
+        }
         if (hits[i].type == ACT_HARVEST_TREE)
             CHECK(b.food == tree_defs[hits[i].value%TREE_TYPES].food && b.xp == 1 && !b.coins);
     }
     CHECK(!memcmp(stock,d->kitchen.stock,sizeof stock) && !pickup_targets(&ui,NULL));
-    orchard_regrowth(&ui);
+    orchard_regrowth(&ui,fruit_limit);
     game.city = NULL;
 }
 
@@ -1232,7 +1253,8 @@ int main(void)
     shop_grid(ICE_CREAM_LOT,SEA_SALT);
     shop_grid(FLOWER_LOT,BOUQUET);
     shop_grid(PERFUME_LOT,CAPSIZE);
-    offline_pickups();
+    offline_pickups(3,90,218);
+    offline_pickups(4,110,250);
     garden_pickups();
     pot_pickups();
     return 0;

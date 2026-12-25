@@ -12,7 +12,7 @@ typedef struct {
     CityDemand demand;
 } CityPage;
 
-// Build and Gifts use the station ID for shop 2, the next range for shop 3.
+// Build and Gifts reserve one range of station IDs per extra address, starting at shop 2.
 static inline int branch_offer_key(Station station, int number)
 {
     return (number-2)*STATION_COUNT+(int)station;

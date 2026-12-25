@@ -97,7 +97,7 @@ static void overlays(Station station)
     CHECK(!shop_badge(&game,other,box,0,NULL,false).number);
     // With a transparent building only the construction sign is hittable.
     // At every zoom it must stop below the plate, including on a rotated lot.
-    if (shop.number == 3 || station == JUICER || station == FREEZER ||
+    if (shop.number > 2 || station == JUICER || station == FREEZER ||
         station == FLORIST || station == PERFUMERY) {
         TownCamera saved = game.camera;
         for (int facing = 0; facing < facings(kind); ++facing) {
@@ -217,7 +217,9 @@ static void check_surface(ShopBadge badge, Rectangle box, Image source, bool rea
     UnloadImage(glass);
 }
 
-static void badges(Station station, int rear_cell, Image sheet)
+static void shop_pickups(CityBranch *ready, int food);
+
+static void badges(Station station, int rear_cell, Image sheet, int food)
 {
     int kind = chain_kind(station);
     const char *base = station == SHAKE_BAR ? "assets" : "assets/moves-in";
@@ -233,52 +235,75 @@ static void badges(Station station, int rear_cell, Image sheet)
     art.masks[kind] = front;
     art.rear_masks[kind] = rear;
     art.objects[kind] = (Texture2D){.id=1,.width=front.width,.height=front.height};
-    shop.station = station;
-    shop.at = (Cell){-1,-1};
-    game.camera = (TownCamera){project(0,0),ZOOM_HOME};
-    game.town = (Town){.count=1,.objects={{kind,-5,3}}};
-    game.branch_station = station;
+    // Keep the entire chain in one row. The same point on the artwork
+    // must pick a different permanent address at each shop.
     int number = shop.number;
+    CityBranch row[BRANCH_LIMIT-1];
+    for (int i = 0; i < number-1; ++i) {
+        row[i] = (CityBranch){.station=station,.id=shop.id+3*i,.number=i+2,
+                             .at={5*i-3,2-5*i},.slots=branch_slots(station)};
+        for (int j = 0; j < BRANCH_JOB_COUNT; ++j) row[i].jobs[j].food = -1;
+    }
+    CityBranch *newest = &row[number-2];
+    City *saved = game.city;
+    City chain = {.story=&game.day,.branches=row,.branch_capacity=BRANCH_LIMIT-1};
+    game.city = &chain;
+    game.camera = (TownCamera){project(0,0),ZOOM_HOME};
+    game.town = (Town){.count=1,.objects={{kind,-8,7}}};
+    game.branch_station = station;
     game.branch_number = number == 2 ? 0 : number; // Legacy preview fixtures omit the 2.
     for (int facing = 0; facing < facings(kind); ++facing) {
-        shop.facing = game.town.flipped[0] = facing;
-        Object o = branch_object(&shop);
+        game.town.flipped[0] = facing;
+        for (int i = 0; i < number-1; ++i) row[i].facing = facing;
+        Object o = branch_object(newest);
         Rectangle box = object_box(&game,&art,o,facing);
         Rectangle original = object_box(&game,&art,game.town.objects[0],facing);
-        game.city->branch_count = 0;
+        chain.branch_count = number-2;
         game.branch_preview = true;
-        CHECK(!shop_badge(&game,kind,original,facing,NULL,false).number);
+        int original_number = station == GRILL || number == 2 ? 0 : 1;
+        CHECK(shop_badge(&game,kind,original,facing,NULL,false).number == original_number);
         ShopBadge preview = shop_badge(&game,kind,box,facing,NULL,true);
-        CHECK(preview.number == number && !preview.branch);
+        CHECK(preview.number == number && !preview.branch && !pick(preview.center));
         game.branch_preview = false;
-        game.city->branch_count = 1;
+        chain.branch_count = number-1;
         ShopBadge first = shop_badge(&game,kind,original,facing,NULL,false);
-        ShopBadge plate = shop_badge(&game,kind,box,facing,&shop,false);
+        ShopBadge plate = shop_badge(&game,kind,box,facing,newest,false);
         CHECK(first.number == (station == GRILL ? 0 : 1) && !first.branch);
+        Vector2 point = {plate.center.x+original.x-box.x,plate.center.y};
+        CHECK(in_view(point) && pick_object(&game,&art,point) == 0 && !pick(point));
         if (first.number) {
             CHECK(pick_object(&game,&art,first.center) == 0);
             CHECK(first.max_width == plate.max_width && first.scale == plate.scale);
         }
-        CHECK(plate.number == number && plate.branch == &shop && pick(plate.center) == shop.id);
+        for (int i = 0; i < number-1; ++i) {
+            CityBranch *b = &row[i];
+            Rectangle site = object_box(&game,&art,branch_object(b),facing);
+            ShopBadge label = shop_badge(&game,kind,site,facing,b,false);
+            CHECK(label.number == (station == GRILL && i == 0 ? 0 : i+2));
+            point.x = plate.center.x+site.x-box.x;
+            CHECK(in_view(point) && pick(point) == b->id);
+            if (label.number) CHECK(label.branch == b && pick(label.center) == b->id);
+        }
         CHECK(preview.center.x == plate.center.x && preview.center.y == plate.center.y);
         CHECK(preview.scale == plate.scale && plate.scale > 0 && preview.max_width == plate.max_width);
         CHECK(plate.max_width >= 36 && plate.max_width <= 54);
         CHECK(shop_badge(&game,kind,original,facing,NULL,true).number == first.number);
-        ShopBadge flip = shop_badge(&game,kind,box,facing^1,&shop,true);
+        ShopBadge flip = shop_badge(&game,kind,box,facing^1,newest,true);
         CHECK(fabsf(flip.center.x+plate.center.x-2*box.x-box.width) < .001f);
         CHECK(flip.center.y == plate.center.y && flip.number == plate.number);
         if (!(facing & 1)) check_surface(plate,box,facing ? rear : front,facing != 0);
         for (int side = -1; side <= 1; side += 2)
             for (int dy = -15; dy <= 17; dy += 32)
                 CHECK(pick((Vector2){plate.center.x+side*plate.max_width*.5f*plate.scale,
-                                     plate.center.y+dy*plate.scale}) == shop.id);
-        shop.number = 12;
-        ShopBadge wide = shop_badge(&game,kind,box,facing,&shop,true);
+                                     plate.center.y+dy*plate.scale}) == newest->id);
+        CityBranch longer = *newest;
+        longer.number = 12;
+        ShopBadge wide = shop_badge(&game,kind,box,facing,&longer,true);
         CHECK(wide.number == 12 && wide.scale == plate.scale && wide.max_width == plate.max_width);
-        shop.number = number;
     }
     game.branch_number = 0;
-    shop.at = (Cell){-7,4};
+    if (number > 2 || gift_item(food)) shop_pickups(newest,food);
+    game.city = saved;
     game.town.count = 0;
     art.masks[kind] = art.rear_masks[kind] = (Image){0};
     UnloadImage(front);
@@ -287,16 +312,16 @@ static void badges(Station station, int rear_cell, Image sheet)
 
 // Locate centers the address 52 world units above its footprint. Keep the
 // plate clear of every ready bubble, even at the HUD edge.
-static void shop_pickups(Station station, int food)
+static void shop_pickups(CityBranch *ready, int food)
 {
-    CityBranch saved = shop;
-    shop.station = station;
-    shop.slots = gift_item(food) ? GIFT_SLOTS : station == FREEZER ? FREEZER_COUNT : branch_slots(station);
-    for (int i = 0; i < shop.slots; ++i) shop.jobs[i] = (Job){food,0};
+    if (gift_item(food)) ready->slots = GIFT_SLOTS;
+    if (ready->station == FREEZER) ready->slots = FREEZER_COUNT;
+    for (int i = 0; i < ready->slots; ++i) ready->jobs[i] = (Job){food,0};
+    int first = (ready->number-2)*BRANCH_JOB_COUNT;
     Ui ui = {.game=&game,.art=&art,.live=true};
-    Object o = branch_object(&shop);
+    Object o = branch_object(ready);
     for (int facing = 0; facing < facings(o.kind); ++facing) {
-        shop.facing = facing;
+        ready->facing = facing;
         Footprint size = oriented(footprints[o.kind],facing);
         Vector2 center = project(o.x+(size.w-1)*.5f,o.y+(size.h-1)*.5f);
         center.y -= 52;
@@ -306,31 +331,32 @@ static void shop_pickups(Station station, int food)
                 game.camera = (TownCamera){center,zoom};
                 game.camera.center.x -= offset/zoom_scale(zoom);
                 Rectangle box = object_box(&game,&art,o,facing);
-                ShopBadge b = shop_badge(&game,o.kind,box,facing,&shop,false);
-                CHECK(b.number == shop.number && pick(b.center) == shop.id);
+                ShopBadge b = shop_badge(&game,o.kind,box,facing,ready,false);
+                CHECK(b.number == ready->number && in_view(b.center) && pick(b.center) == ready->id);
                 float w = b.max_width*b.scale;
                 Rectangle plate = {b.center.x-w*.5f,b.center.y-15*b.scale,w,32*b.scale};
+                CHECK(plate.height >= 15 && in_view((Vector2){plate.x,plate.y}));
+                CHECK(in_view((Vector2){plate.x+plate.width,plate.y+plate.height}));
                 Rectangle bubbles[PICKUP_CAPACITY];
                 game.pointer = b.center;
                 ui.act = (Action){0};
-                CHECK(pickup_targets(&ui,bubbles) == shop.slots);
+                CHECK(pickup_targets(&ui,bubbles) == ready->slots);
                 CHECK(ui.act.type == ACT_NONE);
-                for (int i = 0; i < shop.slots; ++i) {
+                for (int i = 0; i < ready->slots; ++i) {
                     CHECK(!CheckCollisionRecs(plate,bubbles[i]));
                     CHECK(!CheckCollisionRecs(box,bubbles[i]));
                     CHECK(bubbles[i].y == bubbles[i < 4 ? 0 : 4].y);
                     game.pointer = (Vector2){bubbles[i].x+bubbles[i].width/2,bubbles[i].y+bubbles[i].height/2};
                     pickup_bubbles(&ui);
-                    CHECK(ui.act.type == ACT_BRANCH_PICKUP && ui.act.value == i);
+                    CHECK(ui.act.type == ACT_BRANCH_PICKUP && ui.act.value == first+i);
                 }
-                if (shop.slots == 7) CHECK(bubbles[4].y < bubbles[0].y);
-                game.branch_moving = shop.id;
+                if (ready->slots == 7) CHECK(bubbles[4].y < bubbles[0].y);
+                game.branch_moving = ready->id;
                 CHECK(!pickup_targets(&ui,NULL));
                 game.branch_moving = 0;
             }
         }
     }
-    shop = saved;
 }
 
 static void overlap(void)
@@ -360,8 +386,8 @@ static void overlap(void)
 }
 
 // Two sites in the same chain, on opposite sides of the original map edge.
-// Both the signed walk and the on-site pose must resolve the third address.
-static void builder(void)
+// Both the signed walk and the on-site pose must resolve the newest address.
+static void builder(int number)
 {
     game = (Game){.mode=STORY,.walk_seed=145,.drag_food=-1,.moving=-1};
     day_init(&game.day);
@@ -377,18 +403,25 @@ static void builder(void)
     game.day.lots[PATRICK_LOT] = (Cell){1,10};
     CHECK(day_town(&game.day,&game.town) && city_sync_story(city,&game.town));
     CityBranch grills[] = {
-        {.id=CITY_DYNAMIC,.station=GRILL,.number=2,.at={4,10},.construction=500},
-        {.id=CITY_DYNAMIC+1,.station=GRILL,.number=3,.at={-7,10},.construction=500,.facing=2}
+        {.id=CITY_DYNAMIC,.station=GRILL,.number=2,.at={9,10}},
+        {.id=CITY_DYNAMIC+1,.station=GRILL,.number=3},
+        {.id=CITY_DYNAMIC+2,.station=GRILL,.number=4}
     };
+    CityBranch *other = &grills[number-3], *site = &grills[number-2];
+    other->at = (Cell){4,10};
+    site->at = (Cell){-7,10};
+    site->facing = 2;
+    other->construction = site->construction = 500;
     city->branches = grills;
-    city->branch_count = city->branch_capacity = 2;
-    for (int i = 0; i < 2; ++i) {
+    city->branch_count = city->branch_capacity = number-1;
+    for (int i = 0; i < number-1; ++i) {
         city_occupy(city,branch_object(&grills[i]),footprints[KRUSTY_KRAB],grills[i].id);
-        game.day.branch_sites |= branch_site_bit(GRILL,grills[i].number);
+        if (grills[i].construction) game.day.branch_sites |= branch_site_bit(GRILL,grills[i].number);
     }
     game.neighbors[KRABS] = (Cell){26,26};
     game.neighbors[PATRICK] = (Cell){1,15};
-    int target = branch_target(GRILL,3);
+    int target = branch_target(GRILL,number);
+    CHECK(target && branch_builder_number(-target) == number && branch_builder_station(target) == GRILL);
     game.day.builder = -target;
     walk_reset(&game);
     Walker *w = &game.walkers[PATRICK];
@@ -398,20 +431,21 @@ static void builder(void)
     CHECK(game.day.builder == target && w->build_site == target && w->cell.x < 0);
     walk_reset(&game);
     CHECK(w->build_site == target && w->cell.x < 0 && !city_at(city,w->cell));
-    // Replan after the third site turns and moves east within the same parcel.
+    // Replan after the assigned site turns and moves east within the same parcel.
     Cell old = w->cell;
-    city_occupy(city,branch_object(&grills[1]),footprints[KRUSTY_KRAB],0);
-    grills[1].at = (Cell){-6,13};
-    grills[1].facing = 1;
-    city_occupy(city,branch_object(&grills[1]),oriented(footprints[KRUSTY_KRAB],1),grills[1].id);
+    city_occupy(city,branch_object(site),footprints[KRUSTY_KRAB],0);
+    site->at = (Cell){-6,13};
+    site->facing = 1;
+    city_occupy(city,branch_object(site),oriented(footprints[KRUSTY_KRAB],1),site->id);
     game.day.builder = -target;
     walk_layout_changed(&game,KRUSTY_KRAB);
     for (int i = 0; i < TRIP_LIMIT && game.day.builder < 0; ++i) walk_step(&game,1);
     CHECK(w->build_site == target && w->cell.x < 0 && w->cell.x > old.x && !city_at(city,w->cell));
     CHECK(!city_branches_step(city,10,false));
-    CHECK(grills[0].construction == 490 && grills[1].construction == 480);
+    CHECK(other->construction == 490 && site->construction == 480);
     CHECK(city_branches_step(city,240,false));
-    CHECK(grills[0].construction == 250 && !grills[1].construction && !grills[1].opening && !game.day.builder);
+    CHECK(other->construction == 250 && !site->construction && !site->opening && !game.day.builder);
+    CHECK(game.day.branch_sites == branch_site_bit(GRILL,other->number));
     city->branches = NULL;
     city_free(city);
     game.city = NULL;
@@ -438,14 +472,14 @@ int main(void)
         shop.number = number;
         for (size_t i = 0; i < sizeof shops/sizeof *shops; ++i) {
             Station station = shops[i].station;
-            if (station != GRILL || number == 3) badges(station,shops[i].rear,sheet);
-            if (number == 3 || gift_item(shops[i].food)) shop_pickups(station,shops[i].food);
+            if (station != GRILL || number > 2) badges(station,shops[i].rear,sheet,shops[i].food);
             turns(station);
             overlays(station);
         }
         overlap();
     }
     UnloadImage(sheet);
-    builder();
+    builder(3);
+    builder(4);
     return 0;
 }

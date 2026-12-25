@@ -24,8 +24,14 @@ static const struct {
     [COUNTER_SHAKE_3] = {SHAKE_BAR,3,-1,"KelpShake 3"},
     [COUNTER_BAKERY_3]= {OVEN,3,-1,"Bakery 3"},
     [COUNTER_JUICE_3] = {JUICER,3,-1,"Juice Bar 3"},
-    [COUNTER_ICE_3]   = {FREEZER,3,-1,"Ice Cream Shop 3"}
+    [COUNTER_ICE_3]   = {FREEZER,3,-1,"Ice Cream Shop 3"},
+    [COUNTER_GRILL_4] = {GRILL,4,-1,"Krusty Krab 4"},
+    [COUNTER_SHAKE_4] = {SHAKE_BAR,4,-1,"KelpShake 4"},
+    [COUNTER_BAKERY_4]= {OVEN,4,-1,"Bakery 4"},
+    [COUNTER_JUICE_4] = {JUICER,4,-1,"Juice Bar 4"},
+    [COUNTER_ICE_4]   = {FREEZER,4,-1,"Ice Cream Shop 4"}
 };
+_Static_assert(COUNTER_SHOPS == 5*BRANCH_LIMIT, "Five counters per location number");
 
 int counter_index(Station station, int number)
 {
@@ -66,7 +72,7 @@ static CityId open_branch(const City *city, Station station, int number)
 
 bool counter_open(const City *city)
 {
-    // A third location can finish while the second is still a site or awaiting its banner.
+    // A later location can finish while the second is still a site or awaiting its banner.
     for (int n = 2; n <= BRANCH_LIMIT; ++n)
         if (open_branch(city,GRILL,n) || open_branch(city,SHAKE_BAR,n))
             return day_housing_status(city->story) == HOUSING_READY;

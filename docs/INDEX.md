@@ -173,18 +173,18 @@ to whole batches. Capacity is derived from the town, not stored separately.
 | Item | Starting capacity | Fully expanded |
 |---|---:|---:|
 | Tomatoes, lettuce, onions, potatoes and kelp | 40 (3 plots) | 250 (24 plots) |
-| Krabby Patty, Salad, Sea Sir Salad, Jelly Patty and Kelp Fries | 10 (2 grill slots) | 55 (7 original + 2 per additional grill) |
-| Patty and ketchup | 20 | 65 |
-| Bun, plain Toast and Sponge Cake Square Bake | 20 | 70 (7 original + 3 per additional Bakery) |
-| Banana Banana Bread | 10 | 60 |
-| Croutons | 24 (3 batches) | 104 (13 batches) |
+| Krabby Patty, Salad, Sea Sir Salad, Jelly Patty and Kelp Fries | 10 (2 grill slots) | 65 (7 original + 2 per additional grill) |
+| Patty and ketchup | 20 | 75 |
+| Bun, plain Toast and Sponge Cake Square Bake | 20 | 85 (7 original + 3 per additional Bakery) |
+| Banana Banana Bread | 10 | 75 |
+| Croutons | 24 (3 batches) | 128 (16 batches) |
 | Jellied Toast | 10 (1 kitchen slot) | 35 (6 slots) |
-| Apples, oranges, lemons and limes | 40 | 90 each (7 market slots); 12 matching trees guarantee at least 72 |
-| Bananas / each of six Juice Bar drinks | 40 / 10 | 90 (7 fruit slots) / 35 (7 presses) |
-| Sea Salt Ice Cream and Salty Banana / Banana Ice Cream | 10 / 20 | 110 / 120 (21 freezers) |
+| Apples, oranges, lemons and limes | 40 | 110 each (9 market slots); 12 matching trees guarantee at least 72 |
+| Bananas / each of six Juice Bar drinks | 40 / 10 | 110 (9 fruit slots) / 45 (9 presses) |
+| Sea Salt Ice Cream and Salty Banana / Banana Ice Cream | 10 / 20 | 145 / 155 (28 freezers) |
 | Flower and Cup Coral | 40 (1 pot) | 150 (12 pots) |
-| Friendly Flower Bouquet and Capsize For Her | 10 (1 slot) | 110 per gift (7 slots at each of three addresses) |
-| Kelp Shake | 10 (2 blenders) | 30 (6 blenders) |
+| Friendly Flower Bouquet and Capsize For Her | 10 (1 slot) | 145 per gift (7 slots at each of four addresses) |
+| Kelp Shake | 10 (2 blenders) | 40 (8 blenders) |
 | Chum Chunks / Patty / Burger | 21 / 20 / 10 | 21 / 25 / 15 |
 
 Currency is separate. Older over-limit stock remains
@@ -1617,26 +1617,31 @@ facing, crop and remaining ticks. The existing lot mask distinguishes
 (-1, -1) from an absent pot. A stale save cannot replace a pot placement,
 move or harvest, including in Story before the first paid pot.
 
-**Third locations (HEX-586, HEX-592, HEX-594):** At 25 occupied civilian
-homes and 200 civilian meals, each eligible chain can have three locations.
-Open the original and buy number 2 before buying number 3. Sites count, so
-the two purchases can overlap if both workers are free. Each address uses
+**Third and fourth locations (HEX-586, HEX-592, HEX-594):** At 25 occupied
+civilian homes and 200 civilian meals, each eligible chain can have three
+locations. At 35 homes and 300 meals, each can have four. Open the original
+and buy the other locations in order within that chain. Sites count, so
+two purchases can overlap if both workers are free. Each address uses
 the second shop's price, duration and starting capacity. Only Krusty Krab 2
-has the illuminated marquee and Grand Opening. Number 3 uses a numbered
-plate and opens automatically. The 35/300 milestone is a preview.
+has the illuminated marquee and Grand Opening. Numbers 3 and 4 have upright
+plates and open automatically. The 45/400 milestone is a preview.
 With eight kelp in reserve and immediate harvesting, twenty kelp plots
 can supply all six base-speed blenders for 120 shakes per production hour.
+Eight blenders consume 320 kelp per hour. All 24 plots together yield 288.
+Start with ripe plots and 32 extra kelp to make 160 shakes in the first hour.
 
 | What | Paths | Checks |
 |---|---|---|
 | Ownership, work and production | `src/core/{branches.c,branches.h,branch_jobs.c,work.c,day.h,city_save.c}`, `tests/{branches,branch_jobs,counter_save}_test.c` | Look up a sibling with `city_numbered`, retain its permanent ID. `branch_target` and `branch_site_bit` use the station and address number. Move, finish and reload one site while Patrick is working at another. |
 | Locations, menus and guidance | `src/{city_menu.c,city_menu.h,editor.c,game.h,restaurant.c,story.c}`, `src/ui/{activities,city,level,menus,neighborhood,production,recipes,story,tasks,wishes}.c`, `tests/{city_menu,passport,station_audio}_test.c` | Group each chain on one Locations page. Check Build → Gifts, local purchases, boosts, shared upgrades, blocked pickups, the selected pot return address and stale confirmations. |
-| Map and pickups | `src/render/{town.c,lighting.c,homes.h,walk.c}`, `src/ui/{widgets.c,widgets.h,pickups.c}`, `src/pickups.h`, `tests/{branch_render,pantry}_test.c` | Reuse existing shop art. Check placement, signs, all facings, night lighting, hit targets, free moves and full queues at all three shops. |
-| Counter addresses | `src/core/{counter.h,counter.c,counter_walk.c,demand.c}`, `tests/{civilian_wishes,demand,counter_save}_test.c` | Counters 11–15 belong to the third grill, shake bar, Bakery, Juice Bar and Ice Cream Shop, respectively. All 15 can hold 60 servings in total. |
+| Map and pickups | `src/render/{town.c,lighting.c,homes.h,walk.c}`, `src/ui/{widgets.c,widgets.h,pickups.c}`, `src/pickups.h`, `tests/{branch_render,pantry}_test.c` | Reuse existing shop art. Check placement, signs, all facings, night lighting, hit targets, free moves and full queues at all four shops. |
+| Counter addresses | `src/core/{counter.h,counter.c,counter_walk.c,demand.c}`, `tests/{civilian_wishes,demand,counter_save}_test.c` | Counters 11–15 belong to the third grill, shake bar, Bakery, Juice Bar and Ice Cream Shop, respectively. IDs 16–20 follow the same order for fourth locations. All 20 can hold 80 servings in total. |
 
-Buying any third location requires `BBCJ` (Wave 45). Keep the 100-byte
-branch records in purchase order with a unique number per chain. The
-builder flag applies to one record. The paid pot count may now be zero.
+Buying any third location requires `BBCJ` (Wave 45). Confirming the first
+fourth site requires `BBCK` (Wave 46). Both use the same 100-byte branch
+records in purchase order with a unique number per chain. The builder flag
+applies to one record. Rebuild the in-memory construction mask with
+`branch_site_bit` from the 24 possible builder targets. The paid pot count may be zero.
 Counter records continue to identify permanent addresses. Existing towns
 stay on the earliest format that represents their actual purchases.
 

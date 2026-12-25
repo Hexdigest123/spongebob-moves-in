@@ -104,6 +104,8 @@ static const char *build_tab(Station s)
 
 static void growth_row(Ui *ui, Station s, CityProgress p, float y)
 {
+    static const char *const ordinal[] = {[2]="2nd",[3]="3rd",[4]="4th"};
+    _Static_assert(BRANCH_LIMIT < sizeof ordinal/sizeof *ordinal,"Each offer needs an ordinal");
     const Game *g = ui->game;
     int kind = chain_kind(s);
     int open = city_locations(g->city,s,false), built = city_locations(g->city,s,true);
@@ -139,18 +141,18 @@ static void growth_row(Ui *ui, Station s, CityProgress p, float y)
             label(ui,step,858,y-13,222,21,UI_HONEY);
             label(ui,built ? "Finish construction" : TextFormat("Use the %s tab",build_tab(s)),
                   858,y+12,222,21,UI_CREAM);
-        } else if (allowed == 2) {
-            label(ui,TextFormat("3rd: %" PRIu64 "/%" PRIu64 " homes",p.homes,target.homes),858,y-13,222,21,UI_AQUA);
+        } else if (allowed < BRANCH_LIMIT) {
+            label(ui,TextFormat("%s: %" PRIu64 "/%" PRIu64 " homes",ordinal[allowed+1],p.homes,target.homes),
+                  858,y-13,222,21,UI_AQUA);
             label(ui,TextFormat("%" PRIu64 "/%" PRIu64 " meals",p.meals,target.meals),858,y+12,222,21,UI_CREAM);
         } else {
-            label(ui,TextFormat("%s: %" PRIu64 " homes",allowed < BRANCH_LIMIT ? "Next" : "Preview",target.homes),
-                  858,y-13,222,21,UI_AQUA);
+            label(ui,TextFormat("Preview: %" PRIu64 " homes",target.homes),858,y-13,222,21,UI_AQUA);
             label(ui,TextFormat("%" PRIu64 " meals",target.meals),858,y+12,222,21,UI_CREAM);
         }
     }
     if (offer)
         ui_bar_button(ui,UI_GREEN,(Rectangle){981,y-27,165,54},
-                      busy ? "2 jobs busy" : !afford ? "Need coins" : offer == 2 ? "Build 2nd" : "Build 3rd",
+                      busy ? "2 jobs busy" : !afford ? "Need coins" : TextFormat("Build %s",ordinal[offer]),
                       (Action){ACT_BRANCH_BUILD,branch_offer_key(s,offer)},afford && !busy);
     else ui_bar_button(ui,UI_BLUE,(Rectangle){981,y-27,165,54},
                        built > 1 ? "Locations" : built ? (open ? "Locate" : "Find site") :

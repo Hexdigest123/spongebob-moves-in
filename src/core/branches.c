@@ -17,8 +17,8 @@ static const struct { int price, duration, slots, builder; } second[STATION_COUN
 enum { TARGET_STRIDE = PERFUME_BUILDER-GRILL_BUILDER+1,
        LAST_TARGET = PERFUME_BUILDER+(BRANCH_LIMIT-2)*TARGET_STRIDE };
 _Static_assert(TARGET_STRIDE == 8, "Preserve the eight original builder targets");
-_Static_assert((BRANCH_LIMIT-1)*STATION_COUNT <= sizeof(uint32_t)*CHAR_BIT,
-               "One branch site bit per station and location");
+_Static_assert(LAST_TARGET-GRILL_BUILDER < sizeof(uint32_t)*CHAR_BIT,
+               "One branch site bit per builder target");
 _Static_assert((int)FREEZER_COUNT <= BRANCH_JOB_COUNT, "All purchased freezers need a job slot");
 _Static_assert((int)GIFT_SLOTS <= BRANCH_JOB_COUNT, "All purchased gift slots must fit in the branch");
 
@@ -78,8 +78,10 @@ Station branch_builder_station(int builder)
 
 uint32_t branch_site_bit(Station station, int number)
 {
-    if (!branch_target(station,number)) return 0;
-    return UINT32_C(1) << (station+(number-2)*STATION_COUNT);
+    // Builder targets cover just the eight expandable chains. Rebuild this
+    // mask from the address records on load; it isn't part of the save.
+    int target = branch_target(station,number);
+    return target ? UINT32_C(1) << (target-GRILL_BUILDER) : 0;
 }
 
 bool branch_building(const FirstDay *day, Station station)

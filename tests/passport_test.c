@@ -1551,7 +1551,7 @@ static void second_market_and_bakery(void)
     CityId bakery = city_branch(city,1)->id, market = city_branch(city,0)->id;
     restaurant_select(&game,bakery);
     press(880,521,ACT_BRANCH_FINISH);
-    CHECK(game.pending_branch_open == (1u << OVEN) && !counter_open(city));
+    CHECK(game.pending_branch_open == branch_site_bit(OVEN,2) && !counter_open(city));
     press(873,521,ACT_BRANCH_WELCOME);
     CHECK(game.panel == PRODUCTION_PANEL && game.station == OVEN);
     game.station = FRUIT; // A mismatched address can't buy even a current special.
@@ -1708,7 +1708,7 @@ static void finish_quotes(void)
     city_branches_step(city,1,false); // The displayed price stays the same.
     drag(3,finish);
     CHECK(game.dirty && !ice->construction && juice->construction && game.day.jelly == jelly-(price-1));
-    CHECK(game.pending_branch_open == (1u << FREEZER));
+    CHECK(game.pending_branch_open == branch_site_bit(FREEZER,2));
     city_free(city);
     game.city = NULL;
 }

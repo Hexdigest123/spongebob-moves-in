@@ -91,15 +91,17 @@ to continue crafting. Either purchase requires Wave 41 or later (BBCF).
 After Full house, Build > Gifts shows the numbered gift shops.
 Find or move an owned shop there, or open Expansion to see an offer.
 At 25 occupied civilian homes and 200 civilian meals you can build a third
-location of each of the eight businesses. Choose City > Expansion. Open
-the original first, then place number 2 before number 3. Two sites can
-build at once if both workers are free. Each third location has the same
-price, build time and starting slots as number 2. Only Krusty Krab 2
-gets the Grand Opening banner. Number 3 opens automatically.
-Use City > Locations to check all three queues and locate a shop.
+location of each of the eight businesses. At 35 homes and 300 meals you
+can build a fourth. Choose City > Expansion. Open the original first,
+then place numbers 2, 3 and 4 in order. You can build two sites at once
+if both workers are free. Each additional location has the same price,
+build time and starting slots as number 2. Only Krusty Krab 2 gets the
+Grand Opening banner. Numbers 3 and 4 open automatically.
+Use City > Locations to compare all four queues and locate a shop.
 Boosts and extra slots stay at that address. Upgrades and pantry stock
-are shared. Buying a third location requires Wave 45 or later (BBCJ).
-The fourth location at 35 homes and 300 meals is a preview.
+are shared. Buying a third location requires Wave 45 or later (BBCJ);
+buying a fourth requires Wave 46 or later (BBCK). The fifth location
+at 45 homes and 400 meals is a preview.
 Flower pots: open the Flower Shop and place the first six for free.
 At 15 occupied civilian homes and 100 civilian meals you can place six
 more for 400 coins each. No second shop is required. Choose Build > Gifts
@@ -123,6 +125,8 @@ Use -/+ to choose how many to plant and check the total before paying.
 Shift-click a ripe crop to harvest every ready plot with room in the pantry.
 With 24 plots, try 14 for kelp if four blenders are running. For six
 blenders, try 20 kelp plots and keep eight kelp in reserve between harvests.
+Eight blenders use 32 more kelp per hour than 24 plots can grow at base
+speed. For one full hour, start with 24 ripe plots and 32 kelp in stock.
 Orchard: open Barg'N-Mart and choose Build > Orchard. Story unlocks
 up to six trees of each kind. At 15 occupied civilian homes and 100 meals
 you can buy up to 12 of each kind, 48 trees in all. Find ripe tree favors
@@ -150,7 +154,7 @@ You can still deliver a free serving by hand. The held meal then stays
 on the counter for another customer. Withdraw everything for manual play.
 Counter stock needs at least BBCB for the first two grills, or BBCC for
 other counters. Newer purchases can require a later version, including
-BBCJ for any third shop.
+BBCJ for a third shop and BBCK for a fourth.
 Back up before switching to an earlier build.
 Drag meals from the Wishes tray onto a resident or their wish cloud.
 Use Shift-click to fill free slots or collect every ready job at a station.
