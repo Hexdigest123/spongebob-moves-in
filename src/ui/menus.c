@@ -220,7 +220,12 @@ static void place_bar(Ui *ui)
     }
     bool turn = catalog_rotatable(g->preview.kind);
     bool flip = catalog_flippable(g->preview.kind);
-    if (g->mode == STORY && g->branch_preview) {
+    if (g->mode == STORY && g->preview.kind == FESTIVAL_PENNANTS) {
+        snprintf(title,sizeof title,"%s Festival Pennants #%u",g->pennant_selected ? "Move" : "Place",
+                 (unsigned)pennant_key(g,g->pennant_moving));
+        if (ok) line = g->pinned ? "Free  /  Confirm or pick another spot" : "Click to pin beside a street";
+        else if (result == PLACE_OCCUPIED) line = "Leave room for doors and other buildings";
+    } else if (g->mode == STORY && g->branch_preview) {
         Station station = g->branch_station;
         snprintf(title,sizeof title,"%s %s %d",g->branch_moving ? "Move" : "Place",chain_name(station),g->branch_number);
         if (!branch_preview_current(g)) {
@@ -276,7 +281,9 @@ static void place_bar(Ui *ui)
         ui_bar_button(ui, UI_BLUE, (Rectangle){558, y-35, 164, 70}, "Flip (F)", ACT(ACT_FLIP, 0), true);
     int spread = turn ? 326 : flip ? 160 : 74;
     ui_icon_button(ui, UI_CANCEL, GLYPH_NONE, (Vector2){640-spread, y}, 96, "Cancel", ACT(ACT_CLOSE, 0), true);
-    int quote = g->mode == STORY && g->branch_preview ? branch_confirm_value(g) : new_pot ? g->pot_offer : 0;
+    int quote = g->mode == STORY && g->branch_preview ? branch_confirm_value(g) :
+                g->mode == STORY && g->preview.kind == FESTIVAL_PENNANTS ? pennant_key(g,g->pennant_moving) :
+                new_pot ? g->pot_offer : 0;
     ui_icon_button(ui, UI_TICK, GLYPH_NONE, (Vector2){640+spread, y-6}, 116, "Confirm",
                    ACT(ACT_CONFIRM, quote), ok && g->pinned);
 }
@@ -885,6 +892,7 @@ Action menus(const Game *game, const Art *art, bool draw)
         case FINDS_PANEL: finds_panel(&ui); break;
         case LEASH_PANEL: leash_panel(&ui); break;
         case DECOR_PANEL: decor_panel(&ui); break;
+        case PENNANT_PANEL: pennant_panel(&ui); break;
         case PAUSE_PANEL: pause_panel(&ui); break;
         case SAVE_ERROR_PANEL: save_error_panel(&ui); break;
         case SOUND_PANEL: sound_panel(&ui); break;
@@ -908,7 +916,7 @@ Action menus(const Game *game, const Art *art, bool draw)
         case CONSTRUCTION_PANEL: construction_panel(&ui); break;
         default: break;
         }
-        toast(&ui,game->panel == SCHOOL_PANEL ? 658 : 5);
+        toast(&ui,game->panel == SCHOOL_PANEL || game->panel == CITY_PANEL ? 658 : 5);
         level_banner(&ui,690);
     }
     if (game->mode == STORY && (game->panel == PRODUCTION_PANEL || game->panel == PLANT_PANEL ||

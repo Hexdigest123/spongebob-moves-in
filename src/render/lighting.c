@@ -439,8 +439,9 @@ static bool source_sprite(const LightScene *scene, size_t i, Sprite *s)
     if (i < (size_t)scene->count) *s = scene->lots[i];
     else {
         HomeSprite entry = scene->homes.items[i-scene->count];
-        if (entry.fish) return false;
-        bool site = *home_sprite_timer(entry) > 0;
+        const int *timer = home_sprite_timer(entry);
+        if (!timer) return false; // Fish and pennants still mask lights behind them.
+        bool site = *timer > 0;
         int kind = home_sprite_object(entry).kind;
         if (site && (!entry.branch || (entry.branch->number == 2 &&
             kind != FLOWER_SHOP && kind != PERFUME_SHOP))) return false;
@@ -864,7 +865,7 @@ void draw_lighting(const Game *g, const Art *art)
 void preview_light(const Game *g, const Art *art, Rectangle box)
 {
     float night = night_amount(g->sky_ticks);
-    if (night <= .08f) return;
+    if (night <= .08f || !windows(g->preview.kind,g->preview_flipped)[0].rx) return;
     Sprite s = {box,g->preview.kind,0,g->moving,true,g->preview_flipped,
                 light_address(g,g->preview,g->moving)};
     float z = zoom_scale(g->camera.zoom);

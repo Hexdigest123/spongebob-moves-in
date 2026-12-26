@@ -50,8 +50,8 @@ static bool append(HomeView *view, size_t *capacity, HomeSprite sprite)
     return true;
 }
 
-static bool append_building(const Game *g, const Art *art, Rectangle area, HomeView *view,
-                            size_t *capacity, HomeSprite s)
+static bool append_object(const Game *g, const Art *art, Rectangle area, HomeView *view,
+                          size_t *capacity, HomeSprite s)
 {
     Object o = home_sprite_object(s);
     if ((unsigned)o.kind >= KIND_COUNT) return true;
@@ -74,7 +74,7 @@ HomeView visible_homes(const Game *g, const Art *art, Rectangle area)
     for (size_t i = 0; i < count; ++i) {
         const CityHome *h = city_home(g->city,i);
         if ((g->tool != PLACE || g->house_moving != h->id) &&
-            !append_building(g,art,area,&view,&capacity,(HomeSprite){.home=h})) break;
+            !append_object(g,art,area,&view,&capacity,(HomeSprite){.home=h})) break;
         if (h->construction || h->phase == HOUSE_SITE || h->phase == HOUSE_INSIDE) continue;
         float opacity = 1;
         if (h->phase == HOUSE_ENTER || h->phase == HOUSE_EXIT) opacity -= door_progress(h);
@@ -96,7 +96,13 @@ HomeView visible_homes(const Game *g, const Art *art, Rectangle area)
     for (size_t i = 0; i < count; ++i) {
         const CityBranch *b = city_branch(g->city,i);
         if (g->tool == PLACE && g->branch_moving == b->id) continue;
-        if (!append_building(g,art,area,&view,&capacity,(HomeSprite){.branch=b})) break;
+        if (!append_object(g,art,area,&view,&capacity,(HomeSprite){.branch=b})) break;
+    }
+    count = city_pennant_count(g->city);
+    for (size_t i = 0; i < count; ++i) {
+        const CityPennant *p = city_pennant(g->city,i);
+        if (!p->placed || (g->tool == PLACE && g->pennant_moving == p->id)) continue;
+        if (!append_object(g,art,area,&view,&capacity,(HomeSprite){.pennant=p})) break;
     }
     if (view.count > 1) qsort(view.items,view.count,sizeof *view.items,compare_sprites);
     return view;

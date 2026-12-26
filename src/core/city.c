@@ -304,7 +304,7 @@ static PlaceResult parcel_space(const City *city, Object o, Footprint f)
 
 PlaceResult city_check_story(const City *city, const Town *town, Object o, int moving, int facing)
 {
-    if (!city || !town) return PLACE_INVALID;
+    if (!city || !town || o.kind == FESTIVAL_PENNANTS) return PLACE_INVALID;
     PlaceResult result = day_check_facing(city->story,town,o,moving,facing);
     if (result != PLACE_OK) return result;
     Footprint f = oriented(footprints[o.kind],facing);
@@ -334,7 +334,7 @@ static bool clear_of_paths(const Town *town, Cell at, Footprint f)
 
 bool city_validate_layout(const City *city, const Town *town)
 {
-    if (!city || !town || town->count < DAY_OPENING || town->count > MAX_OBJECTS) return false;
+    if (!city_cursor_valid(city) || !town || town->count < DAY_OPENING || town->count > MAX_OBJECTS) return false;
     for (size_t i = 0; i < city->home_count; ++i)
         if (!clear_of_paths(town,city->homes[i].at,footprints[CIVILIAN_HOME])) return false;
     for (size_t i = 0; i < city->branch_count; ++i) {
@@ -342,10 +342,15 @@ bool city_validate_layout(const City *city, const Town *town)
         int kind = chain_kind(b->station);
         if (kind < 0 || !clear_of_paths(town,b->at,oriented(footprints[kind],b->facing))) return false;
     }
+    for (size_t i = 0; i < city->pennant_count; ++i) {
+        const CityPennant *p = city->pennants+i;
+        if (p->placed && (!clear_of_paths(town,p->at,footprints[FESTIVAL_PENNANTS]) ||
+                          city_at(city,p->at) != p->id)) return false;
+    }
     for (int i = 0; i < town->count; ++i) {
         Footprint f = town_footprint(town,footprints,i);
         Object o = town->objects[i];
-        if (f.w <= 0 || f.h <= 0 || o.x > INT_MAX-f.w || o.y > INT_MAX-f.h ||
+        if (o.kind == FESTIVAL_PENNANTS || f.w <= 0 || f.h <= 0 || o.x > INT_MAX-f.w || o.y > INT_MAX-f.h ||
             parcel_space(city,o,f) != PLACE_OK) return false;
     }
     return true;
@@ -403,7 +408,8 @@ bool city_undo_roads(City *city, size_t mark)
 bool city_clear(City *city, Cell c, int part)
 {
     CityParcel *p = parcel_at(city,city_parcel(c));
-    if (!p || (unsigned)part >= 2 || day_owned(city->story,c) || city_cleared(city,c,part)) return false;
+    if (!p || (unsigned)part >= 2 || day_owned(city->story,c) || city_at(city,c) ||
+        city_cleared(city,c,part)) return false;
     p->edits[local_cell(c)] |= CITY_CLEAR_0 << part;
     return true;
 }
@@ -458,6 +464,13 @@ bool city_get(const City *city, CityId id, CityRecord *out)
             CivilianWish w = home->wish;
             *out = (CityRecord){.type=CITY_NEIGHBOR,.id=id,
                                 .neighbor={home->id,w.offer ? w.food : home->favorite,w.wait,w.served}};
+            return true;
+        }
+        const CityPennant *p = city_pennant_by_id(city,id);
+        if (p) {
+            CityBuilding b = {.object={FESTIVAL_PENNANTS,p->at.x,p->at.y},.facing=p->facing,
+                              .placement=p->placed ? CITY_PLACED : CITY_STORED};
+            *out = (CityRecord){.type=CITY_BUILDING,.id=id,.building=b};
             return true;
         }
     }
@@ -660,6 +673,7 @@ void city_free(City *city)
     free(city->records);
     free(city->homes);
     free(city->branches);
+    free(city->pennants);
     free(city->paving);
     free(city);
 }
@@ -768,8 +782,8 @@ static bool valid_owner(const City *city, const CityRecord *record)
 
 bool city_restore(City *city, CityRecord record)
 {
-    // Engineering records precede all permanent houses and shops.
-    if (!city || city->home_count || city->branch_count ||
+    // Engineering records precede all permanent houses, shops and prizes.
+    if (!city || city->home_count || city->branch_count || city->pennant_count ||
         record.id < city->next_id || record.id == UINT64_MAX) return false;
     if (record.type == CITY_BUILDING) {
         if (!city_can_place(city,record.building,0)) return false;

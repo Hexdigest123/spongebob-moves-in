@@ -174,6 +174,19 @@ Counter stock needs at least BBCB for the first two grills, or BBCC for
 other counters. Newer purchases can require a later version, including
 BBCJ for a third shop and BBCK for a fourth.
 Back up before switching to an earlier build.
+At 15 occupied civilian homes and 100 civilian meals, open Build > City >
+Projects to host a Neighborhood Food Festival for free. There is no deadline.
+Serve 12 civilian wishes from at least six different diners. Use three
+dishes from the festival menu, or two if the goal shows two. The special
+is a suggestion. Choose a dish to find a diner. Hand deliveries and meals
+collected at counters count. Servings lists the meals that helped a goal.
+Canceling keeps normal rewards and city progress. You can skip every
+festival and still unlock every expansion.
+When all three goals are green, claim your pennants in Projects. Place
+one length per clear tile. Flip (F) to turn a corner. Click the pennants
+to move them or Put away. Restore them for free in Build > Decor > Storage.
+Each festival earns another length. Active festivals and earned pennants
+require Wave 52 or later (BBCO).
 Drag meals from the Wishes tray onto a resident or their wish cloud.
 Use Shift-click to fill free slots or collect every ready job at a station.
 Once Patrick and Squidward move in, Q > Requests pairs two stocked wishes.

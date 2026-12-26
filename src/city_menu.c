@@ -3,6 +3,8 @@
 #include "core/level.h"
 #include "editor.h"
 
+#include <limits.h>
+
 static const Station shops[] = {GRILL,SHAKE_BAR,OVEN,JUICER,FREEZER,FRUIT,FLORIST,PERFUMERY};
 enum { SHOP_COUNT = sizeof shops/sizeof shops[0] };
 
@@ -49,6 +51,36 @@ static void locations(const City *city, CityPage *v, size_t page, Station focus)
     for (int i = 0; i < v->count; ++i) v->items[i] = rows[start[v->page]+i];
 }
 
+static bool projects_page(const Game *g, CityPage *v)
+{
+    const Festival *active = festival_active(g->city);
+    if (active) v->festival = *active;
+    else if (!festival_preview(g->city,&v->festival)) {
+        v->pages = 1;
+        return true;
+    }
+    if (g->overview.project == PROJECT_LOG) {
+        size_t first = paginate(v,g->overview.page,v->festival.count);
+        for (int i = 0; i < v->count; ++i) v->items[i] = (int)first+i;
+        return true;
+    }
+    if (g->overview.project == PROJECT_CANCEL) {
+        v->pages = 1;
+        return true;
+    }
+    if (g->overview.dish >= 0) return false;
+
+    // Keep the accepted menu in a stable order even when wishes change
+    // between pressing a row and releasing it. Always show the special first.
+    city_demand(g->city,&g->day,DEMAND_CIVILIANS,&v->demand);
+    int menu[FOOD_COUNT] = {v->festival.featured}, n = 1;
+    for (int food = 0; food < FOOD_COUNT; ++food)
+        if (food != menu[0] && (v->festival.eligible & (UINT64_C(1)<<food))) menu[n++] = food;
+    size_t first = paginate(v,g->overview.page,n);
+    for (int i = 0; i < v->count; ++i) v->items[i] = menu[first+i];
+    return true;
+}
+
 void city_menu_page(const Game *g, CityPage *v)
 {
     *v = (CityPage){0};
@@ -63,7 +95,9 @@ void city_menu_page(const Game *g, CityPage *v)
         return;
     }
 
-    DemandFilter filter = g->overview.filter;
+    bool projects = g->overview.tab == CITY_PROJECTS;
+    if (projects && projects_page(g,v)) return;
+    DemandFilter filter = projects ? DEMAND_CIVILIANS : g->overview.filter;
     city_demand(g->city,&g->day,filter,&v->demand);
     if ((unsigned)dish < FOOD_COUNT) {
         const DishDemand *d = &v->demand.dish[dish];
@@ -96,6 +130,77 @@ static void locate_diner(Game *g, const Diner *d, bool home)
     story_action(g,(Action){home ? ACT_HOUSE_VIEW : ACT_HOUSE_FOLLOW,0});
 }
 
+static void project_refresh(Game *g)
+{
+    g->overview.project_serial = g->overview.project_serial == INT_MAX ? 1 : g->overview.project_serial+1;
+    g->overview.project = PROJECT_MENU;
+    g->overview.dish = -1;
+    g->overview.page = g->overview.dish_page = 0;
+}
+
+// A pickup can happen while a panel is open. Report the latest goal when
+// the payout becomes visible, and retire old notices when changing rounds.
+const char *festival_notice(const City *city)
+{
+    const Festival *f = festival_active(city);
+    if (!f || !f->count) return "";
+    FestivalProgress p = festival_progress(f);
+    if (p.complete) return "   Claim prize: City > Projects";
+    if (p.meals < FESTIVAL_MEALS) return TextFormat("   Festival: %d/%d meals",p.meals,FESTIVAL_MEALS);
+    if (p.diners < FESTIVAL_DINERS) return TextFormat("   Festival: %d/%d diners",p.diners,FESTIVAL_DINERS);
+    return TextFormat("   Festival: %d/%d dishes",p.dishes,f->dish_goal);
+}
+
+static void project_action(Game *g, const CityPage *v, Action a)
+{
+    if (g->overview.tab != CITY_PROJECTS || g->overview.dish >= 0 ||
+        g->overview.project_serial != a.value || city_story(g->city) != &g->day) return;
+    const Festival *active = festival_active(g->city);
+    bool complete = active && festival_progress(active).complete;
+    bool menu = g->overview.project == PROJECT_MENU;
+    if (a.type == ACT_FESTIVAL_STOP || a.type == ACT_FESTIVAL_LOG) {
+        if (!menu || !active || (a.type == ACT_FESTIVAL_STOP ? complete : !active->count)) return;
+        g->overview.project = a.type == ACT_FESTIVAL_STOP ? PROJECT_CANCEL : PROJECT_LOG;
+        g->overview.dish_page = v->page;
+        g->overview.page = 0;
+        g->cue = CUE_TAP;
+        g->message_time = 0;
+        return;
+    }
+    if (a.type == ACT_FESTIVAL_STORAGE || a.type == ACT_FESTIVAL_CLAIM) {
+        if (!menu) return;
+        if (a.type == ACT_FESTIVAL_CLAIM) {
+            if (!complete) return;
+            if (!festival_claim(g->city)) {
+                editor_message(g,"Couldn't store your pennants. Your prize is still here.");
+                return;
+            }
+            g->dirty = true;
+            g->cue = CUE_COLLECT;
+            g->message_time = 0;
+        } else {
+            if (decoration_count(g) == (size_t)day_storage_count(&g->day)) return;
+            g->message_time = 0;
+            g->cue = CUE_OPEN;
+        }
+        g->panel = BUILD_PANEL;
+        g->build_page = STORAGE_PAGE;
+        g->storage_page = (int)((decoration_count(g)-1)/STORED_PER_PAGE);
+    } else if (a.type == ACT_FESTIVAL_ACCEPT) {
+        if (!menu || active || !v->festival.eligible || !festival_accept(g->city,&v->festival)) return;
+        g->dirty = true;
+        g->cue = CUE_OPEN;
+        g->message_time = 0;
+    } else if (a.type == ACT_FESTIVAL_CANCEL) {
+        if (g->overview.project != PROJECT_CANCEL || !active || complete || !festival_cancel(g->city)) return;
+        g->dirty = true;
+        g->cue = CUE_CLOSE;
+        editor_message(g,"Festival canceled. All your meal rewards and city progress are safe.");
+    } else return;
+    if (a.type != ACT_FESTIVAL_STORAGE) g->counter_festival = false;
+    project_refresh(g);
+}
+
 void city_menu_action(Game *g, Action a)
 {
     if (!g->city || g->mode != STORY || g->tool != BROWSE || g->drag_food >= 0 ||
@@ -120,9 +225,8 @@ void city_menu_action(Game *g, Action a)
         }
         g->overview.parent = g->panel;
         g->overview.tab = CITY_GROWTH;
+        project_refresh(g);
         g->overview.page = page;
-        g->overview.dish_page = 0;
-        g->overview.dish = -1;
         g->overview.filter = DEMAND_ALL;
         g->panel = CITY_PANEL;
         g->cue = CUE_OPEN;
@@ -133,6 +237,7 @@ void city_menu_action(Game *g, Action a)
     CityPage v;
     city_menu_page(g,&v);
     int value = a.value;
+    bool projects = g->overview.tab == CITY_PROJECTS;
     // A home can open or a diner can collect a meal between press and release.
     // Once Build replaces Locate or Locations, discard the old shortcut.
     if (g->overview.tab == CITY_GROWTH && (a.type == ACT_CITY_SHOP || a.type == ACT_CITY_LOCATIONS)) {
@@ -142,6 +247,10 @@ void city_menu_action(Game *g, Action a)
         if (a.type != current) return;
     }
     switch (a.type) {
+    case ACT_FESTIVAL_ACCEPT: case ACT_FESTIVAL_LOG: case ACT_FESTIVAL_STOP:
+    case ACT_FESTIVAL_CANCEL: case ACT_FESTIVAL_CLAIM: case ACT_FESTIVAL_STORAGE:
+        project_action(g,&v,a);
+        return;
     case ACT_CITY_PAGE:
         if (value == -1 && v.page) g->overview.page = v.page-1;
         else if (value == 1 && v.page+1 < v.pages) g->overview.page = v.page+1;
@@ -150,8 +259,7 @@ void city_menu_action(Game *g, Action a)
     case ACT_CITY_TAB:
         if ((unsigned)value >= CITY_TABS) return;
         g->overview.tab = value;
-        g->overview.page = g->overview.dish_page = 0;
-        g->overview.dish = -1;
+        project_refresh(g);
         break;
     case ACT_CITY_LOCATIONS: {
         if ((unsigned)value >= STATION_COUNT || !city_second(g->city,value)) return;
@@ -159,7 +267,7 @@ void city_menu_action(Game *g, Action a)
             int row = 0;
             while (row < v.count && v.items[row] != value) ++row;
             if (row == v.count) return;
-        } else if (g->overview.tab != CITY_DEMAND || (unsigned)g->overview.dish >= FOOD_COUNT ||
+        } else if ((!projects && g->overview.tab != CITY_DEMAND) || (unsigned)g->overview.dish >= FOOD_COUNT ||
                    recipes[g->overview.dish].station != (Station)value) return;
         locations(g->city,&v,0,value);
         g->overview.tab = CITY_SHOPS;
@@ -175,7 +283,8 @@ void city_menu_action(Game *g, Action a)
         g->overview.page = g->overview.dish_page = 0;
         break;
     case ACT_CITY_DISH:
-        if (g->overview.tab != CITY_DEMAND || g->overview.dish >= 0) return;
+        if ((projects ? g->overview.project != PROJECT_MENU : g->overview.tab != CITY_DEMAND) ||
+            g->overview.dish >= 0) return;
         for (int i = 0; i < v.count; ++i) {
             if (v.items[i] != value) continue;
             g->overview.dish = value;
@@ -186,7 +295,7 @@ void city_menu_action(Game *g, Action a)
         }
         return;
     case ACT_CITY_DINER: case ACT_CITY_HOME:
-        if (g->overview.tab != CITY_DEMAND || g->overview.dish < 0) return;
+        if ((!projects && g->overview.tab != CITY_DEMAND) || g->overview.dish < 0) return;
         for (int i = 0; i < v.count; ++i) {
             const Diner *d = v.diners+i;
             // Mouse-down and release must identify the same person even if
@@ -198,7 +307,7 @@ void city_menu_action(Game *g, Action a)
         }
         return;
     case ACT_CITY_SHOP: {
-        if (g->overview.tab == CITY_DEMAND || (unsigned)value >= STATION_COUNT ||
+        if (projects || g->overview.tab == CITY_DEMAND || (unsigned)value >= STATION_COUNT ||
             chain_kind(value) < 0) return;
         for (int i = 0; i < v.count; ++i) {
             if (v.items[i] != value) continue;

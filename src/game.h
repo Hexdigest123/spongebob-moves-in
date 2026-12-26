@@ -11,6 +11,7 @@
 #include "core/housing.h"
 #include "core/branches.h"
 #include "core/counter.h"
+#include "core/pennants.h"
 #include "audio.h"
 #include "pickups.h"
 #include <stddef.h>
@@ -24,7 +25,7 @@ typedef enum { NO_PANEL, BUILD_PANEL, PAUSE_PANEL, HELP_PANEL, RESET_PANEL,
                    WORKSHOP_PANEL, POLICE_PANEL, LEASH_PANEL, DAILY_PANEL, OUTING_PANEL, FINDS_PANEL,
                       MUSEUM_PANEL, COOKOFF_PANEL, PASSPORT_PANEL, ALLOWANCE_PANEL, CINEMA_PANEL, JAIL_PANEL,
                        SAVE_ERROR_PANEL, BRUSH_PANEL, HOUSES_PANEL, HOUSE_PANEL, CITY_PANEL,
-                        RESTAURANT_PANEL, PLANT_PANEL, COUNTER_PANEL, COUNTER_EDIT_PANEL } Panel;
+                        RESTAURANT_PANEL, PLANT_PANEL, COUNTER_PANEL, COUNTER_EDIT_PANEL, PENNANT_PANEL } Panel;
 typedef enum { SANDBOX, STORY } Mode;
 typedef enum { SLOT_FREE, SLOT_SAVED, SLOT_INVALID } SlotState;
 typedef struct { SlotState state; FirstDay day; } SaveSlot;
@@ -78,9 +79,13 @@ typedef enum {
     ACT_CITY_HOME, ACT_CITY_SHOP, ACT_CITY_LOCATIONS, ACT_BRANCH_BUILD, ACT_BRANCH_FIND, ACT_BRANCH_MOVE,
     ACT_BRANCH_WELCOME, ACT_BRANCH_FINISH, ACT_BRANCH_PICKUP, ACT_BRANCH_BUILDER,
     ACT_COUNTER, ACT_COUNTER_STOCK, ACT_COUNTER_WITHDRAW, ACT_COUNTER_DELTA, ACT_COUNTER_CONFIRM,
-    ACT_GIFT_EXPANSION, ACT_GIFT_MOVE, ACT_FIND_POT, ACT_GARDEN_PAGE
+    ACT_GIFT_EXPANSION, ACT_GIFT_MOVE, ACT_FIND_POT, ACT_GARDEN_PAGE,
+    ACT_FESTIVAL_ACCEPT, ACT_FESTIVAL_LOG, ACT_FESTIVAL_STOP, ACT_FESTIVAL_CANCEL,
+    ACT_FESTIVAL_CLAIM, ACT_FESTIVAL_STORAGE,
+    ACT_PENNANT_MOVE, ACT_PENNANT_STORE, ACT_PENNANT_RESTORE
 } ActionType;
-enum { CITY_GROWTH, CITY_DEMAND, CITY_SHOPS, CITY_TABS, CITY_ROWS = 4 };
+enum { CITY_GROWTH, CITY_DEMAND, CITY_SHOPS, CITY_PROJECTS, CITY_TABS, CITY_ROWS = 4 };
+enum { PROJECT_MENU, PROJECT_LOG, PROJECT_CANCEL };
 const char *gene_review(int edition);
 enum { ORCHARD_PAGE = 7, STORAGE_PAGE, GIFT_PAGE, STORED_PER_PAGE = 6 };
 enum { HOUSE_PAGE_SIZE = 4 };
@@ -152,6 +157,7 @@ typedef struct {
     FirstDay day;
     City *city; // Borrowed from the platform session. Game snapshots never free this.
     CityId branch_selected, branch_moving;
+    CityId pennant_selected, pennant_moving;
     CounterReview counter;
     bool branch_preview;
     Station branch_station;
@@ -186,6 +192,7 @@ typedef struct {
     unsigned pending_finds; // Announce new arrivals once the map is visible.
     uint32_t pending_branch_open; // One notice per address, after higher-priority Story messages.
     int counter_meals;
+    bool counter_festival;
     Payout counter_rewards; // Combine live pickups until the HUD can show them.
     Panel finds_return;
     int pending_talk;
@@ -263,7 +270,7 @@ typedef struct {
     Panel house_return;
     struct {
         Panel parent;
-        int tab, filter, dish;
+        int tab, filter, dish, project, project_serial;
         size_t page, dish_page;
     } overview;
     int level_ticks;
@@ -676,6 +683,13 @@ static inline bool resident_foreground(const Game *g, int who)
 }
 static inline PlaceResult preview_result(const Game *g)
 {
+    if (g->mode == STORY && g->preview.kind == FESTIVAL_PENNANTS) {
+        const CityPennant *p = city_pennant_by_id(g->city,g->pennant_moving);
+        if (!p || p->placed != (g->pennant_selected != 0) || (p->placed && p->id != g->pennant_selected) ||
+            g->moving >= 0 || g->branch_preview || g->house_moving || g->restore_lot ||
+            city_story(g->city) != &g->day) return PLACE_INVALID;
+        return city_pennant_check(g->city,&g->town,p->id,(Cell){g->preview.x,g->preview.y},g->preview_flipped);
+    }
     if (g->mode == STORY && g->moving < 0 && orchard_kind(g->preview.kind) && !tree_offer_current(g))
         return PLACE_INVALID;
     if (g->mode == STORY && g->moving < 0 && g->preview.kind == FLOWER_POT && !pot_offer_current(g))
@@ -709,6 +723,8 @@ static inline bool town_land(const Game *g, Cell c)
     return town_inside(c) ? day_owned(&g->day,c) : city_owned(g->city,c);
 }
 void game_init(Game *game);
+size_t decoration_count(const Game *g);
+int pennant_key(const Game *g, CityId id);
 void editor_update(Game *game, const Art *art, float dt);
 void editor_cancel_pointer(Game *game);
 void editor_message(Game *game, const char *text);

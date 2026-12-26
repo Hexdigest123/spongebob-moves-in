@@ -137,21 +137,24 @@ static CityHome *address(const City *city, CityId id)
 
 const CityHome *city_address(const City *city, CityId id) { return address(city,id); }
 
-// Houses and shops are permanent. Their separate arrays are in purchase
-// order, so the latest purchase in either one fixes the shared cursor.
+// Houses, shops and festival prizes are permanent. Their separate arrays
+// are in ID order, so the latest entry fixes the shared cursor.
 bool city_cursor_valid(const City *city)
 {
     if (!city || city->used > city->reserved || (city->used && !city->records) ||
         city->home_count > city->home_capacity || (city->home_count && !city->homes) ||
         city->branch_count > city->branch_capacity || (city->branch_count && !city->branches) ||
+        city->pennant_count > city->pennant_capacity || (city->pennant_capacity && !city->pennants) ||
         city->next_id < CITY_DYNAMIC) return false;
     CityId last = city->used ? city->records[city->used-1].id : 0;
     if (city->next_id <= last) return false;
-    // Earlier removable records can leave a gap before the first purchase.
-    if (!city->home_count && !city->branch_count) return true;
+    // Earlier removable records can leave a gap before the first permanent ID.
+    if (!city->home_count && !city->branch_count && !city->pennant_count) return true;
     CityId fish = city->home_count ? city->homes[city->home_count-1].fish : 0;
     CityId shop = city->branch_count ? city->branches[city->branch_count-1].id : 0;
-    return city->next_id-1 == (shop > fish ? shop : fish);
+    CityId prize = city->pennant_count ? city->pennants[city->pennant_count-1].id : 0;
+    CityId latest = shop > fish ? shop : fish;
+    return city->next_id-1 == (prize > latest ? prize : latest);
 }
 
 static bool same(Cell a, Cell b) { return a.x == b.x && a.y == b.y; }
@@ -452,7 +455,8 @@ bool city_houses_valid(const City *city, const Town *town)
     for (size_t i = 0; i < city->home_count; ++i) {
         const CityHome *h = city->homes+i;
         if (city_dynamic_site(city,town,h->at,footprints[CIVILIAN_HOME],h->id,true) != PLACE_OK ||
-            !valid(city,h,next) || city_location(city,h->id) || city_location(city,h->fish)) return false;
+            !valid(city,h,next) || city_location(city,h->id) || city_location(city,h->fish) ||
+            city_pennant_by_id(city,h->id) || city_pennant_by_id(city,h->fish)) return false;
         // BBC6's look array is available only after restoring every home.
         // Keep accepting all prior name IDs; new ones belong to one first look.
         if (h->name > FRED_NAME && (seen[h->look] || named[h->name-FRED_NAME].look != h->look))

@@ -297,7 +297,30 @@ static void building_card(Ui *ui, int lot, Rectangle box)
     ui_bar_button(ui,placed ? UI_BLUE : UI_GREEN,button,label,click,can_place);
 }
 
-static void storage(Ui *ui, int count)
+static void storage_card(Ui *ui, int i, int count, int kind, int facing, Action restore)
+{
+    int cols = count-(i/3)*3;
+    if (cols > 3) cols = 3;
+    float x = 640+(i%3-(cols-1)*.5f)*340, y = count <= 3 ? 269 : 247+185*(i/3);
+    Rectangle box = {x-161,y,322,170};
+    bool hot = ui_hover(ui,box);
+    if (hot) ui->act = restore;
+    if (ui->draw) {
+        Font title = ui->art->title;
+        inset(ui,box,hot ? UI_CREAM : UI_PARCH,hot ? UI_AQUA : UI_TEAK);
+        inset(ui,(Rectangle){x-149,y+12,115,146},(Color){184,231,236,255},UI_SEA);
+        ui_facing_image(ui,kind,facing,(Rectangle){x-141,y+21,99,124},WHITE);
+        const char *name = catalog[kind].name;
+        ui_text(ui,title,name,(Vector2){x+59,y+37},ui_fit(title,name,28,173),UI_CREAM);
+        Footprint size = oriented(footprints[kind],facing);
+        const char *detail = kind == FESTIVAL_PENNANTS ? TextFormat("1 x 1   /   #%u",(unsigned)restore.value) :
+                             TextFormat("%d x %d",size.w,size.h);
+        caption(ui,detail,x+59,y+76,152,24,UI_BARK);
+    }
+    ui_bar_button(ui,UI_GREEN,(Rectangle){x-26,y+102,176,54},"Place for free",restore,true);
+}
+
+static void storage(Ui *ui, size_t count)
 {
     const Game *g = ui->game;
     const FirstDay *d = &g->day;
@@ -313,9 +336,10 @@ static void storage(Ui *ui, int count)
         return;
     }
 
-    int last = (count-1)/STORED_PER_PAGE;
+    int last = (int)((count-1)/STORED_PER_PAGE);
     int page = g->storage_page > last ? last : g->storage_page;
-    int first = page*STORED_PER_PAGE, n = 0;
+    size_t first = (size_t)page*STORED_PER_PAGE, n = 0;
+    int visible = count-first < STORED_PER_PAGE ? (int)(count-first) : STORED_PER_PAGE;
     if (last) {
         ui_bar_button(ui,UI_BLUE,(Rectangle){138,189,198,49},"Previous",
                       (Action){ACT_STORAGE_PAGE,page-1},page > 0);
@@ -327,8 +351,7 @@ static void storage(Ui *ui, int count)
                                      "Decoration storage";
         ui_text(ui,title,heading,(Vector2){640,211},32,UI_CREAM);
     }
-    bool single_row = count-first <= 3;
-    if (single_row && ui->draw) {
+    if (visible <= 3 && ui->draw) {
         inset(ui,(Rectangle){203,473,874,92},UI_SEA,UI_BARK);
         ui_text(ui,title,"Your decorations keep their facing.",(Vector2){640,502},27,UI_HONEY);
         ui_text(ui,title,"Pick a spot and confirm, or press Esc to keep the item here.",
@@ -336,26 +359,16 @@ static void storage(Ui *ui, int count)
     }
     for (int lot = POSTER_LOT; lot <= JUKEBOX_LOT; ++lot) {
         if (!day_stored(d,lot)) continue;
-        int i = n++ - first;
-        if (i < 0 || i >= STORED_PER_PAGE) continue;
-        int kind = lot_kinds[lot], facing = day_lot_facing(d,lot);
-        int cols = count-first-(i/3)*3;
-        if (cols > 3) cols = 3;
-        float x = 640+(i%3-(cols-1)*.5f)*340, y = single_row ? 269 : 247+185*(i/3);
-        Rectangle box = {x-161,y,322,170};
-        Action restore = {ACT_RESTORE_DECOR,lot};
-        bool hot = ui_hover(ui,box);
-        if (hot) ui->act = restore;
-        if (ui->draw) {
-            inset(ui,box,hot ? UI_CREAM : UI_PARCH,hot ? UI_AQUA : UI_TEAK);
-            inset(ui,(Rectangle){x-149,y+12,115,146},(Color){184,231,236,255},UI_SEA);
-            ui_facing_image(ui,kind,facing,(Rectangle){x-141,y+21,99,124},WHITE);
-            const char *name = catalog[kind].name;
-            ui_text(ui,title,name,(Vector2){x+59,y+37},ui_fit(title,name,28,173),UI_CREAM);
-            Footprint size = oriented(footprints[kind],facing);
-            caption(ui,TextFormat("%d x %d",size.w,size.h),x+59,y+76,152,24,UI_BARK);
-        }
-        ui_bar_button(ui,UI_GREEN,(Rectangle){x-26,y+102,176,54},"Place for free",restore,true);
+        if (n >= first && n-first < STORED_PER_PAGE)
+            storage_card(ui,(int)(n-first),visible,lot_kinds[lot],day_lot_facing(d,lot),(Action){ACT_RESTORE_DECOR,lot});
+        ++n;
+    }
+    for (size_t j = 0; j < city_pennant_count(g->city) && n < first+visible; ++j) {
+        const CityPennant *p = city_pennant(g->city,j);
+        if (p->placed) continue;
+        if (n >= first)
+            storage_card(ui,(int)(n-first),visible,FESTIVAL_PENNANTS,p->facing,(Action){ACT_PENNANT_RESTORE,(int)(j+1)});
+        ++n;
     }
 }
 
@@ -366,10 +379,10 @@ static void decor_cards(Ui *ui)
         {4,LANDMARKS_TAB,WISHING_LOT,HIVE_LOT},
         {5,BEACH_TAB,TOWER_LOT,JUKEBOX_LOT}
     };
-    int stored = day_storage_count(&ui->game->day);
+    size_t stored = decoration_count(ui->game);
     bool shelf = ui->game->build_page == STORAGE_PAGE;
     ui_bar_button(ui,shelf ? UI_BLUE : UI_PLANK,(Rectangle){901,625,238,50},
-                  TextFormat("Storage (%d)",stored),(Action){shelf ? ACT_BLOCK : ACT_BUILD_PAGE,STORAGE_PAGE},true);
+                  TextFormat("Storage (%zu)",stored),(Action){shelf ? ACT_BLOCK : ACT_BUILD_PAGE,STORAGE_PAGE},true);
     if (shelf) storage(ui,stored);
     for (int i = 0; i < 3; ++i) {
         bool active = ui->game->build_page == groups[i].page;

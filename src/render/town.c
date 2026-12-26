@@ -45,6 +45,10 @@ static Placement place_object(const Game *game, const Art *art, Object obj, int 
     Placement p;
     p.ground = campus ? school_base(game,obj,campus,flipped) :
                cell_screen(game->camera, obj.x + (fp.w - 1) * .5, obj.y + (fp.h - 1) * .5);
+    // Both feet lie on tile corners. Neighbors can share a post along a
+    // straight street or turn a corner by flipping the next length.
+    if (obj.kind == FESTIVAL_PENNANTS)
+        p.ground = cell_screen(game->camera,obj.x-((flipped & 1) ? .5 : 0),obj.y-((flipped & 1) ? 0 : .5));
     p.dst = (Rectangle){ p.ground.x - width / 2.0f, p.ground.y - catalog[obj.kind].anchor * height,
                          width, height };
     if (obj.kind == ROCK_HOME)
@@ -1320,7 +1324,7 @@ static void draw_home_sprite(const Game *g, const Art *art, HomeSprite s, bool m
     float z = zoom_scale(g->camera.zoom);
     Texture2D tex = lot_texture(g,art,o,facing);
     bool selected = s.foreground || (g->panel == HOUSE_PANEL && g->house_selected == id) ||
-                    (s.branch && g->branch_selected == id);
+                    (s.branch && g->branch_selected == id) || (s.pennant && g->pennant_selected == id);
     bool hovered = g->house_hover == id && !g->fish_hover;
     if (selected || hovered) {
         if (mask) outline_layers(tex,p.dst,WHITE,z,facing & 1);
@@ -1331,13 +1335,14 @@ static void draw_home_sprite(const Game *g, const Art *art, HomeSprite s, bool m
     }
     const int *timer = home_sprite_timer(s);
     ShopBadge badge = branch_badge(g,s);
-    if (*timer)
+    if (timer && *timer)
         paint_site(art,p,o.kind,facing,*timer,s.branch ? branch_duration(s.branch->station) : HOUSE_BUILD,
                    hovered,s.branch && g->day.builder == branch_target(s.branch->station,s.branch->number),
                    city_work_queued(g->city,&g->day,timer),home_barricade(g,s,badge));
-    else draw_object(g,art,tex,o.kind,facing,p.dst,WHITE,branch_cooking(s.branch));
-    if (grill_marquee(s.branch) && !*timer)
-        draw_marquee(art,p.dst,facing,s.branch->opening,WHITE);
+    else {
+        draw_object(g,art,tex,o.kind,facing,p.dst,WHITE,branch_cooking(s.branch));
+        if (grill_marquee(s.branch)) draw_marquee(art,p.dst,facing,s.branch->opening,WHITE);
+    }
     if (!mask && s.branch) draw_shop_badge(g,art,badge,WHITE,false);
 }
 
@@ -1611,8 +1616,9 @@ void draw_town(const Game *game, const Art *art)
     free_home_view(homes);
     if (game->tool == RELOCATE && game->house_hover) {
         HomeSprite s = {.home=city_address(game->city,game->house_hover),
-                        .branch=city_location(game->city,game->house_hover)};
-        if (home_sprite_id(s)) {
+                        .branch=city_location(game->city,game->house_hover),
+                        .pennant=city_pennant_by_id(game->city,game->house_hover)};
+        if (home_sprite_id(s) && (!s.pennant || s.pennant->placed)) {
             Object o = home_sprite_object(s);
             Footprint fp = oriented(footprints[o.kind],home_sprite_facing(s));
             Vector2 q[4];
@@ -1648,9 +1654,10 @@ static bool mask_hit(const Image *mask, Rectangle dst, Vector2 point, bool flipp
 
 bool home_sprite_hit(const Game *g, const Art *art, HomeSprite s, Vector2 point)
 {
-    if (!s.home && !s.branch) return false;
+    if (!s.home && !s.branch && !s.pennant) return false;
     if (s.fish) return civilian_hit(g,art,s,point);
-    if (*home_sprite_timer(s)) {
+    const int *timer = home_sprite_timer(s);
+    if (timer && *timer) {
         Rectangle sign = home_barricade(g,s,branch_badge(g,s));
         if (CheckCollisionPointRec(point,sign)) return true;
     }
@@ -1731,15 +1738,10 @@ static CityId pick_address(const Game *g, const Art *art, Vector2 point, int64_t
     return home_sprite_id(hit);
 }
 
-static bool has_addresses(const Game *g)
-{
-    return g->mode == STORY && (city_home_count(g->city) || city_branch_count(g->city));
-}
-
 CityId pick_house(const Game *g, const Art *art, Vector2 point, bool *fish)
 {
     if (fish) *fish = false;
-    if (!has_addresses(g) || !isfinite(point.x) || !isfinite(point.y) ||
+    if (!has_city_sprites(g) || !isfinite(point.x) || !isfinite(point.y) ||
         (point.x == -1 && point.y == -1)) return 0;
     int64_t depth;
     pick_lot(g,art,point,&depth);
@@ -1750,6 +1752,6 @@ int pick_object(const Game *g, const Art *art, Vector2 point)
 {
     int64_t depth;
     int i = pick_lot(g,art,point,&depth);
-    if (i >= 0 && has_addresses(g) && pick_address(g,art,point,depth,NULL)) return -1;
+    if (i >= 0 && has_city_sprites(g) && pick_address(g,art,point,depth,NULL)) return -1;
     return i;
 }

@@ -6,6 +6,8 @@
 #include "core/branches.h"
 #include "core/counter.h"
 #include "core/save_file.h"
+#include "core/pennants.h"
+#include "core/festival.h"
 
 enum {
     CITY_CELLS = DAY_EDGE*DAY_EDGE,
@@ -46,7 +48,19 @@ struct City {
     size_t branch_count, branch_capacity;
     CounterPortion counters[COUNTER_SHOPS][COUNTER_SIZE];
     int counter_retry; // Live retry delay for unmatched portions.
+    CityPennant *pennants;
+    size_t pennant_count, pennant_capacity;
+    Festival festival;
 };
+
+bool festival_valid(const City *city);
+uint64_t civilian_menu(const City *city, size_t excluded[FOOD_COUNT]);
+void festival_delivered(Festival *round, FestivalMeal meal);
+
+// Only an earned festival prize can append a stored length.
+CityId city_pennant_award(City *city);
+bool city_pennant_restore(City *city, const Town *town, CityPennant pennant);
+bool city_pennants_valid(const City *city, const Town *town);
 
 // Replay already paid purchases without debiting the wallet a second time.
 bool city_extend(City *city, Cell parcel);

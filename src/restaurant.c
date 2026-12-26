@@ -354,7 +354,8 @@ void restaurant_action(Game *g, Action action)
         bool assigned = b->construction && (g->day.builder == builder || g->day.builder == -builder);
         bool listed = g->panel == CITY_PANEL &&
             ((g->overview.tab == CITY_SHOPS && visible_shop(g,STATION_COUNT+action.value)) ||
-             (g->overview.tab == CITY_DEMAND && (unsigned)g->overview.dish < FOOD_COUNT));
+             ((g->overview.tab == CITY_DEMAND || g->overview.tab == CITY_PROJECTS) &&
+              (unsigned)g->overview.dish < FOOD_COUNT));
         if (!gift_card && !listed && g->panel != RECIPES_PANEL && !task_branch_target(g,action.value) &&
             !(g->panel == NO_PANEL && (assigned || gift_shop_target(g,b,action.value)))) return;
         story_deselect(g);

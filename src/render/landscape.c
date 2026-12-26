@@ -481,14 +481,11 @@ static bool opaque(Image mask, SceneryHit piece, Vector2 point)
 // Unlike idle classic plants, an uncleared obstacle next to a new road
 // must stay visible and selectable. Exclude only the pixels that would
 // cover a road or lot. Inside the old town, keep the original overlaps
-// except where a frond crosses a new civilian or branch footprint.
+// except where a frond crosses a City object's footprint.
 static bool protected_tile(const Game *g, Cell root, Cell tile)
 {
     if (!town_inside(tile)) return city_paved(g->city,tile) || city_at(g->city,tile);
-    if (town_inside(root)) {
-        CityId id = city_at(g->city,tile);
-        return city_address(g->city,id) || city_location(g->city,id);
-    }
+    if (town_inside(root)) return city_sprite_at(g->city,tile) != 0;
     return g->town.paths[tile.y][tile.x] || city_at(g->city,tile) || town_at(&g->town,footprints,tile) >= 0;
 }
 
@@ -544,7 +541,7 @@ static bool draw_clipped(const Game *g, const Basis *b, SceneryHit piece, Textur
     float top = (box.y-b->origin.y)/(2*b->ex.y), bottom = top+box.height/(2*b->ex.y);
     int x0 = (int)floorf(top+left+.5f), x1 = (int)floorf(bottom+right+.5f);
     int y0 = (int)floorf(top-right+.5f), y1 = (int)floorf(bottom-left+.5f);
-    if (!city_home_count(g->city) && town_inside(piece.cell) &&
+    if (!has_city_sprites(g) && town_inside(piece.cell) &&
         town_inside((Cell){b->offset.x+x0,b->offset.y+y0}) &&
         town_inside((Cell){b->offset.x+x1,b->offset.y+y1})) return false;
     bool clip = false;

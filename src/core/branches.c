@@ -313,7 +313,8 @@ bool city_branch_finish(City *city, CityId id, int price)
 static bool valid(const City *city, const Town *town, const CityBranch *b, CityId last, bool indexed)
 {
     return b->id >= CITY_DYNAMIC && b->id > last && b->id != UINT64_MAX &&
-           !city_address(city,b->id) && eligible(city,b->station,b->number) &&
+           !city_address(city,b->id) && !city_pennant_by_id(city,b->id) &&
+           eligible(city,b->station,b->number) &&
            city_branch_jobs_valid(city,b) &&
            site(city,town,b->station,b->at,b->facing,indexed ? b->id : 0,indexed) == PLACE_OK;
 }

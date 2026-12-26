@@ -276,6 +276,7 @@ static void center_building(Game *g, int index)
 
 static void preview(Game *g, int kind, int moving)
 {
+    g->pennant_selected = g->pennant_moving = 0;
     g->branch_preview = false;
     g->branch_moving = g->branch_selected = 0;
     g->house_moving = 0;
@@ -415,6 +416,8 @@ void story_feed_fish(Game *g, CityId fish, uint64_t offer)
     const CityHome *home = city_address(g->city,fish);
     if (!home || home->fish != fish) return;
     int food = g->drag_food;
+    const Festival *round = festival_active(g->city);
+    int before = round ? round->count : 0;
     Payout paid;
     if (!city_deliver(g->city,fish,offer,food,&paid)) {
         const char *why = civilian_drop_blocker(g,home,offer);
@@ -424,8 +427,9 @@ void story_feed_fish(Game *g, CityId fish, uint64_t offer)
     g->dirty = true;
     g->cue = recipe_drink(food) ? CUE_DRINK : CUE_FEED;
     pickup_reward(g,g->pointer,paid);
-    editor_message(g,TextFormat("%s: +%d coins   +%d XP%s",city_first_name(home->name),paid.coins,paid.xp,
-                                paid.jelly == 2 ? "   +2 jelly" : paid.jelly ? "   +1 jelly" : ""));
+    const char *notice = round && round->count > before ? festival_notice(g->city) : "";
+    editor_message(g,TextFormat("%s: +%d coins   +%d XP%s%s",city_first_name(home->name),paid.coins,paid.xp,
+                                paid.jelly == 2 ? "   +2 jelly" : paid.jelly ? "   +1 jelly" : "",notice));
 }
 
 static bool gift_shop_selected(const Game *g);
@@ -586,6 +590,10 @@ static void confirm_lot(Game *g)
     }
     if (g->branch_preview) {
         restaurant_confirm(g);
+        return;
+    }
+    if (o.kind == FESTIVAL_PENNANTS) {
+        pennant_confirm(g);
         return;
     }
     if (civilian_house_kind(o.kind)) {
@@ -2470,10 +2478,13 @@ void story_action(Game *g, Action action)
         break;
     case ACT_STORAGE_PAGE:
         if (g->panel == BUILD_PANEL && g->build_page == STORAGE_PAGE &&
-            value >= 0 && value <= (day_storage_count(d)-1)/STORED_PER_PAGE) {
+            value >= 0 && (size_t)value*STORED_PER_PAGE < decoration_count(g)) {
             g->storage_page = value;
             g->cue = CUE_TAP;
         }
+        break;
+    case ACT_PENNANT_MOVE: case ACT_PENNANT_STORE: case ACT_PENNANT_RESTORE:
+        pennant_action(g,action);
         break;
     case ACT_STORE_DECOR: {
         if (g->tool != BROWSE || g->drag_food >= 0 || !can_store_decor(g,value)) return;
@@ -2573,6 +2584,8 @@ void story_action(Game *g, Action action)
         restaurant_action(g,action);
         break;
     case ACT_CITY: case ACT_CITY_TAB: case ACT_CITY_PAGE: case ACT_CITY_FILTER: case ACT_CITY_DISH:
+    case ACT_FESTIVAL_ACCEPT: case ACT_FESTIVAL_LOG: case ACT_FESTIVAL_STOP:
+    case ACT_FESTIVAL_CANCEL: case ACT_FESTIVAL_CLAIM: case ACT_FESTIVAL_STORAGE:
     case ACT_CITY_DINER: case ACT_CITY_HOME: case ACT_CITY_SHOP: case ACT_CITY_LOCATIONS: case ACT_GIFT_EXPANSION:
         city_menu_action(g,action);
         break;
@@ -2707,8 +2720,9 @@ void story_action(Game *g, Action action)
         preview_lot(g, value);
         break;
     case ACT_CONFIRM:
-        // Enter sends zero. A click belongs to the displayed shop or pot.
+        // Enter sends zero. A click belongs to the displayed shop, prize or pot.
         if (value && (g->branch_preview ? value != branch_confirm_value(g) :
+                      g->preview.kind == FESTIVAL_PENNANTS ? value != pennant_key(g,g->pennant_moving) :
                       g->preview.kind != FLOWER_POT || g->moving >= 0 || value != g->pot_offer)) return;
         confirm_lot(g);
         break;

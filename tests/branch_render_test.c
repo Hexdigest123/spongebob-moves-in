@@ -385,6 +385,61 @@ static void overlap(void)
     game.city->homes = NULL;
 }
 
+static void pennants(void)
+{
+    int kind = FESTIVAL_PENNANTS;
+    Image mask = LoadImage(TextFormat("assets/%s",catalog[kind].path));
+    CHECK(IsImageValid(mask));
+    art.masks[kind] = mask;
+    art.objects[kind] = (Texture2D){.id=1,.width=mask.width,.height=mask.height};
+    // The nearer length has the older ID. Center the camera on the first post.
+    CityPennant pair[] = {{.id=CITY_DYNAMIC},{.id=CITY_DYNAMIC+1,.at={-1,-1},.placed=true}};
+    CityPennant *next = pair, *first = pair+1;
+    City city = {.story=&game.day,.pennants=pair,.pennant_count=2};
+    City *saved = game.city;
+    game.city = &city;
+    game.camera = (TownCamera){project(-1.5f,-1.5f),ZOOM_HOME};
+    for (int facing = 0; facing < 2; ++facing) {
+        first->facing = facing;
+        int dx = facing ? -32 : 32;
+        Vector2 flag = {VIEW_W/2+dx/2,VIEW_H/2-12}, gap = {flag.x,VIEW_H/2};
+        // A solid garden behind the flags, then a solid building in front.
+        game.town = (Town){.count=1,.objects={{GARDEN,-2,-2}}};
+        CHECK(pick(flag) == first->id && pick_object(&game,&art,flag) == -1);
+        CHECK(!pick(gap) && pick_object(&game,&art,gap) == 0);
+        game.town.objects[0] = (Object){PINEAPPLE,0,0};
+        CHECK(!pick(flag) && pick_object(&game,&art,flag) == 0);
+        game.town.count = 0;
+
+        Vector2 joint = {VIEW_W/2+dx,VIEW_H/2+16}, corner = {VIEW_W/2,VIEW_H/2+32};
+        CHECK(pick((Vector2){VIEW_W/2,VIEW_H/2}) == first->id && pick(joint) == first->id);
+        next->at = facing ? (Cell){-1,0} : (Cell){0,-1};
+        next->placed = true;
+        for (int turn = 0; turn < 2; ++turn) {
+            next->facing = facing^turn;
+            HomeView view = scene_homes(&game,&art);
+            CHECK(view.count == 2 && view.items[0].pennant == first);
+            Rectangle a = view.items[0].box, b = view.items[1].box;
+            CHECK(b.x-a.x == (turn ? 0 : dx) && b.y-a.y == 16);
+            free_home_view(view);
+            Vector2 end = turn ? corner : (Vector2){joint.x+dx,joint.y+16};
+            CHECK(pick(joint) == next->id && pick(end) == next->id);
+        }
+        game.tool = PLACE;
+        game.pennant_moving = next->id;
+        CHECK(pick(joint) == first->id && !pick(corner));
+        game.tool = BROWSE;
+        game.pennant_moving = 0;
+        next->placed = false;
+        next->at = (Cell){0};
+        CHECK(pick(joint) == first->id && !pick(corner));
+    }
+    game.city = saved;
+    art.masks[kind] = (Image){0};
+    art.objects[kind] = (Texture2D){0};
+    UnloadImage(mask);
+}
+
 // Two sites in the same chain, on opposite sides of the original map edge.
 // Both the signed walk and the on-site pose must resolve the newest address.
 static void builder(int number)
@@ -479,6 +534,7 @@ int main(void)
         overlap();
     }
     UnloadImage(sheet);
+    pennants();
     builder(3);
     builder(4);
     return 0;

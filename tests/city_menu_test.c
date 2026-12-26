@@ -42,10 +42,10 @@ static void assigned(City *city)
     city->branch_count = 1;
     editor_action(&game,(Action){ACT_BUILD,0});
     press(424,72,ACT_CITY);
-    press(900,130,ACT_CITY_TAB);
+    press(771,130,ACT_CITY_TAB);
     CHECK(hit(1058,262).type == ACT_CITY_SHOP);
     CHECK(hit(1058,353).type == ACT_BRANCH_FIND);
-    press(640,130,ACT_CITY_TAB);
+    press(509,130,ACT_CITY_TAB);
     CHECK(hit(1039,190).value == DEMAND_READY);
     editor_action(&game,(Action){ACT_CITY_FILTER,DEMAND_ASSIGNED});
     CHECK(game.overview.filter == DEMAND_ALL);
@@ -107,7 +107,7 @@ static void live_suppliers(City *city, CityBranch *second, CityBranch *third)
         wish->food = i ? JELLIED_TOAST : TOAST;
         editor_action(&game,(Action){ACT_BUILD,0});
         press(424,72,ACT_CITY);
-        press(640,130,ACT_CITY_TAB);
+        press(509,130,ACT_CITY_TAB);
         editor_action(&game,(Action){ACT_CITY_FILTER,DEMAND_CIVILIANS});
         press(303,301,ACT_CITY_DISH);
         CHECK(game.overview.dish == wish->food);
@@ -187,7 +187,7 @@ static void destinations(City *city)
         city->counters[counter-1][0] = (CounterPortion){food,h->fish,h->wish.offer};
         editor_action(&game,(Action){ACT_BUILD,0});
         press(424,72,ACT_CITY);
-        press(640,130,ACT_CITY_TAB);
+        press(509,130,ACT_CITY_TAB);
         press(1039,190,ACT_CITY_FILTER);
         CHECK(game.overview.filter == DEMAND_ASSIGNED);
         press(303,301,ACT_CITY_DISH);
@@ -420,7 +420,7 @@ static void missing_shops(void)
     CHECK(game.panel == BUILD_PANEL && game.build_page == 1);
     CHECK(hit(540,600).type == ACT_LOT && hit(540,600).value == JUICE_LOT);
     press(424,72,ACT_CITY);
-    press(900,130,ACT_CITY_TAB);
+    press(771,130,ACT_CITY_TAB);
     press(780,625,ACT_CITY_PAGE);
     press(1058,258,ACT_CITY_SHOP);
     CHECK(game.panel == BUILD_PANEL && game.build_page == 1);
@@ -437,7 +437,7 @@ static void missing_shops(void)
     press(830,148,ACT_BUILD_PAGE);
     CHECK(game.build_page == ORCHARD_PAGE && hit(259,593).type == ACT_BLOCK);
     press(424,72,ACT_CITY);
-    press(900,130,ACT_CITY_TAB);
+    press(771,130,ACT_CITY_TAB);
     press(780,625,ACT_CITY_PAGE);
     CHECK(hit(1058,352).value == FRUIT);
     press(1058,352,ACT_CITY_SHOP);
@@ -456,7 +456,7 @@ static void missing_shops(void)
     game.day.lots[FLOWER_LOT] = (Cell){14,21};
     game.day.lots[FIRST_POT] = (Cell){17,21};
     press(424,72,ACT_CITY);
-    press(900,130,ACT_CITY_TAB);
+    press(771,130,ACT_CITY_TAB);
     press(780,625,ACT_CITY_PAGE);
     CHECK(hit(1058,540).value == PERFUMERY);
     press(1058,540,ACT_CITY_SHOP);
@@ -1135,6 +1135,142 @@ static void shop_progression(void)
     game.city = NULL;
 }
 
+// Search in design units; hit() rounds through whole pixels at 640 x 360.
+static Action project_hit(ActionType type, int value)
+{
+    for (int y = 12; y < VIEW_H; y += 24)
+        for (int x = 12; x < VIEW_W; x += 24) {
+            Action a = hit(x,y);
+            if (a.type == type && (value < 0 || a.value == value)) return a;
+        }
+    return (Action){0};
+}
+
+static Action project_press(ActionType type, int value)
+{
+    Action a = project_hit(type,value);
+    if (!a.type) fprintf(stderr,"Missing action %d:%d on panel %d\n",type,value,game.panel);
+    CHECK(a.type == type);
+    editor_action(&game,a);
+    return a;
+}
+
+static void pennant_controls(City *city)
+{
+    const CityPennant *p = city_pennant(city,0);
+    CHECK(p && !p->placed && pennant_key(&game,p->id) == 1 && decoration_count(&game) == 1);
+    CityId id = p->id;
+    Cell first = {27,1}, next = {31,1}; // Clear northeast strip in expansion_town.
+    int coins = game.day.kitchen.coins;
+    project_press(ACT_PENNANT_RESTORE,1);
+    CHECK(game.tool == PLACE && game.preview.kind == FESTIVAL_PENNANTS && id > UINT32_MAX);
+    CHECK(game.pennant_moving == id && !game.pinned && !game.preview_flipped);
+    project_press(ACT_FLIP,0);
+    game.preview.x = first.x;
+    game.preview.y = first.y;
+    game.pinned = true;
+    project_press(ACT_CONFIRM,-1);
+    CHECK(p->placed && p->facing == 1 && city_at(city,first) == id && !decoration_count(&game));
+    pennant_select(&game,id);
+    CHECK(game.panel == PENNANT_PANEL && game.pennant_selected == id);
+    project_press(ACT_PENNANT_MOVE,1);
+    CHECK(game.pinned && game.preview_flipped == 1);
+    game.dirty = false;
+    game.preview.x = next.x;
+    project_press(ACT_FLIP,0);
+    CHECK(!game.preview_flipped);
+    project_press(ACT_CLOSE,0);
+    CHECK(!game.dirty && !game.pennant_moving && p->facing == 1 && city_at(city,first) == id && !city_at(city,next));
+    if (game.panel == NO_PANEL) pennant_select(&game,id);
+    project_press(ACT_PENNANT_MOVE,1);
+    game.preview.x = next.x;
+    project_press(ACT_CONFIRM,-1);
+    CHECK(game.dirty && !city_at(city,first) && city_at(city,next) == id && p->facing == 1);
+    pennant_select(&game,id);
+    project_press(ACT_PENNANT_STORE,1);
+    CHECK(!p->placed && !city_at(city,next) && p->facing == 1 && decoration_count(&game) == 1);
+    project_press(ACT_BUILD,0);
+    project_press(ACT_BUILD_PAGE,2); // Decor
+    project_press(ACT_BUILD_PAGE,STORAGE_PAGE);
+    project_press(ACT_PENNANT_RESTORE,1);
+    CHECK(game.preview_flipped == 1 && game.pennant_moving == id);
+    project_press(ACT_CLOSE,0);
+    CHECK(!p->placed && !game.pennant_moving && game.day.kitchen.coins == coins);
+}
+
+static void project_progression(void)
+{
+    expansion_town();
+    City *city = game.city;
+    city->next_id = UINT64_C(0x100000000); // A prize key must fit even when its ID cannot.
+    game.day.wishes[DAVE].served = 1; // Story diners share the same dishes.
+    grow_to(14,100);
+    project_press(ACT_BUILD,0);
+    project_press(ACT_CITY,0);
+    project_press(ACT_CITY_TAB,CITY_PROJECTS);
+    CHECK(game.overview.tab == CITY_PROJECTS && !project_hit(ACT_FESTIVAL_ACCEPT,-1).type);
+    grow_to(15,99);
+    CHECK(!project_hit(ACT_FESTIVAL_ACCEPT,-1).type);
+    // Let grow_to initialize a valid wish profile for each of the three favorites.
+    static const int dishes[] = {BURGER,SALAD,TOAST};
+    for (int i = 0; i < 15; ++i) {
+        city->homes[i].favorite = dishes[i%3];
+        city->homes[i].wish = (CivilianWish){0};
+    }
+    grow_to(15,100);
+    city_houses_step(city,HOUSE_DOOR,false);
+    Action accept = project_press(ACT_FESTIVAL_ACCEPT,-1);
+    CHECK(game.dirty && festival_active(city) && festival_active(city)->started == 100);
+    project_press(ACT_FESTIVAL_STOP,-1);
+    CHECK(game.overview.project == PROJECT_CANCEL && festival_active(city));
+    project_press(ACT_CLOSE,0);
+    CHECK(game.overview.project == PROJECT_MENU && festival_active(city));
+    project_press(ACT_FESTIVAL_STOP,-1);
+    project_press(ACT_FESTIVAL_CANCEL,-1);
+    CHECK(!festival_active(city) && !city_pennant_count(city));
+    project_press(ACT_CITY_TAB,CITY_DEMAND);
+    editor_action(&game,accept);
+    CHECK(!festival_active(city) && game.overview.tab == CITY_DEMAND);
+    project_press(ACT_CITY_TAB,CITY_PROJECTS);
+    project_press(ACT_FESTIVAL_ACCEPT,-1);
+    Action dish = project_press(ACT_CITY_DISH,-1);
+    CityPage v;
+    city_menu_page(&game,&v);
+    CHECK(game.overview.tab == CITY_PROJECTS && game.overview.dish == dish.value && (unsigned)dish.value < FOOD_COUNT);
+    CHECK(v.count == 4 && v.pages == 2);
+    CHECK(!v.demand.dish[dish.value].story && v.demand.dish[dish.value].civilians == 5);
+    for (int i = 0; i < v.count; ++i) CHECK(v.diners[i].fish && v.diners[i].food == dish.value);
+    project_press(ACT_CLOSE,0);
+    CHECK(game.panel == CITY_PANEL && game.overview.tab == CITY_PROJECTS && game.overview.dish == -1);
+
+    for (int i = 0; i < 12; ++i) {
+        if (i == 11) {
+            CHECK(!project_hit(ACT_FESTIVAL_CLAIM,-1).type);
+            project_press(ACT_FESTIVAL_LOG,-1);
+            for (size_t page = 0; page < 3; ++page) {
+                if (page) project_press(ACT_CITY_PAGE,1);
+                city_menu_page(&game,&v);
+                CHECK(game.overview.project == PROJECT_LOG && v.festival.count == 11);
+                CHECK(v.page == page && v.pages == 3 && v.count == (page == 2 ? 3 : 4));
+            }
+            project_press(ACT_CLOSE,0);
+            CHECK(game.overview.project == PROJECT_MENU && !game.overview.page);
+        }
+        CityHome *h = city->homes+i;
+        ++game.day.kitchen.stock[h->wish.food];
+        CHECK(city_deliver(city,h->fish,h->wish.offer,h->wish.food,NULL));
+    }
+    city_menu_page(&game,&v);
+    CHECK(v.festival.count == 12 && festival_progress(&v.festival).complete && city_served(city) == 112);
+    Action claim = project_press(ACT_FESTIVAL_CLAIM,-1);
+    CHECK(game.panel == BUILD_PANEL && game.build_page == STORAGE_PAGE && !festival_active(city));
+    editor_action(&game,claim);
+    CHECK(city_pennant_count(city) == 1);
+    pennant_controls(city);
+    city_free(city);
+    game.city = NULL;
+}
+
 int main(void)
 {
     view = viewport_fit(640,360);
@@ -1176,7 +1312,7 @@ int main(void)
     CHECK(game.panel == HOUSES_PANEL);
     editor_action(&game,(Action){ACT_CLOSE,0});
     CHECK(game.panel == CITY_PANEL && game.overview.page == 1);
-    press(640,130,ACT_CITY_TAB);
+    press(509,130,ACT_CITY_TAB);
     press(765,190,ACT_CITY_FILTER);
     CHECK(game.overview.filter == DEMAND_CIVILIANS && game.overview.page == 0);
     press(303,301,ACT_CITY_DISH);
@@ -1195,7 +1331,7 @@ int main(void)
     editor_action(&game,(Action){ACT_CLOSE,0});
     editor_action(&game,(Action){ACT_BUILD,0});
     press(424,72,ACT_CITY);
-    press(640,130,ACT_CITY_TAB);
+    press(509,130,ACT_CITY_TAB);
     press(765,190,ACT_CITY_FILTER);
     press(303,301,ACT_CITY_DISH);
     for (int i = 0; i < 30; ++i) editor_action(&game,(Action){ACT_CITY_PAGE,1});
@@ -1208,7 +1344,7 @@ int main(void)
     CHECK(game.panel == NO_PANEL && game.house_selected == homes[1].id && game.house_highlight);
     editor_action(&game,(Action){ACT_BUILD,0});
     press(424,72,ACT_CITY);
-    press(900,130,ACT_CITY_TAB);
+    press(771,130,ACT_CITY_TAB);
     press(1058,262,ACT_CITY_SHOP);
     CHECK(game.panel == NO_PANEL && game.find_left && game.town.objects[game.find_index].kind == KRUSTY_KRAB);
     assigned(city);
@@ -1223,5 +1359,6 @@ int main(void)
     orchard_progression();
     pot_progression();
     shop_progression();
+    project_progression();
     return 0;
 }

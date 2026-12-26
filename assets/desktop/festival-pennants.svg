@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     width="264" height="330" viewBox="0 0 264 330">
+  <title>Festival Pennants</title>
+  <desc>One length on bamboo floats. The anchor at 132,264 is midway between the two feet. Repeat at 192,96 or mirror for the other edge.</desc>
+  <defs>
+    <linearGradient id="cane">
+      <stop stop-color="#b36725"/>
+      <stop offset=".23" stop-color="#ffe48b"/>
+      <stop offset=".48" stop-color="#f8be4c"/>
+      <stop offset=".8" stop-color="#da802e"/>
+      <stop offset="1" stop-color="#a44d28"/>
+    </linearGradient>
+    <radialGradient id="pearl" cx="30%" cy="24%" r="80%">
+      <stop stop-color="#fffdd5"/>
+      <stop offset=".32" stop-color="#89fff3"/>
+      <stop offset=".75" stop-color="#26c3d6"/>
+      <stop offset="1" stop-color="#197b99"/>
+    </radialGradient>
+    <linearGradient id="coral" x2=".28" y2="1">
+      <stop stop-color="#ffae69"/>
+      <stop offset=".34" stop-color="#ff6452"/>
+      <stop offset="1" stop-color="#d3294e"/>
+    </linearGradient>
+    <linearGradient id="sun" x2=".2" y2="1">
+      <stop stop-color="#fff489"/>
+      <stop offset=".5" stop-color="#ffcf31"/>
+      <stop offset="1" stop-color="#fa8826"/>
+    </linearGradient>
+    <linearGradient id="surf" x2=".18" y2="1">
+      <stop stop-color="#9dffda"/>
+      <stop offset=".4" stop-color="#28dccd"/>
+      <stop offset="1" stop-color="#1293bb"/>
+    </linearGradient>
+    <g id="post" stroke="#573538" stroke-linejoin="round" stroke-linecap="round">
+      <ellipse cx="0" cy="3" rx="33" ry="12" fill="#523059" stroke="none" opacity=".27"/>
+      <path d="M-17 1Q-19-9-13-17L-8-27H9L15-17Q19-9 17 2Q5 13-9 8Z" fill="#cc6d30" stroke-width="5"/>
+      <path d="M-15-184Q-9-192 12-187L11-128Q16-124 11-118L10-69Q16-63 10-57L12-18Q1-8-12-17L-10-60Q-16-64-10-69L-11-119Q-17-124-11-130Z" fill="url(#cane)" stroke-width="5"/>
+      <path d="M-9-122Q-2-118 9-122M-9-63Q-2-59 9-63" stroke="#98512c" stroke-width="4" fill="none"/>
+      <path d="M-6-127L4-126M-6-68L3-67M-6-107L-6-95" stroke="#fff1a7" stroke-width="3" fill="none"/>
+      <path d="M-17-23Q-1-15 17-23L18-10Q-3-1-18-11Z" fill="#f3e7ae" stroke-width="5"/>
+      <path d="M-10-17L-4-10M2-16L7-10" stroke="#ad744d" stroke-width="3"/>
+      <path d="M-16-182Q0-175 15-182Q20-177 15-171Q20-164 15-160Q19-152 13-150Q-2-145-16-152Q-21-159-16-163Q-21-168-16-173Q-20-177-16-182Z" fill="#ffeac2" stroke-width="5"/>
+      <path d="M-15-173Q-3-167 15-171M-16-163Q-5-157 15-160" stroke="#a96445" stroke-width="3.5" fill="none"/>
+      <circle cy="-195" r="16" stroke="#193d56" stroke-width="5.5" fill="url(#pearl)"/>
+      <ellipse cx="-5" cy="-201" rx="6" ry="4" fill="#fff" stroke="none"/>
+    </g>
+  </defs>
+  <use xlink:href="#post" transform="translate(36 216)"/>
+  <g stroke-linejoin="round" stroke-linecap="round">
+    <path d="M37 45Q121 127 229 141" fill="none" stroke="#503139" stroke-width="12"/>
+    <path d="M37 44Q121 125 229 140" fill="none" stroke="#ffdf90" stroke-width="5"/>
+    <g stroke="#463047" stroke-width="6">
+      <path d="M50 56Q72 74 99 90L72 151Q61 119 43 118Q52 95 50 56Z" fill="url(#coral)"/>
+      <path d="M108 95Q135 110 166 122Q155 157 136 193L101 158Q110 135 108 95Z" fill="url(#sun)"/>
+      <path d="M174 125Q194 134 218 136L210 204L189 182L162 197Q172 169 174 125Z" fill="url(#surf)"/>
+    </g>
+    <path d="M54 80Q68 92 88 100L83 113Q65 105 53 94Z" fill="#fff6d5"/>
+    <path d="M55 65L86 87M113 104Q133 116 156 124M179 133L209 141" stroke="#fff8b6" stroke-width="4" fill="none"/>
+    <path d="M134 120L139 136L153 142L139 147L134 164L127 149L114 142L127 136Z" fill="#e85735" stroke="#ad3b38" stroke-width="2.5"/>
+    <path d="M175 149L194 162L212 152L210 164L193 174L173 162Z" fill="#fffce1"/>
+  </g>
+  <use xlink:href="#post" transform="translate(228 312)"/>
+</svg>

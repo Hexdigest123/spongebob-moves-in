@@ -93,7 +93,7 @@ static ActionType shortcut(const Game *game)
     }
     if (game->panel == FINDS_PANEL && IsKeyPressed(KEY_T)) return ACT_CLOSE;
     if (game->mode == STORY && game->panel == BUILD_PANEL && IsKeyPressed(KEY_R)) return ACT_ROADS;
-    if (game->panel == DECOR_PANEL) return turn;
+    if (game->panel == DECOR_PANEL || game->panel == PENNANT_PANEL) return turn;
     if (game->panel != NO_PANEL) return ACT_NONE;
     if (turn != ACT_NONE && ((game->tool == PLACE && catalog_flippable(game->preview.kind)) ||
         (game->mode == SANDBOX && game->tool == BROWSE && game->selected >= 0))) return turn;
@@ -395,7 +395,7 @@ void editor_update(Game *game, const Art *art, float dt)
     bool released = game->pressed && IsMouseButtonReleased(button);
     bool click = released && !game->panning && game->over_world;
     if (game->mode == STORY && game->panel == NO_PANEL && !game->panning &&
-        (game->tool == BROWSE || game->tool == RELOCATE) && city_home_count(game->city)) {
+        (game->tool == BROWSE || game->tool == RELOCATE) && has_city_sprites(game)) {
         if (hit.type == ACT_CIVILIAN) {
             const CityHome *home = city_home(game->city,(size_t)hit.value);
             if (home) {
@@ -405,8 +405,8 @@ void editor_update(Game *game, const Art *art, float dt)
         } else if (hit.type == ACT_NONE && game->over_world) {
             game->house_hover = pick_house(game,art,game->pointer,&game->fish_hover);
             if (game->tool == RELOCATE) {
-                CityId tile = city_at(game->city,game->hover_cell);
-                if (city_address(game->city,tile) || city_location(game->city,tile)) game->house_hover = tile;
+                CityId tile = city_sprite_at(game->city,game->hover_cell);
+                if (tile) game->house_hover = tile;
             }
         }
         if (button == MOUSE_BUTTON_LEFT && IsMouseButtonPressed(button)) {
@@ -425,7 +425,8 @@ void editor_update(Game *game, const Art *art, float dt)
         }
         if (game->house_press || (game->house_hover && !game->pressed)) {
             if (click && button == MOUSE_BUTTON_LEFT) {
-                if (city_location(game->city,game->house_press)) restaurant_select(game,game->house_press);
+                if (city_pennant_by_id(game->city,game->house_press)) pennant_select(game,game->house_press);
+                else if (city_location(game->city,game->house_press)) restaurant_select(game,game->house_press);
                 else story_house_select(game,game->house_press,false);
                 if (game->rent_press && game->panel == HOUSE_PANEL) {
                     editor_action(game,(Action){ACT_HOUSE_RENT,0});
@@ -434,7 +435,9 @@ void editor_update(Game *game, const Art *art, float dt)
                 }
             } else if (game->house_hover && !game->fish_hover && turn_key(game) != ACT_NONE) {
                 ActionType turn = turn_key(game);
-                if (city_location(game->city,game->house_hover)) {
+                if (city_pennant_by_id(game->city,game->house_hover)) {
+                    pennant_select(game,game->house_hover);
+                } else if (city_location(game->city,game->house_hover)) {
                     game->tool = RELOCATE;
                     restaurant_select(game,game->house_hover);
                 } else story_house_select(game,game->house_hover,false);

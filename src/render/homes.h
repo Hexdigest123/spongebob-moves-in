@@ -3,11 +3,29 @@
 
 #include "game.h"
 #include "core/housing.h"
+#include "core/pennants.h"
 #include "render/shadows.h"
 
-// Buildings return the permanent home or branch ID. Pedestrians select their home.
+// Return the permanent home, branch or pennant ID. Pedestrians select their home.
 CityId pick_house(const Game *g, const Art *art, Vector2 point, bool *fish);
 Vector2 civilian_position(const CityHome *home);
+
+static inline bool has_city_sprites(const Game *g)
+{
+    return g->mode == STORY && g->city &&
+           (city_home_count(g->city) || city_branch_count(g->city) || city_pennant_count(g->city));
+}
+
+// Footprint selection and scenery clipping share the same City occupants.
+// Original Story lots are also in city_at(), but use their Town indices.
+static inline CityId city_sprite_at(const City *city, Cell cell)
+{
+    CityId id = city_at(city,cell);
+    if (!id) return 0;
+    if (city_address(city,id) || city_location(city,id)) return id;
+    const CityPennant *p = city_pennant_by_id(city,id);
+    return p && p->placed ? id : 0;
+}
 
 // The street, placement ghost and night pass share a single upright inscription.
 typedef struct {
@@ -28,11 +46,12 @@ static inline bool grill_marquee(const CityBranch *b)
     return b && b->station == GRILL && b->number == 2;
 }
 
-// A frame borrows one of home or branch per sprite. Only homes have walkers,
+// A frame borrows one City record per sprite. Only homes have walkers,
 // with independent bounds and depth keys; either can be far off camera.
 typedef struct {
     const CityHome *home;
     const CityBranch *branch;
+    const CityPennant *pennant;
     Rectangle box;
     double depth; // Twice the sum of the feet's grid coordinates, like object_depth().
     float opacity;
@@ -60,28 +79,32 @@ static inline Object branch_object(const CityBranch *b)
 
 static inline CityId home_sprite_id(HomeSprite s)
 {
+    if (s.pennant) return s.pennant->id;
     return s.branch ? s.branch->id : s.home ? s.home->id : 0;
 }
 
 static inline Object home_sprite_object(HomeSprite s)
 {
+    if (s.pennant) return (Object){FESTIVAL_PENNANTS,s.pennant->at.x,s.pennant->at.y};
     return s.branch ? branch_object(s.branch) : home_object(s.home);
 }
 
 static inline int home_sprite_facing(HomeSprite s)
 {
+    if (s.pennant) return s.pennant->facing;
     return s.branch ? s.branch->facing : s.home->facing;
 }
 
-// The work queue compares the live timer's address, not its value.
+// Only buildings have a construction timer. The work queue needs its live address.
 static inline const int *home_sprite_timer(HomeSprite s)
 {
-    return s.branch ? &s.branch->construction : &s.home->construction;
+    if (s.branch) return &s.branch->construction;
+    return s.home && !s.fish ? &s.home->construction : NULL;
 }
 
 static inline bool before_lot(HomeSprite s, int64_t depth)
 {
-    // At a tie, pedestrians precede buildings and Story lots precede houses.
+    // At a tie, pedestrians precede Story lots, then City objects in ID order.
     return !s.foreground && (s.depth < depth || (s.depth == depth && s.fish));
 }
 

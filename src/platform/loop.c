@@ -1,6 +1,7 @@
 #include "core/day_codec.h"
 #include "core/counter.h"
 #include "core/elapsed.h"
+#include "city_menu.h"
 #include "dialogue.h"
 #include "editor.h"
 #include "platform/intro.h"
@@ -514,12 +515,15 @@ int run_game(void) {
       // change, so the shared queue sees the same starting deadlines.
       int restaurant_ready = restaurant_ready_count(game.city);
       int portions = counter_held(game.city,-1);
+      const Festival *festival = portions ? festival_active(game.city) : NULL;
+      int credited = festival ? festival->count : 0;
       Payout wallet = {game.day.kitchen.coins,game.day.kitchen.xp,game.day.jelly};
       bool street_ready = city_street_step(game.city,ticks,game.fast);
       if (portions && street_ready) {
         int served = portions-counter_held(game.city,-1);
         if (served > 0) {
           game.counter_meals += served;
+          if (festival && festival->count > credited) game.counter_festival = true;
           game.counter_rewards.coins += game.day.kitchen.coins-wallet.coins;
           game.counter_rewards.xp += game.day.kitchen.xp-wallet.xp;
           game.counter_rewards.jelly += game.day.jelly-wallet.jelly;
@@ -692,10 +696,12 @@ int run_game(void) {
         game.drag_food < 0 && game.message_time <= 0 && !game.level_ticks &&
         !game.discovery_ticks && !game.pending_talk && !pending_movies && !cake_airborne(&game)) {
       Payout p = game.counter_rewards;
-      editor_message(&game,TextFormat("Counter: %d %s served   +%d coins   +%d XP%s",
-                     game.counter_meals,game.counter_meals == 1 ? "meal" : "meals",
-                     p.coins,p.xp,p.jelly ? TextFormat("   +%d jelly",p.jelly) : ""));
+      const char *notice = game.counter_festival ? festival_notice(game.city) : "";
+      editor_message(&game,TextFormat("Counter: %d %s served   +%d coins   +%d XP%s%s",
+                      game.counter_meals,game.counter_meals == 1 ? "meal" : "meals",
+                      p.coins,p.xp,p.jelly ? TextFormat("   +%d jelly",p.jelly) : "",notice));
       game.counter_meals = 0;
+      game.counter_festival = false;
       game.counter_rewards = (Payout){0};
     }
     mixer_update(&mixer, &game, focused, dt);

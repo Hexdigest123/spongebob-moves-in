@@ -1699,6 +1699,34 @@ and `extra_pot_flips` starting at bit zero for lot 58. The original
 `src/core/day.c` and `src/story.c` only use completion bits for lots
 before `FIRST_CITY_POT`.
 
+**Neighborhood Food Festival (HEX-588, HEX-585):** At 15 occupied civilian
+homes and 100 civilian meals, open City → Projects. A round costs nothing
+and has no deadline. The menu freezes at acceptance. Serve 12 qualifying
+wishes from at least six different fish using three dishes. If only two
+staples are reachable, the dish goal is two. The special is a suggestion.
+After meal twelve, only a new diner or dish needed for a remaining goal
+extends the log. The first 12 meals plus five new diners and two more
+dishes bound it at 19 entries. Normal meal rewards and city expansion
+continue through cancellation, completion and later rounds.
+
+| What | Paths | Checks |
+|---|---|---|
+| Rules, preferences and payouts | `src/core/{festival.c,festival.h,civilian_wishes.c,city_internal.h}`, `tests/festival_test.c` | Only a successful hand delivery or a collected counter portion advances a goal. Check the two-staple roster, an unlocked recipe, a new household and rejected payments. |
+| Projects and pickup notices | `src/{city_menu.c,city_menu.h,game.h,story.c,editor.c,restaurant.c,platform/loop.c,ui/city.c,ui/menus.c}`, `tests/city_menu_test.c`, `packaging/controls.txt`, `docs/progression.html` | Follow a civilian from a dish, review credited servings, cancel with confirmation, finish and claim once. |
+| Festival Pennants | `assets/desktop/festival-pennants.{svg,png}`, `src/catalog.{c,h}`, `CMakeLists.txt` | Original bamboo posts and three pennants. References in the supplied library: `assets/moves-in/shared/{events/SBPartyBanner.png,decorations/icon_Spongebob_Flag.png,frames/debrisdeco/GarlandWrappedPole.png}`. The 264×330 export has its pivot at (132,264), midway along the back tile edge. Repeat by (192,96) or flip across the vertical axis. |
+| Permanent prize and storage | `src/core/{pennants.c,pennants.h,city.c,housing.c,branches.c}`, `src/{pennants.c,editor.h,platform/input.c,ui/neighborhood.c,ui/decor.c,ui/widgets.h}`, `tests/pennants_test.c` | Claim into Build → Decor → Storage even on a full map. Use the one-based claim number in actions and the permanent 64-bit ID in the city. Place, move, flip and store for free. Keep house entrances and roads clear. |
+| Drawing and picking | `src/render/{homes.c,homes.h,landscape.c,lighting.c,shadows.c,town.c}`, `tests/branch_render_test.c` | Place on signed cells and check transparent spaces, both facings, repeated posts, a bend, foreground walkers, night lighting and previews. |
+
+`BBCO` (Wave 52) stores an active festival or any earned lengths in
+`src/core/city_save.c`. It accepts zero paid pots. After the counters,
+write a 36-byte header with the starting meal total, eligible food mask,
+special, dish goal, log length and pennant count. Each credited meal takes
+20 bytes (fish ID, offer serial, food); each permanent length takes 24
+(ID, signed coordinates, facing, placed). Check `tests/festival_save_test.c`
+for a round at 11/12, interleaved household, shop and prize IDs, malformed
+records and single claims. Canceling before the first prize lets the next
+save use the earliest version that still represents the town.
+
 `BBC1` is the isolated engineering format. Story rejects it and the
 engineering writer refuses to replace Story files.
 

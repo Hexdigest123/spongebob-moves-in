@@ -171,6 +171,10 @@ static void move_selected(Game *game)
 
 static void turn_preview(Game *game, int step)
 {
+    if (game->panel == PENNANT_PANEL) {
+        pennant_action(game,(Action){ACT_PENNANT_MOVE,pennant_key(game,game->pennant_selected)});
+        if (game->tool != PLACE) return;
+    }
     bool decor = game->panel == DECOR_PANEL && game->tool == BROWSE;
     if (game->panel != NO_PANEL && !decor) return;
     if (game->tool != PLACE) {
@@ -222,11 +226,17 @@ static void back(Game *game)
         game->panel = NO_PANEL;
         brush_begin(game);
     } else if (game->panel == CITY_PANEL) {
-        if (game->overview.dish >= 0) {
+        if (game->overview.tab == CITY_PROJECTS && game->overview.project != PROJECT_MENU) {
+            game->overview.project = PROJECT_MENU;
+            game->overview.page = game->overview.dish_page;
+        } else if (game->overview.dish >= 0) {
             game->overview.dish = -1;
             game->overview.page = game->overview.dish_page;
         } else game->panel = game->overview.parent;
         game->message_time = 0;
+    } else if (game->panel == PENNANT_PANEL) {
+        game->pennant_selected = 0;
+        game->panel = NO_PANEL;
     } else if (game->panel == HOUSE_PANEL || game->panel == HOUSES_PANEL) {
         game->panel = game->panel == HOUSE_PANEL && game->house_from_list ? HOUSES_PANEL :
                       game->panel == HOUSE_PANEL ? NO_PANEL : game->house_return;
@@ -302,6 +312,11 @@ static void back(Game *game)
         bool restore = game->restore_lot != 0;
         bool branch = game->branch_preview;
         enter_tool(game, BROWSE);
+        if (game->pennant_moving) {
+            game->panel = game->pennant_selected ? PENNANT_PANEL : BUILD_PANEL;
+            game->pennant_moving = 0;
+            game->message_time = 0;
+        }
         if (branch) {
             CityId moving = game->branch_moving;
             game->branch_preview = false;
