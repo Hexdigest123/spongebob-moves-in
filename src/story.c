@@ -2601,10 +2601,7 @@ void story_action(Game *g, Action action)
     case ACT_BRANCH_BUILD: case ACT_BRANCH_MOVE: case ACT_BRANCH_WELCOME: case ACT_GIFT_MOVE:
     case ACT_BRANCH_FINISH: case ACT_BRANCH_FIND: case ACT_BRANCH_BUILDER:
         if (action.type == ACT_BRANCH_FIND && g->panel == RECIPES_PANEL && !task_branch_target(g,value)) return;
-        if (action.type == ACT_BRANCH_MOVE && g->panel == PRODUCTION_PANEL) {
-            const CityBranch *b = production_branch(g);
-            if (!b || value != branch_target(b->station,b->number)) return;
-        }
+        if (action.type == ACT_BRANCH_MOVE && g->panel == PRODUCTION_PANEL && !production_branch(g)) return;
         restaurant_action(g,action);
         break;
     case ACT_CITY: case ACT_CITY_TAB: case ACT_CITY_PAGE: case ACT_CITY_FILTER: case ACT_CITY_DISH:

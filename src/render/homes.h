@@ -38,6 +38,7 @@ typedef struct {
 ShopBadge shop_plate(int kind, int number, Rectangle box, int facing, float scale);
 ShopBadge shop_badge(const Game *g, int kind, Rectangle box, int facing,
                      const CityBranch *branch, bool preview);
+Rectangle shop_number_box(const Game *g, int kind, Rectangle box, int facing, const CityBranch *branch);
 void draw_shop_badge(const Game *g, const Art *art, ShopBadge badge, Color tint, bool lights_only);
 
 // The two atlas rows (lit numeral and opening ribbon) belong to this address only.
@@ -46,6 +47,8 @@ static inline bool grill_marquee(const CityBranch *b)
     return b && b->station == GRILL && b->number == 2;
 }
 
+enum { RENT_RISE = 60 }; // Extra reach above the roof when avoiding a shop number.
+
 // A frame borrows one City record per sprite. Only homes have walkers,
 // with independent bounds and depth keys; either can be far off camera.
 typedef struct {
@@ -53,6 +56,7 @@ typedef struct {
     const CityBranch *branch;
     const CityPennant *pennant;
     Rectangle box;
+    Vector2 rent_offset;
     double depth; // Twice the sum of the feet's grid coordinates, like object_depth().
     float opacity;
     bool fish, foreground, rear_pennant;

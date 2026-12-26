@@ -492,8 +492,8 @@ static void neighborhood(bool fast)
     }
 }
 
-enum { CHAINS = 5, LOCATIONS = 5, EXTRAS = (LOCATIONS-1)*CHAINS,
-       PORTIONS = LOCATIONS*CHAINS*COUNTER_SIZE, PREVIOUS = 400, SYNC = EDIT+1 };
+enum { CHAINS = 5, LOCATIONS = BRANCH_LIMIT, EXTRAS = (LOCATIONS-1)*CHAINS,
+       PORTIONS = LOCATIONS*CHAINS*COUNTER_SIZE, PREVIOUS = 100*(LOCATIONS-1), SYNC = EDIT+1 };
 
 // Build rings around the original town. Each block has two through streets.
 static void block(City *c, int x, int y)
@@ -519,6 +519,7 @@ static void busy_streets(Game *g, int width, int homes)
     d->kelp_harvests = 200;
     place(g,KELPSHAKE);
     place(g,ORANGE_TREE);
+    place(g,GARDEN); // Room for 50 kelp and 50 potatoes at the start of the run.
     d->learned[0] = recipes[CROUTONS].did;
     d->learned[1] = recipes[SEA_SIR_SALAD].did;
     d->wishes[KRABS].served = d->wishes[SPONGEBOB].served = 1;
@@ -540,15 +541,17 @@ static void busy_streets(Game *g, int width, int homes)
     // Keep the first outer blocks for branches. Spread consecutive
     // IDs across the rest so a closer diner may be late in the address book.
     int blocks = width*width-16-EXTRAS;
-    const Cell lots[] = {{1,1},{5,5},{1,5},{5,1}};
-    CHECK(homes <= 4*blocks);
+    // A prime stride must not divide the number of available blocks.
+    int stride = blocks%43 ? 43 : 47;
+    const Cell lots[] = {{1,1},{5,5},{1,5},{5,1},{3,3}};
+    CHECK(blocks > 0 && blocks%stride && homes <= 5*blocks);
     for (int i = 0; i < homes; ++i) {
         if (!city_work_slots(c,d)) {
             city_houses_away(c,HOUSE_BUILD,false);
             for (size_t j = 0; j < c->home_count; ++j) c->homes[j].rent = HOUSE_RENT;
         }
         Cell p, offset = lots[i/blocks];
-        CHECK(city_parcel_origin(c,16+EXTRAS+(43*i)%blocks,&p));
+        CHECK(city_parcel_origin(c,16+EXTRAS+(stride*i)%blocks,&p));
         CHECK(city_house_buy(c,&g->town,(Cell){p.x+offset.x,p.y+offset.y},i%4));
     }
     city_houses_away(c,HOUSE_BUILD,false);
@@ -577,10 +580,12 @@ static void busy_streets(Game *g, int width, int homes)
     for (int i = 0; i < FOOD_COUNT; ++i) {
         if (!wish_food(i) || !day_recipe(d,i)) continue;
         int limit = city_stock_limit(c,d,i);
-        d->kitchen.stock[i] = limit < 24 ? limit : 24;
+        int stock = LOCATIONS*COUNTER_SIZE+4;
+        d->kitchen.stock[i] = limit < stock ? limit : stock;
     }
     d->shakes_made = d->shakes_served+d->kitchen.stock[KELP_SHAKE];
-    d->kitchen.stock[FOOD_KELP] = d->kitchen.stock[POTATO] = d->kitchen.stock[FOOD_LIME] = 40;
+    d->kitchen.stock[FOOD_KELP] = d->kitchen.stock[POTATO] = 50;
+    d->kitchen.stock[FOOD_LIME] = 40;
     const int cooking[] = {KELP_FRIES,SPONGE_CAKE,LIMEADE,KELP_SHAKE,SEA_SALT};
     const int menu[] = {KELP_FRIES,BANANA_BREAD,APPLE_JUICE,KELP_SHAKE,SEA_SALT};
     for (int i = 0; i < EXTRAS; ++i) {

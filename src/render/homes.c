@@ -85,15 +85,102 @@ static bool append_object(const Game *g, const Art *art, Rectangle area, HomeVie
     return append(view,capacity,s);
 }
 
+static float rent_radius(const Game *g)
+{
+    return fminf(28,27*zoom_scale(g->camera.zoom));
+}
+
+static Vector2 rent_center(HomeSprite s, float r)
+{
+    return (Vector2){s.box.x+s.box.width*.5f+s.rent_offset.x,s.box.y-r-8+s.rent_offset.y};
+}
+
+static bool clear_of_numbers(Vector2 p, float r, const Rectangle *plates, int count)
+{
+    for (int i = 0; i < count; ++i) {
+        Rectangle b = plates[i];
+        if (p.x+r >= b.x && p.x-r <= b.x+b.width && CheckCollisionCircleRec(p,r,b)) return false;
+    }
+    return true;
+}
+
+// Include originals whose other addresses are offscreen. The pointer view
+// can be much smaller than the scene, so allow room for the whole search.
+enum { MAX_NUMBERS = BRANCH_LIMIT*STATION_COUNT };
+static int rent_numbers(const Game *g, const Art *art, Rectangle area, Rectangle *plates)
+{
+    bool numbered[KIND_COUNT] = {0};
+    int count = 0;
+    float m = 256*zoom_scale(g->camera.zoom)+RENT_RISE;
+    area = (Rectangle){area.x-m,area.y-m,area.width+2*m,area.height+2*m};
+    size_t branches = city_branch_count(g->city);
+    for (size_t i = 0; i < branches+g->town.count && count < MAX_NUMBERS; ++i) {
+        const CityBranch *b = i < branches ? city_branch(g->city,i) : NULL;
+        Object o = b ? branch_object(b) : g->town.objects[i-branches];
+        if ((unsigned)o.kind >= KIND_COUNT) continue;
+        if (b) numbered[o.kind] = true;
+        else if (!numbered[o.kind]) continue;
+        int facing = b ? b->facing : g->town.flipped[i-branches];
+        Rectangle box = object_box(g,art,o,facing);
+        if (!CheckCollisionRecs(box,area)) continue;
+        Rectangle plate = shop_number_box(g,o.kind,box,facing,b);
+        if (plate.width) plates[count++] = plate;
+    }
+    return count;
+}
+
+// Include the rim, hover growth and bob. Only project shops when rent is
+// due in this view. Only search when the usual position covers a number.
+static void place_rents(const Game *g, const Art *art, HomeView view, Rectangle area)
+{
+    Rectangle plates[MAX_NUMBERS], nearby[MAX_NUMBERS];
+    int count = -1;
+    float r = rent_radius(g);
+    for (size_t i = 0; i < view.count; ++i) {
+        HomeSprite *s = &view.items[i];
+        if (s->fish || s->home->rent || s->home->construction) continue;
+        if (count < 0) count = rent_numbers(g,art,area,plates);
+        if (!count) return;
+        Vector2 p = rent_center(*s,r);
+        if (clear_of_numbers(p,r+6,plates,count)) continue;
+        // Keep only signs that reach this roof's width. Try the nearest
+        // clear point over the house, preferring to move toward its roof.
+        int n = 0;
+        for (int j = 0; j < count; ++j) {
+            Rectangle b = plates[j];
+            if (b.x <= s->box.x+s->box.width+r+6 && b.x+b.width >= s->box.x-r-6) nearby[n++] = b;
+        }
+        float best = INFINITY;
+        for (float dy = 0; dy <= s->box.height && dy*dy < best; dy += 6) {
+            for (float dx = 0; dx <= s->box.width*.5f && dx*dx+dy*dy < best; dx += 6) {
+                Vector2 offsets[] = {{dx,dy},{-dx,dy},{dx,-dy},{-dx,-dy}};
+                for (int k = 0; k < 4; ++k) {
+                    Vector2 d = offsets[k];
+                    if (d.y < -RENT_RISE || !clear_of_numbers((Vector2){p.x+d.x,p.y+d.y},r+6,nearby,n))
+                        continue;
+                    s->rent_offset = d;
+                    best = dx*dx+dy*dy;
+                    break;
+                }
+            }
+        }
+    }
+}
+
 HomeView visible_homes(const Game *g, const Art *art, Rectangle area)
 {
     HomeView view = {0};
     if (g->mode != STORY || !g->city) return view;
     size_t count = city_home_count(g->city), capacity = 0;
     float z = zoom_scale(g->camera.zoom);
+    // Both the house and any shifted coin stay in the same 2x2 lot's
+    // sprite column. Skip distant columns before building the full sprite.
+    float half = 0;
+    for (int k = CIVILIAN_HOME; k <= CIVILIAN_LAST; ++k) half = fmaxf(half,catalog[k].width*z*.5f);
     for (size_t i = 0; i < count; ++i) {
         const CityHome *h = city_home(g->city,i);
-        if ((g->tool != PLACE || g->house_moving != h->id) &&
+        float x = cell_screen(g->camera,h->at.x+.5,h->at.y+.5).x;
+        if (x+half >= area.x && x-half <= area.x+area.width && (g->tool != PLACE || g->house_moving != h->id) &&
             !append_object(g,art,area,&view,&capacity,(HomeSprite){.home=h})) break;
         if (h->construction || h->phase == HOUSE_SITE || h->phase == HOUSE_INSIDE) continue;
         float opacity = 1;
@@ -113,6 +200,7 @@ HomeView visible_homes(const Game *g, const Art *art, Rectangle area)
         if (CheckCollisionRecs(box,area) && !append(&view,&capacity,fish)) break;
     }
     count = city_branch_count(g->city);
+    if (count && view.count && g->tool == BROWSE) place_rents(g,art,view,area);
     for (size_t i = 0; i < count; ++i) {
         const CityBranch *b = city_branch(g->city,i);
         if (g->tool == PLACE && g->branch_moving == b->id) continue;
@@ -273,11 +361,13 @@ void civilian_pose(const Game *g, const Art *art, HomeSprite s, bool mask)
 static float rent_marker(const Game *g, HomeView view, HomeSprite s, Vector2 *center)
 {
     if (!s.home || s.fish || s.home->construction || s.home->rent || g->tool != BROWSE) return 0;
-    float radius = fminf(28,27*zoom_scale(g->camera.zoom));
-    *center = (Vector2){s.box.x+s.box.width*.5f,s.box.y-radius-8};
+    float radius = rent_radius(g);
+    *center = rent_center(s,radius);
     // Keep every foreground recipient clear of a neighbor's coin.
-    for (size_t i = view.count; i && view.items[i-1].foreground; --i)
-        if (CheckCollisionCircleRec(*center,radius+5,view.items[i-1].box)) return 0;
+    for (size_t i = view.count; i && view.items[i-1].foreground; --i) {
+        HomeSprite other = view.items[i-1];
+        if ((other.fish || other.home != s.home) && CheckCollisionCircleRec(*center,radius+5,other.box)) return 0;
+    }
     return radius;
 }
 

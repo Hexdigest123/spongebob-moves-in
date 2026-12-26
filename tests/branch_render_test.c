@@ -1,6 +1,7 @@
 /* Headless street checks. Opposite half-masks distinguish all four turns
  * without opening a window, loading any textures or touching a save. */
 #include "core/city_internal.h"
+#include "editor.h"
 #include "render/homes.h"
 #include "render/lighting.h"
 #include "render/signage.h"
@@ -19,13 +20,20 @@ static Game game;
 static Art art;
 static CityBranch shop = {.id=UINT64_C(0x100000008),.station=GRILL,.number=2,.at={-7,4},.slots=2};
 
-// Keep the real type measurements and capture the day and night draw calls
-// without a graphics context. Only the plate's background needs matrix calls.
+// Keep real type measurements for the plate and construction sign without
+// a graphics context.
 static ShopBadge drawing;
-static int digits;
+static int digits, timers;
 
 static void record_digit(Font font, const char *text, Vector2 p, float size, float spacing, Color tint)
 {
+    int minutes, seconds;
+    if (drawing.branch && drawing.branch->construction && sscanf(text,"%d:%d",&minutes,&seconds) == 2) {
+        CHECK(minutes*60+seconds == (drawing.branch->construction+SIM_HZ-1)/SIM_HZ);
+        CHECK(tint.a && tint.g > tint.r && tint.g > tint.b); // Assigned builder.
+        ++timers;
+        return;
+    }
     CHECK(tint.a && text[0] == '0'+drawing.number && !text[1]);
     Vector2 m = MeasureTextEx(font,text,size,spacing);
     CHECK(m.x > 0 && m.x <= drawing.max_width*drawing.scale);
@@ -53,6 +61,9 @@ static void skip_rect(Rectangle r, ...) { (void)r; }
 #undef DrawCircleV
 #undef DrawTextEx
 
+// No GPU glass textures: the night pass draws only the visible inscriptions.
+#include "render/lighting.c"
+
 static void check_digit(ShopBadge badge)
 {
     drawing = badge;
@@ -65,14 +76,14 @@ static void check_digit(ShopBadge badge)
 
 static void load_digits(void)
 {
-    int bytes, codes[] = {'0','1','2','3','4','5','6','7','8','9'};
+    int bytes, codes[] = {'0','1','2','3','4','5','6','7','8','9',':'};
     unsigned char *data = LoadFileData("assets/fonts/lilita-one.ttf",&bytes);
     CHECK(data);
     Font *font = &art.title;
     font->baseSize = 108;
-    font->glyphs = LoadFontData(data,bytes,font->baseSize,codes,10,FONT_DEFAULT,&font->glyphCount);
+    font->glyphs = LoadFontData(data,bytes,font->baseSize,codes,11,FONT_DEFAULT,&font->glyphCount);
     UnloadFileData(data);
-    CHECK(font->glyphs && font->glyphCount == 10);
+    CHECK(font->glyphs && font->glyphCount == 11);
     Image atlas = GenImageFontAtlas(font->glyphs,&font->recs,font->glyphCount,font->baseSize,2,0);
     CHECK(atlas.data && font->recs);
     font->texture = (Texture2D){.id=1,.width=atlas.width,.height=atlas.height};
@@ -205,14 +216,22 @@ static void overlays(Station station)
     game.sky_ticks = 750*SIM_HZ;
     Vector2 foot;
     float range;
-    for (int facing = 0; facing < facings(kind); ++facing) {
-        Rectangle ghost = object_box(&game,&art,game.preview,facing);
-        ShopBadge moved = shop_badge(&game,kind,ghost,facing,&shop,true);
-        CHECK(moved.number == (grill_marquee(&shop) ? 0 : shop.number));
-        CHECK(!light_source(&game,&art,game.preview,-1,facing,&foot,&range));
-        shop.construction = 0;
-        CHECK(light_source(&game,&art,game.preview,-1,facing,&foot,&range) > 0 && range > 0);
-        shop.construction = 1;
+    int count = facings(kind);
+    for (int back = 0; back <= 1; ++back) {
+        for (int i = 0; i < count; ++i) {
+            int facing = game.preview_flipped;
+            CHECK(facing == (back ? (count-i)%count : i) && branch_preview_current(&game));
+            Rectangle ghost = object_box(&game,&art,game.preview,facing);
+            ShopBadge moved = shop_badge(&game,kind,ghost,facing,&shop,true);
+            CHECK(moved.number == (grill_marquee(&shop) ? 0 : shop.number));
+            check_digit(moved);
+            CHECK(!light_source(&game,&art,game.preview,-1,facing,&foot,&range));
+            shop.construction = 0;
+            CHECK(light_source(&game,&art,game.preview,-1,facing,&foot,&range) > 0 && range > 0);
+            shop.construction = 1;
+            editor_action(&game,(Action){back ? ACT_TURN_BACK : ACT_FLIP,0});
+        }
+        CHECK(!game.preview_flipped && game.preview.x == 4 && game.preview.y == -3);
     }
     shop.construction = 0;
     game.sky_ticks = 300*SIM_HZ;
@@ -247,31 +266,38 @@ static void check_surface(ShopBadge badge, Rectangle box, Image source, bool rea
     CHECK(glass.data);
     if (rear) CHECK(GetImageAlphaBorder(glass,.5f).width > 0);
     float x = badge.center.x-box.x, y = badge.center.y-box.y;
-    float half = badge.max_width*badge.scale*.5f;
-    // The round porthole extends to the outside of its two brass studs.
-    if (badge.kind == KELPSHAKE) half = box.width*.131f*1.16f;
+    float half = badge.max_width*badge.scale*.5f, above = 15*badge.scale, below = 17*badge.scale;
+    // Include the porthole's brass studs and the shadow under its lower rim.
+    if (badge.kind == KELPSHAKE) {
+        above = box.width*.131f;
+        half = above*1.16f;
+        below = above*1.12f;
+    }
     int left = (int)((x-half)*source.width/box.width);
     int right = (int)((x+half)*source.width/box.width);
-    int top = (int)((y-15*badge.scale)*source.height/box.height);
-    int bottom = (int)((y+17*badge.scale)*source.height/box.height);
+    int top = (int)((y-above)*source.height/box.height);
+    int bottom = (int)((y+below)*source.height/box.height);
     // The four cooking frames animate the windows from source row 277 down.
     if (badge.kind == KRUSTY_KRAB && !rear) CHECK(left > 417 && bottom < 277);
-    // Keep the Flower Shop sign and the bottle's jewels and pendant exposed,
-    // including the restored, forward-reading labels in the flipped frames.
+    // Keep the Flower Shop sign and the bottle's jewels and pendant exposed.
     if (badge.kind == FLOWER_SHOP) CHECK(top > source.height*.36f && bottom < source.height*.55f);
     if (badge.kind == PERFUME_SHOP) CHECK(top > 214);
-    if (!rear && (badge.kind == FLOWER_SHOP || badge.kind == PERFUME_SHOP)) {
+    if (!rear) {
         Image reverse = facing_image(badge.kind,source);
         CHECK(reverse.data);
-        // Undo the mirror to isolate the repaired ink in source coordinates.
+        // All eight flipped shop signs must keep their restored lettering
+        // clear of the plate. Undo the mirror to compare in source coordinates.
         ImageFlipHorizontal(&reverse);
         int changed = 0;
         for (int j = 0; j < source.height; ++j)
-            for (int i = 0; i < source.width; ++i)
-                if (!ColorIsEqual(GetImageColor(source,i,j),GetImageColor(reverse,i,j))) {
-                    CHECK(j < top || j > bottom);
-                    ++changed;
-                }
+            for (int i = 0; i < source.width; ++i) {
+                Color a = GetImageColor(source,i,j), b = GetImageColor(reverse,i,j);
+                CHECK(a.a == b.a);
+                if (ColorIsEqual(a,b)) continue;
+                if (badge.kind == FLOWER_SHOP || badge.kind == PERFUME_SHOP) CHECK(j < top || j > bottom);
+                else CHECK(i < left || i > right || j < top || j > bottom);
+                ++changed;
+            }
         CHECK(changed > 0);
         UnloadImage(reverse);
     }
@@ -286,6 +312,80 @@ static void check_surface(ShopBadge badge, Rectangle box, Image source, bool rea
 }
 
 static void shop_pickups(CityBranch *ready, int food);
+
+// Place the older shop one footprint closer to the camera. The lots are
+// disjoint but the sprites overlap, so Find must lift just the requested shop.
+static void located_shop(CityBranch *row, int index, Viewport window)
+{
+    CityBranch *b = &row[index], *nearer = &row[index-1];
+    Cell saved = nearer->at;
+    TownCamera camera = game.camera;
+    int sky = game.sky_ticks, kind = chain_kind(b->station);
+    Footprint fp = footprints[kind];
+    int step = fp.w < fp.h ? fp.w : fp.h;
+    nearer->at = (Cell){b->at.x+step,b->at.y+step};
+    int target = branch_target(b->station,b->number);
+    CHECK(target);
+    for (int night = 0; night <= 1; ++night) {
+        game.sky_ticks = (night ? 750 : 300)*SIM_HZ;
+        for (int zoom = ZOOM_MIN; zoom <= ZOOM_MAX; ++zoom) {
+            game.camera.zoom = zoom;
+            b->construction = branch_duration(b->station)/2;
+            game.day.builder = target;
+            editor_action(&game,(Action){ACT_BRANCH_FIND,index}); // Find work site.
+            CHECK(game.panel == NO_PANEL && game.house_highlight > 0 && game.house_selected == b->id);
+            HomeView view = scene_homes(&game,&art);
+            CHECK(view.count >= 2 && view.items[view.count-2].branch == nearer);
+            HomeSprite s = view.items[view.count-1];
+            CHECK(s.foreground && s.branch == b && !view.items[view.count-2].foreground);
+            ShopBadge plate = branch_badge(&game,s);
+            CHECK(plate.number == b->number && plate.branch == b);
+            CHECK(pick(plate.center) == b->id && pick_object(&game,&art,plate.center) == -1);
+            LightScene scene = {.homes=view};
+            Sprite source;
+            CHECK(source_sprite(&scene,view.count-1,&source) && source.address.site && source.address.id == b->id);
+            Rectangle sign = home_barricade(&game,s,plate);
+            Vector2 timer = {sign.x+sign.width/2,sign.y+sign.height/2};
+            CHECK(pick(timer) == b->id && pick(mouse_pixel(window,timer)) == b->id);
+            drawing = plate;
+            float darkness = night_amount(game.sky_ticks);
+            if (night) {
+                digits = timers = 0;
+                site_ink(&game,&art,&scene,source,s,darkness);
+                CHECK(digits == 1 && timers == 1);
+            }
+
+            // Finish while highlighted. Only the open shop lights its glass.
+            b->construction = game.day.builder = 0;
+            CHECK(source_sprite(&scene,view.count-1,&source) && !source.address.site && source.address.id == b->id);
+            digits = 0;
+            draw_shop_badge(&game,&art,plate,WHITE,false);
+            illuminate(&game,&art,&scene,source,darkness,zoom_scale(zoom),0,LIT_GLASS);
+            CHECK(digits == 1+night);
+
+            // Both real masks are opaque at the footprint center, or one
+            // tile lower for the grill where the closer roof has a gap.
+            Vector2 shared = home_placement(&game,s).ground;
+            if (kind == KRUSTY_KRAB) shared.y += 32*zoom_scale(zoom);
+            CHECK(!covered(&game,&scene,source,&art,shared));
+            CHECK(pick(shared) == b->id && pick(mouse_pixel(window,shared)) == b->id);
+            free_home_view(view);
+            CityId hit = pick(plate.center);
+            CHECK(hit == b->id && pick(mouse_pixel(window,plate.center)) == hit);
+            restaurant_select(&game,hit);
+            CHECK(game.panel == PRODUCTION_PANEL && game.station == b->station && game.branch_selected == b->id);
+            CHECK(!game.house_highlight);
+            scene.homes = scene_homes(&game,&art);
+            CHECK(covered(&game,&scene,source,&art,shared));
+            CHECK(pick(shared) == nearer->id && pick(mouse_pixel(window,shared)) == nearer->id);
+            free_home_view(scene.homes);
+            editor_action(&game,(Action){ACT_CLOSE,0});
+        }
+    }
+    game.sky_ticks = sky;
+    game.camera = camera;
+    nearer->at = saved;
+}
 
 static void badges(Station station, int rear_cell, Image sheet, int food)
 {
@@ -310,10 +410,12 @@ static void badges(Station station, int rear_cell, Image sheet, int food)
     // Keep the entire chain in one row. The same point on the artwork
     // must pick a different permanent address at each shop.
     int number = shop.number;
+    Object origin = {kind,-8,7};
+    int step = 5; // Tiles between shops along each axis.
     CityBranch row[BRANCH_LIMIT-1];
     for (int i = 0; i < number-1; ++i) {
         row[i] = (CityBranch){.station=station,.id=shop.id+3*i,.number=i+2,
-                             .at={5*i-3,2-5*i},.slots=branch_slots(station)};
+                             .at={origin.x+step*(i+1),origin.y-step*(i+1)},.slots=branch_slots(station)};
         for (int j = 0; j < BRANCH_JOB_COUNT; ++j) row[i].jobs[j].food = -1;
     }
     CityBranch *newest = &row[number-2];
@@ -321,15 +423,12 @@ static void badges(Station station, int rear_cell, Image sheet, int food)
     City chain = {.story=&game.day,.branches=row,.branch_capacity=BRANCH_LIMIT-1};
     game.city = &chain;
     Viewport window = viewport_fit(VIEW_W/2,VIEW_H/2);
-    game.camera = (TownCamera){project(0,0),ZOOM_HOME};
-    // The row grows by 320 units per shop. Center it and leave room for both end plates.
-    if (number > 4) {
-        float mid = 2.5f*(number-4);
-        game.camera.center = project(mid,-mid);
-        while (game.camera.zoom > ZOOM_MIN && 320*number*zoom_scale(game.camera.zoom) > VIEW_W)
-            --game.camera.zoom;
-    }
-    game.town = (Town){.count=1,.objects={{kind,-8,7}}};
+    // Fit the row with half a spacing to spare beyond each end plate.
+    float mid = step*(number-1)*.5f, span = number*project(step,-step).x;
+    game.camera = (TownCamera){project(origin.x+mid,origin.y-mid),ZOOM_HOME};
+    while (game.camera.zoom > ZOOM_MIN && span*zoom_scale(game.camera.zoom) > VIEW_W)
+        --game.camera.zoom;
+    game.town = (Town){.count=1,.objects={origin}};
     game.branch_station = station;
     game.branch_number = number == 2 ? 0 : number; // Legacy preview fixtures omit the 2.
     for (int facing = 0; facing < facings(kind); ++facing) {
@@ -367,8 +466,10 @@ static void badges(Station station, int rear_cell, Image sheet, int food)
             point.x = plate.center.x+site.x-box.x;
             CHECK(in_view(point) && pick(point) == b->id);
             Vector2 digit = label.center;
-            if (label.number) CHECK(label.branch == b);
-            else {
+            if (label.number) {
+                CHECK(label.branch == b && label.scale == plate.scale && label.max_width == plate.max_width);
+                CHECK(fabsf(label.center.x-point.x) < .001f && label.center.y == point.y);
+            } else {
                 CHECK(grill_marquee(b));
                 float u = facing & 1 ? 198 : 484;
                 digit = (Vector2){site.x+site.width*u/682,site.y+site.height*96/546};
@@ -391,6 +492,7 @@ static void badges(Station station, int rear_cell, Image sheet, int food)
         longer.number = 12;
         ShopBadge wide = shop_badge(&game,kind,box,facing,&longer,true);
         CHECK(wide.number == 12 && wide.scale == plate.scale && wide.max_width == plate.max_width);
+        if (number > 2) located_shop(row,number-2,window);
     }
     game.branch_number = 0;
     if (number > 2 || gift_item(food)) shop_pickups(newest,food);
@@ -587,12 +689,10 @@ static void builder(int number)
             if (city_obstacle(city,(Cell){x,y})) CHECK(city_clear(city,(Cell){x,y},0));
     game.day.lots[PATRICK_LOT] = (Cell){1,10};
     CHECK(day_town(&game.day,&game.town) && city_sync_story(city,&game.town));
-    CityBranch grills[] = {
-        {.id=CITY_DYNAMIC,.station=GRILL,.number=2,.at={9,10}},
-        {.id=CITY_DYNAMIC+1,.station=GRILL,.number=3,.at={21,20}},
-        {.id=CITY_DYNAMIC+2,.station=GRILL,.number=4},
-        {.id=CITY_DYNAMIC+3,.station=GRILL,.number=5}
-    };
+    CityBranch grills[BRANCH_LIMIT-1];
+    for (int i = 0; i < number-1; ++i)
+        grills[i] = (CityBranch){.id=CITY_DYNAMIC+i,.station=GRILL,.number=i+2,
+                                 .at={9+i*footprints[KRUSTY_KRAB].w,20}};
     CityBranch *other = &grills[number-3], *site = &grills[number-2];
     other->at = (Cell){4,10};
     site->at = (Cell){-7,10};
@@ -670,8 +770,6 @@ int main(void)
     MemFree(art.title.recs);
     art.title = (Font){0};
     pennants();
-    builder(3);
-    builder(4);
-    builder(5);
+    for (int number = 3; number <= BRANCH_LIMIT; ++number) builder(number);
     return 0;
 }

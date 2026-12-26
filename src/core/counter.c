@@ -22,11 +22,20 @@ static const struct {
     [COUNTER_ICE_2]   = {FREEZER,2,-1}
 };
 
-// From BBCJ onward each location number appends one block in this order.
-static const Station block[] = {GRILL,SHAKE_BAR,OVEN,JUICER,FREEZER};
+// From BBCJ onward each location number repeats the third counter block.
+static const Station block[] = {
+    [COUNTER_GRILL_3-COUNTER_GRILL_3] = GRILL,
+    [COUNTER_SHAKE_3-COUNTER_GRILL_3] = SHAKE_BAR,
+    [COUNTER_BAKERY_3-COUNTER_GRILL_3] = OVEN,
+    [COUNTER_JUICE_3-COUNTER_GRILL_3] = JUICER,
+    [COUNTER_ICE_3-COUNTER_GRILL_3] = FREEZER
+};
 enum { STRIDE = sizeof block/sizeof *block };
 _Static_assert(COUNTER_GRILL_3 == 2*STRIDE+1 && COUNTER_SHOPS == STRIDE*BRANCH_LIMIT,
                "Five counters per location number");
+_Static_assert(COUNTER_GRILL_3+2*STRIDE == 21 && COUNTER_ICE_3+2*STRIDE == 25 &&
+               COUNTER_GRILL_3+3*STRIDE == 26 && COUNTER_ICE_3+3*STRIDE == 30,
+               "Preserve BBCP and BBCS counter order");
 
 int counter_index(Station station, int number)
 {

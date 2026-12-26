@@ -182,18 +182,18 @@ to whole batches. Capacity is derived from the town, not stored separately.
 | Item | Starting capacity | Fully expanded |
 |---|---:|---:|
 | Tomatoes, lettuce, onions, potatoes and kelp | 40 (3 plots) | 610 (60 plots) |
-| Krabby Patty, Salad, Sea Sir Salad, Jelly Patty and Kelp Fries | 10 (2 grill slots) | 75 (7 original + 2 per additional grill) |
-| Patty and ketchup | 20 | 85 |
-| Bun, plain Toast and Sponge Cake Square Bake | 20 | 100 (7 original + 3 per additional Bakery) |
-| Banana Banana Bread | 10 | 90 |
-| Croutons | 24 (3 batches) | 152 (19 batches) |
+| Krabby Patty, Salad, Sea Sir Salad, Jelly Patty and Kelp Fries | 10 (2 grill slots) | 85 (7 original + 2 per additional grill) |
+| Patty and ketchup | 20 | 95 |
+| Bun, plain Toast and Sponge Cake Square Bake | 20 | 115 (7 original + 3 per additional Bakery) |
+| Banana Banana Bread | 10 | 105 |
+| Croutons | 24 (3 batches) | 176 (22 batches) |
 | Jellied Toast | 10 (1 kitchen slot) | 35 (6 slots) |
-| Apples, oranges, lemons and limes | 40 | 180 each with 30 matching trees; 11 market slots give 130 before the tree allowance |
-| Bananas / each of six Juice Bar drinks | 40 / 10 | 130 (11 fruit slots) / 55 (11 presses) |
-| Sea Salt Ice Cream and Salty Banana / Banana Ice Cream | 10 / 20 | 180 / 190 (35 freezers) |
+| Apples, oranges, lemons and limes | 40 | 180 each with 30 matching trees; 13 market slots give 150 before the tree allowance |
+| Bananas / each of six Juice Bar drinks | 40 / 10 | 150 (13 fruit slots) / 65 (13 presses) |
+| Sea Salt Ice Cream and Salty Banana / Banana Ice Cream | 10 / 20 | 215 / 225 (42 freezers) |
 | Flower and Cup Coral | 40 (1 pot) | 330 (30 pots) |
-| Friendly Flower Bouquet and Capsize For Her | 10 (1 slot) | 180 per gift (7 slots at each of five addresses) |
-| Kelp Shake | 10 (2 blenders) | 50 (10 blenders) |
+| Friendly Flower Bouquet and Capsize For Her | 10 (1 slot) | 215 per gift (7 slots at each of six addresses) |
+| Kelp Shake | 10 (2 blenders) | 60 (12 blenders) |
 | Chum Chunks / Patty / Burger | 21 / 20 / 10 | 21 / 25 / 15 |
 
 Currency is separate. Older over-limit stock remains
@@ -1460,7 +1460,7 @@ open its Expansion page and use Back to return to Gifts.
 |---|---|---|
 | Sites, production and saved gifts | `src/core/{branches.h,branches.c,branch_jobs.c,day.h,gifts.c,city_save.c}`, `tests/{branches,counter_save}_test.c` | Open the second Flower Shop before placing a pot. Verify that only a town with a pot can have a paid bouquet job. Preserve the slots at each shop and the two shared gift histories. |
 | Navigation and gift controls | `src/{game.h,story.c,restaurant.c,city_menu.c,platform/input.c}`, `src/ui/{city,menus,neighborhood,production,recipes,tasks,wishes}.c`, `src/ui/widgets.h` | Build → Gifts links to each branch by address. Manage pots returns to the selected address. `ui_producer_target` locates the next pickup or available shop. Add slot checks the shop and count. A changed finish price cancels the payment. |
-| Address signs and pickup bubbles | `src/render/{town.c,homes.h,lighting.c}`, `src/pickups.h`, `src/ui/{pickups,activities}.c`, `tests/{branch_render,pantry}_test.c` | Four Flower Shop facings and two Perfume Shop facings. Seven slots use rows of four and three. Crowded pickups use a compact grid with staggered rows if needed. Check all 424 pickups with an activity open and the last menu row before and after the discovery banner fades. |
+| Address signs and pickup bubbles | `src/render/{town.c,homes.h,lighting.c}`, `src/pickups.h`, `src/ui/{pickups,activities}.c`, `tests/{branch_render,pantry}_test.c` | Four Flower Shop facings and two Perfume Shop facings. Seven slots use rows of four and three. Crowded pickups use a compact grid with staggered rows if needed. Check 424 and 456 pickups with an activity open and the last menu row before and after the discovery banner fades. |
 | Walkthroughs and controls | `tests/{city_menu,gifts,passport,station_audio}_test.c`, `docs/progression.html`, `packaging/controls.txt` | Check the two shop pairs in either order. Retrieve gifts, give them to their named recipients and verify the single reward and cooldown for each. |
 
 **Crowded activity rewards (HEX-593):** `src/ui/{activities,pickups}.c`,
@@ -1470,9 +1470,10 @@ Frame the worker's face in the reward bubble. Alternate row directions and
 center shorter rows to limit movement as residents enter and leave the view.
 Reserve ground finds, the discovery banner and the pinned activity menu.
 Check all five workers with ripe trees, full fruit storage and up to
-424 pickups. At minimum spacing, slide the staggered grid a few pixels
-if a shop sign or menu would hide a clearing reward. Use the same layout
-for drawing and hit testing.
+456 pickups. Slide the staggered grid a few pixels if a shop sign or menu
+would hide a clearing reward. If that still leaves a shortage, reduce the
+gap between rows and columns. Keep hit circles at least ten physical pixels
+across at 640×360. Use the same layout for drawing and hit testing.
 
 **City gardens (HEX-593):** `src/core/{expansion,production,day}.{c,h}` keeps
 three additional paid plots available at 5/20, six total at 10/50, twelve
@@ -1664,15 +1665,16 @@ their purchase indices and opening the first page of the selected chain.
 `src/core/counter.c` preserves IDs 1–10 and assigns the rest in blocks of
 five. Check all names, IDs and stock totals in `tests/counter_mapping_test.c`.
 
-**Third through fifth locations (HEX-586, HEX-592, HEX-594):** At 25 occupied
+**Third through sixth locations (HEX-586, HEX-592, HEX-594):** At 25 occupied
 civilian homes and 200 civilian meals, each eligible chain can have three
 locations. At 35 homes and 300 meals, each can have four. At 45 homes and
-400 meals, each can have five (40 addresses in all). Open the original
+400 meals, each can have five. At 55 homes and 500 meals, each can have
+six (48 addresses in all). Open the original
 and buy the other locations in order within that chain. Sites count, so
 two purchases can overlap if both workers are free. Each address uses
 the second shop's price, duration and starting capacity. Only Krusty Krab 2
-has the illuminated marquee and Grand Opening. Numbers 3–5 have upright
-plates and open automatically. The 55/500 milestone is a preview.
+has the illuminated marquee and Grand Opening. Numbers 3–6 have upright
+plates and open automatically. The 65/600 milestone is a preview.
 With eight kelp in reserve and immediate harvesting, twenty kelp plots
 can supply all six base-speed blenders for 120 shakes per production hour.
 Eight blenders consume 320 kelp per production hour at base speed.
@@ -1681,13 +1683,17 @@ Replant immediately for 160 shakes per hour. At 27 plots, eight extra kelp
 leave one blender idle for a minute before the second harvest. Ten blenders
 can make 200 shakes per production hour. Start with 34 ripe plots and 12
 kelp in reserve, then cycle through 33, 33 and 34 plots at each harvest.
+Twelve base-speed blenders can make 240 shakes per production hour. Start
+with 40 ripe plots and 16 kelp in reserve. Replant immediately. Without a
+reserve, start with 48 ripe plots and repeat 36, 36, 48. A full pantry
+holds five batches of 12 shakes, including any held at counters.
 
 | What | Paths | Checks |
 |---|---|---|
 | Ownership, work and production | `src/core/{branches.c,branches.h,branch_jobs.c,work.c,day.h,city_save.c}`, `tests/{branches,branch_jobs,counter_save}_test.c` | Look up a sibling with `city_numbered`, retain its permanent ID. `branch_target` and `branch_site_bit` use the station and address number. Move, finish and reload one site while Patrick is working at another. |
 | Locations, menus and guidance | `src/{city_menu.c,city_menu.h,editor.c,game.h,restaurant.c,story.c}`, `src/ui/{activities,city,level,menus,neighborhood,production,recipes,story,tasks,wishes}.c`, `tests/{city_menu,passport,station_audio}_test.c` | Show up to four addresses per page and name the next shop when a chain continues. Check Build → Gifts, local purchases, boosts, shared upgrades, blocked pickups, the selected pot return address and stale confirmations. |
-| Map and pickups | `src/render/{town.c,lighting.c,homes.h,walk.c}`, `src/ui/{widgets.c,widgets.h,pickups.c}`, `src/pickups.h`, `tests/{branch_render,pantry}_test.c` | Reuse existing shop art. Check placement, signs, all facings, night lighting, hit targets, free moves and full queues across all five locations. Keep pickups clear of every number, including the marquee. |
-| Counter addresses | `src/core/{counter.h,counter.c,counter_walk.c,demand.c}`, `tests/{civilian_wishes,demand,counter_save}_test.c` | Counters 11–15 belong to the third grill, shake bar, Bakery, Juice Bar and Ice Cream Shop, respectively. IDs 16–20 and 21–25 follow the same order for fourth and fifth locations. All 25 can hold 100 servings in total. |
+| Map and pickups | `src/render/{town.c,lighting.c,homes.c,homes.h,walk.c}`, `src/ui/{widgets.c,widgets.h,pickups.c}`, `src/pickups.h`, `tests/{branch_render,house_render,pantry}_test.c` | Reuse existing shop art. Check placement, signs, all facings, night lighting, hit targets, free moves and full queues across all six locations. Production pickups and rent coins use `shop_number_box` to avoid covering numbers. Keep the same roof offset when drawing and picking rent. |
+| Counter addresses | `src/core/{counter.h,counter.c,counter_walk.c,demand.c}`, `tests/{civilian_wishes,demand,counter_save}_test.c` | Counters 11–15 belong to the third grill, shake bar, Bakery, Juice Bar and Ice Cream Shop, respectively. IDs 16–20, 21–25 and 26–30 follow the same order for locations four through six. All 30 can hold 120 servings in total. |
 
 Buying any third location requires `BBCJ` (Wave 45). Confirming the first
 fourth site requires `BBCK` (Wave 46). Both use the same 100-byte branch
@@ -1756,6 +1762,14 @@ claim resets the delay. Time away leaves it unchanged. See
 `src/core/{city_internal.h,counter.c,counter_walk.c}` and `tests/counter_save_test.c`
 for wish expiry, pending festivals and stale writes.
 
+`BBCS` (Wave 57, HEX-594) starts with any sixth site. Keep the `BBCR`
+layout, including the retry word (zero when idle) and the festival header.
+Construction bits 32–39 belong to sixth sites. In `src/restaurant.c`, bind
+Move, Send Patrick, Recall Patrick and Open to the selected address. Send
+and Recall have opposite signs so repeated clicks cannot reverse a command.
+Check both states of Patrick's assignment, two simultaneous sites, all 48
+addresses and their 30 counters in `tests/{branches,city_menu,passport,counter_save}_test.c`.
+
 **Neighborhood Food Festival (HEX-588, HEX-585):** At 15 occupied civilian
 homes and 100 civilian meals, open City → Projects. A round costs nothing
 and has no deadline. The menu freezes at acceptance. Serve 12 qualifying
@@ -1811,7 +1825,7 @@ engineering writer refuses to replace Story files.
 | Shared building and clearing limit | `src/core/{elapsed.h,elapsed.c,day.h,day.c,housing.h,housing.c,house_walk.c,work.c}`, `src/{game.h,story.c,clearing.c,clear_brush.h,clear_brush.c,platform/input.c,platform/loop.c,render/town.c}`, `src/ui/{menus,neighborhood,housing,clearing,construction,pickups}.c`, `tests/{day,elapsed,housing,house_walk,house_save,camera_sim,civilian_wishes,clear_brush,outer_clear}_test.c` | HEX-599 · Recheck `city_work_slots` on confirmation. Story uses `city_begin_build` with the attached city. `WorkQueue` assigns existing paid work to two available workers. For each interval advance homes before clearing, and clearing before Story construction, so each uses the original deadlines. |
 | Story simulation baseline | `src/render/{walk.c,encounters.c,bubble_ride.c}`, `tests/{camera_sim,bubble_ride,good_deed}_test.c` | HEX-581 · `camera_sim_test` compares 18,000 ticks across three views at both speeds in three Story towns. Use `--repro` for the two-resident bubble case or `--benchmark` for timing. The full baseline has 20 Story residents and 16 parcels. The eight-parcel case follows Dave across zero while paving changes and a batch finishes. |
 | Stocked counter routing | `src/core/{counter_walk.c,city_route.c,city_route.h}`, `tests/{branches,civilian_wishes,city_route}_test.c` | HEX-581 · Rank by wish age, earliest possible arrival, fish ID and counter order. Confirm every winning route before assigning portions. Check split entrances, reopening a fenced shop, detours, crossed queues and wish expiry mid-stride. |
-| Camera replay | `tests/camera_sim_test.c` | HEX-581 · Run `camera_sim_test --city 64`, `--city 256` or `--city 1024` for ten minutes per view at each speed with 100, 500 or 2,000 civilian neighbors and 25 stocked counters. Compare every tick across three views, including rent and wish expiry on tick 301, a road edit on tick 600 and periodic restocks. Measure simulation time separately from the equality checks with a monotonic clock. |
+| Camera replay | `tests/camera_sim_test.c` | HEX-581 · Run `camera_sim_test --city 64`, `--city 256` or `--city 1024` for ten minutes per view at each speed with 100, 500 or 2,000 civilian neighbors and 30 stocked counters. Compare every tick across three views, including rent and wish expiry on tick 301, a road edit on tick 600 and periodic restocks. Measure simulation time separately from the equality checks with a monotonic clock. |
 
 `src/core/counter_walk.c` groups portions by dish and address. The normal
 queue reserves one winning trip per serving. If allocating the queue or

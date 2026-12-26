@@ -100,14 +100,15 @@ static bool free_center(Layout *layout, int index)
     return isfinite(cost);
 }
 
-static int grid_cells(const Layout *layout, Vector2 *cells, int capacity, float r, bool stagger, float inset)
+static int grid_cells(const Layout *layout, Vector2 *cells, int capacity, float half, bool stagger, float inset)
 {
     Rectangle area = layout->area;
     int count = 0, row = 0;
-    float step = stagger ? sqrtf(3.f)*r : 2*r;
+    float r = fmaxf(12,half); // Keep the full envelope clear of signs, controls and screen edges.
+    float step = stagger ? sqrtf(3.f)*half : 2*half;
     for (float y = area.y+r+inset; y <= area.y+area.height-r; y += step, ++row) {
-        float left = area.x+r+inset + (stagger && row%2 ? r : 0);
-        for (float x = left; x <= area.x+area.width-r; x += 2*r) {
+        float left = area.x+r+inset + (stagger && row%2 ? half : 0);
+        for (float x = left; x <= area.x+area.width-r; x += 2*half) {
             Vector2 p = {x,y};
             if (clear_of_hud(layout,p,r)) cells[count++] = p;
             if (count == capacity) return count;
@@ -141,12 +142,15 @@ static void place_markers(Layout *layout)
         if (r == 16 && !stagger) stagger = true;
         else --r;
     }
-    // At radius 12 the 16:9 grid can slide up to eight pixels right and
-    // down. Clear the tray and toast without shrinking the hit circles.
+    // Slide the last grid first. If still short, tighten only the gaps:
+    // centers stay at least 21 apart for the same radius-10 hit circles.
+    static const struct { float half, inset; } retry[] = {
+        {12,4},{12,6},{12,8},{11.5f,0},{11,0},{10.5f,0}
+    };
     // A short grid fits in half the buffer; keep it while trying the other half.
-    for (int inset = 4; count < layout->count && inset <= 8; inset += 2) {
+    for (size_t i = 0; count < layout->count && i < sizeof retry/sizeof *retry; ++i) {
         Vector2 *shifted = cells == grid ? grid+PICKUP_CAPACITY : grid;
-        int n = grid_cells(layout,shifted,PICKUP_CAPACITY,r,stagger,inset);
+        int n = grid_cells(layout,shifted,PICKUP_CAPACITY,retry[i].half,true,retry[i].inset);
         if (n > count) {
             cells = shifted;
             count = n;
@@ -229,19 +233,8 @@ static Vector2 slot_target(const Layout *layout, Vector2 roof, float avoid_width
 static Rectangle reserve_number(Layout *layout, const Ui *ui, Object o, int facing, const CityBranch *b)
 {
     Rectangle box = object_box(ui->game,ui->art,o,facing);
-    Rectangle plate;
-    if (grill_marquee(b)) {
-        if (b->construction) return box;
-        // Opaque bounds in the two forward-reading 682x546 marquee frames.
-        float sx = box.width/682, sy = box.height/546;
-        plate = (Rectangle){box.x+(facing & 1 ? 127 : 413)*sx,box.y+12*sy,142*sx,176*sy};
-    } else {
-        ShopBadge badge = shop_badge(ui->game,o.kind,box,facing,b,false);
-        if (!badge.number) return box;
-        float w = badge.scale*badge.max_width, h = badge.scale*(o.kind == KELPSHAKE ? 40 : 34);
-        plate = (Rectangle){badge.center.x-w/2,badge.center.y-h/2,w,h};
-    }
-    if (CheckCollisionRecs(plate,layout->area) &&
+    Rectangle plate = shop_number_box(ui->game,o.kind,box,facing,b);
+    if (plate.width && CheckCollisionRecs(plate,layout->area) &&
         layout->occupied < (int)(sizeof layout->reserved/sizeof *layout->reserved))
         layout->reserved[layout->occupied++] = plate;
     return box;

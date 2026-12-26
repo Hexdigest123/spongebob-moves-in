@@ -28,7 +28,7 @@ enum { PLOT_OFFER = LOT_COUNT, STORY_EXTRA_PLOTS = PLOT_COUNT - START_PLOTS,
 enum { GRILL_BUILDER = LOT_COUNT+1, SHAKE_BUILDER, OVEN_BUILDER, FRUIT_BUILDER,
        JUICE_BUILDER, ICE_BUILDER, FLOWER_BUILDER, PERFUME_BUILDER };
 // Branch masks are transient. Bit zero always names Grill 2, even if LOT_COUNT grows.
-enum { BRANCH_LIMIT = 5, // Includes the original Story shop.
+enum { BRANCH_LIMIT = 6, // Includes the original Story shop.
        BRANCH_STRIDE = PERFUME_BUILDER-GRILL_BUILDER+1,
        BRANCH_SITE_COUNT = (BRANCH_LIMIT-1)*BRANCH_STRIDE,
        BRANCH_SITE_WORDS = (BRANCH_SITE_COUNT+31)/32 };

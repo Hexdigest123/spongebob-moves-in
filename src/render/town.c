@@ -421,6 +421,21 @@ ShopBadge shop_badge(const Game *g, int kind, Rectangle box, int facing,
     return badge;
 }
 
+// Reserve the same upright numbers for both production pickups and rent.
+Rectangle shop_number_box(const Game *g, int kind, Rectangle box, int facing, const CityBranch *b)
+{
+    if (grill_marquee(b)) {
+        if (b->construction) return (Rectangle){0};
+        // Opaque bounds in the two forward-reading 682x546 marquee frames.
+        float sx = box.width/682, sy = box.height/546;
+        return (Rectangle){box.x+(facing & 1 ? 127 : 413)*sx,box.y+12*sy,142*sx,176*sy};
+    }
+    ShopBadge badge = shop_badge(g,kind,box,facing,b,false);
+    if (!badge.number) return (Rectangle){0};
+    float w = badge.scale*badge.max_width, h = badge.scale*(kind == KELPSHAKE ? 40 : 34);
+    return (Rectangle){badge.center.x-w/2,badge.center.y-h/2,w,h};
+}
+
 ShopBadge shop_plate(int kind, int number, Rectangle box, int facing, float scale)
 {
     // Keep the original grill unmarked and the second grill's existing marquee.
@@ -1722,6 +1737,7 @@ static CityId pick_address(const Game *g, const Art *art, Vector2 point, int64_t
 {
     // Include the sign overhang at minimum zoom and the bubble above the roof.
     Rectangle area = {point.x-68,point.y-68,136,140};
+    if (g->tool == BROWSE && city_branch_count(g->city)) area.height += RENT_RISE;
     HomeView near = visible_homes(g,art,area);
     HomeSprite hit = {0};
     for (size_t i = near.count; i > 0; --i) {

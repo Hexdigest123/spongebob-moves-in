@@ -8,7 +8,7 @@
 #include <limits.h>
 #include <string.h>
 
-/* BBC1 review / BBC2–BBCR live: little-endian header, one Story image,
+/* BBC1 review / BBC2–BBCS live: little-endian header, one Story image,
  * extra parcels in purchase order, dynamic records in ID order, then FNV-1a
  * over all of it. BBC3 uses signed origins in the image and inserts a 64-bit
  * lot mask, a 32-bit plot mask and a 32-bit outer campus flag immediately
@@ -74,6 +74,8 @@
  * BBCR inserts the remaining 32-bit live retry delay after the counter
  * records, before the festival header. An unmatched portion can be waiting
  * as early as the second grill, before the festival unlocks.
+ * BBCS uses the same layout for a sixth location in any chain. The retry
+ * word is zero unless the counters are waiting to offer unclaimed food.
  * Without outer land the flags are zero and the Story uses original bounds.
  * Each parcel is x, y and 81 edit bytes. Records start with ID and type;
  * homes start with home and fish IDs. Payloads follow city.h and housing.h.
@@ -672,6 +674,7 @@ static uint8_t home_version(const City *city)
     int highest = 1;
     for (size_t i = 0; i < city->branch_count; ++i)
         if (city->branches[i].number > highest) highest = city->branches[i].number;
+    if (highest >= 6) return 'S';
     if (pending_retry(city)) return 'R';
     if (day->city_plots > BBCP_PLOTS || most_trees > BBCP_TREES_PER_KIND ||
         pots > POT_COUNT+BBCP_POTS) return 'Q';
@@ -928,7 +931,7 @@ static City *read_city(FILE *file, uint64_t legacy_seed, bool live)
     if (!read_bytes(&s, header, 4)) return NULL;
     bool bbc3 = live && !memcmp(header,"BBC3",4);
     bool has_homes = live && !memcmp(header,"BBC",3) &&
-                     ((header[3] >= '4' && header[3] <= '9') || (header[3] >= 'A' && header[3] <= 'R'));
+                     ((header[3] >= '4' && header[3] <= '9') || (header[3] >= 'A' && header[3] <= 'S'));
     if (!bbc3 && !has_homes && memcmp(header, live ? "BBC2" : "BBC1", 4)) {
         memcpy(data, header, 4);
         size_t size = 4 + fread(data + 4, 1, sizeof data - 4, file);
@@ -965,7 +968,7 @@ static City *read_city(FILE *file, uint64_t legacy_seed, bool live)
         uint8_t count[8];
         if (!read_bytes(&s,count,sizeof count)) return NULL;
         homes = get64(count);
-        if (!homes || (header[3] >= 'O' && header[3] <= 'Q' && homes < FESTIVAL_HOMES)) return NULL;
+        if (!homes || (header[3] >= 'O' && header[3] != 'R' && homes < FESTIVAL_HOMES)) return NULL;
         if (header[3] >= '7') {
             if (!read_bytes(&s,count,sizeof count)) return NULL;
             branches = get64(count);
