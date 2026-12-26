@@ -43,7 +43,7 @@ typedef struct {
 typedef struct {
     Rectangle area;
     Marker markers[PICKUP_CAPACITY];
-    Rectangle reserved[3+FIND_COUNT+(BRANCH_LIMIT-2)*STATION_COUNT];
+    Rectangle reserved[5+FIND_COUNT+(BRANCH_LIMIT-2)*STATION_COUNT];
     int count, occupied;
     float radius;
 } Layout;
@@ -112,20 +112,29 @@ static void place_markers(Layout *layout)
         if (i == layout->count) return;
     }
 
-    // A whole town can finish while away. Find the largest regular spacing
-    // that fits all visible targets, then give each its nearest unused center.
+    // Keep the existing square grid whenever it fits. In a crowded town
+    // with an activity menu open, offset alternate rows by one radius:
+    // the circles remain two radii apart with a shorter vertical step.
     enum { MAX_CELLS = 2*PICKUP_CAPACITY };
     Vector2 cells[MAX_CELLS];
     int count = 0;
-    for (;; --r) {
+    bool stagger = false;
+    for (;;) {
         count = 0;
-        for (float y = area.y+r; y <= area.y+area.height-r; y += 2*r)
-            for (float x = area.x+r; x <= area.x+area.width-r; x += 2*r) {
+        int row = 0;
+        float step = stagger ? sqrtf(3.f)*r : 2*r;
+        for (float y = area.y+r; y <= area.y+area.height-r; y += step, ++row) {
+            float left = area.x+r + (stagger && row%2 ? r : 0);
+            for (float x = left; x <= area.x+area.width-r; x += 2*r) {
                 Vector2 p = {x,y};
                 if (count < MAX_CELLS && clear_of_hud(layout,p,r)) cells[count++] = p;
             }
-        // Even the smallest supported view has 39 x 14 cells at this limit.
-        if (count >= layout->count || r <= 16) break;
+        }
+        // A pinned activity menu, shop numbers and finds can all be present
+        // when 96 trees ripen. Leave room for the last tree and clearing jobs.
+        if (count >= layout->count || r <= 12) break;
+        if (r == 16 && !stagger) stagger = true;
+        else --r;
     }
     if (count < layout->count) layout->count = count;
     for (int i = 0; i < layout->count; ++i) {
@@ -215,10 +224,14 @@ static void gather_markers(Layout *layout, const Ui *ui)
     // Keep targets stable and exposed while successive collection toasts fade.
     layout->reserved[layout->occupied++] = (Rectangle){262,view.y+110,756,52};
     layout->reserved[layout->occupied++] = tray_box();
+    layout->reserved[layout->occupied++] = (Rectangle){1117-view.x,561-view.y,126,126}; // Build
+    if (g->discovery_ticks > 0) layout->reserved[layout->occupied++] = (Rectangle){392,510,496,87};
     for (int i = 0; i < FIND_COUNT; ++i)
         if (g->day.finds.item[i].tile) layout->reserved[layout->occupied++] = ground_find_box(g,i);
-    if (g->activity_open && g->focus_left > 0 && resident_available(g,g->focus_who))
-        layout->reserved[layout->occupied++] = g->activity_box;
+    if (g->activity_open && g->focus_left > 0 && resident_available(g,g->focus_who)) {
+        Rectangle b = g->activity_box; // Include the popup's three-pixel hit margin.
+        layout->reserved[layout->occupied++] = (Rectangle){b.x-3,b.y-3,b.width+6,b.height+6};
+    }
     // Keep building targets stationary as pedestrians walk past. During
     // meal dragging these bubbles yield to the moving wish clouds instead.
     float z = zoom_scale(g->camera.zoom);
@@ -380,8 +393,12 @@ int pickup_targets(Ui *ui, Rectangle bounds[PICKUP_CAPACITY])
         bool clearing = m.action.type == ACT_CLEAR_JOB;
         int yield = m.action.type == ACT_HARVEST_TREE ? day->trees[slot].yield : 0;
         float phase = time*2.5f + (m.action.type == ACT_RENT ? -1-slot : slot)*1.7f;
-        Vector2 p = {m.center.x,m.center.y + 2.5f*sinf(phase)};
-        float size = hot ? r+3 : r;
+        // On the tightest grids the ordinary 20-pixel fruit count and
+        // warning would cover one another. Keep both inside the hit cell.
+        bool compact = r < 16;
+        float extent = r+7;
+        Vector2 p = {m.center.x,m.center.y + (compact ? 1 : 2.5f)*sinf(phase)};
+        float size = hot ? r+3 : compact ? r+2 : r;
         Color sea = ColorTint(UI_SEA,tint);
         DrawCircleV((Vector2){p.x,p.y+2},size+1,ColorAlpha(sea,.36f));
         bool full = yield ? day->kitchen.stock[m.food] > city_stock_limit(ui->game->city,day,m.food)-yield :
@@ -390,7 +407,7 @@ int pickup_targets(Ui *ui, Rectangle bounds[PICKUP_CAPACITY])
         DrawRing(p,size-1,size+2,0,360,48,hot ? UI_HONEY : full ? UI_CORAL : sea);
         ui_image(ui,ui->art->ui[UI_BUBBLE],square(p,size),ColorAlpha(tint,.82f),false);
         DrawRing(p,size-2,size,0,360,48,tint);
-        DrawRing(p,size-7,size-4,207,250,10,tint);
+        if (size > 9) DrawRing(p,size-7,size-4,207,250,10,tint);
         DrawCircleV((Vector2){p.x-size*.34f,p.y-size*.74f},size*.09f,tint);
         int ticks = clearing ? day->clearing[slot].ticks : 0;
         if (hot && ticks > 0) {
@@ -402,7 +419,9 @@ int pickup_targets(Ui *ui, Rectangle bounds[PICKUP_CAPACITY])
         } else {
             Texture2D icon = clearing ? ui->art->ui[ticks ? UI_TIMER : UI_XP] :
                              m.food < 0 ? ui->art->ui[UI_COINS] : ui->art->food[m.food];
-            ui_image(ui,icon,square(p,size*.69f),tint,true);
+            Vector2 image = p;
+            if (compact && (yield || full)) image.x -= size*.2f;
+            ui_image(ui,icon,square(image,size*.69f),tint,true);
             if (m.action.type == ACT_POLICE_RENT) {
                 Vector2 badge = {p.x-size*.48f,p.y+size*.43f};
                 Color trim = ColorTint(slot == OFFICER_TALL ? UI_AQUA : UI_CORAL,tint);
@@ -412,16 +431,20 @@ int pickup_targets(Ui *ui, Rectangle bounds[PICKUP_CAPACITY])
                 ui_image(ui,ui->art->people[slot],square(badge,size*.38f),tint,true);
             }
             if (yield) {
-                Vector2 count = {p.x+size*.46f,p.y+size*.46f};
-                DrawCircleV(count,10,UI_SEA);
-                ui_text(ui,ui->art->title,TextFormat("%d",yield),count,18,UI_CREAM);
+                Vector2 count = compact ? (Vector2){m.center.x+extent*.33f,m.center.y+extent*.45f} :
+                                          (Vector2){p.x+size*.46f,p.y+size*.46f};
+                float badge = compact ? extent*.4f : 10;
+                DrawCircleV(count,badge,UI_SEA);
+                ui_text(ui,ui->art->title,TextFormat("%d",yield),count,badge*1.8f,UI_CREAM);
             }
         }
-        Vector2 shine = {p.x+size*.63f,p.y-size*.69f};
+        Vector2 shine = compact ? (Vector2){m.center.x+extent*.33f,m.center.y-extent*.45f} :
+                                  (Vector2){p.x+size*.63f,p.y-size*.69f};
+        float badge = compact ? extent*.4f : 11;
         if (full) {
-            DrawCircleV(shine,11,UI_SEA);
-            ui_text(ui,ui->art->title,"!",shine,21,UI_HONEY);
-        } else sparkle(shine,hot ? 11 : 3+6*powf(fmaxf(0,cosf(phase)),6),tint);
+            DrawCircleV(shine,badge,UI_SEA);
+            ui_text(ui,ui->art->title,"!",shine,compact ? badge*1.9f : 21,UI_HONEY);
+        } else sparkle(shine,hot ? badge : fminf(badge,3+6*powf(fmaxf(0,cosf(phase)),6)),tint);
     }
     return layout.count;
 }

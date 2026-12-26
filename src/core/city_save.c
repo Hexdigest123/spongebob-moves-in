@@ -8,7 +8,7 @@
 #include <limits.h>
 #include <string.h>
 
-/* BBC1 review / BBC2–BBCL live: little-endian header, one Story image,
+/* BBC1 review / BBC2–BBCM live: little-endian header, one Story image,
  * extra parcels in purchase order, dynamic records in ID order, then FNV-1a
  * over all of it. BBC3 uses signed origins in the image and inserts a 64-bit
  * lot mask, a 32-bit plot mask and a 32-bit outer campus flag immediately
@@ -55,6 +55,9 @@
  * BBCL starts at thirteen paid City plots. Insert the high 32 bits of
  * the plot mask after the campus flag, before the home and branch counts.
  * Bits 0–44 identify physical plots 4–48 in purchase order.
+ * BBCM starts at thirteen trees of any one kind. Keep the BBCL layout
+ * even with no paid plots. Trees 1–24 stay in Story, 25–96 follow the
+ * orchard count, with the same 20-byte records as BBCH.
  * Without outer land the flags are zero and the Story uses original bounds.
  * Each parcel is x, y and 81 edit bytes. Records start with ID and type;
  * homes start with home and fish IDs. Payloads follow city.h and housing.h.
@@ -64,7 +67,8 @@ enum {
     PARCELS = 28, RECORDS = 36, HEADER_SIZE = 44,
     BUILDING_SIZE = 40, NEIGHBOR_SIZE = 32, ORDER_SIZE = 32, HOME_SIZE = 84, WISH_SIZE = 44,
     BRANCH_SIZE = 44 + 8*BRANCH_JOB_COUNT, BBC7_BRANCH_LIMIT = 1, BBC8_BRANCH_LIMIT = 2,
-    BBC9_PLOTS = 6, BBCK_PLOTS = 12, BBCB_COUNTERS = 2, BBCC_COUNTERS = 7, PORTION_SIZE = 20
+    BBC9_PLOTS = 6, BBCK_PLOTS = 12, BBCL_TREES_PER_KIND = 12,
+    BBCB_COUNTERS = 2, BBCC_COUNTERS = 7, PORTION_SIZE = 20
 };
 _Static_assert(INT_MIN == INT32_MIN && INT_MAX == INT32_MAX, "Expected 32-bit coordinates");
 _Static_assert(CITY_CELLS == 81 && CITY_ROAD == 1 && CITY_CLEAR_0 == 2 && CITY_CLEAR_1 == 4 &&
@@ -77,6 +81,8 @@ _Static_assert(GRILL == 1 && SHAKE_BAR == 8 && OVEN == 2 && FRUIT == 4 &&
                "Preserve branch records");
 _Static_assert(STORY_EXTRA_PLOTS+BBCK_PLOTS <= 32 && CITY_PLOTS == 36 &&
                JOB_COUNT >= STORY_JOBS+CITY_PLOTS+CITY_POTS, "Preserve City plot and pot records");
+_Static_assert(STORY_TREES == 24 && TREE_TYPES == 4 && TREE_LIMIT == 96,
+               "Preserve the embedded Story orchard and BBCM tree counts");
 _Static_assert(COUNTER_GRILL == 1 && COUNTER_GRILL_2 == 2 && COUNTER_SIZE == 4 && LETTUCE == 0,
                "Preserve BBCB counters");
 _Static_assert(COUNTER_SHAKE == 3 && COUNTER_SHAKE_2 == 4 && COUNTER_JUICE == 5 &&
@@ -362,7 +368,8 @@ static bool read_garden(Stream *s, DayLayout *layout, uint8_t version)
     layout->city_plots = get_int(count);
     if (version < 'G' && layout->city_plots > BBC9_PLOTS) return false;
     if (version == 'G' && layout->city_plots <= BBC9_PLOTS) return false;
-    if ((version >= 'L') != (layout->city_plots > BBCK_PLOTS)) return false;
+    if (version < 'L' && layout->city_plots > BBCK_PLOTS) return false;
+    if (version == 'L' && layout->city_plots <= BBCK_PLOTS) return false;
     int records = version >= 'G' ? layout->city_plots : BBC9_PLOTS;
     for (int i = 0; i < records; ++i) {
         uint8_t p[16];
@@ -399,10 +406,12 @@ static bool write_orchard(Stream *s, const FirstDay *day)
 static bool read_orchard(Stream *s, DayLayout *layout, uint8_t version)
 {
     uint8_t count[4];
-    if (!read_bytes(s,count,sizeof count) || get32(count) > TREE_LIMIT) return false;
+    uint32_t limit = version >= 'M' ? TREE_LIMIT : BBCL_TREES_PER_KIND*TREE_TYPES;
+    if (!read_bytes(s,count,sizeof count) || get32(count) > limit) return false;
     layout->orchard_count = get_int(count);
-    if (!layout->orchard_count) return version >= 'I';
-    if (layout->orchard_count <= STORY_TREES_PER_KIND) return false;
+    if (!layout->orchard_count) return version >= 'I' && version < 'M';
+    if (layout->orchard_count <= (version >= 'M' ? BBCL_TREES_PER_KIND : STORY_TREES_PER_KIND))
+        return false;
     for (int i = STORY_TREES; i < layout->orchard_count; ++i) {
         uint8_t p[20];
         if (!read_bytes(s,p,sizeof p)) return false;
@@ -538,13 +547,15 @@ static uint8_t home_version(const City *city)
     if (day->city_plots > city_plot_limit(city,day)-day_plot_limit(day)) return 0;
     int pots = day_slots(day,POTS);
     if (pots > city_pot_limit(city,day)) return 0;
-    bool orchard = city_orchard(day);
-    if (orchard) {
-        for (int i = 0; i < TREE_TYPES; ++i) {
-            int kind = APPLE_TREE+i;
-            if (day_trees(day,kind) > city_tree_limit(city,day,kind)) return 0;
-        }
+    // Both the format and the household gate depend on the count of each
+    // kind across the Story image and its continuation.
+    int most_trees = 0;
+    for (int i = 0; i < TREE_TYPES; ++i) {
+        int kind = APPLE_TREE+i, trees = day_trees(day,kind);
+        if (trees && trees > city_tree_limit(city,day,kind)) return 0;
+        if (trees > most_trees) most_trees = trees;
     }
+    if (most_trees > BBCL_TREES_PER_KIND) return 'M';
     if (day->city_plots > BBCK_PLOTS) return 'L';
     int highest = 1;
     for (size_t i = 0; i < city->branch_count; ++i)
@@ -552,7 +563,7 @@ static uint8_t home_version(const City *city)
     if (highest == 4) return 'K';
     if (highest == 3) return 'J';
     if (pots > POT_COUNT) return 'I';
-    if (orchard) return 'H';
+    if (most_trees > STORY_TREES_PER_KIND) return 'H';
     if (day->city_plots > BBC9_PLOTS) return 'G';
     // Branch validation has already checked each chain, number and allowance.
     if (city_second(city,FLORIST) || city_second(city,PERFUMERY)) return 'F';
@@ -783,7 +794,7 @@ static City *read_city(FILE *file, uint64_t legacy_seed, bool live)
     if (!read_bytes(&s, header, 4)) return NULL;
     bool bbc3 = live && !memcmp(header,"BBC3",4);
     bool has_homes = live && !memcmp(header,"BBC",3) &&
-                     ((header[3] >= '4' && header[3] <= '9') || (header[3] >= 'A' && header[3] <= 'L'));
+                     ((header[3] >= '4' && header[3] <= '9') || (header[3] >= 'A' && header[3] <= 'M'));
     if (!bbc3 && !has_homes && memcmp(header, live ? "BBC2" : "BBC1", 4)) {
         memcpy(data, header, 4);
         size_t size = 4 + fread(data + 4, 1, sizeof data - 4, file);

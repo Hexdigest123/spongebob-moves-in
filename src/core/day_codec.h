@@ -17,8 +17,8 @@ typedef struct {
     int city_plots;
     Cell tail_plots[CITY_PLOTS];
     Job tail_jobs[CITY_PLOTS];
-    // BBCH supplies the total even when the seventh tree of one kind
-    // still fits inside the original 24 records.
+    // BBCH and BBCM supply the total even when the seventh or thirteenth
+    // tree of one kind still fits in the original 24 Story records.
     int orchard_count;
     FruitTree tail_trees[TREE_LIMIT-STORY_TREES];
     // BBCI appends only the paid pots. The first six remain in BBE7.

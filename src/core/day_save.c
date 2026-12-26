@@ -1619,7 +1619,8 @@ bool day_decode_city(FirstDay *day, const uint8_t *data, size_t size, int outer_
             layout->seam_lots || layout->seam_plots || layout->outer_campus)) return false;
     }
     int paid_pots = layout ? layout->city_pots : 0;
-    if ((unsigned)paid_pots > CITY_POTS) return false;
+    int orchard_count = layout ? layout->orchard_count : 0;
+    if ((unsigned)paid_pots > CITY_POTS || (unsigned)orchard_count > TREE_LIMIT) return false;
     if (layout && ((unsigned)layout->city_plots > CITY_PLOTS ||
                    layout->seam_plots >> (STORY_EXTRA_PLOTS+layout->city_plots))) return false;
     int version;
@@ -1706,7 +1707,9 @@ bool day_decode_city(FirstDay *day, const uint8_t *data, size_t size, int outer_
             next.extra_plots[STORY_EXTRA_PLOTS+i] = layout->tail_plots[i];
             next.kitchen.jobs[job_slot(FARM,PLOT_COUNT+i)] = layout->tail_jobs[i];
         }
-        if (layout->orchard_count)
+        // Keep the first 24 slots for BBDT. Validate the entire continuation,
+        // including the empty slots after the declared count, with the image.
+        if (orchard_count)
             memcpy(next.trees+STORY_TREES,layout->tail_trees,sizeof layout->tail_trees);
     }
     int *values[BBD3_FIELDS];
@@ -2031,7 +2034,6 @@ bool day_decode_city(FirstDay *day, const uint8_t *data, size_t size, int outer_
         return false;
     // The per-kind limit can be exceeded before the Story array is full.
     // Standalone saves and earlier City formats must keep the original limit.
-    int orchard_count = layout ? layout->orchard_count : 0;
     if (city_orchard(&next) != (orchard_count > 0) ||
         (orchard_count && orchard_count != day_trees(&next,-1))) return false;
     if (next.seam_lots || next.seam_plots) {

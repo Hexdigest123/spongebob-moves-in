@@ -86,7 +86,7 @@ static void compact_job(Ui *ui, Action collect, Job job, int boost, Rectangle r,
     if (number) {
         float cx = stacked ? x-(plot ? 14 : 37) : x-53;
         if (plot && stacked) icon.x = x+1;
-        label(ui,TextFormat("%d",number),cx,stacked ? icon.y+icon.height/2 : y,23,20,ready ? UI_CREAM : UI_SEA);
+        label(ui,TextFormat("%d",number),cx,stacked ? y-16 : y,23,20,ready ? UI_CREAM : UI_SEA);
         if (!stacked) {
             icon = (Rectangle){x-40,y-16,32,32};
             x += 8;
@@ -307,11 +307,20 @@ static const char *costs(const Ui *ui, int food, float y, RowLayout layout)
     return missing;
 }
 
+// Harvesting takes whole batches. A full pantry never prevents planting,
+// but the player needs to know how much of this order currently fits.
+static int harvest_room(const Game *g, int food)
+{
+    int room = city_stock_limit(g->city,&g->day,food)-g->day.kitchen.stock[food];
+    return room > 0 ? room : 0;
+}
+
 // Garden recipes only cost coins. Show the same affordable number of plots
 // as the review, with the harvest separate from the destination plot number.
-static const char *garden_costs(const Ui *ui, const Recipe *recipe, int slot, float y, bool fits)
+static const char *garden_costs(const Ui *ui, int food, int slot, float y)
 {
     const Game *g = ui->game;
+    const Recipe *recipe = &recipes[food];
     const Kitchen *k = &g->day.kitchen;
     int number = 0, empty = 0, plots = day_slots(&g->day,FARM);
     for (int i = 0; i < plots; ++i) {
@@ -324,8 +333,10 @@ static const char *garden_costs(const Ui *ui, const Recipe *recipe, int slot, fl
     int cost = quantity ? quantity*recipe->price : recipe->price;
     ui_image(ui,ui->art->ui[UI_COINS],(Rectangle){568,y-20,40,40},WHITE,true);
     label(ui,TextFormat("%d / %d",k->coins,cost),692,y,158,24,k->coins < cost ? UI_CORAL : UI_KELP);
+    int room = harvest_room(g,food), harvest = quantity*recipe->yield;
+    bool fits = harvest <= room;
     const char *hint = !number ? "No empty plot here" : !quantity ? "Need coins" :
-                       TextFormat(fits ? "Harvest: %d" : "Needs room for %d",quantity*recipe->yield);
+                       fits ? TextFormat("Harvest: %d",harvest) : TextFormat("Room: %d of %d",room,harvest);
     label(ui,hint,867,y,176,23,number && quantity && fits ? UI_CREAM : UI_CORAL);
     if (!number || !quantity) return g->batch_shift ? "Review cost" : "Plant";
     return g->batch_shift ? TextFormat("Review x%d",quantity) : TextFormat("Plant on %d",number);
@@ -369,7 +380,7 @@ static void recipe_row(Ui *ui, const CityBranch *branch, int food, int slot, int
     }
     Rectangle button = {976, y + layout.button_y, 176, layout.button_height};
     if (paged) {
-        const char *caption = ui->draw ? garden_costs(ui,recipe,slot,y,fits) : NULL;
+        const char *caption = ui->draw ? garden_costs(ui,food,slot,y) : NULL;
         ui_bar_button(ui,UI_GREEN,button,caption,start,enabled);
         return;
     }
@@ -761,10 +772,13 @@ static void plant_panel(Ui *ui)
         label(ui,TextFormat("%d / %d %s",count,g->planting.maximum,pots ? "pots" : "plots"),691,265,321,38,UI_CREAM);
         label(ui,TextFormat("%d x %d coins   =   %d coins total",count,recipes[food].price,cost),
               692,321,610,28,UI_HONEY);
-        label(ui,current ? TextFormat("Harvest: %d     Coins left after planting: %d",
-                                      count*recipes[food].yield,g->planting.balance-cost) :
-                           "The planting order changed. Cancel and review again.",
-              640,395,748,27,current ? UI_SEA : UI_CORAL);
+        int harvest = count*recipes[food].yield, room = harvest_room(g,food);
+        const char *summary = !current ? "The planting order changed. Cancel and review again." :
+            room < harvest ? TextFormat("Harvest: %d     Room now: %d     Coins left: %d",
+                                        harvest,room,g->planting.balance-cost) :
+                             TextFormat("Harvest: %d     Coins left after planting: %d",
+                                        harvest,g->planting.balance-cost);
+        label(ui,summary,640,395,748,27,current && room >= harvest ? UI_SEA : (Color){162,43,24,255});
     }
     ui_bar_button(ui,UI_BLUE,(Rectangle){425,234,85,62},"-",(Action){ACT_PLANT_DELTA,-1},current && count > 1);
     ui_bar_button(ui,UI_BLUE,(Rectangle){872,234,85,62},"+",(Action){ACT_PLANT_DELTA,1},

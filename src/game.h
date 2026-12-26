@@ -82,7 +82,7 @@ typedef enum {
 } ActionType;
 enum { CITY_GROWTH, CITY_DEMAND, CITY_SHOPS, CITY_TABS, CITY_ROWS = 4 };
 const char *gene_review(int edition);
-enum { STORAGE_PAGE = 8, GIFT_PAGE, STORED_PER_PAGE = 6 };
+enum { ORCHARD_PAGE = 7, STORAGE_PAGE, GIFT_PAGE, STORED_PER_PAGE = 6 };
 enum { HOUSE_PAGE_SIZE = 4 };
 enum { PLOTS_PER_PAGE = 24 };
 typedef struct { int ready, full, empty, next_ticks; } GardenStatus;
@@ -177,6 +177,7 @@ typedef struct {
     } planting;
     int plot_number, plot_cost; // Build quote for a new plot; moves are free.
     int pot_offer; // Exact lot quoted before placement, including the free pots.
+    int tree_kind, tree_slot; // Kind and next purchase index selected in Orchard.
     int full_slot, full_food;
     Panel full_return;
     bool fast, leave, launch, new_game, erase_save;
@@ -380,6 +381,21 @@ static inline bool plot_offer_current(const Game *g)
            g->plot_number <= city_plot_limit(g->city,&g->day) &&
            g->plot_cost > 0 && g->plot_cost == city_plot_price(g->city,&g->day) &&
            g->plot_cost <= g->day.kitchen.coins;
+}
+
+static inline bool tree_available(const Game *g, int kind, int slot)
+{
+    const FirstDay *d = &g->day;
+    return orchard_kind(kind) && (!g->city || city_story(g->city) == d) &&
+           slot >= 0 && slot < city_orchard_capacity(g->city,d) &&
+           day_trees(d,kind) < city_tree_limit(g->city,d,kind) &&
+           d->kitchen.coins >= tree_defs[kind-APPLE_TREE].price;
+}
+
+static inline bool tree_offer_current(const Game *g)
+{
+    return g->preview.kind == g->tree_kind && g->tree_slot == day_trees(&g->day,-1) &&
+           tree_available(g,g->tree_kind,g->tree_slot);
 }
 
 static inline bool branch_preview_current(const Game *g)
@@ -658,6 +674,8 @@ static inline bool resident_foreground(const Game *g, int who)
 }
 static inline PlaceResult preview_result(const Game *g)
 {
+    if (g->mode == STORY && g->moving < 0 && orchard_kind(g->preview.kind) && !tree_offer_current(g))
+        return PLACE_INVALID;
     if (g->mode == STORY && g->branch_preview) {
         if (!branch_preview_current(g)) return PLACE_INVALID;
         return city_branch_check(g->city,&g->town,g->branch_station,(Cell){g->preview.x,g->preview.y},

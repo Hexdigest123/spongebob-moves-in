@@ -1209,9 +1209,36 @@ static void expansion_town(void)
     wish->served = 100;
 }
 
-static void orchard_room(void)
+static void clear_parcel(int x, int y)
+{
+    CityQuote q;
+    CHECK(city_quote(game.city,(Cell){x,y},&q) && city_purchase(game.city,q));
+    for (int i = 0; i < DAY_EDGE*DAY_EDGE; ++i) {
+        Cell c = {x*DAY_EDGE+i%DAY_EDGE,y*DAY_EDGE+i/DAY_EDGE};
+        if (city_obstacle(game.city,c)) CHECK(city_clear(game.city,c,0));
+    }
+}
+
+// Extend the 15/100 town to 25/200, then 35/300, without another store.
+static void add_ten_homes(int step)
+{
+    City *city = game.city;
+    int west = -7-2*step;
+    clear_parcel(west+1,1);
+    clear_parcel(west,1);
+    for (int i = 0; i < 10; ++i) {
+        CHECK(city_house_buy(city,&game.town,(Cell){west*9+1+3*(i%5),10+4*(i/5)},0));
+        city_houses_away(city,HOUSE_BUILD,false);
+    }
+    city_wishes_init(city);
+    city->homes[0].wish.served = 200+step*100;
+    city->homes[0].wish.offer = 201+step*100;
+}
+
+static void orchard_room(int per_kind)
 {
     FirstDay *d = &game.day, before = *d;
+    int limit = 6*per_kind;
     for (int i = 0; i < TREE_TYPES; ++i) {
         int kind = APPLE_TREE+i, food = tree_defs[i].food;
         FruitTree *first = NULL, *last = NULL;
@@ -1220,8 +1247,8 @@ static void orchard_room(void)
             if (!first) first = &d->trees[j];
             last = &d->trees[j];
         }
-        CHECK(first && last != first && city_stock_limit(game.city,d,food) == 72);
-        d->kitchen.stock[food] = 70;
+        CHECK(first && last != first && city_stock_limit(game.city,d,food) == limit);
+        d->kitchen.stock[food] = limit-2;
         first->ticks = 0;
         first->yield = 6;
         last->yield = 2;
@@ -1231,9 +1258,9 @@ static void orchard_room(void)
         CHECK((int)recipe_source(food) == (market ? MARKET : kind));
         last->ticks = 0;
         CHECK(story_product_fits(&game,food));
-        d->kitchen.stock[food] = 71;
+        d->kitchen.stock[food] = limit-1;
         CHECK(!story_product_fits(&game,food));
-        d->kitchen.stock[food] = 70;
+        d->kitchen.stock[food] = limit-2;
         press(259+254*i,531,ACT_FIND);
         int index = town_at(&game.town,footprints,(Cell){last->x,last->y});
         CHECK(index >= 0 && game.find_left && game.find_index == index);
@@ -1242,7 +1269,7 @@ static void orchard_room(void)
             editor_action(&game,(Action){ACT_RECIPES,0});
             editor_action(&game,(Action){ACT_BOOK_SELECT,recipes[food].did});
             press(1058,603,ACT_FIND);
-            CHECK(game.find_index == index && d->kitchen.stock[food] == 70);
+            CHECK(game.find_index == index && d->kitchen.stock[food] == limit-2);
         }
         *d = before;
         editor_action(&game,(Action){ACT_BUILD,0});
@@ -1250,50 +1277,91 @@ static void orchard_room(void)
     }
 }
 
-static void full_city_orchard(void)
+static void full_city_orchard(int per_kind)
 {
     expansion_town();
     City *city = game.city;
     FirstDay *d = &game.day;
     Kitchen *k = &d->kitchen;
     CHECK(!city_branch_count(city) && day_trees(d,-1) == 3);
-    k->coins = 100000;
+    k->coins = 500000;
+    for (int n = 12; n < per_kind; n += 6) add_ten_homes((n-12)/6);
+    if (per_kind > 12) clear_parcel(-1,2);
+    int capacity = per_kind*TREE_TYPES;
+    CHECK(city_orchard_capacity(city,d) == capacity);
+    size_t home = city_home_count(city)-1;
+    uint64_t meals = city_served(city);
+    Action shortcut = button_at(914,80,ACT_BUILD);
+    CHECK(shortcut.value == ORCHARD_PAGE);
+    d->construction[MARKET_LOT] = 1;
+    editor_action(&game,shortcut);
+    CHECK(game.panel == CITY_PANEL && city_orchard_capacity(city,d) == STORY_TREES);
+    d->construction[MARKET_LOT] = 0;
     press(914,80,ACT_BUILD);
+    CHECK(game.panel == BUILD_PANEL && game.build_page == ORCHARD_PAGE);
     for (int i = 0; i < TREE_TYPES; ++i) {
         int kind = APPLE_TREE+i, x = 259+254*i;
-        for (int n = day_trees(d,kind); n < 12; ++n) {
+        CHECK(city_tree_limit(city,d,kind) == per_kind);
+        for (int n = day_trees(d,kind); n < per_kind; ++n) {
             int coins = k->coins, xp = k->xp, slot = day_trees(d,-1);
             int price = tree_defs[i].price;
-            bool seventh = !i && n == 6;
-            if (seventh) {
-                // A seventh of one kind can precede the 24th tree. Recheck a captured offer.
+            bool new_tier = !i && n == per_kind-6;
+            if (new_tier) {
+                // The 7th, 13th or 19th apple can precede the old overall limit.
+                CHECK(slot < capacity-24);
+                Action plant = button_at(x,593,ACT_LOT);
+                CHECK(plant.value == TREE_OFFER+i);
+                press(704,148,ACT_BUILD_PAGE);
+                editor_action(&game,plant);
+                CHECK(game.panel == BUILD_PANEL && game.build_page == 6);
+                press(830,148,ACT_BUILD_PAGE);
                 unsigned stamps = d->stamps;
                 d->stamps = 0;
                 press(x,593,ACT_BLOCK);
                 d->stamps = stamps;
-                city->homes[14].construction = 1;
+                drag(1,(Vector2){x,593});
+                CHECK(game.pressed_action.type == ACT_LOT);
+                city->homes[home].construction = 1;
+                drag(3,(Vector2){x,593});
+                CHECK(city_orchard_capacity(city,d) == capacity-24 && game.tool == BROWSE);
                 press(x,593,ACT_BLOCK);
-                city->homes[14].construction = 0;
-                city->homes[0].wish.served = 99;
+                city->homes[home].construction = 0;
+                city->homes[0].wish.served = meals-1;
                 press(x,593,ACT_BLOCK);
-                editor_action(&game,(Action){ACT_LOT,TREE_OFFER+i});
+                editor_action(&game,plant);
                 CHECK(game.panel == BUILD_PANEL && game.tool == BROWSE);
-                city->homes[0].wish.served = 100;
+                city->homes[0].wish.served = meals;
                 k->coins = price-1;
                 press(x,593,ACT_BLOCK);
                 k->coins = coins;
             }
-            press(x,593,ACT_LOT);
+            drag(1,(Vector2){x,593});
+            drag(3,(Vector2){x,593});
             CHECK(game.tool == PLACE && game.preview.kind == kind && k->coins == coins);
-            game.pinned = true;
-            game.preview = (Object){kind,-10+(slot-3)%9,10+(slot-3)/9};
-            if (seventh) {
-                city->homes[0].wish.served = 99;
-                editor_action(&game,(Action){ACT_CONFIRM,0});
-                CHECK(game.tool == PLACE && k->coins == coins && day_trees(d,kind) == 6);
-                city->homes[0].wish.served = 100;
+            Cell at = slot < 48 ? (Cell){-10+(slot-3)%9,10+(slot-3)/9} :
+                                  (Cell){-9+(slot-48)%9,18+(slot-48)/9};
+            game.camera.center = project(at.x,at.y);
+            drag(1,(Vector2){640,360});
+            drag(3,(Vector2){640,360});
+            CHECK(game.pinned && game.preview.x == at.x && game.preview.y == at.y && tree_offer_current(&game));
+            if (new_tier) {
+                drag(1,(Vector2){714,630});
+                Action confirm = game.pressed_action;
+                CHECK(confirm.type == ACT_CONFIRM);
+                city->homes[0].wish.served = meals-1;
+                drag(3,(Vector2){714,630});
+                CHECK(!tree_offer_current(&game) && preview_result(&game) == PLACE_INVALID);
+                press(714,630,ACT_BLOCK);
+                editor_action(&game,confirm);
+                CHECK(game.tool == PLACE && k->coins == coins && day_trees(d,kind) == n);
+                city->homes[0].wish.served = meals;
+                city->homes[home].construction = 1;
+                editor_action(&game,(Action){ACT_CONFIRM,0}); // Enter also checks the live allowance.
+                CHECK(game.tool == PLACE && k->coins == coins && k->xp == xp);
+                city->homes[home].construction = 0;
             }
-            press(714,630,ACT_CONFIRM);
+            drag(1,(Vector2){714,630});
+            drag(3,(Vector2){714,630});
             CHECK(game.tool == BROWSE && k->coins == coins-price && k->xp == xp+1);
             CHECK(day_trees(d,kind) == n+1 && d->trees[slot].kind == kind);
             editor_action(&game,(Action){ACT_BUILD,0});
@@ -1301,37 +1369,44 @@ static void full_city_orchard(void)
         }
         press(x,593,ACT_BLOCK);
         editor_action(&game,(Action){ACT_LOT,TREE_OFFER+i});
-        CHECK(game.panel == BUILD_PANEL && game.tool == BROWSE && day_trees(d,kind) == 12);
+        CHECK(game.panel == BUILD_PANEL && game.tool == BROWSE && day_trees(d,kind) == per_kind);
     }
 
-    CHECK(day_trees(d,-1) == 48 && !city_branch_count(city) && day_valid(d));
-    orchard_room();
-    FruitTree *last = &d->trees[47];
+    CHECK(day_trees(d,-1) == capacity && !city_branch_count(city) && day_valid(d));
+    orchard_room(per_kind);
+    int end = capacity-1;
+    FruitTree *last = &d->trees[end], *previous = &d->trees[end-1];
     Cell old = {last->x,last->y}, moved = {-1,16};
     CityId address = city_at(city,old);
-    int index = town_at(&game.town,footprints,old), coins = k->coins, xp = k->xp;
+    int index = town_at(&game.town,footprints,old), xp = k->xp;
     CHECK(index >= 0 && address && last->kind == LIME_TREE);
     int ticks = last->ticks, yield = last->yield;
     editor_action(&game,(Action){ACT_CLOSE,0});
-    editor_action(&game,(Action){ACT_MOVE,index});
-    game.pinned = true;
-    game.preview = (Object){LIME_TREE,moved.x,moved.y};
+    k->coins = 0;
+    press(925,635,ACT_MOVE);
+    story_click(&game,index);
+    CHECK(game.tool == PLACE && game.moving == index);
+    game.camera.center = project(moved.x,moved.y);
+    drag(1,(Vector2){640,360});
+    drag(3,(Vector2){640,360});
     press(714,630,ACT_CONFIRM);
-    CHECK(city_at(city,moved) == address && !city_at(city,old) && day_tree_at(d,moved) == 47);
-    CHECK(k->coins == coins && last->ticks == ticks && last->yield == yield);
+    CHECK(city_at(city,moved) == address && !city_at(city,old) && day_tree_at(d,moved) == end);
+    CHECK(!k->coins && k->xp == xp && last->ticks == ticks && last->yield == yield);
 
-    // Find the only ripe lime, even with eleven growing trees ahead of it.
+    // Find the only ripe lime, even when its entire harvest can't fit.
     last->ticks = 1;
-    d->trees[46].ticks = 2;
+    previous->ticks = 2;
     CHECK(orchard_step(d,1));
+    int limit = city_stock_limit(city,d,FOOD_LIME);
+    k->stock[FOOD_LIME] = limit-yield+1;
+    CHECK(!story_product_fits(&game,FOOD_LIME));
     editor_action(&game,(Action){ACT_BUILD,0});
     press(830,148,ACT_BUILD_PAGE);
     press(1021,531,ACT_FIND);
     CHECK(game.panel == NO_PANEL && game.find_left && game.find_index == index);
-    int limit = city_stock_limit(city,d,FOOD_LIME);
-    k->stock[FOOD_LIME] = limit-yield+1;
     story_click(&game,index);
     CHECK(strstr(game.message,"Pantry full") && !last->ticks && last->yield == yield && k->xp == xp);
+    CHECK(k->stock[FOOD_LIME] == limit-yield+1);
     CHECK(orchard_step(d,1));
     k->stock[FOOD_LIME] = 0;
     game.batch_shift = true;
@@ -1341,20 +1416,20 @@ static void full_city_orchard(void)
     for (int i = 0; i < count; ++i) {
         game.pointer = (Vector2){boxes[i].x+boxes[i].width/2,boxes[i].y+boxes[i].height/2};
         Action a = menus(&game,&art,false);
-        if (a.type != ACT_HARVEST_TREE || a.value != 47) continue;
+        if (a.type != ACT_HARVEST_TREE || a.value != end) continue;
         editor_action(&game,a);
         break;
     }
     game.batch_shift = false;
-    CHECK(last->ticks == ticks && !d->trees[46].ticks && k->stock[FOOD_LIME] == yield && k->xp == xp+1);
+    CHECK(last->ticks == ticks && !previous->ticks && k->stock[FOOD_LIME] == yield && k->xp == xp+1);
     editor_action(&game,(Action){ACT_PANTRY,0});
     editor_action(&game,(Action){ACT_RECIPES,0});
     editor_action(&game,(Action){ACT_BOOK_SELECT,recipes[FOOD_LIME].did});
     press(1058,603,ACT_FIND);
     CHECK(game.find_left && game.find_index >= 0);
     Object next = game.town.objects[game.find_index];
-    CHECK(day_tree_at(d,(Cell){next.x,next.y}) == 46);
-    k->stock[FOOD_LIME] = limit-d->trees[46].yield;
+    CHECK(day_tree_at(d,(Cell){next.x,next.y}) == end-1);
+    k->stock[FOOD_LIME] = limit-previous->yield;
     story_click(&game,game.find_index);
     CHECK(k->stock[FOOD_LIME] == limit && k->xp == xp+2 && day_valid(d));
     city_free(city);
@@ -2528,16 +2603,6 @@ static void shop_counters(void)
     game.city = NULL;
 }
 
-static void clear_parcel(int x, int y)
-{
-    CityQuote q;
-    CHECK(city_quote(game.city,(Cell){x,y},&q) && city_purchase(game.city,q));
-    for (int i = 0; i < DAY_EDGE*DAY_EDGE; ++i) {
-        Cell c = {x*DAY_EDGE+i%DAY_EDGE,y*DAY_EDGE+i/DAY_EDGE};
-        if (city_obstacle(game.city,c)) CHECK(city_clear(game.city,c,0));
-    }
-}
-
 // Exercise the real press, modifier capture and release at the minimum window
 // size. Let go of Shift before mouse-up, as a player can on any row or pickup.
 static Action garden_click(int x, int y, ActionType type, int shift)
@@ -2563,16 +2628,7 @@ static void place_big_garden(void)
     d->growth_orders = d->wishes[SPONGEBOB].served = 150;
     d->kitchen.coins = 500000;
     for (int step = 0; step < 2; ++step) {
-        int west = -7-2*step;
-        clear_parcel(west+1,1);
-        clear_parcel(west,1);
-        for (int i = 0; i < 10; ++i) {
-            CHECK(city_house_buy(city,&game.town,(Cell){west*9+1+3*(i%5),10+4*(i/5)},0));
-            city_houses_away(city,HOUSE_BUILD,false);
-        }
-        city_wishes_init(city);
-        city->homes[0].wish.served = 200+step*100;
-        city->homes[0].wish.offer = 201+step*100;
+        add_ten_homes(step);
         int limit = 36+12*step;
         CHECK(!city_branch_count(city) && city_plot_limit(city,d) == limit);
         for (int n = day_slots(d,FARM)+1; n <= limit; ++n) {
@@ -2622,6 +2678,16 @@ static void paged_garden(void)
     editor_action(&game,left);
     garden_click(1026,52,ACT_CLOSE,0);
     CHECK(game.panel == PRODUCTION_PANEL && game.garden_page == 1);
+
+    // Plot 48 is Next here even with earlier vacancies on the other page.
+    CHECK(day_start(d,83,TOMATO));
+    for (int i = 24; i < 47; ++i) CHECK(day_start(d,job_slot(FARM,i),POTATO));
+    CHECK(available_slot(&game) == 113 && !game.fast);
+    CHECK(garden_click(1064,652,ACT_START_JOB,0).value == POTATO);
+    CHECK(k->jobs[113].food == POTATO && k->jobs[0].food < 0);
+    CHECK(day_production_step(d,1200*SIM_HZ,game.fast));
+    garden_click(1127,312,ACT_COLLECT_ALL,KEY_LEFT_SHIFT);
+    CHECK(k->stock[POTATO] == 48 && empty_planting_slots(d,FARM) == all);
 
     // Same price, quantity and low bits. Even one new high job invalidates
     // the confirmation that was already under the pointer.
@@ -2756,15 +2822,7 @@ static void third_town(void)
     d->jelly = 1000;
     d->kelp_harvests = 10;
     CHECK(day_build(d,&game.town,(Object){KELPSHAKE,-9,10}) && city_sync_story(city,&game.town));
-    clear_parcel(-6,1);
-    clear_parcel(-7,1);
-    for (int i = 0; i < 10; ++i) {
-        CHECK(city_house_buy(city,&game.town,(Cell){-62+3*(i%5),10+4*(i/5)},0));
-        city_houses_away(city,HOUSE_BUILD,false);
-    }
-    city_wishes_init(city);
-    city->homes[0].wish.served = 200;
-    city->homes[0].wish.offer = 201;
+    add_ten_homes(0);
     CHECK(city_occupied_homes(city) == 25 && city_served(city) == 200);
     for (int x = -1; x >= -4; --x) clear_parcel(x,2);
     const Station order[] = {GRILL,PERFUMERY,JUICER,OVEN,FLORIST,FRUIT,FREEZER,SHAKE_BAR};
@@ -3171,7 +3229,9 @@ int main(void)
     city_garden();
     full_city_garden();
     paged_garden();
-    full_city_orchard();
+    full_city_orchard(12);
+    full_city_orchard(18);
+    full_city_orchard(24);
     counter_controls();
     shop_counters();
     third_production();

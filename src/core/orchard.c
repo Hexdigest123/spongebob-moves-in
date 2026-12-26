@@ -98,7 +98,7 @@ bool orchard_plant_next(const City *city, const FirstDay *day, Object tree, Firs
     if (city && (!city->attached || city->story != day || next == day)) return false;
     if (!city && city_orchard(day)) return false;
     int slot = day_trees(day,-1);
-    if (slot >= (city ? TREE_LIMIT : STORY_TREES) ||
+    if (slot >= city_orchard_capacity(city,day) ||
         day_trees(day,tree.kind) >= city_tree_limit(city,day,tree.kind))
         return false;
     int price = tree_defs[tree.kind-APPLE_TREE].price;

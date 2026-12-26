@@ -433,11 +433,13 @@ static bool gift_shop_selected(const Game *g);
 static void preview_lot(Game *g, int lot)
 {
     if (lot >= TREE_OFFER && lot < TREE_OFFER+TREE_TYPES) {
-        int i = lot-TREE_OFFER, kind = APPLE_TREE+i;
-        int limit = city_tree_limit(g->city,&g->day,kind);
-        int capacity = limit > STORY_TREES_PER_KIND ? TREE_LIMIT : STORY_TREES;
-        if (day_trees(&g->day,-1) < capacity && day_trees(&g->day,kind) < limit &&
-            g->day.kitchen.coins >= tree_defs[i].price) preview(g,kind,-1);
+        if (g->mode != STORY || g->tool != BROWSE || g->drag_food >= 0 ||
+            g->panel != BUILD_PANEL || g->build_page != ORCHARD_PAGE) return;
+        int kind = APPLE_TREE+(lot-TREE_OFFER), slot = day_trees(&g->day,-1);
+        if (!tree_available(g,kind,slot)) return;
+        g->tree_kind = kind;
+        g->tree_slot = slot;
+        preview(g,kind,-1);
         return;
     }
     if (lot >= LIGHT_OFFER && lot < LIGHT_OFFER+LIGHT_COUNT) {
@@ -562,6 +564,10 @@ static void confirm_lot(Game *g)
         return;
     }
     Object o = g->preview;
+    if (g->moving < 0 && orchard_kind(o.kind) && !tree_offer_current(g)) {
+        editor_message(g,"Check your coins and choose a tree again in Build > Orchard.");
+        return;
+    }
     // A turn or an edit after pinning can invalidate even one corner of
     // the site. Check again before spending or changing the old address.
     if (preview_result(g) != PLACE_OK) {
@@ -861,6 +867,9 @@ static void find_building(Game *g, int kind)
     }
     int target = -1;
     if (orchard_kind(kind)) {
+        if (g->tool != BROWSE || g->drag_food >= 0 ||
+            (g->panel == BUILD_PANEL && g->build_page != ORCHARD_PAGE) ||
+            (g->city && city_story(g->city) != &g->day)) return;
         const FruitTree *tree = tree_target(g,tree_defs[kind-APPLE_TREE].food,NULL);
         if (tree) target = town_at(&g->town,footprints,(Cell){tree->x,tree->y});
     } else {
@@ -2615,6 +2624,11 @@ void story_action(Game *g, Action action)
         if (action.type == ACT_LIST && g->tool == RELOCATE) g->tool = BROWSE;
         if (g->tool != BROWSE) return;
         if (action.type == ACT_PARCEL && (value < 0 || value >= MAP_PARCELS)) return;
+        // The Passport can lead to the first tree. City's shortcut appears
+        // only after the town earns more space than the original orchard.
+        if (action.type == ACT_BUILD && value == ORCHARD_PAGE && g->panel != PASSPORT_PANEL &&
+            (g->panel != CITY_PANEL || g->overview.tab != CITY_GROWTH ||
+             city_orchard_capacity(g->city,d) <= STORY_TREES)) return;
         g->passport_return = g->panel == PASSPORT_PANEL;
         g->parcel = action.type == ACT_PARCEL ? value : -1;
         g->move_page = 0;
@@ -2623,7 +2637,7 @@ void story_action(Game *g, Action action)
         if (action.type == ACT_BUILD && g->panel == PASSPORT_PANEL && (unsigned)value <= GIFT_PAGE)
             g->build_page = value;
         if (action.type == ACT_BUILD && g->panel == CITY_PANEL && g->overview.tab == CITY_GROWTH &&
-            (value == 7 || value == GIFT_PAGE))
+            (value == ORCHARD_PAGE || value == GIFT_PAGE))
             g->build_page = value;
         if (action.type == ACT_GUIDE && value == KELP_PAGE && day_kelp_ready(d))
             g->quest_page = KELP_PAGE;
@@ -2741,6 +2755,7 @@ void story_action(Game *g, Action action)
         }
         int xp = k->xp, stock = k->stock[food];
         int space = city_stock_limit(g->city,d,food)-stock;
+        if (space < 0) space = 0;
         if (!city_harvest_tree(g->city,d,value)) {
             editor_message(g,space < tree.yield ?
                 TextFormat("Pantry full! Make room for %s x%d. Space left: %d.",name,tree.yield,space) :

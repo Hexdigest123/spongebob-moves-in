@@ -455,6 +455,10 @@ static void growth(Ui *ui, Chapter page)
             int story_limit = day_plot_limit(d);
             const char *upgrade = story_limit < 8 ? "At 55 wishes: +1 slot each." :
                                   story_limit < PLOT_COUNT ? "At 150 wishes: +1 slot each." : "All wish bonuses earned!";
+            if (city_ready && story_limit == PLOT_COUNT)
+                upgrade = day_built(d,MARKET_LOT) ?
+                    TextFormat("Build > Orchard: %d / %d trees",day_trees(d,-1),city_orchard_capacity(city,d)) :
+                    "Open Barg'N-Mart to start an orchard.";
             line(ui,TextFormat("Grill: %d slots     Bakery: %d slots     %s",city_slots(city,d,GRILL),
                                city_slots(city,d,OVEN),upgrade),175,560,940,27,UI_INK);
         }

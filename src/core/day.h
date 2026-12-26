@@ -29,7 +29,7 @@ enum { GRILL_BUILDER = LOT_COUNT+1, SHAKE_BUILDER, OVEN_BUILDER, FRUIT_BUILDER,
 enum { LIGHT_OFFER = LOT_COUNT + 1, LIGHT_COUNT = 7, LIGHT_LIMIT = 24 };
 enum { TREE_OFFER = LIGHT_OFFER + LIGHT_COUNT, TREE_TYPES = 4,
        STORY_TREES_PER_KIND = 6, STORY_TREES = STORY_TREES_PER_KIND * TREE_TYPES,
-       TREE_LIMIT = 48, TREES_PER_KIND = TREE_LIMIT / TREE_TYPES };
+       TREE_LIMIT = 4 * STORY_TREES, TREES_PER_KIND = TREE_LIMIT / TREE_TYPES };
 typedef struct { int kind, x, y, ticks, yield; } FruitTree;
 typedef struct { int food, level, price, seconds; } TreeDef;
 extern const TreeDef tree_defs[TREE_TYPES]; // Indexed by Kind minus APPLE_TREE.

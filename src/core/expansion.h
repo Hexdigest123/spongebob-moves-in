@@ -27,7 +27,11 @@ int city_plot_price(const City *city, const FirstDay *day);
 int city_pot_limit(const City *city, const FirstDay *day);
 bool city_pot_available(const City *city, const FirstDay *day, int lot); // excludes wallet check
 
-// Per kind, including the Story allowance. No second market is required.
+// Additional tree spaces across all kinds. The original market controls
+// the orchard even in a town without any extra shops.
+int city_tree_allowance(CityProgress progress);
+int city_orchard_capacity(const City *city, const FirstDay *day);
+// Per kind, including the Story allowance.
 int city_tree_limit(const City *city, const FirstDay *day, int kind);
 // Stage a purchase for place_build; publish only after rebuilding the layout.
 bool orchard_plant_next(const City *city, const FirstDay *day, Object tree, FirstDay *next);

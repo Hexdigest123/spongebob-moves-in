@@ -47,34 +47,41 @@ const char *garden_goal(const Game *g)
     return gain ? TextFormat("+%d plots: %d homes, %d meals",gain,(int)goal.homes,(int)goal.meals) : NULL;
 }
 
-static const char *goal_name(CityMilestone m, CityProgress from)
+static const char *goal_name(CityMilestone m)
 {
     if (m.locations > BRANCH_LIMIT) return TextFormat("%" PRIu64 " of each shop (preview)",m.locations);
-    int gain = city_plot_allowance(m.goal)-city_plot_allowance(from);
-    if (m.locations > 2) return TextFormat("%" PRIu64 " of each shop, +%d plots",m.locations,gain);
-    if (m.station == STATION_COUNT)
-        return TextFormat("2 per shop, +%d plots, +%d trees, +%d pots",gain,TREE_LIMIT-STORY_TREES,CITY_POTS);
-    return TextFormat("%s 2 + %d plots",chain_name(m.station),gain);
+    if (m.station == STATION_COUNT) return TextFormat("%" PRIu64 " of each shop",m.locations);
+    return TextFormat("%s 2",chain_name(m.station));
+}
+
+static const char *goal_gains(CityMilestone m, CityProgress from)
+{
+    int plots = city_plot_allowance(m.goal)-city_plot_allowance(from);
+    int trees = city_tree_allowance(m.goal)-city_tree_allowance(from);
+    if (!trees) return TextFormat("+%d plots",plots);
+    if (m.locations == 2) return TextFormat("+%d plots, +%d trees, +%d pots",plots,trees,CITY_POTS);
+    return TextFormat("+%d plots, +%d trees",plots,trees);
 }
 
 static void milestones(const Ui *ui, CityProgress p)
 {
     if (!ui->draw) return;
     CityMilestone next = city_milestone(p,0), later = city_milestone(p,1);
-    strip(ui,166,96,false);
-    if (next.station == STATION_COUNT && next.locations == 2) {
-        label(ui,"Next: 2 of each shop",311,192,336,23,UI_AQUA);
-        int plots = city_plot_allowance(next.goal)-city_plot_allowance(p);
-        label(ui,TextFormat("+%d plots, +%d trees, +%d pots",plots,TREE_LIMIT-STORY_TREES,CITY_POTS),
-              311,229,345,30,UI_CREAM);
+    strip(ui,166,88,false);
+    if (next.locations <= BRANCH_LIMIT) {
+        label(ui,TextFormat("Next: %s",goal_name(next)),311,190,336,26,UI_AQUA);
+        label(ui,goal_gains(next,p),311,226,345,30,UI_CREAM);
     } else {
-        label(ui,next.locations <= BRANCH_LIMIT ? "Next expansion" : "Future expansion",311,192,336,23,UI_AQUA);
-        label(ui,goal_name(next,p),311,229,345,33,UI_CREAM);
+        label(ui,"Future expansion",311,190,336,26,UI_AQUA);
+        label(ui,goal_name(next),311,226,345,30,UI_CREAM);
     }
     meter(ui,661,p.homes,next.goal.homes,"Occupied homes");
     meter(ui,990,p.meals,next.goal.meals,"Civilian meals");
-    label(ui,TextFormat("Then: %s  /  %" PRIu64 " homes, %" PRIu64 " meals",
-          goal_name(later,next.goal),later.goal.homes,later.goal.meals),414,284,564,23,UI_CREAM);
+    const char *name = goal_name(later);
+    label(ui,later.locations <= BRANCH_LIMIT ? TextFormat("Then: %s, %s",name,goal_gains(later,next.goal)) :
+          TextFormat("Then: %s",name),377,269,506,22,UI_CREAM);
+    label(ui,TextFormat("%" PRIu64 " occupied homes   /   %" PRIu64 " civilian meals",
+          later.goal.homes,later.goal.meals),377,293,506,22,UI_CREAM);
     const Game *g = ui->game;
     int plots = day_slots(&g->day,FARM), story = day_plot_limit(&g->day), extra = city_plot_allowance(p);
     int price = city_plot_price(g->city,&g->day), wishes = day_next_plot_wishes(&g->day);
@@ -82,7 +89,13 @@ static void milestones(const Ui *ui, CityProgress p)
                        plots == PLOT_COUNT+CITY_PLOTS ? TextFormat("All %d plots placed!",plots) :
                        wishes ? TextFormat("+1 at %d Story wishes",wishes) :
                        TextFormat("%d coins per City plot",CITY_PLOT_PRICE);
-    label(ui,TextFormat("%d Story + %d City  /  %s",story,extra,hint),935,284,432,23,UI_HONEY);
+    label(ui,TextFormat("Plots: %d Story + %d City  /  %s",story,extra,hint),903,269,506,22,UI_HONEY);
+    int trees = city_tree_allowance(p);
+    const char *orchard = day_built(&g->day,MARKET_LOT) ?
+        TextFormat("Trees: %d Story + %d City  /  %d of %d planted",STORY_TREES,trees,
+                   day_trees(&g->day,-1),STORY_TREES+trees) :
+        TextFormat("Open Barg'N-Mart for up to %d trees",STORY_TREES+trees);
+    label(ui,orchard,903,293,506,22,UI_HONEY);
 }
 
 static int shop_index(const Game *g, int kind)
@@ -390,9 +403,9 @@ void city_panel(Ui *ui)
         else label(ui,TextFormat(pots ? "Plots   %d / %d" : "Garden plots   %d / %d",plots,capacity),
                    pots ? 216 : 261,83,pots ? 174 : 292,26,UI_CREAM);
     } else label(ui,TextFormat("%d Story residents",day_population(&g->day)),261,83,292,26,UI_CREAM);
-    bool orchard = tab == CITY_GROWTH && city_tree_limit(g->city,&g->day,APPLE_TREE) > STORY_TREES_PER_KIND;
+    bool orchard = tab == CITY_GROWTH && city_orchard_capacity(g->city,&g->day) > STORY_TREES;
     if (orchard)
-        ui_bar_button(ui,UI_GREEN,(Rectangle){848,61,132,41},"Orchard",(Action){ACT_BUILD,7},true);
+        ui_bar_button(ui,UI_GREEN,(Rectangle){848,61,132,41},"Orchard",(Action){ACT_BUILD,ORCHARD_PAGE},true);
     label(ui,TextFormat("%d coins",g->day.kitchen.coins),orchard ? 1060 : 995,83,orchard ? 148 : 261,27,UI_HONEY);
     ui_icon_button(ui,UI_CANCEL,GLYPH_NONE,(Vector2){1182,67},82,NULL,(Action){ACT_CLOSE,0},true);
     static const char *const tabs[] = {"Expansion","Live wishes","Locations"};

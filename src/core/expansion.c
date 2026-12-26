@@ -97,15 +97,26 @@ uint64_t city_allowance(CityProgress progress, Station s)
     return locations;
 }
 
-// The first two targeted shop goals offer small gardens. Each shared
-// expansion then allows twelve more plots, even if the player skips the shops.
-enum { GARDEN_STEPS = CITY_PLOTS / CITY_PLOT_STEP };
+// Earn each shared supplier expansion just once, independently of shop
+// ownership. Stop counting as soon as both final goals have been reached.
+enum { SUPPLIER_STEPS = CITY_PLOTS / CITY_PLOT_STEP };
+_Static_assert(TREE_LIMIT == (1+SUPPLIER_STEPS)*STORY_TREES, "One orchard per expansion");
+
+static int supplier_steps(CityProgress progress)
+{
+    uint64_t steps = shared_allowance(progress)-1;
+    return steps >= SUPPLIER_STEPS ? SUPPLIER_STEPS : (int)steps;
+}
+
+static CityProgress supplier_progress(const City *city)
+{
+    return count_progress(city,shared_goal(1+SUPPLIER_STEPS));
+}
 
 int city_plot_allowance(CityProgress progress)
 {
-    uint64_t steps = shared_allowance(progress)-1;
-    if (steps >= GARDEN_STEPS) return CITY_PLOTS;
-    if (steps) return (int)steps*CITY_PLOT_STEP;
+    int steps = supplier_steps(progress);
+    if (steps) return steps*CITY_PLOT_STEP;
     if (reached(progress,chain_goal(SHAKE_BAR,2))) return 6;
     if (reached(progress,chain_goal(GRILL,2))) return 3;
     return 0;
@@ -116,7 +127,7 @@ int city_plot_limit(const City *city, const FirstDay *day)
     if (!day) return 0;
     int story = day_plot_limit(day);
     if (!city || city_story(city) != day || day_housing_status(day) != HOUSING_READY) return story;
-    return story + city_plot_allowance(count_progress(city,shared_goal(1+GARDEN_STEPS)));
+    return story + city_plot_allowance(supplier_progress(city));
 }
 
 static bool shared_expansion_ready(const City *city, const FirstDay *day)
@@ -126,11 +137,24 @@ static bool shared_expansion_ready(const City *city, const FirstDay *day)
            reached(count_progress(city,goal),goal);
 }
 
+int city_tree_allowance(CityProgress progress)
+{
+    return supplier_steps(progress)*STORY_TREES;
+}
+
+int city_orchard_capacity(const City *city, const FirstDay *day)
+{
+    if (!day || city_story(city) != day || !day_built(day,MARKET_LOT) ||
+        day_housing_status(day) != HOUSING_READY) return STORY_TREES;
+    return STORY_TREES + city_tree_allowance(supplier_progress(city));
+}
+
 int city_tree_limit(const City *city, const FirstDay *day, int kind)
 {
     if (!day) return 0;
     int story = day_tree_limit(day,kind);
-    return story == STORY_TREES_PER_KIND && shared_expansion_ready(city,day) ? TREES_PER_KIND : story;
+    if (story < STORY_TREES_PER_KIND) return story;
+    return city_orchard_capacity(city,day)/TREE_TYPES;
 }
 
 int city_pot_limit(const City *city, const FirstDay *day)

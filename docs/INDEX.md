@@ -188,7 +188,7 @@ to whole batches. Capacity is derived from the town, not stored separately.
 | Banana Banana Bread | 10 | 75 |
 | Croutons | 24 (3 batches) | 128 (16 batches) |
 | Jellied Toast | 10 (1 kitchen slot) | 35 (6 slots) |
-| Apples, oranges, lemons and limes | 40 | 110 each (9 market slots); 12 matching trees guarantee at least 72 |
+| Apples, oranges, lemons and limes | 40 | 144 each with 24 matching trees; 9 market slots give 110 before the tree allowance |
 | Bananas / each of six Juice Bar drinks | 40 / 10 | 110 (9 fruit slots) / 45 (9 presses) |
 | Sea Salt Ice Cream and Salty Banana / Banana Ice Cream | 10 / 20 | 145 / 155 (28 freezers) |
 | Flower and Cup Coral | 40 (1 pot) | 150 (12 pots) |
@@ -1136,7 +1136,8 @@ for one rent visit and one 100-coin, 18-XP payment every six production hours.
 use B → Orchard. Plant one 1×1 tree of each kind at its unlock level, then
 one more of that kind every two levels, up to six each (24 total) in
 Story. At 15 occupied civilian homes and 100 civilian meals, the limit
-rises to twelve each (48 total). No second shop is required. Each card
+rises to twelve each (48 total). At 25/200 it rises to 18 each (72 total)
+and at 35/300 to 24 each (96 total). No second shop is required. Each card
 shows how many are planted and ripe. **Find ripe tree** prefers a crop
 that fits in the pantry. A click collects one tree even with Shift held.
 
@@ -1486,11 +1487,13 @@ chains. `four_blenders` checks an hour of 12, 14, 18 and 24 kelp plots at 1× an
 20× with an eight-kelp buffer and a reload halfway through. See
 `packaging/controls.txt` and `docs/progression.html` for play.
 
-**City orchards (HEX-593):** `city_tree_limit` in `src/core/expansion.c`
-checks the original market, Story milestones and the shared 15/100 goal.
+**City orchards (HEX-593):** `city_tree_limit` and `city_orchard_capacity`
+in `src/core/expansion.{c,h}` check the original market, Story milestones
+and the shared 15/100, 25/200 and 35/300 goals. Each adds six trees per
+kind. `city_tree_allowance` gives the total extra spaces for City goals.
 `src/core/{day.c,day.h,orchard.c}` keep trees in purchase order.
 `src/core/{branch_jobs.c,production.c,production.h}` apply the same fruit
-limit to both markets and to each whole harvest. `src/{game.h,story.c}` and
+limit to every market and to each whole harvest. `src/{game.h,story.c}` and
 `src/ui/{city,neighborhood,recipes,story}.c` cover purchases, the City shortcut,
 ripe counts and recipe details. For lemons and limes, `story_product_fits`
 uses the actual ripe yield to warn about space. Apples and oranges still
@@ -1665,6 +1668,12 @@ the 16-byte layout prefix, before the home and branch counts. The mask
 identifies an occupied plot at (-1,-1). Each garden record still has
 signed x and y, crop and remaining ticks; restore the jobs by plot
 ordinal to preserve the paid pot jobs between the two garden ranges.
+
+The thirteenth tree of any one kind requires `BBCM` (Wave 49), even if
+the whole orchard still fits in the original 24 tree records. Keep the
+`BBCL` layout word even when no extra plots were bought. The rest of the
+orchard uses the `BBCH` records through tree 96. The loaded population and
+meal totals must support each kind's count before accepting a save.
 
 `BBC1` is the isolated engineering format. Story rejects it and the
 engineering writer refuses to replace Story files.
