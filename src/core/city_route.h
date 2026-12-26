@@ -33,6 +33,13 @@ typedef void (*CityBlockedFn)(const CitySearch *visited, size_t count, void *con
 bool city_route_visited(const CitySearch *visited, Cell cell);
 CityRoute city_route_probe(const City *city, Cell start, CityId building,
                            CityBlockedFn blocked, void *context);
+
+// Zero once per batch of counter candidates on the same unchanged map.
+// Cache only step costs. Each candidate still needs its own search and ties.
+enum { CITY_COST_SIDE = 32*DAY_EDGE };
+typedef struct { uint8_t tiles[CITY_COST_SIDE][CITY_COST_SIDE]; } CityRouteCosts;
+CityRoute city_route_candidate(const City *city, Cell start, CityId building,
+                               CityBlockedFn blocked, void *context, CityRouteCosts *costs);
 // Route to an exact walkable cell. Success is CITY_ROUTE_ENTRANCE, including
 // a zero-hop route when already there. An isolated goal has no transfer.
 CityRoute city_route_cell(const City *city, Cell start, Cell goal);

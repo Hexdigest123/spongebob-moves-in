@@ -2171,10 +2171,11 @@ static void *retry_malloc(size_t bytes)
     return NULL;
 }
 
-static CityRoute retry_route(const City *city, Cell start, CityId id, CityBlockedFn blocked, void *context)
+static CityRoute retry_route(const City *city, Cell start, CityId id, CityBlockedFn blocked,
+                             void *context, CityRouteCosts *costs)
 {
     if (++route_calls == failed_route) return (CityRoute){.status=CITY_ROUTE_NO_MEMORY};
-    return city_route_probe(city,start,id,blocked,context);
+    return city_route_candidate(city,start,id,blocked,context,costs);
 }
 
 static int count_step(const City *city, Cell c)
@@ -2185,13 +2186,13 @@ static int count_step(const City *city, Cell c)
 
 #define malloc retry_malloc
 #define city_step_cost count_step
-#define city_route_probe retry_route
+#define city_route_candidate retry_route
 #define counter_step retry_counter_step
 #define counter_replan retry_counter_replan
 #include "core/counter_walk.c"
 #undef counter_replan
 #undef counter_step
-#undef city_route_probe
+#undef city_route_candidate
 #undef city_step_cost
 #undef malloc
 

@@ -496,6 +496,64 @@ static void parcel_collisions(void)
     city_free(city);
 }
 
+// A sealed street fits in the direct index first, then extends beyond both
+// the trip window and the counter queue's cost cache. Include the far end
+// in the blocked component but never include the benches on the boundary.
+static void check_street(const CitySearch *visited, size_t count, void *context)
+{
+    int *width = context;
+    CHECK(*width > 0 && count == (size_t)*width*DAY_EDGE);
+    for (int y = DAY_EDGE-1; y <= 2*DAY_EDGE; ++y)
+        for (int x = -*width-1; x <= 1; ++x) {
+            bool inside = x >= -*width && x < 0 && y >= DAY_EDGE && y < 2*DAY_EDGE;
+            CHECK(city_route_visited(visited,(Cell){x,y}) == inside);
+        }
+    CHECK(!city_route_visited(visited,(Cell){INT_MIN,INT_MAX}));
+    CHECK(!city_route_visited(visited,(Cell){INT_MAX,INT_MIN}));
+    *width = 0;
+}
+
+static void counter_streets(void)
+{
+    City *city = new_city(11);
+    buy(city,0,1,NULL);
+    CityId home = place(city,CONE_HOME,3,12,2);
+    for (int y = 9; y <= 17; ++y) place(city,BENCH,0,y,0);
+    const Cell start = {-20,13};
+    int blocks = 0;
+    for (int pass = 0; pass < 2; ++pass) {
+        while (blocks < (pass ? 23 : 5)) buy(city,-(++blocks),1,NULL);
+        if (!pass) for (int x = -3; x < 0; ++x) CHECK(city_pave(city,(Cell){x,13},true));
+        CityRouteCosts costs = {0};
+        for (int j = 0; j < 2; ++j) {
+            int width = blocks*DAY_EDGE;
+            Cell at = {start.x-j,start.y};
+            CityRoute route = city_route_candidate(city,at,home,check_street,&width,&costs);
+            CHECK(!width && route.status == CITY_ROUTE_TRANSFER);
+            CHECK(same(check_path(city,at,&route),(Cell){-1,13}));
+            city_route_free(&route);
+        }
+    }
+
+    // Edit the road and open the gate. The only route now doubles back
+    // around the far end of a new wall, spilling mid-search in both directions.
+    for (int x = -3; x < 0; ++x) CHECK(city_pave(city,(Cell){x,13},false));
+    CHECK(city_remove(city,city_at(city,(Cell){0,12})));
+    int west = -blocks*DAY_EDGE;
+    for (int x = west+1; x < 0; ++x) place(city,BENCH,x,13,0);
+    CityRouteCosts costs = {0};
+    Cell a = {-20,14}, b = {-1,12};
+    CityRoute trip = city_route_candidate(city,a,home,NULL,NULL,&costs);
+    CHECK(trip.status == CITY_ROUTE_ENTRANCE && same(check_path(city,a,&trip),(Cell){2,12}));
+    CHECK(trip.count == (size_t)(a.x-west+2+2-west));
+    city_route_free(&trip);
+    trip = city_route_cell(city,b,a);
+    CHECK(trip.status == CITY_ROUTE_ENTRANCE && same(check_path(city,b,&trip),a));
+    CHECK(trip.count == (size_t)(a.x-west+2+b.x-west));
+    city_route_free(&trip);
+    city_free(city);
+}
+
 static void long_route(void)
 {
     City *city = new_city(11);
@@ -569,6 +627,7 @@ int main(void)
     detour_and_transfer();
     obstacles();
     parcel_collisions();
+    counter_streets();
     long_route();
     return 0;
 }

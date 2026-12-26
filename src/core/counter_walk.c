@@ -132,10 +132,18 @@ static Trip lower_bound(CityHome *h, const Front *front)
     return (Trip){h,stride+(int)nearest*HOUSE_STEP,0,0};
 }
 
+// Only the heap search needs to distinguish an allocation failure from
+// a blocked route and to mark other diners in the same component.
+typedef struct {
+    CityRouteCosts *costs;
+    CityBlockedFn blocked;
+    void *context;
+    CityRouteStatus status;
+} TripProbe;
+
 // Keep only the next stride. A transfer to a street end or a different
 // edge of the restaurant never qualifies as a walk to the counter.
-static Trip approach(const City *city, const Front *front, Trip bound, CityRouteStatus *status,
-                     CityBlockedFn blocked, void *context)
+static Trip approach(const City *city, const Front *front, Trip bound, TripProbe *probe)
 {
     if (!bound.home) return bound;
     Trip trip = {0};
@@ -143,8 +151,11 @@ static Trip approach(const City *city, const Front *front, Trip bound, CityRoute
     int stride = h->elapsed ? HOUSE_STEP-h->elapsed : 0;
     int limit = (WISH_TICKS-1-h->wish.age-stride)/HOUSE_STEP;
     Cell start = trip_start(h);
-    CityRoute route = city_route_probe(city,start,front->address,blocked,context);
-    if (status) *status = route.status;
+    TripProbe single = {0};
+    if (!probe) probe = &single;
+    CityRoute route = city_route_candidate(city,start,front->address,probe->blocked,
+                                           probe->context,probe->costs);
+    probe->status = route.status;
     if (route.status == CITY_ROUTE_ENTRANCE && route.count <= (size_t)limit) {
         Cell next = route.count ? route.hops[0] : start;
         trip = (Trip){h,stride+(int)route.count*HOUSE_STEP,next.x-start.x,next.y-start.y};
@@ -180,7 +191,7 @@ static bool follow(City *city, CounterPortion *p, int number, bool live)
         if ((live || home->wish.age < WISH_TICKS-1) &&
             front_open(city,counter_location(city,number),&front)) {
             CityHome *h = city->homes+(home-city->homes);
-            Trip trip = approach(city,&front,lower_bound(h,&front),NULL,NULL,NULL);
+            Trip trip = approach(city,&front,lower_bound(h,&front),NULL);
             if (trip.home) return steer(city,p,trip,live);
         }
     }
@@ -209,7 +220,7 @@ static void consider(const City *city, CityHome *h, Line *line, int limit)
     if (last && h->wish.age < last->home->wish.age) return;
     Trip bound = lower_bound(h,line->front);
     if (!bound.home || (last && !earlier(bound,*last))) return;
-    Trip trip = approach(city,line->front,bound,NULL,NULL,NULL);
+    Trip trip = approach(city,line->front,bound,NULL);
     if (!trip.home) return;
     int pos = line->length;
     while (pos && earlier(trip,line->waiting[pos-1])) {
@@ -273,6 +284,10 @@ static void sift(Candidate *q, size_t n, size_t i)
 // Reserve winners locally: serving at a door can change a wish's age.
 static bool shortlist(const City *city, Line *lines, int portions, Candidate *q, size_t n)
 {
+    if (!n) return true;
+    // No edits or service until the entire queue has been ranked. Discard
+    // this snapshot on every return, including a failed search and retry.
+    CityRouteCosts costs = {0};
     CityHome *chosen[PORTIONS];
     int picked = 0;
     for (size_t i = n/2; i; --i) sift(q,n,i-1);
@@ -286,10 +301,10 @@ static bool shortlist(const City *city, Line *lines, int portions, Candidate *q,
                 chosen[picked++] = h;
                 line->waiting[line->length++] = q->trip;
             } else {
-                CityRouteStatus status = CITY_ROUTE_INVALID;
                 Remaining rest = {line->front,lines,q+1,n-1};
-                q->trip = approach(city,line->front,q->trip,&status,exclude_outside,&rest);
-                if (status == CITY_ROUTE_NO_MEMORY) return false;
+                TripProbe probe = {&costs,exclude_outside,&rest,CITY_ROUTE_INVALID};
+                q->trip = approach(city,line->front,q->trip,&probe);
+                if (probe.status == CITY_ROUTE_NO_MEMORY) return false;
                 if (q->trip.home) {
                     q->exact = true;
                     sift(q,n,0);

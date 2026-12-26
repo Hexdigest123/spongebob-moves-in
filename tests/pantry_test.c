@@ -1351,6 +1351,74 @@ static void mixed_sweeps(void)
     CHECK(l.reserved[0].width == 432 && l.reserved[3].width == discovery_box(false).width);
 }
 
+// Compare the fractional sweep with a full scan of all signs and all rows.
+// The bonus on a row outside the last circle can change across a band edge.
+static void check_sweep(const Layout *l, int steps, bool bottom, float diameter)
+{
+    Vector2 cells[PICKUP_CAPACITY];
+    int count = gap_cells(l,cells,steps,bottom,diameter);
+    CHECK(count > 40 && count < l->count);
+    float pitch = diameter/steps, dy = bottom ? -pitch : pitch;
+    Rectangle a = l->area;
+    float y = bottom ? a.y+a.height-12 : a.y+12, right = a.x+a.width-12;
+    int rows = (int)((a.height-24)/pitch)+1;
+    float next[SCAN_ROWS];
+    for (int i = 0; i < rows; ++i) next[i] = a.x+12;
+    for (int hit = 0; hit <= count; ++hit) {
+        for (int i = 0; i < rows; ++i) {
+            Vector2 p = {next[i],y+i*dy};
+            for (int j = 0; j < l->occupied && p.x <= right; ++j) {
+                Rectangle b = l->reserved[j];
+                if (!CheckCollisionCircleRec(p,12,b)) continue;
+                float h = fmaxf(0,fmaxf(b.y-p.y,p.y-b.y-b.height));
+                p.x = fmaxf(p.x,b.x+b.width+sqrtf(fmaxf(0,144-h*h)))+.01f;
+                j = -1; // A jump can land on an earlier sign.
+            }
+            next[i] = p.x;
+        }
+        float best = INFINITY;
+        int row = -1;
+        for (int i = 0; i < rows; ++i) {
+            float t = next[i];
+            if (t > right || t >= best+6) continue;
+            if (i == 0 || i == rows-1 || next[i-1] > t+4 || next[i+1] > t+4) t -= 6;
+            if (t < best) { row = i; best = t; }
+        }
+        if (hit == count) { CHECK(row < 0); break; }
+        CHECK(row >= 0 && cells[hit].x == next[row] && cells[hit].y == y+row*dy);
+        for (int i = 0; i < rows; ++i) {
+            if (abs(i-row) >= steps) continue;
+            float d = (i-row)*pitch;
+            next[i] = fmaxf(next[i],cells[hit].x+sqrtf(diameter*diameter-d*d));
+        }
+    }
+}
+
+static void sweep_edges(void)
+{
+    // Overfill a bin with overlapping signs. Later reservations still
+    // matter, and overlapping hits must select the first sign in order.
+    Layout l = {.count=PICKUP_CAPACITY,.area={-73,95,297,162},.occupied=BIN_SIZE+5};
+    for (int i = 0; i < BIN_SIZE; ++i) l.reserved[i] = (Rectangle){-47,120,7,5};
+    l.reserved[BIN_SIZE] = (Rectangle){-48,134,8,7};
+    l.reserved[BIN_SIZE+1] = (Rectangle){-49,135,22,10};
+    l.reserved[BIN_SIZE+2] = (Rectangle){-63,141,9,13};
+    l.reserved[BIN_SIZE+3] = (Rectangle){47.375f,125.5f,33,90};
+    l.reserved[BIN_SIZE+4] = (Rectangle){135,167,48,32};
+    ScanBand band;
+    CHECK(scan_bands(&l,&band,BAND_ROWS,120,1) == 1);
+    CHECK(band.bins[scan_bin(-44)].count > BIN_SIZE);
+    CHECK(scan_hit(&l,&band,(Vector2){-44,140}) == &l.reserved[BIN_SIZE]);
+    CHECK(scan_hit(&l,&band,(Vector2){-44,125}) == &l.reserved[0]);
+    CHECK(!scan_hit(&l,&band,(Vector2){-635,140}));
+    CHECK(!scan_hit(&l,&band,(Vector2){1919,140}));
+    for (int i = 0; i < 2; ++i) {
+        check_sweep(&l,40,i,20.01f);
+        check_sweep(&l,60,i,20.01f);
+        check_sweep(&l,48,i,trial_diameter);
+    }
+}
+
 static void placement_reuse(void)
 {
     // Leave a narrow strip at the right edge, even on the last sweep.
@@ -3651,6 +3719,7 @@ int main(void)
     shop_grid(PERFUME_LOT,CAPSIZE);
     edge_clearance();
     mixed_sweeps();
+    sweep_edges();
     placement_reuse();
     seven_pickups((SevenTown){7,72,36,144,162,530,216,390,3327});
     seven_pickups((SevenTown){7,84,42,168,180,572,252,450,3381});

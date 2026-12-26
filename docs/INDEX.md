@@ -1530,8 +1530,14 @@ Keep the edges of the tray, visible signs, Build and the worker strip
 between Speed and Finds free. Keep hit circles
 disjoint and at least ten physical pixels across at 640×360.
 Use the same layout for drawing and hit testing. Both sweeps group
-32 scanlines at a time. `scan_bands` preserves the order of reservations;
-the first available position on a row only advances to the right.
+32 scanlines at a time. `scan_bands` indexes reservations in 16-unit
+columns. A fifth overlapping reservation switches that column to the full
+band list. Both lists keep the original order of signs. `gap_cells` computes
+circle offsets once per sweep and updates the best row in each affected
+band, including the rows immediately above and below the circle. Keep the
+first tie and repeat the original comparison when rounding can affect the
+six-unit bonus. `sweep_edges` in `tests/pantry_test.c` compares placement
+against a full scan in both directions.
 `place_cached` reuses the last centers, radii and both banner sizes on the UI thread
 when the viewport, reservations (including edge signs), plate widths and
 ordered targets and radii all match. Gather the live reward, action and
@@ -2015,6 +2021,18 @@ City indexes records in ID order. `src/core/{town.h,grid.c,save.c}` allows
 all 252 jobs, signed origins, changes across reload and stale planting in
 `tests/{core,signed_day,expansion,city_menu,production,pantry,shake_branch_save}_test.c`.
 
+**Large towns (Wave 72, HEX-581):** `src/core/city_route.{c,h}` uses a
+176×176 index around the midpoint for weighted trips of at least 14 cells
+whose start fits. Expanding a cell on its rim rebuilds the sparse index
+in discovery order. Keep the same allocations, route queue and ties.
+Only walkable stops belong to the visited set. `src/core/counter_walk.c`
+shares step costs within one counter shortlist on an unchanged map. Cells
+outside the 288×288 window use the live parcels. Discard the costs before
+retrying or serving a winner. `tests/{city_route,branches,camera_sim}_test.c`
+cover blocked streets, long detours, allocation failures, road edits and
+simultaneous wish expiry. `src/ui/pickups.c` also speeds up sweeps after
+the camera or a sign moves. The latest save format remains `BBCd`.
+
 **Neighborhood Food Festival (HEX-588, HEX-585):** At 15 occupied civilian
 homes and 100 civilian meals, open City → Projects. A round costs nothing
 and has no deadline. The menu freezes at acceptance. Serve 12 qualifying
@@ -2057,7 +2075,7 @@ engineering writer refuses to replace Story files.
 | Versioned parcel terrain | `src/core/{terrain.h,terrain.c,city.c}`, `tests/{terrain,city}_test.c` | HEX-583 · Reserve space for a 3×5 or 5×3 shop and routes between the four edges. Sample from signed cells, version and town seed, then apply root edits. |
 | Signed map and seams | `CMakeLists.txt`, `src/render/{view.h,projection.c,landscape.c,scenery.h,town.c,lighting.c,school.c}`, `tests/{projection,landscape_city,outer_render}_test.c`, `src/ui/title.c` | HEX-580, HEX-587 · Camera-relative terrain, ownership boundaries, road joins, depth ordering, lighting and input over signed cells. |
 | Cross-boundary walking and camera follow | `src/render/{walk.h,walk.c,gary.c,bubble_ride.c,encounters.c}`, `src/{game.h,story.c,editor.h,editor.c,platform/input.c,platform/loop.c,ui/level.c,ui/story.c}`, `tests/{outer_walk,outer_companions,outer_story,camera_sim}_test.c`, `packaging/controls.txt` | HEX-580, HEX-581 · A long trip uses successive route segments and the current doorway. Only blocked time counts against the timeout. Camera tracking is independent of interaction focus. |
-| Sparse street search | `src/core/city_route.{c,h}`, `tests/city_route_test.c` | HEX-580 · Use a permanent building ID or an exact cell. Expanded trips use A* with a lower bound for unavoidable sand. Classic roads retain their original ordering. The caller releases the hop list with `city_route_free`. |
+| Street search | `src/core/city_route.{c,h}`, `tests/city_route_test.c` | HEX-580, HEX-581 · Use a permanent building ID or an exact cell. Expanded trips use A* with a lower bound for unavoidable sand. Classic roads retain their original ordering. The caller releases the hop list with `city_route_free`. |
 | Civilian House art and Sandbox | `assets/moves-in/shared/frames/building_accents/FishHouse3_LightBlue.png`, `assets/desktop/civilian-house-rear.{svg,png}`, `src/{catalog.h,catalog.c,ui/menus.c,render/sprites.c,render/lighting.c,render/walk.c}`, `src/core/city.c`, `tests/civilian_house_test.c`, `CMakeLists.txt`, `docs/runtime-assets.tsv` | HEX-574 · Use the complete supplied accent as the front. Export the rear SVG at 490×802 with rsvg-convert. The orange door sill is at (172,365) in the 245×401 front. |
 | Additional house styles | `assets/moves-in/shared/frames/building_accents/FishHouse{1_Green,4_Orange,5_Purple,2_Red}.png`, `tools/civilian_rears.py` → `assets/desktop/civilian-{tower,bend,terrace,pier}-rear.png`, `src/core/housing.c`, `tests/{catalog,civilian_house,housing,house_render}_test.c` | HEX-574 · Run `python tools/civilian_rears.py` with Pillow and rsvg-convert to rebuild the four backs. Styles share a 2×2 lot. A Story address determines its style. Keep Sandbox kind IDs in save order. |
 | Full house eligibility, purchase and address book | `src/core/level.{c,h}`, `src/{game.h,story.c,editor.h,editor.c,platform/input.c,ui/level.c,ui/menus.c,ui/neighborhood.c,ui/passport.c,ui/story.c,ui/housing.c,ui/widgets.h}`, `tests/passport_test.c`, `packaging/controls.txt` | HEX-575, HEX-582 · The claimed level 35 stamp requires 17 Story residents. Occupied civilian homes are counted separately. |
@@ -2076,7 +2094,7 @@ engineering writer refuses to replace Story files.
 queue reserves one winning trip per serving. If allocating the queue or
 a path fails, discard tentative assignments and retry with a bounded scan.
 Keep the 81-cell search from the shop doors. After an expanded route
-exhausts a connected area without finding an entrance, `city_route_probe`
+exhausts a connected area without finding an entrance, `city_route_candidate`
 lets that shop rule out other starts in the same area. Only query
 `city_route_visited` during the callback. Skip the queue scan for tiny
 isolated yards. A partial search cannot exclude diners. Use weighted
