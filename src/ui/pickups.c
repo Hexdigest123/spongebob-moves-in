@@ -43,7 +43,7 @@ typedef struct {
 typedef struct {
     Rectangle area;
     Marker markers[PICKUP_CAPACITY];
-    Rectangle reserved[5+FIND_COUNT+(BRANCH_LIMIT-2)*STATION_COUNT];
+    Rectangle reserved[5+FIND_COUNT+BRANCH_LIMIT*STATION_COUNT];
     int count, occupied;
     float radius;
 } Layout;
@@ -208,6 +208,29 @@ static Vector2 slot_target(const Layout *layout, Vector2 roof, float avoid_width
                      roof.y - r - 15 - row*2*(r+8)};
 }
 
+// A compact grid spans the whole street. Protect every visible address,
+// including the original's 1 and the second grill's illuminated 2.
+static Rectangle reserve_number(Layout *layout, const Ui *ui, Object o, int facing, const CityBranch *b)
+{
+    Rectangle box = object_box(ui->game,ui->art,o,facing);
+    Rectangle plate;
+    if (grill_marquee(b)) {
+        if (b->construction) return box;
+        // Opaque bounds in the two forward-reading 682x546 marquee frames.
+        float sx = box.width/682, sy = box.height/546;
+        plate = (Rectangle){box.x+(facing & 1 ? 127 : 413)*sx,box.y+12*sy,142*sx,176*sy};
+    } else {
+        ShopBadge badge = shop_badge(ui->game,o.kind,box,facing,b,false);
+        if (!badge.number) return box;
+        float w = badge.scale*badge.max_width, h = badge.scale*(o.kind == KELPSHAKE ? 40 : 34);
+        plate = (Rectangle){badge.center.x-w/2,badge.center.y-h/2,w,h};
+    }
+    if (CheckCollisionRecs(plate,layout->area) &&
+        layout->occupied < (int)(sizeof layout->reserved/sizeof *layout->reserved))
+        layout->reserved[layout->occupied++] = plate;
+    return box;
+}
+
 static void gather_markers(Layout *layout, const Ui *ui)
 {
     static const float roof_height[KIND_COUNT] = {
@@ -257,6 +280,9 @@ static void gather_markers(Layout *layout, const Ui *ui)
             continue;
         }
 
+        Station station = building_station(o.kind);
+        if (city_branch_count(g->city) && branch_slots(station))
+            reserve_number(layout,ui,o,g->town.flipped[i],NULL);
         // Cull before adjusting for the HUD or spreading out jobs.
         Vector2 roof = {p.x,p.y - z*roof_height[o.kind]};
         if (o.kind == ROCK_HOME && g->day.work[PATRICK].phase == WORK_OUTSIDE)
@@ -271,7 +297,6 @@ static void gather_markers(Layout *layout, const Ui *ui)
             }
             continue;
         }
-        Station station = building_station(o.kind);
         if (station == STATION_COUNT) {
             if (!day_rent_left(&g->day,day_tenant(lot)))
                 add_marker(layout,roof,target,ACT_RENT,lot,-1);
@@ -302,15 +327,8 @@ static void gather_markers(Layout *layout, const Ui *ui)
         Vector2 base = cell_screen(g->camera,b->at.x+(f.w-1)*.5f,b->at.y+(f.h-1)*.5f);
         Vector2 roof = {base.x,base.y-(grill_marquee(b) ? 138 : roof_height[kind])*z};
         float avoid = b->station == FLORIST || b->station == PERFUMERY ? catalog[kind].width*z : 0;
+        Rectangle box = reserve_number(layout,ui,branch_object(b),b->facing,b);
         if (b->number > 2) {
-            // Even the compact grid must leave the new number readable and clickable.
-            Rectangle box = object_box(g,ui->art,branch_object(b),b->facing);
-            ShopBadge badge = shop_badge(g,kind,box,b->facing,b,false);
-            float w = badge.scale*badge.max_width, h = badge.scale*(kind == KELPSHAKE ? 40 : 34);
-            Rectangle plate = {badge.center.x-w/2,badge.center.y-h/2,w,h};
-            if (CheckCollisionRecs(plate,layout->area) &&
-                layout->occupied < (int)(sizeof layout->reserved/sizeof *layout->reserved))
-                layout->reserved[layout->occupied++] = plate;
             roof.y = box.y;
             avoid = box.width;
         }

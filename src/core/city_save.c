@@ -8,7 +8,7 @@
 #include <limits.h>
 #include <string.h>
 
-/* BBC1 review / BBC2–BBCO live: little-endian header, one Story image,
+/* BBC1 review / BBC2–BBCP live: little-endian header, one Story image,
  * extra parcels in purchase order, dynamic records in ID order, then FNV-1a
  * over all of it. BBC3 uses signed origins in the image and inserts a 64-bit
  * lot mask, a 32-bit plot mask and a 32-bit outer campus flag immediately
@@ -66,6 +66,8 @@
  * log length, then a 64-bit pennant count. Idle rounds have five zero
  * fields. Only the used meals follow (fish ID, offer, food), in delivery
  * order, then all earned pennants (ID, x, y, facing, placed) in ID order.
+ * BBCP starts at any fifth site or shop. It keeps the BBCO layout, with
+ * a 36-byte zero header when the festival is idle and no prize was earned.
  * Without outer land the flags are zero and the Story uses original bounds.
  * Each parcel is x, y and 81 edit bytes. Records start with ID and type;
  * homes start with home and fish IDs. Payloads follow city.h and housing.h.
@@ -570,7 +572,7 @@ static bool write_festival(Stream *s, const City *city)
     return true;
 }
 
-static bool read_festival(Stream *s, City *city, const Town *town, CityId next)
+static bool read_festival(Stream *s, City *city, const Town *town, CityId next, uint8_t version)
 {
     uint8_t header[FESTIVAL_SIZE];
     if (!read_bytes(s,header,sizeof header) || get32(header+24) > FESTIVAL_LOG) return false;
@@ -580,8 +582,10 @@ static bool read_festival(Stream *s, City *city, const Town *town, CityId next)
         .dish_goal = get_int(header+20), .count = get_int(header+24)
     };
     uint64_t pennants = get64(header+28);
-    if (!f->started && (!pennants || f->eligible || f->featured || f->dish_goal || f->count))
-        return false;
+    if (!f->started) {
+        if (f->eligible || f->featured || f->dish_goal || f->count) return false;
+        if (!pennants) return version >= 'P';
+    }
 
     // Bound the permanent array before restoring even one prize. Earlier
     // prizes had to be earned before the current round could be accepted.
@@ -641,13 +645,14 @@ static uint8_t home_version(const City *city)
         if (trees && trees > city_tree_limit(city,day,kind)) return 0;
         if (trees > most_trees) most_trees = trees;
     }
+    int highest = 1;
+    for (size_t i = 0; i < city->branch_count; ++i)
+        if (city->branches[i].number > highest) highest = city->branches[i].number;
+    if (highest >= 5) return 'P';
     if (city->festival.started || city->pennant_count) return 'O';
     if (pots > POT_COUNT+CITY_POT_STEP) return 'N';
     if (most_trees > BBCL_TREES_PER_KIND) return 'M';
     if (day->city_plots > BBCK_PLOTS) return 'L';
-    int highest = 1;
-    for (size_t i = 0; i < city->branch_count; ++i)
-        if (city->branches[i].number > highest) highest = city->branches[i].number;
     if (highest == 4) return 'K';
     if (highest == 3) return 'J';
     if (pots > POT_COUNT) return 'I';
@@ -864,7 +869,7 @@ static bool read_extension(Stream *s, City *city, const uint8_t *header, uint64_
         }
         // Check shared ingredients again with all held portions and jobs present.
         if (!read_counters(s,city,header[3])) return false;
-        if (header[3] >= 'O' && !read_festival(s,city,&town,next)) return false;
+        if (header[3] >= 'O' && !read_festival(s,city,&town,next,header[3])) return false;
         if (homes && (!city_houses_valid(city,&town) || !counters_valid(city) ||
                       !city_branches_valid(city,&town) || !city_pennants_valid(city,&town) ||
                       !festival_valid(city) || next != city->next_id ||
@@ -885,7 +890,7 @@ static City *read_city(FILE *file, uint64_t legacy_seed, bool live)
     if (!read_bytes(&s, header, 4)) return NULL;
     bool bbc3 = live && !memcmp(header,"BBC3",4);
     bool has_homes = live && !memcmp(header,"BBC",3) &&
-                     ((header[3] >= '4' && header[3] <= '9') || (header[3] >= 'A' && header[3] <= 'O'));
+                     ((header[3] >= '4' && header[3] <= '9') || (header[3] >= 'A' && header[3] <= 'P'));
     if (!bbc3 && !has_homes && memcmp(header, live ? "BBC2" : "BBC1", 4)) {
         memcpy(data, header, 4);
         size_t size = 4 + fread(data + 4, 1, sizeof data - 4, file);

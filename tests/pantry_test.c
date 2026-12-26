@@ -912,6 +912,7 @@ static Action pickup_hit(Viewport window, const Rectangle *boxes, int index)
     Rectangle view = view_bounds();
     Vector2 p = center(boxes[index]);
     float r = boxes[index].width/2-2;
+    CHECK(2*r*window.scale >= 10);
     CHECK(p.x-r >= view.x && p.x+r <= view.x+view.width);
     CHECK(p.y-r >= view.y+118 && p.y+r <= 566-view.y);
     CHECK(!CheckCollisionCircleRec(p,r,tray_box()));
@@ -1052,13 +1053,168 @@ static void orchard_work(void)
     game.city = NULL;
 }
 
+// Exercise the drawing pass without a window. Compare each face, icon and
+// label with the action reached by the real menu in that hit cell.
+static struct {
+    const Rectangle *boxes;
+    const Action *hits;
+    int count, faces, icons, warnings, yields;
+} paint;
+
+static void record_image(const Ui *ui, Texture2D image, Rectangle dst, Color tint, bool shadow)
+{
+    const Art *a = ui->art;
+    if (shadow && image.id == a->ui[UI_BUBBLE].id) return; // Trail.
+    CHECK(ui->draw && tint.a && dst.width > 0 && dst.height > 0);
+    if (!shadow) {
+        CHECK(image.id == a->ui[UI_BUBBLE].id && paint.faces < paint.count);
+        CHECK(paint.faces == paint.icons);
+        ++paint.faces;
+    } else {
+        CHECK(paint.faces);
+        Action hit = paint.hits[paint.faces-1];
+        int v = hit.value;
+        if (paint.icons == paint.faces) {
+            CHECK(hit.type == ACT_POLICE_RENT && image.id == a->people[v].id);
+            return;
+        }
+        int food = -1;
+        if (hit.type == ACT_COLLECT) food = game.day.kitchen.jobs[v].food;
+        if (hit.type == ACT_BRANCH_PICKUP)
+            food = city_branch(game.city,v/BRANCH_JOB_COUNT)->jobs[v%BRANCH_JOB_COUNT].food;
+        if (hit.type == ACT_HARVEST_TREE) food = tree_defs[game.day.trees[v].kind-APPLE_TREE].food;
+        Texture2D icon = food >= 0 ? a->food[food] : a->ui[hit.type == ACT_CLEAR_JOB ? UI_XP : UI_COINS];
+        CHECK(image.id == icon.id);
+        ++paint.icons;
+    }
+    Rectangle box = paint.boxes[paint.faces-1];
+    CHECK(dst.x >= box.x && dst.x+dst.width <= box.x+box.width);
+    CHECK(dst.y >= box.y && dst.y+dst.height <= box.y+box.height);
+}
+
+static void record_label(const Ui *ui, Font font, const char *text, Vector2 at, float size, Color tint)
+{
+    (void)font;
+    CHECK(ui->draw && size > 0 && tint.a && paint.faces);
+    Rectangle box = paint.boxes[paint.faces-1];
+    Action hit = paint.hits[paint.faces-1];
+    CHECK(CheckCollisionPointRec(at,box));
+    if (!strcmp(text,"!")) {
+        CHECK((hit.type == ACT_COLLECT && job_station(hit.value) == POTS) ||
+              (hit.type == ACT_HARVEST_TREE && game.day.trees[hit.value].kind == LIME_TREE));
+        CHECK(at.y < center(box).y);
+        ++paint.warnings;
+    } else {
+        CHECK(hit.type == ACT_HARVEST_TREE && at.y > center(box).y);
+        CHECK(text[0] == '0'+game.day.trees[hit.value].yield && !text[1]);
+        ++paint.yields;
+    }
+}
+
+static void skip_shape(Vector2 p, ...) { (void)p; }
+#define DrawCircleV skip_shape
+#define DrawTriangle skip_shape
+#define DrawRing skip_shape
+#define ui_image record_image
+#define ui_text record_label
+#include "ui/pickups.c"
+#undef ui_text
+#undef ui_image
+#undef DrawRing
+#undef DrawTriangle
+#undef DrawCircleV
+
+static void painted_pickups(const Rectangle *boxes, const Action *hits, int n)
+{
+    Ui ui = {.game=&game,.art=&art,.draw=true,.live=true};
+    paint.boxes = boxes;
+    paint.hits = hits;
+    paint.count = n;
+    paint.faces = paint.icons = paint.warnings = paint.yields = 0;
+    game.pointer = center(boxes[n-1]);
+    CHECK(pickup_targets(&ui,NULL) == n && paint.faces == n && paint.icons == n);
+    CHECK(ui.act.type == hits[n-1].type && ui.act.value == hits[n-1].value);
+    CHECK(paint.yields == 96 && paint.warnings == 24+24); // All pots and all limes.
+    paint.boxes = NULL;
+    paint.hits = NULL;
+}
+
+static void clear_plate(ShopBadge plate, const Rectangle *boxes, int n)
+{
+    float w = plate.max_width*plate.scale, h = (plate.kind == KELPSHAKE ? 40 : 34)*plate.scale;
+    Rectangle label = {plate.center.x-w/2,plate.center.y-h/2,w,h};
+    for (int j = 0; j < n; ++j)
+        CHECK(!CheckCollisionCircleRec(center(boxes[j]),boxes[j].width/2,label));
+}
+
+static void shop_labels(const Rectangle *boxes, int n)
+{
+    int originals = 0;
+    for (int i = 0; i < game.town.count; ++i) {
+        Object o = game.town.objects[i];
+        int facing = game.town.flipped[i];
+        Rectangle box = object_box(&game,&art,o,facing);
+        ShopBadge plate = shop_badge(&game,o.kind,box,facing,NULL,false);
+        if (!plate.number) continue;
+        CHECK(plate.number == 1 && !plate.branch && o.kind != KRUSTY_KRAB);
+        clear_plate(plate,boxes,n);
+        ++originals;
+    }
+    HomeView view = scene_homes(&game,&art);
+    CHECK(view.count == city_branch_count(game.city));
+    CHECK(originals == (view.count ? 7 : 0));
+    int locations = city_locations(game.city,GRILL,true);
+    CHECK(view.count == 8u*(locations-1));
+    for (size_t i = 0; i < view.count; ++i) {
+        const CityBranch *b = view.items[i].branch;
+        CHECK(b && city_locations(game.city,b->station,true) == locations);
+        CHECK(city_locations(game.city,b->station,false) == locations);
+        CHECK(city_numbered(game.city,b->station,b->number) == b);
+        Rectangle box = view.items[i].box;
+        if (grill_marquee(b)) {
+            float x = b->facing & 1 ? 198 : 484;
+            Vector2 digit = {box.x+box.width*x/682,box.y+box.height*96/546};
+            for (int j = 0; j < n; ++j)
+                CHECK(!CheckCollisionPointCircle(digit,center(boxes[j]),boxes[j].width/2));
+            continue;
+        }
+        ShopBadge plate = shop_badge(&game,chain_kind(b->station),box,b->facing,b,false);
+        CHECK(plate.number == b->number && plate.branch == b);
+        clear_plate(plate,boxes,n);
+    }
+    free_home_view(view);
+}
+
+static void activity_rows(Viewport window)
+{
+    const Action rows[] = {
+        {ACT_FISH_PANEL,SPONGEBOB}, {ACT_FIELDS,SPONGEBOB}, {ACT_WORK_PANEL,SPONGEBOB},
+        {ACT_COOKOFF,NEPTUNE}, {ACT_SPAR_PANEL,SANDY}, {ACT_SCHOOL_PANEL,DRIVING},
+        {ACT_LEASH_PANEL,LEASH_GARY}, {ACT_LEASH_PANEL,LEASH_JELLY}, {ACT_OUTING_PANEL,0}
+    };
+    Rectangle b = game.activity_box;
+    int count = sizeof rows/sizeof *rows;
+    for (int i = 0; i < count; ++i) {
+        Vector2 p = {center(b).x,b.y+34+(i+.5f)*(b.height-40)/count};
+        Action hit = pixel_hit(window,p);
+        CHECK(hit.type == rows[i].type && hit.value == rows[i].value);
+    }
+}
+
 // Check every pickup with the activity menu, both ground finds and the
-// discovery banner open. Block the pot ingredients without losing their hits.
+// discovery banner open. Block the pot ingredients and limes without losing hits.
 static void crowded_pickups(Ui *ui, const Town *sites, Action *hits, int n)
 {
     FirstDay before = game.day;
-    CHECK(n == 334 && city_finds_step(game.city,&game.day,sites,30*SIM_HZ) == 3);
+    int initial = n;
+    bool five = city_locations(game.city,GRILL,true) == 5;
+    CHECK(n == (five ? 366 : 334) && day_built(&game.day,FIELDS_LOT) == five);
+    CHECK(n+CLEAR_JOB_COUNT <= PICKUP_CAPACITY);
+    CHECK(city_finds_step(game.city,&game.day,sites,30*SIM_HZ) == 3);
+    for (int i = 0; i < UI_COUNT; ++i) art.ui[i].id = i+1;
+    for (int i = 0; i < FOOD_COUNT; ++i) art.food[i].id = UI_COUNT+i+1;
     game.day.kitchen.stock[SEA_FLOWER] = game.day.kitchen.stock[CUP_CORAL] = 270;
+    game.day.kitchen.stock[FOOD_LIME] = 144;
     CHECK(!story_product_fits(&game,SEA_FLOWER) && !story_product_fits(&game,CUP_CORAL));
     game.discovery = CROUTONS;
     game.discovery_ticks = 5*SIM_HZ;
@@ -1069,7 +1225,7 @@ static void crowded_pickups(Ui *ui, const Town *sites, Action *hits, int n)
     ready_workers();
     const struct { int width, height; TownCamera camera; Vector2 walker; } poses[] = {
         {640,360,home,actor}, {1024,768,home,actor}, {1280,720,home,actor}, {2560,720,home,actor},
-        // All 334 still fit at 0.8x on the smallest window and 1x on the widest.
+        // All targets still fit at 0.8x on the smallest window and 1x on the widest.
         {640,360,{project(18,16),ZOOM_MIN+1},{31,6}},
         {2560,720,{project(18,13),ZOOM_HOME},{4,30}}
     };
@@ -1080,8 +1236,12 @@ static void crowded_pickups(Ui *ui, const Town *sites, Action *hits, int n)
         pin_activity_popup(&game);
         Rectangle boxes[PICKUP_CAPACITY];
         CHECK(pickup_targets(ui,boxes) == n);
+        shop_labels(boxes,n);
+        painted_pickups(boxes,hits,n);
         work_targets(ui,window,boxes,n);
         pinned_pickups(ui,window,hits,n);
+        if (five) activity_rows(window);
+        CHECK(pixel_hit(window,(Vector2){640,554}).type == ACT_BLOCK);
         if (s == 0) {
             // A running timer must also stay clear of the discovery banner.
             game.day.work[DAVE] = (IndoorJob){WORK_OUTSIDE,120*SIM_HZ};
@@ -1096,6 +1256,10 @@ static void crowded_pickups(Ui *ui, const Town *sites, Action *hits, int n)
         CHECK(!CheckCollisionRecs(b,(Rectangle){392,510,496,87}) && !CheckCollisionRecs(b,tray_box()));
         game.discovery_ticks = 0;
         CHECK(pixel_hit(window,last).type == ACT_OUTING_PANEL);
+        if (five) activity_rows(window);
+        CHECK(pickup_targets(ui,boxes) == n);
+        shop_labels(boxes,n);
+        painted_pickups(boxes,hits,n);
         game.discovery_ticks = 5*SIM_HZ;
     }
     game.camera = home;
@@ -1108,19 +1272,39 @@ static void crowded_pickups(Ui *ui, const Town *sites, Action *hits, int n)
     for (int kind = KELP; kind <= DRIFTWOOD; ++kind)
         art.objects[kind] = (Texture2D){.id=1,.width=64,.height=64};
     int extra = 0;
-    for (int y = 4; y < 32 && extra < CLEAR_JOB_COUNT; ++y)
-        for (int x = 4; x < 32 && extra < CLEAR_JOB_COUNT; ++x) {
+    // Include the outer rows of sand once all 40 shops occupy the interior.
+    int margin = five ? 2 : 4;
+    for (int y = margin; y < TOWN_SIZE-margin && extra < CLEAR_JOB_COUNT; ++y)
+        for (int x = margin; x < TOWN_SIZE-margin && extra < CLEAR_JOB_COUNT; ++x) {
             Cell cell = {x,y};
             SceneryHit piece;
             if (town_at(sites,footprints,cell) >= 0 || !scenery_piece(&game,&art,cell,0,&piece)) continue;
             game.day.clearing[extra] = (ClearingJob){cell,0,piece.kind,0};
             hits[n++] = (Action){ACT_CLEAR_JOB,extra++};
         }
-    CHECK(n == 350);
+    CHECK(n == initial+16);
     // At higher zoom some shops leave the view. All 96 trees still fit,
     // including the leftmost roots behind the tray and the top row under the HUD.
     Rectangle boxes[PICKUP_CAPACITY];
     Viewport window = viewport_fit(640,360);
+    if (five) {
+        // Pan clear of the popup so both ground finds can be clicked too.
+        game.camera = (TownCamera){project(19,11),ZOOM_MIN};
+        game.walkers[SPONGEBOB].position = (Vector2){14,16};
+        pin_activity_popup(&game);
+        CHECK(pickup_targets(ui,boxes) == 382);
+        shop_labels(boxes,n);
+        painted_pickups(boxes,hits,n);
+        pinned_pickups(ui,window,hits,n);
+        work_targets(ui,window,boxes,n);
+        activity_rows(window);
+        for (int i = 0; i < FIND_COUNT; ++i) {
+            Action hit = pixel_hit(window,center(ground_find_box(&game,i)));
+            CHECK(hit.type == ACT_CLAIM_FIND && hit.value == i);
+        }
+        game.camera = home;
+        game.walkers[SPONGEBOB].position = actor;
+    }
     for (int z = ZOOM_MIN; z <= ZOOM_MAX; ++z) {
         if (z > ZOOM_MIN) game.camera = (TownCamera){project(12.5f,25.5f),z};
         game.activity_open = false;
@@ -1128,7 +1312,12 @@ static void crowded_pickups(Ui *ui, const Town *sites, Action *hits, int n)
         if (z == ZOOM_MIN) CHECK(visible == n);
         pin_activity_popup(&game);
         CHECK(game.activity_open && pickup_targets(ui,boxes) == visible);
-        if (z == ZOOM_MIN) work_targets(ui,window,boxes,visible);
+        if (z == ZOOM_MIN) {
+            shop_labels(boxes,n);
+            painted_pickups(boxes,hits,n);
+            work_targets(ui,window,boxes,visible);
+            if (five) activity_rows(window);
+        }
         int trees = 0, next = 0;
         for (int i = 0; i < visible; ++i) {
             Action hit = pickup_hit(window,boxes,i);
@@ -1144,6 +1333,8 @@ static void crowded_pickups(Ui *ui, const Town *sites, Action *hits, int n)
         }
     }
     game.day = before;
+    memset(art.ui,0,sizeof art.ui);
+    memset(art.food,0,sizeof art.food);
     memcpy(art.objects,objects,sizeof objects);
     game.discovery_ticks = 0;
     game.camera = home;
@@ -1417,6 +1608,26 @@ static void offline_pickups(int locations, int plots, int trees, int pots, int f
     int market_limit = 40+10*(market_slots-2);
     CHECK(city_slots(&city,d,FRUIT) == market_slots && city_slots(&city,d,JUICER) == market_slots);
     CHECK(city_slots(&city,d,SHAKE_BAR) == 2*locations);
+    if (locations == 5) {
+        // Enable the ninth activity row and use the real roof proportions.
+        d->lots[FIELDS_LOT] = place_site(&sites,FIELDS_SIGN);
+        for (int s = 0; s < STATION_COUNT; ++s) {
+            int kind = chain_kind(s);
+            if (kind < 0) continue;
+            const char *root = s == SHAKE_BAR ? "assets" : "assets/moves-in";
+            Image image = LoadImage(TextFormat("%s/%s",root,catalog[kind].path));
+            CHECK(IsImageValid(image));
+            art.objects[kind] = (Texture2D){.id=1,.width=image.width,.height=image.height};
+            UnloadImage(image);
+        }
+        const struct { int food, limit; } limits[] = {
+            {BURGER,75},{PATTY,85},{BUN,100},{CROUTONS,152},{BANANA_BREAD,90},
+            {BANANA,130},{APPLE_JUICE,55},{KELP_SHAKE,50},{SEA_SALT,180},
+            {BANANA_ICE,190},{BOUQUET,180},{CAPSIZE,180}
+        };
+        for (size_t i = 0; i < sizeof limits/sizeof *limits; ++i)
+            CHECK(city_stock_limit(&city,d,limits[i].food) == limits[i].limit);
+    }
     int pot_limit = 40+10*(pots-1);
     CHECK(city_slots(&city,d,POTS) == pots && city_stock_limit(&city,d,SEA_FLOWER) == pot_limit &&
           city_stock_limit(&city,d,CUP_CORAL) == pot_limit);
@@ -1457,36 +1668,27 @@ static void offline_pickups(int locations, int plots, int trees, int pots, int f
     int n = pickup_targets(&ui,boxes);
     if (n != total) fprintf(stderr,"Offline pickup targets: %d of %d\n",n,total);
     CHECK(n == total && n == expected_targets);
-    HomeView view = scene_homes(&game,&art);
-    CHECK(view.count == city.branch_count);
-    for (size_t i = 0; i < view.count; ++i) {
-        HomeSprite sprite = view.items[i];
-        const CityBranch *b = sprite.branch;
-        CHECK(b && city_locations(&city,b->station,true) == locations);
-        CHECK(city_locations(&city,b->station,false) == locations);
-        CHECK(city_numbered(&city,b->station,b->number) == b);
-        if (b->number < 3) continue;
-        ShopBadge plate = shop_badge(&game,chain_kind(b->station),sprite.box,b->facing,b,false);
-        CHECK(plate.number == b->number && plate.branch == b);
-        float w = plate.max_width*plate.scale, h = (plate.kind == KELPSHAKE ? 40 : 34)*plate.scale;
-        Rectangle label = {plate.center.x-w/2,plate.center.y-h/2,w,h};
-        for (int j = 0; j < n; ++j)
-            CHECK(!CheckCollisionCircleRec(center(boxes[j]),boxes[j].width/2,label));
-    }
-    free_home_view(view);
+    shop_labels(boxes,n);
     // At minimum window size every marker must also be reachable on a physical pixel.
     Action hits[PICKUP_CAPACITY];
-    int pot = 0;
+    int pot = 0, branch = 0, local = 0;
     for (int i = 0; i < n; ++i) {
         hits[i] = pickup_hit(window,boxes,i);
         for (int j = 0; j < i; ++j)
             CHECK(hits[i].type != hits[j].type || hits[i].value != hits[j].value);
         if (hits[i].type == ACT_COLLECT && job_station(hits[i].value) == POTS)
             CHECK(hits[i].value == job_slot(POTS,pot++));
+        if (hits[i].type == ACT_BRANCH_PICKUP) {
+            CHECK((size_t)branch < city.branch_count && hits[i].value == branch*BRANCH_JOB_COUNT+local);
+            if (++local == shops[branch].slots) {
+                ++branch;
+                local = 0;
+            }
+        }
         if (i >= n-trees)
             CHECK(hits[i].type == ACT_HARVEST_TREE && hits[i].value == i-(n-trees));
     }
-    CHECK(pot == pots);
+    CHECK(pot == pots && (size_t)branch == city.branch_count);
     // A pinned activity menu reduces the available grid. Keep every identity
     // clickable when the bubbles have to move around it.
     if (plots == 48) {
@@ -1525,6 +1727,7 @@ static void offline_pickups(int locations, int plots, int trees, int pots, int f
     if (trees == 96) orchard_locator();
     if (plots == 48 && trees == 48) full_garden_pickups(&ui);
     else orchard_regrowth(&ui,fruit_limit);
+    if (locations == 5) memset(art.objects,0,sizeof art.objects);
     game.city = NULL;
 }
 
@@ -1752,6 +1955,7 @@ int main(void)
     offline_pickups(3,36,72,18,108,260);
     offline_pickups(4,48,96,12,144,322);
     offline_pickups(4,48,96,24,144,334);
+    offline_pickups(5,48,96,24,144,366);
     pot_pickups(15,100,12,150);
     pot_pickups(25,200,18,210);
     pot_pickups(35,300,24,270);

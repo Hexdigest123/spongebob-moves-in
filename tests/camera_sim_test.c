@@ -492,7 +492,8 @@ static void neighborhood(bool fast)
     }
 }
 
-enum { CHAINS = 5, EXTRAS = 3*CHAINS, PORTIONS = 4*CHAINS*COUNTER_SIZE, PREVIOUS = 300, SYNC = EDIT+1 };
+enum { CHAINS = 5, LOCATIONS = 5, EXTRAS = (LOCATIONS-1)*CHAINS,
+       PORTIONS = LOCATIONS*CHAINS*COUNTER_SIZE, PREVIOUS = 400, SYNC = EDIT+1 };
 
 // Build rings around the original town. Each block has two through streets.
 static void block(City *c, int x, int y)
@@ -536,7 +537,7 @@ static void busy_streets(Game *g, int width, int homes)
     }
     CHECK(city_parcel_count(c) == (size_t)width*width);
 
-    // Keep the first fifteen outer blocks for branches. Spread consecutive
+    // Keep the first outer blocks for branches. Spread consecutive
     // IDs across the rest so a closer diner may be late in the address book.
     int blocks = width*width-16-EXTRAS;
     const Cell lots[] = {{1,1},{5,5},{1,5},{5,1}};
@@ -590,7 +591,7 @@ static void busy_streets(Game *g, int width, int homes)
         }
     }
     for (int i = 0; i < CHAINS; ++i)
-        for (int n = 1; n <= 4; ++n)
+        for (int n = 1; n <= LOCATIONS; ++n)
             CHECK(counter_change(c,counter_index(chains[i],n),menu[i],COUNTER_SIZE));
     CHECK(counter_held(c,-1) == PORTIONS && day_start(d,0,LETTUCE) && day_start(d,2,ONION));
     CHECK(day_start(d,job_slot(OVEN,0),BUN));
@@ -624,7 +625,7 @@ static void city_replay(int width, int homes, bool fast, int ticks)
             }
             if (t >= 60*SIM_HZ && !(t%(15*SIM_HZ))) {
                 int n = t/(15*SIM_HZ)-4, dish = n%2 ? TOAST : n%4 ? SALAD : BURGER;
-                int index = counter_index(recipes[dish].station,1+(n/2)%4);
+                int index = counter_index(recipes[dish].station,1+(n/2)%LOCATIONS);
                 if (counter_count(c,index,-1) < COUNTER_SIZE && counter_available(c,dish)) {
                     CHECK(counter_change(c,index,dish,1));
                     ++added[v];

@@ -59,6 +59,7 @@ static const char *goal_gains(CityMilestone m, CityProgress from)
     int plots = city_plot_allowance(m.goal)-city_plot_allowance(from);
     int trees = city_tree_allowance(m.goal)-city_tree_allowance(from);
     int pots = city_pot_allowance(m.goal)-city_pot_allowance(from);
+    if (!plots && !trees && !pots) return "Choose any eligible chain";
     if (!trees && !pots) return TextFormat("+%d plots",plots);
     return TextFormat("+%d plots, +%d trees, +%d pots",plots,trees,pots);
 }
@@ -125,10 +126,19 @@ static const char *build_tab(Station s)
     }
 }
 
+static const char *ordinal(int n)
+{
+    const char *suffix = "th";
+    if (n%100 < 11 || n%100 > 13) {
+        if (n%10 == 1) suffix = "st";
+        if (n%10 == 2) suffix = "nd";
+        if (n%10 == 3) suffix = "rd";
+    }
+    return TextFormat("%d%s",n,suffix);
+}
+
 static void growth_row(Ui *ui, Station s, CityProgress p, float y)
 {
-    static const char *const ordinal[] = {[2]="2nd",[3]="3rd",[4]="4th"};
-    _Static_assert(BRANCH_LIMIT < sizeof ordinal/sizeof *ordinal,"Each offer needs an ordinal");
     const Game *g = ui->game;
     int kind = chain_kind(s);
     int open = city_locations(g->city,s,false), built = city_locations(g->city,s,true);
@@ -165,7 +175,7 @@ static void growth_row(Ui *ui, Station s, CityProgress p, float y)
             label(ui,built ? "Finish construction" : TextFormat("Use the %s tab",build_tab(s)),
                   858,y+12,222,21,UI_CREAM);
         } else if (allowed < BRANCH_LIMIT) {
-            label(ui,TextFormat("%s: %" PRIu64 "/%" PRIu64 " homes",ordinal[allowed+1],p.homes,target.homes),
+            label(ui,TextFormat("%s: %" PRIu64 "/%" PRIu64 " homes",ordinal((int)allowed+1),p.homes,target.homes),
                   858,y-13,222,21,UI_AQUA);
             label(ui,TextFormat("%" PRIu64 "/%" PRIu64 " meals",p.meals,target.meals),858,y+12,222,21,UI_CREAM);
         } else {
@@ -175,7 +185,7 @@ static void growth_row(Ui *ui, Station s, CityProgress p, float y)
     }
     if (offer)
         ui_bar_button(ui,UI_GREEN,(Rectangle){981,y-27,165,54},
-                      busy ? "2 jobs busy" : !afford ? "Need coins" : TextFormat("Build %s",ordinal[offer]),
+                      busy ? "2 jobs busy" : !afford ? "Need coins" : TextFormat("Build %s",ordinal(offer)),
                       (Action){ACT_BRANCH_BUILD,branch_offer_key(s,offer)},afford && !busy);
     else ui_bar_button(ui,UI_BLUE,(Rectangle){981,y-27,165,54},
                        built > 1 ? "Locations" : built ? (open ? "Locate" : "Find site") :
@@ -243,6 +253,21 @@ static void shop_row(Ui *ui, int item, float y)
     ui_bar_button(ui,UI_BLUE,(Rectangle){981,y-28,165,56},
                   b || index >= 0 ? "Locate" : build_tab(s),
                   b ? (Action){ACT_BRANCH_FIND,item-STATION_COUNT} : (Action){ACT_CITY_SHOP,s},true);
+}
+
+static void locations(Ui *ui, const CityPage *v)
+{
+    const City *city = ui->game->city;
+    const int last = v->count ? v->items[v->count-1] : -1;
+    const CityBranch *b = last >= STATION_COUNT ? city_branch(city,last-STATION_COUNT) : NULL;
+    bool more = b && city_numbered(city,b->station,b->number+1);
+    label(ui,"Locate a shop, then click it on the map to manage its jobs.",
+          more ? 477 : 640,190,more ? 705 : 1018,26,UI_CREAM);
+    if (more)
+        ui_bar_button(ui,UI_BLUE,(Rectangle){849,163,305,48},
+                      TextFormat("Next: %s %d  >",chain_name(b->station),b->number+1),
+                      (Action){ACT_CITY_PAGE,1},true);
+    for (int i = 0; i < v->count; ++i) shop_row(ui,v->items[i],258+94*i);
 }
 
 static void demand_figures(const Ui *ui, bool counters, const DishDemand *d, float y)
@@ -586,10 +611,8 @@ void city_panel(Ui *ui)
         CityProgress p = city_progress(g->city);
         milestones(ui,p);
         for (int i = 0; i < v.count; ++i) growth_row(ui,v.items[i],p,340+72*i);
-    } else if (tab == CITY_SHOPS) {
-        label(ui,"Locate a shop, then click it on the map to manage its jobs.",640,193,1018,26,UI_CREAM);
-        for (int i = 0; i < v.count; ++i) shop_row(ui,v.items[i],258+94*i);
-    } else if (tab == CITY_PROJECTS) projects(ui,&v);
+    } else if (tab == CITY_SHOPS) locations(ui,&v);
+    else if (tab == CITY_PROJECTS) projects(ui,&v);
     else demand(ui,&v);
     bool project = tab == CITY_PROJECTS;
     bool detail = project && (g->overview.project != PROJECT_MENU || g->overview.dish >= 0);

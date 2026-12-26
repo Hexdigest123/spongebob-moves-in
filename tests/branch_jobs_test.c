@@ -159,40 +159,46 @@ static void upgrades(void)
     CHECK(branch_start(&city,id,1,PATTY) && grill.jobs[1].ticks == 21*SIM_HZ);
 }
 
-static void three_grills(void)
+static void multiple_grills(int count)
 {
     setup();
-    CityBranch extras[] = {grill,grill};
+    CityBranch extras[BRANCH_LIMIT-1];
+    for (int i = 0; i < count-1; ++i) {
+        extras[i] = grill;
+        extras[i].number = i+2;
+        extras[i].id = id+i;
+    }
     city.branches = extras;
-    city.branch_count = city.branch_capacity = 2;
-    CityBranch *second = extras, *third = extras+1;
-    third->number = 3;
-    third->id = id+1;
+    city.branch_count = city.branch_capacity = count-1;
+    CityBranch *last = &extras[count-2];
     day.jelly = 60;
-    third->opening = true;
-    CHECK(!branch_jobs_valid(&day,third) && !city_branch_welcome(&city,third->id));
-    CHECK(!city_upgrade(&city,&day,GRILL) && !branch_boost(&city,third->id,5) && day.jelly == 60);
-    third->opening = false;
-    CHECK(city_slots(&city,&day,GRILL) == 6 && city_stock_limit(&city,&day,PATTY) == 40);
+    last->opening = true;
+    CHECK(!branch_jobs_valid(&day,last) && !city_branch_welcome(&city,last->id));
+    CHECK(!city_upgrade(&city,&day,GRILL) && !branch_boost(&city,last->id,5) && day.jelly == 60);
+    last->opening = false;
+    int limit = 20+10*(count-1);
+    CHECK(city_slots(&city,&day,GRILL) == 2*count && city_stock_limit(&city,&day,PATTY) == limit);
     CHECK(!city_suggest_branch(&city,PATTY));
     for (int i = 0; i < 2; ++i) CHECK(day_start(&day,job_slot(GRILL,i),PATTY));
-    CHECK(city_suggest_branch(&city,PATTY) == second);
-    for (int i = 0; i < 2; ++i) CHECK(branch_start(&city,second->id,i,PATTY));
-    CHECK(city_suggest_branch(&city,PATTY) == third && branch_start(&city,third->id,0,PATTY));
+    for (CityBranch *b = extras; b < last; ++b) {
+        CHECK(city_suggest_branch(&city,PATTY) == b);
+        for (int i = 0; i < 2; ++i) CHECK(branch_start(&city,b->id,i,PATTY));
+    }
+    CHECK(city_suggest_branch(&city,PATTY) == last && branch_start(&city,last->id,0,PATTY));
     CHECK(city_upgrade(&city,&day,GRILL) && day.jelly == 10);
-    CHECK(branch_start(&city,third->id,1,PATTY) && !city_suggest_branch(&city,PATTY));
-    CHECK(branch_boost(&city,third->id,5) && !day.jelly && !second->boost && !day.boost[GRILL]);
+    CHECK(branch_start(&city,last->id,1,PATTY) && !city_suggest_branch(&city,PATTY));
+    CHECK(branch_boost(&city,last->id,5) && !day.jelly && !day.boost[GRILL]);
     int half = 27*SIM_HZ/2;
     CHECK(!day_production_step(&day,half,false) && city_branches_step(&city,half,false));
     for (int i = 0; i < 2; ++i) {
-        CHECK(day.kitchen.jobs[job_slot(GRILL,i)].ticks == half && second->jobs[i].ticks == half);
-        CHECK(!third->jobs[i].ticks);
+        CHECK(day.kitchen.jobs[job_slot(GRILL,i)].ticks == half && !last->jobs[i].ticks);
+        for (CityBranch *b = extras; b < last; ++b) CHECK(!b->boost && b->jobs[i].ticks == half);
     }
-    day.kitchen.stock[PATTY] = 39;
-    CHECK(city_suggest_branch(&city,PATTY) == third && branch_collect(&city,third->id,0));
-    CHECK(!branch_collect(&city,third->id,1) && branch_discard(&city,third->id,1,PATTY));
-    CHECK(day.kitchen.stock[PATTY] == 40 && day.kitchen.xp == 1);
-    CHECK(city_branches_step(&city,half,false) && city_suggest_branch(&city,PATTY) == second);
+    day.kitchen.stock[PATTY] = limit-1;
+    CHECK(city_suggest_branch(&city,PATTY) == last && branch_collect(&city,last->id,0));
+    CHECK(!branch_collect(&city,last->id,1) && branch_discard(&city,last->id,1,PATTY));
+    CHECK(day.kitchen.stock[PATTY] == limit && day.kitchen.xp == 1);
+    CHECK(city_branches_step(&city,half,false) && city_suggest_branch(&city,PATTY) == extras);
     CHECK(day_production_step(&day,half,false) && !city_suggest_branch(&city,PATTY));
 }
 
@@ -392,7 +398,7 @@ int main(void)
     capacity();
     rewards();
     upgrades();
-    three_grills();
+    for (int n = 3; n <= BRANCH_LIMIT; ++n) multiple_grills(n);
     ordinals();
     boosts();
     validation();

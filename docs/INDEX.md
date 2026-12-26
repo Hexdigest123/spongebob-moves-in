@@ -1659,33 +1659,36 @@ their purchase indices and opening the first page of the selected chain.
 `src/core/counter.c` preserves IDs 1–10 and assigns the rest in blocks of
 five. Check all names, IDs and stock totals in `tests/counter_mapping_test.c`.
 
-**Third and fourth locations (HEX-586, HEX-592, HEX-594):** At 25 occupied
+**Third through fifth locations (HEX-586, HEX-592, HEX-594):** At 25 occupied
 civilian homes and 200 civilian meals, each eligible chain can have three
-locations. At 35 homes and 300 meals, each can have four. Open the original
+locations. At 35 homes and 300 meals, each can have four. At 45 homes and
+400 meals, each can have five (40 addresses in all). Open the original
 and buy the other locations in order within that chain. Sites count, so
 two purchases can overlap if both workers are free. Each address uses
 the second shop's price, duration and starting capacity. Only Krusty Krab 2
-has the illuminated marquee and Grand Opening. Numbers 3 and 4 have upright
-plates and open automatically. The 45/400 milestone is a preview.
+has the illuminated marquee and Grand Opening. Numbers 3–5 have upright
+plates and open automatically. The 55/500 milestone is a preview.
 With eight kelp in reserve and immediate harvesting, twenty kelp plots
 can supply all six base-speed blenders for 120 shakes per production hour.
 Eight blenders consume 320 kelp per production hour at base speed.
 Start with 27 ripe plots and ten extra kelp, or 28 plots and eight extra.
 Replant immediately for 160 shakes per hour. At 27 plots, eight extra kelp
-leave one blender idle for a minute before the second harvest.
+leave one blender idle for a minute before the second harvest. Ten blenders
+can make 200 shakes per production hour. Start with 34 ripe plots and 12
+kelp in reserve, then cycle through 33, 33 and 34 plots at each harvest.
 
 | What | Paths | Checks |
 |---|---|---|
 | Ownership, work and production | `src/core/{branches.c,branches.h,branch_jobs.c,work.c,day.h,city_save.c}`, `tests/{branches,branch_jobs,counter_save}_test.c` | Look up a sibling with `city_numbered`, retain its permanent ID. `branch_target` and `branch_site_bit` use the station and address number. Move, finish and reload one site while Patrick is working at another. |
-| Locations, menus and guidance | `src/{city_menu.c,city_menu.h,editor.c,game.h,restaurant.c,story.c}`, `src/ui/{activities,city,level,menus,neighborhood,production,recipes,story,tasks,wishes}.c`, `tests/{city_menu,passport,station_audio}_test.c` | Group each chain on one Locations page. Check Build → Gifts, local purchases, boosts, shared upgrades, blocked pickups, the selected pot return address and stale confirmations. |
-| Map and pickups | `src/render/{town.c,lighting.c,homes.h,walk.c}`, `src/ui/{widgets.c,widgets.h,pickups.c}`, `src/pickups.h`, `tests/{branch_render,pantry}_test.c` | Reuse existing shop art. Check placement, signs, all facings, night lighting, hit targets, free moves and full queues at all four shops. |
-| Counter addresses | `src/core/{counter.h,counter.c,counter_walk.c,demand.c}`, `tests/{civilian_wishes,demand,counter_save}_test.c` | Counters 11–15 belong to the third grill, shake bar, Bakery, Juice Bar and Ice Cream Shop, respectively. IDs 16–20 follow the same order for fourth locations. All 20 can hold 80 servings in total. |
+| Locations, menus and guidance | `src/{city_menu.c,city_menu.h,editor.c,game.h,restaurant.c,story.c}`, `src/ui/{activities,city,level,menus,neighborhood,production,recipes,story,tasks,wishes}.c`, `tests/{city_menu,passport,station_audio}_test.c` | Show up to four addresses per page and name the next shop when a chain continues. Check Build → Gifts, local purchases, boosts, shared upgrades, blocked pickups, the selected pot return address and stale confirmations. |
+| Map and pickups | `src/render/{town.c,lighting.c,homes.h,walk.c}`, `src/ui/{widgets.c,widgets.h,pickups.c}`, `src/pickups.h`, `tests/{branch_render,pantry}_test.c` | Reuse existing shop art. Check placement, signs, all facings, night lighting, hit targets, free moves and full queues across all five locations. Keep pickups clear of every number, including the marquee. |
+| Counter addresses | `src/core/{counter.h,counter.c,counter_walk.c,demand.c}`, `tests/{civilian_wishes,demand,counter_save}_test.c` | Counters 11–15 belong to the third grill, shake bar, Bakery, Juice Bar and Ice Cream Shop, respectively. IDs 16–20 and 21–25 follow the same order for fourth and fifth locations. All 25 can hold 100 servings in total. |
 
 Buying any third location requires `BBCJ` (Wave 45). Confirming the first
 fourth site requires `BBCK` (Wave 46). Both use the same 100-byte branch
 records in purchase order with a unique number per chain. The builder flag
 applies to one record. Rebuild the in-memory construction mask with
-`branch_site_bit` from the 24 possible builder targets. The paid pot count may be zero.
+`branch_site_bit` from the builder targets. The paid pot count may be zero.
 Counter records continue to identify permanent addresses. Existing towns
 stay on the earliest format that represents their actual purchases.
 
@@ -1712,6 +1715,14 @@ and `extra_pot_flips` starting at bit zero for lot 58. The original
 64-bit masks end at lot 57. Paid pots have no construction timer.
 `src/core/day.c` and `src/story.c` only use completion bits for lots
 before `FIRST_CITY_POT`.
+
+`BBCP` (Wave 54) starts with the first fifth site in any chain. It uses
+the `BBCO` layout, including a 36-byte festival header, all zero when
+there is no active festival or prize. `BBCO` still requires an active
+round or an earned prize. Perfume Shop 5 uses construction bit 31.
+Check both states of Patrick's builder assignment, concurrent sites,
+all 25 stocked counters and active and completed festivals in
+`tests/counter_save_test.c`.
 
 **Neighborhood Food Festival (HEX-588, HEX-585):** At 15 occupied civilian
 homes and 100 civilian meals, open City → Projects. A round costs nothing
@@ -1768,7 +1779,7 @@ engineering writer refuses to replace Story files.
 | Shared building and clearing limit | `src/core/{elapsed.h,elapsed.c,day.h,day.c,housing.h,housing.c,house_walk.c,work.c}`, `src/{game.h,story.c,clearing.c,clear_brush.h,clear_brush.c,platform/input.c,platform/loop.c,render/town.c}`, `src/ui/{menus,neighborhood,housing,clearing,construction,pickups}.c`, `tests/{day,elapsed,housing,house_walk,house_save,camera_sim,civilian_wishes,clear_brush,outer_clear}_test.c` | HEX-599 · Recheck `city_work_slots` on confirmation. Story uses `city_begin_build` with the attached city. `WorkQueue` assigns existing paid work to two available workers. For each interval advance homes before clearing, and clearing before Story construction, so each uses the original deadlines. |
 | Story simulation baseline | `src/render/{walk.c,encounters.c,bubble_ride.c}`, `tests/{camera_sim,bubble_ride,good_deed}_test.c` | HEX-581 · `camera_sim_test` compares 18,000 ticks across three views at both speeds in three Story towns. Use `--repro` for the two-resident bubble case or `--benchmark` for timing. The full baseline has 20 Story residents and 16 parcels. The eight-parcel case follows Dave across zero while paving changes and a batch finishes. |
 | Stocked counter routing | `src/core/{counter_walk,city_route}.c`, `tests/{branches,civilian_wishes,city_route}_test.c` | HEX-581 · Rank by wish age, earliest possible arrival, fish ID and counter order. Confirm each winning route before assigning any portions. Preserve the bounded scan if allocating the candidate queue or a route fails. Check split entrances, reopening a fenced shop, detours and wish expiry mid-stride. Flood from all door steps to exclude unreachable starts. Only the weighted route decides which walk wins. The lookup table spreads rows with the high bits of their hash, keeping adjacent cells together without changing search order. |
-| Camera replay | `tests/camera_sim_test.c` | HEX-581 · Run `camera_sim_test --city 64`, `--city 256` or `--city 1024` for ten minutes per view at each speed with 100, 500 or 2,000 civilian neighbors. Compare every tick across three views, including rent and wish expiry on tick 301, a road edit on tick 600 and periodic restocks. Measure simulation time separately from the equality checks with a monotonic clock. |
+| Camera replay | `tests/camera_sim_test.c` | HEX-581 · Run `camera_sim_test --city 64`, `--city 256` or `--city 1024` for ten minutes per view at each speed with 100, 500 or 2,000 civilian neighbors and 25 stocked counters. Compare every tick across three views, including rent and wish expiry on tick 301, a road edit on tick 600 and periodic restocks. Measure simulation time separately from the equality checks with a monotonic clock. |
 
 The original 4×4 mask produces one owned parcel per set bit. The central
 four are free. All later parcels are 9×9, indexed by signed coordinates,

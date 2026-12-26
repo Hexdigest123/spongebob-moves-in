@@ -522,13 +522,14 @@ static void orchard_cards(Ui *ui)
     caption(ui,step,640,216,990,22,UI_BARK);
 }
 
-static const char *gift_shop_status(const Game *g, const CityBranch *b)
+static const char *gift_shop_status(const Game *g, const CityBranch *b, bool short_label)
 {
-    if (!b->construction) return TextFormat("Open   /   %d %s",b->slots,b->slots == 1 ? "slot" : "slots");
-    if (city_work_queued(g->city,&g->day,&b->construction)) return "Waiting for a worker";
+    if (!b->construction)
+        return TextFormat(short_label ? "%d %s" : "Open   /   %d %s",b->slots,b->slots == 1 ? "slot" : "slots");
+    if (city_work_queued(g->city,&g->day,&b->construction)) return short_label ? "Queued" : "Waiting for a worker";
     bool helping = g->day.builder == branch_target(b->station,b->number);
     int left = helping ? (b->construction+1)/2 : b->construction;
-    return TextFormat("Building   /   %s left",ui_countdown(ui_job_eta(g,left)));
+    return TextFormat(short_label ? "%s left" : "Building   /   %s left",ui_countdown(ui_job_eta(g,left)));
 }
 
 static void gift_branch_card(Ui *ui, Station s, int number, float x, int rows)
@@ -536,8 +537,9 @@ static void gift_branch_card(Ui *ui, Station s, int number, float x, int rows)
     const Game *g = ui->game;
     const CityBranch *b = city_numbered(g->city,s,number);
     bool compact = rows > 1;
-    float top = rows == 3 ? 417 : 423, step = (609-top)/rows;
-    Rectangle box = {x,top+(number-2)*step,491,step-8};
+    bool single_line = rows >= 4;
+    float top = single_line ? 410 : rows == 3 ? 417 : 423, step = (609-top)/rows;
+    Rectangle box = {x,top+(number-2)*step,491,step-(single_line ? 6 : 8)};
     float center = box.y+box.height/2;
     int index = b ? (int)(b-city_branch(g->city,0)) : -1;
     Action click = b ? (Action){ACT_GIFT_MOVE,index} : (Action){ACT_GIFT_EXPANSION,branch_offer_key(s,number)};
@@ -545,31 +547,36 @@ static void gift_branch_card(Ui *ui, Station s, int number, float x, int rows)
     if (hot) ui->act = click;
     if (ui->draw) {
         inset(ui,box,hot ? UI_CREAM : UI_PARCH,hot ? UI_AQUA : UI_TEAK);
-        float margin = rows == 3 ? 6 : 10;
-        Rectangle image = compact ? (Rectangle){x+10,box.y+margin,75,box.height-2*margin} :
-                                    (Rectangle){x+13,436,134,94};
-        inset(ui,image,(Color){184,231,236,255},UI_SEA);
-        image.x += 5;
-        image.y += 4;
-        image.width -= 10;
-        image.height -= 11;
-        ui_facing_image(ui,chain_kind(s),b ? b->facing : 0,image,WHITE);
         Font f = ui->art->title;
         const char *name = TextFormat("%s %d",chain_name(s),number);
-        float cx = x+(compact ? 189 : 319), width = compact ? 197 : 312;
-        float cy = compact ? center : box.y+42, offset = rows == 3 ? 12 : 16;
-        ui_text(ui,f,name,(Vector2){cx,cy-offset},ui_fit(f,name,compact ? 25 : 31,width),UI_CREAM);
-        const char *status = b ? gift_shop_status(g,b) :
+        const char *status = b ? gift_shop_status(g,b,single_line) : single_line ? TextFormat("%d coins",branch_price(s)) :
             TextFormat("%d coins   /   %s",branch_price(s),ui_countdown(ui_job_eta(g,branch_duration(s))));
-        caption(ui,status,cx,cy+offset,width,compact ? 21 : 25,UI_SEA);
-        if (!compact) {
-            const char *hint = b ? TextFormat("Tile %d, %d",b->at.x+1,b->at.y+1) :
-                               chain_open(&g->day,s) ? "Original shop open" : "Open the original shop first";
-            caption(ui,hint,cx,513,312,23,UI_BARK);
+        if (single_line) {
+            ui_text(ui,f,name,(Vector2){x+79,center},ui_fit(f,name,23,143),UI_CREAM);
+            caption(ui,status,x+222,center,132,20,UI_SEA);
+        } else {
+            float margin = rows == 3 ? 6 : 10;
+            Rectangle image = compact ? (Rectangle){x+10,box.y+margin,75,box.height-2*margin} :
+                                        (Rectangle){x+13,436,134,94};
+            inset(ui,image,(Color){184,231,236,255},UI_SEA);
+            image.x += 5;
+            image.y += 4;
+            image.width -= 10;
+            image.height -= 11;
+            ui_facing_image(ui,chain_kind(s),b ? b->facing : 0,image,WHITE);
+            float cx = x+(compact ? 189 : 319), width = compact ? 197 : 312;
+            float cy = compact ? center : box.y+42, offset = rows == 3 ? 12 : 16;
+            ui_text(ui,f,name,(Vector2){cx,cy-offset},ui_fit(f,name,compact ? 25 : 31,width),UI_CREAM);
+            caption(ui,status,cx,cy+offset,width,compact ? 21 : 25,UI_SEA);
+            if (!compact) {
+                const char *hint = b ? TextFormat("Tile %d, %d",b->at.x+1,b->at.y+1) :
+                                   chain_open(&g->day,s) ? "Original shop open" : "Open the original shop first";
+                caption(ui,hint,cx,513,312,23,UI_BARK);
+            }
         }
     }
     float left = x+(compact ? 293 : 12), width = compact ? 91 : 231;
-    float height = rows == 3 ? 46 : 52, y = compact ? center-height/2 : 540;
+    float height = single_line ? box.height : rows == 3 ? 46 : 52, y = compact ? center-height/2 : 540;
     if (b) {
         ui_bar_button(ui,UI_BLUE,(Rectangle){left,y,width,height},b->construction && !compact ? "Find site" : "Find",
                       (Action){ACT_BRANCH_FIND,index},true);

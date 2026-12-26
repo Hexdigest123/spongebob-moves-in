@@ -20,7 +20,7 @@
 
 enum {
     HEADER = 44, PORTION = 20, GRILLS = 8*PORTION, ALL_COUNTERS = 28*PORTION,
-    ADDRESS = 8+COUNTER_SIZE*PORTION, LIMIT = DAY_SAVE_BYTES+12288
+    ADDRESS = 8+COUNTER_SIZE*PORTION, FESTIVAL_HEADER = 36, LIMIT = DAY_SAVE_BYTES+16384
 };
 static const char path[] = "counter-save-test.town1";
 static FirstDay day;
@@ -617,9 +617,9 @@ static void mixed_stock(void)
     roundtrip("BBCA");
 }
 
-static void check_counter_records(size_t count)
+static size_t check_counter_records(size_t count)
 {
-    CHECK(size >= count+8 && size == count+4+saved[count]*ADDRESS+4);
+    CHECK(size >= count+8);
     size_t pos = count+4;
     for (int i = 1; i <= COUNTER_SHOPS; ++i) {
         if (!counter_count(city,i,-1)) continue;
@@ -630,7 +630,8 @@ static void check_counter_records(size_t count)
             CHECK(saved[pos] == p->food && get64(saved+pos+4) == p->fish && get64(saved+pos+12) == p->offer);
         }
     }
-    CHECK(pos == size-4);
+    CHECK(pos == count+4+saved[count]*ADDRESS);
+    return pos;
 }
 
 static void shop_roundtrip(int stocked)
@@ -643,7 +644,7 @@ static void shop_roundtrip(int stocked)
     size_t count = HEADER+bytes+16+16+100+4+city_home_count(city)*(84+44+1+12)+city_branch_count(city)*100;
     const char *magic = city_second(city,FLORIST) || city_second(city,PERFUMERY) ? "BBCF" :
                         city_second(city,JUICER) || city_second(city,FREEZER) ? "BBCE" : "BBCD";
-    check_counter_records(count);
+    CHECK(check_counter_records(count) == size-4);
     CHECK(saved[count] == stocked && !memcmp(saved,magic,4));
     FirstDay summary;
     CHECK(city_slot_summary(&summary,path) && summary.builder == before.builder);
@@ -1216,25 +1217,35 @@ static void gift_shops(void)
     CHECK(!passport_claim(&day,29,NULL) && !passport_claim(&day,31,NULL));
 }
 
-// HEX-594: BBCJ and BBCK share the same records. This street has no outer
+// HEX-594: numbered shops share the same records. This street has no outer
 // parcels, paid plots, expanded orchard or paid pots. Return the first home.
 static size_t numbered_roundtrip(const char *magic)
 {
     FirstDay before = day;
-    CityBranch branches[24];
+    CityBranch branches[8*(BRANCH_LIMIT-1)];
     size_t n = city_branch_count(city);
     CHECK(n >= 2 && n <= sizeof branches/sizeof *branches);
     if (magic[3] == 'J') CHECK(n <= 16);
+    if (magic[3] < 'P') CHECK(n <= 24);
     memcpy(branches,city->branches,n*sizeof *branches);
     CHECK(city_slot_save(city,path));
     size = read_file(saved);
     CHECK(!memcmp(saved,magic,4));
     uint8_t image[DAY_SAVE_BYTES];
     size_t homes = city_home_count(city), base = HEADER+day_encode(&day,image)+16;
+    if (magic[3] >= 'L') base += 4;
     CHECK(get64(saved+base) == homes && get64(saved+base+8) == n);
     CHECK(!get64(saved+base+16) && !get64(saved+base+24));
     size_t first = base+16+12+4;
-    check_counter_records(first+homes*(84+44+1+12)+n*100);
+    size_t tail = check_counter_records(first+homes*(84+44+1+12)+n*100);
+    if (magic[3] >= 'O') {
+        const Festival *f = &city->festival;
+        CHECK(size == tail+FESTIVAL_HEADER+20*f->count+24*city_pennant_count(city)+4);
+        CHECK(get64(saved+tail) == f->started && get64(saved+tail+8) == f->eligible);
+        CHECK(saved[tail+24] == f->count && get64(saved+tail+28) == city_pennant_count(city));
+        if (!f->started && !city_pennant_count(city))
+            CHECK(!memcmp(saved+tail,(uint8_t[FESTIVAL_HEADER]){0},FESTIVAL_HEADER));
+    } else CHECK(tail == size-4);
     FirstDay summary;
     CHECK(city_slot_summary(&summary,path) && summary.builder == before.builder &&
           summary.branch_sites == before.branch_sites);
@@ -1732,6 +1743,232 @@ static void four_grills(void)
     }
 }
 
+// A fifth address in just one chain needs BBCP, even if an earlier-numbered
+// site is bought next. The first four perfume shops have no food counters.
+static void fifth_sites(void)
+{
+    neighborhood(true);
+    grow_street();
+    place_gift_lot(FLOWER_SHOP);
+    place_gift_lot(FLOWER_POT);
+    place_gift_lot(PERFUME_SHOP);
+    day.kitchen.coins = 300000;
+    day.jelly = 200;
+    add_homes(35,false);
+    city->homes[0].wish.served += 299;
+    city->homes[0].wish.offer += 299;
+    for (int n = 2; n <= 4; ++n) {
+        CHECK(buy_shop_number(PERFUMERY,n));
+        city_houses_away(city,SECOND_PERFUME_BUILD,false);
+    }
+    add_homes(45,true);
+    size_t homes = numbered_roundtrip("BBCK");
+    uint8_t site[84], bad[LIMIT];
+    memcpy(site,saved+homes+44*84,sizeof site);
+    int coins = day.kitchen.coins;
+    CityId next = city->next_id;
+    ++city->homes[0].wish.served;
+    CHECK(city_occupied_homes(city) == 44 && city_served(city) == 400 && !buy_shop_number(PERFUMERY,5));
+    --city->homes[0].wish.served;
+    city_houses_away(city,HOUSE_BUILD,false);
+    city_wishes_init(city);
+    CHECK(city_occupied_homes(city) == 45 && city_served(city) == 399 && !buy_shop_number(PERFUMERY,5));
+    CHECK(city->next_id == next && day.kitchen.coins == coins);
+    numbered_roundtrip("BBCK");
+    const CityHome *h = city_home(city,0);
+    ++day.kitchen.stock[h->wish.food];
+    CHECK(city_deliver(city,h->fish,h->wish.offer,h->wish.food,NULL) && city_served(city) == 400);
+    city_wishes_step(city,h->wish.wait,false);
+    CHECK(city_plot_limit(city,&day) == day_plot_limit(&day)+36 &&
+          city_orchard_capacity(city,&day) == 96 && city_pot_limit(city,&day) == 24);
+    numbered_roundtrip("BBCK");
+    size_t previous = size;
+    Festival offer;
+    CHECK(festival_preview(city,&offer) && festival_accept(city,&offer));
+    CHECK(numbered_roundtrip("BBCO") == homes+4 && size == previous+4+FESTIVAL_HEADER);
+    memcpy(bad,saved,size);
+    bad[3] = 'P';
+    reject(bad,size,true); // No fifth shop, even though the household goals are met.
+    memset(bad+size-4-FESTIVAL_HEADER,0,FESTIVAL_HEADER);
+    reject(bad,size,true);
+    bad[3] = 'O';
+    reject(bad,size,true); // BBCO still requires an active round or a prize.
+
+    City *stale = NULL;
+    FirstDay prior;
+    CHECK(city_slot_load(&stale,path,0) && city_attach(stale,&prior));
+    CityId perfume = buy_shop_number(PERFUMERY,5);
+    CHECK(perfume == next && city_send_builder(city,perfume));
+    homes = numbered_roundtrip("BBCP");
+    CHECK(size == previous+4+100+FESTIVAL_HEADER && city->festival.started == 400);
+    CHECK(branch_site_bit(PERFUMERY,5) == (UINT32_C(1)<<31));
+    CHECK(day.branch_sites == branch_site_bit(PERFUMERY,5) && day.builder == -branch_target(PERFUMERY,5));
+    CHECK(!city_slot_update(stale,path) && city_slot_conflict(stale));
+    unchanged(saved,size);
+    city_free(stale);
+    memcpy(bad,saved,size);
+    bad[3] = 'O';
+    reject(bad,size,true); // A valid festival cannot hide a fifth site from an older reader.
+    CHECK(festival_cancel(city));
+    numbered_roundtrip("BBCP");
+    CHECK(!festival_active(city) && !city_pennant_count(city));
+    size_t wishes = homes+45*84, fifth = wishes+45*(44+1)+3*100;
+    CHECK(get64(saved+fifth) == perfume && saved[fifth+12] == 5 && saved[fifth+40] == 2);
+    const struct { size_t pos; uint32_t value; } faults[] = {
+        {homes-16,37}, {homes-12,97}, {homes-8,19}, // Existing limits on paid plots, trees and paid pots.
+        {wishes+36,399}, {fifth+12,4}, {fifth+12,6}, {fifth+36,2}, {fifth+40,1},
+        {fifth+44,CAPSIZE}, {fifth+28,SECOND_PERFUME_BUILD+1}
+    };
+    for (size_t i = 0; i < sizeof faults/sizeof *faults; ++i) {
+        memcpy(bad,saved,size);
+        put32(bad+faults[i].pos,faults[i].value);
+        reject(bad,size,true);
+    }
+    memcpy(bad,saved,size);
+    memcpy(bad+wishes-84,site,sizeof site);
+    memset(bad+wishes+44*44,0,44); // Keep the 45th address, but restore it as an unfinished home.
+    reject(bad,size,true);
+    memcpy(bad,saved,size);
+    put32(bad+fifth-100+12,5);
+    put32(bad+fifth+12,4);
+    reject(bad,size,true);
+    // Every word of the idle, prize-free header is required and zero.
+    for (size_t at = size-4-FESTIVAL_HEADER; at < size-4; at += 4) {
+        memcpy(bad,saved,size);
+        put32(bad+at,1);
+        reject(bad,size,true);
+    }
+    memcpy(bad,saved,size);
+    reject(bad,size-FESTIVAL_HEADER,true);
+    // Remove the high plot word and festival header to match BBCK's layout.
+    size_t high = homes-16-16-4;
+    memcpy(bad+high,saved+high+4,size-high-4);
+    bad[3] = 'K';
+    reject(bad,size-FESTIVAL_HEADER-4,true);
+    memcpy(bad,saved,size);
+    bad[3] = 'Q';
+    reject(bad,size,true);
+
+    CityId grill = buy_shop_number(GRILL,2);
+    CHECK(grill && !city_work_slots(city,&day));
+    day.builder = branch_target(PERFUMERY,5);
+    numbered_roundtrip("BBCP");
+    CHECK(day.branch_sites == UINT32_C(0x80000001) && saved[fifth+40] == 3);
+    memcpy(bad,saved,size);
+    put32(bad+fifth+100+40,2); // Patrick is already hammering at Perfume Shop 5.
+    reject(bad,size,true);
+    city_houses_away(city,SECOND_GRILL_BUILD,false);
+    numbered_roundtrip("BBCP");
+    CHECK(city_branch_welcome(city,grill) && day.builder == branch_target(PERFUMERY,5));
+    CHECK(day.branch_sites == (UINT32_C(1)<<31) && city_location(city,perfume)->construction == 60*SIM_HZ);
+    city_houses_away(city,30*SIM_HZ,false);
+    CHECK(!day.builder && !day.branch_sites && city_locations(city,PERFUMERY,false) == 5);
+    numbered_roundtrip("BBCP");
+}
+
+static void fifth_counters(void)
+{
+    // Buy in reverse counter order, then start the five diners on the same road.
+    const struct { Station station; int x, food; } shops[] = {
+        {GRILL,5,SALAD}, {SHAKE_BAR,24,KELP_SHAKE}, {OVEN,28,BANANA_BREAD},
+        {JUICER,13,APPLE_JUICE}, {FREEZER,9,SEA_SALT}
+    };
+    for (int s = 0; s < STATION_COUNT; ++s) {
+        if (!branch_price(s)) continue;
+        int last = counter_index(s,5) ? 4 : 5;
+        for (int n = city_locations(city,s,true)+1; n <= last; ++n) {
+            CHECK(buy_shop_number(s,n));
+            city_houses_away(city,branch_duration(s),false);
+        }
+    }
+    for (int i = 4; i >= 0; --i) {
+        Station s = shops[i].station;
+        CHECK(counter_index(s,5) == 21+i);
+        CHECK(city_branch_buy(city,&town,s,5,(Cell){shops[i].x,20},0));
+        city_houses_away(city,branch_duration(s),false);
+    }
+    CHECK(city_branch_count(city) == 32 && !day.branch_sites);
+    day.kitchen.stock[KELP_SHAKE] = day.shakes_made = 22;
+    day.kelp_harvests += 22;
+    dave_tastes();
+    CityId perfume = city_numbered(city,PERFUMERY,5)->id;
+    for (int i = 1; i < GIFT_SLOTS; ++i) CHECK(branch_add_gift_slot(city,perfume,PERFUMERY,i));
+    day.kitchen.stock[SEA_FLOWER] = day.kitchen.stock[CUP_CORAL] = 2;
+    CHECK(branch_start(city,perfume,6,CAPSIZE) && branch_boost(city,perfume,5));
+    // Older wishes get priority. Start fresh offers for all other diners.
+    for (size_t i = 5; i < city_home_count(city); ++i) {
+        ++city->homes[i].wish.offer;
+        city->homes[i].wish.age = 0;
+    }
+    for (int i = 0; i < 5; ++i) {
+        int food = shops[i].food;
+        if (food != KELP_SHAKE) day.kitchen.stock[food] = 30;
+        CHECK(counter_change(city,21+i,food,1));
+        CityHome *h = city->homes+i;
+        h->wish.food = food;
+        h->wish.age = WISH_TICKS/2;
+        h->wish.offer += UINT64_C(0x200000000);
+        h->cell = h->next = (Cell){13+i,19};
+        h->elapsed = h->rest = 0;
+    }
+    CHECK(counter_step(city));
+    for (int i = 0; i < 5; ++i)
+        for (int n = 1; n <= 5; ++n)
+            CHECK(counter_change(city,counter_index(shops[i].station,n),shops[i].food,n == 5 ? 3 : 4));
+    numbered_roundtrip("BBCP");
+    CHECK(counter_held(city,-1) == 100 && !day.kitchen.stock[KELP_SHAKE]);
+    CHECK(city_location(city,perfume)->jobs[6].food == CAPSIZE && city_location(city,perfume)->boost);
+    for (int i = 0; i < 5; ++i) {
+        CHECK(counter_location(city,21+i) == city_numbered(city,shops[i].station,5)->id);
+        CHECK(counter_count(city,21+i,shops[i].food) == 4 && counter_claimed(city,21+i,-1) == 1);
+        CHECK(counter_assigned(city,city_home(city,i)->fish) == 21+i);
+    }
+    uint8_t bad[LIMIT];
+    size_t last = size-4-FESTIVAL_HEADER-ADDRESS;
+    memcpy(bad,saved,size);
+    memcpy(bad+last,saved+last-ADDRESS,ADDRESS);
+    reject(bad,size,true);
+    memcpy(bad+last-ADDRESS,saved+last,ADDRESS);
+    reject(bad,size,true); // Complete, distinct records in the wrong counter order.
+    memcpy(bad,saved,size);
+    bad[last+8+12] ^= 1;
+    reject(bad,size,true); // Stale offer on the last counter.
+    memcpy(bad,saved,size);
+    put32(bad+last+8,APPLE_JUICE);
+    reject(bad,size,true);
+
+    Festival offer;
+    CHECK(festival_preview(city,&offer) && festival_accept(city,&offer));
+    day.kitchen.stock[TOAST] = 20;
+    for (int i = 5; i < 12; ++i) {
+        CityHome *h = city->homes+i;
+        h->wish.food = h->favorite;
+        CHECK(city_deliver(city,h->fish,h->wish.offer,h->wish.food,NULL));
+    }
+    numbered_roundtrip("BBCP");
+    CHECK(city->festival.count == 7 && counter_held(city,-1) == 100);
+    // Leave only the five assigned servings. They finish the festival after reload.
+    for (int i = 0; i < 5; ++i)
+        for (int n = 1; n <= 5; ++n)
+            CHECK(counter_change(city,counter_index(shops[i].station,n),shops[i].food,n == 5 ? -3 : -4));
+    city_street_step(city,1,false);
+    numbered_roundtrip("BBCP");
+    CHECK(counter_held(city,-1) == 5 && city_served(city) == 407);
+    city_street_step(city,60*SIM_HZ,false);
+    numbered_roundtrip("BBCP");
+    CHECK(!counter_held(city,-1) && city_served(city) == 412 && festival_progress(festival_active(city)).complete);
+    CityId prize = festival_claim(city);
+    CHECK(prize && !festival_claim(city));
+    numbered_roundtrip("BBCP");
+    CHECK(!festival_active(city) && city_pennant_count(city) == 1 && city_pennant(city,0)->id == prize);
+    memcpy(bad,saved,size);
+    bad[3] = 'O';
+    reject(bad,size,true);
+    CHECK(festival_preview(city,&offer) && festival_accept(city,&offer));
+    numbered_roundtrip("BBCP");
+    CHECK(city->festival.started == 412 && city_pennant(city,0)->id == prize);
+}
+
 int main(void)
 {
     setup(GRILL);
@@ -1760,6 +1997,11 @@ int main(void)
     fourth_sites();
     fourth_counters();
     four_grills();
+    city_free(city);
+    city = NULL;
+    CHECK(!remove(path));
+    fifth_sites();
+    fifth_counters();
     city_free(city);
     CHECK(!remove(path));
     return 0;

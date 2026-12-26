@@ -268,6 +268,8 @@ static void simultaneous_openings(int first)
             restaurant_open_notice(&game);
             CHECK(game.message_time > 0 && !strcmp(game.message,
                   TextFormat("%s %d is open with %s!",chain_name(s),n,branch_capacity_label(s))));
+            sites &= ~branch_site_bit(s,n);
+            CHECK(game.pending_branch_open == sites);
         }
         CHECK(!game.pending_branch_open);
     }
@@ -329,8 +331,7 @@ int main(void)
     mixed_batches();
     simultaneous_opening();
     second_locations();
-    simultaneous_openings(2);
-    simultaneous_openings(3);
+    for (int first = 2; first < BRANCH_LIMIT; ++first) simultaneous_openings(first);
     mix();
     return 0;
 }

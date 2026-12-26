@@ -7,6 +7,7 @@
 #include "ui/widgets.h"
 
 #include <math.h>
+#include <rlgl.h>
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -18,12 +19,79 @@ static Game game;
 static Art art;
 static CityBranch shop = {.id=UINT64_C(0x100000008),.station=GRILL,.number=2,.at={-7,4},.slots=2};
 
+// Keep the real type measurements and capture the day and night draw calls
+// without a graphics context. Only the plate's background needs matrix calls.
+static ShopBadge drawing;
+static int digits;
+
+static void record_digit(Font font, const char *text, Vector2 p, float size, float spacing, Color tint)
+{
+    CHECK(tint.a && text[0] == '0'+drawing.number && !text[1]);
+    Vector2 m = MeasureTextEx(font,text,size,spacing);
+    CHECK(m.x > 0 && m.x <= drawing.max_width*drawing.scale);
+    CHECK(fabsf(p.x+m.x*.5f-drawing.center.x) < .001f);
+    CHECK(m.y > 0 && p.y >= drawing.center.y-15*drawing.scale);
+    CHECK(p.y+m.y <= drawing.center.y+17*drawing.scale);
+    ++digits;
+}
+
+static void skip_circle(Vector2 p, ...) { (void)p; }
+static void skip_rect(Rectangle r, ...) { (void)r; }
+#define DrawTextEx record_digit
+#define DrawCircleV skip_circle
+#define DrawRectangleRounded skip_rect
+#define rlPushMatrix() ((void)0)
+#define rlPopMatrix() ((void)0)
+#define rlTranslatef(x,y,z) ((void)(x),(void)(y),(void)(z))
+#define rlScalef rlTranslatef
+#include "render/town.c"
+#undef rlScalef
+#undef rlTranslatef
+#undef rlPopMatrix
+#undef rlPushMatrix
+#undef DrawRectangleRounded
+#undef DrawCircleV
+#undef DrawTextEx
+
+static void check_digit(ShopBadge badge)
+{
+    drawing = badge;
+    for (int night = 0; night <= 1; ++night) {
+        digits = 0;
+        draw_shop_badge(&game,&art,badge,WHITE,night);
+        CHECK(digits == (badge.number != 0));
+    }
+}
+
+static void load_digits(void)
+{
+    int bytes, codes[] = {'0','1','2','3','4','5','6','7','8','9'};
+    unsigned char *data = LoadFileData("assets/fonts/lilita-one.ttf",&bytes);
+    CHECK(data);
+    Font *font = &art.title;
+    font->baseSize = 108;
+    font->glyphs = LoadFontData(data,bytes,font->baseSize,codes,10,FONT_DEFAULT,&font->glyphCount);
+    UnloadFileData(data);
+    CHECK(font->glyphs && font->glyphCount == 10);
+    Image atlas = GenImageFontAtlas(font->glyphs,&font->recs,font->glyphCount,font->baseSize,2,0);
+    CHECK(atlas.data && font->recs);
+    font->texture = (Texture2D){.id=1,.width=atlas.width,.height=atlas.height};
+    UnloadImage(atlas);
+}
+
 static CityId pick(Vector2 point)
 {
     bool fish = true;
     CityId id = pick_house(&game,&art,point,&fish);
     CHECK(!fish);
     return id;
+}
+
+// A real mouse may land almost two design units from the intended center.
+static Vector2 mouse_pixel(Viewport window, Vector2 p)
+{
+    return viewport_pointer(window,(Vector2){floorf(window.x+p.x*window.scale),
+                                             floorf(window.y+p.y*window.scale)});
 }
 
 static int facings(int kind)
@@ -235,6 +303,10 @@ static void badges(Station station, int rear_cell, Image sheet, int food)
     art.masks[kind] = front;
     art.rear_masks[kind] = rear;
     art.objects[kind] = (Texture2D){.id=1,.width=front.width,.height=front.height};
+    if (station == GRILL) {
+        art.marquee_mask = LoadImage("assets/desktop/grill-marquee.png");
+        CHECK(art.marquee_mask.data);
+    }
     // Keep the entire chain in one row. The same point on the artwork
     // must pick a different permanent address at each shop.
     int number = shop.number;
@@ -248,7 +320,10 @@ static void badges(Station station, int rear_cell, Image sheet, int food)
     City *saved = game.city;
     City chain = {.story=&game.day,.branches=row,.branch_capacity=BRANCH_LIMIT-1};
     game.city = &chain;
+    Viewport window = viewport_fit(VIEW_W/2,VIEW_H/2);
     game.camera = (TownCamera){project(0,0),ZOOM_HOME};
+    // Five roofs span 1,280 units between centers before the artwork.
+    if (number == 5) game.camera = (TownCamera){project(2.5f,-2.5f),ZOOM_MIN+1};
     game.town = (Town){.count=1,.objects={{kind,-8,7}}};
     game.branch_station = station;
     game.branch_number = number == 2 ? 0 : number; // Legacy preview fixtures omit the 2.
@@ -264,13 +339,16 @@ static void badges(Station station, int rear_cell, Image sheet, int food)
         CHECK(shop_badge(&game,kind,original,facing,NULL,false).number == original_number);
         ShopBadge preview = shop_badge(&game,kind,box,facing,NULL,true);
         CHECK(preview.number == number && !preview.branch && !pick(preview.center));
+        check_digit(preview);
         game.branch_preview = false;
         chain.branch_count = number-1;
         ShopBadge first = shop_badge(&game,kind,original,facing,NULL,false);
         ShopBadge plate = shop_badge(&game,kind,box,facing,newest,false);
         CHECK(first.number == (station == GRILL ? 0 : 1) && !first.branch);
+        check_digit(first);
         Vector2 point = {plate.center.x+original.x-box.x,plate.center.y};
         CHECK(in_view(point) && pick_object(&game,&art,point) == 0 && !pick(point));
+        CHECK(pick_object(&game,&art,mouse_pixel(window,point)) == 0);
         if (first.number) {
             CHECK(pick_object(&game,&art,first.center) == 0);
             CHECK(first.max_width == plate.max_width && first.scale == plate.scale);
@@ -280,9 +358,17 @@ static void badges(Station station, int rear_cell, Image sheet, int food)
             Rectangle site = object_box(&game,&art,branch_object(b),facing);
             ShopBadge label = shop_badge(&game,kind,site,facing,b,false);
             CHECK(label.number == (station == GRILL && i == 0 ? 0 : i+2));
+            check_digit(label);
             point.x = plate.center.x+site.x-box.x;
             CHECK(in_view(point) && pick(point) == b->id);
-            if (label.number) CHECK(label.branch == b && pick(label.center) == b->id);
+            Vector2 digit = label.center;
+            if (label.number) CHECK(label.branch == b);
+            else {
+                CHECK(grill_marquee(b));
+                float u = facing & 1 ? 198 : 484;
+                digit = (Vector2){site.x+site.width*u/682,site.y+site.height*96/546};
+            }
+            CHECK(in_view(digit) && pick(digit) == b->id && pick(mouse_pixel(window,digit)) == b->id);
         }
         CHECK(preview.center.x == plate.center.x && preview.center.y == plate.center.y);
         CHECK(preview.scale == plate.scale && plate.scale > 0 && preview.max_width == plate.max_width);
@@ -306,6 +392,10 @@ static void badges(Station station, int rear_cell, Image sheet, int food)
     game.city = saved;
     game.town.count = 0;
     art.masks[kind] = art.rear_masks[kind] = (Image){0};
+    if (station == GRILL) {
+        UnloadImage(art.marquee_mask);
+        art.marquee_mask = (Image){0};
+    }
     UnloadImage(front);
     if (rear.data) UnloadImage(rear);
 }
@@ -314,6 +404,7 @@ static void badges(Station station, int rear_cell, Image sheet, int food)
 // plate clear of every ready bubble, even at the HUD edge.
 static void shop_pickups(CityBranch *ready, int food)
 {
+    Viewport window = viewport_fit(VIEW_W/2,VIEW_H/2);
     if (gift_item(food)) ready->slots = GIFT_SLOTS;
     if (ready->station == FREEZER) ready->slots = FREEZER_COUNT;
     for (int i = 0; i < ready->slots; ++i) ready->jobs[i] = (Job){food,0};
@@ -347,6 +438,10 @@ static void shop_pickups(CityBranch *ready, int food)
                     CHECK(!CheckCollisionRecs(box,bubbles[i]));
                     CHECK(bubbles[i].y == bubbles[i < 4 ? 0 : 4].y);
                     game.pointer = (Vector2){bubbles[i].x+bubbles[i].width/2,bubbles[i].y+bubbles[i].height/2};
+                    pickup_bubbles(&ui);
+                    CHECK(ui.act.type == ACT_BRANCH_PICKUP && ui.act.value == first+i);
+                    game.pointer = mouse_pixel(window,game.pointer);
+                    ui.act = (Action){0};
                     pickup_bubbles(&ui);
                     CHECK(ui.act.type == ACT_BRANCH_PICKUP && ui.act.value == first+i);
                 }
@@ -489,8 +584,9 @@ static void builder(int number)
     CHECK(day_town(&game.day,&game.town) && city_sync_story(city,&game.town));
     CityBranch grills[] = {
         {.id=CITY_DYNAMIC,.station=GRILL,.number=2,.at={9,10}},
-        {.id=CITY_DYNAMIC+1,.station=GRILL,.number=3},
-        {.id=CITY_DYNAMIC+2,.station=GRILL,.number=4}
+        {.id=CITY_DYNAMIC+1,.station=GRILL,.number=3,.at={21,20}},
+        {.id=CITY_DYNAMIC+2,.station=GRILL,.number=4},
+        {.id=CITY_DYNAMIC+3,.station=GRILL,.number=5}
     };
     CityBranch *other = &grills[number-3], *site = &grills[number-2];
     other->at = (Cell){4,10};
@@ -547,6 +643,7 @@ int main(void)
     game.moving = game.drag_food = -1;
     game.walkers[KRABS].position = (Vector2){100,100};
     art.objects[KRUSTY_KRAB] = (Texture2D){.id=1,.width=682,.height=546};
+    load_digits();
     Image sheet = LoadImage("assets/desktop/rear-views.png");
     CHECK(sheet.data);
     const struct { Station station; int rear, food; } shops[] = {
@@ -564,8 +661,12 @@ int main(void)
         overlap();
     }
     UnloadImage(sheet);
+    UnloadFontData(art.title.glyphs,art.title.glyphCount);
+    MemFree(art.title.recs);
+    art.title = (Font){0};
     pennants();
     builder(3);
     builder(4);
+    builder(5);
     return 0;
 }

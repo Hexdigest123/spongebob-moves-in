@@ -1,7 +1,7 @@
 #ifndef TOWN_COUNTER_H
 #define TOWN_COUNTER_H
 
-#include "core/housing.h"
+#include "core/branches.h"
 
 // Each counter has four spaces. A one-based counter ID names a specific
 // station and location independently of construction or purchase order.
@@ -13,7 +13,7 @@ enum {
     COUNTER_JUICE_2, COUNTER_ICE_2,
     COUNTER_GRILL_3, COUNTER_SHAKE_3, COUNTER_BAKERY_3, COUNTER_JUICE_3, COUNTER_ICE_3,
     COUNTER_GRILL_4, COUNTER_SHAKE_4, COUNTER_BAKERY_4, COUNTER_JUICE_4, COUNTER_ICE_4,
-    COUNTER_SHOPS = COUNTER_ICE_4, COUNTER_SIZE = 4
+    COUNTER_SHOPS = 5*BRANCH_LIMIT, COUNTER_SIZE = 4
 };
 typedef struct {
     int food; // 0 is an empty space. Lettuce is never a finished meal.

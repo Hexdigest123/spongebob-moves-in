@@ -4,7 +4,7 @@
 #include "core/expansion.h"
 
 enum {
-    BRANCH_LIMIT = 4, // Includes the original Story shop.
+    BRANCH_LIMIT = 5, // Includes the original Story shop.
     BRANCH_JOB_COUNT = 7,
     SECOND_GRILL_PRICE = 5000, SECOND_GRILL_BUILD = 120*SIM_HZ,
     SECOND_SHAKE_PRICE = 2500, SECOND_SHAKE_BUILD = 300*SIM_HZ,
