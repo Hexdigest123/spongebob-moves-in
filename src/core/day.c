@@ -20,8 +20,8 @@ const char *const resident_names[RESIDENT_COUNT] = {
     "Officer Sage", "Officer Coral", "King Neptune", "Pearl", "Gene Scallops", "Man Ray"
 };
 #define SIX_POTS(value) value, value, value, value, value, value
-#define PAID_POTS(value) SIX_POTS(value), SIX_POTS(value), SIX_POTS(value), SIX_POTS(value)
-_Static_assert(CITY_POT_STEP == 6 && CITY_POTS == 24, "Declare each paid pot in the lot tables");
+#define PAID_POTS(value) SIX_POTS(value), SIX_POTS(value), SIX_POTS(value), SIX_POTS(value), SIX_POTS(value)
+_Static_assert(CITY_POT_STEP == 6 && CITY_POTS == 30, "Declare each paid pot in the lot tables");
 const int lot_kinds[LOT_COUNT] = {
     PINEAPPLE, DAVE_HOME, BAKERY, ROCK_HOME, MOAI, NET_STORE, FIELDS_SIGN, TREEDOME, JUDY_HOME,
     HARRY_HOME, MARKET, JUICE_BAR, WANTED_POSTER, BUBBLE_STAND, SIGN, HAMMOCK,
@@ -114,6 +114,11 @@ static bool lot_seam(const FirstDay *day, int lot)
 {
     return lot < FIRST_EXTRA_POT ? (day->seam_lots >> lot) & 1u :
                                   (day->extra_pot_seams >> (lot-FIRST_EXTRA_POT)) & 1u;
+}
+
+static bool plot_seam(const FirstDay *day, int plot)
+{
+    return plot_mask_has(day->seam_plots,day->seam_plots_hi,plot);
 }
 
 bool day_placed(const FirstDay *day, int lot)
@@ -275,8 +280,7 @@ int day_slots(const FirstDay *day, Station station)
     }
     if (station == FARM) {
         int n = 0;
-        while (n < EXTRA_PLOTS && placed_origin(day, day->extra_plots[n],
-                                                day->seam_plots & (UINT64_C(1) << n))) ++n;
+        while (n < EXTRA_PLOTS && placed_origin(day,day->extra_plots[n],plot_seam(day,n))) ++n;
         return START_PLOTS + n;
     }
     int limit = day_plot_limit(day);
@@ -596,8 +600,7 @@ static void place_lot(FirstDay *day, int lot, Cell origin, int facing)
 static void place_plot(FirstDay *day, int plot, Cell origin)
 {
     day->extra_plots[plot] = origin;
-    uint64_t bit = UINT64_C(1) << plot;
-    day->seam_plots = (day->seam_plots & ~bit) | (sentinel(origin) ? bit : 0);
+    plot_mask_set(&day->seam_plots,&day->seam_plots_hi,plot,sentinel(origin));
 }
 
 static bool valid_facing(int kind, int facing)
@@ -678,18 +681,18 @@ bool day_town(const FirstDay *day, Town *town)
         KRUSTY_KRAB, CONE_HOME, SEED_SHOP, GARDEN, GARDEN, GARDEN
     };
     if (!valid_sectors(day)) return false;
-    if (!signed_layout(day) && (day->seam_lots || day->seam_plots || day->extra_pot_seams ||
-                                day->outer_campus)) return false;
+    if (!signed_layout(day) && (day->seam_lots || day->seam_plots || day->seam_plots_hi ||
+                                day->extra_pot_seams || day->outer_campus)) return false;
     if (day->outer_campus && !campus_crossing(day->lots[SCHOOL_LOT])) return false;
     if ((day->stored_decor & ~DECOR_MASK) ||
         (day->stored_decor && !day_built(day,PINEAPPLE_LOT))) return false;
     _Static_assert(FIRST_EXTRA_POT <= sizeof day->lot_flips * CHAR_BIT, "Extend saved facing mask");
     _Static_assert(LOT_COUNT-FIRST_EXTRA_POT < sizeof day->extra_pot_flips * CHAR_BIT,
                    "Extend extra pot masks");
-    _Static_assert(EXTRA_PLOTS <= 64, "Extend plot origin mask");
+    _Static_assert((int)EXTRA_PLOTS <= PLOT_MASK_BITS, "Extend plot origin mask");
     if ((day->lot_flips | day->lot_backs | day->seam_lots) & ~(UINT64_MAX >> (64 - FIRST_EXTRA_POT)) ||
         (day->extra_pot_flips | day->extra_pot_seams) >> (LOT_COUNT-FIRST_EXTRA_POT) ||
-        (day->seam_plots & ~(UINT64_MAX >> (64 - EXTRA_PLOTS)))) return false;
+        !plot_mask_fits(day->seam_plots,day->seam_plots_hi,EXTRA_PLOTS)) return false;
     if (((unsigned)day->opening_flips | day->opening_backs) >= (1u << DAY_OPENING)) return false;
     // Both runs form one sequence. The City save checks civilian progress
     // once the households have been read.
@@ -750,7 +753,7 @@ bool day_town(const FirstDay *day, Town *town)
     int purchased = story - START_PLOTS + day->city_plots;
     for (int i = 0; i < EXTRA_PLOTS; ++i) {
         Cell c = day->extra_plots[i];
-        bool seam = day->seam_plots & (UINT64_C(1) << i);
+        bool seam = plot_seam(day,i);
         if (seam && !sentinel(c)) return false;
         if (i >= purchased) {
             if (seam || !sentinel(c)) return false;

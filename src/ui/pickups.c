@@ -106,11 +106,25 @@ static int grid_cells(const Layout *layout, Vector2 *cells, int capacity, float 
     int count = 0, row = 0;
     float r = fmaxf(12,half); // Keep the full envelope clear of signs, controls and screen edges.
     float step = stagger ? sqrtf(3.f)*half : 2*half;
+    // Cull distant reservations once per row. Leave a pixel for rounding
+    // at fractional edges; raylib still decides every potential collision.
+    int active[sizeof layout->reserved/sizeof *layout->reserved];
+    float pad = r+1;
     for (float y = area.y+r+inset; y <= area.y+area.height-r; y += step, ++row) {
+        int n = 0;
+        for (int i = 0; i < layout->occupied; ++i) {
+            Rectangle b = layout->reserved[i];
+            if (y >= b.y-pad && y <= b.y+b.height+pad) active[n++] = i;
+        }
         float left = area.x+r+inset + (stagger && row%2 ? half : 0);
         for (float x = left; x <= area.x+area.width-r; x += 2*half) {
             Vector2 p = {x,y};
-            if (clear_of_hud(layout,p,r)) cells[count++] = p;
+            int i = 0;
+            for (; i < n; ++i) {
+                Rectangle b = layout->reserved[active[i]];
+                if (x >= b.x-pad && x <= b.x+b.width+pad && CheckCollisionCircleRec(p,r,b)) break;
+            }
+            if (i == n) cells[count++] = p;
             if (count == capacity) return count;
         }
     }
@@ -129,6 +143,14 @@ static void place_markers(Layout *layout)
         if (i == layout->count) return;
     }
 
+    // Skip square grids that cannot fit even without reservations. Allow
+    // an extra column and row for rounding at fractional viewport edges.
+    while (r > 16 && (columns+1)*(rows+1) < layout->count) {
+        --r;
+        columns = area.width/(2*r);
+        rows = area.height/(2*r);
+    }
+
     // Keep the existing square grid whenever it fits. In a crowded town
     // with an activity menu open, offset alternate rows by one radius:
     // the circles remain two radii apart with a shorter vertical step.
@@ -143,9 +165,10 @@ static void place_markers(Layout *layout)
         else --r;
     }
     // Slide the last grid first. If still short, tighten only the gaps:
-    // centers stay at least 21 apart for the same radius-10 hit circles.
+    // centers stay at least 20.5 apart for the same radius-10 hit circles.
     static const struct { float half, inset; } retry[] = {
-        {12,4},{12,6},{12,8},{11.5f,0},{11,0},{10.5f,0}
+        {12,4},{12,6},{12,8},{11.5f,0},{11,0},{10.5f,0},
+        {10.5f,8},{10.5f,4},{10.5f,6},{10.25f,0},{10.25f,6},{10.25f,4},{10.25f,8}
     };
     // A short grid fits in half the buffer; keep it while trying the other half.
     for (size_t i = 0; count < layout->count && i < sizeof retry/sizeof *retry; ++i) {
@@ -160,8 +183,14 @@ static void place_markers(Layout *layout)
     for (int i = 0; i < layout->count; ++i) {
         Marker *m = &layout->markers[i];
         int best = 0;
-        for (int j = 1; j < count; ++j)
-            if (distance_squared(m->target,cells[j]) < distance_squared(m->target,cells[best])) best = j;
+        float nearest = distance_squared(m->target,cells[0]);
+        for (int j = 1; j < count; ++j) {
+            float distance = distance_squared(m->target,cells[j]);
+            if (distance < nearest) {
+                nearest = distance;
+                best = j;
+            }
+        }
         m->center = cells[best];
         m->radius = fminf(m->radius,r-7);
         cells[best] = cells[--count];

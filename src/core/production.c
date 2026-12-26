@@ -141,6 +141,7 @@ static const struct { Station station; int count; } runs[] = {
     {FARM, CITY_PLOT_STEP}, {POTS, CITY_POT_STEP},         // 72–83, 84–89
     {FARM, 2 * CITY_PLOT_STEP}, {POTS, 2 * CITY_POT_STEP}, // 90–113, 114–125
     {FARM, CITY_PLOT_STEP}, {POTS, CITY_POT_STEP},         // 126–137, 138–143
+    {FARM, CITY_PLOT_STEP}, {POTS, CITY_POT_STEP},         // 144–155, 156–161
 };
 
 int job_slot(Station station, int ordinal)

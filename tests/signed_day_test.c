@@ -20,6 +20,26 @@ static void expanded(FirstDay *d, Town *t)
     CHECK(day_town(d,t) && day_valid(d));
 }
 
+static void plot_words(void)
+{
+    uint64_t low = 0, high = 0;
+    for (unsigned i = 0; i < PLOT_MASK_BITS; ++i) {
+        plot_mask_set(&low,&high,i,true);
+        CHECK(plot_mask_has(low,high,i) && !plot_mask_has(low,high,i ^ 64));
+        CHECK(!plot_mask_fits(low,high,i) && plot_mask_fits(low,high,i+1));
+        plot_mask_set(&low,&high,i,false);
+        CHECK(!low && !high);
+    }
+    plot_mask_set(&low,&high,63,true);
+    plot_mask_set(&low,&high,64,true);
+    plot_mask_set(&low,&high,68,true);
+    CHECK(low == (UINT64_C(1)<<63) && high == 17 && !plot_mask_fits(low,high,64));
+    plot_mask_set(&low,&high,64,false);
+    CHECK(low == (UINT64_C(1)<<63) && high == 16 && plot_mask_fits(low,high,69));
+    plot_mask_set(&low,&high,128,true);
+    CHECK(!plot_mask_has(low,high,128) && high == 16 && !plot_mask_fits(low,high,UINT_MAX));
+}
+
 static void bounds(void)
 {
     FirstDay d;
@@ -172,8 +192,13 @@ static void production(void)
     CHECK(!day_town(&bad,&t));
     bad.seam_plots = 3;
     CHECK(!day_town(&bad,&t));
-    bad.seam_plots = d.seam_plots | (UINT64_C(1) << EXTRA_PLOTS);
+    bad = d;
+    plot_mask_set(&bad.seam_plots,&bad.seam_plots_hi,EXTRA_PLOTS,true);
     CHECK(!day_town(&bad,&t));
+    bad = d;
+    plot_mask_set(&bad.seam_plots,&bad.seam_plots_hi,68,true);
+    CHECK(!day_town(&bad,&t));
+    bad = d;
     bad.seam_plots = UINT64_MAX;
     CHECK(!day_town(&bad,&t));
     int ticks = d.kitchen.jobs[slot].ticks;
@@ -223,6 +248,7 @@ static void campus(void)
 
 int main(void)
 {
+    plot_words();
     bounds();
     across_edge();
     sentinel_and_storage();

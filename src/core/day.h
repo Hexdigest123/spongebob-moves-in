@@ -2,6 +2,7 @@
 #define FIRST_DAY_H
 
 #include "catalog.h"
+#include "core/plot_mask.h"
 #include "core/production.h"
 #include <stdint.h>
 
@@ -206,7 +207,7 @@ typedef struct {
     bool outer_campus; // Explicit 6x6 placement when only the old 3x3 fits the original map.
     // A set bit means the corresponding placed origin really is (-1,-1).
     uint64_t seam_lots;
-    uint64_t seam_plots;
+    uint64_t seam_plots, seam_plots_hi;
     // Pots 13+ have their own signed origins and two facings. These bits
     // start at FIRST_EXTRA_POT and are reconstructed from the paid records.
     uint32_t extra_pot_seams, extra_pot_flips;

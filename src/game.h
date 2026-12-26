@@ -193,7 +193,7 @@ typedef struct {
     struct {
         int serial, food, index, slot, slots, count, maximum, balance;
         CityId shop; // Manage pots can open at several addresses with the same Story index.
-        uint64_t empty; // Bit per plot or pot ordinal, independent of the job slot IDs.
+        uint64_t empty, empty_hi; // Bit per plot or pot ordinal, independent of the job slot IDs.
     } planting;
     int plot_number, plot_cost; // Build quote for a new plot; moves are free.
     int pot_offer; // Exact lot quoted before placement, including the free pots.
@@ -333,6 +333,9 @@ typedef struct {
     Vector2 pointer;
     Action pressed_action;
     int pressed_slots, pressed_next; // Recheck the planting destination on release.
+    Vector2 review_at;
+    Panel review_panel;
+    float review_repeat; // Guard against clicking through a planting panel change.
     bool pressed, panning, painting, batch_shift, stroke_cell;
     Vector2 press_at, last_pointer;
     Cell last_cell;
@@ -378,14 +381,24 @@ static inline int pot_number(const Game *g, int index)
     return o.kind == FLOWER_POT ? day_pot_at(&g->day,(Cell){o.x,o.y})+1 : 0;
 }
 
-static inline uint64_t empty_planting_slots(const FirstDay *day, Station station)
+typedef struct { uint64_t low, high; } PlantingMask;
+
+static inline PlantingMask planting_mask(const FirstDay *day, Station station)
 {
-    _Static_assert(PLOT_COUNT+CITY_PLOTS <= 64 && POT_LIMIT <= 64, "Extend planting mask");
-    uint64_t empty = 0;
+    _Static_assert(PLOT_COUNT+CITY_PLOTS <= PLOT_MASK_BITS && (int)POT_LIMIT <= PLOT_MASK_BITS,
+                   "Extend planting mask");
+    PlantingMask empty = {0};
     int count = day_slots(day,station);
     for (int i = 0; i < count; ++i)
-        if (day->kitchen.jobs[job_slot(station,i)].food < 0) empty |= UINT64_C(1)<<i;
+        if (day->kitchen.jobs[job_slot(station,i)].food < 0)
+            plot_mask_set(&empty.low,&empty.high,i,true);
     return empty;
+}
+
+// Low 64 ordinals only. A planting confirmation must compare both words.
+static inline uint64_t empty_planting_slots(const FirstDay *day, Station station)
+{
+    return planting_mask(day,station).low;
 }
 
 GardenStatus garden_status(const Game *g, int page);

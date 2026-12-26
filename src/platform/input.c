@@ -191,6 +191,14 @@ static bool capture_ui(Game *game, const Art *art, int button, Action hit)
         end_drag(game);
     } else if (IsMouseButtonPressed(button)) {
         end_drag(game);
+        // The confirmation overlaps both the Shift recipe row and the single
+        // Plant button underneath. Wait for a pause in a run of clicks here.
+        if (game->review_repeat > 0 && (hit.type == ACT_PLANT_CONFIRM || planting_button(game,hit)) &&
+            fabsf(game->pointer.x-game->review_at.x) < 10 && fabsf(game->pointer.y-game->review_at.y) < 10) {
+            hit = (Action){ACT_BLOCK,0};
+            game->review_at = game->pointer;
+            game->review_repeat = .5f;
+        }
         bool map_button = button != MOUSE_BUTTON_RIGHT || game->tool == ROADS;
         game->pressed = game->over_world ? map_button : button == MOUSE_BUTTON_LEFT;
         game->panning = game->pressed && button == MOUSE_BUTTON_MIDDLE;
@@ -262,7 +270,15 @@ static bool capture_ui(Game *game, const Art *art, int button, Action hit)
                                      "Selection changed. Drag again to check the price.");
             } else if (hit.type == ACT_CAKE_PREVIEW || hit.type == ACT_CAKE_USE)
                 editor_cake(game,art,hit.type);
-            else editor_action(game, hit);
+            else {
+                editor_action(game, hit);
+                if ((hit.type == ACT_START_ALL && game->panel == PLANT_PANEL) ||
+                    (hit.type == ACT_PLANT_CONFIRM && game->panel == PRODUCTION_PANEL)) {
+                    game->review_at = game->pointer;
+                    game->review_panel = game->panel;
+                    game->review_repeat = .5f;
+                } else if (hit.type == ACT_PLANT_DELTA) game->review_repeat = 0;
+            }
         }
     }
     return true;
@@ -317,6 +333,8 @@ static void story_bounds(Game *game)
 
 void editor_update(Game *game, const Art *art, float dt)
 {
+    if (game->review_repeat > 0)
+        game->review_repeat = game->panel == game->review_panel ? game->review_repeat-dt : 0;
     // Keep the fallback tab selected if a missing page later reappears.
     if (game->garden_page && game->station == FARM && game->panel == PRODUCTION_PANEL)
         game->garden_page = garden_page(day_slots(&game->day,FARM),game->garden_page).index;

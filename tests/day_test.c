@@ -27,8 +27,8 @@ static void finish(FirstDay *d, int index, int food)
 static void check_pots(FirstDay d, Town t)
 {
     CHECK(FIRST_POT == 44 && LAST_POT == 49 && ANCHOR_LOT == 50 && JAIL_LOT == 51);
-    CHECK(FIRST_CITY_POT == 52 && FIRST_EXTRA_POT == 58 && LAST_CITY_POT == 75 && LOT_COUNT == 76);
-    CHECK(POT_COUNT == 6 && POT_LIMIT == 30 && pot_lot(-1) == -1 && pot_lot(30) == -1);
+    CHECK(FIRST_CITY_POT == 52 && FIRST_EXTRA_POT == 58 && LAST_CITY_POT == 81 && LOT_COUNT == 82);
+    CHECK(POT_COUNT == 6 && POT_LIMIT == 36 && pot_lot(-1) == -1 && pot_lot(36) == -1);
     CHECK(day_pot_at(&d,(Cell){-1,-1}) == -1 && day_pot_at(NULL,(Cell){0,0}) == -1);
     d.kitchen.xp = passport_xp(FLOWER_LEVEL);
     d.kitchen.coins = 7000;
@@ -70,9 +70,19 @@ static void check_pots(FirstDay d, Town t)
     CHECK(!day_town(&bad,&t) && !day_valid(&bad));
     bad.extra_pot_flips = 1u << 17;
     CHECK(!day_town(&bad,&t) && !day_valid(&bad));
+    bad.extra_pot_flips = 1u << 23;
+    CHECK(!day_town(&bad,&t) && !day_valid(&bad));
     bad = d;
     bad.kitchen.jobs[143] = (Job){CUP_CORAL,0};
     CHECK(!day_town(&bad,&t) && !day_valid(&bad));
+    for (int i = 0; i < 6; ++i) {
+        bad = d;
+        bad.lots[76+i] = (Cell){seventh.x,seventh.y};
+        CHECK(!day_town(&bad,&t) && !day_valid(&bad));
+        bad = d;
+        bad.kitchen.jobs[156+i] = (Job){CUP_CORAL,0};
+        CHECK(!day_town(&bad,&t) && !day_valid(&bad));
+    }
     bad = d;
     bad.lot_flips = UINT64_C(1) << FIRST_EXTRA_POT;
     CHECK(!day_town(&bad,&t) && !day_valid(&bad));

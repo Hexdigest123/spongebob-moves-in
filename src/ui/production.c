@@ -85,7 +85,12 @@ static void compact_job(Ui *ui, Action collect, Job job, int boost, Rectangle r,
     if (number) {
         float cx = stacked ? x-14 : x-53;
         if (stacked) icon.x = x+1;
-        label(ui,TextFormat("%d",number),cx,stacked ? y-16 : y,23,20,ready ? UI_CREAM : UI_SEA);
+        const char *text = TextFormat("%d",number);
+        float cy = stacked ? y-16 : y;
+        if (ready) {
+            Font font = ui_font(&ui->art->title);
+            ui_text(ui,font,text,(Vector2){cx,cy},ui_fit(font,text,20,23),UI_CREAM);
+        } else label(ui,text,cx,cy,23,20,UI_SEA);
         if (!stacked) {
             icon = (Rectangle){x-40,y-16,32,32};
             x += 8;
@@ -189,9 +194,8 @@ static void garden_tabs(Ui *ui, GardenPage page, int plots, int boost)
     }
 }
 
-// A third row keeps the last six pots reachable without shrinking the cards.
-enum { POT_COLUMNS = 10, TWO_ROW_POTS = 24 };
-_Static_assert(POT_LIMIT <= 3*POT_COLUMNS, "Allow room for more pot cards");
+enum { TWO_ROW_POTS = 24, MAX_POT_COLUMNS = 12 };
+_Static_assert(POT_LIMIT <= 3*MAX_POT_COLUMNS, "Allow room for more pot cards");
 
 // The start check uses local ordinals at a branch. Collect and discard
 // carry a job_slot within the selected address's action range.
@@ -206,7 +210,9 @@ static int jobs(Ui *ui, const CityBranch *branch, int boost, int count, bool sin
         count = page.end-page.first;
     }
     bool three_rows = g->station == POTS && count > TWO_ROW_POTS;
-    int columns = three_rows ? POT_COLUMNS : count > 7 ? (count + 1) / 2 : count;
+    int columns = count > 7 ? (count + 1) / 2 : count;
+    // Keep pots 25–30 in their original ten-column grid. Widen only as needed.
+    if (three_rows) columns = count <= 30 ? 10 : (count + 2) / 3;
     float step = 936.0f / columns;
     if (paged) step = fminf(step,300);
     float gap = columns > 9 ? 6 : 12;
@@ -809,7 +815,7 @@ static void plant_panel(Ui *ui)
                                         room,harvest,g->planting.balance-cost) :
                              TextFormat("Harvest: %d     Coins left after planting: %d",
                                         harvest,g->planting.balance-cost);
-        label(ui,summary,640,395,748,27,current && room >= harvest ? UI_SEA : (Color){162,43,24,255});
+        label(ui,summary,640,395,748,27,current && room >= harvest ? UI_SEA : (Color){128,34,19,255});
     }
     ui_bar_button(ui,UI_BLUE,(Rectangle){425,234,85,62},"-",(Action){ACT_PLANT_DELTA,-1},current && count > 1);
     ui_bar_button(ui,UI_BLUE,(Rectangle){872,234,85,62},"+",(Action){ACT_PLANT_DELTA,1},

@@ -1321,6 +1321,10 @@ static size_t numbered_roundtrip(const char *magic)
     uint8_t image[DAY_SAVE_BYTES];
     size_t homes = city_home_count(city), base = HEADER+day_encode(&day,image)+16;
     if (magic[3] >= 'L') base += 4;
+    if (magic[3] >= 'T') {
+        CHECK(!memcmp(saved+base,(uint8_t[4]){0},4)); // No garden in this town.
+        base += 4;
+    }
     CHECK(get64(saved+base) == homes && get64(saved+base+8) == n);
     int paid = day_slots(&day,POTS) > POT_COUNT ? day_slots(&day,POTS)-POT_COUNT : 0;
     CHECK(!get64(saved+base+16) && !memcmp(saved+base+24,(uint8_t[4]){paid},4));
@@ -1996,7 +2000,7 @@ static void fifth_sites(bool growers)
 static void festival_retry(const char *version, int number, uint64_t meals)
 {
     int grill = counter_index(GRILL,number);
-    const char *pending = number == 6 ? "BBCS" : "BBCR";
+    const char *pending = version[3] >= 'R' ? version : "BBCR";
     day.kelp_harvests += 3;
     day.kitchen.stock[KELP_FRIES] = 2;
     CHECK(counter_change(city,grill,KELP_FRIES,1));
@@ -2004,7 +2008,7 @@ static void festival_retry(const char *version, int number, uint64_t meals)
     size_t before = size;
     CHECK(!counter_step(city) && city->counter_retry == SIM_HZ);
     numbered_roundtrip(pending);
-    CHECK(size == before+(number == 6 ? 0 : 4) && city->festival.started == meals && city_pennant_count(city) == 1);
+    CHECK(size == before+(version[3] >= 'R' ? 0 : 4) && city->festival.started == meals && city_pennant_count(city) == 1);
     FirstDay old;
     City *stale = NULL;
     CHECK(city_slot_load(&stale,path,0) && city_attach(stale,&old));
@@ -2156,6 +2160,26 @@ static void numbered_counters(bool growers, int number)
     put32(bad+last+8,APPLE_JUICE);
     reject(bad,size,true);
 
+    if (growers && number == 6) {
+        // Buy the final six pots with all 120 portions held. Adding the first
+        // one inserts a plot mask word even though there are no paid plots.
+        size_t before = size;
+        version = "BBCT";
+        for (int i = 30; i < 36; ++i) {
+            add_pot(i);
+            CHECK(day_start(&day,job_slot(POTS,i),i%2 ? CUP_CORAL : SEA_FLOWER));
+            numbered_roundtrip(version);
+            CHECK(size == before+4+20*(i-29) && counter_held(city,-1) == 120);
+        }
+        CHECK(day.extra_pot_flips == 0xaaaaaa && day.kitchen.jobs[161].food == CUP_CORAL);
+        // Strip the extra word to present precisely the old layout. BBCS
+        // still cannot carry 30 paid pots, even with six shops in every chain.
+        memcpy(bad,saved,LAYOUT+20);
+        memcpy(bad+LAYOUT+20,saved+LAYOUT+24,size-LAYOUT-24);
+        bad[3] = 'S';
+        reject(bad,size-4,true);
+    }
+
     Festival offer;
     CHECK(festival_preview(city,&offer) && festival_accept(city,&offer));
     day.kitchen.stock[TOAST] = 20;
@@ -2171,10 +2195,10 @@ static void numbered_counters(bool growers, int number)
         for (int n = 1; n <= number; ++n)
             CHECK(counter_change(city,counter_index(shops[i].station,n),shops[i].food,n == number ? -3 : -4));
     // Only the last counter has a spare scoop. Preserve its retry and the
-    // festival log together. BBCR and BBCS have the same record layout.
+    // festival log together. BBCR, BBCS and BBCT have the same trailer.
     CHECK(counter_change(city,counters,SEA_SALT,1));
     CHECK(!counter_step(city) && !counter_step(city) && city->counter_retry == SIM_HZ-1);
-    numbered_roundtrip(number == 6 ? "BBCS" : "BBCR");
+    numbered_roundtrip(number == 6 ? version : "BBCR");
     CHECK(city->festival.count == 7 && counter_claimed(city,counters,-1) == 1);
     memcpy(bad,saved,size);
     bad[3] = number == 6 ? 'R' : 'S';
@@ -2198,7 +2222,8 @@ static void numbered_counters(bool growers, int number)
     numbered_roundtrip(version);
     CHECK(city->festival.started == served+12 && city_pennant(city,0)->id == prize);
     if (growers) {
-        CHECK(day_slots(&day,POTS) == 30 && city_stock_limit(city,&day,CUP_CORAL) == 330);
+        int pots = number == 6 ? 36 : 30;
+        CHECK(day_slots(&day,POTS) == pots && city_stock_limit(city,&day,CUP_CORAL) == 30+10*pots);
         // Only the wait for Dave's tastings has advanced Story production.
         int left = day_recipe_ticks(&day,CUP_CORAL)-tasting_ticks;
         CHECK(left > 1 && day.kitchen.jobs[143].food == CUP_CORAL && day.kitchen.jobs[143].ticks == left);
@@ -2209,6 +2234,13 @@ static void numbered_counters(bool growers, int number)
         CHECK(city_original_collect(city,&day,143));
         numbered_roundtrip(version);
         CHECK(!city_original_collect(city,&day,143));
+        if (number == 6) {
+            CHECK(day.kitchen.jobs[161].ticks == tasting_ticks);
+            day_production_step(&day,tasting_ticks,false);
+            CHECK(city_original_collect(city,&day,161));
+            numbered_roundtrip(version);
+            CHECK(!city_original_collect(city,&day,161));
+        }
     }
     festival_retry(version,number,served+12);
 }
