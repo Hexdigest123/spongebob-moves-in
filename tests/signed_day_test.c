@@ -100,6 +100,37 @@ static void bounds(void)
     }
 }
 
+// Distant cells share bits in the temporary coverage map. A partial match
+// still needs to record the far edge of the second, rotated footprint.
+static void distant_sites(void)
+{
+    FirstDay d;
+    Town t;
+    expanded(&d,&t);
+    d.outer_parcels = 32;
+    int step = COVERAGE_SIZE;
+    d.opening[0] = (Cell){-step-1,-step-1};
+    d.opening[1] = (Cell){-1,-1};
+    d.opening[2] = (Cell){step-1,step-1};
+    d.opening[3] = (Cell){-1,step-1};
+    d.opening[4] = (Cell){step-1,-1};
+    d.opening[5] = (Cell){-step-1,step-1};
+    CHECK(day_town(&d,&t) && day_valid(&d));
+    for (int i = 0; i < DAY_OPENING; ++i)
+        CHECK(town_at(&t,footprints,d.opening[i]) == i);
+    d.opening[1] = (Cell){1,3};
+    d.opening_flips = 1u << 1;
+    CHECK(day_town(&d,&t));
+    Town before = t;
+    Footprint f = town_footprint(&t,footprints,1);
+    d.opening[5] = (Cell){1+f.w-1,3+f.h-1};
+    CHECK(!day_town(&d,&t) && !memcmp(&before,&t,sizeof t));
+    d.opening[5].x++;
+    CHECK(day_town(&d,&t));
+    d.opening[5] = (Cell){1-step,3-step};
+    CHECK(!day_town(&d,&t));
+}
+
 static void across_edge(void)
 {
     FirstDay d;
@@ -261,6 +292,12 @@ static void production(void)
     CHECK(d.trees[0].ticks == tree.ticks && d.trees[0].yield == tree.yield);
     CHECK(day_step(&d,tree.ticks) && day_collect(&d,slot) && day_harvest_tree(&d,0));
     CHECK(d.kitchen.stock[APPLE] == tree.yield && day_valid(&d));
+    d.outer_parcels = 32;
+    CHECK(day_begin_build(&d,&t,(Object){ORANGE_TREE,COVERAGE_SIZE-5,0},0));
+    CHECK(orchard_valid(&d) && day_town(&d,&t));
+    d.trees[1].x = d.trees[0].x;
+    CHECK(!orchard_valid(&d) && !day_town(&d,&t));
+    d.trees[1].x += COVERAGE_SIZE;
     d.trees[0].x = INT_MIN;
     CHECK(!orchard_valid(&d) && !day_town(&d,&t));
 }
@@ -298,6 +335,7 @@ int main(void)
 {
     plot_words();
     bounds();
+    distant_sites();
     across_edge();
     sentinel_and_storage();
     production();

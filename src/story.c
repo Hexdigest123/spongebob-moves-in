@@ -1906,14 +1906,13 @@ static void start_jobs(Game *g, int food, bool all)
 // The selected location maps Story slot values to its own job array.
 static int local_slot(const CityBranch *b, int slot)
 {
-    for (int i = 0; i < b->slots; ++i)
-        if (job_slot(b->station,i) == slot) return i;
-    return -1;
+    int ordinal;
+    return job_address(slot,&ordinal) == b->station && ordinal < b->slots ? ordinal : -1;
 }
 
 // A Shift pickup can span the whole station only if the clicked card
 // still belongs to the current grid. Saved job IDs interleave plots and pots.
-static bool planting_pickup(const Game *g, Station station, int target)
+static bool planting_pickup(const Game *g, Station station, int ordinal)
 {
     int first = 0, end = day_slots(&g->day,station);
     if (g->panel == PRODUCTION_PANEL && !single_plot(g)) {
@@ -1921,22 +1920,21 @@ static bool planting_pickup(const Game *g, Station station, int target)
         first = page.first;
         end = page.end;
     }
-    for (int i = first; i < end; ++i)
-        if (job_slot(station,i) == target) return true;
-    return false;
+    return ordinal >= first && ordinal < end;
 }
 
 static void collect_jobs(Game *g, int target, bool all, CityId address)
 {
     FirstDay *d = &g->day;
     Kitchen *k = &d->kitchen;
-    Station station = job_station(target);
+    int ordinal;
+    Station station = job_address(target,&ordinal);
     if (station == STATION_COUNT || g->tool != BROWSE || g->drag_food >= 0) return;
-    if ((station == FARM || station == POTS) && !planting_pickup(g,station,target)) return;
+    if ((station == FARM || station == POTS) && !planting_pickup(g,station,ordinal)) return;
     const CityBranch *b = city_location(g->city,address);
     if (address && (!b || b->construction || b->opening || b->station != station || !branch_slots_valid(b))) return;
-    int first = b ? local_slot(b,target) : target;
-    if (first < 0) return;
+    if (b && ordinal >= b->slots) return;
+    int first = b ? ordinal : target;
     const Job *jobs = b ? b->jobs : k->jobs;
     int food = jobs[first].food;
     if (food < 0 || jobs[first].ticks) return;

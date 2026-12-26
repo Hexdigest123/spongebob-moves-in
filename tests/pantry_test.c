@@ -2974,6 +2974,37 @@ static void crowded_edges(Ui *ui, Viewport window, const Action *hits, Rectangle
     game.discovery_ticks = 0;
 }
 
+// Swap live addresses without changing the displayed geometry. A cached hit
+// must follow the tree or pot at that cell, even before a view rebuild.
+static void reordered_growers(Viewport window, const Action *hits, const Rectangle *boxes, SevenTown size)
+{
+    FirstDay *d = &game.day;
+    int last = size.trees-TREE_TYPES, pot = pot_lot(size.pots-1);
+    FruitTree first = d->trees[0];
+    Cell origin = d->lots[FIRST_POT];
+    CHECK(first.kind == d->trees[last].kind);
+    d->trees[0] = d->trees[last];
+    d->trees[last] = first;
+    d->lots[FIRST_POT] = d->lots[pot];
+    d->lots[pot] = origin;
+    int checked = 0;
+    for (int i = 0; i < size.targets; ++i) {
+        Action old = hits[i];
+        int end = old.type == ACT_HARVEST_TREE ? last : job_slot(POTS,size.pots-1);
+        int start = old.type == ACT_HARVEST_TREE ? 0 : job_slot(POTS,0);
+        if ((old.type != ACT_HARVEST_TREE && old.type != ACT_COLLECT) ||
+            (old.value != start && old.value != end)) continue;
+        Action live = pickup_hit(window,boxes,i);
+        CHECK(live.type == old.type && live.value == (old.value == start ? end : start));
+        ++checked;
+    }
+    CHECK(checked == 4);
+    d->trees[last] = d->trees[0];
+    d->trees[0] = first;
+    d->lots[pot] = d->lots[FIRST_POT];
+    d->lots[FIRST_POT] = origin;
+}
+
 static void seven_layouts(Ui *ui, Viewport window, Action *hits, Rectangle *boxes, SevenTown size)
 {
     FirstDay *d = &game.day;
@@ -3046,6 +3077,7 @@ static void seven_layouts(Ui *ui, Viewport window, Action *hits, Rectangle *boxe
                     for (int j = 0; j < i; ++j)
                         CHECK(hits[i].type != hits[j].type || hits[i].value != hits[j].value);
                 }
+                reordered_growers(window,hits,boxes,size);
                 CHECK(!placement_checks);
             } else pinned_pickups(ui,window,hits,n);
             shop_labels(boxes,n);

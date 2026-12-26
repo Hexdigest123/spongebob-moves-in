@@ -60,8 +60,18 @@ PlaceResult town_check_footprint(const Town *t, const Footprint *sizes, Object o
     return town_check_extended(t, sizes, obj, moving, f, 0);
 }
 
-PlaceResult town_check_extended(const Town *t, const Footprint *sizes, Object obj, int moving,
-                                Footprint f, int margin)
+// Always record the entire footprint, even when its first cell needs a check.
+static bool mark_cells(TownCoverage *coverage, Object obj, Footprint f)
+{
+    bool hit = false;
+    for (int y = 0; y < f.h && y < COVERAGE_SIZE; ++y)
+        for (int x = 0; x < f.w && x < COVERAGE_SIZE; ++x)
+            hit |= town_mark_cell(coverage,(Cell){obj.x+x,obj.y+y});
+    return hit;
+}
+
+static PlaceResult check(const Town *t, const Footprint *sizes, Object obj, int moving,
+                         Footprint f, int margin, TownCoverage *coverage)
 {
     if (moving < -1 || moving >= t->count || !kind_valid(sizes, obj.kind) || f.w <= 0 || f.h <= 0 ||
         margin < 0 || margin > INT_MAX - TOWN_SIZE)
@@ -73,16 +83,30 @@ PlaceResult town_check_extended(const Town *t, const Footprint *sizes, Object ob
     if (obj.x < -margin || obj.y < -margin || obj.x > end - f.w || obj.y > end - f.h)
         return PLACE_OUTSIDE;
 
-    for (int i = 0; i < t->count; i++) {
-        if (i == moving) continue;
-        Footprint other = town_footprint(t, sizes, i);
-        if (other.w && overlaps(obj, f, t->objects[i], other)) return PLACE_OCCUPIED;
+    if (!coverage || mark_cells(coverage,obj,f)) {
+        for (int i = 0; i < t->count; i++) {
+            if (i == moving) continue;
+            Footprint other = town_footprint(t, sizes, i);
+            if (other.w && overlaps(obj, f, t->objects[i], other)) return PLACE_OCCUPIED;
+        }
     }
     for (int y = obj.y < 0 ? 0 : obj.y; y < TOWN_SIZE && y < obj.y + f.h; y++)
         for (int x = obj.x < 0 ? 0 : obj.x; x < TOWN_SIZE && x < obj.x + f.w; x++)
             if (t->paths[y][x])
                 return PLACE_PATH;
     return PLACE_OK;
+}
+
+PlaceResult town_check_extended(const Town *t, const Footprint *sizes, Object obj, int moving,
+                                Footprint f, int margin)
+{
+    return check(t,sizes,obj,moving,f,margin,NULL);
+}
+
+PlaceResult town_check_append(const Town *t, const Footprint *sizes, Object obj, Footprint f,
+                             int margin, TownCoverage *coverage)
+{
+    return check(t,sizes,obj,-1,f,margin,coverage);
 }
 
 bool town_place(Town *t, const Footprint *sizes, Object obj, int moving)

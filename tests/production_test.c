@@ -57,14 +57,23 @@ static void saved_slots(void)
     CHECK(STORY_JOBS == 72 && JOB_COUNT == 234);
     for (Station s = FARM; s < STATION_COUNT; ++s) {
         CHECK(job_slot(s, -1) == -1 && job_slot(s, counts[s]) == -1);
+        CHECK(job_slot(s,INT_MAX) == -1 && job_slot(s,INT_MIN) == -1);
         for (int i = 0; i < counts[s]; ++i) {
             int slot = job_slot(s, i);
             CHECK(slot == slots[s][i] && job_station(slot) == s);
+            int ordinal = -1;
+            CHECK(job_address(slot,&ordinal) == s && ordinal == i);
             CHECK(kitchen_start(&k, slot, foods[s]));
         }
     }
     CHECK(job_slot(STATION_COUNT, 0) == -1 && job_slot((Station)-1, 0) == -1);
     CHECK(job_station(-1) == STATION_COUNT && job_station(JOB_COUNT) == STATION_COUNT);
+    const int invalid[] = {INT_MIN,-1,JOB_COUNT,INT_MAX};
+    for (size_t i = 0; i < sizeof invalid/sizeof *invalid; ++i) {
+        int ordinal = 0;
+        CHECK(job_address(invalid[i],&ordinal) == STATION_COUNT && ordinal == -1);
+        CHECK(job_station(invalid[i]) == STATION_COUNT);
+    }
     CHECK(kitchen_step(&k, 3600 * SIM_HZ));
     for (int i = 0; i < JOB_COUNT; ++i) {
         CHECK(kitchen_collect_with_slots(&k, i, counts[job_station(i)]));

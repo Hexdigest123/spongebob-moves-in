@@ -455,10 +455,9 @@ static bool story_order(const FirstDay *day, int i, CityRecord *out)
 {
     Job job = day->kitchen.jobs[i];
     if (job.food == -1) return false;
-    Station station = job_station(i);
-    int ordinal = 0;
-    while (ordinal < JOB_COUNT && job_slot(station,ordinal) != i) ++ordinal;
-    if (ordinal == JOB_COUNT) return false;
+    int ordinal;
+    Station station = job_address(i,&ordinal);
+    if (station == STATION_COUNT) return false;
     CityOrder order = {story_kitchen(station,ordinal),station == FARM || station == POTS ? 0 : ordinal,job};
     *out = (CityRecord){.type=CITY_ORDER,.id=JOB_ID+i,.order=order};
     return true;

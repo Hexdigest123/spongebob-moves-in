@@ -622,18 +622,29 @@ static void gather_markers(Layout *layout, const Ui *ui)
     float z = zoom_scale(g->camera.zoom);
     float r = layout->radius = fminf(32, 18+8*z);
     const Job *jobs = g->day.kitchen.jobs;
-    int plot = 0;
+    int plot = 0, pots = 0;
     for (int i = 0; i < g->town.count; ++i) {
         Object o = g->town.objects[i];
-        if (o.kind == NET_STORE) continue;
+        if (o.kind == NET_STORE || orchard_kind(o.kind)) continue;
         int lot = 0;
-        while (lot < LOT_COUNT && lot_kinds[lot] != o.kind) ++lot;
-        if (o.kind != GARDEN && o.kind != KRUSTY_KRAB && lot == LOT_COUNT) continue;
+        if (o.kind != GARDEN && o.kind != KRUSTY_KRAB && o.kind != FLOWER_POT) {
+            while (lot < LOT_COUNT && lot_kinds[lot] != o.kind) ++lot;
+            if (lot == LOT_COUNT) continue;
+        }
         Footprint f = town_footprint(&g->town,footprints,i);
         Vector2 p = cell_screen(g->camera,o.x+(f.w-1)/2.f,o.y+(f.h-1)/2.f);
         if (o.kind == GARDEN || o.kind == FLOWER_POT) {
             bool pot = o.kind == FLOWER_POT;
-            int slot = pot ? job_slot(POTS,day_pot_at(&g->day,(Cell){o.x,o.y})) : job_slot(FARM,plot++);
+            int slot;
+            if (pot) {
+                // day_town appends pots in order. Check the live position too:
+                // a partially rebuilt view may still have the prior ordering.
+                int index = pot_lot(pots);
+                int ordinal = day_placed(&g->day,index) && g->day.lots[index].x == o.x &&
+                              g->day.lots[index].y == o.y ? pots : day_pot_at(&g->day,(Cell){o.x,o.y});
+                ++pots;
+                slot = job_slot(POTS,ordinal);
+            } else slot = job_slot(FARM,plot++);
             if (slot < 0 || !in_view(p) || jobs[slot].food < 0 || jobs[slot].ticks) continue;
             // Fan out from the back, left and right plots of the starter patch.
             float side = slot == 1 ? -1 : slot == 2 ? 1 : 0;
@@ -704,10 +715,13 @@ static void gather_markers(Layout *layout, const Ui *ui)
     }
 
     // Let ripe trees spread around existing jobs without moving those targets.
+    int trees = 0;
     for (int i = 0; i < g->town.count; ++i) {
         Object o = g->town.objects[i];
         if (!orchard_kind(o.kind)) continue;
-        int slot = day_tree_at(&g->day,(Cell){o.x,o.y});
+        int slot = trees++;
+        if (slot >= TREE_LIMIT || g->day.trees[slot].x != o.x || g->day.trees[slot].y != o.y)
+            slot = day_tree_at(&g->day,(Cell){o.x,o.y});
         if (slot < 0 || g->day.trees[slot].kind != o.kind || g->day.trees[slot].ticks) continue;
         Vector2 p = cell_screen(g->camera,o.x,o.y);
         Vector2 crown = {p.x,object_box(g,ui->art,o,0).y};

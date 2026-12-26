@@ -50,15 +50,17 @@ bool orchard_valid(const FirstDay *day)
     int n = day_trees(day,-1);
     if ((n == 0) != (day->tree_seed == 0) || day->tree_seed > INT32_MAX) return false;
     int counts[TREE_TYPES] = {0};
+    TownCoverage trees = {0};
     for (int i = 0; i < TREE_LIMIT; ++i) {
         FruitTree t = day->trees[i];
         if (i >= n) {
             if (t.kind || t.x || t.y || t.ticks || t.yield) return false;
             continue;
         }
+        Cell at = {t.x,t.y};
         if (!orchard_kind(t.kind) || t.yield < 2 || t.yield > 6 ||
             t.ticks < 0 || t.ticks > tree_defs[t.kind-APPLE_TREE].seconds * SIM_HZ ||
-            !day_layout_cell(day,(Cell){t.x,t.y}) || day_tree_at(day,(Cell){t.x,t.y}) != i)
+            !day_layout_cell(day,at) || (town_mark_cell(&trees,at) && day_tree_at(day,at) != i))
             return false;
         ++counts[t.kind-APPLE_TREE];
     }

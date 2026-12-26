@@ -16,7 +16,7 @@ static inline bool orchard_only(int food) { return food == LEMON || food == FOOD
 static inline bool gift_item(int food) { return food == BOUQUET || food == CAPSIZE; }
 typedef enum { FARM, GRILL, OVEN, HOME_KITCHEN, FRUIT, JUICER, CHUM_MILL, CHUM_GRILL, SHAKE_BAR,
                FREEZER, POTS, FLORIST, PERFUMERY, STATION_COUNT } Station;
-// Saved slot IDs stay fixed; append new capacity to the runs in production.c.
+// Saved slot IDs stay fixed; later grower steps append a plot run then a pot run.
 enum { START_PLOTS = 3, START_JOBS = 8, PLOT_COUNT = 12,
        GRILL_COUNT = 6, OVEN_COUNT = 6, FRUIT_COUNT = 2, JUICER_COUNT = 2,
        HOME_COUNT = 6, HOME_WISHES = 55,
@@ -56,6 +56,8 @@ bool batch_fits(const Kitchen *k, int food, int slots);
 bool batch_fits_limit(const Kitchen *k, int food, int limit);
 /* Returns STATION_COUNT for an invalid slot. */
 Station job_station(int slot);
+/* Also return the zero-based slot within the station, or -1 on failure. */
+Station job_address(int slot, int *ordinal);
 int job_slot(Station station, int ordinal); // zero-based, -1 if out of range
 bool kitchen_valid(const Kitchen *k);
 /* Jobs can live at another address while drawing from the same pantry. */

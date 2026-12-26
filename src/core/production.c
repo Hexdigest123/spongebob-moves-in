@@ -140,17 +140,28 @@ static const struct { Station station; int count; } runs[] = {
     // Keep each run fixed: later plots follow the previous paid pot jobs.
     {FARM, CITY_PLOT_STEP}, {POTS, CITY_POT_STEP},         // 72–83, 84–89
     {FARM, 2 * CITY_PLOT_STEP}, {POTS, 2 * CITY_POT_STEP}, // 90–113, 114–125
-    {FARM, CITY_PLOT_STEP}, {POTS, CITY_POT_STEP},         // 126–137, 138–143
-    {FARM, CITY_PLOT_STEP}, {POTS, CITY_POT_STEP},         // 144–155, 156–161
-    {FARM, CITY_PLOT_STEP}, {POTS, CITY_POT_STEP},         // 162–173, 174–179
-    {FARM, CITY_PLOT_STEP}, {POTS, CITY_POT_STEP},         // 180–191, 192–197
-    {FARM, CITY_PLOT_STEP}, {POTS, CITY_POT_STEP},         // 198–209, 210–215
-    {FARM, CITY_PLOT_STEP}, {POTS, CITY_POT_STEP},         // 216–227, 228–233
 };
+
+// From plot 49 onward each expansion appends twelve plots then six pots.
+// The earlier double run above must keep its original order.
+enum { RUN_SIZE = CITY_PLOT_STEP+CITY_POT_STEP, REPEATED = STORY_JOBS+3*RUN_SIZE,
+       EARLY_PLOTS = PLOT_COUNT+3*CITY_PLOT_STEP, EARLY_POTS = POT_COUNT+3*CITY_POT_STEP };
+_Static_assert(REPEATED == 126 && EARLY_PLOTS == 48 && EARLY_POTS == 24 &&
+               CITY_GROWER_STEPS >= 3, "Preserve the first 126 job IDs");
 
 int job_slot(Station station, int ordinal)
 {
     if (ordinal < 0) return -1;
+    if (station == FARM && ordinal >= EARLY_PLOTS) {
+        if (ordinal >= PLOT_COUNT+CITY_PLOTS) return -1;
+        int n = ordinal-EARLY_PLOTS;
+        return REPEATED+n/CITY_PLOT_STEP*RUN_SIZE+n%CITY_PLOT_STEP;
+    }
+    if (station == POTS && ordinal >= EARLY_POTS) {
+        if (ordinal >= POT_LIMIT) return -1;
+        int n = ordinal-EARLY_POTS;
+        return REPEATED+n/CITY_POT_STEP*RUN_SIZE+CITY_PLOT_STEP+n%CITY_POT_STEP;
+    }
     int first = 0;
     for (size_t i = 0; i < sizeof runs / sizeof runs[0]; ++i) {
         if (runs[i].station == station) {
@@ -162,14 +173,37 @@ int job_slot(Station station, int ordinal)
     return -1;
 }
 
-Station job_station(int slot)
+Station job_address(int slot, int *ordinal)
 {
-    if (slot < 0) return STATION_COUNT;
+    if (ordinal) *ordinal = -1;
+    if ((unsigned)slot >= JOB_COUNT) return STATION_COUNT;
+    if (slot >= REPEATED) {
+        int step = (slot-REPEATED)/RUN_SIZE, offset = (slot-REPEATED)%RUN_SIZE;
+        if (offset < CITY_PLOT_STEP) {
+            if (ordinal) *ordinal = EARLY_PLOTS+step*CITY_PLOT_STEP+offset;
+            return FARM;
+        }
+        if (ordinal) *ordinal = EARLY_POTS+step*CITY_POT_STEP+offset-CITY_PLOT_STEP;
+        return POTS;
+    }
     for (size_t i = 0; i < sizeof runs / sizeof runs[0]; ++i) {
-        if (slot < runs[i].count) return runs[i].station;
+        if (slot < runs[i].count) {
+            Station station = runs[i].station;
+            if (ordinal) {
+                for (size_t j = 0; j < i; ++j)
+                    if (runs[j].station == station) slot += runs[j].count;
+                *ordinal = slot;
+            }
+            return station;
+        }
         slot -= runs[i].count;
     }
     return STATION_COUNT;
+}
+
+Station job_station(int slot)
+{
+    return job_address(slot,NULL);
 }
 
 bool kitchen_valid(const Kitchen *k)

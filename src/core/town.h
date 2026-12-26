@@ -4,6 +4,7 @@
 #define TOWN_H
 
 #include <stdbool.h>
+#include <stdint.h>
 
 #define TOWN_SIZE 36
 #define MAX_OBJECTS 512
@@ -52,6 +53,22 @@ PlaceResult town_check_footprint(const Town *t, const Footprint *sizes, Object o
  * Paths remain confined to the original grid. */
 PlaceResult town_check_extended(const Town *t, const Footprint *sizes, Object obj, int moving,
                                 Footprint size, int margin);
+/* Fold signed cells into a temporary bitmap. A clear bit rules out overlap;
+ * a repeated bit requires an exact check since distant cells can share it. */
+enum { COVERAGE_SIZE = 128 };
+typedef struct { uint64_t bits[COVERAGE_SIZE*COVERAGE_SIZE/64]; } TownCoverage;
+static inline bool town_mark_cell(TownCoverage *coverage, Cell c)
+{
+    unsigned i = (unsigned)c.y % COVERAGE_SIZE * COVERAGE_SIZE + (unsigned)c.x % COVERAGE_SIZE;
+    uint64_t bit = UINT64_C(1) << (i%64);
+    bool hit = (coverage->bits[i/64] & bit) != 0;
+    coverage->bits[i/64] |= bit;
+    return hit;
+}
+/* Rebuilding in order: zero coverage with the empty Town and check each addition
+ * before appending it. Discard on failure or any move, removal or resize. */
+PlaceResult town_check_append(const Town *t, const Footprint *sizes, Object obj, Footprint size,
+                             int margin, TownCoverage *coverage);
 /* Index of the object covering cell, or -1 when empty. */
 int town_at(const Town *t, const Footprint *sizes, Cell cell);
 /* moving = -1 checks an addition; moving >= 0 checks replacing that object,

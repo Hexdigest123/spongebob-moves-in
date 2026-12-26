@@ -493,11 +493,12 @@ void full_panel(Ui *ui)
     const CityBranch *branch = city_location(g->city,g->branch_selected);
     Action collect = shop_action(branch,ACT_COLLECT,slot);
     const Job *job = NULL;
-    if (collect.value == g->full_slot && job_station(slot) == station) {
+    int ordinal;
+    if (collect.value == g->full_slot && job_address(slot,&ordinal) == station) {
         if (!g->branch_selected) job = &k->jobs[slot];
-        else if (branch && branch->station == station && !branch->construction && !branch->opening)
-            for (int i = 0; i < branch->slots; ++i)
-                if (job_slot(station,i) == slot) job = &branch->jobs[i];
+        else if (branch && branch->station == station && !branch->construction && !branch->opening &&
+                 ordinal < branch->slots && ordinal < BRANCH_JOB_COUNT)
+            job = &branch->jobs[ordinal];
     }
     int number = branch ? branch->number : 1;
     int held = counter_held(g->city,food);

@@ -481,8 +481,9 @@ Plots 6–12 unlock individually at 25, 40, 55, 75, 100, 125 and 150 new
 deliveries. B → Build or Q offers each available plot for coins, in order:
 25, 50, 75, 100, 150, 200, 250, 300, 400. Kitchen slots unlock automatically
 except additional Ice Cream Shop freezers, which cost 25 jelly each.
-Use `job_slot` for a station and its zero-based position. Use `day_lot_index`
-for compact live town indices.
+`job_slot` maps a station and its zero-based position to a saved job.
+`job_address` recovers both from a saved job. `day_lot_index` returns
+the compact live town index.
 
 **Town Passport:** XP star → Town Passport opens the first ready stamp, or
 the first unfinished goal. Five tabs preview every goal from 11 through 35.
@@ -1522,6 +1523,9 @@ the first available position on a row only advances to the right.
 when the viewport, reservations (including edge signs), plate widths and
 ordered targets and radii all match. Gather the live reward, action and
 source for every call so one town can never supply another town's pickup.
+`gather_markers` checks each pot or tree's expected position against its
+live coordinates. A mismatch falls back to `day_pot_at` or `day_tree_at`;
+`reordered_growers` in `tests/pantry_test.c` swaps records under a cached view.
 
 **City gardens (HEX-593):** `src/core/{expansion,production,day}.{c,h}` keeps
 three additional paid plots available at 5/20, six total at 10/50, twelve
@@ -1537,7 +1541,9 @@ plots first. Jobs 72–83 belong to plots 13–24 and jobs 84–89 to pots
 plots 61–72 use jobs 144–155, plots 73–84 use jobs 162–173,
 plots 85–96 use jobs 180–191, plots 97–108 use jobs 198–209 and
 plots 109–120 use jobs 216–227.
-Use `job_slot` for each range.
+`src/core/production.c` preserves the first 126 jobs in their original runs.
+Starting at job 126, each group of 18 holds twelve plots followed by six pots.
+`tests/production_test.c` checks both directions against every saved ID.
 The array of physical sites stays in purchase order.
 The Seed Shop shows up to 24 jobs per page. Show the plot number on the
 Plant button only for numbered cards or a single plot. Shift-click a crop to set
@@ -2003,7 +2009,7 @@ engineering writer refuses to replace Story files.
 |---|---|---|
 | Sparse parcels and persistent IDs | `src/core/{city.h,city_internal.h,city.c}`, `tests/city_test.c` | HEX-573, HEX-577 · The owner of a `City` frees it once. Keep the existing `FirstDay`, `Town` and their snapshots free of owning pointers. |
 | Story image and expanded save | `src/core/{day_codec.h,day_save.c,city_save.c,save.c,save_file.h}`, `src/platform/loop.c`, `tests/{city,day_save,save_recovery,live_land}_test.c` | HEX-577 · The session owns the city and lends it the active `Game.day`. The selector validates extended saves before offering Continue. |
-| Signed Story placement, construction and storage | `src/core/{town.h,grid.c,day.h,day.c,orchard.c,finds.c,city.h,city_internal.h,city.c,day_codec.h,day_save.c,city_save.c}`, `src/{game.h,story.c,editor.c,ui/menus.c,ui/neighborhood.c}`, `tests/{signed_day,outer_save,outer_story}_test.c` | HEX-577, HEX-580 · `day_town` checks structural validity. `city_check_story` checks the preview and confirmation against live ownership, roads and obstacles. `city_sync_story` publishes the rebuilt addresses after edits. Use `city_validate_layout` before saving. |
+| Signed Story placement, construction and storage | `src/core/{town.h,grid.c,day.h,day.c,orchard.c,finds.c,city.h,city_internal.h,city.c,day_codec.h,day_save.c,city_save.c}`, `src/{game.h,story.c,editor.c,ui/menus.c,ui/neighborhood.c}`, `tests/{signed_day,outer_save,outer_story}_test.c` | HEX-577, HEX-580, HEX-581 · `day_town` and `orchard_valid` each use a fresh `TownCoverage` bitmap. Repeated bits trigger exact overlap checks, including at distant signed coordinates. `city_check_story` checks the preview and confirmation against live ownership, roads and obstacles. `city_sync_story` publishes the rebuilt addresses after edits. Use `city_validate_layout` before saving. |
 | Land quotes and purchases | `src/core/{city.h,city.c,day.c,day.h}`, `src/{story.c,dialogue_lines.c,game.h,editor.c,platform/input.c}`, `src/ui/{menus,neighborhood,level,passport,tasks}.c`, `tests/{city,live_land,land_panel,progression,dialogue,day,story}_test.c`, `docs/progression.html`, `packaging/controls.txt` | HEX-587 · Opening purchase before the Pineapple, one-time award, stale quotes, migration and the price ceiling. The Bakery still gates the original neighbors. |
 | Versioned parcel terrain | `src/core/{terrain.h,terrain.c,city.c}`, `tests/{terrain,city}_test.c` | HEX-583 · Reserve space for a 3×5 or 5×3 shop and routes between the four edges. Sample from signed cells, version and town seed, then apply root edits. |
 | Signed map and seams | `CMakeLists.txt`, `src/render/{view.h,projection.c,landscape.c,scenery.h,town.c,lighting.c,school.c}`, `tests/{projection,landscape_city,outer_render}_test.c`, `src/ui/title.c` | HEX-580, HEX-587 · Camera-relative terrain, ownership boundaries, road joins, depth ordering, lighting and input over signed cells. |
