@@ -1,5 +1,6 @@
 /* HEX-581: fixed-seed Story simulation must agree across camera paths.
  * --repro runs just the two-resident regression. --benchmark times three runs.
+ * --city 64, 256 or 1024 replays ten minutes of a town with stocked counters.
  * No window, devices, platform input, save files or wall-clock progression. */
 #include "editor.h"
 #include "core/city_internal.h"
@@ -190,12 +191,31 @@ static void compare(int view)
               x->appearance == y->appearance && x->random == y->random && x->name == y->name &&
               x->favorite == y->favorite && x->phase == y->phase && x->cell.x == y->cell.x &&
               x->cell.y == y->cell.y && x->next.x == y->next.x && x->next.y == y->next.y &&
-              x->elapsed == y->elapsed && x->rest == y->rest && x->left == y->left);
+              x->elapsed == y->elapsed && x->rest == y->rest && x->left == y->left && x->look == y->look);
         CHECK(x->wish.offer == y->wish.offer && x->wish.random == y->wish.random &&
               x->wish.food == y->wish.food && x->wish.excluded == y->wish.excluded &&
               x->wish.fallback == y->wish.fallback && x->wish.previous == y->wish.previous &&
               x->wish.age == y->wish.age && x->wish.wait == y->wish.wait &&
-              x->wish.served == y->wish.served && x->wish.eating == y->wish.eating);
+              x->wish.served == y->wish.served && x->wish.eating == y->wish.eating &&
+              x->wish.shakes == y->wish.shakes && x->wish.shake_window == y->wish.shake_window &&
+              x->wish.fur_ticks == y->wish.fur_ticks);
+    }
+    CHECK(city_branch_count(a->city) == city_branch_count(b->city));
+    for (size_t i = 0; i < city_branch_count(a->city); ++i) {
+        const CityBranch *x = city_branch(a->city,i), *y = city_branch(b->city,i);
+        CHECK(x->id == y->id && x->station == y->station && x->number == y->number &&
+              x->at.x == y->at.x && x->at.y == y->at.y && x->facing == y->facing &&
+              x->construction == y->construction && x->boost == y->boost &&
+              x->slots == y->slots && x->opening == y->opening);
+        SAME(city->branches[i].jobs);
+    }
+    if (homes) {
+        SAME(city->counter_retry);
+        for (int i = 0; i < COUNTER_SHOPS; ++i)
+            for (int j = 0; j < COUNTER_SIZE; ++j) {
+                CounterPortion x = a->city->counters[i][j], y = b->city->counters[i][j];
+                CHECK(x.food == y.food && x.fish == y.fish && x.offer == y.offer);
+            }
     }
     SAME(day); // All saved fields, including wishes, visits, rewards, jobs, rent and cooldowns.
     SAME(jellies); SAME(meals); SAME(celebration_left); SAME(clarinet_left); SAME(receiving);
@@ -449,15 +469,197 @@ static void neighborhood(bool fast)
     }
 }
 
+enum { CHAINS = 5, EXTRAS = 3*CHAINS, PORTIONS = 4*CHAINS*COUNTER_SIZE, PREVIOUS = 300, SYNC = EDIT+1 };
+
+// Build rings around the original town. Each block has two through streets.
+static void block(City *c, int x, int y)
+{
+    CityQuote q;
+    CHECK(city_quote(c,(Cell){x,y},&q) && city_purchase(c,q));
+    for (int j = 0; j < CITY_CELLS; ++j) {
+        Cell p = {x*DAY_EDGE+j%DAY_EDGE,y*DAY_EDGE+j/DAY_EDGE};
+        if (city_obstacle(c,p)) {
+            CHECK(city_clear(c,p,0));
+            c->story->outer_cleared = true;
+        }
+        if (!(j%DAY_EDGE) || j < DAY_EDGE) CHECK(city_pave(c,p,true));
+    }
+}
+
+static void busy_streets(Game *g, int width, int homes)
+{
+    FirstDay *d = &g->day;
+    CHECK(passport_claim(d,PASSPORT_LAST,NULL));
+    d->kitchen.coins = 80000000;
+    d->jelly = 10000;
+    d->kelp_harvests = 200;
+    place(g,KELPSHAKE);
+    place(g,ORANGE_TREE);
+    d->learned[0] = recipes[CROUTONS].did;
+    d->learned[1] = recipes[SEA_SIR_SALAD].did;
+    d->wishes[KRABS].served = d->wishes[SPONGEBOB].served = 1;
+    d->croutons_made = d->jelly_toast_made = 1;
+    d->wishes[DAVE] = (Wish){SALAD,0,3};
+    d->shakes_made = d->shakes_served = 2;
+    d->kelp_furry = d->kelp_recovered = 1;
+    City *c = g->city = city_import(d,9981);
+    CHECK(c && city_attach(c,d));
+    for (int r = 1; r <= (width-4)/2; ++r) {
+        int lo = -r, hi = 3+r;
+        for (int k = lo+1; k < hi; ++k) {
+            block(c,lo,k); block(c,hi,k); block(c,k,lo); block(c,k,hi);
+        }
+        block(c,lo,lo); block(c,hi,lo); block(c,lo,hi); block(c,hi,hi);
+    }
+    CHECK(city_parcel_count(c) == (size_t)width*width);
+
+    // Keep the first fifteen outer blocks for branches. Spread consecutive
+    // IDs across the rest so a closer diner may be late in the address book.
+    int blocks = width*width-16-EXTRAS;
+    const Cell lots[] = {{1,1},{5,5},{1,5},{5,1}};
+    CHECK(homes <= 4*blocks);
+    for (int i = 0; i < homes; ++i) {
+        if (!city_work_slots(c,d)) {
+            city_houses_away(c,HOUSE_BUILD,false);
+            for (size_t j = 0; j < c->home_count; ++j) c->homes[j].rent = HOUSE_RENT;
+        }
+        Cell p, offset = lots[i/blocks];
+        CHECK(city_parcel_origin(c,16+EXTRAS+(43*i)%blocks,&p));
+        CHECK(city_house_buy(c,&g->town,(Cell){p.x+offset.x,p.y+offset.y},i%4));
+    }
+    city_houses_away(c,HOUSE_BUILD,false);
+    city_wishes_init(c);
+    city_houses_step(c,HOUSE_DOOR,false);
+    CHECK(city_occupied_homes(c) == (size_t)homes);
+    CivilianWish *first = &c->homes[0].wish;
+    first->served = PREVIOUS;
+    first->previous = first->food;
+    first->offer = PREVIOUS+1;
+    for (int i = 0; i < homes; ++i) {
+        CityHome *h = c->homes+i;
+        CHECK(civilian_hungry(h) && h->wish.food == h->favorite);
+        h->rent = production_ticks(SYNC,g->fast);
+        h->wish.age = WISH_TICKS-SYNC;
+    }
+
+    const Station chains[] = {GRILL,OVEN,JUICER,SHAKE_BAR,FREEZER};
+    for (int i = 0; i < EXTRAS; ++i) {
+        Cell p;
+        CHECK(city_parcel_origin(c,16+i,&p));
+        CityId id = city_branch_buy(c,&g->town,chains[i%CHAINS],2+i/CHAINS,(Cell){p.x+2,p.y+2},0);
+        CHECK(id && city_branch_finish(c,id,branch_skip_cost(city_location(c,id))));
+        CHECK(!city_location(c,id)->opening || city_branch_welcome(c,id));
+    }
+    for (int i = 0; i < FOOD_COUNT; ++i) {
+        if (!wish_food(i) || !day_recipe(d,i)) continue;
+        int limit = city_stock_limit(c,d,i);
+        d->kitchen.stock[i] = limit < 24 ? limit : 24;
+    }
+    d->shakes_made = d->shakes_served+d->kitchen.stock[KELP_SHAKE];
+    d->kitchen.stock[FOOD_KELP] = d->kitchen.stock[POTATO] = d->kitchen.stock[FOOD_LIME] = 40;
+    const int cooking[] = {KELP_FRIES,SPONGE_CAKE,LIMEADE,KELP_SHAKE,SEA_SALT};
+    const int menu[] = {KELP_FRIES,BANANA_BREAD,APPLE_JUICE,KELP_SHAKE,SEA_SALT};
+    for (int i = 0; i < EXTRAS; ++i) {
+        const CityBranch *b = city_branch(c,i);
+        for (int j = 0; j < b->slots; ++j) {
+            int dish = b->station == JUICER && j == 1 ? CITRUS_SLURVEY : cooking[i%CHAINS];
+            CHECK(branch_start(c,b->id,j,dish));
+        }
+    }
+    for (int i = 0; i < CHAINS; ++i)
+        for (int n = 1; n <= 4; ++n)
+            CHECK(counter_change(c,counter_index(chains[i],n),menu[i],COUNTER_SIZE));
+    CHECK(counter_held(c,-1) == PORTIONS && day_start(d,0,LETTUCE) && day_start(d,2,ONION));
+    CHECK(day_start(d,job_slot(OVEN,0),BUN));
+    int *rent[] = {&d->rent,&d->dave_rent,&d->patrick_rent,&d->squidward_rent,
+                   &d->new_rent[0],&d->new_rent[1],&d->new_rent[2],&d->larry_rent,&d->puff_rent,
+                   &d->workshop_rent,&d->police_rent[0],&d->police_rent[1],&d->neptune_rent,
+                   &d->pearl_rent,&d->gene_rent,&d->man_ray_rent};
+    for (size_t i = 0; i < sizeof rent/sizeof *rent; ++i) *rent[i] = production_ticks(SYNC,g->fast);
+    for (int i = 0; i < RESIDENT_COUNT; ++i) {
+        CHECK(day_timed_wish(d,i));
+        d->wish_age[i] = WISH_TICKS-SYNC;
+    }
+    CHECK(day_valid(d) && story_layout_changed(g,CIVILIAN_HOME));
+}
+
+static void city_replay(int width, int homes, bool fast, int ticks)
+{
+    setup(true,fast);
+    for (int v = 0; v < VIEWS; ++v) busy_streets(&game[v],width,homes);
+    game[DISTANT].camera.center = project(-DAY_EDGE*(width-4)/2,1);
+    int added[VIEWS] = {0};
+    for (int t = 1; t <= ticks; ++t) {
+        for (int v = 0; v < VIEWS; ++v) {
+            Game *g = &game[v];
+            City *c = g->city;
+            double start = now_us();
+            if (v == TOUR) tour(g,t);
+            if (t == 2*EDIT) {
+                for (int y = 2; y <= 8; ++y) CHECK(city_paint_road(c,(Cell){-9,y},false));
+                CHECK(story_layout_changed(g,-1));
+            }
+            if (t >= 60*SIM_HZ && !(t%(15*SIM_HZ))) {
+                int n = t/(15*SIM_HZ)-4, dish = n%2 ? TOAST : n%4 ? SALAD : BURGER;
+                int index = counter_index(recipes[dish].station,1+(n/2)%4);
+                if (counter_count(c,index,-1) < COUNTER_SIZE && counter_available(c,dish)) {
+                    CHECK(counter_change(c,index,dish,1));
+                    ++added[v];
+                }
+            }
+            unsigned refreshed = frame(g);
+            samples[v][t-1] = now_us()-start;
+            if (t == SYNC) {
+                CHECK(refreshed == (1u<<RESIDENT_COUNT)-1 && counter_held(c,-1) == PORTIONS);
+                int claims = 0;
+                for (int i = 1; i <= COUNTER_SHOPS; ++i) claims += counter_claimed(c,i,-1);
+                CHECK(claims > 0);
+                for (int i = 0; i < homes; ++i) {
+                    const CityHome *h = city_home(c,i);
+                    CHECK(!h->rent && h->wish.offer == (uint64_t)(i ? 2 : PREVIOUS+2));
+                    CHECK(h->wish.food != h->favorite);
+                }
+            }
+        }
+        for (int v = 1; v < VIEWS; ++v) compare(v);
+    }
+    for (int v = 0; v < VIEWS; ++v) {
+        Game *g = &game[v];
+        City *c = g->city;
+        CHECK(g->clock.ticks == (unsigned)ticks && day_valid(&g->day) && city_validate_layout(c,&g->town));
+        CHECK(city_houses_valid(c,&g->town) && city_branches_valid(c,&g->town) && counters_valid(c));
+        CHECK(city_served(c)-PREVIOUS == (uint64_t)(PORTIONS+added[v]-counter_held(c,-1)));
+        if (ticks == TICKS) CHECK(added[v] && city_served(c) > PREVIOUS);
+        double *s = samples[v], expiry = s[SYNC-1], edit = s[2*EDIT-1];
+        int late = 0;
+        for (int i = 0; i < ticks; ++i) late += s[i] > 1e6/SIM_HZ;
+        qsort(s,ticks,sizeof *s,order);
+        printf("%d parcels, %d homes, %dx, %-7s %d ticks, %d over budget; us/tick "
+               "p50 %.2f p95 %.2f p99 %.2f max %.2f; expiry %.2f edit %.2f\n",
+               width*width,homes,fast ? 20 : 1,views[v],ticks,late,s[ticks/2-1],s[95*ticks/100-1],
+               s[99*ticks/100-1],s[ticks-1],expiry,edit);
+        city_free(c);
+        g->city = NULL;
+    }
+}
+
 int main(int argc, char **argv)
 {
     bool benchmark = argc == 2 && !strcmp(argv[1],"--benchmark");
     bool repro = argc == 2 && !strcmp(argv[1],"--repro");
-    if (argc != 1 && !benchmark && !repro) {
-        fprintf(stderr,"usage: %s [--repro | --benchmark]\n",argv[0]);
+    bool city = argc == 3 && !strcmp(argv[1],"--city");
+    int width = !city ? 0 : !strcmp(argv[2],"64") ? 8 : !strcmp(argv[2],"256") ? 16 :
+                !strcmp(argv[2],"1024") ? 32 : 0;
+    if (argc != 1 && !benchmark && !repro && !width) {
+        fprintf(stderr,"usage: %s [--repro | --benchmark | --city 64|256|1024]\n",argv[0]);
         return EXIT_FAILURE;
     }
     viewport_fit(VIEW_W,VIEW_H);
+    if (width) {
+        for (int fast = 0; fast <= 1; ++fast)
+            city_replay(width,width == 8 ? 100 : width == 16 ? 500 : 2000,fast,TICKS);
+        return EXIT_SUCCESS;
+    }
     reproduce();
     if (repro) return EXIT_SUCCESS;
     for (int full = 0; full <= 1; ++full)
@@ -465,6 +667,7 @@ int main(int argc, char **argv)
             replay(full,fast,benchmark);
     for (int fast = 0; fast <= 1; ++fast) west(fast,benchmark);
     for (int fast = 0; fast <= 1; ++fast) neighborhood(fast);
+    city_replay(8,100,false,2*EDIT);
     puts("Story simulation matched at every tick across all three camera paths.");
     return EXIT_SUCCESS;
 }

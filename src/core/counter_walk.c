@@ -84,12 +84,11 @@ static void check_enclosure(const City *city, Front *front)
     front->enclosed = count;
 }
 
-// Keep only the next stride. A transfer to a street end or a different
-// edge of the restaurant never qualifies as a walk to the counter.
-static Trip approach(const City *city, CityHome *h, const Front *front, const Trip *last)
+// Every legal route must reach a door. Until the route is known, next
+// holds its start cell, after the current stride (if any).
+static Trip lower_bound(CityHome *h, const Front *front)
 {
     Trip trip = {0};
-    if (last && h->wish.age < last->home->wish.age) return trip;
     // Wishes age before service. Finish any stride already underway, then
     // allow only whole hops that arrive strictly before the expiry tick.
     if ((unsigned)h->elapsed >= HOUSE_STEP) return trip;
@@ -105,12 +104,22 @@ static Trip approach(const City *city, CityHome *h, const Front *front, const Tr
         if (d < nearest) nearest = d;
     }
     if (nearest > limit) return trip;
-    Trip fastest = {.home=h,.ticks=stride+(int)nearest*HOUSE_STEP};
-    if (last && !earlier(fastest,*last)) return trip;
+    return (Trip){h,stride+(int)nearest*HOUSE_STEP,start};
+}
 
-    CityRoute route = city_route(city,start,front->address);
+// Keep only the next stride. A transfer to a street end or a different
+// edge of the restaurant never qualifies as a walk to the counter.
+static Trip approach(const City *city, const Front *front, Trip bound, bool *no_memory)
+{
+    if (!bound.home) return bound;
+    Trip trip = {0};
+    CityHome *h = bound.home;
+    int stride = h->elapsed ? HOUSE_STEP-h->elapsed : 0;
+    int limit = (WISH_TICKS-1-h->wish.age-stride)/HOUSE_STEP;
+    CityRoute route = city_route(city,bound.next,front->address);
+    if (no_memory && route.status == CITY_ROUTE_NO_MEMORY) *no_memory = true;
     if (route.status == CITY_ROUTE_ENTRANCE && route.count <= (size_t)limit)
-        trip = (Trip){h,stride+(int)route.count*HOUSE_STEP,route.count ? route.hops[0] : start};
+        trip = (Trip){h,stride+(int)route.count*HOUSE_STEP,route.count ? route.hops[0] : bound.next};
     city_route_free(&route);
     return trip;
 }
@@ -142,7 +151,7 @@ static bool follow(City *city, CounterPortion *p, int number, bool live)
         if ((live || home->wish.age < WISH_TICKS-1) &&
             front_open(city,counter_location(city,number),&front)) {
             CityHome *h = city->homes+(home-city->homes);
-            Trip trip = approach(city,h,&front,NULL);
+            Trip trip = approach(city,&front,lower_bound(h,&front),NULL);
             if (trip.home) return steer(city,p,trip,live);
         }
     }
@@ -150,9 +159,8 @@ static bool follow(City *city, CounterPortion *p, int number, bool live)
     return true;
 }
 
-// One line per dish and address. Keep as many reachable candidates as
-// there are unclaimed portions of that dish across all addresses. Each
-// dish belongs to a single chain, with up to BRANCH_LIMIT counters.
+// One line per dish and address. The low-memory scan keeps up to K exact
+// trips per line, where K is the supply of that dish across its chain.
 enum { PORTIONS = COUNTER_SHOPS*COUNTER_SIZE };
 typedef struct {
     const Front *front;
@@ -165,7 +173,10 @@ typedef struct {
 static void consider(const City *city, CityHome *h, Line *line, int limit)
 {
     const Trip *last = line->length == limit ? &line->waiting[limit-1] : NULL;
-    Trip trip = approach(city,h,line->front,last);
+    if (last && h->wish.age < last->home->wish.age) return;
+    Trip bound = lower_bound(h,line->front);
+    if (!bound.home || (last && !earlier(bound,*last))) return;
+    Trip trip = approach(city,line->front,bound,NULL);
     if (!trip.home) return;
     int pos = line->length;
     while (pos && earlier(trip,line->waiting[pos-1])) {
@@ -176,12 +187,93 @@ static void consider(const City *city, CityHome *h, Line *line, int limit)
     if (line->length < limit) ++line->length;
 }
 
+typedef struct { Trip trip; int line; bool exact; } Candidate;
+
+// Lines are created in counter and slot order. Preserve this last tie
+// even when the earlier counter still has only a bound for the same fish.
+static bool before(const Candidate *a, const Candidate *b)
+{
+    if (earlier(a->trip,b->trip)) return true;
+    if (earlier(b->trip,a->trip)) return false;
+    return a->line < b->line;
+}
+
+static void sift(Candidate *q, size_t n, size_t i)
+{
+    while (i < n/2) {
+        size_t child = 2*i+1;
+        if (child+1 < n && before(q+child+1,q+child)) ++child;
+        if (!before(q+child,q+i)) break;
+        Candidate tmp = q[i];
+        q[i] = q[child];
+        q[child] = tmp;
+        i = child;
+    }
+}
+
+// A route can only worsen its bound, so an exact heap minimum wins the
+// original merge. No winner can be beyond its line's first K: skipping K
+// different diners would already have consumed every portion of that dish.
+// Reserve winners locally: serving at a door can change a wish's age.
+static bool shortlist(const City *city, Line *lines, int portions, Candidate *q, size_t n)
+{
+    CityHome *chosen[PORTIONS];
+    int picked = 0;
+    for (size_t i = n/2; i; --i) sift(q,n,i-1);
+    while (n && picked < portions) {
+        Line *line = lines+q->line;
+        CityHome *h = q->trip.home;
+        bool skip = line->length == line->count;
+        for (int i = 0; !skip && i < picked; ++i) skip = chosen[i] == h;
+        if (!skip) {
+            if (q->exact) {
+                chosen[picked++] = h;
+                line->waiting[line->length++] = q->trip;
+            } else {
+                bool no_memory = false;
+                q->trip = approach(city,line->front,q->trip,&no_memory);
+                if (no_memory) return false;
+                if (q->trip.home) {
+                    q->exact = true;
+                    sift(q,n,0);
+                    continue;
+                }
+            }
+        }
+        q[0] = q[--n];
+        sift(q,n,0);
+    }
+    return true;
+}
+
+static bool rank_trips(const City *city, Line *lines, Line *menu[][FOOD_COUNT],
+                       const int *stock, int portions, Candidate *q)
+{
+    size_t n = 0;
+    for (size_t i = 0; i < city->home_count; ++i) {
+        CityHome *h = city->homes+i;
+        int food = h->wish.food;
+        if ((unsigned)food >= FOOD_COUNT || !stock[food] || !civilian_hungry(h) ||
+            h->wish.served == INT_MAX || counter_assigned(city,h->fish)) continue;
+        for (int k = 0; k < COUNTER_SHOPS; ++k) {
+            Line *line = menu[k][food];
+            if (!line) continue;
+            if (!q) consider(city,h,line,stock[food]);
+            else {
+                Trip bound = lower_bound(h,line->front);
+                if (bound.home) q[n++] = (Candidate){bound,(int)(line-lines),false};
+            }
+        }
+    }
+    return !q || shortlist(city,lines,portions,q,n);
+}
+
 static bool assign(City *city)
 {
     Front fronts[COUNTER_SHOPS];
     Line lines[PORTIONS] = {0};
     Line *menu[COUNTER_SHOPS][FOOD_COUNT] = {0};
-    int stock[FOOD_COUNT] = {0}, count = 0;
+    int stock[FOOD_COUNT] = {0}, count = 0, portions = 0;
     for (int i = 0; i < COUNTER_SHOPS; ++i) {
         if (counter_count(city,i+1,-1) == counter_claimed(city,i+1,-1)) continue;
         if (!front_open(city,counter_location(city,i+1),&fronts[i])) continue;
@@ -196,19 +288,21 @@ static bool assign(City *city)
             }
             line->portions[line->count++] = p;
             ++stock[p->food];
+            ++portions;
         }
     }
     if (!count) return false;
 
-    // Scan the address book once, routing a candidate at most once to
-    // each stocked restaurant, regardless of how many portions it holds.
-    for (size_t i = 0; i < city->home_count; ++i) {
-        CityHome *h = city->homes+i;
-        int food = h->wish.food;
-        if ((unsigned)food >= FOOD_COUNT || !stock[food] || !civilian_hungry(h) ||
-            h->wish.served == INT_MAX || counter_assigned(city,h->fish)) continue;
-        for (int k = 0; k < COUNTER_SHOPS; ++k)
-            if (menu[k][food]) consider(city,h,menu[k][food],stock[food]);
+    // Each wish can match at most one line per location in its chain.
+    // Use the original top-K scan if the heap won't fit, or if its memory
+    // was needed by a route. No portions or residents have changed yet.
+    Candidate *q = city->home_count <= SIZE_MAX/sizeof *q/BRANCH_LIMIT ?
+                   malloc(city->home_count*BRANCH_LIMIT*sizeof *q) : NULL;
+    bool complete = rank_trips(city,lines,menu,stock,portions,q);
+    free(q);
+    if (!complete) {
+        for (int i = 0; i < count; ++i) lines[i].length = 0;
+        rank_trips(city,lines,menu,stock,portions,NULL);
     }
 
     // Merge the lines in priority order. A fish can appear at several

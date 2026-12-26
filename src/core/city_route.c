@@ -1,6 +1,5 @@
 #include "core/city_route.h"
 #include "core/city_internal.h"
-#include "core/scenery.h"
 
 #include <limits.h>
 #include <stdlib.h>
@@ -128,11 +127,15 @@ typedef struct {
 static size_t bucket(const Search *s, Cell c)
 {
     size_t mask = 2*s->capacity-1;
-    size_t pos = cell_hash(c.x,c.y) & mask;
+    // Keep neighbors in a row together and spread rows across the table.
+    // Triangular probing covers a power-of-two table. These slots are
+    // only for lookup; the pending lists still break all search ties.
+    size_t pos = ((size_t)c.x + (size_t)c.y * 0x9e3779b9u) & mask;
+    size_t stride = 0;
     while (s->lookup[pos]) {
         Cell seen = s->stops[s->lookup[pos]-1].cell;
         if (seen.x == c.x && seen.y == c.y) break;
-        pos = (pos+1) & mask;
+        pos = (pos + ++stride) & mask;
     }
     return pos;
 }
@@ -145,9 +148,19 @@ static void dequeue(Search *s, size_t i, size_t layer)
     if (stop->next) s->stops[stop->next-1].prev = stop->prev;
 }
 
-static bool relax(Search *s, Cell c, size_t parent, size_t cost, const Target *target)
+// In weighted searches a discovered cell's cost already includes the
+// price of entering it. Its parent is settled, and the map is fixed.
+// The start has no incoming step; classic searches count hops instead.
+static int entry_cost(const Search *s, size_t index, const Target *target,
+                      const City *city, Cell c)
 {
-    size_t pos = s->capacity ? bucket(s,c) : 0;
+    if (!target || index <= 1) return city_step_cost(city,c);
+    const Stop *stop = &s->stops[index-1];
+    return (int)(stop->cost - s->stops[stop->parent].cost);
+}
+
+static bool relax(Search *s, size_t pos, Cell c, size_t parent, size_t cost, const Target *target)
+{
     size_t index = s->capacity ? s->lookup[pos] : 0;
     if (index && s->stops[index-1].cost <= cost) return true;
     uint64_t h = estimate(c,target);
@@ -192,7 +205,7 @@ static bool search(Search *s, const City *city, Cell start, Bounds house,
     Target trip = {.edge=edge,.exact=exact};
     Target *target = mode == EXPANDED || exact ? &trip : NULL;
     if (target) road_range(target,city,start);
-    if (!relax(s,start,0,0,target)) return false;
+    if (!relax(s,0,start,0,0,target)) return false;
     size_t layer = estimate(start,target)%BUCKETS;
     size_t best = SIZE_MAX, fallback = SIZE_MAX;
     bool found_end = false;
@@ -207,7 +220,7 @@ static bool search(Search *s, const City *city, Cell start, Bounds house,
                 *goal = i;
                 return true;
             }
-            bool paved = !exact && city_paved(city,c);
+            bool paved = !exact && entry_cost(s,i+1,target,city,c) == PAVED_COST;
             bool beside = !exact && adjacent(c,house);
             bool entrance = beside && entrance_side(c,house);
             if (mode == SEEK_STREET ? paved : entrance) {
@@ -217,15 +230,22 @@ static bool search(Search *s, const City *city, Cell start, Bounds house,
             if (entrance && best == SIZE_MAX) best = i;
             if (beside && (fallback == SIZE_MAX || cost < s->stops[fallback].cost)) fallback = i;
             int degree = 0;
+            size_t parent = s->stops[i].parent;
+            Cell previous = s->stops[parent].cell;
+            // Going back cannot improve the parent. Count its pavement
+            // for street ends, without looking up that neighbor again.
+            if (i && paved) degree += entry_cost(s,parent+1,target,city,previous) == PAVED_COST;
             for (int k = 0; k < 4; ++k) {
                 int64_t x = (int64_t)c.x+steps[k].x, y = (int64_t)c.y+steps[k].y;
                 if (x < INT_MIN || x > INT_MAX || y < INT_MIN || y > INT_MAX) continue;
                 Cell n = {(int)x,(int)y};
                 if (!target && !town_inside(n)) continue;
-                int step = city_step_cost(city,n);
+                if (n.x == previous.x && n.y == previous.y) continue;
+                size_t pos = bucket(s,n);
+                int step = entry_cost(s,s->lookup[pos],target,city,n);
                 if (!step || (mode == FOLLOW_STREET && step != PAVED_COST)) continue;
                 degree += step == PAVED_COST;
-                if (!relax(s,n,i,cost+(target ? step : 1),target)) return false;
+                if (!relax(s,pos,n,i,cost+(target ? step : 1),target)) return false;
             }
             // A real street end wins over an interior tile, even on a loop
             // with a branch. A* can settle equal gaps in either cost order.
