@@ -1,4 +1,4 @@
-/* HEX-591, HEX-593: branch, garden, orchard and pot records through BBCX. */
+/* HEX-591, HEX-593, HEX-594: branch, garden, orchard and pot records through BBCY. */
 #include "core/city_internal.h"
 #include "core/day_codec.h"
 #include "core/elapsed.h"
@@ -744,7 +744,7 @@ static void larger_orchard(void)
 
 static void more_homes(size_t homes, int meals, bool leave_site)
 {
-    for (int y = 0; y < 20 && city_home_count(city) < homes; ++y)
+    for (int y = 0; y < TOWN_SIZE && city_home_count(city) < homes; ++y)
         for (int x = 0; x < TOWN_SIZE && city_home_count(city) < homes; ++x) {
             if (!city_house_buy(city,&town,(Cell){x,y},1)) continue;
             if (!leave_site || city_home_count(city) < homes) city_houses_away(city,HOUSE_BUILD,false);
@@ -1704,6 +1704,25 @@ static void seventh_supplier_harvests(CityId bar)
           !city_original_collect(city,&day,179) && !city_original_collect(city,&day,173));
 }
 
+static CityId bar_permit(int number, size_t homes, int meals, Cell at, const char *before, uint8_t site[HOME])
+{
+    more_homes(homes,meals,true);
+    CityId next = city->next_id;
+    int coins = day.kitchen.coins;
+    CHECK(!city_branch_buy(city,&town,SHAKE_BAR,number,at,0)); // The last home is only a site.
+    roundtrip(before);
+    memcpy(site,saved+shops-homes*(WISH+1)-HOME,HOME);
+    city_houses_away(city,HOUSE_BUILD,false);
+    city_wishes_init(city);
+    --city->homes[0].wish.served;
+    CHECK(city_occupied_homes(city) == homes && city_served(city) == (uint64_t)meals-1 &&
+          !city_branch_buy(city,&town,SHAKE_BAR,number,at,0));
+    CHECK(city->next_id == next && day.kitchen.coins == coins);
+    ++city->homes[0].wish.served;
+    CHECK(city_branch_check(city,&town,SHAKE_BAR,at,0,0) == PLACE_OK);
+    return next;
+}
+
 // Keep plot 84 at (-1,-1), the last pot working and a serving on the grill.
 // Buying the eighth bar inserts one ordinary branch record into BBCV.
 static void eighth_bar(Cell corner, CityId seventh)
@@ -1712,25 +1731,13 @@ static void eighth_bar(Cell corner, CityId seventh)
     Object space = garden_site();
     move_supplier(corner,(Cell){space.x,space.y},768+167,"BBCV");
     move_supplier(day.extra_plots[80],corner,512+80,"BBCV");
-    more_homes(75,700,true);
     Cell at = {-6,-3};
-    CityId next = city->next_id;
-    int coins = day.kitchen.coins;
-    CHECK(!city_branch_buy(city,&town,SHAKE_BAR,8,at,0)); // Home 75 is only a site.
-    roundtrip("BBCV");
     uint8_t site[HOME];
-    memcpy(site,saved+shops-75*(WISH+1)-HOME,HOME);
-    city_houses_away(city,HOUSE_BUILD,false);
-    city_wishes_init(city);
-    --city->homes[0].wish.served;
-    CHECK(city_occupied_homes(city) == 75 && city_served(city) == 699 &&
-          !city_branch_buy(city,&town,SHAKE_BAR,8,at,0));
-    CHECK(city->next_id == next && day.kitchen.coins == coins);
-    ++city->homes[0].wish.served;
+    CityId next = bar_permit(8,75,700,at,"BBCV",site);
     CityMilestone preview = city_milestone(city_progress(city),0);
     CHECK(preview.locations == 9 && preview.goal.homes == 85 && preview.goal.meals == 800);
     CHECK(city_plot_allowance(preview.goal) == 84 && city_tree_allowance(preview.goal) == 168 &&
-          city_pot_allowance(preview.goal) == 42 && !branch_target(SHAKE_BAR,9));
+          city_pot_allowance(preview.goal) == 42 && branch_target(SHAKE_BAR,9) == 152);
     CHECK(city_plot_limit(city,&day) == 96 && city_orchard_capacity(city,&day) == 192 &&
           city_pot_limit(city,&day) == 48 && city_plot_price(city,&day) == 400);
     CHECK(day_start(&day,173,FOOD_KELP) && day_start(&day,179,CUP_CORAL));
@@ -1754,11 +1761,11 @@ static void eighth_bar(Cell corner, CityId seventh)
     CHECK(get64(saved+record) == bar && saved[record+40] == 2 && day.builder == -branch_target(SHAKE_BAR,8) &&
           branch_sites_equal(day.branch_sites,(BranchSites){{0,1u<<17}}));
     CHECK(city_locations(city,SHAKE_BAR,false) == 7 && city_locations(city,SHAKE_BAR,true) == 8 &&
-          !branch_start(city,bar,1,KELP_SHAKE) && city_branch_check(city,&town,SHAKE_BAR,at,0,0) == PLACE_FULL);
+          !branch_start(city,bar,1,KELP_SHAKE) && city_branch_check(city,&town,SHAKE_BAR,at,0,0) == PLACE_INVALID);
     CHECK(!city_slot_update(stale,path) && city_slot_conflict(stale));
     unchanged(saved);
     city_free(stale);
-    day.branch_sites.words[1] |= 1u<<24; // Bit 56 is beyond Perfume Shop 8.
+    day.branch_sites.words[1] |= 1u<<24; // No paid Grill 9 site for bit 56.
     CHECK(!city_slot_update(city,path));
     unchanged(saved);
     day.branch_sites.words[1] &= ~(1u<<24);
@@ -1817,7 +1824,7 @@ static void eighth_bar(Cell corner, CityId seventh)
 // festival through the first BBCX purchase. Only one garden record is added.
 static void eighth_suppliers(Cell corner)
 {
-    CHECK(BRANCH_LIMIT == 8 && CITY_GROWER_STEPS == 7 && LOT_COUNT == 94 && JOB_COUNT == 198);
+    CHECK(BRANCH_LIMIT == 9 && CITY_GROWER_STEPS == 7 && LOT_COUNT == 94 && JOB_COUNT == 198);
     CHECK(day_credit(&day,(Payout){.coins=60000}));
     CHECK(!counter_step(city) && !counter_step(city) && city->counter_retry == SIM_HZ-1);
     CityId bar = counter_location(city,37), next = city->next_id;
@@ -1910,6 +1917,64 @@ static void eighth_supplier_harvests(void)
           !city_original_collect(city,&day,197) && !city_harvest_tree(city,&day,191));
 }
 
+// At full BBCX capacity the ninth bar adds just its own 100-byte record.
+// Keep the signed tree, the two older counters and the last plot and pot jobs.
+static void ninth_bar(Cell corner)
+{
+    CHECK(festival_cancel(city) && day_credit(&day,(Payout){.coins=20000}));
+    Cell at = {-6,0};
+    uint8_t site[HOME], prior[LIMIT];
+    CityId next = bar_permit(9,85,800,at,"BBCX",site);
+    CityMilestone preview = city_milestone(city_progress(city),0);
+    CHECK(preview.locations == 10 && preview.goal.homes == 95 && preview.goal.meals == 900 &&
+          !branch_target(SHAKE_BAR,10));
+    CHECK(city_plot_limit(city,&day) == 96 && city_orchard_capacity(city,&day) == 192 &&
+          city_pot_limit(city,&day) == 48 && !city_plot_price(city,&day));
+    CHECK(day_start(&day,191,FOOD_KELP) && day_start(&day,197,CUP_CORAL));
+    day.visits[PATRICK] = 0;
+    roundtrip("BBCX");
+    fault(3,'Y'); // Eligibility alone leaves the version unchanged.
+    memcpy(prior,saved,size);
+    size_t previous = size, start = count_at+8, record = shops+7*BRANCH;
+    CityId eighth = counter_location(city,37);
+    int coins = day.kitchen.coins;
+    CityId bar = city_branch_buy(city,&town,SHAKE_BAR,9,at,0);
+    CHECK(bar == next && day.kitchen.coins == coins-2500 && city_send_builder(city,bar));
+    roundtrip("BBCY");
+    CHECK(size == previous+BRANCH && !memcmp(saved+start,prior+start,record-start) &&
+          !memcmp(saved+record+BRANCH,prior+record,previous-record-4));
+    CHECK(get64(saved+record) == bar && saved[record+40] == 2 && day.builder == -152 &&
+          branch_sites_equal(day.branch_sites,(BranchSites){{0,1u<<25}}));
+    CHECK(city_locations(city,SHAKE_BAR,false) == 8 && city_locations(city,SHAKE_BAR,true) == 9 &&
+          !counter_location(city,42) && city_branch_check(city,&town,SHAKE_BAR,at,0,0) == PLACE_FULL);
+    reject_shortfall(85,800,site);
+    fault(3,'X');
+    fault(3,'Z');
+    fault(count_at,65);
+    fault(count_at+8,85); // BBCY still allows only 84 paid plots.
+    fault(record+12,8);
+    fault(record+12,10);
+    fault(record+44,KELP_SHAKE);
+
+    day.builder = 152;
+    resume_suppliers("BBCY",SECOND_SHAKE_BUILD/2-1);
+    CHECK(saved[record+40] == 3 && day.builder == 152 && city_location(city,bar)->construction == 2);
+    resume_suppliers("BBCY",1);
+    CHECK(!day.builder && !branch_sites_any(day.branch_sites) && city_slots(city,&day,SHAKE_BAR) == 18);
+    CHECK(city_at(city,corner) == 768+191 && day.kitchen.jobs[191].ticks == (540-150)*SIM_HZ &&
+          day.kitchen.jobs[197].ticks == (900-150)*SIM_HZ);
+    CHECK(counter_index(SHAKE_BAR,9) == 42 && counter_location(city,42) == bar &&
+          city_stock_limit(city,&day,KELP_SHAKE) == 90 && branch_start(city,bar,1,KELP_SHAKE));
+    resume_suppliers("BBCY",180*SIM_HZ-1);
+    CHECK(city_location(city,bar)->jobs[1].ticks == 1 && !branch_collect(city,bar,1));
+    resume_suppliers("BBCY",1);
+    CHECK(branch_collect(city,bar,1) && !branch_collect(city,bar,1) && counter_change(city,42,KELP_SHAKE,1));
+    roundtrip("BBCY");
+    CHECK(counter_location(city,37) == eighth && counter_count(city,37,KELP_SHAKE) == 1 &&
+          counter_count(city,42,KELP_SHAKE) == 1 && counter_held(city,-1) == 3);
+    fault(3,'X'); // A finished ninth shop also requires BBCY.
+}
+
 static void full_suppliers(void)
 {
     mixed_garden(true);
@@ -1994,6 +2059,7 @@ static void full_suppliers(void)
     eighth_bar(corner,bar);
     eighth_suppliers(corner);
     eighth_supplier_harvests();
+    ninth_bar(corner);
     teardown();
 }
 

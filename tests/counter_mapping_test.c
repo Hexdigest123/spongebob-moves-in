@@ -34,11 +34,12 @@ int main(void)
             CHECK(!labels[id-1] && !counter_location(NULL,id));
             labels[id-1] = counter_name(id);
             CHECK(!strcmp(counter_title(NULL,id),n == 1 ? shops[i].name : labels[id-1]));
-            city.counters[id-1][0].food = shops[i].food;
+            for (int j = 0; j < COUNTER_SIZE; ++j) city.counters[id-1][j].food = shops[i].food;
+            CHECK(counter_count(&city,id,shops[i].food) == COUNTER_SIZE);
         }
-        CHECK(counter_held(&city,shops[i].food) == BRANCH_LIMIT);
+        CHECK(counter_held(&city,shops[i].food) == BRANCH_LIMIT*COUNTER_SIZE);
     }
-    CHECK(counter_held(&city,-1) == COUNTER_SHOPS);
+    CHECK(counter_held(&city,-1) == COUNTER_SHOPS*COUNTER_SIZE);
     for (int id = 1; id <= COUNTER_SHOPS; ++id) {
         char expected[64];
         snprintf(expected,sizeof expected,"%s %d",chain_name(counter_station(id)),counter_number(id));

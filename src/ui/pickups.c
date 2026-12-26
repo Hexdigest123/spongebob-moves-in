@@ -302,6 +302,24 @@ static void use_margins(Layout *layout)
         layout->reserved[layout->occupied++] = layout->reserved[i];
 }
 
+// Only fill the shortfall. The rail starts more than 27 units below the
+// viewport edge, except for the level alert. Leave the alert clear even
+// when hidden. use_margins has already included signs along the edges.
+static int above_rail(const Layout *layout, Vector2 *cells, int count)
+{
+    Rectangle view = view_bounds();
+    Vector2 alert = {716,view.y+28};
+    // Work out from the middle on whole physical pixels at 640x360.
+    for (int i = 0; count < layout->count; ++i) {
+        float offset = ((i+1)/2)*22;
+        if (offset > view.width/2-12) break;
+        Vector2 p = {VIEW_W/2 + (i%2 ? offset : -offset),view.y+14};
+        if (CheckCollisionCircles(p,12,alert,15) || !clear_of_hud(layout,p,12)) continue;
+        cells[count++] = p;
+    }
+    return count;
+}
+
 static void place_markers(Layout *layout)
 {
     if (!layout->count) return;
@@ -374,6 +392,7 @@ static void place_markers(Layout *layout)
             count = n;
         }
     }
+    if (count < layout->count) count = above_rail(layout,cells,count);
     if (count < layout->count) layout->count = count;
     for (int i = 0; i < layout->count; ++i) {
         Marker *m = &layout->markers[i];

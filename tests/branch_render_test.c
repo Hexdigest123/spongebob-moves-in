@@ -23,7 +23,7 @@ static CityBranch shop = {.id=UINT64_C(0x100000008),.station=GRILL,.number=2,.at
 // Keep real type measurements for the plate and construction sign without
 // a graphics context.
 static ShopBadge drawing;
-static int digits, timers;
+static int digits, timers, green_timers;
 
 static void record_digit(Font font, const char *text, Vector2 p, float size, float spacing, Color tint)
 {
@@ -33,7 +33,9 @@ static void record_digit(Font font, const char *text, Vector2 p, float size, flo
         int rate = game.fast ? 20 : 1;
         if (game.day.builder == branch_target(b->station,b->number)) rate *= 2;
         CHECK(minutes*60+seconds == 1+(b->construction-1)/(rate*SIM_HZ));
-        CHECK(tint.a && tint.g > tint.r && tint.g > tint.b); // Assigned builder.
+        CHECK(tint.a);
+        if (tint.g > tint.r && tint.g > tint.b) ++green_timers;
+        else CHECK(tint.r == 255 && tint.g == 255 && tint.b == 255);
         ++timers;
         return;
     }
@@ -332,7 +334,7 @@ static void located_shop(CityBranch *row, int index, Viewport window)
     int step = fp.w < fp.h ? fp.w : fp.h;
     nearer->at = (Cell){b->at.x+step,b->at.y+step};
     int target = branch_target(b->station,b->number);
-    CHECK(target);
+    CHECK(branch_builder_station(-target) == b->station && branch_builder_number(target) == b->number);
     for (int night = 0; night <= 1; ++night) {
         game.sky_ticks = (night ? 750 : 300)*SIM_HZ;
         for (int zoom = ZOOM_MIN; zoom <= ZOOM_MAX; ++zoom) {
@@ -357,13 +359,20 @@ static void located_shop(CityBranch *row, int index, Viewport window)
             drawing = plate;
             float darkness = night_amount(game.sky_ticks);
             if (night) {
-                for (int fast = 0; fast <= 1; ++fast) {
-                    game.fast = fast;
-                    digits = timers = 0;
-                    site_ink(&game,&art,&scene,source,s,darkness);
-                    CHECK(digits == 1 && timers == 1);
+                // Only an on-site helper at this address turns its timer green.
+                nearer->construction = b->construction;
+                int assignments[] = {branch_target(nearer->station,nearer->number),-target,target};
+                for (int i = 0; i < 3; ++i) {
+                    game.day.builder = assignments[i];
+                    for (int fast = 0; fast <= 1; ++fast) {
+                        game.fast = fast;
+                        digits = timers = green_timers = 0;
+                        site_ink(&game,&art,&scene,source,s,darkness);
+                        CHECK(digits == 1 && timers == 1 && green_timers == (i == 2));
+                    }
                 }
                 game.fast = false;
+                nearer->construction = 0;
             }
 
             // Finish while highlighted. Only the open shop lights its glass.
@@ -402,6 +411,7 @@ static void located_shop(CityBranch *row, int index, Viewport window)
 // select that address, even when the neighboring queue spills into its column.
 static void chain_pickups(CityBranch *row, int food, Viewport window)
 {
+    CHECK(city_branch_count(game.city) == 64 && game.town.count+city_branch_count(game.city) == 72);
     Station station = row->station;
     int slots = gift_item(food) ? GIFT_SLOTS : station == FREEZER ? FREEZER_COUNT : branch_slots(station);
     for (int i = 0; i < BRANCH_LIMIT-1; ++i) {
@@ -433,7 +443,8 @@ static void chain_pickups(CityBranch *row, int food, Viewport window)
         game.pointer = mouse_pixel(window,(Vector2){last.x+last.width/2,last.y+last.height/2});
         ui.act = (Action){0};
         pickup_bubbles(&ui);
-        CHECK(ui.act.type == ACT_BRANCH_PICKUP && ui.act.value == (n-2)*BRANCH_JOB_COUNT+slots-1);
+        int index = (int)(b-city_branch(game.city,0));
+        CHECK(ui.act.type == ACT_BRANCH_PICKUP && ui.act.value == index*BRANCH_JOB_COUNT+slots-1);
     }
 
     // Move from the actual plate hit. Only this shop and its pickups leave
@@ -445,6 +456,9 @@ static void chain_pickups(CityBranch *row, int food, Viewport window)
     ShopBadge plate = shop_badge(&game,o.kind,box,facing,last,false);
     Vector2 hit = mouse_pixel(window,plate.center);
     restaurant_select(&game,pick(hit));
+    CHECK(game.panel == PRODUCTION_PANEL && game.branch_selected == last->id);
+    editor_action(&game,(Action){ACT_BRANCH_MOVE,branch_target(station,last->number-1)});
+    CHECK(game.tool == BROWSE && game.panel == PRODUCTION_PANEL && !game.branch_moving);
     editor_action(&game,(Action){ACT_BRANCH_MOVE,branch_target(station,last->number)});
     CHECK(game.tool == PLACE && game.pinned && branch_preview_current(&game) && game.branch_moving == last->id);
     game.camera = camera;
@@ -464,6 +478,28 @@ static void chain_pickups(CityBranch *row, int food, Viewport window)
     CHECK(pick(hit) == last->id && pickup_targets(&ui,NULL) == total);
     for (int i = 0; i < BRANCH_LIMIT-1; ++i)
         for (int j = 0; j < slots; ++j) row[i].jobs[j] = (Job){-1,0};
+}
+
+// Put the visible chain last. At full capacity, Find and the last pickup
+// must use purchase index 63 even though only eight branches are in view.
+static int offscreen_chains(CityBranch *branches, Station visible)
+{
+    int count = 0;
+    for (Station s = 0; s < STATION_COUNT; ++s) {
+        if (s == visible || !branch_slots(s)) continue;
+        int y = 100+6*s;
+        game.town.objects[game.town.count++] = (Object){chain_kind(s),0,y};
+        for (int n = 2; n <= BRANCH_LIMIT; ++n) {
+            CHECK(count < BRANCH_SITE_COUNT);
+            CityBranch *b = &branches[count];
+            *b = (CityBranch){.id=CITY_DYNAMIC+count,.station=s,.number=n,
+                              .at={6*(n-1),y},.slots=branch_slots(s)};
+            for (int j = 0; j < BRANCH_JOB_COUNT; ++j) b->jobs[j].food = -1;
+            ++count;
+        }
+    }
+    CHECK(count+BRANCH_LIMIT-1 == BRANCH_SITE_COUNT);
+    return count;
 }
 
 static void badges(Station station, int rear_cell, Image sheet, int food)
@@ -491,17 +527,21 @@ static void badges(Station station, int rear_cell, Image sheet, int food)
     int number = shop.number;
     Object origin = {kind,-8,7};
     int step = 5; // Tiles between shops along each axis.
-    CityBranch row[BRANCH_LIMIT-1];
+    game.town = (Town){.count=1,.objects={origin}};
+    CityBranch branches[BRANCH_SITE_COUNT];
+    int first_index = number == BRANCH_LIMIT ? offscreen_chains(branches,station) : 0;
+    CityBranch *row = branches+first_index;
     for (int i = 0; i < number-1; ++i) {
-        row[i] = (CityBranch){.station=station,.id=shop.id+3*i,.number=i+2,
+        // The visible IDs share their low word so comparisons need all 64 bits.
+        row[i] = (CityBranch){.station=station,.id=shop.id+((uint64_t)i<<32),.number=i+2,
                              .at={origin.x+step*(i+1),origin.y-step*(i+1)},.slots=branch_slots(station)};
         for (int j = 0; j < BRANCH_JOB_COUNT; ++j) row[i].jobs[j].food = -1;
     }
     CityBranch *newest = &row[number-2];
     City *saved = game.city;
-    City chain = {.story=&game.day,.branches=row,.branch_capacity=BRANCH_LIMIT-1};
+    City chain = {.story=&game.day,.branches=branches,.branch_capacity=BRANCH_SITE_COUNT};
     game.city = &chain;
-    // Keep half a spacing beyond both end plates. Eight shops need a
+    // Keep half a spacing beyond both end plates. Nine shops need a
     // wider window even at minimum zoom. Keep the half-size mouse test.
     float mid = step*(number-1)*.5f, span = number*project(step,-step).x;
     int width = (int)ceilf(fmaxf(VIEW_W,span*zoom_scale(ZOOM_MIN))*.5f);
@@ -510,7 +550,6 @@ static void badges(Station station, int rear_cell, Image sheet, int food)
     while (game.camera.zoom > ZOOM_MIN && span*zoom_scale(game.camera.zoom) > view_bounds().width)
         --game.camera.zoom;
     CHECK(span*zoom_scale(game.camera.zoom) <= view_bounds().width);
-    game.town = (Town){.count=1,.objects={origin}};
     game.branch_station = station;
     for (int facing = 0; facing < facings(kind); ++facing) {
         game.branch_number = number == 2 ? 0 : number; // Legacy preview fixtures omit the 2.
@@ -519,7 +558,7 @@ static void badges(Station station, int rear_cell, Image sheet, int food)
         Object o = branch_object(newest);
         Rectangle box = object_box(&game,&art,o,facing);
         Rectangle original = object_box(&game,&art,game.town.objects[0],facing);
-        chain.branch_count = number-2;
+        chain.branch_count = first_index+number-2;
         game.branch_preview = true;
         int original_number = station == GRILL || number == 2 ? 0 : 1;
         CHECK(shop_badge(&game,kind,original,facing,NULL,false).number == original_number);
@@ -527,7 +566,8 @@ static void badges(Station station, int rear_cell, Image sheet, int food)
         CHECK(preview.number == number && !preview.branch && !pick(preview.center));
         check_digit(preview);
         game.branch_preview = false;
-        chain.branch_count = number-1;
+        ++chain.branch_count;
+        CHECK(city_numbered(&chain,station,number) == newest && city_location(&chain,newest->id) == newest);
         ShopBadge first = shop_badge(&game,kind,original,facing,NULL,false);
         ShopBadge plate = shop_badge(&game,kind,box,facing,newest,false);
         CHECK(first.number == (station == GRILL ? 0 : 1) && !first.branch);
@@ -575,7 +615,7 @@ static void badges(Station station, int rear_cell, Image sheet, int food)
         ShopBadge wide = shop_badge(&game,kind,box,facing,&longer,true);
         CHECK(wide.number == 12 && wide.scale == plate.scale && wide.max_width == plate.max_width);
         CHECK(shop_plate_limit(wide) == wide.max_width);
-        if (number > 2) located_shop(row,number-2,window);
+        if (number > 2) located_shop(branches,first_index+number-2,window);
         if (number == BRANCH_LIMIT) chain_pickups(row,food,window);
     }
     game.branch_number = 0;
@@ -599,7 +639,7 @@ static void shop_pickups(CityBranch *ready, int food)
     if (gift_item(food)) ready->slots = GIFT_SLOTS;
     if (ready->station == FREEZER) ready->slots = FREEZER_COUNT;
     for (int i = 0; i < ready->slots; ++i) ready->jobs[i] = (Job){food,0};
-    int first = (ready->number-2)*BRANCH_JOB_COUNT;
+    int first = (int)(ready-city_branch(game.city,0))*BRANCH_JOB_COUNT;
     Ui ui = {.game=&game,.art=&art,.live=true};
     Object o = branch_object(ready);
     for (int facing = 0; facing < facings(o.kind); ++facing) {
@@ -895,6 +935,16 @@ static void occupy_grill(City *city, const CityBranch *b)
     city_occupy(city,branch_object(b),fp,b->id);
 }
 
+static Action helper_button(const CityBranch *b, int command)
+{
+    restaurant_select(&game,b->id);
+    CHECK(game.panel == RESTAURANT_PANEL && game.branch_selected == b->id);
+    game.pointer = (Vector2){650,520};
+    Action button = menus(&game,&art,false);
+    CHECK(button.type == ACT_BRANCH_BUILDER && button.value == command);
+    return button;
+}
+
 // With the panel open the other resident stands still. A blocked street
 // must not keep Patrick pacing, even if a single sidestep is always possible.
 static void builder_detours(int target)
@@ -935,6 +985,8 @@ static void builder(int number)
     CityQuote q;
     for (int x = 0; x >= -1; --x)
         CHECK(city_quote(city,(Cell){x,1},&q) && city_purchase(city,q));
+    // The ninth address needs room for six older grills behind the two sites.
+    if (number >= 9) CHECK(city_quote(city,(Cell){3,2},&q) && city_purchase(city,q));
     for (int y = 9; y < 18; ++y)
         for (int x = -9; x < 0; ++x)
             if (city_obstacle(city,(Cell){x,y})) CHECK(city_clear(city,(Cell){x,y},0));
@@ -962,11 +1014,31 @@ static void builder(int number)
     game.neighbors[PATRICK] = (Cell){1,15};
     int target = branch_target(GRILL,number);
     CHECK(target && branch_builder_number(-target) == number && branch_builder_station(target) == GRILL);
-    game.day.builder = -target;
     walk_reset(&game);
     Walker *w = &game.walkers[PATRICK];
+    // Keep both commands from the previous address. Neither should apply
+    // after switching sites, even when the button shows the same operation.
+    int prior = branch_target(GRILL,other->number);
+    Action old_send = helper_button(other,prior);
+    editor_action(&game,old_send);
+    CHECK(game.day.builder == -prior);
+    Action old_recall = helper_button(other,-prior);
+    editor_action(&game,old_recall);
+    CHECK(!game.day.builder);
+    Action send = helper_button(site,target);
+    editor_action(&game,old_send);
+    CHECK(!game.day.builder && game.panel == RESTAURANT_PANEL);
+    editor_action(&game,send);
+    CHECK(game.day.builder == -target && game.panel == NO_PANEL);
     walk_step(&game,1);
     CHECK(w->build_site == -target && w->build_mark.x < 0);
+    Action recall = helper_button(site,-target);
+    editor_action(&game,old_recall);
+    CHECK(game.day.builder == -target && game.panel == RESTAURANT_PANEL);
+    editor_action(&game,recall);
+    walk_step(&game,1);
+    CHECK(!game.day.builder && !w->build_site && game.panel == NO_PANEL);
+    editor_action(&game,helper_button(site,target));
     for (int i = 0; i < TRIP_LIMIT && game.day.builder < 0; ++i) walk_step(&game,1);
     CHECK(game.day.builder == target && w->build_site == target && w->cell.x < 0);
     walk_reset(&game);
@@ -1015,7 +1087,7 @@ int main(void)
         {OVEN,10,BUN},{FRUIT,15,APPLE},{JUICER,13,APPLE_JUICE},{FREEZER,14,SEA_SALT},
         {FLORIST,12,BOUQUET},{PERFUMERY,-1,CAPSIZE},{SHAKE_BAR,-1,KELP_SHAKE},{GRILL,8,PATTY}
     };
-    CHECK(BRANCH_LIMIT == 8 && sizeof shops/sizeof *shops == 8);
+    CHECK(BRANCH_LIMIT == 9 && sizeof shops/sizeof *shops == 8);
     for (int number = 2; number <= BRANCH_LIMIT; ++number) {
         shop.number = number;
         for (size_t i = 0; i < sizeof shops/sizeof *shops; ++i) {

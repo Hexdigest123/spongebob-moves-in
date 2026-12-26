@@ -116,6 +116,9 @@ static void boundaries(void)
         stage((CityProgress){goal.homes-1,UINT64_MAX},i);
         stage((CityProgress){UINT64_MAX,goal.meals-1},i);
         stage(goal,i+1);
+        stage((CityProgress){goal.homes+1,goal.meals},i+1);
+        stage((CityProgress){goal.homes,goal.meals+1},i+1);
+        stage((CityProgress){goal.homes+1,goal.meals+1},i+1);
     }
     uint64_t last = 1+UINT64_MAX/100;
     CHECK(city_allowance(maximum,GRILL) == last);
