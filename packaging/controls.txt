@@ -133,6 +133,8 @@ Wave 48 or later (BBCL). Back up before switching builds.
 The Seed Shop shows 24 plots per page. Shift actions reach both pages.
 With a City plot placed, Shift-click a crop at the Seed Shop or any plot.
 Use -/+ to choose how many to plant and check the total before paying.
+The garden and pot menus show how much of a new harvest will fit after
+you collect matching crops already planted. You can still plant the full order.
 Shift-click a ripe crop to harvest every ready plot with room in the pantry.
 With 24 plots, try 14 for kelp if four blenders are running. For six
 blenders, try 20 kelp plots and keep eight kelp in reserve between harvests.

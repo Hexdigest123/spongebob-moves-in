@@ -1474,7 +1474,9 @@ plots first. Jobs 72–83 belong to plots 13–24 and jobs 84–89 to pots
 7–12. Plots 25–48 use jobs 90–113. Use `job_slot` for each range.
 The array of physical sites stays in purchase order.
 The Seed Shop shows up to 24 jobs per page. Shift-click a crop to set
-the quantity and review the total across the whole garden. Shift-collect
+the quantity and review the total across the whole garden. `planting_room`
+in `src/story.c` counts growing and ripe batches of that ingredient across
+both pages or all pots before showing how much of the new order fits. Shift-collect
 skips full stacks and keeps those batches ready. `src/{game.h,editor.c,story.c}` and
 `src/ui/{activities,level,menus,neighborhood,production,recipes,tasks}.c`
 handle individual plots and Seed Shop quantity, cost and timing. The

@@ -2323,6 +2323,7 @@ static void full_city_pots(int pots)
     CHECK(k->stock[CUP_CORAL] == 1 && available_slot(&game) == slot);
     k->coins = 100;
     k->stock[SEA_FLOWER] = limit-1; // Room for one; the warning must still allow planting five.
+    CHECK(planting_room(&game,SEA_FLOWER) == 1);
     game.batch_shift = true;
     press(1064,379,ACT_START_ALL);
     CHECK(game.planting.maximum == 5 && game.planting.slot == slot && k->coins == 100);
@@ -2333,6 +2334,7 @@ static void full_city_pots(int pots)
     press(919,264,ACT_PLANT_DELTA);
     press(807,480,ACT_PLANT_CONFIRM);
     CHECK(!k->coins && k->jobs[slot].food == SEA_FLOWER && k->jobs[55].food == SEA_FLOWER && k->jobs[56].food < 0);
+    CHECK(!planting_room(&game,SEA_FLOWER) && planting_room(&game,CUP_CORAL) == limit-1);
     int cost = 30*(pots-5);
     k->coins = cost;
     press(1064,518,ACT_START_ALL); // Shift from the busy last pot fills the other vacancies.
@@ -2803,6 +2805,18 @@ static void paged_garden(void)
     FirstDay *d = &game.day;
     Kitchen *k = &d->kitchen;
     uint64_t all = (UINT64_C(1)<<48)-1;
+    // Forty onion plots across both pages are already spoken for. Only
+    // five of the next eight whole batches fit, even with 91 empty spaces.
+    Kitchen before = *k;
+    k->stock[ONION] = city_stock_limit(game.city,d,ONION)-91;
+    for (int i = 0; i < 40; ++i) CHECK(day_start(d,job_slot(FARM,i),ONION));
+    k->jobs[job_slot(FARM,39)].ticks = 0;
+    CHECK(planting_room(&game,ONION) == 10);
+    CHECK(city_original_collect(game.city,d,job_slot(FARM,39)));
+    CHECK(planting_room(&game,ONION) == 10);
+    k->stock[ONION] -= 5;
+    CHECK(planting_room(&game,ONION) == 16);
+    *k = before;
     story_click(&game,2);
     CHECK(!game.garden_page && available_slot(&game) == 0);
     Action right = garden_click(910,182,ACT_GARDEN_PAGE,KEY_LEFT_SHIFT);

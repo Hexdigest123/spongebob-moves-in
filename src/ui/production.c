@@ -310,14 +310,6 @@ static const char *costs(const Ui *ui, int food, float y, RowLayout layout)
     return missing;
 }
 
-// Harvesting takes whole batches. A full pantry never prevents planting,
-// but the player needs to know how much of this order currently fits.
-static int harvest_room(const Game *g, int food)
-{
-    int room = city_stock_limit(g->city,&g->day,food)-g->day.kitchen.stock[food];
-    return room > 0 ? room : 0;
-}
-
 // Plots and pots only cost coins. Show the same affordable quantity as the
 // review, with the harvest separate from the destination number.
 static const char *planting_costs(const Ui *ui, int food, int slot, float y)
@@ -337,24 +329,24 @@ static const char *planting_costs(const Ui *ui, int food, int slot, float y)
     int cost = quantity ? quantity*recipe->price : recipe->price;
     ui_image(ui,ui->art->ui[UI_COINS],(Rectangle){568,y-20,40,40},WHITE,true);
     label(ui,TextFormat("%d / %d",k->coins,cost),692,y,158,24,k->coins < cost ? UI_CORAL : UI_KELP);
-    int room = harvest_room(g,food), harvest = quantity*recipe->yield;
+    int room = planting_room(g,food), harvest = quantity*recipe->yield;
     bool fits = harvest <= room;
     const char *unavailable = !pots ? "No empty plot here" : empty ? "This pot is busy" : "No free pot";
     const char *hint = !number ? unavailable : !quantity ? "Need coins" :
-                       fits ? TextFormat("Harvest: %d",harvest) : TextFormat("Room: %d of %d",room,harvest);
+                       fits ? TextFormat("Harvest: %d",harvest) : TextFormat("Fits: %d of %d",room,harvest);
     label(ui,hint,867,y,176,23,number && quantity && fits ? UI_CREAM : UI_CORAL);
     if (pots) {
         const char *target = g->batch_shift ? TextFormat("%d empty",empty) :
                              number ? TextFormat("Pot %d",number) : "Occupied";
         label(ui,target,1064,y-26,176,25,UI_SEA);
         if (!g->batch_shift) return "Plant";
-        if (!review_planting(g)) return "Fill slots";
     }
+    if (g->batch_shift && !review_planting(g)) return "Fill slots";
     if (!number || !quantity) return g->batch_shift ? "Review cost" : "Plant";
     return g->batch_shift ? TextFormat("Review x%d",quantity) : TextFormat("Plant on %d",number);
 }
 
-static void recipe_row(Ui *ui, const CityBranch *branch, int food, int slot, int boost, float y, float height, bool paged)
+static void recipe_row(Ui *ui, const CityBranch *branch, int food, int slot, int boost, float y, float height)
 {
     const Game *g = ui->game;
     const FirstDay *d = &g->day;
@@ -367,7 +359,7 @@ static void recipe_row(Ui *ui, const CityBranch *branch, int food, int slot, int
     bool fits = city_batch_fits(g->city,d,food);
     bool compact = (recipe->station == JUICER || recipe->station == GRILL) &&
                    height < 80 && enabled && fits;
-    if (compact || paged) {
+    if (compact || recipe->station == FARM) {
         layout.button_y = -22;
         layout.button_height = 44;
     }
@@ -391,7 +383,7 @@ static void recipe_row(Ui *ui, const CityBranch *branch, int food, int slot, int
         DrawRectangleRounded((Rectangle){548, row.y + 3, 416, height - 6}, 0.22f, 8, UI_SEA);
     }
     Rectangle button = {976, y + layout.button_y, 176, layout.button_height};
-    if (paged || recipe->station == POTS) {
+    if (recipe->station == FARM || recipe->station == POTS) {
         const char *caption = ui->draw ? planting_costs(ui,food,slot,y) : NULL;
         ui_bar_button(ui,UI_GREEN,button,caption,start,enabled);
         return;
@@ -786,10 +778,10 @@ static void plant_panel(Ui *ui)
         label(ui,TextFormat("%d / %d %s",count,g->planting.maximum,pots ? "pots" : "plots"),691,265,321,38,UI_CREAM);
         label(ui,TextFormat("%d x %d coins   =   %d coins total",count,recipes[food].price,cost),
               692,321,610,28,UI_HONEY);
-        int harvest = count*recipes[food].yield, room = harvest_room(g,food);
+        int harvest = count*recipes[food].yield, room = planting_room(g,food);
         const char *summary = !current ? "The planting order changed. Cancel and review again." :
-            room < harvest ? TextFormat("Harvest: %d     Room now: %d     Coins left: %d",
-                                        harvest,room,g->planting.balance-cost) :
+            room < harvest ? TextFormat("After current crops: %d of %d fit     Coins left: %d",
+                                        room,harvest,g->planting.balance-cost) :
                              TextFormat("Harvest: %d     Coins left after planting: %d",
                                         harvest,g->planting.balance-cost);
         label(ui,summary,640,395,748,27,current && room >= harvest ? UI_SEA : (Color){162,43,24,255});
@@ -921,7 +913,7 @@ void production_panel(Ui *ui)
     }
     float y = 286 + extra + step / 2;
     for (int i = 0; i < count; ++i) {
-        recipe_row(ui, branch, foods[i], slot, boost, y, step - 8, paged);
+        recipe_row(ui, branch, foods[i], slot, boost, y, step - 8);
         y += step;
     }
     if (market) market_shelf(ui,branch);

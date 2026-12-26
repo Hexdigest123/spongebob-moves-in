@@ -1685,6 +1685,22 @@ static CityId planting_shop(const Game *g)
     return g->station == POTS && g->slot == -1 ? g->house_selected : 0;
 }
 
+// Estimate the space left for a new planting after collecting every
+// matching crop, including ripe batches and plots on the other page.
+// This is a warning only: the player can use or sell stock before harvest.
+int planting_room(const Game *g, int food)
+{
+    if ((unsigned)food >= FOOD_COUNT) return 0;
+    Station station = recipes[food].station;
+    if (station != FARM && station != POTS) return 0;
+    const Kitchen *k = &g->day.kitchen;
+    int room = city_stock_limit(g->city,&g->day,food)-k->stock[food];
+    int yield = recipes[food].yield, slots = day_slots(&g->day,station);
+    for (int i = 0; i < slots && room > 0; ++i)
+        if (k->jobs[job_slot(station,i)].food == food) room -= yield;
+    return room > 0 ? room-room%yield : 0;
+}
+
 bool planting_current(const Game *g)
 {
     int food = g->planting.food;

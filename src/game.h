@@ -369,6 +369,7 @@ static inline uint64_t empty_planting_slots(const FirstDay *day, Station station
 
 GardenStatus garden_status(const Game *g, int page);
 bool planting_current(const Game *g);
+int planting_room(const Game *g, int food);
 
 static inline bool pot_offer_current(const Game *g)
 {
