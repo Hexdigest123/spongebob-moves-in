@@ -719,20 +719,25 @@ static void help_panel(Ui *ui)
 
 /* ---------------------------------------------------------------- messages */
 
-static void toast(const Ui *ui, float y)
+static void fitted_toast(const Ui *ui, float y, float width)
 {
     const Game *g = ui->game;
     if (!ui->draw || g->message_time <= 0 || !g->message[0])
         return;
     float a = fminf(1.0f, g->message_time / 0.4f);
     Font bf = body_font(ui);
-    float ts = ui_fit(bf, g->message, 28, 700);
+    float ts = ui_fit(bf, g->message, 28, width);
     Vector2 m = ui_measure(bf, g->message, ts);
-    Rectangle r = {640 - m.x / 2 - 28, y, m.x + 56, m.y + 20};
+    Rectangle r = {640 - m.x / 2 - TOAST_PAD, y, m.x + 2*TOAST_PAD, m.y + 20};
     DrawRectangleRounded((Rectangle){r.x, r.y + 4, r.width, r.height}, 1.0f, 12, ColorAlpha(BLACK, 0.25f * a));
     DrawRectangleRounded(r, 1.0f, 12, ColorAlpha(UI_SEA, 0.86f * a));
     DrawRectangleRoundedLinesEx(r, 1.0f, 12, 2.5f, ColorAlpha(UI_AQUA, 0.7f * a));
     DrawTextEx(bf, g->message, (Vector2){roundf(640 - m.x / 2), roundf(r.y + 10)}, ts, ts * 0.02f, ColorAlpha(UI_CREAM, a));
+}
+
+static void toast(const Ui *ui, float y)
+{
+    fitted_toast(ui,y,TOAST_TEXT);
 }
 
 static void discovery(Ui *ui)
@@ -797,6 +802,7 @@ Action menus(const Game *game, const Art *art, bool draw)
         toast(&ui,game->level_ticks ? 106 : 22);
         return ui.act;
     }
+    float toast_text = TOAST_TEXT;
     if (game->mode == STORY) {
         if (game->panel == CLEAR_PANEL && game->cake.preview) {
             ui.live = true;
@@ -807,7 +813,7 @@ Action menus(const Game *game, const Art *art, bool draw)
         if (draw && game->clock.ticks < game->cake.until) cake_burst(&ui);
         finds_map(&ui);
         if (game->tool == BROWSE) {
-            story_hud(&ui);
+            toast_text = story_hud(&ui);
             finds_button(&ui);
         }
     }
@@ -861,7 +867,7 @@ Action menus(const Game *game, const Art *art, bool draw)
         if (game->mode == STORY) pickup_effects(&ui);
         float y = view_bounds().y + (game->tool == BROWSE ? 110 : 132);
         level_banner(&ui,y+28);
-        if (!cake_airborne(game)) toast(&ui,game->level_ticks ? y+70 : y);
+        if (!cake_airborne(game)) fitted_toast(&ui,game->level_ticks ? y+70 : y,toast_text);
     }
 
     if (game->panel != NO_PANEL) {

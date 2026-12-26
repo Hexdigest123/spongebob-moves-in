@@ -557,7 +557,7 @@ static void garden_goals(City *city)
     CHECK(hit(1015,589).type == ACT_LOT);
 
     // Even with every earned City plot bought, Story plot seven still needs 40 wishes.
-    CHECK(CITY_GROWER_STEPS == 8);
+    CHECK(CITY_GROWER_STEPS == 9);
     for (int step = 4; step <= CITY_GROWER_STEPS; ++step) {
         city->home_count = 5+10*step;
         city->homes[0].wish.served = 100*step;
@@ -645,12 +645,13 @@ static const Station chains[] = {GRILL,SHAKE_BAR,OVEN,JUICER,FREEZER,FRUIT,FLORI
 static void grow_to(size_t homes, int meals)
 {
     City *city = game.city;
-    // Keep x=27..35 clear for growers. The next ten homes fit in one more parcel.
-    if (!city_branch_count(city) && homes > 85) {
+    // Keep x=27..35 clear for growers. Buy another parcel for each ten homes.
+    for (int row = 0; !city_branch_count(city) && homes > 85u+10u*row; ++row) {
+        if (city_owned(city,(Cell){TOWN_SIZE,row*DAY_EDGE})) continue;
         CityQuote quote;
-        CHECK(city_quote(city,(Cell){4,0},&quote) && city_purchase(city,quote));
+        CHECK(city_quote(city,(Cell){4,row},&quote) && city_purchase(city,quote));
         for (int i = 0; i < CITY_CELLS; ++i) {
-            Cell at = {TOWN_SIZE+i%DAY_EDGE,i/DAY_EDGE};
+            Cell at = {TOWN_SIZE+i%DAY_EDGE,row*DAY_EDGE+i/DAY_EDGE};
             if (!city_obstacle(city,at)) continue;
             CHECK(city_clear(city,at,0));
             game.day.outer_cleared = true;
@@ -660,6 +661,7 @@ static void grow_to(size_t homes, int meals)
     if (city_branch_count(city) && city_owned(city,(Cell){end,0})) end += DAY_EDGE;
     for (int y = 1; y < TOWN_SIZE && city_home_count(city) < homes; y += 3)
         for (int x = 1; x < end && city_home_count(city) < homes; x += 2) {
+            if (!city_branch_count(city) && x >= TOWN_SIZE-DAY_EDGE && x < TOWN_SIZE) continue;
             Cell at = {x,y};
             if (city_house_check(city,&game.town,at,1,0) != PLACE_OK) continue;
             CHECK(city_house_buy(city,&game.town,at,1));
@@ -861,7 +863,7 @@ static void last_page(Station station, int index)
     Kitchen *k = &d->kitchen;
     bool pots = station == POTS;
     int total = day_slots(d,station), page = (total-1)/24, first = page*24;
-    CHECK(pots ? total == 48 || total == 54 : total == 96 || total == 108);
+    CHECK(pots ? total == 48 || total == 54 || total == 60 : total == 96 || total == 108 || total == 120);
     int next = job_slot(station,first), last = job_slot(station,total-1);
     int food = pots ? SEA_FLOWER : FOOD_KELP, price = recipes[food].price;
     int y = pots ? 444 : 592, x = total-first == 24 ? 1127 : 1088;
@@ -915,7 +917,9 @@ static void last_page(Station station, int index)
     press(1170,106,ACT_CLOSE);
     open_grid(station);
     CHECK(game.garden_page == page && available_slot(&game) == last);
-    CHECK(!strcmp(ui_planting_caption(&game,total,1),pots ? "Plant" : total == 96 ? "Plant on 96" : "Plant on 108"));
+    char caption[32];
+    snprintf(caption,sizeof caption,"Plant on %d",total);
+    CHECK(!strcmp(ui_planting_caption(&game,total,1),pots ? "Plant" : caption));
     press(1064,y,ACT_START_JOB);
     CHECK(k->coins == coins-total*price && k->jobs[last].food == food);
     k->jobs[last].ticks = 1;
@@ -983,7 +987,7 @@ static void garden_progression(void)
     CHECK(day_clear(d,(Cell){0,0},0));
     grow_to(15,100);
     CHECK(city_plot_limit(game.city,d) == 24);
-    for (int number = 4; number <= 108; ++number) {
+    for (int number = 4; number <= 120; ++number) {
         bool journal = number >= 36 && number%12 == 0;
         if (number == 25) garden_expansion(25,200,36,72,18,"+12 plots: 25 homes, 200 meals");
         else if (number == 37) garden_expansion(35,300,48,96,24,"+12 plots: 35 homes, 300 meals");
@@ -992,6 +996,7 @@ static void garden_progression(void)
         else if (number == 73) garden_expansion(65,600,84,168,42,"+12 plots: 65 homes, 600 meals");
         else if (number == 85) garden_expansion(75,700,96,192,48,"+12 plots: 75 homes, 700 meals");
         else if (number == 97) garden_expansion(85,800,108,216,54,"+12 plots: 85 homes, 800 meals");
+        else if (number == 109) garden_expansion(95,900,120,240,60,"+12 plots: 95 homes, 900 meals");
         else editor_action(&game,(Action){journal ? ACT_GUIDE : ACT_BUILD,0});
         int cost = number <= 12 ? day_plot_price(d) : 400;
         char offer[40];
@@ -1019,18 +1024,18 @@ static void garden_progression(void)
         CHECK(day_slots(d,FARM) == number && d->kitchen.coins == coins-cost);
         if (number == 24 || number == 25 || number == 48 || number == 49 || number >= 72)
             grid_controls(FARM);
-        if (number == 96)
+        if (number == 96 || number == 108)
             last_page(FARM,town_at(&game.town,footprints,d->extra_plots[number-1-START_PLOTS]));
     }
-    CHECK(d->city_plots == 96 && !strcmp(garden_goal(&game),"All 108 plots placed!"));
-    grow_to(95,900);
-    CHECK(city_plot_limit(game.city,d) == 108 && !strcmp(garden_goal(&game),"All 108 plots placed!"));
+    CHECK(d->city_plots == 108 && !strcmp(garden_goal(&game),"All 120 plots placed!"));
+    grow_to(105,1000);
+    CHECK(city_plot_limit(game.city,d) == 120 && !strcmp(garden_goal(&game),"All 120 plots placed!"));
     editor_action(&game,(Action){ACT_GUIDE,0});
     CHECK(hit(995,475).type == ACT_BLOCK);
     editor_action(&game,(Action){ACT_BUILD,0});
     CHECK(hit(1015,589).type == ACT_BLOCK);
     editor_action(&game,(Action){ACT_LOT,PLOT_OFFER});
-    CHECK(game.panel == BUILD_PANEL && game.tool == BROWSE && day_slots(d,FARM) == 108);
+    CHECK(game.panel == BUILD_PANEL && game.tool == BROWSE && day_slots(d,FARM) == 120);
     press(424,72,ACT_CITY);
     CHECK(hit(260,80).type == ACT_BLOCK);
     press(254,625,ACT_CLOSE);
@@ -1046,15 +1051,16 @@ static void garden_progression(void)
         find_in_move_list(i);
         story_click(&game,i);
         CHECK(game.panel == PRODUCTION_PANEL && game.station == FARM && game.slot == job_slot(FARM,number-1));
-        if (number >= 97) CHECK(game.slot == 198+number-97 && !game.garden_page);
+        if (number >= 109) CHECK(game.slot == 216+number-109 && !game.garden_page);
+        else if (number >= 97) CHECK(game.slot == 198+number-97 && !game.garden_page);
         else if (number >= 85) CHECK(game.slot == 180+number-85 && !game.garden_page);
         else if (number >= 73) CHECK(game.slot == 162+number-73 && !game.garden_page);
         editor_action(&game,(Action){ACT_CLOSE,0});
     }
-    CHECK(number == 108 && !city_branch_count(game.city));
+    CHECK(number == 120 && !city_branch_count(game.city));
     Cell last = d->extra_plots[number-1-START_PLOTS];
     last_page(FARM,town_at(&game.town,footprints,last));
-    CHECK(day_start(d,209,POTATO));
+    CHECK(day_start(d,227,POTATO));
     int seconds;
     Action target = ui_producer_target(&game,POTATO,&seconds);
     CHECK(target.type == ACT_FIND && target.value == SEED_SHOP && seconds == recipes[POTATO].seconds);
@@ -1099,8 +1105,8 @@ static void orchard_progression(void)
     expansion_town();
     City *city = game.city;
     FirstDay *d = &game.day;
-    // Cover 54 of each tree, 95 homes and the next parcel.
-    d->kitchen.coins = 500000;
+    // Cover 60 of each tree, 105 homes and the next parcel.
+    d->kitchen.coins = 600000;
     editor_action(&game,(Action){ACT_LEVEL,0});
     press(495,604,ACT_BUILD);
     press(830,148,ACT_BUILD_PAGE);
@@ -1115,7 +1121,7 @@ static void orchard_progression(void)
 
     static const struct { int homes, meals, trees, per_kind; } stages[] = {
         {0,0,24,6}, {15,100,48,12}, {25,200,72,18}, {35,300,96,24}, {45,400,120,30}, {55,500,144,36},
-        {65,600,168,42}, {75,700,192,48}, {85,800,216,54}
+        {65,600,168,42}, {75,700,192,48}, {85,800,216,54}, {95,900,240,60}
     };
     for (size_t s = 0; s < sizeof stages/sizeof *stages; ++s) {
         if (s) {
@@ -1169,8 +1175,8 @@ static void orchard_progression(void)
         }
         CHECK(day_trees(d,-1) == stages[s].trees && !city_branch_count(city));
     }
-    grow_to(95,900);
-    CHECK(city_orchard_capacity(city,d) == 216 && city_pot_limit(city,d) == 54);
+    grow_to(105,1000);
+    CHECK(city_orchard_capacity(city,d) == 240 && city_pot_limit(city,d) == 60);
     CHECK(hit(1021,593).type == ACT_BLOCK && hit(1021,531).type == ACT_FIND);
     city_free(city);
     game.city = NULL;
@@ -1229,7 +1235,7 @@ static void pot_progression(void)
     d->construction[FLOWER_LOT] = 0;
     CHECK(city_pot_limit(city,d) == 6 && hit(385,566).type == ACT_BLOCK);
     Action previous = {0};
-    for (int n = 0; n < 54; ++n) {
+    for (int n = 0; n < 60; ++n) {
         if (n == 6) {
             CHECK(hit(640,369).type == ACT_BLOCK && !d->kitchen.coins);
             d->kitchen.coins = balance;
@@ -1244,6 +1250,7 @@ static void pot_progression(void)
         else if (n == 36) pot_expansion(65,600,42);
         else if (n == 42) pot_expansion(75,700,48);
         else if (n == 48) pot_expansion(85,800,54);
+        else if (n == 54) pot_expansion(95,900,60);
         int lot = pot_lot(n), price = n < 6 ? 0 : 400;
         if (n >= 30) CHECK(lot == 76+n-30);
         int coins = d->kitchen.coins, xp = d->kitchen.xp;
@@ -1286,7 +1293,7 @@ static void pot_progression(void)
         CHECK(game.tool == BROWSE && day_slots(d,POTS) == n+1);
         CHECK(d->kitchen.coins == coins-price && d->kitchen.xp == xp+5);
         grid_controls(POTS);
-        if (n == 47) last_page(POTS,day_lot_index(d,lot));
+        if (n == 47 || n == 53) last_page(POTS,day_lot_index(d,lot));
         previous = confirm;
         if (n >= 12) {
             int index = day_lot_index(d,lot);
@@ -1294,7 +1301,8 @@ static void pot_progression(void)
             find_in_move_list(index);
             story_click(&game,index);
             CHECK(game.panel == PRODUCTION_PANEL && game.station == POTS && game.slot == job_slot(POTS,n));
-            if (n >= 48) CHECK(lot == 94+n-48 && game.slot == 210+n-48 && !game.garden_page);
+            if (n >= 54) CHECK(lot == 100+n-54 && game.slot == 228+n-54 && !game.garden_page);
+            else if (n >= 48) CHECK(lot == 94+n-48 && game.slot == 210+n-48 && !game.garden_page);
             else if (n >= 42) CHECK(lot == 88+n-42 && game.slot == 192+n-42 && !game.garden_page);
             else if (n >= 36) CHECK(lot == 82+n-36 && game.slot == 174+n-36 && !game.garden_page);
             editor_action(&game,(Action){ACT_CLOSE,0});
@@ -1305,17 +1313,17 @@ static void pot_progression(void)
         CHECK(game.panel == BUILD_PANEL && game.tool == BROWSE);
     }
     CHECK(hit(640,369).type == ACT_BLOCK && day_placed(d,LAST_CITY_POT));
-    grow_to(95,900);
+    grow_to(105,1000);
     press(385,566,ACT_GIFT_EXPANSION);
     CHECK(game.overview.page == 1 && hit(365,80).value == GIFT_PAGE);
     press(365,80,ACT_BUILD);
-    CHECK(city_pot_limit(city,d) == 54 && hit(640,369).type == ACT_BLOCK && !city_branch_count(city));
+    CHECK(city_pot_limit(city,d) == 60 && hit(640,369).type == ACT_BLOCK && !city_branch_count(city));
     editor_action(&game,(Action){ACT_CLOSE,0});
     int last = day_lot_index(d,LAST_CITY_POT);
     last_page(POTS,last);
-    CHECK(day_start(d,215,CUP_CORAL));
+    CHECK(day_start(d,233,CUP_CORAL));
     CHECK(day_production_step(d,recipes[CUP_CORAL].seconds*SIM_HZ,false));
-    CHECK(story_pot_target(&game,CUP_CORAL) == 53);
+    CHECK(story_pot_target(&game,CUP_CORAL) == 59);
     editor_action(&game,(Action){ACT_PANTRY,0});
     editor_action(&game,(Action){ACT_FIND_POT,CUP_CORAL});
     CHECK(game.panel == NO_PANEL && game.find_left && game.find_index == last);
@@ -1327,7 +1335,7 @@ static void pot_progression(void)
     int shop = day_lot_index(d,PERFUME_LOT);
     story_click(&game,shop);
     press(974,474,ACT_FLOWER_STATION);
-    CHECK(game.station == POTS && game.garden_page == 2 && hit(1088,278).value == 215);
+    CHECK(game.station == POTS && game.garden_page == 2 && hit(1088,312).value == 233);
     editor_action(&game,(Action){ACT_FLOWER_STATION,FLORIST});
     CHECK(game.station == POTS && game.garden_page == 2);
     press(820,614,ACT_FLOWER_STATION);
@@ -1850,8 +1858,8 @@ static void shop_progression(void)
     CityMilestone preview = city_milestone(city_progress(city),0);
     CHECK(preview.station == STATION_COUNT && preview.locations == 10);
     CHECK(preview.goal.homes == 95 && preview.goal.meals == 900);
-    CHECK(PLOT_COUNT+city_plot_allowance(preview.goal) == 108);
-    CHECK(STORY_TREES+city_tree_allowance(preview.goal) == 216 && POT_COUNT+city_pot_allowance(preview.goal) == 54);
+    CHECK(PLOT_COUNT+city_plot_allowance(preview.goal) == 120);
+    CHECK(STORY_TREES+city_tree_allowance(preview.goal) == 240 && POT_COUNT+city_pot_allowance(preview.goal) == 60);
     shop_blocks(5);
     grow_to(95,899);
     numbered_controls(9);
@@ -1863,6 +1871,8 @@ static void shop_progression(void)
     preview = city_milestone(city_progress(city),0);
     CHECK(preview.station == STATION_COUNT && preview.locations == 11);
     CHECK(preview.goal.homes == 105 && preview.goal.meals == 1000);
+    CHECK(PLOT_COUNT+city_plot_allowance(preview.goal) == 120);
+    CHECK(STORY_TREES+city_tree_allowance(preview.goal) == 240 && POT_COUNT+city_pot_allowance(preview.goal) == 60);
     numbered_controls(10);
     CHECK(city_branch_count(city) == 72 && city_branches_valid(city,&game.town));
     city_free(city);

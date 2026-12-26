@@ -24,12 +24,12 @@ static const CityMilestone goals[] = {
     {{25,200},STATION_COUNT,3}, {{35,300},STATION_COUNT,4}, {{45,400},STATION_COUNT,5},
     {{55,500},STATION_COUNT,6}, {{65,600},STATION_COUNT,7}, {{75,700},STATION_COUNT,8},
     {{85,800},STATION_COUNT,9}, {{95,900},STATION_COUNT,10}, {{105,1000},STATION_COUNT,11},
-    {{115,1100},STATION_COUNT,12}
+    {{115,1100},STATION_COUNT,12}, {{125,1200},STATION_COUNT,13}
 };
 static const CityProgress maximum = {UINT64_MAX,UINT64_MAX};
 static const CityGrowers growers[] = {
     {0}, {3,0,0}, {6,0,0}, {12,24,6}, {24,48,12}, {36,72,18}, {48,96,24}, {60,120,30},
-    {72,144,36}, {84,168,42}, {96,192,48}, {108,216,54}
+    {72,144,36}, {84,168,42}, {96,192,48}, {108,216,54}, {120,240,60}
 };
 static const struct {
     int last_plot_job, crops, last_pot_job, flowers;
@@ -40,7 +40,8 @@ static const struct {
     [5] = {155,730,161,390,0xaaaaaa,"BBCT"},
     [6] = {173,850,179,450,0x2aaaaaaa,"BBCV"},
     [7] = {191,970,197,510,UINT64_C(0xaaaaaaaaa),"BBCX"},
-    [8] = {209,1090,215,570,UINT64_C(0x2aaaaaaaaaa),"BBCZ"}
+    [8] = {209,1090,215,570,UINT64_C(0x2aaaaaaaaaa),"BBCZ"},
+    [9] = {227,1210,233,630,UINT64_C(0xaaaaaaaaaaaa),"BBCb"}
 };
 static FirstDay day;
 static Town town;
@@ -84,7 +85,7 @@ static void stage(CityProgress progress, size_t next)
     CityGrowers earned = city_earned_growers(progress);
     CHECK(earned.plots == growers[next].plots && earned.trees == growers[next].trees &&
           earned.pots == growers[next].pots);
-    CityGrowers live = growers[next > 10 ? 10 : next]; // Current storage ends at 85/800.
+    CityGrowers live = growers[next > 11 ? 11 : next]; // Current storage ends at 95/900.
     CHECK(city_plot_allowance(progress) == (int)live.plots);
     CHECK(city_tree_allowance(progress) == (int)live.trees);
     CHECK(city_pot_allowance(progress) == (int)live.pots);
@@ -126,9 +127,9 @@ static void boundaries(void)
     CHECK(city_allowance(maximum,GRILL) == last);
     CityGrowers earned = city_earned_growers(maximum);
     CHECK(earned.plots == 12*(last-1) && earned.trees == 24*(last-1) && earned.pots == 6*(last-1));
-    CHECK(city_plot_allowance(maximum) == 96);
-    CHECK(city_tree_allowance(maximum) == 192);
-    CHECK(city_pot_allowance(maximum) == 48);
+    CHECK(city_plot_allowance(maximum) == 108);
+    CHECK(city_tree_allowance(maximum) == 216);
+    CHECK(city_pot_allowance(maximum) == 54);
     check_totals(chain_goal(OVEN,last),5+10*(last-1),100*(last-1));
     check_totals(chain_goal(FRUIT,UINT64_MAX),UINT64_MAX,UINT64_MAX);
     CityMilestone m = city_milestone(maximum,INT_MAX);
@@ -215,10 +216,12 @@ static void start_home(void)
 {
     // Leave spare rows where roads, shops and growers interrupt the grid.
     // Keep the earlier grid, then use the remaining gaps in a full garden town.
-    for (int i = (int)city_home_count(city); i < 12*11+TOWN_SIZE*TOWN_SIZE; ++i) {
+    for (int i = (int)city_home_count(city); i < 12*11+(TOWN_SIZE+DAY_EDGE)*TOWN_SIZE; ++i) {
         int extra = i-12*11;
         Cell at = extra < 0 ? (Cell){3+3*(i%11),33-3*(i/11)} :
                              (Cell){extra%TOWN_SIZE,TOWN_SIZE-1-extra/TOWN_SIZE};
+        if (extra >= TOWN_SIZE*TOWN_SIZE)
+            at = (Cell){TOWN_SIZE+extra%DAY_EDGE,TOWN_SIZE-1-(extra-TOWN_SIZE*TOWN_SIZE)/DAY_EDGE};
         if (city_house_check(city,&town,at,0,0) != PLACE_OK) continue;
         if (!city_work_slots(city,&day)) city_houses_away(city,HOUSE_BUILD,false);
         CHECK(city_house_buy(city,&town,at,0));
@@ -312,7 +315,7 @@ static void switch_towns(void)
     serve_until(900);
     stage(city_progress(city),11);
     // The market and florist still need their original Story purchases.
-    CHECK(city_plot_limit(city,&day) == 101 && city_orchard_capacity(city,&day) == STORY_TREES &&
+    CHECK(city_plot_limit(city,&day) == 113 && city_orchard_capacity(city,&day) == STORY_TREES &&
           !city_pot_limit(city,&day) && !city_branch_count(city));
     save(b,"BBC6");
     load(b,95,900,11);
@@ -442,6 +445,7 @@ static void buy_tree(Object tree)
     CHECK(def.price == prices[tree.kind-APPLE_TREE]);
     CHECK(city_check_story(city,&town,tree,-1,0) == PLACE_OK);
     CHECK(city_begin_build(city,&day,&town,tree,0) && city_sync_story(city,&town));
+    city_houses_replan(city);
     CHECK(day.kitchen.coins == coins-def.price && day.kitchen.xp == xp+1);
     CHECK(day_tree_at(&day,(Cell){tree.x,tree.y}) == slot);
     CHECK(city_at(city,(Cell){tree.x,tree.y}) == (CityId)(768+slot));
@@ -677,15 +681,28 @@ static void single_orchard(int homes, int meals, int limit, const char *before, 
     city_free(city);
 }
 
+static void open_east(int row)
+{
+    CityQuote quote;
+    CHECK(city_quote(city,(Cell){4,row},&quote) && city_purchase(city,quote));
+    for (int i = 0; i < DAY_EDGE*DAY_EDGE; ++i) {
+        Cell at = {TOWN_SIZE+i%DAY_EDGE,row*DAY_EDGE+i/DAY_EDGE};
+        if (!city_obstacle(city,at)) continue;
+        CHECK(city_clear(city,at,0));
+        day.outer_cleared = true;
+    }
+}
+
 static void later_orchards(int steps)
 {
     expansion_start(24,199);
     CHECK(city_orchard_capacity(city,&day) == STORY_TREES && !city_tree_limit(city,&day,APPLE_TREE));
     CHECK(day_build(&day,&town,(Object){MARKET,15,5}) && city_sync_story(city,&town));
-    day.kitchen.coins = 500000;
+    day.kitchen.coins = 600000;
     for (int step = 2; step <= steps; ++step) {
         if (step > 2) {
             int homes = 5+10*(step-1), meals = 100*(step-1);
+            if (step == 10) open_east(3); // The first 216 trees leave too few sites for homes.
             grow(homes-1);
             serve_until(meals-1);
             if (step == 3) grow(homes);
@@ -714,7 +731,7 @@ static void later_orchards(int steps)
     grower_save(grower_limits[steps-1].version);
     // At 65/600 the 43rd lime fits the array, but still exceeds the town's allowance.
     day.trees[0].kind = LIME_TREE;
-    CHECK(orchard_valid(&day) == (steps < 9));
+    CHECK(orchard_valid(&day) == (steps < 10));
     CHECK(!city_slot_save(city,"orchard-over-allowance.town1"));
     day.trees[0].kind = APPLE_TREE;
     // The highest tree ID remains distinct from pots, garden plots and lights.
@@ -723,7 +740,7 @@ static void later_orchards(int steps)
     CHECK(city_at(city,(Cell){day.trees[143].x,day.trees[143].y}) == 911);
     CHECK(city_at(city,(Cell){day.trees[167].x,day.trees[167].y}) == 935);
     Cell original = {day.trees[last].x,day.trees[last].y}, corner = {-1,-1};
-    CityId id = steps == 7 ? 935 : steps == 8 ? 959 : 983;
+    CityId id = 768+last;
     CHECK(city_at(city,original) == id);
     open_corner(LIME_TREE);
     CHECK(day_move(&day,&town,town_at(&town,footprints,original),corner) && city_sync_story(city,&town));
@@ -743,7 +760,7 @@ static void later_orchards(int steps)
             --day.kitchen.stock[FOOD_LIME];
         }
         CHECK(city_harvest_tree(city,&day,i) && !city_harvest_tree(city,&day,i));
-        if (i == 119 || i == 143 || i == 167 || i == 191 || i == 215) {
+        if (i >= 119 && (i+1)%24 == 0) {
             int amount = 6*((i+1)/TREE_TYPES);
             for (int j = 0; j < TREE_TYPES; ++j) CHECK(day.kitchen.stock[tree_defs[j].food] == amount);
             CHECK(day.tree_seed != seed && day.kitchen.xp == xp+i+1 && day_valid(&day));
@@ -761,6 +778,7 @@ static void buy_pot(int i, Object site)
     CHECK(city_pot_available(city,&day,lot) && !city_pot_available(city,&day,pot_lot(i+1)));
     CHECK(day_unlocked(&day,lot) == (i < 6) && lot_prices[lot] == price);
     CHECK(city_begin_build(city,&day,&town,site,i%2) && city_sync_story(city,&town));
+    city_houses_replan(city);
     CHECK(!city_pot_available(city,&day,lot) && day_built(&day,lot) && day_lot_facing(&day,lot) == i%2);
     CHECK(day_pot_at(&day,(Cell){site.x,site.y}) == i && day_slots(&day,POTS) == i+1);
     CHECK(city_at(city,(Cell){site.x,site.y}) == (CityId)(256+lot));
@@ -907,10 +925,10 @@ static void later_pots(int steps)
         CHECK(day.extra_pot_seams == (UINT64_C(1) << (i-12)) && !day.seam_lots);
         CHECK(day_pot_at(&day,(Cell){-1,-1}) == i && day_pot_at(&day,original) == -1);
         CHECK(city_at(city,(Cell){-1,-1}) == (CityId)(256+lot) && day_valid(&day));
-        if (i == 41 || i == 47 || i == 53) {
+        if (i >= 41 && (i+1)%6 == 0) {
             CHECK(day_move_facing(&day,&town,index,(Cell){-1,-1},1) && city_sync_story(city,&town));
             CHECK(day.extra_pot_seams == (UINT64_C(1)<<(i-12)) && day.extra_pot_flips == extra_flips);
-            CHECK(day_lot_facing(&day,i == 41 ? 87 : i == 47 ? 93 : 99) == 1 && day_valid(&day));
+            CHECK(day_lot_facing(&day,46+i) == 1 && day_valid(&day));
             if (i >= 47) grower_save(grower_limits[steps].version);
         }
         CHECK(day_move_facing(&day,&town,index,original,i%2) && city_sync_story(city,&town));
@@ -1037,24 +1055,15 @@ static void collect_once(int slot, int food)
 static void full_growers(int homes, int meals, int steps, bool branches)
 {
     expansion_start(homes,meals);
-    day.kitchen.coins = 650000;
+    day.kitchen.coins = 750000;
     day.wishes[KRABS].served = day.growth_orders = 150;
     CHECK(day_build(&day,&town,supplier_site(MARKET)) && city_sync_story(city,&town));
     CHECK(day_build(&day,&town,supplier_site(FLOWER_SHOP)) && city_sync_story(city,&town));
     open_corner(GARDEN);
     CHECK(!city_branch_count(city));
     if (steps >= 8 && branches) {
-        // The original sand lacks enough contiguous sites for sixteen shops.
-        for (int row = 0; row < 2; ++row) {
-            CityQuote quote;
-            CHECK(city_quote(city,(Cell){4,row},&quote) && city_purchase(city,quote));
-            for (int i = 0; i < DAY_EDGE*DAY_EDGE; ++i) {
-                Cell at = {TOWN_SIZE+i%DAY_EDGE,row*DAY_EDGE+i/DAY_EDGE};
-                if (!city_obstacle(city,at)) continue;
-                CHECK(city_clear(city,at,0));
-                day.outer_cleared = true;
-            }
-        }
+        // The original sand lacks enough contiguous sites for all these shops.
+        for (int row = 0; row < (steps == 9 ? 4 : 2); ++row) open_east(row);
     }
 
     // Every later lot shifts the packed indices of the planted gardens, trees and lights.
@@ -1070,6 +1079,7 @@ static void full_growers(int homes, int meals, int steps, bool branches)
     if (steps >= 6) CHECK(day_start(&day,174,SEA_FLOWER) && day_start(&day,179,CUP_CORAL));
     if (steps >= 7) CHECK(day_start(&day,192,SEA_FLOWER) && day_start(&day,197,CUP_CORAL));
     if (steps >= 8) CHECK(day_start(&day,210,SEA_FLOWER) && day_start(&day,215,CUP_CORAL));
+    if (steps >= 9) CHECK(day_start(&day,228,SEA_FLOWER) && day_start(&day,233,CUP_CORAL));
     int last = town.count-1;
     CHECK(last > 255 && day_set_light(&day,&town,last,7));
     move_plot_to_corner(56,137);
@@ -1106,12 +1116,26 @@ static void full_growers(int homes, int meals, int steps, bool branches)
             CHECK(city_get(city,1280+215,&order) && order.type == CITY_ORDER);
             CHECK(order.order.kitchen == 355 && order.order.job.food == CUP_CORAL);
         }
+        if (steps >= 9) {
+            move_plot_to_corner(105,216);
+            move_plot_to_corner(116,227);
+            CHECK(city_get(city,1280+228,&order) && order.type == CITY_ORDER);
+            CHECK(order.order.kitchen == 356 && order.order.job.food == SEA_FLOWER);
+            CHECK(city_get(city,1280+233,&order) && order.type == CITY_ORDER);
+            CHECK(order.order.kitchen == 361 && order.order.job.food == CUP_CORAL);
+        }
         CHECK(city_stock_limit(city,&day,ONION) == grower_limits[steps].crops);
         CHECK(city_stock_limit(city,&day,CUP_CORAL) == grower_limits[steps].flowers);
         for (int i = 0; i < TREE_TYPES; ++i) CHECK(city_stock_limit(city,&day,tree_defs[i].food) == 36*(steps+1));
         reject_suppliers(false);
         CHECK(city_branches_valid(city,&town));
         CHECK(day_production_step(&day,900*SIM_HZ,false));
+        if (steps >= 9) {
+            collect_once(233,CUP_CORAL);
+            collect_once(227,ONION);
+            collect_once(228,SEA_FLOWER);
+            collect_once(216,ONION);
+        }
         if (steps >= 8) {
             collect_once(215,CUP_CORAL);
             collect_once(209,ONION);
@@ -1149,19 +1173,23 @@ int main(void)
     later_gardens(6);
     later_gardens(7);
     later_gardens(8);
+    later_gardens(9);
     orchards();
     single_orchard(55,500,30,"BBCQ","BBCT");
     single_orchard(75,700,42,"BBCV","BBCX");
     single_orchard(85,800,48,"BBCX","BBCZ");
+    single_orchard(95,900,54,"BBCZ","BBCb");
     later_orchards(7);
     later_orchards(8);
     later_orchards(9);
+    later_orchards(10);
     pots();
     later_pots(4);
     later_pots(5);
     later_pots(6);
     later_pots(7);
     later_pots(8);
+    later_pots(9);
     full_growers(45,400,4,false);
     full_growers(55,500,5,false);
     full_growers(64,600,6,false);
@@ -1176,5 +1204,9 @@ int main(void)
     full_growers(85,799,8,false);
     full_growers(84,800,8,true);
     full_growers(85,799,8,true);
+    full_growers(94,900,9,false);
+    full_growers(95,899,9,false);
+    full_growers(94,900,9,true);
+    full_growers(95,899,9,true);
     return 0;
 }

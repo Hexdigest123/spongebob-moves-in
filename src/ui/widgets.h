@@ -87,7 +87,10 @@ void counter_panel(Ui *ui);
 void construction_panel(Ui *ui);
 void upgrade_panel(Ui *ui);
 void full_panel(Ui *ui);
-void story_hud(Ui *ui);
+// The street may need the ends of the payout strip on a full harvest.
+// Return the available text width, excluding the two side margins.
+enum { TOAST_TEXT = 700, TOAST_PAD = 28 };
+float story_hud(Ui *ui);
 void finds_map(Ui *ui);
 void finds_button(Ui *ui);
 void finds_panel(Ui *ui);
@@ -132,6 +135,7 @@ void decor_panel(Ui *ui);
 void sky_clock(Ui *ui);
 void pickup_bubbles(Ui *ui);
 int pickup_targets(Ui *ui, Rectangle bounds[PICKUP_CAPACITY]);
+int pickup_layout(Ui *ui, Rectangle bounds[PICKUP_CAPACITY], float *toast_text);
 void pickup_effects(Ui *ui);
 void neighborhood_panel(Ui *ui);
 void housing_panel(Ui *ui);

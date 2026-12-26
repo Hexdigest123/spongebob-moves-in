@@ -386,6 +386,38 @@ static int lower_gaps(const Layout *layout, Vector2 *cells, int count)
     return count;
 }
 
+// Only after exhausting the street and both rails, fill inward from
+// the ends of the toast. Retain the middle 384 units even while following
+// a resident (350-wide button). The first column sits 10 units inside
+// the original reservation. Street centers on these rows are more than
+// 11 units outside it, even at the top corner. The rail ends at y=84.
+// Use the same positions and text limit while messages come and go.
+static int beside_toast(Layout *layout, Vector2 *cells, int count)
+{
+    Rectangle *toast = &layout->reserved[0];
+    if (toast->width != TOAST_TEXT+2*TOAST_PAD) return count;
+    float next[2][3] = {0};
+    float first = toast->x+10, edge = toast->x;
+    const float margin = 15; // 12 for the bubble plus the 2.5-unit toast outline
+    toast->x = VIEW_W/2-192;
+    toast->width = 384;
+    for (float x = first; x <= toast->x-margin && count < layout->count; x += .125f) {
+        for (int row = 0; row < 3 && count < layout->count; ++row) {
+            for (int side = 0; side < 2 && count < layout->count; ++side) {
+                if (x < next[side][row]) continue;
+                Vector2 p = {side ? VIEW_W-x : x,toast->y-2+21*row};
+                if (!clear_of_hud(layout,p,12)) continue;
+                cells[count++] = p;
+                next[side][row] = x+20.125f;
+                edge = x+margin;
+            }
+        }
+    }
+    toast->x = edge;
+    toast->width = VIEW_W-2*edge;
+    return count;
+}
+
 static void place_markers(Layout *layout)
 {
     if (!layout->count) return;
@@ -462,6 +494,7 @@ static void place_markers(Layout *layout)
     if (count < layout->count) count = beside_build(layout,cells,count);
     if (count < layout->count) count = rail_gaps(layout,cells,count);
     if (count < layout->count) count = lower_gaps(layout,cells,count);
+    if (count < layout->count) count = beside_toast(layout,cells,count);
     if (count < layout->count) layout->count = count;
     for (int i = 0; i < layout->count; ++i) {
         Marker *m = &layout->markers[i];
@@ -573,7 +606,8 @@ static void gather_markers(Layout *layout, const Ui *ui)
     Rectangle view = view_bounds();
     layout->area = (Rectangle){view.x+5,view.y+118,view.width-10,566-118-2*view.y};
     // Keep targets stable and exposed while successive collection toasts fade.
-    layout->reserved[layout->occupied++] = (Rectangle){262,view.y+110,756,52};
+    float strip = TOAST_TEXT+2*TOAST_PAD;
+    layout->reserved[layout->occupied++] = (Rectangle){(VIEW_W-strip)/2,view.y+110,strip,52};
     layout->reserved[layout->occupied++] = tray_box();
     layout->reserved[layout->occupied++] = (Rectangle){1117-view.x,561-view.y,126,126}; // Build
     if (g->discovery_ticks > 0) layout->reserved[layout->occupied++] = (Rectangle){392,510,496,87};
@@ -701,7 +735,7 @@ static void gather_markers(Layout *layout, const Ui *ui)
 // Hover and draw often gather exactly the same geometry. Keep one placement
 // on the UI thread; sources, actions and food always come from the live town.
 typedef struct {
-    Rectangle view, area, reserved[MAX_RESERVED];
+    Rectangle view, area, reserved[MAX_RESERVED], placed_toast;
     float plate_width[MAX_RESERVED];
     int occupied, edge_signs, requested, placed;
     struct {
@@ -735,6 +769,7 @@ static void place_cached(Layout *layout)
     if (!layout->count) return;
     if (same_geometry(&last,layout)) {
         layout->count = last.placed;
+        layout->reserved[0] = last.placed_toast;
         for (int i = 0; i < layout->count; ++i) {
             layout->markers[i].center = last.markers[i].center;
             layout->markers[i].radius = last.markers[i].placed_radius;
@@ -755,6 +790,7 @@ static void place_cached(Layout *layout)
         last.markers[i].radius = layout->markers[i].radius;
     }
     place_markers(layout);
+    last.placed_toast = layout->reserved[0];
     last.placed = layout->count;
     for (int i = 0; i < layout->count; ++i) {
         last.markers[i].center = layout->markers[i].center;
@@ -781,9 +817,15 @@ void pickup_bubbles(Ui *ui)
 
 int pickup_targets(Ui *ui, Rectangle bounds[PICKUP_CAPACITY])
 {
+    return pickup_layout(ui,bounds,NULL);
+}
+
+int pickup_layout(Ui *ui, Rectangle bounds[PICKUP_CAPACITY], float *toast_text)
+{
     Layout layout = {0};
     gather_markers(&layout,ui);
     place_cached(&layout);
+    if (toast_text) *toast_text = layout.reserved[0].width-2*TOAST_PAD;
     Color tint = ui->draw ? bubble_tint(ui->game->sky_ticks) : WHITE;
     if (ui->draw)
         for (int i = 0; i < layout.count; ++i) {

@@ -53,9 +53,12 @@ static void plot_words(void)
     plot_mask_set(&low,&high,104,true);
     CHECK(!plot_mask_fits(low,high,104) && plot_mask_fits(low,high,EXTRA_PLOTS));
     plot_mask_set(&low,&high,104,false);
-    plot_mask_set(&low,&high,107,true); // Planting includes the three opening plots.
-    CHECK(!plot_mask_fits(low,high,EXTRA_PLOTS) && plot_mask_fits(low,high,108));
-    plot_mask_set(&low,&high,107,false);
+    plot_mask_set(&low,&high,116,true);
+    CHECK(!plot_mask_fits(low,high,116) && plot_mask_fits(low,high,EXTRA_PLOTS));
+    plot_mask_set(&low,&high,116,false);
+    plot_mask_set(&low,&high,119,true); // Planting includes the three opening plots.
+    CHECK(!plot_mask_fits(low,high,EXTRA_PLOTS) && plot_mask_fits(low,high,120));
+    plot_mask_set(&low,&high,119,false);
     plot_mask_set(&low,&high,128,true);
     CHECK(!plot_mask_has(low,high,128) && high == 16 && !plot_mask_fits(low,high,UINT_MAX));
 }
@@ -239,6 +242,9 @@ static void production(void)
     CHECK(!day_town(&bad,&t));
     bad = d;
     plot_mask_set(&bad.seam_plots,&bad.seam_plots_hi,104,true);
+    CHECK(!day_town(&bad,&t));
+    bad = d;
+    plot_mask_set(&bad.seam_plots,&bad.seam_plots_hi,116,true);
     CHECK(!day_town(&bad,&t));
     bad = d;
     bad.seam_plots = UINT64_MAX;

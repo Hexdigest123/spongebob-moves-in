@@ -92,7 +92,7 @@ static void locator(Ui *ui)
             (Vector2){p.x,p.y+r*.44f+25},31,UI_CREAM);
 }
 
-void story_hud(Ui *ui)
+float story_hud(Ui *ui)
 {
     const Game *g = ui->game;
     Rectangle view = view_bounds();
@@ -106,7 +106,8 @@ void story_hud(Ui *ui)
                       (Action){ACT_CLOSE,0},true);
     }
     Rectangle pickups[PICKUP_CAPACITY];
-    int count = g->drag_food < 0 ? pickup_targets(ui,pickups) : 0;
+    float toast_text = TOAST_TEXT;
+    int count = g->drag_food < 0 ? pickup_layout(ui,pickups,&toast_text) : 0;
     ui_balance(ui,UI_COINS,g->day.kitchen.coins,404);
     level_badge(ui);
     ui_balance(ui,UI_JELLY,g->day.jelly,748);
@@ -118,6 +119,7 @@ void story_hud(Ui *ui)
     ui_icon_button(ui,UI_INVENTORY,GLYPH_NONE,(Vector2){1044-view.x,635-view.y},102,"Pantry",(Action){ACT_PANTRY,0},true);
     ui_icon_button(ui,UI_BUILD,GLYPH_NONE,(Vector2){1180-view.x,624-view.y},126,"Build",(Action){ACT_BUILD,0},true);
     activity_hud_avoiding(ui,pickups,count);
+    return toast_text;
 }
 
 static void board(Ui *ui, const char *name, bool wide)

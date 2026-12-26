@@ -103,7 +103,7 @@ static void check_tree_records(size_t count)
 {
     int trees = day_trees(&day,-1);
     CHECK(get32(saved+count) == (city_orchard(&day) ? (uint32_t)trees : 0));
-    // BBDT's first 24 records and seed have fixed offsets even at 216 trees.
+    // BBDT's first 24 records and seed have fixed offsets even at 240 trees.
     CHECK(get32(saved+HEADER+4763) == day.tree_seed);
     for (int i = 0; i < trees; ++i) {
         const uint8_t *p = i < 24 ? saved+HEADER+4283+20*i : saved+count+4+20*(i-24);
@@ -1212,7 +1212,7 @@ static void supplier_gate(int kind, SupplierGate gate)
                          kind == GARDEN ? "BBCL" : kind == FLOWER_POT ? "BBCN" : "BBCM";
     const char *after = gate.after;
     setup();
-    if (meals >= 700) CHECK(day_credit(&day,(Payout){.coins=75000}));
+    if (meals >= 700) CHECK(day_credit(&day,(Payout){.coins=85000}));
     more_homes(homes,meals,true);
     if (kind == GARDEN) {
         add_plot(25);
@@ -1224,6 +1224,7 @@ static void supplier_gate(int kind, SupplierGate gate)
     } else {
         for (int i = 0; i < per_kind; ++i) add_tree(kind);
     }
+    city_houses_replan(city);
     Object next = garden_site();
     next.kind = kind;
     CHECK(city_occupied_homes(city) == homes-1 && city_served(city) == (uint64_t)meals &&
@@ -1242,6 +1243,7 @@ static void supplier_gate(int kind, SupplierGate gate)
     size_t previous = size;
     FirstDay old = day;
     CHECK(city_begin_build(city,&day,&town,next,0) && city_sync_story(city,&town));
+    city_houses_replan(city);
     if (orchard_kind(kind)) {
         const int prices[] = {1100,600,2500,3600}, seconds[] = {10800,1200,21600,36000};
         CHECK(day.kitchen.coins == old.kitchen.coins-prices[kind-APPLE_TREE] &&
@@ -1643,7 +1645,7 @@ static void signed_plots(Cell corner, const char *magic, int first_bit, int firs
         }
         if (i == first_bit+11) {
             fault(word,0);
-            fault(word,bit | (bit<<1)); // First missing bit: 81 in BBCV, 93 in BBCX, 105 in BBCZ.
+            fault(word,bit | (bit<<1)); // First missing bit: 81, 93, 105 or 117.
             fault(word,bit | (UINT32_C(1)<<31));
         }
         move_supplier(corner,plot,512+i,magic);
@@ -1752,7 +1754,7 @@ static void eighth_bar(Cell corner, CityId seventh)
     CityMilestone preview = city_milestone(city_progress(city),0);
     CHECK(preview.locations == 9 && preview.goal.homes == 85 && preview.goal.meals == 800);
     CHECK(city_plot_allowance(preview.goal) == 96 && city_tree_allowance(preview.goal) == 192 &&
-          city_pot_allowance(preview.goal) == 48 && branch_target(SHAKE_BAR,9) == 158);
+          city_pot_allowance(preview.goal) == 48 && branch_target(SHAKE_BAR,9) == 164);
     CHECK(city_plot_limit(city,&day) == 96 && city_orchard_capacity(city,&day) == 192 &&
           city_pot_limit(city,&day) == 48 && city_plot_price(city,&day) == 400);
     CHECK(day_start(&day,173,FOOD_KELP) && day_start(&day,179,CUP_CORAL));
@@ -1839,7 +1841,7 @@ static void eighth_bar(Cell corner, CityId seventh)
 // festival through the first BBCX purchase. Only one garden record is added.
 static void eighth_suppliers(Cell corner)
 {
-    CHECK(BRANCH_LIMIT == 10 && CITY_GROWER_STEPS == 8 && LOT_COUNT == 100 && JOB_COUNT == 216);
+    CHECK(BRANCH_LIMIT == 10 && CITY_GROWER_STEPS == 9 && LOT_COUNT == 106 && JOB_COUNT == 234);
     CHECK(day_credit(&day,(Payout){.coins=60000}));
     CHECK(!counter_step(city) && !counter_step(city) && city->counter_retry == SIM_HZ-1);
     CityId bar = counter_location(city,37), next = city->next_id;
@@ -1943,7 +1945,7 @@ static void ninth_bar(Cell corner)
     CityId next = bar_permit(9,85,800,at,"BBCX",site);
     CityMilestone preview = city_milestone(city_progress(city),0);
     CHECK(preview.locations == 10 && preview.goal.homes == 95 && preview.goal.meals == 900 &&
-           branch_target(SHAKE_BAR,10) == 166);
+           branch_target(SHAKE_BAR,10) == 172);
     CHECK(city_plot_limit(city,&day) == 108 && city_orchard_capacity(city,&day) == 216 &&
           city_pot_limit(city,&day) == 54 && city_plot_price(city,&day) == 400);
     CHECK(day_start(&day,191,FOOD_KELP) && day_start(&day,197,CUP_CORAL));
@@ -1959,7 +1961,7 @@ static void ninth_bar(Cell corner)
     roundtrip("BBCY");
     CHECK(size == previous+BRANCH && !memcmp(saved+start,prior+start,record-start) &&
           !memcmp(saved+record+BRANCH,prior+record,previous-record-4));
-    CHECK(get64(saved+record) == bar && saved[record+40] == 2 && day.builder == -158 &&
+    CHECK(get64(saved+record) == bar && saved[record+40] == 2 && day.builder == -164 &&
           branch_sites_equal(day.branch_sites,(BranchSites){{0,1u<<25}}));
     CHECK(city_locations(city,SHAKE_BAR,false) == 8 && city_locations(city,SHAKE_BAR,true) == 9 &&
           !counter_location(city,42) && city_branch_check(city,&town,SHAKE_BAR,at,0,0) == PLACE_INVALID);
@@ -1972,9 +1974,9 @@ static void ninth_bar(Cell corner)
     fault(record+12,10);
     fault(record+44,KELP_SHAKE);
 
-    day.builder = 158;
+    day.builder = 164;
     resume_suppliers("BBCY",SECOND_SHAKE_BUILD/2-1);
-    CHECK(saved[record+40] == 3 && day.builder == 158 && city_location(city,bar)->construction == 2);
+    CHECK(saved[record+40] == 3 && day.builder == 164 && city_location(city,bar)->construction == 2);
     resume_suppliers("BBCY",1);
     CHECK(!day.builder && !branch_sites_any(day.branch_sites) && city_slots(city,&day,SHAKE_BAR) == 18);
     CHECK(city_at(city,corner) == 768+191 && day.kitchen.jobs[191].ticks == (540-150)*SIM_HZ &&
@@ -2039,7 +2041,7 @@ static void ninth_suppliers(Cell corner)
     roundtrip("BBCZ");
     CHECK(size == previous+4+12*16+(24+6)*20 && day.city_plots == 96 && day_slots(&day,FARM) == 108 &&
           day_trees(&day,-1) == 216 && day_slots(&day,POTS) == 54 && !city_plot_price(city,&day));
-    CHECK(job_slot(FARM,108) == -1 && job_slot(POTS,54) == -1 && pot_lot(54) == -1);
+    CHECK(!day_start(&day,216,TOMATO) && !day_start(&day,228,SEA_FLOWER));
     CHECK(city_stock_limit(city,&day,TOMATO) == 1090 && city_stock_limit(city,&day,CUP_CORAL) == 570);
     CHECK(counter_location(city,42) == bar && counter_count(city,42,KELP_SHAKE) == 1 &&
           counter_count(city,37,KELP_SHAKE) == 1 && counter_held(city,-1) == 3);
@@ -2066,8 +2068,8 @@ static void tenth_bar(Cell corner)
     CityId next = bar_permit(10,95,900,at,"BBCZ",site);
     CityMilestone preview = city_milestone(city_progress(city),0);
     CHECK(preview.locations == 11 && preview.goal.homes == 105 && preview.goal.meals == 1000);
-    CHECK(city_plot_limit(city,&day) == 108 && !city_plot_price(city,&day) &&
-          city_orchard_capacity(city,&day) == 216 && city_pot_limit(city,&day) == 54);
+    CHECK(city_plot_limit(city,&day) == 120 && city_plot_price(city,&day) == 400 &&
+          city_orchard_capacity(city,&day) == 240 && city_pot_limit(city,&day) == 60);
     CHECK(day_start(&day,209,FOOD_KELP) && day_start(&day,215,CUP_CORAL));
     day.visits[PATRICK] = 0;
     roundtrip("BBCZ");
@@ -2081,7 +2083,7 @@ static void tenth_bar(Cell corner)
     roundtrip("BBCa");
     CHECK(size == previous+BRANCH && !memcmp(saved+start,prior+start,record-start) &&
           !memcmp(saved+record+BRANCH,prior+record,previous-record-4));
-    CHECK(get64(saved+record) == bar && saved[record+40] == 2 && day.builder == -166 &&
+    CHECK(get64(saved+record) == bar && saved[record+40] == 2 && day.builder == -172 &&
           branch_sites_equal(day.branch_sites,(BranchSites){{0,0,2}}));
     CHECK(city_locations(city,SHAKE_BAR,false) == 9 && city_locations(city,SHAKE_BAR,true) == 10 &&
           !counter_location(city,47) && city_branch_check(city,&town,SHAKE_BAR,at,0,0) == PLACE_FULL);
@@ -2094,9 +2096,9 @@ static void tenth_bar(Cell corner)
     fault(record+12,9);
     fault(record+12,11);
     fault(record+44,KELP_SHAKE);
-    day.builder = 166;
+    day.builder = 172;
     resume_suppliers("BBCa",SECOND_SHAKE_BUILD/2-1);
-    CHECK(saved[record+40] == 3 && day.builder == 166 && city_location(city,bar)->construction == 2);
+    CHECK(saved[record+40] == 3 && day.builder == 172 && city_location(city,bar)->construction == 2);
     resume_suppliers("BBCa",1);
     CHECK(!day.builder && !branch_sites_any(day.branch_sites) && city_slots(city,&day,SHAKE_BAR) == 20);
     CHECK(city_at(city,corner) == 768+215 && day.kitchen.jobs[209].ticks == (540-150)*SIM_HZ &&
@@ -2111,6 +2113,64 @@ static void tenth_bar(Cell corner)
     CHECK(counter_location(city,42) == ninth && counter_count(city,42,KELP_SHAKE) == 1 &&
           counter_count(city,47,KELP_SHAKE) == 1 && counter_held(city,-1) == 4);
     fault(3,'Z');
+}
+
+// At 95/900, plot 109 adds a single record. The signed plot stays
+// in the fourth word through the upgrade.
+static void tenth_suppliers(Cell corner)
+{
+    CHECK(day_credit(&day,(Payout){.coins=80000}));
+    Object site = garden_site();
+    move_supplier(corner,(Cell){site.x,site.y},768+215,"BBCa");
+    move_supplier(day.extra_plots[104],corner,512+104,"BBCa");
+    CityId bar = counter_location(city,47);
+    City *stale = NULL;
+    FirstDay old;
+    uint64_t revision;
+    CHECK(city_slot_inspect(&old,path,&revision) == STORY_SAVED && revision);
+    CHECK(city_slot_load(&stale,path,0) && city_attach(stale,&old));
+    uint8_t prior[LIMIT];
+    memcpy(prior,saved,size);
+    size_t previous = size, tail = count_at+12+96*16;
+    add_plot(400);
+    roundtrip("BBCb");
+    CHECK(size == previous+16 && !memcmp(saved+tail+16,prior+tail,previous-tail-4));
+    CHECK(day.seam_plots_hi == (UINT64_C(1)<<40) && city_at(city,corner) == 512+104 &&
+          day.kitchen.jobs[209].ticks == old.kitchen.jobs[209].ticks &&
+          day.kitchen.jobs[215].ticks == old.kitchen.jobs[215].ticks);
+    fault(3,'a');
+    fault(3,'c');
+    CHECK(!city_slot_delete(path,revision) && !city_slot_update(stale,path) && city_slot_conflict(stale));
+    city_free(stale);
+    unchanged(saved);
+    site = garden_site();
+    move_supplier(corner,(Cell){site.x,site.y},512+104,"BBCb");
+    for (int i = 0; i < 12; ++i) {
+        if (i) add_plot(400);
+        CHECK(job_slot(FARM,108+i) == 216+i && job_station(216+i) == FARM &&
+              day_start(&day,216+i,i%2 ? FOOD_KELP : TOMATO));
+    }
+    for (int i = 0; i < 6; ++i) {
+        CHECK(job_slot(POTS,54+i) == 228+i && job_station(228+i) == POTS && pot_lot(54+i) == 100+i);
+        CHECK(branch_builder_station(101+i) == STATION_COUNT && !branch_builder_number(-101-i));
+        plant_pot(54+i);
+    }
+    for (int kind = APPLE_TREE; kind <= LIME_TREE; ++kind) {
+        for (int i = 0; i < 6; ++i) add_tree(kind);
+        CHECK(day_trees(&day,kind) == 60 && city_stock_limit(city,&day,tree_defs[kind-APPLE_TREE].food) == 360);
+    }
+    roundtrip("BBCb");
+    CHECK(size == previous+12*16+30*20 && day.city_plots == 108 && day_slots(&day,FARM) == 120 &&
+          day_trees(&day,-1) == 240 && day_slots(&day,POTS) == 60 && !city_plot_price(city,&day));
+    CHECK(job_slot(FARM,120) == -1 && job_slot(POTS,60) == -1 && pot_lot(60) == -1);
+    CHECK(city_stock_limit(city,&day,TOMATO) == 1210 && city_stock_limit(city,&day,CUP_CORAL) == 630);
+    CHECK(counter_location(city,47) == bar && counter_count(city,47,KELP_SHAKE) == 1 &&
+          counter_count(city,42,KELP_SHAKE) == 1 && counter_held(city,-1) == 4);
+    check_supplier_records(108,240,54);
+    signed_plots(corner,"BBCb",105,216);
+    const uint64_t flips = UINT64_C(0xaaaaaaaaaaaa);
+    for (int i = 0; i < 6; ++i) signed_pot(corner,"BBCb",100+i,228+i,flips);
+    signed_last_tree(corner,"BBCb",239,flips);
 }
 
 static void full_suppliers(void)
@@ -2201,6 +2261,8 @@ static void full_suppliers(void)
     ninth_suppliers(corner);
     later_supplier_harvests("BBCZ",198,215,1090,570,324);
     tenth_bar(corner);
+    tenth_suppliers(corner);
+    later_supplier_harvests("BBCb",216,239,1210,630,360);
     teardown();
 }
 
@@ -2367,7 +2429,8 @@ int main(void)
         {55,500,48,30,144,8,"BBCQ","BBCT"},
         {65,600,60,36,162,0,"BBCT","BBCV"},
         {75,700,72,42,180,0,"BBCV","BBCX"},
-        {85,800,84,48,198,4,"BBCX","BBCZ"}
+        {85,800,84,48,198,4,"BBCX","BBCZ"},
+        {95,900,96,54,216,0,"BBCZ","BBCb"}
     };
     for (size_t g = 0; g < sizeof gates/sizeof *gates; ++g) {
         supplier_gate(GARDEN,gates[g]);
