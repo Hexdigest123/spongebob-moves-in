@@ -40,13 +40,14 @@ typedef struct {
     float radius;
 } Marker;
 
-enum { MAX_RESERVED = 5+FIND_COUNT+BRANCH_LIMIT*STATION_COUNT };
+// Toast, tray, Build, discovery, activity menu and the worker overflow strip.
+enum { MAX_RESERVED = 6+FIND_COUNT+BRANCH_LIMIT*STATION_COUNT };
 typedef struct {
     Rectangle area;
     Marker markers[PICKUP_CAPACITY];
     Rectangle reserved[MAX_RESERVED];
     float plate_width[MAX_RESERVED];
-    int count, occupied;
+    int count, occupied, edge_signs;
     float radius;
 } Layout;
 
@@ -286,6 +287,20 @@ static int gap_cells(const Layout *layout, Vector2 *cells, int steps, bool botto
     return count;
 }
 
+// At full harvest the last few stars sometimes need the spare space below
+// the top rail and above the journal. Keep the whole drawing envelope inside
+// those limits. Displaced workers can still use their usual strip at y=572.
+static void use_margins(Layout *layout)
+{
+    Rectangle view = view_bounds();
+    layout->area = (Rectangle){view.x,view.y+96,view.width,576-96-2*view.y};
+    Rectangle tray = tray_box();
+    layout->reserved[1] = (Rectangle){tray.x-4,tray.y-1,tray.width+8,tray.height+1};
+    layout->reserved[layout->occupied++] = (Rectangle){520+view.x,572-view.y,233-2*view.x,140};
+    for (int i = MAX_RESERVED-layout->edge_signs; i < MAX_RESERVED; ++i)
+        layout->reserved[layout->occupied++] = layout->reserved[i];
+}
+
 static void place_markers(Layout *layout)
 {
     if (!layout->count) return;
@@ -336,7 +351,7 @@ static void place_markers(Layout *layout)
     }
     // Keep both original sweeps. If still short, try fractional advances
     // at 40 then 60 scanlines per diameter, starting at opposite edges.
-    for (int pass = 1; count < layout->count && pass <= 8; ++pass) {
+    for (int pass = 1; count < layout->count && pass <= 11; ++pass) {
         if (pass == 6) {
             // Only after every earlier layout fails, reclaim the blank
             // space beside a single digit. Protect the whole painted plate.
@@ -348,10 +363,11 @@ static void place_markers(Layout *layout)
                 box->width = width;
             }
         }
+        if (pass == 9) use_margins(layout);
         Vector2 *packed = cells == grid ? grid+PICKUP_CAPACITY : grid;
-        int sweep = pass > 5 ? pass-3 : pass;
+        int sweep = pass % 3;
         int n = pass <= 2 ? packed_cells(layout,packed,pass) :
-                gap_cells(layout,packed,sweep == 3 ? 40 : 60,sweep % 2);
+                gap_cells(layout,packed,sweep == 0 ? 40 : 60,sweep != 1);
         if (n > count) {
             cells = packed;
             count = n;
@@ -442,9 +458,14 @@ static Rectangle reserve_number(Layout *layout, const Ui *ui, Object o, int faci
     Rectangle box = object_box(ui->game,ui->art,o,facing);
     float width;
     Rectangle plate = shop_number_box(ui->game,o.kind,box,facing,b,&width);
-    if (plate.width && CheckCollisionRecs(plate,layout->area) && layout->occupied < MAX_RESERVED) {
-        layout->plate_width[layout->occupied] = width;
-        layout->reserved[layout->occupied++] = plate;
+    if (plate.width && layout->occupied+layout->edge_signs < MAX_RESERVED-1) {
+        if (CheckCollisionRecs(plate,layout->area)) {
+            layout->plate_width[layout->occupied] = width;
+            layout->reserved[layout->occupied++] = plate;
+        } else if (CheckCollisionRecs(plate,view_bounds())) {
+            // Save edge signs at the other end until we need the margins.
+            layout->reserved[MAX_RESERVED-1-layout->edge_signs++] = plate;
+        }
     }
     return box;
 }
