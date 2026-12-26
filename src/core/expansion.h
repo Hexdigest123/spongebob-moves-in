@@ -16,7 +16,7 @@ CityProgress city_progress(const City *city);
 CityMilestone city_milestone(CityProgress progress, int ahead);
 
 enum { CITY_PLOT_PRICE = 400, CITY_POT_PRICE = 400 };
-// Extra plots earned at the first three City milestones, independent of shop ownership.
+// Cumulative extra plots earned from occupied homes and meals, independent of shop ownership.
 int city_plot_allowance(CityProgress progress);
 // Total earned capacity; only placed plots contribute to day_slots(FARM).
 int city_plot_limit(const City *city, const FirstDay *day);

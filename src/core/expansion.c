@@ -97,10 +97,15 @@ uint64_t city_allowance(CityProgress progress, Station s)
     return locations;
 }
 
+// The first two targeted shop goals offer small gardens. Each shared
+// expansion then allows twelve more plots, even if the player skips the shops.
+enum { GARDEN_STEPS = CITY_PLOTS / CITY_PLOT_STEP };
+
 int city_plot_allowance(CityProgress progress)
 {
-    // These are cumulative totals, even when the town has earned more shops.
-    if (reached(progress,shared_goal(2))) return CITY_PLOTS;
+    uint64_t steps = shared_allowance(progress)-1;
+    if (steps >= GARDEN_STEPS) return CITY_PLOTS;
+    if (steps) return (int)steps*CITY_PLOT_STEP;
     if (reached(progress,chain_goal(SHAKE_BAR,2))) return 6;
     if (reached(progress,chain_goal(GRILL,2))) return 3;
     return 0;
@@ -111,7 +116,7 @@ int city_plot_limit(const City *city, const FirstDay *day)
     if (!day) return 0;
     int story = day_plot_limit(day);
     if (!city || city_story(city) != day || day_housing_status(day) != HOUSING_READY) return story;
-    return story + city_plot_allowance(count_progress(city,shared_goal(2)));
+    return story + city_plot_allowance(count_progress(city,shared_goal(1+GARDEN_STEPS)));
 }
 
 static bool shared_expansion_ready(const City *city, const FirstDay *day)

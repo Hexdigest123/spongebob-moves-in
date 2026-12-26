@@ -181,7 +181,7 @@ to whole batches. Capacity is derived from the town, not stored separately.
 
 | Item | Starting capacity | Fully expanded |
 |---|---:|---:|
-| Tomatoes, lettuce, onions, potatoes and kelp | 40 (3 plots) | 250 (24 plots) |
+| Tomatoes, lettuce, onions, potatoes and kelp | 40 (3 plots) | 490 (48 plots) |
 | Krabby Patty, Salad, Sea Sir Salad, Jelly Patty and Kelp Fries | 10 (2 grill slots) | 65 (7 original + 2 per additional grill) |
 | Patty and ketchup | 20 | 75 |
 | Bun, plain Toast and Sponge Cake Square Bake | 20 | 85 (7 original + 3 per additional Bakery) |
@@ -1461,17 +1461,19 @@ open its Expansion page and use Back to return to Gifts.
 | Walkthroughs and controls | `tests/{city_menu,gifts,passport,station_audio}_test.c`, `docs/progression.html`, `packaging/controls.txt` | Check the two shop pairs in either order. Retrieve gifts, give them to their named recipients and verify the single reward and cooldown for each. |
 
 **City gardens (HEX-593):** `src/core/{expansion,production,day}.{c,h}` keeps
-three additional paid plots available at 5/20, six total at 10/50 and
-twelve total at 15 occupied civilian homes and 100 civilian meals. The
-garden can reach 24 plots without a second shop. Each City plot costs
-400 coins and adds ten spaces per crop when placed.
+three additional paid plots available at 5/20, six total at 10/50, twelve
+at 15/100, 24 at 25/200 and 36 at 35 occupied civilian homes and 300
+civilian meals. With all twelve Story plots the garden can reach 48
+without a second shop. Each City plot costs 400 coins and adds ten
+spaces per crop when placed.
 `day_plot_limit` still governs Story milestones. `city_plot_limit` includes
 the additional allowance and `city_plot_price` charges for any earned Story
-plots first. Jobs 72–77 retain their IDs and plots 19–24 use jobs 78–83.
-The array of physical sites stays in purchase order. The Seed Shop
-shows up to two rows of twelve jobs. Shift-click a crop to set the
-quantity and review the total. Shift-collect skips full stacks and
-keeps those batches ready. `src/{game.h,editor.c,story.c}` and
+plots first. Jobs 72–83 belong to plots 13–24 and jobs 84–89 to the six
+paid flower pots. Plots 25–48 use jobs 90–113. Use `job_slot` for all
+three ranges. The array of physical sites stays in purchase order.
+The Seed Shop shows up to 24 jobs per page. Shift-click a crop to set
+the quantity and review the total across the whole garden. Shift-collect
+skips full stacks and keeps those batches ready. `src/{game.h,editor.c,story.c}` and
 `src/ui/{activities,level,menus,neighborhood,production,recipes,tasks}.c`
 handle individual plots and Seed Shop quantity, cost and timing. The
 planting review keeps street movement and pickups active through
@@ -1636,8 +1638,10 @@ has the illuminated marquee and Grand Opening. Numbers 3 and 4 have upright
 plates and open automatically. The 45/400 milestone is a preview.
 With eight kelp in reserve and immediate harvesting, twenty kelp plots
 can supply all six base-speed blenders for 120 shakes per production hour.
-Eight blenders consume 320 kelp per hour. All 24 plots together yield 288.
-Start with ripe plots and 32 extra kelp to make 160 shakes in the first hour.
+Eight blenders consume 320 kelp per production hour at base speed.
+Start with 27 ripe plots and ten extra kelp, or 28 plots and eight extra.
+Replant immediately for 160 shakes per hour. At 27 plots, eight extra kelp
+leave one blender idle for a minute before the second harvest.
 
 | What | Paths | Checks |
 |---|---|---|
@@ -1653,6 +1657,14 @@ applies to one record. Rebuild the in-memory construction mask with
 `branch_site_bit` from the 24 possible builder targets. The paid pot count may be zero.
 Counter records continue to identify permanent addresses. Existing towns
 stay on the earliest format that represents their actual purchases.
+
+The thirteenth paid City plot requires `BBCL` (Wave 48), including in a
+town still earning the last Story plots. The original layout flags keep
+the low 32 plot bits. `BBCL` inserts the high 32 bits immediately after
+the 16-byte layout prefix, before the home and branch counts. The mask
+identifies an occupied plot at (-1,-1). Each garden record still has
+signed x and y, crop and remaining ticks; restore the jobs by plot
+ordinal to preserve the paid pot jobs between the two garden ranges.
 
 `BBC1` is the isolated engineering format. Story rejects it and the
 engineering writer refuses to replace Story files.

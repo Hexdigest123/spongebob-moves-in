@@ -13,9 +13,11 @@
 
 static void saved_slots(void)
 {
-    const int slots[][24] = {
+    const int slots[][48] = {
         [FARM] = {0, 1, 2, 8, 9, 10, 11, 12, 13, 14, 15, 16,
-                  72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83},
+                  72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83,
+                  90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101,
+                  102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113},
         [GRILL] = {3, 4, 17, 18, 19, 20, 42},
         [OVEN] = {5, 6, 7, 21, 22, 23, 38},
         [HOME_KITCHEN] = {24, 29, 30, 31, 32, 33},
@@ -29,19 +31,19 @@ static void saved_slots(void)
         [FLORIST] = {58, 59, 60, 61, 62, 63, 64},
         [PERFUMERY] = {65, 66, 67, 68, 69, 70, 71},
     };
-    const int counts[] = {24, 7, 7, 6, 3, 3, 2, 3, 2, 7, 12, 7, 7};
+    const int counts[] = {48, 7, 7, 6, 3, 3, 2, 3, 2, 7, 12, 7, 7};
     const int foods[] = {LETTUCE, PATTY, BUN, JELLIED_TOAST, APPLE, ORANGE_JUICE,
                          CHUM_CHUNKS, CHUM_PATTY, KELP_SHAKE, SEA_SALT, SEA_FLOWER, BOUQUET, CAPSIZE};
     Kitchen k;
     kitchen_init(&k);
     k.stock[TOAST] = HOME_COUNT;
-    k.coins = 256 + 7*8 + 12*20 + 12*3;
+    k.coins = 256 + 7*8 + 12*20 + 36*3;
     k.stock[SEA_FLOWER] = 49;
     k.stock[CUP_CORAL] = 14;
     k.stock[CHUM_CHUNKS] = 3;
     k.stock[FOOD_ORANGE] = 12;
     k.stock[FOOD_KELP] = 4;
-    CHECK(STORY_JOBS == 72 && CITY_PLOTS == 12 && CITY_POTS == 6 && JOB_COUNT == 90);
+    CHECK(STORY_JOBS == 72 && CITY_PLOTS == 36 && CITY_POTS == 6 && JOB_COUNT == 114);
     for (Station s = FARM; s < STATION_COUNT; ++s) {
         CHECK(job_slot(s, -1) == -1 && job_slot(s, counts[s]) == -1);
         for (int i = 0; i < counts[s]; ++i) {
@@ -55,7 +57,7 @@ static void saved_slots(void)
     CHECK(kitchen_step(&k, 3600 * SIM_HZ));
     for (int i = 0; i < JOB_COUNT; ++i)
         CHECK(kitchen_collect_with_slots(&k, i, counts[job_station(i)]));
-    CHECK(k.stock[LETTUCE] == 49 && k.stock[PATTY] == 7 && k.stock[BUN] == 14);
+    CHECK(k.stock[LETTUCE] == 97 && k.stock[PATTY] == 7 && k.stock[BUN] == 14);
     CHECK(k.stock[JELLIED_TOAST] == 6 && !k.stock[TOAST]);
     CHECK(!k.coins && k.stock[APPLE] == 6 && !k.stock[FOOD_ORANGE] && k.stock[ORANGE_JUICE] == 3);
     CHECK(k.stock[CHUM_CHUNKS] == 6 && k.stock[CHUM_PATTY] == 3);

@@ -25,6 +25,7 @@ static const CityMilestone goals[] = {
     {{55,500},STATION_COUNT,6}, {{65,600},STATION_COUNT,7}
 };
 static const CityProgress maximum = {UINT64_MAX,UINT64_MAX};
+static const int garden_spaces[] = {0,3,6,12,24,36,36};
 static FirstDay day;
 static Town town;
 static City *city;
@@ -64,7 +65,7 @@ static void original_shops(void)
 
 static void stage(CityProgress progress, size_t next)
 {
-    CHECK(city_plot_allowance(progress) == (next < 3 ? (int)next*3 : 12));
+    CHECK(city_plot_allowance(progress) == garden_spaces[next]);
     for (int ahead = 0; ahead <= 1; ++ahead) {
         CityMilestone m = city_milestone(progress,ahead), expected = goals[next+ahead];
         CHECK(m.station == expected.station && m.locations == expected.locations);
@@ -96,7 +97,7 @@ static void boundaries(void)
     }
     uint64_t last = 1+UINT64_MAX/100;
     CHECK(city_allowance(maximum,GRILL) == last);
-    CHECK(city_plot_allowance(maximum) == 12);
+    CHECK(city_plot_allowance(maximum) == 36);
     check_totals(chain_goal(OVEN,last),5+10*(last-1),100*(last-1));
     check_totals(chain_goal(FRUIT,UINT64_MAX),UINT64_MAX,UINT64_MAX);
     CityMilestone m = city_milestone(maximum,INT_MAX);
@@ -198,7 +199,7 @@ static void switch_towns(void)
         CityProgress goal = goals[i].goal;
         grow((int)goal.homes);
         serve_until(goal.meals-1);
-        CHECK(city_plot_limit(city,&day) == 5+(i < 3 ? (int)i*3 : 12));
+        CHECK(city_plot_limit(city,&day) == 5+garden_spaces[i]);
         serve_until(goal.meals);
         stage(city_progress(city),i+1);
         save(b,"BBC6");
@@ -349,6 +350,76 @@ static void expansion_start(int homes, int meals)
     CHECK(city && city_attach(city,&day));
     grow(homes);
     serve_until(meals);
+}
+
+static Object garden_site(void)
+{
+    // Keep the south clear for the next row of occupied houses.
+    for (int y = 0; y < 20; ++y)
+        for (int x = 0; x < TOWN_SIZE; ++x) {
+            Object plot = {GARDEN,x,y};
+            if (city_check_story(city,&town,plot,-1,0) == PLACE_OK) return plot;
+        }
+    CHECK(false);
+    return (Object){0};
+}
+
+static void plant_next(int price, int city_count)
+{
+    int number = day_slots(&day,FARM)+1;
+    int coins = day.kitchen.coins;
+    Object plot = garden_site();
+    int slot = job_slot(FARM,number-1);
+    CHECK(slot >= 0 && !day_start(&day,slot,ONION) && city_plot_price(city,&day) == price);
+    CHECK(city_begin_build(city,&day,&town,plot,0) && city_sync_story(city,&town));
+    CHECK(day.kitchen.coins == coins-price && day.city_plots == city_count);
+    CHECK(day_slots(&day,FARM) == number && day_start(&day,slot,ONION));
+    CityRecord order;
+    CHECK(city_get(city,1280+slot,&order) && order.type == CITY_ORDER && !order.order.slot);
+    CHECK(order.order.kitchen == (CityId)(512+number-1-START_PLOTS));
+    CHECK(city_at(city,(Cell){plot.x,plot.y}) == order.order.kitchen);
+    CHECK(day_valid(&day) && city_stock_limit(city,&day,ONION) == 40+10*(number-START_PLOTS));
+}
+
+static void later_gardens(void)
+{
+    expansion_start(24,199);
+    plant_next(25,0);
+    plant_next(50,0);
+    for (int i = 1; i <= 12; ++i) plant_next(400,i);
+    for (int step = 2; step <= 3; ++step) {
+        int homes = 5+10*step, meals = 100*step;
+        grow(homes-1);
+        serve_until(meals-1);
+        CHECK(!city_plot_price(city,&day));
+        if (step == 2) grow(homes);
+        else serve_until(meals);
+        Object at = garden_site();
+        int coins = day.kitchen.coins;
+        CHECK(!city_plot_price(city,&day) && !city_begin_build(city,&day,&town,at,0));
+        CHECK(coins == day.kitchen.coins && !city_at(city,(Cell){at.x,at.y}));
+        if (step == 2) serve_until(meals);
+        else grow(homes);
+        CHECK(!city_branch_count(city) && city_plot_limit(city,&day) == 5+12*step);
+        for (int i = 1; i <= 12; ++i) plant_next(400,12*(step-1)+i);
+        CHECK(!city_plot_price(city,&day));
+    }
+
+    // Story can catch up after the entire paid garden. IDs 84–89 remain pots.
+    CHECK(day_slots(&day,FARM) == 41 && day_story_plots(&day) == 5);
+    day.wishes[KRABS].served = day.growth_orders = 150;
+    const int prices[] = {75,100,150,200,250,300,400};
+    for (size_t i = 0; i < sizeof prices/sizeof *prices; ++i) plant_next(prices[i],36);
+    CHECK(day_slots(&day,FARM) == 48 && day_story_plots(&day) == 12 && !city_plot_price(city,&day));
+    CHECK(!city_begin_build(city,&day,&town,garden_site(),0));
+    for (int i = 84; i < 90; ++i) CHECK(job_station(i) == POTS && day.kitchen.jobs[i].food == -1);
+    CHECK(day_step(&day,120*SIM_HZ));
+    day.kitchen.stock[ONION] = 489;
+    CHECK(!city_original_collect(city,&day,113) && day.kitchen.jobs[113].food == ONION);
+    --day.kitchen.stock[ONION];
+    CHECK(city_original_collect(city,&day,113) && day.kitchen.stock[ONION] == 490);
+    CHECK(!city_original_collect(city,&day,113) && day_valid(&day));
+    city_free(city);
 }
 
 static void orchard_start(int homes, int meals)
@@ -581,6 +652,7 @@ int main(void)
     switch_towns();
     story_plot_minimum();
     gardens();
+    later_gardens();
     orchards();
     pots();
     return 0;

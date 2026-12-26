@@ -266,7 +266,7 @@ int day_slots(const FirstDay *day, Station station)
     if (station == FARM) {
         int n = 0;
         while (n < EXTRA_PLOTS && placed_origin(day, day->extra_plots[n],
-                                                day->seam_plots & (UINT32_C(1) << n))) ++n;
+                                                day->seam_plots & (UINT64_C(1) << n))) ++n;
         return START_PLOTS + n;
     }
     int limit = day_plot_limit(day);
@@ -579,7 +579,7 @@ static void place_lot(FirstDay *day, int lot, Cell origin, int facing)
 static void place_plot(FirstDay *day, int plot, Cell origin)
 {
     day->extra_plots[plot] = origin;
-    uint32_t bit = UINT32_C(1) << plot;
+    uint64_t bit = UINT64_C(1) << plot;
     day->seam_plots = (day->seam_plots & ~bit) | (sentinel(origin) ? bit : 0);
 }
 
@@ -666,9 +666,9 @@ bool day_town(const FirstDay *day, Town *town)
     if ((day->stored_decor & ~DECOR_MASK) ||
         (day->stored_decor && !day_built(day,PINEAPPLE_LOT))) return false;
     _Static_assert(LOT_COUNT <= sizeof day->lot_flips * CHAR_BIT, "Extend saved facing mask");
-    _Static_assert(EXTRA_PLOTS <= 32, "Extend plot origin mask");
+    _Static_assert(EXTRA_PLOTS <= 64, "Extend plot origin mask");
     if ((day->lot_flips | day->lot_backs | day->seam_lots) & ~(UINT64_MAX >> (64 - LOT_COUNT)) ||
-        (day->seam_plots & ~(UINT32_MAX >> (32 - EXTRA_PLOTS)))) return false;
+        (day->seam_plots & ~(UINT64_MAX >> (64 - EXTRA_PLOTS)))) return false;
     if (((unsigned)day->opening_flips | day->opening_backs) >= (1u << DAY_OPENING)) return false;
     // Both runs form one sequence. The City save checks civilian progress
     // once the households have been read.
@@ -729,7 +729,7 @@ bool day_town(const FirstDay *day, Town *town)
     int purchased = story - START_PLOTS + day->city_plots;
     for (int i = 0; i < EXTRA_PLOTS; ++i) {
         Cell c = day->extra_plots[i];
-        bool seam = day->seam_plots & (UINT32_C(1) << i);
+        bool seam = day->seam_plots & (UINT64_C(1) << i);
         if (seam && !sentinel(c)) return false;
         if (i >= purchased) {
             if (seam || !sentinel(c)) return false;

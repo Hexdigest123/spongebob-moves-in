@@ -297,9 +297,9 @@ void level_panel(Ui *ui)
         Rectangle slots = {901,222,253,176};
         DrawRectangleRounded(slots,.2f,12,UI_PARCH);
         DrawRectangleRoundedLinesEx(slots,.2f,12,3,UI_BARK);
-        int pots = city_pot_limit(ui->game->city,day);
+        int plots = city_plot_limit(ui->game->city,day), pots = city_pot_limit(ui->game->city,day);
         float y = pots ? 244 : 247, step = pots ? 33 : 42;
-        capacity(ui,GARDEN,y,TextFormat("Plots  %d / %d",day_slots(day,FARM),city_plot_limit(ui->game->city,day)));
+        capacity(ui,GARDEN,y,TextFormat("Plots placed  %d / %d",day_slots(day,FARM),plots));
         capacity(ui,KRUSTY_KRAB,y+step,TextFormat("Grill slots  %d",city_slots(ui->game->city,day,GRILL)));
         capacity(ui,BAKERY,y+2*step,TextFormat("Bakery slots  %d",city_slots(ui->game->city,day,OVEN)));
         capacity(ui,PINEAPPLE,y+3*step,TextFormat("Home  %d / %d",day_slots(day,HOME_KITCHEN),HOME_COUNT));

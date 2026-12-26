@@ -214,6 +214,7 @@ static void open_panel(Game *game, Panel panel)
 static void back(Game *game)
 {
     game->cue = CUE_CLOSE;
+    if (game->panel == PRODUCTION_PANEL) game->garden_page = 0;
     if (game->panel == RESTAURANT_PANEL || game->panel == PRODUCTION_PANEL ||
         (game->panel == FULL_PANEL && game->full_return == NO_PANEL))
         game->branch_selected = 0;

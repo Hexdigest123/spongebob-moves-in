@@ -51,8 +51,9 @@ static void timer(const Ui *ui, float x, float y, int ticks)
     label(ui, ui_countdown(ui_job_eta(ui->game,ticks)), x + 20, y, 72, 30, UI_SEA);
 }
 
-static void compact_job(Ui *ui, Action collect, Job job, int boost, Rectangle r, bool next, int pot)
+static void compact_job(Ui *ui, Action collect, Job job, int boost, Rectangle r, bool next, int number)
 {
+    bool plot = number && ui->game->station == FARM;
     bool ready = job.food >= 0 && !job.ticks;
     bool full = ready && !city_batch_fits(ui->game->city,&ui->game->day,job.food);
     if (ready) ui_bar_button(ui, full ? UI_PLANK : UI_GREEN, r, "", collect, true);
@@ -64,8 +65,13 @@ static void compact_job(Ui *ui, Action collect, Job job, int boost, Rectangle r,
         DrawRectangleRoundedLinesEx(r, .3f, 8, 3, next ? UI_AQUA : UI_INK);
     }
     if (job.food < 0) {
+        if (plot) {
+            label(ui,TextFormat("%d",number),x,y-12,r.width-12,22,next ? UI_AQUA : UI_CREAM);
+            label(ui,next ? "Next" : "Empty",x,y+11,r.width-12,21,next ? UI_AQUA : UI_CREAM);
+            return;
+        }
         const char *status = next ? "Next" : "Empty";
-        if (pot) status = TextFormat(next ? "Next: %d" : "Pot %d",pot);
+        if (number) status = TextFormat(next ? "Next: %d" : "Pot %d",number);
         label(ui, status, x, y, r.width - 16, 25, next ? UI_AQUA : UI_CREAM);
         return;
     }
@@ -77,9 +83,10 @@ static void compact_job(Ui *ui, Action collect, Job job, int boost, Rectangle r,
     Rectangle icon = small ? (Rectangle){x - 12, r.y + (narrow ? 4 : 5), 24, 24} :
                       stacked ? (Rectangle){x - 18, y - 34, 36, 36} :
                                 (Rectangle){x - 64, y - 22, 44, 44};
-    if (pot) {
-        float cx = stacked ? x-37 : x-53;
-        label(ui,TextFormat("%d",pot),cx,stacked ? y-16 : y,23,20,ready ? UI_CREAM : UI_SEA);
+    if (number) {
+        float cx = stacked ? x-(plot ? 14 : 37) : x-53;
+        if (plot && stacked) icon.x = x+1;
+        label(ui,TextFormat("%d",number),cx,stacked ? icon.y+icon.height/2 : y,23,20,ready ? UI_CREAM : UI_SEA);
         if (!stacked) {
             icon = (Rectangle){x-40,y-16,32,32};
             x += 8;
@@ -90,7 +97,7 @@ static void compact_job(Ui *ui, Action collect, Job job, int boost, Rectangle r,
         const char *action = full ? "Full" : ui->game->batch_shift ? (narrow ? "All" : "Take all") :
                              narrow ? "Pick" : "Collect";
         Font font = ui_font(&ui->art->title);
-        float size = pot ? ui_fit(font,action,22,72) : narrow ? ui_fit(font,action,21,r.width-16) : small ? 19 : 22;
+        float size = narrow ? ui_fit(font,action,21,r.width-16) : number ? ui_fit(font,action,22,72) : small ? 19 : 22;
         ui_text(ui, font, action,
                 stacked ? (Vector2){x, y + (narrow ? 12 : small ? 10 : 17)} : (Vector2){x + 22, y - 1},
                 size, full ? UI_HONEY : UI_CREAM);
@@ -133,35 +140,84 @@ static void job_card(Ui *ui, Action collect, const Job *job, int boost, Rectangl
     }
 }
 
+// Leave the range and its activity visible even while the other page is open.
+static void garden_tabs(Ui *ui, int page, int plots, int boost)
+{
+    const Game *g = ui->game;
+    for (int p = 0; p < 2; ++p) {
+        Rectangle tab = {116+530*p,160,518,46};
+        bool selected = page == p;
+        if (!selected)
+            ui_bar_button(ui,UI_BLUE,tab,NULL,(Action){ACT_GARDEN_PAGE,p},true);
+        if (!ui->draw) continue;
+
+        float x = tab.x, y = tab.y+tab.height/2;
+        if (selected) {
+            Rectangle face = {x+4,tab.y+2,tab.width-8,tab.height-4};
+            DrawRectangleRounded(face,.55f,8,UI_SEA);
+            DrawRectangleRoundedLinesEx(face,.55f,8,3,UI_HONEY);
+            DrawTriangle((Vector2){x+84,y+21},(Vector2){x+95,y+26},(Vector2){x+106,y+21},UI_HONEY);
+        }
+        int first = p*PLOTS_PER_PAGE+1, last = p ? plots : PLOTS_PER_PAGE;
+        const char *range = first == last ? TextFormat("Plot %d",first) : TextFormat("Plots %d-%d",first,last);
+        if (!selected) range = TextFormat(p ? "%s  >" : "<  %s",range);
+        Font f = ui_font(&ui->art->title);
+        ui_text(ui,f,range,(Vector2){x+95,y-1},ui_fit(f,range,26,156),selected ? UI_HONEY : UI_CREAM);
+
+        GardenStatus s = garden_status(g,p);
+        DrawRectangleRounded((Rectangle){x+180,y-16,320,32},.7f,8,UI_SEA);
+        if (!s.ready && !s.full && s.next_ticks) {
+            int eta = production_eta(boost,s.next_ticks,g->fast);
+            label(ui,s.empty ? TextFormat("%d empty",s.empty) : "Growing",x+253,y,128,22,UI_AQUA);
+            label(ui,TextFormat("Next in %s",ui_countdown(ui_job_eta(g,eta))),x+401,y,164,22,UI_CREAM);
+        } else {
+            label(ui,TextFormat("%d ready",s.ready),x+240,y,100,22,s.ready ? UI_KELP : UI_CREAM);
+            label(ui,TextFormat("%d full",s.full),x+338,y,84,22,s.full ? UI_HONEY : UI_CREAM);
+            label(ui,TextFormat("%d empty",s.empty),x+436,y,108,22,s.empty ? UI_AQUA : UI_CREAM);
+        }
+    }
+}
+
 // The start check uses local ordinals at a branch. Collect and discard
 // carry a job_slot within the selected address's action range.
-static int jobs(Ui *ui, const CityBranch *branch, int boost, int count, bool single_plot)
+static int jobs(Ui *ui, const CityBranch *branch, int boost, int count, bool single_plot, bool paged)
 {
     const Game *g = ui->game;
     int free_slot = available_slot(g);
+    int page = paged && g->garden_page == 1;
+    int first = page*PLOTS_PER_PAGE;
+    if (paged) {
+        garden_tabs(ui,page,count,boost);
+        count = page ? count-first : PLOTS_PER_PAGE;
+    }
     bool two_rows = count > 7;
     int columns = two_rows ? (count + 1) / 2 : count;
     float step = 936.0f / columns;
+    if (paged) step = fminf(step,300);
     float gap = columns > 9 ? 6 : 12;
-    float height = columns > 9 ? 60 : two_rows ? 56 : 80;
+    float height = paged ? (two_rows ? 60 : 92) : columns > 9 ? 60 : two_rows ? 56 : 80;
+    float left = paged ? 698-step*columns/2 : 230;
+    float top = paged ? (two_rows ? 214 : 232) : 162;
     int used = 0;
     for (int i = 0; i < count; ++i) {
-        int slot = single_plot ? g->slot : job_slot(g->station, i);
+        int slot = single_plot ? g->slot : job_slot(g->station, first+i);
         const Job *job = branch ? &branch->jobs[i] : &g->day.kitchen.jobs[slot];
         if (job->food >= 0) ++used;
         bool next = (branch ? i : slot) == free_slot;
-        Rectangle r = {230 + gap/2 + (i % columns) * step, 162 + (i / columns) * 68,
+        Rectangle r = {left + gap/2 + (i % columns) * step, top + (i / columns) * 68,
                        step - gap, height};
         Action collect = shop_action(branch,g->batch_shift ? ACT_COLLECT_ALL : ACT_COLLECT,slot);
-        if (count > 3) compact_job(ui, collect, *job, boost, r, next, g->station == POTS ? i+1 : 0);
+        if (paged || count > 3)
+            compact_job(ui,collect,*job,boost,r,next,paged || g->station == POTS ? first+i+1 : 0);
         else job_card(ui, collect, job, boost, r, count > 1 && next);
     }
     if (ui->draw) {
         char text[24];
-        snprintf(text, sizeof text, "%d / %d", used, count);
-        float y = two_rows ? 224 : 202;
+        if (paged) snprintf(text,sizeof text,"%d / 2",page+1);
+        else snprintf(text, sizeof text, "%d / %d", used, count);
+        float y = paged ? 278 : two_rows ? 224 : 202;
         Font font = ui_font(&ui->art->title);
-        ui_text(ui, font, "Jobs", (Vector2){174, y - 19}, 30, UI_CREAM);
+        ui_text(ui, font, paged ? "Page" : "Jobs", (Vector2){174, y - 19}, 30, UI_CREAM);
         ui_text(ui, font, text, (Vector2){174, y + 17}, ui_fit(font,text,30,104), UI_HONEY);
     }
     return free_slot;
@@ -251,7 +307,31 @@ static const char *costs(const Ui *ui, int food, float y, RowLayout layout)
     return missing;
 }
 
-static void recipe_row(Ui *ui, const CityBranch *branch, int food, int slot, int boost, float y, float height)
+// Garden recipes only cost coins. Show the same affordable number of plots
+// as the review, with the harvest separate from the destination plot number.
+static const char *garden_costs(const Ui *ui, const Recipe *recipe, int slot, float y, bool fits)
+{
+    const Game *g = ui->game;
+    const Kitchen *k = &g->day.kitchen;
+    int number = 0, empty = 0, plots = day_slots(&g->day,FARM);
+    for (int i = 0; i < plots; ++i) {
+        int job = job_slot(FARM,i);
+        if (job == slot) number = i+1;
+        if (k->jobs[job].food < 0) ++empty;
+    }
+    int quantity = g->batch_shift ? empty : 1;
+    if (recipe->price > 0 && k->coins/recipe->price < quantity) quantity = k->coins/recipe->price;
+    int cost = quantity ? quantity*recipe->price : recipe->price;
+    ui_image(ui,ui->art->ui[UI_COINS],(Rectangle){568,y-20,40,40},WHITE,true);
+    label(ui,TextFormat("%d / %d",k->coins,cost),692,y,158,24,k->coins < cost ? UI_CORAL : UI_KELP);
+    const char *hint = !number ? "No empty plot here" : !quantity ? "Need coins" :
+                       TextFormat(fits ? "Harvest: %d" : "Needs room for %d",quantity*recipe->yield);
+    label(ui,hint,867,y,176,23,number && quantity && fits ? UI_CREAM : UI_CORAL);
+    if (!number || !quantity) return g->batch_shift ? "Review cost" : "Plant";
+    return g->batch_shift ? TextFormat("Review x%d",quantity) : TextFormat("Plant on %d",number);
+}
+
+static void recipe_row(Ui *ui, const CityBranch *branch, int food, int slot, int boost, float y, float height, bool paged)
 {
     const Game *g = ui->game;
     const FirstDay *d = &g->day;
@@ -264,7 +344,7 @@ static void recipe_row(Ui *ui, const CityBranch *branch, int food, int slot, int
     bool fits = city_batch_fits(g->city,d,food);
     bool compact = (recipe->station == JUICER || recipe->station == GRILL) &&
                    height < 80 && enabled && fits;
-    if (compact) {
+    if (compact || paged) {
         layout.button_y = -22;
         layout.button_height = 44;
     }
@@ -286,6 +366,15 @@ static void recipe_row(Ui *ui, const CityBranch *branch, int food, int slot, int
               fits ? UI_BARK : (Color){162,43,24,255});
         timer(ui, 482, y, production_eta(boost,day_recipe_ticks(d,food),g->fast));
         DrawRectangleRounded((Rectangle){548, row.y + 3, 416, height - 6}, 0.22f, 8, UI_SEA);
+    }
+    Rectangle button = {976, y + layout.button_y, 176, layout.button_height};
+    if (paged) {
+        const char *caption = ui->draw ? garden_costs(ui,recipe,slot,y,fits) : NULL;
+        ui_bar_button(ui,UI_GREEN,button,caption,start,enabled);
+        return;
+    }
+    if (ui->draw) {
+        char text[64];
         const char *missing = costs(ui, food, y, layout);
         if (slot < 0)
             snprintf(text, sizeof text, "No free slot");
@@ -299,7 +388,6 @@ static void recipe_row(Ui *ui, const CityBranch *branch, int food, int slot, int
             label(ui, text, 1064, y + layout.hint_y, 184, layout.hint_size,
                   enabled && fits ? UI_SEA : (Color){162, 43, 24, 255});
     }
-    Rectangle button = {976, y + layout.button_y, 176, layout.button_height};
     const char *verb = food == ORANGE_NUT || food == CITRUS_SLURVEY || food == SALTY_BANANA ?
                        "Blend" : verbs[recipe->station];
     const char *action = batch && review_planting(g) ? "Review cost" :
@@ -713,9 +801,10 @@ void production_panel(Ui *ui)
     if (!slots) return;
     int boost = branch ? branch->boost : g->day.boost[g->station];
     bool market = g->station == FRUIT;
-    float extra = slots > 7 ? 44 : 0;
+    bool paged = kind == SEED_SHOP && slots > PLOTS_PER_PAGE;
+    float extra = paged ? 96 : slots > 7 ? 44 : 0;
     // Keep at least 48 px of content in even the busiest grill.
-    float recipe_space = count == 7 ? 398 : g->station == FARM && count >= 4 ? 384 : 368;
+    float recipe_space = paged ? 396 : count == 7 ? 398 : g->station == FARM && count >= 4 ? 384 : 368;
     // Two rows of pots still need room for the shop and purchase buttons at y=585.
     if (g->station == POTS && extra) recipe_space = 276;
     bool freezer = g->station == FREEZER;
@@ -734,6 +823,8 @@ void production_panel(Ui *ui)
         if (g->message_time <= 0) {
             DrawRectangleRounded((Rectangle){298, 14, 684, 42}, 1, 12, UI_SEA);
             label(ui, shared ? "Shift-click: fill free slots or collect ready jobs at this location" :
+                      g->station == FARM && day_slots(&g->day,FARM) > PLOTS_PER_PAGE ?
+                      "Shift-click: review planting costs or harvest across the whole garden" :
                       review_planting(g) ? "Shift-click: review planting costs or collect all ready jobs" :
                       g->station == POTS ? "Shift-click: fill empty pots or harvest all ready pots" :
                       g->station == FARM ? "Shift-click: fill free plots with one crop or harvest all ripe crops"
@@ -790,8 +881,8 @@ void production_panel(Ui *ui)
     if (allowance)
         ui_bar_button(ui,UI_BLUE,(Rectangle){contest ? 379 : 234,113,contest ? 140 : 216,44},
                       "Allowance",(Action){ACT_ALLOWANCE,PEARL},true);
-    int slot = jobs(ui,branch,boost,slots,single);
-    if (single && g->batch_shift && slot < 0) {
+    int slot = jobs(ui,branch,boost,slots,single,paged);
+    if ((single || paged) && g->batch_shift && slot < 0) {
         int plots = day_slots(&g->day,g->station);
         for (int i = 0; i < plots && slot < 0; ++i) {
             int other = job_slot(g->station,i);
@@ -800,7 +891,7 @@ void production_panel(Ui *ui)
     }
     float y = 286 + extra + step / 2;
     for (int i = 0; i < count; ++i) {
-        recipe_row(ui, branch, foods[i], slot, boost, y, step - 8);
+        recipe_row(ui, branch, foods[i], slot, boost, y, step - 8, paged);
         y += step;
     }
     if (market) market_shelf(ui,branch);

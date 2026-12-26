@@ -9,7 +9,7 @@
 // and the explicit campus expansion across the original boundary.
 typedef struct {
     uint64_t seam_lots;
-    uint32_t seam_plots;
+    uint64_t seam_plots; // BBCL adds the high word after the original layout.
     bool outer_campus;
     // Restore these before validating the Story image. Physical plots 13+
     // are in purchase order, even when City purchases came before Story ones.

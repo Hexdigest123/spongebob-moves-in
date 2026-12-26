@@ -303,7 +303,7 @@ static void malformed(void)
     // Repair both checksums to reach the individual validation rules.
     const struct { size_t offset; uint32_t value; } faults[] = {
         {28,0}, {LAYOUT,1u << SIGN_LOT}, {LAYOUT,1u << PINEAPPLE_LOT},
-        {LAYOUT+4,0}, {LAYOUT+4,1u << 31}, {LAYOUT+8,1}, {LAYOUT+8,1u << EXTRA_PLOTS},
+        {LAYOUT+4,0}, {LAYOUT+4,1u << 31}, {LAYOUT+8,1}, {LAYOUT+8,1u << STORY_EXTRA_PLOTS},
         {LAYOUT+12,1}, {LAYOUT+12,2}, {LAYOUT+16,1u << 31},
         {HEADER+4,(uint32_t)-901}, {HEADER+3683,(uint32_t)-901},
         {LIGHT_X,INT32_MAX}, {LIGHT_X,(uint32_t)INT32_MIN},

@@ -49,9 +49,9 @@ const char *garden_goal(const Game *g)
 
 static const char *goal_name(CityMilestone m, CityProgress from)
 {
-    int gain = city_plot_allowance(m.goal)-city_plot_allowance(from);
     if (m.locations > BRANCH_LIMIT) return TextFormat("%" PRIu64 " of each shop (preview)",m.locations);
-    if (m.locations > 2) return TextFormat("%" PRIu64 " of each shop",m.locations);
+    int gain = city_plot_allowance(m.goal)-city_plot_allowance(from);
+    if (m.locations > 2) return TextFormat("%" PRIu64 " of each shop, +%d plots",m.locations,gain);
     if (m.station == STATION_COUNT)
         return TextFormat("2 per shop, +%d plots, +%d trees, +%d pots",gain,TREE_LIMIT-STORY_TREES,CITY_POTS);
     return TextFormat("%s 2 + %d plots",chain_name(m.station),gain);
@@ -76,11 +76,11 @@ static void milestones(const Ui *ui, CityProgress p)
     label(ui,TextFormat("Then: %s  /  %" PRIu64 " homes, %" PRIu64 " meals",
           goal_name(later,next.goal),later.goal.homes,later.goal.meals),414,284,564,23,UI_CREAM);
     const Game *g = ui->game;
-    int story = day_plot_limit(&g->day), extra = city_plot_allowance(p);
+    int plots = day_slots(&g->day,FARM), story = day_plot_limit(&g->day), extra = city_plot_allowance(p);
     int price = city_plot_price(g->city,&g->day), wishes = day_next_plot_wishes(&g->day);
-    const char *hint = price ? TextFormat("Plot %d: %d coins",day_slots(&g->day,FARM)+1,price) :
+    const char *hint = price ? TextFormat("Plot %d: %d coins",plots+1,price) :
+                       plots == PLOT_COUNT+CITY_PLOTS ? TextFormat("All %d plots placed!",plots) :
                        wishes ? TextFormat("+1 at %d Story wishes",wishes) :
-                       extra == CITY_PLOTS ? "All plots placed!" :
                        TextFormat("%d coins per City plot",CITY_PLOT_PRICE);
     label(ui,TextFormat("%d Story + %d City  /  %s",story,extra,hint),935,284,432,23,UI_HONEY);
 }

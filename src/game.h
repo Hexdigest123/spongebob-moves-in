@@ -78,12 +78,14 @@ typedef enum {
     ACT_CITY_HOME, ACT_CITY_SHOP, ACT_CITY_LOCATIONS, ACT_BRANCH_BUILD, ACT_BRANCH_FIND, ACT_BRANCH_MOVE,
     ACT_BRANCH_WELCOME, ACT_BRANCH_FINISH, ACT_BRANCH_PICKUP, ACT_BRANCH_BUILDER,
     ACT_COUNTER, ACT_COUNTER_STOCK, ACT_COUNTER_WITHDRAW, ACT_COUNTER_DELTA, ACT_COUNTER_CONFIRM,
-    ACT_GIFT_EXPANSION, ACT_GIFT_MOVE, ACT_FIND_POT
+    ACT_GIFT_EXPANSION, ACT_GIFT_MOVE, ACT_FIND_POT, ACT_GARDEN_PAGE
 } ActionType;
 enum { CITY_GROWTH, CITY_DEMAND, CITY_SHOPS, CITY_TABS, CITY_ROWS = 4 };
 const char *gene_review(int edition);
 enum { STORAGE_PAGE = 8, GIFT_PAGE, STORED_PER_PAGE = 6 };
 enum { HOUSE_PAGE_SIZE = 4 };
+enum { PLOTS_PER_PAGE = 24 };
+typedef struct { int ready, full, empty, next_ticks; } GardenStatus;
 enum { ALLOWANCE_LINES = 4, ALLOWANCE_TILL_OPEN = 28 };
 static inline AudioCue allowance_reaction(int line)
 {
@@ -168,9 +170,10 @@ typedef struct {
     Mode mode;
     Station station;
     int slot, production_index, construction_lot;
+    int garden_page; // Seed Shop only; retained while reviewing a purchase or pickup.
     struct {
         int serial, food, index, slot, count, maximum, balance;
-        uint32_t empty; // Bit per plot or pot ordinal, independent of the job slot IDs.
+        uint64_t empty; // Bit per plot or pot ordinal, independent of the job slot IDs.
     } planting;
     int plot_number, plot_cost; // Build quote for a new plot; moves are free.
     int pot_offer; // Exact lot quoted before placement, including the free pots.
@@ -352,16 +355,17 @@ static inline int pot_number(const Game *g, int index)
     return o.kind == FLOWER_POT ? day_pot_at(&g->day,(Cell){o.x,o.y})+1 : 0;
 }
 
-static inline uint32_t empty_planting_slots(const FirstDay *day, Station station)
+static inline uint64_t empty_planting_slots(const FirstDay *day, Station station)
 {
-    _Static_assert(PLOT_COUNT+CITY_PLOTS <= 32 && POT_LIMIT <= 32, "Extend planting mask");
-    uint32_t empty = 0;
+    _Static_assert(PLOT_COUNT+CITY_PLOTS <= 64 && POT_LIMIT <= 64, "Extend planting mask");
+    uint64_t empty = 0;
     int count = day_slots(day,station);
     for (int i = 0; i < count; ++i)
-        if (day->kitchen.jobs[job_slot(station,i)].food < 0) empty |= UINT32_C(1)<<i;
+        if (day->kitchen.jobs[job_slot(station,i)].food < 0) empty |= UINT64_C(1)<<i;
     return empty;
 }
 
+GardenStatus garden_status(const Game *g, int page);
 bool planting_current(const Game *g);
 
 static inline bool pot_offer_current(const Game *g)

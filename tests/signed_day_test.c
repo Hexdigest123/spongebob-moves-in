@@ -160,7 +160,9 @@ static void production(void)
     CHECK(!day_town(&bad,&t));
     bad.seam_plots = 3;
     CHECK(!day_town(&bad,&t));
-    bad.seam_plots = UINT32_MAX;
+    bad.seam_plots = d.seam_plots | (UINT64_C(1) << EXTRA_PLOTS);
+    CHECK(!day_town(&bad,&t));
+    bad.seam_plots = UINT64_MAX;
     CHECK(!day_town(&bad,&t));
     int ticks = d.kitchen.jobs[slot].ticks;
     CHECK(day_move(&d,&t,plot,(Cell){-4,-1}) && !d.seam_plots);

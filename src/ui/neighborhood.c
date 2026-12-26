@@ -97,7 +97,6 @@ static const char *card_hint(const Game *g, int lot, bool unlocked)
         if (unlocked) return TextFormat("Raises each crop limit to %d",
                                         stock_limit(TOMATO,day_slots(d,FARM)+1));
         if (next) return TextFormat("Story wishes: %d / %d",d->growth_orders,next);
-        if (day_slots(d,FARM) == PLOT_COUNT+CITY_PLOTS) return "All garden plots placed";
         if (day_plot_limit(d) == PLOT_COUNT) {
             const char *goal = garden_goal(g);
             return goal ? goal : "Claim the Full house stamp";

@@ -189,7 +189,7 @@ typedef struct {
     bool outer_campus; // Explicit 6x6 placement when only the old 3x3 fits the original map.
     // A set bit means the corresponding placed origin really is (-1,-1).
     uint64_t seam_lots;
-    uint32_t seam_plots;
+    uint64_t seam_plots;
     unsigned char paving[ROAD_BYTES]; // XOR with starter roads, row-major, low bit first
     Cell lots[LOT_COUNT];  // (-1, -1) until placed or while stored
     int construction[LOT_COUNT]; // production ticks until open; the lot is already occupied

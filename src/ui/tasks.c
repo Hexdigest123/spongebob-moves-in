@@ -428,8 +428,8 @@ static void growth(Ui *ui, Chapter page)
     int plots = day_slots(d,FARM), limit = city_plot_limit(city,d), price = city_plot_price(city,d);
     int next = day_next_plot_wishes(d);
     bool available = price > 0, affordable = price <= d->kitchen.coins;
-    bool city_goal = !available && city_story(city) == d && day_housing_status(d) == HOUSING_READY &&
-                     limit-day_plot_limit(d) < CITY_PLOTS;
+    bool city_ready = city_story(city) == d && day_housing_status(d) == HOUSING_READY;
+    bool city_goal = city_ready && !available && limit-day_plot_limit(d) < CITY_PLOTS;
     if (page == INVITE) {
         invite_row(ui,0,PATRICK_LOT);
         invite_row(ui,1,SQUIDWARD_LOT);
@@ -448,7 +448,8 @@ static void growth(Ui *ui, Chapter page)
         if (next && city_goal)
             goal = TextFormat("%d / %d Story wishes. Next: +1 garden plot for %d coins.",
                               d->growth_orders,next,day_plot_price(d));
-        row(ui,1,ui->art->food[SALAD],TextFormat("Total wishes served: %d     Hungry: %d",day_fulfilled(d),hungry(d)),
+        row(ui,1,ui->art->food[SALAD],TextFormat("%s wishes served: %d     Hungry: %d",
+            city_ready ? "Story" : "Total",day_fulfilled(d),hungry(d)),
             goal,!next,NULL,(Action){0});
         if (ui->draw) {
             int story_limit = day_plot_limit(d);
@@ -459,8 +460,10 @@ static void growth(Ui *ui, Chapter page)
         }
     }
     bool full = plots == PLOT_COUNT+CITY_PLOTS;
-    const char *detail = "All garden plots placed!";
-    if (available)
+    const char *detail;
+    if (full)
+        detail = garden_goal(ui->game);
+    else if (available)
         detail = affordable ? TextFormat("Plot %d costs %d coins. Pick a spot to plant.",plots+1,price) :
                  TextFormat("Plot %d costs %d coins. Need %d more.",plots+1,price,price-d->kitchen.coins);
     else if (page == INVITE)
@@ -473,7 +476,7 @@ static void growth(Ui *ui, Chapter page)
                             gain,(int)goal.homes,(int)goal.meals,CITY_PLOT_PRICE);
     } else if (next)
         detail = TextFormat("Plot %d: %d coins after %d Story wishes.",plots+1,day_plot_price(d),next);
-    else if (!full)
+    else
         detail = "Claim Full house in the Town Passport to unlock City garden goals.";
     row(ui,2,ui->art->objects[GARDEN],TextFormat("Garden plots: %d placed / %d unlocked",plots,limit),
         detail,full,available ? "Place plot" : NULL,
