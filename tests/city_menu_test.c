@@ -1002,10 +1002,11 @@ static void build_shops(int last, ShopClicks prior[8])
             restaurant_select(&game,b->id);
             editor_action(&game,finish);
             CHECK(d->jelly == jelly-cost && !b->construction && !b->opening && !d->builder);
-            CHECK(game.pending_branch_open == branch_site_bit(s,n));
+            CHECK(branch_sites_equal(game.pending_branch_open,branch_site_bit(s,n)));
             game.message_time = 0;
             restaurant_open_notice(&game);
-            CHECK(!game.pending_branch_open && strstr(game.message,TextFormat("%s %d is open",chain_name(s),n)));
+            CHECK(!branch_sites_any(game.pending_branch_open) &&
+                  strstr(game.message,TextFormat("%s %d is open",chain_name(s),n)));
             press(873,521,ACT_BRANCH_WELCOME);
             CHECK(game.panel == PRODUCTION_PANEL && game.branch_selected == b->id);
             editor_action(&game,(Action){ACT_CLOSE,0});

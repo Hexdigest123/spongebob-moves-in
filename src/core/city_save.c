@@ -8,7 +8,7 @@
 #include <limits.h>
 #include <string.h>
 
-/* BBC1 review / BBC2–BBCQ live: little-endian header, one Story image,
+/* BBC1 review / BBC2–BBCR live: little-endian header, one Story image,
  * extra parcels in purchase order, dynamic records in ID order, then FNV-1a
  * over all of it. BBC3 uses signed origins in the image and inserts a 64-bit
  * lot mask, a 32-bit plot mask and a 32-bit outer campus flag immediately
@@ -71,6 +71,9 @@
  * BBCQ keeps that layout for the 37th paid City plot, 25th tree of one
  * kind or 19th paid pot, even in towns without any branches. The high
  * plot word now covers up to bit 56. Paid pots still store their facings.
+ * BBCR inserts the remaining 32-bit live retry delay after the counter
+ * records, before the festival header. An unmatched portion can be waiting
+ * as early as the second grill, before the festival unlocks.
  * Without outer land the flags are zero and the Story uses original bounds.
  * Each parcel is x, y and 81 edit bytes. Records start with ID and type;
  * homes start with home and fish IDs. Payloads follow city.h and housing.h.
@@ -489,6 +492,19 @@ static int fixed_counters(uint8_t version)
     return version == 'C' ? BBCC_COUNTERS : version == 'B' ? BBCB_COUNTERS : 0;
 }
 
+// A dormant retry with every portion claimed has no effect: restocking
+// or releasing a claim always resets it before the next assignment.
+static int pending_retry(const City *city)
+{
+    if (!city->counter_retry) return 0;
+    for (int i = 0; i < COUNTER_SHOPS; ++i)
+        for (int j = 0; j < COUNTER_SIZE; ++j) {
+            const CounterPortion *p = &city->counters[i][j];
+            if (p->food && !p->fish) return city->counter_retry;
+        }
+    return 0;
+}
+
 static bool write_counters(Stream *s, const City *city, uint8_t version)
 {
     int count = fixed_counters(version);
@@ -656,6 +672,7 @@ static uint8_t home_version(const City *city)
     int highest = 1;
     for (size_t i = 0; i < city->branch_count; ++i)
         if (city->branches[i].number > highest) highest = city->branches[i].number;
+    if (pending_retry(city)) return 'R';
     if (day->city_plots > BBCP_PLOTS || most_trees > BBCP_TREES_PER_KIND ||
         pots > POT_COUNT+BBCP_POTS) return 'Q';
     if (highest >= 5) return 'P';
@@ -812,6 +829,11 @@ static bool write_city(Stream *s, const City *city, const uint8_t *story, size_t
         }
     }
     if (!write_counters(s,city,version)) return false;
+    if (version >= 'R') {
+        uint8_t delay[4];
+        put32(delay,(uint32_t)pending_retry(city));
+        if (!write_bytes(s,delay,sizeof delay)) return false;
+    }
     if (version >= 'O' && !write_festival(s,city)) return false;
     uint8_t sum[4];
     put32(sum, s->hash);
@@ -879,6 +901,12 @@ static bool read_extension(Stream *s, City *city, const uint8_t *header, uint64_
         }
         // Check shared ingredients again with all held portions and jobs present.
         if (!read_counters(s,city,header[3])) return false;
+        if (header[3] >= 'R') {
+            uint8_t delay[4];
+            if (!read_bytes(s,delay,sizeof delay) || get32(delay) > SIM_HZ) return false;
+            city->counter_retry = get_int(delay);
+            if (city->counter_retry != pending_retry(city)) return false;
+        }
         if (header[3] >= 'O' && !read_festival(s,city,&town,next,header[3])) return false;
         if (homes && (!city_houses_valid(city,&town) || !counters_valid(city) ||
                       !city_branches_valid(city,&town) || !city_pennants_valid(city,&town) ||
@@ -900,7 +928,7 @@ static City *read_city(FILE *file, uint64_t legacy_seed, bool live)
     if (!read_bytes(&s, header, 4)) return NULL;
     bool bbc3 = live && !memcmp(header,"BBC3",4);
     bool has_homes = live && !memcmp(header,"BBC",3) &&
-                     ((header[3] >= '4' && header[3] <= '9') || (header[3] >= 'A' && header[3] <= 'Q'));
+                     ((header[3] >= '4' && header[3] <= '9') || (header[3] >= 'A' && header[3] <= 'R'));
     if (!bbc3 && !has_homes && memcmp(header, live ? "BBC2" : "BBC1", 4)) {
         memcpy(data, header, 4);
         size_t size = 4 + fread(data + 4, 1, sizeof data - 4, file);
@@ -937,7 +965,7 @@ static City *read_city(FILE *file, uint64_t legacy_seed, bool live)
         uint8_t count[8];
         if (!read_bytes(&s,count,sizeof count)) return NULL;
         homes = get64(count);
-        if (!homes || (header[3] >= 'O' && homes < FESTIVAL_HOMES)) return NULL;
+        if (!homes || (header[3] >= 'O' && header[3] <= 'Q' && homes < FESTIVAL_HOMES)) return NULL;
         if (header[3] >= '7') {
             if (!read_bytes(&s,count,sizeof count)) return NULL;
             branches = get64(count);

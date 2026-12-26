@@ -175,7 +175,7 @@ int counter_available(const City *city, int food)
 
 bool counters_valid(const City *city)
 {
-    if (!city || !city->story) return false;
+    if (!city || !city->story || (unsigned)city->counter_retry > SIM_HZ) return false;
     CityId diners[COUNTER_SHOPS*COUNTER_SIZE];
     int used = 0;
     const FirstDay *day = city->story;

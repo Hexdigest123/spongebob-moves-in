@@ -212,6 +212,29 @@ static void reference_costs(int step[H][W], int dist[H][W])
     } while (changed);
 }
 
+typedef struct {
+    int (*dist)[W];
+    bool called;
+} Probe;
+
+// Verify the entire set used to skip other stranded diners, including
+// cells reached only after the search has found a fallback street end.
+static void check_component(const CitySearch *visited, size_t count, void *context)
+{
+    Probe *probe = context;
+    CHECK(!probe->called);
+    probe->called = true;
+    size_t reached = 0;
+    for (int y = 0; y < H; ++y)
+        for (int x = 0; x < W; ++x) {
+            CHECK(city_route_visited(visited,(Cell){x-W,y+H}) == (probe->dist[y][x] < INF));
+            reached += probe->dist[y][x] < INF;
+        }
+    CHECK(count == reached);
+    CHECK(!city_route_visited(visited,(Cell){INT_MIN,INT_MAX}));
+    CHECK(!city_route_visited(visited,(Cell){INT_MAX,INT_MIN}));
+}
+
 // Two isolated parcels, translated into the classic grid for its door tests.
 static void randomized_costs(void)
 {
@@ -264,7 +287,9 @@ static void randomized_costs(void)
                 city_route_free(&route);
             }
         }
-        CityRoute route = city_route(city,start,id);
+        Probe probe = {.dist=dist};
+        CityRoute route = city_route_probe(city,start,id,check_component,&probe);
+        CHECK(probe.called == (entrance == INF));
         if (entrance < INF || edge < INF || street) {
             Cell end = check_path(city,start,&route);
             Cell local = {end.x+W,end.y-H};

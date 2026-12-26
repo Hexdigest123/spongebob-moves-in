@@ -1645,7 +1645,7 @@ static void second_market_and_bakery(void)
     CityId bakery = city_branch(city,1)->id, market = city_branch(city,0)->id;
     restaurant_select(&game,bakery);
     press(880,521,ACT_BRANCH_FINISH);
-    CHECK(game.pending_branch_open == branch_site_bit(OVEN,2) && !counter_open(city));
+    CHECK(branch_sites_equal(game.pending_branch_open,branch_site_bit(OVEN,2)) && !counter_open(city));
     press(873,521,ACT_BRANCH_WELCOME);
     CHECK(game.panel == PRODUCTION_PANEL && game.station == OVEN);
     game.station = FRUIT; // A mismatched address can't buy even a current special.
@@ -1790,7 +1790,7 @@ static void finish_quotes(void)
     game.production_index = day_lot_index(&game.day,ICE_CREAM_LOT);
     editor_action(&game,second);
     game.production_index = -1;
-    CHECK(!game.dirty && game.day.jelly == jelly && !game.pending_branch_open);
+    CHECK(!game.dirty && game.day.jelly == jelly && !branch_sites_any(game.pending_branch_open));
 
     drag(1,finish);
     city_branches_step(city,30*SIM_HZ,false);
@@ -1802,7 +1802,7 @@ static void finish_quotes(void)
     city_branches_step(city,1,false); // The displayed price stays the same.
     drag(3,finish);
     CHECK(game.dirty && !ice->construction && juice->construction && game.day.jelly == jelly-(price-1));
-    CHECK(game.pending_branch_open == branch_site_bit(FREEZER,2));
+    CHECK(branch_sites_equal(game.pending_branch_open,branch_site_bit(FREEZER,2)));
     city_free(city);
     game.city = NULL;
 }
@@ -1843,7 +1843,7 @@ static void second_juice_and_ice(bool ice_first)
     }
     CHECK(!city_work_slots(city,d));
     city_houses_away(city,300*SIM_HZ,false);
-    CHECK(!counter_open(city) && !d->branch_sites && !d->stash && d->stash_done == 1);
+    CHECK(!counter_open(city) && !branch_sites_any(d->branch_sites) && !d->stash && d->stash_done == 1);
     CHECK(!d->kelp_furry && !d->shakes_made && !d->shakes_served);
     local_freezers();
     d->kitchen.stock[APPLE] = 12;
@@ -2571,7 +2571,7 @@ static void second_gift_shops(void)
     }
     CHECK(!city_work_slots(city,d));
     city_houses_away(city,300*SIM_HZ,false);
-    CHECK(!counter_open(city) && !d->branch_sites && !memcmp(before,d->gifts,sizeof before));
+    CHECK(!counter_open(city) && !branch_sites_any(d->branch_sites) && !memcmp(before,d->gifts,sizeof before));
     CHECK(day_slots(d,POTS) == 1);
     for (int i = 0; i < 2; ++i) {
         Station s = i ? PERFUMERY : FLORIST;
@@ -3184,7 +3184,7 @@ static void third_town(void)
             CHECK(d->jelly == jelly && city_location(city,two)->construction && city_location(city,three)->construction);
             press(880,521,ACT_BRANCH_FINISH);
             CHECK(city_location(city,two)->construction && !city_location(city,three)->opening);
-            CHECK(game.pending_branch_open == branch_site_bit(s,3) && counter_open(city));
+            CHECK(branch_sites_equal(game.pending_branch_open,branch_site_bit(s,3)) && counter_open(city));
             editor_action(&game,(Action){ACT_CLOSE,0});
             restaurant_select(&game,three);
             CHECK(game.panel == PRODUCTION_PANEL && selected_counter(&game) == 11);

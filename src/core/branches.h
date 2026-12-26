@@ -4,7 +4,6 @@
 #include "core/expansion.h"
 
 enum {
-    BRANCH_LIMIT = 5, // Includes the original Story shop.
     BRANCH_JOB_COUNT = 7,
     SECOND_GRILL_PRICE = 5000, SECOND_GRILL_BUILD = 120*SIM_HZ,
     SECOND_SHAKE_PRICE = 2500, SECOND_SHAKE_BUILD = 300*SIM_HZ,
@@ -33,7 +32,10 @@ int branch_slots(Station station); // Starting capacity. Use CityBranch.slots af
 bool branch_slots_valid(const CityBranch *branch);
 int branch_builder(Station station); // Target for location 2.
 int branch_target(Station station, int number); // Positive, or zero for an invalid address.
-uint32_t branch_site_bit(Station station, int number);
+// Invalid addresses produce an empty mask, test false and leave the set unchanged.
+BranchSites branch_site_bit(Station station, int number);
+bool branch_site_has(BranchSites sites, Station station, int number);
+void branch_site_set(BranchSites *sites, Station station, int number, bool active);
 bool branch_building(const FirstDay *day, Station station); // Any site in the chain.
 // Walking and hammering identify the same address. Other assignments return STATION_COUNT and 0.
 Station branch_builder_station(int builder);

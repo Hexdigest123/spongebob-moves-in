@@ -1692,10 +1692,17 @@ kelp in reserve, then cycle through 33, 33 and 34 plots at each harvest.
 Buying any third location requires `BBCJ` (Wave 45). Confirming the first
 fourth site requires `BBCK` (Wave 46). Both use the same 100-byte branch
 records in purchase order with a unique number per chain. The builder flag
-applies to one record. Rebuild the in-memory construction mask with
-`branch_site_bit` from the builder targets. The paid pot count may be zero.
+applies to one record. The paid pot count may be zero.
 Counter records continue to identify permanent addresses. Existing towns
 stay on the earliest format that represents their actual purchases.
+
+`BranchSites` in `src/core/day.h` stores one bit per extra shop in 32-bit
+words. `src/core/branches.{c,h}` rebuilds it from construction records
+on load. The first bit always belongs to Grill 2, regardless of how many
+pot lots precede the builder targets. `src/core/{work,day_save}.c` check
+the assignment. `src/{game.h,restaurant.c,platform/loop.c}` compare the
+before and after sets to queue opening notices. Neither set adds bytes
+to the save. See `tests/{branches,station_audio,counter_save}_test.c`.
 
 The thirteenth paid City plot requires `BBCL` (Wave 48), including in a
 town still earning the last Story plots. The original layout flags keep
@@ -1737,6 +1744,17 @@ extra pot masks. The on-disk builder state stays with the shop's record:
 rebuild its signed target after the last pot lot. Check the three
 independent purchases, maximum mixed town, festival and counter service
 in `tests/{shake_branch_save,counter_save}_test.c`.
+
+`BBCR` (Wave 56, HEX-581) preserves a pending search for a diner. When a
+portion is unclaimed and `counter_retry` is positive, `src/core/city_save.c`
+writes the remaining live ticks as a little-endian 32-bit value after the
+counter records, before the 36-byte festival header. This can happen as
+early as five occupied homes. The header can be empty. A delay above
+`SIM_HZ` is invalid. With every portion claimed, the timer has no effect:
+return to the earlier format the town needs. Restocking or releasing a
+claim resets the delay. Time away leaves it unchanged. See
+`src/core/{city_internal.h,counter.c,counter_walk.c}` and `tests/counter_save_test.c`
+for wish expiry, pending festivals and stale writes.
 
 **Neighborhood Food Festival (HEX-588, HEX-585):** At 15 occupied civilian
 homes and 100 civilian meals, open City → Projects. A round costs nothing
@@ -1792,8 +1810,18 @@ engineering writer refuses to replace Story files.
 | Road strokes, clearing jobs and cakes | `src/core/{city_clear.h,city_stroke.c,city_stroke.h,day.c,city.c}`, `src/{clear_brush.h,clear_brush.c,clearing.c,editor.c,platform/input.c}`, `src/ui/{clearing.c,menus.c}`, `tests/{city_stroke,live_land,outer_clear,clear_brush,cake}_test.c` | HEX-580, HEX-583 · Shared costs and time rules on both sides of the old map edge. Ctrl+Z restores both parts of a road stroke. |
 | Shared building and clearing limit | `src/core/{elapsed.h,elapsed.c,day.h,day.c,housing.h,housing.c,house_walk.c,work.c}`, `src/{game.h,story.c,clearing.c,clear_brush.h,clear_brush.c,platform/input.c,platform/loop.c,render/town.c}`, `src/ui/{menus,neighborhood,housing,clearing,construction,pickups}.c`, `tests/{day,elapsed,housing,house_walk,house_save,camera_sim,civilian_wishes,clear_brush,outer_clear}_test.c` | HEX-599 · Recheck `city_work_slots` on confirmation. Story uses `city_begin_build` with the attached city. `WorkQueue` assigns existing paid work to two available workers. For each interval advance homes before clearing, and clearing before Story construction, so each uses the original deadlines. |
 | Story simulation baseline | `src/render/{walk.c,encounters.c,bubble_ride.c}`, `tests/{camera_sim,bubble_ride,good_deed}_test.c` | HEX-581 · `camera_sim_test` compares 18,000 ticks across three views at both speeds in three Story towns. Use `--repro` for the two-resident bubble case or `--benchmark` for timing. The full baseline has 20 Story residents and 16 parcels. The eight-parcel case follows Dave across zero while paving changes and a batch finishes. |
-| Stocked counter routing | `src/core/{counter_walk,city_route}.c`, `tests/{branches,civilian_wishes,city_route}_test.c` | HEX-581 · Rank by wish age, earliest possible arrival, fish ID and counter order. Confirm each winning route before assigning any portions. Preserve the bounded scan if allocating the candidate queue or a route fails. Check split entrances, reopening a fenced shop, detours and wish expiry mid-stride. Flood from all door steps to exclude unreachable starts. Only the weighted route decides which walk wins. The lookup table spreads rows with the high bits of their hash, keeping adjacent cells together without changing search order. |
+| Stocked counter routing | `src/core/{counter_walk.c,city_route.c,city_route.h}`, `tests/{branches,civilian_wishes,city_route}_test.c` | HEX-581 · Rank by wish age, earliest possible arrival, fish ID and counter order. Confirm every winning route before assigning portions. Check split entrances, reopening a fenced shop, detours, crossed queues and wish expiry mid-stride. |
 | Camera replay | `tests/camera_sim_test.c` | HEX-581 · Run `camera_sim_test --city 64`, `--city 256` or `--city 1024` for ten minutes per view at each speed with 100, 500 or 2,000 civilian neighbors and 25 stocked counters. Compare every tick across three views, including rent and wish expiry on tick 301, a road edit on tick 600 and periodic restocks. Measure simulation time separately from the equality checks with a monotonic clock. |
+
+`src/core/counter_walk.c` groups portions by dish and address. The normal
+queue reserves one winning trip per serving. If allocating the queue or
+a path fails, discard tentative assignments and retry with a bounded scan.
+Keep the 81-cell search from the shop doors. After an expanded route
+exhausts a connected area without finding an entrance, `city_route_probe`
+lets that shop rule out other starts in the same area. Only query
+`city_route_visited` during the callback. Skip the queue scan for tiny
+isolated yards. A partial search cannot exclude diners. Use weighted
+routes to decide the winners.
 
 The original 4×4 mask produces one owned parcel per set bit. The central
 four are free. All later parcels are 9×9, indexed by signed coordinates,
@@ -1803,7 +1831,7 @@ placement state marks items in storage. The existing Story layout and
 jobs remain authoritative in every parcel. The engineering example accepts
 the Civilian House and the earlier Cone House placeholder as distinct kinds.
 
-All four city formats store a 44-byte little-endian header: magic, Story byte count,
+City formats store a 44-byte little-endian header: magic, Story byte count,
 64-bit terrain seed, generation version, next 64-bit ID and two 64-bit
 counts. `BBC3` retains the signed 32-bit Story coordinates and inserts 16 bytes
 after the embedded image: a 64-bit lot mask and 32-bit extra plot mask for

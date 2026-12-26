@@ -27,6 +27,22 @@ enum { PLOT_OFFER = LOT_COUNT, STORY_EXTRA_PLOTS = PLOT_COUNT - START_PLOTS,
 // Signed like lot+1. These targets are for location 2; branch_target maps later locations.
 enum { GRILL_BUILDER = LOT_COUNT+1, SHAKE_BUILDER, OVEN_BUILDER, FRUIT_BUILDER,
        JUICE_BUILDER, ICE_BUILDER, FLOWER_BUILDER, PERFUME_BUILDER };
+// Branch masks are transient. Bit zero always names Grill 2, even if LOT_COUNT grows.
+enum { BRANCH_LIMIT = 5, // Includes the original Story shop.
+       BRANCH_STRIDE = PERFUME_BUILDER-GRILL_BUILDER+1,
+       BRANCH_SITE_COUNT = (BRANCH_LIMIT-1)*BRANCH_STRIDE,
+       BRANCH_SITE_WORDS = (BRANCH_SITE_COUNT+31)/32 };
+typedef struct { uint32_t words[BRANCH_SITE_WORDS]; } BranchSites;
+static inline bool branch_sites_equal(BranchSites a, BranchSites b)
+{
+    for (int i = 0; i < BRANCH_SITE_WORDS; ++i)
+        if (a.words[i] != b.words[i]) return false;
+    return true;
+}
+static inline bool branch_sites_any(BranchSites sites)
+{
+    return !branch_sites_equal(sites,(BranchSites){0});
+}
 enum { LIGHT_OFFER = LOT_COUNT + 1, LIGHT_COUNT = 7, LIGHT_LIMIT = 24 };
 enum { TREE_OFFER = LIGHT_OFFER + LIGHT_COUNT, TREE_TYPES = 4,
        STORY_TREES_PER_KIND = 6, STORY_TREES = STORY_TREES_PER_KIND * TREE_TYPES,
@@ -200,7 +216,7 @@ typedef struct {
     int upgrades[STATION_COUNT]; // permanent efficiency tier per production building
     int boost[STATION_COUNT]; // double production, remaining active (not production) ticks
     int builder; // Patrick: 0 free, -(lot+1) walking, +(lot+1) hammering
-    uint32_t branch_sites; // Derived from City construction, one bit per station and location.
+    BranchSites branch_sites; // Rebuilt from City construction records on load.
     int opening_flips;
     uint64_t lot_flips; // bit per Lot, independent of live Town order
     uint32_t stored_decor; // Owned, off-map lots retain their facing bits.

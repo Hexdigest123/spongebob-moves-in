@@ -22,10 +22,12 @@ void restaurant_ready_cue(Game *g, int before)
         g->cue = CUE_READY;
 }
 
-uint32_t auto_open_sites(const FirstDay *day)
+void restaurant_queue_openings(Game *g, BranchSites before)
 {
     // The second grill has its own persistent Grand Opening instead.
-    return day->branch_sites & ~branch_site_bit(GRILL,2);
+    branch_site_set(&before,GRILL,2,false);
+    for (int i = 0; i < BRANCH_SITE_WORDS; ++i)
+        g->pending_branch_open.words[i] |= before.words[i] & ~g->day.branch_sites.words[i];
 }
 
 const char *branch_capacity_label(Station station)
@@ -41,14 +43,13 @@ const char *branch_capacity_label(Station station)
 
 void restaurant_open_notice(Game *g)
 {
-    if (!g->pending_branch_open || g->message_time > 0 || g->level_ticks || g->discovery_ticks ||
+    if (!branch_sites_any(g->pending_branch_open) || g->message_time > 0 || g->level_ticks || g->discovery_ticks ||
         g->panel == TALK_PANEL || g->pending_talk || g->cake.preview || cake_airborne(g)) return;
     for (int n = 2; n <= BRANCH_LIMIT; ++n)
         for (int s = 0; s < STATION_COUNT; ++s) {
-            uint32_t bit = branch_site_bit(s,n);
-            if (!(g->pending_branch_open & bit)) continue;
+            if (!branch_site_has(g->pending_branch_open,s,n)) continue;
             editor_message(g,TextFormat("%s %d is open with %s!",chain_name(s),n,branch_capacity_label(s)));
-            g->pending_branch_open &= ~bit;
+            branch_site_set(&g->pending_branch_open,s,n,false);
             return;
         }
 }
@@ -396,7 +397,7 @@ void restaurant_action(Game *g, Action action)
         int cost = branch_skip_cost(b);
         if (!cost || action.value != finish_quote(b,cost) ||
             !city_branch_finish(g->city,b->id,cost)) return;
-        if (!b->opening) g->pending_branch_open |= branch_site_bit(b->station,b->number);
+        if (!b->opening) branch_site_set(&g->pending_branch_open,b->station,b->number,true);
         g->dirty = true;
         g->cue = CUE_PLACE;
     } else if (action.type == ACT_BRANCH_WELCOME && !b->construction) {

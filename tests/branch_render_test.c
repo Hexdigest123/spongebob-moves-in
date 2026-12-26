@@ -322,8 +322,13 @@ static void badges(Station station, int rear_cell, Image sheet, int food)
     game.city = &chain;
     Viewport window = viewport_fit(VIEW_W/2,VIEW_H/2);
     game.camera = (TownCamera){project(0,0),ZOOM_HOME};
-    // Five roofs span 1,280 units between centers before the artwork.
-    if (number == 5) game.camera = (TownCamera){project(2.5f,-2.5f),ZOOM_MIN+1};
+    // The row grows by 320 units per shop. Center it and leave room for both end plates.
+    if (number > 4) {
+        float mid = 2.5f*(number-4);
+        game.camera.center = project(mid,-mid);
+        while (game.camera.zoom > ZOOM_MIN && 320*number*zoom_scale(game.camera.zoom) > VIEW_W)
+            --game.camera.zoom;
+    }
     game.town = (Town){.count=1,.objects={{kind,-8,7}}};
     game.branch_station = station;
     game.branch_number = number == 2 ? 0 : number; // Legacy preview fixtures omit the 2.
@@ -597,7 +602,7 @@ static void builder(int number)
     city->branch_count = city->branch_capacity = number-1;
     for (int i = 0; i < number-1; ++i) {
         city_occupy(city,branch_object(&grills[i]),footprints[KRUSTY_KRAB],grills[i].id);
-        if (grills[i].construction) game.day.branch_sites |= branch_site_bit(GRILL,grills[i].number);
+        if (grills[i].construction) branch_site_set(&game.day.branch_sites,GRILL,grills[i].number,true);
     }
     game.neighbors[KRABS] = (Cell){26,26};
     game.neighbors[PATRICK] = (Cell){1,15};
@@ -626,7 +631,7 @@ static void builder(int number)
     CHECK(other->construction == 490 && site->construction == 480);
     CHECK(city_branches_step(city,240,false));
     CHECK(other->construction == 250 && !site->construction && !site->opening && !game.day.builder);
-    CHECK(game.day.branch_sites == branch_site_bit(GRILL,other->number));
+    CHECK(branch_sites_equal(game.day.branch_sites,branch_site_bit(GRILL,other->number)));
     city->branches = NULL;
     city_free(city);
     game.city = NULL;

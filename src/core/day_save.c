@@ -1545,7 +1545,8 @@ size_t day_encode(const FirstDay *day, uint8_t data[DAY_SAVE_BYTES])
 
 bool day_write_locked(const FirstDay *day, const char *path, uint32_t *hash)
 {
-    if (!day || day->city_plots || day->branch_sites || city_orchard(day) || day_placed(day,FIRST_CITY_POT) ||
+    if (!day || day->city_plots || branch_sites_any(day->branch_sites) ||
+        city_orchard(day) || day_placed(day,FIRST_CITY_POT) ||
         day->extra_pot_seams || day->extra_pot_flips || day->outer_parcels || day->outer_cleared ||
         day->signed_layout || day->outer_campus || day->seam_lots || day->seam_plots || !path || !*path)
         return false;

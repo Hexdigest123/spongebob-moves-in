@@ -203,7 +203,7 @@ typedef struct {
     bool fast, leave, launch, new_game, erase_save;
     unsigned arrivals; // bit per resident awaiting a saved move-in cinematic
     unsigned pending_finds; // Announce new arrivals once the map is visible.
-    uint32_t pending_branch_open; // One notice per address, after higher-priority Story messages.
+    BranchSites pending_branch_open; // One notice per address, after higher-priority Story messages.
     int counter_meals;
     bool counter_festival;
     Payout counter_rewards; // Combine live pickups until the HUD can show them.
@@ -486,7 +486,7 @@ static inline Cell parcel_origin(int id)
 
 // All screen positions below are in design units. Use the same layout for hits and drawing.
 Action menus(const Game *game, const Art *art, bool draw);
-uint32_t auto_open_sites(const FirstDay *day);
+void restaurant_queue_openings(Game *game, BranchSites before);
 const char *branch_capacity_label(Station station);
 const char *garden_goal(const Game *g);
 bool film_unlocked(const FirstDay *day, int movie);

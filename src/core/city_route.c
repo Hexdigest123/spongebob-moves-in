@@ -117,13 +117,16 @@ static uint64_t estimate(Cell c, const Target *target)
 // Only discovered cells need storage. Parent and hash entries are indices
 // so reallocations cannot invalidate a path or change the search order.
 typedef struct { Cell cell; size_t parent, cost, prev, next; } Stop;
-typedef struct {
+typedef struct CitySearch {
     Stop *stops;
     size_t *lookup; // One-based stop indices, zero for an empty bucket.
     size_t count, capacity;
     size_t pending[BUCKETS];
     unsigned row_shift; // 64 - log2(number of lookup slots).
 } Search;
+
+#define PROBE_STEP UINT32_C(0x85ebca6b)
+_Static_assert(PROBE_STEP % 2, "Triangular probes require an odd multiplier");
 
 static size_t bucket(const Search *s, Cell c)
 {
@@ -138,10 +141,15 @@ static size_t bucket(const Search *s, Cell c)
         if (seen.x == c.x && seen.y == c.y) break;
         // Spread probes beyond the occupied run. An odd multiplier keeps
         // triangular probing a permutation of the power-of-two table.
-        stride += 0x85ebca6bu;
+        stride += PROBE_STEP;
         pos = (pos + stride) & mask;
     }
     return pos;
+}
+
+bool city_route_visited(const CitySearch *visited, Cell cell)
+{
+    return visited->lookup[bucket(visited,cell)] != 0;
 }
 
 static void dequeue(Search *s, size_t i, size_t layer)
@@ -284,7 +292,8 @@ static bool append_path(CityRoute *route, const Search *s, size_t goal)
     return true;
 }
 
-static CityRoute plan(const City *city, Cell start, Bounds house, SearchMode mode)
+static CityRoute plan(const City *city, Cell start, Bounds house, SearchMode mode,
+                      CityBlockedFn blocked, void *context)
 {
     CityRoute route = {0};
     for (;;) {
@@ -295,6 +304,11 @@ static CityRoute plan(const City *city, Cell start, Bounds house, SearchMode mod
             start = s.stops[goal].cell;
             ok = append_path(&route,&s,goal);
         }
+        // EXPANDED stops early only at a qualifying entrance. A transfer
+        // or a blocked walk proves that this whole component has no door.
+        if (blocked && ok && mode == EXPANDED &&
+            (goal == SIZE_MAX || !adjacent(start,house) || !entrance_side(start,house)))
+            blocked(&s,s.count,context);
         free(s.lookup);
         free(s.stops);
         if (!ok || goal == SIZE_MAX) {
@@ -313,10 +327,16 @@ CityRoute city_route_cell(const City *city, Cell start, Cell goal)
 {
     if (!city || !city_step_cost(city,start) || !city_step_cost(city,goal))
         return (CityRoute){.status=CITY_ROUTE_INVALID};
-    return plan(city,start,(Bounds){goal.x,goal.y,goal.x,goal.y,0,false},EXACT);
+    return plan(city,start,(Bounds){goal.x,goal.y,goal.x,goal.y,0,false},EXACT,NULL,NULL);
 }
 
 CityRoute city_route(const City *city, Cell start, CityId building)
+{
+    return city_route_probe(city,start,building,NULL,NULL);
+}
+
+CityRoute city_route_probe(const City *city, Cell start, CityId building,
+                           CityBlockedFn blocked, void *context)
 {
     Bounds house;
     if (!city || !destination(city,building,&house) || !city_step_cost(city,start))
@@ -328,7 +348,8 @@ CityRoute city_route(const City *city, Cell start, CityId building)
                     building >= CITY_DYNAMIC || !town_inside(start) ||
                     !town_inside((Cell){house.left,house.top}) ||
                     !town_inside((Cell){house.right,house.bottom});
-    return plan(city,start,house,expanded ? EXPANDED : city_paved(city,start) ? FOLLOW_STREET : SEEK_STREET);
+    SearchMode mode = expanded ? EXPANDED : city_paved(city,start) ? FOLLOW_STREET : SEEK_STREET;
+    return plan(city,start,house,mode,blocked,context);
 }
 
 void city_route_free(CityRoute *route)

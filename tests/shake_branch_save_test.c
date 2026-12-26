@@ -157,9 +157,9 @@ static void roundtrip(const char *magic)
     }
     FirstDay summary;
     if (!day.city_plots && !orchard)
-        CHECK(day_decode(&summary,image,bytes) && !summary.builder && !summary.branch_sites);
+        CHECK(day_decode(&summary,image,bytes) && !summary.builder && !branch_sites_any(summary.branch_sites));
     CHECK(city_slot_summary(&summary,path) && summary.builder == day.builder &&
-          summary.branch_sites == day.branch_sites &&
+          branch_sites_equal(summary.branch_sites,day.branch_sites) &&
           summary.tree_seed == day.tree_seed && !memcmp(summary.trees,day.trees,sizeof day.trees) &&
           summary.city_plots == day.city_plots && summary.seam_plots == day.seam_plots &&
           !memcmp(summary.extra_plots,day.extra_plots,sizeof day.extra_plots) &&
@@ -371,7 +371,7 @@ static void purchase(Station first)
     CHECK(!saved[shops+40] && saved[shops+BRANCH+40] == 2 && day.builder == -branch_builder(second));
     city_houses_away(city,300*SIM_HZ,false);
     roundtrip("BBC8");
-    CHECK(!day.builder && !day.branch_sites);
+    CHECK(!day.builder && !branch_sites_any(day.branch_sites));
     production(first == SHAKE_BAR ? a : b,first == GRILL ? a : b);
     teardown();
 }

@@ -34,9 +34,9 @@ static void catch_up(Game *game, int64_t now) {
   LevelProgress progress = level_progress(&game->day);
   int stage = story_stage(&game->day);
   if (game->day.saved_at > 0 && now > game->day.saved_at) {
-    unsigned building = auto_open_sites(&game->day);
+    BranchSites building = game->day.branch_sites;
     city_houses_away(game->city,now-game->day.saved_at,game->day.saved_fast);
-    game->pending_branch_open |= building & ~auto_open_sites(&game->day);
+    restaurant_queue_openings(game,building);
   }
   uint64_t completed = day_elapsed(&game->day, now);
   story_build_feedback(game, completed, progress, stage);
@@ -530,7 +530,7 @@ int run_game(void) {
         }
       }
       if (street_ready)
-        game.pending_branch_open |= auto_open_sites(&before) & ~auto_open_sites(&game.day);
+        restaurant_queue_openings(&game,before.branch_sites);
       bool ready = day_advance_meal(&game.day, ticks, game.fast, shore_pause);
       if (game.panel == ALLOWANCE_PANEL && before.work[PEARL].phase != WORK_READY &&
           game.day.work[PEARL].phase == WORK_READY) {
@@ -690,7 +690,7 @@ int run_game(void) {
         timer_changed = writable = diagnostics = false;
       }
     }
-    if (game.pending_branch_open && focused && !paused(&game) && !pending_movies)
+    if (branch_sites_any(game.pending_branch_open) && focused && !paused(&game) && !pending_movies)
       restaurant_open_notice(&game);
     if (game.counter_meals && game.panel == NO_PANEL && game.tool == BROWSE && focused &&
         game.drag_food < 0 && game.message_time <= 0 && !game.level_ticks &&

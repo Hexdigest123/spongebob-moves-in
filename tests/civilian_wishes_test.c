@@ -1,5 +1,6 @@
 /* HEX-581, HEX-584, HEX-591, HEX-594: independent meals and shared stock in a Full house town. */
 #include "core/city_internal.h"
+#include "core/city_route.h"
 #include "core/level.h"
 #include "core/quests.h"
 
@@ -783,6 +784,69 @@ static void enclosed_counter(void)
     city_free(city);
 }
 
+static void rear_counters(void)
+{
+    City *city = opened(25);
+    CityHome *h = city->homes;
+    for (int x = -1; x >= -5; --x) clear_block(city,(Cell){x,0});
+    const Cell start[] = {{-27,0},{-27,2},{-44,6},{-5,1}};
+    for (size_t i = 0; i < city_home_count(city); ++i) {
+        CivilianWish *w = &h[i].wish;
+        w->served = 8; // 200 meals unlock the third grill and cover six pennants.
+        w->offer = 9+i;
+        if (i < sizeof start/sizeof *start) {
+            w->food = h[i].favorite = BURGER;
+            w->fallback = SALAD;
+            w->excluded = TOAST;
+            w->age = WISH_TICKS-1-(i < 2 ? 6 : 13)*HOUSE_STEP;
+            h[i].cell = h[i].next = start[i];
+        }
+        w->previous = h[i].favorite;
+        CHECK(city_wish_valid(&day,h+i));
+    }
+
+    // Grill 2 and four pennants seal a 143-cell yard west of x=-28.
+    // Grill 3 opens north onto the rest of town. Isolate diner 0 between them.
+    CityId west = city_branch_buy(city,&town,GRILL,2,(Cell){-30,2},2);
+    CityId north = city_branch_buy(city,&town,GRILL,3,(Cell){-22,2},3);
+    CHECK(west && north && city_branches_step(city,SECOND_GRILL_BUILD,false));
+    CHECK(city_branch_welcome(city,west));
+    const Cell fence[] = {{-28,0},{-28,1},{-28,7},{-28,8},{-26,0},{-27,1}};
+    for (size_t i = 0; i < sizeof fence/sizeof *fence; ++i)
+        CHECK(city_pennant_place(city,&town,city_pennant_award(city),fence[i],0));
+    CHECK(city_houses_valid(city,&town) && city_branches_valid(city,&town));
+    CHECK(city_pennants_valid(city,&town) && festival_valid(city));
+
+    // Diner 1 has the shortest bound at grill 2 but stands at its wrong edge.
+    // At grill 3, diner 0 wins the six-hop tie by ID but cannot leave the pocket.
+    CityRoute route = city_route(city,start[1],west);
+    CHECK(route.status == CITY_ROUTE_TRANSFER && !route.count);
+    city_route_free(&route);
+    route = city_route(city,start[0],north);
+    CHECK(route.status == CITY_ROUTE_BLOCKED);
+    city_route_free(&route);
+    day.kitchen.stock[BURGER] = city_stock_limit(city,&day,BURGER);
+    CHECK(counter_change(city,COUNTER_GRILL_2,BURGER,1) && counter_change(city,COUNTER_GRILL_3,BURGER,2));
+    CHECK(counter_step(city) && !counter_assigned(city,h[0].fish));
+    CHECK(counter_assigned(city,h[1].fish) == COUNTER_GRILL_3);
+    CHECK(counter_assigned(city,h[2].fish) == COUNTER_GRILL_2);
+    CHECK(counter_assigned(city,h[3].fish) == COUNTER_GRILL_3);
+    city_street_step(city,6*HOUSE_STEP,false);
+    CHECK(h[1].wish.eating == CIVILIAN_MEAL_TICKS && h[1].cell.x == -22 && h[1].cell.y == 1);
+
+    // Both 13-hop walks reach the fifth step of the facing edge one tick before expiry.
+    city_street_step(city,7*HOUSE_STEP-1,false);
+    CHECK(h[2].wish.age == WISH_TICKS-2 && h[3].wish.age == WISH_TICKS-2);
+    CHECK(h[2].elapsed == HOUSE_STEP-1 && h[3].elapsed == HOUSE_STEP-1);
+    CHECK(counter_held(city,BURGER) == 2 && city_served(city) == 201);
+    CHECK(city_street_step(city,1,false));
+    CHECK(h[2].wish.eating == CIVILIAN_MEAL_TICKS && h[2].cell.x == -31 && h[2].cell.y == 6);
+    CHECK(h[3].wish.eating == CIVILIAN_MEAL_TICKS && h[3].cell.x == -18 && h[3].cell.y == 1);
+    CHECK(!counter_held(city,BURGER) && city_served(city) == 203 && h[0].wish.served == 8);
+    CHECK(counters_valid(city) && city_houses_valid(city,&town) && day_valid(&day));
+    city_free(city);
+}
+
 int main(void)
 {
     full_town();
@@ -797,6 +861,7 @@ int main(void)
     busy_grills(4);
     counter_priority();
     enclosed_counter();
+    rear_counters();
     rolls(1);
     rolls(5);
     rolls(6);
