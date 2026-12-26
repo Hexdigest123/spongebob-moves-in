@@ -110,17 +110,18 @@ At 75 occupied homes and 700 meals you can build an eighth.
 At 85 occupied homes and 800 meals you can build a ninth.
 At 95 occupied homes and 900 meals you can build a tenth.
 At 105 occupied homes and 1,000 meals you can build an eleventh.
+At 115 occupied homes and 1,100 meals you can build a twelfth.
 Choose City > Expansion. Open the original first, then place numbers
-2 through 11 in order. You can build two sites at once
+2 through 12 in order. You can build two sites at once
 if both workers are free. Each additional location has the same price,
 build time and starting slots as number 2. Only Krusty Krab 2 gets the
-Grand Opening banner. Numbers 3 through 11 open automatically.
+Grand Opening banner. Numbers 3 through 12 open automatically.
 When an eighth gift shop becomes available, use the arrows below
 its column in Build > Gifts. Each column has its own pages.
-Number 11 appears on the fourth page of its column.
+Numbers 11 and 12 appear on the fourth page of each column.
 Use City > Locations to compare queues and locate a shop. Choose Next
 above the first four addresses to compare numbers 5 through 8.
-Choose Next again to compare numbers 9, 10 and 11.
+Choose Next again to compare numbers 9 through 12.
 Boosts and extra slots stay at that address. Upgrades and pantry stock
 are shared. Buying a third location requires Wave 45 or later (BBCJ);
 buying a fourth requires Wave 46 or later (BBCK). Buying a fifth
@@ -130,7 +131,8 @@ An eighth requires Wave 62 or later (BBCW).
 A ninth requires Wave 65 or later (BBCY).
 A tenth requires Wave 67 or later (BBCa, lowercase a).
 An eleventh requires Wave 70 or later (BBCc, lowercase c).
-The twelfth location at 115 homes and 1,100 meals is a preview.
+A twelfth requires Wave 73 or later (BBCe, lowercase e).
+The thirteenth location at 125 homes and 1,200 meals is a preview.
 With six KelpShake shops at base speed, 40 ripe kelp plots and 16 stored
 kelp can keep all 12 blenders busy if you harvest and replant right away.
 For seven shops and 14 blenders, start with 47 ripe plots and 18 stored
@@ -143,6 +145,8 @@ For ten shops and 20 blenders, start with 67 ripe plots and 26 stored
 kelp. Replant 67 plots, then 66, then 67. Repeat that cycle.
 For eleven shops and 22 blenders, start with 74 ripe plots and 28
 stored kelp. Replant 73 plots, then 73, then 74. Repeat that cycle.
+For twelve shops and 24 blenders, start with 80 ripe plots and 32
+stored kelp. Replant 80 plots after each harvest.
 Check Live wishes before making more. Selling a shake pays 11 coins;
 growing its kelp costs 12. A matching civilian order pays 55.
 Flower pots: open the Flower Shop and place the first six for free.
@@ -236,7 +240,7 @@ Counter stock needs at least BBCB for the first two grills, or BBCC for
 other counters. Newer purchases can require a later version, including
 BBCJ for a third shop, BBCK for a fourth, BBCP for a fifth, BBCS for
 a sixth, BBCU for a seventh, BBCW for an eighth, BBCY for a ninth,
-BBCa for a tenth and BBCc for an eleventh.
+BBCa for a tenth, BBCc for an eleventh and BBCe for a twelfth.
 If a counter is waiting to offer unclaimed food again, resuming its
 countdown requires Wave 56 or later (BBCR).
 Back up before switching to an earlier build.

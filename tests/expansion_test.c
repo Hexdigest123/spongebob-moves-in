@@ -24,12 +24,12 @@ static const CityMilestone goals[] = {
     {{25,200},STATION_COUNT,3}, {{35,300},STATION_COUNT,4}, {{45,400},STATION_COUNT,5},
     {{55,500},STATION_COUNT,6}, {{65,600},STATION_COUNT,7}, {{75,700},STATION_COUNT,8},
     {{85,800},STATION_COUNT,9}, {{95,900},STATION_COUNT,10}, {{105,1000},STATION_COUNT,11},
-    {{115,1100},STATION_COUNT,12}, {{125,1200},STATION_COUNT,13}
+    {{115,1100},STATION_COUNT,12}, {{125,1200},STATION_COUNT,13}, {{135,1300},STATION_COUNT,14}
 };
 static const CityProgress maximum = {UINT64_MAX,UINT64_MAX};
 static const CityGrowers growers[] = {
     {0}, {3,0,0}, {6,0,0}, {12,24,6}, {24,48,12}, {36,72,18}, {48,96,24}, {60,120,30},
-    {72,144,36}, {84,168,42}, {96,192,48}, {108,216,54}, {120,240,60}
+    {72,144,36}, {84,168,42}, {96,192,48}, {108,216,54}, {120,240,60}, {132,264,66}
 };
 static const struct {
     int last_plot_job, crops, last_pot_job, flowers;
@@ -86,7 +86,7 @@ static void stage(CityProgress progress, size_t next)
     CityGrowers earned = city_earned_growers(progress);
     CHECK(earned.plots == growers[next].plots && earned.trees == growers[next].trees &&
           earned.pots == growers[next].pots);
-    CityGrowers live = growers[next];
+    CityGrowers live = growers[next > 12 ? 12 : next];
     CHECK(city_plot_allowance(progress) == (int)live.plots);
     CHECK(city_tree_allowance(progress) == (int)live.trees);
     CHECK(city_pot_allowance(progress) == (int)live.pots);
@@ -331,6 +331,15 @@ static void switch_towns(void)
           !city_pot_limit(city,&day) && !city_branch_count(city));
     save(b,"BBC6");
     load(b,105,1000,12);
+    grow(115);
+    serve_until(1099);
+    stage(city_progress(city),12);
+    serve_until(1100);
+    stage(city_progress(city),13);
+    CHECK(city_plot_limit(city,&day) == 125 && city_orchard_capacity(city,&day) == STORY_TREES &&
+          !city_pot_limit(city,&day) && !city_branch_count(city));
+    save(b,"BBC6");
+    load(b,115,1100,13);
     city_free(city);
     CHECK(!remove(a) && !remove(b));
 }

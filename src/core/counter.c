@@ -39,8 +39,9 @@ _Static_assert(COUNTER_GRILL_3+2*STRIDE == 21 && COUNTER_ICE_3+2*STRIDE == 25 &&
                COUNTER_GRILL_3+5*STRIDE == 36 && COUNTER_ICE_3+5*STRIDE == 40 &&
                COUNTER_GRILL_3+6*STRIDE == 41 && COUNTER_ICE_3+6*STRIDE == 45 &&
                COUNTER_GRILL_3+7*STRIDE == 46 && COUNTER_ICE_3+7*STRIDE == 50 &&
-               COUNTER_GRILL_3+8*STRIDE == 51 && COUNTER_ICE_3+8*STRIDE == 55,
-               "Preserve the five-counter blocks through BBCc");
+               COUNTER_GRILL_3+8*STRIDE == 51 && COUNTER_ICE_3+8*STRIDE == 55 &&
+               COUNTER_GRILL_3+9*STRIDE == 56 && COUNTER_ICE_3+9*STRIDE == 60,
+               "Preserve the five-counter blocks through BBCe");
 
 int counter_index(Station station, int number)
 {

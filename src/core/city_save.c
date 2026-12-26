@@ -8,7 +8,7 @@
 #include <limits.h>
 #include <string.h>
 
-/* BBC1 review / BBC2–BBCZ and BBCa–BBCd live: little-endian header, one Story image,
+/* BBC1 review / BBC2–BBCZ and BBCa–BBCe live: little-endian header, one Story image,
  * extra parcels in purchase order, dynamic records in ID order, then FNV-1a
  * over all of it. BBC3 uses signed origins in the image and inserts a 64-bit
  * lot mask, a 32-bit plot mask and a 32-bit outer campus flag immediately
@@ -100,6 +100,8 @@
  * or shop. Counters 51–55 follow the same five-address order as BBCJ.
  * BBCd starts at paid City plot 109, tree 61 of one kind or paid pot 55.
  * It adds plot bits 128–159 at layout offset 28. Only bit 128 is in use.
+ * BBCe keeps the BBCd layout and grower limits for a twelfth site
+ * or shop. Counters 56–60 follow the same five-address order as BBCJ.
  * Without outer land the flags are zero and the Story uses original bounds.
  * Each parcel is x, y and 81 edit bytes. Records start with ID and type;
  * homes start with home and fish IDs. Payloads follow city.h and housing.h.
@@ -372,7 +374,7 @@ static bool write_branch(Stream *s, const CityBranch *b, int builder)
 // thresholds to select the writer and to bound the reader before restoring sites.
 static const uint8_t location_versions[] = {
     [3] = 'J', [4] = 'K', [5] = 'P', [6] = 'S', [7] = 'U', [8] = 'W', [9] = 'Y',
-    [10] = 'a', [11] = 'c'
+    [10] = 'a', [11] = 'c', [12] = 'e'
 };
 _Static_assert(sizeof location_versions == BRANCH_LIMIT+1, "Assign each new location a save version");
 
@@ -1014,7 +1016,7 @@ static City *read_city(FILE *file, uint64_t legacy_seed, bool live)
     bool has_homes = live && !memcmp(header,"BBC",3) &&
                      ((header[3] >= '4' && header[3] <= '9') ||
                       (header[3] >= 'A' && header[3] <= 'Z') ||
-                      (header[3] >= 'a' && header[3] <= 'd'));
+                      (header[3] >= 'a' && header[3] <= 'e'));
     if (!bbc3 && !has_homes && memcmp(header, live ? "BBC2" : "BBC1", 4)) {
         memcpy(data, header, 4);
         size_t size = 4 + fread(data + 4, 1, sizeof data - 4, file);

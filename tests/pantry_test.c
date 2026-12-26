@@ -1369,9 +1369,10 @@ static void check_sweep(const Layout *l, int steps, bool bottom, float diameter)
             Vector2 p = {next[i],y+i*dy};
             for (int j = 0; j < l->occupied && p.x <= right; ++j) {
                 Rectangle b = l->reserved[j];
-                if (!CheckCollisionCircleRec(p,12,b)) continue;
+                float margin = 12+l->corner[j];
+                if (!CheckCollisionCircleRec(p,margin,b)) continue;
                 float h = fmaxf(0,fmaxf(b.y-p.y,p.y-b.y-b.height));
-                p.x = fmaxf(p.x,b.x+b.width+sqrtf(fmaxf(0,144-h*h)))+.01f;
+                p.x = fmaxf(p.x,b.x+b.width+sqrtf(fmaxf(0,margin*margin-h*h)))+.01f;
                 j = -1; // A jump can land on an earlier sign.
             }
             next[i] = p.x;
@@ -1417,6 +1418,12 @@ static void sweep_edges(void)
         check_sweep(&l,60,i,20.01f);
         check_sweep(&l,48,i,trial_diameter);
     }
+    // Include a zero-height porthole center line and a plate reaching
+    // across a bin boundary. The corner radius counts in the broad scan too.
+    l.reserved[BIN_SIZE+3] = (Rectangle){47.375f,148,4,0};
+    l.corner[BIN_SIZE+3] = 19;
+    l.corner[BIN_SIZE+4] = 8.33f;
+    for (int i = 0; i < 2; ++i) check_sweep(&l,40,i,trial_diameter);
 }
 
 static void placement_reuse(void)
@@ -1456,6 +1463,11 @@ static void placement_reuse(void)
     check_placement(&l,true);
     l.reserved[MAX_RESERVED-1].x = 1200;
     check_placement(&l,false);
+    l.plate_width[MAX_RESERVED-1] = 25;
+    check_placement(&l,false);
+    l.porthole[MAX_RESERVED-1] = true;
+    check_placement(&l,false);
+    check_placement(&l,true);
     viewport_fit(640,480);
     check_placement(&l,false);
     viewport_fit(640,360);
@@ -1491,8 +1503,35 @@ static void clear_plate(ShopBadge plate, const Rectangle *boxes, int n)
         CHECK(label.x >= view.x && label.x+w <= view.x+view.width);
         CHECK(label.y >= view.y && label.y+h <= view.y+view.height);
     }
-    for (int j = 0; j < n; ++j)
-        CHECK(!CheckCollisionCircleRec(center(boxes[j]),boxes[j].width/2,label));
+    for (int j = 0; j < n; ++j) {
+        if (n <= 868) {
+            CHECK(!CheckCollisionCircleRec(center(boxes[j]),boxes[j].width/2,label));
+            continue;
+        }
+        // Independently check the full painted face, including the shadow
+        // and both brass lights. Only unpainted corners may be used.
+        Vector2 p = center(boxes[j]), c = plate.center;
+        float margin = boxes[j].width/2, z = plate.scale;
+        if (plate.kind == KELPSHAKE) {
+            float r = catalog[KELPSHAKE].width*z*.131f;
+            CHECK(!CheckCollisionCircles(p,margin,c,r));
+            Vector2 shadow = {c.x,c.y+.09f*r};
+            if (CheckCollisionCircles(p,margin,shadow,1.03f*r)) {
+                // The rectangular layout protects the full 40-unit plate.
+                // Its shadow extends another .248 units below that box.
+                // A compact bubble reaches 11 above center (one bob plus
+                // the 10-unit hover ring); only its own shadow reaches 12 below.
+                CHECK(!CheckCollisionCircleRec(p,margin,label));
+                CHECK(margin == 12 && p.y-11 > shadow.y+1.03f*r);
+            }
+            for (int side = -1; side <= 1; side += 2)
+                CHECK(!CheckCollisionCircles(p,margin,(Vector2){c.x+side*.92f*r,c.y},.239f*r));
+        } else {
+            float dx = fmaxf(0,fabsf(p.x-c.x)-w/2+10.4f*z);
+            float dy = fmaxf(0,fabsf(p.y-c.y-z)-5.6f*z);
+            CHECK(dx*dx+dy*dy > (margin+10.4f*z)*(margin+10.4f*z));
+        }
+    }
 }
 
 static void shop_labels(const Rectangle *boxes, int n)
@@ -1513,7 +1552,7 @@ static void shop_labels(const Rectangle *boxes, int n)
     CHECK(originals == (view.count ? 7 : 0));
     int locations = city_locations(game.city,GRILL,true);
     CHECK(view.count == 8u*(locations-1));
-    int ninth = 0, tenth = 0, eleventh = 0;
+    int ninth = 0, tenth = 0, eleventh = 0, twelfth = 0;
     for (size_t i = 0; i < view.count; ++i) {
         const CityBranch *b = view.items[i].branch;
         CHECK(b && city_locations(game.city,b->station,true) == locations);
@@ -1536,11 +1575,12 @@ static void shop_labels(const Rectangle *boxes, int n)
             CHECK(shop_plate_limit(plate) == plate.max_width);
             if (plate.number == 10) ++tenth;
             if (plate.number == 11) ++eleventh;
+            if (plate.number == 12) ++twelfth;
         }
         clear_plate(plate,boxes,n);
     }
     CHECK(ninth == (locations >= 9 ? 8 : 0) && tenth == (locations >= 10 ? 8 : 0));
-    CHECK(eleventh == (locations >= 11 ? 8 : 0));
+    CHECK(eleventh == (locations >= 11 ? 8 : 0) && twelfth == (locations >= 12 ? 8 : 0));
     free_home_view(view);
 }
 
@@ -2666,7 +2706,7 @@ static void pot_pickups(int homes, int meals, int pots, int limit)
     game.city = NULL;
 }
 
-// At 0.8x up to 87 shop numbers split the space between the tray and the
+// At 0.8x up to 95 shop numbers split the space between the tray and the
 // right-hand activity menu into small gaps. Put the orchard around them.
 typedef struct {
     int locations, plots, pots, trees, jobs, targets, fruit, flowers, xp;
@@ -2694,6 +2734,26 @@ static const Cell sand_walk[] = {
     {18,10},{18,9},{17,9},{16,9},{16,8},{16,7},{16,6},{16,5},{17,5},{18,5}
 };
 
+// Fill the visible rows around the new shops, keeping the tree centers
+// and crowns in view through the fractional pans at 0.8x.
+static Cell outer_tree(int *next)
+{
+    enum { SIDE = TOWN_SIZE+2*DAY_EDGE };
+    while (*next < SIDE*SIDE) {
+        int i = (*next)++, x = i%SIDE-DAY_EDGE, y = i/SIDE-DAY_EDGE;
+        if (x+y < 9 || x+y > 67 || x-y < -23 || x-y > 25) continue;
+        // Leave room to turn Grill 10, Market 11 and both florists in
+        // crowded_edges without moving a tree or changing an earlier pose.
+        if (x >= 39 && x <= 40 && y >= 13 && y <= 15) continue;
+        if (x == 39 && y >= 28 && y <= 30) continue;
+        if ((x == 41 || x == 44) && (y == 21 || y == 22)) continue;
+        Cell c = {x,y};
+        if (!town_inside(c) && city_owned(game.city,c) && !city_at(game.city,c)) return c;
+    }
+    CHECK(false);
+    return (Cell){0};
+}
+
 static void harvest_layout(City *city, SevenTown size, bool sand)
 {
     CHECK(size.plots <= PLOT_COUNT+CITY_PLOTS && size.pots <= POT_LIMIT && size.trees <= TREE_LIMIT);
@@ -2709,7 +2769,8 @@ static void harvest_layout(City *city, SevenTown size, bool sand)
         {{30,23},{27,27},{30,28},{33,23},{27,30},{2,16},{4,15},{6,15}},
         {{0,22},{33,8},{6,27},{9,31},{30,32},{12,34},{33,29},{34,27}},
         {{36,13},{36,18},{36,21},{36,25},{39,16},{39,19},{39,21},{39,24}},
-        {{17,36},{14,36},{36,28},{42,18},{42,24},{27,36},{42,21},{39,26}}
+        {{17,36},{14,36},{36,28},{42,18},{42,24},{27,36},{42,21},{39,26}},
+        {{20,36},{20,41},{20,-4},{23,36},{23,39},{18,-4},{-2,18},{18,-2}}
     };
     static const Cell narrow[][8] = {
         {{-1,-1},{32,6},{32,24},{2,5},{29,4},{20,0},{8,16},{5,27}},
@@ -2756,7 +2817,7 @@ static void harvest_layout(City *city, SevenTown size, bool sand)
     }
     d->extra_freezers = d->gifts[0].extra_slots = d->gifts[1].extra_slots = 6;
     if (!paid) d->city_plots = size.plots-PLOT_COUNT;
-    CHECK(size.locations >= 7 && size.locations <= 11 && size.locations <= BRANCH_LIMIT);
+    CHECK(size.locations >= 7 && size.locations <= (int)(sizeof blocks/sizeof *blocks) && size.locations <= BRANCH_LIMIT);
     for (int row = 0; row < size.locations; ++row)
         for (int j = row ? 0 : 1; j < 8; ++j) {
             Station station = chains[j].station;
@@ -2860,17 +2921,19 @@ static void harvest_layout(City *city, SevenTown size, bool sand)
             CHECK(city_quote(game.city,(Cell){2,4},&quote) && city_purchase(game.city,quote));
         if (size.locations < 10) for (int row = 1; row <= 2; ++row)
             CHECK(city_quote(game.city,(Cell){4,row},&quote) && city_purchase(game.city,quote));
-        if (extra >= 84) for (int row = 1; row <= 2; ++row)
+        if (extra >= 84 && size.locations < 12) for (int row = 1; row <= 2; ++row)
             CHECK(city_quote(game.city,(Cell){-1,row},&quote) && city_purchase(game.city,quote));
-        if (extra >= 126) for (int x = 1; x <= 2; ++x)
+        if (extra >= 126 && size.locations < 12) for (int x = 1; x <= 2; ++x)
             CHECK(city_quote(game.city,(Cell){x,-1},&quote) && city_purchase(game.city,quote));
     }
+    int next_tree = 0;
     for (int i = 0; i < size.trees; ++i) {
         int kind = APPLE_TREE+i%TREE_TYPES;
         int j = i-(size.trees-extra);
         Cell c = j < 0 ? seven_site(&sites,kind) : (Cell){TOWN_SIZE+j%7,18+j/7};
         if (j >= 0 && size.locations >= 10) c = (Cell){(size.locations == 11 ? 20 : 19)+j%7,TOWN_SIZE+j/7};
-        if (j >= 42) {
+        if (j >= 0 && size.locations >= 12) c = outer_tree(&next_tree);
+        else if (j >= 42) {
             // Taper the west and north orchards to keep the outermost
             // crowns in view after the fractional camera pans.
             static const int first[] = {0,12,22,30,36,40};
@@ -2923,12 +2986,13 @@ static void seven_limits(const City *city, SevenTown size)
     int orders = 2*size.locations+1;
     CHECK(city_slots(city,d,FRUIT) == orders);
     d->kitchen.stock[APPLE] = size.fruit-2*orders-5*(size.trees/TREE_TYPES);
-    const struct { int food, capacity[5]; } limits[] = {
-        {BURGER,{95,105,115,125,135}},{PATTY,{105,115,125,135,145}},{BUN,{130,145,160,175,190}},
-        {CROUTONS,{200,224,248,272,296}},{BANANA_BREAD,{120,135,150,165,180}},
-        {BANANA,{170,190,210,230,250}},{APPLE_JUICE,{75,85,95,105,115}},
-        {KELP_SHAKE,{70,80,90,100,110}},{SEA_SALT,{250,285,320,355,390}},{BANANA_ICE,{260,295,330,365,400}},
-        {BOUQUET,{250,285,320,355,390}},{CAPSIZE,{250,285,320,355,390}}
+    const struct { int food, capacity[6]; } limits[] = {
+        {BURGER,{95,105,115,125,135,145}},{PATTY,{105,115,125,135,145,155}},{BUN,{130,145,160,175,190,205}},
+        {CROUTONS,{200,224,248,272,296,320}},{BANANA_BREAD,{120,135,150,165,180,195}},
+        {BANANA,{170,190,210,230,250,270}},{APPLE_JUICE,{75,85,95,105,115,125}},
+        {KELP_SHAKE,{70,80,90,100,110,120}},{SEA_SALT,{250,285,320,355,390,425}},
+        {BANANA_ICE,{260,295,330,365,400,435}},{BOUQUET,{250,285,320,355,390,425}},
+        {CAPSIZE,{250,285,320,355,390,425}}
     };
     for (size_t i = 0; i < sizeof limits/sizeof *limits; ++i)
         CHECK(city_stock_limit(city,d,limits[i].food) == limits[i].capacity[size.locations-7]);
@@ -2942,7 +3006,7 @@ static void seven_limits(const City *city, SevenTown size)
     for (size_t i = 0; i < city->branch_count; ++i) CHECK(city_branch_jobs_valid(city,&city->branches[i]));
 }
 
-// Earn locations eight through eleven in a real city. Keep the civilian homes offscreen
+// Earn locations eight through twelve in a real city. Keep the civilian homes offscreen
 // so only the sixteen Story rents compete with the production and clearing jobs.
 static City *harvest_city(const City *layout, int locations)
 {
@@ -2950,7 +3014,7 @@ static City *harvest_city(const City *layout, int locations)
     CHECK(day_valid(d));
     City *city = city_import(d,44);
     CHECK(city && city_attach(city,d));
-    d->kitchen.coins = locations == 11 ? 1600000 : locations == 10 ? 1200000 : 1000000;
+    d->kitchen.coins = locations >= 11 ? 1600000 : locations == 10 ? 1200000 : 1000000;
     int homes = 5+10*(locations-1), meals = 100*(locations-1);
     int columns = (homes+2)/3;
     for (int x = 4; x*DAY_EDGE < 54+2*columns; ++x) {
@@ -2977,10 +3041,11 @@ static City *harvest_city(const City *layout, int locations)
     CHECK(city_wish_valid(d,&city->homes[0]) && progress.homes == (size_t)homes && progress.meals == (size_t)meals);
     for (int s = 0; s < STATION_COUNT; ++s)
         if (branch_slots(s)) CHECK(city_allowance(progress,s) == (uint64_t)locations);
-    grower_limits(city,d,12*locations,24*locations,6*locations);
+    int growers = locations > 11 ? 11 : locations;
+    grower_limits(city,d,12*growers,24*growers,6*growers);
     if (locations >= 10) {
-        const Cell land[] = {{4,1},{4,2},{4,3},{1,4},{2,4},{3,4}};
-        for (int parcel = 0; parcel < (locations == 10 ? 3 : 6); ++parcel) {
+        const Cell land[] = {{4,1},{4,2},{4,3},{1,4},{2,4},{3,4},{-1,1},{-1,2},{1,-1},{2,-1}};
+        for (int parcel = 0; parcel < (locations == 10 ? 3 : locations == 11 ? 6 : 10); ++parcel) {
             CityQuote quote;
             Cell at = land[parcel];
             CHECK(city_quote(city,at,&quote) && city_purchase(city,quote));
@@ -3446,7 +3511,7 @@ static void replay_harvest(Ui *ui, Viewport window, Action *hits, Rectangle *box
     FILE *file = fopen(path,"rb");
     char magic[4];
     CHECK(file && fread(magic,1,sizeof magic,file) == sizeof magic);
-    const char *version = size.plots == 132 ? "BBCd" : size.locations == 11 ? "BBCc" :
+    const char *version = size.locations == 12 ? "BBCe" : size.plots == 132 ? "BBCd" : size.locations == 11 ? "BBCc" :
                           size.plots == 120 ? "BBCb" : size.locations == 10 ? "BBCa" :
                           size.plots == 108 ? "BBCZ" : "BBCY";
     CHECK(!fclose(file) && !memcmp(magic,version,4));
@@ -3732,6 +3797,7 @@ int main(void)
     seven_pickups((SevenTown){10,120,60,240,234,794,360,630,4623});
     seven_pickups((SevenTown){11,120,60,240,234,826,360,630,4983});
     seven_pickups((SevenTown){11,132,66,264,252,868,396,690,5037});
+    seven_pickups((SevenTown){12,132,66,264,252,900,396,690,5397});
     offline_pickups(1,12,24,12,50,118);
     offline_pickups(3,24,48,12,90,218);
     offline_pickups(4,24,48,12,110,250);

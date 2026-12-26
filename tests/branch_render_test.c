@@ -416,7 +416,7 @@ static void located_shop(CityBranch *row, int index, Viewport window)
 // select that address, even when the neighboring queue spills into its column.
 static void chain_pickups(CityBranch *row, int food, Viewport window)
 {
-    CHECK(city_branch_count(game.city) == 80 && game.town.count+city_branch_count(game.city) == 88);
+    CHECK(city_branch_count(game.city) == 88 && game.town.count+city_branch_count(game.city) == 96);
     Station station = row->station;
     int slots = gift_item(food) ? GIFT_SLOTS : station == FREEZER ? FREEZER_COUNT : branch_slots(station);
     for (int i = 0; i < BRANCH_LIMIT-1; ++i) {
@@ -992,6 +992,7 @@ static void builder(int number)
         CHECK(city_quote(city,(Cell){x,1},&q) && city_purchase(city,q));
     // Leave room for the older grills behind the two sites.
     if (number >= 9) CHECK(city_quote(city,(Cell){3,2},&q) && city_purchase(city,q));
+    if (number >= 12) CHECK(city_quote(city,(Cell){3,3},&q) && city_purchase(city,q));
     for (int y = 9; y < 18; ++y)
         for (int x = -9; x < 0; ++x)
             if (city_obstacle(city,(Cell){x,y})) CHECK(city_clear(city,(Cell){x,y},0));
@@ -1092,7 +1093,7 @@ int main(void)
         {OVEN,10,BUN},{FRUIT,15,APPLE},{JUICER,13,APPLE_JUICE},{FREEZER,14,SEA_SALT},
         {FLORIST,12,BOUQUET},{PERFUMERY,-1,CAPSIZE},{SHAKE_BAR,-1,KELP_SHAKE},{GRILL,8,PATTY}
     };
-    CHECK(BRANCH_LIMIT == 11 && sizeof shops/sizeof *shops == 8);
+    CHECK(BRANCH_LIMIT == 12 && sizeof shops/sizeof *shops == 8);
     for (int number = 2; number <= BRANCH_LIMIT; ++number) {
         shop.number = number;
         for (size_t i = 0; i < sizeof shops/sizeof *shops; ++i) {

@@ -50,15 +50,17 @@ typedef struct {
     float plate_width[MAX_RESERVED];
     int count, occupied, edge_signs, discovery;
     float radius;
+    bool porthole[MAX_RESERVED];
+    float corner[MAX_RESERVED]; // Only the last retry rounds the shop signs.
 } Layout;
 
 static bool clear_of_hud(const Layout *layout, Vector2 p, float radius)
 {
-    float pad = radius+1;
     for (int i = 0; i < layout->occupied; ++i) {
         Rectangle b = layout->reserved[i];
+        float margin = radius+layout->corner[i], pad = margin+1;
         if (p.x < b.x-pad || p.x > b.x+b.width+pad || p.y < b.y-pad || p.y > b.y+b.height+pad) continue;
-        if (CheckCollisionCircleRec(p,radius,b)) return false;
+        if (CheckCollisionCircleRec(p,margin,b)) return false;
     }
     return true;
 }
@@ -176,10 +178,11 @@ static int scan_bands(const Layout *layout, ScanBand *bands, int rows, float sta
         memset(band->bins,0,sizeof band->bins);
         for (int j = 0; j < layout->occupied; ++j) {
             Rectangle box = layout->reserved[j];
-            if (bottom < box.y-SCAN_PAD || top > box.y+box.height+SCAN_PAD) continue;
+            float pad = SCAN_PAD+layout->corner[j];
+            if (bottom < box.y-pad || top > box.y+box.height+pad) continue;
             band->index[band->count++] = j;
-            int last = scan_bin(box.x+box.width+SCAN_PAD);
-            for (int k = scan_bin(box.x-SCAN_PAD); k <= last; ++k) {
+            int last = scan_bin(box.x+box.width+pad);
+            for (int k = scan_bin(box.x-pad); k <= last; ++k) {
                 ScanBin *bin = &band->bins[k];
                 if (bin->count > BIN_SIZE) continue;
                 if (bin->count < BIN_SIZE) bin->index[bin->count] = j;
@@ -199,8 +202,9 @@ static inline const Rectangle *scan_hit(const Layout *layout, const ScanBand *ba
     int n = full ? band->count : bin->count;
     for (int i = 0; i < n; ++i) {
         const Rectangle *b = &layout->reserved[index[i]];
-        if (p.y < b->y-SCAN_PAD || p.y > b->y+b->height+SCAN_PAD || p.x > b->x+b->width+SCAN_PAD) continue;
-        if (p.x >= b->x-SCAN_PAD && CheckCollisionCircleRec(p,SCAN_MARGIN,*b)) return b;
+        float margin = SCAN_MARGIN+layout->corner[index[i]], pad = margin+1;
+        if (p.y < b->y-pad || p.y > b->y+b->height+pad || p.x > b->x+b->width+pad) continue;
+        if (p.x >= b->x-pad && CheckCollisionCircleRec(p,margin,*b)) return b;
     }
     return NULL;
 }
@@ -303,7 +307,8 @@ static int gap_cells(const Layout *layout, Vector2 *cells, int steps, bool botto
                 const Rectangle *b = scan_hit(layout,band,p);
                 if (!b) break;
                 float h = fmaxf(0,fmaxf(b->y-p.y,p.y-b->y-b->height));
-                float dx = sqrtf(fmaxf(0,SCAN_MARGIN*SCAN_MARGIN-h*h));
+                float margin = SCAN_MARGIN+layout->corner[b-layout->reserved];
+                float dx = sqrtf(fmaxf(0,margin*margin-h*h));
                 p.x = fmaxf(p.x,b->x+b->width+dx)+.01f;
             }
             next[i] = p.x;
@@ -347,8 +352,12 @@ static void use_margins(Layout *layout)
     Rectangle tray = tray_box();
     layout->reserved[1] = (Rectangle){tray.x-4,tray.y-1,tray.width+8,tray.height+1};
     layout->reserved[layout->occupied++] = (Rectangle){520+view.x,572-view.y,233-2*view.x,140};
-    for (int i = MAX_RESERVED-layout->edge_signs; i < MAX_RESERVED; ++i)
-        layout->reserved[layout->occupied++] = layout->reserved[i];
+    for (int i = MAX_RESERVED-layout->edge_signs; i < MAX_RESERVED; ++i) {
+        int j = layout->occupied++;
+        layout->reserved[j] = layout->reserved[i];
+        layout->plate_width[j] = layout->plate_width[i];
+        layout->porthole[j] = layout->porthole[i];
+    }
 }
 
 // Only fill the shortfall. The rail starts more than 27 units below the
@@ -616,8 +625,9 @@ static int separate_cells(const Layout *layout, Vector2 *points, int n, Vector2 
                 }
                 for (int j = 0; j < layout->occupied; ++j) {
                     Rectangle b = layout->reserved[j];
-                    if (p.x+pad <= b.x || p.x-pad >= b.x+b.width ||
-                        p.y+pad <= b.y || p.y-pad >= b.y+b.height) continue;
+                    float reach_box = pad+layout->corner[j];
+                    if (p.x+reach_box <= b.x || p.x-reach_box >= b.x+b.width ||
+                        p.y+reach_box <= b.y || p.y-reach_box >= b.y+b.height) continue;
                     if (pairs == boxes) return best;
                     contacts[--boxes] = (Contact){i,j};
                 }
@@ -647,11 +657,12 @@ static int separate_cells(const Layout *layout, Vector2 *points, int n, Vector2 
             for (int i = CONTACTS-1; i >= boxes; --i) {
                 Vector2 *p = &points[contacts[i].a];
                 Rectangle b = layout->reserved[contacts[i].b];
+                float margin = 12.01f+layout->corner[contacts[i].b];
                 float x = p->x < b.x ? p->x-b.x : p->x > b.x+b.width ? p->x-b.x-b.width : 0;
                 float y = p->y < b.y ? p->y-b.y : p->y > b.y+b.height ? p->y-b.y-b.height : 0;
                 float d = x*x+y*y;
-                if (d >= 12.01f*12.01f || !d) continue;
-                float push = relax*(12.01f/sqrtf(d)-1);
+                if (d >= margin*margin || !d) continue;
+                float push = relax*(margin/sqrtf(d)-1);
                 p->x += push*x;
                 p->y += push*y;
             }
@@ -739,6 +750,31 @@ static int spread_pickups(Layout *layout, Vector2 *grid, Vector2 **cells, int co
     return count;
 }
 
+// Only after exhausting rectangular layouts, follow the painted contours
+// in address_plate and shake_porthole. A rounded rectangle is its inner
+// rectangle plus a disk. Add that disk to the bubble for every clearance
+// test, including the final check after separation. Leave the marquee alone.
+static void round_plates(Layout *layout)
+{
+    for (int i = 0; i < layout->occupied; ++i) {
+        if (!layout->plate_width[i]) continue;
+        Rectangle b = layout->reserved[i];
+        Vector2 p = {b.x+b.width/2,b.y+b.height/2};
+        if (layout->porthole[i]) {
+            float r = catalog[KELPSHAKE].width*(b.height/40)*.131f;
+            // Cover the 1.03r shadow at y+.09r and both .239r studs at ±.92r.
+            layout->reserved[i] = (Rectangle){p.x-.1f*r,p.y+.045f*r,.2f*r,0};
+            layout->corner[i] = 1.09f*r;
+        } else {
+            // The ink is 32 units high, from -15 to +17, with .65 roundness.
+            float z = b.height/34, w = layout->plate_width[i];
+            float corner = 10.4f*z;
+            layout->reserved[i] = (Rectangle){p.x-w/2+corner,p.y-15*z+corner,w-2*corner,32*z-2*corner};
+            layout->corner[i] = corner+.01f;
+        }
+    }
+}
+
 static void place_markers(Layout *layout)
 {
     if (!layout->count) return;
@@ -819,6 +855,10 @@ static void place_markers(Layout *layout)
     if (count < layout->count) count = fit_banners(layout,grid,&cells,count);
     if (count < layout->count) count = last_gaps(layout,cells,count);
     if (count < layout->count) count = spread_pickups(layout,grid,&cells,count);
+    if (count < layout->count) {
+        round_plates(layout);
+        count = spread_pickups(layout,grid,&cells,count);
+    }
     if (count < layout->count) layout->count = count;
     for (int i = 0; i < layout->count; ++i) {
         Marker *m = &layout->markers[i];
@@ -905,13 +945,14 @@ static Rectangle reserve_number(Layout *layout, const Ui *ui, Object o, int faci
     float width;
     Rectangle plate = shop_number_box(ui->game,o.kind,box,facing,b,&width);
     if (plate.width && layout->occupied+layout->edge_signs < MAX_RESERVED-1) {
-        if (CheckCollisionRecs(plate,layout->area)) {
-            layout->plate_width[layout->occupied] = width;
-            layout->reserved[layout->occupied++] = plate;
-        } else if (CheckCollisionRecs(plate,view_bounds())) {
-            // Save edge signs at the other end until we need the margins.
-            layout->reserved[MAX_RESERVED-1-layout->edge_signs++] = plate;
-        }
+        // Save edge signs at the other end until we need the margins.
+        int slot;
+        if (CheckCollisionRecs(plate,layout->area)) slot = layout->occupied++;
+        else if (CheckCollisionRecs(plate,view_bounds())) slot = MAX_RESERVED-1-layout->edge_signs++;
+        else return box;
+        layout->reserved[slot] = plate;
+        layout->plate_width[slot] = width;
+        layout->porthole[slot] = o.kind == KELPSHAKE;
     }
     return box;
 }
@@ -1078,6 +1119,7 @@ static void gather_markers(Layout *layout, const Ui *ui)
 typedef struct {
     Rectangle view, area, reserved[MAX_RESERVED], placed_toast, placed_discovery;
     float plate_width[MAX_RESERVED];
+    bool porthole[MAX_RESERVED];
     int occupied, edge_signs, requested, placed, discovery;
     struct {
         Vector2 target, center;
@@ -1095,7 +1137,8 @@ static bool same_geometry(const PlacementCache *cache, const Layout *layout)
         cache->edge_signs != layout->edge_signs || memcmp(&cache->view,&view,sizeof view) ||
         memcmp(&cache->area,&layout->area,sizeof layout->area) ||
         memcmp(cache->reserved,layout->reserved,sizeof layout->reserved) ||
-        memcmp(cache->plate_width,layout->plate_width,layout->occupied*sizeof *layout->plate_width))
+        memcmp(cache->plate_width,layout->plate_width,sizeof layout->plate_width) ||
+        memcmp(cache->porthole,layout->porthole,sizeof layout->porthole))
         return false;
     for (int i = 0; i < layout->count; ++i) {
         const Marker *m = &layout->markers[i];
@@ -1127,7 +1170,8 @@ static void place_cached(Layout *layout)
     last.edge_signs = layout->edge_signs;
     last.discovery = layout->discovery;
     memcpy(last.reserved,layout->reserved,sizeof layout->reserved);
-    memcpy(last.plate_width,layout->plate_width,layout->occupied*sizeof *layout->plate_width);
+    memcpy(last.plate_width,layout->plate_width,sizeof layout->plate_width);
+    memcpy(last.porthole,layout->porthole,sizeof layout->porthole);
     last.requested = layout->count;
     for (int i = 0; i < layout->count; ++i) {
         last.markers[i].target = layout->markers[i].target;
