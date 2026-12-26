@@ -979,7 +979,12 @@ static Vector2 pickup_point(Viewport window, const Rectangle *boxes, int index)
         Rectangle b = game.activity_box;
         CHECK(!CheckCollisionCircleRec(p,r,(Rectangle){b.x-3,b.y-3,b.width+6,b.height+6}));
     }
-    if (game.discovery_ticks) CHECK(!CheckCollisionCircleRec(p,r,(Rectangle){392,510,496,87}));
+    if (game.discovery_ticks && CheckCollisionCircleRec(p,r,discovery_box(false))) {
+        Ui ui = {.game=&game,.art=&art,.live=true};
+        PickupHud hud;
+        CHECK(pickup_layout(&ui,NULL,&hud) > index && hud.compact_discovery);
+        CHECK(!CheckCollisionCircleRec(p,r+2,discovery_box(true)));
+    }
     for (int i = 0; i < FIND_COUNT; ++i)
         if (game.day.finds.item[i].tile) CHECK(!CheckCollisionCircleRec(p,r,ground_find_box(&game,i)));
     for (int i = 0; i < index; ++i)
@@ -994,12 +999,17 @@ static Action pickup_hit(Viewport window, const Rectangle *boxes, int index)
 
 static float check_toast(Ui *ui, const Rectangle *boxes, int n)
 {
-    float text;
-    CHECK(pickup_layout(ui,NULL,&text) == n);
+    PickupHud hud;
+    CHECK(pickup_layout(ui,NULL,&hud) == n);
+    float text = hud.toast_text;
     CHECK(text >= 328 && text <= 700);
+    if (n <= 794 || !game.discovery_ticks) CHECK(!hud.compact_discovery);
     Rectangle toast = {640-text/2-28,view_bounds().y+110,text+56,52};
-    for (int i = 0; i < n; ++i)
+    for (int i = 0; i < n; ++i) {
         CHECK(!CheckCollisionCircleRec(center(boxes[i]),boxes[i].width/2,toast));
+        if (game.discovery_ticks)
+            CHECK(!CheckCollisionCircleRec(center(boxes[i]),boxes[i].width/2,discovery_box(hud.compact_discovery)));
+    }
     return text;
 }
 
@@ -1259,6 +1269,8 @@ static int check_placement(const Layout *input, bool reuse)
     CHECK((placement_checks == 0) == reuse);
     CHECK(actual.count == expected.count);
     CHECK(!memcmp(actual.reserved,expected.reserved,sizeof(Rectangle)));
+    int board = input->discovery;
+    if (board) CHECK(!memcmp(&actual.reserved[board],&expected.reserved[board],sizeof(Rectangle)));
     CHECK(!memcmp(actual.markers,expected.markers,actual.count*sizeof *actual.markers));
     return actual.count;
 }
@@ -1286,6 +1298,9 @@ static void edge_clearance(void)
         CHECK(n == first+41);
         n = beside_toast(&l,cells,n);
         CHECK(n == first+41+54 && l.reserved[0].width == 384);
+        Rectangle small = discovery_box(true), full = discovery_box(false);
+        CHECK(small.x > full.x && small.x*2+small.width == VIEW_W && small.y > full.y);
+        CHECK(small.y+small.height == full.y+full.height);
         for (int i = first; i < n; ++i) {
             Vector2 p = cells[i];
             CHECK(p.x-12 >= v.x && p.x+12 <= VIEW_W-v.x);
@@ -1294,6 +1309,7 @@ static void edge_clearance(void)
             CHECK(!CheckCollisionCircleRec(p,12,(Rectangle){459,v.y+104,362,50}));
             CHECK(!CheckCollisionCircleRec(p,12,(Rectangle){v.x+12,580-v.y,384,127}));
             CHECK(!CheckCollisionCircleRec(p,12,(Rectangle){520+v.x,572-v.y,233-2*v.x,140}));
+            if (!CheckCollisionCircleRec(p,12,full)) CHECK(!CheckCollisionCircleRec(p,12,small));
             for (int j = 0; j < i; ++j) CHECK(!CheckCollisionCircles(p,10,cells[j],10));
         }
     }
@@ -1394,7 +1410,7 @@ static void shop_labels(const Rectangle *boxes, int n)
     CHECK(originals == (view.count ? 7 : 0));
     int locations = city_locations(game.city,GRILL,true);
     CHECK(view.count == 8u*(locations-1));
-    int ninth = 0, tenth = 0;
+    int ninth = 0, tenth = 0, eleventh = 0;
     for (size_t i = 0; i < view.count; ++i) {
         const CityBranch *b = view.items[i].branch;
         CHECK(b && city_locations(game.city,b->station,true) == locations);
@@ -1413,13 +1429,15 @@ static void shop_labels(const Rectangle *boxes, int n)
         ShopBadge plate = shop_badge(&game,chain_kind(b->station),box,b->facing,b,false);
         CHECK(plate.number == b->number && plate.branch == b);
         if (plate.number == 9) ++ninth;
-        if (plate.number == 10) {
+        if (plate.number >= 10) {
             CHECK(shop_plate_limit(plate) == plate.max_width);
-            ++tenth;
+            if (plate.number == 10) ++tenth;
+            if (plate.number == 11) ++eleventh;
         }
         clear_plate(plate,boxes,n);
     }
     CHECK(ninth == (locations >= 9 ? 8 : 0) && tenth == (locations >= 10 ? 8 : 0));
+    CHECK(eleventh == (locations >= 11 ? 8 : 0));
     free_home_view(view);
 }
 
@@ -2545,7 +2563,7 @@ static void pot_pickups(int homes, int meals, int pots, int limit)
     game.city = NULL;
 }
 
-// At 0.8x up to 79 shop numbers split the space between the tray and the
+// At 0.8x up to 87 shop numbers split the space between the tray and the
 // right-hand activity menu into small gaps. Put the orchard around them.
 typedef struct {
     int locations, plots, pots, trees, jobs, targets, fruit, flowers, xp;
@@ -2587,7 +2605,8 @@ static void harvest_layout(City *city, SevenTown size, bool sand)
         {{4,22},{21,28},{23,0},{13,31},{27,23},{10,17},{10,22},{19,20}},
         {{30,23},{27,27},{30,28},{33,23},{27,30},{2,16},{4,15},{6,15}},
         {{0,22},{33,8},{6,27},{9,31},{30,32},{12,34},{33,29},{34,27}},
-        {{36,13},{36,18},{36,21},{36,25},{39,16},{39,19},{39,21},{39,24}}
+        {{36,13},{36,18},{36,21},{36,25},{39,16},{39,19},{39,21},{39,24}},
+        {{17,36},{14,36},{36,28},{42,18},{42,24},{27,36},{42,21},{39,26}}
     };
     static const Cell narrow[][8] = {
         {{-1,-1},{32,6},{32,24},{2,5},{29,4},{20,0},{8,16},{5,27}},
@@ -2634,14 +2653,14 @@ static void harvest_layout(City *city, SevenTown size, bool sand)
     }
     d->extra_freezers = d->gifts[0].extra_slots = d->gifts[1].extra_slots = 6;
     if (!paid) d->city_plots = size.plots-PLOT_COUNT;
-    CHECK(size.locations >= 7 && size.locations <= 10 && size.locations <= BRANCH_LIMIT);
+    CHECK(size.locations >= 7 && size.locations <= 11 && size.locations <= BRANCH_LIMIT);
     for (int row = 0; row < size.locations; ++row)
         for (int j = row ? 0 : 1; j < 8; ++j) {
             Station station = chains[j].station;
             Cell at = sand ? narrow[row][j] : blocks[row][j];
             Object o = {chain_kind(station),at.x,at.y};
-            // Tenth shops are checked on purchased land in harvest_city.
-            if (at.x < TOWN_SIZE) CHECK(day_check(d,&sites,o,-1) == PLACE_OK && town_place(&sites,footprints,o,-1));
+            // Shops on purchased land are checked in harvest_city.
+            if (town_inside(at)) CHECK(day_check(d,&sites,o,-1) == PLACE_OK && town_place(&sites,footprints,o,-1));
             if (!row) {
                 d->lots[chains[j].lot] = at;
                 continue;
@@ -2736,7 +2755,7 @@ static void harvest_layout(City *city, SevenTown size, bool sand)
         CityQuote quote;
         if (size.locations == 10)
             CHECK(city_quote(game.city,(Cell){2,4},&quote) && city_purchase(game.city,quote));
-        else for (int row = 1; row <= 2; ++row)
+        if (size.locations < 10) for (int row = 1; row <= 2; ++row)
             CHECK(city_quote(game.city,(Cell){4,row},&quote) && city_purchase(game.city,quote));
         if (extra == 84) for (int row = 1; row <= 2; ++row)
             CHECK(city_quote(game.city,(Cell){-1,row},&quote) && city_purchase(game.city,quote));
@@ -2745,7 +2764,7 @@ static void harvest_layout(City *city, SevenTown size, bool sand)
         int kind = APPLE_TREE+i%TREE_TYPES;
         int j = i-(size.trees-extra);
         Cell c = j < 0 ? seven_site(&sites,kind) : (Cell){TOWN_SIZE+j%7,18+j/7};
-        if (j >= 0 && size.locations == 10) c = (Cell){19+j%7,TOWN_SIZE+j/7};
+        if (j >= 0 && size.locations >= 10) c = (Cell){(size.locations == 11 ? 20 : 19)+j%7,TOWN_SIZE+j/7};
         if (j >= 42) {
             // Six tapering columns on western land. Even the last two
             // crowns remain in view after the fractional camera pans.
@@ -2796,11 +2815,12 @@ static void seven_limits(const City *city, SevenTown size)
     int orders = 2*size.locations+1;
     CHECK(city_slots(city,d,FRUIT) == orders);
     d->kitchen.stock[APPLE] = size.fruit-2*orders-5*(size.trees/TREE_TYPES);
-    const struct { int food, capacity[4]; } limits[] = {
-        {BURGER,{95,105,115,125}},{PATTY,{105,115,125,135}},{BUN,{130,145,160,175}},{CROUTONS,{200,224,248,272}},
-        {BANANA_BREAD,{120,135,150,165}},{BANANA,{170,190,210,230}},{APPLE_JUICE,{75,85,95,105}},
-        {KELP_SHAKE,{70,80,90,100}},{SEA_SALT,{250,285,320,355}},{BANANA_ICE,{260,295,330,365}},
-        {BOUQUET,{250,285,320,355}},{CAPSIZE,{250,285,320,355}}
+    const struct { int food, capacity[5]; } limits[] = {
+        {BURGER,{95,105,115,125,135}},{PATTY,{105,115,125,135,145}},{BUN,{130,145,160,175,190}},
+        {CROUTONS,{200,224,248,272,296}},{BANANA_BREAD,{120,135,150,165,180}},
+        {BANANA,{170,190,210,230,250}},{APPLE_JUICE,{75,85,95,105,115}},
+        {KELP_SHAKE,{70,80,90,100,110}},{SEA_SALT,{250,285,320,355,390}},{BANANA_ICE,{260,295,330,365,400}},
+        {BOUQUET,{250,285,320,355,390}},{CAPSIZE,{250,285,320,355,390}}
     };
     for (size_t i = 0; i < sizeof limits/sizeof *limits; ++i)
         CHECK(city_stock_limit(city,d,limits[i].food) == limits[i].capacity[size.locations-7]);
@@ -2814,7 +2834,7 @@ static void seven_limits(const City *city, SevenTown size)
     for (size_t i = 0; i < city->branch_count; ++i) CHECK(city_branch_jobs_valid(city,&city->branches[i]));
 }
 
-// Earn locations eight through ten in a real city. Keep the civilian homes offscreen
+// Earn locations eight through eleven in a real city. Keep the civilian homes offscreen
 // so only the sixteen Story rents compete with the production and clearing jobs.
 static City *harvest_city(const City *layout, int locations)
 {
@@ -2822,7 +2842,7 @@ static City *harvest_city(const City *layout, int locations)
     CHECK(day_valid(d));
     City *city = city_import(d,44);
     CHECK(city && city_attach(city,d));
-    d->kitchen.coins = locations == 10 ? 1200000 : 1000000;
+    d->kitchen.coins = locations == 11 ? 1400000 : locations == 10 ? 1200000 : 1000000;
     int homes = 5+10*(locations-1), meals = 100*(locations-1);
     int columns = (homes+2)/3;
     for (int x = 4; x*DAY_EDGE < 54+2*columns; ++x) {
@@ -2849,13 +2869,16 @@ static City *harvest_city(const City *layout, int locations)
     CHECK(city_wish_valid(d,&city->homes[0]) && progress.homes == (size_t)homes && progress.meals == (size_t)meals);
     for (int s = 0; s < STATION_COUNT; ++s)
         if (branch_slots(s)) CHECK(city_allowance(progress,s) == (uint64_t)locations);
-    grower_limits(city,d,12*locations,24*locations,6*locations);
-    if (locations == 10) {
-        for (int row = 1; row <= 3; ++row) {
+    int tier = locations > 10 ? 10 : locations;
+    grower_limits(city,d,12*tier,24*tier,6*tier);
+    if (locations >= 10) {
+        const Cell land[] = {{4,1},{4,2},{4,3},{1,4},{2,4},{3,4}};
+        for (int parcel = 0; parcel < (locations == 10 ? 3 : 6); ++parcel) {
             CityQuote quote;
-            CHECK(city_quote(city,(Cell){4,row},&quote) && city_purchase(city,quote));
+            Cell at = land[parcel];
+            CHECK(city_quote(city,at,&quote) && city_purchase(city,quote));
             for (int i = 0; i < CITY_CELLS; ++i) {
-                Cell c = {TOWN_SIZE+i%DAY_EDGE,row*DAY_EDGE+i/DAY_EDGE};
+                Cell c = {at.x*DAY_EDGE+i%DAY_EDGE,at.y*DAY_EDGE+i/DAY_EDGE};
                 if (city_obstacle(city,c)) CHECK(city_clear(city,c,0));
             }
         }
@@ -2907,15 +2930,15 @@ static void pin_from_street(Viewport window)
 
 static void turn_shops(int locations, bool turned)
 {
-    // Keep the four original mirrors. Turn every ninth and tenth shop, using
+    // Keep the four original mirrors. Turn every shop from number nine on, using
     // half turns for the rectangular sites so their footprints stay fixed.
-    static const int mirror[] = {19,37,39,41,56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,71};
-    int count = locations == 10 ? 20 : locations == 9 ? 12 : 4;
+    static const int mirror[] = {19,37,39,41};
+    int count = 4+(locations > 8 ? (locations-8)*8 : 0);
     for (int i = 0; i < count; ++i) {
-        CityBranch *b = &game.city->branches[mirror[i]];
+        CityBranch *b = &game.city->branches[i < 4 ? mirror[i] : 56+i-4];
         int kind = chain_kind(b->station);
         bool square = footprints[kind].w == footprints[kind].h;
-        CHECK(catalog_flippable(kind) && (i < 4 ? square : b->number == (i < 12 ? 9 : 10)));
+        CHECK(catalog_flippable(kind) && (i < 4 ? square : b->number == 9+(i-4)/8));
         int facing = turned ? (square ? 1 : 2) : 0;
         if (locations >= 8) CHECK(city_branch_move(game.city,&game.town,b->id,b->at,facing));
         else b->facing = facing;
@@ -2955,6 +2978,21 @@ static void crowded_edges(Ui *ui, Viewport window, const Action *hits, Rectangle
         pin_from_street(window);
         CHECK(game.activity_open && game.activity_box.x == streets[s].popup);
         CHECK(pickup_targets(ui,boxes) == n);
+        if (n == 826) {
+            Layout request = {0};
+            gather_markers(&request,ui);
+            CHECK(request.discovery && check_placement(&request,true) == n);
+            PickupHud hud;
+            CHECK(pickup_layout(ui,NULL,&hud) == n);
+            if (s == 1) CHECK(hud.compact_discovery);
+            Rectangle board = discovery_box(hud.compact_discovery);
+            CHECK(pixel_hit(window,(Vector2){board.x+6,board.y+6}).type == ACT_BLOCK);
+            CHECK(pixel_hit(window,(Vector2){board.x+board.width-6,board.y+board.height-6}).type == ACT_BLOCK);
+            game.discovery = SEA_SIR_SALAD;
+            CHECK(check_placement(&request,true) == n);
+            CHECK(pixel_hit(window,(Vector2){640,554}).type == ACT_BLOCK);
+            game.discovery = CROUTONS;
+        }
         pinned_pickups(ui,window,hits,n);
         shop_labels(boxes,n);
         painted_pickups(boxes,hits,n);
@@ -3005,6 +3043,45 @@ static void reordered_growers(Viewport window, const Action *hits, const Rectang
     d->lots[FIRST_POT] = origin;
 }
 
+// A pan leaves a strip too narrow for a column of pickups beside the menu.
+// Keep the menu pinned and the last clearing star available through the fade.
+static void panned_menu(Ui *ui, Viewport window, const Action *hits, Rectangle *boxes, SevenTown size)
+{
+    static const struct { int shop, x, y, facing; } moves[] = {
+        {3,21,25,3},{7,19,22,1},{12,15,15,1},{19,15,21,1},{20,21,32,2},
+        {29,23,13,3},{33,21,22,1},{35,18,7,3},{39,13,20,1},{47,19,20,1}
+    };
+    enum { MOVES = sizeof moves/sizeof *moves };
+    CityBranch old[MOVES];
+    story_deselect(&game);
+    for (int i = 0; i < MOVES; ++i) {
+        old[i] = game.city->branches[moves[i].shop];
+        CHECK(city_branch_move(game.city,&game.town,old[i].id,(Cell){moves[i].x,moves[i].y},moves[i].facing));
+    }
+    CHECK(day_valid(&game.day) && city_validate_layout(game.city,&game.town));
+    CHECK(city_branches_valid(game.city,&game.town));
+    game.camera.center = (Vector2){-202.875f,581.375f};
+    game.discovery_ticks = 5*SIM_HZ;
+    street_position(SPONGEBOB,(Vector2){18,12});
+    pin_from_street(window);
+    Rectangle menu = game.activity_box;
+    story_pan(&game.camera,(Vector2){-192,0});
+    CHECK(game.activity_open && game.camera.center.x == 37.125f);
+    for (int banner = 1; banner >= 0; --banner) {
+        CHECK(pickup_targets(ui,boxes) == size.targets);
+        pinned_pickups(ui,window,hits,size.targets);
+        shop_labels(boxes,size.targets);
+        painted_pickups(boxes,hits,size.targets);
+        activity_rows(window);
+        work_targets(ui,window,boxes,size.targets);
+        CHECK(!memcmp(&menu,&game.activity_box,sizeof menu));
+        game.discovery_ticks = 0;
+    }
+    story_deselect(&game);
+    for (int i = MOVES-1; i >= 0; --i)
+        CHECK(city_branch_move(game.city,&game.town,old[i].id,old[i].at,old[i].facing));
+}
+
 static void seven_layouts(Ui *ui, Viewport window, Action *hits, Rectangle *boxes, SevenTown size)
 {
     FirstDay *d = &game.day;
@@ -3053,7 +3130,7 @@ static void seven_layouts(Ui *ui, Viewport window, Action *hits, Rectangle *boxe
             CHECK(n == size.targets);
             float text = check_toast(ui,boxes,n);
             if (size.targets <= 752) CHECK(text == 700);
-            if (size.targets == 794 && !s && banner) {
+            if (size.targets >= 794 && !s && banner) {
                 CHECK(text < 700);
                 // Changing the message or its opacity must leave the entire
                 // click map and the drawing width unchanged on a cache hit.
@@ -3140,6 +3217,7 @@ static void seven_layouts(Ui *ui, Viewport window, Action *hits, Rectangle *boxe
             if (size.plots >= 108) crowded_edges(ui,window,hits,boxes,size.targets);
         } else CHECK(city_branch_move(game.city,&game.town,id,previous,0));
     }
+    if (size.targets == 646) panned_menu(ui,window,hits,boxes,size);
     for (int i = 0; i < WORKERS; ++i) d->work[workers[i]] = (IndoorJob){0};
     d->kitchen = before;
     story_deselect(&game);
@@ -3253,7 +3331,7 @@ static void replay_harvest(Ui *ui, Viewport window, Action *hits, Rectangle *box
     FILE *file = fopen(path,"rb");
     char magic[4];
     CHECK(file && fread(magic,1,sizeof magic,file) == sizeof magic);
-    const char *version = size.plots == 120 ? "BBCb" : size.locations == 10 ? "BBCa" :
+    const char *version = size.locations == 11 ? "BBCc" : size.plots == 120 ? "BBCb" : size.locations == 10 ? "BBCa" :
                           size.plots == 108 ? "BBCZ" : "BBCY";
     CHECK(!fclose(file) && !memcmp(magic,version,4));
     City *saved = NULL;
@@ -3534,6 +3612,7 @@ int main(void)
     seven_pickups((SevenTown){9,108,54,216,216,720,324,570,4209});
     seven_pickups((SevenTown){10,108,54,216,216,752,324,570,4569});
     seven_pickups((SevenTown){10,120,60,240,234,794,360,630,4623});
+    seven_pickups((SevenTown){11,120,60,240,234,826,360,630,4983});
     offline_pickups(1,12,24,12,50,118);
     offline_pickups(3,24,48,12,90,218);
     offline_pickups(4,24,48,12,110,250);

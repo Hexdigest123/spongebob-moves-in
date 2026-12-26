@@ -9,7 +9,6 @@
 // leash, two destinations, beach, school, lab and Police Station.
 enum { MAX_CHOICES = 9, BUBBLE = 64, MAX_ACTIVITIES = RESIDENT_COUNT + 2*TRIP_COUNT + 8 };
 static const int leaders[TRIP_COUNT] = {SPONGEBOB,PATRICK};
-static const Rectangle discovery = {392,510,496,87};
 
 typedef struct { Action act; int ticks, total; bool timed; } Activity;
 
@@ -382,7 +381,10 @@ static void overflow_activities(Ui *ui, const Layout *layout)
     if (!count) return;
     Rectangle view = view_bounds();
     float top = 572-view.y, bottom = VIEW_H-8-view.y;
-    if (ui->game->discovery_ticks > 0) top = fmaxf(top,discovery.y+discovery.height+5);
+    if (ui->game->discovery_ticks > 0) {
+        Rectangle board = discovery_box(false);
+        top = fmaxf(top,board.y+board.height+5);
+    }
     float left = 520+view.x, right = 753-view.x;
     Rectangle slots[MAX_ACTIVITIES];
     int cells = count;
@@ -580,7 +582,7 @@ void pin_activity_popup(Game *g)
                      roundf(fminf(area.y+area.height-height,fmaxf(area.y,y))),width,height};
     // The discovery banner takes clicks after the popup. Pin short menus
     // above it and tall ones beside it, keeping every row at full height.
-    Rectangle board = discovery;
+    Rectangle board = discovery_box(false);
     if (g->discovery_ticks > 0 && CheckCollisionRecs(box,board)) {
         if (area.y+height <= board.y-5) box.y = board.y-5-height;
         else if (left >= board.x && (right > board.x+board.width || center(anchor).x <= center(board).x)) {
@@ -775,7 +777,7 @@ void activity_hud_avoiding(Ui *ui, const Rectangle *pickups, int count)
         Rectangle b = g->activity_box;
         layout.placed[layout.used++] = around(center(b),b.width+6,b.height+6);
     }
-    if (g->discovery_ticks > 0) layout.placed[layout.used++] = discovery;
+    if (g->discovery_ticks > 0) layout.placed[layout.used++] = discovery_box(false);
     layout.placed[layout.used++] = (Rectangle){262,view_bounds().y+110,756,52};
     reserve_stations(&layout,g);
     for (int i = 0; i < RESIDENT_COUNT; ++i) {

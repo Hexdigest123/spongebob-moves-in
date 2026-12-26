@@ -325,7 +325,7 @@ static void gift_shortcuts(City *city)
     CHECK(game.panel == BUILD_PANEL && !game.branch_preview);
     // The full column and the shorter column need independent hit boxes,
     // whichever gift chain was bought first.
-    CHECK(BRANCH_LIMIT == 10);
+    CHECK(BRANCH_LIMIT == 11);
     CityBranch shops[BRANCH_LIMIT];
     city->branches = shops;
     int served = city->homes[0].wish.served;
@@ -459,6 +459,21 @@ static void gift_shortcuts(City *city)
         city->branch_count = 10;
         editor_action(&game,tenth);
         CHECK(game.panel == BUILD_PANEL && hit(x+475,532).value == 9);
+        shops[8].construction = 0;
+        city->homes[0].wish.served = 1000;
+        press(x+525,580,ACT_GIFT_PAGE);
+        Action eleventh = hit(x+525,432);
+        CHECK(eleventh.type == ACT_GIFT_EXPANSION && eleventh.value == branch_offer_key(s,11));
+        CHECK(hit(opposite+475,465).value == 3 && hit(x+525,482).type == ACT_BLOCK);
+        city->homes[0].wish.served = 999;
+        editor_action(&game,eleventh);
+        CHECK(game.panel == BUILD_PANEL && hit(x+475,532).value == 9);
+        city->homes[0].wish.served = 1000;
+        shops[10] = (CityBranch){.station=s,.number=11,.id=UINT64_C(0x20000000b),.slots=1,.construction=1};
+        city->branch_count = 11;
+        editor_action(&game,eleventh);
+        CHECK(game.panel == BUILD_PANEL && hit(x+475,432).value == 10);
+        press(x+242,580,ACT_GIFT_PAGE);
         press(x+242,580,ACT_GIFT_PAGE);
         press(x+242,580,ACT_GIFT_PAGE);
         for (int n = 2; n <= BRANCH_LIMIT; ++n) {
@@ -658,7 +673,7 @@ static void grow_to(size_t homes, int meals)
         }
     }
     int end = city_branch_count(city) || homes > 85 ? TOWN_SIZE+DAY_EDGE : TOWN_SIZE-DAY_EDGE;
-    if (city_branch_count(city) && city_owned(city,(Cell){end,0})) end += DAY_EDGE;
+    while (city_branch_count(city) && city_owned(city,(Cell){end,0})) end += DAY_EDGE;
     for (int y = 1; y < TOWN_SIZE && city_home_count(city) < homes; y += 3)
         for (int x = 1; x < end && city_home_count(city) < homes; x += 2) {
             if (!city_branch_count(city) && x >= TOWN_SIZE-DAY_EDGE && x < TOWN_SIZE) continue;
@@ -1350,7 +1365,7 @@ static Action place_button(void)
     game.pinned = true;
     // Keep the northeast strip free for the numbered grills.
     for (int y = game.branch_station == GRILL ? 0 : 10; y < TOWN_SIZE; ++y)
-        for (int x = 0; x < TOWN_SIZE+2*DAY_EDGE; ++x) {
+        for (int x = 0; x < TOWN_SIZE+3*DAY_EDGE; ++x) {
             if (game.branch_moving && city_at(game.city,(Cell){x,y}) == game.branch_moving) continue;
             game.preview.x = x;
             game.preview.y = y;
@@ -1364,7 +1379,7 @@ static Action place_button(void)
 }
 
 // Reopening Gifts starts both columns on page one. The next offer takes
-// a row, so page before trying to buy shops 8–10 as well as after placing them.
+// a row, so page before trying to buy shops 8–11 as well as after placing them.
 static int open_gift_row(int x, int last, int number)
 {
     editor_action(&game,(Action){ACT_BUILD,0});
@@ -1382,7 +1397,7 @@ static int open_gift_row(int x, int last, int number)
 static void gift_offers(int number)
 {
     City *city = game.city;
-    // Meal 700 changes Move to Next; meals 800 and 900 change Locations to Build.
+    // Meal 700 changes Move to Next; later thresholds change Locations to Build.
     // Releasing a held button must do neither action.
     city_houses_step(city,HOUSE_VISIT+HOUSE_DOOR,false);
     const CityHome *diner = city_home(city,number-8);
@@ -1413,7 +1428,7 @@ static void gift_offers(int number)
     for (int i = 0; i < 2; ++i) {
         Station s = i ? PERFUMERY : FLORIST;
         GiftPage p = gift_page(&game,s,city_progress(city));
-        CHECK(p.pages == 3 && !p.index && p.first == 2 && p.last == 4 && p.offer == number);
+        CHECK(p.pages == (number == 11 ? 4 : 3) && !p.index && p.first == 2 && p.last == 4 && p.offer == number);
         CHECK(!city_numbered(city,s,number) && hit(511*i+242,580).type == ACT_BLOCK);
     }
 
@@ -1423,15 +1438,17 @@ static void gift_offers(int number)
     press(1036,580,ACT_GIFT_PAGE);
     for (int i = 0; i < 2; ++i) {
         Station s = i ? PERFUMERY : FLORIST, other = i ? FLORIST : PERFUMERY;
-        int x = 511*i, opposite = 511-x, y = 432+50*(number-8);
-        press(x+525,580,ACT_GIFT_PAGE);
+        int x = 511*i, opposite = 511-x, y = 432+50*((number-2)%GIFT_ROWS);
+        int pages = (number-2)/GIFT_ROWS-1;
+        for (int j = 0; j < pages; ++j) press(x+525,580,ACT_GIFT_PAGE);
         Action route = hit(x+525,y);
         CHECK(route.type == ACT_GIFT_EXPANSION && route.value == branch_offer_key(s,number));
         CHECK(hit(x+475,y+50).type == ACT_BLOCK && hit(x+525,580).type == ACT_BLOCK);
         newest->construction = 1;
         editor_action(&game,route);
         CHECK(game.panel == BUILD_PANEL && hit(x+475,number == 8 ? 590 : 432).type == ACT_BRANCH_FIND);
-        if (number >= 9) CHECK(hit(x+525,y).type == ACT_BLOCK);
+        if (number == 11) CHECK(hit(x+475,532).type == ACT_BRANCH_FIND);
+        else if (number >= 9) CHECK(hit(x+525,y).type == ACT_BLOCK);
         newest->construction = 0;
         editor_action(&game,route);
         CHECK(game.panel == CITY_PANEL && game.overview.tab == CITY_GROWTH && game.overview.page == 1);
@@ -1446,7 +1463,7 @@ static void gift_offers(int number)
         CHECK(hit(x+525,y).type == route.type && hit(x+525,y).value == route.value);
         Action fifth = hit(opposite+475,432);
         CHECK(fifth.type == ACT_BRANCH_FIND && city_branch(city,fifth.value) == city_numbered(city,other,5));
-        press(x+242,580,ACT_GIFT_PAGE);
+        for (int j = 0; j < pages; ++j) press(x+242,580,ACT_GIFT_PAGE);
         editor_action(&game,route);
         CHECK(game.panel == BUILD_PANEL && !game.branch_preview);
     }
@@ -1495,7 +1512,7 @@ static void build_shops(int last, ShopClicks prior[8])
             int coins = d->kitchen.coins;
             Action buy = hit(1058,y);
             CHECK(buy.type == ACT_BRANCH_BUILD && buy.value == branch_offer_key(s,n));
-            CHECK(city_menu_offer(&game,s,(CityProgress){95,900}) == n);
+            CHECK(city_menu_offer(&game,s,(CityProgress){105,1000}) == n);
             editor_action(&game,(Action){ACT_BRANCH_BUILD,branch_offer_key(s,n+1)});
             CHECK(!game.branch_preview && game.panel == CITY_PANEL);
             if (n >= 3) {
@@ -1655,7 +1672,8 @@ static void numbered_controls(int last)
         CHECK(city_menu_offer(&game,s,(CityProgress){75,700}) == (last < 8 ? last+1 : 0));
         CHECK(city_menu_offer(&game,s,(CityProgress){85,800}) == (last < 9 ? last+1 : 0));
         CHECK(city_menu_offer(&game,s,(CityProgress){95,900}) == (last < 10 ? last+1 : 0));
-        CHECK(city_menu_offer(&game,s,(CityProgress){105,1000}) == (last < 10 ? last+1 : 0));
+        CHECK(city_menu_offer(&game,s,(CityProgress){105,1000}) == (last < 11 ? last+1 : 0));
+        CHECK(city_menu_offer(&game,s,(CityProgress){115,1100}) == (last < 11 ? last+1 : 0));
         editor_action(&game,(Action){ACT_BRANCH_BUILD,branch_offer_key(s,last+1)});
         editor_action(&game,(Action){ACT_BRANCH_BUILD,branch_offer_key(s,last)});
         CHECK(!game.branch_preview);
@@ -1770,7 +1788,7 @@ static void numbered_controls(int last)
                 Action find = hit(x+475,y), move = hit(x+570,y);
                 CHECK(find.type == ACT_BRANCH_FIND && move.type == ACT_GIFT_MOVE && find.value == move.value);
                 CHECK(city_branch(city,find.value) == shop);
-                CHECK(hit(x+475,532).type == (last == 10 ? ACT_BRANCH_FIND : ACT_BLOCK));
+                CHECK(hit(x+475,532).type == (last >= 10 && n <= 10 ? ACT_BRANCH_FIND : ACT_BLOCK));
                 press(x+242,580,ACT_GIFT_PAGE);
                 editor_action(&game,find);
                 editor_action(&game,move);
@@ -1811,7 +1829,8 @@ static void shop_blocks(int column)
 static void shop_progression(void)
 {
     expansion_town();
-    game.day.kitchen.coins = 500000;
+    game.day.kitchen.coins = 650000;
+    game.day.jelly = 600;
     City *city = game.city;
     ShopClicks prior[8] = {0};
     grow_to(25,200);
@@ -1875,6 +1894,17 @@ static void shop_progression(void)
     CHECK(STORY_TREES+city_tree_allowance(preview.goal) == 240 && POT_COUNT+city_pot_allowance(preview.goal) == 60);
     numbered_controls(10);
     CHECK(city_branch_count(city) == 72 && city_branches_valid(city,&game.town));
+    shop_blocks(6);
+    grow_to(105,999);
+    gift_offers(11);
+    coins = game.day.kitchen.coins;
+    build_shops(11,prior);
+    CHECK(game.day.kitchen.coins == coins-38500);
+    preview = city_milestone(city_progress(city),0);
+    CHECK(preview.station == STATION_COUNT && preview.locations == 12);
+    CHECK(preview.goal.homes == 115 && preview.goal.meals == 1100);
+    numbered_controls(11);
+    CHECK(city_branch_count(city) == 80 && city_branches_valid(city,&game.town));
     city_free(city);
     game.city = NULL;
 }

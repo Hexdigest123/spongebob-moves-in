@@ -319,6 +319,15 @@ static void switch_towns(void)
           !city_pot_limit(city,&day) && !city_branch_count(city));
     save(b,"BBC6");
     load(b,95,900,11);
+    grow(105);
+    serve_until(999);
+    stage(city_progress(city),11);
+    serve_until(1000);
+    stage(city_progress(city),12);
+    CHECK(city_plot_limit(city,&day) == 113 && city_orchard_capacity(city,&day) == STORY_TREES &&
+          !city_pot_limit(city,&day) && !city_branch_count(city));
+    save(b,"BBC6");
+    load(b,105,1000,12);
     city_free(city);
     CHECK(!remove(a) && !remove(b));
 }

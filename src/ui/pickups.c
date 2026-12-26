@@ -48,7 +48,7 @@ typedef struct {
     Marker markers[PICKUP_CAPACITY];
     Rectangle reserved[MAX_RESERVED];
     float plate_width[MAX_RESERVED];
-    int count, occupied, edge_signs;
+    int count, occupied, edge_signs, discovery;
     float radius;
 } Layout;
 
@@ -418,6 +418,38 @@ static int beside_toast(Layout *layout, Vector2 *cells, int count)
     return count;
 }
 
+// A sign can split each of the three rows beside the message. Sweep the
+// street again with the fitted strip in place, including its outline and
+// the Follow button. Only if still short, fit the temporary recipe banner
+// inside its usual bounds. Keep the menu pinned through both retries.
+static int fit_banners(Layout *layout, Vector2 *grid, Vector2 **cells, int count)
+{
+    Rectangle toast = layout->reserved[0];
+    if (toast.width > TOAST_TEXT+2*TOAST_PAD || toast.width < 384) return count;
+    Rectangle best = toast;
+    int board = layout->discovery;
+    bool compact = false;
+    layout->reserved[0] = (Rectangle){445,toast.y-6,390,61};
+    for (int pass = 0; count < layout->count && pass < (board ? 4 : 3); ++pass) {
+        if (board && pass == 1) layout->reserved[board] = discovery_box(true);
+        Vector2 *retry = *cells == grid ? grid+PICKUP_CAPACITY : grid;
+        int sweep = board && pass ? pass-1 : pass;
+        int n = gap_cells(layout,retry,sweep ? 60 : 40,sweep != 1);
+        n = above_rail(layout,retry,n);
+        n = beside_build(layout,retry,n);
+        n = rail_gaps(layout,retry,n);
+        n = lower_gaps(layout,retry,n);
+        if (n <= count) continue;
+        *cells = retry;
+        count = n;
+        best = (Rectangle){448,toast.y,384,52};
+        compact = board && pass;
+    }
+    layout->reserved[0] = best;
+    if (board) layout->reserved[board] = discovery_box(compact);
+    return count;
+}
+
 static void place_markers(Layout *layout)
 {
     if (!layout->count) return;
@@ -495,6 +527,7 @@ static void place_markers(Layout *layout)
     if (count < layout->count) count = rail_gaps(layout,cells,count);
     if (count < layout->count) count = lower_gaps(layout,cells,count);
     if (count < layout->count) count = beside_toast(layout,cells,count);
+    if (count < layout->count) count = fit_banners(layout,grid,&cells,count);
     if (count < layout->count) layout->count = count;
     for (int i = 0; i < layout->count; ++i) {
         Marker *m = &layout->markers[i];
@@ -610,7 +643,10 @@ static void gather_markers(Layout *layout, const Ui *ui)
     layout->reserved[layout->occupied++] = (Rectangle){(VIEW_W-strip)/2,view.y+110,strip,52};
     layout->reserved[layout->occupied++] = tray_box();
     layout->reserved[layout->occupied++] = (Rectangle){1117-view.x,561-view.y,126,126}; // Build
-    if (g->discovery_ticks > 0) layout->reserved[layout->occupied++] = (Rectangle){392,510,496,87};
+    if (g->discovery_ticks > 0) {
+        layout->discovery = layout->occupied;
+        layout->reserved[layout->occupied++] = discovery_box(false);
+    }
     for (int i = 0; i < FIND_COUNT; ++i)
         if (g->day.finds.item[i].tile) layout->reserved[layout->occupied++] = ground_find_box(g,i);
     if (g->activity_open && g->focus_left > 0 && resident_available(g,g->focus_who)) {
@@ -749,9 +785,9 @@ static void gather_markers(Layout *layout, const Ui *ui)
 // Hover and draw often gather exactly the same geometry. Keep one placement
 // on the UI thread; sources, actions and food always come from the live town.
 typedef struct {
-    Rectangle view, area, reserved[MAX_RESERVED], placed_toast;
+    Rectangle view, area, reserved[MAX_RESERVED], placed_toast, placed_discovery;
     float plate_width[MAX_RESERVED];
-    int occupied, edge_signs, requested, placed;
+    int occupied, edge_signs, requested, placed, discovery;
     struct {
         Vector2 target, center;
         float radius, placed_radius;
@@ -764,6 +800,7 @@ static bool same_geometry(const PlacementCache *cache, const Layout *layout)
     // at the far end of the (zero-initialized) reservations array.
     Rectangle view = view_bounds();
     if (cache->requested != layout->count || cache->occupied != layout->occupied ||
+        cache->discovery != layout->discovery ||
         cache->edge_signs != layout->edge_signs || memcmp(&cache->view,&view,sizeof view) ||
         memcmp(&cache->area,&layout->area,sizeof layout->area) ||
         memcmp(cache->reserved,layout->reserved,sizeof layout->reserved) ||
@@ -784,6 +821,7 @@ static void place_cached(Layout *layout)
     if (same_geometry(&last,layout)) {
         layout->count = last.placed;
         layout->reserved[0] = last.placed_toast;
+        if (layout->discovery) layout->reserved[layout->discovery] = last.placed_discovery;
         for (int i = 0; i < layout->count; ++i) {
             layout->markers[i].center = last.markers[i].center;
             layout->markers[i].radius = last.markers[i].placed_radius;
@@ -796,6 +834,7 @@ static void place_cached(Layout *layout)
     last.area = layout->area;
     last.occupied = layout->occupied;
     last.edge_signs = layout->edge_signs;
+    last.discovery = layout->discovery;
     memcpy(last.reserved,layout->reserved,sizeof layout->reserved);
     memcpy(last.plate_width,layout->plate_width,layout->occupied*sizeof *layout->plate_width);
     last.requested = layout->count;
@@ -805,6 +844,7 @@ static void place_cached(Layout *layout)
     }
     place_markers(layout);
     last.placed_toast = layout->reserved[0];
+    if (layout->discovery) last.placed_discovery = layout->reserved[layout->discovery];
     last.placed = layout->count;
     for (int i = 0; i < layout->count; ++i) {
         last.markers[i].center = layout->markers[i].center;
@@ -834,12 +874,15 @@ int pickup_targets(Ui *ui, Rectangle bounds[PICKUP_CAPACITY])
     return pickup_layout(ui,bounds,NULL);
 }
 
-int pickup_layout(Ui *ui, Rectangle bounds[PICKUP_CAPACITY], float *toast_text)
+int pickup_layout(Ui *ui, Rectangle bounds[PICKUP_CAPACITY], PickupHud *hud)
 {
     Layout layout = {0};
     gather_markers(&layout,ui);
     place_cached(&layout);
-    if (toast_text) *toast_text = layout.reserved[0].width-2*TOAST_PAD;
+    if (hud) {
+        hud->toast_text = layout.reserved[0].width-2*TOAST_PAD;
+        hud->compact_discovery = layout.discovery && layout.reserved[layout.discovery].width == discovery_box(true).width;
+    }
     Color tint = ui->draw ? bubble_tint(ui->game->sky_ticks) : WHITE;
     if (ui->draw)
         for (int i = 0; i < layout.count; ++i) {

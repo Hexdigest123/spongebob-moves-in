@@ -416,7 +416,7 @@ static void located_shop(CityBranch *row, int index, Viewport window)
 // select that address, even when the neighboring queue spills into its column.
 static void chain_pickups(CityBranch *row, int food, Viewport window)
 {
-    CHECK(city_branch_count(game.city) == 72 && game.town.count+city_branch_count(game.city) == 80);
+    CHECK(city_branch_count(game.city) == 80 && game.town.count+city_branch_count(game.city) == 88);
     Station station = row->station;
     int slots = gift_item(food) ? GIFT_SLOTS : station == FREEZER ? FREEZER_COUNT : branch_slots(station);
     for (int i = 0; i < BRANCH_LIMIT-1; ++i) {
@@ -486,7 +486,7 @@ static void chain_pickups(CityBranch *row, int food, Viewport window)
 }
 
 // Put the visible chain last. At full capacity, Find and the last pickup
-// must use purchase index 71 even though only nine branches are in view.
+// must use purchase index 79 even though only ten branches are in view.
 static int offscreen_chains(CityBranch *branches, Station visible)
 {
     int count = 0;
@@ -546,7 +546,7 @@ static void badges(Station station, int rear_cell, Image sheet, int food)
     City *saved = game.city;
     City chain = {.story=&game.day,.branches=branches,.branch_capacity=BRANCH_SITE_COUNT};
     game.city = &chain;
-    // Keep half a spacing beyond both end plates. Ten shops need a
+    // Keep half a spacing beyond both end plates. Long chains need a
     // wider window even at minimum zoom. Keep the half-size mouse test.
     float mid = step*(number-1)*.5f, span = number*project(step,-step).x;
     int width = (int)ceilf(fmaxf(VIEW_W,span*zoom_scale(ZOOM_MIN))*.5f);
@@ -1092,7 +1092,7 @@ int main(void)
         {OVEN,10,BUN},{FRUIT,15,APPLE},{JUICER,13,APPLE_JUICE},{FREEZER,14,SEA_SALT},
         {FLORIST,12,BOUQUET},{PERFUMERY,-1,CAPSIZE},{SHAKE_BAR,-1,KELP_SHAKE},{GRILL,8,PATTY}
     };
-    CHECK(BRANCH_LIMIT == 10 && sizeof shops/sizeof *shops == 8);
+    CHECK(BRANCH_LIMIT == 11 && sizeof shops/sizeof *shops == 8);
     for (int number = 2; number <= BRANCH_LIMIT; ++number) {
         shop.number = number;
         for (size_t i = 0; i < sizeof shops/sizeof *shops; ++i) {

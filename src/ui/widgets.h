@@ -87,10 +87,15 @@ void counter_panel(Ui *ui);
 void construction_panel(Ui *ui);
 void upgrade_panel(Ui *ui);
 void full_panel(Ui *ui);
-// The street may need the ends of the payout strip on a full harvest.
-// Return the available text width, excluding the two side margins.
+// The street may need the ends of the payout strip or discovery banner.
+// Keep drawing and pointer tests on the same fitted layout.
 enum { TOAST_TEXT = 700, TOAST_PAD = 28 };
-float story_hud(Ui *ui);
+typedef struct { float toast_text; bool compact_discovery; } PickupHud;
+static inline Rectangle discovery_box(bool compact)
+{
+    return compact ? (Rectangle){464,525,352,72} : (Rectangle){392,510,496,87};
+}
+PickupHud story_hud(Ui *ui);
 void finds_map(Ui *ui);
 void finds_button(Ui *ui);
 void finds_panel(Ui *ui);
@@ -135,7 +140,7 @@ void decor_panel(Ui *ui);
 void sky_clock(Ui *ui);
 void pickup_bubbles(Ui *ui);
 int pickup_targets(Ui *ui, Rectangle bounds[PICKUP_CAPACITY]);
-int pickup_layout(Ui *ui, Rectangle bounds[PICKUP_CAPACITY], float *toast_text);
+int pickup_layout(Ui *ui, Rectangle bounds[PICKUP_CAPACITY], PickupHud *hud);
 void pickup_effects(Ui *ui);
 void neighborhood_panel(Ui *ui);
 void housing_panel(Ui *ui);

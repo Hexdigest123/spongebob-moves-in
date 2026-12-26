@@ -740,22 +740,30 @@ static void toast(const Ui *ui, float y)
     fitted_toast(ui,y,TOAST_TEXT);
 }
 
-static void discovery(Ui *ui)
+static void discovery(Ui *ui, bool compact)
 {
     const Game *g = ui->game;
     if (g->discovery_ticks <= 0 || g->tool != BROWSE || g->drag_food >= 0) return;
-    Rectangle board = {392,510,496,87};
+    Rectangle board = discovery_box(compact);
     ui_block(ui,board);
     if (!ui->draw) return;
     int food = g->discovery;
     const Recipe *recipe = &recipes[food];
     const char *place = recipe->station == OVEN ? "Bakery" : "Krusty Krab";
+    // Keep the outline inside the smaller reservation. The bottom edge
+    // stays above the same worker controls in either layout.
+    if (compact) board = (Rectangle){board.x+4,board.y+4,board.width-8,board.height-8};
     DrawRectangleRounded(board,.54f,12,UI_SEA);
     DrawRectangleRoundedLinesEx(board,.54f,12,4,UI_HONEY);
-    DrawCircle(444,554,34,UI_PARCH);
-    ui_image(ui,ui->art->food[food],(Rectangle){412,522,64,64},WHITE,true);
-    ui_text(ui,ui->art->title,TextFormat("Learned: %s",recipe->name),(Vector2){676,537},32,UI_HONEY);
-    ui_text(ui,ui->art->body,TextFormat("Make it at the %s",place),(Vector2){676,571},24,WHITE);
+    int x = compact ? 504 : 444, y = compact ? 561 : 554, r = compact ? 23 : 32;
+    DrawCircle(x,y,r+2,UI_PARCH);
+    ui_image(ui,ui->art->food[food],(Rectangle){x-r,y-r,2*r,2*r},WHITE,true);
+    const char *title = TextFormat("Learned: %s",recipe->name);
+    const char *line = TextFormat("Make it at the %s",place);
+    ui_text(ui,ui->art->title,title,compact ? (Vector2){664,548} : (Vector2){676,537},
+            compact ? ui_fit(ui->art->title,title,26,252) : 32,UI_HONEY);
+    ui_text(ui,ui->art->body,line,compact ? (Vector2){664,574} : (Vector2){676,571},
+            compact ? ui_fit(ui->art->body,line,21,252) : 24,WHITE);
 }
 
 /* ---------------------------------------------------------------- entry point */
@@ -802,7 +810,7 @@ Action menus(const Game *game, const Art *art, bool draw)
         toast(&ui,game->level_ticks ? 106 : 22);
         return ui.act;
     }
-    float toast_text = TOAST_TEXT;
+    PickupHud hud = {.toast_text=TOAST_TEXT};
     if (game->mode == STORY) {
         if (game->panel == CLEAR_PANEL && game->cake.preview) {
             ui.live = true;
@@ -813,7 +821,7 @@ Action menus(const Game *game, const Art *art, bool draw)
         if (draw && game->clock.ticks < game->cake.until) cake_burst(&ui);
         finds_map(&ui);
         if (game->tool == BROWSE) {
-            toast_text = story_hud(&ui);
+            hud = story_hud(&ui);
             finds_button(&ui);
         }
     }
@@ -862,12 +870,12 @@ Action menus(const Game *game, const Art *art, bool draw)
             p.y += p.y < v.y + 48 ? 25 : -25;
             ui_key_chip(&ui, turn ? "Shift+F: Left  /  F: Right" : "F: Flip", p, 27);
         }
-        discovery(&ui);
+        discovery(&ui,hud.compact_discovery);
         // Keep the payout text readable while the coins fly up to the HUD.
         if (game->mode == STORY) pickup_effects(&ui);
         float y = view_bounds().y + (game->tool == BROWSE ? 110 : 132);
         level_banner(&ui,y+28);
-        if (!cake_airborne(game)) fitted_toast(&ui,game->level_ticks ? y+70 : y,toast_text);
+        if (!cake_airborne(game)) fitted_toast(&ui,game->level_ticks ? y+70 : y,hud.toast_text);
     }
 
     if (game->panel != NO_PANEL) {

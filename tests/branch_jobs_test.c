@@ -171,6 +171,7 @@ static void multiple_grills(int count)
     city.branches = extras;
     city.branch_count = city.branch_capacity = count-1;
     CityBranch *last = &extras[count-2];
+    day.kitchen.coins = 2*count*5;
     day.jelly = 60;
     last->opening = true;
     CHECK(!branch_jobs_valid(&day,last) && !city_branch_welcome(&city,last->id));
@@ -187,6 +188,7 @@ static void multiple_grills(int count)
     CHECK(city_suggest_branch(&city,PATTY) == last && branch_start(&city,last->id,0,PATTY));
     CHECK(city_upgrade(&city,&day,GRILL) && day.jelly == 10);
     CHECK(branch_start(&city,last->id,1,PATTY) && !city_suggest_branch(&city,PATTY));
+    CHECK(!day.kitchen.coins);
     CHECK(branch_boost(&city,last->id,5) && !day.jelly && !day.boost[GRILL]);
     int half = 27*SIM_HZ/2;
     CHECK(!day_production_step(&day,half,false) && city_branches_step(&city,half,false));
