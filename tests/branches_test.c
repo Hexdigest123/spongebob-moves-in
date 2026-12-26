@@ -511,8 +511,9 @@ static void start_fifteenth_house(City *city)
 
 static void fill_houses(City *city, size_t count)
 {
+    int width = city_owned(city,(Cell){TOWN_SIZE,TOWN_SIZE-1}) ? TOWN_SIZE+DAY_EDGE : TOWN_SIZE;
     for (int y = TOWN_SIZE-3; y >= DAY_EDGE && city_home_count(city) < count; --y)
-        for (int x = 0; x < TOWN_SIZE && city_home_count(city) < count; ++x) {
+        for (int x = 0; x < width && city_home_count(city) < count; ++x) {
             Cell at = {x,y};
             if (city_house_check(city,&town,at,1,0) != PLACE_OK) continue;
             if (!city_work_slots(city,&day)) city_houses_away(city,HOUSE_BUILD,false);
@@ -614,8 +615,9 @@ static void paired_grill_sites(int assigned)
 static Cell vacant_site(const City *city, Station s, int facing, CityId moving)
 {
     const CityBranch *b = moving ? city_location(city,moving) : NULL;
+    int width = city_owned(city,(Cell){TOWN_SIZE,0}) ? TOWN_SIZE+DAY_EDGE : TOWN_SIZE;
     for (int y = 0; y < TOWN_SIZE; ++y)
-        for (int x = 0; x < TOWN_SIZE; ++x) {
+        for (int x = 0; x < width; ++x) {
             if (b && b->at.x == x && b->at.y == y) continue;
             if (city_branch_check(city,&town,s,(Cell){x,y},facing,moving) == PLACE_OK) return (Cell){x,y};
         }
@@ -1195,7 +1197,7 @@ static void check_magic(const char *path, const char *version)
 static void resume_gift_sites(City *city, int number, CityId flower, CityId perfume)
 {
     const char path[] = "branches-pair-test.town1";
-    const char *magic = number == 5 ? "BBCQ" : number == 6 ? "BBCT" : "BBCV";
+    const char *magic = number == 5 ? "BBCQ" : number == 6 ? "BBCT" : number == 7 ? "BBCV" : "BBCW";
     remove(path);
     BranchSites mask = branch_site_bit(FLORIST,number);
     branch_site_set(&mask,PERFUMERY,number,true);
@@ -1207,7 +1209,7 @@ static void resume_gift_sites(City *city, int number, CityId flower, CityId perf
     check_magic(path,magic);
     CHECK(branch_sites_equal(loaded.branch_sites,mask) && loaded.builder == -target && !city_work_slots(copy,&loaded));
     int pots = day_slots(&day,POTS);
-    CHECK(pots == 6*number && day_slots(&loaded,POTS) == pots && !copy->counter_retry);
+    CHECK(pots == (number == 8 ? 42 : 6*number) && day_slots(&loaded,POTS) == pots && !copy->counter_retry);
     // Both workers are occupied. Patrick's double speed applies only to the perfume site.
     int first = job_slot(POTS,pots-6);
     for (int i = 0; i < 6; ++i) CHECK(day_start(&loaded,first+i,i%2 ? CUP_CORAL : SEA_FLOWER));
@@ -1265,7 +1267,7 @@ static void add_gift_shops(City *city, int number)
     CityId perfume = city_branch_buy(city,&town,PERFUMERY,number,available_site(city,PERFUMERY),0);
     CHECK(flower && perfume && day.kitchen.coins == coins-17000);
     CHECK(!city_work_slots(city,&day) && city_send_builder(city,perfume));
-    if (number >= 6) {
+    if (number == 6 || number == 7) {
         const char path[] = "branches-before-pot.town1";
         remove(path);
         CHECK(day_slots(&day,POTS) == pots-CITY_POT_STEP && city_slot_save(city,path));
@@ -1336,7 +1338,7 @@ static void full_gift_pots(City *city, int number, bool fast)
 
 static void gift_run(City *city, int number, bool fast)
 {
-    // Grow every input before starting any gift: 343 Flowers and 98 Cup Coral for seven pairs.
+    // Grow every input before starting any gift: 392 Flowers and 112 Cup Coral for eight pairs.
     Kitchen *k = &day.kitchen;
     int coins = k->coins, xp = k->xp, count = number*GIFT_SLOTS;
     int flowers = 7*count, coral = 2*count;
@@ -1413,6 +1415,7 @@ static void expanded_gifts(bool fast)
         delivered += number*GIFT_SLOTS;
         if (number == 6) CHECK(delivered == 140);
         if (number == 7) CHECK(delivered == 189);
+        if (number == 8) CHECK(delivered == 245);
         CHECK(day.gifts[0].delivered == delivered && day.gifts[1].delivered == delivered);
     }
     city_free(city);
@@ -1731,12 +1734,12 @@ static void counter_trip(void)
     city_free(city);
 }
 
-static void west_block(City *city)
+static void clear_block(City *city, Cell parcel)
 {
     CityQuote q;
-    CHECK(city_quote(city,(Cell){-1,0},&q) && city_purchase(city,q));
-    for (int x = -9; x < 0; ++x)
-        for (int y = 0; y < 9; ++y)
+    CHECK(city_quote(city,parcel,&q) && city_purchase(city,q));
+    for (int x = parcel.x*DAY_EDGE; x < (parcel.x+1)*DAY_EDGE; ++x)
+        for (int y = parcel.y*DAY_EDGE; y < (parcel.y+1)*DAY_EDGE; ++y)
             if (city_obstacle(city,(Cell){x,y})) {
                 CHECK(city_clear(city,(Cell){x,y},0));
                 day.outer_cleared = true;
@@ -1798,6 +1801,10 @@ static void first_site(City *city, Cell spare, int number, const char *prior, co
 static void open_locations(City *city, int number, bool meals_first, Cell spare)
 {
     Kitchen *k = &day.kitchen;
+    if (number == 8) {
+        clear_block(city,(Cell){4,0}); // Shops.
+        clear_block(city,(Cell){4,3}); // Homes through the next preview.
+    }
     size_t homes = 5+10*(number-1);
     uint64_t meals = 100*(number-1);
     fill_houses(city,homes-meals_first);
@@ -1826,6 +1833,7 @@ static void open_locations(City *city, int number, bool meals_first, Cell spare)
     check_unbought_growers(city,number-1);
     if (number == 6 && !meals_first) first_site(city,spare,6,"BBCP","BBCS");
     if (number == 7 && !meals_first) first_site(city,spare,7,"BBCS","BBCU");
+    if (number == 8 && !meals_first) first_site(city,spare,8,"BBCU","BBCW");
 
     // Buy in both orders. Each site moves off the western parcel while its first batch runs.
     day.jelly = 100+(FREEZER_COUNT-1)*FREEZER_SLOT_PRICE;
@@ -1883,15 +1891,19 @@ static void later_locations(bool meals_first)
 {
     City *city = four_per_chain();
     Kitchen *k = &day.kitchen;
-    k->coins = 150000;
-    west_block(city);
+    k->coins = 225000;
+    clear_block(city,(Cell){-1,0});
     Cell spare = {-7,1};
     for (int n = 5; n <= BRANCH_LIMIT; ++n) open_locations(city,n,meals_first,spare);
+    CHECK(city_branch_count(city)+8 == 64 && city_occupied_homes(city) == 75 && city_served(city) == 700);
+    CityMilestone preview = city_milestone(city_progress(city),0);
+    CHECK(preview.locations == 9 && preview.goal.homes == 85 && preview.goal.meals == 800);
     // The preview cannot take a worker, ID or payment, even at its goal.
     fill_houses(city,5+10*BRANCH_LIMIT);
     city->homes[0].wish.served += 100;
     city->homes[0].wish.offer += 100;
     check_unbought_growers(city,BRANCH_LIMIT);
+    CHECK(city_occupied_homes(city) == 85 && city_served(city) == 800);
     int coins = k->coins;
     CityId next = city->next_id;
     for (int s = 0; s < STATION_COUNT; ++s) {
@@ -1908,7 +1920,7 @@ static void later_locations(bool meals_first)
 static void counter_across_seam(void)
 {
     City *city = restaurants();
-    west_block(city);
+    clear_block(city,(Cell){-1,0});
     CityHome *h = city->homes+2;
     h->wish.food = BURGER;
     CityId id = counter_location(city,2);
@@ -1971,7 +1983,9 @@ static void mixed_counters(void)
     CHECK(counter_index(GRILL,6) == 26 && counter_index(FREEZER,6) == 30);
     CHECK(counter_index(GRILL,7) == 31 && counter_index(SHAKE_BAR,7) == 32 && counter_index(OVEN,7) == 33);
     CHECK(counter_index(JUICER,7) == 34 && counter_index(FREEZER,7) == 35);
-    CHECK(COUNTER_SHOPS == 35 && COUNTER_SHOPS*COUNTER_SIZE == 140);
+    CHECK(counter_index(GRILL,8) == 36 && counter_index(SHAKE_BAR,8) == 37 && counter_index(OVEN,8) == 38);
+    CHECK(counter_index(JUICER,8) == 39 && counter_index(FREEZER,8) == 40);
+    CHECK(COUNTER_SHOPS == 40 && COUNTER_SHOPS*COUNTER_SIZE == 160);
     CHECK(!counter_change(city,COUNTER_JUICE,KELP_SHAKE,1));
     CHECK(!counter_change(city,COUNTER_BAKERY,BUN,1));
     CHECK(!counter_change(city,COUNTER_ICE,BANANA_ICE,1));
@@ -2154,7 +2168,7 @@ static void full_grill_queues(void)
     enum { HOMES = 5+10*(BRANCH_LIMIT-1), SERVINGS = COUNTER_SIZE*BRANCH_LIMIT };
     City *city = restaurants();
     fill_houses(city,HOMES);
-    west_block(city);
+    clear_block(city,(Cell){-1,0});
     for (int i = 0; i < HOMES; ++i) {
         CityHome *h = city->homes+i;
         h->wish.served = 10;
@@ -2220,7 +2234,7 @@ static void stranded_diners(void)
 static void blocked_counter(void)
 {
     City *city = restaurants();
-    west_block(city);
+    clear_block(city,(Cell){-1,0});
     CityId id = counter_location(city,2);
     Cell edge = {-9,2};
     CityHome *h = city->homes+2;
@@ -2280,8 +2294,13 @@ static void branch_targets(void)
     CHECK(!branch_slots(FARM) && !branch_slots(STATION_COUNT) && !branch_slots((Station)-1));
     CHECK(!branch_building(NULL,OVEN) && !branch_building(&day,STATION_COUNT));
     CHECK(!branch_sites_any(branch_site_bit((Station)-1,3)) && !branch_target(STATION_COUNT,2));
-    CHECK(BRANCH_LIMIT == 7 && branch_target(GRILL,2) == LOT_COUNT+1);
+    CHECK(BRANCH_LIMIT == 8 && branch_target(GRILL,2) == LOT_COUNT+1);
     CHECK(branch_target(GRILL,7) == 129 && branch_target(PERFUMERY,7) == 136);
+    const Station eighth[] = {GRILL,SHAKE_BAR,OVEN,FRUIT,JUICER,FREEZER,FLORIST,PERFUMERY};
+    for (int i = 0; i < 8; ++i) {
+        BranchSites expected = {{0,UINT32_C(1) << (16+i)}}; // Construction bits 48–55.
+        CHECK(branch_target(eighth[i],8) == 137+i && branch_sites_equal(branch_site_bit(eighth[i],8),expected));
+    }
     CHECK(PLOT_COUNT+CITY_PLOTS == 84 && TREE_LIMIT == 168 && POT_LIMIT == 42);
     for (int lot = 70; lot <= 87; ++lot) {
         CHECK(branch_builder_station(lot+1) == STATION_COUNT && !branch_builder_number(-(lot+1)));
@@ -2303,8 +2322,9 @@ static void branch_targets(void)
     for (int s = 0; s < STATION_COUNT; ++s) {
         int owner = branch_builder(s);
         if (owner) {
-            CityProgress six = chain_goal(s,6), seven = chain_goal(s,7);
+            CityProgress six = chain_goal(s,6), seven = chain_goal(s,7), eight = chain_goal(s,8);
             CHECK(six.homes == 55 && six.meals == 500 && seven.homes == 65 && seven.meals == 600);
+            CHECK(eight.homes == 75 && eight.meals == 700);
         }
         for (int n = 2; n <= BRANCH_LIMIT; ++n) {
             int target = branch_target(s,n);

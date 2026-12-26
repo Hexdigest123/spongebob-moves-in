@@ -137,7 +137,7 @@ static int rent_numbers(const Game *g, const Art *art, Rectangle area, Vector2 s
         RentPoint top = roof_top(o,facing,box,step);
         box.x = -box.width*.5f;
         box.y = 0;
-        Rectangle p = shop_number_box(g,o.kind,box,facing,b);
+        Rectangle p = shop_number_box(g,o.kind,box,facing,b,NULL);
         if (p.width) plates[count++] = (RentPlate){top.x+p.x,top.y+p.y,p.width,p.height};
     }
     return count;

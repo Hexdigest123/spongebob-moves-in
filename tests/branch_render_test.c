@@ -37,6 +37,10 @@ static void record_digit(Font font, const char *text, Vector2 p, float size, flo
     CHECK(tint.a && text[0] == '0'+drawing.number && !text[1]);
     Vector2 m = MeasureTextEx(font,text,size,spacing);
     CHECK(m.x > 0 && m.x <= drawing.max_width*drawing.scale);
+    if (drawing.kind != KELPSHAKE) {
+        CHECK(shop_plate_limit(drawing) == SINGLE_PLATE_WIDTH);
+        CHECK(size == 25*drawing.scale && m.x+20*drawing.scale <= SINGLE_PLATE_WIDTH*drawing.scale);
+    }
     CHECK(fabsf(p.x+m.x*.5f-drawing.center.x) < .001f);
     CHECK(m.y > 0 && p.y >= drawing.center.y-15*drawing.scale);
     CHECK(p.y+m.y <= drawing.center.y+17*drawing.scale);
@@ -387,6 +391,74 @@ static void located_shop(CityBranch *row, int index, Viewport window)
     nearer->at = saved;
 }
 
+// Fill every extra shop at once. The last pickup in each queue must still
+// select that address, even when the neighboring queue spills into its column.
+static void chain_pickups(CityBranch *row, int food, Viewport window)
+{
+    Station station = row->station;
+    int slots = gift_item(food) ? GIFT_SLOTS : station == FREEZER ? FREEZER_COUNT : branch_slots(station);
+    for (int i = 0; i < BRANCH_LIMIT-1; ++i) {
+        row[i].slots = slots;
+        for (int j = 0; j < slots; ++j) row[i].jobs[j] = (Job){food,0};
+    }
+    Ui ui = {.game=&game,.art=&art,.live=true};
+    Rectangle bubbles[PICKUP_CAPACITY];
+    int total = pickup_targets(&ui,bubbles);
+    CHECK(total == (BRANCH_LIMIT-1)*slots);
+    int facing = row->facing;
+    for (int n = 1; n <= BRANCH_LIMIT; ++n) {
+        const CityBranch *b = n == 1 ? NULL : &row[n-2];
+        Object o = b ? branch_object(b) : game.town.objects[0];
+        Rectangle box = object_box(&game,&art,o,facing);
+        Rectangle plate = shop_number_box(&game,o.kind,box,facing,b,NULL);
+        if (!b && station == GRILL) {
+            CHECK(!plate.width);
+            continue;
+        }
+        CHECK(plate.width > 0 && plate.height > 0);
+        for (int i = 0; i < total; ++i) {
+            Rectangle r = bubbles[i];
+            Vector2 center = {r.x+r.width/2,r.y+r.height/2};
+            CHECK(!CheckCollisionCircleRec(center,r.width/2,plate));
+        }
+        if (!b) continue;
+        Rectangle last = bubbles[(n-1)*slots-1];
+        game.pointer = mouse_pixel(window,(Vector2){last.x+last.width/2,last.y+last.height/2});
+        ui.act = (Action){0};
+        pickup_bubbles(&ui);
+        CHECK(ui.act.type == ACT_BRANCH_PICKUP && ui.act.value == (n-2)*BRANCH_JOB_COUNT+slots-1);
+    }
+
+    // Move from the actual plate hit. Only this shop and its pickups leave
+    // the row. Its preview retains the same light source until cancellation.
+    CityBranch *last = &row[BRANCH_LIMIT-2];
+    TownCamera camera = game.camera;
+    Object o = branch_object(last);
+    Rectangle box = object_box(&game,&art,o,facing);
+    ShopBadge plate = shop_badge(&game,o.kind,box,facing,last,false);
+    Vector2 hit = mouse_pixel(window,plate.center);
+    restaurant_select(&game,pick(hit));
+    editor_action(&game,(Action){ACT_BRANCH_MOVE,branch_target(station,last->number)});
+    CHECK(game.tool == PLACE && game.pinned && branch_preview_current(&game) && game.branch_moving == last->id);
+    game.camera = camera;
+    CHECK(!pick(hit) && pickup_targets(&ui,NULL) == total-slots);
+    --game.preview.x;
+    LightScene scene = {.homes=scene_homes(&game,&art)};
+    scene.count = visible_sprites(&game,&art,scene.lots,0);
+    CHECK(scene.count == 2 && scene.homes.count == BRANCH_LIMIT-2);
+    Sprite ghost;
+    CHECK(source_sprite(&scene,1,&ghost) && ghost.preview && ghost.facing == facing);
+    CHECK(ghost.address.id == last->id && !ghost.address.site);
+    for (size_t i = 0; i < scene.homes.count; ++i) CHECK(scene.homes.items[i].branch == &row[i]);
+    free_home_view(scene.homes);
+    editor_action(&game,(Action){ACT_CLOSE,0});
+    CHECK(game.panel == PRODUCTION_PANEL && game.branch_selected == last->id);
+    editor_action(&game,(Action){ACT_CLOSE,0});
+    CHECK(pick(hit) == last->id && pickup_targets(&ui,NULL) == total);
+    for (int i = 0; i < BRANCH_LIMIT-1; ++i)
+        for (int j = 0; j < slots; ++j) row[i].jobs[j] = (Job){-1,0};
+}
+
 static void badges(Station station, int rear_cell, Image sheet, int food)
 {
     int kind = chain_kind(station);
@@ -422,7 +494,7 @@ static void badges(Station station, int rear_cell, Image sheet, int food)
     City *saved = game.city;
     City chain = {.story=&game.day,.branches=row,.branch_capacity=BRANCH_LIMIT-1};
     game.city = &chain;
-    // Keep half a spacing beyond both end plates. Seven shops need a
+    // Keep half a spacing beyond both end plates. Eight shops need a
     // wider window even at minimum zoom. Keep the half-size mouse test.
     float mid = step*(number-1)*.5f, span = number*project(step,-step).x;
     int width = (int)ceilf(fmaxf(VIEW_W,span*zoom_scale(ZOOM_MIN))*.5f);
@@ -433,8 +505,8 @@ static void badges(Station station, int rear_cell, Image sheet, int food)
     CHECK(span*zoom_scale(game.camera.zoom) <= view_bounds().width);
     game.town = (Town){.count=1,.objects={origin}};
     game.branch_station = station;
-    game.branch_number = number == 2 ? 0 : number; // Legacy preview fixtures omit the 2.
     for (int facing = 0; facing < facings(kind); ++facing) {
+        game.branch_number = number == 2 ? 0 : number; // Legacy preview fixtures omit the 2.
         game.town.flipped[0] = facing;
         for (int i = 0; i < number-1; ++i) row[i].facing = facing;
         Object o = branch_object(newest);
@@ -495,7 +567,9 @@ static void badges(Station station, int rear_cell, Image sheet, int food)
         longer.number = 12;
         ShopBadge wide = shop_badge(&game,kind,box,facing,&longer,true);
         CHECK(wide.number == 12 && wide.scale == plate.scale && wide.max_width == plate.max_width);
+        CHECK(shop_plate_limit(wide) == wide.max_width);
         if (number > 2) located_shop(row,number-2,window);
+        if (number == BRANCH_LIMIT) chain_pickups(row,food,window);
     }
     game.branch_number = 0;
     if (number > 2 || gift_item(food)) shop_pickups(newest,food);
@@ -618,7 +692,7 @@ static void neighboring_rents(void)
             houses[0].rent = pass == 2 ? HOUSE_RENT : 0;
             game.camera = (TownCamera){project(20.25f+pass*.713f,34.07f-pass*.241f),z};
             Rectangle box = object_box(&game,&art,branch_object(&bakery),bakery.facing);
-            Rectangle plate = shop_number_box(&game,BAKERY,box,bakery.facing,&bakery);
+            Rectangle plate = shop_number_box(&game,BAKERY,box,bakery.facing,&bakery,NULL);
             CHECK(plate.width > 0);
             HomeView view = scene_homes(&game,&art);
             CHECK(view.count == 3 && view.items[0].branch == &bakery);
@@ -683,7 +757,7 @@ static void crowded_rents(void)
         game.camera = (TownCamera){project(.5f,4.5f),z};
         float r = fminf(28,27*zoom_scale(z));
         Rectangle box = object_box(&game,&art,branch_object(&bar),bar.facing);
-        Rectangle plate = shop_number_box(&game,JUICE_BAR,box,bar.facing,&bar);
+        Rectangle plate = shop_number_box(&game,JUICE_BAR,box,bar.facing,&bar,NULL);
         CHECK(plate.width > 0);
         HomeView view = scene_homes(&game,&art);
         CHECK(view.count == HOMES+1);
@@ -899,6 +973,7 @@ int main(void)
         {OVEN,10,BUN},{FRUIT,15,APPLE},{JUICER,13,APPLE_JUICE},{FREEZER,14,SEA_SALT},
         {FLORIST,12,BOUQUET},{PERFUMERY,-1,CAPSIZE},{SHAKE_BAR,-1,KELP_SHAKE},{GRILL,8,PATTY}
     };
+    CHECK(BRANCH_LIMIT == 8 && sizeof shops/sizeof *shops == 8);
     for (int number = 2; number <= BRANCH_LIMIT; ++number) {
         shop.number = number;
         for (size_t i = 0; i < sizeof shops/sizeof *shops; ++i) {

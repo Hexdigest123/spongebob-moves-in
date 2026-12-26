@@ -162,7 +162,8 @@ static void destinations(City *city)
         {.id=CITY_DYNAMIC+6,.station=OVEN,.number=4,.at={26,9},.slots=3,.jobs={{-1,0},{-1,0},{-1,0}}},
         {.id=CITY_DYNAMIC+7,.station=OVEN,.number=5,.at={26,13},.slots=3,.jobs={{-1,0},{-1,0},{-1,0}}},
         {.id=CITY_DYNAMIC+8,.station=OVEN,.number=6,.at={26,17},.slots=3,.jobs={{-1,0},{-1,0},{-1,0}}},
-        {.id=CITY_DYNAMIC+9,.station=OVEN,.number=7,.at={26,21},.slots=3,.jobs={{-1,0},{-1,0},{-1,0}}}
+        {.id=CITY_DYNAMIC+9,.station=OVEN,.number=7,.at={26,21},.slots=3,.jobs={{-1,0},{-1,0},{-1,0}}},
+        {.id=CITY_DYNAMIC+10,.station=OVEN,.number=8,.at={26,25},.slots=3,.jobs={{-1,0},{-1,0},{-1,0}}}
     };
     for (int i = 0; i < FREEZER_COUNT; ++i) branches[3].jobs[i] = (Job){SEA_SALT,i};
     city->branches = branches;
@@ -183,7 +184,7 @@ static void destinations(City *city)
         {COUNTER_ICE_2,SEA_SALT,ICE_CREAM}, {COUNTER_JUICE_2,APPLE_JUICE,JUICE_BAR},
         {COUNTER_BAKERY_3,TOAST,BAKERY}, {COUNTER_BAKERY_4,TOAST,BAKERY},
         {counter_index(OVEN,5),TOAST,BAKERY}, {counter_index(OVEN,6),TOAST,BAKERY},
-        {counter_index(OVEN,7),TOAST,BAKERY}
+        {counter_index(OVEN,7),TOAST,BAKERY}, {counter_index(OVEN,8),TOAST,BAKERY}
     };
     CityHome *h = city->homes;
     h->wish.excluded = SALAD;
@@ -232,8 +233,9 @@ static void destinations(City *city)
                 CHECK(hit(1058,446).type == ACT_CITY_SHOP && hit(1058,446).value == JUICER);
                 juice = hit(1058,540);
                 CHECK(juice.type == ACT_BRANCH_FIND && city_branch(city,juice.value) == &branches[4]);
-            } else if (number == 7) {
-                CHECK(hit(1058,540).type == ACT_BLOCK);
+            } else if (number >= 7) {
+                // Bakery 8 fills the old Juice Bar 2 row. Its old click must still be rejected.
+                if (number == 7) CHECK(hit(1058,540).type == ACT_BLOCK);
                 editor_action(&game,juice);
                 CHECK(game.panel == CITY_PANEL && game.overview.page == 2);
             }
@@ -313,6 +315,7 @@ static void gift_shortcuts(City *city)
     CHECK(game.panel == BUILD_PANEL && !game.branch_preview);
     // The full column and the shorter column need independent hit boxes,
     // whichever gift chain was bought first.
+    CHECK(BRANCH_LIMIT == 8);
     CityBranch shops[BRANCH_LIMIT];
     city->branches = shops;
     int served = city->homes[0].wish.served;
@@ -379,7 +382,7 @@ static void gift_shortcuts(City *city)
         city->homes[0].wish.served = 599;
         editor_action(&game,seventh);
         CHECK(game.panel == BUILD_PANEL && !game.branch_preview);
-        city->homes[0].wish.served = BRANCH_LIMIT > 7 ? 699 : 700;
+        city->homes[0].wish.served = 699;
         shops[6] = (CityBranch){.station=s,.number=7,.id=CITY_DYNAMIC+6,.slots=1,.construction=1};
         city->branch_count = 7;
         editor_action(&game,seventh);
@@ -387,7 +390,6 @@ static void gift_shortcuts(City *city)
         CHECK(game.panel == BUILD_PANEL && hit(x+475,590).type == ACT_BRANCH_FIND && hit(x+475,590).value == 6);
         CHECK(hit(x+570,590).type == ACT_GIFT_MOVE && hit(x+570,590).value == 6);
         CHECK(hit(x+475,606).type == ACT_BLOCK && hit(x+475,408).type == ACT_BLOCK);
-        if (BRANCH_LIMIT <= 7) continue;
 
         // The eighth offer starts paging only this column. Old clicks on
         // shop 7 can't select a hidden address, and Back keeps both columns.
@@ -1284,15 +1286,87 @@ static Action place_button(void)
     return (Action){0};
 }
 
-// Sample each Find / Move pair through the minimum window's physical pixels.
-static int gift_row(int last, int number)
+// Reopening Gifts starts both columns on page one. The next offer takes
+// a row, so page before trying to buy shop 8 as well as after placing it.
+static int open_gift_row(int x, int last, int number)
 {
+    editor_action(&game,(Action){ACT_BUILD,0});
+    press(910,75,ACT_BUILD_PAGE);
     if (last == 2) return 566;
     if (last == 3) return 465+(number-2)*93;
     if (last == 4) return 445+(number-2)*64;
     if (last == 5) return 432+(number-2)*50;
     if (last == 6) return 426+(number-2)*40;
-    return 424+(number-2)*33;
+    if (last == 7) return 424+(number-2)*33;
+    for (int page = 0; page < (number-2)/GIFT_ROWS; ++page) press(x+525,580,ACT_GIFT_PAGE);
+    return 432+(number-2)%GIFT_ROWS*50;
+}
+
+static void eighth_gift_offers(void)
+{
+    City *city = game.city;
+    // Let the first diner finish the rent visit. Meal 700 changes Move
+    // to Next while the mouse is held down; releasing must do neither.
+    city_houses_step(city,HOUSE_VISIT+HOUSE_DOOR,false);
+    const CityHome *diner = city_home(city,0);
+    CHECK(city_served(city) == 699 && civilian_hungry(diner));
+    ++game.day.kitchen.stock[diner->wish.food];
+    int y = open_gift_row(0,7,7);
+    grid_down(550,y,ACT_GIFT_MOVE);
+    CHECK(city_deliver(city,diner->fish,diner->wish.offer,diner->wish.food,NULL));
+    CHECK(city_served(city) == 700 && hit(550,y).type == ACT_GIFT_PAGE);
+    grid_release();
+    int coins = game.day.kitchen.coins;
+    CHECK(game.panel == BUILD_PANEL && !game.branch_preview);
+    for (int i = 0; i < 2; ++i) {
+        Station s = i ? PERFUMERY : FLORIST;
+        GiftPage p = gift_page(&game,s,city_progress(city));
+        CHECK(p.pages == 3 && !p.index && p.first == 2 && p.last == 4 && p.offer == 8);
+        CHECK(!city_numbered(city,s,8) && hit(511*i+242,580).type == ACT_BLOCK);
+    }
+
+    // Leave the other column on shops 5-7 while following each offer to Expansion.
+    CityHome *newest = city->homes+city_home_count(city)-1;
+    press(525,580,ACT_GIFT_PAGE);
+    press(1036,580,ACT_GIFT_PAGE);
+    for (int i = 0; i < 2; ++i) {
+        Station s = i ? PERFUMERY : FLORIST, other = i ? FLORIST : PERFUMERY;
+        int x = 511*i, opposite = 511-x;
+        press(x+525,580,ACT_GIFT_PAGE);
+        Action route = hit(x+525,432);
+        CHECK(route.type == ACT_GIFT_EXPANSION && route.value == branch_offer_key(s,8));
+        CHECK(hit(x+475,482).type == ACT_BLOCK && hit(x+525,580).type == ACT_BLOCK);
+        newest->construction = 1;
+        editor_action(&game,route);
+        CHECK(game.panel == BUILD_PANEL && hit(x+475,590).type == ACT_BRANCH_FIND);
+        newest->construction = 0;
+        editor_action(&game,route);
+        CHECK(game.panel == CITY_PANEL && game.overview.tab == CITY_GROWTH && game.overview.page == 1);
+        Action buy = hit(1058,484+72*i);
+        CHECK(buy.type == ACT_BRANCH_BUILD && buy.value == route.value);
+        editor_action(&game,buy);
+        CHECK(game.branch_preview && game.branch_station == s && game.branch_number == 8);
+        editor_action(&game,(Action){ACT_CLOSE,0});
+        CHECK(game.panel == CITY_PANEL && game.overview.page == 1);
+        press(254,625,ACT_CLOSE);
+        CHECK(game.panel == BUILD_PANEL && game.build_page == GIFT_PAGE);
+        CHECK(hit(x+525,432).type == route.type && hit(x+525,432).value == route.value);
+        Action fifth = hit(opposite+475,432);
+        CHECK(fifth.type == ACT_BRANCH_FIND && city_branch(city,fifth.value) == city_numbered(city,other,5));
+        press(x+242,580,ACT_GIFT_PAGE);
+        editor_action(&game,route);
+        CHECK(game.panel == BUILD_PANEL && !game.branch_preview);
+    }
+    // All eight offers must be available together before the first purchase.
+    press(424,72,ACT_CITY);
+    for (int i = 0; i < 8; ++i) {
+        if (i == 4) press(780,625,ACT_CITY_PAGE);
+        Action buy = hit(1058,340+72*(i%4));
+        CHECK(buy.type == ACT_BRANCH_BUILD && buy.value == branch_offer_key(chains[i],8));
+    }
+    press(254,625,ACT_CLOSE);
+    CHECK(city_branch_count(city) == 48 && game.day.kitchen.coins == coins);
+    editor_action(&game,(Action){ACT_CLOSE,0});
 }
 
 typedef struct { Action confirm, finish, move, send, open; } ShopClicks;
@@ -1308,16 +1382,17 @@ static void build_shops(int last, ShopClicks prior[8])
         int y = 340+72*(i%4), price = branch_price(s);
         bool gift = s == FLORIST || s == PERFUMERY;
         for (int n = city_locations(city,s,true)+1; n <= last; ++n) {
-            editor_action(&game,(Action){ACT_BUILD,0});
             if (gift) {
-                press(910,75,ACT_BUILD_PAGE);
-                Action route = hit((i-6)*511+(n == 2 ? 385 : 525),gift_row(n,n));
+                int x = (i-6)*511;
+                int row = open_gift_row(x,n,n);
+                Action route = hit(x+(n == 2 ? 385 : 525),row);
                 CHECK(route.type == ACT_GIFT_EXPANSION && route.value == branch_offer_key(s,n));
                 editor_action(&game,route);
                 press(254,625,ACT_CLOSE);
                 CHECK(game.panel == BUILD_PANEL && game.build_page == GIFT_PAGE);
                 editor_action(&game,route);
             } else {
+                editor_action(&game,(Action){ACT_BUILD,0});
                 press(424,72,ACT_CITY);
                 if (i >= 4) press(780,625,ACT_CITY_PAGE);
             }
@@ -1398,6 +1473,7 @@ static void build_shops(int last, ShopClicks prior[8])
             editor_action(&game,stale.finish);
             editor_action(&game,stale.move);
             editor_action(&game,stale.send);
+            editor_action(&game,(Action){ACT_BRANCH_WELCOME,branch_target(s,n)});
             CHECK(game.panel == RESTAURANT_PANEL && !d->builder && d->jelly == jelly && b->construction);
             editor_action(&game,move);
             CHECK(game.branch_preview && game.branch_moving == b->id && game.branch_number == n);
@@ -1441,9 +1517,13 @@ static void build_shops(int last, ShopClicks prior[8])
                 CHECK(game.panel == RESTAURANT_PANEL);
             }
             prior[i].open = hit(873,521);
-            CHECK(prior[i].open.type == ACT_BRANCH_WELCOME);
+            CHECK(prior[i].open.type == ACT_BRANCH_WELCOME && prior[i].open.value == branch_target(s,n));
+            CHECK(!branch_site_has(d->branch_sites,s,n) && !city_branch_welcome(city,b->id));
             editor_action(&game,prior[i].open);
-            CHECK(game.panel == PRODUCTION_PANEL && game.branch_selected == b->id);
+            CHECK(game.panel == PRODUCTION_PANEL && game.branch_selected == b->id && game.station == s);
+            editor_action(&game,finish);
+            editor_action(&game,prior[i].open);
+            CHECK(game.panel == PRODUCTION_PANEL && d->jelly == jelly-cost && !branch_sites_any(game.pending_branch_open));
             editor_action(&game,(Action){ACT_CLOSE,0});
             if (n == 3) {
                 CHECK(city_second(city,s)->construction && city_branches_step(city,branch_duration(s),false));
@@ -1470,7 +1550,7 @@ static void numbered_controls(int last)
         CHECK(city_menu_offer(&game,s,(CityProgress){45,400}) == (last < 5 ? last+1 : 0));
         CHECK(city_menu_offer(&game,s,(CityProgress){55,500}) == (last < 6 ? last+1 : 0));
         CHECK(city_menu_offer(&game,s,(CityProgress){65,600}) == (last < 7 ? last+1 : 0));
-        CHECK(city_menu_offer(&game,s,(CityProgress){75,700}) == (last < 8 && last < BRANCH_LIMIT ? last+1 : 0));
+        CHECK(city_menu_offer(&game,s,(CityProgress){75,700}) == (last < 8 ? last+1 : 0));
         editor_action(&game,(Action){ACT_BRANCH_BUILD,branch_offer_key(s,last+1)});
         editor_action(&game,(Action){ACT_BRANCH_BUILD,branch_offer_key(s,last)});
         CHECK(!game.branch_preview);
@@ -1491,7 +1571,9 @@ static void numbered_controls(int last)
                 CHECK(v.page == i*pages+(n-1)/CITY_ROWS && v.count == last-n+1);
                 CHECK(hit(1000,186).type == ACT_BLOCK);
                 editor_action(&game,old);
-                CHECK(game.panel == CITY_PANEL && hit(1058,258+94*v.count).type == ACT_BLOCK);
+                CHECK(game.panel == CITY_PANEL);
+                if (v.count < CITY_ROWS) CHECK(hit(1058,258+94*v.count).type == ACT_BLOCK);
+                else CHECK(hit(1058,625).type == ACT_HOUSES);
             }
             Action locate = hit(1058,258+94*row);
             CHECK(locate.type == ACT_BRANCH_FIND && v.items[row] == STATION_COUNT+locate.value);
@@ -1513,6 +1595,10 @@ static void numbered_controls(int last)
         editor_action(&game,relocate);
         CHECK(!game.branch_preview && game.panel == PRODUCTION_PANEL);
         game.branch_selected = b->id;
+        editor_action(&game,relocate);
+        CHECK(game.branch_preview && game.branch_number == last && game.branch_moving == b->id);
+        editor_action(&game,(Action){ACT_CLOSE,0});
+        CHECK(game.panel == PRODUCTION_PANEL && game.branch_selected == b->id && game.station == s);
         int counter = counter_index(s,last);
         CHECK(counter == (i < 5 ? 5*(last-1)+1+i : 0));
         CHECK(selected_counter(&game) == counter);
@@ -1568,14 +1654,24 @@ static void numbered_controls(int last)
         CHECK(game.tool == PLACE && game.moving == original && !game.branch_preview);
         editor_action(&game,(Action){ACT_CLOSE,0});
         for (int n = 2; n <= last; ++n) {
-            int x = (i-6)*511, y = gift_row(last,n);
+            int x = (i-6)*511, y = open_gift_row(x,last,n);
             const CityBranch *shop = city_numbered(city,s,n);
-            editor_action(&game,(Action){ACT_BUILD,0});
-            press(910,75,ACT_BUILD_PAGE);
+            if (n == 8) {
+                // The old Expansion link now points at an owned address. After
+                // paging back neither button can act on its hidden shop.
+                editor_action(&game,(Action){ACT_GIFT_EXPANSION,branch_offer_key(s,n)});
+                CHECK(game.panel == BUILD_PANEL);
+                Action find = hit(x+475,y), move = hit(x+570,y);
+                CHECK(find.type == ACT_BRANCH_FIND && move.type == ACT_GIFT_MOVE);
+                press(x+242,580,ACT_GIFT_PAGE);
+                editor_action(&game,find);
+                editor_action(&game,move);
+                CHECK(game.panel == BUILD_PANEL && !game.branch_preview);
+                press(x+525,580,ACT_GIFT_PAGE);
+            }
             press(x+475,y,ACT_BRANCH_FIND);
-            CHECK(game.house_highlight && game.house_selected == shop->id);
-            editor_action(&game,(Action){ACT_BUILD,0});
-            press(910,75,ACT_BUILD_PAGE);
+            CHECK(game.panel == NO_PANEL && game.house_highlight && game.house_selected == shop->id);
+            y = open_gift_row(x,last,n);
             press(x+570,y,ACT_GIFT_MOVE);
             CHECK(game.branch_number == n && game.branch_moving == shop->id);
             int coins = game.day.kitchen.coins;
@@ -1594,7 +1690,7 @@ static void numbered_controls(int last)
 static void shop_progression(void)
 {
     expansion_town();
-    game.day.kitchen.coins = 300000;
+    game.day.kitchen.coins = 400000;
     City *city = game.city;
     ShopClicks prior[8] = {0};
     grow_to(25,200);
@@ -1615,8 +1711,8 @@ static void shop_progression(void)
     numbered_controls(6);
     CHECK(city_branch_count(city) == 40 && city_branches_valid(city,&game.town));
     grow_to(65,600);
-    // Make room for the last large grill, ten more homes and the gift shop moves.
-    for (int row = 0; row < 2; ++row) {
+    // Make room for two more grills, twenty homes and the gift shop moves.
+    for (int row = 0; row < 4; ++row) {
         CityQuote q;
         CHECK(city_quote(city,(Cell){4,row},&q) && city_purchase(city,q));
         for (int y = row*DAY_EDGE; y < (row+1)*DAY_EDGE; ++y)
@@ -1624,13 +1720,24 @@ static void shop_progression(void)
                 if (city_obstacle(city,(Cell){x,y})) CHECK(city_clear(city,(Cell){x,y},0));
     }
     build_shops(7,prior);
-    CityMilestone preview = city_milestone(city_progress(city),0);
-    CHECK(preview.locations == 8 && preview.goal.homes == 75 && preview.goal.meals == 700);
-    CHECK(PLOT_COUNT+city_plot_allowance(preview.goal) == 84);
-    CHECK(STORY_TREES+city_tree_allowance(preview.goal) == 168 && POT_COUNT+city_pot_allowance(preview.goal) == 42);
-    grow_to(75,BRANCH_LIMIT > 7 ? 699 : 700); // Exercise seven shops without an eighth offer.
+    next = city_milestone(city_progress(city),0);
+    CHECK(next.locations == 8 && next.goal.homes == 75 && next.goal.meals == 700);
+    CHECK(PLOT_COUNT+city_plot_allowance(next.goal) == 84);
+    CHECK(STORY_TREES+city_tree_allowance(next.goal) == 168 && POT_COUNT+city_pot_allowance(next.goal) == 42);
+    grow_to(75,699); // Exercise seven shops without an eighth offer.
     numbered_controls(7);
     CHECK(city_branch_count(city) == 48 && city_branches_valid(city,&game.town));
+    eighth_gift_offers();
+    build_shops(8,prior);
+    CityMilestone preview = city_milestone(city_progress(city),0);
+    CHECK(preview.station == STATION_COUNT && preview.locations == 9);
+    CHECK(preview.goal.homes == 85 && preview.goal.meals == 800);
+    CHECK(PLOT_COUNT+city_plot_allowance(preview.goal) == 84);
+    CHECK(STORY_TREES+city_tree_allowance(preview.goal) == 168 && POT_COUNT+city_pot_allowance(preview.goal) == 42);
+    // Even at the preview goal, every chain still ends at its eighth address.
+    grow_to(85,800);
+    numbered_controls(8);
+    CHECK(city_branch_count(city) == 56 && city_branches_valid(city,&game.town));
     city_free(city);
     game.city = NULL;
 }

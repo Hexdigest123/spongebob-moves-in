@@ -8,7 +8,7 @@
 #include <limits.h>
 #include <string.h>
 
-/* BBC1 review / BBC2–BBCV live: little-endian header, one Story image,
+/* BBC1 review / BBC2–BBCW live: little-endian header, one Story image,
  * extra parcels in purchase order, dynamic records in ID order, then FNV-1a
  * over all of it. BBC3 uses signed origins in the image and inserts a 64-bit
  * lot mask, a 32-bit plot mask and a 32-bit outer campus flag immediately
@@ -83,6 +83,8 @@
  * plot word even if no supplier has grown beyond the BBCS limits.
  * BBCV keeps the same layout for paid City plot 61, tree 37 of one
  * kind or paid pot 31. Plots 73–84 use bits 69–80 of the plot mask.
+ * BBCW keeps the BBCV layout and grower limits for any eighth site
+ * or shop. Counters 36–40 follow the same five-address order as BBCJ.
  * Without outer land the flags are zero and the Story uses original bounds.
  * Each parcel is x, y and 81 edit bytes. Records start with ID and type;
  * homes start with home and fish IDs. Payloads follow city.h and housing.h.
@@ -351,11 +353,34 @@ static bool write_branch(Stream *s, const CityBranch *b, int builder)
     return write_bytes(s, data, sizeof data);
 }
 
-static bool read_branch(Stream *s, City *city, const Town *town, CityId limit)
+// Every chain gained its third and later locations together. Use the same
+// thresholds to select the writer and to bound the reader before restoring sites.
+static const uint8_t location_versions[] = {
+    [3] = 'J', [4] = 'K', [5] = 'P', [6] = 'S', [7] = 'U', [8] = 'W'
+};
+_Static_assert(sizeof location_versions == BRANCH_LIMIT+1, "Assign each new location a save version");
+
+static int location_limit(uint8_t version)
+{
+    int number = BRANCH_LIMIT;
+    while (number > 2 && location_versions[number] > version) --number;
+    return number;
+}
+
+static uint64_t branch_count_limit(uint8_t version)
+{
+    if (version == '7') return BBC7_BRANCH_LIMIT;
+    if (version < 'D') return BBC8_BRANCH_LIMIT;
+    if (version == 'D') return 4; // Grill, shake, bakery and market.
+    if (version == 'E') return 6; // Plus juice and ice cream.
+    return (location_limit(version)-1)*BRANCH_STRIDE;
+}
+
+static bool read_branch(Stream *s, City *city, const Town *town, CityId limit, uint8_t version)
 {
     uint8_t data[BRANCH_SIZE];
     if (!read_bytes(s, data, sizeof data) || get32(data + 8) >= STATION_COUNT ||
-        get32(data + 40) > 3) return false;
+        get32(data + 12) > (uint32_t)location_limit(version) || get32(data + 40) > 3) return false;
     uint32_t state = get32(data + 40);
     CityBranch branch = {
         .id = get64(data), .station = (Station)get32(data + 8), .number = get_int(data + 12),
@@ -559,10 +584,12 @@ static bool write_counters(Stream *s, const City *city, uint8_t version)
 
 static bool read_counters(Stream *s, City *city, uint8_t version)
 {
-    int count = fixed_counters(version);
+    int count = fixed_counters(version), limit = count;
     if (version >= 'D') {
+        // BBCD ends at Bakery 2. From BBCE on, ice cream closes each block.
+        limit = version == 'D' ? COUNTER_BAKERY_2 : counter_index(FREEZER,location_limit(version));
         uint8_t bytes[4];
-        if (!read_bytes(s,bytes,sizeof bytes) || get32(bytes) > COUNTER_SHOPS) return false;
+        if (!read_bytes(s,bytes,sizeof bytes) || get32(bytes) > (uint32_t)limit) return false;
         count = (int)get32(bytes);
     }
     int index = 0;
@@ -574,8 +601,8 @@ static bool read_counters(Stream *s, City *city, uint8_t version)
             CityId id = get64(address);
             if (!id) return false;
             // Only scan forward: unknown, duplicate and reordered addresses fail.
-            while (index <= COUNTER_SHOPS && counter_location(city,index) != id) ++index;
-            if (index > COUNTER_SHOPS) return false;
+            while (index <= limit && counter_location(city,index) != id) ++index;
+            if (index > limit) return false;
         }
         for (int j = 0; j < COUNTER_SIZE; ++j) {
             uint8_t bytes[PORTION_SIZE];
@@ -700,17 +727,16 @@ static uint8_t home_version(const City *city)
         if (day->city_plots <= cap.plots && most_trees <= cap.trees_per_kind && pots <= POT_COUNT+cap.pots)
             break;
     }
-    if (i == tiers) return 0;
-    uint8_t needed = highest >= 7 ? 'U' : highest >= 6 ? 'S' : pending_retry(city) ? 'R' : 0;
+    if (i == tiers || highest > BRANCH_LIMIT) return 0;
+    uint8_t needed = location_versions[highest];
+    if (needed < 'R' && pending_retry(city)) needed = 'R';
     if (grower_limits[i].version > needed) return grower_limits[i].version;
-    if (needed) return needed;
-    if (highest >= 5) return 'P';
+    if (needed >= 'P') return needed;
     if (city->festival.started || city->pennant_count) return 'O';
     if (pots > POT_COUNT+CITY_POT_STEP) return 'N';
     if (most_trees > BBCL_TREES_PER_KIND) return 'M';
     if (day->city_plots > BBCK_PLOTS) return 'L';
-    if (highest == 4) return 'K';
-    if (highest == 3) return 'J';
+    if (needed) return needed; // Third or fourth location.
     if (pots > POT_COUNT) return 'I';
     if (most_trees > STORY_TREES_PER_KIND) return 'H';
     if (day->city_plots > BBC9_PLOTS) return 'G';
@@ -925,7 +951,7 @@ static bool read_extension(Stream *s, City *city, const uint8_t *header, uint64_
         // Branches and pennants can occupy gaps between household pairs.
         // Validate the shared cursor only after restoring all three arrays.
         for (uint64_t i = 0; i < branches; ++i)
-            if (!read_branch(s,city,&town,next)) return false;
+            if (!read_branch(s,city,&town,next,header[3])) return false;
         if (header[3] >= 'A') {
             for (size_t i = 0; i < city->home_count; ++i) {
                 uint8_t data[12];
@@ -965,7 +991,7 @@ static City *read_city(FILE *file, uint64_t legacy_seed, bool live)
     if (!read_bytes(&s, header, 4)) return NULL;
     bool bbc3 = live && !memcmp(header,"BBC3",4);
     bool has_homes = live && !memcmp(header,"BBC",3) &&
-                     ((header[3] >= '4' && header[3] <= '9') || (header[3] >= 'A' && header[3] <= 'V'));
+                     ((header[3] >= '4' && header[3] <= '9') || (header[3] >= 'A' && header[3] <= 'W'));
     if (!bbc3 && !has_homes && memcmp(header, live ? "BBC2" : "BBC1", 4)) {
         memcpy(data, header, 4);
         size_t size = 4 + fread(data + 4, 1, sizeof data - 4, file);
@@ -1013,9 +1039,8 @@ static City *read_city(FILE *file, uint64_t legacy_seed, bool live)
             branches = get64(count);
             // Even with all eight chains, the shared progression allows fewer
             // extra locations than occupied homes. Restore checks each exact gate.
-            uint64_t limit = header[3] == '7' ? BBC7_BRANCH_LIMIT :
-                             header[3] < 'D' ? BBC8_BRANCH_LIMIT : homes;
-            if ((!branches && header[3] < '9') || branches > limit) return NULL;
+            if ((!branches && header[3] < '9') || branches > homes ||
+                branches > branch_count_limit(header[3])) return NULL;
         }
         if (header[3] >= '9' && !read_garden(&s,&layout,header[3])) return NULL;
         if (header[3] >= 'H' && !read_orchard(&s,&layout,header[3])) return NULL;

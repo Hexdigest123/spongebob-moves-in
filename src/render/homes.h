@@ -35,10 +35,18 @@ typedef struct {
     int kind, number; // Zero until another address is purchased.
     const CityBranch *branch;
 } ShopBadge;
+// All single digits fit the same enamel plate. The shake porthole and
+// longer numbers still need the full mount reserved on each shop.
+enum { SINGLE_PLATE_WIDTH = 36 };
+static inline float shop_plate_limit(ShopBadge badge)
+{
+    return badge.kind != KELPSHAKE && badge.number < 10 ? SINGLE_PLATE_WIDTH : badge.max_width;
+}
 ShopBadge shop_plate(int kind, int number, Rectangle box, int facing, float scale);
 ShopBadge shop_badge(const Game *g, int kind, Rectangle box, int facing,
                      const CityBranch *branch, bool preview);
-Rectangle shop_number_box(const Game *g, int kind, Rectangle box, int facing, const CityBranch *branch);
+Rectangle shop_number_box(const Game *g, int kind, Rectangle box, int facing,
+                          const CityBranch *branch, float *plate_width);
 void draw_shop_badge(const Game *g, const Art *art, ShopBadge badge, Color tint, bool lights_only);
 
 // The two atlas rows (lit numeral and opening ribbon) belong to this address only.

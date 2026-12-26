@@ -35,8 +35,9 @@ _Static_assert(COUNTER_GRILL_3 == 2*STRIDE+1 && COUNTER_SHOPS == STRIDE*BRANCH_L
                "Five counters per location number");
 _Static_assert(COUNTER_GRILL_3+2*STRIDE == 21 && COUNTER_ICE_3+2*STRIDE == 25 &&
                COUNTER_GRILL_3+3*STRIDE == 26 && COUNTER_ICE_3+3*STRIDE == 30 &&
-               COUNTER_GRILL_3+4*STRIDE == 31 && COUNTER_ICE_3+4*STRIDE == 35,
-               "Preserve BBCP, BBCS and BBCU counter order");
+               COUNTER_GRILL_3+4*STRIDE == 31 && COUNTER_ICE_3+4*STRIDE == 35 &&
+               COUNTER_GRILL_3+5*STRIDE == 36 && COUNTER_ICE_3+5*STRIDE == 40,
+               "Preserve BBCP, BBCS, BBCU and BBCW counter order");
 
 int counter_index(Station station, int number)
 {

@@ -422,8 +422,10 @@ ShopBadge shop_badge(const Game *g, int kind, Rectangle box, int facing,
 }
 
 // Reserve the same upright numbers for both production pickups and rent.
-Rectangle shop_number_box(const Game *g, int kind, Rectangle box, int facing, const CityBranch *b)
+Rectangle shop_number_box(const Game *g, int kind, Rectangle box, int facing,
+                          const CityBranch *b, float *plate_width)
 {
+    if (plate_width) *plate_width = 0;
     if (grill_marquee(b)) {
         if (b->construction) return (Rectangle){0};
         // Opaque bounds in the two forward-reading 682x546 marquee frames.
@@ -432,6 +434,7 @@ Rectangle shop_number_box(const Game *g, int kind, Rectangle box, int facing, co
     }
     ShopBadge badge = shop_badge(g,kind,box,facing,b,false);
     if (!badge.number) return (Rectangle){0};
+    if (plate_width) *plate_width = badge.scale*shop_plate_limit(badge);
     float w = badge.scale*badge.max_width, h = badge.scale*(kind == KELPSHAKE ? 40 : 34);
     return (Rectangle){badge.center.x-w/2,badge.center.y-h/2,w,h};
 }
@@ -533,7 +536,8 @@ void draw_shop_badge(const Game *g, const Art *art, ShopBadge badge, Color tint,
     const char *text = TextFormat("%d",badge.number);
     float r = catalog[KELPSHAKE].width*z*.131f;
     bool shake = badge.kind == KELPSHAKE;
-    float size = shake ? 1.55f*r : 25*z, span = shake ? 1.20f*r : (badge.max_width-20)*z;
+    float width = shop_plate_limit(badge);
+    float size = shake ? 1.55f*r : 25*z, span = shake ? 1.20f*r : (width-20)*z;
     Vector2 m = MeasureTextEx(art->title,text,size,0);
     if (shake) shake_porthole(g,badge,r,tint,lights_only);
     else if (!lights_only) {
@@ -542,7 +546,7 @@ void draw_shop_badge(const Game *g, const Art *art, ShopBadge badge, Color tint,
         if (badge.kind == ICE_CREAM) face = (Color){136,26,81,255};
         if (badge.kind == FLOWER_SHOP) face = (Color){37,81,32,255};
         if (badge.kind == PERFUME_SHOP) face = (Color){96,25,98,255};
-        address_plate(badge.center,z,fminf(badge.max_width,fmaxf(36,m.x/z+20)),face,tint);
+        address_plate(badge.center,z,fminf(width,fmaxf(SINGLE_PLATE_WIDTH,m.x/z+20)),face,tint);
     }
     if (m.x > span) {
         size *= span/m.x;

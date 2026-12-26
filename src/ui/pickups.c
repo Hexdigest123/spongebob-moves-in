@@ -41,11 +41,11 @@ typedef struct {
 } Marker;
 
 enum { MAX_RESERVED = 5+FIND_COUNT+BRANCH_LIMIT*STATION_COUNT };
-
 typedef struct {
     Rectangle area;
     Marker markers[PICKUP_CAPACITY];
     Rectangle reserved[MAX_RESERVED];
+    float plate_width[MAX_RESERVED];
     int count, occupied;
     float radius;
 } Layout;
@@ -336,10 +336,22 @@ static void place_markers(Layout *layout)
     }
     // Keep both original sweeps. If still short, try fractional advances
     // at 40 then 60 scanlines per diameter, starting at opposite edges.
-    for (int pass = 1; count < layout->count && pass <= 5; ++pass) {
+    for (int pass = 1; count < layout->count && pass <= 8; ++pass) {
+        if (pass == 6) {
+            // Only after every earlier layout fails, reclaim the blank
+            // space beside a single digit. Protect the whole painted plate.
+            for (int i = 0; i < layout->occupied; ++i) {
+                Rectangle *box = &layout->reserved[i];
+                float width = layout->plate_width[i];
+                if (!width || width >= box->width) continue;
+                box->x += (box->width-width)*.5f;
+                box->width = width;
+            }
+        }
         Vector2 *packed = cells == grid ? grid+PICKUP_CAPACITY : grid;
+        int sweep = pass > 5 ? pass-3 : pass;
         int n = pass <= 2 ? packed_cells(layout,packed,pass) :
-                gap_cells(layout,packed,pass == 3 ? 40 : 60,pass % 2);
+                gap_cells(layout,packed,sweep == 3 ? 40 : 60,sweep % 2);
         if (n > count) {
             cells = packed;
             count = n;
@@ -428,10 +440,12 @@ static Vector2 slot_target(const Layout *layout, Vector2 roof, float avoid_width
 static Rectangle reserve_number(Layout *layout, const Ui *ui, Object o, int facing, const CityBranch *b)
 {
     Rectangle box = object_box(ui->game,ui->art,o,facing);
-    Rectangle plate = shop_number_box(ui->game,o.kind,box,facing,b);
-    if (plate.width && CheckCollisionRecs(plate,layout->area) &&
-        layout->occupied < (int)(sizeof layout->reserved/sizeof *layout->reserved))
+    float width;
+    Rectangle plate = shop_number_box(ui->game,o.kind,box,facing,b,&width);
+    if (plate.width && CheckCollisionRecs(plate,layout->area) && layout->occupied < MAX_RESERVED) {
+        layout->plate_width[layout->occupied] = width;
         layout->reserved[layout->occupied++] = plate;
+    }
     return box;
 }
 
