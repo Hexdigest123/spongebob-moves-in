@@ -616,12 +616,12 @@ static void busy_streets(Game *g, int width, int homes)
     CityProgress progress = city_progress(c);
     CHECK(progress.homes == (uint64_t)homes && progress.meals == PREVIOUS);
     int plots = city_plot_limit(c,d), trees = city_orchard_capacity(c,d), pots = city_pot_limit(c,d);
-    CHECK(plots == 96 && trees == 192 && pots == 48);
+    CHECK(plots == 108 && trees == 216 && pots == 54);
     int site = 0;
     for (int i = day_slots(d,FARM); i < plots; ++i) plant(g,site++,GARDEN);
     for (int i = day_trees(d,-1); i < trees; ++i) plant(g,site++,APPLE_TREE+i%TREE_TYPES);
     for (int i = day_slots(d,POTS); i < pots; ++i) plant(g,site++,FLOWER_POT);
-    CHECK(site == 328 && site <= 12*SHOP_BLOCKS);
+    CHECK(site == 370 && site <= 12*SHOP_BLOCKS);
     CHECK(day_slots(d,FARM) == plots && day_trees(d,-1) == trees && day_slots(d,POTS) == pots);
 
     for (int i = 0; i < EXTRAS; ++i) {

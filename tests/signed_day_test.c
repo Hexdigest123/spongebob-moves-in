@@ -44,9 +44,18 @@ static void plot_words(void)
     CHECK(low == (UINT64_C(1)<<63) && high == ((UINT64_C(1)<<28) | 16));
     CHECK(!plot_mask_fits(low,high,92) && plot_mask_fits(low,high,EXTRA_PLOTS));
     plot_mask_set(&low,&high,92,false);
-    plot_mask_set(&low,&high,95,true); // Planting includes all three.
-    CHECK(!plot_mask_fits(low,high,EXTRA_PLOTS) && plot_mask_fits(low,high,96));
+    plot_mask_set(&low,&high,95,true);
+    CHECK(plot_mask_fits(low,high,96));
+    plot_mask_set(&low,&high,96,true);
+    CHECK(high == ((UINT64_C(3)<<31) | 16) && !plot_mask_fits(low,high,96));
     plot_mask_set(&low,&high,95,false);
+    plot_mask_set(&low,&high,96,false);
+    plot_mask_set(&low,&high,104,true);
+    CHECK(!plot_mask_fits(low,high,104) && plot_mask_fits(low,high,EXTRA_PLOTS));
+    plot_mask_set(&low,&high,104,false);
+    plot_mask_set(&low,&high,107,true); // Planting includes the three opening plots.
+    CHECK(!plot_mask_fits(low,high,EXTRA_PLOTS) && plot_mask_fits(low,high,108));
+    plot_mask_set(&low,&high,107,false);
     plot_mask_set(&low,&high,128,true);
     CHECK(!plot_mask_has(low,high,128) && high == 16 && !plot_mask_fits(low,high,UINT_MAX));
 }
@@ -227,6 +236,9 @@ static void production(void)
     CHECK(!day_town(&bad,&t));
     bad = d;
     plot_mask_set(&bad.seam_plots,&bad.seam_plots_hi,92,true);
+    CHECK(!day_town(&bad,&t));
+    bad = d;
+    plot_mask_set(&bad.seam_plots,&bad.seam_plots_hi,104,true);
     CHECK(!day_town(&bad,&t));
     bad = d;
     bad.seam_plots = UINT64_MAX;

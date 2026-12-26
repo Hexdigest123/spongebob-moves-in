@@ -1351,9 +1351,14 @@ static size_t numbered_roundtrip(const char *magic)
     if (magic[3] >= 'L') base += 4;
     if (magic[3] >= 'T') {
         uint8_t high[4];
-        put32(high,day.seam_plots_hi);
+        put32(high,(uint32_t)day.seam_plots_hi);
         CHECK(!memcmp(saved+base,high,4));
         base += 4;
+        if (magic[3] >= 'Z') {
+            put32(high,(uint32_t)(day.seam_plots_hi >> 32));
+            CHECK(!memcmp(saved+base,high,4));
+            base += 4;
+        } else CHECK(!(day.seam_plots_hi >> 32));
     }
     CHECK(get64(saved+base) == homes && get64(saved+base+8) == n);
     int paid = day_slots(&day,POTS) > POT_COUNT ? day_slots(&day,POTS)-POT_COUNT : 0;
@@ -2254,11 +2259,9 @@ static const char *full_growers(int number, const char *version)
     CityQuote q;
     CHECK(city_quote(city,(Cell){-1,1},&q) && city_purchase(city,q));
     CHECK(city_quote(city,(Cell){-1,2},&q) && city_purchase(city,q));
-    // The ninth shop unlocks without another supplier increase.
-    int tiers = number == 9 ? 8 : number;
-    CHECK(city_plot_limit(city,&day) == 12*tiers && city_orchard_capacity(city,&day) == 24*tiers);
+    CHECK(city_plot_limit(city,&day) == 12*number && city_orchard_capacity(city,&day) == 24*number);
     int placed = day_slots(&day,POTS);
-    CHECK(city_pot_limit(city,&day) == 6*tiers);
+    CHECK(city_pot_limit(city,&day) == 6*number);
     CHECK(placed == (number == 7 ? 36 : number == 8 ? 37 : 43));
     for (int i = 68; i >= 0; --i)
         plant_outer((Object){GARDEN,-1-i%DAY_EDGE,-1-i/DAY_EDGE});
@@ -2371,7 +2374,7 @@ static void last_suppliers(int number, const CityId address[5], const char *vers
     clear_outer(previous);
     CHECK(day_move(&day,&town,town_at(&town,footprints,corner),previous) && city_sync_story(city,&town));
     plant_outer((Object){GARDEN,-1,-1});
-    CHECK(!city_plot_price(city,&day) && day_slots(&day,FARM) == 96);
+    CHECK(city_plot_price(city,&day) == (number == 9 ? 400 : 0) && day_slots(&day,FARM) == 96);
     for (int i = 181; i <= 191; ++i) CHECK(day_start(&day,i,ONION));
     for (int i = 168; i < 192; ++i)
         plant_outer((Object){APPLE_TREE+i%4,-1-i%DAY_EDGE,i/DAY_EDGE});
@@ -2418,6 +2421,39 @@ static void last_suppliers(int number, const CityId address[5], const char *vers
     CHECK(city_at(city,corner) == 256+93 && day_pot_at(&day,corner) == 47 && day_lot_facing(&day,93));
     CHECK(day.kitchen.jobs[197].ticks == 900*SIM_HZ);
     check_stocked(number,address);
+}
+
+// Add pot 49 before the last plots and orchard. Keep pot 48 at (-1,-1)
+// and all five assigned diners attached to their own counters during migration.
+static void ninth_suppliers(const CityId address[5])
+{
+    clear_parcel(-2,1);
+    numbered_roundtrip("BBCY");
+    size_t before = size;
+    add_pot(48);
+    numbered_roundtrip("BBCZ");
+    CHECK(size == before+4+20 && day.extra_pot_seams == (UINT64_C(1)<<35));
+    check_stocked(9,address);
+    uint8_t bad[LIMIT];
+    memcpy(bad,saved,LAYOUT+24);
+    memcpy(bad+LAYOUT+24,saved+LAYOUT+28,size-LAYOUT-28);
+    bad[3] = 'Y';
+    reject(bad,size-4,true);
+    for (int i = 0; i < 36; ++i) {
+        int kind = i < 12 ? GARDEN : APPLE_TREE+i%4;
+        plant_outer((Object){kind,-10-i%9,9+i/9});
+        if (i < 12) CHECK(day_start(&day,198+i,ONION));
+    }
+    for (int i = 48; i < 54; ++i) {
+        if (i > 48) add_pot(i);
+        CHECK(day_start(&day,210+i-48,i%2 ? CUP_CORAL : SEA_FLOWER));
+    }
+    numbered_roundtrip("BBCZ");
+    CHECK(size == before+4+12*16+30*20 && day.city_plots == 96 && !city_plot_price(city,&day));
+    CHECK(day_slots(&day,FARM) == 108 && day_trees(&day,-1) == 216 && day_slots(&day,POTS) == 54);
+    CHECK(day.extra_pot_flips == UINT64_C(0x2aaaaaaaaaa) && day.kitchen.jobs[215].food == CUP_CORAL);
+    CHECK(city_at(city,(Cell){-1,-1}) == 256+93 && day.kitchen.jobs[197].food == CUP_CORAL);
+    check_stocked(9,address);
 }
 
 // Keep every counter full while the last two shops in each chain work on
@@ -2588,9 +2624,13 @@ static void numbered_counters(int pots, int number, const char *version)
         bad[3] = 'S';
         reject(bad,size-4,true);
         if (number >= 7) version = full_growers(number,version);
-        if (pots == 48) {
+        if (pots >= 48) {
             if (number == 8) version = "BBCX";
             last_suppliers(number,address,version);
+            if (pots == 54) {
+                ninth_suppliers(address);
+                version = "BBCZ";
+            }
         }
         check_stocked(number,address);
     }
@@ -2676,12 +2716,14 @@ static void numbered_counters(int pots, int number, const char *version)
             numbered_roundtrip(version);
             CHECK(!city_original_collect(city,&day,173) && !city_original_collect(city,&day,179));
         }
-        if (pots == 48) {
+        if (pots >= 48) {
             int xp = day.kitchen.xp;
-            for (int i = 180; i <= 197; ++i) CHECK(city_original_collect(city,&day,i));
+            int end = pots == 54 ? 216 : 198;
+            for (int i = 180; i < end; ++i) CHECK(city_original_collect(city,&day,i));
             numbered_roundtrip(version);
-            CHECK(day.kitchen.xp == xp+12+3*(1+3) && day.extra_pot_seams == (UINT64_C(1)<<35));
-            for (int i = 180; i <= 197; ++i) CHECK(!city_original_collect(city,&day,i));
+            CHECK(day.kitchen.xp == xp+(pots == 54 ? 2 : 1)*(12+3*(1+3)));
+            CHECK(day.extra_pot_seams == (UINT64_C(1)<<35));
+            for (int i = 180; i < end; ++i) CHECK(!city_original_collect(city,&day,i));
         }
     }
     festival_retry(version,number,served+12);
@@ -2722,7 +2764,7 @@ int main(void)
     CHECK(!remove(path));
     // Keep the eight-shop BBCW/BBCX cases. Upgrade each format with a ninth site.
     const struct { int number, pots; } cases[] = {
-        {5,1}, {6,1}, {7,1}, {8,1}, {9,1}, {5,30}, {6,36}, {7,42}, {8,42}, {8,48}, {9,48}
+        {5,1}, {6,1}, {7,1}, {8,1}, {9,1}, {5,30}, {6,36}, {7,42}, {8,42}, {8,48}, {9,48}, {9,54}
     };
     for (size_t i = 0; i < sizeof cases/sizeof *cases; ++i) {
         int number = cases[i].number;
@@ -2751,8 +2793,8 @@ int main(void)
             if (growers) for (int j = 37; j < 43; ++j) add_pot(j);
             later_sites(9,85,800,growers ? "BBCX" : version,"BBCY");
             version = "BBCY";
-            CHECK(city_plot_limit(city,&day) == day_plot_limit(&day)+84 &&
-                  city_orchard_capacity(city,&day) == 192 && city_pot_limit(city,&day) == 48);
+            CHECK(city_plot_limit(city,&day) == day_plot_limit(&day)+96 &&
+                  city_orchard_capacity(city,&day) == 216 && city_pot_limit(city,&day) == 54);
         }
         numbered_counters(cases[i].pots,number,version);
         city_free(city);

@@ -151,13 +151,14 @@ static void job_card(Ui *ui, Action collect, const Job *job, int boost, Rectangl
 // Leave each range and its activity visible while another page is open.
 static void garden_tabs(Ui *ui, GardenPage page, int slots, int boost)
 {
-    _Static_assert(PLOT_COUNT+CITY_PLOTS <= 4*PLOTS_PER_PAGE && POT_LIMIT <= 2*PLOTS_PER_PAGE,
+    _Static_assert(PLOT_COUNT+CITY_PLOTS <= 5*PLOTS_PER_PAGE && POT_LIMIT <= 3*PLOTS_PER_PAGE,
                    "Allow room for another planting tab");
     const Game *g = ui->game;
     float step = 1060.0f/page.pages;
     bool compact = page.pages > 2;
-    bool four = page.pages == 4;
-    float title = four ? 88 : compact ? 96 : 180;
+    bool stacked = page.pages >= 4;
+    bool narrow = page.pages == 5;
+    float title = stacked ? 88 : compact ? 96 : 180;
     for (int p = 0; p < page.pages; ++p) {
         Rectangle tab = {116+step*p,160,step-12,46};
         bool selected = page.index == p;
@@ -179,13 +180,13 @@ static void garden_tabs(Ui *ui, GardenPage page, int slots, int boost)
                             TextFormat(compact ? "%d-%d" : "Plots %d-%d",first,last);
         if (!selected && !compact) range = TextFormat(p ? "%s  >" : "<  %s",range);
         Font f = ui_font(&ui->art->title);
-        ui_text(ui,f,range,(Vector2){x,y-(four ? 9 : 1)},ui_fit(f,range,four ? 21 : 26,title-20),
+        ui_text(ui,f,range,(Vector2){x,y-(stacked ? 9 : 1)},ui_fit(f,range,stacked ? 21 : 26,title-20),
                 selected ? UI_HONEY : UI_CREAM);
 
         GardenStatus s = garden_status(g,p);
-        // With four tabs, put the vacancy count under the range so the
+        // With four or more tabs, put the vacancy count under the range so the
         // ready and full counts can still be read at the minimum window size.
-        if (four) {
+        if (stacked) {
             const char *empty = TextFormat("%d empty",s.empty);
             ui_text(ui,f,empty,(Vector2){x,y+9},ui_fit(f,empty,17,title-20),s.empty ? UI_AQUA : UI_CREAM);
         }
@@ -193,11 +194,14 @@ static void garden_tabs(Ui *ui, GardenPage page, int slots, int boost)
         DrawRectangleRounded((Rectangle){left,y-16,w,32},.7f,8,UI_SEA);
         if (!s.ready && !s.full && s.next_ticks) {
             int eta = production_eta(boost,s.next_ticks,g->fast);
-            if (!four)
+            if (!stacked)
                 label(ui,s.empty ? TextFormat("%d empty",s.empty) : "Growing",left+.23f*w,y,.4f*w,22,UI_AQUA);
             label(ui,TextFormat(compact ? "Next %s" : "Next in %s",ui_countdown(ui_job_eta(g,eta))),
-                  left+(four ? .5f : .70f)*w,y,(four ? .9f : .51f)*w,22,UI_CREAM);
-        } else if (four) {
+                  left+(stacked ? .5f : .70f)*w,y,(stacked ? .9f : .51f)*w,22,UI_CREAM);
+        } else if (narrow) {
+            label(ui,TextFormat("%d ready",s.ready),left+.5f*w,y-8,w-8,17,s.ready ? UI_KELP : UI_CREAM);
+            label(ui,TextFormat("%d full",s.full),left+.5f*w,y+8,w-8,17,s.full ? UI_HONEY : UI_CREAM);
+        } else if (stacked) {
             label(ui,TextFormat("%d ready",s.ready),left+.29f*w,y,.48f*w,21,s.ready ? UI_KELP : UI_CREAM);
             label(ui,TextFormat("%d full",s.full),left+.76f*w,y,.38f*w,21,s.full ? UI_HONEY : UI_CREAM);
         } else {

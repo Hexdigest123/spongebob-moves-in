@@ -309,6 +309,7 @@ static int above_rail(const Layout *layout, Vector2 *cells, int count)
 {
     Rectangle view = view_bounds();
     Vector2 alert = {716,view.y+28};
+    int first = count;
     // Work out from the middle on whole physical pixels at 640x360.
     for (int i = 0; count < layout->count; ++i) {
         float offset = ((i+1)/2)*22;
@@ -316,6 +317,32 @@ static int above_rail(const Layout *layout, Vector2 *cells, int count)
         Vector2 p = {VIEW_W/2 + (i%2 ? offset : -offset),view.y+14};
         if (CheckCollisionCircles(p,12,alert,15) || !clear_of_hud(layout,p,12)) continue;
         cells[count++] = p;
+    }
+    if (count == layout->count) return count;
+
+    // Keep every street position. Refill just this row from the left,
+    // taking the first clear eighth-unit step after each sign or hit circle.
+    // This grid includes all the original centers, with a minimum gap of
+    // 20.125 between centers for the same radius-10 hit circles.
+    count = first;
+    float left = ceilf((view.x+12)*8)/8;
+    for (float x = left; x <= view.x+view.width-12 && count < layout->count; x += .125f) {
+        Vector2 p = {x,view.y+14};
+        if (CheckCollisionCircles(p,12,alert,15) || !clear_of_hud(layout,p,12)) continue;
+        cells[count++] = p;
+        x += 20;
+    }
+    return count;
+}
+
+// Keep the last column outside Build's hover art and label. The street
+// centers stop at y=564, leaving a full 22 units before this column.
+static int beside_build(const Layout *layout, Vector2 *cells, int count)
+{
+    Rectangle view = view_bounds();
+    for (int y = 586; y <= VIEW_H-12 && count < layout->count; y += 22) {
+        Vector2 p = {VIEW_W-14-view.x,y-view.y};
+        if (clear_of_hud(layout,p,12)) cells[count++] = p;
     }
     return count;
 }
@@ -393,6 +420,7 @@ static void place_markers(Layout *layout)
         }
     }
     if (count < layout->count) count = above_rail(layout,cells,count);
+    if (count < layout->count) count = beside_build(layout,cells,count);
     if (count < layout->count) layout->count = count;
     for (int i = 0; i < layout->count; ++i) {
         Marker *m = &layout->markers[i];
