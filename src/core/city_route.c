@@ -122,20 +122,24 @@ typedef struct {
     size_t *lookup; // One-based stop indices, zero for an empty bucket.
     size_t count, capacity;
     size_t pending[BUCKETS];
+    unsigned row_shift; // 64 - log2(number of lookup slots).
 } Search;
 
 static size_t bucket(const Search *s, Cell c)
 {
     size_t mask = 2*s->capacity-1;
-    // Keep neighbors in a row together and spread rows across the table.
-    // Triangular probing covers a power-of-two table. These slots are
-    // only for lookup; the pending lists still break all search ties.
-    size_t pos = ((size_t)c.x + (size_t)c.y * 0x9e3779b9u) & mask;
+    // Take the high bits of the golden-ratio product so successive rows
+    // stay well separated as the table grows. Keep neighbors contiguous.
+    uint64_t row = (uint64_t)c.y * UINT64_C(0x9e3779b97f4a7c15);
+    size_t pos = ((size_t)c.x + (row >> s->row_shift)) & mask;
     size_t stride = 0;
     while (s->lookup[pos]) {
         Cell seen = s->stops[s->lookup[pos]-1].cell;
         if (seen.x == c.x && seen.y == c.y) break;
-        pos = (pos + ++stride) & mask;
+        // Spread probes beyond the occupied run. An odd multiplier keeps
+        // triangular probing a permutation of the power-of-two table.
+        stride += 0x85ebca6bu;
+        pos = (pos + stride) & mask;
     }
     return pos;
 }
@@ -170,7 +174,8 @@ static bool relax(Search *s, size_t pos, Cell c, size_t parent, size_t cost, con
     } else if (s->count == s->capacity) {
         if (s->capacity > SIZE_MAX/sizeof(Stop)/2 ||
             s->capacity > SIZE_MAX/sizeof(size_t)/4) return false;
-        size_t cap = s->capacity ? 2*s->capacity : 32;
+        enum { INITIAL_BITS = 5 };
+        size_t cap = s->capacity ? 2*s->capacity : 1u << INITIAL_BITS;
         size_t *lookup = calloc(2*cap,sizeof *lookup);
         if (!lookup) return false;
         Stop *stops = realloc(s->stops,cap*sizeof *stops);
@@ -181,6 +186,7 @@ static bool relax(Search *s, size_t pos, Cell c, size_t parent, size_t cost, con
         free(s->lookup);
         s->lookup = lookup;
         s->stops = stops;
+        s->row_shift = s->capacity ? s->row_shift-1 : 64-INITIAL_BITS-1;
         s->capacity = cap;
         for (size_t i = 0; i < s->count; ++i)
             lookup[bucket(s,stops[i].cell)] = i+1;

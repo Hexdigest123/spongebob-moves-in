@@ -1526,6 +1526,7 @@ static void full_city_garden(void)
     story_click(&game,2);
     check_seed_shop(false);
     game.batch_shift = true;
+    CHECK(!strcmp(ui_planting_caption(&game,1,24),"Review x24"));
     press(1064,580,ACT_START_ALL);
     CHECK(game.panel == PLANT_PANEL && game.planting.maximum == 24 && game.planting.empty == 0xffffffu);
     // Same balance, only the highest ordinal changed. Don't redirect a stale order.
@@ -1558,6 +1559,8 @@ static void full_city_garden(void)
     press(807,480,ACT_PLANT_CONFIRM);
     CHECK(k->coins == coins-22*12 && available_slot(&game) == 82 && k->jobs[81].food == FOOD_KELP);
     game.batch_shift = false;
+    // Plot 23 is next, but none of the 24 cards display a number.
+    CHECK(!strcmp(ui_planting_caption(&game,23,1),"Plant"));
     press(1064,376,ACT_START_JOB);
     CHECK(k->jobs[82].food == LETTUCE && k->jobs[83].food == POTATO && !empty_planting_slots(d,FARM));
     int seconds;
@@ -1589,6 +1592,7 @@ static void full_city_garden(void)
     CHECK(k->stock[POTATO] == 250 && empty_planting_slots(d,FARM) == 0xffffffu && day_valid(d));
     editor_action(&game,(Action){ACT_CLOSE,0});
     story_click(&game,last);
+    CHECK(!strcmp(ui_planting_caption(&game,garden_number(&game,last),1),"Plant on 24"));
     k->coins = 17;
     game.batch_shift = true;
     editor_action(&game,(Action){ACT_START_ALL,ONION});
@@ -2792,6 +2796,12 @@ static void place_big_garden(void)
             while (x > 230 && seed_hit(view,x,312).type != ACT_COLLECT) x -= 30;
             CHECK(x > 230 && garden_click(x,312,ACT_COLLECT,0).value == slot);
             CHECK(d->kitchen.jobs[slot].food == -1 && game.garden_page == 1);
+            if (n == 25) {
+                CHECK(available_slot(&game) == slot);
+                CHECK(!strcmp(ui_planting_caption(&game,n,1),"Plant on 25"));
+                garden_click(210,182,ACT_GARDEN_PAGE,0);
+                CHECK(!strcmp(ui_planting_caption(&game,1,1),"Plant on 1"));
+            }
             garden_click(1170,106,ACT_CLOSE,0);
             CHECK(game.panel == NO_PANEL && !game.garden_page);
         }

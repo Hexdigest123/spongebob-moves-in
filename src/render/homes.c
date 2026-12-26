@@ -32,6 +32,9 @@ static int compare_sprites(const void *a, const void *b)
     if (x->foreground && x->fish != y->fish) return x->fish ? 1 : -1;
     if (x->depth != y->depth) return x->depth < y->depth ? -1 : 1;
     if (x->fish != y->fish) return x->fish ? -1 : 1;
+    // At equal depth keep the thin pennant posts in front of shop roofs,
+    // even if the shop was bought later. Picking uses the same ordering.
+    if (!!x->pennant != !!y->pennant) return x->pennant ? 1 : -1;
     CityId a_id = home_sprite_id(*x), b_id = home_sprite_id(*y);
     return (a_id > b_id) - (a_id < b_id);
 }

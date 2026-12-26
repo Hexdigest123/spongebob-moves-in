@@ -91,5 +91,5 @@ void pennant_confirm(Game *g)
         g->preview.kind != FESTIVAL_PENNANTS || preview_result(g) != PLACE_OK) return;
     Cell at = {g->preview.x,g->preview.y};
     if (city_pennant_place(g->city,&g->town,g->pennant_moving,at,g->preview_flipped)) changed(g,false);
-    else editor_message(g,"Choose a clear tile beside the street.");
+    else editor_message(g,"Choose a clear tile away from doors.");
 }

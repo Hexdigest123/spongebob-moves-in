@@ -155,8 +155,8 @@ void pennant_panel(Ui *ui)
         ui_facing_image(ui,FESTIVAL_PENNANTS,p->facing,(Rectangle){325,229,218,276},WHITE);
         const char *name = TextFormat("Festival #%u",(unsigned)key);
         ui_text(ui,title,name,(Vector2){790,252},ui_fit(title,name,40,362),UI_HONEY);
-        ui_text(ui,title,"Line them up beside a road",(Vector2){790,307},25,UI_CREAM);
-        ui_text(ui,title,"or flip to turn a corner.",(Vector2){790,340},25,UI_CREAM);
+        ui_text(ui,title,"Press F to choose between",(Vector2){790,307},25,UI_CREAM);
+        ui_text(ui,title,"the tile's two back edges.",(Vector2){790,340},25,UI_CREAM);
     }
     ui_bar_button(ui,UI_BLUE,(Rectangle){604,393,182,65},"Move",(Action){ACT_PENNANT_MOVE,key},true);
     ui_bar_button(ui,UI_PLANK,(Rectangle){792,393,182,65},"Put away",(Action){ACT_PENNANT_STORE,key},true);

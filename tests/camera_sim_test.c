@@ -2,11 +2,14 @@
  * --repro runs just the two-resident regression. --benchmark times three runs.
  * --city 64, 256 or 1024 replays ten minutes of a town with stocked counters.
  * No window, devices, platform input, save files or wall-clock progression. */
+#ifndef _WIN32
+#define _POSIX_C_SOURCE 200809L
+#endif
+
 #include "editor.h"
 #include "core/city_internal.h"
 #include "core/elapsed.h"
 #include "core/level.h"
-#include "platform/wall_clock.h"
 #include "render/hunt.h"
 #include "render/party.h"
 
@@ -14,6 +17,15 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#define NOUSER
+#define NOGDI
+#include <windows.h>
+#else
+#include <time.h>
+#endif
 
 #define CHECK(expr) do { if (!(expr)) { \
     fprintf(stderr,"%s:%d: %s\n",__FILE__,__LINE__,#expr); exit(EXIT_FAILURE); \
@@ -275,11 +287,22 @@ static double samples[VIEWS][RUNS*TICKS];
 
 static double now_us(void)
 {
+#ifdef _WIN32
+    static LARGE_INTEGER frequency, origin;
+    LARGE_INTEGER now;
+    if (!frequency.QuadPart) {
+        CHECK(QueryPerformanceFrequency(&frequency));
+        CHECK(QueryPerformanceCounter(&origin));
+    }
+    CHECK(QueryPerformanceCounter(&now));
+    return (now.QuadPart-origin.QuadPart)*1e6/frequency.QuadPart;
+#else
     struct timespec now;
-    CHECK(wall_time(&now));
+    CHECK(clock_gettime(CLOCK_MONOTONIC,&now) == 0);
     static time_t origin;
     if (!origin) origin = now.tv_sec;
     return (now.tv_sec-origin)*1e6+now.tv_nsec/1e3;
+#endif
 }
 
 static int order(const void *p, const void *q)

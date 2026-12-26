@@ -223,7 +223,7 @@ static void place_bar(Ui *ui)
     if (g->mode == STORY && g->preview.kind == FESTIVAL_PENNANTS) {
         snprintf(title,sizeof title,"%s Festival Pennants #%u",g->pennant_selected ? "Move" : "Place",
                  (unsigned)pennant_key(g,g->pennant_moving));
-        if (ok) line = g->pinned ? "Free  /  Confirm or pick another spot" : "Click to pin beside a street";
+        if (ok) line = g->pinned ? "Free  /  Confirm or pick another spot" : "Click to pin on a clear tile";
         else if (result == PLACE_OCCUPIED) line = "Leave room for doors and other buildings";
     } else if (g->mode == STORY && g->branch_preview) {
         Station station = g->branch_station;

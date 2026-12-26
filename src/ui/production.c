@@ -310,6 +310,17 @@ static const char *costs(const Ui *ui, int food, float y, RowLayout layout)
     return missing;
 }
 
+const char *ui_planting_caption(const Game *g, int number, int quantity)
+{
+    if (g->batch_shift) {
+        if (!review_planting(g)) return "Fill slots";
+        return number && quantity ? TextFormat("Review x%d",quantity) : "Review cost";
+    }
+    // The individual plot title and paged Seed Shop cards show plot numbers.
+    bool numbered = g->station == FARM && (g->slot >= 0 || day_slots(&g->day,FARM) > PLOTS_PER_PAGE);
+    return numbered && number && quantity ? TextFormat("Plant on %d",number) : "Plant";
+}
+
 // Plots and pots only cost coins. Show the same affordable quantity as the
 // review, with the harvest separate from the destination number.
 static const char *planting_costs(const Ui *ui, int food, int slot, float y)
@@ -318,11 +329,12 @@ static const char *planting_costs(const Ui *ui, int food, int slot, float y)
     const Recipe *recipe = &recipes[food];
     const Kitchen *k = &g->day.kitchen;
     bool pots = recipe->station == POTS;
-    int number = 0, empty = 0, slots = day_slots(&g->day,recipe->station);
+    int number = 0, empty = 0, pending = 0, slots = day_slots(&g->day,recipe->station);
     for (int i = 0; i < slots; ++i) {
         int job = job_slot(recipe->station,i);
         if (job == slot) number = i+1;
         if (k->jobs[job].food < 0) ++empty;
+        if (k->jobs[job].food == food) pending += recipe->yield;
     }
     int quantity = g->batch_shift ? empty : 1;
     if (recipe->price > 0 && k->coins/recipe->price < quantity) quantity = k->coins/recipe->price;
@@ -330,20 +342,21 @@ static const char *planting_costs(const Ui *ui, int food, int slot, float y)
     ui_image(ui,ui->art->ui[UI_COINS],(Rectangle){568,y-20,40,40},WHITE,true);
     label(ui,TextFormat("%d / %d",k->coins,cost),692,y,158,24,k->coins < cost ? UI_CORAL : UI_KELP);
     int room = planting_room(g,food), harvest = quantity*recipe->yield;
-    bool fits = harvest <= room;
-    const char *unavailable = !pots ? "No empty plot here" : empty ? "This pot is busy" : "No free pot";
-    const char *hint = !number ? unavailable : !quantity ? "Need coins" :
-                       fits ? TextFormat("Harvest: %d",harvest) : TextFormat("Fits: %d of %d",room,harvest);
-    label(ui,hint,867,y,176,23,number && quantity && fits ? UI_CREAM : UI_CORAL);
+    if (number && quantity && room < harvest) {
+        // Both lines count harvested items, even for crops that yield two per plot.
+        label(ui,TextFormat("Growing + ripe: %d",pending),867,y-11,176,20,UI_CREAM);
+        label(ui,TextFormat("Fits %d of %d more",room,harvest),867,y+10,176,22,UI_CORAL);
+    } else {
+        const char *unavailable = !pots ? "No empty plot here" : empty ? "This pot is busy" : "No free pot";
+        const char *hint = !number ? unavailable : !quantity ? "Need coins" : TextFormat("Harvest: %d",harvest);
+        label(ui,hint,867,y,176,23,number && quantity ? UI_CREAM : UI_CORAL);
+    }
     if (pots) {
         const char *target = g->batch_shift ? TextFormat("%d empty",empty) :
                              number ? TextFormat("Pot %d",number) : "Occupied";
         label(ui,target,1064,y-26,176,25,UI_SEA);
-        if (!g->batch_shift) return "Plant";
     }
-    if (g->batch_shift && !review_planting(g)) return "Fill slots";
-    if (!number || !quantity) return g->batch_shift ? "Review cost" : "Plant";
-    return g->batch_shift ? TextFormat("Review x%d",quantity) : TextFormat("Plant on %d",number);
+    return ui_planting_caption(g,number,quantity);
 }
 
 static void recipe_row(Ui *ui, const CityBranch *branch, int food, int slot, int boost, float y, float height)
@@ -780,7 +793,7 @@ static void plant_panel(Ui *ui)
               692,321,610,28,UI_HONEY);
         int harvest = count*recipes[food].yield, room = planting_room(g,food);
         const char *summary = !current ? "The planting order changed. Cancel and review again." :
-            room < harvest ? TextFormat("After current crops: %d of %d fit     Coins left: %d",
+            room < harvest ? TextFormat("After growing and ripe crops: room for %d of %d     Coins left: %d",
                                         room,harvest,g->planting.balance-cost) :
                              TextFormat("Harvest: %d     Coins left after planting: %d",
                                         harvest,g->planting.balance-cost);

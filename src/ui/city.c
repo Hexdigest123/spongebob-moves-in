@@ -291,6 +291,7 @@ static void diner_row(Ui *ui, const Diner *d, float y)
         if (h) draw_civilian_portrait(ui->art,h,g->clock,(Vector2){171,y-.5f},58,53);
         else ui_image(ui,ui->art->people[d->resident],(Rectangle){145,y-25,52,50},WHITE,true);
         const Festival *f = g->overview.tab == CITY_PROJECTS ? festival_active(g->city) : NULL;
+        if (f && festival_progress(f).diners >= FESTIVAL_DINERS) f = NULL;
         bool seen = false;
         if (f) for (int i = 0; i < f->count; ++i) seen |= f->log[i].fish == d->fish;
         label(ui,h ? city_first_name(h->name) : resident_names[d->resident],326,y-(f ? 11 : 0),239,28,UI_CREAM);
@@ -421,7 +422,7 @@ static void festival_dish(Ui *ui, int food, const DishDemand *d, bool counted, b
     ui_image(ui,ui->art->food[food],(Rectangle){551,y-25,58,50},WHITE,true);
     bool extra = counted || featured;
     label(ui,recipes[food].name,720,y-(extra ? 11 : 0),207,25,UI_CREAM);
-    if (extra) label(ui,counted ? "Served" : "Festival special",720,y+14,203,20,counted ? UI_KELP : UI_HONEY);
+    if (extra) label(ui,counted ? "Served" : "Suggested",720,y+14,203,20,counted ? UI_KELP : UI_HONEY);
     label(ui,TextFormat("%zu",d->civilians),884,y,78,27,d->civilians ? UI_HONEY : UI_CREAM);
     bool reserved = civilian_reserved(&ui->game->day,food);
     label(ui,reserved ? "Reserved" : TextFormat("%d",d->stock),982,y,93,26,reserved ? UI_CORAL : UI_KELP);
@@ -519,9 +520,9 @@ static void projects(Ui *ui, const CityPage *v)
         festival_goal(ui,"Different diners",p.diners,FESTIVAL_DINERS,377);
         festival_goal(ui,"Different dishes",p.dishes,f->dish_goal,439);
         bool counters = counter_open(g->city);
-        label(ui,active && counters ? "Hand deliveries and pickups count." : "Serve civilian wishes by hand",
+        label(ui,counters ? "Hand deliveries and pickups count." : "Serve civilian wishes by hand.",
               321,499,367,22,UI_AQUA);
-        if (!active) label(ui,counters ? "or stock a counter. Any mix counts!" : "Any mix from this menu counts!",
+        if (!active) label(ui,TextFormat("Serve at least %d different dishes.",f->dish_goal),
                            321,538,369,22,UI_CREAM);
         label(ui,"Choose a dish",681,300,251,26,UI_CREAM);
         label(ui,"Diners",884,300,91,23,UI_CREAM);
@@ -560,19 +561,26 @@ void city_panel(Ui *ui)
                           (Action){ACT_BUILD,0},true);
         else label(ui,TextFormat(pots ? "Plots %d/%d" : "Garden plots   %d / %d",plots,capacity),
                    pots ? 205 : 261,83,pots ? 153 : 292,26,UI_CREAM);
-    } else if (tab == CITY_PROJECTS)
-        label(ui,TextFormat("%" PRIu64 " civilian homes",city_progress(g->city).homes),261,83,292,26,UI_CREAM);
-    else label(ui,TextFormat("%d Story residents",day_population(&g->day)),261,83,292,26,UI_CREAM);
+    } else if (tab == CITY_PROJECTS) {
+        uint64_t homes = city_progress(g->city).homes;
+        label(ui,TextFormat("%" PRIu64 " civilian home%s",homes,homes == 1 ? "" : "s"),261,83,292,26,UI_CREAM);
+    } else label(ui,TextFormat("%d Story residents",day_population(&g->day)),261,83,292,26,UI_CREAM);
     bool orchard = tab == CITY_GROWTH && city_orchard_capacity(g->city,&g->day) > STORY_TREES;
     if (orchard)
         ui_bar_button(ui,UI_GREEN,(Rectangle){848,61,132,41},"Orchard",(Action){ACT_BUILD,ORCHARD_PAGE},true);
     label(ui,TextFormat("%d coins",g->day.kitchen.coins),orchard ? 1060 : 995,83,orchard ? 148 : 261,27,UI_HONEY);
     ui_icon_button(ui,UI_CANCEL,GLYPH_NONE,(Vector2){1182,67},82,NULL,(Action){ACT_CLOSE,0},true);
     static const char *const tabs[] = {"Expansion","Live wishes","Locations","Projects"};
-    bool prize = festival_progress(festival_active(g->city)).complete;
+    const Festival *round = festival_active(g->city);
+    const char *projects_tab = tabs[CITY_PROJECTS];
+    if (festival_progress(round).complete) projects_tab = "Projects  !";
+    else if (ui->draw && tab != CITY_PROJECTS && !round && !city_pennant_count(g->city)) {
+        CityProgress p = city_progress(g->city);
+        if (p.homes >= FESTIVAL_HOMES && p.meals >= FESTIVAL_SERVED) projects_tab = "Projects: Festival";
+    }
     for (int i = 0; i < CITY_TABS; ++i)
         ui_bar_button(ui,i == tab ? UI_GREEN : UI_BLUE,(Rectangle){120+262*i,104,254,54},
-                      i == CITY_PROJECTS && prize ? "Projects  !" : tabs[i],
+                      i == CITY_PROJECTS ? projects_tab : tabs[i],
                       (Action){ACT_CITY_TAB,i},true);
     if (tab == CITY_GROWTH) {
         CityProgress p = city_progress(g->city);

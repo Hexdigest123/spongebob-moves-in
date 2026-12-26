@@ -1,4 +1,4 @@
-/* HEX-590 / HEX-591 / HEX-593 / HEX-594: permanent shops share land, IDs and builders with civilian homes. */
+/* HEX-581 / HEX-590 / HEX-591 / HEX-593 / HEX-594: permanent shops share land, IDs and builders with civilian homes. */
 #include "core/city_clear.h"
 #include "core/city_internal.h"
 #include "core/city_route.h"
@@ -1783,6 +1783,65 @@ static void pickup_deadlines(void)
     city_free(city);
 }
 
+static void counter_detour(void)
+{
+    City *city = restaurants();
+    CityId id = counter_location(city,2);
+    CHECK(city_branch_move(city,&town,id,(Cell){4,14},3));
+    // The oldest request is cut off. Of the two equally old requests,
+    // diner 1 is only three tiles from the north doors but must walk around
+    // the grill. Diner 2 has a clear five-step walk along the frontage.
+    CityHome *h = city->homes;
+    const Cell start[] = {{3,10},{3,15},{13,13}};
+    for (int i = 0; i < 3; ++i) {
+        h[i].wish.food = BURGER;
+        h[i].wish.age = i ? 1 : 2;
+        h[i].cell = h[i].next = start[i];
+        CityRoute route = city_route(city,start[i],id);
+        if (!i) CHECK(route.status == CITY_ROUTE_BLOCKED);
+        else CHECK(route.status == CITY_ROUTE_ENTRANCE && route.count == (i == 1 ? 13 : 5));
+        city_route_free(&route);
+    }
+    CHECK(city_houses_valid(city,&town) && counter_change(city,2,BURGER,1));
+    CHECK(counter_step(city) && counter_assigned(city,h[2].fish) == 2);
+    CHECK(!counter_assigned(city,h[0].fish) && !counter_assigned(city,h[1].fish));
+    CHECK(h[2].next.x == 12 && h[2].next.y == 13 && counters_valid(city));
+    city_free(city);
+}
+
+// Only this copy of the counter walker sees a transient route failure.
+static int route_calls;
+static CityRoute fail_second_route(const City *city, Cell start, CityId id)
+{
+    if (++route_calls == 2) return (CityRoute){.status=CITY_ROUTE_NO_MEMORY};
+    return city_route(city,start,id);
+}
+
+#define city_route fail_second_route
+#define counter_step retry_counter_step
+#define counter_replan retry_counter_replan
+#include "core/counter_walk.c"
+#undef counter_replan
+#undef counter_step
+#undef city_route
+
+static void counter_route_retry(void)
+{
+    City *city = restaurants();
+    CityHome *a = city->homes, *b = a+1;
+    a->wish.food = b->wish.food = BURGER;
+    a->cell = a->next = (Cell){27,4};
+    b->cell = b->next = (Cell){28,4};
+    CHECK(counter_change(city,2,BURGER,2));
+    // A is already shortlisted when B's route fails. Keeping A on the
+    // retry would put A in both places and leave B without a claim.
+    route_calls = 0;
+    CHECK(retry_counter_step(city) && route_calls > 2);
+    const CounterPortion *p = city->counters[COUNTER_GRILL_2-1];
+    CHECK(p[0].fish == a->fish && p[1].fish == b->fish && counters_valid(city));
+    city_free(city);
+}
+
 static void blocked_counter(void)
 {
     City *city = restaurants();
@@ -1892,6 +1951,8 @@ int main(void)
     counter_across_seam();
     blocked_counter();
     pickup_deadlines();
+    counter_detour();
+    counter_route_retry();
     mixed_counters();
     puts("Branch purchases, shared work, signed moves and interleaved addresses passed.");
     return 0;

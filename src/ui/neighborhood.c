@@ -81,8 +81,10 @@ static void planner(Ui *ui)
     }
     if (housing)
         ui_bar_button(ui,UI_BLUE,(Rectangle){271,47,city ? 112 : 155,57},"Houses",(Action){ACT_HOUSES,0},true);
-    if (city)
-        ui_bar_button(ui,UI_GREEN,(Rectangle){384,47,90,57},"City",(Action){ACT_CITY,0},true);
+    if (city) {
+        bool prize = festival_progress(festival_active(ui->game->city)).complete;
+        ui_bar_button(ui,UI_GREEN,(Rectangle){384,47,90,57},prize ? "City !" : "City",(Action){ACT_CITY,0},true);
+    }
 }
 
 // The next pot goal follows the town's allowance, even if neither gift

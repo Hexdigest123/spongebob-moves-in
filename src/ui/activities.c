@@ -217,6 +217,28 @@ static void sparkle(Vector2 p, float r, Color tint)
     }
 }
 
+// On the HUD there's no nearby resident to identify a reward. Frame the
+// face instead of shrinking the whole standing figure to a few pixels.
+static void reward_portrait(const Ui *ui, int who, Vector2 p, float r, Color tint)
+{
+    Texture2D t = ui->art->people[who];
+    if (!t.width || !t.height) return;
+    Rectangle src = {0,0,t.width,t.height};
+    if (t.height > t.width) {
+        src.height *= .48f;
+        if (who == KRABS) src.height = 179; // Include both eye stalks.
+        if (who == SPONGEBOB) src.height = 157;
+        if (who == SQUIDWARD) src.height = 96;
+        if (who == SANDY) src = (Rectangle){58,0,96,121}; // Padded helmet pose.
+        if (who == PLANKTON) src = (Rectangle){25,88,82,125};
+        if (who == PATRICK) src = (Rectangle){28,0,94,123};
+    }
+    float k = 1.53f*r/fmaxf(src.width,src.height);
+    Rectangle dest = around((Vector2){p.x-.09f*r,p.y-.04f*r},k*src.width,k*src.height);
+    DrawCircleV(p,.88f*r,UI_SEA);
+    DrawTexturePro(t,src,dest,(Vector2){0},0,tint);
+}
+
 static void reward_at(Ui *ui, Rectangle box, Action act, bool detached)
 {
     Vector2 p = center(box);
@@ -242,7 +264,7 @@ static void reward_at(Ui *ui, Rectangle box, Action act, bool detached)
                   + act.value + act.type*1.7f;
     float scale = box.width/BUBBLE;
     float r = (hot ? 29 : 26)*scale;
-    p.y += 2.5f*scale*sinf(phase);
+    if (!detached) p.y += 2.5f*scale*sinf(phase);
     Color tint = bubble_tint(g->sky_ticks), sea = ColorTint(UI_SEA,tint);
     DrawCircleV((Vector2){p.x,p.y+3*scale},r+scale,ColorAlpha(sea,.36f));
     DrawCircleV(p,r,ColorAlpha(ColorTint(UI_AQUA,tint),.8f));
@@ -254,10 +276,15 @@ static void reward_at(Ui *ui, Rectangle box, Action act, bool detached)
                       act.type == ACT_COOKOFF_CLAIM ? ui->art->food[BURGER] : ui->art->ui[icon];
     bool portrait = detached && (act.type == ACT_WORK_CLAIM || act.type == ACT_FISH_CLAIM ||
                                  act.type == ACT_MOMENT_CLAIM);
-    ui_image(ui,portrait ? ui->art->people[act.value] : prize,around(p,r*1.4f,r*1.4f),tint,true);
+    if (portrait) reward_portrait(ui,act.value,p,r,tint);
+    else ui_image(ui,prize,around(p,r*1.4f,r*1.4f),tint,true);
     if (portrait || bonus || icon != UI_XP) {
         UiImage extra = bonus ? UI_JELLY : UI_XP;
         Vector2 badge = {p.x+14*scale,p.y+12*scale};
+        if (portrait) {
+            badge.y += 3*scale;
+            DrawCircleV(badge,12*scale,sea);
+        }
         ui_image(ui,portrait && !bonus ? prize : ui->art->ui[extra],around(badge,22*scale,22*scale),tint,true);
     }
     if (act.type == ACT_COOKOFF_CLAIM) {
@@ -369,14 +396,33 @@ static void overflow_activities(Ui *ui, const Layout *layout)
             int n = 0;
             for (int row = 0; row < rows && n < count; ++row) {
                 float y = (top+bottom+(2*row+1-rows)*size)/2;
+                int first = n, used = 0;
                 for (int col = 0; col < width && n < count; ++col) {
                     int span = layout->overflow[n].timed ? 2 : 1;
                     if (col+span > width) break;
-                    float x = (left+right+(2*col+span-width)*size)/2;
+                    // Reverse alternate rows so removing a worker doesn't
+                    // send the next one across the entire strip.
+                    int dx = (2*col+span-width)*size;
+                    float x = (left+right+(row%2 ? -dx : dx))/2;
                     Rectangle box = around((Vector2){x,y},span*size,size);
                     if (!clear(box,layout->placed+layout->pickups,layout->finds)) continue;
                     slots[n++] = box;
+                    used += span;
                     col += span-1;
+                }
+                if (used && used < width) {
+                    // Center a short row, keeping any gaps made for finds.
+                    Rectangle a = slots[first], b = slots[n-1];
+                    float shift = (left+right-fminf(a.x,b.x)-fmaxf(a.x+a.width,b.x+b.width))/2;
+                    for (int i = first; i < n; ++i) {
+                        Rectangle box = slots[i];
+                        box.x += shift;
+                        if (!clear(box,layout->placed+layout->pickups,layout->finds)) {
+                            shift = 0;
+                            break;
+                        }
+                    }
+                    for (int i = first; i < n; ++i) slots[i].x += shift;
                 }
             }
             if (n != count) continue;

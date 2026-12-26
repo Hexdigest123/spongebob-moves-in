@@ -1463,8 +1463,10 @@ open its Expansion page and use Back to return to Gifts.
 | Walkthroughs and controls | `tests/{city_menu,gifts,passport,station_audio}_test.c`, `docs/progression.html`, `packaging/controls.txt` | Check the two shop pairs in either order. Retrieve gifts, give them to their named recipients and verify the single reward and cooldown for each. |
 
 **Crowded activity rewards (HEX-593):** `src/ui/{activities,pickups}.c`,
-`tests/pantry_test.c`. Leave the pickup grid in place. If there is no room
+`tests/{activities,pantry}_test.c`. Leave the pickup grid in place. If there is no room
 near an on-screen worker, draw the reward or timer between Speed and Finds.
+Frame the worker's face in the reward bubble. Alternate row directions and
+center shorter rows to limit movement as residents enter and leave the view.
 Reserve ground finds, the discovery banner and the pinned activity menu.
 Check all five workers with 92 and 96 ripe trees, full fruit storage, and
 the 334-pickup town. Use the same layout for drawing and hit testing.
@@ -1480,7 +1482,8 @@ the additional allowance and `city_plot_price` charges for any earned Story
 plots first. Jobs 72–83 belong to plots 13–24 and jobs 84–89 to pots
 7–12. Plots 25–48 use jobs 90–113. Use `job_slot` for each range.
 The array of physical sites stays in purchase order.
-The Seed Shop shows up to 24 jobs per page. Shift-click a crop to set
+The Seed Shop shows up to 24 jobs per page. Show the plot number on the
+Plant button only for numbered cards or a single plot. Shift-click a crop to set
 the quantity and review the total across the whole garden. `planting_room`
 in `src/story.c` counts growing and ripe batches of that ingredient across
 both pages or all pots before showing how much of the new order fits. Shift-collect
@@ -1714,7 +1717,9 @@ before `FIRST_CITY_POT`.
 homes and 100 civilian meals, open City → Projects. A round costs nothing
 and has no deadline. The menu freezes at acceptance. Serve 12 qualifying
 wishes from at least six different fish using three dishes. If only two
-staples are reachable, the dish goal is two. The special is a suggestion.
+staples are reachable, the dish goal is two. The dish marked Suggested is optional.
+The Projects tab names the first available festival. A waiting prize adds
+an exclamation mark to City in Build and to Projects in City.
 After meal twelve, only a new diner or dish needed for a remaining goal
 extends the log. The first 12 meals plus five new diners and two more
 dishes bound it at 19 entries. Normal meal rewards and city expansion
@@ -1726,7 +1731,7 @@ continue through cancellation, completion and later rounds.
 | Projects and pickup notices | `src/{city_menu.c,city_menu.h,game.h,story.c,editor.c,restaurant.c,platform/loop.c,ui/city.c,ui/menus.c}`, `tests/city_menu_test.c`, `packaging/controls.txt`, `docs/progression.html` | Follow a civilian from a dish, review credited servings, cancel with confirmation, finish and claim once. |
 | Festival Pennants | `assets/desktop/festival-pennants.{svg,png}`, `src/catalog.{c,h}`, `CMakeLists.txt` | Original bamboo posts and three pennants. References in the supplied library: `assets/moves-in/shared/{events/SBPartyBanner.png,decorations/icon_Spongebob_Flag.png,frames/debrisdeco/GarlandWrappedPole.png}`. The 264×330 export has its pivot at (132,264), midway along the back tile edge. Repeat by (192,96) or flip across the vertical axis. |
 | Permanent prize and storage | `src/core/{pennants.c,pennants.h,city.c,housing.c,branches.c}`, `src/{pennants.c,editor.h,platform/input.c,ui/neighborhood.c,ui/decor.c,ui/widgets.h}`, `tests/pennants_test.c` | Claim into Build → Decor → Storage even on a full map. Use the one-based claim number in actions and the permanent 64-bit ID in the city. Place, move, flip and store for free. Keep house entrances and roads clear. |
-| Drawing and picking | `src/render/{homes.c,homes.h,landscape.c,lighting.c,shadows.c,town.c}`, `tests/branch_render_test.c` | Place on signed cells and check transparent spaces, both facings, repeated posts, a bend, foreground walkers, night lighting and previews. |
+| Drawing and picking | `src/render/{homes.c,homes.h,landscape.c,lighting.c,shadows.c,town.c}`, `tests/branch_render_test.c` | Place on signed cells and check transparent spaces, both back edges, repeated posts, a bend, foreground walkers, night lighting and previews. At equal depth the flags draw after the shop regardless of purchase order. |
 
 `BBCO` (Wave 52) stores an active festival or any earned lengths in
 `src/core/city_save.c`. It accepts zero paid pots. After the counters,
@@ -1762,7 +1767,8 @@ engineering writer refuses to replace Story files.
 | Road strokes, clearing jobs and cakes | `src/core/{city_clear.h,city_stroke.c,city_stroke.h,day.c,city.c}`, `src/{clear_brush.h,clear_brush.c,clearing.c,editor.c,platform/input.c}`, `src/ui/{clearing.c,menus.c}`, `tests/{city_stroke,live_land,outer_clear,clear_brush,cake}_test.c` | HEX-580, HEX-583 · Shared costs and time rules on both sides of the old map edge. Ctrl+Z restores both parts of a road stroke. |
 | Shared building and clearing limit | `src/core/{elapsed.h,elapsed.c,day.h,day.c,housing.h,housing.c,house_walk.c,work.c}`, `src/{game.h,story.c,clearing.c,clear_brush.h,clear_brush.c,platform/input.c,platform/loop.c,render/town.c}`, `src/ui/{menus,neighborhood,housing,clearing,construction,pickups}.c`, `tests/{day,elapsed,housing,house_walk,house_save,camera_sim,civilian_wishes,clear_brush,outer_clear}_test.c` | HEX-599 · Recheck `city_work_slots` on confirmation. Story uses `city_begin_build` with the attached city. `WorkQueue` assigns existing paid work to two available workers. For each interval advance homes before clearing, and clearing before Story construction, so each uses the original deadlines. |
 | Story simulation baseline | `src/render/{walk.c,encounters.c,bubble_ride.c}`, `tests/{camera_sim,bubble_ride,good_deed}_test.c` | HEX-581 · `camera_sim_test` compares 18,000 ticks across three views at both speeds in three Story towns. Use `--repro` for the two-resident bubble case or `--benchmark` for timing. The full baseline has 20 Story residents and 16 parcels. The eight-parcel case follows Dave across zero while paving changes and a batch finishes. |
-| Stocked counter routing and city replay | `src/core/{counter_walk,city_route}.c`, `tests/{civilian_wishes,camera_sim}_test.c` | HEX-581 · Rank trips by wish age, earliest possible arrival, fish ID and counter order. Confirm each winning route before assigning any portions. Preserve the bounded scan if allocating the candidate queue or a route fails. Run `camera_sim_test --city 64`, `--city 256` or `--city 1024` for ten minutes per view at each speed with 100, 500 or 2,000 civilian neighbors. Compare every tick across three views, including rent and wish expiry on tick 301, a road edit on tick 600 and periodic restocks. Timings are reported separately from the equality checks. |
+| Stocked counter routing | `src/core/{counter_walk,city_route}.c`, `tests/{branches,civilian_wishes,city_route}_test.c` | HEX-581 · Rank by wish age, earliest possible arrival, fish ID and counter order. Confirm each winning route before assigning any portions. Preserve the bounded scan if allocating the candidate queue or a route fails. Check split entrances, reopening a fenced shop, detours and wish expiry mid-stride. Flood from all door steps to exclude unreachable starts. Only the weighted route decides which walk wins. The lookup table spreads rows with the high bits of their hash, keeping adjacent cells together without changing search order. |
+| Camera replay | `tests/camera_sim_test.c` | HEX-581 · Run `camera_sim_test --city 64`, `--city 256` or `--city 1024` for ten minutes per view at each speed with 100, 500 or 2,000 civilian neighbors. Compare every tick across three views, including rent and wish expiry on tick 301, a road edit on tick 600 and periodic restocks. Measure simulation time separately from the equality checks with a monotonic clock. |
 
 The original 4×4 mask produces one owned parcel per set bit. The central
 four are free. All later parcels are 9×9, indexed by signed coordinates,

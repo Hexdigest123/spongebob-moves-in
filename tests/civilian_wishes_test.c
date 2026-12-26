@@ -722,6 +722,67 @@ static void counter_priority(void)
     city_free(city);
 }
 
+static void enclosed_counter(void)
+{
+    enum { HOMES = 25 };
+    City *city = opened(HOMES);
+    CityHome *h = city->homes;
+    for (int i = 0; i < HOMES; ++i) {
+        h[i].wish.served = 20;
+        h[i].wish.offer = 21+i;
+        h[i].wish.food = h[i].wish.previous = h[i].favorite = BURGER;
+        h[i].wish.fallback = SALAD;
+        h[i].wish.excluded = TOAST;
+        h[i].cell = h[i].next = (Cell){-7,9};
+    }
+    clear_block(city,(Cell){-1,0});
+    clear_block(city,(Cell){-2,0});
+    CityId shop = city_branch_buy(city,&town,GRILL,2,(Cell){-7,2},0);
+    CHECK(shop && city_branches_step(city,SECOND_GRILL_BUILD,false) && city_branch_welcome(city,shop));
+
+    // Close the east and south edges of both parcels. Split the right
+    // and bottom entrances into two disconnected yards (118 cells total).
+    for (int x = -18; x < 0; ++x)
+        CHECK(city_pennant_place(city,&town,city_pennant_award(city),(Cell){x,8},0));
+    for (int y = 0; y < 8; ++y)
+        CHECK(city_pennant_place(city,&town,city_pennant_award(city),(Cell){-1,y},0));
+    const Cell split[] = {{-4,0},{-4,1},{-4,7}};
+    for (int i = 0; i < 3; ++i)
+        CHECK(city_pennant_place(city,&town,city_pennant_award(city),split[i],0));
+    Cell opening = {-7,8};
+    CityId gate = city_at(city,opening);
+    day.kitchen.stock[BURGER] = city_stock_limit(city,&day,BURGER);
+    CHECK(counter_change(city,COUNTER_GRILL_2,BURGER,4));
+    CHECK(!counter_step(city) && city->counter_retry == SIM_HZ);
+    CHECK(!counter_claimed(city,COUNTER_GRILL_2,BURGER));
+    CHECK(city_pennant_store(city,gate) && !city->counter_retry && counter_step(city));
+    check_burger_line(city,COUNTER_GRILL_2,(int[]){0,1,2,3});
+    CHECK(h[0].next.x == -7 && h[0].next.y == 8);
+    CHECK(city_pennant_place(city,&town,gate,opening,0));
+    CHECK(!counter_claimed(city,COUNTER_GRILL_2,BURGER) && !counter_step(city));
+
+    // The older wishes all fail from outside. Both yards still have a
+    // valid diner, one is mid-stride and another is already at the door.
+    for (int i = 0; i < 21; ++i) h[i].wish.age = 100;
+    h[21].cell = h[21].next = (Cell){-3,4};
+    h[22].cell = h[22].next = (Cell){-9,7};
+    h[23].cell = (Cell){-3,5};
+    h[23].next = (Cell){-4,5};
+    h[23].left = true;
+    h[23].elapsed = HOUSE_STEP-1;
+    h[24].cell = h[24].next = (Cell){-5,7};
+    for (int t = 1; t < SIM_HZ; ++t) CHECK(!counter_step(city));
+    CHECK(counter_step(city) && h[24].wish.eating);
+    CounterPortion *shelf = city->counters[COUNTER_GRILL_2-1];
+    CHECK(!shelf[0].food && shelf[1].fish == h[23].fish &&
+          shelf[2].fish == h[21].fish && shelf[3].fish == h[22].fish);
+    CHECK(h[21].next.x == -4 && h[21].next.y == 4 && h[22].next.x == -8 && h[22].next.y == 7);
+    CHECK(h[23].elapsed == HOUSE_STEP-1 && h[23].next.x == -4 && h[23].next.y == 5);
+    CHECK(counters_valid(city) && city_houses_valid(city,&town) && city_branches_valid(city,&town));
+    CHECK(city_pennants_valid(city,&town) && day_valid(&day));
+    city_free(city);
+}
+
 int main(void)
 {
     full_town();
@@ -735,6 +796,7 @@ int main(void)
     busy_grills(3);
     busy_grills(4);
     counter_priority();
+    enclosed_counter();
     rolls(1);
     rolls(5);
     rolls(6);

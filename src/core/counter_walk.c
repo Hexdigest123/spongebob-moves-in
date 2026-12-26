@@ -17,13 +17,14 @@ static bool earlier(Trip a, Trip b)
     return a.home->fish < b.home->fish;
 }
 
-// The first cells are all walkable entrance steps. For a small enclosed
-// frontage we can also keep its entire reachable area for this one scan.
-enum { LOCAL_CELLS = 2*DAY_EDGE };
+// Every entrance step is within DAY_EDGE cells of the first on each axis.
+enum { LOCAL_SIDE = 2*DAY_EDGE+1 };
 typedef struct {
     CityId address;
-    Cell cells[LOCAL_CELLS];
-    int doors, enclosed;
+    Cell cells[2*DAY_EDGE];
+    int doors;
+    enum { UNCHECKED, ENCLOSED, BEYOND_LOCAL, SEARCHED } reach;
+    uint8_t local[(LOCAL_SIDE*LOCAL_SIDE+7)/8];
 } Front;
 
 static bool offset(Cell from, int dx, int dy, Cell *out)
@@ -58,30 +59,50 @@ static bool front_open(const City *city, CityId address, Front *front)
     return front->doors != 0;
 }
 
-static bool contains(const Front *front, int count, Cell c)
+static int cell_index(Cell origin, Cell c, int side)
 {
-    for (int i = 0; i < count; ++i)
-        if (front->cells[i].x == c.x && front->cells[i].y == c.y) return true;
-    return false;
+    int64_t x = (int64_t)c.x-origin.x+side/2, y = (int64_t)c.y-origin.y+side/2;
+    if (x < 0 || x >= side || y < 0 || y >= side) return -1;
+    return (int)y*side+(int)x;
 }
 
-// Only exclude outside diners if the search from *every* entrance finishes
-// within our small buffer. A larger area falls back to ordinary routing.
-static void check_enclosure(const City *city, Front *front)
+static bool reached(const uint8_t *seen, int i)
+{
+    return i >= 0 && (seen[i/8] & (1u << (i%8)));
+}
+
+// Flood from *all* open steps, including disconnected edges. A local
+// probe must finish inside its buffer to prove anyone is outside.
+static bool flood(const City *city, const Front *front, int side, uint8_t *seen,
+                  int *queue, int capacity)
 {
     static const Cell delta[] = {{1,0},{0,1},{-1,0},{0,-1}};
+    if (!front->doors || front->doors > capacity) return false;
+    Cell origin = front->cells[0];
     int count = front->doors;
     for (int i = 0; i < count; ++i) {
-        Cell c = front->cells[i];
+        int k = cell_index(origin,front->cells[i],side);
+        if (k < 0) return false;
+        queue[i] = k;
+        seen[k/8] |= 1u << (k%8);
+    }
+    for (int i = 0; i < count; ++i) {
+        int x = queue[i]%side-side/2, y = queue[i]/side-side/2;
         for (int j = 0; j < 4; ++j) {
             Cell n;
-            if (!offset(c,delta[j].x,delta[j].y,&n)) continue;
-            if (contains(front,count,n) || !city_step_cost(city,n)) continue;
-            if (count == LOCAL_CELLS) return;
-            front->cells[count++] = n;
+            if (!offset(origin,x+delta[j].x,y+delta[j].y,&n)) continue;
+            int k = cell_index(origin,n,side);
+            if (reached(seen,k) || !city_step_cost(city,n)) continue;
+            if (k < 0) {
+                if (side == LOCAL_SIDE) return false;
+                continue;
+            }
+            if (count == capacity) return false;
+            seen[k/8] |= 1u << (k%8);
+            queue[count++] = k;
         }
     }
-    front->enclosed = count;
+    return true;
 }
 
 // Every legal route must reach a door. Until the route is known, next
@@ -95,7 +116,9 @@ static Trip lower_bound(CityHome *h, const Front *front)
     Cell start = h->elapsed ? h->next : h->cell;
     int stride = h->elapsed ? HOUSE_STEP-h->elapsed : 0;
     int budget = WISH_TICKS-1-h->wish.age-stride;
-    if (budget < 0 || (front->enclosed && !contains(front,front->enclosed,start))) return trip;
+    if (budget < 0) return trip;
+    if (front->reach == ENCLOSED &&
+        !reached(front->local,cell_index(front->cells[0],start,LOCAL_SIDE))) return trip;
     int limit = budget/HOUSE_STEP;
     int64_t nearest = front->doors ? INT64_MAX : 0;
     for (int i = 0; i < front->doors; ++i) {
@@ -109,7 +132,7 @@ static Trip lower_bound(CityHome *h, const Front *front)
 
 // Keep only the next stride. A transfer to a street end or a different
 // edge of the restaurant never qualifies as a walk to the counter.
-static Trip approach(const City *city, const Front *front, Trip bound, bool *no_memory)
+static Trip approach(const City *city, const Front *front, Trip bound, CityRouteStatus *status)
 {
     if (!bound.home) return bound;
     Trip trip = {0};
@@ -117,7 +140,7 @@ static Trip approach(const City *city, const Front *front, Trip bound, bool *no_
     int stride = h->elapsed ? HOUSE_STEP-h->elapsed : 0;
     int limit = (WISH_TICKS-1-h->wish.age-stride)/HOUSE_STEP;
     CityRoute route = city_route(city,bound.next,front->address);
-    if (no_memory && route.status == CITY_ROUTE_NO_MEMORY) *no_memory = true;
+    if (status) *status = route.status;
     if (route.status == CITY_ROUTE_ENTRANCE && route.count <= (size_t)limit)
         trip = (Trip){h,stride+(int)route.count*HOUSE_STEP,route.count ? route.hops[0] : bound.next};
     city_route_free(&route);
@@ -163,7 +186,7 @@ static bool follow(City *city, CounterPortion *p, int number, bool live)
 // trips per line, where K is the supply of that dish across its chain.
 enum { PORTIONS = COUNTER_SHOPS*COUNTER_SIZE };
 typedef struct {
-    const Front *front;
+    Front *front;
     CounterPortion *portions[COUNTER_SIZE];
     int count, filled;
     Trip waiting[BRANCH_LIMIT*COUNTER_SIZE];
@@ -187,7 +210,39 @@ static void consider(const City *city, CityHome *h, Line *line, int limit)
     if (line->length < limit) ++line->length;
 }
 
-typedef struct { Trip trip; int line; bool exact; } Candidate;
+typedef struct { Trip trip; int line; bool exact, outside; } Candidate;
+
+// One failed walk can exhaust an entire city. Check the remaining starts
+// for this address once, before routing any more of them. Leave heap keys,
+// confirmed trips and all weighted path choices to the original search.
+static void exclude_outside(const City *city, Front *front, const Line *lines,
+                            Candidate *q, size_t n)
+{
+    if (front->reach != BEYOND_LOCAL || !front->doors) return;
+    front->reach = SEARCHED;
+    // At most 499 hops even for a fresh wish. No qualifying walk can
+    // leave the square containing the doors plus that many cells per side.
+    int hops = 0;
+    for (size_t i = 0; i < n; ++i) {
+        if (q[i].exact || lines[q[i].line].front != front) continue;
+        int limit = (WISH_TICKS-1-q[i].trip.home->wish.age)/HOUSE_STEP;
+        if (limit > hops) hops = limit;
+    }
+    if (!hops) return;
+    int side = LOCAL_SIDE+2*hops, area = side*side;
+    int capacity = city->count > (size_t)area/CITY_CELLS ? area : (int)city->count*CITY_CELLS;
+    uint8_t *seen = calloc((area+7)/8,1);
+    int *queue = malloc(capacity*sizeof *queue);
+    if (seen && queue && flood(city,front,side,seen,queue,capacity)) {
+        for (size_t i = 0; i < n; ++i) {
+            Candidate *c = q+i;
+            if (c->exact || lines[c->line].front != front) continue;
+            c->outside = !reached(seen,cell_index(front->cells[0],c->trip.next,side));
+        }
+    }
+    free(queue);
+    free(seen);
+}
 
 // Lines are created in counter and slot order. Preserve this last tie
 // even when the earlier counter still has only a bound for the same fish.
@@ -223,16 +278,18 @@ static bool shortlist(const City *city, Line *lines, int portions, Candidate *q,
     while (n && picked < portions) {
         Line *line = lines+q->line;
         CityHome *h = q->trip.home;
-        bool skip = line->length == line->count;
+        bool skip = q->outside || line->length == line->count;
         for (int i = 0; !skip && i < picked; ++i) skip = chosen[i] == h;
         if (!skip) {
             if (q->exact) {
                 chosen[picked++] = h;
                 line->waiting[line->length++] = q->trip;
             } else {
-                bool no_memory = false;
-                q->trip = approach(city,line->front,q->trip,&no_memory);
-                if (no_memory) return false;
+                CityRouteStatus status = CITY_ROUTE_INVALID;
+                q->trip = approach(city,line->front,q->trip,&status);
+                if (status == CITY_ROUTE_NO_MEMORY) return false;
+                if (n > 1 && (status == CITY_ROUTE_TRANSFER || status == CITY_ROUTE_BLOCKED))
+                    exclude_outside(city,line->front,lines,q+1,n-1);
                 if (q->trip.home) {
                     q->exact = true;
                     sift(q,n,0);
@@ -258,10 +315,16 @@ static bool rank_trips(const City *city, Line *lines, Line *menu[][FOOD_COUNT],
         for (int k = 0; k < COUNTER_SHOPS; ++k) {
             Line *line = menu[k][food];
             if (!line) continue;
+            Front *front = line->front;
+            if (front->reach == UNCHECKED) {
+                int local[CITY_CELLS];
+                front->reach = flood(city,front,LOCAL_SIDE,front->local,local,CITY_CELLS) ?
+                               ENCLOSED : BEYOND_LOCAL;
+            }
             if (!q) consider(city,h,line,stock[food]);
             else {
-                Trip bound = lower_bound(h,line->front);
-                if (bound.home) q[n++] = (Candidate){bound,(int)(line-lines),false};
+                Trip bound = lower_bound(h,front);
+                if (bound.home) q[n++] = (Candidate){bound,(int)(line-lines),false,false};
             }
         }
     }
@@ -277,7 +340,6 @@ static bool assign(City *city)
     for (int i = 0; i < COUNTER_SHOPS; ++i) {
         if (counter_count(city,i+1,-1) == counter_claimed(city,i+1,-1)) continue;
         if (!front_open(city,counter_location(city,i+1),&fronts[i])) continue;
-        check_enclosure(city,&fronts[i]);
         for (int j = 0; j < COUNTER_SIZE; ++j) {
             CounterPortion *p = &city->counters[i][j];
             if (!p->food || p->fish || !counter_accepts(city->story,i+1,p->food)) continue;

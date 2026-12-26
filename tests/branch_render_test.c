@@ -434,6 +434,15 @@ static void pennants(void)
         next->at = (Cell){0};
         CHECK(pick(joint) == first->id && !pick(corner));
     }
+    // A pennant beside the front corner of a 3x5 grill has the same
+    // depth as its roof. A later purchase must leave the flags visible.
+    CityBranch grill = {.id=CITY_DYNAMIC+2,.at={-4,-1},.station=GRILL,.number=3};
+    city.branches = &grill;
+    city.branch_count = 1;
+    HomeView tied = scene_homes(&game,&art);
+    CHECK(tied.count == 2 && tied.items[0].depth == tied.items[1].depth);
+    CHECK(tied.items[0].branch == &grill && tied.items[1].pennant == first);
+    free_home_view(tied);
     game.city = saved;
     art.masks[kind] = (Image){0};
     art.objects[kind] = (Texture2D){0};
