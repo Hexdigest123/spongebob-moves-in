@@ -27,8 +27,9 @@ static void finish(FirstDay *d, int index, int food)
 static void check_pots(FirstDay d, Town t)
 {
     CHECK(FIRST_POT == 44 && LAST_POT == 49 && ANCHOR_LOT == 50 && JAIL_LOT == 51);
-    CHECK(FIRST_CITY_POT == 52 && FIRST_EXTRA_POT == 58 && LAST_CITY_POT == 81 && LOT_COUNT == 82);
-    CHECK(POT_COUNT == 6 && POT_LIMIT == 36 && pot_lot(-1) == -1 && pot_lot(36) == -1);
+    CHECK(FIRST_CITY_POT == 52 && FIRST_EXTRA_POT == 58 && LAST_CITY_POT == 87 && LOT_COUNT == 88);
+    CHECK(POT_COUNT == 6 && POT_LIMIT == 42 && pot_lot(-1) == -1 && pot_lot(42) == -1);
+    CHECK(pot_lot(35) == 81 && pot_lot(36) == 82 && pot_lot(41) == 87);
     CHECK(day_pot_at(&d,(Cell){-1,-1}) == -1 && day_pot_at(NULL,(Cell){0,0}) == -1);
     d.kitchen.xp = passport_xp(FLOWER_LEVEL);
     d.kitchen.coins = 7000;
@@ -72,16 +73,20 @@ static void check_pots(FirstDay d, Town t)
     CHECK(!day_town(&bad,&t) && !day_valid(&bad));
     bad.extra_pot_flips = 1u << 23;
     CHECK(!day_town(&bad,&t) && !day_valid(&bad));
+    bad.extra_pot_flips = 1u << 29;
+    CHECK(!day_town(&bad,&t) && !day_valid(&bad));
     bad = d;
     bad.kitchen.jobs[143] = (Job){CUP_CORAL,0};
     CHECK(!day_town(&bad,&t) && !day_valid(&bad));
-    for (int i = 0; i < 6; ++i) {
+    for (int i = 30; i < POT_LIMIT; ++i) {
         bad = d;
-        bad.lots[76+i] = (Cell){seventh.x,seventh.y};
+        bad.lots[pot_lot(i)] = (Cell){seventh.x,seventh.y};
         CHECK(!day_town(&bad,&t) && !day_valid(&bad));
         bad = d;
-        bad.kitchen.jobs[156+i] = (Job){CUP_CORAL,0};
-        CHECK(!day_town(&bad,&t) && !day_valid(&bad));
+        int slot = job_slot(POTS,i);
+        CHECK(slot >= 0 && slot < JOB_COUNT);
+        bad.kitchen.jobs[slot] = (Job){CUP_CORAL,0};
+        CHECK(!day_town(&bad,&t) && !day_valid(&bad) && !day_collect(&bad,slot));
     }
     bad = d;
     bad.lot_flips = UINT64_C(1) << FIRST_EXTRA_POT;
@@ -514,6 +519,8 @@ static void check_moves(FirstDay d, Town t)
 
 static void check_capacity(FirstDay d, Town t)
 {
+    CHECK(MAX_OBJECTS == 512 && PLOT_COUNT == 12 && EXTRA_PLOTS == 81);
+    CHECK(TREE_LIMIT == 168 && TREES_PER_KIND == 42);
     const int targets[] = {25,40,55,75,100,125,150};
     const int prices[] = {75,100,150,200,250,300,400};
     CHECK(day_slots(&d, FARM) == 4 && day_plot_price(&d) == 50);
@@ -548,6 +555,7 @@ static void check_capacity(FirstDay d, Town t)
     CHECK(!day_build(&d, &t, (Object){GARDEN,9,8}));
     for (int i = PLOT_COUNT; i < PLOT_COUNT + CITY_PLOTS; ++i) {
         int slot = job_slot(FARM,i);
+        CHECK(slot >= 0 && slot < JOB_COUNT);
         CHECK(!day_can_start(&d,slot,ONION) && !day_start(&d,slot,ONION));
         FirstDay bad = d;
         bad.kitchen.jobs[slot] = (Job){ONION,0};

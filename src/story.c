@@ -224,10 +224,11 @@ static const CityBranch *production_branch(const Game *g)
 GardenStatus garden_status(const Game *g, int page)
 {
     GardenStatus status = {0};
-    GardenPage range = garden_page(day_slots(&g->day,FARM),page);
+    if (g->station != FARM && g->station != POTS) return status;
+    GardenPage range = planting_page(g->station,day_slots(&g->day,g->station),page);
     if (range.index != page) return status;
     for (int i = range.first; i < range.end; ++i) {
-        Job job = g->day.kitchen.jobs[job_slot(FARM,i)];
+        Job job = g->day.kitchen.jobs[job_slot(g->station,i)];
         if (job.food < 0) ++status.empty;
         else if (job.ticks) {
             if (!status.next_ticks || job.ticks < status.next_ticks) status.next_ticks = job.ticks;
@@ -240,7 +241,7 @@ GardenStatus garden_status(const Game *g, int page)
 // Choose once on entry. A crop ripening must never turn the page under the pointer.
 static int initial_garden_page(const Game *g)
 {
-    int pages = garden_page(day_slots(&g->day,FARM),0).pages;
+    int pages = planting_page(g->station,day_slots(&g->day,g->station),0).pages;
     if (pages <= 1) return 0;
     int full = -1, empty = -1, soonest = 0, ticks = INT_MAX;
     for (int page = 0; page < pages; ++page) {
@@ -269,8 +270,8 @@ int available_slot(const Game *g)
     int count = day_slots(&g->day,g->station);
     bool single = single_plot(g);
     int first = 0;
-    if (!single && g->station == FARM) {
-        GardenPage range = garden_page(count,g->garden_page);
+    if (!single && (g->station == FARM || g->station == POTS)) {
+        GardenPage range = planting_page(g->station,count,g->garden_page);
         first = range.first;
         count = range.end;
     }
@@ -1663,9 +1664,10 @@ static AudioCue collect_sound(int food)
 // runs these same starts against a copy, including all recipe checks.
 static int start_original_jobs(const Game *g, FirstDay *d, int food, bool all, int limit, int *vacant)
 {
-    // A Seed Shop batch uses purchase order across all pages, even with a
-    // limited budget. Only a single planting uses the visible page's Next.
-    int first = all && g->station == FARM && !single_plot(g) ? -1 : available_slot(g);
+    // Both grids use purchase order across all pages for a batch. Only a
+    // single planting uses the visible page's Next.
+    bool grid = (g->station == FARM || g->station == POTS) && !single_plot(g);
+    int first = all && grid ? -1 : available_slot(g);
     *vacant = first >= 0;
     int started = *vacant && day_start(d,first,food);
     int count = all ? day_slots(d,g->station) : 0;
@@ -1840,6 +1842,7 @@ static void flower_station(Game *g, int target)
         g->production_index = address ? -1 : day_lot_index(d,shop == FLORIST ? FLOWER_LOT : PERFUME_LOT);
     }
     g->slot = -1;
+    g->garden_page = target == POTS ? initial_garden_page(g) : 0;
     g->message_time = 0;
     g->cue = CUE_TAP;
 }
@@ -1910,8 +1913,8 @@ static int local_slot(const CityBranch *b, int slot)
 static bool planting_pickup(const Game *g, Station station, int target)
 {
     int first = 0, end = day_slots(&g->day,station);
-    if (station == FARM && g->panel == PRODUCTION_PANEL && !single_plot(g)) {
-        GardenPage page = garden_page(end,g->garden_page);
+    if (g->panel == PRODUCTION_PANEL && !single_plot(g)) {
+        GardenPage page = planting_page(station,end,g->garden_page);
         first = page.first;
         end = page.end;
     }
@@ -2793,9 +2796,8 @@ void story_action(Game *g, Action action)
         if (g->panel == NO_PANEL && g->tool == BROWSE) story_clear_job(g,value);
         break;
     case ACT_GARDEN_PAGE: {
-        if (g->panel != PRODUCTION_PANEL || g->station != FARM || g->slot != -1 ||
-            !planting_selection(g)) return;
-        GardenPage page = garden_page(day_slots(d,FARM),g->garden_page);
+        if (g->panel != PRODUCTION_PANEL || g->slot != -1 || !planting_selection(g)) return;
+        GardenPage page = planting_page(g->station,day_slots(d,g->station),g->garden_page);
         if (value < 0 || value >= page.pages || value == page.index) return;
         g->garden_page = value;
         g->message_time = 0;

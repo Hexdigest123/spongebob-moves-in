@@ -1707,7 +1707,7 @@ bool day_decode_city(FirstDay *day, const uint8_t *data, size_t size, int outer_
         next.seam_plots_hi = layout->seam_plots_hi;
         next.outer_campus = layout->outer_campus;
         next.city_plots = layout->city_plots;
-        // Garden job IDs skip the paid pot runs after plots 24, 48 and 60.
+        // Garden job IDs skip the paid pot runs after plots 24, 48, 60 and 72.
         for (int i = 0; i < next.city_plots; ++i) {
             next.extra_plots[STORY_EXTRA_PLOTS+i] = layout->tail_plots[i];
             next.kitchen.jobs[job_slot(FARM,PLOT_COUNT+i)] = layout->tail_jobs[i];

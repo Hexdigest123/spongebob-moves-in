@@ -336,8 +336,10 @@ void editor_update(Game *game, const Art *art, float dt)
     if (game->review_repeat > 0)
         game->review_repeat = game->panel == game->review_panel ? game->review_repeat-dt : 0;
     // Keep the fallback tab selected if a missing page later reappears.
-    if (game->garden_page && game->station == FARM && game->panel == PRODUCTION_PANEL)
-        game->garden_page = garden_page(day_slots(&game->day,FARM),game->garden_page).index;
+    if (game->garden_page && game->panel == PRODUCTION_PANEL && (game->station == FARM || game->station == POTS)) {
+        int slots = day_slots(&game->day,game->station);
+        game->garden_page = planting_page(game->station,slots,game->garden_page).index;
+    }
     if (game->locate_scenery) story_locate_scenery(game,art);
     if (game->panel != CLEAR_PANEL && !(game->find_left > 0 && game->find_index < 0))
         game->clear_kind = KIND_COUNT;

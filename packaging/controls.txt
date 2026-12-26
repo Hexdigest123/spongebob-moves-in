@@ -123,21 +123,23 @@ Check Live wishes before making more. Selling a shake pays 11 coins;
 growing its kelp costs 12. A matching civilian order pays 55.
 Flower pots: open the Flower Shop and place the first six for free.
 At 15 occupied civilian homes and 100 civilian meals you can have 12 pots.
-You can have 18 at 25/200, 24 at 35/300, 30 at 45/400 and 36 at 55/500.
+You can have 18 at 25/200, 24 at 35/300, 30 at 45/400, 36 at 55/500
+and 42 at 65/600. Starting at pot 37, use the tabs in Manage pots.
 Each pot after the first six costs 400 coins. Choose Build >
 Gifts or Manage pots. Each new pot earns 5 XP. Moving a pot keeps its crop.
 With a paid pot, Shift-click Flower or Cup Coral to choose how many to
 plant and check the total. Shift-click a ripe plant to collect all that
-fit. Locate in the recipe book finds a pot with the requested crop or
-an empty pot for planting. At 12, 18, 24, 30 and 36 pots, the pantry holds
-150, 210, 270, 330 and 390 of each ingredient, respectively.
+fit. Both Shift actions cover all pages. Locate in the recipe book finds
+a pot with the requested crop or an empty pot for planting.
+The first pot holds 40 of each ingredient. Each extra pot adds 10 spaces,
+up to 450 Flowers and 450 Cup Coral with 42 pots.
 You can expand pots, gardens and orchards without buying another shop.
 Placing pot seven requires Wave 44 or later (BBCI). Placing pot 13
 requires Wave 50 or later (BBCN). Back up before switching builds.
 Garden plots: earn 3 extra spaces at 5 occupied civilian homes and 20
 civilian meals, 6 total at 10/50, 12 at 15/100, 24 at 25/200, 36 at
-35/300, 48 at 45/400 and 60 at 55/500. With all 12 Story plots earned,
-you can have 72 plots and store 730 of each crop.
+35/300, 48 at 45/400, 60 at 55/500 and 72 at 65/600. With all 12 Story
+plots earned, you can have 84 plots and store 850 of each crop.
 Choose a garden plot in Build. Available Story plots come first at their
 usual prices. Each City plot costs 400 coins. No second shop is required.
 The first City plot needs Wave 35 or later (BBC9).
@@ -158,12 +160,13 @@ For ten blenders, start with 34 ripe kelp plots and 12 kelp in stock.
 Orchard: open Barg'N-Mart and choose Build > Orchard. Story unlocks
 up to six trees of each kind. At 15 occupied civilian homes and 100 meals
 you can buy up to 12 of each kind. At 25/200 you can plant 18 each, at
-35/300 24 each, at 45/400 30 each and at 55/500 36 each, 144 trees in all.
+35/300 24 each, at 45/400 30 each, at 55/500 36 each and at 65/600
+42 each, 168 trees in all.
 Find ripe tree favors a crop that fits. Click a tree or its bubble for 2-6 fruit.
 The whole crop waits if it won't fit. Moving a tree keeps the crop and timer.
 Each fruit stack holds at least six fruit per matching tree. Twelve orange
-trees give room for 72 oranges, even with one market. With 36 trees
-of a kind the pantry holds 216 of that fruit.
+trees give room for 72 oranges, even with one market. With 42 trees
+of a kind the pantry holds 252 of that fruit.
 Order bananas while cakes and Sea Salt are cooking. Start freezers in
 groups to leave enough bananas for the Bakery.
 Planting a seventh tree of any one kind requires Wave 43 or later (BBCH).
@@ -171,6 +174,8 @@ Planting a thirteenth of one kind requires Wave 49 or later (BBCM).
 Buying City plot 37, planting tree 25 of one kind or placing pot 25
 requires Wave 55 or later (BBCQ). Buying City plot 49, planting tree 31
 of one kind or placing pot 31 requires Wave 58 or later (BBCT).
+Buying City plot 61, planting tree 37 of one kind or placing pot 37
+requires Wave 60 or later (BBCV).
 Back up before switching builds.
 On a crowded street, look between Speed and Finds for activity timers
 and rewards. You can claim them even with a full fruit pantry.

@@ -998,6 +998,18 @@ static Action work_targets(Ui *ui, Viewport window, const Rectangle *boxes, int 
 // both corner trees inside the window, leaving the starter road clear.
 static Cell orchard_cell(int i, int trees)
 {
+    if (trees == 168) {
+        // Six rows beside the road, then taper both ends to keep the
+        // remaining 84 crowns in view. Leave (18,31) for the last lime.
+        if (i < 84) return (Cell){4+i%14,20+i/14};
+        i -= 84;
+        int row = 0;
+        for (int width = 19; i >= width; width -= 2) {
+            i -= width;
+            ++row;
+        }
+        return (Cell){4+row+i,26+row};
+    }
     if (trees == 144) {
         int y = 20+i/12;
         return (Cell){6+i%12+(y > 28 ? y-28 : 0),y};
@@ -1008,6 +1020,7 @@ static Cell orchard_cell(int i, int trees)
 
 static Vector2 orchard_center(const FirstDay *d, int trees)
 {
+    if (trees == 168) return project(11.25f,23.75f);
     // At 144 trees the outer diagonals are -22 and -3, even after moving the last lime.
     if (trees == 144) return project(12.25f,24.75f);
     const FruitTree *first = &d->trees[0], *last = &d->trees[trees-1];
@@ -1244,14 +1257,15 @@ static void central_shops(Ui *ui, Viewport window, const Action *hits, int n)
         {12,27},{18,27},{15,30},{9,25},{28,14},{5,15},{31,17},{26,14},
         {1,5},{1,10},{33,26},{32,11},{33,20},{34,15},{34,17},{33,23}
     };
-    // At 498, turn the shops so more of their numbers face the open grid.
-    // Pinning the menu here used to lose all sixteen clearing stars.
+    // At 498 and 572, turn shops so more of their numbers face the open grid.
+    // At 572 the staggered grid lost 28 ripe trees and all sixteen stars.
     static const struct { int x,y,facing; } turned[] = {
         {15,20,2},{15,16,3},{12,20,2},{9,16,0},{19,20,2},{23,17,1},{6,17,2},{10,28,1},
         {15,25,2},{22,20,0},{20,23,0},{12,24,3},{25,16,3},{8,20,2},{4,17,2},{10,22,0},
         {1,19,2},{28,17,3},{5,20,2},{25,20,0},{23,24,0},{18,25,1},{8,22,2},{18,31,1},
         {12,28,2},{18,27,0},{15,30,0},{9,25,0},{28,14,2},{6,24,1},{31,17,2},{26,14,0},
-        {32,20,2},{28,20,2},{21,27,1},{20,30,1},{18,33,0},{7,15,3},{1,16,3},{24,14,1}
+        {32,20,2},{28,20,2},{21,27,1},{20,30,1},{18,33,0},{7,15,3},{1,16,3},{24,14,1},
+        {8,30,2},{32,11,3},{6,26,2},{11,33,3},{31,14,2},{26,23,1},{26,25,2},{10,20,0}
     };
     FirstDay *d = &game.day;
     Town sites = game.town;
@@ -1260,14 +1274,15 @@ static void central_shops(Ui *ui, Viewport window, const Action *hits, int n)
     for (int i = sites.count-1; i >= 0; --i)
         if (orchard_kind(sites.objects[i].kind)) CHECK(town_remove(&sites,i));
     int planted = 0, orchard = day_trees(d,-1);
-    CityBranch old[sizeof blocks/sizeof *blocks];
-    bool six = city_locations(game.city,GRILL,true) == 6;
-    CHECK(city_branch_count(game.city) == (six ? 40 : 32));
-    if (orchard == 144) CHECK(city_branch_count(game.city) == sizeof turned/sizeof *turned);
+    CityBranch old[sizeof turned/sizeof *turned];
+    int locations = city_locations(game.city,GRILL,true);
+    CHECK(city_branch_count(game.city) == 8u*(locations-1));
+    if (orchard >= 144) CHECK(city_branch_count(game.city) == (orchard == 168 ? 48 : 40));
+    else CHECK(city_branch_count(game.city) <= sizeof blocks/sizeof *blocks);
     for (size_t i = 0; i < city_branch_count(game.city); ++i) {
         CityBranch *b = &game.city->branches[i];
         old[i] = *b;
-        if (orchard == 144) {
+        if (orchard >= 144) {
             b->at = (Cell){turned[i].x,turned[i].y};
             b->facing = turned[i].facing;
             int kind = chain_kind(b->station);
@@ -1278,10 +1293,10 @@ static void central_shops(Ui *ui, Viewport window, const Action *hits, int n)
         CHECK(town_place_facing(&sites,footprints,branch_object(b),-1,b->facing));
     }
 
-    Vector2 focus = orchard == 144 ? (Vector2){17.5f,16} :
-                    six ? (Vector2){16.6875f,15.625f} : (Vector2){19,14};
+    Vector2 focus = orchard >= 144 ? (Vector2){17.5f,16} :
+                    locations == 6 ? (Vector2){16.6875f,15.625f} : (Vector2){19,14};
     game.camera = (TownCamera){project(focus.x,focus.y),ZOOM_MIN+1};
-    TownCamera pan = {orchard == 144 ? project(18.5f,17) : project(17.25f,15.75f),ZOOM_MIN+1};
+    TownCamera pan = {orchard >= 144 ? project(18.5f,17) : project(17.25f,15.75f),ZOOM_MIN+1};
     for (int y = 1; y < TOWN_SIZE && planted < orchard; ++y)
         for (int x = 1; x < TOWN_SIZE && planted < orchard; ++x) {
             if (!in_view(cell_screen(game.camera,x,y)) || !in_view(cell_screen(pan,x,y))) continue;
@@ -1294,7 +1309,7 @@ static void central_shops(Ui *ui, Viewport window, const Action *hits, int n)
             ++planted;
         }
     CHECK(planted == orchard && day_town(d,&game.town));
-    game.walkers[SPONGEBOB].position = six ? (Vector2){focus.x+6,focus.y-6} : (Vector2){23,10};
+    game.walkers[SPONGEBOB].position = locations >= 6 ? (Vector2){focus.x+6,focus.y-6} : (Vector2){23,10};
     game.activity_open = false;
     CHECK(pickup_targets(ui,NULL) == n);
     pin_activity_popup(&game);
@@ -1339,6 +1354,17 @@ static void central_shops(Ui *ui, Viewport window, const Action *hits, int n)
     CHECK(day_town(d,&game.town));
 }
 
+// Match the review capture's roof, crown and scenery bounds without a window.
+static void pickup_dimensions(int kind)
+{
+    const char *path = catalog[kind].path;
+    const char *root = strncmp(path,"desktop/",8) ? "assets/moves-in" : "assets";
+    Image image = LoadImage(TextFormat("%s/%s",root,path));
+    CHECK(IsImageValid(image));
+    art.objects[kind] = (Texture2D){.id=1,.width=image.width,.height=image.height};
+    UnloadImage(image);
+}
+
 // Check every pickup with the activity menu, both ground finds and the
 // discovery banner open. Block the pot ingredients and limes without losing hits.
 static int crowded_pickups(Ui *ui, const Town *sites, Action *hits, int n)
@@ -1380,9 +1406,9 @@ static int crowded_pickups(Ui *ui, const Town *sites, Action *hits, int n)
         shop_labels(boxes,n);
         painted_pickups(boxes,hits,n);
         work_targets(ui,window,boxes,n);
-        // Check every hit circle at each size. Save the largest town's
-        // repeated full-menu passes for the 498-target layouts below.
-        if (orchard == 144) {
+        // Check every hit circle at each size. Save repeated full-menu
+        // passes in the largest towns for the layouts with all 16 stars.
+        if (orchard >= 144) {
             for (int i = 0; i < n-1; ++i) pickup_point(window,boxes,i);
             Action last = pickup_hit(window,boxes,n-1);
             CHECK(last.type == ACT_HARVEST_TREE && last.value == orchard-1);
@@ -1414,15 +1440,20 @@ static int crowded_pickups(Ui *ui, const Town *sites, Action *hits, int n)
 
     // All sixteen clearings can also be ready. These are the last bubbles
     // added to the grid, so a layout that runs out of cells loses their stars.
-    for (int kind = KELP; kind <= DRIFTWOOD; ++kind)
-        art.objects[kind] = (Texture2D){.id=1,.width=64,.height=64};
+    for (int kind = KELP; kind <= DRIFTWOOD; ++kind) {
+        if (orchard == 168) pickup_dimensions(kind);
+        else art.objects[kind] = (Texture2D){.id=1,.width=64,.height=64};
+    }
     int extra = 0;
     // Include the outer rows of sand once the shops occupy the interior.
-    int margin = orchard == 144 ? 0 : fields ? 2 : 4;
+    int margin = orchard >= 144 ? 0 : fields ? 2 : 4;
     for (int y = margin; y < TOWN_SIZE-margin && extra < CLEAR_JOB_COUNT; ++y)
         for (int x = margin; x < TOWN_SIZE-margin && extra < CLEAR_JOB_COUNT; ++x) {
             // Keep the new edge shops clear and the eastern roots inside the 0.8x view.
-            if (locations == 6 && (x < 4 || x-y > 25)) continue;
+            if (orchard == 168) {
+                // Include the free western edge, but avoid the two clipped corners.
+                if (y-x > 22 || x-y > 25 || (x < 4 && y < 5)) continue;
+            } else if (locations == 6 && (x < 4 || x-y > 25)) continue;
             Cell cell = {x,y};
             SceneryHit piece;
             if (town_at(sites,footprints,cell) >= 0 || day_find_at(&game.day,cell) >= 0 ||
@@ -1436,7 +1467,8 @@ static int crowded_pickups(Ui *ui, const Town *sites, Action *hits, int n)
             hits[n++] = (Action){ACT_CLEAR_JOB,extra++};
         }
     CHECK(n == initial+16);
-    if (orchard == 144) CHECK(n == 498);
+    if (orchard == 168) CHECK(n == 572);
+    else if (orchard == 144) CHECK(n == 498);
     else if (orchard == 120) CHECK(n == (locations == 6 ? 456 : 424));
     else CHECK(n == (fields ? 382 : 350));
     // At higher zoom some shops leave the view. All trees still fit,
@@ -1446,8 +1478,8 @@ static int crowded_pickups(Ui *ui, const Town *sites, Action *hits, int n)
     if (fields) {
         // Pan clear of the popup so both ground finds can be clicked too.
         int x = orchard == 120 ? 15 : 19;
-        game.camera = (TownCamera){locations == 6 ? project(20,22) : project(x,11),ZOOM_MIN};
-        game.walkers[SPONGEBOB].position = locations == 6 ? (Vector2){24,18} : (Vector2){x-5,16};
+        game.camera = (TownCamera){locations >= 6 ? project(20,22) : project(x,11),ZOOM_MIN};
+        game.walkers[SPONGEBOB].position = locations >= 6 ? (Vector2){24,18} : (Vector2){x-5,16};
         pin_activity_popup(&game);
         CHECK(pickup_targets(ui,boxes) == n);
         shop_labels(boxes,n);
@@ -1614,19 +1646,20 @@ static void full_garden_pickups(Ui *ui, int plots, int limit)
 {
     FirstDay *d = &game.day;
     Kitchen *k = &d->kitchen;
-    int slot = plots == 72 ? 155 : plots == 60 ? 137 : 113;
+    int slot = plots == 84 ? 173 : plots == 72 ? 155 : plots == 60 ? 137 : 113;
     CHECK(job_slot(FARM,plots-1) == slot && day_slots(d,FARM) == plots);
     for (int i = 0; i < 6; ++i) CHECK(job_slot(POTS,6+i) == 84+i);
     for (int i = 0; i < 24; ++i) CHECK(job_slot(FARM,24+i) == 90+i);
-    // At 72 plots the newest garden jobs are bracketed by pot jobs 143 and 156.
-    int flower = plots == 72 ? 143 : 84, coral = plots == 72 ? 156 : 89;
+    // Bracket the newest garden jobs with the adjacent pot jobs.
+    int flower = plots >= 72 ? slot-12 : 84, coral = plots >= 72 ? slot+1 : 89;
     CHECK(day_start(d,flower,SEA_FLOWER) && day_start(d,coral,CUP_CORAL));
     const int crops[] = {LETTUCE,TOMATO,ONION,FOOD_KELP};
     for (int i = 0; i < plots-1; ++i) CHECK(day_start(d,job_slot(FARM,i),crops[i%4]));
 
     // The last plot is the only vacancy. Its running job must follow a move, and
     // the recipe book must still find its timer at the shared Seed Shop.
-    if (plots == 72) garden_vacancies(d,0,0x80);
+    uint64_t last_bit = plots == 84 ? 0x80000 : 0x80;
+    if (plots >= 72) garden_vacancies(d,0,last_bit);
     else garden_vacancies(d,UINT64_C(1)<<(plots-1),0);
     CHECK(ui_recipe_ready(&game,POTATO));
     Cell old = d->extra_plots[plots-START_PLOTS-1], moved = {28,plots >= 60 ? 30 : 24};
@@ -1682,13 +1715,13 @@ static void full_garden_pickups(Ui *ui, int plots, int limit)
     CHECK(game.panel == NO_PANEL && game.pickups.count == count+plots-2 && strstr(game.message,"2 waiting"));
     CHECK(k->stock[POTATO] == limit-1 && k->jobs[slot].food == POTATO && k->jobs[slot-1].food == ONION);
     CHECK(k->jobs[flower].food == SEA_FLOWER && k->jobs[coral].food == CUP_CORAL);
-    if (plots == 72) garden_vacancies(d,UINT64_MAX,0x3f);
+    if (plots >= 72) garden_vacancies(d,UINT64_MAX,last_bit/2-1);
     CHECK(pickup_targets(ui,boxes) == 4);
     CHECK(day_sell(d,POTATO,1));
     game.pointer = center(boxes[3]);
     editor_action(&game,menus(&game,&art,false));
     CHECK(k->jobs[slot].food == -1 && game.pickups.count == count+plots-1);
-    if (plots == 72) garden_vacancies(d,UINT64_MAX,0xbf);
+    if (plots >= 72) garden_vacancies(d,UINT64_MAX,last_bit | (last_bit/2-1));
     CHECK(ui_producer_target(&game,POTATO,&seconds).value == SEED_SHOP && seconds == -1);
     for (int food = 0; food < FOOD_COUNT; ++food)
         if (recipes[food].station == FARM)
@@ -1701,7 +1734,7 @@ static void full_garden_pickups(Ui *ui, int plots, int limit)
     click(ACT_DISCARD_BATCH,slot-1);
     expected.kitchen.jobs[slot-1] = (Job){-1,0};
     CHECK(!memcmp(d,&expected,sizeof expected) && pickup_targets(ui,NULL) == 2);
-    if (plots == 72) garden_vacancies(d,UINT64_MAX,0xff);
+    if (plots >= 72) garden_vacancies(d,UINT64_MAX,2*last_bit-1);
 }
 
 static void offline_pickups(int locations, int plots, int trees, int pots, int fruit_limit, int expected_targets)
@@ -1731,10 +1764,11 @@ static void offline_pickups(int locations, int plots, int trees, int pots, int f
     d->extra_freezers = FREEZER_COUNT-1;
     d->gifts[0].extra_slots = d->gifts[1].extra_slots = GIFT_SLOTS-1;
     d->city_plots = plots-PLOT_COUNT;
+    int edge_plots = plots == 84 ? 36 : plots == 72 ? 18 : 0;
     for (int i = 0; i < plots-START_PLOTS; ++i) {
-        // The extra twelve plots and six pots would otherwise occupy the central shop sites.
-        if (plots == 72 && i < 18) {
-            Cell c = {8+i,1};
+        // Keep the central shop sites clear as each new garden and pot run opens.
+        if (i < edge_plots) {
+            Cell c = {8+i%18,1+i/18};
             CHECK(town_place(&sites,footprints,(Object){GARDEN,c.x,c.y},-1));
             d->extra_plots[i] = c;
         } else d->extra_plots[i] = place_site(&sites,GARDEN);
@@ -1754,9 +1788,11 @@ static void offline_pickups(int locations, int plots, int trees, int pots, int f
         for (int i = 0; i < slots; ++i) {
             int slot = job_slot(s,i);
             CHECK(slot >= 0 && slot < JOB_COUNT && job_station(slot) == (Station)s);
-            if (s == FARM && i >= 60) CHECK(slot == 144+(i-60));
+            if (s == FARM && i >= 72) CHECK(slot == 162+(i-72));
+            else if (s == FARM && i >= 60) CHECK(slot == 144+(i-60));
             else if (s == FARM && i >= 48) CHECK(slot == 126+(i-48));
-            if (s == POTS && i >= 30) CHECK(slot == 156+(i-30) && pot_lot(i) == 76+(i-30));
+            if (s == POTS && i >= 36) CHECK(slot == 174+(i-36) && pot_lot(i) == 82+(i-36));
+            else if (s == POTS && i >= 30) CHECK(slot == 156+(i-30) && pot_lot(i) == 76+(i-30));
             else if (s == POTS && i >= 24) CHECK(slot == 138+(i-24) && pot_lot(i) == 70+(i-24));
             CHECK(d->kitchen.jobs[slot].food == -1);
             // Both ingredients can be blocked at once. Keep the first twelve
@@ -1769,14 +1805,48 @@ static void offline_pickups(int locations, int plots, int trees, int pots, int f
     CityBranch shops[(BRANCH_LIMIT-1)*STATION_COUNT] = {0};
     City city = {.story=d,.attached=true,.branches=shops,.branch_capacity=sizeof shops/sizeof *shops};
     game.city = &city;
+    CityHome homes[65] = {0};
+    if (locations == 7) {
+        // Finished civilian homes earn the seventh address. Keep their rent
+        // offscreen so only the sixteen Story rents share the pickup grid.
+        city.homes = homes;
+        city.home_count = city.home_capacity = sizeof homes/sizeof *homes;
+        for (size_t i = 0; i < city.home_count; ++i) {
+            Cell at = {96+3*(i%13),3*(i/13)};
+            homes[i] = (CityHome){.id=CITY_DYNAMIC+2*i,.fish=CITY_DYNAMIC+2*i+1,
+                                  .at=at,.cell=at,.next=at,.phase=HOUSE_INSIDE};
+        }
+        homes[0].wish.served = 600;
+        CityProgress progress = city_progress(&city);
+        CHECK(progress.homes == 65 && progress.meals == 600);
+        CHECK(city_plot_limit(&city,d) == 84 && city_orchard_capacity(&city,d) == 168);
+        CHECK(city_pot_limit(&city,d) == 42);
+        for (int i = 0; i < TREE_TYPES; ++i) CHECK(city_tree_limit(&city,d,APPLE_TREE+i) == 42);
+        for (int s = 0; s < STATION_COUNT; ++s)
+            if (branch_slots(s)) CHECK(city_allowance(progress,s) == 7);
+    }
     for (int number = 2; number <= locations; ++number) {
         for (int s = 0; s < STATION_COUNT; ++s) {
             if (!branch_slots(s)) continue;
             CityBranch *b = &shops[city.branch_count++];
-            b->id = CITY_DYNAMIC+2*city.branch_count;
+            b->id = CITY_DYNAMIC+2*(city.home_count+city.branch_count);
             b->number = number;
             b->station = s;
-            if (trees == 144 && number == 5 && gift_item(foods[s])) {
+            if (trees == 168) {
+                // Fit all 48 branches around the orchard, leaving the two move
+                // destinations clear. Each row is one address in station order.
+                static const Cell ring[] = {
+                    {1,5},{26,1},{1,10},{32,11},{1,14},{6,2},{25,14},{27,14},
+                    {29,14},{32,14},{4,16},{7,15},{15,15},{10,15},{27,16},{1,17},
+                    {32,17},{1,19},{26,19},{29,19},{19,20},{10,17},{22,20},{23,17},
+                    {1,22},{29,22},{32,22},{19,23},{22,23},{25,17},{24,20},{7,18},
+                    {25,23},{28,25},{31,26},{22,27},{25,28},{28,28},{20,29},{22,30},
+                    {24,31},{27,31},{11,32},{14,32},{17,32},{20,32},{22,32},{20,34}
+                };
+                CHECK(city.branch_count <= sizeof ring/sizeof *ring);
+                b->at = ring[city.branch_count-1];
+                CHECK(town_place(&sites,footprints,branch_object(b),-1));
+            } else if (trees == 144 && number == 5 && gift_item(foods[s])) {
                 // The next free site at (4,28) is outside the 0.8x view.
                 b->at = s == FLORIST ? (Cell){32,11} : (Cell){25,29};
                 CHECK(town_place(&sites,footprints,branch_object(b),-1));
@@ -1812,22 +1882,22 @@ static void offline_pickups(int locations, int plots, int trees, int pots, int f
     if (locations >= 5) {
         // Enable the ninth activity row and use the real roof proportions.
         d->lots[FIELDS_LOT] = place_site(&sites,FIELDS_SIGN);
-        for (int s = 0; s < STATION_COUNT; ++s) {
-            int kind = chain_kind(s);
-            if (kind < 0) continue;
-            const char *root = s == SHAKE_BAR ? "assets" : "assets/moves-in";
-            Image image = LoadImage(TextFormat("%s/%s",root,catalog[kind].path));
-            CHECK(IsImageValid(image));
-            art.objects[kind] = (Texture2D){.id=1,.width=image.width,.height=image.height};
-            UnloadImage(image);
+        for (int s = 0; s < STATION_COUNT; ++s)
+            if (chain_kind(s) >= 0) pickup_dimensions(chain_kind(s));
+        if (trees == 168) {
+            for (int i = 0; i < TREE_TYPES; ++i) pickup_dimensions(APPLE_TREE+i);
+            for (size_t i = 0; i < city.branch_count; ++i) CHECK(city_branch_jobs_valid(&city,&shops[i]));
         }
-        const struct { int food, five, six; } limits[] = {
-            {BURGER,75,85},{PATTY,85,95},{BUN,100,115},{CROUTONS,152,176},{BANANA_BREAD,90,105},
-            {BANANA,130,150},{APPLE_JUICE,55,65},{KELP_SHAKE,50,60},{SEA_SALT,180,215},
-            {BANANA_ICE,190,225},{BOUQUET,180,215},{CAPSIZE,180,215}
+        const struct { int food, five, six, seven; } limits[] = {
+            {BURGER,75,85,95},{PATTY,85,95,105},{BUN,100,115,130},{CROUTONS,152,176,200},
+            {BANANA_BREAD,90,105,120},{BANANA,130,150,170},{APPLE_JUICE,55,65,75},
+            {KELP_SHAKE,50,60,70},{SEA_SALT,180,215,250},{BANANA_ICE,190,225,260},
+            {BOUQUET,180,215,250},{CAPSIZE,180,215,250}
         };
-        for (size_t i = 0; i < sizeof limits/sizeof *limits; ++i)
-            CHECK(city_stock_limit(&city,d,limits[i].food) == (locations == 6 ? limits[i].six : limits[i].five));
+        for (size_t i = 0; i < sizeof limits/sizeof *limits; ++i) {
+            int limit = locations == 7 ? limits[i].seven : locations == 6 ? limits[i].six : limits[i].five;
+            CHECK(city_stock_limit(&city,d,limits[i].food) == limit);
+        }
     }
     int pot_limit = 40+10*(pots-1);
     CHECK(day_slots(d,POTS) == pots && day_stock_limit(d,SEA_FLOWER) == pot_limit &&
@@ -1910,11 +1980,15 @@ static void offline_pickups(int locations, int plots, int trees, int pots, int f
     }
     CHECK(plot == plots && pot == pots && (size_t)branch == city.branch_count);
     if (plots == 72) CHECK(originals == 162 && batches == 160 && rents == 16);
-    if (locations == 6) {
-        // The last perfume batch belongs to shop six. Dragging a meal suppresses
+    if (plots == 84) {
+        CHECK(originals == 180 && batches == 192 && rents == 16);
+        CHECK(hits[n-trees-1].value == 335 && branch_target(PERFUMERY,7) == 136);
+    }
+    if (locations >= 6) {
+        // The last perfume batch belongs to the newest shop. Dragging a meal suppresses
         // pickups; a full pantry must keep that exact batch and its XP pending.
         int i = n-trees-1;
-        const CityBranch *last = city_numbered(&city,PERFUMERY,6);
+        const CityBranch *last = city_numbered(&city,PERFUMERY,locations);
         CHECK(last == &shops[city.branch_count-1] && hits[i].type == ACT_BRANCH_PICKUP);
         game.drag_food = BURGER;
         CHECK(pixel_hit(window,center(boxes[i])).type != ACT_BRANCH_PICKUP);
@@ -1923,7 +1997,7 @@ static void offline_pickups(int locations, int plots, int trees, int pots, int f
         d->kitchen.stock[CAPSIZE] = city_stock_limit(&city,d,CAPSIZE);
         editor_action(&game,pickup_hit(window,boxes,i));
         CHECK(game.panel == FULL_PANEL && game.branch_selected == last->id && game.full_food == CAPSIZE);
-        CHECK(game.full_slot == branch_target(PERFUMERY,6)*JOB_COUNT+job_slot(PERFUMERY,6));
+        CHECK(game.full_slot == branch_target(PERFUMERY,locations)*JOB_COUNT+job_slot(PERFUMERY,6));
         CHECK(last->jobs[6].food == CAPSIZE && d->kitchen.xp == xp && !game.pickups.count);
         click(ACT_CLOSE,0);
         d->kitchen.stock[CAPSIZE] = 0;
@@ -1989,6 +2063,7 @@ static void offline_pickups(int locations, int plots, int trees, int pots, int f
     else orchard_regrowth(&ui,fruit_limit);
     if (plots == 60) full_garden_pickups(&ui,60,610);
     if (plots == 72) full_garden_pickups(&ui,72,730);
+    if (plots == 84) full_garden_pickups(&ui,84,850);
     memset(art.objects,0,sizeof art.objects);
     game.city = NULL;
 }
@@ -2052,7 +2127,7 @@ static void pot_locator(Ui *ui, Viewport window, int last, int pots, int limit)
 {
     FirstDay *d = &game.day;
     Kitchen *k = &d->kitchen;
-    int slot = pots == 36 ? 161 : pots == 30 ? 143 : 125;
+    int slot = pots == 42 ? 179 : pots == 36 ? 161 : pots == 30 ? 143 : 125;
     for (int i = 0; i < pots; i += 2) CHECK(day_start(d,job_slot(POTS,i),CUP_CORAL));
     CHECK(empty_planting_slots(d,POTS) == (UINT64_C(1)<<(pots-1)));
     CHECK(story_pot_target(&game,SEA_FLOWER) == pots-1 && ui_recipe_ready(&game,SEA_FLOWER));
@@ -2122,13 +2197,14 @@ static void pot_pickups(int homes, int meals, int pots, int limit)
     CHECK(passport_claim(d,PASSPORT_LAST,NULL));
     CHECK(day_town(d,&game.town) && city_sync_story(city,&game.town));
     for (int i = 0; i < homes; ++i) {
-        // Leave the last two rows of the pot garden clear for pots 25–36.
-        int x = i >= 53 ? 28+2*(i-53) : 1+2*(i%15);
-        CHECK(city_house_buy(city,&game.town,(Cell){x,33-3*(i/15)},1));
-        if (i == 44 || i == 54) {
-            city->homes[0].wish.served = i == 44 ? 400 : 500;
+        // Keep the pot bed (20–25,20–26) and the move destination clear.
+        int x = i >= 57 ? 1+2*(i-57) : i >= 53 ? 28+2*(i-53) : 1+2*(i%15);
+        int y = i >= 57 ? 21 : 33-3*(i/15);
+        CHECK(city_house_buy(city,&game.town,(Cell){x,y},1));
+        if (i == 44 || i == 54 || i == 64) {
+            city->homes[0].wish.served = 10*(i-4);
             CHECK(city_progress(city).homes == (size_t)i); // Last house still under construction.
-            int previous = i == 44 ? 24 : 30;
+            int previous = 6*((i-4)/10);
             grower_limits(city,d,2*previous,4*previous,previous);
         }
         city_houses_away(city,HOUSE_BUILD,false);
@@ -2139,12 +2215,13 @@ static void pot_pickups(int homes, int meals, int pots, int limit)
     }
     city->homes[0].wish.served = meals;
     grower_limits(city,d,2*pots,4*pots,pots);
-    CHECK(LOT_COUNT == 82 && JOB_COUNT == 162);
-    CHECK(pot_lot(36) == -1 && job_slot(POTS,36) == -1 && job_slot(FARM,72) == -1);
+    CHECK(LOT_COUNT == 88 && JOB_COUNT == 180);
+    CHECK(pot_lot(42) == -1 && job_slot(POTS,42) == -1 && job_slot(FARM,84) == -1);
     for (int i = 0; i < pots; ++i) {
         Object pot = {FLOWER_POT,20+i%6,20+i/6};
         CHECK(city_begin_build(city,d,&game.town,pot,0));
-        if (i >= 30) CHECK(pot_lot(i) == 76+(i-30) && job_slot(POTS,i) == 156+(i-30));
+        if (i >= 36) CHECK(pot_lot(i) == 82+(i-36) && job_slot(POTS,i) == 174+(i-36));
+        else if (i >= 30) CHECK(pot_lot(i) == 76+(i-30) && job_slot(POTS,i) == 156+(i-30));
         else if (i >= 24) CHECK(pot_lot(i) == 70+(i-24) && job_slot(POTS,i) == 138+(i-24));
         else if (i >= 12) CHECK(pot_lot(i) == 58+(i-12) && job_slot(POTS,i) == 114+(i-12));
         CHECK(day_slots(d,POTS) == i+1);
@@ -2216,7 +2293,9 @@ static void pot_pickups(int homes, int meals, int pots, int limit)
 
 // At 0.8x the 55 shop numbers split the space between the tray and the
 // right-hand activity menu into small gaps. Put the orchard around them.
-enum { SEVEN_PICKUPS = 162+192+144+16+16 };
+typedef struct {
+    int plots, pots, trees, jobs, targets, fruit, flowers, xp;
+} SevenTown;
 
 static Cell seven_site(Town *sites, int kind)
 {
@@ -2233,7 +2312,7 @@ static Cell seven_site(Town *sites, int kind)
     return (Cell){-1,-1};
 }
 
-static void seven_town(City *city)
+static void seven_town(City *city, SevenTown size)
 {
     // One row per location. The opening grill already occupies its site.
     static const Cell blocks[][8] = {
@@ -2264,7 +2343,7 @@ static void seven_town(City *city)
     d->growth_orders = 150;
     d->kelp_harvests = 14;
     d->extra_freezers = d->gifts[0].extra_slots = d->gifts[1].extra_slots = 6;
-    d->city_plots = 72-PLOT_COUNT;
+    d->city_plots = size.plots-PLOT_COUNT;
     for (int row = 0; row < 7; ++row)
         for (int j = row ? 0 : 1; j < 8; ++j) {
             Station station = chains[j].station;
@@ -2289,11 +2368,7 @@ static void seven_town(City *city)
     for (int kind = 0; kind < KIND_COUNT; ++kind) {
         if (!branch_slots(building_station(kind)) && !orchard_kind(kind) &&
             !(kind >= KELP && kind <= DRIFTWOOD && kind != DAVE_HOME)) continue;
-        const char *root = kind == KELPSHAKE ? "assets" : "assets/moves-in";
-        Image image = LoadImage(TextFormat("%s/%s",root,catalog[kind].path));
-        CHECK(IsImageValid(image));
-        art.objects[kind] = (Texture2D){.id=1,.width=image.width,.height=image.height};
-        UnloadImage(image);
+        pickup_dimensions(kind);
     }
     // Keep both finds on open sand between the two possible popup positions.
     CHECK(day_finds_step(d,&sites,30*SIM_HZ) == 3);
@@ -2314,49 +2389,53 @@ static void seven_town(City *city)
             else d->clearing[clears++] = (ClearingJob){c,0,piece.kind,1};
         }
     CHECK(clears == 16);
-    for (int lot = 0; lot < LOT_COUNT; ++lot)
+    for (int lot = 0; lot <= pot_lot(size.pots-1); ++lot)
         if (!day_placed(d,lot) && (build_ticks(lot) || lot == FIELDS_LOT || lot_kinds[lot] == FLOWER_POT))
             d->lots[lot] = seven_site(&sites,lot_kinds[lot]);
-    for (int i = 0; i < 72-START_PLOTS; ++i) d->extra_plots[i] = seven_site(&sites,GARDEN);
+    for (int i = 0; i < size.plots-START_PLOTS; ++i) d->extra_plots[i] = seven_site(&sites,GARDEN);
     d->tree_seed = 1;
-    for (int i = 0; i < 144; ++i) {
+    for (int i = 0; i < size.trees; ++i) {
         int kind = APPLE_TREE+i%TREE_TYPES;
         Cell c = seven_site(&sites,kind);
         d->trees[i] = (FruitTree){kind,c.x,c.y,1,kind == APPLE_TREE ? 5 : 6};
     }
-    d->kitchen.stock[APPLE] = 6; // 15 market batches and 36 five-apple trees fill 216.
-    CHECK(day_slots(d,FARM) == 72 && day_slots(d,POTS) == 36 && day_town(d,&game.town));
+    // Fifteen market batches plus five apples per tree fill the last spaces.
+    d->kitchen.stock[APPLE] = size.fruit-30-5*(size.trees/TREE_TYPES);
+    CHECK(day_slots(d,FARM) == size.plots && day_slots(d,POTS) == size.pots && day_town(d,&game.town));
     for (int s = 0; s < STATION_COUNT; ++s)
         for (int i = 0; i < day_slots(d,s); ++i) {
             int slot = job_slot(s,i);
             CHECK((unsigned)slot < JOB_COUNT && d->kitchen.jobs[slot].food == -1);
-            if (s == FARM && i >= 60) CHECK(slot == 144+(i-60));
-            if (s == POTS && i >= 30) CHECK(slot == 156+(i-30) && pot_lot(i) == 76+(i-30));
+            if (s == FARM && i >= 60) CHECK(slot == (i < 72 ? 144+(i-60) : 162+(i-72)));
+            if (s == POTS && i >= 30) {
+                CHECK(slot == (i < 36 ? 156+(i-30) : 174+(i-36)));
+                CHECK(pot_lot(i) == 76+(i-30));
+            }
             d->kitchen.jobs[slot] = (Job){s == POTS && i >= 12 ? CUP_CORAL : foods[s],1};
         }
     const struct { int food, limit; } limits[] = {
-        {SEA_FLOWER,390},{CUP_CORAL,390},{BURGER,95},{PATTY,105},{BUN,130},{CROUTONS,200},
+        {SEA_FLOWER,size.flowers},{CUP_CORAL,size.flowers},{BURGER,95},{PATTY,105},{BUN,130},{CROUTONS,200},
         {BANANA_BREAD,120},{BANANA,170},{APPLE_JUICE,75},{KELP_SHAKE,70},{SEA_SALT,250},
         {BANANA_ICE,260},{BOUQUET,250},{CAPSIZE,250}
     };
     for (size_t i = 0; i < sizeof limits/sizeof *limits; ++i)
         CHECK(city_stock_limit(city,d,limits[i].food) == limits[i].limit);
     for (int i = 0; i < FOOD_COUNT; ++i)
-        if (recipes[i].station == FARM) CHECK(city_stock_limit(city,d,i) == 730);
+        if (recipes[i].station == FARM) CHECK(city_stock_limit(city,d,i) == (size.plots == 72 ? 730 : 850));
     for (int i = 0; i < TREE_TYPES; ++i)
-        CHECK(day_trees(d,APPLE_TREE+i) == 36 && city_stock_limit(city,d,tree_defs[i].food) == 216);
+        CHECK(day_trees(d,APPLE_TREE+i) == size.trees/TREE_TYPES && city_stock_limit(city,d,tree_defs[i].food) == size.fruit);
     for (size_t i = 0; i < city->branch_count; ++i) CHECK(city_branch_jobs_valid(city,&city->branches[i]));
     d->saved_at = 1;
     city_houses_away(city,86400*SIM_HZ,false);
     day_elapsed(d,d->saved_at+86400*SIM_HZ);
 }
 
-static void seven_layouts(Ui *ui, Viewport window, Action *hits, Rectangle *boxes)
+static void seven_layouts(Ui *ui, Viewport window, Action *hits, Rectangle *boxes, SevenTown size)
 {
     FirstDay *d = &game.day;
     Kitchen before = d->kitchen;
-    d->kitchen.stock[SEA_FLOWER] = d->kitchen.stock[CUP_CORAL] = 390;
-    d->kitchen.stock[FOOD_LIME] = 216;
+    d->kitchen.stock[SEA_FLOWER] = d->kitchen.stock[CUP_CORAL] = size.flowers;
+    d->kitchen.stock[FOOD_LIME] = size.fruit;
     for (int i = 0; i < UI_COUNT; ++i) art.ui[i].id = i+1;
     for (int i = 0; i < FOOD_COUNT; ++i) art.food[i].id = UI_COUNT+i+1;
     game.discovery = CROUTONS;
@@ -2384,14 +2463,14 @@ static void seven_layouts(Ui *ui, Viewport window, Action *hits, Rectangle *boxe
         }
         game.discovery_ticks = 5*SIM_HZ;
         game.activity_open = false;
-        CHECK(pickup_targets(ui,NULL) == SEVEN_PICKUPS);
+        CHECK(pickup_targets(ui,NULL) == size.targets);
         pin_activity_popup(&game);
         CHECK(game.activity_open && (s == 1 ? game.activity_box.x < 200 : game.activity_box.x >= 980));
         for (int banner = 1; banner >= 0; --banner) {
             int n = pickup_targets(ui,boxes);
-            if (n != SEVEN_PICKUPS) fprintf(stderr,"Seven locations: %d of 530 with popup x=%.0f, banner %d\n",
-                                           n,game.activity_box.x,banner);
-            CHECK(n == SEVEN_PICKUPS);
+            if (n != size.targets) fprintf(stderr,"Seven locations: %d of %d with popup x=%.0f, banner %d\n",
+                                           n,size.targets,game.activity_box.x,banner);
+            CHECK(n == size.targets);
             if (!s && banner) {
                 for (int i = 0; i < n; ++i) {
                     hits[i] = pickup_hit(window,boxes,i);
@@ -2421,10 +2500,10 @@ static void seven_layouts(Ui *ui, Viewport window, Action *hits, Rectangle *boxe
     d->kitchen = before;
     story_deselect(&game);
     game.camera.center = poses[0].camera;
-    CHECK(pickup_targets(ui,boxes) == SEVEN_PICKUPS);
+    CHECK(pickup_targets(ui,boxes) == size.targets);
 }
 
-static void seven_rewards(Ui *ui, const Action *hits, const Rectangle *boxes)
+static void seven_rewards(Ui *ui, const Action *hits, const Rectangle *boxes, SevenTown size)
 {
     FirstDay *d = &game.day;
     Kitchen *k = &d->kitchen;
@@ -2432,7 +2511,7 @@ static void seven_rewards(Ui *ui, const Action *hits, const Rectangle *boxes)
     memcpy(stock,k->stock,sizeof stock);
     int plots = 0, pots = 0, jobs = 0, branches = 0, index = 0, local = 0;
     int trees = 0, clears = 0, rents = 0, rent_xp = 0, rent_coins = 0;
-    for (int i = 0; i < SEVEN_PICKUPS; ++i) {
+    for (int i = 0; i < size.targets; ++i) {
         Action h = hits[i];
         int v = h.value, food = -1, xp = 0;
         const Job *job = NULL;
@@ -2441,14 +2520,14 @@ static void seven_rewards(Ui *ui, const Action *hits, const Rectangle *boxes)
             job = &k->jobs[v];
             ++jobs;
             if (job_station(v) == FARM) {
-                CHECK(plots < 72 && v == job_slot(FARM,plots));
+                CHECK(plots < size.plots && v == job_slot(FARM,plots));
                 Cell c = plots < START_PLOTS ? d->opening[DAY_OPENING-START_PLOTS+plots] :
                                              d->extra_plots[plots-START_PLOTS];
                 int garden = town_at(&game.town,footprints,c);
                 CHECK(garden >= 0 && game.town.objects[garden].kind == GARDEN && garden_number(&game,garden) == plots+1);
                 ++plots;
             } else if (job_station(v) == POTS) {
-                CHECK(pots < 36 && v == job_slot(POTS,pots));
+                CHECK(pots < size.pots && v == job_slot(POTS,pots));
                 CHECK(pot_number(&game,day_lot_index(d,pot_lot(pots))) == pots+1);
                 ++pots;
             }
@@ -2469,7 +2548,7 @@ static void seven_rewards(Ui *ui, const Action *hits, const Rectangle *boxes)
             }
             ++branches;
         } else if (h.type == ACT_HARVEST_TREE) {
-            CHECK(v == trees++ && v < 144 && !d->trees[v].ticks);
+            CHECK(v == trees++ && v < size.trees && !d->trees[v].ticks);
             food = tree_defs[v%TREE_TYPES].food;
             stock[food] += d->trees[v].yield;
             xp = 1;
@@ -2502,14 +2581,14 @@ static void seven_rewards(Ui *ui, const Action *hits, const Rectangle *boxes)
         if (h.type == ACT_HARVEST_TREE) CHECK(d->trees[v].ticks > 0);
         CHECK(!memcmp(k->stock,stock,sizeof stock));
     }
-    CHECK(jobs == 162 && plots == 72 && pots == 36 && branches == 192 && index == 48 && !local);
-    CHECK(trees == 144 && clears == 16 && rents == 16 && rent_xp == 150 && rent_coins == 1165);
-    CHECK(stock[SEA_FLOWER] == 12 && stock[CUP_CORAL] == 24);
+    CHECK(jobs == size.jobs && plots == size.plots && pots == size.pots && branches == 192 && index == 48 && !local);
+    CHECK(trees == size.trees && clears == 16 && rents == 16 && rent_xp == 150 && rent_coins == 1165);
+    CHECK(stock[SEA_FLOWER] == 12 && stock[CUP_CORAL] == size.pots-12);
     CHECK(stock[BOUQUET] == 49 && stock[CAPSIZE] == 49 && !pickup_targets(ui,NULL));
-    for (int i = 0; i < TREE_TYPES; ++i) CHECK(stock[tree_defs[i].food] == 216);
+    for (int i = 0; i < TREE_TYPES; ++i) CHECK(stock[tree_defs[i].food] == size.fruit);
 }
 
-static void seven_pickups(void)
+static void seven_pickups(SevenTown size)
 {
     game_init(&game);
     game.mode = STORY;
@@ -2518,17 +2597,17 @@ static void seven_pickups(void)
     CityBranch shops[48] = {0};
     City city = {.story=&game.day,.attached=true,.branches=shops,.branch_capacity=48};
     game.city = &city;
-    seven_town(&city);
+    seven_town(&city,size);
     Ui ui = {.game=&game,.art=&art,.live=true};
     Rectangle boxes[PICKUP_CAPACITY];
     Action hits[PICKUP_CAPACITY];
-    seven_layouts(&ui,window,hits,boxes);
+    seven_layouts(&ui,window,hits,boxes,size);
 
     // The map encodes the branch index and local job. The full panel uses
     // a different address: the seventh perfume builder and Story slot.
-    int last = SEVEN_PICKUPS-16-144-1;
+    int last = size.targets-16-size.trees-1;
     CHECK(hits[last].type == ACT_BRANCH_PICKUP && hits[last].value == 335);
-    CHECK(city_numbered(&city,PERFUMERY,7) == &shops[47] && branch_target(PERFUMERY,7) == 130);
+    CHECK(city_numbered(&city,PERFUMERY,7) == &shops[47] && branch_target(PERFUMERY,7) == 136);
     game.drag_food = BURGER;
     CHECK(pixel_hit(window,center(boxes[last])).type != ACT_BRANCH_PICKUP);
     editor_action(&game,hits[last]);
@@ -2541,14 +2620,14 @@ static void seven_pickups(void)
     CHECK(hit.type == ACT_BRANCH_PICKUP && hit.value == 335);
     editor_action(&game,hit);
     CHECK(game.panel == FULL_PANEL && game.branch_selected == shops[47].id && game.full_food == CAPSIZE);
-    CHECK(game.full_slot == 130*JOB_COUNT+job_slot(PERFUMERY,6));
+    CHECK(game.full_slot == 136*JOB_COUNT+job_slot(PERFUMERY,6));
     CHECK(pixel_hit(window,center(boxes[last])).type == ACT_BLOCK);
     CHECK(button(ACT_DISCARD_BATCH,game.full_slot));
     click(ACT_CLOSE,0);
     CHECK(shops[47].jobs[6].food == CAPSIZE && k->stock[CAPSIZE] == 250 && k->xp == xp && !game.pickups.count);
     k->stock[CAPSIZE] = 0;
-    seven_rewards(&ui,hits,boxes);
-    CHECK(k->xp == xp+3327); // 593 original + 2160 branch + 144 harvest + 280 clearing + 150 rent.
+    seven_rewards(&ui,hits,boxes,size);
+    CHECK(k->xp == xp+size.xp);
     memset(&art,0,sizeof art);
     game.city = NULL;
 }
@@ -2576,7 +2655,8 @@ int main(void)
     shop_grid(ICE_CREAM_LOT,SEA_SALT);
     shop_grid(FLOWER_LOT,BOUQUET);
     shop_grid(PERFUME_LOT,CAPSIZE);
-    seven_pickups();
+    seven_pickups((SevenTown){72,36,144,162,530,216,390,3327});
+    seven_pickups((SevenTown){84,42,168,180,572,252,450,3381});
     offline_pickups(1,12,24,12,50,118);
     offline_pickups(3,24,48,12,90,218);
     offline_pickups(4,24,48,12,110,250);
@@ -2590,11 +2670,13 @@ int main(void)
     offline_pickups(5,60,120,30,180,408); // 424 with all 16 clear jobs.
     offline_pickups(6,60,120,30,180,440); // 456 with all 16 clear jobs.
     offline_pickups(6,72,144,36,216,482); // 498 with all 16 clear jobs.
+    offline_pickups(7,84,168,42,252,556); // 572 with all 16 clear jobs.
     pot_pickups(15,100,12,150);
     pot_pickups(25,200,18,210);
     pot_pickups(35,300,24,270);
     pot_pickups(45,400,30,330);
     pot_pickups(55,500,36,390);
+    pot_pickups(65,600,42,450);
     orchard_work(96);
     orchard_work(120);
     return 0;

@@ -89,11 +89,11 @@ enum { PROJECT_MENU, PROJECT_LOG, PROJECT_CANCEL };
 const char *gene_review(int edition);
 enum { ORCHARD_PAGE = 7, STORAGE_PAGE, GIFT_PAGE, STORED_PER_PAGE = 6 };
 enum { HOUSE_PAGE_SIZE = 4 };
-enum { PLOTS_PER_PAGE = 24 };
+enum { PLOTS_PER_PAGE = 24, UNPAGED_POTS = 36 };
 typedef struct { int ready, full, empty, next_ticks; } GardenStatus;
 typedef struct { int index, pages, first, end; } GardenPage;
 
-// Use the same half-open range of plot ordinals for cards, Next and pickups.
+// Use the same half-open range of ordinals for cards, Next and pickups.
 static inline GardenPage garden_page(int plots, int index)
 {
     if (plots <= 0) return (GardenPage){0};
@@ -102,6 +102,14 @@ static inline GardenPage garden_page(int plots, int index)
     if (index >= pages) index = pages-1;
     int first = index*PLOTS_PER_PAGE;
     return (GardenPage){index,pages,first,plots-first > PLOTS_PER_PAGE ? first+PLOTS_PER_PAGE : plots};
+}
+
+// Keep the original three rows through pot 36. Larger groups use the
+// Seed Shop's two-row pages, including the first 24 pots.
+static inline GardenPage planting_page(Station station, int slots, int index)
+{
+    if (station == FARM || (station == POTS && slots > UNPAGED_POTS)) return garden_page(slots,index);
+    return (GardenPage){0,slots > 0,0,slots};
 }
 
 enum { ALLOWANCE_LINES = 4, ALLOWANCE_TILL_OPEN = 28 };
@@ -189,7 +197,7 @@ typedef struct {
     Mode mode;
     Station station;
     int slot, production_index, construction_lot;
-    int garden_page; // Seed Shop only; retained while reviewing a purchase or pickup.
+    int garden_page; // Seed Shop or Manage pots; retained while reviewing a purchase or pickup.
     struct {
         int serial, food, index, slot, slots, count, maximum, balance;
         CityId shop; // Manage pots can open at several addresses with the same Story index.

@@ -1406,10 +1406,10 @@ static void full_city_orchard(int per_kind)
     press(714,630,ACT_CONFIRM);
     CHECK(city_at(city,moved) == address && !city_at(city,old) && day_tree_at(d,moved) == end);
     CHECK(!k->coins && k->xp == xp && last->ticks == ticks && last->yield == yield);
-    if (per_kind == 36) {
-        reload_expansion("BBCT");
+    if (per_kind >= 36) {
+        reload_expansion(per_kind == 36 ? "BBCT" : "BBCV");
         city = game.city;
-        CHECK(day_tree_at(d,moved) == 143 && city_at(city,moved) == address);
+        CHECK(day_tree_at(d,moved) == capacity-1 && city_at(city,moved) == address);
         CHECK(last->ticks == ticks && last->yield == yield);
     }
 
@@ -2089,8 +2089,11 @@ static void open_gift_shop(Station s, bool second)
 static void check_pot_grid(int pots, bool ready)
 {
     CHECK(game.station == POTS && game.slot == -1 && day_slots(&game.day,POTS) == pots);
-    int columns = pots > 7 ? (pots+1)/2 : pots;
-    if (pots > 24) columns = pots <= 30 ? 10 : pots <= 33 ? 11 : 12;
+    bool paged = pots > 36;
+    int first = paged && game.garden_page ? 24 : 0;
+    int count = paged && !first ? 24 : pots-first;
+    int columns = count > 7 ? (count+1)/2 : count;
+    if (count > 24) columns = count <= 30 ? 10 : count <= 33 ? 11 : 12;
     for (int scale = 1; scale <= 2; ++scale) {
         Viewport view = viewport_fit(640*scale,360*scale);
         for (int shift = 0; shift <= 1; ++shift) {
@@ -2101,19 +2104,20 @@ static void check_pot_grid(int pots, bool ready)
             CHECK(seed_hit(view,820,614).type == ACT_FLOWER_STATION);
             CHECK(seed_hit(view,1040,578).type == ACT_BLOCK);
             for (int i = 0; i < 2; ++i) {
-                Action plant = seed_hit(view,1064,pots > 24 ? 456+90*i : 388+130*i);
+                Action plant = seed_hit(view,1064,paged ? 444+98*i : pots > 24 ? 456+90*i : 388+130*i);
                 if (ready) CHECK(plant.type == ACT_BLOCK);
                 else CHECK(plant.type == (shift ? ACT_START_ALL : ACT_START_JOB) && plant.value == SEA_FLOWER+i);
             }
-            for (int i = 0; i < pots; ++i) {
+            for (int i = 0; i < count; ++i) {
                 int x = 230+468*(2*(i%columns)+1)/columns;
-                int y = 192+68*(i/columns);
+                int y = (paged ? 244 : 192)+68*(i/columns);
                 Action card = seed_hit(view,x,y);
                 if (!ready) CHECK(card.type == ACT_BLOCK);
                 else {
                     CHECK(card.type == (shift ? ACT_COLLECT_ALL : ACT_COLLECT));
-                    CHECK(card.value == (i < 6 ? 52+i : i < 12 ? 84+i-6 : i < 24 ? 114+i-12 :
-                                         i < 30 ? 138+i-24 : 156+i-30));
+                    const int bases[] = {52,84,114,120,138,156,174};
+                    int ordinal = first+i;
+                    CHECK(card.value == bases[ordinal/6]+ordinal%6);
                     if (pots > 30 && scale == 1) {
                         // Opposite corners of a 36 x 30 physical pixel target at 640 x 360.
                         Action top = seed_hit(view,x-34,y-30), bottom = seed_hit(view,x+36,y+28);
@@ -2122,7 +2126,12 @@ static void check_pot_grid(int pots, bool ready)
                     }
                 }
             }
-            if (pots > 24) {
+            if (paged) {
+                CHECK(seed_hit(view,1120,278).type == ACT_BLOCK);
+                if (count%2) CHECK(seed_hit(view,1120,312).type == ACT_BLOCK);
+                Action tab = seed_hit(view,first ? 320 : 920,182);
+                CHECK(tab.type == ACT_GARDEN_PAGE && tab.value == !first);
+            } else if (pots > 24) {
                 if (pots < 3*columns) CHECK(seed_hit(view,1120,328).type == ACT_BLOCK);
                 CHECK(seed_hit(view,1120,226).type == ACT_BLOCK && seed_hit(view,1120,294).type == ACT_BLOCK);
                 CHECK(seed_hit(view,1120,378).type == ACT_BLOCK && seed_hit(view,1064,488).type == ACT_BLOCK);
@@ -2227,6 +2236,10 @@ static void place_city_pots(int capacity)
             open_gift_shop(FLORIST,false);
             press(945,475,ACT_FLOWER_STATION);
             check_pot_grid(i,false);
+            if (i > 36) {
+                press(920,182,ACT_GARDEN_PAGE);
+                check_pot_grid(i,false);
+            }
             if (i > 24) {
                 Kitchen before = *k;
                 for (int j = 0; j < i; ++j) k->jobs[job_slot(POTS,j)] = (Job){SEA_FLOWER,0};
@@ -2390,15 +2403,15 @@ static void full_city_pots(int pots)
     Kitchen *k = &d->kitchen;
     int coins = k->coins, lot = pot_lot(pots-1), slot = job_slot(POTS,pots-1);
     int limit = city_stock_limit(game.city,d,SEA_FLOWER);
-    int x = pots > 24 ? 1120 : 1166-936/pots, y = pots > 24 ? 326 : 258;
-    int plant_y = pots > 24 ? 456 : 400;
+    int x = pots > 24 ? 1120 : 1166-936/pots, y = pots > 36 ? 312 : pots > 24 ? 326 : 258;
+    int plant_y = pots > 36 ? 444 : pots > 24 ? 456 : 400;
     uint64_t all = (UINT64_C(1)<<pots)-1;
     GiftOrder gifts[2];
     memcpy(gifts,d->gifts,sizeof gifts);
     open_gift_shop(FLORIST,false);
     press(945,475,ACT_FLOWER_STATION);
     check_pot_grid(pots,false);
-    if (pots == 30 || pots == 36) repeat_review(466,SEA_FLOWER);
+    if (pots >= 30) repeat_review(466,SEA_FLOWER);
     if (pots >= 30) {
         // A disappearing last pot must not redirect a held planting click
         // or let a stale Shift pickup collect from the remaining pots.
@@ -2410,9 +2423,10 @@ static void full_city_pots(int pots)
         CHECK(day_slots(d,POTS) == pots-1 && k->coins == coins && available_slot(&game) == 52);
         *d = before;
         k->jobs[52] = k->jobs[slot] = (Job){SEA_FLOWER,0};
+        if (pots > 36) press(920,182,ACT_GARDEN_PAGE);
         game.batch_shift = true;
         Action stale = button_at(x,y,ACT_COLLECT_ALL);
-        CHECK(stale.value == (pots == 30 ? 143 : 161));
+        CHECK(stale.value == (pots == 30 ? 143 : pots == 36 ? 161 : 179));
         d->lots[lot] = (Cell){-1,-1};
         press(x,y,ACT_BLOCK);
         editor_action(&game,stale);
@@ -2481,15 +2495,19 @@ static void full_city_pots(int pots)
         unsigned bit = 1u << (lot-FIRST_EXTRA_POT);
         CHECK(d->extra_pot_seams == bit && (d->extra_pot_flips & bit));
     }
-    if (pots == 36) {
-        reload_expansion("BBCT");
-        CHECK(day_pot_at(d,(Cell){-1,-1}) == 35 && day_lot_facing(d,81) == 1);
-        CHECK(k->jobs[161].food == SEA_FLOWER && k->jobs[161].ticks == 300*SIM_HZ);
+    if (pots >= 36) {
+        reload_expansion(pots == 36 ? "BBCT" : "BBCV");
+        CHECK(day_pot_at(d,(Cell){-1,-1}) == pots-1 && day_lot_facing(d,lot) == 1);
+        CHECK(k->jobs[slot].food == SEA_FLOWER && k->jobs[slot].ticks == 300*SIM_HZ);
     }
     CHECK(day_production_step(d,900*SIM_HZ,false));
     open_gift_shop(pots == 12 ? PERFUMERY : FLORIST,false);
     press(945,475,ACT_FLOWER_STATION);
     check_pot_grid(pots,true);
+    if (pots > 36) {
+        press(920,182,ACT_GARDEN_PAGE);
+        check_pot_grid(pots,true);
+    }
     CHECK(garden_click(x,y,ACT_COLLECT_ALL,KEY_RIGHT_SHIFT).value == slot);
     CHECK(k->stock[SEA_FLOWER] == limit && k->stock[CUP_CORAL] == pots-4 && game.cue == CUE_HARVEST);
     CHECK(strstr(game.message,TextFormat("Collected %d jobs",pots-4)) && strstr(game.message,"4 waiting"));
@@ -2513,12 +2531,25 @@ static void full_city_pots(int pots)
     CHECK(game.panel == PRODUCTION_PANEL && k->coins == 70 && k->jobs[slot].food == CUP_CORAL);
     CHECK(empty_planting_slots(d,POTS) == all/2 && day_valid(d));
     blocked_pot_pickup(lot,slot);
-    // Both ingredients are at capacity. The warning still permits a full order.
-    k->coins = 20*pots;
+    // Both ingredients are at capacity. The warning still permits planting.
     open_gift_shop(FLORIST,false);
     press(945,475,ACT_FLOWER_STATION);
+    int remaining = pots;
+    if (pots > 36) {
+        // Even from page two, a limited Shift order starts at pot one.
+        press(920,182,ACT_GARDEN_PAGE);
+        CHECK(game.garden_page == 1 && available_slot(&game) == job_slot(POTS,24));
+        k->coins = 60;
+        garden_click(1064,plant_y,ACT_START_ALL,KEY_RIGHT_SHIFT);
+        CHECK(game.planting.count == 3 && game.planting.empty == all && planting_current(&game));
+        garden_click(807,480,ACT_PLANT_CONFIRM,0);
+        all &= ~UINT64_C(7);
+        remaining -= 3;
+        CHECK(!k->coins && game.garden_page == 1 && empty_planting_slots(d,POTS) == all);
+    }
+    k->coins = 20*remaining;
     garden_click(1064,plant_y,ACT_START_ALL,KEY_LEFT_SHIFT);
-    CHECK(game.planting.count == pots && game.planting.empty == all && planting_current(&game));
+    CHECK(game.planting.count == remaining && game.planting.empty == all && planting_current(&game));
     garden_click(807,480,ACT_PLANT_CONFIRM,0);
     CHECK(!k->coins && !empty_planting_slots(d,POTS) && k->jobs[slot].food == SEA_FLOWER && day_valid(d));
     CHECK(!memcmp(gifts,d->gifts,sizeof gifts));
@@ -2896,6 +2927,7 @@ static void place_big_garden(int plots)
     for (int step = 0; step < (plots-24)/12; ++step) {
         add_ten_homes(step);
         int limit = 36+12*step;
+        if (limit == 84) clear_parcel(-1,2);
         CHECK(!city_branch_count(city) && city_plot_limit(city,d) == limit);
         for (int n = day_slots(d,FARM)+1; n <= limit; ++n) {
             editor_action(&game,(Action){ACT_BUILD,0});
@@ -2910,7 +2942,8 @@ static void place_big_garden(int plots)
             // Every partial page, including a single plot, has a reachable
             // last pickup. A ripe crop takes priority over an empty page.
             int slot = job_slot(FARM,n-1), page = (n-1)/24;
-            CHECK(slot == (n <= 48 ? 90+n-25 : n <= 60 ? 126+n-49 : 144+n-61) && day_start(d,slot,TOMATO));
+            CHECK(slot == (n <= 48 ? 90+n-25 : n <= 60 ? 126+n-49 : n <= 72 ? 144+n-61 : 162+n-73));
+            CHECK(day_start(d,slot,TOMATO));
             d->kitchen.jobs[slot].ticks = 0;
             story_click(&game,2);
             CHECK(game.garden_page == page && garden_status(&game,page).empty == (n-1)%24);
@@ -2919,9 +2952,9 @@ static void place_big_garden(int plots)
             while (x > 230 && seed_hit(view,x,312).type != ACT_COLLECT) x -= 30;
             CHECK(x > 230 && garden_click(x,312,ACT_COLLECT,0).value == slot);
             CHECK(d->kitchen.jobs[slot].food == -1 && game.garden_page == page);
-            if (n == 25 || n == 49) {
+            if (n == 25 || n == 49 || n == 73) {
                 CHECK(available_slot(&game) == slot);
-                CHECK(!strcmp(ui_planting_caption(&game,n,1),n == 25 ? "Plant on 25" : "Plant on 49"));
+                CHECK(!strcmp(ui_planting_caption(&game,n,1),TextFormat("Plant on %d",n)));
                 garden_click(210,182,ACT_GARDEN_PAGE,0);
                 CHECK(!strcmp(ui_planting_caption(&game,1,1),"Plant on 1"));
             }
@@ -3321,6 +3354,62 @@ static void third_garden_page(int plots)
     garden_click(804,484,ACT_PLANT_CONFIRM,0);
     CHECK(k->coins == 1 && k->jobs[slot].food == ONION && k->jobs[0].food == ONION && k->jobs[1].food < 0);
     CHECK(day_valid(d));
+    city_free(game.city);
+    game.city = NULL;
+}
+
+static void fourth_garden_page(void)
+{
+    place_big_garden(84);
+    FirstDay *d = &game.day;
+    Kitchen *k = &d->kitchen;
+    CHECK(city_occupied_homes(game.city) == 65 && city_served(game.city) == 600);
+    clear_parcel(-1,0);
+    clear_parcel(-1,-1);
+    Cell old = d->extra_plots[83-START_PLOTS];
+    CityId address = city_at(game.city,old);
+    editor_action(&game,(Action){ACT_MOVE,town_at(&game.town,footprints,old)});
+    game.preview = (Object){GARDEN,-1,-1};
+    game.pinned = true;
+    garden_click(714,630,ACT_CONFIRM,0);
+    story_click(&game,2);
+    garden_click(1050,182,ACT_GARDEN_PAGE,0);
+    CHECK(game.garden_page == 3 && available_slot(&game) == 162);
+    repeat_review(472,TOMATO);
+    check_plot_vacancies(UINT64_MAX,0xfffff);
+    CHECK(day_start(d,162,FOOD_KELP));
+    garden_click(1064,592,ACT_START_ALL,KEY_LEFT_SHIFT);
+    CHECK(game.planting.count == 83 && game.planting.empty_hi == 0xffeff);
+    Action order = button_at(804,484,ACT_PLANT_CONFIRM);
+    int coins = k->coins;
+    // Same price and vacancy count. Swapping plots 73 and 84 only changes the high bits.
+    k->jobs[173] = k->jobs[162];
+    k->jobs[162] = (Job){-1,0};
+    CHECK(!planting_current(&game));
+    editor_action(&game,order);
+    CHECK(k->coins == coins && game.garden_page == 3 && available_slot(&game) == 162);
+    garden_click(1064,592,ACT_START_ALL,KEY_LEFT_SHIFT);
+    garden_click(804,484,ACT_PLANT_CONFIRM,0);
+    CHECK(k->coins == coins-83*12 && k->jobs[161].food < 0 && k->jobs[174].food < 0);
+    check_plot_vacancies(0,0);
+    garden_click(1170,106,ACT_CLOSE,0);
+    k->jobs[173].ticks = 1;
+    reload_expansion("BBCV");
+    CHECK(address && city_at(game.city,(Cell){-1,-1}) == address && !city_at(game.city,old));
+    CHECK(!d->seam_plots && d->seam_plots_hi == (1u<<16));
+    story_click(&game,2);
+    CHECK(game.garden_page == 3 && garden_status(&game,3).next_ticks == 1);
+    CHECK(day_production_step(d,600*SIM_HZ,false));
+    k->stock[FOOD_KELP] = 850-2*83;
+    d->kelp_harvests = k->stock[FOOD_KELP]/recipes[FOOD_KELP].yield;
+    CHECK(day_valid(d));
+    CHECK(garden_click(1088,312,ACT_COLLECT_ALL,KEY_RIGHT_SHIFT).value == 173);
+    CHECK(k->stock[FOOD_KELP] == 850 && garden_status(&game,3).full == 1);
+    check_plot_vacancies(UINT64_MAX,0x7ffff);
+    CHECK(day_sell(d,FOOD_KELP,2));
+    CHECK(garden_click(1088,312,ACT_COLLECT,0).value == 173);
+    check_plot_vacancies(UINT64_MAX,0xfffff);
+    CHECK(day_valid(d) && k->stock[FOOD_KELP] == 850 && d->kelp_harvests == 426);
     city_free(game.city);
     game.city = NULL;
 }
@@ -3812,16 +3901,19 @@ int main(void)
     full_city_pots(24);
     full_city_pots(30);
     full_city_pots(36);
+    full_city_pots(42);
     city_garden();
     full_city_garden();
     paged_garden();
     third_garden_page(60);
     third_garden_page(72);
+    fourth_garden_page();
     full_city_orchard(12);
     full_city_orchard(18);
     full_city_orchard(24);
     full_city_orchard(30);
     full_city_orchard(36);
+    full_city_orchard(42);
     counter_controls();
     shop_counters();
     numbered_production(3);

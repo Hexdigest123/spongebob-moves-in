@@ -36,6 +36,10 @@ static void plot_words(void)
     CHECK(low == (UINT64_C(1)<<63) && high == 17 && !plot_mask_fits(low,high,64));
     plot_mask_set(&low,&high,64,false);
     CHECK(low == (UINT64_C(1)<<63) && high == 16 && plot_mask_fits(low,high,69));
+    plot_mask_set(&low,&high,80,true);
+    CHECK(low == (UINT64_C(1)<<63) && high == ((UINT64_C(1)<<16) | 16));
+    CHECK(!plot_mask_fits(low,high,80) && plot_mask_fits(low,high,EXTRA_PLOTS));
+    plot_mask_set(&low,&high,80,false);
     plot_mask_set(&low,&high,128,true);
     CHECK(!plot_mask_has(low,high,128) && high == 16 && !plot_mask_fits(low,high,UINT_MAX));
 }
@@ -134,6 +138,11 @@ static void sentinel_and_storage(void)
     bad.lot_backs |= UINT64_C(1) << FIRST_EXTRA_POT;
     CHECK(!day_valid(&bad));
     bad = d;
+    // The last pot has a distinct signed origin and flip, but cannot skip earlier purchases.
+    bad.extra_pot_seams = bad.extra_pot_flips = UINT32_C(1) << 29;
+    CHECK(day_placed(&bad,87) && day_lot_facing(&bad,87) == 1);
+    CHECK(!day_placed(&bad,81) && !day_lot_facing(&bad,81) && !day_town(&bad,&t));
+    bad = d;
     bad.extra_pot_seams = 1u << (LOT_COUNT-FIRST_EXTRA_POT);
     CHECK(!day_town(&bad,&t));
     bad.extra_pot_seams = 0;
@@ -197,6 +206,9 @@ static void production(void)
     CHECK(!day_town(&bad,&t));
     bad = d;
     plot_mask_set(&bad.seam_plots,&bad.seam_plots_hi,68,true);
+    CHECK(!day_town(&bad,&t));
+    bad = d;
+    plot_mask_set(&bad.seam_plots,&bad.seam_plots_hi,80,true);
     CHECK(!day_town(&bad,&t));
     bad = d;
     bad.seam_plots = UINT64_MAX;

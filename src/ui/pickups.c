@@ -131,6 +131,10 @@ static int grid_cells(const Layout *layout, Vector2 *cells, int capacity, float 
     return count;
 }
 
+// The pickup area is at most 688 high. Both sweeps use the same scratch
+// budget: half-unit rows across VIEW_H, excluding the two 12-unit margins.
+enum { SCAN_ROWS = 2*(VIEW_H-24)+1 };
+
 // Scattered shop numbers can leave even the tightest staggered grid short.
 // As a last resort, sweep left to right, tracking the first available x
 // on each scanline around the signs and previously placed hit circles.
@@ -138,10 +142,10 @@ static int packed_cells(const Layout *layout, Vector2 *cells, int scale)
 {
     enum { MARGIN = 12 }; // Radius 10 to click, 12 to draw.
     Rectangle area = layout->area;
-    int next[2*VIEW_H] = {0}, count = 0;
+    int next[SCAN_ROWS] = {0}, count = 0;
     int diameter = 20*scale;
     int rows = (int)((area.height-2*MARGIN)*scale)+1;
-    if (rows > 2*VIEW_H) return 0; // At 4:3 the pickup area is at most 688 high.
+    if (rows > SCAN_ROWS) return 0;
     for (int x = 0; x <= (area.width-2*MARGIN)*scale; ++x) {
         for (int y = 0; y < rows; ++y) {
             if (next[y] > x) continue;
@@ -163,6 +167,51 @@ static int packed_cells(const Layout *layout, Vector2 *cells, int scale)
                 if (next[y+dy] < start) next[y+dy] = start;
             }
         }
+    }
+    return count;
+}
+
+// At maximum density, advance each scanline directly to the edge of a
+// circle or sign. Prefer narrow gaps before a nearby circle seals them.
+static int gap_cells(const Layout *layout, Vector2 *cells, int steps, bool bottom)
+{
+    const float diameter = 20.01f, pitch = diameter/steps;
+    Rectangle a = layout->area;
+    float next[SCAN_ROWS], x = a.x+12, right = a.x+a.width-12;
+    float start = bottom ? a.y+a.height-12 : a.y+12, dy = bottom ? -pitch : pitch;
+    int rows = (int)((a.height-24)/pitch)+1, row = 0, count = 0;
+    if (rows > SCAN_ROWS) return 0;
+    while (count < layout->count) {
+        // Initially check all rows, then only those touched by the last hit circle.
+        int first = count && row >= steps ? row-steps+1 : 0;
+        int end = count && row+steps < rows ? row+steps : rows;
+        for (int i = first; i < end; ++i) {
+            float d = (i-row)*pitch;
+            Vector2 p = {count ? x+sqrtf(diameter*diameter-d*d) : x, start+i*dy};
+            if (count && next[i] >= p.x) continue;
+            for (int j = 0; j < layout->occupied && p.x <= right; ++j) {
+                Rectangle b = layout->reserved[j];
+                if (p.y < b.y-13 || p.y > b.y+b.height+13 || p.x < b.x-13 || p.x > b.x+b.width+13) continue;
+                if (!CheckCollisionCircleRec(p,12,b)) continue;
+                float h = fmaxf(0,fmaxf(b.y-p.y,p.y-b.y-b.height));
+                p.x = fmaxf(p.x,b.x+b.width+sqrtf(fmaxf(0,144-h*h)))+.01f;
+                j = -1; // The new position may be inside an earlier reservation.
+            }
+            next[i] = p.x;
+        }
+        // Give a row beside a drop of more than four units a six-unit
+        // head start. This only ranks candidates; never move the center.
+        float best = INFINITY;
+        row = -1;
+        for (int i = 0; i < rows; ++i) {
+            float t = next[i];
+            if (t > right || t >= best+6) continue;
+            if (!i || i+1 == rows || next[i-1] > t+4 || next[i+1] > t+4) t -= 6;
+            if (t < best) { best = t; row = i; }
+        }
+        if (row < 0) break;
+        x = next[row];
+        cells[count++] = (Vector2){x,start+row*dy};
     }
     return count;
 }
@@ -215,11 +264,12 @@ static void place_markers(Layout *layout)
             count = n;
         }
     }
-    // Keep every grid preference above. Try whole then half design units
-    // around individual signs, without shrinking the hit or draw radii.
-    for (int scale = 1; count < layout->count && scale <= 2; ++scale) {
+    // Keep both original sweeps. If still short, try fractional advances
+    // at 40 then 60 scanlines per diameter, starting at opposite edges.
+    for (int pass = 1; count < layout->count && pass <= 5; ++pass) {
         Vector2 *packed = cells == grid ? grid+PICKUP_CAPACITY : grid;
-        int n = packed_cells(layout,packed,scale);
+        int n = pass <= 2 ? packed_cells(layout,packed,pass) :
+                gap_cells(layout,packed,pass == 3 ? 40 : 60,pass % 2);
         if (n > count) {
             cells = packed;
             count = n;
