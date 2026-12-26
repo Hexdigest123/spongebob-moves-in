@@ -22,7 +22,10 @@ _Static_assert(DAY_EDGE == 9 && TOWN_SIZE == 4*DAY_EDGE, "Story parcel migration
 
 static int parcel_axis(int v)
 {
-    return v/DAY_EDGE - (v%DAY_EDGE < 0);
+    // Shift by whole parcels so unsigned division rounds down even at INT_MIN.
+    const int64_t bias = 1 - INT_MIN/DAY_EDGE;
+    uint64_t shifted = (uint64_t)(v + bias*DAY_EDGE);
+    return (int)((int64_t)(shifted/DAY_EDGE) - bias);
 }
 
 Cell city_parcel(Cell world)
@@ -272,8 +275,12 @@ bool city_obstacle(const City *city, Cell c) { return city_root_kind(city,c) >= 
 static inline int step_cost(const City *city, const CityParcel *p, Cell c)
 {
     if (!p) return 0;
-    int i = local_cell(c);
-    if (p->occupant[i] || (p->roots[i] && !(p->edits[i] & CITY_CLEAR_0))) return 0;
+    int x = c.x-p->at.x*DAY_EDGE, y = c.y-p->at.y*DAY_EDGE;
+    int i = y*DAY_EDGE+x;
+    // Read all three fields together; a cleared root never blocks a step.
+    unsigned edits = p->edits[i];
+    bool root = (p->roots[i] != 0) & !(edits & CITY_CLEAR_0);
+    if (p->occupant[i] | root) return 0;
     // An outer clearing job always has its root until collection. Original
     // scenery only blocks passage while one of its pieces is being cleared.
     if ((unsigned)p->at.x < 4 && (unsigned)p->at.y < 4 && (city->attached || city->expanded_save)) {
@@ -282,7 +289,7 @@ static inline int step_cost(const City *city, const CityParcel *p, Cell c)
             if (job->kind && job->cell.x == c.x && job->cell.y == c.y) return 0;
         }
     }
-    return p->edits[i] & CITY_ROAD ? 1 : 3;
+    return edits & CITY_ROAD ? 1 : 3;
 }
 
 int city_step_cost(const City *city, Cell c)

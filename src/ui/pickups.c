@@ -5,6 +5,7 @@
 
 #include <math.h>
 #include <stddef.h>
+#include <string.h>
 
 static double seconds(const Game *g)
 {
@@ -609,6 +610,70 @@ static void gather_markers(Layout *layout, const Ui *ui)
     }
 }
 
+// Hover and draw often gather exactly the same geometry. Keep one placement
+// on the UI thread; sources, actions and food always come from the live town.
+typedef struct {
+    Rectangle view, area, reserved[MAX_RESERVED];
+    float plate_width[MAX_RESERVED];
+    int occupied, edge_signs, requested, placed;
+    struct {
+        Vector2 target, center;
+        float radius, placed_radius;
+    } markers[PICKUP_CAPACITY];
+} PlacementCache;
+
+static bool same_geometry(const PlacementCache *cache, const Layout *layout)
+{
+    // The last sweep also uses the exact viewport and the deferred signs
+    // at the far end of the (zero-initialized) reservations array.
+    Rectangle view = view_bounds();
+    if (cache->requested != layout->count || cache->occupied != layout->occupied ||
+        cache->edge_signs != layout->edge_signs || memcmp(&cache->view,&view,sizeof view) ||
+        memcmp(&cache->area,&layout->area,sizeof layout->area) ||
+        memcmp(cache->reserved,layout->reserved,sizeof layout->reserved) ||
+        memcmp(cache->plate_width,layout->plate_width,layout->occupied*sizeof *layout->plate_width))
+        return false;
+    for (int i = 0; i < layout->count; ++i) {
+        const Marker *m = &layout->markers[i];
+        if (cache->markers[i].radius != m->radius ||
+            memcmp(&cache->markers[i].target,&m->target,sizeof m->target)) return false;
+    }
+    return true;
+}
+
+static void place_cached(Layout *layout)
+{
+    static _Thread_local PlacementCache last;
+    if (!layout->count) return;
+    if (same_geometry(&last,layout)) {
+        layout->count = last.placed;
+        for (int i = 0; i < layout->count; ++i) {
+            layout->markers[i].center = last.markers[i].center;
+            layout->markers[i].radius = last.markers[i].placed_radius;
+        }
+        return;
+    }
+
+    // Save inputs before placement can narrow signs, shrink radii or drop a tail.
+    last.view = view_bounds();
+    last.area = layout->area;
+    last.occupied = layout->occupied;
+    last.edge_signs = layout->edge_signs;
+    memcpy(last.reserved,layout->reserved,sizeof layout->reserved);
+    memcpy(last.plate_width,layout->plate_width,layout->occupied*sizeof *layout->plate_width);
+    last.requested = layout->count;
+    for (int i = 0; i < layout->count; ++i) {
+        last.markers[i].target = layout->markers[i].target;
+        last.markers[i].radius = layout->markers[i].radius;
+    }
+    place_markers(layout);
+    last.placed = layout->count;
+    for (int i = 0; i < layout->count; ++i) {
+        last.markers[i].center = layout->markers[i].center;
+        last.markers[i].placed_radius = layout->markers[i].radius;
+    }
+}
+
 static void trail(const Ui *ui, Vector2 source, Vector2 p, float r, Color tint)
 {
     float length = hypotf(source.x-p.x,source.y-p.y);
@@ -630,7 +695,7 @@ int pickup_targets(Ui *ui, Rectangle bounds[PICKUP_CAPACITY])
 {
     Layout layout = {0};
     gather_markers(&layout,ui);
-    place_markers(&layout);
+    place_cached(&layout);
     Color tint = ui->draw ? bubble_tint(ui->game->sky_ticks) : WHITE;
     if (ui->draw)
         for (int i = 0; i < layout.count; ++i) {

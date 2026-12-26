@@ -241,11 +241,10 @@ static void shop_row(Ui *ui, int item, float y)
                 label(ui,TextFormat("Stocked %d/%d",stocked,COUNTER_SIZE),906,y+25,133,21,UI_HONEY);
             }
         } else {
-            int left = b ? b->construction : 0;
-            if (b && d->builder == branch_target(s,number)) left = (left+1)/2;
+            int left = b ? site_eta(g,b->construction,branch_target(s,number)) : 0;
             label(ui,b && b->opening ? "Grand Opening! Click the restaurant to start." :
                   b && city_work_queued(g->city,d,&b->construction) ? "Waiting for a worker" :
-                  b ? TextFormat("Building   /   %s left",ui_countdown(ui_job_eta(g,left))) :
+                  b ? TextFormat("Building   /   %s left",ui_countdown(left)) :
                   index >= 0 ? "Under construction" : TextFormat("Open the original in %s.",build_tab(s)),
                   721,y,461,24,UI_CREAM);
         }
@@ -572,8 +571,9 @@ void city_panel(Ui *ui)
     int tab = g->overview.tab;
     ui_panel(ui,(Rectangle){77,51,1126,630});
     ui_plank(ui,(Rectangle){438,17,404,82});
-    label(ui,"City",640,56,340,46,UI_CREAM);
+    label(ui,"City",640,tab == CITY_GROWTH ? 43 : 56,340,tab == CITY_GROWTH ? 38 : 46,UI_CREAM);
     if (tab == CITY_GROWTH) {
+        label(ui,TextFormat("%d Story residents",day_population(&g->day)),640,77,340,23,UI_CREAM);
         int plots = day_slots(&g->day,FARM), capacity = city_plot_limit(g->city,&g->day);
         int limit = city_pot_limit(g->city,&g->day);
         bool pots = limit > POT_COUNT;
@@ -589,6 +589,11 @@ void city_panel(Ui *ui)
     } else if (tab == CITY_PROJECTS) {
         uint64_t homes = city_progress(g->city).homes;
         label(ui,TextFormat("%" PRIu64 " civilian home%s",homes,homes == 1 ? "" : "s"),261,83,292,26,UI_CREAM);
+    } else if (tab == CITY_DEMAND && (unsigned)g->overview.dish < FOOD_COUNT) {
+        int food = g->overview.dish;
+        ShopDemand total = shop_demand(&v.demand,food);
+        label(ui,TextFormat("%s   /   All dishes",catalog[recipe_source(food)].name),270,66,300,23,UI_HONEY);
+        label(ui,TextFormat("%zu waiting   /   %zu assigned",total.waiting,total.assigned),270,90,300,22,UI_CREAM);
     } else label(ui,TextFormat("%d Story residents",day_population(&g->day)),261,83,292,26,UI_CREAM);
     bool orchard = tab == CITY_GROWTH && city_orchard_capacity(g->city,&g->day) > STORY_TREES;
     if (orchard)

@@ -800,7 +800,7 @@ static void site_ink(const Game *g, const Art *art, const LightScene *scene, Spr
     Rectangle sign = home_barricade(g,home,badge);
     Vector2 center = {sign.x+sign.width*.5f,sign.y+sign.height*.5f};
     if (!covered(g,scene,s,art,center))
-        draw_site_timer(art,sign,b->construction,g->day.builder == branch_target(b->station,b->number),
+        draw_site_timer(g,art,sign,b->construction,branch_target(b->station,b->number),
                         city_work_queued(g->city,&g->day,&b->construction),opacity);
 }
 

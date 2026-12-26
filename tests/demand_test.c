@@ -200,6 +200,8 @@ static void assigned(void)
         CHECK(d.story == named[f] && d.civilians == civilians[f] && d.assigned == claims[f]);
         CHECK(d.stock == 1 && d.held == 3 && summary.dish[SALAD].held == 1);
         CHECK(d.wanted == d.story+d.civilians-d.assigned);
+        ShopDemand grill_total = shop_demand(&summary,SALAD);
+        CHECK(grill_total.waiting == d.wanted && grill_total.assigned == d.assigned);
         CHECK(city_diners(&city,&day,f,BURGER,0,NULL,0) == d.wanted+d.assigned);
         if (f == DEMAND_ALL) CHECK(d.wanted == 4 && d.missing == 3 && d.make == 1);
         if (f == DEMAND_ASSIGNED) CHECK(!d.wanted && !d.missing && !d.make && !d.shortage);
@@ -216,6 +218,20 @@ static void assigned(void)
     city_demand(&city,&day,DEMAND_ALL,&summary);
     CHECK(summary.dish[BURGER].held == 3 && summary.dish[BURGER].assigned == 1);
     CHECK(city_diners(&city,&day,DEMAND_ASSIGNED,-1,0,rows,2) == 1 && rows[0].counter == COUNTER_GRILL);
+    homes[0].wish.food = homes[0].wish.fallback = SALAD;
+    homes[0].wish.excluded = TOAST;
+    homes[2].wish.food = homes[2].wish.fallback = TOAST;
+    homes[2].wish.excluded = SALAD;
+    CHECK(city_wish_valid(&day,homes) && city_wish_valid(&day,homes+2));
+    city_demand(&city,&day,DEMAND_ALL,&summary);
+    CHECK(summary.dish[BURGER].wanted == 3 && summary.dish[SALAD].wanted == 1);
+    ShopDemand all = shop_demand(&summary,BURGER);
+    CHECK(all.waiting == 4 && all.assigned == 1 && shop_demand(&summary,BUN).waiting == 1);
+    CHECK(!shop_demand(&summary,-1).waiting && !shop_demand(NULL,BURGER).assigned);
+    summary.dish[LEMON].wanted = 3;
+    summary.dish[FOOD_LIME].wanted = 4;
+    summary.dish[APPLE].wanted = 5;
+    CHECK(shop_demand(&summary,LEMON).waiting == 3 && shop_demand(&summary,APPLE).waiting == 5);
 }
 
 static void shop_pickups(void)

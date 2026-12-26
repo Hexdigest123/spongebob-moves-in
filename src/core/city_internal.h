@@ -68,7 +68,7 @@ bool city_connected(const City *city);
 // Live traversal cost: blocked 0, paved 1, sand 3.
 int city_step_cost(const City *city, Cell cell);
 // Zero-initialize for one route search. A purchase can move the parcels.
-enum { CITY_STEP_SIDE = 8 };
+enum { CITY_STEP_SIDE = 16 };
 typedef struct { const CityParcel *parcels[CITY_STEP_SIDE][CITY_STEP_SIDE]; } CitySteps;
 int city_route_step(const City *city, Cell cell, CitySteps *steps);
 bool city_cursor_valid(const City *city);

@@ -55,7 +55,7 @@ static void welcome(Ui *ui, float x)
     bool claim = day_larry_ready(d);
     card(ui,x,d->larry_reward ? "Welcome gift collected!" : "Welcome Larry!",claim);
     const char *gym = built ? "Open the Gym in town" :
-                      placed ? TextFormat("Gym opens in %s",ui_countdown(d->construction[GYM_LOT])) :
+                      placed ? TextFormat("Gym opens in %s",ui_countdown(lot_eta(ui->game,GYM_LOT))) :
                       TextFormat("Build the Gym: %d coins, 10 min",GYM_PRICE);
     goal(ui,x,498,built,gym);
     goal(ui,x,525,fed,"Serve Larry's first wish");

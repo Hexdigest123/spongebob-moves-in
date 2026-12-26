@@ -359,6 +359,20 @@ typedef struct {
     float message_time;
 } Game;
 
+// Show active time left at the current speed. A negative assignment is
+// still walking; target zero denotes a house with no builder option.
+static inline int site_eta(const Game *g, int ticks, int target)
+{
+    int rate = g->fast ? 20 : 1;
+    if (target > 0 && g->day.builder == target) rate *= 2;
+    return ticks > 0 ? 1+(ticks-1)/rate : 0;
+}
+
+static inline int lot_eta(const Game *g, int lot)
+{
+    return site_eta(g,g->day.construction[lot],lot+1);
+}
+
 static inline bool story_save_conflict(const Game *g)
 {
     return g->mode == STORY && city_slot_conflict(g->city);

@@ -254,9 +254,10 @@ static Rectangle barricade(Placement p, float zoom, ShopBadge badge)
     return (Rectangle){p.ground.x-54*s,base-58*s,108*s,58*s};
 }
 
-void draw_site_timer(const Art *art, Rectangle sign, int ticks, bool builder, bool queued, float opacity)
+void draw_site_timer(const Game *g, const Art *art, Rectangle sign, int ticks, int target, bool queued, float opacity)
 {
-    int sec = (ticks+SIM_HZ-1)/SIM_HZ;
+    bool builder = target > 0 && g->day.builder == target;
+    int sec = (site_eta(g,ticks,target)+SIM_HZ-1)/SIM_HZ;
     const char *time = queued ? "Queued" : TextFormat("%d:%02d",sec/60,sec%60);
     Font font = art->title;
     Vector2 size = MeasureTextEx(font,time,25,.5f);
@@ -270,8 +271,8 @@ void draw_site_timer(const Art *art, Rectangle sign, int ticks, bool builder, bo
 
 // Keep the full blueprint faintly visible and assemble the painted building
 // from its base upward. The striped sawhorse faces the player on both sides.
-static void paint_site(const Art *art, Placement p, int k, int facing, int ticks, int total,
-                       bool hovered, bool builder, bool queued, Rectangle sign)
+static void paint_site(const Game *g, const Art *art, Placement p, int k, int facing, int ticks, int total,
+                       bool hovered, int target, bool queued, Rectangle sign)
 {
     bool flip = facing & 1;
     Texture2D tex = facing >= 2 ? art->rear[k] : art->objects[k];
@@ -307,13 +308,13 @@ static void paint_site(const Art *art, Placement p, int k, int facing, int ticks
     DrawRectangleRounded((Rectangle){5,16,98,27},.18f,8,(Color){13,52,76,255});
     for (int x = 11; x <= 97; x+=86) DrawCircle(x,29,2.4f,trim);
     rlPopMatrix();
-    draw_site_timer(art,sign,ticks,builder,queued,1);
+    draw_site_timer(g,art,sign,ticks,target,queued,1);
 }
 
 static void draw_site(const Game *g, const Art *art, Placement p, int index, int lot, float zoom)
 {
-    paint_site(art,p,lot_kinds[lot],g->town.flipped[index],g->day.construction[lot],
-               build_ticks(lot),index == g->hovered,g->day.builder == lot+1,
+    paint_site(g,art,p,lot_kinds[lot],g->town.flipped[index],g->day.construction[lot],
+               build_ticks(lot),index == g->hovered,lot+1,
                city_work_queued(NULL,&g->day,&g->day.construction[lot]),barricade(p,zoom,(ShopBadge){0}));
 }
 
@@ -1355,8 +1356,8 @@ static void draw_home_sprite(const Game *g, const Art *art, HomeSprite s, bool m
     const int *timer = home_sprite_timer(s);
     ShopBadge badge = branch_badge(g,s);
     if (timer && *timer)
-        paint_site(art,p,o.kind,facing,*timer,s.branch ? branch_duration(s.branch->station) : HOUSE_BUILD,
-                   hovered,s.branch && g->day.builder == branch_target(s.branch->station,s.branch->number),
+        paint_site(g,art,p,o.kind,facing,*timer,s.branch ? branch_duration(s.branch->station) : HOUSE_BUILD,
+                   hovered,s.branch ? branch_target(s.branch->station,s.branch->number) : 0,
                    city_work_queued(g->city,&g->day,timer),home_barricade(g,s,badge));
     else {
         draw_object(g,art,tex,o.kind,facing,p.dst,WHITE,branch_cooking(s.branch));

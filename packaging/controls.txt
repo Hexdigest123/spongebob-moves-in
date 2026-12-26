@@ -23,6 +23,9 @@ Story buildings, civilian homes and scenery clearing share two jobs per
 town. Open Build to see how many are busy. A job frees its slot when its
 timer ends, even before you collect the star. Extra paid jobs from an
 older save wait their turn and start automatically.
+Site timers follow town speed and count Patrick's help once he arrives.
+Finishing costs one jelly per 30 seconds of work left at normal speed
+without help, rounded up.
 Click a plant or rock to clear it. After your first clear, press C to
 select up to two pieces, then review the total before paying.
 In Land, select an owned parcel and press R or C to edit it directly.
@@ -54,9 +57,11 @@ New towns welcome 53 civilian designs before a design repeats. Existing
 neighbors keep their faces and names. Buying a home with a new look upgrades
 the save to BBC6, which Wave 25 and earlier builds cannot open.
 After Full house, open City from Town progress or Build. Expansion shows
-the next two goals. Each chain keeps its own allowance. Live wishes compares
-orders with the pantry, pickups and cooking. Pick a dish, then Follow or
-Find home. Use the wheel or on-screen arrows for more results. Locations shows each
+the Story population and the next two goals. Each chain keeps its own allowance.
+Live wishes compares orders with the pantry, pickups and cooking. Pick a dish
+to see waiting and assigned orders for that business across all dishes in the
+current filter. Choose Follow or Find home to locate a diner. Use the wheel or
+on-screen arrows for more results. Locations shows each
 shop's orders. Locate only moves the camera; click the shop to cook.
 At 5 occupied civilian homes and 20 civilian meals, open City > Expansion
 to place Krusty Krab 2. Confirm a 3x5 site for 5,000 coins. It takes two

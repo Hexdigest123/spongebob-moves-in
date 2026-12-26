@@ -431,6 +431,7 @@ void restaurant_panel(Ui *ui)
     int builder = branch_target(b->station,b->number);
     bool helping = g->day.builder == builder, walking = g->day.builder == -builder;
     bool recall = helping || walking;
+    bool queued = site && city_work_queued(g->city,&g->day,&b->construction);
     ui_panel(ui,(Rectangle){198,132,884,468});
     ui_plank(ui,(Rectangle){376,90,528,88});
     if (ui->draw) {
@@ -442,20 +443,21 @@ void restaurant_panel(Ui *ui)
         Rectangle image = {280,231,236,191};
         if (b->station == GRILL) ui_grill_image(ui,b->number,b->facing,b->opening,image);
         else ui_facing_image(ui,chain_kind(b->station),b->facing,image,WHITE);
-        const char *status = site ? "Under construction" : b->opening ? "Grand Opening!" : "Open for business";
+        const char *status = queued ? "Waiting for a worker" : site ? "Under construction" :
+                             b->opening ? "Grand Opening!" : "Open for business";
         ui_text(ui,f,status,(Vector2){771,251},41,UI_HONEY);
         if (site) {
             Rectangle meter = {567,295,404,21};
             DrawRectangleRounded(meter,1,12,UI_INK);
             meter.width *= 1.f-b->construction/(float)branch_duration(b->station);
             if (meter.width > 0) DrawRectangleRounded(meter,1,12,UI_KELP);
-            int left = helping ? (b->construction+1)/2 : b->construction;
-            const char *pace = helping ? "Patrick building at 2x" : walking ? "Patrick on the way" :
+            int left = site_eta(g,b->construction,builder);
+            const char *pace = queued ? "Starts automatically" : helping ? "Patrick building at 2x" : walking ? "Patrick on the way" :
                                g->fast ? "Town speed 20x" : "Town speed 1x";
-            ui_text(ui,f,TextFormat("%s left   /   %s",ui_countdown(ui_job_eta(g,left)),pace),
+            ui_text(ui,f,TextFormat("%s left   /   %s",ui_countdown(left),pace),
                     (Vector2){771,353},28,UI_CREAM);
-            ui_text(ui,f,TextFormat("%d jelly   /   Finish for 1 per 30 sec",g->day.jelly),
-                    (Vector2){771,400},24,afford ? UI_AQUA : UI_CORAL);
+            const char *price = TextFormat("%d jelly   /   1 per 30 sec of base work",g->day.jelly);
+            ui_text(ui,f,price,(Vector2){771,400},ui_fit(f,price,24,461),afford ? UI_AQUA : UI_CORAL);
         } else {
             ui_text(ui,f,TextFormat("%s %s ready!",branch_capacity_label(b->station),
                     b->slots == 1 ? "is" : "are"),(Vector2){771,316},31,UI_CREAM);
@@ -474,7 +476,7 @@ void restaurant_panel(Ui *ui)
     if (site)
         ui_bar_button(ui,UI_BLUE,(Rectangle){534,488,235,65},recall ? "Recall Patrick" : "Send Patrick",
                       (Action){ACT_BRANCH_BUILDER,recall ? -builder : builder},recall ||
-                      (ui_activity_available(g,PATRICK) && !city_work_queued(g->city,&g->day,&b->construction)));
+                      (ui_activity_available(g,PATRICK) && !queued));
     ui_bar_button(ui,UI_GREEN,(Rectangle){site ? 774 : 689,488,site ? 254 : 339,65},
                   site ? TextFormat("Finish: %d jelly",cost) : b->station == FRUIT ? "Open market" :
                   b->station == OVEN ? "Open bakery" : b->station == JUICER ? "Open juice bar" :

@@ -123,12 +123,15 @@ static void home_spots(Game *g)
         }
         for (int y = top; y < top+TOWN_SIZE; ++y) {
             for (int x = left; x < left+TOWN_SIZE; ++x) {
+                float dx = x - (home.x + size.w + 1), dy = y - (home.y + size.h - 1);
+                // Road, neighbor and building penalties can only raise this score.
+                float distance = dx*dx + dy*dy;
+                if (distance >= best) continue;
                 Cell c = {x,y};
                 if (!town_land(g,c) || city_at(g->city,c) || (!town_inside(c) && city_obstacle(g->city,c)) ||
                     town_at(town,footprints,c) >= 0) continue;
-                float dx = x - (home.x + size.w + 1), dy = y - (home.y + size.h - 1);
                 bool road = town_inside(c) ? town->paths[y][x] : city_paved(g->city,c);
-                float score = dx*dx + dy*dy + (road ? 0 : 6);
+                float score = distance + (road ? 0 : 6);
                 if (score >= best) continue;
                 Vector2 p = project(x,y);
                 for (int j = 0; j < who; ++j) {
@@ -136,7 +139,7 @@ static void home_spots(Game *g)
                     Vector2 q = project(g->neighbors[j].x,g->neighbors[j].y);
                     if (fabsf(p.x-q.x) < 100 && fabsf(p.y-q.y) < 110) score += 100;
                 }
-                for (int j = 0; j < town->count; ++j) {
+                for (int j = 0; j < town->count && score < best; ++j) {
                     Object o = town->objects[j];
                     Footprint f = town_footprint(town,footprints,j);
                     Vector2 q = project(o.x+(f.w-1)*.5f,o.y+(f.h-1)*.5f);

@@ -1173,7 +1173,16 @@ static void record_label(const Ui *ui, Font font, const char *text, Vector2 at, 
     }
 }
 
+// Count actual placement work without a timing threshold.
+static unsigned placement_checks;
+static bool check_reservation(Vector2 p, float r, Rectangle box)
+{
+    ++placement_checks;
+    return CheckCollisionCircleRec(p,r,box);
+}
+
 static void skip_shape(Vector2 p, ...) { (void)p; }
+#define CheckCollisionCircleRec check_reservation
 #define DrawCircleV skip_shape
 #define DrawTriangle skip_shape
 #define DrawRing skip_shape
@@ -1185,6 +1194,65 @@ static void skip_shape(Vector2 p, ...) { (void)p; }
 #undef DrawRing
 #undef DrawTriangle
 #undef DrawCircleV
+#undef CheckCollisionCircleRec
+
+static int check_placement(const Layout *input, bool reuse)
+{
+    Layout expected = *input, actual = *input;
+    place_markers(&expected);
+    placement_checks = 0;
+    place_cached(&actual);
+    CHECK((placement_checks == 0) == reuse);
+    CHECK(actual.count == expected.count);
+    CHECK(!memcmp(actual.markers,expected.markers,actual.count*sizeof *actual.markers));
+    return actual.count;
+}
+
+static void placement_reuse(void)
+{
+    // Leave a narrow strip at the right edge, even on the last sweep.
+    viewport_fit(640,360);
+    Layout l = {.area={1200,0,80,30},.reserved={{0,0,1248,720}},
+                .plate_width={1246},.occupied=2,.radius=24};
+    for (int i = 0; i < 40; ++i)
+        add_marker(&l,(Vector2){10,10},(Vector2){1264,100+i},ACT_COLLECT,i,LETTUCE);
+    int n = check_placement(&l,false);
+    CHECK(n > 0 && n < l.count);
+    // Another town may have different rewards at the same targets.
+    l.markers[0].source.x += 1;
+    l.markers[0].action = (Action){ACT_BRANCH_PICKUP,7};
+    l.markers[0].food = PATTY;
+    check_placement(&l,true);
+    // Compare the entire request, including the truncated tail, at full precision.
+    l.markers[39].target.x = nextafterf(l.markers[39].target.x,INFINITY);
+    check_placement(&l,false);
+    l.markers[39].target.y = nextafterf(l.markers[39].target.y,INFINITY);
+    check_placement(&l,false);
+    l.markers[39].radius -= 1;
+    check_placement(&l,false);
+    l.plate_width[0] += 1;
+    check_placement(&l,false);
+    l.reserved[0].x += 1;
+    check_placement(&l,false);
+    l.area.width += 1;
+    check_placement(&l,false);
+    ++l.occupied;
+    check_placement(&l,false);
+    l.edge_signs = 1;
+    check_placement(&l,false);
+    l.reserved[MAX_RESERVED-1] = (Rectangle){1248,96,32,21};
+    check_placement(&l,false);
+    check_placement(&l,true);
+    l.reserved[MAX_RESERVED-1].x = 1200;
+    check_placement(&l,false);
+    viewport_fit(640,480);
+    check_placement(&l,false);
+    viewport_fit(640,360);
+    check_placement(&l,false);
+    --l.count;
+    check_placement(&l,false);
+    check_placement(&l,true);
+}
 
 static void painted_pickups(const Rectangle *boxes, const Action *hits, int n)
 {
@@ -2676,11 +2744,13 @@ static void seven_layouts(Ui *ui, Viewport window, Action *hits, Rectangle *boxe
                                            size.locations,n,size.targets,game.activity_box.x,banner);
             CHECK(n == size.targets);
             if (!s && banner) {
+                placement_checks = 0;
                 for (int i = 0; i < n; ++i) {
                     hits[i] = pickup_hit(window,boxes,i);
                     for (int j = 0; j < i; ++j)
                         CHECK(hits[i].type != hits[j].type || hits[i].value != hits[j].value);
                 }
+                CHECK(!placement_checks);
             } else pinned_pickups(ui,window,hits,n);
             shop_labels(boxes,n);
             painted_pickups(boxes,hits,n);
@@ -2913,6 +2983,7 @@ int main(void)
     shop_grid(ICE_CREAM_LOT,SEA_SALT);
     shop_grid(FLOWER_LOT,BOUQUET);
     shop_grid(PERFUME_LOT,CAPSIZE);
+    placement_reuse();
     seven_pickups((SevenTown){7,72,36,144,162,530,216,390,3327});
     seven_pickups((SevenTown){7,84,42,168,180,572,252,450,3381});
     seven_pickups((SevenTown){8,84,42,168,180,604,252,450,3741});

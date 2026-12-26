@@ -61,7 +61,10 @@ static bool closer(Cell a, Cell b, Bounds edge, bool cheaper)
 }
 
 typedef enum { SEEK_STREET, FOLLOW_STREET, EXPANDED, EXACT } SearchMode;
-enum { PAVED_COST = 1, SAND_COST = 3, BUCKETS = 2*SAND_COST+1 };
+enum { PAVED_COST = 1, SAND_COST = 3, BUCKETS = 8 };
+// A power of two makes wrapping cheap. A step raises g+h by at most
+// twice the sand cost, so distinct pending priorities cannot share a slot.
+_Static_assert(BUCKETS > 2*SAND_COST, "Route queue must span all pending costs");
 
 typedef struct {
     Bounds edge;
@@ -112,6 +115,13 @@ static uint64_t estimate(Cell c, const Target *target)
     uint64_t sand = d < target->road_min ? d : target->road_min;
     if (d > target->road_limit) sand += d-target->road_limit;
     return d + (SAND_COST-PAVED_COST)*sand;
+}
+
+// Change in distance to an interval on the axis of a single step.
+static int gap_change(int from, int step, int lo, int hi)
+{
+    if (step < 0) return (from <= lo) - (from > hi);
+    return (from >= hi) - (from < lo);
 }
 
 // Only discovered cells need storage. Parent and hash entries are indices
@@ -228,7 +238,10 @@ static bool search(Search *s, const City *city, Cell start, Bounds house,
     for (size_t done = 0; done < s->count; layer = (layer+1)%BUCKETS) {
         while (s->pending[layer]) {
             size_t i = s->pending[layer]-1;
-            dequeue(s,i,layer);
+            // This stop is always the head, so it has no predecessor to unlink.
+            size_t top = s->stops[i].next;
+            s->pending[layer] = top;
+            if (top) s->stops[top-1].prev = 0;
             ++done;
             Cell c = s->stops[i].cell;
             size_t cost = s->stops[i].cost;
@@ -251,6 +264,10 @@ static bool search(Search *s, const City *city, Cell start, Bounds house,
             // Going back cannot improve the parent. Count its pavement
             // for street ends, without looking up that neighbor again.
             if (i && paved) degree += entry_cost(s,parent+1,target,city,previous) == PAVED_COST;
+            // Let the compiler specialize each cardinal offset in the hot loop.
+#if defined(__GNUC__) && __GNUC__ >= 8
+#pragma GCC unroll 4
+#endif
             for (int k = 0; k < 4; ++k) {
                 int64_t x = (int64_t)c.x+steps[k].x, y = (int64_t)c.y+steps[k].y;
                 if (x < INT_MIN || x > INT_MAX || y < INT_MIN || y > INT_MAX) continue;
@@ -258,6 +275,9 @@ static bool search(Search *s, const City *city, Cell start, Bounds house,
                 if (!target && !town_inside(n)) continue;
                 if (n.x == previous.x && n.y == previous.y) continue;
                 size_t pos = bucket(s,n), index = s->lookup[pos];
+                // No step costs less than one. Only a paved stop still needs
+                // to count exits when this neighbor cannot improve.
+                if (index && !paved && s->stops[index-1].cost <= cost+1) continue;
                 int step = entry_cost(s,index,target,city,n);
                 if (!step || (mode == FOLLOW_STREET && step != PAVED_COST)) continue;
                 degree += step == PAVED_COST;
@@ -267,7 +287,16 @@ static bool search(Search *s, const City *city, Cell start, Bounds house,
                     if (!grow(s)) return false;
                     pos = bucket(s,n);
                 }
-                enqueue(s,pos,n,i,next,estimate(n,target));
+                uint64_t h;
+                if (target && target->road_limit == UINT64_MAX) {
+                    // Plain Manhattan: only the moving axis changes. Both
+                    // stops are outside any building, so its -1 cancels.
+                    // The queue only needs h modulo BUCKETS; layer is g+h.
+                    int delta = steps[k].x ? gap_change(c.x,steps[k].x,edge.left,edge.right) :
+                                             gap_change(c.y,steps[k].y,edge.top,edge.bottom);
+                    h = layer + BUCKETS + delta - cost%BUCKETS;
+                } else h = estimate(n,target);
+                enqueue(s,pos,n,i,next,h);
             }
             // A real street end wins over an interior tile, even on a loop
             // with a branch. A* can settle equal gaps in either cost order.

@@ -77,7 +77,7 @@ typedef struct {
 
 // The street, hit test and night pass use the same construction sign.
 Rectangle home_barricade(const Game *g, HomeSprite s, ShopBadge badge);
-void draw_site_timer(const Art *art, Rectangle sign, int ticks, bool builder, bool queued, float opacity);
+void draw_site_timer(const Game *g, const Art *art, Rectangle sign, int ticks, int target, bool queued, float opacity);
 
 static inline Object home_object(const CityHome *h)
 {

@@ -59,9 +59,9 @@ static const char *site_name(int lot)
     return lot == SQUIDWARD_LOT ? "Squidward's House" : lot == NET_LOT ? "Net Store" : catalog[lot_kinds[lot]].name;
 }
 
-static const char *site_hint(const FirstDay *d, int lot)
+static const char *site_hint(const Game *g, int lot)
 {
-    return TextFormat("%s: %s left. Click the site to finish with jelly.",site_name(lot),ui_countdown(d->construction[lot]));
+    return TextFormat("%s: %s left. Click the site to finish with jelly.",site_name(lot),ui_countdown(lot_eta(g,lot)));
 }
 
 static Request current_request(const FirstDay *d, Chapter page)
@@ -147,7 +147,7 @@ static const char *summary(const Game *g, Chapter page)
 {
     const FirstDay *d = &g->day;
     int site = chapter_site(d,page);
-    if (site >= 0) return TextFormat("Building   %s left",ui_countdown(d->construction[site]));
+    if (site >= 0) return TextFormat("Building   %s left",ui_countdown(lot_eta(g,site)));
     const Kitchen *k = &d->kitchen;
     int burger = remaining(g, BURGER);
     if (page == MOVE_IN) return "Place the Pineapple";
@@ -263,7 +263,7 @@ static void row(Ui *ui, int index, Texture2D icon, const char *title, const char
 static void site_row(Ui *ui, int index, int lot)
 {
     int kind = lot_kinds[lot];
-    row(ui,index,ui->art->objects[kind],"Under construction",site_hint(&ui->game->day,lot),
+    row(ui,index,ui->art->objects[kind],"Under construction",site_hint(ui->game,lot),
         false,"Find site",(Action){ACT_FIND,kind});
 }
 
@@ -603,7 +603,7 @@ static void quest_row(Ui *ui, int index, int chain)
             break;
         }
         if (site >= 0) {
-            detail = site_hint(d,site);
+            detail = site_hint(ui->game,site);
             label = "Find site";
             action = (Action){ACT_FIND,lot_kinds[site]};
         }
@@ -659,7 +659,7 @@ static BakeryGuide bakery_guide(const Game *g, int step)
     if (!step) {
         int site = d->construction[DAVE_LOT] ? DAVE_LOT : BAKERY_LOT;
         if (d->construction[site])
-            return (BakeryGuide){site_hint(d,site),"Find site",{ACT_FIND,lot_kinds[site]}};
+            return (BakeryGuide){site_hint(g,site),"Find site",{ACT_FIND,lot_kinds[site]}};
         if (!d->wishes[DAVE].served) {
             if (k->stock[BURGER] && day_hungry(d,DAVE) && resident_available(g,DAVE))
                 return (BakeryGuide){"Drag a Krabby Patty from the tray onto Dave.","Find Dave",{ACT_RESIDENT,DAVE}};

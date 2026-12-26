@@ -18,6 +18,20 @@ void demand_totals(DishDemand *dish)
     dish->make = shortfall(dish->missing,(size_t)dish->ready+(size_t)dish->cooking);
 }
 
+ShopDemand shop_demand(const CityDemand *summary, int food)
+{
+    ShopDemand total = {0};
+    if (!summary || (unsigned)food >= FOOD_COUNT) return total;
+    for (int i = 0; i < FOOD_COUNT; ++i) {
+        if (recipes[i].station != recipes[food].station) continue;
+        // Lemon and lime come from their own trees, never the market queue.
+        if (i != food && (orchard_only(i) || orchard_only(food))) continue;
+        total.waiting += summary->dish[i].wanted;
+        total.assigned += summary->dish[i].assigned;
+    }
+    return total;
+}
+
 // Preview the two BonusPaytables rolls in day_deliver and city_deliver. The
 // bonus can overflow a nearly full wallet even when the base reward fits.
 static unsigned bonus_roll(uint32_t *seed)

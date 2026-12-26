@@ -1797,8 +1797,16 @@ static void gather(Game *g, int who)
                     w->remaining = w->passing = 0;
             }
         }
-        if (!w->remaining && (expanded(g) || w->approach < 4*SIM_HZ))
-            next = pursuit(g,who,w->cell,(Vector2){mark.x,mark.y});
+        if (!w->remaining) {
+            // A stationary neighbor can block the same street every time
+            // Patrick returns from a sidestep. Bound only those detours;
+            // an unobstructed walk across the city has no time limit.
+            next = w->cell;
+            if (w->approach < 4*SIM_HZ || (expanded(g) && !w->build_site)) {
+                next = pursuit(g,who,w->cell,(Vector2){mark.x,mark.y});
+                if (expanded(g) && w->build_site) w->approach += pace[who].return_ticks;
+            }
+        }
         if (next.x == w->cell.x && next.y == w->cell.y) {
             // Use the puff animation in reverse, then forward at the mark.
             // Never run doorstep(), which would enter the resident's home.
@@ -1821,7 +1829,7 @@ static void gather(Game *g, int who)
             w->doorway = 0;
         }
     } else {
-        if (!expanded(g) || w->approach < 4*SIM_HZ) ++w->approach;
+        if (!expanded(g) || (!w->build_site && w->approach < 4*SIM_HZ)) ++w->approach;
         hop(g,who,true);
         if (on_mark(w)) stand_on_mark(w,who);
     }

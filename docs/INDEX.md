@@ -348,8 +348,10 @@ Confirm a turn in place or pin a new location if a rectangular footprint
 needs more space. Lettering, lights, picking and doorways follow the facing.
 
 **Construction:** in Story, confirming a new home or business pays once and
-reserves its footprint. The striped sign shows production time left. Open it
-to wait, spend one jelly per 30 seconds remaining (rounded up), or send
+reserves its footprint. The striped sign and site panel show the remaining
+time at the current town speed, including Patrick's help once he arrives.
+Open the site to wait, spend one jelly per 30 seconds of remaining base
+work (rounded up, independent of both speed bonuses), or send
 Patrick after his Rock opens. He walks to one site and builds at double speed
 on arrival. Click the sign to call him back. Moving an unfinished site keeps
 progress and sends him to the new location. Finishing automatically opens
@@ -1395,7 +1397,10 @@ slots are not offered as empty.
 derives each chain's allowance from the permanent occupied homes and cumulative
 civilian meal counts. Both survive moves and reloads; no duplicate save counter
 is needed. `src/core/demand.{c,h}` shares a single scan between the dish totals
-and named diners. `src/city_menu.{c,h}`, `src/ui/{city,level,neighborhood,menus}.c`,
+and named diners. `shop_demand` adds waiting and assigned orders across all
+dishes from the selected producer, using the active filter before pagination.
+The Expansion title includes the Story population above the two civilian goals.
+`src/city_menu.{c,h}`, `src/ui/{city,level,neighborhood,menus}.c`,
 `src/ui/widgets.h`, `src/{game.h,story.c,editor.c,platform/input.c}` route
 Build and Town progress to the City pages. `tests/{city_menu,expansion,demand}_test.c`,
 `CMakeLists.txt`, `packaging/controls.txt` cover thresholds, stock, scrolling
@@ -1498,6 +1503,10 @@ disjoint and at least ten physical pixels across at 640×360.
 Use the same layout for drawing and hit testing. Both sweeps group
 32 scanlines at a time. `scan_bands` preserves the order of reservations;
 the first available position on a row only advances to the right.
+`place_cached` reuses the last set of centers and radii on the UI thread
+when the viewport, reservations (including edge signs), plate widths and
+ordered targets and radii all match. Gather the live reward, action and
+source for every call so one town can never supply another town's pickup.
 
 **City gardens (HEX-593):** `src/core/{expansion,production,day}.{c,h}` keeps
 three additional paid plots available at 5/20, six total at 10/50, twelve
@@ -1879,6 +1888,20 @@ use bits 81–92 of the plot mask. Pot 48 uses bit 35 for facing and for
 placement at (−1,−1). Check both sides of bit 32, the last jobs, full
 shops and earlier saves in `tests/{signed_day,shake_branch_save,counter_save,passport}_test.c`.
 
+**Large towns (Wave 64, HEX-581):** `src/core/city_route.c` cycles through
+eight priority buckets. A step raises the search priority by at most six.
+Keep the original order within ties. Skip a known neighbor that cannot
+improve only when the current cell has no street exits to count.
+On plain Manhattan routes only one axis changes per hop. Reuse the current
+priority modulo eight and keep the full estimate for sand and classic routes.
+`src/core/{city.c,city_internal.h}` checks both signed coordinates in a
+16×16 parcel cache per search. Local offsets use the owned parcel origin.
+`src/story.c` stops scoring a standing spot once its distance or penalties
+rule it out. Use `tests/{city_route,camera_sim}_test.c` to compare signed
+crossings, a road edit and simultaneous wish expiry in all three views.
+`place_cached` in `src/ui/pickups.c` changes placement work only.
+Wave 64 keeps the earliest compatible save format, through `BBCX`.
+
 **Neighborhood Food Festival (HEX-588, HEX-585):** At 15 occupied civilian
 homes and 100 civilian meals, open City → Projects. A round costs nothing
 and has no deadline. The menu freezes at acceptance. Serve 12 qualifying
@@ -2231,7 +2254,7 @@ product 14. `Resources.csv` lists kelp as non-consumable with Reward Gold 38.
 | Permanent station efficiency and Shift-click batches | `src/core/day.c`, `src/{game.h,story.c,editor.c}`, `src/ui/{production,recipes}.c`, `src/platform/input.c`, `tests/{juice,pantry}_test.c` | HEX-364, HEX-385 |
 | Temporary production boosts, unscaled timers and BBDK | `src/core/{day.h,day.c,day_save.c}`, `src/{game.h,story.c}`, `src/platform/loop.c`, `src/ui/{production,recipes,tasks}.c`, `tests/{pantry,day_save}_test.c` | HEX-364, HEX-400–401 |
 | Per-item limits, growth by station, blocked pickup and discard | `src/core/{production.h,production.c,day.h,day.c}`, `src/{editor.c,game.h,story.c}`, `src/ui/{menus,production,story,widgets,pickups,recipes,neighborhood}.c`, `src/ui/widgets.h`, `tests/{production,day_save,pantry}_test.c` | HEX-402 |
-| Patrick's construction route, assignment and hammering | `src/core/{work,day}.c`, `src/render/{walk.h,walk.c,town.c,art.h,sprites.c}`, `src/ui/{activities,fields,fishing,construction}.c`, `tests/commute_test.c`, `assets/desktop/patrick-builder.aseprite` → `assets/desktop/patrick-builder.png` (12 poses, 384×416 cells, four columns, 40 active ticks). | HEX-366–367 |
+| Patrick's construction route, assignment and hammering | `src/core/{work,day}.c`, `src/{game.h,restaurant.c}`, `src/render/{walk.h,walk.c,homes.h,town.c,lighting.c,art.h,sprites.c}`, `src/ui/{activities,fields,fishing,construction,city,neighborhood,tasks,beach,level,production,recipes,school}.c`, `tests/{commute,branch_render}_test.c`, `assets/desktop/patrick-builder.aseprite` → `assets/desktop/patrick-builder.png` (12 poses, 384×416 cells, four columns, 40 active ticks). Only failed street approaches count toward a builder's bubble transfer in a City. `site_eta` and `lot_eta` convert remaining work to active ticks for display. | HEX-366–367 |
 | Eating, chewing, celebrations and meal rewards | `src/render/meal.c`, `src/render/town.c`, `src/render/walk.c`, `src/game.h`, `src/story.c`, `src/ui/pickups.c`, `src/platform/mixer.c` | HEX-92 |
 | Editable expression sheet and runtime export | `assets/desktop/meal-faces.aseprite`, `assets/desktop/meal-faces.png`. Columns: Mr. Krabs, SpongeBob, Dave. Rows: open mouth, happy chew. 128×256 portraits with 8 px padding on every side. | HEX-92 |
 | Overlapping meals and interrupted walks | `tests/story_test.c`, `tests/walk_test.c`, `tests/visits_test.c` | HEX-92 |

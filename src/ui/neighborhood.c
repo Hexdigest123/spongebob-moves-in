@@ -224,7 +224,7 @@ static void building_card(Ui *ui, int lot, Rectangle box)
     int pots = pot ? day_slots(d,POTS) : 0;
     int index = plot || light || pot ? -1 : day_lot_index(d,lot);
     bool placed = index >= 0, stored = day_stored(d,lot);
-    int left = placed ? d->construction[lot] : 0;
+    int left = placed ? lot_eta(ui->game,lot) : 0;
     int plots = day_slots(d,FARM);
     bool full = light ? day_lights(d) >= LIGHT_LIMIT : pot ? pots == POT_LIMIT :
                 plot && plots == PLOT_COUNT+CITY_PLOTS;
@@ -527,9 +527,8 @@ static const char *gift_shop_status(const Game *g, const CityBranch *b, bool sho
     if (!b->construction)
         return TextFormat(short_label ? "%d %s" : "Open   /   %d %s",b->slots,b->slots == 1 ? "slot" : "slots");
     if (city_work_queued(g->city,&g->day,&b->construction)) return short_label ? "Queued" : "Waiting for a worker";
-    bool helping = g->day.builder == branch_target(b->station,b->number);
-    int left = helping ? (b->construction+1)/2 : b->construction;
-    return TextFormat(short_label ? "%s left" : "Building   /   %s left",ui_countdown(ui_job_eta(g,left)));
+    int left = site_eta(g,b->construction,branch_target(b->station,b->number));
+    return TextFormat(short_label ? "%s left" : "Building   /   %s left",ui_countdown(left));
 }
 
 static void gift_branch_card(Ui *ui, Station s, int number, float x, GiftPage page)

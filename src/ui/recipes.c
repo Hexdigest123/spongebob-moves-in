@@ -264,7 +264,7 @@ static void batch_details(Ui *ui, int food, bool built, bool ready, bool full,
     }
     if (d->construction[PINEAPPLE_LOT]) site = PINEAPPLE_LOT;
     const char *help = site >= 0 ? TextFormat("Building %s   %s",catalog[lot_kinds[site]].name,
-                                               ui_countdown(d->construction[site])) :
+                                               ui_countdown(lot_eta(g,site))) :
                                   hint(d,food,built,slot,ready);
     if (pot >= 0 && !full) {
         Job job = d->kitchen.jobs[job_slot(POTS,pot)];

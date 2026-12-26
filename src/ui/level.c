@@ -225,7 +225,7 @@ static const char *goal(const Game *g)
     for (int lot = 0; lot < LOT_COUNT; ++lot)
         if (day->construction[lot])
             return TextFormat("Building %s   %s   -   Click the construction sign for options.",
-                              catalog[lot_kinds[lot]].name,ui_countdown(day->construction[lot]));
+                              catalog[lot_kinds[lot]].name,ui_countdown(lot_eta(g,lot)));
     if (day_police_ready(day)) return "First shift complete! Claim your gift at the Police Station.";
     if (day_neptune_ready(day)) return "King Neptune is ready! Welcome him at the Fry Cook Museum.";
     if (day_built(day,CINEMA_LOT) && !day_present(day,GENE))

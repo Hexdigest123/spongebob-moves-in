@@ -466,6 +466,12 @@ static void obstacles(void)
 // Check each signed axis independently, including an unowned neighbor.
 static void parcel_collisions(void)
 {
+    // Floor division at either end of the signed range and at both seams.
+    for (int i = 0; i <= 2*DAY_EDGE; ++i) {
+        Cell p = city_parcel((Cell){INT_MIN+i,INT_MAX-i});
+        CHECK(p.x == ((int64_t)INT_MIN+i-DAY_EDGE+1)/DAY_EDGE && p.y == (INT_MAX-i)/DAY_EDGE);
+        CHECK(same(city_parcel((Cell){-i,i}),(Cell){-(i+DAY_EDGE-1)/DAY_EDGE,i/DAY_EDGE}));
+    }
     City *city = new_city(11);
     buy(city,0,1,NULL);
     for (int i = 1; i <= CITY_STEP_SIDE+1; ++i) buy(city,-i,1,NULL);

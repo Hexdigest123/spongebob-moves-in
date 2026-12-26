@@ -29,7 +29,10 @@ static void record_digit(Font font, const char *text, Vector2 p, float size, flo
 {
     int minutes, seconds;
     if (drawing.branch && drawing.branch->construction && sscanf(text,"%d:%d",&minutes,&seconds) == 2) {
-        CHECK(minutes*60+seconds == (drawing.branch->construction+SIM_HZ-1)/SIM_HZ);
+        const CityBranch *b = drawing.branch;
+        int rate = game.fast ? 20 : 1;
+        if (game.day.builder == branch_target(b->station,b->number)) rate *= 2;
+        CHECK(minutes*60+seconds == 1+(b->construction-1)/(rate*SIM_HZ));
         CHECK(tint.a && tint.g > tint.r && tint.g > tint.b); // Assigned builder.
         ++timers;
         return;
@@ -354,9 +357,13 @@ static void located_shop(CityBranch *row, int index, Viewport window)
             drawing = plate;
             float darkness = night_amount(game.sky_ticks);
             if (night) {
-                digits = timers = 0;
-                site_ink(&game,&art,&scene,source,s,darkness);
-                CHECK(digits == 1 && timers == 1);
+                for (int fast = 0; fast <= 1; ++fast) {
+                    game.fast = fast;
+                    digits = timers = 0;
+                    site_ink(&game,&art,&scene,source,s,darkness);
+                    CHECK(digits == 1 && timers == 1);
+                }
+                game.fast = false;
             }
 
             // Finish while highlighted. Only the open shop lights its glass.
@@ -888,6 +895,34 @@ static void occupy_grill(City *city, const CityBranch *b)
     city_occupy(city,branch_object(b),fp,b->id);
 }
 
+// With the panel open the other resident stands still. A blocked street
+// must not keep Patrick pacing, even if a single sidestep is always possible.
+static void builder_detours(int target)
+{
+    const Cell starts[] = {{7,9},{8,9},{8,9},{8,10},{-1,9}};
+    const Cell neighbors[] = {{8,12},{8,11},{8,12},{8,12},{0,12}};
+    game.panel = RESTAURANT_PANEL;
+    for (int i = 0; i < 5; ++i) {
+        game.neighbors[KRABS] = neighbors[i];
+        game.neighbors[PATRICK] = starts[i];
+        game.day.builder = -target;
+        walk_reset(&game);
+        Walker *w = &game.walkers[PATRICK];
+        bool transfer = false;
+        int ticks = 0;
+        while (game.day.builder < 0 && ticks < 2*TRIP_LIMIT) {
+            walk_step(&game,1);
+            transfer |= w->teleport;
+            ++ticks;
+        }
+        CHECK(game.day.builder == target && w->build_site == target && w->cell.x < 0);
+        if (i < 4) CHECK(transfer);
+        else CHECK(!transfer && ticks > TRIP_LIMIT); // Long, walkable route.
+    }
+    game.day.builder = 0;
+    game.panel = NO_PANEL;
+}
+
 // Two sites in the same chain, on opposite sides of the original map edge.
 // Both the signed walk and the on-site pose must resolve the newest address.
 static void builder(int number)
@@ -922,6 +957,7 @@ static void builder(int number)
         occupy_grill(city,&grills[i]);
         if (grills[i].construction) branch_site_set(&game.day.branch_sites,GRILL,grills[i].number,true);
     }
+    if (number == 3) builder_detours(branch_target(GRILL,number));
     game.neighbors[KRABS] = (Cell){26,26};
     game.neighbors[PATRICK] = (Cell){1,15};
     int target = branch_target(GRILL,number);
@@ -945,6 +981,12 @@ static void builder(int number)
     walk_layout_changed(&game,KRUSTY_KRAB);
     for (int i = 0; i < TRIP_LIMIT && game.day.builder < 0; ++i) walk_step(&game,1);
     CHECK(w->build_site == target && w->cell.x < 0 && w->cell.x > old.x && !city_at(city,w->cell));
+    CHECK(site_eta(&game,site->construction,target) == 250);
+    game.fast = true;
+    CHECK(site_eta(&game,site->construction,target) == 13);
+    CHECK(site_eta(&game,other->construction,branch_target(GRILL,other->number)) == 25);
+    CHECK(branch_skip_cost(site) == 1 && branch_skip_cost(other) == 1);
+    game.fast = false;
     CHECK(!city_branches_step(city,10,false));
     CHECK(other->construction == 490 && site->construction == 480);
     CHECK(city_branches_step(city,240,false));

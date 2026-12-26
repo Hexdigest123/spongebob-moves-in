@@ -28,7 +28,7 @@ void construction_panel(Ui *ui)
         if (track.width > 0) DrawRectangleRounded(track,1,12,UI_KELP);
         const char *pace = queued ? "Starts automatically" : helping ? "Patrick building at 2x" : walking ? "Patrick on the way" :
                            g->fast ? "Town speed 20x" : "Town speed 1x";
-        ui_text(ui,f,TextFormat("%s left   /   %s",ui_countdown(left),pace),(Vector2){735,319},27,UI_CREAM);
+        ui_text(ui,f,TextFormat("%s left   /   %s",ui_countdown(lot_eta(g,lot)),pace),(Vector2){735,319},27,UI_CREAM);
         DrawRectangleRounded((Rectangle){300,367,680,103},.29f,10,UI_SEA);
         DrawTexturePro(ui->art->builder,(Rectangle){0,0,384,416},
                        (Rectangle){297,365,96,104},(Vector2){0},0,WHITE);
@@ -42,8 +42,8 @@ void construction_panel(Ui *ui)
         ui_image(ui,ui->art->ui[UI_JELLY],(Rectangle){702,387,54,63},WHITE,true);
         const char *wallet = TextFormat("%d jelly",d->jelly);
         ui_text(ui,f,wallet,(Vector2){855,399},ui_fit(f,wallet,29,181),UI_CREAM);
-        ui_text(ui,f,affordable ? "1 per 30 sec" : TextFormat("Need %d more",price-d->jelly),
-                (Vector2){855,436},22,affordable ? UI_HONEY : UI_CORAL);
+        const char *cost = affordable ? "1 per 30 sec at 1x" : TextFormat("Need %d more",price-d->jelly);
+        ui_text(ui,f,cost,(Vector2){855,436},ui_fit(f,cost,22,187),affordable ? UI_HONEY : UI_CORAL);
     }
     ui_bar_button(ui,UI_BLUE,(Rectangle){296,494,154,66},"Wait",(Action){ACT_CLOSE,0},true);
     ui_bar_button(ui,UI_BLUE,(Rectangle){456,494,248,66},assigned ? "Call Patrick back" : "Send Patrick",

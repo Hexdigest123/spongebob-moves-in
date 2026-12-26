@@ -675,8 +675,7 @@ static void bucket_locked(Ui *ui)
         ui_text(ui,f,"The grill needs chum!",(Vector2){812,265},40,UI_CREAM);
         label(ui,"Grind Chum Chunks at the Chuminator.",812,330,566,30,UI_AQUA);
         label(ui,"Turn them into patties and burgers here.",812,368,566,30,UI_CREAM);
-        int ticks = d->construction[CHUMINATOR_LOT];
-        const char *status = placed ? TextFormat("Chuminator opens in %s",ui_countdown(g->fast ? (ticks+19)/20 : ticks)) :
+        const char *status = placed ? TextFormat("Chuminator opens in %s",ui_countdown(lot_eta(g,CHUMINATOR_LOT))) :
                              TextFormat("Chuminator: %d coins   /   You have %d",price,d->kitchen.coins);
         label(ui,status,812,453,544,28,UI_HONEY);
     }
