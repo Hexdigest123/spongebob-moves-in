@@ -305,6 +305,12 @@ static void scrolling(void)
     Action up = {ACT_TRAY_SCROLL,-1}, down = {ACT_TRAY_SCROLL,1};
     editor_action(&game,up);
     check_rows(0);
+    viewport_fit(2560,720);
+    check_rows(0);
+    game.pointer = (Vector2){113-640,557};
+    Action scroll = menus(&game,&art,false);
+    CHECK(scroll.type == ACT_TRAY_SCROLL && scroll.value == 1);
+    viewport_fit(VIEW_W,VIEW_H);
     click(ACT_TRAY_SCROLL,1);
     check_rows(1);
     click(ACT_TRAY_SCROLL,1);
@@ -354,6 +360,29 @@ static void serve(int who, int food, int coins, int fullness)
     CHECK(w->wait > fullness*SIM_HZ && w->wait <= (fullness+3)*SIM_HZ && day_valid(d));
 }
 
+static void drag_delivery(void)
+{
+    shops();
+    FirstDay *d = &game.day;
+    d->kitchen.stock[SALAD] = 2;
+    game.walkers[SPONGEBOB].position = screen_grid(game.camera,(Vector2){550,450});
+    Rectangle cloud = wish_box(&game,SPONGEBOB);
+    game.pointer = (Vector2){cloud.x+43,cloud.y+30};
+    FirstDay before = *d;
+    Action wish = menus(&game,&art,false);
+    CHECK(wish.type == ACT_RESIDENT && wish.value == SPONGEBOB);
+    editor_action(&game,wish);
+    story_drop(&game,SPONGEBOB);
+    CHECK(game.activity_open && !game.meals[SPONGEBOB].left && !memcmp(d,&before,sizeof before));
+    editor_action(&game,tray(SALAD));
+    game.pointer = (Vector2){cloud.x+43,cloud.y+30};
+    Action drop = menus(&game,&art,false);
+    CHECK(drop.type == ACT_RESIDENT && drop.value == SPONGEBOB);
+    story_drop(&game,drop.value);
+    CHECK(d->wishes[SPONGEBOB].served == 1 && d->kitchen.stock[SALAD] == 1);
+    CHECK(game.meals[SPONGEBOB].left == MEAL_TICKS && game.cue == CUE_FEED && day_valid(d));
+}
+
 int main(void)
 {
     shops();
@@ -369,5 +398,6 @@ int main(void)
     level_notifications();
     batch_plots();
     batch_stations();
+    drag_delivery();
     return 0;
 }

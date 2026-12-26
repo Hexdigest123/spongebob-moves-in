@@ -1,4 +1,5 @@
 #include "core/elapsed.h"
+#include "core/housing.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -37,7 +38,15 @@ static void builders(FirstDay d)
 {
     Town town;
     CHECK(day_town(&d,&town));
+    CHECK(city_work_slots(NULL,&d) == 1);
     CHECK(day_begin_build(&d,&town,(Object){JUDY_HOME,13,1},false));
+    CHECK(!city_work_slots(NULL,&d));
+    int coins = d.kitchen.coins;
+    CHECK(!day_begin_build(&d,&town,(Object){HARRY_HOME,13,2},false));
+    CHECK(!day_placed(&d,HARRY_LOT) && d.kitchen.coins == coins);
+    // A ready star remains on the map but immediately frees its worker.
+    d.clearing[0].ticks = 0;
+    CHECK(city_work_slots(NULL,&d) == 1);
     CHECK(day_begin_build(&d,&town,(Object){HARRY_HOME,13,2},false));
     d.saved_at = 1;
     d.saved_fast = true;
@@ -47,8 +56,20 @@ static void builders(FirstDay d)
     CHECK(day_valid(&d));
     FirstDay walking = d;
     walking.builder = -d.builder;
+    // A previous build allowed both construction sites and the clearing
+    // job at once. Preserve all three timers, with Patrick opening a slot
+    // at production tick 8. The waiting job gets only the last 12 ticks.
+    d.clearing[0].ticks = 100;
+    CHECK(day_valid(&d) && !city_work_slots(NULL,&d));
+    FirstDay live = d;
+    CHECK(!day_rent_step(&live,7) && !day_build_step(&live,7));
+    CHECK(live.clearing[0].ticks == 100);
+    day_rent_step(&live,13);
+    day_build_step(&live,13);
     uint64_t mask = (UINT64_C(1) << JUDY_LOT) | (UINT64_C(1) << HARRY_LOT);
     CHECK(day_elapsed(&d,2) == mask && !d.builder && day_valid(&d));
+    CHECK(d.clearing[0].ticks == 88 && live.clearing[0].ticks == 88);
+    CHECK(city_work_slots(NULL,&d) == 1);
     CHECK(day_rent_left(&d,JUDY) == 10800*SIM_HZ-12 && day_rent_left(&d,HARRY) == 10800*SIM_HZ-7);
     CHECK(d.rent == RENT_TICKS-20);
     CHECK(day_elapsed(&walking,2) == mask && day_rent_left(&walking,JUDY) == 10800*SIM_HZ-5);

@@ -24,16 +24,26 @@ static const char *const tracks[TRACK_COUNT] = {
     [WATER_BED]   = "audio/ambience/underwater_loop.wav",
 };
 
-// Sound.csv: two SB_Touch variants and the separate SB_Finished event.
-static const char *const lines[LINE_COUNT] = {
-    [SB_GREETING] = "characters/spongebob/voice/en/SB554_EN.wav",
-    [SB_LAUGH]    = "characters/spongebob/voice/en/SB722_EN.wav",
-    [SB_FINISHED] = "characters/spongebob/voice/en/SB293_EN.wav",
+// Sound.csv touch variants, the Jail's welcome and task 120's start line.
+// The quieter "quite nice" and "transformed" clips double as desktop
+// reactions to having a wish fulfilled and collecting the visit reward.
+static const struct { const char *file; float trim; } lines[LINE_COUNT] = {
+    [SB_GREETING]     = {"characters/spongebob/voice/en/SB554_EN.wav", 1},
+    [SB_LAUGH]        = {"characters/spongebob/voice/en/SB722_EN.wav", 1},
+    [SB_FINISHED]     = {"characters/spongebob/voice/en/SB293_EN.wav", 1},
+    [RAY_HEY]         = {"characters/man-ray/voice/en/MR_44_EN.wav", 1},
+    [RAY_WATCH]       = {"characters/man-ray/voice/en/MR_46_EN.wav", .79f},
+    [RAY_TICKLES]     = {"characters/man-ray/voice/en/MR_50_EN.wav", 1},
+    [RAY_MOVE_IN]     = {"characters/man-ray/voice/en/MR_4_EN.wav", 1.15f},
+    [RAY_EVIL]        = {"characters/man-ray/voice/en/MR_43_EN.wav", .82f},
+    [RAY_TRANSFORMED] = {"characters/man-ray/voice/en/MR_97_EN.wav", 1.08f},
+    [RAY_QUITE_NICE]  = {"characters/man-ray/voice/en/MR_366_EN.wav", 1.28f},
 };
 
 // Relative trims keep the short, louder interface clips below the dialogue.
 static const struct { const char *file; float trim; } effects[CUE_COUNT] = {
     [CUE_OPEN]    = {"audio/effects/GenericOpenWindow.wav", .30f},
+    [CUE_KK_SELECT] = {"audio/effects/PirateTheme.wav", .21f}, // KK_Select → PirateTheme
     [CUE_CLOSE]   = {"audio/effects/GenericCloseWindow.wav", .16f},
     [CUE_TAP]     = {"audio/effects/tap_screen.wav", .45f},
     [CUE_PLACE]   = {"audio/effects/BuildingPlacement.wav", .43f},
@@ -59,6 +69,12 @@ static const struct { const char *file; float trim; } effects[CUE_COUNT] = {
     [CUE_REPLY]   = {NULL, .40f},
     [CUE_COINS]   = {"audio/effects/coin_big.wav", .34f},
     [CUE_NET]     = {"audio/effects/SB_NET_FX.wav", .48f},
+    [CUE_FLOWERS] = {"audio/effects/Flowers.wav", .38f},
+    [CUE_SPRITZ]  = {"audio/effects/Spritz.wav", .34f},
+    [CUE_CAKE_BOOM] = {NULL, .48f},
+    [CUE_KRABS_LAUGH] = {"characters/mr-krabs/voice/en/Krabs_Laugh.wav", .55f},
+    [CUE_PEARL_HEY] = {"characters/pearl/voice/en/PK_43_EN.wav", .29f},
+    [CUE_JAIL_CLOSE] = {"audio/effects/SB_JAIL_CLOSE_FX.wav", .48f},
 };
 
 static AudioSettings preferences(const char *path)
@@ -171,6 +187,32 @@ static Sound snore(void)
     return LoadSoundFromWave((Wave){FRAMES, RATE, 32, 1, samples});
 }
 
+// A fast pitch drop gives the blast weight; its octave carries on small speakers.
+static Sound cake_boom(void)
+{
+    enum { RATE = 24000, FRAMES = RATE*3/4 };
+    float samples[FRAMES], phase = 0, air = 0, low = 0, sub = 0, crumbs = 0;
+    uint32_t seed = 571;
+    for (int i = 0; i < FRAMES; ++i) {
+        float t = (float)i/RATE;
+        phase += 2*PI*(54+136*expf(-33*t))/RATE;
+        float thump = (.72f*sinf(phase)+.24f*sinf(2*phase))*expf(-11*t);
+
+        // Split the burst into a low roar and a brighter spray of crumbling bits.
+        seed = 1664525u*seed + 1013904223u;
+        air += .45f*((seed >> 16)/32768.f-1-air);
+        low += .09f*(air-low);
+        sub += .012f*(low-sub);
+        float roar = 2*(low-sub)*expf(-6*t);
+        if (t > .08f && ((seed >> 12) & 1023) == 0) crumbs = .8f;
+        crumbs *= .994f;
+        float fizz = (air-low)*(.7f*expf(-45*t)+(.25f+crumbs)*expf(-5*t));
+        float env = fminf(1,t*650)*fminf(1,(FRAMES-1-i)/(.09f*RATE));
+        samples[i] = env*.9f*tanhf(thump+roar+fizz);
+    }
+    return LoadSoundFromWave((Wave){FRAMES,RATE,32,1,samples});
+}
+
 void mixer_open(Mixer *mixer, AudioSettings *settings, const char *layout)
 {
     *mixer = (Mixer){.last_drum_tick = -1};
@@ -208,14 +250,20 @@ void mixer_open(Mixer *mixer, AudioSettings *settings, const char *layout)
     mixer->effects[CUE_HELLO] = chirp(false);
     mixer->effects[CUE_REPLY] = chirp(true);
     mixer->effects[CUE_SNORE] = snore();
+    mixer->effects[CUE_CAKE_BOOM] = cake_boom();
     for (int i = 0; i < LINE_COUNT; ++i)
-        if (media_path(path, sizeof path, lines[i])) mixer->speech.lines[i] = LoadSound(path);
+        if (media_path(path, sizeof path, lines[i].file)) mixer->speech.lines[i] = LoadSound(path);
     // Independent playback cursors share one copy of each recording.
     for (int i = 0; i < RESIDENT_COUNT; ++i) {
         if (IsSoundValid(mixer->effects[CUE_FEED]))
             mixer->meals[i].sound = LoadSoundAlias(mixer->effects[CUE_FEED]);
         if (IsSoundValid(mixer->effects[CUE_DRINK]))
             mixer->drinks[i].sound = LoadSoundAlias(mixer->effects[CUE_DRINK]);
+        for (int j = 0; j < 2; ++j) {
+            Sound sound = mixer->effects[j ? CUE_SPRITZ : CUE_FLOWERS];
+            if (gift_accepts(i,BOUQUET+j) && IsSoundValid(sound))
+                mixer->gifts[i][j].sound = LoadSoundAlias(sound);
+        }
     }
 }
 
@@ -238,7 +286,7 @@ static void stop_speech(Speech *speech)
     if (speech->current.active) StopSound(speech->current.sound);
     speech->current = (TimedVoice){0};
     speech->quiet_left = 0;
-    speech->finish_pending = false;
+    speech->pending_count = 0;
 }
 
 static void stop_drums(Mixer *mixer)
@@ -315,7 +363,7 @@ static void stream(LoopTrack *track, TrackId id, float target, float level, floa
 
 static bool playback_paused(const Game *game)
 {
-    return game->panel == PAUSE_PANEL || game->panel == SOUND_PANEL ||
+    return game->panel == PAUSE_PANEL || game->panel == SOUND_PANEL || game->panel == SAVE_ERROR_PANEL ||
            game->panel == HELP_PANEL || game->panel == RESET_PANEL || game->panel == FILMS_PANEL;
 }
 
@@ -411,36 +459,58 @@ static void timed_sound(TimedVoice *v, bool active, bool paused, float volume)
     }
 }
 
-static void speech_mix(Speech *speech, int event, bool paused, float volume, float dt)
+static void queue_line(Speech *speech, VoiceLine line)
+{
+    for (int i = 0; i < speech->pending_count; ++i)
+        if (speech->pending[i] == line) return;
+    speech->pending[speech->pending_count++] = line;
+}
+
+static void speech_mix(Speech *speech, int event, bool paused, bool busy, float volume, float dt)
 {
     TimedVoice *voice = &speech->current;
+    float gain = volume * lines[speech->playing].trim;
     if (paused) {
-        if (voice->active) timed_sound(voice, true, true, volume);
+        if (voice->active) timed_sound(voice, true, true, gain);
         return;
     }
 
-    // Drop busy taps, but keep one claim until the current recording ends.
-    if (event == SPEECH_FINISH) speech->finish_pending = true;
     speech->quiet_left = fmaxf(0, speech->quiet_left - dt);
+    if (event & SPEECH_FINISH) queue_line(speech,SB_FINISHED);
+    if (event & SPEECH_RAY_FINISH) queue_line(speech,RAY_TRANSFORMED);
+    if (event & SPEECH_RAY_WELCOME) queue_line(speech,RAY_MOVE_IN);
+    if (event & SPEECH_RAY_FED) queue_line(speech,RAY_QUITE_NICE);
+    if (event & SPEECH_RAY_ENTER) {
+        // The loudest part of the closing latch is at 0.6–0.8 seconds.
+        // Leave that clear before the first word of the visit line.
+        speech->quiet_left = .9f;
+        queue_line(speech,RAY_EVIL);
+    }
     if (voice->active) {
         if (voice->paused || IsSoundPlaying(voice->sound)) {
-            timed_sound(voice, true, false, volume);
+            timed_sound(voice, true, false, gain);
             return;
         }
         voice->active = false;
-        speech->quiet_left = .4f;
+        speech->quiet_left = fmaxf(speech->quiet_left,.4f);
     }
-    if (speech->quiet_left > 0) return;
+    if (busy || speech->quiet_left > 0) return;
     VoiceLine line;
-    if (speech->finish_pending) {
-        line = SB_FINISHED;
-        speech->finish_pending = false;
+    if (speech->pending_count) {
+        line = speech->pending[0];
+        --speech->pending_count;
+        memmove(speech->pending,speech->pending+1,speech->pending_count*sizeof line);
     } else if (event == SPEECH_SELECT) {
         line = speech->next_touch;
         speech->next_touch = line == SB_GREETING ? SB_LAUGH : SB_GREETING;
+    } else if (event == SPEECH_RAY_SELECT) {
+        static const VoiceLine taps[] = {RAY_HEY, RAY_WATCH, RAY_TICKLES};
+        line = taps[speech->ray_touch];
+        speech->ray_touch = (speech->ray_touch+1) % (sizeof taps/sizeof *taps);
     } else return;
+    speech->playing = line;
     voice->sound = speech->lines[line];
-    timed_sound(voice, true, false, volume);
+    timed_sound(voice, true, false, volume * lines[line].trim);
 }
 
 static void school_mix(Mixer *m, const Game *g, bool paused, float volume)
@@ -469,7 +539,7 @@ void mixer_update(Mixer *mixer, const Game *game, bool focused, float dt)
     Panel panel = game->panel == SOUND_PANEL ? game->sound_return : game->panel;
     bool title = panel == TITLE_PANEL || panel == NAME_PANEL || panel == DELETE_PANEL;
     bool paused = !focused || playback_paused(game);
-    float volume = s->muted ? 0 : s->level[MIX_EFFECTS] * .01f;
+    float volume = mixer_effect_level(s, CUE_NONE, false);
     // Consume a beat even when hidden or muted. Don't replay it on refocus,
     // or let it occupy the player's single action/production cue slot.
     AudioCue beat = game->mode == STORY && !game->encounters.cue_offscreen ?
@@ -488,6 +558,15 @@ void mixer_update(Mixer *mixer, const Game *game, bool focused, float dt)
                     effects[CUE_FEED].trim * gain);
         timed_sound(&mixer->drinks[i],active && drinking && meal_frame(game,i) >= SIP_TICK,paused,
                     effects[CUE_DRINK].trim * gain);
+        // A cooldown can finish offline while the previous recipient's
+        // pose is paused. Each handoff keeps its own playback cursor.
+        const GiftReaction *gift = &game->receiving[i];
+        for (int j = 0; j < 2; ++j) {
+            bool playing = !title && gift->left && gift->food == BOUQUET+j &&
+                           gift_frame(game,i) >= (j ? SPRITZ_TICK : GIFT_CATCH);
+            timed_sound(&mixer->gifts[i][j],playing,paused,
+                        effects[j ? CUE_SPRITZ : CUE_FLOWERS].trim * gain);
+        }
     }
     bool parade = game->day.work[SQUIDWARD].phase == WORK_OUTSIDE &&
                   !game->meals[SQUIDWARD].left && game->parade_ticks < CLARINET_TICKS;
@@ -500,8 +579,28 @@ void mixer_update(Mixer *mixer, const Game *game, bool focused, float dt)
     }
     timed_sound(&mixer->clarinet, !title && (game->clarinet_left > 0 || parade), paused,
                 on_current_map(game,SQUIDWARD) ? wind : 0);
+    // Speech and the recorded street / allowance reactions share the floor.
+    static const AudioCue voices[] = {CUE_OUCH, CUE_MONEY, CUE_CHASE, CUE_KRABS_LAUGH, CUE_PEARL_HEY};
+    bool speaking = false;
+    AudioCue action = mixer_action_sound(game->cue, true);
+    if (action && !IsSoundValid(mixer->effects[action]))
+        action = mixer_action_sound(game->cue, false);
+    for (size_t i = 0; i < sizeof voices / sizeof *voices; ++i) {
+        AudioCue cue = voices[i];
+        if (mixer->speech.current.active) {
+            if (street == cue) street = CUE_NONE;
+            if (action == cue) action = CUE_TAP;
+        }
+        Sound clip = mixer->effects[cue];
+        if (IsSoundValid(clip) && (cue == street || cue == action || IsSoundPlaying(clip)))
+            speaking = true;
+    }
+    int event = game->speech;
+    if (game->panel == DESTINATION_PANEL) event &= ~(SPEECH_RAY_ENTER | SPEECH_RAY_WELCOME);
+    if (!on_current_map(game,MAN_RAY)) event &= ~SPEECH_RAY_FED;
+    bool jail = (event & SPEECH_RAY_ENTER) && game->mode == STORY && !title && !paused;
     if (title || game->mode != STORY || !volume) stop_speech(&mixer->speech);
-    else speech_mix(&mixer->speech, game->speech, paused, volume, dt);
+    else speech_mix(&mixer->speech, event, paused, speaking, volume, dt);
     if (!focused || s->muted) {
         suspend_background(mixer);
         return;
@@ -526,12 +625,23 @@ void mixer_update(Mixer *mixer, const Game *game, bool focused, float dt)
     stream(&mixer->tracks[MENU_BED], MENU_BED, menu ? 1 : 0, ambience, dt, 0);
     stream(&mixer->tracks[WATER_BED], WATER_BED, menu ? 0 : 1, ambience, dt, 0);
 
+    // A quick Next or Close ends the previous speaker's reaction.
+    AudioCue current = panel == ALLOWANCE_PANEL ? allowance_reaction(game->allowance_line) : CUE_NONE;
+    static const AudioCue reactions[] = {CUE_KRABS_LAUGH, CUE_PEARL_HEY};
+    for (size_t i = 0; i < sizeof reactions / sizeof *reactions; ++i) {
+        Sound clip = mixer->effects[reactions[i]];
+        if (current != reactions[i] && IsSoundValid(clip) && IsSoundPlaying(clip)) StopSound(clip);
+    }
+    // Keep an ongoing line clear even when an effect started first.
+    speaking |= mixer->speech.current.active;
     for (int i = 1; i < CUE_COUNT; ++i) {
-        if (i == CUE_FEED || i == CUE_DRINK) continue;
+        if (i == CUE_FEED || i == CUE_DRINK || i == CUE_FLOWERS || i == CUE_SPRITZ) continue;
         Sound sound = mixer->effects[i];
         if (!IsSoundValid(sound)) continue;
-        bool play = (int)game->cue == i || (int)street == i;
-        if (play || IsSoundPlaying(sound)) SetSoundVolume(sound, effects[i].trim * volume);
+        bool play = (int)action == i || (int)street == i || (i == CUE_JAIL_CLOSE && jail) ||
+                    (i == CUE_CAKE_BOOM && game->cake.impact && game->panel != DESTINATION_PANEL);
+        if (play || IsSoundPlaying(sound))
+            SetSoundVolume(sound, effects[i].trim * mixer_effect_level(s,i,speaking));
         if (play && volume) PlaySound(sound);
     }
 }
@@ -553,6 +663,8 @@ void mixer_close(Mixer *mixer, const AudioSettings *settings)
     for (int i = 0; i < RESIDENT_COUNT; ++i) {
         if (IsSoundValid(mixer->meals[i].sound)) UnloadSoundAlias(mixer->meals[i].sound);
         if (IsSoundValid(mixer->drinks[i].sound)) UnloadSoundAlias(mixer->drinks[i].sound);
+        for (int j = 0; j < 2; ++j)
+            if (IsSoundValid(mixer->gifts[i][j].sound)) UnloadSoundAlias(mixer->gifts[i][j].sound);
     }
     for (int i = 1; i < CUE_COUNT; ++i)
         if (IsSoundValid(mixer->effects[i])) UnloadSound(mixer->effects[i]);

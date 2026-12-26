@@ -121,7 +121,7 @@ static void commute(void)
     CHECK(job->phase == WORK_OUTSIDE && job->ticks == DRUM_TICKS);
     int index = day_lot_index(d,CHUM_LOT);
     CHECK(index >= 0 && street_at_door_facing(w->cell,game.town.objects[index],game.town.flipped[index]));
-    CHECK(work_duration(PLANKTON) == DRUM_TICKS && DRUM_TICKS == 14400*SIM_HZ);
+    CHECK(work_duration(PLANKTON) == DRUM_TICKS && DRUM_TICKS == 3600*SIM_HZ);
     CHECK(!day_work_start(d,PLANKTON) && !day_work_enter(d,PLANKTON));
     FirstDay invalid = *d;
     invalid.work[PLANKTON].phase = WORK_INSIDE;

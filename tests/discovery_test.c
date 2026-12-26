@@ -1,4 +1,5 @@
 /* Headless Story: follow both Toast lessons, deferring journal claims. */
+#include "core/city_internal.h"
 #include "core/quests.h"
 #include "editor.h"
 #include "ui/widgets.h"
@@ -206,6 +207,101 @@ static void cook(int food, int seconds, int yield)
     act(ACT_CLOSE,0);
 }
 
+static Action guide_button(ActionType type, int value)
+{
+    int step = bakery_current(&game.day);
+    CHECK(game.panel == TASK_PANEL && game.quest_page == 4 && step >= 0);
+    game.pointer = (Vector2){995,277+step*72};
+    Action button = menus(&game,&art,false);
+    CHECK(button.type == type && button.value == value);
+    return button;
+}
+
+static void branch_journal(void)
+{
+    older_town();
+    FirstDay *d = &game.day;
+    Kitchen *k = &d->kitchen;
+    CityBranch shops[] = {
+        {.id=CITY_DYNAMIC,.station=GRILL,.number=2,.at={10,10},.slots=2,.opening=true},
+        {.id=CITY_DYNAMIC+1,.station=OVEN,.number=2,.at={23,9},.slots=3,.construction=1}
+    };
+    for (int i = 0; i < 2; ++i)
+        for (int j = 0; j < BRANCH_JOB_COUNT; ++j) shops[i].jobs[j].food = -1;
+    City city = {.story=d,.attached=true,.branches=shops,.branch_count=2,.branch_capacity=2};
+    game.city = &city;
+    CityBranch *grill = &shops[0], *oven = &shops[1];
+    journal();
+    claim(0);
+    guide_button(ACT_RESIDENT,KRABS);
+    CHECK(day_deliver(d,KRABS,0,NULL) && d->wishes[KRABS].food == TOAST);
+    day_step(d,d->wishes[KRABS].wait);
+    for (int i = 0; i < day_slots(d,OVEN); ++i) CHECK(day_start(d,job_slot(OVEN,i),BUN));
+    guide_button(ACT_FIND,BAKERY);
+    oven->construction = 0;
+    Action locate = guide_button(ACT_BRANCH_FIND,1);
+    act(ACT_QUEST_PAGE,1);
+    editor_action(&game,locate);
+    CHECK(game.panel == TASK_PANEL && game.quest_page == 1);
+    act(ACT_QUEST_PAGE,4);
+    act(ACT_BRANCH_FIND,0); // Wrong address on the right page.
+    CHECK(game.panel == TASK_PANEL);
+    CHECK(branch_start(&city,oven->id,2,TOAST) && branch_jobs_step(oven,30*SIM_HZ,false));
+    FirstDay before = *d;
+    editor_action(&game,guide_button(ACT_BRANCH_FIND,1));
+    CHECK(game.panel == NO_PANEL && game.house_highlight && game.house_selected == oven->id);
+    CHECK(!memcmp(&before,d,sizeof before) && !oven->jobs[2].ticks && oven->jobs[2].food == TOAST);
+    CHECK(branch_collect(&city,oven->id,2) && !day_recipe(d,CROUTONS));
+    journal();
+    editor_action(&game,locate); // Now the journal points to the teacher.
+    guide_button(ACT_RESIDENT,KRABS);
+    CHECK(day_deliver(d,KRABS,1,NULL));
+    claim(1);
+
+    // Both bakeries are baking Croutons. A local boost changes the first pickup.
+    k->stock[TOAST] = 3;
+    guide_button(ACT_BRANCH_FIND,1);
+    int slot = job_slot(OVEN,0);
+    CHECK(day_production_step(d,180*SIM_HZ,false) && day_collect(d,slot));
+    CHECK(day_start(d,slot,CROUTONS) && branch_start(&city,oven->id,1,CROUTONS));
+    guide_button(ACT_FIND,BAKERY);
+    CHECK(day_collect(d,job_slot(OVEN,2))); // A free slot should not divert a running batch.
+    CHECK(branch_boost(&city,oven->id,5));
+    guide_button(ACT_BRANCH_FIND,1);
+    CHECK(branch_jobs_step(oven,40*SIM_HZ,false));
+    guide_button(ACT_BRANCH_FIND,1);
+    CHECK(branch_collect(&city,oven->id,1) && !branch_collect(&city,oven->id,1));
+    CHECK(d->croutons_made == 1 && !day_recipe(d,SEA_SIR_SALAD));
+    claim(2);
+    guide_button(ACT_RESIDENT,SPONGEBOB);
+    CHECK(day_deliver(d,SPONGEBOB,0,NULL) && d->wishes[SPONGEBOB].food == TOAST);
+    day_step(d,d->wishes[SPONGEBOB].wait);
+    guide_button(ACT_RESIDENT,SPONGEBOB);
+    CHECK(day_deliver(d,SPONGEBOB,1,NULL));
+    claim(3);
+
+    CHECK(day_collect(d,slot));
+    --k->stock[LETTUCE];
+    guide_button(ACT_FIND,SEED_SHOP);
+    ++k->stock[LETTUCE];
+    for (int i = 0; i < day_slots(d,GRILL); ++i) CHECK(day_start(d,job_slot(GRILL,i),PATTY));
+    guide_button(ACT_FIND,KRUSTY_KRAB);
+    CHECK(city_branch_welcome(&city,grill->id));
+    guide_button(ACT_BRANCH_FIND,0);
+    CHECK(branch_start(&city,grill->id,1,SEA_SIR_SALAD));
+    guide_button(ACT_BRANCH_FIND,0); // Ingredients are committed to the running job.
+    CHECK(branch_jobs_step(grill,900*SIM_HZ,false));
+    editor_action(&game,guide_button(ACT_BRANCH_FIND,0));
+    CHECK(game.panel == NO_PANEL && game.house_highlight && game.house_selected == grill->id);
+    CHECK(branch_collect(&city,grill->id,1) && !branch_collect(&city,grill->id,1));
+    CHECK(d->salads_made == 1 && k->stock[SEA_SIR_SALAD] == 1);
+    journal();
+    claim(4);
+    act(ACT_BRANCH_FIND,0);
+    CHECK(game.panel == TASK_PANEL && bakery_current(d) == -1);
+    game.city = NULL;
+}
+
 int main(void)
 {
     older_town();
@@ -256,5 +352,6 @@ int main(void)
     serve(KRABS);
     CHECK(d->learned[0] == 93 && d->learned[1] == 31 && bakery_current(d) == -1);
     CHECK(!k->stock[TOAST] && k->stock[SEA_SIR_SALAD] == 1 && k->stock[CROUTONS] == 4);
+    branch_journal();
     return 0;
 }

@@ -15,17 +15,19 @@ static const struct {
         [CITRUS_SLURVEY]=719999
     }},
     [SPONGEBOB] = {1, { // Table 1
-        [BURGER]=400000, [SALAD]=400000, [KELP_SHAKE]=400000, [TOAST]=3
+        [BURGER]=400000, [SALAD]=400000, [KELP_SHAKE]=400000, [TOAST]=3,
+        [SEA_SALT]=1028571, [SALTY_BANANA]=1028571, [BANANA_BREAD]=1028571
     }},
     [DAVE] = {23, { // Table 2
-        [BURGER]=7*57143, [SALAD]=18*57143, [KELP_SHAKE]=7*57143, [TOAST]=3
+        [BURGER]=7*57143, [SALAD]=18*57143, [KELP_SHAKE]=7*57143, [TOAST]=3,
+        [SEA_SALT]=18*57143, [SALTY_BANANA]=18*57143, [BANANA_BREAD]=18*57143
     }},
     [SQUIDWARD] = {3016, { // Table 6, excluding Jelly Patty per diet
         [SALAD]=654545, [JELLIED_TOAST]=400000, [LIMEADE]=654545, [TOAST]=5
     }},
     [SANDY] = {3006, { // Table 14
         [BURGER]=769230, [SALAD]=769230, [JELLY_PATTY]=769230,
-        [JELLIED_TOAST]=769230, [LEMONADE]=769230, [TOAST]=10
+        [JELLIED_TOAST]=769230, [LEMONADE]=769230, [KELP_FRIES]=769230, [TOAST]=10
     }},
     [JUDY] = {3020, { // Table 8
         [SALAD]=719999, [APPLE_JUICE]=719999, [TOAST]=10
@@ -46,7 +48,7 @@ static const struct {
     }},
     [LARRY] = {3013, { // Table 19
         [SALAD]=999999, [SEA_SIR_SALAD]=999999, [JELLY_PATTY]=999999,
-        [JELLIED_TOAST]=999999, [TOAST]=10
+        [JELLIED_TOAST]=999999, [BANANA_BREAD]=999999, [TOAST]=10
     }},
     [PUFF] = {3014, { // Table 20
         [BURGER]=769230, [SALAD]=769230, [JELLY_PATTY]=769230,
@@ -58,7 +60,22 @@ static const struct {
     [OFFICER_TALL] = {3003, { // Table 3, shared by both officers
         [BURGER]=400000, [APPLE_JUICE]=899999, [TOAST]=8
     }},
-    [OFFICER_SHORT] = {.unit=3003}
+    [OFFICER_SHORT] = {.unit=3003},
+    [NEPTUNE] = {3001, { // Table 12
+        [BURGER]=999999, [TOAST]=10, [JELLY_PATTY]=999999, [JELLIED_TOAST]=999999,
+        [APPLE_JUICE]=999999, [SALTY_BANANA]=999999
+    }},
+    [PEARL] = {3004, { // Table 13
+        [BURGER]=833333, [SALAD]=833333, [JELLY_PATTY]=833333, [JELLIED_TOAST]=833333,
+        [KELP_FRIES]=833333, [LEMONADE]=833333, [TOAST]=4
+    }},
+    [GENE] = {3011, { // Table 5
+        [SEA_SIR_SALAD]=400000, [LEMONADE]=799999, [ORANGE_NUT]=799999,
+        [BANANA_BREAD]=799999, [TOAST]=9
+    }},
+    [MAN_RAY] = {3010, { // Table 17
+        [BURGER]=1111111, [LEMONADE]=1111111, [TOAST]=1
+    }}
 };
 
 int resident_unit(int who)

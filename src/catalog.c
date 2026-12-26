@@ -12,25 +12,27 @@ const char *const tab_names[TAB_COUNT] = {
 
 int catalog_item(int tab, int slot)
 {
-    static const int extra[][TAB_SIZE] = {
+    static const int extra[][ORIGINAL_TAB_SIZE] = {
         {WANTED_POSTER,LANTERN,GAS_LAMP,JACK_LANTERN,TIKI_TORCH,FIELDS_SIGN,TWIN_LIGHT,SUNSET_LIGHT},
         {WISHING_WELL,GLOVE_BALLOON,DUTCHMAN_STATUE,GOLDEN_SPATULA,SPONGEBUCK,ROCKET,JELLY_HIVE,-1},
         {LIFEGUARD_TOWER,BEACH_UMBRELLA,MUSSEL_SIGN,MERMAID_STATUE,BARNACLE_STATUE,JUKEBOX,-1,-1}
     };
     if (slot < 0 || slot >= TAB_SIZE || tab < 0 || tab >= TAB_COUNT) return -1;
-    return tab >= NIGHT_TAB ? extra[tab-NIGHT_TAB][slot] : tab*TAB_SIZE+slot;
+    if (slot == ORIGINAL_TAB_SIZE) return tab == 0 ? CIVILIAN_HOME : -1;
+    return tab >= NIGHT_TAB ? extra[tab-NIGHT_TAB][slot] : tab*ORIGINAL_TAB_SIZE+slot;
 }
 
 bool catalog_flippable(int kind)
 {
     return catalog_rotatable(kind) || (catalog_placeable(kind) && kind != GARDEN) ||
-           kind == GOO_SIGN || kind == TICKI_SIGN;
+           kind == GOO_SIGN || kind == TICKI_SIGN || kind == FLOWER_POT || kind == PERFUME_SHOP ||
+           kind == FESTIVAL_PENNANTS;
 }
 
 bool catalog_rotatable(int kind)
 {
     return (kind >= PINEAPPLE && kind <= MUSEUM) || kind == DAVE_HOME ||
-           kind == NET_STORE || kind == JUDY_HOME || kind == HARRY_HOME ||
+           kind == NET_STORE || kind == JUDY_HOME || kind == HARRY_HOME || civilian_house_kind(kind) ||
            kind == CHUMINATOR || kind == BUBBLE_STAND || kind == WISHING_WELL ||
            kind == LIFEGUARD_TOWER || kind == WORKSHOP || kind == KELPSHAKE;
 }
@@ -38,6 +40,7 @@ bool catalog_rotatable(int kind)
 bool catalog_placeable(int kind)
 {
     return (kind >= 0 && kind < BUILDABLE_COUNT) || kind == FIELDS_SIGN || kind == WANTED_POSTER ||
+           civilian_house_kind(kind) ||
            (kind >= LANTERN && kind <= JUKEBOX);
 }
 
@@ -73,6 +76,10 @@ const Footprint footprints[MAX_KINDS] = {
     [WORKSHOP] = {2,2},
     [KELPSHAKE] = {3,3},
     [TICKI_SIGN] = {1,1},
+    [FLOWER_POT] = {1,1}, [PERFUME_SHOP] = {2,2},
+    [CIVILIAN_HOME] = {2,2}, [CIVILIAN_TOWER] = {2,2}, [CIVILIAN_BEND] = {2,2},
+    [CIVILIAN_TERRACE] = {2,2}, [CIVILIAN_PIER] = {2,2},
+    [FESTIVAL_PENNANTS] = {1,1},
     [APPLE_TREE] = {1,1}, [ORANGE_TREE] = {1,1}, [LEMON_TREE] = {1,1}, [LIME_TREE] = {1,1},
 };
 
@@ -90,6 +97,9 @@ const Definition catalog[KIND_COUNT] = {
     [BAKERY] = {"Bakery", "shared/frames/building/Bakery.png", 158, .79f, .38f},
     [CHUM_BUCKET] = {"Chum Bucket", "characters/plankton/frames/building/ChumBucket.png", 104, .87f, .46f},
     [FLOWER_SHOP] = {"Flower Shop", "shared/frames/building/FlowerShop.png", 146, .76f, .36f},
+    [FLOWER_POT] = {"Flower Pot", "desktop/flower-pot.png", 39, .79f, .41f},
+    [FESTIVAL_PENNANTS] = {"Festival Pennants", "desktop/festival-pennants.png", 44, .8f, 0},
+    [PERFUME_SHOP] = {"Perfume Shop", "shared/frames/building/PerfumeShop.png", 107, .85f, .43f},
     [JUICE_BAR] = {"Juice Bar", "shared/frames/building/JuiceBar.png", 153, .78f, .39f},
     [ICE_CREAM] = {"Ice Cream Shop", "shared/frames/building/IceCreamStore.png", 116, .77f, .39f},
     [MARKET] = {"Barg'N-Mart", "shared/frames/building/BargNMart.png", 174, .81f, .35f},
@@ -141,7 +151,7 @@ const Definition catalog[KIND_COUNT] = {
     [BLOOM_ROCK] = {"Bloom Rock", "shared/frames/debrisdeco/LifeOnRock.png", 83, .81f, 0},
     [REEF_ARCH] = {"Reef Arch", "shared/frames/debrisdeco/LargeCoralFormationV1.png", 112, .79f, 0},
     [CLAM] = {"Giant Clam", "shared/frames/debrisdeco/GiantClam.png", 40, .79f, 0},
-    [DRIFTWOOD] = {"Driftwood", "shared/frames/debrisdeco/DriftwoodBuried.png", 49, .79f, 0},
+    [DRIFTWOOD] = {"Buried driftwood", "shared/frames/debrisdeco/DriftwoodBuried.png", 49, .79f, 0},
     [NET_STORE] = {"Jellyfish Net Store", "desktop/net-store.png", 132, .82f, .43f},
     [FIELDS_SIGN] = {"Jellyfish Fields", "desktop/fields-sign.png", 66, .96f, .17f},
     [TICKI_SIGN] = {"Ticki Tacka Town", "desktop/ticki-sign.png", 84, .94f, .19f},
@@ -175,6 +185,11 @@ const Definition catalog[KIND_COUNT] = {
     [LEMON_TREE] = {"Lemon Tree", "shared/frames/debrisdeco/LemonTree.png", 76, .83f, .41f},
     [LIME_TREE] = {"Lime Tree", "shared/frames/debrisdeco/LimeTree.png", 76, .83f, .41f},
     [KELPSHAKE] = {"KelpShake", "desktop/kelpshake.png", 138, .84f, .44f},
+    [CIVILIAN_HOME] = {"Civilian House", "shared/frames/building_accents/FishHouse3_LightBlue.png", 105, .84f, .40f},
+    [CIVILIAN_TOWER] = {"Green Tower", "shared/frames/building_accents/FishHouse1_Green.png", 88, .82f, .33f},
+    [CIVILIAN_BEND] = {"Orange Bend", "shared/frames/building_accents/FishHouse4_Orange.png", 87, .90f, .33f},
+    [CIVILIAN_TERRACE] = {"Purple Terrace", "shared/frames/building_accents/FishHouse5_Purple.png", 119, .85f, .42f},
+    [CIVILIAN_PIER] = {"Red Pier House", "shared/frames/building_accents/FishHouse2_Red.png", 114, .79f, .42f},
 };
 
 void starter_town(Town *town)

@@ -1,13 +1,19 @@
 /* Wishes stay on the map. The tray displays the kitchen's actual counts;
  * carrying a meal only changes pointer state until a successful drop. */
 #include "ui/widgets.h"
+#include "core/counter.h"
+#include "core/quests.h"
+#include "render/homes.h"
+#include "render/civilian.h"
 #include "render/lighting.h"
 
+#include <limits.h>
 #include <math.h>
 
 static const int meals[] = {
     APPLE_JUICE, ORANGE_JUICE, BURGER, TOAST, SALAD, SEA_SIR_SALAD, JELLIED_TOAST, JELLY_PATTY,
-    CHUM_BURGER, LEMONADE, LIMEADE, ORANGE_NUT, CITRUS_SLURVEY, KELP_SHAKE
+    CHUM_BURGER, LEMONADE, LIMEADE, ORANGE_NUT, CITRUS_SLURVEY, KELP_SHAKE, SEA_SALT, SALTY_BANANA,
+    KELP_FRIES, BANANA_BREAD
 };
 enum { MEALS = sizeof meals / sizeof meals[0], VISIBLE = 6, PITCH = 62 };
 typedef struct {
@@ -18,7 +24,7 @@ typedef struct {
 Rectangle tray_box(void)
 {
     // Reserve room for the largest tray regardless of the current scroll.
-    return (Rectangle){7,116,132,460};
+    return (Rectangle){view_bounds().x+7,116,132,460};
 }
 
 static Tray layout(const Game *g)
@@ -26,11 +32,12 @@ static Tray layout(const Game *g)
     Tray tray = {.box=tray_box()};
     for (int i = 0; i < MEALS; ++i)
         if (day_recipe(&g->day,meals[i])) tray.food[tray.count++] = meals[i];
-    tray.rows = tray.count < VISIBLE ? tray.count : VISIBLE;
+    int visible = VISIBLE - (!lagoon_tray(g) && day_built(&g->day,FLOWER_LOT));
+    tray.rows = tray.count < visible ? tray.count : visible;
     tray.first = g->tray_scroll;
     if (tray.first > tray.count-tray.rows) tray.first = tray.count-tray.rows;
     if (tray.first < 0) tray.first = 0;
-    tray.box.y += (VISIBLE-tray.rows)*PITCH/2;
+    tray.box.y += (visible-tray.rows)*PITCH/2;
     tray.box.height -= (VISIBLE-tray.rows)*PITCH;
     return tray;
 }
@@ -38,7 +45,7 @@ static Tray layout(const Game *g)
 void tray_scroll_by(Game *g, int rows)
 {
     if (g->mode != STORY || g->tool != BROWSE || (g->panel != NO_PANEL && !lagoon_tray(g)) ||
-        g->drag_food >= 0) return;
+        g->drag_food >= 0 || showing_gifts(g)) return;
     Tray t = layout(g);
     if (rows < -t.first) rows = -t.first;
     if (rows > t.count-t.rows-t.first) rows = t.count-t.rows-t.first;
@@ -47,6 +54,7 @@ void tray_scroll_by(Game *g, int rows)
 
 void tray_reveal(Game *g, int food)
 {
+    if (wish_food(food)) g->gift_tray = false;
     Tray t = layout(g);
     for (int i = 0; i < t.count; ++i) {
         if (t.food[i] != food) continue;
@@ -58,15 +66,21 @@ void tray_reveal(Game *g, int food)
 
 static Vector2 row_center(Tray t, int row)
 {
-    return (Vector2){73,t.box.y+82+PITCH*row};
+    return (Vector2){t.box.x+t.box.width/2,t.box.y+82+PITCH*row};
 }
 
 Vector2 meal_center(const Game *g, int food)
 {
+    if (showing_gifts(g)) return (Vector2){-1,-1};
     Tray t = layout(g);
     for (int i = 0; i < t.rows; ++i)
         if (t.food[t.first+i] == food) return row_center(t,i);
     return (Vector2){-1,-1};
+}
+
+const char *meal_hint(int food)
+{
+    return TextFormat("Make %s at the %s",recipes[food].name,catalog[recipe_source(food)].name);
 }
 
 static void tray_slot(Ui *ui, int food, Vector2 p)
@@ -80,6 +94,10 @@ static void tray_slot(Ui *ui, int food, Vector2 p)
     int who = lagoon_tray(g) ? g->day.lagoon.visitor : g->focus_who;
     bool focused = (lagoon_tray(g) || g->focus_left > 0) && meal_target(g,who) &&
                    day_hungry(&g->day,who) && g->day.wishes[who].food == food;
+    if (g->house_follow) {
+        const CityHome *home = city_address(g->city,g->house_follow);
+        focused = home && civilian_hungry(home) && home->wish.food == food && !civilian_reserved(&g->day,food);
+    }
     bool carrying = g->drag_food == food;
     bool lit = focused || hot || carrying;
     Rectangle well = {x-width/2,p.y-27,width,54};
@@ -98,18 +116,15 @@ static void tray_slot(Ui *ui, int food, Vector2 p)
     else
         ui_key_chip(ui,amount,(Vector2){x+28,p.y+6},29);
     if (hot && !carrying) {
-        const char *label = recipes[food].name;
-        if (!count) {
-            if (food == TOAST) label = "Bake Toast at the Bakery";
-            else if (food == SEA_SIR_SALAD) label = "Cook Sea Sir Salad at the Krusty Krab";
-            else if (food == JELLIED_TOAST) label = "Make Jellied Toast in the Pineapple";
-            else if (food == JELLY_PATTY) label = "Cook a Jelly Patty at the Krusty Krab";
-            else if (food == CHUM_BURGER) label = "Cook at the Chum Bucket";
-            else if (food == KELP_SHAKE) label = "Blend kelp at KelpShake";
-            else if (recipes[food].station == JUICER) label = TextFormat("Make %s at the Juice Bar",label);
-            else label = "Cook at the Krusty Krab";
+        const char *label = count ? recipes[food].name : meal_hint(food);
+        if (!count && city_second(g->city,recipes[food].station)) {
+            int seconds;
+            Action target = ui_producer_target(g,food,&seconds);
+            const CityBranch *b = target.type == ACT_BRANCH_FIND ? city_branch(g->city,target.value) : NULL;
+            label = TextFormat("%s %s at the %s %d",seconds == 0 ? "Collect" : seconds > 0 ? "Making" : "Make",
+                               recipes[food].name,chain_name(recipes[food].station),b ? b->number : 1);
         }
-        ui_text(ui,ui->art->title,label,(Vector2){153+ui_measure(ui->art->title,label,24).x/2,p.y},24,UI_CREAM);
+        ui_text(ui,ui->art->title,label,(Vector2){x+80+ui_measure(ui->art->title,label,24).x/2,p.y},24,UI_CREAM);
     }
 }
 
@@ -130,10 +145,76 @@ static void scroll_arrow(Ui *ui, int dir, bool enabled, Vector2 p)
     DrawTriangleStrip(chevron,6,ink);
 }
 
+static void gift_shelf(Ui *ui, Rectangle box)
+{
+    const Game *g = ui->game;
+    const FirstDay *d = &g->day;
+    Font title = ui->art->title;
+    int count = 1+day_built(d,PERFUME_LOT);
+    float x = box.x+box.width/2;
+    if (count == 1) box.y += 86;
+    box.height = 49+174*count;
+    ui_block(ui,box);
+    if (ui->draw) {
+        DrawRectangleRounded(box,.18f,12,UI_TEAK);
+        ui_plank(ui,(Rectangle){box.x-2,box.y,box.width+4,47});
+        ui_text(ui,title,"Gifts",(Vector2){x,box.y+22},27,UI_CREAM);
+    }
+    for (int i = 0; i < count; ++i) {
+        int food = BOUQUET+i, who = gift_recipient(d,food);
+        if (who < 0) continue;
+        float y = box.y+47+i*174;
+        int stock = d->kitchen.stock[food], left = d->gifts[i].cooldown;
+        bool ready = gift_target(g,who,food);
+        int seconds = -1;
+        Action find = stock ? (Action){ACT_GIFT_FIND,food} : ui_producer_target(g,food,&seconds);
+        Rectangle tile = {box.x+5,y,box.width-10,168};
+        bool hot = ui_hover(ui,tile);
+        if (hot) ui->act = (Action){ACT_GIFT_DRAG,food};
+        if (ui->draw) {
+            DrawRectangleRounded(tile,.22f,12,(Color){103,35,85,255});
+            DrawRectangleRoundedLinesEx(tile,.22f,12,hot ? 4 : 2,hot ? UI_AQUA : UI_HONEY);
+            const char *name = resident_names[who];
+            ui_text(ui,title,name,(Vector2){x,y+17},ui_fit(title,name,22,110),UI_CREAM);
+            ui_image(ui,ui->art->food[food],(Rectangle){x-50,y+28,94,71},
+                     ColorAlpha(WHITE,stock && ready ? 1 : .45f),true);
+            ui_key_chip(ui,TextFormat("%d",stock),(Vector2){x+34,y+85},28);
+            const char *hint = left ? ui_countdown(g->fast ? (left+19)/20 : left) :
+                               !stock ? (seconds == 0 ? "Job ready" : seconds > 0 ? "Making gift" : "Make gift") :
+                               g->meals[who].left ? "Eating" : !ready ? "Busy" : "Drag gift";
+            ui_text(ui,title,hint,(Vector2){x,y+112},22,UI_HONEY);
+            if (hot && g->drag_food < 0) {
+                Payout p = gift_reward(food);
+                const char *label = TextFormat("%s   +%d coins   +%d XP",recipes[food].name,p.coins,p.xp);
+                float width = ui_measure(title,label,24).x+32;
+                DrawRectangleRounded((Rectangle){x+73,y+44,width,42},1,12,UI_SEA);
+                ui_text(ui,title,label,(Vector2){x+73+width/2,y+65},24,UI_CREAM);
+            }
+        }
+        const CityBranch *b = find.type == ACT_BRANCH_FIND ? city_branch(g->city,find.value) : NULL;
+        const char *label = stock ? "Find" : b ? TextFormat("Shop %d",b->number) :
+                            city_second(g->city,recipes[food].station) ? "Shop 1" : "Shop";
+        ui_bar_button(ui,UI_BLUE,(Rectangle){tile.x+2,y+124,tile.width-4,43},label,find,!stock || !left);
+    }
+}
+
 void meal_tray(Ui *ui)
 {
+    const Game *g = ui->game;
+    if (!lagoon_tray(g) && day_built(&g->day,FLOWER_LOT)) {
+        Rectangle box = tray_box();
+        int gifts = (g->day.kitchen.stock[BOUQUET] > 0) + (g->day.kitchen.stock[CAPSIZE] > 0);
+        ui_bar_button(ui,g->gift_tray ? UI_BLUE : gifts ? UI_GREEN : UI_PLANK,
+                      (Rectangle){box.x-3,518,box.width+6,55},g->gift_tray ? "Wishes" : gifts ? "Gifts !" : "Gifts",
+                      (Action){ACT_GIFT_TRAY,!g->gift_tray},true);
+        if (g->gift_tray) {
+            gift_shelf(ui,box);
+            return;
+        }
+    }
     Tray t = layout(ui->game);
     Rectangle r = t.box;
+    float x = r.x+r.width/2;
     ui_block(ui,r);
     Rectangle footer = {r.x,r.y+r.height-38,r.width,38};
     if (ui->draw) {
@@ -144,19 +225,19 @@ void meal_tray(Ui *ui)
         ui_nine(ui,ui->art->ui[UI_WISH_FOOTER],footer,.15f,.4f,WHITE);
         bool scrolling = t.count > t.rows;
         const char *label = scrolling ? TextFormat("%d-%d",t.first+1,t.first+t.rows) : "Drag to feed";
-        ui_text(ui,ui->art->title,label,(Vector2){73,footer.y+19},scrolling ? 20 : 22,UI_CREAM);
+        ui_text(ui,ui->art->title,label,(Vector2){x,footer.y+19},scrolling ? 20 : 22,UI_CREAM);
     }
     Rectangle header = {r.x-4,r.y-1,r.width+8,54};
     if (ui_hover(ui,header)) {
         ui->act = (Action){ACT_RESIDENT,-1};
         if (ui->draw && ui->game->drag_food < 0)
-            ui_text(ui,ui->art->title,"Find a wish",(Vector2){215,r.y+29},25,UI_CREAM);
+            ui_text(ui,ui->art->title,"Find a wish",(Vector2){x+142,r.y+29},25,UI_CREAM);
     }
     ui_image(ui,ui->art->ui[UI_FOOD_MENU],header,WHITE,true);
     for (int i = 0; i < t.rows; ++i) tray_slot(ui,t.food[t.first+i],row_center(t,i));
     if (t.rows < t.count) {
-        scroll_arrow(ui,-1,t.first>0,(Vector2){33,footer.y+19});
-        scroll_arrow(ui,1,t.first+t.rows<t.count,(Vector2){113,footer.y+19});
+        scroll_arrow(ui,-1,t.first>0,(Vector2){x-40,footer.y+19});
+        scroll_arrow(ui,1,t.first+t.rows<t.count,(Vector2){x+40,footer.y+19});
     }
 }
 
@@ -167,6 +248,11 @@ Rectangle wish_box(const Game *g, int who)
         return (Rectangle){b.x+b.width/2-43,b.y-65,86,60};
     }
     Rectangle b = resident_box(g,who);
+    if ((who == NEPTUNE || who == PEARL || who == GENE || who == MAN_RAY) && g->celebration_left[who]) {
+        float side = g->walkers[who].left ? -1 : 1;
+        return (Rectangle){b.x+b.width*.5f+side*(64*zoom_scale(g->camera.zoom)+44)-43,
+                           b.y-18,86,60};
+    }
     if ((who == SANDY || who == SPONGEBOB) && g->day.work[SANDY].phase == WORK_SPAR) {
         float z = zoom_scale(g->camera.zoom);
         float x = b.x+b.width/2+(who == SANDY ? 1 : -1)*fmaxf(24,18*z);
@@ -203,13 +289,143 @@ static void target_light(const Ui *ui, Rectangle b, bool hot)
         DrawEllipseLinesV(feet,radius+i,radius*.37f+i,color);
 }
 
+static int shown_gift(const Game *g, int who)
+{
+    int first = gift_item(g->drag_food) ? g->drag_food : g->gift_focus;
+    if (gift_item(first) && gift_target(g,who,first)) return first;
+    if (gift_target(g,who,BOUQUET)) return BOUQUET;
+    return gift_target(g,who,CAPSIZE) ? CAPSIZE : -1;
+}
+
+Rectangle meal_cloud_box(const Game *g, int who)
+{
+    Rectangle box = wish_box(g,who);
+    if ((showing_gifts(g) && shown_gift(g,who) >= 0) || g->receiving[who].left) {
+        float shift = box.width+8;
+        if (g->receiving[who].left) shift = fmaxf(shift,50+49*zoom_scale(g->camera.zoom));
+        box.x += box.x+shift+box.width < VIEW_W-view_bounds().x ? shift : -shift;
+    }
+    return box;
+}
+
+static float center_distance(const Game *g, Rectangle box)
+{
+    return hypotf(g->pointer.x-(box.x+box.width*.5f),g->pointer.y-(box.y+box.height*.5f));
+}
+
+static void wish_countdown(const Ui *ui, Rectangle cloud, int left)
+{
+    float x = cloud.x+cloud.width*.5f;
+    DrawRectangleRounded((Rectangle){x-25,cloud.y-16,50,22},1,8,UI_SEA);
+    ui_text(ui,ui->art->title,ui_countdown(left),(Vector2){x,cloud.y-6},19,
+            left <= 30*SIM_HZ ? UI_CORAL : UI_HONEY);
+}
+
+static void civilian_tag(const Ui *ui, const CityHome *h, Rectangle cloud, bool hover)
+{
+    const Game *g = ui->game;
+    float x = cloud.x+cloud.width*.5f;
+    int left = WISH_TICKS-h->wish.age;
+    int counter = counter_assigned(g->city,h->fish);
+    const char *tag = TextFormat("%s   %s",city_first_name(h->name),ui_countdown(left));
+    DrawRectangleRounded((Rectangle){x-76,cloud.y-27,152,28},1,8,UI_SEA);
+    ui_text(ui,ui->art->title,tag,(Vector2){x,cloud.y-14},
+            ui_fit(ui->art->title,tag,20,137),left <= 30*SIM_HZ ? UI_CORAL : UI_CREAM);
+    if (counter || (g->drag_food < 0 && hover && civilian_reserved(&g->day,h->wish.food))) {
+        const char *hint = counter ? counter_title(g->city,counter) : "Reserved for Story wishes";
+        float width = counter ? 152 : 234;
+        DrawRectangleRounded((Rectangle){x-width/2,cloud.y-53,width,26},1,8,UI_SEA);
+        ui_text(ui,ui->art->title,hint,(Vector2){x,cloud.y-40},ui_fit(ui->art->title,hint,19,width-14),UI_HONEY);
+    }
+}
+
+// Draw matching clouds last. Resolve both casts by distance to the nearest
+// matching body or cloud, with Story winning an exact tie.
+static void civilian_markers(Ui *ui, float named_distance)
+{
+    const Game *g = ui->game;
+    if (g->mode != STORY || g->panel != NO_PANEL || g->tool != BROWSE ||
+        !city_home_count(g->city) || showing_gifts(g)) return;
+    bool carrying = g->drag_food >= 0;
+    int best = -1;
+    float nearest = INFINITY;
+    enum { OTHER, BLOCKED, MATCH };
+    int best_kind = OTHER;
+    Rectangle view = view_bounds();
+    const CityHome *followed = NULL;
+    Rectangle followed_cloud = {0};
+    bool followed_hover = false;
+    float z = zoom_scale(g->camera.zoom);
+    float width = fminf(78,fmaxf(50,z*64)), height = width*.70f;
+    for (int pass = 0; pass <= (int)carrying; ++pass) {
+        for (size_t i = 0; i < city_home_count(g->city); ++i) {
+            const CityHome *h = city_home(g->city,i);
+            if (!civilian_hungry(h)) continue;
+            bool matches = carrying && civilian_match(g,i,h);
+            if ((int)matches != pass) continue;
+            Vector2 pos = civilian_position(h);
+            Vector2 p = cell_screen(g->camera,pos.x,pos.y);
+            Rectangle cloud = {p.x-width*.5f,p.y-78*z-height-4,width,height};
+            float span = civilian_width(h->look)*z;
+            // Center the forgiving drag target on the walking path so
+            // turning around cannot change which nearby wish wins a tie.
+            Rectangle body = {p.x-span*.5f-8,p.y-78*z-5,span+16,78*z+10};
+            if (!CheckCollisionRecs(view,cloud) && !CheckCollisionRecs(view,body)) continue;
+            bool on_cloud = ui_hover(ui,cloud);
+            bool on_body = carrying && ui_hover(ui,body);
+            float distance = on_cloud ? center_distance(g,cloud) : INFINITY;
+            if (on_body) distance = fminf(distance,center_distance(g,body));
+            int kind = matches ? MATCH : g->drag_food == h->wish.food ? BLOCKED : OTHER;
+            if ((on_cloud || on_body) && i <= INT_MAX &&
+                (kind > best_kind || (kind == best_kind && distance < nearest))) {
+                best = (int)i;
+                best_kind = kind;
+                nearest = distance;
+            }
+            if (!ui->draw) continue;
+            Color tint = bubble_tint(g->sky_ticks);
+            if (carrying && !matches) tint = ColorAlpha(tint,.35f);
+            if (matches) target_light(ui,body,on_cloud || on_body);
+            ui_image(ui,ui->art->ui[UI_WISH],cloud,tint,true);
+            float size = height*.71f;
+            ui_image(ui,ui->art->food[h->wish.food],(Rectangle){p.x-size/2,cloud.y+2,size,size},tint,false);
+            bool following = g->house_follow == h->id;
+            if (!carrying || matches || (following && counter_assigned(g->city,h->fish))) {
+                int left = WISH_TICKS-h->wish.age;
+                Rectangle bar = {p.x-width*.27f,cloud.y+height*.74f,width*.54f,5};
+                DrawRectangleRounded(bar,1,6,UI_SEA);
+                bar.x += 1;
+                bar.y += 1;
+                bar.width = (bar.width-2)*left/WISH_TICKS;
+                bar.height -= 2;
+                DrawRectangleRounded(bar,1,6,left <= 30*SIM_HZ ? UI_CORAL : UI_HONEY);
+                bool hover = on_cloud || on_body || (g->fish_hover && g->house_hover == h->id);
+                if (following) {
+                    followed = h;
+                    followed_cloud = cloud;
+                    followed_hover = hover;
+                } else if (hover) civilian_tag(ui,h,cloud,true);
+                else if (left <= 30*SIM_HZ) wish_countdown(ui,cloud,left);
+            }
+            if (matches) ui_image(ui,ui->art->ui[UI_TICK],(Rectangle){p.x+width*.2f,cloud.y+height*.43f,27,27},WHITE,true);
+        }
+    }
+    // Keep the destination and expiry above overlapping civilian wishes.
+    if (followed) civilian_tag(ui,followed,followed_cloud,followed_hover);
+    // A blocked wish explains the reservation or expiry if no one can eat.
+    bool wins = best_kind == MATCH ? nearest < named_distance :
+                best_kind == BLOCKED ? !isfinite(named_distance) : ui->act.type == ACT_NONE;
+    if (best >= 0 && wins)
+        ui->act = (Action){ACT_CIVILIAN,best};
+}
+
 void wish_markers(Ui *ui)
 {
     const Game *g = ui->game;
     bool shore = lagoon_tray(g);
     bool carrying = g->drag_food >= 0;
     Color cloud_tint = ui->draw ? bubble_tint(g->sky_ticks) : WHITE;
-    int body = -1, cloud = -1, recipient = -1;
+    int body = -1, cloud = -1, recipient = -1, heart = -1;
     float depth = -INFINITY, nearest = INFINITY;
     float closest_meal = INFINITY;
     for (int i = 0; i < RESIDENT_COUNT; ++i) {
@@ -225,42 +441,60 @@ void wish_markers(Ui *ui)
                                   bounds.width*b.height,bounds.height*b.height};
             }
         }
+        bool gifts = showing_gifts(g);
+        int gift = gifts ? shown_gift(g,i) : -1;
         bool hungry = day_hungry(&g->day,i);
         Rectangle box = wish_box(g,i);
-        bool matches = carrying && hungry && g->day.wishes[i].food == g->drag_food;
+        Rectangle meal = meal_cloud_box(g,i);
+        bool over_meal = hungry && ui_hover(ui,meal);
+        bool matches = carrying && !g->receiving[i].left &&
+                       (gifts ? gift == g->drag_food : hungry && g->day.wishes[i].food == g->drag_food);
         float margin = carrying ? 12 : 0;
         bool over_body = ui_hover(ui,(Rectangle){hit.x-margin,hit.y-margin,hit.width+2*margin,hit.height+2*margin});
         if (over_body && b.y+b.height >= depth && (shore || resident_foreground(g,i) || visible_body(ui,b))) {
             body = i;
             depth = b.y+b.height;
         }
-        bool over_wish = hungry && ui_hover(ui,box);
+        bool over_wish = gifts ? gift >= 0 && ui_hover(ui,box) : over_meal;
         // A passing resident's wish can overlap another resident's body.
         // While carrying food, prefer the closest matching target under it.
         if (matches && (over_body || over_wish)) {
-            float dist = over_body ? hypotf(g->pointer.x-hit.x-hit.width/2,g->pointer.y-hit.y-hit.height/2) : INFINITY;
-            if (over_wish) dist = fminf(dist,hypotf(g->pointer.x-box.x-43,g->pointer.y-box.y-30));
+            float dist = over_body ? center_distance(g,hit) : INFINITY;
+            if (over_wish) dist = fminf(dist,center_distance(g,box));
             if (dist < closest_meal) {
                 closest_meal = dist;
                 recipient = i;
             }
         }
-        if (over_wish) {
-            float dist = hypotf(g->pointer.x-box.x-43,g->pointer.y-box.y-30);
+        // A visible meal clock never makes the meal cloud a gift drop target.
+        if (over_wish || (!carrying && over_meal)) {
+            Rectangle target = over_wish ? box : meal;
+            float dist = center_distance(g,target);
             if (dist < nearest) {
                 nearest = dist;
                 cloud = i;
+                heart = over_wish ? gift : -1;
             }
         }
         if (!ui->draw) continue;
         if (matches || (!carrying && g->focus_left > 0 && g->focus_who == i))
             target_light(ui,b,over_body || over_wish);
+        if (gift >= 0) {
+            float opacity = carrying && !matches ? .45f : 1;
+            DrawRectangleRounded(box,.85f,12,ColorAlpha((Color){161,43,106,255},opacity));
+            DrawRectangleRoundedLinesEx(box,.85f,12,3,ColorAlpha(matches ? UI_KELP : UI_HONEY,opacity));
+            ui_image(ui,ui->art->food[gift],(Rectangle){box.x+13,box.y+2,57,56},ColorAlpha(WHITE,opacity),true);
+            ui_image(ui,ui->art->ui[UI_HEART],(Rectangle){box.x+55,box.y+29,35,35},ColorAlpha(WHITE,opacity),true);
+        }
         if (hungry) {
-            Color tint = carrying && !matches ? ColorAlpha(cloud_tint,.62f) : cloud_tint;
+            box = meal;
+            Color tint = gifts || (carrying && !matches) ? ColorAlpha(cloud_tint,.62f) : cloud_tint;
             ui_image(ui,ui->art->ui[UI_WISH],box,tint,true);
             ui_image(ui,ui->art->food[g->day.wishes[i].food],
                      (Rectangle){box.x+21,box.y+2,44,45},tint,false);
-            if (day_timed_wish(&g->day,i) && (!carrying || matches)) {
+            if (request_pending(&g->day,i)) {
+                ui_key_chip(ui,"Q",(Vector2){box.x+13,box.y+13},25);
+            } else if (day_timed_wish(&g->day,i) && (gifts || !carrying || matches)) {
                 int left = WISH_TICKS-g->day.wish_age[i];
                 Color ink = left <= 30*SIM_HZ ? UI_CORAL : UI_HONEY;
                 Rectangle bar = {box.x+20,box.y+44,46,6};
@@ -270,22 +504,22 @@ void wish_markers(Ui *ui)
                 bar.height -= 2;
                 bar.width = 44.f*left/WISH_TICKS;
                 DrawRectangleRounded(bar,1,6,ink);
-                if (over_wish || over_body || (g->focus_left > 0 && g->focus_who == i) || left <= 30*SIM_HZ) {
-                    DrawRectangleRounded((Rectangle){box.x+18,box.y-16,50,22},1,8,UI_SEA);
-                    ui_text(ui,ui->art->title,ui_countdown(left),(Vector2){box.x+43,box.y-6},19,ink);
-                }
+                if (over_meal || over_body || (g->focus_left > 0 && g->focus_who == i) || left <= 30*SIM_HZ)
+                    wish_countdown(ui,box,left);
             }
-            if (matches)
+            if (matches && !gifts)
                 ui_image(ui,ui->art->ui[UI_TICK],(Rectangle){box.x+56,box.y+26,35,35},WHITE,true);
         }
     }
     int who = recipient >= 0 ? recipient : cloud >= 0 ? cloud : body;
     if (who >= 0) ui->act = (Action){ACT_RESIDENT,who};
+    if (!carrying && heart >= 0) ui->act = (Action){ACT_GIFT_FIND,heart};
     if (!shore && g->gary.visible && !carrying && cloud < 0) {
         Rectangle pet = gary_box(g);
         if (pet.y+pet.height >= depth && ui_hover(ui,pet) && (g->gary.transfer || visible_body(ui,pet)))
             ui->act = (Action){ACT_GARY,0};
     }
+    if (!shore) civilian_markers(ui,closest_meal);
 }
 
 void meal_overlay(Ui *ui)
@@ -293,9 +527,23 @@ void meal_overlay(Ui *ui)
     if (!ui->draw) return;
     const Game *g = ui->game;
     int who = ui->act.type == ACT_RESIDENT ? ui->act.value : -1;
+    const CityHome *home = ui->act.type == ACT_CIVILIAN ? city_home(g->city,(size_t)ui->act.value) : NULL;
     bool match = day_hungry(&g->day,who) && g->day.wishes[who].food == g->drag_food;
     const char *hint = "Drop on a matching wish";
-    if (who >= 0) {
+    if (gift_item(g->drag_food)) {
+        int target = gift_recipient(&g->day,g->drag_food);
+        if (target < 0) return;
+        match = gift_target(g,who,g->drag_food);
+        hint = TextFormat(match ? "Give to %s" : "Gift for %s",resident_names[target]);
+    } else if (home) {
+        uint64_t offer = civilian_drag_offer(g,(size_t)ui->act.value,home);
+        const char *why = civilian_drop_blocker(g,home,offer);
+        match = !why;
+        hint = why ? why : TextFormat("Feed %s",city_first_name(home->name));
+    } else if (who >= 0 && g->receiving[who].left) {
+        match = false;
+        hint = "Wait for the gift reaction to finish";
+    } else if (who >= 0) {
         if (match) hint = TextFormat("Feed %s",resident_names[who]);
         else if (day_hungry(&g->day,who))
             hint = TextFormat("%s wants %s",resident_names[who],recipes[g->day.wishes[who].food].name);
@@ -303,9 +551,15 @@ void meal_overlay(Ui *ui)
     }
     Vector2 p = g->pointer;
     DrawCircleV(p,9,UI_INK);
-    DrawCircleV(p,6,match ? UI_KELP : who >= 0 ? UI_CORAL : UI_HONEY);
-    Vector2 center = carried_meal(p,match && meal_left(g,who));
-    ui_image(ui,ui->art->food[g->drag_food],(Rectangle){center.x-37,center.y-37,74,74},WHITE,true);
-    ui_text(ui,ui->art->title,hint,(Vector2){640,132},32,
-            match ? UI_KELP : who >= 0 ? UI_CORAL : UI_CREAM);
+    DrawCircleV(p,6,match ? UI_KELP : who >= 0 || home ? UI_CORAL : UI_HONEY);
+    Vector2 center = carried_meal(p,match && (home ? home->left : meal_left(g,who)));
+    if (gift_item(g->drag_food)) {
+        Texture2D item = ui->art->cast->presents[g->drag_food-BOUQUET];
+        bool flip = match && meal_left(g,who);
+        DrawTexturePro(item,(Rectangle){0,0,flip ? -item.width : item.width,item.height},
+                       (Rectangle){center.x-37,center.y-37,74,74},(Vector2){0},0,WHITE);
+    } else ui_image(ui,ui->art->food[g->drag_food],(Rectangle){center.x-37,center.y-37,74,74},WHITE,true);
+    float y = view_bounds().y+(g->house_follow || g->following ? 178 : 132);
+    ui_text(ui,ui->art->title,hint,(Vector2){640,y},32,
+            match ? UI_KELP : who >= 0 || home ? UI_CORAL : UI_CREAM);
 }

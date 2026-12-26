@@ -5,7 +5,10 @@
 #include <raylib.h>
 #include <stdint.h>
 
+enum { TOWN_JELLIES = 3 };
+
 typedef struct {
+    Cell home; // Origin of the owned parcel for this visit.
     Vector2 position, target, velocity; // Fractional grid cells, cells per second.
     float width, height, phase, pulse, speed;
     JellyColor palette;
@@ -14,8 +17,8 @@ typedef struct {
 } Jelly;
 
 typedef struct {
-    uint32_t seed;
-    Jelly swimmers[(TOWN_SIZE / DAY_EDGE) * (TOWN_SIZE / DAY_EDGE)];
+    uint32_t seed, arrivals;
+    Jelly swimmers[TOWN_JELLIES];
 } JellySchool;
 
 float jelly_opacity(const Jelly *j);

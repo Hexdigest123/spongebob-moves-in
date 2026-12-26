@@ -45,43 +45,28 @@ static void tick(void)
 static void roam(void)
 {
     setup();
-    for (int i = 0; i < 120*SIM_HZ; ++i) {
-        gary_step(&game);
-        CHECK(!game.gary.searching);
-        if (i < 30*SIM_HZ-1) CHECK(!gary_search_start(&game));
-    }
-    CHECK(!game.gary.search_delay);
-}
-
-static void search(bool click)
-{
-    setup();
     int coins = game.day.kitchen.coins, xp = game.day.kitchen.xp;
-    for (int i = 0; i < 60*SIM_HZ; ++i) {
+    bool wandered = false, returned = false;
+    for (int i = 0; i < 5*60*SIM_HZ; ++i) {
         gary_step(&game);
-        if (!game.gary.moving) continue;
-        Vector2 before = game.gary.position;
-        if (!gary_search_start(&game)) continue;
-        CHECK(!distance(before,game.gary.position));
-        break;
+        // A brief outdoor rest or a four-second visit, never a search hold.
+        CHECK(game.gary.rest <= (game.gary.visible ? 2 : 4)*SIM_HZ);
+        CHECK(game.cue != CUE_MEOW && !game.gary.reaction);
+        wandered |= game.gary.moving;
+        returned |= wandered && !game.gary.visible;
     }
-    CHECK(game.gary.searching && game.gary.visible && !game.gary.moving);
-    CHECK(game.gary.search_delay == 120*SIM_HZ && game.gary.rest == 15*SIM_HZ);
+    CHECK(wandered && returned);
+    for (int i = 0; i < 15*SIM_HZ && !game.gary.moving; ++i) gary_step(&game);
+    CHECK(game.gary.visible && game.gary.moving);
     Vector2 spot = game.gary.position;
-    CHECK(distance(spot,(Vector2){18,16}) >= .5f && distance(spot,(Vector2){18,16}) <= GARY_RANGE);
-    if (click) {
-        gary_greet(&game);
-        CHECK(!game.gary.searching && game.gary.reaction == SIM_HZ && game.cue == CUE_MEOW);
-    } else {
-        for (int i = 1; i < 15*SIM_HZ; ++i) {
-            tick();
-            CHECK(game.gary.searching && !distance(spot,game.gary.position));
-        }
-        tick();
-        CHECK(!game.gary.searching);
+    gary_greet(&game);
+    CHECK(game.gary.reaction == SIM_HZ && game.cue == CUE_MEOW);
+    for (int i = 1; i < SIM_HZ; ++i) {
+        gary_step(&game);
+        CHECK(!distance(spot,game.gary.position));
     }
-    for (int i = 0; i < 30*SIM_HZ && game.gary.visible; ++i) tick();
-    CHECK(!game.gary.visible && !game.gary.searching);
+    for (int i = 0; i < 60*SIM_HZ && game.gary.visible; ++i) tick();
+    CHECK(!game.gary.visible && !game.gary.reaction);
     CHECK(!distance(game.gary.position,(Vector2){18,16}));
     CHECK(coins == game.day.kitchen.coins && xp == game.day.kitchen.xp);
 }
@@ -114,7 +99,6 @@ static void leash(int kind)
     game.day.visits[SPONGEBOB] = -1;
     game.neighbors[KRABS] = (Cell){20,19};
     walk_reset(&game); // As on reload, no transient routes or Gary state.
-    game.gary.search_delay = 0;
     Walker *w = &game.walkers[SPONGEBOB];
     w->duration = 20;
     for (int x = 25; x > 17; --x) w->route[w->remaining++] = (Cell){x,19};
@@ -126,7 +110,6 @@ static void leash(int kind)
         tick();
         CHECK(w->phase == STROLL && game.day.visits[SPONGEBOB] == -1);
         CHECK(game.day.work[SPONGEBOB].phase == WORK_IDLE && !game.day.work[SPONGEBOB].ticks);
-        CHECK(!gary_search_start(&game) && !game.gary.searching);
         if (kind == LEASH_GARY) {
             CHECK(game.gary.visible && distance(w->position,game.gary.position) < 1.15f);
         }
@@ -183,8 +166,6 @@ static void meet_up(void)
 int main(void)
 {
     roam();
-    search(true);
-    search(false);
     relocate();
     leash(LEASH_GARY);
     leash(LEASH_JELLY);

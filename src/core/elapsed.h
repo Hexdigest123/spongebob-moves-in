@@ -4,6 +4,16 @@
 #include "core/day.h"
 #include <limits.h>
 
+// Older saves can have more than two paid jobs. Assign them to the
+// earliest free worker in save order: Story lots, debris, then homes.
+// Times are measured in production ticks from the start of this step.
+enum { TOWN_WORK_LIMIT = 2 };
+typedef struct { int free_at[TOWN_WORK_LIMIT]; } WorkQueue;
+int work_reserve(WorkQueue *queue, int duration);
+int work_lot_duration(const FirstDay *day, int lot);
+WorkQueue work_after_lots(const FirstDay *day);
+WorkQueue work_after_clearing(const FirstDay *day);
+
 // UTC ticks at SIM_HZ. Returns one bit per newly opened Story lot.
 uint64_t day_elapsed(FirstDay *day, int64_t now);
 

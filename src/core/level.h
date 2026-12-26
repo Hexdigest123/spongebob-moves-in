@@ -24,4 +24,32 @@ bool day_can_credit(const FirstDay *day, Payout pay);
 bool day_credit(FirstDay *day, Payout pay);
 int day_population(const FirstDay *day);
 
+enum { PASSPORT_FIRST = 11, PASSPORT_LAST = 35, STAMP_COUNT = PASSPORT_LAST-PASSPORT_FIRST+1,
+       STAMPS_PER_PAGE = 5, FULL_TOWN = 17 };
+typedef enum {
+    STAMP_RESIDENT, STAMP_BUILD, STAMP_RECIPE, STAMP_TREE, STAMP_STOCK, STAMP_VISIT,
+    STAMP_STASH, STAMP_GIFT, STAMP_CONTEST, STAMP_POPULATION
+} StampKind;
+typedef struct {
+    StampKind kind;
+    int subject;
+    const char *name, *task;
+} Stamp;
+typedef enum { STAMP_LOCKED, STAMP_OPEN, STAMP_READY, STAMP_TAKEN } StampState;
+
+const Stamp *passport_goal(int level);
+int passport_xp(int level);
+StampState passport_state(const FirstDay *day, int level);
+int passport_next(const FirstDay *day);
+int passport_count(const FirstDay *day, StampState state);
+Payout passport_prize(int level);
+bool passport_claim(FirstDay *day, int level, Payout *paid);
+bool passport_valid(const FirstDay *day);
+
+// First civilian housing uses the Full house stamp alone, including in older towns.
+typedef enum {
+    HOUSING_NEEDS_XP, HOUSING_NEEDS_RESIDENTS, HOUSING_NEEDS_STAMP, HOUSING_READY
+} HousingStatus;
+HousingStatus day_housing_status(const FirstDay *day);
+
 #endif

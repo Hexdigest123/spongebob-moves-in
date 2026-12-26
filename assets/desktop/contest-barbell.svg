@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="640" height="352" viewBox="0 0 160 88">
+  <defs>
+    <linearGradient id="tread" x2="0" y2="1">
+      <stop stop-color="#637491"/>
+      <stop offset=".13" stop-color="#9daec0"/>
+      <stop offset=".24" stop-color="#667899"/>
+      <stop offset=".56" stop-color="#384564"/>
+      <stop offset=".91" stop-color="#242b47"/>
+      <stop offset="1" stop-color="#414c6b"/>
+    </linearGradient>
+    <linearGradient id="face" x2=".35" y2="1">
+      <stop stop-color="#414f71"/>
+      <stop offset="1" stop-color="#202541"/>
+    </linearGradient>
+    <linearGradient id="chrome" x2="0" y2="1">
+      <stop stop-color="#a8bacd"/>
+      <stop offset=".28" stop-color="#fffdea"/>
+      <stop offset=".48" stop-color="#e1f4ff"/>
+      <stop offset=".7" stop-color="#96b1c9"/>
+      <stop offset="1" stop-color="#5a6988"/>
+    </linearGradient>
+    <linearGradient id="suit" x2="0" y2="1">
+      <stop stop-color="#fff"/>
+      <stop offset=".5" stop-color="#edf6ff"/>
+      <stop offset="1" stop-color="#91b4d7"/>
+    </linearGradient>
+    <!-- Each cylinder is extruded to the right of its visible face. -->
+    <g id="disc" stroke="#181932" stroke-width="1.45" stroke-linejoin="round">
+      <path d="M0 -17H8A7.6 17 0 0 1 8 17H0Z" fill="url(#tread)"/>
+      <path d="M4 -13H12M6.5 -10H14" fill="none" stroke="#c2e5f4" stroke-width="1.3"/>
+      <ellipse rx="7.6" ry="17" fill="url(#face)"/>
+      <path d="M-5 8C-8 -7 -1 -21 4 -11" fill="none" stroke="#7186a5" stroke-width="1.15"/>
+      <ellipse rx="4.3" ry="10.5" fill="#222943" stroke="#131931" stroke-width=".95"/>
+      <path d="M-3 6Q0 15 3 6" fill="none" stroke="#475777" stroke-width="1"/>
+    </g>
+    <g id="hub" stroke="#1b2138" stroke-width="1.1">
+      <path d="M-3 -5H1A2.4 5 0 0 1 1 5H-3Z" fill="url(#chrome)"/>
+      <ellipse cx="-3" rx="2.2" ry="5" fill="#637393"/>
+      <path d="M-8 -2.35H-3C-1 -2.35 -1 2.35 -3 2.35H-8Z" fill="url(#chrome)"/>
+      <ellipse cx="-8" rx="1.2" ry="2.35" fill="#bacbdd"/>
+    </g>
+    <g id="far">
+      <use xlink:href="#hub" transform="translate(149) scale(-1 1)"/>
+      <use xlink:href="#disc" transform="translate(143) scale(.8)"/>
+      <use xlink:href="#disc" x="133"/>
+    </g>
+    <g id="near">
+      <use xlink:href="#disc" x="19"/>
+      <use xlink:href="#disc" transform="translate(11) scale(.8)"/>
+      <use xlink:href="#hub" x="11"/>
+    </g>
+    <rect id="shaft" x="13" y="-2.5" width="120" height="5" rx="1" fill="url(#chrome)" stroke="#24213a" stroke-width="1.25"/>
+    <!-- Sandy_Prop's curled fingers and thumb, drawn around the shaft. -->
+    <g id="glove" stroke="#304769" fill="url(#suit)" stroke-width="1.35" stroke-linejoin="round">
+      <path d="M-7 2L-6 10Q-1 13 6 10L7 1Z"/>
+      <path d="M-8 -2C-8 -8 -4 -9 -2 -7Q1 -9 3 -7Q7 -8 7 -3L7 2Q7 6 3 5Q0 7 -2 5Q-7 6 -6 -2Z"/>
+      <path d="M-2 -7Q0 -2 -2 5M3 -7Q5 -1 3 5" fill="none"/>
+      <path d="M5 8C10 6 8 1 4 1C-3 0 -3 5 2 5H4" stroke-linecap="round"/>
+    </g>
+    <clipPath id="sleeves"><path d="M0 -6H48V6H0ZM112 -6H160V6H112Z"/></clipPath>
+  </defs>
+  <g transform="translate(0 22)">
+    <use xlink:href="#far"/>
+    <use xlink:href="#shaft"/>
+    <use xlink:href="#near"/>
+  </g>
+  <g transform="translate(0 66)">
+    <use xlink:href="#far"/>
+    <use xlink:href="#shaft" clip-path="url(#sleeves)"/>
+    <use xlink:href="#near"/>
+    <use xlink:href="#glove" x="49"/>
+    <use xlink:href="#glove" transform="translate(111) scale(-1 1)"/>
+  </g>
+</svg>

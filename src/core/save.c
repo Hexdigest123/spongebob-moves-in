@@ -5,6 +5,10 @@
  *   <36 chars of . or #>  (36 rows, y = 0..35; # is a path)
  *   end
  */
+#ifndef _WIN32
+#define _POSIX_C_SOURCE 200809L
+#endif
+
 #include <errno.h>
 #include <ctype.h>
 #include <limits.h>
@@ -14,21 +18,105 @@
 
 #include "town.h"
 #include "catalog.h"
+#include "save_file.h"
 
 #ifdef _WIN32
+#include <io.h>
 #include <windows.h>
+#else
+#include <fcntl.h>
+#include <sys/file.h>
+#include <sys/stat.h>
+#include <unistd.h>
 #endif
 
 #define SAVE_HEADER "BBTOWN "
 #define MAX_SAVED_LIGHT_MODE 10
 
-static bool replace_file(const char *from, const char *to)
+// Keep the empty sidecar in place: replacing the save must not change the
+// file that competing writers lock. Closing the handle releases the lock.
+SaveLockResult save_lock(SaveLock *lock, const char *path)
+{
+    if (!lock || !path || !*path)
+        return SAVE_LOCK_ERROR;
+    char sidecar[4096];
+    int n = snprintf(sidecar, sizeof sidecar, "%s.lck", path);
+    if (n < 0 || (size_t)n >= sizeof sidecar)
+        return SAVE_LOCK_ERROR;
+
+#ifdef _WIN32
+    HANDLE handle = CreateFileA(sidecar, GENERIC_READ | GENERIC_WRITE, 0, NULL,
+                                OPEN_ALWAYS, FILE_FLAG_OPEN_REPARSE_POINT, NULL);
+    if (handle == INVALID_HANDLE_VALUE)
+        return GetLastError() == ERROR_SHARING_VIOLATION ? SAVE_BUSY : SAVE_LOCK_ERROR;
+    BY_HANDLE_FILE_INFORMATION info;
+    if (GetFileType(handle) != FILE_TYPE_DISK || !GetFileInformationByHandle(handle, &info) ||
+        (info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) ||
+        info.nNumberOfLinks != 1 || info.nFileSizeHigh || info.nFileSizeLow) {
+        CloseHandle(handle);
+        return SAVE_LOCK_ERROR;
+    }
+    lock->handle = handle;
+#else
+    int fd = open(sidecar, O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK | O_NOCTTY, 0600);
+    if (fd < 0)
+        return SAVE_LOCK_ERROR;
+    if (flock(fd, LOCK_EX | LOCK_NB) != 0) {
+        int error = errno;
+        close(fd);
+        return error == EWOULDBLOCK ? SAVE_BUSY : SAVE_LOCK_ERROR;
+    }
+    // Refuse an orphaned handle if the path changed between open and flock.
+    struct stat info, named;
+    if (fstat(fd, &info) != 0 || !S_ISREG(info.st_mode) || info.st_nlink != 1 || info.st_size != 0 ||
+        lstat(sidecar, &named) != 0 || info.st_dev != named.st_dev || info.st_ino != named.st_ino) {
+        close(fd);
+        return SAVE_LOCK_ERROR;
+    }
+    lock->fd = fd;
+#endif
+    return SAVE_LOCKED;
+}
+
+void save_unlock(SaveLock *lock)
 {
 #ifdef _WIN32
-    return MoveFileExA(from, to, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
+    CloseHandle(lock->handle);
 #else
-    return rename(from, to) == 0;
+    close(lock->fd);
 #endif
+}
+
+bool save_finish(FILE *file, bool written, char *tmp, const char *path)
+{
+    bool ok = written && fflush(file) == 0;
+#ifdef _WIN32
+    ok = ok && _commit(_fileno(file)) == 0;
+#else
+    ok = ok && fsync(fileno(file)) == 0;
+#endif
+    if (fclose(file) != 0) ok = false;
+#ifdef _WIN32
+    ok = ok && MoveFileExA(tmp, path, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
+#else
+    ok = ok && rename(tmp, path) == 0;
+#endif
+    if (!ok) {
+        remove(tmp);
+        return false;
+    }
+
+#ifndef _WIN32
+    // Replacement has committed. Persist the directory entry where supported.
+    char *slash = strrchr(tmp, '/');
+    if (slash) slash[1] = '\0';
+    int dir = open(slash ? tmp : ".", O_RDONLY | O_DIRECTORY);
+    if (dir >= 0) {
+        fsync(dir);
+        close(dir);
+    }
+#endif
+    return true;
 }
 
 static bool valid_facing(int kind, int facing)
@@ -37,15 +125,18 @@ static bool valid_facing(int kind, int facing)
            ((facing == 2 || facing == 3) && catalog_rotatable(kind));
 }
 
-bool town_save(const Town *t, const char *path)
+static bool write_town_locked(const Town *t, const char *path)
 {
     char tmp[4096];
-    if (!t || !path || t->count < 0 || t->count > MAX_OBJECTS)
-        return false;
+    // Replay the serialized layout using the same footprints as Sandbox load.
+    // Seeding the roads first also rejects paving under any occupied cell.
+    Town placed = {0};
+    memcpy(placed.paths, t->paths, sizeof placed.paths);
     int version = 1;
     for (int i = 0; i < t->count; i++) {
         if (t->light_mode[i] > MAX_SAVED_LIGHT_MODE ||
-            !valid_facing(t->objects[i].kind, t->flipped[i]))
+            !valid_facing(t->objects[i].kind, t->flipped[i]) ||
+            !town_place_facing(&placed, footprints, t->objects[i], -1, t->flipped[i]))
             return false;
         if (t->flipped[i] >= 2)
             version = 4;
@@ -81,13 +172,16 @@ bool town_save(const Town *t, const char *path)
         ok = fputs(row, f) >= 0;
     }
     ok = ok && fputs("end\n", f) >= 0;
-    ok = ok && fflush(f) == 0;
-    if (fclose(f) != 0)
-        ok = false;
+    return save_finish(f,ok,tmp,path);
+}
 
-    ok = ok && replace_file(tmp, path);
-    if (!ok)
-        remove(tmp);
+bool town_save(const Town *t, const char *path)
+{
+    SaveLock lock;
+    if (!t || t->count < 0 || t->count > SANDBOX_LIMIT || save_lock(&lock,path) != SAVE_LOCKED)
+        return false;
+    bool ok = write_town_locked(t,path);
+    save_unlock(&lock);
     return ok;
 }
 
@@ -132,7 +226,7 @@ static bool parse_town(FILE *f, Town *next, const Footprint *sizes)
         || !parse_ints(line + header, &version, 1) || version < 1 || version > 4)
         return false;
     if (!read_line(f, line, sizeof line) || strncmp(line, "objects ", 8) != 0
-        || !parse_ints(line + 8, &count, 1) || count < 0 || count > MAX_OBJECTS)
+        || !parse_ints(line + 8, &count, 1) || count < 0 || count > SANDBOX_LIMIT)
         return false;
 
     /* Validate kind, bounds and overlap with the saved facing. */

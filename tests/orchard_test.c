@@ -70,17 +70,22 @@ static void capacity(void)
 {
     market();
     CHECK(day_expand(&day,2));
+    CHECK(STORY_TREES == 24 && STORY_TREES_PER_KIND == 6);
     for (int i = 0; i < TREE_TYPES; ++i) {
         int kind = APPLE_TREE+i;
-        CHECK(day_tree_limit(&day,kind) == 6);
-        for (int x = 18; x < 24; ++x)
+        CHECK(day_tree_limit(&day,kind) == STORY_TREES_PER_KIND);
+        for (int x = 18; x < 18+STORY_TREES_PER_KIND; ++x)
             CHECK(day_build(&day,&town,(Object){kind,x,i}));
         CHECK(!day_build(&day,&town,(Object){kind,24,i}));
-        CHECK(day_trees(&day,kind) == 6);
+        CHECK(!orchard_plant(&day,(Object){kind,24,i}));
+        CHECK(day_trees(&day,kind) == STORY_TREES_PER_KIND && !city_orchard(&day));
     }
-    CHECK(day_trees(&day,-1) == TREE_LIMIT && day_valid(&day));
+    CHECK(day_trees(&day,-1) == STORY_TREES && day_valid(&day));
+    FirstDay bad = day;
+    bad.trees[0].kind = LIME_TREE;
+    CHECK(city_orchard(&bad) && !orchard_valid(&bad));
     CHECK(day_advance(&day,INT_MAX,true));
-    CHECK(day_harvest_tree(&day,TREE_LIMIT-1) && day_valid(&day));
+    CHECK(day_harvest_tree(&day,STORY_TREES-1) && day_valid(&day));
 }
 
 static void lifecycle(void)

@@ -8,7 +8,7 @@ import subprocess
 import zipfile
 from pathlib import Path
 
-from package import VERSION, record
+from package import ROOT, VERSION, record
 
 BASE = f"BikiniBottom-{VERSION}"
 SETUP = f"{BASE}-win-x64-Setup.exe"
@@ -50,21 +50,26 @@ def run(*cmd):
     return subprocess.check_output(cmd, text=True).strip()
 
 
+def release_target(ref, commit):
+    if ref == "refs/heads/staging":
+        tag = f"staging-{os.environ['GITHUB_RUN_NUMBER']}-{os.environ['GITHUB_RUN_ATTEMPT']}-{commit[:8]}"
+        return tag, "staging"
+    match = re.fullmatch(rf"refs/tags/v{re.escape(VERSION)}(?:-(beta|rc)\.[1-9][0-9]*)?", ref)
+    if not match:
+        raise SystemExit("Tag must match the CMake version")
+    return ref.removeprefix("refs/tags/"), match[1] or "stable"
+
+
 def publish(dist):
     ref, commit = os.environ["GITHUB_REF"], os.environ["GITHUB_SHA"]
     if os.environ["GITHUB_EVENT_NAME"] != "push" or run("git", "rev-parse", "HEAD") != commit:
         raise SystemExit("Expected the selected push revision")
     if (dist / "SHA256SUMS").read_text() != checksums(dist):
         raise SystemExit("Download checksum mismatch")
-    preview = ref == "refs/heads/staging"
-    if preview:
-        tag = f"staging-{os.environ['GITHUB_RUN_NUMBER']}-{os.environ['GITHUB_RUN_ATTEMPT']}-{commit[:8]}"
-    else:
-        tag = ref.removeprefix("refs/tags/")
-        if not ref.startswith("refs/tags/") or not re.fullmatch(rf"v{re.escape(VERSION)}(?:-rc\.[1-9]\d*)?", tag):
-            raise SystemExit("Tag must match the CMake version")
-    stable = tag == f"v{VERSION}"
-    branch = "main" if stable else "staging"
+    tag, channel = release_target(ref, commit)
+    preview = channel == "staging"
+    stable = channel == "stable"
+    branch = "main" if channel in ("stable", "beta") else "staging"
     subprocess.run(["git", "merge-base", "--is-ancestor", commit, f"origin/{branch}"], check=True)
     if stable and os.environ.get("STABLE_REVIEWED_SHA") != commit:
         raise SystemExit("The desktop and save reviews must approve this exact revision")
@@ -73,15 +78,27 @@ def publish(dist):
 
     repo = os.environ["GITHUB_REPOSITORY"]
     url = f"https://github.com/{repo}/releases/download/{tag}"
+    if channel == "beta":
+        title = f"SpongeBob: My Bikini Bottom · Beta {tag.rsplit('.', 1)[1]}"
+        path = ROOT / "docs" / "releases" / f"{tag}.md"
+        summary = path.read_text(encoding="utf-8").strip() if path.is_file() else ""
+        if not summary:
+            raise SystemExit(f"Missing beta release notes: docs/releases/{tag}.md")
+    else:
+        title = f"My Bikini Bottom · {tag}"
+        summary = run("git", "log", "-1", "--format=%s")
+
     def link(label, name):
         size = (dist / name).stat().st_size / 2**20
         return f"[{label} ({size:.1f} MiB)]({url}/{name})"
     notes = f"""**{link("Windows x64 installer", SETUP)} · {link("Linux x86_64 AppImage", LINUX)}**
 
-{run("git", "log", "-1", "--format=%s")}
+{summary}
 
-Windows: open Setup and click through the wizard. Pick a different folder or a desktop shortcut if desired. The installer and game are unsigned.
-Linux: run `chmod +x {LINUX}` and `./{LINUX}`. Without FUSE use `./{LINUX} --appimage-extract-and-run`.
+### Install or update
+
+- **Windows:** Open Setup and follow the wizard. You can choose a different folder or add a desktop shortcut. The installer and game are unsigned.
+- **Linux:** Run `chmod +x {LINUX}` and `./{LINUX}`. Without FUSE use `./{LINUX} --appimage-extract-and-run`.
 
 All game content is included. To update, close the game and run the new Setup again or replace the AppImage. Setup backs up your towns and settings in `%LOCALAPPDATA%\\bikini-bottom\\Backups`. On Linux, back up `$XDG_DATA_HOME/bikini-bottom` (default `~/.local/share/bikini-bottom`) before upgrading.
 
@@ -89,7 +106,7 @@ All game content is included. To update, close the game and run the new Setup ag
 
 Game {VERSION} · `{commit}`"""
     args = ["gh", "release", "create", tag, "--draft", "--target", commit,
-            "--title", f"My Bikini Bottom · {tag}", "--notes", notes]
+            "--title", title, "--notes", notes]
     if not preview:
         args.append("--verify-tag")
     if not stable:
@@ -103,7 +120,8 @@ Game {VERSION} · `{commit}`"""
         raise SystemExit("Multiple drafts for the same tag; resolve them before retrying")
     if matches:
         previous = json.loads(run("gh", "api", f"repos/{repo}/releases/{matches[0]}"))
-        if not previous["draft"] or previous["body"] != notes:
+        if (not previous["draft"] or previous["body"] != notes or previous["name"] != title
+                or previous["target_commitish"] != commit or previous["prerelease"] != (not stable)):
             raise SystemExit("This release already exists or belongs to another build")
     else:
         print(run(*args))

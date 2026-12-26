@@ -1,4 +1,5 @@
 #include "ui/widgets.h"
+#include "core/counter.h"
 
 #include <math.h>
 #include <stddef.h>
@@ -6,32 +7,62 @@
 static const Kind buildings[STATION_COUNT] = {
     [FARM] = SEED_SHOP, [GRILL] = KRUSTY_KRAB, [OVEN] = BAKERY,
     [HOME_KITCHEN] = PINEAPPLE, [FRUIT] = MARKET, [JUICER] = JUICE_BAR,
-    [CHUM_MILL] = CHUMINATOR, [CHUM_GRILL] = CHUM_BUCKET, [SHAKE_BAR] = KELPSHAKE
+    [CHUM_MILL] = CHUMINATOR, [CHUM_GRILL] = CHUM_BUCKET, [SHAKE_BAR] = KELPSHAKE,
+    [FREEZER] = ICE_CREAM, [POTS] = FLOWER_POT, [FLORIST] = FLOWER_SHOP, [PERFUMERY] = PERFUME_SHOP
 };
 
-static Kind source_kind(int food)
+Kind recipe_source(int food)
 {
     if (food == LEMON) return LEMON_TREE;
     if (food == FOOD_LIME) return LIME_TREE;
     return buildings[recipes[food].station];
 }
 
-static bool placed(const Game *g, int kind)
+static int building_index(const Game *g, int kind)
 {
     for (int i = 0; i < g->town.count; ++i)
-        if (g->town.objects[i].kind == kind) return true;
-    return false;
+        if (g->town.objects[i].kind == kind) return i;
+    return -1;
 }
 
-// The book has no active production building or selected garden plot.
-static int free_slot(const FirstDay *d, Station station)
+// Branches use local ordinals. The original kitchen includes every plot.
+static int free_slot(const FirstDay *d, Station station, const CityBranch *branch)
 {
-    int count = day_slots(d, station);
+    int count = branch ? branch->slots : day_slots(d, station);
     for (int i = 0; i < count; ++i) {
-        int slot = job_slot(station, i);
-        if (d->kitchen.jobs[slot].food < 0) return slot;
+        int slot = branch ? i : job_slot(station, i);
+        const Job *job = branch ? &branch->jobs[slot] : &d->kitchen.jobs[slot];
+        if (job->food < 0) return slot;
     }
     return -1;
+}
+
+// Locate follows an existing batch. To start another one, look for a
+// vacancy independently, preferring the original when several are free.
+static int start_slot(const Game *g, Station station, const CityBranch **shop)
+{
+    *shop = NULL;
+    int slot = free_slot(&g->day,station,NULL);
+    if (slot >= 0 || !branch_price(station)) return slot;
+    for (int n = 2; n <= BRANCH_LIMIT; ++n) {
+        const CityBranch *b = city_numbered(g->city,station,n);
+        if (!b || b->construction || b->opening || !branch_slots_valid(b)) continue;
+        slot = free_slot(&g->day,station,b);
+        if (slot >= 0) {
+            *shop = b;
+            break;
+        }
+    }
+    return slot;
+}
+
+bool ui_recipe_ready(const Game *g, int food)
+{
+    if (!g || (unsigned)food >= FOOD_COUNT || orchard_only(food) ||
+        building_index(g,recipe_source(food)) < 0 || (g->city && city_story(g->city) != &g->day)) return false;
+    const CityBranch *shop;
+    int next = start_slot(g,recipes[food].station,&shop);
+    return next >= 0 && (shop ? branch_can_start(g->city,shop->id,next,food) : day_can_start(&g->day,next,food));
 }
 
 static const char *hint(const FirstDay *d, int food, bool built, int slot, bool ready)
@@ -56,6 +87,21 @@ static const char *hint(const FirstDay *d, int food, bool built, int slot, bool 
         case ORANGE_NUT: return "Reach level 8, open the Juice Bar and plant an Orange Tree.";
         case CITRUS_SLURVEY: return "Open the Juice Bar and plant both Lemon and Lime Trees.";
         case FOOD_KELP: return "Open the Net Store, then plant kelp in a garden plot.";
+        case SEA_SALT: return "Reach level 23 and open the Ice Cream Shop in Places.";
+        case BANANA: return "Reach level 8 and open Barg'N-Mart to buy bananas.";
+        case SPONGE_CAKE: return "Reach level 8 and open the Bakery.";
+        case POTATO: return "Reach level 9 and open the Net Store to grow potatoes.";
+        case SEA_FLOWER: return flower_learned(d) ? "Recipe earned! Open the Flower Shop at level 27." :
+                                                   "Reach level 13 to learn the Flower recipe.";
+        case CUP_CORAL: case BOUQUET: return "Level 27: open the Flower Shop in Build > Gifts.";
+        case CAPSIZE: return "Level 30: a Flower Pot and Judy or Mrs. Puff unlock the Perfume Shop.";
+        case KELP_FRIES: case BANANA_BREAD:
+            if (!day_recipe(d,CROUTONS)) return "Serve Mr. Krabs plain Toast to learn Croutons first.";
+            return food == KELP_FRIES ? "Reach level 9 and open the Net Store for potatoes and kelp." :
+                                        "Reach level 8 and open Barg'N-Mart for bananas.";
+        case BANANA_ICE: case SALTY_BANANA:
+            return day_built(d,ICE_CREAM_LOT) ? "Open Barg'N-Mart to buy bananas." :
+                   "Open Barg'N-Mart and the level 23 Ice Cream Shop.";
         case KELP_SHAKE:
             if (!d->kelp_harvests) return "Harvest kelp in the garden and open the Chum Bucket.";
             if (!day_built(d,CHUM_LOT)) return "Open the Chum Bucket in Places.";
@@ -65,10 +111,16 @@ static const char *hint(const FirstDay *d, int food, bool built, int slot, bool 
                                          : "Open the Chum Bucket, then build the Chuminator.";
         }
     }
+    if ((food == SEA_FLOWER || food == CUP_CORAL || food == BOUQUET) && !day_built(d,FIRST_POT))
+        return "Open the Flower Shop and place a free pot to start growing.";
     if (!built) return food == BUN && !d->wishes[DAVE].served ? "Serve Dave his first lunch, then build the Bakery."
                                    : "Build this station to make more.";
     if (!day_built(d, PINEAPPLE_LOT)) return "Place SpongeBob's Pineapple to start production.";
     if (slot < 0) return "All slots are full. Collect a batch to free one up.";
+    if (food == KELP_FRIES) return "Keep a serving in stock for Sandy or Pearl.";
+    if (food == BANANA_BREAD) return "Stock a loaf for SpongeBob, Dave or Larry.";
+    int who = gift_recipient(d,food);
+    if (who >= 0) return TextFormat("Gift for %s. Collect it and drag it from Gifts.",resident_names[who]);
     if (ready) return "Click the building in town to start a batch.";
     if (d->kitchen.coins < recipes[food].price) return "Fill wishes or collect rent to earn more coins.";
     if (d->jelly < recipe_jelly(food)) return "Go jellyfishing to collect more jelly.";
@@ -96,7 +148,7 @@ static void entry(Ui *ui, int index, int food, bool selected, bool learned, bool
     label(ui, recipes[food].name, r.x + 138, r.y + 10, 178, 20, selected ? UI_CREAM : UI_SEA);
     Color ink = selected ? (ready ? UI_KELP : UI_HONEY) :
                 ready ? (Color){24, 111, 58, 255} : learned ? UI_TEAK : (Color){161, 52, 33, 255};
-    bool full = learned && !day_batch_fits(&ui->game->day,food);
+    bool full = learned && !story_product_fits(ui->game,food);
     const char *status = !learned ? "Locked" : full ? "Make room" : ready ? "Ready" :
                          orchard_only(food) ? "Planted" : "Learned";
     label(ui, status, r.x + 138, r.y + 27, 170, 16,
@@ -121,7 +173,7 @@ static void ingredients(Ui *ui, int food)
         Rectangle box = {count == 1 ? 754 : 608 + 292 * (n % 2), 280 + 78 * (n / 2),
                          274, compact ? 68 : 224};
         ++n;
-        bool link = !coins && (!jar || placed(ui->game, NET_STORE));
+        bool link = !coins && (!jar || building_index(ui->game,NET_STORE) >= 0);
         bool hover = link && ui_hover(ui, box);
         if (hover) ui->act = jar ? (Action){ACT_FIND, NET_STORE}
                                  : (Action){BOOK_PAGED ? ACT_BOOK_LINK : ACT_BOOK_SELECT,
@@ -135,11 +187,18 @@ static void ingredients(Ui *ui, int food)
                              coins ? (d->wishes[DAVE].served ? "Wishes, rent and sales" : "Wishes and rent") :
                              i == APPLE ? "Barg'N-Mart or Apple Tree" :
                              i == FOOD_ORANGE ? "Barg'N-Mart or Orange Tree" :
-                             catalog[source_kind(i)].name;
+                             catalog[recipe_source(i)].name;
+        if (!coins && !jar && !orchard_only(i) && city_second(ui->game->city,recipes[i].station)) {
+            Action target = ui_producer_target(ui->game,i,NULL);
+            const CityBranch *b = target.type == ACT_BRANCH_FIND ? city_branch(ui->game->city,target.value) : NULL;
+            source = TextFormat("%s %d%s",chain_name(recipes[i].station),b ? b->number : 1,
+                                i == APPLE ? " or Apple Tree" : i == FOOD_ORANGE ? " or Orange Tree" : "");
+        }
         Color ink = have < need ? UI_CORAL : UI_KELP;
-        bool full = !jar && !coins && !day_batch_fits(d,i);
-        const char *stock = jar || coins ? NULL :
-            TextFormat("Stock: %d/%d",have,day_stock_limit(d,i));
+        bool full = !jar && !coins && !story_product_fits(ui->game,i);
+        int held = jar || coins ? 0 : counter_held(ui->game->city,i);
+        const char *stock = jar || coins ? NULL : held ? TextFormat("%d available, %d held",have,held) :
+            TextFormat("Stock: %d/%d",have,city_stock_limit(ui->game->city,d,i));
         DrawRectangleRounded(box, compact ? .34f : .16f, 8, UI_SEA);
         if (hover) DrawRectangleRoundedLinesEx(box, compact ? .34f : .16f, 8, 4, UI_HONEY);
         float x = box.x + 137, y = box.y;
@@ -164,31 +223,38 @@ static void tree_details(Ui *ui, Kind kind, bool full)
 {
     const FirstDay *d = &ui->game->day;
     const TreeDef *tree = &tree_defs[kind - APPLE_TREE];
-    int count = day_trees(d,kind);
-    label(ui, ui_countdown(tree->seconds * SIM_HZ), 808, 205, 72, 26, UI_BARK);
+    int count = day_trees(d,kind), limit = city_tree_limit(ui->game->city,d,kind);
+    label(ui, ui_countdown(ui_job_eta(ui->game,tree->seconds * SIM_HZ)), 808, 205, 72, 26, UI_BARK);
     label(ui, "Regrowth", 922, 205, 128, 26, UI_BARK);
     label(ui, "Build > Orchard", 891, 253, 540, 27, UI_TEAK);
     DrawRectangleRounded((Rectangle){608,280,566,224},.16f,8,UI_SEA);
     ui_image(ui,ui->art->objects[kind],(Rectangle){626,295,192,194},WHITE,true);
     label(ui,catalog[kind].name,990,324,326,36,UI_CREAM);
     label(ui,TextFormat("Level %d   /   %d coins",tree->level,tree->price),990,373,326,27,UI_HONEY);
-    label(ui,TextFormat("Trees planted: %d",count),990,419,326,26,UI_AQUA);
+    label(ui,limit ? TextFormat("Trees planted: %d / %d",count,limit) : "Tree locked",
+          990,419,326,26,UI_AQUA);
     label(ui,"2 to 6 fruit per harvest",990,461,326,24,UI_CREAM);
     const char *help = !day_built(d,MARKET_LOT) ? "Open Barg'N-Mart to unlock the orchard." :
+                       !limit ? TextFormat("Reach level %d to plant this tree.",tree->level) :
                        !count ? "Plant this tree from Build > Orchard." :
                        full ? "Use or sell fruit to make room for the harvest." :
                        "Click a ripe tree in town to harvest its fruit.";
     label(ui,help,891,534,566,24,UI_BARK);
 }
 
-static void batch_details(Ui *ui, int food, bool built, int slot, bool ready, bool full)
+static void batch_details(Ui *ui, int food, bool built, bool ready, bool full,
+                          const CityBranch *target, int pot, int seconds)
 {
     const Game *g = ui->game;
     const FirstDay *d = &g->day;
     const Recipe *r = &recipes[food];
-    int eta = day_recipe(d,food) ? day_production_eta(d,food,day_recipe_ticks(d,food),g->fast)
+    const CityBranch *start;
+    int slot = start_slot(g,r->station,&start);
+    const CityBranch *shop = slot >= 0 ? start : target;
+    int boost = shop ? shop->boost : d->boost[r->station];
+    int eta = day_recipe(d,food) ? production_eta(boost,day_recipe_ticks(d,food),g->fast)
                                 : r->seconds * SIM_HZ;
-    label(ui, ui_countdown(eta), 808, 205, 72, 26, UI_BARK);
+    label(ui, ui_countdown(ui_job_eta(g,eta)), 808, 205, 72, 26, UI_BARK);
     label(ui, TextFormat("Makes %d", r->yield), 922, 205, 128, 26, UI_BARK);
     label(ui, "Ingredients  (have / need)", 891, 253, 540, 27, UI_TEAK);
     int site = construction_site(g,buildings[r->station]);
@@ -198,14 +264,27 @@ static void batch_details(Ui *ui, int food, bool built, int slot, bool ready, bo
     }
     if (d->construction[PINEAPPLE_LOT]) site = PINEAPPLE_LOT;
     const char *help = site >= 0 ? TextFormat("Building %s   %s",catalog[lot_kinds[site]].name,
-                                               ui_countdown(d->construction[site])) :
+                                               ui_countdown(lot_eta(g,site))) :
                                   hint(d,food,built,slot,ready);
+    if (pot >= 0 && !full) {
+        Job job = d->kitchen.jobs[job_slot(POTS,pot)];
+        if (job.food == food)
+            help = job.ticks ? "This pot is growing your ingredient." : "Collect your ingredient from this pot.";
+    }
+    if (!full && seconds >= 0 && city_second(g->city,r->station)) {
+        int who = gift_recipient(d,food);
+        help = seconds ? TextFormat("Next batch here in %d:%02d.",seconds/60,seconds%60) :
+               who >= 0 ? TextFormat("Collect the gift for %s here.",resident_names[who]) : "Collect a batch here.";
+        if (ready && start != target)
+            help = TextFormat("%s Start another at %s %d.",help,chain_name(r->station),start ? start->number : 1);
+    }
     if (full) {
-        int excess = d->kitchen.stock[food] - (day_stock_limit(d,food) - r->yield);
+        int excess = d->kitchen.stock[food]+counter_held(g->city,food)-(city_stock_limit(g->city,d,food)-r->yield);
         const char *action = d->wishes[DAVE].served ? "Use or sell" : "Use";
         label(ui, TextFormat("%s %d to make room for a batch of %d.",action,excess,r->yield),
               891, 519, 566, 23, (Color){161,52,33,255});
-        help = "Finished batches can wait at the station or be discarded.";
+        help = counter_held(g->city,food) ? "Withdraw held servings before using or selling them." :
+                                          "Finished batches can wait at the station or be discarded.";
     }
     label(ui, help, 891, full ? 546 : 534, 566, 24, UI_BARK);
 }
@@ -226,25 +305,25 @@ void recipes_panel(Ui *ui)
         ui_bar_button(ui,UI_BLUE,(Rectangle){426,627,144,46},"Back",
                       (Action){ACT_BOOK_BACK,0},g->book_depth > 0);
     }
-    bool built[STATION_COUNT], ready[FOOD_COUNT];
-    int slot[STATION_COUNT];
-    for (int s = 0; s < STATION_COUNT; ++s) {
-        built[s] = placed(g, buildings[s]);
-        slot[s] = free_slot(d, s);
-    }
+    int seconds;
+    Action target = ui_producer_target(g,food,&seconds);
+    const CityBranch *branch = target.type == ACT_BRANCH_FIND ? city_branch(g->city,target.value) : NULL;
+    bool ready = false;
     for (int i = 0; i < FOOD_COUNT; ++i) {
-        Station s = recipes[i].station;
-        bool known = day_recipe(d, i);
+        bool known = i == SEA_FLOWER ? flower_learned(d) : day_recipe(d,i);
         learned += known;
-        ready[i] = !orchard_only(i) && built[s] && slot[s] >= 0 && day_can_start(d, slot[s], i);
-        if (i >= first && i < first + capacity)
-            entry(ui, i-first, i, food == i, known, ready[i]);
+        bool visible = i >= first && i < first + capacity;
+        if (!visible && i != food) continue;
+        bool available = ui->draw && ui_recipe_ready(g,i);
+        if (i == food) ready = available;
+        if (visible) entry(ui,i-first,i,food == i,known,available);
     }
     const Recipe *r = &recipes[food];
     Station s = r->station;
-    Kind kind = source_kind(food);
+    Kind kind = recipe_source(food);
     bool tree = orchard_only(food);
-    bool located = tree ? placed(g,kind) : built[s];
+    int original = building_index(g,kind);
+    bool located = original >= 0;
     if (ui->draw) {
         Font title = ui_font(&ui->art->title);
         ui_text(ui, title, "Recipe book", (Vector2){230, 69}, 48, UI_CREAM);
@@ -257,26 +336,39 @@ void recipes_panel(Ui *ui)
         ui_image(ui, ui->art->food[food], (Rectangle){612, 129, 100, 100}, WHITE, true);
         label(ui, r->name, 867, 156, 292, 40, UI_SEA);
         DrawRectangleRounded((Rectangle){1022, 134, 152, 44}, 1, 12, UI_SEA);
-        bool known = day_recipe(d, food);
-        bool full = known && !day_batch_fits(d,food);
-        label(ui, full ? "Make room" : ready[food] ? "Ready" : !known ? "Locked" : tree ? "Planted" : "Learned",
-              1098, 156, 140, 27, full ? UI_CORAL : ready[food] ? UI_KELP : known ? UI_HONEY : UI_CORAL);
+        bool known = food == SEA_FLOWER ? flower_learned(d) : day_recipe(d,food);
+        bool full = known && !story_product_fits(g,food);
+        int pot = s == POTS ? story_pot_target(g,food) : -1;
+        label(ui, full ? "Make room" : ready ? "Ready" : !known ? "Locked" : tree ? "Planted" : "Learned",
+              1098, 156, 140, 27, full ? UI_CORAL : ready ? UI_KELP : known ? UI_HONEY : UI_CORAL);
         ui_image(ui, ui->art->ui[UI_TIMER], (Rectangle){727, 187, 36, 36}, WHITE, false);
-        int have = d->kitchen.stock[food], limit = day_stock_limit(d,food);
+        int have = d->kitchen.stock[food], limit = city_stock_limit(g->city,d,food);
         Color warning = {161, 52, 33, 255};
-        label(ui, TextFormat("Stock: %d/%d", have, limit), 1084, 205, 176, 26, full ? warning : UI_BARK);
+        int held = counter_held(g->city,food);
+        label(ui,held ? TextFormat("%d free, %d held",have,held) : TextFormat("Stock: %d/%d",have,limit),
+              1084,205,176,26,full ? warning : UI_BARK);
         if (tree) tree_details(ui,kind,full);
-        else batch_details(ui,food,built[s],slot[s],ready[food],full);
+        else batch_details(ui,food,located,ready,full,branch,pot,seconds);
         DrawRectangleRounded((Rectangle){608, 562, 566, 86}, .34f, 8, UI_CREAM);
-        ui_image(ui, ui->art->objects[kind], (Rectangle){617, 567, 104, 76}, WHITE, true);
-        label(ui, catalog[kind].name, 844, 605, 224, 32, UI_SEA);
+        Rectangle image = {617,567,104,76};
+        if (branch && s == GRILL) ui_grill_image(ui,branch->number,branch->facing,branch->opening,image);
+        else if (!branch && located && !tree && chain_kind(s) >= 0) ui_placed_image(ui,original,image,WHITE);
+        else ui_facing_image(ui,kind,branch ? branch->facing : 0,image,WHITE);
+        int number = branch ? branch->number : 1;
+        int counter = counter_index(s,number);
+        const char *name = pot >= 0 ? TextFormat("Flower Pot %d",pot+1) :
+                           counter ? counter_title(g->city,counter) :
+                           !tree && city_second(g->city,s) ? TextFormat("%s %d",catalog[kind].name,number) :
+                           catalog[kind].name;
+        label(ui, name, 844, 605, 224, 32, UI_SEA);
     }
     if (!tree) ingredients(ui, food);
-    bool find_bucket = s == CHUM_MILL && !built[s] && built[CHUM_GRILL];
+    bool find_bucket = s == CHUM_MILL && !located && building_index(g,CHUM_BUCKET) >= 0;
     ui_bar_button(ui, UI_GREEN, (Rectangle){964, 574, 194, 62},
                   find_bucket ? "Find Bucket" : located ? "Locate" : tree ? "Not planted" : "Not built",
-                  (Action){ACT_FIND, find_bucket ? CHUM_BUCKET : kind}, located || find_bucket);
+                  find_bucket ? (Action){ACT_FIND,CHUM_BUCKET} : target, located || find_bucket);
     ui_bar_button(ui, UI_BLUE, (Rectangle){646, 41, 236, 58}, "Task journal", (Action){ACT_GUIDE, 0}, true);
-    ui_bar_button(ui, UI_BLUE, (Rectangle){904, 41, 222, 58}, "Back to pantry", (Action){ACT_CLOSE, 0}, true);
+    ui_bar_button(ui, UI_BLUE, (Rectangle){904, 41, 222, 58}, g->passport_book ? "Town Passport" : "Back to pantry",
+                  (Action){ACT_CLOSE, 0}, true);
     ui_icon_button(ui, UI_CANCEL, GLYPH_NONE, (Vector2){1180, 62}, 74, NULL, (Action){ACT_CLOSE, 0}, true);
 }

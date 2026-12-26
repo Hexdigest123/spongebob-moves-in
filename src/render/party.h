@@ -11,7 +11,8 @@ float party_seconds(const Game *g);
 
 static inline bool party_active(const Game *g)
 {
-    return g->mode == STORY && g->day.work[SPONGEBOB].phase == WORK_INSIDE;
+    return g->mode == STORY && g->day.work[SPONGEBOB].phase == WORK_INSIDE &&
+           !contest_member(&g->day,SPONGEBOB);
 }
 
 Rectangle party_box(const Game *g, Rectangle box);

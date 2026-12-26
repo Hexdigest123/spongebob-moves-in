@@ -1,4 +1,4 @@
-#include "core/day.h"
+#include "core/city_internal.h"
 
 // Saved IDs 0..5 are the regular cycle. IDs 6..8 replace the last special
 // in rounds 1, 3 and 5 with VendingStock.csv DID 9500 at refresh time only.
@@ -50,9 +50,17 @@ MarketOffer day_market_offer(const FirstDay *day, int index)
 
 bool day_market_buy(FirstDay *day, int index)
 {
+    return city_market_buy(NULL,day,index);
+}
+
+bool city_market_buy(const City *city, FirstDay *day, int index)
+{
+    if (!day || (city && (!city->attached || city->story != day))) return false;
     MarketOffer offer = day_market_offer(day,index);
+    // Specials occupy one space even when the recipe yields a larger batch.
     if (!offer.left || !kitchen_valid(&day->kitchen) || day->kitchen.coins < offer.price ||
-        day->kitchen.stock[offer.food] >= day_stock_limit(day,offer.food)) return false;
+        day->kitchen.stock[offer.food] >= city_stock_limit(city,day,offer.food)-counter_held(city,offer.food))
+        return false;
     day->kitchen.coins -= offer.price;
     ++day->kitchen.stock[offer.food];
     ++day->market.sold[index];

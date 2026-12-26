@@ -27,12 +27,32 @@ awk -v lib="$app/usr/lib/" '
 ' "$work/deps" || { echo "Missing or unbundled dependencies" >&2; exit 1; }
 
 timeout 120 "$image" --appimage-extract-and-run --smoke-test
-timeout 120 "$app/AppRun" --smoke-test
-rm "$app/usr/assets/moves-in/shared/video/1_intro.m4v"
-status=0
-timeout 120 "$app/AppRun" --smoke-test || status=$?
-if (( status == 0 || status >= 124 )); then
-    echo "Expected clean rejection of missing intro; got status $status" >&2
+timeout 120 "$app/AppRun" --smoke-test | tee "$work/smoke"
+if ! grep -Fxq 'Smoke test: decoded video and audio from 7 movies' "$work/smoke"; then
+    echo "Player builds must decode all seven movies" >&2
     exit 1
 fi
-echo "AppImage smoke passed; missing intro rejected (status $status)"
+
+check_bad_media() {
+    local name=$1 reason=missing status=0
+    local path="$app/usr/$name"
+    mv "$path" "$work/original"
+    if [[ ${2-} == damage ]]; then
+        reason="SHA-256 mismatch"
+        cp "$work/original" "$path"
+        # Replace the R in RIG1 without changing the file size.
+        printf X | dd of="$path" conv=notrunc status=none
+    fi
+    timeout 120 "$app/AppRun" --smoke-test > "$work/smoke" 2>&1 || status=$?
+    mv -f "$work/original" "$path"
+    if (( status != 1 )) || ! grep -Fx "Smoke test: media $reason: $name" "$work/smoke"; then
+        cat "$work/smoke" >&2
+        echo "Expected rejection of $name ($reason); got status $status" >&2
+        exit 1
+    fi
+}
+
+check_bad_media assets/moves-in/shared/video/1_intro.m4v
+check_bad_media assets/moves-in/shared/frames/building/PerfumeShop.png
+check_bad_media assets/desktop/rigs/manray.rig damage
+echo "AppImage smoke passed; missing and damaged media rejected"

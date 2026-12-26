@@ -27,6 +27,7 @@ static void swimmers(Ui *ui, TownCamera camera, bool live)
 {
     const Game *g = ui->game;
     unsigned taken = fields_taken(g);
+    Rectangle v = view_bounds();
     for (int i = 0; i < FIELD_SWIMMERS; ++i) {
         if (taken & (1u<<i)) continue;
         FieldJelly j = field_swimmer(g,camera,i);
@@ -35,7 +36,8 @@ static void swimmers(Ui *ui, TownCamera camera, bool live)
         unsigned long long back = g->field_return[i];
         float rise = back ? fminf(1,(g->clock.ticks-back+g->clock.remainder)/SIM_HZ) : 1;
         p.y += size*(1-rise);
-        if (p.x < -size || p.x > VIEW_W+size || j.ground.y < 0 || p.y > VIEW_H+size) continue;
+        if (p.x < v.x-size || p.x > v.x+v.width+size ||
+            j.ground.y < v.y || p.y > v.y+v.height+size) continue;
         bool hover = live && rise == 1 && ui_hover_circle(ui,p,size*.55f);
         if (hover) ui->act = (Action){ACT_FIELD_JELLY,i};
         if (!ui->draw) continue;
@@ -137,8 +139,11 @@ static void participant(Ui *ui, int who, float x)
     else if (lagoon_busy(&g->day,who)) status = "At Goo Lagoon";
     else if (who == SPONGEBOB && g->day.leash.ticks) status = "Out on a walk";
     else if (who == PATRICK && g->day.builder) status = "Building";
+    else if (outing_busy(&g->day,who)) status = outing_defs[g->day.outing.kind].name;
+    else if (contest_member(&g->day,who)) status = "Grill contest";
     else if (day_working(&g->day,who)) status = work_name(who);
     else if (g->meals[who].left) status = "Eating";
+    else if (g->receiving[who].left) status = "Enjoying a gift";
     else if (g->celebration_left[who]) status = "Celebrating";
     else if (!ui_activity_available(g,who)) status = "Visiting home";
     DrawRectangleRounded(box,.45f,10,selected ? UI_SEA : UI_PARCH);
@@ -146,7 +151,8 @@ static void participant(Ui *ui, int who, float x)
     ui_image(ui,ui->art->people[who],(Rectangle){x+11,599,60,75},WHITE,false);
     ui_text(ui,ui->art->title,resident_names[who],(Vector2){x+164,618},31,
             selected ? UI_HONEY : UI_CREAM);
-    ui_text(ui,ui->art->body,status,(Vector2){x+164,654},23,selected ? UI_AQUA : WHITE);
+    ui_text(ui,ui->art->body,status,(Vector2){x+164,654},ui_fit(ui->art->body,status,23,190),
+            selected ? UI_AQUA : WHITE);
 }
 
 static void progress(Ui *ui, FishingTrip trip)
@@ -204,8 +210,8 @@ void fields_panel(Ui *ui)
     }
     ui_activity_button(ui,UI_BLUE,(Rectangle){643,599,265,76},"Solo: 3 jelly +2 XP",
                        (Action){ACT_FISH_SOLO,who},ui_activity_available(g,who),
-                       day_fish_cooldown(&g->day,who,false,true));
+                       ui_job_eta(g,day_fish_cooldown(&g->day,who,false,true)));
     ui_activity_button(ui,UI_GREEN,(Rectangle){923,599,299,76},"Together: 7 jelly +4 XP",
                        (Action){ACT_FISH_PAIR,who},ui_activity_available(g,SPONGEBOB) && ui_activity_available(g,PATRICK),
-                       day_fish_cooldown(&g->day,who,true,true));
+                       ui_job_eta(g,day_fish_cooldown(&g->day,who,true,true)));
 }

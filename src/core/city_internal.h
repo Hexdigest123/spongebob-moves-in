@@ -1,0 +1,96 @@
+#ifndef TOWN_CITY_INTERNAL_H
+#define TOWN_CITY_INTERNAL_H
+
+#include "core/city.h"
+#include "core/housing.h"
+#include "core/branches.h"
+#include "core/counter.h"
+#include "core/save_file.h"
+#include "core/pennants.h"
+#include "core/festival.h"
+
+enum {
+    CITY_CELLS = DAY_EDGE*DAY_EDGE,
+    CITY_ROAD = 1, CITY_CLEAR_0 = 2, CITY_CLEAR_1 = 4,
+    CITY_DYNAMIC = 4096
+};
+
+typedef struct {
+    Cell at;
+    uint8_t edits[CITY_CELLS];
+    uint8_t roots[CITY_CELLS]; // Generated kind + 1; independent of the mutable clear bits.
+    CityId occupant[CITY_CELLS]; // Rebuilt from placements, never serialized.
+} CityParcel;
+
+struct City {
+    FirstDay *story;
+    bool attached; // A running Story borrows Game.day. Standalone cities own this allocation.
+    bool expanded_save; // A live extended slot must never be downgraded.
+    bool signed_save; // BBC3 once the saved layout crosses the original boundary.
+    uint32_t slot_hash; // Checksum of the last successfully read or written slot.
+    bool has_slot_hash; // Live City file.
+    bool has_story_hash; // Plain Story file, including before the first City write.
+    bool slot_conflict; // Last replacement refused because the slot changed.
+    SaveLockResult slot_lock; // Distinguish another writer from a lock file error.
+    uint64_t seed;
+    uint32_t generation;
+    CityId next_id;
+    CityParcel *parcels;
+    size_t count, capacity;
+    size_t *lookup; // open-addressed parcel index + 1, two slots per capacity
+    CityRecord *records; // ID order, compacted after removals
+    size_t used, reserved;
+    Cell *paving; // Coordinates toggled by live road strokes, never serialized.
+    size_t painted, paving_capacity;
+    CityHome *homes; // In permanent ID order. Independent of the compact Story slots.
+    size_t home_count, home_capacity;
+    CityBranch *branches;
+    size_t branch_count, branch_capacity;
+    CounterPortion counters[COUNTER_SHOPS][COUNTER_SIZE];
+    int counter_retry; // Live ticks to next match. BBCR saves it for unclaimed portions.
+    CityPennant *pennants;
+    size_t pennant_count, pennant_capacity;
+    Festival festival;
+};
+
+bool festival_valid(const City *city);
+uint64_t civilian_menu(const City *city, size_t excluded[FOOD_COUNT]);
+void festival_delivered(Festival *round, FestivalMeal meal);
+
+// Only an earned festival prize can append a stored length.
+CityId city_pennant_award(City *city);
+bool city_pennant_restore(City *city, const Town *town, CityPennant pennant);
+bool city_pennants_valid(const City *city, const Town *town);
+
+// Replay already paid purchases without debiting the wallet a second time.
+bool city_extend(City *city, Cell parcel);
+bool city_connected(const City *city);
+// Live traversal cost: blocked 0, paved 1, sand 3.
+int city_step_cost(const City *city, Cell cell);
+// Zero-initialize for one route search. A purchase can move the parcels.
+enum { CITY_STEP_SIDE = 16 };
+typedef struct { const CityParcel *parcels[CITY_STEP_SIDE][CITY_STEP_SIDE]; } CitySteps;
+int city_route_step(const City *city, Cell cell, CitySteps *steps);
+bool city_cursor_valid(const City *city);
+PlaceResult city_dynamic_site(const City *city, const Town *town, Cell at, Footprint size,
+                              CityId id, bool indexed);
+void city_occupy(City *city, Object o, Footprint size, CityId id);
+void city_house_occupy(City *city, Cell at, CityId id);
+// Only valid while this particular Story layout is unchanged.
+typedef struct {
+    const Town *town;
+    int left, top;
+    int64_t right, bottom;
+} CityHouseLayout;
+CityHouseLayout city_house_layout(const Town *town);
+bool city_house_restore_in(City *city, const CityHouseLayout *layout, CityHome home);
+bool city_house_restore(City *city, const Town *town, CityHome home);
+bool city_houses_valid(const City *city, const Town *town);
+void counter_release(City *city, CityId fish);
+bool counter_serve(City *city, CounterPortion *portion, Payout *paid);
+bool counter_step(City *city);
+void counter_replan(City *city);
+// Import records in increasing ID order, preserving gaps after removals.
+bool city_restore(City *city, CityRecord record);
+
+#endif

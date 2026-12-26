@@ -57,7 +57,9 @@ static void check_catalog(void)
         CHECK(catalog_flippable(light_kinds[light]), "light %d cannot flip", light);
 
     for (int k = 0; k < KIND_COUNT; k++) {
-        CHECK(listed[k] == catalog_placeable(k), "catalog and placement disagree for %d", k);
+        // The last Homes card cycles its architectural styles as houses are placed.
+        bool selectable = listed[k] || (civilian_house_kind(k) && listed[CIVILIAN_HOME]);
+        CHECK(selectable == catalog_placeable(k), "catalog and placement disagree for %d", k);
         if (listed[k]) CHECK(catalog_flippable(k) == (k != GARDEN), "Sandbox facing for %d", k);
         if ((k >= KELP && k <= SPROUT) || (k >= BLUE_WEED && k <= DRIFTWOOD))
             CHECK(!catalog_flippable(k), "scenery %d can flip", k);

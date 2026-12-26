@@ -97,6 +97,163 @@ static void check_puff(const RigData *rig)
     }
 }
 
+static void check_pearl(const RigData *rig)
+{
+    const int counts[] = {120,60,75,50};
+    int head = rig_joint(rig,"BN_HEAD"), eye = rig_joint(rig,"BN_EYES_OPEN");
+    int left = rig_joint(rig,"BN_ELBOW_L"), right = rig_joint(rig,"BN_ELBOW_R");
+    CHECK(head >= 0 && eye >= 0 && left >= 0 && right >= 0);
+    CHECK(rig->vertices >= 43);
+    for (int id = 0; id < 4; ++id) {
+        RigClip clip = rig->clips[id];
+        CHECK(clip.count == counts[id]);
+        for (int f = 0; f < clip.count; ++f) {
+            const RigMatrix *pose = clip.frames+f*rig->bones;
+            float floor = INFINITY, hands[2][2] = {0};
+            for (int i = 0; i < rig->vertices; ++i) {
+                const RigVertex *v = rig->points+i;
+                float x = 0, y = 0;
+                for (int j = 0; j < 4; ++j) {
+                    const RigMatrix *m = &pose[v->joints[j]];
+                    for (int k = 0; k < 4; ++k) {
+                        x += m->m[0][k]*v->local[j][k];
+                        y += m->m[1][k]*v->local[j][k];
+                    }
+                }
+                CHECK(fabsf(x)*10.4f < 72 && (y+.04f)*10.4f < 120);
+                floor = fminf(floor,y);
+                // The curved tips share their elbows' joints.
+                if (i < 4 || (i >= 39 && i < 43)) {
+                    int side = i >= 39;
+                    CHECK(v->joints[0] == (side ? left : right));
+                    hands[side][0] += .25f*x;
+                    hands[side][1] += .25f*y;
+                }
+            }
+            CHECK(floor >= -.181f);
+            if (id != 2 || f < 8 || f >= 32) CHECK(floor < -.08f);
+            if (id == 2 && (f == 11 || f == 27)) CHECK(floor > 1.5f);
+            if (id == 0) {
+                CHECK(pose[left].m[0][3] < hands[1][0] && pose[right].m[0][3] > hands[0][0]);
+                CHECK(hands[1][1] > 3 && hands[0][1] > 3);
+            }
+            if (id == 3 && (f == 5 || f == 17)) {
+                CHECK(pose[eye].m[2][3] < pose[head].m[2][3]);
+                for (int axis = 0; axis < 2; ++axis) {
+                    const float *row = pose[head].m[axis];
+                    float lip = row[3]+.4f*row[2]-1.1f*row[1];
+                    for (int side = 0; side < 2; ++side)
+                        CHECK(fabsf(lip-hands[side][axis]) < .3f);
+                }
+            }
+        }
+    }
+}
+
+static void check_gene(const RigData *rig)
+{
+    const int counts[] = {60,60,69,50};
+    int head = rig_joint(rig,"BN_HEAD");
+    int elbows[] = {rig_joint(rig,"BN_ELBOW_L"),rig_joint(rig,"BN_ELBOW_R")};
+    CHECK(head >= 0 && elbows[0] >= 0 && elbows[1] >= 0);
+    CHECK(rig->vertices == 61 && rig->triangles == 31 && rig->body_triangles == rig->triangles);
+    for (int id = 0; id < 4; ++id) {
+        RigClip clip = rig->clips[id];
+        CHECK(clip.count == counts[id]);
+        for (int f = 0; f < clip.count; ++f) {
+            const RigMatrix *pose = clip.frames+f*rig->bones;
+            float bottom = INFINITY, top = -INFINITY, fins[2][2] = {0};
+            for (int i = 0; i < rig->vertices; ++i) {
+                const RigVertex *v = rig->points+i;
+                float p[2] = {0};
+                for (int j = 0; j < 4; ++j)
+                    for (int axis = 0; axis < 2; ++axis)
+                        for (int k = 0; k < 4; ++k)
+                            p[axis] += pose[v->joints[j]].m[axis][k]*v->local[j][k];
+                CHECK(fabsf(p[0])*11.5f < 72);
+                bottom = fminf(bottom,p[1]);
+                top = fmaxf(top,p[1]);
+                if ((i >= 21 && i < 25) || (i >= 41 && i < 45)) {
+                    int side = i >= 41;
+                    CHECK(v->joints[0] == elbows[side]);
+                    for (int axis = 0; axis < 2; ++axis) fins[side][axis] += .25f*p[axis];
+                }
+            }
+            // Same mark on every take, including both landings after the flip.
+            CHECK(bottom >= -.101f && (top+.05f)*11.5f < 120);
+            if (id != 2 || f < 12 || (f >= 28 && f < 33) || f >= 39) CHECK(bottom < -.099f);
+            if (id == 0) CHECK((top-bottom)*11.5f > 79 && (top-bottom)*11.5f < 81);
+            if (id == 2 && f == 22) CHECK(bottom > 1 && pose[head].m[1][2] < -.9f);
+            if (id == 2 && f == 36) CHECK(bottom > .4f);
+            if (id == 3 && (f == 5 || f == 17)) {
+                // The near fin touches his lip; the far fin supports the food below.
+                for (int axis = 0; axis < 2; ++axis) {
+                    const float *row = pose[head].m[axis];
+                    float lip = row[3]+.60f*row[2]-.05f*row[1];
+                    CHECK(fabsf(lip-fins[0][axis]) < .2f);
+                    CHECK(fabsf(lip-fins[1][axis]) < .6f);
+                }
+                CHECK(fins[0][1] > fins[1][1]);
+            }
+        }
+    }
+}
+
+static void check_man_ray(const RigData *rig)
+{
+    const int counts[] = {130,40,70,50};
+    int head = rig_joint(rig,"BN_HEAD_HEAD"), eyes = rig_joint(rig,"BN_HEAD_EYES");
+    int mouth = rig_joint(rig,"BN_HEAD_MOUTH"), hip = rig_joint(rig,"BN_HIP");
+    int glove = rig_joint(rig,"BN_ELBOW_L");
+    CHECK(head >= 0 && eyes >= 0 && mouth >= 0 && hip >= 0 && glove >= 0);
+    CHECK(rig->vertices == 99 && rig->body_triangles == 57 && rig->triangles == rig->body_triangles);
+    for (int j = 0; j < 4; ++j) {
+        CHECK(rig->points[15+j].joints[0] == glove && rig->points[48+j].joints[0] == mouth);
+        CHECK(rig->points[52+j].joints[0] == eyes && rig->points[56+j].joints[0] == hip);
+    }
+    for (int id = 0; id < 4; ++id) {
+        RigClip clip = rig->clips[id];
+        CHECK(clip.count == counts[id]);
+        for (int f = 0; f < clip.count; ++f) {
+            const RigMatrix *pose = clip.frames+f*rig->bones;
+            float bottom = INFINITY, top = -INFINITY, hand[2] = {0}, lip[2] = {0};
+            for (int i = 0; i < rig->vertices; ++i) {
+                const RigVertex *v = rig->points+i;
+                float p[2] = {0};
+                for (int j = 0; j < 4; ++j)
+                    for (int axis = 0; axis < 2; ++axis)
+                        for (int k = 0; k < 4; ++k)
+                            p[axis] += pose[v->joints[j]].m[axis][k]*v->local[j][k];
+                CHECK(fabsf(p[0])*10.4f < 72);
+                bottom = fminf(bottom,p[1]);
+                top = fmaxf(top,p[1]);
+                for (int axis = 0; axis < 2; ++axis) {
+                    if (i >= 15 && i < 19) hand[axis] += .25f*p[axis];
+                    if (i >= 48 && i < 52) lip[axis] += .25f*p[axis];
+                }
+            }
+            CHECK(bottom >= -.131f && top*10.4f < 120);
+            if (id < 2) CHECK(top*10.4f > 90 && top*10.4f < 99);
+            // Only the helmet flies off. Keep the grille and eyes with it,
+            // then check the jump on the catch and the landing.
+            CHECK(lip[1] > pose[head].m[1][3] && lip[1] < pose[eyes].m[1][3]);
+            CHECK(pose[mouth].m[2][3] > pose[head].m[2][3]);
+            if (id != 2 || f < 53 || f > 59) CHECK(bottom < 0);
+            if (id == 2 && f == 28) CHECK(pose[head].m[1][3] > pose[hip].m[1][3]+5);
+            if (id == 2 && f == 56) CHECK(bottom > .8f);
+            if (id != 3) continue;
+            // Support the food below the mouth from first contact through
+            // the last sip. The grille opens on both bites and closes to chew.
+            if (f >= 5 && f <= 28) {
+                CHECK(fabsf(hand[0]-lip[0]) < .1f);
+                CHECK(lip[1]-hand[1] > .3f && lip[1]-hand[1] < .5f);
+            }
+            if (f == 5 || f == 17) CHECK(pose[mouth].m[1][2] > 1.4f);
+            if (f == 10 || f == 22) CHECK(pose[mouth].m[1][2] < .8f);
+        }
+    }
+}
+
 static void check_toasterbot(const RigData *rig)
 {
     const int counts[] = {30,30,60,30,90,30,60};
@@ -165,6 +322,24 @@ static void check_wish_props(const RigData *rig, bool bubbles)
     }
 }
 
+static void check_sponge_meal(const RigData *rig)
+{
+    RigClip clip = rig->clips[4];
+    int open = rig_joint(rig,"BN_MOUTH_OPEN"), smile = rig_joint(rig,"BN_MOUTH_SMILE");
+    CHECK(clip.count == 50 && open >= 0 && smile >= 0);
+    // The animation uses different card names to the town model. Both bite
+    // contacts must show the open mouth; restore the smile before walking.
+    for (int f = 0; f < clip.count; ++f) {
+        const RigMatrix *pose = clip.frames+f*rig->bones;
+        bool biting = pose[open].m[2][3] > pose[smile].m[2][3];
+        if (f == 5 || f == 17) CHECK(biting);
+        if (f == 0 || f == 49) CHECK(!biting);
+        for (int j = 0; j < rig->bones; ++j)
+            if (!strncmp(rig->names[j],"Wand_",5))
+                CHECK(!pose[j].m[0][3] && !pose[j].m[1][3]);
+    }
+}
+
 static void check_asset(const char *name)
 {
     char path[128];
@@ -176,10 +351,45 @@ static void check_asset(const char *name)
     }
     CHECK(rig.points && rig.indices && rig.clips[0].count && rig.clips[1].count);
     if (!strcmp(name, "krabs")) check_wish_props(&rig,false);
-    if (!strcmp(name, "spongebob")) check_wish_props(&rig,true);
+    if (!strcmp(name, "spongebob")) {
+        check_wish_props(&rig,true);
+        check_sponge_meal(&rig);
+    }
     if (!strcmp(name, "plankton")) check_drum(&rig);
     if (!strcmp(name, "larry")) check_larry(&rig);
     if (!strcmp(name, "puff")) check_puff(&rig);
+    if (!strcmp(name, "pearl")) check_pearl(&rig);
+    if (!strcmp(name, "gene")) check_gene(&rig);
+    if (!strcmp(name, "manray")) check_man_ray(&rig);
+    if (!strcmp(name, "gary")) {
+        CHECK(rig.clips[0].count == 60 && rig.clips[1].count == 60);
+        // The leash attaches to the shell at vertex 108 in actors.c.
+        CHECK(rig.vertices > 108 && rig.points[108].joints[0] == rig_joint(&rig,"BN_BODY"));
+    }
+    if (!strcmp(name,"neptune")) {
+        CHECK(rig.clips[0].count == 120 && rig.clips[1].count == 80);
+        CHECK(rig.clips[2].count == 55 && rig.clips[3].count == 58);
+        for (int i = 0; i < 4; ++i) {
+            CHECK(rig.points[78+i].joints[0] == rig_joint(&rig,"BN_MOUTH_AYEAH"));
+            CHECK(rig.points[64+i].joints[0] == rig_joint(&rig,"BN_ELBOW_L"));
+        }
+        for (int id = 0; id < 4; ++id) {
+            RigClip clip = rig.clips[id];
+            for (int f = 0; f < clip.count; ++f)
+                for (int i = 0; i < rig.vertices; ++i) {
+                    const RigVertex *v = rig.points+i;
+                    float x = 0, y = 0;
+                    for (int j = 0; j < 4; ++j) {
+                        const RigMatrix *bone = &clip.frames[f*rig.bones+v->joints[j]];
+                        for (int k = 0; k < 4; ++k) {
+                            x += bone->m[0][k]*v->local[j][k];
+                            y += bone->m[1][k]*v->local[j][k];
+                        }
+                    }
+                    CHECK(fabsf(x)*8.25f < 72 && (y+.25f)*8.25f < 120 && (y+.25f)*8.25f > -24);
+                }
+        }
+    }
     if (!strcmp(name, "toasterbot")) check_toasterbot(&rig);
     if (!strcmp(name, "officer")) {
         int head = rig_joint(&rig,"BN_HEAD"), eyes = rig_joint(&rig,"BN_EYEOPEN");
@@ -217,7 +427,7 @@ int main(void)
 {
     const char *names[] = {"krabs", "spongebob", "dave", "patrick",
                            "squidward", "sandy", "judy", "harry", "plankton", "larry", "puff",
-                           "toasterbot", "officer"};
+                           "toasterbot", "officer", "neptune", "pearl", "gene", "manray", "gary"};
     check_sampling();
     for (size_t i = 0; i < sizeof names / sizeof *names; ++i) check_asset(names[i]);
     return 0;

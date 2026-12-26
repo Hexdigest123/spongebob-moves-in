@@ -1,4 +1,5 @@
 #include "core/day.h"
+#include "core/elapsed.h"
 #include "core/level.h"
 
 #include <limits.h>
@@ -21,6 +22,81 @@ static void finish(FirstDay *d, int index, int food)
     CHECK(day_collect(d, index));
     CHECK(!day_collect(d, index));
     CHECK(day_valid(d));
+}
+
+static void check_pots(FirstDay d, Town t)
+{
+    CHECK(FIRST_POT == 44 && LAST_POT == 49 && ANCHOR_LOT == 50 && JAIL_LOT == 51);
+    CHECK(FIRST_CITY_POT == 52 && FIRST_EXTRA_POT == 58 && LAST_CITY_POT == 111 && LOT_COUNT == 112);
+    CHECK(POT_COUNT == 6 && POT_LIMIT == 66 && pot_lot(-1) == -1 && pot_lot(66) == -1);
+    CHECK(pot_lot(35) == 81 && pot_lot(36) == 82 && pot_lot(41) == 87);
+    CHECK(pot_lot(42) == 88 && pot_lot(47) == 93);
+    CHECK(pot_lot(48) == 94 && pot_lot(53) == 99);
+    CHECK(pot_lot(54) == 100 && pot_lot(59) == 105);
+    CHECK(pot_lot(60) == 106 && pot_lot(65) == 111);
+    CHECK(day_pot_at(&d,(Cell){-1,-1}) == -1 && day_pot_at(NULL,(Cell){0,0}) == -1);
+    d.kitchen.xp = passport_xp(FLOWER_LEVEL);
+    d.kitchen.coins = 7000;
+    CHECK(day_begin_build(&d,&t,(Object){FLOWER_SHOP,15,16},0));
+    CHECK(!day_unlocked(&d,FIRST_POT) && !day_build(&d,&t,(Object){FLOWER_POT,19,18}));
+    CHECK(day_build_step(&d,build_ticks(FLOWER_LOT)) && !d.kitchen.coins);
+    int xp = d.kitchen.xp;
+    for (int i = 0; i < POT_LIMIT; ++i) {
+        int lot = pot_lot(i);
+        CHECK(lot == (i < 6 ? 44+i : 52+i-6) && lot_kinds[lot] == FLOWER_POT);
+        CHECK(lot_prices[lot] == (i < 6 ? 0 : 400) && !build_ticks(lot));
+        CHECK(day_unlocked(&d,lot) == (i < 6) && !day_start(&d,job_slot(POTS,i),SEA_FLOWER));
+        if (i >= POT_COUNT) continue;
+        CHECK(day_build(&d,&t,(Object){FLOWER_POT,19+i,18}));
+        CHECK(day_pot_at(&d,(Cell){19+i,18}) == i && day_slots(&d,POTS) == i+1);
+        CHECK(!d.kitchen.coins && d.kitchen.xp == xp+5*(i+1) && day_valid(&d));
+    }
+    d.kitchen.coins = 400;
+    Object seventh = {FLOWER_POT,25,18};
+    CHECK(!day_build(&d,&t,seventh) && !day_begin_build(&d,&t,seventh,0));
+    CHECK(d.kitchen.coins == 400 && d.kitchen.xp == xp+30 && day_slots(&d,POTS) == 6);
+    FirstDay bad = d;
+    bad.lots[FIRST_POT+2] = (Cell){-1,-1};
+    CHECK(!day_town(&bad,&t) && !day_valid(&bad));
+    bad = d;
+    bad.construction[FLOWER_LOT] = 1;
+    CHECK(!day_slots(&bad,POTS) && !day_town(&bad,&t) && !day_valid(&bad));
+    bad = d;
+    bad.lots[FIRST_CITY_POT] = (Cell){25,18};
+    CHECK(!day_town(&bad,&t) && !day_valid(&bad));
+    bad = d;
+    bad.kitchen.jobs[84] = (Job){SEA_FLOWER,0};
+    CHECK(!day_town(&bad,&t) && !day_valid(&bad));
+    bad = d;
+    bad.extra_pot_seams = 1;
+    CHECK(!day_town(&bad,&t) && !day_valid(&bad));
+    bad = d;
+    bad.extra_pot_flips = 1;
+    CHECK(!day_town(&bad,&t) && !day_valid(&bad));
+    bad.extra_pot_flips = 1u << 17;
+    CHECK(!day_town(&bad,&t) && !day_valid(&bad));
+    bad.extra_pot_flips = 1u << 23;
+    CHECK(!day_town(&bad,&t) && !day_valid(&bad));
+    bad.extra_pot_flips = 1u << 29;
+    CHECK(!day_town(&bad,&t) && !day_valid(&bad));
+    bad.extra_pot_flips = UINT64_C(1) << 35;
+    CHECK(!day_town(&bad,&t) && !day_valid(&bad));
+    bad = d;
+    bad.kitchen.jobs[143] = (Job){CUP_CORAL,0};
+    CHECK(!day_town(&bad,&t) && !day_valid(&bad));
+    for (int i = 30; i < POT_LIMIT; ++i) {
+        bad = d;
+        bad.lots[pot_lot(i)] = (Cell){seventh.x,seventh.y};
+        CHECK(!day_town(&bad,&t) && !day_valid(&bad));
+        bad = d;
+        int slot = job_slot(POTS,i);
+        CHECK(slot >= 0 && slot < JOB_COUNT);
+        bad.kitchen.jobs[slot] = (Job){CUP_CORAL,0};
+        CHECK(!day_town(&bad,&t) && !day_valid(&bad) && !day_collect(&bad,slot));
+    }
+    bad = d;
+    bad.lot_flips = UINT64_C(1) << FIRST_EXTRA_POT;
+    CHECK(!day_town(&bad,&t) && !day_valid(&bad));
 }
 
 static void check_construction(FirstDay d, Town t)
@@ -90,10 +166,11 @@ static void check_timed_neighbors(FirstDay d, Town t)
 {
     CHECK(day_begin_build(&d, &t, (Object){BAKERY,20,9}, false));
     CHECK(d.construction[BAKERY_LOT] == 60 * SIM_HZ && day_valid(&d));
-    CHECK(!day_slots(&d, OVEN) && !day_recipe(&d, TOAST) && !day_expand(&d, 1));
-    CHECK(day_build_step(&d, INT_MAX) == (1u << BAKERY_LOT));
-    CHECK(day_slots(&d, OVEN) && day_expand(&d, 1));
+    CHECK(!day_slots(&d, OVEN) && !day_recipe(&d, TOAST) && day_expand(&d, 1));
     CHECK(day_start_clearing(&d, (Cell){9,0}, 0, FLOWERS, NULL));
+    CHECK(day_valid(&d) && !day_unlocked(&d, PATRICK_LOT) && !day_unlocked(&d, SQUIDWARD_LOT));
+    CHECK(day_build_step(&d, INT_MAX) == (1u << BAKERY_LOT));
+    CHECK(day_slots(&d, OVEN) && day_unlocked(&d, PATRICK_LOT) && day_unlocked(&d, SQUIDWARD_LOT));
     d.kitchen.coins = 10000;
     d.kitchen.xp = 795;
     CHECK(day_begin_build(&d, &t, (Object){MOAI,14,2}, false));
@@ -175,6 +252,86 @@ static void check_rent(FirstDay d)
     CHECK(!day_valid(&d));
 }
 
+static void check_early_land(FirstDay d, Town t)
+{
+    Cell root = {26,9};
+    CHECK(!d.outer_parcels && !day_expansions(&d) && day_price(&d) == 10);
+    CHECK(!day_start_clearing(&d, root, 0, CLAM, NULL));
+    CHECK(!day_expand(&d, 0) && day_adjacent(&d, 1) && day_expand(&d, 1));
+    CHECK(!day_expand(&d, 1) && day_expansions(&d) == 1 && day_price(&d) == 50);
+    CHECK(d.kitchen.coins == 100 && d.kitchen.xp == 25 && day_valid(&d));
+    CHECK(!day_placed(&d, PINEAPPLE_LOT) && !day_start(&d, 0, LETTUCE));
+    CHECK(!day_road(&d, &t, (Cell){9,0}, true));
+
+    Payout paid;
+    CHECK(day_start_clearing(&d, root, 0, CLAM, &paid));
+    CHECK(paid.coins == 25 && paid.xp == 30 && paid.jelly >= 1 && paid.jelly <= 2);
+    CHECK(d.kitchen.coins == 120 && d.kitchen.xp == 55 && !day_cake_unlocked(&d));
+    CHECK(!day_unlocked(&d, DAVE_LOT) && !day_unlocked(&d, BAKERY_LOT));
+    CHECK(!day_unlocked(&d, PATRICK_LOT) && !day_unlocked(&d, SQUIDWARD_LOT));
+    FirstDay bad = d;
+    bad.lots[PATRICK_LOT] = (Cell){9,0};
+    CHECK(!day_valid(&bad));
+
+    // Both clocks can finish a job while the Pineapple is still absent.
+    CHECK(day_start_clearing(&d, root, 1, SPROUT, NULL) && day_valid(&d));
+    d.saved_at = 1;
+    d.saved_fast = true;
+    CHECK(!day_elapsed(&d, 1 + SIM_HZ/2) && d.clearing[0].ticks == 5 * SIM_HZ);
+    CHECK(!day_step(&d, 5 * SIM_HZ - 1) && d.clearing[0].ticks == 1);
+    CHECK(day_advance(&d, 1, true) && !day_cleared(&d, root, 1));
+    CHECK(day_collect_clearing(&d, 0, &paid) && !day_collect_clearing(&d, 0, NULL));
+    CHECK(!paid.coins && paid.xp == 5 && d.kitchen.coins == 115 && d.kitchen.xp == 60);
+    CHECK(d.rent == RENT_TICKS && !d.market.elapsed && day_valid(&d));
+
+    // An absence spanning the opening advances clearing for all 40 seconds
+    // and rent for only the last ten.
+    CHECK(day_start_clearing(&d, (Cell){13,3}, 0, SEAWEED, NULL));
+    CHECK(!day_begin_build(&d, &t, (Object){PINEAPPLE,13,3}, 0));
+    d.kitchen.coins = 0;
+    CHECK(day_begin_build(&d, &t, (Object){PINEAPPLE,9,0}, 0));
+    // The seaweed and the Pineapple share the two timers.
+    FirstDay busy = d;
+    busy.kitchen.coins = 5;
+    CHECK(!day_start_clearing(&busy, (Cell){11,3}, 0, FLOWERS, NULL) && busy.kitchen.coins == 5);
+    CHECK(day_elapsed(&d, d.saved_at + 2 * SIM_HZ) == (1u << PINEAPPLE_LOT));
+    CHECK(d.kitchen.coins == 10 && d.rent == RENT_TICKS - 10 * SIM_HZ);
+    CHECK(d.clearing[0].ticks == 20 * SIM_HZ);
+    CHECK(day_start_clearing(&d, (Cell){11,3}, 0, FLOWERS, NULL) && d.kitchen.coins == 5);
+    CHECK(!day_step(&d, 20 * SIM_HZ - 1) && d.clearing[0].ticks == 1);
+    CHECK(day_step(&d, 1) && day_collect_clearing(&d, 0, NULL) && day_valid(&d));
+}
+
+static void check_outer_parcels(FirstDay d, Town t)
+{
+    d.outer_parcels = 1;
+    CHECK(day_expansions(&d) == 1 && day_price(&d) == 50);
+    CHECK(!day_owned(&d, (Cell){-1,12}) && !day_owned(&d, (Cell){36,12}));
+    CHECK(day_expand(&d, 1) && d.kitchen.coins == 50 && !d.kitchen.xp);
+    CHECK(day_expansions(&d) == 2 && day_price(&d) == 160 && day_valid(&d));
+
+    // Sector 1 can reach corner 3 through (1,-1), (2,-1) and (3,-1).
+    d.sectors = 0x0662 | (1 << 3);
+    d.outer_parcels = 0;
+    CHECK(!day_valid(&d) && !day_town(&d, &t));
+    d.outer_parcels = 3;
+    CHECK(day_valid(&d) && day_town(&d, &t) && day_expansions(&d) == 5);
+    d.sectors = 0x0662 | (1 << 16);
+    CHECK(!day_valid(&d));
+    d.sectors = 0x0622;
+    CHECK(!day_valid(&d));
+
+    d.sectors = 0xffff;
+    d.outer_parcels = INT_MAX - 12;
+    CHECK(day_valid(&d) && day_expansions(&d) == INT_MAX && day_price(&d) == 50000);
+    ++d.outer_parcels;
+    CHECK(!day_valid(&d) && !day_expansions(&d));
+    d.outer_parcels = -1;
+    CHECK(!day_valid(&d) && !day_expansions(&d));
+    d.sectors = 0x0660;
+    CHECK(!day_expand(&d, 1) && d.kitchen.coins == 50 && !d.kitchen.xp);
+}
+
 static void check_land(FirstDay d, Town t)
 {
     CHECK(!day_owned(&d, (Cell){INT_MIN,INT_MAX}));
@@ -198,14 +355,14 @@ static void check_land(FirstDay d, Town t)
     CHECK(d.kitchen.coins == INT_MAX - 50 && day_valid(&d));
 
     const int sectors[] = {0, 3, 4, 7, 8, 11, 12, 13, 14, 15};
-    const int prices[] = {160, 240, 400, 700, 1200, 1200, 1200, 1200, 1200, 1200};
+    const int prices[] = {160, 240, 400, 700, 1200, 2200, 3200, 4200, 5200, 6200};
     for (int i = 0; i < 10; ++i) {
         int coins = d.kitchen.coins;
         CHECK(day_expansions(&d) == i + 2 && day_price(&d) == prices[i]);
         CHECK(day_expand(&d, sectors[i]) && !day_expand(&d, sectors[i]));
         CHECK(d.kitchen.coins == coins - prices[i] && day_valid(&d));
     }
-    CHECK(day_expansions(&d) == 12 && day_price(&d) == 0);
+    CHECK(day_expansions(&d) == 12 && day_price(&d) == 7200);
     CHECK(!day_expand(&d, 15) && day_owned(&d, (Cell){35,35}));
 }
 
@@ -324,11 +481,21 @@ static void check_clearing(FirstDay d, Town t)
     CHECK(day_cleared(&d, root, 0) && day_move(&d, &t, 3, root));
 
     d.kitchen.coins = 500;
-    for (int n = 0; n < CLEAR_JOB_COUNT; ++n)
-        CHECK(day_start_clearing(&d, (Cell){9+n/2,6}, n%2, BLUE_ROCK, NULL));
+    for (int n = 0; n < CLEAR_JOB_COUNT; ++n) {
+        Cell rock = {9+n/2,6};
+        if (n && n % 2 == 0) {
+            FirstDay before = d;
+            CHECK(!day_start_clearing(&d, rock, 0, BLUE_ROCK, NULL));
+            CHECK(!memcmp(&before, &d, sizeof d));
+            // Leave the stars unclaimed and start the next pair in fresh records.
+            CHECK(day_step(&d, 300 * SIM_HZ));
+        }
+        CHECK(day_start_clearing(&d, rock, n%2, BLUE_ROCK, NULL));
+    }
     CHECK(day_valid(&d) && d.kitchen.coins == 100);
     CHECK(!day_start_clearing(&d, (Cell){9,7}, 0, KELP, NULL) && d.kitchen.coins == 100);
     CHECK(day_step(&d, INT_MAX) && day_valid(&d));
+    CHECK(!day_start_clearing(&d, (Cell){9,7}, 0, KELP, NULL) && d.kitchen.coins == 100);
     CHECK(day_collect_clearing(&d, 0, &paid) && paid.xp == 25 && !paid.jelly);
     CHECK(day_start_clearing(&d, (Cell){9,7}, 0, KELP, NULL));
     CHECK(!d.kitchen.coins && d.clearing[0].ticks == 1800 * SIM_HZ && day_valid(&d));
@@ -358,6 +525,8 @@ static void check_moves(FirstDay d, Town t)
 
 static void check_capacity(FirstDay d, Town t)
 {
+    CHECK(MAX_OBJECTS >= 535 && PLOT_COUNT == 12 && EXTRA_PLOTS == 129);
+    CHECK(TREE_LIMIT == 264 && TREES_PER_KIND == 66);
     const int targets[] = {25,40,55,75,100,125,150};
     const int prices[] = {75,100,150,200,250,300,400};
     CHECK(day_slots(&d, FARM) == 4 && day_plot_price(&d) == 50);
@@ -390,6 +559,14 @@ static void check_capacity(FirstDay d, Town t)
     }
     CHECK(day_slots(&d, FARM) == 12 && !day_plot_price(&d) && !day_next_plot_wishes(&d));
     CHECK(!day_build(&d, &t, (Object){GARDEN,9,8}));
+    for (int i = PLOT_COUNT; i < PLOT_COUNT + CITY_PLOTS; ++i) {
+        int slot = job_slot(FARM,i);
+        CHECK(slot >= 0 && slot < JOB_COUNT);
+        CHECK(!day_can_start(&d,slot,ONION) && !day_start(&d,slot,ONION));
+        FirstDay bad = d;
+        bad.kitchen.jobs[slot] = (Job){ONION,0};
+        CHECK(!day_valid(&bad) && !day_collect(&bad,slot));
+    }
     CHECK(day_start(&d, job_slot(GRILL,5), PATTY) && day_start(&d, job_slot(OVEN,5), BUN));
     CHECK(day_move(&d, &t, t.count-1, (Cell){9,8}) && d.extra_plots[8].y == 8);
     CHECK(day_step(&d, INT_MAX));
@@ -642,7 +819,8 @@ int main(void)
     d.dave_rent--;
     CHECK(!day_valid(&d));
     d.dave_rent++;
-    CHECK(day_adjacent(&d, 1) && day_price(&d) == 10 && !day_expand(&d, 1));
+    check_early_land(d, t);
+    check_outer_parcels(d, t);
     CHECK(day_present(&d, KRABS) && !day_present(&d, DAVE));
     CHECK(!day_start(&d, 0, LETTUCE));
     CHECK(!day_build(&d, &t, (Object){PINEAPPLE,18,18}));
@@ -650,6 +828,7 @@ int main(void)
     CHECK(!day_build(&d, &t, (Object){PINEAPPLE,-1,-1}));
     CHECK(day_build(&d, &t, (Object){PINEAPPLE,13,21}));
     CHECK(day_present(&d, SPONGEBOB) && !day_start(&d, 5, BUN));
+    check_pots(d,t);
     CHECK(!day_unlocked(&d, DAVE_LOT));
     finish(&d, 0, TOMATO);
     finish(&d, 1, LETTUCE);

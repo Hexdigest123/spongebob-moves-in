@@ -1,6 +1,7 @@
 /* HUD, tool bars and modal panels. One immediate-mode layout serves both drawing
- * and hit testing; the platform loop scales the 1280x720 design space. */
+ * and hit testing; panels stay centered as the map expands around them. */
 #include "game.h"
+#include "clear_brush.h"
 #include "ui/widgets.h"
 
 #include <math.h>
@@ -23,14 +24,14 @@ static const char *kind_name(int kind)
 // Keep the outer rim and hit radius fixed on hover. Only the artwork brightens.
 static void rail_button(Ui *ui, UiImage image, UiGlyph glyph, float x, Action act, bool enabled)
 {
-    Vector2 center = {x, 60};
+    Vector2 center = {x, 60 + view_bounds().y};
     bool hot = ui_hover_circle(ui, center, 31);
     if (hot) ui->act = enabled ? act : ACT(ACT_BLOCK, 0);
     if (!ui->draw) return;
 
     // The gear has a two-pixel transparent border; the blank has one empty column.
     float size = image == UI_OPTIONS ? 64.884f : 62;
-    Rectangle box = {x - size/2, 60 - size/2, size, size};
+    Rectangle box = {x - size/2, center.y - size/2, size, size};
     if (image == UI_ROUND) box.x += .352f;
     Texture2D texture = ui->art->ui[image];
     Color tint = enabled ? WHITE : (Color){150, 150, 150, 200};
@@ -47,32 +48,35 @@ static void rail_button(Ui *ui, UiImage image, UiGlyph glyph, float x, Action ac
 static void town_sign(Ui *ui)
 {
     // Gear porthole with the town name plaque tucked behind it.
-    Rectangle plaque = {70, 29, 295, 62};
+    Rectangle v = view_bounds();
+    Rectangle plaque = {70 + v.x, 29 + v.y, 295, 62};
     ui_block(ui, plaque);
     ui_plank(ui, plaque);
     Font f = title_font(ui);
     const char *name = ui->game->mode == STORY ? ui->game->day.name : "Bikini Bottom";
     float ts = ui_fit(f, name, 34, plaque.width - 62);
-    ui_text(ui, f, name, (Vector2){214.5f, 60}, ts, UI_CREAM);
-    Rectangle flower = {343, 42, 36, 36};
+    ui_text(ui, f, name, (Vector2){214.5f + v.x, 60 + v.y}, ts, UI_CREAM);
+    Rectangle flower = {343 + v.x, 42 + v.y, 36, 36};
     ui_block(ui, flower);
     ui_image(ui, ui->art->ui[UI_FLOWER], flower, WHITE, true);
-    rail_button(ui, UI_OPTIONS, GLYPH_NONE, 55, ACT(ACT_PAUSE, 0), true);
+    rail_button(ui, UI_OPTIONS, GLYPH_NONE, 55 + v.x, ACT(ACT_PAUSE, 0), true);
 }
 
 static void camera_cluster(Ui *ui)
 {
     const Game *g = ui->game;
     if (g->tool == BROWSE) sky_clock(ui);
-    rail_button(ui, UI_ROUND, GLYPH_MINUS, 1057, ACT(ACT_ZOOM, -1), g->camera.zoom > ZOOM_MIN);
-    rail_button(ui, UI_ROUND, GLYPH_PLUS, 1141, ACT(ACT_ZOOM, 1), g->camera.zoom < ZOOM_MAX);
-    rail_button(ui, UI_HOME, GLYPH_NONE, 1225, ACT(ACT_HOME, 0), true);
+    float right = -view_bounds().x;
+    rail_button(ui, UI_ROUND, GLYPH_MINUS, 1057 + right, ACT(ACT_ZOOM, -1), g->camera.zoom > ZOOM_MIN);
+    rail_button(ui, UI_ROUND, GLYPH_PLUS, 1141 + right, ACT(ACT_ZOOM, 1), g->camera.zoom < ZOOM_MAX);
+    rail_button(ui, UI_HOME, GLYPH_NONE, 1225 + right, ACT(ACT_HOME, 0), true);
 }
 
 static void edit_cluster(Ui *ui)
 {
     const Game *g = ui->game;
-    Vector2 grid = {68, 636};
+    Rectangle v = view_bounds();
+    Vector2 grid = {68 + v.x, 636 - v.y};
     ui_icon_button(ui, UI_ROUND, GLYPH_GRID, grid, 88, "Grid", ACT(ACT_GRID, 0), true);
     if (g->grid) { // Aqua "on" lamp is part of the Grid button.
         Vector2 lamp = {grid.x + 30, grid.y - 30};
@@ -84,12 +88,13 @@ static void edit_cluster(Ui *ui)
         }
     }
     if (g->history_count > 0)
-        ui_icon_button(ui, UI_ROUND, GLYPH_UNDO, (Vector2){172, 636}, 88, "Undo", ACT(ACT_UNDO, 0), true);
+        ui_icon_button(ui, UI_ROUND, GLYPH_UNDO, (Vector2){grid.x + 104, grid.y}, 88, "Undo", ACT(ACT_UNDO, 0), true);
 }
 
 static void build_cluster(Ui *ui)
 {
-    Vector2 paths = {1050, 640}, build = {1190, 616};
+    Rectangle v = view_bounds();
+    Vector2 paths = {1050 - v.x, 640 - v.y}, build = {1190 - v.x, 616 - v.y};
     if (ui_icon_button(ui, UI_PATH, GLYPH_NONE, paths, 96, "Paths", ACT(ACT_ROADS, 0), true))
         ui_key_chip(ui, "R", (Vector2){paths.x + 36, paths.y - 38}, 26);
     if (ui_icon_button(ui, UI_BUILD, GLYPH_NONE, build, 136, "Build", ACT(ACT_BUILD, 0), true))
@@ -99,15 +104,15 @@ static void build_cluster(Ui *ui)
 /* Shared top banner for PLACE and ROADS. */
 static void banner(Ui *ui, const char *title, const char *line, Color line_color)
 {
-    Rectangle r = {400, 18, 480, 100};
+    Rectangle r = {400, view_bounds().y + 18, 480, 100};
     ui_block(ui, r);
     ui_panel(ui, r);
     Font tf = title_font(ui), bf = body_font(ui);
-    ui_text(ui, tf, title, (Vector2){640, 50}, ui_fit(tf, title, 40, r.width - 60), UI_CREAM);
+    ui_text(ui, tf, title, (Vector2){640, r.y + 32}, ui_fit(tf, title, 40, r.width - 60), UI_CREAM);
     if (line && ui->draw) { // Status on a dark inset so green/red feedback reads on wood.
         float ls = ui_fit(bf, line, 25, r.width - 90);
         Vector2 m = ui_measure(bf, line, ls);
-        Rectangle pill = {640 - m.x / 2 - 18, 74, m.x + 36, 32};
+        Rectangle pill = {640 - m.x / 2 - 18, r.y + 56, m.x + 36, 32};
         DrawRectangleRounded(pill, 1.0f, 12, ColorAlpha(UI_BARK, 0.92f));
         DrawRectangleRoundedLinesEx(pill, 1.0f, 12, 2, UI_INK);
         DrawTextEx(bf, line, (Vector2){roundf(640 - m.x / 2), roundf(pill.y + 16 - m.y / 2)}, ls, ls * 0.02f, line_color);
@@ -121,13 +126,14 @@ static void selection_plaque(Ui *ui)
         return;
     int kind = g->town.objects[g->selected].kind;
     bool light = light_type(kind) >= 0;
+    float bottom = -view_bounds().y;
     if (light)
-        ui_bar_button(ui,UI_BLUE,(Rectangle){524,526,232,64},"Lighting",ACT(ACT_LIGHT_PANEL,0),true);
+        ui_bar_button(ui,UI_BLUE,(Rectangle){524,526+bottom,232,64},"Lighting",ACT(ACT_LIGHT_PANEL,0),true);
     if (catalog_rotatable(kind))
-        ui_turn_buttons(ui, 558, g->town.flipped[g->selected]);
+        ui_turn_buttons(ui, 558+bottom, g->town.flipped[g->selected]);
     else if (catalog_flippable(kind))
-        ui_bar_button(ui,UI_BLUE,(Rectangle){light ? 350 : 558,526,164,64},"Flip (F)",ACT(ACT_FLIP,0),true);
-    Rectangle r = {372, 596, 536, 112};
+        ui_bar_button(ui,UI_BLUE,(Rectangle){light ? 350 : 558,526+bottom,164,64},"Flip (F)",ACT(ACT_FLIP,0),true);
+    Rectangle r = {372, 596+bottom, 536, 112};
     ui_block(ui, r);
     ui_panel(ui, r);
     Font tf = title_font(ui), bf = body_font(ui);
@@ -165,8 +171,10 @@ static void place_bar(Ui *ui)
     PlaceResult result = valid_kind(g->preview.kind)
         ? preview_result(g) : PLACE_INVALID;
     bool ok = result == PLACE_OK;
+    bool new_pot = g->mode == STORY && g->preview.kind == FLOWER_POT && g->moving < 0;
     char title[96];
-    snprintf(title, sizeof title, "%s %s", g->moving >= 0 ? "Move" : "Place", kind_name(g->preview.kind));
+    snprintf(title, sizeof title, "%s %s", g->moving >= 0 ? "Move" : g->restore_lot ? "Restore" : "Place",
+             kind_name(g->preview.kind));
     const char *line = !ok ? place_problem(result)
         : g->pinned ? "Looks good! Confirm to finish" : "Click a spot to pin it";
     if (g->mode == STORY) {
@@ -175,35 +183,109 @@ static void place_bar(Ui *ui)
             ok = true;
         } else if (result == PLACE_OUTSIDE) {
             line = "Keep the whole building on your land";
+        } else if (result == PLACE_OCCUPIED) {
+            Footprint f = g->preview.kind == BOATING_SCHOOL ? (Footprint){CAMPUS_SIZE,CAMPUS_SIZE} :
+                          oriented(footprints[g->preview.kind],g->preview_flipped);
+            for (int y = 0; g->city && y < f.h; ++y)
+                for (int x = 0; x < f.w; ++x) {
+                    Cell c = {g->preview.x+x,g->preview.y+y};
+                    if (!town_inside(c) && city_obstacle(g->city,c))
+                        line = "Clear the plants or rocks here first";
+                }
+            for (int i = 0; i < FIND_COUNT; ++i) {
+                Cell c = find_cell(&g->day.finds.item[i]);
+                if (town_inside(c) && c.x >= g->preview.x && c.x < g->preview.x+f.w &&
+                    c.y >= g->preview.y && c.y < g->preview.y+f.h) {
+                    line = i == FIND_CHEST ? "Collect the chest first (Esc, then T)" :
+                                             "Pick up the driftwood first (Esc, then T)";
+                }
+            }
         } else if (ok) {
-            int cost = g->preview.kind == GARDEN ? day_plot_price(&g->day) : 0;
+            int cost = g->preview.kind == GARDEN ? g->plot_cost : 0;
             if (orchard_kind(g->preview.kind)) cost = tree_defs[g->preview.kind-APPLE_TREE].price;
             int light = light_type(g->preview.kind);
             if (light >= 0) cost = light_prices[light];
             int duration = 0;
             for (int lot = 0; lot < LOT_COUNT; ++lot)
-                if (lot_kinds[lot] == g->preview.kind) {
+                if (lot_kinds[lot] == g->preview.kind && (!new_pot || lot == g->pot_offer)) {
                     cost = lot_prices[lot];
                     duration = build_ticks(lot);
                 }
             const char *step = g->pinned ? "Confirm or pick another spot" : "Click to pin";
             line = g->moving >= 0 ? TextFormat("Free move  -  %s",step) :
+                   g->restore_lot ? TextFormat("From storage  -  Free  -  %s",step) :
                    duration ? TextFormat("%d coins  -  %s  -  %s",cost,ui_countdown(duration),step) :
                    cost ? TextFormat("%d coins  -  %s",cost,step) : TextFormat("Free  -  %s",step);
         }
     }
     bool turn = catalog_rotatable(g->preview.kind);
     bool flip = catalog_flippable(g->preview.kind);
+    if (g->mode == STORY && g->preview.kind == FESTIVAL_PENNANTS) {
+        snprintf(title,sizeof title,"%s Festival Pennants #%u",g->pennant_selected ? "Move" : "Place",
+                 (unsigned)pennant_key(g,g->pennant_moving));
+        if (ok) line = g->pinned ? "Free  /  Confirm or pick another spot" : "Click to pin on a clear tile";
+        else if (result == PLACE_OCCUPIED) line = "Leave room for doors and other buildings";
+    } else if (g->mode == STORY && g->branch_preview) {
+        Station station = g->branch_station;
+        snprintf(title,sizeof title,"%s %s %d",g->branch_moving ? "Move" : "Place",chain_name(station),g->branch_number);
+        if (!branch_preview_current(g)) {
+            ok = false;
+            line = "Check your coins and choose the shop again in City.";
+        } else if (ok) line = g->branch_moving ? "Free move  /  Keep all orders and progress" :
+            TextFormat("%d coins / %s / %s / %s",branch_price(station),
+                       ui_countdown(ui_job_eta(g,branch_duration(station))),branch_capacity_label(station),
+                       g->pinned ? "Confirm to build" : "Click to pin");
+    } else if (g->mode == STORY && g->moving >= 0 &&
+               (g->preview.kind == FLOWER_SHOP || g->preview.kind == PERFUME_SHOP)) {
+        Station shop = g->preview.kind == FLOWER_SHOP ? FLORIST : PERFUMERY;
+        if (city_second(g->city,shop)) snprintf(title,sizeof title,"Move %s 1",chain_name(shop));
+    } else if (new_pot) {
+        if (pot_offer_current(g))
+            snprintf(title,sizeof title,"Place Flower Pot %d of %d",day_slots(&g->day,POTS)+1,
+                     city_pot_limit(g->city,&g->day));
+        else {
+            ok = false;
+            line = "Check your coins and choose a pot again in Build > Gifts.";
+        }
+    } else if (g->mode == STORY && g->preview.kind == FLOWER_POT) {
+        snprintf(title,sizeof title,"Move Flower Pot %d",pot_number(g,g->moving));
+    } else if (g->mode == STORY && g->preview.kind == GARDEN) {
+        int number = g->moving >= 0 ? garden_number(g,g->moving) : g->plot_number;
+        snprintf(title,sizeof title,"%s garden plot %d",g->moving >= 0 ? "Move" : "Place",number);
+    }
+    if (g->mode == STORY && civilian_house_kind(g->preview.kind)) {
+        if (g->house_moving) {
+            snprintf(title,sizeof title,"Move Civilian House");
+            if (ok) line = "Free move  /  The resident keeps this house";
+        } else if (ok) {
+            line = TextFormat("%d coins  /  %s  /  %s",HOUSE_PRICE,ui_countdown(ui_job_eta(g,HOUSE_BUILD)),
+                              g->pinned ? "Confirm to build" : "Click to pin");
+        }
+        if (result == PLACE_OCCUPIED) line = "Clear the lot and leave an open doorstep";
+    }
+    if (ok && g->mode == STORY && g->preview.kind == GARDEN && g->moving < 0 && !plot_offer_current(g)) {
+        ok = false;
+        line = "Check your coins and choose a plot again in Build.";
+    }
+    if (ok && placement_needs_work(g) && !city_work_slots(g->city,&g->day)) {
+        ok = false;
+        line = "2 / 2 jobs busy. Wait for a build or clear to finish.";
+    }
     if (flip && !g->pinned && g->moving >= 0 && ok)
         line = turn ? "Turn in place or click a new spot" : "Flip in place or click a new spot";
     banner(ui, title, line, ok ? UI_KELP : UI_CORAL);
+    float y = 636 - view_bounds().y;
     if (turn)
-        ui_turn_buttons(ui, 636, g->preview_flipped);
+        ui_turn_buttons(ui, y, g->preview_flipped);
     else if (flip)
-        ui_bar_button(ui, UI_BLUE, (Rectangle){558, 601, 164, 70}, "Flip (F)", ACT(ACT_FLIP, 0), true);
+        ui_bar_button(ui, UI_BLUE, (Rectangle){558, y-35, 164, 70}, "Flip (F)", ACT(ACT_FLIP, 0), true);
     int spread = turn ? 326 : flip ? 160 : 74;
-    ui_icon_button(ui, UI_CANCEL, GLYPH_NONE, (Vector2){640-spread, 636}, 96, "Cancel", ACT(ACT_CLOSE, 0), true);
-    ui_icon_button(ui, UI_TICK, GLYPH_NONE, (Vector2){640+spread, 630}, 116, "Confirm", ACT(ACT_CONFIRM, 0), ok && g->pinned);
+    ui_icon_button(ui, UI_CANCEL, GLYPH_NONE, (Vector2){640-spread, y}, 96, "Cancel", ACT(ACT_CLOSE, 0), true);
+    int quote = g->mode == STORY && g->branch_preview ? branch_confirm_value(g) :
+                g->mode == STORY && g->preview.kind == FESTIVAL_PENNANTS ? pennant_key(g,g->pennant_moving) :
+                new_pot ? g->pot_offer : 0;
+    ui_icon_button(ui, UI_TICK, GLYPH_NONE, (Vector2){640+spread, y-6}, 116, "Confirm",
+                   ACT(ACT_CONFIRM, quote), ok && g->pinned);
 }
 
 static void roads_bar(Ui *ui)
@@ -214,7 +296,10 @@ static void roads_bar(Ui *ui)
                                    : "Left drag paints  -  Right drag erases", UI_PARCH);
 
     // Paint / erase segmented toggle.
-    Rectangle seg = {800, 600, 300, 84};
+    Rectangle view = view_bounds();
+    if (g->mode == STORY && day_has_cleared(&g->day))
+        ui_bar_button(ui,UI_BLUE,(Rectangle){553-view.x,603-view.y,225,72},"Clear (C)",ACT(ACT_BRUSH,0),true);
+    Rectangle seg = {800-view.x, 600-view.y, 300, 84};
     ui_block(ui, seg);
     if (ui->draw) {
         DrawRectangleRounded((Rectangle){seg.x + 2, seg.y + 6, seg.width, seg.height}, 0.5f, 12, ColorAlpha(BLACK, 0.3f));
@@ -243,7 +328,7 @@ static void roads_bar(Ui *ui)
         ui_text(ui, title_font(ui), labels[i], (Vector2){half.x + 98, half.y + half.height / 2}, 28,
                 active ? UI_CREAM : (Color){230, 210, 180, 255});
     }
-    ui_icon_button(ui, UI_TICK, GLYPH_NONE, (Vector2){1196, 626}, 112, "Done", ACT(ACT_ROADS, 0), true);
+    ui_icon_button(ui, UI_TICK, GLYPH_NONE, (Vector2){1196-view.x, 626-view.y}, 112, "Done", ACT(ACT_ROADS, 0), true);
 }
 
 /* ---------------------------------------------------------------- modal panels */
@@ -333,15 +418,21 @@ static void build_panel(Ui *ui)
         }
     }
 
-    // 4 x 2 cards of real object art.
+    // The Homes page has five cards along the bottom, within the same inset.
     float cw = 222, ch = 196, cg = 20, rg = 18;
     float gx = 640 - (4 * cw + 3 * cg) / 2, gy = decor ? 207 : 214;
     inset(ui, (Rectangle){gx - 14, gy - 12, 4 * cw + 3 * cg + 28, 2 * ch + rg + 30}, (Color){150, 84, 36, 120});
     for (int i = 0; i < TAB_SIZE; i++) {
         int kind = catalog_item(tab,i);
+        if (kind == CIVILIAN_HOME) kind = sandbox_house_kind(&g->town);
         if (!valid_kind(kind))
             continue;
         Rectangle c = {gx + (i % 4) * (cw + cg), gy + (float)(i / 4) * (ch + rg), cw, ch};
+        if (tab == 0 && i >= 4) {
+            c.width = (4*cw-cg)/5;
+            c.x = gx + (i-4)*(c.width+cg);
+            c.y = gy + ch + rg;
+        }
         if (i >= 4 && tab == LANDMARKS_TAB) c.x += (cw + cg) / 2;
         if (i >= 4 && tab == BEACH_TAB) c.x += cw + cg;
         build_card(ui, c, kind);
@@ -385,8 +476,8 @@ static void pause_panel(Ui *ui)
     Rectangle r = {400, 92, 480, 580};
     ui_block(ui, r);
     panel_frame(ui, r, "Paused", true);
-    ui_icon_button(ui, g->sound.muted ? UI_SOUND_OFF : UI_SOUND_ON, GLYPH_NONE,
-                   (Vector2){412, 104}, 78, "Sound", ACT(ACT_SOUND, 0), true);
+    ui_icon_button(ui, UI_OPTIONS, GLYPH_NONE, (Vector2){412, 104}, 78,
+                   "Settings", ACT(ACT_SOUND, 0), true);
     float x = r.x + 50, w = r.width - 100, h = 66, y = r.y + 70, step = h + 14;
     ui_bar_button(ui, UI_GREEN, (Rectangle){x, y, w, h}, "Resume", ACT(ACT_CLOSE, 0), true);
     toggle_row(ui, (Rectangle){x, y + step, w, h}, UI_ROUND, GLYPH_GRID, "Grid", g->grid, ACT_GRID);
@@ -399,6 +490,27 @@ static void pause_panel(Ui *ui)
     ui_bar_button(ui, UI_PLANK, (Rectangle){x+220,y+step*5+6,160,h-8}, "Quit", ACT(ACT_QUIT, 0), true);
 }
 
+static void fullscreen_row(Ui *ui)
+{
+    const Game *g = ui->game;
+    Rectangle row = {266, 149, 748, 70};
+    bool hover = ui_hover(ui, row);
+    if (hover) ui->act = ACT(ACT_FULLSCREEN, 0);
+    if (!ui->draw) return;
+
+    inset(ui, row, hover ? (Color){215, 251, 250, 255} : (Color){176, 236, 240, 255});
+    ui_key_chip(ui, "F11", (Vector2){306, 184}, 34);
+    ui_text_left(ui, title_font(ui), "Fullscreen", (Vector2){346, 167}, 34, UI_BARK);
+    if (g->display_width > 0 && g->display_height > 0) {
+        const char *resolution = TextFormat("Resolution: %d × %d", g->display_width, g->display_height);
+        Font font = body_font(ui);
+        float size = ui_fit(font, resolution, 30, 340);
+        Vector2 m = ui_measure(font, resolution, size);
+        ui_text_left(ui, font, resolution, (Vector2){700 - m.x / 2, 184 - m.y / 2}, size, UI_SEA);
+    }
+    ui_switch(ui, (Rectangle){906, 163, 88, 42}, g->fullscreen);
+}
+
 static void sound_panel(Ui *ui)
 {
     static const char *const labels[MIX_COUNT] = {
@@ -407,11 +519,12 @@ static void sound_panel(Ui *ui)
     };
     const AudioSettings *sound = &ui->game->sound;
     Font font = title_font(ui);
-    panel_frame(ui, (Rectangle){224, 96, 832, 560}, "Sound", true);
+    panel_frame(ui, (Rectangle){224, 88, 832, 584}, "Settings", true);
+    fullscreen_row(ui);
     for (int i = 0; i < MIX_COUNT; ++i) {
-        float y = 204 + i * 92;
+        float y = 270 + i * 80;
         int level = sound->level[i];
-        inset(ui, (Rectangle){266, y - 38, 748, 76}, UI_PARCH);
+        inset(ui, (Rectangle){266, y - 35, 748, 70}, UI_PARCH);
         if (ui->draw) {
             bool off = sound->muted || !level;
             UiImage icon = i == MIX_MUSIC ? (off ? UI_MUSIC_OFF : UI_MUSIC_ON)
@@ -430,15 +543,108 @@ static void sound_panel(Ui *ui)
             snprintf(percent, sizeof percent, "%d%%", level);
             ui_text(ui, font, percent, (Vector2){950, y}, 34, UI_CREAM);
         }
-        ui_icon_button(ui, UI_ROUND, GLYPH_MINUS, (Vector2){540, y}, 66, NULL,
+        ui_icon_button(ui, UI_ROUND, GLYPH_MINUS, (Vector2){540, y}, 60, NULL,
                        ACT(ACT_QUIETER, i), level > 0);
-        ui_icon_button(ui, UI_ROUND, GLYPH_PLUS, (Vector2){860, y}, 66, NULL,
+        ui_icon_button(ui, UI_ROUND, GLYPH_PLUS, (Vector2){860, y}, 60, NULL,
                        ACT(ACT_LOUDER, i), level < 100);
     }
-    ui_bar_button(ui, sound->muted ? UI_RED : UI_BLUE, (Rectangle){266, 544, 350, 72},
+    ui_bar_button(ui, sound->muted ? UI_RED : UI_BLUE, (Rectangle){266, 564, 350, 72},
                   sound->muted ? "Unmute all" : "Mute all", ACT(ACT_MUTE, 0), true);
-    ui_key_chip(ui, "M", (Vector2){566, 578}, 36);
-    ui_bar_button(ui, UI_GREEN, (Rectangle){664, 544, 350, 72}, "Back", ACT(ACT_CLOSE, 0), true);
+    ui_key_chip(ui, "M", (Vector2){566, 598}, 36);
+    ui_bar_button(ui, UI_GREEN, (Rectangle){664, 564, 350, 72}, "Back", ACT(ACT_CLOSE, 0), true);
+}
+
+static void save_error_panel(Ui *ui)
+{
+    const Game *g = ui->game;
+    bool conflict = story_save_conflict(g);
+    bool discard = g->confirm_discard;
+    ActionType action = g->save_switch ? ACT_DISCARD_SWITCH : ACT_DISCARD_QUIT;
+    Rectangle frame = {292,151,696,429};
+    const char *title = discard ? (g->save_switch ? "Switch without saving?" : "Quit without saving?") :
+                        conflict ? "Town slot changed" : "Couldn't save";
+    panel_frame(ui,frame,title,false);
+    if (ui->draw) {
+        const char *name = g->mode == STORY ? g->day.name : "Sandbox";
+        bool busy = g->mode == STORY && city_slot_busy(g->city);
+        bool lock_error = g->mode == STORY && city_slot_lock_error(g->city);
+        const char *a = discard ? "Unsaved changes to this town will be lost." :
+                        conflict ? "This window's edits can't be saved." :
+                        busy ? "Another window is saving this town." :
+                        lock_error ? "Couldn't lock this town." :
+                                     "Your changes are still in this window.";
+        const char *b = conflict ? "Another window changed or deleted this town." :
+                        discard ? "You can go back and try saving again." :
+                        busy ? "Wait a moment, then try saving again." :
+                        lock_error ? "Check access to the save folder and .lck file." :
+                                     "Check disk space and access to the save folder.";
+        inset(ui,(Rectangle){333,219,614,150},UI_SEA);
+        ui_text(ui,title_font(ui),name,(Vector2){640,248},ui_fit(title_font(ui),name,35,568),UI_HONEY);
+        ui_text(ui,body_font(ui),a,(Vector2){640,297},ui_fit(body_font(ui),a,28,578),UI_CREAM);
+        ui_text(ui,body_font(ui),b,(Vector2){640,333},ui_fit(body_font(ui),b,26,578),UI_CREAM);
+    }
+    Rectangle left = {331,391,300,68}, right = {649,391,300,68};
+    if (discard) {
+        ui_bar_button(ui,UI_RED,left,g->save_switch ? "Discard and switch" : "Quit and discard",
+                      ACT(action,1),true);
+        ui_bar_button(ui,UI_BLUE,right,"Go back",ACT(ACT_CLOSE,0),true);
+    } else {
+        ui_bar_button(ui,UI_BLUE,left,"Go back",ACT(ACT_CLOSE,0),true);
+        if (conflict) {
+            ui_bar_button(ui,UI_PLANK,right,g->save_switch ? "Switch without saving" : "Quit without saving",
+                          ACT(action,0),true);
+            return;
+        }
+        ui_bar_button(ui,UI_GREEN,right,g->save_switch ? "Save and switch" : "Save and quit",
+                      ACT(ACT_RETRY_SAVE,0),true);
+        if (!g->save_switch)
+            ui_bar_button(ui,UI_PLANK,(Rectangle){472,478,336,62},"Quit without saving",
+                          ACT(ACT_DISCARD_QUIT,0),true);
+    }
+}
+
+static void brush_bar(Ui *ui)
+{
+    const Game *g = ui->game;
+    Rectangle v = view_bounds();
+    banner(ui,"Clear scenery","Drag to select   /   Middle drag to pan",UI_CREAM);
+    Rectangle hud = {338,601-v.y,498,71};
+    ui_block(ui,hud);
+    if (ui->draw) {
+        inset(ui,hud,UI_SEA);
+        int slots = brush_slots(g);
+        const char *price = g->brush.count ? TextFormat("%d selected    /    %d coins",
+                                                        g->brush.count,g->brush.cost) :
+                            slots ? TextFormat("Select up to %d %s",slots,slots == 1 ? "piece" : "pieces") :
+                            city_work_slots(g->city,&g->day) ? "Collect a clearing star first" : "2 / 2 jobs busy";
+        ui_text(ui,title_font(ui),price,(Vector2){587,hud.y+35},27,UI_CREAM);
+    }
+    if (day_built(&g->day,PINEAPPLE_LOT))
+        ui_bar_button(ui,UI_BLUE,(Rectangle){870-v.x,hud.y,224,70},"Asphalt (R)",ACT(ACT_ROADS,0),true);
+    ui_icon_button(ui,UI_TICK,GLYPH_NONE,(Vector2){1196-v.x,626-v.y},110,"Done",ACT(ACT_BRUSH,0),true);
+}
+
+static void brush_panel(Ui *ui)
+{
+    const Game *g = ui->game;
+    int amount = g->brush.cost, count = g->brush.count;
+    bool enough = amount <= g->day.kitchen.coins;
+    int slots = brush_slots(g);
+    panel_frame(ui,(Rectangle){299,186,682,355},"Clear scenery?",false);
+    if (ui->draw) {
+        inset(ui,(Rectangle){336,249,608,148},UI_SEA);
+        const char *title = TextFormat("%d %s   /   %d coins",count,count == 1 ? "piece" : "pieces",amount);
+        const char *hint = count > slots ? "Wait for a job to finish, then try again." :
+                           "Building and clearing share two jobs.";
+        ui_text(ui,title_font(ui),title,(Vector2){640,278},32,UI_HONEY);
+        ui_text(ui,body_font(ui),hint,(Vector2){640,323},24,UI_CREAM);
+        const char *wallet = enough ? TextFormat("After clearing: %d coins",g->day.kitchen.coins-amount)
+                                    : TextFormat("Need %d more coins",amount-g->day.kitchen.coins);
+        ui_text(ui,body_font(ui),wallet,(Vector2){640,363},26,enough ? UI_AQUA : UI_CORAL);
+    }
+    ui_bar_button(ui,UI_BLUE,(Rectangle){337,418,234,72},"Cancel",ACT(ACT_CLOSE,0),true);
+    ui_bar_button(ui,UI_GREEN,(Rectangle){587,418,356,72},TextFormat("Spend %d coins",amount),
+                  ACT(ACT_BRUSH_APPLY,0),enough && count > 0 && count <= slots);
 }
 
 static void reset_panel(Ui *ui)
@@ -482,8 +688,8 @@ static void help_panel(Ui *ui)
 {
     static const Control town[] = {
         {"Click", "Select a building"}, {"Drag", "Pan the town"}, {"Wheel", "Zoom in and out"},
-        {"WASD / Arrows", "Move the camera"}, {"F", "Turn right or flip decor"},
-        {"Shift+F", "Turn left"}, {"Home", "Recenter the view"},
+        {"WASD / Arrows", "Move the camera"}, {"F / Shift+F", "Turn right / left or flip decor"},
+        {"Home", "Recenter the view"}, {"F11 / M", "Fullscreen / mute"},
         {"Esc", "Back or close"},
     };
     static const Control edit[] = {
@@ -492,9 +698,9 @@ static void help_panel(Ui *ui)
         {"G  Ctrl+Z", "Grid, undo"},
     };
     static const Control play[] = {
-        {"Q / V","Tasks / movie collection"}, {"B / E","Build / move a building"}, {"L / R","Land / asphalt roads"},
+        {"Q / V","Tasks / movie collection"}, {"B / E","Build / move a building"}, {"L / R / C","Land / roads / clear scenery"},
         {"Click / Enter","Pin / confirm placement"}, {"Drag","Meal onto a neighbor"},
-        {"I / O","Pantry / find a wish"}, {"Space","Change game speed"},
+        {"I / O / T","Pantry / wishes / town finds"}, {"Space","Change game speed"},
         {"Shift-click","Fill slots / collect all"},
     };
     Rectangle r = {180, 70, 920, 600};
@@ -513,38 +719,51 @@ static void help_panel(Ui *ui)
 
 /* ---------------------------------------------------------------- messages */
 
-static void toast(const Ui *ui, float y)
+static void fitted_toast(const Ui *ui, float y, float width)
 {
     const Game *g = ui->game;
     if (!ui->draw || g->message_time <= 0 || !g->message[0])
         return;
     float a = fminf(1.0f, g->message_time / 0.4f);
     Font bf = body_font(ui);
-    float ts = ui_fit(bf, g->message, 28, 700);
+    float ts = ui_fit(bf, g->message, 28, width);
     Vector2 m = ui_measure(bf, g->message, ts);
-    Rectangle r = {640 - m.x / 2 - 28, y, m.x + 56, m.y + 20};
+    Rectangle r = {640 - m.x / 2 - TOAST_PAD, y, m.x + 2*TOAST_PAD, m.y + 20};
     DrawRectangleRounded((Rectangle){r.x, r.y + 4, r.width, r.height}, 1.0f, 12, ColorAlpha(BLACK, 0.25f * a));
     DrawRectangleRounded(r, 1.0f, 12, ColorAlpha(UI_SEA, 0.86f * a));
     DrawRectangleRoundedLinesEx(r, 1.0f, 12, 2.5f, ColorAlpha(UI_AQUA, 0.7f * a));
     DrawTextEx(bf, g->message, (Vector2){roundf(640 - m.x / 2), roundf(r.y + 10)}, ts, ts * 0.02f, ColorAlpha(UI_CREAM, a));
 }
 
-static void discovery(Ui *ui)
+static void toast(const Ui *ui, float y)
+{
+    fitted_toast(ui,y,TOAST_TEXT);
+}
+
+static void discovery(Ui *ui, bool compact)
 {
     const Game *g = ui->game;
     if (g->discovery_ticks <= 0 || g->tool != BROWSE || g->drag_food >= 0) return;
-    Rectangle board = {392,510,496,87};
+    Rectangle board = discovery_box(compact);
     ui_block(ui,board);
     if (!ui->draw) return;
     int food = g->discovery;
     const Recipe *recipe = &recipes[food];
     const char *place = recipe->station == OVEN ? "Bakery" : "Krusty Krab";
+    // Keep the outline inside the smaller reservation. The bottom edge
+    // stays above the same worker controls in either layout.
+    if (compact) board = (Rectangle){board.x+4,board.y+4,board.width-8,board.height-8};
     DrawRectangleRounded(board,.54f,12,UI_SEA);
     DrawRectangleRoundedLinesEx(board,.54f,12,4,UI_HONEY);
-    DrawCircle(444,554,34,UI_PARCH);
-    ui_image(ui,ui->art->food[food],(Rectangle){412,522,64,64},WHITE,true);
-    ui_text(ui,ui->art->title,TextFormat("Learned: %s",recipe->name),(Vector2){676,537},32,UI_HONEY);
-    ui_text(ui,ui->art->body,TextFormat("Make it at the %s",place),(Vector2){676,571},24,WHITE);
+    int x = compact ? 504 : 444, y = compact ? 561 : 554, r = compact ? 23 : 32;
+    DrawCircle(x,y,r+2,UI_PARCH);
+    ui_image(ui,ui->art->food[food],(Rectangle){x-r,y-r,2*r,2*r},WHITE,true);
+    const char *title = TextFormat("Learned: %s",recipe->name);
+    const char *line = TextFormat("Make it at the %s",place);
+    ui_text(ui,ui->art->title,title,compact ? (Vector2){664,548} : (Vector2){676,537},
+            compact ? ui_fit(ui->art->title,title,26,252) : 32,UI_HONEY);
+    ui_text(ui,ui->art->body,line,compact ? (Vector2){664,574} : (Vector2){676,571},
+            compact ? ui_fit(ui->art->body,line,21,252) : 24,WHITE);
 }
 
 /* ---------------------------------------------------------------- entry point */
@@ -565,12 +784,20 @@ Action menus(const Game *game, const Art *art, bool draw)
         toast(&ui,10);
         return ui.act;
     }
+    if (game->panel == LAND_PANEL && game->city) {
+        ui.live = true;
+        ui.act = ACT(ACT_CITY_PICK,0);
+        land_panel(&ui);
+        toast(&ui,view_bounds().y+105);
+        return ui.act;
+    }
     if (game->panel == DESTINATION_PANEL) {
         ui.live = true;
         destination_panel(&ui);
         pickup_effects(&ui);
-        level_banner(&ui,140);
-        toast(&ui,game->level_ticks ? 181 : 101);
+        float top = view_bounds().y;
+        level_banner(&ui,top+140);
+        toast(&ui,top+(game->level_ticks ? 181 : 101));
         if (lagoon_tray(game) && game->drag_food >= 0) meal_overlay(&ui);
         return ui.act;
     }
@@ -583,7 +810,21 @@ Action menus(const Game *game, const Art *art, bool draw)
         toast(&ui,game->level_ticks ? 106 : 22);
         return ui.act;
     }
-    if (game->mode == STORY && game->tool == BROWSE) story_hud(&ui);
+    PickupHud hud = {.toast_text=TOAST_TEXT};
+    if (game->mode == STORY) {
+        if (game->panel == CLEAR_PANEL && game->cake.preview) {
+            ui.live = true;
+            ui.act = ACT(ACT_BLOCK,0);
+            cake_preview(&ui);
+            return ui.act;
+        }
+        if (draw && game->clock.ticks < game->cake.until) cake_burst(&ui);
+        finds_map(&ui);
+        if (game->tool == BROWSE) {
+            hud = story_hud(&ui);
+            finds_button(&ui);
+        }
+    }
     town_sign(&ui);
     camera_cluster(&ui);
     switch (game->tool) {
@@ -604,13 +845,17 @@ Action menus(const Game *game, const Art *art, bool draw)
                kind < 0 ? "Click to move or hover and press F to turn" :
                catalog_rotatable(kind) ? "Click to move  -  Shift+F left  /  F right" :
                catalog_flippable(kind) ? "Click to move or press F to flip" : "Click to move", UI_PARCH);
-        ui_bar_button(&ui, UI_BLUE, (Rectangle){479,610,228,70}, "From list", ACT(ACT_LIST,0), true);
-        ui_icon_button(&ui, UI_CANCEL, GLYPH_NONE, (Vector2){770,635}, 94, "Cancel", ACT(ACT_CLOSE,0), true);
+        float bottom = -view_bounds().y;
+        ui_bar_button(&ui, UI_BLUE, (Rectangle){479,610+bottom,228,70}, "From list", ACT(ACT_LIST,0), true);
+        ui_icon_button(&ui, UI_CANCEL, GLYPH_NONE, (Vector2){770,635+bottom}, 94, "Cancel", ACT(ACT_CLOSE,0), true);
         break;
     }
     case ROADS:
         edit_cluster(&ui);
         roads_bar(&ui);
+        break;
+    case CLEAR_BRUSH:
+        brush_bar(&ui);
         break;
     }
     if (game->panel == NO_PANEL) {
@@ -620,14 +865,17 @@ Action menus(const Game *game, const Art *art, bool draw)
             Vector2 p = game->pointer;
             bool turn = catalog_rotatable(game->town.objects[game->hovered].kind);
             float offset = turn ? 130 : 66;
-            p.x += p.x > VIEW_W - 2*offset ? -offset : offset;
-            p.y += p.y < 48 ? 25 : -25;
+            Rectangle v = view_bounds();
+            p.x += p.x > v.x + v.width - 2*offset ? -offset : offset;
+            p.y += p.y < v.y + 48 ? 25 : -25;
             ui_key_chip(&ui, turn ? "Shift+F: Left  /  F: Right" : "F: Flip", p, 27);
         }
-        discovery(&ui);
-        float y = game->tool == BROWSE ? 110 : 132;
+        discovery(&ui,hud.compact_discovery);
+        // Keep the payout text readable while the coins fly up to the HUD.
+        if (game->mode == STORY) pickup_effects(&ui);
+        float y = view_bounds().y + (game->tool == BROWSE ? 110 : 132);
         level_banner(&ui,y+28);
-        toast(&ui,game->level_ticks ? y+70 : y);
+        if (!cake_airborne(game)) fitted_toast(&ui,game->level_ticks ? y+70 : y,hud.toast_text);
     }
 
     if (game->panel != NO_PANEL) {
@@ -640,39 +888,58 @@ Action menus(const Game *game, const Art *art, bool draw)
             else build_panel(&ui);
             break;
         case LIST_PANEL: neighborhood_panel(&ui); break;
+        case HOUSE_PANEL: case HOUSES_PANEL: housing_panel(&ui); break;
+        case CITY_PANEL: city_panel(&ui); break;
+        case RESTAURANT_PANEL: restaurant_panel(&ui); break;
         case LAND_PANEL: land_panel(&ui); break;
         case CLEAR_PANEL: clearing_panel(&ui); break;
+        case BRUSH_PANEL: brush_panel(&ui); break;
         case TASK_PANEL: task_panel(&ui); break;
         case LEVEL_PANEL: level_panel(&ui); break;
+        case PASSPORT_PANEL: passport_panel(&ui); break;
         case DAILY_PANEL: daily_panel(&ui); break;
         case FISH_PANEL: fishing_panel(&ui); break;
         case WORK_PANEL: work_panel(&ui); break;
+        case CINEMA_PANEL: cinema_panel(&ui); break;
+        case JAIL_PANEL: jail_panel(&ui); break;
+        case OUTING_PANEL: outing_panel(&ui); break;
+        case FINDS_PANEL: finds_panel(&ui); break;
         case LEASH_PANEL: leash_panel(&ui); break;
         case DECOR_PANEL: decor_panel(&ui); break;
+        case PENNANT_PANEL: pennant_panel(&ui); break;
         case PAUSE_PANEL: pause_panel(&ui); break;
+        case SAVE_ERROR_PANEL: save_error_panel(&ui); break;
         case SOUND_PANEL: sound_panel(&ui); break;
         case HELP_PANEL: help_panel(&ui); break;
         case RESET_PANEL: reset_panel(&ui); break;
         case PANTRY_PANEL: pantry_panel(&ui); break;
         case SALE_PANEL: sale_panel(&ui); break;
         case RECIPES_PANEL: recipes_panel(&ui); break;
-        case PRODUCTION_PANEL: production_panel(&ui); break;
+        case PRODUCTION_PANEL: case PLANT_PANEL: production_panel(&ui); break;
+        case COUNTER_PANEL: case COUNTER_EDIT_PANEL: counter_panel(&ui); break;
         case UPGRADE_PANEL: upgrade_panel(&ui); break;
         case FULL_PANEL: full_panel(&ui); break;
         case FILMS_PANEL: films_panel(&ui); break;
         case SCHOOL_PANEL: school_panel(&ui); break;
+        case MUSEUM_PANEL: museum_panel(&ui); break;
+        case COOKOFF_PANEL: cookoff_panel(&ui); break;
+        case ALLOWANCE_PANEL: allowance_panel(&ui); break;
         case LAB_PANEL: lab_panel(&ui); break;
         case WORKSHOP_PANEL: workshop_panel(&ui); break;
         case POLICE_PANEL: police_panel(&ui); break;
         case CONSTRUCTION_PANEL: construction_panel(&ui); break;
         default: break;
         }
-        toast(&ui,game->panel == SCHOOL_PANEL ? 658 : 5);
+        toast(&ui,game->panel == SCHOOL_PANEL || game->panel == CITY_PANEL ? 658 : 5);
         level_banner(&ui,690);
     }
-    if (game->mode == STORY && (game->panel == NO_PANEL || game->panel == PRODUCTION_PANEL ||
+    if (game->mode == STORY && (game->panel == PRODUCTION_PANEL || game->panel == PLANT_PANEL ||
+                               game->panel == COUNTER_PANEL || game->panel == COUNTER_EDIT_PANEL ||
                                game->panel == TASK_PANEL || game->panel == POLICE_PANEL ||
-                               game->panel == DAILY_PANEL))
+                               game->panel == MUSEUM_PANEL || game->panel == COOKOFF_PANEL ||
+                               game->panel == ALLOWANCE_PANEL || game->panel == CINEMA_PANEL || game->panel == JAIL_PANEL ||
+                               game->panel == DAILY_PANEL || game->panel == PASSPORT_PANEL ||
+                               game->panel == HOUSE_PANEL || game->panel == HOUSES_PANEL))
         pickup_effects(&ui);
     if (game->drag_food >= 0 && game->panel == NO_PANEL) meal_overlay(&ui);
     return ui.act;

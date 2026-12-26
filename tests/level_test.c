@@ -1,3 +1,4 @@
+#include "core/city_internal.h"
 #include "core/level.h"
 
 #include <limits.h>
@@ -228,6 +229,21 @@ static void check_level_jobs(void)
     CHECK(day_stock_limit(&day,CROUTONS) == 56 && day_stock_limit(&day,APPLE) == 50);
     CHECK(day_stock_limit(&day,APPLE_JUICE) == 15 && day_stock_limit(&day,CHUM_BURGER) == 15);
     CHECK(day_stock_limit(&day,BURGER) == 35);
+
+    // The town totals include finished locations. The +1 cards still depend on Story XP.
+    CityBranch branches[] = {
+        {.station=GRILL,.slots=2,.construction=1},
+        {.station=OVEN,.slots=3,.construction=1}
+    };
+    City city = {.story=&day,.attached=true,.branches=branches,.branch_count=2};
+    CHECK(city_slots(&city,&day,GRILL) == 7 && city_slots(&city,&day,OVEN) == 7);
+    branches[0].construction = branches[1].construction = 0;
+    CHECK(city_slots(&city,&day,GRILL) == 9 && city_slots(&city,&day,OVEN) == 10);
+    day.kitchen.xp = xp[4]-1;
+    CHECK(!day_level_job(&day,4) && city_slots(&city,&day,GRILL) == 8);
+    CHECK(day_level_job(&day,0) && city_slots(&city,&day,OVEN) == 10);
+    day.kitchen.xp = xp[0]-1;
+    CHECK(!day_level_job(&day,0) && city_slots(&city,&day,OVEN) == 9);
 }
 
 int main(void)

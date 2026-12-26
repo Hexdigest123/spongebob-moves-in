@@ -1,5 +1,7 @@
 #include "render/lighting.h"
+#include "render/homes.h"
 #include "render/party.h"
+#include "render/scenery.h"
 
 #include <math.h>
 #include <rlgl.h>
@@ -67,7 +69,7 @@ static void glow(Vector2 center, float rx, float ry, Color color, float power)
 
 static void sky(float night, float twilight, bool morning)
 {
-    Rectangle view = {0,0,VIEW_W,VIEW_H};
+    Rectangle view = view_bounds();
     // Scale channels separately to preserve the painted linework. The
     // low sun cuts the blue in the evening and the red at daybreak.
     Color top = ColorLerp(WHITE,(Color){66,101,171,255},night);
@@ -84,11 +86,15 @@ static void sky(float night, float twilight, bool morning)
     Color shallow = Fade((Color){10,35,77,255},night*.64f);
     Color deep = Fade((Color){35,16,80,255},night*.62f);
     DrawRectangleGradientEx(view,shallow,deep,deep,shallow);
-    glow((Vector2){VIEW_W*.37f,-110},920,900,(Color){67,167,245,255},night*.16f);
+    // Keep the low sun and haze on opposite edges at every aspect ratio.
+    float sx = view.width/VIEW_W, sy = view.height/VIEW_H;
+    float right = view.x+view.width;
+    glow((Vector2){view.x+view.width*.37f,view.y-110*sy},920*sx,900*sy,
+         (Color){67,167,245,255},night*.16f);
     Color sun = morning ? (Color){164,252,255,255} : (Color){255,155,57,255};
     Color haze = morning ? (Color){93,181,237,255} : (Color){255,69,117,255};
-    glow((Vector2){morning ? VIEW_W : 0,0},1640,1140,sun,twilight*.36f);
-    glow((Vector2){morning ? 0 : VIEW_W,340},1430,1050,haze,twilight*.22f);
+    glow((Vector2){morning ? right : view.x,view.y},1640*sx,1140*sy,sun,twilight*.36f);
+    glow((Vector2){morning ? view.x : right,view.y+340*sy},1430*sx,1050*sy,haze,twilight*.22f);
     EndBlendMode();
 }
 
@@ -108,6 +114,7 @@ static const Pane panes[KIND_COUNT][4] = {
     [BAKERY]         = {{100,170,19,12},{147,178,5,6}},
     [CHUM_BUCKET]    = {{146,182,5,4},{169,177,5,4}},
     [FLOWER_SHOP]    = {{38,175,18,19},{113,158,24,10},{179,144,20,19}},
+    [PERFUME_SHOP]   = {{113,198,16,10},{196,178,15,10},{106,15,12,8}},
     [JUICE_BAR]      = {{154,168,13,10}},
     [KELPSHAKE]      = {{47,68,13,9},{168,90,13,9},{47,164,13,9},{168,187,15,5}},
     [ICE_CREAM]      = {{50,154,22,18},{104,154,6,6}},
@@ -123,8 +130,14 @@ static const Pane panes[KIND_COUNT][4] = {
     [DAVE_HOME]      = {{75,93,13,6},{85,143,10,5}},
     [JUDY_HOME]      = {{75,93,13,6},{85,143,10,5}},
     [HARRY_HOME]     = {{156,110,11,8},{52,187,10,8},{119,195,6,4}},
+    [CIVILIAN_HOME]  = {{54,149.5f,8,7},{167,105.5f,8,11}},
+    [CIVILIAN_TOWER] = {{75,93,13,6},{85,143,10,5}},
+    [CIVILIAN_BEND]  = {{156,110,11,8},{52,187,10,8},{119,195,6,4}},
+    [CIVILIAN_TERRACE] = {{52,89,8,7},{111,90,8,7},{38,153,7,7},{95,190,7,6}},
+    [CIVILIAN_PIER] = {{43,114,8,8},{115,89,8,8},{91,161,8,8}},
     [NET_STORE]      = {{56,156,6,6},{177,119,6,6}},
     [WORKSHOP]       = {{89,182,6,7}},
+    [ROCKET]         = {{62,37,8,4},{27,53,8,6},{99,73,8,5}},
     [STREET_LIGHT]   = {{56,39,44,17}},
     [SUNSET_LIGHT]   = {{56,39,44,17}},
     [TWIN_LIGHT]     = {{25.3f,41.8f,25,17},{194.7f,41.8f,25,17}},
@@ -151,6 +164,7 @@ static const Pane rear_panes[KIND_COUNT][4] = {
     [JUICE_BAR]      = {{149,160,7,8}},
     [KELPSHAKE]      = {{69,83,14,9},{173,63,12,8},{169,175,12,9}},
     [ICE_CREAM]      = {{50,154,22,18},{111,146,7,8}},
+    [MARKET]         = {{29,186,5,7},{52,195,5,7},{75,203,5,7},{107,204,3,7}},
     [BOATING_SCHOOL] = {{116,167,6,8},{186,136,6,8},{52,110,3,3}},
     [LIGHTHOUSE]     = {{105,48,42,10},{169,82,7,4},{55,112,6,4}},
     [HOSPITAL]       = {{34,111,5,5},{158,64,7,7},{82,194,5,6},{109,197,5,6}},
@@ -161,6 +175,11 @@ static const Pane rear_panes[KIND_COUNT][4] = {
     [DAVE_HOME]      = {{145,93,13,6},{135,143,10,5}},
     [JUDY_HOME]      = {{145,93,13,6},{135,143,10,5}},
     [HARRY_HOME]     = {{64,110,11,8},{168,187,10,8}},
+    [CIVILIAN_HOME]  = {{55,115,8,7},{148,143,8,11}},
+    [CIVILIAN_TOWER] = {{145,93,13,6},{135,143,10,5}},
+    [CIVILIAN_BEND]  = {{64,110,11,8},{168,187,10,8}},
+    [CIVILIAN_TERRACE] = {{168,89,8,7},{109,90,8,7},{182,153,7,7},{100,154,7,7}},
+    [CIVILIAN_PIER] = {{177,114,8,8},{105,89,8,8},{129,161,8,8}},
     [WORKSHOP]       = {{131,182,6,7},{35,132,4,4}},
 };
 
@@ -191,6 +210,9 @@ static Image glass_mask(int kind, Image source, const Pane *row)
                 float strength = lamp ? smooth((c.g-126.f)/88)*smooth((c.r-135.f)/78) :
                     smooth((c.g-116.f)/72)*smooth((c.b-128.f)/65)*smooth((c.b-c.r-18.f)/68);
                 if (kind == JUKEBOX) strength = smooth((c.r-130.f)/80);
+                // The rocket glass is darker than a storefront. Its blue
+                // hull and silver rims lack the teal of the three panes.
+                if (kind == ROCKET) strength = smooth((c.g-c.r-30.f)/50)*smooth((c.b-115.f)/60);
                 if (!strength) continue;
                 float u = fabsf((x+.5f)*sx-p.x)/rx, v = fabsf((y+.5f)*sy-p.y)/ry;
                 bool rounded = !lamp && kind != KRUSTY_KRAB && kind != BAKERY && kind != TREEDOME;
@@ -335,25 +357,66 @@ static const Vector2 thresholds[KIND_COUNT] = {
     [POLICE_STATION]={184,199}, [GYM]={152,189}, [CINEMA]={168,188},
     [JAIL]={196,193}, [MUSEUM]={157,188}, [NET_STORE]={108,178},
     [DAVE_HOME]={119,182}, [JUDY_HOME]={119,182}, [HARRY_HOME]={119,212},
-    [WORKSHOP]={171,194}, [KELPSHAKE]={169,205}
+    [CIVILIAN_HOME]={154,200},
+    [CIVILIAN_TOWER]={130,192}, [CIVILIAN_BEND]={116,210},
+    [CIVILIAN_TERRACE]={169,204}, [CIVILIAN_PIER]={150,189},
+    [WORKSHOP]={171,194}, [KELPSHAKE]={169,205}, [PERFUME_SHOP]={154,205}
 };
+
+typedef struct { CityId id; bool site; } LightAddress;
 
 typedef struct {
     Rectangle box;
-    int kind, depth, town_index;
+    int kind;
+    int64_t depth;
+    int town_index;
     bool preview;
     int facing;
+    LightAddress address;
 } Sprite;
+
+typedef struct {
+    Sprite lots[MAX_OBJECTS+1]; // Fixed Story/Sandbox objects plus placement preview.
+    int count;
+    HomeView homes;
+} LightScene;
 
 static Vector2 frame_point(Rectangle box, int facing, float x, float y)
 {
     return (Vector2){box.x+box.width*((facing & 1) ? 220-x : x)/220,box.y+box.height*y/220};
 }
 
+static LightAddress light_address(const Game *g, Object o, int index)
+{
+    // A moving preview keeps the address's dusk phase and construction state
+    // even over an empty cell. Original shops retain their own Town indices.
+    if (index < 0 && g->mode == STORY && g->city) {
+        CityId id = city_at(g->city,(Cell){o.x,o.y});
+        bool preview = !id && g->tool == PLACE && o.kind == g->preview.kind &&
+                       o.x == g->preview.x && o.y == g->preview.y;
+        if (!civilian_house_kind(o.kind)) {
+            const CityBranch *b = city_location(g->city,preview ? g->branch_moving : id);
+            if (b && chain_kind(b->station) == o.kind) return (LightAddress){b->id,b->construction > 0};
+        } else {
+            const CityHome *h = city_address(g->city,preview ? g->house_moving : id);
+            if (h) return (LightAddress){h->id,h->construction > 0};
+        }
+    }
+    return (LightAddress){0,construction_site(g,o.kind) >= 0};
+}
+
+static int light_seed(LightAddress address, int index)
+{
+    // A stable seed for the dusk animation, never a Town array index.
+    return address.id ? (int)(address.id % 65536) : index;
+}
+
 // Match town.c's stable footprint-center order, using half cells. The
 // placement ghost is last even if it is currently over an invalid cell.
 static int visible_sprites(const Game *g, const Art *art, Sprite sprites[MAX_OBJECTS+1], float margin)
 {
+    Rectangle view = view_bounds();
+    Rectangle region = {view.x-margin,view.y-margin,view.width+2*margin,view.height+2*margin};
     int count = 0;
     for (int i = 0; i <= g->town.count && i <= MAX_OBJECTS; ++i) {
         bool preview = i == g->town.count;
@@ -363,36 +426,59 @@ static int visible_sprites(const Game *g, const Art *art, Sprite sprites[MAX_OBJ
         if (o.kind < 0 || o.kind >= KIND_COUNT || !art->objects[o.kind].id) continue;
         int facing = preview ? g->preview_flipped : g->town.flipped[i];
         Rectangle box = object_box(g,art,o,facing);
-        if (box.x+box.width < -margin || box.y+box.height < -margin ||
-            box.x > VIEW_W+margin || box.y > VIEW_H+margin) continue;
-        Footprint f = preview ? oriented(footprints[o.kind],facing) : town_footprint(&g->town,footprints,i);
-        int depth = 2*(o.x+o.y)+f.w+f.h-2;
-        sprites[count++] = (Sprite){box,o.kind,depth,preview ? g->moving : i,preview,facing};
+        if (!CheckCollisionRecs(box,region)) continue;
+        int64_t depth = preview ? 0 : object_depth(&g->town,i);
+        int index = preview ? g->moving : i;
+        sprites[count++] = (Sprite){box,o.kind,depth,index,preview,facing,light_address(g,o,index)};
     }
     return count;
 }
 
-static bool covered(const Game *g, const Sprite *sprites, int count, int index, const Art *art, Vector2 p)
+static bool source_sprite(const LightScene *scene, size_t i, Sprite *s)
 {
-    if (sprites[index].preview) return false;
-    // Keep the bright centers of windows behind passing residents.
+    if (i < (size_t)scene->count) *s = scene->lots[i];
+    else {
+        HomeSprite entry = scene->homes.items[i-scene->count];
+        const int *timer = home_sprite_timer(entry);
+        if (!timer) return false; // Fish and pennants still mask lights behind them.
+        bool site = *timer > 0;
+        int kind = home_sprite_object(entry).kind;
+        if (site && (!entry.branch || (entry.branch->number == 2 &&
+            kind != FLOWER_SHOP && kind != PERFUME_SHOP))) return false;
+        *s = (Sprite){entry.box,kind,(int64_t)entry.depth,-1,false,
+                      home_sprite_facing(entry),{home_sprite_id(entry),site}};
+    }
+    return windows(s->kind,s->facing)[0].rx != 0;
+}
+
+static bool covered(const Game *g, const LightScene *scene, Sprite s, const Art *art, Vector2 p)
+{
+    if (s.preview || located_address(g,s.address.id)) return false;
+    // Foreground performances and finds have a separate pixel cutout.
     if (g->mode == STORY) {
-        float base = sprites[index].box.y + sprites[index].box.height*catalog[sprites[index].kind].anchor;
+        float base = depth_screen(g->camera,s.depth);
         if (g->gary.visible) {
             Rectangle pet = gary_box(g);
-            if (pet.y+pet.height >= base && CheckCollisionPointRec(p,pet)) return true;
+            if (pet.y+pet.height > base && CheckCollisionPointRec(p,pet)) return true;
         }
         for (int i = 0; i < RESIDENT_COUNT; ++i) {
             if (!day_present(&g->day,i) || day_away(&g->day,i) || g->day.visits[i] > 0) continue;
             Rectangle body = resident_box(g,i);
-            if ((body.y+body.height >= base || encounter_holds(g,i)) && CheckCollisionPointRec(p,body))
+            if (body.y+body.height > base && CheckCollisionPointRec(p,body) && !resident_foreground(g,i))
                 return true;
         }
     }
-    for (int j = 0; j < count; ++j) {
-        Sprite other = sprites[j];
-        if (!other.preview && (other.depth < sprites[index].depth ||
-            (other.depth == sprites[index].depth && j <= index))) continue;
+    for (size_t j = scene->homes.count; j > 0; --j) {
+        HomeSprite other = scene->homes.items[j-1];
+        if (before_lot(other,s.depth) ||
+            (!other.foreground && !other.pennant && other.depth == s.depth &&
+             home_sprite_id(other) <= s.address.id)) break;
+        if (home_sprite_hit(g,art,other,p)) return true;
+    }
+    for (int j = 0; j < scene->count; ++j) {
+        Sprite other = scene->lots[j];
+        if (!other.preview && (other.depth < s.depth ||
+            (other.depth == s.depth && (s.address.id || other.town_index <= s.town_index)))) continue;
         Rectangle b = other.box;
         if (p.x < b.x || p.x >= b.x+b.width || p.y < b.y || p.y >= b.y+b.height) continue;
         Object o = other.town_index < 0 ? g->preview : g->town.objects[other.town_index];
@@ -407,7 +493,7 @@ static bool covered(const Game *g, const Sprite *sprites, int count, int index, 
 
 // The bright part of a pool lands on the ground, behind the moving figures
 // and buildings. A separate, weaker wash can fall across their surfaces.
-static void mask_light(const Game *g, const Art *art, Rectangle box, int index)
+static void mask_light(const Game *g, const Art *art, Rectangle box, int index, HomeView homes)
 {
     rlDrawRenderBatchActive();
     rlColorMask(false,false,false,false);
@@ -417,6 +503,8 @@ static void mask_light(const Game *g, const Art *art, Rectangle box, int index)
     rlPushMatrix();
     rlTranslatef(0,0,.5f);
     draw_light_blockers(g,art,box,index);
+    float m = 24*zoom_scale(g->camera.zoom);
+    draw_home_blockers(g,art,homes,(Rectangle){box.x-m,box.y-m,box.width+2*m,box.height+2*m},index);
     rlPopMatrix();
     EndShaderMode();
     rlColorMask(true,true,true,true);
@@ -430,12 +518,12 @@ static void unmask_light(void)
     rlDisableDepthTest();
 }
 
-static void draw_treedome(const Game *g, const Art *art, Sprite s, float brightness)
+static void draw_treedome(const Game *g, const Art *art, const LightScene *scene, Sprite s, float brightness)
 {
     Texture2D tex = (s.facing & 2) ? art->rear_glass[TREEDOME] : art->glass[TREEDOME];
     Rectangle b = s.box;
-    if (!tex.id || !CheckCollisionRecs(b,(Rectangle){0,0,VIEW_W,VIEW_H})) return;
-    if (!s.preview) mask_light(g,art,b,s.town_index);
+    if (!tex.id || !CheckCollisionRecs(b,view_bounds())) return;
+    if (!s.preview) mask_light(g,art,b,s.town_index,scene->homes);
     Rectangle src = {0,0,(s.facing & 1) ? -tex.width : tex.width,tex.height};
     DrawTexturePro(tex,src,b,(Vector2){0},0,Fade(WHITE,brightness));
     if (!s.preview) unmask_light();
@@ -495,8 +583,10 @@ float light_source(const Game *g, const Art *art, Object o, int index, int facin
 {
     int k = o.kind;
     const Pane *row = windows(k,facing);
-    if (!row[0].rx || construction_site(g,k) >= 0) return 0;
-    float power = power_at(k,index,night_amount(g->sky_ticks));
+    if (!row[0].rx) return 0;
+    LightAddress address = light_address(g,o,index);
+    if (address.site) return 0;
+    float power = power_at(k,light_seed(address,index),night_amount(g->sky_ticks));
     if (!power) return 0;
     Rectangle box = object_box(g,art,o,facing);
     float z = zoom_scale(g->camera.zoom);
@@ -558,13 +648,45 @@ static void source_glow(const Art *art, const Pane *row, Rectangle box, int faci
     spill(art,foot,radius,radius*.56f,light,brightness*(lamp ? .11f : .09f));
 }
 
-static void illuminate(const Game *g, const Art *art, const Sprite *sprites, int count,
-                       int index, float night, float z, float time, LightPass pass)
+static Color jukebox_color(float time)
 {
-    Sprite s = sprites[index];
+    return ColorLerp((Color){244,92,180,255},(Color){100,241,247,255},.5f+.5f*sinf(time*3));
+}
+
+// Projector bulbs and the launch beacon emit their own light. Keep the
+// exhaust on the street pass, where the sky can shade it.
+static void outing_bulbs(const Game *g, const Art *art, const LightScene *scene, Sprite s, float time)
+{
+    if (s.preview || g->mode != STORY || g->day.outing.inside != OUTING_PAIR ||
+        s.kind != lot_kinds[outing_defs[g->day.outing.kind].lot]) return;
+    Rectangle box = s.box;
+    bool flip = s.facing & 1;
+    Color gold = {255,216,85,255};
+    if (s.kind == CINEMA && s.facing < 2) {
+        float scale = box.width/450;
+        for (int i = 0; i < 7; ++i) {
+            Vector2 p = {box.x+(flip ? 90 : 360)*scale,box.y+(240+22.5f*i)*scale};
+            if (covered(g,scene,s,art,p)) continue;
+            float light = .5f+.5f*cosf(time*4*PI-i*2*PI/3);
+            DrawCircleV(p,16*scale,Fade(gold,.28f*light));
+            DrawCircleV(p,7*scale,ColorLerp(gold,WHITE,light));
+        }
+    } else if (s.kind == ROCKET) {
+        float scale = box.width/321;
+        Vector2 p = {box.x+(flip ? 227 : 94)*scale,box.y+8*scale};
+        if (covered(g,scene,s,art,p)) return;
+        float pulse = .5f+.5f*sinf(time*4*PI);
+        DrawCircleV(p,(14+9*pulse)*scale,Fade(gold,.3f));
+        DrawCircleV(p,9*scale,ColorLerp(gold,WHITE,pulse));
+    }
+}
+
+static void illuminate(const Game *g, const Art *art, const LightScene *scene,
+                       Sprite s, float night, float z, float time, LightPass pass)
+{
     int k = s.kind;
     const Pane *row = windows(k,s.facing);
-    if (!row[0].rx || construction_site(g,k) >= 0) return;
+    if (!row[0].rx || s.address.site) return;
     if (s.preview && preview_result(g) != PLACE_OK) return;
     bool glass = pass == LIT_GLASS;
     bool ground = pass == GROUND_LIGHT;
@@ -573,7 +695,7 @@ static void illuminate(const Game *g, const Art *art, const Sprite *sprites, int
         Rectangle box = party_box(g,s.box);
         bool mirrored = s.facing & 1;
         Vector2 window = frame_point(box,s.facing,row[0].x,row[0].y);
-        if (glass && !covered(g,sprites,count,index,art,window)) draw_party(g,box,mirrored);
+        if (glass && !covered(g,scene,s,art,window)) draw_party(g,box,mirrored);
         if (!glass) {
             float pulse;
             Color color = party_color(g,&pulse);
@@ -591,12 +713,13 @@ static void illuminate(const Game *g, const Art *art, const Sprite *sprites, int
     bool lamp = light_type(k) >= 0;
     // Use the persistent town index rather than the culled list index:
     // panning past a neighbor must never reset a light's phase or color.
-    float phase = (s.town_index+1)*2.39996f + k*.71f;
-    float brightness = power_at(k,s.town_index,night);
+    int seed = light_seed(s.address,s.town_index);
+    float phase = (seed+1)*2.39996f + k*.71f;
+    float brightness = power_at(k,seed,night);
     if (s.preview) brightness *= .55f;
     Color light = ColorLerp((Color){255,149,73,255},(Color){255,211,142,255},.5f+.45f*sinf(k*2.7f));
     if (k == DUTCHMAN_STATUE) light = (Color){87,255,140,255};
-    if (k == JUKEBOX) light = ColorLerp((Color){244,92,180,255},(Color){100,241,247,255},.5f+.5f*sinf(time*3));
+    if (k == JUKEBOX) light = jukebox_color(time);
     if (lamp) {
         int mode = s.town_index < 0 ? 0 : g->town.light_mode[s.town_index];
         if (mode == 5) return;
@@ -608,11 +731,25 @@ static void illuminate(const Game *g, const Art *art, const Sprite *sprites, int
     }
     if (!brightness) return;
     Rectangle b = s.box;
+    if (glass && g->mode == STORY && !s.preview) {
+        const CityBranch *branch = city_location(g->city,s.address.id);
+        ShopBadge badge = shop_badge(g,k,b,s.facing,branch,false);
+        if (badge.number && !covered(g,scene,s,art,badge.center))
+            draw_shop_badge(g,art,badge,Fade(WHITE,.90f*brightness),true);
+    }
+    if (k == KRUSTY_KRAB && !ground && art->marquee.id && grill_marquee(city_location(g->city,s.address.id))) {
+        float u = (s.facing & 1) ? 198 : 484;
+        Vector2 top = {b.x+u*b.width/682,b.y+96*b.height/546};
+        if (!covered(g,scene,s,art,top)) {
+            if (glass) draw_marquee(art,b,s.facing,false,Fade(WHITE,.88f*brightness));
+            else spill(art,top,41*z,47*z,(Color){255,123,54,255},.16f*brightness);
+        }
+    }
     float radius = pool_radius(k,z);
     Vector2 foot = ground_point(k,b,s.facing);
     if (k == TREEDOME) {
         Color garden = {255,203,72,255};
-        if (glass) draw_treedome(g,art,s,brightness);
+        if (glass) draw_treedome(g,art,scene,s,brightness);
         else if (ground) ground_spill(art,foot,radius,garden,brightness*.86f);
         else {
             // A little reflected light reaches people walking along the rim.
@@ -636,7 +773,7 @@ static void illuminate(const Game *g, const Art *art, const Sprite *sprites, int
         unsigned visible = 0;
         for (int j = 0; j < 4 && row[j].rx; ++j) {
             Vector2 p = frame_point(b,s.facing,row[j].x,row[j].y);
-            if (!covered(g,sprites,count,index,art,p)) visible |= 1u<<j;
+            if (!covered(g,scene,s,art,p)) visible |= 1u<<j;
         }
         Color material = ColorLerp(light,(Color){255,239,181,255},lamp ? .26f : .13f);
         pane_tint(art,k,b,material,brightness*(lamp ? .89f : .88f),visible,s.facing);
@@ -650,46 +787,109 @@ void draw_sky(int ticks)
     sky(night,twilight,morning_sky(ticks));
 }
 
-void draw_lighting(const Game *g, const Art *art)
+// The compact construction signs need contrast at minimum zoom. Pick out just
+// the ink on each visible sign; the site still has no lit glass or spill.
+static void site_ink(const Game *g, const Art *art, const LightScene *scene, Sprite s,
+                     HomeSprite home, float night)
+{
+    const CityBranch *b = home.branch;
+    ShopBadge badge = shop_badge(g,s.kind,s.box,s.facing,b,false);
+    float opacity = .6f*night;
+    if (!covered(g,scene,s,art,badge.center))
+        draw_shop_badge(g,art,badge,Fade(WHITE,opacity),true);
+    Rectangle sign = home_barricade(g,home,badge);
+    Vector2 center = {sign.x+sign.width*.5f,sign.y+sign.height*.5f};
+    if (!covered(g,scene,s,art,center))
+        draw_site_timer(g,art,sign,b->construction,branch_target(b->station,b->number),
+                        city_work_queued(g->city,&g->day,&b->construction),opacity);
+}
+
+void draw_scene_lighting(const Game *g, const Art *art, HomeView homes)
 {
     draw_sky(g->sky_ticks);
     float night = night_amount(g->sky_ticks);
-    if (night <= .08f) return;
+    bool outing = g->mode == STORY && g->day.outing.inside == OUTING_PAIR;
+    if (night <= .08f && !outing) return;
     float z = zoom_scale(g->camera.zoom);
     float time = (float)((double)g->clock.ticks+g->clock.remainder)/SIM_HZ;
-    Sprite sprites[MAX_OBJECTS+1];
-    int count = visible_sprites(g,art,sprites,200*z);
-    bool lit = false;
-    for (int i = 0; i < count; ++i) {
-        Sprite s = sprites[i];
-        if (windows(s.kind,s.facing)[0].rx) { lit = true; break; }
+    LightScene scene;
+    scene.homes = homes;
+    scene.count = visible_sprites(g,art,scene.lots,200*z);
+    size_t count = scene.count+homes.count;
+    if (night <= .08f) {
+        for (int i = 0; i < scene.count; ++i) outing_bulbs(g,art,&scene,scene.lots[i],time);
+        return;
     }
-    if (!lit) return;
-    mask_light(g,art,(Rectangle){0,0,VIEW_W,VIEW_H},-1);
+    Sprite s;
+    size_t first = 0;
+    while (first < count && !source_sprite(&scene,first,&s)) ++first;
+    if (first == count) return;
+    Rectangle view = view_bounds();
+    mask_light(g,art,view,MASK_STREET,homes);
     rlSetBlendFactorsSeparate(RL_ONE_MINUS_DST_COLOR,RL_ONE_MINUS_SRC_ALPHA,RL_ZERO,RL_ONE,
                               RL_FUNC_ADD,RL_FUNC_ADD);
     BeginBlendMode(BLEND_CUSTOM_SEPARATE);
-    for (int i = 0; i < count; ++i)
-        illuminate(g,art,sprites,count,i,night,z,time,GROUND_LIGHT);
+    for (size_t i = first; i < count; ++i)
+        if (source_sprite(&scene,i,&s)) illuminate(g,art,&scene,s,night,z,time,GROUND_LIGHT);
     EndBlendMode();
     unmask_light();
-    for (int i = 0; i < count; ++i)
-        illuminate(g,art,sprites,count,i,night,z,time,LIT_GLASS);
+    // Reuse a single foreground cutout across panes. The Treedome's
+    // full garden exposure needs its own depth-ordered blocker pass.
+    bool masked = false;
+    for (size_t i = first; i < count; ++i) {
+        if (!source_sprite(&scene,i,&s) || s.preview || !CheckCollisionRecs(view,s.box)) continue;
+        bool front = g->mode == STORY && s.kind != TREEDOME;
+        if (front && !masked) mask_light(g,art,view,MASK_FOREGROUND,homes);
+        if (!front && masked) unmask_light();
+        masked = front;
+        if (s.address.site && i >= (size_t)scene.count)
+            site_ink(g,art,&scene,s,homes.items[i-scene.count],night);
+        else illuminate(g,art,&scene,s,night,z,time,LIT_GLASS);
+        if (outing) outing_bulbs(g,art,&scene,s,time);
+    }
+    if (masked) unmask_light();
     begin_spill();
-    for (int i = 0; i < count; ++i)
-        illuminate(g,art,sprites,count,i,night,z,time,SOFT_LIGHT);
+    for (size_t i = first; i < count; ++i)
+        if (source_sprite(&scene,i,&s) && !s.preview) illuminate(g,art,&scene,s,night,z,time,SOFT_LIGHT);
     EndBlendMode();
 }
 
-void island_torch(const Art *art, Rectangle box, bool flipped, float z, float power)
+void draw_lighting(const Game *g, const Art *art)
 {
-    Vector2 foot = ground_point(TIKI_TORCH,box,flipped);
-    Color color = (Color){255,162,52,255};
-    float radius = pool_radius(TIKI_TORCH,z);
-    pane_tint(art,TIKI_TORCH,box,(Color){255,243,154,255},power,15,flipped);
+    HomeView homes = scene_homes(g,art);
+    draw_scene_lighting(g,art,homes);
+    free_home_view(homes);
+}
+
+// The pool is on the street, but draw the illuminated glass over the
+// translucent placement sprite so it remains visible while dragging.
+void preview_light(const Game *g, const Art *art, Rectangle box)
+{
+    float night = night_amount(g->sky_ticks);
+    if (night <= .08f || !windows(g->preview.kind,g->preview_flipped)[0].rx) return;
+    Sprite s = {box,g->preview.kind,0,g->moving,true,g->preview_flipped,
+                light_address(g,g->preview,g->moving)};
+    float z = zoom_scale(g->camera.zoom);
+    float time = (float)((double)g->clock.ticks+g->clock.remainder)/SIM_HZ;
+    illuminate(g,art,NULL,s,night,z,time,LIT_GLASS);
+    begin_spill();
+    illuminate(g,art,NULL,s,night,z,time,SOFT_LIGHT);
+    EndBlendMode();
+}
+
+void island_light(const Game *g, const Art *art, int kind, Rectangle box, bool flipped)
+{
+    bool torch = kind == TIKI_TORCH;
+    float time = (float)((double)g->clock.ticks+g->clock.remainder)/SIM_HZ;
+    float power = night_amount(g->sky_ticks);
+    Vector2 foot = ground_point(kind,box,flipped);
+    Color color = torch ? (Color){255,162,52,255} : jukebox_color(time);
+    Color material = torch ? (Color){255,243,154,255} : ColorLerp(color,(Color){255,239,181,255},.13f);
+    float radius = pool_radius(kind,box.width/catalog[kind].width);
+    pane_tint(art,kind,box,material,power,15,flipped);
     begin_spill();
     ground_spill(art,foot,radius,color,power*.36f);
-    source_glow(art,panes[TIKI_TORCH],box,flipped,foot,radius,color,power,true);
+    source_glow(art,panes[kind],box,flipped,foot,radius,color,power,torch);
     EndBlendMode();
 }
 

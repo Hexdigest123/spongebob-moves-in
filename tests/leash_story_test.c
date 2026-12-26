@@ -58,20 +58,23 @@ static void check_choices(void)
     static const Action expected[] = {
         {ACT_FISH_PANEL,SPONGEBOB}, {ACT_FIELDS,SPONGEBOB}, {ACT_WORK_PANEL,SPONGEBOB},
         {ACT_SPAR_PANEL,SANDY}, {ACT_SCHOOL_PANEL,DRIVING},
-        {ACT_LEASH_PANEL,LEASH_GARY}, {ACT_LEASH_PANEL,LEASH_JELLY}
+        {ACT_LEASH_PANEL,LEASH_GARY}, {ACT_LEASH_PANEL,LEASH_JELLY},
+        {ACT_OUTING_PANEL,0}, {ACT_COOKOFF,NEPTUNE}
     };
+    bool contest = day_present(&game.day,NEPTUNE);
+    int count = contest ? 9 : 8;
     for (int edge = 0; edge < 2; ++edge) {
         Vector2 p = edge ? (Vector2){1250,560} : (Vector2){155,180};
         game.walkers[SPONGEBOB].position = screen_grid(game.camera,p);
         select_sponge();
         Rectangle b = game.activity_box;
-        int height[7] = {0};
+        int height[9] = {0};
         for (int y = b.y; y < b.y+b.height; ++y) {
             Action a = hit(b.x+b.width/2,y);
-            for (int i = 0; i < 7; ++i)
+            for (int i = 0; i < count; ++i)
                 if (a.type == expected[i].type && a.value == expected[i].value) ++height[i];
         }
-        for (int i = 0; i < 7; ++i) CHECK(height[i] >= 40);
+        for (int i = 0; i < count; ++i) CHECK(height[i] >= (contest ? 35 : 40));
     }
 }
 
@@ -102,13 +105,12 @@ int main(void)
     editor_action(&game,(Action){ACT_LEASH_PANEL,LEASH_JELLY});
     CHECK(game.panel == NO_PANEL);
     open_walk(LEASH_GARY);
-    game.gary.searching = true;
-    CHECK(hit(640,504).type == ACT_BLOCK);
-    editor_action(&game,(Action){ACT_LEASH_START,LEASH_GARY});
-    CHECK(!d->leash.kind);
-    game.gary.searching = false;
+    // Gary's ordinary wander cannot block the player's walk.
+    game.gary.visible = game.gary.moving = true;
+    game.gary.position = (Vector2){21,14};
     CHECK(hit(640,504).type == ACT_LEASH_START);
     close_panel();
+    game.gary = (GaryState){0};
 
     d->lots[PATRICK_LOT] = (Cell){12,19};
     d->lots[SQUIDWARD_LOT] = (Cell){14,19};
@@ -117,6 +119,9 @@ int main(void)
     d->lots[SANDY_LOT] = (Cell){9,9};
     d->lots[PUFF_LOT] = (Cell){11,12};
     d->lots[SCHOOL_LOT] = (Cell){17,20};
+    check_choices();
+    d->lots[MUSEUM_LOT] = (Cell){21,8};
+    d->neptune_joined = 1;
     check_choices();
     int coins = d->kitchen.coins, xp = d->kitchen.xp, jelly = d->jelly;
     open_walk(LEASH_GARY);
@@ -141,6 +146,7 @@ int main(void)
     CHECK(!day_working(d,SPONGEBOB) && hit(640,504).type == ACT_BLOCK);
     close_panel();
     open_walk(LEASH_GARY);
+    game.speech = SPEECH_NONE; // A new frame after selecting SpongeBob.
     press(hit(640,504),ACT_LEASH_CLAIM,LEASH_GARY);
     CHECK(game.panel == NO_PANEL && game.speech == SPEECH_FINISH);
     CHECK(d->kitchen.coins == coins+25 && d->kitchen.xp == xp+5);
@@ -148,7 +154,6 @@ int main(void)
     open_walk(LEASH_GARY);
     CHECK(hit(640,504).type == ACT_BLOCK);
     close_panel();
-    game.gary.searching = true;
     open_walk(LEASH_JELLY);
     press(hit(640,504),ACT_LEASH_START,LEASH_JELLY);
     CHECK(d->leash.kind == LEASH_JELLY);

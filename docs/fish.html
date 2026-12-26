@@ -1,0 +1,444 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fish of Bikini Bottom · Character gallery</title>
+<link rel="icon" href="../packaging/bikini-bottom.png">
+<style>
+@font-face{font-family:Lilita;src:url(../assets/fonts/lilita-one.ttf)}
+@font-face{font-family:Nunito;src:url(../assets/fonts/nunito.ttf);font-weight:200 1000}
+*{box-sizing:border-box}
+:root{color-scheme:light;--ink:#103950;--sea:#006e79;--body:Nunito,system-ui,sans-serif;--display:Lilita,system-ui,sans-serif}
+body{margin:0;background:#f8f6ec;color:var(--ink);font:650 16px/1.45 var(--body)}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer;border:none;background:none;padding:0}
+button:focus-visible,input:focus-visible{outline:3px solid #ef652a;outline-offset:4px}
+.wrap{width:min(1240px,92%);margin:auto}
+header{background:linear-gradient(112deg,#073b56,#00697a);color:white;position:relative;overflow:hidden;border-bottom:5px solid #ffcb48}
+header .wrap{position:relative;display:flex;align-items:center;justify-content:space-between;gap:20px;padding:31px 0 34px}
+.flowers{position:absolute;height:100%;width:100%;color:#96ece2;opacity:.16}
+.eyebrow{font:800 13px var(--body);letter-spacing:2.2px;text-transform:uppercase;color:#a6f1e7}
+h1,h2,h3,p{margin:0}
+h1{font:400 clamp(39px,5vw,68px)/1.1 var(--display);letter-spacing:-1.6px;text-shadow:0 4px #06394e;margin-top:3px}
+h1 span{color:#ffdc65}
+.totals{display:flex;flex-wrap:wrap;gap:24px;padding-right:10px}
+.totals div{display:grid;justify-items:center;gap:2px;min-width:76px}
+.totals strong{color:#ffe28c;font:400 44px/1 var(--display)}
+.totals small{font-weight:850;font-size:14px}
+.toolbar{display:flex;gap:10px;justify-content:space-between;align-items:center;flex-wrap:wrap;margin:23px 0 26px}
+nav,.switch{display:flex;gap:5px;flex-wrap:wrap;align-items:center}
+nav button,.switch button,.all{padding:9px 15px;border-radius:22px;font-size:15px;font-weight:850}
+nav button:hover,.switch button:hover{background:#d9ede8}
+nav button[aria-pressed=true],.switch button[aria-pressed=true],.all{color:#fff;background:var(--ink)}
+.search{display:flex;align-items:center;gap:9px;border:1.5px solid #aec5c0;background:#fffef9;border-radius:24px;padding:0 15px}
+.search input{padding:10px 0;width:205px;border:0;background:none;font-size:15px}
+.search input:focus{outline:none}
+.search:focus-within{box-shadow:0 0 0 3px #ef9b52}
+.heading{display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px;align-items:center;margin-bottom:15px}
+.heading>div:first-child{flex:1 1 540px}
+h2{display:flex;gap:11px;align-items:center;font:400 29px/1.2 var(--display)}
+.count{background:#e2ece4;color:#336269;font:900 14px var(--body);padding:3px 10px;border-radius:12px}
+.note{color:#4b6a75;font-size:15px;margin-top:4px}
+section{margin-bottom:34px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,150px),1fr));gap:14px}
+.card{display:flex;flex-direction:column;align-items:stretch;min-width:0;border-radius:19px;background:white;box-shadow:0 3px 0 #123a4c18,0 0 0 1px #123a4c14;overflow:hidden;transition:transform .15s,box-shadow .15s}
+.card:hover{transform:translateY(-3px);box-shadow:0 6px 0 #123a4c14,0 0 0 2px var(--sea)}
+.art{display:grid;place-items:center;position:relative;isolation:isolate;height:157px;background:var(--water,#d6ece6);overflow:hidden}
+.art:before{content:"";position:absolute;inset:0;z-index:-1;background:radial-gradient(ellipse at 50% 77%,#ffffff66,transparent 71%)}
+.art:after{content:"";position:absolute;top:15%;right:9%;height:13px;width:13px;border-radius:50%;box-shadow:inset 2px 2px 2px #ffffff90,0 0 0 1.5px #ffffff9e,-12px 19px 0 -3px #ffffff80}
+.street .art{height:194px;align-items:end;padding-bottom:12px}
+.sprite,.portrait{display:block;position:relative;background-repeat:no-repeat;filter:drop-shadow(0 3px 0 #08344820)}
+.sprite{height:160px;aspect-ratio:192/160;object-fit:contain;object-position:center bottom}
+.art{grid-template-columns:minmax(0,1fr)}
+.portrait{width:min(90%,130px);aspect-ratio:1;background-image:url(fish-portraits.png);background-size:800% 600%}
+.ground{position:absolute;width:74px;height:12px;bottom:8px;border-radius:50%;background:#11665f25;z-index:-1}
+.copy{display:grid;align-content:center;justify-items:center;gap:3px;padding:10px 6px 12px;min-height:70px;flex:1;overflow-wrap:anywhere;text-wrap:balance}
+.name{font:400 20px/1.1 var(--display)}
+.street .name{font-size:21px}
+.copy small{font-size:13px;font-weight:790;color:#496675}
+.id{position:absolute;top:8px;left:9px;color:#17465b;background:#ffffffb8;padding:2px 8px;border-radius:12px;font-size:12px;font-weight:900;font-variant-numeric:tabular-nums}
+.switch{padding:4px;background:white;border-radius:26px;box-shadow:0 0 0 1px #123a4c15}
+.switch button{font-size:14px;padding:6px 13px}
+#empty{text-align:center;padding:56px 10px}
+#empty .all{margin-top:16px}
+footer{font-size:14px;color:#4b6a75;border-top:1px solid #cdd9d4;padding:22px 0 31px}
+dialog{border:none;background:#fffdf6;width:min(460px,92%);color:var(--ink);border-radius:24px;overflow:auto;text-align:center;padding:0}
+dialog::backdrop{background:#002c41b5;backdrop-filter:blur(4px)}
+#large{position:relative}
+dialog .art{height:auto;padding:36px 0 18px}
+dialog .sprite{height:auto;width:min(344px,calc(100% - 60px),max(142px,38vh))}
+dialog .scrub{display:flex;align-items:center;gap:12px;padding:17px 7px 0}
+.scrub input{flex:1;min-width:0;accent-color:var(--sea)}
+.scrub output{font-variant-numeric:tabular-nums;font-size:14px}
+.scrub button{width:64px;font-weight:850;color:var(--sea)}
+dialog .portrait{width:min(280px,calc(100% - 112px),max(160px,36vh))}
+dialog .ground{bottom:10px;width:130px;height:20px}
+dialog .id{top:14px;left:16px;font-size:14px}
+dialog .info{padding:20px 16px 24px}
+dialog h2{justify-content:center;margin:5px 0 8px}
+dialog .switch{justify-content:center;margin:16px auto 0;width:fit-content}
+dialog .eyebrow{color:var(--sea);text-wrap:balance}
+.round{position:absolute;width:38px;height:38px;border-radius:50%;color:var(--ink);background:#fffc;font:24px/1 var(--display);z-index:2;display:grid;place-items:center;top:calc(50% - 19px)}
+.close{top:12px;right:12px}.prev{left:12px}.next{right:12px}
+.round:hover{background:#fff}
+.visually-hidden{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden;white-space:nowrap}
+[hidden]{display:none!important}
+@media(max-width:1100px){.search{flex:1 1 235px}.search input{min-width:130px;width:100%}}
+@media(max-width:940px){.totals{gap:7px}.totals strong{font-size:36px}.toolbar{margin:18px 0}.grid{gap:12px}}
+@media(max-width:740px){
+  header .wrap{align-items:flex-start;flex-direction:column;padding:23px 0;gap:15px}
+  header .eyebrow{font-size:clamp(10px,2.7vw,13px);letter-spacing:1.5px}h1{font-size:clamp(30px,10.5vw,39px)}
+  .totals{gap:7px 13px;padding:0}.totals div{display:flex;gap:5px;min-width:auto}.totals strong{font-size:26px}.totals small{font-size:13px}
+  .grid{grid-template-columns:repeat(auto-fill,minmax(min(100%,135px),1fr))}
+  .search{flex-basis:100%}nav button{padding:7px 10px;font-size:14px}.switch button{padding:7px 9px}
+  .card .art{height:145px}.street .art{height:178px}.street .sprite{height:140px}
+  .street .name{font-size:19px}.note{font-size:14px}h2{font-size:26px}
+}
+@media(max-width:360px){nav,.switch{gap:3px}nav button,.switch button{padding:8px 7px}}
+@media(prefers-reduced-motion:reduce){.card{transition:none}.card:hover{transform:none}}
+</style>
+</head>
+<body>
+<header>
+  <svg class="flowers" aria-hidden="true" viewBox="0 0 1300 180" preserveAspectRatio="xMidYMid slice">
+    <defs><g id="flower" fill="none" stroke="currentColor" stroke-width="5"><path d="M0 -21C-28 -99 -95 -38 -39 -16C-130 -10 -73 64 -26 27C-59 110 35 102 18 40C95 103 104 0 46 2C113 -48 32 -87 0 -21Z"/><circle r="10"/></g></defs>
+    <use href="#flower" transform="translate(639 10) rotate(25)"/><use href="#flower" transform="translate(877 165) scale(.8)"/>
+    <use href="#flower" transform="translate(1267 24) rotate(7) scale(1.3)"/><use href="#flower" transform="translate(22 170) scale(.63)"/>
+  </svg>
+  <div class="wrap"><div><div class="eyebrow">My Bikini Bottom &nbsp; / &nbsp; Character gallery</div>
+    <h1>Fish of <span>Bikini Bottom</span></h1></div>
+    <div class="totals" aria-label="Fish in the desktop game">
+      <div><strong>53</strong><small>Civilians</small></div>
+      <div><strong>7</strong><small>Story fish</small></div>
+      <div><strong>3</strong><small>Swimmers</small></div>
+    </div>
+  </div>
+</header>
+<main class="wrap">
+  <div class="toolbar">
+    <nav aria-label="Show characters"></nav>
+    <label class="search">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M15 15L22 22"/></svg>
+      <input type="search" aria-label="Search by name, number or title" placeholder="Name, number or title" title="Compare fish by entering numbers separated by commas, like 24, 24A, 71">
+    </label>
+  </div>
+  <div class="visually-hidden" role="status" id="results"></div>
+  <div id="sections"></div>
+  <div id="empty" hidden><p>No characters match that search.</p><button class="all">Show all characters</button></div>
+  <footer>Wave 29 · The game has 63 fish entries, including three background swimmers. Sophie and Tyler share designs with Judy and Dave. The archive groups identical portraits together. Other cast members are outside the fish count.</footer>
+</main>
+<dialog aria-labelledby="detail-name" aria-describedby="category description">
+  <div id="large">
+    <div id="preview"></div>
+    <button class="round close" aria-label="Close" autofocus>×</button>
+    <button class="round prev" aria-label="Previous character">‹</button>
+    <button class="round next" aria-label="Next character">›</button>
+  </div>
+  <div class="info">
+    <div aria-live="polite" aria-atomic="true">
+      <div class="eyebrow" id="category"></div><h2 id="detail-name"></h2><p id="description"></p>
+    </div>
+    <div id="detail-controls"></div>
+    <div class="scrub" hidden><button type="button" id="toggle">Pause</button>
+      <input type="range" min="0" max="17" step="1" value="0" aria-label="Animation frame">
+      <output>1 / 18</output>
+    </div>
+  </div>
+</dialog>
+<script src="fish-poses.js"></script>
+<script>
+// In saved order: incidental ID, series name if listed, title, visual description.
+const crowd = [
+  ['37B','Morty','Ripped Pants','Morty wears a green cap over his yellow eyes and yellow shorts patterned in orange.'],
+  ['38','Scooter','Ripped Pants','Scooter has a broad grin, a lavender back fin and green shorts with a yellow pattern.'],
+  ['38A','','Squirrel Jokes','A blue fish with a wide smile, a pale striped fin and green and yellow shorts.'],
+  ['39','Lou','Ripped Pants','Lou wears a folded white hat and an apron with pink splashes.'],
+  ['40','Harold','Ripped Pants','Look for the pink cheek spots, white tank top and bright red shorts.'],
+  ['37A','','Ripped Pants','A gray fish with long, outstretched fins and lime green patterned shorts.'],
+  ['25','','Boating School','A wide-eyed green fish in a white cap and a collared shirt with a red-trimmed pocket.'],
+  ['26','','Boating School','The same white cap and shirt as #25, with half-closed eyes.'],
+  ['27','','Boating School','A yellow fish with a wide grin, an orange back fin and a lavender shirt.'],
+  ['28','','Hall Monitor','A tall orange fin curves over a pale yellow face with an orange-ringed eye.'],
+  ['29','','Ripped Pants','Wavy yellow stripes run across a deep blue body above lime green shorts.'],
+  ['22','','Ripped Pants','A peach fish in a purple seashell top, a ruffled skirt and black sandals.'],
+  ['23','','Ripped Pants','A round turquoise fish with a broad blue fin and bright orange trunks.'],
+  ['23A','','Grandma’s Kisses','A dark purple fish with pink stripes on the fins and reddish brown trunks.'],
+  ['24','','Ripped Pants','A muscular orange fish in black trunks, with a pointed crest and a wide stance.'],
+  ['24A','','Ripped Pants','A broad gray fish with tiny eyes, a long flat mouth and turquoise trunks.'],
+  ['12','','Ripped Pants','A pale lilac fish with a peach back fin and a coral swimsuit.'],
+  ['13','','Ripped Pants','A mint green fish with yellow eyes and navy shorts patterned in white.'],
+  ['14','','Ripped Pants','A pink fish with an orange back fin and a red ruffled skirt.'],
+  ['15','','Ripped Pants','Tiny orange eyes sit low on a tall green head above purple patterned shorts.'],
+  ['16','','Ripped Pants','A round blue-gray fish with dark purple spots, lilac fins and lime green shorts.'],
+  ['17','','Ripped Pants','A green sun hat and a black and white striped swimsuit frame an orange face.'],
+  ['18','','Squeaky Boots','Oversized square glasses surround two orange eyes. Red spots dot the forehead.'],
+  ['7','Suzy','Squeaky Boots','Suzy has a white ponytail, blue-gray fins and a bright yellow dress.'],
+  ['7A','','Wigstruck','A green fish with an orange ponytail, a purple headband and a matching dress.'],
+  ['8','','Squeaky Boots','A white belt divides a teal outfit. White spots run down a dark red back fin.'],
+  ['9','','Squeaky Boots','Blue stripes wrap around an orange body, with one stripe running right across the eyes.'],
+  ['10','','Squeaky Boots','A small fish with a yellow face, a dark gray body and bright orange fins.'],
+  ['66','','Valentine’s Day','A green fish with long whiskers, a pale shirt and high-waisted brown trousers.'],
+  ['68','','Pickles','A long blue face curves up above a yellow shirt and brown trousers.'],
+  ['69','','Pickles','A huge pale green fin fans out behind a peach face with a round chin.'],
+  ['70','','Pickles','An orange fish with a round belly and one long fin raised overhead.'],
+  ['71','','Pickles','An olive green fish with a wide stance and both fins curled up.'],
+  ['83','Old Man Walker','Mermaid Man and Barnacle Boy','Old Man Walker wears round blue glasses and a loose pale blue shirt.'],
+  ['85','','Mermaid Man and Barnacle Boy','A thin orange fish with wispy hair and a pale blue collared shirt.'],
+  ['96','','Valentine’s Day','A tall tan fish in a pink dress with round puff sleeves.'],
+  ['97','','Valentine’s Day','A slim green fish with thick lips and a lilac polo shirt.'],
+  ['98','','Valentine’s Day','A red heart stands out on this peach fish’s blue shirt.'],
+  ['99','','Valentine’s Day','A purple fish with dark spots and loose tan trousers.'],
+  ['100','','Valentine’s Day','A blue-gray fish in a pale green shirt, olive trousers and black shoes.'],
+  ['101','','Valentine’s Day','A tall orange fish in a short blue top and dark teal shorts.'],
+  ['102','','Valentine’s Day','A small blue fish in a flared lavender dress and white shoes.'],
+  ['106','','Valentine’s Day','A mauve fish with a slight smile, a black belt and dark trousers.'],
+  ['107/107A','Steve','Valentine’s Day','Both numbers refer to Steve, the ochre fish in bright blue trousers.'],
+  ['107B','','Just Desserts','A light blue fish in brown trousers from the Nickelodeon Magazine comic.'],
+  ['107C','','The SpongeBob SquarePants Movie','A tall orange fish with a striped back fin and charcoal gray trousers.'],
+  ['108','','Valentine’s Day','A brown fish with gray fins, a long frown and a red-orange shirt.'],
+  ['109','','Valentine’s Day','A small green fish in a red propeller cap and blue shorts with two white buttons.'],
+  ['110','','Valentine’s Day','An olive green fish with bright pink lips, a lavender shirt and purple pants.']
+];
+const groups = [
+  ['street','Civilian fish','Choose a pose, then open a fish to play or step through its 18 frames.',[
+    ...crowd.map(([id,name,title,detail],i)=>[name||`Incidental ${id}`,title,'crowd',detail,id,i]),
+    ['Fred','Incidental 001','fred','The first civilian in a new town. Look for his striped back fin, brown trousers and gold buckle.','001'],
+    ['Yellow fish','Incidental 041','yellow','Purple lips, a dark belly and light blue shorts. The name above the wish comes from the household.','041'],
+    ['Spotted fish','Incidental 067','spotted','A pale blue fish with four spots and a wide mouth. Each address keeps its own favorite food.','067'],
+    ['Salmon fish','Closest match: 002','salmon','The crowd in the supplied intro wears teal trousers. The chart shows brown trousers for 002, so this identification is tentative.','002?']
+  ]],
+  ['story','Story fish','Named characters on the town roster.',[
+    ['Dave','Dave’s House',0],['Judy','Judy’s House',1],['Harry','Harry’s House',2],
+    ['Mrs. Puff','Boating School',3],['Officer Sage','Police Station',4],['Officer Coral','Police Station',5],['Gene Scallops','Reef Cinema',6]
+  ]],
+  ['lagoon','Goo Lagoon','Background swimmers at the beach. They don’t take up household slots.',[
+    ['Sophie','Shares Judy’s design',7],['Tyler','Shares Dave’s design',8],['Martha','Shares Susie’s design',9]
+  ]],
+  ['archive','From the archive','Extra portraits and fish references from the uploaded Moves In! collection. These are separate from the desktop roster.',[
+    ['Bill & Lenny','Orange anchovy',10],['Frank & John','Blue minnow',11],['Tommy & Bob','Turquoise fish',12],
+    ['Susie','Shares Martha’s design',13],['Police Fish','Original uniform',14],['Reg','Salty Spitoon',15],
+    ['Hillbilly Fish','Halloween',16],['Angler Fish','Halloween',17],['Slasher McGee','Halloween',18],
+    ['Iron Eye','Character portrait',19],['Torpedo Belly','Character portrait',20],['Talking Tuna Fish','Character portrait',21],
+    ['Customer','Character portrait',22],['Realtor','Character portrait',23],['Cook Citizen','Character portrait',24],
+    ['Fish Person','Orange fish portrait',25],['Construction fish','Edit mode portrait',26],['Smitty','Coffin decoration',27]
+  ]],
+  ['cast','Other cast','The rest of the Story roster, plus Gary and Karen. These characters are outside the fish count.',[
+    ['Mr. Krabs','Story',28],['SpongeBob','Story',29],['Patrick','Story',30],['Squidward','Story',31],['Sandy','Story',32],
+    ['Plankton','Story',33],['Larry','Story',34],['King Neptune','Story',35],['Pearl','Story',36],['Man Ray','Story',37],
+    ['Red T119C','Toasterbot',38],['Green T119A','Toasterbot',39],['Blue T119B','Toasterbot',40],['Gary','Companion',41],['Karen','Dialogue',42]
+  ]]
+];
+const $ = s=>document.querySelector(s);
+const colors=['#c5ecdc','#d0e7f6','#fde7b7','#f9d6cb','#dcdcf4','#bee9ef','#f9e1d3'];
+const dialog=$('dialog'), search=$('input[type=search]'), items=[], numbers=new Set();
+let filter='all', current=0;
+const reduced=matchMedia('(prefers-reduced-motion: reduce)');
+document.body.dataset.pose=reduced.matches?'still':'idle';
+reduced.addEventListener('change',()=>{if(reduced.matches)setPose('still')});
+function button(text,run,cls=''){
+  const b=document.createElement('button');b.textContent=text;b.className=cls;b.onclick=run;return b;
+}
+function setPose(key){
+  document.body.dataset.pose=key;
+  start=performance.now();paused=false;
+  $('.scrub').hidden=key==='still'||!dialog.open||$('#detail-controls').hidden;
+  $('#toggle').textContent='Pause';
+  document.querySelectorAll('[data-clip]').forEach(el=>el.setAttribute('aria-pressed',el.dataset.clip===key));
+}
+function poses(){
+  const bar=document.createElement('div');bar.className='switch';bar.setAttribute('role','group');bar.setAttribute('aria-label','Civilian animation');
+  for(const label of ['Still','Idle','Walk','Eat','Sip']){
+    const key=label.toLowerCase();
+    const b=button(label,()=>setPose(key));
+    b.dataset.clip=key;b.setAttribute('aria-pressed',key===document.body.dataset.pose);bar.append(b);
+  }
+  return bar;
+}
+const sheets=new Map(), active=new Set(), slider=$('.scrub input');
+let start=performance.now(),paused=false;
+const observer=new IntersectionObserver(entries=>{
+  for(const entry of entries){
+    if(entry.isIntersecting)active.add(entry.target);
+    else active.delete(entry.target);
+  }
+});
+function load(url){
+  if(!sheets.has(url)){
+    const img=new Image();
+    img.src=url;sheets.set(url,img);
+  }
+  return sheets.get(url);
+}
+const burger=load('../assets/moves-in/shared/frames/debrisdeco/KrabbyPatty.png');
+const lemonade=load('../assets/moves-in/shared/frames/debrisdeco/Lemonade.png');
+function paint(canvas,row,frame){
+  const {source,index}=canvas.dataset, packed=source==='crowd';
+  const slot=+index, look=packed?4+slot:['fred','yellow','spotted','salmon'].indexOf(source);
+  const name=packed?'crowd-'+Math.floor(slot/5):source;
+  const sheet=load(`../assets/desktop/civilian-${name}.png`);
+  const served=row===2&&frame<8?burger:row===3&&frame<11?lemonade:null;
+  if(!sheet.naturalWidth||(served&&!served.naturalWidth))return;
+  const token=row*18+frame;
+  if(canvas.drawn===token)return;
+  const ctx=canvas.getContext('2d');
+  ctx.clearRect(0,0,192,160);
+  const [width,bites,sips]=fishPoses[look];
+  const w=2*width;
+  const margin=(192-w)/2-(row>=2?14:0);
+  ctx.drawImage(sheet,112*frame+3,160*(row+(packed?slot%5*4:0))+2,106,156,margin,2,w,156);
+  if(served){
+    const sip=row===3, [x,y]=(sip?sips:bites)[frame], tick=frame*50/18;
+    const ramp=(a,b)=>{let v=Math.min(1,Math.max(0,(tick-a)/(b-a)));return v*v*(3-2*v)};
+    const approach=1-ramp(0,4.5), chew=ramp(6,10)-ramp(11,17), lower=ramp(24,30);
+    const size=sip?70-20*lower:(58-20*ramp(5,8))*(1-ramp(17,21));
+    ctx.save();
+    const tip=sip?.71:.18;
+    const contact=margin+(x-3)*w/106;
+    const offset=Math.min(32*approach+(sip?0:10*chew),192-contact-size*(sip?tip:1-tip));
+    ctx.translate(contact+offset,y+18*approach+(sip?28*lower:16*chew));
+    ctx.rotate((12*approach+(sip?-4*chew:14*chew))*Math.PI/180);
+    if(sip){ctx.scale(-1,1);ctx.globalAlpha=1-lower}
+    ctx.drawImage(served,-size*tip,-size*(sip?.06:.34),size,size);
+    ctx.restore();
+  }
+  canvas.drawn=token;
+}
+function animate(now){
+  const key=document.body.dataset.pose;
+  const row=Math.max(0,['idle','walk','eat','sip'].indexOf(key));
+  const duration=[3000,600,50000/30,50000/30][row];
+  for(const canvas of active){
+    if(!canvas.isConnected){active.delete(canvas);continue}
+    if(dialog.open!==dialog.contains(canvas))continue;
+    const phase=Math.max(0,now-start)/duration;
+    const frame=key==='still'?0:dialog.open&&paused?+slider.value:
+      Math.floor(18*phase+(dialog.open||row!==0?0:canvas.order*7))%18;
+    if(dialog.open){
+      slider.value=frame;
+      $('.scrub output').textContent=`${frame+1} / 18`;
+    }
+    paint(canvas,row,frame);
+  }
+  requestAnimationFrame(animate);
+}
+slider.oninput=()=>{paused=true;$('#toggle').textContent='Play'};
+$('#toggle').onclick=()=>{
+  paused=!paused;
+  const duration={idle:3000,walk:600,eat:50000/30,sip:50000/30}[document.body.dataset.pose];
+  if(!paused)start=performance.now()-duration*slider.value/18;
+  $('#toggle').textContent=paused?'Play':'Pause';
+};
+requestAnimationFrame(animate);
+function picture([,,source,,number,index]){
+  const box=document.createElement('span');box.className='art';box.setAttribute('aria-hidden','true');
+  const image=document.createElement(typeof source==='string'?'canvas':'span');
+  if(typeof source==='string'){
+    box.innerHTML=`<span class="ground"></span><span class="id">#${number}</span>`;
+    image.className='sprite';image.width=192;image.height=160;
+    image.dataset.source=source;image.dataset.index=index??0;image.order=items.length;
+    observer.observe(image);
+    if(source==='crowd'){
+      const col=index%7, row=Math.floor(index/7);
+      box.style.setProperty('--water',colors[(col+row*3)%colors.length]);
+      // Start the first screen before the observer's initial callback.
+      if(index<21) {
+        const sheet=load(`../assets/desktop/civilian-crowd-${Math.floor(index/5)}.png`);
+        if(sheet.complete)paint(image,0,0);
+        else sheet.addEventListener('load',()=>paint(image,0,0),{once:true});
+      }
+    }else{
+      box.style.setProperty('--water',colors[['fred','yellow','spotted','salmon'].indexOf(source)]);
+    }
+  }else{
+    box.style.setProperty('--water',colors[(source*3+2)%colors.length]);
+    image.className='portrait';image.style.backgroundPosition=`${source%8*100/7}% ${Math.floor(source/8)*20}%`;
+  }
+  box.append(image);return box;
+}
+function visible(){return items.filter(item=>!item.button.hidden&&!item.section.hidden)}
+function show(item){
+  const matches=visible();current=matches.indexOf(item);
+  const [name,tag,source,detail,number,index]=item.data;
+  const old=$('#preview canvas');
+  if(old){observer.unobserve(old);active.delete(old)}
+  $('#preview').replaceChildren(picture(item.data));
+  $('.prev').hidden=$('.next').hidden=matches.length===1;
+  $('#detail-name').textContent=name;
+  const named=source==='crowd'&&crowd[index][1];
+  $('#category').textContent=(named?'Incidental '+number:item.group[1])+' · '+tag;
+  $('#description').textContent=detail||item.group[2];
+  $('#detail-controls').hidden=!number;
+  if(!dialog.open)dialog.showModal();
+  $('.scrub').hidden=!number||document.body.dataset.pose==='still';
+  dialog.scrollTop=0;
+}
+function move(by){const list=visible();show(list[(current+by+list.length)%list.length])}
+$('#detail-controls').append(poses());
+$('.close').onclick=()=>dialog.close();
+$('.prev').onclick=()=>move(-1);
+$('.next').onclick=()=>move(1);
+dialog.onkeydown=e=>{if(e.target===slider)return;if(e.key==='ArrowRight')move(1);if(e.key==='ArrowLeft')move(-1)};
+dialog.onclick=e=>{if(e.target===dialog)dialog.close()};
+function words(text){
+  return text.toLowerCase().replace(/['’]/g,'').replace(/\b0+(?=\d)/g,'').match(/[a-z0-9]+/g)||[];
+}
+function display(){
+  const query=words(search.value);
+  const phrase=query.join(' ');
+  const compare=query.length>1&&query.every(word=>/^\d/.test(word));
+  const include=id=>filter==='all'||filter===id||(filter==='live'&&['street','story','lagoon'].includes(id));
+  // An exact name wins over a mention in another card’s caption or description.
+  const exact=items.find(it=>it.name===phrase&&include(it.group[0]));
+  for(const b of document.querySelectorAll('nav button'))b.setAttribute('aria-pressed',b.dataset.filter===filter);
+  for(const [id] of groups){
+    const section=document.getElementById(id);
+    let count=0;
+    for(const entry of items.filter(it=>it.group[0]===id)){
+      // Prefer an exact ID (#7, #107A); a partial ID like #37 shows both variants.
+      const matches=word=>/^\d/.test(word)
+        ? entry.ids.some(id=>numbers.has(word)?id===word:id.startsWith(word))
+        : entry.text.includes(word);
+      entry.button.hidden=exact?entry!==exact:!(compare?query.some(matches):query.every(matches));
+      if(!entry.button.hidden)count++;
+    }
+    section.hidden=!include(id)||count===0;section.querySelector('.count').textContent=count;
+  }
+  const total=visible().length;
+  $('#empty').hidden=total>0;
+  $('#results').textContent=total===1?'1 character shown':`${total} characters shown`;
+}
+for(const [id,label] of [['all','All characters'],['live','In game · 63'],['street','Civilians'],['story','Story'],['lagoon','Lagoon'],['archive','Archive'],['cast','Other cast']]){
+  const b=button(label,()=>{filter=id;display()});b.dataset.filter=id;$('nav').append(b);
+}
+for(const group of groups){
+  const [id,title,note,list]=group,section=document.createElement('section');section.id=id;
+  section.innerHTML=`<div class="heading"><div><h2>${title} <span class="count"></span></h2><p class="note">${note}</p></div></div>`;
+  if(id==='street')section.firstChild.append(poses());
+  const grid=document.createElement('div');grid.className=id==='street'?'grid street':'grid';
+  for(const data of list){
+    const [name,tag,source,detail,number]=data;
+    const ids=words(number||'');
+    ids.forEach(n=>numbers.add(n));
+    const text=words([title,name,tag,detail,number?'Incidental':''].join(' ')).join(' ');
+    const item={data,section,group,ids,text,name:words(name).join(' ')};
+    item.button=button('',()=>show(item),'card');
+    item.button.setAttribute('aria-haspopup','dialog');
+    if(source==='crowd'&&!name.startsWith('Incidental ')){
+      item.button.setAttribute('aria-label',`${name}, Incidental ${number}, ${tag}`);
+    }
+    item.button.append(picture(data));
+    const copy=document.createElement('span');copy.className='copy';
+    copy.innerHTML=`<span class="name">${name}</span><small>${tag}</small>`;
+    item.button.append(copy);grid.append(item.button);items.push(item);
+  }
+  section.append(grid);$('#sections').append(section);
+}
+$('.all').onclick=()=>{search.value='';filter='all';display();search.focus()};
+const params=new URLSearchParams(location.search);
+search.value=params.get('q')||'';
+if(!reduced.matches&&['idle','walk','eat','sip','still'].includes(params.get('pose')))setPose(params.get('pose'));
+search.oninput=display;display();
+</script>
+</body>
+</html>

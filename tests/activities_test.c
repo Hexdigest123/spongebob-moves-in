@@ -32,13 +32,14 @@ static bool matches(Vector2 p, ActionType type, int who)
 
 static Vector2 target(ActionType type, int who)
 {
+    Rectangle view = view_bounds();
     Vector2 sum = {0};
     int n = 0;
-    for (int y = 8; y < VIEW_H; y += 16) {
-        for (int x = 8; x < VIEW_W; x += 16) {
+    for (float y = view.y+8; y < view.y+view.height; y += 16) {
+        for (float x = view.x+8; x < view.x+view.width; x += 16) {
             Vector2 p = {x,y};
             if (!matches(p,type,who)) continue;
-            CHECK(y > 110 && y < 560 && !CheckCollisionPointRec(p,tray_box()));
+            CHECK(y > view.y+110 && y < 560-view.y && !CheckCollisionPointRec(p,tray_box()));
             sum.x += x;
             sum.y += y;
             ++n;
@@ -213,6 +214,35 @@ static void crowded_street(void)
             CHECK(hit((Vector2){x,y}).type != ACT_MOMENT_CLAIM);
 }
 
+static int strip_claim(float x, float y)
+{
+    // Reserve all street space as if a full set of pickups was visible.
+    Rectangle street = {0,110,1280,450};
+    game.pointer = (Vector2){x,y};
+    Ui ui = {.game=&game,.art=&art,.live=true};
+    activity_hud_avoiding(&ui,&street,1);
+    CHECK(ui.act.type == ACT_WORK_CLAIM);
+    return ui.act.value;
+}
+
+static void crowded_strip(void)
+{
+    reset();
+    game.day.lots[DAVE_LOT] = (Cell){19,15};
+    for (int i = KRABS; i <= SQUIDWARD; ++i) {
+        CHECK(day_work_unlocked(&game.day,i));
+        game.walkers[i].position = screen_grid(game.camera,(Vector2){320+100*i,420});
+        game.day.work[i].phase = WORK_READY;
+    }
+    // Three claims across, two centered below. When Krabs leaves, the
+    // fourth claim moves to the spot above it instead of across the strip.
+    CHECK(strip_claim(572,610) == KRABS && strip_claim(636,610) == SPONGEBOB);
+    CHECK(strip_claim(700,610) == DAVE);
+    CHECK(strip_claim(668,674) == PATRICK && strip_claim(604,674) == SQUIDWARD);
+    game.walkers[KRABS].position = screen_grid(game.camera,(Vector2){-300,420});
+    CHECK(strip_claim(700,610) == PATRICK && strip_claim(636,674) == SQUIDWARD);
+}
+
 static Action work_hit(int who, Vector2 p)
 {
     game.worker = who;
@@ -333,8 +363,19 @@ static void cooldowns(void)
     CHECK(work_button(SANDY).type == ACT_SPAR_START);
     game.fast = true;
     CHECK(!strcmp(ui_countdown(118*SIM_HZ+1),"1:59"));
-    CHECK(!strcmp(ui_countdown(MOVIE_TICKS-1),"2:00:00"));
-    CHECK(!strcmp(ui_countdown(DRUM_TICKS-61*SIM_HZ),"3:58:59"));
+    CHECK(!strcmp(ui_countdown(MOVIE_TICKS-1),"45:00"));
+    CHECK(!strcmp(ui_countdown(DRUM_TICKS-61*SIM_HZ),"58:59"));
+    CHECK(!strcmp(ui_countdown(MUSEUM_TICKS),"1:30:00"));
+    CHECK(!strcmp(ui_countdown(ui_job_eta(&game,MOVIE_TICKS)),"2:15"));
+    CHECK(!strcmp(ui_countdown(ui_job_eta(&game,MARS_TICKS)),"1:30"));
+    CHECK(!strcmp(ui_countdown(ui_job_eta(&game,LAB_TICKS)),"0:45"));
+    CHECK(!strcmp(ui_countdown(ui_job_eta(&game,ALLOWANCE_TICKS)),"3:00"));
+    CHECK(!strcmp(ui_countdown(ui_job_eta(&game,GRILL_CONTEST_TICKS)),"3:00"));
+    CHECK(!strcmp(ui_countdown(ui_job_eta(&game,GYM_TICKS)),"3:00"));
+    CHECK(!strcmp(ui_countdown(ui_job_eta(&game,STASH_TICKS)),"1:30"));
+    CHECK(ui_job_eta(&game,ACTIVITY_COOLDOWN_TICKS) == 6*SIM_HZ);
+    CHECK(ui_job_eta(&game,20*SIM_HZ+1) == SIM_HZ+1);
+    CHECK(ui_job_eta(&game,0) == 0 && ui_job_eta(&game,1) == 1);
     CHECK(!strcmp(ui_countdown(1),"0:01"));
     for (int fields = 0; fields <= 1; ++fields) {
         d->trips[0] = (FishingTrip){.members = 1 << SPONGEBOB, .fields = fields};
@@ -430,6 +471,30 @@ static Action menu_at(float x, float y)
 {
     game.pointer = (Vector2){x,y};
     return menus(&game,&art,false);
+}
+
+static void extended_view(void)
+{
+    reset();
+    viewport_fit(2560,720);
+    game.walkers[SPONGEBOB].position = screen_grid(game.camera,(Vector2){-414,400});
+    Rectangle wish = wish_box(&game,SPONGEBOB);
+    Action cloud = menu_at(wish.x+43,wish.y+30);
+    CHECK(cloud.type == ACT_RESIDENT && cloud.value == SPONGEBOB);
+    editor_action(&game,cloud);
+    CHECK(game.activity_open && target(ACT_FISH_PANEL,SPONGEBOB).x < 0);
+    game.activity_open = false;
+    game.day.moments = 1 << SPONGEBOB;
+    CHECK(target(ACT_MOMENT_CLAIM,SPONGEBOB).x < 0);
+    game.walkers[SPONGEBOB].position = screen_grid(game.camera,(Vector2){1730,400});
+    CHECK(target(ACT_MOMENT_CLAIM,SPONGEBOB).x > VIEW_W);
+
+    viewport_fit(1280,960);
+    game.walkers[SPONGEBOB].position = screen_grid(game.camera,(Vector2){1110,85});
+    CHECK(target(ACT_MOMENT_CLAIM,SPONGEBOB).y < 110);
+    game.walkers[SPONGEBOB].position = screen_grid(game.camera,(Vector2){1110,808});
+    CHECK(target(ACT_MOMENT_CLAIM,SPONGEBOB).y > 560);
+    viewport_fit(VIEW_W,VIEW_H);
 }
 
 static void ticki_sign(void)
@@ -593,11 +658,13 @@ static void pinned_selection(void)
 
 int main(void)
 {
+    extended_view();
     pinned_selection();
     choices();
     rewards();
     timers();
     crowded_street();
+    crowded_strip();
     karate();
     cooldowns();
     outdoor_jobs();

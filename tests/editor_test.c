@@ -1,4 +1,5 @@
 #include "editor.h"
+#include "core/city_internal.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -82,9 +83,96 @@ static Action button_at(Game *g, float x, float y)
     return menus(g,&art,false);
 }
 
+static void test_settings(void)
+{
+    Game g;
+    reset(&g);
+    CHECK(!g.fullscreen && !g.toggle_fullscreen && !g.display_width && !g.display_height);
+    g.panel = TITLE_PANEL;
+    g.display_width = 1280;
+    g.display_height = 720;
+    editor_action(&g,button_at(&g,82,628));
+    CHECK(g.panel == SOUND_PANEL && g.sound_return == TITLE_PANEL);
+    CHECK(button_at(&g,1100,200).type == ACT_BLOCK); // Save card behind the dialog.
+    CHECK(button_at(&g,306,184).type == ACT_FULLSCREEN); // F11 chip and switch share a row.
+    editor_action(&g,button_at(&g,950,184));
+    CHECK(g.toggle_fullscreen && !g.fullscreen && g.panel == SOUND_PANEL);
+    CHECK(g.display_width == 1280 && g.display_height == 720);
+
+    // The platform confirms the change while Settings stays open.
+    g.toggle_fullscreen = false;
+    g.fullscreen = true;
+    g.display_width = 2560;
+    g.display_height = 1440;
+    for (int i = 0; i < MIX_COUNT; ++i) {
+        int y = 270 + 80*i;
+        CHECK(button_at(&g,540,y).type == ACT_BLOCK);
+        g.sound.level[i] = 90;
+        editor_action(&g,button_at(&g,860,y));
+        CHECK(g.sound.level[i] == 100 && button_at(&g,860,y).type == ACT_BLOCK);
+        editor_action(&g,button_at(&g,540,y));
+        CHECK(g.sound.level[i] == 90);
+    }
+    editor_action(&g,button_at(&g,441,600));
+    CHECK(g.sound.muted && !g.toggle_fullscreen && g.fullscreen);
+    editor_action(&g,button_at(&g,839,600));
+    CHECK(g.panel == TITLE_PANEL);
+
+    g.panel = NO_PANEL;
+    editor_action(&g,button_at(&g,55,60));
+    CHECK(g.panel == PAUSE_PANEL);
+    editor_action(&g,button_at(&g,412,104));
+    CHECK(g.panel == SOUND_PANEL && g.sound_return == PAUSE_PANEL);
+    editor_action(&g,button_at(&g,566,598));
+    CHECK(!g.sound.muted && g.sound.level[MIX_MOVIE] == 90);
+    editor_action(&g,button_at(&g,950,184));
+    CHECK(g.toggle_fullscreen && g.fullscreen && g.panel == SOUND_PANEL);
+    editor_action(&g,button_at(&g,1044,100));
+    CHECK(g.panel == PAUSE_PANEL && !g.dirty);
+}
+
 static Action flip_button(Game *g)
 {
     return button_at(g,catalog_rotatable(g->preview.kind) ? 803 : 640,636);
+}
+
+static void test_window_edges(void)
+{
+    Game g;
+    reset(&g);
+    const int sizes[][2] = {{2560,1440}, {3840,2160}, {3440,1440}, {5120,1440}, {1280,960}};
+    for (unsigned i = 0; i < sizeof sizes/sizeof *sizes; ++i) {
+        float w = sizes[i][0], h = sizes[i][1];
+        Viewport v = viewport_fit(w,h);
+        Vector2 gear = viewport_pointer(v,(Vector2){55*v.scale,60*v.scale});
+        Vector2 home = viewport_pointer(v,(Vector2){w-55*v.scale,60*v.scale});
+        Vector2 build = viewport_pointer(v,(Vector2){w-90*v.scale,h-104*v.scale});
+        CHECK(button_at(&g,gear.x,gear.y).type == ACT_PAUSE);
+        CHECK(button_at(&g,home.x,home.y).type == ACT_HOME);
+        CHECK(button_at(&g,build.x,build.y).type == ACT_BUILD);
+        g.tool = ROADS;
+        CHECK(button_at(&g,build.x,build.y).type == ACT_ROADS);
+        Vector2 erase = viewport_pointer(v,(Vector2){w-253*v.scale,h-78*v.scale});
+        CHECK(button_at(&g,erase.x,erase.y).type == ACT_ERASER);
+        g.tool = BROWSE;
+        g.mode = STORY;
+        day_init(&g.day);
+        g.panel = DESTINATION_PANEL;
+        g.destination.mode = DEST_BROWSE;
+        for (int map = 0; map < DESTINATION_COUNT; ++map) {
+            g.destination.map = map;
+            CHECK(button_at(&g,gear.x,gear.y).type == ACT_DEST_RETURN);
+            CHECK(button_at(&g,build.x,build.y).type == ACT_BUILD);
+            Vector2 button = viewport_pointer(v,(Vector2){130*v.scale,h-80*v.scale});
+            ActionType action = map == MEADOW ? ACT_DEST_FISH : map == LAGOON ? ACT_BEACH_PANEL : ACT_TIKI_PANEL;
+            CHECK(button_at(&g,button.x,button.y).type == action);
+            g.destination.mode = DEST_BUILD;
+            CHECK(button_at(&g,1232,476-view_bounds().y).type == ACT_CLOSE);
+            g.destination.mode = DEST_BROWSE;
+        }
+        reset(&g);
+    }
+    viewport_fit(VIEW_W,VIEW_H);
 }
 
 static void test_direct_flip(Mode mode)
@@ -490,8 +578,124 @@ static void story_street(void)
     CHECK(g.tool == BROWSE);
 }
 
+static void save_button(Game *g, int x, int y, ActionType type)
+{
+    Action hit = button_at(g,x,y);
+    CHECK(hit.type == type);
+    editor_action(g,hit);
+}
+
+static void test_save_prompt(Mode mode)
+{
+    static Game g;
+    game_init(&g);
+    g.mode = mode;
+    day_init(&g.day);
+    g.day.kitchen.coins = 323;
+    g.town_slot = 2;
+    g.leave = true;
+    g.panel = PAUSE_PANEL;
+    editor_save_failed(&g,true);
+    CHECK(!g.leave && !g.quit && g.dirty && g.panel == SAVE_ERROR_PANEL && g.save_switch);
+    save_button(&g,612,512,ACT_BLOCK);
+    editor_action(&g,(Action){ACT_DISCARD_QUIT,0});
+    editor_action(&g,(Action){ACT_DISCARD_SWITCH,0});
+    CHECK(!g.confirm_discard && !g.quit && !g.leave);
+    save_button(&g,817,420,ACT_RETRY_SAVE);
+    CHECK(g.leave && !g.quit);
+    editor_save_failed(&g,true);
+    save_button(&g,465,420,ACT_CLOSE);
+    CHECK(g.panel == PAUSE_PANEL && g.dirty && !g.leave && !g.save_switch);
+
+    // The window can be closed from any view. A failed retry and an
+    // accidental double click must not hide the original screen or lose data.
+    Panel previous = mode == STORY ? PRODUCTION_PANEL : BUILD_PANEL;
+    g.panel = previous;
+    g.quit = true;
+    editor_save_failed(&g,false);
+    editor_action(&g,(Action){ACT_DISCARD_QUIT,1});
+    editor_action(&g,(Action){ACT_QUIT,0});
+    editor_action(&g,(Action){ACT_TITLE,0});
+    CHECK(g.panel == SAVE_ERROR_PANEL && !g.quit && !g.leave && !g.confirm_discard);
+    save_button(&g,817,420,ACT_RETRY_SAVE);
+    CHECK(g.quit && !g.leave && !g.confirm_discard);
+    editor_save_failed(&g,false);
+    save_button(&g,612,512,ACT_DISCARD_QUIT);
+    save_button(&g,612,512,ACT_BLOCK);
+    CHECK(!g.quit && g.confirm_discard);
+    editor_action(&g,(Action){ACT_CLOSE,0});
+    CHECK(!g.quit && !g.confirm_discard && g.panel == SAVE_ERROR_PANEL);
+    save_button(&g,465,420,ACT_CLOSE);
+    CHECK(g.panel == previous && g.dirty && g.town_slot == 2 && g.day.kitchen.coins == 323);
+    editor_save_failed(&g,false);
+    save_button(&g,612,512,ACT_DISCARD_QUIT);
+    save_button(&g,465,420,ACT_DISCARD_QUIT);
+    CHECK(g.quit && g.confirm_discard && !g.leave);
+}
+
+static void test_save_conflict(bool switching)
+{
+    static Game g;
+    game_init(&g);
+    g.mode = STORY;
+    g.panel = PAUSE_PANEL;
+    day_init(&g.day);
+    g.city = city_import(&g.day,1);
+    CHECK(g.city && city_attach(g.city,&g.day));
+
+    // Both lock failures allow retry. The next attempt discovers a changed slot.
+    for (int i = 0; i < 2; ++i) {
+        g.city->slot_lock = i ? SAVE_BUSY : SAVE_LOCK_ERROR;
+        editor_save_failed(&g,switching);
+        CHECK(button_at(&g,612,512).type == (switching ? ACT_BLOCK : ACT_DISCARD_QUIT));
+        save_button(&g,817,420,ACT_RETRY_SAVE);
+        CHECK(g.leave == switching && g.quit == !switching);
+    }
+    g.city->slot_lock = SAVE_LOCKED;
+    g.city->slot_conflict = true;
+    editor_save_failed(&g,switching);
+    ActionType discard = switching ? ACT_DISCARD_SWITCH : ACT_DISCARD_QUIT;
+    ActionType other = switching ? ACT_DISCARD_QUIT : ACT_DISCARD_SWITCH;
+    editor_action(&g,(Action){ACT_RETRY_SAVE,0});
+    editor_action(&g,(Action){other,0});
+    editor_action(&g,(Action){discard,1});
+    CHECK(!g.confirm_discard && !g.leave && !g.quit);
+
+    save_button(&g,817,420,discard);
+    Action confirm = button_at(&g,465,420);
+    CHECK(confirm.type == discard && confirm.value == 1);
+    editor_action(&g,(Action){other,1});
+    editor_action(&g,(Action){discard,0});
+    CHECK(g.confirm_discard && !g.leave && !g.quit);
+    save_button(&g,817,420,ACT_CLOSE); // A double-click lands on Go back.
+    editor_action(&g,confirm);
+    CHECK(g.panel == SAVE_ERROR_PANEL && !g.confirm_discard && !g.leave && !g.quit);
+    save_button(&g,465,420,ACT_CLOSE);
+    editor_action(&g,confirm);
+    CHECK(g.panel == PAUSE_PANEL && g.dirty && !g.save_switch && !g.leave && !g.quit);
+
+    editor_save_failed(&g,switching);
+    save_button(&g,817,420,discard);
+    if (switching) {
+        g.city->slot_conflict = false;
+        editor_action(&g,confirm);
+        CHECK(!g.leave && !g.quit);
+        g.city->slot_conflict = true;
+    }
+    save_button(&g,465,420,discard);
+    CHECK(g.panel == SAVE_ERROR_PANEL && g.save_switch == switching && g.confirm_discard);
+    CHECK(g.leave == switching && g.quit == !switching && g.dirty);
+    city_free(g.city);
+}
+
 int main(void)
 {
+    test_save_prompt(STORY);
+    test_save_prompt(SANDBOX);
+    test_save_conflict(true);
+    test_save_conflict(false);
+    test_settings();
+    test_window_edges();
     test_placement();
     test_direct_flip(SANDBOX);
     test_direct_flip(STORY);

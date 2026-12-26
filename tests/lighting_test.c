@@ -143,6 +143,21 @@ static void treedome(void)
     }
 }
 
+static void rocket_windows(void)
+{
+    Image frame = LoadImage(TextFormat("assets/moves-in/%s",catalog[ROCKET].path));
+    Image mask = light_mask(ROCKET,frame);
+    CHECK(mask.data);
+    // Sample all three panes and their silver and blue surroundings on
+    // the supplied artwork. The hull itself must never light up.
+    CHECK(GetImageColor(mask,90,100).a > 180);
+    CHECK(GetImageColor(mask,40,143).a > 180);
+    CHECK(GetImageColor(mask,145,197).a > 180);
+    CHECK(!GetImageColor(mask,102,100).a && !GetImageColor(mask,130,122).a);
+    UnloadImage(mask);
+    UnloadImage(frame);
+}
+
 static void street_pool(void)
 {
     static Game g;
@@ -180,6 +195,7 @@ int main(void)
     side_light();
     rotated_buildings();
     treedome();
+    rocket_windows();
     street_pool();
     const int noon = 300*SIM_HZ, sunset = 600*SIM_HZ, midnight = 750*SIM_HZ;
     CHECK(DAYLIGHT_TICKS == sunset && SKY_TICKS == 900*SIM_HZ);

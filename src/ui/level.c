@@ -20,6 +20,8 @@ void level_feedback(Game *g, LevelProgress before)
     // A station or resident can arrive well after its XP threshold.
     unsigned slots = after.slots & ~before.slots;
     if (!bonus.coins && !bonus.jelly && !slots) return;
+    if (bonus.coins && (!g->level_ticks || !g->level_bonus.coins))
+        g->level_first = town_level(before.xp).number+1;
     if (g->level_ticks) {
         bonus.coins += g->level_bonus.coins;
         bonus.jelly += g->level_bonus.jelly;
@@ -57,6 +59,15 @@ void level_banner(const Ui *ui, float y)
     }
     const char *slot = count > 1 ? TextFormat("+%d job slots",count) :
                        count ? TextFormat("%s: +1 job slot",station) : NULL;
+    if (!slot && number >= PASSPORT_FIRST && g->level_bonus.coins) {
+        int first = g->level_first;
+        if (first < number && first > 0) {
+            slot = first <= FLOWER_RECIPE_LEVEL && number >= FLOWER_RECIPE_LEVEL ?
+                   TextFormat("Lv %d-%d + Flower recipe",first,number) :
+                   TextFormat("Passport: levels %d-%d",first < PASSPORT_FIRST ? PASSPORT_FIRST : first,number);
+        } else if (number == FLOWER_RECIPE_LEVEL) slot = "Flower recipe earned!";
+        else slot = TextFormat("Passport: %s",passport_goal(number)->name);
+    }
     if (slot && !g->level_bonus.coins && !g->level_bonus.jelly) {
         Rectangle box = {422,y-half,436,2*half};
         DrawRectangleRounded(box,1,16,ColorAlpha(UI_SEA,.96f*a));
@@ -80,8 +91,9 @@ void level_banner(const Ui *ui, float y)
                 ui_fit(ui->art->title,slot,25,238),ColorAlpha(UI_KELP,a));
 }
 
-static void experience(Ui *ui, int xp)
+static void experience(Ui *ui, const FirstDay *d)
 {
+    int xp = d->kitchen.xp;
     TownLevel level = town_level(xp);
     Font title = ui->art->title;
     Rectangle strip = {126,123,1028,88};
@@ -97,7 +109,14 @@ static void experience(Ui *ui, int xp)
     track.width *= level.progress;
     if (track.width > 0) DrawRectangleRounded(track,1,12,UI_AQUA);
     if (!level.next_xp) {
-        ui_text(ui,title,"Maximum level",(Vector2){972,166},32,UI_HONEY);
+        int stamps = passport_count(d,STAMP_TAKEN);
+        const char *garden = ui->game->city && day_housing_status(d) == HOUSING_READY ?
+                             garden_goal(ui->game) : NULL;
+        ui_text(ui,title,"Maximum level",(Vector2){615,190},23,UI_AQUA);
+        ui_text(ui,title,stamps == STAMP_COUNT ? "Passport complete!" :
+                TextFormat("%d / %d stamps",stamps,STAMP_COUNT),(Vector2){972,garden ? 146 : 166},30,UI_HONEY);
+        if (garden)
+            ui_text(ui,title,garden,(Vector2){972,185},ui_fit(title,garden,24,326),UI_CREAM);
         return;
     }
     ui_text(ui,title,TextFormat("%d XP to go",level.next_xp-xp),(Vector2){615,190},23,UI_AQUA);
@@ -110,18 +129,26 @@ static void experience(Ui *ui, int xp)
 static void neighbors(Ui *ui, const FirstDay *day)
 {
     Rectangle sheet = {126,222,763,176};
-    DrawRectangleRounded(sheet,.2f,12,UI_PARCH);
-    DrawRectangleRoundedLinesEx(sheet,.2f,12,3,UI_BARK);
-    ui_text(ui,ui->art->title,TextFormat("Population   %d / %d",day_population(day),RESIDENT_COUNT),
-            (Vector2){508,241},28,UI_CREAM);
+    if (ui->draw) {
+        DrawRectangleRounded(sheet,.2f,12,UI_PARCH);
+        DrawRectangleRoundedLinesEx(sheet,.2f,12,3,UI_BARK);
+        ui_text(ui,ui->art->title,TextFormat("Population   %d / %d",day_population(day),RESIDENT_COUNT),
+                (Vector2){285,241},26,UI_CREAM);
+        ui_text_left(ui,ui->art->body,"Click a resident to follow them",
+                     (Vector2){492,227},24,UI_SEA);
+    }
     for (int i = 0; i < RESIDENT_COUNT; ++i) {
         bool here = day_present(day,i);
         int columns = (RESIDENT_COUNT+1)/2;
-        float width = sheet.width/columns;
+        int row_count = i < columns ? columns : RESIDENT_COUNT-columns;
+        float width = sheet.width/row_count;
         float x = sheet.x + width*(i%columns+.5f), y = 279+68*(i/columns);
+        bool hot = here && ui_hover(ui,(Rectangle){x-width*.5f,y-22,width,66});
+        if (hot) ui->act = (Action){ACT_FOLLOW,i};
+        if (!ui->draw) continue;
         int lot = day_home_lot(i);
         int kind = lot < 0 ? KRUSTY_KRAB : lot_kinds[lot];
-        DrawCircleV((Vector2){x,y},21,here ? UI_SEA : UI_TEAK);
+        DrawCircleV((Vector2){x,y},hot ? 24 : 21,hot ? UI_HONEY : here ? UI_SEA : UI_TEAK);
         DrawCircleV((Vector2){x,y},19,here ? UI_AQUA : UI_CREAM);
         ui_image(ui,here ? ui->art->people[i] : ui->art->objects[kind],(Rectangle){x-18,y-18,36,36},
                  here ? WHITE : ColorAlpha(UI_SEA,.38f),here);
@@ -132,11 +159,12 @@ static void neighbors(Ui *ui, const FirstDay *day)
     }
 }
 
-static void capacity(Ui *ui, int kind, float y, const char *label)
+static void capacity(Ui *ui, int kind, float y, float step, const char *label)
 {
-    ui_image(ui,ui->art->objects[kind],(Rectangle){912,y-20,48,40},WHITE,true);
+    float height = fminf(32,step-2);
+    ui_image(ui,ui->art->objects[kind],(Rectangle){912,y-height/2,48,height},WHITE,true);
     ui_text(ui,ui->art->title,label,(Vector2){1050,y},
-            ui_fit(ui->art->title,label,26,176),UI_CREAM);
+            ui_fit(ui->art->title,label,fminf(26,step-4),176),UI_CREAM);
 }
 
 static void job_unlocks(Ui *ui, const FirstDay *day)
@@ -183,19 +211,39 @@ static void job_unlocks(Ui *ui, const FirstDay *day)
     }
 }
 
-static const char *goal(const FirstDay *day)
+static const char *goal(const Game *g)
 {
+    const FirstDay *day = &g->day;
+    if (!town_level(day->kitchen.xp).next_xp) {
+        if (passport_count(day,STAMP_TAKEN) == STAMP_COUNT)
+            return "All 25 stamps collected! Keep the town busy with Lunch for Two in the journal.";
+        int next = passport_next(day);
+        if (passport_state(day,next) == STAMP_READY)
+            return TextFormat("Town Passport   -   Level %d: %s is ready to stamp!",next,passport_goal(next)->name);
+        return TextFormat("Town Passport   -   Level %d: %s",next,passport_goal(next)->task);
+    }
     for (int lot = 0; lot < LOT_COUNT; ++lot)
         if (day->construction[lot])
             return TextFormat("Building %s   %s   -   Click the construction sign for options.",
-                              catalog[lot_kinds[lot]].name,ui_countdown(day->construction[lot]));
+                              catalog[lot_kinds[lot]].name,ui_countdown(lot_eta(g,lot)));
     if (day_police_ready(day)) return "First shift complete! Claim your gift at the Police Station.";
+    if (day_neptune_ready(day)) return "King Neptune is ready! Welcome him at the Fry Cook Museum.";
+    if (day_built(day,CINEMA_LOT) && !day_present(day,GENE))
+        return "Click the Reef Cinema to welcome Gene Scallops, the film critic.";
+    if (day_present(day,MAN_RAY) && (!day->wishes[MAN_RAY].served || !day->work_done[MAN_RAY]))
+        return "Visiting hours: click the Jail to check Man Ray's first meal and visit.";
+    if (day_unlocked(day,PERFUME_LOT)) return "Level 30: open Build > Gifts for the Perfume Shop.";
+    if (day_unlocked(day,FLOWER_LOT)) return "Level 27: open Build > Gifts for the Flower Shop.";
+    if (day_unlocked(day,FIRST_POT)) return "Click the Flower Shop to place a free pot and grow Flowers.";
+    if (day_unlocked(day,ICE_CREAM_LOT)) return "Level 23: open Build > Places for the Ice Cream Shop.";
+    if (day_unlocked(day,JAIL_LOT) && day->kitchen.coins >= JAIL_PRICE)
+        return "Open Build > Services and place the Jail to welcome Man Ray.";
     if (!day_present(day,SPONGEBOB)) return "Build the Pineapple to get the garden and grill going.";
     if (!day_present(day,DAVE))
         return day_unlocked(day,DAVE_LOT) ? "Build Dave's house to welcome him to town."
                                           : "Harvest lettuce and tomato and start a Krabby Patty for Dave.";
     if (!day->wishes[DAVE].served) return "Serve Dave his first Krabby Patty to unlock the bakery.";
-    if (!day_built(day,BAKERY_LOT)) return "Build the Bakery to start baking and unlock new land.";
+    if (!day_built(day,BAKERY_LOT)) return "Build the Bakery to make fresh buns and Toast.";
     if (!day_expansions(day)) return "Buy a parcel of land, then clear a plant, rock or shell.";
     if (!day_has_cleared(day)) return "Clear one piece of debris to unlock both new homes.";
     bool patrick = day_present(day,PATRICK), squidward = day_present(day,SQUIDWARD);
@@ -203,18 +251,20 @@ static const char *goal(const FirstDay *day)
     if (!patrick || !squidward)
         return TextFormat("Welcome %s for a 5th plot and an extra slot at both the grill and Bakery.",
                           patrick ? "Squidward" : "Patrick");
+    if (day_unlocked(day,ANCHOR_LOT) && day->kitchen.coins >= ANCHOR_PRICE)
+        return "Open Build > Places and place the Anchor House to welcome Pearl.";
 
     int next = day_next_plot_wishes(day);
     if (next) {
         FirstDay preview = *day;
         preview.growth_orders = next;
         bool extra_slots = day_slots(&preview,GRILL) > day_slots(day,GRILL);
-        return TextFormat("%d / %d new wishes served   -   Next: plot %d%s",
-                          day->growth_orders,next,day_plot_limit(&preview),
+        return TextFormat("%d / %d new wishes served   -   Next: +1 garden plot%s",
+                          day->growth_orders,next,
                           extra_slots ? " and an extra slot at both the grill and Bakery" : "");
     }
-    if (day_slots(day,FARM) < day_plot_limit(day))
-        return TextFormat("All plots unlocked! Add another garden plot for %d coins.",day_plot_price(day));
+    if (day_slots(day,FARM) < city_plot_limit(g->city,day))
+        return TextFormat("Add another garden plot in Build for %d coins.",city_plot_price(g->city,day));
     if (!day_built(day,NET_LOT)) return "Build the Net Store to open the Pineapple kitchen and grow kelp.";
     if (!day_present(day,PLANKTON))
         return day_unlocked(day,CHUM_LOT) ? "Build the Chum Bucket in Places to welcome Plankton."
@@ -244,30 +294,51 @@ void level_panel(Ui *ui)
         ui_panel(ui,(Rectangle){86,54,1108,610});
         ui_plank(ui,(Rectangle){413,24,454,80});
         ui_text(ui,ui->art->title,"Town progress",(Vector2){640,62},45,UI_CREAM);
-        experience(ui,day->kitchen.xp);
-        neighbors(ui,day);
+        experience(ui,day);
         Rectangle slots = {901,222,253,176};
         DrawRectangleRounded(slots,.2f,12,UI_PARCH);
         DrawRectangleRoundedLinesEx(slots,.2f,12,3,UI_BARK);
-        capacity(ui,GARDEN,247,TextFormat("Plots  %d / %d",day_slots(day,FARM),day_plot_limit(day)));
-        capacity(ui,KRUSTY_KRAB,289,TextFormat("Grill slots  %d",day_slots(day,GRILL)));
-        capacity(ui,BAKERY,331,TextFormat("Bakery slots  %d",day_slots(day,OVEN)));
-        capacity(ui,PINEAPPLE,373,TextFormat("Home  %d / %d",day_slots(day,HOME_KITCHEN),HOME_COUNT));
+        const City *city = ui->game->city;
+        int plots = city_plot_limit(city,day), pots = city_pot_limit(city,day);
+        int trees = day_built(day,MARKET_LOT) ? city_orchard_capacity(city,day) : 0;
+        float step = (slots.height-8)/(4+(pots > 0)+(trees > 0)), y = slots.y+4+step/2;
+        capacity(ui,GARDEN,y,step,TextFormat("Plots placed  %d / %d",day_slots(day,FARM),plots));
+        capacity(ui,KRUSTY_KRAB,y+step,step,TextFormat("Grill slots  %d",city_slots(city,day,GRILL)));
+        capacity(ui,BAKERY,y+2*step,step,TextFormat("Bakery slots  %d",city_slots(city,day,OVEN)));
+        capacity(ui,PINEAPPLE,y+3*step,step,TextFormat("Home  %d / %d",day_slots(day,HOME_KITCHEN),HOME_COUNT));
+        if (pots) capacity(ui,FLOWER_POT,y+4*step,step,
+                           TextFormat(pots == POT_COUNT ? "Free pots  %d/%d" : "Pots  %d / %d",day_slots(day,POTS),pots));
+        if (trees)
+            capacity(ui,APPLE_TREE,y+(pots ? 5 : 4)*step,step,TextFormat("Trees  %d / %d",day_trees(day,-1),trees));
         job_unlocks(ui,day);
-        const char *line = goal(day);
+        const char *line = goal(ui->game);
         ui_text(ui,ui->art->body,line,(Vector2){640,548},ui_fit(ui->art->body,line,27,1010),UI_CREAM);
     }
+    neighbors(ui,&ui->game->day);
     ui_icon_button(ui,UI_CANCEL,GLYPH_NONE,(Vector2){1176,72},82,NULL,(Action){ACT_CLOSE,0},true);
     const FirstDay *d = &ui->game->day;
     bool ready = daily_available(d,ui->game->local_date);
     ui_bar_button(ui,ready ? UI_GREEN : UI_BLUE,(Rectangle){130,46,242,65},
                   ready ? "Daily bonus!" : "Daily bonus",(Action){ACT_DAILY,0},true);
+    if (day_neptune_ready(d))
+        ui_bar_button(ui,UI_GREEN,(Rectangle){887,46,242,65},"Fry Cook Museum",(Action){ACT_MUSEUM,NEPTUNE},true);
+    else if (town_level(d->kitchen.xp).number >= PASSPORT_FIRST)
+        ui_bar_button(ui,UI_BLUE,(Rectangle){887,46,242,65},
+                      day_housing_status(d) == HOUSING_READY ? "Civilian homes" : "Full house",
+                      (Action){ACT_HOUSES,0},true);
     bool show_store = !day_built(d,NET_LOT) && day_unlocked(d,NET_LOT);
-    float x = show_store ? 265 : 395;
+    bool city = ui->game->city && day_housing_status(d) == HOUSING_READY;
+    float x = show_store || city ? 135 : 265;
     ui_bar_button(ui,UI_BLUE,(Rectangle){x,572,230,62},"Journal",(Action){ACT_GUIDE,0},true);
     ui_bar_button(ui,UI_GREEN,(Rectangle){x+260,572,230,62},"Build",(Action){ACT_BUILD,0},true);
-    if (show_store)
-        ui_bar_button(ui,UI_GREEN,(Rectangle){785,572,230,62},TextFormat("Net Store: %d coins",NET_PRICE),
+    int stamps = passport_count(d,STAMP_READY);
+    ui_bar_button(ui,stamps ? UI_GREEN : UI_BLUE,(Rectangle){x+520,572,230,62},
+                  stamps ? TextFormat("Town Passport (%d)",stamps) : "Town Passport",
+                  (Action){ACT_PASSPORT,0},true);
+    if (city)
+        ui_bar_button(ui,UI_GREEN,(Rectangle){x+780,572,230,62},"City",(Action){ACT_CITY,0},true);
+    else if (show_store)
+        ui_bar_button(ui,UI_GREEN,(Rectangle){x+780,572,230,62},TextFormat("Net Store: %d coins",NET_PRICE),
                       (Action){ACT_LOT,NET_LOT},d->kitchen.coins >= NET_PRICE);
 }
 

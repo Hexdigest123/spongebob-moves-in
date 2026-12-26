@@ -274,12 +274,12 @@ int main(void)
     CHECK(!day_beach_start(&game.day,CONTEST));
     CHECK(day_beach_start(&game.day,LIFEGUARD));
     game.day = moved_in;
-    beach(LIFEGUARD,7200,50,11,0);
+    beach(LIFEGUARD,2700,50,11,0);
     CHECK(!day_larry_claim(&game.day,NULL));
     feed();
     milestone();
     game.day = moved_in;
-    beach(CONTEST,3600,125,29,1);
+    beach(CONTEST,2700,125,29,1);
     feed();
     milestone();
     return 0;

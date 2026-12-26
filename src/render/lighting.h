@@ -9,11 +9,13 @@ float dusk_amount(int sky_ticks);
 // World-space bubbles are drawn above the lit street and below the HUD.
 Color bubble_tint(int sky_ticks);
 void draw_lighting(const Game *g, const Art *art);
-// A negative index masks the whole street for the ground pass.
+void preview_light(const Game *g, const Art *art, Rectangle box);
+// Glass needs only the interaction layer; a dome also masks closer lots.
+enum { MASK_STREET = -1, MASK_FOREGROUND = -2 };
 void draw_light_blockers(const Game *g, const Art *art, Rectangle box, int town_index);
 void draw_driving_mask(const Game *g, const Art *art, Object o, int size, int facing);
 void draw_sky(int ticks);
-void island_torch(const Art *art, Rectangle box, bool flipped, float z, float power);
+void island_light(const Game *g, const Art *art, int kind, Rectangle box, bool flipped);
 float light_source(const Game *g, const Art *art, Object o, int index, int facing, Vector2 *foot, float *range);
 Color fixture_color(int kind, int mode);
 Image light_mask(int kind, Image source);

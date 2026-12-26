@@ -1,29 +1,49 @@
 #include "render/view.h"
 #include "core/day.h"
 
+#include <limits.h>
 #include <math.h>
 
 enum { HALF_TILE_W = 32, HALF_TILE_H = 16 };
 static const Vector2 view_center = {VIEW_W * 0.5f, VIEW_H * 0.5f};
+static Rectangle visible = {0, 0, VIEW_W, VIEW_H};
+
+Rectangle view_bounds(void)
+{
+    return visible;
+}
 
 Viewport viewport_fit(int width, int height)
 {
-    if (width <= 0 || height <= 0) return (Viewport){0};
+    if (width <= 0 || height <= 0) {
+        visible = (Rectangle){0};
+        return (Viewport){0};
+    }
     float scale = fminf((float)width / VIEW_W, (float)height / VIEW_H);
-    return (Viewport){(width - VIEW_W * scale) * 0.5f,
-                      (height - VIEW_H * scale) * 0.5f, scale};
+    float x = fmaxf(0, (width - VIEW_W * scale) * .5f);
+    float y = fmaxf(0, (height - VIEW_H * scale) * .5f);
+    // Keep the camera and dialog centers stationary. Up to 32:9 or down
+    // to 4:3 use all available space. More extreme windows keep margins.
+    float side = fminf(VIEW_W * .5f, x / scale);
+    float end = fminf(VIEW_H / 6.f, y / scale);
+    visible = (Rectangle){-side, -end, VIEW_W + 2 * side, VIEW_H + 2 * end};
+    return (Viewport){x, y, scale, width, height};
 }
 
 Vector2 viewport_pointer(Viewport viewport, Vector2 mouse)
 {
-    if (viewport.scale <= 0) return (Vector2){-1, -1};
+    // Test the physical edges before division. A fractional scale can
+    // round a release just outside the client area back into the map.
+    if (viewport.scale <= 0 || mouse.x < 0 || mouse.x >= viewport.width ||
+        mouse.y < 0 || mouse.y >= viewport.height) return (Vector2){-1, -1};
     return (Vector2){(mouse.x - viewport.x) / viewport.scale,
                      (mouse.y - viewport.y) / viewport.scale};
 }
 
 bool in_view(Vector2 point)
 {
-    return point.x >= 0 && point.x < VIEW_W && point.y >= 0 && point.y < VIEW_H;
+    return point.x >= visible.x && point.x < visible.x + visible.width &&
+           point.y >= visible.y && point.y < visible.y + visible.height;
 }
 
 static int zoom_level(long long level)
@@ -51,12 +71,23 @@ static Vector2 unproject(Vector2 world)
     return (Vector2){(sum + difference) * 0.5f, (sum - difference) * 0.5f};
 }
 
-Vector2 cell_screen(TownCamera camera, float x, float y)
+// Invert the projected camera before subtracting it from a signed origin.
+// Terrain, shop footprints and the pointer must agree even on a half step.
+static CityCamera world_camera(TownCamera camera)
 {
-    Vector2 world = project(x, y);
-    float scale = zoom_scale(camera.zoom);
-    return (Vector2){view_center.x + (world.x - camera.center.x) * scale,
-                     view_center.y + (world.y - camera.center.y) * scale};
+    double a = .5 * camera.center.x / HALF_TILE_W;
+    double b = .5 * camera.center.y / HALF_TILE_H;
+    return (CityCamera){b+a,b-a,camera.zoom};
+}
+
+Vector2 cell_screen(TownCamera camera, double x, double y)
+{
+    return city_screen(world_camera(camera),x,y);
+}
+
+float depth_screen(TownCamera camera, double depth)
+{
+    return view_center.y + (depth*(HALF_TILE_H*.5)-camera.center.y)*zoom_scale(camera.zoom);
 }
 
 Vector2 screen_grid(TownCamera camera, Vector2 point)
@@ -67,11 +98,26 @@ Vector2 screen_grid(TownCamera camera, Vector2 point)
     return unproject(world);
 }
 
+static bool projected_cell(CityCamera camera, Vector2 point, Cell *out)
+{
+    double z = zoom_scale(camera.zoom);
+    double a = ((double)point.x-view_center.x)/(2*HALF_TILE_W*z);
+    double b = ((double)point.y-view_center.y)/(2*HALF_TILE_H*z);
+    // Shared edges belong to the higher coordinate. A fractional pan can
+    // put an exact tie a few millionths of a tile below the half step.
+    // This tolerance is under 0.001 screen pixels even at maximum zoom.
+    double x = floor(camera.x + b + a + .500005);
+    double y = floor(camera.y + b - a + .500005);
+    if (!(x >= INT_MIN && x <= INT_MAX && y >= INT_MIN && y <= INT_MAX)) return false;
+    *out = (Cell){(int)x,(int)y};
+    return true;
+}
+
 Cell screen_cell(TownCamera camera, Vector2 point)
 {
-    Vector2 cell = screen_grid(camera, point);
-    // Shared edges belong to the higher coordinate, even outside the map.
-    return (Cell){(int)floorf(cell.x + 0.5f), (int)floorf(cell.y + 0.5f)};
+    Cell cell;
+    if (!projected_cell(world_camera(camera),point,&cell)) return (Cell){INT_MIN,INT_MIN};
+    return cell;
 }
 
 enum { SIDE = -80, NORTH = -32, SOUTH = 56 };
@@ -132,15 +178,20 @@ static void clamp_center(TownCamera *camera)
                              fminf(last, fmaxf(1, cell.y)));
 }
 
-void camera_pan(TownCamera *camera, Vector2 screen_delta)
+void story_pan(TownCamera *camera, Vector2 screen_delta)
 {
     float scale = zoom_scale(camera->zoom);
     camera->center.x -= screen_delta.x / scale;
     camera->center.y -= screen_delta.y / scale;
+}
+
+void camera_pan(TownCamera *camera, Vector2 screen_delta)
+{
+    story_pan(camera,screen_delta);
     clamp_center(camera);
 }
 
-void camera_zoom(TownCamera *camera, int steps, Vector2 screen_anchor)
+void story_zoom(TownCamera *camera, int steps, Vector2 screen_anchor)
 {
     int next = zoom_level((long long)camera->zoom + steps);
     if (next == camera->zoom) return;
@@ -150,5 +201,43 @@ void camera_zoom(TownCamera *camera, int steps, Vector2 screen_anchor)
     camera->center.x += (screen_anchor.x - view_center.x) * shift;
     camera->center.y += (screen_anchor.y - view_center.y) * shift;
     camera->zoom = next;
+}
+
+void camera_zoom(TownCamera *camera, int steps, Vector2 screen_anchor)
+{
+    story_zoom(camera,steps,screen_anchor);
     clamp_center(camera);
+}
+
+Vector2 city_screen(CityCamera camera, double x, double y)
+{
+    double dx = x-camera.x, dy = y-camera.y, z = zoom_scale(camera.zoom);
+    return (Vector2){view_center.x + z*HALF_TILE_W*(dx-dy),
+                     view_center.y + z*HALF_TILE_H*(dx+dy)};
+}
+
+bool city_pick(CityCamera camera, Vector2 point, Cell *out)
+{
+    return out && in_view(point) && projected_cell(camera,point,out);
+}
+
+static void city_shift(CityCamera *camera, double dx, double dy)
+{
+    double a = dx/(2*HALF_TILE_W), b = dy/(2*HALF_TILE_H);
+    camera->x = fmax(INT_MIN,fmin(INT_MAX,camera->x+b+a));
+    camera->y = fmax(INT_MIN,fmin(INT_MAX,camera->y+b-a));
+}
+
+void city_pan(CityCamera *camera, Vector2 delta)
+{
+    double z = zoom_scale(camera->zoom);
+    city_shift(camera,-delta.x/z,-delta.y/z);
+}
+
+void city_zoom(CityCamera *camera, int steps, Vector2 anchor)
+{
+    int next = zoom_level((long long)camera->zoom + steps);
+    double shift = 1.0/zoom_scale(camera->zoom)-1.0/zoom_scale(next);
+    city_shift(camera,(anchor.x-view_center.x)*shift,(anchor.y-view_center.y)*shift);
+    camera->zoom = next;
 }

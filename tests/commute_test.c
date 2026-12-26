@@ -480,6 +480,10 @@ static void builder(void)
 {
     construction((Cell){23,14});
     Walker *w = &game.walkers[PATRICK];
+    CHECK(lot_eta(&game,BAKERY_LOT) == 60*SIM_HZ && day_skip_cost(&game.day,BAKERY_LOT) == 2);
+    game.fast = true;
+    CHECK(lot_eta(&game,BAKERY_LOT) == 3*SIM_HZ); // Still en route.
+    game.fast = false;
     walk_step(&game,4);
     CHECK(w->elapsed == 4 && w->position.y < 14 && w->position.y > 13);
     CHECK(game.day.builder == -(BAKERY_LOT+1) && !game.dirty);
@@ -489,6 +493,12 @@ static void builder(void)
         CHECK(!w->teleport && w->phase == STROLL && !w->doorway);
     }
     CHECK(game.day.builder == BAKERY_LOT+1 && game.dirty);
+    CHECK(lot_eta(&game,BAKERY_LOT) == 30*SIM_HZ);
+    game.fast = true;
+    CHECK(lot_eta(&game,BAKERY_LOT) == 45 && day_skip_cost(&game.day,BAKERY_LOT) == 2);
+    CHECK(site_eta(&game,41,BAKERY_LOT+1) == 2 && site_eta(&game,41,0) == 3);
+    CHECK(site_eta(&game,1,BAKERY_LOT+1) == 1 && !site_eta(&game,0,BAKERY_LOT+1));
+    game.fast = false;
     CHECK(w->position.x == 23 && w->position.y == 11 && w->left && !w->uphill);
     walk_reset(&game);
     walk_step(&game,TRIP_LIMIT);
