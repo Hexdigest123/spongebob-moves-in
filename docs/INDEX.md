@@ -1731,7 +1731,7 @@ continue through cancellation, completion and later rounds.
 | Projects and pickup notices | `src/{city_menu.c,city_menu.h,game.h,story.c,editor.c,restaurant.c,platform/loop.c,ui/city.c,ui/menus.c}`, `tests/city_menu_test.c`, `packaging/controls.txt`, `docs/progression.html` | Follow a civilian from a dish, review credited servings, cancel with confirmation, finish and claim once. |
 | Festival Pennants | `assets/desktop/festival-pennants.{svg,png}`, `src/catalog.{c,h}`, `CMakeLists.txt` | Original bamboo posts and three pennants. References in the supplied library: `assets/moves-in/shared/{events/SBPartyBanner.png,decorations/icon_Spongebob_Flag.png,frames/debrisdeco/GarlandWrappedPole.png}`. The 264×330 export has its pivot at (132,264), midway along the back tile edge. Repeat by (192,96) or flip across the vertical axis. |
 | Permanent prize and storage | `src/core/{pennants.c,pennants.h,city.c,housing.c,branches.c}`, `src/{pennants.c,editor.h,platform/input.c,ui/neighborhood.c,ui/decor.c,ui/widgets.h}`, `tests/pennants_test.c` | Claim into Build → Decor → Storage even on a full map. Use the one-based claim number in actions and the permanent 64-bit ID in the city. Place, move, flip and store for free. Keep house entrances and roads clear. |
-| Drawing and picking | `src/render/{homes.c,homes.h,landscape.c,lighting.c,shadows.c,town.c}`, `tests/branch_render_test.c` | Place on signed cells and check transparent spaces, both back edges, repeated posts, a bend, foreground walkers, night lighting and previews. At equal depth the flags draw after the shop regardless of purchase order. |
+| Drawing and picking | `src/render/{homes.c,homes.h,landscape.c,lighting.c,shadows.c,town.c}`, `tests/branch_render_test.c` | Place on signed cells and check transparent spaces, both back edges, repeated posts, a bend, foreground walkers, night lighting and previews. For a depth tie, draw rear posts behind the sign and front posts over the shop, regardless of purchase order. |
 
 `BBCO` (Wave 52) stores an active festival or any earned lengths in
 `src/core/city_save.c`. It accepts zero paid pots. After the counters,
@@ -2301,8 +2301,9 @@ runtime exports separate from this source library.
   work among subagents in each wave. Integrate their changes, run silent QA
   on disposable saves and post the example and results on the owning ticket.
   Move it to In Review. Use Claude Opus 5.6 (`claude-agent/opus#xhigh`) for
-  independent review. For visual changes, show the player the muted demo
-  during that review and record their feedback before proceeding. Keep one
-  asset in production or review at a time. Routine functional checks such
+  independent review. Follow the player's current demo preference on HEX-573:
+  use silent captures for changes within the established design. For new
+  designs, get player feedback before proceeding. Keep one asset in
+  production or review at a time. Routine functional checks such
   as buying a fourth shop can be verified automatically. Fix and retest
   findings before closing completed work. See HEX-573 for player decisions.

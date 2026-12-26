@@ -226,7 +226,7 @@ static void reward_portrait(const Ui *ui, int who, Vector2 p, float r, Color tin
     Rectangle src = {0,0,t.width,t.height};
     if (t.height > t.width) {
         src.height *= .48f;
-        if (who == KRABS) src.height = 179; // Include both eye stalks.
+        if (who == KRABS) src = (Rectangle){30,32,76,115}; // Eyes and smile at half size.
         if (who == SPONGEBOB) src.height = 157;
         if (who == SQUIDWARD) src.height = 96;
         if (who == SANDY) src = (Rectangle){58,0,96,121}; // Padded helmet pose.

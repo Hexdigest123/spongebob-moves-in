@@ -471,7 +471,8 @@ static bool covered(const Game *g, const LightScene *scene, Sprite s, const Art 
     for (size_t j = scene->homes.count; j > 0; --j) {
         HomeSprite other = scene->homes.items[j-1];
         if (before_lot(other,s.depth) ||
-            (!other.foreground && other.depth == s.depth && home_sprite_id(other) <= s.address.id)) break;
+            (!other.foreground && !other.pennant && other.depth == s.depth &&
+             home_sprite_id(other) <= s.address.id)) break;
         if (home_sprite_hit(g,art,other,p)) return true;
     }
     for (int j = 0; j < scene->count; ++j) {

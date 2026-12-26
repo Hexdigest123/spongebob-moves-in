@@ -55,7 +55,7 @@ typedef struct {
     Rectangle box;
     double depth; // Twice the sum of the feet's grid coordinates, like object_depth().
     float opacity;
-    bool fish, foreground;
+    bool fish, foreground, rear_pennant;
 } HomeSprite;
 
 typedef struct {
@@ -104,8 +104,8 @@ static inline const int *home_sprite_timer(HomeSprite s)
 
 static inline bool before_lot(HomeSprite s, int64_t depth)
 {
-    // At a tie, pedestrians precede Story lots, then City objects in ID order.
-    return !s.foreground && (s.depth < depth || (s.depth == depth && s.fish));
+    // At a tie: walkers, rear pennants, Story lots, City buildings, front pennants.
+    return !s.foreground && (s.depth < depth || (s.depth == depth && (s.fish || s.rear_pennant)));
 }
 
 static inline bool located_address(const Game *g, CityId id)

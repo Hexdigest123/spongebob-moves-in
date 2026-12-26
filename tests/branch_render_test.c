@@ -434,15 +434,36 @@ static void pennants(void)
         next->at = (Cell){0};
         CHECK(pick(joint) == first->id && !pick(corner));
     }
-    // A pennant beside the front corner of a 3x5 grill has the same
-    // depth as its roof. A later purchase must leave the flags visible.
-    CityBranch grill = {.id=CITY_DYNAMIC+2,.at={-4,-1},.station=GRILL,.number=3};
-    city.branches = &grill;
-    city.branch_count = 1;
-    HomeView tied = scene_homes(&game,&art);
-    CHECK(tied.count == 2 && tied.items[0].depth == tied.items[1].depth);
-    CHECK(tied.items[0].branch == &grill && tied.items[1].pennant == first);
-    free_home_view(tied);
+    // Both corners of a 3x5 grill tie its center depth. The front length
+    // should cover the shop, the rear one should disappear behind its sign.
+    for (int facing = 0; facing < 2; ++facing) {
+        City *block = game.city = city_import(&game.day,42);
+        CHECK(block);
+        CityBranch grill = {.at={12,12},.station=GRILL,.number=3,.facing=facing};
+        block->branches = &grill;
+        block->branch_count = 1;
+        block->pennants = pair;
+        block->pennant_count = 2;
+        game.camera.center = project(13,14);
+        next->placed = true;
+        first->at = facing ? (Cell){12,15} : (Cell){15,12};
+        next->at = facing ? (Cell){16,11} : (Cell){11,16};
+        for (int later = 0; later < 2; ++later) {
+            grill.id = later ? CITY_DYNAMIC+3 : CITY_DYNAMIC;
+            next->id = CITY_DYNAMIC+1;
+            first->id = CITY_DYNAMIC+2;
+            city_occupy(block,branch_object(&grill),oriented(footprints[KRUSTY_KRAB],facing),grill.id);
+            HomeView tied = scene_homes(&game,&art);
+            CHECK(tied.count == 3 && tied.items[1].branch == &grill);
+            CHECK(tied.items[0].depth == tied.items[1].depth && tied.items[1].depth == tied.items[2].depth);
+            CHECK(tied.items[0].pennant == next && before_lot(tied.items[0],tied.items[1].depth));
+            CHECK(tied.items[2].pennant == first && !before_lot(tied.items[2],tied.items[1].depth));
+            free_home_view(tied);
+        }
+        block->branches = NULL;
+        block->pennants = NULL;
+        city_free(block);
+    }
     game.city = saved;
     art.masks[kind] = (Image){0};
     art.objects[kind] = (Texture2D){0};

@@ -32,8 +32,7 @@ static int compare_sprites(const void *a, const void *b)
     if (x->foreground && x->fish != y->fish) return x->fish ? 1 : -1;
     if (x->depth != y->depth) return x->depth < y->depth ? -1 : 1;
     if (x->fish != y->fish) return x->fish ? -1 : 1;
-    // At equal depth keep the thin pennant posts in front of shop roofs,
-    // even if the shop was bought later. Picking uses the same ordering.
+    if (x->rear_pennant != y->rear_pennant) return x->rear_pennant ? -1 : 1;
     if (!!x->pennant != !!y->pennant) return x->pennant ? 1 : -1;
     CityId a_id = home_sprite_id(*x), b_id = home_sprite_id(*y);
     return (a_id > b_id) - (a_id < b_id);
@@ -53,6 +52,23 @@ static bool append(HomeView *view, size_t *capacity, HomeSprite sprite)
     return true;
 }
 
+// A 3x5 shop has two corners at the same depth as its center. Only the
+// pennant against the rear edge belongs behind the sign. Compute one sort
+// key per length so ties stay transitive even with several adjacent shops.
+static bool rear_pennant(const City *city, Cell at, double depth)
+{
+    Cell ahead[] = {{at.x+1,at.y},{at.x,at.y+1}};
+    for (int i = 0; i < 2; ++i) {
+        CityId id = city_at(city,ahead[i]);
+        CityRecord r;
+        if (!id || !city_get(city,id,&r) || r.type != CITY_BUILDING) continue;
+        Object o = r.building.object;
+        Footprint fp = oriented(footprints[o.kind],r.building.facing);
+        if (depth == 2*((double)o.x+o.y)+fp.w+fp.h-2) return true;
+    }
+    return false;
+}
+
 static bool append_object(const Game *g, const Art *art, Rectangle area, HomeView *view,
                           size_t *capacity, HomeSprite s)
 {
@@ -63,6 +79,7 @@ static bool append_object(const Game *g, const Art *art, Rectangle area, HomeVie
     if (!CheckCollisionRecs(s.box,area)) return true;
     Footprint fp = oriented(footprints[o.kind],facing);
     s.depth = 2*((double)o.x+o.y)+fp.w+fp.h-2;
+    if (s.pennant) s.rear_pennant = rear_pennant(g->city,s.pennant->at,s.depth);
     s.opacity = 1;
     s.foreground = located_address(g,home_sprite_id(s));
     return append(view,capacity,s);
