@@ -23,12 +23,13 @@ static const CityMilestone goals[] = {
     {{5,20},GRILL,2}, {{10,50},SHAKE_BAR,2}, {{15,100},STATION_COUNT,2},
     {{25,200},STATION_COUNT,3}, {{35,300},STATION_COUNT,4}, {{45,400},STATION_COUNT,5},
     {{55,500},STATION_COUNT,6}, {{65,600},STATION_COUNT,7}, {{75,700},STATION_COUNT,8},
-    {{85,800},STATION_COUNT,9}, {{95,900},STATION_COUNT,10}, {{105,1000},STATION_COUNT,11}
+    {{85,800},STATION_COUNT,9}, {{95,900},STATION_COUNT,10}, {{105,1000},STATION_COUNT,11},
+    {{115,1100},STATION_COUNT,12}
 };
 static const CityProgress maximum = {UINT64_MAX,UINT64_MAX};
 static const CityGrowers growers[] = {
     {0}, {3,0,0}, {6,0,0}, {12,24,6}, {24,48,12}, {36,72,18}, {48,96,24}, {60,120,30},
-    {72,144,36}, {84,168,42}, {96,192,48}
+    {72,144,36}, {84,168,42}, {96,192,48}, {108,216,54}
 };
 static const struct {
     int last_plot_job, crops, last_pot_job, flowers;
@@ -305,6 +306,16 @@ static void switch_towns(void)
     CHECK(city_plot_limit(city,&day) == 101 && !city_branch_count(city));
     save(b,"BBC6");
     load(b,85,800,10);
+    grow(95);
+    serve_until(899);
+    stage(city_progress(city),10);
+    serve_until(900);
+    stage(city_progress(city),11);
+    // The market and florist still need their original Story purchases.
+    CHECK(city_plot_limit(city,&day) == 101 && city_orchard_capacity(city,&day) == STORY_TREES &&
+          !city_pot_limit(city,&day) && !city_branch_count(city));
+    save(b,"BBC6");
+    load(b,95,900,11);
     city_free(city);
     CHECK(!remove(a) && !remove(b));
 }

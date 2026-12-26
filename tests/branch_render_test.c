@@ -11,6 +11,7 @@
 #include <rlgl.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #define CHECK(expr) do { if (!(expr)) { \
     fprintf(stderr,"%s:%d: %s\n",__FILE__,__LINE__,#expr); exit(EXIT_FAILURE); \
@@ -39,10 +40,14 @@ static void record_digit(Font font, const char *text, Vector2 p, float size, flo
         ++timers;
         return;
     }
-    CHECK(tint.a && text[0] == '0'+drawing.number && !text[1]);
+    char expected[16];
+    snprintf(expected,sizeof expected,"%d",drawing.number);
+    CHECK(tint.a && !strcmp(text,expected));
     Vector2 m = MeasureTextEx(font,text,size,spacing);
     CHECK(m.x > 0 && m.x <= drawing.max_width*drawing.scale);
-    if (drawing.kind != KELPSHAKE) {
+    if (drawing.number >= 10) {
+        CHECK(shop_plate_limit(drawing) == drawing.max_width);
+    } else if (drawing.kind != KELPSHAKE) {
         CHECK(shop_plate_limit(drawing) == SINGLE_PLATE_WIDTH);
         CHECK(size == 25*drawing.scale && m.x+20*drawing.scale <= SINGLE_PLATE_WIDTH*drawing.scale);
     }
@@ -411,7 +416,7 @@ static void located_shop(CityBranch *row, int index, Viewport window)
 // select that address, even when the neighboring queue spills into its column.
 static void chain_pickups(CityBranch *row, int food, Viewport window)
 {
-    CHECK(city_branch_count(game.city) == 64 && game.town.count+city_branch_count(game.city) == 72);
+    CHECK(city_branch_count(game.city) == 72 && game.town.count+city_branch_count(game.city) == 80);
     Station station = row->station;
     int slots = gift_item(food) ? GIFT_SLOTS : station == FREEZER ? FREEZER_COUNT : branch_slots(station);
     for (int i = 0; i < BRANCH_LIMIT-1; ++i) {
@@ -481,7 +486,7 @@ static void chain_pickups(CityBranch *row, int food, Viewport window)
 }
 
 // Put the visible chain last. At full capacity, Find and the last pickup
-// must use purchase index 63 even though only eight branches are in view.
+// must use purchase index 71 even though only nine branches are in view.
 static int offscreen_chains(CityBranch *branches, Station visible)
 {
     int count = 0;
@@ -541,7 +546,7 @@ static void badges(Station station, int rear_cell, Image sheet, int food)
     City *saved = game.city;
     City chain = {.story=&game.day,.branches=branches,.branch_capacity=BRANCH_SITE_COUNT};
     game.city = &chain;
-    // Keep half a spacing beyond both end plates. Nine shops need a
+    // Keep half a spacing beyond both end plates. Ten shops need a
     // wider window even at minimum zoom. Keep the half-size mouse test.
     float mid = step*(number-1)*.5f, span = number*project(step,-step).x;
     int width = (int)ceilf(fmaxf(VIEW_W,span*zoom_scale(ZOOM_MIN))*.5f);
@@ -985,7 +990,7 @@ static void builder(int number)
     CityQuote q;
     for (int x = 0; x >= -1; --x)
         CHECK(city_quote(city,(Cell){x,1},&q) && city_purchase(city,q));
-    // The ninth address needs room for six older grills behind the two sites.
+    // Leave room for the older grills behind the two sites.
     if (number >= 9) CHECK(city_quote(city,(Cell){3,2},&q) && city_purchase(city,q));
     for (int y = 9; y < 18; ++y)
         for (int x = -9; x < 0; ++x)
@@ -1087,7 +1092,7 @@ int main(void)
         {OVEN,10,BUN},{FRUIT,15,APPLE},{JUICER,13,APPLE_JUICE},{FREEZER,14,SEA_SALT},
         {FLORIST,12,BOUQUET},{PERFUMERY,-1,CAPSIZE},{SHAKE_BAR,-1,KELP_SHAKE},{GRILL,8,PATTY}
     };
-    CHECK(BRANCH_LIMIT == 9 && sizeof shops/sizeof *shops == 8);
+    CHECK(BRANCH_LIMIT == 10 && sizeof shops/sizeof *shops == 8);
     for (int number = 2; number <= BRANCH_LIMIT; ++number) {
         shop.number = number;
         for (size_t i = 0; i < sizeof shops/sizeof *shops; ++i) {

@@ -83,16 +83,20 @@ static void compact_job(Ui *ui, Action collect, Job job, int boost, Rectangle r,
                       stacked ? (Rectangle){x - 18, y - 34, 36, 36} :
                                 (Rectangle){x - 64, y - 22, 44, 44};
     if (number) {
-        float cx = stacked ? x-14 : x-53;
-        if (stacked) icon.x = x+1;
+        // Make space for three digits inside the card, including a full
+        // twelve-column row. Keep the timer and pickup label in place.
+        bool triple = number >= 100;
+        float cx = stacked ? x-14 : triple ? x-50 : x-53;
+        float width = triple ? 32 : 23;
+        if (stacked) icon.x = x+(triple ? 5 : 1);
         const char *text = TextFormat("%d",number);
         float cy = stacked ? y-16 : y;
         if (ready) {
             Font font = ui_font(&ui->art->title);
-            ui_text(ui,font,text,(Vector2){cx,cy},ui_fit(font,text,20,23),UI_CREAM);
-        } else label(ui,text,cx,cy,23,20,UI_SEA);
+            ui_text(ui,font,text,(Vector2){cx,cy},ui_fit(font,text,20,width),UI_CREAM);
+        } else label(ui,text,cx,cy,width,20,UI_SEA);
         if (!stacked) {
-            icon = (Rectangle){x-40,y-16,32,32};
+            icon = triple ? (Rectangle){x-33,y-13,26,26} : (Rectangle){x-40,y-16,32,32};
             x += 8;
         }
     }
@@ -175,9 +179,9 @@ static void garden_tabs(Ui *ui, GardenPage page, int slots, int boost)
         }
         GardenPage span = planting_page(g->station,slots,p);
         int first = span.first+1, last = span.end;
-        const char *range = g->station == POTS ? TextFormat("Pots %d-%d",first,last) :
-                            first == last ? TextFormat("Plot %d",first) :
-                            TextFormat(compact ? "%d-%d" : "Plots %d-%d",first,last);
+        const char *range = first == last ? TextFormat(g->station == POTS ? "Pot %d" : "Plot %d",first) :
+                            compact ? TextFormat("%d-%d",first,last) :
+                            TextFormat(g->station == POTS ? "Pots %d-%d" : "Plots %d-%d",first,last);
         if (!selected && !compact) range = TextFormat(p ? "%s  >" : "<  %s",range);
         Font f = ui_font(&ui->art->title);
         ui_text(ui,f,range,(Vector2){x,y-(stacked ? 9 : 1)},ui_fit(f,range,stacked ? 21 : 26,title-20),

@@ -347,6 +347,45 @@ static int beside_build(const Layout *layout, Vector2 *cells, int count)
     return count;
 }
 
+// On the fullest streets, use the gaps between the fixed HUD controls.
+// These pairs sit 22 or more units below the top row and at least 24
+// above the street. Skip the gap beside the level alert on the upper line.
+static int rail_gaps(const Layout *layout, Vector2 *cells, int count)
+{
+    Rectangle v = view_bounds();
+    const float gaps[] = {v.x+12,560,732,904,1015-v.x,1099-v.x,1183-v.x,1268-v.x};
+    for (int y = 84; y >= 36 && count < layout->count; y -= 48)
+        for (size_t i = 0; i < sizeof gaps/sizeof *gaps && count < layout->count; ++i) {
+            Vector2 p = {gaps[i],v.y+y};
+            if (CheckCollisionCircles(p,12,(Vector2){716,v.y+28},15)) continue;
+            if (clear_of_hud(layout,p,12)) cells[count++] = p;
+        }
+    return count;
+}
+
+// Keep the journal and worker strip free. Leave space for the text,
+// hover art and shadows of the controls along the lower edge.
+static int lower_gaps(const Layout *layout, Vector2 *cells, int count)
+{
+    Rectangle v = view_bounds();
+    // Under the speed button, then under Finds and Move.
+    for (int i = 0; i < 15 && count < layout->count; ++i) {
+        float x = i < 5 ? v.x+410+i*22 : 766-v.x+(i-5)*22;
+        Vector2 p = {x,708-v.y};
+        if (clear_of_hud(layout,p,12)) cells[count++] = p;
+    }
+    // Between the four round buttons. The street ends at y=564.
+    static const Vector2 gaps[] = {
+        {867,666},{867,687},{984,670},{984,691},{1104,670},{1104,691},
+        {1118,708},{1238,708},{970,586},{992,586},{1094,586}
+    };
+    for (size_t i = 0; i < sizeof gaps/sizeof *gaps && count < layout->count; ++i) {
+        Vector2 p = {gaps[i].x-v.x,gaps[i].y-v.y};
+        if (clear_of_hud(layout,p,12)) cells[count++] = p;
+    }
+    return count;
+}
+
 static void place_markers(Layout *layout)
 {
     if (!layout->count) return;
@@ -421,6 +460,8 @@ static void place_markers(Layout *layout)
     }
     if (count < layout->count) count = above_rail(layout,cells,count);
     if (count < layout->count) count = beside_build(layout,cells,count);
+    if (count < layout->count) count = rail_gaps(layout,cells,count);
+    if (count < layout->count) count = lower_gaps(layout,cells,count);
     if (count < layout->count) layout->count = count;
     for (int i = 0; i < layout->count; ++i) {
         Marker *m = &layout->markers[i];
