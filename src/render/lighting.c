@@ -439,8 +439,9 @@ static bool source_sprite(const LightScene *scene, size_t i, Sprite *s)
     if (i < (size_t)scene->count) *s = scene->lots[i];
     else {
         HomeSprite entry = scene->homes.items[i-scene->count];
-        if (entry.fish) return false;
-        bool site = *home_sprite_timer(entry) > 0;
+        const int *timer = home_sprite_timer(entry);
+        if (!timer) return false; // Fish and pennants still mask lights behind them.
+        bool site = *timer > 0;
         int kind = home_sprite_object(entry).kind;
         if (site && (!entry.branch || (entry.branch->number == 2 &&
             kind != FLOWER_SHOP && kind != PERFUME_SHOP))) return false;
@@ -470,7 +471,8 @@ static bool covered(const Game *g, const LightScene *scene, Sprite s, const Art 
     for (size_t j = scene->homes.count; j > 0; --j) {
         HomeSprite other = scene->homes.items[j-1];
         if (before_lot(other,s.depth) ||
-            (!other.foreground && other.depth == s.depth && home_sprite_id(other) <= s.address.id)) break;
+            (!other.foreground && !other.pennant && other.depth == s.depth &&
+             home_sprite_id(other) <= s.address.id)) break;
         if (home_sprite_hit(g,art,other,p)) return true;
     }
     for (int j = 0; j < scene->count; ++j) {
@@ -798,7 +800,7 @@ static void site_ink(const Game *g, const Art *art, const LightScene *scene, Spr
     Rectangle sign = home_barricade(g,home,badge);
     Vector2 center = {sign.x+sign.width*.5f,sign.y+sign.height*.5f};
     if (!covered(g,scene,s,art,center))
-        draw_site_timer(art,sign,b->construction,g->day.builder == branch_target(b->station,b->number),
+        draw_site_timer(g,art,sign,b->construction,branch_target(b->station,b->number),
                         city_work_queued(g->city,&g->day,&b->construction),opacity);
 }
 
@@ -864,7 +866,7 @@ void draw_lighting(const Game *g, const Art *art)
 void preview_light(const Game *g, const Art *art, Rectangle box)
 {
     float night = night_amount(g->sky_ticks);
-    if (night <= .08f) return;
+    if (night <= .08f || !windows(g->preview.kind,g->preview_flipped)[0].rx) return;
     Sprite s = {box,g->preview.kind,0,g->moving,true,g->preview_flipped,
                 light_address(g,g->preview,g->moving)};
     float z = zoom_scale(g->camera.zoom);

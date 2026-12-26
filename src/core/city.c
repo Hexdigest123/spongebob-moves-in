@@ -12,17 +12,22 @@
 // renumber the buildings, orders, trees and lights that follow it.
 enum {
     OPENING_ID = 1, LOT_ID = 256, PLOT_ID = 512, TREE_ID = 768,
-    LIGHT_ID = 1024, JOB_ID = 1280,
+    LIGHT_ID = 1024, MORE_TREES_ID = 1056, JOB_ID = 1280,
+    FIRST_TREES = LIGHT_ID-TREE_ID,
     STORY_RECORDS = DAY_OPENING+LOT_COUNT+EXTRA_PLOTS+TREE_LIMIT+LIGHT_LIMIT+JOB_COUNT
 };
-_Static_assert(DAY_OPENING < 256 && LOT_COUNT < 256 && EXTRA_PLOTS < 256 &&
-               TREE_LIMIT < 256 && LIGHT_LIMIT < 256 && JOB_COUNT < 256,
+_Static_assert(OPENING_ID+DAY_OPENING <= LOT_ID && LOT_ID+LOT_COUNT <= PLOT_ID &&
+               PLOT_ID+EXTRA_PLOTS <= TREE_ID && LIGHT_ID+LIGHT_LIMIT <= MORE_TREES_ID &&
+               MORE_TREES_ID+TREE_LIMIT-FIRST_TREES <= JOB_ID && JOB_ID+JOB_COUNT <= CITY_DYNAMIC,
                "Review reserved Story IDs before extending a category");
 _Static_assert(DAY_EDGE == 9 && TOWN_SIZE == 4*DAY_EDGE, "Story parcel migration");
 
 static int parcel_axis(int v)
 {
-    return v/DAY_EDGE - (v%DAY_EDGE < 0);
+    // Shift by whole parcels so unsigned division rounds down even at INT_MIN.
+    const int64_t bias = 1 - INT_MIN/DAY_EDGE;
+    uint64_t shifted = (uint64_t)(v + bias*DAY_EDGE);
+    return (int)((int64_t)(shifted/DAY_EDGE) - bias);
 }
 
 Cell city_parcel(Cell world)
@@ -269,21 +274,40 @@ int city_root_kind(const City *city, Cell c)
 
 bool city_obstacle(const City *city, Cell c) { return city_root_kind(city,c) >= 0; }
 
-int city_step_cost(const City *city, Cell c)
+static inline int step_cost(const City *city, const CityParcel *p, Cell c)
 {
-    const CityParcel *p = parcel_at(city,city_parcel(c));
     if (!p) return 0;
-    int i = local_cell(c);
-    if (p->occupant[i] || (p->roots[i] && !(p->edits[i] & CITY_CLEAR_0))) return 0;
+    int x = c.x-p->at.x*DAY_EDGE, y = c.y-p->at.y*DAY_EDGE;
+    int i = y*DAY_EDGE+x;
+    // Read all three fields together; a cleared root never blocks a step.
+    unsigned edits = p->edits[i];
+    bool root = (p->roots[i] != 0) & !(edits & CITY_CLEAR_0);
+    if (p->occupant[i] | root) return 0;
     // An outer clearing job always has its root until collection. Original
     // scenery only blocks passage while one of its pieces is being cleared.
-    if ((city->attached || city->expanded_save) && town_inside(c)) {
+    if ((unsigned)p->at.x < 4 && (unsigned)p->at.y < 4 && (city->attached || city->expanded_save)) {
         for (int j = 0; j < CLEAR_JOB_COUNT; ++j) {
             const ClearingJob *job = &city->story->clearing[j];
             if (job->kind && job->cell.x == c.x && job->cell.y == c.y) return 0;
         }
     }
-    return p->edits[i] & CITY_ROAD ? 1 : 3;
+    return edits & CITY_ROAD ? 1 : 3;
+}
+
+int city_step_cost(const City *city, Cell c)
+{
+    return step_cost(city,parcel_at(city,city_parcel(c)),c);
+}
+
+int city_route_step(const City *city, Cell c, CitySteps *steps)
+{
+    // Nearby cells usually share a parcel. Resolve collisions by checking
+    // both signed coordinates. Always read live occupancy and clearing jobs.
+    Cell at = city_parcel(c);
+    const CityParcel **slot = &steps->parcels[(unsigned)at.y%CITY_STEP_SIDE][(unsigned)at.x%CITY_STEP_SIDE];
+    const CityParcel *p = *slot;
+    if (!p || p->at.x != at.x || p->at.y != at.y) *slot = p = parcel_at(city,at);
+    return step_cost(city,p,c);
 }
 
 // The Story array is authoritative for Story-vs-Story overlaps. Its previous
@@ -304,7 +328,7 @@ static PlaceResult parcel_space(const City *city, Object o, Footprint f)
 
 PlaceResult city_check_story(const City *city, const Town *town, Object o, int moving, int facing)
 {
-    if (!city || !town) return PLACE_INVALID;
+    if (!city || !town || o.kind == FESTIVAL_PENNANTS) return PLACE_INVALID;
     PlaceResult result = day_check_facing(city->story,town,o,moving,facing);
     if (result != PLACE_OK) return result;
     Footprint f = oriented(footprints[o.kind],facing);
@@ -334,7 +358,7 @@ static bool clear_of_paths(const Town *town, Cell at, Footprint f)
 
 bool city_validate_layout(const City *city, const Town *town)
 {
-    if (!city || !town || town->count < DAY_OPENING || town->count > MAX_OBJECTS) return false;
+    if (!city_cursor_valid(city) || !town || town->count < DAY_OPENING || town->count > MAX_OBJECTS) return false;
     for (size_t i = 0; i < city->home_count; ++i)
         if (!clear_of_paths(town,city->homes[i].at,footprints[CIVILIAN_HOME])) return false;
     for (size_t i = 0; i < city->branch_count; ++i) {
@@ -342,10 +366,15 @@ bool city_validate_layout(const City *city, const Town *town)
         int kind = chain_kind(b->station);
         if (kind < 0 || !clear_of_paths(town,b->at,oriented(footprints[kind],b->facing))) return false;
     }
+    for (size_t i = 0; i < city->pennant_count; ++i) {
+        const CityPennant *p = city->pennants+i;
+        if (p->placed && (!clear_of_paths(town,p->at,footprints[FESTIVAL_PENNANTS]) ||
+                          city_at(city,p->at) != p->id)) return false;
+    }
     for (int i = 0; i < town->count; ++i) {
         Footprint f = town_footprint(town,footprints,i);
         Object o = town->objects[i];
-        if (f.w <= 0 || f.h <= 0 || o.x > INT_MAX-f.w || o.y > INT_MAX-f.h ||
+        if (o.kind == FESTIVAL_PENNANTS || f.w <= 0 || f.h <= 0 || o.x > INT_MAX-f.w || o.y > INT_MAX-f.h ||
             parcel_space(city,o,f) != PLACE_OK) return false;
     }
     return true;
@@ -403,7 +432,8 @@ bool city_undo_roads(City *city, size_t mark)
 bool city_clear(City *city, Cell c, int part)
 {
     CityParcel *p = parcel_at(city,city_parcel(c));
-    if (!p || (unsigned)part >= 2 || day_owned(city->story,c) || city_cleared(city,c,part)) return false;
+    if (!p || (unsigned)part >= 2 || day_owned(city->story,c) || city_at(city,c) ||
+        city_cleared(city,c,part)) return false;
     p->edits[local_cell(c)] |= CITY_CLEAR_0 << part;
     return true;
 }
@@ -427,10 +457,9 @@ static bool story_order(const FirstDay *day, int i, CityRecord *out)
 {
     Job job = day->kitchen.jobs[i];
     if (job.food == -1) return false;
-    Station station = job_station(i);
-    int ordinal = 0;
-    while (ordinal < JOB_COUNT && job_slot(station,ordinal) != i) ++ordinal;
-    if (ordinal == JOB_COUNT) return false;
+    int ordinal;
+    Station station = job_address(i,&ordinal);
+    if (station == STATION_COUNT) return false;
     CityOrder order = {story_kitchen(station,ordinal),station == FARM || station == POTS ? 0 : ordinal,job};
     *out = (CityRecord){.type=CITY_ORDER,.id=JOB_ID+i,.order=order};
     return true;
@@ -458,6 +487,13 @@ bool city_get(const City *city, CityId id, CityRecord *out)
             CivilianWish w = home->wish;
             *out = (CityRecord){.type=CITY_NEIGHBOR,.id=id,
                                 .neighbor={home->id,w.offer ? w.food : home->favorite,w.wait,w.served}};
+            return true;
+        }
+        const CityPennant *p = city_pennant_by_id(city,id);
+        if (p) {
+            CityBuilding b = {.object={FESTIVAL_PENNANTS,p->at.x,p->at.y},.facing=p->facing,
+                              .placement=p->placed ? CITY_PLACED : CITY_STORED};
+            *out = (CityRecord){.type=CITY_BUILDING,.id=id,.building=b};
             return true;
         }
     }
@@ -559,11 +595,16 @@ static bool story_records(City *city, const Town *town)
     int plots = day_slots(day,FARM)-START_PLOTS, trees = day_trees(day,-1);
     for (int i = 0; i < plots; ++i)
         if (!story_building(city,town,index++,PLOT_ID+i,0)) return false;
-    for (int i = 0; i < trees; ++i)
-        if (!story_building(city,town,index++,TREE_ID+i,0)) return false;
-    if (town->count-index != day_lights(day)) return false;
-    for (int i = 0; index < town->count; ++i,++index)
-        if (!story_building(city,town,index,LIGHT_ID+i,0)) return false;
+    // The town packs all trees together. Insert the lamps between the two
+    // tree ranges here so records stay sorted for binary search.
+    int lights = index+trees;
+    if (town->count-lights != day_lights(day)) return false;
+    for (int i = 0; i < trees && i < FIRST_TREES; ++i)
+        if (!story_building(city,town,index+i,TREE_ID+i,0)) return false;
+    for (int i = 0; lights+i < town->count; ++i)
+        if (!story_building(city,town,lights+i,LIGHT_ID+i,0)) return false;
+    for (int i = FIRST_TREES; i < trees; ++i)
+        if (!story_building(city,town,index+i,MORE_TREES_ID+i-FIRST_TREES,0)) return false;
 
     for (int i = 0; i < JOB_COUNT; ++i) {
         if (day->kitchen.jobs[i].food == -1) continue;
@@ -576,11 +617,13 @@ static bool story_records(City *city, const Town *town)
 
 static void index_story(City *city, const Town *town)
 {
-    int index = 0;
     for (size_t i = 0; i < city->used && city->records[i].id < CITY_DYNAMIC; ++i) {
         CityRecord *r = city->records+i;
         if (r->type != CITY_BUILDING || r->building.placement != CITY_PLACED) continue;
-        city_occupy(city,r->building.object,town_footprint(town,footprints,index++),r->id);
+        Object o = r->building.object;
+        Footprint size = o.kind == BOATING_SCHOOL && town->expanded_index_plus1 ?
+                         town->expanded_size : footprints[o.kind];
+        city_occupy(city,o,oriented(size,r->building.facing),r->id);
     }
     city_sync_roads(city,town);
 }
@@ -660,6 +703,7 @@ void city_free(City *city)
     free(city->records);
     free(city->homes);
     free(city->branches);
+    free(city->pennants);
     free(city->paving);
     free(city);
 }
@@ -768,8 +812,8 @@ static bool valid_owner(const City *city, const CityRecord *record)
 
 bool city_restore(City *city, CityRecord record)
 {
-    // Engineering records precede all permanent houses and shops.
-    if (!city || city->home_count || city->branch_count ||
+    // Engineering records precede all permanent houses, shops and prizes.
+    if (!city || city->home_count || city->branch_count || city->pennant_count ||
         record.id < city->next_id || record.id == UINT64_MAX) return false;
     if (record.type == CITY_BUILDING) {
         if (!city_can_place(city,record.building,0)) return false;

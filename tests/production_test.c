@@ -13,9 +13,18 @@
 
 static void saved_slots(void)
 {
-    const int slots[][24] = {
+    const int slots[][132] = {
         [FARM] = {0, 1, 2, 8, 9, 10, 11, 12, 13, 14, 15, 16,
-                  72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83},
+                  72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83,
+                  90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101,
+                  102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113,
+                  126, 127, 128, 129, 130, 131, 132, 133, 134, 135, 136, 137,
+                  144, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 155,
+                  162, 163, 164, 165, 166, 167, 168, 169, 170, 171, 172, 173,
+                  180, 181, 182, 183, 184, 185, 186, 187, 188, 189, 190, 191,
+                  198, 199, 200, 201, 202, 203, 204, 205, 206, 207, 208, 209,
+                  216, 217, 218, 219, 220, 221, 222, 223, 224, 225, 226, 227,
+                  234, 235, 236, 237, 238, 239, 240, 241, 242, 243, 244, 245},
         [GRILL] = {3, 4, 17, 18, 19, 20, 42},
         [OVEN] = {5, 6, 7, 21, 22, 23, 38},
         [HOME_KITCHEN] = {24, 29, 30, 31, 32, 33},
@@ -25,43 +34,71 @@ static void saved_slots(void)
         [CHUM_GRILL] = {36, 37, 41},
         [SHAKE_BAR] = {43, 44},
         [FREEZER] = {45, 46, 47, 48, 49, 50, 51},
-        [POTS] = {52, 53, 54, 55, 56, 57, 84, 85, 86, 87, 88, 89},
+        [POTS] = {52, 53, 54, 55, 56, 57, 84, 85, 86, 87, 88, 89,
+                  114, 115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125,
+                  138, 139, 140, 141, 142, 143, 156, 157, 158, 159, 160, 161,
+                  174, 175, 176, 177, 178, 179, 192, 193, 194, 195, 196, 197,
+                  210, 211, 212, 213, 214, 215, 228, 229, 230, 231, 232, 233,
+                  246, 247, 248, 249, 250, 251},
         [FLORIST] = {58, 59, 60, 61, 62, 63, 64},
         [PERFUMERY] = {65, 66, 67, 68, 69, 70, 71},
     };
-    const int counts[] = {24, 7, 7, 6, 3, 3, 2, 3, 2, 7, 12, 7, 7};
+    const int counts[] = {132, 7, 7, 6, 3, 3, 2, 3, 2, 7, 66, 7, 7};
     const int foods[] = {LETTUCE, PATTY, BUN, JELLIED_TOAST, APPLE, ORANGE_JUICE,
                          CHUM_CHUNKS, CHUM_PATTY, KELP_SHAKE, SEA_SALT, SEA_FLOWER, BOUQUET, CAPSIZE};
     Kitchen k;
     kitchen_init(&k);
     k.stock[TOAST] = HOME_COUNT;
-    k.coins = 256 + 7*8 + 12*20 + 12*3;
+    k.coins = 256 + 7*8 + 66*20 + 120*3;
     k.stock[SEA_FLOWER] = 49;
     k.stock[CUP_CORAL] = 14;
     k.stock[CHUM_CHUNKS] = 3;
     k.stock[FOOD_ORANGE] = 12;
     k.stock[FOOD_KELP] = 4;
-    CHECK(STORY_JOBS == 72 && CITY_PLOTS == 12 && CITY_POTS == 6 && JOB_COUNT == 90);
+    CHECK(CITY_GROWER_STEPS == 10 && CITY_PLOTS == 120 && CITY_POTS == 60);
+    CHECK(STORY_JOBS == 72 && JOB_COUNT == 252);
     for (Station s = FARM; s < STATION_COUNT; ++s) {
         CHECK(job_slot(s, -1) == -1 && job_slot(s, counts[s]) == -1);
+        CHECK(job_slot(s,INT_MAX) == -1 && job_slot(s,INT_MIN) == -1);
         for (int i = 0; i < counts[s]; ++i) {
             int slot = job_slot(s, i);
             CHECK(slot == slots[s][i] && job_station(slot) == s);
+            int ordinal = -1;
+            CHECK(job_address(slot,&ordinal) == s && ordinal == i);
             CHECK(kitchen_start(&k, slot, foods[s]));
         }
     }
     CHECK(job_slot(STATION_COUNT, 0) == -1 && job_slot((Station)-1, 0) == -1);
     CHECK(job_station(-1) == STATION_COUNT && job_station(JOB_COUNT) == STATION_COUNT);
+    const int invalid[] = {INT_MIN,-1,JOB_COUNT,INT_MAX};
+    for (size_t i = 0; i < sizeof invalid/sizeof *invalid; ++i) {
+        int ordinal = 0;
+        CHECK(job_address(invalid[i],&ordinal) == STATION_COUNT && ordinal == -1);
+        CHECK(job_station(invalid[i]) == STATION_COUNT);
+    }
     CHECK(kitchen_step(&k, 3600 * SIM_HZ));
-    for (int i = 0; i < JOB_COUNT; ++i)
+    for (int i = 0; i < JOB_COUNT; ++i) {
         CHECK(kitchen_collect_with_slots(&k, i, counts[job_station(i)]));
-    CHECK(k.stock[LETTUCE] == 49 && k.stock[PATTY] == 7 && k.stock[BUN] == 14);
+        CHECK(!kitchen_collect_with_slots(&k, i, counts[job_station(i)]));
+        if (i == 143) CHECK(k.stock[LETTUCE] == 121 && k.stock[SEA_FLOWER] == 30);
+        if (i == 161) CHECK(k.stock[LETTUCE] == 145 && k.stock[SEA_FLOWER] == 36);
+        if (i == 173) CHECK(k.stock[LETTUCE] == 169 && k.stock[SEA_FLOWER] == 36);
+        if (i == 179) CHECK(k.stock[LETTUCE] == 169 && k.stock[SEA_FLOWER] == 42);
+        if (i == 191) CHECK(k.stock[LETTUCE] == 193 && k.stock[SEA_FLOWER] == 42);
+        if (i == 197) CHECK(k.stock[LETTUCE] == 193 && k.stock[SEA_FLOWER] == 48);
+        if (i == 209) CHECK(k.stock[LETTUCE] == 217 && k.stock[SEA_FLOWER] == 48);
+        if (i == 215) CHECK(k.stock[LETTUCE] == 217 && k.stock[SEA_FLOWER] == 54);
+        if (i == 227) CHECK(k.stock[LETTUCE] == 241 && k.stock[SEA_FLOWER] == 54);
+        if (i == 233) CHECK(k.stock[LETTUCE] == 241 && k.stock[SEA_FLOWER] == 60);
+        if (i == 245) CHECK(k.stock[LETTUCE] == 265 && k.stock[SEA_FLOWER] == 60);
+    }
+    CHECK(k.stock[LETTUCE] == 265 && k.stock[PATTY] == 7 && k.stock[BUN] == 14);
     CHECK(k.stock[JELLIED_TOAST] == 6 && !k.stock[TOAST]);
     CHECK(!k.coins && k.stock[APPLE] == 6 && !k.stock[FOOD_ORANGE] && k.stock[ORANGE_JUICE] == 3);
     CHECK(k.stock[CHUM_CHUNKS] == 6 && k.stock[CHUM_PATTY] == 3);
     CHECK(!k.stock[FOOD_KELP] && k.stock[KELP_SHAKE] == 2);
     CHECK(k.stock[SEA_SALT] == 7);
-    CHECK(k.stock[SEA_FLOWER] == 12 && !k.stock[CUP_CORAL]);
+    CHECK(k.stock[SEA_FLOWER] == 66 && !k.stock[CUP_CORAL]);
     CHECK(k.stock[BOUQUET] == 7 && k.stock[CAPSIZE] == 7);
 }
 
@@ -235,10 +272,18 @@ static void pantry_limits(void)
         if (r->station == FARM) {
             CHECK(stock_limit(food,12) == 130 && stock_limit(food,18) == 190);
             CHECK(stock_limit(food,23) == 240 && stock_limit(food,24) == 250);
+            CHECK(stock_limit(food,48) == 490 && stock_limit(food,60) == 610);
+            CHECK(stock_limit(food,61) == 620 && stock_limit(food,72) == 730);
+            CHECK(stock_limit(food,73) == 740 && stock_limit(food,84) == 850);
+            CHECK(stock_limit(food,85) == 860 && stock_limit(food,96) == 970);
         }
         if (r->station == POTS) {
             CHECK(stock_limit(food,6) == 90 && stock_limit(food,7) == 100);
             CHECK(stock_limit(food,12) == 150);
+            CHECK(stock_limit(food,24) == 270 && stock_limit(food,30) == 330);
+            CHECK(stock_limit(food,31) == 340 && stock_limit(food,36) == 390);
+            CHECK(stock_limit(food,37) == 400 && stock_limit(food,42) == 450);
+            CHECK(stock_limit(food,43) == 460 && stock_limit(food,48) == 510);
         }
         for (int i = 0; i < FOOD_COUNT; ++i) CHECK(limit >= recipes[i].needs[food]);
 

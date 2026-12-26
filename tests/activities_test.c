@@ -214,6 +214,35 @@ static void crowded_street(void)
             CHECK(hit((Vector2){x,y}).type != ACT_MOMENT_CLAIM);
 }
 
+static int strip_claim(float x, float y)
+{
+    // Reserve all street space as if a full set of pickups was visible.
+    Rectangle street = {0,110,1280,450};
+    game.pointer = (Vector2){x,y};
+    Ui ui = {.game=&game,.art=&art,.live=true};
+    activity_hud_avoiding(&ui,&street,1);
+    CHECK(ui.act.type == ACT_WORK_CLAIM);
+    return ui.act.value;
+}
+
+static void crowded_strip(void)
+{
+    reset();
+    game.day.lots[DAVE_LOT] = (Cell){19,15};
+    for (int i = KRABS; i <= SQUIDWARD; ++i) {
+        CHECK(day_work_unlocked(&game.day,i));
+        game.walkers[i].position = screen_grid(game.camera,(Vector2){320+100*i,420});
+        game.day.work[i].phase = WORK_READY;
+    }
+    // Three claims across, two centered below. When Krabs leaves, the
+    // fourth claim moves to the spot above it instead of across the strip.
+    CHECK(strip_claim(572,610) == KRABS && strip_claim(636,610) == SPONGEBOB);
+    CHECK(strip_claim(700,610) == DAVE);
+    CHECK(strip_claim(668,674) == PATRICK && strip_claim(604,674) == SQUIDWARD);
+    game.walkers[KRABS].position = screen_grid(game.camera,(Vector2){-300,420});
+    CHECK(strip_claim(700,610) == PATRICK && strip_claim(636,674) == SQUIDWARD);
+}
+
 static Action work_hit(int who, Vector2 p)
 {
     game.worker = who;
@@ -635,6 +664,7 @@ int main(void)
     rewards();
     timers();
     crowded_street();
+    crowded_strip();
     karate();
     cooldowns();
     outdoor_jobs();

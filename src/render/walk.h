@@ -42,7 +42,7 @@ typedef struct {
     Cell build_mark;
     int build_site; // Signed builder assignment owning the reserved mark.
     bool build_left;
-    int approach; // Active travel ticks; negative during a bubble transfer.
+    int approach; // Travel ticks (detours only for a city builder); negative during a bubble transfer.
     FishingTrail trail; // Only the leader advances the shared target.
 } Walker;
 

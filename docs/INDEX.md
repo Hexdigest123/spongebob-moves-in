@@ -23,6 +23,7 @@ Review examples and feedback live on the corresponding Linear tickets.
 | Linux x86_64 AppImage | `packaging/linux/{build,verify}.sh`, `packaging/bikini-bottom.png` | HEX-498 · AppRun launches `usr/bikini-bottom` with the supplied libraries in `usr/lib/`. |
 | Offline package smoke mode | `src/main.c`, `src/platform/{smoke,intro}.{c,h}`, `CMakeLists.txt`, `tests/rig_data_test.c`, `packaging/{check.sh,linux/verify.sh,windows/verify.ps1}` | HEX-310, HEX-495 · `--smoke-test` needs a fresh disposable `TOWN_SAVE_PATH`. The build generates `town-media.inc` and `town-media.txt` from `town_asset()`. Check every installed file’s size and SHA-256, decode samples and frames, then save and resume production. No display or audio device needed. |
 | Save recovery and desktop progression | `src/core/{save.c,save_file.h,day_save.c,town.h}`, `src/{game.h,editor.c,editor.h}`, `src/platform/{loop.c,mixer.c}`, `src/ui/{menus.c,passport.c}`, `tests/{editor,core,save_recovery,progression,day_save}_test.c`, `CMakeLists.txt`, `packaging/controls.txt`, `docs/RELEASE.md` | HEX-10, HEX-31, HEX-310 · Story and Sandbox share the staged write and replacement routine. Exercise failed writes and replacements, interrupted saves, future versions, three independent slots, outstanding claims and the level 35 Passport. |
+| Concurrent saves and deletion | `src/core/{save.c,save_file.h,day_codec.h,day_save.c,city.h,city_internal.h,city_save.c}`, `src/platform/{loop,smoke}.c`, `src/{game.h,editor.c,ui/menus.c}`, `tests/{save_race,save_recovery,city,city_stroke,editor}_test.c`, `CMakeLists.txt` | HEX-601 · Hold a nonblocking, per-path OS lock from before reading the previous save through replacement or deletion. `city_slot_update` verifies the loaded version, including during migration. `city_slot_delete` checks the version from `city_slot_inspect`. Keep the empty `.lck` file in place between writes. |
 
 ## Present · desktop game and sandbox
 
@@ -60,10 +61,18 @@ default browser.
 If a save fails during play, the game retries after five seconds. On a
 failed switch or quit, the town stays open. Check disk space and folder
 access, then choose **Save and switch** or **Save and quit**. **Go back**
-returns to the previous view with autosave enabled. Only **Quit without
+returns to the previous view with autosave enabled. **Quit without
 saving → Quit and discard** abandons changes since the last successful save.
 Unreadable Story slots stay locked. An unreadable Sandbox layout opens a
 temporary, unsaved session and leaves the original file alone.
+
+If another window is saving the same town, the game keeps the local edits
+and can retry. If that window has saved a change or deleted the town, the
+older session cannot replace it. On a failed switch, the player can discard
+local edits after a second confirmation and return to the town selector.
+Deleting a town requires the version shown on its card. A changed slot
+refreshes the list. Each slot and Sandbox have their own lock. Sandbox
+has no check for edits committed between writes.
 
 **Film Collection:** press V in a Story town, or Esc → Movies. The seven cards
 use saved milestones: Intro is always unlocked, the Pineapple unlocks
@@ -172,19 +181,19 @@ to whole batches. Capacity is derived from the town, not stored separately.
 
 | Item | Starting capacity | Fully expanded |
 |---|---:|---:|
-| Tomatoes, lettuce, onions, potatoes and kelp | 40 (3 plots) | 250 (24 plots) |
-| Krabby Patty, Salad, Sea Sir Salad, Jelly Patty and Kelp Fries | 10 (2 grill slots) | 55 (7 original + 2 per additional grill) |
-| Patty and ketchup | 20 | 65 |
-| Bun, plain Toast and Sponge Cake Square Bake | 20 | 70 (7 original + 3 per additional Bakery) |
-| Banana Banana Bread | 10 | 60 |
-| Croutons | 24 (3 batches) | 104 (13 batches) |
+| Tomatoes, lettuce, onions, potatoes and kelp | 40 (3 plots) | 1,330 (132 plots) |
+| Krabby Patty, Salad, Sea Sir Salad, Jelly Patty and Kelp Fries | 10 (2 grill slots) | 145 (7 original + 2 per additional grill) |
+| Patty and ketchup | 20 | 155 |
+| Bun, plain Toast and Sponge Cake Square Bake | 20 | 205 (7 original + 3 per additional Bakery) |
+| Banana Banana Bread | 10 | 195 |
+| Croutons | 24 (3 batches) | 320 (40 batches) |
 | Jellied Toast | 10 (1 kitchen slot) | 35 (6 slots) |
-| Apples, oranges, lemons and limes | 40 | 90 each (7 market slots); 12 matching trees guarantee at least 72 |
-| Bananas / each of six Juice Bar drinks | 40 / 10 | 90 (7 fruit slots) / 35 (7 presses) |
-| Sea Salt Ice Cream and Salty Banana / Banana Ice Cream | 10 / 20 | 110 / 120 (21 freezers) |
-| Flower and Cup Coral | 40 (1 pot) | 150 (12 pots) |
-| Friendly Flower Bouquet and Capsize For Her | 10 (1 slot) | 110 per gift (7 slots at each of three addresses) |
-| Kelp Shake | 10 (2 blenders) | 30 (6 blenders) |
+| Apples, oranges, lemons and limes | 40 | 396 each with 66 matching trees; 25 market slots give 270 before the tree allowance |
+| Bananas / each of six Juice Bar drinks | 40 / 10 | 270 (25 fruit slots) / 125 (25 presses) |
+| Sea Salt Ice Cream and Salty Banana / Banana Ice Cream | 10 / 20 | 425 / 435 (84 freezers) |
+| Flower and Cup Coral | 40 (1 pot) | 690 (66 pots) |
+| Friendly Flower Bouquet and Capsize For Her | 10 (1 slot) | 425 per gift (7 slots at each of twelve addresses) |
+| Kelp Shake | 10 (2 blenders) | 120 (24 blenders) |
 | Chum Chunks / Patty / Burger | 21 / 20 / 10 | 21 / 25 / 15 |
 
 Currency is separate. Older over-limit stock remains
@@ -339,8 +348,10 @@ Confirm a turn in place or pin a new location if a rectangular footprint
 needs more space. Lettering, lights, picking and doorways follow the facing.
 
 **Construction:** in Story, confirming a new home or business pays once and
-reserves its footprint. The striped sign shows production time left. Open it
-to wait, spend one jelly per 30 seconds remaining (rounded up), or send
+reserves its footprint. The striped sign and site panel show the remaining
+time at the current town speed, including Patrick's help once he arrives.
+Open the site to wait, spend one jelly per 30 seconds of remaining base
+work (rounded up, independent of both speed bonuses), or send
 Patrick after his Rock opens. He walks to one site and builds at double speed
 on arrival. Click the sign to call him back. Moving an unfinished site keeps
 progress and sends him to the new location. Finishing automatically opens
@@ -470,8 +481,9 @@ Plots 6–12 unlock individually at 25, 40, 55, 75, 100, 125 and 150 new
 deliveries. B → Build or Q offers each available plot for coins, in order:
 25, 50, 75, 100, 150, 200, 250, 300, 400. Kitchen slots unlock automatically
 except additional Ice Cream Shop freezers, which cost 25 jelly each.
-Use `job_slot` for a station and its zero-based position. Use `day_lot_index`
-for compact live town indices.
+`job_slot` maps a station and its zero-based position to a saved job.
+`job_address` recovers both from a saved job. `day_lot_index` returns
+the compact live town index.
 
 **Town Passport:** XP star → Town Passport opens the first ready stamp, or
 the first unfinished goal. Five tabs preview every goal from 11 through 35.
@@ -497,6 +509,14 @@ payment. Click a rent bubble to collect directly. Moving keeps the household,
 house style, resident and timers together. The first five addresses use five
 different buildings. Sandbox's Build → Homes card cycles through the same
 four-facing buildings without tenants. Older builds cannot read new styles.
+
+In towns with extra shops, keep rent coins clear of shop numbers. When two
+rims overlap, try nearby points above the same roofs. Drawing and picking
+use the same neighbors, including houses just outside the view. Check this
+at minimum zoom, after a fractional pan and while hovering over a coin.
+`src/render/homes.c` checks three passes of neighbors within reach in both
+axes. In a tightly packed block one coin can still cover another. Collect
+the front coin first or collect through the home or directory.
 
 Fresh towns use all 53 civilian looks, starting with Fred, before repeating
 one. Lettered variants are separate looks. The first Morty, Scooter, Lou,
@@ -1002,9 +1022,12 @@ after they move in. New requests account for burgers already spoken for.
 Level 13 (6,150 XP) teaches Flower, including in older towns. This is a
 recipe, not an item. Level 27 (189,975 XP) and an open Pineapple allow
 the 2×3 Flower Shop for 7,000 coins. Open it to place up to six 1×1 pots
-for free. At 15 occupied civilian homes and 100 civilian meals, buy up to
-six more at 400 coins each. Each placement grants 5 XP. Click a pot to
-plant there or use **Manage pots** at any gift shop to see them all.
+for free. At 15 occupied civilian homes and 100 civilian meals the limit
+rises to 12 pots. It reaches 18 at 25/200, 24 at 35/300, 30 at 45/400,
+36 at 55/500, 42 at 65/600, 48 at 75/700, 54 at 85/800, 60 at 95/900
+and 66 at 105/1000.
+Each pot after the first six costs 400 coins. Each new pot grants 5 XP. Click a
+pot to plant there or use **Manage pots** at any gift shop to see them all.
 Once a paid pot is placed, Shift-click a recipe to review quantity and
 cost. Shift-click a ripe plant to collect all that fit. Full stacks wait.
 Each growing job stays with its pot when moved. Shop and pot upgrades
@@ -1127,7 +1150,12 @@ for one rent visit and one 100-coin, 18-XP payment every six production hours.
 use B → Orchard. Plant one 1×1 tree of each kind at its unlock level, then
 one more of that kind every two levels, up to six each (24 total) in
 Story. At 15 occupied civilian homes and 100 civilian meals, the limit
-rises to twelve each (48 total). No second shop is required. Each card
+rises to twelve each (48 total). The next limits are 18 each (72 total)
+at 25/200, 24 each (96 total) at 35/300, 30 each (120 total) at 45/400,
+36 each (144 total) at 55/500, 42 each (168 total) at 65/600,
+48 each (192 total) at 75/700, 54 each (216 total) at 85/800,
+60 each (240 total) at 95/900 and 66 each (264 total) at 105/1000.
+No second shop is required. Each card
 shows how many are planted and ripe. **Find ripe tree** prefers a crop
 that fits in the pantry. A click collects one tree even with Shift held.
 
@@ -1372,7 +1400,10 @@ slots are not offered as empty.
 derives each chain's allowance from the permanent occupied homes and cumulative
 civilian meal counts. Both survive moves and reloads; no duplicate save counter
 is needed. `src/core/demand.{c,h}` shares a single scan between the dish totals
-and named diners. `src/city_menu.{c,h}`, `src/ui/{city,level,neighborhood,menus}.c`,
+and named diners. `shop_demand` adds waiting and assigned orders across all
+dishes from the selected producer, using the active filter before pagination.
+The Expansion title includes the Story population above the two civilian goals.
+`src/city_menu.{c,h}`, `src/ui/{city,level,neighborhood,menus}.c`,
 `src/ui/widgets.h`, `src/{game.h,story.c,editor.c,platform/input.c}` route
 Build and Town progress to the City pages. `tests/{city_menu,expansion,demand}_test.c`,
 `CMakeLists.txt`, `packaging/controls.txt` cover thresholds, stock, scrolling
@@ -1437,7 +1468,7 @@ homes and 100 civilian meals, every chain in City → Expansion can have
 two locations. On page two, Flower Shop 2 costs 7,000 coins and Perfume
 Shop 2 costs 10,000. Each needs its own original open and takes five
 production minutes. Each starts with one slot and can buy six more for
-25 jelly each. All gift shops use the same set of up to twelve pots. Each product keeps
+25 jelly each. All gift shops share up to 66 pots. Each product keeps
 one recipient, cooldown and Passport history. Gifts stay on the Gifts
 tray and never count as civilian meals. After Full house, Build → Gifts
 lists additional addresses below the originals. Find or move an owned
@@ -1448,24 +1479,107 @@ open its Expansion page and use Back to return to Gifts.
 |---|---|---|
 | Sites, production and saved gifts | `src/core/{branches.h,branches.c,branch_jobs.c,day.h,gifts.c,city_save.c}`, `tests/{branches,counter_save}_test.c` | Open the second Flower Shop before placing a pot. Verify that only a town with a pot can have a paid bouquet job. Preserve the slots at each shop and the two shared gift histories. |
 | Navigation and gift controls | `src/{game.h,story.c,restaurant.c,city_menu.c,platform/input.c}`, `src/ui/{city,menus,neighborhood,production,recipes,tasks,wishes}.c`, `src/ui/widgets.h` | Build → Gifts links to each branch by address. Manage pots returns to the selected address. `ui_producer_target` locates the next pickup or available shop. Add slot checks the shop and count. A changed finish price cancels the payment. |
-| Address signs and pickup bubbles | `src/render/{town.c,homes.h,lighting.c}`, `src/pickups.h`, `src/ui/pickups.c`, `tests/{branch_render,pantry}_test.c` | Four Flower Shop facings and two Perfume Shop facings. Seven slots use rows of four and three. If pickups cannot fit near their buildings, the visible bubbles use a compact grid. Check 218 pickups at once after time away. |
+| Address signs and pickup bubbles | `src/render/{town.c,homes.h,lighting.c}`, `src/pickups.h`, `src/ui/{pickups,activities}.c`, `tests/{branch_render,pantry}_test.c` | Four Flower Shop facings and two Perfume Shop facings. Seven slots use rows of four and three. Crowded pickups use a compact grid with staggered rows if needed. Check 424, 456, 498, 530, 572, 604, 646, 678, 720, 752, 794, 826, 868 and 900 pickups with an activity open and the last menu row before and after the discovery banner fades. |
 | Walkthroughs and controls | `tests/{city_menu,gifts,passport,station_audio}_test.c`, `docs/progression.html`, `packaging/controls.txt` | Check the two shop pairs in either order. Retrieve gifts, give them to their named recipients and verify the single reward and cooldown for each. |
 
+**Crowded activity rewards (HEX-593):** `src/ui/{activities,pickups}.c`,
+`tests/{activities,pantry}_test.c`. Leave the pickup grid in place. If there is no room
+near an on-screen worker, draw the reward or timer between Speed and Finds.
+Frame the worker's face in the reward bubble. Alternate row directions and
+center shorter rows to limit movement as residents enter and leave the view.
+Reserve ground finds, the discovery banner and the pinned activity menu.
+Check all five workers with ripe trees, full fruit storage and up to
+900 pickups. Slide the staggered grid a few pixels if a shop sign or menu
+would hide a clearing reward. If that still leaves a shortage, reduce the
+gap between rows and columns and try shifting the tightest grid too.
+Skip square grids too small even without obstacles. Check each grid row
+against nearby signs and controls. When no grid fits, `packed_cells`
+sweeps from left to right, fitting circles into gaps between signs. If
+both sweeps fall short, `gap_cells` follows the curved edges of the
+clearance around signs and fills narrow gaps first. If that still leaves a
+shortage, reserve just the painted 36-unit plate for single digits. Retain
+full clearance for the shake porthole, marquee and longer numbers.
+`use_margins` includes the spare space below the top rail and above the
+journal. If all sweeps still fall short, `above_rail` fits only the missing
+targets above the rail, leaving the level alert clear even when hidden.
+If the centered row is too short, pack that row from the left with at
+least 20.125 units between centers. Only then can `beside_build` use the
+last column beyond the Build button and its label. If needed, `rail_gaps`
+and `lower_gaps` use the spaces between the fixed controls. `beside_toast`
+fills from the ends of the message strip, keeping the center clear for
+Follow. If signs split those rows, `fit_banners` retries the sweep with
+the fitted message in place. Only if still short, fit the temporary
+recipe notice into 352×72 at the same bottom edge. `last_gaps` checks
+twelve more spaces around the fixed controls. If needed, `spread_pickups`
+fits a longer row under Finds and Move and a longer column beside Build,
+then tries up to four sweeps. `separate_cells` gradually pushes provisional
+centers apart and away from signs. Check each surviving circle against the
+HUD and earlier circles before use. `combine_cells` follows alternating
+paths between two sweeps to replace a group only when it gains a target.
+Keep the earlier geometry and banner sizes if the retry gains nothing.
+Only when the rectangular reservations leave a shortage, `round_plates`
+fits around the enamel corners and the KelpShake porthole, including both
+lights and its lower shadow. Keep the entire illuminated 2 reserved.
+`mixed_sweeps` tests the replacements and the fallback. `pickup_layout` passes
+both choices through `PickupHud` and `story_hud` to `fitted_toast` and
+`discovery` in `src/ui/{widgets.h,story.c,menus.c}`. The activity menu
+stays pinned; `panned_menu` replays a 646-pickup pan with ten moved shops.
+The targets stay in place as messages appear and fade. `edge_clearance`
+checks the hit circles, hover art and label bounds. `crowded_edges` checks
+four pinned menu positions after moving Flower Shop 6 and turning nearby signs.
+`turned_signs` and `sand_pickups` replay earlier streets with 530, 572 and
+604 rewards, including all sixteen clearing stars.
+Keep the edges of the tray, visible signs, Build and the worker strip
+between Speed and Finds free. Keep hit circles
+disjoint and at least ten physical pixels across at 640×360.
+Use the same layout for drawing and hit testing. Both sweeps group
+32 scanlines at a time. `scan_bands` indexes reservations in 16-unit
+columns. A fifth overlapping reservation switches that column to the full
+band list. Both lists keep the original order of signs. `gap_cells` computes
+circle offsets once per sweep and updates the best row in each affected
+band, including the rows immediately above and below the circle. Keep the
+first tie and repeat the original comparison when rounding can affect the
+six-unit bonus. `sweep_edges` in `tests/pantry_test.c` compares placement
+against a full scan in both directions.
+`place_cached` reuses the last centers, radii and both banner sizes on the UI thread
+when the viewport, reservations (including edge signs), plate widths, portholes and
+ordered targets and radii all match. Gather the live reward, action and
+source for every call so one town can never supply another town's pickup.
+`gather_markers` checks each pot or tree's expected position against its
+live coordinates. A mismatch falls back to `day_pot_at` or `day_tree_at`;
+`reordered_growers` in `tests/pantry_test.c` swaps records under a cached view.
+
 **City gardens (HEX-593):** `src/core/{expansion,production,day}.{c,h}` keeps
-three additional paid plots available at 5/20, six total at 10/50 and
-twelve total at 15 occupied civilian homes and 100 civilian meals. The
-garden can reach 24 plots without a second shop. Each City plot costs
-400 coins and adds ten spaces per crop when placed.
+three additional paid plots available at 5/20, six total at 10/50, twelve
+at 15/100, 24 at 25/200, 36 at 35/300, 48 at 45/400, 60 at 55/500,
+72 at 65/600, 84 at 75/700, 96 at 85/800, 108 at 95/900 and 120 at 105 occupied
+civilian homes and 1,000 civilian meals. With all twelve Story plots the garden can reach 132
+without a second shop. Each City plot costs 400 coins and adds ten
+spaces per crop when placed.
 `day_plot_limit` still governs Story milestones. `city_plot_limit` includes
 the additional allowance and `city_plot_price` charges for any earned Story
-plots first. Jobs 72–77 retain their IDs and plots 19–24 use jobs 78–83.
-The array of physical sites stays in purchase order. The Seed Shop
-shows up to two rows of twelve jobs. Shift-click a crop to set the
-quantity and review the total. Shift-collect skips full stacks and
-keeps those batches ready. `src/{game.h,editor.c,story.c}` and
+plots first. Jobs 72–83 belong to plots 13–24 and jobs 84–89 to pots
+7–12. Plots 25–48 use jobs 90–113, plots 49–60 use jobs 126–137,
+plots 61–72 use jobs 144–155, plots 73–84 use jobs 162–173,
+plots 85–96 use jobs 180–191, plots 97–108 use jobs 198–209,
+plots 109–120 use jobs 216–227 and plots 121–132 use jobs 234–245.
+`src/core/production.c` preserves the first 126 jobs in their original runs.
+Starting at job 126, each group of 18 holds twelve plots followed by six pots.
+`tests/production_test.c` checks both directions against every saved ID.
+The array of physical sites stays in purchase order.
+The Seed Shop shows up to 24 jobs per page. Show the plot number on the
+Plant button only for numbered cards or a single plot. Shift-click a crop to set
+the quantity and review the total across the whole garden. `planting_room`
+in `src/story.c` counts growing and ripe batches of that ingredient across
+all six pages or all pots before showing how much of the new order fits. Shift-collect
+skips full stacks and keeps those batches ready. `src/{game.h,editor.c,story.c}` and
 `src/ui/{activities,level,menus,neighborhood,production,recipes,tasks}.c`
-handle individual plots and Seed Shop quantity, cost and timing. The
-planting review keeps street movement and pickups active through
+handle individual plots and Seed Shop quantity, cost and timing.
+Shift works across the whole recipe row. In `src/platform/input.c`, ignore
+repeated presses near the previous click until clicks pause for half a second.
+This keeps a double-click from paying for the order or planting one extra
+crop after payment. Changing the quantity or confirming elsewhere on the
+button works immediately. The planting review keeps street movement and pickups active through
 `src/render/walk.c` and `src/ui/menus.c`.
 `src/core/{city_save.c,day_save.c,day_codec.h}` restore all jobs and origins
 before validating the layout, then check allowances after reading the homes.
@@ -1475,30 +1589,47 @@ chains. `four_blenders` checks an hour of 12, 14, 18 and 24 kelp plots at 1× an
 20× with an eight-kelp buffer and a reload halfway through. See
 `packaging/controls.txt` and `docs/progression.html` for play.
 
-**City orchards (HEX-593):** `city_tree_limit` in `src/core/expansion.c`
-checks the original market, Story milestones and the shared 15/100 goal.
+**City orchards (HEX-593):** `city_tree_limit` and `city_orchard_capacity`
+in `src/core/expansion.{c,h}` check the original market, Story milestones
+and the shared 15/100, 25/200, 35/300, 45/400, 55/500, 65/600, 75/700,
+85/800, 95/900 and 105/1000 goals. Each adds six trees per kind, up to 66 each and 264 overall.
+`city_tree_allowance` gives the total extra spaces for City goals.
 `src/core/{day.c,day.h,orchard.c}` keep trees in purchase order.
 `src/core/{branch_jobs.c,production.c,production.h}` apply the same fruit
-limit to both markets and to each whole harvest. `src/{game.h,story.c}` and
+limit to every market and to each whole harvest. `src/{game.h,story.c}` and
 `src/ui/{city,neighborhood,recipes,story}.c` cover purchases, the City shortcut,
 ripe counts and recipe details. For lemons and limes, `story_product_fits`
 uses the actual ripe yield to warn about space. Apples and oranges still
 have two-fruit market orders. Check `tests/{orchard,orchard_story,expansion,city_menu,passport,pantry,counter_save,day_save,shake_branch_save}_test.c`
 for placement, storage, offline growth and cross-version validation.
 
-**City flower pots (HEX-593):** `src/core/{day,expansion,production}.{c,h}`
-and `src/core/city.c` keep free pots in lots 44–49 (jobs 52–57) and paid
-pots in lots 52–57 (jobs 84–89). Use `pot_lot`, `day_pot_at` and
-`job_slot(POTS,ordinal)` to skip Anchor House, Jail, gift shops and gardens.
-The original Flower Shop is required. Each placed pot adds ten spaces per
-ingredient after the first. Twelve pots can supply 98 Flowers and 28 Cup
-Coral for fourteen bouquets and fourteen perfume orders at once.
+**City flower pots (HEX-593):** `city_pot_allowance` in `src/core/expansion.{c,h}`
+grants six more paid pot spaces at each of 15/100, 25/200, 35/300, 45/400,
+55/500, 65/600, 75/700, 85/800, 95/900 and 105/1000.
+`city_pot_limit` requires the original Flower Shop. Place the six free
+pots first. Each later pot costs 400 coins. Every new pot earns 5 XP.
+`src/core/{day,production}.{c,h}` and `src/core/city.c` keep pots 1–6 in
+lots 44–49 (jobs 52–57), 7–12 in lots 52–57 (jobs 84–89), 13–24 in
+lots 58–69 (jobs 114–125), 25–30 in lots 70–75 (jobs 138–143),
+31–36 in lots 76–81 (jobs 156–161), 37–42 in lots 82–87 (jobs 174–179),
+43–48 in lots 88–93 (jobs 192–197), 49–54 in lots 94–99 (jobs 210–215),
+55–60 in lots 100–105 (jobs 228–233) and 61–66 in lots 106–111 (jobs 246–251).
+Use `pot_lot`, `day_pot_at` and `job_slot(POTS,ordinal)` to skip Anchor House,
+Jail, gift shops and gardens.
+The first pot holds 40 of each ingredient in the pantry. Each later pot
+adds ten spaces. With 42 or more pots, the pantry can hold the 441 Flowers
+and 126 Cup Coral needed to start 63 bouquets and 63 perfumes at once.
+With 48 or more pots, all ten pairs can start 70 of each gift together
+using 490 Flowers and 140 Cup Coral.
 `src/{game.h,story.c}`, `src/render/town.c` and
 `src/ui/{activities,city,level,menus,neighborhood,pickups,production,recipes,story}.c`
 handle offers, batch planting, numbered pot jobs and returning to the
-selected shop. The recipe book and pantry use `story_pot_target` to
+selected shop. Pots 25–30 keep their three rows of ten. For 31–36 pots
+use three rows of eleven or twelve. Starting at pot 37, Manage pots
+shows page tabs. Pots 49–66 are on the third page. Shift actions reach all pages.
+The recipe book and pantry use `story_pot_target` to
 find the requested harvest or an available pot.
-`tests/{day,expansion,production,branches,gifts,city_menu,passport,pantry,counter_save}_test.c`
+`tests/{day,expansion,production,branches,gifts,city_menu,passport,pantry,counter_save,shake_branch_save,signed_day,day_save}_test.c`
 cover payments, mixed harvests, plant timers, shop addresses and saves.
 
 The first land purchase upgrades that slot to `BBC2`. Saving a Story
@@ -1617,28 +1748,335 @@ facing, crop and remaining ticks. The existing lot mask distinguishes
 (-1, -1) from an absent pot. A stale save cannot replace a pot placement,
 move or harvest, including in Story before the first paid pot.
 
-**Third locations (HEX-586, HEX-592, HEX-594):** At 25 occupied civilian
-homes and 200 civilian meals, each eligible chain can have three locations.
-Open the original and buy number 2 before buying number 3. Sites count, so
-the two purchases can overlap if both workers are free. Each address uses
+**Expansion calculations (HEX-593, HEX-594):** `city_earned_growers` in
+`src/core/expansion.{c,h}` returns the extra plots, trees and pots earned
+from civilian progress. Only the live allowance queries cap these totals
+at the current layout limits. `tests/expansion_test.c` checks both values
+past 35/300 and at maximum progress. `src/core/{branches,branch_jobs}.c`
+validates consecutive purchases within each chain, including unfinished
+sites. `src/city_menu.c` groups addresses into four-row pages, keeping
+their purchase indices and opening the first page of the selected chain.
+`src/core/counter.c` preserves IDs 1–10 and assigns the rest in blocks of
+five. Check all names, IDs and stock totals in `tests/counter_mapping_test.c`.
+
+**Third through twelfth locations (HEX-586, HEX-592, HEX-594):** At 25 occupied
+civilian homes and 200 civilian meals, each eligible chain can have three
+locations. At 35 homes and 300 meals, each can have four. At 45 homes and
+400 meals, each can have five. At 55 homes and 500 meals, each can have
+six. At 65 homes and 600 meals, each can have seven. At 75 homes and
+700 meals, each can have eight. At 85 homes and 800 meals, each can
+have nine. At 95 homes and 900 meals, each can have ten. At 105 homes and
+1,000 meals, each can have eleven. At 115 homes and 1,100 meals, each can
+have twelve (96 addresses in all). Compare numbers 9–12 on the third
+Locations page. Build → Gifts lists numbers 11 and 12 on the
+fourth page of each column. Open the original
+and buy the other locations in order within that chain. Sites count, so
+two purchases can overlap if both workers are free. Each address uses
 the second shop's price, duration and starting capacity. Only Krusty Krab 2
-has the illuminated marquee and Grand Opening. Number 3 uses a numbered
-plate and opens automatically. The 35/300 milestone is a preview.
+has the illuminated marquee and Grand Opening. Numbers 3–12 have upright
+plates and open automatically. The 125/1,200 milestone is a preview.
 With eight kelp in reserve and immediate harvesting, twenty kelp plots
 can supply all six base-speed blenders for 120 shakes per production hour.
+Eight blenders consume 320 kelp per production hour at base speed.
+Start with 27 ripe plots and ten extra kelp, or 28 plots and eight extra.
+Replant immediately for 160 shakes per hour. At 27 plots, eight extra kelp
+leave one blender idle for a minute before the second harvest. Ten blenders
+can make 200 shakes per production hour. Start with 34 ripe plots and 12
+kelp in reserve, then cycle through 33, 33 and 34 plots at each harvest.
+Twelve base-speed blenders can make 240 shakes per production hour. Start
+with 40 ripe plots and 16 kelp in reserve. Replant immediately. Without a
+reserve, start with 48 ripe plots and repeat 36, 36, 48. A full pantry
+holds five batches of 12 shakes, including any held at counters.
+Fourteen blenders can make 280 shakes per production hour. Start with 47
+ripe plots and 18 kelp in reserve, then replant 47, 46 and 47 in rotation.
+Without a reserve, start with 56 ripe plots and replant 42, 42 and 56.
+Sixteen blenders can make 320 shakes per production hour. Start with 54
+ripe plots and 20 kelp in reserve, then replant 53, 53 and 54 in rotation.
+Without a reserve, start with 64 ripe plots and replant 48, 48 and 64.
+Eighteen blenders can make 360 shakes per hour with 60 ripe plots and 24
+kelp in reserve. Twenty blenders can make 400 with 67 ripe plots and 26
+kelp in reserve. Replant 67, 66 and 67 in rotation. Without a reserve,
+start with 80 ripe plots and replant 60, 60 and 80.
+Twenty-two blenders can make 440 with 74 ripe plots and 28 kelp in
+reserve. Replant 73, 73 and 74 in rotation. Without a reserve, start
+with 88 ripe plots and replant 66, 66 and 88.
+Twenty-four blenders can make 480 with 80 ripe plots and 32 kelp in
+reserve. Replant 80 after each harvest. Without a reserve, start with
+96 ripe plots and replant 72, 72 and 96.
+Harvest before restarting the blenders when timers coincide.
 
 | What | Paths | Checks |
 |---|---|---|
 | Ownership, work and production | `src/core/{branches.c,branches.h,branch_jobs.c,work.c,day.h,city_save.c}`, `tests/{branches,branch_jobs,counter_save}_test.c` | Look up a sibling with `city_numbered`, retain its permanent ID. `branch_target` and `branch_site_bit` use the station and address number. Move, finish and reload one site while Patrick is working at another. |
-| Locations, menus and guidance | `src/{city_menu.c,city_menu.h,editor.c,game.h,restaurant.c,story.c}`, `src/ui/{activities,city,level,menus,neighborhood,production,recipes,story,tasks,wishes}.c`, `tests/{city_menu,passport,station_audio}_test.c` | Group each chain on one Locations page. Check Build → Gifts, local purchases, boosts, shared upgrades, blocked pickups, the selected pot return address and stale confirmations. |
-| Map and pickups | `src/render/{town.c,lighting.c,homes.h,walk.c}`, `src/ui/{widgets.c,widgets.h,pickups.c}`, `src/pickups.h`, `tests/{branch_render,pantry}_test.c` | Reuse existing shop art. Check placement, signs, all facings, night lighting, hit targets, free moves and full queues at all three shops. |
-| Counter addresses | `src/core/{counter.h,counter.c,counter_walk.c,demand.c}`, `tests/{civilian_wishes,demand,counter_save}_test.c` | Counters 11–15 belong to the third grill, shake bar, Bakery, Juice Bar and Ice Cream Shop, respectively. All 15 can hold 60 servings in total. |
+| Locations, menus and guidance | `src/{city_menu.c,city_menu.h,editor.c,game.h,restaurant.c,story.c}`, `src/ui/{activities,city,level,menus,neighborhood,production,recipes,story,tasks,wishes}.c`, `tests/{city_menu,passport,station_audio}_test.c` | Show up to four addresses per page and name the next shop when a chain continues. Check Build → Gifts, local purchases, boosts, shared upgrades, blocked pickups, the selected pot return address and stale confirmations. |
+| Map and pickups | `src/render/{town.c,lighting.c,homes.c,homes.h,walk.c}`, `src/ui/{widgets.c,widgets.h,pickups.c}`, `src/pickups.h`, `tests/{branch_render,house_render,pantry}_test.c` | Reuse existing shop art. Check placement, signs, all facings, night lighting, hit targets, free moves and full queues across all twelve locations. Production pickups and rent coins use `shop_number_box` to avoid covering numbers. Keep the same roof offset when drawing and picking rent. |
+| Counter addresses | `src/core/{counter.h,counter.c,counter_walk.c,demand.c}`, `tests/{civilian_wishes,demand,counter_save}_test.c` | Counters 11–15 belong to the third grill, shake bar, Bakery, Juice Bar and Ice Cream Shop, respectively. IDs 16–20, 21–25, 26–30, 31–35, 36–40, 41–45, 46–50, 51–55 and 56–60 follow the same order for locations four through twelve. All 60 can hold 240 servings in total. |
 
-Buying any third location requires `BBCJ` (Wave 45). Keep the 100-byte
-branch records in purchase order with a unique number per chain. The
-builder flag applies to one record. The paid pot count may now be zero.
+Buying any third location requires `BBCJ` (Wave 45). Confirming the first
+fourth site requires `BBCK` (Wave 46). Both use the same 100-byte branch
+records in purchase order with a unique number per chain. The builder flag
+applies to one record. The paid pot count may be zero.
 Counter records continue to identify permanent addresses. Existing towns
 stay on the earliest format that represents their actual purchases.
+
+`BranchSites` in `src/core/day.h` stores one bit per extra shop in 32-bit
+words. `src/core/branches.{c,h}` rebuilds it from construction records
+on load. The first bit always belongs to Grill 2, regardless of how many
+pot lots precede the builder targets. `src/core/{work,day_save}.c` check
+the assignment. `src/{game.h,restaurant.c,platform/loop.c}` compare the
+before and after sets to queue opening notices. Neither set adds bytes
+to the save. See `tests/{branches,station_audio,counter_save}_test.c`.
+
+The thirteenth paid City plot requires `BBCL` (Wave 48), including in a
+town still earning the last Story plots. The original layout flags keep
+the low 32 plot bits. `BBCL` inserts the high 32 bits immediately after
+the 16-byte layout prefix, before the home and branch counts. The mask
+identifies an occupied plot at (-1,-1). Each garden record still has
+signed x and y, crop and remaining ticks; restore the jobs by plot
+ordinal to preserve the paid pot jobs between the two garden ranges.
+
+The thirteenth tree of any one kind requires `BBCM` (Wave 49), even if
+the whole orchard still fits in the original 24 tree records. Keep the
+`BBCL` layout word even when no extra plots were bought. The rest of the
+orchard uses the `BBCH` records through tree 96. The loaded population and
+meal totals must support each kind's count before accepting a save.
+
+The thirteenth flower pot requires `BBCN` (Wave 50). Keep the `BBCM`
+layout, including the high garden mask and a possibly empty orchard.
+The paid pot count now runs from seven to eighteen. Pots 13–24 have
+one 20-byte record each, just like pots 7–12. Their presence identifies
+(-1,-1) as an occupied cell in a signed town. Rebuild `extra_pot_seams`
+and `extra_pot_flips` starting at bit zero for lot 58. The original
+64-bit masks end at lot 57. Paid pots have no construction timer.
+`src/core/day.c` and `src/story.c` only use completion bits for lots
+before `FIRST_CITY_POT`.
+
+`BBCP` (Wave 54) starts with the first fifth site in any chain. It uses
+the `BBCO` layout, including a 36-byte festival header, all zero when
+there is no active festival or prize. `BBCO` still requires an active
+round or an earned prize. Perfume Shop 5 uses construction bit 31.
+Check both states of Patrick's builder assignment, concurrent sites,
+all 25 stocked counters and active and completed festivals in
+`tests/counter_save_test.c`.
+
+`BBCQ` (Wave 55, HEX-593) keeps the `BBCP` record layout. Use it for
+the 37th **paid City plot**, 25th tree of any one kind or 19th paid pot.
+A fifth shop and the last Story plots are optional. Physical plot 60
+uses bit 56 of `seam_plots`. Pot 30 uses bit 17 of the two 64-bit
+extra pot masks. The on-disk builder state stays with the shop's record:
+rebuild its signed target after the last pot lot. Check the three
+independent purchases, maximum mixed town, festival and counter service
+in `tests/{shake_branch_save,counter_save}_test.c`.
+
+`BBCR` (Wave 56, HEX-581) preserves a pending search for a diner. When a
+portion is unclaimed and `counter_retry` is positive, `src/core/city_save.c`
+writes the remaining live ticks as a little-endian 32-bit value after the
+counter records, before the 36-byte festival header. This can happen as
+early as five occupied homes. The header can be empty. A delay above
+`SIM_HZ` is invalid. With every portion claimed, the timer has no effect:
+return to the earlier format the town needs. Restocking or releasing a
+claim resets the delay. Time away leaves it unchanged. See
+`src/core/{city_internal.h,counter.c,counter_walk.c}` and `tests/counter_save_test.c`
+for wish expiry, pending festivals and stale writes.
+
+`BBCS` (Wave 57, HEX-594) starts with any sixth site. Keep the `BBCR`
+layout, including the retry word (zero when idle) and the festival header.
+Construction bits 32–39 belong to sixth sites. In `src/restaurant.c`, bind
+Move, Send Patrick, Recall Patrick and Open to the selected address. Send
+and Recall have opposite signs so repeated clicks cannot reverse a command.
+Check both states of Patrick's assignment, two simultaneous sites, all 48
+addresses and their 30 counters in `tests/{branches,city_menu,passport,counter_save}_test.c`.
+
+`BBCT` (Wave 58, HEX-593) starts with the 49th **paid City plot**, 31st
+tree of a kind or 25th paid pot (pot 31). No optional shop is required.
+`src/core/{city_save.c,day_codec.h,day_save.c,day.c}` retain the two
+plot words at layout offsets 8 and 16. A third little-endian 32-bit
+word at offset 20 holds bits 64–68 for plots 68–72 at (−1,−1). Reject
+bits beyond the purchased plots. Restore the last pot's facing and seam
+from its record at bit 23 of the extra pot masks.
+`src/core/plot_mask.h` handles the two in-memory 64-bit words. The saved
+plot positions exclude the three opening plots. The temporary planting
+selection in `src/{game.h,story.c}` includes them: compare both words
+before charging for a batch. Check moves, interrupted orders, stale
+confirmations and earlier saves in `tests/{signed_day,shake_branch_save,counter_save,city_menu,passport}_test.c`.
+
+`BBCU` (Wave 59, HEX-594) starts with any seventh site. `src/core/city_save.c`
+keeps the `BBCT` layout, including the third plot word, counter delay and
+festival header even when zero. Construction bits 40–47 cover seventh
+sites. Check the two-worker limit, Patrick's destination, saved servings,
+seventh-shop jobs and returns from Manage pots in
+`tests/{branches,shake_branch_save,counter_save,city_menu,passport}_test.c`.
+
+`BBCV` (Wave 60, HEX-593) starts with the 61st **paid City plot**, 37th
+tree of a kind or 31st paid pot (pot 37). Any one of the three purchases
+is enough, including in a town with only the original shops. Keep `BBCU`'s
+record layout. Plots 73–84 use bits 69–80 of the plot mask. Pot 42 uses
+bit 29 for both facing and placement at (−1,−1). `grower_limits` in
+`src/core/city_save.c` supplies the count limits for reading and writing.
+Check earlier jobs and addresses, active counter orders, the fourth garden
+page and both pot pages in `tests/{counter_save,shake_branch_save,branches,city_menu,passport,pantry}_test.c`.
+
+**Large towns (Wave 61, HEX-581, HEX-593, HEX-594):**
+`src/core/{city.c,city_internal.h,city_route.c}` keeps a small parcel cache for
+one search. Compare both signed coordinates on every lookup and read live
+roads, occupancy and clearing jobs. A purchase can move the parcel array.
+`tests/city_route_test.c` covers collisions in each axis. During restoration
+and validation, `src/core/{housing,city_save}.c` computes the Story footprint
+bounds once per unchanged layout. Still check ownership, roads, scenery and
+other occupied cells outside those bounds. See `tests/housing_test.c`.
+`src/core/counter_walk.c` sizes its queue from stocked dishes matching
+active wishes. Hold the first step of each route as a cardinal offset.
+Rank the complete set before moving any diner. If allocation fails, retry
+with the same counter order and per-dish limit. Check priority, fenced
+entrances and interrupted strides in `tests/civilian_wishes_test.c`.
+`src/core/{day.h,day.c,day_save.c}` rebuilds both 64-bit pot masks from the
+same saved positions and facings. Unused bits remain invalid.
+`src/{city_menu.c,city_menu.h,game.h,story.c,restaurant.c,ui/neighborhood.c}`
+keeps Build → Gifts on one page through number 7. From the eighth visible
+offer, page each column independently, keeping the original shop above
+three numbered rows. Check both columns in `tests/city_menu_test.c`.
+
+`BBCW` (Wave 62, HEX-586, HEX-594) starts when the first eighth shop is
+purchased, including a site under construction. `src/core/city_save.c`
+keeps the `BBCV` records and grower limits. The eighth sites occupy bits
+48–55 in the construction and opening sets. Verify earlier slots, both
+workers, all 40 counter addresses and 160 held portions in
+`tests/{branches,shake_branch_save,counter_save,city_menu,camera_sim}_test.c`.
+
+`BBCX` (Wave 63, HEX-593) starts with the 73rd **paid City plot**, 43rd
+tree of a kind or 37th paid pot (pot 43). Each purchase qualifies on its
+own. `src/core/city_save.c` keeps the `BBCW` record layout. Plots 85–96
+use bits 81–92 of the plot mask. Pot 48 uses bit 35 for facing and for
+placement at (−1,−1). Check both sides of bit 32, the last jobs, full
+shops and earlier saves in `tests/{signed_day,shake_branch_save,counter_save,passport}_test.c`.
+
+**Large towns (Wave 64, HEX-581):** `src/core/city_route.c` cycles through
+eight priority buckets. A step raises the search priority by at most six.
+Keep the original order within ties. Skip a known neighbor that cannot
+improve only when the current cell has no street exits to count.
+On plain Manhattan routes only one axis changes per hop. Reuse the current
+priority modulo eight and keep the full estimate for sand and classic routes.
+`src/core/{city.c,city_internal.h}` checks both signed coordinates in a
+16×16 parcel cache per search. Local offsets use the owned parcel origin.
+`src/story.c` stops scoring a standing spot once its distance or penalties
+rule it out. Use `tests/{city_route,camera_sim}_test.c` to compare signed
+crossings, a road edit and simultaneous wish expiry in all three views.
+`place_cached` in `src/ui/pickups.c` changes placement work only.
+Wave 64 keeps the earliest compatible save format, through `BBCX`.
+
+`BBCY` (Wave 65, HEX-586, HEX-594) starts when any chain buys its ninth
+location. `src/core/{city_save.c,day.h,counter.c}` keeps the `BBCX` record
+layout and grower limits. The last eight sites use bits 56–63 in the
+construction and opening sets. Verify both workers, the third Locations
+page, all 45 counters and 180 held portions in
+`tests/{branches,shake_branch_save,counter_save,city_menu,branch_render,camera_sim}_test.c`.
+
+`BBCZ` (Wave 66, HEX-593) starts with the 85th **paid City plot**, 49th
+tree of a kind or 43rd paid pot (pot 49). Each qualifies independently at
+85 occupied civilian homes and 800 civilian meals. The ninth shops are optional.
+`src/core/city_save.c` adds one little-endian 32-bit word at layout offset 24,
+before the home count. It holds plot bits 96–127. Plots 97–108 span bits
+93–104, crossing from the third word to the fourth at plot 100. Pot 54 uses
+bit 41 in each extra pot mask. Rebuild branch targets from the same shop
+records after the 100 lots. Verify the last two words, unowned bits, migration,
+all 180 counter portions, simultaneous work and collection after reload in
+`tests/{signed_day,shake_branch_save,counter_save,branches,pantry}_test.c`.
+
+`BBCa` (Wave 67, HEX-586, HEX-594) starts with the first tenth site in any
+chain. The lowercase `a` is distinct from `BBCA`; reject punctuation and
+unknown versions. Keep the `BBCZ` grower limits, 28-byte layout and 100-byte
+branch records. Rebuild construction bits 64–71 from the new addresses.
+Check both crews, signed coordinates, two-digit signs, counters 46–50,
+200 held portions and the 95/900 gate in `src/core/{city_save.c,day.h,counter.c}`
+and `tests/{branches,shake_branch_save,counter_save,expansion,city_menu,branch_render,camera_sim}_test.c`.
+`src/ui/production.c` uses compact ranges on three-tab planting menus,
+singular labels for one pot or plot and extra space for three-digit numbers.
+
+`BBCb` (Wave 68, HEX-593) starts with the 97th **paid City plot**, 55th
+tree of a kind or 49th paid pot (pot 55). Each is available independently
+at 95 occupied civilian homes and 900 civilian meals, even without a tenth
+shop. `src/core/city_save.c` keeps the 28-byte layout. Plots 109–120 use
+bits 105–116 in the fourth plot word. Pots 55–60 use extra pot bits 42–47.
+Rebuild branch targets after 106 lots: ninth sites use 163–170 and tenth
+sites use 171–178. The serialized shop records and counter IDs stay fixed.
+Check both sides of each gate, all 234 jobs, signed moves, version selection,
+construction, 200 held portions and once-only harvests in
+`tests/{expansion,shake_branch_save,counter_save,branches,city_menu,pantry,signed_day}_test.c`.
+
+`BBCc` (Wave 70, HEX-586, HEX-594) starts with the first eleventh site
+in any chain at 105 occupied civilian homes and 1,000 civilian meals.
+`src/core/{city_save.c,day.h,counter.c}` keeps the `BBCb` grower limits,
+28-byte layout and 100-byte branch records. Rebuild construction bits 72–79
+and builder targets (179–186 in Wave 70) from the address records. Check signed moves,
+both crews, counters 51–55, 220 held portions, two-digit signs, the fourth
+Gifts page and the stocked freezer move in
+`tests/{branches,branch_jobs,shake_branch_save,counter_save,expansion,city_menu,branch_render,pantry,camera_sim}_test.c`.
+
+`BBCd` (Wave 71, HEX-593) starts with the 109th **paid City plot**, tree 61
+of one kind or pot 61 (55 paid). At 105 occupied civilian homes and 1,000
+civilian meals all three allowances grow independently of shop purchases.
+`src/core/{city_save.c,day_save.c,day_codec.h,plot_mask.h,day.c,day.h}` keeps
+the earlier plot words in place and appends a fifth LE32 at layout offset 28.
+Plots 121–132 use bits 117–128; reject bits 129–159. In `src/{game.h,story.c}`
+compare all three 64-bit words of planting vacancies, including the three
+opening plots. Pots 61–66 use extra pot bits 48–53. Eleventh shop targets
+are now 185–192; saved construction addresses stay the same.
+`src/core/city.c` keeps tree IDs 768–1023 and lamp IDs 1024–1047, then
+assigns trees 257–264 IDs 1056–1063. Town packs all trees before the lamps;
+City indexes records in ID order. `src/core/{town.h,grid.c,save.c}` allows
+535 Story objects while Sandbox still accepts 512. Check both ID ranges,
+all 252 jobs, signed origins, changes across reload and stale planting in
+`tests/{core,signed_day,expansion,city_menu,production,pantry,shake_branch_save}_test.c`.
+
+**Large towns (Wave 72, HEX-581):** `src/core/city_route.{c,h}` uses a
+176×176 index around the midpoint for weighted trips of at least 14 cells
+whose start fits. Expanding a cell on its rim rebuilds the sparse index
+in discovery order. Keep the same allocations, route queue and ties.
+Only walkable stops belong to the visited set. `src/core/counter_walk.c`
+shares step costs within one counter shortlist on an unchanged map. Cells
+outside the 288×288 window use the live parcels. Discard the costs before
+retrying or serving a winner. `tests/{city_route,branches,camera_sim}_test.c`
+cover blocked streets, long detours, allocation failures, road edits and
+simultaneous wish expiry. `src/ui/pickups.c` also speeds up sweeps after
+the camera or a sign moves. Wave 72 keeps `BBCd`.
+
+`BBCe` (Wave 73, HEX-586, HEX-594) starts with the first twelfth site at
+115 occupied civilian homes and 1,100 civilian meals. `src/core/{city_save.c,day.h,counter.c}`
+keeps the `BBCd` supplier limits, 32-byte layout and 100-byte branch records.
+Rebuild construction bits 80–87 and builder targets 193–200 from the sites.
+Check signed placement, both crews, the last five counters, held servings,
+the fourth Gifts page and all 900 rewards before and after reload in
+`tests/{branches,shake_branch_save,counter_save,expansion,city_menu,branch_render,pantry,camera_sim}_test.c`.
+
+**Neighborhood Food Festival (HEX-588, HEX-585):** At 15 occupied civilian
+homes and 100 civilian meals, open City → Projects. A round costs nothing
+and has no deadline. The menu freezes at acceptance. Serve 12 qualifying
+wishes from at least six different fish using three dishes. If only two
+staples are reachable, the dish goal is two. The dish marked Suggested is optional.
+The Projects tab names the first available festival. A waiting prize adds
+an exclamation mark to City in Build and to Projects in City.
+After meal twelve, only a new diner or dish needed for a remaining goal
+extends the log. The first 12 meals plus five new diners and two more
+dishes bound it at 19 entries. Normal meal rewards and city expansion
+continue through cancellation, completion and later rounds.
+
+| What | Paths | Checks |
+|---|---|---|
+| Rules, preferences and payouts | `src/core/{festival.c,festival.h,civilian_wishes.c,city_internal.h}`, `tests/festival_test.c` | Only a successful hand delivery or a collected counter portion advances a goal. Check the two-staple roster, an unlocked recipe, a new household and rejected payments. |
+| Projects and pickup notices | `src/{city_menu.c,city_menu.h,game.h,story.c,editor.c,restaurant.c,platform/loop.c,ui/city.c,ui/menus.c}`, `tests/city_menu_test.c`, `packaging/controls.txt`, `docs/progression.html` | Follow a civilian from a dish, review credited servings, cancel with confirmation, finish and claim once. |
+| Festival Pennants | `assets/desktop/festival-pennants.{svg,png}`, `src/catalog.{c,h}`, `CMakeLists.txt` | Original bamboo posts and three pennants. References in the supplied library: `assets/moves-in/shared/{events/SBPartyBanner.png,decorations/icon_Spongebob_Flag.png,frames/debrisdeco/GarlandWrappedPole.png}`. The 264×330 export has its pivot at (132,264), midway along the back tile edge. Repeat by (192,96) or flip across the vertical axis. |
+| Permanent prize and storage | `src/core/{pennants.c,pennants.h,city.c,housing.c,branches.c}`, `src/{pennants.c,editor.h,platform/input.c,ui/neighborhood.c,ui/decor.c,ui/widgets.h}`, `tests/pennants_test.c` | Claim into Build → Decor → Storage even on a full map. Use the one-based claim number in actions and the permanent 64-bit ID in the city. Place, move, flip and store for free. Keep house entrances and roads clear. |
+| Drawing and picking | `src/render/{homes.c,homes.h,landscape.c,lighting.c,shadows.c,town.c}`, `tests/branch_render_test.c` | Place on signed cells and check transparent spaces, both back edges, repeated posts, a bend, foreground walkers, night lighting and previews. For a depth tie, draw rear posts behind the sign and front posts over the shop, regardless of purchase order. |
+
+`BBCO` (Wave 52) stores an active festival or any earned lengths in
+`src/core/city_save.c`. It accepts zero paid pots. After the counters,
+write a 36-byte header with the starting meal total, eligible food mask,
+special, dish goal, log length and pennant count. Each credited meal takes
+20 bytes (fish ID, offer serial, food); each permanent length takes 24
+(ID, signed coordinates, facing, placed). Check `tests/festival_save_test.c`
+for a round at 11/12, interleaved household, shop and prize IDs, malformed
+records and single claims. Canceling before the first prize lets the next
+save use the earliest version that still represents the town.
 
 `BBC1` is the isolated engineering format. Story rejects it and the
 engineering writer refuses to replace Story files.
@@ -1647,12 +2085,12 @@ engineering writer refuses to replace Story files.
 |---|---|---|
 | Sparse parcels and persistent IDs | `src/core/{city.h,city_internal.h,city.c}`, `tests/city_test.c` | HEX-573, HEX-577 · The owner of a `City` frees it once. Keep the existing `FirstDay`, `Town` and their snapshots free of owning pointers. |
 | Story image and expanded save | `src/core/{day_codec.h,day_save.c,city_save.c,save.c,save_file.h}`, `src/platform/loop.c`, `tests/{city,day_save,save_recovery,live_land}_test.c` | HEX-577 · The session owns the city and lends it the active `Game.day`. The selector validates extended saves before offering Continue. |
-| Signed Story placement, construction and storage | `src/core/{town.h,grid.c,day.h,day.c,orchard.c,finds.c,city.h,city_internal.h,city.c,day_codec.h,day_save.c,city_save.c}`, `src/{game.h,story.c,editor.c,ui/menus.c,ui/neighborhood.c}`, `tests/{signed_day,outer_save,outer_story}_test.c` | HEX-577, HEX-580 · `day_town` checks structural validity. `city_check_story` checks the preview and confirmation against live ownership, roads and obstacles. `city_sync_story` publishes the rebuilt addresses after edits. Use `city_validate_layout` before saving. |
+| Signed Story placement, construction and storage | `src/core/{town.h,grid.c,day.h,day.c,orchard.c,finds.c,city.h,city_internal.h,city.c,day_codec.h,day_save.c,city_save.c}`, `src/{game.h,story.c,editor.c,ui/menus.c,ui/neighborhood.c}`, `tests/{signed_day,outer_save,outer_story}_test.c` | HEX-577, HEX-580, HEX-581 · `day_town` and `orchard_valid` each use a fresh `TownCoverage` bitmap. Repeated bits trigger exact overlap checks, including at distant signed coordinates. `city_check_story` checks the preview and confirmation against live ownership, roads and obstacles. `city_sync_story` publishes the rebuilt addresses after edits. Use `city_validate_layout` before saving. |
 | Land quotes and purchases | `src/core/{city.h,city.c,day.c,day.h}`, `src/{story.c,dialogue_lines.c,game.h,editor.c,platform/input.c}`, `src/ui/{menus,neighborhood,level,passport,tasks}.c`, `tests/{city,live_land,land_panel,progression,dialogue,day,story}_test.c`, `docs/progression.html`, `packaging/controls.txt` | HEX-587 · Opening purchase before the Pineapple, one-time award, stale quotes, migration and the price ceiling. The Bakery still gates the original neighbors. |
 | Versioned parcel terrain | `src/core/{terrain.h,terrain.c,city.c}`, `tests/{terrain,city}_test.c` | HEX-583 · Reserve space for a 3×5 or 5×3 shop and routes between the four edges. Sample from signed cells, version and town seed, then apply root edits. |
 | Signed map and seams | `CMakeLists.txt`, `src/render/{view.h,projection.c,landscape.c,scenery.h,town.c,lighting.c,school.c}`, `tests/{projection,landscape_city,outer_render}_test.c`, `src/ui/title.c` | HEX-580, HEX-587 · Camera-relative terrain, ownership boundaries, road joins, depth ordering, lighting and input over signed cells. |
 | Cross-boundary walking and camera follow | `src/render/{walk.h,walk.c,gary.c,bubble_ride.c,encounters.c}`, `src/{game.h,story.c,editor.h,editor.c,platform/input.c,platform/loop.c,ui/level.c,ui/story.c}`, `tests/{outer_walk,outer_companions,outer_story,camera_sim}_test.c`, `packaging/controls.txt` | HEX-580, HEX-581 · A long trip uses successive route segments and the current doorway. Only blocked time counts against the timeout. Camera tracking is independent of interaction focus. |
-| Sparse street search | `src/core/city_route.{c,h}`, `tests/city_route_test.c` | HEX-580 · Use a permanent building ID or an exact cell. Expanded trips use A* with a lower bound for unavoidable sand. Classic roads retain their original ordering. The caller releases the hop list with `city_route_free`. |
+| Street search | `src/core/city_route.{c,h}`, `tests/city_route_test.c` | HEX-580, HEX-581 · Use a permanent building ID or an exact cell. Expanded trips use A* with a lower bound for unavoidable sand. Classic roads retain their original ordering. The caller releases the hop list with `city_route_free`. |
 | Civilian House art and Sandbox | `assets/moves-in/shared/frames/building_accents/FishHouse3_LightBlue.png`, `assets/desktop/civilian-house-rear.{svg,png}`, `src/{catalog.h,catalog.c,ui/menus.c,render/sprites.c,render/lighting.c,render/walk.c}`, `src/core/city.c`, `tests/civilian_house_test.c`, `CMakeLists.txt`, `docs/runtime-assets.tsv` | HEX-574 · Use the complete supplied accent as the front. Export the rear SVG at 490×802 with rsvg-convert. The orange door sill is at (172,365) in the 245×401 front. |
 | Additional house styles | `assets/moves-in/shared/frames/building_accents/FishHouse{1_Green,4_Orange,5_Purple,2_Red}.png`, `tools/civilian_rears.py` → `assets/desktop/civilian-{tower,bend,terrace,pier}-rear.png`, `src/core/housing.c`, `tests/{catalog,civilian_house,housing,house_render}_test.c` | HEX-574 · Run `python tools/civilian_rears.py` with Pillow and rsvg-convert to rebuild the four backs. Styles share a 2×2 lot. A Story address determines its style. Keep Sandbox kind IDs in save order. |
 | Full house eligibility, purchase and address book | `src/core/level.{c,h}`, `src/{game.h,story.c,editor.h,editor.c,platform/input.c,ui/level.c,ui/menus.c,ui/neighborhood.c,ui/passport.c,ui/story.c,ui/housing.c,ui/widgets.h}`, `tests/passport_test.c`, `packaging/controls.txt` | HEX-575, HEX-582 · The claimed level 35 stamp requires 17 Story residents. Occupied civilian homes are counted separately. |
@@ -1664,6 +2102,18 @@ engineering writer refuses to replace Story files.
 | Road strokes, clearing jobs and cakes | `src/core/{city_clear.h,city_stroke.c,city_stroke.h,day.c,city.c}`, `src/{clear_brush.h,clear_brush.c,clearing.c,editor.c,platform/input.c}`, `src/ui/{clearing.c,menus.c}`, `tests/{city_stroke,live_land,outer_clear,clear_brush,cake}_test.c` | HEX-580, HEX-583 · Shared costs and time rules on both sides of the old map edge. Ctrl+Z restores both parts of a road stroke. |
 | Shared building and clearing limit | `src/core/{elapsed.h,elapsed.c,day.h,day.c,housing.h,housing.c,house_walk.c,work.c}`, `src/{game.h,story.c,clearing.c,clear_brush.h,clear_brush.c,platform/input.c,platform/loop.c,render/town.c}`, `src/ui/{menus,neighborhood,housing,clearing,construction,pickups}.c`, `tests/{day,elapsed,housing,house_walk,house_save,camera_sim,civilian_wishes,clear_brush,outer_clear}_test.c` | HEX-599 · Recheck `city_work_slots` on confirmation. Story uses `city_begin_build` with the attached city. `WorkQueue` assigns existing paid work to two available workers. For each interval advance homes before clearing, and clearing before Story construction, so each uses the original deadlines. |
 | Story simulation baseline | `src/render/{walk.c,encounters.c,bubble_ride.c}`, `tests/{camera_sim,bubble_ride,good_deed}_test.c` | HEX-581 · `camera_sim_test` compares 18,000 ticks across three views at both speeds in three Story towns. Use `--repro` for the two-resident bubble case or `--benchmark` for timing. The full baseline has 20 Story residents and 16 parcels. The eight-parcel case follows Dave across zero while paving changes and a batch finishes. |
+| Stocked counter routing | `src/core/{counter_walk.c,city_route.c,city_route.h}`, `tests/{branches,civilian_wishes,city_route}_test.c` | HEX-581 · Rank by wish age, earliest possible arrival, fish ID and counter order. Confirm every winning route before assigning portions. Check split entrances, reopening a fenced shop, detours, crossed queues and wish expiry mid-stride. |
+| Camera replay | `tests/camera_sim_test.c` | HEX-581 · Run `camera_sim_test --city 64`, `--city 256` or `--city 1024` for ten minutes per view at each speed with 105, 500 or 2,000 civilian neighbors, 55 stocked counters and all 132 plots, 264 trees and 66 pots. Compare every tick across three views, including rent and wish expiry on tick 301, a road edit on tick 600 and periodic restocks. Measure simulation time separately from the equality checks with a monotonic clock. |
+
+`src/core/counter_walk.c` groups portions by dish and address. The normal
+queue reserves one winning trip per serving. If allocating the queue or
+a path fails, discard tentative assignments and retry with a bounded scan.
+Keep the 81-cell search from the shop doors. After an expanded route
+exhausts a connected area without finding an entrance, `city_route_candidate`
+lets that shop rule out other starts in the same area. Only query
+`city_route_visited` during the callback. Skip the queue scan for tiny
+isolated yards. A partial search cannot exclude diners. Use weighted
+routes to decide the winners.
 
 The original 4×4 mask produces one owned parcel per set bit. The central
 four are free. All later parcels are 9×9, indexed by signed coordinates,
@@ -1673,7 +2123,7 @@ placement state marks items in storage. The existing Story layout and
 jobs remain authoritative in every parcel. The engineering example accepts
 the Civilian House and the earlier Cone House placeholder as distinct kinds.
 
-All four city formats store a 44-byte little-endian header: magic, Story byte count,
+City formats store a 44-byte little-endian header: magic, Story byte count,
 64-bit terrain seed, generation version, next 64-bit ID and two 64-bit
 counts. `BBC3` retains the signed 32-bit Story coordinates and inserts 16 bytes
 after the embedded image: a 64-bit lot mask and 32-bit extra plot mask for
@@ -1950,7 +2400,7 @@ product 14. `Resources.csv` lists kelp as non-consumable with Reward Gold 38.
 | Permanent station efficiency and Shift-click batches | `src/core/day.c`, `src/{game.h,story.c,editor.c}`, `src/ui/{production,recipes}.c`, `src/platform/input.c`, `tests/{juice,pantry}_test.c` | HEX-364, HEX-385 |
 | Temporary production boosts, unscaled timers and BBDK | `src/core/{day.h,day.c,day_save.c}`, `src/{game.h,story.c}`, `src/platform/loop.c`, `src/ui/{production,recipes,tasks}.c`, `tests/{pantry,day_save}_test.c` | HEX-364, HEX-400–401 |
 | Per-item limits, growth by station, blocked pickup and discard | `src/core/{production.h,production.c,day.h,day.c}`, `src/{editor.c,game.h,story.c}`, `src/ui/{menus,production,story,widgets,pickups,recipes,neighborhood}.c`, `src/ui/widgets.h`, `tests/{production,day_save,pantry}_test.c` | HEX-402 |
-| Patrick's construction route, assignment and hammering | `src/core/{work,day}.c`, `src/render/{walk.h,walk.c,town.c,art.h,sprites.c}`, `src/ui/{activities,fields,fishing,construction}.c`, `tests/commute_test.c`, `assets/desktop/patrick-builder.aseprite` → `assets/desktop/patrick-builder.png` (12 poses, 384×416 cells, four columns, 40 active ticks). | HEX-366–367 |
+| Patrick's construction route, assignment and hammering | `src/core/{work,day}.c`, `src/{game.h,restaurant.c}`, `src/render/{walk.h,walk.c,homes.h,town.c,lighting.c,art.h,sprites.c}`, `src/ui/{activities,fields,fishing,construction,city,neighborhood,tasks,beach,level,production,recipes,school}.c`, `tests/{commute,branch_render}_test.c`, `assets/desktop/patrick-builder.aseprite` → `assets/desktop/patrick-builder.png` (12 poses, 384×416 cells, four columns, 40 active ticks). Only failed street approaches count toward a builder's bubble transfer in a City. `site_eta` and `lot_eta` convert remaining work to active ticks for display. | HEX-366–367 |
 | Eating, chewing, celebrations and meal rewards | `src/render/meal.c`, `src/render/town.c`, `src/render/walk.c`, `src/game.h`, `src/story.c`, `src/ui/pickups.c`, `src/platform/mixer.c` | HEX-92 |
 | Editable expression sheet and runtime export | `assets/desktop/meal-faces.aseprite`, `assets/desktop/meal-faces.png`. Columns: Mr. Krabs, SpongeBob, Dave. Rows: open mouth, happy chew. 128×256 portraits with 8 px padding on every side. | HEX-92 |
 | Overlapping meals and interrupted walks | `tests/story_test.c`, `tests/walk_test.c`, `tests/visits_test.c` | HEX-92 |
@@ -2191,6 +2641,14 @@ runtime exports separate from this source library.
 - **Art:** reference links first, then Aseprite MCP. Inspect the silhouette,
   palette, shading and outline; check the pose at 1× and 4× against the scene.
   Record the user's feedback and selected version in the asset ticket.
-- **Workflow:** move the active ticket to In Progress, post the example and mark
-  In Review, then close after verification and feedback. Keep only one asset in
-  production or review. Use the existing dependency links for handoff.
+- **Workflow:** use the existing Linear tickets and dependency links. Move
+  the active ticket to In Progress. Split independent implementation and test
+  work among subagents in each wave. Integrate their changes, run silent QA
+  on disposable saves and post the example and results on the owning ticket.
+  Move it to In Review. Use Claude Opus 5.6 (`claude-agent/opus#xhigh`) for
+  independent review. Follow the player's current demo preference on HEX-573:
+  use silent captures for changes within the established design. For new
+  designs, get player feedback before proceeding. Keep one asset in
+  production or review at a time. Routine functional checks such
+  as buying a fourth shop can be verified automatically. Fix and retest
+  findings before closing completed work. See HEX-573 for player decisions.

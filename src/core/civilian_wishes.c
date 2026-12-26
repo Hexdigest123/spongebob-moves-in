@@ -27,29 +27,56 @@ static unsigned roll(uint32_t *seed, unsigned range)
     return *seed % range;
 }
 
+static CivilianWish first_wish(const City *city, const CityHome *h)
+{
+    // Never draw from walking or Story when upgrading a BBC4 household.
+    uint64_t key = city->seed ^ (h->fish * UINT64_C(0xd1b54a32d192ed03));
+    uint32_t seed = cell_hash((int)key,(int)(key >> 32));
+    if (!seed) seed = 1;
+    int other[] = {h->favorite == BURGER ? SALAD : BURGER, h->favorite == TOAST ? SALAD : TOAST};
+    unsigned pick = roll(&seed,2);
+    return (CivilianWish){
+        .offer=1, .random=seed, .previous=-1,
+        .food=day_recipe(city->story,h->favorite) ? h->favorite : other[pick],
+        .fallback=other[pick], .excluded=other[1-pick]
+    };
+}
+
 void city_wishes_init(City *city)
 {
     if (!city) return;
     for (size_t i = 0; i < city->home_count; ++i) {
         CityHome *h = city->homes+i;
         if (h->construction || h->wish.offer) continue;
-        // Never draw from walking or Story when upgrading a BBC4 household.
-        uint64_t key = city->seed ^ (h->fish * UINT64_C(0xd1b54a32d192ed03));
-        uint32_t seed = cell_hash((int)key,(int)(key >> 32));
-        if (!seed) seed = 1;
-        int other[] = {h->favorite == BURGER ? SALAD : BURGER, h->favorite == TOAST ? SALAD : TOAST};
-        unsigned pick = roll(&seed,2);
-        h->wish = (CivilianWish){
-            .offer=1, .random=seed, .previous=-1,
-            .food=day_recipe(city->story,h->favorite) ? h->favorite : other[pick],
-            .fallback=other[pick], .excluded=other[1-pick]
-        };
+        h->wish = first_wish(city,h);
     }
 }
 
 static bool on_menu(const FirstDay *day, int food)
 {
     return group(food) != NONE && (food != KELP_SHAKE || day->kelp_furry == 1) && day_recipe(day,food);
+}
+
+// Include every dish the roster can request over time. Stock and family
+// limits only affect individual rolls. Preview unopened profiles read-only.
+uint64_t civilian_menu(const City *city, size_t excluded[FOOD_COUNT])
+{
+    _Static_assert(FOOD_COUNT <= 64, "Extend the festival menu before adding more foods");
+    size_t homes = 0, skip[FOOD_COUNT] = {0};
+    for (size_t i = 0; i < city->home_count; ++i) {
+        const CityHome *h = city->homes+i;
+        if (h->construction) continue;
+        int food = h->wish.offer ? h->wish.excluded : first_wish(city,h).excluded;
+        if (group(food) != COMMON) return 0;
+        ++skip[food];
+        ++homes;
+    }
+    uint64_t menu = 0;
+    for (int food = 0; food < FOOD_COUNT; ++food) {
+        if (excluded) excluded[food] = skip[food];
+        if (skip[food] < homes && on_menu(city->story,food)) menu |= UINT64_C(1) << food;
+    }
+    return menu;
 }
 
 bool city_wish_valid(const FirstDay *day, const CityHome *home)
@@ -266,6 +293,7 @@ static bool deliver(City *city, CityId fish, uint64_t offer, int food,
         p.xp += value < 23 ? 15 : value < 55 ? 10 : 5;
     } else p.jelly = roll(&seed,100) < 66 ? 1 : 2;
     if (!day_credit(day,p)) return false;
+    if (city->festival.started) festival_delivered(&city->festival,(FestivalMeal){fish,offer,food});
     if (portion) *portion = (CounterPortion){0};
     else --day->kitchen.stock[food];
     counter_release(city,fish);

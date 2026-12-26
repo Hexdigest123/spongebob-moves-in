@@ -159,11 +159,12 @@ static void neighbors(Ui *ui, const FirstDay *day)
     }
 }
 
-static void capacity(Ui *ui, int kind, float y, const char *label)
+static void capacity(Ui *ui, int kind, float y, float step, const char *label)
 {
-    ui_image(ui,ui->art->objects[kind],(Rectangle){912,y-16,48,32},WHITE,true);
+    float height = fminf(32,step-2);
+    ui_image(ui,ui->art->objects[kind],(Rectangle){912,y-height/2,48,height},WHITE,true);
     ui_text(ui,ui->art->title,label,(Vector2){1050,y},
-            ui_fit(ui->art->title,label,26,176),UI_CREAM);
+            ui_fit(ui->art->title,label,fminf(26,step-4),176),UI_CREAM);
 }
 
 static void job_unlocks(Ui *ui, const FirstDay *day)
@@ -224,7 +225,7 @@ static const char *goal(const Game *g)
     for (int lot = 0; lot < LOT_COUNT; ++lot)
         if (day->construction[lot])
             return TextFormat("Building %s   %s   -   Click the construction sign for options.",
-                              catalog[lot_kinds[lot]].name,ui_countdown(day->construction[lot]));
+                              catalog[lot_kinds[lot]].name,ui_countdown(lot_eta(g,lot)));
     if (day_police_ready(day)) return "First shift complete! Claim your gift at the Police Station.";
     if (day_neptune_ready(day)) return "King Neptune is ready! Welcome him at the Fry Cook Museum.";
     if (day_built(day,CINEMA_LOT) && !day_present(day,GENE))
@@ -297,13 +298,18 @@ void level_panel(Ui *ui)
         Rectangle slots = {901,222,253,176};
         DrawRectangleRounded(slots,.2f,12,UI_PARCH);
         DrawRectangleRoundedLinesEx(slots,.2f,12,3,UI_BARK);
-        int pots = city_pot_limit(ui->game->city,day);
-        float y = pots ? 244 : 247, step = pots ? 33 : 42;
-        capacity(ui,GARDEN,y,TextFormat("Plots  %d / %d",day_slots(day,FARM),city_plot_limit(ui->game->city,day)));
-        capacity(ui,KRUSTY_KRAB,y+step,TextFormat("Grill slots  %d",city_slots(ui->game->city,day,GRILL)));
-        capacity(ui,BAKERY,y+2*step,TextFormat("Bakery slots  %d",city_slots(ui->game->city,day,OVEN)));
-        capacity(ui,PINEAPPLE,y+3*step,TextFormat("Home  %d / %d",day_slots(day,HOME_KITCHEN),HOME_COUNT));
-        if (pots) capacity(ui,FLOWER_POT,y+4*step,TextFormat("Pots  %d / %d",day_slots(day,POTS),pots));
+        const City *city = ui->game->city;
+        int plots = city_plot_limit(city,day), pots = city_pot_limit(city,day);
+        int trees = day_built(day,MARKET_LOT) ? city_orchard_capacity(city,day) : 0;
+        float step = (slots.height-8)/(4+(pots > 0)+(trees > 0)), y = slots.y+4+step/2;
+        capacity(ui,GARDEN,y,step,TextFormat("Plots placed  %d / %d",day_slots(day,FARM),plots));
+        capacity(ui,KRUSTY_KRAB,y+step,step,TextFormat("Grill slots  %d",city_slots(city,day,GRILL)));
+        capacity(ui,BAKERY,y+2*step,step,TextFormat("Bakery slots  %d",city_slots(city,day,OVEN)));
+        capacity(ui,PINEAPPLE,y+3*step,step,TextFormat("Home  %d / %d",day_slots(day,HOME_KITCHEN),HOME_COUNT));
+        if (pots) capacity(ui,FLOWER_POT,y+4*step,step,
+                           TextFormat(pots == POT_COUNT ? "Free pots  %d/%d" : "Pots  %d / %d",day_slots(day,POTS),pots));
+        if (trees)
+            capacity(ui,APPLE_TREE,y+(pots ? 5 : 4)*step,step,TextFormat("Trees  %d / %d",day_trees(day,-1),trees));
         job_unlocks(ui,day);
         const char *line = goal(ui->game);
         ui_text(ui,ui->art->body,line,(Vector2){640,548},ui_fit(ui->art->body,line,27,1010),UI_CREAM);

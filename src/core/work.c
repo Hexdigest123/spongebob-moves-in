@@ -468,7 +468,7 @@ static bool leash_valid(const FirstDay *day)
 static bool builder_site(const FirstDay *day, int builder)
 {
     if (builder < -LOT_COUNT || builder > LOT_COUNT)
-        return day->branch_sites & branch_site_bit(branch_builder_station(builder),branch_builder_number(builder));
+        return branch_site_has(day->branch_sites,branch_builder_station(builder),branch_builder_number(builder));
     return day_skip_cost(day,(builder > 0 ? builder : -builder)-1) > 0;
 }
 

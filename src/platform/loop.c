@@ -1,6 +1,7 @@
 #include "core/day_codec.h"
 #include "core/counter.h"
 #include "core/elapsed.h"
+#include "city_menu.h"
 #include "dialogue.h"
 #include "editor.h"
 #include "platform/intro.h"
@@ -33,9 +34,9 @@ static void catch_up(Game *game, int64_t now) {
   LevelProgress progress = level_progress(&game->day);
   int stage = story_stage(&game->day);
   if (game->day.saved_at > 0 && now > game->day.saved_at) {
-    unsigned building = auto_open_sites(&game->day);
+    BranchSites building = game->day.branch_sites;
     city_houses_away(game->city,now-game->day.saved_at,game->day.saved_fast);
-    game->pending_branch_open |= building & ~auto_open_sites(&game->day);
+    restaurant_queue_openings(game,building);
   }
   uint64_t completed = day_elapsed(&game->day, now);
   story_build_feedback(game, completed, progress, stage);
@@ -63,6 +64,7 @@ static void local_clock(Game *g) {
 
 typedef struct {
   char sandbox[4096], towns[SAVE_COUNT][4096];
+  uint64_t revisions[SAVE_COUNT]; // Selector snapshots, rechecked before deletion.
   City *city; // Owns only the active Story slot's expansion.
 } SavePaths;
 
@@ -99,8 +101,8 @@ static void choose_town(Game *game, SavePaths *paths) {
     slot->state = SLOT_INVALID;
     if (n <= 0 || (size_t)n + 4 >= sizeof paths->towns[i])
       continue;
-    StoryFileState state = day_read_file(&slot->day, path);
-    if (state == STORY_SAVED || (state == STORY_UNREADABLE && city_slot_summary(&slot->day,path)))
+    StoryFileState state = city_slot_inspect(&slot->day, path, &paths->revisions[i]);
+    if (state == STORY_SAVED)
       slot->state = SLOT_SAVED;
     else if (state == STORY_ABSENT && !FileExists(path))
       slot->state = SLOT_FREE;
@@ -133,15 +135,20 @@ static bool open_layout(Game *game, const char *path) {
 static bool save_game(Game *game, const SavePaths *paths) {
   const char *path =
       game->mode == STORY ? paths->towns[game->town_slot] : paths->sandbox;
-  if (game->mode == STORY ? city_slot_save(paths->city, path)
+  if (game->mode == STORY ? city_slot_update(paths->city, path)
                           : town_save(&game->town, path)) {
     game->dirty = false;
     return true;
   }
   TraceLog(LOG_WARNING, "Could not save layout: %s", path);
-  editor_message(game, game->mode == STORY && city_slot_conflict(paths->city)
-                         ? "This slot changed in another session. Its save was kept."
-                         : "Couldn't save changes. Retrying shortly.");
+  if (game->mode == STORY && city_slot_busy(paths->city))
+    editor_message(game, "Another window is saving this town. Try again shortly.");
+  else if (game->mode == STORY && city_slot_conflict(paths->city))
+    editor_message(game, "Another window changed this slot. Your edits are unsaved.");
+  else if (game->mode == STORY && city_slot_lock_error(paths->city))
+    editor_message(game, "Can't lock the town. Check the save folder and .lck file.");
+  else
+    editor_message(game, "Couldn't save changes. Retrying shortly.");
   return false;
 }
 
@@ -174,7 +181,9 @@ static bool launch(Game *game, SavePaths *paths, Mixer *mixer, Art *art) {
     day.saved_at = utc_ticks();
     if (FileExists(path) || !day_save_slot(&day, path, true)) {
       choose_town(game, paths);
-      editor_message(game, "Couldn't create this town. Check the save folder.");
+      editor_message(game, game->saves[number].state == SLOT_SAVED
+                               ? "Another window created a town here. Check the new list."
+                               : "Couldn't create this town. Try again or check the save folder.");
       return false;
     }
   }
@@ -405,11 +414,12 @@ int run_game(void) {
       editor_cancel_pointer(&game);
     }
     if (game.erase_save) {
-      if (remove(paths.towns[game.town_slot]) != 0) {
-        editor_message(&game, "Couldn't delete this town.");
-        game.erase_save = false;
-      } else
-        choose_town(&game, &paths);
+      int slot = game.town_slot;
+      bool deleted = (unsigned)slot < SAVE_COUNT && game.saves[slot].state == SLOT_SAVED &&
+                     city_slot_delete(paths.towns[slot],paths.revisions[slot]);
+      choose_town(&game, &paths);
+      if (!deleted)
+        editor_message(&game, "Couldn't delete this town. Check the refreshed list.");
     }
     bool launching = game.launch;
     if (launching) {
@@ -505,19 +515,22 @@ int run_game(void) {
       // change, so the shared queue sees the same starting deadlines.
       int restaurant_ready = restaurant_ready_count(game.city);
       int portions = counter_held(game.city,-1);
+      const Festival *festival = portions ? festival_active(game.city) : NULL;
+      int credited = festival ? festival->count : 0;
       Payout wallet = {game.day.kitchen.coins,game.day.kitchen.xp,game.day.jelly};
       bool street_ready = city_street_step(game.city,ticks,game.fast);
       if (portions && street_ready) {
         int served = portions-counter_held(game.city,-1);
         if (served > 0) {
           game.counter_meals += served;
+          if (festival && festival->count > credited) game.counter_festival = true;
           game.counter_rewards.coins += game.day.kitchen.coins-wallet.coins;
           game.counter_rewards.xp += game.day.kitchen.xp-wallet.xp;
           game.counter_rewards.jelly += game.day.jelly-wallet.jelly;
         }
       }
       if (street_ready)
-        game.pending_branch_open |= auto_open_sites(&before) & ~auto_open_sites(&game.day);
+        restaurant_queue_openings(&game,before.branch_sites);
       bool ready = day_advance_meal(&game.day, ticks, game.fast, shore_pause);
       if (game.panel == ALLOWANCE_PANEL && before.work[PEARL].phase != WORK_READY &&
           game.day.work[PEARL].phase == WORK_READY) {
@@ -663,7 +676,9 @@ int run_game(void) {
       local_clock(&game);
     }
     if (game.leave) {
-      if (writable && (game.mode == STORY || timer_changed || game.dirty) &&
+      bool discard = game.panel == SAVE_ERROR_PANEL && game.save_switch && game.confirm_discard &&
+                     game.mode == STORY && city_slot_conflict(paths.city);
+      if (!discard && writable && (game.mode == STORY || timer_changed || game.dirty) &&
           !save_game(&game, &paths)) {
         editor_cancel_pointer(&game);
         editor_save_failed(&game, true);
@@ -675,16 +690,18 @@ int run_game(void) {
         timer_changed = writable = diagnostics = false;
       }
     }
-    if (game.pending_branch_open && focused && !paused(&game) && !pending_movies)
+    if (branch_sites_any(game.pending_branch_open) && focused && !paused(&game) && !pending_movies)
       restaurant_open_notice(&game);
     if (game.counter_meals && game.panel == NO_PANEL && game.tool == BROWSE && focused &&
         game.drag_food < 0 && game.message_time <= 0 && !game.level_ticks &&
         !game.discovery_ticks && !game.pending_talk && !pending_movies && !cake_airborne(&game)) {
       Payout p = game.counter_rewards;
-      editor_message(&game,TextFormat("Counter: %d %s served   +%d coins   +%d XP%s",
-                     game.counter_meals,game.counter_meals == 1 ? "meal" : "meals",
-                     p.coins,p.xp,p.jelly ? TextFormat("   +%d jelly",p.jelly) : ""));
+      const char *notice = game.counter_festival ? festival_notice(game.city) : "";
+      editor_message(&game,TextFormat("Counter: %d %s served   +%d coins   +%d XP%s%s",
+                      game.counter_meals,game.counter_meals == 1 ? "meal" : "meals",
+                      p.coins,p.xp,p.jelly ? TextFormat("   +%d jelly",p.jelly) : "",notice));
       game.counter_meals = 0;
+      game.counter_festival = false;
       game.counter_rewards = (Payout){0};
     }
     mixer_update(&mixer, &game, focused, dt);

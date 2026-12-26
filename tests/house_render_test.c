@@ -228,6 +228,54 @@ static void occlusion(CityHome *h)
     art.masks[PINEAPPLE] = (Image){0};
 }
 
+// Red Pier in front of Bakery 4 in the five-location town. Repeat with
+// the original in that spot and the extra address outside the view.
+static void rent_and_number(CityHome *h)
+{
+    CityBranch bakery = {.id=CITY_DYNAMIC+100,.station=OVEN,.number=4,.at={18,32},.facing=1};
+    game.city->branches = &bakery;
+    game.city->branch_count = 1;
+    Image img = LoadImage(TextFormat("assets/moves-in/%s",catalog[BAKERY].path));
+    CHECK(IsImageValid(img));
+    art.objects[BAKERY] = (Texture2D){.id=1,.width=img.width,.height=img.height};
+    UnloadImage(img);
+    Object shop = branch_object(&bakery);
+    for (int original = 0; original <= 1; ++original) {
+        *h = original ? sample(CIVILIAN_BEND,0,21,36) : sample(CIVILIAN_PIER,0,22,36);
+        h->rent = 0;
+        h->facing = 1;
+        if (original) {
+            game.town = (Town){.count=1,.objects={shop},.flipped={1}};
+            bakery.at = (Cell){-60,80};
+        }
+        for (int z = ZOOM_MIN; z <= ZOOM_MAX; ++z) {
+            game.camera = (TownCamera){project(19,33),z};
+            ShopBadge b = shop_badge(&game,BAKERY,object_box(&game,&art,shop,1),1,original ? NULL : &bakery,false);
+            CHECK(b.number == (original ? 1 : 4));
+            Rectangle plate = {b.center.x-27*b.scale,b.center.y-17*b.scale,54*b.scale,34*b.scale};
+            HomeView v = scene_homes(&game,&art);
+            CHECK(v.count == (original ? 1u : 2u));
+            HomeSprite s = v.items[v.count-1];
+            CHECK(s.home == h && !s.fish);
+            float r = fminf(28,27*zoom_scale(z));
+            Vector2 p = {s.box.x+s.box.width*.5f,s.box.y-r-8};
+            CHECK(CheckCollisionCircleRec(p,r+2,plate));
+            p.x += s.rent_offset.x;
+            p.y += s.rent_offset.y;
+            CHECK(!CheckCollisionCircleRec(p,r+6,plate));
+            CHECK(!rent_hit(&game,v,s,b.center) && rent_hit(&game,v,s,p));
+            check_pick(p,h->id,false);
+            check_pick((Vector2){p.x,p.y-r-2},h->id,false);
+            check_pick(b.center,original ? 0 : bakery.id,false);
+            if (original) CHECK(pick_object(&game,&art,b.center) == 0);
+            free_home_view(v);
+        }
+    }
+    game.town.count = 0;
+    game.city->branch_count = 0;
+    game.city->branches = NULL;
+}
+
 static void lights(CityHome *h, int kind)
 {
     *h = sample(kind,0,10,10);
@@ -335,6 +383,7 @@ int main(void)
     }
     motion(game.city->homes);
     occlusion(game.city->homes);
+    rent_and_number(game.city->homes);
     culling(game.city->homes);
     city_free(game.city);
     for (int k = CIVILIAN_HOME; k <= CIVILIAN_LAST; ++k) {

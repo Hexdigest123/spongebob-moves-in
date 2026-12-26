@@ -76,7 +76,7 @@ static void roundtrip(const char *magic)
     FirstDay summary;
     CHECK(city_slot_summary(&summary,path));
     CHECK(summary.signed_layout == !memcmp(magic,"BBC3",4));
-    CHECK(summary.seam_lots == day.seam_lots && summary.seam_plots == day.seam_plots);
+    CHECK(summary.seam_lots == day.seam_lots && plot_mask_equal(summary.seam_plots,day.seam_plots));
     CHECK(summary.outer_campus == day.outer_campus && summary.outer_parcels == day.outer_parcels);
     CHECK(city_slot_load(&city,path,123) && city_seed(city) == 11);
     CHECK(city_attach(city,&day) && day_town(&day,&town) && city_validate_layout(city,&town));
@@ -217,7 +217,7 @@ static void signed_sites(void)
     CHECK(day_start(&day,job,LETTUCE));
     roundtrip("BBC3");
     CityId garden = city_at(city,(Cell){-1,-1});
-    CHECK(garden && day.seam_plots == 1 && day_slots(&day,FARM) == START_PLOTS+1);
+    CHECK(garden && day.seam_plots.words[0] == 1 && day_slots(&day,FARM) == START_PLOTS+1);
     CHECK(day_stored(&day,SIGN_LOT) && !day_placed(&day,SIGN_LOT) && !day.seam_lots);
 
     // Exercise every group of Story positions past the old -900 bound.
@@ -240,7 +240,7 @@ static void signed_sites(void)
     day.saved_at = 1800000000LL*SIM_HZ;
     day.saved_fast = true;
     roundtrip("BBC3");
-    CHECK(day.seam_lots == (UINT64_C(1) << JAIL_LOT) && !day.seam_plots);
+    CHECK(day.seam_lots == (UINT64_C(1) << JAIL_LOT) && !plot_mask_any(day.seam_plots));
     CHECK(day.construction[JAIL_LOT] && day_lot_facing(&day,JAIL_LOT) == 3);
     CHECK(city_at(city,(Cell){-1,-1}) && city_at(city,(Cell){-1,-1}) == city_at(city,(Cell){2,2}));
     CHECK(city_at(city,(Cell){-921,9}) == garden && day.kitchen.jobs[job].ticks > 0);
@@ -303,7 +303,7 @@ static void malformed(void)
     // Repair both checksums to reach the individual validation rules.
     const struct { size_t offset; uint32_t value; } faults[] = {
         {28,0}, {LAYOUT,1u << SIGN_LOT}, {LAYOUT,1u << PINEAPPLE_LOT},
-        {LAYOUT+4,0}, {LAYOUT+4,1u << 31}, {LAYOUT+8,1}, {LAYOUT+8,1u << EXTRA_PLOTS},
+        {LAYOUT+4,0}, {LAYOUT+4,1u << 31}, {LAYOUT+8,1}, {LAYOUT+8,1u << STORY_EXTRA_PLOTS},
         {LAYOUT+12,1}, {LAYOUT+12,2}, {LAYOUT+16,1u << 31},
         {HEADER+4,(uint32_t)-901}, {HEADER+3683,(uint32_t)-901},
         {LIGHT_X,INT32_MAX}, {LIGHT_X,(uint32_t)INT32_MIN},

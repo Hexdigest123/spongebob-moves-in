@@ -200,6 +200,8 @@ static void assigned(void)
         CHECK(d.story == named[f] && d.civilians == civilians[f] && d.assigned == claims[f]);
         CHECK(d.stock == 1 && d.held == 3 && summary.dish[SALAD].held == 1);
         CHECK(d.wanted == d.story+d.civilians-d.assigned);
+        ShopDemand grill_total = shop_demand(&summary,SALAD);
+        CHECK(grill_total.waiting == d.wanted && grill_total.assigned == d.assigned);
         CHECK(city_diners(&city,&day,f,BURGER,0,NULL,0) == d.wanted+d.assigned);
         if (f == DEMAND_ALL) CHECK(d.wanted == 4 && d.missing == 3 && d.make == 1);
         if (f == DEMAND_ASSIGNED) CHECK(!d.wanted && !d.missing && !d.make && !d.shortage);
@@ -216,6 +218,20 @@ static void assigned(void)
     city_demand(&city,&day,DEMAND_ALL,&summary);
     CHECK(summary.dish[BURGER].held == 3 && summary.dish[BURGER].assigned == 1);
     CHECK(city_diners(&city,&day,DEMAND_ASSIGNED,-1,0,rows,2) == 1 && rows[0].counter == COUNTER_GRILL);
+    homes[0].wish.food = homes[0].wish.fallback = SALAD;
+    homes[0].wish.excluded = TOAST;
+    homes[2].wish.food = homes[2].wish.fallback = TOAST;
+    homes[2].wish.excluded = SALAD;
+    CHECK(city_wish_valid(&day,homes) && city_wish_valid(&day,homes+2));
+    city_demand(&city,&day,DEMAND_ALL,&summary);
+    CHECK(summary.dish[BURGER].wanted == 3 && summary.dish[SALAD].wanted == 1);
+    ShopDemand all = shop_demand(&summary,BURGER);
+    CHECK(all.waiting == 4 && all.assigned == 1 && shop_demand(&summary,BUN).waiting == 1);
+    CHECK(!shop_demand(&summary,-1).waiting && !shop_demand(NULL,BURGER).assigned);
+    summary.dish[LEMON].wanted = 3;
+    summary.dish[FOOD_LIME].wanted = 4;
+    summary.dish[APPLE].wanted = 5;
+    CHECK(shop_demand(&summary,LEMON).waiting == 3 && shop_demand(&summary,APPLE).waiting == 5);
 }
 
 static void shop_pickups(void)
@@ -271,7 +287,7 @@ static void shop_pickups(void)
     CHECK(rows[0].counter == COUNTER_SHAKE && rows[0].fish == homes[COUNT-1].fish);
 }
 
-static void third_shops(void)
+static void numbered_shops(void)
 {
     static const struct { int counter, food; const char *name; } shops[] = {
         {COUNTER_SHAKE_3,KELP_SHAKE,"KelpShake 3"}, {COUNTER_ICE_3,SEA_SALT,"Ice Cream Shop 3"},
@@ -280,13 +296,13 @@ static void third_shops(void)
     };
     enum { COUNT = sizeof shops/sizeof *shops };
     CHECK(COUNTER_GRILL_3 == 11 && COUNTER_SHAKE_3 == 12 && COUNTER_BAKERY_3 == 13 &&
-          COUNTER_JUICE_3 == 14 && COUNTER_ICE_3 == 15 && COUNTER_SHOPS == 15);
+          COUNTER_JUICE_3 == 14 && COUNTER_ICE_3 == 15);
     CHECK(!counter_index(FRUIT,3) && !counter_index(FLORIST,3) && !counter_index(PERFUMERY,3));
-    CHECK(!counter_index(GRILL,4) && !counter_location(NULL,COUNTER_GRILL_3));
+    CHECK(!counter_index(GRILL,BRANCH_LIMIT+1) && !counter_location(NULL,COUNTER_GRILL_3));
     FirstDay day;
     City city;
     CityHome homes[COUNT];
-    CityBranch branches[2*COUNT] = {0};
+    CityBranch branches[(BRANCH_LIMIT-1)*COUNT] = {0};
     populate(&city,&day,homes,COUNT);
     city.branches = branches;
     for (int i = 0; i < COUNT; ++i) {
@@ -347,6 +363,45 @@ static void third_shops(void)
     CHECK(!counters_valid(&city) && !counter_change(&city,COUNTER_SHAKE_3,KELP_SHAKE,-1));
     CHECK(!counter_serve(&city,&city.counters[COUNTER_SHAKE_3-1][3],NULL));
     CHECK(counter_held(&city,KELP_SHAKE) == 4 && !city_served(&city));
+
+    // Keep the third location's claims while stocking the fourth, then send
+    // the same diners to the fifth. Held portions are neither free nor ready.
+    branches[1].construction = 0;
+    for (int n = 4; n <= BRANCH_LIMIT; ++n) {
+        for (int j = 0; j < COUNT; ++j) {
+            int i = n%2 ? j : COUNT-1-j, food = shops[i].food;
+            Station s = recipes[food].station;
+            CityBranch *b = &branches[city.branch_count++];
+            *b = (CityBranch){.id=CITY_DYNAMIC+city.branch_count+1,.station=s,.number=n,.slots=branch_slots(s)};
+            for (int k = 0; k < BRANCH_JOB_COUNT; ++k) b->jobs[k].food = -1;
+            b->jobs[0] = (Job){food,5};
+            int index = counter_index(s,n);
+            CHECK(index == shops[i].counter+COUNT*(n-3) && counter_location(&city,index) == b->id);
+            char title[48];
+            snprintf(title,sizeof title,"%s %d",chain_name(s),n);
+            CHECK(!strcmp(counter_title(&city,index),title));
+            CHECK(counter_change(&city,index,food,4) && counter_held(&city,food) == 8);
+            if (n > 4) {
+                counter_release(&city,homes[i].fish);
+                city.counters[index-1][3] = (CounterPortion){food,homes[i].fish,homes[i].wish.offer};
+            }
+        }
+        CHECK(counters_valid(&city));
+        city_demand(&city,&day,DEMAND_ASSIGNED,&summary);
+        CHECK(city_diners(&city,&day,DEMAND_ASSIGNED,-1,0,rows,COUNT) == COUNT);
+        for (int i = 0; i < COUNT; ++i) {
+            int food = shops[i].food;
+            Station s = recipes[food].station;
+            int index = counter_index(s,n), assigned = n == 4 ? shops[i].counter : index;
+            DishDemand d = summary.dish[food];
+            CHECK(rows[i].counter == assigned && rows[i].fish == homes[i].fish);
+            CHECK(d.held == 8 && d.assigned == 1 && !d.wanted && d.stock == day.kitchen.stock[food]);
+            CHECK(d.slots == day_slots(&day,s)+(n-1-(s == SHAKE_BAR))*branch_slots(s));
+            CHECK(d.ready == 2 && d.cooking == n-3+(s != SHAKE_BAR) && d.active == d.ready+d.cooking);
+            CHECK(counter_change(&city,index,food,-4) && counter_held(&city,food) == 4);
+            CHECK(counter_assigned(&city,homes[i].fish) == (n == 4 ? shops[i].counter : 0));
+        }
+    }
 }
 
 static void reserved(void)
@@ -422,7 +477,7 @@ int main(void)
     crowd();
     assigned();
     shop_pickups();
-    third_shops();
+    numbered_shops();
     reserved();
     wallet();
     production();

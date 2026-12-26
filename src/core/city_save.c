@@ -8,7 +8,7 @@
 #include <limits.h>
 #include <string.h>
 
-/* BBC1 review / BBC2–BBCJ live: little-endian header, one Story image,
+/* BBC1 review / BBC2–BBCZ and BBCa–BBCe live: little-endian header, one Story image,
  * extra parcels in purchase order, dynamic records in ID order, then FNV-1a
  * over all of it. BBC3 uses signed origins in the image and inserts a 64-bit
  * lot mask, a 32-bit plot mask and a 32-bit outer campus flag immediately
@@ -50,16 +50,71 @@
  * allows zero paid pots. The branch number and the builder flag in each
  * existing address record identify a site independently of its siblings.
  * The five third counters follow all ten existing counter IDs.
+ * BBCK uses the same layout for a town with any fourth site or shop.
+ * Its five new counters follow the original fifteen in address order.
+ * BBCL starts at thirteen paid City plots. Insert the high 32 bits of
+ * the plot mask after the campus flag, before the home and branch counts.
+ * Bits 0–44 identify physical plots 4–48 in purchase order.
+ * BBCM starts at thirteen trees of any one kind. Keep the BBCL layout
+ * even with no paid plots. Trees 1–24 stay in Story, 25–96 follow the
+ * orchard count, with the same 20-byte records as BBCH.
+ * BBCN starts at seven paid pots. Keep the BBCM layout, including zero
+ * plot and orchard counts when unused. Pots 13–24 derive presence and
+ * facing from their paid records; the original lot mask ends at pot 12.
+ * BBCO permits zero paid pots. After the counters come the 64-bit meal
+ * total at acceptance and food mask, 32-bit featured food, dish goal and
+ * log length, then a 64-bit pennant count. Idle rounds have five zero
+ * fields. Only the used meals follow (fish ID, offer, food), in delivery
+ * order, then all earned pennants (ID, x, y, facing, placed) in ID order.
+ * BBCP starts at any fifth site or shop. It keeps the BBCO layout, with
+ * a 36-byte zero header when the festival is idle and no prize was earned.
+ * BBCQ keeps that layout for the 37th paid City plot, 25th tree of one
+ * kind or 19th paid pot, even in towns without any branches. The high
+ * plot word now covers up to bit 56. Paid pots still store their facings.
+ * BBCR inserts the remaining 32-bit live retry delay after the counter
+ * records, before the festival header. An unmatched portion can be waiting
+ * as early as the second grill, before the festival unlocks.
+ * BBCS uses the same layout for a sixth location in any chain. The retry
+ * word is zero unless the counters are waiting to offer unclaimed food.
+ * BBCT starts with the 49th paid City plot, tree 31 of one kind or paid
+ * pot 25. A third plot word follows the BBCL word, before the home count.
+ * Bits 64–68 belong to plots 68–72; the rest of this word must be zero.
+ * BBCU uses this layout for any seventh shop or site. Retain the third
+ * plot word even if no supplier has grown beyond the BBCS limits.
+ * BBCV keeps the same layout for paid City plot 61, tree 37 of one
+ * kind or paid pot 31. Plots 73–84 use bits 69–80 of the plot mask.
+ * BBCW keeps the BBCV layout and grower limits for any eighth site
+ * or shop. Counters 36–40 follow the same five-address order as BBCJ.
+ * BBCX keeps that layout for paid City plot 73, tree 43 of one kind
+ * or paid pot 37, with or without branches. Plots 85–96 use bits 81–92.
+ * BBCY keeps the BBCX layout and grower limits for any ninth site
+ * or shop. Counters 41–45 follow the same five-address order as BBCJ.
+ * BBCZ adds an LE32 at layout offset 24 for plot bits 96–127, starting
+ * at paid City plot 85, tree 49 of one kind or paid pot 43. Plots 97–108
+ * use bits 93–104. Earlier versions end at offset 24 or sooner.
+ * BBCa (lowercase) keeps the BBCZ layout for a tenth site or shop.
+ * Counters 46–50 follow the same five-address order as BBCJ.
+ * BBCb keeps the same layout for paid City plot 97, tree 55 of one
+ * kind or paid pot 49. Plots 109–120 use bits 105–116.
+ * BBCc keeps the BBCb layout and grower limits for an eleventh site
+ * or shop. Counters 51–55 follow the same five-address order as BBCJ.
+ * BBCd starts at paid City plot 109, tree 61 of one kind or paid pot 55.
+ * It adds plot bits 128–159 at layout offset 28. Only bit 128 is in use.
+ * BBCe keeps the BBCd layout and grower limits for a twelfth site
+ * or shop. Counters 56–60 follow the same five-address order as BBCJ.
  * Without outer land the flags are zero and the Story uses original bounds.
  * Each parcel is x, y and 81 edit bytes. Records start with ID and type;
  * homes start with home and fish IDs. Payloads follow city.h and housing.h.
- * IDs, offer serials, seed and record counts take 64 bits. Other fields take 32 bits. */
+ * Unless noted, IDs, offer serials, seed and record counts take 64 bits.
+ * Other fields take 32 bits. */
 enum {
     STORY_SIZE = 4, SEED = 8, GENERATION = 16, NEXT_ID = 20,
     PARCELS = 28, RECORDS = 36, HEADER_SIZE = 44,
     BUILDING_SIZE = 40, NEIGHBOR_SIZE = 32, ORDER_SIZE = 32, HOME_SIZE = 84, WISH_SIZE = 44,
     BRANCH_SIZE = 44 + 8*BRANCH_JOB_COUNT, BBC7_BRANCH_LIMIT = 1, BBC8_BRANCH_LIMIT = 2,
-    BBC9_PLOTS = 6, BBCB_COUNTERS = 2, BBCC_COUNTERS = 7, PORTION_SIZE = 20
+    BBC9_PLOTS = 6, BBCK_PLOTS = 12, BBCL_TREES_PER_KIND = 12, BBCS_PLOTS = 48,
+    BBCB_COUNTERS = 2, BBCC_COUNTERS = 7, PORTION_SIZE = 20,
+    FESTIVAL_SIZE = 36, MEAL_SIZE = 20, PENNANT_SIZE = 24
 };
 _Static_assert(INT_MIN == INT32_MIN && INT_MAX == INT32_MAX, "Expected 32-bit coordinates");
 _Static_assert(CITY_CELLS == 81 && CITY_ROAD == 1 && CITY_CLEAR_0 == 2 && CITY_CLEAR_1 == 4 &&
@@ -70,8 +125,13 @@ _Static_assert(HOUSE_SITE == 0 && HOUSE_STROLL == 1 && HOUSE_RETURN == 2 &&
 _Static_assert(GRILL == 1 && SHAKE_BAR == 8 && OVEN == 2 && FRUIT == 4 &&
                JUICER == 5 && FREEZER == 9 && FLORIST == 11 && PERFUMERY == 12 && BRANCH_SIZE == 100,
                "Preserve branch records");
-_Static_assert((int)CITY_PLOTS >= BBC9_PLOTS && JOB_COUNT >= STORY_JOBS+CITY_PLOTS,
-               "Preserve BBC9 gardens and reserve one job per extra plot");
+_Static_assert(STORY_EXTRA_PLOTS+BBCK_PLOTS <= 32 && STORY_EXTRA_PLOTS+BBCS_PLOTS <= 64 &&
+               CITY_PLOTS == 120 && STORY_EXTRA_PLOTS+CITY_PLOTS <= 160 &&
+               JOB_COUNT >= STORY_JOBS+CITY_PLOTS+CITY_POTS, "Preserve City plot and pot records");
+_Static_assert(STORY_TREES == 24 && TREE_TYPES == 4 && TREE_LIMIT == 264,
+               "Preserve the embedded Story orchard and BBCd tree counts");
+_Static_assert(CITY_POT_STEP == 6 && CITY_POTS == 60 && FIRST_EXTRA_POT == 58,
+               "Preserve the BBCd pot count and original lot mask boundary");
 _Static_assert(COUNTER_GRILL == 1 && COUNTER_GRILL_2 == 2 && COUNTER_SIZE == 4 && LETTUCE == 0,
                "Preserve BBCB counters");
 _Static_assert(COUNTER_SHAKE == 3 && COUNTER_SHAKE_2 == 4 && COUNTER_JUICE == 5 &&
@@ -81,6 +141,9 @@ _Static_assert(COUNTER_BAKERY_2 == 8 && COUNTER_JUICE_2 == 9 && COUNTER_ICE_2 ==
                "Preserve BBCD/E counter order");
 _Static_assert(COUNTER_GRILL_3 == 11 && COUNTER_SHAKE_3 == 12 && COUNTER_BAKERY_3 == 13 &&
                COUNTER_JUICE_3 == 14 && COUNTER_ICE_3 == 15, "Preserve BBCJ counter order");
+_Static_assert(COUNTER_GRILL_4 == 16 && COUNTER_SHAKE_4 == 17 && COUNTER_BAKERY_4 == 18 &&
+               COUNTER_JUICE_4 == 19 && COUNTER_ICE_4 == 20, "Preserve BBCK counter order");
+_Static_assert(FOOD_COUNT <= 64 && FESTIVAL_LOG == 19, "Preserve BBCO food mask and log capacity");
 
 static const uint32_t fnv_basis = 2166136261u;
 
@@ -231,7 +294,7 @@ static bool write_home(Stream *s, const CityHome *h)
     return write_bytes(s, data, sizeof data);
 }
 
-static bool read_home(Stream *s, City *city, const Town *town, CityId limit)
+static bool read_home(Stream *s, City *city, const CityHouseLayout *layout, CityId limit)
 {
     uint8_t data[HOME_SIZE];
     if (!read_bytes(s, data, sizeof data) || get32(data + 52) > HOUSE_EXIT ||
@@ -250,7 +313,7 @@ static bool read_home(Stream *s, City *city, const Town *town, CityId limit)
         .look = (uint8_t)city_fish_look(get32(data + 36))
     };
     return home.id >= city->next_id && home.id < home.fish && home.fish < limit &&
-           city_house_restore(city, town, home);
+           city_house_restore_in(city,layout,home);
 }
 
 static bool write_wish(Stream *s, const CivilianWish *w)
@@ -307,11 +370,35 @@ static bool write_branch(Stream *s, const CityBranch *b, int builder)
     return write_bytes(s, data, sizeof data);
 }
 
-static bool read_branch(Stream *s, City *city, const Town *town, CityId limit)
+// Every chain gained its third and later locations together. Use the same
+// thresholds to select the writer and to bound the reader before restoring sites.
+static const uint8_t location_versions[] = {
+    [3] = 'J', [4] = 'K', [5] = 'P', [6] = 'S', [7] = 'U', [8] = 'W', [9] = 'Y',
+    [10] = 'a', [11] = 'c', [12] = 'e'
+};
+_Static_assert(sizeof location_versions == BRANCH_LIMIT+1, "Assign each new location a save version");
+
+static int location_limit(uint8_t version)
+{
+    int number = BRANCH_LIMIT;
+    while (number > 2 && location_versions[number] > version) --number;
+    return number;
+}
+
+static uint64_t branch_count_limit(uint8_t version)
+{
+    if (version == '7') return BBC7_BRANCH_LIMIT;
+    if (version < 'D') return BBC8_BRANCH_LIMIT;
+    if (version == 'D') return 4; // Grill, shake, bakery and market.
+    if (version == 'E') return 6; // Plus juice and ice cream.
+    return (location_limit(version)-1)*BRANCH_STRIDE;
+}
+
+static bool read_branch(Stream *s, City *city, const Town *town, CityId limit, uint8_t version)
 {
     uint8_t data[BRANCH_SIZE];
     if (!read_bytes(s, data, sizeof data) || get32(data + 8) >= STATION_COUNT ||
-        get32(data + 40) > 3) return false;
+        get32(data + 12) > (uint32_t)location_limit(version) || get32(data + 40) > 3) return false;
     uint32_t state = get32(data + 40);
     CityBranch branch = {
         .id = get64(data), .station = (Station)get32(data + 8), .number = get_int(data + 12),
@@ -329,6 +416,23 @@ static bool read_branch(Stream *s, City *city, const Town *town, CityId limit)
     return day_valid(city->story);
 }
 
+// Since BBCQ each grower expansion extends all three record counts at once.
+// The individual BBC9–BBCN introductions still have their own rules below.
+typedef struct { uint8_t version; int plots, trees_per_kind, pots; } GrowerLimit;
+static const GrowerLimit grower_limits[] = {
+    // Earliest version, paid plots, total trees of one kind, paid pots.
+    {0, 36, 24, 18}, {'Q', BBCS_PLOTS, 30, 24}, {'T', 60, 36, 30}, {'V', 72, 42, 36},
+    {'X', 84, 48, 42}, {'Z', 96, 54, 48}, {'b', 108, 60, 54},
+    {'d', CITY_PLOTS, TREES_PER_KIND, CITY_POTS}
+};
+
+static GrowerLimit grower_limit(uint8_t version)
+{
+    size_t i = sizeof grower_limits / sizeof *grower_limits - 1;
+    while (i && version < grower_limits[i].version) --i;
+    return grower_limits[i];
+}
+
 static bool write_garden(Stream *s, const FirstDay *day, uint8_t version)
 {
     uint8_t count[4];
@@ -338,7 +442,7 @@ static bool write_garden(Stream *s, const FirstDay *day, uint8_t version)
     for (int i = 0; i < records; ++i) {
         uint8_t p[16];
         Cell c = day->extra_plots[STORY_EXTRA_PLOTS+i];
-        Job j = day->kitchen.jobs[STORY_JOBS+i];
+        Job j = day->kitchen.jobs[job_slot(FARM,PLOT_COUNT+i)];
         put32(p,(uint32_t)c.x);
         put32(p+4,(uint32_t)c.y);
         put32(p+8,(uint32_t)j.food);
@@ -355,19 +459,19 @@ static bool read_garden(Stream *s, DayLayout *layout, uint8_t version)
     layout->city_plots = get_int(count);
     if (version < 'G' && layout->city_plots > BBC9_PLOTS) return false;
     if (version == 'G' && layout->city_plots <= BBC9_PLOTS) return false;
+    if (version < 'L' && layout->city_plots > BBCK_PLOTS) return false;
+    if (version == 'L' && layout->city_plots <= BBCK_PLOTS) return false;
+    if (layout->city_plots > grower_limit(version).plots) return false;
     int records = version >= 'G' ? layout->city_plots : BBC9_PLOTS;
-    for (int i = 0; i < CITY_PLOTS; ++i) {
-        if (i >= records) {
-            layout->tail_plots[i] = (Cell){-1,-1};
-            layout->tail_jobs[i] = (Job){-1,0};
-            continue;
-        }
+    for (int i = 0; i < records; ++i) {
         uint8_t p[16];
         if (!read_bytes(s,p,sizeof p)) return false;
-        layout->tail_plots[i] = (Cell){get_int(p),get_int(p+4)};
-        layout->tail_jobs[i] = (Job){get_int(p+8),get_int(p+12)};
-        if (!layout->city_plots && (get_int(p) != -1 || get_int(p+4) != -1 ||
-                                    get_int(p+8) != -1 || get_int(p+12))) return false;
+        Cell c = {get_int(p),get_int(p+4)};
+        Job j = {get_int(p+8),get_int(p+12)};
+        // BBC9–BBCF pad the array to six records, even with no paid plots.
+        if (i >= layout->city_plots && (c.x != -1 || c.y != -1 || j.food != -1 || j.ticks)) return false;
+        layout->tail_plots[i] = c;
+        layout->tail_jobs[i] = j;
     }
     return true;
 }
@@ -394,10 +498,12 @@ static bool write_orchard(Stream *s, const FirstDay *day)
 static bool read_orchard(Stream *s, DayLayout *layout, uint8_t version)
 {
     uint8_t count[4];
-    if (!read_bytes(s,count,sizeof count) || get32(count) > TREE_LIMIT) return false;
+    uint32_t limit = (version < 'M' ? BBCL_TREES_PER_KIND : grower_limit(version).trees_per_kind)*TREE_TYPES;
+    if (!read_bytes(s,count,sizeof count) || get32(count) > limit) return false;
     layout->orchard_count = get_int(count);
-    if (!layout->orchard_count) return version >= 'I';
-    if (layout->orchard_count <= STORY_TREES_PER_KIND) return false;
+    if (!layout->orchard_count) return version >= 'I' && version != 'M';
+    if (layout->orchard_count <= (version == 'M' ? BBCL_TREES_PER_KIND : STORY_TREES_PER_KIND))
+        return false;
     for (int i = STORY_TREES; i < layout->orchard_count; ++i) {
         uint8_t p[20];
         if (!read_bytes(s,p,sizeof p)) return false;
@@ -435,6 +541,9 @@ static bool read_pots(Stream *s, DayLayout *layout, uint8_t version)
     if (!read_bytes(s,count,sizeof count) || get32(count) > CITY_POTS) return false;
     layout->city_pots = get_int(count);
     if (!layout->city_pots && version == 'I') return false;
+    if (version < 'N' && layout->city_pots > CITY_POT_STEP) return false;
+    if (version == 'N' && layout->city_pots <= CITY_POT_STEP) return false;
+    if (layout->city_pots > grower_limit(version).pots) return false;
     for (int i = 0; i < layout->city_pots; ++i) {
         uint8_t p[20];
         if (!read_bytes(s,p,sizeof p)) return false;
@@ -448,6 +557,19 @@ static bool read_pots(Stream *s, DayLayout *layout, uint8_t version)
 static int fixed_counters(uint8_t version)
 {
     return version == 'C' ? BBCC_COUNTERS : version == 'B' ? BBCB_COUNTERS : 0;
+}
+
+// A dormant retry with every portion claimed has no effect: restocking
+// or releasing a claim always resets it before the next assignment.
+static int pending_retry(const City *city)
+{
+    if (!city->counter_retry) return 0;
+    for (int i = 0; i < COUNTER_SHOPS; ++i)
+        for (int j = 0; j < COUNTER_SIZE; ++j) {
+            const CounterPortion *p = &city->counters[i][j];
+            if (p->food && !p->fish) return city->counter_retry;
+        }
+    return 0;
 }
 
 static bool write_counters(Stream *s, const City *city, uint8_t version)
@@ -482,10 +604,12 @@ static bool write_counters(Stream *s, const City *city, uint8_t version)
 
 static bool read_counters(Stream *s, City *city, uint8_t version)
 {
-    int count = fixed_counters(version);
+    int count = fixed_counters(version), limit = count;
     if (version >= 'D') {
+        // BBCD ends at Bakery 2. From BBCE on, ice cream closes each block.
+        limit = version == 'D' ? COUNTER_BAKERY_2 : counter_index(FREEZER,location_limit(version));
         uint8_t bytes[4];
-        if (!read_bytes(s,bytes,sizeof bytes) || get32(bytes) > COUNTER_SHOPS) return false;
+        if (!read_bytes(s,bytes,sizeof bytes) || get32(bytes) > (uint32_t)limit) return false;
         count = (int)get32(bytes);
     }
     int index = 0;
@@ -497,8 +621,8 @@ static bool read_counters(Stream *s, City *city, uint8_t version)
             CityId id = get64(address);
             if (!id) return false;
             // Only scan forward: unknown, duplicate and reordered addresses fail.
-            while (index <= COUNTER_SHOPS && counter_location(city,index) != id) ++index;
-            if (index > COUNTER_SHOPS) return false;
+            while (index <= limit && counter_location(city,index) != id) ++index;
+            if (index > limit) return false;
         }
         for (int j = 0; j < COUNTER_SIZE; ++j) {
             uint8_t bytes[PORTION_SIZE];
@@ -506,6 +630,79 @@ static bool read_counters(Stream *s, City *city, uint8_t version)
             city->counters[index-1][j] = (CounterPortion){get_int(bytes),get64(bytes+4),get64(bytes+12)};
         }
         if (version >= 'D' && !counter_count(city,index,-1)) return false;
+    }
+    return true;
+}
+
+static bool write_festival(Stream *s, const City *city)
+{
+    const Festival *f = &city->festival;
+    uint8_t header[FESTIVAL_SIZE];
+    put64(header,f->started);
+    put64(header+8,f->eligible);
+    put32(header+16,(uint32_t)f->featured);
+    put32(header+20,(uint32_t)f->dish_goal);
+    put32(header+24,(uint32_t)f->count);
+    put64(header+28,city->pennant_count);
+    if (!write_bytes(s,header,sizeof header)) return false;
+    for (int i = 0; i < f->count; ++i) {
+        uint8_t data[MEAL_SIZE];
+        put64(data,f->log[i].fish);
+        put64(data+8,f->log[i].offer);
+        put32(data+16,(uint32_t)f->log[i].food);
+        if (!write_bytes(s,data,sizeof data)) return false;
+    }
+    for (size_t i = 0; i < city->pennant_count; ++i) {
+        const CityPennant *p = city->pennants+i;
+        uint8_t data[PENNANT_SIZE];
+        put64(data,p->id);
+        put32(data+8,(uint32_t)p->at.x);
+        put32(data+12,(uint32_t)p->at.y);
+        put32(data+16,(uint32_t)p->facing);
+        put32(data+20,p->placed);
+        if (!write_bytes(s,data,sizeof data)) return false;
+    }
+    return true;
+}
+
+static bool read_festival(Stream *s, City *city, const Town *town, CityId next, uint8_t version)
+{
+    uint8_t header[FESTIVAL_SIZE];
+    if (!read_bytes(s,header,sizeof header) || get32(header+24) > FESTIVAL_LOG) return false;
+    Festival *f = &city->festival;
+    *f = (Festival){
+        .started = get64(header), .eligible = get64(header+8), .featured = get_int(header+16),
+        .dish_goal = get_int(header+20), .count = get_int(header+24)
+    };
+    uint64_t pennants = get64(header+28);
+    if (!f->started) {
+        if (f->eligible || f->featured || f->dish_goal || f->count) return false;
+        if (!pennants) return version >= 'P';
+    }
+
+    // Bound the permanent array before restoring even one prize. Earlier
+    // prizes had to be earned before the current round could be accepted.
+    CityProgress progress = city_progress(city);
+    uint64_t prior = f->started ? f->started : progress.meals;
+    if (progress.homes < FESTIVAL_HOMES || prior < FESTIVAL_SERVED || prior > progress.meals ||
+        (uint64_t)f->count > progress.meals-prior || pennants > (prior-FESTIVAL_SERVED)/FESTIVAL_MEALS ||
+        pennants > SIZE_MAX/sizeof *city->pennants || pennants > next-city->homes[FESTIVAL_HOMES-1].fish-1)
+        return false;
+    for (int i = 0; i < f->count; ++i) {
+        uint8_t data[MEAL_SIZE];
+        if (!read_bytes(s,data,sizeof data)) return false;
+        f->log[i] = (FestivalMeal){get64(data),get64(data+8),get_int(data+16)};
+    }
+    // A later house or branch may already have advanced the shared cursor
+    // past this prize. The saved upper bound applies to each array.
+    for (uint64_t i = 0; i < pennants; ++i) {
+        uint8_t data[PENNANT_SIZE];
+        if (!read_bytes(s,data,sizeof data) || get32(data+20) > 1) return false;
+        CityPennant p = {
+            .id = get64(data), .at = {get_int(data+8),get_int(data+12)},
+            .facing = get_int(data+16), .placed = get32(data+20) != 0
+        };
+        if (p.id >= next || !city_pennant_restore(city,town,p)) return false;
     }
     return true;
 }
@@ -533,17 +730,35 @@ static uint8_t home_version(const City *city)
     if (day->city_plots > city_plot_limit(city,day)-day_plot_limit(day)) return 0;
     int pots = day_slots(day,POTS);
     if (pots > city_pot_limit(city,day)) return 0;
-    bool orchard = city_orchard(day);
-    if (orchard) {
-        for (int i = 0; i < TREE_TYPES; ++i) {
-            int kind = APPLE_TREE+i;
-            if (day_trees(day,kind) > city_tree_limit(city,day,kind)) return 0;
-        }
+    // Both the format and the household gate depend on the count of each
+    // kind across the Story image and its continuation.
+    int most_trees = 0;
+    for (int i = 0; i < TREE_TYPES; ++i) {
+        int kind = APPLE_TREE+i, trees = day_trees(day,kind);
+        if (trees && trees > city_tree_limit(city,day,kind)) return 0;
+        if (trees > most_trees) most_trees = trees;
     }
+    int highest = 1;
     for (size_t i = 0; i < city->branch_count; ++i)
-        if (city->branches[i].number >= 3) return 'J';
+        if (city->branches[i].number > highest) highest = city->branches[i].number;
+    size_t i = 0, tiers = sizeof grower_limits / sizeof *grower_limits;
+    for (; i < tiers; ++i) {
+        GrowerLimit cap = grower_limits[i];
+        if (day->city_plots <= cap.plots && most_trees <= cap.trees_per_kind && pots <= POT_COUNT+cap.pots)
+            break;
+    }
+    if (i == tiers || highest > BRANCH_LIMIT) return 0;
+    uint8_t needed = location_versions[highest];
+    if (needed < 'R' && pending_retry(city)) needed = 'R';
+    if (grower_limits[i].version > needed) return grower_limits[i].version;
+    if (needed >= 'P') return needed;
+    if (city->festival.started || city->pennant_count) return 'O';
+    if (pots > POT_COUNT+CITY_POT_STEP) return 'N';
+    if (most_trees > BBCL_TREES_PER_KIND) return 'M';
+    if (day->city_plots > BBCK_PLOTS) return 'L';
+    if (needed) return needed; // Third or fourth location.
     if (pots > POT_COUNT) return 'I';
-    if (orchard) return 'H';
+    if (most_trees > STORY_TREES_PER_KIND) return 'H';
     if (day->city_plots > BBC9_PLOTS) return 'G';
     // Branch validation has already checked each chain, number and allowance.
     if (city_second(city,FLORIST) || city_second(city,PERFUMERY)) return 'F';
@@ -608,9 +823,18 @@ static bool write_clearing(Stream *s, const FirstDay *day)
     return true;
 }
 
+// The first LE32 plot word precedes the campus flag. Later words follow it.
+static unsigned plot_words(uint8_t version)
+{
+    return (version >= '3') + (version >= 'L') + (version >= 'T') +
+           (version >= 'Z') + (version >= 'd');
+}
+
 static bool write_city(Stream *s, const City *city, const uint8_t *story, size_t size, uint8_t version)
 {
     const FirstDay *day = city->story;
+    unsigned words = plot_words(version);
+    if (!plot_mask_fits(day->seam_plots,32*words)) return false;
     size_t base = 4 + (size_t)(day_expansions(day)-day->outer_parcels);
     if (city->count < base) return false;
     size_t first = 0;
@@ -627,12 +851,16 @@ static bool write_city(Stream *s, const City *city, const uint8_t *story, size_t
     put64(header + PARCELS, city->count - base);
     put64(header + RECORDS, city->used - first);
     if (!write_bytes(s, header, sizeof header) || !write_bytes(s, story, size)) return false;
-    if (version >= '3') {
+    if (words) {
         uint8_t layout[16];
         put64(layout,day->seam_lots);
-        put32(layout+8,day->seam_plots);
+        put32(layout+8,(uint32_t)day->seam_plots.words[0]);
         put32(layout+12,day->outer_campus);
         if (!write_bytes(s,layout,sizeof layout)) return false;
+        for (unsigned i = 1; i < words; ++i) {
+            put32(layout,(uint32_t)(day->seam_plots.words[i/2] >> (32*(i%2))));
+            if (!write_bytes(s,layout,4)) return false;
+        }
     }
     if (city->home_count) {
         uint8_t count[8];
@@ -685,6 +913,12 @@ static bool write_city(Stream *s, const City *city, const uint8_t *story, size_t
         }
     }
     if (!write_counters(s,city,version)) return false;
+    if (version >= 'R') {
+        uint8_t delay[4];
+        put32(delay,(uint32_t)pending_retry(city));
+        if (!write_bytes(s,delay,sizeof delay)) return false;
+    }
+    if (version >= 'O' && !write_festival(s,city)) return false;
     uint8_t sum[4];
     put32(sum, s->hash);
     return fwrite(sum, 1, sizeof sum, s->file) == sizeof sum && !ferror(s->file);
@@ -725,8 +959,9 @@ static bool read_extension(Stream *s, City *city, const uint8_t *header, uint64_
         Town town;
         if (!day_town(city->story,&town) || !city_sync_story(city,&town) || !clear_state(city))
             return false;
+        CityHouseLayout layout = city_house_layout(&town);
         for (uint64_t i = 0; i < homes; ++i)
-            if (!read_home(s,city,&town,next)) return false;
+            if (!read_home(s,city,&layout,next)) return false;
         if (header[3] >= '5') {
             for (size_t i = 0; i < city->home_count; ++i)
                 if (!read_wish(s,&city->homes[i].wish)) return false;
@@ -735,10 +970,10 @@ static bool read_extension(Stream *s, City *city, const uint8_t *header, uint64_
             for (size_t i = 0; i < city->home_count; ++i)
                 if (!read_bytes(s,&city->homes[i].look,1)) return false;
         }
-        // Branches can occupy gaps between household pairs. Only the complete
-        // occupancy map and shared ID cursor can validate both arrays.
+        // Branches and pennants can occupy gaps between household pairs.
+        // Validate the shared cursor only after restoring all three arrays.
         for (uint64_t i = 0; i < branches; ++i)
-            if (!read_branch(s,city,&town,next)) return false;
+            if (!read_branch(s,city,&town,next,header[3])) return false;
         if (header[3] >= 'A') {
             for (size_t i = 0; i < city->home_count; ++i) {
                 uint8_t data[12];
@@ -751,9 +986,17 @@ static bool read_extension(Stream *s, City *city, const uint8_t *header, uint64_
         }
         // Check shared ingredients again with all held portions and jobs present.
         if (!read_counters(s,city,header[3])) return false;
+        if (header[3] >= 'R') {
+            uint8_t delay[4];
+            if (!read_bytes(s,delay,sizeof delay) || get32(delay) > SIM_HZ) return false;
+            city->counter_retry = get_int(delay);
+            if (city->counter_retry != pending_retry(city)) return false;
+        }
+        if (header[3] >= 'O' && !read_festival(s,city,&town,next,header[3])) return false;
         if (homes && (!city_houses_valid(city,&town) || !counters_valid(city) ||
-                      !city_branches_valid(city,&town) ||
-                      next != city->next_id || home_version(city) != header[3])) return false;
+                      !city_branches_valid(city,&town) || !city_pennants_valid(city,&town) ||
+                      !festival_valid(city) || next != city->next_id ||
+                      home_version(city) != header[3])) return false;
     }
     if (next < city->next_id) return false;
     city->next_id = next;
@@ -769,8 +1012,11 @@ static City *read_city(FILE *file, uint64_t legacy_seed, bool live)
     FirstDay story;
     if (!read_bytes(&s, header, 4)) return NULL;
     bool bbc3 = live && !memcmp(header,"BBC3",4);
+    // Versions are case-sensitive. Never accept punctuation between ranges.
     bool has_homes = live && !memcmp(header,"BBC",3) &&
-                     ((header[3] >= '4' && header[3] <= '9') || (header[3] >= 'A' && header[3] <= 'J'));
+                     ((header[3] >= '4' && header[3] <= '9') ||
+                      (header[3] >= 'A' && header[3] <= 'Z') ||
+                      (header[3] >= 'a' && header[3] <= 'e'));
     if (!bbc3 && !has_homes && memcmp(header, live ? "BBC2" : "BBC1", 4)) {
         memcpy(data, header, 4);
         size_t size = 4 + fread(data + 4, 1, sizeof data - 4, file);
@@ -794,24 +1040,28 @@ static City *read_city(FILE *file, uint64_t legacy_seed, bool live)
         uint8_t bytes[16];
         if (!read_bytes(&s,bytes,sizeof bytes) || get32(bytes+12) > 1) return NULL;
         layout.seam_lots = get64(bytes);
-        layout.seam_plots = get32(bytes+8);
+        layout.seam_plots.words[0] = get32(bytes+8);
         layout.outer_campus = get32(bytes+12) != 0;
-        if (!extra && (layout.seam_lots || layout.seam_plots || layout.outer_campus)) return NULL;
+        for (unsigned i = 1; i < plot_words(header[3]); ++i) {
+            if (!read_bytes(&s,bytes,4)) return NULL;
+            layout.seam_plots.words[i/2] |= (uint64_t)get32(bytes) << (32*(i%2));
+        }
+        if (!extra && (layout.seam_lots || plot_mask_any(layout.seam_plots) || layout.outer_campus))
+            return NULL;
     }
     uint64_t homes = 0, branches = 0;
     if (has_homes) {
         uint8_t count[8];
         if (!read_bytes(&s,count,sizeof count)) return NULL;
         homes = get64(count);
-        if (!homes) return NULL;
+        if (!homes || (header[3] >= 'O' && header[3] != 'R' && homes < FESTIVAL_HOMES)) return NULL;
         if (header[3] >= '7') {
             if (!read_bytes(&s,count,sizeof count)) return NULL;
             branches = get64(count);
             // Even with all eight chains, the shared progression allows fewer
             // extra locations than occupied homes. Restore checks each exact gate.
-            uint64_t limit = header[3] == '7' ? BBC7_BRANCH_LIMIT :
-                             header[3] < 'D' ? BBC8_BRANCH_LIMIT : homes;
-            if ((!branches && header[3] < '9') || branches > limit) return NULL;
+            if ((!branches && header[3] < '9') || branches > homes ||
+                branches > branch_count_limit(header[3])) return NULL;
         }
         if (header[3] >= '9' && !read_garden(&s,&layout,header[3])) return NULL;
         if (header[3] >= 'H' && !read_orchard(&s,&layout,header[3])) return NULL;
@@ -879,13 +1129,43 @@ bool city_slot_load(City **out, const char *path, uint64_t legacy_seed)
     return load(out,path,legacy_seed,true);
 }
 
+// Tag the verified checksum so a plain Story cannot be mistaken for an
+// expanded town with the same checksum. Zero means no version was read.
+static uint64_t slot_revision(const City *city)
+{
+    if (!city->has_slot_hash && !city->has_story_hash) return 0;
+    return ((uint64_t)(city->has_slot_hash ? 2 : 1) << 32) | city->slot_hash;
+}
+
+StoryFileState city_slot_inspect(FirstDay *day, const char *path, uint64_t *revision)
+{
+    if (revision) *revision = 0;
+    if (!day || !path || !*path) return STORY_UNREADABLE;
+    FILE *file = fopen(path,"rb");
+    if (!file) return errno == ENOENT ? STORY_ABSENT : STORY_UNREADABLE;
+    City *city = read_and_close(file,0,true);
+    if (!city) return STORY_UNREADABLE;
+    *day = *city->story;
+    if (revision) *revision = slot_revision(city);
+    city_free(city);
+    return STORY_SAVED;
+}
+
 bool city_slot_summary(FirstDay *day, const char *path)
 {
-    City *city = NULL;
-    if (!day || !city_slot_load(&city,path,0)) return false;
-    *day = *city->story;
-    city_free(city);
-    return true;
+    return city_slot_inspect(day,path,NULL) == STORY_SAVED;
+}
+
+bool city_slot_delete(const char *path, uint64_t revision)
+{
+    SaveLock lock;
+    if (!revision || save_lock(&lock,path) != SAVE_LOCKED) return false;
+    FirstDay day;
+    uint64_t current;
+    bool ok = city_slot_inspect(&day,path,&current) == STORY_SAVED &&
+              current == revision && remove(path) == 0;
+    save_unlock(&lock);
+    return ok;
 }
 
 bool city_slot_conflict(const City *city)
@@ -893,40 +1173,47 @@ bool city_slot_conflict(const City *city)
     return city && city->slot_conflict;
 }
 
+bool city_slot_busy(const City *city)
+{
+    return city && city->slot_lock == SAVE_BUSY;
+}
+
+bool city_slot_lock_error(const City *city)
+{
+    return city && city->slot_lock == SAVE_LOCK_ERROR;
+}
+
+static bool can_create(City *city, bool updating)
+{
+    if (errno != ENOENT) return false;
+    city->slot_conflict = updating;
+    return !updating;
+}
+
 static bool keeps_growers(const City *city, const City *previous)
 {
-    // A harvest or move can leave every wish clock unchanged. Check small
-    // Story orchards and pots too, including the first City purchase.
-    int pots = day_slots(city->story,POTS), old = day_slots(previous->story,POTS);
-    if (pots < old) return false;
-    if (!pots && !previous->story->trees[0].kind && !city->story->trees[0].kind) return true;
-    if (previous->has_story_hash ? !city->has_story_hash : !city->has_slot_hash) return false;
-    if (city->slot_hash != previous->slot_hash) return false;
+    if (day_slots(city->story,POTS) < day_slots(previous->story,POTS)) return false;
     // Permanent tree IDs follow planting order, even after a move.
     for (int i = 0; i < TREE_LIMIT && previous->story->trees[i].kind; ++i)
         if (city->story->trees[i].kind != previous->story->trees[i].kind) return false;
     return true;
 }
 
-bool city_slot_save(City *city, const char *path)
+static bool write_plain_locked(City *city, const char *path, bool updating)
 {
-    if (city) city->slot_conflict = false;
-    if (!city || !city->attached || !path || !*path) return false;
-    if (city->expanded_save || city->home_count || city->branch_count) return city_save(city,path);
-    if (!counters_valid(city)) return false;
+    if (!counters_valid(city) || city->pennant_count || !festival_valid(city)) return false;
 
     FILE *old = fopen(path,"rb");
     if (old) {
         City *previous = read_and_close(old,city->seed,true);
         if (!previous) return false;
-        bool plain = previous->has_story_hash;
-        city->slot_conflict = !keeps_growers(city,previous);
+        city->slot_conflict = !previous->has_story_hash || slot_revision(city) != slot_revision(previous) ||
+                              !keeps_growers(city,previous);
         city_free(previous);
-        // Never downgrade an expanded slot, even in a town without trees.
-        if (!plain || city->slot_conflict) return false;
-    } else if (errno != ENOENT) return false;
+        if (city->slot_conflict) return false;
+    } else if (!can_create(city,updating)) return false;
 
-    if (!day_save_with_hash(city->story,path,&city->slot_hash)) return false;
+    if (!day_write_locked(city->story,path,&city->slot_hash)) return false;
     city->has_slot_hash = false;
     city->has_story_hash = true;
     return true;
@@ -988,12 +1275,25 @@ static bool keeps_branches(const City *city, const City *previous)
     return true;
 }
 
-bool city_save(City *city, const char *path)
+// Canceling an accepted round can remove the BBCO extension. A claimed
+// pennant, including one returned to storage, always keeps its original ID.
+static bool keeps_pennants(const City *city, const City *previous)
 {
-    if (city) city->slot_conflict = false;
-    if (!city || !path || !*path || city->count > city->capacity || city->used > city->reserved ||
+    if (city->pennant_count < previous->pennant_count) return false;
+    for (size_t i = 0; i < previous->pennant_count; ++i)
+        if (city->pennants[i].id != previous->pennants[i].id) return false;
+    if (city->pennant_count > previous->pennant_count)
+        return city->pennants[previous->pennant_count].id >= previous->next_id;
+    // A completed round stays claimable until a new prize takes its place.
+    return !previous->festival.started || !festival_progress(&previous->festival).complete ||
+           festival_progress(&city->festival).complete;
+}
+
+static bool write_city_locked(City *city, const char *path, bool updating)
+{
+    if (city->count > city->capacity || city->used > city->reserved ||
         city->branch_count > city->home_count ||
-        (!city->home_count && (city->story->city_plots || city_orchard(city->story) ||
+        (!city->home_count && (city->pennant_count || city->story->city_plots || city_orchard(city->story) ||
                               day_placed(city->story,FIRST_CITY_POT)))) return false;
     if (!city->attached && (city->expanded_save || city->home_count || city->branch_count ||
                             city->story->outer_parcels || city->story->signed_layout)) return false;
@@ -1007,10 +1307,11 @@ bool city_save(City *city, const char *path)
     if (city->attached) {
         Town town;
         if (!day_town(city->story,&town) || !city_houses_valid(city,&town) ||
-            !city_branches_valid(city,&town) || !city_validate_layout(city,&town)) return false;
+            !city_branches_valid(city,&town) || !city_pennants_valid(city,&town) ||
+            !city_validate_layout(city,&town)) return false;
         signed_save = signed_save || needs_signed_layout(&town);
     }
-    if (!counters_valid(city)) return false;
+    if (!counters_valid(city) || !festival_valid(city)) return false;
 
     // The standalone review can import Story for comparison, but may
     // replace only a previous review file. Live migration is explicit.
@@ -1026,23 +1327,19 @@ bool city_save(City *city, const char *path)
         }
         City *previous = read_and_close(old, city->seed, city->attached);
         if (!previous) return false;
-        // A plain Story can migrate once. Finding one after a successful
-        // City load or save means the player has reused this slot.
-        bool kept = (!city->has_slot_hash || previous->has_slot_hash) &&
+        bool kept = (!city->attached || (slot_revision(city) == slot_revision(previous) &&
+                                         keeps_growers(city,previous))) &&
                     keeps_households(city,previous) && keeps_branches(city,previous) &&
+                    keeps_pennants(city,previous) &&
                     city->story->city_plots >= previous->story->city_plots &&
                     day_story_plots(city->story) >= day_story_plots(previous->story);
-        if (city->attached && !keeps_growers(city,previous)) kept = false;
-        if (previous->has_slot_hash && (previous->branch_count || city->branch_count ||
-                                      previous->story->city_plots || city->story->city_plots))
-            kept = kept && city->has_slot_hash && city->slot_hash == previous->slot_hash;
         signed_save = signed_save || previous->signed_save;
         city_free(previous);
         if (!kept) {
             city->slot_conflict = true;
             return false;
         }
-    } else if (errno != ENOENT) return false;
+    } else if (!can_create(city,updating)) return false;
 
     if (signed_save && (!city->attached || !city->story->outer_parcels)) return false;
     uint8_t version = !city->attached ? '1' : signed_save ? '3' : '2';
@@ -1058,4 +1355,39 @@ bool city_save(City *city, const char *path)
     city->has_slot_hash = city->attached;
     city->has_story_hash = false;
     return true;
+}
+
+typedef enum { CITY_FILE, SLOT_SAVE, SLOT_UPDATE } SaveMode;
+
+static bool save_session(City *city, const char *path, SaveMode mode)
+{
+    if (!city) return false;
+    city->slot_conflict = false;
+    city->slot_lock = SAVE_LOCKED;
+    if (mode != CITY_FILE && !city->attached) return false;
+    SaveLock lock;
+    city->slot_lock = save_lock(&lock,path);
+    if (city->slot_lock != SAVE_LOCKED) return false;
+    // Both formats share a pathname and a staging file. Keep the same
+    // lock through the previous-file check, replacement and hash update.
+    bool plain = mode != CITY_FILE && !city->expanded_save && !city->home_count && !city->branch_count;
+    bool ok = plain ? write_plain_locked(city,path,mode == SLOT_UPDATE) :
+                      write_city_locked(city,path,mode == SLOT_UPDATE);
+    save_unlock(&lock);
+    return ok;
+}
+
+bool city_slot_save(City *city, const char *path)
+{
+    return save_session(city,path,SLOT_SAVE);
+}
+
+bool city_slot_update(City *city, const char *path)
+{
+    return save_session(city,path,SLOT_UPDATE);
+}
+
+bool city_save(City *city, const char *path)
+{
+    return save_session(city,path,CITY_FILE);
 }

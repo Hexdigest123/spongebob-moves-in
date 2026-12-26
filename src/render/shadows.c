@@ -62,7 +62,8 @@ static bool caster(const Game *g, HomeView homes, size_t i, Object *object, int 
         *facing = g->town.flipped[i];
     } else {
         HomeSprite entry = homes.items[i-g->town.count];
-        if (entry.fish || *home_sprite_timer(entry)) return false;
+        const int *timer = home_sprite_timer(entry);
+        if (!timer || *timer) return false;
         *object = home_sprite_object(entry);
         *facing = home_sprite_facing(entry);
     }

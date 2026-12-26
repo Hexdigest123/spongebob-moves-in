@@ -11,6 +11,7 @@
 #include "core/housing.h"
 #include "core/branches.h"
 #include "core/counter.h"
+#include "core/pennants.h"
 #include "audio.h"
 #include "pickups.h"
 #include <stddef.h>
@@ -24,7 +25,7 @@ typedef enum { NO_PANEL, BUILD_PANEL, PAUSE_PANEL, HELP_PANEL, RESET_PANEL,
                    WORKSHOP_PANEL, POLICE_PANEL, LEASH_PANEL, DAILY_PANEL, OUTING_PANEL, FINDS_PANEL,
                       MUSEUM_PANEL, COOKOFF_PANEL, PASSPORT_PANEL, ALLOWANCE_PANEL, CINEMA_PANEL, JAIL_PANEL,
                        SAVE_ERROR_PANEL, BRUSH_PANEL, HOUSES_PANEL, HOUSE_PANEL, CITY_PANEL,
-                        RESTAURANT_PANEL, PLANT_PANEL, COUNTER_PANEL, COUNTER_EDIT_PANEL } Panel;
+                        RESTAURANT_PANEL, PLANT_PANEL, COUNTER_PANEL, COUNTER_EDIT_PANEL, PENNANT_PANEL } Panel;
 typedef enum { SANDBOX, STORY } Mode;
 typedef enum { SLOT_FREE, SLOT_SAVED, SLOT_INVALID } SlotState;
 typedef struct { SlotState state; FirstDay day; } SaveSlot;
@@ -70,19 +71,47 @@ typedef enum {
     ACT_COOKOFF, ACT_COOKOFF_START, ACT_COOKOFF_CLAIM,
     ACT_PASSPORT, ACT_STAMP_SELECT, ACT_STAMP_CLAIM, ACT_STAMP_RECIPE,
     ACT_ALLOWANCE, ACT_ALLOWANCE_START, ACT_ALLOWANCE_CLAIM, ACT_ALLOWANCE_LINE,
-    ACT_WELCOME_GENE, ACT_RETRY_SAVE, ACT_DISCARD_QUIT, ACT_CITY_PICK, ACT_BRUSH, ACT_BRUSH_APPLY,
+    ACT_WELCOME_GENE, ACT_RETRY_SAVE, ACT_DISCARD_QUIT, ACT_DISCARD_SWITCH,
+    ACT_CITY_PICK, ACT_BRUSH, ACT_BRUSH_APPLY,
     ACT_FIND_ADDRESS, ACT_FOLLOW, ACT_HOUSES, ACT_HOUSE_BUILD, ACT_HOUSE_SELECT,
     ACT_HOUSE_PAGE, ACT_HOUSE_RENT, ACT_HOUSE_MOVE, ACT_HOUSE_VIEW, ACT_HOUSE_FOLLOW, ACT_CIVILIAN,
     ACT_CITY, ACT_CITY_TAB, ACT_CITY_PAGE, ACT_CITY_FILTER, ACT_CITY_DISH, ACT_CITY_DINER,
     ACT_CITY_HOME, ACT_CITY_SHOP, ACT_CITY_LOCATIONS, ACT_BRANCH_BUILD, ACT_BRANCH_FIND, ACT_BRANCH_MOVE,
     ACT_BRANCH_WELCOME, ACT_BRANCH_FINISH, ACT_BRANCH_PICKUP, ACT_BRANCH_BUILDER,
     ACT_COUNTER, ACT_COUNTER_STOCK, ACT_COUNTER_WITHDRAW, ACT_COUNTER_DELTA, ACT_COUNTER_CONFIRM,
-    ACT_GIFT_EXPANSION, ACT_GIFT_MOVE, ACT_FIND_POT
+    ACT_GIFT_EXPANSION, ACT_GIFT_MOVE, ACT_GIFT_PAGE, ACT_FIND_POT, ACT_GARDEN_PAGE,
+    ACT_FESTIVAL_ACCEPT, ACT_FESTIVAL_LOG, ACT_FESTIVAL_STOP, ACT_FESTIVAL_CANCEL,
+    ACT_FESTIVAL_CLAIM, ACT_FESTIVAL_STORAGE,
+    ACT_PENNANT_MOVE, ACT_PENNANT_STORE, ACT_PENNANT_RESTORE
 } ActionType;
-enum { CITY_GROWTH, CITY_DEMAND, CITY_SHOPS, CITY_TABS, CITY_ROWS = 4 };
+enum { CITY_GROWTH, CITY_DEMAND, CITY_SHOPS, CITY_PROJECTS, CITY_TABS, CITY_ROWS = 4 };
+enum { PROJECT_MENU, PROJECT_LOG, PROJECT_CANCEL };
 const char *gene_review(int edition);
-enum { STORAGE_PAGE = 8, GIFT_PAGE, STORED_PER_PAGE = 6 };
+enum { ORCHARD_PAGE = 7, STORAGE_PAGE, GIFT_PAGE, STORED_PER_PAGE = 6 };
 enum { HOUSE_PAGE_SIZE = 4 };
+enum { PLOTS_PER_PAGE = 24, UNPAGED_POTS = 36 };
+typedef struct { int ready, full, empty, next_ticks; } GardenStatus;
+typedef struct { int index, pages, first, end; } GardenPage;
+
+// Use the same half-open range of ordinals for cards, Next and pickups.
+static inline GardenPage garden_page(int plots, int index)
+{
+    if (plots <= 0) return (GardenPage){0};
+    int pages = 1+(plots-1)/PLOTS_PER_PAGE;
+    if (index < 0) index = 0;
+    if (index >= pages) index = pages-1;
+    int first = index*PLOTS_PER_PAGE;
+    return (GardenPage){index,pages,first,plots-first > PLOTS_PER_PAGE ? first+PLOTS_PER_PAGE : plots};
+}
+
+// Keep the original three rows through pot 36. Larger groups use the
+// Seed Shop's two-row pages, including the first 24 pots.
+static inline GardenPage planting_page(Station station, int slots, int index)
+{
+    if (station == FARM || (station == POTS && slots > UNPAGED_POTS)) return garden_page(slots,index);
+    return (GardenPage){0,slots > 0,0,slots};
+}
+
 enum { ALLOWANCE_LINES = 4, ALLOWANCE_TILL_OPEN = 28 };
 static inline AudioCue allowance_reaction(int line)
 {
@@ -149,6 +178,7 @@ typedef struct {
     FirstDay day;
     City *city; // Borrowed from the platform session. Game snapshots never free this.
     CityId branch_selected, branch_moving;
+    CityId pennant_selected, pennant_moving;
     CounterReview counter;
     bool branch_preview;
     Station branch_station;
@@ -167,19 +197,23 @@ typedef struct {
     Mode mode;
     Station station;
     int slot, production_index, construction_lot;
+    int garden_page; // Seed Shop or Manage pots; retained while reviewing a purchase or pickup.
     struct {
-        int serial, food, index, slot, count, maximum, balance;
-        uint32_t empty; // Bit per plot or pot ordinal, independent of the job slot IDs.
+        int serial, food, index, slot, slots, count, maximum, balance;
+        CityId shop; // Manage pots can open at several addresses with the same Story index.
+        PlotMask empty; // Bit per plot or pot ordinal, independent of the job slot IDs.
     } planting;
     int plot_number, plot_cost; // Build quote for a new plot; moves are free.
     int pot_offer; // Exact lot quoted before placement, including the free pots.
+    int tree_kind, tree_slot; // Kind and next purchase index selected in Orchard.
     int full_slot, full_food;
     Panel full_return;
     bool fast, leave, launch, new_game, erase_save;
     unsigned arrivals; // bit per resident awaiting a saved move-in cinematic
     unsigned pending_finds; // Announce new arrivals once the map is visible.
-    uint32_t pending_branch_open; // One notice per address, after higher-priority Story messages.
+    BranchSites pending_branch_open; // One notice per address, after higher-priority Story messages.
     int counter_meals;
+    bool counter_festival;
     Payout counter_rewards; // Combine live pickups until the HUD can show them.
     Panel finds_return;
     int pending_talk;
@@ -188,6 +222,7 @@ typedef struct {
     Panel films_return;
     Panel lab_return;
     int move_page, build_page, quest_page;
+    int gift_page[2]; // Flower and Perfume columns, retained through City > Expansion.
     TownRequest request_offer; // Frozen journal preview; rechecked on acceptance.
     int storage_page, restore_lot; // Zero outside a stored decoration preview.
     int worker, party_ticks, decor_index, sky_ticks;
@@ -257,7 +292,7 @@ typedef struct {
     Panel house_return;
     struct {
         Panel parent;
-        int tab, filter, dish;
+        int tab, filter, dish, project, project_serial;
         size_t page, dish_page;
     } overview;
     int level_ticks;
@@ -306,6 +341,10 @@ typedef struct {
     bool pinned, erasing, grid, bubbles, over_world;
     Vector2 pointer;
     Action pressed_action;
+    int pressed_slots, pressed_next; // Recheck the planting destination on release.
+    Vector2 review_at;
+    Panel review_panel;
+    float review_repeat; // Guard against clicking through a planting panel change.
     bool pressed, panning, painting, batch_shift, stroke_cell;
     Vector2 press_at, last_pointer;
     Cell last_cell;
@@ -319,6 +358,25 @@ typedef struct {
     char message[128];
     float message_time;
 } Game;
+
+// Show active time left at the current speed. A negative assignment is
+// still walking; target zero denotes a house with no builder option.
+static inline int site_eta(const Game *g, int ticks, int target)
+{
+    int rate = g->fast ? 20 : 1;
+    if (target > 0 && g->day.builder == target) rate *= 2;
+    return ticks > 0 ? 1+(ticks-1)/rate : 0;
+}
+
+static inline int lot_eta(const Game *g, int lot)
+{
+    return site_eta(g,g->day.construction[lot],lot+1);
+}
+
+static inline bool story_save_conflict(const Game *g)
+{
+    return g->mode == STORY && city_slot_conflict(g->city);
+}
 
 static inline bool cake_airborne(const Game *g)
 {
@@ -346,17 +404,27 @@ static inline int pot_number(const Game *g, int index)
     return o.kind == FLOWER_POT ? day_pot_at(&g->day,(Cell){o.x,o.y})+1 : 0;
 }
 
-static inline uint32_t empty_planting_slots(const FirstDay *day, Station station)
+static inline PlotMask planting_mask(const FirstDay *day, Station station)
 {
-    _Static_assert(PLOT_COUNT+CITY_PLOTS <= 32 && POT_LIMIT <= 32, "Extend planting mask");
-    uint32_t empty = 0;
+    _Static_assert(PLOT_COUNT+CITY_PLOTS <= PLOT_MASK_BITS && (int)POT_LIMIT <= PLOT_MASK_BITS,
+                   "Extend planting mask");
+    PlotMask empty = {0};
     int count = day_slots(day,station);
     for (int i = 0; i < count; ++i)
-        if (day->kitchen.jobs[job_slot(station,i)].food < 0) empty |= UINT32_C(1)<<i;
+        if (day->kitchen.jobs[job_slot(station,i)].food < 0)
+            plot_mask_set(&empty,i,true);
     return empty;
 }
 
+// Low 64 ordinals only. A planting confirmation must compare the whole mask.
+static inline uint64_t empty_planting_slots(const FirstDay *day, Station station)
+{
+    return planting_mask(day,station).words[0];
+}
+
+GardenStatus garden_status(const Game *g, int page);
 bool planting_current(const Game *g);
+int planting_room(const Game *g, int food);
 
 static inline bool pot_offer_current(const Game *g)
 {
@@ -370,6 +438,21 @@ static inline bool plot_offer_current(const Game *g)
            g->plot_number <= city_plot_limit(g->city,&g->day) &&
            g->plot_cost > 0 && g->plot_cost == city_plot_price(g->city,&g->day) &&
            g->plot_cost <= g->day.kitchen.coins;
+}
+
+static inline bool tree_available(const Game *g, int kind, int slot)
+{
+    const FirstDay *d = &g->day;
+    return orchard_kind(kind) && (!g->city || city_story(g->city) == d) &&
+           slot >= 0 && slot < city_orchard_capacity(g->city,d) &&
+           day_trees(d,kind) < city_tree_limit(g->city,d,kind) &&
+           d->kitchen.coins >= tree_defs[kind-APPLE_TREE].price;
+}
+
+static inline bool tree_offer_current(const Game *g)
+{
+    return g->preview.kind == g->tree_kind && g->tree_slot == day_trees(&g->day,-1) &&
+           tree_available(g,g->tree_kind,g->tree_slot);
 }
 
 static inline bool branch_preview_current(const Game *g)
@@ -418,7 +501,7 @@ static inline bool placement_needs_work(const Game *g)
     if (g->mode != STORY || g->moving >= 0 || g->house_moving || g->restore_lot) return false;
     if (g->branch_preview) return !g->branch_moving;
     if (civilian_house_kind(g->preview.kind)) return true;
-    for (int i = 0; i < LOT_COUNT; ++i)
+    for (int i = 0; i < FIRST_CITY_POT; ++i)
         if (lot_kinds[i] == g->preview.kind) return build_ticks(i) > 0;
     return false;
 }
@@ -426,7 +509,7 @@ static inline bool placement_needs_work(const Game *g)
 static inline int construction_site(const Game *g, int kind)
 {
     if (g->mode == STORY)
-        for (int lot = 0; lot < LOT_COUNT; ++lot)
+        for (int lot = 0; lot < FIRST_CITY_POT; ++lot)
             if (g->day.construction[lot] && lot_kinds[lot] == kind) return lot;
     return -1;
 }
@@ -437,7 +520,7 @@ static inline Cell parcel_origin(int id)
 
 // All screen positions below are in design units. Use the same layout for hits and drawing.
 Action menus(const Game *game, const Art *art, bool draw);
-uint32_t auto_open_sites(const FirstDay *day);
+void restaurant_queue_openings(Game *game, BranchSites before);
 const char *branch_capacity_label(Station station);
 const char *garden_goal(const Game *g);
 bool film_unlocked(const FirstDay *day, int movie);
@@ -648,6 +731,17 @@ static inline bool resident_foreground(const Game *g, int who)
 }
 static inline PlaceResult preview_result(const Game *g)
 {
+    if (g->mode == STORY && g->preview.kind == FESTIVAL_PENNANTS) {
+        const CityPennant *p = city_pennant_by_id(g->city,g->pennant_moving);
+        if (!p || p->placed != (g->pennant_selected != 0) || (p->placed && p->id != g->pennant_selected) ||
+            g->moving >= 0 || g->branch_preview || g->house_moving || g->restore_lot ||
+            city_story(g->city) != &g->day) return PLACE_INVALID;
+        return city_pennant_check(g->city,&g->town,p->id,(Cell){g->preview.x,g->preview.y},g->preview_flipped);
+    }
+    if (g->mode == STORY && g->moving < 0 && orchard_kind(g->preview.kind) && !tree_offer_current(g))
+        return PLACE_INVALID;
+    if (g->mode == STORY && g->moving < 0 && g->preview.kind == FLOWER_POT && !pot_offer_current(g))
+        return PLACE_INVALID;
     if (g->mode == STORY && g->branch_preview) {
         if (!branch_preview_current(g)) return PLACE_INVALID;
         return city_branch_check(g->city,&g->town,g->branch_station,(Cell){g->preview.x,g->preview.y},
@@ -677,6 +771,8 @@ static inline bool town_land(const Game *g, Cell c)
     return town_inside(c) ? day_owned(&g->day,c) : city_owned(g->city,c);
 }
 void game_init(Game *game);
+size_t decoration_count(const Game *g);
+int pennant_key(const Game *g, CityId id);
 void editor_update(Game *game, const Art *art, float dt);
 void editor_cancel_pointer(Game *game);
 void editor_message(Game *game, const char *text);

@@ -2,6 +2,7 @@
 #define FIRST_DAY_H
 
 #include "catalog.h"
+#include "core/plot_mask.h"
 #include "core/production.h"
 #include <stdint.h>
 
@@ -19,17 +20,34 @@ typedef enum {
     CINEMA_LOT, CHUM_LOT, GYM_LOT, SCHOOL_LOT, PUFF_LOT, MUSEUM_LOT, CHUMINATOR_LOT,
     WORKSHOP_LOT, POLICE_LOT, KELPSHAKE_LOT, TICKI_LOT, ICE_CREAM_LOT,
     FLOWER_LOT, PERFUME_LOT, FIRST_POT, LAST_POT = FIRST_POT + POT_COUNT - 1, ANCHOR_LOT,
-    JAIL_LOT, FIRST_CITY_POT, LAST_CITY_POT = FIRST_CITY_POT + CITY_POTS - 1, LOT_COUNT
+    JAIL_LOT, FIRST_CITY_POT, FIRST_EXTRA_POT = FIRST_CITY_POT + CITY_POT_STEP,
+    LAST_CITY_POT = FIRST_CITY_POT + CITY_POTS - 1, LOT_COUNT
 } Lot;
 enum { PLOT_OFFER = LOT_COUNT, STORY_EXTRA_PLOTS = PLOT_COUNT - START_PLOTS,
        EXTRA_PLOTS = STORY_EXTRA_PLOTS + CITY_PLOTS };
 // Signed like lot+1. These targets are for location 2; branch_target maps later locations.
 enum { GRILL_BUILDER = LOT_COUNT+1, SHAKE_BUILDER, OVEN_BUILDER, FRUIT_BUILDER,
        JUICE_BUILDER, ICE_BUILDER, FLOWER_BUILDER, PERFUME_BUILDER };
+// Branch masks are transient. Bit zero always names Grill 2, even if LOT_COUNT grows.
+enum { BRANCH_LIMIT = 12, // Includes the original Story shop.
+       BRANCH_STRIDE = PERFUME_BUILDER-GRILL_BUILDER+1,
+       BRANCH_SITE_COUNT = (BRANCH_LIMIT-1)*BRANCH_STRIDE,
+       BRANCH_SITE_WORDS = (BRANCH_SITE_COUNT+31)/32 };
+typedef struct { uint32_t words[BRANCH_SITE_WORDS]; } BranchSites;
+static inline bool branch_sites_equal(BranchSites a, BranchSites b)
+{
+    for (int i = 0; i < BRANCH_SITE_WORDS; ++i)
+        if (a.words[i] != b.words[i]) return false;
+    return true;
+}
+static inline bool branch_sites_any(BranchSites sites)
+{
+    return !branch_sites_equal(sites,(BranchSites){0});
+}
 enum { LIGHT_OFFER = LOT_COUNT + 1, LIGHT_COUNT = 7, LIGHT_LIMIT = 24 };
 enum { TREE_OFFER = LIGHT_OFFER + LIGHT_COUNT, TREE_TYPES = 4,
        STORY_TREES_PER_KIND = 6, STORY_TREES = STORY_TREES_PER_KIND * TREE_TYPES,
-       TREE_LIMIT = 48, TREES_PER_KIND = TREE_LIMIT / TREE_TYPES };
+       TREE_LIMIT = (1 + CITY_GROWER_STEPS) * STORY_TREES, TREES_PER_KIND = TREE_LIMIT / TREE_TYPES };
 typedef struct { int kind, x, y, ticks, yield; } FruitTree;
 typedef struct { int food, level, price, seconds; } TreeDef;
 extern const TreeDef tree_defs[TREE_TYPES]; // Indexed by Kind minus APPLE_TREE.
@@ -189,14 +207,17 @@ typedef struct {
     bool outer_campus; // Explicit 6x6 placement when only the old 3x3 fits the original map.
     // A set bit means the corresponding placed origin really is (-1,-1).
     uint64_t seam_lots;
-    uint32_t seam_plots;
+    PlotMask seam_plots;
+    // Pots 13+ have their own signed origins and two facings. These bits
+    // start at FIRST_EXTRA_POT and are reconstructed from the paid records.
+    uint64_t extra_pot_seams, extra_pot_flips;
     unsigned char paving[ROAD_BYTES]; // XOR with starter roads, row-major, low bit first
     Cell lots[LOT_COUNT];  // (-1, -1) until placed or while stored
     int construction[LOT_COUNT]; // production ticks until open; the lot is already occupied
     int upgrades[STATION_COUNT]; // permanent efficiency tier per production building
     int boost[STATION_COUNT]; // double production, remaining active (not production) ticks
     int builder; // Patrick: 0 free, -(lot+1) walking, +(lot+1) hammering
-    uint32_t branch_sites; // Derived from City construction, one bit per station and location.
+    BranchSites branch_sites; // Rebuilt from City construction records on load.
     int opening_flips;
     uint64_t lot_flips; // bit per Lot, independent of live Town order
     uint32_t stored_decor; // Owned, off-map lots retain their facing bits.

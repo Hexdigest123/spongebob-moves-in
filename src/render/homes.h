@@ -3,11 +3,29 @@
 
 #include "game.h"
 #include "core/housing.h"
+#include "core/pennants.h"
 #include "render/shadows.h"
 
-// Buildings return the permanent home or branch ID. Pedestrians select their home.
+// Return the permanent home, branch or pennant ID. Pedestrians select their home.
 CityId pick_house(const Game *g, const Art *art, Vector2 point, bool *fish);
 Vector2 civilian_position(const CityHome *home);
+
+static inline bool has_city_sprites(const Game *g)
+{
+    return g->mode == STORY && g->city &&
+           (city_home_count(g->city) || city_branch_count(g->city) || city_pennant_count(g->city));
+}
+
+// Footprint selection and scenery clipping share the same City occupants.
+// Original Story lots are also in city_at(), but use their Town indices.
+static inline CityId city_sprite_at(const City *city, Cell cell)
+{
+    CityId id = city_at(city,cell);
+    if (!id) return 0;
+    if (city_address(city,id) || city_location(city,id)) return id;
+    const CityPennant *p = city_pennant_by_id(city,id);
+    return p && p->placed ? id : 0;
+}
 
 // The street, placement ghost and night pass share a single upright inscription.
 typedef struct {
@@ -17,9 +35,18 @@ typedef struct {
     int kind, number; // Zero until another address is purchased.
     const CityBranch *branch;
 } ShopBadge;
+// All single digits fit the same enamel plate. The shake porthole and
+// longer numbers still need the full mount reserved on each shop.
+enum { SINGLE_PLATE_WIDTH = 36 };
+static inline float shop_plate_limit(ShopBadge badge)
+{
+    return badge.kind != KELPSHAKE && badge.number < 10 ? SINGLE_PLATE_WIDTH : badge.max_width;
+}
 ShopBadge shop_plate(int kind, int number, Rectangle box, int facing, float scale);
 ShopBadge shop_badge(const Game *g, int kind, Rectangle box, int facing,
                      const CityBranch *branch, bool preview);
+Rectangle shop_number_box(const Game *g, int kind, Rectangle box, int facing,
+                          const CityBranch *branch, float *plate_width);
 void draw_shop_badge(const Game *g, const Art *art, ShopBadge badge, Color tint, bool lights_only);
 
 // The two atlas rows (lit numeral and opening ribbon) belong to this address only.
@@ -28,15 +55,19 @@ static inline bool grill_marquee(const CityBranch *b)
     return b && b->station == GRILL && b->number == 2;
 }
 
-// A frame borrows one of home or branch per sprite. Only homes have walkers,
+enum { RENT_RISE = 60 }; // Extra reach above the roof when avoiding a shop number.
+
+// A frame borrows one City record per sprite. Only homes have walkers,
 // with independent bounds and depth keys; either can be far off camera.
 typedef struct {
     const CityHome *home;
     const CityBranch *branch;
+    const CityPennant *pennant;
     Rectangle box;
+    Vector2 rent_offset;
     double depth; // Twice the sum of the feet's grid coordinates, like object_depth().
     float opacity;
-    bool fish, foreground;
+    bool fish, foreground, rear_pennant;
 } HomeSprite;
 
 typedef struct {
@@ -46,7 +77,7 @@ typedef struct {
 
 // The street, hit test and night pass use the same construction sign.
 Rectangle home_barricade(const Game *g, HomeSprite s, ShopBadge badge);
-void draw_site_timer(const Art *art, Rectangle sign, int ticks, bool builder, bool queued, float opacity);
+void draw_site_timer(const Game *g, const Art *art, Rectangle sign, int ticks, int target, bool queued, float opacity);
 
 static inline Object home_object(const CityHome *h)
 {
@@ -60,29 +91,33 @@ static inline Object branch_object(const CityBranch *b)
 
 static inline CityId home_sprite_id(HomeSprite s)
 {
+    if (s.pennant) return s.pennant->id;
     return s.branch ? s.branch->id : s.home ? s.home->id : 0;
 }
 
 static inline Object home_sprite_object(HomeSprite s)
 {
+    if (s.pennant) return (Object){FESTIVAL_PENNANTS,s.pennant->at.x,s.pennant->at.y};
     return s.branch ? branch_object(s.branch) : home_object(s.home);
 }
 
 static inline int home_sprite_facing(HomeSprite s)
 {
+    if (s.pennant) return s.pennant->facing;
     return s.branch ? s.branch->facing : s.home->facing;
 }
 
-// The work queue compares the live timer's address, not its value.
+// Only buildings have a construction timer. The work queue needs its live address.
 static inline const int *home_sprite_timer(HomeSprite s)
 {
-    return s.branch ? &s.branch->construction : &s.home->construction;
+    if (s.branch) return &s.branch->construction;
+    return s.home && !s.fish ? &s.home->construction : NULL;
 }
 
 static inline bool before_lot(HomeSprite s, int64_t depth)
 {
-    // At a tie, pedestrians precede buildings and Story lots precede houses.
-    return !s.foreground && (s.depth < depth || (s.depth == depth && s.fish));
+    // At a tie: walkers, rear pennants, Story lots, City buildings, front pennants.
+    return !s.foreground && (s.depth < depth || (s.depth == depth && (s.fish || s.rear_pennant)));
 }
 
 static inline bool located_address(const Game *g, CityId id)

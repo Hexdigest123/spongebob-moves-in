@@ -137,14 +137,20 @@ bool branch_jobs_valid(const FirstDay *day, const CityBranch *b)
 bool city_branch_jobs_valid(const City *city, const CityBranch *b)
 {
     if (!city || !b) return false;
-    const CityBranch *existing = city_numbered(city,b->station,b->number);
-    if (existing && existing->id != b->id) return false;
-    // A site can be paid for before the preceding location finishes, never before it exists.
-    if (b->number > 2) {
-        const CityBranch *previous = city_numbered(city,b->station,b->number-1);
-        if (!previous || previous->id >= b->id) return false;
+    // Purchases and restores append in ID order. A move or job preview keeps
+    // its place. Count earlier purchases in this chain, including unfinished sites.
+    int next = 2;
+    for (size_t i = 0; i < city->branch_count; ++i) {
+        const CityBranch *other = city->branches+i;
+        if (other->id == b->id) {
+            if (other->station != b->station || other->number != b->number) return false;
+            break;
+        }
+        if (other->station != b->station) continue;
+        if (other->id > b->id || other->number != next || next >= BRANCH_LIMIT) return false;
+        ++next;
     }
-    return jobs_valid(city->story,b,city);
+    return b->number == next && jobs_valid(city->story,b,city);
 }
 
 bool city_upgrade(City *city, FirstDay *day, Station station)

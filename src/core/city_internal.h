@@ -5,6 +5,9 @@
 #include "core/housing.h"
 #include "core/branches.h"
 #include "core/counter.h"
+#include "core/save_file.h"
+#include "core/pennants.h"
+#include "core/festival.h"
 
 enum {
     CITY_CELLS = DAY_EDGE*DAY_EDGE,
@@ -28,6 +31,7 @@ struct City {
     bool has_slot_hash; // Live City file.
     bool has_story_hash; // Plain Story file, including before the first City write.
     bool slot_conflict; // Last replacement refused because the slot changed.
+    SaveLockResult slot_lock; // Distinguish another writer from a lock file error.
     uint64_t seed;
     uint32_t generation;
     CityId next_id;
@@ -43,19 +47,43 @@ struct City {
     CityBranch *branches;
     size_t branch_count, branch_capacity;
     CounterPortion counters[COUNTER_SHOPS][COUNTER_SIZE];
-    int counter_retry; // Live retry delay for unmatched portions.
+    int counter_retry; // Live ticks to next match. BBCR saves it for unclaimed portions.
+    CityPennant *pennants;
+    size_t pennant_count, pennant_capacity;
+    Festival festival;
 };
+
+bool festival_valid(const City *city);
+uint64_t civilian_menu(const City *city, size_t excluded[FOOD_COUNT]);
+void festival_delivered(Festival *round, FestivalMeal meal);
+
+// Only an earned festival prize can append a stored length.
+CityId city_pennant_award(City *city);
+bool city_pennant_restore(City *city, const Town *town, CityPennant pennant);
+bool city_pennants_valid(const City *city, const Town *town);
 
 // Replay already paid purchases without debiting the wallet a second time.
 bool city_extend(City *city, Cell parcel);
 bool city_connected(const City *city);
 // Live traversal cost: blocked 0, paved 1, sand 3.
 int city_step_cost(const City *city, Cell cell);
+// Zero-initialize for one route search. A purchase can move the parcels.
+enum { CITY_STEP_SIDE = 16 };
+typedef struct { const CityParcel *parcels[CITY_STEP_SIDE][CITY_STEP_SIDE]; } CitySteps;
+int city_route_step(const City *city, Cell cell, CitySteps *steps);
 bool city_cursor_valid(const City *city);
 PlaceResult city_dynamic_site(const City *city, const Town *town, Cell at, Footprint size,
                               CityId id, bool indexed);
 void city_occupy(City *city, Object o, Footprint size, CityId id);
 void city_house_occupy(City *city, Cell at, CityId id);
+// Only valid while this particular Story layout is unchanged.
+typedef struct {
+    const Town *town;
+    int left, top;
+    int64_t right, bottom;
+} CityHouseLayout;
+CityHouseLayout city_house_layout(const Town *town);
+bool city_house_restore_in(City *city, const CityHouseLayout *layout, CityHome home);
 bool city_house_restore(City *city, const Town *town, CityHome home);
 bool city_houses_valid(const City *city, const Town *town);
 void counter_release(City *city, CityId fish);

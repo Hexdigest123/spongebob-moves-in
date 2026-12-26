@@ -20,12 +20,41 @@ static void expanded(FirstDay *d, Town *t)
     CHECK(day_town(d,t) && day_valid(d));
 }
 
+static void plot_words(void)
+{
+    PlotMask mask = {0};
+    for (unsigned i = 0; i < PLOT_MASK_BITS; ++i) {
+        plot_mask_set(&mask,i,true);
+        CHECK(plot_mask_has(mask,i) && !plot_mask_has(mask,i ^ 64));
+        CHECK(mask.words[i/64] == (UINT64_C(1) << (i%64)));
+        for (unsigned count = 0; count <= PLOT_MASK_BITS; ++count)
+            CHECK(plot_mask_fits(mask,count) == (i < count));
+        plot_mask_set(&mask,i,false);
+        CHECK(!plot_mask_any(mask));
+    }
+    plot_mask_set(&mask,63,true);
+    plot_mask_set(&mask,64,true);
+    plot_mask_set(&mask,127,true);
+    plot_mask_set(&mask,128,true);
+    CHECK(mask.words[0] == (UINT64_C(1)<<63) && mask.words[1] == (mask.words[0] | 1));
+    CHECK(mask.words[2] == 1 && !plot_mask_fits(mask,128) && plot_mask_fits(mask,EXTRA_PLOTS));
+    plot_mask_set(&mask,131,true); // Planting includes the three opening plots.
+    CHECK(!plot_mask_fits(mask,EXTRA_PLOTS) && plot_mask_fits(mask,132));
+    plot_mask_set(&mask,128,false);
+    CHECK(mask.words[2] == 8 && plot_mask_has(mask,64) && plot_mask_has(mask,127));
+    PlotMask before = mask;
+    plot_mask_set(&mask,PLOT_MASK_BITS,true);
+    plot_mask_set(&mask,UINT_MAX,false);
+    CHECK(plot_mask_equal(mask,before) && !plot_mask_has(mask,PLOT_MASK_BITS));
+    CHECK(!plot_mask_has(mask,UINT_MAX) && !plot_mask_fits(mask,UINT_MAX));
+}
+
 static void bounds(void)
 {
     FirstDay d;
     Town t;
     day_init(&d);
-    CHECK(!d.signed_layout && !d.seam_lots && !d.seam_plots && !d.outer_campus);
+    CHECK(!d.signed_layout && !d.seam_lots && !plot_mask_any(d.seam_plots) && !d.outer_campus);
     CHECK(day_town(&d,&t));
     Object edge = {KRUSTY_KRAB,-3,9};
     d.signed_layout = true;
@@ -55,6 +84,37 @@ static void bounds(void)
         bad.opening[0].x = extremes[i];
         CHECK(!day_town(&bad,&t));
     }
+}
+
+// Distant cells share bits in the temporary coverage map. A partial match
+// still needs to record the far edge of the second, rotated footprint.
+static void distant_sites(void)
+{
+    FirstDay d;
+    Town t;
+    expanded(&d,&t);
+    d.outer_parcels = 32;
+    int step = COVERAGE_SIZE;
+    d.opening[0] = (Cell){-step-1,-step-1};
+    d.opening[1] = (Cell){-1,-1};
+    d.opening[2] = (Cell){step-1,step-1};
+    d.opening[3] = (Cell){-1,step-1};
+    d.opening[4] = (Cell){step-1,-1};
+    d.opening[5] = (Cell){-step-1,step-1};
+    CHECK(day_town(&d,&t) && day_valid(&d));
+    for (int i = 0; i < DAY_OPENING; ++i)
+        CHECK(town_at(&t,footprints,d.opening[i]) == i);
+    d.opening[1] = (Cell){1,3};
+    d.opening_flips = 1u << 1;
+    CHECK(day_town(&d,&t));
+    Town before = t;
+    Footprint f = town_footprint(&t,footprints,1);
+    d.opening[5] = (Cell){1+f.w-1,3+f.h-1};
+    CHECK(!day_town(&d,&t) && !memcmp(&before,&t,sizeof t));
+    d.opening[5].x++;
+    CHECK(day_town(&d,&t));
+    d.opening[5] = (Cell){1-step,3-step};
+    CHECK(!day_town(&d,&t));
 }
 
 static void across_edge(void)
@@ -107,7 +167,32 @@ static void sentinel_and_storage(void)
     CHECK(!day_town(&bad,&t));
     bad.seam_lots = UINT64_C(1) << 63;
     CHECK(!day_valid(&bad));
-    CHECK(day_move(&d,&t,3,(Cell){-1,-1}) && !d.seam_plots);
+    bad = d;
+    bad.lot_flips |= UINT64_C(1) << FIRST_EXTRA_POT;
+    CHECK(!day_valid(&bad));
+    bad = d;
+    bad.lot_backs |= UINT64_C(1) << FIRST_EXTRA_POT;
+    CHECK(!day_valid(&bad));
+    bad = d;
+    // Late pots have distinct signed origins and flips, but cannot skip earlier purchases.
+    bad.extra_pot_seams = bad.extra_pot_flips = UINT64_C(1) << 29;
+    CHECK(day_placed(&bad,87) && day_lot_facing(&bad,87) == 1);
+    CHECK(!day_placed(&bad,81) && !day_lot_facing(&bad,81) && !day_town(&bad,&t));
+    for (int i = 30; i <= 35; ++i) {
+        bad.extra_pot_seams = bad.extra_pot_flips = UINT64_C(1) << i;
+        CHECK(day_placed(&bad,58+i) && day_lot_facing(&bad,58+i) == 1);
+        CHECK(!day_placed(&bad,58+i-1) && !day_lot_facing(&bad,58+i-1));
+        CHECK(!day_town(&bad,&t));
+    }
+    for (int i = LOT_COUNT-FIRST_EXTRA_POT; i < 64; ++i) {
+        bad = d;
+        bad.extra_pot_seams = UINT64_C(1) << i;
+        CHECK(!day_town(&bad,&t));
+        bad.extra_pot_seams = 0;
+        bad.extra_pot_flips = UINT64_C(1) << i;
+        CHECK(!day_town(&bad,&t));
+    }
+    CHECK(day_move(&d,&t,3,(Cell){-1,-1}) && !plot_mask_any(d.seam_plots));
     CHECK(!day_build(&d,&t,(Object){WANTED_POSTER,-1,-1}));
     CHECK(day_move(&d,&t,3,(Cell){38,6}));
     CHECK(day_build_facing(&d,&t,(Object){WANTED_POSTER,-1,-1},1));
@@ -153,18 +238,24 @@ static void production(void)
     CHECK(day_build(&d,&t,(Object){MARKET,15,5}));
     int plot = t.count, slot = job_slot(FARM,START_PLOTS);
     CHECK(day_begin_build(&d,&t,(Object){GARDEN,-1,-1},0));
-    CHECK(d.seam_plots == 1 && day_start(&d,slot,LETTUCE));
+    CHECK(d.seam_plots.words[0] == 1 && day_start(&d,slot,LETTUCE));
     CHECK(day_build(&d,&t,(Object){GARDEN,-1,8}) && day_slots(&d,FARM) == START_PLOTS+2);
     FirstDay bad = d;
-    bad.seam_plots = 0;
+    bad.seam_plots.words[0] = 0;
     CHECK(!day_town(&bad,&t));
-    bad.seam_plots = 3;
+    bad.seam_plots.words[0] = 3;
     CHECK(!day_town(&bad,&t));
-    bad.seam_plots = UINT32_MAX;
+    for (unsigned i = 2; i < PLOT_MASK_BITS; ++i) {
+        bad = d;
+        plot_mask_set(&bad.seam_plots,i,true);
+        CHECK(!day_town(&bad,&t));
+    }
+    bad = d;
+    bad.seam_plots.words[0] = UINT64_MAX;
     CHECK(!day_town(&bad,&t));
     int ticks = d.kitchen.jobs[slot].ticks;
-    CHECK(day_move(&d,&t,plot,(Cell){-4,-1}) && !d.seam_plots);
-    CHECK(day_move(&d,&t,plot+1,(Cell){-1,-1}) && d.seam_plots == 2);
+    CHECK(day_move(&d,&t,plot,(Cell){-4,-1}) && !plot_mask_any(d.seam_plots));
+    CHECK(day_move(&d,&t,plot+1,(Cell){-1,-1}) && d.seam_plots.words[0] == 2);
     CHECK(d.kitchen.jobs[slot].ticks == ticks && day_valid(&d));
     CHECK(day_move(&d,&t,plot+1,(Cell){40,0}));
     CHECK(day_begin_build(&d,&t,(Object){APPLE_TREE,-1,-1},0));
@@ -174,6 +265,12 @@ static void production(void)
     CHECK(d.trees[0].ticks == tree.ticks && d.trees[0].yield == tree.yield);
     CHECK(day_step(&d,tree.ticks) && day_collect(&d,slot) && day_harvest_tree(&d,0));
     CHECK(d.kitchen.stock[APPLE] == tree.yield && day_valid(&d));
+    d.outer_parcels = 32;
+    CHECK(day_begin_build(&d,&t,(Object){ORANGE_TREE,COVERAGE_SIZE-5,0},0));
+    CHECK(orchard_valid(&d) && day_town(&d,&t));
+    d.trees[1].x = d.trees[0].x;
+    CHECK(!orchard_valid(&d) && !day_town(&d,&t));
+    d.trees[1].x += COVERAGE_SIZE;
     d.trees[0].x = INT_MIN;
     CHECK(!orchard_valid(&d) && !day_town(&d,&t));
 }
@@ -209,7 +306,9 @@ static void campus(void)
 
 int main(void)
 {
+    plot_words();
     bounds();
+    distant_sites();
     across_edge();
     sentinel_and_storage();
     production();

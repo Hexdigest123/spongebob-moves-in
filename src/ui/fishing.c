@@ -132,7 +132,7 @@ static void assignment(Ui *ui, const FishingTrip *trip)
 static void store(Ui *ui)
 {
     const FirstDay *day = &ui->game->day;
-    int left = day->construction[NET_LOT];
+    int left = lot_eta(ui->game,NET_LOT);
     bool unlocked = day_unlocked(day,NET_LOT);
     bool enough = day->kitchen.coins >= NET_PRICE;
     if (ui->draw) {

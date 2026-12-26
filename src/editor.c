@@ -171,6 +171,10 @@ static void move_selected(Game *game)
 
 static void turn_preview(Game *game, int step)
 {
+    if (game->panel == PENNANT_PANEL) {
+        pennant_action(game,(Action){ACT_PENNANT_MOVE,pennant_key(game,game->pennant_selected)});
+        if (game->tool != PLACE) return;
+    }
     bool decor = game->panel == DECOR_PANEL && game->tool == BROWSE;
     if (game->panel != NO_PANEL && !decor) return;
     if (game->tool != PLACE) {
@@ -214,6 +218,7 @@ static void open_panel(Game *game, Panel panel)
 static void back(Game *game)
 {
     game->cue = CUE_CLOSE;
+    if (game->panel == PRODUCTION_PANEL) game->garden_page = 0;
     if (game->panel == RESTAURANT_PANEL || game->panel == PRODUCTION_PANEL ||
         (game->panel == FULL_PANEL && game->full_return == NO_PANEL))
         game->branch_selected = 0;
@@ -221,11 +226,17 @@ static void back(Game *game)
         game->panel = NO_PANEL;
         brush_begin(game);
     } else if (game->panel == CITY_PANEL) {
-        if (game->overview.dish >= 0) {
+        if (game->overview.tab == CITY_PROJECTS && game->overview.project != PROJECT_MENU) {
+            game->overview.project = PROJECT_MENU;
+            game->overview.page = game->overview.dish_page;
+        } else if (game->overview.dish >= 0) {
             game->overview.dish = -1;
             game->overview.page = game->overview.dish_page;
         } else game->panel = game->overview.parent;
         game->message_time = 0;
+    } else if (game->panel == PENNANT_PANEL) {
+        game->pennant_selected = 0;
+        game->panel = NO_PANEL;
     } else if (game->panel == HOUSE_PANEL || game->panel == HOUSES_PANEL) {
         game->panel = game->panel == HOUSE_PANEL && game->house_from_list ? HOUSES_PANEL :
                       game->panel == HOUSE_PANEL ? NO_PANEL : game->house_return;
@@ -301,6 +312,11 @@ static void back(Game *game)
         bool restore = game->restore_lot != 0;
         bool branch = game->branch_preview;
         enter_tool(game, BROWSE);
+        if (game->pennant_moving) {
+            game->panel = game->pennant_selected ? PENNANT_PANEL : BUILD_PANEL;
+            game->pennant_moving = 0;
+            game->message_time = 0;
+        }
         if (branch) {
             CityId moving = game->branch_moving;
             game->branch_preview = false;
@@ -440,25 +456,31 @@ void editor_save_failed(Game *game, bool switching)
     game->leave = game->quit = false;
     game->dirty = true;
     game->message_time = 0;
-    if (retry) editor_message(game,"Couldn't save yet. Your town is still open.");
+    if (retry && !story_save_conflict(game)) editor_message(game,"Couldn't save yet. Your town is still open.");
 }
 
 static void save_error_action(Game *g, Action action)
 {
+    bool conflict = story_save_conflict(g);
     if (action.type == ACT_CLOSE) {
         if (g->confirm_discard) g->confirm_discard = false;
         else {
             g->panel = g->save_return;
             g->save_switch = false;
-            editor_message(g,"Changes still unsaved. Autosave will retry.");
+            editor_message(g,conflict ? "Town changed or deleted. This window can't save edits." :
+                                        "Changes still unsaved. Autosave will retry.");
         }
-    } else if (action.type == ACT_RETRY_SAVE && !g->confirm_discard) {
+    } else if (action.type == ACT_RETRY_SAVE && !g->confirm_discard && !conflict) {
         g->leave = g->save_switch;
         g->quit = !g->save_switch;
-    } else if (action.type == ACT_DISCARD_QUIT && !g->save_switch) {
+    } else if ((action.type == ACT_DISCARD_QUIT && !g->save_switch) ||
+               (action.type == ACT_DISCARD_SWITCH && g->save_switch && conflict)) {
         // A second click on the original button must never discard changes.
         if (action.value == 0) g->confirm_discard = true;
-        else if (action.value == 1 && g->confirm_discard) g->quit = true;
+        else if (action.value == 1 && g->confirm_discard) {
+            if (g->save_switch) g->leave = true;
+            else g->quit = true;
+        }
     }
 }
 

@@ -366,7 +366,11 @@ int main(void)
     prices(paths[0]);
     malformed(&city,paths[1]);
     city_free(city);
-    for (int slot = 0; slot < SAVE_COUNT; ++slot) CHECK(!remove(paths[slot]));
+    for (int slot = 0; slot < SAVE_COUNT; ++slot) {
+        char lock[sizeof paths[slot] + 4];
+        snprintf(lock,sizeof lock,"%.*s.lck",(int)sizeof paths[slot]-1,paths[slot]);
+        CHECK(!remove(paths[slot]) && !remove(lock));
+    }
     CHECK(!remove_dir(folder));
     puts("Story migration: 3 slots, 12 original purchases, signed sites, independent kitchens, 728 benches and recovery");
     return 0;

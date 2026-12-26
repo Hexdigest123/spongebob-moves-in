@@ -140,6 +140,30 @@ static void keepsake(Ui *ui, int kind)
     } else ui_bar_button(ui,UI_BLUE,(Rectangle){628,530,344,66},"Flip (F)",(Action){ACT_FLIP,0},true);
 }
 
+void pennant_panel(Ui *ui)
+{
+    const Game *g = ui->game;
+    const CityPennant *p = city_pennant_by_id(g->city,g->pennant_selected);
+    if (!p || !p->placed) return;
+    int key = pennant_key(g,p->id);
+    ui_panel(ui,(Rectangle){252,147,776,438});
+    ui_plank(ui,(Rectangle){384,104,512,86});
+    if (ui->draw) {
+        Font title = ui->art->title;
+        ui_text(ui,title,catalog[FESTIVAL_PENNANTS].name,(Vector2){640,145},42,UI_CREAM);
+        DrawRectangleRounded((Rectangle){293,206,282,329},.19f,12,UI_SEA);
+        ui_facing_image(ui,FESTIVAL_PENNANTS,p->facing,(Rectangle){325,229,218,276},WHITE);
+        const char *name = TextFormat("Festival #%u",(unsigned)key);
+        ui_text(ui,title,name,(Vector2){790,252},ui_fit(title,name,40,362),UI_HONEY);
+        ui_text(ui,title,"Press F to choose between",(Vector2){790,307},25,UI_CREAM);
+        ui_text(ui,title,"the tile's two back edges.",(Vector2){790,340},25,UI_CREAM);
+    }
+    ui_bar_button(ui,UI_BLUE,(Rectangle){604,393,182,65},"Move",(Action){ACT_PENNANT_MOVE,key},true);
+    ui_bar_button(ui,UI_PLANK,(Rectangle){792,393,182,65},"Put away",(Action){ACT_PENNANT_STORE,key},true);
+    ui_bar_button(ui,UI_BLUE,(Rectangle){604,467,370,65},"Flip (F)",(Action){ACT_FLIP,0},true);
+    ui_icon_button(ui,UI_CANCEL,GLYPH_NONE,(Vector2){1002,161},82,NULL,(Action){ACT_CLOSE,0},true);
+}
+
 void decor_panel(Ui *ui)
 {
     const Game *g = ui->game;

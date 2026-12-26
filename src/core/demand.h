@@ -21,12 +21,15 @@ typedef struct {
 } DishDemand;
 
 typedef struct { DishDemand dish[FOOD_COUNT]; } CityDemand;
+typedef struct { size_t waiting, assigned; } ShopDemand;
 
 // Recompute wanted (unassigned), missing (after free stock) and make (after jobs).
 void demand_totals(DishDemand *dish);
 
 // Filters affect diners only. Supply is shared by the entire town.
 void city_demand(const City *city, const FirstDay *day, DemandFilter filter, CityDemand *out);
+// All dishes from this food's producer, with the current filter and all pages.
+ShopDemand shop_demand(const CityDemand *summary, int food);
 
 typedef struct {
     int resident;   // Story ID, or -1 for a civilian.

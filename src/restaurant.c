@@ -22,10 +22,12 @@ void restaurant_ready_cue(Game *g, int before)
         g->cue = CUE_READY;
 }
 
-uint32_t auto_open_sites(const FirstDay *day)
+void restaurant_queue_openings(Game *g, BranchSites before)
 {
     // The second grill has its own persistent Grand Opening instead.
-    return day->branch_sites & ~branch_site_bit(GRILL,2);
+    branch_site_set(&before,GRILL,2,false);
+    for (int i = 0; i < BRANCH_SITE_WORDS; ++i)
+        g->pending_branch_open.words[i] |= before.words[i] & ~g->day.branch_sites.words[i];
 }
 
 const char *branch_capacity_label(Station station)
@@ -41,14 +43,13 @@ const char *branch_capacity_label(Station station)
 
 void restaurant_open_notice(Game *g)
 {
-    if (!g->pending_branch_open || g->message_time > 0 || g->level_ticks || g->discovery_ticks ||
+    if (!branch_sites_any(g->pending_branch_open) || g->message_time > 0 || g->level_ticks || g->discovery_ticks ||
         g->panel == TALK_PANEL || g->pending_talk || g->cake.preview || cake_airborne(g)) return;
     for (int n = 2; n <= BRANCH_LIMIT; ++n)
         for (int s = 0; s < STATION_COUNT; ++s) {
-            uint32_t bit = branch_site_bit(s,n);
-            if (!(g->pending_branch_open & bit)) continue;
+            if (!branch_site_has(g->pending_branch_open,s,n)) continue;
             editor_message(g,TextFormat("%s %d is open with %s!",chain_name(s),n,branch_capacity_label(s)));
-            g->pending_branch_open &= ~bit;
+            branch_site_set(&g->pending_branch_open,s,n,false);
             return;
         }
 }
@@ -346,6 +347,10 @@ void restaurant_action(Game *g, Action action)
         bool gift_card = g->panel == BUILD_PANEL && g->build_page == GIFT_PAGE &&
             (b->station == FLORIST || b->station == PERFUMERY) && city_numbered(g->city,b->station,b->number) == b &&
             day_housing_status(&g->day) == HOUSING_READY;
+        if (gift_card) {
+            GiftPage page = gift_page(g,b->station,city_progress(g->city));
+            gift_card = b->number >= page.first && b->number <= page.last;
+        }
         if (action.type == ACT_GIFT_MOVE) {
             if (gift_card) place_restaurant(g,b->station,b->number,b);
             return;
@@ -354,7 +359,8 @@ void restaurant_action(Game *g, Action action)
         bool assigned = b->construction && (g->day.builder == builder || g->day.builder == -builder);
         bool listed = g->panel == CITY_PANEL &&
             ((g->overview.tab == CITY_SHOPS && visible_shop(g,STATION_COUNT+action.value)) ||
-             (g->overview.tab == CITY_DEMAND && (unsigned)g->overview.dish < FOOD_COUNT));
+             ((g->overview.tab == CITY_DEMAND || g->overview.tab == CITY_PROJECTS) &&
+              (unsigned)g->overview.dish < FOOD_COUNT));
         if (!gift_card && !listed && g->panel != RECIPES_PANEL && !task_branch_target(g,action.value) &&
             !(g->panel == NO_PANEL && (assigned || gift_shop_target(g,b,action.value)))) return;
         story_deselect(g);
@@ -372,14 +378,19 @@ void restaurant_action(Game *g, Action action)
     const CityBranch *b = city_location(g->city,g->branch_selected);
     if (!b || b->station != g->station || g->production_index != -1 ||
         (g->panel != RESTAURANT_PANEL && g->panel != PRODUCTION_PANEL)) return;
+    // Send and Recall share a button. Bind the click to both the site and the operation.
+    int builder = branch_target(b->station,b->number);
+    if (!builder) return;
     if (action.type == ACT_BRANCH_MOVE) {
+        if (action.value != builder) return;
         place_restaurant(g,b->station,b->number,b);
         return;
     }
     if (g->panel != RESTAURANT_PANEL) return;
     if (action.type == ACT_BRANCH_BUILDER && b->construction) {
-        int builder = branch_target(b->station,b->number);
-        if (g->day.builder == builder || g->day.builder == -builder) {
+        bool recall = g->day.builder == builder || g->day.builder == -builder;
+        if (action.value != (recall ? -builder : builder)) return;
+        if (recall) {
             g->day.builder = 0;
             editor_message(g,"Patrick is off duty. Construction continues.");
         } else {
@@ -395,10 +406,10 @@ void restaurant_action(Game *g, Action action)
         int cost = branch_skip_cost(b);
         if (!cost || action.value != finish_quote(b,cost) ||
             !city_branch_finish(g->city,b->id,cost)) return;
-        if (!b->opening) g->pending_branch_open |= branch_site_bit(b->station,b->number);
+        if (!b->opening) branch_site_set(&g->pending_branch_open,b->station,b->number,true);
         g->dirty = true;
         g->cue = CUE_PLACE;
-    } else if (action.type == ACT_BRANCH_WELCOME && !b->construction) {
+    } else if (action.type == ACT_BRANCH_WELCOME && action.value == builder && !b->construction) {
         // Auto-opening locations may finish while this panel is on screen.
         if (b->opening) {
             if (!city_branch_welcome(g->city,b->id)) return;
@@ -419,6 +430,8 @@ void restaurant_panel(Ui *ui)
     bool afford = g->day.jelly >= cost;
     int builder = branch_target(b->station,b->number);
     bool helping = g->day.builder == builder, walking = g->day.builder == -builder;
+    bool recall = helping || walking;
+    bool queued = site && city_work_queued(g->city,&g->day,&b->construction);
     ui_panel(ui,(Rectangle){198,132,884,468});
     ui_plank(ui,(Rectangle){376,90,528,88});
     if (ui->draw) {
@@ -430,20 +443,21 @@ void restaurant_panel(Ui *ui)
         Rectangle image = {280,231,236,191};
         if (b->station == GRILL) ui_grill_image(ui,b->number,b->facing,b->opening,image);
         else ui_facing_image(ui,chain_kind(b->station),b->facing,image,WHITE);
-        const char *status = site ? "Under construction" : b->opening ? "Grand Opening!" : "Open for business";
+        const char *status = queued ? "Waiting for a worker" : site ? "Under construction" :
+                             b->opening ? "Grand Opening!" : "Open for business";
         ui_text(ui,f,status,(Vector2){771,251},41,UI_HONEY);
         if (site) {
             Rectangle meter = {567,295,404,21};
             DrawRectangleRounded(meter,1,12,UI_INK);
             meter.width *= 1.f-b->construction/(float)branch_duration(b->station);
             if (meter.width > 0) DrawRectangleRounded(meter,1,12,UI_KELP);
-            int left = helping ? (b->construction+1)/2 : b->construction;
-            const char *pace = helping ? "Patrick building at 2x" : walking ? "Patrick on the way" :
+            int left = site_eta(g,b->construction,builder);
+            const char *pace = queued ? "Starts automatically" : helping ? "Patrick building at 2x" : walking ? "Patrick on the way" :
                                g->fast ? "Town speed 20x" : "Town speed 1x";
-            ui_text(ui,f,TextFormat("%s left   /   %s",ui_countdown(ui_job_eta(g,left)),pace),
+            ui_text(ui,f,TextFormat("%s left   /   %s",ui_countdown(left),pace),
                     (Vector2){771,353},28,UI_CREAM);
-            ui_text(ui,f,TextFormat("%d jelly   /   Finish for 1 per 30 sec",g->day.jelly),
-                    (Vector2){771,400},24,afford ? UI_AQUA : UI_CORAL);
+            const char *price = TextFormat("%d jelly   /   1 per 30 sec of base work",g->day.jelly);
+            ui_text(ui,f,price,(Vector2){771,400},ui_fit(f,price,24,461),afford ? UI_AQUA : UI_CORAL);
         } else {
             ui_text(ui,f,TextFormat("%s %s ready!",branch_capacity_label(b->station),
                     b->slots == 1 ? "is" : "are"),(Vector2){771,316},31,UI_CREAM);
@@ -458,16 +472,16 @@ void restaurant_panel(Ui *ui)
     }
     ui_bar_button(ui,UI_PLANK,(Rectangle){252,488,135,65},site ? "Wait" : "Later",(Action){ACT_CLOSE,0},true);
     ui_bar_button(ui,UI_BLUE,(Rectangle){394,488,site ? 135 : 275,65},site ? "Move" : "Move for free",
-                  (Action){ACT_BRANCH_MOVE,0},true);
+                  (Action){ACT_BRANCH_MOVE,builder},true);
     if (site)
-        ui_bar_button(ui,UI_BLUE,(Rectangle){534,488,235,65},helping || walking ? "Recall Patrick" : "Send Patrick",
-                      (Action){ACT_BRANCH_BUILDER,0},helping || walking ||
-                      (ui_activity_available(g,PATRICK) && !city_work_queued(g->city,&g->day,&b->construction)));
+        ui_bar_button(ui,UI_BLUE,(Rectangle){534,488,235,65},recall ? "Recall Patrick" : "Send Patrick",
+                      (Action){ACT_BRANCH_BUILDER,recall ? -builder : builder},recall ||
+                      (ui_activity_available(g,PATRICK) && !queued));
     ui_bar_button(ui,UI_GREEN,(Rectangle){site ? 774 : 689,488,site ? 254 : 339,65},
                   site ? TextFormat("Finish: %d jelly",cost) : b->station == FRUIT ? "Open market" :
                   b->station == OVEN ? "Open bakery" : b->station == JUICER ? "Open juice bar" :
                   b->station == GRILL || b->station == SHAKE_BAR ? "Open kitchen" : "Open shop",
                   site ? (Action){ACT_BRANCH_FINISH,finish_quote(b,cost)} :
-                         (Action){ACT_BRANCH_WELCOME,0},!site || afford);
+                         (Action){ACT_BRANCH_WELCOME,builder},!site || afford);
     ui_icon_button(ui,UI_CANCEL,GLYPH_NONE,(Vector2){1058,151},78,NULL,(Action){ACT_CLOSE,0},true);
 }

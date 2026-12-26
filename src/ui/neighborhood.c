@@ -50,7 +50,7 @@ static void planner(Ui *ui)
     static const struct { const char *label; Panel panel; int page; ActionType open; } tabs[] = {
         {"Build", BUILD_PANEL, 0, ACT_BUILD}, {"Move", LIST_PANEL, 0, ACT_LIST},
         {"Land", LAND_PANEL, 0, ACT_LAND}, {"Places", BUILD_PANEL, 1, ACT_BUILD_PAGE},
-        {"Services", BUILD_PANEL, 6, ACT_BUILD_PAGE}, {"Orchard", BUILD_PANEL, 7, ACT_BUILD_PAGE},
+        {"Services", BUILD_PANEL, 6, ACT_BUILD_PAGE}, {"Orchard", BUILD_PANEL, ORCHARD_PAGE, ACT_BUILD_PAGE},
         {"Decor", BUILD_PANEL, 2, ACT_BUILD_PAGE},
         {"Lights", BUILD_PANEL, 3, ACT_BUILD_PAGE}
     };
@@ -81,8 +81,17 @@ static void planner(Ui *ui)
     }
     if (housing)
         ui_bar_button(ui,UI_BLUE,(Rectangle){271,47,city ? 112 : 155,57},"Houses",(Action){ACT_HOUSES,0},true);
-    if (city)
-        ui_bar_button(ui,UI_GREEN,(Rectangle){384,47,90,57},"City",(Action){ACT_CITY,0},true);
+    if (city) {
+        bool prize = festival_progress(festival_active(ui->game->city)).complete;
+        ui_bar_button(ui,UI_GREEN,(Rectangle){384,47,90,57},prize ? "City !" : "City",(Action){ACT_CITY,0},true);
+    }
+}
+
+// The next pot goal follows the town's allowance, even if neither gift
+// chain has bought an additional location.
+static int next_gift_tier(int paid)
+{
+    return 2+paid/CITY_POT_STEP;
 }
 
 static const char *card_hint(const Game *g, int lot, bool unlocked)
@@ -97,7 +106,6 @@ static const char *card_hint(const Game *g, int lot, bool unlocked)
         if (unlocked) return TextFormat("Raises each crop limit to %d",
                                         stock_limit(TOMATO,day_slots(d,FARM)+1));
         if (next) return TextFormat("Story wishes: %d / %d",d->growth_orders,next);
-        if (day_slots(d,FARM) == PLOT_COUNT+CITY_PLOTS) return "All garden plots placed";
         if (day_plot_limit(d) == PLOT_COUNT) {
             const char *goal = garden_goal(g);
             return goal ? goal : "Claim the Full house stamp";
@@ -108,12 +116,15 @@ static const char *card_hint(const Game *g, int lot, bool unlocked)
     }
     if (lot_kinds[lot] == FLOWER_POT) {
         int n = day_slots(d,POTS);
-        if (n == POT_LIMIT) return "All pots placed";
+        if (n == POT_LIMIT) return TextFormat("All %d pots placed!",n);
+        if (d->construction[FLOWER_LOT]) return "Finish the Flower Shop";
         if (!day_built(d,FLOWER_LOT)) return "Open the Flower Shop";
         if (unlocked) return "Grow Flowers and Cup Coral";
         if (day_housing_status(d) != HOUSING_READY) return "Claim the Full house stamp";
-        CityProgress goal = chain_goal(FLORIST,2);
-        return TextFormat("%d homes + %d civilian meals",(int)goal.homes,(int)goal.meals);
+        int limit = city_pot_limit(g->city,d);
+        if (n < limit) return "Pot unavailable";
+        CityProgress goal = chain_goal(FLORIST,next_gift_tier(limit-POT_COUNT));
+        return TextFormat("%d homes, %d civilian meals",(int)goal.homes,(int)goal.meals);
     }
     if (!unlocked) {
         if (lot == FIELDS_LOT) return "Collect a jellyfishing trip";
@@ -169,10 +180,20 @@ static const char *card_hint(const Game *g, int lot, bool unlocked)
     if (lot == LAGOON_LOT) return "Build your own beach";
     if (lot == TICKI_LOT) return "Meet the singing Tikis";
     if (lot == GYM_LOT) return "Larry's home and workout";
-    if (lot == MARKET_LOT) return "Fruit orders and rotating specials";
+    if (lot == MARKET_LOT) {
+        if (city_story(g->city) == d && day_housing_status(d) == HOUSING_READY)
+            return TextFormat("Up to %d trees",STORY_TREES+city_tree_allowance(city_progress(g->city)));
+        return "Fruit & Orchard";
+    }
     if (lot == JUICE_LOT) return "Press fruit into fresh juice";
     if (lot == ICE_CREAM_LOT) return "Scoops and shakes";
-    if (lot == FLOWER_LOT) return "Arrange Friendly Flower Bouquets";
+    if (lot == FLOWER_LOT) {
+        if (city_story(g->city) == d && day_housing_status(d) == HOUSING_READY) {
+            int paid = city_pot_allowance(city_progress(g->city));
+            if (paid) return TextFormat("Up to %d shared pots",POT_COUNT+paid);
+        }
+        return TextFormat("Place %d free pots",POT_COUNT);
+    }
     if (lot == PERFUME_LOT) return "Blend Capsize For Her";
     if (lot == CINEMA_LOT) return "Gene Scallops and movie nights";
     if (lot == ROCKET_LOT) return "Pretend trip to Mars";
@@ -203,7 +224,7 @@ static void building_card(Ui *ui, int lot, Rectangle box)
     int pots = pot ? day_slots(d,POTS) : 0;
     int index = plot || light || pot ? -1 : day_lot_index(d,lot);
     bool placed = index >= 0, stored = day_stored(d,lot);
-    int left = placed ? d->construction[lot] : 0;
+    int left = placed ? lot_eta(ui->game,lot) : 0;
     int plots = day_slots(d,FARM);
     bool full = light ? day_lights(d) >= LIGHT_LIMIT : pot ? pots == POT_LIMIT :
                 plot && plots == PLOT_COUNT+CITY_PLOTS;
@@ -278,7 +299,30 @@ static void building_card(Ui *ui, int lot, Rectangle box)
     ui_bar_button(ui,placed ? UI_BLUE : UI_GREEN,button,label,click,can_place);
 }
 
-static void storage(Ui *ui, int count)
+static void storage_card(Ui *ui, int i, int count, int kind, int facing, Action restore)
+{
+    int cols = count-(i/3)*3;
+    if (cols > 3) cols = 3;
+    float x = 640+(i%3-(cols-1)*.5f)*340, y = count <= 3 ? 269 : 247+185*(i/3);
+    Rectangle box = {x-161,y,322,170};
+    bool hot = ui_hover(ui,box);
+    if (hot) ui->act = restore;
+    if (ui->draw) {
+        Font title = ui->art->title;
+        inset(ui,box,hot ? UI_CREAM : UI_PARCH,hot ? UI_AQUA : UI_TEAK);
+        inset(ui,(Rectangle){x-149,y+12,115,146},(Color){184,231,236,255},UI_SEA);
+        ui_facing_image(ui,kind,facing,(Rectangle){x-141,y+21,99,124},WHITE);
+        const char *name = catalog[kind].name;
+        ui_text(ui,title,name,(Vector2){x+59,y+37},ui_fit(title,name,28,173),UI_CREAM);
+        Footprint size = oriented(footprints[kind],facing);
+        const char *detail = kind == FESTIVAL_PENNANTS ? TextFormat("1 x 1   /   #%u",(unsigned)restore.value) :
+                             TextFormat("%d x %d",size.w,size.h);
+        caption(ui,detail,x+59,y+76,152,24,UI_BARK);
+    }
+    ui_bar_button(ui,UI_GREEN,(Rectangle){x-26,y+102,176,54},"Place for free",restore,true);
+}
+
+static void storage(Ui *ui, size_t count)
 {
     const Game *g = ui->game;
     const FirstDay *d = &g->day;
@@ -294,9 +338,10 @@ static void storage(Ui *ui, int count)
         return;
     }
 
-    int last = (count-1)/STORED_PER_PAGE;
+    int last = (int)((count-1)/STORED_PER_PAGE);
     int page = g->storage_page > last ? last : g->storage_page;
-    int first = page*STORED_PER_PAGE, n = 0;
+    size_t first = (size_t)page*STORED_PER_PAGE, n = 0;
+    int visible = count-first < STORED_PER_PAGE ? (int)(count-first) : STORED_PER_PAGE;
     if (last) {
         ui_bar_button(ui,UI_BLUE,(Rectangle){138,189,198,49},"Previous",
                       (Action){ACT_STORAGE_PAGE,page-1},page > 0);
@@ -308,8 +353,7 @@ static void storage(Ui *ui, int count)
                                      "Decoration storage";
         ui_text(ui,title,heading,(Vector2){640,211},32,UI_CREAM);
     }
-    bool single_row = count-first <= 3;
-    if (single_row && ui->draw) {
+    if (visible <= 3 && ui->draw) {
         inset(ui,(Rectangle){203,473,874,92},UI_SEA,UI_BARK);
         ui_text(ui,title,"Your decorations keep their facing.",(Vector2){640,502},27,UI_HONEY);
         ui_text(ui,title,"Pick a spot and confirm, or press Esc to keep the item here.",
@@ -317,26 +361,16 @@ static void storage(Ui *ui, int count)
     }
     for (int lot = POSTER_LOT; lot <= JUKEBOX_LOT; ++lot) {
         if (!day_stored(d,lot)) continue;
-        int i = n++ - first;
-        if (i < 0 || i >= STORED_PER_PAGE) continue;
-        int kind = lot_kinds[lot], facing = day_lot_facing(d,lot);
-        int cols = count-first-(i/3)*3;
-        if (cols > 3) cols = 3;
-        float x = 640+(i%3-(cols-1)*.5f)*340, y = single_row ? 269 : 247+185*(i/3);
-        Rectangle box = {x-161,y,322,170};
-        Action restore = {ACT_RESTORE_DECOR,lot};
-        bool hot = ui_hover(ui,box);
-        if (hot) ui->act = restore;
-        if (ui->draw) {
-            inset(ui,box,hot ? UI_CREAM : UI_PARCH,hot ? UI_AQUA : UI_TEAK);
-            inset(ui,(Rectangle){x-149,y+12,115,146},(Color){184,231,236,255},UI_SEA);
-            ui_facing_image(ui,kind,facing,(Rectangle){x-141,y+21,99,124},WHITE);
-            const char *name = catalog[kind].name;
-            ui_text(ui,title,name,(Vector2){x+59,y+37},ui_fit(title,name,28,173),UI_CREAM);
-            Footprint size = oriented(footprints[kind],facing);
-            caption(ui,TextFormat("%d x %d",size.w,size.h),x+59,y+76,152,24,UI_BARK);
-        }
-        ui_bar_button(ui,UI_GREEN,(Rectangle){x-26,y+102,176,54},"Place for free",restore,true);
+        if (n >= first && n-first < STORED_PER_PAGE)
+            storage_card(ui,(int)(n-first),visible,lot_kinds[lot],day_lot_facing(d,lot),(Action){ACT_RESTORE_DECOR,lot});
+        ++n;
+    }
+    for (size_t j = 0; j < city_pennant_count(g->city) && n < first+visible; ++j) {
+        const CityPennant *p = city_pennant(g->city,j);
+        if (p->placed) continue;
+        if (n >= first)
+            storage_card(ui,(int)(n-first),visible,FESTIVAL_PENNANTS,p->facing,(Action){ACT_PENNANT_RESTORE,(int)(j+1)});
+        ++n;
     }
 }
 
@@ -347,10 +381,10 @@ static void decor_cards(Ui *ui)
         {4,LANDMARKS_TAB,WISHING_LOT,HIVE_LOT},
         {5,BEACH_TAB,TOWER_LOT,JUKEBOX_LOT}
     };
-    int stored = day_storage_count(&ui->game->day);
+    size_t stored = decoration_count(ui->game);
     bool shelf = ui->game->build_page == STORAGE_PAGE;
     ui_bar_button(ui,shelf ? UI_BLUE : UI_PLANK,(Rectangle){901,625,238,50},
-                  TextFormat("Storage (%d)",stored),(Action){shelf ? ACT_BLOCK : ACT_BUILD_PAGE,STORAGE_PAGE},true);
+                  TextFormat("Storage (%zu)",stored),(Action){shelf ? ACT_BLOCK : ACT_BUILD_PAGE,STORAGE_PAGE},true);
     if (shelf) storage(ui,stored);
     for (int i = 0; i < 3; ++i) {
         bool active = ui->game->build_page == groups[i].page;
@@ -411,9 +445,9 @@ static void orchard_cards(Ui *ui)
 {
     const Game *g = ui->game;
     const FirstDay *d = &g->day;
-    int total = day_trees(d,-1);
+    int total = day_trees(d,-1), ripe_total = 0;
     bool market = day_built(d,MARKET_LOT);
-    int capacity = STORY_TREES;
+    int capacity = city_orchard_capacity(g->city,d);
     for (int i = 0; i < TREE_TYPES; ++i) {
         int kind = APPLE_TREE+i;
         TreeDef def = tree_defs[i];
@@ -423,10 +457,10 @@ static void orchard_cards(Ui *ui)
             ++count;
             if (!d->trees[j].ticks) ++ripe;
         }
+        ripe_total += ripe;
         int limit = city_tree_limit(g->city,d,kind);
-        if (limit > STORY_TREES_PER_KIND) capacity = TREE_LIMIT;
         bool full = total >= capacity || (limit && count >= limit);
-        bool enabled = limit && !full && d->kitchen.coins >= def.price;
+        bool enabled = tree_available(g,kind,total);
         Action plant = {ACT_LOT,TREE_OFFER+i};
         float x = 259+254*i;
         Rectangle box = {x-120,231,240,403};
@@ -446,80 +480,132 @@ static void orchard_cards(Ui *ui)
             caption(ui,TextFormat("Level %d   /   %d coins",def.level,def.price),x,455,216,24,UI_BARK);
         }
         if (count) {
-            caption(ui,TextFormat("%d/%d planted    %d ripe",count,limit,ripe),x,485,216,23,UI_TEAK);
+            caption(ui,TextFormat("%d/%d trees   %d ripe",count,limit,ripe),x,485,216,23,UI_TEAK);
             ui_bar_button(ui,UI_BLUE,(Rectangle){x-108,507,216,48},ripe ? "Find ripe tree" : "Find tree",
                           (Action){ACT_FIND,kind},true);
         } else caption(ui,limit ? TextFormat("0 / %d planted",limit) : "None planted",x,510,216,23,UI_TEAK);
-        const char *label = !market ? "Market locked" : !limit ? TextFormat("Level %d",def.level) :
-                            full ? "Limit reached" : enabled ? "Choose spot" :
-                            TextFormat("Need %d more coins",def.price-d->kitchen.coins);
+        const char *label = "Unavailable";
+        if (enabled) label = "Choose spot";
+        else if (!market) label = "Market locked";
+        else if (!limit) label = TextFormat("Level %d",def.level);
+        else if (full) label = limit < STORY_TREES_PER_KIND ?
+                               TextFormat("Next at level %d",def.level+2*limit) : "Limit reached";
+        else if (d->kitchen.coins < def.price) label = TextFormat("Need %d more coins",def.price-d->kitchen.coins);
         ui_bar_button(ui,UI_GREEN,(Rectangle){x-108,565,216,55},label,plant,enabled);
     }
     if (!ui->draw) return;
-    bool goal = market && capacity == STORY_TREES;
-    const char *hint = market ? "Click a ripe tree in town. The next crop grows for free." :
-                                "Open Barg'N-Mart in Places to start your orchard.";
-    caption(ui,TextFormat("Orchard: %d / %d trees    -    %s",total,capacity,hint),
-            640,goal ? 192 : 205,990,goal ? 23 : 25,UI_SEA);
-    if (goal) {
-        CityProgress target = chain_goal(FRUIT,2);
-        const char *step = TextFormat("For %d trees: claim Full house, fill %d civilian homes and serve %d civilian meals.",
-                                      TREE_LIMIT,(int)target.homes,(int)target.meals);
-        if (day_housing_status(d) == HOUSING_READY) {
-            CityProgress p = city_progress(g->city);
-            step = TextFormat("For %d trees:   %" PRIu64 " / %d occupied homes    %" PRIu64 " / %d civilian meals",
-                              TREE_LIMIT,p.homes,(int)target.homes,p.meals,(int)target.meals);
-        }
-        caption(ui,step,640,216,990,22,UI_BARK);
+    if (!market) {
+        const char *hint = day_placed(d,MARKET_LOT) ? "Finish building Barg'N-Mart to start planting." :
+                                                     "Open Barg'N-Mart in Places to start planting.";
+        caption(ui,TextFormat("Orchard: %d / %d trees    -    %s",total,capacity,hint),640,205,990,25,UI_SEA);
+        return;
     }
+    caption(ui,TextFormat("Orchard: %d / %d trees    -    %d ripe    -    Harvest in town. Fruit regrows for free.",
+                          total,capacity,ripe_total),640,192,990,23,UI_SEA);
+    const char *step;
+    if (capacity == TREE_LIMIT) {
+        step = TextFormat("All orchard space unlocked! Up to %d trees of each kind.",capacity/TREE_TYPES);
+    } else {
+        // Every shared milestone adds one Story orchard, even without buying another market.
+        CityProgress target = chain_goal(FRUIT,capacity/STORY_TREES+1);
+        int next = STORY_TREES+city_tree_allowance(target);
+        if (city_story(g->city) == d && day_housing_status(d) == HOUSING_READY) {
+            CityProgress p = city_progress(g->city);
+            step = TextFormat("For %d trees (%d per kind):   %" PRIu64 " / %d occupied homes    "
+                              "%" PRIu64 " / %d civilian meals",
+                              next,next/TREE_TYPES,p.homes,(int)target.homes,p.meals,(int)target.meals);
+        } else {
+            step = TextFormat("For %d trees: claim Full house, fill %d civilian homes and serve %d civilian meals.",
+                              next,(int)target.homes,(int)target.meals);
+        }
+    }
+    caption(ui,step,640,216,990,22,UI_BARK);
 }
 
-static const char *gift_shop_status(const Game *g, const CityBranch *b)
+static const char *gift_shop_status(const Game *g, const CityBranch *b, bool short_label)
 {
-    if (!b->construction) return TextFormat("Open   /   %d %s",b->slots,b->slots == 1 ? "slot" : "slots");
-    if (city_work_queued(g->city,&g->day,&b->construction)) return "Waiting for a worker";
-    bool helping = g->day.builder == branch_target(b->station,b->number);
-    int left = helping ? (b->construction+1)/2 : b->construction;
-    return TextFormat("Building   /   %s left",ui_countdown(ui_job_eta(g,left)));
+    if (!b->construction)
+        return TextFormat(short_label ? "%d %s" : "Open   /   %d %s",b->slots,b->slots == 1 ? "slot" : "slots");
+    if (city_work_queued(g->city,&g->day,&b->construction)) return short_label ? "Queued" : "Waiting for a worker";
+    int left = site_eta(g,b->construction,branch_target(b->station,b->number));
+    return TextFormat(short_label ? "%s left" : "Building   /   %s left",ui_countdown(left));
 }
 
-static void gift_branch_card(Ui *ui, Station s, int number, float x, bool compact)
+static void gift_branch_card(Ui *ui, Station s, int number, float x, GiftPage page)
 {
     const Game *g = ui->game;
     const CityBranch *b = city_numbered(g->city,s,number);
-    Rectangle box = compact ? (Rectangle){x,423+(number-2)*93,491,85} : (Rectangle){x,423,491,178};
+    // On long lists reserve the fourth row for the City page controls.
+    int rows = page.pages > 1 ? GIFT_ROWS+1 : page.last-1;
+    bool compact = rows > 1;
+    bool single_line = rows >= 4;
+    float top = single_line ? 410 : rows == 3 ? 417 : 423, step = (609-top)/rows;
+    Rectangle box = {x,top+(number-page.first)*step,491,step-(single_line ? 6 : 8)};
+    float center = box.y+box.height/2;
     int index = b ? (int)(b-city_branch(g->city,0)) : -1;
     Action click = b ? (Action){ACT_GIFT_MOVE,index} : (Action){ACT_GIFT_EXPANSION,branch_offer_key(s,number)};
     bool hot = ui_hover(ui,box);
     if (hot) ui->act = click;
     if (ui->draw) {
         inset(ui,box,hot ? UI_CREAM : UI_PARCH,hot ? UI_AQUA : UI_TEAK);
-        Rectangle image = compact ? (Rectangle){x+10,box.y+10,75,65} : (Rectangle){x+13,436,134,94};
-        inset(ui,image,(Color){184,231,236,255},UI_SEA);
-        image.x += 5;
-        image.y += 4;
-        image.width -= 10;
-        image.height -= 11;
-        ui_facing_image(ui,chain_kind(s),b ? b->facing : 0,image,WHITE);
         Font f = ui->art->title;
         const char *name = TextFormat("%s %d",chain_name(s),number);
-        float cx = x+(compact ? 189 : 319), width = compact ? 197 : 312;
-        ui_text(ui,f,name,(Vector2){cx,box.y+26},ui_fit(f,name,compact ? 26 : 31,width),UI_CREAM);
-        const char *status = b ? gift_shop_status(g,b) :
+        const char *status = b ? gift_shop_status(g,b,single_line) : single_line ? TextFormat("%d coins",branch_price(s)) :
             TextFormat("%d coins   /   %s",branch_price(s),ui_countdown(ui_job_eta(g,branch_duration(s))));
-        caption(ui,status,cx,box.y+59,width,compact ? 22 : 25,UI_SEA);
-        if (!compact) {
-            const char *hint = b ? TextFormat("Tile %d, %d",b->at.x+1,b->at.y+1) :
-                               chain_open(&g->day,s) ? "Original shop open" : "Open the original shop first";
-            caption(ui,hint,cx,513,312,23,UI_BARK);
+        if (single_line) {
+            ui_text(ui,f,name,(Vector2){x+79,center},ui_fit(f,name,23,143),UI_CREAM);
+            caption(ui,status,x+222,center,132,20,UI_SEA);
+        } else {
+            float margin = rows == 3 ? 6 : 10;
+            Rectangle image = compact ? (Rectangle){x+10,box.y+margin,75,box.height-2*margin} :
+                                        (Rectangle){x+13,436,134,94};
+            inset(ui,image,(Color){184,231,236,255},UI_SEA);
+            image.x += 5;
+            image.y += 4;
+            image.width -= 10;
+            image.height -= 11;
+            ui_facing_image(ui,chain_kind(s),b ? b->facing : 0,image,WHITE);
+            float cx = x+(compact ? 189 : 319), width = compact ? 197 : 312;
+            float cy = compact ? center : box.y+42, offset = rows == 3 ? 12 : 16;
+            ui_text(ui,f,name,(Vector2){cx,cy-offset},ui_fit(f,name,compact ? 25 : 31,width),UI_CREAM);
+            caption(ui,status,cx,cy+offset,width,compact ? 21 : 25,UI_SEA);
+            if (!compact) {
+                const char *hint = b ? TextFormat("Tile %d, %d",b->at.x+1,b->at.y+1) :
+                                   chain_open(&g->day,s) ? "Original shop open" : "Open the original shop first";
+                caption(ui,hint,cx,513,312,23,UI_BARK);
+            }
         }
     }
-    float left = x+(compact ? 293 : 12), y = compact ? box.y+16 : 540, width = compact ? 91 : 231;
+    float left = x+(compact ? 293 : 12), width = compact ? 91 : 231;
+    float height = single_line ? box.height : rows == 3 ? 46 : 52, y = compact ? center-height/2 : 540;
     if (b) {
-        ui_bar_button(ui,UI_BLUE,(Rectangle){left,y,width,52},b->construction && !compact ? "Find site" : "Find",
+        ui_bar_button(ui,UI_BLUE,(Rectangle){left,y,width,height},b->construction && !compact ? "Find site" : "Find",
                       (Action){ACT_BRANCH_FIND,index},true);
-        ui_bar_button(ui,UI_BLUE,(Rectangle){left+width+5,y,width,52},"Move",click,true);
-    } else ui_bar_button(ui,UI_BLUE,(Rectangle){left,y,2*width+5,52},"City > Expansion",click,true);
+        ui_bar_button(ui,UI_BLUE,(Rectangle){left+width+5,y,width,height},"Move",click,true);
+    } else ui_bar_button(ui,UI_BLUE,(Rectangle){left,y,2*width+5,height},"City > Expansion",click,true);
+}
+
+static void gift_progress(const Ui *ui, CityProgress p, int placed)
+{
+    const FirstDay *d = &ui->game->day;
+    int paid = city_pot_allowance(p), limit = city_pot_limit(ui->game->city,d);
+    const char *status = limit ?
+        TextFormat("Shared pots: %d / %d placed    -    First %d free, then %d coins each.",
+                   placed,limit,POT_COUNT,CITY_POT_PRICE) :
+        TextFormat("%s the Flower Shop for up to %d pots. First %d free, then %d coins each.",
+                   day_placed(d,FLOWER_LOT) ? "Finish" : "Open",POT_COUNT+paid,POT_COUNT,CITY_POT_PRICE);
+    Font f = ui->art->title;
+    inset(ui,(Rectangle){139,606,1002,49},UI_SEA,UI_TEAK);
+    ui_text(ui,f,status,(Vector2){640,618},ui_fit(f,status,23,976),UI_CREAM);
+    const char *hint = "All gift shops share the pots. Use Manage pots to plant or harvest.";
+    if (paid < CITY_POTS) {
+        int next = next_gift_tier(paid);
+        CityProgress goal = chain_goal(FLORIST,next);
+        hint = TextFormat("Next: %d pots and %d of each shop    -    %" PRIu64 "/%d occupied homes    "
+                          "%" PRIu64 "/%d civilian meals",POT_COUNT+city_pot_allowance(goal),next,
+                          p.homes,(int)goal.homes,p.meals,(int)goal.meals);
+    } else if (!placed) hint = "Grow Flowers and Cup Coral in pots for both gift shops.";
+    ui_text(ui,f,hint,(Vector2){640,641},ui_fit(f,hint,23,976),UI_HONEY);
 }
 
 static void move_list(Ui *ui)
@@ -578,24 +664,23 @@ void neighborhood_panel(Ui *ui)
         building_card(ui,PERFUME_LOT,(Rectangle){821,197,320,208});
         const City *city = ui->game->city;
         if (city_story(city) == d && day_housing_status(d) == HOUSING_READY) {
-            CityProgress p = city_progress(city), goal = chain_goal(FLORIST,2);
+            CityProgress p = city_progress(city);
             for (int i = 0; i < 2; ++i) {
                 Station s = i ? PERFUMERY : FLORIST;
-                bool third = city_second(city,s) && city_allowance(p,s) >= 3;
-                gift_branch_card(ui,s,2,139+511*i,third);
-                if (third) gift_branch_card(ui,s,3,139+511*i,true);
+                GiftPage page = gift_page(ui->game,s,p);
+                float x = 139+511*i;
+                for (int number = page.first; number <= page.last; ++number)
+                    gift_branch_card(ui,s,number,x,page);
+                if (page.pages > 1) {
+                    ui_bar_button(ui,UI_BLUE,(Rectangle){x+61,559,85,44},"<",
+                                  (Action){ACT_GIFT_PAGE,branch_offer_key(s,page.first-1)},page.index>0);
+                    ui_text(ui,ui->art->title,TextFormat("%d / %d",page.index+1,page.pages),
+                            (Vector2){x+245,580},26,UI_CREAM);
+                    ui_bar_button(ui,UI_BLUE,(Rectangle){x+344,559,85,44},">",
+                                  (Action){ACT_GIFT_PAGE,branch_offer_key(s,page.last+1)},page.index+1<page.pages);
+                }
             }
-            if (!ui->draw) return;
-            bool second = city_second(city,FLORIST) || city_second(city,PERFUMERY);
-            if (second) goal = chain_goal(FLORIST,3);
-            const char *hint = p.homes < goal.homes || p.meals < goal.meals ?
-                TextFormat("%s:   %" PRIu64 "/%d occupied homes   %" PRIu64 "/%d civilian meals",
-                           second ? "Third shops" : "Extra pots & second shops",p.homes,(int)goal.homes,
-                           p.meals,(int)goal.meals) :
-                TextFormat("First %d free, then %d coins each. All shops share the pots.",POT_COUNT,CITY_POT_PRICE);
-            const char *line = TextFormat("Pots placed: %d / %d      %s",n,POT_LIMIT,hint);
-            Font f = ui->art->title;
-            ui_text(ui,f,line,(Vector2){640,625},ui_fit(f,line,25,994),UI_CREAM);
+            if (ui->draw) gift_progress(ui,p,n);
             return;
         }
         if (!ui->draw) return;
@@ -609,11 +694,12 @@ void neighborhood_panel(Ui *ui)
         caption(ui,"Perfume Shop: level 30, one pot and Judy or Mrs. Puff",640,520,710,25,UI_CREAM);
         caption(ui,"Collect a gift, then drag it to its neighbor from Gifts.",640,553,726,25,UI_AQUA);
         CityProgress goal = chain_goal(FLORIST,2);
-        caption(ui,TextFormat("More pots: Full house, %d occupied homes and %d civilian meals.",
-                              (int)goal.homes,(int)goal.meals),640,588,726,23,UI_HONEY);
+        caption(ui,TextFormat("For %d pots: Full house, %d occupied homes and %d civilian meals.",
+                              POT_COUNT+city_pot_allowance(goal),(int)goal.homes,(int)goal.meals),
+                640,588,726,23,UI_HONEY);
         return;
     }
-    if (ui->game->build_page == 7) {
+    if (ui->game->build_page == ORCHARD_PAGE) {
         orchard_cards(ui);
         return;
     }

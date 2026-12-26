@@ -220,7 +220,12 @@ static void place_bar(Ui *ui)
     }
     bool turn = catalog_rotatable(g->preview.kind);
     bool flip = catalog_flippable(g->preview.kind);
-    if (g->mode == STORY && g->branch_preview) {
+    if (g->mode == STORY && g->preview.kind == FESTIVAL_PENNANTS) {
+        snprintf(title,sizeof title,"%s Festival Pennants #%u",g->pennant_selected ? "Move" : "Place",
+                 (unsigned)pennant_key(g,g->pennant_moving));
+        if (ok) line = g->pinned ? "Free  /  Confirm or pick another spot" : "Click to pin on a clear tile";
+        else if (result == PLACE_OCCUPIED) line = "Leave room for doors and other buildings";
+    } else if (g->mode == STORY && g->branch_preview) {
         Station station = g->branch_station;
         snprintf(title,sizeof title,"%s %s %d",g->branch_moving ? "Move" : "Place",chain_name(station),g->branch_number);
         if (!branch_preview_current(g)) {
@@ -276,7 +281,9 @@ static void place_bar(Ui *ui)
         ui_bar_button(ui, UI_BLUE, (Rectangle){558, y-35, 164, 70}, "Flip (F)", ACT(ACT_FLIP, 0), true);
     int spread = turn ? 326 : flip ? 160 : 74;
     ui_icon_button(ui, UI_CANCEL, GLYPH_NONE, (Vector2){640-spread, y}, 96, "Cancel", ACT(ACT_CLOSE, 0), true);
-    int quote = g->mode == STORY && g->branch_preview ? branch_confirm_value(g) : new_pot ? g->pot_offer : 0;
+    int quote = g->mode == STORY && g->branch_preview ? branch_confirm_value(g) :
+                g->mode == STORY && g->preview.kind == FESTIVAL_PENNANTS ? pennant_key(g,g->pennant_moving) :
+                new_pot ? g->pot_offer : 0;
     ui_icon_button(ui, UI_TICK, GLYPH_NONE, (Vector2){640+spread, y-6}, 116, "Confirm",
                    ACT(ACT_CONFIRM, quote), ok && g->pinned);
 }
@@ -550,18 +557,27 @@ static void sound_panel(Ui *ui)
 static void save_error_panel(Ui *ui)
 {
     const Game *g = ui->game;
+    bool conflict = story_save_conflict(g);
     bool discard = g->confirm_discard;
+    ActionType action = g->save_switch ? ACT_DISCARD_SWITCH : ACT_DISCARD_QUIT;
     Rectangle frame = {292,151,696,429};
-    panel_frame(ui,frame,discard ? "Quit without saving?" : "Couldn't save",false);
+    const char *title = discard ? (g->save_switch ? "Switch without saving?" : "Quit without saving?") :
+                        conflict ? "Town slot changed" : "Couldn't save";
+    panel_frame(ui,frame,title,false);
     if (ui->draw) {
         const char *name = g->mode == STORY ? g->day.name : "Sandbox";
-        bool conflict = g->mode == STORY && city_slot_conflict(g->city);
+        bool busy = g->mode == STORY && city_slot_busy(g->city);
+        bool lock_error = g->mode == STORY && city_slot_lock_error(g->city);
         const char *a = discard ? "Unsaved changes to this town will be lost." :
-                        conflict ? "Another session changed this slot." :
-                                  "Your changes are still in this window.";
-        const char *b = discard ? "You can go back and try saving again." :
-                        conflict ? "The saved town is safe. Changes here are unsaved." :
-                                  "Check disk space and access to the save folder.";
+                        conflict ? "This window's edits can't be saved." :
+                        busy ? "Another window is saving this town." :
+                        lock_error ? "Couldn't lock this town." :
+                                     "Your changes are still in this window.";
+        const char *b = conflict ? "Another window changed or deleted this town." :
+                        discard ? "You can go back and try saving again." :
+                        busy ? "Wait a moment, then try saving again." :
+                        lock_error ? "Check access to the save folder and .lck file." :
+                                     "Check disk space and access to the save folder.";
         inset(ui,(Rectangle){333,219,614,150},UI_SEA);
         ui_text(ui,title_font(ui),name,(Vector2){640,248},ui_fit(title_font(ui),name,35,568),UI_HONEY);
         ui_text(ui,body_font(ui),a,(Vector2){640,297},ui_fit(body_font(ui),a,28,578),UI_CREAM);
@@ -569,10 +585,16 @@ static void save_error_panel(Ui *ui)
     }
     Rectangle left = {331,391,300,68}, right = {649,391,300,68};
     if (discard) {
-        ui_bar_button(ui,UI_RED,left,"Quit and discard",ACT(ACT_DISCARD_QUIT,1),true);
+        ui_bar_button(ui,UI_RED,left,g->save_switch ? "Discard and switch" : "Quit and discard",
+                      ACT(action,1),true);
         ui_bar_button(ui,UI_BLUE,right,"Go back",ACT(ACT_CLOSE,0),true);
     } else {
         ui_bar_button(ui,UI_BLUE,left,"Go back",ACT(ACT_CLOSE,0),true);
+        if (conflict) {
+            ui_bar_button(ui,UI_PLANK,right,g->save_switch ? "Switch without saving" : "Quit without saving",
+                          ACT(action,0),true);
+            return;
+        }
         ui_bar_button(ui,UI_GREEN,right,g->save_switch ? "Save and switch" : "Save and quit",
                       ACT(ACT_RETRY_SAVE,0),true);
         if (!g->save_switch)
@@ -697,38 +719,51 @@ static void help_panel(Ui *ui)
 
 /* ---------------------------------------------------------------- messages */
 
-static void toast(const Ui *ui, float y)
+static void fitted_toast(const Ui *ui, float y, float width)
 {
     const Game *g = ui->game;
     if (!ui->draw || g->message_time <= 0 || !g->message[0])
         return;
     float a = fminf(1.0f, g->message_time / 0.4f);
     Font bf = body_font(ui);
-    float ts = ui_fit(bf, g->message, 28, 700);
+    float ts = ui_fit(bf, g->message, 28, width);
     Vector2 m = ui_measure(bf, g->message, ts);
-    Rectangle r = {640 - m.x / 2 - 28, y, m.x + 56, m.y + 20};
+    Rectangle r = {640 - m.x / 2 - TOAST_PAD, y, m.x + 2*TOAST_PAD, m.y + 20};
     DrawRectangleRounded((Rectangle){r.x, r.y + 4, r.width, r.height}, 1.0f, 12, ColorAlpha(BLACK, 0.25f * a));
     DrawRectangleRounded(r, 1.0f, 12, ColorAlpha(UI_SEA, 0.86f * a));
     DrawRectangleRoundedLinesEx(r, 1.0f, 12, 2.5f, ColorAlpha(UI_AQUA, 0.7f * a));
     DrawTextEx(bf, g->message, (Vector2){roundf(640 - m.x / 2), roundf(r.y + 10)}, ts, ts * 0.02f, ColorAlpha(UI_CREAM, a));
 }
 
-static void discovery(Ui *ui)
+static void toast(const Ui *ui, float y)
+{
+    fitted_toast(ui,y,TOAST_TEXT);
+}
+
+static void discovery(Ui *ui, bool compact)
 {
     const Game *g = ui->game;
     if (g->discovery_ticks <= 0 || g->tool != BROWSE || g->drag_food >= 0) return;
-    Rectangle board = {392,510,496,87};
+    Rectangle board = discovery_box(compact);
     ui_block(ui,board);
     if (!ui->draw) return;
     int food = g->discovery;
     const Recipe *recipe = &recipes[food];
     const char *place = recipe->station == OVEN ? "Bakery" : "Krusty Krab";
+    // Keep the outline inside the smaller reservation. The bottom edge
+    // stays above the same worker controls in either layout.
+    if (compact) board = (Rectangle){board.x+4,board.y+4,board.width-8,board.height-8};
     DrawRectangleRounded(board,.54f,12,UI_SEA);
     DrawRectangleRoundedLinesEx(board,.54f,12,4,UI_HONEY);
-    DrawCircle(444,554,34,UI_PARCH);
-    ui_image(ui,ui->art->food[food],(Rectangle){412,522,64,64},WHITE,true);
-    ui_text(ui,ui->art->title,TextFormat("Learned: %s",recipe->name),(Vector2){676,537},32,UI_HONEY);
-    ui_text(ui,ui->art->body,TextFormat("Make it at the %s",place),(Vector2){676,571},24,WHITE);
+    int x = compact ? 504 : 444, y = compact ? 561 : 554, r = compact ? 23 : 32;
+    DrawCircle(x,y,r+2,UI_PARCH);
+    ui_image(ui,ui->art->food[food],(Rectangle){x-r,y-r,2*r,2*r},WHITE,true);
+    const char *title = TextFormat("Learned: %s",recipe->name);
+    const char *line = TextFormat("Make it at the %s",place);
+    ui_text(ui,ui->art->title,title,compact ? (Vector2){664,548} : (Vector2){676,537},
+            compact ? ui_fit(ui->art->title,title,26,252) : 32,UI_HONEY);
+    ui_text(ui,ui->art->body,line,compact ? (Vector2){664,574} : (Vector2){676,571},
+            compact ? ui_fit(ui->art->body,line,21,252) : 24,WHITE);
 }
 
 /* ---------------------------------------------------------------- entry point */
@@ -775,6 +810,7 @@ Action menus(const Game *game, const Art *art, bool draw)
         toast(&ui,game->level_ticks ? 106 : 22);
         return ui.act;
     }
+    PickupHud hud = {.toast_text=TOAST_TEXT};
     if (game->mode == STORY) {
         if (game->panel == CLEAR_PANEL && game->cake.preview) {
             ui.live = true;
@@ -785,7 +821,7 @@ Action menus(const Game *game, const Art *art, bool draw)
         if (draw && game->clock.ticks < game->cake.until) cake_burst(&ui);
         finds_map(&ui);
         if (game->tool == BROWSE) {
-            story_hud(&ui);
+            hud = story_hud(&ui);
             finds_button(&ui);
         }
     }
@@ -834,12 +870,12 @@ Action menus(const Game *game, const Art *art, bool draw)
             p.y += p.y < v.y + 48 ? 25 : -25;
             ui_key_chip(&ui, turn ? "Shift+F: Left  /  F: Right" : "F: Flip", p, 27);
         }
-        discovery(&ui);
+        discovery(&ui,hud.compact_discovery);
         // Keep the payout text readable while the coins fly up to the HUD.
         if (game->mode == STORY) pickup_effects(&ui);
         float y = view_bounds().y + (game->tool == BROWSE ? 110 : 132);
         level_banner(&ui,y+28);
-        if (!cake_airborne(game)) toast(&ui,game->level_ticks ? y+70 : y);
+        if (!cake_airborne(game)) fitted_toast(&ui,game->level_ticks ? y+70 : y,hud.toast_text);
     }
 
     if (game->panel != NO_PANEL) {
@@ -870,6 +906,7 @@ Action menus(const Game *game, const Art *art, bool draw)
         case FINDS_PANEL: finds_panel(&ui); break;
         case LEASH_PANEL: leash_panel(&ui); break;
         case DECOR_PANEL: decor_panel(&ui); break;
+        case PENNANT_PANEL: pennant_panel(&ui); break;
         case PAUSE_PANEL: pause_panel(&ui); break;
         case SAVE_ERROR_PANEL: save_error_panel(&ui); break;
         case SOUND_PANEL: sound_panel(&ui); break;
@@ -893,7 +930,7 @@ Action menus(const Game *game, const Art *art, bool draw)
         case CONSTRUCTION_PANEL: construction_panel(&ui); break;
         default: break;
         }
-        toast(&ui,game->panel == SCHOOL_PANEL ? 658 : 5);
+        toast(&ui,game->panel == SCHOOL_PANEL || game->panel == CITY_PANEL ? 658 : 5);
         level_banner(&ui,690);
     }
     if (game->mode == STORY && (game->panel == PRODUCTION_PANEL || game->panel == PLANT_PANEL ||

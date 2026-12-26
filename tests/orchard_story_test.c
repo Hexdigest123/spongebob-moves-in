@@ -29,8 +29,44 @@ static bool click(ActionType type, int value)
 static void orchard(void)
 {
     CHECK(click(ACT_BUILD,0));
-    CHECK(click(ACT_BUILD_PAGE,7));
-    CHECK(game.panel == BUILD_PANEL && game.build_page == 7);
+    CHECK(click(ACT_BUILD_PAGE,ORCHARD_PAGE));
+    CHECK(game.panel == BUILD_PANEL && game.build_page == ORCHARD_PAGE);
+}
+
+static void stale_tree_offer(int offer)
+{
+    FirstDay before = game.day;
+    FirstDay *d = &game.day;
+    CHECK(click(ACT_LOT,offer));
+    CHECK(tree_offer_current(&game) && game.tree_slot == 0 && game.tree_kind == LEMON_TREE);
+    game.preview = (Object){LEMON_TREE,9,5};
+    game.pinned = true;
+    CHECK(preview_result(&game) == PLACE_OK);
+    editor_action(&game,(Action){ACT_LOT,TREE_OFFER});
+    CHECK(game.preview.kind == LEMON_TREE && game.pinned);
+    game.preview.kind = ORANGE_TREE; // Even another affordable, unlocked tree needs its own preview.
+    CHECK(preview_result(&game) == PLACE_INVALID && !click(ACT_CONFIRM,0));
+    editor_action(&game,(Action){ACT_CONFIRM,0});
+    game.preview.kind = LEMON_TREE;
+    d->kitchen.coins = 2499;
+    editor_action(&game,(Action){ACT_CONFIRM,0});
+    CHECK(!tree_offer_current(&game) && d->kitchen.coins == 2499 && !day_trees(d,-1));
+    d->kitchen.coins = before.kitchen.coins;
+    d->kitchen.xp = 1150;
+    editor_action(&game,(Action){ACT_CONFIRM,0});
+    CHECK(!tree_offer_current(&game) && !day_trees(d,-1));
+    d->kitchen.xp = before.kitchen.xp;
+    CHECK(game.tool == PLACE && d->kitchen.coins == before.kitchen.coins && d->tree_seed == before.tree_seed);
+
+    CHECK(day_build(d,&game.town,(Object){ORANGE_TREE,10,5}));
+    CHECK(!tree_offer_current(&game) && preview_result(&game) == PLACE_INVALID);
+    editor_action(&game,(Action){ACT_CONFIRM,0});
+    CHECK(game.tool == PLACE && day_trees(d,-1) == 1 && !day_trees(d,LEMON_TREE));
+    *d = before;
+    CHECK(day_town(d,&game.town));
+    editor_action(&game,(Action){ACT_CLOSE,0});
+    editor_action(&game,(Action){ACT_LOT,offer});
+    CHECK(game.panel == NO_PANEL && game.tool == BROWSE && !day_trees(d,-1));
 }
 
 static int confirm(Cell cell, int cost)
@@ -83,6 +119,9 @@ int main(void)
     k->coins = 2499;
     CHECK(!click(ACT_LOT,offer));
     k->coins = 5000;
+    CHECK(city_orchard_capacity(NULL,d) == 24 && city_tree_limit(NULL,d,LEMON_TREE) == 2);
+    stale_tree_offer(offer);
+    orchard();
     CHECK(click(ACT_LOT,offer));
     int index = confirm((Cell){9,5},2500);
     FruitTree first = d->trees[0];
@@ -112,6 +151,9 @@ int main(void)
     story_click(&game,index);
     CHECK(strstr(game.message,"Pantry full") && k->stock[LEMON] == stock && k->xp == xp);
     CHECK(!d->trees[0].ticks && d->trees[0].yield == first.yield && !game.pickups.count);
+    k->stock[LEMON] = day_stock_limit(d,LEMON)+1; // Older saves can have excess stock.
+    story_click(&game,index);
+    CHECK(strstr(game.message,"Space left: 0") && !d->trees[0].ticks && k->xp == xp);
     k->stock[LEMON] = 0;
     game.dirty = false;
     story_click(&game,index);
@@ -121,6 +163,10 @@ int main(void)
 
     orchard();
     editor_action(&game,(Action){ACT_HARVEST_TREE,1});
+    CHECK(click(ACT_BUILD_PAGE,6));
+    editor_action(&game,(Action){ACT_FIND,LEMON_TREE});
+    CHECK(game.panel == BUILD_PANEL && game.build_page == 6);
+    CHECK(click(ACT_BUILD_PAGE,ORCHARD_PAGE));
     CHECK(click(ACT_FIND,LEMON_TREE));
     CHECK(game.panel == NO_PANEL && game.find_index == other && game.find_left > 0);
     CHECK(click(ACT_PANTRY,0));

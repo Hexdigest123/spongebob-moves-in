@@ -185,7 +185,7 @@ static void controls(Ui *ui, int kind, int members, Payout pay)
         bool placed = day_placed(d,missing);
         int price = lot_prices[missing];
         bool unlocked = day_unlocked(d,missing);
-        const char *detail = placed ? TextFormat("Opens in %s",ui_countdown(d->construction[missing])) :
+        const char *detail = placed ? TextFormat("Opens in %s",ui_countdown(lot_eta(g,missing))) :
                              unlocked ? TextFormat("%d coins",price) :
                              missing == SCHOOL_LOT ? "Level 5 + Bakery" : "Locked";
         caption(ui,856,399,TextFormat("%s  -  %s",catalog[building].name,detail),22,465,UI_HONEY);

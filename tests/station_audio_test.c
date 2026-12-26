@@ -165,19 +165,19 @@ static void second_locations(void)
         for (int j = 0; j < BRANCH_JOB_COUNT; ++j) shops[i].jobs[j].food = -1;
     City city = {.story=&game.day,.attached=true,.branches=shops,.branch_count=count,.branch_capacity=count};
     game.city = &city;
-    game.day.branch_sites = 1u << SHAKE_BAR;
+    game.day.branch_sites = branch_site_bit(SHAKE_BAR,2);
     game.cue = CUE_NONE;
     shops[1].jobs[0] = (Job){PATTY,1};
-    unsigned sites = auto_open_sites(&game.day);
+    BranchSites sites = game.day.branch_sites;
     city_houses_away(&city,1,false);
-    CHECK(!game.day.branch_sites && !shops[0].construction && restaurant_ready_count(&city) == 1);
-    game.pending_branch_open |= sites & ~auto_open_sites(&game.day);
+    CHECK(!branch_sites_any(game.day.branch_sites) && !shops[0].construction && restaurant_ready_count(&city) == 1);
+    restaurant_queue_openings(&game,sites);
     editor_message(&game,"Another building opened.");
     restaurant_open_notice(&game);
-    CHECK(game.pending_branch_open && !strcmp(game.message,"Another building opened."));
+    CHECK(branch_sites_any(game.pending_branch_open) && !strcmp(game.message,"Another building opened."));
     game.message_time = 0;
     restaurant_open_notice(&game);
-    CHECK(!game.pending_branch_open && game.message_time > 0 &&
+    CHECK(!branch_sites_any(game.pending_branch_open) && game.message_time > 0 &&
           !strcmp(game.message,"KelpShake 2 is open with 2 blenders!"));
 
     // Both workers can finish on the same tick, during play or while away.
@@ -189,23 +189,24 @@ static void second_locations(void)
     };
     for (size_t i = 2; i < count; i += 2) {
         for (int away = 0; away < 2; ++away) {
-            game.day.branch_sites = (1u << shops[i].station) | (1u << shops[i+1].station);
+            sites = branch_site_bit(shops[i].station,2);
+            branch_site_set(&sites,shops[i+1].station,2,true);
+            game.day.branch_sites = sites;
             shops[i].construction = shops[i+1].construction = 20;
-            sites = auto_open_sites(&game.day);
-            CHECK(sites == game.day.branch_sites);
             if (away) city_houses_away(&city,1,true);
             else CHECK(city_street_step(&city,1,true));
-            game.pending_branch_open |= sites & ~auto_open_sites(&game.day);
+            restaurant_queue_openings(&game,sites);
+            CHECK(branch_sites_equal(game.pending_branch_open,sites));
             restaurant_open_notice(&game);
-            CHECK(game.pending_branch_open == sites);
+            CHECK(branch_sites_equal(game.pending_branch_open,sites));
             for (size_t j = i; j <= i+1; ++j) {
                 game.message_time = 0;
                 restaurant_open_notice(&game);
                 CHECK(game.message_time > 0 && !strcmp(game.message,notices[shops[j].station]));
-                sites &= ~(1u << shops[j].station);
-                CHECK(game.pending_branch_open == sites);
+                branch_site_set(&sites,shops[j].station,2,false);
+                CHECK(branch_sites_equal(game.pending_branch_open,sites));
             }
-            CHECK(!auto_open_sites(&game.day));
+            CHECK(!branch_sites_any(game.day.branch_sites));
         }
     }
     game.message_time = 0;
@@ -241,7 +242,7 @@ static void second_locations(void)
     game.city = NULL;
 }
 
-static void third_locations(void)
+static void simultaneous_openings(int first)
 {
     town();
     CityBranch shops[2] = {0};
@@ -252,23 +253,27 @@ static void third_locations(void)
         if (!slots) continue;
         // Same chain, same deadline. Only the second grill waits for a ribbon.
         for (int i = 0; i < 2; ++i) {
-            shops[i] = (CityBranch){.station=s,.number=i+2,.slots=slots,.construction=1};
+            shops[i] = (CityBranch){.station=s,.number=i+first,.slots=slots,.construction=1};
             for (int j = 0; j < BRANCH_JOB_COUNT; ++j) shops[i].jobs[j].food = -1;
-            game.day.branch_sites |= branch_site_bit(s,i+2);
+            branch_site_set(&game.day.branch_sites,s,i+first,true);
         }
-        uint32_t sites = auto_open_sites(&game.day);
-        CHECK(sites & branch_site_bit(s,3));
-        CHECK(!!(sites & branch_site_bit(s,2)) == (s != GRILL));
+        BranchSites sites = game.day.branch_sites;
+        bool ribbon = first == 2 && s == GRILL;
         city_houses_away(&city,1,false);
-        CHECK(!game.day.branch_sites && shops[0].opening == (s == GRILL) && !shops[1].opening);
-        game.pending_branch_open |= sites & ~auto_open_sites(&game.day);
-        for (int n = s == GRILL ? 3 : 2; n <= 3; ++n) {
+        CHECK(!branch_sites_any(game.day.branch_sites) && shops[0].opening == ribbon && !shops[1].opening);
+        restaurant_queue_openings(&game,sites);
+        CHECK(branch_site_has(game.pending_branch_open,s,first+1));
+        CHECK(branch_site_has(game.pending_branch_open,s,first) == !ribbon);
+        if (ribbon) branch_site_set(&sites,GRILL,2,false);
+        for (int n = first+ribbon; n <= first+1; ++n) {
             game.message_time = 0;
             restaurant_open_notice(&game);
             CHECK(game.message_time > 0 && !strcmp(game.message,
                   TextFormat("%s %d is open with %s!",chain_name(s),n,branch_capacity_label(s))));
+            branch_site_set(&sites,s,n,false);
+            CHECK(branch_sites_equal(game.pending_branch_open,sites));
         }
-        CHECK(!game.pending_branch_open);
+        CHECK(!branch_sites_any(game.pending_branch_open));
     }
     shops[1].jobs[0] = (Job){CAPSIZE,1};
     int before = restaurant_ready_count(&city);
@@ -277,6 +282,38 @@ static void third_locations(void)
     restaurant_ready_cue(&game,before);
     CHECK(game.cue == CUE_READY && restaurant_ready_count(&city) == before+1);
     game.city = NULL;
+}
+
+// A second batch can open before the first notice is shown. Mix the first
+// and last targets of each location number across all available mask words.
+static void queued_openings(void)
+{
+    town();
+    BranchSites before = {0};
+    for (int n = 2; n <= BRANCH_LIMIT; ++n) {
+        branch_site_set(&before,PERFUMERY,n,true);
+        branch_site_set(&before,GRILL,n,true);
+        branch_site_set(&game.day.branch_sites,GRILL,n,true);
+    }
+    restaurant_queue_openings(&game,before);
+    for (int n = 2; n <= BRANCH_LIMIT; ++n) {
+        CHECK(branch_site_has(game.pending_branch_open,PERFUMERY,n));
+        CHECK(!branch_site_has(game.pending_branch_open,GRILL,n));
+    }
+    before = game.day.branch_sites;
+    game.day.branch_sites = (BranchSites){0};
+    restaurant_queue_openings(&game,before);
+    for (int n = 2; n <= BRANCH_LIMIT; ++n) {
+        if (n > 2) {
+            game.message_time = 0;
+            restaurant_open_notice(&game);
+            CHECK(game.message_time > 0 && strstr(game.message,TextFormat("Krusty Krab %d is open",n)));
+        }
+        game.message_time = 0;
+        restaurant_open_notice(&game);
+        CHECK(game.message_time > 0 && strstr(game.message,TextFormat("Perfume Shop %d is open",n)));
+    }
+    CHECK(!branch_sites_any(game.pending_branch_open));
 }
 
 static void mix(void)
@@ -328,7 +365,8 @@ int main(void)
     mixed_batches();
     simultaneous_opening();
     second_locations();
-    third_locations();
+    for (int first = 2; first < BRANCH_LIMIT; ++first) simultaneous_openings(first);
+    queued_openings();
     mix();
     return 0;
 }

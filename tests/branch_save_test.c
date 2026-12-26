@@ -54,6 +54,10 @@ static void setup(void)
     CHECK(day_welcome_gene(&day) && day_welcome_neptune(&day) && passport_claim(&day,PASSPORT_LAST,NULL));
     day.saved_at = 1800000000LL*SIM_HZ;
     day.saved_fast = true;
+    // Even a lone site in the last word requires City records.
+    day.branch_sites = branch_site_bit(PERFUMERY,BRANCH_LIMIT);
+    CHECK(day_valid(&day) && !day_save(&day,path));
+    day.branch_sites = (BranchSites){0};
     CHECK(day_save_slot(&day,path,true) && city_slot_load(&city,path,seed));
     CHECK(city_attach(city,&day) && day_town(&day,&town));
 
@@ -177,7 +181,7 @@ static void purchase(void)
 
     city_branches_step(city,SECOND_GRILL_BUILD-37,false);
     CHECK(!city_location(city,grill)->construction && city_location(city,grill)->opening);
-    CHECK(!day.builder && !day.branch_sites);
+    CHECK(!day.builder && !branch_sites_any(day.branch_sites));
     roundtrip();
     CHECK(city_branch_welcome(city,grill));
     roundtrip();
@@ -300,6 +304,9 @@ static void malformed(void)
     ++city->next_id;
     CHECK(!city_slot_save(city,path));
     --city->next_id;
+    branch_site_set(&day.branch_sites,PERFUMERY,BRANCH_LIMIT,true);
+    CHECK(!city_slot_save(city,path)); // No corresponding construction record.
+    branch_site_set(&day.branch_sites,PERFUMERY,BRANCH_LIMIT,false);
     unchanged(data,size);
     CHECK(branch_collect(city,grill,0));
     roundtrip();

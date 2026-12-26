@@ -25,7 +25,8 @@ int catalog_item(int tab, int slot)
 bool catalog_flippable(int kind)
 {
     return catalog_rotatable(kind) || (catalog_placeable(kind) && kind != GARDEN) ||
-           kind == GOO_SIGN || kind == TICKI_SIGN || kind == FLOWER_POT || kind == PERFUME_SHOP;
+           kind == GOO_SIGN || kind == TICKI_SIGN || kind == FLOWER_POT || kind == PERFUME_SHOP ||
+           kind == FESTIVAL_PENNANTS;
 }
 
 bool catalog_rotatable(int kind)
@@ -78,6 +79,7 @@ const Footprint footprints[MAX_KINDS] = {
     [FLOWER_POT] = {1,1}, [PERFUME_SHOP] = {2,2},
     [CIVILIAN_HOME] = {2,2}, [CIVILIAN_TOWER] = {2,2}, [CIVILIAN_BEND] = {2,2},
     [CIVILIAN_TERRACE] = {2,2}, [CIVILIAN_PIER] = {2,2},
+    [FESTIVAL_PENNANTS] = {1,1},
     [APPLE_TREE] = {1,1}, [ORANGE_TREE] = {1,1}, [LEMON_TREE] = {1,1}, [LIME_TREE] = {1,1},
 };
 
@@ -96,6 +98,7 @@ const Definition catalog[KIND_COUNT] = {
     [CHUM_BUCKET] = {"Chum Bucket", "characters/plankton/frames/building/ChumBucket.png", 104, .87f, .46f},
     [FLOWER_SHOP] = {"Flower Shop", "shared/frames/building/FlowerShop.png", 146, .76f, .36f},
     [FLOWER_POT] = {"Flower Pot", "desktop/flower-pot.png", 39, .79f, .41f},
+    [FESTIVAL_PENNANTS] = {"Festival Pennants", "desktop/festival-pennants.png", 44, .8f, 0},
     [PERFUME_SHOP] = {"Perfume Shop", "shared/frames/building/PerfumeShop.png", 107, .85f, .43f},
     [JUICE_BAR] = {"Juice Bar", "shared/frames/building/JuiceBar.png", 153, .78f, .39f},
     [ICE_CREAM] = {"Ice Cream Shop", "shared/frames/building/IceCreamStore.png", 116, .77f, .39f},

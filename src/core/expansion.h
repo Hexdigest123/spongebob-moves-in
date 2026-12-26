@@ -4,6 +4,7 @@
 #include "core/housing.h"
 
 typedef struct { uint64_t homes, meals; } CityProgress;
+typedef struct { uint64_t plots, trees, pots; } CityGrowers;
 typedef struct {
     CityProgress goal;
     Station station; // STATION_COUNT applies to every eligible chain.
@@ -14,9 +15,11 @@ typedef struct {
 CityProgress city_progress(const City *city);
 // Zero previews the next unmet goal, one the goal after it.
 CityMilestone city_milestone(CityProgress progress, int ahead);
+// Extra spaces earned from civilian progress, independent of shop ownership and storage.
+CityGrowers city_earned_growers(CityProgress progress);
 
 enum { CITY_PLOT_PRICE = 400, CITY_POT_PRICE = 400 };
-// Extra plots earned at the first three City milestones, independent of shop ownership.
+// The three allowances below cap earned spaces at the current layout capacities.
 int city_plot_allowance(CityProgress progress);
 // Total earned capacity; only placed plots contribute to day_slots(FARM).
 int city_plot_limit(const City *city, const FirstDay *day);
@@ -24,10 +27,15 @@ int city_plot_limit(const City *city, const FirstDay *day);
 int city_plot_price(const City *city, const FirstDay *day);
 
 // The original Flower Shop serves both the free and paid pots.
+int city_pot_allowance(CityProgress progress);
 int city_pot_limit(const City *city, const FirstDay *day);
 bool city_pot_available(const City *city, const FirstDay *day, int lot); // excludes wallet check
 
-// Per kind, including the Story allowance. No second market is required.
+// Additional tree spaces across all kinds. The original market controls
+// the orchard even in a town without any extra shops.
+int city_tree_allowance(CityProgress progress);
+int city_orchard_capacity(const City *city, const FirstDay *day);
+// Per kind, including the Story allowance.
 int city_tree_limit(const City *city, const FirstDay *day, int kind);
 // Stage a purchase for place_build; publish only after rebuilding the layout.
 bool orchard_plant_next(const City *city, const FirstDay *day, Object tree, FirstDay *next);
