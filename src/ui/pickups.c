@@ -131,6 +131,42 @@ static int grid_cells(const Layout *layout, Vector2 *cells, int capacity, float 
     return count;
 }
 
+// Scattered shop numbers can leave even the tightest staggered grid short.
+// As a last resort, sweep left to right, tracking the first available x
+// on each scanline around the signs and previously placed hit circles.
+static int packed_cells(const Layout *layout, Vector2 *cells, int scale)
+{
+    enum { MARGIN = 12 }; // Radius 10 to click, 12 to draw.
+    Rectangle area = layout->area;
+    int next[2*VIEW_H] = {0}, count = 0;
+    int diameter = 20*scale;
+    int rows = (int)((area.height-2*MARGIN)*scale)+1;
+    if (rows > 2*VIEW_H) return 0; // At 4:3 the pickup area is at most 688 high.
+    for (int x = 0; x <= (area.width-2*MARGIN)*scale; ++x) {
+        for (int y = 0; y < rows; ++y) {
+            if (next[y] > x) continue;
+            Vector2 p = {area.x+MARGIN+x/(float)scale,area.y+MARGIN+y/(float)scale};
+            int i = 0;
+            while (i < layout->occupied && !CheckCollisionCircleRec(p,MARGIN,layout->reserved[i])) ++i;
+            if (i < layout->occupied) {
+                // Skip until the left edge of the envelope clears this box.
+                Rectangle b = layout->reserved[i];
+                next[y] = (int)((b.x+b.width-area.x)*scale)+1;
+                continue;
+            }
+            cells[count++] = p;
+            if (count == PICKUP_CAPACITY) return count;
+            // Strictly beyond the hit diameter, including on diagonals.
+            for (int dy = -diameter; dy <= diameter; ++dy) {
+                if (y+dy < 0 || y+dy >= rows) continue;
+                int start = x+1+(int)sqrtf(diameter*diameter-dy*dy);
+                if (next[y+dy] < start) next[y+dy] = start;
+            }
+        }
+    }
+    return count;
+}
+
 static void place_markers(Layout *layout)
 {
     if (!layout->count) return;
@@ -176,6 +212,16 @@ static void place_markers(Layout *layout)
         int n = grid_cells(layout,shifted,PICKUP_CAPACITY,retry[i].half,true,retry[i].inset);
         if (n > count) {
             cells = shifted;
+            count = n;
+        }
+    }
+    // Keep every grid preference above. Try whole then half design units
+    // around individual signs, without shrinking the hit or draw radii.
+    for (int scale = 1; count < layout->count && scale <= 2; ++scale) {
+        Vector2 *packed = cells == grid ? grid+PICKUP_CAPACITY : grid;
+        int n = packed_cells(layout,packed,scale);
+        if (n > count) {
+            cells = packed;
             count = n;
         }
     }

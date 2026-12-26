@@ -1,4 +1,4 @@
-/* HEX-591, HEX-593: branch, garden, orchard and pot records through BBCT. */
+/* HEX-591, HEX-593: branch, garden, orchard and pot records through BBCU. */
 #include "core/city_internal.h"
 #include "core/day_codec.h"
 #include "core/elapsed.h"
@@ -1358,7 +1358,7 @@ static void migrate_suppliers(Cell corner)
     roundtrip("BBCT");
     CHECK(day.city_plots == 60 && day_slots(&day,FARM) == 72 && day_slots(&day,POTS) == 36 &&
           day_trees(&day,-1) == 144 && !city_plot_price(city,&day));
-    CHECK(BRANCH_LIMIT == 6 && CITY_GROWER_STEPS == 5 && JOB_COUNT == 162);
+    CHECK(city_locations(city,SHAKE_BAR,true) == 6 && CITY_GROWER_STEPS == 5 && JOB_COUNT == 162);
     CHECK(job_slot(FARM,72) == -1 && job_slot(POTS,36) == -1 && pot_lot(36) == -1);
     CHECK(city_stock_limit(city,&day,TOMATO) == 730 && city_stock_limit(city,&day,CUP_CORAL) == 390);
     for (int i = 0; i < TREE_TYPES; ++i)
@@ -1473,6 +1473,46 @@ static void supplier_harvests(void)
           !city_harvest_tree(city,&day,143));
 }
 
+// A seventh site changes the version without moving the plot mask, the
+// supplier records, or any of the original six addresses. The corner plot
+// still owns the same order after the new blenders finish construction.
+static void seventh_bar(Cell corner)
+{
+    CHECK(day_credit(&day,(Payout){.coins=50000}));
+    more_homes(65,600,false);
+    Object space = garden_site();
+    move_supplier(corner,(Cell){space.x,space.y},768+143,"BBCT");
+    CHECK(day_start(&day,155,FOOD_KELP));
+    move_supplier(day.extra_plots[68],corner,512+68,"BBCT");
+    CHECK(day.seam_plots_hi == 16 && city_branch_count(city) == 5);
+    fault(3,'U'); // Being eligible for a seventh bar does not require the new reader.
+    size_t previous = size, start = count_at+8;
+    uint8_t prior[LIMIT];
+    memcpy(prior,saved,size);
+    CityId bar = city_branch_buy(city,&town,SHAKE_BAR,7,(Cell){-6,-9},0);
+    CHECK(bar && day.visits[PATRICK] == -1 && !city_send_builder(city,bar));
+    day.visits[PATRICK] = 0; // Finish the rent visit queued during the long lime harvest.
+    CHECK(city_send_builder(city,bar));
+    roundtrip("BBCU");
+    CHECK(size == previous+BRANCH && day.seam_plots_hi == 16 && city_at(city,corner) == 512+68);
+    CHECK(!memcmp(prior+start,saved+start,shops+5*BRANCH-start));
+    CHECK(day.builder == -branch_target(SHAKE_BAR,7) && branch_site_has(day.branch_sites,SHAKE_BAR,7));
+    fault(3,'T');
+    fault(layout_at+20,0);
+    fault(shops+5*BRANCH+12,8);
+    city_houses_away(city,SECOND_SHAKE_BUILD,false);
+    day_elapsed(&day,day.saved_at+SECOND_SHAKE_BUILD);
+    roundtrip("BBCU");
+    CHECK(!day.builder && !branch_sites_any(day.branch_sites) && city_locations(city,SHAKE_BAR,false) == 7);
+    CHECK(counter_index(SHAKE_BAR,7) == 32 && city_slots(city,&day,SHAKE_BAR) == 14);
+    CHECK(!day.kelp_furry && !counter_location(city,32)); // Dave has not turned green yet.
+    CHECK(day.kitchen.jobs[155].ticks > 0 && !city_original_collect(city,&day,155));
+    day_elapsed(&day,day.saved_at+day.kitchen.jobs[155].ticks);
+    CHECK(city_original_collect(city,&day,155) && branch_start(city,bar,1,KELP_SHAKE));
+    roundtrip("BBCU");
+    CHECK(city_location(city,bar)->jobs[1].food == KELP_SHAKE && !city_original_collect(city,&day,155));
+}
+
 static void full_suppliers(void)
 {
     mixed_garden(true);
@@ -1547,6 +1587,7 @@ static void full_suppliers(void)
     migrate_suppliers(corner);
     signed_suppliers(corner);
     supplier_harvests();
+    seventh_bar(corner);
     teardown();
 }
 

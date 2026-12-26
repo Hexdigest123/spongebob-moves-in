@@ -8,7 +8,7 @@
 #include <limits.h>
 #include <string.h>
 
-/* BBC1 review / BBC2–BBCT live: little-endian header, one Story image,
+/* BBC1 review / BBC2–BBCU live: little-endian header, one Story image,
  * extra parcels in purchase order, dynamic records in ID order, then FNV-1a
  * over all of it. BBC3 uses signed origins in the image and inserts a 64-bit
  * lot mask, a 32-bit plot mask and a 32-bit outer campus flag immediately
@@ -79,6 +79,8 @@
  * BBCT starts with the 49th paid City plot, tree 31 of one kind or paid
  * pot 25. A third plot word follows the BBCL word, before the home count.
  * Bits 64–68 belong to plots 68–72; the rest of this word must be zero.
+ * BBCU uses this layout for any seventh shop or site. Retain the third
+ * plot word even if no supplier has grown beyond the BBCS limits.
  * Without outer land the flags are zero and the Story uses original bounds.
  * Each parcel is x, y and 81 edit bytes. Records start with ID and type;
  * homes start with home and fish IDs. Payloads follow city.h and housing.h.
@@ -681,6 +683,7 @@ static uint8_t home_version(const City *city)
     int highest = 1;
     for (size_t i = 0; i < city->branch_count; ++i)
         if (city->branches[i].number > highest) highest = city->branches[i].number;
+    if (highest >= 7) return 'U';
     if (day->city_plots > BBCS_PLOTS || most_trees > BBCS_TREES_PER_KIND ||
         pots > POT_COUNT+BBCS_POTS) return 'T';
     if (highest >= 6) return 'S';
@@ -947,7 +950,7 @@ static City *read_city(FILE *file, uint64_t legacy_seed, bool live)
     if (!read_bytes(&s, header, 4)) return NULL;
     bool bbc3 = live && !memcmp(header,"BBC3",4);
     bool has_homes = live && !memcmp(header,"BBC",3) &&
-                     ((header[3] >= '4' && header[3] <= '9') || (header[3] >= 'A' && header[3] <= 'T'));
+                     ((header[3] >= '4' && header[3] <= '9') || (header[3] >= 'A' && header[3] <= 'U'));
     if (!bbc3 && !has_homes && memcmp(header, live ? "BBC2" : "BBC1", 4)) {
         memcpy(data, header, 4);
         size_t size = 4 + fread(data + 4, 1, sizeof data - 4, file);

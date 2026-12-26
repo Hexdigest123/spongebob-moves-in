@@ -1235,15 +1235,15 @@ static void add_ten_homes(int step)
     city->homes[0].wish.offer = 201+step*100;
 }
 
-// Resume each expanded supplier independently, before the next pickup.
-static void reload_suppliers(void)
+// Resume expanded suppliers and numbered shops in the expected save format.
+static void reload_expansion(const char *format)
 {
     const char *path = "passport-suppliers.town3";
     CHECK(city_slot_save(game.city,path));
     FILE *f = fopen(path,"rb");
     char magic[4];
     CHECK(f && fread(magic,1,sizeof magic,f) == sizeof magic && !fclose(f));
-    CHECK(!memcmp(magic,"BBCT",4));
+    CHECK(!memcmp(magic,format,4));
     CHECK(city_slot_load(&game.city,path,5) && city_attach(game.city,&game.day));
     CHECK(!remove(path) && day_town(&game.day,&game.town));
 }
@@ -1407,7 +1407,7 @@ static void full_city_orchard(int per_kind)
     CHECK(city_at(city,moved) == address && !city_at(city,old) && day_tree_at(d,moved) == end);
     CHECK(!k->coins && k->xp == xp && last->ticks == ticks && last->yield == yield);
     if (per_kind == 36) {
-        reload_suppliers();
+        reload_expansion("BBCT");
         city = game.city;
         CHECK(day_tree_at(d,moved) == 143 && city_at(city,moved) == address);
         CHECK(last->ticks == ticks && last->yield == yield);
@@ -2482,7 +2482,7 @@ static void full_city_pots(int pots)
         CHECK(d->extra_pot_seams == bit && (d->extra_pot_flips & bit));
     }
     if (pots == 36) {
-        reload_suppliers();
+        reload_expansion("BBCT");
         CHECK(day_pot_at(d,(Cell){-1,-1}) == 35 && day_lot_facing(d,81) == 1);
         CHECK(k->jobs[161].food == SEA_FLOWER && k->jobs[161].ticks == 300*SIM_HZ);
     }
@@ -3248,7 +3248,7 @@ static void third_garden_page(int plots)
         game.preview = (Object){GARDEN,-1,-1};
         game.pinned = true;
         garden_click(714,630,ACT_CONFIRM,0);
-        reload_suppliers();
+        reload_expansion("BBCT");
         CHECK(address && city_at(game.city,(Cell){-1,-1}) == address && !city_at(game.city,old));
         CHECK(!d->seam_plots && d->seam_plots_hi == (1u<<4) && k->jobs[155].ticks == 1);
     }
@@ -3385,7 +3385,16 @@ static void numbered_town(int last)
         clear_parcel(west,2);
         for (int i = 0; i < 8; ++i) {
             Cell at = {west*DAY_EDGE+1+4*(i%4),i < 4 ? 18 : 23};
-            CHECK(city_branch_buy(city,&game.town,order[i],n,at,0));
+            CityId id = city_branch_buy(city,&game.town,order[i],n,at,0);
+            CHECK(id);
+            if (n == 7 && !i) {
+                // One paid site already requires BBCU, before opening or stocking it.
+                reload_expansion("BBCU");
+                city = game.city;
+                const CityBranch *site = city_location(city,id);
+                CHECK(site && site->number == 7 && site->construction == branch_duration(order[i]));
+                CHECK(branch_site_has(d->branch_sites,order[i],7) && !counter_location(city,31));
+            }
             if (i%2) {
                 BranchSites sites = branch_site_bit(order[i-1],n);
                 branch_site_set(&sites,order[i],n,true);
@@ -3435,7 +3444,7 @@ static void numbered_slot(Station s, int last)
         press(945,475,ACT_FLOWER_STATION);
         editor_action(&game,back);
         CHECK(game.station == POTS && !game.branch_selected && game.house_selected == shop->id);
-        if (last == 6) {
+        if (last >= 6) {
             check_pot_grid(36,false);
             garden_click(1064,456,ACT_START_ALL,KEY_RIGHT_SHIFT);
             CHECK(game.planting.shop == shop->id && game.planting.count == 36 && planting_current(&game));
@@ -3742,11 +3751,13 @@ static void numbered_production(int last)
 {
     numbered_town(last);
     FirstDay *d = &game.day;
-    if (last == 6) {
-        // Both sixth gift shops must return to their own address from the full grid.
+    if (last >= 6) {
+        // Sixth and seventh gift shops return to their own address from the same full grid.
         for (int i = 0; i < 35; ++i)
             CHECK(city_begin_build(game.city,d,&game.town,(Object){FLOWER_POT,-6+i%6,10+i/6},0));
         CHECK(day_slots(d,POTS) == 36 && city_sync_story(game.city,&game.town));
+        reload_expansion(last == 6 ? "BBCT" : "BBCU");
+        CHECK(day_slots(d,POTS) == 36 && city_branch_count(game.city) == (size_t)8*(last-1));
     }
     d->kitchen.stock[APPLE] = 16;
     d->kitchen.stock[FOOD_KELP] = 16;
@@ -3815,6 +3826,7 @@ int main(void)
     shop_counters();
     numbered_production(3);
     numbered_production(6);
+    numbered_production(7);
     feed_civilian();
     visiting_and_expired();
     shared_meal();

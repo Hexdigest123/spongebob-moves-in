@@ -422,12 +422,15 @@ static void badges(Station station, int rear_cell, Image sheet, int food)
     City *saved = game.city;
     City chain = {.story=&game.day,.branches=row,.branch_capacity=BRANCH_LIMIT-1};
     game.city = &chain;
-    Viewport window = viewport_fit(VIEW_W/2,VIEW_H/2);
-    // Fit the row with half a spacing to spare beyond each end plate.
+    // Keep half a spacing beyond both end plates. Seven shops need a
+    // wider window even at minimum zoom. Keep the half-size mouse test.
     float mid = step*(number-1)*.5f, span = number*project(step,-step).x;
+    int width = (int)ceilf(fmaxf(VIEW_W,span*zoom_scale(ZOOM_MIN))*.5f);
+    Viewport window = viewport_fit(width,VIEW_H/2);
     game.camera = (TownCamera){project(origin.x+mid,origin.y-mid),ZOOM_HOME};
-    while (game.camera.zoom > ZOOM_MIN && span*zoom_scale(game.camera.zoom) > VIEW_W)
+    while (game.camera.zoom > ZOOM_MIN && span*zoom_scale(game.camera.zoom) > view_bounds().width)
         --game.camera.zoom;
+    CHECK(span*zoom_scale(game.camera.zoom) <= view_bounds().width);
     game.town = (Town){.count=1,.objects={origin}};
     game.branch_station = station;
     game.branch_number = number == 2 ? 0 : number; // Legacy preview fixtures omit the 2.
@@ -672,6 +675,27 @@ static void pennants(void)
     UnloadImage(mask);
 }
 
+// Place the older grills on owned lots clear of the north-south road.
+static Cell grill_lot(const City *city)
+{
+    for (int y = 20; y < TOWN_SIZE; ++y)
+        for (int x = DAY_EDGE; x < TOWN_SIZE; ++x) {
+            Cell at = {x,y};
+            if (city_dynamic_site(city,&game.town,at,footprints[KRUSTY_KRAB],0,false) == PLACE_OK) return at;
+        }
+    CHECK(false);
+    return (Cell){0};
+}
+
+// This synthetic fixture bypasses purchases. Check the entire footprint
+// before writing into the parcel index, including after a turn or move.
+static void occupy_grill(City *city, const CityBranch *b)
+{
+    Footprint fp = oriented(footprints[KRUSTY_KRAB],b->facing);
+    CHECK(city_dynamic_site(city,&game.town,b->at,fp,0,false) == PLACE_OK);
+    city_occupy(city,branch_object(b),fp,b->id);
+}
+
 // Two sites in the same chain, on opposite sides of the original map edge.
 // Both the signed walk and the on-site pose must resolve the newest address.
 static void builder(int number)
@@ -690,9 +714,10 @@ static void builder(int number)
     game.day.lots[PATRICK_LOT] = (Cell){1,10};
     CHECK(day_town(&game.day,&game.town) && city_sync_story(city,&game.town));
     CityBranch grills[BRANCH_LIMIT-1];
-    for (int i = 0; i < number-1; ++i)
-        grills[i] = (CityBranch){.id=CITY_DYNAMIC+i,.station=GRILL,.number=i+2,
-                                 .at={9+i*footprints[KRUSTY_KRAB].w,20}};
+    for (int i = 0; i < number-1; ++i) {
+        grills[i] = (CityBranch){.id=CITY_DYNAMIC+i,.station=GRILL,.number=i+2,.slots=branch_slots(GRILL)};
+        for (int j = 0; j < BRANCH_JOB_COUNT; ++j) grills[i].jobs[j].food = -1;
+    }
     CityBranch *other = &grills[number-3], *site = &grills[number-2];
     other->at = (Cell){4,10};
     site->at = (Cell){-7,10};
@@ -701,7 +726,8 @@ static void builder(int number)
     city->branches = grills;
     city->branch_count = city->branch_capacity = number-1;
     for (int i = 0; i < number-1; ++i) {
-        city_occupy(city,branch_object(&grills[i]),footprints[KRUSTY_KRAB],grills[i].id);
+        if (!grills[i].construction) grills[i].at = grill_lot(city);
+        occupy_grill(city,&grills[i]);
         if (grills[i].construction) branch_site_set(&game.day.branch_sites,GRILL,grills[i].number,true);
     }
     game.neighbors[KRABS] = (Cell){26,26};
@@ -722,7 +748,7 @@ static void builder(int number)
     city_occupy(city,branch_object(site),footprints[KRUSTY_KRAB],0);
     site->at = (Cell){-6,13};
     site->facing = 1;
-    city_occupy(city,branch_object(site),oriented(footprints[KRUSTY_KRAB],1),site->id);
+    occupy_grill(city,site);
     game.day.builder = -target;
     walk_layout_changed(&game,KRUSTY_KRAB);
     for (int i = 0; i < TRIP_LIMIT && game.day.builder < 0; ++i) walk_step(&game,1);
