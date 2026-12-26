@@ -27,6 +27,7 @@ jobs:
       - id: source
         run: |
           git lfs fsck --objects --pointers HEAD
+          python3 packaging/test_release.py
           echo "version=$(python3 packaging/package.py version)" >> "$GITHUB_OUTPUT"
           python3 packaging/package.py source
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
