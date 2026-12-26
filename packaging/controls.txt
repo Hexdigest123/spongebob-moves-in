@@ -151,6 +151,8 @@ trees give room for 72 oranges, even with one market. With 24 trees
 of a kind the pantry holds 144 of that fruit.
 Planting a seventh tree of any one kind requires Wave 43 or later (BBCH).
 Planting a thirteenth of one kind requires Wave 49 or later (BBCM).
+On a crowded street, look between Speed and Finds for activity timers
+and rewards. You can claim them even with a full fruit pantry.
 Once Dave turns green in Best Frenemies, civilians can ask for spare
 Kelp Shakes. Named residents keep their portions. Serve the same fish
 twice within 20 active minutes for 90 active seconds of green fur.

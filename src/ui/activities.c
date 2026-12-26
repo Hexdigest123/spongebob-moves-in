@@ -5,14 +5,20 @@
 #include <math.h>
 #include <stddef.h>
 
-enum { MAX_CHOICES = 9, BUBBLE = 64 };
+// One job per resident, a trip and moment per leader, plus the outing,
+// leash, two destinations, beach, school, lab and Police Station.
+enum { MAX_CHOICES = 9, BUBBLE = 64, MAX_ACTIVITIES = RESIDENT_COUNT + 2*TRIP_COUNT + 8 };
 static const int leaders[TRIP_COUNT] = {SPONGEBOB,PATRICK};
+static const Rectangle discovery = {392,510,496,87};
+
+typedef struct { Action act; int ticks, total; bool timed; } Activity;
 
 typedef struct {
     Rectangle busy[2*STATION_COUNT + PLOT_COUNT + CITY_PLOTS + POT_LIMIT + 5];
-    // Body, wish and job per resident, plus the rock, popup, trips, moments and companion.
-    Rectangle placed[PICKUP_CAPACITY + FIND_COUNT + 3*RESIDENT_COUNT + 14 + 2*TRIP_COUNT];
-    int count, used;
+    // Bodies and wishes, two gift targets, rock, Gary, popup and both banners.
+    Rectangle placed[PICKUP_CAPACITY + FIND_COUNT + 2*RESIDENT_COUNT + MAX_ACTIVITIES + 7];
+    Activity overflow[MAX_ACTIVITIES];
+    int count, used, pickups, finds, pending;
 } Layout;
 
 static Vector2 center(Rectangle b)
@@ -44,7 +50,6 @@ static Rectangle action_area(Rectangle view, float top)
 static Rectangle place(const Layout *layout, Rectangle anchor, float w, float h)
 {
     Rectangle view = view_bounds();
-    if (!CheckCollisionRecs(anchor,view)) return (Rectangle){0};
     Rectangle area = action_area(view,120);
     Vector2 p = center(anchor);
     float dx = (anchor.width+w)/2+7, dy = (anchor.height+h)/2+7;
@@ -69,7 +74,9 @@ static Rectangle place(const Layout *layout, Rectangle anchor, float w, float h)
                 if (clear(box,layout->busy,layout->count)) return box;
             }
         }
-        if (ring >= 6 && fallback.width) break;
+        // Distant bubbles lose their connection to the resident. Keep the
+        // search local when the map has pickups and use the HUD for overflow.
+        if (ring >= 6 && (fallback.width || layout->pickups)) break;
     }
     return fallback;
 }
@@ -195,7 +202,7 @@ static Rectangle resident_anchor(const Game *g, int who)
 {
     if (!resident_available(g,who)) return building(g,day_home_lot(who));
     Rectangle wish = wish_box(g,who);
-    if (day_hungry(&g->day,who) && wish.y+wish.height > view_bounds().y) return wish;
+    if (day_hungry(&g->day,who) && CheckCollisionRecs(wish,view_bounds())) return wish;
     return performance_box(g,who);
 }
 
@@ -210,13 +217,10 @@ static void sparkle(Vector2 p, float r, Color tint)
     }
 }
 
-static void reward(Ui *ui, Layout *layout, Rectangle anchor, Action act)
+static void reward_at(Ui *ui, Rectangle box, Action act, bool detached)
 {
-    Rectangle box = place(layout,anchor,BUBBLE,BUBBLE);
-    if (!box.width) return;
-    layout->placed[layout->used++] = box;
     Vector2 p = center(box);
-    bool hot = ui_hover_circle(ui,p,BUBBLE/2);
+    bool hot = ui_hover_circle(ui,p,box.width/2 - (detached ? 1 : 0));
     if (hot) ui->act = act;
     if (!ui->draw) return;
 
@@ -236,48 +240,50 @@ static void reward(Ui *ui, Layout *layout, Rectangle anchor, Action act)
     }
     float phase = (float)fmod((g->clock.ticks+g->clock.remainder)*2.5/SIM_HZ,2*PI)
                   + act.value + act.type*1.7f;
-    float r = hot ? 29 : 26;
-    p.y += 2.5f*sinf(phase);
+    float scale = box.width/BUBBLE;
+    float r = (hot ? 29 : 26)*scale;
+    p.y += 2.5f*scale*sinf(phase);
     Color tint = bubble_tint(g->sky_ticks), sea = ColorTint(UI_SEA,tint);
-    DrawCircleV((Vector2){p.x,p.y+3},r+1,ColorAlpha(sea,.36f));
+    DrawCircleV((Vector2){p.x,p.y+3*scale},r+scale,ColorAlpha(sea,.36f));
     DrawCircleV(p,r,ColorAlpha(ColorTint(UI_AQUA,tint),.8f));
-    DrawRing(p,r-1,r+2,0,360,48,hot ? UI_HONEY : sea);
+    DrawRing(p,r-scale,r+2*scale,0,360,48,hot ? UI_HONEY : sea);
     ui_image(ui,ui->art->ui[UI_BUBBLE],around(p,2*r,2*r),ColorAlpha(tint,.82f),false);
-    DrawRing(p,r-2,r,0,360,48,tint);
-    DrawRing(p,r-7,r-4,207,250,10,tint);
+    DrawRing(p,r-2*scale,r,0,360,48,tint);
+    DrawRing(p,r-7*scale,r-4*scale,207,250,10,tint);
     Texture2D prize = act.type == ACT_STASH_CLAIM ? ui->art->food[SEA_SALT] :
                       act.type == ACT_COOKOFF_CLAIM ? ui->art->food[BURGER] : ui->art->ui[icon];
-    ui_image(ui,prize,around(p,r*1.4f,r*1.4f),tint,true);
-    if (bonus || icon != UI_XP) {
+    bool portrait = detached && (act.type == ACT_WORK_CLAIM || act.type == ACT_FISH_CLAIM ||
+                                 act.type == ACT_MOMENT_CLAIM);
+    ui_image(ui,portrait ? ui->art->people[act.value] : prize,around(p,r*1.4f,r*1.4f),tint,true);
+    if (portrait || bonus || icon != UI_XP) {
         UiImage extra = bonus ? UI_JELLY : UI_XP;
-        ui_image(ui,ui->art->ui[extra],around((Vector2){p.x+14,p.y+12},22,22),tint,true);
+        Vector2 badge = {p.x+14*scale,p.y+12*scale};
+        ui_image(ui,portrait && !bonus ? prize : ui->art->ui[extra],around(badge,22*scale,22*scale),tint,true);
     }
     if (act.type == ACT_COOKOFF_CLAIM) {
-        Vector2 badge = {p.x-15,p.y+14};
-        DrawCircleV(badge,14,sea);
-        ui_text(ui,ui->art->title,TextFormat("x%d",CONTEST_PATTIES),badge,19,UI_HONEY);
+        Vector2 badge = {p.x-15*scale,p.y+14*scale};
+        DrawCircleV(badge,14*scale,sea);
+        ui_text(ui,ui->art->title,TextFormat("x%d",CONTEST_PATTIES),badge,19*scale,UI_HONEY);
     } else if (act.type == ACT_MUSEUM_CLAIM || act.type == ACT_ALLOWANCE_CLAIM) {
         int who = act.type == ACT_MUSEUM_CLAIM ? JUDY : PEARL;
-        ui_image(ui,ui->art->people[who],around((Vector2){p.x-16,p.y+5},35,42),tint,true);
+        ui_image(ui,ui->art->people[who],around((Vector2){p.x-16*scale,p.y+5*scale},35*scale,42*scale),tint,true);
     } else if (act.type == ACT_OUTING_CLAIM) {
-        outing_portraits(ui,(Vector2){p.x-14,p.y+12},24,tint);
+        outing_portraits(ui,(Vector2){p.x-14*scale,p.y+12*scale},24*scale,tint);
     } else if (act.type == ACT_LEASH_CLAIM) {
-        leash_portrait(ui,act.value,(Vector2){p.x-15,p.y+12},24,tint);
-    } else if (act.type == ACT_WORK_CLAIM && is_officer(act.value)) {
+        leash_portrait(ui,act.value,(Vector2){p.x-15*scale,p.y+12*scale},24*scale,tint);
+    } else if (!detached && act.type == ACT_WORK_CLAIM && is_officer(act.value)) {
         Vector2 badge = {p.x-14,p.y+12};
         DrawCircleV(badge,12,sea);
         ui_image(ui,ui->art->people[act.value],around(badge,21,21),tint,true);
     }
-    sparkle((Vector2){p.x+.64f*r,p.y-.7f*r},hot ? 11 : 3+6*powf(fmaxf(0,cosf(phase)),6),tint);
+    sparkle((Vector2){p.x+.64f*r,p.y-.7f*r},scale*(hot ? 11 : 3+6*powf(fmaxf(0,cosf(phase)),6)),tint);
 }
 
-static void timer(Ui *ui, Layout *layout, Rectangle anchor, Action act, int ticks, int total)
+static void timer_at(Ui *ui, Rectangle box, Action act, int ticks, int total)
 {
-    Rectangle box = place(layout,anchor,114,52);
-    if (!box.width) return;
-    layout->placed[layout->used++] = box;
+    float scale = fminf(1,box.width/114);
     Vector2 p = center(box);
-    Rectangle pill = around(p,106,44);
+    Rectangle pill = around(p,106*scale,44*scale);
     bool hot = ui_hover(ui,box);
     if (hot) ui->act = act;
     if (!ui->draw) return;
@@ -285,16 +291,16 @@ static void timer(Ui *ui, Layout *layout, Rectangle anchor, Action act, int tick
     Color accent = act.type == ACT_WORK_PANEL || act.type == ACT_MOVIE_PANEL ||
                    act.type == ACT_STASH_PANEL ? UI_HONEY : UI_AQUA;
     DrawRectangleRounded(pill,1,12,UI_SEA);
-    DrawRectangleRoundedLinesEx(pill,1,12,hot ? 4 : 2,hot ? WHITE : accent);
-    Vector2 portrait = {p.x-31,p.y};
-    if (act.type == ACT_OUTING_PANEL) outing_portraits(ui,portrait,32,WHITE);
-    else if (act.type == ACT_LEASH_PANEL) leash_portrait(ui,act.value,portrait,33,WHITE);
-    else if (act.type == ACT_ALLOWANCE) ui_image(ui,ui->art->people[PEARL],around(portrait,34,34),WHITE,false);
+    DrawRectangleRoundedLinesEx(pill,1,12,(hot ? 4 : 2)*scale,hot ? WHITE : accent);
+    Vector2 portrait = {p.x-31*scale,p.y};
+    if (act.type == ACT_OUTING_PANEL) outing_portraits(ui,portrait,32*scale,WHITE);
+    else if (act.type == ACT_LEASH_PANEL) leash_portrait(ui,act.value,portrait,33*scale,WHITE);
+    else if (act.type == ACT_ALLOWANCE) ui_image(ui,ui->art->people[PEARL],around(portrait,34*scale,34*scale),WHITE,false);
     else {
         int who = act.type == ACT_SCHOOL_PANEL ? PUFF : act.value;
         Texture2D person = ui->art->people[who];
         DrawTexturePro(person,(Rectangle){0,0,person.width,person.height},
-                       around(portrait,who == GENE ? 18 : 29,36),(Vector2){0},0,WHITE);
+                       around(portrait,(who == GENE ? 18 : 29)*scale,36*scale),(Vector2){0},0,WHITE);
     }
     // The guest stroll, sign crossings and Squidward's recording run in real time.
     bool live = act.type == ACT_LAGOON_PANEL || (act.type == ACT_TIKI_PANEL &&
@@ -309,12 +315,78 @@ static void timer(Ui *ui, Layout *layout, Rectangle anchor, Action act, int tick
                         act.type != ACT_TIKI_PANEL ? "Walking" :
                         ui->game->day.tiki.phase == TIKI_READY ? "Ready" : "Visit";
     Font f = ui->art->title;
-    ui_text(ui,f,label,(Vector2){p.x+14,p.y-(total ? 4 : 0)},ui_fit(f,label,23,58),UI_CREAM);
+    ui_text(ui,f,label,(Vector2){p.x+14*scale,p.y-(total ? 4*scale : 0)},ui_fit(f,label,23*scale,58*scale),UI_CREAM);
     if (total) {
-        Rectangle bar = {p.x-13,p.y+9,54,5};
+        Rectangle bar = {p.x-13*scale,p.y+9*scale,54*scale,5*scale};
         DrawRectangleRounded(bar,1,8,ColorAlpha(WHITE,.35f));
         bar.width *= 1-ticks/(float)total;
         if (bar.width > 0) DrawRectangleRounded(bar,1,8,accent);
+    }
+}
+
+static void activity(Ui *ui, Layout *layout, Rectangle anchor, Activity item)
+{
+    if (!CheckCollisionRecs(anchor,view_bounds())) return;
+    Rectangle box = place(layout,anchor,item.timed ? 114 : BUBBLE,item.timed ? 52 : BUBBLE);
+    if (!box.width) {
+        layout->overflow[layout->pending++] = item;
+        return;
+    }
+    layout->placed[layout->used++] = box;
+    if (item.timed) timer_at(ui,box,item.act,item.ticks,item.total);
+    else reward_at(ui,box,item.act,false);
+}
+
+static void reward(Ui *ui, Layout *layout, Rectangle anchor, Action act)
+{
+    activity(ui,layout,anchor,(Activity){.act=act});
+}
+
+static void timer(Ui *ui, Layout *layout, Rectangle anchor, Action act, int ticks, int total)
+{
+    activity(ui,layout,anchor,(Activity){act,ticks,total,true});
+}
+
+// Keep the map grid fixed as pedestrians move. Only displaced controls use
+// the bottom HUD gap. Timers span two cells so the countdown stays legible.
+static void overflow_activities(Ui *ui, const Layout *layout)
+{
+    int count = layout->pending;
+    if (!count) return;
+    Rectangle view = view_bounds();
+    float top = 572-view.y, bottom = VIEW_H-8-view.y;
+    if (ui->game->discovery_ticks > 0) top = fmaxf(top,discovery.y+discovery.height+5);
+    float left = 520+view.x, right = 753-view.x;
+    Rectangle slots[MAX_ACTIVITIES];
+    int cells = count;
+    for (int i = 0; i < count; ++i) cells += layout->overflow[i].timed;
+    for (int size = BUBBLE; size > 0; --size) {
+        int cols = (right-left)/size, rows = (bottom-top)/size;
+        if (cols*rows < cells) continue;
+        // Center the group. Try a wider row around ground finds before
+        // reducing the size. Walkers can pass behind the HUD as usual.
+        for (int width = cells < cols ? cells : cols; width <= cols; ++width) {
+            int n = 0;
+            for (int row = 0; row < rows && n < count; ++row) {
+                float y = (top+bottom+(2*row+1-rows)*size)/2;
+                for (int col = 0; col < width && n < count; ++col) {
+                    int span = layout->overflow[n].timed ? 2 : 1;
+                    if (col+span > width) break;
+                    float x = (left+right+(2*col+span-width)*size)/2;
+                    Rectangle box = around((Vector2){x,y},span*size,size);
+                    if (!clear(box,layout->placed+layout->pickups,layout->finds)) continue;
+                    slots[n++] = box;
+                    col += span-1;
+                }
+            }
+            if (n != count) continue;
+            for (int i = 0; i < count; ++i) {
+                Activity a = layout->overflow[i];
+                if (a.timed) timer_at(ui,slots[i],a.act,a.ticks,a.total);
+                else reward_at(ui,slots[i],a.act,true);
+            }
+            return;
+        }
     }
 }
 
@@ -462,7 +534,7 @@ void pin_activity_popup(Game *g)
                      roundf(fminf(area.y+area.height-height,fmaxf(area.y,y))),width,height};
     // The discovery banner takes clicks after the popup. Pin short menus
     // above it and tall ones beside it, keeping every row at full height.
-    Rectangle board = {392,510,496,87};
+    Rectangle board = discovery;
     if (g->discovery_ticks > 0 && CheckCollisionRecs(box,board)) {
         if (area.y+height <= board.y-5) box.y = board.y-5-height;
         else if (left >= board.x && (right > board.x+board.width || center(anchor).x <= center(board).x)) {
@@ -647,14 +719,19 @@ void activity_hud_avoiding(Ui *ui, const Rectangle *pickups, int count)
                   d->leash.kind || d->tiki.phase != TIKI_HOME || d->trips[0].members || d->trips[1].members;
     for (int i = 0; i < RESIDENT_COUNT && !active; ++i) active = d->work[i].phase != WORK_IDLE;
     if (!active) return;
-    Layout layout = {0};
+    Layout layout = {.pickups=count};
     for (int i = 0; i < count; ++i) layout.placed[layout.used++] = pickups[i];
     for (int i = 0; i < FIND_COUNT; ++i)
         if (d->finds.item[i].tile) layout.placed[layout.used++] = ground_find_box(g,i);
+    layout.finds = layout.used-count;
     bool open = g->activity_open && g->focus_left > 0 && resident_available(g,g->focus_who);
-    if (open) layout.placed[layout.used++] = g->activity_box;
+    if (open) {
+        Rectangle b = g->activity_box;
+        layout.placed[layout.used++] = around(center(b),b.width+6,b.height+6);
+    }
+    if (g->discovery_ticks > 0) layout.placed[layout.used++] = discovery;
+    layout.placed[layout.used++] = (Rectangle){262,view_bounds().y+110,756,52};
     reserve_stations(&layout,g);
-    layout.busy[layout.count++] = (Rectangle){262,view_bounds().y+110,756,52};
     for (int i = 0; i < RESIDENT_COUNT; ++i) {
         if (!resident_available(g,i)) {
             if (lagoon_gate(g,i) > 0) layout.placed[layout.used++] = resident_box(g,i);
@@ -776,5 +853,6 @@ void activity_hud_avoiding(Ui *ui, const Rectangle *pickups, int count)
         else timer(ui,&layout,bucket,lab,d->lab_ticks,LAB_TICKS);
     }
     if (gift) reward(ui,&layout,building(g,POLICE_LOT),(Action){ACT_POLICE,0});
+    overflow_activities(ui,&layout);
     if (open) popup(ui);
 }

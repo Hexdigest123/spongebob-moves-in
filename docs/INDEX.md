@@ -1462,6 +1462,13 @@ open its Expansion page and use Back to return to Gifts.
 | Address signs and pickup bubbles | `src/render/{town.c,homes.h,lighting.c}`, `src/pickups.h`, `src/ui/{pickups,activities}.c`, `tests/{branch_render,pantry}_test.c` | Four Flower Shop facings and two Perfume Shop facings. Seven slots use rows of four and three. Crowded pickups use a compact grid with staggered rows if needed. Check all 334 pickups with an activity open and the last menu row before and after the discovery banner fades. |
 | Walkthroughs and controls | `tests/{city_menu,gifts,passport,station_audio}_test.c`, `docs/progression.html`, `packaging/controls.txt` | Check the two shop pairs in either order. Retrieve gifts, give them to their named recipients and verify the single reward and cooldown for each. |
 
+**Crowded activity rewards (HEX-593):** `src/ui/{activities,pickups}.c`,
+`tests/pantry_test.c`. Leave the pickup grid in place. If there is no room
+near an on-screen worker, draw the reward or timer between Speed and Finds.
+Reserve ground finds, the discovery banner and the pinned activity menu.
+Check all five workers with 92 and 96 ripe trees, full fruit storage, and
+the 334-pickup town. Use the same layout for drawing and hit testing.
+
 **City gardens (HEX-593):** `src/core/{expansion,production,day}.{c,h}` keeps
 three additional paid plots available at 5/20, six total at 10/50, twelve
 at 15/100, 24 at 25/200 and 36 at 35 occupied civilian homes and 300

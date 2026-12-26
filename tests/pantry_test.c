@@ -939,6 +939,119 @@ static void pinned_pickups(Ui *ui, Viewport window, const Action *hits, int n)
     }
 }
 
+static const int workers[] = {KRABS,SQUIDWARD,DAVE,SANDY,PATRICK};
+enum { WORKERS = sizeof workers/sizeof *workers };
+
+static void ready_workers(void)
+{
+    const Vector2 positions[WORKERS] = {{14,16},{20,14},{12,24},{18,24},{10,18}};
+    for (int i = 0; i < WORKERS; ++i) {
+        int who = workers[i];
+        game.day.work[who] = (IndoorJob){WORK_READY,0};
+        game.walkers[who].position = positions[i];
+        CHECK(day_work_unlocked(&game.day,who) && resident_available(&game,who));
+        CHECK(CheckCollisionRecs(resident_box(&game,who),view_bounds()));
+    }
+}
+
+// Find every active worker against the actual pickup bounds, confirming each
+// through the full menu at a physical mouse pixel. Leave the last one hovered.
+static Action work_targets(Ui *ui, Viewport window, const Rectangle *boxes, int n)
+{
+    ActionType pending[RESIDENT_COUNT] = {0};
+    int left = 0;
+    for (int i = 0; i < WORKERS; ++i) {
+        int who = workers[i], phase = game.day.work[who].phase;
+        if (phase == WORK_IDLE) continue;
+        pending[who] = phase == WORK_READY ? ACT_WORK_CLAIM : ACT_WORK_PANEL;
+        ++left;
+    }
+    Rectangle v = view_bounds();
+    for (float y = v.y+v.height-16; y > v.y+110; y -= 32)
+        for (float x = v.x+16; x < v.x+v.width; x += 32) {
+            Ui probe = *ui;
+            probe.act = (Action){0};
+            game.pointer = (Vector2){x,y};
+            activity_hud_avoiding(&probe,boxes,n);
+            if (probe.act.type != ACT_WORK_CLAIM && probe.act.type != ACT_WORK_PANEL) continue;
+            CHECK((unsigned)probe.act.value < RESIDENT_COUNT);
+            if (pending[probe.act.value] != probe.act.type) continue;
+            Action hit = pixel_hit(window,game.pointer);
+            if (hit.type != probe.act.type || hit.value != probe.act.value) continue;
+            pending[hit.value] = ACT_NONE;
+            if (!--left) return hit;
+        }
+    for (int i = 0; i < RESIDENT_COUNT; ++i)
+        if (pending[i]) fprintf(stderr,"Missing work target %d for %s among %d pickups\n",
+                                pending[i],resident_names[i],n);
+    CHECK(false);
+    return (Action){0};
+}
+
+static void orchard_work(void)
+{
+    game_init(&game);
+    game.mode = STORY;
+    FirstDay *d = &game.day;
+    day_init(d);
+    d->sectors = 0xffff;
+    game.city = city_import(d,44);
+    Town sites;
+    CHECK(game.city && city_attach(game.city,d) && day_town(d,&sites));
+    d->kitchen.xp = passport_xp(PASSPORT_LAST);
+    d->wishes[DAVE].served = 1;
+    d->tree_seed = 1;
+    for (int i = 0; i < 96; ++i) {
+        int kind = APPLE_TREE+i/24, x = 9+i%8, y = 20+i/8;
+        CHECK(town_place(&sites,footprints,(Object){kind,x,y},-1));
+        d->trees[i] = (FruitTree){kind,x,y,0,2+i%5};
+    }
+    for (int lot = 0; lot < LOT_COUNT; ++lot)
+        if (build_ticks(lot)) d->lots[lot] = place_site(&sites,lot_kinds[lot]);
+    CHECK(passport_claim(d,PASSPORT_LAST,NULL));
+    CHECK(day_town(d,&game.town));
+    CHECK(city_sync_story(game.city,&game.town));
+    story_neighbors(&game);
+    for (int i = 0; i < TREE_TYPES; ++i) {
+        int food = tree_defs[i].food;
+        d->kitchen.stock[food] = city_stock_limit(game.city,d,food);
+        CHECK(!story_product_fits(&game,food));
+    }
+    Ui ui = {.game=&game,.art=&art,.live=true};
+    Rectangle boxes[PICKUP_CAPACITY];
+    const int sizes[][2] = {{1024,768},{2560,720},{1280,720}};
+    Viewport window;
+    for (size_t s = 0; s < sizeof sizes/sizeof *sizes; ++s) {
+        window = viewport_fit(sizes[s][0],sizes[s][1]);
+        game.camera = (TownCamera){project(12.5f,20),ZOOM_HOME};
+        ready_workers();
+        for (int z = ZOOM_HOME; z <= ZOOM_HOME+1; ++z) {
+            game.camera.zoom = z;
+            for (int ripe = 92; ripe <= 96; ripe += 4) {
+                for (int i = 23; i < 96; i += 24) d->trees[i].ticks = ripe == 92;
+                CHECK(pickup_targets(&ui,boxes) == ripe);
+                for (int i = 0; i < ripe; ++i) {
+                    Action hit = pickup_hit(window,boxes,i);
+                    CHECK(hit.type == ACT_HARVEST_TREE && hit.value == (ripe == 92 ? i+i/23 : i));
+                }
+                work_targets(&ui,window,boxes,ripe);
+            }
+        }
+    }
+    // Reacquire as the remaining rewards move. Full fruit stacks don't
+    // require the player to sell or harvest anything to claim a work reward.
+    for (int i = 0; i < WORKERS; ++i) {
+        CHECK(pickup_targets(&ui,boxes) == 96);
+        Action hit = work_targets(&ui,window,boxes,96);
+        CHECK(hit.type == ACT_WORK_CLAIM);
+        editor_action(&game,hit);
+        CHECK(d->work[hit.value].phase == WORK_IDLE && game.pickups.count == i+1);
+    }
+    CHECK(pickup_targets(&ui,NULL) == 96);
+    city_free(game.city);
+    game.city = NULL;
+}
+
 // Check every pickup with the activity menu, both ground finds and the
 // discovery banner open. Block the pot ingredients without losing their hits.
 static void crowded_pickups(Ui *ui, const Town *sites, Action *hits, int n)
@@ -951,6 +1064,9 @@ static void crowded_pickups(Ui *ui, const Town *sites, Action *hits, int n)
     game.discovery_ticks = 5*SIM_HZ;
     TownCamera home = game.camera;
     Vector2 actor = game.walkers[SPONGEBOB].position;
+    Vector2 positions[WORKERS];
+    for (int i = 0; i < WORKERS; ++i) positions[i] = game.walkers[workers[i]].position;
+    ready_workers();
     const struct { int width, height; TownCamera camera; Vector2 walker; } poses[] = {
         {640,360,home,actor}, {1024,768,home,actor}, {1280,720,home,actor}, {2560,720,home,actor},
         // All 334 still fit at 0.8x on the smallest window and 1x on the widest.
@@ -962,7 +1078,16 @@ static void crowded_pickups(Ui *ui, const Town *sites, Action *hits, int n)
         game.camera = poses[s].camera;
         game.walkers[SPONGEBOB].position = poses[s].walker;
         pin_activity_popup(&game);
+        Rectangle boxes[PICKUP_CAPACITY];
+        CHECK(pickup_targets(ui,boxes) == n);
+        work_targets(ui,window,boxes,n);
         pinned_pickups(ui,window,hits,n);
+        if (s == 0) {
+            // A running timer must also stay clear of the discovery banner.
+            game.day.work[DAVE] = (IndoorJob){WORK_OUTSIDE,120*SIM_HZ};
+            work_targets(ui,window,boxes,n);
+            game.day.work[DAVE] = (IndoorJob){WORK_READY,0};
+        }
         // The discovery banner used to intercept the final "Movie or Mars"
         // row. The same physical pixel must still work when the banner fades.
         Rectangle b = game.activity_box;
@@ -1003,6 +1128,7 @@ static void crowded_pickups(Ui *ui, const Town *sites, Action *hits, int n)
         if (z == ZOOM_MIN) CHECK(visible == n);
         pin_activity_popup(&game);
         CHECK(game.activity_open && pickup_targets(ui,boxes) == visible);
+        if (z == ZOOM_MIN) work_targets(ui,window,boxes,visible);
         int trees = 0, next = 0;
         for (int i = 0; i < visible; ++i) {
             Action hit = pickup_hit(window,boxes,i);
@@ -1012,6 +1138,10 @@ static void crowded_pickups(Ui *ui, const Town *sites, Action *hits, int n)
             if (hit.type == ACT_HARVEST_TREE) CHECK(hit.value == trees++);
         }
         CHECK(trees == 96);
+        if (z == ZOOM_MIN) {
+            memcpy(game.day.work,before.work,sizeof before.work);
+            for (int i = 0; i < WORKERS; ++i) game.walkers[workers[i]].position = positions[i];
+        }
     }
     game.day = before;
     memcpy(art.objects,objects,sizeof objects);
@@ -1625,5 +1755,6 @@ int main(void)
     pot_pickups(15,100,12,150);
     pot_pickups(25,200,18,210);
     pot_pickups(35,300,24,270);
+    orchard_work();
     return 0;
 }
