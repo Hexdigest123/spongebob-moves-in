@@ -285,7 +285,10 @@ static void restore(void)
     REJECT(id,1);
     REJECT(id,UINT64_MAX);
     REJECT(number,3);
+    REJECT(number,INT_MAX);
+    REJECT(number,INT_MIN);
     REJECT(station,FARM);
+    REJECT(station,(Station)INT_MAX);
     REJECT(slots,3);
     REJECT(at,city_home(city,0)->at);
     REJECT(at,day.opening[0]);
@@ -614,6 +617,58 @@ static Cell available_site(const City *city, Station s)
             if (city_branch_check(city,&town,s,(Cell){x,y},0,0) == PLACE_OK) return (Cell){x,y};
     CHECK(false);
     return (Cell){0};
+}
+
+static void purchase_order(void)
+{
+    City *city = near_third();
+    fill_houses(city,45);
+    city->homes[0].wish.served += 200;
+    city->homes[0].wish.offer += 200;
+    CHECK(city_allowance(city_progress(city),GRILL) == 5);
+    CityId two = city_branch_buy(city,&town,GRILL,2,shop,0);
+    CHECK(two && city_branch_buy(city,&town,SHAKE_BAR,2,bar,0) == two+1);
+    city_houses_away(city,SECOND_SHAKE_BUILD,false);
+    CHECK(city_branch_welcome(city,two));
+    Cell third_site = available_site(city,GRILL);
+    CityId three = city_branch_buy(city,&town,GRILL,3,third_site,0);
+    CHECK(three == two+2 && city_branch_move(city,&town,two,available_site(city,GRILL),0));
+    CityId four = city_branch_buy(city,&town,GRILL,4,shop,0);
+    CHECK(four == three+1 && city_branch_move(city,&town,three,third_site,2));
+    city_houses_away(city,SECOND_GRILL_BUILD,false);
+    CHECK(!day.branch_sites && city_branches_valid(city,&town));
+
+    // All four records are open. Swapping the last two numbers preserves the set.
+    CityBranch *third = &city->branches[2], *fourth = &city->branches[3];
+    third->number = 4;
+    fourth->number = 3;
+    CHECK(!city_branches_valid(city,&town) && !city_branch_move(city,&town,three,third_site,0));
+    fourth->number = 4;
+    third->number = 2;
+    CHECK(!city_branches_valid(city,&town));
+    third->number = 3;
+    CHECK(city_branches_valid(city,&town));
+
+    City *copy = city_import(&day,11);
+    CHECK(copy);
+    for (size_t i = 0; i < city_home_count(city); ++i)
+        CHECK(city_house_restore(copy,&town,*city_home(city,i)));
+    CHECK(city_branch_restore(copy,&town,*city_branch(city,0)));
+    CHECK(city_branch_restore(copy,&town,*city_branch(city,1)));
+    CHECK(!city_branch_restore(copy,&town,*fourth)); // Missing number 3.
+    CHECK(city_branch_restore(copy,&town,*third) && city_branch_restore(copy,&town,*fourth));
+    CHECK(city_branches_valid(copy,&town) && city_at(copy,shop) == four);
+    CHECK(city_numbered(copy,GRILL,2) == city_location(copy,two));
+    CityBranch fifth = *fourth;
+    fifth.id = copy->next_id;
+    fifth.number = 5;
+    fifth.at = (Cell){29,4};
+    CHECK(city_branch_check(city,&town,GRILL,fifth.at,0,four) == PLACE_OK);
+    CHECK(city_branch_check(city,&town,GRILL,fifth.at,0,0) == PLACE_FULL);
+    CHECK(!city_branch_buy(city,&town,GRILL,5,fifth.at,0) && !city_branch_restore(copy,&town,fifth));
+    CHECK(copy->next_id == fifth.id && city->next_id == fifth.id);
+    city_free(copy);
+    city_free(city);
 }
 
 static void all_chains(void)
@@ -1821,6 +1876,7 @@ int main(void)
     two_sites(true);
     paired_grill_sites(2);
     paired_grill_sites(3);
+    purchase_order();
     all_chains();
     eight_shops();
     before_first_pot();

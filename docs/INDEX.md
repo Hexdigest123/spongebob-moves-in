@@ -1645,6 +1645,17 @@ facing, crop and remaining ticks. The existing lot mask distinguishes
 (-1, -1) from an absent pot. A stale save cannot replace a pot placement,
 move or harvest, including in Story before the first paid pot.
 
+**Expansion calculations (HEX-593, HEX-594):** `city_earned_growers` in
+`src/core/expansion.{c,h}` returns the extra plots, trees and pots earned
+from civilian progress. Only the live allowance queries cap these totals
+at the current layout limits. `tests/expansion_test.c` checks both values
+past 35/300 and at maximum progress. `src/core/{branches,branch_jobs}.c`
+validates consecutive purchases within each chain, including unfinished
+sites. `src/city_menu.c` groups addresses into four-row pages, keeping
+their purchase indices and opening the first page of the selected chain.
+`src/core/counter.c` preserves IDs 1–10 and assigns the rest in blocks of
+five. Check all names, IDs and stock totals in `tests/counter_mapping_test.c`.
+
 **Third and fourth locations (HEX-586, HEX-592, HEX-594):** At 25 occupied
 civilian homes and 200 civilian meals, each eligible chain can have three
 locations. At 35 homes and 300 meals, each can have four. Open the original

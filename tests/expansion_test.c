@@ -22,12 +22,12 @@ static const struct { Station station; int kind, lot; } chains[] = {
 static const CityMilestone goals[] = {
     {{5,20},GRILL,2}, {{10,50},SHAKE_BAR,2}, {{15,100},STATION_COUNT,2},
     {{25,200},STATION_COUNT,3}, {{35,300},STATION_COUNT,4}, {{45,400},STATION_COUNT,5},
-    {{55,500},STATION_COUNT,6}, {{65,600},STATION_COUNT,7}
+    {{55,500},STATION_COUNT,6}, {{65,600},STATION_COUNT,7}, {{75,700},STATION_COUNT,8}
 };
 static const CityProgress maximum = {UINT64_MAX,UINT64_MAX};
-static const int garden_spaces[] = {0,3,6,12,24,36,36};
-static const int extra_trees[] = {0,0,0,24,48,72,72};
-static const int extra_pots[] = {0,0,0,6,12,18,18};
+static const CityGrowers growers[] = {
+    {0}, {3,0,0}, {6,0,0}, {12,24,6}, {24,48,12}, {36,72,18}, {48,96,24}, {60,120,30}
+};
 static FirstDay day;
 static Town town;
 static City *city;
@@ -67,9 +67,13 @@ static void original_shops(void)
 
 static void stage(CityProgress progress, size_t next)
 {
-    CHECK(city_plot_allowance(progress) == garden_spaces[next]);
-    CHECK(city_tree_allowance(progress) == extra_trees[next]);
-    CHECK(city_pot_allowance(progress) == extra_pots[next]);
+    CityGrowers earned = city_earned_growers(progress);
+    CHECK(earned.plots == growers[next].plots && earned.trees == growers[next].trees &&
+          earned.pots == growers[next].pots);
+    CityGrowers live = growers[next > 5 ? 5 : next]; // Current storage ends at 35/300.
+    CHECK(city_plot_allowance(progress) == (int)live.plots);
+    CHECK(city_tree_allowance(progress) == (int)live.trees);
+    CHECK(city_pot_allowance(progress) == (int)live.pots);
     for (int ahead = 0; ahead <= 1; ++ahead) {
         CityMilestone m = city_milestone(progress,ahead), expected = goals[next+ahead];
         CHECK(m.station == expected.station && m.locations == expected.locations);
@@ -101,6 +105,8 @@ static void boundaries(void)
     }
     uint64_t last = 1+UINT64_MAX/100;
     CHECK(city_allowance(maximum,GRILL) == last);
+    CityGrowers earned = city_earned_growers(maximum);
+    CHECK(earned.plots == 12*(last-1) && earned.trees == 24*(last-1) && earned.pots == 6*(last-1));
     CHECK(city_plot_allowance(maximum) == 36);
     CHECK(city_tree_allowance(maximum) == 72);
     CHECK(city_pot_allowance(maximum) == 18);
@@ -205,7 +211,7 @@ static void switch_towns(void)
         CityProgress goal = goals[i].goal;
         grow((int)goal.homes);
         serve_until(goal.meals-1);
-        CHECK(city_plot_limit(city,&day) == 5+garden_spaces[i]);
+        CHECK(city_plot_limit(city,&day) == 5+(int)growers[i].plots);
         serve_until(goal.meals);
         stage(city_progress(city),i+1);
         save(b,"BBC6");

@@ -2,57 +2,68 @@
 #include "core/level.h"
 
 #include <limits.h>
+#include <stdio.h>
 
-// IDs are append-only. BBCB and BBCC store fixed prefixes of this table.
-// Original shop positions always come from their live Story lot.
+// The first two locations were added in stages. BBCB and BBCC store
+// fixed prefixes of this order. Only originals need a Story lot.
 static const struct {
     Station station;
     int number, lot;
-    const char *name;
-} shops[COUNTER_SHOPS+1] = {
-    [COUNTER_GRILL]   = {GRILL,1,-1,"Krusty Krab 1"},
-    [COUNTER_GRILL_2] = {GRILL,2,-1,"Krusty Krab 2"},
-    [COUNTER_SHAKE]   = {SHAKE_BAR,1,KELPSHAKE_LOT,"KelpShake 1"},
-    [COUNTER_SHAKE_2] = {SHAKE_BAR,2,-1,"KelpShake 2"},
-    [COUNTER_JUICE]   = {JUICER,1,JUICE_LOT,"Juice Bar 1"},
-    [COUNTER_ICE]     = {FREEZER,1,ICE_CREAM_LOT,"Ice Cream Shop 1"},
-    [COUNTER_BAKERY]  = {OVEN,1,BAKERY_LOT,"Bakery 1"},
-    [COUNTER_BAKERY_2]= {OVEN,2,-1,"Bakery 2"},
-    [COUNTER_JUICE_2] = {JUICER,2,-1,"Juice Bar 2"},
-    [COUNTER_ICE_2]   = {FREEZER,2,-1,"Ice Cream Shop 2"},
-    [COUNTER_GRILL_3] = {GRILL,3,-1,"Krusty Krab 3"},
-    [COUNTER_SHAKE_3] = {SHAKE_BAR,3,-1,"KelpShake 3"},
-    [COUNTER_BAKERY_3]= {OVEN,3,-1,"Bakery 3"},
-    [COUNTER_JUICE_3] = {JUICER,3,-1,"Juice Bar 3"},
-    [COUNTER_ICE_3]   = {FREEZER,3,-1,"Ice Cream Shop 3"},
-    [COUNTER_GRILL_4] = {GRILL,4,-1,"Krusty Krab 4"},
-    [COUNTER_SHAKE_4] = {SHAKE_BAR,4,-1,"KelpShake 4"},
-    [COUNTER_BAKERY_4]= {OVEN,4,-1,"Bakery 4"},
-    [COUNTER_JUICE_4] = {JUICER,4,-1,"Juice Bar 4"},
-    [COUNTER_ICE_4]   = {FREEZER,4,-1,"Ice Cream Shop 4"}
+} legacy[COUNTER_GRILL_3] = {
+    [COUNTER_GRILL]   = {GRILL,1,-1},
+    [COUNTER_GRILL_2] = {GRILL,2,-1},
+    [COUNTER_SHAKE]   = {SHAKE_BAR,1,KELPSHAKE_LOT},
+    [COUNTER_SHAKE_2] = {SHAKE_BAR,2,-1},
+    [COUNTER_JUICE]   = {JUICER,1,JUICE_LOT},
+    [COUNTER_ICE]     = {FREEZER,1,ICE_CREAM_LOT},
+    [COUNTER_BAKERY]  = {OVEN,1,BAKERY_LOT},
+    [COUNTER_BAKERY_2]= {OVEN,2,-1},
+    [COUNTER_JUICE_2] = {JUICER,2,-1},
+    [COUNTER_ICE_2]   = {FREEZER,2,-1}
 };
-_Static_assert(COUNTER_SHOPS == 5*BRANCH_LIMIT, "Five counters per location number");
+
+// From BBCJ onward each location number appends one block in this order.
+static const Station block[] = {GRILL,SHAKE_BAR,OVEN,JUICER,FREEZER};
+enum { STRIDE = sizeof block/sizeof *block };
+_Static_assert(COUNTER_GRILL_3 == 2*STRIDE+1 && COUNTER_SHOPS == STRIDE*BRANCH_LIMIT,
+               "Five counters per location number");
 
 int counter_index(Station station, int number)
 {
-    for (int i = 1; i <= COUNTER_SHOPS; ++i)
-        if (shops[i].station == station && shops[i].number == number) return i;
+    if (number < 1 || number > BRANCH_LIMIT) return 0;
+    if (number <= 2) {
+        for (int i = 1; i < COUNTER_GRILL_3; ++i)
+            if (legacy[i].station == station && legacy[i].number == number) return i;
+    } else {
+        for (int i = 0; i < STRIDE; ++i)
+            if (block[i] == station) return COUNTER_GRILL_3+(number-3)*STRIDE+i;
+    }
     return 0;
 }
 
 Station counter_station(int index)
 {
-    return index > 0 && index <= COUNTER_SHOPS ? shops[index].station : STATION_COUNT;
+    if (index < 1 || index > COUNTER_SHOPS) return STATION_COUNT;
+    if (index < COUNTER_GRILL_3) return legacy[index].station;
+    return block[(index-COUNTER_GRILL_3)%STRIDE];
 }
 
 int counter_number(int index)
 {
-    return index > 0 && index <= COUNTER_SHOPS ? shops[index].number : 0;
+    if (index < 1 || index > COUNTER_SHOPS) return 0;
+    if (index < COUNTER_GRILL_3) return legacy[index].number;
+    return 3+(index-COUNTER_GRILL_3)/STRIDE;
 }
 
 const char *counter_name(int index)
 {
-    return index > 0 && index <= COUNTER_SHOPS ? shops[index].name : "";
+    int number = counter_number(index);
+    if (!number) return "";
+    // Keep names stable when several addresses are displayed together.
+    static _Thread_local char names[COUNTER_SHOPS][32];
+    char *name = names[index-1];
+    if (!*name) snprintf(name,sizeof names[0],"%s %d",chain_name(counter_station(index)),number);
+    return name;
 }
 
 const char *counter_title(const City *city, int index)
@@ -98,7 +109,7 @@ CityId counter_location(const City *city, int index)
         return 0;
     if (number > 1) return open_branch(city,station,number);
     if (!chain_open(city->story,station)) return 0;
-    Cell at = station == GRILL ? city->story->opening[0] : city->story->lots[shops[index].lot];
+    Cell at = station == GRILL ? city->story->opening[0] : city->story->lots[legacy[index].lot];
     return city_at(city,at);
 }
 
@@ -146,7 +157,7 @@ int counter_held(const City *city, int food)
     int held = 0;
     if (!city || (food != -1 && (unsigned)food >= FOOD_COUNT)) return 0;
     for (int n = 1; n <= COUNTER_SHOPS; ++n)
-        if (food == -1 || shops[n].station == recipes[food].station)
+        if (food == -1 || counter_station(n) == recipes[food].station)
             held += counter_count(city,n,food);
     return held;
 }

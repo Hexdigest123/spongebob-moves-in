@@ -27,28 +27,40 @@ int city_menu_offer(const Game *g, Station station, CityProgress progress)
            number : 0;
 }
 
-// Keep a whole chain on one page, regardless of purchase order. A shortcut
-// can request the page containing a particular chain.
+static void location_row(CityPage *v, size_t row, int key)
+{
+    if (row/CITY_ROWS != v->page) return;
+    v->items[row%CITY_ROWS] = key;
+    ++v->count;
+}
+
 static void locations(const City *city, CityPage *v, size_t page, Station focus)
 {
-    _Static_assert((int)BRANCH_LIMIT <= CITY_ROWS,"A chain must fit on one page");
-    int rows[BRANCH_LIMIT*SHOP_COUNT], start[SHOP_COUNT+1] = {0}, count = 0;
-    v->pages = 1;
+    _Static_assert(BRANCH_LIMIT-1 <= (INT_MAX-STATION_COUNT+1)/SHOP_COUNT,
+                   "Location keys must fit in CityPage.items");
+    size_t branches = city_branch_count(city), extras[STATION_COUNT] = {0};
+    for (size_t i = 0; i < branches; ++i) ++extras[city_branch(city,i)->station];
+
+    // Pad only before a chain that won't fit. Its last page can still
+    // accommodate the next chain, even if the first spans several pages.
+    size_t first[STATION_COUNT] = {0}, rows = 0;
     for (int i = 0; i < SHOP_COUNT; ++i) {
         Station s = shops[i];
-        int first = count;
-        rows[count++] = s;
-        for (int n = 2; n <= BRANCH_LIMIT; ++n) {
-            const CityBranch *b = city_numbered(city,s,n);
-            if (b) rows[count++] = STATION_COUNT+(int)(b-city_branch(city,0));
-        }
-        if (count-start[v->pages-1] > CITY_ROWS) start[v->pages++] = first;
-        if (s == focus) page = v->pages-1;
+        size_t count = 1+extras[s], used = rows%CITY_ROWS;
+        if (used && count > CITY_ROWS-used) rows += CITY_ROWS-used;
+        first[s] = rows;
+        if (s == focus) page = rows/CITY_ROWS;
+        rows += count;
     }
-    start[v->pages] = count;
-    v->page = page < v->pages ? page : v->pages-1;
-    v->count = start[v->page+1]-start[v->page];
-    for (int i = 0; i < v->count; ++i) v->items[i] = rows[start[v->page]+i];
+
+    paginate(v,page,rows);
+    v->count = 0; // Count only real rows on this page, excluding padding.
+    for (int i = 0; i < SHOP_COUNT; ++i) location_row(v,first[shops[i]],(int)shops[i]);
+    for (size_t i = 0; i < branches; ++i) {
+        const CityBranch *b = city_branch(city,i);
+        // Numbers are consecutive within a chain; keys retain the purchase index.
+        location_row(v,first[b->station]+(size_t)(b->number-1),STATION_COUNT+(int)i);
+    }
 }
 
 static bool projects_page(const Game *g, CityPage *v)

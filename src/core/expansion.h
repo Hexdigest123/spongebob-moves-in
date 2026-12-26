@@ -4,6 +4,7 @@
 #include "core/housing.h"
 
 typedef struct { uint64_t homes, meals; } CityProgress;
+typedef struct { uint64_t plots, trees, pots; } CityGrowers;
 typedef struct {
     CityProgress goal;
     Station station; // STATION_COUNT applies to every eligible chain.
@@ -14,9 +15,11 @@ typedef struct {
 CityProgress city_progress(const City *city);
 // Zero previews the next unmet goal, one the goal after it.
 CityMilestone city_milestone(CityProgress progress, int ahead);
+// Extra spaces earned from civilian progress, independent of shop ownership and storage.
+CityGrowers city_earned_growers(CityProgress progress);
 
 enum { CITY_PLOT_PRICE = 400, CITY_POT_PRICE = 400 };
-// Cumulative extra plots earned from occupied homes and meals, independent of shop ownership.
+// The three allowances below cap earned spaces at the current layout capacities.
 int city_plot_allowance(CityProgress progress);
 // Total earned capacity; only placed plots contribute to day_slots(FARM).
 int city_plot_limit(const City *city, const FirstDay *day);

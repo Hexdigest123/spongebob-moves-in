@@ -196,6 +196,32 @@ static void three_grills(void)
     CHECK(day_production_step(&day,half,false) && !city_suggest_branch(&city,PATTY));
 }
 
+static void ordinals(void)
+{
+    setup();
+    CityBranch shops[] = {grill,grill};
+    city.branches = shops;
+    city.branch_count = city.branch_capacity = 2;
+    shops[1].id = id+3;
+    shops[1].number = 3;
+    CityBranch next = grill;
+    next.id = id+4;
+    next.number = 4;
+    CHECK(city_branch_jobs_valid(&city,&next));
+    const int invalid[] = {INT_MIN,1,BRANCH_LIMIT+1,INT_MAX};
+    for (size_t i = 0; i < sizeof invalid/sizeof *invalid; ++i) {
+        next.number = invalid[i];
+        CHECK(!branch_jobs_valid(&day,&next) && !city_branch_jobs_valid(&city,&next));
+    }
+
+    // A valid immediate predecessor isn't enough if the first purchase is missing.
+    shops[0].number = 3;
+    shops[1].number = 4;
+    CHECK(branch_jobs_valid(&day,&shops[1]) && !city_branch_jobs_valid(&city,&shops[1]));
+    shops[1].number = 2;
+    CHECK(!city_branch_jobs_valid(&city,&shops[1]) && !branch_start(&city,shops[1].id,0,PATTY));
+}
+
 static void boosts(void)
 {
     setup();
@@ -367,6 +393,7 @@ int main(void)
     rewards();
     upgrades();
     three_grills();
+    ordinals();
     boosts();
     validation();
     blenders();

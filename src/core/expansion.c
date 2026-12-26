@@ -97,16 +97,24 @@ uint64_t city_allowance(CityProgress progress, Station s)
     return locations;
 }
 
-// Earn each shared supplier expansion just once, independently of shop
-// ownership. Stop counting as soon as both final goals have been reached.
+CityGrowers city_earned_growers(CityProgress progress)
+{
+    // At most UINT64_MAX/100 steps, so all three products fit.
+    uint64_t steps = shared_allowance(progress)-1;
+    if (steps) return (CityGrowers){steps*CITY_PLOT_STEP,steps*STORY_TREES,steps*CITY_POT_STEP};
+    if (reached(progress,chain_goal(SHAKE_BAR,2))) return (CityGrowers){.plots=6};
+    if (reached(progress,chain_goal(GRILL,2))) return (CityGrowers){.plots=3};
+    return (CityGrowers){0};
+}
+
+// Live layout queries can stop counting once all three arrays are covered.
 enum { SUPPLIER_STEPS = CITY_PLOTS / CITY_PLOT_STEP };
 _Static_assert(TREE_LIMIT == (1+SUPPLIER_STEPS)*STORY_TREES, "One orchard per expansion");
 _Static_assert(CITY_POTS == SUPPLIER_STEPS*CITY_POT_STEP, "One pot group per expansion");
 
-static int supplier_steps(CityProgress progress)
+static int capped(uint64_t earned, int capacity)
 {
-    uint64_t steps = shared_allowance(progress)-1;
-    return steps >= SUPPLIER_STEPS ? SUPPLIER_STEPS : (int)steps;
+    return earned > (uint64_t)capacity ? capacity : (int)earned;
 }
 
 static CityProgress supplier_progress(const City *city)
@@ -116,11 +124,7 @@ static CityProgress supplier_progress(const City *city)
 
 int city_plot_allowance(CityProgress progress)
 {
-    int steps = supplier_steps(progress);
-    if (steps) return steps*CITY_PLOT_STEP;
-    if (reached(progress,chain_goal(SHAKE_BAR,2))) return 6;
-    if (reached(progress,chain_goal(GRILL,2))) return 3;
-    return 0;
+    return capped(city_earned_growers(progress).plots,CITY_PLOTS);
 }
 
 int city_plot_limit(const City *city, const FirstDay *day)
@@ -133,7 +137,7 @@ int city_plot_limit(const City *city, const FirstDay *day)
 
 int city_tree_allowance(CityProgress progress)
 {
-    return supplier_steps(progress)*STORY_TREES;
+    return capped(city_earned_growers(progress).trees,TREE_LIMIT-STORY_TREES);
 }
 
 int city_orchard_capacity(const City *city, const FirstDay *day)
@@ -153,7 +157,7 @@ int city_tree_limit(const City *city, const FirstDay *day, int kind)
 
 int city_pot_allowance(CityProgress progress)
 {
-    return supplier_steps(progress)*CITY_POT_STEP;
+    return capped(city_earned_growers(progress).pots,CITY_POTS);
 }
 
 int city_pot_limit(const City *city, const FirstDay *day)

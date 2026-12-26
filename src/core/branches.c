@@ -331,15 +331,12 @@ bool city_branches_valid(const City *city, const Town *town)
 {
     if (!town || !city_cursor_valid(city) || !city->story) return false;
     if (city->branch_count && !city->expanded_save) return false;
-    uint32_t seen = 0, building = 0;
+    uint32_t building = 0;
     CityId last = city->used ? city->records[city->used-1].id : 0;
     for (size_t i = 0; i < city->branch_count; ++i) {
         const CityBranch *b = city->branches+i;
         if (!valid(city,town,b,last,true)) return false;
-        uint32_t bit = branch_site_bit(b->station,b->number);
-        if (seen & bit) return false;
-        seen |= bit;
-        if (b->construction) building |= bit;
+        if (b->construction) building |= branch_site_bit(b->station,b->number);
         last = b->id;
     }
     return city->story->branch_sites == building;
