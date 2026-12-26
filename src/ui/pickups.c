@@ -54,8 +54,12 @@ typedef struct {
 
 static bool clear_of_hud(const Layout *layout, Vector2 p, float radius)
 {
-    for (int i = 0; i < layout->occupied; ++i)
-        if (CheckCollisionCircleRec(p,radius,layout->reserved[i])) return false;
+    float pad = radius+1;
+    for (int i = 0; i < layout->occupied; ++i) {
+        Rectangle b = layout->reserved[i];
+        if (p.x < b.x-pad || p.x > b.x+b.width+pad || p.y < b.y-pad || p.y > b.y+b.height+pad) continue;
+        if (CheckCollisionCircleRec(p,radius,b)) return false;
+    }
     return true;
 }
 
@@ -231,9 +235,9 @@ static int packed_cells(const Layout *layout, Vector2 *cells, int scale)
 
 // At maximum density, advance each scanline directly to the edge of a
 // circle or sign. Prefer narrow gaps before a nearby circle seals them.
-static int gap_cells(const Layout *layout, Vector2 *cells, int steps, bool bottom)
+static int gap_cells(const Layout *layout, Vector2 *cells, int steps, bool bottom, float diameter)
 {
-    const float diameter = 20.01f, pitch = diameter/steps;
+    float pitch = diameter/steps;
     Rectangle a = layout->area;
     float next[SCAN_ROWS], x = a.x+SCAN_MARGIN, right = a.x+a.width-SCAN_MARGIN;
     float start = bottom ? a.y+a.height-SCAN_MARGIN : a.y+SCAN_MARGIN, dy = bottom ? -pitch : pitch;
@@ -337,10 +341,11 @@ static int above_rail(const Layout *layout, Vector2 *cells, int count)
 
 // Keep the last column outside Build's hover art and label. The street
 // centers stop at y=564, leaving a full 22 units before this column.
-static int beside_build(const Layout *layout, Vector2 *cells, int count)
+static int beside_build(const Layout *layout, Vector2 *cells, int count, bool tight)
 {
     Rectangle view = view_bounds();
-    for (int y = 586; y <= VIEW_H-12 && count < layout->count; y += 22) {
+    float step = tight ? 20.25f : 22;
+    for (float y = 586; y <= VIEW_H-12 && count < layout->count; y += step) {
         Vector2 p = {VIEW_W-14-view.x,y-view.y};
         if (clear_of_hud(layout,p,12)) cells[count++] = p;
     }
@@ -365,18 +370,21 @@ static int rail_gaps(const Layout *layout, Vector2 *cells, int count)
 
 // Keep the journal and worker strip free. Leave space for the text,
 // hover art and shadows of the controls along the lower edge.
-static int lower_gaps(const Layout *layout, Vector2 *cells, int count)
+static int lower_gaps(const Layout *layout, Vector2 *cells, int count, bool tight)
 {
     Rectangle v = view_bounds();
     // Under the speed button, then under Finds and Move.
-    for (int i = 0; i < 15 && count < layout->count; ++i) {
-        float x = i < 5 ? v.x+410+i*22 : 766-v.x+(i-5)*22;
+    int total = tight ? 17 : 15;
+    for (int i = 0; i < total && count < layout->count; ++i) {
+        float x = i < 5 ? v.x+410+i*22 : 766-v.x+(i-5)*(tight ? 20.25f : 22);
         Vector2 p = {x,708-v.y};
         if (clear_of_hud(layout,p,12)) cells[count++] = p;
     }
     // Between the four round buttons. The street ends at y=564.
-    static const Vector2 gaps[] = {
-        {867,666},{867,687},{984,670},{984,691},{1104,670},{1104,691},
+    // On the last retry, lift the pair beside Move to clear the longer row.
+    const Vector2 gaps[] = {
+        {867,666},{867,687},{tight ? 982.5f : 984,tight ? 667 : 670},
+        {tight ? 982.5f : 984,tight ? 687.25f : 691},{1104,670},{1104,691},
         {1118,708},{1238,708},{970,586},{992,586},{1094,586}
     };
     for (size_t i = 0; i < sizeof gaps/sizeof *gaps && count < layout->count; ++i) {
@@ -434,11 +442,11 @@ static int fit_banners(Layout *layout, Vector2 *grid, Vector2 **cells, int count
         if (board && pass == 1) layout->reserved[board] = discovery_box(true);
         Vector2 *retry = *cells == grid ? grid+PICKUP_CAPACITY : grid;
         int sweep = board && pass ? pass-1 : pass;
-        int n = gap_cells(layout,retry,sweep ? 60 : 40,sweep != 1);
+        int n = gap_cells(layout,retry,sweep ? 60 : 40,sweep != 1,20.01f);
         n = above_rail(layout,retry,n);
-        n = beside_build(layout,retry,n);
+        n = beside_build(layout,retry,n,false);
         n = rail_gaps(layout,retry,n);
-        n = lower_gaps(layout,retry,n);
+        n = lower_gaps(layout,retry,n,false);
         if (n <= count) continue;
         *cells = retry;
         count = n;
@@ -447,6 +455,242 @@ static int fit_banners(Layout *layout, Vector2 *grid, Vector2 **cells, int count
     }
     layout->reserved[0] = best;
     if (board) layout->reserved[board] = discovery_box(compact);
+    return count;
+}
+
+// A staggered pair of short rows fits above Speed. Check the discovery
+// board and the edge signs here too, including when a sign is clipped.
+static int last_gaps(const Layout *layout, Vector2 *cells, int count)
+{
+    Rectangle v = view_bounds();
+    const Vector2 gaps[] = {
+        {409+v.x,584.5f-v.y},{430+v.x,584.5f-v.y},{451+v.x,584.5f-v.y},
+        {419.5f+v.x,601.75f-v.y},{440.5f+v.x,601.75f-v.y},{507+v.x,600-v.y},
+        {766-v.x,586-v.y},{865-v.x,585-v.y},{886-v.x,585-v.y},
+        {981-v.x,603-v.y},{1103.5f-v.x,604-v.y},{1268-v.x,57+v.y}
+    };
+    for (size_t i = 0; i < sizeof gaps/sizeof *gaps && count < layout->count; ++i)
+        if (clear_of_hud(layout,gaps[i],12)) cells[count++] = gaps[i];
+    return count;
+}
+
+// The trial sweep starts just under the hit diameter. Keep a little slack
+// above 20^2 for rounding when converting accepted centers to rectangles.
+static const float trial_diameter = 19.25f, clear_squared = 400.02f;
+
+// Two individually valid sweeps can leave holes in different places.
+// Match each new point to an old point it conflicts with. A failed search
+// reaches one more new point than old: swap that whole group for a net
+// gain of one. Use a queue so long alternating paths cost no stack frames.
+static int combine_cells(Vector2 *cells, int count, const Vector2 *trial, int n, int room)
+{
+    if (!count || n == room) {
+        memcpy(cells,trial,n*sizeof *cells);
+        return n;
+    }
+    enum { FREE = -1, REPLACED = -2, NEIGHBORS = 6 };
+    struct { uint16_t index[NEIGHBORS], count; } conflicts[PICKUP_CAPACITY];
+    int owner[PICKUP_CAPACITY], seen[PICKUP_CAPACITY] = {0};
+    int queue[PICKUP_CAPACITY], via[PICKUP_CAPACITY], parent[PICKUP_CAPACITY];
+    int old = count;
+    for (int i = 0; i < old; ++i) owner[i] = FREE;
+    for (int root = 0; root < n && count < room; ++root) {
+        int links = 0;
+        for (int i = 0; i < old; ++i) {
+            if (owner[i] == REPLACED || distance_squared(trial[root],cells[i]) > clear_squared) continue;
+            if (links == NEIGHBORS) return count;
+            conflicts[root].index[links++] = i;
+        }
+        conflicts[root].count = links;
+        queue[0] = root;
+        int end = 1, free_slot = FREE;
+        for (int head = 0; head < end && free_slot == FREE; ++head) {
+            int next = queue[head];
+            for (int k = 0; k < conflicts[next].count; ++k) {
+                int i = conflicts[next].index[k];
+                if (owner[i] == REPLACED || seen[i] == root+1) continue;
+                seen[i] = root+1;
+                parent[i] = next;
+                if (owner[i] == FREE) {
+                    free_slot = i;
+                    break;
+                }
+                via[owner[i]] = i;
+                queue[end++] = owner[i];
+            }
+        }
+        if (free_slot != FREE) {
+            // Reverse the path to leave the prior matches intact elsewhere.
+            int i = free_slot;
+            while ((owner[i] = parent[i]) != root) i = via[owner[i]];
+        } else {
+            // All conflicts are inside this group. Further trials already
+            // clear these new points since they came from the same sweep.
+            for (int k = 1; k < end; ++k) {
+                int i = via[queue[k]];
+                cells[i] = trial[queue[k]];
+                owner[i] = REPLACED;
+            }
+            cells[count++] = trial[root];
+        }
+    }
+    return count;
+}
+
+// Separate neighboring centers and push them off signs. The provisional
+// points never reach the display or click map. Local contacts limit work;
+// verify each survivor against all reservations and accepted points.
+typedef struct { uint16_t a, b; } Contact;
+
+static int separate_cells(const Layout *layout, Vector2 *points, int n, Vector2 *out, int room)
+{
+    enum { CONTACTS = 10*PICKUP_CAPACITY, ROUNDS = 34, STEPS = 36, RAMP = 20 };
+    _Static_assert(PICKUP_CAPACITY <= UINT16_MAX && MAX_RESERVED <= UINT16_MAX, "Extend contact indices");
+    Contact contacts[CONTACTS];
+    bool removed[PICKUP_CAPACITY] = {0};
+    int pairs = 0, boxes = CONTACTS;
+    Rectangle area = layout->area;
+    float left = area.x+12, right = area.x+area.width-12;
+    float top = area.y+12, bottom = area.y+area.height-12;
+    int remaining = n, best = 0;
+    for (int round = 0; round < ROUNDS && remaining > best; ++round) {
+        // Refresh local contacts every other round. The initial push can
+        // reach farther than the small adjustments in the following rounds.
+        if (!(round%2)) {
+            pairs = 0;
+            boxes = CONTACTS;
+            float reach = round ? 28 : 36, pad = round ? 18 : 20;
+            for (int i = 0; i < n; ++i) {
+                if (removed[i]) continue;
+                Vector2 p = points[i];
+                for (int j = i-1; j >= 0; --j) {
+                    if (points[j].x+reach+(round ? 42 : 8) < p.x) break;
+                    if (removed[j] || distance_squared(p,points[j]) >= reach*reach) continue;
+                    if (pairs == boxes) return best;
+                    contacts[pairs++] = (Contact){i,j};
+                }
+                for (int j = 0; j < layout->occupied; ++j) {
+                    Rectangle b = layout->reserved[j];
+                    if (p.x+pad <= b.x || p.x-pad >= b.x+b.width ||
+                        p.y+pad <= b.y || p.y-pad >= b.y+b.height) continue;
+                    if (pairs == boxes) return best;
+                    contacts[--boxes] = (Contact){i,j};
+                }
+            }
+        }
+        float pressure[PICKUP_CAPACITY] = {0};
+        const float relax = round == ROUNDS-1 ? 1.42f : 1.74f;
+        for (int step = 0; step < STEPS; ++step) {
+            // Increase spacing gradually to avoid displacing an entire row.
+            float diameter = 20.015f;
+            if (!round && step < RAMP) diameter = trial_diameter+(diameter-trial_diameter)*(step+1)/RAMP;
+            for (int i = 0; i < pairs; ++i) {
+                int a = contacts[i].a, b = contacts[i].b;
+                float x = points[a].x-points[b].x, y = points[a].y-points[b].y;
+                float d = x*x+y*y;
+                if (d >= diameter*diameter || !d || removed[a] || removed[b]) continue;
+                float push = .5f*relax*(diameter/sqrtf(d)-1);
+                points[a].x += push*x;
+                points[a].y += push*y;
+                points[b].x -= push*x;
+                points[b].y -= push*y;
+                if (step == STEPS-1) {
+                    pressure[a] += push;
+                    pressure[b] += push;
+                }
+            }
+            for (int i = CONTACTS-1; i >= boxes; --i) {
+                Vector2 *p = &points[contacts[i].a];
+                Rectangle b = layout->reserved[contacts[i].b];
+                float x = p->x < b.x ? p->x-b.x : p->x > b.x+b.width ? p->x-b.x-b.width : 0;
+                float y = p->y < b.y ? p->y-b.y : p->y > b.y+b.height ? p->y-b.y-b.height : 0;
+                float d = x*x+y*y;
+                if (d >= 12.01f*12.01f || !d) continue;
+                float push = relax*(12.01f/sqrtf(d)-1);
+                p->x += push*x;
+                p->y += push*y;
+            }
+            for (int i = 0; i < n; ++i) {
+                Vector2 *p = points+i;
+                if (p->x < left) p->x = left;
+                if (p->x > right) p->x = right;
+                if (p->y < top) p->y = top;
+                if (p->y > bottom) p->y = bottom;
+            }
+        }
+        int active = 0;
+        for (int i = 0; i < n; ++i) active += pressure[i] > .0001f;
+        if (active < 110 || round == ROUNDS-1) {
+            Vector2 clear[PICKUP_CAPACITY];
+            float rightmost[PICKUP_CAPACITY];
+            int count = 0;
+            for (int i = 0; i < n && count < room; ++i) {
+                if (removed[i] || !clear_of_hud(layout,points[i],12.001f)) continue;
+                // The sweep is still roughly left to right. Only skip a
+                // prefix if its *furthest* point is safely out of reach.
+                bool blocked = false;
+                for (int j = count-1; j >= 0 && rightmost[j]+21 >= points[i].x; --j) {
+                    if (distance_squared(points[i],clear[j]) > clear_squared) continue;
+                    blocked = true;
+                    break;
+                }
+                if (blocked) continue;
+                rightmost[count] = count && rightmost[count-1] > points[i].x ? rightmost[count-1] : points[i].x;
+                clear[count++] = points[i];
+            }
+            if (count > best) {
+                memcpy(out,clear,count*sizeof *out);
+                best = count;
+            }
+            if (best == room) break;
+        }
+        // Release just the most crowded point. Removing several at once
+        // can lose a pickup when the rest would have settled on their own.
+        int index = -1;
+        float high = .0004f;
+        for (int i = 0; i < n; ++i) {
+            if (pressure[i] <= high) continue;
+            high = pressure[i];
+            index = i;
+        }
+        if (index >= 0) {
+            removed[index] = true;
+            --remaining;
+        }
+    }
+    return best;
+}
+
+static int spread_pickups(Layout *layout, Vector2 *grid, Vector2 **cells, int count)
+{
+    Rectangle toast = layout->reserved[0];
+    if (toast.width > TOAST_TEXT+2*TOAST_PAD || toast.width < 384) return count;
+    int board = layout->discovery;
+    Rectangle previous = layout->reserved[board];
+    if (board) layout->reserved[board] = discovery_box(true);
+    layout->reserved[0] = (Rectangle){445,toast.y-6,390,61};
+    Vector2 *retry = *cells == grid ? grid+PICKUP_CAPACITY : grid;
+    int rim = above_rail(layout,retry,0);
+    rim = beside_build(layout,retry,rim,true);
+    rim = rail_gaps(layout,retry,rim);
+    rim = lower_gaps(layout,retry,rim,true);
+    rim = last_gaps(layout,retry,rim);
+    // The street stays between y=108 and 564 at the minimum viewport.
+    // Every rim position is at least 20.5 units away from that band.
+    int best = 0, room = layout->count-rim;
+    for (int pass = 0; pass < 4 && best < room; ++pass) {
+        Vector2 points[PICKUP_CAPACITY], trial[PICKUP_CAPACITY];
+        int n = gap_cells(layout,points,pass < 2 ? 40 : 48,!(pass%2),trial_diameter);
+        int clear = separate_cells(layout,points,n,trial,room);
+        best = combine_cells(retry+rim,best,trial,clear,room);
+    }
+    if (rim+best > count) {
+        layout->reserved[0] = (Rectangle){448,toast.y,384,52};
+        *cells = retry;
+        return rim+best;
+    }
+    if (board) layout->reserved[board] = previous;
+    layout->reserved[0] = toast;
     return count;
 }
 
@@ -516,18 +760,20 @@ static void place_markers(Layout *layout)
         Vector2 *packed = cells == grid ? grid+PICKUP_CAPACITY : grid;
         int sweep = pass % 3;
         int n = pass <= 2 ? packed_cells(layout,packed,pass) :
-                gap_cells(layout,packed,sweep == 0 ? 40 : 60,sweep != 1);
+                gap_cells(layout,packed,sweep == 0 ? 40 : 60,sweep != 1,20.01f);
         if (n > count) {
             cells = packed;
             count = n;
         }
     }
     if (count < layout->count) count = above_rail(layout,cells,count);
-    if (count < layout->count) count = beside_build(layout,cells,count);
+    if (count < layout->count) count = beside_build(layout,cells,count,false);
     if (count < layout->count) count = rail_gaps(layout,cells,count);
-    if (count < layout->count) count = lower_gaps(layout,cells,count);
+    if (count < layout->count) count = lower_gaps(layout,cells,count,false);
     if (count < layout->count) count = beside_toast(layout,cells,count);
     if (count < layout->count) count = fit_banners(layout,grid,&cells,count);
+    if (count < layout->count) count = last_gaps(layout,cells,count);
+    if (count < layout->count) count = spread_pickups(layout,grid,&cells,count);
     if (count < layout->count) layout->count = count;
     for (int i = 0; i < layout->count; ++i) {
         Marker *m = &layout->markers[i];

@@ -1601,7 +1601,7 @@ static void full_city_garden(void)
     game.batch_shift = true;
     CHECK(!strcmp(ui_planting_caption(&game,1,24),"Review x24"));
     press(1064,580,ACT_START_ALL);
-    CHECK(game.panel == PLANT_PANEL && game.planting.maximum == 24 && game.planting.empty == 0xffffffu);
+    CHECK(game.panel == PLANT_PANEL && game.planting.maximum == 24 && game.planting.empty.words[0] == 0xffffffu);
     // Same balance, only the highest ordinal changed. Don't redirect a stale order.
     CHECK(day_start(d,83,POTATO));
     k->coins = coins;
@@ -2465,7 +2465,7 @@ static void full_city_pots(int pots)
         CHECK(game.station == POTS && game.slot == -1);
     }
     garden_click(1064,plant_y,ACT_START_ALL,KEY_LEFT_SHIFT);
-    CHECK(game.panel == PLANT_PANEL && game.planting.empty == all && !game.planting.empty_hi);
+    CHECK(game.panel == PLANT_PANEL && game.planting.empty.words[0] == all && !game.planting.empty.words[1]);
     CHECK(game.planting.count == pots && planting_current(&game));
     CHECK(day_start(d,slot,CUP_CORAL));
     k->coins = coins; // Only the highest ordinal changed; do not redirect this order.
@@ -2570,7 +2570,7 @@ static void full_city_pots(int pots)
         CHECK(game.garden_page == 1 && available_slot(&game) == job_slot(POTS,24));
         k->coins = 60;
         garden_click(1064,plant_y,ACT_START_ALL,KEY_RIGHT_SHIFT);
-        CHECK(game.planting.count == 3 && game.planting.empty == all && planting_current(&game));
+        CHECK(game.planting.count == 3 && game.planting.empty.words[0] == all && planting_current(&game));
         garden_click(807,480,ACT_PLANT_CONFIRM,0);
         all &= ~UINT64_C(7);
         remaining -= 3;
@@ -2578,7 +2578,7 @@ static void full_city_pots(int pots)
     }
     k->coins = 20*remaining;
     garden_click(1064,plant_y,ACT_START_ALL,KEY_LEFT_SHIFT);
-    CHECK(game.planting.count == remaining && game.planting.empty == all && planting_current(&game));
+    CHECK(game.planting.count == remaining && game.planting.empty.words[0] == all && planting_current(&game));
     garden_click(807,480,ACT_PLANT_CONFIRM,0);
     CHECK(!k->coins && !empty_planting_slots(d,POTS) && k->jobs[slot].food == SEA_FLOWER && day_valid(d));
     CHECK(!memcmp(gifts,d->gifts,sizeof gifts));
@@ -3041,7 +3041,7 @@ static void paged_garden(void)
     int coins = k->coins;
     k->coins = 36;
     garden_click(756,592,ACT_START_ALL,KEY_RIGHT_SHIFT);
-    CHECK(game.panel == PLANT_PANEL && game.planting.empty == all && game.planting.maximum == 3);
+    CHECK(game.panel == PLANT_PANEL && game.planting.empty.words[0] == all && game.planting.maximum == 3);
     editor_action(&game,left);
     CHECK(game.garden_page == 1 && planting_current(&game));
     Vector2 confirm = {804,484};
@@ -3111,7 +3111,7 @@ static void paged_garden(void)
     for (int i = 1; i < 24; ++i) CHECK(day_start(d,job_slot(FARM,i),POTATO));
     garden_click(1064,532,ACT_BLOCK,0);
     garden_click(1064,532,ACT_START_ALL,KEY_RIGHT_SHIFT);
-    CHECK(game.panel == PLANT_PANEL && game.planting.count == 24 && game.planting.empty == all-(all>>24));
+    CHECK(game.panel == PLANT_PANEL && game.planting.count == 24 && game.planting.empty.words[0] == all-(all>>24));
     garden_click(408,480,ACT_CLOSE,0);
     garden_click(1170,106,ACT_CLOSE,0);
     story_click(&game,2);
@@ -3160,8 +3160,8 @@ static void paged_garden(void)
 
 static void check_plot_vacancies(uint64_t low, uint64_t high)
 {
-    PlantingMask empty = planting_mask(&game.day,FARM);
-    CHECK(empty.low == low && empty.high == high);
+    PlotMask empty = planting_mask(&game.day,FARM);
+    CHECK(empty.words[0] == low && empty.words[1] == high);
 }
 
 // Fill plots 1–64, then change a vacancy on the third page during confirmation.
@@ -3171,7 +3171,7 @@ static void high_plot_vacancies(void)
     Kitchen *k = &d->kitchen, before = *k;
     k->coins = 64*12;
     garden_click(1064,592,ACT_START_ALL,KEY_RIGHT_SHIFT);
-    CHECK(game.planting.maximum == 64 && game.planting.empty == UINT64_MAX && game.planting.empty_hi == 0xff);
+    CHECK(game.planting.maximum == 64 && game.planting.empty.words[0] == UINT64_MAX && game.planting.empty.words[1] == 0xff);
     garden_click(804,484,ACT_PLANT_CONFIRM,0);
     check_plot_vacancies(0,0xff);
     CHECK(!k->coins && available_slot(&game) == 148 && !strcmp(ui_planting_caption(&game,65,1),"Plant on 65"));
@@ -3184,7 +3184,7 @@ static void high_plot_vacancies(void)
     garden_click(210,182,ACT_GARDEN_PAGE,0);
     garden_click(1064,592,ACT_BLOCK,0);
     garden_click(1064,592,ACT_START_ALL,KEY_LEFT_SHIFT);
-    CHECK(game.planting.count == 7 && !game.planting.empty && game.planting.empty_hi == 0xfe);
+    CHECK(game.planting.count == 7 && !game.planting.empty.words[0] && game.planting.empty.words[1] == 0xfe);
     Vector2 confirm = {804,484};
     drag(1,confirm);
     Action stale = game.pressed_action;
@@ -3200,7 +3200,7 @@ static void high_plot_vacancies(void)
     CHECK(game.panel == PRODUCTION_PANEL && !game.garden_page && k->coins == 7*12);
     check_plot_vacancies(0,0x7f);
     garden_click(1064,592,ACT_START_ALL,KEY_LEFT_SHIFT);
-    CHECK(game.planting.count == 7 && game.planting.empty_hi == 0x7f && planting_current(&game));
+    CHECK(game.planting.count == 7 && game.planting.empty.words[1] == 0x7f && planting_current(&game));
     garden_click(804,484,ACT_PLANT_CONFIRM,0);
     check_plot_vacancies(0,0);
     CHECK(!k->coins && k->jobs[148].food == FOOD_KELP && k->jobs[154].food == FOOD_KELP);
@@ -3214,9 +3214,9 @@ static void third_garden_page(int plots)
     FirstDay *d = &game.day, empty = *d;
     Kitchen *k = &d->kitchen;
     int coins = k->coins, slot = job_slot(FARM,plots-1), span = plots-48;
-    PlantingMask all = planting_mask(d,FARM), except_last = all;
-    plot_mask_set(&except_last.low,&except_last.high,plots-1,false);
-    CHECK(all.low == (plots == 60 ? (UINT64_C(1)<<60)-1 : UINT64_MAX) && all.high == (plots == 60 ? 0 : 0xff));
+    PlotMask all = planting_mask(d,FARM), except_last = all;
+    plot_mask_set(&except_last,plots-1,false);
+    CHECK(all.words[0] == (plots == 60 ? (UINT64_C(1)<<60)-1 : UINT64_MAX) && all.words[1] == (plots == 60 ? 0 : 0xff));
     CHECK(city_occupied_homes(game.city) == (plots == 60 ? 45u : 55u));
     CHECK(city_served(game.city) == (plots == 60 ? 400u : 500u));
     story_click(&game,2);
@@ -3264,12 +3264,12 @@ static void third_garden_page(int plots)
     CHECK(day_start(d,slot,POTATO));
     garden_click(1064,592,ACT_START_ALL,KEY_RIGHT_SHIFT);
     Action confirm = button_at(804,484,ACT_PLANT_CONFIRM);
-    CHECK(game.planting.maximum == plots-1 && game.planting.empty == except_last.low &&
-          game.planting.empty_hi == except_last.high);
+    CHECK(game.planting.maximum == plots-1 && game.planting.empty.words[0] == except_last.words[0] &&
+          game.planting.empty.words[1] == except_last.words[1]);
     d->extra_plots[plots-1-START_PLOTS] = (Cell){-1,-1};
     --d->city_plots;
     k->jobs[slot] = (Job){-1,0};
-    check_plot_vacancies(game.planting.empty,game.planting.empty_hi);
+    check_plot_vacancies(game.planting.empty.words[0],game.planting.empty.words[1]);
     CHECK(!planting_current(&game));
     press(804,484,ACT_BLOCK);
     editor_action(&game,confirm);
@@ -3278,19 +3278,19 @@ static void third_garden_page(int plots)
 
     // A reduced Seed Shop order starts in purchase order, from any page.
     garden_click(1064,592,ACT_START_ALL,KEY_LEFT_SHIFT);
-    CHECK(game.planting.empty_hi == all.high && planting_current(&game));
+    CHECK(game.planting.empty.words[1] == all.words[1] && planting_current(&game));
     CHECK(!strcmp(ui_planting_caption(&game,49,game.planting.count),plots == 60 ? "Review x60" : "Review x72"));
-    game.planting.empty_hi ^= 1u << 7; // A stale vacancy at ordinal 71, with identical low bits.
+    game.planting.empty.words[1] ^= 1u << 7; // A stale vacancy at ordinal 71, with identical low bits.
     CHECK(!planting_current(&game));
     editor_action(&game,(Action){ACT_PLANT_CONFIRM,game.planting.serial});
     CHECK(game.panel == PRODUCTION_PANEL && k->coins == coins);
     garden_click(1064,592,ACT_START_ALL,KEY_LEFT_SHIFT);
-    CHECK(game.planting.empty_hi == all.high && planting_current(&game));
-    CHECK(game.planting.maximum == plots && game.planting.empty == all.low && k->coins == coins);
+    CHECK(game.planting.empty.words[1] == all.words[1] && planting_current(&game));
+    CHECK(game.planting.maximum == plots && game.planting.empty.words[0] == all.words[0] && k->coins == coins);
     garden_click(466,264,ACT_PLANT_DELTA,0);
     garden_click(804,484,ACT_PLANT_CONFIRM,0);
     CHECK(k->coins == coins-(plots-1)*12);
-    check_plot_vacancies(all.low ^ except_last.low,all.high ^ except_last.high);
+    check_plot_vacancies(all.words[0] ^ except_last.words[0],all.words[1] ^ except_last.words[1]);
     CHECK(k->jobs[113].food == FOOD_KELP && k->jobs[126].food == FOOD_KELP && k->jobs[136].food == FOOD_KELP);
     CHECK(k->jobs[114].food < 0 && k->jobs[125].food < 0 && k->jobs[138].food < 0);
     if (plots == 72) CHECK(k->jobs[143].food < 0 && k->jobs[144].food == FOOD_KELP && k->jobs[156].food < 0);
@@ -3313,7 +3313,7 @@ static void third_garden_page(int plots)
         garden_click(714,630,ACT_CONFIRM,0);
         reload_expansion("BBCT");
         CHECK(address && city_at(game.city,(Cell){-1,-1}) == address && !city_at(game.city,old));
-        CHECK(!d->seam_plots && d->seam_plots_hi == (1u<<4) && k->jobs[155].ticks == 1);
+        CHECK(!d->seam_plots.words[0] && d->seam_plots.words[1] == (1u<<4) && k->jobs[155].ticks == 1);
     }
     story_click(&game,2);
     CHECK(game.garden_page == 2 && garden_status(&game,2).next_ticks == 1);
@@ -3374,7 +3374,7 @@ static void third_garden_page(int plots)
     CHECK(game.slot == slot && !game.garden_page && available_slot(&game) == -1);
     garden_click(730,202,ACT_COLLECT_ALL,KEY_RIGHT_SHIFT);
     CHECK(k->stock[FOOD_KELP] == 2*plots && d->kelp_harvests == plots);
-    check_plot_vacancies(all.low,all.high);
+    check_plot_vacancies(all.words[0],all.words[1]);
     garden_click(1064,486,ACT_START_JOB,0);
     CHECK(k->jobs[slot].food == ONION && k->jobs[0].food < 0 && day_production_step(d,120*SIM_HZ,false));
     CHECK(garden_click(730,202,ACT_COLLECT,0).value == slot && available_slot(&game) == slot);
@@ -3413,7 +3413,7 @@ static void fourth_garden_page(int plots)
     check_plot_vacancies(UINT64_MAX,high);
     CHECK(day_start(d,162,FOOD_KELP));
     garden_click(1064,592,ACT_START_ALL,KEY_LEFT_SHIFT);
-    CHECK(game.planting.count == plots-1 && game.planting.empty_hi == (high ^ (1u<<8)));
+    CHECK(game.planting.count == plots-1 && game.planting.empty.words[1] == (high ^ (1u<<8)));
     Action order = button_at(804,484,ACT_PLANT_CONFIRM);
     int coins = k->coins;
     // Swapping plot 73 with the last one changes only the high vacancy word.
@@ -3435,7 +3435,7 @@ static void fourth_garden_page(int plots)
     k->jobs[slot].ticks = 1;
     reload_expansion(full ? "BBCX" : "BBCV");
     CHECK(address && city_at(game.city,(Cell){-1,-1}) == address && !city_at(game.city,old));
-    CHECK(!d->seam_plots && d->seam_plots_hi == (1u << (full ? 28 : 16)));
+    CHECK(!d->seam_plots.words[0] && d->seam_plots.words[1] == (1u << (full ? 28 : 16)));
     CHECK(k->jobs[slot].food == FOOD_KELP && k->jobs[slot].ticks == 1);
     story_click(&game,2);
     CHECK(game.garden_page == 3 && garden_status(&game,3).next_ticks == 1);

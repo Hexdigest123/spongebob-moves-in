@@ -152,11 +152,12 @@ static void test_collisions(void)
     CHECK(town_check(&t, sizes, (Object){HOUSE, 21, 20}, -1) == PLACE_OK);
 
     Town full = {0};
-    for (int i = 0; i < MAX_OBJECTS; i++)
+    for (int i = 0; i < SANDBOX_LIMIT; i++)
         town_place(&full, sizes, (Object){LAMP, i % TOWN_SIZE, i / TOWN_SIZE}, -1);
-    CHECK(full.count == MAX_OBJECTS);
+    CHECK(full.count == 512 && SANDBOX_LIMIT == 512);
     CHECK(town_check(&full, sizes, (Object){LAMP, 0, 30}, -1) == PLACE_FULL);
-    CHECK(!town_place(&full, sizes, (Object){LAMP, 0, 30}, -1) && full.count == MAX_OBJECTS);
+    CHECK(!town_place(&full, sizes, (Object){LAMP, 0, 30}, -1) && full.count == SANDBOX_LIMIT);
+    CHECK(town_check_extended(&full,sizes,(Object){LAMP,0,30},-1,sizes[LAMP],0) == PLACE_OK);
     CHECK(town_place(&full, sizes, (Object){LAMP, 0, 30}, 0)); /* moving still works */
 }
 

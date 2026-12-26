@@ -1722,12 +1722,6 @@ int planting_room(const Game *g, int food)
     return room > 0 ? room-room%yield : 0;
 }
 
-static bool same_vacancies(const Game *g)
-{
-    PlantingMask empty = planting_mask(&g->day,g->station);
-    return g->planting.empty == empty.low && g->planting.empty_hi == empty.high;
-}
-
 bool planting_current(const Game *g)
 {
     int food = g->planting.food;
@@ -1737,7 +1731,8 @@ bool planting_current(const Game *g)
            review_planting(g) && planting_selection(g) && day_recipe(&g->day,food) &&
            g->planting.count > 0 && g->planting.count <= g->planting.maximum &&
            g->day.kitchen.coins == g->planting.balance &&
-           g->planting.slots == day_slots(&g->day,g->station) && same_vacancies(g);
+           g->planting.slots == day_slots(&g->day,g->station) &&
+           plot_mask_equal(g->planting.empty,planting_mask(&g->day,g->station));
 }
 
 static int plant_batch(Game *g, int food, int *vacant)
@@ -1756,9 +1751,7 @@ static int plant_batch(Game *g, int food, int *vacant)
         g->planting.shop = planting_shop(g);
         g->planting.maximum = g->planting.count = count;
         g->planting.balance = g->day.kitchen.coins;
-        PlantingMask empty = planting_mask(&g->day,g->station);
-        g->planting.empty = empty.low;
-        g->planting.empty_hi = empty.high;
+        g->planting.empty = planting_mask(&g->day,g->station);
         g->panel = PLANT_PANEL;
         g->cue = CUE_OPEN;
         g->message_time = 0;

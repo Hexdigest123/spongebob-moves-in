@@ -1102,13 +1102,15 @@ static void gift_production(void)
 
 static void add_pot(City *city, int i)
 {
-    const int first_job[] = {52,84,114,120,138,156,174,192,210,228};
+    const int first_job[] = {52,84,114,120,138,156,174,192,210,228,246};
     // Continue the second row to the left, clear of the homes' doorways.
     Object pot = i < TOWN_SIZE ? (Object){FLOWER_POT,(1+i)%TOWN_SIZE,8} :
                  i < 42 ? (Object){FLOWER_POT,28+i-TOWN_SIZE,7} : (Object){FLOWER_POT,22+i-42,7};
     if (i >= 48) {
-        pot.x = 21;
-        while (pot.x && city_check_story(city,&town,pot,-1,0) != PLACE_OK) --pot.x;
+        for (int n = 0; n < 8*TOWN_SIZE; ++n) {
+            pot = (Object){FLOWER_POT,(21+TOWN_SIZE-n%TOWN_SIZE)%TOWN_SIZE,7-n/TOWN_SIZE};
+            if (city_check_story(city,&town,pot,-1,0) == PLACE_OK) break;
+        }
     }
     int lot = pot_lot(i), slot = job_slot(POTS,i);
     int coins = day.kitchen.coins, xp = day.kitchen.xp;
@@ -1129,9 +1131,9 @@ static City *twelve_pots(void)
 {
     City *city = shake_ready();
     start_fifteenth_house(city);
-    CHECK(POT_COUNT == 6 && CITY_POT_STEP == 6 && CITY_POTS == 54 && POT_LIMIT == 60);
-    CHECK(FIRST_CITY_POT == 52 && FIRST_EXTRA_POT == 58 && LAST_CITY_POT == 105);
-    CHECK(LOT_COUNT == 106 && JOB_COUNT == 234 && GIFT_SLOTS == 7);
+    CHECK(POT_COUNT == 6 && CITY_POT_STEP == 6 && CITY_POTS == 60 && POT_LIMIT == 66);
+    CHECK(FIRST_CITY_POT == 52 && FIRST_EXTRA_POT == 58 && LAST_CITY_POT == 111);
+    CHECK(LOT_COUNT == 112 && JOB_COUNT == 252 && GIFT_SLOTS == 7);
     CHECK(!day_recipe(&day,SEA_FLOWER) && !day_recipe(&day,CUP_CORAL) && !day_recipe(&day,BOUQUET));
     place(FLOWER_SHOP);
     CHECK(city_sync_story(city,&town) && !day_unlocked(&day,PERFUME_LOT));
@@ -1204,7 +1206,7 @@ static void check_magic(const char *path, const char *version)
 static const struct { const char *site, *full_pots; } versions[] = {
     [5] = {"BBCP","BBCQ"}, [6] = {"BBCS","BBCT"}, [7] = {"BBCU","BBCV"},
     [8] = {"BBCW","BBCX"}, [9] = {"BBCY","BBCZ"}, [10] = {"BBCa","BBCb"},
-    [11] = {"BBCc","BBCc"}
+    [11] = {"BBCc","BBCd"}
 };
 
 static void resume_gift_sites(City *city, int number, CityId flower, CityId perfume)
@@ -2366,20 +2368,20 @@ static void branch_targets(void)
     CHECK(!branch_sites_any(branch_site_bit((Station)-1,3)) && !branch_target(STATION_COUNT,2));
     CHECK(BRANCH_LIMIT == 11 && branch_target(GRILL,2) == LOT_COUNT+1);
     CHECK(BRANCH_SITE_COUNT == 80 && BRANCH_SITE_WORDS == 3);
-    CHECK(branch_target(GRILL,7) == 147 && branch_target(PERFUMERY,7) == 154);
+    CHECK(branch_target(GRILL,7) == 153 && branch_target(PERFUMERY,7) == 160);
     const Station order[] = {GRILL,SHAKE_BAR,OVEN,FRUIT,JUICER,FREEZER,FLORIST,PERFUMERY};
     for (int i = 0; i < 8; ++i) {
         BranchSites eighth = {{0,UINT32_C(1) << (16+i)}}; // Construction bits 48–55.
         BranchSites ninth = {{0,UINT32_C(1) << (24+i)}};  // Construction bits 56–63.
         BranchSites tenth = {{0,0,UINT32_C(1) << i}};     // Construction bits 64–71.
         BranchSites eleventh = {{0,0,UINT32_C(1) << (8+i)}}; // Construction bits 72–79.
-        CHECK(branch_target(order[i],8) == 155+i && branch_sites_equal(branch_site_bit(order[i],8),eighth));
-        CHECK(branch_target(order[i],9) == 163+i && branch_sites_equal(branch_site_bit(order[i],9),ninth));
-        CHECK(branch_target(order[i],10) == 171+i && branch_sites_equal(branch_site_bit(order[i],10),tenth));
-        CHECK(branch_target(order[i],11) == 179+i && branch_sites_equal(branch_site_bit(order[i],11),eleventh));
+        CHECK(branch_target(order[i],8) == 161+i && branch_sites_equal(branch_site_bit(order[i],8),eighth));
+        CHECK(branch_target(order[i],9) == 169+i && branch_sites_equal(branch_site_bit(order[i],9),ninth));
+        CHECK(branch_target(order[i],10) == 177+i && branch_sites_equal(branch_site_bit(order[i],10),tenth));
+        CHECK(branch_target(order[i],11) == 185+i && branch_sites_equal(branch_site_bit(order[i],11),eleventh));
     }
-    CHECK(PLOT_COUNT+CITY_PLOTS == 120 && TREE_LIMIT == 240 && POT_LIMIT == 60);
-    for (int lot = 70; lot <= 105; ++lot) {
+    CHECK(PLOT_COUNT+CITY_PLOTS == 132 && TREE_LIMIT == 264 && POT_LIMIT == 66);
+    for (int lot = 70; lot <= 111; ++lot) {
         CHECK(branch_builder_station(lot+1) == STATION_COUNT && !branch_builder_number(-(lot+1)));
     }
     BranchSites bit31 = {{UINT32_C(1)<<31}};
@@ -2473,6 +2475,8 @@ int main(void)
     expanded_gifts(true,54);
     expanded_gifts(false,60);
     expanded_gifts(true,60);
+    expanded_gifts(false,66);
+    expanded_gifts(true,66);
     pantry_production();
     freezer_slots();
     cold_production();

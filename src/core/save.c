@@ -178,7 +178,7 @@ static bool write_town_locked(const Town *t, const char *path)
 bool town_save(const Town *t, const char *path)
 {
     SaveLock lock;
-    if (!t || t->count < 0 || t->count > MAX_OBJECTS || save_lock(&lock,path) != SAVE_LOCKED)
+    if (!t || t->count < 0 || t->count > SANDBOX_LIMIT || save_lock(&lock,path) != SAVE_LOCKED)
         return false;
     bool ok = write_town_locked(t,path);
     save_unlock(&lock);
@@ -226,7 +226,7 @@ static bool parse_town(FILE *f, Town *next, const Footprint *sizes)
         || !parse_ints(line + header, &version, 1) || version < 1 || version > 4)
         return false;
     if (!read_line(f, line, sizeof line) || strncmp(line, "objects ", 8) != 0
-        || !parse_ints(line + 8, &count, 1) || count < 0 || count > MAX_OBJECTS)
+        || !parse_ints(line + 8, &count, 1) || count < 0 || count > SANDBOX_LIMIT)
         return false;
 
     /* Validate kind, bounds and overlap with the saved facing. */

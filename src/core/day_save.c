@@ -1548,8 +1548,8 @@ bool day_write_locked(const FirstDay *day, const char *path, uint32_t *hash)
     if (!day || day->city_plots || branch_sites_any(day->branch_sites) ||
         city_orchard(day) || day_placed(day,FIRST_CITY_POT) ||
         day->extra_pot_seams || day->extra_pot_flips || day->outer_parcels || day->outer_cleared ||
-        day->signed_layout || day->outer_campus || day->seam_lots || day->seam_plots ||
-        day->seam_plots_hi || !path || !*path)
+        day->signed_layout || day->outer_campus || day->seam_lots || plot_mask_any(day->seam_plots) ||
+        !path || !*path)
         return false;
     char tmp[4096];
     int n = snprintf(tmp, sizeof tmp, "%s.tmp", path);
@@ -1618,15 +1618,14 @@ bool day_decode_city(FirstDay *day, const uint8_t *data, size_t size, int outer_
     if (!outer_parcels) {
         if (outer_cleared) return false;
         if (layout && ((!layout->city_plots && !layout->orchard_count && !layout->city_pots) ||
-            layout->seam_lots || layout->seam_plots || layout->seam_plots_hi || layout->outer_campus))
+            layout->seam_lots || plot_mask_any(layout->seam_plots) || layout->outer_campus))
             return false;
     }
     int paid_pots = layout ? layout->city_pots : 0;
     int orchard_count = layout ? layout->orchard_count : 0;
     if ((unsigned)paid_pots > CITY_POTS || (unsigned)orchard_count > TREE_LIMIT) return false;
     if (layout && ((unsigned)layout->city_plots > CITY_PLOTS ||
-                   !plot_mask_fits(layout->seam_plots,layout->seam_plots_hi,
-                                   STORY_EXTRA_PLOTS+layout->city_plots))) return false;
+                   !plot_mask_fits(layout->seam_plots,STORY_EXTRA_PLOTS+layout->city_plots))) return false;
     int version;
     if (!memcmp(data, "BBED", 4)) version = 49;
     else if (!memcmp(data, "BBEC", 4)) version = 48;
@@ -1704,7 +1703,6 @@ bool day_decode_city(FirstDay *day, const uint8_t *data, size_t size, int outer_
         next.signed_layout = outer_parcels > 0;
         next.seam_lots = layout->seam_lots;
         next.seam_plots = layout->seam_plots;
-        next.seam_plots_hi = layout->seam_plots_hi;
         next.outer_campus = layout->outer_campus;
         next.city_plots = layout->city_plots;
         // Restore by plot ordinal to skip the interleaved paid pot jobs.
@@ -2055,7 +2053,7 @@ bool day_decode_city(FirstDay *day, const uint8_t *data, size_t size, int outer_
     // Standalone saves and earlier City formats must keep the original limit.
     if (city_orchard(&next) != (orchard_count > 0) ||
         (orchard_count && orchard_count != day_trees(&next,-1))) return false;
-    if (next.seam_lots || next.seam_plots || next.seam_plots_hi || next.extra_pot_seams) {
+    if (next.seam_lots || plot_mask_any(next.seam_plots) || next.extra_pot_seams) {
         // A mask cannot create a lot or plot missing from this image version.
         int *extension[BBD7_FIELDS];
         bbd7_fields(&next,extension);

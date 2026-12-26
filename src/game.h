@@ -201,7 +201,7 @@ typedef struct {
     struct {
         int serial, food, index, slot, slots, count, maximum, balance;
         CityId shop; // Manage pots can open at several addresses with the same Story index.
-        uint64_t empty, empty_hi; // Bit per plot or pot ordinal, independent of the job slot IDs.
+        PlotMask empty; // Bit per plot or pot ordinal, independent of the job slot IDs.
     } planting;
     int plot_number, plot_cost; // Build quote for a new plot; moves are free.
     int pot_offer; // Exact lot quoted before placement, including the free pots.
@@ -404,24 +404,22 @@ static inline int pot_number(const Game *g, int index)
     return o.kind == FLOWER_POT ? day_pot_at(&g->day,(Cell){o.x,o.y})+1 : 0;
 }
 
-typedef struct { uint64_t low, high; } PlantingMask;
-
-static inline PlantingMask planting_mask(const FirstDay *day, Station station)
+static inline PlotMask planting_mask(const FirstDay *day, Station station)
 {
     _Static_assert(PLOT_COUNT+CITY_PLOTS <= PLOT_MASK_BITS && (int)POT_LIMIT <= PLOT_MASK_BITS,
                    "Extend planting mask");
-    PlantingMask empty = {0};
+    PlotMask empty = {0};
     int count = day_slots(day,station);
     for (int i = 0; i < count; ++i)
         if (day->kitchen.jobs[job_slot(station,i)].food < 0)
-            plot_mask_set(&empty.low,&empty.high,i,true);
+            plot_mask_set(&empty,i,true);
     return empty;
 }
 
-// Low 64 ordinals only. A planting confirmation must compare both words.
+// Low 64 ordinals only. A planting confirmation must compare the whole mask.
 static inline uint64_t empty_planting_slots(const FirstDay *day, Station station)
 {
-    return planting_mask(day,station).low;
+    return planting_mask(day,station).words[0];
 }
 
 GardenStatus garden_status(const Game *g, int page);

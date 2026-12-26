@@ -239,7 +239,7 @@ static void check_same(const FirstDay *a, const FirstDay *b)
         CHECK(a->lots[i].x == b->lots[i].x && a->lots[i].y == b->lots[i].y);
         CHECK(a->construction[i] == b->construction[i]);
     }
-    CHECK(a->city_plots == b->city_plots && a->seam_plots == b->seam_plots);
+    CHECK(a->city_plots == b->city_plots && plot_mask_equal(a->seam_plots,b->seam_plots));
     for (int i = 0; i < EXTRA_PLOTS; i++)
         CHECK(a->extra_plots[i].x == b->extra_plots[i].x &&
               a->extra_plots[i].y == b->extra_plots[i].y);

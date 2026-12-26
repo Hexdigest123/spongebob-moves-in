@@ -22,8 +22,8 @@ const char *const resident_names[RESIDENT_COUNT] = {
 #define SIX_POTS(value) value, value, value, value, value, value
 #define PAID_POTS(value) SIX_POTS(value), SIX_POTS(value), SIX_POTS(value), \
                          SIX_POTS(value), SIX_POTS(value), SIX_POTS(value), \
-                         SIX_POTS(value), SIX_POTS(value), SIX_POTS(value)
-_Static_assert(CITY_POT_STEP == 6 && CITY_POTS == 54, "Declare each paid pot in the lot tables");
+                         SIX_POTS(value), SIX_POTS(value), SIX_POTS(value), SIX_POTS(value)
+_Static_assert(CITY_POT_STEP == 6 && CITY_POTS == 60, "Declare each paid pot in the lot tables");
 const int lot_kinds[LOT_COUNT] = {
     PINEAPPLE, DAVE_HOME, BAKERY, ROCK_HOME, MOAI, NET_STORE, FIELDS_SIGN, TREEDOME, JUDY_HOME,
     HARRY_HOME, MARKET, JUICE_BAR, WANTED_POSTER, BUBBLE_STAND, SIGN, HAMMOCK,
@@ -120,7 +120,7 @@ static bool lot_seam(const FirstDay *day, int lot)
 
 static bool plot_seam(const FirstDay *day, int plot)
 {
-    return plot_mask_has(day->seam_plots,day->seam_plots_hi,plot);
+    return plot_mask_has(day->seam_plots,plot);
 }
 
 bool day_placed(const FirstDay *day, int lot)
@@ -604,7 +604,7 @@ static void place_lot(FirstDay *day, int lot, Cell origin, int facing)
 static void place_plot(FirstDay *day, int plot, Cell origin)
 {
     day->extra_plots[plot] = origin;
-    plot_mask_set(&day->seam_plots,&day->seam_plots_hi,plot,sentinel(origin));
+    plot_mask_set(&day->seam_plots,plot,sentinel(origin));
 }
 
 static bool valid_facing(int kind, int facing)
@@ -687,7 +687,7 @@ bool day_town(const FirstDay *day, Town *town)
         KRUSTY_KRAB, CONE_HOME, SEED_SHOP, GARDEN, GARDEN, GARDEN
     };
     if (!valid_sectors(day)) return false;
-    if (!signed_layout(day) && (day->seam_lots || day->seam_plots || day->seam_plots_hi ||
+    if (!signed_layout(day) && (day->seam_lots || plot_mask_any(day->seam_plots) ||
                                 day->extra_pot_seams || day->outer_campus)) return false;
     if (day->outer_campus && !campus_crossing(day->lots[SCHOOL_LOT])) return false;
     if ((day->stored_decor & ~DECOR_MASK) ||
@@ -698,7 +698,7 @@ bool day_town(const FirstDay *day, Town *town)
     _Static_assert((int)EXTRA_PLOTS <= PLOT_MASK_BITS, "Extend plot origin mask");
     if ((day->lot_flips | day->lot_backs | day->seam_lots) & ~(UINT64_MAX >> (64 - FIRST_EXTRA_POT)) ||
         (day->extra_pot_flips | day->extra_pot_seams) >> (LOT_COUNT-FIRST_EXTRA_POT) ||
-        !plot_mask_fits(day->seam_plots,day->seam_plots_hi,EXTRA_PLOTS)) return false;
+        !plot_mask_fits(day->seam_plots,EXTRA_PLOTS)) return false;
     if (((unsigned)day->opening_flips | day->opening_backs) >= (1u << DAY_OPENING)) return false;
     // Both runs form one sequence. The City save checks civilian progress
     // once the households have been read.

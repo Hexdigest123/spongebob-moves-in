@@ -22,45 +22,31 @@ static void expanded(FirstDay *d, Town *t)
 
 static void plot_words(void)
 {
-    uint64_t low = 0, high = 0;
+    PlotMask mask = {0};
     for (unsigned i = 0; i < PLOT_MASK_BITS; ++i) {
-        plot_mask_set(&low,&high,i,true);
-        CHECK(plot_mask_has(low,high,i) && !plot_mask_has(low,high,i ^ 64));
-        CHECK(!plot_mask_fits(low,high,i) && plot_mask_fits(low,high,i+1));
-        plot_mask_set(&low,&high,i,false);
-        CHECK(!low && !high);
+        plot_mask_set(&mask,i,true);
+        CHECK(plot_mask_has(mask,i) && !plot_mask_has(mask,i ^ 64));
+        CHECK(mask.words[i/64] == (UINT64_C(1) << (i%64)));
+        for (unsigned count = 0; count <= PLOT_MASK_BITS; ++count)
+            CHECK(plot_mask_fits(mask,count) == (i < count));
+        plot_mask_set(&mask,i,false);
+        CHECK(!plot_mask_any(mask));
     }
-    plot_mask_set(&low,&high,63,true);
-    plot_mask_set(&low,&high,64,true);
-    plot_mask_set(&low,&high,68,true);
-    CHECK(low == (UINT64_C(1)<<63) && high == 17 && !plot_mask_fits(low,high,64));
-    plot_mask_set(&low,&high,64,false);
-    CHECK(low == (UINT64_C(1)<<63) && high == 16 && plot_mask_fits(low,high,69));
-    plot_mask_set(&low,&high,80,true);
-    CHECK(low == (UINT64_C(1)<<63) && high == ((UINT64_C(1)<<16) | 16));
-    CHECK(!plot_mask_fits(low,high,80) && plot_mask_fits(low,high,EXTRA_PLOTS));
-    plot_mask_set(&low,&high,80,false);
-    plot_mask_set(&low,&high,92,true); // Plot 96 excludes the three opening plots in the save.
-    CHECK(low == (UINT64_C(1)<<63) && high == ((UINT64_C(1)<<28) | 16));
-    CHECK(!plot_mask_fits(low,high,92) && plot_mask_fits(low,high,EXTRA_PLOTS));
-    plot_mask_set(&low,&high,92,false);
-    plot_mask_set(&low,&high,95,true);
-    CHECK(plot_mask_fits(low,high,96));
-    plot_mask_set(&low,&high,96,true);
-    CHECK(high == ((UINT64_C(3)<<31) | 16) && !plot_mask_fits(low,high,96));
-    plot_mask_set(&low,&high,95,false);
-    plot_mask_set(&low,&high,96,false);
-    plot_mask_set(&low,&high,104,true);
-    CHECK(!plot_mask_fits(low,high,104) && plot_mask_fits(low,high,EXTRA_PLOTS));
-    plot_mask_set(&low,&high,104,false);
-    plot_mask_set(&low,&high,116,true);
-    CHECK(!plot_mask_fits(low,high,116) && plot_mask_fits(low,high,EXTRA_PLOTS));
-    plot_mask_set(&low,&high,116,false);
-    plot_mask_set(&low,&high,119,true); // Planting includes the three opening plots.
-    CHECK(!plot_mask_fits(low,high,EXTRA_PLOTS) && plot_mask_fits(low,high,120));
-    plot_mask_set(&low,&high,119,false);
-    plot_mask_set(&low,&high,128,true);
-    CHECK(!plot_mask_has(low,high,128) && high == 16 && !plot_mask_fits(low,high,UINT_MAX));
+    plot_mask_set(&mask,63,true);
+    plot_mask_set(&mask,64,true);
+    plot_mask_set(&mask,127,true);
+    plot_mask_set(&mask,128,true);
+    CHECK(mask.words[0] == (UINT64_C(1)<<63) && mask.words[1] == (mask.words[0] | 1));
+    CHECK(mask.words[2] == 1 && !plot_mask_fits(mask,128) && plot_mask_fits(mask,EXTRA_PLOTS));
+    plot_mask_set(&mask,131,true); // Planting includes the three opening plots.
+    CHECK(!plot_mask_fits(mask,EXTRA_PLOTS) && plot_mask_fits(mask,132));
+    plot_mask_set(&mask,128,false);
+    CHECK(mask.words[2] == 8 && plot_mask_has(mask,64) && plot_mask_has(mask,127));
+    PlotMask before = mask;
+    plot_mask_set(&mask,PLOT_MASK_BITS,true);
+    plot_mask_set(&mask,UINT_MAX,false);
+    CHECK(plot_mask_equal(mask,before) && !plot_mask_has(mask,PLOT_MASK_BITS));
+    CHECK(!plot_mask_has(mask,UINT_MAX) && !plot_mask_fits(mask,UINT_MAX));
 }
 
 static void bounds(void)
@@ -68,7 +54,7 @@ static void bounds(void)
     FirstDay d;
     Town t;
     day_init(&d);
-    CHECK(!d.signed_layout && !d.seam_lots && !d.seam_plots && !d.outer_campus);
+    CHECK(!d.signed_layout && !d.seam_lots && !plot_mask_any(d.seam_plots) && !d.outer_campus);
     CHECK(day_town(&d,&t));
     Object edge = {KRUSTY_KRAB,-3,9};
     d.signed_layout = true;
@@ -206,7 +192,7 @@ static void sentinel_and_storage(void)
         bad.extra_pot_flips = UINT64_C(1) << i;
         CHECK(!day_town(&bad,&t));
     }
-    CHECK(day_move(&d,&t,3,(Cell){-1,-1}) && !d.seam_plots);
+    CHECK(day_move(&d,&t,3,(Cell){-1,-1}) && !plot_mask_any(d.seam_plots));
     CHECK(!day_build(&d,&t,(Object){WANTED_POSTER,-1,-1}));
     CHECK(day_move(&d,&t,3,(Cell){38,6}));
     CHECK(day_build_facing(&d,&t,(Object){WANTED_POSTER,-1,-1},1));
@@ -252,37 +238,24 @@ static void production(void)
     CHECK(day_build(&d,&t,(Object){MARKET,15,5}));
     int plot = t.count, slot = job_slot(FARM,START_PLOTS);
     CHECK(day_begin_build(&d,&t,(Object){GARDEN,-1,-1},0));
-    CHECK(d.seam_plots == 1 && day_start(&d,slot,LETTUCE));
+    CHECK(d.seam_plots.words[0] == 1 && day_start(&d,slot,LETTUCE));
     CHECK(day_build(&d,&t,(Object){GARDEN,-1,8}) && day_slots(&d,FARM) == START_PLOTS+2);
     FirstDay bad = d;
-    bad.seam_plots = 0;
+    bad.seam_plots.words[0] = 0;
     CHECK(!day_town(&bad,&t));
-    bad.seam_plots = 3;
+    bad.seam_plots.words[0] = 3;
     CHECK(!day_town(&bad,&t));
+    for (unsigned i = 2; i < PLOT_MASK_BITS; ++i) {
+        bad = d;
+        plot_mask_set(&bad.seam_plots,i,true);
+        CHECK(!day_town(&bad,&t));
+    }
     bad = d;
-    plot_mask_set(&bad.seam_plots,&bad.seam_plots_hi,EXTRA_PLOTS,true);
-    CHECK(!day_town(&bad,&t));
-    bad = d;
-    plot_mask_set(&bad.seam_plots,&bad.seam_plots_hi,68,true);
-    CHECK(!day_town(&bad,&t));
-    bad = d;
-    plot_mask_set(&bad.seam_plots,&bad.seam_plots_hi,80,true);
-    CHECK(!day_town(&bad,&t));
-    bad = d;
-    plot_mask_set(&bad.seam_plots,&bad.seam_plots_hi,92,true);
-    CHECK(!day_town(&bad,&t));
-    bad = d;
-    plot_mask_set(&bad.seam_plots,&bad.seam_plots_hi,104,true);
-    CHECK(!day_town(&bad,&t));
-    bad = d;
-    plot_mask_set(&bad.seam_plots,&bad.seam_plots_hi,116,true);
-    CHECK(!day_town(&bad,&t));
-    bad = d;
-    bad.seam_plots = UINT64_MAX;
+    bad.seam_plots.words[0] = UINT64_MAX;
     CHECK(!day_town(&bad,&t));
     int ticks = d.kitchen.jobs[slot].ticks;
-    CHECK(day_move(&d,&t,plot,(Cell){-4,-1}) && !d.seam_plots);
-    CHECK(day_move(&d,&t,plot+1,(Cell){-1,-1}) && d.seam_plots == 2);
+    CHECK(day_move(&d,&t,plot,(Cell){-4,-1}) && !plot_mask_any(d.seam_plots));
+    CHECK(day_move(&d,&t,plot+1,(Cell){-1,-1}) && d.seam_plots.words[0] == 2);
     CHECK(d.kitchen.jobs[slot].ticks == ticks && day_valid(&d));
     CHECK(day_move(&d,&t,plot+1,(Cell){40,0}));
     CHECK(day_begin_build(&d,&t,(Object){APPLE_TREE,-1,-1},0));

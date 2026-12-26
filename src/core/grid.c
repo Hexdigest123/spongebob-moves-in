@@ -55,11 +55,6 @@ PlaceResult town_check_facing(const Town *t, const Footprint *sizes, Object obj,
     return town_check_footprint(t, sizes, obj, moving, oriented(size, flipped));
 }
 
-PlaceResult town_check_footprint(const Town *t, const Footprint *sizes, Object obj, int moving, Footprint f)
-{
-    return town_check_extended(t, sizes, obj, moving, f, 0);
-}
-
 // Always record the entire footprint, even when its first cell needs a check.
 static bool mark_cells(TownCoverage *coverage, Object obj, Footprint f)
 {
@@ -71,12 +66,12 @@ static bool mark_cells(TownCoverage *coverage, Object obj, Footprint f)
 }
 
 static PlaceResult check(const Town *t, const Footprint *sizes, Object obj, int moving,
-                         Footprint f, int margin, TownCoverage *coverage)
+                         Footprint f, int margin, int limit, TownCoverage *coverage)
 {
     if (moving < -1 || moving >= t->count || !kind_valid(sizes, obj.kind) || f.w <= 0 || f.h <= 0 ||
         margin < 0 || margin > INT_MAX - TOWN_SIZE)
         return PLACE_INVALID;
-    if (moving == -1 && t->count >= MAX_OBJECTS)
+    if (moving == -1 && t->count >= limit)
         return PLACE_FULL;
 
     int end = TOWN_SIZE + margin;
@@ -97,16 +92,21 @@ static PlaceResult check(const Town *t, const Footprint *sizes, Object obj, int 
     return PLACE_OK;
 }
 
+PlaceResult town_check_footprint(const Town *t, const Footprint *sizes, Object obj, int moving, Footprint f)
+{
+    return check(t,sizes,obj,moving,f,0,SANDBOX_LIMIT,NULL);
+}
+
 PlaceResult town_check_extended(const Town *t, const Footprint *sizes, Object obj, int moving,
                                 Footprint f, int margin)
 {
-    return check(t,sizes,obj,moving,f,margin,NULL);
+    return check(t,sizes,obj,moving,f,margin,MAX_OBJECTS,NULL);
 }
 
 PlaceResult town_check_append(const Town *t, const Footprint *sizes, Object obj, Footprint f,
                              int margin, TownCoverage *coverage)
 {
-    return check(t,sizes,obj,-1,f,margin,coverage);
+    return check(t,sizes,obj,-1,f,margin,MAX_OBJECTS,coverage);
 }
 
 bool town_place(Town *t, const Footprint *sizes, Object obj, int moving)
