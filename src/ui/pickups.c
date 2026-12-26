@@ -40,10 +40,12 @@ typedef struct {
     float radius;
 } Marker;
 
+enum { MAX_RESERVED = 5+FIND_COUNT+BRANCH_LIMIT*STATION_COUNT };
+
 typedef struct {
     Rectangle area;
     Marker markers[PICKUP_CAPACITY];
-    Rectangle reserved[5+FIND_COUNT+BRANCH_LIMIT*STATION_COUNT];
+    Rectangle reserved[MAX_RESERVED];
     int count, occupied;
     float radius;
 } Layout;
@@ -131,41 +133,95 @@ static int grid_cells(const Layout *layout, Vector2 *cells, int capacity, float 
     return count;
 }
 
-// The pickup area is at most 688 high. Both sweeps use the same scratch
-// budget: half-unit rows across VIEW_H, excluding the two 12-unit margins.
-enum { SCAN_ROWS = 2*(VIEW_H-24)+1 };
+// Half-unit rows across VIEW_H. Radius 10 to click, 12 to draw.
+enum { SCAN_MARGIN = 12, SCAN_PAD = SCAN_MARGIN+1,
+       SCAN_ROWS = 2*(VIEW_H-2*SCAN_MARGIN)+1, BAND_ROWS = 32,
+       SCAN_BANDS = (SCAN_ROWS+BAND_ROWS-1)/BAND_ROWS };
+
+// Keep reservations in their original order: jumping past a sign can
+// leave a different gap if another sign overlaps it. As in grid_cells,
+// include one extra unit for rounding and let raylib test the candidates.
+typedef struct {
+    int count, end;
+    unsigned char index[MAX_RESERVED];
+} ScanBand;
+_Static_assert(MAX_RESERVED <= 256, "ScanBand index is too small");
+
+static int scan_bands(const Layout *layout, ScanBand *bands, int rows, float start, float dy)
+{
+    int n = 0;
+    for (int i = 0; i < rows; i += BAND_ROWS) {
+        ScanBand *band = &bands[n++];
+        band->end = i+BAND_ROWS < rows ? i+BAND_ROWS : rows;
+        float a = start+i*dy, b = start+(band->end-1)*dy;
+        float top = fminf(a,b), bottom = fmaxf(a,b);
+        band->count = 0;
+        for (int j = 0; j < layout->occupied; ++j) {
+            Rectangle box = layout->reserved[j];
+            if (bottom >= box.y-SCAN_PAD && top <= box.y+box.height+SCAN_PAD)
+                band->index[band->count++] = j;
+        }
+    }
+    return n;
+}
+
+// For a clear point, also remember how far this row can advance without
+// another test. A box still beside the point leaves no skippable stretch.
+static const Rectangle *scan_hit(const Layout *layout, const ScanBand *band, Vector2 p, float *until)
+{
+    float edge = INFINITY;
+    for (int i = 0; i < band->count; ++i) {
+        const Rectangle *b = &layout->reserved[band->index[i]];
+        if (p.y < b->y-SCAN_PAD || p.y > b->y+b->height+SCAN_PAD || p.x > b->x+b->width+SCAN_PAD) continue;
+        if (b->x-SCAN_PAD < edge) edge = b->x-SCAN_PAD;
+        if (p.x >= b->x-SCAN_PAD && CheckCollisionCircleRec(p,SCAN_MARGIN,*b)) return b;
+    }
+    if (until) *until = edge;
+    return NULL;
+}
 
 // Scattered shop numbers can leave even the tightest staggered grid short.
 // As a last resort, sweep left to right, tracking the first available x
 // on each scanline around the signs and previously placed hit circles.
 static int packed_cells(const Layout *layout, Vector2 *cells, int scale)
 {
-    enum { MARGIN = 12 }; // Radius 10 to click, 12 to draw.
     Rectangle area = layout->area;
     int next[SCAN_ROWS] = {0}, count = 0;
     int diameter = 20*scale;
-    int rows = (int)((area.height-2*MARGIN)*scale)+1;
+    int rows = (int)((area.height-2*SCAN_MARGIN)*scale)+1;
     if (rows > SCAN_ROWS) return 0;
-    for (int x = 0; x <= (area.width-2*MARGIN)*scale; ++x) {
-        for (int y = 0; y < rows; ++y) {
-            if (next[y] > x) continue;
-            Vector2 p = {area.x+MARGIN+x/(float)scale,area.y+MARGIN+y/(float)scale};
-            int i = 0;
-            while (i < layout->occupied && !CheckCollisionCircleRec(p,MARGIN,layout->reserved[i])) ++i;
-            if (i < layout->occupied) {
-                // Skip until the left edge of the envelope clears this box.
-                Rectangle b = layout->reserved[i];
-                next[y] = (int)((b.x+b.width-area.x)*scale)+1;
-                continue;
+    ScanBand bands[SCAN_BANDS];
+    int n = scan_bands(layout,bands,rows,area.y+SCAN_MARGIN,1.f/scale);
+    // A later circle can only push rows farther right, so the minimum
+    // from a band's last visit remains a lower bound for the whole band.
+    int lower[SCAN_BANDS] = {0};
+    for (int x = 0; x <= (area.width-2*SCAN_MARGIN)*scale; ++x) {
+        for (int k = 0; k < n; ++k) {
+            if (lower[k] > x) continue;
+            const ScanBand *band = &bands[k];
+            int first = k*BAND_ROWS;
+            for (int y = first; y < band->end; ++y) {
+                if (next[y] > x) continue;
+                Vector2 p = {area.x+SCAN_MARGIN+x/(float)scale,area.y+SCAN_MARGIN+y/(float)scale};
+                const Rectangle *b = scan_hit(layout,band,p,NULL);
+                if (b) {
+                    // Skip until the left edge of the envelope clears this box.
+                    next[y] = (int)((b->x+b->width-area.x)*scale)+1;
+                    continue;
+                }
+                cells[count++] = p;
+                if (count == PICKUP_CAPACITY) return count;
+                // Strictly beyond the hit diameter, including on diagonals.
+                for (int dy = -diameter; dy <= diameter; ++dy) {
+                    if (y+dy < 0 || y+dy >= rows) continue;
+                    int start = x+1+(int)sqrtf(diameter*diameter-dy*dy);
+                    if (next[y+dy] < start) next[y+dy] = start;
+                }
             }
-            cells[count++] = p;
-            if (count == PICKUP_CAPACITY) return count;
-            // Strictly beyond the hit diameter, including on diagonals.
-            for (int dy = -diameter; dy <= diameter; ++dy) {
-                if (y+dy < 0 || y+dy >= rows) continue;
-                int start = x+1+(int)sqrtf(diameter*diameter-dy*dy);
-                if (next[y+dy] < start) next[y+dy] = start;
-            }
+            int low = next[first];
+            for (int i = first+1; i < band->end; ++i)
+                if (next[i] < low) low = next[i];
+            lower[k] = low;
         }
     }
     return count;
@@ -177,10 +233,13 @@ static int gap_cells(const Layout *layout, Vector2 *cells, int steps, bool botto
 {
     const float diameter = 20.01f, pitch = diameter/steps;
     Rectangle a = layout->area;
-    float next[SCAN_ROWS], x = a.x+12, right = a.x+a.width-12;
-    float start = bottom ? a.y+a.height-12 : a.y+12, dy = bottom ? -pitch : pitch;
-    int rows = (int)((a.height-24)/pitch)+1, row = 0, count = 0;
+    float next[SCAN_ROWS], x = a.x+SCAN_MARGIN, right = a.x+a.width-SCAN_MARGIN;
+    float start = bottom ? a.y+a.height-SCAN_MARGIN : a.y+SCAN_MARGIN, dy = bottom ? -pitch : pitch;
+    int rows = (int)((a.height-2*SCAN_MARGIN)/pitch)+1, row = 0, count = 0;
     if (rows > SCAN_ROWS) return 0;
+    ScanBand bands[SCAN_BANDS];
+    float lower[SCAN_BANDS], clear_to[SCAN_ROWS] = {0};
+    int n = scan_bands(layout,bands,rows,start,dy);
     while (count < layout->count) {
         // Initially check all rows, then only those touched by the last hit circle.
         int first = count && row >= steps ? row-steps+1 : 0;
@@ -189,13 +248,16 @@ static int gap_cells(const Layout *layout, Vector2 *cells, int steps, bool botto
             float d = (i-row)*pitch;
             Vector2 p = {count ? x+sqrtf(diameter*diameter-d*d) : x, start+i*dy};
             if (count && next[i] >= p.x) continue;
-            for (int j = 0; j < layout->occupied && p.x <= right; ++j) {
-                Rectangle b = layout->reserved[j];
-                if (p.y < b.y-13 || p.y > b.y+b.height+13 || p.x < b.x-13 || p.x > b.x+b.width+13) continue;
-                if (!CheckCollisionCircleRec(p,12,b)) continue;
-                float h = fmaxf(0,fmaxf(b.y-p.y,p.y-b.y-b.height));
-                p.x = fmaxf(p.x,b.x+b.width+sqrtf(fmaxf(0,144-h*h)))+.01f;
-                j = -1; // The new position may be inside an earlier reservation.
+            if (!count || p.x >= clear_to[i]) {
+                // Each jump may land inside an earlier reservation.
+                const ScanBand *band = &bands[i/BAND_ROWS];
+                while (p.x <= right) {
+                    const Rectangle *b = scan_hit(layout,band,p,&clear_to[i]);
+                    if (!b) break;
+                    float h = fmaxf(0,fmaxf(b->y-p.y,p.y-b->y-b->height));
+                    float reach = sqrtf(fmaxf(0,SCAN_MARGIN*SCAN_MARGIN-h*h));
+                    p.x = fmaxf(p.x,b->x+b->width+reach)+.01f;
+                }
             }
             next[i] = p.x;
         }
@@ -203,11 +265,19 @@ static int gap_cells(const Layout *layout, Vector2 *cells, int steps, bool botto
         // head start. This only ranks candidates; never move the center.
         float best = INFINITY;
         row = -1;
-        for (int i = 0; i < rows; ++i) {
-            float t = next[i];
-            if (t > right || t >= best+6) continue;
-            if (!i || i+1 == rows || next[i-1] > t+4 || next[i+1] > t+4) t -= 6;
-            if (t < best) { best = t; row = i; }
+        // Rows only advance. A band's old minimum is still a lower bound,
+        // even if the last circle changed a head start across band edges.
+        for (int k = 0; k < n; ++k) {
+            if (count && lower[k] >= best+6) continue;
+            float low = INFINITY;
+            for (int i = k*BAND_ROWS; i < bands[k].end; ++i) {
+                float t = next[i];
+                if (t < low) low = t;
+                if (t > right || t >= best+6) continue;
+                if (!i || i+1 == rows || next[i-1] > t+4 || next[i+1] > t+4) t -= 6;
+                if (t < best) { best = t; row = i; }
+            }
+            lower[k] = low;
         }
         if (row < 0) break;
         x = next[row];

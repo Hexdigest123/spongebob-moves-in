@@ -1481,7 +1481,9 @@ sweeps from left to right, fitting circles into gaps between signs. If
 both sweeps fall short, `gap_cells` follows the curved edges of the
 clearance around signs and fills narrow gaps first. Keep hit circles
 disjoint and at least ten physical pixels across at 640×360.
-Use the same layout for drawing and hit testing.
+Use the same layout for drawing and hit testing. Both sweeps group
+32 scanlines at a time. `scan_bands` preserves the order of reservations;
+the first available position on a row only advances to the right.
 
 **City gardens (HEX-593):** `src/core/{expansion,production,day}.{c,h}` keeps
 three additional paid plots available at 5/20, six total at 10/50, twelve
