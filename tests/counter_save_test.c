@@ -1529,7 +1529,7 @@ static void later_pots(void)
         pot_roundtrip();
         CHECK(day_pot_at(&day,negative) == ordinal && day_lot_facing(&day,lot) == flip);
         CHECK(day.seam_lots == (ordinal == 11 ? UINT64_C(1)<<57 : 0));
-        CHECK(day.extra_pot_seams == (ordinal < 12 ? 0 : 1u<<(ordinal-12)));
+        CHECK(day.extra_pot_seams == (ordinal < 12 ? 0 : UINT64_C(1)<<(ordinal-12)));
         CHECK(get64(saved+LAYOUT) == day.seam_lots);
         if (ordinal == 23) break;
         CHECK(day_move_facing(&day,&town,index,from,ordinal%2) && city_sync_story(city,&town));

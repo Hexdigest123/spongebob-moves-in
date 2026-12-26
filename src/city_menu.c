@@ -27,6 +27,22 @@ int city_menu_offer(const Game *g, Station station, CityProgress progress)
            number : 0;
 }
 
+// Size each column independently, including its next offer. Keep the second
+// shop's preview even before the original opens or its goal is met.
+GiftPage gift_page(const Game *g, Station station, CityProgress progress)
+{
+    int offer = city_menu_offer(g,station,progress);
+    int last = offer ? offer : city_locations(g->city,station,true);
+    if (last < 2) last = 2;
+    if (last <= 7) return (GiftPage){0,1,2,last,offer};
+    int pages = 1+(last-2)/GIFT_ROWS, index = g->gift_page[station == PERFUMERY];
+    if (index < 0) index = 0;
+    if (index >= pages) index = pages-1;
+    int first = 2+index*GIFT_ROWS;
+    if (last-first >= GIFT_ROWS) last = first+GIFT_ROWS-1;
+    return (GiftPage){index,pages,first,last,offer};
+}
+
 static void location_row(CityPage *v, size_t row, int key)
 {
     if (row/CITY_ROWS != v->page) return;
@@ -217,17 +233,28 @@ void city_menu_action(Game *g, Action a)
 {
     if (!g->city || g->mode != STORY || g->tool != BROWSE || g->drag_food >= 0 ||
         day_housing_status(&g->day) != HOUSING_READY) return;
-    if (a.type == ACT_CITY || a.type == ACT_GIFT_EXPANSION) {
+    if (a.type == ACT_CITY || a.type == ACT_GIFT_EXPANSION || a.type == ACT_GIFT_PAGE) {
         if (g->panel != BUILD_PANEL && g->panel != LEVEL_PANEL) return;
         size_t page = 0;
-        if (a.type == ACT_GIFT_EXPANSION) {
+        if (a.type != ACT_CITY) {
             if ((unsigned)a.value >= (BRANCH_LIMIT-1)*STATION_COUNT) return;
             Station station = a.value%STATION_COUNT;
             int number = 2+a.value/STATION_COUNT;
             if (g->panel != BUILD_PANEL || g->build_page != GIFT_PAGE ||
-                city_story(g->city) != &g->day || (station != FLORIST && station != PERFUMERY) ||
-                city_numbered(g->city,station,number) ||
-                (number > 2 && city_menu_offer(g,station,city_progress(g->city)) != number)) return;
+                city_story(g->city) != &g->day || (station != FLORIST && station != PERFUMERY)) return;
+            GiftPage v = gift_page(g,station,city_progress(g->city));
+            if (a.type == ACT_GIFT_PAGE) {
+                // Name the shop just past this edge so a stale Next cannot act as Back.
+                if (number == v.first-1 && v.index) --v.index;
+                else if (number == v.last+1 && v.index+1 < v.pages) ++v.index;
+                else return;
+                g->gift_page[station == PERFUMERY] = v.index;
+                g->cue = CUE_TAP;
+                g->message_time = 0;
+                return;
+            }
+            if (number < v.first || number > v.last || city_numbered(g->city,station,number) ||
+                (number > 2 && v.offer != number)) return;
             // Use the same shop order as Expansion so Back returns to Gifts
             // even if the shop rows are rearranged.
             size_t row = 0;

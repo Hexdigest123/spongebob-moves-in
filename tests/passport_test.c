@@ -2492,7 +2492,7 @@ static void full_city_pots(int pots)
     CHECK(pot_number(&game,last) == pots && k->jobs[slot].ticks == 300*SIM_HZ && !k->coins);
     CHECK(day_lot_facing(d,lot) == 1 && day_valid(d));
     if (lot >= FIRST_EXTRA_POT) {
-        unsigned bit = 1u << (lot-FIRST_EXTRA_POT);
+        uint64_t bit = UINT64_C(1) << (lot-FIRST_EXTRA_POT);
         CHECK(d->extra_pot_seams == bit && (d->extra_pot_flips & bit));
     }
     if (pots >= 36) {

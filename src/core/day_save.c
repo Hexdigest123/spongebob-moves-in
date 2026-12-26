@@ -2036,7 +2036,7 @@ bool day_decode_city(FirstDay *day, const uint8_t *data, size_t size, int outer_
         } else {
             // BBCN onward stores one record per purchase. Its presence makes the
             // sentinel a real origin only in a town with signed land.
-            uint32_t bit = UINT32_C(1) << (lot-FIRST_EXTRA_POT);
+            uint64_t bit = UINT64_C(1) << (lot-FIRST_EXTRA_POT);
             if (flip) next.extra_pot_flips |= bit;
             if (at.x == -1 && at.y == -1) {
                 if (!next.signed_layout) return false;

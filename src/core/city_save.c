@@ -275,7 +275,7 @@ static bool write_home(Stream *s, const CityHome *h)
     return write_bytes(s, data, sizeof data);
 }
 
-static bool read_home(Stream *s, City *city, const Town *town, CityId limit)
+static bool read_home(Stream *s, City *city, const CityHouseLayout *layout, CityId limit)
 {
     uint8_t data[HOME_SIZE];
     if (!read_bytes(s, data, sizeof data) || get32(data + 52) > HOUSE_EXIT ||
@@ -294,7 +294,7 @@ static bool read_home(Stream *s, City *city, const Town *town, CityId limit)
         .look = (uint8_t)city_fish_look(get32(data + 36))
     };
     return home.id >= city->next_id && home.id < home.fish && home.fish < limit &&
-           city_house_restore(city, town, home);
+           city_house_restore_in(city,layout,home);
 }
 
 static bool write_wish(Stream *s, const CivilianWish *w)
@@ -911,8 +911,9 @@ static bool read_extension(Stream *s, City *city, const uint8_t *header, uint64_
         Town town;
         if (!day_town(city->story,&town) || !city_sync_story(city,&town) || !clear_state(city))
             return false;
+        CityHouseLayout layout = city_house_layout(&town);
         for (uint64_t i = 0; i < homes; ++i)
-            if (!read_home(s,city,&town,next)) return false;
+            if (!read_home(s,city,&layout,next)) return false;
         if (header[3] >= '5') {
             for (size_t i = 0; i < city->home_count; ++i)
                 if (!read_wish(s,&city->homes[i].wish)) return false;

@@ -114,6 +114,24 @@ static void availability(void)
     CHECK(!city_house_move(city,&town,id,(Cell){35,29},2));
     footprint(city,at,id);
     CHECK(city_houses_valid(city,&town));
+
+    // Validate a supplied layout independently of the already indexed house
+    // at (5,29). Touching an edge is fine; covering one corner is enough.
+    Town preview = {.count=1};
+    preview.objects[0] = (Object){BOATING_SCHOOL,-1,24};
+    CHECK(city_houses_valid(city,&preview));
+    ++preview.objects[0].x; // Only the future driving course overlaps.
+    CHECK(!city_houses_valid(city,&preview));
+    preview.objects[0] = (Object){KRUSTY_KRAB,1,29};
+    CHECK(city_houses_valid(city,&preview));
+    preview.flipped[0] = 1;
+    CHECK(!city_houses_valid(city,&preview));
+    preview.objects[0] = (Object){GARDEN,6,30}; // Only the last corner of the house.
+    CHECK(!city_houses_valid(city,&preview));
+    preview.objects[0] = (Object){GARDEN,7,30};
+    CHECK(city_houses_valid(city,&preview));
+    preview.paths[30][6] = true; // Paths still apply outside all Story footprints.
+    CHECK(!city_houses_valid(city,&preview));
     city_free(city);
 }
 

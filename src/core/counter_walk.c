@@ -7,8 +7,14 @@
 typedef struct {
     CityHome *home;
     int ticks;
-    Cell next;
+    int8_t dx, dy; // First cardinal step, or zero at the door.
 } Trip;
+
+// Starts stay fixed throughout ranking, including a retry after a failed route.
+static Cell trip_start(const CityHome *h)
+{
+    return h->elapsed ? h->next : h->cell;
+}
 
 static bool earlier(Trip a, Trip b)
 {
@@ -102,15 +108,14 @@ static bool enclosed(const City *city, Front *front)
     return true;
 }
 
-// Every legal route must reach a door. Until the route is known, next
-// holds its start cell, after the current stride (if any).
+// Every legal route must reach a door after the current stride (if any).
 static Trip lower_bound(CityHome *h, const Front *front)
 {
     Trip trip = {0};
     // Wishes age before service. Finish any stride already underway, then
     // allow only whole hops that arrive strictly before the expiry tick.
     if ((unsigned)h->elapsed >= HOUSE_STEP) return trip;
-    Cell start = h->elapsed ? h->next : h->cell;
+    Cell start = trip_start(h);
     int stride = h->elapsed ? HOUSE_STEP-h->elapsed : 0;
     int budget = WISH_TICKS-1-h->wish.age-stride;
     if (budget < 0) return trip;
@@ -124,7 +129,7 @@ static Trip lower_bound(CityHome *h, const Front *front)
         if (d < nearest) nearest = d;
     }
     if (nearest > limit) return trip;
-    return (Trip){h,stride+(int)nearest*HOUSE_STEP,start};
+    return (Trip){h,stride+(int)nearest*HOUSE_STEP,0,0};
 }
 
 // Keep only the next stride. A transfer to a street end or a different
@@ -137,10 +142,13 @@ static Trip approach(const City *city, const Front *front, Trip bound, CityRoute
     CityHome *h = bound.home;
     int stride = h->elapsed ? HOUSE_STEP-h->elapsed : 0;
     int limit = (WISH_TICKS-1-h->wish.age-stride)/HOUSE_STEP;
-    CityRoute route = city_route_probe(city,bound.next,front->address,blocked,context);
+    Cell start = trip_start(h);
+    CityRoute route = city_route_probe(city,start,front->address,blocked,context);
     if (status) *status = route.status;
-    if (route.status == CITY_ROUTE_ENTRANCE && route.count <= (size_t)limit)
-        trip = (Trip){h,stride+(int)route.count*HOUSE_STEP,route.count ? route.hops[0] : bound.next};
+    if (route.status == CITY_ROUTE_ENTRANCE && route.count <= (size_t)limit) {
+        Cell next = route.count ? route.hops[0] : start;
+        trip = (Trip){h,stride+(int)route.count*HOUSE_STEP,next.x-start.x,next.y-start.y};
+    }
     city_route_free(&route);
     return trip;
 }
@@ -149,10 +157,10 @@ static bool steer(City *city, CounterPortion *p, Trip trip, bool live)
 {
     CityHome *h = trip.home;
     if (h->elapsed) return false; // Finish a legal stride, even after an edit.
-    h->next = trip.next;
+    h->next = (Cell){h->cell.x+trip.dx,h->cell.y+trip.dy};
     if (trip.ticks) {
         h->rest = 0;
-        h->left = h->next.x-h->cell.x < h->next.y-h->cell.y;
+        h->left = trip.dx < trip.dy;
     } else if (live) {
         if (counter_serve(city,p,NULL)) return true;
         // A full wallet leaves the diner at this entrance with the same
@@ -233,7 +241,7 @@ static void exclude_outside(const CitySearch *visited, size_t cells, void *conte
     for (size_t i = 0; i < rest->count; ++i) {
         Candidate *c = rest->queue+i;
         if (c->exact || c->outside || rest->lines[c->line].front != rest->front) continue;
-        c->outside = city_route_visited(visited,c->trip.next);
+        c->outside = city_route_visited(visited,trip_start(c->trip.home));
     }
 }
 
@@ -295,6 +303,14 @@ static bool shortlist(const City *city, Line *lines, int portions, Candidate *q,
     return true;
 }
 
+static const Dish *requested(const CityHome *h, const Dish *menu)
+{
+    int food = h->wish.food;
+    if ((unsigned)food >= FOOD_COUNT || !menu[food].stock || !civilian_hungry(h) ||
+        h->wish.served == INT_MAX) return NULL;
+    return &menu[food];
+}
+
 static bool rank_trips(const City *city, Line *lines, int count, const Dish *menu,
                        Candidate *q, Trip *waiting)
 {
@@ -312,15 +328,14 @@ static bool rank_trips(const City *city, Line *lines, int count, const Dish *men
     size_t n = 0;
     for (size_t i = 0; i < city->home_count; ++i) {
         CityHome *h = city->homes+i;
-        int food = h->wish.food;
-        if ((unsigned)food >= FOOD_COUNT || !menu[food].stock || !civilian_hungry(h) ||
-            h->wish.served == INT_MAX || counter_assigned(city,h->fish)) continue;
-        for (int k = 0; k < menu[food].count; ++k) {
-            Line *line = menu[food].lines[k];
+        const Dish *dish = requested(h,menu);
+        if (!dish || counter_assigned(city,h->fish)) continue;
+        for (int k = 0; k < dish->count; ++k) {
+            Line *line = dish->lines[k];
             Front *front = line->front;
             if (front->reach == UNCHECKED)
                 front->reach = enclosed(city,front) ? ENCLOSED : BEYOND_LOCAL;
-            if (!q) consider(city,h,line,menu[food].stock);
+            if (!q) consider(city,h,line,dish->stock);
             else {
                 Trip bound = lower_bound(h,front);
                 if (bound.home) q[n++] = (Candidate){bound,(int)(line-lines),false,false};
@@ -397,11 +412,20 @@ static bool assign(City *city)
     }
     if (!count) return false;
 
-    // Each wish can match at most one line per location in its chain.
-    // Free the heap before retrying a failed route. No portions or residents
-    // have changed yet, and the same scan also works if the heap won't fit.
-    Candidate *q = city->home_count <= SIZE_MAX/sizeof *q/BRANCH_LIMIT ?
-                   malloc(city->home_count*BRANCH_LIMIT*sizeof *q) : NULL;
+    // At most one line per location in this dish's chain. Count the stocked
+    // ones; the costlier claim and distance checks can only remove pairs.
+    if (city->home_count > SIZE_MAX/sizeof(Candidate)/BRANCH_LIMIT)
+        return retry_lines(city,lines,count,menu);
+    size_t slots = 0;
+    for (size_t i = 0; i < city->home_count; ++i) {
+        const Dish *dish = requested(city->homes+i,menu);
+        if (dish) slots += dish->count;
+    }
+
+    // Preserve allocation order even with no matches: either result of
+    // malloc(0) is safe since neither scan has a candidate to write.
+    // Free the heap before retrying a failed route, before committing picks.
+    Candidate *q = malloc(slots*sizeof *q);
     if (q) {
         Trip winners[PORTIONS];
         bool complete = rank_trips(city,lines,count,menu,q,winners);

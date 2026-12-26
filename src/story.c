@@ -2506,6 +2506,7 @@ void story_action(Game *g, Action action)
     case ACT_BUILD_PAGE:
         if (g->panel == BUILD_PANEL && value >= 0 && value <= GIFT_PAGE) {
             g->build_page = value;
+            g->gift_page[0] = g->gift_page[1] = 0;
             g->storage_page = 0;
             g->cue = CUE_TAP;
         }
@@ -2617,7 +2618,8 @@ void story_action(Game *g, Action action)
     case ACT_CITY: case ACT_CITY_TAB: case ACT_CITY_PAGE: case ACT_CITY_FILTER: case ACT_CITY_DISH:
     case ACT_FESTIVAL_ACCEPT: case ACT_FESTIVAL_LOG: case ACT_FESTIVAL_STOP:
     case ACT_FESTIVAL_CANCEL: case ACT_FESTIVAL_CLAIM: case ACT_FESTIVAL_STORAGE:
-    case ACT_CITY_DINER: case ACT_CITY_HOME: case ACT_CITY_SHOP: case ACT_CITY_LOCATIONS: case ACT_GIFT_EXPANSION:
+    case ACT_CITY_DINER: case ACT_CITY_HOME: case ACT_CITY_SHOP: case ACT_CITY_LOCATIONS:
+    case ACT_GIFT_EXPANSION: case ACT_GIFT_PAGE:
         city_menu_action(g,action);
         break;
     case ACT_HOUSES: case ACT_HOUSE_SELECT: case ACT_HOUSE_BUILD: case ACT_HOUSE_PAGE:
@@ -2701,6 +2703,7 @@ void story_action(Game *g, Action action)
         g->passport_return = g->panel == PASSPORT_PANEL;
         g->parcel = action.type == ACT_PARCEL ? value : -1;
         g->move_page = 0;
+        g->gift_page[0] = g->gift_page[1] = 0;
         g->build_page = g->quest_page = 0;
         if (action.type == ACT_BUILD && g->panel == MUSEUM_PANEL) g->build_page = 1;
         if (action.type == ACT_BUILD && g->panel == PASSPORT_PANEL && (unsigned)value <= GIFT_PAGE)

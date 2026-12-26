@@ -210,7 +210,7 @@ typedef struct {
     uint64_t seam_plots, seam_plots_hi;
     // Pots 13+ have their own signed origins and two facings. These bits
     // start at FIRST_EXTRA_POT and are reconstructed from the paid records.
-    uint32_t extra_pot_seams, extra_pot_flips;
+    uint64_t extra_pot_seams, extra_pot_flips;
     unsigned char paving[ROAD_BYTES]; // XOR with starter roads, row-major, low bit first
     Cell lots[LOT_COUNT];  // (-1, -1) until placed or while stored
     int construction[LOT_COUNT]; // production ticks until open; the lot is already occupied

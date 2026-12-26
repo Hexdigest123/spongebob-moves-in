@@ -123,12 +123,13 @@ typedef struct CitySearch {
     size_t count, capacity;
     size_t pending[BUCKETS];
     unsigned row_shift; // 64 - log2(number of lookup slots).
+    CitySteps steps;
 } Search;
 
 #define PROBE_STEP UINT32_C(0x85ebca6b)
 _Static_assert(PROBE_STEP % 2, "Triangular probes require an odd multiplier");
 
-static size_t bucket(const Search *s, Cell c)
+static inline size_t bucket(const Search *s, Cell c)
 {
     size_t mask = 2*s->capacity-1;
     // Take the high bits of the golden-ratio product so successive rows
@@ -163,49 +164,48 @@ static void dequeue(Search *s, size_t i, size_t layer)
 // In weighted searches a discovered cell's cost already includes the
 // price of entering it. Its parent is settled, and the map is fixed.
 // The start has no incoming step; classic searches count hops instead.
-static int entry_cost(const Search *s, size_t index, const Target *target,
+static int entry_cost(Search *s, size_t index, const Target *target,
                       const City *city, Cell c)
 {
-    if (!target || index <= 1) return city_step_cost(city,c);
+    if (!target || index <= 1) return city_route_step(city,c,&s->steps);
     const Stop *stop = &s->stops[index-1];
     return (int)(stop->cost - s->stops[stop->parent].cost);
 }
 
-static bool relax(Search *s, size_t pos, Cell c, size_t parent, size_t cost, const Target *target)
+static bool grow(Search *s)
 {
-    size_t index = s->capacity ? s->lookup[pos] : 0;
-    if (index && s->stops[index-1].cost <= cost) return true;
-    uint64_t h = estimate(c,target);
+    if (s->capacity > SIZE_MAX/sizeof(Stop)/2 ||
+        s->capacity > SIZE_MAX/sizeof(size_t)/4) return false;
+    enum { INITIAL_BITS = 5 };
+    size_t cap = s->capacity ? 2*s->capacity : 1u << INITIAL_BITS;
+    size_t *lookup = calloc(2*cap,sizeof *lookup);
+    if (!lookup) return false;
+    Stop *stops = realloc(s->stops,cap*sizeof *stops);
+    if (!stops) {
+        free(lookup);
+        return false;
+    }
+    free(s->lookup);
+    s->lookup = lookup;
+    s->stops = stops;
+    s->row_shift = s->capacity ? s->row_shift-1 : 64-INITIAL_BITS-1;
+    s->capacity = cap;
+    for (size_t i = 0; i < s->count; ++i)
+        lookup[bucket(s,stops[i].cell)] = i+1;
+    return true;
+}
+
+static inline void enqueue(Search *s, size_t pos, Cell c, size_t parent, size_t cost, uint64_t h)
+{
+    size_t index = s->lookup[pos];
     if (index) {
         // Consistency guarantees that an improved stop is still pending.
         dequeue(s,index-1,(s->stops[index-1].cost+h)%BUCKETS);
-    } else if (s->count == s->capacity) {
-        if (s->capacity > SIZE_MAX/sizeof(Stop)/2 ||
-            s->capacity > SIZE_MAX/sizeof(size_t)/4) return false;
-        enum { INITIAL_BITS = 5 };
-        size_t cap = s->capacity ? 2*s->capacity : 1u << INITIAL_BITS;
-        size_t *lookup = calloc(2*cap,sizeof *lookup);
-        if (!lookup) return false;
-        Stop *stops = realloc(s->stops,cap*sizeof *stops);
-        if (!stops) {
-            free(lookup);
-            return false;
-        }
-        free(s->lookup);
-        s->lookup = lookup;
-        s->stops = stops;
-        s->row_shift = s->capacity ? s->row_shift-1 : 64-INITIAL_BITS-1;
-        s->capacity = cap;
-        for (size_t i = 0; i < s->count; ++i)
-            lookup[bucket(s,stops[i].cell)] = i+1;
-        pos = bucket(s,c);
-    }
-    if (!index) s->lookup[pos] = index = ++s->count;
+    } else s->lookup[pos] = index = ++s->count;
     size_t *head = &s->pending[(cost+h)%BUCKETS];
     if (*head) s->stops[*head-1].prev = index;
     s->stops[index-1] = (Stop){c,parent,cost,0,*head};
     *head = index;
-    return true;
 }
 
 static bool search(Search *s, const City *city, Cell start, Bounds house,
@@ -219,8 +219,10 @@ static bool search(Search *s, const City *city, Cell start, Bounds house,
     Target trip = {.edge=edge,.exact=exact};
     Target *target = mode == EXPANDED || exact ? &trip : NULL;
     if (target) road_range(target,city,start);
-    if (!relax(s,0,start,0,0,target)) return false;
-    size_t layer = estimate(start,target)%BUCKETS;
+    if (!grow(s)) return false;
+    uint64_t first = estimate(start,target);
+    enqueue(s,bucket(s,start),start,0,0,first);
+    size_t layer = first%BUCKETS;
     size_t best = SIZE_MAX, fallback = SIZE_MAX;
     bool found_end = false;
     for (size_t done = 0; done < s->count; layer = (layer+1)%BUCKETS) {
@@ -255,11 +257,17 @@ static bool search(Search *s, const City *city, Cell start, Bounds house,
                 Cell n = {(int)x,(int)y};
                 if (!target && !town_inside(n)) continue;
                 if (n.x == previous.x && n.y == previous.y) continue;
-                size_t pos = bucket(s,n);
-                int step = entry_cost(s,s->lookup[pos],target,city,n);
+                size_t pos = bucket(s,n), index = s->lookup[pos];
+                int step = entry_cost(s,index,target,city,n);
                 if (!step || (mode == FOLLOW_STREET && step != PAVED_COST)) continue;
                 degree += step == PAVED_COST;
-                if (!relax(s,pos,n,i,cost+(target ? step : 1),target)) return false;
+                size_t next = cost+(target ? step : 1);
+                if (index && s->stops[index-1].cost <= next) continue;
+                if (!index && s->count == s->capacity) {
+                    if (!grow(s)) return false;
+                    pos = bucket(s,n);
+                }
+                enqueue(s,pos,n,i,next,estimate(n,target));
             }
             // A real street end wins over an interior tile, even on a loop
             // with a branch. A* can settle equal gaps in either cost order.

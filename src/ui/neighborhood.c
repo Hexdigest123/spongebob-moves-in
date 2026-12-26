@@ -532,14 +532,16 @@ static const char *gift_shop_status(const Game *g, const CityBranch *b, bool sho
     return TextFormat(short_label ? "%s left" : "Building   /   %s left",ui_countdown(ui_job_eta(g,left)));
 }
 
-static void gift_branch_card(Ui *ui, Station s, int number, float x, int rows)
+static void gift_branch_card(Ui *ui, Station s, int number, float x, GiftPage page)
 {
     const Game *g = ui->game;
     const CityBranch *b = city_numbered(g->city,s,number);
+    // On long lists reserve the fourth row for the City page controls.
+    int rows = page.pages > 1 ? GIFT_ROWS+1 : page.last-1;
     bool compact = rows > 1;
     bool single_line = rows >= 4;
     float top = single_line ? 410 : rows == 3 ? 417 : 423, step = (609-top)/rows;
-    Rectangle box = {x,top+(number-2)*step,491,step-(single_line ? 6 : 8)};
+    Rectangle box = {x,top+(number-page.first)*step,491,step-(single_line ? 6 : 8)};
     float center = box.y+box.height/2;
     int index = b ? (int)(b-city_branch(g->city,0)) : -1;
     Action click = b ? (Action){ACT_GIFT_MOVE,index} : (Action){ACT_GIFT_EXPANSION,branch_offer_key(s,number)};
@@ -666,12 +668,18 @@ void neighborhood_panel(Ui *ui)
             CityProgress p = city_progress(city);
             for (int i = 0; i < 2; ++i) {
                 Station s = i ? PERFUMERY : FLORIST;
-                // Size each column independently. Keep the second shop's
-                // preview even before the original opens or its goal is met.
-                int built = city_locations(city,s,true), offer = city_menu_offer(ui->game,s,p);
-                int last = offer ? offer : built > 1 ? built : 2;
-                for (int number = 2; number <= last; ++number)
-                    gift_branch_card(ui,s,number,139+511*i,last-1);
+                GiftPage page = gift_page(ui->game,s,p);
+                float x = 139+511*i;
+                for (int number = page.first; number <= page.last; ++number)
+                    gift_branch_card(ui,s,number,x,page);
+                if (page.pages > 1) {
+                    ui_bar_button(ui,UI_BLUE,(Rectangle){x+61,559,85,44},"<",
+                                  (Action){ACT_GIFT_PAGE,branch_offer_key(s,page.first-1)},page.index>0);
+                    ui_text(ui,ui->art->title,TextFormat("%d / %d",page.index+1,page.pages),
+                            (Vector2){x+245,580},26,UI_CREAM);
+                    ui_bar_button(ui,UI_BLUE,(Rectangle){x+344,559,85,44},">",
+                                  (Action){ACT_GIFT_PAGE,branch_offer_key(s,page.last+1)},page.index+1<page.pages);
+                }
             }
             if (ui->draw) gift_progress(ui,p,n);
             return;

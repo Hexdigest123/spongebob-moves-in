@@ -590,6 +590,124 @@ static void overlap(void)
     game.city->homes = NULL;
 }
 
+// A number on the bakery behind this block pushes a blue house's coin
+// toward the Purple Terrace. Repeat the same layout with the last bakery.
+static void neighboring_rents(void)
+{
+    CityHome houses[] = {
+        {.id=CITY_DYNAMIC+94,.at={22,36},.facing=1,.phase=HOUSE_INSIDE},
+        {.id=CITY_DYNAMIC+106,.at={25,40},.facing=1,.phase=HOUSE_INSIDE}
+    };
+    CityBranch bakery = {.id=CITY_DYNAMIC+120,.station=OVEN,.at={18,32},.facing=1};
+    City block = {.story=&game.day,.homes=houses,.home_count=2,.branches=&bakery,.branch_count=1};
+    City *saved = game.city;
+    game.city = &block;
+    int kinds[] = {CIVILIAN_HOME,CIVILIAN_TERRACE};
+    for (int i = 0; i < 2; ++i) {
+        CHECK(home_object(&houses[i]).kind == kinds[i]);
+        Image img = LoadImage(TextFormat("assets/moves-in/%s",catalog[kinds[i]].path));
+        CHECK(IsImageValid(img));
+        art.objects[kinds[i]] = (Texture2D){.id=1,.width=img.width,.height=img.height};
+        UnloadImage(img);
+    }
+    for (int z = ZOOM_MIN; z <= ZOOM_MAX; ++z) {
+        float r = fminf(28,27*zoom_scale(z));
+        Vector2 offsets[2];
+        for (int pass = 0; pass < 4; ++pass) {
+            bakery.number = pass ? BRANCH_LIMIT : 4;
+            houses[0].rent = pass == 2 ? HOUSE_RENT : 0;
+            game.camera = (TownCamera){project(20.25f+pass*.713f,34.07f-pass*.241f),z};
+            Rectangle box = object_box(&game,&art,branch_object(&bakery),bakery.facing);
+            Rectangle plate = shop_number_box(&game,BAKERY,box,bakery.facing,&bakery);
+            CHECK(plate.width > 0);
+            HomeView view = scene_homes(&game,&art);
+            CHECK(view.count == 3 && view.items[0].branch == &bakery);
+            Vector2 p[2];
+            for (int i = 0; i < 2; ++i) {
+                HomeSprite s = view.items[i+1];
+                CHECK(s.home == &houses[i]);
+                Vector2 d = s.rent_offset;
+                if (!pass) offsets[i] = d;
+                if (pass == 2) CHECK(!d.x && !d.y);
+                else CHECK(d.x == offsets[i].x && d.y == offsets[i].y);
+                if (s.home->rent) continue;
+                p[i] = (Vector2){s.box.x+s.box.width*.5f+d.x,s.box.y-r-8+d.y};
+                CHECK(!CheckCollisionCircleRec(p[i],r+6,plate));
+                CHECK(rent_hit(&game,view,s,p[i]) && pick(p[i]) == s.home->id);
+                CHECK(pick((Vector2){p[i].x,p[i].y+r+2}) == s.home->id);
+            }
+            if (!houses[0].rent) {
+                CHECK(hypotf(p[0].x-p[1].x,p[0].y-p[1].y) >= 2*r+4);
+                float rim = (r+2)*.7071f;
+                CHECK(pick((Vector2){p[0].x-rim,p[0].y+rim}) == houses[0].id);
+            }
+            // A query touching only the nearer house still needs the far
+            // coin and the bakery number to choose the same offset.
+            HomeSprite front = view.items[2];
+            Rectangle corner = {front.box.x+1,front.box.y+front.box.height-1,1,1};
+            HomeView near = visible_homes(&game,&art,corner);
+            CHECK(near.count == 1 && near.items[0].home == front.home);
+            CHECK(near.items[0].rent_offset.x == front.rent_offset.x &&
+                  near.items[0].rent_offset.y == front.rent_offset.y);
+            free_home_view(near);
+            free_home_view(view);
+        }
+    }
+    game.city = saved;
+}
+
+// Seven legal lots share a street with the second Juice Bar. Coins make
+// room for each other over several passes: none may settle on the number,
+// and a one-pixel query must still see every neighbor that affects a coin.
+static void crowded_rents(void)
+{
+    enum { HOMES = 7 };
+    CityHome houses[HOMES] = {
+        {.id=CITY_DYNAMIC+38,.at={4,5},.facing=3}, {.id=CITY_DYNAMIC+46,.at={0,7},.facing=1},
+        {.id=CITY_DYNAMIC+80,.at={0,2},.facing=1}, {.id=CITY_DYNAMIC+89,.at={0,5},.facing=3},
+        {.id=CITY_DYNAMIC+101,.at={-2,5},.facing=3}, {.id=CITY_DYNAMIC+107,.at={2,5},.facing=3},
+        {.id=CITY_DYNAMIC+111,.at={2,7},.facing=1}
+    };
+    for (int i = 0; i < HOMES; ++i) houses[i].phase = HOUSE_INSIDE;
+    CityBranch bar = {.id=CITY_DYNAMIC+120,.station=JUICER,.number=2,.at={-4,2},.facing=3};
+    City block = {.story=&game.day,.homes=houses,.home_count=HOMES,.branches=&bar,.branch_count=1};
+    City *saved = game.city;
+    game.city = &block;
+    for (int kind = CIVILIAN_HOME; kind <= CIVILIAN_LAST; ++kind) {
+        Image img = LoadImage(TextFormat("assets/moves-in/%s",catalog[kind].path));
+        CHECK(IsImageValid(img));
+        art.objects[kind] = (Texture2D){.id=1,.width=img.width,.height=img.height};
+        UnloadImage(img);
+    }
+    for (int z = ZOOM_MIN; z <= ZOOM_MAX; ++z) {
+        game.camera = (TownCamera){project(.5f,4.5f),z};
+        float r = fminf(28,27*zoom_scale(z));
+        Rectangle box = object_box(&game,&art,branch_object(&bar),bar.facing);
+        Rectangle plate = shop_number_box(&game,JUICE_BAR,box,bar.facing,&bar);
+        CHECK(plate.width > 0);
+        HomeView view = scene_homes(&game,&art);
+        CHECK(view.count == HOMES+1);
+        for (size_t i = 0; i < view.count; ++i) {
+            HomeSprite s = view.items[i];
+            if (!s.home) continue;
+            Vector2 d = s.rent_offset, p = {s.box.x+s.box.width*.5f+d.x,s.box.y-r-8+d.y};
+            CHECK(!CheckCollisionCircleRec(p,r+4,plate)); // Rim and bob.
+            for (int c = 0; c < 4; ++c) {
+                Rectangle corner = {c & 1 ? s.box.x+s.box.width-1.5f : s.box.x+.5f,
+                                    c & 2 ? s.box.y+s.box.height-1.5f : s.box.y+.5f,1,1};
+                HomeView near = visible_homes(&game,&art,corner);
+                size_t j = 0;
+                while (j < near.count && near.items[j].home != s.home) ++j;
+                CHECK(j < near.count);
+                CHECK(near.items[j].rent_offset.x == d.x && near.items[j].rent_offset.y == d.y);
+                free_home_view(near);
+            }
+        }
+        free_home_view(view);
+    }
+    game.city = saved;
+}
+
 static void pennants(void)
 {
     int kind = FESTIVAL_PENNANTS;
@@ -791,6 +909,8 @@ int main(void)
         }
         overlap();
     }
+    neighboring_rents();
+    crowded_rents();
     UnloadImage(sheet);
     UnloadFontData(art.title.glyphs,art.title.glyphCount);
     MemFree(art.title.recs);

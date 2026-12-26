@@ -507,6 +507,14 @@ house style, resident and timers together. The first five addresses use five
 different buildings. Sandbox's Build → Homes card cycles through the same
 four-facing buildings without tenants. Older builds cannot read new styles.
 
+In towns with extra shops, keep rent coins clear of shop numbers. When two
+rims overlap, try nearby points above the same roofs. Drawing and picking
+use the same neighbors, including houses just outside the view. Check this
+at minimum zoom, after a fractional pan and while hovering over a coin.
+`src/render/homes.c` checks three passes of neighbors within reach in both
+axes. In a tightly packed block one coin can still cover another. Collect
+the front coin first or collect through the home or directory.
+
 Fresh towns use all 53 civilian looks, starting with Fred, before repeating
 one. Lettered variants are separate looks. The first Morty, Scooter, Lou,
 Harold, Suzy, Old Man Walker and Steve get their reference names. Repeated
@@ -1823,6 +1831,26 @@ bit 29 for both facing and placement at (−1,−1). `grower_limits` in
 `src/core/city_save.c` supplies the count limits for reading and writing.
 Check earlier jobs and addresses, active counter orders, the fourth garden
 page and both pot pages in `tests/{counter_save,shake_branch_save,branches,city_menu,passport,pantry}_test.c`.
+
+**Large towns (Wave 61, HEX-581, HEX-593, HEX-594):**
+`src/core/{city.c,city_internal.h,city_route.c}` keeps a small parcel cache for
+one search. Compare both signed coordinates on every lookup and read live
+roads, occupancy and clearing jobs. A purchase can move the parcel array.
+`tests/city_route_test.c` covers collisions in each axis. During restoration
+and validation, `src/core/{housing,city_save}.c` computes the Story footprint
+bounds once per unchanged layout. Still check ownership, roads, scenery and
+other occupied cells outside those bounds. See `tests/housing_test.c`.
+`src/core/counter_walk.c` sizes its queue from stocked dishes matching
+active wishes. Hold the first step of each route as a cardinal offset.
+Rank the complete set before moving any diner. If allocation fails, retry
+with the same counter order and per-dish limit. Check priority, fenced
+entrances and interrupted strides in `tests/civilian_wishes_test.c`.
+`src/core/{day.h,day.c,day_save.c}` rebuilds both 64-bit pot masks from the
+same saved positions and facings. Unused bits remain invalid.
+`src/{city_menu.c,city_menu.h,game.h,story.c,restaurant.c,ui/neighborhood.c}`
+keeps Build → Gifts on one page through number 7. From the eighth visible
+offer, page each column independently, keeping the original shop above
+three numbered rows. Check both columns in `tests/city_menu_test.c`.
 
 **Neighborhood Food Festival (HEX-588, HEX-585):** At 15 occupied civilian
 homes and 100 civilian meals, open City → Projects. A round costs nothing

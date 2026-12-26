@@ -269,21 +269,36 @@ int city_root_kind(const City *city, Cell c)
 
 bool city_obstacle(const City *city, Cell c) { return city_root_kind(city,c) >= 0; }
 
-int city_step_cost(const City *city, Cell c)
+static inline int step_cost(const City *city, const CityParcel *p, Cell c)
 {
-    const CityParcel *p = parcel_at(city,city_parcel(c));
     if (!p) return 0;
     int i = local_cell(c);
     if (p->occupant[i] || (p->roots[i] && !(p->edits[i] & CITY_CLEAR_0))) return 0;
     // An outer clearing job always has its root until collection. Original
     // scenery only blocks passage while one of its pieces is being cleared.
-    if ((city->attached || city->expanded_save) && town_inside(c)) {
+    if ((unsigned)p->at.x < 4 && (unsigned)p->at.y < 4 && (city->attached || city->expanded_save)) {
         for (int j = 0; j < CLEAR_JOB_COUNT; ++j) {
             const ClearingJob *job = &city->story->clearing[j];
             if (job->kind && job->cell.x == c.x && job->cell.y == c.y) return 0;
         }
     }
     return p->edits[i] & CITY_ROAD ? 1 : 3;
+}
+
+int city_step_cost(const City *city, Cell c)
+{
+    return step_cost(city,parcel_at(city,city_parcel(c)),c);
+}
+
+int city_route_step(const City *city, Cell c, CitySteps *steps)
+{
+    // Nearby cells usually share a parcel. Resolve collisions by checking
+    // both signed coordinates. Always read live occupancy and clearing jobs.
+    Cell at = city_parcel(c);
+    const CityParcel **slot = &steps->parcels[(unsigned)at.y%CITY_STEP_SIDE][(unsigned)at.x%CITY_STEP_SIDE];
+    const CityParcel *p = *slot;
+    if (!p || p->at.x != at.x || p->at.y != at.y) *slot = p = parcel_at(city,at);
+    return step_cost(city,p,c);
 }
 
 // The Story array is authoritative for Story-vs-Story overlaps. Its previous

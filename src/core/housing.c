@@ -172,10 +172,32 @@ static bool reserved(const FirstDay *day, Cell c)
     return false;
 }
 
+static Footprint story_size(const Town *town, int i)
+{
+    // Reserve the entire course even while a legacy school stays compact.
+    return town->objects[i].kind == BOATING_SCHOOL ? (Footprint){CAMPUS_SIZE,CAMPUS_SIZE} :
+           town_footprint(town,footprints,i);
+}
+
+CityHouseLayout city_house_layout(const Town *town)
+{
+    CityHouseLayout b = {town,INT_MAX,INT_MAX,INT_MIN,INT_MIN};
+    if (!town || (unsigned)town->count > MAX_OBJECTS) return b;
+    for (int i = 0; i < town->count; ++i) {
+        Object o = town->objects[i];
+        Footprint f = story_size(town,i);
+        if (o.x < b.left) b.left = o.x;
+        if (o.y < b.top) b.top = o.y;
+        if ((int64_t)o.x+f.w > b.right) b.right = (int64_t)o.x+f.w;
+        if ((int64_t)o.y+f.h > b.bottom) b.bottom = (int64_t)o.y+f.h;
+    }
+    return b;
+}
+
 // A move may overlap its old address. When validating a save, all
 // cells must already belong to this address in the parcel index.
-PlaceResult city_dynamic_site(const City *city, const Town *town, Cell at, Footprint size,
-                              CityId id, bool indexed)
+static PlaceResult dynamic_site(const City *city, const Town *town, Cell at, Footprint size,
+                                CityId id, bool indexed, const CityHouseLayout *bounds)
 {
     if (!town || (unsigned)town->count > MAX_OBJECTS || size.w <= 0 || size.h <= 0)
         return PLACE_INVALID;
@@ -190,16 +212,23 @@ PlaceResult city_dynamic_site(const City *city, const Town *town, Cell at, Footp
             if (city_paved(city,c) || (town_inside(c) && town->paths[y][x])) return PLACE_PATH;
             if (city_obstacle(city,c) || reserved(city->story,c)) return PLACE_OCCUPIED;
         }
-    // Check the supplied Story layout too. An old compact school can grow
-    // to the full driving course as soon as a road or decoration is removed.
+    // A disjoint home cannot overlap any Story footprint. Paths and the
+    // live parcel index above still apply outside these bounds.
+    if (bounds && (at.x+size.w <= bounds->left || at.y+size.h <= bounds->top ||
+                   at.x >= bounds->right || at.y >= bounds->bottom)) return PLACE_OK;
     for (int i = 0; i < town->count; ++i) {
         Object o = town->objects[i];
-        Footprint f = o.kind == BOATING_SCHOOL ? (Footprint){CAMPUS_SIZE,CAMPUS_SIZE} :
-                      town_footprint(town,footprints,i);
-        if (at.x+size.w > o.x && at.y+size.h > o.y && (int64_t)at.x-o.x < f.w &&
-            (int64_t)at.y-o.y < f.h) return PLACE_OCCUPIED;
+        if (at.x+size.w <= o.x || at.y+size.h <= o.y) continue;
+        Footprint f = story_size(town,i);
+        if ((int64_t)at.x-o.x < f.w && (int64_t)at.y-o.y < f.h) return PLACE_OCCUPIED;
     }
     return PLACE_OK;
+}
+
+PlaceResult city_dynamic_site(const City *city, const Town *town, Cell at, Footprint size,
+                              CityId id, bool indexed)
+{
+    return dynamic_site(city,town,at,size,id,indexed,NULL);
 }
 
 static Cell outside(Cell at, Footprint size, int side, int n)
@@ -435,12 +464,18 @@ static bool valid(const City *city, const CityHome *h, CityId minimum)
     }
 }
 
-bool city_house_restore(City *city, const Town *town, CityHome home)
+bool city_house_restore_in(City *city, const CityHouseLayout *layout, CityHome home)
 {
     return city && !city->attached && !city->branch_count && day_housing_status(city->story) == HOUSING_READY &&
-           city_dynamic_site(city,town,home.at,footprints[CIVILIAN_HOME],0,false) == PLACE_OK &&
+           dynamic_site(city,layout->town,home.at,footprints[CIVILIAN_HOME],0,false,layout) == PLACE_OK &&
            valid(city,&home,city->next_id) &&
            append(city,home);
+}
+
+bool city_house_restore(City *city, const Town *town, CityHome home)
+{
+    CityHouseLayout layout = city_house_layout(town);
+    return city_house_restore_in(city,&layout,home);
 }
 
 bool city_houses_valid(const City *city, const Town *town)
@@ -452,9 +487,10 @@ bool city_houses_valid(const City *city, const Town *town)
     if (last == UINT64_MAX) return false;
     CityId next = last < CITY_DYNAMIC ? CITY_DYNAMIC : last+1;
     bool seen[CIVILIAN_LOOKS] = {false};
+    CityHouseLayout layout = city_house_layout(town);
     for (size_t i = 0; i < city->home_count; ++i) {
         const CityHome *h = city->homes+i;
-        if (city_dynamic_site(city,town,h->at,footprints[CIVILIAN_HOME],h->id,true) != PLACE_OK ||
+        if (dynamic_site(city,town,h->at,footprints[CIVILIAN_HOME],h->id,true,&layout) != PLACE_OK ||
             !valid(city,h,next) || city_location(city,h->id) || city_location(city,h->fish) ||
             city_pennant_by_id(city,h->id) || city_pennant_by_id(city,h->fish)) return false;
         // BBC6's look array is available only after restoring every home.

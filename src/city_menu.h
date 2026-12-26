@@ -14,6 +14,10 @@ typedef struct {
     Festival festival; // Active round or the offer currently available.
 } CityPage;
 
+enum { GIFT_ROWS = 3 };
+typedef struct { int index, pages, first, last, offer; } GiftPage;
+GiftPage gift_page(const Game *g, Station station, CityProgress progress);
+
 // Build and Gifts reserve one range of station IDs per extra address, starting at shop 2.
 static inline int branch_offer_key(Station station, int number)
 {

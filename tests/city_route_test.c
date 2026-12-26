@@ -1,4 +1,5 @@
 #include "core/city_route.h"
+#include "core/city_internal.h"
 #include "core/streets.h"
 
 #include <limits.h>
@@ -177,6 +178,19 @@ static void live_addresses(void)
     check_empty(city,clearing,home,CITY_ROUTE_INVALID);
     CHECK(day_collect_clearing(&day,0,NULL));
     check_walk(city,start,home,CITY_ROUTE_ENTRANCE,2,(Cell){16,11});
+    // At the last corner of the original map, a ready job still blocks
+    // travel. Only collection should open the cell to a walker.
+    purchase(city,3,2);
+    purchase(city,3,3);
+    Cell corner = {TOWN_SIZE-1,TOWN_SIZE-1};
+    CitySteps steps = {0};
+    CHECK(city_route_step(city,corner,&steps) == 3);
+    CHECK(day_start_clearing(&day,corner,0,SPROUT,NULL));
+    CHECK(!city_route_step(city,corner,&steps));
+    day.clearing[0].ticks = 0;
+    CHECK(!city_route_step(city,corner,&steps));
+    CHECK(day_collect_clearing(&day,0,NULL));
+    CHECK(city_route_step(city,corner,&steps) == 3);
     city_free(city);
 }
 
@@ -448,6 +462,34 @@ static void obstacles(void)
     city_free(city);
 }
 
+// Different parcels at the same local cell can compete for one cache slot.
+// Check each signed axis independently, including an unowned neighbor.
+static void parcel_collisions(void)
+{
+    City *city = new_city(11);
+    buy(city,0,1,NULL);
+    for (int i = 1; i <= CITY_STEP_SIDE+1; ++i) buy(city,-i,1,NULL);
+    for (int i = 1; i <= CITY_STEP_SIDE; ++i) buy(city,-1,1-i,NULL);
+    enum { SPAN = CITY_STEP_SIDE*DAY_EDGE };
+    Cell road = {-1,DAY_EDGE}, west = {-1-SPAN,DAY_EDGE};
+    Cell north = {-1,DAY_EDGE-SPAN}, east = {-1+SPAN,DAY_EDGE};
+    CHECK(city_pave(city,road,true));
+    CityId bench = place(city,BENCH,north.x,north.y,0);
+    CitySteps steps = {0};
+    CHECK(city_route_step(city,road,&steps) == 1);
+    CHECK(city_route_step(city,west,&steps) == 3);
+    CHECK(city_route_step(city,road,&steps) == 1);
+    CHECK(city_route_step(city,north,&steps) == 0);
+    CHECK(city_remove(city,bench));
+    CHECK(city_route_step(city,north,&steps) == 3);
+    CHECK(city_route_step(city,road,&steps) == 1);
+    CHECK(city_route_step(city,east,&steps) == 0);
+    CHECK(city_route_step(city,road,&steps) == 1);
+    CHECK(city_pave(city,road,false));
+    CHECK(city_route_step(city,road,&steps) == 3);
+    city_free(city);
+}
+
 static void long_route(void)
 {
     City *city = new_city(11);
@@ -520,6 +562,7 @@ int main(void)
     nearby_shop();
     detour_and_transfer();
     obstacles();
+    parcel_collisions();
     long_route();
     return 0;
 }

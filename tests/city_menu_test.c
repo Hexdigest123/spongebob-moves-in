@@ -313,7 +313,7 @@ static void gift_shortcuts(City *city)
     CHECK(game.panel == BUILD_PANEL && !game.branch_preview);
     // The full column and the shorter column need independent hit boxes,
     // whichever gift chain was bought first.
-    CityBranch shops[7];
+    CityBranch shops[BRANCH_LIMIT];
     city->branches = shops;
     int served = city->homes[0].wish.served;
     for (int i = 0; i < 2; ++i) {
@@ -379,7 +379,7 @@ static void gift_shortcuts(City *city)
         city->homes[0].wish.served = 599;
         editor_action(&game,seventh);
         CHECK(game.panel == BUILD_PANEL && !game.branch_preview);
-        city->homes[0].wish.served = 700;
+        city->homes[0].wish.served = BRANCH_LIMIT > 7 ? 699 : 700;
         shops[6] = (CityBranch){.station=s,.number=7,.id=CITY_DYNAMIC+6,.slots=1,.construction=1};
         city->branch_count = 7;
         editor_action(&game,seventh);
@@ -387,6 +387,58 @@ static void gift_shortcuts(City *city)
         CHECK(game.panel == BUILD_PANEL && hit(x+475,590).type == ACT_BRANCH_FIND && hit(x+475,590).value == 6);
         CHECK(hit(x+570,590).type == ACT_GIFT_MOVE && hit(x+570,590).value == 6);
         CHECK(hit(x+475,606).type == ACT_BLOCK && hit(x+475,408).type == ACT_BLOCK);
+        if (BRANCH_LIMIT <= 7) continue;
+
+        // The eighth offer starts paging only this column. Old clicks on
+        // shop 7 can't select a hidden address, and Back keeps both columns.
+        Action find = hit(x+475,590), move = hit(x+570,590);
+        city->homes[0].wish.served = 700;
+        editor_action(&game,find);
+        editor_action(&game,move);
+        CHECK(game.panel == BUILD_PANEL && !game.branch_preview && hit(x+242,580).type == ACT_BLOCK);
+        Action next = hit(x+525,580);
+        CHECK(next.type == ACT_GIFT_PAGE);
+        editor_action(&game,next);
+        editor_action(&game,next);
+        CHECK(hit(x+475,432).value == 4 && hit(opposite+475,465).value == 3);
+        press(x+525,580,ACT_GIFT_PAGE);
+        editor_action(&game,next); // Next from page one cannot go back from page three.
+        Action eighth = hit(x+525,432);
+        CHECK(eighth.type == ACT_GIFT_EXPANSION && eighth.value == branch_offer_key(s,8));
+        CHECK(hit(x+475,482).type == ACT_BLOCK && hit(x+525,580).type == ACT_BLOCK);
+        editor_action(&game,eighth);
+        CHECK(game.panel == CITY_PANEL && game.overview.page == 1);
+        press(254,625,ACT_CLOSE);
+        CHECK(hit(x+525,432).value == eighth.value && hit(opposite+475,465).value == 3);
+        press(x+242,580,ACT_GIFT_PAGE);
+        editor_action(&game,eighth);
+        CHECK(game.panel == BUILD_PANEL && hit(x+475,432).value == 4);
+
+        // Populate every page, including a site with a 64-bit permanent ID.
+        shops[5].construction = shops[6].construction = 0;
+        for (int n = 8; n <= BRANCH_LIMIT; ++n)
+            shops[n-1] = (CityBranch){.station=s,.number=n,.id=UINT64_C(0x200000000)+n,
+                                     .slots=1,.construction=n == BRANCH_LIMIT};
+        city->branch_count = BRANCH_LIMIT;
+        press(x+242,580,ACT_GIFT_PAGE);
+        for (int n = 2; n <= BRANCH_LIMIT; ++n) {
+            int row = (n-2)%3, y = 432+50*row;
+            if (!row && n > 2) press(x+525,580,ACT_GIFT_PAGE);
+            find = hit(x+475,y-20);
+            move = hit(x+570,y+20);
+            CHECK(find.type == ACT_BRANCH_FIND && move.type == ACT_GIFT_MOVE && find.value == move.value);
+            CHECK(city_branch(city,find.value) == city_numbered(city,s,n));
+        }
+        CHECK(hit(x+525,580).type == ACT_BLOCK && hit(x+475,618).type == ACT_BLOCK);
+        editor_action(&game,i ? move : find);
+        CHECK((i ? game.branch_moving : game.house_selected) == shops[BRANCH_LIMIT-1].id);
+        if (i) {
+            editor_action(&game,(Action){ACT_CLOSE,0});
+            CHECK(game.panel == RESTAURANT_PANEL && game.branch_selected == shops[BRANCH_LIMIT-1].id);
+            editor_action(&game,(Action){ACT_CLOSE,0});
+        }
+        editor_action(&game,(Action){ACT_BUILD,0});
+        press(910,75,ACT_BUILD_PAGE);
     }
     city->homes[0].wish.served = served;
     city->branches = NULL;
@@ -1418,7 +1470,7 @@ static void numbered_controls(int last)
         CHECK(city_menu_offer(&game,s,(CityProgress){45,400}) == (last < 5 ? last+1 : 0));
         CHECK(city_menu_offer(&game,s,(CityProgress){55,500}) == (last < 6 ? last+1 : 0));
         CHECK(city_menu_offer(&game,s,(CityProgress){65,600}) == (last < 7 ? last+1 : 0));
-        CHECK(city_menu_offer(&game,s,(CityProgress){75,700}) == (last < 7 ? last+1 : 0));
+        CHECK(city_menu_offer(&game,s,(CityProgress){75,700}) == (last < 8 && last < BRANCH_LIMIT ? last+1 : 0));
         editor_action(&game,(Action){ACT_BRANCH_BUILD,branch_offer_key(s,last+1)});
         editor_action(&game,(Action){ACT_BRANCH_BUILD,branch_offer_key(s,last)});
         CHECK(!game.branch_preview);
@@ -1576,7 +1628,7 @@ static void shop_progression(void)
     CHECK(preview.locations == 8 && preview.goal.homes == 75 && preview.goal.meals == 700);
     CHECK(PLOT_COUNT+city_plot_allowance(preview.goal) == 84);
     CHECK(STORY_TREES+city_tree_allowance(preview.goal) == 168 && POT_COUNT+city_pot_allowance(preview.goal) == 42);
-    grow_to(75,700); // Reaching the preview still leaves the eighth address unavailable.
+    grow_to(75,BRANCH_LIMIT > 7 ? 699 : 700); // Exercise seven shops without an eighth offer.
     numbered_controls(7);
     CHECK(city_branch_count(city) == 48 && city_branches_valid(city,&game.town));
     city_free(city);

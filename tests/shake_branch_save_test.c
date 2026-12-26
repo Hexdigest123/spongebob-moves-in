@@ -1634,10 +1634,15 @@ static void last_supplier_sites(Cell corner)
     CHECK(day.extra_pot_seams == (1u<<29) && day.extra_pot_flips == 0xaaaaaaa &&
           city_get(city,1280+179,&order) && order.type == CITY_ORDER && order.order.kitchen == 256+87 &&
           order.order.job.food == CUP_CORAL && order.order.job.ticks == 900*SIM_HZ);
-    day.extra_pot_flips |= 1u<<30; // No paid record can carry this bit.
+    uint64_t invalid = UINT64_C(1) << (LOT_COUNT-FIRST_EXTRA_POT);
+    day.extra_pot_flips |= invalid; // No paid record can carry this bit.
     CHECK(!city_slot_update(city,path));
     unchanged(saved);
-    day.extra_pot_flips &= ~(1u<<30);
+    day.extra_pot_flips &= ~invalid;
+    day.extra_pot_seams |= UINT64_C(1)<<63;
+    CHECK(!city_slot_update(city,path));
+    unchanged(saved);
+    day.extra_pot_seams &= ~(UINT64_C(1)<<63);
     CHECK(day_move_facing(&day,&town,index,pot,1) && city_sync_story(city,&town));
     FruitTree lime = day.trees[167];
     move_supplier((Cell){lime.x,lime.y},corner,768+167,"BBCV");

@@ -347,6 +347,10 @@ void restaurant_action(Game *g, Action action)
         bool gift_card = g->panel == BUILD_PANEL && g->build_page == GIFT_PAGE &&
             (b->station == FLORIST || b->station == PERFUMERY) && city_numbered(g->city,b->station,b->number) == b &&
             day_housing_status(&g->day) == HOUSING_READY;
+        if (gift_card) {
+            GiftPage page = gift_page(g,b->station,city_progress(g->city));
+            gift_card = b->number >= page.first && b->number <= page.last;
+        }
         if (action.type == ACT_GIFT_MOVE) {
             if (gift_card) place_restaurant(g,b->station,b->number,b);
             return;

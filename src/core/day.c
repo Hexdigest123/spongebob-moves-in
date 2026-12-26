@@ -587,7 +587,7 @@ static void place_lot(FirstDay *day, int lot, Cell origin, int facing)
         day->outer_campus = signed_layout(day) && campus_crossing(origin);
     day->lots[lot] = origin;
     if (lot >= FIRST_EXTRA_POT) {
-        uint32_t bit = UINT32_C(1) << (lot-FIRST_EXTRA_POT);
+        uint64_t bit = UINT64_C(1) << (lot-FIRST_EXTRA_POT);
         day->extra_pot_seams = (day->extra_pot_seams & ~bit) | (sentinel(origin) ? bit : 0);
         day->extra_pot_flips = (day->extra_pot_flips & ~bit) | (facing ? bit : 0);
         return;

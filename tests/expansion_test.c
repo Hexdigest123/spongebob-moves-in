@@ -32,7 +32,7 @@ static const CityGrowers growers[] = {
 };
 static const struct {
     int last_plot_job, crops, last_pot_job, flowers;
-    uint32_t flips;
+    uint64_t flips;
 } grower_limits[] = {
     [4] = {137,610,143,330,0x2aaaa},
     [5] = {155,730,161,390,0xaaaaaa},
@@ -843,7 +843,7 @@ static void later_pots(int steps)
         }
     }
     int pots = 6*(steps+1), last = grower_limits[steps].last_pot_job, limit = grower_limits[steps].flowers;
-    uint32_t extra_flips = grower_limits[steps].flips;
+    uint64_t extra_flips = grower_limits[steps].flips;
     CHECK(!day.city_plots && !day_trees(&day,-1));
     CHECK(day.extra_pot_flips == extra_flips && !day.extra_pot_seams);
     CHECK(day_slots(&day,POTS) == pots && !city_pot_available(city,&day,-1));
@@ -859,12 +859,12 @@ static void later_pots(int steps)
         CHECK(!day_move_facing(&day,&town,index,original,2));
         CHECK(day_move_facing(&day,&town,index,(Cell){-1,-1},1-i%2) && city_sync_story(city,&town));
         CHECK(day_lot_facing(&day,lot) == 1-i%2 && day.lot_flips == flips);
-        CHECK(day.extra_pot_seams == (1u << (i-12)) && !day.seam_lots);
+        CHECK(day.extra_pot_seams == (UINT64_C(1) << (i-12)) && !day.seam_lots);
         CHECK(day_pot_at(&day,(Cell){-1,-1}) == i && day_pot_at(&day,original) == -1);
         CHECK(city_at(city,(Cell){-1,-1}) == (CityId)(256+lot) && day_valid(&day));
         if (i == 41) {
             CHECK(day_move_facing(&day,&town,index,(Cell){-1,-1},1) && city_sync_story(city,&town));
-            CHECK(day.extra_pot_seams == (UINT32_C(1)<<29) && day.extra_pot_flips == extra_flips);
+            CHECK(day.extra_pot_seams == (UINT64_C(1)<<29) && day.extra_pot_flips == extra_flips);
             CHECK(day_lot_facing(&day,87) == 1 && day_valid(&day));
         }
         CHECK(day_move_facing(&day,&town,index,original,i%2) && city_sync_story(city,&town));

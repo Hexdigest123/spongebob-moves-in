@@ -67,11 +67,23 @@ bool city_extend(City *city, Cell parcel);
 bool city_connected(const City *city);
 // Live traversal cost: blocked 0, paved 1, sand 3.
 int city_step_cost(const City *city, Cell cell);
+// Zero-initialize for one route search. A purchase can move the parcels.
+enum { CITY_STEP_SIDE = 8 };
+typedef struct { const CityParcel *parcels[CITY_STEP_SIDE][CITY_STEP_SIDE]; } CitySteps;
+int city_route_step(const City *city, Cell cell, CitySteps *steps);
 bool city_cursor_valid(const City *city);
 PlaceResult city_dynamic_site(const City *city, const Town *town, Cell at, Footprint size,
                               CityId id, bool indexed);
 void city_occupy(City *city, Object o, Footprint size, CityId id);
 void city_house_occupy(City *city, Cell at, CityId id);
+// Only valid while this particular Story layout is unchanged.
+typedef struct {
+    const Town *town;
+    int left, top;
+    int64_t right, bottom;
+} CityHouseLayout;
+CityHouseLayout city_house_layout(const Town *town);
+bool city_house_restore_in(City *city, const CityHouseLayout *layout, CityHome home);
 bool city_house_restore(City *city, const Town *town, CityHome home);
 bool city_houses_valid(const City *city, const Town *town);
 void counter_release(City *city, CityId fish);
