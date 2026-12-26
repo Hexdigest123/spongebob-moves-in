@@ -108,7 +108,14 @@ release, also verify real display, sound, input and save continuity by hand.
    Protect `v*` tags. Route feature PRs to `staging`; promote by PR to `main`.
 2. A `staging` push publishes a uniquely tagged prerelease after all checks.
    For an RC, tag a tested staging revision `vX.Y.Z-rc.N` and push that tag.
-   Both leave Latest alone. `main` alone never publishes.
+   For a public beta, include player-facing notes in `docs/releases/vX.Y.Z-beta.N.md`
+   before promoting `staging` to `main`. After the **Desktop** checks pass on the
+   merged `main` commit, tag that commit `vX.Y.Z-beta.N` and push only that tag.
+   For example, `git tag v0.1.0-beta.1 <tested-main-sha>` followed by
+   `git push origin refs/tags/v0.1.0-beta.1`. Use the CMake version and a positive
+   sequence number. The tag reruns both platforms and publishes the pair as a
+   GitHub prerelease. Previews, betas and RCs leave Latest alone. A push to
+   `main` alone never publishes.
 3. After [desktop review](https://linear.app/hexdigest/issue/HEX-31) and
    [save review](https://linear.app/hexdigest/issue/HEX-310), set the GitHub
    Actions variable `STABLE_REVIEWED_SHA` to the approved full main commit.
