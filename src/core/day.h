@@ -30,7 +30,7 @@ enum { GRILL_BUILDER = LOT_COUNT+1, SHAKE_BUILDER, OVEN_BUILDER, FRUIT_BUILDER,
 enum { LIGHT_OFFER = LOT_COUNT + 1, LIGHT_COUNT = 7, LIGHT_LIMIT = 24 };
 enum { TREE_OFFER = LIGHT_OFFER + LIGHT_COUNT, TREE_TYPES = 4,
        STORY_TREES_PER_KIND = 6, STORY_TREES = STORY_TREES_PER_KIND * TREE_TYPES,
-       TREE_LIMIT = 4 * STORY_TREES, TREES_PER_KIND = TREE_LIMIT / TREE_TYPES };
+       TREE_LIMIT = (1 + CITY_GROWER_STEPS) * STORY_TREES, TREES_PER_KIND = TREE_LIMIT / TREE_TYPES };
 typedef struct { int kind, x, y, ticks, yield; } FruitTree;
 typedef struct { int food, level, price, seconds; } TreeDef;
 extern const TreeDef tree_defs[TREE_TYPES]; // Indexed by Kind minus APPLE_TREE.
@@ -193,7 +193,7 @@ typedef struct {
     uint64_t seam_plots;
     // Pots 13+ have their own signed origins and two facings. These bits
     // start at FIRST_EXTRA_POT and are reconstructed from the paid records.
-    uint16_t extra_pot_seams, extra_pot_flips;
+    uint32_t extra_pot_seams, extra_pot_flips;
     unsigned char paving[ROAD_BYTES]; // XOR with starter roads, row-major, low bit first
     Cell lots[LOT_COUNT];  // (-1, -1) until placed or while stored
     int construction[LOT_COUNT]; // production ticks until open; the lot is already occupied

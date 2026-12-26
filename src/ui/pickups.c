@@ -100,6 +100,22 @@ static bool free_center(Layout *layout, int index)
     return isfinite(cost);
 }
 
+static int grid_cells(const Layout *layout, Vector2 *cells, int capacity, float r, bool stagger, float inset)
+{
+    Rectangle area = layout->area;
+    int count = 0, row = 0;
+    float step = stagger ? sqrtf(3.f)*r : 2*r;
+    for (float y = area.y+r+inset; y <= area.y+area.height-r; y += step, ++row) {
+        float left = area.x+r+inset + (stagger && row%2 ? r : 0);
+        for (float x = left; x <= area.x+area.width-r; x += 2*r) {
+            Vector2 p = {x,y};
+            if (clear_of_hud(layout,p,r)) cells[count++] = p;
+            if (count == capacity) return count;
+        }
+    }
+    return count;
+}
+
 static void place_markers(Layout *layout)
 {
     if (!layout->count) return;
@@ -116,25 +132,25 @@ static void place_markers(Layout *layout)
     // with an activity menu open, offset alternate rows by one radius:
     // the circles remain two radii apart with a shorter vertical step.
     enum { MAX_CELLS = 2*PICKUP_CAPACITY };
-    Vector2 cells[MAX_CELLS];
+    Vector2 grid[MAX_CELLS], *cells = grid;
     int count = 0;
     bool stagger = false;
     for (;;) {
-        count = 0;
-        int row = 0;
-        float step = stagger ? sqrtf(3.f)*r : 2*r;
-        for (float y = area.y+r; y <= area.y+area.height-r; y += step, ++row) {
-            float left = area.x+r + (stagger && row%2 ? r : 0);
-            for (float x = left; x <= area.x+area.width-r; x += 2*r) {
-                Vector2 p = {x,y};
-                if (count < MAX_CELLS && clear_of_hud(layout,p,r)) cells[count++] = p;
-            }
-        }
-        // A pinned activity menu, shop numbers and finds can all be present
-        // when 96 trees ripen. Leave room for the last tree and clearing jobs.
+        count = grid_cells(layout,cells,MAX_CELLS,r,stagger,0);
         if (count >= layout->count || r <= 12) break;
         if (r == 16 && !stagger) stagger = true;
         else --r;
+    }
+    // At radius 12 the 16:9 grid can slide up to eight pixels right and
+    // down. Clear the tray and toast without shrinking the hit circles.
+    // A short grid fits in half the buffer; keep it while trying the other half.
+    for (int inset = 4; count < layout->count && inset <= 8; inset += 2) {
+        Vector2 *shifted = cells == grid ? grid+PICKUP_CAPACITY : grid;
+        int n = grid_cells(layout,shifted,PICKUP_CAPACITY,r,stagger,inset);
+        if (n > count) {
+            cells = shifted;
+            count = n;
+        }
     }
     if (count < layout->count) layout->count = count;
     for (int i = 0; i < layout->count; ++i) {

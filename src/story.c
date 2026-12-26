@@ -185,6 +185,13 @@ static bool single_plot(const Game *g)
             g->town.objects[g->production_index].kind == FLOWER_POT);
 }
 
+static int planting_slot(const Game *g, int index)
+{
+    int number = g->station == FARM ? garden_number(g,index) : pot_number(g,index);
+    if (number <= 0 || number > day_slots(&g->day,g->station)) return -1;
+    return job_slot(g->station,number-1);
+}
+
 // Manage pots uses the original shop's index for the shared grid, with the
 // optional branch address reserved for the return trip.
 static bool pot_selection(const Game *g)
@@ -195,7 +202,7 @@ static bool pot_selection(const Game *g)
         (g->city && city_story(g->city) != d) || !day_slots(d,POTS)) return false;
     int kind = g->town.objects[index].kind;
     if (kind == FLOWER_POT)
-        return g->slot >= 0 && g->slot == job_slot(POTS,pot_number(g,index)-1);
+        return g->slot >= 0 && g->slot == planting_slot(g,index);
     if (g->slot != -1 || (kind != FLOWER_SHOP && kind != PERFUME_SHOP)) return false;
     Station shop = kind == FLOWER_SHOP ? FLORIST : PERFUMERY;
     if (!chain_open(d,shop) || index != day_lot_index(d,shop == FLORIST ? FLOWER_LOT : PERFUME_LOT))
@@ -216,11 +223,10 @@ static const CityBranch *production_branch(const Game *g)
 
 GardenStatus garden_status(const Game *g, int page)
 {
-    _Static_assert(PLOT_COUNT+CITY_PLOTS <= 2*PLOTS_PER_PAGE, "Add another garden tab");
     GardenStatus status = {0};
-    int count = day_slots(&g->day,FARM);
-    if ((unsigned)page > 1) return status;
-    for (int i = page*PLOTS_PER_PAGE; i < count && i < (page+1)*PLOTS_PER_PAGE; ++i) {
+    GardenPage range = garden_page(day_slots(&g->day,FARM),page);
+    if (range.index != page) return status;
+    for (int i = range.first; i < range.end; ++i) {
         Job job = g->day.kitchen.jobs[job_slot(FARM,i)];
         if (job.food < 0) ++status.empty;
         else if (job.ticks) {
@@ -234,12 +240,20 @@ GardenStatus garden_status(const Game *g, int page)
 // Choose once on entry. A crop ripening must never turn the page under the pointer.
 static int initial_garden_page(const Game *g)
 {
-    if (day_slots(&g->day,FARM) <= PLOTS_PER_PAGE) return 0;
-    GardenStatus a = garden_status(g,0), b = garden_status(g,1);
-    if (a.ready || b.ready) return !a.ready;
-    if (a.full || b.full) return !a.full;
-    if (a.empty || b.empty) return !a.empty;
-    return b.next_ticks < a.next_ticks;
+    int pages = garden_page(day_slots(&g->day,FARM),0).pages;
+    if (pages <= 1) return 0;
+    int full = -1, empty = -1, soonest = 0, ticks = INT_MAX;
+    for (int page = 0; page < pages; ++page) {
+        GardenStatus s = garden_status(g,page);
+        if (s.ready) return page;
+        if (s.full && full < 0) full = page;
+        if (s.empty && empty < 0) empty = page;
+        if (s.next_ticks && s.next_ticks < ticks) {
+            ticks = s.next_ticks;
+            soonest = page;
+        }
+    }
+    return full >= 0 ? full : empty >= 0 ? empty : soonest;
 }
 
 int available_slot(const Game *g)
@@ -255,9 +269,10 @@ int available_slot(const Game *g)
     int count = day_slots(&g->day,g->station);
     bool single = single_plot(g);
     int first = 0;
-    if (!single && g->station == FARM && count > PLOTS_PER_PAGE) {
-        if (g->garden_page == 1) first = PLOTS_PER_PAGE;
-        else count = PLOTS_PER_PAGE;
+    if (!single && g->station == FARM) {
+        GardenPage range = garden_page(count,g->garden_page);
+        first = range.first;
+        count = range.end;
     }
     for (int i = first; i < count; ++i) {
         int slot = job_slot(g->station,i);
@@ -745,11 +760,6 @@ static void visit_parcel(Game *g, Action action)
     g->panel = NO_PANEL;
 }
 
-static int garden_slot(const Game *g, int index)
-{
-    return job_slot(FARM,garden_number(g,index)-1);
-}
-
 // Only an actual object click can open production. The seed shop oversees
 // all plots; a specific garden never silently redirects to an empty neighbor.
 static void station(Game *g, int index)
@@ -771,11 +781,9 @@ static void station(Game *g, int index)
     g->branch_selected = 0;
     g->garden_page = kind == SEED_SHOP ? initial_garden_page(g) : 0;
     g->slot = -1;
-    if (kind == FLOWER_POT) {
-        g->slot = job_slot(POTS,pot_number(g,index)-1);
+    if (kind == FLOWER_POT || kind == GARDEN) {
+        g->slot = planting_slot(g,index);
         if (g->slot < 0) return;
-    } else if (kind == GARDEN) {
-        g->slot = garden_slot(g,index);
     }
     // Shops.csv: KK_Select. CharacterBuildings.csv: PineappleSelect includes
     // GaryMeow_Normal. Rent, Locate and returning from upgrades bypass this.
@@ -1655,7 +1663,7 @@ static AudioCue collect_sound(int food)
 // runs these same starts against a copy, including all recipe checks.
 static int start_original_jobs(const Game *g, FirstDay *d, int food, bool all, int limit, int *vacant)
 {
-    // A Seed Shop batch uses purchase order on both pages, even with a
+    // A Seed Shop batch uses purchase order across all pages, even with a
     // limited budget. Only a single planting uses the visible page's Next.
     int first = all && g->station == FARM && !single_plot(g) ? -1 : available_slot(g);
     *vacant = first >= 0;
@@ -1685,7 +1693,7 @@ static bool planting_selection(const Game *g)
     if (g->station == POTS) return pot_selection(g);
     int kind = g->town.objects[index].kind;
     return g->station == FARM && (kind == SEED_SHOP ? g->slot == -1 :
-           kind == GARDEN && g->slot >= 0 && g->slot == garden_slot(g,index));
+           kind == GARDEN && g->slot >= 0 && g->slot == planting_slot(g,index));
 }
 
 static CityId planting_shop(const Game *g)
@@ -1694,7 +1702,7 @@ static CityId planting_shop(const Game *g)
 }
 
 // Estimate the space left for a new planting after collecting every
-// matching crop, including ripe batches and plots on the other page.
+// matching crop, including ripe batches and plots on other pages.
 // This is a warning only: the player can use or sell stock before harvest.
 int planting_room(const Game *g, int food)
 {
@@ -1718,6 +1726,7 @@ bool planting_current(const Game *g)
            review_planting(g) && planting_selection(g) && day_recipe(&g->day,food) &&
            g->planting.count > 0 && g->planting.count <= g->planting.maximum &&
            g->day.kitchen.coins == g->planting.balance &&
+           g->planting.slots == day_slots(&g->day,g->station) &&
            g->planting.empty == empty_planting_slots(&g->day,g->station);
 }
 
@@ -1733,6 +1742,7 @@ static int plant_batch(Game *g, int food, int *vacant)
         g->planting.food = food;
         g->planting.index = g->production_index;
         g->planting.slot = g->slot;
+        g->planting.slots = day_slots(&g->day,g->station);
         g->planting.shop = planting_shop(g);
         g->planting.maximum = g->planting.count = count;
         g->planting.balance = g->day.kitchen.coins;
@@ -1888,12 +1898,28 @@ static int local_slot(const CityBranch *b, int slot)
     return -1;
 }
 
+// A Shift pickup can span the whole station only if the clicked card
+// still belongs to the current grid. Saved job IDs interleave plots and pots.
+static bool planting_pickup(const Game *g, Station station, int target)
+{
+    int first = 0, end = day_slots(&g->day,station);
+    if (station == FARM && g->panel == PRODUCTION_PANEL && !single_plot(g)) {
+        GardenPage page = garden_page(end,g->garden_page);
+        first = page.first;
+        end = page.end;
+    }
+    for (int i = first; i < end; ++i)
+        if (job_slot(station,i) == target) return true;
+    return false;
+}
+
 static void collect_jobs(Game *g, int target, bool all, CityId address)
 {
     FirstDay *d = &g->day;
     Kitchen *k = &d->kitchen;
     Station station = job_station(target);
     if (station == STATION_COUNT || g->tool != BROWSE || g->drag_food >= 0) return;
+    if ((station == FARM || station == POTS) && !planting_pickup(g,station,target)) return;
     const CityBranch *b = city_location(g->city,address);
     if (address && (!b || b->construction || b->opening || b->station != station || !branch_slots_valid(b))) return;
     int first = b ? local_slot(b,target) : target;
@@ -1908,8 +1934,6 @@ static void collect_jobs(Game *g, int target, bool all, CityId address)
     }
     if (g->panel == PRODUCTION_PANEL) {
         if (station != g->station || (single_plot(g) && target != g->slot)) return;
-        if (station == FARM && !single_plot(g) && day_slots(d,FARM) > PLOTS_PER_PAGE &&
-            (target >= job_slot(FARM,PLOTS_PER_PAGE)) != (g->garden_page == 1)) return;
     } else if (g->panel != NO_PANEL) return;
 
     int xp = k->xp, earned = 0, collected = 0, waiting = 0;
@@ -2764,14 +2788,16 @@ void story_action(Game *g, Action action)
     case ACT_CLEAR_JOB:
         if (g->panel == NO_PANEL && g->tool == BROWSE) story_clear_job(g,value);
         break;
-    case ACT_GARDEN_PAGE:
+    case ACT_GARDEN_PAGE: {
         if (g->panel != PRODUCTION_PANEL || g->station != FARM || g->slot != -1 ||
-            !planting_selection(g) || day_slots(d,FARM) <= PLOTS_PER_PAGE ||
-            (unsigned)value > 1 || value == g->garden_page) return;
+            !planting_selection(g)) return;
+        GardenPage page = garden_page(day_slots(d,FARM),g->garden_page);
+        if (value < 0 || value >= page.pages || value == page.index) return;
         g->garden_page = value;
         g->message_time = 0;
         g->cue = CUE_TAP;
         break;
+    }
     case ACT_START_JOB: case ACT_START_ALL:
         start_jobs(g,value,action.type == ACT_START_ALL);
         break;

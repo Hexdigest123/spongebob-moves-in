@@ -143,43 +143,55 @@ static void job_card(Ui *ui, Action collect, const Job *job, int boost, Rectangl
     }
 }
 
-// Leave the range and its activity visible even while the other page is open.
-static void garden_tabs(Ui *ui, int page, int plots, int boost)
+// Leave each range and its activity visible while another page is open.
+static void garden_tabs(Ui *ui, GardenPage page, int plots, int boost)
 {
+    _Static_assert(PLOT_COUNT+CITY_PLOTS <= 3*PLOTS_PER_PAGE, "Allow room for another garden tab");
     const Game *g = ui->game;
-    for (int p = 0; p < 2; ++p) {
-        Rectangle tab = {116+530*p,160,518,46};
-        bool selected = page == p;
+    float step = 1060.0f/page.pages;
+    bool compact = page.pages > 2;
+    for (int p = 0; p < page.pages; ++p) {
+        Rectangle tab = {116+step*p,160,step-12,46};
+        bool selected = page.index == p;
         if (!selected)
             ui_bar_button(ui,UI_BLUE,tab,NULL,(Action){ACT_GARDEN_PAGE,p},true);
         if (!ui->draw) continue;
 
-        float x = tab.x, y = tab.y+tab.height/2;
+        float title = compact ? 96 : 180;
+        float x = tab.x+title/2+5, y = tab.y+tab.height/2;
         if (selected) {
-            Rectangle face = {x+4,tab.y+2,tab.width-8,tab.height-4};
+            Rectangle face = {tab.x+4,tab.y+2,tab.width-8,tab.height-4};
             DrawRectangleRounded(face,.55f,8,UI_SEA);
             DrawRectangleRoundedLinesEx(face,.55f,8,3,UI_HONEY);
-            DrawTriangle((Vector2){x+84,y+21},(Vector2){x+95,y+26},(Vector2){x+106,y+21},UI_HONEY);
+            DrawTriangle((Vector2){x-11,y+21},(Vector2){x,y+26},(Vector2){x+11,y+21},UI_HONEY);
         }
-        int first = p*PLOTS_PER_PAGE+1, last = p ? plots : PLOTS_PER_PAGE;
-        const char *range = first == last ? TextFormat("Plot %d",first) : TextFormat("Plots %d-%d",first,last);
-        if (!selected) range = TextFormat(p ? "%s  >" : "<  %s",range);
+        GardenPage span = garden_page(plots,p);
+        int first = span.first+1, last = span.end;
+        const char *range = first == last ? TextFormat("Plot %d",first) :
+                            TextFormat(compact ? "%d-%d" : "Plots %d-%d",first,last);
+        if (!selected && !compact) range = TextFormat(p ? "%s  >" : "<  %s",range);
         Font f = ui_font(&ui->art->title);
-        ui_text(ui,f,range,(Vector2){x+95,y-1},ui_fit(f,range,26,156),selected ? UI_HONEY : UI_CREAM);
+        ui_text(ui,f,range,(Vector2){x,y-1},ui_fit(f,range,26,title-20),selected ? UI_HONEY : UI_CREAM);
 
         GardenStatus s = garden_status(g,p);
-        DrawRectangleRounded((Rectangle){x+180,y-16,320,32},.7f,8,UI_SEA);
+        float left = tab.x+title, w = tab.width-title-18;
+        DrawRectangleRounded((Rectangle){left,y-16,w,32},.7f,8,UI_SEA);
         if (!s.ready && !s.full && s.next_ticks) {
             int eta = production_eta(boost,s.next_ticks,g->fast);
-            label(ui,s.empty ? TextFormat("%d empty",s.empty) : "Growing",x+253,y,128,22,UI_AQUA);
-            label(ui,TextFormat("Next in %s",ui_countdown(ui_job_eta(g,eta))),x+401,y,164,22,UI_CREAM);
+            label(ui,s.empty ? TextFormat("%d empty",s.empty) : "Growing",left+.23f*w,y,.4f*w,22,UI_AQUA);
+            label(ui,TextFormat(compact ? "Next %s" : "Next in %s",ui_countdown(ui_job_eta(g,eta))),
+                  left+.70f*w,y,.51f*w,22,UI_CREAM);
         } else {
-            label(ui,TextFormat("%d ready",s.ready),x+240,y,100,22,s.ready ? UI_KELP : UI_CREAM);
-            label(ui,TextFormat("%d full",s.full),x+338,y,84,22,s.full ? UI_HONEY : UI_CREAM);
-            label(ui,TextFormat("%d empty",s.empty),x+436,y,108,22,s.empty ? UI_AQUA : UI_CREAM);
+            label(ui,TextFormat("%d ready",s.ready),left+.19f*w,y,.31f*w,22,s.ready ? UI_KELP : UI_CREAM);
+            label(ui,TextFormat("%d full",s.full),left+.49f*w,y,.26f*w,22,s.full ? UI_HONEY : UI_CREAM);
+            label(ui,TextFormat("%d empty",s.empty),left+.80f*w,y,.34f*w,22,s.empty ? UI_AQUA : UI_CREAM);
         }
     }
 }
+
+// A third row keeps the last six pots reachable without shrinking the cards.
+enum { POT_COLUMNS = 10, TWO_ROW_POTS = 24 };
+_Static_assert(POT_LIMIT <= 3*POT_COLUMNS, "Allow room for more pot cards");
 
 // The start check uses local ordinals at a branch. Collect and discard
 // carry a job_slot within the selected address's action range.
@@ -187,38 +199,38 @@ static int jobs(Ui *ui, const CityBranch *branch, int boost, int count, bool sin
 {
     const Game *g = ui->game;
     int free_slot = available_slot(g);
-    int page = paged && g->garden_page == 1;
-    int first = page*PLOTS_PER_PAGE;
+    GardenPage page = {0};
     if (paged) {
+        page = garden_page(count,g->garden_page);
         garden_tabs(ui,page,count,boost);
-        count = page ? count-first : PLOTS_PER_PAGE;
+        count = page.end-page.first;
     }
-    bool two_rows = count > 7;
-    int columns = two_rows ? (count + 1) / 2 : count;
+    bool three_rows = g->station == POTS && count > TWO_ROW_POTS;
+    int columns = three_rows ? POT_COLUMNS : count > 7 ? (count + 1) / 2 : count;
     float step = 936.0f / columns;
     if (paged) step = fminf(step,300);
     float gap = columns > 9 ? 6 : 12;
-    float height = two_rows ? (paged || columns > 6 ? 60 : 56) : paged ? 92 : 80;
+    float height = count > 7 ? (paged || columns > 6 ? 60 : 56) : paged ? 92 : 80;
     float left = paged ? 698-step*columns/2 : 230;
-    float top = paged ? (two_rows ? 214 : 232) : 162;
+    float top = paged ? (count > 7 ? 214 : 232) : 162;
     int used = 0;
     for (int i = 0; i < count; ++i) {
-        int slot = single_plot ? g->slot : job_slot(g->station, first+i);
+        int slot = single_plot ? g->slot : job_slot(g->station, page.first+i);
         const Job *job = branch ? &branch->jobs[i] : &g->day.kitchen.jobs[slot];
         if (job->food >= 0) ++used;
         bool next = (branch ? i : slot) == free_slot;
         Rectangle r = {left + gap/2 + (i % columns) * step, top + (i / columns) * 68,
                        step - gap, height};
         Action collect = shop_action(branch,g->batch_shift ? ACT_COLLECT_ALL : ACT_COLLECT,slot);
-        int number = paged || (!single_plot && g->station == POTS) ? first+i+1 : 0;
+        int number = paged || (!single_plot && g->station == POTS) ? page.first+i+1 : 0;
         if (paged || count > 3) compact_job(ui,collect,*job,boost,r,next,number);
         else job_card(ui,collect,job,boost,r,(count > 1 || number) && next,number);
     }
     if (ui->draw) {
         char text[32];
-        if (paged) snprintf(text,sizeof text,"%d / 2",page+1);
+        if (paged) snprintf(text,sizeof text,"%d / %d",page.index+1,page.pages);
         else snprintf(text, sizeof text, "%d / %d", used, count);
-        float y = paged ? 278 : two_rows ? 224 : 202;
+        float y = paged ? 278 : three_rows ? 260 : count > 7 ? 224 : 202;
         Font font = ui_font(&ui->art->title);
         ui_text(ui, font, paged ? "Page" : "Jobs", (Vector2){174, y - 19}, 30, UI_CREAM);
         ui_text(ui, font, text, (Vector2){174, y + 17}, ui_fit(font,text,30,104), UI_HONEY);
@@ -838,8 +850,11 @@ void production_panel(Ui *ui)
     float extra = paged ? 96 : slots > 7 ? 44 : 0;
     // Keep at least 48 px of content in even the busiest grill.
     float recipe_space = paged ? 396 : count == 7 ? 398 : g->station == FARM && count >= 4 ? 384 : 368;
-    // Two rows of pots still need room for the shop and purchase buttons at y=585.
-    if (g->station == POTS && extra) recipe_space = 276;
+    // Leave room for the shop and purchase buttons at y=585.
+    if (g->station == POTS && extra) {
+        if (slots > TWO_ROW_POTS) extra += 68;
+        recipe_space = slots > TWO_ROW_POTS ? 292 : 276;
+    }
     bool freezer = g->station == FREEZER;
     bool shakes = g->station == SHAKE_BAR && city_home_count(g->city);
     float step = market ? 188.f/count : freezer ? 98 : fminf(144, (recipe_space - extra) / count);

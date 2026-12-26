@@ -91,6 +91,19 @@ enum { ORCHARD_PAGE = 7, STORAGE_PAGE, GIFT_PAGE, STORED_PER_PAGE = 6 };
 enum { HOUSE_PAGE_SIZE = 4 };
 enum { PLOTS_PER_PAGE = 24 };
 typedef struct { int ready, full, empty, next_ticks; } GardenStatus;
+typedef struct { int index, pages, first, end; } GardenPage;
+
+// Use the same half-open range of plot ordinals for cards, Next and pickups.
+static inline GardenPage garden_page(int plots, int index)
+{
+    if (plots <= 0) return (GardenPage){0};
+    int pages = 1+(plots-1)/PLOTS_PER_PAGE;
+    if (index < 0) index = 0;
+    if (index >= pages) index = pages-1;
+    int first = index*PLOTS_PER_PAGE;
+    return (GardenPage){index,pages,first,plots-first > PLOTS_PER_PAGE ? first+PLOTS_PER_PAGE : plots};
+}
+
 enum { ALLOWANCE_LINES = 4, ALLOWANCE_TILL_OPEN = 28 };
 static inline AudioCue allowance_reaction(int line)
 {
@@ -178,7 +191,7 @@ typedef struct {
     int slot, production_index, construction_lot;
     int garden_page; // Seed Shop only; retained while reviewing a purchase or pickup.
     struct {
-        int serial, food, index, slot, count, maximum, balance;
+        int serial, food, index, slot, slots, count, maximum, balance;
         CityId shop; // Manage pots can open at several addresses with the same Story index.
         uint64_t empty; // Bit per plot or pot ordinal, independent of the job slot IDs.
     } planting;
@@ -319,6 +332,7 @@ typedef struct {
     bool pinned, erasing, grid, bubbles, over_world;
     Vector2 pointer;
     Action pressed_action;
+    int pressed_slots, pressed_next; // Recheck the planting destination on release.
     bool pressed, panning, painting, batch_shift, stroke_cell;
     Vector2 press_at, last_pointer;
     Cell last_cell;

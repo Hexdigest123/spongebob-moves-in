@@ -22,7 +22,7 @@ typedef struct {
     int orchard_count;
     FruitTree tail_trees[TREE_LIMIT-STORY_TREES];
     // BBCI appends only the paid pots. The first six remain in BBE7.
-    // BBCN uses the same records for pots 13–24, including (-1,-1).
+    // BBCN onward uses the same records for pots 13+, including (-1,-1).
     int city_pots;
     struct {
         Cell at;

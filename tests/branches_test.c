@@ -1089,7 +1089,8 @@ static void add_pot(City *city, int i)
     int lot = pot_lot(i), slot = job_slot(POTS,i);
     int coins = day.kitchen.coins, xp = day.kitchen.xp;
     CHECK(lot == (i < 6 ? 44+i : 52+i-6));
-    CHECK(slot == (i < 6 ? 52+i : i < 12 ? 84+i-6 : 114+i-12) && job_station(slot) == POTS);
+    CHECK(slot == (i < 6 ? 52+i : i < 12 ? 84+i-6 : i < 24 ? 114+i-12 : 138+i-24));
+    CHECK(job_station(slot) == POTS);
     CHECK(branch_builder_station(lot+1) == STATION_COUNT && !branch_builder_number(-(lot+1)));
     CHECK(!day_can_start(&day,slot,SEA_FLOWER) && !day_built(&day,lot));
     CHECK(city_begin_build(city,&day,&town,pot,i%2) && city_sync_story(city,&town));
@@ -1104,9 +1105,9 @@ static City *twelve_pots(void)
 {
     City *city = shake_ready();
     start_fifteenth_house(city);
-    CHECK(POT_COUNT == 6 && CITY_POT_STEP == 6 && CITY_POTS == 18 && POT_LIMIT == 24);
-    CHECK(FIRST_CITY_POT == 52 && FIRST_EXTRA_POT == 58 && LAST_CITY_POT == 69);
-    CHECK(LOT_COUNT == 70 && JOB_COUNT == 126 && GIFT_SLOTS == 7);
+    CHECK(POT_COUNT == 6 && CITY_POT_STEP == 6 && CITY_POTS == 24 && POT_LIMIT == 30);
+    CHECK(FIRST_CITY_POT == 52 && FIRST_EXTRA_POT == 58 && LAST_CITY_POT == 75);
+    CHECK(LOT_COUNT == 76 && JOB_COUNT == 144 && GIFT_SLOTS == 7);
     CHECK(!day_recipe(&day,SEA_FLOWER) && !day_recipe(&day,CUP_CORAL) && !day_recipe(&day,BOUQUET));
     place(FLOWER_SHOP);
     CHECK(city_sync_story(city,&town) && !day_unlocked(&day,PERFUME_LOT));
@@ -2040,6 +2041,10 @@ int main(void)
     CHECK(!branch_slots(FARM) && !branch_slots(STATION_COUNT) && !branch_slots((Station)-1));
     CHECK(!branch_building(NULL,OVEN) && !branch_building(&day,STATION_COUNT));
     CHECK(!branch_site_bit((Station)-1,3) && !branch_target(STATION_COUNT,2));
+    CHECK(branch_target(GRILL,2) == LOT_COUNT+1);
+    for (int lot = 70; lot <= 75; ++lot) {
+        CHECK(branch_builder_station(lot+1) == STATION_COUNT && !branch_builder_number(-(lot+1)));
+    }
     CHECK(branch_site_bit(PERFUMERY,5) == (UINT32_C(1)<<31));
     int last = branch_target(PERFUMERY,BRANCH_LIMIT);
     const int invalid[] = {INT_MIN,INT_MAX,0,LOT_COUNT,-LOT_COUNT,last+1,-last-1};

@@ -20,7 +20,8 @@ const char *const resident_names[RESIDENT_COUNT] = {
     "Officer Sage", "Officer Coral", "King Neptune", "Pearl", "Gene Scallops", "Man Ray"
 };
 #define SIX_POTS(value) value, value, value, value, value, value
-_Static_assert(CITY_POT_STEP == 6 && CITY_POTS == 18, "Declare each paid pot in the lot tables");
+#define PAID_POTS(value) SIX_POTS(value), SIX_POTS(value), SIX_POTS(value), SIX_POTS(value)
+_Static_assert(CITY_POT_STEP == 6 && CITY_POTS == 24, "Declare each paid pot in the lot tables");
 const int lot_kinds[LOT_COUNT] = {
     PINEAPPLE, DAVE_HOME, BAKERY, ROCK_HOME, MOAI, NET_STORE, FIELDS_SIGN, TREEDOME, JUDY_HOME,
     HARRY_HOME, MARKET, JUICE_BAR, WANTED_POSTER, BUBBLE_STAND, SIGN, HAMMOCK,
@@ -30,7 +31,7 @@ const int lot_kinds[LOT_COUNT] = {
     MUSEUM, CHUMINATOR, WORKSHOP, POLICE_STATION, KELPSHAKE, TICKI_SIGN, ICE_CREAM,
     FLOWER_SHOP, PERFUME_SHOP, FLOWER_POT, FLOWER_POT, FLOWER_POT, FLOWER_POT, FLOWER_POT, FLOWER_POT,
     [ANCHOR_LOT]=ANCHOR_HOME, [JAIL_LOT]=JAIL,
-    [FIRST_CITY_POT]=SIX_POTS(FLOWER_POT), SIX_POTS(FLOWER_POT), SIX_POTS(FLOWER_POT)
+    [FIRST_CITY_POT]=PAID_POTS(FLOWER_POT)
 };
 const int lot_prices[LOT_COUNT] = {
     0, DAVE_PRICE, BAKERY_PRICE, PATRICK_PRICE, SQUIDWARD_PRICE, NET_PRICE,
@@ -38,8 +39,9 @@ const int lot_prices[LOT_COUNT] = {
     45, 25, 90, 120, 75, 100, 40, 60, 15, 30, 80, 80, 50, 200, CINEMA_PRICE, CHUM_PRICE, GYM_PRICE,
     SCHOOL_PRICE, PUFF_PRICE, MUSEUM_PRICE, CHUMINATOR_PRICE, WORKSHOP_PRICE, POLICE_PRICE,
     KELPSHAKE_PRICE, 300, 6500, 7000, 10000, [ANCHOR_LOT]=ANCHOR_PRICE, [JAIL_LOT]=JAIL_PRICE,
-    [FIRST_CITY_POT]=SIX_POTS(CITY_POT_PRICE), SIX_POTS(CITY_POT_PRICE), SIX_POTS(CITY_POT_PRICE)
+    [FIRST_CITY_POT]=PAID_POTS(CITY_POT_PRICE)
 };
+#undef PAID_POTS
 #undef SIX_POTS
 const int light_kinds[LIGHT_COUNT] = {
     LANTERN, GAS_LAMP, JACK_LANTERN, TIKI_TORCH, STREET_LIGHT, TWIN_LIGHT, SUNSET_LIGHT
@@ -580,7 +582,7 @@ static void place_lot(FirstDay *day, int lot, Cell origin, int facing)
         day->outer_campus = signed_layout(day) && campus_crossing(origin);
     day->lots[lot] = origin;
     if (lot >= FIRST_EXTRA_POT) {
-        unsigned bit = 1u << (lot-FIRST_EXTRA_POT);
+        uint32_t bit = UINT32_C(1) << (lot-FIRST_EXTRA_POT);
         day->extra_pot_seams = (day->extra_pot_seams & ~bit) | (sentinel(origin) ? bit : 0);
         day->extra_pot_flips = (day->extra_pot_flips & ~bit) | (facing ? bit : 0);
         return;
@@ -682,7 +684,7 @@ bool day_town(const FirstDay *day, Town *town)
     if ((day->stored_decor & ~DECOR_MASK) ||
         (day->stored_decor && !day_built(day,PINEAPPLE_LOT))) return false;
     _Static_assert(FIRST_EXTRA_POT <= sizeof day->lot_flips * CHAR_BIT, "Extend saved facing mask");
-    _Static_assert(LOT_COUNT-FIRST_EXTRA_POT <= sizeof day->extra_pot_flips * CHAR_BIT,
+    _Static_assert(LOT_COUNT-FIRST_EXTRA_POT < sizeof day->extra_pot_flips * CHAR_BIT,
                    "Extend extra pot masks");
     _Static_assert(EXTRA_PLOTS <= 64, "Extend plot origin mask");
     if ((day->lot_flips | day->lot_backs | day->seam_lots) & ~(UINT64_MAX >> (64 - FIRST_EXTRA_POT)) ||

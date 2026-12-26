@@ -137,9 +137,10 @@ static const struct { Station station; int count; } runs[] = {
     {SHAKE_BAR, SHAKE_COUNT},
     {FREEZER, FREEZER_COUNT},
     {POTS, POT_COUNT}, {FLORIST, GIFT_SLOTS}, {PERFUMERY, GIFT_SLOTS},
-    // Keep the first City garden (72–83) and paid pots (84–89) in place.
-    {FARM, CITY_PLOT_STEP}, {POTS, CITY_POT_STEP}, {FARM, CITY_PLOTS - CITY_PLOT_STEP},
-    {POTS, CITY_POTS - CITY_POT_STEP},
+    // Keep each run fixed: later plots follow the previous paid pot jobs.
+    {FARM, CITY_PLOT_STEP}, {POTS, CITY_POT_STEP},         // 72–83, 84–89
+    {FARM, 2 * CITY_PLOT_STEP}, {POTS, 2 * CITY_POT_STEP}, // 90–113, 114–125
+    {FARM, CITY_PLOT_STEP}, {POTS, CITY_POT_STEP},         // 126–137, 138–143
 };
 
 int job_slot(Station station, int ordinal)

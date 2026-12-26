@@ -1,4 +1,4 @@
-/* HEX-591, HEX-593: branch, garden, orchard and pot records through BBCN. */
+/* HEX-591, HEX-593: branch, garden, orchard and pot records through BBCQ. */
 #include "core/city_internal.h"
 #include "core/day_codec.h"
 #include "core/elapsed.h"
@@ -13,7 +13,8 @@
     fprintf(stderr,"%s:%d: %s\n",__FILE__,__LINE__,#expr); exit(EXIT_FAILURE); \
 } } while (0)
 
-enum { HEADER = 44, HOME = 84, WISH = 44, BRANCH = 100, LIMIT = DAY_SAVE_BYTES+8192 };
+enum { HEADER = 44, HOME = 84, WISH = 44, BRANCH = 100, FESTIVAL_HEADER = 36,
+       LIMIT = DAY_SAVE_BYTES+12288 };
 static const char path[] = "shake-branch-save-test.town1";
 static FirstDay day;
 static Town town;
@@ -97,7 +98,7 @@ static void check_tree_records(size_t count)
 {
     int trees = day_trees(&day,-1);
     CHECK(get32(saved+count) == (city_orchard(&day) ? (uint32_t)trees : 0));
-    // BBDT's first 24 records and seed have fixed offsets even at 96 trees.
+    // BBDT's first 24 records and seed have fixed offsets even at 120 trees.
     CHECK(get32(saved+HEADER+4763) == day.tree_seed);
     for (int i = 0; i < trees; ++i) {
         const uint8_t *p = i < 24 ? saved+HEADER+4283+20*i : saved+count+4+20*(i-24);
@@ -125,7 +126,9 @@ static void roundtrip(const char *magic)
     int total = day_slots(&day,POTS), paid = total > POT_COUNT ? total-POT_COUNT : 0;
     size_t pots = magic[3] >= 'I' ? 4+20*paid : 0;
     shops = count_at+8+garden+orchard+pots+4+89*day.outer_parcels+homes*(HOME+WISH+1);
-    CHECK(size == shops+n*BRANCH+(drinks ? homes*12 : 0)+(magic[3] >= 'D' ? 4 : 0)+4);
+    size_t festival = magic[3] >= 'O' ? FESTIVAL_HEADER : 0;
+    CHECK(size == shops+n*BRANCH+(drinks ? homes*12 : 0)+(magic[3] >= 'D' ? 4 : 0)+festival+4);
+    if (festival) CHECK(!memcmp(saved+size-4-festival,(uint8_t[FESTIVAL_HEADER]){0},festival));
     CHECK(!memcmp(saved,magic,4));
     CHECK(!memcmp(saved+HEADER,image,bytes) && saved[count_at] == n);
     CHECK(get32(saved+layout_at+8) == (uint32_t)day.seam_plots &&
@@ -375,7 +378,7 @@ static void purchase(Station first)
 
 static Object garden_site(void)
 {
-    for (int y = 22; y < 32; ++y)
+    for (int y = 22; y < TOWN_SIZE; ++y)
         for (int x = 14; x < 35; ++x) {
             Object o = {GARDEN,x,y};
             if (city_check_story(city,&town,o,-1,0) == PLACE_OK) return o;
@@ -1003,7 +1006,7 @@ static void migrate_pots(const char *before, CityId bar, Cell corner)
     fault(3,before[3]);
     fault(layout_at+16,0);
     for (int i = 13; i < 24; ++i) plant_pot(i);
-    int index = day_lot_index(&day,LAST_CITY_POT);
+    int index = day_lot_index(&day,pot_lot(23));
     CHECK(day_move_facing(&day,&town,index,adjacent,1) && city_sync_story(city,&town));
     roundtrip("BBCN");
     CHECK(size == previous+12*20 && day_pot_at(&day,adjacent) == 23 && !day.extra_pot_seams);
@@ -1021,7 +1024,7 @@ static void migrate_pots(const char *before, CityId bar, Cell corner)
     CHECK(day_move_facing(&day,&town,index,corner,1) && city_sync_story(city,&town));
     roundtrip("BBCN");
     CHECK(!day.seam_plots && !day.seam_lots && day.extra_pot_seams == (1u<<11));
-    CHECK(day_pot_at(&day,corner) == 23 && city_at(city,corner) == 256+LAST_CITY_POT);
+    CHECK(day_pot_at(&day,corner) == 23 && city_at(city,corner) == 256+69);
     fault(layout_at+16,1u<<12);
 }
 
@@ -1036,7 +1039,7 @@ static void garden_and_pots(bool fast)
     day_elapsed(&day,1+elapsed);
     roundtrip("BBCL");
     day_elapsed(&day,1+elapsed); // A second resume at the same instant costs no ticks.
-    for (int i = 0; i < CITY_PLOTS; ++i) {
+    for (int i = 0; i < day.city_plots; ++i) {
         int slot = job_slot(FARM,PLOT_COUNT+i);
         CityRecord order;
         CHECK(slot == (i < 12 ? 72+i : 90+i-12));
@@ -1156,6 +1159,154 @@ static void full_orchard(void)
     city_free(stale);
     CHECK(day_move(&day,&town,index,from) && city_sync_story(city,&town));
     migrate_pots("BBCM",bar,negative);
+    teardown();
+}
+
+// Each purchase alone requires BBCQ. Keep the 45th house as a paid site
+// so the reader must count occupied homes even in a town with no branches.
+static void supplier_gate(int kind)
+{
+    setup();
+    more_homes(45,400,true);
+    const char *before;
+    if (kind == GARDEN) {
+        before = "BBCL";
+        add_plot(25);
+        add_plot(50);
+        for (int i = 0; i < 36; ++i) add_plot(400);
+    } else if (kind == FLOWER_POT) {
+        before = "BBCN";
+        CHECK(day_build(&day,&town,(Object){FLOWER_SHOP,5,22}) && city_sync_story(city,&town));
+        for (int i = 0; i < 24; ++i) plant_pot(i);
+    } else {
+        before = "BBCM";
+        for (int i = 0; i < 24; ++i) add_tree(kind);
+    }
+    Object next = garden_site();
+    next.kind = kind;
+    CHECK(city_occupied_homes(city) == 44 && city_served(city) == 400 &&
+          !city_begin_build(city,&day,&town,next,0));
+    roundtrip(before);
+    uint8_t site[HOME];
+    memcpy(site,saved+shops-45*(WISH+1)-HOME,HOME);
+    city_houses_away(city,HOUSE_BUILD,false);
+    city_wishes_init(city);
+    --city->homes[0].wish.served;
+    CHECK(city_occupied_homes(city) == 45 && city_served(city) == 399 &&
+          !city_begin_build(city,&day,&town,next,0));
+    ++city->homes[0].wish.served;
+    roundtrip(before); // Eligibility alone must not change the version.
+    size_t previous = size;
+    CHECK(city_begin_build(city,&day,&town,next,0) && city_sync_story(city,&town));
+    if (kind == GARDEN) CHECK(day_start(&day,job_slot(FARM,41),ONION));
+    if (kind == FLOWER_POT) CHECK(day_start(&day,138,SEA_FLOWER));
+    roundtrip("BBCQ");
+    CHECK(!city_branch_count(city) && size == previous+FESTIVAL_HEADER+(kind == GARDEN ? 16 : 20));
+    reject_shortfall(45,400,site);
+    fault(3,'P');
+    // Remove the idle festival header to match the previous layout exactly.
+    uint8_t bad[LIMIT];
+    memcpy(bad,saved,size);
+    bad[3] = before[3];
+    reject_bytes(bad,size-FESTIVAL_HEADER);
+    if (kind == GARDEN) {
+        // The 37th paid plot is physical plot 42. Seven records remain empty.
+        CHECK(day.city_plots == 37 && day_slots(&day,FARM) == 42 && day_plot_limit(&day) == 5);
+        fault(count_at+12+36*16+8,ONION);
+        finish_story_gardens();
+        CHECK(day_slots(&day,FARM) == 49 && day_start(&day,126,FOOD_KELP));
+        roundtrip("BBCQ");
+        CHECK(day.city_plots == 37 && day.kitchen.jobs[job_slot(FARM,41)].food == ONION);
+    } else if (kind == FLOWER_POT) {
+        CHECK(day_slots(&day,POTS) == 25 && day.kitchen.jobs[138].food == SEA_FLOWER);
+    } else {
+        CHECK(day_trees(&day,kind) == 25 && day_trees(&day,-1) == 25);
+        FirstDay other = day;
+        other.trees[0].kind = kind == LIME_TREE ? APPLE_TREE : LIME_TREE;
+        other.trees[0].ticks = 1;
+        reject_story(&other); // 24 + 1 trees still fit BBCM.
+    }
+    teardown();
+}
+
+static void move_supplier(Cell from, Cell to, CityId id)
+{
+    int index = town_at(&town,footprints,from);
+    CHECK(city_at(city,from) == id && day_move(&day,&town,index,to) && city_sync_story(city,&town));
+    roundtrip("BBCQ");
+    CHECK(!city_at(city,from) && city_at(city,to) == id);
+}
+
+static void full_suppliers(void)
+{
+    mixed_garden(true);
+    more_homes(45,400,false);
+    CHECK(day_credit(&day,(Payout){.coins=200000}));
+    CHECK(city_branch_buy(city,&town,SHAKE_BAR,5,(Cell){9,24},0));
+    for (int i = 0; i < 12; ++i) {
+        CHECK(job_slot(POTS,12+i) == 114+i);
+        plant_pot(12+i);
+    }
+    roundtrip("BBCP");
+    fault(3,'Q');
+    size_t previous = size;
+    // Distinguish the old running jobs from the new ones at the boundary.
+    day_elapsed(&day,day.saved_at+1);
+    for (int i = 0; i < 12; ++i) {
+        add_plot(400);
+        CHECK(job_slot(FARM,48+i) == 126+i && day_start(&day,126+i,i%2 ? FOOD_KELP : POTATO));
+        if (!i) {
+            roundtrip("BBCQ");
+            CHECK(size == previous+16);
+            fault(3,'P'); // Even a valid fifth site cannot hide the extra plot.
+        }
+    }
+    for (int i = 0; i < 6; ++i) {
+        CHECK(pot_lot(24+i) == 70+i && job_slot(POTS,24+i) == 138+i);
+        plant_pot(24+i);
+    }
+    for (int kind = APPLE_TREE; kind <= LIME_TREE; ++kind)
+        while (day_trees(&day,kind) < 30) add_tree(kind);
+    Cell corner = open_corner(), plot = day.extra_plots[56], pot = day.lots[75];
+    FruitTree lime = day.trees[119];
+    move_supplier(plot,corner,512+56);
+    CHECK(day.seam_plots == (UINT64_C(1)<<56) && day_slots(&day,FARM) == 60 &&
+          day_slots(&day,POTS) == 30 && day_trees(&day,-1) == 120);
+    CHECK(day.kitchen.jobs[113].ticks == 540*SIM_HZ-40 && day.kitchen.jobs[125].ticks == 900*SIM_HZ-20);
+    size_t orchard = count_at+12+48*16, pots = orchard+4+96*20;
+    fault(layout_at+16,0);
+    fault(count_at+8,49);
+    fault(orchard-8,CUP_CORAL);
+    fault(orchard,121);
+    fault(orchard+4,LIME_TREE); // 31 limes with 120 total trees.
+    fault(pots-4,7);
+    fault(pots,25);
+    fault(pots+4+23*20+8,2);
+    fault(pots+4+23*20+12,FOOD_KELP);
+    move_supplier(corner,plot,512+56);
+    move_supplier(pot,corner,256+75);
+    CHECK(!day.seam_plots && !day.seam_lots && day.extra_pot_seams == (1u<<17) &&
+          day.extra_pot_flips == 0x2aaaa && day_pot_at(&day,corner) == 29);
+    move_supplier(corner,pot,256+75);
+    move_supplier((Cell){lime.x,lime.y},corner,768+119);
+    CHECK(!day.extra_pot_seams && day_tree_at(&day,corner) == 119 &&
+          day.trees[119].yield == lime.yield && day.trees[119].ticks == lime.ticks);
+    CityRecord order;
+    CHECK(city_get(city,1280+137,&order) && order.type == CITY_ORDER &&
+          order.order.kitchen == city_at(city,plot) && order.order.job.food == FOOD_KELP &&
+          order.order.job.ticks == 540*SIM_HZ);
+    CHECK(city_get(city,1280+143,&order) && order.type == CITY_ORDER &&
+          order.order.kitchen == city_at(city,pot) && order.order.job.food == CUP_CORAL &&
+          order.order.job.ticks == 900*SIM_HZ);
+    city_houses_away(city,lime.ticks/20,true);
+    day_elapsed(&day,day.saved_at+lime.ticks/20);
+    roundtrip("BBCQ");
+    CHECK(city_locations(city,SHAKE_BAR,false) == 5);
+    CHECK(city_original_collect(city,&day,137) && city_original_collect(city,&day,143) &&
+          city_harvest_tree(city,&day,119));
+    roundtrip("BBCQ");
+    CHECK(!city_original_collect(city,&day,137) && !city_original_collect(city,&day,143) &&
+          !city_harvest_tree(city,&day,119) && day.trees[119].ticks == lime.ticks);
     teardown();
 }
 
@@ -1317,6 +1468,10 @@ int main(void)
     for (int i = 0; i < TREE_TYPES; ++i) orchard_gates(APPLE_TREE+i);
     full_orchard();
     signed_garden();
+    supplier_gate(GARDEN);
+    supplier_gate(FLOWER_POT);
+    for (int i = 0; i < TREE_TYPES; ++i) supplier_gate(APPLE_TREE+i);
+    full_suppliers();
     for (int fast = 0; fast <= 1; ++fast) {
         garden_and_pots(fast);
         four_blenders(12,fast);

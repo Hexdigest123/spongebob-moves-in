@@ -1702,7 +1702,7 @@ bool day_decode_city(FirstDay *day, const uint8_t *data, size_t size, int outer_
         next.seam_plots = layout->seam_plots;
         next.outer_campus = layout->outer_campus;
         next.city_plots = layout->city_plots;
-        // Garden job IDs skip the six paid pots after physical plot 24.
+        // Garden job IDs skip paid pot runs after physical plots 24 and 48.
         for (int i = 0; i < next.city_plots; ++i) {
             next.extra_plots[STORY_EXTRA_PLOTS+i] = layout->tail_plots[i];
             next.kitchen.jobs[job_slot(FARM,PLOT_COUNT+i)] = layout->tail_jobs[i];
@@ -2029,9 +2029,9 @@ bool day_decode_city(FirstDay *day, const uint8_t *data, size_t size, int outer_
         if (lot < FIRST_EXTRA_POT) {
             next.lot_flips |= (uint64_t)flip << lot;
         } else {
-            // BBCN stores one record per purchase. Its presence makes the
+            // BBCN onward stores one record per purchase. Its presence makes the
             // sentinel a real origin only in a town with signed land.
-            uint16_t bit = (uint16_t)(1u << (lot-FIRST_EXTRA_POT));
+            uint32_t bit = UINT32_C(1) << (lot-FIRST_EXTRA_POT);
             if (flip) next.extra_pot_flips |= bit;
             if (at.x == -1 && at.y == -1) {
                 if (!next.signed_layout) return false;

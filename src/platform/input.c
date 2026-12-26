@@ -177,6 +177,12 @@ static void capture_wishes(Game *game)
     }
 }
 
+static bool planting_button(const Game *game, Action hit)
+{
+    return (hit.type == ACT_START_JOB || hit.type == ACT_START_ALL) &&
+           (game->station == FARM || game->station == POTS);
+}
+
 static bool capture_ui(Game *game, const Art *art, int button, Action hit)
 {
     // Promote only the winning pickup hit, never a bubble under another control.
@@ -190,6 +196,10 @@ static bool capture_ui(Game *game, const Art *art, int button, Action hit)
         game->panning = game->pressed && button == MOUSE_BUTTON_MIDDLE;
         game->press_at = game->pointer;
         game->pressed_action = hit;
+        if (planting_button(game,hit)) {
+            game->pressed_slots = day_slots(&game->day,game->station);
+            game->pressed_next = available_slot(game);
+        }
         if (game->pressed && (hit.type == ACT_MEAL || hit.type == ACT_GIFT_DRAG)) {
             editor_action(game,hit);
             if (hit.type == ACT_MEAL) capture_wishes(game);
@@ -235,6 +245,9 @@ static bool capture_ui(Game *game, const Art *art, int button, Action hit)
                    start.value != hit.value) {
             editor_message(game,"The site or price changed. Check the jelly cost and try again.");
         } else if (start.type == hit.type && start.value == hit.value) {
+            // A resized grid can put another plot or pot behind the same Plant button.
+            if (planting_button(game,hit) && (game->pressed_slots != day_slots(&game->day,game->station) ||
+                                               game->pressed_next != available_slot(game))) return true;
             if (game->mode == STORY && hit.type != ACT_RESIDENT && hit.type != ACT_POPUP &&
                 hit.type != ACT_TRAY_SCROLL)
                 story_deselect(game);
@@ -304,6 +317,9 @@ static void story_bounds(Game *game)
 
 void editor_update(Game *game, const Art *art, float dt)
 {
+    // Keep the fallback tab selected if a missing page later reappears.
+    if (game->garden_page && game->station == FARM && game->panel == PRODUCTION_PANEL)
+        game->garden_page = garden_page(day_slots(&game->day,FARM),game->garden_page).index;
     if (game->locate_scenery) story_locate_scenery(game,art);
     if (game->panel != CLEAR_PANEL && !(game->find_left > 0 && game->find_index < 0))
         game->clear_kind = KIND_COUNT;

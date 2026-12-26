@@ -107,11 +107,6 @@ CityGrowers city_earned_growers(CityProgress progress)
     return (CityGrowers){0};
 }
 
-// Live layout queries can stop counting once all three arrays are covered.
-enum { SUPPLIER_STEPS = CITY_PLOTS / CITY_PLOT_STEP };
-_Static_assert(TREE_LIMIT == (1+SUPPLIER_STEPS)*STORY_TREES, "One orchard per expansion");
-_Static_assert(CITY_POTS == SUPPLIER_STEPS*CITY_POT_STEP, "One pot group per expansion");
-
 static int capped(uint64_t earned, int capacity)
 {
     return earned > (uint64_t)capacity ? capacity : (int)earned;
@@ -119,7 +114,8 @@ static int capped(uint64_t earned, int capacity)
 
 static CityProgress supplier_progress(const City *city)
 {
-    return count_progress(city,shared_goal(1+SUPPLIER_STEPS));
+    // Stop at the last supported grower milestone, regardless of shops purchased.
+    return count_progress(city,shared_goal(1+CITY_GROWER_STEPS));
 }
 
 int city_plot_allowance(CityProgress progress)
