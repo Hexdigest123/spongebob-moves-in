@@ -109,15 +109,17 @@ are shared. Buying a third location requires Wave 45 or later (BBCJ);
 buying a fourth requires Wave 46 or later (BBCK). The fifth location
 at 45 homes and 400 meals is a preview.
 Flower pots: open the Flower Shop and place the first six for free.
-At 15 occupied civilian homes and 100 civilian meals you can place six
-more for 400 coins each. No second shop is required. Choose Build > Gifts
-or use Manage pots. Each new pot earns 5 XP. Moving a pot keeps its crop.
+At 15 occupied civilian homes and 100 civilian meals you can have 12 pots.
+At 25/200 you can have 18, and at 35/300 you can have 24. Each pot after
+the first six costs 400 coins. No second shop is required. Choose Build >
+Gifts or Manage pots. Each new pot earns 5 XP. Moving a pot keeps its crop.
 With a paid pot, Shift-click Flower or Cup Coral to choose how many to
 plant and check the total. Shift-click a ripe plant to collect all that
 fit. Locate in the recipe book finds a pot with the requested crop or
-an empty pot for planting. With all 12 pots, the pantry holds up to
-150 Flowers and 150 Cup Coral.
-Placing pot seven requires Wave 44 or later (BBCI). Back up before switching builds.
+an empty pot for planting. At 12, 18 and 24 pots, the pantry holds
+150, 210 and 270 of each ingredient, respectively.
+Placing pot seven requires Wave 44 or later (BBCI). Placing pot 13
+requires Wave 50 or later (BBCN). Back up before switching builds.
 Garden plots: earn 3 extra spaces at 5 occupied civilian homes and 20
 civilian meals, 6 total at 10/50, 12 at 15/100, 24 at 25/200 and 36
 at 35/300. With all 12 Story plots earned, you can have 48 plots and

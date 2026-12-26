@@ -107,6 +107,18 @@ static void sentinel_and_storage(void)
     CHECK(!day_town(&bad,&t));
     bad.seam_lots = UINT64_C(1) << 63;
     CHECK(!day_valid(&bad));
+    bad = d;
+    bad.lot_flips |= UINT64_C(1) << FIRST_EXTRA_POT;
+    CHECK(!day_valid(&bad));
+    bad = d;
+    bad.lot_backs |= UINT64_C(1) << FIRST_EXTRA_POT;
+    CHECK(!day_valid(&bad));
+    bad = d;
+    bad.extra_pot_seams = 1u << (LOT_COUNT-FIRST_EXTRA_POT);
+    CHECK(!day_town(&bad,&t));
+    bad.extra_pot_seams = 0;
+    bad.extra_pot_flips = 1u << (LOT_COUNT-FIRST_EXTRA_POT);
+    CHECK(!day_town(&bad,&t));
     CHECK(day_move(&d,&t,3,(Cell){-1,-1}) && !d.seam_plots);
     CHECK(!day_build(&d,&t,(Object){WANTED_POSTER,-1,-1}));
     CHECK(day_move(&d,&t,3,(Cell){38,6}));

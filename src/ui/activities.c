@@ -434,8 +434,8 @@ void pin_activity_popup(Game *g)
     int count = choices_for(g,choices);
     g->activity_open = count > 0;
     if (!count) return;
-    // Choose a side once, from the selected resident alone. A passing
-    // neighbor, a new wish or a ready pickup must never move a button.
+    // Choose a side once. A passing neighbor, a new wish or a ready
+    // pickup must never move a button.
     int who = g->focus_who;
     Rectangle anchor = performance_box(g,who);
     float left = anchor.x, right = anchor.x+anchor.width, top = anchor.y;
@@ -458,8 +458,19 @@ void pin_activity_popup(Game *g)
     bool on_left = right+10+width > area.x+area.width || (prefer_left && left-10-width >= area.x);
     float x = on_left ? left-10-width : right+10;
     float y = (top+anchor.y+anchor.height-height)*.5f;
-    g->activity_box = (Rectangle){roundf(fminf(area.x+area.width-width,fmaxf(area.x,x))),
-                                  roundf(fminf(area.y+area.height-height,fmaxf(area.y,y))),width,height};
+    Rectangle box = {roundf(fminf(area.x+area.width-width,fmaxf(area.x,x))),
+                     roundf(fminf(area.y+area.height-height,fmaxf(area.y,y))),width,height};
+    // The discovery banner takes clicks after the popup. Pin short menus
+    // above it and tall ones beside it, keeping every row at full height.
+    Rectangle board = {392,510,496,87};
+    if (g->discovery_ticks > 0 && CheckCollisionRecs(box,board)) {
+        if (area.y+height <= board.y-5) box.y = board.y-5-height;
+        else if (left >= board.x && (right > board.x+board.width || center(anchor).x <= center(board).x)) {
+            box.x = roundf(fmaxf(area.x,board.x-5-width));
+            box.width = board.x-5-box.x;
+        } else box.x = board.x+board.width+5;
+    }
+    g->activity_box = box;
 }
 
 bool ui_activity_available(const Game *g, int who)

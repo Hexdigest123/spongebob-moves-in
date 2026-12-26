@@ -19,6 +19,8 @@ const char *const resident_names[RESIDENT_COUNT] = {
     "Plankton", "Larry", "Mrs. Puff", "Red T119C", "Green T119A", "Blue T119B",
     "Officer Sage", "Officer Coral", "King Neptune", "Pearl", "Gene Scallops", "Man Ray"
 };
+#define SIX_POTS(value) value, value, value, value, value, value
+_Static_assert(CITY_POT_STEP == 6 && CITY_POTS == 18, "Declare each paid pot in the lot tables");
 const int lot_kinds[LOT_COUNT] = {
     PINEAPPLE, DAVE_HOME, BAKERY, ROCK_HOME, MOAI, NET_STORE, FIELDS_SIGN, TREEDOME, JUDY_HOME,
     HARRY_HOME, MARKET, JUICE_BAR, WANTED_POSTER, BUBBLE_STAND, SIGN, HAMMOCK,
@@ -28,7 +30,7 @@ const int lot_kinds[LOT_COUNT] = {
     MUSEUM, CHUMINATOR, WORKSHOP, POLICE_STATION, KELPSHAKE, TICKI_SIGN, ICE_CREAM,
     FLOWER_SHOP, PERFUME_SHOP, FLOWER_POT, FLOWER_POT, FLOWER_POT, FLOWER_POT, FLOWER_POT, FLOWER_POT,
     [ANCHOR_LOT]=ANCHOR_HOME, [JAIL_LOT]=JAIL,
-    [FIRST_CITY_POT]=FLOWER_POT, FLOWER_POT, FLOWER_POT, FLOWER_POT, FLOWER_POT, FLOWER_POT
+    [FIRST_CITY_POT]=SIX_POTS(FLOWER_POT), SIX_POTS(FLOWER_POT), SIX_POTS(FLOWER_POT)
 };
 const int lot_prices[LOT_COUNT] = {
     0, DAVE_PRICE, BAKERY_PRICE, PATRICK_PRICE, SQUIDWARD_PRICE, NET_PRICE,
@@ -36,9 +38,9 @@ const int lot_prices[LOT_COUNT] = {
     45, 25, 90, 120, 75, 100, 40, 60, 15, 30, 80, 80, 50, 200, CINEMA_PRICE, CHUM_PRICE, GYM_PRICE,
     SCHOOL_PRICE, PUFF_PRICE, MUSEUM_PRICE, CHUMINATOR_PRICE, WORKSHOP_PRICE, POLICE_PRICE,
     KELPSHAKE_PRICE, 300, 6500, 7000, 10000, [ANCHOR_LOT]=ANCHOR_PRICE, [JAIL_LOT]=JAIL_PRICE,
-    [FIRST_CITY_POT]=CITY_POT_PRICE, CITY_POT_PRICE, CITY_POT_PRICE,
-    CITY_POT_PRICE, CITY_POT_PRICE, CITY_POT_PRICE
+    [FIRST_CITY_POT]=SIX_POTS(CITY_POT_PRICE), SIX_POTS(CITY_POT_PRICE), SIX_POTS(CITY_POT_PRICE)
 };
+#undef SIX_POTS
 const int light_kinds[LIGHT_COUNT] = {
     LANTERN, GAS_LAMP, JACK_LANTERN, TIKI_TORCH, STREET_LIGHT, TWIN_LIGHT, SUNSET_LIGHT
 };
@@ -106,10 +108,16 @@ static bool placed_origin(const FirstDay *day, Cell origin, bool seam)
     return signed_layout(day) ? !sentinel(origin) || seam : origin.x >= 0;
 }
 
+static bool lot_seam(const FirstDay *day, int lot)
+{
+    return lot < FIRST_EXTRA_POT ? (day->seam_lots >> lot) & 1u :
+                                  (day->extra_pot_seams >> (lot-FIRST_EXTRA_POT)) & 1u;
+}
+
 bool day_placed(const FirstDay *day, int lot)
 {
     return lot >= 0 && lot < LOT_COUNT &&
-           placed_origin(day, day->lots[lot], day->seam_lots & (UINT64_C(1) << lot));
+           placed_origin(day, day->lots[lot], lot_seam(day,lot));
 }
 
 bool day_built(const FirstDay *day, int lot)
@@ -549,6 +557,7 @@ static bool paved_at(const FirstDay *day, Cell cell)
 int day_lot_facing(const FirstDay *day, int lot)
 {
     if (lot < 0 || lot >= LOT_COUNT) return 0;
+    if (lot >= FIRST_EXTRA_POT) return (day->extra_pot_flips >> (lot-FIRST_EXTRA_POT)) & 1u;
     uint64_t bit = UINT64_C(1) << lot;
     return (day->lot_flips & bit ? 1 : 0) | (day->lot_backs & bit ? 2 : 0);
 }
@@ -570,6 +579,12 @@ static void place_lot(FirstDay *day, int lot, Cell origin, int facing)
     if (lot == SCHOOL_LOT && (day->lots[lot].x != origin.x || day->lots[lot].y != origin.y))
         day->outer_campus = signed_layout(day) && campus_crossing(origin);
     day->lots[lot] = origin;
+    if (lot >= FIRST_EXTRA_POT) {
+        unsigned bit = 1u << (lot-FIRST_EXTRA_POT);
+        day->extra_pot_seams = (day->extra_pot_seams & ~bit) | (sentinel(origin) ? bit : 0);
+        day->extra_pot_flips = (day->extra_pot_flips & ~bit) | (facing ? bit : 0);
+        return;
+    }
     uint64_t bit = UINT64_C(1) << lot;
     day->seam_lots = (day->seam_lots & ~bit) | (sentinel(origin) ? bit : 0);
     day->lot_flips = (day->lot_flips & ~bit) | (facing & 1 ? bit : 0);
@@ -661,13 +676,17 @@ bool day_town(const FirstDay *day, Town *town)
         KRUSTY_KRAB, CONE_HOME, SEED_SHOP, GARDEN, GARDEN, GARDEN
     };
     if (!valid_sectors(day)) return false;
-    if (!signed_layout(day) && (day->seam_lots || day->seam_plots || day->outer_campus)) return false;
+    if (!signed_layout(day) && (day->seam_lots || day->seam_plots || day->extra_pot_seams ||
+                                day->outer_campus)) return false;
     if (day->outer_campus && !campus_crossing(day->lots[SCHOOL_LOT])) return false;
     if ((day->stored_decor & ~DECOR_MASK) ||
         (day->stored_decor && !day_built(day,PINEAPPLE_LOT))) return false;
-    _Static_assert(LOT_COUNT <= sizeof day->lot_flips * CHAR_BIT, "Extend saved facing mask");
+    _Static_assert(FIRST_EXTRA_POT <= sizeof day->lot_flips * CHAR_BIT, "Extend saved facing mask");
+    _Static_assert(LOT_COUNT-FIRST_EXTRA_POT <= sizeof day->extra_pot_flips * CHAR_BIT,
+                   "Extend extra pot masks");
     _Static_assert(EXTRA_PLOTS <= 64, "Extend plot origin mask");
-    if ((day->lot_flips | day->lot_backs | day->seam_lots) & ~(UINT64_MAX >> (64 - LOT_COUNT)) ||
+    if ((day->lot_flips | day->lot_backs | day->seam_lots) & ~(UINT64_MAX >> (64 - FIRST_EXTRA_POT)) ||
+        (day->extra_pot_flips | day->extra_pot_seams) >> (LOT_COUNT-FIRST_EXTRA_POT) ||
         (day->seam_plots & ~(UINT64_MAX >> (64 - EXTRA_PLOTS)))) return false;
     if (((unsigned)day->opening_flips | day->opening_backs) >= (1u << DAY_OPENING)) return false;
     // Both runs form one sequence. The City save checks civilian progress
@@ -701,7 +720,7 @@ bool day_town(const FirstDay *day, Town *town)
         int flipped = opening ? ((day->opening_flips >> i) & 1) |
                                 (day->opening_backs & (1u << i) ? 2 : 0)
                               : day_lot_facing(day, i - DAY_OPENING);
-        bool seam = !opening && (day->seam_lots & (UINT64_C(1) << (i-DAY_OPENING)));
+        bool seam = !opening && lot_seam(day,i-DAY_OPENING);
         if (seam && !sentinel(c)) return false;
         if (!opening && day_stored(day,i-DAY_OPENING)) {
             if (seam || !sentinel(c) || !valid_facing(lot_kinds[i-DAY_OPENING],flipped)) return false;
@@ -1455,7 +1474,8 @@ uint64_t day_build_step(FirstDay *day, int ticks)
     if (ticks <= 0) return 0;
     uint64_t completed = 0;
     WorkQueue queue = {0};
-    for (int i = 0; i < LOT_COUNT; ++i) {
+    // City pots are instant. Only the original lots have construction bits.
+    for (int i = 0; i < FIRST_CITY_POT; ++i) {
         int left = day->construction[i];
         if (!left) continue;
         int available = ticks-work_reserve(&queue,work_lot_duration(day,i));

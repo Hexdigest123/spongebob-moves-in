@@ -173,6 +173,7 @@ typedef struct {
     int garden_page; // Seed Shop only; retained while reviewing a purchase or pickup.
     struct {
         int serial, food, index, slot, count, maximum, balance;
+        CityId shop; // Manage pots can open at several addresses with the same Story index.
         uint64_t empty; // Bit per plot or pot ordinal, independent of the job slot IDs.
     } planting;
     int plot_number, plot_cost; // Build quote for a new plot; moves are free.
@@ -444,7 +445,7 @@ static inline bool placement_needs_work(const Game *g)
     if (g->mode != STORY || g->moving >= 0 || g->house_moving || g->restore_lot) return false;
     if (g->branch_preview) return !g->branch_moving;
     if (civilian_house_kind(g->preview.kind)) return true;
-    for (int i = 0; i < LOT_COUNT; ++i)
+    for (int i = 0; i < FIRST_CITY_POT; ++i)
         if (lot_kinds[i] == g->preview.kind) return build_ticks(i) > 0;
     return false;
 }
@@ -452,7 +453,7 @@ static inline bool placement_needs_work(const Game *g)
 static inline int construction_site(const Game *g, int kind)
 {
     if (g->mode == STORY)
-        for (int lot = 0; lot < LOT_COUNT; ++lot)
+        for (int lot = 0; lot < FIRST_CITY_POT; ++lot)
             if (g->day.construction[lot] && lot_kinds[lot] == kind) return lot;
     return -1;
 }
@@ -675,6 +676,8 @@ static inline bool resident_foreground(const Game *g, int who)
 static inline PlaceResult preview_result(const Game *g)
 {
     if (g->mode == STORY && g->moving < 0 && orchard_kind(g->preview.kind) && !tree_offer_current(g))
+        return PLACE_INVALID;
+    if (g->mode == STORY && g->moving < 0 && g->preview.kind == FLOWER_POT && !pot_offer_current(g))
         return PLACE_INVALID;
     if (g->mode == STORY && g->branch_preview) {
         if (!branch_preview_current(g)) return PLACE_INVALID;

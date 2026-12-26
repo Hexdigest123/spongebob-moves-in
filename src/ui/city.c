@@ -24,8 +24,8 @@ static void strip(const Ui *ui, float top, float height, bool hot)
 static void meter(const Ui *ui, float x, uint64_t have, uint64_t want, const char *name)
 {
     Color ink = have >= want ? UI_KELP : UI_HONEY;
-    label(ui,TextFormat("%s   %" PRIu64 " / %" PRIu64,name,have,want),x,203,296,26,ink);
-    Rectangle bar = {x-139,226,278,13};
+    label(ui,TextFormat("%s   %" PRIu64 " / %" PRIu64,name,have,want),x,187,296,26,ink);
+    Rectangle bar = {x-139,207,278,13};
     DrawRectangleRounded(bar,1,12,ColorAlpha(WHITE,.23f));
     if (have < want) bar.width *= (float)have/want;
     if (bar.width > 0) DrawRectangleRounded(bar,1,12,ink);
@@ -58,30 +58,30 @@ static const char *goal_gains(CityMilestone m, CityProgress from)
 {
     int plots = city_plot_allowance(m.goal)-city_plot_allowance(from);
     int trees = city_tree_allowance(m.goal)-city_tree_allowance(from);
-    if (!trees) return TextFormat("+%d plots",plots);
-    if (m.locations == 2) return TextFormat("+%d plots, +%d trees, +%d pots",plots,trees,CITY_POTS);
-    return TextFormat("+%d plots, +%d trees",plots,trees);
+    int pots = city_pot_allowance(m.goal)-city_pot_allowance(from);
+    if (!trees && !pots) return TextFormat("+%d plots",plots);
+    return TextFormat("+%d plots, +%d trees, +%d pots",plots,trees,pots);
 }
 
 static void milestones(const Ui *ui, CityProgress p)
 {
     if (!ui->draw) return;
     CityMilestone next = city_milestone(p,0), later = city_milestone(p,1);
-    strip(ui,166,88,false);
+    strip(ui,166,68,false);
     if (next.locations <= BRANCH_LIMIT) {
-        label(ui,TextFormat("Next: %s",goal_name(next)),311,190,336,26,UI_AQUA);
-        label(ui,goal_gains(next,p),311,226,345,30,UI_CREAM);
+        label(ui,TextFormat("Next: %s",goal_name(next)),311,183,336,25,UI_AQUA);
+        label(ui,goal_gains(next,p),311,215,345,28,UI_CREAM);
     } else {
-        label(ui,"Future expansion",311,190,336,26,UI_AQUA);
-        label(ui,goal_name(next),311,226,345,30,UI_CREAM);
+        label(ui,"Future expansion",311,183,336,25,UI_AQUA);
+        label(ui,goal_name(next),311,215,345,28,UI_CREAM);
     }
     meter(ui,661,p.homes,next.goal.homes,"Occupied homes");
     meter(ui,990,p.meals,next.goal.meals,"Civilian meals");
-    const char *name = goal_name(later);
-    label(ui,later.locations <= BRANCH_LIMIT ? TextFormat("Then: %s, %s",name,goal_gains(later,next.goal)) :
-          TextFormat("Then: %s",name),377,269,506,22,UI_CREAM);
+    bool preview = later.locations > BRANCH_LIMIT;
+    label(ui,TextFormat("Then: %s",goal_name(later)),377,preview ? 257 : 247,506,22,UI_CREAM);
+    if (!preview) label(ui,goal_gains(later,next.goal),377,270,506,22,UI_CREAM);
     label(ui,TextFormat("%" PRIu64 " occupied homes   /   %" PRIu64 " civilian meals",
-          later.goal.homes,later.goal.meals),377,293,506,22,UI_CREAM);
+          later.goal.homes,later.goal.meals),377,preview ? 283 : 293,506,22,UI_CREAM);
     const Game *g = ui->game;
     int plots = day_slots(&g->day,FARM), story = day_plot_limit(&g->day), extra = city_plot_allowance(p);
     int price = city_plot_price(g->city,&g->day), wishes = day_next_plot_wishes(&g->day);
@@ -89,13 +89,23 @@ static void milestones(const Ui *ui, CityProgress p)
                        plots == PLOT_COUNT+CITY_PLOTS ? TextFormat("All %d plots placed!",plots) :
                        wishes ? TextFormat("+1 at %d Story wishes",wishes) :
                        TextFormat("%d coins per City plot",CITY_PLOT_PRICE);
-    label(ui,TextFormat("Plots: %d Story + %d City  /  %s",story,extra,hint),903,269,506,22,UI_HONEY);
+    label(ui,TextFormat("Plots: %d Story + %d City  /  %s",story,extra,hint),903,247,506,22,UI_HONEY);
     int trees = city_tree_allowance(p);
     const char *orchard = day_built(&g->day,MARKET_LOT) ?
         TextFormat("Trees: %d Story + %d City  /  %d of %d planted",STORY_TREES,trees,
                    day_trees(&g->day,-1),STORY_TREES+trees) :
         TextFormat("Open Barg'N-Mart for up to %d trees",STORY_TREES+trees);
-    label(ui,orchard,903,293,506,22,UI_HONEY);
+    label(ui,orchard,903,270,506,22,UI_HONEY);
+    int paid = city_pot_allowance(p), pots = day_slots(&g->day,POTS);
+    const char *gifts;
+    if (!day_built(&g->day,FLOWER_LOT))
+        gifts = TextFormat("%s the Flower Shop for up to %d pots",
+                           day_placed(&g->day,FLOWER_LOT) ? "Finish" : "Open",POT_COUNT+paid);
+    else if (paid)
+        gifts = TextFormat("Pots: %d free + %d at %d coins  /  %d of %d placed",
+                           POT_COUNT,paid,CITY_POT_PRICE,pots,POT_COUNT+paid);
+    else gifts = TextFormat("Pots: %d of %d free pots placed",pots,POT_COUNT);
+    label(ui,gifts,903,293,506,22,UI_HONEY);
 }
 
 static int shop_index(const Game *g, int kind)
@@ -394,14 +404,14 @@ void city_panel(Ui *ui)
         int limit = city_pot_limit(g->city,&g->day);
         bool pots = limit > POT_COUNT;
         if (pots)
-            ui_bar_button(ui,UI_GREEN,(Rectangle){305,61,125,41},
-                          TextFormat("Pots  %d/%d",day_slots(&g->day,POTS),limit),(Action){ACT_BUILD,GIFT_PAGE},true);
+            ui_bar_button(ui,UI_GREEN,(Rectangle){284,61,146,41},
+                          TextFormat("Pots %d/%d",day_slots(&g->day,POTS),limit),(Action){ACT_BUILD,GIFT_PAGE},true);
         if (plots < capacity && city_plot_price(g->city,&g->day))
-            ui_bar_button(ui,UI_GREEN,(Rectangle){128,61,pots ? 176 : 282,41},
-                          TextFormat(pots ? "Plots   %d / %d" : "Build plots   %d / %d",plots,capacity),
+            ui_bar_button(ui,UI_GREEN,(Rectangle){128,61,pots ? 155 : 282,41},
+                          TextFormat(pots ? "Plots %d/%d" : "Build plots   %d / %d",plots,capacity),
                           (Action){ACT_BUILD,0},true);
-        else label(ui,TextFormat(pots ? "Plots   %d / %d" : "Garden plots   %d / %d",plots,capacity),
-                   pots ? 216 : 261,83,pots ? 174 : 292,26,UI_CREAM);
+        else label(ui,TextFormat(pots ? "Plots %d/%d" : "Garden plots   %d / %d",plots,capacity),
+                   pots ? 205 : 261,83,pots ? 153 : 292,26,UI_CREAM);
     } else label(ui,TextFormat("%d Story residents",day_population(&g->day)),261,83,292,26,UI_CREAM);
     bool orchard = tab == CITY_GROWTH && city_orchard_capacity(g->city,&g->day) > STORY_TREES;
     if (orchard)

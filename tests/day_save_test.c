@@ -185,6 +185,7 @@ static void check_same(const FirstDay *a, const FirstDay *b)
     }
     CHECK(a->opening_flips == b->opening_flips && a->lot_flips == b->lot_flips);
     CHECK(a->opening_backs == b->opening_backs && a->lot_backs == b->lot_backs);
+    CHECK(a->extra_pot_seams == b->extra_pot_seams && a->extra_pot_flips == b->extra_pot_flips);
     CHECK(a->light_flips == b->light_flips);
     CHECK(!memcmp(a->paving, b->paving, ROAD_BYTES));
     for (int i = 0; i < COOLDOWN_COUNT; ++i)
@@ -3803,6 +3804,11 @@ static void check_arrivals(FirstDay day, int first)
     for (int i = 0; i < CITY_PLOTS; ++i) {
         invalid = day;
         invalid.kitchen.jobs[job_slot(FARM,PLOT_COUNT+i)] = (Job){LETTUCE,1};
+        CHECK(!day_save(&invalid, PATH_NAME));
+    }
+    for (int i = POT_COUNT; i < POT_LIMIT; ++i) {
+        invalid = day;
+        invalid.kitchen.jobs[job_slot(POTS,i)] = (Job){SEA_FLOWER,1};
         CHECK(!day_save(&invalid, PATH_NAME));
     }
     FirstDay loaded;

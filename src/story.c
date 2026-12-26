@@ -550,7 +550,9 @@ void story_build_step(Game *g, int ticks)
 void story_build_feedback(Game *g, uint64_t completed, LevelProgress progress, int before)
 {
     if (!completed) return;
-    for (int lot = 0; lot < LOT_COUNT; ++lot)
+    // Paid pots are instant. Only the original lots have construction bits.
+    _Static_assert(FIRST_CITY_POT <= 64, "Extend completed building mask");
+    for (int lot = 0; lot < FIRST_CITY_POT; ++lot)
         if (completed & (UINT64_C(1) << lot)) open_building(g,lot);
     level_feedback(g,progress);
     story_milestone(g,before);
@@ -566,6 +568,10 @@ static void confirm_lot(Game *g)
     Object o = g->preview;
     if (g->moving < 0 && orchard_kind(o.kind) && !tree_offer_current(g)) {
         editor_message(g,"Check your coins and choose a tree again in Build > Orchard.");
+        return;
+    }
+    if (g->moving < 0 && o.kind == FLOWER_POT && !pot_offer_current(g)) {
+        editor_message(g,"Check your coins and choose a pot again in Build > Gifts.");
         return;
     }
     // A turn or an edit after pinning can invalidate even one corner of
@@ -627,10 +633,6 @@ static void confirm_lot(Game *g)
     } else {
         if (o.kind == GARDEN && !plot_offer_current(g)) {
             editor_message(g,"Check your coins and choose a plot again in Build.");
-            return;
-        }
-        if (o.kind == FLOWER_POT && !pot_offer_current(g)) {
-            editor_message(g,"Check your coins and choose a pot again in Build > Gifts.");
             return;
         }
         if (!city_begin_build(g->city, &g->day, &g->town, o, g->preview_flipped)) {
@@ -1678,11 +1680,17 @@ static bool planting_selection(const Game *g)
            kind == GARDEN && g->slot >= 0 && g->slot == garden_slot(g,index));
 }
 
+static CityId planting_shop(const Game *g)
+{
+    return g->station == POTS && g->slot == -1 ? g->house_selected : 0;
+}
+
 bool planting_current(const Game *g)
 {
     int food = g->planting.food;
     return (unsigned)food < FOOD_COUNT && recipes[food].station == g->station &&
            g->production_index == g->planting.index && g->slot == g->planting.slot &&
+           g->planting.shop == planting_shop(g) &&
            review_planting(g) && planting_selection(g) && day_recipe(&g->day,food) &&
            g->planting.count > 0 && g->planting.count <= g->planting.maximum &&
            g->day.kitchen.coins == g->planting.balance &&
@@ -1701,6 +1709,7 @@ static int plant_batch(Game *g, int food, int *vacant)
         g->planting.food = food;
         g->planting.index = g->production_index;
         g->planting.slot = g->slot;
+        g->planting.shop = planting_shop(g);
         g->planting.maximum = g->planting.count = count;
         g->planting.balance = g->day.kitchen.coins;
         g->planting.empty = empty_planting_slots(&g->day,g->station);

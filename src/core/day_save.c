@@ -1546,7 +1546,7 @@ size_t day_encode(const FirstDay *day, uint8_t data[DAY_SAVE_BYTES])
 bool day_write_locked(const FirstDay *day, const char *path, uint32_t *hash)
 {
     if (!day || day->city_plots || day->branch_sites || city_orchard(day) || day_placed(day,FIRST_CITY_POT) ||
-        day->outer_parcels || day->outer_cleared ||
+        day->extra_pot_seams || day->extra_pot_flips || day->outer_parcels || day->outer_cleared ||
         day->signed_layout || day->outer_campus || day->seam_lots || day->seam_plots || !path || !*path)
         return false;
     char tmp[4096];
@@ -2016,15 +2016,29 @@ bool day_decode_city(FirstDay *day, const uint8_t *data, size_t size, int outer_
             (version == 49 && !day_placed(&next, JAIL_LOT))) return false;
         next.lot_flips |= (uint64_t)flip << JAIL_LOT;
     }
-    // Install these after loading Story's facing masks. Only a paid record
-    // can make (-1, -1) a real City pot instead of an unused lot.
-    if ((next.seam_lots >> FIRST_CITY_POT) >> paid_pots) return false;
+    // Only the first six paid pots have bits in the original lot masks.
+    int masked_pots = paid_pots < CITY_POT_STEP ? paid_pots : CITY_POT_STEP;
+    if (next.seam_lots >> (FIRST_CITY_POT+masked_pots) ||
+        (next.lot_flips | next.lot_backs) >> FIRST_EXTRA_POT) return false;
     for (int i = 0; i < paid_pots; ++i) {
         int lot = FIRST_CITY_POT+i;
         int flip = layout->pots[i].flipped;
-        next.lots[lot] = layout->pots[i].at;
-        if (!day_placed(&next,lot) || (unsigned)flip > 1) return false;
-        next.lot_flips |= (uint64_t)flip << lot;
+        if ((unsigned)flip > 1) return false;
+        Cell at = layout->pots[i].at;
+        next.lots[lot] = at;
+        if (lot < FIRST_EXTRA_POT) {
+            next.lot_flips |= (uint64_t)flip << lot;
+        } else {
+            // BBCN stores one record per purchase. Its presence makes the
+            // sentinel a real origin only in a town with signed land.
+            uint16_t bit = (uint16_t)(1u << (lot-FIRST_EXTRA_POT));
+            if (flip) next.extra_pot_flips |= bit;
+            if (at.x == -1 && at.y == -1) {
+                if (!next.signed_layout) return false;
+                next.extra_pot_seams |= bit;
+            }
+        }
+        if (!day_placed(&next,lot)) return false;
         next.kitchen.jobs[job_slot(POTS,POT_COUNT+i)] = layout->pots[i].job;
     }
     if (count < BBD3_FIELDS && next.rent == 0)
@@ -2036,7 +2050,7 @@ bool day_decode_city(FirstDay *day, const uint8_t *data, size_t size, int outer_
     // Standalone saves and earlier City formats must keep the original limit.
     if (city_orchard(&next) != (orchard_count > 0) ||
         (orchard_count && orchard_count != day_trees(&next,-1))) return false;
-    if (next.seam_lots || next.seam_plots) {
+    if (next.seam_lots || next.seam_plots || next.extra_pot_seams) {
         // A mask cannot create a lot or plot missing from this image version.
         int *extension[BBD7_FIELDS];
         bbd7_fields(&next,extension);

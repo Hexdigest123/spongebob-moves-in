@@ -27,23 +27,24 @@ static void saved_slots(void)
         [CHUM_GRILL] = {36, 37, 41},
         [SHAKE_BAR] = {43, 44},
         [FREEZER] = {45, 46, 47, 48, 49, 50, 51},
-        [POTS] = {52, 53, 54, 55, 56, 57, 84, 85, 86, 87, 88, 89},
+        [POTS] = {52, 53, 54, 55, 56, 57, 84, 85, 86, 87, 88, 89,
+                  114, 115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125},
         [FLORIST] = {58, 59, 60, 61, 62, 63, 64},
         [PERFUMERY] = {65, 66, 67, 68, 69, 70, 71},
     };
-    const int counts[] = {48, 7, 7, 6, 3, 3, 2, 3, 2, 7, 12, 7, 7};
+    const int counts[] = {48, 7, 7, 6, 3, 3, 2, 3, 2, 7, 24, 7, 7};
     const int foods[] = {LETTUCE, PATTY, BUN, JELLIED_TOAST, APPLE, ORANGE_JUICE,
                          CHUM_CHUNKS, CHUM_PATTY, KELP_SHAKE, SEA_SALT, SEA_FLOWER, BOUQUET, CAPSIZE};
     Kitchen k;
     kitchen_init(&k);
     k.stock[TOAST] = HOME_COUNT;
-    k.coins = 256 + 7*8 + 12*20 + 36*3;
+    k.coins = 256 + 7*8 + 24*20 + 36*3;
     k.stock[SEA_FLOWER] = 49;
     k.stock[CUP_CORAL] = 14;
     k.stock[CHUM_CHUNKS] = 3;
     k.stock[FOOD_ORANGE] = 12;
     k.stock[FOOD_KELP] = 4;
-    CHECK(STORY_JOBS == 72 && CITY_PLOTS == 36 && CITY_POTS == 6 && JOB_COUNT == 114);
+    CHECK(STORY_JOBS == 72 && CITY_PLOTS == 36 && CITY_POTS == 18 && JOB_COUNT == 126);
     for (Station s = FARM; s < STATION_COUNT; ++s) {
         CHECK(job_slot(s, -1) == -1 && job_slot(s, counts[s]) == -1);
         for (int i = 0; i < counts[s]; ++i) {
@@ -63,7 +64,7 @@ static void saved_slots(void)
     CHECK(k.stock[CHUM_CHUNKS] == 6 && k.stock[CHUM_PATTY] == 3);
     CHECK(!k.stock[FOOD_KELP] && k.stock[KELP_SHAKE] == 2);
     CHECK(k.stock[SEA_SALT] == 7);
-    CHECK(k.stock[SEA_FLOWER] == 12 && !k.stock[CUP_CORAL]);
+    CHECK(k.stock[SEA_FLOWER] == 24 && !k.stock[CUP_CORAL]);
     CHECK(k.stock[BOUQUET] == 7 && k.stock[CAPSIZE] == 7);
 }
 

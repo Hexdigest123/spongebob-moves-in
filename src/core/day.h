@@ -19,7 +19,8 @@ typedef enum {
     CINEMA_LOT, CHUM_LOT, GYM_LOT, SCHOOL_LOT, PUFF_LOT, MUSEUM_LOT, CHUMINATOR_LOT,
     WORKSHOP_LOT, POLICE_LOT, KELPSHAKE_LOT, TICKI_LOT, ICE_CREAM_LOT,
     FLOWER_LOT, PERFUME_LOT, FIRST_POT, LAST_POT = FIRST_POT + POT_COUNT - 1, ANCHOR_LOT,
-    JAIL_LOT, FIRST_CITY_POT, LAST_CITY_POT = FIRST_CITY_POT + CITY_POTS - 1, LOT_COUNT
+    JAIL_LOT, FIRST_CITY_POT, FIRST_EXTRA_POT = FIRST_CITY_POT + CITY_POT_STEP,
+    LAST_CITY_POT = FIRST_CITY_POT + CITY_POTS - 1, LOT_COUNT
 } Lot;
 enum { PLOT_OFFER = LOT_COUNT, STORY_EXTRA_PLOTS = PLOT_COUNT - START_PLOTS,
        EXTRA_PLOTS = STORY_EXTRA_PLOTS + CITY_PLOTS };
@@ -190,6 +191,9 @@ typedef struct {
     // A set bit means the corresponding placed origin really is (-1,-1).
     uint64_t seam_lots;
     uint64_t seam_plots;
+    // Pots 13+ have their own signed origins and two facings. These bits
+    // start at FIRST_EXTRA_POT and are reconstructed from the paid records.
+    uint16_t extra_pot_seams, extra_pot_flips;
     unsigned char paving[ROAD_BYTES]; // XOR with starter roads, row-major, low bit first
     Cell lots[LOT_COUNT];  // (-1, -1) until placed or while stored
     int construction[LOT_COUNT]; // production ticks until open; the lot is already occupied

@@ -101,6 +101,7 @@ uint64_t city_allowance(CityProgress progress, Station s)
 // ownership. Stop counting as soon as both final goals have been reached.
 enum { SUPPLIER_STEPS = CITY_PLOTS / CITY_PLOT_STEP };
 _Static_assert(TREE_LIMIT == (1+SUPPLIER_STEPS)*STORY_TREES, "One orchard per expansion");
+_Static_assert(CITY_POTS == SUPPLIER_STEPS*CITY_POT_STEP, "One pot group per expansion");
 
 static int supplier_steps(CityProgress progress)
 {
@@ -130,13 +131,6 @@ int city_plot_limit(const City *city, const FirstDay *day)
     return story + city_plot_allowance(supplier_progress(city));
 }
 
-static bool shared_expansion_ready(const City *city, const FirstDay *day)
-{
-    CityProgress goal = shared_goal(2);
-    return city_story(city) == day && day_housing_status(day) == HOUSING_READY &&
-           reached(count_progress(city,goal),goal);
-}
-
 int city_tree_allowance(CityProgress progress)
 {
     return supplier_steps(progress)*STORY_TREES;
@@ -157,10 +151,16 @@ int city_tree_limit(const City *city, const FirstDay *day, int kind)
     return city_orchard_capacity(city,day)/TREE_TYPES;
 }
 
+int city_pot_allowance(CityProgress progress)
+{
+    return supplier_steps(progress)*CITY_POT_STEP;
+}
+
 int city_pot_limit(const City *city, const FirstDay *day)
 {
     if (!day || !day_built(day,FLOWER_LOT)) return 0;
-    return shared_expansion_ready(city,day) ? POT_LIMIT : POT_COUNT;
+    if (city_story(city) != day || day_housing_status(day) != HOUSING_READY) return POT_COUNT;
+    return POT_COUNT+city_pot_allowance(supplier_progress(city));
 }
 
 bool city_pot_available(const City *city, const FirstDay *day, int lot)

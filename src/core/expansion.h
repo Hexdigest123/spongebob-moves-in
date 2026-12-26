@@ -24,6 +24,7 @@ int city_plot_limit(const City *city, const FirstDay *day);
 int city_plot_price(const City *city, const FirstDay *day);
 
 // The original Flower Shop serves both the free and paid pots.
+int city_pot_allowance(CityProgress progress);
 int city_pot_limit(const City *city, const FirstDay *day);
 bool city_pot_available(const City *city, const FirstDay *day, int lot); // excludes wallet check
 

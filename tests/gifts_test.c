@@ -40,6 +40,7 @@ static void reload(void)
     CHECK(!memcmp(restored.construction,before.construction,sizeof before.construction));
     CHECK(!memcmp(restored.gifts,before.gifts,sizeof before.gifts));
     CHECK(restored.lot_flips == before.lot_flips && restored.lot_backs == before.lot_backs);
+    CHECK(!restored.extra_pot_seams && !restored.extra_pot_flips);
     CHECK(!memcmp(restored.upgrades,before.upgrades,sizeof before.upgrades));
     CHECK(!memcmp(restored.boost,before.boost,sizeof before.boost));
     game.day = restored;
@@ -90,7 +91,13 @@ static void unlock(void)
     CHECK(day_begin_build(d,t,(Object){FLOWER_SHOP,15,16},3));
     CHECK(!day_recipe(d,SEA_FLOWER) && !day_slots(d,FLORIST) && !day_unlocked(d,FIRST_POT));
     reload();
-    CHECK(day_build_step(d,300*SIM_HZ) == (UINT64_C(1)<<FLOWER_LOT));
+    LevelProgress progress = level_progress(d);
+    int stage = story_stage(d);
+    uint64_t completed = day_build_step(d,300*SIM_HZ);
+    CHECK(completed == (UINT64_C(1)<<FLOWER_LOT));
+    // Paid pots never generate completion messages, even with a stray high bit.
+    story_build_feedback(&game,completed | (UINT64_C(1)<<63),progress,stage);
+    CHECK(strstr(game.message,"Flower Shop open!"));
     CHECK(d->kitchen.coins == coins-7000 && day_slots(d,FLORIST) == 1 && day_unlocked(d,FIRST_POT));
     CHECK(!day_unlocked(d,FIRST_POT+1) && !day_start(d,52,SEA_FLOWER));
     CHECK(gift_recipient(d,BOUQUET) == SPONGEBOB && gift_recipient(d,CAPSIZE) == -1);
@@ -108,13 +115,24 @@ static void unlock(void)
     editor_action(&game,(Action){ACT_BUILD,0});
     press(910,75,ACT_BUILD_PAGE,GIFT_PAGE);
     press(640,369,ACT_BLOCK,0);
-    editor_action(&game,(Action){ACT_LOT,FIRST_CITY_POT});
-    CHECK(game.panel == BUILD_PANEL && game.tool == BROWSE);
+    CHECK(d->kitchen.coins == coins-7000 && city_pot_limit(NULL,d) == POT_COUNT);
+    for (int i = 0; i < POT_LIMIT; ++i) {
+        int lot = pot_lot(i), slot = job_slot(POTS,i);
+        CHECK(!build_ticks(lot) && lot_prices[lot] == (i < 6 ? 0 : 400));
+        CHECK(job_station(slot) == POTS && (slot < 58 || slot >= 72));
+        if (i < POT_COUNT) continue;
+        CHECK(!city_pot_available(NULL,d,lot) && !day_start(d,slot,SEA_FLOWER));
+        editor_action(&game,(Action){ACT_LOT,lot});
+        CHECK(game.panel == BUILD_PANEL && game.tool == BROWSE);
+    }
     editor_action(&game,(Action){ACT_CLOSE,0});
     story_click(&game,day_lot_index(d,FLOWER_LOT));
     press(965,524,ACT_BLOCK,0);
     press(945,475,ACT_FLOWER_STATION,POTS);
     press(1040,614,ACT_BLOCK,0);
+    editor_action(&game,(Action){ACT_LOT,LAST_CITY_POT});
+    CHECK(game.panel == PRODUCTION_PANEL && game.station == POTS && game.tool == BROWSE);
+    CHECK(day_slots(d,POTS) == POT_COUNT && d->kitchen.coins == coins-7000);
     editor_action(&game,(Action){ACT_CLOSE,0});
     d->kitchen.xp = 329075;
     CHECK(!day_unlocked(d,PERFUME_LOT));

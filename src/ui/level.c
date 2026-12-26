@@ -306,7 +306,8 @@ void level_panel(Ui *ui)
         capacity(ui,KRUSTY_KRAB,y+step,step,TextFormat("Grill slots  %d",city_slots(city,day,GRILL)));
         capacity(ui,BAKERY,y+2*step,step,TextFormat("Bakery slots  %d",city_slots(city,day,OVEN)));
         capacity(ui,PINEAPPLE,y+3*step,step,TextFormat("Home  %d / %d",day_slots(day,HOME_KITCHEN),HOME_COUNT));
-        if (pots) capacity(ui,FLOWER_POT,y+4*step,step,TextFormat("Pots  %d / %d",day_slots(day,POTS),pots));
+        if (pots) capacity(ui,FLOWER_POT,y+4*step,step,
+                           TextFormat(pots == POT_COUNT ? "Free pots  %d/%d" : "Pots  %d / %d",day_slots(day,POTS),pots));
         if (trees)
             capacity(ui,APPLE_TREE,y+(pots ? 5 : 4)*step,step,TextFormat("Trees  %d / %d",day_trees(day,-1),trees));
         job_unlocks(ui,day);

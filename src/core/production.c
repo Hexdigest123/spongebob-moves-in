@@ -138,7 +138,8 @@ static const struct { Station station; int count; } runs[] = {
     {FREEZER, FREEZER_COUNT},
     {POTS, POT_COUNT}, {FLORIST, GIFT_SLOTS}, {PERFUMERY, GIFT_SLOTS},
     // Keep the first City garden (72–83) and paid pots (84–89) in place.
-    {FARM, CITY_PLOT_STEP}, {POTS, CITY_POTS}, {FARM, CITY_PLOTS - CITY_PLOT_STEP},
+    {FARM, CITY_PLOT_STEP}, {POTS, CITY_POT_STEP}, {FARM, CITY_PLOTS - CITY_PLOT_STEP},
+    {POTS, CITY_POTS - CITY_POT_STEP},
 };
 
 int job_slot(Station station, int ordinal)

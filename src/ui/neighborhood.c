@@ -85,6 +85,13 @@ static void planner(Ui *ui)
         ui_bar_button(ui,UI_GREEN,(Rectangle){384,47,90,57},"City",(Action){ACT_CITY,0},true);
 }
 
+// The next pot goal follows the town's allowance, even if neither gift
+// chain has bought an additional location.
+static int next_gift_tier(int paid)
+{
+    return 2+paid/CITY_POT_STEP;
+}
+
 static const char *card_hint(const Game *g, int lot, bool unlocked)
 {
     const FirstDay *d = &g->day;
@@ -107,12 +114,15 @@ static const char *card_hint(const Game *g, int lot, bool unlocked)
     }
     if (lot_kinds[lot] == FLOWER_POT) {
         int n = day_slots(d,POTS);
-        if (n == POT_LIMIT) return "All pots placed";
+        if (n == POT_LIMIT) return TextFormat("All %d pots placed!",n);
+        if (d->construction[FLOWER_LOT]) return "Finish the Flower Shop";
         if (!day_built(d,FLOWER_LOT)) return "Open the Flower Shop";
         if (unlocked) return "Grow Flowers and Cup Coral";
         if (day_housing_status(d) != HOUSING_READY) return "Claim the Full house stamp";
-        CityProgress goal = chain_goal(FLORIST,2);
-        return TextFormat("%d homes + %d civilian meals",(int)goal.homes,(int)goal.meals);
+        int limit = city_pot_limit(g->city,d);
+        if (n < limit) return "Pot unavailable";
+        CityProgress goal = chain_goal(FLORIST,next_gift_tier(limit-POT_COUNT));
+        return TextFormat("%d homes, %d civilian meals",(int)goal.homes,(int)goal.meals);
     }
     if (!unlocked) {
         if (lot == FIELDS_LOT) return "Collect a jellyfishing trip";
@@ -175,7 +185,13 @@ static const char *card_hint(const Game *g, int lot, bool unlocked)
     }
     if (lot == JUICE_LOT) return "Press fruit into fresh juice";
     if (lot == ICE_CREAM_LOT) return "Scoops and shakes";
-    if (lot == FLOWER_LOT) return "Arrange Friendly Flower Bouquets";
+    if (lot == FLOWER_LOT) {
+        if (city_story(g->city) == d && day_housing_status(d) == HOUSING_READY) {
+            int paid = city_pot_allowance(city_progress(g->city));
+            if (paid) return TextFormat("Up to %d shared pots",POT_COUNT+paid);
+        }
+        return TextFormat("Place %d free pots",POT_COUNT);
+    }
     if (lot == PERFUME_LOT) return "Blend Capsize For Her";
     if (lot == CINEMA_LOT) return "Gene Scallops and movie nights";
     if (lot == ROCKET_LOT) return "Pretend trip to Mars";
@@ -546,6 +562,29 @@ static void gift_branch_card(Ui *ui, Station s, int number, float x, int rows)
     } else ui_bar_button(ui,UI_BLUE,(Rectangle){left,y,2*width+5,height},"City > Expansion",click,true);
 }
 
+static void gift_progress(const Ui *ui, CityProgress p, int placed)
+{
+    const FirstDay *d = &ui->game->day;
+    int paid = city_pot_allowance(p), limit = city_pot_limit(ui->game->city,d);
+    const char *status = limit ?
+        TextFormat("Shared pots: %d / %d placed    -    First %d free, then %d coins each.",
+                   placed,limit,POT_COUNT,CITY_POT_PRICE) :
+        TextFormat("%s the Flower Shop for up to %d pots. First %d free, then %d coins each.",
+                   day_placed(d,FLOWER_LOT) ? "Finish" : "Open",POT_COUNT+paid,POT_COUNT,CITY_POT_PRICE);
+    Font f = ui->art->title;
+    inset(ui,(Rectangle){139,606,1002,49},UI_SEA,UI_TEAK);
+    ui_text(ui,f,status,(Vector2){640,618},ui_fit(f,status,23,976),UI_CREAM);
+    const char *hint = "All gift shops share the pots. Use Manage pots to plant or harvest.";
+    if (paid < CITY_POTS) {
+        int next = next_gift_tier(paid);
+        CityProgress goal = chain_goal(FLORIST,next);
+        hint = TextFormat("Next: %d pots and %d of each shop    -    %" PRIu64 "/%d occupied homes    "
+                          "%" PRIu64 "/%d civilian meals",POT_COUNT+city_pot_allowance(goal),next,
+                          p.homes,(int)goal.homes,p.meals,(int)goal.meals);
+    } else if (!placed) hint = "Grow Flowers and Cup Coral in pots for both gift shops.";
+    ui_text(ui,f,hint,(Vector2){640,641},ui_fit(f,hint,23,976),UI_HONEY);
+}
+
 static void move_list(Ui *ui)
 {
     const Town *town = &ui->game->town;
@@ -603,7 +642,6 @@ void neighborhood_panel(Ui *ui)
         const City *city = ui->game->city;
         if (city_story(city) == d && day_housing_status(d) == HOUSING_READY) {
             CityProgress p = city_progress(city);
-            int next = 2;
             for (int i = 0; i < 2; ++i) {
                 Station s = i ? PERFUMERY : FLORIST;
                 // Size each column independently. Keep the second shop's
@@ -612,18 +650,8 @@ void neighborhood_panel(Ui *ui)
                 int last = offer ? offer : built > 1 ? built : 2;
                 for (int number = 2; number <= last; ++number)
                     gift_branch_card(ui,s,number,139+511*i,last-1);
-                if (built >= next) next = built+1;
             }
-            if (!ui->draw) return;
-            CityProgress goal = chain_goal(FLORIST,next);
-            const char *hint = next <= BRANCH_LIMIT && (p.homes < goal.homes || p.meals < goal.meals) ?
-                TextFormat("%s:   %" PRIu64 "/%d occupied homes   %" PRIu64 "/%d civilian meals",
-                           next == 2 ? "Extra pots & second shops" : next == 3 ? "Third shops" : "Fourth shops",
-                           p.homes,(int)goal.homes,p.meals,(int)goal.meals) :
-                TextFormat("First %d free, then %d coins each. All shops share the pots.",POT_COUNT,CITY_POT_PRICE);
-            const char *line = TextFormat("Pots placed: %d / %d      %s",n,POT_LIMIT,hint);
-            Font f = ui->art->title;
-            ui_text(ui,f,line,(Vector2){640,625},ui_fit(f,line,25,994),UI_CREAM);
+            if (ui->draw) gift_progress(ui,p,n);
             return;
         }
         if (!ui->draw) return;
@@ -637,8 +665,9 @@ void neighborhood_panel(Ui *ui)
         caption(ui,"Perfume Shop: level 30, one pot and Judy or Mrs. Puff",640,520,710,25,UI_CREAM);
         caption(ui,"Collect a gift, then drag it to its neighbor from Gifts.",640,553,726,25,UI_AQUA);
         CityProgress goal = chain_goal(FLORIST,2);
-        caption(ui,TextFormat("More pots: Full house, %d occupied homes and %d civilian meals.",
-                              (int)goal.homes,(int)goal.meals),640,588,726,23,UI_HONEY);
+        caption(ui,TextFormat("For %d pots: Full house, %d occupied homes and %d civilian meals.",
+                              POT_COUNT+city_pot_allowance(goal),(int)goal.homes,(int)goal.meals),
+                640,588,726,23,UI_HONEY);
         return;
     }
     if (ui->game->build_page == ORCHARD_PAGE) {
