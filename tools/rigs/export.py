@@ -20,6 +20,7 @@ CAST = {
     "dave": ("Green_Male_Average_Bare", "Male_Average_Bare", None, None),
     "patrick": ("Patrick_S", "Patrick_Bare", "Patrick_S_MartianWalk", "Patrick_S_Cheer"),
     "squidward": ("Squidward_S", "Squidward_Bare", "Squidward_S_WalkClarinet", None),
+    "squilliam": ("Squilliam_S", "Squilliam_Bare", "Squilliam_S_Groom_Walk", "Squilliam_S_Groom_Idle"),
     "sandy": ("Sandy_S", "Sandy_Bare", "Sandy_S_WalkKarate", "Sandy_S_IdleKarate"),
     "judy": ("Pink_Female_Average_Bare", "Female_Average_Bare", None, None),
     "harry": ("Blue_Male_Average_Bare", "Male_Average_Bare", None, None),
@@ -84,7 +85,7 @@ def motion(skeleton, joints, name, effects=()):
     if name == "MrKrabs_S_Walk":
         frames = 30
     t = np.arange(frames) / 30
-    if name == "PearlKrabs_S_Eating":
+    if name in ("PearlKrabs_S_Eating", "Squilliam_S_Eating"):
         # Bring both hands to the lip on the two town bite beats.
         t = np.interp(t*30, [0, 5, 17, 40, 50], [0, 10, 20, 40, 50])/30
     if name == "GeneScallops_S_Eating":
@@ -131,6 +132,17 @@ def motion(skeleton, joints, name, effects=()):
             tracks[joint].pop("p", None)
         # Only the eating clip needs the open mouth in front of the lips.
         tracks["BN_MOUTH_EAT"] = {"p": skeleton.rest["BN_MOUTH_EAT"][0] + [.4, 0, 0]}
+    if name == "Squilliam_Bare_Idle":
+        # This take misspells the pupils' joint. Unless they retract with
+        # the lids, both eyes stay open through every blink.
+        tracks["BN_EYES_PUPILS"] = tracks.pop("BN_EYEBN_PUPILBN")
+    if name.startswith("Squilliam_S_"):
+        # Closed, these takes leave the far lower lid behind the white of
+        # its eye. Give both lids the clearance of his ordinary blink.
+        lids = tracks["BN_EYES_LOWLIDS"]["p"]
+        lids[lids[:, 0] < 0, 0] = -.054
+    if name.startswith("Squilliam_S_Groom_"):
+        tracks.update(curves.sample(clip(name+"@"+name.rpartition("_")[2]), t))
     if name == "Squidward_S_WalkClarinet":
         tracks.update(curves.sample(clip("Squidward_S_Clarinet@Walk"), t))
     if name == "Plankton_S_WalkDrum":
@@ -235,13 +247,16 @@ def export(slug):
 
     if slug == "krabs":
         effect("Cash", "MrKrabs_S_CountMoney", action, "MrKrabs_S_CountMoney@Walk")
-    elif slug in ("squidward", "plankton"):
-        prop = Skeleton("Plankton_S_Drum" if slug == "plankton" else "Squidward_Clarinet_Walk")
+    elif slug in ("squidward", "squilliam", "plankton"):
+        prop = Skeleton({"squidward": "Squidward_Clarinet_Walk", "squilliam": "Squilliam_Groom_Walk",
+                         "plankton": "Plankton_S_Drum"}[slug])
         for joint in prop.parents:
             if joint.startswith("BN_") and joint not in skeleton.parents:
                 skeleton.parents[joint] = prop.parents[joint]
                 skeleton.rest[joint] = prop.rest[joint]
         skins.extend(prop.skins)
+        if slug == "squilliam":
+            clips.extend(model+"_"+take for take in ("Eating", "Cheer", "Gimmie"))
     elif slug == "sandy":
         skins.extend(Skeleton("Sandy_S_Walk_Karate").skins)
     elif slug == "spongebob":

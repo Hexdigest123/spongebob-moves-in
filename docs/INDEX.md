@@ -2393,6 +2393,7 @@ product 14. `Resources.csv` lists kelp as non-consumable with Reward Gold 38.
 | SpongeBob's articulated meal | `assets/desktop/rigs/spongebob.rig`, `tools/rigs/export.py`, `src/{game.h,render/actors.c,render/art.h,render/meal.c,render/companions.c,render/sprites.c}`, `tests/rig_data_test.c`, `docs/runtime-assets.tsv`. Clip 4 uses the 50 supplied Eating frames. Retarget `BN_MOUTH_OPENMOUTH` and `BN_MOUTH_SMILEOPEN` to the town skin; mouth vertices 8–11 provide a separate food socket. | HEX-311 |
 | Independent drink and solid meal playback | `assets/moves-in/audio/effects/{Drink,Eat}.wav`, `src/audio.h`, `src/platform/mixer.{h,c}`, `src/core/production.{c,h}`, `src/render/meal.c`, `src/story.c`, `tests/juice_test.c`. | HEX-92, HEX-247 |
 | Clarinet, moving model arms and musical phrases | `assets/desktop/clarinet.wav` (3 s mono 48 kHz), `assets/moves-in/shared/frames/debrisdeco/Icon_Clarinet.png` (menu), `src/render/{sprites.c,art.h,town.c,walk.c,actors.c}`, `src/platform/{loop,mixer}.c`, `tests/encounters_test.c`. Former portrait prototype `assets/desktop/clarinet-player.{aseprite,png}` is reference only. The playing model uses the original body, both wrist/finger chains, blowing mouth and hand-mounted instrument. | HEX-191–192, HEX-195, HEX-223, HEX-232 |
+| Squilliam's hand mirror, art only | `assets/moves-in/characters/squilliam/obb/props/Squilliam_T.png`, `tools/rigs/export.py` → `assets/desktop/rigs/squilliam.rig`. Not in the cast or the build yet. He grooms his unibrow with a gold mirror; the supplied data has no comb. The mirror stays in his right hand in clips 2 (walking) and 3 (standing), and his left hand strokes the brow while he stands. | HEX-292, HEX-43 |
 | Skeletal models, animation sampling and rendering | `tools/rigs/{model,curves,export}.py`, `assets/desktop/rigs/`, `src/render/{rig_data.h,rig_data.c,rig_mood.c,actors.c,art.h,sprites.c,town.c,routines.c,walk.c,meal.c}`, `src/game.h`, `src/platform/loop.c`, `src/ui/{fields,work}.c`, `tests/rig_data_test.c`. See **Character models** below. | HEX-73, HEX-227–232 |
 | Karate travel, concurrency, rewards and menus | `src/core/{day.h,work.c,day_save.c}`, `src/render/{walk.h,walk.c,actors.c,routines.c,landscape.c}`, `src/{game.h,story.c}`, `src/ui/{work,activities,fields,fishing,wishes}.c`, `tests/{activities,work,commute,day_save}_test.c` | HEX-117, HEX-241–245 |
 | Directional shadows, shaded swimmers and sign | `src/render/{shadows.c,shadows.h,lighting.c,encounters.c,jellies.c,jelly_art.c,town.c}`, `tests/lighting_test.c` | HEX-193–194, HEX-197 |
@@ -2533,6 +2534,7 @@ and the referenced textures for the runtime. No Unity engine is required.
 | `dave.rig` | Green_Male_Average_Bare · Male_Average_Bare | `shared/obb/shared-models/Green_Male_Average.png` | HEX-234 |
 | `patrick.rig` | Patrick_S · Patrick_Bare | `characters/patrick/obb/parts/Patrick_S.png` | HEX-238 |
 | `squidward.rig` | Squidward_S · Squidward_Bare | `characters/squidward/obb/parts/Squidward_S.png` | HEX-237 |
+| `squilliam.rig` | Squilliam_S · Squilliam_Bare, S_Groom_Walk, S_Groom_Idle, S_Eating, S_Cheer and S_Gimmie. Not in the cast or the build yet. Squidward's size, but his own vertex numbers. The exporter corrects his pupils, his closed lower lids and the timing of his bites. | `characters/squilliam/obb/parts/Squilliam_S.png` | HEX-292, HEX-43 |
 | `sandy.rig` | Sandy_S · Sandy_Bare | `characters/sandy/parts/Sandy_S.png` | HEX-233, HEX-241 |
 | `judy.rig` | Pink_Female_Average_Bare · Female_Average_Bare. Also Martha's model: her own export is byte-identical, so `actors.c` loads it a second time by name and she needs only her skin. | `shared/obb/shared-models/Pink_Female_Average.png`; for Martha `shared/obb/shared-models/Green_Female_Average.png` | HEX-239, HEX-297 |
 | `harry.rig` | Blue_Male_Average_Bare · Male_Average_Bare | `shared/obb/shared-models/Blue_Male_Average.png` | HEX-235, HEX-227 |
@@ -2552,9 +2554,11 @@ positions per vertex, triangle indices and 30 Hz world transforms for each
 clip. Pose 0 is idle, 1 is walk; 2 and 3 are actor-specific performances.
 `animate_steps` drives walk distance independently of the production clock;
 `pose_actors` renders to a supersampled depth-tested sheet before the map.
-Positive model Z faces the viewer. Keep the two separate prop bindings:
+Positive model Z faces the viewer. Keep the three separate prop bindings:
 `assets/moves-in/characters/squidward/obb/props/Squidward_T.png` follows
-`Squidward_S_WalkClarinet` + `Squidward_S_Clarinet@Walk`, while
+`Squidward_S_WalkClarinet` + `Squidward_S_Clarinet@Walk`,
+`assets/moves-in/characters/squilliam/obb/props/Squilliam_T.png` follows
+`Squilliam_S_Groom_{Walk,Idle}` + `Squilliam_S_Groom_{Walk,Idle}@{Walk,Idle}`, while
 `assets/moves-in/characters/sandy/props/Sandy_Prop.png` follows
 `Sandy_S_{Walk,Idle}Karate` + `Sandy_S_Karate@{Walk,Idle}`. The second
 pair of mitts uses the shorter SpongeBob arms with a soft two-link elbow
