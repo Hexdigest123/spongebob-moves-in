@@ -732,6 +732,24 @@ static void sign(uint8_t *data, size_t size)
     put32(data+size-4,hash);
 }
 
+static void prize_codes(void)
+{
+    static uint8_t data[DAY_SAVE_BYTES];
+    start(G_END);
+    for (int i = 0; i < REWARDS; ++i) CHECK(season_claim(&day,i));
+    size_t size = day_encode(&day,data);
+    CHECK(size > 112+12+20*REWARDS);
+    size_t list = size-112-12-20*REWARDS;
+    CHECK(!memcmp(data+list,"PRIZ",4) && get32(data+list+8) == REWARDS);
+    for (int i = 0; i < REWARDS; ++i)
+        CHECK(get32(data+list+12+20*i) == 118u+i);
+    reload();
+    for (int i = 0; i < REWARDS; ++i) CHECK(day.prizes[i].kind == winter->rewards[i].kind);
+    put32(data+list+12,132);
+    sign(data,size);
+    CHECK(!day_decode(&day,data,size));
+}
+
 // A busy holiday town can need all five parts at once. The tuxedo search
 // shares Squidward's time with the event, but runs on the town's clock.
 static void combined_jobs(void)
@@ -1067,6 +1085,7 @@ int main(void)
     full_storage();
     full_wallet();
     combined_jobs();
+    prize_codes();
     damaged();
     currency_gates();
     city_town();

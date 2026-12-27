@@ -1543,7 +1543,10 @@ as four LE32 values. `tests/season_test.c` saves all five parts together
 in this order, with a full prize list, and checks both job clocks at 20×.
 `PRIZ` holds an LE32 count from 1 to 256, then five signed LE32 values per
 prize in the order they were won: kind, x, y, facing (0–3) and placed (0 or
-1). A stored prize is at 0,0 and keeps its facing. Loading checks every
+1). Only in `PRIZ`, codes 118–131 still identify the fourteen original winter
+gifts in track order. `src/core/day_parts.c` translates them to layout kinds
+119–132, since the town catalog reserves 118 for `BILL_HOME`. `PRIZ` code
+132 is unused. A stored prize is at 0,0 and keeps its facing. Loading checks every
 placed one like any other building. The first prize on outer land turns
 `BBC2` into `BBC3`. A save that would lose a prize or change its kind is
 refused.
