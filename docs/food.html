@@ -1,0 +1,725 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Food of Bikini Bottom · Dishes and drinks</title>
+<link rel="icon" href="../packaging/bikini-bottom.png">
+<style>
+@font-face{font-family:Lilita;src:url(../assets/fonts/lilita-one.ttf)}
+@font-face{font-family:Nunito;src:url(../assets/fonts/nunito.ttf);font-weight:200 1000}
+*{box-sizing:border-box}
+:root{color-scheme:light;--ink:#103950;--sea:#006e79;--plan:#c06a1c;--body:Nunito,system-ui,sans-serif;--display:Lilita,system-ui,sans-serif}
+body{margin:0;background:#f8f6ec;color:var(--ink);font:650 16px/1.45 var(--body)}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;border:none;background:none;padding:0}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #ef652a;outline-offset:4px}
+.wrap{width:min(1240px,92%);margin:auto}
+header{background:linear-gradient(112deg,#073b56,#00697a);color:white;position:relative;overflow:hidden;border-bottom:5px solid #ffcb48}
+header .wrap{position:relative;display:flex;align-items:center;justify-content:space-between;gap:20px;padding:31px 0 34px}
+.flowers{position:absolute;height:100%;width:100%;color:#96ece2;opacity:.16}
+.eyebrow{font:800 13px var(--body);letter-spacing:2.2px;text-transform:uppercase;color:#a6f1e7}
+h1,h2,h3,p{margin:0}
+h1{font:400 clamp(39px,5vw,68px)/1.1 var(--display);letter-spacing:-1.6px;text-shadow:0 4px #06394e;margin-top:3px}
+h1 span{color:#ffdc65}
+.totals{display:flex;flex-wrap:wrap;gap:24px;padding-right:10px}
+.totals div{display:grid;justify-items:center;gap:2px;min-width:76px}
+.totals strong{color:#ffe28c;font:400 44px/1 var(--display)}
+.totals small{font-weight:850;font-size:14px}
+.toolbar,.pickers{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.toolbar{justify-content:space-between;margin:23px 0 12px}
+.pickers{margin-bottom:22px}
+nav{display:flex;gap:5px;flex-wrap:wrap;align-items:center}
+nav button,.all{padding:9px 15px;border-radius:22px;font-size:15px;font-weight:850}
+nav button:hover{background:#d9ede8}
+nav button[aria-pressed=true],.all{color:#fff;background:var(--ink)}
+.search,.pickers label{display:flex;align-items:center;gap:9px;border:1.5px solid #aec5c0;background:#fffef9;border-radius:24px;padding:0 15px}
+.search input{padding:10px 0;width:230px;border:0;background:none;font-size:15px}
+.search input:focus,.pickers select:focus{outline:none}
+.search:focus-within,.pickers label:focus-within{box-shadow:0 0 0 3px #ef9b52}
+.pickers label{padding:0 8px 0 11px}
+.pickers select{border:0;background:none;padding:10px 4px 10px 0;font-size:15px;font-weight:850;cursor:pointer;max-width:215px;text-overflow:ellipsis}
+.pickers option,.pickers optgroup{background:#fff;color:var(--ink)}
+.pickers .on{background:var(--ink);border-color:var(--ink);color:#fff}
+.link{color:var(--sea);font-weight:850;text-decoration:underline;text-underline-offset:3px}
+.pickers .link{margin-left:auto;padding:10px 4px;font-size:15px}
+.heading{margin-bottom:15px}
+h2{display:flex;gap:11px;align-items:center;font:400 29px/1.2 var(--display)}
+h2:focus{outline:none}
+h3{font:400 19px/1.2 var(--display)}
+.count{background:#e2ece4;color:#336269;font:900 14px var(--body);padding:3px 10px;border-radius:12px}
+.note{color:#4b6a75;font-size:15px;margin-top:4px}
+section,#intro{margin-bottom:34px}
+#intro{margin-top:0;max-width:80ch}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,164px),1fr));gap:14px}
+.card{display:flex;flex-direction:column;align-items:stretch;min-width:0;border-radius:19px;background:white;box-shadow:0 3px 0 #123a4c18,0 0 0 1px #123a4c14;overflow:hidden;transition:transform .15s,box-shadow .15s}
+.card:hover{transform:translateY(-3px);box-shadow:0 6px 0 #123a4c14,0 0 0 2px var(--sea)}
+/* One sheet: 132-pixel cells, 16 in a row. --s is the size on the page, --w how much of the cell to show. */
+.pic{--w:132;--k:calc(var(--s)/var(--w));display:block;flex:none;width:var(--s);height:var(--s);background:url(food-icons.png) no-repeat;background-size:calc(var(--k)*2112) auto;background-position:calc(var(--k)*(var(--w)/2 - 66 - 132*var(--x))) calc(var(--k)*(var(--w)/2 - 66 - 132*var(--y)))}
+.head{--w:104;border-radius:50%;background-color:#fff}
+.art{--s:100px;display:grid;place-items:center;position:relative;isolation:isolate;height:146px;padding-top:18px;background:var(--water);overflow:hidden}
+.art:before{content:"";position:absolute;inset:0;z-index:-1;background:radial-gradient(ellipse at 50% 77%,#ffffff66,transparent 71%)}
+.art .pic{filter:drop-shadow(0 3px 0 #08344820)}
+.playable{--water:#c0ead9;--dot:#138a63}
+.ready{--water:#fde5ad;--dot:#c08600}
+.more{--water:#e3ebec;--dot:var(--plan)}
+.refused{--water:#f8dcd2;--dot:#c8402c}
+.tag{position:absolute;top:8px;left:9px;display:flex;align-items:center;gap:6px;max-width:calc(100% - 18px);color:#17465b;background:#ffffffd9;padding:2px 9px 2px 7px;border-radius:12px;font-size:12px;font-weight:900;line-height:1.35;text-align:left}
+.tag:before,nav [class]:before{content:"";flex:none;width:9px;height:9px;border-radius:50%;background:var(--dot)}
+.more .tag:before,nav .more:before{width:8px;height:8px;border-radius:2px;transform:rotate(45deg)}
+.refused .tag{color:#a02c1c}
+nav [class]{display:flex;align-items:center;gap:7px}
+.copy{display:grid;align-content:start;justify-items:center;gap:4px;padding:10px 8px 8px;flex:1;overflow-wrap:anywhere;text-wrap:balance}
+.name{font:400 20px/1.1 var(--display)}
+.copy small{font-size:13px;font-weight:790;color:#496675}
+.grid:not(#found) .from{display:none}
+.mini{display:flex;flex-wrap:wrap;justify-content:center;gap:4px;padding:0 5px 13px}
+.bit{--s:24px;position:relative;display:block;border-radius:50%}
+.bit b{position:absolute;right:-4px;bottom:-5px;min-width:15px;padding:0 3px;border-radius:8px;background:#fff;box-shadow:0 0 0 1px #123a4c2b;font-size:11px;font-weight:900;line-height:14px;text-align:center}
+.bit.new{outline:1.5px dashed var(--plan);outline-offset:1px}
+#banner,#diets{scroll-margin-top:16px}
+#banner{display:flex;align-items:center;flex-wrap:wrap;gap:12px 18px;background:white;border-radius:19px;box-shadow:0 3px 0 #123a4c18,0 0 0 1px #123a4c14;padding:15px 20px;margin-bottom:28px}
+#banner .pic{--s:76px;background-color:#d6ece6;border-radius:50%}
+#banner>div{flex:1 1 320px}
+#face:empty,.note:empty{display:none}
+#found{margin-bottom:34px}
+#found:empty{display:none}
+.diets{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:14px}
+.diet{background:white;border-radius:19px;box-shadow:0 3px 0 #123a4c18,0 0 0 1px #123a4c14;padding:17px 20px 20px}
+.diet div{display:flex;align-items:center;gap:7px}
+.diet h3{flex:1;font-size:23px;margin-left:5px}
+.diet .pic{--s:46px;background-color:#d6ece6}
+.diet button{border-radius:50%}
+.diet button:hover{box-shadow:0 0 0 3px var(--sea)}
+.label{margin-top:13px;font-size:12px;font-weight:900;letter-spacing:1.2px;text-transform:uppercase;color:#4b6a75}
+.diet p+p+.label{color:var(--sea)}
+#empty{text-align:center;padding:56px 10px}
+#empty .all{margin-top:16px}
+footer{font-size:14px;color:#4b6a75;border-top:1px solid #cdd9d4;padding:22px 0 31px}
+dialog{border:none;background:#fffdf6;width:min(560px,92%);color:var(--ink);border-radius:24px;overflow:auto;padding:0}
+dialog::backdrop{background:#002c41b5;backdrop-filter:blur(4px)}
+#large{position:relative}
+dialog .art{--s:132px;height:auto;padding:30px 0 16px}
+dialog .tag{top:14px;left:16px;font-size:14px;max-width:calc(100% - 80px)}
+dialog .info{padding:18px 26px 27px}
+dialog h2{font-size:32px;margin:3px 0 6px}
+dialog h3{margin:19px 0 9px}
+dialog .eyebrow{color:var(--sea)}
+.facts{display:flex;flex-wrap:wrap;gap:9px;margin-top:14px}
+.facts span:not(.pic){display:flex;align-items:center;gap:7px;background:#eaf3ee;border-radius:13px;padding:6px 14px 6px 10px;font-weight:850}
+.facts .pic{--s:25px}
+.facts svg{margin:2px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{display:flex;align-items:center;gap:7px;padding:3px 14px 3px 4px;border:1.5px solid #cfdfd9;border-radius:22px;background:#fff;font-size:15px;font-weight:800;text-align:left}
+.chip:hover{border-color:var(--sea);background:#e9f5f2}
+.chip .pic{--s:32px}
+.chip.new{border:1.5px dashed var(--plan);background:#fff6e8}
+.chips+.note{margin-top:10px}
+.sub{margin:12px 0 7px;font-size:14px;font-weight:850;color:#995112}
+.round{position:absolute;width:38px;height:38px;border-radius:50%;color:var(--ink);background:#fffc;font:24px/1 var(--display);z-index:2;display:grid;place-items:center;top:calc(50% - 19px)}
+.prev{left:12px}.next{right:12px}
+.close{position:sticky;top:12px;float:right;margin:12px 12px -50px 0;box-shadow:0 0 0 1px #123a4c1f}
+.round:hover{background:#fff}
+.visually-hidden{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden;white-space:nowrap}
+[hidden]{display:none!important}
+@media(max-width:1100px){.search{flex:1 1 235px}.search input{min-width:130px;width:100%}}
+@media(max-width:940px){.totals{gap:7px}.totals strong{font-size:36px}.toolbar{margin-top:18px}.grid{gap:12px}}
+@media(max-width:740px){
+  header .wrap{align-items:flex-start;flex-direction:column;padding:23px 0;gap:15px}
+  header .eyebrow{font-size:clamp(10px,2.7vw,13px);letter-spacing:1.5px}h1{font-size:clamp(30px,10.5vw,39px)}
+  .totals{gap:7px 13px;padding:0}.totals div{display:flex;gap:5px;min-width:auto}.totals strong{font-size:26px}.totals small{font-size:13px}
+  .grid{grid-template-columns:repeat(auto-fill,minmax(min(100%,140px),1fr))}
+  .search{flex-basis:100%}nav{gap:3px}nav button{padding:7px 8px;font-size:14px}
+  .pickers{display:grid;grid-template-columns:1fr 1fr;gap:8px}.pickers select{width:100%;font-size:14px}.pickers .link{margin:0;font-size:14px}
+  .art{--s:92px;height:134px}.bit{--s:21px}.name{font-size:19px}.note{font-size:14px}h2{font-size:26px}
+  #banner{padding:14px 15px}#banner .pic{--s:58px}#banner>div{flex-basis:200px}
+  dialog .info{padding:16px 17px 22px}dialog h2{font-size:27px}.chip{font-size:14px}
+  .facts{gap:6px}.facts span:not(.pic){gap:5px;padding:5px 10px 5px 7px;font-size:15px}
+}
+@media(prefers-reduced-motion:reduce){.card{transition:none}.card:hover{transform:none}}
+</style>
+</head>
+<body>
+<header>
+  <svg class="flowers" aria-hidden="true" viewBox="0 0 1300 180" preserveAspectRatio="xMidYMid slice">
+    <defs><g id="flower" fill="none" stroke="currentColor" stroke-width="5"><path d="M0 -21C-28 -99 -95 -38 -39 -16C-130 -10 -73 64 -26 27C-59 110 35 102 18 40C95 103 104 0 46 2C113 -48 32 -87 0 -21Z"/><circle r="10"/></g></defs>
+    <use href="#flower" transform="translate(639 10) rotate(25)"/><use href="#flower" transform="translate(877 165) scale(.8)"/>
+    <use href="#flower" transform="translate(1267 24) rotate(7) scale(1.3)"/><use href="#flower" transform="translate(22 170) scale(.63)"/>
+  </svg>
+  <div class="wrap"><div><div class="eyebrow">My Bikini Bottom &nbsp; / &nbsp; Food and drinks</div>
+    <h1>Food of <span>Bikini Bottom</span></h1></div>
+    <div class="totals" aria-label="Dishes and drinks">
+      <div><strong id="total"></strong><small>In the original game</small></div>
+      <div><strong id="here"></strong><small>Playable here</small></div>
+    </div>
+  </div>
+</header>
+<main class="wrap">
+  <div class="toolbar">
+    <nav aria-label="Show dishes"></nav>
+    <label class="search">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M15 15L22 22"/></svg>
+      <input type="search" aria-label="Search by dish, ingredient or resident" placeholder="Dish, ingredient or resident">
+    </label>
+  </div>
+  <div class="pickers">
+    <label><select id="shop" aria-label="Shop"><option value="">All shops</option></select></label>
+    <label><select id="who" aria-label="Wished for by"><option value="">Any resident</option></select></label>
+    <label><select id="with" aria-label="Ingredient"><option value="">Any ingredient</option></select></label>
+    <button class="link" id="to-diets">Who may eat what</button>
+  </div>
+  <div class="visually-hidden" role="status" id="results"></div>
+  <div id="banner" hidden>
+    <span id="face"></span>
+    <div><h2 tabindex="-1"><span id="title"></span><span class="count"></span></h2><p class="note"></p></div>
+    <button class="all">Show all dishes</button>
+  </div>
+  <p class="note" id="intro">Open a dish for its recipe and who wishes for it. Choose an ingredient or a resident there to see all their dishes. Dashed rings mark what isn’t here yet.</p>
+  <div class="grid" id="found"></div>
+  <div id="sections"></div>
+  <div id="empty" hidden><p>No dishes match.</p><button class="all">Show all dishes</button></div>
+  <section id="diets">
+    <div class="heading"><h2 tabindex="-1">Who may eat what</h2>
+      <p class="note">In the original game, chum is gross to everybody except Plankton and the robots. Here, nobody else gets it. Some dishes, such as Kelp Fries and Sea Salt Ice Cream, only go to residents who wish for them here.</p></div>
+    <div class="diets"></div>
+  </section>
+  <footer>Wave 75 · Recipes, times, coins, XP and wish lists come from the tables of the original game, SpongeBob Moves In! Coins are what a served dish pays, XP is what making it gives. While a dish is missing here, residents may wish for another one in its place. Our Kelp Shake isn’t in the original game, so it isn’t counted. Neither are flowers and perfumes.</footer>
+</main>
+<dialog aria-labelledby="name" aria-describedby="state">
+  <button class="round close" aria-label="Close" autofocus>×</button>
+  <div id="large">
+    <div id="preview"></div>
+    <button class="round prev" aria-label="Previous dish">‹</button>
+    <button class="round next" aria-label="Next dish">›</button>
+  </div>
+  <div class="info">
+    <div aria-live="polite" aria-atomic="true">
+      <div class="eyebrow" id="place"></div><h2 id="name"></h2><p id="state"></p>
+    </div>
+    <div class="facts"></div>
+    <div id="recipe"><h3>Ingredients</h3><div class="chips"></div></div>
+    <h3>Wished for by</h3><div id="wishes"></div>
+  </div>
+</dialog>
+<template id="clock"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7V12L15.5 14"/></svg></template>
+<script>
+// The 116 dishes and drinks of the original game, one line each. The first word says whether
+// a dish is on our menu: 'yes', 'no', or 'part' if we only make it as an ingredient. Change
+// that word when a dish joins the menu: counts, filters, order and "Still needed" follow.
+// Then: ID, name, where it's made, ingredients, seconds, coins, XP, who wishes for it, and who
+// only does in an outfit. Coins are [original, ours] where we pay something else.
+const dishes = [
+  // On our menu
+  ['yes',1,'Krabby Patty','Krusty Krab','1 Bun, 1 Lettuce, 1 Onion, 1 Tomato, 1 Patty, 1 Ketchup',120,47,12,'SpongeBob, Mr. Krabs, Sandy, Pearl, Mrs. Puff, King Neptune, Man Ray, Squilliam, Officer Sage, Officer Coral, Dave, Frank, Martha, Bill, John, Lenny, Angler Fish, Mermaid Man, Barnacle Boy'],
+  ['yes',18,'Kelp Fries','Krusty Krab','5 Potato, 3 Kelp',3600,132,20,'Sandy, Pearl, Reg, Lenny'],
+  ['yes',31,'Sea Sir Salad','Krusty Krab','12 Lettuce, 12 Croutons',900,78,16,'Mr. Krabs, Larry, The critic, Squilliam, Tommy, Bob'],
+  ['yes',32,'Jelly Patty','Krusty Krab','1 Krabby Patty, 1 Jellyfish Jelly',30,50,10,'Squidward, Mr. Krabs, Sandy, Pearl, Mrs. Puff, Larry, King Neptune, Squilliam, Tommy, Susie, Bob, Mermaid Man'],
+  ['yes',46,'Salad','Krusty Krab','1 Lettuce, 1 Tomato',45,13,7,'SpongeBob, Squidward, Mr. Krabs, Sandy, Pearl, Mrs. Puff, Larry, Dave, Judy, Bill, Susie, Sophie, Angler Fish'],
+  ['yes',92,'Toast','Bakery','10 coins',30,19,7,''],
+  ['yes',96,'Jellied Toast','Bakery','1 Toast, 1 Jellyfish Jelly',30,50,8,'Squidward, Mr. Krabs, Sandy, Pearl, Mrs. Puff, Larry, King Neptune, Squilliam, Tommy, Susie, Bob, Mermaid Man'],
+  ['yes',80000,'Banana Banana Bread','Bakery','1 Sponge Cake Square Bake, 4 Banana',300,118,13,'SpongeBob, Larry, The critic, Dave, Susie','Mr. Krabs in the Navy Uniform'],
+  ['yes',20000,'Apple Juice','Juice Bar','4 Apple',120,83,14,'King Neptune, Officer Sage, Officer Coral, Judy, John, Tyler, Mermaid Man'],
+  ['yes',20001,'Lemonade','Juice Bar','4 Lemon',240,86,14,'Sandy, Pearl, Man Ray, The critic, Susie'],
+  ['yes',20002,'Limeade','Juice Bar','4 Lime',480,90,14,'Squidward, Harry, Frank, Angler Fish, Barnacle Boy'],
+  ['yes',20003,'Orange Juice','Juice Bar','4 Orange',60,70,12,'','Patrick as the Mummy Star'],
+  ['yes',30004,'Citrus Slurvey','Juice Bar','1 Orange Juice, 4 Lemonade, 4 Limeade',21600,630,26,'Mr. Krabs, Harry, John, Tyler, Barnacle Boy'],
+  ['yes',30008,'Orange Nut','Juice Bar','4 Orange, 1 Orange Juice',300,147,14,'The critic, Lenny'],
+  ['yes',40006,'Sea Salt Ice Cream','Ice Cream Shop','8 coins',300,38,1,'SpongeBob, Dave, Mermaid Man','Mr. Krabs in the Navy Uniform'],
+  ['yes',50004,'Salty Banana','Ice Cream Shop','1 Sea Salt Ice Cream, 1 Banana Ice Cream',300,94,13,'SpongeBob, King Neptune, Dave, Frank','Mr. Krabs in the Navy Uniform'],
+  ['yes',9505,'Chum Burger','Chum Bucket','1 Chum Patty, 1 Bun',7200,[0,50],2,'Plankton, Red T119C, Green T119A, Blue T119B'],
+  // The branch `dishes` is adding these twelve
+  ['no',28,'Tomato Bisque','Krusty Krab','30 Tomato, 8 Onion',86400,231,43,'Squidward, Mr. Krabs, Man Ray, Squilliam, Judy, Tommy, Bob'],
+  ['no',16,"Dutchman's Double",'Krusty Krab','2 Lettuce, 2 Tomato, 2 Kelp, 2 Ketchup, 2 Patty, 1 Bun',600,79,16,'Pearl, Man Ray, Officer Sage, Officer Coral, Martha, Reg, Angler Fish'],
+  ['no',22,'Seaweed Salad','Krusty Krab','3 Lettuce, 1 Tomato, 1 Onion, 3 Kelp',300,63,12,'Mrs. Puff, Larry, Frank, Tommy, Kevin, Lenny, Bob'],
+  ['no',15,'Crying Johnny','Krusty Krab','1 Bun, 1 Lettuce, 1 Tomato, 3 Onion, 1 Patty, 1 Ketchup',240,61,12,'Squidward, Officer Sage, Officer Coral, Harry, Reg'],
+  ['no',9511,'Krabby Klone','Chum Bucket','1 Bun, 1 Lettuce, 1 Onion, 1 Tomato, 1 Chum Patty, 1 Ketchup',86400,[0,67],24,'Plankton, Red T119C, Green T119A, Blue T119B'],
+  ['no',27,'Barnacle Bruschetta','Krusty Krab','6 Tomato, 1 Toast',900,56,16,'The critic, Squilliam, Tommy, Susie, Bob'],
+  ['no',40,'Veggie Patty','Krusty Krab','2 Lettuce, 2 Tomato, 1 Bun, 1 Ketchup',90,34,10,'Mrs. Puff, Larry, Judy, Kevin, Susie'],
+  ['no',95,'Cubed Ketchup Kabobs','Krusty Krab','4 Ketchup',1800,50,18,'SpongeBob, Dave, Judy, John','Mr. Krabs in the Navy Uniform'],
+  ['no',30011,'Wannanana','Juice Bar','4 Banana',300,87,14,'SpongeBob, Dave','Mr. Krabs in the Navy Uniform'],
+  ['no',40005,'Lemon Gelato','Ice Cream Shop','4 Lemon',900,91,17,'Sandy, Kevin'],
+  ['no',25,"Sailor's Surprise",'Krusty Krab','2 Krabby Patty, 4 Kelp',60,120,18,'','Mr. Krabs in the Navy Uniform'],
+  ['part',40000,'Banana Ice Cream','Ice Cream Shop','4 Banana',600,88,17,'Bill, Sophie'],
+  // Not on our menu yet
+  ['no',19,'Cajun Kelp Cakes','Krusty Krab','5 Onion, 12 Kelp, 3 Potato',43200,295,39,'John, Tyler, Barnacle Boy'],
+  ['no',23,'Kelp, Lettuce & Tomato','Krusty Krab','2 Toast, 2 Lettuce, 2 Tomato, 4 Kelp',21600,154,22,'Kevin, John, Mermaid Man'],
+  ['no',97,'Pico de Gallo','Krusty Krab','5 Tomato, 2 Lettuce, 5 Onion',300,63,12,'Squidward, Tyler, Sophie'],
+  ['no',99,'Pipsqueak Patty','Krusty Krab','1 Bun, 1 Lettuce, 1 Patty',120,31,12,'Patrick, Tyler, Barnacle Boy'],
+  ['no',21,'Krusty Kelp Dog','Krusty Krab','1 Hot Dog Roll, 2 Onion, 4 Kelp',14400,119,20,'Sandy, Harry, Frank, Reg, Mermaid Man'],
+  ['no',9102,'Roasted Chestnuts','Krusty Krab','3 Chestnuts',3600,89,20,'Stan, Fran, the elves'],
+  ['no',100,'Sauerkraut','Krusty Krab','10 Lettuce, 4 Salt of the Sea, 2 Distilled Vinegar',43200,220,48,'',"SpongeBob's Abrasive Side"],
+  ['no',9202,'Popcorn','Krusty Krab','1 Corn, 2 Salt of the Sea',300,59,12,'SpongeBob, Squidward, Mr. Krabs, The critic, Squilliam, Officer Sage, Officer Coral, Dave, Judy, Bill'],
+  ['no',9404,'Krabby Newburg','Krusty Krab','10 Patty, 1 Lettuce, 1 Tomato, 1 Ketchup, 1 Barbecue Sauce, 1 Paprika',21600,100,1,''],
+  ['no',9121,'Gingerbread Man','Krusty Krab','1 Dough, 1 Sugar, 1 Vanilla (spice), 1 Ginger, 1 Cinnamon, 1 Icing',21600,126,22,'Stan, Fran, the elves'],
+  ['no',9600,'Hot Kabob Dog','Krusty Krab','1 Cubed Ketchup Kabobs, 1 Hot Dog Roll, 4 Mustard',2700,132,18,'','SpongeBob with Anchor Arms'],
+  ['no',41,'Garlic Bread','Bakery','1 Toast, 1 Garlic',300,59,13,'Squidward, The critic, Harry, Martha, Sophie'],
+  ['no',80004,"Dutchman's Apple Pie",'Bakery','1 Kelpy Crust, 1 Apple',1800,96,20,'Squidward, Officer Sage, Officer Coral, Frank, Reg, John'],
+  ['no',80009,'Marooned Macaroons','Bakery','6 Coconut',7200,139,21,'Officer Sage, Officer Coral, Martha, Reg, Tyler, Lenny'],
+  ['no',80013,'Sea Lime Pie','Bakery','1 Kelpy Crust, 4 Lime',7200,153,21,'Patrick, Kevin, Susie, Angler Fish'],
+  ['no',80014,"Sheldon's Shortcake",'Bakery','1 Sponge Cake Square Bake, 6 Strawberry',43200,238,42,'Judy, Bill, John'],
+  ['no',80010,"Meringue Le' Man Ray",'Bakery','1 Kelpy Crust, 1 Banana, 8 Lemon, 4 Coconut',21600,314,24,'Man Ray, Harry'],
+  ['no',80011,'Puffer Pastry Tart','Bakery','1 Kelpy Crust, 2 Lemon, 1 Blueberry, 2 Lime',43200,252,42,'Mrs. Puff, Tyler'],
+  ['no',9101,'Snickerdoodles','Bakery','1 Dough, 1 Sugar, 1 Cinnamon',30,25,7,'','SpongeBob in the Santa Hat'],
+  ['no',9104,'Bread Pudding','Bakery','3 Toast, 1 Sugar, 1 Vanilla (spice), 1 Chestnuts',86400,212,46,''],
+  ['no',80001,'Cherries Gary','Bakery','1 Kelpy Crust, 4 Cherry, 5 Blueberry, 2 Lime',900,231,17,'The critic, Frank'],
+  ['no',80005,'Every Villain is Lemons','Bakery','1 Coral Crumble, 4 Lemon, 1 Coconut',1800,194,20,'Man Ray, Harry, Barnacle Boy'],
+  ['no',80008,"Life's a Peach Cobbler",'Bakery','4 Coral Crumble, 4 Peach',3600,442,21,'Patrick, Mrs. Puff, Tommy, Sophie, Bob'],
+  ['no',80012,"Sandy's Texas Tart",'Bakery','1 Kelpy Crust, 3 Strawberry, 3 Blueberry',21600,206,24,'Sandy'],
+  ['no',80002,'Coconut Cobbler','Bakery','3 Coral Crumble, 1 Orange, 3 Coconut, 1 Peach',86400,472,46,'Patrick, Mr. Krabs, Tommy, Bob, Mermaid Man'],
+  ['no',80006,'Ferry Cherry Cheesecake','Bakery','1 Coral Crumble, 1 Kelpy Crust, 6 Cherry',3600,260,21,'Mr. Krabs, Pearl, King Neptune, Squilliam, Officer Sage, Officer Coral, Martha'],
+  ['no',80016,'The Apple Fancyson','Bakery','4 Coral Crumble, 8 Apple, 1 Cherry, 2 Lime, 2 Peach',43200,658,42,'Squilliam, Tommy, Bob'],
+  ['no',9105,'Yule Log Cake','Bakery','1 Dough, 1 Vanilla (spice), 1 Icing, 1 Cocoa Brick, 1 Whipped Cream',43200,213,42,'Stan, Fran, the elves'],
+  ['no',9119,'Xmas Cookie','Bakery','1 Dough, 1 Sugar, 1 Vanilla (spice), 1 Cocoa Brick, 1 Icing',18000,121,24,'Stan, Fran, the elves'],
+  ['no',30007,"Nanna's \"C\" Serenade",'Juice Bar','4 Banana, 1 Orange Juice',900,155,18,'Officer Sage, Officer Coral, Mermaid Man'],
+  ['no',20004,'Peach Nectar','Juice Bar','4 Peach',900,95,18,'Mr. Krabs, Mrs. Puff, Squilliam, Tommy, Kevin, Sophie, Bob'],
+  ['no',30000,'Banana Breaker','Juice Bar','2 Banana, 2 Coconut',43200,200,45,'Sandy, Larry, Kevin, Susie'],
+  ['no',30002,'Cherry Slurvey','Juice Bar','4 Cherry',3600,110,23,'','SpongeBob as the Invertebrate Skeleton'],
+  ['no',30003,'Cherry-ade Chiller','Juice Bar','2 Cherry, 2 Lemonade',1800,190,21,'Pearl, Martha, Angler Fish'],
+  ['no',30005,'Hang 8','Juice Bar','3 Lemonade, 2 Coconut, 3 Limeade',900,425,18,'Larry'],
+  ['no',30009,'Strawberry Squeeze','Juice Bar','2 Strawberry, 2 Lemonade',3600,193,23,'Frank, Sophie'],
+  ['no',30010,'Straw-Nana Tsunami','Juice Bar','2 Banana, 2 Strawberry',1800,93,21,'Judy, Bill'],
+  ['no',9122,'Cranberry Sauce','Juice Bar','3 Cranberries, 1 Sugar',10800,108,23,'Stan, Fran, the elves'],
+  ['no',30001,'Berry Blast','Juice Bar','2 Strawberry, 1 Cherry, 1 Blueberry',14400,123,23,'','Patrick as the Martian Monster'],
+  ['no',30006,'Liquid Cobbler','Juice Bar','3 Blueberry, 3 Peach Nectar',86400,375,50,'Patrick, King Neptune, Squilliam'],
+  ['no',9120,'Apple Cider','Juice Bar','1 Apple, 1 Nutmeg, 1 Ginger, 1 Cinnamon, 1 Cloves',32400,147,30,'Stan, Fran, the elves'],
+  ['no',9123,'Hot Chocolate','Juice Bar','1 Cocoa Brick, 1 Sugar, 1 Cinnamon, 1 Marshmallow',14400,114,23,'Stan, Fran, the elves'],
+  ['no',40003,'Caramel Cream','Ice Cream Shop','8 coins',300,38,1,'John, Lenny'],
+  ['no',40004,'Coral Bits Ice Cream','Ice Cream Shop','2 Sea Salt Ice Cream, 4 Coral Bits',900,141,17,'Patrick, Man Ray'],
+  ['no',40007,'Strawberry Ice Cream','Ice Cream Shop','4 Strawberry',600,74,17,'Mr. Krabs, Susie, Angler Fish'],
+  ['no',40008,'Vanilla Ice Cream','Ice Cream Shop','4 Vanilla (crop)',600,88,17,'Officer Sage, Officer Coral'],
+  ['no',50000,'Nannas','Ice Cream Shop','1 Banana Ice Cream, 1 Coral Bits Ice Cream',86400,312,46,'Patrick, Man Ray, Reg, Susie'],
+  ['no',50002,'Coral Crush','Ice Cream Shop','2 Coral Bits Ice Cream',43200,353,42,'Patrick, Mr. Krabs, John, Angler Fish'],
+  ['no',50003,'Fruity Breeze','Ice Cream Shop','1 Banana Ice Cream, 1 Strawberry Ice Cream',1800,138,20,'Mrs. Puff, The critic, Officer Sage, Officer Coral, Mermaid Man'],
+  ['no',50005,'Strawberry Riptide','Ice Cream Shop','2 Strawberry Ice Cream',900,119,17,'Judy, Bill, Lenny'],
+  ['no',50007,'Vanilla Blast','Ice Cream Shop','2 Vanilla Ice Cream',3600,162,21,'Pearl, Reg, Tyler, Sophie'],
+  ['no',40002,'Berry Scoops Ice Cream','Ice Cream Shop','2 Strawberry, 1 Cherry, 1 Blueberry',300,76,13,'Barnacle Boy'],
+  ['no',50006,'Tartberry Twist','Ice Cream Shop','1 Strawberry Ice Cream, 1 Lemon Gelato',10800,158,21,'Squidward, The critic, Harry, Martha, Kevin'],
+  ['no',50001,'Berry Bliss','Ice Cream Shop','2 Berry Scoops Ice Cream',21600,188,24,'Sandy, Barnacle Boy'],
+  ['no',40001,'Banana Split','Ice Cream Shop','1 Banana, 1 Cherry, 1 Vanilla Ice Cream, 1 Strawberry Ice Cream, 1 Coral Bits Ice Cream',600,264,17,'Patrick, King Neptune, Squilliam, Tyler'],
+  ['no',9504,'Chum Shake','Chum Bucket','1 Chum Slurry',3600,0,1,'Plankton, Red T119C, Green T119A, Blue T119B'],
+  ['no',9507,'Chumbalaya','Chum Bucket','2 Chum Chunks, 1 Chum Grease, 1 Potato',21600,0,6,'Plankton, Red T119C, Green T119A, Blue T119B'],
+  ['no',9506,'Chum Fries','Chum Bucket','1 Chum Grease, 2 Potato, 1 Paprika',14400,0,4,'Plankton, Red T119C, Green T119A, Blue T119B'],
+  ['no',9508,'Chum Chili','Chum Bucket','3 Chum Chunks, 1 Chum Slurry, 1 Barbecue Sauce',28800,0,8,'Plankton, Red T119C, Green T119A, Blue T119B'],
+  ['no',9509,'Chum Pie','Chum Bucket','3 Chum Chunks, 1 Chum Slurry, 2 Dough',43200,0,12,'Plankton, Red T119C, Green T119A, Blue T119B'],
+  ['no',9510,'Chum Stick','Chum Bucket','2 Chum Slurry, 1 Driftwood',86400,0,24,'Plankton, Red T119C, Green T119A, Blue T119B'],
+  ['no',9000,'Bark Chop Sandwich',"Rusty's Rib Eye",'3 Driftwood, 1 Lettuce',7200,114,21,'Old Man Jenkins, Slasher McGee, Rusty, the ghosts, Lord Poltergeist'],
+  ['no',9015,'Pulled Pulp Sandwich',"Rusty's Rib Eye",'1 Driftwood, 1 Barbecue Sauce',43200,220,48,'Old Man Jenkins, Slasher McGee, Rusty, the ghosts, Lord Poltergeist'],
+  ['no',9001,'Barking Mad Brisket',"Rusty's Rib Eye",'2 Driftwood, 1 Paprika, 1 Turmeric',21600,170,27,'Old Man Jenkins, Slasher McGee, Rusty, the ghosts, Lord Poltergeist'],
+  ['no',9016,'Rusty on Rye',"Rusty's Rib Eye",'3 Driftwood, 3 Shellac, 2 Spackle',3600,130,24,'Old Man Jenkins, Slasher McGee, Rusty, the ghosts, Lord Poltergeist'],
+  ['no',9014,'Mesquite-roasted Ribs',"Rusty's Rib Eye",'2 Driftwood, 1 Paprika, 1 Turmeric, 1 Barbecue Sauce',14400,166,24,'Old Man Jenkins, Slasher McGee, Rusty, the ghosts, Lord Poltergeist'],
+  ['no',9018,'Splintered Slaw',"Rusty's Rib Eye",'1 Driftwood, 2 Spicy Spackle Sauce',28800,210,40,'Old Man Jenkins, Slasher McGee, Rusty, the ghosts, Lord Poltergeist'],
+  ['no',9019,'Ribeye Sandwich',"Rusty's Rib Eye",'1 Driftwood, 4 Lettuce, 1 Mesquite-roasted Ribs',3600,270,48,'Old Man Jenkins, Slasher McGee, Rusty, the ghosts, Lord Poltergeist'],
+  ['no',9023,"Bowl o' Eyeballs","Rusty's Rib Eye",'4 Marbles, 1 Paint, 1 Natural Flavors, 1 Paprika, 1 Shellac',86400,230,53,'Old Man Jenkins, Slasher McGee, Rusty, the ghosts, Lord Poltergeist'],
+  ['no',9201,'Chocolates','Treat Shop','1 Cocoa Brick',30,10,5,'','Patrick in the Holiday Tree Suit'],
+  ['no',9204,'Cotton Candy','Treat Shop','3 Sugar',14400,76,15,'SpongeBob, Squidward, Mr. Krabs, The critic, Squilliam, Officer Sage, Officer Coral, Dave, Judy, Bill'],
+  ['no',9124,'Candy Cane','Treat Shop','1 Sugar, 1 Peppermint',36000,134,25,'','SpongeBob as Santa'],
+  ['no',9205,'Candy Heart on Stick','Treat Shop','1 Sugar, 1 Cinnamon',21600,94,17,'','SpongeBob as Cupid'],
+  ['no',9103,'Peanut Brittle','Treat Shop','1 Salt of the Sea, 1 Sugar, 2 Peanuts',7200,83,15,''],
+  ['no',9125,'English Toffee','Treat Shop','1 Sugar, 1 Peanuts, 1 Cocoa Brick',28800,125,20,'','Five-Star Squidward'],
+  ['no',9203,'Truffles','Treat Shop','1 Cocoa Brick, 1 Peanuts, 1 Peppermint',7200,70,15,'','Squidward in the Santa Suit'],
+  ['no',9127,'Sugar Plum','Treat Shop','1 Cranberries, 1 Sugar, 1 Cinnamon, 1 Cloves, 1 Peanuts',86400,174,33,'Stan, Fran, the elves'],
+  ['no',9126,'Fudge','Treat Shop','1 Salt of the Sea, 1 Sugar, 1 Vanilla (spice), 1 Peanuts, 1 Cocoa Brick, 1 Marshmallow',25200,147,17,'','SpongeBob in his UnderPants'],
+  ['no',9303,'Canned Bread','Full of Health','1 Can, 8 Croutons',30,25,8,'SpongeBob, Squidward, Mr. Krabs, The critic, Squilliam, Officer Sage, Officer Coral, Dave, Judy, Bill'],
+  ['no',9302,'Canned Milk','Full of Health','1 Can, 1 Milk',30,20,8,'SpongeBob, Squidward, Mr. Krabs, The critic, Squilliam, Officer Sage, Officer Coral, Dave, Judy, Bill'],
+  ['no',9304,'Squidflakes','Full of Health','1 Corn, 1 Can, 1 Milk',60,32,12,'SpongeBob, Squidward, Mr. Krabs, The critic, Squilliam, Officer Sage, Officer Coral, Dave, Judy, Bill'],
+  ['no',17,"Neptune's Nuggets",'','',0,5,0,''],
+  ['no',20,'Kelp Rings','','',0,5,0,''],
+  ['no',24,'Kelp Jerky','','',0,5,0,''],
+  ['no',26,'Marinara Gnocchi','','',0,5,0,''],
+  ['no',29,"Scooter's Salsa Tacos",'','',0,5,0,''],
+  ['no',30,'Halibut Hush Puppies','','',0,5,0,''],
+];
+// Everything else that goes into them. First word as above, then ID and name. For what isn't
+// here yet: where the original game gets it, what it takes, and seconds.
+const parts = [
+  ['yes',10001,'Apple'],
+  ['yes',10000,'Banana'],
+  ['yes',6,'Bun'],
+  ['yes',9500,'Chum Chunks'],
+  ['yes',9501,'Chum Patty','','1 Chum Chunks'],
+  ['yes',3,'coins'],
+  ['yes',93,'Croutons','','1 Toast'],
+  ['yes',2,'Jellyfish Jelly'],
+  ['yes',14,'Kelp'],
+  ['yes',94,'Ketchup','','2 Tomato'],
+  ['yes',10004,'Lemon'],
+  ['yes',8,'Lettuce'],
+  ['yes',10005,'Lime'],
+  ['yes',12,'Onion'],
+  ['yes',10006,'Orange'],
+  ['yes',90,'Patty'],
+  ['yes',13,'Potato'],
+  ['yes',80015,'Sponge Cake Square Bake'],
+  ['yes',10,'Tomato'],
+  ['no',9005,'#1 Mustard Seed',"Barg'N-Mart",'10 coins',0],
+  ['no',9002,'Barbecue Sauce',"Barg'N-Mart",'10 coins',30],
+  ['no',10009,'Blueberry','Seed Shop','20 coins',3600],
+  ['no',9300,'Can','Full of Health','10 coins',10],
+  ['no',10002,'Cherry','Cherry Tree','',0],
+  ['no',10010,'Chestnuts','Chestnut Tree','',0],
+  ['no',9503,'Chum Grease','Chuminator','25 coins',14400],
+  ['no',9502,'Chum Slurry','Chuminator','30 coins',7200],
+  ['no',9108,'Cinnamon','Spice Shack','2 coins',30],
+  ['no',9110,'Cloves','Spice Shack','2 coins',30],
+  ['no',9109,'Cocoa Brick','Treat Shop','5 coins',30],
+  ['no',10003,'Coconut','Coconut Tree','',0],
+  ['no',2001,'Coral Bits','Seed Shop','',0],
+  ['no',80003,'Coral Crumble','Bakery','4 Coral Bits',300],
+  ['no',9200,'Corn','Seed Shop','9 coins',300],
+  ['no',10011,'Cranberries','Cranberry Bush','',0],
+  ['no',9003,'Distilled Vinegar',"Barg'N-Mart",'10 coins',30],
+  ['no',9106,'Dough','Bakery','10 coins',30],
+  ['no',9004,'Driftwood',"Barg'N-Mart",'10 coins',30],
+  ['no',2002,'Garlic','Seed Shop','25 coins',2700],
+  ['no',9111,'Ginger','Spice Shack','2 coins',30],
+  ['no',1008,'Hot Dog Roll','Bakery','6 coins',180],
+  ['no',9112,'Icing','Treat Shop','10 coins',60],
+  ['no',80007,'Kelpy Crust','Bakery','5 Kelp',600],
+  ['no',9021,'Marbles','Treedome','10 coins',30],
+  ['no',9113,'Marshmallow','Treat Shop','20 coins',600],
+  ['no',9301,'Milk','Full of Health','13 coins',20],
+  ['no',9020,'Mustard','Krusty Krab','1 Distilled Vinegar, 1 #1 Mustard Seed, 1 Turmeric, 1 Paprika, 1 Natural Flavors',3600],
+  ['no',9006,'Natural Flavors',"Barg'N-Mart",'10 coins',30],
+  ['no',9114,'Nutmeg','Spice Shack','2 coins',30],
+  ['no',9022,'Paint','Treedome','10 coins',30],
+  ['no',9007,'Paprika',"Barg'N-Mart",'10 coins',30],
+  ['no',10007,'Peach','Peach Tree','',0],
+  ['no',9115,'Peanuts','Seed Shop','8 coins',120],
+  ['no',9116,'Peppermint','Spice Shack','2 coins',30],
+  ['no',9008,'Salt of the Sea','Spice Shack','10 coins',30],
+  ['no',9009,'Shellac',"Barg'N-Mart",'10 coins',30],
+  ['no',9010,'Spackle',"Barg'N-Mart",'10 coins',30],
+  ['no',9017,'Spicy Spackle Sauce',"Rusty's Rib Eye",'1 Barbecue Sauce, 1 Spackle',600],
+  ['no',10008,'Strawberry','Seed Shop','15 coins',1800],
+  ['no',9107,'Sugar','Spice Shack','2 coins',30],
+  ['no',9011,'Turmeric',"Barg'N-Mart",'10 coins',30],
+  ['no',2000,'Vanilla (crop)','Seed Shop','20 coins',2400],
+  ['no',9117,'Vanilla (spice)','Spice Shack','2 coins',30],
+  ['no',9118,'Whipped Cream','Treat Shop','25 coins',900],
+];
+// Shops, in the page's order: do we have it?
+const shops = [
+  ['yes','Krusty Krab'],['yes','Bakery'],['yes','Juice Bar'],['yes','Ice Cream Shop'],['yes','Chum Bucket'],
+  ['no',"Rusty's Rib Eye"],['no','Treat Shop'],['no','Full of Health']
+];
+// Residents who live 'here' or come 'soon'. Any other name in a wish list stays plain text.
+const people = [
+  ['here','SpongeBob'],
+  ['here','Patrick'],
+  ['here','Squidward'],
+  ['here','Mr. Krabs'],
+  ['here','Sandy'],
+  ['here','Plankton'],
+  ['here','Pearl'],
+  ['here','Mrs. Puff'],
+  ['here','Larry'],
+  ['here','King Neptune'],
+  ['here','Man Ray'],
+  ['here','The critic'],
+  ['here','Squilliam'],
+  ['here','Officer Sage'],
+  ['here','Officer Coral'],
+  ['here','Dave'],
+  ['here','Judy'],
+  ['here','Harry'],
+  ['here','Frank'],
+  ['here','Martha'],
+  ['here','Tommy'],
+  ['here','Bill'],
+  ['here','Red T119C'],
+  ['here','Green T119A'],
+  ['here','Blue T119B'],
+  ['soon','Kevin'],
+  ['soon','Reg'],
+  ['soon','John'],
+  ['soon','Susie'],
+  ['soon','Tyler'],
+  ['soon','Sophie'],
+  ['soon','Lenny'],
+  ['soon','Bob'],
+  ['soon','Old Man Jenkins'],
+  ['soon','Angler Fish'],
+  ['soon','Slasher McGee'],
+];
+// Added to the line under a dish's name.
+const notes = {
+  'Jellied Toast': 'Here, you make it in the Pineapple.',
+  'Pipsqueak Patty': 'One batch makes two.',
+  "Neptune's Nuggets": 'It has no English name either. This one comes from the picture’s file name.'
+};
+// In place of an empty wish list.
+const nobody = {
+  'Toast': 'Everybody, but hardly ever.',
+  'Krabby Newburg': 'Nobody. It’s only made for a quest.',
+  'Bread Pudding': 'Nobody, except in an outfit we don’t have.',
+  'Peanut Brittle': 'Nobody, except in an outfit we don’t have.'
+};
+// Rules here: unit_accepts_food in src/core/day.c. Name, residents, original game, here.
+const diets = [
+  ['Squidward',['Squidward'],
+    ()=>'Nothing is forbidden. Jelly Patty and Crying Johnny are on his wish list, and a quest even serves him a Krabby Patty.',
+    ()=>'He refuses everything with a patty, even if it’s on his wish list.'],
+  ['Plankton',['Plankton'],
+    ()=>'He wishes for chum, all eight dishes of it. Krabby Patty, Jelly Patty, Pipsqueak Patty, Veggie Patty and a plain Patty are forbidden.',
+    ()=>`He refuses ${onMenu(['Krabby Patty','Jelly Patty','Pipsqueak Patty','Veggie Patty'])}. Chum on our menu so far: ${onMenu(chum)}.`],
+  ['The robots',['Red T119C','Green T119A','Blue T119B'],
+    ()=>'The same as Plankton: they wish for all eight chum dishes, and the same five things are forbidden.',
+    ()=>`They only take Toast and chum. On our menu so far: ${onMenu(chum)}.`]
+];
+
+const $ = s=>document.querySelector(s);
+// The tables use straight quotes, the page curly ones.
+const pretty = s=>s.replace(/"(.*?)"/g,'“$1”').replace(/'/g,'’');
+const list = names=>names.length<2?names.map(pretty).join(''):`${names.slice(0,-1).map(pretty).join(', ')} and ${pretty(names.at(-1))}`;
+const split = text=>text?text.split(', '):[];
+const amounts = text=>split(text).map(part=>[parseInt(part),part.replace(/^\d+ /,'')]);
+const time = s=>[[s/3600|0,'h'],[s%3600/60|0,'min'],[s%60,'s']].filter(([n])=>n).map(part=>part.join('\u00a0')).join(' ');
+const words = text=>text.toLowerCase().replace(/['’]/g,'').match(/[a-z0-9]+/g)||[];
+function el(tag,cls,...kids){
+  const e=document.createElement(tag);e.className=cls;e.append(...kids);return e;
+}
+function button(cls,run,...kids){
+  const b=el('button',cls,...kids);b.onclick=run;return b;
+}
+
+const items=new Map(), home=new Map(people.map(([here,name])=>[name,here]));
+for(const [menu,id,name,place,made,seconds,coins,xp,wishes,outfit] of dishes)
+  items.set(name,{menu,id,name,place,takes:amounts(made),seconds,coins,xp,wishes:split(wishes),outfit});
+for(const [menu,id,name,place,made,seconds] of parts)
+  items.set(name,{menu,id,name,place,takes:amounts(made),seconds});
+const food=[...items.values()].filter(item=>item.wishes);
+const chum=food.filter(d=>d.place==='Chum Bucket').map(d=>d.name);
+const onMenu=names=>list(names.filter(name=>items.get(name).menu==='yes'));
+const uses=(item,name)=>item.takes.some(([,part])=>part===name);
+const hasPatty=item=>uses(item,'Patty')||item.takes.some(([,part])=>hasPatty(items.get(part)));
+// Who refuses what here, even if it's on their wish list, and why. Squilliam's Krabby Patty
+// just isn't in src/core/preferences.c. Delete the line here once it is.
+const refusals=[
+  ['Squidward',hasPatty,' because of the patty'],
+  ['Squilliam',d=>d.name==='Krabby Patty','']
+];
+const refuses=(who,d)=>refusals.some(([name,test])=>name===who&&test(d));
+const pay=d=>[d.coins].flat().at(d.menu==='yes'?-1:0);
+
+// What a dish still needs, down to the ingredients of its ingredients.
+function missing(item,found=[]){
+  for(const [,name] of item.takes){
+    const part=items.get(name);
+    if(part.menu==='no'&&!found.includes(name)){found.push(name);missing(part,found)}
+  }
+  return found;
+}
+const NO_RECIPE='Without a recipe';
+for(const d of food){
+  const shut=shops.some(([here,name])=>here==='no'&&name===d.place);
+  d.shop=d.place||NO_RECIPE;
+  d.needs=d.menu!=='no'?[]:d.place?[...(shut?[d.place]:[]),...missing(d)]:['a recipe'];
+  d.state=d.menu==='yes'?'playable':d.needs.length?'more':'ready';
+  d.label={playable:'Playable',ready:'Nothing new needed'}[d.state]||
+    'Needs '+(d.needs.length>1?d.needs.length+' things':pretty(d.needs[0]));
+  d.fans=d.wishes.filter(name=>home.get(name)==='here').length;
+  d.text=words([d.name,d.shop,...d.takes.map(([,name])=>name),...d.needs,...d.wishes,d.outfit||''].join(' '));
+}
+const states=['playable','ready','more'];
+food.sort((a,b)=>states.indexOf(a.state)-states.indexOf(b.state)||a.needs.length-b.needs.length||
+  b.fans-a.fans||a.name.localeCompare(b.name));
+
+// Pictures in the sheet follow the IDs, then the names. 5 is the XP star, 3 the coin.
+const order=[5,...[...items.values()].map(item=>item.id)].sort((a,b)=>a-b).concat([...home.keys()].sort());
+function pic(key){
+  const slot=order.indexOf(key), p=el('span',home.has(key)?'pic head':'pic');
+  p.style.cssText=`--x:${slot%16};--y:${slot>>4}`;
+  return p;
+}
+const facts=d=>[time(d.seconds),pay(d)+'\u00a0coins',d.place&&d.xp+'\u00a0XP'].filter(Boolean);
+
+function card(d){
+  d.tag=el('span','tag',d.label);
+  const mini=el('span','mini');
+  mini.setAttribute('aria-hidden','true');
+  for(const [n,name] of d.takes){
+    const part=items.get(name), bit=el('span',part.menu==='no'?'bit new':'bit',pic(part.id));
+    if(n>1)bit.append(el('b','',n));
+    bit.title=pretty(`${n} ${name}`);
+    mini.append(bit);
+  }
+  d.art=el('span','',d.tag,pic(d.id));
+  d.card=button('card',()=>show(d),d.art,
+    el('span','copy',el('span','name',pretty(d.name)),el('small','from',pretty(d.shop)),el('small','',facts(d).join(' · '))),mini);
+  d.card.setAttribute('aria-haspopup','dialog');
+  return d.card;
+}
+const sections=[...shops,['',NO_RECIPE]].map(([here,name])=>{
+  const own=food.filter(d=>d.shop===name), playable=own.filter(d=>d.state==='playable').length;
+  const count=el('span','count'), grid=el('div','grid',...own.map(card)), section=el('section','',
+    el('div','heading',el('h2','',pretty(name),count),
+      el('p','note',here==='yes'?`${playable} of ${own.length} are playable here.`:here?'Not in our town yet.':
+        'The original game has a picture and a price for these, but no recipe. Nobody wishes for them.')),grid);
+  $('#sections').append(section);
+  return {section,own,grid,count};
+});
+
+// Filters live in the address, so Back works and a view can be linked: food.html#who=Squidward
+const dialog=$('dialog'), search=$('input[type=search]');
+const blank={show:'',shop:'',who:'',with:'',q:''};
+let now={...blank}, shown=[], current, typing, following=false;
+const address=()=>new URLSearchParams(Object.entries(now).filter(([,value])=>value)).toString();
+function go(change,replace){
+  now={...now,...change};display();
+  if(address()===location.hash.slice(1))return;
+  if(replace)location.replace('#'+address());else location.hash=address();
+}
+function read(){
+  const from=new URLSearchParams(location.hash.slice(1)), pick=(key,ok)=>ok(from.get(key))?from.get(key):'';
+  now={show:pick('show',v=>states.includes(v)),shop:pick('shop',v=>food.some(d=>d.shop===v)),who:pick('who',v=>home.has(v)),
+    with:pick('with',v=>food.some(d=>uses(d,v))),q:from.get('q')||''};
+  display();
+}
+function matches(d){
+  return (!now.show||d.state===now.show)&&(!now.shop||d.shop===now.shop)&&(!now.who||d.wishes.includes(now.who))&&
+    (!now.with||uses(d,now.with))&&words(now.q).every(word=>d.text.some(own=>own.startsWith(word)));
+}
+function display(){
+  for(const b of document.querySelectorAll('nav button'))b.setAttribute('aria-pressed',b.dataset.show===now.show);
+  for(const key of ['shop','who','with']){
+    const select=$('#'+key);
+    select.value=now[key];select.parentElement.classList.toggle('on',!!now[key]);
+  }
+  if(search.value!==now.q)search.value=now.q;
+  // Dishes stay grouped by shop until a resident, an ingredient or a search picks them.
+  const hits=food.filter(matches), flat=!!(now.who||now.with||now.q);
+  for(const d of food){
+    const no=refuses(now.who,d);
+    d.art.className='art '+(no?'refused':d.state);
+    d.tag.textContent=no?'Refuses it here':d.label;
+  }
+  shown=flat?hits.sort((a,b)=>refuses(now.who,a)-refuses(now.who,b)):[];
+  $('#found').replaceChildren(...shown.map(d=>d.card));
+  for(const {section,own,grid,count} of sections){
+    const here=flat?[]:own.filter(d=>hits.includes(d));
+    grid.replaceChildren(...here.map(d=>d.card));
+    count.textContent=here.length;section.hidden=!here.length;
+    shown.push(...here);
+  }
+  $('#empty').hidden=shown.length>0;
+  $('#results').textContent=shown.length===1?'1 dish shown':`${shown.length} dishes shown`;
+  $('#banner').hidden=!flat;$('#intro').hidden=flat;
+  if(flat)banner();
+}
+function banner(){
+  const {who,with:name,q}=now, note=$('#banner .note'), part=items.get(name);
+  $('#face').replaceChildren(...(who||name?[pic(who||part.id)]:[]));
+  $('#title').textContent=(who?`What ${who} would like`:'Dishes')+(name?' with '+pretty(name):'')+(q.trim()?` for “${q.trim()}”`:'');
+  $('#banner .count').textContent=shown.length;
+  note.replaceChildren();
+  if(who){
+    const own=food.filter(d=>d.wishes.includes(who)), can=own.filter(d=>d.state==='playable'&&!refuses(who,d)).length;
+    const rule=diets.find(([,names])=>names.includes(who));
+    const soon=home.get(who)==='soon';
+    note.append(can?`${who} ${soon?'is on the way and could':'can'} have ${can} of ${own.length} here.`:
+      soon?`${who} is on the way. None of these ${own.length} is playable yet.`:
+        `None of these ${own.length} is playable yet, so ${who} wishes for other dishes here.`,
+      rule?' '+rule[3]():'');
+  }
+  if(who||!name)return;
+  const into=[...items.values()].filter(item=>!item.wishes&&uses(item,name));
+  if(part.menu==='no'){
+    const source=[part.place,part.takes.map(([n,name])=>`${n} ${name}`).join(' + '),time(part.seconds)].filter(Boolean);
+    note.append('Not here yet. In the original game: '+pretty(source.join(' · '))+'. ');
+  }
+  if(into.length){
+    note.append('Also goes into ',...into.flatMap((item,i)=>[i?', ':'',button('link',()=>follow({with:item.name}),pretty(item.name))]),'. ');
+  }
+  if(part.wishes)note.append('It’s a dish itself: ',button('link',()=>show(part),'open '+pretty(name)),'.');
+}
+
+function chip(key,name,text,fresh){
+  const b=button(fresh?'chip new':'chip',()=>follow({[key]:name}),pic(key==='who'?name:items.get(name).id),pretty(text));
+  b.title=key==='who'?`Everything ${name} would like`:`Everything with ${pretty(name)}`;
+  return b;
+}
+function follow(change){
+  following=dialog.open;dialog.close();
+  go({...blank,...change});
+  $('#banner h2').focus({preventScroll:true});
+  $('#banner').scrollIntoView({block:'start'});
+}
+function show(d){
+  current=d;
+  $('.prev').hidden=$('.next').hidden=!shown.includes(d)||shown.length<2;
+  $('#preview').className='art '+d.state;
+  $('#preview').replaceChildren(el('span','tag',d.label),pic(d.id));
+  $('#place').textContent=pretty(d.shop);
+  $('#name').textContent=pretty(d.name);
+  $('#state').textContent=[
+    d.menu==='part'?'We already make it as an ingredient, but can’t serve it yet.':
+      d.state==='playable'?'On our menu.':d.state==='ready'?'The shop and every ingredient are here. Only the dish is missing.':
+      d.place?`Still needed: ${list(d.needs)}.`:'The original game has no recipe for it.',
+    notes[d.name],d.place==='Chum Bucket'&&'The original game pays no coins for chum.'
+  ].filter(Boolean).join(' ');
+  const [first,...rest]=facts(d), clock=$('#clock').content.cloneNode(true);
+  $('.facts').replaceChildren(...(d.place?[el('span','',clock,first),el('span','',pic(3),rest[0]),el('span','',pic(5),rest[1])]:[el('span','',pic(3),first)]));
+  $('#recipe').hidden=!d.place;
+  $('#recipe .chips').replaceChildren(...d.takes.map(([n,name])=>chip('with',name,`${n} ${name}`,items.get(name).menu==='no')));
+  const of=when=>people.filter(([here,name])=>here===when&&d.wishes.includes(name)).map(([,name])=>chip('who',name,name,when==='soon'));
+  const here=of('here'), soon=of('soon'), others=d.wishes.filter(name=>!home.has(name));
+  const lines=[
+    others.length&&`${here.length||soon.length?'Also in the original game: ':'In the original game: '}${list(others)}.`,
+    d.outfit&&`In an outfit: ${pretty(d.outfit)}.`,
+    ...refusals.filter(([name,test])=>d.wishes.includes(name)&&test(d)).map(([name,,why])=>`${name} refuses it here${why}.`),
+    !d.wishes.length&&!d.outfit&&(nobody[d.name]||'Nobody.')
+  ].filter(Boolean);
+  $('#wishes').replaceChildren(...(here.length?[el('div','chips',...here)]:[]),
+    ...(soon.length?[el('p','sub','On the way'),el('div','chips',...soon)]:[]),...lines.map(line=>el('p','note',line)));
+  if(!dialog.open)dialog.showModal();
+  // Arrow keys can replace the chip that had the focus.
+  if(!dialog.contains(document.activeElement))$('.close').focus();
+  dialog.scrollTop=0;
+}
+function move(by){const at=shown.indexOf(current);if(at>=0)show(shown[(at+by+shown.length)%shown.length])}
+$('.close').onclick=()=>dialog.close();
+$('.prev').onclick=()=>move(-1);
+$('.next').onclick=()=>move(1);
+dialog.onkeydown=e=>{if(e.key==='ArrowRight')move(1);if(e.key==='ArrowLeft')move(-1)};
+dialog.onclick=e=>{if(e.target===dialog)dialog.close()};
+dialog.onclose=()=>{if(!following&&current.card.isConnected)current.card.focus();following=false};
+
+const tally=state=>food.filter(d=>d.state===state).length;
+$('#total').textContent=food.length;$('#here').textContent=tally('playable');
+for(const [state,label,n] of [['','All dishes',food.length],['playable','Playable here',tally('playable')],
+  ['ready','Nothing new needed',tally('ready')],['more','Needs more',tally('more')]]){
+  const b=button(state,()=>go({show:state}),`${label} · ${n}`);
+  if(!state)b.removeAttribute('class');
+  b.dataset.show=state;
+  $('nav').append(b);
+}
+function options(id,groups){
+  for(const [label,entries] of groups){
+    const group=label?el('optgroup',''):$('#'+id);
+    if(label){group.label=label;$('#'+id).append(group)}
+    for(const [value,n] of entries)group.append(new Option(`${pretty(value)[0].toUpperCase()+pretty(value).slice(1)} (${n})`,value));
+  }
+  $('#'+id).onchange=e=>go({[id]:e.target.value});
+}
+options('shop',[['',[...new Set(sections.flatMap(({own})=>own.map(d=>d.shop)))].map(name=>[name,food.filter(d=>d.shop===name).length])]]);
+const wishers=when=>people.filter(([here])=>here===when).map(([,name])=>[name,food.filter(d=>d.wishes.includes(name)).length]);
+options('who',[['Living here',wishers('here')],['On the way',wishers('soon')]]);
+const goods=[...items.values()].map(item=>[item.name,food.filter(d=>uses(d,item.name)).length,item.menu]).filter(([,n])=>n)
+  .sort(([a],[b])=>a.localeCompare(b,'en',{sensitivity:'base'}));
+options('with',[['Here',goods.filter(([,,menu])=>menu!=='no')],['Not here yet',goods.filter(([,,menu])=>menu==='no')]]);
+$('.diets').append(...diets.map(([title,names,original,here])=>el('div','diet',
+  el('div','',...names.map(name=>{
+    const b=button('',()=>follow({who:name}),pic(name));b.title=`Everything ${name} would like`;b.setAttribute('aria-label',b.title);return b;
+  }),el('h3','',title)),
+  el('p','label','Original game'),el('p','',original()),el('p','label','Here'),el('p','',here()))));
+$('#to-diets').onclick=()=>{$('#diets').scrollIntoView({block:'start'});$('#diets h2').focus({preventScroll:true})};
+for(const b of document.querySelectorAll('.all'))b.onclick=()=>{go(blank);$('nav button').focus()};
+search.oninput=()=>{
+  now.q=search.value;display();
+  clearTimeout(typing);typing=setTimeout(()=>go({},true),400);
+};
+onhashchange=()=>{if(location.hash.slice(1)!==address())read()};
+read();
+</script>
+</body>
+</html>

@@ -161,19 +161,19 @@ static void picture(const Ui *ui, const Stamp *goal, float x, float y)
     int id = goal->subject;
     Texture2D image;
     switch (goal->kind) {
-    case STAMP_RESIDENT: image = art->people[id]; break;
+    case STAMP_RESIDENT: image = ui_person(ui,id); break;
     case STAMP_TREE: image = art->objects[id]; break;
     case STAMP_BUILD: image = art->objects[lot_kinds[id]]; break;
-    case STAMP_STASH: image = art->people[PATRICK]; break;
+    case STAMP_STASH: image = ui_person(ui,PATRICK); break;
     case STAMP_VISIT: image = art->objects[MUSEUM]; break;
     case STAMP_CONTEST: image = art->objects[KRUSTY_KRAB]; break;
-    case STAMP_POPULATION: image = art->people[SPONGEBOB]; break;
+    case STAMP_POPULATION: image = ui_person(ui,SPONGEBOB); break;
     default: image = art->food[id]; break;
     }
     ui_image(ui,image,(Rectangle){x-62,y-58,124,112},WHITE,true);
     if (goal->kind == STAMP_VISIT || goal->kind == STAMP_CONTEST || goal->kind == STAMP_POPULATION) {
         int who = goal->kind == STAMP_POPULATION ? PATRICK : id;
-        ui_image(ui,art->people[who],(Rectangle){x-61,y-22,61,75},WHITE,true);
+        ui_image(ui,ui_person(ui,who),(Rectangle){x-61,y-22,61,75},WHITE,true);
     } else if (goal->kind == STAMP_STASH)
         ui_image(ui,art->food[SEA_SALT],(Rectangle){x+12,y-6,64,64},WHITE,true);
 }

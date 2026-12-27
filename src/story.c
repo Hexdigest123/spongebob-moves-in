@@ -2,13 +2,15 @@
 #include "dialogue.h"
 #include "core/boardwalk.h"
 #include "core/level.h"
+#include "core/outfits.h"
 #include "core/daily.h"
 #include "core/drops.h"
-#include "render/flyby.h"
+#include "core/prizes.h"
 #include "city_menu.h"
 #include "core/quests.h"
 #include "core/selling.h"
 #include "platform/intro.h"
+#include "render/flyby.h"
 #include "render/hunt.h"
 #include "render/homes.h"
 #include "ui/widgets.h"
@@ -668,13 +670,15 @@ static void confirm_lot(Game *g)
         if (changed) editor_message(g, turned ? "Facing changed!" : "Moved to a new spot!");
         else g->message_time = 0;
     } else if (g->restore_lot) {
-        if (decor_lot(o.kind) != g->restore_lot ||
-            !day_restore_decor(&g->day,&g->town,o,g->preview_flipped)) {
+        bool prize = g->restore_lot >= PRIZE_OFFER;
+        if (prize ? !prize_place(&g->day,&g->town,g->restore_lot-PRIZE_OFFER,o,g->preview_flipped) :
+                    decor_lot(o.kind) != g->restore_lot ||
+                    !day_restore_decor(&g->day,&g->town,o,g->preview_flipped)) {
             editor_message(g,"Choose an open spot. Your decoration is still in storage.");
             return;
         }
         g->restore_lot = 0;
-        editor_message(g,TextFormat("%s is back in town!",catalog[o.kind].name));
+        editor_message(g,TextFormat(prize ? "%s placed!" : "%s is back in town!",catalog[o.kind].name));
     } else {
         if (o.kind == GARDEN && !plot_offer_current(g)) {
             editor_message(g,"Check your coins and choose a plot again in Build.");
@@ -1147,6 +1151,9 @@ void story_drop(Game *g, int who)
     if ((!knew_croutons && day_recipe(&g->day,CROUTONS)) ||
         (!knew_salad && day_recipe(&g->day,SEA_SIR_SALAD))) {
         g->discovery = knew_croutons ? SEA_SIR_SALAD : CROUTONS;
+        // An outfit's board makes way and comes back afterwards.
+        if (g->discovery_ticks > 0 && g->new_outfit) g->outfits_seen &= ~(UINT32_C(1) << (g->new_outfit-1));
+        g->new_outfit = 0;
         g->discovery_ticks = 5*SIM_HZ;
     }
     encounter_greet(g,who);
@@ -1184,7 +1191,9 @@ void story_drop(Game *g, int who)
 
 bool can_store_decor(const Game *g, int lot)
 {
-    if (g->mode != STORY || !day_can_store(&g->day,lot)) return false;
+    if (g->mode != STORY) return false;
+    if (lot >= PRIZE_OFFER) return prize_index(&g->day,&g->town,lot-PRIZE_OFFER) >= 0;
+    if (!day_can_store(&g->day,lot)) return false;
     // The pair can still be stepping out when the reward is collected.
     return lot != ROCKET_LOT || (g->walkers[SPONGEBOB].venue != ROCKET_LOT+1 &&
                                 g->walkers[PATRICK].venue != ROCKET_LOT+1);
@@ -1222,7 +1231,7 @@ void story_click(Game *g, int index)
         g->cue = CUE_OPEN;
         return;
     }
-    if (light_type(kind) >= 0 || decor_lot(kind) >= 0) {
+    if (light_type(kind) >= 0 || decor_lot(kind) >= 0 || prize_slot(&g->day,&g->town,index) >= 0) {
         g->decor_index = index;
         g->poster_flipped = false;
         g->message_time = 0;
@@ -1244,7 +1253,11 @@ void story_click(Game *g, int index)
             story_action(g,(Action){ACT_STASH_PANEL,PATRICK});
         else story_action(g,(Action){ACT_RENT,PATRICK_LOT});
         break;
-    case MOAI: story_action(g, (Action){ACT_RENT, SQUIDWARD_LOT}); break;
+    case MOAI:
+        if (g->day.tuxedo.phase != WORK_IDLE && day_rent_left(&g->day,SQUIDWARD))
+            story_action(g,(Action){ACT_TUXEDO_PANEL,SQUIDWARD});
+        else story_action(g, (Action){ACT_RENT, SQUIDWARD_LOT});
+        break;
     case TREEDOME: story_action(g,(Action){ACT_RENT,SANDY_LOT}); break;
     case JUDY_HOME: story_action(g,(Action){ACT_RENT,JUDY_LOT}); break;
     case HARRY_HOME: story_action(g,(Action){ACT_RENT,HARRY_LOT}); break;
@@ -1462,10 +1475,10 @@ const char *critic_verdict(int visit)
     return verdicts[visit > 0 ? (visit-1) % (sizeof verdicts/sizeof *verdicts) : 0];
 }
 
-// Close these venue panels when a job starts so the player can follow the walk.
+// Close these panels when a job starts so the player can follow the walk.
 static bool follow_worker(Panel panel)
 {
-    return panel == NO_PANEL || panel == CINEMA_PANEL || panel == JAIL_PANEL;
+    return panel == NO_PANEL || panel == CINEMA_PANEL || panel == JAIL_PANEL || panel == WARDROBE_PANEL;
 }
 
 static void work_action(Game *g, Action action)
@@ -1479,22 +1492,26 @@ static void work_action(Game *g, Action action)
     if (action.type == ACT_MOVIE_PANEL && (who != DAVE || !day_built(d,CINEMA_LOT))) return;
     if (action.type == ACT_STASH_PANEL && (who != PATRICK || !day_built(d,ICE_CREAM_LOT))) return;
     if (action.type == ACT_CRITIC_PANEL && who != GENE) return;
+    if (action.type == ACT_TUXEDO_PANEL && (who != SQUIDWARD || !day_tuxedo_offered(d))) return;
     if (action.type == ACT_WORK_PANEL || action.type == ACT_SPAR_PANEL || action.type == ACT_MOVIE_PANEL ||
-        action.type == ACT_STASH_PANEL || action.type == ACT_CRITIC_PANEL) {
+        action.type == ACT_STASH_PANEL || action.type == ACT_CRITIC_PANEL ||
+        action.type == ACT_TUXEDO_PANEL) {
         if (g->panel != NO_PANEL && g->panel != TASK_PANEL &&
             !(g->panel == CINEMA_PANEL && (action.type == ACT_MOVIE_PANEL || who == GENE)) &&
             !(g->panel == JAIL_PANEL && action.type == ACT_WORK_PANEL && who == MAN_RAY) &&
             !(g->panel == PASSPORT_PANEL && action.type == ACT_STASH_PANEL) &&
+            !(g->panel == WARDROBE_PANEL && action.type == ACT_TUXEDO_PANEL) &&
             !(g->panel == WORKSHOP_PANEL && is_bot(who)) &&
             !(g->panel == POLICE_PANEL && is_officer(who)) &&
             !(action.type == ACT_SPAR_PANEL && g->panel == WORK_PANEL && g->worker == SPONGEBOB)) return;
         g->worker = who;
         g->work_return = g->panel == WORKSHOP_PANEL || g->panel == POLICE_PANEL ||
                          g->panel == PASSPORT_PANEL || g->panel == CINEMA_PANEL ||
-                         g->panel == JAIL_PANEL ? g->panel : NO_PANEL;
+                         g->panel == JAIL_PANEL || g->panel == WARDROBE_PANEL ? g->panel : NO_PANEL;
         g->movie_preview = who == DAVE && (action.type == ACT_MOVIE_PANEL || d->movie);
         g->stash_preview = action.type == ACT_STASH_PANEL;
         g->critic_preview = action.type == ACT_CRITIC_PANEL;
+        g->tuxedo_preview = action.type == ACT_TUXEDO_PANEL;
         g->spar_preview = action.type == ACT_SPAR_PANEL;
         g->panel = WORK_PANEL;
         g->message_time = 0;
@@ -1502,13 +1519,25 @@ static void work_action(Game *g, Action action)
         return;
     }
     bool bubble = (action.type == ACT_WORK_CLAIM || action.type == ACT_STASH_CLAIM ||
-                   action.type == ACT_CRITIC_CLAIM) && g->panel == NO_PANEL;
+                   action.type == ACT_CRITIC_CLAIM || action.type == ACT_TUXEDO_CLAIM) && g->panel == NO_PANEL;
     if (!bubble && (g->panel != WORK_PANEL || g->worker != who)) return;
     if (action.type == ACT_STASH_START) {
         if (who != PATRICK || !g->stash_preview || !resident_available(g,who) ||
             enjoying_meal(g,who) || !day_stash_start(d)) return;
         find_building(g,ROCK_HOME);
         editor_message(g,"Patrick is heading home to search for his secret ice cream!");
+    } else if (action.type == ACT_TUXEDO_START) {
+        if (who != SQUIDWARD || !g->tuxedo_preview || !resident_available(g,who) ||
+            reacting(g,who) || !day_tuxedo_start(d)) return;
+        find_building(g,MOAI);
+        g->cue = CUE_TAP;
+        editor_message(g,"Squidward is heading home to look for his old tuxedo!");
+    } else if (action.type == ACT_TUXEDO_CLAIM) {
+        Payout paid;
+        if (who != SQUIDWARD || (!bubble && !g->tuxedo_preview) || !day_tuxedo_claim(d,&paid)) return;
+        pickup_reward(g,g->pointer,paid);
+        g->cue = CUE_COLLECT;
+        editor_message(g,TextFormat("Squidward found his tuxedo!   +%d coins   +%d XP",paid.coins,paid.xp));
     } else if (action.type == ACT_MOVIE_START) {
         if (who != DAVE || !g->movie_preview || !resident_available(g,DAVE) ||
             reacting(g,DAVE) || !day_movie_start(d)) return;
@@ -1541,7 +1570,8 @@ static void work_action(Game *g, Action action)
         editor_message(g,"Sandy and SpongeBob are meeting up for karate!");
     } else if (action.type == ACT_WORK_START) {
         if ((who == SANDY && g->spar_preview) || (who == DAVE && g->movie_preview) ||
-            (who == PATRICK && g->stash_preview) || (who == GENE && g->critic_preview)) return;
+            (who == PATRICK && g->stash_preview) || (who == GENE && g->critic_preview) ||
+            (who == SQUIDWARD && g->tuxedo_preview)) return;
         if (!resident_available(g,who) || reacting(g,who) || !day_work_start(d,who)) return;
         if (is_bot(who)) g->bot_start[who-BOT_RED] = g->clock.ticks;
         if (d->work[who].phase == WORK_GOING) {
@@ -1613,6 +1643,46 @@ static void work_action(Game *g, Action action)
     // The walk is part of the show. Stay with him until he goes inside.
     g->following = GENE+1;
     story_follow_camera(g);
+}
+
+// Changing is free and works everywhere, also for someone who's at work or out of town.
+static void wardrobe_action(Game *g, Action action)
+{
+    FirstDay *d = &g->day;
+    int list[OUTFIT_COUNT], who = action.value;
+    bool open = g->panel == WARDROBE_PANEL;
+    if (g->mode != STORY || g->tool != BROWSE || g->drag_food >= 0 || (!open && g->panel != NO_PANEL)) return;
+    if (action.type == ACT_OUTFITS) {
+        if (!outfits_shown(d,who,list) || (open && who == g->wardrobe)) return;
+        if (g->new_outfit && outfit_defs[g->new_outfit-1].who == who) g->discovery_ticks = 0;
+        story_deselect(g);
+        g->wardrobe = who;
+        g->panel = WARDROBE_PANEL;
+        g->message_time = g->find_left = 0;
+        g->cue = open ? CUE_TAP : CUE_OPEN;
+    } else if (open && outfit_worn(d,g->wardrobe) != action.value &&
+               outfit_wear(d,g->wardrobe,action.value)) {
+        g->cue = CUE_TAP;
+        g->dirty = true;
+    }
+}
+
+// Each new outfit gets the discovery board once, whatever granted it. It waits behind
+// recipes, other outfits and an open menu that it would cover, and for a resident who
+// hasn't moved in yet.
+void story_outfits(Game *g)
+{
+    g->dirty |= outfits_step(&g->day);
+    if (g->discovery_ticks > 0 || g->activity_open) return;
+    for (int i = 0; i < OUTFIT_COUNT; ++i) {
+        uint32_t bit = UINT32_C(1) << i;
+        if (!(g->day.outfits & ~g->outfits_seen & bit) || !day_present(&g->day,outfit_defs[i].who)) continue;
+        g->outfits_seen |= bit;
+        g->new_outfit = i+1;
+        g->discovery_ticks = 5*SIM_HZ;
+        if (g->cue == CUE_NONE) g->cue = CUE_COLLECT;
+        return;
+    }
 }
 
 int pantry_items(const FirstDay *day, int items[PANTRY_ITEMS])
@@ -2593,10 +2663,14 @@ void story_action(Game *g, Action action)
     case ACT_LEASH_PANEL: case ACT_LEASH_START: case ACT_LEASH_CLAIM:
         leash_action(g,action);
         break;
+    case ACT_OUTFITS: case ACT_WEAR:
+        wardrobe_action(g,action);
+        break;
     case ACT_SPAR_PANEL: case ACT_SPAR_START:
     case ACT_MOVIE_PANEL: case ACT_MOVIE_START:
     case ACT_STASH_PANEL: case ACT_STASH_START: case ACT_STASH_CLAIM:
     case ACT_CRITIC_PANEL: case ACT_CRITIC_START: case ACT_CRITIC_CLAIM:
+    case ACT_TUXEDO_PANEL: case ACT_TUXEDO_START: case ACT_TUXEDO_CLAIM:
     case ACT_WORK_PANEL: case ACT_WORK_START: case ACT_WORK_CLAIM:
         work_action(g,action);
         break;
@@ -2610,7 +2684,7 @@ void story_action(Game *g, Action action)
         break;
     case ACT_STORAGE_PAGE:
         if (g->panel == BUILD_PANEL && g->build_page == STORAGE_PAGE &&
-            value >= 0 && (size_t)value*STORED_PER_PAGE < decoration_count(g)) {
+            value >= 0 && (size_t)value*STORED_PER_PAGE < storage_cards(g)) {
             g->storage_page = value;
             g->cue = CUE_TAP;
         }
@@ -2620,11 +2694,15 @@ void story_action(Game *g, Action action)
         break;
     case ACT_STORE_DECOR: {
         if (g->tool != BROWSE || g->drag_food >= 0 || !can_store_decor(g,value)) return;
-        bool card = g->panel == BUILD_PANEL && (g->build_page == 2 || g->build_page == 4 || g->build_page == 5);
-        if (!card && (g->panel != DECOR_PANEL || g->decor_index != day_lot_index(d,value))) return;
+        int slot = value-PRIZE_OFFER;
+        bool prize = slot >= 0;
+        bool card = !prize && g->panel == BUILD_PANEL &&
+                    (g->build_page == 2 || g->build_page == 4 || g->build_page == 5);
+        int index = prize ? prize_index(d,&g->town,slot) : day_lot_index(d,value);
+        if (!card && (g->panel != DECOR_PANEL || g->decor_index != index)) return;
         bool compact = !g->town.expanded_index_plus1;
-        if (!day_store_decor(d,&g->town,value)) return;
-        int kind = lot_kinds[value];
+        if (prize ? !prize_store(d,&g->town,slot) : !day_store_decor(d,&g->town,value)) return;
+        int kind = prize ? d->prizes[slot].kind : lot_kinds[value];
         if (!card) g->panel = NO_PANEL;
         g->decor_index = g->selected = g->hovered = g->moving = -1;
         g->poster_flipped = false;
@@ -2635,17 +2713,21 @@ void story_action(Game *g, Action action)
         if (!card) editor_message(g,TextFormat("%s stored. Find it in Build > Decor > Storage.",catalog[kind].name));
         break;
     }
-    case ACT_RESTORE_DECOR:
-        if (g->mode != STORY || g->tool != BROWSE || g->drag_food >= 0 || !day_stored(d,value)) return;
+    case ACT_RESTORE_DECOR: {
+        if (g->mode != STORY || g->tool != BROWSE || g->drag_food >= 0) return;
+        bool listed = value >= PRIZE_OFFER && value < PRIZE_OFFER+PRIZE_LIMIT;
+        Prize prize = listed ? d->prizes[value-PRIZE_OFFER] : (Prize){0};
+        if (prize.kind ? prize.placed || !day_built(d,PINEAPPLE_LOT) : !day_stored(d,value)) return;
         if (g->panel == OUTING_PANEL && value == ROCKET_LOT) {
             g->build_page = STORAGE_PAGE;
             g->storage_page = 0;
         } else if (g->panel != BUILD_PANEL) return;
-        preview(g,lot_kinds[value],-1);
+        preview(g,prize.kind ? prize.kind : lot_kinds[value],-1);
         g->restore_lot = value;
-        g->preview_flipped = day_lot_facing(d,value);
+        g->preview_flipped = prize.kind ? prize.facing : day_lot_facing(d,value);
         editor_preview_at(g,g->pointer);
         break;
+    }
     case ACT_QUEST_PAGE:
         if (g->panel == TASK_PANEL && ((value >= 0 && value <= 4+day_built(d,LAGOON_LOT)) ||
                                       (value == REQUEST_PAGE && requests_open(d)))) {
