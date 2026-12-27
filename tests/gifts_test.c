@@ -98,6 +98,11 @@ static void unlock(void)
     // Paid pots never generate completion messages, even with a stray high bit.
     story_build_feedback(&game,completed | (UINT64_C(1)<<63),progress,stage);
     CHECK(strstr(game.message,"Flower Shop open!"));
+    // Bill has seen the Bakery. Forget his visit, so that reload() keeps checking the older format.
+    CHECK(game.panel == TALK_PANEL && d->newcomer_line[0] == 1);
+    press(1090,635,ACT_TALK_SKIP,0);
+    CHECK(game.panel == NO_PANEL && d->newcomer_line[0] == LINES_DONE);
+    d->newcomer_line[0] = 0;
     CHECK(d->kitchen.coins == coins-7000 && day_slots(d,FLORIST) == 1 && day_unlocked(d,FIRST_POT));
     CHECK(!day_unlocked(d,FIRST_POT+1) && !day_start(d,52,SEA_FLOWER));
     CHECK(gift_recipient(d,BOUQUET) == SPONGEBOB && gift_recipient(d,CAPSIZE) == -1);

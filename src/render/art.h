@@ -30,7 +30,7 @@ enum { SANDY_GRIP = 23 }; // Distance from the center of the contest bar at norm
 static inline bool actor_eats_on_rig(int who)
 {
     return who == SPONGEBOB || who == LARRY || who == PUFF || who == NEPTUNE || who == PEARL ||
-           who == GENE || who == MAN_RAY || is_bot(who) || is_officer(who);
+           who == GENE || who == MAN_RAY || who == SQUILLIAM || is_bot(who) || is_officer(who);
 }
 
 // Unmirrored cast-cell pixels relative to the feet; positive y is down.
@@ -43,7 +43,7 @@ typedef struct {
     RigData models[RESIDENT_COUNT];
     RigData gary;
     Texture2D gary_skin;
-    Texture2D skin[RESIDENT_COUNT], pearl_reverse, gloves, clarinet, headguard, drum, drum_reverse;
+    Texture2D skin[RESIDENT_COUNT], pearl_reverse, gloves, clarinet, mirror, headguard, drum, drum_reverse;
     Texture2D wand, money, camera, bun, presents[2];
     int wand_first; // First prop triangle after SpongeBob's karate mitts.
     Texture2D officer_heads[2];
@@ -77,7 +77,7 @@ typedef struct {
     Texture2D civilians[STREET_SHEET_COUNT];
     unsigned char *civilian_masks[STREET_SHEET_COUNT]; // One hit bit per full-resolution pixel.
     Texture2D objects[KIND_COUNT], ui[UI_COUNT];
-    Texture2D lifted_rock, rock_sand, builder, barbell;
+    Texture2D lifted_rock, rock_sand, builder, barbell, mirror;
     Texture2D lifted_rear;
     Image lifted_rear_mask;
     Texture2D grill[4][2]; // Production frame, facing

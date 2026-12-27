@@ -89,6 +89,12 @@ static const struct {
     }},
     [TOMMY] = {3030, { // Table 23
         [JELLY_PATTY]=833333, [JELLIED_TOAST]=833333, [SEA_SIR_SALAD]=833333, [TOAST]=4
+    }},
+    [BILL] = {3034, { // Table 9
+        [BURGER]=400000, [SALAD]=400000, [TOAST]=6
+    }},
+    [SQUILLIAM] = {3017, { // Table 7
+        [JELLY_PATTY]=400000, [JELLIED_TOAST]=400000, [SEA_SIR_SALAD]=719999, [TOAST]=10
     }}
 };
 
