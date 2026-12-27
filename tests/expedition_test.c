@@ -1,7 +1,9 @@
 /* HEX-329: the crew, catch and town team timer belong to the whole trip. */
 #include "editor.h"
+#include "core/city_route.h"
 #include "core/day_codec.h"
 #include "core/elapsed.h"
+#include "core/level.h"
 #include "ui/widgets.h"
 
 #include <limits.h>
@@ -18,7 +20,7 @@ enum { BOB = 1 << SPONGEBOB, PAT = 1 << PATRICK, GUIDE = 1 << KEVIN, BOTH = BOB 
 static Game game;
 static Art art;
 
-static FirstDay town(void)
+static FirstDay opening(void)
 {
     Town t;
     FirstDay d;
@@ -35,6 +37,14 @@ static FirstDay town(void)
     d.fishing_done = KEVIN_CATCHES;
     d.fishing_seed = 49;
     d.newcomer_line[0] = LINES_DONE;
+    return d;
+}
+
+static FirstDay town(void)
+{
+    FirstDay d = opening();
+    Town t;
+    CHECK(day_town(&d,&t));
     CHECK(day_build(&d,&t,(Object){FIELDS_SIGN,16,4}) && day_valid(&d));
     CHECK(!day_expedition_start(&d,BOTH) && d.fishing_seed == 49);
     uint8_t bytes[DAY_SAVE_BYTES];
@@ -207,16 +217,22 @@ static void click(ActionType type, int who)
     exit(EXIT_FAILURE);
 }
 
-static void open_slot(int slot, const char *path)
+static void load_slot(int slot, const char *path, unsigned seed, unsigned walk)
 {
     game_init(&game);
     game.mode = STORY;
     game.town_slot = slot;
-    CHECK(city_slot_load(&game.city,path,123) && city_attach(game.city,&game.day));
+    game.walk_seed = walk;
+    CHECK(city_slot_load(&game.city,path,seed) && city_attach(game.city,&game.day));
     CHECK(day_town(&game.day,&game.town));
     game.fast = game.day.saved_fast;
     story_camera(&game.camera);
     story_neighbors(&game);
+}
+
+static void open_slot(int slot, const char *path)
+{
+    load_slot(slot,path,123,0);
 }
 
 static void resume(const char *path, bool quit)
@@ -396,6 +412,212 @@ static void switch_towns(FirstDay d)
     CHECK(!remove(one) && !remove(two));
 }
 
+static bool same_cell(Cell a, Cell b)
+{
+    return a.x == b.x && a.y == b.y;
+}
+
+static void move_site(int index, Cell at)
+{
+    act(ACT_MOVE,-1);
+    story_click(&game,index);
+    CHECK(game.tool == PLACE && game.moving == index);
+    game.preview.x = at.x;
+    game.preview.y = at.y;
+    game.preview_flipped = 0;
+    game.pinned = true;
+    CHECK(preview_result(&game) == PLACE_OK);
+    act(ACT_CONFIRM,0);
+    Object o = game.town.objects[index];
+    CHECK(game.tool == BROWSE && o.x == at.x && o.y == at.y && city_validate_layout(game.city,&game.town));
+}
+
+// Legal signed City layout from the expedition review. The western flank
+// is empty either way; the third garden closes its only exit to the south.
+static const char pocket_path[] = "expedition-pocket.town3";
+static void pocket(bool gap)
+{
+    FirstDay d = opening();
+    Town t;
+    d.kitchen.xp = passport_xp(REG_LEVEL);
+    d.kitchen.coins = 500000;
+    CHECK(day_town(&d,&t) && day_build(&d,&t,(Object){JELLY_STAND,0,0}));
+    CHECK(day_build(&d,&t,(Object){SALTY_SPITOON,4,0}));
+    d.kitchen.coins = 5000000;
+    d.saved_at = 20000;
+    remove(pocket_path);
+    CHECK(day_save_slot(&d,pocket_path,true));
+    load_slot(2,pocket_path,85,19);
+    for (int y = -1; y >= -2; --y)
+        for (int x = 0; x >= -3; --x) {
+            CityQuote q;
+            CHECK(city_quote(game.city,(Cell){x,y},&q) && city_purchase(game.city,q));
+        }
+    for (int x = -27; x < 0; ++x)
+        for (int y = -18; y < 0; ++y)
+            if (city_obstacle(game.city,(Cell){x,y})) {
+                CHECK(city_clear(game.city,(Cell){x,y},0));
+                game.day.outer_cleared = true;
+            }
+    move_site(day_lot_index(&game.day,KEVIN_LOT),(Cell){-24,-15});
+    move_site(3,(Cell){-22,-10});
+    move_site(4,(Cell){-21,-11});
+    if (!gap) move_site(5,(Cell){-21,-9});
+    move_site(day_lot_index(&game.day,NET_LOT),(Cell){-20,-10});
+    CHECK(city_slot_update(game.city,pocket_path));
+    city_free(game.city);
+}
+
+static void run_ticks(int ticks, int group)
+{
+    while (ticks) {
+        int n = ticks < group ? ticks : group;
+        game.clock.ticks += n;
+        animate_steps(&game,n);
+        day_advance(&game.day,n,game.fast);
+        encounter_step(&game,n);
+        ticks -= n;
+    }
+}
+
+typedef struct { Cell landing, finish, after, solo; Vector2 target; } Chase;
+
+static Chase chase(bool gap, int group)
+{
+    load_slot(2,pocket_path,85,19);
+    CHECK(city_validate_layout(game.city,&game.town));
+    FirstDay *d = &game.day;
+    Walker *guest = &game.walkers[SPONGEBOB];
+    Cell leader = game.walkers[KEVIN].cell, flank = {-21,-10};
+    CHECK(same_cell(leader,(Cell){-19,-12}) && same_cell(guest->cell,(Cell){14,23}));
+    int jelly = d->jelly, xp = d->kitchen.xp;
+    story_click(&game,day_lot_index(d,NET_LOT));
+    act(ACT_FISH_PANEL,KEVIN);
+    act(ACT_EXPEDITION_GUEST,PATRICK);
+    act(ACT_SPEED,0);
+    act(ACT_EXPEDITION_START,KEVIN);
+    CHECK(game.fast && d->trips[KEVIN_TRIP].members == (GUIDE|BOB));
+    run_ticks(1,group);
+    Chase trace = {.landing=guest->cell};
+    CHECK(guest->teleport && same_cell(trace.landing,gap ? flank : (Cell){-22,-11}));
+    CityRoute route = city_route_cell(game.city,trace.landing,leader);
+    CHECK(route.status == CITY_ROUTE_ENTRANCE && route.count);
+    city_route_free(&route);
+    run_ticks(6*SIM_HZ-1,group);
+    trace.finish = guest->cell;
+    CHECK(!same_cell(trace.finish,trace.landing));
+    act(ACT_FISH_CLAIM,KEVIN);
+    CHECK(d->fishing_done == KEVIN_CATCHES+1 && d->jelly == jelly+6 && d->kitchen.xp == xp+4);
+    act(ACT_SPEED,0);
+    CHECK(!game.fast);
+    // A walker can circle back. Require an excursion too long to fit in
+    // a two- or three-cell enclosure at some point during this minute.
+    bool escaped = false;
+    for (int i = 0; i < 60; ++i) {
+        run_ticks(SIM_HZ,group);
+        trace.after = guest->cell;
+        if (abs(trace.after.x-trace.finish.x)+abs(trace.after.y-trace.finish.y) > 4) escaped = true;
+    }
+    CHECK(escaped);
+    act(ACT_SPEED,0);
+    act(ACT_FISH_PANEL,SPONGEBOB);
+    act(ACT_FISH_SOLO,SPONGEBOB);
+    CHECK(game.fast && d->trips[0].ticks == FISH_TICKS);
+    Vector2 start = fishing_target(&game,0);
+    run_ticks(4*SIM_HZ,group);
+    trace.target = fishing_target(&game,0);
+    CHECK(hypotf(trace.target.x-start.x,trace.target.y-start.y) > 1);
+    trace.solo = guest->cell;
+    CHECK(!same_cell(trace.solo,trace.after));
+    run_ticks(2*SIM_HZ,group);
+    act(ACT_FISH_CLAIM,SPONGEBOB);
+    CHECK(d->fishing_done == KEVIN_CATCHES+2 && d->jelly == jelly+7 && d->kitchen.xp == xp+6);
+    city_free(game.city);
+    return trace;
+}
+
+static void bench(int x, int y)
+{
+    CHECK(city_add(game.city,(CityRecord){.type=CITY_BUILDING,
+        .building={.object={BENCH,x,y},.placement=CITY_PLACED}}));
+}
+
+static void enclosures(void)
+{
+    Walker *guest = &game.walkers[SPONGEBOB];
+    for (int length = 2; length <= 3; ++length) {
+        load_slot(2,pocket_path,85,19);
+        // Extend the empty flank south along the store, then seal the end.
+        bench(-22,-9);
+        if (length == 3) {
+            bench(-22,-8);
+            bench(-20,-8);
+        }
+        bench(-21,-10+length);
+        CHECK(day_expedition_start(&game.day,BOTH));
+        walk_step(&game,1);
+        CHECK(guest->teleport && same_cell(guest->cell,(Cell){-22,-11}));
+        CHECK(game.walkers[PATRICK].teleport && same_cell(game.walkers[PATRICK].cell,(Cell){-17,-14}));
+        city_free(game.city);
+    }
+
+    // Close the only exit during the first stride. The layout change
+    // reverses the stride back into the pocket before the next join.
+    load_slot(2,pocket_path,85,19);
+    CHECK(day_expedition_start(&game.day,BOB));
+    walk_step(&game,4);
+    CHECK(guest->elapsed && same_cell(guest->route[0],(Cell){-21,-9}));
+    move_site(5,(Cell){-21,-9});
+    CHECK(guest->elapsed && same_cell(guest->route[0],(Cell){-21,-10}));
+    walk_step(&game,1);
+    CHECK(guest->teleport && same_cell(guest->cell,(Cell){-22,-11}));
+    city_free(game.city);
+
+    // Nothing qualifies when Kevin has only his own occupied cell.
+    // Preserve the guest's ordinary stride instead of forcing a transfer.
+    load_slot(2,pocket_path,85,19);
+    bench(-19,-13);
+    bench(-20,-12);
+    bench(-19,-11);
+    bench(-18,-12);
+    walk_step(&game,9);
+    Cell before = guest->cell;
+    int elapsed = guest->elapsed;
+    CHECK(elapsed && day_expedition_start(&game.day,BOB));
+    walk_step(&game,1);
+    CHECK(!guest->teleport && same_cell(guest->cell,before) && guest->elapsed == elapsed+1);
+    city_free(game.city);
+}
+
+static void long_detour(void)
+{
+    load_slot(2,pocket_path,85,19);
+    // The first gap is at x=-1, beyond the right edge of Kevin's window.
+    for (int x = -27; x < -1; ++x) bench(x,-5);
+    game.neighbors[KEVIN] = (Cell){-20,-6};
+    walk_reset(&game);
+    CHECK(day_expedition_start(&game.day,BOB));
+    walk_step(&game,1);
+    CHECK(game.walkers[SPONGEBOB].teleport && same_cell(game.walkers[SPONGEBOB].cell,(Cell){-22,-4}));
+    city_free(game.city);
+}
+
+static void landings(void)
+{
+    for (int gap = 0; gap <= 1; ++gap) {
+        pocket(gap);
+        Chase a = chase(gap,1), b = chase(gap,7);
+        CHECK(same_cell(a.landing,b.landing) && same_cell(a.finish,b.finish) &&
+              same_cell(a.after,b.after) && same_cell(a.solo,b.solo));
+        CHECK(a.target.x == b.target.x && a.target.y == b.target.y);
+        if (gap) {
+            enclosures();
+            long_detour();
+        }
+        CHECK(!remove(pocket_path));
+    }
+}
+
 int main(void)
 {
     FirstDay d = town();
@@ -408,5 +630,6 @@ int main(void)
     codec(d);
     for (int slot = 0; slot < SAVE_COUNT; ++slot) play(d,slot);
     switch_towns(d);
+    landings();
     return EXIT_SUCCESS;
 }

@@ -321,6 +321,38 @@ static int window_index(Cell origin, Cell c)
     return x < TOWN_SIZE && y < TOWN_SIZE ? (int)(y*TOWN_SIZE+x) : -1;
 }
 
+static Cell landing_cell(const Walker *w)
+{
+    return w->elapsed ? w->route[w->remaining-1] : w->cell;
+}
+
+// Mark connected ground in the walking window, ignoring temporary traffic.
+// Only a component touching the rim could also have a path outside the window.
+static bool walk_component(const Game *g, Cell origin, Cell start, bool *reachable)
+{
+    int from = window_index(origin,start);
+    if (from < 0 || !walkable(g,start)) return false;
+    int queue[TOWN_SIZE*TOWN_SIZE];
+    queue[0] = from;
+    reachable[from] = true;
+    bool edge = false;
+    for (int i = 0, count = 1; i < count; ++i) {
+        for (int j = 0; j < 4; ++j) {
+            int x = queue[i]%TOWN_SIZE+dirs[j].x, y = queue[i]/TOWN_SIZE+dirs[j].y;
+            if ((unsigned)x >= TOWN_SIZE || (unsigned)y >= TOWN_SIZE) {
+                edge = true;
+                continue;
+            }
+            int slot = y*TOWN_SIZE+x;
+            Cell c = {origin.x+x,origin.y+y};
+            if (reachable[slot] || !walkable(g,c) || clearing(&g->day,c)) continue;
+            reachable[slot] = true;
+            queue[count++] = slot;
+        }
+    }
+    return edge;
+}
+
 // Door tests for local approaches on either side of a parcel boundary.
 static bool beside(Cell c, Destination target)
 {
@@ -545,22 +577,43 @@ static void drift(Game *g, int trip)
     ++trail->ticks;
 }
 
-// A friend across town might otherwise spend the entire six seconds at
-// 20x running to Kevin. Use the street's bubble arrival on a clear flank
-// when joining from afar, including on load. Nearby friends run up as usual.
+// A narrow strip of signed parcels can connect two nearby cells by a
+// detour outside the local window. Only an exact route proves that link.
+static bool city_detour(const Game *g, Cell from, Cell to)
+{
+    CityRoute route = city_route_cell(g->city,from,to);
+    bool found = route.status == CITY_ROUTE_ENTRANCE;
+    city_route_free(&route);
+    return found;
+}
+
+// A friend across town might spend all six seconds at 20x running to Kevin.
+// Bubble onto a clear flank in his component. A layout edit can cut off
+// even a nearby friend or reverse an unfinished hop back into a pocket.
 static void join_kevin(Game *g, int who)
 {
     Walker *w = &g->walkers[who];
     Cell lead = g->walkers[KEVIN].cell;
-    if (abs(w->cell.x-lead.x)+abs(w->cell.y-lead.y) <= 6) return;
+    Cell root = landing_cell(&g->walkers[KEVIN]), origin = window_origin(g,lead);
+    if (clearing(&g->day,root)) return;
+    bool reachable[TOWN_SIZE*TOWN_SIZE] = {0};
+    bool detour = walk_component(g,origin,root,reachable) && expanded(g);
+    if (llabs((int64_t)w->cell.x-lead.x)+llabs((int64_t)w->cell.y-lead.y) <= 6) {
+        Cell end = landing_cell(w);
+        int slot = window_index(origin,end);
+        if ((slot >= 0 && reachable[slot]) || (detour && city_detour(g,end,root))) return;
+    }
     int side = who == SPONGEBOB ? -1 : 1;
     int best = INT_MAX;
     Cell landing = w->cell;
     for (int y = -4; y <= 4; ++y)
         for (int x = -4; x <= 4; ++x) {
-            Cell c = {lead.x+x,lead.y+y};
             int cost = abs(x-2*side)+abs(y+2*side);
-            if (cost >= best || !clear_mark(g,who,c)) continue;
+            int dx = lead.x-origin.x+x, dy = lead.y-origin.y+y;
+            if (cost >= best || (unsigned)dx >= TOWN_SIZE || (unsigned)dy >= TOWN_SIZE) continue;
+            Cell c = {origin.x+dx,origin.y+dy};
+            if (!clear_mark(g,who,c)) continue;
+            if (!reachable[dy*TOWN_SIZE+dx] && !(detour && city_detour(g,c,root))) continue;
             best = cost;
             landing = c;
         }
@@ -1792,34 +1845,17 @@ static bool valid_stride(const Walker *w)
                            w->elapsed > 0 && w->elapsed < w->duration);
 }
 
-static Cell landing_cell(const Walker *w)
-{
-    return w->elapsed ? w->route[w->remaining-1] : w->cell;
-}
-
 // Both approaches and the escape lane must share a connected patch of
 // ground. Moving traffic is checked separately, one hop at a time.
 static bool escape_lane(Game *g)
 {
     bool reachable[TOWN_SIZE*TOWN_SIZE] = {0};
-    Cell queue[TOWN_SIZE*TOWN_SIZE];
     Cell start = landing_cell(&g->walkers[KRABS]), other = landing_cell(&g->walkers[PLANKTON]);
     Destination shop = destination(g,KRABS);
     Cell origin = window_origin(g,(Cell){shop.house.x,shop.house.y});
-    int from = window_index(origin,start), to = window_index(origin,other);
-    if (from < 0 || to < 0 || !walkable(g,start) || !walkable(g,other)) return false;
-    queue[0] = start;
-    reachable[from] = true;
-    int count = 1;
-    for (int i = 0; i < count; ++i) {
-        for (int j = 0; j < 4; ++j) {
-            Cell c = {queue[i].x+dirs[j].x,queue[i].y+dirs[j].y};
-            int slot = window_index(origin,c);
-            if (slot < 0 || reachable[slot] || !walkable(g,c) || clearing(&g->day,c)) continue;
-            reachable[slot] = true;
-            queue[count++] = c;
-        }
-    }
+    int to = window_index(origin,other);
+    if (to < 0 || !walkable(g,other)) return false;
+    walk_component(g,origin,start,reachable);
     if (!reachable[to]) return false;
     Vector2 entrance = door(shop);
     Footprint f = oriented(footprints[KRUSTY_KRAB],shop.facing);

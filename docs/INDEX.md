@@ -612,6 +612,14 @@ both. Catching a rare target adds 2 jars. Drag meals to anyone on the trip.
 One claim frees the crew, counts one catch and starts the two-minute town
 team cooldown. Solo and Fields cooldowns are separate.
 
+In `src/render/walk.c`, `join_kevin` keeps the usual flank order but only
+accepts clear landings connected to Kevin by cardinal steps. `walk_component`
+shares the escape lane’s 36×36 search. On signed land, `city_route_cell`
+can confirm a detour beyond that window. A nearby friend keeps walking
+unless cut off. With no safe landing, the chase continues from the friend’s
+current position. `tests/expedition_test.c` covers open and enclosed plots,
+a blocked stride, a long detour, walking after collection and a solo chase.
+
 **Recipe discovery:** Q → Bakery follows five goals after Dave's first
 delivery. Build the Bakery to make plain Toast (10 coins, 30 seconds).
 Serve Mr. Krabs his current meal. His next wish is Toast; drag plain Toast
