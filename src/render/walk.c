@@ -18,7 +18,9 @@ static const struct { float stroll_seconds; int return_ticks; } pace[RESIDENT_CO
     [OFFICER_TALL] = {.72f,19}, [OFFICER_SHORT] = {.81f,22}, [NEPTUNE] = {.83f,22},
     [PEARL] = {.8f,21}, [GENE] = {.84f,23}, [MAN_RAY] = {.76f,20},
     [FRANK] = {.85f,23}, [MARTHA] = {.76f,20}, [TOMMY] = {.78f,21},
-    [BILL] = {.87f,24}, [SQUILLIAM] = {.5f,15}, [KEVIN] = {.67f,18}, [REG] = {.66f,18}
+    [BILL] = {.87f,24}, [SQUILLIAM] = {.5f,15}, [KEVIN] = {.67f,18}, [REG] = {.66f,18},
+    [JOHN] = {.85f,23}, [SUSIE] = {.76f,20}, [TYLER] = {.78f,21},
+    [SOPHIE] = {.76f,20}, [LENNY] = {.87f,24}, [BOB] = {.78f,21}
 };
 
 typedef struct { Object house; int facing; } Destination;
@@ -88,7 +90,7 @@ static bool museum_trip(const FirstDay *day, int who)
 static int work_venue(const FirstDay *d, int who)
 {
     if (contest_member(d,who) || allowance_member(d,who) || critic_busy(d,who)) return -1;
-    if (who == BILL) return -1; // He has lunch there.
+    if (who == BILL || who == LENNY) return -1; // They go there for the Krabby Patties.
     if (who == JUDY && d->museum_visit) return MUSEUM_LOT+1;
     if (who == DAVE && d->movie) return CINEMA_LOT+1;
     return 0;
@@ -103,8 +105,8 @@ static bool use_door_route(const FirstDay *d, int who)
     if (who == DAVE)
         return d->movie && d->work[DAVE].phase == WORK_GOING &&
                (d->gene_joined || d->outing.kind == MOVIE_NIGHT);
-    // His own front door is on the street like those of the other fish.
-    if (who == BILL && d->work[BILL].phase == WORK_GOING) return true;
+    // Bill and Lenny take the door route only when heading to the restaurant.
+    if ((who == BILL || who == LENNY) && d->work[who].phase == WORK_GOING) return true;
     return is_officer(who) || outing_busy(d,who) || contest_member(d,who) || allowance_member(d,who) ||
            who == GENE || who == NEPTUNE || (who == JUDY && d->museum_visit);
 }

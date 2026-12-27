@@ -104,10 +104,10 @@ static void specials(void)
     CHECK(sale_price(d,BANANA_BREAD) == 23 && sale_price(d,KELP_FRIES) == 26);
     for (int who = 0; who < RESIDENT_COUNT; ++who) {
         bool bread = who == SPONGEBOB || who == DAVE || who == LARRY || who == GENE || who == MARTHA ||
-                     who == KEVIN || who == REG;
+                     who == KEVIN || who == REG || who == SUSIE || who == SOPHIE;
         CHECK(!!preference_weight(who,BANANA_BREAD) == bread);
         CHECK(unit_accepts_food(resident_unit(who),BANANA_BREAD) == bread);
-        bool accepts_fries = who == SANDY || who == PEARL || who == REG;
+        bool accepts_fries = who == SANDY || who == PEARL || who == REG || who == LENNY;
         CHECK(!!preference_weight(who,KELP_FRIES) == accepts_fries);
         CHECK(unit_accepts_food(resident_unit(who),KELP_FRIES) == accepts_fries);
     }

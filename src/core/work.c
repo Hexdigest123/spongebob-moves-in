@@ -52,7 +52,14 @@ static const struct {
     [BILL] = {"Krabby Patty lunch", 300*SIM_HZ, {11,5,0}, WORK_INSIDE, true}, // Tasks.csv 27, at the Krusty Krab
     [SQUILLIAM] = {"Groom unibrow", 300*SIM_HZ, {11,5,0}, WORK_OUTSIDE, false}, // Tasks.csv 126
     [KEVIN] = {"Sell ointment", 60*SIM_HZ, {6,3,0}, WORK_OUTSIDE, true}, // Tasks.csv 150, in his yard
-    [REG] = {"Keep out the weenies", REG_JOB_TICKS, {85,26,0}, WORK_OUTSIDE, true} // Tasks.csv 133, at his door
+    [REG] = {"Keep out the weenies", REG_JOB_TICKS, {85,26,0}, WORK_OUTSIDE, true}, // Tasks.csv 133, at his door
+    // Tasks.csv 80, 114, 123, 135, 142 and 157. Lenny is at the Krusty Krab, the others are at home.
+    [JOHN]   = {"Rifle through sofa",  300*SIM_HZ, {11,5,0}, WORK_INSIDE, true},
+    [SUSIE]  = {"Write stern letter",  SUSIE_JOB_TICKS, {65,14,0}, WORK_INSIDE, true},
+    [TYLER]  = {"Tie Goody Two-Shoes", 300*SIM_HZ, {11,5,0}, WORK_INSIDE, true},
+    [SOPHIE] = {"Let out a belch",     300*SIM_HZ, {11,5,0}, WORK_INSIDE, true},
+    [LENNY]  = {"Meep for patties",    300*SIM_HZ, {11,5,0}, WORK_INSIDE, true},
+    [BOB]    = {"Clean fin-gernails",  300*SIM_HZ, {11,5,0}, WORK_INSIDE, true}
 };
 
 static bool worker(int who)
@@ -244,7 +251,8 @@ static const struct {
 static const bool pupils[RESIDENT_COUNT] = {
     [DAVE]=true, [PATRICK]=true, [JUDY]=true, [HARRY]=true, [SANDY]=true, [SPONGEBOB]=true,
     [SQUIDWARD]=true, [LARRY]=true, [FRANK]=true, [MARTHA]=true, [TOMMY]=true,
-    [BILL]=true, [SQUILLIAM]=true, [KEVIN]=true, [REG]=true
+    [BILL]=true, [SQUILLIAM]=true, [KEVIN]=true, [REG]=true,
+    [JOHN]=true, [SUSIE]=true, [TYLER]=true, [SOPHIE]=true, [LENNY]=true, [BOB]=true
 };
 
 int school_duration(int kind)

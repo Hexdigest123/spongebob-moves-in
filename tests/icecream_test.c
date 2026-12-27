@@ -131,7 +131,8 @@ static void wishes(void)
     FirstDay *d = &game.day;
     for (int i = 0; i < RESIDENT_COUNT; ++i) {
         bool accepts = i == DAVE || i == SPONGEBOB;
-        bool shake = accepts || i == NEPTUNE || i == FRANK || i == MARTHA || i == KEVIN || i == REG;
+        bool shake = accepts || i == NEPTUNE || i == FRANK || i == MARTHA || i == KEVIN || i == REG ||
+                     i == SOPHIE;
         CHECK(!!preference_weight(i,SEA_SALT) == (accepts || i == KEVIN));
         CHECK(!!preference_weight(i,SALTY_BANANA) == shake);
         CHECK(unit_accepts_food(resident_unit(i),SALTY_BANANA) == shake);

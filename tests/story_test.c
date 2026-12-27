@@ -584,7 +584,7 @@ static void check_celebrations(void)
     CHECK(celebration_frame(&game,KRABS) == 0);
     for (int i = 0; i < RESIDENT_COUNT; ++i) {
         bool ordinary = i == DAVE || i == JUDY || i == HARRY || i == SQUIDWARD ||
-                        is_bot(i) || is_officer(i) || (i >= FRANK && i < KEVIN);
+                        is_bot(i) || is_officer(i) || (i >= FRANK && i < KEVIN) || i >= JOHN;
         CHECK(!game.meals[i].left && game.celebration_left[i] == (ordinary ? 0 : 54));
         if (!ordinary) CHECK(!ui_activity_available(&game,i));
     }

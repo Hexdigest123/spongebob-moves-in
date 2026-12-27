@@ -4,7 +4,7 @@
 #include <stddef.h>
 
 static const int pupils[] = {DAVE,PATRICK,JUDY,HARRY,SANDY,SPONGEBOB,SQUIDWARD,LARRY,FRANK,MARTHA,TOMMY,
-                             BILL,SQUILLIAM,KEVIN,REG};
+                             BILL,SQUILLIAM,KEVIN,REG,JOHN,SUSIE,TYLER,SOPHIE,LENNY,BOB};
 enum { PUPILS = sizeof pupils/sizeof *pupils };
 
 int school_roster_pages(void)

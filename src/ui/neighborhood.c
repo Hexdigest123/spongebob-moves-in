@@ -148,6 +148,12 @@ static const char *card_hint(const Game *g, int lot, bool unlocked)
         if (lot == SQUILLIAM_LOT) return "Finish Squidward's quest";
         if (lot == KEVIN_LOT) return TextFormat("%d of %d catches",d->fishing_done,KEVIN_CATCHES);
         if (lot == REG_LOT) return TextFormat("Level %d + Bakery",REG_LEVEL);
+        if (lot == JOHN_LOT) return TextFormat("Level %d + Tommy's house",JOHN_LEVEL);
+        if (lot == SUSIE_LOT) return TextFormat("Level %d + John's house",SUSIE_LEVEL);
+        if (lot == TYLER_LOT) return TextFormat("Level %d + Susie's house",TYLER_LEVEL);
+        if (lot == SOPHIE_LOT) return TextFormat("Level %d + Tyler's house",SOPHIE_LEVEL);
+        if (lot == LENNY_LOT) return TextFormat("Level %d + Sophie's house",LENNY_LEVEL);
+        if (lot == BOB_LOT) return TextFormat("Level %d + Lenny's house",BOB_LEVEL);
         if (lot == MARKET_LOT) return "Open the Net Store";
         if (lot == JUICE_LOT) return "Open Barg'N-Mart";
         if (lot == ICE_CREAM_LOT) return "Level 23 + Pineapple";
@@ -434,7 +440,7 @@ static void places_cards(Ui *ui, int page)
     // Roughly in the order they become available.
     static const int homes[] = {BILL_LOT,SANDY_LOT,JUDY_LOT,HARRY_LOT,ANCHOR_LOT,
                                 FRANK_LOT,MARTHA_LOT,TOMMY_LOT,SQUILLIAM_LOT,
-                                KEVIN_LOT,REG_LOT};
+                                KEVIN_LOT,REG_LOT,JOHN_LOT,SUSIE_LOT,TYLER_LOT,SOPHIE_LOT,LENNY_LOT,BOB_LOT};
     enum { HOMES = sizeof homes/sizeof *homes, HOME_PAGES = 1+(HOMES-1)/HOMES_PER_PAGE };
     _Static_assert(HOME_PAGES == MORE_HOMES_PAGE-HOMES_PAGE+1, "Match the pages of homes");
     static const int places[] = {FIELDS_LOT,LAGOON_LOT,TICKI_LOT,CINEMA_LOT};

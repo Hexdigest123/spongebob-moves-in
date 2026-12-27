@@ -8,13 +8,17 @@
 
 typedef enum { KRABS, SPONGEBOB, DAVE, PATRICK, SQUIDWARD, SANDY, JUDY, HARRY, PLANKTON, LARRY,
                PUFF, BOT_RED, BOT_GREEN, BOT_BLUE, OFFICER_TALL, OFFICER_SHORT, NEPTUNE, PEARL,
-               GENE, MAN_RAY, FRANK, MARTHA, TOMMY, BILL, SQUILLIAM, KEVIN, REG, RESIDENT_COUNT } Resident;
+               GENE, MAN_RAY, FRANK, MARTHA, TOMMY, BILL, SQUILLIAM, KEVIN, REG,
+               JOHN, SUSIE, TYLER, SOPHIE, LENNY, BOB, RESIDENT_COUNT } Resident;
 // Sets of residents are 64-bit masks.
 static inline uint64_t resident_bit(int who) { return UINT64_C(1) << who; }
 _Static_assert(RESIDENT_COUNT <= 64, "Extend the resident masks");
 static inline bool is_bot(int who) { return who >= BOT_RED && who <= BOT_BLUE; }
 static inline bool is_officer(int who) { return who == OFFICER_TALL || who == OFFICER_SHORT; }
-static inline bool is_household(int who) { return who >= FRANK && who <= TOMMY; }
+static inline bool is_household(int who)
+{
+    return (who >= FRANK && who <= TOMMY) || (who >= JOHN && who <= BOB && who != LENNY);
+}
 typedef enum {
     PINEAPPLE_LOT, DAVE_LOT, BAKERY_LOT, PATRICK_LOT, SQUIDWARD_LOT, NET_LOT,
     FIELDS_LOT, SANDY_LOT, JUDY_LOT, HARRY_LOT, MARKET_LOT, JUICE_LOT,
@@ -25,7 +29,8 @@ typedef enum {
     WORKSHOP_LOT, POLICE_LOT, KELPSHAKE_LOT, TICKI_LOT, ICE_CREAM_LOT,
     FLOWER_LOT, PERFUME_LOT, FIRST_POT, LAST_POT = FIRST_POT + POT_COUNT - 1, ANCHOR_LOT,
     // From Frank's house on, homes follow the order of their residents.
-    JAIL_LOT, FRANK_LOT, MARTHA_LOT, TOMMY_LOT, BILL_LOT, SQUILLIAM_LOT, KEVIN_LOT, REG_LOT, FIRST_CITY_POT,
+    JAIL_LOT, FRANK_LOT, MARTHA_LOT, TOMMY_LOT, BILL_LOT, SQUILLIAM_LOT, KEVIN_LOT, REG_LOT,
+    JOHN_LOT, SUSIE_LOT, TYLER_LOT, SOPHIE_LOT, LENNY_LOT, BOB_LOT, FIRST_CITY_POT,
     LAST_CITY_POT = FIRST_CITY_POT + CITY_POTS - 1, LOT_COUNT
 } Lot;
 // One bit per lot before FIRST_CITY_POT. An ordinary integer to all code that
@@ -125,6 +130,13 @@ enum { NEWCOMERS = SQUILLIAM-BILL+1, BILL_LINES = 5, SQUILLIAM_LINES = 4, LINES_
 // Kevin comes for the jellyfishing: 25 catches collected, in town or at the Fields.
 enum { KEVIN_CATCHES = 25, KEVIN_PRICE = 80000, KEVIN_RENT_TICKS = 28800*SIM_HZ,
        REG_LEVEL = 21, REG_PRICE = 28000, REG_RENT_TICKS = 43200*SIM_HZ, REG_JOB_TICKS = 90*60*SIM_HZ };
+// These six wait for each other again, starting with Tommy's house.
+enum { JOHN_LEVEL = 12, JOHN_PRICE = 2400, JOHN_RENT_TICKS = 10800*SIM_HZ,
+       SUSIE_LEVEL = 17, SUSIE_PRICE = 11000, SUSIE_RENT_TICKS = 1800*SIM_HZ, SUSIE_JOB_TICKS = 60*60*SIM_HZ,
+       TYLER_LEVEL = 19, TYLER_PRICE = 16000, TYLER_RENT_TICKS = 1800*SIM_HZ,
+       SOPHIE_LEVEL = 22, SOPHIE_PRICE = 32000, SOPHIE_RENT_TICKS = 10800*SIM_HZ,
+       LENNY_LEVEL = 24, LENNY_PRICE = 65000, LENNY_RENT_TICKS = 21600*SIM_HZ,
+       BOB_LEVEL = 28, BOB_PRICE = 100000, BOB_RENT_TICKS = 86400*SIM_HZ };
 enum { DRUM_TICKS = 60*60*SIM_HZ };
 enum { CHUMINATOR_PRICE=500, LAB_TICKS=15*60*SIM_HZ, PARTS_LIMIT=20 };
 enum { WORKSHOP_PRICE=500, WORKSHOP_RENT_TICKS=21600*SIM_HZ, BOT_JOB_TICKS=60*60*SIM_HZ };

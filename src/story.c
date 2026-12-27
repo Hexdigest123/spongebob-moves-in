@@ -1251,6 +1251,12 @@ void story_click(Game *g, int index)
     case TOWER_HOME: story_action(g,(Action){ACT_RENT,SQUILLIAM_LOT}); break;
     case JELLY_STAND: story_action(g,(Action){ACT_RENT,KEVIN_LOT}); break;
     case SALTY_SPITOON: story_action(g,(Action){ACT_RENT,REG_LOT}); break;
+    case JOHN_HOME: story_action(g,(Action){ACT_RENT,JOHN_LOT}); break;
+    case SUSIE_HOME: story_action(g,(Action){ACT_RENT,SUSIE_LOT}); break;
+    case TYLER_HOME: story_action(g,(Action){ACT_RENT,TYLER_LOT}); break;
+    case SOPHIE_HOME: story_action(g,(Action){ACT_RENT,SOPHIE_LOT}); break;
+    case LENNY_HOME: story_action(g,(Action){ACT_RENT,LENNY_LOT}); break;
+    case BOB_HOME: story_action(g,(Action){ACT_RENT,BOB_LOT}); break;
     case ANCHOR_HOME: story_action(g,(Action){ACT_RENT,ANCHOR_LOT}); break;
     case BOATING_SCHOOL:
         story_action(g,(Action){ACT_SCHOOL_PANEL,g->day.school.kind ? g->day.school.kind : DRIVING});
@@ -1543,7 +1549,7 @@ static void work_action(Game *g, Action action)
         if (!resident_available(g,who) || reacting(g,who) || !day_work_start(d,who)) return;
         if (is_bot(who)) g->bot_start[who-BOT_RED] = g->clock.ticks;
         if (d->work[who].phase == WORK_GOING) {
-            int kind = who == KRABS || who == BILL ? KRUSTY_KRAB : lot_kinds[day_home_lot(who)];
+            int kind = who == KRABS || who == BILL || who == LENNY ? KRUSTY_KRAB : lot_kinds[day_home_lot(who)];
             if (follow_worker(g->work_return)) find_building(g,kind);
             editor_message(g,is_officer(who) ? TextFormat("%s is heading to the Police Station!",resident_names[who]) :
                              who == KRABS ? "Mr. Krabs is heading to the Krusty Krab." :
@@ -1560,6 +1566,12 @@ static void work_action(Game *g, Action action)
                              who == TOMMY ? "Tommy is heading home to polish the monocle." :
                              who == KEVIN ? "Kevin is heading to his stand to sell ointment." :
                              who == REG ? "Reg is heading to the Salty Spitoon to keep out the weenies." :
+                             who == JOHN ? "John is heading home to rifle through the sofa." :
+                             who == SUSIE ? "Susie is heading home to write a stern letter." :
+                             who == TYLER ? "Tyler is heading home to tie his Goody Two-Shoes." :
+                             who == SOPHIE ? "Sophie is heading home to let out a belch." :
+                             who == LENNY ? "Lenny is heading to the Krusty Krab to meep for patties." :
+                             who == BOB ? "Bob is heading home to clean his fin-gernails." :
                                             TextFormat("%s is heading to work.",resident_names[who]));
         } else {
             if (g->work_return == NO_PANEL) {
