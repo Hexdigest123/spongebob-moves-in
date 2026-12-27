@@ -1,6 +1,6 @@
 /* HEX-581: fixed-seed Story simulation must agree across camera paths.
  * --repro runs just the two-resident regression. --benchmark times three runs.
- * --city 64, 256 or 1024 replays ten minutes with all 88 shops and 55 stocked counters.
+ * --city 64, 256 or 1024 replays ten minutes with all 96 shops and 60 stocked counters.
  * No window, devices, platform input, save files or wall-clock progression. */
 #ifndef _WIN32
 #define _POSIX_C_SOURCE 200809L
@@ -629,12 +629,12 @@ static void busy_streets(Game *g, int width, int homes)
     CityProgress progress = city_progress(c);
     CHECK(progress.homes == (uint64_t)homes && progress.meals == PREVIOUS);
     int plots = city_plot_limit(c,d), trees = city_orchard_capacity(c,d), pots = city_pot_limit(c,d);
-    CHECK(plots == 132 && trees == 264 && pots == 66);
+    CHECK(plots == 144 && trees == 288 && pots == 72);
     int site = 0;
     for (int i = day_slots(d,FARM); i < plots; ++i) plant(g,site++,GARDEN);
     for (int i = day_trees(d,-1); i < trees; ++i) plant(g,site++,APPLE_TREE+i%TREE_TYPES);
     for (int i = day_slots(d,POTS); i < pots; ++i) plant(g,site++,FLOWER_POT);
-    CHECK(site == 454 && site <= 12*SHOP_BLOCKS);
+    CHECK(site == 496 && site <= 12*SHOP_BLOCKS);
     CHECK(day_slots(d,FARM) == plots && day_trees(d,-1) == trees && day_slots(d,POTS) == pots);
 
     for (int i = 0; i < EXTRAS; ++i) {
