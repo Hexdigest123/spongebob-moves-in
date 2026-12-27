@@ -350,6 +350,9 @@ static void story_bounds(Game *game)
 
 void editor_update(Game *game, const Art *art, float dt)
 {
+    // Refocus can close production before the first live tick. Consume that
+    // input so a press on the old Confirm can't click through to Holidays.
+    if (editor_expire_season_preview(game)) return;
     if (game->review_repeat > 0)
         game->review_repeat = game->panel == game->review_panel ? game->review_repeat-dt : 0;
     // Keep the fallback tab selected if a missing page later reappears.

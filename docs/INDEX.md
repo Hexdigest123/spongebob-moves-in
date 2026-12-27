@@ -313,8 +313,10 @@ Ten gifts follow at 60, 120 … 600 bottles and four more at 720, 840, 960 and
 1,080. Click one on the track to take it to B → Decor → Storage. With two
 visits a day of half an hour, a simulated town has ten gifts on day 11 and
 all fourteen on day 19. At local midnight after January 6, production stops
-and no new job can start, even with a panel open. The shooter, Stan and the
-snow leave when the current interaction ends. Running jobs finish and wait for pickup, loaded bottles count
+and no new job can start, even with a panel open. `editor_expire_season_preview`
+returns a first placement to the closed Holidays panel, including before the
+first click or Enter on refocus. Ordinary moves can finish. The shooter, Stan
+and snow leave when the current interaction ends. Running jobs finish and wait for pickup, loaded bottles count
 and gifts that were reached go to storage by themselves. What was won stays.
 Uncollected jobs pay automatically when the next event starts, including
 any outfit earned by the job. A full wallet leaves the coins and XP due

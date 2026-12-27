@@ -792,6 +792,72 @@ static void midnight(void)
     after_the_end();
 }
 
+static void placement_cutoff(bool pinned, bool refocus, bool enter, const char *folder)
+{
+    found(true,true);
+    skip_to(G_PLACE);
+    listen(TALK_WINTER+G_PLACE);
+    game.local_date = 20270106;
+    choose(ACT_SEASON_PLACE,ANY);
+    Vector2 at = aim(YARD);
+    if (pinned) {
+        click(at);
+        CHECK(find(ACT_CONFIRM,ANY,&at));
+    }
+    live(1);
+    CHECK(game.tool == PLACE && game.season_prop && game.pinned == pinned && season_can_place(day));
+    int coins = day->kitchen.coins, xp = day->kitchen.xp;
+    // A held click straddles midnight. On refocus the first input arrives
+    // after the loop's calendar check but before any simulation tick.
+    if (!refocus && !enter) {
+        frame(at,PRESS);
+        CHECK(game.pressed);
+    }
+    game.local_date = 20270107;
+    if (refocus) {
+        editor_cancel_pointer(&game);
+        CHECK(season_close(day,game.local_date,0));
+    } else {
+        live(1);
+        CHECK(game.panel == SEASON_PANEL && !game.pressed && !offered(ACT_CONFIRM,ANY));
+    }
+    if (enter) press(KEY_ENTER);
+    else if (refocus) click(at);
+    else frame(at,RELEASE);
+    CHECK(day->season.closed && !season_can_place(day) && !day->season.placed);
+    CHECK(game.panel == SEASON_PANEL && game.tool == BROWSE && !game.season_prop && !game.pinned);
+    CHECK(!game.pressed && !game.message_time && !offered(ACT_CONFIRM,ANY) && !offered(ACT_SEASON_PLACE,ANY));
+    CHECK(offered(ACT_CLOSE,ANY) && !city_at(game.city,YARD));
+    if (folder) {
+        away();
+        keep(folder,"75-expired-placement");
+    }
+    press(KEY_ESCAPE);
+    live(1);
+    CHECK(day->season.over && !day->season.placed && !day->season.count && day_valid(day));
+    CHECK(day->kitchen.coins == coins && day->kitchen.xp == xp && !prize_count(day,-1));
+}
+
+static void move_at_midnight(void)
+{
+    found(true,true);
+    skip_to(G_FIRST);
+    listen(TALK_WINTER+G_FIRST);
+    press(KEY_ESCAPE);
+    press(KEY_E);
+    show(SITE.x,SITE.y,ZOOM_HOME);
+    click(cell_screen(game.camera,SITE.x,SITE.y));
+    CHECK(game.tool == PLACE && game.moving == season_index(day,&game.town) && !game.season_prop);
+    click(aim(YARD));
+    game.local_date = 20270107;
+    live(1);
+    CHECK(game.pinned && day->season.closed && offered(ACT_CONFIRM,ANY));
+    press(KEY_ENTER);
+    CHECK(game.tool == BROWSE && same(shooter_cell(),YARD) && city_at(game.city,YARD));
+    live(1);
+    CHECK(day->season.over && !city_at(game.city,YARD) && day_valid(day));
+}
+
 static void panel_cutoff(const char *folder)
 {
     found(true,true);
@@ -1471,6 +1537,7 @@ static void pictures(const char *folder)
     holiday_clothes(folder);
     enclosed_shooter(folder);
     panel_cutoff(folder);
+    placement_cutoff(true,true,false,folder);
 }
 
 // A launch of three bottles, 30 frames a second
@@ -1507,6 +1574,8 @@ int main(int argc, char **argv)
         story();
         moving();
         midnight();
+        for (int i = 0; i < 8; ++i) placement_cutoff(i&1,i&2,i&4,NULL);
+        move_at_midnight();
         panel_cutoff(NULL);
         summer();
         ended_treats();

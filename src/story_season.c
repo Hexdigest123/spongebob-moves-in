@@ -199,6 +199,7 @@ void season_live(Game *g, int ticks, bool waiting)
 {
     if (g->mode != STORY || ticks <= 0) return;
     g->dirty |= season_close(&g->day,g->local_date,0);
+    editor_expire_season_preview(g);
     if (calm(g,waiting)) turn_page(g);
     street(g,ticks);
     if (calm(g,waiting)) speak(g);

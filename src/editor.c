@@ -351,6 +351,16 @@ static void back(Game *game)
     }
 }
 
+bool editor_expire_season_preview(Game *game)
+{
+    // Only the first placement is an offer. Moving an existing building can finish.
+    if (!game->season_prop || game->tool != PLACE || game->panel != NO_PANEL ||
+        season_can_place(&game->day)) return false;
+    game->pressed = game->panning = game->over_world = false;
+    back(game);
+    return true;
+}
+
 static void story_land_tool(Game *game, ActionType action)
 {
     if (game->tool != BROWSE && game->tool != ROADS && game->tool != CLEAR_BRUSH) return;
