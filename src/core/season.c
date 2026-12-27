@@ -168,15 +168,17 @@ static void finish(FirstDay *day)
     hand_over(day);
 }
 
+static void complete_task(FirstDay *day, int slot, const SeasonTask *task);
+
 static void begin(FirstDay *day, int id, int opened)
 {
     Season *s = &day->season, next = {.id=id,.opened=opened};
-    // Pay what still waits from the last event.
+    // The last pickup can still finish a goal and earn its outfit.
     for (int i = 0; i < SEASON_HANDS; ++i) {
         if (!s->jobs[i].task) continue;
         const SeasonTask *task = &season_def(day)->tasks[s->jobs[i].task-1];
         day_credit(day,task->reward);
-        earn(s,task->count);
+        complete_task(day,i,task);
     }
     hand_over(day);
     memcpy(next.owed,s->owed,sizeof next.owed);
@@ -385,18 +387,22 @@ bool season_task_start(FirstDay *day, int task)
     return false;
 }
 
+static void complete_task(FirstDay *day, int slot, const SeasonTask *task)
+{
+    Season *s = &day->season;
+    if (!task->opens) s->done |= goal_bit(day,s->jobs[slot].task-1);
+    s->jobs[slot] = (SeasonJob){0};
+    earn(s,task->count);
+    settle_goal(day);
+}
+
 bool season_task_claim(FirstDay *day, int who, SeasonPay *paid)
 {
     int slot = slot_of(day,who);
     if (slot < 0 || day->season.jobs[slot].job.phase != WORK_READY) return false;
     const SeasonTask *task = task_of(day,slot);
-    int bit = task->opens ? 0 : goal_bit(day,day->season.jobs[slot].task-1);
     if (!day_credit(day,task->reward)) return false;
-    Season *s = &day->season;
-    s->jobs[slot] = (SeasonJob){0};
-    earn(s,task->count);
-    if (bit) s->done |= bit;
-    settle_goal(day);
+    complete_task(day,slot,task);
     hand_over(day);
     if (paid) *paid = (SeasonPay){task->reward,task->count};
     return true;
@@ -604,6 +610,8 @@ bool season_valid(const FirstDay *day)
     int site = 0;
     while (site < def->goal_count && def->goals[site].type != GOAL_PLACE) ++site;
     if (s->placed != (!s->over && s->goal > site)) return false;
+    // Finishing removes the building but leaves both the goal and its turn recorded.
+    if (partner(s->id) && ((day->season_kept.held >> s->id) & 1u) != (!def->prop || s->goal > site)) return false;
     if (!s->placed ? s->x || s->y || s->loaded || s->loading :
         s->loaded < 0 || s->loaded > def->load_limit || s->loading < 0 || s->loading > load_ticks(def) ||
         (s->loaded == def->load_limit) != !s->loading) return false;

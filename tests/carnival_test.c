@@ -362,6 +362,30 @@ static void calendar(void)
     }
 }
 
+// Neither actor, or just one, collected before winter. The last pickup
+// completes the goal even if the player never opens February's farewell.
+static void left_behind(void)
+{
+    for (int picked = 0; picked <= 1; ++picked) {
+        small();
+        start(FEB,3);
+        scene(TRY);
+        int xp = day.kitchen.xp;
+        CHECK(season_task_start(&day,task(PATRICK,4,false)));
+        CHECK(season_task_start(&day,task(SPONGEBOB,4,false)));
+        CHECK(season_date(&day,MARCH) == SEASON_ENDED);
+        if (picked) CHECK(season_task_claim(&day,SPONGEBOB,NULL));
+        CHECK(!outfit_owned(&day,OUTFIT_CUPID));
+        reload();
+        CHECK(season_date(&day,20271201) == SEASON_STARTED && day.season.id == SEASON_WINTER);
+        CHECK(!day.season.count && !day.season.done && !day.season.claimed);
+        CHECK(season_date(&day,FEB) == SEASON_SAME && season_date(&day,20271201) == SEASON_SAME);
+        CHECK(!season_task_claim(&day,PATRICK,NULL) && !season_task_claim(&day,SPONGEBOB,NULL));
+        CHECK(day.kitchen.xp == xp+28 && outfit_owned(&day,OUTFIT_CUPID) && prizes_stored(&day,TICKET_BOOTH) == 1);
+        reload();
+    }
+}
+
 static const int costs[] = {130,300,600,900,1200,1500,1800,2100,2400,2700,3000,4000,5000};
 static const int kinds[] = {TICKET_BOOTH,BALLOON_CART,CARNIVAL_TENT_1,KISSING_BOOTH,TOSS_A_CLAM,THE_MITTEN,
                             FUN_HOUSE,BUDDY_BOUNCE,SAUCER_RIDE,MERRY_GO_ROUND,0,HEART_A_WHIRL,HEART_COASTER};
@@ -571,6 +595,7 @@ static void simulate(bool big, bool once, int target)
     if (big) {
         grow(-1);
         add(JUDY_HOME);
+        add(ANCHOR_HOME);
         add(HARRY_HOME);
         add(FLOWER_SHOP);
         add(FLOWER_POT);
@@ -686,6 +711,10 @@ static void damaged(bool second)
     bad = day;
     bad.season_kept.held = (1u<<3)|(1u<<4);
     CHECK(!season_valid(&bad));
+    bad.season_kept.held = 1u<<(second ? 3 : 4);
+    CHECK(!season_valid(&bad));
+    bad.season_kept.held = 0;
+    CHECK(!season_valid(&bad));
     bad = day;
     bad.season_kept.rides = 1u<<RIDE_KINDS;
     CHECK(!season_valid(&bad));
@@ -734,6 +763,7 @@ int main(void)
     waiting();
     flowers();
     calendar();
+    left_behind();
     prizes();
     simulate(false,false,5000);
     simulate(true,false,5000);
