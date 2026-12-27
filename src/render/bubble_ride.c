@@ -1,5 +1,6 @@
 #include "game.h"
 #include "render/lighting.h"
+#include "render/outfit_art.h"
 
 #include <math.h>
 #include <stdlib.h>
@@ -198,7 +199,7 @@ void draw_giant_bubble(const Game *g, const Art *art)
         return;
     }
 
-    Rectangle b = resident_box(g,who);
+    Rectangle b = resident_shape(g,who,resident_box(g,who));
     float z = zoom_scale(g->camera.zoom), side = separation(g,who).x < 0 ? -1 : 1;
     float radius = fmaxf(63*z,.5f*hypotf(b.width,b.height)+10*z);
     Vector2 p = {b.x+b.width*.5f,b.y+b.height*.47f};
