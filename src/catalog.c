@@ -26,7 +26,7 @@ bool catalog_flippable(int kind)
 {
     return catalog_rotatable(kind) || (catalog_placeable(kind) && kind != GARDEN) ||
            kind == GOO_SIGN || kind == TICKI_SIGN || kind == FLOWER_POT || kind == PERFUME_SHOP ||
-           kind == FESTIVAL_PENNANTS;
+           kind == FESTIVAL_PENNANTS || kind == EMPTY_DUMPSTER;
 }
 
 bool catalog_rotatable(int kind)
@@ -34,7 +34,7 @@ bool catalog_rotatable(int kind)
     return (kind >= PINEAPPLE && kind <= MUSEUM) || kind == DAVE_HOME ||
            kind == NET_STORE || kind == JUDY_HOME || kind == HARRY_HOME || civilian_house_kind(kind) ||
            kind == FRANK_HOME || kind == MARTHA_HOME || kind == TOMMY_HOME || kind == BILL_HOME ||
-           kind == JELLY_STAND || kind == SALTY_SPITOON ||
+           kind == JELLY_STAND || kind == SALTY_SPITOON || kind == CONVENTION_HALL || kind == KRABS_LOCKER ||
            kind == CHUMINATOR || kind == BUBBLE_STAND || kind == WISHING_WELL ||
            kind == LIFEGUARD_TOWER || kind == WORKSHOP || kind == KELPSHAKE;
 }
@@ -84,6 +84,7 @@ const Footprint footprints[MAX_KINDS] = {
     [FESTIVAL_PENNANTS] = {1,1},
     [FRANK_HOME] = {2,2}, [MARTHA_HOME] = {2,1}, [TOMMY_HOME] = {2,2}, [BILL_HOME] = {2,2},
     [JELLY_STAND] = {4,4}, [SALTY_SPITOON] = {2,2},
+    [CONVENTION_HALL] = {3,3}, [KRABS_LOCKER] = {1,1}, [EMPTY_DUMPSTER] = {1,1},
     [DECK_BUCKET] = {1,1}, [DECK_ROPE] = {1,1}, [DECK_BARREL] = {1,1}, [DECK_CRATE] = {1,1},
     [DECK_OLD_CRATE] = {1,1}, [DECK_DRUM] = {1,1}, [DECK_LARGE_CRATE] = {1,1},
     [DECK_BARRELS] = {1,1}, [DECK_CARGO] = {1,1}, [DECK_STACK] = {1,1},
@@ -213,6 +214,9 @@ const Definition catalog[KIND_COUNT] = {
     [BILL_HOME] = {"Bill's House", "shared/frames/building_accents/FishHouse2_Green.png", 114, .79f, .42f},
     [JELLY_STAND] = {"Jelly Spotters Stand", "characters/kevin/frames/building/JellySpottersStand.png", 224, .675f, 0},
     [SALTY_SPITOON] = {"Salty Spitoon", "characters/reg/frames/building/SaltySpitoon.png", 120, .87f, .38f},
+    [CONVENTION_HALL] = {"Convention Hall", "shared/frames/obj_portraits/ConventionHall.png", 148, .84f, .45f},
+    [KRABS_LOCKER] = {"Mr. Krabs' Locker", "shared/frames/obj_portraits/KrabsNavyLocker.png", 52, .84f, .40f},
+    [EMPTY_DUMPSTER] = {"Empty Dumpster", "shared/frames/debrisdeco/Dumpster_Empty.png", 60, .73f, .40f},
 };
 
 void starter_town(Town *town)
