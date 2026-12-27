@@ -170,6 +170,128 @@ static const StoryLine scenes[TALK_COUNT][20] = {
     [TALK_SPITOON] = { // 426
         {REALTOR_SPEAKER, FACE_HAPPY, "Bikini Bottom is looking way too respectable!  Let's build the Salty Spitoon!"},
     },
+    [TALK_NAVY_3600] = { // 2116-2120, before the quest line offer at 2121
+        {KRABS, FACE_HAPPY, "SpongeBob! Me old navy shipmates are coming fer a reunion!"},
+        {SPONGEBOB, FACE_CURIOUS, "Oh no! We better get you to the gym right away!"},
+        {KRABS, FACE_ANNOYED, "What are ye talkin' about, lad?"},
+        {SPONGEBOB, FACE_CURIOUS, "You don't want your navy buddies seeing you like. . . like this, do you?"},
+        {KRABS, FACE_ANNOYED, "I'll have ye know, SpongeBob, they call me Armor Abs Krabs! And as soon as I get "
+                              "me old uniform, yer gonna see it still fits me like another shell!"},
+    },
+    [TALK_NAVY_3600_HALL] = { // 2122-2124, still 3600 (TEXT6-8)
+        {KRABS, FACE_HAPPY, "While I look fer it, go reserve the Bikini Bottom Convention Hall."},
+        {SPONGEBOB, FACE_CURIOUS, "We have one of those?"},
+        {KRABS, FACE_ANNOYED, "That be yer problem, lad, not mine."},
+    },
+    [TALK_NAVY_3602] = { // 2127-2138
+        {IRON_EYE_SPEAKER, FACE_NORMAL, "Hey you! Squid!"},
+        {SQUIDWARD, FACE_ANNOYED, "That's SquidWARD. Can I take your order?"},
+        {IRON_EYE_SPEAKER, FACE_NORMAL, "I ORDER you to go and get me Armor Abs Krabs!"},
+        {SQUIDWARD, FACE_ANNOYED, "No special requests, SIR. Just what you see on the menu."},
+        {IRON_EYE_SPEAKER, FACE_NORMAL, "I'm itchin' to punch old Eugene Krabs in the gut! He ever tell you of "
+                                        "the time I punched him so hard his eye stalks tied in a knot? HA HA HA!"},
+        {SPONGEBOB, FACE_CURIOUS, "Um. . . Mr. Krabs isn't here. . ."},
+        {SQUIDWARD, FACE_ANNOYED, "But I'll tell him you came by to relive the glory days of. . . stomach punching."},
+        {SQUIDWARD, FACE_NORMAL, "Mr. Krabs, some guy with an iron bar stuck in his eye was looking for you. . . "
+                                 "get it? He had an IRON BAR in his EYE and he couldn't SEE you anywhere. . . ?"},
+        {KRABS, FACE_HAPPY, "Iron Eye were here? He had one heck of a left jab, but it were no match fer me armor abs!"},
+        {SQUIDWARD, FACE_ANNOYED, "And he couldn't SEE. . . Oh, why do I bother?"},
+        {KRABS, FACE_CURIOUS, "But I don't want anyone to see me out of me uniform! SpongeBob, I can't find me "
+                              "navy locker anywhere in me entire hoard! Ye know what that means?"},
+        {SPONGEBOB, FACE_CURIOUS, "Oh Boy! I work more for free!"},
+    },
+    [TALK_NAVY_3604] = { // 2141-2147
+        {SPONGEBOB, FACE_CURIOUS, "Patrick, I can't find Mr. Krabs' navy locker anywhere!"},
+        {PATRICK, FACE_CURIOUS, "Hmmm. . . was it a grey box, about your height, that you could open and put stuff in?"},
+        {SPONGEBOB, FACE_HAPPY, "Yes! Where did you see it!"},
+        {PATRICK, FACE_CURIOUS, "Under the dumpster behind the Krusty Krab, with the rest of the junk "
+                                "Mr. Krabs can't get himself to throw away."},
+        {SPONGEBOB, FACE_CURIOUS, "There's a dumpster behind the Krusty Krab? And here I've just been piling up "
+                                  "our trash in closets. . . Anyway, let's go get it!"},
+        {PATRICK, FACE_NORMAL, "Oh, it's not there anymore. I took it a long time ago to use as a table by my bed. "
+                               "But then a guy saw me carrying it home and offered to buy it off me."},
+        {SPONGEBOB, FACE_CURIOUS, "Patrick, you have to go find it! I'd go with you but I have to go reserve "
+                                  "the Convention Hall. . ."},
+    },
+    [TALK_NAVY_3606] = { // 2150-2158
+        {IRON_EYE_SPEAKER, FACE_NORMAL, "Hey, you're that squishy yellow brick I saw at the Krusty Krab! "
+                                        "You find Armor Abs Krabs yet?"},
+        {SPONGEBOB, FACE_CURIOUS, "Um. . . no. . . I came to reserve the hall for your reunion--"},
+        {IRON_EYE_SPEAKER, FACE_NORMAL, "Already done! Me and Torpedo Belly here just took care of it!"},
+        {TORPEDO_BELLY_SPEAKER, FACE_NORMAL, "Hey, did Armor Abs ever tell you how I got this torpedo in my belly?"},
+        {SPONGEBOB, FACE_CURIOUS, "Erm. . . Sir. . . I don't see any torpedo in your belly. . ."},
+        {TORPEDO_BELLY_SPEAKER, FACE_NORMAL, "What, you think I'd leave it there forever?"},
+        {IRON_EYE_SPEAKER, FACE_NORMAL, "You left it in there for twenty years!"},
+        {TORPEDO_BELLY_SPEAKER, FACE_NORMAL, "I took it out eventually! Anyway, I never went back to that sandwich "
+                                             "shop again. Worst belly ache ever."},
+        {PATRICK, FACE_NORMAL, "SpongeBob, I found the locker! He said it smelled so bad he sold it again. "
+                               "I guess we have to go buy it back now?"},
+    },
+    [TALK_NAVY_3608] = { // 2161-2166
+        {KRABS, FACE_HAPPY, "Ah, me old navy locker! Thanks, lads! Let me open er up. . ."},
+        {SPONGEBOB, FACE_ANNOYED, "Oh man. . . that reeks! And it's got a skeleton in it! Who is that, Mr. Krabs?"},
+        {KRABS, FACE_NORMAL, "Hmmm. . . that looks to be Corporal Sterling. . . Heh, forgot all about that prank. . ."},
+        {KRABS, FACE_ANNOYED, "And me uniform isn't here! Where could it be?  I won't let me old chums see me "
+                              "dressed like. . . like the fast food king that I am!"},
+        {SPONGEBOB, FACE_NORMAL, "It's just as well, Mr. Krabs. It wouldn't have fit you now anyway. Let's go--"},
+        {KRABS, FACE_ANNOYED, "No, SpongeBob, it'll fit, I promise ye. It's gotta be around here somewhere. Keep at it!"},
+    },
+    [TALK_NAVY_3610] = { // 2169-2178
+        {KRABS, FACE_CURIOUS, "Iron Eye's back, and this time he brought Torpedo Belly! Go out there and distract 'em!"},
+        {IRON_EYE_SPEAKER, FACE_NORMAL, "Hey, is that you I see back there, SpongeBrick! Where's Eugene got to now?"},
+        {SPONGEBOB, FACE_CURIOUS, "Oh. . . hi. . . so. . . um. . . Say, what about that iron eye of yours? "
+                                  "I bet that's an interesting story. . ."},
+        {IRON_EYE_SPEAKER, FACE_NORMAL, "What iron eye?"},
+        {SPONGEBOB, FACE_CURIOUS, "Oh. . . Erm. . . I mean. . ."},
+        {TORPEDO_BELLY_SPEAKER, FACE_NORMAL, "HA HA HA! He's just joshing you, boy! Just know this, when you look "
+                                             "through a spyglass, it's best not to be running around at the same time!"},
+        {SPONGEBOB, FACE_HAPPY, "Oh. . . ha ha ha ha ha! Seriously, though, Mr. Krabs isn't here."},
+        {IRON_EYE_SPEAKER, FACE_NORMAL, "All righty then! I reckon just tell him we'll SEE him at the reunion! "
+                                        "Bye, SpongeBrick!"},
+        {KRABS, FACE_NORMAL, "Phew, that were close! Ye gots to find me uniform, SpongeBob! "
+                             "Did ye look in my stash under the dumpster?"},
+        {SPONGEBOB, FACE_CURIOUS, "Patrick's right? We really have a dumpster?"},
+    },
+    [TALK_NAVY_3612] = { // 2181-2186
+        {SPONGEBOB, FACE_CURIOUS, "Okay, so maybe now if I look under the dumpster, I might find more of Mr. Krab's "
+                                  "stuff? That makes no sense, but I'm out of ideas and almost out of time!"},
+        {PATRICK, FACE_CURIOUS, "You didn't tell me you were looking for Mr. Krabs' old navy uniform. "
+                                "I took it out of the locker a long time ago to wear on Halloween, but then I lost it."},
+        {SPONGEBOB, FACE_CURIOUS, "A Halloween costume? And you lost it?!"},
+        {PATRICK, FACE_NORMAL, "It's not really LOST lost. . . It's under my rock somewhere."},
+        {SPONGEBOB, FACE_ANNOYED, "You have to go find it! Right now!"},
+        {PATRICK, FACE_NORMAL, "How do you expect me to find it in this mess?"},
+    },
+    // 2188-2189 close the objective and quest line. Quest 3613 grants silently.
+    [TALK_NAVY_3614] = { // 2190
+        {KRABS, FACE_HAPPY, "Ah, me old navy uniform! Now watch, SpongeBob. . . It'll slip right on "
+                            "like an old dirty sock. . ."},
+    },
+    [TALK_NAVY_3616] = { // 2193-2199
+        {KRABS, FACE_NORMAL, "Sailor's Surprise is me Special Wish, a recipe no one craves but me, "
+                             "and only when I be wearing me Navy Uniform."},
+        {PATRICK, FACE_CURIOUS, "What was that noise? It sounded like a jacket ripping, but a lot louder."},
+        {SPONGEBOB, FACE_CURIOUS, "See, Mr. Krabs! Your jacket tore straight up the back!"},
+        {KRABS, FACE_NORMAL, "I guess I did put on a couple pounds since the good ole days."},
+        {SPONGEBOB, FACE_CURIOUS, "It's okay, Mr. Krabs, I'll tie it closed with some rope. . . . . .there, "
+                                  "it looks okay. . . From the front at least."},
+        {KRABS, FACE_NORMAL, "That'll do, SpongeBob, thank ye. I just won't turn me back on me friends!"},
+        {SPONGEBOB, FACE_HAPPY, "Ha ha ha! Good one, Mr. Krabs! Now go show your old chums you're still "
+                                "the king of manly toughness!"},
+    },
+    [TALK_NAVY_3617] = { // 2202-2207, after quest completion at 2201
+        {TORPEDO_BELLY_SPEAKER, FACE_NORMAL, "Enough, Krabs! My belly can't take no more! "
+                                             "You're going to open up my scar!"},
+        {IRON_EYE_SPEAKER, FACE_NORMAL, "You're still a tough old shell of a man, Krabs! And you've proven again "
+                                        "that you'd never turn your back on a friend!"},
+        {KRABS, FACE_NORMAL, "True, me hearties, but I can say the same of ye lot. I've seen not but yer faces "
+                             "the whole time we've been here!"},
+        {TORPEDO_BELLY_SPEAKER, FACE_NORMAL, "Well, there's a reason for that, to be perfectly honest. . . "
+                                             "We couldn't fit in our clothes from our younger days, so we can't "
+                                             "turn our backs or you'll see all the stitching!"},
+        {IRON_EYE_SPEAKER, FACE_NORMAL, "How about you, \"Armor Abs?\" Anything you want to tell us?"},
+        {KRABS, FACE_NORMAL, "I reckon I do. . . Ye should go to the gym, like I do!"},
+    },
     [TALK_BILL] = { // 40036: 846-850
         {DAVE, FACE_HAPPY, "I love this place! It's in the middle of nowhere so I can eat my burger in peace and quiet..."},
         {BILL, FACE_HAPPY, "So, this is where the delicious trail of greasy goodness is coming from?"},

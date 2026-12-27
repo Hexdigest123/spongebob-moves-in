@@ -121,6 +121,37 @@ greets Squidward once he has moved in. Each of these two plays once per
 town. An interrupted one resumes on the saved line; a finished or skipped
 one never returns.
 
+**Krabs Navy Dayz (HEX-787, dialogue only):** The map art and 72 spoken
+lines are available for the quest author. Nothing schedules them in town.
+Use `story_talk(g, scene)` at the normal free-map conversation gate,
+`story_line(scene, index)` and `story_has_next(day, scene, index)` with a
+zero-based index. `TALK_NAVY_*` in `src/core/talk.h` precedes `TALK_BILL`.
+These names are runtime values. They have no `moments[]` bits or saved
+pages. Leave `TALK` to the side conversations. Future quest state needs
+its own record for the current exchange, page and completed grants.
+
+| Scene | `Dialogs.csv` character IDs | `EN_Sheet1.xml` key suffixes, in page order |
+|---|---|---|
+| `TALK_NAVY_3600` | 2116–2120 | `3600_TEXT1`–`5` |
+| `TALK_NAVY_3600_HALL` | 2122–2124 | `3600_TEXT6`–`8`, after the line offer at 2121 |
+| `TALK_NAVY_3602` | 2127–2138 | `3602_TEXT1`–`12` |
+| `TALK_NAVY_3604` | 2141–2147 | `3604_TEXT1`–`7` |
+| `TALK_NAVY_3606` | 2150–2158 | `3606_TEXT1`–`9` |
+| `TALK_NAVY_3608` | 2161–2166 | `3608_TEXT1`–`6` |
+| `TALK_NAVY_3610` | 2169–2178 | `3610_TEXT1`–`10` |
+| `TALK_NAVY_3612` | 2181–2186 | `3612_TEXT1`–`6` |
+| `TALK_NAVY_3614` | 2190 | `3614_TEXT1`, after the silent grant |
+| `TALK_NAVY_3616` | 2193–2199 | `3616_TEXT1`–`7`, starting with Sailor's Surprise |
+| `TALK_NAVY_3617` | 2202–2207 | `3617_TEXT1`–`6`, after completion at 2201 |
+
+Use the prefix `!!QUEST_ID` for those keys. Each `||` becomes one space.
+The 20 other records are quest events. In particular, 2188–2189 close
+objective 3612 and its quest line. The separate quest 3613 in `q_0.json`
+is silent. Handle its grants before 3614, outside the dialogue panel.
+In 3616 and 3617 Mr. Krabs uses his Navy portrait even if the player
+changed clothes during the trip. The panel leaves his wardrobe alone.
+All other resident lines follow the current outfit.
+
 **Display:** press F11 or use the Fullscreen switch under Settings on the
 town selector or pause menu. The game fills the current monitor at its
 desktop resolution. Toggle again to restore the window. F11 works during
@@ -2383,7 +2414,8 @@ engineering writer refuses to replace Story files.
 | Kevin's Jelly Spotters Stand | `assets/moves-in/characters/kevin/frames/building/JellySpottersStand.png`, `tools/civilian_rears.py` → `assets/desktop/kevin-stand-rear.png` | HEX-146 · `python tools/civilian_rears.py kevin-stand` rebuilds the back alone. An open, fenced yard on a 4×4 lot. The way in is under the banner, at (419,276) in the 578×354 front. The front gets 84 extra pixels of headroom to align with the tall posts on the rear. The banner's back is blank. |
 | The Salty Spitoon | `assets/moves-in/characters/reg/frames/building/SaltySpitoon.png`, `tools/civilian_rears.py` → `assets/desktop/salty-spitoon-rear.png` | HEX-295, HEX-47 · `python tools/civilian_rears.py salty-spitoon` rebuilds the back alone. 2×2 lot, width 120, anchor .87, shadow .38. The door sill is at (186,461) in the 316×490 front. `src/render/signage.c` keeps the writing legible on mirrored fronts. |
 | Convention Hall and Mr. Krabs' Locker | `assets/moves-in/shared/frames/obj_portraits/{ConventionHall,KrabsNavyLocker}.png`, `tools/navy_rears.py` → `assets/desktop/{convention-hall,krabs-locker}-rear.png` | HEX-787 · `python3 -I tools/navy_rears.py` with Pillow rebuilds both backs. `CONVENTION_HALL` (21000) takes 3×3 with the sill at (248,549) in 335×576. `KRABS_LOCKER` (21001) takes 1×1. The loader reflects its 101×162 front so (75,148) below the door faces +x at turn zero. |
-| Empty Dumpster and Navy map rendering | `assets/moves-in/shared/frames/debrisdeco/Dumpster_Empty.png`, `src/catalog.{h,c}`, `src/render/{sprites,walk,town,lighting,shadows}.c`, `tests/navy_render_test.c`, `CMakeLists.txt`, `docs/runtime-assets.tsv` | HEX-787 · `EMPTY_DUMPSTER` (2054) flips on one cell. The two buildings turn four ways. All three cast shadows; the hall lights its two portholes and two door panes. The hidden test covers depth, picking, doors and day/night drawing. Art only; Story lots, menus and dialogue come later. |
+| Empty Dumpster and Navy map rendering | `assets/moves-in/shared/frames/debrisdeco/Dumpster_Empty.png`, `src/catalog.{h,c}`, `src/render/{sprites,walk,town,lighting,shadows}.c`, `tests/navy_render_test.c`, `CMakeLists.txt`, `docs/runtime-assets.tsv` | HEX-787 · `EMPTY_DUMPSTER` (2054) flips on one cell. The two buildings turn four ways. All three cast shadows; the hall lights its two portholes and two door panes. The hidden test covers depth, picking, doors and day/night drawing. Story lots and menus come later. |
+| Navy exchanges and guest portraits | `src/core/talk.h`, `src/{dialogue.h,dialogue_lines.c,ui/dialogue.c,render/art.h,render/sprites.c}`, `tests/{navy_dialogue,navy_dialogue_render}_test.c`, `CMakeLists.txt`, `docs/runtime-assets.tsv` | HEX-787, HEX-788 · `IRON_EYE_SPEAKER` and `TORPEDO_BELLY_SPEAKER` use `FACE_NORMAL` and can speak in the Martian story. The tests check cast, English lines, page boundaries, pause, controls and clothing at both sizes. See the page table above. |
 | Kevin and Reg: arrivals, rent, food and outdoor work | `src/core/{day.h,day.c,preferences.c,work.c}`, `src/{catalog.h,catalog.c,story.c}`, `src/render/{actors,encounters,lighting,meal,mood,rig_mood,school,sprites,town,walk}.c`, `src/ui/{activities,pickups,work}.c`, `docs/runtime-assets.tsv` | HEX-146, HEX-295 · Building/unit 1012/3012 and 1014/3015, wish tables 18 and 21, tasks 150 and 133. Portraits: `assets/moves-in/characters/kevin/obb/portraits/Portrait_Kevin.png` and `assets/moves-in/characters/reg/obb/portraits/Portrait_Reg.png`. |
 | Later homes, saved part `HOME` and roster pages | `src/core/{day_codec.h,day_parts.c,day_save.c}`, `src/{game.h,story.c}`, `src/ui/{level,neighborhood,school,widgets}.c`, `tests/homes_test.c`, `CMakeLists.txt` | HEX-146, HEX-295 · `homes` checks Story and City files, doors and paths, visits, jobs, rent, wishes, unlocks and menus. The school shows 15 pupils per page; the roster currently fills one. |
 | Full house eligibility, purchase and address book | `src/core/level.{c,h}`, `src/{game.h,story.c,editor.h,editor.c,platform/input.c,ui/level.c,ui/menus.c,ui/neighborhood.c,ui/passport.c,ui/story.c,ui/housing.c,ui/widgets.h}`, `tests/passport_test.c`, `packaging/controls.txt` | HEX-575, HEX-582 · The claimed level 35 stamp requires 17 Story residents. Occupied civilian homes are counted separately. |
@@ -2901,6 +2933,7 @@ and `obb/` appear where available. Named townsfolk can share bodies under
 | Karen | `characters/karen/obb/portraits/Portrait_Karen.png`, restored to the 242:147 crop in `data/atlas-data/portraits.json` · no separate resident rig found | HEX-40, HEX-351 |
 | Ding Dong and the Bakery cook | `characters/realtor/obb/portraits/realtorportrait_happy.png`, `characters/cook-citizen/obb/portraits/CookCitizen_{Happy,Exhuberant}.png` | HEX-789 |
 | Customer, Talking Tuna Fish and Cricket | `characters/customer/obb/portraits/Portrait_Customer_{Neutral,Disgusted}.png`, `characters/talking-tuna/obb/portraits/Portrait_TalkingTunaFish.png`, `characters/cricket/obb/portraits/Portrait_Cricket.png` | HEX-789 |
+| Iron Eye and Torpedo Belly | `characters/iron-eye/obb/portraits/Portrait_IronEye.png`, `characters/torpedo-belly/obb/portraits/Portrait_TorpedoBelly.png` · Full frames at 132×192 and 192×192. The uniform uses the existing `characters/mr-krabs/obb/portraits/Portrait_MrKrabs_Navy.png` through `outfit_picture()`. | HEX-787, HEX-788 |
 | Pearl | `characters/pearl/obb/{parts/PearlKrabs_S.png,portraits/Portrait_PearlKrabs.png}` and `characters/pearl/frames/building/MrKrabsHouse.png` | HEX-39, HEX-277 |
 | Mrs. Puff | `characters/mrs-puff/parts/MrsPuff_Body.png` | HEX-38 |
 | Dave | `characters/dave/index.json` → shared `Green_Male_Average` | HEX-54 |

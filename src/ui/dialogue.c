@@ -21,6 +21,9 @@ static const struct {
                                                     [FACE_ANNOYED]={UI_CUSTOMER_DISGUSTED,112,216}}},
     [TUNA_SPEAKER-RESIDENT_COUNT] = {"Talking Tuna Fish", {{UI_TALKING_TUNA,256,133}}},
     [CRICKET_SPEAKER-RESIDENT_COUNT] = {"Cricket", {{UI_CRICKET,228,203}}},
+    // The two reunion portraits use the full texture at the reviewed proportions.
+    [IRON_EYE_SPEAKER-RESIDENT_COUNT] = {"Iron Eye", {{UI_IRON_EYE,132,192}}},
+    [TORPEDO_BELLY_SPEAKER-RESIDENT_COUNT] = {"Torpedo Belly", {{UI_TORPEDO_BELLY,192,192}}},
 };
 
 static int wrap(Font font, const char *text, float size, float width,
@@ -64,10 +67,15 @@ static void speech(const Ui *ui, const StoryLine *line)
         portrait = art->ui[p.image];
         float scale = 192.f / fmaxf(p.width,p.height);
         float w = p.width*scale, h = p.height*scale;
-        bounds = (Rectangle){170-w/2,632-h,w,h};
+        float bottom = who == IRON_EYE_SPEAKER || who == TORPEDO_BELLY_SPEAKER ? 643 : 632;
+        bounds = (Rectangle){170-w/2,bottom-h,w,h};
         name = speakers[i].name;
     } else {
-        portrait = resident_picture(art,&ui->game->day,who,line->face);
+        // The reunion depicts the uniform even if he changed on the way there.
+        int scene = ui->game->talk_scene;
+        bool uniform = who == KRABS && (scene == TALK_NAVY_3616 || scene == TALK_NAVY_3617);
+        portrait = uniform ? outfit_picture(art,OUTFIT_NAVY) :
+                             resident_picture(art,&ui->game->day,who,line->face);
         // Restore the full figure proportions used in the task journal.
         float aspect = who == DAVE || who == JUDY || who == HARRY || who == PLANKTON || who == GENE ||
                        is_household(who) ? .5f :
@@ -80,7 +88,8 @@ static void speech(const Ui *ui, const StoryLine *line)
     DrawTexturePro(portrait,(Rectangle){0,0,portrait.width,portrait.height},
                    bounds,(Vector2){0},0,WHITE);
     ui_plank(ui,(Rectangle){78,639,184,48});
-    ui_text(ui,art->title,name,(Vector2){170,662},ui_fit(art->title,name,30,166),UI_HONEY);
+    float title = who == TORPEDO_BELLY_SPEAKER ? 25 : 30;
+    ui_text(ui,art->title,name,(Vector2){170,662},ui_fit(art->title,name,title,166),UI_HONEY);
 
     Rectangle box = {274,512,702,168};
     DrawRectangleRounded(box,.22f,12,UI_CREAM);
