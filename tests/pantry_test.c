@@ -2921,7 +2921,8 @@ static void harvest_layout(City *city, SevenTown size, bool sand)
         // stand is too low for that. The Jail goes down there and leaves him its lot.
         Cell stand = d->lots[JAIL_LOT];
         if (size.homes) CHECK(day_move_facing(d,&game.town,day_lot_index(d,JAIL_LOT),(Cell){29,40},0));
-        const Cell yards[] = {{34,35},{27,42},{36,34},{27,43},{40,33},stand,{38,33}};
+        const Cell yards[] = {{34,35},{27,42},{36,34},{27,43},{40,33},stand,{38,33},
+                              {41,29},{32,38},{34,37},{43,27},{39,31},{34,39}};
         _Static_assert(sizeof yards/sizeof *yards == FIRST_CITY_POT-FRANK_LOT, "Place every later home");
         for (int i = 0; size.homes && i < FIRST_CITY_POT-FRANK_LOT; ++i) {
             int lot = FRANK_LOT+i;
@@ -2930,6 +2931,7 @@ static void harvest_layout(City *city, SevenTown size, bool sand)
             CHECK(city_begin_build(game.city,d,&game.town,home,0));
             CHECK(day_build_step(d,build_ticks(lot)) == lot_bit(lot));
         }
+        if (size.homes) CHECK(city_sync_story(game.city,&game.town));
         for (int i = POT_COUNT; i < size.pots; ++i) {
             Cell c = seven_site(&sites,FLOWER_POT);
             CHECK(city_begin_build(game.city,d,&game.town,(Object){FLOWER_POT,c.x,c.y},0));
@@ -3311,15 +3313,18 @@ static void panned_menu(Ui *ui, Viewport window, const Action *hits, Rectangle *
 static void panned_harvest(Ui *ui, Viewport window, const Action *hits, Rectangle *boxes, int n)
 {
     static const ShopMove moves[] = {
-        {15,28,14,0},{21,16,10,0},{68,32,37,0},{69,40,16,1},{70,39,13,2},{76,42,27,3},{78,42,23,0},
-        {52,39,29,2},{65,37,18,1},{1,7,22,1},{4,12,22,2},{5,15,28,1},{7,19,22,1},{12,15,15,3},
+        {15,28,14,0},{21,16,10,0},{70,39,13,2},
+        {1,7,22,1},{4,12,22,2},{5,15,28,1},{7,19,22,1},{12,15,15,3},
         {13,21,7,3},{17,27,20,1},{19,15,21,1},{23,21,20,1},{25,16,25,1},{28,24,25,1},{31,24,17,1},
         {36,30,20,1},{37,10,15,1},{41,21,28,1},{45,10,17,1},{47,19,20,1},{53,2,16,1},{55,6,15,1},
-        {67,36,25,1},{77,27,36,1},{85,18,-4,2}
+        {67,36,25,1},{77,27,36,1},{85,18,-4,2},
+        {68,32,37,0},{69,40,16,1},{76,42,27,3},{78,42,23,0},{52,39,29,2},{65,37,18,1}
     };
     enum { MOVES = sizeof moves/sizeof *moves };
     CityBranch old[MOVES];
-    move_shops(moves,MOVES,old);
+    // The full town needs these sites for the six extra homes and their neighbors.
+    int moved = n == 955 ? MOVES-6 : MOVES;
+    move_shops(moves,moved,old);
     game.camera.center = (Vector2){-269,560};
     game.discovery_ticks = 5*SIM_HZ;
     street_position(SPONGEBOB,(Vector2){23,19});
@@ -3333,7 +3338,8 @@ static void panned_harvest(Ui *ui, Viewport window, const Action *hits, Rectangl
         check_labels(boxes,pickup_targets(ui,boxes),false);
     }
     for (int i = 0; i < 32; ++i) {
-        story_pan(&game.camera,(Vector2){i/8%2 ? 2 : -2,i%4 ? 0 : 1});
+        // Bob's roof is just visible. Use half steps to keep his rent in view.
+        story_pan(&game.camera,(Vector2){i/8%2 ? 2 : -2,i%4 ? 0 : (n == 955 ? .5f : 1)});
         CHECK(pickup_targets(ui,NULL) == n);
     }
     // This view has room for exactly 834 rewards. Don't close up too early.
@@ -3345,7 +3351,7 @@ static void panned_harvest(Ui *ui, Viewport window, const Action *hits, Rectangl
     for (int i = 0; i < ripe; ++i) CHECK(boxes[i].width/2-2 == 10);
     for (int i = kept; i < plots; ++i) game.day.kitchen.jobs[job_slot(FARM,i)].ticks = 0;
     game.discovery_ticks = 0;
-    restore_shops(old,MOVES);
+    restore_shops(old,moved);
 }
 
 static void seven_layouts(Ui *ui, Viewport window, Action *hits, Rectangle *boxes, SevenTown size)
@@ -3583,8 +3589,8 @@ static void seven_rewards(Ui *ui, const Action *hits, const Rectangle *boxes, Se
     }
     CHECK(jobs == size.jobs && plots == size.plots && pots == size.pots && !local);
     CHECK(branches == 32*(size.locations-1) && index == 8*(size.locations-1));
-    CHECK(trees == size.trees && clears == 16 && rents == (size.homes ? 23 : 16));
-    CHECK(rent_xp == (size.homes ? 190 : 150) && rent_coins == (size.homes ? 1585 : 1165));
+    CHECK(trees == size.trees && clears == 16 && rents == (size.homes ? 29 : 16));
+    CHECK(rent_xp == (size.homes ? 214 : 150) && rent_coins == (size.homes ? 1885 : 1165));
     CHECK(stock[SEA_FLOWER] == 12 && stock[CUP_CORAL] == size.pots-12);
     CHECK(stock[BOUQUET] == 7*size.locations && stock[CAPSIZE] == 7*size.locations && !pickup_targets(ui,NULL));
     for (int i = 0; i < TREE_TYPES; ++i) CHECK(stock[tree_defs[i].food] == size.fruit);
@@ -3888,7 +3894,7 @@ int main(void)
     seven_pickups((SevenTown){11,132,66,264,252,868,396,690,5037,false});
     seven_pickups((SevenTown){12,132,66,264,252,900,396,690,5397,false});
     seven_pickups((SevenTown){12,144,72,288,270,942,432,750,5451,false});
-    seven_pickups((SevenTown){12,144,72,288,270,949,432,750,5491,true}); // All 27 residents.
+    seven_pickups((SevenTown){12,144,72,288,270,955,432,750,5515,true}); // All 33 residents.
     offline_pickups(1,12,24,12,50,118);
     offline_pickups(3,24,48,12,90,218);
     offline_pickups(4,24,48,12,110,250);

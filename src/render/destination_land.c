@@ -544,13 +544,15 @@ static void towel(float x, float y, float angle, Color stripe)
 
 // Local beachgoers have no town slots, timers or pick targets. The water
 // cuts across the moving body, with a second, tinted slice below the surface.
-// Martha gives up her lane once she lives in town.
-static void bathers(const Art *art, float t, bool martha)
+// They give up their lanes once they live in town.
+static void bathers(const Art *art, float t, const FirstDay *d)
 {
     static const struct { float x, reach, period, depth, width; } lanes[] = {
         {-403,62,24,54,49}, {-213,73,30,34,51}, {147,78,36,46,47}
     };
-    for (int i = 0; i < 2+martha; ++i) {
+    static const int swimmers[] = {SOPHIE,TYLER,MARTHA};
+    for (int i = 0; i < 3; ++i) {
+        if (day_present(d,swimmers[i])) continue;
         float lap = t*2*PI/lanes[i].period+2*i;
         float stroke = t*2*PI/(2+i*.5f)+i;
         float dir = cosf(lap) < 0 ? -1 : 1;
@@ -575,7 +577,7 @@ static void bathers(const Art *art, float t, bool martha)
     }
 }
 
-static void beach(const Art *art, float t, Rectangle area, bool martha)
+static void beach(const Art *art, float t, Rectangle area, const FirstDay *d)
 {
     shoreline(t,area);
     float right = area.x+area.width;
@@ -585,7 +587,7 @@ static void beach(const Art *art, float t, Rectangle area, bool martha)
         beach_marks(area,dx,0);
         if (area.y+area.height+32 > 670) beach_marks(area,dx,890);
     }
-    bathers(art,t,martha);
+    bathers(art,t,d);
     pier(art);
     towel(-438,-61,-32,(Color){238,89,80,255});
     prop(art,BEACH_UMBRELLA,-411,-74,110);
@@ -665,7 +667,7 @@ void draw_destination_land(const Game *g, const Art *art, int map, TownCamera ca
         Texture2D grove = art->grove;
         DrawTexturePro(grove,(Rectangle){0,0,grove.width,grove.height},
                        (Rectangle){-102,56,204,102},(Vector2){0},0,WHITE);
-    } else if (map == LAGOON) beach(art,time,area,!day_present(&g->day,MARTHA));
+    } else if (map == LAGOON) beach(art,time,area,&g->day);
     else meadow(art,time,camera.center.x,area);
     rlPopMatrix();
 }

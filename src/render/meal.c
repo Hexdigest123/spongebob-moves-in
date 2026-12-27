@@ -256,11 +256,11 @@ void draw_meal(const Game *g, const Art *art, int who, Rectangle body)
         bool closed = (f >= 6 && f < 13) || (f >= 18 && f < 25);
         Texture2D tex;
         Rectangle src;
-        if (who == PLANKTON || who == BILL) {
+        if (who == PLANKTON || who == BILL || who == LENNY) {
             // Their happy faces have a wide open mouth. Close it between bites.
             tex = closed ? art->people[who] : art->expressions[who][FACE_HAPPY-1];
             src = (Rectangle){0,0,tex.width,tex.height};
-        } else if (who > SQUIDWARD) {
+        } else if (who > SQUIDWARD && who != TYLER) {
             // Standalone poses: smile on each chew and through the finish.
             tex = closed || f >= 25 ? art->expressions[who][FACE_HAPPY-1] : art->people[who];
             src = (Rectangle){0,0,tex.width,tex.height};
@@ -268,7 +268,8 @@ void draw_meal(const Game *g, const Art *art, int who, Rectangle body)
             // Each portrait on the sheet has an 8 px gutter for mip filtering.
             bool neighbor = who == PATRICK || who == SQUIDWARD;
             tex = art->ui[neighbor ? UI_NEIGHBOR_MEALS : UI_MEAL_FACES];
-            src = (Rectangle){8+144*(neighbor ? who-PATRICK : who),closed ? 280 : 8,128,256};
+            int column = who == TYLER ? DAVE : who; // They share a face.
+            src = (Rectangle){8+144*(neighbor ? who-PATRICK : column),closed ? 280 : 8,128,256};
         }
         float pivot = .5f;
         // Plankton's long left antenna puts his feet right of center.
@@ -279,7 +280,7 @@ void draw_meal(const Game *g, const Art *art, int who, Rectangle body)
             src = (Rectangle){0,0,tex.width,tex.height};
             width *= 1.12f;
             pivot -= side*.054f;
-        } else if (f >= 35 && who == DAVE) {
+        } else if (f >= 35 && (who == DAVE || who == TYLER)) {
             src.y = 280;
         } else if (f >= 25 && who == PATRICK) {
             tex = art->ui[UI_PATRICK_CHEER];
@@ -310,7 +311,9 @@ void draw_meal(const Game *g, const Art *art, int who, Rectangle body)
             [SANDY] = {.06f,-.65f}, [JUDY] = {.23f,-.72f}, [HARRY] = {.29f,-.75f},
             [PLANKTON] = {.08f,-.26f},
             [FRANK] = {.22f,-.78f}, [MARTHA] = {.23f,-.79f}, [TOMMY] = {.29f,-.80f}, [BILL] = {.31f,-.86f},
-            [KEVIN] = {.14f,-.60f}, [REG] = {.20f,-.62f}
+            [KEVIN] = {.14f,-.60f}, [REG] = {.20f,-.62f},
+            [JOHN] = {.22f,-.78f}, [SUSIE] = {.23f,-.79f}, [TYLER] = {.24f,-.72f},
+            [SOPHIE] = {.23f,-.72f}, [LENNY] = {.31f,-.86f}, [BOB] = {.29f,-.80f}
         };
         float x = side*width*lips[who].x, y = height*lips[who].y;
         float c = cosf(angle*DEG2RAD), s = sinf(angle*DEG2RAD);

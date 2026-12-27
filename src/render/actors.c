@@ -60,7 +60,14 @@ static const struct {
     [BILL]    = {"bill",    87, 12.6f,  .02f, 21},
     [SQUILLIAM] = {"squilliam", 90, 11.6f, -.10f, 10.2f},
     [KEVIN]   = {"kevin",   92, 11.6f, -.08f, 20},
-    [REG]     = {"reg",     96, 10.8f,     0, 14}
+    [REG]     = {"reg",     96, 10.8f,     0, 14},
+    // The six share the bodies of earlier neighbors, some with a skin of their own.
+    [JOHN]    = {"frank",   78, 12.6f,  .02f, 21},
+    [SUSIE]   = {"judy",    75, 11.5f,  .02f, 25},
+    [TYLER]   = {"dave",    75, 12.1f,  .02f, 23},
+    [SOPHIE]  = {"judy",    75, 11.5f,  .02f, 25},
+    [LENNY]   = {"bill",    87, 12.6f,  .02f, 21},
+    [BOB]     = {"tommy",   75, 12.1f,  .02f, 23}
 };
 
 static const char *const cutout =
@@ -93,7 +100,8 @@ enum { RAY_GLOVE = 15, RAY_MOUTH = 48, KING_MOUTH = 78, KING_HAND = 64, BOB_MOUT
        REG_NEAR = 978, REG_FAR = 895 };
 // Tips of the near fins on the plain fish, zero for everyone else.
 static const int fins[RESIDENT_COUNT] = {
-    [DAVE] = 450, [JUDY] = 200, [FRANK] = 244, [MARTHA] = 200, [TOMMY] = 450, [BILL] = 174
+    [DAVE] = 450, [JUDY] = 200, [FRANK] = 244, [MARTHA] = 200, [TOMMY] = 450, [BILL] = 174,
+    [JOHN] = 244, [SUSIE] = 200, [TYLER] = 450, [SOPHIE] = 200, [LENNY] = 174, [BOB] = 450
 };
 
 static bool socket(const RigData *r, int index, const char *bone)

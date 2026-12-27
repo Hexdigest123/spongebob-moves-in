@@ -28,8 +28,8 @@ static void check_pots(FirstDay d, Town t)
 {
     CHECK(FIRST_POT == 44 && LAST_POT == 49 && ANCHOR_LOT == 50 && JAIL_LOT == 51);
     CHECK(FRANK_LOT == 52 && MARTHA_LOT == 53 && TOMMY_LOT == 54 && BILL_LOT == 55 && SQUILLIAM_LOT == 56 &&
-          KEVIN_LOT == 57 && REG_LOT == 58);
-    CHECK(FIRST_CITY_POT == 59 && LAST_CITY_POT == 124 && LOT_COUNT == 125);
+          KEVIN_LOT == 57 && REG_LOT == 58 && JOHN_LOT == 59 && BOB_LOT == 64);
+    CHECK(FIRST_CITY_POT == 65 && LAST_CITY_POT == 130 && LOT_COUNT == 131);
     CHECK(POT_COUNT == 6 && POT_LIMIT == 72 && pot_lot(-1) == -1 && pot_lot(72) == -1);
     CHECK(pot_lot(35) == FIRST_CITY_POT+29 && pot_lot(36) == FIRST_CITY_POT+30 && pot_lot(41) == FIRST_CITY_POT+35);
     CHECK(pot_lot(42) == FIRST_CITY_POT+36 && pot_lot(47) == FIRST_CITY_POT+41);

@@ -38,13 +38,13 @@ static void street_scene(const Ui *ui, int who, float beat)
         draw_actor(art,PUFF,(Rectangle){416,298+4*sway,134,134},false,WHITE);
         ui_image(ui,art->objects[GAS_LAMP],(Rectangle){356,307,61,126},WHITE,true);
         break;
-    case FRANK: case MARTHA: case TOMMY:
+    case FRANK: case MARTHA: case TOMMY: case JOHN: case SUSIE: case TYLER: case SOPHIE: case BOB:
         ui_image(ui,art->objects[lot_kinds[day_home_lot(who)]],(Rectangle){353,212,160,194},WHITE,true);
         draw_actor(art,who,(Rectangle){478,268+3*sway,84,152},true,WHITE);
         break;
-    case BILL:
+    case BILL: case LENNY:
         ui_image(ui,art->objects[KRUSTY_KRAB],(Rectangle){354,222,176,176},WHITE,true);
-        draw_actor(art,BILL,(Rectangle){484,266+3*sway,74,154},true,WHITE);
+        draw_actor(art,who,(Rectangle){484,266+3*sway,74,154},true,WHITE);
         ui_image(ui,art->food[BURGER],(Rectangle){415,340-4*sway,74,74},WHITE,true);
         break;
     case SQUILLIAM:
@@ -158,7 +158,7 @@ static void details(const Ui *ui, int who, bool spar, bool movie, IndoorJob job,
                            who == KEVIN ? "At Kevin's stand" : who == REG ? "At the Salty Spitoon" :
                            is_household(who) ? TextFormat("At %s's house",resident_names[who]) :
                            who == PLANKTON ? "By the Chum Bucket" :
-                           who == KRABS || who == BILL ? "At the Krusty Krab" : who == SPONGEBOB ? "At the Pineapple" :
+                           who == KRABS || who == BILL || who == LENNY ? "At the Krusty Krab" : who == SPONGEBOB ? "At the Pineapple" :
                            who == PATRICK ? "At Patrick's Rock" : spar ? "By the Treedome" : "Around town";
     Font f = ui->art->title;
     bool choosing = who == SANDY && job.phase == WORK_IDLE;

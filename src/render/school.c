@@ -382,7 +382,7 @@ void draw_driving_mask(const Game *g, const Art *art, Object o, int size, int fa
 static float pupil_height(int who)
 {
     return who == REG ? 74 : who == SQUIDWARD || who == SQUILLIAM || who == KEVIN ? 71 :
-           who == BILL ? 66 : 58;
+           who == BILL || who == LENNY ? 66 : 58;
 }
 
 void draw_school_trip(const Game *g, const Art *art)

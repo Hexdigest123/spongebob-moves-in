@@ -177,6 +177,8 @@ _Static_assert(TOAST == 8 && JELLIED_TOAST == 9 && JELLY_PATTY == 10 &&
                ANCHOR_LOT == 50 && JAIL_LOT == 51 &&
                FRANK_LOT == 52 && MARTHA_LOT == 53 && TOMMY_LOT == 54 &&
                BILL_LOT == 55 && SQUILLIAM_LOT == 56 && KEVIN_LOT == 57 && REG_LOT == 58 &&
+               JOHN_LOT == 59 && SUSIE_LOT == 60 && TYLER_LOT == 61 &&
+               SOPHIE_LOT == 62 && LENNY_LOT == 63 && BOB_LOT == 64 &&
                MEADOW == 0 && LAGOON == 1 && TICKI == 2 && DESTINATION_COUNT == 3 && DEST_LIMIT == 32 &&
                SITE_NONE == 0 && SITE_BUBBLES == 13 && SITE_COUNT == 19 &&
                TIKI_HOME == 0 && TIKI_RETURN == 5 && TIKI_COUNT == 14 &&
@@ -192,6 +194,7 @@ _Static_assert(TOAST == 8 && JELLIED_TOAST == 9 && JELLY_PATTY == 10 &&
                GENE == 18 && MAN_RAY == 19 &&
                FRANK == 20 && MARTHA == 21 && TOMMY == 22 &&
                BILL == 23 && SQUILLIAM == 24 && KEVIN == 25 && REG == 26 && NEWCOMERS == 2 &&
+               JOHN == 27 && SUSIE == 28 && TYLER == 29 && SOPHIE == 30 && LENNY == 31 && BOB == 32 &&
                BEACH_NONE == 0 && LIFEGUARD == 1 && CONTEST == 2 &&
                CLASS_NONE == 0 && DRIVING == 1 && COMPLAINT == 2 && FIELD_TRIP == 3 && CLASS_COUNT == 4 &&
                COOLDOWN_FISH_SPONGEBOB == COOLDOWN_SPAR+1 &&

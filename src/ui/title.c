@@ -30,8 +30,8 @@ static void save_card(Ui *ui, int i)
             // Rank milestones rather than serialized resident IDs. A new
             // early-game resident shouldn't replace an advanced town's icon.
             static const Lot milestones[] = {
-                KEVIN_LOT, REG_LOT,
-                JAIL_LOT, WORKSHOP_LOT, PUFF_LOT, GYM_LOT, SQUILLIAM_LOT, CHUM_LOT, TOMMY_LOT, MARTHA_LOT, FRANK_LOT,
+                BOB_LOT, KEVIN_LOT, LENNY_LOT, SOPHIE_LOT, REG_LOT, TYLER_LOT, SUSIE_LOT,
+                JAIL_LOT, JOHN_LOT, WORKSHOP_LOT, PUFF_LOT, GYM_LOT, SQUILLIAM_LOT, CHUM_LOT, TOMMY_LOT, MARTHA_LOT, FRANK_LOT,
                 HARRY_LOT, ANCHOR_LOT, JUDY_LOT,
                 SANDY_LOT, CINEMA_LOT, SQUIDWARD_LOT, PATRICK_LOT, POLICE_LOT, BILL_LOT, DAVE_LOT, PINEAPPLE_LOT
             };

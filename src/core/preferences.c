@@ -115,6 +115,28 @@ static const struct {
     [REG] = {3015, {
         [BURGER]=999999, [KELP_FRIES]=999999, [JELLY_PATTY]=999999,
         [SALTY_BANANA]=999999, [BANANA_BREAD]=999999, [TOAST]=10
+    }},
+    [JOHN] = {30321, { // Table 29
+        [BURGER]=999999, [APPLE_JUICE]=999999, [CITRUS_SLURVEY]=999999, [TOAST]=10
+    }},
+    [SUSIE] = {3031, { // Table 24
+        [SALAD]=714285, [JELLY_PATTY]=714285, [JELLIED_TOAST]=714285,
+        [LEMONADE]=714285, [BANANA_BREAD]=714285, [TOAST]=10
+    }},
+    // Jelly Patty stands in for the Pipsqueak Patty (99).
+    [TYLER] = {231, { // Table 11
+        [APPLE_JUICE]=999999, [CITRUS_SLURVEY]=999999, [JELLY_PATTY]=999999, [TOAST]=10
+    }},
+    // Orange Nut stands in for the smoothie (30009), Salty Banana for the shake
+    // (50007) and Banana Banana Bread for the cobbler (80008).
+    [SOPHIE] = {30201, { // Table 27
+        [SALAD]=999999, [ORANGE_NUT]=999999, [SALTY_BANANA]=999999, [BANANA_BREAD]=999999, [TOAST]=10
+    }},
+    [LENNY] = {30341, { // Table 30
+        [BURGER]=1111111, [KELP_FRIES]=1111111, [ORANGE_NUT]=1111111, [TOAST]=1
+    }},
+    [BOB] = {30301, { // Table 28, the same as Tommy's 23
+        [JELLY_PATTY]=833333, [JELLIED_TOAST]=833333, [SEA_SIR_SALAD]=833333, [TOAST]=4
     }}
 };
 

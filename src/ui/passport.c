@@ -17,7 +17,7 @@ static Route build(const FirstDay *d, int lot, int page)
     const char *hint = price > d->kitchen.coins ?
         TextFormat("Earn %d more coins from rent or wishes for %s.",price-d->kitchen.coins,name) :
         price ? TextFormat("Build %s for %d coins.",name,price) : TextFormat("Place %s for free.",name);
-    return (Route){hint,page == 1 ? "Places" : page == HOMES_PAGE ? "Homes" : page == 6 ? "Services" :
+    return (Route){hint,page == 1 ? "Places" : page == HOMES_PAGE || page == MORE_HOMES_PAGE ? "Homes" : page == 6 ? "Services" :
                         page == GIFT_PAGE ? "Gifts" : "Build",
                    {ACT_BUILD,page}};
 }
@@ -78,9 +78,9 @@ static Route household(const FirstDay *d, int who)
     if (who == SANDY && day_expansions(d) < 2)
         return (Route){"Buy one more parcel to unlock Sandy's Treedome.","Land",{ACT_LAND,0}};
     if (who == HARRY && day_population(d) < 6) return build(d,JUDY_LOT,HOMES_PAGE);
-    int before = who == FRANK ? HARRY : who-1;
-    if (is_household(who) && !day_present(d,before)) return household(d,before);
-    return build(d,lot,who == GENE ? 1 : HOMES_PAGE);
+    int before = who == FRANK ? HARRY : who == JOHN ? TOMMY : who-1;
+    if ((is_household(who) || who == LENNY) && !day_present(d,before)) return household(d,before);
+    return build(d,lot,who == GENE ? 1 : who >= KEVIN ? MORE_HOMES_PAGE : HOMES_PAGE);
 }
 
 static Route orchard(const FirstDay *d, int kind)
@@ -127,10 +127,20 @@ static Route route(const FirstDay *d, int level, const Stamp *goal)
     if (goal->kind == STAMP_TREE) return orchard(d,id);
     if (goal->kind == STAMP_POPULATION) {
         // Squilliam waits for a quest. The others are enough for the stamp.
-        const int homes[] = {BILL,JUDY,HARRY,FRANK,MARTHA,TOMMY,SANDY,OFFICER_TALL,PEARL,GENE,PLANKTON,PUFF,LARRY,
-                             NEPTUNE,BOT_RED,MAN_RAY};
-        for (int i = 0; i < (int)(sizeof homes/sizeof homes[0]); ++i)
-            if (!day_present(d,homes[i])) return household(d,homes[i]);
+        const int homes[] = {BILL,JUDY,HARRY,FRANK,MARTHA,TOMMY,JOHN,SUSIE,TYLER,SOPHIE,LENNY,BOB,
+                             SANDY,OFFICER_TALL,PEARL,GENE,PLANKTON,PUFF,LARRY,NEPTUNE,BOT_RED,MAN_RAY};
+        for (int i = 0; i < (int)(sizeof homes/sizeof homes[0]); ++i) {
+            int who = homes[i];
+            if (day_present(d,who)) continue;
+            // Keep the original route to 17 until the player starts John's
+            // house. Then offer the next home if it's within reach.
+            if (who >= JOHN && who <= BOB) {
+                if (!day_placed(d,JOHN_LOT)) continue;
+                int lot = day_home_lot(who);
+                if (!d->construction[lot] && (!day_unlocked(d,lot) || lot_prices[lot] > d->kitchen.coins)) continue;
+            }
+            return household(d,who);
+        }
     }
     if (goal->kind == STAMP_VISIT) return !day_present(d,JUDY) ? household(d,JUDY) : museum(d,false);
     if (goal->kind == STAMP_BUILD) return id == WORKSHOP_LOT ? household(d,BOT_RED) : build(d,id,1);

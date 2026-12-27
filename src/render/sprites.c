@@ -141,6 +141,21 @@ static const char *const crop_paths[FOOD_COUNT][3] = {
     [POTATO] = {"shared/frames/debrisdeco/Potato_Seeded.png", "shared/frames/debrisdeco/Potato_HalfGrown.png", "shared/frames/debrisdeco/Potato_FullGrown.png"},
 };
 
+// Units.csv assigns these residents another fish's skin and portraits. Each
+// still owns its textures so unloading and animating them are independent.
+static int art_source(int who)
+{
+    switch (who) {
+    case JOHN: return FRANK;
+    case SUSIE: return MARTHA;
+    case TYLER: return DAVE;
+    case SOPHIE: return JUDY;
+    case LENNY: return BILL;
+    case BOB: return TOMMY;
+    default: return who;
+    }
+}
+
 static const char *const people_paths[RESIDENT_COUNT] = {
     [KRABS] = "characters/mr-krabs/obb/portraits/Portrait_MrKrabs.png",
     [SPONGEBOB] = "characters/spongebob/obb/portraits/Portrait_SpongeBob.png",
@@ -402,7 +417,13 @@ static void load_rear_views(Art *art, LoadReport *report)
         {TOMMY_HOME,"desktop/tommy-house-rear.png"},
         {BILL_HOME,"desktop/bill-house-rear.png"},
         {JELLY_STAND,"desktop/kevin-stand-rear.png"},
-        {SALTY_SPITOON,"desktop/salty-spitoon-rear.png"}
+        {SALTY_SPITOON,"desktop/salty-spitoon-rear.png"},
+        {JOHN_HOME,"desktop/john-house-rear.png"},
+        {SUSIE_HOME,"desktop/susie-house-rear.png"},
+        {TYLER_HOME,"desktop/tyler-house-rear.png"},
+        {SOPHIE_HOME,"desktop/sophie-house-rear.png"},
+        {LENNY_HOME,"desktop/lenny-house-rear.png"},
+        {BOB_HOME,"desktop/bob-house-rear.png"}
     };
     for (int i = 0; i < 36+(int)(sizeof extra/sizeof *extra); ++i) {
         bool separate = i >= 36;
@@ -489,24 +510,23 @@ static void load_expressions(Art *art, LoadReport *report)
     if (sheet.width != SHEET_COLUMNS * 144 || sheet.height != (FACE_COUNT-1)*272) {
         TraceLog(LOG_WARNING,"ART: Unexpected expression sheet dimensions");
         report->failed++;
-    } else {
-        for (int i = 0; i < SHEET_COLUMNS; ++i) {
-            for (int j = 0; j < FACE_COUNT-1; ++j) {
-                Image face = ImageFromImage(sheet,(Rectangle){8+144*i,8+272*j,128,256});
+        UnloadImage(sheet);
+        return;
+    }
+    for (int i = 0; i < RESIDENT_COUNT; ++i) {
+        int source = art_source(i);
+        for (int j = 0; j < FACE_COUNT-1; ++j) {
+            if (source < SHEET_COLUMNS) {
+                Image face = ImageFromImage(sheet,(Rectangle){8+144*source,8+272*j,128,256});
                 if (!face.data) report->failed++;
                 else upload(&art->expressions[i][j],&face,false,path,report);
                 UnloadImage(face);
-            }
-        }
-    }
-    UnloadImage(sheet);
-    for (int i = SHEET_COLUMNS; i < RESIDENT_COUNT; ++i) {
-        for (int j = 0; j < FACE_COUNT-1; ++j) {
-            const char *face = face_paths[i][j];
-            if (face) load_texture(&art->expressions[i][j],NULL,face,false,report);
+            } else if (face_paths[source][j])
+                load_texture(&art->expressions[i][j],NULL,face_paths[source][j],false,report);
             else art->expressions[i][j] = art->people[i]; // Harry, for one, has a single full figure.
         }
     }
+    UnloadImage(sheet);
 }
 
 // The supplied RobotMinion materials use Custom/AlphaColoring: only the
@@ -592,7 +612,7 @@ static void load_cast(Art *art, LoadReport *report)
     Image pearl = {0};
     for (int i = 0; i < RESIDENT_COUNT; ++i)
         if (!is_bot(i) && !is_officer(i))
-            load_texture(&cast->skin[i],i == PEARL ? &pearl : NULL,skins[i],false,report);
+            load_texture(&cast->skin[i],i == PEARL ? &pearl : NULL,skins[art_source(i)],false,report);
     if (pearl.data && pearl.width == 256 && pearl.height == 256) {
         // The mesh reverses the P. Reflect just the initial, narrowing the
         // last four rows to stay inside the curved edge of the waistband.
@@ -806,7 +826,7 @@ bool art_load(Art *art)
     for (int i = 0; i < FOOD_COUNT; ++i)
         load_texture(&art->food[i], NULL, food_paths[i], false, &report);
     for (int i = 0; i < RESIDENT_COUNT; ++i)
-        load_texture(&art->people[i], NULL, people_paths[i], false, &report);
+        load_texture(&art->people[i], NULL, people_paths[art_source(i)], false, &report);
     load_expressions(art,&report);
     load_cast(art,&report);
     for (int i = 0; i < FOOD_COUNT; ++i) {

@@ -212,9 +212,9 @@ static Rectangle performance_box(const Game *g, int who)
 
 static Rectangle resident_anchor(const Game *g, int who)
 {
-    // Bill comes out of the Krusty Krab with his lunch reward, not out of his house.
+    // Bill and Lenny collect their rewards outside the Krusty Krab.
     if (!resident_available(g,who))
-        return building(g,who == BILL && g->walkers[BILL].venue ? -1 : day_home_lot(who));
+        return building(g,(who == BILL || who == LENNY) && g->walkers[who].venue ? -1 : day_home_lot(who));
     Rectangle wish = wish_box(g,who);
     if (day_hungry(&g->day,who) && CheckCollisionRecs(wish,view_bounds())) return wish;
     return performance_box(g,who);
@@ -348,7 +348,7 @@ static void timer_at(Ui *ui, Rectangle box, Action act, int ticks, int total)
     else {
         const Ride *ride = act.type == ACT_RIDE_PANEL ? city_ride_kind(ui->game->city,act.value) : NULL;
         int who = ride ? ride->visitor : act.type == ACT_SCHOOL_PANEL ? PUFF : act.value;
-        int width = who == KEVIN ? 11 : who == BILL ? 13 : who == SQUILLIAM ? 16 :
+        int width = who == KEVIN ? 11 : who == BILL || who == LENNY ? 13 : who == SQUILLIAM ? 16 :
                     who == GENE || is_household(who) ? 18 : who == REG ? 20 : 29;
         ui_figure(ui,who,around(portrait,width*scale,36*scale),WHITE);
     }
@@ -508,6 +508,12 @@ static Texture2D choice_icon(const Ui *ui, Action act)
     case BILL: return art->food[BURGER];
     case SQUILLIAM: return art->mirror;
     case REG: return art->objects[SALTY_SPITOON];
+    case JOHN: return art->objects[JOHN_HOME];
+    case SUSIE: return art->objects[SUSIE_HOME];
+    case TYLER: return art->objects[TYLER_HOME];
+    case SOPHIE: return art->objects[SOPHIE_HOME];
+    case LENNY: return art->food[BURGER];
+    case BOB: return art->objects[BOB_HOME];
     default: return art->ui[UI_XP];
     }
 }
@@ -906,9 +912,9 @@ void activity_hud_avoiding(Ui *ui, const Rectangle *pickups, int count)
             bool walking = job.phase == WORK_GOING || job.phase == WORK_SPAR_GOING;
             bool outside = job.phase == WORK_OUTSIDE || job.phase == WORK_SPAR_GOING ||
                            job.phase == WORK_SPAR;
-            // Bill has his lunch at the Krusty Krab. Everyone else works at home.
+            // Bill and Lenny go to the original Krusty Krab.
             Rectangle anchor = outside ? resident_anchor(g,who) :
-                               building(g,who == BILL ? -1 : day_home_lot(who));
+                               building(g,who == BILL || who == LENNY ? -1 : day_home_lot(who));
             timer(ui,&layout,anchor,(Action){ACT_WORK_PANEL,who},
                   job.ticks,walking ? 0 : work_duration(who));
         }

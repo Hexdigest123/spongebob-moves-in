@@ -17,7 +17,7 @@ Rectangle lagoon_box(const Game *g, TownCamera camera, bool *left)
     float h = (who == PLANKTON ? 55 : who == LARRY || who == NEPTUNE || who == REG ? 98 :
                who == MAN_RAY ? 94 : who == PEARL || who == KEVIN ? 93 :
                who == SQUIDWARD || who == SQUILLIAM ? 90 :
-               who == BILL ? 87 : 79)*z;
+               who == BILL || who == LENNY ? 87 : 79)*z;
     Rectangle box = {origin.x+x*z-h*.5f,origin.y+y*z-h,h,h};
     if (!CheckCollisionRecs(box,view_bounds())) return (Rectangle){0};
     return box;

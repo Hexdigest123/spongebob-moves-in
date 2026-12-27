@@ -12,10 +12,10 @@ bool flower_learned(const FirstDay *d)
     return d && town_level(d->kitchen.xp).number >= FLOWER_RECIPE_LEVEL;
 }
 
-// Wishtables.csv: 60014 in 1, 2, 8 and 26; 70001 in 8 and 20.
+// Wishtables.csv: 60014 in 1, 2, 8, 26 and 30; 70001 in 8 and 20.
 bool gift_accepts(int who, int food)
 {
-    return food == BOUQUET ? who == SPONGEBOB || who == DAVE || who == JUDY || who == FRANK :
+    return food == BOUQUET ? who == SPONGEBOB || who == DAVE || who == JUDY || who == FRANK || who == LENNY :
            food == CAPSIZE && (who == JUDY || who == PUFF);
 }
 
