@@ -100,7 +100,7 @@ PickupHud story_hud(Ui *ui)
     wish_markers(ui);
     const CityHome *home = g->house_follow ? city_address(g->city,g->house_follow) : NULL;
     if ((g->following || home) && !g->level_ticks && g->message_time <= 0 && g->panel == NO_PANEL) {
-        const char *name = home ? city_first_name(home->name) : resident_names[g->following-1];
+        const char *name = home ? city_first_name(home->name) : resident_mention(g->following-1);
         ui_bar_button(ui,UI_BLUE,(Rectangle){465,view.y+105,350,48},
                       TextFormat("Following %s   /   Stop",name),
                       (Action){ACT_CLOSE,0},true);

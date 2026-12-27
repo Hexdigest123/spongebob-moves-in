@@ -2,6 +2,7 @@
  * The older image around it, and every town without such a dish, stays as it was. */
 #include "dish_town.h"
 #include "core/dishes.h"
+#include "core/outfits.h"
 #include "core/preferences.h"
 
 #include <string.h>
@@ -282,6 +283,27 @@ static void refused(const uint8_t *data, size_t size)
     static FirstDay keep = {.name="keep"};
     static const FirstDay before = {.name="keep"};
     CHECK(!day_decode(&keep,data,size) && !memcmp(&keep,&before,sizeof keep));
+}
+
+// Keep staging's part order even while a critic visit and cooking overlap.
+static void shared_file(void)
+{
+    uint8_t data[DAY_SAVE_BYTES], again[DAY_SAVE_BYTES];
+    FirstDay d = busy_town(), back;
+    CHECK(outfit_earn(&d,OUTFIT_NAVY) && outfit_wear(&d,KRABS,OUTFIT_NAVY));
+    CHECK(day_critic_start(&d) && day_critic_arrive(&d));
+    size_t size = day_encode(&d,data);
+    CHECK(size && !memcmp(data,"BBF1",4));
+    size_t count = 8+get32(data+4), outfit = count+4, critic = outfit+16, dish = critic+24;
+    CHECK(get32(data+count) == 3 && !memcmp(data+outfit,"OUTF",4));
+    CHECK(!memcmp(data+critic,"CRIT",4) && !memcmp(data+dish,"DISH",4));
+    CHECK(day_decode(&back,data,size) && day_encode(&back,again) == size && !memcmp(data,again,size));
+    CHECK(back.dishes == d.dishes && back.critic.phase == CRITIC_LOOKING && outfit_worn(&back,KRABS) == OUTFIT_NAVY);
+    // Move CRIT after DISH, keeping all payloads and both checksums valid.
+    memcpy(again+critic,data+dish,size-dish-4);
+    memcpy(again+size-4-24,data+critic,24);
+    sign(again,size);
+    refused(again,size);
 }
 
 static void damaged(void)
@@ -577,6 +599,7 @@ int main(void)
     combinations();
     cooking();
     weeks();
+    shared_file();
     damaged();
     found_city();
     city_places();
