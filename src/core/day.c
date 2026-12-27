@@ -1213,7 +1213,8 @@ bool day_valid(const FirstDay *day)
 {
     if (!day || !kitchen_valid(&day->kitchen) || day->jelly < 0 || day->random == 0 ||
         day->harvests < 0 || day->harvests > 63) return false;
-    if (!day->name[0] || day->name[NAME_SIZE - 1] || day->ship_start < 0) return false;
+    if (!day->name[0] || day->name[NAME_SIZE - 1]) return false;
+    if (day->ship_start < 0 || day->ship_ms < 0 || (!day->ship_start && day->ship_ms)) return false;
     for (const char *p = day->name; *p; ++p)
         if (*p < 32 || *p > 126) return false;
     bool delivered = day->wishes[DAVE].served > 0;

@@ -55,7 +55,7 @@ add_library(town_play src/editor.c src/story.c src/clearing.c src/clear_brush.c 
     src/restaurant.c src/ui/counter.c src/pennants.c)
 target_link_libraries(town_play PUBLIC town_view)
 add_executable(bikini-bottom src/main.c src/platform/smoke.c src/platform/loop.c src/platform/storage.c src/platform/mixer.c
-    src/platform/input.c src/platform/intro.c)
+    src/platform/input.c src/platform/intro.c src/platform/monotonic.c)
 target_link_libraries(bikini-bottom PRIVATE town_play)
 if(WIN32)
     enable_language(RC)
@@ -211,7 +211,7 @@ if(BUILD_TESTING)
     endforeach()
 
     target_sources(ship_loop_test PRIVATE src/platform/storage.c src/platform/mixer.c
-        src/platform/intro.c src/platform/input.c)
+        src/platform/intro.c src/platform/input.c src/platform/monotonic.c)
 
     # Built by name only, never run by CTest or installed.
     add_executable(ghost-ship-preview EXCLUDE_FROM_ALL tests/ghost_ship_preview.c)

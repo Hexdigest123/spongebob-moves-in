@@ -331,6 +331,7 @@ typedef struct {
     StreetDrop drops[DROP_LIMIT];
     StreetSupply supply;
     int64_t ship_start; // UTC tick of an actual visit, independent of production.
+    int64_t ship_ms; // Monotonic cooldown anchor. Zero before a reliable sample.
 } FirstDay;
 
 static inline int64_t day_shake_supply(const FirstDay *d)

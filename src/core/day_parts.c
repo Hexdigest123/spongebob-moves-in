@@ -38,7 +38,7 @@ static uint32_t checksum(const uint8_t *data, size_t size)
 /* ---- the parts ------------------------------------------------------------ */
 
 enum { OUTFITS_BYTES = 8, CRITIC_BYTES = 16, DROP_BYTES = 20*DROP_LIMIT, SUPPLY_BYTES = 16,
-       SHIP_BYTES = 8 };
+       SHIP_BYTES = 16 };
 
 // OUTF: two LE32 masks, owned and worn. Bits are Outfit numbers.
 static size_t write_outfits(const FirstDay *day, uint8_t *data)
@@ -128,27 +128,30 @@ static size_t write_supply(const FirstDay *d, uint8_t *p)
     return SUPPLY_BYTES;
 }
 
-static size_t write_ship(const FirstDay *d, uint8_t *p)
-{
-    if (!d->ship_start) return 0;
-    put32(p,(uint32_t)d->ship_start);
-    put32(p+4,(uint32_t)(d->ship_start >> 32));
-    return SHIP_BYTES;
-}
-
-static bool read_ship(FirstDay *d, const uint8_t *p, size_t size)
-{
-    if (size != SHIP_BYTES || get32(p+4) > INT32_MAX) return false;
-    d->ship_start = (int64_t)get32(p+4) << 32 | get32(p);
-    return d->ship_start > 0;
-}
-
 static bool read_supply(FirstDay *d, const uint8_t *p, size_t size)
 {
     if (size != SUPPLY_BYTES || p[15] || get32(p) > INT_MAX ||
         get32(p+4) > INT_MAX || get32(p+8) > INT_MAX) return false;
     d->supply = (StreetSupply){(int)get32(p),(int)get32(p+4),(int)get32(p+8),p[12],p[13],p[14]};
     return get32(p) || get32(p+4) || get32(p+8) || get32(p+12);
+}
+
+static size_t write_ship(const FirstDay *d, uint8_t *p)
+{
+    if (!d->ship_start) return 0;
+    put32(p,(uint32_t)d->ship_start);
+    put32(p+4,(uint32_t)(d->ship_start >> 32));
+    put32(p+8,(uint32_t)d->ship_ms);
+    put32(p+12,(uint32_t)(d->ship_ms >> 32));
+    return SHIP_BYTES;
+}
+
+static bool read_ship(FirstDay *d, const uint8_t *p, size_t size)
+{
+    if (size != SHIP_BYTES || get32(p+4) > INT32_MAX || get32(p+12) > INT32_MAX) return false;
+    d->ship_start = (int64_t)get32(p+4) << 32 | get32(p);
+    d->ship_ms = (int64_t)get32(p+12) << 32 | get32(p+8);
+    return d->ship_start > 0;
 }
 
 typedef struct {

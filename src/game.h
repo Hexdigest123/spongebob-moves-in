@@ -243,7 +243,7 @@ typedef struct {
     bool poster_flipped;
     Encounters encounters;
     Flyby flyby;
-    int64_t last_ship; // UTC ticks, unaffected by 20x and by clock rollback.
+    int64_t last_ship, uptime_ms; // Last visited UTC tick and current monotonic sample.
     int sky_retry, startled[RESIDENT_COUNT];
     int police_grin, police_cooldown;
     bool police_near;

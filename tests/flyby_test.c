@@ -282,6 +282,7 @@ static void neighborhood(unsigned seed, bool trio)
     }
     story_neighbors(&g);
     g.sky_ticks = DAYLIGHT_TICKS+30*SIM_HZ;
+    g.uptime_ms = INT64_C(5000000000);
     d->saved_at = (int64_t)(seed%100000+1)*SKY_TICKS+g.sky_ticks;
     g.fast = d->saved_fast = seed & 1;
     CHECK(day_valid(d));
@@ -323,10 +324,11 @@ static void schedule(void)
     g.day.saved_at = first;
     animate_steps(&g,60);
     CHECK(!g.flyby.ticks && g.last_ship == first);
-    g.day.saved_at = (first/SKY_TICKS+1)*SKY_TICKS+1;
+    g.day.saved_at = first+SKY_TICKS;
+    g.uptime_ms += 479999;
     animate_steps(&g,60);
     CHECK(!g.flyby.ticks); // Different night, less than eight minutes.
-    g.day.saved_at = first+SKY_TICKS;
+    ++g.uptime_ms;
     animate_steps(&g,60);
     CHECK(g.flyby.ticks);
 }

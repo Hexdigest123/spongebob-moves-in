@@ -2,7 +2,10 @@
 #define TOWN_WALL_CLOCK_H
 
 #include <stdbool.h>
+#include <stdint.h>
 #include <time.h>
+
+int64_t monotonic_ms(void); // Zero if unavailable.
 
 #if defined(__MINGW32__) && !defined(TIME_UTC)
 #include <sys/time.h>

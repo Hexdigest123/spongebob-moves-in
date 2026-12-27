@@ -18,6 +18,7 @@ static void reopen(int slot)
     game_init(&g);
     g.town_slot = slot;
     g.mode = STORY;
+    g.uptime_ms = INT64_C(5300000000);
     CHECK(city_slot_load(&paths.city,paths.towns[slot],1) && city_attach(paths.city,&g.day));
     g.city = paths.city;
     g.fast = g.day.saved_fast;
@@ -69,11 +70,56 @@ static void rollback(bool fast, bool visited)
     printf("%dx, visited %d: onion %d ticks\n",fast ? 20 : 1,visited,g.day.kitchen.jobs[0].ticks);
 }
 
+static void cooldown(bool fast)
+{
+    create(0,fast);
+    g.panel = TASK_PANEL;
+    g.sky_ticks = DAYLIGHT_TICKS+2*SIM_HZ;
+    g.day.saved_at = night+2*SIM_HZ;
+    animate_steps(&g,60);
+    CHECK(!g.flyby.ticks && save_game(&g,&paths));
+    reopen(0);
+    CHECK(!g.last_ship && !g.day.ship_ms);
+    g.sky_ticks = DAYLIGHT_TICKS+10*SIM_HZ;
+    catch_up(&g,night+10*SIM_HZ);
+    animate_steps(&g,20*SIM_HZ);
+    int64_t started = g.day.ship_ms;
+    CHECK(g.day.ship_start == night+10*SIM_HZ && started == g.uptime_ms && !g.flyby.ticks);
+    int rewards = drop_count(&g.day);
+    g.uptime_ms += 20000;
+    catch_up(&g,g.day.saved_at+SKY_TICKS);
+    animate_steps(&g,60);
+    CHECK(!g.flyby.ticks && drop_count(&g.day) == rewards && save_game(&g,&paths));
+    reopen(0);
+    g.sky_ticks = DAYLIGHT_TICKS+10*SIM_HZ;
+    g.uptime_ms = started+479999;
+    animate_steps(&g,60);
+    CHECK(!g.flyby.ticks && g.day.ship_ms == started);
+    ++g.uptime_ms;
+    animate_steps(&g,60);
+    CHECK(g.flyby.ticks && g.day.ship_ms == started+480000 && save_game(&g,&paths));
+    reopen(0);
+    g.sky_ticks = DAYLIGHT_TICKS+10*SIM_HZ;
+    g.uptime_ms = 3000; // clock reset on reboot, even with wall time advanced
+    catch_up(&g,g.day.saved_at+SKY_TICKS);
+    animate_steps(&g,60);
+    CHECK(!g.flyby.ticks && g.day.ship_ms == 3000);
+    g.uptime_ms += 480000;
+    g.day.saved_at -= SKY_TICKS;
+    animate_steps(&g,60);
+    CHECK(!g.flyby.ticks);
+    g.day.saved_at += SKY_TICKS;
+    animate_steps(&g,60);
+    CHECK(g.flyby.ticks);
+}
+
 int main(void)
 {
+    CHECK(monotonic_ms() > 0);
     for (int fast = 0; fast <= 1; ++fast) {
         rollback(fast,false);
         rollback(fast,true);
+        cooldown(fast);
     }
     city_free(paths.city);
     CHECK(!remove(paths.towns[0]));

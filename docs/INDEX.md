@@ -245,6 +245,11 @@ three active minutes of rest from invitations. `flyby_resume` restores the
 last actual visit, including interrupted flights. For older files, a matching
 waiting pickup is evidence of a visit; saving in Tasks alone never counts.
 Production always saves its own checkpoint, even after clock rollback.
+The next start requires a later night and 480 seconds on the system's
+monotonic clock (`src/platform/monotonic.c`), independent of speed or UTC
+corrections. Time closed counts when the clock continues. A missing anchor
+or a lower reading after reboot starts a conservative eight-minute wait
+at the next reliable sample. A rollback cannot replay older nights.
 `tests/ship_loop_test.c` exercises the slot writer and offline catch-up.
 
 **Street pickups (HEX-95):** one roll at the scare gives 10 coins (50%), a raw
@@ -1509,7 +1514,9 @@ Read this 16-byte payload before validating the embedded inventory. Bare
 images have zero external supply. Jobs still spend kelp, and portions on
 display and civilian tastings still count against available supplies.
 `SHIP` follows `SUPL` after a flight starts. It keeps the last visit's UTC
-tick (LE64) even after a pickup is claimed.
+tick and monotonic cooldown anchor in milliseconds (two LE64 values) even
+after a pickup is claimed. Each of `SHIP` and `SUPL` adds 24 bytes to BBF1;
+the wrapper itself costs 16 bytes.
 Long assignment timers retain their original units on disk. Convert the
 remaining fraction to desktop ticks on load, rounding up. Reverse the
 conversion on save, rounding down. This preserves existing progress and

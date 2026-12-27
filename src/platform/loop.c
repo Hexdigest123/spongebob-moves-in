@@ -457,6 +457,7 @@ int run_game(void) {
         game.house_highlight -= (float)ticks / SIM_HZ;
     }
     if (game.mode == STORY && ticks) {
+      game.uptime_ms = monotonic_ms();
       game.level_ticks =
           game.level_ticks > ticks ? game.level_ticks - ticks : 0;
       if (game.panel == NO_PANEL && game.tool == BROWSE)
