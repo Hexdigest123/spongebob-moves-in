@@ -1,4 +1,5 @@
 #include "game.h"
+#include "core/boardwalk.h"
 #include "render/lighting.h"
 #include "render/party.h"
 #include "render/shadows.h"
@@ -193,7 +194,7 @@ static bool nets_nearby(const Game *g, bool *at_home)
 static bool paved(const Game *g, Cell c)
 {
     bool open = street_layout(g) ?
-        city_paved(g->city,c) && !city_at(g->city,c) && !city_obstacle(g->city,c) :
+        city_street(g->city,c) && !city_at(g->city,c) && !city_obstacle(g->city,c) :
         town_inside(c) && g->town.paths[c.y][c.x] && day_owned(&g->day,c) &&
         town_at(&g->town,footprints,c) < 0;
     return open && day_clearing(&g->day,c,0) < 0 && day_clearing(&g->day,c,1) < 0;

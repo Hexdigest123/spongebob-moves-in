@@ -24,6 +24,7 @@ typedef struct {
     int count;      // Owned sections, 0 to 6.
 } Boardwalk;
 Boardwalk city_boardwalk(const City *city); // All zero without a City.
+int boardwalk_section(const City *city, Cell parcel); // 1 to 6 from the north, or 0.
 
 // What lies at a cell, for drawing, placement and routes alike. Ask
 // city_root_kind for the debris on it, on locked sections as well.
@@ -34,6 +35,12 @@ typedef enum {
     GROUND_WATER   // Any of the ten water and shore parcels.
 } CityGround;
 CityGround city_ground(const City *city, Cell world);
+
+// Asphalt or planks. Residents prefer either to sand.
+static inline bool city_street(const City *city, Cell world)
+{
+    return city_paved(city,world) || city_ground(city,world) == GROUND_PLANKS;
+}
 
 // Whether city_quote has a price for a parcel, and if not, why.
 typedef enum {

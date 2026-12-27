@@ -71,10 +71,8 @@ bool city_pennants_valid(const City *city, const Town *town);
 // the strip moves it east; from then on the strip refuses sand.
 bool city_extend(City *city, Cell parcel);
 bool city_extend_section(City *city, Cell parcel);
-// Internal queries take parcel coordinates. Sections count from 1; 0 is none.
-int boardwalk_section(const City *city, Cell parcel);
-CityGround boardwalk_ground(const City *city, Cell parcel);
-int boardwalk_debris(int section, int x, int y); // Kind at a cell of its parcel, or -1.
+CityGround boardwalk_ground(const City *city, Cell parcel); // city_ground by parcel.
+int boardwalk_debris(int section, int x, int y); // Section from 1. Kind at a cell of its parcel, or -1.
 bool city_connected(const City *city);
 // Live traversal cost: blocked 0, paved or planks 1, sand 3.
 int city_step_cost(const City *city, Cell cell);

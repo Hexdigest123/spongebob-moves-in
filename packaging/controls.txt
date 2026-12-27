@@ -31,6 +31,12 @@ select up to two pieces, then review the total before paying.
 In Land, select an owned parcel and press R or C to edit it directly.
 L switches back to the land map from either tool.
 Build and move across owned parcels. Clear plants and rocks on new sand first.
+Six boardwalk sections lie east of town. Buy a parcel of sand first, then
+any section that touches your land for the price of your next parcel.
+Clear the crates and barrels, then build on planks or half on sand.
+Planks work like a street and take no asphalt, garden plots or fruit trees.
+The first section upgrades this town to BBCg (lowercase g). Back up before
+switching builds.
 In Build > Move, click the picture to move a building or Find to visit it.
 Click the XP star, then a resident to follow them. Pan, press Esc or click Stop
 to take control of the camera again. Home returns to the original town.

@@ -467,6 +467,8 @@ static bool covered(const Game *g, const LightScene *scene, Sprite s, const Art 
             if (body.y+body.height > base && CheckCollisionPointRec(p,body) && !resident_foreground(g,i))
                 return true;
         }
+        SceneryHit crate;
+        if (pick_clutter(g,art,p,&crate) && clutter_depth(crate) > s.depth) return true;
     }
     for (size_t j = scene->homes.count; j > 0; --j) {
         HomeSprite other = scene->homes.items[j-1];

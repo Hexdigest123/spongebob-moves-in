@@ -1,6 +1,7 @@
 #include "editor.h"
 #include "clear_brush.h"
 #include "dialogue.h"
+#include "core/boardwalk.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -52,6 +53,8 @@ static void commit(Game *game, const Town *next)
 
 static bool pave(Game *g, Town *town, Cell cell, bool enabled)
 {
+    if (enabled && city_ground(g->city,cell) == GROUND_PLANKS)
+        editor_message(g,"Planks already work like a street. Asphalt needs sand.");
     if (g->mode == STORY && city_at(g->city,cell)) return false;
     if (g->mode == STORY && g->city && !town_inside(cell))
         return city_paint_road(g->city,cell,enabled);

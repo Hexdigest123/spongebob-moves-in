@@ -9,7 +9,9 @@
  * No audio device and no save files. Without a display only the checks that need
  * no window run, and CTest reports the test as skipped. */
 #include "editor.h"
+#include "core/city_clear.h"
 #include "core/city_internal.h"
+#include "core/terrain.h"
 #include "render/boardwalk.h"
 #include "render/civilian.h"
 #include "render/homes.h"
@@ -24,55 +26,9 @@
     fprintf(stderr,"%s:%d: %s\n",__FILE__,__LINE__,#expr); exit(EXIT_FAILURE); \
 } } while (0)
 
-/* ---- stand-ins for the rules ---------------------------------------------- */
-
-static struct { bool there, bare; int column; unsigned owned, cleared; } rules;
-
-// Supplied positions (DebrisPlacement.csv, slots 42 to 47), one piece per cell.
-// Shore on the left; digits are debris 2300 to 2309.
-static const char *const debris[] = {
-    ".........", ".6..57.1.", "34.76..2.", ".67....3.", ".5.......",
-    ".....5...", "3........", ".4.....40", ".........",
-    ".3.......", "0837.615.", ".64..14..", "7........", ".........",
-    "3....4...", ".2.......", "5.5......", "......90.",
-    "......0..", ".3674.23.", "89.......", "4......0.", ".67......",
-    "..5....5.", ".........", "34..1.15.", ".........",
-    ".........", "7.759..0.", ".6....50.", "......4..", ".11....5.",
-    "3........", "..34...4.", ".238.6...", ".........",
-    "......0..", ".3674.23.", "89.......", "4......0.", ".67......",
-    "..5....5.", ".........", "34..1.15.", ".........",
-    "...3.....", ".6.18..2.", ".6...394.", "0.3...5..", ".7....0..",
-    ".........", "15..7....", ".44....5.", "........."
-};
-
-// The rules bring the ten pieces into the catalog. Until then ten kinds that
-// never stand in these towns lend them their slots. Sizes come from the supplied
-// meshes: .13 units per texel, at the 2.75 pixels per unit of our buildings.
-static const struct { Kind kind; float width, anchor; int w, h; } pieces[] = {
-    {TICKI_SIGN,25,.85f,70,79}, {CHUMINATOR,36,.66f,101,85}, {WORKSHOP,29,.86f,80,107},
-    {LIFEGUARD_TOWER,42,.76f,118,124}, {MUSSEL_SIGN,42,.76f,118,122}, {MERMAID_STATUE,52,.68f,145,121},
-    {BARNACLE_STATUE,66,.73f,183,167}, {JUKEBOX,48,.80f,133,153}, {GLOVE_BALLOON,65,.79f,180,220},
-    {DUTCHMAN_STATUE,61,.84f,170,260}
-};
-enum { PIECES = sizeof pieces/sizeof *pieces };
-static Definition shelf[KIND_COUNT];
-
-bool strip_placed(const City *city, int *column, unsigned *owned)
-{
-    (void)city;
-    *column = rules.column;
-    *owned = rules.owned;
-    return rules.there;
-}
-
-int strip_debris(const City *city, Cell cell)
-{
-    (void)city;
-    int a = cell.y+DAY_EDGE, d = cell.x-rules.column*DAY_EDGE;
-    CHECK(rules.there && a >= 0 && a < STRIP_LONG && d >= 0 && d < STRIP_DEEP);
-    if (rules.bare || rules.cleared >> a/DAY_EDGE & 1 || debris[a][d] == '.') return -1;
-    return pieces[debris[a][d]-'0'].kind;
-}
+// Draws the same town as if it had no strip, to compare.
+static bool hidden;
+static Strip shown(const Game *g) { return hidden ? (Strip){0} : boardwalk_state(g); }
 
 #include "render/projection.c" // For a view just wider than the game's.
 
@@ -87,11 +43,11 @@ static void sand_color(unsigned char r, unsigned char g, unsigned char b, unsign
     rlColor4ub(r,g,b,a);
 }
 
-#define catalog shelf
+#define boardwalk_state shown
 #define rlColor4ub sand_color
 #define rlVertex2f sand_vertex
 #include "render/landscape.c"
-#undef catalog
+#undef boardwalk_state
 #undef rlColor4ub
 #undef rlVertex2f
 
@@ -108,6 +64,7 @@ enum { MIDDAY = 300*SIM_HZ, DUSK = DAYLIGHT_TICKS, NIGHT = 750*SIM_HZ, DAWN = SK
 
 static Game game;
 static Art art;
+static bool bare; // Leave out crates and plants.
 
 static int free_lot(const FirstDay *day, int kind)
 {
@@ -124,9 +81,29 @@ static void decorate(int kind, int x, int y)
     game.town.objects[game.town.count++] = (Object){kind,x,y};
 }
 
+static Cell deck(int a, int d) { return (Cell){boardwalk_state(&game).left+d,STRIP_TOP+a}; }
+
+static bool owned(int a) { return city_boardwalk(game.city).owned >> a/DAY_EDGE & 1; }
+
+static void buy(int x, int y)
+{
+    CityQuote q;
+    CHECK(city_quote(game.city,(Cell){x,y},&q) && city_purchase(game.city,q));
+}
+
+// Only sand leads to the two ends of the strip.
+static void buy_sections(unsigned sections)
+{
+    if (sections & 1) buy(BOARDWALK_COLUMN-1,BOARDWALK_TOP);
+    if (sections >> (BOARDWALK_SECTIONS-1) & 1) buy(BOARDWALK_COLUMN-1,BOARDWALK_TOP+BOARDWALK_SECTIONS-1);
+    for (int i = 0; i < BOARDWALK_SECTIONS; ++i)
+        if (sections >> i & 1) buy(BOARDWALK_COLUMN,BOARDWALK_TOP+i);
+    CHECK(city_boardwalk(game.city).owned == sections);
+}
+
 // The Sandbox starter streets as a fully bought Story town, with the main
 // streets carried on to the shore.
-static void stage(unsigned owned)
+static void stage(unsigned sections)
 {
     if (game.city) city_free(game.city);
     game_init(&game);
@@ -164,11 +141,8 @@ static void stage(unsigned owned)
             }
     CHECK(day_town(day,&game.town));
 
-    rules.there = true;
-    rules.bare = false;
-    rules.column = TOWN_SIZE/DAY_EDGE;
-    rules.owned = owned;
-    rules.cleared = 0;
+    day->kitchen.coins = 1000000000;
+    hidden = bare = false;
     // An import checks that every lot was earned. Adopt an empty town with the
     // same land and then lay out the stage.
     static FirstDay staged, empty;
@@ -178,25 +152,10 @@ static void stage(unsigned owned)
     City *city = game.city = city_import(&empty,11);
     CHECK(city && city_attach(city,day));
     *day = staged;
+    buy_sections(sections);
     story_neighbors(&game);
     for (int i = 0; i < extras; ++i) decorate(extra[i].kind,extra[i].x,extra[i].y);
 }
-
-// Give the City all six parcels, so that something can stand on them. The
-// renderer keeps asking rules.owned.
-static void settle(void)
-{
-    static const int order[STRIP_SECTIONS] = {1,2,3,4,0,5}; // Each touches owned land.
-    for (int i = 0; i < STRIP_SECTIONS; ++i) {
-        CHECK(city_extend(game.city,(Cell){rules.column,order[i]-1}));
-        CityParcel *parcel = &game.city->parcels[game.city->count-1];
-        memset(parcel->roots,0,sizeof parcel->roots);
-        ++game.day.outer_parcels;
-        game.day.signed_layout = true;
-    }
-}
-
-static Cell deck(int a, int d) { return (Cell){rules.column*DAY_EDGE+d,STRIP_TOP+a}; }
 
 static void stage_shop(Station station, int number, int a, int d)
 {
@@ -245,8 +204,10 @@ static void visitor(int who, int a, int d)
 enum { FURNISHED = 0x1c };
 static void furnish(void)
 {
-    settle();
-    rules.cleared = FURNISHED;
+    for (int i = 0; i < STRIP_LONG*STRIP_DEEP; ++i) {
+        Cell c = deck(i/STRIP_DEEP,i%STRIP_DEEP);
+        if (owned(i/STRIP_DEEP) && city_obstacle(game.city,c)) CHECK(city_clear(game.city,c,0));
+    }
     stage_home(18,2,19,5,true);
     stage_shop(GRILL,2,21,1);
     stage_home(27,2,30,4,false);
@@ -282,13 +243,10 @@ static void states(void)
     game.city = NULL;
     CHECK(!boardwalk_state(&game).reach);
     game.city = city;
-    rules.there = false;
-    CHECK(!boardwalk_state(&game).reach);
-    rules.there = true;
 
     static const int columns[] = {4,200000,(INT_MAX-600)/DAY_EDGE};
     for (int i = 0; i < 3; ++i) {
-        rules.column = columns[i];
+        city->boardwalk = columns[i];
         strip = boardwalk_state(&game);
         const int x = columns[i]*DAY_EDGE;
         const struct { Cell c; bool near, deck; } cells[] = {
@@ -302,7 +260,7 @@ static void states(void)
             CHECK(boardwalk_deck(&strip,cells[j].c) == cells[j].deck);
             CHECK(!boardwalk_near(&(Strip){0},cells[j].c));
         }
-        for (int s = 0; s < STRIP_SECTIONS; ++s)
+        for (int s = 0; s < BOARDWALK_SECTIONS; ++s)
             for (int a = 0; a < DAY_EDGE; ++a)
                 CHECK(boardwalk_owned(&strip,(Cell){x,STRIP_TOP+s*DAY_EDGE+a}) == (s == 0 || s == 2));
     }
@@ -320,7 +278,7 @@ static void flat_art(void)
 
 static int rooted(Cell c, SceneryHit found[2])
 {
-    Strip strip = boardwalk_state(&game);
+    Strip strip = shown(&game);
     return cluster(&game,&art,&strip,c,found,true);
 }
 
@@ -340,11 +298,11 @@ static void plants(void)
             Cell c = {x,y};
             Strip strip = boardwalk_state(&game);
             int n = rooted(c,with);
-            rules.there = false;
+            hidden = true;
             int before = rooted(c,without);
-            rules.there = true;
+            hidden = false;
             if (boardwalk_deck(&strip,c)) {
-                CHECK(n == (debris[y-STRIP_TOP][x-strip.left] != '.'));
+                CHECK(n == city_obstacle(game.city,c) && (!n || (int)with->kind == city_root_kind(game.city,c)));
             } else if (boardwalk_near(&strip,c)) {
                 CHECK(!n);
                 gone += before;
@@ -357,54 +315,114 @@ static void plants(void)
     CHECK(gone > 10 && kept > 1000);
 }
 
+// The water's parcels are wider than the water. Wild plants carry on past its
+// bank, but nobody can pick, clear or build on anything there.
+static void beyond_the_bank(void)
+{
+    int plants = 0, rows = 0;
+    Strip strip = boardwalk_state(&game);
+    for (int y = STRIP_TOP-DAY_EDGE; y < STRIP_TOP+STRIP_LONG+DAY_EDGE; ++y) {
+        int row = 0;
+        for (int x = strip.left; x < strip.left+2*DAY_EDGE; ++x) {
+            Cell c = {x,y};
+            if (boardwalk_near(&strip,c)) continue;
+            CHECK(city_ground(game.city,c) == GROUND_WATER);
+            TerrainSample s;
+            CHECK(terrain_sample(city_seed(game.city),city_generation(game.city),c,&s));
+            const int kind = terrain_plant(s);
+            SceneryHit piece[2];
+            CHECK(rooted(c,piece) == (kind >= 0));
+            if (kind < 0) continue;
+            CHECK((int)piece->kind == kind && !city_obstacle(game.city,c));
+            CHECK(!scenery_piece(&game,&art,c,0,NULL));
+            CHECK(!city_start_clearing(game.city,&game.day,c,0,(Kind)kind,NULL));
+            for (int zoom = ZOOM_MIN; zoom <= ZOOM_MAX; ++zoom) {
+                game.camera = (TownCamera){project(c.x,c.y),zoom};
+                CHECK(rooted(c,piece) == 1);
+                const Rectangle b = piece->box;
+                CHECK(!pick_scenery(&game,&art,(Vector2){b.x+b.width/2,b.y+b.height/2},NULL));
+            }
+            ++row;
+        }
+        plants += row;
+        rows += row > 0;
+    }
+    CHECK(plants > 80 && rows > 35);
+}
+
+// A street runs on to planks the town owns and ends before all others.
+static void street_ends(void)
+{
+    enum { EAST = 4 };
+    const int shore = boardwalk_state(&game).left-1;
+    for (int a = 0; a < STRIP_LONG; ++a) {
+        Cell c = {shore,STRIP_TOP+a};
+        CHECK((landscape_path_mask(&game,c) & EAST) == (owned(a) ? EAST : 0));
+        // No other side of any cell around the strip.
+        for (int d = -2; d <= STRIP_DEEP+STRIP_BANK; ++d) {
+            int mask = landscape_path_mask(&game,deck(a,d));
+            for (int i = 0; i < 4; ++i) {
+                static const Cell way[] = {{-1,0},{0,1},{1,0},{0,-1}};
+                Cell n = deck(a+way[i].y,d+way[i].x);
+                CHECK((mask >> i & 1) == (paved(&game,n) || (i == 2 && city_ground(game.city,n) == GROUND_PLANKS)));
+            }
+        }
+    }
+    game.mode = SANDBOX;
+    CHECK(!(landscape_path_mask(&game,(Cell){shore,STRIP_TOP+DAY_EDGE}) & EAST));
+    game.mode = STORY;
+}
+
 static void clicks(void)
 {
     int locked = 0, open = 0;
     for (int a = 0; a < STRIP_LONG; ++a)
         for (int d = 0; d < STRIP_DEEP; ++d) {
-            if (debris[a][d] == '.') continue;
             Cell c = deck(a,d);
+            if (!city_obstacle(game.city,c)) continue;
             for (int zoom = ZOOM_MIN; zoom <= ZOOM_MAX; ++zoom) {
                 game.camera = (TownCamera){project(c.x,c.y),zoom};
                 SceneryHit piece[2], hit;
                 CHECK(rooted(c,piece) == 1 && !piece->part && !piece->mirror);
                 const float z = zoom_scale(zoom);
                 const Rectangle b = piece->box;
-                CHECK(fabsf(b.width-shelf[piece->kind].width*z) < .001f && fabsf(b.height-b.width) < .001f);
+                CHECK(fabsf(b.width-catalog[piece->kind].width*z) < .001f && fabsf(b.height-b.width) < .001f);
                 CHECK(fabsf(b.x+b.width/2-VIEW_W/2) < .001f);
-                CHECK(fabsf(b.y+b.height*shelf[piece->kind].anchor-VIEW_H/2) < .001f);
-                bool owned = rules.owned >> a/DAY_EDGE & 1;
-                CHECK(scenery_piece(&game,&art,c,0,&hit) == owned);
+                CHECK(fabsf(b.y+b.height*catalog[piece->kind].anchor-VIEW_H/2) < .001f);
+                const bool ours = owned(a);
+                CHECK(scenery_piece(&game,&art,c,0,&hit) == ours);
                 // Pieces of the next section can stand in front near its border.
                 if (a%DAY_EDGE > 4) continue;
                 Vector2 point = {VIEW_W/2,VIEW_H/2};
-                CHECK(pick_scenery(&game,&art,point,&hit) == owned);
-                CHECK(!owned || boardwalk_deck(&(Strip){TOWN_SIZE,12,rules.owned},hit.cell));
-                owned ? ++open : ++locked;
+                CHECK(pick_scenery(&game,&art,point,&hit) == ours);
+                CHECK(!ours || city_ground(game.city,hit.cell) == GROUND_PLANKS);
+                ours ? ++open : ++locked;
             }
         }
     CHECK(locked > 100 && open > 100);
 }
 
-// A crate in front of a shop never covers its floor, like the plants elsewhere.
-static void beside_a_roof(void)
+// Unlike wild plants, crates stand in front of a street that ends behind them.
+static void before_a_street(void)
 {
-    Cell root = {0}, behind = {0};
-    for (int a = STRIP_LONG-1; a > 0; --a)
-        for (int d = 1; d < STRIP_DEEP; ++d)
-            if (rules.owned >> a/DAY_EDGE & 1 && debris[a][d] == '9' && debris[a-1][d-1] == '.')
-                root = deck(a,d), behind = deck(a-1,d-1);
-    CHECK(root.x);
-    settle();
-    game.camera = (TownCamera){project(root.x,root.y),ZOOM_HOME};
-    SceneryHit piece[2];
-    CHECK(rooted(root,piece) == 1 && piece->box.height > 60);
-    Vector2 foot = {VIEW_W/2,VIEW_H/2-4}, top = {VIEW_W/2,VIEW_H/2-24};
-    CHECK(pick_scenery(&game,&art,foot,NULL) && pick_scenery(&game,&art,top,NULL));
-    CityId id = city_add(game.city,(CityRecord){.type=CITY_BUILDING,
-        .building={.object={BENCH,behind.x,behind.y},.placement=CITY_PLACED}});
-    CHECK(id && pick_scenery(&game,&art,foot,NULL) && !pick_scenery(&game,&art,top,NULL));
-    CHECK(city_remove(game.city,id));
+    const Vector2 top = {VIEW_W/2,VIEW_H/2-24};
+    int looked = 0;
+    for (int a = 1; a < STRIP_LONG; ++a) {
+        const Cell root = deck(a,0), behind = {root.x-1,root.y-1};
+        if (!owned(a) || !town_inside(behind) || !city_obstacle(game.city,root)) continue;
+        game.camera = (TownCamera){project(root.x,root.y),ZOOM_HOME};
+        SceneryHit piece[2], hit;
+        CHECK(rooted(root,piece) == 1 && town_at(&game.town,footprints,behind) < 0);
+        if (!CheckCollisionPointRec(top,piece->box)) continue;
+        bool *road = &game.town.paths[behind.y][behind.x], before = *road;
+        for (int paved = 0; paved < 2; ++paved) {
+            *road = paved;
+            CHECK(pick_scenery(&game,&art,top,&hit) && same_piece(hit,*piece));
+        }
+        *road = before;
+        ++looked;
+    }
+    CHECK(looked > 2);
 }
 
 // Foam stays on the wet sand, moves slowly and meets itself after an hour.
@@ -440,7 +458,7 @@ static void dims(void)
 static void look(float a, float d, int zoom)
 {
     // Whole cells far out: a float camera cannot hold more.
-    game.camera = (TownCamera){project((float)rules.column*DAY_EDGE-.5f+d,STRIP_TOP-.5f+a),zoom};
+    game.camera = (TownCamera){project((float)boardwalk_state(&game).left-.5f+d,STRIP_TOP-.5f+a),zoom};
 }
 
 static Image taken(void)
@@ -454,7 +472,7 @@ static Image taken(void)
 
 static void draw_strip(void)
 {
-    draw_boardwalk(boardwalk_state(&game),game.camera,&game.clock,game.sky_ticks,&art);
+    draw_boardwalk(&game,shown(&game),&art);
 }
 
 static void draw_ground(void)
@@ -466,8 +484,11 @@ static void draw_ground(void)
 static void draw_world(void)
 {
     draw_ground();
-    draw_scenery(&game,&art);
+    if (!bare) draw_scenery(&game,&art);
+    const bool strip = hidden;
+    hidden |= bare;
     draw_town(&game,&art);
+    hidden = strip;
 }
 
 static Image shot(void (*draw)(void), Color back)
@@ -485,14 +506,14 @@ static void strip_point(double x, double y, float *a, float *d)
     double sx = (x-VIEW_W/2)/z+game.camera.center.x, sy = (y-VIEW_H/2)/z+game.camera.center.y;
     double gx = (sy/16+sx/32)/2, gy = (sy/16-sx/32)/2;
     *a = (float)(gy-STRIP_TOP+.5);
-    *d = (float)(gx-(double)rules.column*DAY_EDGE+.5);
+    *d = (float)(gx-(double)boardwalk_state(&game).left+.5);
 }
 
 static void strip_at(int x, int y, float *a, float *d) { strip_point(x+.5,y+.5,a,d); }
 
 static Cell strip_cell(float a, float d)
 {
-    return (Cell){rules.column*DAY_EDGE+(int)floorf(d),STRIP_TOP+(int)floorf(a)};
+    return (Cell){boardwalk_state(&game).left+(int)floorf(d),STRIP_TOP+(int)floorf(a)};
 }
 
 // No ripple anywhere on the planks, in the water or on its bank.
@@ -500,7 +521,7 @@ static void sand_vertex(float x, float y)
 {
     if (rippling) {
         float a, d;
-        Strip strip = boardwalk_state(&game);
+        Strip strip = shown(&game);
         strip_point(x,y,&a,&d);
         CHECK(!boardwalk_near(&strip,strip_cell(a,d)));
         ++ripples;
@@ -554,6 +575,51 @@ static void gaps(void)
             }
         }
     CHECK(looked > 50000000);
+}
+
+// Sand between the middle of a street's last cell and the planks. One lane and two.
+static long sand_left(int zoom, int row, int lanes)
+{
+    look(row+lanes/2.f,0,zoom);
+    Image image = shot(draw_ground,BLACK);
+    const Color *pixels = image.data;
+    long sand = 0, seen = 0;
+    for (int y = 0; y < VIEW_H; ++y)
+        for (int x = 0; x < VIEW_W; ++x) {
+            float a, d;
+            strip_at(x,y,&a,&d);
+            // Where four paved cells meet, every broad street shows a speck of it.
+            if (a < row+.2f || a > row+lanes-.2f || fabsf(a-roundf(a)) < .2f || d < -.5f || d > .4f) continue;
+            Color c = pixels[y*VIEW_W+x];
+            ++seen;
+            sand += c.r > 190 && c.b > 140; // Planks can shine, but never this pale.
+        }
+    CHECK(seen > 100);
+    UnloadImage(image);
+    return sand;
+}
+
+static void street_joints(void)
+{
+    const int shore = deck(0,0).x-1;
+    static Town before;
+    before = game.town;
+    int tiles = 0;
+    for (int row = 0; row < STRIP_LONG; ++row) {
+        const Cell c = {shore,STRIP_TOP+row};
+        if (!town_inside(c) || !town_inside((Cell){shore,c.y+1})) continue;
+        for (int lanes = 1; lanes < 3; ++lanes) {
+            memset(game.town.paths,0,sizeof game.town.paths);
+            for (int i = 0; i < lanes; ++i) game.town.paths[c.y+i][shore] = true;
+            for (int zoom = ZOOM_MIN; zoom <= ZOOM_MAX; ++zoom) {
+                long sand = sand_left(zoom,row,lanes);
+                CHECK(owned(row) && owned(row+lanes-1) ? !sand : sand > 0);
+            }
+        }
+        if (owned(row)) tiles |= 1 << plank(row,0);
+    }
+    CHECK(tiles == (1 << PLANK_SHORE | 1 << PLANK_SHORE2));
+    game.town = before;
 }
 
 static int median(const int *count)
@@ -614,14 +680,17 @@ static Difference compare(Image p, Image q, int allowed)
 static void far_out(void)
 {
     static const struct { int column, allowed; } far[] = {{213004,3},{200000,40}};
+    static Town before; // Without its streets, which only reach the near one.
+    before = game.town;
+    memset(game.town.paths,0,sizeof game.town.paths);
     for (int zoom = ZOOM_MIN; zoom <= ZOOM_MAX; ++zoom)
         for (int k = 0; k < 6; ++k) {
             const float a = 4.5f+k*9, d = k%3*4+.5f;
-            rules.column = TOWN_SIZE/DAY_EDGE;
+            game.city->boardwalk = BOARDWALK_COLUMN;
             look(a,d,zoom);
             Image near = shot(draw_strip,DARKGRAY);
             for (int i = 0; i < 2; ++i) {
-                rules.column = far[i].column;
+                game.city->boardwalk = far[i].column;
                 look(a,d,zoom);
                 Image image = shot(draw_strip,DARKGRAY);
                 // A few pixels sit exactly on a sample edge and may round either way.
@@ -630,7 +699,8 @@ static void far_out(void)
             }
             UnloadImage(near);
         }
-    rules.column = TOWN_SIZE/DAY_EDGE;
+    game.city->boardwalk = BOARDWALK_COLUMN;
+    game.town = before;
 }
 
 static void set_clock(double seconds)
@@ -707,16 +777,16 @@ static float planks(Image image, int border, bool south)
 }
 
 typedef struct { float owned, locked; } Pair;
-static Pair brightness(int ticks, int zoom, bool bare)
+static Pair brightness(int ticks, int zoom, bool planks_only)
 {
-    enum { BORDER = 45 }; // Section 4 is owned here and section 5 is not.
-    rules.bare = bare;
+    enum { BORDER = 45 }; // Section 5 is owned here and section 6 is not.
+    bare = planks_only;
     look(BORDER,4.5f,zoom);
     game.sky_ticks = ticks;
     Image image = shot(draw_world,BLACK);
     Pair p = {planks(image,BORDER,false),planks(image,BORDER,true)};
     UnloadImage(image);
-    rules.bare = false;
+    bare = false;
     return p;
 }
 
@@ -727,12 +797,12 @@ static void locked_sections(bool print)
     };
     for (int zoom = ZOOM_MIN; zoom <= ZOOM_HOME; zoom += ZOOM_HOME)
         for (int i = 0; i < 4; ++i)
-            for (int bare = 1; bare >= 0; --bare) {
-                Pair p = brightness(skies[i].ticks,zoom,bare);
+            for (int clear = 1; clear >= 0; --clear) {
+                Pair p = brightness(skies[i].ticks,zoom,clear);
                 if (print) printf("%3.0f%% %-5s %-12s  owned %5.1f  locked %5.1f  difference %4.1f  ratio %.2f\n",
-                                  100*zoom_scale(zoom),skies[i].name,bare ? "planks" : "with clutter",
+                                  100*zoom_scale(zoom),skies[i].name,clear ? "planks" : "with clutter",
                                   p.owned,p.locked,p.owned-p.locked,p.locked/p.owned);
-                else if (bare) CHECK(p.owned-p.locked > 18 && p.locked < .8f*p.owned);
+                else if (clear) CHECK(p.owned-p.locked > 18 && p.locked < .8f*p.owned);
                 else CHECK(p.owned-p.locked > 14 && p.locked < .86f*p.owned);
             }
     game.sky_ticks = MIDDAY;
@@ -746,9 +816,9 @@ static void surroundings(void)
         for (int k = 0; k < 5; ++k) {
             look(k*13.5f,k%2*STRIP_DEEP,zoom);
             Image with = shot(draw_ground,BLACK);
-            rules.there = false;
+            hidden = true;
             Image without = shot(draw_ground,BLACK);
-            rules.there = true;
+            hidden = false;
             Strip strip = boardwalk_state(&game);
             const Color *p = with.data, *q = without.data;
             long changed = 0;
@@ -776,12 +846,12 @@ static void nothing_to_draw(void)
     batches = 0;
     game.mode = SANDBOX;
     Image with = shot(draw_ground,BLACK);
-    rules.there = false;
+    hidden = true;
     Image without = shot(draw_ground,BLACK);
     CHECK(!batches && !compare(with,without,0).most);
     UnloadImage(with);
     UnloadImage(without);
-    rules.there = true;
+    hidden = false;
     game.mode = STORY;
 
     // Out of view it costs nothing, not even the geometry of a new column.
@@ -799,27 +869,124 @@ static void nothing_to_draw(void)
     shape.ready = false;
 }
 
-/* ---- pictures and timings ------------------------------------------------------ */
+/* ---- crates among everything else ---------------------------------------------- */
 
-static void load_clutter(bool supplied)
+typedef enum { HOUSE, SHOP, UMBRELLA, FISH, RESIDENT, OTHERS } Other;
+typedef enum { BEHIND, BESIDE, BEFORE } Side; // Of the crates.
+
+// Straight up or down the screen. Beside: half a cell to the left on the same row.
+static void put_next(Other other, Side side, int a, int d)
 {
-    for (int i = 0; i < PIECES; ++i) {
-        Kind k = pieces[i].kind;
-        Image image = supplied ?
-            LoadImage(TextFormat("%s/shared/frames/debrisdeco/valentines_debris%02d.png",TOWN_LIBRARY,i+1)) :
-            GenImageColor(pieces[i].w,pieces[i].h,(Color){135,95,60,255});
-        CHECK(IsImageValid(image) && image.width == pieces[i].w && image.height == pieces[i].h);
-        ImageFormat(&image,PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
-        UnloadTexture(art.objects[k]);
-        UnloadImage(art.masks[k]);
-        art.masks[k] = image;
-        art.objects[k] = LoadTextureFromImage(image);
-        GenTextureMipmaps(&art.objects[k]);
-        SetTextureFilter(art.objects[k],TEXTURE_FILTER_TRILINEAR);
-        SetTextureWrap(art.objects[k],TEXTURE_WRAP_CLAMP);
-        rlTextureParameters(art.objects[k].id,RL_TEXTURE_MIPMAP_BIAS_RATIO,-50);
+    const int kind = other == HOUSE ? CIVILIAN_HOME : other == SHOP ? KRUSTY_KRAB : BEACH_UMBRELLA;
+    const Footprint f = footprints[kind];
+    const int along = side == BEFORE ? a+1 : a-f.h, out = side == BEFORE ? d+1 : d-f.w;
+    const Cell c = deck(along,out);
+    switch (other) {
+    case HOUSE: stage_home(along,out,40,6,true); break;
+    case SHOP: stage_shop(GRILL,2,along,out); break;
+    case UMBRELLA: decorate(BEACH_UMBRELLA,c.x,c.y); break;
+    case FISH: {
+        stage_home(39,2,40,6,true);
+        CityHome *h = &game.city->homes[game.city->home_count-1];
+        h->cell = h->next = side == BESIDE ? deck(a+1,d-1) : c;
+        if (side == BESIDE) h->next = deck(a,d), h->elapsed = HOUSE_STEP/2;
+        break;
     }
+    case RESIDENT:
+        visitor(SQUIDWARD,along,out);
+        if (side == BESIDE) game.walkers[SQUIDWARD].position = (Vector2){c.x+.5f,c.y+1.5f};
+        break;
+    default: CHECK(false);
+    }
+    CHECK(art_sync_civilians(&art,game.city,false));
 }
+
+static bool solid(SceneryHit piece, Vector2 p)
+{
+    for (int i = 0; i < 9; ++i) {
+        const Vector2 q = {p.x+(i%3-1)*2,p.y+(i/3-1)*2};
+        if (!opaque(art.masks[piece.kind],piece,q)) return false;
+    }
+    return true;
+}
+
+static bool differs(Image p, Image q, int i)
+{
+    return memcmp((const Color *)p.data+i,(const Color *)q.data+i,sizeof(Color));
+}
+
+// Whoever is closer covers the other, and a click goes to the one that shows.
+static void in_order(Other other, Side side)
+{
+    stage(FURNISHED);
+    int a = 0, d = 0;
+    for (int i = 0; i < STRIP_LONG*STRIP_DEEP; ++i) {
+        const Cell c = deck(i/STRIP_DEEP,i%STRIP_DEEP);
+        if (!owned(i/STRIP_DEEP) || !city_obstacle(game.city,c)) continue;
+        const bool room = i/STRIP_DEEP > 21 && i/STRIP_DEEP < 36 && i%STRIP_DEEP > 2 && i%STRIP_DEEP < 6;
+        if (!a && room && city_root_kind(game.city,c) == DECK_STACK) a = i/STRIP_DEEP, d = i%STRIP_DEEP;
+        else CHECK(city_clear(game.city,c,0));
+    }
+    CHECK(a);
+    look(a+.5f,d+.5f,ZOOM_HOME);
+    SceneryHit crate, hit;
+    CHECK(scenery_piece(&game,&art,deck(a,d),0,&crate));
+
+    Image images[4]; // Nothing, the crates, the other, both.
+    for (int i = 0; i < 4; ++i) {
+        if (i == 2) put_next(other,side,a,d);
+        bare = !(i & 1);
+        images[i] = shot(draw_world,BLACK);
+    }
+    bare = false;
+    int meet = 0, covered = 0, wrong = 0;
+    for (int y = (int)crate.box.y; y < crate.box.y+crate.box.height; ++y)
+        for (int x = (int)crate.box.x; x < crate.box.x+crate.box.width; ++x) {
+            const Vector2 p = {x+.5f,y+.5f};
+            if (!solid(crate,p)) continue;
+            const int i = y*VIEW_W+x;
+            const bool shows = differs(images[1],images[3],i);
+            meet += differs(images[0],images[2],i);
+            covered += shows;
+            if (other == RESIDENT) continue; // The user interface looks for them first.
+            const bool picked = pick_house(&game,&art,p,NULL) || pick_object(&game,&art,p) >= 0;
+            wrong += picked != shows;
+            CHECK(picked || (pick_scenery(&game,&art,p,&hit) && same_piece(hit,crate)));
+        }
+    for (int i = 0; i < 4; ++i) UnloadImage(images[i]);
+    CHECK(meet > 60);
+    if (side == BEFORE) CHECK(covered > 60 && wrong*10 < covered); // Soft edges.
+    else CHECK(!covered && !wrong);
+}
+
+// Exactly the pieces that touch the area, from back to front.
+static void nothing_missing(void)
+{
+    static SceneryHit found[CLUTTER_MAX];
+    int listed = 0;
+    for (int zoom = ZOOM_MIN; zoom <= ZOOM_MAX; ++zoom)
+        for (int k = 0; k < 40; ++k) {
+            look(k*1.5f-3,k*7%23-7.f,zoom);
+            const float w = k%4 ? 2.f+k*3 : VIEW_W, h = k%4 ? 2.f+k*2 : VIEW_H;
+            const Rectangle area = {VIEW_W/2-w/2,VIEW_H/2-h/2,w,h};
+            const int n = boardwalk_clutter(&game,&art,area,true,found);
+            int expected = 0;
+            for (int i = 0; i < STRIP_LONG*STRIP_DEEP; ++i) {
+                SceneryHit piece[2];
+                if (!rooted(deck(i/STRIP_DEEP,i%STRIP_DEEP),piece)) continue;
+                expected += CheckCollisionRecs(piece->box,area);
+            }
+            CHECK(n == expected);
+            for (int i = 0; i < n; ++i) {
+                CHECK(CheckCollisionRecs(found[i].box,area) && !found[i].mirror);
+                CHECK(!i || clutter_depth(found[i-1]) <= clutter_depth(found[i]));
+            }
+            listed += n;
+        }
+    CHECK(listed > 2000);
+}
+
+/* ---- pictures and timings ------------------------------------------------------ */
 
 static void keep(Image image, const char *folder, const char *name)
 {
@@ -905,7 +1072,7 @@ static void timings(int width, int height)
         for (int i = 0; i < 2*(WARM+FRAMES); ++i) {
             // Every other frame is a little slower by itself, so every other pair swaps.
             const bool with = (i ^ i/2) & 1;
-            rules.there = with;
+            hidden = !with;
             ++game.clock.ticks;
             pose_actors(&game,&art);
             double from = GetTime();
@@ -919,7 +1086,7 @@ static void timings(int width, int height)
             if (i >= 2*WARM) ms[with][i/2-WARM] = 1000*(GetTime()-from);
             EndDrawing();
         }
-        rules.there = true;
+        hidden = false;
         CHECK(GetRenderWidth() == width && GetRenderHeight() == height);
         for (int i = 0; i < 2; ++i) qsort(ms[i],FRAMES,sizeof ms[i][0],compare_times);
         printf("%4dx%-4d  %-12s  without %.3f ms, with %.3f ms, extra %+.3f ms (medians); 95th %.3f, %.3f\n",
@@ -948,11 +1115,6 @@ static void timings(int width, int height)
 int main(int argc, char **argv)
 {
     SetTraceLogLevel(LOG_WARNING);
-    memcpy(shelf,catalog,sizeof shelf);
-    for (int i = 0; i < PIECES; ++i) {
-        shelf[pieces[i].kind].width = pieces[i].width;
-        shelf[pieces[i].kind].anchor = pieces[i].anchor;
-    }
     const char *mode = argc > 1 ? argv[1] : "";
     const bool measure = argc == 2 && !strcmp(mode,"--measure"), time = argc == 4 && !strcmp(mode,"--time");
     const bool review = argc == 3 && !strcmp(mode,"--pictures"), film = argc == 3 && !strcmp(mode,"--clip");
@@ -963,8 +1125,10 @@ int main(int argc, char **argv)
         stage(0x2a);
         flat_art();
         plants();
+        beyond_the_bank();
+        street_ends();
         clicks();
-        beside_a_roof();
+        before_a_street();
         tides();
         dims();
     }
@@ -990,7 +1154,6 @@ int main(int argc, char **argv)
     CHECK(GetRenderWidth() == width && GetRenderHeight() == height);
     art = (Art){0};
     CHECK(art_load(&art));
-    load_clutter(argc > 1);
     viewport_fit(VIEW_W,VIEW_H);
     if (review) pictures(argv[2]);
     else if (film) clip(argv[2]);
@@ -1001,11 +1164,15 @@ int main(int argc, char **argv)
         else {
             nothing_to_draw();
             gaps();
+            street_joints();
             shore_step();
             far_out();
             moving_water();
             surroundings();
             locked_sections(false);
+            nothing_missing();
+            for (int i = 0; i < OTHERS*3; ++i)
+                if (i%3 != BESIDE || i/3 >= FISH) in_order((Other)(i/3),(Side)(i%3));
         }
     }
     art_sync_civilians(&art,NULL,false);

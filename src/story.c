@@ -1,5 +1,6 @@
 #include "editor.h"
 #include "dialogue.h"
+#include "core/boardwalk.h"
 #include "core/level.h"
 #include "core/daily.h"
 #include "city_menu.h"
@@ -130,7 +131,7 @@ static void home_spots(Game *g)
                 Cell c = {x,y};
                 if (!town_land(g,c) || city_at(g->city,c) || (!town_inside(c) && city_obstacle(g->city,c)) ||
                     town_at(town,footprints,c) >= 0) continue;
-                bool road = town_inside(c) ? town->paths[y][x] : city_paved(g->city,c);
+                bool road = town_inside(c) ? town->paths[y][x] : city_street(g->city,c);
                 float score = distance + (road ? 0 : 6);
                 if (score >= best) continue;
                 Vector2 p = project(x,y);

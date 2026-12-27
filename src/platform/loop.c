@@ -271,8 +271,7 @@ static void draw_frame(const Game *game, const Art *art, Viewport view,
     BeginMode2D((Camera2D){.offset = {view.x, view.y}, .zoom = view.scale});
     if (!front_end(game) && game->panel != DESTINATION_PANEL) {
       draw_landscape(game, art);
-      draw_boardwalk(boardwalk_state(game), game->camera, &game->clock,
-                     game->sky_ticks, art);
+      draw_boardwalk(game, boardwalk_state(game), art);
       draw_scenery(game, art);
       draw_town(game, art);
     }

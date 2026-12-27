@@ -2,11 +2,12 @@
 #define TOWN_RENDER_BOARDWALK_H
 
 #include "game.h"
+#include "core/boardwalk.h"
 
-// Six parcels in one column, rows -1 to 4: shore in the west, water around
-// the other three sides. STRIP_BANK more cells hold the water and its bank.
-enum { STRIP_SECTIONS = 6, STRIP_DEEP = DAY_EDGE, STRIP_LONG = STRIP_SECTIONS*DAY_EDGE,
-       STRIP_TOP = -DAY_EDGE, STRIP_BANK = 3 };
+// The six sections in cells: shore in the west, water around the other three
+// sides. STRIP_BANK more cells hold the water and its bank.
+enum { STRIP_DEEP = DAY_EDGE, STRIP_LONG = BOARDWALK_SECTIONS*DAY_EDGE,
+       STRIP_TOP = BOARDWALK_TOP*DAY_EDGE, STRIP_BANK = 3 };
 
 typedef struct {
     int left;       // First cell column.
@@ -15,14 +16,10 @@ typedef struct {
 } Strip;
 
 Strip boardwalk_state(const Game *game); // Story towns only.
-// Draw between the landscape and its scenery. Clutter belongs to the latter.
-void draw_boardwalk(Strip strip, TownCamera camera, const SimClock *clock, int sky_ticks, const Art *art);
-// Multiplied into a locked section and its clutter, which no lamp has reached yet.
+// Draw between the landscape and its scenery. draw_town adds the debris.
+void draw_boardwalk(const Game *game, Strip strip, const Art *art);
+// Multiplied into a locked section and its debris, which no lamp has reached yet.
 Color boardwalk_dim(int sky_ticks);
-
-// The town's side, in boardwalk_state.c until the City rules supply it.
-bool strip_placed(const City *city, int *column, unsigned *owned);
-int strip_debris(const City *city, Cell cell); // Catalog kind or -1, on locked sections too.
 
 // Both ask for the column first: it rules out nearly every cell on screen.
 static inline bool boardwalk_near(const Strip *strip, Cell c)
