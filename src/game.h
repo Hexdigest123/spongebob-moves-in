@@ -139,6 +139,7 @@ typedef struct { int xp; unsigned slots; } LevelProgress;
 // All three supplied eating clips run for 50 frames at 30 Hz.
 enum { MEAL_TICKS = 50, MEAL_REWARD_TICK = 20, SIP_TICK = 5, CLARINET_TICKS = 3*SIM_HZ,
        CELEBRATION_TICKS = 54, PARADE_PHRASE = 6*SIM_HZ, DRUM_CYCLE = 56, DRUM_PHRASE = 4*DRUM_CYCLE };
+enum { GROOM_STROLL = 8*SIM_HZ, GROOM_TICKS = 2*SIM_HZ }; // Squilliam walks, then looks into his mirror.
 enum { GIFT_TICKS = 90, GIFT_CATCH = 10, SPRITZ_TICK = 29 };
 enum { CAKE_TOSS_TICKS = 10, CAKE_BURST_TICKS = CAKE_TOSS_TICKS + 36 };
 typedef struct { int food, left; Vector2 from; } GiftReaction;

@@ -188,7 +188,7 @@ static Rectangle performance_box(const Game *g, int who)
         b.x -= reach;
         b.width += 2*reach;
     } else if (g->day.work[who].phase == WORK_OUTSIDE || (who == SQUIDWARD && g->clarinet_left)) {
-        float reach = (who == SQUIDWARD ? 27 : who == DAVE ? 18 :
+        float reach = (who == SQUIDWARD ? 27 : who == SQUILLIAM ? 21 : who == DAVE ? 18 :
                        who == JUDY || who == SANDY || who == PLANKTON ? 14 : 0)
                       *zoom_scale(g->camera.zoom);
         if (g->walkers[who].left) b.x -= reach;
@@ -199,7 +199,9 @@ static Rectangle performance_box(const Game *g, int who)
 
 static Rectangle resident_anchor(const Game *g, int who)
 {
-    if (!resident_available(g,who)) return building(g,day_home_lot(who));
+    // Bill comes out of the Krusty Krab with his lunch reward, not out of his house.
+    if (!resident_available(g,who))
+        return building(g,who == BILL && g->walkers[BILL].venue ? -1 : day_home_lot(who));
     Rectangle wish = wish_box(g,who);
     if (day_hungry(&g->day,who) && CheckCollisionRecs(wish,view_bounds())) return wish;
     return performance_box(g,who);
@@ -227,7 +229,7 @@ static void reward_portrait(const Ui *ui, int who, Vector2 p, float r, Color tin
         src.height *= .48f;
         if (who == KRABS) src = (Rectangle){30,32,76,115}; // Eyes and smile at half size.
         if (who == SPONGEBOB) src.height = 157;
-        if (who == SQUIDWARD) src.height = 96;
+        if (who == SQUIDWARD || who == SQUILLIAM) src.height = 96;
         if (who == SANDY) src = (Rectangle){58,0,96,121}; // Padded helmet pose.
         if (who == PLANKTON) src = (Rectangle){25,88,82,125};
         if (who == PATRICK) src = (Rectangle){28,0,94,123};
@@ -326,7 +328,8 @@ static void timer_at(Ui *ui, Rectangle box, Action act, int ticks, int total)
         int who = act.type == ACT_SCHOOL_PANEL ? PUFF : act.value;
         Texture2D person = ui->art->people[who];
         DrawTexturePro(person,(Rectangle){0,0,person.width,person.height},
-                       around(portrait,(who == GENE || is_household(who) ? 18 : 29)*scale,36*scale),
+                       around(portrait,(who == BILL ? 13 : who == SQUILLIAM ? 16 :
+                                        who == GENE || is_household(who) ? 18 : 29)*scale,36*scale),
                        (Vector2){0},0,WHITE);
     }
     // The guest stroll, sign crossings and Squidward's recording run in real time.
@@ -479,6 +482,8 @@ static Texture2D choice_icon(const Ui *ui, Action act)
     case FRANK: return art->objects[FRANK_HOME];
     case MARTHA: return art->objects[MARTHA_HOME];
     case TOMMY: return art->objects[TOMMY_HOME];
+    case BILL: return art->food[BURGER];
+    case SQUILLIAM: return art->mirror;
     default: return art->ui[UI_XP];
     }
 }
@@ -835,7 +840,9 @@ void activity_hud_avoiding(Ui *ui, const Rectangle *pickups, int count)
             bool walking = job.phase == WORK_GOING || job.phase == WORK_SPAR_GOING;
             bool outside = job.phase == WORK_OUTSIDE || job.phase == WORK_SPAR_GOING ||
                            job.phase == WORK_SPAR;
-            Rectangle anchor = outside ? resident_anchor(g,who) : building(g,day_home_lot(who));
+            // Bill has his lunch at the Krusty Krab. Everyone else works at home.
+            Rectangle anchor = outside ? resident_anchor(g,who) :
+                               building(g,who == BILL ? -1 : day_home_lot(who));
             timer(ui,&layout,anchor,(Action){ACT_WORK_PANEL,who},
                   job.ticks,walking ? 0 : work_duration(who));
         }

@@ -33,59 +33,6 @@ enum { MORNING = 130*SIM_HZ, MIDDAY = 300*SIM_HZ, NIGHT = 750*SIM_HZ };
 static Game game;
 static Art art;
 
-/* ---- STAND-IN: delete this block once the branch "newcomers" is in ---------
- * Squilliam isn't a resident in this tree yet. Harry lends him his place in the
- * cast; then SQUILLIAM and SQUILLIAM_LOT come from core/day.h instead. Also drop
- * the calls of borrow_harry(), borrow_lot() and borrow_eyes(). */
-enum { SQUILLIAM = HARRY, SQUILLIAM_LOT = HARRY_LOT };
-
-static void borrow_harry(void)
-{
-    // Harry is drawn at 12.6 from floor .02, Squilliam at 11.6 from -.10.
-    const float s = 11.6f/12.6f;
-    RigData *r = &art.cast->models[HARRY];
-    rig_free(r);
-    CHECK(rig_load(r,DUEL_TREE "/assets/desktop/rigs/squilliam.rig"));
-    for (int c = 0; c < RIG_CLIPS; ++c)
-        for (int i = 0; i < r->clips[c].count*r->bones; ++i) {
-            RigMatrix *m = &r->clips[c].frames[i];
-            for (int k = 0; k < 4; ++k) {
-                m->m[0][k] *= s;
-                m->m[1][k] *= s;
-            }
-            m->m[1][3] += .10f*s+.02f;
-        }
-    Texture2D skin = LoadTexture(DUEL_LIBRARY "/characters/squilliam/obb/parts/Squilliam_S.png");
-    CHECK(skin.id);
-    GenTextureMipmaps(&skin);
-    SetTextureFilter(skin,TEXTURE_FILTER_TRILINEAR);
-    SetTextureWrap(skin,TEXTURE_WRAP_CLAMP);
-    UnloadTexture(art.cast->skin[HARRY]);
-    art.cast->skin[HARRY] = skin;
-}
-
-static void borrow_lot(void)
-{
-    int home = day_lot_index(&game.day,HARRY_LOT);
-    CHECK(home >= 0 && footprints[HARRY_HOME].w == footprints[TOWER_HOME].w &&
-          footprints[HARRY_HOME].h == footprints[TOWER_HOME].h);
-    game.town.objects[home].kind = TOWER_HOME;
-}
-
-// Harry's mood code moves fish lids and would push these eyes into the head.
-// They hide from it whenever the duel doesn't set the face itself.
-static void borrow_eyes(void)
-{
-    DuelMoment m = {.beat=DUEL_OVER};
-    if (game.duel.plan) m = duel_moment(game.duel.plan,duel_frame(&game));
-    bool hide = m.beat == DUEL_OVER || (m.beat == DUEL_READY && m.at <= .3f*m.length) ||
-                (m.beat == DUEL_PART && m.at >= .6f*m.length);
-    RigData *r = &art.cast->models[HARRY];
-    for (int i = 0; i < r->bones; ++i)
-        if (!strncmp(r->names[i]+1,"N_EYE",5)) r->names[i][0] = hide ? '-' : 'B';
-}
-/* ---- end of the stand-in -------------------------------------------------- */
-
 /* ---- the town ------------------------------------------------------------- */
 
 // The Tower's first cell. His door opens to the right, onto the main crossing.
@@ -175,7 +122,6 @@ static void street(void)
     light(STREET_LIGHT,19,16,true);
     clear_land(8,8,25,27);
     CHECK(day_town(d,&game.town));
-    borrow_lot();
     static FirstDay staged, empty;
     staged = *d;
     day_init(&empty);
@@ -271,7 +217,6 @@ static Image shoot(Vector2 at, int zoom, int sky)
     game.camera = (TownCamera){project(at.x,at.y),zoom};
     game.sky_ticks = sky;
     viewport_fit(VIEW_W,VIEW_H);
-    borrow_eyes();
     pose_actors(&game,&art);
     BeginDrawing();
     ClearBackground((Color){10,52,72,255});
@@ -490,7 +435,6 @@ static void cells(const char *path, int n, char **ticks)
     for (int i = 0; i < n; ++i) {
         float tick = (float)atof(ticks[i]);
         play(&duel_show,tick);
-        borrow_eyes();
         pose_actors(&game,&art);
         Image all = LoadImageFromTexture(art.cast->sheet.texture);
         ImageFlipVertical(&all);
@@ -518,7 +462,6 @@ int main(int argc, char **argv)
     CHECK(IsWindowReady() && GetRenderWidth() == VIEW_W && GetRenderHeight() == VIEW_H);
     CHECK(art_load(&art));
     viewport_fit(VIEW_W,VIEW_H);
-    borrow_harry();
     CHECK(duel_rig(&art.cast->models[SQUIDWARD],DUEL_HOST) && duel_rig(&art.cast->models[SQUILLIAM],DUEL_RIVAL));
     if (!strcmp(argv[1],"--cells")) {
         CHECK(argc > 3);
