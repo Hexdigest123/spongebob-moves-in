@@ -1230,6 +1230,9 @@ void story_click(Game *g, int index)
     case TREEDOME: story_action(g,(Action){ACT_RENT,SANDY_LOT}); break;
     case JUDY_HOME: story_action(g,(Action){ACT_RENT,JUDY_LOT}); break;
     case HARRY_HOME: story_action(g,(Action){ACT_RENT,HARRY_LOT}); break;
+    case FRANK_HOME: story_action(g,(Action){ACT_RENT,FRANK_LOT}); break;
+    case MARTHA_HOME: story_action(g,(Action){ACT_RENT,MARTHA_LOT}); break;
+    case TOMMY_HOME: story_action(g,(Action){ACT_RENT,TOMMY_LOT}); break;
     case ANCHOR_HOME: story_action(g,(Action){ACT_RENT,ANCHOR_LOT}); break;
     case BOATING_SCHOOL:
         story_action(g,(Action){ACT_SCHOOL_PANEL,g->day.school.kind ? g->day.school.kind : DRIVING});
@@ -1507,7 +1510,11 @@ static void work_action(Game *g, Action action)
                              who == MAN_RAY ? "Man Ray is heading to the Jail to visit his cronies." :
                              who == PLANKTON ? "Plankton is heading to the Chum Bucket!" :
                              who == PATRICK ? "Patrick is heading home to lift his rock!" :
-                                               "SpongeBob is heading home to start the party!");
+                             who == SPONGEBOB ? "SpongeBob is heading home to start the party!" :
+                             who == FRANK ? "Frank is heading home to organize receipts." :
+                             who == MARTHA ? "Martha is heading home to watch soap operas." :
+                             who == TOMMY ? "Tommy is heading home to polish the monocle." :
+                                            TextFormat("%s is heading to work.",resident_names[who]));
         } else {
             if (g->work_return == NO_PANEL) {
                 Vector2 p = g->walkers[who].position;
@@ -2498,7 +2505,7 @@ void story_action(Game *g, Action action)
         work_action(g,action);
         break;
     case ACT_BUILD_PAGE:
-        if (g->panel == BUILD_PANEL && value >= 0 && value <= GIFT_PAGE) {
+        if (g->panel == BUILD_PANEL && value >= 0 && value <= HOMES_PAGE) {
             g->build_page = value;
             g->gift_page[0] = g->gift_page[1] = 0;
             g->storage_page = 0;
@@ -2699,8 +2706,9 @@ void story_action(Game *g, Action action)
         g->move_page = 0;
         g->gift_page[0] = g->gift_page[1] = 0;
         g->build_page = g->quest_page = 0;
-        if (action.type == ACT_BUILD && g->panel == MUSEUM_PANEL) g->build_page = 1;
-        if (action.type == ACT_BUILD && g->panel == PASSPORT_PANEL && (unsigned)value <= GIFT_PAGE)
+        if (action.type == ACT_BUILD && g->panel == MUSEUM_PANEL) g->build_page = HOMES_PAGE;
+        if (action.type == ACT_BUILD && (g->panel == PASSPORT_PANEL || g->panel == TASK_PANEL) &&
+            (unsigned)value <= HOMES_PAGE)
             g->build_page = value;
         if (action.type == ACT_BUILD && g->panel == CITY_PANEL && g->overview.tab == CITY_GROWTH &&
             (value == ORCHARD_PAGE || value == GIFT_PAGE))

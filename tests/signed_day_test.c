@@ -168,28 +168,29 @@ static void sentinel_and_storage(void)
     bad.seam_lots = UINT64_C(1) << 63;
     CHECK(!day_valid(&bad));
     bad = d;
-    bad.lot_flips |= UINT64_C(1) << FIRST_EXTRA_POT;
+    bad.lot_flips |= UINT64_C(1) << FIRST_CITY_POT;
     CHECK(!day_valid(&bad));
     bad = d;
-    bad.lot_backs |= UINT64_C(1) << FIRST_EXTRA_POT;
+    bad.lot_backs |= UINT64_C(1) << FIRST_CITY_POT;
     CHECK(!day_valid(&bad));
     bad = d;
     // Late pots have distinct signed origins and flips, but cannot skip earlier purchases.
-    bad.extra_pot_seams = bad.extra_pot_flips = UINT64_C(1) << 29;
-    CHECK(day_placed(&bad,87) && day_lot_facing(&bad,87) == 1);
-    CHECK(!day_placed(&bad,81) && !day_lot_facing(&bad,81) && !day_town(&bad,&t));
-    for (int i = 30; i <= 35; ++i) {
-        bad.extra_pot_seams = bad.extra_pot_flips = UINT64_C(1) << i;
-        CHECK(day_placed(&bad,58+i) && day_lot_facing(&bad,58+i) == 1);
-        CHECK(!day_placed(&bad,58+i-1) && !day_lot_facing(&bad,58+i-1));
+    for (int i = 0; i < CITY_POTS; ++i) {
+        PlotMask one = {0};
+        plot_mask_set(&one,i,true);
+        bad.pot_seams = bad.pot_flips = one;
+        int lot = FIRST_CITY_POT+i;
+        CHECK(day_placed(&bad,lot) && day_lot_facing(&bad,lot) == 1);
+        CHECK(!day_placed(&bad,lot-1) && !day_lot_facing(&bad,lot-1));
+        CHECK(!day_placed(&bad,lot+1) && !day_lot_facing(&bad,lot+1));
         CHECK(!day_town(&bad,&t));
     }
-    for (int i = LOT_COUNT-FIRST_EXTRA_POT; i < 64; ++i) {
+    for (int i = CITY_POTS; i < PLOT_MASK_BITS; ++i) {
         bad = d;
-        bad.extra_pot_seams = UINT64_C(1) << i;
+        plot_mask_set(&bad.pot_seams,i,true);
         CHECK(!day_town(&bad,&t));
-        bad.extra_pot_seams = 0;
-        bad.extra_pot_flips = UINT64_C(1) << i;
+        bad = d;
+        plot_mask_set(&bad.pot_flips,i,true);
         CHECK(!day_town(&bad,&t));
     }
     CHECK(day_move(&d,&t,3,(Cell){-1,-1}) && !plot_mask_any(d.seam_plots));

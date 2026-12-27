@@ -61,6 +61,8 @@
  * BBCN starts at seven paid pots. Keep the BBCM layout, including zero
  * plot and orchard counts when unused. Pots 13–24 derive presence and
  * facing from their paid records; the original lot mask ends at pot 12.
+ * Its bits 52–57 always mean pots 7–12. Homes added after the Jail keep
+ * their own flags in the Story image from BBEE onward.
  * BBCO permits zero paid pots. After the counters come the 64-bit meal
  * total at acceptance and food mask, 32-bit featured food, dish goal and
  * log length, then a 64-bit pennant count. Idle rounds have five zero
@@ -132,7 +134,7 @@ _Static_assert(STORY_EXTRA_PLOTS+BBCK_PLOTS <= 32 && STORY_EXTRA_PLOTS+BBCS_PLOT
                JOB_COUNT >= STORY_JOBS+CITY_PLOTS+CITY_POTS, "Preserve City plot and pot records");
 _Static_assert(STORY_TREES == 24 && TREE_TYPES == 4 && TREE_LIMIT == 288,
                "Preserve the embedded Story orchard and BBCf tree counts");
-_Static_assert(CITY_POT_STEP == 6 && CITY_POTS == 66 && FIRST_EXTRA_POT == 58,
+_Static_assert(CITY_POT_STEP == 6 && CITY_POTS == 66 && SEAM_LOTS == 52 && SEAM_POTS == 6,
                "Preserve the BBCf pot count and original lot mask boundary");
 _Static_assert(COUNTER_GRILL == 1 && COUNTER_GRILL_2 == 2 && COUNTER_SIZE == 4 && LETTUCE == 0,
                "Preserve BBCB counters");
@@ -855,7 +857,7 @@ static bool write_city(Stream *s, const City *city, const uint8_t *story, size_t
     if (!write_bytes(s, header, sizeof header) || !write_bytes(s, story, size)) return false;
     if (words) {
         uint8_t layout[16];
-        put64(layout,day->seam_lots);
+        put64(layout,day_seam_word(day));
         put32(layout+8,(uint32_t)day->seam_plots.words[0]);
         put32(layout+12,day->outer_campus);
         if (!write_bytes(s,layout,sizeof layout)) return false;

@@ -238,7 +238,8 @@ void draw_meal(const Game *g, const Art *art, int who, Rectangle body)
         lift = .32f*jump;
         tilt -= 12*jump;
     } else {
-        // Dave and Judy dip down to eat, then do a quick double skip.
+        // Dave, Judy and the later households dip down to eat, then do
+        // a quick double skip.
         squash += .06f*beat(f,3,24);
         squash += .10f*beat(f,33,37);
         lift = .18f*beat(f,26,35)+.12f*beat(f,35,44);
@@ -305,7 +306,8 @@ void draw_meal(const Game *g, const Art *art, int who, Rectangle body)
             [KRABS] = {.025f,-.49f}, [DAVE] = {.24f,-.72f},
             [PATRICK] = {.06f,-.57f}, [SQUIDWARD] = {-.08f,-.72f},
             [SANDY] = {.06f,-.65f}, [JUDY] = {.23f,-.72f}, [HARRY] = {.29f,-.75f},
-            [PLANKTON] = {.08f,-.26f}
+            [PLANKTON] = {.08f,-.26f},
+            [FRANK] = {.22f,-.78f}, [MARTHA] = {.23f,-.79f}, [TOMMY] = {.29f,-.80f}
         };
         float x = side*width*lips[who].x, y = height*lips[who].y;
         float c = cosf(angle*DEG2RAD), s = sinf(angle*DEG2RAD);

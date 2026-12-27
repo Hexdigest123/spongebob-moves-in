@@ -27,14 +27,15 @@ static void finish(FirstDay *d, int index, int food)
 static void check_pots(FirstDay d, Town t)
 {
     CHECK(FIRST_POT == 44 && LAST_POT == 49 && ANCHOR_LOT == 50 && JAIL_LOT == 51);
-    CHECK(FIRST_CITY_POT == 52 && FIRST_EXTRA_POT == 58 && LAST_CITY_POT == 117 && LOT_COUNT == 118);
+    CHECK(FRANK_LOT == 52 && MARTHA_LOT == 53 && TOMMY_LOT == 54);
+    CHECK(FIRST_CITY_POT == 55 && LAST_CITY_POT == 120 && LOT_COUNT == 121);
     CHECK(POT_COUNT == 6 && POT_LIMIT == 72 && pot_lot(-1) == -1 && pot_lot(72) == -1);
-    CHECK(pot_lot(35) == 81 && pot_lot(36) == 82 && pot_lot(41) == 87);
-    CHECK(pot_lot(42) == 88 && pot_lot(47) == 93);
-    CHECK(pot_lot(48) == 94 && pot_lot(53) == 99);
-    CHECK(pot_lot(54) == 100 && pot_lot(59) == 105);
-    CHECK(pot_lot(60) == 106 && pot_lot(65) == 111);
-    CHECK(pot_lot(66) == 112 && pot_lot(71) == 117);
+    CHECK(pot_lot(35) == 84 && pot_lot(36) == 85 && pot_lot(41) == 90);
+    CHECK(pot_lot(42) == 91 && pot_lot(47) == 96);
+    CHECK(pot_lot(48) == 97 && pot_lot(53) == 102);
+    CHECK(pot_lot(54) == 103 && pot_lot(59) == 108);
+    CHECK(pot_lot(60) == 109 && pot_lot(65) == 114);
+    CHECK(pot_lot(66) == 115 && pot_lot(71) == 120);
     CHECK(day_pot_at(&d,(Cell){-1,-1}) == -1 && day_pot_at(NULL,(Cell){0,0}) == -1);
     d.kitchen.xp = passport_xp(FLOWER_LEVEL);
     d.kitchen.coins = 7000;
@@ -44,7 +45,7 @@ static void check_pots(FirstDay d, Town t)
     int xp = d.kitchen.xp;
     for (int i = 0; i < POT_LIMIT; ++i) {
         int lot = pot_lot(i);
-        CHECK(lot == (i < 6 ? 44+i : 52+i-6) && lot_kinds[lot] == FLOWER_POT);
+        CHECK(lot == (i < 6 ? 44+i : 55+i-6) && lot_kinds[lot] == FLOWER_POT);
         CHECK(lot_prices[lot] == (i < 6 ? 0 : 400) && !build_ticks(lot));
         CHECK(day_unlocked(&d,lot) == (i < 6) && !day_start(&d,job_slot(POTS,i),SEA_FLOWER));
         if (i >= POT_COUNT) continue;
@@ -69,19 +70,15 @@ static void check_pots(FirstDay d, Town t)
     bad.kitchen.jobs[84] = (Job){SEA_FLOWER,0};
     CHECK(!day_town(&bad,&t) && !day_valid(&bad));
     bad = d;
-    bad.extra_pot_seams = 1;
-    CHECK(!day_town(&bad,&t) && !day_valid(&bad));
-    bad = d;
-    bad.extra_pot_flips = 1;
-    CHECK(!day_town(&bad,&t) && !day_valid(&bad));
-    bad.extra_pot_flips = 1u << 17;
-    CHECK(!day_town(&bad,&t) && !day_valid(&bad));
-    bad.extra_pot_flips = 1u << 23;
-    CHECK(!day_town(&bad,&t) && !day_valid(&bad));
-    bad.extra_pot_flips = 1u << 29;
-    CHECK(!day_town(&bad,&t) && !day_valid(&bad));
-    bad.extra_pot_flips = UINT64_C(1) << 35;
-    CHECK(!day_town(&bad,&t) && !day_valid(&bad));
+    // No paid pot can have a facing or an origin before its purchase.
+    for (int i = 0; i < CITY_POTS; ++i) {
+        bad = d;
+        plot_mask_set(&bad.pot_seams,i,true);
+        CHECK(!day_town(&bad,&t) && !day_valid(&bad));
+        bad = d;
+        plot_mask_set(&bad.pot_flips,i,true);
+        CHECK(!day_town(&bad,&t) && !day_valid(&bad));
+    }
     bad = d;
     bad.kitchen.jobs[143] = (Job){CUP_CORAL,0};
     CHECK(!day_town(&bad,&t) && !day_valid(&bad));
@@ -96,7 +93,7 @@ static void check_pots(FirstDay d, Town t)
         CHECK(!day_town(&bad,&t) && !day_valid(&bad) && !day_collect(&bad,slot));
     }
     bad = d;
-    bad.lot_flips = UINT64_C(1) << FIRST_EXTRA_POT;
+    bad.lot_flips = UINT64_C(1) << FIRST_CITY_POT;
     CHECK(!day_town(&bad,&t) && !day_valid(&bad));
 }
 

@@ -137,25 +137,29 @@ static void neighbors(Ui *ui, const FirstDay *day)
         ui_text_left(ui,ui->art->body,"Click a resident to follow them",
                      (Vector2){492,227},24,UI_SEA);
     }
+    // Names sit beside the portraits. Below them the longest would shrink
+    // too far to read in the smallest window.
+    enum { COLUMNS = 5, ROWS = 5 };
+    _Static_assert(RESIDENT_COUNT <= COLUMNS*ROWS, "Add a row of residents");
+    float width = (sheet.width-14)/COLUMNS, height = 28;
     for (int i = 0; i < RESIDENT_COUNT; ++i) {
         bool here = day_present(day,i);
-        int columns = (RESIDENT_COUNT+1)/2;
-        int row_count = i < columns ? columns : RESIDENT_COUNT-columns;
-        float width = sheet.width/row_count;
-        float x = sheet.x + width*(i%columns+.5f), y = 279+68*(i/columns);
-        bool hot = here && ui_hover(ui,(Rectangle){x-width*.5f,y-22,width,66});
+        Rectangle cell = {sheet.x+7+width*(i%COLUMNS),255+height*(i/COLUMNS),width,height};
+        float x = cell.x+17, y = cell.y+height*.5f;
+        bool hot = here && ui_hover(ui,cell);
         if (hot) ui->act = (Action){ACT_FOLLOW,i};
         if (!ui->draw) continue;
         int lot = day_home_lot(i);
         int kind = lot < 0 ? KRUSTY_KRAB : lot_kinds[lot];
-        DrawCircleV((Vector2){x,y},hot ? 24 : 21,hot ? UI_HONEY : here ? UI_SEA : UI_TEAK);
-        DrawCircleV((Vector2){x,y},19,here ? UI_AQUA : UI_CREAM);
-        ui_image(ui,here ? ui->art->people[i] : ui->art->objects[kind],(Rectangle){x-18,y-18,36,36},
+        DrawCircleV((Vector2){x,y},hot ? 15 : 13.5f,hot ? UI_HONEY : here ? UI_SEA : UI_TEAK);
+        DrawCircleV((Vector2){x,y},12.5f,here ? UI_AQUA : UI_CREAM);
+        ui_image(ui,here ? ui->art->people[i] : ui->art->objects[kind],(Rectangle){x-12,y-12,24,24},
                  here ? WHITE : ColorAlpha(UI_SEA,.38f),here);
         if (here)
-            ui_image(ui,ui->art->ui[UI_TICK],(Rectangle){x+12,y,23,23},WHITE,true);
-        float size = ui_fit(ui->art->title,resident_names[i],22,width-10);
-        ui_text(ui,ui->art->title,resident_names[i],(Vector2){x,y+33},size,here ? UI_HONEY : UI_CREAM);
+            ui_image(ui,ui->art->ui[UI_TICK],(Rectangle){x+5,y,15,15},WHITE,true);
+        Font f = ui->art->title;
+        float size = ui_fit(f,resident_names[i],20,width-43), half = ui_measure(f,resident_names[i],size).x/2;
+        ui_text(ui,f,resident_names[i],(Vector2){x+22+half,y-1},size,here ? UI_HONEY : UI_CREAM);
     }
 }
 
@@ -252,7 +256,7 @@ static const char *goal(const Game *g)
         return TextFormat("Welcome %s for a 5th plot and an extra slot at both the grill and Bakery.",
                           patrick ? "Squidward" : "Patrick");
     if (day_unlocked(day,ANCHOR_LOT) && day->kitchen.coins >= ANCHOR_PRICE)
-        return "Open Build > Places and place the Anchor House to welcome Pearl.";
+        return "Open Build > Places > Homes and place the Anchor House to welcome Pearl.";
 
     int next = day_next_plot_wishes(day);
     if (next) {

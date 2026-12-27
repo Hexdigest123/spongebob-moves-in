@@ -42,6 +42,10 @@ static void street_scene(const Ui *ui, int who, float beat)
         draw_actor(art,PUFF,(Rectangle){416,298+4*sway,134,134},false,WHITE);
         ui_image(ui,art->objects[GAS_LAMP],(Rectangle){356,307,61,126},WHITE,true);
         break;
+    case FRANK: case MARTHA: case TOMMY:
+        ui_image(ui,art->objects[lot_kinds[day_home_lot(who)]],(Rectangle){353,212,160,194},WHITE,true);
+        draw_actor(art,who,(Rectangle){478,268+3*sway,84,152},true,WHITE);
+        break;
     case DAVE:
         ui_image(ui,art->objects[REEF_ARCH],(Rectangle){375,232,186,154},WHITE,true);
         ui_image(ui,art->objects[SIGN],(Rectangle){368,315,97,102},WHITE,true);
@@ -122,6 +126,7 @@ static void details(const Ui *ui, int who, bool spar, bool movie, IndoorJob job,
                            is_officer(who) ? "At the Police Station" :
                            who == LARRY ? "At the Gym" :
                            who == PUFF ? "At Mrs. Puff's house" :
+                           is_household(who) ? TextFormat("At %s's house",resident_names[who]) :
                            who == PLANKTON ? "By the Chum Bucket" :
                            who == KRABS ? "At the Krusty Krab" : who == SPONGEBOB ? "At the Pineapple" :
                            who == PATRICK ? "At Patrick's Rock" : spar ? "By the Treedome" : "Around town";

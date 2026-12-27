@@ -282,7 +282,7 @@ static void full_house(void)
     CHECK(passport_claim(&at_seventeen,35,NULL) && at_seventeen.jelly == day.jelly+5);
     CHECK(away(30) == (UINT64_C(1)<<WORKSHOP_LOT));
     CHECK(day_population(&day) == 20 && passport_state(&day,34) == STAMP_READY);
-    for (int who = 0; who < RESIDENT_COUNT; ++who) CHECK(day_present(&day,who));
+    for (int who = 0; who < RESIDENT_COUNT; ++who) CHECK(day_present(&day,who) == (who <= MAN_RAY));
     CHECK(day_plot_limit(&day) == 5 && day_next_plot_wishes(&day) == 25);
     CHECK(day_slots(&day,GRILL) == 5 && day_slots(&day,OVEN) == 5);
     CHECK(day_slots(&day,HOME_KITCHEN) == 6);

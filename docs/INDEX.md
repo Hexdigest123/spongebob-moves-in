@@ -364,7 +364,8 @@ travel signs, plots, decorations, lights and Sandbox have no construction delay.
 | Pineapple / Dave's house / Bakery | 0:30 / 0:45 / 1:00 |
 | Net Store, Judy's house, Barg'N-Mart | 2:00 |
 | Harry's house | 3:00 |
-| Patrick's Rock, Squidward's house, Juice Bar, Chum Bucket, Chuminator, Police Station, KelpShake, Ice Cream Shop | 5:00 |
+| Frank's house | 4:00 |
+| Patrick's Rock, Squidward's house, Juice Bar, Chum Bucket, Chuminator, Police Station, KelpShake, Ice Cream Shop, Martha's house, Tommy's house | 5:00 |
 | Treedome, Reef Cinema, Gym, Boating School, Mrs. Puff's house, Fry Cook Museum, Plankton's Workshop, Jail | 10:00 |
 
 **Asphalt:** once the Pineapple opens press R or click Build → Asphalt.
@@ -615,7 +616,7 @@ current and queued wishes can generate a new request.
 | Potato ×2 | Level 9, Net Store open, Seed Shop | 18 coins | 20 min | 4 | 8 each |
 | Kelp Fries | Krusty Krab | 5 potatoes + 3 kelp | 1 h | 20 | 26 |
 
-SpongeBob, Dave, Larry and Gene can ask for bread (118 coins, 10 minutes full).
+SpongeBob, Dave, Larry, Gene and Martha can ask for bread (118 coins, 10 minutes full).
 Sandy or Pearl can ask for fries (132 coins, 90 minutes full). Each gives 1 XP plus
 the normal bonus. At 20×, baking bread takes 15 seconds and frying a side
 takes three minutes.
@@ -669,7 +670,8 @@ keeps running. Away fishers resume in town once their timer ends.
 **Goo Lagoon:** the Net Store unlocks the beach sign. Click the orange
 "Welcome to Goo Lagoon" board in town to travel. Animated water runs along
 the top of a continuous beach. Home frames the shore and three background
-swimmers above the original 14×14 grid. Place the Sand Castle
+swimmers above the original 14×14 grid. Martha is one of them until she
+moves to town. Place the Sand Castle
 (100 coins, 3×3) to build turrets in two production minutes for 5 XP or
 the Sand Stadium (200 coins, 4×4) for a three-minute sand match worth 15
 coins and 5 XP. Select a venue to start, then click the ready bubble. The
@@ -830,6 +832,9 @@ regularly can earn more when ingredients and kitchen slots are available.
 | Judy | Admire the exhibits at the Fry Cook Museum | 90 min | 26 XP, 85 coins |
 | King Neptune + SpongeBob | Grill contest at the Krusty Krab | 1 hour | 33 XP, 3 Krabby Patties including the team bonus |
 | Harry | Practice scowling | 5 min | 5 XP, 11 coins |
+| Frank | Organize receipts at home | 5 min | 5 XP, 11 coins |
+| Martha | Watch soap operas at home | 5 min | 5 XP, 11 coins |
+| Tommy | Polish monocle at home | 5 min | 5 XP, 11 coins |
 
 Outdoor jobs unlock when that resident moves in. Patrick walks to his actual
 rock before beginning his reps. The other five performers roam the streets.
@@ -873,8 +878,9 @@ the countdown. There are eight possibilities:
 
 - Two passing neighbors wave, nod and exchange a pair of chirps. A solo
   walker can do a little two-step to a banjo riff with floating notes.
-- Dave, Judy or Harry stumbles and yelps at impact. Up to two free
-  neighbors stop to check on them. The stumble has no speech balloons.
+- Dave, Judy, Harry, Frank, Martha or Tommy stumbles and yelps at impact.
+  Up to two free neighbors stop to check on them. The stumble has no speech
+  balloons.
 - Mr. Krabs cries “Money, money, money!” and sprints to scoop up a loose coin. The coin is part of the
   animation and does not change the player's balance.
 - Plankton sneaks up to the Krusty Krab and Mr. Krabs shouts as he gives chase.
@@ -914,15 +920,28 @@ independent of the random event clock.
 
 **Journal and growth:** Q → Local life / Jellyfish / New neighbors includes
 nine three-step chains. Claim each step in order for 25/50/100 coins and
-10/15/25 XP, plus 1 jelly on the third step. B → Places adds Sandy after two expansions and the Net Store,
+10/15/25 XP, plus 1 jelly on the third step. B → Places → Homes adds Sandy after two expansions and the Net Store,
 Judy after level 4 and five residents, Harry after level 5 and six. All
 three require the store, grant 10 XP, and leave the delivery milestones
 for plots 6–12 intact. Their homes cost 1,500/250/600 coins. The Treedome
 pays 100 coins and 18 XP per six production hours; the other two homes
 each pay 40 coins and 3 XP every three hours.
 
+**Frank, Martha and Tommy:** three more households under B → Places → Homes.
+Each waits for a level and for the house before it to open. A locked card
+names both. Opening a house welcomes its resident for 10 XP.
+
+| Resident | Opens at | House | Rent | Wishes, first one first |
+|---|---|---|---|---|
+| Frank | Level 8, Harry's house | 800 coins, 4 min, 2×2 | 50 coins, 4 XP every 6 h | Krabby Patty, Limeade, Salty Banana, Toast |
+| Martha | Level 9, Frank's house | 1,000 coins, 5 min, 2×1 | 60 coins, 5 XP every 8 h | Krabby Patty, Jelly Patty, Orange Nut, Salty Banana, Banana Banana Bread, Toast |
+| Tommy | Level 11, Martha's house | 1,200 coins, 5 min, 2×2 | 70 coins, 6 XP every 12 h | Toast, Sea Sir Salad, Jellied Toast, Jelly Patty |
+
+All three join street encounters, beach strolls and museum field trips. They
+have no quests or stamps of their own. Frank also asks for bouquets.
+
 **Pearl:** level 5 and an open Bakery unlock the Anchor House at
-**B → Places**. The desktop price is 720 coins and construction takes
+**B → Places → Homes**. The desktop price is 720 coins and construction takes
 five production minutes. Opening pays 10 XP and welcomes Pearl. Next or
 Enter advances her four-line conversation with Mr. Krabs; Skip or Esc
 ends it. An interrupted welcome resumes on the saved line.
@@ -975,7 +994,7 @@ in older towns. Gene moves in once for 10 XP. Drag Toast to his first
 wish. His table 5 also includes Sea Sir Salad, Orange Nut, Lemonade and
 Banana Banana Bread. Select Gene → Reef Cinema to locate his home. Collect
 60 coins and 5 XP every eight production hours at the theater. The town
-holds 20 Story residents. The Full house stamp still requires 17.
+holds 23 Story residents. The Full house stamp still requires 17.
 
 Click Gene or the cinema → Brainstorm puns → Start writing. Once inside,
 he works for an hour (3 minutes at 20×). Claim at his bubble or through
@@ -1051,7 +1070,7 @@ hearts, including Q markers and timers. **Wishes** returns to the food tray.
 When a gift is out of stock, **Shop** locates a ready batch, the batch
 due first or an open slot. The number identifies which shop to visit.
 Each shop shows the current recipient and payout. Bouquets rotate between
-SpongeBob, Dave and Judy (180 coins, 1 XP). Perfume rotates between Judy
+SpongeBob, Dave, Judy and Frank (180 coins, 1 XP). Perfume rotates between Judy
 and Mrs. Puff (215 coins, 1 XP). Only residents in town enter the rotation.
 Each gift has its own two-minute production cooldown (6 seconds at 20×).
 The Flower Shop rotates four ways; pots and the Perfume Shop flip. Wrong drops keep
@@ -1083,7 +1102,7 @@ purchases apply only to the selected shop.
 
 Bananas are a regular order, independent of rotating specials. The banana
 scoop is an ingredient. SpongeBob and Dave roll for Sea Salt (38 coins)
-or Salty Banana (94 coins); King Neptune can also request Salty Banana.
+or Salty Banana (94 coins); King Neptune, Frank and Martha can also request it.
 Both require stock beyond existing requests. Both pay
 1 XP plus the ordinary bonus and give ten minutes of fullness.
 
@@ -1184,9 +1203,9 @@ only with uncommitted stock. Fullness precedes a 1–3 second wish delay.
 |---|---|---|---:|---:|---|
 | Apple Juice | None | 4 apples | 2 min | 360 s | Judy, Harry, Sage, Coral, King Neptune |
 | Orange Juice | None | 4 oranges | 1 min | 420 s | Patrick, Harry |
-| Orange Nut | Level 8 and an Orange Tree | 4 oranges, 1 Orange Juice | 5 min | 600 s | Patrick, Gene |
+| Orange Nut | Level 8 and an Orange Tree | 4 oranges, 1 Orange Juice | 5 min | 600 s | Patrick, Gene, Martha |
 | Lemonade | Lemon Tree | 4 lemons | 4 min | 480 s | Sandy, Gene, Man Ray |
-| Limeade | Lime Tree | 4 limes | 8 min | 864 s | Squidward, Harry |
+| Limeade | Lime Tree | 4 limes | 8 min | 864 s | Squidward, Harry, Frank |
 | Citrus Slurvey | Lemon and Lime Trees | 1 Orange Juice, 4 Lemonade, 4 Limeade | 6 h | 21,600 s | Mr. Krabs, Harry |
 
 Orange Nut substitutes for Patrick's table 10 smoothie (DID 30006).
@@ -1384,6 +1403,13 @@ BBED (6,619 bytes) begins with Jail placement. At 6,559 it adds the
 origin, low facing bit and construction ticks. The rear bit uses BBDQ.
 Man Ray’s rent is at 6,575, followed by resident 19’s nine fields in
 BBE8 order at 6,579. The checksum starts at 6,615.
+BBEE (6,791 bytes) begins with placement of Frank's, Martha's or Tommy's
+house. Their 56-byte records start at 6,615, 6,671 and 6,727: origin,
+facing (0–3, never in BBDQ), construction ticks, rent and nine fields in
+BBE8 order. Bits 0–2 at 6,783 mark a house that really stands at (-1,-1),
+possible only on signed City land. The checksum starts at 6,787. Towns
+without these homes keep the format they had. City files embed this image
+and need no version of their own for it.
 Long assignment timers retain their original units on disk. Convert the
 remaining fraction to desktop ticks on load, rounding up. Reverse the
 conversion on save, rounding down. This preserves existing progress and
@@ -1484,7 +1510,7 @@ open its Expansion page and use Back to return to Gifts.
 |---|---|---|
 | Sites, production and saved gifts | `src/core/{branches.h,branches.c,branch_jobs.c,day.h,gifts.c,city_save.c}`, `tests/{branches,counter_save}_test.c` | Open the second Flower Shop before placing a pot. Verify that only a town with a pot can have a paid bouquet job. Preserve the slots at each shop and the two shared gift histories. |
 | Navigation and gift controls | `src/{game.h,story.c,restaurant.c,city_menu.c,platform/input.c}`, `src/ui/{city,menus,neighborhood,production,recipes,tasks,wishes}.c`, `src/ui/widgets.h` | Build → Gifts links to each branch by address. Manage pots returns to the selected address. `ui_producer_target` locates the next pickup or available shop. Add slot checks the shop and count. A changed finish price cancels the payment. |
-| Address signs and pickup bubbles | `src/render/{town.c,homes.h,lighting.c}`, `src/pickups.h`, `src/ui/{pickups,activities}.c`, `tests/{branch_render,pantry}_test.c` | Four Flower Shop facings and two Perfume Shop facings. Seven slots use rows of four and three. Crowded pickups use a compact grid with staggered rows if needed. Check 424, 456, 498, 530, 572, 604, 646, 678, 720, 752, 794, 826, 868, 900 and 942 pickups with an activity open and the last menu row before and after the discovery banner fades. |
+| Address signs and pickup bubbles | `src/render/{town.c,homes.h,lighting.c}`, `src/pickups.h`, `src/ui/{pickups,activities}.c`, `tests/{branch_render,pantry}_test.c` | Four Flower Shop facings and two Perfume Shop facings. Seven slots use rows of four and three. Crowded pickups use a compact grid with staggered rows if needed. Check 424, 456, 498, 530, 572, 604, 646, 678, 720, 752, 794, 826, 868, 900, 942 and 945 pickups with an activity open and the last menu row before and after the discovery banner fades. |
 | Walkthroughs and controls | `tests/{city_menu,gifts,passport,station_audio}_test.c`, `docs/progression.html`, `packaging/controls.txt` | Check the two shop pairs in either order. Retrieve gifts, give them to their named recipients and verify the single reward and cooldown for each. |
 
 **Crowded activity rewards (HEX-593):** `src/ui/{activities,pickups}.c`,
@@ -1494,7 +1520,7 @@ Frame the worker's face in the reward bubble. Alternate row directions and
 center shorter rows to limit movement as residents enter and leave the view.
 Reserve ground finds, the discovery banner and the pinned activity menu.
 Check all five workers with ripe trees, full fruit storage and up to
-942 pickups. Slide the staggered grid a few pixels if a shop sign or menu
+945 pickups. Slide the staggered grid a few pixels if a shop sign or menu
 would hide a clearing reward. If that still leaves a shortage, reduce the
 gap between rows and columns and try shifting the tightest grid too
 (`shift_grid`). Skip square grids too small even without obstacles. Check each grid row
@@ -1620,14 +1646,14 @@ grants six more paid pot spaces at each of 15/100, 25/200, 35/300, 45/400,
 `city_pot_limit` requires the original Flower Shop. Place the six free
 pots first. Each later pot costs 400 coins. Every new pot earns 5 XP.
 `src/core/{day,production}.{c,h}` and `src/core/city.c` keep pots 1–6 in
-lots 44–49 (jobs 52–57), 7–12 in lots 52–57 (jobs 84–89), 13–24 in
-lots 58–69 (jobs 114–125), 25–30 in lots 70–75 (jobs 138–143),
-31–36 in lots 76–81 (jobs 156–161), 37–42 in lots 82–87 (jobs 174–179),
-43–48 in lots 88–93 (jobs 192–197), 49–54 in lots 94–99 (jobs 210–215),
-55–60 in lots 100–105 (jobs 228–233), 61–66 in lots 106–111 (jobs 246–251)
-and 67–72 in lots 112–117 (jobs 264–269).
+lots 44–49 (jobs 52–57), 7–12 in lots 55–60 (jobs 84–89), 13–24 in
+lots 61–72 (jobs 114–125), 25–30 in lots 73–78 (jobs 138–143),
+31–36 in lots 79–84 (jobs 156–161), 37–42 in lots 85–90 (jobs 174–179),
+43–48 in lots 91–96 (jobs 192–197), 49–54 in lots 97–102 (jobs 210–215),
+55–60 in lots 103–108 (jobs 228–233), 61–66 in lots 109–114 (jobs 246–251)
+and 67–72 in lots 115–120 (jobs 264–269).
 Use `pot_lot`, `day_pot_at` and `job_slot(POTS,ordinal)` to skip Anchor House,
-Jail, gift shops and gardens.
+Jail, the last three homes, gift shops and gardens.
 The first pot holds 40 of each ingredient in the pantry. Each later pot
 adds ten spaces. With 42 or more pots, the pantry can hold the 441 Flowers
 and 126 Cup Coral needed to start 63 bouquets and 63 perfumes at once.
@@ -1643,10 +1669,12 @@ The recipe book and pantry use `story_pot_target` to
 find the requested harvest or an available pot.
 `tests/{day,expansion,production,branches,gifts,city_menu,passport,pantry,counter_save,shake_branch_save,signed_day,day_save}_test.c`
 cover payments, mixed harvests, plant timers, shop addresses and saves.
-All six garden pages and three pot pages are now full, and the 64-bit extra
-pot masks have 60 bits in use. Before adding plot 145 or pot 73, widen both
-masks and make room for another tab in `garden_tabs`. Static asserts in
-`src/core/day.c` and `src/ui/production.c` stop the build until then.
+All six garden pages and three pot pages are now full. Before adding plot 145
+or pot 73, make room for another tab in `garden_tabs`. A static assert in
+`src/ui/production.c` stops the build until then. `pot_seams` and `pot_flips`
+are multiword masks with bit 0 for pot 7 and room for 192 paid pots. The 64-bit
+`lot_flips`, `lot_backs` and `seam_lots` cover only lots before
+`FIRST_CITY_POT` and have room for eight more of those.
 
 The first land purchase upgrades that slot to `BBC2`. Saving a Story
 footprint outside the original square upgrades it to `BBC3`. A first
@@ -1861,9 +1889,12 @@ The thirteenth flower pot requires `BBCN` (Wave 50). Keep the `BBCM`
 layout, including the high garden mask and a possibly empty orchard.
 The paid pot count now runs from seven to eighteen. Pots 13–24 have
 one 20-byte record each, just like pots 7–12. Their presence identifies
-(-1,-1) as an occupied cell in a signed town. Rebuild `extra_pot_seams`
-and `extra_pot_flips` starting at bit zero for lot 58. The original
-64-bit masks end at lot 57. Paid pots have no construction timer.
+(-1,-1) as an occupied cell in a signed town. Rebuild `pot_seams`
+and `pot_flips` starting at bit zero for pot 7. In the stored 64-bit lot
+mask bits 52–57 always belong to pots 7–12: `day_seam_word` writes them and
+`day_decode_city` reads them. Homes added after the Jail take those lot
+numbers only in memory and keep their own flags in `BBEE`.
+Paid pots have no construction timer.
 `src/core/day.c` and `src/story.c` only use completion bits for lots
 before `FIRST_CITY_POT`.
 
@@ -1878,8 +1909,8 @@ all 25 stocked counters and active and completed festivals in
 `BBCQ` (Wave 55, HEX-593) keeps the `BBCP` record layout. Use it for
 the 37th **paid City plot**, 25th tree of any one kind or 19th paid pot.
 A fifth shop and the last Story plots are optional. Physical plot 60
-uses bit 56 of `seam_plots`. Pot 30 uses bit 17 of the two 64-bit
-extra pot masks. The on-disk builder state stays with the shop's record:
+uses bit 56 of `seam_plots`. Pot 30 uses bit 23 of the two
+paid pot masks. The on-disk builder state stays with the shop's record:
 rebuild its signed target after the last pot lot. Check the three
 independent purchases, maximum mixed town, festival and counter service
 in `tests/{shake_branch_save,counter_save}_test.c`.
@@ -1909,8 +1940,8 @@ tree of a kind or 25th paid pot (pot 31). No optional shop is required.
 plot words at layout offsets 8 and 16. A third little-endian 32-bit
 word at offset 20 holds bits 64–68 for plots 68–72 at (−1,−1). Reject
 bits beyond the purchased plots. Restore the last pot's facing and seam
-from its record at bit 23 of the extra pot masks.
-`src/core/plot_mask.h` handles the two in-memory 64-bit words. The saved
+from its record at bit 29 of the paid pot masks.
+`src/core/plot_mask.h` handles the in-memory 64-bit words. The saved
 plot positions exclude the three opening plots. The temporary planting
 selection in `src/{game.h,story.c}` includes them: compare both words
 before charging for a batch. Check moves, interrupted orders, stale
@@ -1927,7 +1958,7 @@ seventh-shop jobs and returns from Manage pots in
 tree of a kind or 31st paid pot (pot 37). Any one of the three purchases
 is enough, including in a town with only the original shops. Keep `BBCU`'s
 record layout. Plots 73–84 use bits 69–80 of the plot mask. Pot 42 uses
-bit 29 for both facing and placement at (−1,−1). `grower_limits` in
+bit 35 for both facing and placement at (−1,−1). `grower_limits` in
 `src/core/city_save.c` supplies the count limits for reading and writing.
 Check earlier jobs and addresses, active counter orders, the fourth garden
 page and both pot pages in `tests/{counter_save,shake_branch_save,branches,city_menu,passport,pantry}_test.c`.
@@ -1945,7 +1976,7 @@ active wishes. Hold the first step of each route as a cardinal offset.
 Rank the complete set before moving any diner. If allocation fails, retry
 with the same counter order and per-dish limit. Check priority, fenced
 entrances and interrupted strides in `tests/civilian_wishes_test.c`.
-`src/core/{day.h,day.c,day_save.c}` rebuilds both 64-bit pot masks from the
+`src/core/{day.h,day.c,day_save.c}` rebuilds both paid pot masks from the
 same saved positions and facings. Unused bits remain invalid.
 `src/{city_menu.c,city_menu.h,game.h,story.c,restaurant.c,ui/neighborhood.c}`
 keeps Build → Gifts on one page through number 7. From the eighth visible
@@ -1962,7 +1993,7 @@ workers, all 40 counter addresses and 160 held portions in
 `BBCX` (Wave 63, HEX-593) starts with the 73rd **paid City plot**, 43rd
 tree of a kind or 37th paid pot (pot 43). Each purchase qualifies on its
 own. `src/core/city_save.c` keeps the `BBCW` record layout. Plots 85–96
-use bits 81–92 of the plot mask. Pot 48 uses bit 35 for facing and for
+use bits 81–92 of the plot mask. Pot 48 uses bit 41 for facing and for
 placement at (−1,−1). Check both sides of bit 32, the last jobs, full
 shops and earlier saves in `tests/{signed_day,shake_branch_save,counter_save,passport}_test.c`.
 
@@ -1993,7 +2024,7 @@ tree of a kind or 43rd paid pot (pot 49). Each qualifies independently at
 `src/core/city_save.c` adds one little-endian 32-bit word at layout offset 24,
 before the home count. It holds plot bits 96–127. Plots 97–108 span bits
 93–104, crossing from the third word to the fourth at plot 100. Pot 54 uses
-bit 41 in each extra pot mask. Rebuild branch targets from the same shop
+bit 47 in each paid pot mask. Rebuild branch targets from the same shop
 records after the 100 lots. Verify the last two words, unowned bits, migration,
 all 180 counter portions, simultaneous work and collection after reload in
 `tests/{signed_day,shake_branch_save,counter_save,branches,pantry}_test.c`.
@@ -2012,7 +2043,7 @@ singular labels for one pot or plot and extra space for three-digit numbers.
 tree of a kind or 49th paid pot (pot 55). Each is available independently
 at 95 occupied civilian homes and 900 civilian meals, even without a tenth
 shop. `src/core/city_save.c` keeps the 28-byte layout. Plots 109–120 use
-bits 105–116 in the fourth plot word. Pots 55–60 use extra pot bits 42–47.
+bits 105–116 in the fourth plot word. Pots 55–60 use paid pot bits 48–53.
 Rebuild branch targets after 106 lots: ninth sites use 163–170 and tenth
 sites use 171–178. The serialized shop records and counter IDs stay fixed.
 Check both sides of each gate, all 234 jobs, signed moves, version selection,
@@ -2035,7 +2066,7 @@ civilian meals all three allowances grow independently of shop purchases.
 the earlier plot words in place and appends a fifth LE32 at layout offset 28.
 Plots 121–132 use bits 117–128; reject bits 129–159. In `src/{game.h,story.c}`
 compare all three 64-bit words of planting vacancies, including the three
-opening plots. Pots 61–66 use extra pot bits 48–53. Eleventh shop targets
+opening plots. Pots 61–66 use paid pot bits 54–59. Eleventh shop targets
 moved to 185–192; saved construction addresses stay the same.
 `src/core/city.c` keeps tree IDs 768–1023 and lamp IDs 1024–1047, then
 assigns trees 257–264 IDs 1056–1063. Town packs all trees before the lamps;
@@ -2068,10 +2099,10 @@ the fourth Gifts page and all 900 rewards before and after reload in
 of one kind or pot 67 (61 paid). At 115 occupied civilian homes and 1,100
 civilian meals all three allowances grow, even without a twelfth shop.
 `src/core/city_save.c` keeps the 32-byte layout. Plots 133–144 use bits
-129–140 in the fifth plot word; reject bits 141–159. Pots 67–72 use extra
-pot bits 54–59. Trees 265–288 use City IDs 1064–1087. Rebuild builder
-targets after 118 lots: twelfth shops now use 199–206. `src/core/town.h`
-allows 640 Story objects (577 in use) while Sandbox still accepts 512.
+129–140 in the fifth plot word; reject bits 141–159. Pots 67–72 use paid
+pot bits 60–65. Trees 265–288 use City IDs 1064–1087. Rebuild builder
+targets after 121 lots: twelfth shops now use 202–209. `src/core/town.h`
+allows 640 Story objects (580 in use) while Sandbox still accepts 512.
 Check both sides of each gate, all 270 jobs, signed moves, both purchase
 orders against a twelfth shop and once-only harvests in
 `tests/{branches,shake_branch_save,counter_save,expansion,city_menu,production,pantry,signed_day,day,camera_sim}_test.c`.
@@ -2120,7 +2151,10 @@ engineering writer refuses to replace Story files.
 | Cross-boundary walking and camera follow | `src/render/{walk.h,walk.c,gary.c,bubble_ride.c,encounters.c}`, `src/{game.h,story.c,editor.h,editor.c,platform/input.c,platform/loop.c,ui/level.c,ui/story.c}`, `tests/{outer_walk,outer_companions,outer_story,camera_sim}_test.c`, `packaging/controls.txt` | HEX-580, HEX-581 · A long trip uses successive route segments and the current doorway. Only blocked time counts against the timeout. Camera tracking is independent of interaction focus. |
 | Street search | `src/core/city_route.{c,h}`, `tests/city_route_test.c` | HEX-580, HEX-581 · Use a permanent building ID or an exact cell. Expanded trips use A* with a lower bound for unavoidable sand. Classic roads retain their original ordering. The caller releases the hop list with `city_route_free`. |
 | Civilian House art and Sandbox | `assets/moves-in/shared/frames/building_accents/FishHouse3_LightBlue.png`, `assets/desktop/civilian-house-rear.{svg,png}`, `src/{catalog.h,catalog.c,ui/menus.c,render/sprites.c,render/lighting.c,render/walk.c}`, `src/core/city.c`, `tests/civilian_house_test.c`, `CMakeLists.txt`, `docs/runtime-assets.tsv` | HEX-574 · Use the complete supplied accent as the front. Export the rear SVG at 490×802 with rsvg-convert. The orange door sill is at (172,365) in the 245×401 front. |
-| Additional house styles | `assets/moves-in/shared/frames/building_accents/FishHouse{1_Green,4_Orange,5_Purple,2_Red}.png`, `tools/civilian_rears.py` → `assets/desktop/civilian-{tower,bend,terrace,pier}-rear.png`, `src/core/housing.c`, `tests/{catalog,civilian_house,housing,house_render}_test.c` | HEX-574 · Run `python tools/civilian_rears.py` with Pillow and rsvg-convert to rebuild the four backs. Styles share a 2×2 lot. A Story address determines its style. Keep Sandbox kind IDs in save order. |
+| Additional house styles | `assets/moves-in/shared/frames/building_accents/FishHouse{1_Green,4_Orange,5_Purple,2_Red}.png`, `tools/civilian_rears.py` → `assets/desktop/civilian-{tower,bend,terrace,pier}-rear.png`, `src/core/housing.c`, `tests/{catalog,civilian_house,housing,house_render}_test.c` | HEX-574 · Run `python tools/civilian_rears.py` with Pillow and rsvg-convert to rebuild the four backs, plus Frank's, Martha's and Tommy's below. Styles share a 2×2 lot. A Story address determines its style. Keep Sandbox kind IDs in save order. |
+| Frank's house | `assets/moves-in/shared/frames/building_accents/FishHouse2_Purple.png`, `tools/civilian_rears.py` → `assets/desktop/frank-house-rear.png` | HEX-297 · `FRANK_HOME`. `python tools/civilian_rears.py frank` rebuilds the back alone. The front has the red pier house's exact outline, so its 2×2 lot, width, foot line, door and window positions apply. |
+| Martha's house | `assets/moves-in/shared/frames/building_accents/FishHouse1_Mustard.png`, `tools/civilian_rears.py` → `assets/desktop/martha-house-rear.png` | HEX-297 · `MARTHA_HOME`. `python tools/civilian_rears.py martha` rebuilds the back alone. The front follows Judy's house to within one source pixel, so her 2×1 lot, width, foot line, door and window positions apply, not the green tower's 2×2 ones. |
+| Tommy's house | `assets/moves-in/shared/frames/building_accents/FishHouse5_Yellow.png`, `tools/civilian_rears.py` → `assets/desktop/tommy-house-rear.png` | HEX-297 · `TOMMY_HOME`. `python tools/civilian_rears.py tommy` rebuilds the back alone. The front is the purple terrace in yellow, two source pixels wider, so its 2×2 lot, width, foot line and window positions apply. The door sill is at (238,491) in the 311×530 front. |
 | Full house eligibility, purchase and address book | `src/core/level.{c,h}`, `src/{game.h,story.c,editor.h,editor.c,platform/input.c,ui/level.c,ui/menus.c,ui/neighborhood.c,ui/passport.c,ui/story.c,ui/housing.c,ui/widgets.h}`, `tests/passport_test.c`, `packaging/controls.txt` | HEX-575, HEX-582 · The claimed level 35 stamp requires 17 Story residents. Occupied civilian homes are counted separately. |
 | Persistent households, rent and walking | `src/core/{housing.h,housing.c,house_walk.c,city.c,city_internal.h,city_route.c,city_save.c}`, `src/platform/loop.c`, `tests/{housing,house_walk,house_save,camera_sim}_test.c` | HEX-577, HEX-581, HEX-582 · One ID pair per address. The session owns the array; never retain an element pointer across purchases or slot changes. |
 | Civilian fish and houses on the street | `assets/desktop/civilian-{fred,yellow,spotted,salmon}.{aseprite,png}`, `src/render/{art.h,sprites.c,civilian.h,civilian.c,homes.h,homes.c,town.c,lighting.c,shadows.c,walk.c,gary.c,bubble_ride.c,encounters.c}`, `tests/{civilian_art,house_render}_test.c`, `CMakeLists.txt` | HEX-578, HEX-582 · Look IDs 0–3 use individual sheets in the listed order. Export 18 columns of untrimmed 112×160 cells, tags Idle/Walk/Eat/Sip. Use the same cell for painting and alpha picking. `civilian_art_test --render` checks both directions in a hidden window. |
@@ -2129,7 +2163,7 @@ engineering writer refuses to replace Story files.
 | Occupied land and clearing | `src/core/{day.h,day.c,finds.c}`, `src/{clearing.c,clear_brush.c,render/landscape.c,ui/finds.c}`, `tests/house_land_test.c` | HEX-580, HEX-582 · The city occupant index also covers the original portion of a civilian home. Check it before placing finds, clearing, painting roads or restoring a stroke. |
 | Road strokes, clearing jobs and cakes | `src/core/{city_clear.h,city_stroke.c,city_stroke.h,day.c,city.c}`, `src/{clear_brush.h,clear_brush.c,clearing.c,editor.c,platform/input.c}`, `src/ui/{clearing.c,menus.c}`, `tests/{city_stroke,live_land,outer_clear,clear_brush,cake}_test.c` | HEX-580, HEX-583 · Shared costs and time rules on both sides of the old map edge. Ctrl+Z restores both parts of a road stroke. |
 | Shared building and clearing limit | `src/core/{elapsed.h,elapsed.c,day.h,day.c,housing.h,housing.c,house_walk.c,work.c}`, `src/{game.h,story.c,clearing.c,clear_brush.h,clear_brush.c,platform/input.c,platform/loop.c,render/town.c}`, `src/ui/{menus,neighborhood,housing,clearing,construction,pickups}.c`, `tests/{day,elapsed,housing,house_walk,house_save,camera_sim,civilian_wishes,clear_brush,outer_clear}_test.c` | HEX-599 · Recheck `city_work_slots` on confirmation. Story uses `city_begin_build` with the attached city. `WorkQueue` assigns existing paid work to two available workers. For each interval advance homes before clearing, and clearing before Story construction, so each uses the original deadlines. |
-| Story simulation baseline | `src/render/{walk.c,encounters.c,bubble_ride.c}`, `tests/{camera_sim,bubble_ride,good_deed}_test.c` | HEX-581 · `camera_sim_test` compares 18,000 ticks across three views at both speeds in three Story towns. Use `--repro` for the two-resident bubble case or `--benchmark` for timing. The full baseline has 20 Story residents and 16 parcels. The eight-parcel case follows Dave across zero while paving changes and a batch finishes. |
+| Story simulation baseline | `src/render/{walk.c,encounters.c,bubble_ride.c}`, `tests/{camera_sim,bubble_ride,good_deed}_test.c` | HEX-581 · `camera_sim_test` compares 18,000 ticks across three views at both speeds in three Story towns. Use `--repro` for the two-resident bubble case or `--benchmark` for timing. The full baseline has 23 Story residents and 16 parcels. The eight-parcel case follows Dave across zero while paving changes and a batch finishes. |
 | Stocked counter routing | `src/core/{counter_walk.c,city_route.c,city_route.h}`, `tests/{branches,civilian_wishes,city_route}_test.c` | HEX-581 · Rank by wish age, earliest possible arrival, fish ID and counter order. Confirm every winning route before assigning portions. Check split entrances, reopening a fenced shop, detours, crossed queues and wish expiry mid-stride. |
 | Camera replay | `tests/camera_sim_test.c` | HEX-581 · Run `camera_sim_test --city 64`, `--city 256` or `--city 1024` for ten minutes per view at each speed with 115, 500 or 2,000 civilian neighbors, 60 stocked counters and all 144 plots, 288 trees and 72 pots. Compare every tick across three views, including rent and wish expiry on tick 301, a road edit on tick 600 and periodic restocks. Measure simulation time separately from the equality checks with a monotonic clock. |
 
@@ -2262,6 +2296,7 @@ product 14. `Resources.csv` lists kelp as non-consumable with Reward Gold 38.
 
 | What to find | Path | Linear |
 |---|---|---|
+| Frank, Martha and Tommy: homes, wishes, rent, jobs and BBEE | `src/core/{day.h,day.c,day_codec.h,day_save.c,city_save.c,preferences.c,gifts.c,work.c}`, `src/{catalog.h,catalog.c,game.h,story.c}`, `src/render/{actors,destination_land,encounters,lighting,meal,mood,rig_mood,sprites,town,walk}.c`, `src/ui/{activities,dialogue,level,museum,neighborhood,passport,pickups,school,tasks,title,work}.c`, `tests/{households,progression,pantry,signed_day}_test.c`, `tests/pots.h`, `CMakeLists.txt`, `docs/{runtime-assets.tsv,progression.html}`, `packaging/controls.txt`. Source `assets/moves-in/source/obb/assets/Spreadsheets/export/{CharacterBuildings,Units,Wishtables,Tasks}.csv`: buildings 9009, 9006 and 9000, units 3033, 3032 and 3030, tables 26, 25 and 23, tasks 56, 62 and 74. Story-only kinds, lots 52–54. `is_household` covers all three. Only the Krabby Patty of Martha's table exists here, so `preferences.c` names four stand-ins. `households_test` also saves older towns and compares every byte with the build before the homes. | HEX-297 |
 | Gene Scallops, shared Reef Cinema, Brainstorm puns and BBEC | `src/core/{day.h,day.c,day_save.c,work.c,preferences.c}`, `src/{game.h,story.c,platform/input.c}`, `src/render/{town.c,walk.c}`, `src/ui/{cinema.c,widgets.h,activities.c,level.c,menus.c,neighborhood.c,passport.c,pickups.c,title.c,wishes.c,work.c}`, `tests/{gene,gene_walk,cinema,outings,day_save,preferences,requests,story,police,lagoon_guest}_test.c`, `CMakeLists.txt`, `docs/progression.html`, `packaging/controls.txt`. Source `assets/moves-in/source/obb/assets/Spreadsheets/export/{CharacterBuildings,Units,Wishtables,Tasks}.csv`, building 1007, unit 3011, table 5, task 50. The four-hour source job takes one hour on desktop. | [HEX-291](https://linear.app/hexdigest/issue/HEX-291) |
 | Allowance conversation, gestures and register | `src/ui/allowance.c`, `src/render/{actors.c,art.h,rig_mood.c}`, `src/{audio.h,game.h,story.c}`, `src/platform/{loop.c,mixer.c,mixer.h}`, `tests/{allowance_story,mood,station_audio}_test.c`, `docs/runtime-assets.tsv`. Supplied `assets/moves-in/characters/mr-krabs/voice/en/Krabs_Laugh.wav` for his counteroffer, `assets/moves-in/characters/pearl/voice/en/PK_43_EN.wav` for her “Hey!” and `assets/moves-in/audio/effects/coin_big.wav` for the register. | [HEX-323](https://linear.app/hexdigest/issue/HEX-323) |
 | Shorter resident assignments, saved progress and time at 20× | `src/core/{day.h,work.c,day_save.c}`, `src/ui/{widgets.h,activities.c,work.c,beach.c,fields.c,fishing.c,museum.c,school.c}`, `tests/{activities,allowance,cinema,day_save,drumming,larry,museum,outings,school,workshop}_test.c`, `docs/progression.html`, `packaging/controls.txt` | [HEX-572](https://linear.app/hexdigest/issue/HEX-572) |
@@ -2349,7 +2384,7 @@ product 14. `Resources.csv` lists kelp as non-consumable with Reward Gold 38.
 | Film Collection, unlocks, playback and media staging | `src/ui/{films,menus}.c`, `src/ui/widgets.h`, `src/{game.h,story.c,editor.c}`, `src/platform/{input.c,loop.c,mixer.c,intro.h,intro.c}`, `CMakeLists.txt`, `tests/films_test.c`. Source `assets/moves-in/characters/{mr-krabs/video/5_krabs,spongebob/video/7_spongebob,plankton/video/3_plankton}.m4v` | HEX-269, HEX-353–355 |
 | Larry, welcome quest, Gym, solo workout, Lagoon and BBDL | `src/core/{day.h,day.c,day_save.c,preferences.c,work.c}`, `src/{game.h,story.c,destination.c}`, `src/ui/{tasks,widgets,level,neighborhood,activities,work,pickups,beach,destination}.c`, `src/render/{town,walk,lighting,meal,mood,rig_mood,actors,sprites}.c`, `tests/{larry,commute,day_save,plankton,mood,rig_data}_test.c`. Supplied `assets/moves-in/characters/larry/{frames/building/Gym.png,obb/portraits/Portrait_Larry.png,animations/}`. CharacterBuildings 1009, unit 3013, wish table 19; Tasks 100, 102 and 87. The two barbells use the original shoulder and elbow chains. | HEX-42, HEX-111, HEX-143, HEX-327, HEX-341, HEX-345, HEX-403–404 |
 | Larry's rescue ring | `src/render/{actors.c,art.h,life_ring.c}`, `src/ui/beach.c`, `CMakeLists.txt`. The raised right claw holds the top grab loop, suspending the shaded 3D float and red bindings underneath. Inspired by `assets/moves-in/shared/frames/debrisdeco/LifePreserver.png`. | HEX-539 |
-| Lagoon surf | `src/render/{art.h,sprites.c,destination_land.c}`, `src/destination.c`. Three background swimmers reuse `assets/moves-in/characters/{sophie,tyler,martha}/portraits/Portrait_{Sophie,Tyler,Martha}.png` respectively. | HEX-541 |
+| Lagoon surf | `src/render/{art.h,sprites.c,destination_land.c}`, `src/destination.c`. Three background swimmers reuse `assets/moves-in/characters/{sophie,tyler,martha}/portraits/Portrait_{Sophie,Tyler,Martha}.png` respectively. Martha leaves the water once she lives in town. | HEX-541, HEX-297 |
 | Mrs. Puff, Boating School, Fry Cook Museum, home visits, lessons and BBDM | `src/core/{day.h,day.c,day_save.c,preferences.c,work.c}`, `src/{game.h,story.c}`, `src/platform/{loop,input}.c`, `src/ui/{school,neighborhood,activities,work,menus,level,pickups}.c`, `src/ui/widgets.h`, `src/render/{art.h,school.c,town.c,walk.c,lighting.c,signage.c,actors.c,meal.c,mood.c,rig_mood.c,sprites.c}`, `tests/{school,commute,mood,rig_data,day_save}_test.c`. Supplied `assets/moves-in/shared/frames/{building/BoatingSchool.png,debrisdeco/Boat1.png}`, `assets/moves-in/characters/{mrs-puff/frames/building/MrsPuffsHouse.png,king-neptune/frames/building/FryCookMuseum.png}`, `assets/moves-in/characters/mrs-puff/obb/portraits/Portrait_MrsPuff{,_Puffed}.png`. | HEX-38, HEX-112–113, HEX-148, HEX-328, HEX-405–410 |
 | Outdoor assignments, cooldowns and collections | `src/core/{day.h,work.c,fishing.c}`, `src/{game.h,story.c}`, `src/ui/{activities,work,wishes,fields,fishing,pickups}.c`, `src/platform/{loop,input}.c`, `tests/{activities,work,commute}_test.c` | HEX-196, HEX-213–214, HEX-221, HEX-225 |
 | Outdoor performance drawing and walking | `src/render/{town,routines,walk}.c`, `src/render/walk.h`. Patrick uses `assets/moves-in/characters/patrick/{frames/building/PatricksRock.png,obb/portraits/Portrait_Patrick.png}`. Solo references: `assets/moves-in/source/obb/assets/Spreadsheets/export/Tasks.csv` DIDs 25, 41, 86, 31, 104. | HEX-110 (Squidward), HEX-222–224, HEX-226 |
@@ -2479,8 +2514,8 @@ pauses. F3 toggles the simulation clock, frame rate and cursor cell.
 
 ## Character models
 
-Seventeen residents use fourteen weighted rigs. Gary has a separate pet rig.
-The three Toasterbots share
+Twenty-three residents use nineteen weighted rigs. Gary has a separate pet rig.
+Martha shares Judy's rig with her own skin. The three Toasterbots share
 one mesh and motion set but have separate materials and poses. The two
 officers share a uniform and motions, with individual head drawings, body
 proportions and stride lengths. The export is
@@ -2501,8 +2536,10 @@ and the referenced textures for the runtime. No Unity engine is required.
 | `patrick.rig` | Patrick_S · Patrick_Bare | `characters/patrick/obb/parts/Patrick_S.png` | HEX-238 |
 | `squidward.rig` | Squidward_S · Squidward_Bare | `characters/squidward/obb/parts/Squidward_S.png` | HEX-237 |
 | `sandy.rig` | Sandy_S · Sandy_Bare | `characters/sandy/parts/Sandy_S.png` | HEX-233, HEX-241 |
-| `judy.rig` | Pink_Female_Average_Bare · Female_Average_Bare | `shared/obb/shared-models/Pink_Female_Average.png` | HEX-239 |
+| `judy.rig` | Pink_Female_Average_Bare · Female_Average_Bare. Also Martha's model: her own export is byte-identical, so `actors.c` loads it a second time by name and she needs only her skin. | `shared/obb/shared-models/Pink_Female_Average.png`; for Martha `shared/obb/shared-models/Green_Female_Average.png` | HEX-239, HEX-297 |
 | `harry.rig` | Blue_Male_Average_Bare · Male_Average_Bare | `shared/obb/shared-models/Blue_Male_Average.png` | HEX-235, HEX-227 |
+| `frank.rig` | Blue_Male_Minnow_Bare · Male_Minnow_Bare. Same joints as Harry, but his own vertex numbers. | `shared/obb/shared-models/Blue_Male_Minnow.png` | HEX-297 |
+| `tommy.rig` | Turquoise_Male_Average_Bare · Male_Average_Bare. Dave's body, motion and vertex numbers, but his own closed eyelids: `dave.rig` would draw them too large, over his mouth. | `shared/obb/shared-models/Turquoise_Male_Average.png` | HEX-297 |
 | `plankton.rig` | Plankton_S · Plankton_Bare | `characters/plankton/obb/parts/Plankton_S.png` | HEX-349 |
 | `larry.rig` | LarrytheLobster_S · LarrytheLobster_Bare, S_Cheer and S_Eating | `characters/larry/obb/parts/LarrytheLobster_Body.png` | HEX-404 |
 | `puff.rig` | MrsPuff_S · MrsPuff_Bare, S_Cheer and S_Eating | `characters/mrs-puff/obb/parts/MrsPuff_Body.png` | HEX-38, HEX-407 |

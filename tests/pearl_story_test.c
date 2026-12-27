@@ -56,6 +56,8 @@ static void place(void)
     editor_action(&game,(Action){ACT_BUILD,0});
     press(568,145,ACT_BUILD_PAGE);
     CHECK(game.build_page == 1);
+    press(400,650,ACT_BUILD_PAGE);
+    CHECK(game.build_page == HOMES_PAGE);
     press(1030,254,ACT_BLOCK);
     d->kitchen.xp = 800;
     int coins = d->kitchen.coins;

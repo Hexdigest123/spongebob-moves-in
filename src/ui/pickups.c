@@ -765,6 +765,7 @@ static void gather_markers(Layout *layout, const Ui *ui)
         [FLOWER_SHOP] = 119, [PERFUME_SHOP] = 168,
         [TREEDOME] = 156, [JUDY_HOME] = 165, [HARRY_HOME] = 160, [GYM] = 119, [PUFF_HOME] = 108,
         [CHUMINATOR] = 96, [CHUM_BUCKET] = 163, [WORKSHOP] = 129, [POLICE_STATION] = 138,
+        [FRANK_HOME] = 133, [MARTHA_HOME] = 165, [TOMMY_HOME] = 168,
     };
     const Game *g = ui->game;
     Rectangle view = view_bounds();

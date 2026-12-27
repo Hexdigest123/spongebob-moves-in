@@ -43,7 +43,11 @@ static const struct {
     // Tasks.csv 54 and 22: both shares plus the teamwork bonus.
     [PEARL] = {"Weekly allowance", ALLOWANCE_TICKS, {65+65+10,14+14+2,0}, WORK_INSIDE, true},
     [GENE] = {"Brainstorm puns", GENE_JOB_TICKS, {65,14,0}, WORK_INSIDE, true}, // Tasks.csv 50
-    [MAN_RAY] = {"Visit cronies", MAN_RAY_JOB_TICKS, {70,18,0}, WORK_INSIDE, true} // Tasks.csv 120
+    [MAN_RAY] = {"Visit cronies", MAN_RAY_JOB_TICKS, {70,18,0}, WORK_INSIDE, true}, // Tasks.csv 120
+    // Tasks.csv 56, 62 and 74, each inside the resident's own home.
+    [FRANK]  = {"Organize receipts", 300*SIM_HZ, {11,5,0}, WORK_INSIDE, true},
+    [MARTHA] = {"Watch soap operas", 300*SIM_HZ, {11,5,0}, WORK_INSIDE, true},
+    [TOMMY]  = {"Polish monocle",    300*SIM_HZ, {11,5,0}, WORK_INSIDE, true}
 };
 
 static bool worker(int who)
@@ -231,7 +235,8 @@ static const struct {
 };
 
 enum { GUEST_MASK = (1<<DAVE) | (1<<PATRICK) | (1<<JUDY) | (1<<HARRY) |
-                    (1<<SANDY) | (1<<SPONGEBOB) | (1<<SQUIDWARD) | (1<<LARRY) };
+                    (1<<SANDY) | (1<<SPONGEBOB) | (1<<SQUIDWARD) | (1<<LARRY) |
+                    (1<<FRANK) | (1<<MARTHA) | (1<<TOMMY) };
 
 int school_duration(int kind)
 {

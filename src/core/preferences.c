@@ -75,6 +75,20 @@ static const struct {
     }},
     [MAN_RAY] = {3010, { // Table 17
         [BURGER]=1111111, [LEMONADE]=1111111, [TOAST]=1
+    }},
+    [FRANK] = {3033, { // Table 26
+        [BURGER]=999999, [LIMEADE]=999999, [SALTY_BANANA]=999999, [TOAST]=10
+    }},
+    /* Only the Krabby Patty of Martha's table 25 is on the desktop menu.
+     * At its odds, Jelly Patty stands in for the Dutchman's Double (16),
+     * Orange Nut for the smoothie (30003), Salty Banana for the shake
+     * (50006) and Banana Banana Bread for both bakes (80006 and 80009). */
+    [MARTHA] = {3032, {
+        [BURGER]=1111111, [JELLY_PATTY]=1111111, [ORANGE_NUT]=1111111,
+        [SALTY_BANANA]=1111111, [BANANA_BREAD]=1111111, [TOAST]=1
+    }},
+    [TOMMY] = {3030, { // Table 23
+        [JELLY_PATTY]=833333, [JELLIED_TOAST]=833333, [SEA_SIR_SALAD]=833333, [TOAST]=4
     }}
 };
 

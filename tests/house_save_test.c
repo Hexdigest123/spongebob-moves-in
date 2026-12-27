@@ -518,7 +518,7 @@ static void outer_land(void)
     uint8_t data[LIMIT];
     size_t size = read_file(data);
     size_t home = size-4-2*(HOME+WISH+1), neighbor = home-32;
-    CHECK(home == HEADER+DAY_SAVE_BYTES+28+3*89+40+32);
+    CHECK(home == HEADER+6619+28+3*89+40+32); // The Story part is a full BBED.
     // Both IDs have the same high word. The old tenant cannot refer forward
     // to a new household even if its own record still looks well formed.
     put32(data+neighbor+12,(uint32_t)first);

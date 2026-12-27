@@ -17,7 +17,8 @@ static Route build(const FirstDay *d, int lot, int page)
     const char *hint = price > d->kitchen.coins ?
         TextFormat("Earn %d more coins from rent or wishes for %s.",price-d->kitchen.coins,name) :
         price ? TextFormat("Build %s for %d coins.",name,price) : TextFormat("Place %s for free.",name);
-    return (Route){hint,page == 1 ? "Places" : page == 6 ? "Services" : page == GIFT_PAGE ? "Gifts" : "Build",
+    return (Route){hint,page == 1 ? "Places" : page == HOMES_PAGE ? "Homes" : page == 6 ? "Services" :
+                        page == GIFT_PAGE ? "Gifts" : "Build",
                    {ACT_BUILD,page}};
 }
 
@@ -76,8 +77,10 @@ static Route household(const FirstDay *d, int who)
     }
     if (who == SANDY && day_expansions(d) < 2)
         return (Route){"Buy one more parcel to unlock Sandy's Treedome.","Land",{ACT_LAND,0}};
-    if (who == HARRY && day_population(d) < 6) return build(d,JUDY_LOT,1);
-    return build(d,lot,1);
+    if (who == HARRY && day_population(d) < 6) return build(d,JUDY_LOT,HOMES_PAGE);
+    int before = who == FRANK ? HARRY : who-1;
+    if (is_household(who) && !day_present(d,before)) return household(d,before);
+    return build(d,lot,who == GENE ? 1 : HOMES_PAGE);
 }
 
 static Route orchard(const FirstDay *d, int kind)
@@ -123,7 +126,8 @@ static Route route(const FirstDay *d, int level, const Stamp *goal)
     if (goal->kind == STAMP_RESIDENT) return household(d,id);
     if (goal->kind == STAMP_TREE) return orchard(d,id);
     if (goal->kind == STAMP_POPULATION) {
-        const int homes[] = {JUDY,HARRY,SANDY,OFFICER_TALL,PEARL,GENE,PLANKTON,PUFF,LARRY,NEPTUNE,BOT_RED,MAN_RAY};
+        const int homes[] = {JUDY,HARRY,FRANK,MARTHA,TOMMY,SANDY,OFFICER_TALL,PEARL,GENE,PLANKTON,PUFF,LARRY,
+                             NEPTUNE,BOT_RED,MAN_RAY};
         for (int i = 0; i < (int)(sizeof homes/sizeof homes[0]); ++i)
             if (!day_present(d,homes[i])) return household(d,homes[i]);
     }

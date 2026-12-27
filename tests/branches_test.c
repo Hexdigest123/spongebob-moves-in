@@ -1114,7 +1114,7 @@ static void add_pot(City *city, int i)
     }
     int lot = pot_lot(i), slot = job_slot(POTS,i);
     int coins = day.kitchen.coins, xp = day.kitchen.xp;
-    CHECK(lot == (i < 6 ? 44+i : 52+i-6));
+    CHECK(lot == (i < 6 ? 44+i : 55+i-6));
     CHECK(slot == first_job[i/6]+i%6);
     CHECK(job_station(slot) == POTS);
     CHECK(branch_builder_station(lot+1) == STATION_COUNT && !branch_builder_number(-(lot+1)));
@@ -1132,8 +1132,8 @@ static City *twelve_pots(void)
     City *city = shake_ready();
     start_fifteenth_house(city);
     CHECK(POT_COUNT == 6 && CITY_POT_STEP == 6 && CITY_POTS == 66 && POT_LIMIT == 72);
-    CHECK(FIRST_CITY_POT == 52 && FIRST_EXTRA_POT == 58 && LAST_CITY_POT == 117);
-    CHECK(LOT_COUNT == 118 && JOB_COUNT == 270 && GIFT_SLOTS == 7);
+    CHECK(FIRST_CITY_POT == 55 && LAST_CITY_POT == 120);
+    CHECK(LOT_COUNT == 121 && JOB_COUNT == 270 && GIFT_SLOTS == 7);
     CHECK(!day_recipe(&day,SEA_FLOWER) && !day_recipe(&day,CUP_CORAL) && !day_recipe(&day,BOUQUET));
     place(FLOWER_SHOP);
     CHECK(city_sync_story(city,&town) && !day_unlocked(&day,PERFUME_LOT));
@@ -1225,7 +1225,7 @@ static void resume_gift_sites(City *city, int number, CityId flower, CityId perf
     check_magic(path,magic);
     CHECK(branch_sites_equal(loaded.branch_sites,mask) && loaded.builder == -target && !city_work_slots(copy,&loaded));
     CHECK(day_slots(&loaded,POTS) == pots && !copy->counter_retry);
-    CHECK(loaded.extra_pot_flips == day.extra_pot_flips && !loaded.extra_pot_seams);
+    CHECK(plot_mask_equal(loaded.pot_flips,day.pot_flips) && !plot_mask_any(loaded.pot_seams));
     // Both workers are occupied. Patrick's double speed applies only to the perfume site.
     int first = job_slot(POTS,pots-6);
     for (int i = 0; i < 6; ++i) CHECK(day_start(&loaded,first+i,i%2 ? CUP_CORAL : SEA_FLOWER));
@@ -2377,7 +2377,7 @@ static void branch_targets(void)
     CHECK(!branch_sites_any(branch_site_bit((Station)-1,3)) && !branch_target(STATION_COUNT,2));
     CHECK(BRANCH_LIMIT == 12 && branch_target(GRILL,2) == LOT_COUNT+1);
     CHECK(BRANCH_SITE_COUNT == 88 && BRANCH_SITE_WORDS == 3);
-    CHECK(branch_target(GRILL,7) == 159 && branch_target(PERFUMERY,7) == 166);
+    CHECK(branch_target(GRILL,7) == 162 && branch_target(PERFUMERY,7) == 169);
     const Station order[] = {GRILL,SHAKE_BAR,OVEN,FRUIT,JUICER,FREEZER,FLORIST,PERFUMERY};
     for (int i = 0; i < 8; ++i) {
         BranchSites eighth = {{0,UINT32_C(1) << (16+i)}}; // Construction bits 48–55.
@@ -2385,14 +2385,14 @@ static void branch_targets(void)
         BranchSites tenth = {{0,0,UINT32_C(1) << i}};     // Construction bits 64–71.
         BranchSites eleventh = {{0,0,UINT32_C(1) << (8+i)}}; // Construction bits 72–79.
         BranchSites twelfth = {{0,0,UINT32_C(1) << (16+i)}}; // Construction bits 80–87.
-        CHECK(branch_target(order[i],8) == 167+i && branch_sites_equal(branch_site_bit(order[i],8),eighth));
-        CHECK(branch_target(order[i],9) == 175+i && branch_sites_equal(branch_site_bit(order[i],9),ninth));
-        CHECK(branch_target(order[i],10) == 183+i && branch_sites_equal(branch_site_bit(order[i],10),tenth));
-        CHECK(branch_target(order[i],11) == 191+i && branch_sites_equal(branch_site_bit(order[i],11),eleventh));
-        CHECK(branch_target(order[i],12) == 199+i && branch_sites_equal(branch_site_bit(order[i],12),twelfth));
+        CHECK(branch_target(order[i],8) == 170+i && branch_sites_equal(branch_site_bit(order[i],8),eighth));
+        CHECK(branch_target(order[i],9) == 178+i && branch_sites_equal(branch_site_bit(order[i],9),ninth));
+        CHECK(branch_target(order[i],10) == 186+i && branch_sites_equal(branch_site_bit(order[i],10),tenth));
+        CHECK(branch_target(order[i],11) == 194+i && branch_sites_equal(branch_site_bit(order[i],11),eleventh));
+        CHECK(branch_target(order[i],12) == 202+i && branch_sites_equal(branch_site_bit(order[i],12),twelfth));
     }
     CHECK(PLOT_COUNT+CITY_PLOTS == 144 && TREE_LIMIT == 288 && POT_LIMIT == 72);
-    for (int lot = 70; lot <= 117; ++lot) {
+    for (int lot = 73; lot <= 120; ++lot) {
         CHECK(branch_builder_station(lot+1) == STATION_COUNT && !branch_builder_number(-(lot+1)));
     }
     BranchSites bit31 = {{UINT32_C(1)<<31}};

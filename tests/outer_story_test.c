@@ -209,7 +209,7 @@ static void follow(void)
 {
     act(ACT_LEVEL,0);
     CHECK(game.panel == LEVEL_PANEL);
-    game.pointer = (Vector2){316,279};
+    game.pointer = (Vector2){445,273};
     Action track = menus(&game,&art,false);
     CHECK(track.type == ACT_FOLLOW && track.value == DAVE);
     editor_action(&game,track);
