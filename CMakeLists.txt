@@ -202,4 +202,16 @@ if(BUILD_TESTING)
     set_tests_properties(save_race PROPERTIES TIMEOUT 60)
     # These open a hidden window. A runner without a display skips that part.
     set_tests_properties(boardwalk_play boardwalk_render rides_render PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300)
+
+    # HEX-94: the visit of a ghost ship. The game doesn't use it yet, so only this
+    # test and the review tool below compile it.
+    add_executable(flyby_test tests/flyby_test.c src/render/flyby.c)
+    target_link_libraries(flyby_test PRIVATE town_play)
+    add_test(NAME flyby COMMAND "./flyby_test${CMAKE_EXECUTABLE_SUFFIX}")
+
+    # Built by name only, never run by CTest or installed. It reads its art from the
+    # source tree, because the game doesn't stage it yet.
+    add_executable(ghost-ship-preview EXCLUDE_FROM_ALL tests/ghost_ship_preview.c src/render/flyby.c)
+    target_link_libraries(ghost-ship-preview PRIVATE town_play)
+    target_compile_definitions(ghost-ship-preview PRIVATE GHOST_SOURCE="${CMAKE_CURRENT_SOURCE_DIR}")
 endif()

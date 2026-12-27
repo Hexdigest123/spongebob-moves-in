@@ -35,6 +35,8 @@ CAST = {
     "toasterbot": ("RobotMinion_S_R", "RobotMinion_S", "RobotMinion_S_IdleDance", "RobotMinion_S_IdleShort"),
     "officer": ("PoliceFish_S", "PoliceFish_Bare", "PoliceFish_S_Cheer", "PoliceFish_S_Eating"),
     "gary": ("Gary_S", "Gary_S", None, None),
+    # The ghost ship's captain in the upload. He floats, so his two walks are flights.
+    "poltergeist": ("LordPoltergeist_S", "LordPoltergeist_S", "LordPoltergeist_S_Gimme", "LordPoltergeist_S_IdleShake"),
     # Boardwalk rides have a single clip, which loops.
     "ferris-wheel": ("FerrisWheel_Bare", "FerrisWheel@anim", None, None),
     "rollercoaster": ("Rollercoaster_Bare", "Rollercoaster@anim", None, None),
@@ -281,6 +283,9 @@ def export(slug):
         clips.append(base+"_Eating")
         skins.extend(pads())
         effect("Wand", "SpongeBob_S_Bubbles", alternate, "SpongeBob_S_Bubbles@Idle")
+    elif slug == "poltergeist":
+        clips[1] = base+"_WalkContent"
+        clips.extend([base+"_Cheer", base+"_Deny", base+"_WalkAngry"])
     elif slug == "toasterbot":
         clips.extend([base+"_IdleFall", base+"_Eating", base+"_Cheer"])
         for kind in ("Dance", "Short", "Fall"):
