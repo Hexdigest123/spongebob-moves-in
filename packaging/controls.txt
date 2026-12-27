@@ -13,6 +13,17 @@ Leave the empty .lck files beside your saves. Locks release when the game
 exits. Use a single window for Sandbox to avoid overwriting a layout.
 
 Click a producer on the map to start a job. Click finished bubbles to collect.
+Open the Bakery and serve plain Toast when Mr. Krabs asks for it. Bake
+and collect Croutons, then serve SpongeBob Toast to learn Sea Sir Salad.
+Ten more recipes follow. Press I > Recipe book to see who teaches each one.
+Open the right kitchen, unlock the ingredients and serve the teacher Toast
+on request. Finish the current wish first. Missed lessons come back.
+Use Prev and Next in long menus, including the grill and its counter.
+Cook ahead for wishes: Tomato Bisque and Krabby Klone take 24 hours at 1x.
+Among the ten new dishes, only Veggie Patty can be requested before you
+have a spare serving. Keep Klones for Plankton and the Toasterbots.
+Back up before switching builds. Older builds cannot open a town with
+these lessons or a Banana Ice Cream wish.
 Press L or choose Build > Land to buy neighboring parcels from day one.
 Drag to pan and click a + to review the price. Esc cancels the selection.
 The first parcel gives back 10 coins and pays 25 XP. Later plots cost up
@@ -311,7 +322,9 @@ After collecting a Krabby Patty, choose Welcome Neptune at the Museum.
 Start a Grill contest there or at the Krusty Krab. Click its timer to watch both chefs.
 Regular cooking continues. Leave room for 3 Krabby Patties before claiming the prize.
 At level 23, Build > Places opens the Ice Cream Shop. Add freezers for 25 jelly.
-Get bananas at Barg'N-Mart. Blend one of each scoop for a Salty Banana.
+Get bananas at Barg'N-Mart. Save Banana Ice Cream for Bill's wish (88 coins)
+or blend one of each scoop for a Salty Banana. Patrick can teach you Lemon
+Gelato once the shop is open and you have planted a Lemon Tree.
 Click Patrick > Secret ice cream to search his rock. Claim the scoop at the rock.
 Level 13 teaches Flower. At level 27 open Build > Gifts for the Flower Shop.
 Place free pots, plant and harvest Flowers, then arrange five into a bouquet.

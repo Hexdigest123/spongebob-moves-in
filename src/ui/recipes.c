@@ -73,6 +73,8 @@ static const char *lesson_hint(const FirstDay *d, int food)
     const char *name = resident_names[who];
     if (!day_built(d,BAKERY_LOT)) return TextFormat("Build the Bakery. %s shares this over plain Toast.",name);
     if (!day_present(d,who)) return TextFormat("%s shares this recipe after moving in.",name);
+    if (food == KRABBY_KLONE && !day_built(d,CHUMINATOR_LOT))
+        return "Place the Chuminator from the Chum Bucket.";
     if (!day_slots(d,recipes[food].station))
         return TextFormat("Open the %s. Then %s shares this recipe.",catalog[recipe_source(food)].name,name);
     for (int i = 0; i < FOOD_COUNT; ++i)

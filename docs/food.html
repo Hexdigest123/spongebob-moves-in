@@ -227,20 +227,19 @@ const dishes = [
   ['yes',40006,'Sea Salt Ice Cream','Ice Cream Shop','8 coins',300,38,1,'SpongeBob, Dave, Mermaid Man','Mr. Krabs in the Navy Uniform'],
   ['yes',50004,'Salty Banana','Ice Cream Shop','1 Sea Salt Ice Cream, 1 Banana Ice Cream',300,94,13,'SpongeBob, King Neptune, Dave, Frank','Mr. Krabs in the Navy Uniform'],
   ['yes',9505,'Chum Burger','Chum Bucket','1 Chum Patty, 1 Bun',7200,[0,50],2,'Plankton, Red T119C, Green T119A, Blue T119B'],
-  // The branch `dishes` is adding these twelve
-  ['no',28,'Tomato Bisque','Krusty Krab','30 Tomato, 8 Onion',86400,231,43,'Squidward, Mr. Krabs, Man Ray, Squilliam, Judy, Tommy, Bob'],
-  ['no',16,"Dutchman's Double",'Krusty Krab','2 Lettuce, 2 Tomato, 2 Kelp, 2 Ketchup, 2 Patty, 1 Bun',600,79,16,'Pearl, Man Ray, Officer Sage, Officer Coral, Martha, Reg, Angler Fish'],
-  ['no',22,'Seaweed Salad','Krusty Krab','3 Lettuce, 1 Tomato, 1 Onion, 3 Kelp',300,63,12,'Mrs. Puff, Larry, Frank, Tommy, Kevin, Lenny, Bob'],
-  ['no',15,'Crying Johnny','Krusty Krab','1 Bun, 1 Lettuce, 1 Tomato, 3 Onion, 1 Patty, 1 Ketchup',240,61,12,'Squidward, Officer Sage, Officer Coral, Harry, Reg'],
-  ['no',9511,'Krabby Klone','Chum Bucket','1 Bun, 1 Lettuce, 1 Onion, 1 Tomato, 1 Chum Patty, 1 Ketchup',86400,[0,67],24,'Plankton, Red T119C, Green T119A, Blue T119B'],
-  ['no',27,'Barnacle Bruschetta','Krusty Krab','6 Tomato, 1 Toast',900,56,16,'The critic, Squilliam, Tommy, Susie, Bob'],
-  ['no',40,'Veggie Patty','Krusty Krab','2 Lettuce, 2 Tomato, 1 Bun, 1 Ketchup',90,34,10,'Mrs. Puff, Larry, Judy, Kevin, Susie'],
-  ['no',95,'Cubed Ketchup Kabobs','Krusty Krab','4 Ketchup',1800,50,18,'SpongeBob, Dave, Judy, John','Mr. Krabs in the Navy Uniform'],
-  ['no',30011,'Wannanana','Juice Bar','4 Banana',300,87,14,'SpongeBob, Dave','Mr. Krabs in the Navy Uniform'],
-  ['no',40005,'Lemon Gelato','Ice Cream Shop','4 Lemon',900,91,17,'Sandy, Kevin'],
-  ['no',25,"Sailor's Surprise",'Krusty Krab','2 Krabby Patty, 4 Kelp',60,120,18,'','Mr. Krabs in the Navy Uniform'],
-  ['part',40000,'Banana Ice Cream','Ice Cream Shop','4 Banana',600,88,17,'Bill, Sophie'],
+  ['yes',28,'Tomato Bisque','Krusty Krab','30 Tomato, 8 Onion',86400,231,43,'Squidward, Mr. Krabs, Man Ray, Squilliam, Judy, Tommy, Bob'],
+  ['yes',16,"Dutchman's Double",'Krusty Krab','2 Lettuce, 2 Tomato, 2 Kelp, 2 Ketchup, 2 Patty, 1 Bun',600,79,16,'Pearl, Man Ray, Officer Sage, Officer Coral, Martha, Reg, Angler Fish'],
+  ['yes',22,'Seaweed Salad','Krusty Krab','3 Lettuce, 1 Tomato, 1 Onion, 3 Kelp',300,63,12,'Mrs. Puff, Larry, Frank, Tommy, Kevin, Lenny, Bob'],
+  ['yes',15,'Crying Johnny','Krusty Krab','1 Bun, 1 Lettuce, 1 Tomato, 3 Onion, 1 Patty, 1 Ketchup',240,61,12,'Squidward, Officer Sage, Officer Coral, Harry, Reg'],
+  ['yes',9511,'Krabby Klone','Chum Bucket','1 Bun, 1 Lettuce, 1 Onion, 1 Tomato, 1 Chum Patty, 1 Ketchup',86400,[0,67],24,'Plankton, Red T119C, Green T119A, Blue T119B'],
+  ['yes',27,'Barnacle Bruschetta','Krusty Krab','6 Tomato, 1 Toast',900,56,16,'The critic, Squilliam, Tommy, Susie, Bob'],
+  ['yes',40,'Veggie Patty','Krusty Krab','2 Lettuce, 2 Tomato, 1 Bun, 1 Ketchup',90,34,10,'Mrs. Puff, Larry, Judy, Kevin, Susie'],
+  ['yes',95,'Cubed Ketchup Kabobs','Krusty Krab','4 Ketchup',1800,50,18,'SpongeBob, Dave, Judy, John','Mr. Krabs in the Navy Uniform'],
+  ['yes',30011,'Wannanana','Juice Bar','4 Banana',300,87,14,'SpongeBob, Dave','Mr. Krabs in the Navy Uniform'],
+  ['yes',40005,'Lemon Gelato','Ice Cream Shop','4 Lemon',900,91,17,'Sandy, Kevin'],
+  ['yes',40000,'Banana Ice Cream','Ice Cream Shop','4 Banana',600,88,17,'Bill, Sophie'],
   // Not on our menu yet
+  ['no',25,"Sailor's Surprise",'Krusty Krab','2 Krabby Patty, 4 Kelp',60,120,18,'','Mr. Krabs in the Navy Uniform'],
   ['no',19,'Cajun Kelp Cakes','Krusty Krab','5 Onion, 12 Kelp, 3 Potato',43200,295,39,'John, Tyler, Barnacle Boy'],
   ['no',23,'Kelp, Lettuce & Tomato','Krusty Krab','2 Toast, 2 Lettuce, 2 Tomato, 4 Kelp',21600,154,22,'Kevin, John, Mermaid Man'],
   ['no',97,'Pico de Gallo','Krusty Krab','5 Tomato, 2 Lettuce, 5 Onion',300,63,12,'Squidward, Tyler, Sophie'],
@@ -443,6 +442,9 @@ const people = [
 ];
 // Added to the line under a dish's name.
 const notes = {
+  'Banana Ice Cream': 'Keep a scoop for Bill or use it to make a Salty Banana.',
+  'Tomato Bisque': 'Serve Squidward plain Toast after learning Sea Sir Salad. Cook ahead: this takes a full day.',
+  'Krabby Klone': 'Serve Plankton plain Toast after learning Sea Sir Salad. Keep one in stock for him or the robots.',
   'Jellied Toast': 'Here, you make it in the Pineapple.',
   'Pipsqueak Patty': 'One batch makes two.',
   "Neptune's Nuggets": 'It has no English name either. This one comes from the picture’s file name.'
@@ -492,11 +494,9 @@ const chum=food.filter(d=>d.place==='Chum Bucket').map(d=>d.name);
 const onMenu=names=>list(names.filter(name=>items.get(name).menu==='yes'));
 const uses=(item,name)=>item.takes.some(([,part])=>part===name);
 const hasPatty=item=>uses(item,'Patty')||item.takes.some(([,part])=>hasPatty(items.get(part)));
-// Who refuses what here, even if it's on their wish list, and why. Squilliam's Krabby Patty
-// just isn't in src/core/preferences.c. Delete the line here once it is.
+// Who refuses what here, even if it's on their original wish list, and why.
 const refusals=[
-  ['Squidward',hasPatty,' because of the patty'],
-  ['Squilliam',d=>d.name==='Krabby Patty','']
+  ['Squidward',hasPatty,' because of the patty']
 ];
 const refuses=(who,d)=>refusals.some(([name,test])=>name===who&&test(d));
 const pay=d=>[d.coins].flat().at(d.menu==='yes'?-1:0);
@@ -514,6 +514,7 @@ for(const d of food){
   const shut=shops.some(([here,name])=>here==='no'&&name===d.place);
   d.shop=d.place||NO_RECIPE;
   d.needs=d.menu!=='no'?[]:d.place?[...(shut?[d.place]:[]),...missing(d)]:['a recipe'];
+  if(d.id===25&&d.menu==='no')d.needs.push('Navy Uniform story');
   d.state=d.menu==='yes'?'playable':d.needs.length?'more':'ready';
   d.label={playable:'Playable',ready:'Nothing new needed'}[d.state]||
     'Needs '+(d.needs.length>1?d.needs.length+' things':pretty(d.needs[0]));

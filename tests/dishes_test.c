@@ -121,6 +121,11 @@ static void level_up(void)
     CHECK(d.wishes[PATRICK].food == TOAST);
     give(&d,PATRICK);
     CHECK(day_recipe(&d,WANNANANA));
+
+    put(&d,CHUM_BUCKET);
+    CHECK(day_present(&d,PLANKTON) && day_lesson(&d,PLANKTON) < 0 && !dish_learn(&d,KRABBY_KLONE));
+    put(&d,CHUMINATOR);
+    CHECK(day_lesson(&d,PLANKTON) == KRABBY_KLONE && day_valid(&d));
 }
 
 static void tasting(void)
@@ -282,6 +287,19 @@ static void pages(void)
     click(ACT_DISH_PAGE,1);
     CHECK(game.counter_page == 1 && counter_dishes(d,COUNTER_JUICE,items) == 7);
     click(ACT_CLOSE,0);
+    click(ACT_CLOSE,0);
+
+    // The last pantry page also works in Sell mode, before revealing the navy recipe.
+    d->kitchen.stock[LEMON_GELATO] = 2;
+    int coins = d->kitchen.coins;
+    editor_action(&game,(Action){ACT_PANTRY,0});
+    click(ACT_PANTRY_PAGE,1);
+    click(ACT_PANTRY_PAGE,2);
+    click(ACT_SELL_MODE,0);
+    click(ACT_SALE_OPEN,LEMON_GELATO);
+    click(ACT_SALE_CONFIRM,0);
+    CHECK(d->kitchen.coins == coins+18 && d->kitchen.stock[LEMON_GELATO] == 1);
+    CHECK(game.pantry_page == 2 && game.panel == PANTRY_PANEL);
     click(ACT_CLOSE,0);
 
     // Only the explicit navy lesson can reveal the last recipe. No civilian

@@ -13,7 +13,7 @@ Review examples and feedback live on the corresponding Linear tickets.
 | Agent entry point | `AGENTS.md` | Maintenance rules |
 | Player introduction and installation steps | `README.md`, `docs/town-scenes.jpg` · Include the strip in the Source ZIP only. | [HEX-497](https://linear.app/hexdigest/issue/HEX-497) |
 | [Fish of Bikini Bottom](fish.html) | `docs/fish.html`, `docs/fish-poses.js`, `docs/fish-portraits.png`, `tools/fish_portraits.py` | HEX-578, HEX-598 · Offline gallery of 53 civilian designs, seven Story fish, three beach swimmers, extra portraits and other cast. Compare multiple IDs with a comma-separated search or [review the seven corrections](fish.html?q=24,24A,71,38,38A,40,27&pose=walk). Select a pose, open a card and use Pause or the frame slider. The gallery loads the same 14 animation sheets as the game. Rebuild the static cast portraits with Pillow and the full local import. |
-| [Food of Bikini Bottom](food.html) | `docs/food.html`, `docs/food-icons.png`, `tools/food_icons.py` | HEX-160 · Offline list of the 116 dishes and drinks of the original game: shop, ingredients, time, coins, XP and who wishes for them, next to what’s playable here. Filter by shop, resident, ingredient or what’s still needed. Views have their own address, such as [Squidward’s wishes](food.html#who=Squidward). When a dish joins the menu, change the first word of its line in `dishes` to `yes`: counts, order and “Still needed” follow. `parts`, `shops` and `people` work the same way. Refusals repeat `unit_accepts_food` in `src/core/day.c`. After adding a line, rebuild the pictures with Pillow and the full local import. |
+| [Food of Bikini Bottom](food.html) | `docs/food.html`, `docs/food-icons.png`, `tools/food_icons.py` | HEX-160 · Offline list of the 116 dishes and drinks of the original game: shop, ingredients, time, coins, XP and who wishes for them, next to what’s playable here. Filter by shop, resident, ingredient or what’s still needed. Views have their own address, such as [Squidward’s wishes](food.html#who=Squidward). When a dish joins the menu, change the first word of its line in `dishes` to `yes`: counts, order and “Still needed” follow. `parts`, `shops` and `people` work the same way. Refusals repeat `unit_accepts_food` in `src/core/day.c`. Portraits sort by display name. Keep `HEADS` in sync with `people` and rebuild the pictures with Pillow and the full local import after adding an ID or changing a name. |
 | Scope, review and decisions | [HEX-1](https://linear.app/hexdigest/issue/HEX-1) | [Project P-HEX-10](https://linear.app/hexdigest/project/spongebob-my-bikini-bottom-2a611fe033d7) |
 | Playable and planned progression | [Offline dependency tree](progression.html) · `docs/progression.html` | HEX-417 · Inline JSON `#data` holds the entries and `#art` the thumbnails. `needs` requires all parents, `any` one alternative, `planned` marks proposals and `unconfirmed` an unknown gate. Use Connections, Unlock path or Whole tree. The snapshot is independent of town saves. |
 | Local 32×32 placement template | `assets/templates/placement.aseprite`, `assets/templates/placement.png` | [HEX-33](https://linear.app/hexdigest/issue/HEX-33) · Alignment test for HEX-29. Hide `Marker`, use `Artwork` and align the `placement` slice pivot `(16,28)` to the cell center. Keep guides hidden on export. |
@@ -188,19 +188,19 @@ to whole batches. Capacity is derived from the town, not stored separately.
 | Item | Starting capacity | Fully expanded |
 |---|---:|---:|
 | Tomatoes, lettuce, onions, potatoes and kelp | 40 (3 plots) | 1,450 (144 plots) |
-| Krabby Patty, Salad, Sea Sir Salad, Jelly Patty and Kelp Fries | 10 (2 grill slots) | 145 (7 original + 2 per additional grill) |
+| Each finished Krusty Krab dish, including the seven new Toast recipes | 10 (2 grill slots) | 145 (7 original + 2 per additional grill) |
 | Patty and ketchup | 20 | 155 |
 | Bun, plain Toast and Sponge Cake Square Bake | 20 | 205 (7 original + 3 per additional Bakery) |
 | Banana Banana Bread | 10 | 195 |
 | Croutons | 24 (3 batches) | 320 (40 batches) |
 | Jellied Toast | 10 (1 kitchen slot) | 35 (6 slots) |
 | Apples, oranges, lemons and limes | 40 | 432 each with 72 matching trees; 25 market slots give 270 before the tree allowance |
-| Bananas / each of six Juice Bar drinks | 40 / 10 | 270 (25 fruit slots) / 125 (25 presses) |
-| Sea Salt Ice Cream and Salty Banana / Banana Ice Cream | 10 / 20 | 425 / 435 (84 freezers) |
+| Bananas / each of seven Juice Bar drinks | 40 / 10 | 270 (25 fruit slots) / 125 (25 presses) |
+| Sea Salt Ice Cream, Salty Banana and Lemon Gelato / Banana Ice Cream | 10 / 20 | 425 / 435 (84 freezers) |
 | Flower and Cup Coral | 40 (1 pot) | 750 (72 pots) |
 | Friendly Flower Bouquet and Capsize For Her | 10 (1 slot) | 425 per gift (7 slots at each of twelve addresses) |
 | Kelp Shake | 10 (2 blenders) | 120 (24 blenders) |
-| Chum Chunks / Patty / Burger | 21 / 20 / 10 | 21 / 25 / 15 |
+| Chum Chunks / Patty / Burger or Krabby Klone | 21 / 20 / 10 | 21 / 25 / 15 |
 
 Currency is separate. Older over-limit stock remains
 usable and sellable. The limit applies on collection, not on starting a job.
@@ -214,11 +214,13 @@ At the original limits of twelve plots and seven grill slots, each crop
 holds 130, each grilled meal holds 35 and Patty and Ketchup hold 45.
 The rotating market offers use the same total storage as the Pantry.
 
-**Pantry:** I → Recipe book shows all 40 recipes on two pages (24 + 16),
+**Pantry:** I → Recipe book shows 50 recipes on three pages (24 + 24 + 2),
 with missing stock, unlock conditions, quantities and times. Select an
 ingredient to follow its recipe; Back retraces links across pages. Locate
 centers the actual station. Pantry and Sell use a single page through 28
-visible stacks and two pages only above 28. After Dave’s first delivery,
+visible stacks, then up to three pages of 24. Learning Sailor’s Surprise
+adds one entry to the book and pantry. Kitchens show up to seven recipes
+per page and counters up to six. After Dave’s first delivery,
 I → Sell marks eligible goods with coins. Choose a stack, change the amount
 with − / + or Max and review the return before confirming. Jelly stays in
 the wallet. Desktop prices are based on one fifth of the wish coin reward,
@@ -538,9 +540,10 @@ or cloud. A delivery consumes one serving and credits one reward and one
 civilian meal. Build → Houses shows the town total. Each resident has a
 favorite, an inexpensive alternative and a food they never request. Scarce
 orders require spare stock after Story reservations. Each scarce family has
-one slot per five occupied homes, rounded up. Chum Burgers remain exclusive
-to Story. Kelp Shakes join the civilian drink menu after Dave first turns
-green. Civilian meals never advance named tasks.
+one slot per five occupied homes, rounded up. The two chum meals, Banana
+Ice Cream and Sailor’s Surprise stay exclusive to Story. Kelp Shakes join
+the civilian drink menu after Dave first turns green. Civilian meals never
+advance named tasks.
 The five-minute wish clock pauses at the door, inside and while away.
 Fullness uses production speed during live play. Expiry replaces the offer
 without a charge or reward. A meal held across expiry must be picked up again.
@@ -900,9 +903,10 @@ five production minutes instead of the original six hours. Opening grants
 10 XP and welcomes two residents without a movie. Both count toward the
 population gates for homes and production capacity. Find either officer at
 the station. Sage initially asks for Salad and Coral for a Krabby Patty.
-Their regular requests use unit 3003's table 3: Krabby Patty, Toast and
-Apple Juice. Each has a separate rent visit and bubble: 25 coins and 2 XP
-every six production hours, splitting the original payout between them.
+Their regular requests use unit 3003's table 3: Krabby Patty, Toast,
+Apple Juice, Crying Johnny and Dutchman's Double. Each has a separate
+rent visit and bubble: 25 coins and 2 XP every six production hours,
+splitting the original payout between them.
 
 Start **Work Hard...ly** from either officer or the station. Both can work
 indoors at once. Each five-minute shift pays 11 coins and 5 XP and has a
@@ -976,9 +980,9 @@ names both. Opening a house welcomes its resident for 10 XP.
 
 | Resident | Opens at | House | Rent | Wishes, first one first |
 |---|---|---|---|---|
-| Frank | Level 8, Harry's house | 800 coins, 4 min, 2×2 | 50 coins, 4 XP every 6 h | Krabby Patty, Limeade, Salty Banana, Toast |
-| Martha | Level 9, Frank's house | 1,000 coins, 5 min, 2×1 | 60 coins, 5 XP every 8 h | Krabby Patty, Jelly Patty, Orange Nut, Salty Banana, Banana Banana Bread, Toast |
-| Tommy | Level 11, Martha's house | 1,200 coins, 5 min, 2×2 | 70 coins, 6 XP every 12 h | Toast, Sea Sir Salad, Jellied Toast, Jelly Patty |
+| Frank | Level 8, Harry's house | 800 coins, 4 min, 2×2 | 50 coins, 4 XP every 6 h | Krabby Patty, Limeade, Salty Banana, Seaweed Salad, Toast |
+| Martha | Level 9, Frank's house | 1,000 coins, 5 min, 2×1 | 60 coins, 5 XP every 8 h | Krabby Patty, Dutchman's Double, Orange Nut, Salty Banana, Banana Banana Bread, Toast |
+| Tommy | Level 11, Martha's house | 1,200 coins, 5 min, 2×2 | 70 coins, 6 XP every 12 h | Toast, Sea Sir Salad, Jellied Toast, Jelly Patty, Seaweed Salad, Barnacle Bruschetta, Tomato Bisque |
 
 All three join street encounters, beach strolls and museum field trips. They
 have no quests or stamps of their own. Frank also asks for bouquets.
@@ -989,8 +993,8 @@ already meet the condition can build right away.
 
 | Resident | Opens at | House | Rent | Wishes, first one first |
 |---|---|---|---|---|
-| Bill | The Bakery | 150 coins, 2½ min, 2×2 | 30 coins, 2 XP every hour | Krabby Patty, Salad, Toast |
-| Squilliam | All three rewards of Squidward's Peace at last | 2,500 coins, 10 min, 2×2 | 80 coins, 12 XP every 3 h | Toast, Sea Sir Salad, Jellied Toast, Jelly Patty |
+| Bill | The Bakery | 150 coins, 2½ min, 2×2 | 30 coins, 2 XP every hour | Krabby Patty, Salad, Toast, Banana Ice Cream |
+| Squilliam | All three rewards of Squidward's Peace at last | 2,500 coins, 10 min, 2×2 | 80 coins, 12 XP every 3 h | Toast, Krabby Patty, Sea Sir Salad, Jellied Toast, Jelly Patty, Barnacle Bruschetta, Tomato Bisque |
 
 Opening Bill's house pays 25 XP, the tower 10 XP. Bill walks to the Krusty
 Krab for his lunch and comes out with his reward. Both join street
@@ -1026,8 +1030,9 @@ for both with no payout or cooldown.
 **Man Ray:** at level 18 with the Bakery open, use B → Services → Jail.
 Place the 4×4 site for 12,000 coins. It takes ten production minutes to
 open. Man Ray moves in for 10 XP and asks for a Krabby Patty. Later
-wishes include Toast and stocked Lemonade. His rent pays 120 coins and
-10 XP every 24 production hours. Click Man Ray → Find Jail to locate
+wishes include Toast and spare servings of Lemonade, Tomato Bisque and
+Dutchman's Double. His rent pays 120 coins and 10 XP every 24 production
+hours. Click Man Ray → Find Jail to locate
 the building, or use the Jail's Find Man Ray button to locate him outside.
 
 Open the Jail for **Visiting hours**. Serve one meal and claim a Visit
@@ -1049,8 +1054,8 @@ Dave's time.
 **The critic:** Gene Scallops in the supplied game, `GENE` in the code.
 Click an open Reef Cinema → Welcome the critic, including
 in older towns. He moves in once for 10 XP. Drag Toast to his first
-wish. His table 5 also includes Sea Sir Salad, Orange Nut, Lemonade and
-Banana Banana Bread. Select The critic → Reef Cinema to locate his home. Collect
+wish. His table 5 also includes Sea Sir Salad, Orange Nut, Lemonade,
+Barnacle Bruschetta and Banana Banana Bread. Select The critic → Reef Cinema to locate his home. Collect
 60 coins and 5 XP every eight production hours at the theater. The town
 holds 25 Story residents. The Full house stamp still requires 17.
 
@@ -1107,7 +1112,10 @@ Patty in 1 hour, then combine one patty and one bun into a Chum Burger in
 2 hours. Pantry sales pay 4, 6 and 10 coins respectively. Keep a burger
 in stock for Plankton’s next eligible wish. Drag it from the Wishes tray
 for 50 coins and 1 XP plus the ordinary bonus. The Toasterbots can request it
-after they move in. New requests account for burgers already spoken for.
+after they move in. Plankton teaches Krabby Klone for Toast once the
+Chuminator is open and the two Bakery lessons are complete. Stocked
+chum meals take priority over regular Toast. New requests account for
+servings already spoken for.
 
 **Flowers and perfume:** **B → Gifts** shows the shops and the next pot.
 Level 13 (6,150 XP) teaches Flower, including in older towns. This is a
@@ -1170,9 +1178,11 @@ purchases apply only to the selected shop.
 | Banana ×2 | Level 8, Barg'N-Mart | 12 coins | 10 sec | 1 | 5 each |
 | Banana Ice Cream | Ice Cream Shop | 4 bananas | 10 min | 17 | 17 |
 | Salty Banana | Ice Cream Shop | 1 of each scoop | 5 min | 13 | 18 |
+| Lemon Gelato | Ice Cream Shop | 4 lemons | 15 min | 17 | 18 |
 
-Bananas are a regular order, independent of rotating specials. The banana
-scoop is an ingredient. SpongeBob and Dave roll for Sea Salt (38 coins)
+Bananas are a regular order, independent of rotating specials. Bill can ask
+for a spare Banana Ice Cream (88 coins, 18 min full). Sandy can ask for
+Lemon Gelato (91 coins, 27 min full). SpongeBob and Dave roll for Sea Salt (38 coins)
 or Salty Banana (94 coins); King Neptune, Frank and Martha can also request it.
 Both require stock beyond existing requests. Both pay
 1 XP plus the ordinary bonus and give ten minutes of fullness.
@@ -1234,8 +1244,9 @@ costs 500 coins and takes ten production minutes. Opening pays 10 XP, adds
 three residents and introduces the trio through the Workshop panel. Click
 the Workshop to assign several jobs in succession or a robot to follow a
 single job. Each takes three minutes at 20×. Each robot has a separate cooldown
-and asks for Toast or an available Chum Burger. Red represents the household
-for one rent visit and one 100-coin, 18-XP payment every six production hours.
+and asks for Toast or a stocked Chum Burger or Krabby Klone. Red represents
+the household for one rent visit and one 100-coin, 18-XP payment every six
+production hours.
 
 **Orchard:** the Net Store unlocks Barg'N-Mart (350 coins). Open it to
 use B → Orchard. Plant one 1×1 tree of each kind at its unlock level, then
@@ -1267,7 +1278,7 @@ Town speed affects growth; market upgrades and boosts do not.
 **Juice Bar:** Barg'N-Mart also unlocks the bar (1,500 coins). Both shops
 start with two slots. The market still sells pairs of apples or oranges
 in 10 seconds for 10 or 8 coins. Lemons and limes come only from trees.
-All six drinks below require the open bar. The four new drinks enter wish rolls
+All seven drinks below require the open bar. The last five enter wish rolls
 only with uncommitted stock. Fullness precedes a 1–3 second wish delay.
 
 | Drink | Additional gate | Ingredients | Base time | Fullness | Residents |
@@ -1275,9 +1286,10 @@ only with uncommitted stock. Fullness precedes a 1–3 second wish delay.
 | Apple Juice | None | 4 apples | 2 min | 360 s | Judy, Harry, Sage, Coral, King Neptune |
 | Orange Juice | None | 4 oranges | 1 min | 420 s | Patrick, Harry |
 | Orange Nut | Level 8 and an Orange Tree | 4 oranges, 1 Orange Juice | 5 min | 600 s | Patrick, the critic, Martha |
-| Lemonade | Lemon Tree | 4 lemons | 4 min | 480 s | Sandy, the critic, Man Ray |
+| Lemonade | Lemon Tree | 4 lemons | 4 min | 480 s | Sandy, Pearl, the critic, Man Ray |
 | Limeade | Lime Tree | 4 limes | 8 min | 864 s | Squidward, Harry, Frank |
 | Citrus Slurvey | Lemon and Lime Trees | 1 Orange Juice, 4 Lemonade, 4 Limeade | 6 h | 21,600 s | Mr. Krabs, Harry |
+| Wannanana | Level 8, Barg'N-Mart and Patrick's lesson | 4 bananas | 5 min | 600 s | SpongeBob, Dave |
 
 Orange Nut substitutes for Patrick's table 10 smoothie (DID 30006).
 
@@ -1498,6 +1510,18 @@ extending the fixed fields. Parts keep the table's order. A town without
 any part keeps the older image byte for byte. An unknown tag belongs to a
 newer build, so the file is refused and stays occupied. `DAY_IMAGE_BYTES`
 is the largest image, `DAY_SAVE_BYTES` the largest file without a City.
+
+Part order: `OUTF`, `CRIT`, `DISH`. Food numbers **40–50 are saved**.
+Keep the Story image at 40 foods. `DISH` starts with the first learned
+recipe in that range: LE32 learned mask, stock for each set bit in order,
+job count and (slot, food, ticks) triples, wish count and (resident, food,
+wait) triples, then both Lunch for Two food numbers (zero if in the image).
+`dishes_hidden` supplies the older image; waits above its limit are also
+restored from `DISH`. City jobs, counter stock, civilian orders and festival
+records keep their existing formats. They require the corresponding recipe
+in the attached Story. Banana Ice Cream already has a slot in the image;
+Bill’s wish for it requires a reader that accepts the new wish.
+
 Long assignment timers retain their original units on disk. Convert the
 remaining fraction to desktop ticks on load, rounding up. Reverse the
 conversion on save, rounding down. This preserves existing progress and
@@ -2432,7 +2456,7 @@ product 14. `Resources.csv` lists kelp as non-consumable with Reward Gold 38.
 | What to find | Path | Linear |
 |---|---|---|
 | Outfits: names, owners, earned and worn, and the optional save parts (BBF1) | `src/core/{outfits.h,outfits.c,day_parts.c,day_codec.h,day_save.c,day.h,day.c}`, `tests/outfits_test.c`, `CMakeLists.txt` | HEX-279 · Outfit numbers are saved as bits, so append new ones. The two hero costumes aren't in the list. `OUTF` holds the owned and the worn mask. |
-| Frank, Martha and Tommy: homes, wishes, rent, jobs and BBEE | `src/core/{day.h,day.c,day_codec.h,day_save.c,city_save.c,preferences.c,gifts.c,work.c}`, `src/{catalog.h,catalog.c,game.h,story.c}`, `src/render/{actors,destination_land,encounters,lighting,meal,mood,rig_mood,sprites,town,walk}.c`, `src/ui/{activities,dialogue,level,museum,neighborhood,passport,pickups,school,tasks,title,work}.c`, `tests/{households,progression,pantry,signed_day}_test.c`, `tests/pots.h`, `CMakeLists.txt`, `docs/{runtime-assets.tsv,progression.html}`, `packaging/controls.txt`. Source `assets/moves-in/source/obb/assets/Spreadsheets/export/{CharacterBuildings,Units,Wishtables,Tasks}.csv`: buildings 9009, 9006 and 9000, units 3033, 3032 and 3030, tables 26, 25 and 23, tasks 56, 62 and 74. Story-only kinds, lots 52–54. `is_household` covers all three. Only the Krabby Patty of Martha's table exists here, so `preferences.c` names four stand-ins. `households_test` also saves older towns and compares every byte with the build before the homes. | HEX-297 |
+| Frank, Martha and Tommy: homes, wishes, rent, jobs and BBEE | `src/core/{day.h,day.c,day_codec.h,day_save.c,city_save.c,preferences.c,gifts.c,work.c}`, `src/{catalog.h,catalog.c,game.h,story.c}`, `src/render/{actors,destination_land,encounters,lighting,meal,mood,rig_mood,sprites,town,walk}.c`, `src/ui/{activities,dialogue,level,museum,neighborhood,passport,pickups,school,tasks,title,work}.c`, `tests/{households,progression,pantry,signed_day}_test.c`, `tests/pots.h`, `CMakeLists.txt`, `docs/{runtime-assets.tsv,progression.html}`, `packaging/controls.txt`. Source `assets/moves-in/source/obb/assets/Spreadsheets/export/{CharacterBuildings,Units,Wishtables,Tasks}.csv`: buildings 9009, 9006 and 9000, units 3033, 3032 and 3030, tables 26, 25 and 23, tasks 56, 62 and 74. Story-only kinds, lots 52–54. `is_household` covers all three. Martha now orders Dutchman's Double. Older Jelly Patty wishes remain valid. `preferences.c` names her three remaining stand-ins. `households_test` also saves older towns and compares every byte with the build before the homes. | HEX-297 |
 | The critic's inspection of the Krusty Krab, saved part `CRIT` | `src/core/{day.h,day.c,day_parts.c,elapsed.c,work.c}`, `src/{game.h,story.c}`, `src/platform/{input,loop}.c`, `src/render/{walk,actors,rig_mood,routines,mood,encounters,bubble_ride}.c`, `src/ui/{work,activities,cinema}.c`, `tests/{critic,critic_walk}_test.c`, `CMakeLists.txt`, `docs/progression.html`, `packaging/controls.txt`. Source: `assets/moves-in/source/obb/assets/Spreadsheets/export/Tasks.csv` 48, a quick meal at building 1018. Its hour takes 30 minutes on desktop. The verdicts are his lines in `assets/moves-in/data/localization-data/EN_Sheet1.xml`: `!!AUTOQUEST_{HEARTATTACK_GENE_INTRO,7ADAY_GENE_INTRO,FASTFOOD_GENE_OUTRO,7ADAY_GENE_OUTRO}`. `CRIT` holds four LE32 in the order of `CriticVisit`: phase, ticks, done and cooldown. It's written from the first inspection on. This job has its own record, so read `day_job(day,who)` instead of `day->work[who]` wherever any job counts. His spot isn't saved. `spot_cost` in `walk.c` finds it again. | HEX-600 |
 | Critic's clipboard | `assets/moves-in/shared/frames/debrisdeco/Icon_ClipBoard.png`, `src/render/{art.h,sprites.c,routines.c}`, `docs/runtime-assets.tsv`. The files have no pencil, so `held_clipboard` draws one. | HEX-600 |
 | Bill and Squilliam: homes, conversations, wishes, rent, jobs and BBEF | `src/core/{day.h,day.c,day_save.c,preferences.c,quests.h,work.c}`, `src/{catalog.h,catalog.c,dialogue.h,dialogue_lines.c,editor.c,game.h,story.c}`, `src/render/{actors,encounters,lighting,meal,mood,rig_mood,school,sprites,town,walk}.c`, `src/ui/{activities,dialogue,lagoon,neighborhood,passport,pickups,school,tasks,title,work}.c`, `tests/{newcomers,households,dialogue,pantry}_test.c`, `CMakeLists.txt`, `docs/{runtime-assets.tsv,progression.html}`, `packaging/controls.txt`. Source `assets/moves-in/source/obb/assets/Spreadsheets/export/{CharacterBuildings,Units,Wishtables,Tasks}.csv`: buildings 1031 and 1025, units 3034 and 3017, tables 9 and 7, tasks 27 and 126; dialogues 40036 and 2702 in `assets/moves-in/data/localization-data/EN_Sheet1.xml`. Lots 55–56. From Frank on, `day_tenant` and `day_home_lot` pair homes and residents by order, so append the next resident and home to both enums. `newcomer_line` and `TALK_BILL` onward follow the same order. `TOWER_HOME` is also a Sandbox building; `BILL_HOME` is Story-only. `newcomers_test` loads seven files written by the build before the two. | HEX-290, HEX-292 |
@@ -2811,7 +2835,7 @@ for decoded objects and appends the frame name for individual atlas crops.
 | Partner patrol at both hero introductions | Schedule after HEX-293 and HEX-296. MP4 review HEX-468 precedes gameplay integration. SpongeBob and Patrick meet the passing heroes and fully disappear in tornadoes before changing into the two supplied costumes (`assets/moves-in/characters/spongebob/obb/costumes/SpongeBob_MermaidMan.png`, `assets/moves-in/characters/patrick/obb/costumes/Patrick_Costume_BarnacleBoy.png`). Separate from the Boatmobile patrol. | [HEX-463](https://linear.app/hexdigest/issue/HEX-463), HEX-464–470 |
 | Next citizens and their quests | Extend the Judy and Harry level/population rules. Major unlocks: Kevin via jellyfishing. Order open. See `src/core/level.h` and `assets/moves-in/catalog/units.tsv`. | HEX-141, HEX-146 |
 | Further assignments and interactions | Extend the activity roster. See `assets/moves-in/source/obb/assets/Spreadsheets/export/Tasks.csv` for solo references. | [HEX-100](https://linear.app/hexdigest/issue/HEX-100) |
-| Further food and drink choices | Beyond the 36 food products and four floral products, browse the original game’s 116 food/drink consumables in [Food of Bikini Bottom](food.html), starting with [those that need nothing new](food.html#show=ready). 94 are on enabled units’ default wish lists. Source: `assets/moves-in/source/obb/assets/Spreadsheets/export/Resources.csv`. | HEX-160 |
+| Further food and drink choices | Browse the original game’s 116 food/drink consumables in [Food of Bikini Bottom](food.html), starting with [those that need nothing new](food.html#show=ready). 94 are on enabled units’ default wish lists. Sailor’s Surprise awaits the Navy Uniform story. Source: `assets/moves-in/source/obb/assets/Spreadsheets/export/Resources.csv`. | HEX-160 |
 | Remaining player-approved activities and town events | See Linear for outstanding encounters and assignments such as the clarinet duel. Patrick’s street nap, Squidward’s sign, karate and the museum field trip are playable. Source: `assets/moves-in/source/obb/assets/Spreadsheets/export/Tasks.csv`. | [HEX-116](https://linear.app/hexdigest/issue/HEX-116), [HEX-117](https://linear.app/hexdigest/issue/HEX-117) |
 | Far future: what arrives with Kevin the Sea Cucumber? | King Jellyfish roams above Bikini Bottom and randomly zaps outdoor residents. Plan a reusable flying-character system with air-to-ground targeting, a King Jellyfish model and zap animation, and individual zapped models that recover and resume their activities. | [HEX-93](https://linear.app/hexdigest/issue/HEX-93) · Kevin sources HEX-50, rigs HEX-73 |
 | Far future: who else uses flight and targeting? | The Flying Dutchman and his ghost ship roam the sky and scare random residents. Plan scared models and recovery. Supplied references: `assets/moves-in/shared/frames/obj_portraits/{FlyingDutchmanStatue,GhostShip}.png` and the scared portraits under `assets/moves-in/characters/{spongebob,mr-krabs}/obb/portraits/`. | [HEX-94](https://linear.app/hexdigest/issue/HEX-94) |
