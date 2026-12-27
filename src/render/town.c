@@ -6,6 +6,7 @@
 #include "render/homes.h"
 #include "render/scenery.h"
 #include "render/lighting.h"
+#include "render/outfit_art.h"
 #include "render/shadows.h"
 #include "render/party.h"
 #include "render/net.h"
@@ -851,7 +852,7 @@ static void fishing_net(const Game *g, const Art *art, int who, Rectangle body)
     float tilt = (31 + swing*reach*reach - 10*cosf(phase))*DEG2RAD;
     Vector2 hand = actor_anchor(art,who,body,left);
     Vector2 rim = {hand.x+(left ? -66 : 66)*z*sinf(tilt),hand.y-66*z*cosf(tilt)};
-    JellyNet net = {hand,rim,z,.72f+.24f*sinf(phase*2),who};
+    JellyNet net = {hand,rim,z,.72f+.24f*sinf(phase*2),who,resident_dress(art,g,who).hand};
     net_back(net);
     net_front(net);
 }
@@ -936,18 +937,29 @@ static void draw_builder(const Game *g, const Art *art, Rectangle box, Color tin
 
 static void draw_nap_body(const Game *g, const Art *art, Rectangle box, bool mask)
 {
-    Face face = g->moods[PATRICK].face;
-    Texture2D tex = face == FACE_NORMAL ? art->people[PATRICK] : art->expressions[PATRICK][face-1];
-    float h = box.height*(1+.035f*sinf(g->encounters.left*.14f));
-    Rectangle src = {0,0,tex.width,tex.height}, dst = {box.x,box.y+box.height,h,box.width};
+    Texture2D tex = resident_picture(art,&g->day,PATRICK,g->moods[PATRICK].face);
+    Rectangle shape = resident_shape(g,PATRICK,box);
+    float across = picture_frame(art,PATRICK,tex,(Rectangle){0,0,box.height,shape.width}).width;
+    float h = across*(1+.035f*sinf(g->encounters.left*.14f));
+    Rectangle src = {0,0,tex.width,tex.height}, dst = {shape.x,box.y+box.height,h,shape.width};
     if (!mask && g->day.fur_ticks[PATRICK])
-        fur_sprite(art->cast,PATRICK,tex,src,dst,(Vector2){0},-90,WHITE,(Vector2){54,78},false);
+        fur_sprite(art->cast,PATRICK,tex,src,dst,(Vector2){0},-90,WHITE,
+                   (Vector2){54*(across/box.height),78*(shape.width/box.width)},false);
     else DrawTexturePro(tex,src,dst,(Vector2){0},-90,WHITE);
 }
 
-static bool hover_actor(const Game *g, Rectangle box)
+static bool hovering(const Game *g) { return g->panel == NO_PANEL && g->tool == BROWSE; }
+
+static bool hover_actor(const Game *g, int who, Rectangle box)
 {
-    return g->panel == NO_PANEL && g->tool == BROWSE && CheckCollisionPointRec(g->pointer,box);
+    return hovering(g) && resident_hit(g,who,box,g->pointer,0);
+}
+
+static void resident_shadow(const Game *g, int who, Rectangle box, Vector2 ground, float opacity)
+{
+    Rectangle shape = resident_shape(g,who,box);
+    ground.x += shape_shift(shape,box);
+    draw_shadow(ground,shape.width,.47f,opacity);
 }
 
 static void actor_outline(const Game *g, const Art *art, int who, Rectangle box)
@@ -976,14 +988,14 @@ static void draw_mishap(const Game *g, const Art *art)
     float head = squid.x+squid.width*.5f;
     rim.x += (head-rim.x)*swing;
     rim.y += (squid.y+squid.height*.54f-rim.y)*swing-37*z*sinf(PI*swing);
-    JellyNet net = {hand,rim,z*(1+.08f*swing),.62f+.38f*swing,PATRICK};
-    draw_shadow((Vector2){pat.x+pat.width*.5f,pat.y+pat.height},pat.width,.47f,1);
-    draw_shadow((Vector2){head,squid.y+squid.height+z*lift},squid.width,.47f,1-.023f*lift);
-    if (hover_actor(g,pat) || hover_actor(g,squid)) {
+    JellyNet net = {hand,rim,z*(1+.08f*swing),.62f+.38f*swing,PATRICK,resident_dress(art,g,PATRICK).hand};
+    resident_shadow(g,PATRICK,pat,(Vector2){pat.x+pat.width*.5f,pat.y+pat.height},1);
+    resident_shadow(g,SQUIDWARD,squid,(Vector2){head,squid.y+squid.height+z*lift},1-.023f*lift);
+    if (hover_actor(g,PATRICK,pat) || hover_actor(g,SQUIDWARD,squid)) {
         const Shader *shader = art->cast->masking ? NULL : silhouette_shader();
         if (shader) BeginShaderMode(*shader);
-        if (hover_actor(g,pat)) actor_outline(g,art,PATRICK,pat);
-        if (hover_actor(g,squid)) actor_outline(g,art,SQUIDWARD,squid);
+        if (hover_actor(g,PATRICK,pat)) actor_outline(g,art,PATRICK,pat);
+        if (hover_actor(g,SQUIDWARD,squid)) actor_outline(g,art,SQUIDWARD,squid);
         if (shader) EndShaderMode();
     }
     draw_actor(art,PATRICK,pat,left,WHITE);
@@ -1013,7 +1025,7 @@ static void snail(const Game *g, const Art *art)
         draw_sprite(art->ui[UI_BUBBLE],(Rectangle){feet.x-radius,feet.y-.5f*box.height-radius,
                                                    2*radius,2*radius},fade(WHITE,.88f));
     } else draw_shadow(feet,box.width,.46f,.9f);
-    if (hover_actor(g,box) && g->drag_food < 0) {
+    if (hovering(g) && CheckCollisionPointRec(g->pointer,box) && g->drag_food < 0) {
         const Shader *shader = silhouette_shader();
         if (shader) BeginShaderMode(*shader);
         for (int i = 0; i < 8; ++i) {
@@ -1048,13 +1060,12 @@ static void resident_pose(const Game *g, const Art *art, int who, Rectangle box,
     else if (who == SQUIDWARD && (outside || g->clarinet_left)) draw_clarinet(g,art,box,WHITE,false);
     else if (outside) {
         if (who == PATRICK && g->moving == day_lot_index(&g->day,PATRICK_LOT)) {
-            Face face = g->moods[who].face;
-            Texture2D tex = face == FACE_NORMAL ? art->people[who] : art->expressions[who][face-1];
-            draw_sprite(tex,box,WHITE);
+            Texture2D tex = resident_picture(art,&g->day,who,g->moods[who].face);
+            draw_sprite(tex,picture_body(art,&g->day,who,tex,box),WHITE);
         } else if (who == PATRICK) draw_lift(g,art,box,WHITE,false);
         else draw_routine(g,art,who,box,WHITE);
     } else {
-        if (!doorway && hover_actor(g,box)) {
+        if (!doorway && hover_actor(g,who,box)) {
             const Shader *shader = art->cast->masking ? NULL : silhouette_shader();
             if (shader) BeginShaderMode(*shader);
             actor_outline(g,art,who,box);
@@ -1073,7 +1084,7 @@ static void foreman(const Game *g, const Art *art)
     Rectangle box = stan_box(g);
     float z = zoom_scale(g->camera.zoom);
     draw_shadow((Vector2){box.x+box.width*.5f,box.y+box.height},box.width,.47f,1);
-    if (hover_actor(g,box) && g->drag_food < 0) {
+    if (hovering(g) && CheckCollisionPointRec(g->pointer,box) && g->drag_food < 0) {
         const Shader *shader = silhouette_shader();
         if (shader) BeginShaderMode(*shader);
         for (int i = 0; i < 8; ++i) {
@@ -1163,8 +1174,8 @@ static void residents(const Game *game, const Art *art, float depth, bool drawn[
         if (bubble_rider(game,who)) {
             Vector2 ground = cell_screen(game->camera,w->position.x,w->position.y);
             float air = fmaxf(0,(ground.y-feet.y)/box.height);
-            draw_shadow(ground,box.width,.47f,fmaxf(.28f,1-.55f*air));
-        } else draw_shadow(feet, box.width, .47f, opacity);
+            resident_shadow(game,who,box,ground,fmaxf(.28f,1-.55f*air));
+        } else resident_shadow(game,who,box,feet,opacity);
         resident_pose(game,art,who,box,opacity,doorway,drawn[GARY]);
     }
 }
@@ -1484,7 +1495,9 @@ static void sign_walk(const Game *g, const Art *art, Vector2 sign, bool behind)
         bool home = lagoon_busy(&g->day,who) && g->day.lagoon.phase == LAGOON_RETURN;
         bool left = home ? feet.x < sign.x : feet.x > sign.x;
         float opacity = fminf(1,step/9);
-        draw_shadow(feet,box.width,.47f,opacity);
+        Rectangle shape = resident_shape_facing(g,who,box,left);
+        feet.x += shape_shift(shape,box);
+        draw_shadow(feet,shape.width,.47f,opacity);
         draw_actor(art,who,box,left,fade(WHITE,opacity));
     }
 }
@@ -1690,7 +1703,7 @@ void draw_town(const Game *game, const Art *art)
     residents(game,art,FLT_MAX,drawn);
     if (encounter_napping(game,PATRICK)) {
         Rectangle box = resident_box(game,PATRICK);
-        draw_shadow((Vector2){box.x+box.width/2,box.y+box.height},box.width,.47f,1);
+        resident_shadow(game,PATRICK,box,(Vector2){box.x+box.width/2,box.y+box.height},1);
         draw_nap_body(game,art,box,false);
         drawn[PATRICK] = true;
     }
@@ -1823,7 +1836,7 @@ static bool walker_in_front(const Game *g, Vector2 point, float base)
     for (int i = 0; i < RESIDENT_COUNT; ++i) {
         if (!resident_available(g,i)) continue;
         Rectangle b = resident_box(g,i);
-        if (CheckCollisionPointRec(point,b) && (resident_foreground(g,i) || b.y+b.height > base)) return true;
+        if (resident_hit(g,i,b,point,0) && (resident_foreground(g,i) || b.y+b.height > base)) return true;
     }
     return false;
 }

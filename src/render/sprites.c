@@ -10,6 +10,7 @@
 #include "render/art.h"
 #include "render/civilian.h"
 #include "render/lighting.h"
+#include "render/outfit_art.h"
 #include "render/shadows.h"
 #include "render/signage.h"
 
@@ -821,6 +822,20 @@ bool art_load(Art *art)
     return true;
 }
 
+Image art_read(const char *path)
+{
+    LoadReport report = {0};
+    return load_image(path,&report);
+}
+
+bool art_upload(Texture2D *out, Image image, const char *path)
+{
+    LoadReport report = {0};
+    bool loaded = image.data && upload(out,&image,false,path,&report);
+    UnloadImage(image);
+    return loaded;
+}
+
 bool art_sync_civilians(Art *art, const City *city, bool preview)
 {
     bool needed[STREET_SHEET_COUNT] = {false};
@@ -876,6 +891,7 @@ void art_unload(Art *art)
     art->lifted_rear_mask = (Image){0};
     free_texture(&art->garden_closed);
     art_sync_civilians(art,NULL,false);
+    outfit_art_sync(art,NULL);
     for (int i = 0; i < TREE_TYPES; ++i) {
         free_texture(&art->growing[i]);
         if (art->growing_masks[i].data) UnloadImage(art->growing_masks[i]);

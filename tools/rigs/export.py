@@ -10,7 +10,7 @@ from copy import deepcopy
 import numpy as np
 
 import curves
-from model import ROOT, Skeleton, clip
+from model import ROOT, Part, Skeleton, clip, parts
 
 
 # Slug -> model, ordinary animation prefix, optional action and alternate clip.
@@ -44,6 +44,16 @@ CAST = {
     "rollercoaster": ("Rollercoaster_Bare", "Rollercoaster@anim", None, None),
     # Winds up, pumps and fires a bottle. Its first frame is the resting pose.
     "bottle-shooter": ("XmassListShooter", "XmassShooter_Anim@Take 001", None, None),
+}
+# An outfit is the usual mesh in another skin. What some of them wear on top goes
+# into a file of its own, which the town loads only while somebody has one on: the
+# parts of these models in this order, and the meal that three residents otherwise
+# have as drawings in their usual clothes.
+OUTFITS = {
+    "krabs": ("MrKrabs_S_Eating", []),
+    "spongebob": (None, ["SpongeBob_S_XmasSuit", "SpongeBob_S_Cupid", "SpongeBob_S_Anchor"]),
+    "patrick": ("Patrick_S_Eating", ["Patrick_XmassTree_S"]),
+    "squidward": ("Squidward_S_Eating", ["Squidward_S_Santa"]),
 }
 # These meshes use the 2048 px atlas of all buildings. Corner and size of the
 # cell in it that is also supplied as a sheet of its own.
@@ -316,12 +326,17 @@ def export(slug):
             source = base+"_"+kind
             effect(kind, source, base+"_Idle"+kind, source)
     joints = list(dict.fromkeys(b for s in skins for b in s.bones))
+    write(slug, joints, skins, body, [(i, motion(skeleton, joints, name, effects))
+                                      for i, name in enumerate(clips) if name])
+
+
+def write(slug, joints, skins, body, clips):
     out = ROOT / "desktop/rigs" / (slug+".rig")
     out.parent.mkdir(parents=True, exist_ok=True)
     n = sum(len(s.uv) for s in skins)
     faces = sum(len(s.faces) for s in skins)
     with out.open("wb") as file:
-        file.write(struct.pack("<4s6H", b"RIG1", len(joints), n, body, faces, sum(map(bool, clips)), 0))
+        file.write(struct.pack("<4s6H", b"RIG1", len(joints), n, body, faces, len(clips), 0))
         for name in joints:
             assert len(name) < 24
             file.write(name.encode("ascii").ljust(24, b"\0"))
@@ -334,12 +349,43 @@ def export(slug):
             indices.append(start+s.faces)
             start += len(s.uv)
         file.write(np.concatenate(indices).astype("<u2").tobytes())
-        for i, name in enumerate(clips):
-            if name:
-                matrices = motion(skeleton, joints, name, effects)
-                file.write(struct.pack("<2H", i, len(matrices)))
-                file.write(matrices.tobytes())
+        for i, matrices in clips:
+            file.write(struct.pack("<2H", i, len(matrices)))
+            file.write(matrices.tobytes())
     print(f"{slug}: {len(joints)} joints, {faces} triangles, {out.stat().st_size} bytes")
+
+
+def helmet(skeleton):
+    """The Martian's helmet is wider than the head it's painted on, so his skin cuts off the
+    back and the top. The portrait has the same drawing whole, mirrored and at .84 of the
+    size. A card right behind the head shows the rest of it. It stays away from the face,
+    where both would draw the same outline."""
+    head = skeleton.skins[0]
+    cut = [77, 80, 78]  # The triangle of the head that the edge runs through
+    place = np.linalg.solve(np.c_[256*head.uv[cut], np.ones(3)], head.local[cut, 0])
+    x, y = np.array([[-1, -6.8], [76, -6.8], [76, 74.5], [32, 74.5], [32, 4], [-1, 4]]).T  # Pixels of the skin
+    corners = np.c_[x, y, np.ones(6)] @ place
+    corners[:, 0] += .02
+    return Part("BN_HEAD", corners, np.c_[(102.23-.8405*x)/144, (5.77+.838*y)/201],
+                np.array([[0, 1, 4], [0, 4, 5], [1, 2, 3], [1, 3, 4]]))
+
+
+def export_outfits(slug):
+    model, base, _, _ = CAST[slug]
+    meal, models = OUTFITS[slug]
+    skeleton = Skeleton(model)
+    # The same joints in the same order as at the start of the resident's own file.
+    joints = list(dict.fromkeys(b for s in skeleton.skins for b in s.bones))
+    worn = [part for name in models for part in parts(name, joints)]
+    if slug == "patrick":
+        worn.append(helmet(skeleton))
+    if not worn:
+        # RIG1 wants a mesh. One without an area draws nothing.
+        blank = deepcopy(skeleton.skins[0])
+        blank.faces = blank.faces[:1]*0
+        worn = [blank]
+    pose = motion(skeleton, joints, meal or base+"_Idle")
+    write(slug+"-outfits", joints, worn, sum(len(p.faces) for p in worn), [(0, pose if meal else pose[:1])])
 
 
 if __name__ == "__main__":
@@ -347,3 +393,5 @@ if __name__ == "__main__":
     parser.add_argument("actors", nargs="*", help="cast slugs, or all if omitted")
     for actor in parser.parse_args().actors or CAST:
         export(actor)
+        if actor in OUTFITS:
+            export_outfits(actor)

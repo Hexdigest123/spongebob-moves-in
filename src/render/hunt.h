@@ -11,7 +11,7 @@ typedef struct {
 } FieldJelly;
 
 typedef struct {
-    Rectangle body;
+    Rectangle body, shape; // The shape includes what an outfit adds.
     Vector2 feet;
     JellyNet net;
     bool left;
