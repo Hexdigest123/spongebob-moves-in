@@ -541,6 +541,7 @@ int season_coins(const FirstDay *day, int reward)
 static bool jobs_valid(const FirstDay *day, const SeasonDef *def)
 {
     const Season *s = &day->season;
+    int shifts = 0;
     for (int i = 0; i < SEASON_HANDS; ++i) {
         SeasonJob hand = s->jobs[i];
         if (!hand.task) {
@@ -555,8 +556,10 @@ static bool jobs_valid(const FirstDay *day, const SeasonDef *def)
             hand.job.ticks <= 0 || hand.job.ticks > task->seconds*SIM_HZ) return false;
         int bit = goal_bit(day,hand.task-1);
         if (task->opens ? s->goal < task->opens : !bit || (s->done & bit)) return false;
+        if (!s->over && !season_task_open(day,hand.task-1)) return false;
+        if (task->opens && task->place == AT_EVENT) ++shifts;
     }
-    return def != NULL;
+    return !def->places || shifts <= def->places;
 }
 
 static bool kept_valid(const FirstDay *day)

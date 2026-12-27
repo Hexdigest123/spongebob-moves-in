@@ -16,5 +16,9 @@ const bool prize_kinds[MAX_KINDS] = {
     [WINTER_PLANT_2] = true, [WINTER_PLANT_5] = true, [CANDY_ARCH] = true, [GIFT_STACK_2] = true,
     [SNOW_SNORKELER] = true, [GARLAND_POLE] = true, [LAWN_REINDEER] = true, [SANTA_TRAP] = true,
     [NUTCRACKER_2] = true, [NUTCRACKER_1] = true, [HOLIDAY_TREE] = true, [GIFT_STACK_3] = true,
-    [SNOW_GLOBE] = true, [NUTCRACKER_PLANKTON] = true
+    [SNOW_GLOBE] = true, [NUTCRACKER_PLANKTON] = true,
+    // Valentine's Day Carnival. The temporary factory and boardwalk rides use their own storage.
+    [TICKET_BOOTH] = true, [BALLOON_CART] = true, [CARNIVAL_TENT_1] = true, [KISSING_BOOTH] = true,
+    [TOSS_A_CLAM] = true, [THE_MITTEN] = true, [FUN_HOUSE] = true, [BUDDY_BOUNCE] = true,
+    [SAUCER_RIDE] = true, [MERRY_GO_ROUND] = true, [HEART_A_WHIRL] = true, [HEART_COASTER] = true
 };

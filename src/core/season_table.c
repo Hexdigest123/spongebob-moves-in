@@ -1,4 +1,5 @@
 #include "core/outfits.h"
+#include "core/rides.h"
 #include "core/season.h"
 
 #pragma GCC diagnostic ignored "-Wmissing-field-initializers" // The rows leave out whatever is zero.
@@ -75,6 +76,61 @@ static const SeasonReward winter_rewards[] = {
     {720,HOLIDAY_TREE}, {840,GIFT_STACK_3}, {960,SNOW_GLOBE}, {1080,NUTCRACKER_PLANKTON}
 };
 
+/* Valentine's Day Carnival (HEX-307). Event 4, 2015. The first pair of jobs
+ * builds the Ticket Booth. Only shifts after that take a factory place.
+ * Job numbers are saved, so keep the order of the story and shift rows. */
+enum {
+    SOLDER, BOLT, UPGRADE, RED_LOVE, GREEN_LOVE, BLUE_LOVE, KNOTS, GIRDERS,
+    SPONGE_MARATHON, STAKE_OUT, STAR_MARATHON
+};
+enum { FACTORY_OPEN = 3 };
+static const SeasonTask carnival_tasks[] = {
+    [SOLDER]          = {"Solder Sweet Nothings",       SPONGEBOB,  4*60, true,  {0,14,0}, 65, 0, AT_EVENT},
+    [BOLT]            = {"Bolt Together Broken Hearts", PATRICK,    4*60, true,  {0,14,0}, 65, 0, AT_EVENT},
+    [UPGRADE]         = {"Upgrade Robots",              PLANKTON,   2*60, true,  {50,11,0}, 0, 0, WORKSHOP_LOT+1},
+    [RED_LOVE]        = {"Spread the Love",             BOT_RED,    2*60, false, {50,11,0}},
+    [GREEN_LOVE]      = {"Spread the Love",             BOT_GREEN,  2*60, false, {50,11,0}},
+    [BLUE_LOVE]       = {"Spread the Love",             BOT_BLUE,   2*60, false, {50,11,0}},
+    [KNOTS]           = {"Tie Knots in Heartstrings",   PATRICK,   24*60, true,  {0,30,0}, 120, 0, AT_EVENT},
+    [GIRDERS]         = {"Forklift Giggly Girders",     SPONGEBOB, 24*60, true,  {0,30,0}, 120, 0, AT_EVENT},
+    [SPONGE_MARATHON] = {"Watch Mermaidman Marathon",   SPONGEBOB, 24*60, true,  {120,30,0}},
+    [STAKE_OUT]       = {"Stake Out the Chum Bucket",   PATRICK,    6*60, true,  {70,18,0}, 0, 0, CHUM_LOT+1},
+    [STAR_MARATHON]   = {"Watch Mermaidman Marathon",   PATRICK,   24*60, true,  {120,30,0}},
+#define SHIFT(who, job, minutes, hearts, xp) {job, who, (minutes)*60, true, {0,xp,0}, hearts, FACTORY_OPEN, AT_EVENT}
+#include "core/carnival_shifts.inc"
+#undef SHIFT
+};
+
+// Keep the LoveBytes story together. The first goal can wake up mid-month.
+#define LOVE_BYTES .cast=CAST(PLANKTON)|CAST(BOT_RED)|CAST(BOT_GREEN)|CAST(BOT_BLUE)|CAST(SANDY)|CAST(SQUIDWARD), \
+                   .building=CHUM_LOT+1, .waits=true
+#define CARNIVAL_AIM "Get all the carnival prizes!"
+static const SeasonGoal carnival_goals[] = {
+    {"Build the Fun Factory", GOAL_PLACE},
+    {"Try Out the Fun Factory!", GOAL_TASKS, .tasks={SOLDER+1,BOLT+1}, .outfit=OUTFIT_CUPID+1},
+    {"Move the Ticket Booth to the town", GOAL_PRIZE, .prize=1},
+    [FACTORY_OPEN] = {"Get everyone working", GOAL_TOTAL, .amount=600},
+    {"Have Plankton upgrade his robots", GOAL_TASKS, .tasks=JOB(UPGRADE), LOVE_BYTES},
+    {"Spread the love!", GOAL_TASKS, .tasks={RED_LOVE+1,GREEN_LOVE+1,BLUE_LOVE+1}, LOVE_BYTES},
+    {"Have Patrick tie knots in heartstrings", GOAL_TASKS, .tasks=JOB(KNOTS), LOVE_BYTES},
+    {"Have SpongeBob forklift giggly girders", GOAL_TASKS, .tasks=JOB(GIRDERS), LOVE_BYTES},
+    {"Have SpongeBob watch the marathon", GOAL_TASKS, .tasks=JOB(SPONGE_MARATHON), LOVE_BYTES},
+    {"Have Patrick stake out the Chum Bucket", GOAL_TASKS, .tasks=JOB(STAKE_OUT), LOVE_BYTES},
+    {"Make a better carnival", GOAL_TOTAL, .amount=1500, LOVE_BYTES},
+    {"Have Patrick watch the marathon", GOAL_TASKS, .tasks=JOB(STAR_MARATHON), LOVE_BYTES},
+    {"Work extra hard", GOAL_TOTAL, .amount=2700, LOVE_BYTES},
+    {"Make a Krabby Klone at the Chum Bucket", GOAL_TREATS, .amount=1, LOVE_BYTES},
+    {CARNIVAL_AIM, GOAL_TOTAL, .amount=5000}
+};
+#undef LOVE_BYTES
+
+static const SeasonReward carnival_rewards[] = {
+    {130,TICKET_BOOTH}, {300,BALLOON_CART}, {600,CARNIVAL_TENT_1}, {900,KISSING_BOOTH},
+    {1200,TOSS_A_CLAM}, {1500,THE_MITTEN}, {1800,FUN_HOUSE}, {2100,BUDDY_BOUNCE},
+    {2400,SAUCER_RIDE}, {2700,MERRY_GO_ROUND}, {3000,.ride=FERRIS_WHEEL+1,.coins=3600},
+    {4000,HEART_A_WHIRL}, {5000,HEART_COASTER}
+};
+
 #define LIST(list) (int)(sizeof (list)/sizeof *(list))
 const SeasonDef season_defs[SEASON_COUNT] = {
     [SEASON_WINTER] = {
@@ -85,5 +141,14 @@ const SeasonDef season_defs[SEASON_COUNT] = {
         // Tasks.csv 294 onward: one bottle, 6 gold and 1 XP.
         .prop = BOTTLE_SHOOTER, .load_seconds = 10*60, .load_limit = 8, .load_reward = {6,1,0},
         .treats = {[TOAST]=true, [JELLIED_TOAST]=true, [SPONGE_CAKE]=true, [BANANA_BREAD]=true}
+    },
+    [SEASON_CARNIVAL] = {
+        .name = "Valentine's Day Carnival", .currency = "Hearts", .aim = CARNIVAL_AIM,
+        .opens = 201, .closes = 229, .resident = PATRICK, .turns = SEASON_SWEETHEARTS,
+        .tasks = carnival_tasks, .goals = carnival_goals, .rewards = carnival_rewards,
+        .task_count = LIST(carnival_tasks), .goal_count = LIST(carnival_goals), .reward_count = LIST(carnival_rewards),
+        .prop = FUN_FACTORY, .places = 2, .rent = true, .load_seconds = 75*60, .load_limit = 1, .load_reward = {75,4,0},
+        .gift = BOUQUET, .gift_count = 15, .gift_seconds = 8*3600,
+        .treats = {[CHUM_BURGER]=true} // Quest 3134: replace with Krabby Klone when joining dishes (66e347d).
     }
 };

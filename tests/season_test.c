@@ -470,7 +470,7 @@ static void midnight(void)
     CHECK(season_untold(&day)); // The farewell
     season_told(&day);
     reload();
-    CHECK(!season_untold(&day) && season_date(&day,20270201) == SEASON_SAME && prize_count(&day,-1) == 3);
+    CHECK(!season_untold(&day) && season_date(&day,20270131) == SEASON_SAME && prize_count(&day,-1) == 3);
     int claimed = day.season.count;
 
     // The other one was closed that evening and opens in July. The shooter had time to fill up.
