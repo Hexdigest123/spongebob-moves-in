@@ -1811,7 +1811,9 @@ static AudioCue start_sound(int food)
     case GRILL: return food == KETCHUP || food == KELP_FRIES || food == TOMATO_BISQUE || food == BRUSCHETTA ||
                        food == KETCHUP_KABOBS || food == SAILORS_SURPRISE ? CUE_GRILL_PREP : CUE_GRILL;
     case FARM: case POTS: return CUE_PLANT;
-    case CHUM_GRILL: return food == CHUM_PATTY ? CUE_PREP : food == KRABBY_KLONE ? CUE_GRILL : CUE_BAKE;
+    case CHUM_GRILL:
+        if (food == KRABBY_KLONE) return CUE_GRILL;
+        return food == CHUM_BURGER ? CUE_BAKE : CUE_PREP;
     case OVEN: case HOME_KITCHEN: case FRUIT: case JUICER: case CHUM_MILL:
     case FREEZER: case FLORIST: case PERFUMERY: return CUE_PREP;
     default: return CUE_BAKE;

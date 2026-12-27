@@ -1168,6 +1168,8 @@ price (12, 21), mill cost (6, 5) or Paprika’s original 15 gold (3).
 `BonusPaytables.csv` groups Shake, Burger, Fries and Klone together.
 All four use the shared desktop wish bonus: 97% XP (15, 10 or 5),
 3% jelly (1 or 2). The City demand preview uses the same roll.
+`src/story.c` maps the five starts to the supplied Bwoop via `CUE_PREP`.
+Paprika uses the ingredient pickup sound; the other four use finished food.
 Only Plankton and T119C/A/B draw spare servings, each with the same
 weight as Chum Burger. Plankton’s first Burger has priority over the new
 choices for Workshop progress. The Shake has a sip pose and stays out of

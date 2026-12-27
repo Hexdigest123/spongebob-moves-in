@@ -200,10 +200,13 @@ static void bulk(int rate)
     int coins = k->coins, xp = k->xp;
     open_shop(MARKET_LOT);
     click(ACT_START_JOB,PAPRIKA);
+    CHECK(game.cue == CUE_PREP);
     CHECK(day_start(d,0,POTATO));
     open_shop(CHUMINATOR_LOT);
     click(ACT_START_JOB,CHUM_SLURRY);
+    CHECK(game.cue == CUE_PREP);
     click(ACT_START_JOB,CHUM_GREASE);
+    CHECK(game.cue == CUE_PREP);
     CHECK(k->coins == coins-83);
     reload(d);
     day_elapsed(d,d->saved_at+14400*SIM_HZ/rate-1);
@@ -212,12 +215,16 @@ static void bulk(int rate)
     reload(d);
     CHECK(k->xp == xp && day_collect(d,0) && day_collect(d,25));
     pickup(34);
+    CHECK(game.cue == CUE_COLLECT);
     CHECK(k->xp == xp+11 && k->stock[CHUM_SLURRY] == 1 && k->stock[CHUM_GREASE] == 1);
     k->stock[CHUM_PATTY] = k->stock[BUN] = 1;
     open_shop(CHUM_LOT);
     click(ACT_START_JOB,CHUM_BURGER);
+    CHECK(game.cue == CUE_BAKE);
     click(ACT_START_JOB,CHUM_SHAKE);
+    CHECK(game.cue == CUE_PREP);
     click(ACT_START_JOB,CHUM_FRIES);
+    CHECK(game.cue == CUE_PREP);
     CHECK(!k->stock[PAPRIKA] && !k->stock[POTATO] && !k->stock[CHUM_GREASE] && !k->stock[CHUM_SLURRY]);
     CHECK(k->jobs[36].food == CHUM_BURGER && k->jobs[37].food == CHUM_SHAKE && k->jobs[41].food == CHUM_FRIES);
     CHECK(day_start(d,34,CHUM_SLURRY));
@@ -231,6 +238,7 @@ static void bulk(int rate)
     CHECK(k->jobs[37].food == CHUM_SHAKE && k->jobs[34].food == CHUM_SLURRY);
     CHECK(day_sell(d,CHUM_SHAKE,k->stock[CHUM_SHAKE]));
     click(ACT_COLLECT,37);
+    CHECK(game.cue == CUE_COLLECT);
     CHECK(k->xp == xp+18 && k->stock[CHUM_SHAKE] == 1 && !day_collect(d,37));
     reload(d);
     // Ten further pickups, including a shift batch of three. Opening a ready town adds none.
