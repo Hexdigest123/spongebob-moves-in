@@ -1570,6 +1570,8 @@ The Expansion title includes the Story population above the two civilian goals.
 Build and Town progress to the City pages. `tests/{city_menu,expansion,demand}_test.c`,
 `CMakeLists.txt`, `packaging/controls.txt` cover thresholds, stock, scrolling
 and navigation. The Assigned filter lists civilians walking to stocked counters.
+`city_menu_render` runs `city_menu_test --draw` in a hidden window to check
+the Live wishes column headers and dish detail under sanitizers.
 
 **Krusty Krab 2 (HEX-576, HEX-577, HEX-579, HEX-586, HEX-590, HEX-592):**
 

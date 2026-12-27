@@ -272,8 +272,9 @@ static void locations(Ui *ui, const CityPage *v)
 static void demand_figures(const Ui *ui, bool counters, const DishDemand *d, float y)
 {
     if (!ui->draw) return;
+    const DishDemand empty = {0};
     bool header = !d;
-    if (header) d = &(DishDemand){0};
+    if (header) d = &empty;
     const struct { const char *name; size_t value; int x; Color ink; } columns[] = {
         {counters ? "Waiting" : "Wanted",d->wanted,counters ? 473 : 496,UI_CREAM},
         {"Assigned",d->assigned,counters ? 572 : 0,UI_HONEY},

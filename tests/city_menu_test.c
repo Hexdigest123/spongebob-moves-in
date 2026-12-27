@@ -2102,7 +2102,31 @@ static void project_progression(void)
     game.city = NULL;
 }
 
-int main(void)
+// The header reads the column values only on the drawing pass.
+static int draw_wishes(void)
+{
+    SetTraceLogLevel(LOG_WARNING);
+    SetConfigFlags(FLAG_WINDOW_HIDDEN);
+    InitWindow(640,360,"Live wishes");
+    if (!IsWindowReady()) return 77;
+    CHECK(IsWindowState(FLAG_WINDOW_HIDDEN) && art_load(&art));
+    press(509,130,ACT_CITY_TAB);
+    CHECK(game.overview.tab == CITY_DEMAND && game.overview.dish == -1);
+    for (int detail = 0; detail <= 1; ++detail) {
+        if (detail) press(303,301,ACT_CITY_DISH);
+        BeginDrawing();
+        ClearBackground(BLACK);
+        BeginMode2D((Camera2D){.zoom=view.scale});
+        menus(&game,&art,true);
+        EndMode2D();
+        EndDrawing();
+    }
+    art_unload(&art);
+    CloseWindow();
+    return 0;
+}
+
+int main(int argc, char **argv)
 {
     view = viewport_fit(640,360);
     game_init(&game);
@@ -2137,6 +2161,11 @@ int main(void)
     FirstDay before = *d;
     press(1014,604,ACT_CITY);
     CHECK(game.panel == CITY_PANEL && game.overview.tab == CITY_GROWTH);
+    if (argc == 2 && !strcmp(argv[1],"--draw")) {
+        int result = draw_wishes();
+        city_free(city);
+        return result;
+    }
     press(783,623,ACT_CITY_PAGE);
     CHECK(game.overview.page == 1);
     press(1014,623,ACT_HOUSES);
