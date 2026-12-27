@@ -140,9 +140,15 @@ static bool opens_for_writing(const struct user_regs_struct *r)
     return (flags & O_ACCMODE) != O_RDONLY || (flags & O_CREAT);
 }
 
-static bool applies(int fault, long call)
+typedef struct {
+    long number;
+    bool can_split;
+} Call;
+
+static bool applies(int fault, Call call)
 {
-    if (fault == KILL_HALF || fault == HALF || fault == FULL_DISK) return call == SYS_write;
+    if (fault == KILL_HALF || fault == HALF) return call.can_split;
+    if (fault == FULL_DISK) return call.number == SYS_write;
     return true;
 }
 
@@ -182,6 +188,7 @@ static Effect enter(pid_t pid, struct user_regs_struct *r, int fault, bool first
         skip_call(pid,r);
         return (Effect){STOP,0};
     }
+    CHECK(fault >= ONE_ERROR && fault < FAULTS);
     // A failed close still gives up the descriptor, and with it the lock.
     if (call != SYS_close) skip_call(pid,r);
     return (Effect){ANSWER,-errors[fault-ONE_ERROR]};
@@ -189,7 +196,7 @@ static Effect enter(pid_t pid, struct user_regs_struct *r, int fault, bool first
 
 // Returns the child's exit code, or 0 if it was killed. A dry run has no
 // fault and fills in the calls.
-static int trace(const Scenario *s, int at, int fault, long *calls, int *count)
+static int trace(const Scenario *s, int at, int fault, Call *calls, int *count)
 {
     fflush(NULL);
     pid_t pid = fork();
@@ -233,7 +240,7 @@ static int trace(const Scenario *s, int at, int fault, long *calls, int *count)
                 ++n;
                 if (calls) {
                     CHECK(n <= CALLS);
-                    calls[(*count)++] = call;
+                    calls[(*count)++] = (Call){call,call == SYS_write && r.rdx > 1};
                 } else if (n >= at) effect = enter(pid,&r,fault,n == at);
             }
             // The kernel keeps the data either way. Don't wait for the disk.
@@ -263,13 +270,13 @@ static void save_in_child(const Scenario *s)
     CHECK(waitpid(pid,&status,0) == pid && WIFEXITED(status) && WEXITSTATUS(status) == SAVED);
 }
 
-static void check_order(const long *calls, int count)
+static void check_order(const Call *calls, int count)
 {
     bool synced = true, replaced = false;
     for (int i = 0; i < count; ++i) {
-        if (calls[i] == SYS_write) synced = false;
-        if (calls[i] == SYS_fsync) synced = true;
-        if (calls[i] != SYS_rename) continue;
+        if (calls[i].number == SYS_write) synced = false;
+        if (calls[i].number == SYS_fsync) synced = true;
+        if (calls[i].number != SYS_rename) continue;
         CHECK(synced);
         replaced = true;
         synced = false; // The folder still has to follow.
@@ -278,11 +285,11 @@ static void check_order(const long *calls, int count)
 }
 
 // The last sync and close before the replacement can still report lost data.
-static bool must_fail(const long *calls, int count, int fault)
+static bool must_fail(const Call *calls, int count, int fault)
 {
     if (fault < ONE_ERROR) return false;
     for (int i = call_at-1; i < count && i <= call_at+1; ++i)
-        if (calls[i] == SYS_rename) return true;
+        if (calls[i].number == SYS_rename) return true;
     return false;
 }
 
@@ -290,7 +297,7 @@ static int total, kept_old, got_new, retried;
 
 static void break_everywhere(const Scenario *s)
 {
-    static long calls[CALLS];
+    static Call calls[CALLS];
     current = s->name;
     call_at = 0;
     fault_at = -1;
@@ -410,6 +417,24 @@ static void buy(int x, int y)
     CHECK(city_quote(city,(Cell){x,y},&quote) && city_purchase(city,quote));
 }
 
+// On a 4 KiB buffer the final write has one byte. It can fail or be
+// interrupted before or after, but there is no halfway point.
+static void last_byte(void)
+{
+    Call single = {SYS_write,false};
+    CHECK(!applies(KILL_HALF,single) && !applies(HALF,single) && applies(FULL_DISK,single));
+    memset(&town,0,sizeof town);
+    int bytes = snprintf(NULL,0,"%d 10 10\n",MAILBOX);
+    int needed = 4097 - (int)strlen("BBTOWN 1\nobjects 000\nend\n") - TOWN_SIZE*(TOWN_SIZE+1);
+    int count = (needed+bytes-1)/bytes, shorter = count*bytes-needed;
+    for (int i = 0; i < count; ++i) {
+        int x = i < shorter ? i : 10+i%26;
+        CHECK(town_place(&town,footprints,(Object){MAILBOX,x,10+i/26},-1));
+    }
+    break_everywhere(&(Scenario){"Sandbox of 4097 bytes",SANDBOX,layout,reopen_layout});
+    CHECK(after.size == 4097);
+}
+
 int main(void)
 {
     owner = getpid();
@@ -438,6 +463,7 @@ int main(void)
     CHECK(layout());
     town = start;
     break_everywhere(&(Scenario){"Sandbox over Sandbox",SANDBOX,layout,reopen_layout});
+    last_byte();
 
     city_free(city);
     printf("%d faults: %d saves failed and worked on the next try, %d kills kept the old file, %d the new one\n",

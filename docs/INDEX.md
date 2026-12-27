@@ -1289,7 +1289,12 @@ patty and plain Toast. Once the Chuminator opens, every other selection
 includes one Chum Chunk at 15, 20 or 25 coins (DID 9500). The other prices
 are desktop specials for ingredients used by current recipes.
 
-**Saves:** use a disposable `TOWN_SAVE_PATH` when testing. The normal Linux
+**Saves:** use a disposable `TOWN_SAVE_PATH` when testing.
+`tests/save_fault_test.c` includes a 4,097-byte Sandbox layout. A final
+one-byte write still gets failures and interruptions on either side;
+only writes of at least two bytes can be split.
+
+The normal Linux
 sandbox file is `bikini-bottom/layout.v1` under `$XDG_DATA_HOME` or
 `$HOME/.local/share`. The populated sandbox keeps its existing buildings
 and roads format. Each independent game slot adds `.town1`, `.town2` or
