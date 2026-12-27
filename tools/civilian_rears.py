@@ -6,6 +6,7 @@ blue house has its own full drawing in assets/desktop/civilian-house-rear.svg.
 Residents with a house of their own are listed separately from the civilian styles.
 """
 import argparse
+from base64 import b64encode
 from io import BytesIO
 from pathlib import Path
 import subprocess
@@ -172,6 +173,68 @@ def martha(image):
         (52, 274, 103, 330), left=84, oval=True)
 
 
+def tommy(image):
+    # The purple terrace in yellow, on his own outline. The roofs and the wall
+    # on their left stay as they are; his second window and the roof pipe are
+    # the front's own, turned around. The rest is drawn in its colors, and
+    # every join runs inside a dark line or across a plain stretch of wall.
+    w, h = image.size
+    art = BytesIO()
+    image.resize((w*2, h*2), Image.Resampling.LANCZOS).save(art, "PNG")
+    rim = "C178.6 312.9 136 318.8 90 314.2"
+    window = "M28.7 327.3L39.7 322L82.3 344V407.5L73 412.2L28.7 390Z"
+    pipe = """M134.4 320V312Q134.4 301.8 144 301.8H153.5Q163 301.8 163 312L163.3 325L162.9 343
+        Q163.4 344.8 168 347.1L177.7 352.2Q186.6 357.2 187.5 366L188 378Q188 388.1 180.3 388.1
+        Q172.5 388.1 171.5 378L171.3 370Q171.2 367.3 168 365.5L150.1 354L140.5 347.3Q136.3 344 135.8 336Z"""
+    return paint(image, 0, f'''<defs>
+        <image id="front" width="{w}" height="{h}" href="data:image/png;base64,{b64encode(art.getvalue()).decode()}"/>
+        <clipPath id="kept"><path d="M0 0H240V262L232 286L216 298L209.6 294.9{rim}V398L100.5 401V500H0Z"/></clipPath>
+        <clipPath id="window"><path d="{window}"/></clipPath>
+        <clipPath id="pipe"><path d="{pipe}"/></clipPath>
+        <path id="sand" d="M0 -1C2 -5 7 -8 14 -9.6Q21 -11.2 29 -11V-9.8Q21 -9.4 14 -7Q6 -3.6 2.5 .8Q1 1.8 0 1Z"/>
+    </defs>
+    <g fill="none">
+    <path d="M204 380L286.2 339V414.6L281.3 415.4Q271.3 416.9 268 422L261.9 423.5Q253 425.3 250 431.4L241.3 433.9
+        Q228.7 436 224.5 443L218.1 444.3Q208.6 446 205.5 451.8H204Z" fill="#eecc11"/>
+    <path d="M204 380L286.2 339V353L204 394Z" fill="#eebb00"/>
+    <path d="M204 432L284 395.4M268 352V402" stroke="#997700" stroke-width="3.4"/>
+    <path d="M286.2 336V412" stroke="#664400" stroke-width="4.3"/>
+    <path d="M190 360.6L307.2 302V329L190 387.6Z" fill="#eecc11"/>
+    <path d="M190 243.4L307.2 302L190 360.6Z" fill="#ffee55"/>
+    <path d="M241 337V361" stroke="#997700" stroke-width="3.4"/>
+    <path d="M190 361.6L305 304.1" stroke="#ffffcc" stroke-width="3.4"/>
+    <path d="M214 292L230 300M269 311L278 315.5M271 303L290 294.1" stroke="#ddaa00" stroke-width="3.4"/>
+    <path d="M190 243.4L307.2 302V329L190 387.6" stroke="#664400" stroke-width="3.7"/>
+    <ellipse cx="250.3" cy="304.7" rx="22.3" ry="11" fill="#ffee55" stroke="#ddaa00" stroke-width="3.8"/>
+    <g transform="matrix(-1 0 0 1 431.5 -80)"><use href="#front" clip-path="url(#pipe)"/>
+        <path d="{pipe}" stroke="#004455" stroke-width="4.4"/></g>
+    <path d="M88 310H104V487L97 484L88 481Z" fill="#eebb00"/>
+    <path d="M102.5 290H209.6V450.7L205.5 451.8L197.7 453.9Q186.7 455.7 183 461.8L177.2 462.8Q168.8 464.3 166 469.4
+        L157.1 470.8Q145 473 141 480.3L135 481.3Q124.5 483.2 121 489.6L115 491L109 490L102.5 486.5Z" fill="#eecc11"/>
+    <path d="M102.5 308L209.6 290V304Q180 318 150 322Q128 324.2 102.5 324Z" fill="#eebb00"/>
+    <path d="M88 376.5L93.5 379.2Q115 389.5 136 380.5L209 346.5M99 441.6Q116 449 136 440L209 406M103.2 384V443M183 306V340M146 436V476M178 421V461"
+        stroke="#997700" stroke-width="3.4"/>
+    <path d="M209.6 293V446" stroke="#664400" stroke-width="4.3"/>
+    <path d="M112.5 347L129.5 339.5V366L112.5 373.5Z" fill="#ffee55" stroke="#664400" stroke-width="3"/>
+    <path d="M116.5 353L125.5 349M116.5 360L125.5 356M116.5 367L125.5 363" stroke="#664400" stroke-width="2.8"/>
+    <g transform="matrix(-1 0 0 1 223.5 2)"><use href="#front" clip-path="url(#window)"/>
+        <path d="{window}" stroke="#004499" stroke-width="2.6"/></g>
+    <use href="#front" clip-path="url(#kept)"/>
+    <path d="M131.4 295H168.6V310.5Q150 314 131.4 315.6Z" fill="#eecc11"/>
+    <path d="M209.6 294.9{rim}" stroke="#664400" stroke-width="3.8"/>
+    </g>
+    <g fill="#665522"><path d="M99.5 483.5L105 486.8L111 489.8L116 489.6H124Q131 489.8 135.3 493L134 494.3Q129.5 492 124 491.8H116Q109.5 492.7
+        104.8 497.4Q101.8 498.2 102.4 496.4L107 492L104 490.2L99.5 487.1Z"/>
+    <use href="#sand" transform="translate(121 489.6)"/>
+    <use href="#sand" transform="translate(141 480.3) scale(1.15)"/>
+    <use href="#sand" transform="translate(166 469.4) scale(.8)"/>
+    <use href="#sand" transform="translate(183 461.8) scale(1.05 .95)"/>
+    <use href="#sand" transform="translate(205.5 451.8) scale(.9)"/>
+    <use href="#sand" transform="translate(224.5 443) scale(1.2 1.1)"/>
+    <use href="#sand" transform="translate(250 431.4) scale(.85 .95)"/>
+    <use href="#sand" transform="translate(268 422) scale(.95 .8)"/></g>''')
+
+
 STYLES = {
     "tower": ("1_Green", tower),
     "bend": ("4_Orange", bend),
@@ -181,6 +244,7 @@ STYLES = {
 RESIDENTS = {
     "frank": ("2_Purple", frank),
     "martha": ("1_Mustard", martha),
+    "tommy": ("5_Yellow", tommy),
 }
 
 
