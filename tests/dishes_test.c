@@ -386,6 +386,77 @@ static void visit(int kind)
     CHECK(false);
 }
 
+static void locate_grill(void)
+{
+    const char *path = "locate-grill.town1";
+    remove(path);
+    setup(dish_town());
+    FirstDay *d = &game.day;
+    game.city = dish_city(d,&game.town,path);
+    learn_menu(d);
+    CityId second = city_second(game.city,GRILL)->id;
+    d->wishes[DAVE].food = KETCHUP_KABOBS;
+    d->kitchen.stock[KETCHUP_KABOBS] = d->kitchen.stock[BURGER] = 1;
+    unsigned pair = (1u<<KRABS)|(1u<<DAVE);
+    CHECK(day_request_accept(d,pair,request_preview(d,pair,NULL)) && day_sell(d,KETCHUP_KABOBS,1));
+    d->kitchen.stock[KETCHUP] = 12;
+    CHECK(day_valid(d));
+    // Neither link may act from a different page.
+    Action kabobs = {ACT_FIND_RECIPE,KETCHUP_KABOBS};
+    editor_action(&game,(Action){ACT_PANTRY,0});
+    editor_action(&game,kabobs);
+    CHECK(game.panel == PANTRY_PANEL && !game.recipe_page);
+    click(ACT_CLOSE,0);
+    editor_action(&game,(Action){ACT_GUIDE,0});
+    click(ACT_QUEST_PAGE,1);
+    editor_action(&game,kabobs);
+    CHECK(game.panel == TASK_PANEL && !game.recipe_page);
+    click(ACT_QUEST_PAGE,REQUEST_PAGE);
+    click(ACT_FIND_RECIPE,KETCHUP_KABOBS);
+    CHECK(game.find_left && game.town.objects[game.find_index].kind == KRUSTY_KRAB);
+    story_click(&game,game.find_index);
+    CHECK(game.panel == PRODUCTION_PANEL && game.recipe_page == 1);
+    click(ACT_START_JOB,KETCHUP_KABOBS);
+    click(ACT_DISH_PAGE,0);
+    click(ACT_CLOSE,0);
+
+    // With equal finishes, Pantry favors the original. Once the second
+    // batch gets ahead, both links must follow it even with free slots.
+    CHECK(branch_start(game.city,second,0,KETCHUP_KABOBS));
+    editor_action(&game,(Action){ACT_PANTRY,0});
+    click(ACT_PANTRY_PAGE,1);
+    click(ACT_FIND_RECIPE,KETCHUP_KABOBS);
+    CHECK(game.find_left && game.recipe_page == 1 && !game.house_highlight);
+    story_click(&game,game.find_index);
+    click(ACT_DISH_PAGE,0);
+    click(ACT_CLOSE,0);
+    editor_action(&game,(Action){ACT_GUIDE,0});
+    CHECK(branch_boost(game.city,second,5));
+    click(ACT_FIND_RECIPE,KETCHUP_KABOBS);
+    CHECK(game.house_highlight && game.house_selected == second);
+    restaurant_select(&game,game.house_selected);
+    CHECK(game.panel == PRODUCTION_PANEL && game.recipe_page == 1);
+    click(ACT_DISH_PAGE,0);
+    click(ACT_CLOSE,0);
+    CHECK(city_branches_step(game.city,day_recipe_ticks(d,KETCHUP_KABOBS),false));
+    editor_action(&game,(Action){ACT_PANTRY,0});
+    click(ACT_PANTRY_PAGE,1);
+    click(ACT_FIND_RECIPE,KETCHUP_KABOBS);
+    CHECK(game.house_highlight && game.house_selected == second);
+    restaurant_select(&game,game.house_selected);
+    CHECK(game.panel == PRODUCTION_PANEL && game.recipe_page == 1);
+    click(ACT_START_JOB,branch_target(GRILL,2)*JOB_COUNT+KETCHUP_KABOBS);
+    CHECK(city_second(game.city,GRILL)->jobs[1].food == KETCHUP_KABOBS);
+    click(ACT_CLOSE,0);
+    editor_action(&game,(Action){ACT_GUIDE,0});
+    CHECK(branch_collect(game.city,second,0));
+    editor_action(&game,kabobs);
+    CHECK(game.panel == TASK_PANEL && day_valid(d));
+    city_free(game.city);
+    game.city = NULL;
+    CHECK(!remove(path));
+}
+
 static void pages(void)
 {
     setup(dish_town());
@@ -499,6 +570,7 @@ int main(void)
             bisque(first,queued,2,true);
         }
     wishes();
+    locate_grill();
     pages();
     return 0;
 }

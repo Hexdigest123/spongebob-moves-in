@@ -302,7 +302,9 @@ eligible combinations. An expired preview must be refreshed before acceptance.
 Accepting holds the two wish timers without reserving food. Find each diner
 and drag the dish onto their Q-marked cloud in either order. If stock runs
 out, Find kitchen locates a ready batch, the batch due first or a kitchen
-with room to start one. Q tracks both drops, then offers
+with room to start one. Both this link and a Pantry card select the page
+with that recipe when you open the highlighted kitchen. They check the
+current batches again when clicked. Q tracks both drops, then offers
 one extra 10% of the combined base wish coins (rounded up) and 10 XP.
 Canceling resumes the remaining timers and keeps any delivery already made.
 
