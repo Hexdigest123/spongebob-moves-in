@@ -372,8 +372,52 @@ static void fight(int who, int other)
     snow_run(&day,1);
 }
 
+// The saved mask uses the original resident IDs, including bit zero.
+// A 33rd resident must never inherit Mr. Krabs's partner or payout.
+static void fighter_ids(void)
+{
+    const int others[] = {INT_MIN,-1,DAVE,JUDY,HARRY,RESIDENT_COUNT-1,RESIDENT_COUNT,31,32,INT_MAX};
+    for (int i = 0; i < RESIDENT_COUNT; ++i) {
+        bool eligible = i == KRABS || i == SPONGEBOB || i == PATRICK ||
+                        i == SQUIDWARD || i == SANDY || i == PLANKTON;
+        CHECK(snow_fighter(&day,i) == eligible);
+    }
+    for (size_t j = 0; j < sizeof others/sizeof *others; ++j) {
+        int who = others[j];
+        CHECK(!snow_fighter(&day,who) && !snow_fight_start(&day,who,KRABS));
+        CHECK(!snow_fight_start(&day,KRABS,who));
+    }
+    CHECK(snow_fight_start(&day,KRABS,PLANKTON));
+    CHECK(day.snow.fighters == 0x101 && snow_valid(&day));
+    int coins = day.kitchen.coins, xp = day.kitchen.xp;
+    for (int ready = 0; ready <= 1; ++ready) {
+        if (ready) CHECK(snow_run(&day,SNOW_FIGHT_TICKS));
+        for (int i = 0; i < RESIDENT_COUNT; ++i) {
+            bool playing = i == KRABS || i == PLANKTON;
+            CHECK(snow_job(&day,i).phase == (!playing ? WORK_IDLE : ready ? WORK_READY : WORK_OUTSIDE));
+            CHECK(snow_partner(&day,i) == (!playing || ready ? -1 : i == KRABS ? PLANKTON : KRABS));
+            if (!playing) CHECK(!snow_claim(&day,i,NULL));
+        }
+        for (size_t j = 0; j < sizeof others/sizeof *others; ++j) {
+            int who = others[j];
+            CHECK(snow_job(&day,who).phase == WORK_IDLE && snow_partner(&day,who) == -1);
+            CHECK(!snow_claim(&day,who,NULL));
+        }
+        CHECK(day.snow.fighters == 0x101 && day.kitchen.coins == coins && day.kitchen.xp == xp);
+    }
+    day.snow.fighters = 1 << DAVE;
+    CHECK(!snow_valid(&day) && !snow_claim(&day,DAVE,NULL));
+    day.snow.fighters = INT_MIN;
+    CHECK(!snow_valid(&day) && !snow_claim(&day,31,NULL));
+    day.snow.fighters = 0x101;
+    CHECK(snow_claim(&day,KRABS,NULL) && day.snow.fighters == 0x100);
+    CHECK(snow_claim(&day,PLANKTON,NULL) && !day.snow.fighters);
+}
+
 static void fights(void)
 {
+    resume(4);
+    fighter_ids();
     resume(4);
     CHECK(!snow_fight_start(&day,SANDY,SANDY) && !snow_fight_start(&day,DAVE,KRABS));
     CHECK(!snow_fight_start(&day,INT_MIN,INT_MAX));

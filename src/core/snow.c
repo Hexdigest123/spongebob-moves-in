@@ -230,9 +230,17 @@ bool snow_task_start(FirstDay *day, int task)
     return true;
 }
 
+// SNOW stores a single signed LE32, even when the town has more residents.
+// Only the four story hands, Mr. Krabs and Sandy have fighter bits.
+static int fighter_bit(int who)
+{
+    if ((unsigned)who >= 31 || (who != KRABS && who != SANDY && hand_index(who) < 0)) return 0;
+    return (int)(1u << who);
+}
+
 static bool fighting(const SnowWars *s, int who)
 {
-    return (unsigned)who < RESIDENT_COUNT && (s->fighters & (1 << who));
+    return (s->fighters & fighter_bit(who)) != 0;
 }
 
 IndoorJob snow_job(const FirstDay *day, int who)
@@ -256,7 +264,7 @@ bool snow_fights_open(const FirstDay *day)
 
 bool snow_fighter(const FirstDay *day, int who)
 {
-    return day && (who == KRABS || who == SANDY || hand_index(who) >= 0) && day_present(day,who);
+    return day && fighter_bit(who) && day_present(day,who);
 }
 
 bool snow_fight_start(FirstDay *day, int first, int second)
@@ -264,7 +272,7 @@ bool snow_fight_start(FirstDay *day, int first, int second)
     if (!snow_fights_open(day) || day->snow.fighters || day->snow.fight_pause || first == second ||
         !snow_fighter(day,first) || !snow_fighter(day,second) || !day_idle(day,first) ||
         !day_idle(day,second) || !work_valid(day)) return false;
-    day->snow.fighters = (1 << first) | (1 << second);
+    day->snow.fighters = fighter_bit(first) | fighter_bit(second);
     day->snow.fight_ticks = SNOW_FIGHT_TICKS;
     return true;
 }
@@ -283,7 +291,7 @@ bool snow_claim(FirstDay *day, int who, Payout *paid)
     SnowWars *s = &day->snow;
     if (fighting(s,who)) {
         if (!day_credit(day,snow_fight_reward)) return false;
-        s->fighters &= ~(1 << who);
+        s->fighters &= ~fighter_bit(who);
         if (!s->fighters) s->fight_pause = ACTIVITY_COOLDOWN_TICKS;
         if (paid) *paid = snow_fight_reward;
         return true;
@@ -424,7 +432,7 @@ static bool jobs_valid(const FirstDay *day)
         if (!fighting(s,i)) continue;
         if (!snow_fighter(day,i) || !available(day,i) || snow_hand(day,i)) return false;
         ++count;
-        mask |= 1 << i;
+        mask |= fighter_bit(i);
     }
     if (count > 2 || (s->fight_ticks && count != 2) || mask != s->fighters) return false;
     for (int i = 0; i < SNOW_HANDS; ++i) {
