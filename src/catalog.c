@@ -52,7 +52,7 @@ bool catalog_flippable(int kind)
 {
     return catalog_rotatable(kind) || (catalog_placeable(kind) && kind != GARDEN) ||
            kind == GOO_SIGN || kind == TICKI_SIGN || kind == FLOWER_POT || kind == PERFUME_SHOP ||
-           kind == FESTIVAL_PENNANTS;
+           kind == FESTIVAL_PENNANTS || kind == PINK_CORAL_TREE || kind == SILVER_TREE;
 }
 
 bool catalog_rotatable(int kind)
@@ -115,6 +115,7 @@ const Footprint footprints[MAX_KINDS] = {
     [SNOW_SNORKELER] = {1,1}, [GARLAND_POLE] = {1,1}, [LAWN_REINDEER] = {1,1}, [SANTA_TRAP] = {1,2},
     [NUTCRACKER_2] = {1,1}, [NUTCRACKER_1] = {1,1}, [HOLIDAY_TREE] = {1,1}, [GIFT_STACK_3] = {2,2},
     [SNOW_GLOBE] = {2,2}, [NUTCRACKER_PLANKTON] = {1,1}, [BOTTLE_SHOOTER] = {1,1},
+    [FORT_SQUIDWARD] = {2,2}, [PINK_CORAL_TREE] = {1,1}, [SILVER_TREE] = {1,1},
     [APPLE_TREE] = {1,1}, [ORANGE_TREE] = {1,1}, [LEMON_TREE] = {1,1}, [LIME_TREE] = {1,1},
 };
 
@@ -214,6 +215,10 @@ const Definition catalog[KIND_COUNT] = {
     [SNOW_GLOBE] = {"Large Snow Globe", "shared/frames/debrisdeco/LargeSnowGlobe.png", 58, .712f, .44f},
     [NUTCRACKER_PLANKTON] = {"Nutty Plankton", "shared/frames/debrisdeco/NutcrackerPlankton.png", 15, .84f, .40f},
     [BOTTLE_SHOOTER] = {"Bottle Shooter", "desktop/bottle-shooter.png", 64, .782f, .38f, .133f},
+    // Temporary pictures for the rules build. The Snow Wars art supplies these three rows.
+    [FORT_SQUIDWARD] = {"Fort Squidward", "characters/squidward/frames/building/EasterIslandHouse.png", 119, .84f, .42f},
+    [PINK_CORAL_TREE] = {"Pink Holiday Coral Tree", "shared/frames/debrisdeco/ChristmasTreeWithStarfish.png", 33, .884f, .42f},
+    [SILVER_TREE] = {"Silver Christmas Tree", "shared/frames/debrisdeco/ChristmasTreeWithStarfish.png", 33, .884f, .42f},
     [NET_STORE] = {"Jellyfish Net Store", "desktop/net-store.png", 132, .82f, .43f},
     [FIELDS_SIGN] = {"Jellyfish Fields", "desktop/fields-sign.png", 66, .96f, .17f},
     [TICKI_SIGN] = {"Ticki Tacka Town", "desktop/ticki-sign.png", 84, .94f, .19f},
