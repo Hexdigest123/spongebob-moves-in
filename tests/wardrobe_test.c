@@ -1,5 +1,6 @@
 /* HEX-279, HEX-300: the wardrobe through the player's own clicks and keys, from the locked
- * cards and Squidward's search to a change of clothes. No window, sound or save folder. */
+ * cards and Squidward's search to a change of clothes. HEX-302: the jobs and the wish that
+ * come with an outfit. No window, sound or save folder. */
 #include "core/city.h"
 #include "core/day_codec.h"
 #include "core/level.h"
@@ -20,15 +21,17 @@
 // One frame of input at a time.
 typedef enum { UP, PRESS, HOLD, RELEASE } Button;
 static Button mouse;
+static int mouse_button = MOUSE_BUTTON_LEFT;
+static float wheel_input;
 static int key;
 static bool shift;
-#define IsMouseButtonPressed(b)  ((b) == MOUSE_BUTTON_LEFT && mouse == PRESS)
-#define IsMouseButtonDown(b)     ((b) == MOUSE_BUTTON_LEFT && (mouse == PRESS || mouse == HOLD))
-#define IsMouseButtonReleased(b) ((b) == MOUSE_BUTTON_LEFT && mouse == RELEASE)
+#define IsMouseButtonPressed(b)  ((b) == mouse_button && mouse == PRESS)
+#define IsMouseButtonDown(b)     ((b) == mouse_button && (mouse == PRESS || mouse == HOLD))
+#define IsMouseButtonReleased(b) ((b) == mouse_button && mouse == RELEASE)
 #define IsKeyPressed(k) ((k) == key)
 #define IsKeyPressedRepeat(k) false
 #define IsKeyDown(k) (shift && (k) == KEY_LEFT_SHIFT)
-#define GetMouseWheelMove() 0
+#define GetMouseWheelMove() wheel_input
 #include "platform/input.c"
 
 static Game game;
@@ -117,7 +120,8 @@ static void close_wardrobe(void)
 static void live(int ticks)
 {
     for (int i = 0; i < ticks; ++i) {
-        if (game.discovery_ticks > 0 && game.panel == NO_PANEL && game.tool == BROWSE) --game.discovery_ticks;
+        if (game.discovery_ticks > 0 && game.panel == NO_PANEL && game.tool == BROWSE &&
+            !(game.activity_open && (game.new_outfit || game.special_wish))) --game.discovery_ticks;
         walk_step(&game,1);
         day_advance(day,1,game.fast);
         game.cue = CUE_NONE;
@@ -503,6 +507,481 @@ static void announcements(void)
     CHECK(!game.discovery_ticks);
 }
 
+/* ---- what comes with an outfit ---------------------------------------------------------- */
+
+static int job_row(int did)
+{
+    for (int i = 0; i < OUTFIT_JOB_COUNT; ++i) if (outfit_job_defs[i].did == did) return i;
+    CHECK(!"known job");
+    return -1;
+}
+
+static int job_worker(int row) { return outfit_defs[outfit_job_defs[row].outfit].who; }
+
+// The free spot closest to here.
+static void place(int kind, int x0, int y0)
+{
+    for (int r = 0; r < 24; ++r)
+        for (int y = y0-r; y <= y0+r; ++y)
+            for (int x = x0-r; x <= x0+r; ++x) {
+                if (abs(x-x0) != r && abs(y-y0) != r) continue;
+                if (!day_build(day,&game.town,(Object){kind,x,y})) continue;
+                for (int i = 0; i < LOT_COUNT; ++i) day->construction[i] = 0;
+                return;
+            }
+    CHECK(!"room for it");
+}
+
+// Both outfits on, a kitchen that knows the special dishes, and the Jail on request.
+static void dressed(bool jail)
+{
+    begin(true);
+    day->kitchen.xp = reach(JAIL_LEVEL);
+    day->kitchen.coins = 90000;
+    CHECK(day_expand(day,2) && day_expand(day,3));
+    place(NET_STORE,6,16);
+    place(MARKET,20,14);
+    if (jail) place(JAIL,26,16);
+    for (int i = 0; i < NEPTUNE; ++i) if (day_present(day,i) && !day->wishes[i].served) day->wishes[i].served = 1;
+    day->croutons_made = 1;
+    day->learned[0] = recipes[CROUTONS].did;
+    day->learned[1] = recipes[SEA_SIR_SALAD].did;
+    CHECK(outfit_earn(day,OUTFIT_ABRASIVE) && outfit_earn(day,OUTFIT_TUXEDO));
+    CHECK(outfit_wear(day,SPONGEBOB,OUTFIT_ABRASIVE) && outfit_wear(day,SQUIDWARD,OUTFIT_TUXEDO));
+    day->kitchen.coins = 1000;
+    game.outfits_seen = day->outfits;
+    CHECK(day_valid(day));
+    story_neighbors(&game);
+    game.dirty = false;
+}
+
+static void rest_ui(void)
+{
+    CHECK(game.panel == NO_PANEL);
+    game.focus_left = 0;
+    game.activity_open = false;
+}
+
+// Only this job's row is on offer, or none.
+static bool only_row(int row)
+{
+    for (int i = 0; i < OUTFIT_JOB_COUNT; ++i) if (offered(ACT_OUTFIT_JOB,i) != (i == row)) return false;
+    return true;
+}
+
+static void rows(void)
+{
+    static const struct { int width, height; } sizes[] = {{640,360},{2560,1080},{1024,768},{1280,720}};
+    dressed(true);
+    for (int turn = 0; turn < 2; ++turn) {
+        const int who = turn ? SQUIDWARD : SPONGEBOB, outfit = outfit_worn(day,who);
+        open_wardrobe(who);
+        for (size_t s = 0; s < sizeof sizes/sizeof *sizes; ++s) {
+            view = viewport_fit(sizes[s].width,sizes[s].height);
+            for (int i = 0; i < OUTFIT_JOB_COUNT; ++i) CHECK(offered(ACT_OUTFIT_JOB,i) == (job_worker(i) == who));
+            CHECK(offered(ACT_WEAR,-1) && offered(ACT_CLOSE,0));
+        }
+        choose(ACT_WEAR,-1);
+        CHECK(only_row(-1));
+        choose(ACT_WEAR,outfit);
+        for (int i = 0; i < OUTFIT_JOB_COUNT; ++i) {
+            if (job_worker(i) != who) continue;
+            choose(ACT_OUTFIT_JOB,i);
+            CHECK(game.panel == WORK_PANEL && game.outfit_job == i+1 && game.worker == who && offered(ACT_OUTFIT_JOB_START,i));
+            // Nothing but this start can come out of this panel.
+            static FirstDay before;
+            before = *day;
+            editor_action(&game,(Action){ACT_WORK_START,who});
+            editor_action(&game,(Action){ACT_TUXEDO_START,who});
+            editor_action(&game,(Action){ACT_OUTFIT_JOB_START,(i+1)%OUTFIT_JOB_COUNT});
+            editor_action(&game,(Action){ACT_OUTFIT_JOB_START,-1});
+            editor_action(&game,(Action){ACT_OUTFIT_JOB_START,OUTFIT_JOB_COUNT});
+            editor_action(&game,(Action){ACT_OUTFIT_JOB_CLAIM,i});
+            CHECK(!memcmp(&before,day,sizeof before) && game.panel == WORK_PANEL);
+            // He finishes his meal first.
+            game.meals[who].left = 5;
+            CHECK(!offered(ACT_OUTFIT_JOB_START,ANY));
+            editor_action(&game,(Action){ACT_OUTFIT_JOB_START,i});
+            CHECK(!memcmp(&before,day,sizeof before));
+            game.meals[who].left = 0;
+            press(KEY_ESCAPE);
+            CHECK(game.panel == WARDROBE_PANEL && game.wardrobe == who);
+        }
+        close_wardrobe();
+        // The ordinary job's panel doesn't start these, and other panels don't open them.
+        rest_ui();
+        editor_action(&game,(Action){ACT_WORK_PANEL,who});
+        CHECK(game.panel == WORK_PANEL && !game.outfit_job && offered(ACT_WORK_START,who));
+        for (int i = 0; i < OUTFIT_JOB_COUNT; ++i) editor_action(&game,(Action){ACT_OUTFIT_JOB_START,i});
+        CHECK(day_outfit_job(day,who) == -1);
+        game.panel = PAUSE_PANEL;
+        editor_action(&game,(Action){ACT_OUTFIT_JOB,job_row(turn ? 224 : 12)});
+        CHECK(game.panel == PAUSE_PANEL);
+        game.panel = NO_PANEL;
+    }
+
+    // Without the Jail, its row says so and stays closed.
+    dressed(false);
+    open_wardrobe(SPONGEBOB);
+    CHECK(offered(ACT_OUTFIT_JOB,job_row(12)) && offered(ACT_OUTFIT_JOB,job_row(14)) && !offered(ACT_OUTFIT_JOB,job_row(13)));
+    editor_action(&game,(Action){ACT_OUTFIT_JOB,job_row(13)});
+    CHECK(game.panel == WARDROBE_PANEL);
+    close_wardrobe();
+}
+
+static void look_at_place(int place, int who)
+{
+    game.camera.zoom = ZOOM_HOME;
+    if (place == JOB_WANDER) {
+        Vector2 p = game.walkers[who].position;
+        game.camera.center = project(p.x,p.y);
+        return;
+    }
+    int kind = place == JOB_KRUSTY_KRAB ? KRUSTY_KRAB : lot_kinds[place];
+    for (int i = 0; i < game.town.count; ++i)
+        if (game.town.objects[i].kind == kind) game.camera.center = project(game.town.objects[i].x+1,game.town.objects[i].y+1);
+}
+
+// From the wardrobe to the pickup, on foot, with a change of clothes on the way.
+static void whole_job(int row)
+{
+    const OutfitJobDef *def = &outfit_job_defs[row];
+    const int who = job_worker(row);
+    const bool wander = def->place == JOB_WANDER;
+    dressed(true);
+    IndoorJob *job = &day->outfit_jobs[row];
+    open_wardrobe(who);
+    choose(ACT_OUTFIT_JOB,row);
+    choose(ACT_OUTFIT_JOB_START,row);
+    CHECK(game.panel == NO_PANEL && game.dirty && day_outfit_job(day,who) == row && strstr(game.message,def->name));
+
+    open_wardrobe(who);
+    choose(ACT_WEAR,-1);
+    CHECK(outfit_worn(day,who) == -1 && day_outfit_job(day,who) == row && only_row(row));
+    choose(ACT_OUTFIT_JOB,row);
+    CHECK(game.panel == WORK_PANEL && !offered(ACT_OUTFIT_JOB_START,ANY) && !offered(ACT_OUTFIT_JOB_CLAIM,ANY));
+    press(KEY_ESCAPE);
+    close_wardrobe();
+    rest_ui();
+
+    int steps = 0;
+    for (; job->phase == WORK_GOING && steps < 90*SIM_HZ; ++steps) live(1);
+    CHECK(job->phase == (wander ? WORK_OUTSIDE : WORK_INSIDE) && wander == !steps && wander == resident_available(&game,who));
+    // His timer opens the job again. Nobody can send him anywhere else.
+    look_at_place(def->place,who);
+    choose(ACT_OUTFIT_JOB,row);
+    CHECK(game.panel == WORK_PANEL && !offered(ACT_OUTFIT_JOB_START,ANY));
+    press(KEY_ESCAPE);
+    editor_action(&game,(Action){ACT_WORK_PANEL,who});
+    CHECK(game.panel == WORK_PANEL && !offered(ACT_WORK_START,ANY));
+    game.panel = NO_PANEL;
+
+    game.fast = true;
+    for (int i = 0; i <= def->ticks/20 && job->phase != WORK_READY; ++i) live(1);
+    CHECK(job->phase == WORK_READY);
+    for (int i = 0; i < 2*TRIP_LIMIT && (day->visits[who] || !resident_available(&game,who)); ++i) live(1);
+    CHECK(resident_available(&game,who) && job->phase == WORK_READY);
+    // A full wallet leaves the pickup where it is.
+    game.fast = false;
+    const int coins = day->kitchen.coins, xp = day->kitchen.xp;
+    day->kitchen.coins = INT_MAX;
+    look_at_place(JOB_WANDER,who);
+    game.discovery_ticks = 0;
+    choose(ACT_OUTFIT_JOB_CLAIM,row);
+    CHECK(job->phase == WORK_READY);
+    day->kitchen.coins = coins;
+    game.dirty = false;
+    // The view may move on while the button is down.
+    Vector2 at;
+    CHECK(find(ACT_OUTFIT_JOB_CLAIM,row,&at));
+    frame(at,PRESS);
+    game.camera.center.x += 300;
+    frame(at,RELEASE);
+    CHECK(job->phase == WORK_IDLE && job->ticks == ACTIVITY_COOLDOWN_TICKS && game.dirty && game.cue == CUE_COLLECT);
+    CHECK(day->kitchen.coins == coins+def->reward.coins && day->kitchen.xp == xp+def->reward.xp);
+    CHECK(strstr(game.message,TextFormat("+%d coins   +%d XP",def->reward.coins,def->reward.xp)));
+    look_at_place(JOB_WANDER,who);
+    CHECK(!offered(ACT_OUTFIT_JOB_CLAIM,ANY) && !offered(ACT_OUTFIT_JOB,ANY));
+
+    // The usual ones are back, and the outfit still has all of its own.
+    rest_ui();
+    editor_action(&game,(Action){ACT_WORK_PANEL,who});
+    CHECK(offered(ACT_WORK_START,who));
+    game.panel = NO_PANEL;
+    open_wardrobe(who);
+    CHECK(only_row(-1));
+    choose(ACT_WEAR,def->outfit);
+    choose(ACT_OUTFIT_JOB,row);
+    CHECK(!offered(ACT_OUTFIT_JOB_START,ANY)); // Resting
+    day->outfit_jobs[row].ticks = 0;
+    CHECK(offered(ACT_OUTFIT_JOB_START,row) && day_valid(day));
+    game.panel = NO_PANEL;
+}
+
+// In the panel, and through the building he's in.
+static void collect_indoors(void)
+{
+    dressed(true);
+    const int row = job_row(224);
+    CHECK(day_outfit_job_start(day,row) && day_work_enter(day,SQUIDWARD));
+    walk_reset(&game);
+    const int house = day_lot_index(day,SQUIDWARD_LOT);
+    story_click(&game,house);
+    CHECK(game.panel == WORK_PANEL && game.outfit_job == row+1);
+    press(KEY_ESCAPE);
+    CHECK(game.panel == NO_PANEL);
+    // Rent comes first.
+    const int coins = day->kitchen.coins;
+    day->squidward_rent = 0;
+    story_click(&game,house);
+    CHECK(game.panel == NO_PANEL && day->kitchen.coins > coins);
+    CHECK(work_step(day,outfit_job_defs[row].ticks));
+    story_click(&game,house);
+    CHECK(game.panel == WORK_PANEL);
+    const int before = day->kitchen.coins;
+    choose(ACT_OUTFIT_JOB_CLAIM,row);
+    CHECK(game.panel == NO_PANEL && day->kitchen.coins == before+outfit_job_defs[row].reward.coins && day_valid(day));
+    // His work at the Krusty Krab isn't at home.
+    CHECK(day_outfit_job_start(day,job_row(226)));
+    story_click(&game,house);
+    CHECK(game.panel == NO_PANEL);
+}
+
+static bool line(int who) { return game.discovery_ticks > 0 && game.special_wish == who+1; }
+
+static void crave(int who)
+{
+    const int food = outfit_wish(outfit_worn(day,who))->food;
+    day->wishes[who].food = SALAD;
+    day->wishes[who].wait = 0;
+    day->kitchen.stock[food] = 2;
+    CHECK(day_special_wish(day,who) && day_valid(day));
+}
+
+static void wish_line(void)
+{
+    // A special wish waits for the menu, and gives a new recipe the board first.
+    dressed(false);
+    day->learned[1] = 0;
+    day->wishes[SPONGEBOB] = (Wish){.food=TOAST,.served=1};
+    day->kitchen.stock[TOAST] = 1;
+    select_resident(PATRICK);
+    crave(SQUIDWARD);
+    live(1);
+    CHECK(game.activity_open && !game.discovery_ticks && !game.wishes_seen);
+    rest_ui();
+    live(1);
+    CHECK(line(SQUIDWARD));
+    select_resident(PATRICK);
+    game.pointer = (Vector2){640,553};
+    Action over = menus(&game,&art,false);
+    CHECK(over.type != ACT_RESIDENT || over.value != SQUIDWARD);
+    rest_ui();
+    game.drag_food = TOAST;
+    story_drop(&game,SPONGEBOB);
+    CHECK(day_recipe(day,SEA_SIR_SALAD) && game.discovery == SEA_SIR_SALAD);
+    CHECK(!game.special_wish && !game.wishes_seen && game.discovery_ticks == 5*SIM_HZ);
+    live(5*SIM_HZ);
+    CHECK(line(SQUIDWARD));
+
+    static const int lead[] = {SPONGEBOB,SQUIDWARD};
+    for (int i = 0; i < 2; ++i) {
+        const int who = lead[i];
+        dressed(false);
+        live(SIM_HZ);
+        CHECK(!game.discovery_ticks);
+        crave(who);
+        live(1);
+        CHECK(line(who) && game.discovery_ticks == 8*SIM_HZ && !game.new_outfit);
+        // It leads to him, wherever the camera is.
+        game.camera.center.x += 4000;
+        game.pointer = (Vector2){640,553};
+        Action a = menus(&game,&art,false);
+        CHECK(a.type == ACT_RESIDENT && a.value == who);
+        click((Vector2){640,553});
+        const OutfitWish *wish = outfit_wish(outfit_worn(day,who));
+        CHECK(CheckCollisionRecs(resident_box(&game,who),view_bounds()) && strstr(game.message,"Special Wish"));
+        CHECK(strstr(game.message,recipes[wish->food].name) && strstr(game.message,TextFormat("+%d coins   +%d XP",wish->reward.coins,wish->reward.xp)));
+        rest_ui();
+        live(8*SIM_HZ);
+        CHECK(!game.discovery_ticks && !game.special_wish);
+        live(10*SIM_HZ);
+        CHECK(!game.discovery_ticks); // Said once per wish.
+
+        // Taken off, he says nothing more. The next one is news again.
+        CHECK(outfit_wear(day,who,-1));
+        live(1);
+        CHECK(outfit_wear(day,who,i ? OUTFIT_TUXEDO : OUTFIT_ABRASIVE));
+        crave(who);
+        live(1);
+        CHECK(line(who));
+        open_wardrobe(who);
+        choose(ACT_WEAR,-1);
+        close_wardrobe();
+        live(1);
+        CHECK(!game.discovery_ticks && !game.special_wish && !day->usual_wish[who]);
+        press(KEY_ONE); // Nothing open, nothing to change.
+        CHECK(outfit_worn(day,who) == -1);
+
+        // Loaded again, he repeats it. It waits for a recipe, and for him to come out.
+        CHECK(outfit_wear(day,who,i ? OUTFIT_TUXEDO : OUTFIT_ABRASIVE));
+        crave(who);
+        static uint8_t data[DAY_SAVE_BYTES];
+        static FirstDay loaded;
+        CHECK(day_decode(&loaded,data,day_encode(day,data)));
+        dressed(false);
+        *day = loaded;
+        story_neighbors(&game);
+        game.discovery = CROUTONS;
+        game.discovery_ticks = 5;
+        live(4);
+        CHECK(game.discovery_ticks == 1 && !game.special_wish);
+        live(1);
+        CHECK(line(who));
+        game.discovery_ticks = 0;
+        game.special_wish = 0;
+        game.wishes_seen = 0;
+        day->visits[who] = VISIT_TICKS;
+        walk_reset(&game);
+        story_outfits(&game);
+        CHECK(!resident_available(&game,who) && !game.discovery_ticks);
+    }
+}
+
+// Dropped on him, and changed before, while and after he eats.
+static void serve(void)
+{
+    static const int lead[] = {SPONGEBOB,SQUIDWARD};
+    for (int i = 0; i < 2; ++i) {
+        const int who = lead[i], outfit = i ? OUTFIT_TUXEDO : OUTFIT_ABRASIVE;
+        const OutfitWish *wish = outfit_wish(outfit);
+        dressed(false);
+        live(SIM_HZ);
+        crave(who);
+        day->kitchen.stock[SALAD] = 2;
+        const int coins = day->kitchen.coins, served = day->wishes[who].served;
+        // The change comes first: his special dish goes back to the tray, unpaid.
+        open_wardrobe(who);
+        press(KEY_ONE);
+        close_wardrobe();
+        rest_ui();
+        game.drag_food = wish->food;
+        story_drop(&game,who);
+        CHECK(day->kitchen.stock[wish->food] == 2 && day->kitchen.coins == coins && !game.meals[who].left);
+        CHECK(strstr(game.message,"wants Salad") && day->wishes[who].served == served);
+        CHECK(outfit_wear(day,who,outfit));
+        crave(who);
+        rest_ui();
+        game.drag_food = SALAD;
+        story_drop(&game,who);
+        CHECK(day->kitchen.stock[SALAD] == 2 && strstr(game.message,recipes[wish->food].name));
+        rest_ui();
+        game.drag_food = wish->food;
+        story_drop(&game,who);
+        CHECK(game.meals[who].left > 0 && game.meals[who].food == wish->food && day->kitchen.stock[wish->food] == 1);
+        CHECK(day->kitchen.coins == coins+wish->reward.coins && day->wishes[who].served == served+1 && day_valid(day));
+        // In the middle of the meal his menu is closed, but the other's wardrobe leads to his.
+        // He goes on eating. It stays paid, and it's paid once.
+        const int xp = day->kitchen.xp;
+        open_wardrobe(lead[1-i]);
+        choose(ACT_OUTFITS,who);
+        press(KEY_ONE);
+        press(KEY_TWO);
+        press(KEY_ONE);
+        close_wardrobe();
+        CHECK(outfit_worn(day,who) == -1 && game.meals[who].food == wish->food && game.meals[who].left > 0);
+        const int stock = day->kitchen.stock[wish->food];
+        live(MEAL_TICKS+SIM_HZ);
+        CHECK(!game.meals[who].left && day->kitchen.stock[wish->food] == stock);
+        CHECK(day->kitchen.coins == coins+wish->reward.coins && day->kitchen.xp == xp && day->wishes[who].served == served+1);
+        CHECK(!day->usual_wish[who] && day_valid(day));
+    }
+}
+
+// Level 19 pushes the meal payout down over a ready job. Keep both
+// lines inert, including when the message appears during the click.
+static void payout_overlap(int width, bool ordinary)
+{
+    dressed(true);
+    game.display_width = width;
+    game.display_height = width*9/16;
+    view = viewport_fit(width,game.display_height);
+    live(30);
+    const int who = SQUIDWARD, row = job_row(225);
+    const ActionType claim = ordinary ? ACT_WORK_CLAIM : ACT_OUTFIT_JOB_CLAIM;
+    day->kitchen.xp = passport_xp(19)-1;
+    CHECK(ordinary ? day_work_start(day,who) : day_outfit_job_start(day,row));
+    CHECK(work_step(day,outfit_job_defs[row].ticks));
+    crave(who);
+    story_outfits(&game);
+    look_at_place(JOB_WANDER,who);
+    tray_reveal(&game,BANANA_BREAD);
+    LevelProgress before = level_progress(day);
+    frame(meal_center(&game,BANANA_BREAD),PRESS);
+    Rectangle box = meal_cloud_box(&game,who);
+    Vector2 cloud = {box.x+box.width/2,box.y+box.height/2};
+    frame(cloud,HOLD);
+    frame(cloud,RELEASE);
+    level_feedback(&game,before);
+    CHECK(day->wishes[who].served == 2 && game.level_ticks && game.message_time > 0);
+    live(1);
+    game.camera.center.y += 170/zoom_scale(game.camera.zoom);
+    // Give the windowless hit test a fixed-width body font.
+    GlyphInfo glyphs[95] = {0};
+    Rectangle recs[95] = {0};
+    for (int i = 0; i < 95; ++i) glyphs[i] = (GlyphInfo){.value=32+i,.advanceX=12};
+    Font saved = art.body;
+    art.body = (Font){.baseSize=28,.texture.id=1,.glyphCount=95,.glyphs=glyphs,.recs=recs};
+    Vector2 at = {622,204}; // (311,102) at half size
+    int coins = day->kitchen.coins, xp = day->kitchen.xp, zoom = game.camera.zoom;
+    float time = game.message_time;
+    game.message_time = 0;
+    game.pointer = pixel(at);
+    CHECK(menus(&game,&art,false).type == claim);
+    frame(at,PRESS);
+    game.message_time = time;
+    CHECK(menus(&game,&art,false).type == ACT_BLOCK);
+    frame(at,RELEASE);
+    CHECK(day_job(day,who).phase == WORK_READY);
+    for (int b = MOUSE_BUTTON_LEFT; b <= MOUSE_BUTTON_MIDDLE; ++b) {
+        mouse_button = b;
+        click(at);
+    }
+    mouse_button = MOUSE_BUTTON_LEFT;
+    shift = true;
+    click(at);
+    shift = false;
+    wheel_input = 1;
+    frame(at,UP);
+    wheel_input = 0;
+    CHECK(game.camera.zoom == zoom && !game.over_world);
+    frame(meal_center(&game,BANANA_BREAD),PRESS);
+    CHECK(game.drag_food == BANANA_BREAD && !game.message_time);
+    game.message_time = time; // A new notification during the drag.
+    frame(at,HOLD);
+    CHECK(menus(&game,&art,false).type == ACT_BLOCK);
+    frame(at,RELEASE);
+    CHECK(game.drag_food == -1 && day->kitchen.stock[BANANA_BREAD] == 1);
+    game.pointer = pixel((Vector2){640,138});
+    CHECK(menus(&game,&art,false).type == ACT_BLOCK);
+    press(KEY_SPACE);
+    CHECK(game.fast);
+    CHECK(day->kitchen.coins == coins && day->kitchen.xp == xp && day_job(day,who).phase == WORK_READY);
+    // A visible pickup still works during the message, or in its original spot after it fades.
+    if (ordinary) {
+        frame(at,PRESS);
+        game.message_time = 0;
+        frame(at,RELEASE);
+        CHECK(day_job(day,who).phase == WORK_READY);
+        frame(at,PRESS);
+        game.camera.center.y -= 90/zoom_scale(game.camera.zoom);
+        CHECK(menus(&game,&art,false).type != claim);
+        frame(at,RELEASE); // The moving bubble keeps a legitimate stationary click.
+    } else choose(claim,row);
+    CHECK(day_job(day,who).phase == WORK_IDLE && day->kitchen.coins == coins+(ordinary ? 11 : 65));
+    art.body = saved;
+}
+
 int main(void)
 {
     locked();
@@ -511,6 +990,15 @@ int main(void)
     search();
     at_work();
     announcements();
+    rows();
+    for (int i = 0; i < OUTFIT_JOB_COUNT; ++i) whole_job(i);
+    collect_indoors();
+    wish_line();
+    serve();
+    for (int width = 640; width <= 1280; width *= 2) {
+        payout_overlap(width,false);
+        payout_overlap(width,true);
+    }
     puts("Wardrobe passed.");
     return 0;
 }

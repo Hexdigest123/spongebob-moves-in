@@ -108,6 +108,7 @@ enum { FIELDS_TICKS = 180 * SIM_HZ, COUNT_TICKS = 300 * SIM_HZ, DANCE_TICKS = 12
 enum { MOVIE_TICKS = 45*60*SIM_HZ, MARS_TICKS = 30*60*SIM_HZ, CINEMA_PRICE = 1600, CHUM_PRICE = 500 };
 enum { GENE_RENT_TICKS = 28800*SIM_HZ, GENE_JOB_TICKS = 60*60*SIM_HZ };
 enum { TUXEDO_TICKS = 60*60*SIM_HZ };
+enum { OUTFIT_JOB_COUNT = 7 }; // Rows of outfit_job_defs, see outfits.h.
 enum { JAIL_LEVEL = 18, JAIL_PRICE = 12000, MAN_RAY_RENT_TICKS = 86400*SIM_HZ,
        MAN_RAY_JOB_TICKS = 60*60*SIM_HZ };
 // Each household waits for the one before it, starting with Harry's.
@@ -341,6 +342,8 @@ typedef struct {
     uint32_t stamps; // Town Passport: bit 0 is level 11. Independent of level-up pay.
     uint32_t outfits, outfits_worn; // Bit per Outfit, see outfits.h.
     IndoorJob tuxedo; // Squidward's search at home. The fixed image refuses him indoors, so it isn't in work[].
+    IndoorJob outfit_jobs[OUTFIT_JOB_COUNT]; // By row of outfit_job_defs. Idle with ticks left: resting after a claim.
+    int usual_wish[RESIDENT_COUNT]; // Food + 1 that an outfit's special wish has put off. Zero without one.
     CriticVisit critic; // Never at the same time as Gene's work slot.
     Prize prizes[PRIZE_LIMIT]; // In the order they were won, see prizes.h. Zero kind marks unused.
     Season season;
@@ -496,8 +499,8 @@ Payout movie_reward(void);
 bool day_stash_start(FirstDay *day);
 Payout stash_reward(void);
 bool day_idle(const FirstDay *day, int who); // Lives here and has nothing on, not even a pickup.
-// A resident's job as everyone else sees it. Event jobs, the critic's inspection and the
-// search for the tuxedo have their own records, but count like any other job.
+// A resident's job as everyone else sees it. Event and outfit jobs, the critic's inspection
+// and the search for the tuxedo have their own records, but count like any other job.
 IndoorJob day_job(const FirstDay *day, int who);
 extern const Payout critic_reward;
 bool critic_busy(const FirstDay *day, int who); // From his first step until he's back outside.
@@ -513,6 +516,13 @@ bool day_tuxedo_start(FirstDay *day);
 bool day_tuxedo_claim(FirstDay *day, Payout *paid);
 Payout tuxedo_reward(void);
 bool day_tuxedo_running(const FirstDay *day); // On his way or searching.
+// Jobs that come with an outfit, by row of outfit_job_defs. One that has begun goes on without the outfit.
+int day_outfit_job(const FirstDay *day, int who); // The one he's on or hasn't been paid for, or -1.
+bool day_outfit_job_open(const FirstDay *day, int job); // The outfit is on and the place is built.
+// Fills list with the jobs of the outfit he wears, also where the place is missing, and the one he's on.
+int day_outfit_jobs(const FirstDay *day, int who, int list[OUTFIT_JOB_COUNT]);
+bool day_outfit_job_start(FirstDay *day, int job);
+bool day_outfit_job_claim(FirstDay *day, int job, Payout *paid);
 bool day_work_enter(FirstDay *day, int who);
 bool day_work_blocked(FirstDay *day, int who); // Counts a tick without a way through. True at the limit.
 void day_work_abandon(FirstDay *day, int who);
@@ -642,9 +652,13 @@ bool day_present(const FirstDay *day, int who);
 bool unit_accepts_food(int unit_id, int food); // catalog/units.tsv ID, not Resident
 bool day_hungry(const FirstDay *day, int who);
 bool day_timed_wish(const FirstDay *day, int who);
+int day_spare_servings(const FirstDay *day, int food); // After visible, queued and deferred Story orders.
 int day_wish_wait_limit(const FirstDay *day, int foods); // maximum ticks for a saved menu
 unsigned day_wish_step(FirstDay *day, int ticks); // bit per refreshed resident
 Payout day_offer(const FirstDay *day, int who);
+bool day_special_wish(FirstDay *day, int who); // Puts the outfit's dish in place of the usual one, if it fits.
+bool day_restore_special_wish(FirstDay *day, int who); // As above, but allow a missing recipe on load.
+void day_usual_wish(FirstDay *day, int who); // Brings the usual one back with a fresh clock.
 int meal_coins(int food);
 int meal_fullness(int food); // Production ticks before the 1–3 second wish delay.
 bool day_deliver(FirstDay *day, int who, int served, Payout *paid);

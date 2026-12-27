@@ -60,13 +60,15 @@ static const char *guest_blocker(const Game *g, int who)
         if (day_sparring(d)) return "Sparring with Sandy";
         if (d->leash.ticks) return d->leash.kind == LEASH_GARY ? "Walking Gary" : "Walking a jellyfish";
         if (d->work[who].phase == WORK_READY) return "Collect dance reward";
-        if (day_working(d,who)) return "Jellyfish Dance";
+        if (day_job(d,who).phase == WORK_READY) return "Collect his reward";
+        if (day_working(d,who)) return day_outfit_job(d,who) >= 0 ? "At work" : "Jellyfish Dance";
     } else {
         if (g->clarinet_left) return "Playing clarinet";
         if (day_tuxedo_running(d)) return "Looking for his tuxedo";
         if (d->tuxedo.phase == WORK_READY) return "Collect his tuxedo";
         if (d->work[who].phase == WORK_READY) return "Collect parade reward";
-        if (day_working(d,who)) return "Clarinet parade";
+        if (day_job(d,who).phase == WORK_READY) return "Collect his reward";
+        if (day_working(d,who)) return day_outfit_job(d,who) >= 0 ? "At work" : "Clarinet parade";
     }
     if (d->visits[who] || !resident_available(g,who)) return "Visiting home";
     return NULL;

@@ -541,7 +541,7 @@ static bool wand_ride(const Game *g)
     return bubble_rider(g,g->encounters.rider-1);
 }
 
-static bool perform(const Game *g, int slot, int who, const RigData *r, const RigData *meal, RigMatrix *bones)
+static bool perform(const Game *g, int slot, int who, const RigData *r, const Dress *dress, RigMatrix *bones)
 {
     float alpha = g->clock.remainder;
     float now = (float)(g->clock.ticks % 36000)+alpha;
@@ -647,10 +647,10 @@ static bool perform(const Game *g, int slot, int who, const RigData *r, const Ri
         rig_receive(r,bones,who,frame,g->receiving[who].food == CAPSIZE);
         return false;
     }
-    if (slot == who && g->meals[who].left && meal) {
+    if (slot == who && g->meals[who].left && dress->meal) {
         // The clip moves the body. The joints of a clarinet or money come after them.
         rig_sample(r,IDLE,0,bones);
-        rig_sample(meal,0,meal_frame(g,who),bones);
+        rig_sample(dress->meal,0,meal_frame(g,who),bones);
         return false;
     }
     if (slot == who && g->meals[who].left && actor_eats_on_rig(who)) {
@@ -820,8 +820,11 @@ static bool perform(const Game *g, int slot, int who, const RigData *r, const Ri
     else rig_sample(r,IDLE,now+who*11,bones);
     if (weight > 0) {
         RigMatrix walk[48];
-        rig_sample(r,WALK,phase,walk);
-        blend(r,bones,walk,weight);
+        // The extra rig stops at the last body joint. Leave any prop joints at rest.
+        const RigData *stride = slot == who && dress->walk ? dress->walk : r;
+        rig_sample(stride,WALK,phase,walk);
+        blend(stride,bones,walk,weight);
+        if (stride != r) return false; // The clip supplies his expression too.
     }
     if (who == PLANKTON) center_plankton(r,bones);
     CriticPose notes = critic_pose(g,slot);
@@ -1282,7 +1285,7 @@ static void render_slot(const Art *art, const Game *g, int slot)
     Vector2 bar = {0};
     if (lifting) bar = press(r,pose,who == SANDY,g->clock.ticks%36000+g->clock.remainder);
     else if (talk) face = rig_allowance(r,pose,who,g->allowance_line,allowance_frame(g));
-    else props = perform(g,slot,who,r,dress.meal,pose);
+    else props = perform(g,slot,who,r,&dress,pose);
     // The head guard takes the place of a hat.
     if (props && who == SPONGEBOB && dress.hat) dress.vertices = 0;
     bool grin = dress.grin.id && shave(r,pose);

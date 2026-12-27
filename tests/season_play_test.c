@@ -162,7 +162,8 @@ static void live(int ticks)
         ++game.clock.ticks;
         if (game.message_time > 0) game.message_time -= 1.f/SIM_HZ;
         if (game.level_ticks) --game.level_ticks;
-        if (game.panel == NO_PANEL && game.tool == BROWSE && game.discovery_ticks) --game.discovery_ticks;
+        if (game.panel == NO_PANEL && game.tool == BROWSE && game.discovery_ticks &&
+            !(game.activity_open && (game.new_outfit || game.special_wish))) --game.discovery_ticks;
         FirstDay before = *day;
         mood_step(&game,1);
         season_live(&game,1,false);
@@ -961,6 +962,51 @@ static void opening_gift(const char *folder)
     CHECK(!game.discovery_ticks && !game.message_time && !season_task_claim(day,SQUIDWARD,NULL));
 }
 
+// A winter award, a recipe and a special wish share one discovery board.
+static void wardrobe_news(bool automatic)
+{
+    found(true,true);
+    skip_to(G_SUIT);
+    listen(TALK_WINTER+G_SUIT);
+    day->season.count = 112;
+    start(SQUIDWARD,true);
+    press(KEY_ESCAPE);
+    game.local_date = 20270107;
+    live(1);
+    CHECK(day->season.over && day->season.count == 113 && prize_count(day,-1) == 1);
+    if (!automatic) {
+        listen(TALK_WINTER_SHORT);
+        waiting_who = SQUIDWARD;
+        CHECK(live_until(collectable,12*SIM_HZ));
+    }
+    CHECK(outfit_earn(day,OUTFIT_ABRASIVE) && outfit_wear(day,SPONGEBOB,OUTFIT_ABRASIVE));
+    game.outfits_seen = day->outfits;
+    day->wishes[KRABS].served = day->wishes[SPONGEBOB].served = 1;
+    day->croutons_made = 1;
+    day->learned[0] = recipes[CROUTONS].did;
+    day->learned[1] = recipes[SEA_SIR_SALAD].did;
+    day->wishes[SPONGEBOB].food = SALAD;
+    CHECK(day_special_wish(day,SPONGEBOB) && day_valid(day));
+    if (automatic) {
+        save_town(2);
+        open_town(2,20271201);
+    } else collect(SQUIDWARD);
+    CHECK(prize_count(day,-1) == 2 && !season_task_claim(day,SQUIDWARD,NULL));
+    CHECK(game.message_time > 0 && strstr(game.message,"Build > Decor > Storage"));
+    game.discovery = SEA_SIR_SALAD;
+    game.discovery_ticks = 2;
+    live(1);
+    CHECK(game.discovery_ticks == 1 && !game.new_outfit && !game.special_wish);
+    live(1);
+    CHECK(game.new_outfit == OUTFIT_SQUIDWARD_SANTA+1 && !game.special_wish);
+    try_on(OUTFIT_SQUIDWARD_SANTA,NULL,NULL);
+    live(1);
+    CHECK(game.special_wish == SPONGEBOB+1 && game.discovery_ticks == 8*SIM_HZ && !game.new_outfit);
+    CHECK(outfit_wear(day,SPONGEBOB,-1));
+    live(1);
+    CHECK(!game.special_wish && !game.discovery_ticks && day->wishes[SPONGEBOB].food == SALAD);
+}
+
 static void full_storage(void)
 {
     found(true,true);
@@ -1614,6 +1660,8 @@ int main(int argc, char **argv)
         summer();
         ended_treats();
         opening_gift(NULL);
+        wardrobe_news(false);
+        wardrobe_news(true);
         full_storage();
         neighbors();
         busy();

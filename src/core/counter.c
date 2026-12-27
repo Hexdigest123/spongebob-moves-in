@@ -180,12 +180,7 @@ int counter_held(const City *city, int food)
 int counter_available(const City *city, int food)
 {
     if (!counter_open(city) || !counter_food(city->story,food)) return 0;
-    const FirstDay *day = city->story;
-    int spare = day->kitchen.stock[food];
-    // Include queued wishes as well as visible ones, even for common dishes.
-    for (int i = 0; i < RESIDENT_COUNT && spare > 0; ++i)
-        if (day_present(day,i) && day->wishes[i].food == food) --spare;
-    return spare;
+    return day_spare_servings(city->story,food);
 }
 
 bool counters_valid(const City *city)
