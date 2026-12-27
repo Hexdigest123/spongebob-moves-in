@@ -80,6 +80,7 @@ typedef struct {
     int places;           // Limit on repeated jobs at AT_EVENT until collection. Zero uses only SEASON_HANDS.
     bool rent;            // The building pays load_reward but no currency, and is empty at first.
     int gift, gift_count, gift_seconds; // BOUQUET or CAPSIZE, the currency for giving one away, and the pause after it
+    bool fixed_site;      // The Story site cannot turn even if its Sandbox counterpart can.
 } SeasonDef;
 extern const SeasonDef season_defs[SEASON_COUNT];
 enum { SEASON_TOP = 10000 }; // The counter stops here, as supplied.
@@ -117,7 +118,9 @@ int season_gift(const FirstDay *day, int food);              // Currency for giv
 void season_give(FirstDay *day, int food);
 
 bool season_can_place(const FirstDay *day);
+// For City land, check the same facing with city_check_story before placement and sync afterwards.
 bool season_place(FirstDay *day, Town *town, Object object);
+bool season_place_facing(FirstDay *day, Town *town, Object object, int facing);
 int season_index(const FirstDay *day, const Town *town);     // The building's live Town index, or -1
 bool season_launch(FirstDay *day, SeasonPay *paid);
 

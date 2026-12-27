@@ -315,7 +315,7 @@ static void preview(Game *g, int kind, int moving)
     g->branch_moving = g->branch_selected = 0;
     g->house_moving = 0;
     g->restore_lot = 0;
-    g->pinned = moving >= 0 && g->panel == LIST_PANEL && catalog_flippable(kind);
+    g->pinned = moving >= 0 && g->panel == LIST_PANEL && editor_facings(g,kind) > 1;
     g->panel = NO_PANEL;
     g->tool = PLACE;
     g->selected = g->hovered = -1;

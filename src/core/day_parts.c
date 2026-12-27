@@ -184,6 +184,23 @@ static bool read_kept(FirstDay *day, const uint8_t *data, size_t size)
     return kept.held || kept.rides || kept.rest;
 }
 
+// SFAC: a turned event site. Absence is the only encoding of facing zero.
+enum { FACING_BYTES = 4 };
+
+static size_t write_facing(const FirstDay *day, uint8_t *data)
+{
+    if (!day->season.facing) return 0;
+    put32(data, (uint32_t)day->season.facing);
+    return FACING_BYTES;
+}
+
+static bool read_facing(FirstDay *day, const uint8_t *data, size_t size)
+{
+    if (size != FACING_BYTES) return false;
+    day->season.facing = get_int(data);
+    return day->season.facing != 0; // season_valid checks placement and the actual kind.
+}
+
 typedef struct {
     char tag[5];
     // Returns the number of bytes, or zero when there's nothing to keep.
@@ -197,11 +214,13 @@ static const DayPart parts[] = {
     {"CRIT", write_critic, read_critic},
     {"PRIZ", write_prizes, read_prizes},
     {"SEAS", write_season, read_season},
-    {"CARN", write_kept, read_kept}
+    {"CARN", write_kept, read_kept},
+    {"SFAC", write_facing, read_facing}
 };
 enum { PART_COUNT = (int)(sizeof parts / sizeof *parts) };
 _Static_assert(IMAGE_AT + 4 + PART_COUNT * PART_HEADER + OUTFITS_BYTES + CRITIC_BYTES + PRIZES_BYTES +
-               4 * (SEASON_FIELDS + SEASON_KINDS) + KEPT_BYTES + 4 <= DAY_PART_BYTES, "Make room for every part");
+               4 * (SEASON_FIELDS + SEASON_KINDS) + KEPT_BYTES + FACING_BYTES + 4 <= DAY_PART_BYTES,
+               "Make room for every part");
 
 /* ---- the wrapper ---------------------------------------------------------- */
 
