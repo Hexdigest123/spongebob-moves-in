@@ -192,4 +192,11 @@ if(BUILD_TESTING)
         add_test(NAME ${test} COMMAND "./${test}_test${CMAKE_EXECUTABLE_SUFFIX}")
     endforeach()
     set_tests_properties(save_race PROPERTIES TIMEOUT 60)
+
+    # HEX-283 review tool. Built by name only, never run by CTest. It reads the
+    # library directly so none of the unapproved tiles reach the package.
+    add_executable(boardwalk-preview EXCLUDE_FROM_ALL tests/boardwalk_preview.c)
+    target_link_libraries(boardwalk-preview PRIVATE town_play)
+    target_compile_definitions(boardwalk-preview PRIVATE
+        BOARDWALK_TILES="${CMAKE_CURRENT_SOURCE_DIR}/assets/moves-in/shared/frames/terrainsheet")
 endif()
