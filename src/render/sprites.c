@@ -90,6 +90,12 @@ static const char *const ui_paths[UI_COUNT] = {
     [UI_PUFFED] = "characters/mrs-puff/obb/portraits/Portrait_MrsPuff_Puffed.png",
 };
 
+static const char *const can_paths[CAN_COUNT] = {
+    [CAN_MILK] = "shared/frames/debrisdeco/CannedMilk.png",
+    [CAN_BREAD] = "shared/frames/debrisdeco/CannedBread.png",
+    [CAN_FLAKES] = "shared/frames/debrisdeco/Squidflakes.png"
+};
+
 static const char *const food_paths[FOOD_COUNT] = {
     [LETTUCE] = "shared/frames/debrisdeco/Ready_Lettuce.png",
     [TOMATO] = "shared/frames/debrisdeco/Ready_Tomato.png",
@@ -771,6 +777,7 @@ bool art_load(Art *art)
     load_grill(art,&report);
     load_texture(&art->marquee,&art->marquee_mask,"desktop/grill-marquee.png",false,&report);
     if (art->marquee.width != 1364 || art->marquee.height != 1092) ++report.failed;
+    for (int i = 0; i < CAN_COUNT; ++i) load_texture(&art->cans[i],NULL,can_paths[i],false,&report);
     load_texture(&art->garden_closed,NULL,"shared/frames/debrisdeco/GardenPlot_PreOpen.png",false,&report);
     static const char *const growing[TREE_TYPES] = {
         "shared/frames/debrisdeco/AppleTree_Unfruited.png",
@@ -957,6 +964,7 @@ void art_unload(Art *art)
         art->masks[k] = (Image){ 0 };
     }
     for (int i = 0; i < UI_COUNT; i++) free_texture(&art->ui[i]);
+    for (int i = 0; i < CAN_COUNT; ++i) free_texture(&art->cans[i]);
     for (int i = 0; i < FOOD_COUNT; ++i) free_texture(&art->food[i]);
     for (int i = 0; i < RESIDENT_COUNT; ++i) {
         for (int j = 0; j < FACE_COUNT-1; ++j) {

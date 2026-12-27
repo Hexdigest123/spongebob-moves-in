@@ -1,8 +1,10 @@
 /* Meals use the resident's rig or illustrated poses. Capture the served
  * food on delivery: the next wish has already been rolled. */
 #include "game.h"
+#include "render/games_street.h"
 
 #include <math.h>
+#include <rlgl.h>
 
 static float ramp(float frame, float start, float end)
 {
@@ -68,18 +70,27 @@ static void drum_notes(Rectangle body, bool left, float f)
     }
 }
 
+static void meal_pose(const Game *g, const Art *art, int who, Rectangle body, Color tint);
+
 void draw_celebration(const Game *g, const Art *art, int who, Rectangle body, Color tint)
 {
     bool left = meal_left(g,who);
-    float f = celebration_frame(g,who);
+    float salute = games_cheer_frame(g,who);
+    if (salute >= 0 && (who == DAVE || who == JUDY || who == HARRY || (who >= FRANK && who <= BILL))) {
+        // The plain fish have the happy double skip at the end of a
+        // meal instead of a separate cheer clip.
+        meal_pose(g,art,who,body,tint);
+        return;
+    }
+    float f = salute >= 0 ? salute : celebration_frame(g,who);
     if (who == NEPTUNE || who == MAN_RAY) {
         // Both cheers are stored at two-thirds size to fit the cast sheet.
         body.y -= body.height*.5f;
         body.height *= 1.5f;
     }
-    if (who == PUFF) inflate(art,body,left,f,tint);
+    if (who == PUFF && salute < 0) inflate(art,body,left,f,tint);
     else draw_actor(art,who,body,left,tint);
-    if (who == PLANKTON) drum_notes(body,left,f);
+    if (who == PLANKTON && salute < 0) drum_notes(body,left,f);
 }
 
 static void icon(Texture2D tex, Vector2 center, float size, float angle, float alpha)
@@ -197,10 +208,66 @@ static MealMotion motion(int who, float f)
     return (MealMotion){bite,chew,jump,tilt,squash};
 }
 
-void draw_meal(const Game *g, const Art *art, int who, Rectangle body)
+// Lift the can from beside the diner and tip its rim to the lips twice.
+// The label stays upright in both facings. All distances are local to the
+// figure: no pointer, screen position, meal reward or wish bubble involved.
+static GiftProp tin(int who, int can, float f, Vector2 lip, float h, bool left)
+{
+    MealMotion m = motion(who,f);
+    float up = ramp(f,0,5), finish = ramp(f,17,22);
+    float size = h*(who == MAN_RAY ? .34f : .42f)*(1-finish)*ramp(f,0,2);
+    float reach = .43f-.22f*m.bite+.06f*m.chew;
+    float down = .18f+.27f*(1-up)+.06f*m.chew;
+    float angle = -18*m.bite+10*m.chew;
+    if (can == CAN_MILK) {
+        // The bottle is already tilted 21 degrees in its icon.
+        angle = (left ? -21 : 21)-47*m.bite;
+        reach = .31f+.11f*m.chew;
+        down = .45f-.17f*m.bite+.25f*(1-up);
+    }
+    if (who == PEARL || who == GENE || who == MAN_RAY || who == LARRY) down += .08f;
+    if (is_bot(who)) {
+        reach = 0;
+        down = -.29f-.21f*m.chew;
+    }
+    Vector2 center = {lip.x+size*reach,lip.y+size*down};
+    return (GiftProp){center,angle,size,.5f};
+}
+
+void games_rig_can(const Game *g, const Art *art, int who, Vector2 feet, float height, float scale)
+{
+    float f = games_bite_frame(g,who);
+    if (f >= 22) return;
+    int can = g->games_street[who].can-1;
+    Vector2 lip = art->cast->anchor[who];
+    if (who == SPONGEBOB)
+        lip = (Vector2){height*art->cast->sponge_mouth.x,height*art->cast->sponge_mouth.y};
+    bool left = g->walkers[who].left;
+    GiftProp p = tin(who,can,f,lip,height,left);
+    // In front of the mouth card, behind the closer fin, fingers or claw.
+    float z = who == PEARL ? -.51f : who == PUFF || who == MAN_RAY ? -.473f :
+              who == LARRY ? -.465f : who == SPONGEBOB ? -.482f : -.479f;
+    float turn = p.angle*DEG2RAD, c = cosf(turn), s = sinf(turn);
+    rlCheckRenderBatchLimit(4);
+    rlSetTexture(art->cans[can].id);
+    rlBegin(RL_QUADS);
+    rlColor4ub(255,255,255,255);
+    for (int i = 0; i < 4; ++i) {
+        float u = i >= 2, v = i == 1 || i == 2;
+        float dx = (u-.5f)*p.size, dy = (v-.5f)*p.size;
+        rlTexCoord2f(left ? 1-u : u,v);
+        rlVertex3f(feet.x+scale*(p.grip.x+dx*c-dy*s),feet.y+scale*(p.grip.y+dx*s+dy*c),z);
+    }
+    rlEnd();
+    rlSetTexture(0);
+}
+
+static void meal_pose(const Game *g, const Art *art, int who, Rectangle body, Color tint)
 {
     const Meal *meal = &g->meals[who];
-    float f = meal_frame(g,who);
+    bool can = games_biting(g,who);
+    float salute = games_cheer_frame(g,who);
+    float f = can ? games_bite_frame(g,who) : salute >= 0 ? 25+salute*21/CELEBRATION_TICKS : meal_frame(g,who);
     bool left = meal_left(g,who);
     float side = left ? -1 : 1;
     float h = body.height;
@@ -249,7 +316,7 @@ void draw_meal(const Game *g, const Art *art, int who, Rectangle body)
     float angle = tilt*side;
     feet.y -= lift*h;
     if (rigged || f < 2 || f >= 46) {
-        draw_actor(art,who,body,left,WHITE);
+        draw_actor(art,who,body,left,tint);
     } else {
         bool closed = (f >= 6 && f < 13) || (f >= 18 && f < 25);
         Texture2D tex;
@@ -294,11 +361,12 @@ void draw_meal(const Game *g, const Art *art, int who, Rectangle body)
         Rectangle dest = {feet.x,feet.y,width,height};
         Vector2 origin = {width*pivot,height};
         if (g->day.fur_ticks[who])
-            fur_sprite(art->cast,who,tex,src,dest,origin,angle,WHITE,
+            fur_sprite(art->cast,who,tex,src,dest,origin,angle,tint,
                        (Vector2){width*75/h,height*75/h},false);
-        else DrawTexturePro(tex,src,dest,origin,angle,WHITE);
+        else DrawTexturePro(tex,src,dest,origin,angle,tint);
     }
 
+    if (salute >= 0 || (can && (rigged || f >= 22))) return;
     if (f < 29) {
         // Mouth anchors measured on the unmirrored portraits, relative to
         // the feet. Apply the same lean and squash as the character.
@@ -312,6 +380,13 @@ void draw_meal(const Game *g, const Art *art, int who, Rectangle body)
         float x = side*width*lips[who].x, y = height*lips[who].y;
         float c = cosf(angle*DEG2RAD), s = sinf(angle*DEG2RAD);
         Vector2 mouth = {feet.x+x*c-y*s,feet.y+x*s+y*c};
+        if (can) {
+            int kind = g->games_street[who].can-1;
+            GiftProp p = tin(who,kind,f,(Vector2){0},h,left);
+            Vector2 point = {mouth.x+side*p.grip.x,mouth.y+p.grip.y};
+            icon(art->cans[kind],point,p.size,side*p.angle,1);
+            return;
+        }
         if (who == SPONGEBOB) {
             Vector2 lip = art->cast->sponge_mouth;
             mouth = (Vector2){feet.x+side*h*lip.x,feet.y+h*lip.y};
@@ -358,4 +433,9 @@ void draw_meal(const Game *g, const Art *art, int who, Rectangle body)
         p.y += size*.1f;
         icon(art->ui[UI_HEART],p,size*(.32f+.1f*beat(f,35,42)),side*7,fade);
     }
+}
+
+void draw_meal(const Game *g, const Art *art, int who, Rectangle body)
+{
+    meal_pose(g,art,who,body,WHITE);
 }

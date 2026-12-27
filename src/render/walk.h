@@ -47,6 +47,19 @@ typedef struct {
     FishingTrail trail; // Only the leader advances the shared target.
 } Walker;
 
+// Only the current stride ever enters Walker. Dropping this invitation
+// leaves a regular stroll that can finish its step, even between tiles.
+enum { GAMES_WALK = 24 };
+typedef enum { GAMES_IDLE, GAMES_APPROACH, GAMES_WAIT, GAMES_BITE, GAMES_SALUTE } GamesPhase;
+typedef struct {
+    GamesPhase phase;
+    Object venue;
+    Cell mark, route[GAMES_WALK];
+    int facing, remaining, ticks, retries;
+    int can, ticket; // Can + 1 and the credited delivery number, zero for a gathering.
+    int round, place; // Order among guests; zero for the judge.
+} GamesVisit;
+
 enum { GARY_RANGE = 5, GARY_PACE = 40, GARY_TRANSFER = SIM_HZ };
 typedef struct {
     Vector2 position; // Fractional grid coordinates at Gary's foot.

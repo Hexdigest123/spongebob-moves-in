@@ -105,6 +105,7 @@ typedef struct {
     Texture2D glass[KIND_COUNT], shadow[KIND_COUNT], spill;
     Texture2D glass_reverse[KIND_COUNT]; // Lit lettering for the alternate facing
     Texture2D food[FOOD_COUNT], crops[FOOD_COUNT][3], people[RESIDENT_COUNT];
+    Texture2D cans[CAN_COUNT];
     Texture2D gary_portrait, stan_portrait, stan_figure, flake;
     Texture2D garden_closed;
     Texture2D growing[TREE_TYPES];

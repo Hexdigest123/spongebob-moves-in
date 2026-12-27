@@ -3,6 +3,7 @@
  * depth in separate transparent cells, then place each cell in the normal
  * street draw order. A character's depth never leaks onto another one. */
 #include "game.h"
+#include "render/games_street.h"
 #include "render/hunt.h"
 #include "render/rides.h"
 
@@ -26,6 +27,7 @@ static int sheet_cell(int slot)
 enum { GARY_HEIGHT = 38, GARY_SHELL = 108 };
 enum { IDLE, WALK, ACTION, SPECIAL, SPONGE_EAT };
 enum { BOT_DANCE = 2, BOT_SHORT, BOT_FALL, BOT_EAT, BOT_CHEER };
+enum { JUDGE_CHEER = 5, JUDGE_GIMMIE };
 static const struct {
     const char *name;
     float height, scale, floor, frames_per_tile;
@@ -127,6 +129,7 @@ bool cast_init(Cast *cast)
             ok = ok && r->clips[ACTION].count == DRUM_CYCLE && r->body_triangles < r->triangles;
         if (i == SQUILLIAM)
             ok = ok && r->clips[ACTION].count == 56 && r->clips[SPECIAL].count == GROOM_TICKS &&
+                 r->clips[JUDGE_CHEER].count && r->clips[JUDGE_GIMMIE].count &&
                  r->clips[SPONGE_EAT].count == MEAL_TICKS && r->body_triangles < r->triangles &&
                  rig_joint(r,"BN_HEAD") >= 0 && rig_joint(r,"BN_EYES_PUPILS") >= 0;
         if (i == LARRY)
@@ -612,8 +615,21 @@ static bool perform(const Game *g, int slot, int who, const RigData *r, RigMatri
         }
         return false;
     }
-    if (slot == who && g->celebration_left[who]) {
-        float frame = celebration_frame(g,who)/CELEBRATION_TICKS;
+    float salute = slot == who ? games_cheer_frame(g,who) : -1;
+    if (slot == SQUILLIAM && games_judging(g)) {
+        // Gimmie: one open-handed gesture before his cheer.
+        float frame = (g->games_street[who].ticks+alpha)/GAMES_CALL;
+        rig_sample(r,JUDGE_GIMMIE,frame*(r->clips[JUDGE_GIMMIE].count-1),bones);
+        return false;
+    }
+    if (slot == who && (g->celebration_left[who] || salute >= 0)) {
+        float f = salute >= 0 ? salute : celebration_frame(g,who);
+        float frame = f/CELEBRATION_TICKS;
+        if (salute >= 0 && (who == SQUILLIAM || who == PUFF || is_officer(who) || is_bot(who))) {
+            int clip = who == SQUILLIAM ? JUDGE_CHEER : is_bot(who) ? BOT_CHEER : ACTION;
+            rig_sample(r,clip,frame*(r->clips[clip].count-1),bones);
+            return false;
+        }
         if (who == SPONGEBOB || who == SANDY) {
             rig_sample(r,SPECIAL,frame*r->clips[SPECIAL].count,bones);
             return who == SANDY || g->day.work[SANDY].phase == WORK_SPAR;
@@ -629,7 +645,7 @@ static bool perform(const Game *g, int slot, int who, const RigData *r, RigMatri
             return who == KRABS;
         }
         if (who == PLANKTON) {
-            rig_sample(r,ACTION,celebration_frame(g,who),bones);
+            rig_sample(r,ACTION,f,bones);
             center_plankton(r,bones);
             return true;
         }
@@ -646,9 +662,10 @@ static bool perform(const Game *g, int slot, int who, const RigData *r, RigMatri
         rig_receive(r,bones,who,frame,g->receiving[who].food == CAPSIZE);
         return false;
     }
-    if (slot == who && g->meals[who].left && actor_eats_on_rig(who)) {
+    if (slot == who && actor_eats_on_rig(who) && (g->meals[who].left || games_biting(g,who))) {
         int clip = who == SPONGEBOB || who == SQUILLIAM ? SPONGE_EAT : is_bot(who) ? BOT_EAT : SPECIAL;
-        rig_sample(r,clip,meal_frame(g,who)*r->clips[clip].count/MEAL_TICKS,bones);
+        float f = g->meals[who].left ? meal_frame(g,who) : games_bite_frame(g,who);
+        rig_sample(r,clip,f*r->clips[clip].count/MEAL_TICKS,bones);
         return false;
     }
     if (is_bot(who)) {
@@ -735,8 +752,8 @@ static bool perform(const Game *g, int slot, int who, const RigData *r, RigMatri
     Gait gait = g->gait[who];
     float phase = gait.distance + gait.speed*(alpha-1);
     float weight = gait.weight*gait.weight*(3-2*gait.weight);
-    if (who == SQUIDWARD && (outside || preview || g->clarinet_left)) {
-        float phrase = preview ? now :
+    if (who == SQUIDWARD && (outside || preview || g->clarinet_left || salute >= 0)) {
+        float phrase = preview ? now : salute >= 0 ? salute :
                        g->clarinet_left ? CLARINET_TICKS-g->clarinet_left+alpha :
                        g->parade_ticks+alpha;
         // The instrument, the blowing mouth and both sets of fingers were
@@ -1036,8 +1053,8 @@ static void officer_head(Cast *cast, const Game *g, int who, const RigMatrix *he
                          float x, float y, float scale, float width)
 {
     int face = g->moods[who].face;
-    if (g->meals[who].left) {
-        float frame = meal_frame(g,who);
+    if (g->meals[who].left || games_biting(g,who)) {
+        float frame = g->meals[who].left ? meal_frame(g,who) : games_bite_frame(g,who);
         face = (frame >= 4 && frame < 12) || (frame >= 16 && frame < 23) ? 5 : FACE_HAPPY;
     } else if (g->police_grin) {
         // A left-facing pose mirrors the whole card. Aim the eyes in local
@@ -1176,12 +1193,12 @@ static void gene_face(const Art *art, const Game *g, const RigMatrix *head, Crit
 {
     Face face = g->moods[GENE].face;
     if (notes.active) face = notes.stern ? FACE_ANNOYED : FACE_NORMAL;
-    else if (g->meals[GENE].left) {
-        float f = meal_frame(g,GENE);
-        bool sip = recipe_drink(g->meals[GENE].food);
+    else if (g->meals[GENE].left || games_biting(g,GENE)) {
+        float f = g->meals[GENE].left ? meal_frame(g,GENE) : games_bite_frame(g,GENE);
+        bool sip = g->meals[GENE].left && recipe_drink(g->meals[GENE].food);
         bool open = sip ? f >= 3 && f < 28 : (f >= 2 && f < 7) || (f >= 14 && f < 20);
         face = open ? FACE_HAPPY : FACE_NORMAL;
-    } else if (g->celebration_left[GENE]) face = FACE_HAPPY;
+    } else if (g->celebration_left[GENE] || games_cheer_frame(g,GENE) >= 0) face = FACE_HAPPY;
     if (face != FACE_HAPPY && face != FACE_ANNOYED) return;
     Texture2D portrait = art->expressions[GENE][face-1];
     Rectangle src = face == FACE_HAPPY ? (Rectangle){69,67,21,20} : (Rectangle){51,31,44,30};
@@ -1223,6 +1240,8 @@ static void man_ray_face(const RigData *r, RigMatrix *pose, Face face)
 
 static void render_slot(const Art *art, const Game *g, int slot)
 {
+    bool can = slot < RESIDENT_COUNT && games_biting(g,slot) && actor_eats_on_rig(slot);
+    float salute = slot < RESIDENT_COUNT ? games_cheer_frame(g,slot) : -1;
     Cast *cast = art->cast;
     int who = actor(cast,slot);
     const RigData *r = &cast->models[is_bot(who) ? BOT_RED : is_officer(who) ? OFFICER_TALL : who];
@@ -1241,14 +1260,15 @@ static void render_slot(const Art *art, const Game *g, int slot)
         if (slot == PREVIEW_JOB) man_ray_face(r,pose,FACE_NORMAL);
         else if (g->meals[who].left && recipe_drink(g->meals[who].food))
             man_ray_sip(r,pose,meal_frame(g,who),meal_left(g,who));
-        else if (!enjoying_meal(g,who) && !street_reaction(g,who) && !bubble_rider(g,who))
+        else if (!can && salute < 0 && !enjoying_meal(g,who) && !street_reaction(g,who) && !bubble_rider(g,who))
             man_ray_face(r,pose,g->moods[who].face);
     }
-    if (slot == PEARL && enjoying_meal(g,who)) {
+    if (slot == PEARL && (enjoying_meal(g,who) || can || salute >= 0)) {
         // The performance clips hang both arms at her sides. Ease out of
         // the hands-on-hips stance for the reach and back after the split.
-        float rest = g->meals[who].left ? (1-g->gait[who].weight)*(1-ease(meal_frame(g,who),0,3)) :
-                     ease(celebration_frame(g,who),CELEBRATION_TICKS-4,CELEBRATION_TICKS);
+        float rest = can || g->meals[who].left ?
+                     (1-g->gait[who].weight)*(1-ease(can ? games_bite_frame(g,who) : meal_frame(g,who),0,3)) :
+                     ease(salute >= 0 ? salute : celebration_frame(g,who),CELEBRATION_TICKS-4,CELEBRATION_TICKS);
         if (rest > 0) {
             RigMatrix idle[48];
             rig_sample(r,IDLE,g->clock.ticks%36000+g->clock.remainder+who*11,idle);
@@ -1335,7 +1355,7 @@ static void render_slot(const Art *art, const Game *g, int slot)
             points[SANDY_RIGHT+i] = points[SANDY_RIGHT];
         }
     }
-    if (slot == SPONGEBOB && g->meals[who].left) {
+    if (slot == SPONGEBOB && (g->meals[who].left || can)) {
         // Follow the deformed drawing rather than the body pivot as he chews.
         Vector2 mouth = {0};
         for (int i = 0; i < 4; ++i) {
@@ -1363,7 +1383,7 @@ static void render_slot(const Art *art, const Game *g, int slot)
                                                    (right-left)/unit,(bottom-top)/unit};
         y -= sink;
     }
-    bool blowing = !receiving && slot == SPONGEBOB && (g->celebration_left[SPONGEBOB] || wand_ride(g));
+    bool blowing = !receiving && slot == SPONGEBOB && (g->celebration_left[SPONGEBOB] || salute >= 0 || wand_ride(g));
     if (who == SPONGEBOB && (props || blowing)) {
         // The wand includes a gripping hand. During sparring, the pads
         // replace both hand quads, but leave the wand itself in place.
@@ -1399,8 +1419,8 @@ static void render_slot(const Art *art, const Game *g, int slot)
         joint.x += lip.y*head->m[0][2]-lip.x*head->m[0][1];
         joint.y += lip.y*head->m[1][2]-lip.x*head->m[1][1];
     }
-    if (slot == PATRICK && g->celebration_left[PATRICK]) {
-        cartwheel(points,r->vertices,x,y,celebration_frame(g,PATRICK));
+    if (slot == PATRICK && (g->celebration_left[PATRICK] || salute >= 0)) {
+        cartwheel(points,r->vertices,x,y,salute >= 0 ? salute : celebration_frame(g,PATRICK));
     } else if (who == PATRICK && g->day.work[PATRICK].phase == WORK_OUTSIDE) {
         // The cheer is airborne in the source clip. Pin the ends of the
         // star's legs to the sand, then map both tips to the moving rim.
@@ -1476,6 +1496,7 @@ static void render_slot(const Art *art, const Game *g, int slot)
         rlPushMatrix();
         rlTranslatef((PEARL_RIGHT%COLS-PEARL%COLS)*SIDE,(PEARL_RIGHT/COLS-PEARL/COLS)*SIDE,0);
         triangles(r,points,0,r->body_triangles,cast->pearl_reverse,false);
+        if (can) games_rig_can(g,art,who,(Vector2){center,y},cast_info[who].height,SS);
         rlPopMatrix();
     }
     if (receiving && !cast->furry[who] && gift_frame(g,who) >= GIFT_CATCH)
@@ -1498,6 +1519,10 @@ static void render_slot(const Art *art, const Game *g, int slot)
     }
     if (is_officer(who))
         officer_head(cast,g,who,&pose[rig_joint(r,"BN_HEAD")],x,y,scale,width);
+    if (can) {
+        Vector2 feet = {center,(cell/COLS*CELL+BASE)*SS};
+        games_rig_can(g,art,who,feet,cast_info[who].height,SS);
+    }
     if (blowing) triangles(r,points,cast->wand_first,r->triangles,cast->wand,false);
     if (props && who == SPONGEBOB) headguard(cast->headguard,points);
     if (props) {

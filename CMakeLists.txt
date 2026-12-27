@@ -43,7 +43,7 @@ add_library(town_view src/render/projection.c src/render/town.c src/render/walk.
     src/render/routines.c src/render/rig_data.c src/render/rig_mood.c src/render/actors.c src/render/school.c
     src/render/fur.c src/render/companions.c src/render/gary.c src/render/life_ring.c
     src/render/hunt.c src/render/net.c src/render/bubble_ride.c src/render/civilian.c src/render/homes.c
-    src/render/rides.c src/render/rides_state.c src/render/winter.c src/render/sports.c)
+    src/render/rides.c src/render/rides_state.c src/render/winter.c src/render/sports.c src/render/games_street.c)
 target_link_libraries(town_view PUBLIC town_core PkgConfig::RAYLIB)
 add_library(town_play src/editor.c src/story.c src/clearing.c src/clear_brush.c src/ui/clearing.c src/ui/cake.c src/ui/menus.c src/ui/widgets.c
     src/ui/production.c src/ui/story.c src/ui/title.c src/ui/pickups.c
@@ -186,11 +186,11 @@ if(BUILD_TESTING)
                   civilian_save civilian_wishes civilian_meal expansion demand city_menu
                   branches branch_jobs branch_save shake_branch_save counter_save counter_mapping branch_render
                   pennants festival festival_save boardwalk boardwalk_play boardwalk_render rides_render sports_render outfits
-                  prizes prizes_play prizes_render winter_render season season_frame games)
+                  prizes prizes_play prizes_render winter_render season season_frame games games_street)
         add_executable(${test}_test tests/${test}_test.c)
         if(test MATCHES "^(save_race|housing|house_walk|house_save|civilian_save|civilian_wishes|expansion|demand|branches|branch_jobs|branch_save|shake_branch_save|counter_save|counter_mapping|pennants|festival|festival_save|outfits|prizes|season|season_frame|games)$")
             target_link_libraries(${test}_test PRIVATE town_core)
-        elseif(test MATCHES "^(households|newcomers|house_land|house_render|civilian_meal|city_menu|branch_render|boardwalk)$")
+        elseif(test MATCHES "^(households|newcomers|house_land|house_render|civilian_meal|city_menu|branch_render|boardwalk|games_street)$")
             target_link_libraries(${test}_test PRIVATE town_play)
         elseif(test MATCHES "^(core|catalog|production|day|day_save|streets|level|fishing|quests|destinations|preferences|selling|workshop|market|orchard|drinks|elapsed|police|kelp|ticki|leash|daily|pearl|allowance|gene|critic|manray|progression|save_recovery|city|terrain|city_route|city_stroke|signed_day|outer_save)$")
             target_link_libraries(${test}_test PRIVATE town_core)
@@ -205,5 +205,5 @@ if(BUILD_TESTING)
     endforeach()
     set_tests_properties(save_race PROPERTIES TIMEOUT 60)
     # These open a hidden window. A runner without a display skips that part.
-    set_tests_properties(boardwalk_play boardwalk_render rides_render prizes_play prizes_render winter_render sports_render PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300)
+    set_tests_properties(boardwalk_play boardwalk_render rides_render prizes_play prizes_render winter_render sports_render games_street PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300)
 endif()

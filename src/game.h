@@ -270,6 +270,7 @@ typedef struct {
     CoinDash coin;
     GaryState gary;
     Winter winter; // Filled by the winter event, drawn in Story towns only.
+    GamesVisit games_street[RESIDENT_COUNT];
     int companion; // Selected leash outing.
     float jelly_side; // Smoothly swing the tethered jellyfish through turns.
     bool jelly_tethered;
@@ -641,6 +642,11 @@ void walk_reset(Game *g);
 void walk_layout_changed(Game *g, int changed_kind);
 void walk_home_arrival(Game *g, int who);
 void walk_step(Game *g, int ticks);
+// Visual invitations only. Call meal once after games_eat succeeds, gather
+// when showing a competition or winner. A declined invitation costs nothing.
+bool games_street_meal(Game *g, int who, int can);
+int games_street_gather(Game *g);
+void games_street_clear(Game *g);
 bool coin_start(Game *g, unsigned seed);
 bool rivalry_start(Game *g);
 bool walk_can_retreat(const Game *g);
