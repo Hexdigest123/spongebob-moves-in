@@ -313,11 +313,15 @@ Ten gifts follow at 60, 120 … 600 bottles and four more at 720, 840, 960 and
 1,080. Click one on the track to take it to B → Decor → Storage. With two
 visits a day of half an hour, a simulated town has ten gifts on day 11 and
 all fourteen on day 19. At local midnight after January 6, production stops
-and no new job can start, even with a panel open. The shooter, Stan and the
-snow leave when the current interaction ends. Running jobs finish and wait for pickup, loaded bottles count
+and no new job can start, even with a panel open. `editor_expire_season_preview`
+returns a first placement to the closed Holidays panel, including before the
+first click or Enter on refocus. Ordinary moves can finish. The shooter, Stan
+and snow leave when the current interaction ends. Running jobs finish and wait for pickup, loaded bottles count
 and gifts that were reached go to storage by themselves. What was won stays.
 Uncollected jobs pay automatically when the next event starts, including
-any outfit earned by the job. A full wallet leaves the coins and XP due
+any outfit earned by the job. If a gift arrives then, its Storage notice
+takes priority over the greeting and the outfit banner still appears.
+A full wallet leaves the coins and XP due
 until there's room. This also covers the last load and completed treat goal.
 The event returns each December with a new counter and new goals. Changing
 the computer's date never pays anything twice.
@@ -1588,6 +1592,10 @@ The maximum `SEAS` payload is 2,828 bytes (25 fields, header, checkpoint
 and up to 97 words per event for seven events). Only a town that has had an
 event carries this part. Keep `SeasonId` and every job, goal and reward
 index stable. Unnamed tables cannot incur or redeem debts.
+In an older ended winter, 10/10 treats still on goal 4 mean the wallet
+blocked payment. `season_date` settles that goal before the next opening.
+Even when it only records a debt the town becomes dirty. Decoding and
+previewing a slot leave progress and rewards untouched.
 `tests/season_debt_test.c` uses two test tables with different prizes, pay
 and building sizes. Only tables with `launch_currency` opt into the
 mandatory launch and story checks. Winter earns zero before the

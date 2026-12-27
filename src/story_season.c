@@ -15,16 +15,20 @@ static void turn_page(Game *g)
 {
     FirstDay *d = &g->day;
     int stored = prizes_stored(d,-1);
+    int goal = d->season.goal;
     Payout before = {d->kitchen.coins,d->kitchen.xp,d->jelly};
     SeasonChange change = season_date(d,g->local_date);
+    // An old completed goal can turn into a debt without changing the wallet.
+    if (d->season.goal != goal) g->dirty = true;
     if (d->kitchen.coins != before.coins || d->kitchen.xp != before.xp || d->jelly != before.jelly)
         g->dirty = true;
     int won = prizes_stored(d,-1)-stored;
     const SeasonDef *def = season_def(d);
-    if (change == SEASON_STARTED) editor_message(g,def->opening);
-    else if (won) editor_message(g,TextFormat("%s%d %s in Build > Decor > Storage.",
-                                              change == SEASON_ENDED ? "The event is over! " : "",won,
-                                              won == 1 ? "gift is" : "gifts are"));
+    // An opening can collect last winter's work. Tell the player where the gift went.
+    if (won > 0) editor_message(g,TextFormat("%s%d %s in Build > Decor > Storage.",
+                                            change == SEASON_ENDED ? "The event is over! " : "",won,
+                                            won == 1 ? "gift is" : "gifts are"));
+    else if (change == SEASON_STARTED) editor_message(g,def->opening);
     else if (change == SEASON_ENDED) editor_message(g,"The event is over!");
     if (change != SEASON_ENDED) {
         g->dirty |= change != SEASON_SAME || won;
@@ -196,6 +200,7 @@ void season_live(Game *g, int ticks, bool waiting)
 {
     if (g->mode != STORY || ticks <= 0) return;
     g->dirty |= season_close(&g->day,g->local_date,0);
+    editor_expire_season_preview(g);
     if (calm(g,waiting)) turn_page(g);
     street(g,ticks);
     if (calm(g,waiting)) speak(g);

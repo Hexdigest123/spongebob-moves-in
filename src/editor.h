@@ -4,6 +4,7 @@
 #include "game.h"
 
 void editor_action(Game *game, Action action);
+bool editor_expire_season_preview(Game *game);
 void editor_save_failed(Game *game, bool switching);
 void editor_cake(Game *game, const Art *art, ActionType action);
 void destination_open(Game *g, int map);
