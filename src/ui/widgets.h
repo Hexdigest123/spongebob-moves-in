@@ -97,6 +97,10 @@ void full_panel(Ui *ui);
 // Keep drawing and pointer tests on the same fitted layout.
 enum { TOAST_TEXT = 700, TOAST_PAD = 28 };
 typedef struct { float toast_text; bool compact_discovery; } PickupHud;
+static inline Rectangle level_notice_box(bool second)
+{
+    return (Rectangle){212,view_bounds().y+109,847,second ? 123 : 58};
+}
 static inline Rectangle discovery_box(bool compact)
 {
     return compact ? (Rectangle){464,525,352,72} : (Rectangle){392,510,496,87};
