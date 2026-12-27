@@ -712,6 +712,64 @@ static void full_wallet(void)
     CHECK(day.kitchen.coins == paid.kitchen.coins && day.kitchen.xp == paid.kitchen.xp);
 }
 
+// The original writer could end winter with ten treats and no payment or debt.
+static void ended_treats(void)
+{
+    start(G_TREATS);
+    season_told(&day);
+    bake(TOAST,9);
+    day.kitchen.coins = INT_MAX;
+    day.kitchen.stock[TOAST] = 0;
+    int oven = job_slot(OVEN,0);
+    CHECK(day_start(&day,oven,TOAST));
+    day_advance(&day,recipes[TOAST].seconds*SIM_HZ,false);
+    CHECK(day_collect(&day,oven) && day.season.done == 10 && day.season.goal == G_TREATS);
+    day.season.over = 1;
+    day.season.told = 0;
+    uint8_t old[DAY_SAVE_BYTES];
+    size_t size = day_encode(&day,old);
+    CHECK(size >= 112 && !memcmp(old+size-112,"SEAS",4));
+    int xp = day.kitchen.xp;
+    uint32_t *due = &day.season.owed[SEASON_WINTER][SEASON_GOAL_PAY+G_TREATS];
+    // Room immediately, a debt carried into December, first open in December,
+    // or the wallet stays full through another whole winter.
+    for (int when = 0; when < 4; ++when) {
+        CHECK(day_decode(&day,old,size) && day_town(&day,&town));
+        CHECK(day.season.over && day.season.done == 10 && !*due && day.kitchen.coins == INT_MAX-10);
+        reload();
+        if (when == 1 || when == 3) {
+            CHECK(season_date(&day,20270108) == SEASON_SAME);
+            CHECK(day.season.goal == G_AGAIN && !day.season.done && *due == 1);
+            reload();
+        }
+        if (when) {
+            CHECK(season_date(&day,20271201) == SEASON_STARTED);
+            reload();
+            CHECK(*due == 1 && day.season.goal == G_ATTIC && !day.season.done);
+        }
+        if (when == 3) {
+            CHECK(season_date(&day,20280107) == SEASON_ENDED);
+            reload();
+            CHECK(*due == 1);
+        }
+        CHECK(day.kitchen.coins == INT_MAX-10 && day.kitchen.xp == xp);
+        for (int i = 0; i < 10; ++i) {
+            Cell c = room(GAS_LAMP);
+            CHECK(day_begin_build(&day,&town,(Object){GAS_LAMP,c.x,c.y},0));
+        }
+        CHECK(day.kitchen.coins == INT_MAX-260);
+        reload();
+        CHECK(day.kitchen.coins == INT_MAX-260 && day.kitchen.xp == xp);
+        int date = when == 3 ? 20280108 : when ? 20271202 : 20270110;
+        for (int i = 0; i < 3; ++i) {
+            CHECK(season_date(&day,date) == SEASON_SAME);
+            reload();
+            CHECK(day.season.goal == (when ? G_ATTIC : G_AGAIN) && !day.season.done && !*due);
+            CHECK(day.kitchen.coins == INT_MAX-10 && day.kitchen.xp == xp+25);
+        }
+    }
+}
+
 /* ---- saves ---------------------------------------------------------------- */
 
 static void put32(uint8_t *p, uint32_t v)
@@ -1085,6 +1143,7 @@ int main(void)
     offline_rewind();
     full_storage();
     full_wallet();
+    ended_treats();
     combined_jobs();
     prize_codes();
     damaged();

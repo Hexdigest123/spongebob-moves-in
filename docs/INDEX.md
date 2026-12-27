@@ -1571,6 +1571,10 @@ The maximum `SEAS` payload is 2,828 bytes (25 fields, header, checkpoint
 and up to 97 words per event for seven events). Only a town that has had an
 event carries this part. Keep `SeasonId` and every job, goal and reward
 index stable. Unnamed tables cannot incur or redeem debts.
+In an older ended winter, 10/10 treats still on goal 4 mean the wallet
+blocked payment. `season_date` settles that goal before the next opening.
+Even when it only records a debt the town becomes dirty. Decoding and
+previewing a slot leave progress and rewards untouched.
 `tests/season_debt_test.c` uses two test tables with different prizes, pay
 and building sizes. Only tables with `launch_currency` opt into the
 mandatory launch and story checks. Winter earns zero before the

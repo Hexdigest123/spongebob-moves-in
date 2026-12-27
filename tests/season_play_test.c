@@ -838,6 +838,30 @@ static void summer(void)
     CHECK(!memcmp(&now,&day->season,sizeof now) && season_days_left(day,20261224) == 37);
 }
 
+// A closed winter can still owe the tenth treat. Save the debt even if no coins fit.
+static void ended_treats(void)
+{
+    found(true,true);
+    skip_to(G_TREATS);
+    day->season.over = 1;
+    day->season.done = 10;
+    day->kitchen.coins = INT_MAX;
+    int xp = day->kitchen.xp;
+    uint32_t *due = &day->season.owed[SEASON_WINTER][SEASON_GOAL_PAY+G_TREATS];
+    save_town(0);
+    open_town(0,20270107);
+    CHECK(game.dirty && day->season.goal == G_AGAIN && !day->season.done && *due == 1);
+    CHECK(day->kitchen.coins == INT_MAX && day->kitchen.xp == xp);
+    reopen(20271201);
+    CHECK(day->season.goal == G_ATTIC && *due == 1);
+    day->kitchen.coins -= 250;
+    game.dirty = false;
+    live(1);
+    CHECK(game.dirty && !*due && day->kitchen.coins == INT_MAX && day->kitchen.xp == xp+25);
+    reopen(20271201);
+    CHECK(!*due && day->kitchen.coins == INT_MAX && day->kitchen.xp == xp+25);
+}
+
 static void full_storage(void)
 {
     found(true,true);
@@ -1485,6 +1509,7 @@ int main(int argc, char **argv)
         midnight();
         panel_cutoff(NULL);
         summer();
+        ended_treats();
         full_storage();
         neighbors();
         busy();

@@ -220,6 +220,12 @@ SeasonChange season_date(FirstDay *day, int today)
         finish(day);
         return SEASON_ENDED;
     }
+    // Older winters kept the tenth treat on expiry if the goal couldn't pay.
+    // Settle it before begin() replaces the progress, even on a direct jump to December.
+    const Season *s = &day->season;
+    const SeasonDef *last = season_def(day);
+    if (s->over && s->done && last && s->goal < last->goal_count && last->goals[s->goal].type == GOAL_TREATS)
+        settle_goal(day);
     for (int id = NO_SEASON+1; id < SEASON_COUNT; ++id) {
         const SeasonDef *def = definition(id);
         if (!def) continue;
