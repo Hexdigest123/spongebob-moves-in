@@ -152,8 +152,9 @@ growing its kelp costs 12. A matching civilian order pays 55.
 Flower pots: open the Flower Shop and place the first six for free.
 At 15 occupied civilian homes and 100 civilian meals you can have 12 pots.
 You can have 18 at 25/200, 24 at 35/300, 30 at 45/400, 36 at 55/500,
-42 at 65/600, 48 at 75/700, 54 at 85/800, 60 at 95/900 and 66 at 105/1000.
-From pot 37, use the tabs in Manage pots. Pots 49-66 are on page three.
+42 at 65/600, 48 at 75/700, 54 at 85/800, 60 at 95/900, 66 at 105/1000
+and 72 at 115/1100. From pot 37, use the tabs in Manage pots.
+Pots 49-72 are on page three.
 Each pot after the first six costs 400 coins. Choose Build >
 Gifts or Manage pots. Each new pot earns 5 XP. Moving a pot keeps its crop.
 With a paid pot, Shift-click Flower or Cup Coral to choose how many to
@@ -161,22 +162,23 @@ plant and check the total. Shift-click a ripe plant to collect all that
 fit. Both Shift actions cover all pages. Locate in the recipe book finds
 a pot with the requested crop or an empty pot for planting.
 The first pot holds 40 of each ingredient. Each extra pot adds 10 spaces,
-up to 690 Flowers and 690 Cup Coral with 66 pots.
+up to 750 Flowers and 750 Cup Coral with 72 pots.
 You can expand pots, gardens and orchards without buying another shop.
 Placing pot seven requires Wave 44 or later (BBCI). Placing pot 13
 requires Wave 50 or later (BBCN). Back up before switching builds.
 Garden plots: earn 3 extra spaces at 5 occupied civilian homes and 20
 civilian meals, 6 total at 10/50, 12 at 15/100, 24 at 25/200, 36 at
 35/300, 48 at 45/400, 60 at 55/500, 72 at 65/600, 84 at 75/700,
-96 at 85/800, 108 at 95/900 and 120 at 105/1000. With all 12 Story plots,
-you can have 132 plots and store 1,330 of each crop.
+96 at 85/800, 108 at 95/900, 120 at 105/1000 and 132 at 115/1100.
+With all 12 Story plots, you can have 144 plots and store 1,450 of
+each crop.
 Choose a garden plot in Build. Available Story plots come first at their
 usual prices. Each City plot costs 400 coins. No second shop is required.
 The first City plot needs Wave 35 or later (BBC9).
 The seventh City plot uses BBCG and requires Wave 42 or later, even if
 some Story plots are still locked. The thirteenth City plot requires
 Wave 48 or later (BBCL). Back up before switching builds.
-The Seed Shop shows up to 24 plots per page. Plots 121-132 are on page six.
+The Seed Shop shows up to 24 plots per page. Plots 121-144 are on page six.
 Shift actions reach all pages.
 With a City plot placed, Shift-click a crop at the Seed Shop or any plot.
 Use -/+ to choose how many to plant and check the total before paying.
@@ -193,12 +195,13 @@ up to six trees of each kind. At 15 occupied civilian homes and 100 meals
 you can buy up to 12 of each kind. At 25/200 you can plant 18 each, at
 35/300 24 each, at 45/400 30 each, at 55/500 36 each, at 65/600
 42 each, at 75/700 48 each, at 85/800 54 each and at 95/900 60 each.
-At 105 occupied homes and 1,000 meals you can plant 66 each, 264 in all.
+At 105 occupied homes and 1,000 meals you can plant 66 each.
+At 115 occupied homes and 1,100 meals you can plant 72 each, 288 in all.
 Find ripe tree favors a crop that fits. Click a tree or its bubble for 2-6 fruit.
 The whole crop waits if it won't fit. Moving a tree keeps the crop and timer.
 Each fruit stack holds at least six fruit per matching tree. Twelve orange
-trees give room for 72 oranges, even with one market. With 66 trees
-of a kind the pantry holds 396 of that fruit.
+trees give room for 72 oranges, even with one market. With 72 trees
+of a kind the pantry holds 432 of that fruit.
 Order bananas while cakes and Sea Salt are cooking. Start freezers in
 groups to leave enough bananas for the Bakery.
 Planting a seventh tree of any one kind requires Wave 43 or later (BBCH).
@@ -216,6 +219,8 @@ Buying City plot 97, planting tree 55 of one kind or placing pot 55
 requires Wave 68 or later (BBCb, lowercase b).
 Buying City plot 109, planting tree 61 of one kind or placing pot 61
 requires Wave 71 or later (BBCd, lowercase d).
+Buying City plot 121, planting tree 67 of one kind or placing pot 67
+requires Wave 74 or later (BBCf, lowercase f).
 Back up before switching builds.
 On a crowded street, look between Speed and Finds for activity timers
 and rewards. You can claim them even with a full fruit pantry.

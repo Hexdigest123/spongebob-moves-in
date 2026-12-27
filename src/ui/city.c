@@ -90,13 +90,13 @@ static void milestones(const Ui *ui, CityProgress p)
                        plots == PLOT_COUNT+CITY_PLOTS ? TextFormat("All %d plots placed!",plots) :
                        wishes ? TextFormat("+1 at %d Story wishes",wishes) :
                        TextFormat("%d coins per City plot",CITY_PLOT_PRICE);
-    label(ui,TextFormat("Plots: %d Story + %d City  /  %s",story,extra,hint),903,247,506,22,UI_HONEY);
+    label(ui,TextFormat("Plots: %d Story + %d City  /  %s",story,extra,hint),903,247,506,22,UI_CREAM);
     int trees = city_tree_allowance(p);
     const char *orchard = day_built(&g->day,MARKET_LOT) ?
         TextFormat("Trees: %d Story + %d City  /  %d of %d planted",STORY_TREES,trees,
                    day_trees(&g->day,-1),STORY_TREES+trees) :
         TextFormat("Open Barg'N-Mart for up to %d trees",STORY_TREES+trees);
-    label(ui,orchard,903,270,506,22,UI_HONEY);
+    label(ui,orchard,903,270,506,22,UI_CREAM);
     int paid = city_pot_allowance(p), pots = day_slots(&g->day,POTS);
     const char *gifts;
     if (!day_built(&g->day,FLOWER_LOT))
@@ -106,7 +106,7 @@ static void milestones(const Ui *ui, CityProgress p)
         gifts = TextFormat("Pots: %d free + %d at %d coins  /  %d of %d placed",
                            POT_COUNT,paid,CITY_POT_PRICE,pots,POT_COUNT+paid);
     else gifts = TextFormat("Pots: %d of %d free pots placed",pots,POT_COUNT);
-    label(ui,gifts,903,293,506,22,UI_HONEY);
+    label(ui,gifts,903,293,506,22,UI_CREAM);
 }
 
 static int shop_index(const Game *g, int kind)

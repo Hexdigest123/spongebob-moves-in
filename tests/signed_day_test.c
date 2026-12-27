@@ -38,10 +38,10 @@ static void plot_words(void)
     plot_mask_set(&mask,128,true);
     CHECK(mask.words[0] == (UINT64_C(1)<<63) && mask.words[1] == (mask.words[0] | 1));
     CHECK(mask.words[2] == 1 && !plot_mask_fits(mask,128) && plot_mask_fits(mask,EXTRA_PLOTS));
-    plot_mask_set(&mask,131,true); // Planting includes the three opening plots.
-    CHECK(!plot_mask_fits(mask,EXTRA_PLOTS) && plot_mask_fits(mask,132));
+    plot_mask_set(&mask,143,true); // Planting includes the three opening plots.
+    CHECK(!plot_mask_fits(mask,EXTRA_PLOTS) && plot_mask_fits(mask,144));
     plot_mask_set(&mask,128,false);
-    CHECK(mask.words[2] == 8 && plot_mask_has(mask,64) && plot_mask_has(mask,127));
+    CHECK(mask.words[2] == (UINT64_C(1)<<15) && plot_mask_has(mask,64) && plot_mask_has(mask,127));
     PlotMask before = mask;
     plot_mask_set(&mask,PLOT_MASK_BITS,true);
     plot_mask_set(&mask,UINT_MAX,false);
