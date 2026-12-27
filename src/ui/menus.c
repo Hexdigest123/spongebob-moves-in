@@ -160,6 +160,7 @@ static const char *place_problem(PlaceResult result)
     case PLACE_PATH: return "A path is in the way";
     case PLACE_FULL: return "The town is full";
     case PLACE_INVALID: return "Can't be placed";
+    case PLACE_PLANKS: return "Plots and trees need sand, not planks";
     case PLACE_OK: break;
     }
     return NULL;

@@ -1048,10 +1048,10 @@ static CityId buy_shop_number(Station s, int number)
 {
     int kind = chain_kind(s);
     CHECK(kind >= 0);
-    int width = city_owned(city,(Cell){TOWN_SIZE,0}) ? TOWN_SIZE+DAY_EDGE : TOWN_SIZE;
-    while (city_owned(city,(Cell){width,0})) width += DAY_EDGE;
-    for (int y = 0; y < TOWN_SIZE; ++y)
-        for (int x = 0; x < width; ++x) {
+    int height = TOWN_SIZE;
+    while (city_owned(city,(Cell){0,height})) height += DAY_EDGE;
+    for (int y = 0; y < height; ++y)
+        for (int x = 0; x < TOWN_SIZE; ++x) {
             if (on_counter_street(x,y,footprints[kind])) continue;
             Cell at = {x,y};
             if (city_branch_check(city,&town,s,at,0,0) == PLACE_OK)
@@ -1426,9 +1426,9 @@ static size_t numbered_roundtrip(const char *magic)
 
 static void add_homes(size_t count, bool leave_site)
 {
-    int width = TOWN_SIZE+(count >= 115 ? 4 : count >= 105 ? 3 : count >= 95 ? 2 : 0)*DAY_EDGE;
-    for (int y = TOWN_SIZE-2; y >= 0 && city_home_count(city) < count; --y)
-        for (int x = width-2; x >= 0 && city_home_count(city) < count; --x) {
+    int height = TOWN_SIZE+(count >= 115 ? 4 : count >= 105 ? 3 : count >= 95 ? 2 : 0)*DAY_EDGE;
+    for (int y = height-2; y >= 0 && city_home_count(city) < count; --y)
+        for (int x = TOWN_SIZE-2; x >= 0 && city_home_count(city) < count; --x) {
             if (on_counter_street(x,y,footprints[CIVILIAN_HOME])) continue;
             if (!city_house_buy(city,&town,(Cell){x,y},1)) continue;
             if (!leave_site || city_home_count(city) < count) city_houses_away(city,HOUSE_BUILD,false);
@@ -2927,9 +2927,9 @@ int main(void)
             if (growers) for (int j = 31; j < 37; ++j) add_pot(j);
             later_sites(8,75,700,growers ? "BBCV" : version,"BBCW");
             version = "BBCW";
-            // Fit older shops to the east, leaving the counter street free.
+            // Fit older shops to the south, leaving the counter street free.
             if (number >= 9) day.kitchen.coins = 550000;
-            for (int row = 0; row < (number == 8 ? 3 : 4); ++row) clear_parcel(4,row);
+            for (int column = 0; column < (number == 8 ? 3 : 4); ++column) clear_parcel(column,4);
         }
         if (number >= 9) {
             clear_parcel(-1,3);
@@ -2940,7 +2940,7 @@ int main(void)
                   city_orchard_capacity(city,&day) == 216 && city_pot_limit(city,&day) == 54);
         }
         if (number >= 10) {
-            for (int row = 0; row < 4; ++row) clear_parcel(5,row);
+            for (int column = 0; column < 4; ++column) clear_parcel(column,5);
             later_sites(10,95,900,version,"BBCa");
             version = "BBCa";
             CHECK(city_plot_limit(city,&day) == day_plot_limit(&day)+108 &&
@@ -2948,7 +2948,7 @@ int main(void)
         }
         if (number >= 11) {
             day.kitchen.coins = 550000;
-            for (int row = 0; row < 4; ++row) clear_parcel(6,row);
+            for (int column = 0; column < 4; ++column) clear_parcel(column,6);
             later_sites(11,105,1000,version,"BBCc");
             version = "BBCc";
             CHECK(city_plot_limit(city,&day) == day_plot_limit(&day)+120 &&
@@ -2956,7 +2956,7 @@ int main(void)
         }
         if (number == 12) {
             day.kitchen.coins = 750000;
-            for (int row = 0; row < 4; ++row) clear_parcel(7,row);
+            for (int column = 0; column < 4; ++column) clear_parcel(column,7);
             later_sites(12,115,1100,version,"BBCe");
             version = "BBCe";
             CHECK(city_plot_limit(city,&day) == day_plot_limit(&day)+132 &&

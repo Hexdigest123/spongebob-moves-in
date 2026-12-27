@@ -109,7 +109,8 @@ static void check_expansion(void)
     CHECK(city_parcel_count(game.city) == 4 && !city_parcel_count(NULL));
     CHECK(!city_parcel_origin(game.city,4,&origin) && !city_parcel_origin(NULL,0,&origin));
     fast = (Game){.mode=SANDBOX,.fast=true,.jellies.seed=739};
-    const Cell added[] = {{0,1},{-1,1},{-2,1},{1,0},{1,-1},{1,-2},{3,1},{4,1}};
+    // The last parcel is a boardwalk section, the others are sand.
+    const Cell added[] = {{0,1},{-1,1},{-2,1},{1,0},{1,-1},{1,-2},{1,3},{1,4},{3,1},{4,1}};
     enum { purchases = sizeof added / sizeof *added };
     unsigned expanded = 0, sandbox = 0;
     for (int t = 0; t < 60*60*SIM_HZ; ++t) {

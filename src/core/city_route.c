@@ -82,7 +82,7 @@ static uint64_t remaining(Cell c, const Target *t)
     return d && !t->exact ? d-1 : d;
 }
 
-// For long trips, bound the distances at which a road can possibly help.
+// For long trips, bound the distances at which a road or planks can possibly help.
 // Cap this work by the length of the trip: local routes in big towns need
 // only the ordinary Manhattan heuristic and never scan the parcel list.
 static void road_range(Target *t, const City *city, Cell start)
@@ -96,7 +96,7 @@ static void road_range(Target *t, const City *city, Cell start)
     for (size_t i = 0; i < city->count; ++i) {
         const CityParcel *p = &city->parcels[i];
         for (int j = 0; j < CITY_CELLS; ++j) {
-            if (!(p->edits[j] & CITY_ROAD)) continue;
+            if (!((p->edits[j] | p->planks) & CITY_ROAD)) continue;
             Cell c = {p->at.x*DAY_EDGE+j%DAY_EDGE,p->at.y*DAY_EDGE+j/DAY_EDGE};
             uint64_t d = remaining(c,t);
             if (d < t->road_min) t->road_min = d;

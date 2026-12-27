@@ -400,9 +400,9 @@ static void crowd(CrowdStart start)
     day.kitchen.coins = 500000;
     for (int p = 0; p*9 < CROWD; ++p) {
         CityQuote q;
-        CHECK(city_quote(city,(Cell){4+p,0},&q) && city_purchase(city,q));
+        CHECK(city_quote(city,(Cell){0,4+p},&q) && city_purchase(city,q));
         for (int j = 0; j < CITY_CELLS; ++j) {
-            Cell c = {(4+p)*DAY_EDGE+j%DAY_EDGE,j/DAY_EDGE};
+            Cell c = {j%DAY_EDGE,(4+p)*DAY_EDGE+j/DAY_EDGE};
             if (!city_obstacle(city,c)) continue;
             CHECK(city_clear(city,c,0));
             day.outer_cleared = true;
@@ -414,7 +414,7 @@ static void crowd(CrowdStart start)
     int distinct = 0;
     for (int i = 0; i < CROWD; ++i) {
         if (!city_work_slots(city,&day)) city_houses_away(city,HOUSE_BUILD,false);
-        Cell at = {TOWN_SIZE+3*(i/3),3*(i%3)};
+        Cell at = {3*(i%3),TOWN_SIZE+3*(i/3)};
         CHECK(city_house_buy(city,&town,at,0));
         if (legacy && i < OLD) {
             // This save predates explicit looks. Even an identical seed on

@@ -1,5 +1,6 @@
 /* Signed Story rendering and picking. Synthetic CPU masks, no window or audio. */
 #include "editor.h"
+#include "core/boardwalk.h"
 #include "render/lighting.h"
 #include "render/scenery.h"
 #include "render/shadows.h"
@@ -43,6 +44,8 @@ static void setup(void)
             game.day.outer_cleared = true;
         }
     }
+    // The shop at (34,2) stands half on sand and half on the boardwalk.
+    CHECK(city_ground(game.city,(Cell){36,2}) == GROUND_PLANKS);
     CHECK(game.day.signed_layout && day_town(&game.day,&game.town));
     for (int k = 0; k < KIND_COUNT; ++k) {
         art.objects[k] = (Texture2D){.id=k+1,.width=100,.height=100};

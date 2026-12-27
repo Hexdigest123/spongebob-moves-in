@@ -389,7 +389,8 @@ parcels. The first seven purchases cost 10, 50, 160, 240, 400, 700 and
 purchase 56 onward. Quest 40039 pays back the first 10 coins and grants
 25 XP once. Older 16-parcel towns keep all 12 purchases. Their next one
 costs 7,200. Buying early can delay Dave and the Bakery; the free
-Pineapple still pays rent.
+Pineapple still pays rent. Six parcels in the east are boardwalk sections
+instead of sand, and the ten around them are water and never for sale (HEX-283).
 
 The original 36×36 map and all new parcels share one view. Story sites,
 homes, shops, gardens, orchards, decorations and lights can span purchased
@@ -2072,6 +2073,41 @@ allows 640 Story objects (577 in use) while Sandbox still accepts 512.
 Check both sides of each gate, all 270 jobs, signed moves, both purchase
 orders against a twelfth shop and once-only harvests in
 `tests/{branches,shake_branch_save,counter_save,expansion,city_menu,production,pantry,signed_day,day,camera_sim}_test.c`.
+
+**Boardwalk (HEX-283):** Every City has a strip of six sections from the
+start, bought or not. Each is one 9×9 parcel in the same column C, at rows
+−1 to 4, numbered 1 to 6 from the north. Column C+1 at rows −2 to 5 and
+the parcels (C,−2) and (C,5) are water and shore and are never sold. C is
+the first column from 4 on where the town owns none of these 16 parcels.
+It is computed when a town is created, imported or loaded, and nothing
+the player can buy moves it. Sand that an older version sold there can,
+at the next load. The first section stores C in the save for good.
+
+A section needs an earlier land purchase and shares an edge with the
+town's land or another section. It costs what the next parcel of sand
+would and counts as a purchase. Planks walk like a road. They take no
+asphalt, garden plots or fruit trees (`PLACE_PLANKS`). Everything else
+that fits may stand on them, or half on sand. A new section comes with
+the supplied debris instead of wild plants. Clear it with the usual jobs,
+brush or cake.
+
+| What to find | Path | Context |
+|---|---|---|
+| Strip, ground and land for sale | `src/core/{boardwalk.h,boardwalk.c,city.h,city.c,city_internal.h,city_route.c,town.h}`, `src/ui/menus.c` | `city_boardwalk` returns the column, one bit per owned section and their count. `city_ground` is the one source for sand, planks, locked planks and water at a cell; `CityParcel.planks` caches it for `step_cost`. `city_quote` prices sand and sections alike. `CityQuote.section` tells them apart and `city_land_status` says why a parcel has no price. |
+| Debris | `src/catalog.{h,c}` (`DECK_BUCKET` to `DECK_STACK`, `deck_debris`), `src/core/{boardwalk.c,day.c}`, `src/render/landscape.c`, `tools/boardwalk_layout.py`, `assets/moves-in/shared/frames/debrisdeco/valentines_debris{01..10}.png`, `docs/runtime-assets.tsv` | `Debris.csv` DIDs 2300–2309 and the 118 pieces on `DebrisPlacement.csv` slot DIDs 42–47. `city_root_kind` gives the piece at a cell, on locked sections too, and `city_base_kind` ignores clearing. Run `python3 -I tools/boardwalk_layout.py` with the full local import to check the six maps against the spreadsheets. |
+| Checks | `tests/boardwalk_test.c`, `CMakeLists.txt` | Both purchase orders, sand from older versions, buildings across the shore, each kind of debris once with a reload in between, residents and civilians on planks, `BBCg` and damaged files. |
+
+`BBCg` (HEX-283) starts with the first boardwalk section, with or without
+civilian homes. `src/core/city_save.c` keeps the `BBCf` layout and limits
+and inserts the column C as LE32 at layout offset 32, between the fifth
+plot word and the home count. It writes every count from the homes on,
+even when zero. Sections are ordinary parcel records at rows −1 to 4 of
+column C and keep their place in the purchase order. On load, the first one
+must find the strip at C given only the sand before it, and no sand may
+follow it onto the strip. Reject a file without any section, one that isn't
+connected, asphalt, plots or trees on planks and debris the section never
+had. Towns without a section keep writing `BBC2` to `BBCf` unchanged. A later
+version that they can reach should store 0 for the column.
 
 **Neighborhood Food Festival (HEX-588, HEX-585):** At 15 occupied civilian
 homes and 100 civilian meals, open City → Projects. A round costs nothing

@@ -2,6 +2,7 @@
 #define TOWN_CITY_INTERNAL_H
 
 #include "core/city.h"
+#include "core/boardwalk.h"
 #include "core/housing.h"
 #include "core/branches.h"
 #include "core/counter.h"
@@ -17,6 +18,7 @@ enum {
 
 typedef struct {
     Cell at;
+    uint8_t planks; // CITY_ROAD on a boardwalk section, else zero.
     uint8_t edits[CITY_CELLS];
     uint8_t roots[CITY_CELLS]; // Generated kind + 1; independent of the mutable clear bits.
     CityId occupant[CITY_CELLS]; // Rebuilt from placements, never serialized.
@@ -38,6 +40,8 @@ struct City {
     CityParcel *parcels;
     size_t count, capacity;
     size_t *lookup; // open-addressed parcel index + 1, two slots per capacity
+    int boardwalk; // Parcel column of the strip. Saved once a section is owned.
+    unsigned sections; // Owned sections, as in Boardwalk.
     CityRecord *records; // ID order, compacted after removals
     size_t used, reserved;
     Cell *paving; // Coordinates toggled by live road strokes, never serialized.
@@ -63,9 +67,16 @@ bool city_pennant_restore(City *city, const Town *town, CityPennant pennant);
 bool city_pennants_valid(const City *city, const Town *town);
 
 // Replay already paid purchases without debiting the wallet a second time.
+// Older versions sold sand anywhere. Until the town owns a section, sand on
+// the strip moves it east; from then on the strip refuses sand.
 bool city_extend(City *city, Cell parcel);
+bool city_extend_section(City *city, Cell parcel);
+// Internal queries take parcel coordinates. Sections count from 1; 0 is none.
+int boardwalk_section(const City *city, Cell parcel);
+CityGround boardwalk_ground(const City *city, Cell parcel);
+int boardwalk_debris(int section, int x, int y); // Kind at a cell of its parcel, or -1.
 bool city_connected(const City *city);
-// Live traversal cost: blocked 0, paved 1, sand 3.
+// Live traversal cost: blocked 0, paved or planks 1, sand 3.
 int city_step_cost(const City *city, Cell cell);
 // Zero-initialize for one route search. A purchase can move the parcels.
 enum { CITY_STEP_SIDE = 16 };

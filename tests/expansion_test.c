@@ -226,8 +226,7 @@ static void start_home(void)
         int extra = i-12*11;
         Cell at = extra < 0 ? (Cell){3+3*(i%11),33-3*(i/11)} :
                              (Cell){extra%TOWN_SIZE,TOWN_SIZE-1-extra/TOWN_SIZE};
-        if (extra >= TOWN_SIZE*TOWN_SIZE)
-            at = (Cell){TOWN_SIZE+extra%DAY_EDGE,TOWN_SIZE-1-(extra-TOWN_SIZE*TOWN_SIZE)/DAY_EDGE};
+        if (extra >= TOWN_SIZE*TOWN_SIZE) at.y = extra/TOWN_SIZE;
         if (city_house_check(city,&town,at,0,0) != PLACE_OK) continue;
         if (!city_work_slots(city,&day)) city_houses_away(city,HOUSE_BUILD,false);
         CHECK(city_house_buy(city,&town,at,0));
@@ -262,7 +261,7 @@ static void serve_until(uint64_t meals)
     }
 }
 
-static void open_east(int row);
+static void open_south(int column);
 
 static void switch_towns(void)
 {
@@ -346,7 +345,7 @@ static void switch_towns(void)
     save(b,"BBC6");
     load(b,115,1100,13);
     // The next goal only previews another location. It adds no suppliers.
-    open_east(3); // The original sand fits 118 homes.
+    open_south(3); // The original sand fits 118 homes.
     grow(125);
     serve_until(1199);
     stage(city_progress(city),13);
@@ -503,8 +502,8 @@ static void expansion_start(int homes, int meals)
 static Object supplier_site(int kind)
 {
     // Prefer the north end so new households can still fit in the south.
-    for (int y = 0; y < TOWN_SIZE; ++y)
-        for (int x = 0; x < TOWN_SIZE+DAY_EDGE; ++x) {
+    for (int y = 0; y < TOWN_SIZE+DAY_EDGE; ++y)
+        for (int x = 0; x < TOWN_SIZE; ++x) {
             Object plot = {kind,x,y};
             if (city_check_story(city,&town,plot,-1,0) == PLACE_OK) return plot;
         }
@@ -538,8 +537,8 @@ static void later_gardens(int steps)
     for (int i = 1; i <= 12; ++i) plant_next(400,i);
     for (int step = 2; step <= steps; ++step) {
         int homes = 5+10*step, meals = 100*step;
-        if (step == 10) open_east(3);
-        if (step == 11) open_east(2);
+        if (step == 10) open_south(3);
+        if (step == 11) open_south(2);
         grow(homes-1);
         serve_until(meals-1);
         CHECK(!city_plot_price(city,&day));
@@ -711,7 +710,7 @@ static void single_orchard(int homes, int meals, int limit, const char *before, 
 {
     // One kind can require a newer reader long before the orchard is full.
     expansion_start(homes,meals);
-    if (homes >= 115) open_east(0); // The homes leave no lot for the market.
+    if (homes >= 115) open_south(0); // The homes leave no lot for the market.
     CHECK(day_build(&day,&town,supplier_site(MARKET)) && city_sync_story(city,&town));
     for (int i = 0; i < limit; ++i) buy_tree(supplier_site(APPLE_TREE));
     grower_save(before);
@@ -722,12 +721,12 @@ static void single_orchard(int homes, int meals, int limit, const char *before, 
     city_free(city);
 }
 
-static void open_east(int row)
+static void open_south(int column)
 {
     CityQuote quote;
-    CHECK(city_quote(city,(Cell){4,row},&quote) && city_purchase(city,quote));
+    CHECK(city_quote(city,(Cell){column,4},&quote) && city_purchase(city,quote));
     for (int i = 0; i < DAY_EDGE*DAY_EDGE; ++i) {
-        Cell at = {TOWN_SIZE+i%DAY_EDGE,row*DAY_EDGE+i/DAY_EDGE};
+        Cell at = {column*DAY_EDGE+i%DAY_EDGE,TOWN_SIZE+i/DAY_EDGE};
         if (!city_obstacle(city,at)) continue;
         CHECK(city_clear(city,at,0));
         day.outer_cleared = true;
@@ -743,8 +742,8 @@ static void later_orchards(int steps)
     for (int step = 2; step <= steps; ++step) {
         if (step > 2) {
             int homes = 5+10*(step-1), meals = 100*(step-1);
-            if (step == 10) open_east(3); // The first 216 trees leave too few sites for homes.
-            if (step == 11) open_east(2);
+            if (step == 10) open_south(3); // The first 216 trees leave too few sites for homes.
+            if (step == 11) open_south(2);
             grow(homes-1);
             serve_until(meals-1);
             if (step == 3) grow(homes);
@@ -931,7 +930,7 @@ static void later_pots(int steps)
     for (int i = 0; i < 12; ++i) buy_pot(i,supplier_site(FLOWER_POT));
     for (int step = 2; step <= steps; ++step) {
         int homes = 5+10*step, meals = 100*step, n = 6*step;
-        if (step == 10) open_east(3);
+        if (step == 10) open_south(3);
         grow(homes-1);
         serve_until(meals-1);
         if (step == 2) serve_until(meals);
@@ -1127,7 +1126,7 @@ static void full_growers(int homes, int meals, int steps, bool branches)
     day.wishes[KRABS].served = day.growth_orders = 150;
     if ((steps >= 8 && branches) || steps >= 10) {
         // The original sand lacks enough contiguous sites for all these shops.
-        for (int row = 0; row < (steps >= 9 ? 4 : 2); ++row) open_east(row);
+        for (int column = 0; column < (steps >= 9 ? 4 : 2); ++column) open_south(column);
     }
     CHECK(day_build(&day,&town,supplier_site(MARKET)) && city_sync_story(city,&town));
     CHECK(day_build(&day,&town,supplier_site(FLOWER_SHOP)) && city_sync_story(city,&town));

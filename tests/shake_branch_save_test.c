@@ -417,8 +417,8 @@ static Object garden_site(void)
                 Object o = {GARDEN,x,(22+row)%TOWN_SIZE};
                 if (city_check_story(city,&town,o,-1,0) == PLACE_OK) return o;
             }
-    for (int y = 0; y < DAY_EDGE; ++y)
-        for (int x = TOWN_SIZE; x < TOWN_SIZE+2*DAY_EDGE; ++x) {
+    for (int y = -DAY_EDGE; y < 0; ++y)
+        for (int x = 0; x < 2*DAY_EDGE; ++x) {
             Object o = {GARDEN,x,y};
             if (city_check_story(city,&town,o,-1,0) == PLACE_OK) return o;
         }
@@ -765,14 +765,11 @@ static void clear_parcel(int x, int y)
 
 static void more_homes(size_t homes, int meals, bool leave_site)
 {
-    int width = TOWN_SIZE;
     // The parcel for 115 homes borders the one for 105. A new town needs both.
-    for (int column = 4; column <= 5 && homes >= (size_t)(65+10*column); ++column) {
-        if (!city_owned(city,(Cell){column*DAY_EDGE,0})) clear_parcel(column,0);
-        width = (column+1)*DAY_EDGE;
-    }
-    for (int y = 0; y < TOWN_SIZE && city_home_count(city) < homes; ++y)
-        for (int x = 0; x < width && city_home_count(city) < homes; ++x) {
+    for (int column = 0; column < 2 && homes >= (size_t)(105+10*column); ++column)
+        if (!city_owned(city,(Cell){column*DAY_EDGE,-1})) clear_parcel(column,-1);
+    for (int y = -DAY_EDGE; y < TOWN_SIZE && city_home_count(city) < homes; ++y)
+        for (int x = 0; x < TOWN_SIZE && city_home_count(city) < homes; ++x) {
             if (!city_house_buy(city,&town,(Cell){x,y},1)) continue;
             if (!leave_site || city_home_count(city) < homes) city_houses_away(city,HOUSE_BUILD,false);
         }

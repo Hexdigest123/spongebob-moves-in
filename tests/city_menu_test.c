@@ -687,13 +687,12 @@ static void grow_to(size_t homes, int meals)
 {
     City *city = game.city;
     // Keep x=27..35 clear for growers. Buy another parcel for each ten homes.
-    for (int row = 0; !city_branch_count(city) && homes > 85u+10u*row; ++row)
-        if (!city_owned(city,(Cell){TOWN_SIZE,row*DAY_EDGE})) open_land((Cell){4,row});
-    int end = city_branch_count(city) || homes > 85 ? TOWN_SIZE+DAY_EDGE : TOWN_SIZE-DAY_EDGE;
-    while (city_branch_count(city) && city_owned(city,(Cell){end,0})) end += DAY_EDGE;
-    for (int y = 1; y < TOWN_SIZE && city_home_count(city) < homes; y += 3)
-        for (int x = 1; x < end && city_home_count(city) < homes; x += 2) {
-            if (!city_branch_count(city) && x >= TOWN_SIZE-DAY_EDGE && x < TOWN_SIZE) continue;
+    for (int column = 0; !city_branch_count(city) && homes > 85u+10u*column; ++column)
+        if (!city_owned(city,(Cell){column*DAY_EDGE,TOWN_SIZE})) open_land((Cell){column,4});
+    int end = TOWN_SIZE, side = city_branch_count(city) ? TOWN_SIZE : TOWN_SIZE-DAY_EDGE;
+    while (city_owned(city,(Cell){0,end})) end += DAY_EDGE;
+    for (int y = 1; y < end && city_home_count(city) < homes; y += 3)
+        for (int x = 1; x < side && city_home_count(city) < homes; x += 2) {
             Cell at = {x,y};
             if (city_house_check(city,&game.town,at,1,0) != PLACE_OK) continue;
             CHECK(city_house_buy(city,&game.town,at,1));
@@ -1411,8 +1410,8 @@ static Action place_button(void)
     CHECK(game.branch_preview && game.tool == PLACE);
     game.pinned = true;
     // Keep the northeast strip free for the numbered grills.
-    for (int y = game.branch_station == GRILL ? 0 : 10; y < TOWN_SIZE; ++y)
-        for (int x = 0; x < TOWN_SIZE+3*DAY_EDGE; ++x) {
+    for (int y = game.branch_station == GRILL ? 0 : 10; y < TOWN_SIZE+3*DAY_EDGE; ++y)
+        for (int x = 0; x < TOWN_SIZE; ++x) {
             if (game.branch_moving && city_at(game.city,(Cell){x,y}) == game.branch_moving) continue;
             game.preview.x = x;
             game.preview.y = y;
@@ -1862,9 +1861,9 @@ static void numbered_controls(int last)
     }
 }
 
-static void shop_blocks(int column)
+static void shop_blocks(int row)
 {
-    for (int row = 0; row < 4; ++row) open_land((Cell){column,row});
+    for (int column = 0; column < 4; ++column) open_land((Cell){column,row});
 }
 
 static void shop_progression(void)
