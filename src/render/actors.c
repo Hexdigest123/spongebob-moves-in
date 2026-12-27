@@ -256,7 +256,7 @@ void animate_steps(Game *g, int ticks)
     for (int n = 0; n < ticks; ++n) {
         Vector2 before[RESIDENT_COUNT];
         for (int i = 0; i < RESIDENT_COUNT; ++i) before[i] = g->walkers[i].position;
-        walk_step(g,1);
+        walk_steps_from(g,n,1);
         for (int i = 0; i < RESIDENT_COUNT; ++i) {
             Walker *w = &g->walkers[i];
             Gait *gait = &g->gait[i];

@@ -406,11 +406,14 @@ static CityRoute plan(const City *city, Cell start, Bounds house, SearchMode mod
             start = s.stops[goal].cell;
             ok = append_path(&route,&s,goal);
         }
-        // EXPANDED stops early only at a qualifying entrance. A transfer
-        // or a blocked walk proves that this whole component has no door.
-        if (blocked && ok && mode == EXPANDED &&
-            (goal == SIZE_MAX || !adjacent(start,house) || !entrance_side(start,house)))
-            blocked(&s,s.count,context);
+        // A failed exact search and an expanded search without an entrance
+        // both exhausted the entire component reachable from the start.
+        if (blocked && ok) {
+            bool missed = goal == SIZE_MAX;
+            if (mode == EXPANDED && !missed)
+                missed = !adjacent(start,house) || !entrance_side(start,house);
+            if (missed && (mode == EXPANDED || mode == EXACT)) blocked(&s,s.count,context);
+        }
         free(s.lookup);
         free(s.stops);
         if (!ok || goal == SIZE_MAX) {
@@ -427,9 +430,15 @@ static CityRoute plan(const City *city, Cell start, Bounds house, SearchMode mod
 
 CityRoute city_route_cell(const City *city, Cell start, Cell goal)
 {
+    return city_route_cell_probe(city,start,goal,NULL,NULL);
+}
+
+CityRoute city_route_cell_probe(const City *city, Cell start, Cell goal,
+                               CityBlockedFn blocked, void *context)
+{
     if (!city || !city_step_cost(city,start) || !city_step_cost(city,goal))
         return (CityRoute){.status=CITY_ROUTE_INVALID};
-    return plan(city,start,(Bounds){goal.x,goal.y,goal.x,goal.y,0,false},EXACT,NULL,NULL,NULL);
+    return plan(city,start,(Bounds){goal.x,goal.y,goal.x,goal.y,0,false},EXACT,blocked,context,NULL);
 }
 
 CityRoute city_route(const City *city, Cell start, CityId building)

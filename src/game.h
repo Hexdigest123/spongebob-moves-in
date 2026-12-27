@@ -14,6 +14,7 @@
 #include "core/branches.h"
 #include "core/counter.h"
 #include "core/pennants.h"
+#include "core/snow.h"
 #include "audio.h"
 #include "pickups.h"
 #include <stddef.h>
@@ -654,6 +655,9 @@ void walk_reset(Game *g);
 void walk_layout_changed(Game *g, int changed_kind);
 void walk_home_arrival(Game *g, int who);
 void walk_step(Game *g, int ticks);
+void walk_steps_from(Game *g, int offset, int ticks);
+void snow_walk(Game *g, int offset, bool resume, bool busy[RESIDENT_COUNT]);
+bool snow_stride(Game *g, int who, int duration);
 bool coin_start(Game *g, unsigned seed);
 bool rivalry_start(Game *g);
 bool walk_can_retreat(const Game *g);
@@ -714,9 +718,17 @@ static inline bool showing_gifts(const Game *g)
 {
     return g->gift_tray && !lagoon_tray(g) && day_built(&g->day,FLOWER_LOT);
 }
+// A start can precede the first walking tick. A canceled Fort visit can
+// also have a short trip home after its saved job has already gone away.
+static inline bool snow_assigned(const Game *g, int who)
+{
+    return (unsigned)who < RESIDENT_COUNT &&
+           (g->walkers[who].snow.leg || (g->day.snow.step && snow_job(&g->day,who).ticks));
+}
 static inline bool gift_target(const Game *g, int who, int food)
 {
     return (unsigned)who < RESIDENT_COUNT && gift_recipient(&g->day,food) == who &&
+           !snow_assigned(g,who) &&
            !g->day.gifts[food-BOUQUET].cooldown && resident_available(g,who) && !reacting(g,who) &&
            !bubble_rider(g,who) &&
            !(who == SPONGEBOB && (g->day.work[SANDY].phase == WORK_SPAR || g->day.leash.ticks ||
@@ -724,7 +736,7 @@ static inline bool gift_target(const Game *g, int who, int food)
 }
 static inline bool meal_target(const Game *g, int who)
 {
-    if (g->panel == NO_PANEL) return resident_available(g,who);
+    if (g->panel == NO_PANEL) return resident_available(g,who) && !snow_assigned(g,who);
     return lagoon_tray(g) && g->day.lagoon.phase == LAGOON_STROLL && lagoon_busy(&g->day,who);
 }
 static inline uint64_t civilian_drag_offer(const Game *g, size_t index, const CityHome *h)
@@ -752,6 +764,7 @@ static inline int shore_reaction(const Game *g)
 // recipient into the interaction layer for both drawing and drop tests.
 static inline bool resident_foreground(const Game *g, int who)
 {
+    if (snow_assigned(g,who)) return false;
     int trip = day_trip(&g->day,who);
     return (g->drag_food >= 0 && (day_hungry(&g->day,who) || gift_target(g,who,g->drag_food))) ||
             (who == PATRICK && g->day.builder > 0) ||

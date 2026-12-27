@@ -986,7 +986,8 @@ void story_follow_camera(Game *g)
         else if (who == PLANKTON && d->lab_ticks > 0) lot = CHUMINATOR_LOT;
         else if (day_trip(d,who) >= 0) lot = FIELDS_LOT;
         else if (outing_busy(d,who)) lot = outing_defs[d->outing.kind].lot;
-        int index = lot < 0 ? 0 : day_lot_index(d,lot);
+        int index = snow_job(d,who).phase == WORK_INSIDE ? snow_target(d,&g->town,who) :
+                    lot < 0 ? 0 : day_lot_index(d,lot);
         if (index >= 0 && index < g->town.count) center_building(g,index);
         g->following = 0;
         return;
@@ -1014,7 +1015,7 @@ static void focus_resident(Game *g, int who)
     if (who == -1) {
         for (int i = 1; i <= RESIDENT_COUNT; ++i) {
             int next = (g->focus_who+i) % RESIDENT_COUNT;
-            if (resident_available(g,next) && day_hungry(&g->day,next)) {
+            if (resident_available(g,next) && !snow_assigned(g,next) && day_hungry(&g->day,next)) {
                 who = next;
                 break;
             }
@@ -1069,6 +1070,10 @@ static void focus_resident(Game *g, int who)
     if (locate && !shore) center_resident(g,who);
     Wish w = g->day.wishes[who];
     char text[128];
+    if (snow_assigned(g,who)) {
+        editor_message(g,TextFormat("%s is busy with Snow Wars.",resident_names[who]));
+        return;
+    }
     if (day_hungry(&g->day,who)) {
         tray_reveal(g,w.food);
         Payout offer = day_offer(&g->day,who);

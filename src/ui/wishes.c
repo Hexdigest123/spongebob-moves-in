@@ -448,7 +448,7 @@ void wish_markers(Ui *ui)
         }
         bool gifts = showing_gifts(g);
         int gift = gifts ? shown_gift(g,i) : -1;
-        bool hungry = day_hungry(&g->day,i);
+        bool hungry = !snow_assigned(g,i) && day_hungry(&g->day,i);
         Rectangle box = wish_box(g,i);
         Rectangle meal = meal_cloud_box(g,i);
         bool over_meal = hungry && ui_hover(ui,meal);
@@ -461,7 +461,8 @@ void wish_markers(Ui *ui)
             over_body = ui_hover(ui,(Rectangle){shape.x-margin,shape.y-margin,shape.width+2*margin,shape.height+2*margin}) &&
                         resident_hit(g,i,b,g->pointer,margin);
         }
-        if (over_body && b.y+b.height >= depth && (shore || resident_foreground(g,i) || visible_body(ui,b))) {
+        if (over_body && !(carrying && snow_assigned(g,i)) && b.y+b.height >= depth &&
+            (shore || resident_foreground(g,i) || visible_body(ui,b))) {
             body = i;
             depth = b.y+b.height;
         }

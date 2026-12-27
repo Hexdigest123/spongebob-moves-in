@@ -326,12 +326,18 @@ Choose Put away on a decoration. Build > Decor > Storage places it again for fre
 Esc cancels placement and keeps its original facing in storage. Lights refund coins.
 Decorations won in events arrive in Storage too and stay yours for good.
 Copies of the same kind share a card that shows how many are left.
-Snow Wars opens during winter at level 8 with SpongeBob, Patrick, Squidward
-and Plankton in town. Place both gift trees from Storage. After the first
-three throws, pick two residents for a free Snowball Fight. Finish Plankton's
-invention and the second battle to get Fort Squidward. Place it for free
-and collect rent all year. Put away pauses rent and cancels unfinished visits.
-When winter ends, collect finished jobs. The story resumes next winter.
+
+Snow Wars (Story controls pending)
+Winter, level 8, SpongeBob, Patrick, Squidward and Plankton unlock the story.
+The Pink Coral Tree and Silver Tree are gifts. Four neighbors can throw at
+once in the first battle. In the second, Plankton invents while three throw.
+Each house attack lasts two real minutes plus three seconds of travel each
+way, even at 20x. Moving a target restarts the walk and keeps the work done.
+After the first three attacks, any two of those four, Mr. Krabs and Sandy
+can meet for a free Snowball Fight. Fort Squidward pays rent all year.
+Storage pauses rent and cancels unfinished visits. Unclaimed rewards carry
+over when winter ends. The story resumes next winter.
+
 Sandbox > Build > Seasons holds 17 winter pieces. Use Next to find the Pink Coral
 Tree and Silver Tree on page 2 and Fort Squidward on page 3. F flips everything
 except the Fort. Its cloud snows all year. Back up a Sandbox with these pieces

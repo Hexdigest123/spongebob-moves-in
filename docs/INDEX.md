@@ -281,7 +281,10 @@ It can't be anything the Story sells, which `tests/catalog_test.c` checks.
 Tests of the list define their own `prize_kinds`, so keep that file down to
 the table.
 
-**Snow Wars (HEX-790):** during winter, level 8 with SpongeBob, Patrick,
+**Snow Wars (HEX-790):** rules, dialogue and street performances are
+connected through the job API. The winter calendar, scene queue, panels,
+Fort placement and collection controls still need the desktop integration.
+During winter, level 8 with SpongeBob, Patrick,
 Squidward and Plankton in town opens a separate 18-step story. Each step
 pays 25 coins and 25 XP. The first three throws open repeatable snowball
 fights for any two of those four, Mr. Krabs and Sandy. A fight lasts an
@@ -289,8 +292,8 @@ hour and pays each fighter 65 coins and 14 XP. Both pickups must be claimed
 before the two-minute pause begins. All these clocks use real time at 1×
 and 20×, including time away.
 
-SpongeBob and Patrick give a Pink Holiday Coral Tree and a Silver Christmas
-Tree. Place each from Storage. If the prize list is full, the tree stays
+SpongeBob and Patrick give a Pink Coral Tree and a Silver Tree.
+Place each from Storage. If the prize list is full, the tree stays
 owed and the story continues. Squidward, SpongeBob, Patrick and Plankton
 can all throw at once in quest 3818. The next battle (3830) has six throws
 while Plankton invents at the Chum Bucket. Finish both for the free 2×2
@@ -306,7 +309,17 @@ unfinished visits; completed work still pays. Rent waits in storage and
 pays 180 coins and 2 XP every 24 **production** hours all year. At the
 thaw, active jobs become ready for collection. The next winter resumes
 the unfinished story with a reminder. After the ending, only free fights
-return. The rules build exposes these actions to the winter interface.
+return.
+
+`walk_step` reads each job and reserves places on the live street. Residents
+walk, use a bubble transfer if a long trip or traffic would overrun a leg,
+and throw only after reaching a valid spot. A failed `city_route_cell_probe`
+filters out unreachable alternatives in the same search. If none are left,
+try again in half a second. A pair waits for both fighters. Each indoor visitor
+uses the actual shop or Fort door. `animate_steps` updates gait, winter and
+snowballs once per active tick, including off camera. Only the subsequent
+production update advances the saved job. After an edit call
+`story_layout_changed`; `story_neighbors` rebuilds walkers on load.
 
 **Wishes:** drag a matching meal from the left tray onto a hungry
 resident or their white wish cloud. Click a resident for a brief hint; click
@@ -1528,6 +1541,10 @@ Fort status, x, y, facing and rent, then task, work and travel ticks for
 Squidward, SpongeBob, Patrick and Plankton in that order. On step 14 bit 6
 records the invention and bits 0–5 the throws. The Fort has City ID 1049
 while placed, after the seasonal building and before prizes in the Town.
+The fighter field stays one signed LE32. Only Mr. Krabs, SpongeBob,
+Patrick, Squidward, Sandy and Plankton use bits (0, 1, 3, 4, 5 and 8).
+`fighter_bit` checks the ID before shifting. Routes, aim, shots, reactions
+and snow cover are transient.
 Long assignment timers retain their original units on disk. Convert the
 remaining fraction to desktop ticks on load, rounding up. Reverse the
 conversion on save, rounding down. This preserves existing progress and
@@ -2467,7 +2484,8 @@ product 14. `Resources.csv` lists kelp as non-consumable with Reward Gold 38.
 | Talking Tuna Fish | `src/dialogue.h`, `src/render/{art.h,sprites.c}`, `src/ui/dialogue.c`, `docs/runtime-assets.tsv`, `assets/moves-in/characters/talking-tuna/obb/portraits/Portrait_TalkingTunaFish.png` | HEX-790 · `TUNA_SPEAKER` narrates the “Meanwhile” lines of 3800, 3808 and 3836. The atlas frame is 256×133. |
 | Snow Wars conversations | `src/{dialogue.h,dialogue_lines.c,snow_lines.inc,story.c,editor.c}`, `tests/dialogue_test.c` | HEX-790 · Call `story_talk` with `snow_scene(day)` when the street is free. Finish and Skip acknowledge the current sequence. The 18 introductions, Eureka, ending and farewell use 128 spoken lines in `assets/moves-in/data/localization-data/EN_Sheet1.xml`. The introductions to 3820 and 3824 run into the two recipes; SpongeBob’s Treat Shop suggestion is shortened. |
 | Snow Wars story, free fights and Fort rent | `src/core/{snow.h,snow.c,day.h,day.c,day_parts.c,work.c,season.c,prizes.c,city.c,city_save.c}`, `tests/snow_test.c`, `CMakeLists.txt`, `packaging/controls.txt`, `docs/progression.html` | HEX-790 · `snow_dialogue` gives the next supplied sequence. `snow_told` opens the goal. `snow_task`, `snow_hand`, `snow_target` and `snow_partner` supply the street; `day_job` reports all work. Source: `assets/moves-in/source/obb/assets/Quests/{q_0,q_1}.json` 3800–3838, `assets/moves-in/source/obb/assets/Spreadsheets/export/{Tasks,Recipes,RentOnlyBuildings,Decorations,MicroEvents}.csv` and `assets/moves-in/data/localization-data/EN_Sheet1.xml`. |
-| Snow Wars: throws, duels and snow on houses | `src/render/{snowball.h,snowball.c,actors.c,art.h,rig_mood.c,town.c,lighting.h,lighting.c}`, `src/game.h`, `tools/rigs/export.py`, `assets/desktop/rigs/{spongebob,patrick,squidward,plankton,sandy,krabs}-snow.rig`, `tests/snowball_test.c`, `CMakeLists.txt` | HEX-790 · Once walkers arrive, rules set `Game.snowballs.throwers[who].aim` and `.target` to `AT_HOUSE` and a kind or `AT_RIVAL` and a reciprocal resident. Clear with `NO_AIM`. `snow_spot_cost` and `snow_fight_cost` score positions. `animate_steps` calls `snow_step` after walking, once per active tick. No save data. Each target shares one snow layer across all throwers, clipped to its current elevation. It melts within a minute or clears when `winter.snow` ends. The hidden `snowball_test` accepts `--pictures DIR` or `--clip DIR` (450 PNGs at 30 Hz). |
+| Snow Wars: Story walking, visits and returns | `src/render/{snow_walk.c,walk.c,walk.h,actors.c}`, `src/{game.h,story.c,ui/wishes.c}`, `src/core/city_route.{c,h}`, `tests/{snow_walk,snow,city_route}_test.c`, `CMakeLists.txt` | HEX-790 · `Walker.snow` holds the current destination and doorway state. `walk_steps_from` passes the frame offset to `snow_walk`, which reads `snow_job` and sets both ends of a duel together. `snow_walk_test` checks real jobs, street edits, traffic, all 15 pairs, saves, outer parcels, speed and thaw. `--pictures DIR` and `--clip DIR` capture quest 3818 in a hidden window (600 PNGs at 30 Hz). |
+| Snow Wars: throws, duels and snow on houses | `src/render/{snowball.h,snowball.c,actors.c,art.h,rig_mood.c,town.c,lighting.h,lighting.c}`, `src/game.h`, `tools/rigs/export.py`, `assets/desktop/rigs/{spongebob,patrick,squidward,plankton,sandy,krabs}-snow.rig`, `tests/snowball_test.c`, `CMakeLists.txt` | HEX-790 · On arrival `snow_walk` sets `Game.snowballs.throwers[who].aim` and `.target` to `AT_HOUSE` and a kind or `AT_RIVAL` and a reciprocal resident. Clear with `NO_AIM`. `snow_spot_cost` and `snow_fight_cost` score positions. `animate_steps` calls `snow_step` after walking, once per active tick. No save data. Each target shares one snow layer across all throwers, clipped to its current elevation. It melts within a minute or clears when `winter.snow` ends. The hidden `snowball_test` accepts `--pictures DIR` or `--clip DIR` (450 PNGs at 30 Hz). |
 | Fort Squidward and two winter gifts | `src/{catalog.h,catalog.c,core/prize_kinds.c,platform/loop.c}`, `src/render/{snowball.c,sprites.c,walk.c,lighting.c,shadows.c}`, `assets/desktop/{fort-squidward.png,rigs/fort-squidward.rig}`, `tools/fort_squidward.py`, `tests/{catalog,decor,snowball,winter_render}_test.c`, `docs/runtime-assets.tsv`, `docs/progression.html`, `packaging/controls.txt` | HEX-790 · `FORT_SQUIDWARD` takes 2×2 cells, facing 0. `building_door` uses (115,386) in the 146×408 original. `pose_snowballs` puts the animated sky behind the tower in Story and Sandbox. `PINK_CORAL_TREE` and `SILVER_TREE` are 1×1 flippable prizes. All three are in Sandbox → Seasons. Story jobs, rent and awarding the gifts belong to the rules. |
 | Outfits: names, owners, earned and worn, and the optional save parts (BBF1) | `src/core/{outfits.h,outfits.c,day_parts.c,day_codec.h,day_save.c,day.h,day.c}`, `tests/outfits_test.c`, `CMakeLists.txt` | HEX-279 · Outfit numbers are saved as bits, so append new ones. The two hero costumes aren't in the list. `OUTF` holds the owned and the worn mask. |
 | Outfits on the residents: skins, hats and other parts, moods, portraits and shapes | `src/render/{outfit_art.h,outfit_art.c,actors.c,art.h,sprites.c,town.c,encounters.c,meal.c,hunt.h,hunt.c,net.h,net.c,routines.c,school.c,lighting.c,jellies.c,bubble_ride.c}`, `src/ui/{widgets.h,widgets.c,activities.c,city.c,destination.c,dialogue.c,fields.c,fishing.c,lagoon.c,level.c,outings.c,passport.c,production.c,school.c,tasks.c,tiki_cast.c,title.c,wishes.c,work.c}`, `src/{game.h,platform/loop.c}`, `assets/desktop/rigs/{krabs,spongebob,patrick,squidward}-outfits.rig`, `tools/rigs/{export,model}.py`, `tests/outfit_render_test.c`, `docs/runtime-assets.tsv`, `CMakeLists.txt`. Sources: `Costumes.csv`, the prefabs `SpongeBob_S_{XmasSuit,Cupid,Anchor}`, `Patrick_XmassTree_S` and `Squidward_S_Santa` in `catalog/unity-objects.tsv`, and the true portrait sizes in `data/atlas-data/portraits.json`. | HEX-279, HEX-300 · Each outfit is a row of `looks[]` in `outfit_art.c`. `outfit_art_sync()` reads its files while somebody wears it, and a town without outfits reads none. `resident_dress()` tells what to draw. `resident_box()` stays the body, `resident_shape()` is the box around hat and wings too, and `resident_hit()` tests a point. Show a resident's portrait with `ui_person()`, `ui_figure()` or `resident_picture()`, and an outfit in the wardrobe with `outfit_picture()`. Pajamas, the karate head guard and mitts, the builder's hard hat, Squidward's canoe clothes and film posters go before an outfit. Review with `outfit_render_test --sheets`, `--panels`, `--pictures`, `--film` or `--measure`. |
