@@ -68,6 +68,7 @@ typedef enum {
     ACT_OUTING_PANEL, ACT_OUTING_START, ACT_OUTING_CLAIM,
     ACT_FINDS, ACT_LOCATE_FIND, ACT_CLAIM_FIND, ACT_ADD_FREEZER,
     ACT_STASH_PANEL, ACT_STASH_START, ACT_STASH_CLAIM,
+    ACT_CRITIC_PANEL, ACT_CRITIC_START, ACT_CRITIC_CLAIM,
     ACT_STORE_DECOR, ACT_RESTORE_DECOR, ACT_STORAGE_PAGE,
     ACT_REQUEST_NEXT, ACT_REQUEST_ACCEPT, ACT_REQUEST_CANCEL, ACT_REQUEST_CLAIM,
     ACT_GIFT_TRAY, ACT_GIFT_FIND, ACT_GIFT_DRAG, ACT_GIFT_SLOT, ACT_FLOWER_STATION,
@@ -91,6 +92,8 @@ typedef enum {
 enum { CITY_GROWTH, CITY_DEMAND, CITY_SHOPS, CITY_PROJECTS, CITY_TABS, CITY_ROWS = 4 };
 enum { PROJECT_MENU, PROJECT_LOG, PROJECT_CANCEL };
 const char *gene_review(int edition);
+#define CRITIC_TASK "Inspect the Krusty Krab"
+const char *critic_verdict(int visit);
 enum { ORCHARD_PAGE = 7, STORAGE_PAGE, GIFT_PAGE, HOMES_PAGE, STORED_PER_PAGE = 6 };
 enum { HOUSE_PAGE_SIZE = 4 };
 enum { PLOTS_PER_PAGE = 24, UNPAGED_POTS = 36 };
@@ -236,7 +239,7 @@ typedef struct {
     unsigned long long lesson_start;
     unsigned lesson_seed;
     bool spar_preview;
-    bool movie_preview, stash_preview;
+    bool movie_preview, stash_preview, critic_preview;
     Panel work_return, outing_return, museum_return, event_return;
     int allowance_line;
     unsigned long long allowance_start; // Live tick of this line, including a replay.
@@ -669,6 +672,10 @@ static inline bool judy_returned(const Game *g)
 {
     return g->day.museum_visit && g->day.work[JUDY].phase == WORK_READY &&
            g->walkers[JUDY].venue != MUSEUM_LOT+1 && !g->walkers[JUDY].at_work;
+}
+static inline bool critic_returned(const Game *g)
+{
+    return g->day.critic.phase == CRITIC_READY && g->walkers[GENE].venue != -1 && !g->walkers[GENE].at_work;
 }
 static inline unsigned request_guests(const Game *g)
 {
