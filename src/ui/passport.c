@@ -56,7 +56,7 @@ static Route household(const FirstDay *d, int who)
     int lot = day_home_lot(who);
     if (who == MAN_RAY) return build(d,JAIL_LOT,6);
     if (who == GENE && day_built(d,CINEMA_LOT))
-        return (Route){"Choose Welcome Gene at the Reef Cinema.","Find cinema",{ACT_FIND,CINEMA}};
+        return (Route){"Choose Welcome the critic at the Reef Cinema.","Find cinema",{ACT_FIND,CINEMA}};
     if (who == NEPTUNE || who == PUFF) return museum(d,true);
     if (who == OFFICER_TALL || who == PLANKTON || is_bot(who)) {
         if (who == OFFICER_TALL) return build(d,POLICE_LOT,6);

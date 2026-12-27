@@ -126,6 +126,7 @@ void tiki_button(Ui *ui);
 void tiki_panel(Ui *ui);
 void films_panel(Ui *ui);
 void school_panel(Ui *ui);
+int school_roster_pages(void);
 void lab_panel(Ui *ui);
 void workshop_panel(Ui *ui);
 void police_panel(Ui *ui);

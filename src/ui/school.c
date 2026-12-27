@@ -7,6 +7,11 @@ static const int pupils[] = {DAVE,PATRICK,JUDY,HARRY,SANDY,SPONGEBOB,SQUIDWARD,L
                              BILL,SQUILLIAM,KEVIN,REG};
 enum { PUPILS = sizeof pupils/sizeof *pupils };
 
+int school_roster_pages(void)
+{
+    return 1+(PUPILS-1)/PUPILS_PER_PAGE;
+}
+
 static void caption(const Ui *ui, float x, float y, const char *text, float size, float width, Color color)
 {
     if (!ui->draw) return;
@@ -101,7 +106,7 @@ static void roster(Ui *ui, int kind, uint64_t members, bool current)
 {
     bool trip = kind == FIELD_TRIP;
     int count = pupil_count(members);
-    int pages = trip ? 1+(PUPILS-1)/PUPILS_PER_PAGE : 1;
+    int pages = trip ? school_roster_pages() : 1;
     int page = ui->game->class_page < pages ? ui->game->class_page : pages-1;
     bool paged = pages > 1;
     caption(ui,paged ? 780 : 856,197,trip ? TextFormat(current ? "Mrs. Puff's class  %d/3" : "Pick 1-3 pupils  %d/3",count) :

@@ -481,13 +481,14 @@ int run_game(void) {
             &game,
             "No room to spar. Clear a spot by the Treedome and try again.");
       for (int i = 0; i < RESIDENT_COUNT; ++i) {
-        if (before.work[i].phase != WORK_GOING ||
-            game.day.work[i].phase != WORK_IDLE)
+        if (day_job(&before, i).phase != WORK_GOING ||
+            day_job(&game.day, i).phase != WORK_IDLE)
           continue;
         editor_message(
             &game,
             allowance_member(&before, i) ? "Allowance talk stopped. Clear a path to the Krusty Krab." :
             contest_member(&before, i) ? "Grill contest stopped. Clear a path to the Krusty Krab." :
+            critic_busy(&before, i) ? "Inspection stopped. Clear a path to the Krusty Krab." :
             TextFormat("%s couldn't get through. Clear a path and try again.", resident_names[i]));
         break; // A canceled pair can release both walkers on the same tick.
       }
@@ -602,11 +603,12 @@ int run_game(void) {
             if (before.sites[map][i].ticks > 0 &&
                 game.day.sites[map][i].ticks < 0)
               game.cue = CUE_READY;
-        for (int i = 0; i < RESIDENT_COUNT; ++i)
-          if (before.work[i].phase != game.day.work[i].phase &&
-              (game.day.work[i].phase == WORK_READY ||
-               game.day.work[i].phase == WORK_SPAR_READY))
+        for (int i = 0; i < RESIDENT_COUNT; ++i) {
+          int phase = day_job(&game.day, i).phase;
+          if (day_job(&before, i).phase != phase &&
+              (phase == WORK_READY || phase == WORK_SPAR_READY))
             game.cue = CUE_READY;
+        }
         if (street_ready)
           restaurant_ready_cue(&game, restaurant_ready);
       }

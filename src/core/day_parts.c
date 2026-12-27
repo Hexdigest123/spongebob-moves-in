@@ -47,18 +47,20 @@ static uint32_t checksum(const uint8_t *data, size_t size)
 
 /* ---- the parts ------------------------------------------------------------ */
 
+enum { OUTFITS_BYTES = 8, CRITIC_BYTES = 16 };
+
 // OUTF: two LE32 masks, owned and worn. Bits are Outfit numbers.
 static size_t write_outfits(const FirstDay *day, uint8_t *data)
 {
     if (!day->outfits) return 0;
     put32(data, day->outfits);
     put32(data + 4, day->outfits_worn);
-    return 8;
+    return OUTFITS_BYTES;
 }
 
 static bool read_outfits(FirstDay *day, const uint8_t *data, size_t size)
 {
-    if (size != 8) return false;
+    if (size != OUTFITS_BYTES) return false;
     day->outfits = get32(data);
     day->outfits_worn = get32(data + 4);
     return day->outfits != 0;
@@ -128,6 +130,29 @@ static bool read_homes(FirstDay *day, const uint8_t *data, size_t size)
     return true;
 }
 
+// CRIT: four LE32 numbers for the critic's visits, in the order of CriticVisit.
+static size_t write_critic(const FirstDay *day, uint8_t *data)
+{
+    const CriticVisit *v = &day->critic;
+    if (!v->phase && !v->done) return 0;
+    const int fields[] = {v->phase, v->ticks, v->done, v->cooldown};
+    for (int i = 0; i < 4; ++i) put32(data + 4 * i, (uint32_t)fields[i]);
+    return CRITIC_BYTES;
+}
+
+static bool read_critic(FirstDay *day, const uint8_t *data, size_t size)
+{
+    if (size != CRITIC_BYTES) return false;
+    CriticVisit *v = &day->critic;
+    int *fields[] = {&v->phase, &v->ticks, &v->done, &v->cooldown};
+    for (int i = 0; i < 4; ++i) {
+        uint32_t value = get32(data + 4 * i);
+        if (value > INT_MAX) return false;
+        *fields[i] = (int)value;
+    }
+    return v->phase || v->done;
+}
+
 typedef struct {
     char tag[5];
     // Returns the number of bytes, or zero when there's nothing to keep.
@@ -138,10 +163,11 @@ typedef struct {
 // Append new parts. Raise DAY_PART_BYTES in day_codec.h if they need more room.
 static const DayPart parts[] = {
     {"OUTF", write_outfits, read_outfits},
+    {"CRIT", write_critic, read_critic},
     {"HOME", write_homes, read_homes}
 };
 enum { PART_COUNT = (int)(sizeof parts / sizeof *parts),
-       PART_ROOM = 8 + (RESIDENT_COUNT - KEVIN) * HOME_BYTES }; // Both parts at their fullest.
+       PART_ROOM = OUTFITS_BYTES + CRITIC_BYTES + (RESIDENT_COUNT - KEVIN) * HOME_BYTES };
 _Static_assert(IMAGE_AT + 4 + PART_COUNT * PART_HEADER + PART_ROOM + 4 <= DAY_PART_BYTES,
                "Make room for every part");
 

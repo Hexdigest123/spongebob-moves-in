@@ -211,6 +211,7 @@ static bool same(const FirstDay *a, const FirstDay *b)
            !memcmp(a->cooldown,b->cooldown,sizeof a->cooldown) && a->school.members == b->school.members &&
            !memcmp(&a->lagoon,&b->lagoon,sizeof a->lagoon) && !memcmp(&a->request,&b->request,sizeof a->request) &&
            !memcmp(&a->kitchen,&b->kitchen,sizeof a->kitchen) && a->outfits == b->outfits &&
+           a->outfits_worn == b->outfits_worn && !memcmp(&a->critic,&b->critic,sizeof a->critic) &&
            a->fishing_done == b->fishing_done && day_population(a) == day_population(b);
 }
 
@@ -226,7 +227,8 @@ static void reload(FirstDay *d)
 {
     uint8_t before[DAY_SAVE_BYTES], after[DAY_SAVE_BYTES];
     size_t size = day_encode(d,before);
-    CHECK(size && (memcmp(before,"BBF1",4) == 0) == (placed(d) > 0 || d->outfits));
+    bool parts = placed(d) || d->outfits || d->critic.phase || d->critic.done;
+    CHECK(size && (memcmp(before,"BBF1",4) == 0) == parts);
     if (placed(d)) {
         int count;
         records(before,size,&count);
@@ -634,7 +636,7 @@ static void old_bytes(void)
 
 static void format(FirstDay d)
 {
-    CHECK(DAY_PART_BYTES >= 8+4+16+8+RECORD*(RESIDENT_COUNT-KEVIN)+4);
+    CHECK(DAY_PART_BYTES >= 8+4+16+24+8+RECORD*(RESIDENT_COUNT-KEVIN)+4);
     Town t;
     CHECK(day_town(&d,&t));
     for (int i = 0; i < HOMES; ++i) {
@@ -1186,6 +1188,7 @@ static void lists(void)
     button_at(208+150*(HOMES%5),269+28*(HOMES/5),ACT_BLOCK);
     act(ACT_LEVEL_PAGE,2);
     act(ACT_LEVEL_PAGE,-1);
+    act(ACT_LEVEL_PAGE,INT_MAX);
     CHECK(game.level_page == 1);
     press(747,239,ACT_LEVEL_PAGE);
     CHECK(!game.level_page);
@@ -1199,6 +1202,10 @@ static void lists(void)
 
     act(ACT_SCHOOL_PANEL,FIELD_TRIP);
     CHECK(game.panel == SCHOOL_PANEL && PUPILS_PER_PAGE == 15);
+    act(ACT_CLASS_PAGE,school_roster_pages());
+    act(ACT_CLASS_PAGE,-1);
+    act(ACT_CLASS_PAGE,INT_MAX);
+    CHECK(!game.class_page);
     for (int i = 0; i < HOMES; ++i) {
         int at = 13+i;
         Action hit = button_at(661+98*(at%5),243+58*(at/5),ACT_CLASS_GUEST);
@@ -1659,6 +1666,56 @@ static void encounters(void)
     for (int i = 0; i < HOMES; ++i) CHECK(good_deed_neighbor(homes[i].who));
 }
 
+// An inspection can overlap both shifts, or a trip with the last pupil on the roster.
+static void inspection(void)
+{
+    FirstDay d = settled(full_town());
+    CHECK(day_welcome_gene(&d) && outfit_earn(&d,OUTFIT_SANTA) && outfit_wear(&d,SPONGEBOB,OUTFIT_SANTA));
+    CHECK(day_critic_start(&d) && day_critic_arrive(&d));
+    FirstDay trip = d;
+    uint64_t guests = resident_bit(KEVIN) | resident_bit(RESIDENT_COUNT-1);
+    CHECK(day_school_start(&trip,FIELD_TRIP,guests));
+    reload(&trip);
+    CHECK(trip.school.members == (guests | resident_bit(PUFF)) && day_job(&trip,GENE).phase == WORK_OUTSIDE);
+
+    for (int i = KEVIN; i <= REG; ++i) CHECK(day_work_start(&d,i) && day_work_enter(&d,i));
+    reload(&d);
+    uint8_t bytes[DAY_SAVE_BYTES], swapped[DAY_SAVE_BYTES];
+    size_t size = day_encode(&d,bytes);
+    CHECK(size && !memcmp(bytes,"BBF1",4));
+    size_t parts = 8+get32(bytes+4), critic = parts+4+16, home = critic+24;
+    CHECK(get32(bytes+parts) == 3 && !memcmp(bytes+parts+4,"OUTF",4));
+    CHECK(!memcmp(bytes+critic,"CRIT",4) && !memcmp(bytes+home,"HOME",4));
+    CHECK(records(bytes,size,NULL) == home+8);
+    memcpy(swapped,bytes,size);
+    memcpy(swapped+critic,bytes+home,size-home-4);
+    memcpy(swapped+size-4-24,bytes+critic,24);
+    refuse(swapped,size);
+    refuse_word(bytes,size,home+8,RESIDENT_COUNT);
+
+    play(d);
+    CHECK(game.walkers[KEVIN].lifting && game.walkers[REG].lifting);
+    CHECK(!day_school_start(&game.day,FIELD_TRIP,guests));
+    for (int t = 0; game.day.critic.phase != CRITIC_INSIDE; ++t) {
+        CHECK(t < CRITIC_LOOK_TICKS+TRIP_LIMIT && game.day.critic.phase);
+        walk_step(&game,1);
+        day_advance(&game.day,1,false);
+    }
+    reload(&game.day);
+    play(game.day);
+    CHECK(game.walkers[GENE].at_work && game.walkers[GENE].venue == -1);
+    CHECK(game.walkers[KEVIN].lifting && game.walkers[REG].lifting);
+    CHECK(!(request_guests(&game) & resident_bit(GENE)));
+    CHECK(day_critic_step(&game.day,CRITIC_TICKS+CRITIC_LEAVE_TICKS,false,true));
+    CHECK(day_critic_claim(&game.day,NULL) && !day_critic_claim(&game.day,NULL));
+    CHECK(day_lagoon_visit(&game.day,GENE));
+    reload(&game.day);
+    size = day_encode(&game.day,bytes);
+    CHECK(size && !memcmp(bytes+critic,"CRIT",4));
+    // The lagoon must not look up an invalid inspection phase.
+    refuse_word(bytes,size,critic+8,CRITIC_READY+1);
+}
+
 static void street(void)
 {
     play(settled(opening_town()));
@@ -1691,5 +1748,6 @@ int main(void)
     lists();
     street();
     encounters();
+    inspection();
     return 0;
 }
