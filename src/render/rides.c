@@ -129,6 +129,13 @@ static struct {
     Rectangle extra;
 } trip;
 
+void reset_ride_pose(void)
+{
+    trip.ride = 0;
+    trip.shown = 0;
+    trip.extra = (Rectangle){0};
+}
+
 static float ramp(double ticks) { return (float)fmin(1,fmax(0,ticks/HOP)); }
 
 // When a glove next reaches the ground, from some moment on.
@@ -218,7 +225,7 @@ void pose_rides(const Game *g, const Art *art)
         if (ride->kind == FERRIS_WHEEL && ride->phase == RIDE_ABOARD) taken = ride;
     }
     if (taken) follow(g,taken,cast->rides[FERRIS_WHEEL].clips[0].count);
-    else trip.ride = 0, trip.shown = 0;
+    else reset_ride_pose();
     for (int i = 0; i < RIDE_KINDS; ++i) {
         if (!seen[i] && !on_display(g,i)) continue;
         const float frame = ride_frame(g,cast,i);

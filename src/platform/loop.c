@@ -14,6 +14,7 @@
 #include "render/hunt.h"
 #include "render/outfit_art.h"
 #include "render/party.h"
+#include "render/rides.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -82,6 +83,7 @@ static void reset_session(Game *game) {
   AudioSettings settings = game->sound;
   AudioCue cue = game->cue;
   game_init(game);
+  reset_ride_pose();
   game->sound = settings;
   game->cue = cue;
 }

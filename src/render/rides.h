@@ -7,6 +7,7 @@
 // Rides run on the town's clock, so all rides of a kind show the same moment.
 bool rides_init(Cast *cast);
 void rides_free(Cast *cast);
+void reset_ride_pose(void); // Ride IDs and clock ticks are local to one town.
 void pose_rides(const Game *g, const Art *art); // Called by pose_actors.
 
 Footprint ride_lot(RideKind kind, int facing);

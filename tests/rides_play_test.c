@@ -1338,6 +1338,67 @@ static void recover_rewards(void)
     for (int i = 0; i < SAVE_COUNT; ++i) CHECK(city_slot_delete(paths.towns[i],paths.revisions[i]));
 }
 
+// At 20x the first visitor has already left the glove. In the next
+// town the same ID and visitor still have six seconds to go.
+static void switch_riders(void)
+{
+    SavePaths paths = {0};
+    Mixer silent = {0};
+    seconds = 0;
+    for (int i = 0; i < SAVE_COUNT; ++i) {
+        neighborhood(true);
+        day->saved_at = utc_ticks();
+        day->saved_fast = true;
+        if (i != 2) {
+            CityId wheel_id = city_ride_buy(game.city,&game.town,FERRIS_WHEEL,(Cell){38+i,10},0);
+            CHECK(wheel_id == 4096 && city_ride_start(game.city,wheel_id,PATRICK));
+            CHECK(city_ride_enter(game.city,wheel_id));
+            CHECK(!city_rides_step(game.city,(i ? 8 : 13)*SIM_HZ,true));
+            int outfit = i ? OUTFIT_TREE : OUTFIT_MUMMY;
+            CHECK(outfit_earn(day,outfit) && outfit_wear(day,PATRICK,outfit));
+        }
+        char slot[64];
+        snprintf(slot,sizeof slot,"rides-play-test.town%d",i+1);
+        CHECK(city_slot_save(game.city,slot));
+    }
+    city_free(game.city);
+    choose_town(&game,&paths);
+    Image reference = {0};
+    for (int pass = 0; pass < 2; ++pass) {
+        seconds = 0;
+        game.town_slot = pass ? 0 : 2;
+        game.next_mode = STORY;
+        CHECK(launch(&game,&paths,&silent,&art));
+        game.panel = PAUSE_PANEL;
+        if (pass) go_to(FERRIS_WHEEL);
+        pose_actors(&game,&art);
+        choose_town(&game,&paths);
+        seconds = 1;
+        game.town_slot = 1;
+        game.next_mode = STORY;
+        CHECK(launch(&game,&paths,&silent,&art) && game.fast);
+        go_to(FERRIS_WHEEL);
+        CHECK(ride(FERRIS_WHEEL)->ticks == 6*20*SIM_HZ && !resident_available(&game,PATRICK));
+        pose_actors(&game,&art);
+        CHECK(resident_dress(&art,&game,PATRICK).outfit == OUTFIT_TREE);
+        Image scene = LoadImageFromTexture(art.cast->ride_sheet[FERRIS_WHEEL].texture);
+        CHECK(scene.data && scene.format == PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
+        if (!pass) reference = scene;
+        else {
+            CHECK(scene.width == reference.width && scene.height == reference.height);
+            CHECK(!memcmp(scene.data,reference.data,(size_t)scene.width*scene.height*4));
+            UnloadImage(scene);
+        }
+        simulate(6*SIM_HZ);
+        CHECK(ride(FERRIS_WHEEL)->phase == RIDE_PAYS);
+        CHECK(city_ride_claim(game.city,4096,NULL) && !city_ride_claim(game.city,4096,NULL));
+        choose_town(&game,&paths);
+    }
+    UnloadImage(reference);
+    for (int i = 0; i < SAVE_COUNT; ++i) CHECK(city_slot_delete(paths.towns[i],paths.revisions[i]));
+    seconds = 0;
+}
+
 static void whole_visits(void)
 {
     neighborhood(true);
@@ -1379,6 +1440,7 @@ int main(void)
     CHECK(art_load(&art));
     changing();
     recover_rewards();
+    switch_riders();
     for (int i = 0; i < 4; ++i) {
         CHECK(resize(shapes[i][0],shapes[i][1]));
         screens(shapes[i][0],shapes[i][1]);

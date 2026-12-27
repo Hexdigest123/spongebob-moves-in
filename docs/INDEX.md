@@ -2273,6 +2273,8 @@ nearby cell with a way out. Ordinary home and job doorways use `exit_cell`.
 The visitor can change outfits on the way or aboard. `pose_rider` paints
 the current skin and its attached parts in `WHEEL_RIDER` after Pearl's
 second cell. The ride panel and timers use the current portrait. The same
+ride ID can belong to different towns; `reset_session` clears the glove
+pose so it follows the new town's clock and visitor. The same
 job check excludes Gene's inspection and Squidward's tuxedo search until
 collection. `rides_play` reloads all three slots with pending pay, a second
 ride, the inspection, the search and all 256 prizes, including ID 4095.
