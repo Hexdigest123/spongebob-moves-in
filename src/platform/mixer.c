@@ -88,21 +88,30 @@ static AudioSettings preferences(const char *path)
     return settings;
 }
 
-// Don't repeat a failed write on every frame. The next change or closing the
-// mixer tries again.
-static void save_preferences(Mixer *mixer, const AudioSettings *settings, bool closing)
+static bool write_preferences(const Mixer *mixer, const AudioSettings *settings)
 {
-    if (mixer->saved.muted == settings->muted && !(closing && mixer->unsaved) &&
-        !memcmp(mixer->saved.level, settings->level, sizeof settings->level)) return;
-    mixer->saved = *settings;
-    if (!*mixer->settings_path) return;
     unsigned char b[4 + MIX_COUNT + 1] = "MIX1";
     for (int i = 0; i < MIX_COUNT; i++) b[4 + i] = (unsigned char)settings->level[i];
     b[4 + MIX_COUNT] = settings->muted;
     char tmp[sizeof mixer->settings_path + 4];
     snprintf(tmp, sizeof tmp, "%s.tmp", mixer->settings_path);
+    // Settings are shared by all windows, including their staging path.
+    SaveLock lock;
+    if (save_lock(&lock,mixer->settings_path) != SAVE_LOCKED) return false;
     FILE *f = fopen(tmp, "wb");
-    mixer->unsaved = !f || !save_finish(f, fwrite(b, 1, sizeof b, f) == sizeof b, tmp, mixer->settings_path);
+    bool ok = f && save_finish(f, fwrite(b, 1, sizeof b, f) == sizeof b, tmp, mixer->settings_path);
+    save_unlock(&lock);
+    return ok;
+}
+
+static void save_preferences(Mixer *mixer, const AudioSettings *settings, bool retry)
+{
+    if (!*mixer->settings_path) return;
+    if (!(retry && mixer->unsaved) && mixer->saved.muted == settings->muted &&
+        !memcmp(mixer->saved.level, settings->level, sizeof settings->level)) return;
+    mixer->saved = *settings;
+    mixer->unsaved = !write_preferences(mixer, settings);
+    mixer->retry_in = mixer->unsaved ? 5 : 0;
     if (mixer->unsaved) TraceLog(LOG_WARNING, "Could not save audio settings");
 }
 
@@ -520,7 +529,8 @@ static void school_mix(Mixer *m, const Game *g, bool paused, float volume)
 void mixer_update(Mixer *mixer, const Game *game, bool focused, float dt)
 {
     const AudioSettings *s = &game->sound;
-    save_preferences(mixer, s, false);
+    if (mixer->unsaved) mixer->retry_in -= dt;
+    save_preferences(mixer, s, mixer->retry_in <= 0);
     if (!mixer->ready) return;
     Panel panel = game->panel == SOUND_PANEL ? game->sound_return : game->panel;
     bool title = panel == TITLE_PANEL || panel == NAME_PANEL || panel == DELETE_PANEL;

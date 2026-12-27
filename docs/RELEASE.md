@@ -93,7 +93,7 @@ release, also verify real display, sound, input and save continuity by hand.
   autosave attempts. **Quit without saving** needs a second confirmation.
   The game loads the last committed file and ignores a leftover `.tmp`.
   An unsupported Story slot cannot be opened, replaced or deleted in-game.
-- Each town and the Sandbox layout have an empty `.lck` file next to the
+- Each town, Sandbox layout and audio settings file has an empty `.lck` file next to the
   save. Leave it in place. The operating system releases the lock when
   the writer closes or exits, even after a crash. Backups need only the
   actual saves and settings. If a second window changes or deletes a town,
@@ -101,6 +101,11 @@ release, also verify real display, sound, input and save continuity by hand.
   Sandbox checks that it can read the existing layout while holding the
   lock. Use one window: edits in another supported layout can still be
   overwritten. Close older game builds before playing.
+- The game flushes and syncs each staged file before replacing the old one.
+  Windows uses `_commit` and `MoveFileExA` with `MOVEFILE_REPLACE_EXISTING`
+  and `MOVEFILE_WRITE_THROUGH`. Linux uses `fsync`, `rename` and a best-effort
+  sync of the containing directory. The interruption tests check process
+  crashes and call order; actual power-loss durability depends on storage.
 
 ## Publication and rollback
 

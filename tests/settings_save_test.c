@@ -30,6 +30,7 @@ static bool same(AudioSettings a, AudioSettings b)
 static void cleanup(void)
 {
     remove(SETTINGS);
+    remove(SETTINGS ".lck");
     if (remove(SETTINGS ".tmp")) remove_dir(SETTINGS ".tmp");
 }
 
@@ -83,5 +84,23 @@ int main(void)
     CHECK(!mixer.unsaved && same(preferences(SETTINGS),game.sound));
     start();
     CHECK(game.sound.level[0] == 11 && game.sound.level[3] == 40 && !game.sound.muted);
+
+    // A competing window's lock also protects its in-progress .tmp file.
+    // Once released, an unchanged preference retries without quitting.
+    SaveLock lock;
+    CHECK(save_lock(&lock,SETTINGS) == SAVE_LOCKED);
+    FILE *f = fopen(SETTINGS ".tmp","wb");
+    CHECK(f && fputc('!',f) == '!' && !fclose(f));
+    game.sound.muted = true;
+    frame();
+    CHECK(mixer.unsaved && !preferences(SETTINGS).muted);
+    f = fopen(SETTINGS ".tmp","rb");
+    CHECK(f && fgetc(f) == '!' && fgetc(f) == EOF && !fclose(f));
+    save_unlock(&lock);
+    mixer_update(&mixer,&game,true,4);
+    CHECK(mixer.unsaved && !preferences(SETTINGS).muted);
+    mixer_update(&mixer,&game,true,1);
+    CHECK(!mixer.unsaved && same(preferences(SETTINGS),game.sound));
+    CHECK(!FileExists(SETTINGS ".tmp"));
     return 0;
 }
