@@ -135,6 +135,7 @@ static const Pane panes[KIND_COUNT][4] = {
     [MARTHA_HOME]    = {{75,93,13,6},{85,143,10,5}},
     [TOMMY_HOME]     = {{52,89,8,7},{111,90,8,7},{38,153,7,7},{95,190,7,6}},
     [BILL_HOME]      = {{43,114,7,7},{116,90,7,7},{92,162,7,7}}, // Light blue rims glow with wider panes.
+    [SALTY_SPITOON]  = {{133,180,14,9}}, // Not glass, but the opening over the swing doors.
     [CIVILIAN_HOME]  = {{54,149.5f,8,7},{167,105.5f,8,11}},
     [CIVILIAN_TOWER] = {{75,93,13,6},{85,143,10,5}},
     [CIVILIAN_BEND]  = {{156,110,11,8},{52,187,10,8},{119,195,6,4}},
@@ -222,6 +223,8 @@ static Image glass_mask(int kind, Image source, const Pane *row)
                 // The rocket glass is darker than a storefront. Its blue
                 // hull and silver rims lack the teal of the three panes.
                 if (kind == ROCKET) strength = smooth((c.g-c.r-30.f)/50)*smooth((c.b-115.f)/60);
+                // The dark of the barroom.
+                if (kind == SALTY_SPITOON) strength = smooth((40.f-fmaxf(c.r,fmaxf(c.g,c.b)))/30);
                 if (!strength) continue;
                 float u = fabsf((x+.5f)*sx-p.x)/rx, v = fabsf((y+.5f)*sy-p.y)/ry;
                 bool rounded = !lamp && kind != KRUSTY_KRAB && kind != BAKERY && kind != TREEDOME;
@@ -367,6 +370,7 @@ static const Vector2 thresholds[KIND_COUNT] = {
     [JAIL]={196,193}, [MUSEUM]={157,188}, [NET_STORE]={108,178},
     [DAVE_HOME]={119,182}, [JUDY_HOME]={119,182}, [HARRY_HOME]={119,212},
     [FRANK_HOME]={150,189}, [MARTHA_HOME]={119,182}, [TOMMY_HOME]={169,204}, [BILL_HOME]={150,189},
+    [SALTY_SPITOON]={130,207},
     [CIVILIAN_HOME]={154,200},
     [CIVILIAN_TOWER]={130,192}, [CIVILIAN_BEND]={116,210},
     [CIVILIAN_TERRACE]={169,204}, [CIVILIAN_PIER]={150,189},

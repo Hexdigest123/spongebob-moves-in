@@ -250,7 +250,8 @@ Rectangle wish_box(const Game *g, int who)
         return (Rectangle){b.x+b.width/2-43,resident_shape(g,who,b).y-65,86,60};
     }
     Rectangle b = resident_box(g,who);
-    if ((who == NEPTUNE || who == PEARL || who == GENE || who == MAN_RAY) && g->celebration_left[who]) {
+    if ((who == NEPTUNE || who == PEARL || who == GENE || who == MAN_RAY || who == KEVIN || who == REG) &&
+        g->celebration_left[who]) {
         float side = g->walkers[who].left ? -1 : 1;
         return (Rectangle){b.x+b.width*.5f+side*(64*zoom_scale(g->camera.zoom)+44)-43,
                            b.y-18,86,60};
@@ -260,9 +261,9 @@ Rectangle wish_box(const Game *g, int who)
         float x = b.x+b.width/2+(who == SANDY ? 1 : -1)*fmaxf(24,18*z);
         return (Rectangle){x-43,b.y+b.height-116*z-63,86,60};
     }
-    if (who == PATRICK && g->day.work[who].phase == WORK_OUTSIDE) {
-        // Keep the entire rep visible. Put the wish on the free side at
-        // eye level, even when the rock almost reaches the top of the view.
+    if ((who == PATRICK || who == KEVIN) && g->day.work[who].phase == WORK_OUTSIDE) {
+        // Leave the center clear for Patrick's lift or the Stand's rent
+        // coin. Keep the same target beside Kevin when rent comes due.
         float cx = b.x+b.width/2, dx = 63*zoom_scale(g->camera.zoom)+43;
         return (Rectangle){cx+(cx > VIEW_W/2 ? -dx : dx)-43,b.y-10,86,60};
     }

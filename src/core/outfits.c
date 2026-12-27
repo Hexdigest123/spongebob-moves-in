@@ -31,11 +31,14 @@ static uint32_t closet(int who)
 bool outfits_valid(const FirstDay *day)
 {
     if ((day->outfits & ~((UINT32_C(1) << OUTFIT_COUNT) - 1)) || (day->outfits_worn & ~day->outfits)) return false;
+    uint32_t pending = day->outfit_wishes;
     for (int i = 0; i < OUTFIT_COUNT; ++i) {
-        uint32_t worn = day->outfits_worn & closet(outfit_defs[i].who);
+        int who = outfit_defs[i].who;
+        uint32_t worn = day->outfits_worn & closet(who);
         if (worn & (worn - 1)) return false; // Two at once
+        if (pending && worn && day_present(day,who)) pending &= ~(uint32_t)resident_bit(who);
     }
-    return true;
+    return !pending;
 }
 
 bool outfit_owned(const FirstDay *day, int outfit)
@@ -80,6 +83,7 @@ bool outfits_step(FirstDay *day)
 bool outfit_wear(FirstDay *day, int who, int outfit)
 {
     if (outfit != -1 && (!outfit_owned(day, outfit) || outfit_defs[outfit].who != who)) return false;
+    if (outfit_worn(day,who) != outfit) day->outfit_wishes &= ~(uint32_t)resident_bit(who);
     day->outfits_worn &= ~closet(who);
     if (outfit != -1) day->outfits_worn |= UINT32_C(1) << outfit;
     return true;

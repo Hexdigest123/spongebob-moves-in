@@ -2160,9 +2160,9 @@ static void offline_pickups(int locations, int plots, int trees, int pots, int f
             if (s == FARM && i >= 72) CHECK(slot == 162+(i-72));
             else if (s == FARM && i >= 60) CHECK(slot == 144+(i-60));
             else if (s == FARM && i >= 48) CHECK(slot == 126+(i-48));
-            if (s == POTS && i >= 36) CHECK(slot == 174+(i-36) && pot_lot(i) == 87+(i-36));
-            else if (s == POTS && i >= 30) CHECK(slot == 156+(i-30) && pot_lot(i) == 81+(i-30));
-            else if (s == POTS && i >= 24) CHECK(slot == 138+(i-24) && pot_lot(i) == 75+(i-24));
+            if (s == POTS && i >= 36) CHECK(slot == 174+(i-36) && pot_lot(i) == FIRST_CITY_POT+i-POT_COUNT);
+            else if (s == POTS && i >= 30) CHECK(slot == 156+(i-30) && pot_lot(i) == FIRST_CITY_POT+i-POT_COUNT);
+            else if (s == POTS && i >= 24) CHECK(slot == 138+(i-24) && pot_lot(i) == FIRST_CITY_POT+i-POT_COUNT);
             CHECK(d->kitchen.jobs[slot].food == -1);
             // Both ingredients can be blocked at once. Keep the first twelve
             // Flower jobs unchanged and grow Cup Coral in the additional pots.
@@ -2629,17 +2629,17 @@ static void pot_pickups(int homes, int meals, int pots, int limit)
     }
     city->homes[0].wish.served = meals;
     grower_limits(city,d,2*pots,4*pots,pots);
-    CHECK(POT_LIMIT == 72 && LOT_COUNT == 123 && JOB_COUNT == 270);
+    CHECK(POT_LIMIT == 72 && JOB_COUNT == 270);
     CHECK(pot_lot(72) == -1 && job_slot(POTS,72) == -1 && job_slot(FARM,144) == -1);
     int width = pots == 48 ? 7 : 6;
     for (int i = 0; i < pots; ++i) {
         Object pot = {FLOWER_POT,20+i%width,20+i/width};
         CHECK(city_begin_build(city,d,&game.town,pot,0));
-        if (i >= 42) CHECK(pot_lot(i) == 93+(i-42) && job_slot(POTS,i) == 192+(i-42));
-        else if (i >= 36) CHECK(pot_lot(i) == 87+(i-36) && job_slot(POTS,i) == 174+(i-36));
-        else if (i >= 30) CHECK(pot_lot(i) == 81+(i-30) && job_slot(POTS,i) == 156+(i-30));
-        else if (i >= 24) CHECK(pot_lot(i) == 75+(i-24) && job_slot(POTS,i) == 138+(i-24));
-        else if (i >= 12) CHECK(pot_lot(i) == 63+(i-12) && job_slot(POTS,i) == 114+(i-12));
+        if (i >= 42) CHECK(pot_lot(i) == FIRST_CITY_POT+i-POT_COUNT && job_slot(POTS,i) == 192+(i-42));
+        else if (i >= 36) CHECK(pot_lot(i) == FIRST_CITY_POT+i-POT_COUNT && job_slot(POTS,i) == 174+(i-36));
+        else if (i >= 30) CHECK(pot_lot(i) == FIRST_CITY_POT+i-POT_COUNT && job_slot(POTS,i) == 156+(i-30));
+        else if (i >= 24) CHECK(pot_lot(i) == FIRST_CITY_POT+i-POT_COUNT && job_slot(POTS,i) == 138+(i-24));
+        else if (i >= 12) CHECK(pot_lot(i) == FIRST_CITY_POT+i-POT_COUNT && job_slot(POTS,i) == 114+(i-12));
         CHECK(day_slots(d,POTS) == i+1);
         CHECK(day_stock_limit(d,SEA_FLOWER) == 40+10*i && day_stock_limit(d,CUP_CORAL) == 40+10*i);
         CHECK(day_start(d,job_slot(POTS,i),i%2 ? CUP_CORAL : SEA_FLOWER));
@@ -2912,16 +2912,23 @@ static void harvest_layout(City *city, SevenTown size, bool sand)
             d->stored_decor = 1u << HAMMOCK_LOT;
             d->wishes[SQUIDWARD].served = 2;
             d->quests = 7 << (QUEST_STEPS*PEACE_AT_LAST);
+            d->fishing_done = KEVIN_CATCHES;
         }
         CHECK(day_town(d,&game.town) && game.town.expanded_index_plus1);
         game.city = harvest_city(city,size.locations);
         // Every visible tile is taken. The later homes stand just below the
-        // screen, where only their roofs and rent bubbles reach into it.
-        static const Cell yards[] = {{34,35},{30,40},{36,34},{27,43},{40,33}};
+        // screen, where only their roofs and rent bubbles reach into it. Kevin's
+        // stand is too low for that. The Jail goes down there and leaves him its lot.
+        Cell stand = d->lots[JAIL_LOT];
+        if (size.homes) CHECK(day_move_facing(d,&game.town,day_lot_index(d,JAIL_LOT),(Cell){29,40},0));
+        const Cell yards[] = {{34,35},{27,42},{36,34},{27,43},{40,33},stand,{38,33}};
+        _Static_assert(sizeof yards/sizeof *yards == FIRST_CITY_POT-FRANK_LOT, "Place every later home");
         for (int i = 0; size.homes && i < FIRST_CITY_POT-FRANK_LOT; ++i) {
             int lot = FRANK_LOT+i;
-            CHECK(city_begin_build(game.city,d,&game.town,(Object){lot_kinds[lot],yards[i].x,yards[i].y},0));
-            CHECK(day_build_step(d,build_ticks(lot)) == UINT64_C(1) << lot);
+            Object home = {lot_kinds[lot],yards[i].x,yards[i].y};
+            CHECK(city_check_story(game.city,&game.town,home,-1,0) == PLACE_OK);
+            CHECK(city_begin_build(game.city,d,&game.town,home,0));
+            CHECK(day_build_step(d,build_ticks(lot)) == lot_bit(lot));
         }
         for (int i = POT_COUNT; i < size.pots; ++i) {
             Cell c = seven_site(&sites,FLOWER_POT);
@@ -2990,13 +2997,13 @@ static void harvest_layout(City *city, SevenTown size, bool sand)
             else if (s == FARM && i >= 84) CHECK(slot == 180+(i-84));
             else if (s == FARM && i >= 72) CHECK(slot == 162+(i-72));
             else if (s == FARM && i >= 60) CHECK(slot == 144+(i-60));
-            if (s == POTS && i >= 66) CHECK(slot == 264+(i-66) && pot_lot(i) == 117+(i-66));
-            else if (s == POTS && i >= 60) CHECK(slot == 246+(i-60) && pot_lot(i) == 111+(i-60));
-            else if (s == POTS && i >= 54) CHECK(slot == 228+(i-54) && pot_lot(i) == 105+(i-54));
-            else if (s == POTS && i >= 48) CHECK(slot == 210+(i-48) && pot_lot(i) == 99+(i-48));
-            else if (s == POTS && i >= 42) CHECK(slot == 192+(i-42) && pot_lot(i) == 93+(i-42));
-            else if (s == POTS && i >= 36) CHECK(slot == 174+(i-36) && pot_lot(i) == 87+(i-36));
-            else if (s == POTS && i >= 30) CHECK(slot == 156+(i-30) && pot_lot(i) == 81+(i-30));
+            if (s == POTS && i >= 66) CHECK(slot == 264+(i-66) && pot_lot(i) == FIRST_CITY_POT+i-POT_COUNT);
+            else if (s == POTS && i >= 60) CHECK(slot == 246+(i-60) && pot_lot(i) == FIRST_CITY_POT+i-POT_COUNT);
+            else if (s == POTS && i >= 54) CHECK(slot == 228+(i-54) && pot_lot(i) == FIRST_CITY_POT+i-POT_COUNT);
+            else if (s == POTS && i >= 48) CHECK(slot == 210+(i-48) && pot_lot(i) == FIRST_CITY_POT+i-POT_COUNT);
+            else if (s == POTS && i >= 42) CHECK(slot == 192+(i-42) && pot_lot(i) == FIRST_CITY_POT+i-POT_COUNT);
+            else if (s == POTS && i >= 36) CHECK(slot == 174+(i-36) && pot_lot(i) == FIRST_CITY_POT+i-POT_COUNT);
+            else if (s == POTS && i >= 30) CHECK(slot == 156+(i-30) && pot_lot(i) == FIRST_CITY_POT+i-POT_COUNT);
             CHECK(d->kitchen.jobs[slot].food == -1);
             d->kitchen.jobs[slot] = (Job){s == POTS && i >= 12 ? CUP_CORAL : foods[s],1};
         }
@@ -3576,8 +3583,8 @@ static void seven_rewards(Ui *ui, const Action *hits, const Rectangle *boxes, Se
     }
     CHECK(jobs == size.jobs && plots == size.plots && pots == size.pots && !local);
     CHECK(branches == 32*(size.locations-1) && index == 8*(size.locations-1));
-    CHECK(trees == size.trees && clears == 16 && rents == (size.homes ? 21 : 16));
-    CHECK(rent_xp == (size.homes ? 179 : 150) && rent_coins == (size.homes ? 1455 : 1165));
+    CHECK(trees == size.trees && clears == 16 && rents == (size.homes ? 23 : 16));
+    CHECK(rent_xp == (size.homes ? 190 : 150) && rent_coins == (size.homes ? 1585 : 1165));
     CHECK(stock[SEA_FLOWER] == 12 && stock[CUP_CORAL] == size.pots-12);
     CHECK(stock[BOUQUET] == 7*size.locations && stock[CAPSIZE] == 7*size.locations && !pickup_targets(ui,NULL));
     for (int i = 0; i < TREE_TYPES; ++i) CHECK(stock[tree_defs[i].food] == size.fruit);
@@ -3881,7 +3888,7 @@ int main(void)
     seven_pickups((SevenTown){11,132,66,264,252,868,396,690,5037,false});
     seven_pickups((SevenTown){12,132,66,264,252,900,396,690,5397,false});
     seven_pickups((SevenTown){12,144,72,288,270,942,432,750,5451,false});
-    seven_pickups((SevenTown){12,144,72,288,270,947,432,750,5480,true}); // All 25 residents.
+    seven_pickups((SevenTown){12,144,72,288,270,949,432,750,5491,true}); // All 27 residents.
     offline_pickups(1,12,24,12,50,118);
     offline_pickups(3,24,48,12,90,218);
     offline_pickups(4,24,48,12,110,250);

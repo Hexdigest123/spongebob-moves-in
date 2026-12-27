@@ -4,6 +4,8 @@ Keep the original roof, pipework and window art. Replace the entrance and
 front steps in source coordinates, then turn the building around. The light
 blue house has its own full drawing in assets/desktop/civilian-house-rear.svg.
 Residents with a house of their own are listed separately from the civilian styles.
+Kevin's stand is an open yard and gets a taller picture than its front.
+The Salty Spitoon is round: its outline stays, only its lid, sign and chimney turn.
 """
 import argparse
 from base64 import b64encode
@@ -260,6 +262,200 @@ def bill(image):
         (233, 337, 300, 370), left=151)
 
 
+def kevin(image):
+    # An open yard, so turning it around moves everything to the other side.
+    # The row of tall posts turns onto itself. Posts, rails, ropes, crate, net
+    # rings and jellyfish are the front's own; only what it hides is drawn, in
+    # its colors. Nothing is written on this side: facing 3 is its mirror image.
+    # The tall posts now stand at the back and need 84 more pixels at the top.
+    w, h = image.size
+    art = BytesIO()
+    image.resize((w*2, h*2), Image.Resampling.LANCZOS).save(art, "PNG")
+    cuts = {
+        "start": "M.2 179.4C.2 174.6 4 172.4 8 174.4L112.5 226.6V239.3L73 219.6V217.4L58.5 210.2V212.3L8 187C4 185.2 .2 183.6 .2 179.4Z",
+        "length": "M17 178.9L107 223.9V236.6L73 219.6V217.4L58.5 210.2V212.3L17 191.5Z",
+        "end": "M197 268.9L264 302.4Q271.4 306.2 271.2 310.9Q270.6 316.6 265 315.2L197 281.7Z",
+        "leg": "M59.9 206L71.5 212V250.5Q71.5 254.5 65.7 254.5T59.9 250.5Z",
+        "far-leg": "M73.1 142L84.7 136V181Q84.7 185 78.9 185T73.1 181Z",
+        "stump": "M476.4 205H487.5V242Q487.5 248 481.9 248T476.4 242Z",
+        "post-2": "M353.4 131.5Q353.4 125 358.9 125T364.5 131.5V304Q364.5 309.5 358.9 309.5T353.4 304Z",
+        "post-3": "M476.4 70Q476.4 63.5 481.9 63.5T487.5 70V242Q487.5 248 481.9 248T476.4 242Z",
+        "post-4": "M565.9 60Q565.9 53.4 571.5 53.4T577 60V198Q577 204 571.5 204T565.9 198V117H567.6V100H565.9Z",
+        "joint": "M565.9 172H577V196H565.9Z",
+        "string": "M262.3 239.5H274.6V241L352.8 198H366.9V209.2H355.3V216H353.4V257H330L318 268H300L291 281H285L274 251.2H262.3Z",
+        "ties": """M352.6 137.6L364 137L377 143.4V148.4L366 146.6H352.6ZM352.6 225.5H362L373.5 209.5L377.2 209V214.6L366 231V236H352.6Z
+            M488.2 78.6V89H480L468.5 100.3L464 97.7L475 84V78.6ZM464 162.5L475.8 167.5L489.4 166V172L488.5 178.2H475.8V174.5L464.5 168.5Z""",
+        "crate": "M214.3 155L275 125V164.6L214.3 194.4Z",
+        "net-1": "M175.5 55.5a13.8 20.6 0 1 1 27.6 0a13.8 20.6 0 1 1 -27.6 0ZM184.6 72H194.2V131H184.6ZM181.7 133.5a7.8 5 0 1 1 15.6 0a7.8 5 0 1 1 -15.6 0Z",
+        "net-2": "M221.3 43.8a13.2 20.8 0 1 1 26.4 0a13.2 20.8 0 1 1 -26.4 0ZM229.3 60H238.8V110H229.3ZM226.2 111.8a7.8 5 0 1 1 15.6 0a7.8 5 0 1 1 -15.6 0Z",
+        "net-3": "M202.2 94.5a13 20.8 0 1 1 26 0a13 20.8 0 1 1 -26 0ZM211.2 110H219.8V145H211.2ZM207.7 146.8a7.8 5 0 1 1 15.6 0a7.8 5 0 1 1 -15.6 0Z",
+        "net-4": "M247.3 72.3a13 20.8 0 1 1 26 0a13 20.8 0 1 1 -26 0ZM255.3 88H263.8V122H255.3ZM251.7 124.3a7.8 5 0 1 1 15.6 0a7.8 5 0 1 1 -15.6 0Z",
+        "jelly": "M286 58H292.1V50C292.1 36.9 303.7 26.3 318 26.3S343.9 36.9 343.9 50V58H347V114H286Z",
+    }
+    cutouts = "".join(f'''<clipPath id="{name}-cut"><path d="{path}"/></clipPath>
+        <g id="{name}"><use href="#front" clip-path="url(#{name}-cut)"/></g>''' for name, path in cuts.items())
+    svg = f'''<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h+84}"
+        stroke-linecap="round" stroke-linejoin="round"><defs>
+        <image id="front" width="{w}" height="{h}" href="data:image/png;base64,{b64encode(art.getvalue()).decode()}"/>{cutouts}
+        <clipPath id="corner"><path d="M300 -84H571V354H300Z"/></clipPath>
+        <clipPath id="near"><path d="M0 0H307.5V400H0Z"/></clipPath>
+        <path id="mend" d="M58.5 210.7L73 218" stroke="#333311" stroke-width="1.9" stroke-linecap="butt"/>
+        <g id="piece"><use href="#length"/><use href="#mend"/></g>
+        <g id="rail"><use href="#start"/><use href="#mend"/><use href="#piece" transform="translate(90 45)"/></g>
+        <g id="long"><use href="#rail"/><use href="#piece" transform="translate(180 90)"/><use href="#piece" transform="translate(270 135)"/></g>
+        <g id="tall"><use href="#post-4"/><use href="#joint" transform="translate(0 -25)"/><use href="#joint" transform="translate(0 -74)"/></g>
+        <g id="print"><path d="M-8 .6A8 8 0 0 1 8 0L7.3 12.4L-2.8 16.2L-6 8Z" fill="#cceeff"/>
+            <circle r="5.6" fill="#d9c8dd"/><path d="M-3 5L-2 12M1 5L1.5 11M4 4L5 9.5" stroke="#d9c8dd" stroke-width="2"/></g>
+        <g id="pennants"><use href="#string"/><use href="#print" transform="translate(287 250.5)"/>
+            <use href="#print" transform="translate(314 236)"/><use href="#print" transform="translate(341.5 222.5)"/></g>
+        <g id="bag" fill="none"><path d="M7 -14C14 -8 18.8 8 18.8 25C18.8 34 15.4 39 10 39C4.5 39 .5 33.5 -2.5 27C-4 23 -5 20 -4 17C2 17 7 10 8.4 0C8.8 -5 8.4 -10 7 -14Z"
+                fill="#221100" stroke="#332211" stroke-width="2"/>
+            <path d="M10 -6C14.6 2 16.6 12 16.6 25C16.6 32.6 14.2 36.8 10 36.8C5.6 36.8 2 32 -.6 26" stroke="#eeddaa" stroke-width="2.2"/>
+            <path d="M8.6 5Q12 7 15.4 6M3 15.4Q10 18 16.6 15M-1.6 24.6Q8 29 16.8 25M4.6 13C5 22 7 30 10 36M10 3C10.6 14 12 26 12.6 35"
+                stroke="#eeddaa" stroke-width="1.5"/></g>
+        <g id="tube"><path d="M449.4 133.9L441.4 129.4L413.4 141.4Q410 144.5 411.9 148.5L413.5 156.5Q416 161.5 426.4 157.4L449.4 139.4Z"
+                fill="#bbaa99" stroke="#7788cc" stroke-width="5"/>
+            <path d="M449.4 133.9L426.4 151.9Q419 155.6 414 151V156.5Q417 161.5 426.4 157.4L449.4 139.4Z" fill="#bbaa99"/>
+            <path d="M449.4 133.9L441.4 129.4L413.4 141.4Q409.5 145.5 413.5 150.5Q419 155.6 426.4 151.9Z" fill="#eeeeee"/>
+            <path d="M441.4 129.4L449.4 133.9V139.4" fill="none" stroke="#ffffff" stroke-width="1.6"/>
+            <ellipse cx="413.6" cy="153.8" rx="5.6" ry="5.2" fill="#223333"/><ellipse cx="412.8" cy="153.4" rx="3" ry="2.8" fill="#111111"/></g>
+    </defs><g transform="translate(0 84)">
+    <use href="#leg" transform="translate(316 -146.5)"/><use href="#leg" transform="translate(383 -113)"/><use href="#leg" transform="translate(446 -81)"/>
+    <g clip-path="url(#corner)"><use href="#long" transform="translate(303.5 -152.5)"/></g>
+    <g transform="translate(-263 -132.5)">
+        <path d="M371.5 142.4L463 91.4Q470 89 470.6 93.5V166.4L377.5 214.6Q370.4 217.4 370 213V145Z" fill="#221166" stroke="#110055" stroke-width="1.8"/>
+        <path d="M373 144L463 93.8Q468.6 91.6 469 95.5L373.6 148.6Z" fill="#4422bb"/>
+        <path d="M374.5 153.5L465 104V161.6L376 207.5Z" fill="none" stroke="#331188" stroke-width="1.5"/>
+        <path d="M373 149L399 141.5L375 153ZM374 156L379.5 170L372.6 160ZM468 98L450 110.5L466.4 103ZM467 107L461.5 124L465 107Z
+            M374 207L375.6 193L371.8 203ZM377 211.4L390 201L377 206ZM467 161L455 153L466 164.6ZM464 168.6L445 173.5L462 165.6Z" fill="#4422bb"/>
+        <use href="#tall" transform="translate(-302.5 150)"/><use href="#post-2"/><use href="#post-3"/><use href="#tall"/>
+        <use href="#pennants"/><use href="#pennants" transform="translate(213 -106.5)"/><use href="#ties"/>
+    </g>
+    <path d="M379.6 134V172.4L403 184H406V148Z" fill="#bb6633" stroke="#883311" stroke-width="2"/>
+    <path d="M388 139V177M397 143V181" stroke="#883311" stroke-width="1.6"/>
+    <path d="M379.6 188V223L425.4 246.5L457.4 230.5V190L425.4 206Z" fill="#ff7744" stroke="#883311" stroke-width="2.4"/>
+    <path d="M379.6 188V223L425.4 246V206Z" fill="#bb6633"/>
+    <path d="M390 200V227M402 206V233.6M414 212V239.6" stroke="#883311" stroke-width="1.8"/>
+    <path d="M426.6 212V244.6M438.5 206V239M455.4 198V230" stroke="#ff9966" stroke-width="2.4"/>
+    <path d="M447.5 202V234.4" stroke="#bb5533" stroke-width="3"/>
+    <path d="M417.4 111L459.4 132V197L425.4 214L377.4 190V185L405.4 171V150L377.4 136V131Z" fill="#221166" stroke="#112222" stroke-width="4"/>
+    <path d="M417.4 111L459.4 132V192L425.4 209L377.4 185L405.4 171V145L377.4 131Z" fill="#4422bb"/>
+    <path d="M378.6 131.6L404.6 144.6M378.6 185L425.4 208.4L458.4 191.9" fill="none" stroke="#7755ff" stroke-width="2"/>
+    <use href="#tube" transform="translate(-23.5 -19)"/><use href="#tube"/><use href="#tube" transform="translate(2.5 32)"/>
+    <g transform="translate(134.5 90)">
+        <path d="M175 138L215 157V192.8L175 173.6Z" fill="#2288cc"/>
+        <path d="M175 151.5L213 170.5M187 146V157" fill="none" stroke="#004499" stroke-width="2"/>
+        <path d="M175 139V173.8L213.4 193" fill="none" stroke="#003366" stroke-width="2.6"/>
+        <path d="M213.9 158V192" stroke="#004488" stroke-width="1.8"/>
+        <path d="M179.5 147h2v2h-2ZM179.5 157h2v2h-2ZM179.5 170.5h2v2h-2ZM209.5 163.5h2v2h-2ZM209.5 171.8h2v2h-2ZM209.5 187h2v2h-2Z" fill="#004499"/>
+        <use href="#crate"/>
+        <path d="M173 134.5L234 104.3L276.4 124.4V130L213.5 160.4L173 140Z" fill="#221166" stroke="#112222" stroke-width="3.4"/>
+        <path d="M173 134.5L234 104.3L276.4 124.4L213.5 155.4Z" fill="#4422bb"/>
+        <path d="M174 134.8L213.5 154.7L275.4 124.6" fill="none" stroke="#7755ff" stroke-width="2"/>
+        <use href="#net-3" transform="matrix(-1 0 0 1 449.5 -35)"/><use href="#bag" transform="translate(234.5 59.5)"/>
+        <use href="#net-1" transform="matrix(-1 0 0 1 448.5 -9.5)"/><use href="#bag" transform="translate(259.2 46)"/>
+        <use href="#net-4" transform="matrix(-1 0 0 1 449 9)"/><use href="#bag" transform="translate(188.7 81.3)"/>
+        <use href="#net-2" transform="matrix(-1 0 0 1 449.5 35)"/><use href="#bag" transform="translate(215 78.8)"/>
+    </g>
+    <use href="#jelly" transform="translate(-153 105.5)"/><use href="#jelly" transform="translate(-59 123.5)"/><use href="#jelly" transform="translate(-114 150.5)"/>
+    <use href="#leg" transform="translate(14.5 4.5)"/><use href="#leg" transform="translate(81.5 38)"/><use href="#leg" transform="translate(145 69.5)"/>
+    <use href="#stump" transform="translate(87.5 -45)"/><use href="#far-leg" transform="translate(419.5 53.5)"/><use href="#far-leg" transform="translate(352.5 87)"/>
+    <use href="#far-leg" transform="translate(285.5 120.5)"/><use href="#far-leg" transform="translate(231.5 147.5)"/><use href="#stump" transform="translate(-210.5 106)"/>
+    <g transform="matrix(-1 0 0 1 576 -20.5)" clip-path="url(#near)"><use href="#long"/></g>
+    <g transform="translate(2.5 -1)"><use href="#rail"/><use href="#end"/></g>
+    </g></svg>'''
+    return Image.open(BytesIO(subprocess.check_output(["rsvg-convert", "-z", "2"], input=svg.encode())))
+
+
+def spitoon(image):
+    # The drum and its lid are round, so turning them around leaves the outline
+    # as it is. Only what stands on them moves: every point keeps its place
+    # across the picture and swaps its depth. The chimney comes to the front,
+    # 92 px lower, so its elbow meets the wall just below the rim. The posts
+    # stand on this side of the board. The board itself is turned over
+    # (x = 252-x) because the finished picture gets mirrored.
+    w, h = image.size
+    art = BytesIO()
+    image.resize((w*2, h*2), Image.Resampling.LANCZOS).save(art, "PNG")
+    face = """M54.5 71L55.5 62Q59 52.5 68 49L171.5 11.6Q181 12 184 20Q184 27 179 30.5C174 34.5 164 37 158 43.5
+        C154.5 47.5 151.5 51 150 55Q152 62 160 64L172 64.8L184 69L189.5 68.5C194.5 76 196.6 84 196.6 93
+        C195.6 108 190 121 184 132C176 144 162 158.5 148 169C132 179 112 187.6 100 191.6C88 195.4 74 196 62 192.8
+        C52 188.5 47 181.5 44 173Q38.6 158 39.4 146Q42.5 118 65 102Q85 90 87 77L85.4 67.6Q78 66.6 66 70Z"""
+    post = """<path d="M0 0V-146" stroke="#442222" stroke-width="18.4"/>
+        <path d="M0 0V-146" stroke="#cc8800" stroke-width="9.6"/>
+        <path d="M-2.4 1V-147" stroke="#886600" stroke-width="4.8"/>
+        <path d="M0 -20Q3 -18.6 4.8 -20.4M0 -39Q3 -37.6 4.8 -39.4M0 -58Q3 -56.6 4.8 -58.4" stroke="#886600" stroke-width="1.6"/>"""
+    strap = """<path d="M-13 6L13 -6" stroke="#334400" stroke-width="11"/><path d="M-13 6L13 -6" stroke="#99aa00" stroke-width="7"/>
+        <circle cx="-12.4" cy="5.8" r="1.9" fill="#224400"/><circle cx="12.4" cy="-5.8" r="1.9" fill="#224400"/>"""
+    return paint(image, 0, f'''<defs>
+        <image id="front" width="{w}" height="{h}" href="data:image/png;base64,{b64encode(art.getvalue()).decode()}"/>
+        <clipPath id="kept"><path d="M0 192H34L41 189L49.5 187.6L56 200H164V170H200V190L235 207.3L244.5 214.6L249.5 220.2L254.4 226.1L259.3 233L263.2 240.4
+            L265.7 247.3L266.9 255L266.4 261L265.2 268L280 275V441H231V380L227 367L216 357.5L200 359H169L166 343H105L88.5 394
+            L100 410H121.5V490H0Z"/></clipPath>
+        <clipPath id="foot"><path d="M0 376H20.5V404L40 424L66 434.6L82 440.6L98 441.4L121 443V457H112V470H121V490H0Z"/></clipPath>
+        <clipPath id="board"><path d="M20 -5H205V118L184 134.6L178 143.6L172 150.6L166 156.6L160 161.5L154 166.4L148 170.6
+            L136 177.5L124 183.4L112 188.6L100 192.8L88 195.6L76 196.6L64 194.8L58 192.6L52 189.5L46 183.6L42 180L20 160Z"/></clipPath>
+        <clipPath id="cap"><path d="M240 150H316V192L310 208.8L306 214.6L302 216.8L298 218.6H282L274 217.6L266 214.6L258 210.6
+            L250 204.6L246 198.6L240 190Z"/></clipPath>
+        <g id="post">{post}</g><g id="strap" stroke-linecap="butt">{strap}</g>
+    </defs>
+    <g fill="none">
+    <path d="M88 340H234V430L200 455L150 470H88Z" fill="#117777"/>
+    <path d="M219.6 364L232 358V380H219.6Z" fill="#66cccc"/>
+    <use href="#front" clip-path="url(#foot)" transform="matrix(-1 0 0 1 240.2 0)"/>
+    <path d="M227 410H232V423H227Z" fill="#66cccc"/>
+    <use href="#front" clip-path="url(#kept)"/>
+    <path d="M86 384.2C106 387.4 130 387.4 150 385.8C180 383 205 374.5 222 365.7C226 364 229 362.8 233 361.3
+        M164 327L146.6 385M223 320L208 371.5M176 384V432.6"
+        stroke="#004444" stroke-width="2.9"/>
+    <g fill="#004444"><circle cx="163.3" cy="362" r="3.1"/><circle cx="164.5" cy="395" r="3.1"/>
+        <circle cx="164.5" cy="413.5" r="3.1"/><circle cx="164.5" cy="432" r="3.1"/></g>
+    <path d="M108 400.5L146 401V430L108 429.5Z" fill="#114477" stroke="#001144" stroke-width="4"/>
+    <path d="M114 408L140 408.4M114 415.2L140 415.6M114 422.4L140 422.8" stroke="#001144" stroke-width="3.4"/>
+    <path d="M114 410.6L140 411M114 417.8L140 418.2M114 425L140 425.4" stroke="#3377aa" stroke-width="1.2"/>
+    <path d="M110.6 403.4L143.4 403.8" stroke="#88bbee" stroke-width="1.5"/>
+    <path d="M39.6 213L36.5 205C38.5 201 41 197 45.5 192.5C58 180 88 170.5 126 173.3C139 174.3 151 176 163 178.5
+        C176 181.2 188 185 198.5 189.5C214 196.2 230 205.7 242.5 215C251 221.5 258.5 231 262 241C264.5 249 264.5 262 259 273
+        C250 281 232 290.6 215 294C196 297.6 170 297.6 135 291C100 280 70 262 50 243.6C43 232 40 222 39.6 213Z" fill="#776688"/>
+    <path d="M160 252L146 259L64 257L50 243.6C43 232 40 222 39.6 213L43 207L92 206L112 217L150 239Z" fill="#554466"/>
+    <path d="M62 187.5L250 279.5M42 222L186 295M160 235.5L227 204M95 248.9L140.5 225.9M132 267.6L104 281" stroke="#110011" stroke-width="2.7"/>
+    <g fill="#110011"><circle cx="192" cy="236.6" r="3"/><circle cx="213" cy="247" r="3"/><circle cx="234" cy="257.2" r="3"/>
+        <circle cx="183" cy="213" r="3"/><circle cx="205" cy="202.6" r="3"/><circle cx="172" cy="256" r="3"/>
+        <circle cx="194" cy="266.8" r="3"/><circle cx="216" cy="277.6" r="3"/><circle cx="76" cy="250" r="3"/>
+        <circle cx="98" cy="261.4" r="3"/><circle cx="144" cy="284" r="3"/></g>
+    <path d="M39.6 213C40 222 43.5 232.5 50 243.6" stroke="#9988aa" stroke-width="2"/>
+    <path d="M50 243.6C60 255 75 266 91 275C105 281.6 120 286.6 135 291C155 295.8 175 297.6 195 296.7C215 294.6 231 290.6 245 283.3
+        C251 280 256 276.5 259 273" stroke="#bb99cc" stroke-width="3.4"/>
+    <path d="M35.5 207.5C37.5 202.5 41 197 45.5 192.5C58 180 88 170.5 126 173.3C139 174.3 151 176 163 178.5
+        C176 181.2 188 185 198.5 189.5C214 196.2 230 205.7 242.5 215C251 221.5 258.5 231 262 241C264.5 248 265 256 264 262"
+        stroke="#110011" stroke-width="5"/>
+    <g transform="matrix(-1 0 0 1 252 2)">
+        <use href="#front" clip-path="url(#board)"/>
+        <path d="{face}" fill="#ccdd00"/>
+        <path d="M54.8 70.5Q54.6 53.5 68 49.2L171.5 12M87 69.5C89.5 87 77 96 65 102C46 113 36 137 40 158Q41 166 44.6 172.5" stroke="#ffff77" stroke-width="3"/>
+        <path d="M182.5 14.5C186 19 185 26 180 29.8C174 34.5 164 37 158 43.5C155 47 153.4 50 152.8 53M181 60
+            C192 69 196.6 81 196.6 93C195.6 108 190 121 184 132C176 144 162 158.5 148 169C132 179 112 187.6 100 191.6
+            C88 195.4 74 196 62 192.8C52 188.5 46 181.5 42 176" stroke="#334400" stroke-width="3.6"/>
+        <path d="M66 105V189M121.8 33V174M169.8 67V139" stroke="#eeff44" stroke-width="1.6"/>
+        <path d="M68 104V190M124 32V175M172 67V138" stroke="#335500" stroke-width="2.7"/>
+        <path d="M49 150L187 86M60 180L168 130" stroke="#334400" stroke-width="14" stroke-linecap="butt"/>
+        <path d="M51 149.1L185 86.9M62 179.1L166 130.9" stroke="#aabb00" stroke-width="9.6" stroke-linecap="butt"/>
+        <path d="M51 145.4L185 83.2M62 175.4L166 127.2" stroke="#eeff44" stroke-width="1.8" stroke-linecap="butt"/>
+        <use href="#post" transform="translate(100 243)"/><use href="#post" transform="translate(148 219)"/>
+        <use href="#strap" transform="translate(100 126.4)"/><use href="#strap" transform="translate(148 104.1)"/>
+        <use href="#strap" transform="translate(100 161.5)"/><use href="#strap" transform="translate(148 139.2)"/>
+    </g>
+    <ellipse cx="229" cy="336" rx="8" ry="24" transform="rotate(8 229 336)" fill="#3388bb" stroke="#004455" stroke-width="4"/>
+    <path d="M253.6 292L247 322Q246 325.5 241 324.6L230 321.6L227 353.6L253 360.6Q275 365.4 280.6 346L293 296Z" fill="#44aadd"/>
+    <path d="M280 292L270.4 338Q267.4 349 257 347.6L228.6 340V353.6L253 360.6Q275 365.4 280.6 346L293 296Z" fill="#66ccee"/>
+    <path d="M275.6 293L267 332" stroke="#66ccee" stroke-width="4.6"/><path d="M257.4 294L251 324" stroke="#66ccee" stroke-width="3"/>
+    <path d="M280.2 293L270.6 338.4Q267.6 349.4 257 348L228.4 340.4" stroke="#004455" stroke-width="3.6"/>
+    <path d="M253.6 292L247 322Q246 325.5 241 324.6L230 321.6M227 353.6L253 360.6Q275 365.4 280.6 346L293 296" stroke="#004455" stroke-width="4"/>
+    <g fill="#004455"><circle cx="268.4" cy="325.6" r="2.6"/><circle cx="262" cy="339" r="2.6"/><circle cx="245" cy="335.4" r="2.6"/></g>
+    <use href="#front" clip-path="url(#cap)" transform="translate(0 92)"/>
+    </g>''')
+
+
 STYLES = {
     "tower": ("1_Green", tower),
     "bend": ("4_Orange", bend),
@@ -272,13 +468,23 @@ RESIDENTS = {
     "tommy": ("5_Yellow", tommy),
     "bill": ("2_Green", bill),
 }
+# Not fish houses: the front's own file, and the name of the back.
+BUILDINGS = {
+    "kevin-stand": ("characters/kevin/frames/building/JellySpottersStand.png", kevin),
+    "salty-spitoon": ("characters/reg/frames/building/SaltySpitoon.png", spitoon),
+}
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("houses", nargs="*", default=[*STYLES, *RESIDENTS])
+    parser.add_argument("houses", nargs="*", default=[*STYLES, *RESIDENTS, *BUILDINGS])
     for house in parser.parse_args().houses:
-        source, rear = STYLES.get(house) or RESIDENTS[house]
-        name = f"civilian-{house}" if house in STYLES else f"{house}-house"
-        with Image.open(FRONTS / f"FishHouse{source}.png") as front:
+        if house in BUILDINGS:
+            source, rear = BUILDINGS[house]
+            name, path = house, ASSETS / "moves-in" / source
+        else:
+            source, rear = STYLES.get(house) or RESIDENTS[house]
+            name = f"civilian-{house}" if house in STYLES else f"{house}-house"
+            path = FRONTS / f"FishHouse{source}.png"
+        with Image.open(path) as front:
             rear(front.convert("RGBA")).save(ASSETS / f"desktop/{name}-rear.png")

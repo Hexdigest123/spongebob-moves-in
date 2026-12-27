@@ -27,15 +27,16 @@ static void finish(FirstDay *d, int index, int food)
 static void check_pots(FirstDay d, Town t)
 {
     CHECK(FIRST_POT == 44 && LAST_POT == 49 && ANCHOR_LOT == 50 && JAIL_LOT == 51);
-    CHECK(FRANK_LOT == 52 && MARTHA_LOT == 53 && TOMMY_LOT == 54 && BILL_LOT == 55 && SQUILLIAM_LOT == 56);
-    CHECK(FIRST_CITY_POT == 57 && LAST_CITY_POT == 122 && LOT_COUNT == 123);
+    CHECK(FRANK_LOT == 52 && MARTHA_LOT == 53 && TOMMY_LOT == 54 && BILL_LOT == 55 && SQUILLIAM_LOT == 56 &&
+          KEVIN_LOT == 57 && REG_LOT == 58);
+    CHECK(FIRST_CITY_POT == 59 && LAST_CITY_POT == 124 && LOT_COUNT == 125);
     CHECK(POT_COUNT == 6 && POT_LIMIT == 72 && pot_lot(-1) == -1 && pot_lot(72) == -1);
-    CHECK(pot_lot(35) == 86 && pot_lot(36) == 87 && pot_lot(41) == 92);
-    CHECK(pot_lot(42) == 93 && pot_lot(47) == 98);
-    CHECK(pot_lot(48) == 99 && pot_lot(53) == 104);
-    CHECK(pot_lot(54) == 105 && pot_lot(59) == 110);
-    CHECK(pot_lot(60) == 111 && pot_lot(65) == 116);
-    CHECK(pot_lot(66) == 117 && pot_lot(71) == 122);
+    CHECK(pot_lot(35) == FIRST_CITY_POT+29 && pot_lot(36) == FIRST_CITY_POT+30 && pot_lot(41) == FIRST_CITY_POT+35);
+    CHECK(pot_lot(42) == FIRST_CITY_POT+36 && pot_lot(47) == FIRST_CITY_POT+41);
+    CHECK(pot_lot(48) == FIRST_CITY_POT+42 && pot_lot(53) == FIRST_CITY_POT+47);
+    CHECK(pot_lot(54) == FIRST_CITY_POT+48 && pot_lot(59) == FIRST_CITY_POT+53);
+    CHECK(pot_lot(60) == FIRST_CITY_POT+54 && pot_lot(65) == FIRST_CITY_POT+59);
+    CHECK(pot_lot(66) == FIRST_CITY_POT+60 && pot_lot(71) == LAST_CITY_POT);
     CHECK(day_pot_at(&d,(Cell){-1,-1}) == -1 && day_pot_at(NULL,(Cell){0,0}) == -1);
     d.kitchen.xp = passport_xp(FLOWER_LEVEL);
     d.kitchen.coins = 7000;
@@ -45,7 +46,7 @@ static void check_pots(FirstDay d, Town t)
     int xp = d.kitchen.xp;
     for (int i = 0; i < POT_LIMIT; ++i) {
         int lot = pot_lot(i);
-        CHECK(lot == (i < 6 ? 44+i : 57+i-6) && lot_kinds[lot] == FLOWER_POT);
+        CHECK(lot == (i < 6 ? 44+i : FIRST_CITY_POT+i-6) && lot_kinds[lot] == FLOWER_POT);
         CHECK(lot_prices[lot] == (i < 6 ? 0 : 400) && !build_ticks(lot));
         CHECK(day_unlocked(&d,lot) == (i < 6) && !day_start(&d,job_slot(POTS,i),SEA_FLOWER));
         if (i >= POT_COUNT) continue;
@@ -93,7 +94,7 @@ static void check_pots(FirstDay d, Town t)
         CHECK(!day_town(&bad,&t) && !day_valid(&bad) && !day_collect(&bad,slot));
     }
     bad = d;
-    bad.lot_flips = UINT64_C(1) << FIRST_CITY_POT;
+    bad.lot_flips = lot_bit(FIRST_CITY_POT);
     CHECK(!day_town(&bad,&t) && !day_valid(&bad));
 }
 

@@ -15,7 +15,7 @@ WorkQueue work_after_lots(const FirstDay *day);
 WorkQueue work_after_clearing(const FirstDay *day);
 
 // UTC ticks at SIM_HZ. Returns one bit per newly opened Story lot.
-uint64_t day_elapsed(FirstDay *day, int64_t now);
+LotMask day_elapsed(FirstDay *day, int64_t now);
 
 // Shared by the live and return clocks. Boosts consume unscaled time.
 static inline int production_ticks(int active_ticks, bool fast)

@@ -34,6 +34,7 @@ bool catalog_rotatable(int kind)
     return (kind >= PINEAPPLE && kind <= MUSEUM) || kind == DAVE_HOME ||
            kind == NET_STORE || kind == JUDY_HOME || kind == HARRY_HOME || civilian_house_kind(kind) ||
            kind == FRANK_HOME || kind == MARTHA_HOME || kind == TOMMY_HOME || kind == BILL_HOME ||
+           kind == JELLY_STAND || kind == SALTY_SPITOON ||
            kind == CHUMINATOR || kind == BUBBLE_STAND || kind == WISHING_WELL ||
            kind == LIFEGUARD_TOWER || kind == WORKSHOP || kind == KELPSHAKE;
 }
@@ -82,6 +83,7 @@ const Footprint footprints[MAX_KINDS] = {
     [CIVILIAN_TERRACE] = {2,2}, [CIVILIAN_PIER] = {2,2},
     [FESTIVAL_PENNANTS] = {1,1},
     [FRANK_HOME] = {2,2}, [MARTHA_HOME] = {2,1}, [TOMMY_HOME] = {2,2}, [BILL_HOME] = {2,2},
+    [JELLY_STAND] = {4,4}, [SALTY_SPITOON] = {2,2},
     [DECK_BUCKET] = {1,1}, [DECK_ROPE] = {1,1}, [DECK_BARREL] = {1,1}, [DECK_CRATE] = {1,1},
     [DECK_OLD_CRATE] = {1,1}, [DECK_DRUM] = {1,1}, [DECK_LARGE_CRATE] = {1,1},
     [DECK_BARRELS] = {1,1}, [DECK_CARGO] = {1,1}, [DECK_STACK] = {1,1},
@@ -209,6 +211,8 @@ const Definition catalog[KIND_COUNT] = {
     [MARTHA_HOME] = {"Martha's House", "shared/frames/building_accents/FishHouse1_Mustard.png", 86, .86f, .32f},
     [TOMMY_HOME] = {"Tommy's House", "shared/frames/building_accents/FishHouse5_Yellow.png", 119, .85f, .42f},
     [BILL_HOME] = {"Bill's House", "shared/frames/building_accents/FishHouse2_Green.png", 114, .79f, .42f},
+    [JELLY_STAND] = {"Jelly Spotters Stand", "characters/kevin/frames/building/JellySpottersStand.png", 224, .675f, 0},
+    [SALTY_SPITOON] = {"Salty Spitoon", "characters/reg/frames/building/SaltySpitoon.png", 120, .87f, .38f},
 };
 
 void starter_town(Town *town)

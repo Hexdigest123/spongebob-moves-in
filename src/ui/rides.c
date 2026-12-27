@@ -4,7 +4,7 @@
 
 #include <stddef.h>
 
-enum { COLUMNS = 5, ROWS = 4 };
+enum { COLUMNS = 6, ROWS = 5 };
 _Static_assert(RESIDENT_COUNT-5 <= COLUMNS*ROWS, "Make room for another visitor");
 
 static void caption(const Ui *ui, float x, float y, const char *text, float size, float width, Color color)
@@ -36,7 +36,7 @@ static void visitors(Ui *ui, const Ride *r)
         if (!ride_carries(ROLLERCOASTER,who)) continue; // Takes everybody who may ride at all.
         const char *reason = refusal(g,r->kind,who);
         const bool chosen = who == g->ride_visitor;
-        const Rectangle box = {548+113*(n%COLUMNS),181+72*(n/COLUMNS),107,66};
+        const Rectangle box = {548+94*(n%COLUMNS),181+58*(n/COLUMNS),89,53};
         ++n;
         const bool enabled = chosen || !reason, hover = enabled && ui_hover(ui,box);
         if (hover) ui->act = (Action){ACT_RIDE_VISITOR,who};
@@ -44,10 +44,10 @@ static void visitors(Ui *ui, const Ride *r)
         const float x = box.x+box.width/2;
         DrawRectangleRounded(box,.3f,8,chosen ? (Color){24,114,94,255} : (Color){20,79,113,255});
         if (hover || chosen) DrawRectangleRoundedLinesEx(box,.3f,8,3,hover ? UI_HONEY : UI_KELP);
-        if (reason) caption(ui,x,box.y+22,reason,19,97,UI_HONEY);
-        else ui_image(ui,ui_person(ui,who),(Rectangle){x-29,box.y+3,58,42},WHITE,false);
-        if (chosen) ui_image(ui,ui->art->ui[UI_TICK],(Rectangle){box.x+79,box.y+5,23,23},WHITE,false);
-        caption(ui,x,box.y+54,resident_names[who],19,99,enabled ? UI_CREAM : LIGHTGRAY);
+        if (reason) caption(ui,x,box.y+17,reason,19,83,UI_HONEY);
+        else ui_image(ui,ui_person(ui,who),(Rectangle){x-23,box.y+2,46,31},WHITE,false);
+        if (chosen) ui_image(ui,ui->art->ui[UI_TICK],(Rectangle){box.x+65,box.y+4,20,20},WHITE,false);
+        caption(ui,x,box.y+42,resident_names[who],19,83,enabled ? UI_CREAM : LIGHTGRAY);
     }
 }
 

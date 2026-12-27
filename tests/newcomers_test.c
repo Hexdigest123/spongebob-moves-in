@@ -547,7 +547,7 @@ static void company(FirstDay d)
 
     CHECK(day_build(&d,&t,(Object){BOATING_SCHOOL,0,9}) && day_build(&d,&t,(Object){PUFF_HOME,0,16}));
     CHECK(day_build(&d,&t,(Object){MUSEUM,0,20}));
-    const int class = 1<<SQUIDWARD | 1<<BILL | 1<<SQUILLIAM;
+    const uint64_t class = 1<<SQUIDWARD | 1<<BILL | 1<<SQUILLIAM;
     CHECK(!day_school_start(&d,FIELD_TRIP,class | 1<<JUDY)); // Still three seats.
     Payout three = school_reward(FIELD_TRIP,class), others = school_reward(FIELD_TRIP,1<<DAVE | 1<<JUDY | 1<<HARRY);
     CHECK(three.coins == others.coins && three.xp == others.xp && three.jelly == others.jelly);
@@ -1389,7 +1389,7 @@ static void lists(void)
     open_homes();
     for (int n = 0; n < 9; ++n) CHECK(card_at(n,false,ACT_MOVE).value == day_lot_index(d,cards[n]));
     game.panel = LEVEL_PANEL;
-    for (int who = 0; who < RESIDENT_COUNT; ++who) {
+    for (int who = 0; who < KEVIN; ++who) { // Kevin and Reg have a page of their own.
         int x = 208+150*(who%5), y = 269+28*(who/5);
         Action hit = button_at(x,y,is_bot(who) ? ACT_BLOCK : ACT_FOLLOW);
         if (!is_bot(who)) CHECK(hit.value == who);

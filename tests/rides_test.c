@@ -109,7 +109,7 @@ static void neighborhood(void)
     begin();
     day->harvests = 63;
     day->jelly = 100;
-    day->fishing_done = 1;
+    day->fishing_done = KEVIN_CATCHES;
     day->kitchen.stock[BURGER] = 21;
     put(DAVE_HOME);
     CHECK(day_deliver(day,DAVE,0,NULL));
@@ -139,6 +139,7 @@ static void neighborhood(void)
     day->wishes[SQUIDWARD].served = 2;
     for (int i = 0; i < QUEST_STEPS; ++i) CHECK(day_quest_claim(day,QUEST_STEPS*PEACE_AT_LAST+i,NULL));
     put(TOWER_HOME);
+    for (int who = KEVIN; who < RESIDENT_COUNT; ++who) put(lot_kinds[day_home_lot(who)]);
     for (int i = 0; i < NEWCOMERS; ++i) day->newcomer_line[i] = LINES_DONE;
     for (int who = 0; who < RESIDENT_COUNT; ++who) CHECK(day_present(day,who));
     CHECK(day_valid(day) && day_housing_status(day) == HOUSING_READY);
@@ -498,8 +499,8 @@ static bool lesson(void) { return day_school_start(day,DRIVING,0); }
 static bool complaint(void) { return day_school_start(day,COMPLAINT,0); }
 static bool field_trip(void) { return day_school_start(day,FIELD_TRIP,(1<<FRANK)|(1<<MARTHA)); }
 
-#define BY(who) (1u << (who))
-static const struct { bool (*start)(void); unsigned who; } jobs[] = {
+#define BY(who) (UINT64_C(1) << (who))
+static const struct { bool (*start)(void); uint64_t who; } jobs[] = {
     {movie_night,BY(SPONGEBOB)|BY(PATRICK)}, {mars,BY(SPONGEBOB)|BY(PATRICK)}, {gary_walk,BY(SPONGEBOB)},
     {lagoon_krabs,BY(KRABS)}, {tacka,BY(SQUIDWARD)}, {shift,BY(LARRY)}, {beach_contest,BY(LARRY)|BY(SANDY)},
     {puns,BY(GENE)}, {count_money,BY(KRABS)}, {dance,BY(SPONGEBOB)}, {grill,BY(SPONGEBOB)|BY(NEPTUNE)},
@@ -540,7 +541,7 @@ static void busy(void)
         CHECK(jobs[i].start());
         *day = before;
         for (int who = 0; who < RESIDENT_COUNT; ++who) {
-            if (!(jobs[i].who & BY(who))) {
+            if (!(jobs[i].who & resident_bit(who))) {
                 // Everybody else is still free to go.
                 CHECK(jobs[i].start() && city_ride_start(city,coaster,who) == ride_carries(ROLLERCOASTER,who));
                 CHECK(work_valid(day));
@@ -559,7 +560,7 @@ static void busy(void)
             CHECK(jobs[i].start() && !city_ride_start(city,coaster,who) && !ride_guest(day,who));
             CHECK(state(coaster).phase == RIDE_OPEN && !day->riders);
             // Not even a damaged file may have both.
-            day->riders = BY(who);
+            day->riders = resident_bit(who);
             CHECK(!work_valid(day));
             *day = before;
             ++crossed;
@@ -992,13 +993,13 @@ static void roundtrip(char version)
     Ride rides[RIDE_KINDS];
     size_t count = city_ride_count(city);
     memcpy(rides,city->rides,sizeof rides);
-    unsigned riders = day->riders, aboard = day->aboard;
+    uint64_t riders = day->riders, aboard = day->aboard;
     CityId next = city->next_id;
     CHECK(city_slot_save(city,path));
     size = read_file(saved);
     CHECK(!memcmp(saved,"BBC",3) && saved[3] == version);
     FirstDay summary;
-    CHECK(city_slot_summary(&summary,path) && summary.riders == riders);
+    CHECK(city_slot_summary(&summary,path) && summary.riders == riders && summary.aboard == aboard);
     resume();
     same_rides(rides,count);
     CHECK(day->riders == riders && day->aboard == aboard && city->next_id == next);
@@ -1140,6 +1141,44 @@ static void fault(size_t offset, uint32_t value)
     reject(size);
 }
 
+// Every pair of later neighbors rides both ways. The reservation is rebuilt
+// from the BBCh visitor field after the optional HOME records are restored.
+static void later_visitors(void)
+{
+    neighborhood();
+    finish_pier();
+    CityId wheel = stand(FERRIS_WHEEL,20,3,0), coaster = stand(ROLLERCOASTER,30,2,0);
+    CHECK(wheel == 4096 && coaster == 4097 && !ride_busy(day,-1) && !ride_busy(day,64));
+    for (int who = KEVIN; who < RESIDENT_COUNT; ++who) {
+        int other = who == RESIDENT_COUNT-1 ? KEVIN : who+1;
+        uint64_t both = resident_bit(who) | resident_bit(other);
+        CHECK(city_ride_start(city,wheel,who) && !city_ride_start(city,coaster,who));
+        CHECK(city_ride_start(city,coaster,other) && day->riders == both && !day->aboard);
+        CHECK(!ride_busy(day,KRABS) && !ride_busy(day,SPONGEBOB));
+        CHECK(city_ride_enter(city,wheel) && !city_rides_step(city,37,false));
+        roundtrip('h');
+        CHECK(day->riders == both && day->aboard == resident_bit(who));
+        CHECK(day_away(day,who) && !day_away(day,other) && !day_work_start(day,who) && !day_work_start(day,other));
+        CHECK(!day_school_start(day,FIELD_TRIP,both));
+        CHECK(get32(saved+size-80) == 2 && get32(saved+size-48) == (uint32_t)who &&
+              get32(saved+size-12) == (uint32_t)other);
+        fault(records()+RECORD+VISITOR,who); // Two reservations for one visitor.
+        write_file(saved,size);
+        CHECK(city_ride_enter(city,coaster) && day->aboard == both);
+        roundtrip('h');
+        CHECK(city_rides_step(city,RIDE_TICKS-37,false));
+        CHECK(!ride_busy(day,who) && ride_busy(day,other) && day->aboard == resident_bit(other));
+        CHECK(city_rides_step(city,37,false) && !day->riders && !day->aboard);
+        roundtrip('h');
+        int coins = day->kitchen.coins, xp = day->kitchen.xp;
+        CHECK(city_ride_claim(city,wheel,NULL) && city_ride_claim(city,coaster,NULL));
+        CHECK(day->kitchen.coins == coins+22 && day->kitchen.xp == xp+10);
+        roundtrip('h');
+        CHECK(!city_ride_claim(city,wheel,NULL) && !city_ride_claim(city,coaster,NULL));
+    }
+    restart();
+}
+
 static void hostile(void)
 {
     neighborhood();
@@ -1203,7 +1242,7 @@ static void hostile(void)
     for (size_t i = 0; i < 5; ++i) fault(w+TICKS,ticks[i]);
     fault(c+TICKS,1);
     const uint32_t people[] = {KRABS,GENE,SQUIDWARD,PEARL,LARRY,NEPTUNE,MAN_RAY,BOT_RED,BOT_BLUE,OFFICER_TALL,OFFICER_SHORT,
-                               RESIDENT_COUNT,31,32,33,UINT32_MAX,(uint32_t)INT32_MIN};
+                               RESIDENT_COUNT,33,63,64,UINT32_MAX,(uint32_t)INT32_MIN};
     for (size_t i = 0; i < sizeof people/sizeof *people; ++i) fault(w+VISITOR,people[i]);
     const uint32_t too[] = {KRABS,GENE,SQUIDWARD,SPONGEBOB,BOT_GREEN,OFFICER_SHORT,RESIDENT_COUNT,UINT32_MAX};
     for (size_t i = 0; i < sizeof too/sizeof *too; ++i) fault(c+VISITOR,too[i]);
@@ -1341,6 +1380,7 @@ int main(void)
     sealed_exit();
     standing();
     phases();
+    later_visitors();
     hostile();
     numbers();
     city_free(city);

@@ -615,7 +615,7 @@ static void own_cell(void)
         const Reach m = drawn(shots[0]);
         CHECK((int)m.left/SIDE == (int)m.right/SIDE && (int)m.top/SIDE == (int)m.bottom/SIDE);
         // Readback is upside down. Pearl's other pose follows Gary, then the rider.
-        CHECK((shots[0].height/SIDE-1-(int)m.top/SIDE)*4+(int)m.left/SIDE == GARY_SLOT+2);
+        CHECK((shots[0].height/SIDE-1-(int)m.top/SIDE)*ACTOR_COLUMNS+(int)m.left/SIDE == GARY_SLOT+2);
         CHECK((int)m.left%SIDE > 6*SS && (int)m.right%SIDE < SIDE-6*SS && (int)m.top%SIDE > 6*SS && (int)m.bottom%SIDE < SIDE-6*SS);
         UnloadImage(shots[0]);
         UnloadImage(shots[1]);
@@ -631,7 +631,7 @@ static void dressed_riders(void)
         stage_wheel(i%2);
         CHECK(day_present(&game.day,who) && outfit_earn(&game.day,i));
         ride_at(who,1190,1256);
-        game.day.riders = game.day.aboard = 1u<<who;
+        game.day.riders = game.day.aboard = resident_bit(who);
         Image usual = wheel_with(NO_PARTS,true);
         CHECK(outfit_wear(&game.day,who,i));
         Image worn = wheel_with(NO_PARTS,true);

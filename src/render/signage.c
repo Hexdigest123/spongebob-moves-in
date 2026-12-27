@@ -55,6 +55,11 @@ static const Label labels[] = {
     // MANIAC is deliberately upside down for the poster's 180-degree reveal.
     {WANTED_POSTER, 33, 257, 75, 36, 0, 0},
     {WANTED_POSTER, 41, 231, 289, 23, 0, 0},
+    {JELLY_STAND, 398, 455, 213, 12, -.46f, 0},
+    {JELLY_STAND, 404, 454, 245, 7, -.44f, 0},
+    {SALTY_SPITOON, 87, 130, 60.5f, 17.4f, -.54f, 0},
+    {SALTY_SPITOON, 75, 164, 97.1f, 23, -.54f, .002f},
+    {SALTY_SPITOON, 67, 179, 143.2f, 21.9f, -.54f, 0},
 };
 
 // ICE and REAM trade boards either side of the central C. Reflect about
@@ -80,6 +85,70 @@ static void swap_boards(Image flipped, Image source)
             *dst = ink;
         }
     }
+}
+
+// Red or yellow ink and its soft edge, on Kevin's purple cloth or a white tube.
+static bool printed(Color c)
+{
+    return c.r > c.b+20 || c.r > 2*c.g;
+}
+
+// Kevin's three tubes lie flat on the counter. A shear would smear their
+// small print, so reflect just the ink along each tube.
+static void turn_tubes(Image flipped, Image source)
+{
+    static const Vector2 middle[] = {{143.5f,248.4f}, {146,280}, {169,299}};
+    if (source.width < 578 || source.height < 438) return;
+    Color *out = flipped.data;
+    const Color *pixels = source.data;
+    int w = source.width;
+    for (int i = 0; i < 3; i++) {
+        int cx = (int)middle[i].x, cy = (int)middle[i].y;
+        for (int y = cy-14; y <= cy+14; y++) {
+            for (int x = cx-20; x <= cx+20; x++) {
+                float dx = x-middle[i].x, dy = y-middle[i].y;
+                float along = (dx-dy)/1.6f, across = dy+.6f*along;
+                if (fabsf(along) > 14 || fabsf(across) > 4) continue;
+                Color *dst = &out[y*w + w-1-x];
+                Color ink = pixels[(int)roundf(y+1.2f*along)*w + (int)roundf(x-2*along)];
+                if (!printed(ink) && !printed(*dst)) continue;
+                if (!printed(ink)) ink = (Color){238,238,238,255};
+                ink.a = dst->a;
+                *dst = ink;
+            }
+        }
+    }
+}
+
+// The Spitoon's black brushwork, within reach pixels.
+static bool brushed(Image source, int x, int y, int reach)
+{
+    const Color *p = source.data;
+    for (int v = y-reach; v <= y+reach; ++v)
+        for (int u = x-reach; u <= x+reach; ++u) {
+            if (u < 0 || v < 0 || u >= source.width || v >= source.height) continue;
+            Color c = p[v*source.width+u];
+            if (c.r <= 34 && c.g <= 34 && !c.b) return true;
+        }
+    return false;
+}
+
+// How much of a pixel it covers. The seams between the planks are as dark as
+// the soft edge of a stroke, so an edge only counts beside solid black.
+static float brushwork(Image source, int x, int y)
+{
+    if (brushed(source,x,y,0)) return 1;
+    return brushed(source,x,y,1) ? fmaxf(0,1-((Color *)source.data)[y*source.width+x].g/221.f) : 0;
+}
+
+// The board without its lettering: two upright seams, and a slanted one behind the Y.
+static Color planks(int x, int y)
+{
+    static const Color across[] = {{34,68,0,255},{119,145,0,255},{212,238,17,255},{204,221,0,255},{204,221,0,255}};
+    float away = fminf(fabsf(x-100.6f+.0145f*y),fabsf(x-138+.018f*y));
+    if (x > 138 && x < 181) away = fminf(away,.92f*fabsf(y-87.3f+.417f*(x-142)));
+    int step = (int)fminf(away,3);
+    return ColorLerp(across[step],across[step+1],fminf(away,3)-step);
 }
 
 // Where a border or foreground prop overlaps a label, move just the ink.
@@ -115,6 +184,10 @@ static Color lettering(int kind, Color old, Color ink)
     case NET_STORE:
         if (ink.r < 100 || ink.g > 115)
             return old.r < 100 || old.g > 115 ? old : (Color){255,207,72,255};
+        break;
+    case JELLY_STAND:
+        // The cloth keeps its folds and the tube its shading.
+        if (!printed(ink) && !printed(old)) return old;
         break;
     case MARKET:
         if (ink.r > 210 && old.r > 210) return old;
@@ -160,6 +233,16 @@ static void restore_label(Image flipped, Image source, Label label)
             // The museum board has a vertical shadow across all three lines.
             if (label.kind == MUSEUM && ink.g >= 153 && ink.b < 80 && ink.r >= 170)
                 ink = x < 582 ? (Color){187,170,34,255} : (Color){204,204,51,255};
+            if (label.kind == SALTY_SPITOON) {
+                // Its lines interlock. Lift an old stroke along with the pale
+                // line around it, unless a line above has already been laid
+                // over it. The new black lies between the two of the original.
+                Color old = pixels[y*w+x], board = *dst;
+                bool pale = old.g > 200 && old.b < 20 && brushed(source,x,y,3);
+                if ((pale || brushwork(source,x,y) > 0) && dst->r == old.r && dst->g == old.g)
+                    board = planks(x,y);
+                ink = ColorLerp(board,(Color){8,8,0,255},brushwork(source,other,sy));
+            }
             ink = lettering(label.kind, *dst, ink);
             ink.a = dst->a;
             *dst = ink;
@@ -183,5 +266,6 @@ Image facing_image(int kind, Image source)
         restore_label(flipped, source, labels[i]);
     }
     if (kind == ICE_CREAM) swap_boards(flipped, source);
+    if (kind == JELLY_STAND) turn_tubes(flipped, source);
     return flipped;
 }

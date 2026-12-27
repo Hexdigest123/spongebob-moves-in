@@ -20,7 +20,7 @@ const char *const resident_names[RESIDENT_COUNT] = {
     "Mr. Krabs", "SpongeBob", "Dave", "Patrick", "Squidward", "Sandy", "Judy", "Harry",
     "Plankton", "Larry", "Mrs. Puff", "Red T119C", "Green T119A", "Blue T119B",
     "Officer Sage", "Officer Coral", "King Neptune", "Pearl", "The critic", "Man Ray",
-    "Frank", "Martha", "Tommy", "Bill", "Squilliam"
+    "Frank", "Martha", "Tommy", "Bill", "Squilliam", "Kevin", "Reg"
 };
 const char *resident_mention(int who)
 {
@@ -42,7 +42,7 @@ const int lot_kinds[LOT_COUNT] = {
     FLOWER_SHOP, PERFUME_SHOP, FLOWER_POT, FLOWER_POT, FLOWER_POT, FLOWER_POT, FLOWER_POT, FLOWER_POT,
     [ANCHOR_LOT]=ANCHOR_HOME, [JAIL_LOT]=JAIL,
     [FRANK_LOT]=FRANK_HOME, [MARTHA_LOT]=MARTHA_HOME, [TOMMY_LOT]=TOMMY_HOME,
-    [BILL_LOT]=BILL_HOME, [SQUILLIAM_LOT]=TOWER_HOME,
+    [BILL_LOT]=BILL_HOME, [SQUILLIAM_LOT]=TOWER_HOME, [KEVIN_LOT]=JELLY_STAND, [REG_LOT]=SALTY_SPITOON,
     [FIRST_CITY_POT]=PAID_POTS(FLOWER_POT)
 };
 const int lot_prices[LOT_COUNT] = {
@@ -52,7 +52,7 @@ const int lot_prices[LOT_COUNT] = {
     SCHOOL_PRICE, PUFF_PRICE, MUSEUM_PRICE, CHUMINATOR_PRICE, WORKSHOP_PRICE, POLICE_PRICE,
     KELPSHAKE_PRICE, 300, 6500, 7000, 10000, [ANCHOR_LOT]=ANCHOR_PRICE, [JAIL_LOT]=JAIL_PRICE,
     [FRANK_LOT]=FRANK_PRICE, [MARTHA_LOT]=MARTHA_PRICE, [TOMMY_LOT]=TOMMY_PRICE,
-    [BILL_LOT]=BILL_PRICE, [SQUILLIAM_LOT]=SQUILLIAM_PRICE,
+    [BILL_LOT]=BILL_PRICE, [SQUILLIAM_LOT]=SQUILLIAM_PRICE, [KEVIN_LOT]=KEVIN_PRICE, [REG_LOT]=REG_PRICE,
     [FIRST_CITY_POT]=PAID_POTS(CITY_POT_PRICE)
 };
 #undef PAID_POTS
@@ -70,7 +70,7 @@ static const int first_meals[RESIDENT_COUNT] = {
     [BOT_RED]=TOAST, [BOT_GREEN]=TOAST, [BOT_BLUE]=TOAST,
     [OFFICER_TALL]=SALAD, [OFFICER_SHORT]=BURGER, [NEPTUNE]=BURGER, [PEARL]=BURGER,
     [GENE]=TOAST, [MAN_RAY]=BURGER, [FRANK]=BURGER, [MARTHA]=BURGER, [TOMMY]=TOAST,
-    [BILL]=BURGER, [SQUILLIAM]=TOAST
+    [BILL]=BURGER, [SQUILLIAM]=TOAST, [KEVIN]=SALAD, [REG]=BURGER
 };
 _Static_assert(FIRST_CITY_POT-FRANK_LOT == RESIDENT_COUNT-FRANK, "Homes and residents share one order");
 static const int rent_ticks[RESIDENT_COUNT] = {
@@ -81,7 +81,8 @@ static const int rent_ticks[RESIDENT_COUNT] = {
     [NEPTUNE]=NEPTUNE_RENT_TICKS, [PEARL]=PEARL_RENT_TICKS, [GENE]=GENE_RENT_TICKS,
     [MAN_RAY]=MAN_RAY_RENT_TICKS,
     [FRANK]=FRANK_RENT_TICKS, [MARTHA]=MARTHA_RENT_TICKS, [TOMMY]=TOMMY_RENT_TICKS,
-    [BILL]=BILL_RENT_TICKS, [SQUILLIAM]=SQUILLIAM_RENT_TICKS
+    [BILL]=BILL_RENT_TICKS, [SQUILLIAM]=SQUILLIAM_RENT_TICKS,
+    [KEVIN]=KEVIN_RENT_TICKS, [REG]=REG_RENT_TICKS
 };
 static const int plot_wishes[PLOT_COUNT + 1] = {
     [6] = 25, 40, 55, 75, 100, 125, 150
@@ -131,7 +132,7 @@ static bool placed_origin(const FirstDay *day, Cell origin, bool seam)
 
 static bool lot_seam(const FirstDay *day, int lot)
 {
-    return lot < FIRST_CITY_POT ? (day->seam_lots >> lot) & 1u :
+    return lot < FIRST_CITY_POT ? (day->seam_lots & lot_bit(lot)) != 0 :
                                  plot_mask_has(day->pot_seams,lot-FIRST_CITY_POT);
 }
 
@@ -191,7 +192,7 @@ int build_ticks(int lot)
         [WORKSHOP_LOT]=600, [POLICE_LOT]=300, [KELPSHAKE_LOT]=300, [ICE_CREAM_LOT]=300,
         [FLOWER_LOT]=300, [PERFUME_LOT]=300, [ANCHOR_LOT]=300, [JAIL_LOT]=600,
         [FRANK_LOT]=240, [MARTHA_LOT]=300, [TOMMY_LOT]=300,
-        [BILL_LOT]=150, [SQUILLIAM_LOT]=600
+        [BILL_LOT]=150, [SQUILLIAM_LOT]=600, [KEVIN_LOT]=600, [REG_LOT]=600
     };
     return lot >= 0 && lot < LOT_COUNT ? seconds[lot] * SIM_HZ : 0;
 }
@@ -597,7 +598,7 @@ int day_lot_facing(const FirstDay *day, int lot)
 {
     if (lot < 0 || lot >= LOT_COUNT) return 0;
     if (lot >= FIRST_CITY_POT) return plot_mask_has(day->pot_flips,lot-FIRST_CITY_POT);
-    uint64_t bit = UINT64_C(1) << lot;
+    LotMask bit = lot_bit(lot);
     return (day->lot_flips & bit ? 1 : 0) | (day->lot_backs & bit ? 2 : 0);
 }
 
@@ -623,7 +624,7 @@ static void place_lot(FirstDay *day, int lot, Cell origin, int facing)
         plot_mask_set(&day->pot_flips,lot-FIRST_CITY_POT,facing != 0);
         return;
     }
-    uint64_t bit = UINT64_C(1) << lot;
+    LotMask bit = lot_bit(lot);
     day->seam_lots = (day->seam_lots & ~bit) | (sentinel(origin) ? bit : 0);
     day->lot_flips = (day->lot_flips & ~bit) | (facing & 1 ? bit : 0);
     day->lot_backs = (day->lot_backs & ~bit) | (facing & 2 ? bit : 0);
@@ -720,7 +721,6 @@ bool day_town(const FirstDay *day, Town *town)
     if (day->outer_campus && !campus_crossing(day->lots[SCHOOL_LOT])) return false;
     if ((day->stored_decor & ~DECOR_MASK) ||
         (day->stored_decor && !day_built(day,PINEAPPLE_LOT))) return false;
-    _Static_assert(FIRST_CITY_POT < sizeof day->lot_flips * CHAR_BIT, "Extend the lot masks");
     _Static_assert((int)CITY_POTS <= PLOT_MASK_BITS, "Extend the paid pot masks");
     _Static_assert((int)EXTRA_PLOTS <= PLOT_MASK_BITS, "Extend plot origin mask");
     if ((day->lot_flips | day->lot_backs | day->seam_lots) >> FIRST_CITY_POT ||
@@ -1030,6 +1030,9 @@ static bool new_lot_allowed(const FirstDay *day, int lot)
         return day_built(day,MARTHA_LOT) && town_level(day->kitchen.xp).number >= TOMMY_LEVEL;
     if (lot == BILL_LOT) return day_built(day,BAKERY_LOT);
     if (lot == SQUILLIAM_LOT) return quest_current(day,PEACE_AT_LAST) < 0;
+    if (lot == KEVIN_LOT) return day->fishing_done >= KEVIN_CATCHES;
+    if (lot == REG_LOT)
+        return day_built(day,BAKERY_LOT) && town_level(day->kitchen.xp).number >= REG_LEVEL;
     if (lot == CINEMA_LOT || lot == SCHOOL_LOT || lot == ANCHOR_LOT)
         return day_built(day,BAKERY_LOT) && town_level(day->kitchen.xp).number >= 5;
     if (lot == PUFF_LOT) return day_built(day,SCHOOL_LOT);
@@ -1402,7 +1405,7 @@ bool day_store_decor(FirstDay *day, Town *town, int lot)
     if (index < 0 || index >= town->count || town->objects[index].kind != lot_kinds[lot]) return false;
     FirstDay next = *day;
     next.lots[lot] = (Cell){-1,-1};
-    next.seam_lots &= ~(UINT64_C(1) << lot);
+    next.seam_lots &= ~lot_bit(lot);
     next.stored_decor |= 1u << lot;
     if (!day_town(&next,town)) return false;
     *day = next;
@@ -1495,7 +1498,7 @@ static const Payout build_bonus[LOT_COUNT] = {
     [KELPSHAKE_LOT]={0,10,0}, [ICE_CREAM_LOT]={0,10,0},
     [FLOWER_LOT]={0,10,0}, [PERFUME_LOT]={0,10,0}, [ANCHOR_LOT]={0,10,0}, [JAIL_LOT]={0,10,0},
     [FRANK_LOT]={0,10,0}, [MARTHA_LOT]={0,10,0}, [TOMMY_LOT]={0,10,0},
-    [BILL_LOT]={0,25,0}, [SQUILLIAM_LOT]={0,10,0}
+    [BILL_LOT]={0,25,0}, [SQUILLIAM_LOT]={0,10,0}, [KEVIN_LOT]={10,10,0}, [REG_LOT]={0,10,0}
 };
 
 static bool finish_build(FirstDay *day, int lot)
@@ -1538,10 +1541,10 @@ bool day_skip_build(FirstDay *day, int lot)
     return true;
 }
 
-uint64_t day_build_step(FirstDay *day, int ticks)
+LotMask day_build_step(FirstDay *day, int ticks)
 {
     if (ticks <= 0) return 0;
-    uint64_t completed = 0;
+    LotMask completed = 0;
     WorkQueue queue = {0};
     // City pots are instant. Only the original lots have construction bits.
     for (int i = 0; i < FIRST_CITY_POT; ++i) {
@@ -1551,7 +1554,7 @@ uint64_t day_build_step(FirstDay *day, int ticks)
         if (available <= 0) continue;
         int rate = day->builder == i + 1 ? 2 : 1;
         if (available <= (left - 1) / rate) day->construction[i] -= available * rate;
-        else if (finish_build(day, i)) completed |= UINT64_C(1) << i;
+        else if (finish_build(day, i)) completed |= lot_bit(i);
         else day->construction[i] = 1; // Retry if the wallet filled during construction.
     }
     return completed;
@@ -1648,7 +1651,7 @@ bool day_welcome_gene(FirstDay *day)
 int newcomer_lines(int who)
 {
     static const int lines[NEWCOMERS] = {BILL_LINES, SQUILLIAM_LINES};
-    return who >= BILL && who < RESIDENT_COUNT ? lines[who-BILL] : 0;
+    return who >= BILL && who < BILL+NEWCOMERS ? lines[who-BILL] : 0;
 }
 
 // Mr. Krabs, Dave and Bill talk when the house goes on sale, even if it is
@@ -1673,7 +1676,8 @@ bool day_welcome_neptune(FirstDay *day)
 
 bool day_hungry(const FirstDay *day, int who)
 {
-    return day && (unsigned)who < RESIDENT_COUNT && !(day->outing.inside & (1<<who)) && !tiki_busy(day,who) &&
+    return day && (unsigned)who < RESIDENT_COUNT &&
+           !(day->outing.inside & resident_bit(who)) && !tiki_busy(day,who) &&
            (!lagoon_busy(day,who) || day->lagoon.phase == LAGOON_STROLL) && has_wish(day,who);
 }
 
@@ -1992,7 +1996,7 @@ bool day_take_rent(FirstDay *day, int who)
         [PUFF]={140,28,0}, [BOT_RED]={100,18,0},
         [OFFICER_TALL]={25,2,0}, [OFFICER_SHORT]={25,2,0}, [NEPTUNE]={80,12,0}, [PEARL]={60,8,0},
         [GENE]={60,5,0}, [MAN_RAY]={120,10,0}, [FRANK]={50,4,0}, [MARTHA]={60,5,0}, [TOMMY]={70,6,0},
-        [BILL]={30,2,0}, [SQUILLIAM]={80,12,0}
+        [BILL]={30,2,0}, [SQUILLIAM]={80,12,0}, [KEVIN]={60,5,0}, [REG]={70,6,0}
     };
     if (!day_credit(day, rents[who])) return false;
     set_rent(day, who, rent_ticks[who]);
@@ -2293,26 +2297,27 @@ static int next_meal(const FirstDay *day, int who, unsigned *seed, bool expired)
     return SALAD;
 }
 
-unsigned day_wish_step(FirstDay *day, int ticks)
+uint64_t day_wish_step(FirstDay *day, int ticks)
 {
-    unsigned changed = 0, active = 0;
+    uint64_t changed = 0, active = 0;
     for (int i = 0; i < RESIDENT_COUNT; ++i)
         if (day_timed_wish(day,i) && (!day_away(day,i) || lagoon_busy(day,i)) && day->visits[i] <= 0)
-            active |= 1u << i;
+            active |= resident_bit(i);
     // Advance to each deadline in order, even if a single step spans several.
     // Simultaneous offers always draw in the same resident order after reload.
     while (ticks > 0 && active) {
         int step = ticks;
         for (int i = 0; i < RESIDENT_COUNT; ++i)
-            if ((active & (1u<<i)) && step > WISH_TICKS-day->wish_age[i])
+            if ((active & resident_bit(i)) && step > WISH_TICKS-day->wish_age[i])
                 step = WISH_TICKS-day->wish_age[i];
         for (int i = 0; i < RESIDENT_COUNT; ++i) {
-            if (!(active & (1u<<i))) continue;
+            if (!(active & resident_bit(i))) continue;
             day->wish_age[i] += step;
             if (day->wish_age[i] < WISH_TICKS) continue;
             day->wishes[i].food = next_meal(day,i,&day->random,true);
+            day->outfit_wishes &= ~(uint32_t)resident_bit(i);
             day->wish_age[i] = 0;
-            changed |= 1u << i;
+            changed |= resident_bit(i);
         }
         ticks -= step;
     }
@@ -2356,6 +2361,7 @@ bool day_deliver(FirstDay *day, int who, int served, Payout *paid)
     w->wait = (fullness[w->food] + 1 + (int)roll(&seed, 3)) * SIM_HZ;
     day->wish_age[who] = 0;
     w->food = next_meal(day, who, &seed,false);
+    day->outfit_wishes &= ~(uint32_t)resident_bit(who);
     day->random = seed;
     if (paid) *paid = p;
     return true;

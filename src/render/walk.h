@@ -38,7 +38,8 @@ typedef struct {
     int ride; // Glove World kind + 1: on the way there, aboard, or coming back out.
     int outing_wait, outing_delay; // Total blocked time and current traffic delay.
     int groomed; // Walking ticks since Squilliam last stopped with his mirror.
-    bool lifting; // Use the Rock's center through the last step of Patrick's exit.
+    bool lifting; // Works on a fixed spot: under Patrick's rock, in Kevin's yard or at Reg's door.
+    Vector2 post; // Reg's place beside the door, a fraction off his tile.
     Cell spar_mark;
     bool spar_reserved; // Both partners can stand on either side of row zero.
     Cell build_mark;

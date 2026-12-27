@@ -99,6 +99,7 @@ static Rectangle building(const Game *g, int lot)
                    kind == WORKSHOP ? 129 : kind == POLICE_STATION ? 138 :
                    kind == MUSEUM ? 177 : kind == JAIL ? 144 : kind == PUFF_HOME ? 108 : kind == TICKI_SIGN ? 99 :
                    kind == ROCK_HOME ? 77 : kind == CINEMA ? 126 : kind == ROCKET ? 143 :
+                   kind == JELLY_STAND ? 108 : kind == SALTY_SPITOON ? 158 :
                    kind == BAKERY ? 114 : kind == MARKET ? 180 :
                    kind == FLOWER_SHOP ? 119 : kind == PERFUME_SHOP ? 168 :
                    kind == JUICE_BAR ? 128 : kind == KELPSHAKE ? 199 : kind == ICE_CREAM ? 93 : 72;
@@ -146,6 +147,16 @@ static void reserve_stations(Layout *layout, const Game *g)
             layout->busy[layout->count++] = around((Vector2){center(b).x,y},84,84);
         }
     }
+    if (g->day.work[KEVIN].phase == WORK_OUTSIDE) {
+        // Keep the whole yard in view while he sells. It narrows towards the front.
+        Rectangle yard = building(g,KEVIN_LOT);
+        float z = zoom_scale(g->camera.zoom);
+        layout->busy[layout->count++] = yard;
+        layout->busy[layout->count++] =
+            (Rectangle){yard.x+28*z,yard.y+yard.height,yard.width-56*z,64*z};
+    }
+    if (day_built(&g->day,REG_LOT)) // The doorman's timer stays off the swing doors and the board.
+        layout->busy[layout->count++] = building(g,REG_LOT);
     if (ready[POTS]) {
         int pots = day_slots(&g->day,POTS);
         for (int i = 0; i < pots; ++i) {
@@ -189,8 +200,8 @@ static Rectangle performance_box(const Game *g, int who)
         float reach = 20*zoom_scale(g->camera.zoom);
         b.x -= reach;
         b.width += 2*reach;
-    } else if (g->day.work[who].phase == WORK_OUTSIDE || (who == SQUIDWARD && g->clarinet_left)) {
-        float reach = (who == SQUIDWARD ? 27 : who == SQUILLIAM ? 21 : who == DAVE ? 18 :
+    } else if (day_job(&g->day,who).phase == WORK_OUTSIDE || (who == SQUIDWARD && g->clarinet_left)) {
+        float reach = (who == SQUIDWARD ? 27 : who == REG ? 22 : who == SQUILLIAM ? 21 : who == DAVE ? 18 :
                        who == JUDY || who == SANDY || who == PLANKTON ? 14 : 0)
                       *zoom_scale(g->camera.zoom);
         if (g->walkers[who].left) b.x -= reach;
@@ -261,7 +272,7 @@ static void reward_at(Ui *ui, Rectangle box, Action act, bool detached)
         icon = UI_COINS;
     if (act.type == ACT_WORK_CLAIM) {
         Payout paid = act.value == DAVE && g->day.movie ? movie_reward() :
-                      g->day.work[act.value].phase == WORK_SPAR_READY ?
+                      day_job(&g->day,act.value).phase == WORK_SPAR_READY ?
                       spar_reward() : work_reward(act.value);
         icon = paid.coins ? UI_COINS : paid.jelly ? UI_JELLY : UI_XP;
     }
@@ -337,8 +348,9 @@ static void timer_at(Ui *ui, Rectangle box, Action act, int ticks, int total)
     else {
         const Ride *ride = act.type == ACT_RIDE_PANEL ? city_ride_kind(ui->game->city,act.value) : NULL;
         int who = ride ? ride->visitor : act.type == ACT_SCHOOL_PANEL ? PUFF : act.value;
-        ui_figure(ui,who,around(portrait,(who == BILL ? 13 : who == SQUILLIAM ? 16 :
-                                          who == GENE || is_household(who) ? 18 : 29)*scale,36*scale),WHITE);
+        int width = who == KEVIN ? 11 : who == BILL ? 13 : who == SQUILLIAM ? 16 :
+                    who == GENE || is_household(who) ? 18 : who == REG ? 20 : 29;
+        ui_figure(ui,who,around(portrait,width*scale,36*scale),WHITE);
     }
     // The guest stroll, sign crossings and Squidward's recording run in real time.
     bool live = act.type == ACT_LAGOON_PANEL || (act.type == ACT_TIKI_PANEL &&
@@ -495,8 +507,18 @@ static Texture2D choice_icon(const Ui *ui, Action act)
     case TOMMY: return art->objects[TOMMY_HOME];
     case BILL: return art->food[BURGER];
     case SQUILLIAM: return art->mirror;
+    case REG: return art->objects[SALTY_SPITOON];
     default: return art->ui[UI_XP];
     }
+}
+
+// Kevin's whole yard is too wide for a row. Show the table with his tubes.
+static void ointment_icon(const Ui *ui, Vector2 p, float size)
+{
+    Texture2D stand = ui->art->objects[JELLY_STAND];
+    float x = stand.width/578.f, y = stand.height/438.f;
+    DrawTexturePro(stand,(Rectangle){112*x,222*y,94*x,124*y},around(p,size*94/124,size),
+                   (Vector2){0},0,WHITE);
 }
 
 static int choices_for(const Game *g, Choice choices[MAX_CHOICES])
@@ -766,6 +788,7 @@ static void popup(Ui *ui)
         Vector2 image = {row.x+26,p.y};
         if (c.act.type == ACT_OUTING_PANEL) outing_portraits(ui,image,icon,WHITE);
         else if (c.act.type == ACT_LEASH_PANEL) leash_portrait(ui,c.act.value,image,icon,WHITE);
+        else if (c.act.type == ACT_WORK_PANEL && who == KEVIN) ointment_icon(ui,image,icon);
         else if (c.act.type == ACT_TUXEDO_PANEL || c.act.type == ACT_OUTFITS)
             outfit_icon(ui,who,c.act.type == ACT_OUTFITS ? outfit_worn(&g->day,who) : OUTFIT_TUXEDO,
                         around(image,icon,row.height-2),WHITE);
@@ -803,9 +826,9 @@ void activity_hud_avoiding(Ui *ui, const Rectangle *pickups, int count)
         g->drag_food >= 0 || g->panning) return;
     bool gift = day_police_ready(d);
     bool active = gift || g->activity_open || d->moments || d->beach.kind || d->lagoon.phase || g->lagoon_walker ||
-                  d->school.kind || d->lab_ticks || d->outing.kind || d->critic.phase || d->tuxedo.phase != WORK_IDLE ||
+                  d->school.kind || d->lab_ticks || d->outing.kind ||
                   d->leash.kind || d->tiki.phase != TIKI_HOME || d->trips[0].members || d->trips[1].members;
-    for (int i = 0; i < RESIDENT_COUNT && !active; ++i) active = d->work[i].phase != WORK_IDLE;
+    for (int i = 0; i < RESIDENT_COUNT && !active; ++i) active = day_job(d,i).phase != WORK_IDLE;
     for (size_t i = 0; i < city_ride_count(g->city); ++i) active |= city_ride(g->city,i)->phase != RIDE_OPEN;
     if (!active) return;
     Layout layout = {.pickups=count};

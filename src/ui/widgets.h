@@ -63,6 +63,8 @@ bool ui_icon_button(Ui *ui, UiImage image, UiGlyph glyph, Vector2 center, float 
                     const char *label, Action act, bool enabled);
 /* Wide bar button (green, red, blue or plank) with a caption. */
 bool ui_bar_button(Ui *ui, UiImage image, Rectangle r, const char *label, Action act, bool enabled);
+/* "<  1 / 2  >" for a heading row, ending at right.x. The action's value is first + page. */
+void ui_pager(Ui *ui, Vector2 right, ActionType type, int first, int page, int pages);
 void ui_journal_tab(Ui *ui, int page, const char *label, bool selected, bool ready);
 const char *ui_countdown(int ticks);
 /* Work and cooldowns follow production speed. Travel stays in real time. */
@@ -132,6 +134,7 @@ void tiki_button(Ui *ui);
 void tiki_panel(Ui *ui);
 void films_panel(Ui *ui);
 void school_panel(Ui *ui);
+int school_roster_pages(void);
 void lab_panel(Ui *ui);
 void workshop_panel(Ui *ui);
 void police_panel(Ui *ui);

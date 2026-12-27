@@ -20,6 +20,8 @@ typedef enum {
     UI_TREASURE, UI_DRIFTWOOD, UI_CLIPBOARD, UI_COUNT
 } UiImage;
 
+// Logical dimensions in the shared actor texture, before supersampling.
+enum { ACTOR_CELL = 144, ACTOR_BASE = 120, ACTOR_COLUMNS = 5 };
 enum { PREVIEW_SANDY = RESIDENT_COUNT, PREVIEW_SPONGE, PREVIEW_MUSIC, PREVIEW_JOB,
        SCHOOL_DRIVER, SCHOOL_TEACHER, GARY_SLOT, CHEF_SPONGE, CHEF_KING,
        ALLOWANCE_PEARL, ALLOWANCE_KRABS, ACTOR_SLOTS };
@@ -31,7 +33,8 @@ enum { SANDY_GRIP = 23 }; // Distance from the center of the contest bar at norm
 static inline bool actor_eats_on_rig(int who)
 {
     return who == SPONGEBOB || who == LARRY || who == PUFF || who == NEPTUNE || who == PEARL ||
-           who == GENE || who == MAN_RAY || who == SQUILLIAM || is_bot(who) || is_officer(who);
+           who == GENE || who == MAN_RAY || who == SQUILLIAM || who == KEVIN || who == REG ||
+           is_bot(who) || is_officer(who);
 }
 
 // Unmirrored cast-cell pixels relative to the feet; positive y is down.

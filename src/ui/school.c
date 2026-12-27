@@ -4,7 +4,13 @@
 #include <stddef.h>
 
 static const int pupils[] = {DAVE,PATRICK,JUDY,HARRY,SANDY,SPONGEBOB,SQUIDWARD,LARRY,FRANK,MARTHA,TOMMY,
-                             BILL,SQUILLIAM};
+                             BILL,SQUILLIAM,KEVIN,REG};
+enum { PUPILS = sizeof pupils/sizeof *pupils };
+
+int school_roster_pages(void)
+{
+    return 1+(PUPILS-1)/PUPILS_PER_PAGE;
+}
 
 static void caption(const Ui *ui, float x, float y, const char *text, float size, float width, Color color)
 {
@@ -84,7 +90,8 @@ const char *ui_resident_busy(const Game *g, int who)
     int trip = day_trip(d,who);
     if (trip >= 0) return d->trips[trip].ticks ? "Fishing" : "Claim catch";
     if (who == PATRICK && d->builder) return "Building";
-    if (day_job(d,who).phase == WORK_READY || d->work[who].phase == WORK_SPAR_READY)
+    int phase = day_job(d,who).phase;
+    if (phase == WORK_READY || phase == WORK_SPAR_READY)
         return "Claim job";
     return !resident_available(g,who) || day_working(d,who) ? "Busy" : NULL;
 }
@@ -95,20 +102,24 @@ static const char *busy(const Game *g, int who)
     return reason || who == PUFF || school_guest(&g->day,who) ? reason : "Busy";
 }
 
-static int pupil_count(int members)
+static int pupil_count(uint64_t members)
 {
     int count = 0;
-    for (size_t i = 0; i < sizeof pupils / sizeof *pupils; ++i)
-        if (members & (1 << pupils[i])) ++count;
+    for (int i = 0; i < PUPILS; ++i)
+        if (members & resident_bit(pupils[i])) ++count;
     return count;
 }
 
-static void roster(Ui *ui, int kind, int members, bool current)
+static void roster(Ui *ui, int kind, uint64_t members, bool current)
 {
     bool trip = kind == FIELD_TRIP;
     int count = pupil_count(members);
-    caption(ui,856,197,trip ? TextFormat(current ? "Mrs. Puff's class  %d/3" : "Pick 1-3 pupils  %d/3",count) :
-            kind == DRIVING ? "Mrs. Puff + SpongeBob" : "Mrs. Puff + Squidward",30,466,UI_CREAM);
+    int pages = trip ? school_roster_pages() : 1;
+    int page = ui->game->class_page < pages ? ui->game->class_page : pages-1;
+    bool paged = pages > 1;
+    caption(ui,paged ? 780 : 856,197,trip ? TextFormat(current ? "Mrs. Puff's class  %d/3" : "Pick 1-3 pupils  %d/3",count) :
+            kind == DRIVING ? "Mrs. Puff + SpongeBob" : "Mrs. Puff + Squidward",30,paged ? 310 : 466,UI_CREAM);
+    if (paged) ui_pager(ui,(Vector2){1097,197},ACT_CLASS_PAGE,0,page,pages);
     if (!trip) {
         if (!ui->draw) return;
         int partner = kind == DRIVING ? SPONGEBOB : SQUIDWARD;
@@ -117,9 +128,10 @@ static void roster(Ui *ui, int kind, int members, bool current)
         caption(ui,856,295,"+",34,38,UI_HONEY);
         return;
     }
-    for (int i = 0; i < (int)(sizeof pupils / sizeof *pupils); ++i) {
-        int who = pupils[i];
-        bool chosen = members & (1 << who);
+    int first = page*PUPILS_PER_PAGE;
+    for (int i = 0; i < PUPILS_PER_PAGE && first+i < PUPILS; ++i) {
+        int who = pupils[first+i];
+        bool chosen = members & resident_bit(who);
         const char *reason = current ? NULL : busy(ui->game,who);
         // A pupil who became busy after selection must still be removable.
         bool enabled = !current && (chosen || (!reason && count < 3));
@@ -138,7 +150,7 @@ static void roster(Ui *ui, int kind, int members, bool current)
     }
 }
 
-static void preview(const Ui *ui, int kind, int members, Payout pay)
+static void preview(const Ui *ui, int kind, uint64_t members, Payout pay)
 {
     if (!ui->draw) return;
     const Game *g = ui->game;
@@ -165,7 +177,7 @@ static void preview(const Ui *ui, int kind, int members, Payout pay)
         caption(ui,382,448,"Move to a free 6x6 lot for the full track.",21,394,UI_CREAM);
         prize(ui,382,475,pay);
     } else if (kind == FIELD_TRIP && !pupil_count(members)) {
-        int extra = school_reward(kind,members | (1 << DAVE)).xp-pay.xp;
+        int extra = school_reward(kind,members | resident_bit(DAVE)).xp-pay.xp;
         caption(ui,382,459,TextFormat("%d coins, %d XP + %d XP per pupil",pay.coins,pay.xp,extra),
                 23,390,UI_HONEY);
     } else prize(ui,382,459,pay);
@@ -181,7 +193,7 @@ static int missing_lot(const FirstDay *d, int kind)
     return -1;
 }
 
-static void controls(Ui *ui, int kind, int members, Payout pay)
+static void controls(Ui *ui, int kind, uint64_t members, Payout pay)
 {
     const Game *g = ui->game;
     const FirstDay *d = &g->day;
@@ -234,7 +246,7 @@ static void controls(Ui *ui, int kind, int members, Payout pay)
     }
     const char *reason = NULL;
     for (int who = 0; who < RESIDENT_COUNT; ++who) {
-        if (!(members & (1 << who))) continue;
+        if (!(members & resident_bit(who))) continue;
         const char *why = busy(g,who);
         if (why) {
             reason = TextFormat("%s: %s",resident_names[who],why);
@@ -255,8 +267,9 @@ void school_panel(Ui *ui)
     int kind = g->class_kind;
     if (kind <= CLASS_NONE || kind >= CLASS_COUNT) kind = DRIVING;
     bool current = job.kind == kind;
-    int guests = kind == DRIVING ? 1 << SPONGEBOB : kind == COMPLAINT ? 1 << SQUIDWARD : g->class_guests;
-    int members = current ? job.members : guests | (1 << PUFF);
+    uint64_t guests = kind == DRIVING ? resident_bit(SPONGEBOB) :
+                      kind == COMPLAINT ? resident_bit(SQUIDWARD) : g->class_guests;
+    uint64_t members = current ? job.members : guests | resident_bit(PUFF);
     Payout pay = school_reward(kind,members);
     Rectangle panel = {119,55,1042,626};
     ui_block(ui,panel);

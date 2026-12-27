@@ -95,6 +95,26 @@ static const struct {
     }},
     [SQUILLIAM] = {3017, { // Table 7
         [JELLY_PATTY]=400000, [JELLIED_TOAST]=400000, [SEA_SIR_SALAD]=719999, [TOAST]=10
+    }},
+    /* None of Kevin's table 18 is on the desktop menu. At its odds, Salad
+     * stands in for the Seaweed Salad (22), Jelly Patty for the Veggie
+     * Patty (40), Jellied Toast for the "Kelp, Lettuce & Tomato" (23),
+     * Orange Juice for the Peach Nectar (20004), Orange Nut for the smoothie
+     * (30000), Sea Salt Ice Cream for the Lemon Gelato (40005), Salty Banana
+     * for the shake (50006) and Banana Banana Bread for the Sea Lime Pie
+     * (80013). His two gifts (60015, 70002) have no counterpart. */
+    [KEVIN] = {3012, {
+        [SALAD]=999999, [JELLY_PATTY]=999999, [JELLIED_TOAST]=999999, [ORANGE_JUICE]=999999,
+        [ORANGE_NUT]=999999, [SEA_SALT]=999999, [SALTY_BANANA]=999999, [BANANA_BREAD]=999999, [TOAST]=10
+    }},
+    /* Only the Kelp Fries of Reg's table 21 are on the desktop menu. At its
+     * odds, Krabby Patty stands in for the Cry Johnny (15) and the Kelp Dog
+     * (21), Jelly Patty for the Dutchman's Double (16), Salty Banana for both
+     * shakes (50000, 50007) and Banana Banana Bread for both bakes (80004,
+     * 80009). His two perfumes (70008, 70011) have no counterpart. */
+    [REG] = {3015, {
+        [BURGER]=999999, [KELP_FRIES]=999999, [JELLY_PATTY]=999999,
+        [SALTY_BANANA]=999999, [BANANA_BREAD]=999999, [TOAST]=10
     }}
 };
 

@@ -14,7 +14,7 @@ static const struct {
     [FERRIS_WHEEL]  = {"Ferris Wheel",WHEEL_PRICE,2,{2,3},{2,1}},
     [ROLLERCOASTER] = {"Fiery Fist O' Pain",COASTER_PRICE,1,{5,5},{5,2}}
 };
-_Static_assert(RESIDENT_COUNT < 32, "Widen the visitor masks in FirstDay");
+_Static_assert(FERRIS_WHEEL == 0 && ROLLERCOASTER == 1 && RIDE_KINDS == 2, "Keep the BBCh ride kinds");
 
 const Payout ride_pay = {11,5,0}; // Tasks.csv: every job of five minutes.
 
@@ -72,13 +72,14 @@ const Ride *city_rider(const City *city, int who)
 }
 
 // False if two rides claim the same visitor.
-static bool visitors(const City *city, unsigned *riders, unsigned *aboard)
+static bool visitors(const City *city, uint64_t *riders, uint64_t *aboard)
 {
     *riders = *aboard = 0;
     for (size_t i = 0; i < city->ride_count; ++i) {
         const Ride *r = city->rides+i;
         if (!ride_taken(r)) continue;
-        unsigned bit = 1u << r->visitor;
+        if ((unsigned)r->visitor >= RESIDENT_COUNT) return false;
+        uint64_t bit = resident_bit(r->visitor);
         if (*riders & bit) return false;
         *riders |= bit;
         if (r->phase == RIDE_ABOARD) *aboard |= bit;
@@ -270,7 +271,7 @@ bool city_rides_valid(const City *city, const Town *town)
         if (!valid(city,town,r,last,true) || city_ride_kind(city,r->kind) != r) return false;
         last = r->id;
     }
-    unsigned riders, aboard;
+    uint64_t riders, aboard;
     return visitors(city,&riders,&aboard) && riders == city->story->riders && aboard == city->story->aboard &&
            (!riders || work_valid(city->story));
 }

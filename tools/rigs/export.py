@@ -36,6 +36,8 @@ CAST = {
     "manray": ("ManRay_S", "ManRay_Bare", "ManRay_S_Cheer", "ManRay_S_Eating"),
     "toasterbot": ("RobotMinion_S_R", "RobotMinion_S", "RobotMinion_S_IdleDance", "RobotMinion_S_IdleShort"),
     "officer": ("PoliceFish_S", "PoliceFish_Bare", "PoliceFish_S_Cheer", "PoliceFish_S_Eating"),
+    "kevin": ("KevinSeaCucumber_S", "KevinSeaCucumber_Bare", "KevinSeaCucumber_S_Cheer", "KevinSeaCucumber_S_Eating"),
+    "reg": ("Reg_S", "Reg_Bare", "Reg_S_Cheer", "Reg_S_Eating"),
     "gary": ("Gary_S", "Gary_S", None, None),
     # Boardwalk rides have a single clip, which loops.
     "ferris-wheel": ("FerrisWheel_Bare", "FerrisWheel@anim", None, None),
@@ -102,6 +104,56 @@ def pearl_stance(world):
         elbow[:, :2, :3] = .92 * turn(lower) @ elbow[:, :2, :3]
 
 
+def reg_ankle(skeleton):
+    # The right leg's lower edge hangs on its foot and one corner of that
+    # foot on the leg. Join both as on the left leg and on Reg_Bare.
+    skin, = skeleton.skins
+    rest = skeleton.matrices({}, 1)
+    for rows, old, new in ((range(167, 178), "BN_FOOT_R", "BN_KNEE_R"), ((226,), "BN_KNEE_R", "BN_FOOT_R")):
+        for i in rows:
+            assert skin.bones[skin.ids[i, 0]] == old
+            skin.ids[i, 0] = skin.bones.index(new)
+            skin.local[i, 0] = np.linalg.solve(rest[new][0], rest[old][0] @ skin.local[i, 0])
+
+
+def reg_bare(skeleton, tracks, frames):
+    # Reg_Bare is the same drawing on fewer joints: hip and torso are one
+    # part, and so is each arm. Move the S parts exactly as it moves them.
+    bare = Skeleton("Reg_Bare")
+    poses, bind, rest = bare.matrices(tracks, frames), bare.matrices({}, 1), skeleton.matrices({}, 1)
+    whole = {"BN_BODY": "BN_HIP", "BN_ELBOW_L": "BN_SHOULDER_L", "BN_ELBOW_R": "BN_SHOULDER_R",
+             "BN_EYES_OPEN": "BN_EYE_OPEN"}
+    return {j: poses[whole.get(j, j)] @ np.linalg.inv(bind[whole.get(j, j)]) @ rest[j]
+            for j in skeleton.skins[0].bones}
+
+
+def reg_fist(skeleton, tracks):
+    # A take for the smaller Swiss costume, whose joints have the same names.
+    # Keep the ordinary body's own lengths. Use the turns as they are and
+    # the shifts at his size.
+    swiss = Skeleton("Reg_Swiss").rest
+    result = {}
+    for joint in skeleton.skins[0].bones:
+        if joint == "BN_EYES_OPEN":
+            continue
+        q = tracks[joint]["q"]
+        shift = 1.2*(tracks[joint]["p"]-swiss[joint][0])
+        if joint == "BN_HIP":
+            # The costume hangs its hip straight from the figure. Here the
+            # root has turned the axes already.
+            x, y, z, w = q.T
+            q = np.stack([w+x+y-z, y-x-z-w, x+y+z-w, w-x+y+z], axis=1)/2
+            shift = np.stack([-shift[:, 2], -shift[:, 0], shift[:, 1]], axis=1)
+        result[joint] = {"p": skeleton.rest[joint][0]+shift, "q": q}
+    # The costume shuts two lids over the eyes. Here the open eyes are one
+    # card that drops behind the painted lids.
+    shut = tracks["BN_EYE_UPLIDS"]["p"][:, 0] < 0
+    eyes = np.tile(skeleton.rest["BN_EYES_OPEN"][0], (len(shut), 1))
+    eyes[shut, 0] = .104
+    result["BN_EYES_OPEN"] = {"p": eyes}
+    return result
+
+
 def motion(skeleton, joints, name, effects=()):
     anim = clip(name)
     frames = round(curves.duration(anim)*30)
@@ -109,8 +161,8 @@ def motion(skeleton, joints, name, effects=()):
     if name == "MrKrabs_S_Walk":
         frames = 30
     t = np.arange(frames) / 30
-    if name in ("PearlKrabs_S_Eating", "Squilliam_S_Eating"):
-        # Bring both hands to the lip on the two town bite beats.
+    if name in ("PearlKrabs_S_Eating", "Squilliam_S_Eating", "Reg_S_Eating"):
+        # Bring the hands to the lip on the two town bite beats.
         t = np.interp(t*30, [0, 5, 17, 40, 50], [0, 10, 20, 40, 50])/30
     if name == "GeneScallops_S_Eating":
         # In the 60-frame take the fins reach the moustache on frame 10.
@@ -176,7 +228,11 @@ def motion(skeleton, joints, name, effects=()):
     if name.startswith("Sandy_S_") and name.endswith("Karate"):
         part = "Walk" if "Walk" in name else "Idle"
         tracks.update(curves.sample(clip("Sandy_S_Karate@"+part), t))
+    if name == "Reg_Swiss_Idle_ShakeFist":
+        tracks = reg_fist(skeleton, tracks)
     world = skeleton.matrices(tracks, frames)
+    if name.startswith("Reg_Bare_"):
+        world = reg_bare(skeleton, tracks, frames)
     if name == "PearlKrabs_Bare_Idle":
         pearl_stance(world)
     for active, source, prop, aliases in effects:
@@ -226,6 +282,12 @@ def motion(skeleton, joints, name, effects=()):
     if name.startswith("KingNeptune_"):
         # Center the model on the cast plane.
         transforms[:, :, 2, 3] -= 3.25
+    if name in ("Reg_S_Cheer", "Reg_Swiss_Idle_ShakeFist"):
+        foot = skeleton.skins[0].pose(transforms)[:, :, 1].min(axis=1)
+        if name.endswith("_Cheer"):
+            # Two thirds of his leap keep the headband inside a cast cell.
+            foot = np.maximum(foot, 0)/3
+        transforms[:, :, 1, 3] -= foot[:, None]
     if name in ("KingNeptune_S_Cheer", "ManRay_S_Cheer"):
         # Leave room for the airborne crown and helmet in a single cast
         # cell. The town restores the full size around the feet.
@@ -271,6 +333,8 @@ def export(slug):
         mask = np.isin(skin.ids[skin.faces, 0], head)
         assert np.all(mask.all(1) == mask.any(1))
         skin.faces = skin.faces[~mask.any(1)]
+    if slug == "reg":
+        reg_ankle(skeleton)
     body = sum(len(s.faces) for s in skins)
     clips = [base+"_Idle", base+"_Walk", action, alternate]
     effects = []
@@ -301,12 +365,16 @@ def export(slug):
         skins.extend(prop.skins)
         if slug == "squilliam":
             clips.extend(model+"_"+take for take in ("Eating", "Cheer", "Gimmie"))
+    elif slug == "kevin":
+        clips.append(model+"_Gimmie")
     elif slug == "sandy":
         skins.extend(Skeleton("Sandy_S_Walk_Karate").skins)
     elif slug == "spongebob":
         clips.append(base+"_Eating")
         skins.extend(pads())
         effect("Wand", "SpongeBob_S_Bubbles", alternate, "SpongeBob_S_Bubbles@Idle")
+    elif slug == "reg":
+        clips.extend(("Reg_S_Gimmie", "Reg_S_Deny", "Reg_Swiss_Idle_ShakeFist"))
     elif slug == "toasterbot":
         clips.extend([base+"_IdleFall", base+"_Eating", base+"_Cheer"])
         for kind in ("Dance", "Short", "Fall"):

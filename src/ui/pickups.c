@@ -766,7 +766,7 @@ static void gather_markers(Layout *layout, const Ui *ui)
         [TREEDOME] = 156, [JUDY_HOME] = 165, [HARRY_HOME] = 160, [GYM] = 119, [PUFF_HOME] = 108,
         [CHUMINATOR] = 96, [CHUM_BUCKET] = 163, [WORKSHOP] = 129, [POLICE_STATION] = 138,
         [FRANK_HOME] = 133, [MARTHA_HOME] = 165, [TOMMY_HOME] = 168, [BILL_HOME] = 133,
-        [TOWER_HOME] = 289,
+        [TOWER_HOME] = 289, [JELLY_STAND] = 108, [SALTY_SPITOON] = 158,
     };
     const Game *g = ui->game;
     Rectangle view = view_bounds();
@@ -841,8 +841,9 @@ static void gather_markers(Layout *layout, const Ui *ui)
             continue;
         }
         if (station == STATION_COUNT) {
-            // The tower often reaches the HUD. Step aside as at the Flower Shop.
-            if (o.kind == TOWER_HOME) target = slot_target(layout,roof,catalog[o.kind].width*z,1,0);
+            // The tower and Reg's board often reach the HUD. Step aside as at the Flower Shop.
+            if (o.kind == TOWER_HOME || o.kind == SALTY_SPITOON)
+                target = slot_target(layout,roof,catalog[o.kind].width*z,1,0);
             if (!day_rent_left(&g->day,day_tenant(lot)))
                 add_marker(layout,roof,target,ACT_RENT,lot,-1);
             continue;

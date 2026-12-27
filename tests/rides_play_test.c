@@ -704,7 +704,7 @@ static void trips(void)
         // Somebody else on the other one, at the same time.
         send(!kind,HARRY);
         arrive(!kind);
-        CHECK(day->riders == (1u<<who|1u<<HARRY) && day->aboard == day->riders);
+        CHECK(day->riders == (resident_bit(who)|resident_bit(HARRY)) && day->aboard == day->riders);
         CHECK(city_rides_step(game.city,ride(kind)->ticks,false) && ride(kind)->phase == RIDE_PAYS && ride(!kind)->phase == RIDE_ABOARD);
         if (restart) reload();
         simulate(DOOR_TICKS);
@@ -751,12 +751,13 @@ static void narrow_lane(void)
             simulate(TRIP_LIMIT+SIM_HZ);
         } else simulate(9*SIM_HZ);
         CHECK(r->phase == (closed ? RIDE_OPEN : RIDE_ABOARD));
-        const unsigned everybody = closed ? 1u<<KRABS|1u<<SQUIDWARD : 1u<<HARRY|1u<<JUDY|1u<<KRABS;
-        unsigned out = 0;
+        const uint64_t everybody = closed ? resident_bit(KRABS)|resident_bit(SQUIDWARD) :
+                                           resident_bit(HARRY)|resident_bit(JUDY)|resident_bit(KRABS);
+        uint64_t out = 0;
         for (int t = 0; t < 60*SIM_HZ; ++t) {
             simulate(1);
             for (int i = 0; i < 4; ++i)
-                if (game.walkers[people[i].who].cell.x < step.x) out |= 1u<<people[i].who;
+                if (game.walkers[people[i].who].cell.x < step.x) out |= resident_bit(people[i].who);
         }
         CHECK((out & everybody) == everybody);
         if (closed) break;
@@ -849,7 +850,7 @@ static Rectangle seat_of(int who)
 {
     int n = 0;
     for (int i = 0; i < who; ++i) n += ride_carries(ROLLERCOASTER,i);
-    return (Rectangle){548+113*(n%5),181+72*(n/5),107,66};
+    return (Rectangle){548+94*(n%6),181+58*(n/6),89,53};
 }
 
 static void on_toast(const char *text)
@@ -1023,7 +1024,7 @@ static void screens(int width, int height)
             if (ride_carries(ROLLERCOASTER,who)) reads(resident_names[who],19,seat_of(who));
         reads("Not in town",19,seat_of(FRANK));
         if (!kind) reads("Too big",19,seat_of(NEPTUNE));
-        CHECK(count_lines("Too big") == (kind ? 0 : 4) && count_lines("Not in town") == 5);
+        CHECK(count_lines("Too big") == (kind ? 0 : 4) && count_lines("Not in town") == RESIDENT_COUNT-FRANK);
 
         // Dave is on the wheel by now.
         if (kind) reads("On a ride",19,seat_of(DAVE));

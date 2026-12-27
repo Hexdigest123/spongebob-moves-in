@@ -83,7 +83,8 @@ static void speaker(Ui *ui, int who, float x, float y, float height)
     // The full figures are packed into narrow textures, especially Squidward (64x256).
     float aspect = who == DAVE || who == JUDY || who == HARRY || who == GENE || is_household(who) ? .5f :
                    who == SANDY || who == LARRY ? .97f : who == BILL ? .36f :
-                   who == SQUIDWARD || who == SQUILLIAM ? .43f : who == PATRICK ? .84f : .8f;
+                   who == SQUIDWARD || who == SQUILLIAM ? .43f : who == PATRICK ? .84f :
+                   who == KEVIN ? .3f : who == REG ? .56f : .8f;
     float width = height * aspect;
     ui_figure(ui,who,(Rectangle){x-width/2,y,width,height},WHITE);
 }
@@ -1046,7 +1047,7 @@ static void requests_panel(Ui *ui)
     int progress = request_progress(d);
     bool active = progress >= 0, ready = progress == 2;
     TownRequest pair = active ? d->request : g->request_offer;
-    unsigned outside = request_guests(g);
+    uint64_t outside = request_guests(g);
     if (!pair.line[0].target) {
         if (ui->draw) {
             DrawRectangleRounded((Rectangle){150,185,980,338},.15f,12,UI_SEA);

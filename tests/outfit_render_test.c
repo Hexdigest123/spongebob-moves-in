@@ -228,7 +228,7 @@ static bool plays(Scene s, int who)
 
 static const Vector2 corner = {14,29};
 
-static void street(int kind, int lead, unsigned audience, int length, int frame)
+static void street(int kind, int lead, uint64_t audience, int length, int frame)
 {
     game.encounters = (Encounters){.kind=kind,.lead=lead,.audience=audience,.left=length-frame,.lift_scale=1};
 }
@@ -274,7 +274,7 @@ static void play(Scene s, int who, int frame)
     case JIG: street(STREET_JIG,who,0,JIG_TICKS,frame); break;
     case HELLO:
         stand(other,corner.x+2,corner.y);
-        street(STREET_HELLO,who,1u<<other,HELLO_TICKS,frame);
+        street(STREET_HELLO,who,resident_bit(other),HELLO_TICKS,frame);
         break;
     case NETS:
         d->trips[0] = (FishingTrip){.members=1<<who,.ticks=1000};
@@ -359,12 +359,12 @@ static bool next_pass(const Mark *marks, int count, unsigned *done, float walked
     static const float frames[OUTFIT_WEARERS] = {[KRABS]=17,[SPONGEBOB]=26,[PATRICK]=29,[SQUIDWARD]=22}; // Per cell
     hide_all();
     game.day.outfits = (UINT32_C(1) << OUTFIT_COUNT)-1;
-    unsigned busy = 0;
+    uint64_t busy = 0;
     for (int i = 0; i < count; ++i) {
         Mark m = marks[i];
-        if (*done & (1u<<i) || busy & (1u<<m.who)) continue;
+        if (*done & (1u<<i) || busy & resident_bit(m.who)) continue;
         *done |= 1u<<i;
-        busy |= 1u<<m.who;
+        busy |= resident_bit(m.who);
         CHECK(outfit_wear(&game.day,m.who,m.outfit));
         stand(m.who,m.x+walked,m.y);
         if (walked > 0) game.gait[m.who] = (Gait){.distance=(m.x+walked)*frames[m.who]+17*i,.weight=1};
@@ -540,7 +540,7 @@ static void sheets(const char *folder)
 
 /* ---- measures ---------------------------------------------------------------- */
 
-enum { CELL = 144, BASE = 120, SHEET_COLS = 4 };
+enum { CELL = ACTOR_CELL, BASE = ACTOR_BASE, SHEET_COLS = ACTOR_COLUMNS };
 
 // A resident as drawn for the town, in the full resolution of the actor sheet.
 static Image cell_of(int slot)

@@ -52,7 +52,7 @@ typedef struct {
     EncounterKind previous, pending_complaint;
     bool pending_home;
     int lead, variant;
-    unsigned audience, last_pair;
+    uint64_t audience, last_pair;
     unsigned random;
     Rivalry rivals;
 } Encounters;
