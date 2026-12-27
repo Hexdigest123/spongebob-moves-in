@@ -2337,25 +2337,31 @@ static void duel_excuse(Game *g, int who)
     }
 }
 
+static bool reserved_duelist(const Game *g, int who)
+{
+    return duelist(who) && g->walkers[who].spar_reserved && day_dueling(&g->day);
+}
+
 // Go around a reserved mark at once. After a second of blocked job time,
-// check whether a listener is keeping the stroller ahead from moving.
+// check whether a mark or a listener traps the stroller ahead.
 static bool duel_detour(const Game *g, int who, int other, bool working)
 {
     if (who == PLANKTON || expanded(g)) return false;
+    if (reserved_duelist(g,other)) return true;
     const Walker *w = &g->walkers[other];
-    if (duelist(other) && w->spar_reserved && day_dueling(&g->day)) return true;
-    if (!working || !g->duel.plan || !g->encounters.crowd || day_job(&g->day,who).ticks < SIM_HZ ||
+    if (!working || !g->duel.plan || day_job(&g->day,who).ticks < SIM_HZ ||
         w->elapsed || w->remaining || !stroll_free(g,other)) return false;
 
-    bool listener = false;
+    bool blocked_by_duel = false;
     for (int i = 0; i < 4; ++i) {
         Cell c = {w->cell.x+dirs[i].x,w->cell.y+dirs[i].y};
         if (!walkable(g,c) || clearing(&g->day,c)) continue;
         int next = blocker(g,other,w->cell,c,false);
         if (next < 0) return false;
-        if ((g->encounters.crowd & (1u<<next)) && encounter_holds(g,next)) listener = true;
+        if (reserved_duelist(g,next) || ((g->encounters.crowd & (1u<<next)) && encounter_holds(g,next)))
+            blocked_by_duel = true;
     }
-    return listener;
+    return blocked_by_duel;
 }
 
 static void advance(Game *g, int who, int trip, bool working)

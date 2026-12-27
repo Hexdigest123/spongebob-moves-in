@@ -629,34 +629,47 @@ static void past_stage(bool fast)
     CHECK(p->lifting && day->work[PATRICK].phase == WORK_OUTSIDE && game.duel.plan && day_valid(day));
 }
 
-// Seed 3729: Mr. Krabs and a listening Dave leave SpongeBob no way out.
-// Run both the live Story and the traffic comparison's walk-only clock.
-static void count_money_start(bool fast, bool story)
+// Match the traffic sweep's Net Store layout and launch times. The live
+// clock also advances visits, so use the Story controls when it's running.
+static void store_commute(int seed, int who, bool fast, void (*step)(int))
 {
     open_town();
     day->kitchen.xp = 1900;
     CHECK(day_build(day,&game.town,(Object){NET_STORE,12,5}) && story_layout_changed(&game,NET_STORE));
     game.fast = fast;
-    game.walk_seed = 3729*7919;
+    game.walk_seed = seed*7919;
     story_neighbors(&game);
-    void (*step)(int) = story ? live : run;
-    step(780);
-    if (story) send();
+    step(20*(seed%90));
+    if (step == live) send();
     else {
         memset(day->visits,0,sizeof day->visits);
         CHECK(day_duel_start(day));
     }
     for (int t = 0; t < 40*SIM_HZ && day->duel.phase == WORK_GOING; ++t) step(1);
     CHECK(day->duel.phase == WORK_OUTSIDE);
-    step(200);
-    if (story) {
-        act(ACT_WORK_PANEL,KRABS);
+    step(100+20*(seed%7));
+    if (step == live) {
+        // At 20x SpongeBob must finish his visit before the job is offered.
+        if (seed == 3706 && fast) {
+            CHECK(day->visits[who] == -1);
+            for (int t = 0; day->visits[who] || game.walkers[who].phase == EXIT_HOUSE; ++t) {
+                CHECK(t < DUEL_TICKS);
+                live(1);
+            }
+        }
+        act(ACT_WORK_PANEL,who);
         press(ACT_WORK_START);
     } else {
         memset(day->visits,0,sizeof day->visits);
-        CHECK(day_work_start(day,KRABS));
+        CHECK(day_work_start(day,who));
     }
-    CHECK(day->work[KRABS].phase == WORK_GOING && TRIP_LIMIT == 900);
+    CHECK(day->work[who].phase == WORK_GOING && TRIP_LIMIT == 900);
+}
+
+// Seed 3729: Mr. Krabs and a listening Dave leave SpongeBob no way out.
+static void count_money_start(bool fast, bool story)
+{
+    store_commute(3729,KRABS,fast,story ? live : run);
 }
 
 static void past_queue(bool fast, bool story)
@@ -702,6 +715,59 @@ static void paused_listener(void)
     CHECK((game.encounters.crowd & (1u<<DAVE)) && !encounter_holds(&game,DAVE));
     CHECK(day->work[KRABS].ticks == 2*SIM_HZ && !k->elapsed && k->remaining);
     CHECK(k->route[k->remaining-1].x == 9 && k->route[k->remaining-1].y == 20);
+}
+
+static void without_audience(int ticks)
+{
+    for (int t = 0; t < ticks; ++t) {
+        run(1);
+        game.encounters.crowd = game.encounters.aside = 0;
+    }
+}
+
+// Squidward traps SpongeBob in front of Mr. Krabs (2673). Squilliam
+// traps Dave in front of SpongeBob (3706, 3745). Neither musician moves.
+static void past_musician(int seed, bool fast, void (*step)(int))
+{
+    int who = seed == 2673 ? KRABS : SPONGEBOB;
+    store_commute(seed,who,fast,step);
+    const Walker *w = &game.walkers[who], *ahead = &game.walkers[who == KRABS ? SPONGEBOB : DAVE];
+    const IndoorJob *job = &day->work[who];
+    Cell a = host->cell, b = rival->cell;
+    Cell trap = who == KRABS ? (Cell){19,25} : (Cell){17,19};
+    bool detoured = false;
+    while (job->phase == WORK_GOING) {
+        CHECK(game.duel.plan && host->spar_reserved && rival->spar_reserved && job->ticks < TRIP_LIMIT);
+        CHECK(host->cell.x == a.x && host->cell.y == a.y && rival->cell.x == b.x && rival->cell.y == b.y);
+        if (step == without_audience) CHECK(!game.encounters.crowd && !game.encounters.aside);
+        int hops = w->remaining;
+        bool stopped = w->phase == RETURN_HOME && hops && !w->elapsed && !w->rest;
+        bool boxed = !ahead->elapsed && !ahead->remaining && ahead->cell.x == trap.x && ahead->cell.y == trap.y;
+        int blocked = job->ticks;
+        step(1);
+        if (stopped && !w->elapsed && !w->passing && w->remaining > hops) {
+            CHECK(boxed && blocked >= SIM_HZ && job->ticks == blocked+1);
+            check_marks();
+            detoured = true;
+        }
+    }
+    CHECK(job->phase == WORK_INSIDE && w->at_work && day_valid(day));
+    CHECK(detoured == (step != live || !fast)); // Only live 20x avoids the queue.
+}
+
+// In 2254 Patrick's other exits are blocked by Mr. Krabs, away from
+// the stage. Keep the two remaining steps through this ordinary queue.
+static void ordinary_queue(bool fast)
+{
+    store_commute(2254,SPONGEBOB,fast,live);
+    live(1056);
+    const Walker *w = &game.walkers[SPONGEBOB], *p = &game.walkers[PATRICK];
+    CHECK(game.duel.plan && !encounter_holds(&game,KRABS) && day->work[SPONGEBOB].ticks >= SIM_HZ);
+    CHECK(p->cell.x == 9 && p->cell.y == 18 && !p->elapsed && !p->remaining);
+    CHECK(w->remaining == 2 && !w->elapsed && !w->rest);
+    Cell route[] = {w->route[0],w->route[1]};
+    live(SIM_HZ);
+    CHECK(w->remaining == 2 && !w->elapsed && !memcmp(route,w->route,sizeof route));
 }
 
 static void moved_audience(bool fast)
@@ -770,6 +836,13 @@ int main(void)
         past_stage(fast);
         past_queue(fast,true);
         past_queue(fast,false);
+        past_musician(2673,fast,without_audience);
+        const int seeds[] = {2673,3706,3745};
+        for (int i = 0; i < 3; ++i) {
+            past_musician(seeds[i],fast,live);
+            past_musician(seeds[i],fast,run);
+        }
+        ordinary_queue(fast);
         moved_audience(fast);
     }
     full_storage();
