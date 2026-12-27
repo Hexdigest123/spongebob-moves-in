@@ -9,7 +9,8 @@
 static bool solid(int kind)
 {
     return catalog_rotatable(kind) ||
-           (kind >= WISHING_WELL && kind <= JUKEBOX && kind != GLOVE_BALLOON);
+           (kind >= WISHING_WELL && kind <= JUKEBOX && kind != GLOVE_BALLOON) ||
+           (sports_kind(kind) && kind != TETHERBALL && kind != VOLLEYBALL_COURT);
 }
 
 // Keep the roof line, fins and chimneys in a small soft alpha silhouette.

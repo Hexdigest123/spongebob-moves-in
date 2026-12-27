@@ -812,6 +812,7 @@ static Vector2 door_offset(int kind)
     case POLICE_STATION: return threshold(kind,446,438,354,374); // Top stair below the double doors.
     case JAIL: return threshold(kind,654,574,580,532); // Sill of the small entrance on the right.
     case KELPSHAKE: return threshold(kind,400,688,307,642);
+    case FULL_OF_HEALTH: return threshold(kind,492,627,364,558); // On the slab, at the double doors.
     case TREEDOME: return threshold(kind,592,494,557,478);
     case JUDY_HOME: return threshold(kind,202,462,120,410); // Top stair, like Dave's 2×1 home.
     case HARRY_HOME: return threshold(kind,231,496,122,474);

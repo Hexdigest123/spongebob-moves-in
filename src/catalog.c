@@ -42,7 +42,7 @@ bool catalog_placeable(int kind)
 {
     return (kind >= 0 && kind < BUILDABLE_COUNT) || kind == FIELDS_SIGN || kind == WANTED_POSTER ||
            civilian_house_kind(kind) ||
-           (kind >= LANTERN && kind <= JUKEBOX);
+           (kind >= LANTERN && kind <= JUKEBOX) || sports_kind(kind);
 }
 
 // Footprints are measured in 20-unit blueprint cells. Sprite widths and
@@ -85,6 +85,9 @@ const Footprint footprints[MAX_KINDS] = {
     [DECK_BUCKET] = {1,1}, [DECK_ROPE] = {1,1}, [DECK_BARREL] = {1,1}, [DECK_CRATE] = {1,1},
     [DECK_OLD_CRATE] = {1,1}, [DECK_DRUM] = {1,1}, [DECK_LARGE_CRATE] = {1,1},
     [DECK_BARRELS] = {1,1}, [DECK_CARGO] = {1,1}, [DECK_STACK] = {1,1},
+    [CLIMBING_WALL] = {2,2}, [KARATE_DOJO] = {3,3}, [COLISEUM] = {5,7}, [TETHERBALL] = {3,3},
+    [VOLLEYBALL_COURT] = {5,4}, [SPIN_CLASS] = {4,3}, [HALF_PIPE] = {2,3}, [DANCE_STUDIO] = {3,3},
+    [SWIMMING_POOL] = {4,3}, [FULL_OF_HEALTH] = {3,3}, [GILDED_TORCH] = {1,1},
     [APPLE_TREE] = {1,1}, [ORANGE_TREE] = {1,1}, [LEMON_TREE] = {1,1}, [LIME_TREE] = {1,1},
 };
 
@@ -167,6 +170,18 @@ const Definition catalog[KIND_COUNT] = {
     [DECK_BARRELS] = {"Pair of Barrels", "shared/frames/debrisdeco/valentines_debris08.png", 48, .80f, 0},
     [DECK_CARGO] = {"Cargo Pile", "shared/frames/debrisdeco/valentines_debris09.png", 65, .79f, 0},
     [DECK_STACK] = {"Stack of Crates", "shared/frames/debrisdeco/valentines_debris10.png", 61, .84f, 0},
+    // The Games: up to the pool, all but the dojo are posed from a model, whose sheet of parts is named here.
+    [CLIMBING_WALL] = {"Climbing Wall", "shared/obb/decorations/RockClimbingWall_Bare.png", 192, .8125f, .24f},
+    [KARATE_DOJO] = {"Karate Dojo", "shared/obb/decorations/SandysDojo--a407e0c347.png", 180, .86f, .40f},
+    [COLISEUM] = {"Coliseum", "shared/obb/decorations/Coliseum_Bare.png", 330, .6824f, .42f},
+    [TETHERBALL] = {"Tetherball", "shared/obb/decorations/TetherBall_Bare.png", 166, .6835f, 0},
+    [VOLLEYBALL_COURT] = {"Volleyball Court", "shared/obb/decorations/VolleyballCourt_Bare.png", 294, .5911f, 0},
+    [SPIN_CLASS] = {"Spin Class", "shared/obb/decorations/SpinClass_Bare.png", 220, .6213f, .40f},
+    [HALF_PIPE] = {"Half-Pipe", "shared/obb/decorations/HalfPipe_Bare.png", 210, .7349f, .36f},
+    [DANCE_STUDIO] = {"Dance Studio", "shared/obb/decorations/DanceStudio_Bare.png", 212, .7772f, .40f},
+    [SWIMMING_POOL] = {"Swimming Pool", "shared/obb/decorations/FloatingPool_Bare.png", 232, .6198f, .40f},
+    [FULL_OF_HEALTH] = {"Full of Health", "shared/obb/decorations/FullOfHealth--e007426fa7.png", 180, .83f, .38f},
+    [GILDED_TORCH] = {"Gilded Torch", "shared/obb/decorations/GuildedTorch.png", 50, .935f, .42f},
     [NET_STORE] = {"Jellyfish Net Store", "desktop/net-store.png", 132, .82f, .43f},
     [FIELDS_SIGN] = {"Jellyfish Fields", "desktop/fields-sign.png", 66, .96f, .17f},
     [TICKI_SIGN] = {"Ticki Tacka Town", "desktop/ticki-sign.png", 84, .94f, .19f},

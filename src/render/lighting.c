@@ -2,6 +2,7 @@
 #include "render/homes.h"
 #include "render/party.h"
 #include "render/scenery.h"
+#include "render/sports.h"
 
 #include <math.h>
 #include <rlgl.h>
@@ -100,8 +101,10 @@ static void sky(float night, float twilight, bool morning)
 
 // Centers and radii on a 220 x 220 reference grid over each trimmed frame.
 // The two axes scale independently (e.g. the tall, narrow tower portholes).
-typedef struct { float x, y, rx, ry; } Pane;
-static const Pane panes[KIND_COUNT][4] = {
+// A pane with a color is a small light of its own; alpha is its strength.
+typedef struct { float x, y, rx, ry; Color color; } Pane;
+enum { PANES = 9 };
+static const Pane panes[KIND_COUNT][PANES] = {
     [PINEAPPLE]      = {{91,134,13,7}},
     [MOAI]           = {{143,134,7,9},{196,115,7,9}},
     [TREEDOME]       = {{171,180,13,22}},
@@ -149,11 +152,19 @@ static const Pane panes[KIND_COUNT][4] = {
     [JACK_LANTERN]   = {{105,124,11,13},{160,109,9,13},{138,166,42,14}},
     [TIKI_TORCH]     = {{35,20,31,20},{183,20,31,20}},
     [DUTCHMAN_STATUE]= {{125,74,10,6},{146,70,7,5}},
-    [JUKEBOX]        = {{55,57,38,21},{124,149,10,5},{149,142,10,5},{173,136,10,5}}
+    [JUKEBOX]        = {{55,57,38,21},{124,149,10,5},{149,142,10,5},{173,136,10,5}},
+    // The Games shine through sports_lamps(). The rows only place the glow.
+    [KARATE_DOJO]    = {{84,150,18,15},{150,150,18,15},{88,82,16,8},{145,82,16,8},{86,114,16,8},{147,114,16,8}},
+    [COLISEUM]       = {{63,179,9,10},{115,88,56,20,{255,236,190,150}}},
+    [SPIN_CLASS]     = {{170,158,16,15}},
+    [DANCE_STUDIO]   = {{148,172,17,16},{177,122,34,24,{92,214,255,255}},{57,146,33,30,{255,120,226,220}},
+                        {120,88,14,14,{90,190,255,150}},{151,76,11,14,{255,110,226,150}},{175,61,12,13,{255,160,90,150}}},
+    [FULL_OF_HEALTH] = {{64,164,17,18},{157,184,24,16}},
+    [GILDED_TORCH]   = {{113,43,74,37}}
 };
 
 // Same reference grid as the front. The party uses this same porthole.
-static const Pane rear_panes[KIND_COUNT][4] = {
+static const Pane rear_panes[KIND_COUNT][PANES] = {
     [PINEAPPLE]      = {{91,134,13,7},{61,176,9,6}},
     [MOAI]           = {{107,120,11,10}},
     [TREEDOME]       = {{114,103,105,102}},
@@ -204,7 +215,7 @@ static Image glass_mask(int kind, Image source, const Pane *row)
     if (!mask.data) return mask;
     Color *pixels = mask.data;
     float sx = 220.f/source.width, sy = 220.f/source.height;
-    for (int j = 0; j < 4 && row[j].rx; ++j) {
+    for (int j = 0; j < PANES && row[j].rx; ++j) {
         Pane p = row[j];
         float rx = p.rx*1.35f, ry = p.ry*1.35f;
         if (kind == JACK_LANTERN) rx *= 1.12f;
@@ -279,6 +290,7 @@ Image light_mask(int kind, Image source)
 {
     if (kind == SEED_SHOP || kind == NET_STORE) return (Image){0};
     if (kind == TREEDOME) return treedome_mask(source,false);
+    if (sports_kind(kind)) return sports_lamps(kind,source);
     return glass_mask(kind,source,panes[kind]);
 }
 
@@ -337,7 +349,7 @@ static void pane_tint(const Art *art, int kind, Rectangle box, Color color, floa
     Texture2D mask = (facing & 2) ? art->rear_glass[kind] : art->glass[kind];
     if (!mask.id) return;
     const Pane *row = windows(kind,facing);
-    for (int j = 0; j < 4 && row[j].rx; ++j) {
+    for (int j = 0; j < PANES && row[j].rx; ++j) {
         if (!(visible & (1u<<j))) continue;
         Pane p = row[j];
         float w = p.rx*2.7f/220, h = p.ry*2.7f/220;
@@ -367,7 +379,9 @@ static const Vector2 thresholds[KIND_COUNT] = {
     [CIVILIAN_HOME]={154,200},
     [CIVILIAN_TOWER]={130,192}, [CIVILIAN_BEND]={116,210},
     [CIVILIAN_TERRACE]={169,204}, [CIVILIAN_PIER]={150,189},
-    [WORKSHOP]={171,194}, [KELPSHAKE]={169,205}, [PERFUME_SHOP]={154,205}
+    [WORKSHOP]={171,194}, [KELPSHAKE]={169,205}, [PERFUME_SHOP]={154,205},
+    [KARATE_DOJO]={110,205}, [COLISEUM]={54,202}, [SPIN_CLASS]={172,180}, [DANCE_STUDIO]={158,188},
+    [FULL_OF_HEALTH]={168,198}
 };
 
 typedef struct { CityId id; bool site; } LightAddress;
@@ -539,13 +553,19 @@ static void unmask_light(void)
     rlDisableDepthTest();
 }
 
-static void draw_treedome(const Game *g, const Art *art, const LightScene *scene, Sprite s, float brightness)
+// A texture over the whole sprite, with light in several colors.
+static bool exposure(int kind) { return kind == TREEDOME || sports_kind(kind); }
+
+static void draw_exposure(const Game *g, const Art *art, const LightScene *scene, Sprite s, float brightness)
 {
-    Texture2D tex = (s.facing & 2) ? art->rear_glass[TREEDOME] : art->glass[TREEDOME];
+    Texture2D tex = (s.facing & 2) ? art->rear_glass[s.kind] : art->glass[s.kind];
+    const Texture2D lettered = art->glass_reverse[s.kind];
+    const bool mirror = (s.facing & 1) && !lettered.id;
+    if (s.facing == 1 && lettered.id) tex = lettered;
     Rectangle b = s.box;
     if (!tex.id || !CheckCollisionRecs(b,view_bounds())) return;
-    if (!s.preview) mask_light(g,art,b,s.town_index,scene->homes,scene->homes.count);
-    Rectangle src = {0,0,(s.facing & 1) ? -tex.width : tex.width,tex.height};
+    if (!s.preview) mask_light(g,art,b,s.town_index,scene->homes,ride_ahead(g,scene->homes,s));
+    Rectangle src = {0,0,mirror ? -tex.width : tex.width,tex.height};
     DrawTexturePro(tex,src,b,(Vector2){0},0,Fade(WHITE,brightness));
     if (!s.preview) unmask_light();
 }
@@ -561,7 +581,7 @@ Color fixture_color(int kind, int mode)
     switch (kind) {
     case STREET_LIGHT: case TWIN_LIGHT: return (Color){255,173,210,255};
     case SUNSET_LIGHT: return (Color){255,178,54,255};
-    case TIKI_TORCH: case JACK_LANTERN: return (Color){255,105,19,255};
+    case TIKI_TORCH: case JACK_LANTERN: case GILDED_TORCH: return (Color){255,105,19,255};
     case GAS_LAMP: return (Color){255,185,63,255};
     default: return (Color){255,207,96,255};
     }
@@ -583,9 +603,12 @@ static Vector2 ground_point(int k, Rectangle box, int facing)
     const Pane *row = windows(k,facing);
     int n = 0;
     float x = 0;
-    while (n < 4 && row[n].rx) x += row[n++].x;
+    while (n < PANES && row[n].rx) x += row[n++].x;
     return frame_point(box,facing,n ? x/n : 110,220*catalog[k].anchor);
 }
+
+// The torch of the Games burns like the other lamps, but has no colors to choose from.
+static bool lamp_kind(int kind) { return light_type(kind) >= 0 || kind == GILDED_TORCH; }
 
 static float pool_radius(int k, float z)
 {
@@ -595,7 +618,7 @@ static float pool_radius(int k, float z)
     case TREEDOME: return 288*z;
     case JACK_LANTERN: return 116*z;
     case TWIN_LIGHT: return 198*z;
-    case TIKI_TORCH: case LANTERN: return 146*z;
+    case TIKI_TORCH: case LANTERN: case GILDED_TORCH: return 146*z;
     default: return z*(light_type(k) >= 0 ? 172 : fminf(188,108+.38f*catalog[k].width));
     }
 }
@@ -614,7 +637,7 @@ float light_source(const Game *g, const Art *art, Object o, int index, int facin
     *foot = ground_point(k,box,facing);
     *range = pool_radius(k,z);
     if (k == TREEDOME) return power*.65f;
-    if (light_type(k) >= 0) {
+    if (lamp_kind(k)) {
         int mode = index < 0 ? 0 : g->town.light_mode[index];
         if (mode == 5) return 0;
         return mode >= 6 ? power*.5f : power;
@@ -648,6 +671,17 @@ static void downlight(const Art *art, Vector2 from, Vector2 to, float radius, Co
     rlSetTexture(0);
 }
 
+// The light around a place of the Games. By name, since the shades of the other
+// buildings follow from their kind number.
+static Color sports_color(int kind)
+{
+    switch (kind) {
+    case DANCE_STUDIO: return (Color){255,150,196,255};
+    case COLISEUM: return (Color){255,212,138,255};
+    default: return (Color){255,188,108,255};
+    }
+}
+
 typedef enum { GROUND_LIGHT, LIT_GLASS, SOFT_LIGHT } LightPass;
 
 // Each shade or window has its own glow and soft path to the ground.
@@ -656,12 +690,17 @@ static void source_glow(const Art *art, const Pane *row, Rectangle box, int faci
                         float radius, Color light, float brightness, bool lamp)
 {
     int n = 0;
-    while (n < 4 && row[n].rx) ++n;
+    while (n < PANES && row[n].rx) ++n;
     if (!n) return;
     float weight = brightness/sqrtf(n);
     float r = radius*(lamp ? .45f : .54f);
     for (int j = 0; j < n; ++j) {
         Vector2 p = frame_point(box,facing,row[j].x,row[j].y);
+        if (row[j].color.a) {
+            float halo = row[j].rx*box.width/110+.075f*radius;
+            spill(art,p,halo,halo,row[j].color,brightness*.32f*row[j].color.a/255);
+            continue;
+        }
         Vector2 landing = {p.x+(foot.x-p.x)*(lamp ? 0 : .35f),foot.y};
         spill(art,p,r,r,light,weight*(lamp ? .20f : .11f));
         downlight(art,p,landing,radius*.56f,light,weight*(lamp ? .21f : .11f));
@@ -736,7 +775,7 @@ static void illuminate(const Game *g, const Art *art, const LightScene *scene,
         }
         return;
     }
-    bool lamp = light_type(k) >= 0;
+    bool lamp = lamp_kind(k);
     // Use the persistent town index rather than the culled list index:
     // panning past a neighbor must never reset a light's phase or color.
     int seed = light_seed(s.address,s.town_index);
@@ -746,6 +785,7 @@ static void illuminate(const Game *g, const Art *art, const LightScene *scene,
     Color light = ColorLerp((Color){255,149,73,255},(Color){255,211,142,255},.5f+.45f*sinf(k*2.7f));
     if (k == DUTCHMAN_STATUE) light = (Color){87,255,140,255};
     if (k == JUKEBOX) light = jukebox_color(time);
+    if (sports_kind(k)) light = sports_color(k);
     if (lamp) {
         int mode = s.town_index < 0 ? 0 : g->town.light_mode[s.town_index];
         if (mode == 5) return;
@@ -775,7 +815,7 @@ static void illuminate(const Game *g, const Art *art, const LightScene *scene,
     Vector2 foot = ground_point(k,b,s.facing);
     if (k == TREEDOME) {
         Color garden = {255,203,72,255};
-        if (glass) draw_treedome(g,art,scene,s,brightness);
+        if (glass) draw_exposure(g,art,scene,s,brightness);
         else if (ground) ground_spill(art,foot,radius,garden,brightness*.86f);
         else {
             // A little reflected light reaches people walking along the rim.
@@ -795,9 +835,10 @@ static void illuminate(const Game *g, const Art *art, const LightScene *scene,
     if (!lamp && thresholds[k].x)
         foot.y = fmaxf(foot.y,b.y+b.height*.92f)+radius*.12f;
     if (ground) ground_spill(art,foot,radius,light,brightness*(lamp ? .39f : .34f));
+    else if (glass && exposure(k)) draw_exposure(g,art,scene,s,brightness*.92f);
     else if (glass) {
         unsigned visible = 0;
-        for (int j = 0; j < 4 && row[j].rx; ++j) {
+        for (int j = 0; j < PANES && row[j].rx; ++j) {
             Vector2 p = frame_point(b,s.facing,row[j].x,row[j].y);
             if (!covered(g,scene,s,art,p)) visible |= 1u<<j;
         }
@@ -866,13 +907,13 @@ void draw_scene_lighting(const Game *g, const Art *art, HomeView homes)
     EndBlendMode();
     unmask_light();
     // Reuse a single foreground cutout across panes. Only a building behind
-    // a ride adds to it. The Treedome's full garden exposure needs its own
-    // depth-ordered blocker pass.
+    // a ride adds to it. The full exposures of the Treedome and the Games need
+    // their own depth-ordered blocker pass.
     const size_t none = SIZE_MAX;
     size_t masked = none;
     for (size_t i = first; i < count; ++i) {
         if (!source_sprite(&scene,i,&s) || s.preview || !CheckCollisionRecs(view,s.box)) continue;
-        size_t mask = g->mode == STORY && s.kind != TREEDOME ? ride_ahead(g,homes,s) : none;
+        size_t mask = g->mode == STORY && !exposure(s.kind) ? ride_ahead(g,homes,s) : none;
         if (mask != masked && masked != none) unmask_light();
         if (mask != masked && mask != none) mask_light(g,art,view,MASK_FOREGROUND,homes,mask);
         masked = mask;

@@ -58,7 +58,8 @@ static void check_catalog(void)
 
     for (int k = 0; k < KIND_COUNT; k++) {
         // The last Homes card cycles its architectural styles as houses are placed.
-        bool selectable = listed[k] || (civilian_house_kind(k) && listed[CIVILIAN_HOME]);
+        // The places of the Games may still wait for a page of their own.
+        bool selectable = listed[k] || (civilian_house_kind(k) && listed[CIVILIAN_HOME]) || sports_kind(k);
         CHECK(selectable == catalog_placeable(k), "catalog and placement disagree for %d", k);
         if (listed[k]) CHECK(catalog_flippable(k) == (k != GARDEN), "Sandbox facing for %d", k);
         if ((k >= KELP && k <= SPROUT) || (k >= BLUE_WEED && k <= DRIFTWOOD))
@@ -97,6 +98,28 @@ static void check_catalog(void)
     for (int k = KIND_COUNT; k < MAX_KINDS; k++)
         CHECK(footprints[k].w <= 0 || footprints[k].h <= 0,
               "unused kind %d has footprint %dx%d", k, footprints[k].w, footprints[k].h);
+}
+
+// Height and width of 20401 through 20409 in the supplied Decorations.csv, then of the
+// shop 20400 in Shops.csv and the torch 20410.
+static void check_games(void)
+{
+    static const struct { const char *name; int height, width; } supplied[] = {
+        {"Climbing Wall",40,40}, {"Karate Dojo",60,60}, {"Coliseum",140,100}, {"Tetherball",60,60},
+        {"Volleyball Court",80,100}, {"Spin Class",60,80}, {"Half-Pipe",60,40}, {"Dance Studio",60,60},
+        {"Swimming Pool",60,80}, {"Full of Health",60,60}, {"Gilded Torch",20,20}
+    };
+    const int count = GILDED_TORCH-CLIMBING_WALL+1;
+    CHECK(count == (int)(sizeof supplied/sizeof *supplied), "%d kinds of the Games", count);
+    for (int i = 0; i < count; i++) {
+        const int k = CLIMBING_WALL+i;
+        CHECK(sports_kind(k) && catalog_placeable(k) && catalog_flippable(k) && !catalog_rotatable(k),
+              "%s can't be placed and flipped", kind_name(k));
+        CHECK(!strcmp(kind_name(k), supplied[i].name), "%s instead of %s", kind_name(k), supplied[i].name);
+        CHECK(footprints[k].w*20 == supplied[i].width && footprints[k].h*20 == supplied[i].height,
+              "%s stands on %dx%d", kind_name(k), footprints[k].w, footprints[k].h);
+    }
+    CHECK(!sports_kind(CLIMBING_WALL-1) && !sports_kind(GILDED_TORCH+1), "other kinds belong to the Games");
 }
 
 static void check_starter(void)
@@ -153,6 +176,7 @@ static void check_starter(void)
 int main(void)
 {
     check_catalog();
+    check_games();
     check_starter();
     printf("catalog_test: %d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;

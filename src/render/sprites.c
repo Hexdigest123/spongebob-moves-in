@@ -12,6 +12,7 @@
 #include "render/lighting.h"
 #include "render/shadows.h"
 #include "render/signage.h"
+#include "render/sports.h"
 
 #include <raylib.h>
 #include <rlgl.h>
@@ -298,6 +299,10 @@ static Image load_image(const char *rel, LoadReport *report)
             for (int x = 209; x < 256; ++x) pixels[y*256+x] = BLANK;
         ImageCrop(&img,(Rectangle){0,19,256,223});
     }
+    // Loose dots beside the court and above the tetherball player, which the hard
+    // edges of the supplied game never showed.
+    if (rel == catalog[VOLLEYBALL_COURT].path) ImageDrawRectangle(&img,4,420,5,5,BLANK);
+    if (rel == catalog[TETHERBALL].path) ImageDrawRectangle(&img,236,58,3,5,BLANK);
     // Match the boots and helmet to Sandy's wider, outstretched poses.
     if (rel == people_paths[SANDY]) ImageResizeCanvas(&img,192,256,16,0,BLANK);
     if (rel == face_paths[SANDY][FACE_ANNOYED-1]) ImageResizeCanvas(&img,144,256,0,0,BLANK);
@@ -619,6 +624,17 @@ static void load_cast(Art *art, LoadReport *report)
     UnloadImage(drum);
 }
 
+// A place of the Games is posed from a model. The file of its kind is the sheet of parts.
+static void load_place(Art *art, int kind, LoadReport *report)
+{
+    Image sheet = load_image(catalog[kind].path,report);
+    if (!sheet.data) return;
+    Image reverse = facing_image(kind,sheet);
+    if (!sports_add(art,kind,sheet,reverse)) ++report->failed;
+    UnloadImage(reverse);
+    UnloadImage(sheet);
+}
+
 static bool font_loaded(Font font)
 {
     return font.texture.id != 0 && font.texture.id != GetFontDefault().texture.id;
@@ -726,9 +742,11 @@ bool art_load(Art *art)
     };
     for (int i = 0; i < TREE_TYPES; ++i)
         load_texture(&art->growing[i],&art->growing_masks[i],growing[i],false,&report);
+    if (!sports_init(art)) ++report.failed;
     for (int k = 0; k < KIND_COUNT; k++) {
-        load_texture(&art->objects[k], &art->masks[k], catalog[k].path, false, &report);
-        if (catalog_flippable(k) && art->masks[k].data) {
+        if (sports_model(k)) load_place(art,k,&report);
+        else load_texture(&art->objects[k], &art->masks[k], catalog[k].path, false, &report);
+        if (!sports_model(k) && catalog_flippable(k) && art->masks[k].data) {
             Image reverse = facing_image(k,art->masks[k]);
             if (reverse.data) {
                 upload(&art->reverse[k],&reverse,false,catalog[k].path,&report);
@@ -740,7 +758,7 @@ bool art_load(Art *art)
             upload(&art->shadow[k],&cast,false,catalog[k].path,&report);
             UnloadImage(cast);
         }
-        Image glass = light_mask(k,art->masks[k]);
+        Image glass = sports_model(k) ? (Image){0} : light_mask(k,art->masks[k]);
         if (glass.data) {
             upload(&art->glass[k],&glass,false,catalog[k].path,&report);
             UnloadImage(glass);
@@ -883,6 +901,7 @@ void art_unload(Art *art)
         free(art->cast);
         art->cast = NULL;
     }
+    sports_free(art);
     for (int i = 0; i < 16; i++) free_texture(&art->path[i]);
     for (int i = 0; i < BOARDWALK_TILES; ++i) free_texture(&art->boardwalk[i]);
     for (int k = 0; k < KIND_COUNT; k++) {
@@ -894,6 +913,7 @@ void art_unload(Art *art)
         if (art->rear_masks[k].data) UnloadImage(art->rear_masks[k]);
         art->rear_masks[k] = (Image){0};
         free_texture(&art->glass[k]);
+        free_texture(&art->glass_reverse[k]);
         free_texture(&art->shadow[k]);
         if (art->masks[k].data != NULL) UnloadImage(art->masks[k]);
         art->masks[k] = (Image){ 0 };
