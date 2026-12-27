@@ -306,6 +306,18 @@ static void concurrency(void)
     CHECK(season_date(&day,AGAIN) == SEASON_STARTED);
     tell(3804);
 
+    // The invention can finish while the invitation to the second fight is
+    // still waiting. Even after the thaw, the invitation precedes Eureka.
+    resume(13);
+    start(0);
+    CHECK(season_date(&day,END) == SEASON_ENDED);
+    claim(PLANKTON);
+    tell(3840);
+    CHECK(season_date(&day,AGAIN) == SEASON_STARTED);
+    tell(3830);
+    tell(3829);
+    CHECK(day.snow.done == (1 << 6) && !day.snow.fort);
+
     resume(14);
     CHECK(snow_run(&day,24*MINUTE+2*SNOW_TRAVEL));
     claim(PLANKTON);
@@ -342,29 +354,59 @@ static void concurrency(void)
     claim(PATRICK);
 }
 
+static void fight(int who, int other)
+{
+    CHECK(snow_fight_start(&day,who,other) && !snow_fight_start(&day,KRABS,SANDY));
+    CHECK(snow_partner(&day,who) == other && snow_partner(&day,other) == who);
+    CHECK(day_working(&day,who) && !day_idle(&day,other));
+    CHECK(!snow_claim(&day,who,NULL) && !snow_run(&day,SNOW_FIGHT_TICKS-1));
+    reload();
+    CHECK(snow_run(&day,1) && snow_partner(&day,who) == -1);
+    int coins = day.kitchen.coins, xp = day.kitchen.xp;
+    CHECK(snow_claim(&day,who,NULL) && !snow_claim(&day,who,NULL));
+    reload();
+    CHECK(!snow_fight_start(&day,SANDY,KRABS) && snow_claim(&day,other,NULL));
+    CHECK(day.kitchen.coins == coins+130 && day.kitchen.xp == xp+28);
+    snow_run(&day,ACTIVITY_COOLDOWN_TICKS-1);
+    CHECK(!snow_fight_start(&day,who,other));
+    snow_run(&day,1);
+}
+
 static void fights(void)
 {
     resume(4);
     CHECK(!snow_fight_start(&day,SANDY,SANDY) && !snow_fight_start(&day,DAVE,KRABS));
     CHECK(!snow_fight_start(&day,INT_MIN,INT_MAX));
     const int roster[] = {SPONGEBOB,PATRICK,KRABS,SQUIDWARD,SANDY,PLANKTON};
-    for (int i = 0; i < 6; ++i) {
-        int who = roster[i], other = roster[(i+1)%6];
-        CHECK(snow_fight_start(&day,who,other) && !snow_fight_start(&day,KRABS,SANDY));
-        CHECK(snow_partner(&day,who) == other && snow_partner(&day,other) == who);
-        CHECK(day_working(&day,who) && !day_idle(&day,other));
-        CHECK(!snow_claim(&day,who,NULL) && !snow_run(&day,SNOW_FIGHT_TICKS-1));
-        reload();
-        CHECK(snow_run(&day,1) && snow_partner(&day,who) == -1);
-        int coins = day.kitchen.coins, xp = day.kitchen.xp;
-        CHECK(snow_claim(&day,who,NULL) && !snow_claim(&day,who,NULL));
-        reload();
-        CHECK(!snow_fight_start(&day,SANDY,KRABS) && snow_claim(&day,other,NULL));
-        CHECK(day.kitchen.coins == coins+130 && day.kitchen.xp == xp+28);
-        snow_run(&day,ACTIVITY_COOLDOWN_TICKS-1);
-        CHECK(!snow_fight_start(&day,who,other));
-        snow_run(&day,1);
-    }
+    for (int i = 0; i < 6; ++i)
+        for (int j = i+1; j < 6; ++j) fight(roster[i],roster[j]);
+}
+
+static void beside_winter(void)
+{
+    resume(16);
+    CHECK(day_build(&day,&town,room(LANTERN)));
+    CHECK(day_set_light(&day,&town,town.count-1,4));
+    while (season_goal(&day) && season_goal(&day)->type != GOAL_PLACE) ++day.season.goal;
+    season_told(&day);
+    CHECK(season_place(&day,&town,room(BOTTLE_SHOOTER)));
+    reload();
+    int fort = snow_fort_index(&day,&town);
+    CHECK(fort == season_index(&day,&town)+1 && prize_index(&day,&town,0) == fort+1);
+    start(0);
+    start(1);
+    CHECK(!snow_run(&day,SNOW_TRAVEL+2*MINUTE));
+    CHECK(snow_fort_store(&day,&town));
+    reload();
+    CHECK(prize_index(&day,&town,0) == fort && town.light_mode[town.count-1] == 4);
+    CHECK(snow_run(&day,SNOW_TRAVEL));
+    claim(SQUIDWARD);
+    claim(PLANKTON);
+    CHECK(snow_fort_place(&day,&town,room(FORT_SQUIDWARD),0));
+    CHECK(season_date(&day,END) == SEASON_ENDED);
+    reload();
+    CHECK(season_index(&day,&town) == -1 && snow_fort_index(&day,&town) == fort-1);
+    CHECK(prize_index(&day,&town,0) == fort && town.light_mode[town.count-1] == 4);
 }
 
 static void clocks(void)
@@ -505,6 +547,7 @@ int main(void)
     story();
     concurrency();
     fights();
+    beside_winter();
     clocks();
     check_slots();
     damaged();
