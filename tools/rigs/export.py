@@ -24,6 +24,7 @@ CAST = {
     "judy": ("Pink_Female_Average_Bare", "Female_Average_Bare", None, None),
     "harry": ("Blue_Male_Average_Bare", "Male_Average_Bare", None, None),
     "frank": ("Blue_Male_Minnow_Bare", "Male_Minnow_Bare", None, None),
+    "tommy": ("Turquoise_Male_Average_Bare", "Male_Average_Bare", None, None),
     "plankton": ("Plankton_S", "Plankton_Bare", "Plankton_S_WalkDrum", None),
     "larry": ("LarrytheLobster_S", "LarrytheLobster_Bare", "LarrytheLobster_S_Cheer", "LarrytheLobster_S_Eating"),
     "puff": ("MrsPuff_S", "MrsPuff_Bare", "MrsPuff_S_Cheer", "MrsPuff_S_Eating"),
