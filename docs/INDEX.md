@@ -558,6 +558,11 @@ one slot per five occupied homes, rounded up. The two chum meals, Banana
 Ice Cream and Sailor’s Surprise stay exclusive to Story. Kelp Shakes join
 the civilian drink menu after Dave first turns green. Civilian meals never
 advance named tasks.
+When a Story wish expires or is served, a stock-only replacement needs
+a free pantry portion after other Story wishes and all City orders for
+that dish, including queued meals. Each matching counter portion covers
+one City order. A later sale can still leave an order short; existing
+wishes stay in place and Story keeps priority at delivery.
 The five-minute wish clock pauses at the door, inside and while away.
 Fullness uses production speed during live play. Expiry replaces the offer
 without a charge or reward. A meal held across expiry must be picked up again.

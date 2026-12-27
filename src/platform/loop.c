@@ -499,7 +499,7 @@ int run_game(void) {
       }
       // The offer has five real minutes, even when hunger and production
       // run at 20x. A newly hungry resident gets the full interval.
-      unsigned refreshed = day_wish_step(&game.day, ticks);
+      unsigned refreshed = city_story_wish_step(game.city, &game.day, ticks);
       for (int i = 0; i < RESIDENT_COUNT; ++i) {
         if (!(refreshed & (1u << i)))
           continue;

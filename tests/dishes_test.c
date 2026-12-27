@@ -237,6 +237,71 @@ static void learn_menu(FirstDay *d)
     for (int food = FIRST_DISH; food <= LEMON_GELATO; ++food) CHECK(dish_learn(d,food));
 }
 
+// Both seeds pick Bisque if there's a serving to promise. Run both roll
+// orders on expiry, and again with queued wishes after actual deliveries.
+static void bisque(bool story_first, bool queued, int bowls, bool counter)
+{
+    const char *path = "bisque-test.town1";
+    remove(path);
+    setup(dish_town());
+    FirstDay *d = &game.day;
+    game.city = dish_city(d,&game.town,path);
+    learn_menu(d);
+    d->kitchen.stock[TOMATO_BISQUE] = bowls;
+    if (counter) CHECK(counter_change(game.city,COUNTER_GRILL_2,TOMATO_BISQUE,1));
+    CityHome *fred = game.city->homes;
+    CHECK(fred->fish == 4097 && civilian_hungry(fred) && day_hungry(d,KRABS));
+    for (int i = 0; i < 2; ++i) {
+        if (story_first == (i == 0)) {
+            d->random = queued ? 4 : 3;
+            if (queued) drag(KRABS,BURGER);
+            else {
+                d->wish_age[KRABS] = WISH_TICKS-1;
+                CHECK(city_story_wish_step(game.city,d,1) == (1u<<KRABS));
+            }
+        } else {
+            fred->wish.random = queued ? 12 : 98;
+            if (queued) {
+                ++d->kitchen.stock[fred->wish.food];
+                CHECK(city_deliver(game.city,fred->fish,fred->wish.offer,fred->wish.food,NULL));
+            } else {
+                fred->wish.age = WISH_TICKS-1;
+                CHECK(city_wishes_step(game.city,1,false));
+            }
+        }
+        CHECK(city_slot_save(game.city,path) && city_slot_load(&game.city,path,160) && city_attach(game.city,d));
+        fred = game.city->homes;
+        if (!i) CHECK((story_first ? d->wishes[KRABS].food : fred->wish.food) == TOMATO_BISQUE);
+    }
+    CHECK((fred->wish.food == TOMATO_BISQUE) == (!story_first || bowls == 2));
+    CHECK((d->wishes[KRABS].food == TOMATO_BISQUE) == (story_first || bowls == 2));
+    CHECK(!!fred->wish.wait == queued && !!d->wishes[KRABS].wait == queued);
+    CHECK(counter_held(game.city,TOMATO_BISQUE) == counter);
+    if (!queued && bowls == 2) {
+        uint64_t offer = fred->wish.offer;
+        if (counter) {
+            CHECK(counter_step(game.city) && counter_assigned(game.city,fred->fish) == COUNTER_GRILL_2);
+            CHECK(counter_serve(game.city,&game.city->counters[COUNTER_GRILL_2-1][0],NULL));
+        } else {
+            CHECK(city_deliver(game.city,fred->fish,offer,TOMATO_BISQUE,NULL));
+        }
+        CHECK(!city_deliver(game.city,fred->fish,offer,TOMATO_BISQUE,NULL));
+        CHECK(d->kitchen.stock[TOMATO_BISQUE] == 1 && !counter_held(game.city,TOMATO_BISQUE));
+        CHECK(city_story_deliver(game.city,d,KRABS,d->wishes[KRABS].served,NULL));
+        CHECK(!d->kitchen.stock[TOMATO_BISQUE]);
+    }
+    if (queued && bowls == 2 && !counter) {
+        // A subsequent sale cannot replace either already-promised meal.
+        CHECK(day_sell(d,TOMATO_BISQUE,1) && city_slot_save(game.city,path));
+        CHECK(city_slot_load(&game.city,path,160) && city_attach(game.city,d));
+        CHECK(game.city->homes->wish.food == TOMATO_BISQUE && d->wishes[KRABS].food == TOMATO_BISQUE);
+        CHECK(civilian_reserved(d,TOMATO_BISQUE));
+    }
+    city_free(game.city);
+    game.city = NULL;
+    CHECK(!remove(path));
+}
+
 static void wishes(void)
 {
     FirstDay d = dish_town();
@@ -427,6 +492,12 @@ int main(void)
     best_frenemies(false);
     best_frenemies(true);
     tasting();
+    for (int first = 0; first < 2; ++first)
+        for (int queued = 0; queued < 2; ++queued) {
+            bisque(first,queued,1,false);
+            bisque(first,queued,2,false);
+            bisque(first,queued,2,true);
+        }
     wishes();
     pages();
     return 0;

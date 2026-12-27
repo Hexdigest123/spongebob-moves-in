@@ -628,6 +628,9 @@ int meal_coins(int food);
 int meal_fullness(int food); // Production ticks before the 1–3 second wish delay.
 bool meal_stock_only(int food); // Nobody asks for one unless a serving is there for them.
 bool day_deliver(FirstDay *day, int who, int served, Payout *paid);
+// Live Story rolls also reserve pantry servings for uncovered City orders.
+unsigned city_story_wish_step(const struct City *city, FirstDay *day, int ticks);
+bool city_story_deliver(const struct City *city, FirstDay *day, int who, int served, Payout *paid);
 bool day_save(const FirstDay *day, const char *path);
 bool day_load(FirstDay *day, const char *path);
 

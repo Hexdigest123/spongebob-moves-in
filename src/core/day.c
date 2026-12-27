@@ -2,6 +2,7 @@
 #include "core/city.h"
 #include "core/city_clear.h"
 #include "core/city_stroke.h"
+#include "core/counter.h"
 #include "core/daily.h"
 #include "core/dishes.h"
 #include "core/elapsed.h"
@@ -2276,7 +2277,7 @@ bool meal_stock_only(int food)
 
 // Replace the previous meal after a timeout or a lesson. Otherwise a regular
 // Toast roll could trigger the next lesson immediately.
-static int next_meal(const FirstDay *day, int who, unsigned *seed, bool replace)
+static int next_meal(const City *city, const FirstDay *day, int who, unsigned *seed, bool replace)
 {
     int lesson = day_lesson(day,who), previous = day->wishes[who].food;
     if (late_dish(lesson) && previous == LESSON_WISH) replace = true;
@@ -2287,6 +2288,13 @@ static int next_meal(const FirstDay *day, int who, unsigned *seed, bool replace)
         int food = day->wishes[i].food;
         ++demand[meal_family(food)];
         ++repeats[food];
+    }
+    // Include queued wishes while a fish is full or indoors. Counter stock
+    // can cover their orders, but can never supply a Story serving.
+    size_t civilian[FOOD_COUNT] = {0};
+    for (size_t i = 0; i < city_home_count(city); ++i) {
+        const CityHome *home = city_home(city,i);
+        if (!home->construction && home->wish.offer) ++civilian[home->wish.food];
     }
     bool bakery = day_built(day,BAKERY_LOT);
     // Let juice requests continue while Dave is full, away or holding a
@@ -2307,7 +2315,10 @@ static int next_meal(const FirstDay *day, int who, unsigned *seed, bool replace)
         unsigned w = eligible_meal(day,who,food) ? preference_weight(who,food) : 0;
         int family = meal_family(food);
         if (window && food != KELP_SHAKE && meal_fullness(food)+3*SIM_HZ >= left) w = 0;
-        if (meal_stock_only(food) && day->kitchen.stock[food] <= repeats[food]) w = 0;
+        if (w && meal_stock_only(food)) {
+            int spare = day->kitchen.stock[food]-repeats[food];
+            if (spare <= 0 || (civilian[food] && civilian[food] >= (size_t)spare+counter_held(city,food))) w = 0;
+        }
         if (who != DAVE && ((reserve && family == DRINK) || (tasting && food == KELP_SHAKE))) w = 0;
         if (family != COMMON) {
             int cap = family == JELLY_MEAL ? 2 : 1;
@@ -2350,6 +2361,12 @@ static int next_meal(const FirstDay *day, int who, unsigned *seed, bool replace)
 
 unsigned day_wish_step(FirstDay *day, int ticks)
 {
+    return city_story_wish_step(NULL,day,ticks);
+}
+
+unsigned city_story_wish_step(const City *city, FirstDay *day, int ticks)
+{
+    if (city && city_story(city) != day) return 0;
     unsigned changed = 0, active = 0;
     for (int i = 0; i < RESIDENT_COUNT; ++i)
         if (day_timed_wish(day,i) && (!day_away(day,i) || lagoon_busy(day,i)) && day->visits[i] <= 0)
@@ -2365,7 +2382,7 @@ unsigned day_wish_step(FirstDay *day, int ticks)
             if (!(active & (1u<<i))) continue;
             day->wish_age[i] += step;
             if (day->wish_age[i] < WISH_TICKS) continue;
-            day->wishes[i].food = next_meal(day,i,&day->random,true);
+            day->wishes[i].food = next_meal(city,day,i,&day->random,true);
             day->wish_age[i] = 0;
             changed |= 1u << i;
         }
@@ -2376,6 +2393,12 @@ unsigned day_wish_step(FirstDay *day, int ticks)
 
 bool day_deliver(FirstDay *day, int who, int served, Payout *paid)
 {
+    return city_story_deliver(NULL,day,who,served,paid);
+}
+
+bool city_story_deliver(const City *city, FirstDay *day, int who, int served, Payout *paid)
+{
+    if (city && city_story(city) != day) return false;
     if (!day_hungry(day, who)) return false;
     Wish *w = &day->wishes[who];
     if (w->served != served || served == INT_MAX || day->kitchen.stock[w->food] <= 0) return false;
@@ -2410,7 +2433,7 @@ bool day_deliver(FirstDay *day, int who, int served, Payout *paid)
         ++day->growth_orders;
     w->wait = (fullness[w->food] + 1 + (int)roll(&seed, 3)) * SIM_HZ;
     day->wish_age[who] = 0;
-    w->food = next_meal(day, who, &seed,lesson >= 0);
+    w->food = next_meal(city,day,who,&seed,lesson >= 0);
     day->random = seed;
     if (paid) *paid = p;
     return true;
