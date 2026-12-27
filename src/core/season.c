@@ -869,6 +869,11 @@ bool season_valid(const FirstDay *day)
     int site = 0;
     while (site < def->goal_count && def->goals[site].type != GOAL_PLACE) ++site;
     if (s->placed != (!s->over && s->goal > site)) return false;
+    // Expiry removes the site, but passing its goal still records the turn.
+    if (partner(s->id)) {
+        bool held = (day->season_kept.held >> s->id) & 1u;
+        if (held != (!def->prop || s->goal > site)) return false;
+    }
     if (!s->placed ? s->x || s->y || s->loaded || s->loading :
         s->loaded < 0 || s->loaded > def->load_limit || s->loading < 0 || s->loading > load_ticks(def) ||
         (s->loaded == def->load_limit) != !s->loading) return false;

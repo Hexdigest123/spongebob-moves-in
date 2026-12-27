@@ -358,13 +358,22 @@ static int february(int year, bool place)
     CHECK(day.season.opened > before && season_date(&day,year*10000+204) == SEASON_SAME);
     int id = day.season.id;
     reload();
+    FirstDay wrong = day;
+    wrong.season_kept.held ^= 1u << id;
+    CHECK(!day_valid(&wrong));
     if (place && season_def(&day)->prop) {
         open_goal(0);
         build();
+        wrong = day;
+        wrong.season_kept.held = 1u << SEASON_SWEETHEARTS;
+        CHECK(!day_valid(&wrong));
     }
     int last = year*10000 + (year%4 ? 228 : 229); // These years span two leap days.
     CHECK(season_date(&day,last) == SEASON_SAME && season_days_left(&day,last) == 1);
     CHECK(season_date(&day,year*10000+301) == SEASON_ENDED);
+    wrong = day;
+    wrong.season_kept.held ^= 1u << id;
+    CHECK(!day_valid(&wrong));
     // The other one doesn't use what's left of the month, not even with a clock that was set back.
     CHECK(season_date(&day,year*10000+203) == SEASON_SAME && season_date(&day,year*10000+201) == SEASON_SAME);
     CHECK(day_town(&day,&town));

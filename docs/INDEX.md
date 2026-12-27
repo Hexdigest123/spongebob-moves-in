@@ -1554,6 +1554,8 @@ in this order, with a full prize list, and checks both job clocks at 20×.
 `CARN` follows `SEAS` only when at least one of its three LE32 words is nonzero:
 the last event held in each alternating pair, the rides won and still to build
 (both bitsets), and the real ticks before gifts pay event currency again.
+For an alternating event its own bit must match the placement goal even
+after removal. An event without a building records its turn when it starts.
 
 `SEAS` already saves the current goal. The calendar rules (HEX-285, HEX-309,
 `src/core/season.{h,c}`, `tests/season_frame_test.c`) need no extra bytes.
