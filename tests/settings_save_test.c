@@ -1,6 +1,21 @@
 /* The volume settings live beside the towns. A failed write must neither harm
  * the old file nor lose the change for good. No audio device is opened. */
+#include <stdbool.h>
+#include <stdio.h>
+
+// Fail the read's close even though every MIX1 byte arrived.
+static bool fail_close;
+static int close_settings(FILE *f)
+{
+    int result = fclose(f);
+    if (!fail_close) return result;
+    fail_close = false;
+    return EOF;
+}
+
+#define fclose close_settings
 #include "platform/mixer.c"
+#undef fclose
 
 #include <stdlib.h>
 #ifdef _WIN32
@@ -31,6 +46,7 @@ static void cleanup(void)
 {
     remove(SETTINGS);
     remove(SETTINGS ".lck");
+    remove(SETTINGS ".good");
     if (remove(SETTINGS ".tmp")) remove_dir(SETTINGS ".tmp");
 }
 
@@ -43,6 +59,67 @@ static void start(void)
 }
 
 static void frame(void) { mixer_update(&mixer,&game,true,.02f); }
+
+static void two_windows(bool on_exit)
+{
+    cleanup();
+    start();
+    Mixer other = mixer;
+    AudioSettings sound = game.sound;
+    SaveLock lock;
+    CHECK(save_lock(&lock,SETTINGS) == SAVE_LOCKED);
+    game.sound.level[MIX_MUSIC] = 60;
+    frame();
+    CHECK(mixer.unsaved);
+    save_unlock(&lock);
+    sound.muted = true;
+    mixer_close(&other,&sound);
+    CHECK(!other.unsaved && same(preferences(SETTINGS),sound));
+
+    if (on_exit) mixer_close(&mixer,&game.sound);
+    else {
+        mixer_update(&mixer,&game,false,10);
+        CHECK(mixer.unsaved);
+        mixer_update(&mixer,&game,true,5);
+    }
+    AudioSettings expected = sound;
+    expected.level[MIX_MUSIC] = 60;
+    CHECK(!mixer.unsaved && same(preferences(SETTINGS),expected));
+
+    // Both windows still have their own local sound. A fresh edit from
+    // either must leave the other fields alone, even on an ordinary save.
+    sound.level[MIX_MOVIE] = 20;
+    mixer_close(&other,&sound);
+    expected.level[MIX_MOVIE] = 20;
+    CHECK(same(preferences(SETTINGS),expected));
+    game.sound.level[MIX_EFFECTS] = 30;
+    frame();
+    expected.level[MIX_EFFECTS] = 30;
+    CHECK(!mixer.unsaved && same(preferences(SETTINGS),expected));
+}
+
+static void failed_read(void)
+{
+    start();
+    AudioSettings before = game.sound;
+    game.sound.level[MIX_AMBIENCE] = 90;
+    fail_close = true;
+    frame();
+    CHECK(!fail_close && mixer.unsaved && same(preferences(SETTINGS),before));
+    CHECK(!FileExists(SETTINGS ".tmp"));
+
+    // A bad file must not be replaced with defaults, even at exit.
+    CHECK(rename(SETTINGS,SETTINGS ".good") == 0);
+    FILE *f = fopen(SETTINGS,"wb");
+    CHECK(f && fputs("MIX2",f) >= 0 && !fclose(f));
+    game.sound.level[MIX_MOVIE] = 40;
+    frame();
+    mixer_close(&mixer,&game.sound);
+    CHECK(mixer.unsaved && GetFileLength(SETTINGS) == 4);
+    CHECK(!remove(SETTINGS) && !rename(SETTINGS ".good",SETTINGS));
+    mixer_update(&mixer,&game,true,5);
+    CHECK(!mixer.unsaved && same(preferences(SETTINGS),game.sound));
+}
 
 int main(void)
 {
@@ -102,5 +179,8 @@ int main(void)
     mixer_update(&mixer,&game,true,1);
     CHECK(!mixer.unsaved && same(preferences(SETTINGS),game.sound));
     CHECK(!FileExists(SETTINGS ".tmp"));
+    two_windows(false);
+    two_windows(true);
+    failed_read();
     return 0;
 }

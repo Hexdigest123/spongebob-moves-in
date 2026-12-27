@@ -118,7 +118,11 @@ panel. The four levels control music, ambient loops, action effects and the
 intro soundtrack. M toggles mute, including during the movie; when entering
 a name it types normally. The `MIX1` settings file adds `.audio` to the
 sandbox filename, shared across slots. A failed settings write retries after
-five seconds of focused play, on the next change and on exit. Losing focus suspends playback.
+five seconds of focused play, on the next change and on exit. Each window
+keeps its own playback settings. Under the `.audio.lck` lock it reads the
+latest file and replaces only the channels or mute flag it edited. For the
+same setting the last successful edit wins. An existing unreadable or invalid
+file stays intact. Losing focus suspends playback.
 The application owns the audio device from startup to shutdown; the intro
 uses it exclusively while the mixer is suspended.
 Directly selecting SpongeBob alternates a greeting and a brief laugh. A completed

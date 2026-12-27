@@ -45,8 +45,8 @@ typedef struct {
     Speech speech;
     Music dance;
     float dance_gain;
-    AudioSettings saved; // Last settings requested, including a pending retry.
-    bool unsaved; // The last write failed.
+    AudioSettings saved; // Last local request, independent of other windows.
+    unsigned unsaved; // One pending bit per channel and one for mute.
     float retry_in;
     char settings_path[4096];
     bool ready;
