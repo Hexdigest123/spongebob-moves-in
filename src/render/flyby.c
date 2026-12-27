@@ -225,15 +225,20 @@ void flyby_step(Flyby *f, Game *g)
     }
 }
 
-// The most recent dark tick at or before this checkpoint is an upper
-// bound on the last visit. No cooldown field is needed in an empty save.
+static int visit_id(int64_t now)
+{
+    return 1+(uint32_t)(now/SKY_TICKS)%0x3fffffffu;
+}
+
 void flyby_resume(Game *g)
 {
+    // Pre-SHIP saves can prove a visit only through a matching waiting
+    // reward. Preserve that evidence even if it is collected immediately.
     int64_t saved = g->day.saved_at;
-    int64_t phase = saved % SKY_TICKS;
-    // The opening trio could never have been visited.
-    g->last_ship = day_population(&g->day) <= 3 ? 0 :
-                   phase >= DAYLIGHT_TICKS ? saved : saved > phase ? saved-phase-1 : 0;
+    if (!g->day.ship_start && saved > 0 && saved%SKY_TICKS >= DAYLIGHT_TICKS &&
+        drop_slot(&g->day,visit_id(saved)) >= 0)
+        g->day.ship_start = saved;
+    g->last_ship = g->day.ship_start;
 }
 
 void flyby_tick(Game *g)
@@ -267,8 +272,8 @@ void flyby_tick(Game *g)
     for (int i = 0; i < NAME_SIZE && g->day.name[i]; ++i)
         seed = (seed^(unsigned char)g->day.name[i])*16777619u;
     if (!flyby_start(f,g,mix_seed(seed ^ night_id))) return;
-    f->id = 1+night_id%0x3fffffffu;
-    g->last_ship = now;
+    f->id = visit_id(now);
+    g->day.ship_start = g->last_ship = now;
     g->dirty = true;
 }
 

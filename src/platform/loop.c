@@ -137,14 +137,8 @@ static bool open_layout(Game *game, const char *path) {
 static bool save_game(Game *game, const SavePaths *paths) {
   const char *path =
       game->mode == STORY ? paths->towns[game->town_slot] : paths->sandbox;
-  // Don't roll the checkpoint back through a visit. Keep the live clock
-  // independent so that the next frame can't count the same time twice.
-  int64_t live = game->day.saved_at;
-  if (game->mode == STORY && live < game->last_ship)
-    game->day.saved_at = game->last_ship;
   bool saved = game->mode == STORY ? city_slot_update(paths->city, path)
                                    : town_save(&game->town, path);
-  game->day.saved_at = live;
   if (saved) {
     game->dirty = false;
     return true;

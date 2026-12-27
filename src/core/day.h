@@ -330,6 +330,7 @@ typedef struct {
     CriticVisit critic; // Never at the same time as Gene's work slot.
     StreetDrop drops[DROP_LIMIT];
     StreetSupply supply;
+    int64_t ship_start; // UTC tick of an actual visit, independent of production.
 } FirstDay;
 
 static inline int64_t day_shake_supply(const FirstDay *d)

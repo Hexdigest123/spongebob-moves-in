@@ -241,12 +241,11 @@ per dark phase, with eight real minutes between starts, at either speed. The
 built-up area. The walker keeps their route and their original facing.
 Calling them away, changing the layout or reaching dawn before the scare
 sends the captain back empty-handed. A successful scare gives that resident
-three active minutes of rest from invitations. `flyby_resume` uses the last
-possible dark tick of the save checkpoint to prevent repeat visits after
-restarting. Loading a checkpoint made this night with four or more
-residents skips the rest of that night, even if the ship hadn't arrived.
-On a backward clock change, keep the on-disk checkpoint at least as late
-as the last visit.
+three active minutes of rest from invitations. `flyby_resume` restores the
+last actual visit, including interrupted flights. For older files, a matching
+waiting pickup is evidence of a visit; saving in Tasks alone never counts.
+Production always saves its own checkpoint, even after clock rollback.
+`tests/ship_loop_test.c` exercises the slot writer and offline catch-up.
 
 **Street pickups (HEX-95):** one roll at the scare gives 10 coins (50%), a raw
 item (32%), a prepared ingredient (10%), a cheap dish (7%) or a special
@@ -1509,6 +1508,8 @@ legacy Jellied Toast and Chum Burgers before first production, and zero.
 Read this 16-byte payload before validating the embedded inventory. Bare
 images have zero external supply. Jobs still spend kelp, and portions on
 display and civilian tastings still count against available supplies.
+`SHIP` follows `SUPL` after a flight starts. It keeps the last visit's UTC
+tick (LE64) even after a pickup is claimed.
 Long assignment timers retain their original units on disk. Convert the
 remaining fraction to desktop ticks on load, rounding up. Reverse the
 conversion on save, rounding down. This preserves existing progress and

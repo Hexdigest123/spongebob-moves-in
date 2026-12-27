@@ -204,11 +204,14 @@ if(BUILD_TESTING)
     set_tests_properties(boardwalk_play boardwalk_render rides_render PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300)
 
     # HEX-94/95: visits and street pickups.
-    foreach(test flyby drops)
+    foreach(test flyby drops ship_loop)
         add_executable(${test}_test tests/${test}_test.c)
         target_link_libraries(${test}_test PRIVATE town_play)
         add_test(NAME ${test} COMMAND "./${test}_test${CMAKE_EXECUTABLE_SUFFIX}")
     endforeach()
+
+    target_sources(ship_loop_test PRIVATE src/platform/storage.c src/platform/mixer.c
+        src/platform/intro.c src/platform/input.c)
 
     # Built by name only, never run by CTest or installed.
     add_executable(ghost-ship-preview EXCLUDE_FROM_ALL tests/ghost_ship_preview.c)

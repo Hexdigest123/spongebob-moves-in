@@ -37,7 +37,8 @@ static uint32_t checksum(const uint8_t *data, size_t size)
 
 /* ---- the parts ------------------------------------------------------------ */
 
-enum { OUTFITS_BYTES = 8, CRITIC_BYTES = 16, DROP_BYTES = 20*DROP_LIMIT, SUPPLY_BYTES = 16 };
+enum { OUTFITS_BYTES = 8, CRITIC_BYTES = 16, DROP_BYTES = 20*DROP_LIMIT, SUPPLY_BYTES = 16,
+       SHIP_BYTES = 8 };
 
 // OUTF: two LE32 masks, owned and worn. Bits are Outfit numbers.
 static size_t write_outfits(const FirstDay *day, uint8_t *data)
@@ -127,6 +128,21 @@ static size_t write_supply(const FirstDay *d, uint8_t *p)
     return SUPPLY_BYTES;
 }
 
+static size_t write_ship(const FirstDay *d, uint8_t *p)
+{
+    if (!d->ship_start) return 0;
+    put32(p,(uint32_t)d->ship_start);
+    put32(p+4,(uint32_t)(d->ship_start >> 32));
+    return SHIP_BYTES;
+}
+
+static bool read_ship(FirstDay *d, const uint8_t *p, size_t size)
+{
+    if (size != SHIP_BYTES || get32(p+4) > INT32_MAX) return false;
+    d->ship_start = (int64_t)get32(p+4) << 32 | get32(p);
+    return d->ship_start > 0;
+}
+
 static bool read_supply(FirstDay *d, const uint8_t *p, size_t size)
 {
     if (size != SUPPLY_BYTES || p[15] || get32(p) > INT_MAX ||
@@ -147,11 +163,12 @@ static const DayPart parts[] = {
     {"OUTF", write_outfits, read_outfits},
     {"CRIT", write_critic, read_critic},
     {"DROP", write_drops, read_drops},
-    {"SUPL", write_supply, read_supply}
+    {"SUPL", write_supply, read_supply},
+    {"SHIP", write_ship, read_ship}
 };
 enum { PART_COUNT = (int)(sizeof parts / sizeof *parts) };
 _Static_assert(IMAGE_AT + 4 + PART_COUNT * PART_HEADER + OUTFITS_BYTES + CRITIC_BYTES + DROP_BYTES +
-               SUPPLY_BYTES + 4 <= DAY_PART_BYTES,
+               SUPPLY_BYTES + SHIP_BYTES + 4 <= DAY_PART_BYTES,
                "Make room for every part");
 
 /* ---- the wrapper ---------------------------------------------------------- */
