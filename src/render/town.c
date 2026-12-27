@@ -1,6 +1,7 @@
 /* Town object rendering and picking (HEX-29).
  * Called after the terrain renderer, inside the gameplay view transform. */
 #include "game.h"
+#include "render/flyby.h"
 #include "render/boardwalk.h"
 #include "render/homes.h"
 #include "render/scenery.h"
@@ -830,6 +831,11 @@ Rectangle resident_box(const Game *g, int who)
         height = figure_size[who].x*z*.84f;
     }
     Rectangle body = {base.x - width/2, base.y - height, width, height};
+    Fright fright;
+    if (flyby_fright(&g->flyby,who,g->clock.remainder,&fright)) {
+        body.x += fright.shiver*z;
+        body.y -= fright.hop*z;
+    }
     if (bubble_rider(g,who)) return bubble_lift(g,who,body);
     if (who == SQUIDWARD && net_mishap(g)) body.y -= z*snag_lift(mishap_frame(g));
     return body;
@@ -1059,7 +1065,15 @@ static void resident_pose(const Game *g, const Art *art, int who, Rectangle box,
             actor_outline(g,art,who,box);
             if (shader) EndShaderMode();
         }
-        draw_actor(art,who,box,encounter_left(g,who),fade(WHITE,opacity));
+        bool left = encounter_left(g,who);
+        Fright fright;
+        Texture2D face = art->scared[who];
+        if (face.id && flyby_fright(&g->flyby,who,g->clock.remainder,&fright) && fright.scared) {
+            float h = box.height*fright.stretch, w = box.width*(1+.6f*(1-fright.stretch));
+            Rectangle src = {0,0,left ? -face.width : face.width,face.height};
+            DrawTexturePro(face,src,(Rectangle){box.x+box.width*.5f,box.y+box.height,w,h},
+                           (Vector2){w*.5f,h},(left ? 1 : -1)*fright.tilt*RAD2DEG,fade(WHITE,opacity));
+        } else draw_actor(art,who,box,left,fade(WHITE,opacity));
         fishing_net(g,art,who,box);
     }
     if (who == SPONGEBOB && g->day.leash.kind == LEASH_GARY && gary_drawn)
@@ -1126,7 +1140,7 @@ static void residents(const Game *game, const Art *art, float depth, bool drawn[
                     draw_sprite(art->ui[UI_BUBBLE],(Rectangle){from.x+dx,from.y+dy,radius*2,radius*2},puff);
             }
         }
-        if (bubble_rider(game,who)) {
+        if (bubble_rider(game,who) || flyby_holds(&game->flyby,who)) {
             Vector2 ground = cell_screen(game->camera,w->position.x,w->position.y);
             float air = fmaxf(0,(ground.y-feet.y)/box.height);
             draw_shadow(ground,box.width,.47f,fmaxf(.28f,1-.55f*air));
@@ -1554,6 +1568,9 @@ void draw_town(const Game *game, const Art *art)
     }
 
     bool drawn[RESIDENT_COUNT+1] = {false};
+    Captain captain = flyby_captain(&game->flyby,game->clock.remainder);
+    bool low = captain.flight.fade > 0 && captain.flight.height < 116;
+    float captain_base = cell_screen(game->camera,captain.flight.at.x,captain.flight.at.y).y;
     Vector2 sign;
     bool sign_pending = quiet_sign_base(game,&sign);
     const Strip strip = boardwalk_state(game);
@@ -1577,6 +1594,11 @@ void draw_town(const Game *game, const Art *art)
             residents(game,art,sign.y,drawn);
             draw_quiet_sign(game,art,&shadows,sign);
             sign_pending = false;
+        }
+        if (low && captain_base <= base) {
+            residents(game,art,captain_base,drawn);
+            draw_captain(game,art,captain);
+            low = false;
         }
         residents(game, art, base, drawn);
         if (solid) {
@@ -1640,6 +1662,10 @@ void draw_town(const Game *game, const Art *art)
         residents(game,art,sign.y,drawn);
         draw_quiet_sign(game,art,&shadows,sign);
     }
+    if (low) {
+        residents(game,art,captain_base,drawn);
+        draw_captain(game,art,captain);
+    }
     draw_jellies(game,&shadows);
     draw_released_jelly(game);
     if (game->gary.visible && game->gary.transfer) snail(game,art);
@@ -1674,6 +1700,9 @@ void draw_town(const Game *game, const Art *art)
         draw_course(game,game->preview,campus_size(game,game->preview,game->preview_flipped),
                     game->preview_flipped,true);
     draw_scene_lighting(game,art,homes);
+    draw_ship(game,art);
+    if (captain.flight.fade > 0 && captain.flight.height >= 116) draw_captain(game,art,captain);
+    draw_drops(game,art);
     draw_encounters(game,art);
     draw_rents(game,art,homes);
     free_home_view(homes);

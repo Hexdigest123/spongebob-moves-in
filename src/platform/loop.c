@@ -10,6 +10,7 @@
 #include "platform/wall_clock.h"
 #include "render/boardwalk.h"
 #include "render/civilian.h"
+#include "render/flyby.h"
 #include "render/hunt.h"
 #include "render/party.h"
 
@@ -136,8 +137,15 @@ static bool open_layout(Game *game, const char *path) {
 static bool save_game(Game *game, const SavePaths *paths) {
   const char *path =
       game->mode == STORY ? paths->towns[game->town_slot] : paths->sandbox;
-  if (game->mode == STORY ? city_slot_update(paths->city, path)
-                          : town_save(&game->town, path)) {
+  // Don't roll the checkpoint back through a visit. Keep the live clock
+  // independent so that the next frame can't count the same time twice.
+  int64_t live = game->day.saved_at;
+  if (game->mode == STORY && live < game->last_ship)
+    game->day.saved_at = game->last_ship;
+  bool saved = game->mode == STORY ? city_slot_update(paths->city, path)
+                                   : town_save(&game->town, path);
+  game->day.saved_at = live;
+  if (saved) {
     game->dirty = false;
     return true;
   }
@@ -216,6 +224,7 @@ static bool launch(Game *game, SavePaths *paths, Mixer *mixer, Art *art) {
   game->town_slot = number;
   game->mode = STORY;
   game->fast = game->day.saved_fast;
+  flyby_resume(game);
   game->films_available = available_movies();
   game->walk_seed = (unsigned)GetRandomValue(1, 0x3fffffff);
   game->lesson_seed = game->day.random ^ game->walk_seed;

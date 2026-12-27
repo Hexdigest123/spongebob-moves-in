@@ -235,6 +235,34 @@ reward bubbles take on sky colors with a brighter minimum. Collected items
 brighten as they fly to the HUD. The rocket's portholes light up at night;
 the island jukebox uses the same cycling light as the one in town.
 
+**Ghost ship (HEX-94):** from four residents on, the Dutchman can visit once
+per dark phase, with eight real minutes between starts, at either speed. The
+18-second visit needs an open map and a free stroller near the center of the
+built-up area. The walker keeps their route and their original facing.
+Calling them away, changing the layout or reaching dawn before the scare
+sends the captain back empty-handed. A successful scare gives that resident
+three active minutes of rest from invitations. `flyby_resume` uses the last
+possible dark tick of the save checkpoint to prevent repeat visits after
+restarting. Loading a checkpoint made this night with four or more
+residents skips the rest of that night, even if the ship hadn't arrived.
+On a backward clock change, keep the on-disk checkpoint at least as late
+as the last visit.
+
+**Street pickups (HEX-95):** one roll at the scare gives 10 coins (50%), a raw
+item (32%), a prepared ingredient (10%), a cheap dish (7%) or a special
+item (1%). Each unlocked item in a group has equal weight. Pantry sale
+prices split finished dishes at the Krabby Patty's 9 coins. Single-fruit
+juices and non-meal recipe inputs are ingredients. Sea Salt Ice Cream counts
+as raw; driftwood joins after the first bundle. A missing group or full
+stack pays coins. City stock includes portions reserved at counters.
+Legacy stock checks require recording acquired Jellied Toast, Chum Burgers,
+kelp supplies, shakes and robot parts against their lifetime totals. No
+production payout, XP, jelly, wish draw or job completion runs on pickup.
+Click the bubble or use **T → Locate / Collect** (keys **1–3**). Three
+waiting pickups stop new visits. An edit that covers a pickup moves it to
+the nearest free cell by Manhattan distance, then row and column. If the
+town is packed, the entry remains collectible from Town finds.
+
 **Decor and lights:** once the Pineapple opens, B → Decor → Classics has
 the Hall Monitor poster, Bubble Stand, Town Sign and Palm Hammock. Click the
 poster in town to turn it upside down. Landmarks and Beach & fun add 13
@@ -404,7 +432,8 @@ homes, shops, gardens, orchards, decorations and lights can span purchased
 parcel boundaries. Clear obstructing scenery on the new sand first. Rent,
 jobs, boosts and construction stay with the same address during a move.
 Trips use the current entrance, including visits west and north of zero.
-Town finds and drifting jellyfish still originate in the original square.
+Treasure chests, loose driftwood and drifting jellyfish still originate in
+the original square. Scare rewards can land anywhere on purchased ground.
 
 **Town finds:** after Dave’s first lunch, T or the Finds chest opens a
 list of free pickups and their timers. Its badge counts available items.
@@ -415,7 +444,7 @@ New chests favor clear sand just to the left or right of a building,
 with a brief glint on the clasp. If both sides are blocked, search open
 sand before resorting to the last legal gaps. Loose wood favors open sand.
 Each reward is rolled on arrival and remains until collected. A waiting
-find occupies one tile; collect before building or paving there. A full
+chest or pile of wood occupies one tile; collect before building or paving there. A full
 town retries after five seconds. Searches use active time at either speed;
 editing the layout, pausing and time away do not advance them.
 
@@ -1467,6 +1496,10 @@ extending the fixed fields. Parts keep the table's order. A town without
 any part keeps the older image byte for byte. An unknown tag belongs to a
 newer build, so the file is refused and stays occupied. `DAY_IMAGE_BYTES`
 is the largest image, `DAY_SAVE_BYTES` the largest file without a City.
+`DROP` follows `OUTF` and `CRIT` only while pickups wait. Three 20-byte
+slots hold LE32 encounter ID, signed item (Food, −1 coins, −2 wood, −3
+robot part), signed x and y and a list-only flag. Empty slots are zero.
+City validates against the restored parcels, buildings and obstacles.
 Long assignment timers retain their original units on disk. Convert the
 remaining fraction to desktop ticks on load, rounding up. Reverse the
 conversion on save, rounding down. This preserves existing progress and
@@ -2602,7 +2635,9 @@ product 14. `Resources.csv` lists kelp as non-consumable with Reward Gold 38.
 | Mouse capture, shortcuts, editing, road strokes and undo | `src/platform/input.c`, `src/editor.h`, `src/editor.c` | HEX-7, HEX-58 |
 | HUD, catalog, selection, placement, controls, pause and reset | `src/ui/menus.c`, `src/ui/widgets.h`, `src/ui/widgets.c` | HEX-4 |
 | Headless checks | `tests/core_test.c`, `tests/catalog_test.c`, `tests/projection_test.c`, `tests/picking_test.c`, `tests/editor_test.c` | HEX-57 |
-| Ghost ship: flyover, two captains and a scare. A proposal, not in the game | `src/render/flyby.{h,c}`, `tests/{flyby_test,ghost_ship_preview}.c`, `tools/{ghost_ship,flying_dutchman}.py`, `tools/rigs/export.py`, `assets/desktop/{ghost-ship,flying-dutchman}.png`, `assets/desktop/rigs/poltergeist.rig`, `CMakeLists.txt`. Supplied `assets/moves-in/shared/frames/obj_portraits/{GhostShip,FlyingDutchmanStatue}.png`, `assets/moves-in/characters/lord-poltergeist/obb/parts/LordPoltergeist_S.png` and `assets/moves-in/characters/{spongebob/obb/portraits/Portrait_Spongebob_Scared,mr-krabs/obb/portraits/Portrait_MrKrabs_Scared}.png`. | HEX-94 · `flyby.c` has the course, the choice of a resident, the captain's flight, the fright and the drop. It draws nothing, and only its test and the preview compile it. The header of `tools/ghost_ship.py` describes the ship's sheet. Build `ghost-ship-preview` by name and give it a copy of a saved town: with a folder it writes the review pictures, `--film`, `--still`, `--time` and `--check` are explained at the top of the file. CMake doesn't stage this art. |
+| Nightly ghost ship and Flying Dutchman | `src/render/flyby.{h,c}`, `src/render/{ghost_ship,actors,rig_mood,walk,encounters,town,lighting,sprites}.c`, `src/render/{art,encounters}.h`, `src/{game,audio}.h`, `src/platform/{loop,mixer}.c`, `tests/{flyby_test,ghost_ship_preview}.c`, `CMakeLists.txt` | HEX-94 · `street_stroller` screens invitations, `ship_captain` reserves the Halloween override. Ground and soft light share the lamp passes. Build `ghost-ship-preview` by name; pass a disposable boardwalk town and a folder for hidden stills and picking checks or `--film FILE` for silent RGBA frames. |
+| Ghost ship art and sounds | `tools/{ghost_ship,flying_dutchman}.py`, `tools/rigs/export.py`, `assets/desktop/{ghost-ship,flying-dutchman}.png`, `assets/desktop/rigs/poltergeist.rig`, `assets/moves-in/shared/frames/obj_portraits/{GhostShip,FlyingDutchmanStatue}.png`, `assets/moves-in/characters/lord-poltergeist/obb/parts/LordPoltergeist_S.png`, `assets/moves-in/characters/{spongebob/obb/portraits/Portrait_Spongebob_Scared,mr-krabs/obb/portraits/Portrait_MrKrabs_Scared}.png`, `assets/moves-in/audio/effects/{BubbleWoosh,ItemDropBounce}.wav`, `docs/runtime-assets.tsv` | HEX-94 · The game loads the prebuilt ship sheet. Rebuilding it with `tools/ghost_ship.py` requires `GhostShip.png` from the local import library. Poltergeist stays in reserve. |
+| Street pickups and optional DROP save part | `src/core/drops.{h,c}`, `src/core/{day.h,day.c,finds.c,selling.h,selling.c,day_parts.c,city_save.c,branch_jobs.c,branches.h}`, `src/{story.c,clearing.c,pickups.h}`, `src/ui/{finds,activities,pickups}.c`, `src/platform/input.c`, `tests/{drops,shake_branch_save}_test.c` | HEX-95 · Call `drop_offer` once at the successful reaction with a unique positive ID. Map, touch and list actions carry its negative value. `drop_claim` rechecks capacity before crediting and clearing the slot. |
 
 The sandbox’s editable 36×36 map starts with 40 objects and 133 street tiles. The first
 32 catalog entries, the ninth Homes card and 21 additional entries on the
@@ -2661,7 +2696,7 @@ and the referenced textures for the runtime. No Unity engine is required.
 | `officer.rig` | PoliceFish_S · PoliceFish_Bare. `characters/police-fish/animations/PoliceFish_{Bare_Idle,Bare_Walk,S_Cheer,S_Eating}.json` | `characters/police-fish/obb/parts/PoliceFish_S.png`. Retain the animated `BN_HEAD` joint for the two sets of desktop expressions. | HEX-49, HEX-485–488 |
 | `neptune.rig` | KingNeptune_S · `characters/king-neptune/animations/KingNeptune_{Bare_Idle,Bare_Walk,S_Cheer,Eating}.json`. Export the cheer at ⅔ scale, restore at the feet in town. | `characters/king-neptune/obb/parts/KingNeptune_Body.png`, `characters/king-neptune/obb/portraits/Portrait_Neptune.png`. Mouth vertices 78–81, contest grip 64–67. | HEX-46, HEX-294, HEX-330 |
 | `gene.rig` | GeneScallops_S · `characters/gene/animations/GeneScallops_{Bare_Idle,Bare_Walk,S_Cheer,S_Eating}.json`. The lobby and work panel use the separate activity preview. `rig_critic` bends the idle pose for the inspection. | `characters/gene/obb/parts/GeneScallops_Body.png`, `characters/gene/obb/portraits/{Portrait_GeneScallops,GeneScallops_Cross,GeneScallops_Jovial}.png`. `tools/rigs/export.py`, `src/render/{art.h,actors.c,sprites.c,meal.c,rig_mood.c,mood.c}`, `src/ui/{tasks,dialogue,activities}.c`, `tests/{rig_data,mood}_test.c`, `docs/runtime-assets.tsv`. | [HEX-48](https://linear.app/hexdigest/issue/HEX-48), HEX-291, HEX-600 |
-| `poltergeist.rig` | LordPoltergeist_S · `characters/lord-poltergeist/animations/LordPoltergeist_S_{Idle,WalkContent,Gimme,IdleShake,Cheer,Deny,WalkAngry}.json`, clips 0–6. Not a resident: the ghost ship's captain in the upload. He floats, so both walks are flights. Only the ghost ship's preview loads him. | `characters/lord-poltergeist/obb/parts/LordPoltergeist_S.png` | HEX-94 |
+| `poltergeist.rig` | LordPoltergeist_S · `characters/lord-poltergeist/animations/LordPoltergeist_S_{Idle,WalkContent,Gimme,IdleShake,Cheer,Deny,WalkAngry}.json`, clips 0–6. The upload's captain floats, so both walks are flights. Reserved for the Halloween event. | `characters/lord-poltergeist/obb/parts/LordPoltergeist_S.png` | HEX-94 |
 
 | `ferris-wheel.rig` | FerrisWheel_Bare · `FerrisWheel@anim`, 120 frames. Turned round to match its icon and measured in town cells of 20 units. `TRIMS` pulls two corners of the rings back from the leg drawn beside them on the sheet. | `shared/obb/decorations/FerrisWheel_Bare.png`, which is the 512 px cell at (0,256) of the 2048 px building atlas the mesh was made for. The copy in `shared/decorations/` is blotchy. | HEX-301 |
 | `rollercoaster.rig` | Rollercoaster_Bare · `Rollercoaster@anim`, 600 frames. Turned round like the wheel, so its sign can be read. The car returns to the start while it waits out of sight, since the renderer would blend the supplied jump at the end of the clip into view. `TRIMS` moves six corners that cut into a neighboring drawing or cut off an outline. | `shared/obb/decorations/Rollercoaster_Bare.png`, the cell at (1024,1024) of the same atlas. The copy in `shared/decorations/` is darker. | HEX-301 |
@@ -2784,8 +2819,6 @@ for decoded objects and appends the frame name for individual atlas crops.
 | Further food and drink choices | Beyond the 36 food products and four floral products, consult `assets/moves-in/source/obb/assets/Spreadsheets/export/Resources.csv`: 116 food/drink consumables, including 94 on enabled units’ default wish lists. | HEX-160 |
 | Remaining player-approved activities and town events | See Linear for outstanding encounters and assignments such as the clarinet duel. Patrick’s street nap, Squidward’s sign, karate and the museum field trip are playable. Source: `assets/moves-in/source/obb/assets/Spreadsheets/export/Tasks.csv`. | [HEX-116](https://linear.app/hexdigest/issue/HEX-116), [HEX-117](https://linear.app/hexdigest/issue/HEX-117) |
 | Far future: what arrives with Kevin the Sea Cucumber? | King Jellyfish roams above Bikini Bottom and randomly zaps outdoor residents. Plan a reusable flying-character system with air-to-ground targeting, a King Jellyfish model and zap animation, and individual zapped models that recover and resume their activities. | [HEX-93](https://linear.app/hexdigest/issue/HEX-93) · Kevin sources HEX-50, rigs HEX-73 |
-| Proposed: the Flying Dutchman's ghost ship above the town | The preview is under **Systems and tests**. The player picks the captain first, Flying Dutchman or Lord Poltergeist. The game then needs a street event of its own that keeps the resident in place, the ship's light in the masked ground pass of `src/render/lighting.c`, depth for a captain among people and shops, rows in `docs/runtime-assets.tsv` and the drop from HEX-95. King Jellyfish (HEX-93) picks people by the same rule. | [HEX-94](https://linear.app/hexdigest/issue/HEX-94) |
-| Far future: what do reactions drop? | One weighted roll per successful zap, scare or other eligible encounter. Gold coins, tomatoes, ketchup, salads and Krabby Patties drop at the resident’s feet. A Krabby Patty must be much rarer than a tomato. Use town balances and inventory in `src/core/day.c` and `src/core/production.h`, with `src/ui/pickups.c` for collection. | [HEX-95](https://linear.app/hexdigest/issue/HEX-95) |
 | Later stage: seasonal events and special locations | Account for all 66 profiles in `assets/moves-in/catalog/cast.tsv`, including Halloween and holiday visitors, event-only stories and location-specific encounters. | [HEX-96](https://linear.app/hexdigest/issue/HEX-96) |
 | Where do we verify a whole gameplay session? | `tests/` and desktop playtests | HEX-30, HEX-31 |
 | Which hosted checks and policies remain? | Require the two platform checks and Verified downloads on protected `staging` and `main`. Stable releases also require HEX-31 and HEX-310. | HEX-492–493, HEX-495–496 |

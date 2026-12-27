@@ -325,6 +325,14 @@ Gifts earn coins and XP separately from civilian meals.
 Choose Put away on a decoration. Build > Decor > Storage places it again for free.
 Esc cancels placement and keeps its original facing in storage. Lights refund coins.
 
+Once four residents live in town, watch the roofs at night. Leave the map
+open while someone is out for a walk. The Flying Dutchman can visit once
+per night, even at 20x. If he gives someone a fright, tap the bubble at
+their feet or press T for Town finds. Choose Locate or Collect, or press
+the number on a Collect button (1-3). A pickup waits across saves and
+moves aside for buildings. Collect one when all three spots are full so
+the ship can come back. A full Pantry stack gives you 10 coins instead.
+
 B          Build
 F          Turn right or flip. Shift+F turns left.
 Enter      Confirm placement

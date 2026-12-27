@@ -9,6 +9,7 @@
  * To save something new, add a row here. Don't add fields to the old image.
  * A town without any part keeps the older format byte for byte. */
 #include "core/day_codec.h"
+#include "core/drops.h"
 #include "core/outfits.h"
 #include <limits.h>
 #include <string.h>
@@ -36,7 +37,7 @@ static uint32_t checksum(const uint8_t *data, size_t size)
 
 /* ---- the parts ------------------------------------------------------------ */
 
-enum { OUTFITS_BYTES = 8, CRITIC_BYTES = 16 };
+enum { OUTFITS_BYTES = 8, CRITIC_BYTES = 16, DROP_BYTES = 20*DROP_LIMIT };
 
 // OUTF: two LE32 masks, owned and worn. Bits are Outfit numbers.
 static size_t write_outfits(const FirstDay *day, uint8_t *data)
@@ -78,6 +79,38 @@ static bool read_critic(FirstDay *day, const uint8_t *data, size_t size)
     return v->phase || v->done;
 }
 
+// DROP: fixed slots of id, item, signed cell x/y and list-only flag.
+static size_t write_drops(const FirstDay *d, uint8_t *p)
+{
+    if (!drop_count(d)) return 0;
+    for (int i = 0; i < DROP_LIMIT; ++i, p += 20) {
+        StreetDrop a = d->drops[i];
+        put32(p,a.id);
+        put32(p+4,a.item);
+        put32(p+8,a.at.x);
+        put32(p+12,a.at.y);
+        put32(p+16,a.stored);
+    }
+    return DROP_BYTES;
+}
+
+static bool read_drops(FirstDay *d, const uint8_t *p, size_t size)
+{
+    if (size != DROP_BYTES) return false;
+    for (int i = 0; i < DROP_LIMIT; ++i, p += 20) {
+        if (get32(p) > INT_MAX || get32(p+16) > 1) return false;
+        d->drops[i] = (StreetDrop){(int)get32(p),(int32_t)get32(p+4),
+                                  {(int32_t)get32(p+8),(int32_t)get32(p+12)},get32(p+16)};
+    }
+    return drop_count(d) > 0;
+}
+
+static bool layout_valid(const FirstDay *d)
+{
+    Town town;
+    return !drop_count(d) || (day_town(d,&town) && drops_valid(d,&town,NULL));
+}
+
 typedef struct {
     char tag[5];
     // Returns the number of bytes, or zero when there's nothing to keep.
@@ -88,10 +121,11 @@ typedef struct {
 // Append new parts. Raise DAY_PART_BYTES in day_codec.h if they need more room.
 static const DayPart parts[] = {
     {"OUTF", write_outfits, read_outfits},
-    {"CRIT", write_critic, read_critic}
+    {"CRIT", write_critic, read_critic},
+    {"DROP", write_drops, read_drops}
 };
 enum { PART_COUNT = (int)(sizeof parts / sizeof *parts) };
-_Static_assert(IMAGE_AT + 4 + PART_COUNT * PART_HEADER + OUTFITS_BYTES + CRITIC_BYTES + 4 <= DAY_PART_BYTES,
+_Static_assert(IMAGE_AT + 4 + PART_COUNT * PART_HEADER + OUTFITS_BYTES + CRITIC_BYTES + DROP_BYTES + 4 <= DAY_PART_BYTES,
                "Make room for every part");
 
 /* ---- the wrapper ---------------------------------------------------------- */
@@ -100,7 +134,7 @@ size_t day_encode(const FirstDay *day, uint8_t data[DAY_SAVE_BYTES])
 {
     if (!day || !data) return 0;
     size_t image = day_encode_image(day, data);
-    if (!image) return 0;
+    if (!image || !layout_valid(day)) return 0;
     uint8_t *start = data + IMAGE_AT + image + 4, *p = start;
     uint32_t count = 0;
     for (int i = 0; i < PART_COUNT; ++i) {
@@ -149,7 +183,7 @@ bool day_decode_city(FirstDay *day, const uint8_t *data, size_t size, int outer_
         if (row == PART_COUNT || !bytes || bytes > end - at || !parts[row].read(&next, data + at, bytes)) return false;
         at += bytes;
     }
-    if (at != end || !day_valid(&next)) return false;
+    if (at != end || !day_valid(&next) || !layout_valid(&next)) return false;
     *day = next;
     return true;
 }

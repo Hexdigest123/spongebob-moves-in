@@ -9,6 +9,7 @@ typedef struct {
     double start;
     int food, coins, xp, jelly;
     int scene; // zero in town, destination index + 1 elsewhere
+    bool pantry; // A street find always flies to storage, even for a meal.
 } PickupBurst;
 
 // JOB_COUNT covers the originals. Allow every extra address its full queue,

@@ -1,5 +1,6 @@
 #include "core/city_internal.h"
 #include "core/day_codec.h"
+#include "core/drops.h"
 #include "core/level.h"
 #include "core/save_file.h"
 
@@ -1012,6 +1013,7 @@ static bool read_extension(Stream *s, City *city, const uint8_t *header, int col
             if (city->counter_retry != pending_retry(city)) return false;
         }
         if (header[3] >= 'O' && !read_festival(s,city,&town,next,header[3])) return false;
+        if (!drops_valid(city->story,&town,city)) return false;
         if (header[3] >= '4' && (!city_houses_valid(city,&town) || !counters_valid(city) ||
                                  !city_branches_valid(city,&town) || !city_pennants_valid(city,&town) ||
                                  !festival_valid(city) || (homes && next != city->next_id) ||
@@ -1335,7 +1337,7 @@ static bool write_city_locked(City *city, const char *path, bool updating)
         Town town;
         if (!day_town(city->story,&town) || !city_houses_valid(city,&town) ||
             !city_branches_valid(city,&town) || !city_pennants_valid(city,&town) ||
-            !city_validate_layout(city,&town)) return false;
+            !city_validate_layout(city,&town) || !drops_valid(city->story,&town,city)) return false;
         signed_save = signed_save || needs_signed_layout(&town);
     }
     if (!counters_valid(city) || !festival_valid(city)) return false;

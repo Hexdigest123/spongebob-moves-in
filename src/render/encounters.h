@@ -57,4 +57,13 @@ typedef struct {
     Rivalry rivals;
 } Encounters;
 
+typedef struct {
+    int ticks, who; // Zero ticks while the sky is empty. Negative who after release.
+    bool left, act;
+    Vector2 meet, spot, step;
+    int returning; // Tick of an interrupted dive.
+    int id, drop;  // Positive encounter id, copied to drop only on success.
+    unsigned seed;
+} Flyby;
+
 #endif

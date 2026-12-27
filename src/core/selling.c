@@ -2,7 +2,7 @@
 
 #include <limits.h>
 
-int sale_price(const FirstDay *d, int food)
+int sale_unit_price(int food)
 {
     /* Desktop prices: Resources.csv Reward Gold / 5, rounded down and capped
        below the coin cost per unit including ingredients, minimum one coin.
@@ -22,9 +22,13 @@ int sale_price(const FirstDay *d, int food)
         [POTATO] = 8, [KELP_FRIES] = 26, [SPONGE_CAKE] = 14, [BANANA_BREAD] = 23,
         [SEA_FLOWER] = 11, [CUP_CORAL] = 15, [BOUQUET] = 36, [CAPSIZE] = 43
     };
-    if (!d || d->wishes[DAVE].served <= 0 || food < 0 || food >= FOOD_COUNT ||
-        !day_recipe(d, food)) return 0;
-    return prices[food];
+    return (unsigned)food < FOOD_COUNT ? prices[food] : 0;
+}
+
+int sale_price(const FirstDay *d, int food)
+{
+    return d && d->wishes[DAVE].served > 0 && (unsigned)food < FOOD_COUNT &&
+           day_recipe(d,food) ? sale_unit_price(food) : 0;
 }
 
 int sale_quote(const FirstDay *d, int food, int quantity)

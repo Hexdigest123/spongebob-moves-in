@@ -17,7 +17,8 @@ typedef enum {
     CUE_HELLO, CUE_REPLY, CUE_FLOWERS, CUE_SPRITZ, CUE_KK_SELECT, CUE_CAKE_BOOM,
     CUE_KRABS_LAUGH, CUE_PEARL_HEY, CUE_JAIL_CLOSE,
     // Station events that reuse a recording but have a different fallback.
-    CUE_HOME_SELECT, CUE_GRILL_PREP, CUE_PREP, CUE_INGREDIENT, CUE_COUNT
+    CUE_HOME_SELECT, CUE_GRILL_PREP, CUE_PREP, CUE_INGREDIENT,
+    CUE_SWOOP, CUE_DROP, CUE_COUNT
 } AudioCue;
 
 // A click and a simulation event can land in the same frame.

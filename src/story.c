@@ -3,6 +3,8 @@
 #include "core/boardwalk.h"
 #include "core/level.h"
 #include "core/daily.h"
+#include "core/drops.h"
+#include "render/flyby.h"
 #include "city_menu.h"
 #include "core/quests.h"
 #include "core/selling.h"
@@ -190,6 +192,8 @@ bool story_layout_changed(Game *g, int kind)
         return false;
     }
     if (city_home_count(g->city)) city_houses_replan(g->city);
+    g->dirty |= drops_resettle(&g->day,&g->town,g->city);
+    flyby_cancel(&g->flyby);
     home_spots(g);
     walk_layout_changed(g,kind);
     return true;
@@ -2242,6 +2246,44 @@ static void allowance_action(Game *g, Action action)
     }
 }
 
+static void street_pickup(Game *g, Action action)
+{
+    if (action.value == INT_MIN) return;
+    int id = -action.value;
+    int slot = drop_slot(&g->day,id);
+    if (slot < 0) return;
+    StreetDrop a = g->day.drops[slot];
+    if (action.type == ACT_LOCATE_FIND) {
+        if (a.stored || g->panel != FINDS_PANEL) return;
+        g->camera.center = project(a.at.x,a.at.y);
+        g->camera.center.y -= 32;
+        if (g->camera.zoom < ZOOM_HOME+1) g->camera.zoom = ZOOM_HOME+1;
+        editor_message(g,TextFormat("Click to collect: %s",drop_name(a.item)));
+        g->cue = CUE_TAP;
+    } else {
+        if (g->panel == NO_PANEL && !drop_box(g,slot).width) return;
+        int paid;
+        if (!drop_claim(&g->day,g->city,id,&paid)) {
+            editor_message(g,"Balance full. Your pickup is safe.");
+            return;
+        }
+        if (paid == DROP_COINS) {
+            pickup_reward(g,g->pointer,(Payout){DROP_VALUE,0,0});
+            editor_message(g,a.item == paid ? "+10 coins" : "Pantry full   /   +10 coins");
+        } else {
+            int food = paid == DROP_PART ? PANTRY_PARTS : paid == DROP_WOOD ? PANTRY_WOOD : paid;
+            pickup_pantry(g,food);
+            editor_message(g,TextFormat("+1 %s   /   Pantry (I)",drop_name(paid)));
+        }
+        drops_resettle(&g->day,&g->town,g->city);
+        g->cue = CUE_COLLECT;
+        g->dirty = true;
+    }
+    story_deselect(g);
+    g->find_left = 0;
+    g->panel = NO_PANEL;
+}
+
 void story_action(Game *g, Action action)
 {
     if (g->panel == SOUND_PANEL || g->panel == TALK_PANEL) return;
@@ -2496,7 +2538,7 @@ void story_action(Game *g, Action action)
     case ACT_FINDS:
         if (g->mode != STORY || g->tool != BROWSE || g->drag_food >= 0 ||
             (g->panel != NO_PANEL && g->panel != PANTRY_PANEL)) return;
-        if (!d->wishes[DAVE].served) {
+        if (!d->wishes[DAVE].served && !drop_count(d)) {
             editor_message(g,"Serve Dave his first meal to unlock town finds.");
             return;
         }
@@ -2509,8 +2551,12 @@ void story_action(Game *g, Action action)
         break;
     case ACT_LOCATE_FIND: case ACT_CLAIM_FIND: {
         if (g->mode != STORY || g->tool != BROWSE || g->drag_food >= 0 ||
-            (g->panel != FINDS_PANEL && g->panel != NO_PANEL) ||
-            (unsigned)value >= FIND_COUNT || !d->finds.item[value].tile) return;
+            (g->panel != FINDS_PANEL && g->panel != NO_PANEL)) return;
+        if (value < 0) {
+            street_pickup(g,action);
+            return;
+        }
+        if (value >= FIND_COUNT || !d->finds.item[value].tile) return;
         Cell c = find_cell(&d->finds.item[value]);
         bool wood = value == FIND_WOOD;
         if (action.type == ACT_LOCATE_FIND) {
@@ -2527,6 +2573,7 @@ void story_action(Game *g, Action action)
                 return;
             }
             g->pending_finds &= ~(1u<<value);
+            drops_resettle(d,&g->town,g->city);
             if (wood) pickup_begin(g,PANTRY_WOOD,0,0);
             else pickup_reward(g,g->pointer,(Payout){0,paid.xp,paid.amount});
             if (wood) editor_message(g,TextFormat("+%d driftwood   /   %d in Pantry (I)",paid.amount,d->finds.driftwood));
@@ -2789,6 +2836,7 @@ void story_action(Game *g, Action action)
     case ACT_VISIT:
     case ACT_EXPAND:
         visit_parcel(g, action);
+        g->dirty |= drops_resettle(d,&g->town,g->city);
         break;
     case ACT_MOVE:
         if (value == -1) {

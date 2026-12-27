@@ -1,6 +1,7 @@
 /* Map actions use the same moving anchors for painting and pointer tests. */
 #include "ui/widgets.h"
 #include "render/lighting.h"
+#include "render/flyby.h"
 
 #include <math.h>
 #include <stddef.h>
@@ -15,7 +16,7 @@ typedef struct { Action act; int ticks, total; bool timed; } Activity;
 typedef struct {
     Rectangle busy[2*STATION_COUNT + PLOT_COUNT + CITY_PLOTS + POT_LIMIT + 5];
     // Bodies and wishes, two gift targets, rock, Gary, popup and both banners.
-    Rectangle placed[PICKUP_CAPACITY + FIND_COUNT + 2*RESIDENT_COUNT + MAX_ACTIVITIES + 7];
+    Rectangle placed[PICKUP_CAPACITY + FIND_COUNT + DROP_LIMIT + 2*RESIDENT_COUNT + MAX_ACTIVITIES + 7];
     Activity overflow[MAX_ACTIVITIES];
     int count, used, pickups, finds, pending;
 } Layout;
@@ -788,6 +789,10 @@ void activity_hud_avoiding(Ui *ui, const Rectangle *pickups, int count)
     for (int i = 0; i < count; ++i) layout.placed[layout.used++] = pickups[i];
     for (int i = 0; i < FIND_COUNT; ++i)
         if (d->finds.item[i].tile) layout.placed[layout.used++] = ground_find_box(g,i);
+    for (int i = 0; i < DROP_LIMIT; ++i) {
+        Rectangle box = drop_box(g,i);
+        if (box.width) layout.placed[layout.used++] = box;
+    }
     layout.finds = layout.used-count;
     bool open = g->activity_open && g->focus_left > 0 && resident_available(g,g->focus_who);
     if (open) {

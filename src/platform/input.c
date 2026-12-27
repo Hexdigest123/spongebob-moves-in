@@ -334,6 +334,16 @@ static void story_bounds(Game *game)
 
 void editor_update(Game *game, const Art *art, float dt)
 {
+    if (game->panel == FINDS_PANEL) {
+        for (int i = 0; i < DROP_LIMIT; ++i) {
+            int id = game->day.drops[i].id;
+            if (!id || !IsKeyPressed(KEY_ONE+i)) continue;
+            editor_cancel_pointer(game);
+            game->pointer = (Vector2){VIEW_W/2,600};
+            editor_action(game,(Action){ACT_CLAIM_FIND,-id});
+            return;
+        }
+    }
     if (game->review_repeat > 0)
         game->review_repeat = game->panel == game->review_panel ? game->review_repeat-dt : 0;
     // Keep the fallback tab selected if a missing page later reappears.

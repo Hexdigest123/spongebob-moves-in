@@ -99,6 +99,7 @@ typedef struct {
     Texture2D glass[KIND_COUNT], shadow[KIND_COUNT], spill;
     Texture2D food[FOOD_COUNT], crops[FOOD_COUNT][3], people[RESIDENT_COUNT];
     Texture2D gary_portrait;
+    Texture2D ghost_ship, dutchman, scared[RESIDENT_COUNT];
     Texture2D garden_closed;
     Texture2D growing[TREE_TYPES];
     Image growing_masks[TREE_TYPES];

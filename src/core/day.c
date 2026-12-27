@@ -1,4 +1,5 @@
 #include "core/day.h"
+#include "core/drops.h"
 #include "core/city.h"
 #include "core/city_clear.h"
 #include "core/city_stroke.h"
@@ -469,7 +470,7 @@ static bool valid_outer_count(const FirstDay *day)
 
 static int layout_margin(const FirstDay *day)
 {
-    if (!signed_layout(day) || !valid_outer_count(day)) return 0;
+    if (!valid_outer_count(day)) return 0;
     // Each connected purchase extends an axis by at most one parcel. Leave
     // space for local offsets even when checking an untrusted save image.
     int64_t reach = (int64_t)day->outer_parcels * DAY_EDGE;
@@ -477,12 +478,17 @@ static int layout_margin(const FirstDay *day)
     return reach < limit ? (int)reach : limit;
 }
 
-bool day_layout_cell(const FirstDay *day, Cell cell)
+bool day_world_cell(const FirstDay *day, Cell cell)
 {
     if (town_inside(cell)) return day_owned(day,cell);
     int margin = layout_margin(day);
     return cell.x >= -margin && cell.x < TOWN_SIZE + margin &&
            cell.y >= -margin && cell.y < TOWN_SIZE + margin;
+}
+
+bool day_layout_cell(const FirstDay *day, Cell cell)
+{
+    return (town_inside(cell) || signed_layout(day)) && day_world_cell(day,cell);
 }
 
 int day_clearing(const FirstDay *day, Cell cell, int part)
@@ -646,7 +652,7 @@ static PlaceResult check_site(const FirstDay *day, const Town *town, Object obje
     if (object.kind < 0 || object.kind >= MAX_KINDS ||
         !valid_facing(object.kind, flipped)) return PLACE_INVALID;
     Footprint f = campus ? (Footprint){CAMPUS_SIZE,CAMPUS_SIZE} : oriented(footprints[object.kind], flipped);
-    int margin = layout_margin(day);
+    int margin = signed_layout(day) ? layout_margin(day) : 0;
     PlaceResult result = coverage ? town_check_append(town,footprints,object,f,margin,coverage)
                                   : town_check_extended(town,footprints,object,moving,f,margin);
     if (result != PLACE_OK) return result;
@@ -1250,7 +1256,8 @@ bool day_valid(const FirstDay *day)
     if ((unsigned)day->neptune_joined > 1 || (day->neptune_joined &&
         (!day_built(day,MUSEUM_LOT) || !(day->harvests & COLLECTED_BURGER)))) return false;
     if ((unsigned)day->gene_joined > 1 || (day->gene_joined && !day_built(day,CINEMA_LOT))) return false;
-    if (!outfits_valid(day) || !passport_valid(day) || !daily_valid(day) || !finds_valid(day) || !kelp_valid(day) || !gifts_valid(day) || !fishing_valid(day) ||
+    if (!drops_valid(day,NULL,NULL) || !outfits_valid(day) || !passport_valid(day) || !daily_valid(day) ||
+        !finds_valid(day) || !kelp_valid(day) || !gifts_valid(day) || !fishing_valid(day) ||
         !work_valid(day) || !lessons_valid(day) ||
         !quests_valid(day) || !day_moments_valid(day) || !sites_valid(day) || !market_valid(day))
         return false;

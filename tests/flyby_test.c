@@ -1,6 +1,10 @@
 /* HEX-94: a ghost ship's visit without its pictures: the course, whom the captain
- * picks, and the fright. Nothing in the game calls this yet. */
+ * picks, and the fright. */
 #include "render/flyby.h"
+#include "core/day_codec.h"
+#include "core/drops.h"
+#include "core/level.h"
+#include "editor.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -14,6 +18,7 @@
 enum { PACE = 20, ROW = 20 };
 
 static Game g;
+static Game far;
 static Flyby f;
 
 // Send somebody down a street, from this column towards +x.
@@ -91,6 +96,25 @@ static void choice(void)
     setup();
     g.receiving[SPONGEBOB].left = 5;
     CHECK(!flyby_start(&f,&g,0));
+    setup();
+    g.day.visits[SPONGEBOB] = -1;
+    CHECK(!street_stroller(&g,SPONGEBOB));
+    setup();
+    g.day.school.members = 1<<SPONGEBOB;
+    CHECK(!street_stroller(&g,SPONGEBOB));
+    setup();
+    g.lagoon_walker = SPONGEBOB+1;
+    CHECK(!street_stroller(&g,SPONGEBOB));
+    setup();
+    g.day.critic.phase = CRITIC_LOOKING;
+    g.day.gene_joined = 1;
+    walk(GENE,4);
+    CHECK(!street_stroller(&g,GENE));
+    setup();
+    g.startled[SPONGEBOB] = 1;
+    CHECK(!street_stroller(&g,SPONGEBOB));
+    flyby_tick(&g);
+    CHECK(street_stroller(&g,SPONGEBOB));
     setup();
     g.encounters = (Encounters){.kind=STREET_JIG,.left=JIG_TICKS,.lead=SPONGEBOB};
     CHECK(encounter_holds(&g,SPONGEBOB) && !flyby_start(&f,&g,0));
@@ -177,14 +201,14 @@ static void changes(void)
     run_to(FLYBY_TICKS);
     CHECK(flyby_captain(&f,0).flight.fade == 0);
 
-    // The one it came for went home. Somebody else is close enough.
+    // The one it came for went home. Never switch to a bystander.
     setup();
     flyby_send(&f,&g,SPONGEBOB,false);
     walk(PATRICK,2);
     run_to(FLYBY_LOOK-1);
     g.day.visits[SPONGEBOB] = VISIT_TICKS;
     step();
-    CHECK(f.act && f.who == PATRICK);
+    CHECK(!f.act && f.who == -1);
 
     // Or nobody is: it just sails past.
     setup();
@@ -221,6 +245,271 @@ static void poses(void)
     }
 }
 
+// Vary both the layout and the walks. Use normal movement, including
+// shoulder passes and replanning, instead of the straight path above.
+static void neighborhood(unsigned seed, bool trio)
+{
+    game_init(&g);
+    g.mode = STORY;
+    g.walk_seed = seed;
+    FirstDay *d = &g.day;
+    day_init(d);
+    d->kitchen.coins = 50000;
+    CHECK(day_town(d,&g.town) && day_build(d,&g.town,(Object){PINEAPPLE,11,22}));
+    d->harvests = 63;
+    d->kitchen.stock[BURGER] = 4;
+    CHECK(day_build(d,&g.town,(Object){DAVE_HOME,24,13}) && day_deliver(d,DAVE,0,NULL));
+    CHECK(day_build(d,&g.town,(Object){BAKERY,20,9}));
+    if (!trio) {
+        d->sectors = 0xffff;
+        CHECK(day_clear(d,(Cell){26,9},0));
+        int n = 1+seed%2;
+        for (int i = 0; i < n; ++i) {
+            int kind = i ? MOAI : ROCK_HOME;
+            for (int j = 0; j < TOWN_SIZE*TOWN_SIZE; ++j) {
+                unsigned k = (seed+j*17)%(TOWN_SIZE*TOWN_SIZE);
+                Object o = {kind,k%TOWN_SIZE,k/TOWN_SIZE};
+                if (day_check(d,&g.town,o,-1) != PLACE_OK) continue;
+                CHECK(day_build(d,&g.town,o));
+                break;
+            }
+        }
+        CHECK(day_population(d) == 3+n);
+        if (seed & 2) {
+            CHECK(day_work_start(d,DAVE));
+            CHECK(day_start(d,job_slot(FARM,0),TOMATO));
+        }
+    }
+    story_neighbors(&g);
+    g.sky_ticks = DAYLIGHT_TICKS+30*SIM_HZ;
+    d->saved_at = (int64_t)(seed%100000+1)*SKY_TICKS+g.sky_ticks;
+    g.fast = d->saved_fast = seed & 1;
+    CHECK(day_valid(d));
+}
+
+static void schedule(void)
+{
+    neighborhood(37,true);
+    flyby_resume(&g);
+    CHECK(!g.last_ship);
+    animate_steps(&g,60);
+    CHECK(!g.flyby.ticks);
+    neighborhood(37,false);
+    CHECK(ship_captain(&g) == DUTCHMAN);
+    int night = g.sky_ticks;
+    g.sky_ticks = DAYLIGHT_TICKS-1;
+    animate_steps(&g,2);
+    CHECK(!g.flyby.ticks);
+    g.sky_ticks = night;
+    g.panel = TALK_PANEL;
+    animate_steps(&g,2);
+    g.panel = NO_PANEL;
+    g.tool = ROADS;
+    animate_steps(&g,2);
+    g.tool = BROWSE;
+    g.replay = 1;
+    animate_steps(&g,2);
+    g.replay = 0;
+    CHECK(!g.flyby.ticks);
+    animate_steps(&g,1);
+    CHECK(g.flyby.ticks == 1 && g.last_ship == g.day.saved_at && !street_stroller(&g,g.flyby.who));
+    int64_t first = g.last_ship;
+    g.sky_ticks = 0;
+    animate_steps(&g,FLYBY_TICKS);
+    CHECK(!g.flyby.ticks && !drop_count(&g.day));
+    g.sky_ticks = night;
+    g.day.saved_at = first-SKY_TICKS;
+    animate_steps(&g,60);
+    g.day.saved_at = first;
+    animate_steps(&g,60);
+    CHECK(!g.flyby.ticks && g.last_ship == first);
+    g.day.saved_at = (first/SKY_TICKS+1)*SKY_TICKS+1;
+    animate_steps(&g,60);
+    CHECK(!g.flyby.ticks); // Different night, less than eight minutes.
+    g.day.saved_at = first+SKY_TICKS;
+    animate_steps(&g,60);
+    CHECK(g.flyby.ticks);
+}
+
+// Only the cue is camera-dependent. Moving the view back mid-beat can't
+// play it again. The test only reads the event, never opens an audio device.
+static void cues(void)
+{
+    setup();
+    flyby_send(&g.flyby,&g,SPONGEBOB,false);
+    g.sky_ticks = DAYLIGHT_TICKS;
+    g.day.saved_at = g.last_ship = g.sky_ticks;
+    g.camera = (TownCamera){project(80,80),ZOOM_HOME};
+    while (g.flyby.ticks < FLYBY_DIVE) flyby_tick(&g);
+    encounter_step(&g,1);
+    CHECK(g.encounters.cue == CUE_SWOOP && g.encounters.cue_offscreen);
+    g.camera.center = project(g.flyby.spot.x,g.flyby.spot.y);
+    flyby_tick(&g);
+    encounter_step(&g,1);
+    CHECK(g.encounters.cue_offscreen);
+    while (g.flyby.ticks < FLYBY_BOO+21) flyby_tick(&g);
+    encounter_step(&g,1);
+    CHECK(g.encounters.cue == CUE_DROP && !g.encounters.cue_offscreen);
+}
+
+static void abort_dive(void)
+{
+    for (int i = 0; i < 6; ++i) {
+        setup();
+        flyby_send(&g.flyby,&g,SPONGEBOB,false);
+        g.sky_ticks = DAYLIGHT_TICKS;
+        g.day.saved_at = g.last_ship = g.sky_ticks;
+        while (g.flyby.ticks < FLYBY_BOO-1) flyby_tick(&g);
+        CHECK(flyby_holds(&g.flyby,SPONGEBOB));
+        switch (i) {
+        case 0: g.meals[SPONGEBOB].left = 5; break;
+        case 1: g.day.work[SPONGEBOB].phase = WORK_GOING; break;
+        case 2: g.sky_ticks = 0; break;
+        case 3: g.panel = PRODUCTION_PANEL; break;
+        case 4: g.day.sectors = 0; break;
+        case 5: encounter_greet(&g,SPONGEBOB); break;
+        }
+        flyby_tick(&g);
+        CHECK(g.flyby.returning && g.flyby.who < 0 && !g.flyby.drop && !drop_count(&g.day));
+        Flight reward;
+        while (g.flyby.ticks) {
+            CHECK(!flyby_holds(&g.flyby,SPONGEBOB) && !flyby_reward(&g.flyby,0,&reward));
+            flyby_tick(&g);
+        }
+        CHECK(!drop_count(&g.day) && !g.startled[SPONGEBOB]);
+    }
+}
+
+static void speed(void)
+{
+    // At 20x Dave finishes sightseeing during the visit; at 1x he is
+    // still working. Compare both to the same timers with no encounter.
+    for (unsigned seed = 3; seed < 100; seed += 4) {
+        neighborhood(seed,false);
+        far = g;
+        g.fast = g.day.saved_fast = false;
+        FirstDay slow = g.day, fast = far.day;
+        for (int i = 0; i <= FLYBY_TICKS; ++i) {
+            animate_steps(&g,1);
+            animate_steps(&far,1);
+            CHECK(g.flyby.ticks == far.flyby.ticks && g.flyby.who == far.flyby.who);
+            day_advance(&g.day,1,g.fast);
+            day_advance(&far.day,1,far.fast);
+            day_advance(&slow,1,false);
+            day_advance(&fast,1,true);
+            ++g.day.saved_at;
+            ++far.day.saved_at;
+        }
+        CHECK(!memcmp(&g.day.work,&slow.work,sizeof slow.work));
+        CHECK(!memcmp(&far.day.work,&fast.work,sizeof fast.work));
+        CHECK(!memcmp(&g.day.kitchen,&slow.kitchen,sizeof slow.kitchen));
+        CHECK(!memcmp(&far.day.kitchen,&fast.kitchen,sizeof fast.kitchen));
+        CHECK(!memcmp(g.day.wishes,slow.wishes,sizeof slow.wishes));
+        CHECK(!memcmp(far.day.wishes,fast.wishes,sizeof fast.wishes));
+        CHECK(!memcmp(g.day.drops,far.day.drops,sizeof g.day.drops));
+        CHECK(g.day.work[DAVE].phase == WORK_OUTSIDE && far.day.work[DAVE].phase == WORK_READY);
+        if (drop_count(&g.day)) return;
+    }
+    CHECK(false);
+}
+
+static void replay_checkpoint(void)
+{
+    uint8_t bytes[DAY_SAVE_BYTES];
+    FirstDay back;
+    size_t size = day_encode(&g.day,bytes);
+    CHECK(size && day_decode(&back,bytes,size));
+    game_init(&far);
+    far.day = back;
+    far.mode = STORY;
+    far.sky_ticks = g.sky_ticks;
+    CHECK(day_town(&far.day,&far.town));
+    story_neighbors(&far);
+    flyby_resume(&far);
+    int id = g.flyby.drop;
+    if (id) {
+        CHECK(drop_slot(&back,id) >= 0 && drop_claim(&far.day,NULL,id,NULL));
+        size = day_encode(&far.day,bytes);
+        CHECK(size && day_decode(&far.day,bytes,size) && !drop_claim(&far.day,NULL,id,NULL));
+        flyby_resume(&far);
+    }
+    far.day.saved_at -= 2*SIM_HZ;
+    animate_steps(&far,90);
+    far.day.saved_at += 5*SIM_HZ;
+    animate_steps(&far,90);
+    CHECK(!far.flyby.ticks && !drop_count(&far.day));
+}
+
+static void visits(void)
+{
+    unsigned seed = 1153;
+    int completed = 0, resumed = 0;
+    for (int i = 0; i < 1000; ++i) {
+        seed = seed*1664525u+1013904223u;
+        neighborhood(seed,false);
+        far = g;
+        far.camera = (TownCamera){project(75,-30),ZOOM_MIN};
+        g.camera = (TownCamera){project(18,18),ZOOM_MAX};
+        g.clock.remainder = .8;
+        far.clock.remainder = .2;
+        for (int j = 0; j < 5*SIM_HZ && !g.flyby.ticks; ++j) {
+            animate_steps(&g,1);
+            animate_steps(&far,1);
+        }
+        int who = g.flyby.who;
+        CHECK(g.flyby.ticks && who >= 0 && far.flyby.who == who);
+        CHECK(!(seed & 2) || who != DAVE);
+        FirstDay before = g.day;
+        Walker held = {0};
+        bool stopped = false;
+        for (int t = 1; t <= FLYBY_TICKS; ++t) {
+            CHECK(g.flyby.ticks == t && (g.flyby.who < 0 || g.flyby.who == who));
+            if (t == FLYBY_HUSH && flyby_holds(&g.flyby,who)) {
+                held = g.walkers[who];
+                stopped = true;
+            }
+            if (t == FLYBY_RELEASE && stopped && g.flyby.drop) {
+                CHECK(!memcmp(&held,&g.walkers[who],sizeof held));
+                CHECK(g.startled[who] && !street_stroller(&g,who));
+            }
+            if (t == FLYBY_BOO) {
+                Flyby paused = g.flyby;
+                animate_steps(&g,0);
+                CHECK(!memcmp(&paused,&g.flyby,sizeof paused));
+            }
+            ++g.day.saved_at;
+            animate_steps(&g,1);
+            if (t%5 == 0) {
+                far.day.saved_at += 5;
+                animate_steps(&far,5);
+                CHECK(far.flyby.who == g.flyby.who && far.flyby.drop == g.flyby.drop);
+            }
+        }
+        CHECK(!g.flyby.ticks && !far.flyby.ticks && day_valid(&g.day));
+        CHECK(!memcmp(g.walkers,far.walkers,sizeof g.walkers));
+        CHECK(!memcmp(&g.day,&far.day,sizeof g.day));
+        CHECK(!memcmp(before.wishes,g.day.wishes,sizeof before.wishes));
+        CHECK(!memcmp(before.work,g.day.work,sizeof before.work));
+        CHECK(!memcmp(&before.kitchen,&g.day.kitchen,sizeof before.kitchen));
+        if (!drop_count(&g.day)) continue;
+        CHECK(stopped && drop_count(&g.day) == 1);
+        ++completed;
+        if (memcmp(&held,&g.walkers[who],sizeof held)) ++resumed;
+        if (completed == 1) {
+            neighborhood(seed,false);
+            for (int j = 0; j < 5*SIM_HZ && !g.flyby.ticks; ++j) animate_steps(&g,1);
+            CHECK(g.flyby.ticks);
+            for (int t = 1; t <= FLYBY_TICKS; ++t) {
+                if (t == 1 || t == FLYBY_DIVE || t == FLYBY_BOO-1 || t == FLYBY_BOO ||
+                    t == FLYBY_BOO+14 || t == FLYBY_RELEASE || t == FLYBY_TICKS) replay_checkpoint();
+                animate_steps(&g,1);
+            }
+        }
+    }
+    printf("1,000 visits: %d completed, %d interrupted, %d resumed\n",completed,1000-completed,resumed);
+    CHECK(completed > 500 && resumed == completed);
+}
+
 int main(void)
 {
     choice();
@@ -228,6 +517,11 @@ int main(void)
     visit(true);
     changes();
     poses();
+    schedule();
+    cues();
+    abort_dive();
+    speed();
+    visits();
     puts("flyby: choice, course, fright and reward passed");
     return 0;
 }

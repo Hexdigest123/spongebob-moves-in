@@ -2,6 +2,7 @@
  * the pointer, determines which plant is offered and charged for. */
 #include "editor.h"
 #include "core/city_clear.h"
+#include "core/drops.h"
 #include "render/scenery.h"
 
 #include <math.h>
@@ -105,6 +106,7 @@ static void reward(Game *g, Vector2 point, Kind kind, Payout paid)
     else
         editor_message(g,TextFormat("%s cleared!   +%d XP%s",catalog[kind].name,paid.xp,extra));
     pickup_reward(g,point,paid);
+    drops_resettle(&g->day,&g->town,g->city);
     g->cue = CUE_HARVEST;
     g->dirty = true;
 }
@@ -169,6 +171,7 @@ bool story_use_cake(Game *g, const Art *art)
         area.center.x != shown->center.x || area.center.y != shown->center.y ||
         memcmp(area.parts,shown->parts,sizeof area.parts)) return false;
     if (!city_use_cake(g->city,&g->day,&g->town,&area)) return false;
+    drops_resettle(&g->day,&g->town,g->city);
     g->cake.preview = false;
     g->dirty = true;
     g->panel = NO_PANEL;

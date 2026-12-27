@@ -3,6 +3,8 @@
 #include "core/boardwalk.h"
 #include "core/branches.h"
 #include "core/housing.h"
+#include "core/drops.h"
+#include "core/level.h"
 
 #include <math.h>
 
@@ -69,20 +71,40 @@ static bool in_the_open(const Game *g, Vector2 p)
     return true;
 }
 
-// The people a street moment may stop (free_to_act in encounters.c).
+// Separate continuing a visit from inviting someone to a new one.
 static bool strolling(const Game *g, int who)
 {
+    if ((unsigned)who >= RESIDENT_COUNT || g->mode != STORY) return false;
+    const FirstDay *d = &g->day;
     const Walker *w = &g->walkers[who];
     return resident_available(g,who) && w->phase == STROLL && !w->offsite && !w->at_work &&
+           (unsigned)w->remaining <= TOWN_SIZE*TOWN_SIZE &&
            !w->lifting && !w->arriving && !w->approach && g->lagoon_walker != who+1 &&
-           !day_working(&g->day,who) && g->day.work[who].phase == WORK_IDLE &&
-           day_trip(&g->day,who) < 0 && !reacting(g,who) && !(g->focus_left > 0 && g->focus_who == who);
+           !w->teleport && !w->lagoon_guest && !w->build_site && !w->passing && !w->sign_route &&
+           !w->spar_reserved && !w->outing_wait &&
+           !d->visits[who] && !day_working(d,who) && day_job(d,who).phase == WORK_IDLE &&
+           day_trip(d,who) < 0 && !reacting(g,who) && !(g->focus_left > 0 && g->focus_who == who) &&
+           !encounter_holds(g,who) && !(d->school.members & (1<<who)) &&
+           !(d->outing.kind && (OUTING_PAIR & (1<<who))) &&
+           !(who < MOMENT_BONUS_SHIFT && (d->moments & (1<<who))) &&
+           !(who == SPONGEBOB && (d->leash.kind || d->work[SANDY].phase == WORK_SPAR_READY)) &&
+           !(who == PLANKTON && d->lab_ticks) && !(who == KRABS && g->coin.left) &&
+           !(who == SQUIDWARD && (g->clarinet_left || g->encounters.retreat)) &&
+           !(who == SQUILLIAM && w->rest && !w->groomed) &&
+           !(d->beach.kind && (who == LARRY || (who == SANDY && d->beach.kind == CONTEST))) &&
+           !(g->police_grin && (is_officer(who) || who == PATRICK)) &&
+           !(who == GENE && d->critic.phase) && bot_performance_frame(g,who) < 0;
+}
+
+bool street_stroller(const Game *g, int who)
+{
+    return strolling(g,who) && !g->startled[who] && !(g->flyby.ticks && g->flyby.who == who);
 }
 
 // Out for a stroll, and in the open by the time he gets to them.
 static bool eligible(const Game *g, int who, int ticks)
 {
-    return strolling(g,who) && !encounter_holds(g,who) && in_the_open(g,later(&g->walkers[who],ticks));
+    return street_stroller(g,who) && in_the_open(g,later(&g->walkers[who],ticks));
 }
 
 void flyby_send(Flyby *f, const Game *g, int who, bool left)
@@ -90,63 +112,169 @@ void flyby_send(Flyby *f, const Game *g, int who, bool left)
     Vector2 p = later(&g->walkers[who],FLYBY_HUSH);
     p.x += left ? across : -behind;
     p.y += left ? -behind : across;
-    *f = (Flyby){.ticks=1,.left=left,.who=who,.meet=p};
+    *f = (Flyby){.ticks=1,.left=left,.who=who,.meet=p,.id=1};
+}
+
+// Include civilian addresses and branches, but never the edges of empty parcels.
+static Vector2 center(const Game *g)
+{
+    double x = 0, y = 0;
+    int n = g->town.count;
+    for (int i = 0; i < g->town.count; ++i) {
+        Object o = g->town.objects[i];
+        Footprint size = town_footprint(&g->town,footprints,i);
+        x += o.x+.5*(size.w-1);
+        y += o.y+.5*(size.h-1);
+    }
+    for (size_t i = 0; i < city_home_count(g->city); ++i) {
+        Cell p = city_home(g->city,i)->at;
+        x += p.x+.5;
+        y += p.y+.5;
+        ++n;
+    }
+    for (size_t i = 0; i < city_branch_count(g->city); ++i) {
+        Cell p = city_branch(g->city,i)->at;
+        x += p.x;
+        y += p.y;
+        ++n;
+    }
+    return n ? (Vector2){x/n,y/n} : (Vector2){0};
 }
 
 bool flyby_start(Flyby *f, const Game *g, unsigned seed)
 {
-    int people[RESIDENT_COUNT], n = 0;
-    for (int i = 0; i < RESIDENT_COUNT; ++i)
-        if (eligible(g,i,FLYBY_HUSH)) people[n++] = i;
-    if (!n) return false;
-    flyby_send(f,g,people[seed/2%n],seed & 1);
+    if (f->ticks || drop_count(&g->day) >= DROP_LIMIT) return false;
+    Vector2 town = center(g);
+    float best = INFINITY;
+    int target = -1;
+    for (int i = 0; i < RESIDENT_COUNT; ++i) {
+        int who = (i+seed/2)%RESIDENT_COUNT;
+        if (!eligible(g,who,FLYBY_HUSH)) continue;
+        Vector2 p = later(&g->walkers[who],FLYBY_HUSH);
+        float distance = hypotf(p.x-town.x,p.y-town.y);
+        if (distance < best) {
+            target = who;
+            best = distance;
+        }
+    }
+    if (target < 0) return false;
+    flyby_send(f,g,target,seed & 1);
+    f->seed = seed;
     return true;
 }
 
-// The town went on while the ship came in. Take the one it came for if they're
-// still around, or else whoever is closest to where it stops.
-static int find(const Flyby *f, const Game *g)
+void flyby_cancel(Flyby *f)
 {
-    Vector2 goal = {f->meet.x-(f->left ? across : -behind),f->meet.y-(f->left ? -behind : across)};
-    int best = -1;
-    float nearest = REACH;
-    for (int i = 0; i < RESIDENT_COUNT; ++i) {
-        if (!eligible(g,i,FLYBY_HUSH-FLYBY_LOOK)) continue;
-        Vector2 p = later(&g->walkers[i],FLYBY_HUSH-FLYBY_LOOK);
-        float d = hypotf(p.x-goal.x,p.y-goal.y);
-        if (d >= REACH || (d >= nearest && i != f->who)) continue;
-        nearest = d;
-        best = i;
-        if (i == f->who) break;
-    }
-    return best;
+    if (!f->ticks || f->who < 0) return;
+    if (!f->drop && f->act) f->returning = f->ticks;
+    f->who = -1;
+    f->step = (Vector2){0};
 }
 
-void flyby_step(Flyby *f, const Game *g)
+static uint32_t mix_seed(uint32_t value)
+{
+    value ^= value >> 16;
+    value *= 0x7feb352du;
+    value ^= value >> 15;
+    value *= 0x846ca68bu;
+    return value ^ (value >> 16);
+}
+
+void flyby_step(Flyby *f, Game *g)
 {
     if (!f->ticks) return;
     if (++f->ticks > FLYBY_TICKS) {
         *f = (Flyby){.who=-1};
         return;
     }
-    if (f->ticks == FLYBY_LOOK) {
-        f->who = find(f,g);
-        f->act = f->who >= 0;
-        if (f->act) f->spot = g->walkers[f->who].position;
+    // Keep the original target. A visitor never switches to a bystander.
+    if (f->who < 0) return;
+    if (f->ticks >= FLYBY_RELEASE || !strolling(g,f->who)) {
+        flyby_cancel(f);
+        return;
     }
-    // Work, a click or a meal comes first. The captain then scares thin air.
-    if (f->who >= 0 && (f->ticks >= FLYBY_RELEASE || !strolling(g,f->who))) f->who = -1;
+    if (f->ticks == FLYBY_LOOK) {
+        Vector2 goal = {f->meet.x-(f->left ? across : -behind),f->meet.y-(f->left ? -behind : across)};
+        Vector2 p = later(&g->walkers[f->who],FLYBY_HUSH-FLYBY_LOOK);
+        if (hypotf(p.x-goal.x,p.y-goal.y) >= REACH || !in_the_open(g,p)) {
+            flyby_cancel(f);
+            return;
+        }
+        f->act = true;
+        f->spot = g->walkers[f->who].position;
+    }
     f->step = (Vector2){0};
     if (f->act && f->who >= 0) {
         Vector2 p = g->walkers[f->who].position;
         f->step = (Vector2){p.x-f->spot.x,p.y-f->spot.y};
         f->spot = p;
+        if (f->ticks >= FLYBY_HUSH && !f->drop && !in_the_open(g,p)) {
+            flyby_cancel(f);
+            return;
+        }
+        if (f->ticks == FLYBY_BOO) {
+            Cell at = {(int)roundf(p.x)+(int)!f->left,(int)roundf(p.y)+(int)f->left};
+            if (!drop_offer(&g->day,&g->town,g->city,at,f->id,mix_seed(f->seed ^ 0xb48de59bu))) {
+                flyby_cancel(f);
+                return;
+            }
+            f->drop = f->id;
+            g->startled[f->who] = 3*60*SIM_HZ;
+            g->dirty = true;
+        }
     }
+}
+
+// The most recent dark tick at or before this checkpoint is an upper
+// bound on the last visit. No cooldown field is needed in an empty save.
+void flyby_resume(Game *g)
+{
+    int64_t saved = g->day.saved_at;
+    int64_t phase = saved % SKY_TICKS;
+    // The opening trio could never have been visited.
+    g->last_ship = day_population(&g->day) <= 3 ? 0 :
+                   phase >= DAYLIGHT_TICKS ? saved : saved > phase ? saved-phase-1 : 0;
+}
+
+void flyby_tick(Game *g)
+{
+    if (g->mode != STORY) return;
+    for (int i = 0; i < RESIDENT_COUNT; ++i)
+        if (g->startled[i]) --g->startled[i];
+    Flyby *f = &g->flyby;
+    int64_t now = g->day.saved_at;
+    bool night = g->sky_ticks >= DAYLIGHT_TICKS && g->sky_ticks < SKY_TICKS;
+    bool browsing = g->panel == NO_PANEL && g->tool == BROWSE && !g->pending_talk &&
+                    !g->arrivals && !g->replay && !g->activity_open && !cake_airborne(g);
+    if (f->ticks) {
+        if (!night || !browsing || now < g->last_ship || now/SKY_TICKS != g->last_ship/SKY_TICKS)
+            flyby_cancel(f);
+        flyby_step(f,g);
+        return;
+    }
+    if (!night || !browsing || now <= 0 || g->sky_ticks > SKY_TICKS-FLYBY_TICKS ||
+        (g->last_ship && (now-g->last_ship < 480*SIM_HZ || now/SKY_TICKS == g->last_ship/SKY_TICKS)) ||
+        g->drag_food >= 0 || (g->pressed && !g->panning) || drop_count(&g->day) == DROP_LIMIT) return;
+    if (g->sky_retry > 0) {
+        --g->sky_retry;
+        return;
+    }
+    g->sky_retry = SIM_HZ-1;
+    if (day_population(&g->day) <= 3) return;
+    // A nightly stream independent of the order of searches, meals and jobs.
+    uint32_t night_id = (uint32_t)(now/SKY_TICKS);
+    uint32_t seed = (uint32_t)city_seed(g->city);
+    for (int i = 0; i < NAME_SIZE && g->day.name[i]; ++i)
+        seed = (seed^(unsigned char)g->day.name[i])*16777619u;
+    if (!flyby_start(f,g,mix_seed(seed ^ night_id))) return;
+    f->id = 1+night_id%0x3fffffffu;
+    g->last_ship = now;
+    g->dirty = true;
 }
 
 bool flyby_holds(const Flyby *f, int who)
 {
-    return f->act && f->who == who && f->ticks >= FLYBY_HUSH && f->ticks < FLYBY_RELEASE;
+    return who >= 0 && f->act && f->who == who && f->ticks >= FLYBY_HUSH && f->ticks < FLYBY_RELEASE;
 }
 
 /* ---- the ship ------------------------------------------------------------- */
@@ -191,26 +319,28 @@ Captain flyby_captain(const Flyby *f, float alpha)
     Flight ship = flyby_ship(f,alpha);
     Vector2 deck = shift(ship.at,side*DECK_X,0);
     Vector2 spot = {f->spot.x-f->step.x*(1-alpha),f->spot.y-f->step.y*(1-alpha)};
-    float u = fminf(1,fmaxf(0,(t-FLYBY_DIVE)/(FLYBY_HUSH+6-FLYBY_DIVE)));
-    float v = fminf(1,fmaxf(0,(t-FLYBY_LEAVE)/(FLYBY_ABOARD-FLYBY_LEAVE)));
-    float dive = ramp(u,0,1), climb = ramp(v,0,1), there = dive-climb;
+    float leave = f->returning ? f->returning : FLYBY_LEAVE, aboard = leave+FLYBY_ABOARD-FLYBY_LEAVE;
+    float u = fminf(1,fmaxf(0,(fminf(t,leave)-FLYBY_DIVE)/(FLYBY_HUSH+6-FLYBY_DIVE)));
+    float v = fminf(1,fmaxf(0,(t-leave)/(aboard-leave)));
+    float dive = ramp(u,0,1), climb = ramp(v,0,1), there = dive*(1-climb);
 
     // He rises through the planks, and sinks back into them at the end.
-    float up = ramp(t,FLYBY_LOOK+4,FLYBY_LOOK+26), down = ramp(t,FLYBY_ABOARD-4,FLYBY_ABOARD+14);
+    float up = ramp(t,FLYBY_LOOK+4,FLYBY_LOOK+26), down = ramp(t,aboard-4,aboard+14);
     float perch = ship.height+DECK+4*sinf(t*.13f)*up-46*(1-up)-40*down;
     c.flight.fade = ship.fade*ramp(t,FLYBY_LOOK+4,FLYBY_LOOK+22)*(1-down);
 
     // Fall away behind the ship, then come in low from behind them.
-    float swing = sinf(PI*dive), whirl = sinf(PI*climb);
+    float swing = sinf(PI*dive)*(1-climb), whirl = sinf(PI*climb)*dive;
     float crouch = accent(t,FLYBY_BOO-8,9);
     c.boo = ramp(t,FLYBY_BOO-4,FLYBY_BOO+2)*(1-ramp(t,FLYBY_BOO+18,FLYBY_BOO+34));
     c.laugh = ramp(t,FLYBY_BOO+22,FLYBY_BOO+32)*(1-ramp(t,FLYBY_LEAVE-4,FLYBY_LEAVE+8));
+    if (f->returning) c.boo = c.laugh = 0;
     c.dive = swing;
     Vector2 beside = shift(spot,side*(-BESIDE-11*crouch-26*c.boo),0);
     c.flight.at = shift((Vector2){mix(deck.x,beside.x,there),mix(deck.y,beside.y,there)},
                         side*(-58*swing-22*whirl),0);
     float low = HOVER+3*sinf(t*.17f)-5*accent(u,.86f,.14f);
-    c.flight.height = v > 0 ? mix(low,perch,climb) : mix(perch,low,dive)+22*accent(u,.14f,.14f);
+    c.flight.height = mix(perch,low,there)+22*accent(u,.14f,.14f)*(1-climb);
 
     // Lean into the dive, pull back, loom, shake with laughter, whirl away upward.
     float age = fmaxf(0,t-FLYBY_BOO);
@@ -250,7 +380,7 @@ bool flyby_reward(const Flyby *f, float alpha, Flight *out)
 {
     float t = f->ticks-1+alpha-FLYBY_BOO-6;
     *out = (Flight){.left=f->left};
-    if (!f->act || t <= 0) return false;
+    if (!f->drop || t <= 0) return false;
     // Out of a pocket at the top of the leap, clear of the face. One bounce, and it
     // lies in front of them.
     float fall = fminf(1,t/15), bounce = fminf(1,fmaxf(0,(t-15)/10)), side = f->left ? -1 : 1;

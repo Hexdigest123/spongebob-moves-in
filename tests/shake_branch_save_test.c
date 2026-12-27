@@ -1,6 +1,7 @@
 /* HEX-591, HEX-593, HEX-594: branch, garden, orchard and pot records through BBCf. */
 #include "core/city_internal.h"
 #include "core/day_codec.h"
+#include "core/drops.h"
 #include "core/elapsed.h"
 #include "core/level.h"
 #include "core/selling.h"
@@ -136,6 +137,8 @@ static void roundtrip(const char *magic)
     size_t pots = magic[3] >= 'I' ? 4+20*paid : 0;
     shops = count_at+8+garden+orchard+pots+4+89*day.outer_parcels+homes*(HOME+WISH+1);
     size_t tail = shops+n*BRANCH+(drinks ? homes*12 : 0);
+    // BBCC stores seven fixed counters, each with four 20-byte portions.
+    if (magic[3] == 'C') tail += 7*4*20;
     if (magic[3] >= 'D') {
         size_t stocked = 0;
         for (int i = 1; i <= COUNTER_SHOPS; ++i) stocked += counter_count(city,i,-1) != 0;
@@ -2493,6 +2496,35 @@ static void four_blenders(int plots, bool fast)
     teardown();
 }
 
+// Three civilian tastings, two for Dave and three portions still in town.
+// The counter owns its portion even after the street pickup is saved.
+static void street_shakes(void)
+{
+    CHECK(counter_change(city,COUNTER_SHAKE,KELP_SHAKE,1));
+    CHECK(day.kitchen.stock[KELP_SHAKE] == 2 && day.shakes_made == 8);
+    Cell at = {15,20};
+    CHECK(drop_offer(&day,&town,city,at,11,0));
+    day.drops[0].item = KELP_SHAKE;
+    roundtrip("BBCC");
+    int paid;
+    CHECK(drop_claim(&day,city,11,&paid) && paid == KELP_SHAKE);
+    CHECK(day.shakes_made == 9 && day.kelp_harvests == 9 && day.kitchen.stock[KELP_SHAKE] == 3);
+    CHECK(counter_held(city,KELP_SHAKE) == 1 && day.shakes_served == 2 && city_served(city) == 53);
+    roundtrip("BBCC");
+
+    // At capacity, putting one serving on display doesn't make room.
+    int limit = city_stock_limit(city,&day,BURGER);
+    day.kitchen.stock[BURGER] = limit;
+    CHECK(counter_change(city,COUNTER_GRILL,BURGER,1));
+    CHECK(drop_offer(&day,&town,city,at,12,0));
+    day.drops[0].item = BURGER;
+    roundtrip("BBCC");
+    int coins = day.kitchen.coins;
+    CHECK(drop_claim(&day,city,12,&paid) && paid == DROP_COINS && day.kitchen.coins == coins+10);
+    CHECK(counter_change(city,COUNTER_GRILL,BURGER,-1) && day.kitchen.stock[BURGER] == limit);
+    roundtrip("BBCC");
+}
+
 static void personal_tastings(bool garden)
 {
     setup();
@@ -2592,6 +2624,7 @@ static void personal_tastings(bool garden)
     CHECK(!city_address(city,first)->wish.fur_ticks);
     roundtrip("BBCA");
     CHECK(!day_kelp_claim(&day,NULL) && day.shakes_served == 2);
+    if (!garden) street_shakes();
     teardown();
 }
 

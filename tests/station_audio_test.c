@@ -411,9 +411,11 @@ static void mix(void)
     CHECK(mixer_effect_level(s,CUE_CAKE_BOOM,true) == .15f);
     CHECK(mixer_effect_level(s,CUE_CAKE_BOOM,false) == .5f);
     CHECK(mixer_effect_level(s,CUE_POP,true) == .5f);
+    CHECK(mixer_effect_level(s,CUE_SWOOP,false) == .5f && mixer_effect_level(s,CUE_DROP,false) == .5f);
     act(ACT_MUTE,0);
     CHECK(s->muted && mixer_effect_level(s,CUE_KK_SELECT,false) == 0);
     CHECK(!mixer_effect_level(s,CUE_CAKE_BOOM,false));
+    CHECK(!mixer_effect_level(s,CUE_SWOOP,false) && !mixer_effect_level(s,CUE_DROP,false));
     act(ACT_MUTE,0);
     s->level[MIX_EFFECTS] = 0;
     CHECK(!s->muted && mixer_effect_level(s,CUE_GRILL,false) == 0);

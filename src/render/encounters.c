@@ -1,4 +1,5 @@
 #include "game.h"
+#include "render/flyby.h"
 #include "core/boardwalk.h"
 #include "render/lighting.h"
 #include "render/party.h"
@@ -108,6 +109,8 @@ bool encounter_napping(const Game *g, int who)
 
 bool encounter_left(const Game *g, int who)
 {
+    Fright fright;
+    if (flyby_fright(&g->flyby,who,g->clock.remainder,&fright) && fright.turned) return !g->flyby.left;
     const Encounters *e = &g->encounters;
     if (who == SPONGEBOB && e->kind == GIANT_BUBBLE) return bubble_left(g);
     if ((who == PATRICK || who == SQUIDWARD) && net_mishap(g)) {
@@ -150,7 +153,9 @@ static void police_tick(Game *g)
     // to eat or opening a panel mid-pass mustn't rearm the same encounter.
     if (hypotf(a.x-p.x,a.y-p.y) > 5 && hypotf(b.x-p.x,b.y-p.y) > 5)
         g->police_near = false;
-    if (!browsing_street(g) || g->day.builder || !on_walk(g,OFFICER_TALL) ||
+    if (!browsing_street(g) || g->day.builder ||
+        (g->flyby.ticks && (g->flyby.who == PATRICK || is_officer(g->flyby.who))) ||
+        !on_walk(g,OFFICER_TALL) ||
         !on_walk(g,OFFICER_SHORT) || !on_walk(g,PATRICK)) {
         g->police_grin = 0;
         return;
@@ -479,6 +484,7 @@ static void ambient(Game *g)
 
 void encounter_greet(Game *g, int who)
 {
+    if (g->flyby.who == who) flyby_cancel(&g->flyby);
     Encounters *e = &g->encounters;
     if ((who == KRABS || who == PLANKTON) && e->rivals.phase)
         rivalry_end(&e->rivals,6);
@@ -502,6 +508,9 @@ void encounter_greet(Game *g, int who)
 static AudioCue street_beat(const Game *g)
 {
     const Encounters *e = &g->encounters;
+    const Flyby *f = &g->flyby;
+    if (f->act && !f->returning && f->ticks >= FLYBY_DIVE && f->ticks < FLYBY_HUSH) return CUE_SWOOP;
+    if (f->drop && f->ticks >= FLYBY_BOO+21 && f->ticks < FLYBY_BOO+33) return CUE_DROP;
     if (g->coin.left) return CUE_MONEY;
     if (e->rivals.phase == RIVAL_RUN) return CUE_CHASE;
     switch (e->kind) {
@@ -536,6 +545,7 @@ static bool beat_visible(const Game *g, AudioCue cue)
 {
     const Encounters *e = &g->encounters;
     switch (cue) {
+    case CUE_SWOOP: case CUE_DROP: return street_view(g,g->flyby.spot);
     case CUE_JIG:
     case CUE_HELLO:
     case CUE_OUCH:
@@ -601,7 +611,7 @@ void encounter_step(Game *g, int ticks)
                 }
             }
         }
-        if (!browsing_street(g)) continue;
+        if (!browsing_street(g) || (g->flyby.ticks && g->flyby.who >= 0)) continue;
         // A 20x trip can finish before a nap. Remember the disturbance,
         // but let the current gag finish and award its pickup first.
         if (e->cooldown || e->retreat || !free_to_act(g,SQUIDWARD)) {

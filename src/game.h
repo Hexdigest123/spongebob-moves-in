@@ -242,6 +242,9 @@ typedef struct {
     int spar_ticks;
     bool poster_flipped;
     Encounters encounters;
+    Flyby flyby;
+    int64_t last_ship; // UTC ticks, unaffected by 20x and by clock rollback.
+    int sky_retry, startled[RESIDENT_COUNT];
     int police_grin, police_cooldown;
     bool police_near;
     int fisher; // initiating resident for the current fishing panel
@@ -543,6 +546,7 @@ int selected_counter(const Game *game); // Counter ID, or zero outside an eligib
 bool counter_over_limit(const Game *game, int food);
 bool counter_review_current(const Game *game);
 void pickup_begin(Game *g, int food, int coins, int xp);
+void pickup_pantry(Game *g, int food);
 void pickup_reward(Game *g, Vector2 origin, Payout paid);
 void draw_meal(const Game *g, const Art *art, int who, Rectangle body);
 void draw_receiving(const Game *g, const Art *art, int who, Rectangle body);

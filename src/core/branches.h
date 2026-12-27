@@ -61,6 +61,7 @@ bool city_branches_step(City *city, int active_ticks, bool fast);
 // Production at a branch uses local ordinals, beginning at zero.
 int city_slots(const City *city, const FirstDay *day, Station station);
 int city_stock_limit(const City *city, const FirstDay *day, int food);
+int64_t city_kelp_used(const City *city, const FirstDay *day, const CityBranch *candidate);
 bool city_harvest_tree(const City *city, FirstDay *day, int slot);
 bool city_batch_fits(const City *city, const FirstDay *day, int food);
 bool city_original_collect(City *city, FirstDay *day, int slot);

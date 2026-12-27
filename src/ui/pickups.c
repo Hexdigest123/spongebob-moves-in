@@ -1,6 +1,7 @@
 #include "ui/widgets.h"
 #include "render/homes.h"
 #include "render/lighting.h"
+#include "render/flyby.h"
 #include "render/scenery.h"
 
 #include <math.h>
@@ -42,7 +43,7 @@ typedef struct {
 } Marker;
 
 // Toast, tray, Build, discovery, activity menu and the worker overflow strip.
-enum { MAX_RESERVED = 6+FIND_COUNT+BRANCH_LIMIT*STATION_COUNT };
+enum { MAX_RESERVED = 6+FIND_COUNT+DROP_LIMIT+BRANCH_LIMIT*STATION_COUNT };
 typedef struct {
     Rectangle area;
     Marker markers[PICKUP_CAPACITY];
@@ -783,6 +784,10 @@ static void gather_markers(Layout *layout, const Ui *ui)
     }
     for (int i = 0; i < FIND_COUNT; ++i)
         if (g->day.finds.item[i].tile) layout->reserved[layout->occupied++] = ground_find_box(g,i);
+    for (int i = 0; i < DROP_LIMIT; ++i) {
+        Rectangle box = drop_box(g,i);
+        if (box.width) layout->reserved[layout->occupied++] = box;
+    }
     if (g->activity_open && g->focus_left > 0 && resident_available(g,g->focus_who)) {
         Rectangle b = g->activity_box; // Include the popup's three-pixel hit margin.
         layout->reserved[layout->occupied++] = (Rectangle){b.x-3,b.y-3,b.width+6,b.height+6};
@@ -1094,23 +1099,28 @@ int pickup_layout(Ui *ui, Rectangle bounds[PICKUP_CAPACITY], PickupHud *hud)
     return layout.count;
 }
 
-static void begin(Game *g, Vector2 origin, int food, Payout paid)
+static void begin(Game *g, Vector2 origin, int food, Payout paid, bool pantry)
 {
     Pickups *fx = &g->pickups;
     fx->bursts[fx->next] = (PickupBurst){origin, seconds(g), food, paid.coins, paid.xp,
-                                         paid.jelly, g->panel == DESTINATION_PANEL ? g->destination.map+1 : 0};
+                                         paid.jelly, g->panel == DESTINATION_PANEL ? g->destination.map+1 : 0,pantry};
     fx->next = (fx->next+1) % PICKUP_CAPACITY;
     if (fx->count < PICKUP_CAPACITY) ++fx->count;
 }
 
 void pickup_begin(Game *g, int food, int coins, int xp)
 {
-    begin(g,g->pointer,food,(Payout){coins,xp,0});
+    begin(g,g->pointer,food,(Payout){coins,xp,0},false);
+}
+
+void pickup_pantry(Game *g, int food)
+{
+    begin(g,g->pointer,food,(Payout){0},true);
 }
 
 void pickup_reward(Game *g, Vector2 origin, Payout paid)
 {
-    begin(g,origin,-1,paid);
+    begin(g,origin,-1,paid,false);
 }
 
 static void pop(const Ui *ui, Vector2 origin, float t)
@@ -1198,10 +1208,10 @@ void pickup_effects(Ui *ui)
         float age = (float)(now-b.start);
         if (age < 0 || age > 1.2f) continue;
         pop(ui,b.origin,age/.46f);
-        if (b.food == PANTRY_WOOD) {
-            flight(ui,ui->art->ui[UI_DRIFTWOOD],b.origin,pantry,age,26);
+        if (b.food == PANTRY_WOOD || b.food == PANTRY_PARTS) {
+            flight(ui,ui->art->ui[b.food == PANTRY_WOOD ? UI_DRIFTWOOD : UI_OPTIONS],b.origin,pantry,age,26);
         } else if (b.food >= 0 && b.food < FOOD_COUNT) {
-            Vector2 to = wish_food(b.food) ? meal_center(g,b.food) : pantry;
+            Vector2 to = !b.pantry && wish_food(b.food) ? meal_center(g,b.food) : pantry;
             // A visible row can have negative x on a wide screen.
             if (to.y < 0) {
                 Rectangle tray = tray_box();

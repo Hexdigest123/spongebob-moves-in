@@ -97,6 +97,10 @@ static int location_rank(const FirstDay *day, const Town *town, Cell c, int kind
 
 static bool free_sand(const City *city, const FirstDay *day, const Town *town, Cell c)
 {
+    for (int i = 0; i < DROP_LIMIT; ++i) {
+        StreetDrop a = day->drops[i];
+        if (a.id && !a.stored && a.at.x == c.x && a.at.y == c.y) return false;
+    }
     // Finds use original grid tiles, including the inside half of a house
     // that straddles the boundary. Civilian addresses aren't in Town.
     return !town->paths[c.y][c.x] && sand(day,c) && day_find_at(day,c) < 0 &&

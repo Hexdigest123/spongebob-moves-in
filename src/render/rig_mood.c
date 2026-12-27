@@ -1,4 +1,5 @@
 #include "game.h"
+#include "render/flyby.h"
 #include "render/hunt.h"
 
 #include <math.h>
@@ -496,7 +497,11 @@ void rig_mood(const Game *g, int who, const RigData *r, RigMatrix *pose)
 {
     Face face = encounter_annoyed(g,who) ? FACE_ANNOYED : g->moods[who].face;
     bool deed = g->encounters.kind == GOOD_DEED && street_reaction(g,who);
-    if (deed) {
+    Fright fright;
+    if (flyby_fright(&g->flyby,who,g->clock.remainder,&fright)) {
+        face = fright.scared || fright.frame < 0 ? FACE_CURIOUS : FACE_NORMAL;
+        flyby_pose(r,pose,&fright);
+    } else if (deed) {
         float f = GOOD_DEED_TICKS-g->encounters.left+g->clock.remainder;
         float weight = 1-accent(f,0,6)-accent(f,GOOD_DEED_TICKS,10);
         RigMatrix action[48];

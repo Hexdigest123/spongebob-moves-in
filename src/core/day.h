@@ -216,6 +216,14 @@ typedef struct {
     GroundFind item[FIND_COUNT];
 } TownFinds;
 
+// Fixed slots, so collecting one never renumbers the other targets.
+enum { DROP_LIMIT = 3, DROP_COINS = -1, DROP_WOOD = -2, DROP_PART = -3, DROP_VALUE = 10 };
+typedef struct {
+    int id, item; // Zero id: empty. Item is Food or one of the negative codes above.
+    Cell at;
+    bool stored; // No more free ground. Still collectible through Town finds.
+} StreetDrop;
+
 typedef struct {
     char name[NAME_SIZE];
     Kitchen kitchen;
@@ -314,6 +322,7 @@ typedef struct {
     uint32_t stamps; // Town Passport: bit 0 is level 11. Independent of level-up pay.
     uint32_t outfits, outfits_worn; // Bit per Outfit, see outfits.h.
     CriticVisit critic; // Never at the same time as Gene's work slot.
+    StreetDrop drops[DROP_LIMIT];
 } FirstDay;
 
 Cell find_cell(const GroundFind *item);
@@ -563,6 +572,8 @@ bool day_unlocked(const FirstDay *day, int lot);
 bool day_owned(const FirstDay *day, Cell cell);
 // Original ownership or a plausible outer coordinate. City checks actual outer terrain.
 bool day_layout_cell(const FirstDay *day, Cell cell);
+// Optional parts with signed coordinates can accompany an unsigned BBC2 layout.
+bool day_world_cell(const FirstDay *day, Cell cell);
 // Part 0 is the main piece, 1 its companion. Caller verifies a visible hit.
 bool day_cleared(const FirstDay *day, Cell cell, int part);
 bool day_clear(FirstDay *day, Cell cell, int part);

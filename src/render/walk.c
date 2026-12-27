@@ -1,4 +1,5 @@
 #include "game.h"
+#include "render/flyby.h"
 #include "core/boardwalk.h"
 #include "core/city_route.h"
 #include "core/level.h"
@@ -2452,7 +2453,7 @@ void walk_step(Game *g, int ticks)
             int trip = day_trip(&g->day,i);
             if (trip >= 0 && g->day.trips[trip].ticks <= 0) trip = -1;
             bool working = day_working(&g->day,i);
-            if (trip < 0 && !working && encounter_holds(g,i)) continue;
+            if (trip < 0 && !working && (encounter_holds(g,i) || flyby_holds(&g->flyby,i))) continue;
             advance(g,i,trip,working);
             // Arrival can start an outdoor job inside advance(). Its new
             // duration is no longer a blocked-commute timer.

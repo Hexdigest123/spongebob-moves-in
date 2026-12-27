@@ -3,6 +3,7 @@
  * depth in separate transparent cells, then place each cell in the normal
  * street draw order. A character's depth never leaks onto another one. */
 #include "game.h"
+#include "render/flyby.h"
 #include "render/hunt.h"
 #include "render/rides.h"
 
@@ -234,6 +235,7 @@ void animate_steps(Game *g, int ticks)
         Vector2 before[RESIDENT_COUNT];
         for (int i = 0; i < RESIDENT_COUNT; ++i) before[i] = g->walkers[i].position;
         walk_step(g,1);
+        flyby_tick(g);
         for (int i = 0; i < RESIDENT_COUNT; ++i) {
             Walker *w = &g->walkers[i];
             Gait *gait = &g->gait[i];

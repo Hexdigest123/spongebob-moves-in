@@ -3,11 +3,7 @@
 
 #include "game.h"
 
-/* Something flies in over the roofs, gives somebody out for a walk a fright and
- * flies on. Only the ghost ship's preview uses this so far (HEX-94). King Jellyfish
- * can share the flight, the choice and the fright (HEX-93). It isn't in the game.
- *
- * A visit is a fixed number of animation ticks. Places are grid cells, heights
+/* A visit is a fixed number of animation ticks. Places are grid cells, heights
  * are street pixels at 100%. Nothing here knows the camera or the frame rate. */
 enum {
     FLYBY_LOOK = 5*SIM_HZ,         // The ship slows down and looks for somebody.
@@ -20,14 +16,8 @@ enum {
     FLYBY_TICKS = 18*SIM_HZ
 };
 
-typedef struct {
-    int ticks;          // Into the visit. 0 while the sky is empty.
-    bool left;          // Heading to the lower left (+y) instead of the lower right (+x).
-    bool act;           // Somebody was found, so the captain leaves the ship.
-    int who;            // Who gets the fright. -1 for nobody, or once they're called away.
-    Vector2 meet;       // The ground below the ship at FLYBY_BOO.
-    Vector2 spot, step; // Where they are, and how far they walked in the last tick.
-} Flyby;
+typedef enum { DUTCHMAN, POLTERGEIST } Skipper;
+Skipper ship_captain(const Game *g);
 
 // Anything in the air, above a point on the ground.
 typedef struct {
@@ -54,11 +44,15 @@ typedef struct {
     bool turned, scared;  // Facing the captain, and with a scared face.
 } Fright;
 
-// Fly past a random resident who's out for a stroll. False if there is nobody.
+// Shared by events that borrow an idle walker. No changes to the route.
+bool street_stroller(const Game *g, int who);
+void flyby_resume(Game *g);
+void flyby_tick(Game *g);
+void flyby_cancel(Flyby *f);
 bool flyby_start(Flyby *f, const Game *g, unsigned seed);
 void flyby_send(Flyby *f, const Game *g, int who, bool left);
 // One tick, after the walkers have moved.
-void flyby_step(Flyby *f, const Game *g);
+void flyby_step(Flyby *f, Game *g);
 // Keep this walker in place. Their route stays as it is.
 bool flyby_holds(const Flyby *f, int who);
 
@@ -66,8 +60,13 @@ bool flyby_holds(const Flyby *f, int who);
 Flight flyby_ship(const Flyby *f, float alpha);
 Captain flyby_captain(const Flyby *f, float alpha);
 bool flyby_fright(const Flyby *f, int who, float alpha, Fright *out);
-// The coin or tomato they drop. False before it falls. The path is 1 once it lies still.
+// False before it falls. The path is 1 once it lies still.
 bool flyby_reward(const Flyby *f, float alpha, Flight *out);
+void draw_ship(const Game *g, const Art *art);
+void draw_captain(const Game *g, const Art *art, Captain captain);
+Rectangle drop_box(const Game *g, int slot);
+void draw_drops(const Game *g, const Art *art);
+Texture2D drop_icon(const Art *art, int item);
 // Frighten a model that's standing. The caller adds the hop, so tall residents
 // don't leave their cell of the cast sheet.
 void flyby_pose(const RigData *r, RigMatrix *pose, const Fright *fright);

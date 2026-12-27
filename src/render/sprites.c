@@ -730,6 +730,10 @@ bool art_load(Art *art)
     load_texture(&art->rock_sand,NULL,"desktop/patrick-rock-sand.png",false,&report);
     load_texture(&art->builder,NULL,"desktop/patrick-builder.png",false,&report);
     load_texture(&art->barbell,NULL,"desktop/contest-barbell.png",false,&report);
+    load_texture(&art->ghost_ship,NULL,"desktop/ghost-ship.png",false,&report);
+    load_texture(&art->dutchman,NULL,"desktop/flying-dutchman.png",false,&report);
+    load_texture(&art->scared[KRABS],NULL,"characters/mr-krabs/obb/portraits/Portrait_MrKrabs_Scared.png",false,&report);
+    load_texture(&art->scared[SPONGEBOB],NULL,"characters/spongebob/obb/portraits/Portrait_Spongebob_Scared.png",false,&report);
     load_texture(&art->bathers[0],NULL,"characters/sophie/portraits/Portrait_Sophie.png",false,&report);
     load_texture(&art->bathers[1],NULL,"characters/tyler/portraits/Portrait_Tyler.png",false,&report);
     load_texture(&art->bathers[2],NULL,"characters/martha/portraits/Portrait_Martha.png",false,&report);
@@ -863,6 +867,9 @@ void art_unload(Art *art)
     free_texture(&art->lifted_rock);
     free_texture(&art->mirror);
     free_texture(&art->barbell);
+    free_texture(&art->ghost_ship);
+    free_texture(&art->dutchman);
+    for (int i = 0; i < RESIDENT_COUNT; ++i) free_texture(&art->scared[i]);
     free_texture(&art->lifted_rear);
     if (art->lifted_rear_mask.data) UnloadImage(art->lifted_rear_mask);
     art->lifted_rear_mask = (Image){0};

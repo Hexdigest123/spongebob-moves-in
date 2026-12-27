@@ -27,7 +27,7 @@ add_library(town_core src/core/grid.c src/core/save.c src/core/sim.c src/catalog
     src/core/gifts.c
     src/core/selling.c src/core/market.c src/core/orchard.c src/core/elapsed.c src/core/daily.c
     src/core/finds.c src/core/city.c src/core/city_save.c src/core/terrain.c src/core/city_route.c
-    src/core/boardwalk.c src/core/day_parts.c src/core/outfits.c
+    src/core/boardwalk.c src/core/day_parts.c src/core/outfits.c src/core/drops.c
     src/core/city_stroke.c src/core/housing.c src/core/house_walk.c src/core/civilian_wishes.c
     src/core/expansion.c src/core/demand.c src/core/branches.c src/core/branch_jobs.c
     src/core/counter.c src/core/counter_walk.c src/core/pennants.c src/core/festival.c)
@@ -42,7 +42,7 @@ add_library(town_view src/render/projection.c src/render/town.c src/render/walk.
     src/render/routines.c src/render/rig_data.c src/render/rig_mood.c src/render/actors.c src/render/school.c
     src/render/fur.c src/render/companions.c src/render/gary.c src/render/life_ring.c
     src/render/hunt.c src/render/net.c src/render/bubble_ride.c src/render/civilian.c src/render/homes.c
-    src/render/rides.c src/render/rides_state.c)
+    src/render/rides.c src/render/rides_state.c src/render/flyby.c src/render/ghost_ship.c)
 target_link_libraries(town_view PUBLIC town_core PkgConfig::RAYLIB)
 add_library(town_play src/editor.c src/story.c src/clearing.c src/clear_brush.c src/ui/clearing.c src/ui/cake.c src/ui/menus.c src/ui/widgets.c
     src/ui/production.c src/ui/story.c src/ui/title.c src/ui/pickups.c
@@ -134,7 +134,7 @@ foreach(asset IN LISTS media)
 endforeach()
 town_asset("packaging/bikini-bottom.png" "assets/desktop/bikini-bottom.png")
 foreach(sprite daves-house meal-faces neighbor-meals moods net-store wanted-poster fields-sign twin-light sunset-light
-               grill-marquee hud-move hud-pantry hud-build festival-pennants
+               grill-marquee hud-move hud-pantry hud-build festival-pennants ghost-ship flying-dutchman
                patrick-rock-lift patrick-rock-sand patrick-builder jelly-trap sand-castle sand-stadium karate-headguard
                sightseeing-camera fresh-bun contest-barbell flower-pot held-bouquet held-perfume
                rear-views civilian-house-rear civilian-fred civilian-yellow civilian-spotted civilian-salmon
@@ -203,15 +203,14 @@ if(BUILD_TESTING)
     # These open a hidden window. A runner without a display skips that part.
     set_tests_properties(boardwalk_play boardwalk_render rides_render PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300)
 
-    # HEX-94: the visit of a ghost ship. The game doesn't use it yet, so only this
-    # test and the review tool below compile it.
-    add_executable(flyby_test tests/flyby_test.c src/render/flyby.c)
-    target_link_libraries(flyby_test PRIVATE town_play)
-    add_test(NAME flyby COMMAND "./flyby_test${CMAKE_EXECUTABLE_SUFFIX}")
+    # HEX-94/95: visits and street pickups.
+    foreach(test flyby drops)
+        add_executable(${test}_test tests/${test}_test.c)
+        target_link_libraries(${test}_test PRIVATE town_play)
+        add_test(NAME ${test} COMMAND "./${test}_test${CMAKE_EXECUTABLE_SUFFIX}")
+    endforeach()
 
-    # Built by name only, never run by CTest or installed. It reads its art from the
-    # source tree, because the game doesn't stage it yet.
-    add_executable(ghost-ship-preview EXCLUDE_FROM_ALL tests/ghost_ship_preview.c src/render/flyby.c)
+    # Built by name only, never run by CTest or installed.
+    add_executable(ghost-ship-preview EXCLUDE_FROM_ALL tests/ghost_ship_preview.c)
     target_link_libraries(ghost-ship-preview PRIVATE town_play)
-    target_compile_definitions(ghost-ship-preview PRIVATE GHOST_SOURCE="${CMAKE_CURRENT_SOURCE_DIR}")
 endif()

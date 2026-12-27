@@ -1,4 +1,5 @@
 #include "render/lighting.h"
+#include "render/flyby.h"
 #include "render/homes.h"
 #include "render/party.h"
 #include "render/scenery.h"
@@ -524,6 +525,12 @@ static void mask_light(const Game *g, const Art *art, Rectangle box, int index, 
     rlPushMatrix();
     rlTranslatef(0,0,.5f);
     draw_light_blockers(g,art,box,index);
+    if (index == MASK_STREET && g->flyby.act) {
+        Captain c = flyby_captain(&g->flyby,g->clock.remainder);
+        art->cast->masking = true;
+        if (c.flight.fade > 0 && c.flight.height < 116) draw_captain(g,art,c);
+        art->cast->masking = false;
+    }
     float m = 24*zoom_scale(g->camera.zoom);
     draw_home_blockers(g,art,homes,(Rectangle){box.x-m,box.y-m,box.width+2*m,box.height+2*m},index);
     for (size_t i = ride; i < homes.count; ++i)
@@ -832,6 +839,24 @@ static void site_ink(const Game *g, const Art *art, const LightScene *scene, Spr
                         city_work_queued(g->city,&g->day,&b->construction),opacity);
 }
 
+static void ship_light(const Game *g, const Art *art, float z, bool ground)
+{
+    if (!g->flyby.ticks) return;
+    Flight s = flyby_ship(&g->flyby,g->clock.remainder);
+    Captain c = flyby_captain(&g->flyby,g->clock.remainder);
+    Vector2 below = cell_screen(g->camera,s.at.x,s.at.y);
+    Vector2 under = cell_screen(g->camera,c.flight.at.x,c.flight.at.y);
+    float pulse = 1+.10f*sinf((g->flyby.ticks-1+g->clock.remainder)*.11f);
+    float low = fmaxf(0,1-c.flight.height/110)*c.flight.fade;
+    Color green = {87,255,140,ground ? 77 : 255};
+    spill(art,below,215*z,110*z,green,(ground ? .55f : .13f)*s.fade*pulse);
+    spill(art,under,(110+60*c.boo)*z,(56+30*c.boo)*z,green,(.40f+.30f*c.boo)*low*(ground ? 1 : .22f));
+    if (!ground && c.boo > 0) {
+        under.y -= (c.flight.height+70*c.size)*z;
+        spill(art,under,150*z,130*z,green,.16f*c.boo);
+    }
+}
+
 void draw_scene_lighting(const Game *g, const Art *art, HomeView homes)
 {
     draw_sky(g->sky_ticks);
@@ -857,12 +882,13 @@ void draw_scene_lighting(const Game *g, const Art *art, HomeView homes)
     Sprite s;
     size_t first = 0;
     while (first < count && !source_sprite(&scene,first,&s)) ++first;
-    if (first == count) return;
+    if (first == count && !g->flyby.ticks) return;
     Rectangle view = view_bounds();
     mask_light(g,art,view,MASK_STREET,homes,homes.count);
     rlSetBlendFactorsSeparate(RL_ONE_MINUS_DST_COLOR,RL_ONE_MINUS_SRC_ALPHA,RL_ZERO,RL_ONE,
                               RL_FUNC_ADD,RL_FUNC_ADD);
     BeginBlendMode(BLEND_CUSTOM_SEPARATE);
+    ship_light(g,art,z,true);
     for (size_t i = first; i < count; ++i)
         if (source_sprite(&scene,i,&s)) illuminate(g,art,&scene,s,night,z,time,GROUND_LIGHT);
     EndBlendMode();
@@ -885,6 +911,7 @@ void draw_scene_lighting(const Game *g, const Art *art, HomeView homes)
     }
     if (masked != none) unmask_light();
     begin_spill();
+    ship_light(g,art,z,false);
     for (size_t i = first; i < count; ++i)
         if (source_sprite(&scene,i,&s) && !s.preview) illuminate(g,art,&scene,s,night,z,time,SOFT_LIGHT);
     EndBlendMode();
