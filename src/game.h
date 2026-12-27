@@ -25,7 +25,8 @@ typedef enum { NO_PANEL, BUILD_PANEL, PAUSE_PANEL, HELP_PANEL, RESET_PANEL,
                    WORKSHOP_PANEL, POLICE_PANEL, LEASH_PANEL, DAILY_PANEL, OUTING_PANEL, FINDS_PANEL,
                       MUSEUM_PANEL, COOKOFF_PANEL, PASSPORT_PANEL, ALLOWANCE_PANEL, CINEMA_PANEL, JAIL_PANEL,
                        SAVE_ERROR_PANEL, BRUSH_PANEL, HOUSES_PANEL, HOUSE_PANEL, CITY_PANEL,
-                        RESTAURANT_PANEL, PLANT_PANEL, COUNTER_PANEL, COUNTER_EDIT_PANEL, PENNANT_PANEL } Panel;
+                        RESTAURANT_PANEL, PLANT_PANEL, COUNTER_PANEL, COUNTER_EDIT_PANEL, PENNANT_PANEL,
+                        WARDROBE_PANEL } Panel;
 typedef enum { SANDBOX, STORY } Mode;
 typedef enum { SLOT_FREE, SLOT_SAVED, SLOT_INVALID } SlotState;
 typedef struct { SlotState state; FirstDay day; } SaveSlot;
@@ -82,7 +83,8 @@ typedef enum {
     ACT_GIFT_EXPANSION, ACT_GIFT_MOVE, ACT_GIFT_PAGE, ACT_FIND_POT, ACT_GARDEN_PAGE,
     ACT_FESTIVAL_ACCEPT, ACT_FESTIVAL_LOG, ACT_FESTIVAL_STOP, ACT_FESTIVAL_CANCEL,
     ACT_FESTIVAL_CLAIM, ACT_FESTIVAL_STORAGE,
-    ACT_PENNANT_MOVE, ACT_PENNANT_STORE, ACT_PENNANT_RESTORE
+    ACT_PENNANT_MOVE, ACT_PENNANT_STORE, ACT_PENNANT_RESTORE,
+    ACT_OUTFITS, ACT_WEAR, ACT_TUXEDO_PANEL, ACT_TUXEDO_START, ACT_TUXEDO_CLAIM
 } ActionType;
 enum { CITY_GROWTH, CITY_DEMAND, CITY_SHOPS, CITY_PROJECTS, CITY_TABS, CITY_ROWS = 4 };
 enum { PROJECT_MENU, PROJECT_LOG, PROJECT_CANCEL };
@@ -231,7 +233,7 @@ typedef struct {
     unsigned long long lesson_start;
     unsigned lesson_seed;
     bool spar_preview;
-    bool movie_preview, stash_preview;
+    bool movie_preview, stash_preview, tuxedo_preview;
     Panel work_return, outing_return, museum_return, event_return;
     int allowance_line;
     unsigned long long allowance_start; // Live tick of this line, including a replay.
@@ -297,6 +299,9 @@ typedef struct {
     } overview;
     int level_ticks;
     int discovery, discovery_ticks;
+    int new_outfit; // Outfit + 1 on the discovery board, or zero for a recipe.
+    uint32_t outfits_seen; // Announced, or owned already when the town was opened.
+    int wardrobe; // Resident whose outfits are shown.
     int book_product, sale_food, sale_quantity, sale_stock;
     int pantry_page, book_page, book_depth, book_history[FOOD_COUNT];
     bool selling;

@@ -12,7 +12,7 @@ static bool willing(const Game *g, int who)
     if (!resident_available(g,who) || w->phase != STROLL || w->offsite || w->at_work ||
         w->lifting || w->lagoon_guest || w->approach || w->teleport || w->build_site ||
         g->lagoon_walker == who+1 || (!aboard && d->visits[who]) || day_trip(d,who) >= 0 ||
-        day_working(d,who) || d->work[who].phase != WORK_IDLE || (!aboard && reacting(g,who)) ||
+        day_working(d,who) || day_errand(d,who)->phase != WORK_IDLE || (!aboard && reacting(g,who)) ||
         (!aboard && (g->focus_left > 0 || g->activity_open) && g->focus_who == who)) return false;
 
     // Unclaimed shared jobs can outlive their timers and the trip home.

@@ -253,7 +253,7 @@ static void complain(Game *g, EncounterKind kind, bool home)
 static bool unobscured_walker(const Game *g, int who)
 {
     Vector2 pos = g->walkers[who].position;
-    return on_walk(g,who) && g->day.work[who].phase == WORK_IDLE &&
+    return on_walk(g,who) && day_errand(&g->day,who)->phase == WORK_IDLE &&
            !walk_obscured(&g->town,project(pos.x,pos.y));
 }
 

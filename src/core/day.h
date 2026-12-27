@@ -102,6 +102,7 @@ enum { FIELDS_TICKS = 180 * SIM_HZ, COUNT_TICKS = 300 * SIM_HZ, DANCE_TICKS = 12
 // time scales are kept at the save boundary so older towns retain progress.
 enum { MOVIE_TICKS = 45*60*SIM_HZ, MARS_TICKS = 30*60*SIM_HZ, CINEMA_PRICE = 1600, CHUM_PRICE = 500 };
 enum { GENE_RENT_TICKS = 28800*SIM_HZ, GENE_JOB_TICKS = 60*60*SIM_HZ };
+enum { TUXEDO_TICKS = 60*60*SIM_HZ };
 enum { JAIL_LEVEL = 18, JAIL_PRICE = 12000, MAN_RAY_RENT_TICKS = 86400*SIM_HZ,
        MAN_RAY_JOB_TICKS = 60*60*SIM_HZ };
 // Each household waits for the one before it, starting with Harry's.
@@ -296,6 +297,7 @@ typedef struct {
     int museum_visit, museum_done, museum_cooldown;
     uint32_t stamps; // Town Passport: bit 0 is level 11. Independent of level-up pay.
     uint32_t outfits, outfits_worn; // Bit per Outfit, see outfits.h.
+    IndoorJob tuxedo; // Squidward's search at home. The fixed image refuses him indoors, so it isn't in work[].
 } FirstDay;
 
 Cell find_cell(const GroundFind *item);
@@ -445,7 +447,15 @@ bool day_movie_start(FirstDay *day);
 Payout movie_reward(void);
 bool day_stash_start(FirstDay *day);
 Payout stash_reward(void);
+bool day_tuxedo_offered(const FirstDay *day); // Until he has it and the search is paid.
+bool day_tuxedo_start(FirstDay *day);
+bool day_tuxedo_claim(FirstDay *day, Payout *paid);
+Payout tuxedo_reward(void);
+bool day_tuxedo_running(const FirstDay *day); // On his way or searching.
+// The job a resident is on or hasn't been paid for. Usually their work slot.
+const IndoorJob *day_errand(const FirstDay *day, int who);
 bool day_work_enter(FirstDay *day, int who);
+bool day_work_blocked(FirstDay *day, int who); // Counts a tick without a way through. True at the limit.
 void day_work_abandon(FirstDay *day, int who);
 // Sandy owns the shared timer and pickup. SpongeBob is busy only until completion.
 bool day_spar_start(FirstDay *day);

@@ -7,7 +7,7 @@
 
 // One job per resident, a trip and moment per leader, plus the outing,
 // leash, two destinations, beach, school, lab and Police Station.
-enum { MAX_CHOICES = 9, BUBBLE = 64, MAX_ACTIVITIES = RESIDENT_COUNT + 2*TRIP_COUNT + 8 };
+enum { MAX_CHOICES = 10, BUBBLE = 64, MAX_ACTIVITIES = RESIDENT_COUNT + 2*TRIP_COUNT + 8 };
 static const int leaders[TRIP_COUNT] = {SPONGEBOB,PATRICK};
 
 typedef struct { Action act; int ticks, total; bool timed; } Activity;
@@ -271,13 +271,18 @@ static void reward_at(Ui *ui, Rectangle box, Action act, bool detached)
     ui_image(ui,ui->art->ui[UI_BUBBLE],around(p,2*r,2*r),ColorAlpha(tint,.82f),false);
     DrawRing(p,r-2*scale,r,0,360,48,tint);
     DrawRing(p,r-7*scale,r-4*scale,207,250,10,tint);
+    bool tuxedo = act.type == ACT_TUXEDO_CLAIM;
     Texture2D prize = act.type == ACT_STASH_CLAIM ? ui->art->food[SEA_SALT] :
                       act.type == ACT_COOKOFF_CLAIM ? ui->art->food[BURGER] : ui->art->ui[icon];
     bool portrait = detached && (act.type == ACT_WORK_CLAIM || act.type == ACT_FISH_CLAIM ||
                                  act.type == ACT_MOMENT_CLAIM);
     if (portrait) reward_portrait(ui,act.value,p,r,tint);
+    else if (tuxedo) {
+        DrawCircleV(p,.88f*r,UI_SEA);
+        outfit_icon(ui,SQUIDWARD,OUTFIT_TUXEDO,around(p,r*1.3f,r*1.5f),tint);
+    }
     else ui_image(ui,prize,around(p,r*1.4f,r*1.4f),tint,true);
-    if (portrait || bonus || icon != UI_XP) {
+    if (!tuxedo && (portrait || bonus || icon != UI_XP)) {
         UiImage extra = bonus ? UI_JELLY : UI_XP;
         Vector2 badge = {p.x+14*scale,p.y+12*scale};
         if (portrait) {
@@ -315,7 +320,7 @@ static void timer_at(Ui *ui, Rectangle box, Action act, int ticks, int total)
     if (!ui->draw) return;
 
     Color accent = act.type == ACT_WORK_PANEL || act.type == ACT_MOVIE_PANEL ||
-                   act.type == ACT_STASH_PANEL ? UI_HONEY : UI_AQUA;
+                   act.type == ACT_STASH_PANEL || act.type == ACT_TUXEDO_PANEL ? UI_HONEY : UI_AQUA;
     DrawRectangleRounded(pill,1,12,UI_SEA);
     DrawRectangleRoundedLinesEx(pill,1,12,(hot ? 4 : 2)*scale,hot ? WHITE : accent);
     Vector2 portrait = {p.x-31*scale,p.y};
@@ -537,19 +542,24 @@ static int choices_for(const Game *g, Choice choices[MAX_CHOICES])
         int kind = who == SQUIDWARD ? COMPLAINT : DRIVING;
         choices[count++] = (Choice){who == PUFF ? "School activities" : school_name(kind),{ACT_SCHOOL_PANEL,kind}};
     }
+    if (who == SQUIDWARD && day_tuxedo_offered(&g->day))
+        choices[count++] = (Choice){"Look for Old Tuxedo",{ACT_TUXEDO_PANEL,SQUIDWARD}};
     if (who == SPONGEBOB)
         for (int kind = LEASH_GARY; kind < LEASH_COUNT; ++kind)
             if (day_leash_unlocked(&g->day,kind))
                 choices[count++] = (Choice){leash_title(kind),{ACT_LEASH_PANEL,kind}};
     if (count < MAX_CHOICES && (who == SPONGEBOB || who == PATRICK) && day_present(&g->day,PATRICK))
         choices[count++] = (Choice){"Movie or Mars",{ACT_OUTING_PANEL,0}};
+    int list[OUTFIT_COUNT];
+    if (count < MAX_CHOICES && outfits_shown(&g->day,who,list))
+        choices[count++] = (Choice){"Outfits",{ACT_OUTFITS,who}};
     return count;
 }
 
 static int row_height(int count)
 {
     // Fit even the full SpongeBob menu between the banner and bottom controls.
-    return count == MAX_CHOICES ? 37 : count == 8 ? 42 : count == 7 ? 48 : 54;
+    return count == MAX_CHOICES ? 33 : count == 9 ? 37 : count == 8 ? 42 : count == 7 ? 48 : 54;
 }
 
 void pin_activity_popup(Game *g)
@@ -615,7 +625,7 @@ static bool cooldown_line(const Ui *ui, Action act, Vector2 p, int size)
 {
     if (act.type == ACT_KAREN || act.type == ACT_FIND || act.type == ACT_BRANCH_FIND || act.type == ACT_BEACH_PANEL ||
         act.type == ACT_SCHOOL_PANEL || act.type == ACT_LAB_PANEL ||
-        act.type == ACT_WORKSHOP || act.type == ACT_POLICE) return false;
+        act.type == ACT_WORKSHOP || act.type == ACT_POLICE || act.type == ACT_OUTFITS) return false;
     const Game *g = ui->game;
     const FirstDay *day = &g->day;
     if (act.type == ACT_ALLOWANCE) {
@@ -671,6 +681,12 @@ static bool cooldown_line(const Ui *ui, Action act, Vector2 p, int size)
         ui_text(ui,ui->art->title,line,p,size,UI_HONEY);
         return true;
     }
+    if (act.type == ACT_TUXEDO_PANEL) {
+        IndoorJob job = day->tuxedo;
+        if (job.phase == WORK_IDLE) return false;
+        ui_text(ui,ui->art->title,job.phase == WORK_READY ? "Collect reward" : "On the way",p,size,UI_HONEY);
+        return true;
+    }
     int who = act.value;
     bool fields = act.type == ACT_FIELDS;
     bool fish = act.type == ACT_FISH_PANEL || fields;
@@ -716,13 +732,14 @@ static void popup(Ui *ui)
                 ui_fit(f,resident_names[who],24,box.width-24),UI_HONEY);
     }
     int step = row_height(count);
-    int offset = step < 40 ? 8 : 10, status_size = step < 40 ? 15 : 18;
+    int offset = step < 36 ? 7 : step < 40 ? 8 : 10, status_size = step < 36 ? 14 : step < 40 ? 15 : 18;
     for (int i = 0; i < count; ++i) {
         Choice c = choices[i];
         Rectangle row = {box.x+7,box.y+34+i*step,box.width-14,step-(count >= 8 ? 2 : 5)};
         bool blocked = c.act.type == ACT_WORK_PANEL &&
                        ((who == DAVE && g->day.movie) || (who == PATRICK && g->day.stash) ||
                          (who == JUDY && g->day.museum_visit) || contest_member(&g->day,who) ||
+                         (who == SQUIDWARD && g->day.tuxedo.phase != WORK_IDLE) ||
                          allowance_member(&g->day,who));
         bool hot = !blocked && ui_hover(ui,row);
         if (hot) ui->act = c.act;
@@ -734,6 +751,9 @@ static void popup(Ui *ui)
         Vector2 image = {row.x+26,p.y};
         if (c.act.type == ACT_OUTING_PANEL) outing_portraits(ui,image,icon,WHITE);
         else if (c.act.type == ACT_LEASH_PANEL) leash_portrait(ui,c.act.value,image,icon,WHITE);
+        else if (c.act.type == ACT_TUXEDO_PANEL || c.act.type == ACT_OUTFITS)
+            outfit_icon(ui,who,c.act.type == ACT_OUTFITS ? outfit_worn(&g->day,who) : OUTFIT_TUXEDO,
+                        around(image,icon,row.height-2),WHITE);
         else ui_image(ui,choice_icon(ui,c.act),around(image,icon,icon),WHITE,true);
         Font f = ui->art->title;
         Vector2 line = {p.x+12,p.y+offset};
@@ -749,7 +769,7 @@ static void popup(Ui *ui)
             if (b) c.label = TextFormat("Find %s %d",chain_name(b->station),b->number);
         }
         ui_text(ui,f,c.label,(Vector2){p.x+12,p.y-(timed ? offset : 0)},
-                ui_fit(f,c.label,timed ? (step < 40 ? 18 : 21) : 25,151),hot ? WHITE : UI_CREAM);
+                ui_fit(f,c.label,timed ? (step < 36 ? 17 : step < 40 ? 18 : 21) : 25,151),hot ? WHITE : UI_CREAM);
         if (!blocked) ui_text(ui,f,">",(Vector2){p.x+98,p.y},24,UI_HONEY);
     }
 }
@@ -768,7 +788,7 @@ void activity_hud_avoiding(Ui *ui, const Rectangle *pickups, int count)
     bool gift = day_police_ready(d);
     bool active = gift || g->activity_open || d->moments || d->beach.kind || d->lagoon.phase || g->lagoon_walker ||
                   d->school.kind || d->lab_ticks || d->outing.kind ||
-                  d->leash.kind || d->tiki.phase != TIKI_HOME || d->trips[0].members || d->trips[1].members;
+                  d->leash.kind || d->tuxedo.phase != WORK_IDLE || d->tiki.phase != TIKI_HOME || d->trips[0].members || d->trips[1].members;
     for (int i = 0; i < RESIDENT_COUNT && !active; ++i) active = d->work[i].phase != WORK_IDLE;
     if (!active) return;
     Layout layout = {.pickups=count};
@@ -856,6 +876,12 @@ void activity_hud_avoiding(Ui *ui, const Rectangle *pickups, int count)
         }
         if ((d->moments & (1 << who)) && resident_available(g,who))
             reward(ui,&layout,resident_anchor(g,who),(Action){ACT_MOMENT_CLAIM,who});
+    }
+    if (d->tuxedo.phase != WORK_IDLE) {
+        Rectangle house = building(g,SQUIDWARD_LOT);
+        if (d->tuxedo.phase == WORK_READY) reward(ui,&layout,house,(Action){ACT_TUXEDO_CLAIM,SQUIDWARD});
+        else timer(ui,&layout,house,(Action){ACT_TUXEDO_PANEL,SQUIDWARD},d->tuxedo.ticks,
+                   d->tuxedo.phase == WORK_INSIDE ? TUXEDO_TICKS : 0);
     }
     if (d->outing.kind) {
         int kind = d->outing.kind;

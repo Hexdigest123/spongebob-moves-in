@@ -10,6 +10,7 @@
  * A town without any part keeps the older format byte for byte. */
 #include "core/day_codec.h"
 #include "core/outfits.h"
+#include <limits.h>
 #include <string.h>
 
 enum { IMAGE_AT = 8, PART_HEADER = 8 };
@@ -52,6 +53,22 @@ static bool read_outfits(FirstDay *day, const uint8_t *data, size_t size)
     return day->outfits != 0;
 }
 
+// TUXE: LE32 phase and ticks of Squidward's search.
+static size_t write_tuxedo(const FirstDay *day, uint8_t *data)
+{
+    if (day->tuxedo.phase == WORK_IDLE) return 0;
+    put32(data, (uint32_t)day->tuxedo.phase);
+    put32(data + 4, (uint32_t)day->tuxedo.ticks);
+    return 8;
+}
+
+static bool read_tuxedo(FirstDay *day, const uint8_t *data, size_t size)
+{
+    if (size != 8 || get32(data) > INT_MAX || get32(data + 4) > INT_MAX) return false;
+    day->tuxedo = (IndoorJob){(int)get32(data), (int)get32(data + 4)};
+    return day->tuxedo.phase != WORK_IDLE;
+}
+
 typedef struct {
     char tag[5];
     // Returns the number of bytes, or zero when there's nothing to keep.
@@ -61,10 +78,11 @@ typedef struct {
 
 // Append new parts. Raise DAY_PART_BYTES in day_codec.h if they need more room.
 static const DayPart parts[] = {
-    {"OUTF", write_outfits, read_outfits}
+    {"OUTF", write_outfits, read_outfits},
+    {"TUXE", write_tuxedo, read_tuxedo}
 };
 enum { PART_COUNT = (int)(sizeof parts / sizeof *parts) };
-_Static_assert(IMAGE_AT + 4 + PART_COUNT * PART_HEADER + 8 + 4 <= DAY_PART_BYTES, "Make room for every part");
+_Static_assert(IMAGE_AT + 4 + PART_COUNT * PART_HEADER + 8 + 8 + 4 <= DAY_PART_BYTES, "Make room for every part");
 
 /* ---- the wrapper ---------------------------------------------------------- */
 

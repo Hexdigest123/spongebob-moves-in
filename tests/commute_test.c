@@ -376,6 +376,73 @@ static void blocked(void)
     CHECK(game.day.visits[SPONGEBOB] == -1 && !day_work_claim(&game.day,SPONGEBOB,NULL));
 }
 
+static void closet(void)
+{
+    game = (Game){.mode=STORY,.drag_food=-1,.panel=WARDROBE_PANEL,.fast=true};
+    day_init(&game.day);
+    game.day.lots[PINEAPPLE_LOT] = (Cell){24,17};
+    game.day.lots[SQUIDWARD_LOT] = (Cell){16,17};
+    CHECK(day_town(&game.day,&game.town));
+    game.neighbors[KRABS] = (Cell){10,10};
+    game.neighbors[SPONGEBOB] = (Cell){25,10};
+    game.neighbors[SQUIDWARD] = (Cell){22,19};
+    game.meals[KRABS].left = game.meals[SPONGEBOB].left = 3*TRIP_LIMIT;
+    walk_reset(&game);
+    CHECK(day_tuxedo_start(&game.day));
+}
+
+// Squidward's search isn't in his work slot, but it takes the same way through his own door.
+static void search(void)
+{
+    closet();
+    Walker *w = &game.walkers[SQUIDWARD];
+    IndoorJob *job = &game.day.tuxedo;
+    game.day.visits[SQUIDWARD] = -1; // The rent has to wait.
+    int steps = 0;
+    for (int i = 0; i < TRIP_LIMIT && job->phase == WORK_GOING; ++i) {
+        CHECK(!job->ticks && !day_away(&game.day,SQUIDWARD));
+        Vector2 p = w->position;
+        walk_step(&game,1);
+        CHECK(!w->teleport && hypotf(w->position.x-p.x,w->position.y-p.y) < .5f);
+        steps += w->phase == RETURN_HOME;
+    }
+    CHECK(steps > SIM_HZ && w->at_work && !w->venue && game.dirty);
+    CHECK(job->phase == WORK_INSIDE && job->ticks == TUXEDO_TICKS && !resident_available(&game,SQUIDWARD));
+    CHECK(game.day.work[SQUIDWARD].phase == WORK_IDLE);
+    CHECK(street_at_door(w->cell,game.town.objects[day_lot_index(&game.day,SQUIDWARD_LOT)]));
+
+    // Move and turn the house around him, then load the town again.
+    int index = day_lot_index(&game.day,SQUIDWARD_LOT);
+    Vector2 door = w->position;
+    CHECK(day_move_facing(&game.day,&game.town,index,(Cell){10,17},true));
+    walk_layout_changed(&game,MOAI);
+    CHECK(w->at_work && w->position.x != door.x);
+    door = w->position;
+    walk_reset(&game);
+    CHECK(w->at_work && w->position.x == door.x && w->position.y == door.y);
+    walk_step(&game,TRIP_LIMIT);
+    CHECK(w->at_work && job->ticks == TUXEDO_TICKS && game.day.visits[SQUIDWARD] == -1);
+
+    CHECK(day_step(&game.day,TUXEDO_TICKS) && job->phase == WORK_READY);
+    walk_step(&game,1);
+    CHECK(w->phase == EXIT_HOUSE && w->position.x == door.x && w->position.y == door.y);
+    walk_step(&game,DOOR_TICKS);
+    CHECK(w->phase == STROLL && !w->at_work && resident_available(&game,SQUIDWARD));
+    for (int i = 0; i < TRIP_LIMIT && game.day.visits[SQUIDWARD] < 0; ++i) walk_step(&game,1);
+    CHECK(game.day.visits[SQUIDWARD] == VISIT_TICKS && job->phase == WORK_READY && day_tuxedo_claim(&game.day,NULL));
+
+    // Without a way through he gives up, and can be sent again.
+    closet();
+    wall();
+    walk_step(&game,TRIP_LIMIT-1);
+    CHECK(job->ticks == TRIP_LIMIT-1 && work_valid(&game.day));
+    walk_reset(&game);
+    game.dirty = false;
+    walk_step(&game,1);
+    CHECK(job->phase == WORK_IDLE && !job->ticks && game.dirty && !game.day.outfits);
+    CHECK(!day_tuxedo_claim(&game.day,NULL) && day_tuxedo_start(&game.day));
+}
+
 static void simultaneous(void)
 {
     setup(KRABS);
@@ -741,5 +808,6 @@ int main(void)
     turn_party();
     turn_dave();
     blocked();
+    search();
     return 0;
 }

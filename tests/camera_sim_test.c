@@ -176,6 +176,7 @@ static unsigned frame(Game *g)
     story_build_step(g,production_ticks(1,g->fast));
     g->party_ticks = party_active(g) ? g->party_ticks+1 : 0;
     encounter_step(g,1);
+    story_outfits(g);
     return refreshed;
 }
 

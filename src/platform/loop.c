@@ -213,6 +213,7 @@ static bool launch(Game *game, SavePaths *paths, Mixer *mixer, Art *art) {
     return false;
   }
   game->city = paths->city;
+  game->outfits_seen = game->day.outfits;
   game->town_slot = number;
   game->mode = STORY;
   game->fast = game->day.saved_fast;
@@ -481,8 +482,8 @@ int run_game(void) {
             &game,
             "No room to spar. Clear a spot by the Treedome and try again.");
       for (int i = 0; i < RESIDENT_COUNT; ++i) {
-        if (before.work[i].phase != WORK_GOING ||
-            game.day.work[i].phase != WORK_IDLE)
+        if (day_errand(&before, i)->phase != WORK_GOING ||
+            day_errand(&game.day, i)->phase != WORK_IDLE)
           continue;
         editor_message(
             &game,
@@ -588,6 +589,8 @@ int run_game(void) {
           game.cue = CUE_READY;
         if (before.lab_ticks > 0 && game.day.lab_ticks < 0)
           game.cue = CUE_READY;
+        if (before.tuxedo.phase != WORK_READY && game.day.tuxedo.phase == WORK_READY)
+          game.cue = CUE_READY;
         for (int i = 0; i < JOB_COUNT; ++i)
           if (before.kitchen.jobs[i].ticks && !game.day.kitchen.jobs[i].ticks)
             game.cue = CUE_READY;
@@ -611,6 +614,7 @@ int run_game(void) {
           restaurant_ready_cue(&game, restaurant_ready);
       }
       restaurant_order_call(&game, ticks, opened);
+      story_outfits(&game);
       if (game.panel == ALLOWANCE_PANEL && game.allowance_line == ALLOWANCE_LINES-1 &&
           game.cue == CUE_NONE) {
         unsigned long long frame = game.clock.ticks - game.allowance_start;
