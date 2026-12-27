@@ -591,6 +591,9 @@ int run_game(void) {
           game.cue = CUE_READY;
         if (before.tuxedo.phase != WORK_READY && game.day.tuxedo.phase == WORK_READY)
           game.cue = CUE_READY;
+        for (int i = 0; i < OUTFIT_JOB_COUNT; ++i)
+          if (before.outfit_jobs[i].phase != WORK_READY && game.day.outfit_jobs[i].phase == WORK_READY)
+            game.cue = CUE_READY;
         for (int i = 0; i < JOB_COUNT; ++i)
           if (before.kitchen.jobs[i].ticks && !game.day.kitchen.jobs[i].ticks)
             game.cue = CUE_READY;

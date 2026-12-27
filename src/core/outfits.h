@@ -19,6 +19,27 @@ typedef struct {
 } OutfitDef;
 extern const OutfitDef outfit_defs[OUTFIT_COUNT];
 
+// What he asks for now and then while he wears it, on top of his usual wishes.
+typedef struct {
+    int food;         // Something he never orders otherwise. Not the Kelp Shake, which is counted by itself.
+    Payout reward;    // Instead of the dish's usual price
+    const char *line;
+} OutfitWish;
+const OutfitWish *outfit_wish(int outfit); // NULL without one
+enum { SPECIAL_ODDS = 4 }; // One wish in so many
+
+// A job that's on offer only while the outfit is worn.
+enum { JOB_WANDER = -2, JOB_KRUSTY_KRAB = -1 };
+typedef struct {
+    int did;          // Tasks.csv. Saves keep this number.
+    int outfit;
+    const char *name;
+    int place;        // Lot where he goes in, or one of the two above
+    int ticks;
+    Payout reward;
+} OutfitJobDef;
+extern const OutfitJobDef outfit_job_defs[OUTFIT_JOB_COUNT];
+
 bool outfits_valid(const FirstDay *day);
 bool outfit_owned(const FirstDay *day, int outfit);
 int outfit_worn(const FirstDay *day, int who);        // -1 in their usual clothes

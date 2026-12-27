@@ -104,7 +104,7 @@ static const char *showtime(const Game *g, bool pair)
     int wait = pair ? o->cooldown[MOVIE_NIGHT-1] : d->movie_cooldown;
     if (wait) return TextFormat("Next show in %s",ui_countdown(ui_job_eta(g,wait)));
     if (pair && (!ui_activity_available(g,SPONGEBOB) || !ui_activity_available(g,PATRICK) ||
-                 d->work[SPONGEBOB].phase || d->work[PATRICK].phase)) return "Waiting for both friends";
+                 day_errand(d,SPONGEBOB)->phase || day_errand(d,PATRICK)->phase)) return "Waiting for both friends";
     if (!pair && !ui_activity_available(g,DAVE)) return "Dave is busy";
     return TextFormat("%s at %dx",ui_countdown(ui_job_eta(g,MOVIE_TICKS)),g->fast ? 20 : 1);
 }

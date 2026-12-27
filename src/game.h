@@ -84,7 +84,8 @@ typedef enum {
     ACT_FESTIVAL_ACCEPT, ACT_FESTIVAL_LOG, ACT_FESTIVAL_STOP, ACT_FESTIVAL_CANCEL,
     ACT_FESTIVAL_CLAIM, ACT_FESTIVAL_STORAGE,
     ACT_PENNANT_MOVE, ACT_PENNANT_STORE, ACT_PENNANT_RESTORE,
-    ACT_OUTFITS, ACT_WEAR, ACT_TUXEDO_PANEL, ACT_TUXEDO_START, ACT_TUXEDO_CLAIM
+    ACT_OUTFITS, ACT_WEAR, ACT_TUXEDO_PANEL, ACT_TUXEDO_START, ACT_TUXEDO_CLAIM,
+    ACT_OUTFIT_JOB, ACT_OUTFIT_JOB_START, ACT_OUTFIT_JOB_CLAIM
 } ActionType;
 enum { CITY_GROWTH, CITY_DEMAND, CITY_SHOPS, CITY_PROJECTS, CITY_TABS, CITY_ROWS = 4 };
 enum { PROJECT_MENU, PROJECT_LOG, PROJECT_CANCEL };
@@ -234,6 +235,7 @@ typedef struct {
     unsigned lesson_seed;
     bool spar_preview;
     bool movie_preview, stash_preview, tuxedo_preview;
+    int outfit_job; // Row of outfit_job_defs + 1 in the job panel, or zero.
     Panel work_return, outing_return, museum_return, event_return;
     int allowance_line;
     unsigned long long allowance_start; // Live tick of this line, including a replay.
@@ -300,6 +302,8 @@ typedef struct {
     int level_ticks;
     int discovery, discovery_ticks;
     int new_outfit; // Outfit + 1 on the discovery board, or zero for a recipe.
+    int special_wish; // Resident + 1 whose outfit's wish is on that board, or zero.
+    unsigned wishes_seen; // Bit per resident whose special wish has been on it.
     uint32_t outfits_seen; // Announced, or owned already when the town was opened.
     int wardrobe; // Resident whose outfits are shown.
     int book_product, sale_food, sale_quantity, sale_stock;

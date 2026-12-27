@@ -105,6 +105,7 @@ void task_panel(Ui *ui);
 Action ui_producer_target(const Game *g, int food, int *seconds);
 bool task_branch_target(const Game *g, int index);
 void dialogue_panel(Ui *ui);
+void ui_sentence(const Ui *ui, const char *text, Rectangle box, float size, Color fill);
 void level_panel(Ui *ui);
 void passport_panel(Ui *ui);
 void daily_panel(Ui *ui);
@@ -129,12 +130,15 @@ void workshop_panel(Ui *ui);
 void police_panel(Ui *ui);
 void fields_chase(Ui *ui, TownCamera camera);
 void work_panel(Ui *ui);
+const char *errand_name(const FirstDay *day, int who); // The job a resident is on, for status lines.
 void wardrobe_panel(Ui *ui);
 // The one place that picks and proportions the picture of an outfit. -1 is the usual clothes.
 // Both stand on the bottom edge of the box. Icons only show the upper part, or Squidward
 // would be a thin line.
 void outfit_portrait(const Ui *ui, int who, int outfit, Rectangle box, Color tint);
 void outfit_icon(const Ui *ui, int who, int outfit, Rectangle box, Color tint);
+// The name of an outfit or its job around a point. A long one takes two lines.
+void outfit_label(const Ui *ui, const char *text, Vector2 center, float size, float width, Color fill);
 Action wardrobe_card(const Game *g, int index); // Click or number key. Card 0 is the usual clothes.
 Action wardrobe_tab(const Game *g, int step);
 void cinema_panel(Ui *ui);

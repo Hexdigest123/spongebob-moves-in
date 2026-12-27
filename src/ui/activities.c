@@ -259,6 +259,9 @@ static void reward_at(Ui *ui, Rectangle box, Action act, bool detached)
                       spar_reward() : work_reward(act.value);
         icon = paid.coins ? UI_COINS : paid.jelly ? UI_JELLY : UI_XP;
     }
+    // The outfit tells whose reward it is, on the map and in the HUD.
+    const OutfitJobDef *job = act.type == ACT_OUTFIT_JOB_CLAIM ? &outfit_job_defs[act.value] : NULL;
+    if (job) icon = UI_COINS;
     float phase = (float)fmod((g->clock.ticks+g->clock.remainder)*2.5/SIM_HZ,2*PI)
                   + act.value + act.type*1.7f;
     float scale = box.width/BUBBLE;
@@ -277,9 +280,11 @@ static void reward_at(Ui *ui, Rectangle box, Action act, bool detached)
     bool portrait = detached && (act.type == ACT_WORK_CLAIM || act.type == ACT_FISH_CLAIM ||
                                  act.type == ACT_MOMENT_CLAIM);
     if (portrait) reward_portrait(ui,act.value,p,r,tint);
-    else if (tuxedo) {
+    else if (tuxedo || job) {
+        int outfit = job ? job->outfit : OUTFIT_TUXEDO;
         DrawCircleV(p,.88f*r,UI_SEA);
-        outfit_icon(ui,SQUIDWARD,OUTFIT_TUXEDO,around(p,r*1.3f,r*1.5f),tint);
+        outfit_icon(ui,outfit_defs[outfit].who,outfit,around(p,r*1.3f,r*1.5f),tint);
+        portrait = job != NULL; // With the coins as a badge.
     }
     else ui_image(ui,prize,around(p,r*1.4f,r*1.4f),tint,true);
     if (!tuxedo && (portrait || bonus || icon != UI_XP)) {
@@ -319,14 +324,17 @@ static void timer_at(Ui *ui, Rectangle box, Action act, int ticks, int total)
     if (hot) ui->act = act;
     if (!ui->draw) return;
 
-    Color accent = act.type == ACT_WORK_PANEL || act.type == ACT_MOVIE_PANEL ||
+    Color accent = act.type == ACT_WORK_PANEL || act.type == ACT_MOVIE_PANEL || act.type == ACT_OUTFIT_JOB ||
                    act.type == ACT_STASH_PANEL || act.type == ACT_TUXEDO_PANEL ? UI_HONEY : UI_AQUA;
     DrawRectangleRounded(pill,1,12,UI_SEA);
     DrawRectangleRoundedLinesEx(pill,1,12,(hot ? 4 : 2)*scale,hot ? WHITE : accent);
     Vector2 portrait = {p.x-31*scale,p.y};
     if (act.type == ACT_OUTING_PANEL) outing_portraits(ui,portrait,32*scale,WHITE);
     else if (act.type == ACT_LEASH_PANEL) leash_portrait(ui,act.value,portrait,33*scale,WHITE);
-    else if (act.type == ACT_ALLOWANCE) ui_image(ui,ui->art->people[PEARL],around(portrait,34*scale,34*scale),WHITE,false);
+    else if (act.type == ACT_OUTFIT_JOB) {
+        int outfit = outfit_job_defs[act.value].outfit;
+        outfit_icon(ui,outfit_defs[outfit].who,outfit,around(portrait,34*scale,36*scale),WHITE);
+    } else if (act.type == ACT_ALLOWANCE) ui_image(ui,ui->art->people[PEARL],around(portrait,34*scale,34*scale),WHITE,false);
     else {
         int who = act.type == ACT_SCHOOL_PANEL ? PUFF : act.value;
         Texture2D person = ui->art->people[who];
@@ -625,9 +633,22 @@ static bool cooldown_line(const Ui *ui, Action act, Vector2 p, int size)
 {
     if (act.type == ACT_KAREN || act.type == ACT_FIND || act.type == ACT_BRANCH_FIND || act.type == ACT_BEACH_PANEL ||
         act.type == ACT_SCHOOL_PANEL || act.type == ACT_LAB_PANEL ||
-        act.type == ACT_WORKSHOP || act.type == ACT_POLICE || act.type == ACT_OUTFITS) return false;
+        act.type == ACT_WORKSHOP || act.type == ACT_POLICE) return false;
     const Game *g = ui->game;
     const FirstDay *day = &g->day;
+    if (act.type == ACT_OUTFITS) {
+        // Its jobs are in the wardrobe, so the row has to mention them.
+        int current = day_outfit_job(day,act.value), count = 0;
+        for (int i = 0; i < OUTFIT_JOB_COUNT; ++i)
+            count += outfit_defs[outfit_job_defs[i].outfit].who == act.value && day_outfit_job_open(day,i);
+        if (!count && current < 0) return false;
+        IndoorJob job = current < 0 ? (IndoorJob){0} : day->outfit_jobs[current];
+        const char *line = job.phase == WORK_READY ? "Collect reward" : job.phase == WORK_GOING ? "On the way" :
+                           job.phase ? TextFormat("%s left",ui_countdown(ui_job_eta(g,job.ticks))) :
+                           TextFormat("%d %s in this outfit",count,count == 1 ? "job" : "jobs");
+        ui_text(ui,ui->art->title,line,p,ui_fit(ui->art->title,line,size,151),UI_HONEY);
+        return true;
+    }
     if (act.type == ACT_ALLOWANCE) {
         IndoorJob job = day->work[PEARL];
         int ticks = job.phase ? job.ticks : day->cooldown[PEARL];
@@ -657,7 +678,7 @@ static bool cooldown_line(const Ui *ui, Action act, Vector2 p, int size)
         } else {
             if (!job->cooldown[0] && !job->cooldown[1]) return false;
             bool free = ui_activity_available(g,SPONGEBOB) && ui_activity_available(g,PATRICK) &&
-                        day->work[SPONGEBOB].phase == WORK_IDLE && day->work[PATRICK].phase == WORK_IDLE;
+                        day_errand(day,SPONGEBOB)->phase == WORK_IDLE && day_errand(day,PATRICK)->phase == WORK_IDLE;
             for (int kind = MOVIE_NIGHT; kind < OUTING_COUNT; ++kind) {
                 Vector2 at = {p.x+(kind == MOVIE_NIGHT ? -40 : 40),p.y};
                 const char *name = kind == MOVIE_NIGHT ? "Reef" : "Mars";
@@ -704,9 +725,9 @@ static bool cooldown_line(const Ui *ui, Action act, Vector2 p, int size)
     team = ui_job_eta(g,team);
     if (!ticks && !team) return false;
     int partner = fish && who == SPONGEBOB ? PATRICK : SPONGEBOB;
-    bool solo_free = ui_activity_available(g,who) && (fish || day->work[who].phase == WORK_IDLE);
+    bool solo_free = ui_activity_available(g,who) && (fish || day_errand(day,who)->phase == WORK_IDLE);
     bool team_free = solo_free && ui_activity_available(g,partner) &&
-                     (fish || day->work[partner].phase == WORK_IDLE);
+                     (fish || day_errand(day,partner)->phase == WORK_IDLE);
     mode_time(ui,(Vector2){p.x-40,p.y},"Solo",ticks,solo_free);
     mode_time(ui,(Vector2){p.x+40,p.y},fish ? "Team" : "Spar",team,team_free);
     return true;
@@ -740,6 +761,7 @@ static void popup(Ui *ui)
                        ((who == DAVE && g->day.movie) || (who == PATRICK && g->day.stash) ||
                          (who == JUDY && g->day.museum_visit) || contest_member(&g->day,who) ||
                          (who == SQUIDWARD && g->day.tuxedo.phase != WORK_IDLE) ||
+                         day_outfit_job(&g->day,who) >= 0 ||
                          allowance_member(&g->day,who));
         bool hot = !blocked && ui_hover(ui,row);
         if (hot) ui->act = c.act;
@@ -789,7 +811,7 @@ void activity_hud_avoiding(Ui *ui, const Rectangle *pickups, int count)
     bool active = gift || g->activity_open || d->moments || d->beach.kind || d->lagoon.phase || g->lagoon_walker ||
                   d->school.kind || d->lab_ticks || d->outing.kind ||
                   d->leash.kind || d->tuxedo.phase != WORK_IDLE || d->tiki.phase != TIKI_HOME || d->trips[0].members || d->trips[1].members;
-    for (int i = 0; i < RESIDENT_COUNT && !active; ++i) active = d->work[i].phase != WORK_IDLE;
+    for (int i = 0; i < RESIDENT_COUNT && !active; ++i) active = day_errand(d,i)->phase != WORK_IDLE;
     if (!active) return;
     Layout layout = {.pickups=count};
     for (int i = 0; i < count; ++i) layout.placed[layout.used++] = pickups[i];
@@ -882,6 +904,16 @@ void activity_hud_avoiding(Ui *ui, const Rectangle *pickups, int count)
         if (d->tuxedo.phase == WORK_READY) reward(ui,&layout,house,(Action){ACT_TUXEDO_CLAIM,SQUIDWARD});
         else timer(ui,&layout,house,(Action){ACT_TUXEDO_PANEL,SQUIDWARD},d->tuxedo.ticks,
                    d->tuxedo.phase == WORK_INSIDE ? TUXEDO_TICKS : 0);
+    }
+    for (int i = 0; i < OUTFIT_JOB_COUNT; ++i) {
+        IndoorJob job = d->outfit_jobs[i];
+        if (job.phase == WORK_IDLE) continue;
+        int who = outfit_defs[outfit_job_defs[i].outfit].who, place = outfit_job_defs[i].place;
+        bool follow = place == JOB_WANDER || (job.phase == WORK_READY && resident_available(g,who));
+        Rectangle anchor = follow ? resident_anchor(g,who) : building(g,place);
+        if (job.phase == WORK_READY) reward(ui,&layout,anchor,(Action){ACT_OUTFIT_JOB_CLAIM,i});
+        else timer(ui,&layout,anchor,(Action){ACT_OUTFIT_JOB,i},job.ticks,
+                   job.phase == WORK_GOING ? 0 : outfit_job_defs[i].ticks);
     }
     if (d->outing.kind) {
         int kind = d->outing.kind;

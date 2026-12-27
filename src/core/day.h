@@ -103,6 +103,7 @@ enum { FIELDS_TICKS = 180 * SIM_HZ, COUNT_TICKS = 300 * SIM_HZ, DANCE_TICKS = 12
 enum { MOVIE_TICKS = 45*60*SIM_HZ, MARS_TICKS = 30*60*SIM_HZ, CINEMA_PRICE = 1600, CHUM_PRICE = 500 };
 enum { GENE_RENT_TICKS = 28800*SIM_HZ, GENE_JOB_TICKS = 60*60*SIM_HZ };
 enum { TUXEDO_TICKS = 60*60*SIM_HZ };
+enum { OUTFIT_JOB_COUNT = 7 }; // Rows of outfit_job_defs, see outfits.h.
 enum { JAIL_LEVEL = 18, JAIL_PRICE = 12000, MAN_RAY_RENT_TICKS = 86400*SIM_HZ,
        MAN_RAY_JOB_TICKS = 60*60*SIM_HZ };
 // Each household waits for the one before it, starting with Harry's.
@@ -298,6 +299,8 @@ typedef struct {
     uint32_t stamps; // Town Passport: bit 0 is level 11. Independent of level-up pay.
     uint32_t outfits, outfits_worn; // Bit per Outfit, see outfits.h.
     IndoorJob tuxedo; // Squidward's search at home. The fixed image refuses him indoors, so it isn't in work[].
+    IndoorJob outfit_jobs[OUTFIT_JOB_COUNT]; // By row of outfit_job_defs. Idle with ticks left: resting after a claim.
+    int usual_wish[RESIDENT_COUNT]; // Food + 1 that an outfit's special wish has put off. Zero without one.
 } FirstDay;
 
 Cell find_cell(const GroundFind *item);
@@ -452,6 +455,13 @@ bool day_tuxedo_start(FirstDay *day);
 bool day_tuxedo_claim(FirstDay *day, Payout *paid);
 Payout tuxedo_reward(void);
 bool day_tuxedo_running(const FirstDay *day); // On his way or searching.
+// Jobs that come with an outfit, by row of outfit_job_defs. One that has begun goes on without the outfit.
+int day_outfit_job(const FirstDay *day, int who); // The one he's on or hasn't been paid for, or -1.
+bool day_outfit_job_open(const FirstDay *day, int job); // The outfit is on and the place is built.
+// Fills list with the jobs of the outfit he wears, also where the place is missing, and the one he's on.
+int day_outfit_jobs(const FirstDay *day, int who, int list[OUTFIT_JOB_COUNT]);
+bool day_outfit_job_start(FirstDay *day, int job);
+bool day_outfit_job_claim(FirstDay *day, int job, Payout *paid);
 // The job a resident is on or hasn't been paid for. Usually their work slot.
 const IndoorJob *day_errand(const FirstDay *day, int who);
 bool day_work_enter(FirstDay *day, int who);
@@ -585,6 +595,8 @@ bool day_timed_wish(const FirstDay *day, int who);
 int day_wish_wait_limit(const FirstDay *day, int foods); // maximum ticks for a saved menu
 unsigned day_wish_step(FirstDay *day, int ticks); // bit per refreshed resident
 Payout day_offer(const FirstDay *day, int who);
+bool day_special_wish(FirstDay *day, int who); // Puts the outfit's dish in place of the usual one, if it fits.
+void day_usual_wish(FirstDay *day, int who); // Brings the usual one back with a fresh clock.
 int meal_coins(int food);
 int meal_fullness(int food); // Production ticks before the 1–3 second wish delay.
 bool day_deliver(FirstDay *day, int who, int served, Payout *paid);

@@ -1,4 +1,5 @@
-/* HEX-279, HEX-300: who wears what. Cards, clicks and number keys share wardrobe_card(). */
+/* HEX-279, HEX-300: who wears what. Cards, clicks and number keys share wardrobe_card().
+ * HEX-302: below the cards, the wish and the jobs that come with the outfit he's wearing. */
 #include "ui/widgets.h"
 #include "core/level.h"
 
@@ -6,7 +7,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { TAB_WIDTH = 216, TAB_GAP = 10, CARD_GAP = 14, CARD_TOP = 224, CARD_HEIGHT = 372, MARGIN = 40 };
+enum { TAB_WIDTH = 216, TAB_GAP = 10, CARD_GAP = 14, CARD_TOP = 210, CARD_HEIGHT = 294, MARGIN = 40,
+       STRIP_TOP = CARD_TOP+CARD_HEIGHT+10, STRIP_WIDTH = 900, WISH_ROW = 52, JOB_GAP = 6, STRIP_BOTTOM = 668 };
 static const int closets[] = {SPONGEBOB,PATRICK,SQUIDWARD,KRABS};
 enum { CLOSETS = sizeof closets/sizeof *closets };
 
@@ -66,21 +68,21 @@ Action wardrobe_tab(const Game *g, int step)
     return (Action){ACT_BLOCK,0};
 }
 
-// A long name breaks at the space nearest to its middle.
-static void name(const Ui *ui, const char *text, Vector2 p, float width)
+// Breaks at the space nearest to the middle.
+void outfit_label(const Ui *ui, const char *text, Vector2 p, float size, float width, Color fill)
 {
     Font f = ui->art->title;
     int length = (int)strlen(text), cut = 0;
-    if (ui_measure(f,text,24).x > width)
+    if (ui_measure(f,text,size).x > width)
         for (int i = 1; i < length; ++i)
             if (text[i] == ' ' && (!cut || abs(2*i-length) < abs(2*cut-length))) cut = i;
     if (!cut) {
-        ui_text(ui,f,text,p,ui_fit(f,text,24,width),UI_CREAM);
+        ui_text(ui,f,text,p,ui_fit(f,text,size,width),fill);
         return;
     }
     const char *lines[] = {TextSubtext(text,0,cut),text+cut+1};
-    float size = fminf(ui_fit(f,lines[0],24,width),ui_fit(f,lines[1],24,width));
-    for (int i = 0; i < 2; ++i) ui_text(ui,f,lines[i],(Vector2){p.x,p.y+(2*i-1)*12},size,UI_CREAM);
+    float fit = fminf(ui_fit(f,lines[0],size,width),ui_fit(f,lines[1],size,width));
+    for (int i = 0; i < 2; ++i) ui_text(ui,f,lines[i],(Vector2){p.x,p.y+(i-.5f)*size},fit,fill);
 }
 
 static void condition(const Ui *ui, const char *text, bool met, Vector2 p, float width)
@@ -108,14 +110,14 @@ static void card(Ui *ui, int index, int outfit, Rectangle r)
         DrawRectangleRounded(r,.12f,12,UI_SEA);
         DrawRectangleRoundedLinesEx(r,.12f,12,worn ? 5 : 3,hover && act.type != ACT_BLOCK ? WHITE :
                                     worn ? UI_KELP : UI_BARK);
-        DrawEllipseV((Vector2){x,r.y+213},fminf(70,width/2),10,ColorAlpha(UI_AQUA,.3f));
+        DrawEllipseV((Vector2){x,r.y+165},fminf(62,width/2),9,ColorAlpha(UI_AQUA,.3f));
         // Locked outfits stay dark, but you can see what you'd get.
-        outfit_portrait(ui,who,outfit,(Rectangle){x-width/2,r.y+16,width,200},
+        outfit_portrait(ui,who,outfit,(Rectangle){x-width/2,r.y+12,width,156},
                         owned ? WHITE : (Color){116,134,160,255});
-        name(ui,outfit < 0 ? "Usual clothes" : outfit_defs[outfit].name,(Vector2){x,r.y+247},width);
+        outfit_label(ui,outfit < 0 ? "Usual clothes" : outfit_defs[outfit].name,(Vector2){x,r.y+194},24,width,UI_CREAM);
         ui_key_chip(ui,TextFormat("%d",index+1),(Vector2){r.x+24,r.y+23},25);
     }
-    Rectangle button = {r.x+12,r.y+316,r.width-24,46};
+    Rectangle button = {r.x+12,r.y+240,r.width-24,46};
     if (owned && !worn) {
         ui_bar_button(ui,UI_GREEN,button,"Put on",act,true);
     } else if (outfit == OUTFIT_TUXEDO && !owned) {
@@ -130,13 +132,80 @@ static void card(Ui *ui, int index, int outfit, Rectangle r)
         ui_text(ui,ui->art->title,"Wearing",(Vector2){x+14,status.y},27,UI_KELP);
         ui_image(ui,ui->art->ui[UI_TICK],(Rectangle){x-73,status.y-16,32,32},WHITE,true);
     } else if (outfit == OUTFIT_ABRASIVE && !owned) {
-        ui_text(ui,ui->art->title,"Locked",status,27,UI_PARCH);
+        ui_text(ui,ui->art->title,"Locked",(Vector2){x,r.y+272},25,UI_PARCH);
         condition(ui,TextFormat("Reach level %d",ABRASIVE_LEVEL),
-                  town_level(d->kitchen.xp).number >= ABRASIVE_LEVEL,(Vector2){x,r.y+284},width);
-        condition(ui,"Build Squidward's House",day_built(d,SQUIDWARD_LOT),(Vector2){x,r.y+306},width);
+                  town_level(d->kitchen.xp).number >= ABRASIVE_LEVEL,(Vector2){x,r.y+227},width);
+        condition(ui,"Build Squidward's House",day_built(d,SQUIDWARD_LOT),(Vector2){x,r.y+246},width);
     } else if (outfit == OUTFIT_TUXEDO && !owned) {
-        condition(ui,"Have Squidward look for it",false,(Vector2){x,r.y+295},width);
+        condition(ui,"Have Squidward look for it",false,(Vector2){x,r.y+234},width);
     }
+}
+
+// His line, with what it takes to hear it: the wish only comes when a portion is left over.
+static void wish_row(Ui *ui, const OutfitWish *wish, Rectangle r)
+{
+    if (!ui->draw) return;
+    int stock = ui->game->day.kitchen.stock[wish->food];
+    Font f = ui->art->title, body = ui->art->body;
+    DrawRectangleRounded(r,.5f,12,UI_SEA);
+    ui_image(ui,ui->art->food[wish->food],(Rectangle){r.x+14,r.y+2,r.height,r.height-4},WHITE,true);
+    float x = r.x+(r.width+r.height)/2, width = r.width-r.height-48;
+    const char *pay = TextFormat("+%d coins   +%d XP   + bonus   /   %s",wish->reward.coins,wish->reward.xp,
+                                 stock ? TextFormat("%d in the Pantry",stock) : "Keep one ready in the Pantry");
+    ui_text(ui,body,wish->line,(Vector2){x,r.y+15},ui_fit(body,wish->line,20,width),UI_CREAM);
+    ui_text(ui,f,pay,(Vector2){x,r.y+37},19,stock ? UI_KELP : UI_HONEY);
+}
+
+static void job_row(Ui *ui, int index, Rectangle r)
+{
+    const Game *g = ui->game;
+    const OutfitJobDef *def = &outfit_job_defs[index];
+    IndoorJob job = g->day.outfit_jobs[index];
+    int kind = def->place == JOB_KRUSTY_KRAB ? KRUSTY_KRAB : def->place < 0 ? -1 : lot_kinds[def->place];
+    bool open = job.phase != WORK_IDLE || day_outfit_job_open(&g->day,index);
+    bool hot = ui_hover(ui,r);
+    if (hot) ui->act = open ? (Action){ACT_OUTFIT_JOB,index} : (Action){ACT_BLOCK,0};
+    if (!ui->draw) return;
+    hot = hot && open;
+    DrawRectangleRounded(r,.5f,12,!open ? UI_BARK : hot ? (Color){24,129,150,255} : (Color){22,87,117,255});
+    DrawRectangleRoundedLinesEx(r,.5f,12,hot ? 3 : 1,hot ? WHITE : open ? UI_AQUA : UI_TEAK);
+    Rectangle icon = {r.x+12,r.y+3,r.height,r.height-6};
+    if (kind < 0) outfit_icon(ui,outfit_defs[def->outfit].who,def->outfit,icon,WHITE);
+    else ui_image(ui,ui->art->objects[kind],icon,open ? WHITE : (Color){150,150,150,230},true);
+    const char *time = ui_countdown(ui_job_eta(g,job.ticks));
+    const char *status = !open ? TextFormat("Build the %s first",catalog[kind].name) :
+                         job.phase == WORK_READY ? "Collect reward" : job.phase == WORK_GOING ? "On the way" :
+                         job.phase ? TextFormat("%s left",time) : job.ticks ? TextFormat("Cooldown %s",time) :
+                         TextFormat("+%d coins   +%d XP   %d min",def->reward.coins,def->reward.xp,def->ticks/(60*SIM_HZ));
+    Font f = ui->art->title;
+    float x = r.x+(r.width+r.height)/2, width = r.width-r.height-54, line = r.height/4;
+    ui_text(ui,f,def->name,(Vector2){x,r.y+line+1},ui_fit(f,def->name,fminf(21,.47f*r.height),width),
+            hot ? WHITE : UI_CREAM);
+    ui_text(ui,f,status,(Vector2){x,r.y+3*line},fminf(18,.4f*r.height),
+            job.phase == WORK_READY ? UI_KELP : UI_HONEY);
+    if (open) ui_text(ui,f,">",(Vector2){r.x+r.width-18,r.y+r.height/2},24,UI_HONEY);
+}
+
+// Two columns. More than four jobs share the same height.
+static float extras(Ui *ui)
+{
+    const FirstDay *d = &ui->game->day;
+    int who = ui->game->wardrobe, list[OUTFIT_JOB_COUNT], count = day_outfit_jobs(d,who,list);
+    const OutfitWish *wish = outfit_wish(outfit_worn(d,who));
+    float x = 640-STRIP_WIDTH/2, y = STRIP_TOP;
+    if (wish) {
+        wish_row(ui,wish,(Rectangle){x,y,STRIP_WIDTH,WISH_ROW});
+        y += WISH_ROW+JOB_GAP;
+    }
+    int rows = (count+1)/2;
+    float width = (STRIP_WIDTH-JOB_GAP)/2.f;
+    float height = rows ? fminf(44,(STRIP_BOTTOM-y-(rows-1)*JOB_GAP)/rows) : 0;
+    for (int i = 0; i < count; ++i) {
+        bool alone = i == count-1 && i%2 == 0;
+        Rectangle row = {alone ? 640-width/2 : x+i%2*(width+JOB_GAP),y+i/2*(height+JOB_GAP),width,height};
+        job_row(ui,list[i],row);
+    }
+    return y+rows*(height+JOB_GAP)-JOB_GAP;
 }
 
 // The resident looks over the lower edge of the button, dressed as they are now.
@@ -165,24 +234,27 @@ void wardrobe_panel(Ui *ui)
     // Size the panel for the fullest closet, so it stays put when the tab changes.
     float step = fminf(250,(1160-CARD_GAP*(most-1.f))/most)+CARD_GAP;
     float cards = most*step-CARD_GAP, row = tabs*(TAB_WIDTH+TAB_GAP)-TAB_GAP;
-    float width = fmaxf(700,fmaxf(cards,row)+2*MARGIN);
-    Rectangle panel = {640-width/2,92,width,534};
+    float width = fmaxf(STRIP_WIDTH,fmaxf(cards,row))+2*MARGIN;
+    Ui measure = *ui;
+    measure.draw = false;
+    Rectangle panel = {640-width/2,82,width,extras(&measure)+34-82};
     ui_block(ui,panel);
     ui_panel(ui,panel);
-    ui_plank(ui,(Rectangle){479,50,322,84});
-    if (ui->draw) ui_text(ui,ui->art->title,"Outfits",(Vector2){640,90},45,UI_CREAM);
+    ui_plank(ui,(Rectangle){479,40,322,84});
+    if (ui->draw) ui_text(ui,ui->art->title,"Outfits",(Vector2){640,80},45,UI_CREAM);
 
     float x = 640-row/2;
     for (int i = 0; i < CLOSETS; ++i) {
         int other[OUTFIT_COUNT];
         if (!outfits_shown(&g->day,closets[i],other)) continue;
-        tab(ui,closets[i],(Rectangle){x,150,TAB_WIDTH,58});
+        tab(ui,closets[i],(Rectangle){x,138,TAB_WIDTH,58});
         x += TAB_WIDTH+TAB_GAP;
     }
-    if (tabs > 1) ui_key_chip(ui,"Tab",(Vector2){640-row/2-26,178},25);
+    if (tabs > 1) ui_key_chip(ui,"Tab",(Vector2){640-row/2-26,166},25);
 
     x = 640-(count*step-CARD_GAP)/2;
     for (int i = 0; i < count; ++i)
         card(ui,i,i ? list[i-1] : -1,(Rectangle){x+i*step,CARD_TOP,step-CARD_GAP,CARD_HEIGHT});
-    ui_icon_button(ui,UI_CANCEL,GLYPH_NONE,(Vector2){panel.x+panel.width-24,104},78,NULL,(Action){ACT_CLOSE,0},true);
+    extras(ui);
+    ui_icon_button(ui,UI_CANCEL,GLYPH_NONE,(Vector2){panel.x+panel.width-24,94},78,NULL,(Action){ACT_CLOSE,0},true);
 }

@@ -988,6 +988,48 @@ static bool eligible_meal(const FirstDay *day, int who, int food)
     return unit_accepts_food(resident_unit(who), food) && day_recipe(day, food);
 }
 
+// Count queued meals too so a burst of hunger can't overbook scarce families.
+enum { COMMON, DRINK, JELLY_MEAL, SPECIAL_SALAD, FAMILIES };
+
+static int meal_family(int food)
+{
+    if (recipe_drink(food)) return DRINK;
+    if (recipe_jelly(food)) return JELLY_MEAL;
+    return food == SEA_SIR_SALAD ? SPECIAL_SALAD : COMMON;
+}
+
+// Whether his outfit's own dish can stand in for the usual one. Drinks and other rare
+// meals wait for their turn, so they're never put off.
+static bool special_fits(const FirstDay *day, int who, int usual)
+{
+    const OutfitWish *wish = outfit_wish(outfit_worn(day,who));
+    return wish && usual != wish->food && meal_family(usual) == COMMON &&
+           eligible_meal(day,who,usual) && day_present(day,who) && day_recipe(day,wish->food);
+}
+
+static bool special_valid(const FirstDay *day, int who)
+{
+    return special_fits(day,who,day->usual_wish[who]-1) &&
+           day->wishes[who].food == outfit_wish(outfit_worn(day,who))->food;
+}
+
+bool day_special_wish(FirstDay *day, int who)
+{
+    int *food = &day->wishes[who].food;
+    if (day->usual_wish[who] || !special_fits(day,who,*food)) return false;
+    day->usual_wish[who] = *food+1;
+    *food = outfit_wish(outfit_worn(day,who))->food;
+    return true;
+}
+
+void day_usual_wish(FirstDay *day, int who)
+{
+    if (!day->usual_wish[who]) return;
+    day->wishes[who].food = day->usual_wish[who]-1;
+    day->usual_wish[who] = 0;
+    day->wish_age[who] = 0;
+}
+
 static bool new_lot_allowed(const FirstDay *day, int lot)
 {
     if (lot == FLOWER_LOT)
@@ -1194,8 +1236,8 @@ static bool kelp_valid(const FirstDay *day)
 // An existing cloud retains its age and meal while its owner is on the island.
 static bool has_wish(const FirstDay *day, int who)
 {
-    return day_present(day, who) && (who == DAVE || day->wishes[DAVE].served) &&
-           day->wishes[who].wait == 0 && eligible_meal(day, who, day->wishes[who].food);
+    return day_present(day, who) && (who == DAVE || day->wishes[DAVE].served) && day->wishes[who].wait == 0 &&
+           (day->usual_wish[who] ? special_valid(day, who) : eligible_meal(day, who, day->wishes[who].food));
 }
 
 bool day_valid(const FirstDay *day)
@@ -1277,10 +1319,10 @@ bool day_valid(const FirstDay *day)
         bool queued = delivered && has_wish(day,i);
         if (age < 0 || age >= WISH_TICKS || (age && !queued)) return false;
         if ((i == PLANKTON || is_bot(i) || i >= NEPTUNE) && !day_present(day,i)) {
-            if (w.food != first_meals[i] || w.wait || w.served) return false;
+            if (w.food != first_meals[i] || w.wait || w.served || day->usual_wish[i]) return false;
             continue;
         }
-        if (!eligible_meal(day, i, w.food) || w.wait < 0 ||
+        if (!(day->usual_wish[i] ? special_valid(day, i) : eligible_meal(day, i, w.food)) || w.wait < 0 ||
             w.wait > max_wait || w.served < 0 ||
             (!w.served && (w.wait || (i != KRABS && i != SPONGEBOB && w.food != first_meals[i] &&
                                       !queued))) ||
@@ -1972,6 +2014,7 @@ int meal_coins(int food)
 Payout day_offer(const FirstDay *day, int who)
 {
     if (!day_hungry(day, who)) return (Payout){0};
+    if (day->usual_wish[who]) return outfit_wish(outfit_worn(day, who))->reward;
     Payout p = {meal_coins(day->wishes[who].food), 1, 0};
     if (who == DAVE && !day->wishes[DAVE].served) {
         // Quest 40032 is a one-time reward on top of the food payout.
@@ -2165,16 +2208,6 @@ bool day_use_cake(FirstDay *day, const Town *town, const CakeArea *area)
     return city_use_cake(NULL,day,town,area);
 }
 
-// Count queued meals too so a burst of hunger can't overbook scarce families.
-enum { COMMON, DRINK, JELLY_MEAL, SPECIAL_SALAD, FAMILIES };
-
-static int meal_family(int food)
-{
-    if (recipe_drink(food)) return DRINK;
-    if (recipe_jelly(food)) return JELLY_MEAL;
-    return food == SEA_SIR_SALAD ? SPECIAL_SALAD : COMMON;
-}
-
 static int next_meal(const FirstDay *day, int who, unsigned *seed, bool expired)
 {
     int lesson = lesson_for(day,who);
@@ -2246,6 +2279,26 @@ static int next_meal(const FirstDay *day, int who, unsigned *seed, bool expired)
     return SALAD;
 }
 
+// The special wish replaces one in a few of the usual ones, never two in a row. Both dishes take
+// longer than a wish lasts, so it only comes up when a portion is left over for him.
+// Towns without an outfit don't draw a number here.
+static void roll_wish(FirstDay *day, int who, unsigned *seed, bool expired)
+{
+    bool again = day->usual_wish[who] != 0;
+    int food = next_meal(day,who,seed,expired);
+    day->wishes[who].food = food;
+    day->usual_wish[who] = 0;
+    if (again || lesson_for(day,who) >= 0 || !special_fits(day,who,food)) return;
+    int special = outfit_wish(outfit_worn(day,who))->food, spare = day->kitchen.stock[special];
+    for (int i = 0; i < RESIDENT_COUNT; ++i) {
+        if (i == who || !day_present(day,i)) continue;
+        int other = day->wishes[i].food;
+        if (other == special) --spare;
+        if (meal_family(special) != COMMON && meal_family(other) == meal_family(special)) return;
+    }
+    if (spare > 0 && !roll(seed,SPECIAL_ODDS)) day_special_wish(day,who);
+}
+
 unsigned day_wish_step(FirstDay *day, int ticks)
 {
     unsigned changed = 0, active = 0;
@@ -2263,7 +2316,7 @@ unsigned day_wish_step(FirstDay *day, int ticks)
             if (!(active & (1u<<i))) continue;
             day->wish_age[i] += step;
             if (day->wish_age[i] < WISH_TICKS) continue;
-            day->wishes[i].food = next_meal(day,i,&day->random,true);
+            roll_wish(day,i,&day->random,true);
             day->wish_age[i] = 0;
             changed |= 1u << i;
         }
@@ -2308,7 +2361,7 @@ bool day_deliver(FirstDay *day, int who, int served, Payout *paid)
         ++day->growth_orders;
     w->wait = (fullness[w->food] + 1 + (int)roll(&seed, 3)) * SIM_HZ;
     day->wish_age[who] = 0;
-    w->food = next_meal(day, who, &seed,false);
+    roll_wish(day, who, &seed, false);
     day->random = seed;
     if (paid) *paid = p;
     return true;

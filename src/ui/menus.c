@@ -742,10 +742,37 @@ static void toast(const Ui *ui, float y)
     fitted_toast(ui,y,TOAST_TEXT);
 }
 
+// What he says about his special wish. A click finds him.
+static void special_wish(Ui *ui, int who, bool compact)
+{
+    const Game *g = ui->game;
+    int outfit = outfit_worn(&g->day,who);
+    const OutfitWish *wish = outfit_wish(outfit);
+    if (!wish || !g->day.usual_wish[who]) return;
+    Rectangle board = discovery_box(compact);
+    bool hover = ui_hover(ui,board);
+    ui_block(ui,board);
+    if (hover) ui->act = (Action){ACT_RESIDENT,who};
+    if (!ui->draw) return;
+    if (compact) board = (Rectangle){board.x+4,board.y+4,board.width-8,board.height-8};
+    DrawRectangleRounded(board,.54f,12,UI_SEA);
+    DrawRectangleRoundedLinesEx(board,.54f,12,4,hover ? WHITE : UI_HONEY);
+    float r = compact ? 24 : 33;
+    Vector2 p = {board.x+r+(compact ? 10 : 16),board.y+board.height/2};
+    DrawCircleV(p,r+2,(Color){22,87,117,255});
+    outfit_icon(ui,who,outfit,(Rectangle){p.x-r,p.y-r,2*r,2*r-3},WHITE);
+    float left = p.x+r+10;
+    ui_sentence(ui,wish->line,(Rectangle){left,board.y,board.x+board.width-18-left,board.height},compact ? 17 : 21,WHITE);
+}
+
 static void discovery(Ui *ui, bool compact)
 {
     const Game *g = ui->game;
     if (g->discovery_ticks <= 0 || g->tool != BROWSE || g->drag_food >= 0) return;
+    if (g->special_wish) {
+        special_wish(ui,g->special_wish-1,compact);
+        return;
+    }
     Rectangle board = discovery_box(compact);
     ui_block(ui,board);
     bool hover = g->new_outfit && ui_hover(ui,board);

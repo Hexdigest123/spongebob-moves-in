@@ -38,7 +38,7 @@ static bool partner(int who)
 
 static bool roaming(const Game *g, int who)
 {
-    return g->day.work[who].phase == WORK_OUTSIDE ||
+    return day_errand(&g->day,who)->phase == WORK_OUTSIDE ||
            (who == SPONGEBOB && g->day.leash.ticks > 0);
 }
 
@@ -70,12 +70,22 @@ static bool museum_trip(const FirstDay *day, int who)
     return day->school.kind == FIELD_TRIP && school_busy(day,who);
 }
 
+// Lot + 1, or -1 for the Krusty Krab. Zero means his own door, or no door at all.
+static int outfit_venue(const FirstDay *d, int who)
+{
+    int job = day_outfit_job(d,who);
+    if (job < 0) return 0;
+    int place = outfit_job_defs[job].place;
+    if (place == JOB_KRUSTY_KRAB) return who == KRABS ? 0 : -1;
+    return place < 0 || place == day_home_lot(who) ? 0 : place+1;
+}
+
 static int work_venue(const FirstDay *d, int who)
 {
     if (contest_member(d,who) || allowance_member(d,who)) return -1;
     if (who == JUDY && d->museum_visit) return MUSEUM_LOT+1;
     if (who == DAVE && d->movie) return CINEMA_LOT+1;
-    return 0;
+    return outfit_venue(d,who);
 }
 
 static bool use_door_route(const FirstDay *d, int who)
@@ -87,7 +97,7 @@ static bool use_door_route(const FirstDay *d, int who)
         return d->movie && d->work[DAVE].phase == WORK_GOING &&
                (d->gene_joined || d->outing.kind == MOVIE_NIGHT);
     return is_officer(who) || outing_busy(d,who) || contest_member(d,who) || allowance_member(d,who) ||
-           who == GENE || who == NEPTUNE || (who == JUDY && d->museum_visit);
+           who == GENE || who == NEPTUNE || (who == JUDY && d->museum_visit) || outfit_venue(d,who);
 }
 
 static void enter_venue(Game *g, int who, int lot)
@@ -179,8 +189,8 @@ static int blocker(const Game *g, int who, Cell a, Cell b, bool shoulder)
 {
     Vector2 start = project(a.x,a.y), end = project(b.x,b.y);
     bool crew = g->day.beach.travel == BEACH_APPROACH && beach_busy(&g->day,who);
-    bool queued = who >= 0 && g->day.work[who].phase == WORK_GOING &&
-                  g->day.work[who].ticks >= SIM_HZ && (who == GENE || work_venue(&g->day,who));
+    bool queued = who >= 0 && day_errand(&g->day,who)->phase == WORK_GOING &&
+                  day_errand(&g->day,who)->ticks >= SIM_HZ && (who == GENE || work_venue(&g->day,who));
     if (who == GENE && g->day.visits[who] < -SIM_HZ) queued = true;
     for (int i = 0; i < RESIDENT_COUNT; ++i) {
         // A prospective escape lane excludes both actors. Once in motion
@@ -772,9 +782,9 @@ static Destination destination(const Game *g, int who)
     const Walker *w = &g->walkers[who];
     // Keep an alternate door through the exit, even after an early claim.
     int venue = w->venue;
-    if (!venue && g->day.work[who].phase == WORK_GOING && w->phase != EXIT_HOUSE)
+    if (!venue && day_errand(&g->day,who)->phase == WORK_GOING && w->phase != EXIT_HOUSE)
         venue = work_venue(&g->day,who);
-    if (who != KRABS && venue != -1) {
+    if (venue > 0 || (!venue && who != KRABS)) {
         int lot = venue ? venue-1 :
                   outing_busy(&g->day,who) ? outing_defs[g->day.outing.kind].lot : day_home_lot(who);
         if (lot < 0) return (Destination){{-1,-1,-1},0};
@@ -933,9 +943,9 @@ static void commute(Game *g, int who)
     w->phase = RETURN_HOME;
     Cell end = n > 0 ? w->route[0] : w->cell;
     bool rear = target.facing & 2;
-    // Man Ray only reaches this fallback when the entrance edge is sealed.
-    // A transfer keeps him from cutting across the 4x4 Jail.
-    w->teleport = who != PLANKTON && (who == MAN_RAY || !street_at_entrance(end,house,target.facing) ||
+    // The way to the Jail only reaches this fallback when the entrance edge
+    // is sealed. A transfer keeps him from cutting across the 4x4 building.
+    w->teleport = who != PLANKTON && (house.kind == JAIL || !street_at_entrance(end,house,target.facing) ||
                   (!rear && (end.x < house.x || end.y < house.y)) ||
                   obscured(&g->town,project(end.x,end.y),rear ? house.kind : -1));
 }
@@ -1355,7 +1365,7 @@ static void doorstep(Game *g, int who)
         if (day_working(&g->day,who)) {
             w->venue = work_venue(&g->day,who);
             if (!day_work_enter(&g->day,who)) start_exit(g,who);
-            else if (who == PATRICK && !g->day.stash) lift_rock(g);
+            else if (who == PATRICK && g->day.work[who].phase == WORK_OUTSIDE) lift_rock(g);
             else {
                 w->at_work = true;
                 if (who == MAN_RAY) g->speech |= SPEECH_RAY_ENTER;
@@ -2021,7 +2031,7 @@ static void advance(Game *g, int who, int trip, bool working)
                     // Someone may now be standing on the planned stair. A
                     // local pass can't rejoin a route whose endpoint is busy.
                     if (w->outing_delay >= SIM_HZ ||
-                        (use_door_route(&g->day,who) && (working ? g->day.work[who].ticks > SIM_HZ :
+                        (use_door_route(&g->day,who) && (working ? day_errand(&g->day,who)->ticks > SIM_HZ :
                                                      -g->day.visits[who] > 4*SIM_HZ))) {
                         Destination station = destination(g,who);
                         plan(g,who,&station);
