@@ -6,7 +6,8 @@
 
 #include <string.h>
 
-_Static_assert((int)SEASON_COUNT <= (int)SEASON_KINDS, "Extend the masks of owed rewards");
+_Static_assert((int)SEASON_COUNT <= (int)SEASON_KINDS, "Extend the table of owed rewards");
+_Static_assert(SEASON_REWARDS <= 31 && UINT16_MAX >= 9999-1970+1, "Claim bits and years of copies");
 
 /* ---- the event ------------------------------------------------------------ */
 
@@ -78,13 +79,17 @@ static void hand_over(FirstDay *day)
     const SeasonDef *def = season_def(day);
     if (def && s->over) {
         uint32_t due = reached(def,s->count) & ~(uint32_t)s->claimed;
-        s->owed[s->id] |= due;
+        // At most one copy per annual window. The calendar bounds the sum.
+        for (int i = 0; i < def->reward_count; ++i)
+            if (due & (UINT32_C(1) << i)) ++s->owed[s->id][i];
         s->claimed |= (int)due;
     }
     for (int id = NO_SEASON+1; id < SEASON_COUNT; ++id)
-        for (int i = 0; s->owed[id] >> i; ++i)
-            if (((s->owed[id] >> i) & 1u) && prize_win(day,season_defs[id].rewards[i].kind))
-                s->owed[id] &= ~(UINT32_C(1) << i);
+        for (int i = 0; i < season_defs[id].reward_count; ++i)
+            while (s->owed[id][i]) {
+                if (!prize_win(day,season_defs[id].rewards[i].kind)) return;
+                --s->owed[id][i];
+            }
 }
 
 static void finish(FirstDay *day)
@@ -450,7 +455,14 @@ bool season_valid(const FirstDay *day)
     if (s->claimed < 0 || (claimed & ~due) || (s->over && claimed != due)) return false;
     for (int id = 0; id < SEASON_KINDS; ++id) {
         int rewards = id > NO_SEASON && id < SEASON_COUNT ? season_defs[id].reward_count : 0;
-        if (s->owed[id] >> rewards) return false;
+        if (rewards > SEASON_REWARDS) return false;
+        int years = s->opened/10000 - 1970;
+        if (rewards && season_defs[id].opens < def->opens) ++years;
+        for (int i = 0; i < SEASON_REWARDS; ++i) {
+            if (!s->owed[id][i]) continue;
+            int current = id == s->id && s->over && season_claimed(day,i);
+            if (i >= rewards || s->owed[id][i] > years+current) return false;
+        }
     }
     if (s->done) {
         if (s->done < 0 || s->goal == def->goal_count || (!s->told && !s->over)) return false;

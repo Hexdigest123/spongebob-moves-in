@@ -136,9 +136,14 @@ static bool read_prizes(FirstDay *day, const uint8_t *data, size_t size)
 
 // SEAS: signed LE32 fields. The event, the date its window opened, over, currency, claimed
 // rewards, goal, told, progress, the building's placed, x, y, loaded and loading, then task,
-// phase and ticks of every job. After them one mask of owed rewards per event, up to the
-// last that isn't zero. So a new event with a mask of its own needs no new layout.
-enum { SEASON_FIELDS = 13 + 3 * SEASON_HANDS };
+// phase and ticks of every job. Keep the original tail of masks whenever it suffices.
+// Bit 31 is never a reward. It distinguishes an extended tail from every old mask.
+#define SEASON_EXT UINT32_C(0x80010000)
+enum {
+    SEASON_FIELDS = 13 + 3 * SEASON_HANDS,
+    SEASON_WORDS = SEASON_FIELDS + 1 + (SEASON_KINDS-1)*SEASON_REWARDS
+};
+_Static_assert(SEASON_KINDS <= 256 && SEASON_REWARDS <= 31, "SEAS reward keys and masks");
 
 static void season_fields(Season *s, int *fields[SEASON_FIELDS])
 {
@@ -158,24 +163,67 @@ static size_t write_season(const FirstDay *day, uint8_t *data)
 {
     if (day->season.id == NO_SEASON) return 0;
     Season s = day->season;
-    int *fields[SEASON_FIELDS], masks = SEASON_COUNT;
+    int *fields[SEASON_FIELDS];
     season_fields(&s, fields);
     for (int i = 0; i < SEASON_FIELDS; ++i) put32(data + 4 * i, (uint32_t)*fields[i]);
-    while (masks > 1 && !s.owed[masks - 1]) --masks;
-    for (int i = 1; i < masks; ++i) put32(data + 4 * (SEASON_FIELDS + i - 1), s.owed[i]);
-    return 4 * (size_t)(SEASON_FIELDS + masks - 1);
+    uint32_t masks[SEASON_KINDS] = {0};
+    bool extended = false;
+    int last = 0;
+    for (int id = 1; id < SEASON_COUNT; ++id)
+        for (int i = 0; i < season_defs[id].reward_count; ++i) {
+            if (!s.owed[id][i]) continue;
+            extended |= s.owed[id][i] > 1;
+            masks[id] |= UINT32_C(1) << i;
+            last = id;
+        }
+    size_t n = SEASON_FIELDS;
+    if (!extended) {
+        for (int id = 1; id <= last; ++id) put32(data + 4*n++, masks[id]);
+    } else {
+        put32(data + 4*n++, SEASON_EXT);
+        for (int id = 1; id <= last; ++id)
+            for (int i = 0; i < season_defs[id].reward_count; ++i)
+                if (s.owed[id][i])
+                    put32(data + 4*n++, (uint32_t)id << 24 | (uint32_t)i << 16 | s.owed[id][i]);
+    }
+    return 4*n;
 }
 
 static bool read_season(FirstDay *day, const uint8_t *data, size_t size)
 {
     size_t words = size / 4;
-    if (size % 4 || words < SEASON_FIELDS || words >= SEASON_FIELDS + SEASON_COUNT) return false;
+    if (size % 4 || words < SEASON_FIELDS || words > SEASON_WORDS) return false;
+    Season *s = &day->season;
     int *fields[SEASON_FIELDS];
     season_fields(&day->season, fields);
     for (int i = 0; i < SEASON_FIELDS; ++i) *fields[i] = get_int(data + 4 * i);
-    for (size_t i = SEASON_FIELDS; i < words; ++i) day->season.owed[i - SEASON_FIELDS + 1] = get32(data + 4 * i);
-    if (words > SEASON_FIELDS && !get32(data + size - 4)) return false;
-    return day->season.id != NO_SEASON;
+    if (s->id == NO_SEASON) return false;
+    size_t n = SEASON_FIELDS;
+    if (n == words) return true;
+    if (get32(data + 4*n) != SEASON_EXT) {
+        if (words-n >= SEASON_COUNT || !get32(data + size-4)) return false;
+        for (int id = 1; n < words; ++id) {
+            uint32_t mask = get32(data + 4*n++);
+            if (mask >> season_defs[id].reward_count) return false;
+            for (int i = 0; i < season_defs[id].reward_count; ++i)
+                s->owed[id][i] = (uint16_t)((mask >> i) & 1);
+        }
+        return true;
+    }
+    ++n;
+    unsigned previous = 0;
+    bool needed = false;
+    while (n < words) {
+        uint32_t row = get32(data + 4*n++);
+        int id = (int)(row >> 24), i = (row >> 16) & 255;
+        uint16_t copies = (uint16_t)row;
+        if (!id || id >= SEASON_COUNT || i >= season_defs[id].reward_count ||
+            !copies || (row >> 16) <= previous) return false;
+        s->owed[id][i] = copies;
+        previous = row >> 16;
+        needed |= copies > 1;
+    }
+    return needed;
 }
 
 typedef struct {
@@ -195,7 +243,7 @@ static const DayPart parts[] = {
 };
 enum { PART_COUNT = (int)(sizeof parts / sizeof *parts) };
 _Static_assert(IMAGE_AT + 4 + PART_COUNT * PART_HEADER + OUTFITS_BYTES + TUXEDO_BYTES + CRITIC_BYTES +
-               PRIZES_BYTES + 4 * (SEASON_FIELDS + SEASON_KINDS) + 4 <= DAY_PART_BYTES,
+               PRIZES_BYTES + 4 * SEASON_WORDS + 4 <= DAY_PART_BYTES,
                "Make room for every part");
 
 /* ---- the wrapper ---------------------------------------------------------- */

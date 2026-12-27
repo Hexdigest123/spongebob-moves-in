@@ -222,7 +222,7 @@ typedef struct {
 } TownFinds;
 
 // The event of the season, see season.h. All zero until a town has its first one.
-enum { SEASON_HANDS = 4, SEASON_KINDS = 8 };
+enum { SEASON_HANDS = 4, SEASON_KINDS = 8, SEASON_REWARDS = 31 };
 typedef struct {
     int task;     // Number in the event's list + 1, zero for a free place.
     IndoorJob job; // Indoors, in the street or ready to collect. It never waits for a walk.
@@ -234,7 +234,7 @@ typedef struct {
     SeasonJob jobs[SEASON_HANDS];
     int placed, x, y;         // Its building
     int loaded, loading;      // Pieces ready for a launch, ticks to the next one.
-    uint32_t owed[SEASON_KINDS]; // Per event: rewards that found no room in storage.
+    uint16_t owed[SEASON_KINDS][SEASON_REWARDS]; // Copies still due, by event and track position.
 } Season;
 
 typedef struct {

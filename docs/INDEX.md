@@ -272,8 +272,9 @@ every kind has one card with the number left. With the Pineapple open,
 players place, move and put away prizes for free: on the map, on outer City
 land and on boardwalk planks. The first copy won is placed first. A town
 holds 256 prizes (`PRIZE_LIMIT`). As none ever leaves the list, `prize_win`
-returns false from then on. Winter saves unclaimed gifts as owed for a
-later retry. Putting away a placed prize doesn't free a slot.
+returns false from then on. Winter saves every copy owed by event and reward
+position. When space opens, each successful delivery removes one copy from
+that count. Putting away a placed prize doesn't free a slot.
 To add a kind, give it a footprint, name and
 picture in `src/catalog.c` and a row in `src/core/prize_kinds.c`.
 `catalog_flippable` or `catalog_rotatable` decides whether it can be turned.
@@ -1546,8 +1547,11 @@ refused.
 opened (YYYYMMDD), over (0 or 1), currency, a mask of claimed rewards, goal
 (from 0), told, progress on that goal, then placed, x, y, pieces loaded and
 ticks to the next one for its building, then job (from 1, 0 for none), phase
-and ticks for each of four jobs. A mask of owed rewards per event follows, up
-to the last one that isn't zero. Only a town that has had an event carries
+and ticks for each of four jobs. For single copies the original LE32 masks
+of owed rewards follow, through the last nonzero mask. Otherwise `0x80010000`
+starts an extended tail. Its ordered LE32 records pack event ID in bits
+24–31, reward index in 16–23 and copies in 0–15. Counts cannot exceed the
+number of annual windows since 1970. Only a town that has had an event carries
 this part. Jobs, goals and rewards are saved by their place in
 `src/core/season_table.c`, so append there and never reorder.
 Long assignment timers retain their original units on disk. Convert the

@@ -820,15 +820,16 @@ static void full_storage(void)
     press(KEY_ESCAPE);
     game.local_date = 20270107;
     live(1);
-    CHECK(day->season.over && !strcmp(game.message,"The event is over!") && day->season.owed[SEASON_WINTER] == 3);
+    uint16_t *due = day->season.owed[SEASON_WINTER];
+    CHECK(day->season.over && !strcmp(game.message,"The event is over!") && due[0] == 1 && due[1] == 1);
     reopen(20270108);
-    CHECK(day->season.owed[SEASON_WINTER] == 3);
+    CHECK(due[0] == 1 && due[1] == 1);
     // Room at last, on any later day.
     listen(TALK_WINTER_SHORT);
     day->prizes[PRIZE_LIMIT-1] = (Prize){0};
     CHECK(city_sync_story(game.city,&game.town));
     live(1);
-    CHECK(prize_count(day,WINTER_PLANT_2) == 1 && day->season.owed[SEASON_WINTER] == 2);
+    CHECK(prize_count(day,WINTER_PLANT_2) == 1 && !due[0] && due[1] == 1);
     CHECK(!strcmp(game.message,"1 gift is in Build > Decor > Storage."));
 }
 

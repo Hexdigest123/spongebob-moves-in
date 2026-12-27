@@ -539,7 +539,7 @@ static void clock_set_back(void)
     CHECK(season_date(&day,20271224) == SEASON_SAME && season_date(&day,20311224) == SEASON_STARTED);
 }
 
-// Storage holds 64 prizes. What doesn't fit stays owed.
+// Storage holds PRIZE_LIMIT prizes. What doesn't fit stays owed.
 static void full_storage(void)
 {
     start(G_FIRST);
@@ -548,15 +548,35 @@ static void full_storage(void)
     while (prize_count(&day,-1) < PRIZE_LIMIT-1) CHECK(prize_win(&day,HOLIDAY_TREE));
     CHECK(season_claim(&day,0) && !season_claim(&day,1) && !season_claimed(&day,1) && season_can_claim(&day,1));
     CHECK(season_date(&day,20270107) == SEASON_ENDED && day_valid(&day) && day_town(&day,&town));
-    CHECK(day.season.owed[SEASON_WINTER] == 0xe && prize_count(&day,-1) == PRIZE_LIMIT);
+    uint16_t *due = day.season.owed[SEASON_WINTER];
+    CHECK(!due[0] && due[1] == 1 && due[2] == 1 && due[3] == 1 && prize_count(&day,-1) == PRIZE_LIMIT);
     reload();
-    CHECK(season_date(&day,20271224) == SEASON_STARTED && day.season.owed[SEASON_WINTER] == 0xe && !day.season.claimed);
+    CHECK(season_date(&day,20271224) == SEASON_STARTED && due[1] && due[2] && due[3] && !day.season.claimed);
     reload();
     // Room for two
     day.prizes[PRIZE_LIMIT-1] = day.prizes[PRIZE_LIMIT-2] = (Prize){0};
-    CHECK(season_date(&day,20271225) == SEASON_SAME && day.season.owed[SEASON_WINTER] == 8);
+    CHECK(season_date(&day,20271225) == SEASON_SAME && !due[1] && !due[2] && due[3] == 1);
     CHECK(day.prizes[PRIZE_LIMIT-2].kind == WINTER_PLANT_5 && day.prizes[PRIZE_LIMIT-1].kind == CANDY_ARCH);
     CHECK(day_valid(&day));
+
+    // Earn another copy of the fourth gift with storage still full.
+    open_goal(G_ATTIC);
+    work(SPONGEBOB);
+    play_to(G_FIRST);
+    season_told(&day);
+    day.season.count = 240;
+    CHECK(season_date(&day,20280107) == SEASON_ENDED && day_town(&day,&town));
+    CHECK(due[0] == 1 && due[1] == 1 && due[2] == 1 && due[3] == 2);
+    reload();
+    for (int i = 0; i < 5; ++i) {
+        CHECK(day.prizes[i].kind == HOLIDAY_TREE);
+        day.prizes[i] = day.prizes[PRIZE_LIMIT-1];
+        day.prizes[PRIZE_LIMIT-1] = (Prize){0};
+        CHECK(season_date(&day,20280108) == SEASON_SAME && prize_count(&day,-1) == PRIZE_LIMIT);
+        CHECK(due[3] == (i < 3 ? 2 : 4-i) && prize_count(&day,GIFT_STACK_2) == 2-due[3]);
+        reload();
+    }
+    CHECK(season_date(&day,20280109) == SEASON_SAME && !due[3] && prize_count(&day,GIFT_STACK_2) == 2);
 }
 
 // A wallet without room keeps the pay where it is, and never blocks the end.
@@ -690,11 +710,29 @@ static void damaged(void)
     CHECK(!day_decode(&keep,bad,size+4));
     put32(bad+part+25*4,4);
     sign(bad,size+4);
-    CHECK(day_decode(&keep,bad,size+4) && keep.season.owed[SEASON_WINTER] == 4);
+    CHECK(day_decode(&keep,bad,size+4) && keep.season.owed[SEASON_WINTER][2] == 1);
+    CHECK(day_encode(&keep,data) == size+4 && !memcmp(data,bad,size+4)); // Legacy mask stays identical.
     put32(bad+part+25*4,1u<<REWARDS);
     sign(bad,size+4);
     strcpy(keep.name,"keep");
     CHECK(!day_decode(&keep,bad,size+4) && !strcmp(keep.name,"keep"));
+
+    // Extended tails are ordered, bounded and only used for states the old tail can't express.
+    day.season.owed[SEASON_WINTER][2] = 2;
+    size = day_encode(&day,data);
+    CHECK(size == part+27*4+4 && day_decode(&keep,data,size));
+    const uint32_t rows[] = {0,0x00020002,0xff020002,0x01020000,0x01020001,0x01ff0002,0x0102ffff};
+    for (size_t i = 0; i < sizeof rows/sizeof *rows; ++i) {
+        memcpy(bad,data,size);
+        put32(bad+part+26*4,rows[i]);
+        sign(bad,size);
+        CHECK(!day_decode(&keep,bad,size));
+    }
+    memcpy(bad,data,size);
+    put32(bad+part-4,28*4);
+    put32(bad+part+27*4,0x01020002);
+    sign(bad,size+4);
+    CHECK(!day_decode(&keep,bad,size+4));
 }
 
 /* ---- City towns and slots ------------------------------------------------- */
