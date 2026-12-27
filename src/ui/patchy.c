@@ -16,20 +16,28 @@ static int waiting_chests(const Game *g)
     return count;
 }
 
+// Include the enlarged portrait, chest badge and outlined caption on both passes.
+Rectangle patchy_button_box(const Game *g)
+{
+    if (!patchy_ready(g) || g->tool != BROWSE || g->drag_food >= 0) return (Rectangle){0};
+    Rectangle v = view_bounds();
+    return (Rectangle){1194-v.x-50,498-v.y-50,100,110};
+}
+
 void patchy_button(Ui *ui)
 {
     const Game *g = ui->game;
-    if (!patchy_ready(g) || g->drag_food >= 0) return;
-    Rectangle v = view_bounds();
-    Vector2 p = {1194-v.x,498-v.y};
-    bool hot = ui_hover_circle(ui,p,46) || ui_hover(ui,(Rectangle){p.x-30,p.y+31,60,24});
+    Rectangle box = patchy_button_box(g);
+    if (!box.width) return;
+    Vector2 p = {box.x+50,box.y+50}, badge = {p.x+32,p.y-31};
+    int count = waiting_chests(g);
+    bool hot = ui_hover_circle(ui,p,46) || ui_hover(ui,(Rectangle){p.x-30,p.y+31,60,24}) ||
+               (count && ui_hover_circle(ui,badge,17));
     if (hot) ui->act = (Action){ACT_PATCHY,0};
     if (!ui->draw) return;
     draw_patchy_button(ui->art,p,hot ? (g->pressed ? 43 : 49) : 46);
     ui_text(ui,ui->art->title,"Visit",(Vector2){p.x,p.y+43},24,UI_CREAM);
-    int count = waiting_chests(g);
     if (!count) return;
-    Vector2 badge = {p.x+32,p.y-31};
     DrawCircleV(badge,17,UI_BARK);
     DrawCircleV(badge,15,RED);
     ui_text(ui,ui->art->title,TextFormat("%d",count),badge,23,WHITE);
@@ -100,7 +108,7 @@ static void draw_chest(const Ui *ui, Rectangle box, bool open)
     ui_image(ui,ui->art->ui[UI_TREASURE],box,Fade(bubble_tint(g->sky_ticks),solid),false);
 }
 
-static void chests(Ui *ui, TownCamera camera)
+static void chests(Ui *ui, TownCamera camera, Rectangle notice)
 {
     const Game *g = ui->game;
     for (int i = 0; i < PATCHY_CHESTS; ++i) {
@@ -109,11 +117,12 @@ static void chests(Ui *ui, TownCamera camera)
         const Rectangle box = chest_box(camera,cell);
         const Vector2 middle = {box.x+box.width*.5f,box.y+box.height*.5f};
         const bool open = g->visit.opening == i+1;
-        const bool hot = !open && ui_hover_circle(ui,middle,fmaxf(14,box.width*.46f));
+        const bool hot = !open && !ui_hover(ui,notice) && ui_hover_circle(ui,middle,fmaxf(14,box.width*.46f));
         if (hot) ui->act = (Action){ACT_PATCHY_CHEST,i};
         if (!ui->draw) continue;
         draw_chest(ui,box,open);
-        if (hot) ui_text(ui,ui->art->title,"Open treasure",(Vector2){middle.x,box.y-20},24,UI_CREAM);
+        if (hot && !CheckCollisionRecs((Rectangle){middle.x-100,box.y-36,200,32},notice))
+            ui_text(ui,ui->art->title,"Open treasure",(Vector2){middle.x,box.y-20},24,UI_CREAM);
     }
 }
 
@@ -146,7 +155,7 @@ static void tags(const Ui *ui, const Game *stage)
     }
 }
 
-void patchy_panel(Ui *ui)
+void patchy_panel(Ui *ui, Rectangle notice)
 {
     const Game *g = ui->game;
     Rectangle v = view_bounds();
@@ -162,7 +171,8 @@ void patchy_panel(Ui *ui)
     ui->act = walker >= 0 ? (Action){ACT_PATCHY_WALKER,walker} :
               thing ? (Action){ACT_PATCHY_THING,(int)(thing-patchy_town.things)} : (Action){ACT_PATCHY_GROUND,0};
     if (ui->draw) draw_patchy(stage,ui->art);
-    chests(ui,camera);
+    chests(ui,camera,notice);
+    ui_block(ui,notice);
     if (ui->draw) tags(ui,stage);
 
     ui_bar_button(ui,UI_BLUE,(Rectangle){21+v.x,23+v.y,163,70},"Home",(Action){ACT_PATCHY_HOME,0},true);

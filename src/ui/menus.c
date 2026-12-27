@@ -722,6 +722,14 @@ static void help_panel(Ui *ui)
 
 /* ---------------------------------------------------------------- messages */
 
+static Rectangle toast_box(const Ui *ui, float y, float width, float *size)
+{
+    Font font = body_font(ui);
+    *size = ui_fit(font,ui->game->message,28,width);
+    Vector2 m = ui_measure(font,ui->game->message,*size);
+    return (Rectangle){640-m.x/2-TOAST_PAD,y,m.x+2*TOAST_PAD,m.y+20};
+}
+
 static void fitted_toast(const Ui *ui, float y, float width)
 {
     const Game *g = ui->game;
@@ -729,13 +737,12 @@ static void fitted_toast(const Ui *ui, float y, float width)
         return;
     float a = fminf(1.0f, g->message_time / 0.4f);
     Font bf = body_font(ui);
-    float ts = ui_fit(bf, g->message, 28, width);
-    Vector2 m = ui_measure(bf, g->message, ts);
-    Rectangle r = {640 - m.x / 2 - TOAST_PAD, y, m.x + 2*TOAST_PAD, m.y + 20};
+    float ts;
+    Rectangle r = toast_box(ui,y,width,&ts);
     DrawRectangleRounded((Rectangle){r.x, r.y + 4, r.width, r.height}, 1.0f, 12, ColorAlpha(BLACK, 0.25f * a));
     DrawRectangleRounded(r, 1.0f, 12, ColorAlpha(UI_SEA, 0.86f * a));
     DrawRectangleRoundedLinesEx(r, 1.0f, 12, 2.5f, ColorAlpha(UI_AQUA, 0.7f * a));
-    DrawTextEx(bf, g->message, (Vector2){roundf(640 - m.x / 2), roundf(r.y + 10)}, ts, ts * 0.02f, ColorAlpha(UI_CREAM, a));
+    DrawTextEx(bf, g->message, (Vector2){roundf(r.x+TOAST_PAD), roundf(r.y + 10)}, ts, ts * 0.02f, ColorAlpha(UI_CREAM, a));
 }
 
 static void toast(const Ui *ui, float y)
@@ -810,11 +817,18 @@ Action menus(const Game *game, const Art *art, bool draw)
     }
     if (game->panel == PATCHY_PANEL) {
         ui.live = true;
-        patchy_panel(&ui);
-        pickup_effects(&ui);
         float top = view_bounds().y;
+        float y = top+(game->level_ticks ? 181 : 101);
+        Rectangle notice = {0};
+        if (game->message_time > 0 && game->message[0]) {
+            float size;
+            Rectangle r = toast_box(&ui,y,TOAST_TEXT,&size);
+            notice = (Rectangle){r.x-3,r.y-3,r.width+6,r.height+7}; // Outline and shadow
+        }
+        patchy_panel(&ui,notice);
+        pickup_effects(&ui);
         level_banner(&ui,top+140);
-        toast(&ui,top+(game->level_ticks ? 181 : 101));
+        toast(&ui,y);
         return ui.act;
     }
     if (game->panel == TALK_PANEL || game->panel == PATCHY_TALK_PANEL) {

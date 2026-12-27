@@ -41,8 +41,8 @@ typedef struct {
     float radius;
 } Marker;
 
-// Toast, tray, Build, discovery, activity menu and the worker overflow strip.
-enum { MAX_RESERVED = 6+FIND_COUNT+BRANCH_LIMIT*STATION_COUNT };
+// Toast, tray, Build, Visit, discovery, activity menu and the worker overflow strip.
+enum { MAX_RESERVED = 7+FIND_COUNT+BRANCH_LIMIT*STATION_COUNT };
 typedef struct {
     Rectangle area;
     Marker markers[PICKUP_CAPACITY];
@@ -777,6 +777,8 @@ static void gather_markers(Layout *layout, const Ui *ui)
     Rectangle tray = tray_box(); // The Gifts button is three units wider on each side.
     layout->reserved[layout->occupied++] = (Rectangle){tray.x-3,tray.y,tray.width+6,tray.height};
     layout->reserved[layout->occupied++] = (Rectangle){1117-view.x,561-view.y,126,126}; // Build
+    Rectangle visit = patchy_button_box(g);
+    if (visit.width) layout->reserved[layout->occupied++] = visit;
     if (g->discovery_ticks > 0) {
         layout->discovery = layout->occupied;
         layout->reserved[layout->occupied++] = discovery_box(false);

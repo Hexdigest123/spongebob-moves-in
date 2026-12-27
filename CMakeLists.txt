@@ -173,7 +173,7 @@ if(BUILD_TESTING)
     endif()
     foreach(test core catalog projection picking editor production day day_save story walk streets visits traffic
                  mood jellies level fishing fish_walk fishing_story jelly_food lighting
-                 patchy patchy_town patchy_visit patchy_away
+                 patchy patchy_town patchy_visit patchy_away patchy_controls
                  commute work fields encounters juice quests decor activities destinations rig_data discovery
                  preferences dialogue cinema plankton selling pantry drumming larry films school chum workshop market
                   orchard orchard_story drinks elapsed police kelp kelp_quest kelp_story ticki leash gary leash_story tiki_guest
@@ -197,7 +197,7 @@ if(BUILD_TESTING)
             target_link_libraries(${test}_test PRIVATE town_play)
         elseif(test STREQUAL "patchy")
             target_link_libraries(${test}_test PRIVATE town_core)
-        elseif(test MATCHES "^patchy_(visit|away|render)$")
+        elseif(test MATCHES "^patchy_(visit|away|render|controls)$")
             target_link_libraries(${test}_test PRIVATE town_play)
         else()
             target_link_libraries(${test}_test PRIVATE town_view)
@@ -208,6 +208,6 @@ if(BUILD_TESTING)
     endforeach()
     set_tests_properties(save_race PROPERTIES TIMEOUT 60)
     # These open a hidden window. A runner without a display skips that part.
-    set_tests_properties(boardwalk_play boardwalk_render rides_render prizes_play prizes_render outfit_render patchy_render
+    set_tests_properties(boardwalk_play boardwalk_render rides_render prizes_play prizes_render outfit_render patchy_render patchy_controls
                          PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300)
 endif()

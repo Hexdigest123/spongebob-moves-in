@@ -1,0 +1,195 @@
+/* HEX-280, HEX-303: use whole window pixels and the real input, drawing and
+ * menu passes. Optional: patchy_controls_test --pictures FOLDER 640|1280. */
+#include "editor.h"
+#include "core/patchy.h"
+#include "render/boardwalk.h"
+#include "render/patchy.h"
+#include "render/scenery.h"
+#include <rlgl.h>
+#include <stdio.h>
+
+#define CHECK(expr) do { if (!(expr)) { \
+    fprintf(stderr,"%s:%d: %s\n",__FILE__,__LINE__,#expr); exit(EXIT_FAILURE); \
+} } while (0)
+
+enum { UP, PRESS, HOLD, RELEASE };
+static int mouse, input_key;
+static float input_wheel;
+#define IsMouseButtonPressed(b)  ((b) == MOUSE_BUTTON_LEFT && mouse == PRESS)
+#define IsMouseButtonDown(b)     ((b) == MOUSE_BUTTON_LEFT && (mouse == PRESS || mouse == HOLD))
+#define IsMouseButtonReleased(b) ((b) == MOUSE_BUTTON_LEFT && mouse == RELEASE)
+#define IsKeyPressed(k) ((k) == input_key)
+#define IsKeyPressedRepeat(k) false
+#define IsKeyDown(k) ((k) == input_key)
+#define GetMouseWheelMove() input_wheel
+#include "platform/input.c"
+
+static Game game;
+static Art art;
+static Viewport view;
+static const char *pictures;
+
+static Action point(float x, float y)
+{
+    game.pointer = viewport_pointer(view,(Vector2){roundf(x*view.scale),roundf(y*view.scale)});
+    return menus(&game,&art,false);
+}
+
+static void click(float x, float y, ActionType type)
+{
+    CHECK(point(x,y).type == type);
+    for (mouse = PRESS; mouse <= RELEASE; ++mouse) editor_update(&game,&art,1.f/60);
+    mouse = UP;
+}
+
+static void show(const char *name)
+{
+    Action hit = menus(&game,&art,false);
+    pose_actors(away_from_town(&game) ? patchy_stage(&game,game.visit.camera) : &game,&art);
+    BeginDrawing();
+    ClearBackground(BLACK);
+    BeginMode2D((Camera2D){.offset={view.x,view.y},.zoom=view.scale});
+    if (!away_from_town(&game)) {
+        draw_landscape(&game,&art);
+        draw_boardwalk(&game,boardwalk_state(&game),&art);
+        draw_scenery(&game,&art);
+        draw_town(&game,&art);
+    }
+    Action drawn = menus(&game,&art,true);
+    CHECK(hit.type == drawn.type && hit.value == drawn.value);
+    EndMode2D();
+    if (pictures) {
+        rlDrawRenderBatchActive();
+        Image image = LoadImageFromScreen();
+        CHECK(ExportImage(image,TextFormat("%s/%d-%s.png",pictures,view.width,name)));
+        UnloadImage(image);
+    }
+    EndDrawing();
+    printf("%d: %s at (%g,%g)\n",view.width,name,game.pointer.x,game.pointer.y);
+}
+
+static void start(void)
+{
+    game_init(&game);
+    game.mode = STORY;
+    game.local_date = 20261217;
+    game.sky_ticks = DAYLIGHT_TICKS/2;
+    day_init(&game.day);
+    CHECK(day_town(&game.day,&game.town));
+}
+
+static void home_controls(void)
+{
+    start();
+    FirstDay *d = &game.day;
+    CHECK(day_build(d,&game.town,(Object){PINEAPPLE,11,22}));
+    d->kitchen.coins = 50000;
+    d->harvests = 63;
+    d->kitchen.stock[BURGER] = 1;
+    CHECK(day_build(d,&game.town,(Object){DAVE_HOME,20,21}) && day_deliver(d,DAVE,0,NULL));
+    CHECK(day_build(d,&game.town,(Object){BAKERY,20,9}) && day_expand(d,1));
+    CHECK(day_start_clearing(d,(Cell){26,9},0,CLAM,NULL));
+    d->sectors = 0xffff;
+    CHECK(day_build(d,&game.town,(Object){ROCK_HOME,15,1}) && day_build(d,&game.town,(Object){MOAI,10,16}));
+    CHECK(patchy_invite(d) && day_valid(d));
+    game.city = city_import(d,456);
+    CHECK(game.city && city_attach(game.city,d));
+    story_neighbors(&game);
+    game.camera = (TownCamera){{-553,498},ZOOM_HOME};
+    click(905,420,ACT_RESIDENT);
+    Rectangle popup = game.activity_box, visit = patchy_button_box(&game);
+    CHECK(game.activity_open && !CheckCollisionRecs(popup,visit));
+    CHECK(point(1194,498).type == ACT_PATCHY);
+    float x = popup.x+popup.width-16, y = popup.y+popup.height-22;
+    CHECK(point(x,y).type == ACT_OUTFITS);
+    show("outfits");
+    click(x,y,ACT_OUTFITS);
+    CHECK(game.panel == WARDROBE_PANEL && game.wardrobe == SPONGEBOB);
+    editor_action(&game,(Action){ACT_CLOSE,0});
+
+    CHECK(day_tuxedo_start(d) && day_work_enter(d,SQUIDWARD) && work_step(d,TUXEDO_TICKS));
+    story_neighbors(&game);
+    game.camera = (TownCamera){{-465,273},ZOOM_MAX};
+    d->patchy.stage = PATCHY_UNKNOWN;
+    CHECK(point(1194,498).type == ACT_TUXEDO_CLAIM);
+    d->patchy.stage = PATCHY_INVITED;
+    CHECK(point(1194,498).type == ACT_PATCHY);
+    bool claimed = false;
+    for (int j = 130; j < 700 && !claimed; j += 20)
+        for (int i = 160; i < 1280 && !claimed; i += 20)
+            if (point(i,j).type == ACT_TUXEDO_CLAIM) {
+                CHECK(!CheckCollisionPointRec(game.pointer,visit));
+                show("tuxedo");
+                click(i,j,ACT_TUXEDO_CLAIM);
+                claimed = true;
+            }
+    CHECK(claimed && outfit_owned(d,OUTFIT_TUXEDO) && game.panel == NO_PANEL);
+    city_free(game.city);
+
+    start();
+    d->kitchen.coins = 500;
+    d->harvests = 63;
+    CHECK(day_build(d,&game.town,(Object){PINEAPPLE,11,21}));
+    CHECK(day_expand(d,1) && day_start(d,0,LETTUCE));
+    game.city = city_import(d,42);
+    CHECK(game.city && city_attach(game.city,d));
+    story_neighbors(&game);
+    day_step(d,2000*SIM_HZ);
+    game.camera = (TownCamera){{-21,487},ZOOM_MAX};
+    CHECK(point(1194,498).type == ACT_COLLECT);
+    CHECK(patchy_invite(d) && point(1194,498).type == ACT_PATCHY);
+    Ui ui = {&game,&art,false,true,{ACT_NONE,0}};
+    Rectangle bounds[PICKUP_CAPACITY];
+    CHECK(pickup_targets(&ui,bounds) > 0);
+    Rectangle b = bounds[0];
+    Vector2 p = {b.x+b.width/2,b.y+b.height/2};
+    CHECK(!CheckCollisionCircleRec(p,b.width/2,visit) && point(p.x,p.y).type == ACT_COLLECT);
+    show("lettuce");
+    click(p.x,p.y,ACT_COLLECT);
+    CHECK(d->kitchen.jobs[0].food == -1 && game.panel == NO_PANEL);
+    city_free(game.city);
+}
+
+static void two_chests(void)
+{
+    start();
+    game.day.kitchen.coins = 500;
+    CHECK(day_expand(&game.day,1) && patchy_invite(&game.day) && patchy_arrive(&game.day));
+    CHECK(day_patchy_quest(&game.day,NULL));
+    CHECK(point(1236,462).type == ACT_PATCHY);
+    click(1194,498,ACT_PATCHY);
+    patchy_step(&game,45);
+    game.visit.camera = (TownCamera){{284,1103},ZOOM_MAX};
+    CHECK(point(756,128).type == ACT_PATCHY_CHEST);
+    click(776,398,ACT_PATCHY_CHEST);
+    patchy_step(&game,6);
+    game.message_time -= .2f;
+    CHECK(game.day.patchy.taken == 4 && game.day.kitchen.coins == 700);
+    CHECK(point(756,128).type == ACT_BLOCK);
+    show("coins");
+    click(756,128,ACT_BLOCK);
+    CHECK(game.day.patchy.taken == 4 && game.day.kitchen.coins == 700);
+    game.message_time = 0;
+    click(756,128,ACT_PATCHY_CHEST);
+    CHECK(game.day.patchy.taken == 6 && game.day.kitchen.coins == 925);
+}
+
+int main(int argc, char **argv)
+{
+    CHECK(argc == 1 || (argc == 4 && !strcmp(argv[1],"--pictures")));
+    int width = argc == 1 ? VIEW_W : atoi(argv[3]);
+    CHECK(width == 640 || width == VIEW_W);
+    if (argc == 4) pictures = argv[2];
+    SetTraceLogLevel(LOG_WARNING);
+    SetConfigFlags(FLAG_WINDOW_HIDDEN | FLAG_MSAA_4X_HINT);
+    InitWindow(width,width*9/16,"Patchy controls");
+    if (!IsWindowReady()) return 77;
+    view = viewport_fit(width,width*9/16);
+    CHECK(art_load(&art) && patchy_load(&art));
+    home_controls();
+    two_chests();
+    unload_outline();
+    art_unload(&art);
+    CloseWindow();
+    return 0;
+}

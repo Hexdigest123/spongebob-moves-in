@@ -15,8 +15,8 @@ typedef struct { Action act; int ticks, total; bool timed; } Activity;
 
 typedef struct {
     Rectangle busy[2*STATION_COUNT + PLOT_COUNT + CITY_PLOTS + POT_LIMIT + 5];
-    // Bodies and wishes, two gift targets, rock, Gary, popup and both banners.
-    Rectangle placed[PICKUP_CAPACITY + FIND_COUNT + 2*RESIDENT_COUNT + MAX_ACTIVITIES + 7];
+    // Bodies and wishes, two gift targets, rock, Gary, popup, Visit and both banners.
+    Rectangle placed[PICKUP_CAPACITY + FIND_COUNT + 2*RESIDENT_COUNT + MAX_ACTIVITIES + 8];
     Activity overflow[MAX_ACTIVITIES];
     int count, used, pickups, finds, pending;
 } Layout;
@@ -605,6 +605,9 @@ void pin_activity_popup(Game *g)
     float y = (top+anchor.y+anchor.height-height)*.5f;
     Rectangle box = {roundf(fminf(area.x+area.width-width,fmaxf(area.x,x))),
                      roundf(fminf(area.y+area.height-height,fmaxf(area.y,y))),width,height};
+    Rectangle visit = patchy_button_box(g);
+    if (visit.width && CheckCollisionRecs(around(center(box),width+6,height+6),visit))
+        box.x = roundf(fmaxf(area.x,fminf(visit.x-5,left-10)-width));
     // The discovery banner takes clicks after the popup. Pin short menus
     // above it and tall ones beside it, keeping every row at full height.
     Rectangle board = discovery_box(false);
@@ -810,6 +813,8 @@ void activity_hud_avoiding(Ui *ui, const Rectangle *pickups, int count)
     for (int i = 0; i < FIND_COUNT; ++i)
         if (d->finds.item[i].tile) layout.placed[layout.used++] = ground_find_box(g,i);
     layout.finds = layout.used-count;
+    Rectangle visit = patchy_button_box(g);
+    if (visit.width) layout.placed[layout.used++] = visit;
     bool open = g->activity_open && g->focus_left > 0 && resident_available(g,g->focus_who);
     if (open) {
         Rectangle b = g->activity_box;
