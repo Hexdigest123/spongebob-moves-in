@@ -1,0 +1,280 @@
+/* Rusty Rickets and his ghosts (HEX-304): supplied models with a sheet of
+ * their own, as the rides have.
+ *
+ * They hover, so their clips run on the town's clock and not on the distance
+ * covered. The street draws the ghosts see-through at any hour and Rusty only
+ * at night, when the light pass adds the glow (src/render/lighting.c). */
+#include "render/haunts.h"
+
+#include <math.h>
+#include <rlgl.h>
+#include <stdio.h>
+
+// The Cyclops swings his arms 67 px to one side. Leave room for the aura there.
+enum { WIDE = 176, TALL = 144, BASE = 120, SS = 3, COLS = 3 };
+static const float unit = 10.8f; // Pixels per unit of the model, like SpongeBob's.
+
+enum { IDLE, WALK, ANGRY, EAT, DRINK, ANGRY_WALK, CLIPS };
+static const struct {
+    const char *name;
+    float width, height; // Of the body, without a raised spatula.
+    const char *plate, *glass; // Cards of the right hand while eating and drinking.
+    float lip[3]; // Middle of the mouth, in the space of the head.
+} haunts[HAUNT_KINDS] = {
+    [HAUNT_RUSTY] = {"rusty",50,88,"BN_HANDR_PALM","BN_HANDR_SHAKE",{-.17f,-.64f,.31f}},
+    [HAUNT_CASPER] = {"casper",46,67,"BN_HANDR_PALM","BN_HANDR_SHAKE",{-.11f,-.27f,-.15f}},
+    [HAUNT_CYCLOPS] = {"cyclops",46,67,"BN_HANDR_OPEN","BN_HANDR_OPEN",{-.02f,-.13f,-.61f}},
+    [HAUNT_GARGOYLE] = {"gargoyle",64,91,"BN_HANDR_PALM","BN_HANDR_SHAKE",{.03f,-.87f,-.15f}},
+    [HAUNT_GODZILLA] = {"godzilla",64,89,"BN_HANDR_HANDOUT","BN_HANDR_FIST",{.06f,-.88f,-.82f}},
+    [HAUNT_GOOBER] = {"goober",54,56,"BN_HANDR_PALM","BN_HANDR_SHAKE",{-.22f,-.11f,.03f}}
+};
+
+// Twelve soft samples of the silhouette around each point. The fourth mipmap
+// still keeps the cells of the sheet apart. Some drivers add the bias to it.
+static const char *const aura =
+    "#version 330\n"
+    "in vec2 fragTexCoord; in vec4 fragColor;\n"
+    "uniform sampler2D texture0; out vec4 finalColor;\n"
+    "void main(){ vec2 r=24./vec2(textureSize(texture0,0)); float a=0.;"
+    "for(int i=0;i<12;++i){ float t=.5236*float(i); a+=textureLod(texture0,fragTexCoord+r*vec2(cos(t),sin(t)),4.).a; }"
+    "a/=12.; finalColor=fragColor*(a*fragColor.a); }\n";
+
+// A line of 2.5 px around the figure. Nothing inside, where it would shine through.
+static const char *const outline =
+    "#version 330\n"
+    "in vec2 fragTexCoord; in vec4 fragColor;\n"
+    "uniform sampler2D texture0; out vec4 finalColor;\n"
+    "void main(){ vec2 r=7.5/vec2(textureSize(texture0,0)); float a=0.;"
+    "for(int i=0;i<16;++i){ float t=.3927*float(i); a=max(a,textureLod(texture0,fragTexCoord+r*vec2(cos(t),sin(t)),1.).a); }"
+    "finalColor=vec4(fragColor.rgb,fragColor.a*a*(1.-texture(texture0,fragTexCoord).a)); }\n";
+
+bool haunts_init(Cast *cast)
+{
+    cast->haunt_aura = LoadShaderFromMemory(NULL,aura);
+    cast->haunt_outline = LoadShaderFromMemory(NULL,outline);
+    if (!IsShaderValid(cast->haunt_aura) || !IsShaderValid(cast->haunt_outline)) return false;
+    for (int i = 0; i < HAUNT_KINDS; ++i) {
+        char path[1024];
+        snprintf(path,sizeof path,"%sassets/desktop/rigs/%s.rig",GetApplicationDirectory(),haunts[i].name);
+        RigData *r = &cast->haunts[i];
+        bool ok = rig_load(r,path) && rig_joint(r,"BN_HEAD") >= 0 &&
+                  rig_joint(r,haunts[i].plate) >= 0 && rig_joint(r,haunts[i].glass) >= 0;
+        for (int c = 0; c < CLIPS; ++c) ok = ok && r->clips[c].count;
+        if (!ok) {
+            TraceLog(LOG_WARNING,"Missing or invalid ghost model: %s",path);
+            return false;
+        }
+    }
+    RenderTexture2D *sheet = &cast->haunt_sheet;
+    *sheet = LoadRenderTexture(SS*WIDE*COLS,SS*TALL*((HAUNT_KINDS+COLS-1)/COLS));
+    if (!IsRenderTextureValid(*sheet)) return false;
+    GenTextureMipmaps(&sheet->texture);
+    SetTextureFilter(sheet->texture,TEXTURE_FILTER_TRILINEAR);
+    // The resolve shader averages four samples, so each may be a level sharper.
+    rlTextureParameters(sheet->texture.id,RL_TEXTURE_MIPMAP_BIAS_RATIO,-100);
+    return true;
+}
+
+void haunts_free(Cast *cast)
+{
+    for (int i = 0; i < HAUNT_KINDS; ++i) {
+        rig_free(&cast->haunts[i]);
+        if (cast->haunt_skin[i].id) UnloadTexture(cast->haunt_skin[i]);
+    }
+    if (cast->haunt_sheet.id) UnloadRenderTexture(cast->haunt_sheet);
+    if (cast->haunt_aura.id) UnloadShader(cast->haunt_aura);
+    if (cast->haunt_outline.id) UnloadShader(cast->haunt_outline);
+}
+
+static void mix(const RigData *r, RigMatrix *to, const RigMatrix *from, float t)
+{
+    for (int i = 0; i < r->bones; ++i)
+        for (int y = 0; y < 3; ++y)
+            for (int x = 0; x < 4; ++x) to[i].m[y][x] += t*(from[i].m[y][x]-to[i].m[y][x]);
+}
+
+static void add(const RigData *r, RigMatrix *pose, int clip, float frame, float weight)
+{
+    if (weight <= 0) return;
+    RigMatrix other[48];
+    rig_sample(r,clip,frame,other);
+    mix(r,pose,other,weight);
+}
+
+static float looping(const RigData *r, int clip, SimClock clock)
+{
+    return (float)(clock.ticks%r->clips[clip].count+clock.remainder);
+}
+
+// One clip leads into the next over a few ticks instead of snapping.
+static void strike(const RigData *r, const Haunt *h, SimClock clock, RigMatrix *pose)
+{
+    rig_sample(r,IDLE,looping(r,IDLE,clock),pose);
+    add(r,pose,WALK,looping(r,WALK,clock),h->moving);
+    if (h->anger > 0) {
+        RigMatrix angry[48];
+        rig_sample(r,ANGRY,looping(r,ANGRY,clock),angry);
+        add(r,angry,ANGRY_WALK,looping(r,ANGRY_WALK,clock),h->moving);
+        mix(r,pose,angry,h->anger);
+    }
+    if (!h->meal) return;
+    enum { EASE = 5 };
+    float end = haunt_meal_ticks(h->kind,h->meal)-1, f = fminf(end,(float)(h->ticks+clock.remainder));
+    add(r,pose,h->meal == HAUNT_DRINKS ? DRINK : EAT,f,fminf(1,fminf(f,end-f)/EASE));
+}
+
+static Vector2 card(const RigData *r, const Vector3 *points, const char *name)
+{
+    int joint = rig_joint(r,name), n = 0;
+    Vector2 sum = {0};
+    for (int i = 0; i < r->vertices; ++i)
+        if (r->points[i].joints[0] == joint) {
+            sum.x += points[i].x;
+            sum.y += points[i].y;
+            ++n;
+        }
+    return n ? (Vector2){sum.x/n,sum.y/n} : sum;
+}
+
+static const char *serving(HauntKind kind, HauntMeal meal)
+{
+    return meal == HAUNT_DRINKS ? haunts[kind].glass : haunts[kind].plate;
+}
+
+static Vector2 lips(const RigData *r, const RigMatrix *pose, HauntKind kind)
+{
+    const RigMatrix *head = &pose[rig_joint(r,"BN_HEAD")];
+    const float *lip = haunts[kind].lip, *x = head->m[0], *y = head->m[1];
+    return (Vector2){unit*(x[0]*lip[0]+x[1]*lip[1]+x[2]*lip[2]+x[3]),
+                     -unit*(y[0]*lip[0]+y[1]*lip[1]+y[2]*lip[2]+y[3])};
+}
+
+void pose_haunts(const Game *g, const Art *art)
+{
+    const int n = haunt_count(g);
+    if (!n) return;
+    Cast *cast = art->cast;
+    begin_sheet(cast->haunt_sheet,cast->cutout);
+    for (int i = 0; i < n; ++i) {
+        const Haunt h = haunt_at(g,i);
+        const RigData *r = &cast->haunts[h.kind];
+        RigMatrix pose[48];
+        Vector3 points[2048];
+        strike(r,&h,g->clock,pose);
+        const Vector2 origin = {SS*(WIDE*(h.kind%COLS)+WIDE/2),SS*(TALL*(h.kind/COLS)+BASE)};
+        draw_rig(r,pose,cast->haunt_skin[h.kind],origin,(Vector2){SS*unit,-SS*unit},points);
+        const Vector2 hand = card(r,points,serving(h.kind,h.meal));
+        cast->haunt_hand[h.kind] = (Vector2){(hand.x-origin.x)/SS,(hand.y-origin.y)/SS};
+        cast->haunt_mouth[h.kind] = lips(r,pose,h.kind);
+    }
+    EndShaderMode();
+    end_sheet();
+    GenTextureMipmaps(&cast->haunt_sheet.texture);
+}
+
+Vector2 haunt_foot(const Game *g, const Haunt *h) { return cell_screen(g->camera,h->x,h->y); }
+
+Rectangle haunt_box(const Game *g, const Haunt *h)
+{
+    Vector2 foot = haunt_foot(g,h);
+    float z = zoom_scale(g->camera.zoom), w = z*haunts[h->kind].width, tall = z*haunts[h->kind].height;
+    return (Rectangle){foot.x-.5f*w,foot.y-tall,w,tall};
+}
+
+Rectangle haunt_reach(const Game *g, const Haunt *h)
+{
+    Vector2 foot = haunt_foot(g,h);
+    float z = zoom_scale(g->camera.zoom);
+    return (Rectangle){foot.x-.5f*z*WIDE,foot.y-z*BASE,z*WIDE,z*TALL};
+}
+
+static void draw_cell(const Game *g, const Art *art, const Haunt *h, Color tint)
+{
+    Texture2D sheet = art->cast->haunt_sheet.texture;
+    Rectangle src = {SS*WIDE*(h->kind%COLS),sheet.height-SS*TALL*(h->kind/COLS+1),
+                     h->left ? -SS*WIDE : SS*WIDE,-SS*TALL};
+    DrawTexturePro(sheet,src,haunt_reach(g,h),(Vector2){0},0,tint);
+}
+
+void draw_haunt(const Game *g, const Art *art, const Haunt *h, Color tint)
+{
+    const Cast *cast = art->cast;
+    if (!cast->masking) BeginShaderMode(cast->resolve);
+    draw_cell(g,art,h,tint);
+    if (!cast->masking) EndShaderMode();
+}
+
+void draw_haunt_aura(const Game *g, const Art *art, const Haunt *h, Color tint)
+{
+    BeginShaderMode(art->cast->haunt_aura);
+    draw_cell(g,art,h,tint);
+    EndShaderMode();
+}
+
+void draw_haunt_outline(const Game *g, const Art *art, const Haunt *h, Color tint)
+{
+    BeginShaderMode(art->cast->haunt_outline);
+    draw_cell(g,art,h,tint);
+    EndShaderMode();
+}
+
+static Vector2 on_street(const Game *g, const Haunt *h, Vector2 p)
+{
+    Vector2 foot = haunt_foot(g,h);
+    float z = zoom_scale(g->camera.zoom);
+    return (Vector2){foot.x+(h->left ? -z : z)*p.x,foot.y+z*p.y};
+}
+
+Vector2 haunt_hand(const Game *g, const Art *art, const Haunt *h)
+{
+    return on_street(g,h,art->cast->haunt_hand[h->kind]);
+}
+
+Vector2 haunt_mouth(const Game *g, const Art *art, const Haunt *h)
+{
+    return on_street(g,h,art->cast->haunt_mouth[h->kind]);
+}
+
+// A dish lies on the open palm until the mouth closes on it. A glass stays in
+// the hand to the end. Both take a few ticks to come and go.
+Rectangle haunt_dish_box(const Game *g, const Art *art, int index)
+{
+    enum { EASE = 4 };
+    const Haunt h = haunt_at(g,index);
+    const Texture2D dish = haunt_dish(g,art,index);
+    const bool eats = h.meal == HAUNT_EATS;
+    const float end = eats ? haunt_bite_tick(h.kind) : haunt_meal_ticks(h.kind,h.meal);
+    const float f = (float)(h.ticks+g->clock.remainder), left = fminf(1,(end-f)/EASE);
+    if (!dish.id || !h.meal || left <= 0) return (Rectangle){0};
+    const float size = .38f*zoom_scale(g->camera.zoom)*haunts[h.kind].height*fminf(left,fminf(1,(f+1)/EASE));
+    const float s = size/fmaxf(dish.width,dish.height), wide = s*dish.width, tall = s*dish.height;
+    Vector2 p = haunt_hand(g,art,&h);
+    if (eats) {
+        const Vector2 mouth = haunt_mouth(g,art,&h);
+        p = (Vector2){mouth.x+left*(p.x-mouth.x),mouth.y+left*(p.y-mouth.y)};
+    }
+    return (Rectangle){p.x-.5f*wide,p.y-.7f*tall,wide,tall};
+}
+
+void draw_haunt_dish(const Game *g, const Art *art, int index, Color tint)
+{
+    const Texture2D dish = haunt_dish(g,art,index);
+    const Rectangle box = haunt_dish_box(g,art,index);
+    if (box.width > 0) DrawTexturePro(dish,(Rectangle){0,0,dish.width,dish.height},box,(Vector2){0},0,tint);
+}
+
+// Bubbles rise from the brew, swell and pop over the rim, at any hour.
+void draw_brew(const Game *g, int facing, Rectangle box, float alpha)
+{
+    float s = box.width/95;
+    for (int i = 0; i < 4; ++i) {
+        const int period = 40+9*i;
+        float age = (float)((g->clock.ticks+17*i)%period+g->clock.remainder)/period;
+        float x = 34+13*((3*i+2)%4)+2*sinf(9*age+i), r = s*(2+4.5f*age);
+        Vector2 p = {box.x+s*(facing & 1 ? 95-x : x),box.y+s*(21-26*age*age)};
+        float a = alpha*fminf(1,fminf(8*age,9*(1-age)));
+        DrawCircleV(p,r,Fade((Color){57,173,24,255},.85f*a));
+        DrawRing(p,.78f*r,r,0,360,16,Fade((Color){25,92,12,255},a));
+        DrawCircleV((Vector2){p.x-.32f*r,p.y-.36f*r},.26f*r,Fade((Color){226,255,196,255},a));
+    }
+}

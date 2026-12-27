@@ -66,12 +66,39 @@ def trs(p, q, s):
     return result
 
 
+def unpack(packed):
+    """Unity's packed numbers: a fixed count of bits each, the lowest first."""
+    size, count = packed["m_BitSize"], packed["m_NumItems"]
+    bits = np.unpackbits(np.array(packed["m_Data"], np.uint8), bitorder="little")
+    values = bits[:count*size].reshape(count, size) @ (1 << np.arange(size))
+    if "m_Range" in packed:
+        values = values*(packed["m_Range"]/((1 << size)-1)) + packed["m_Start"]
+    return values
+
+
 class Skin:
     def __init__(self, src, renderer, names):
         _, mesh = resolve(src, renderer["m_Mesh"])
         self.name = mesh["m_Name"]
         self.texture = texture(src, renderer["m_Materials"][0])
         self.bones = [names[ref["m_PathID"]] for ref in renderer["m_Bones"]]
+        bind = np.array([[[m[f"e{i}{j}"] for j in range(4)] for i in range(4)]
+                         for m in mesh["m_BindPose"]])
+        assert len(bind) == len(self.bones)
+        if mesh["m_MeshCompression"]:
+            # The Halloween ghosts. Each of their points hangs on a single bone.
+            packed = mesh["m_CompressedMesh"]
+            positions = unpack(packed["m_Vertices"]).reshape(-1, 3)
+            self.uv = unpack(packed["m_UV"]).reshape(-1, 2)
+            self.faces = unpack(packed["m_Triangles"]).reshape(-1, 3)
+            bones = unpack(packed["m_BoneIndices"])
+            n = len(positions)
+            assert len(self.uv) == len(bones) == n and (unpack(packed["m_Weights"]) == 31).all()
+            self.uv[:, 1] = 1-self.uv[:, 1]
+            self.ids = np.stack([bones, *[np.zeros_like(bones)]*3], axis=1)
+            self.local = np.zeros((n, 4, 4))
+            self.local[:, 0] = np.einsum("nij,nj->ni", bind[bones], np.c_[positions, np.ones(n)])
+            return
         data = mesh["m_VertexData"]
         n = data["m_VertexCount"]
         buf = bytes(data["m_DataSize"])
@@ -86,9 +113,6 @@ class Skin:
         self.uv = channel(3, 2)
         self.uv[:, 1] = 1-self.uv[:, 1]
         self.faces = np.frombuffer(bytes(mesh["m_IndexBuffer"]), "<u2").reshape(-1, 3)
-        bind = np.array([[[m[f"e{i}{j}"] for j in range(4)] for i in range(4)]
-                         for m in mesh["m_BindPose"]])
-        assert len(bind) == len(self.bones)
         self.ids = np.array([[v[f"boneIndex[{j}]"] for j in range(4)] for v in mesh["m_Skin"]])
         weights = np.array([[v[f"weight[{j}]"] for j in range(4)] for v in mesh["m_Skin"]])
         positions = np.c_[channel(0, 3), np.ones(n)]

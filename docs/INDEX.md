@@ -2348,10 +2348,29 @@ product 14. `Resources.csv` lists kelp as non-consumable with Reward Gold 38.
 | Bottle restaurant source, front and rear | `assets/desktop/{kelpshake.svg,kelpshake.png,kelpshake-rear.png}` · Two 400×688 elevations adapted from the player’s two stills. Render the SVG with rsvg-convert, split at x=400. `src/render/{signage,lighting,walk}.c` maps the red lettering, glass and door. | HEX-456 |
 | Drink source and sprite | `assets/desktop/{kelp-shake.svg,kelp-shake.png}` | HEX-457 |
 
+### Halloween assets
+
+Art only so far. `halloween_kind()` names the thirteen pieces, but no Build tab
+lists them yet, and nobody haunts the town until the event supplies
+`haunt_count()`, `haunt_at()` and `haunt_dish()`. Pictures are under
+`assets/moves-in/shared/frames/`, sizes and prices in
+`assets/moves-in/source/obb/assets/Spreadsheets/export/`.
+
+| Art | Path | Linear |
+|---|---|---|
+| Rusty's Rib Eye (DID 9035, `Shops.csv`) | `building/RibEyeShack.png` · The home and shop of Rusty and the five ghosts. | HEX-304 |
+| Haunted House, Haunted Fish House and Spooky Fish House (9037, 9041 and 22001, `RentOnlyBuildings.csv`) | `building/{HauntedHouse,HauntedFishHouse}.png`, `obj_portraits/HauntedHouse3.png` · They pay rent and have no residents. | HEX-304 |
+| Haunted Outhouse (20050, `Decorations.csv`) | `debrisdeco/HauntedOuthouse.png` | HEX-304 |
+| Backs of these five | `tools/halloween_rears.py` → `assets/desktop/{rib-eye,haunted-house,haunted-fish-house,spooky-fish-house,haunted-outhouse}-rear.png` · Run it with Pillow and rsvg-convert, or name single ones. Each back is its front turned round, with wall in place of the entrance and sign. After moving a window, adjust `rear_panes` in `src/render/lighting.c`. | HEX-304 |
+| Gravestones, pumpkin patch, black pumpkin, skull on pole, skull rock and cauldron (20047–20049, 20051, 20603, 20009, 20059 and 20066, `Decorations.csv`) | `debrisdeco/{GraveStone1,GraveStone2,GraveStone3,PumpkinPatch,BlackPumpkin,SkullPole,SkullRock,WitchesCauldron}.png` · The gas lamp and the jack-o'-lantern are on the After dark tab. | HEX-304 |
+| Rusty Rickets and the five ghosts | Rigs and skins under [Character models](#character-models), portrait `assets/moves-in/characters/rusty-rickets/obb/portraits/Portrait_RustyRickets.png` | HEX-304 |
+
 ### Systems and tests
 
 | What to find | Path | Linear |
 |---|---|---|
+| Rusty Rickets and the ghosts in the street | `src/core/haunts.h`, `src/render/{haunts.h,haunts.c,haunts_state.c,town.c,lighting.c,actors.c,art.h,homes.h,sprites.c}`, `tests/{haunts_render,rig_data}_test.c`, `CMakeLists.txt`, `docs/runtime-assets.tsv` | HEX-304 · Not in the game yet: `haunts_state.c` is a placeholder that reports nobody. Replace its three lookups with the event, then delete it. `pose_haunts` draws at most one of each kind per frame into a sheet of their own, on the town's clock. `residents()` puts them in the draw order. The street shows through the ghosts at any hour and through Rusty at night, when `ghost_glow()` lays their own colors and a green rim over the sky pass, cut out by whatever stands in front. `draw_haunt_dish` puts a meal into the open hand until the bite. Pointing at a figure outlines it, and City houses behind it can't be clicked, but it takes no clicks itself yet. The CTest compares pictures in a hidden window and is skipped without a display. Review with `haunts_render_test --pictures FOLDER`, `--clip FOLDER` or `--measure`. |
+| Halloween lots: sizes, night light and shadows | `src/{catalog.h,catalog.c}`, `src/render/{lighting,shadows,walk,town,sprites,haunts}.c`, `tests/{catalog,lighting,haunts_render}_test.c` | HEX-304 · The five buildings are painted with their lights on. `haunted_mask()` keeps windows, flames and haze in their own colors, and `draw_exposure()` lays them over the night, as for the Treedome. `draw_brew()` draws the bubbles of the cauldron, by day and in the light pass. The Haunted House opens to the left. The preview's chevron allows for that, but `entrance_side()` in `src/core/{streets,city_route}.c` doesn't: nobody visits it yet. |
 | Outfits: names, owners, earned and worn, and the optional save parts (BBF1) | `src/core/{outfits.h,outfits.c,day_parts.c,day_codec.h,day_save.c,day.h,day.c}`, `tests/outfits_test.c`, `CMakeLists.txt` | HEX-279 · Outfit numbers are saved as bits, so append new ones. The two hero costumes aren't in the list. `OUTF` holds the owned and the worn mask. |
 | Frank, Martha and Tommy: homes, wishes, rent, jobs and BBEE | `src/core/{day.h,day.c,day_codec.h,day_save.c,city_save.c,preferences.c,gifts.c,work.c}`, `src/{catalog.h,catalog.c,game.h,story.c}`, `src/render/{actors,destination_land,encounters,lighting,meal,mood,rig_mood,sprites,town,walk}.c`, `src/ui/{activities,dialogue,level,museum,neighborhood,passport,pickups,school,tasks,title,work}.c`, `tests/{households,progression,pantry,signed_day}_test.c`, `tests/pots.h`, `CMakeLists.txt`, `docs/{runtime-assets.tsv,progression.html}`, `packaging/controls.txt`. Source `assets/moves-in/source/obb/assets/Spreadsheets/export/{CharacterBuildings,Units,Wishtables,Tasks}.csv`: buildings 9009, 9006 and 9000, units 3033, 3032 and 3030, tables 26, 25 and 23, tasks 56, 62 and 74. Story-only kinds, lots 52–54. `is_household` covers all three. Only the Krabby Patty of Martha's table exists here, so `preferences.c` names four stand-ins. `households_test` also saves older towns and compares every byte with the build before the homes. | HEX-297 |
 | Gene Scallops, shared Reef Cinema, Brainstorm puns and BBEC | `src/core/{day.h,day.c,day_save.c,work.c,preferences.c}`, `src/{game.h,story.c,platform/input.c}`, `src/render/{town.c,walk.c}`, `src/ui/{cinema.c,widgets.h,activities.c,level.c,menus.c,neighborhood.c,passport.c,pickups.c,title.c,wishes.c,work.c}`, `tests/{gene,gene_walk,cinema,outings,day_save,preferences,requests,story,police,lagoon_guest}_test.c`, `CMakeLists.txt`, `docs/progression.html`, `packaging/controls.txt`. Source `assets/moves-in/source/obb/assets/Spreadsheets/export/{CharacterBuildings,Units,Wishtables,Tasks}.csv`, building 1007, unit 3011, table 5, task 50. The four-hour source job takes one hour on desktop. | [HEX-291](https://linear.app/hexdigest/issue/HEX-291) |
@@ -2577,7 +2596,8 @@ Martha shares Judy's rig with her own skin. The three Toasterbots share
 one mesh and motion set but have separate materials and poses. The two
 officers share a uniform and motions, with individual head drawings, body
 proportions and stride lengths. The Glove World rides on the boardwalk use
-the same format and exporter with a single clip, which loops. The export is
+the same format and exporter with a single clip, which loops. Rusty Rickets
+and his ghosts have a rig each and are drawn outside the cast. The export is
 offline: `python tools/rigs/export.py` (Python 3.11+, NumPy and UnityPy
 1.25.4); append a slug to rebuild one actor or ride. The importer looks up
 `assets/moves-in/catalog/unity-objects.tsv`, uses serialized mesh, transform
@@ -2609,6 +2629,8 @@ and the referenced textures for the runtime. No Unity engine is required.
 
 | `ferris-wheel.rig` | FerrisWheel_Bare · `FerrisWheel@anim`, 120 frames. Turned round to match its icon and measured in town cells of 20 units. `TRIMS` pulls two corners of the rings back from the leg drawn beside them on the sheet. | `shared/obb/decorations/FerrisWheel_Bare.png`, which is the 512 px cell at (0,256) of the 2048 px building atlas the mesh was made for. The copy in `shared/decorations/` is blotchy. | HEX-301 |
 | `rollercoaster.rig` | Rollercoaster_Bare · `Rollercoaster@anim`, 600 frames. Turned round like the wheel, so its sign can be read. The car returns to the start while it waits out of sight, since the renderer would blend the supplied jump at the end of the clip into view. `TRIMS` moves six corners that cut into a neighboring drawing or cut off an outline. | `shared/obb/decorations/Rollercoaster_Bare.png`, the cell at (1024,1024) of the same atlas. The copy in `shared/decorations/` is darker. | HEX-301 |
+| `rusty.rig` | RustyRickets_Bare · `characters/rusty-rickets/animations/RustyRickets_{Idle,Bare_Walk,Bare_AngryIdle,Eat,Drink,Bare_AngryWalk}.json`, clips 0 to 5 in this order. He holds his spatula except while he eats and drinks. | `characters/rusty-rickets/parts/RustyRickets_Bare.png`. The smaller copy under `obb/` has blotchy edges, and so do those of the ghosts. | HEX-304 |
+| `casper.rig`, `cyclops.rig`, `gargoyle.rig`, `godzilla.rig`, `goober.rig` | {EvilCasper,Cyclops,Gargoyle,Godzilla,Goober}Ghost_Bare · the same six clips of their own, `*Ghost_Bare_*.json` | `characters/{evil-casper,cyclops,gargoyle,godzilla,goober}-ghost/parts/*_Bare.png` | HEX-304 |
 
 `RIG1` holds named joints, texture coordinates, four preweighted bind-space
 positions per vertex, triangle indices and 30 Hz world transforms for each

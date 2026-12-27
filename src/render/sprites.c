@@ -381,7 +381,12 @@ static void load_rear_views(Art *art, LoadReport *report)
         {CIVILIAN_PIER,"desktop/civilian-pier-rear.png"},
         {FRANK_HOME,"desktop/frank-house-rear.png"},
         {MARTHA_HOME,"desktop/martha-house-rear.png"},
-        {TOMMY_HOME,"desktop/tommy-house-rear.png"}
+        {TOMMY_HOME,"desktop/tommy-house-rear.png"},
+        {RIB_EYE,"desktop/rib-eye-rear.png"},
+        {HAUNTED_HOUSE,"desktop/haunted-house-rear.png"},
+        {SPOOKY_HOUSE,"desktop/spooky-fish-house-rear.png"},
+        {HAUNTED_FISH_HOUSE,"desktop/haunted-fish-house-rear.png"},
+        {HAUNTED_OUTHOUSE,"desktop/haunted-outhouse-rear.png"}
     };
     for (int i = 0; i < 36+(int)(sizeof extra/sizeof *extra); ++i) {
         bool separate = i >= 36;
@@ -597,6 +602,16 @@ static void load_cast(Art *art, LoadReport *report)
     load_texture(&cast->clarinet,NULL,"characters/squidward/obb/props/Squidward_T.png",false,report);
     load_texture(&cast->ride_skin[FERRIS_WHEEL],NULL,"shared/obb/decorations/FerrisWheel_Bare.png",false,report);
     load_texture(&cast->ride_skin[ROLLERCOASTER],NULL,"shared/obb/decorations/Rollercoaster_Bare.png",false,report);
+    static const char *const ghosts[HAUNT_KINDS] = {
+        [HAUNT_RUSTY] = "characters/rusty-rickets/parts/RustyRickets_Bare.png",
+        [HAUNT_CASPER] = "characters/evil-casper-ghost/parts/EvilCasperGhost_Bare.png",
+        [HAUNT_CYCLOPS] = "characters/cyclops-ghost/parts/CyclopsGhost_Bare.png",
+        [HAUNT_GARGOYLE] = "characters/gargoyle-ghost/parts/GargoyleGhost_Bare.png",
+        [HAUNT_GODZILLA] = "characters/godzilla-ghost/parts/GodzillaGhost_Bare.png",
+        [HAUNT_GOOBER] = "characters/goober-ghost/parts/GooberGhost_Bare.png"
+    };
+    for (int i = 0; i < HAUNT_KINDS; ++i) load_texture(&cast->haunt_skin[i],NULL,ghosts[i],false,report);
+    load_texture(&art->rusty_portrait,NULL,"characters/rusty-rickets/obb/portraits/Portrait_RustyRickets.png",false,report);
     const char *prop = "characters/plankton/obb/props/Plankton_props.png";
     Image drum = load_image(prop,report);
     if (drum.data && drum.width == 256 && drum.height == 256) {
@@ -878,6 +893,7 @@ void art_unload(Art *art)
         art->site_rear_masks[i] = (Image){0};
     }
     free_texture(&art->gary_portrait);
+    free_texture(&art->rusty_portrait);
     if (art->cast) {
         cast_free(art->cast);
         free(art->cast);

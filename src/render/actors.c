@@ -3,6 +3,7 @@
  * depth in separate transparent cells, then place each cell in the normal
  * street draw order. A character's depth never leaks onto another one. */
 #include "game.h"
+#include "render/haunts.h"
 #include "render/hunt.h"
 #include "render/rides.h"
 
@@ -184,7 +185,7 @@ bool cast_init(Cast *cast)
     cast->resolve = LoadShaderFromMemory(NULL,resolve);
     cast->sheet = LoadRenderTexture(SIDE*COLS,SIDE*((SHEET_CELLS+COLS-1)/COLS));
     if (!IsRenderTextureValid(cast->sheet) || !IsShaderValid(cast->cutout) ||
-        !IsShaderValid(cast->resolve) || !fur_init(cast) || !rides_init(cast)) return false;
+        !IsShaderValid(cast->resolve) || !fur_init(cast) || !rides_init(cast) || !haunts_init(cast)) return false;
     SetTextureFilter(cast->sheet.texture,TEXTURE_FILTER_BILINEAR);
     return true;
 }
@@ -213,6 +214,7 @@ void cast_free(Cast *cast)
     if (cast->pearl_reverse.id) UnloadTexture(cast->pearl_reverse);
     if (cast->sheet.id) UnloadRenderTexture(cast->sheet);
     rides_free(cast);
+    haunts_free(cast);
     if (cast->cutout.id) UnloadShader(cast->cutout);
     if (cast->resolve.id) UnloadShader(cast->resolve);
     if (cast->fur.id) UnloadShader(cast->fur);
@@ -1528,7 +1530,7 @@ static void pose_gary(Cast *cast, const Game *g)
     triangles(r,points,0,r->body_triangles,cast->gary_skin,false);
 }
 
-static void begin_sheet(RenderTexture2D sheet, Shader cutout)
+void begin_sheet(RenderTexture2D sheet, Shader cutout)
 {
     BeginTextureMode(sheet);
     ClearBackground(BLANK);
@@ -1537,12 +1539,22 @@ static void begin_sheet(RenderTexture2D sheet, Shader cutout)
     rlDisableBackfaceCulling();
 }
 
-static void end_sheet(void)
+void end_sheet(void)
 {
     rlDrawRenderBatchActive();
     rlEnableBackfaceCulling();
     rlDisableDepthTest();
     EndTextureMode();
+}
+
+void draw_rig(const RigData *r, const RigMatrix *pose, Texture2D skin, Vector2 origin, Vector2 scale,
+              Vector3 points[2048])
+{
+    for (int i = 0; i < r->vertices; ++i) {
+        Vector3 p = vertex(&r->points[i],pose);
+        points[i] = (Vector3){origin.x+scale.x*p.x,origin.y+scale.y*p.y,-.5f+.09f*p.z};
+    }
+    triangles(r,points,0,r->body_triangles,skin,false);
 }
 
 void pose_rig(const RigData *r, float frame, Texture2D skin, Shader cutout, RenderTexture2D sheet,
@@ -1551,12 +1563,8 @@ void pose_rig(const RigData *r, float frame, Texture2D skin, Shader cutout, Rend
     RigMatrix pose[48];
     Vector3 points[2048];
     rig_sample(r,0,frame,pose);
-    for (int i = 0; i < r->vertices; ++i) {
-        Vector3 p = vertex(&r->points[i],pose);
-        points[i] = (Vector3){origin.x+scale*p.x,origin.y-scale*p.y,-.5f+.09f*p.z};
-    }
     begin_sheet(sheet,cutout);
-    triangles(r,points,0,r->body_triangles,skin,false);
+    draw_rig(r,pose,skin,origin,(Vector2){scale,-scale},points);
     EndShaderMode();
     end_sheet();
 }
@@ -1610,6 +1618,7 @@ void pose_actors(const Game *g, const Art *art)
     if (lesson) wheel(angle);
     end_sheet();
     pose_rides(g,art);
+    pose_haunts(g,art);
 }
 
 static void draw_cell(const Art *art, int slot, Rectangle box, bool left, Color tint, bool fur)
