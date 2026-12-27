@@ -4,6 +4,7 @@
 #include "game.h"
 #include "core/housing.h"
 #include "core/pennants.h"
+#include "render/rides.h"
 #include "render/shadows.h"
 
 // Return the permanent home, branch or pennant ID. Pedestrians select their home.
@@ -63,6 +64,7 @@ typedef struct {
     const CityHome *home;
     const CityBranch *branch;
     const CityPennant *pennant;
+    const Ride *ride;
     Rectangle box;
     Vector2 rent_offset;
     double depth; // Twice the sum of the feet's grid coordinates, like object_depth().
@@ -92,9 +94,11 @@ static inline Object branch_object(const CityBranch *b)
 static inline CityId home_sprite_id(HomeSprite s)
 {
     if (s.pennant) return s.pennant->id;
+    if (s.ride) return s.ride->id;
     return s.branch ? s.branch->id : s.home ? s.home->id : 0;
 }
 
+// Not for rides, which have no catalog kind.
 static inline Object home_sprite_object(HomeSprite s)
 {
     if (s.pennant) return (Object){FESTIVAL_PENNANTS,s.pennant->at.x,s.pennant->at.y};

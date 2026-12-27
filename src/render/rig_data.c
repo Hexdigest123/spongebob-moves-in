@@ -70,7 +70,7 @@ static bool read_rig(FILE *f, RigData *rig)
     int clips = u16(h + 12);
     if (rig->bones < 1 || rig->bones > 48 || rig->vertices < 1 || rig->vertices > 2048 ||
         rig->body_triangles < 1 || rig->body_triangles > rig->triangles ||
-        rig->triangles > 4096 || clips < 2 || clips > 8) return false;
+        rig->triangles > 4096 || clips < 1 || clips > 8) return false;
 
     for (int i = 0; i < rig->bones; ++i) {
         char *name = rig->names[i];
@@ -94,7 +94,7 @@ static bool read_rig(FILE *f, RigData *rig)
     }
     for (int i = 0; i < clips; ++i)
         if (!read_clip(f, rig)) return false;
-    return rig->clips[0].count && rig->clips[1].count && fgetc(f) == EOF && !ferror(f);
+    return rig->clips[0].count && fgetc(f) == EOF && !ferror(f);
 }
 
 bool rig_load(RigData *out, const char *path)
