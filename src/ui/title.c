@@ -59,7 +59,9 @@ static void save_card(Ui *ui, int i)
             if (valid) ui_glyph(ui, GLYPH_PLUS, (Vector2){786,y+54}, 41);
             else ui_text(ui,ui->art->title,"!",(Vector2){786,y+54},54,UI_HONEY);
             caption(ui, text, 844, y+17, 290, 34, UI_BARK);
-            caption(ui, valid ? "Start a new town" : "Cannot read save. File kept.", 844, y+59, 333, 27, UI_SEA);
+            caption(ui, valid ? "Start a new town" :
+                        save->newer ? "Saved by a newer version. File kept." : "Cannot read save. File kept.",
+                    844, y+59, 333, 27, UI_SEA);
             if (valid) ui_key_chip(ui, "NEW", (Vector2){1135,y+54}, 37);
         }
     }

@@ -102,7 +102,7 @@ static void choose_town(Game *game, SavePaths *paths) {
     slot->state = SLOT_INVALID;
     if (n <= 0 || (size_t)n + 4 >= sizeof paths->towns[i])
       continue;
-    StoryFileState state = city_slot_inspect(&slot->day, path, &paths->revisions[i]);
+    StoryFileState state = city_slot_preview(&slot->day, path, &paths->revisions[i], &slot->newer);
     if (state == STORY_SAVED)
       slot->state = SLOT_SAVED;
     else if (state == STORY_ABSENT && !FileExists(path))

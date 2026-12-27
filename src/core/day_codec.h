@@ -41,6 +41,8 @@ uint64_t day_seam_word(const FirstDay *day);
 // The image holds the fixed fields, BBD1 to BBEF. Optional parts can follow it, see day_parts.c.
 enum { DAY_IMAGE_BYTES = 6915, DAY_PART_BYTES = 4096, DAY_SAVE_BYTES = DAY_IMAGE_BYTES + DAY_PART_BYTES };
 size_t day_encode_image(const FirstDay *day, uint8_t data[DAY_IMAGE_BYTES]);
+// Zero unless this is a known fixed image with the right length and checksum.
+int day_image_version(const uint8_t *data, size_t size);
 bool day_decode_image(FirstDay *day, const uint8_t *data, size_t size, int outer_parcels,
                       bool outer_cleared, const DayLayout *layout);
 size_t day_encode(const FirstDay *day, uint8_t data[DAY_SAVE_BYTES]);
@@ -48,12 +50,19 @@ bool day_decode(FirstDay *day, const uint8_t *data, size_t size);
 bool day_decode_city(FirstDay *day, const uint8_t *data, size_t size, int outer_parcels,
                      bool outer_cleared, const DayLayout *layout);
 
+// Whether a later build wrote these bytes: a later format letter or a part we
+// don't know, under a valid checksum. Ask only when day_decode has refused them.
+bool day_newer(const uint8_t *data, size_t size);
+bool day_intact(const uint8_t *data, size_t size); // The checksum at the end holds.
+
 // Only an open failure for a missing file permits a new slot. Unsupported
 // formats and damaged files stay occupied even if errno still says ENOENT.
 typedef enum { STORY_UNREADABLE, STORY_ABSENT, STORY_SAVED } StoryFileState;
 StoryFileState day_read_file(FirstDay *day, const char *path);
 // Take the selector's preview and deletion token from one validated read.
 StoryFileState city_slot_inspect(FirstDay *day, const char *path, uint64_t *revision);
+// Same read as inspect, with a reason for locking an unreadable card.
+StoryFileState city_slot_preview(FirstDay *day, const char *path, uint64_t *revision, bool *newer);
 bool day_save_slot(const FirstDay *day, const char *path, bool creating);
 // Internal writer. The caller must hold the slot lock from before validation
 // until this returns. Only successful replacement updates the checksum.

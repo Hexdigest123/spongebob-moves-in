@@ -459,6 +459,146 @@ static void newer_while_open(void)
     city_free(city);
 }
 
+static void put32(unsigned char *p, size_t value)
+{
+    for (int i = 0; i < 4; ++i) p[i] = (unsigned char)(value >> (8 * i));
+}
+
+static Image titled(const Image *image, const char *magic)
+{
+    Image copy = *image;
+    memcpy(copy.bytes, magic, 4);
+    sign(&copy);
+    return copy;
+}
+
+// BBF1 around a Story image, with one optional part.
+static Image wrapped(const Image *image, const char *tag)
+{
+    Image out = {.size = 8 + image->size + 4 + 8 + 8 + 4};
+    CHECK(out.size <= sizeof out.bytes);
+    unsigned char *p = out.bytes + 8 + image->size;
+    memcpy(out.bytes, "BBF1", 4);
+    put32(out.bytes + 4, image->size);
+    memcpy(out.bytes + 8, image->bytes, image->size);
+    put32(p, 1);
+    memcpy(p + 4, tag, 4);
+    put32(p + 8, 8);
+    put32(p + 12, 1); // For OUTF: one outfit, owned but not worn.
+    sign(&out);
+    return out;
+}
+
+// The same City with another Story image inside.
+static Image city_with(const Image *city, const Image *image)
+{
+    enum { HEADER = 44 };
+    size_t old = city->bytes[4] | (size_t)city->bytes[5] << 8;
+    Image out = {.size = city->size - old + image->size};
+    CHECK(out.size <= sizeof out.bytes);
+    memcpy(out.bytes, city->bytes, HEADER);
+    put32(out.bytes + 4, image->size);
+    memcpy(out.bytes + HEADER, image->bytes, image->size);
+    memcpy(out.bytes + HEADER + image->size, city->bytes + HEADER + old, city->size - HEADER - old);
+    sign(&out);
+    return out;
+}
+
+static void classify(const Image *image, StoryFileState state, bool newer)
+{
+    FirstDay day;
+    bool later = !newer;
+    uint64_t revision = 1;
+    write_file(legacy.path, image, image->size);
+    CHECK(city_slot_preview(&day, legacy.path, &revision, &later) == state);
+    CHECK(later == newer && (revision != 0) == (state == STORY_SAVED));
+    unchanged(legacy.path, image);
+}
+
+// "Saved by a newer version" has to be true. Damage never looks like it.
+static void newer_files(void)
+{
+    City *city = NULL;
+    FirstDay live;
+    CHECK(city_slot_load(&city, legacy.path, 1) && city_attach(city, &live) && city_purchases(city));
+    Image expanded, plain = other.committed;
+    read_file(legacy.path, &expanded);
+    city_free(city);
+    CHECK(!memcmp(expanded.bytes, "BBC2", 4));
+
+    Image next = titled(&plain, "BBEG"), known = wrapped(&plain, "OUTF"), part = wrapped(&plain, "NEXT");
+    classify(&plain, STORY_SAVED, false);
+    classify(&expanded, STORY_SAVED, false);
+    classify(&known, STORY_SAVED, false);
+    const Image later[] = {
+        next, titled(&plain, "BBEZ"), titled(&plain, "BBF2"),
+        part, wrapped(&next, "OUTF"), titled(&expanded, "BBCh"), titled(&expanded, "BBCz"),
+        city_with(&expanded, &next), city_with(&expanded, &part)
+    };
+    for (size_t i = 0; i < sizeof later / sizeof *later; ++i) {
+        classify(&later[i], STORY_UNREADABLE, true);
+        // One changed bit anywhere, or a missing end, is damage.
+        for (size_t at = 0; at < later[i].size; at += at < 64 ? 1 : 97) {
+            Image damaged = later[i];
+            damaged.bytes[at] ^= 1;
+            classify(&damaged, STORY_UNREADABLE, false);
+        }
+        Image cut = later[i];
+        --cut.size;
+        classify(&cut, STORY_UNREADABLE, false);
+    }
+
+    // Formats this build knows, with a valid checksum but the wrong content.
+    const char *const old[] = {"BBE3", "BBD7", "BBEF", "BBC1", "BBC4", "BBCg", "BBXX",
+                               "BBG1", "BBE[", "BBF0", "BBF:", "BBC{", "BBC\xff"};
+    for (size_t i = 0; i < sizeof old / sizeof *old; ++i) {
+        Image wrong = titled(&plain, old[i]);
+        classify(&wrong, STORY_UNREADABLE, false);
+    }
+    Image empty = {.size = 0}, none = wrapped(&plain, "OUTF");
+    classify(&empty, STORY_UNREADABLE, false);
+    put32(none.bytes + 8 + plain.size, 0);
+    sign(&none);
+    classify(&none, STORY_UNREADABLE, false);
+
+    // Unknown tags only count in a complete wrapper with an intact image.
+    const size_t count = 8 + plain.size;
+    const struct { size_t at; uint32_t value; } bad[] = {
+        {4, UINT32_MAX}, {8, 0}, {count, 0}, {count, 2}, {count+4, 0},
+        {count+8, 0}, {count+8, 7}, {count+8, UINT32_MAX}
+    };
+    for (size_t i = 0; i < sizeof bad / sizeof *bad; ++i) {
+        Image wrong = part;
+        put32(wrong.bytes + bad[i].at, bad[i].value);
+        sign(&wrong);
+        classify(&wrong, STORY_UNREADABLE, false);
+    }
+    Image nested = wrapped(&part, "NEXT");
+    classify(&nested, STORY_UNREADABLE, false);
+    Image both = known;
+    memcpy(both.bytes + both.size - 4, part.bytes + count + 4, 16);
+    both.size += 16;
+    put32(both.bytes + count, 2);
+    sign(&both);
+    classify(&both, STORY_UNREADABLE, true);
+    memcpy(both.bytes + count + 4, "NEXT", 4);
+    sign(&both);
+    classify(&both, STORY_UNREADABLE, false);
+    Image inner = city_with(&expanded, &part);
+    inner.bytes[44+12] ^= 1;
+    sign(&inner);
+    classify(&inner, STORY_UNREADABLE, false);
+
+    bool newer = true;
+    CHECK(remove(legacy.path) == 0);
+    CHECK(city_slot_preview(&live, legacy.path, NULL, &newer) == STORY_ABSENT && !newer);
+    newer = true;
+    CHECK(make_dir(legacy.path) == 0);
+    CHECK(city_slot_preview(&live, legacy.path, NULL, &newer) == STORY_UNREADABLE && !newer);
+    CHECK(remove_dir(legacy.path) == 0);
+    write_file(legacy.path, &legacy.committed, legacy.committed.size);
+}
+
 static void interrupted_story(void)
 {
     Image partial = other.committed;
@@ -488,6 +628,7 @@ int main(void)
     lock_contention();
     concurrent_delete();
     newer_while_open();
+    newer_files();
     FirstDay day;
     day_init(&day);
     strcpy(day.name, "North Shore");

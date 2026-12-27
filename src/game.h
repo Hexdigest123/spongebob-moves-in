@@ -28,7 +28,11 @@ typedef enum { NO_PANEL, BUILD_PANEL, PAUSE_PANEL, HELP_PANEL, RESET_PANEL,
                         RESTAURANT_PANEL, PLANT_PANEL, COUNTER_PANEL, COUNTER_EDIT_PANEL, PENNANT_PANEL } Panel;
 typedef enum { SANDBOX, STORY } Mode;
 typedef enum { SLOT_FREE, SLOT_SAVED, SLOT_INVALID } SlotState;
-typedef struct { SlotState state; FirstDay day; } SaveSlot;
+typedef struct {
+    SlotState state;
+    bool newer; // SLOT_INVALID only: a later build saved this town.
+    FirstDay day;
+} SaveSlot;
 
 typedef enum {
     ACT_NONE, ACT_BLOCK, ACT_PAUSE, ACT_HELP, ACT_RESET, ACT_RESET_YES,
