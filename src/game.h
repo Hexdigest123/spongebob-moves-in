@@ -749,6 +749,11 @@ static inline bool resident_foreground(const Game *g, int who)
              (who == SQUIDWARD && g->encounters.retreat) ||
              encounter_holds(g,who) || reacting(g,who);
 }
+static inline bool editor_flippable(const Game *g, int kind)
+{
+    return g->mode == STORY ? day_flippable(kind) : catalog_flippable(kind);
+}
+
 static inline PlaceResult preview_result(const Game *g)
 {
     if (g->mode == STORY && g->preview.kind == FESTIVAL_PENNANTS) {

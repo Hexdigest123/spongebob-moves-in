@@ -622,6 +622,8 @@ bool day_adjacent(const FirstDay *day, int sector);
 int day_expansions(const FirstDay *day);
 int day_price(const FirstDay *day);
 bool day_expand(FirstDay *day, int sector);
+// The temporary Story site saves only its origin until seasonal facings join.
+static inline bool day_flippable(int kind) { return kind != RIB_EYE && catalog_flippable(kind); }
 PlaceResult day_check(const FirstDay *day, const Town *town, Object object, int moving);
 PlaceResult day_check_facing(const FirstDay *day, const Town *town, Object object, int moving, int flipped);
 bool day_move(FirstDay *day, Town *town, int index, Cell origin);

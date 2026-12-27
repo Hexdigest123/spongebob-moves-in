@@ -639,8 +639,9 @@ static void place_plot(FirstDay *day, int plot, Cell origin)
 
 static bool valid_facing(int kind, int facing)
 {
-    return facing == 0 || (facing == 1 && catalog_flippable(kind)) ||
-           ((facing == 2 || facing == 3) && catalog_rotatable(kind));
+    if (!facing) return true;
+    if (!day_flippable(kind)) return false;
+    return facing == 1 || ((facing == 2 || facing == 3) && catalog_rotatable(kind));
 }
 
 static PlaceResult check_site(const FirstDay *day, const Town *town, Object object,

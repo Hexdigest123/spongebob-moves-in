@@ -790,9 +790,37 @@ static void slots(void)
         city = city_import(&day,11+i);
         CHECK(city && city_attach(city,&day) && day_town(&day,&town));
         CityQuote quote;
-        CHECK(city_quote(city,(Cell){-1,1},&quote) && city_purchase(city,quote) && day_town(&day,&town));
+        CHECK(city_quote(city,(Cell){-1,i ? 1 : 0},&quote) && city_purchase(city,quote) && day_town(&day,&town));
         begin();
         CHECK(day.season.x < 0);
+        int index = season_index(&day,&town);
+        CHECK(index >= 0);
+        Object rib = town.objects[index];
+        for (int facing = 1; facing <= 3; ++facing) {
+            FirstDay before = day;
+            CHECK(city_check_story(city,&town,rib,index,facing) == PLACE_INVALID);
+            CHECK(!day_move_facing(&day,&town,index,(Cell){rib.x,rib.y},facing));
+            CHECK(!memcmp(&before,&day,sizeof day) && !town.flipped[index]);
+            reload();
+        }
+        // On this edge the rotated footprint would fit, but the current
+        // Story rebuild would put the third row outside the owned parcel.
+        if (!i) {
+            Object edge = {RIB_EYE,-5,7};
+            for (int y = edge.y; y < edge.y+2; ++y)
+                for (int x = edge.x; x < edge.x+3; ++x) {
+                    Cell at = {x,y};
+                    if (city_obstacle(city,at)) {
+                        CHECK(city_clear(city,at,0));
+                        day.outer_cleared = true;
+                    }
+                }
+            CHECK(city_check_story(city,&town,edge,index,0) == PLACE_OUTSIDE);
+            CHECK(city_check_story(city,&town,edge,index,1) == PLACE_INVALID);
+            CHECK(!day_move_facing(&day,&town,index,(Cell){edge.x,edge.y},1));
+            CHECK(day.season.x == rib.x && day.season.y == rib.y && city_validate_layout(city,&town));
+            reload();
+        }
         if (i) first();
         if (i == 2) {
             open_goal(H_CASPER);

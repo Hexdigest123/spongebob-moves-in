@@ -1,4 +1,5 @@
 #include "editor.h"
+#include "core/halloween.h"
 #include "core/quests.h"
 
 #include <stdio.h>
@@ -228,6 +229,56 @@ static void sandbox_seasons(void)
     CHECK(game.tool == BROWSE && game.panel == BUILD_PANEL);
 }
 
+static void rib_eye_turns(void)
+{
+    game_init(&game);
+    game.mode = STORY;
+    FirstDay *d = &game.day;
+    Town *t = &game.town;
+    day_init(d);
+    d->sectors = 0xffff;
+    CHECK(day_town(d,t) && day_build(d,t,(Object){PINEAPPLE,13,23}));
+    CHECK(season_date(d,20261001) == SEASON_STARTED);
+    season_told(d);
+    CHECK(season_task_start(d,H_SUMMON) && season_run(d,120*SIM_HZ));
+    CHECK(season_task_claim(d,SPONGEBOB,NULL));
+    season_told(d);
+    CHECK(season_place(d,t,(Object){RIB_EYE,0,0}));
+    story_neighbors(&game);
+    int index = season_index(d,t);
+    CHECK(index >= 0);
+    game.hovered = index;
+    game.panel = NO_PANEL;
+    editor_action(&game,(Action){ACT_FLIP,0});
+    editor_action(&game,(Action){ACT_TURN_BACK,0});
+    CHECK(game.tool == BROWSE && !game.dirty && !t->flipped[index]);
+    editor_action(&game,(Action){ACT_MOVE,index});
+    CHECK(game.tool == PLACE && game.moving == index);
+    game.pinned = true;
+    game.preview = (Object){RIB_EYE,3,0};
+    editor_action(&game,(Action){ACT_FLIP,0});
+    CHECK(!game.preview_flipped);
+    for (int f = 1; f < 4; ++f) {
+        game.preview_flipped = f; // A stale confirmation must fail too.
+        CHECK(preview_result(&game) == PLACE_INVALID);
+        editor_action(&game,(Action){ACT_CONFIRM,0});
+        CHECK(!game.dirty && game.tool == PLACE && !d->season.x && !t->flipped[index]);
+    }
+    game.preview_flipped = 0;
+    place(RIB_EYE,3,0);
+    CHECK(d->season.x == 3 && !t->flipped[index]);
+
+    game_init(&game);
+    game.town = (Town){0};
+    for (int f = 0; f < 4; ++f) {
+        editor_action(&game,(Action){ACT_BUILD,0});
+        editor_action(&game,(Action){ACT_PICK,RIB_EYE});
+        for (int i = 0; i < f; ++i) editor_action(&game,(Action){ACT_FLIP,0});
+        place(RIB_EYE,4*f,0);
+        CHECK(t->flipped[f] == f);
+    }
+}
+
 int main(void)
 {
     game_init(&game);
@@ -299,5 +350,6 @@ int main(void)
     CHECK(t->count == count-1);
     sandbox_decor();
     sandbox_seasons();
+    rib_eye_turns();
     return 0;
 }
