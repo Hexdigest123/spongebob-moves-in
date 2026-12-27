@@ -21,15 +21,17 @@
 // One frame of input at a time.
 typedef enum { UP, PRESS, HOLD, RELEASE } Button;
 static Button mouse;
+static int mouse_button = MOUSE_BUTTON_LEFT;
+static float wheel_input;
 static int key;
 static bool shift;
-#define IsMouseButtonPressed(b)  ((b) == MOUSE_BUTTON_LEFT && mouse == PRESS)
-#define IsMouseButtonDown(b)     ((b) == MOUSE_BUTTON_LEFT && (mouse == PRESS || mouse == HOLD))
-#define IsMouseButtonReleased(b) ((b) == MOUSE_BUTTON_LEFT && mouse == RELEASE)
+#define IsMouseButtonPressed(b)  ((b) == mouse_button && mouse == PRESS)
+#define IsMouseButtonDown(b)     ((b) == mouse_button && (mouse == PRESS || mouse == HOLD))
+#define IsMouseButtonReleased(b) ((b) == mouse_button && mouse == RELEASE)
 #define IsKeyPressed(k) ((k) == key)
 #define IsKeyPressedRepeat(k) false
 #define IsKeyDown(k) (shift && (k) == KEY_LEFT_SHIFT)
-#define GetMouseWheelMove() 0
+#define GetMouseWheelMove() wheel_input
 #include "platform/input.c"
 
 static Game game;
@@ -896,6 +898,90 @@ static void serve(void)
     }
 }
 
+// Level 19 pushes the meal payout down over a ready job. Keep both
+// lines inert, including when the message appears during the click.
+static void payout_overlap(int width, bool ordinary)
+{
+    dressed(true);
+    game.display_width = width;
+    game.display_height = width*9/16;
+    view = viewport_fit(width,game.display_height);
+    live(30);
+    const int who = SQUIDWARD, row = job_row(225);
+    const ActionType claim = ordinary ? ACT_WORK_CLAIM : ACT_OUTFIT_JOB_CLAIM;
+    day->kitchen.xp = passport_xp(19)-1;
+    CHECK(ordinary ? day_work_start(day,who) : day_outfit_job_start(day,row));
+    CHECK(work_step(day,outfit_job_defs[row].ticks));
+    crave(who);
+    story_outfits(&game);
+    look_at_place(JOB_WANDER,who);
+    tray_reveal(&game,BANANA_BREAD);
+    LevelProgress before = level_progress(day);
+    frame(meal_center(&game,BANANA_BREAD),PRESS);
+    Rectangle box = meal_cloud_box(&game,who);
+    Vector2 cloud = {box.x+box.width/2,box.y+box.height/2};
+    frame(cloud,HOLD);
+    frame(cloud,RELEASE);
+    level_feedback(&game,before);
+    CHECK(day->wishes[who].served == 2 && game.level_ticks && game.message_time > 0);
+    live(1);
+    game.camera.center.y += 170/zoom_scale(game.camera.zoom);
+    // Give the windowless hit test a fixed-width body font.
+    GlyphInfo glyphs[95] = {0};
+    Rectangle recs[95] = {0};
+    for (int i = 0; i < 95; ++i) glyphs[i] = (GlyphInfo){.value=32+i,.advanceX=12};
+    Font saved = art.body;
+    art.body = (Font){.baseSize=28,.texture.id=1,.glyphCount=95,.glyphs=glyphs,.recs=recs};
+    Vector2 at = {622,204}; // (311,102) at half size
+    int coins = day->kitchen.coins, xp = day->kitchen.xp, zoom = game.camera.zoom;
+    float time = game.message_time;
+    game.message_time = 0;
+    game.pointer = pixel(at);
+    CHECK(menus(&game,&art,false).type == claim);
+    frame(at,PRESS);
+    game.message_time = time;
+    CHECK(menus(&game,&art,false).type == ACT_BLOCK);
+    frame(at,RELEASE);
+    CHECK(day_job(day,who).phase == WORK_READY);
+    for (int b = MOUSE_BUTTON_LEFT; b <= MOUSE_BUTTON_MIDDLE; ++b) {
+        mouse_button = b;
+        click(at);
+    }
+    mouse_button = MOUSE_BUTTON_LEFT;
+    shift = true;
+    click(at);
+    shift = false;
+    wheel_input = 1;
+    frame(at,UP);
+    wheel_input = 0;
+    CHECK(game.camera.zoom == zoom && !game.over_world);
+    frame(meal_center(&game,BANANA_BREAD),PRESS);
+    CHECK(game.drag_food == BANANA_BREAD && !game.message_time);
+    game.message_time = time; // A new notification during the drag.
+    frame(at,HOLD);
+    CHECK(menus(&game,&art,false).type == ACT_BLOCK);
+    frame(at,RELEASE);
+    CHECK(game.drag_food == -1 && day->kitchen.stock[BANANA_BREAD] == 1);
+    game.pointer = pixel((Vector2){640,138});
+    CHECK(menus(&game,&art,false).type == ACT_BLOCK);
+    press(KEY_SPACE);
+    CHECK(game.fast);
+    CHECK(day->kitchen.coins == coins && day->kitchen.xp == xp && day_job(day,who).phase == WORK_READY);
+    // A visible pickup still works during the message, or in its original spot after it fades.
+    if (ordinary) {
+        frame(at,PRESS);
+        game.message_time = 0;
+        frame(at,RELEASE);
+        CHECK(day_job(day,who).phase == WORK_READY);
+        frame(at,PRESS);
+        game.camera.center.y -= 90/zoom_scale(game.camera.zoom);
+        CHECK(menus(&game,&art,false).type != claim);
+        frame(at,RELEASE); // The moving bubble keeps a legitimate stationary click.
+    } else choose(claim,row);
+    CHECK(day_job(day,who).phase == WORK_IDLE && day->kitchen.coins == coins+(ordinary ? 11 : 65));
+    art.body = saved;
+}
+
 int main(void)
 {
     locked();
@@ -909,6 +995,10 @@ int main(void)
     collect_indoors();
     wish_line();
     serve();
+    for (int width = 640; width <= 1280; width *= 2) {
+        payout_overlap(width,false);
+        payout_overlap(width,true);
+    }
     puts("Wardrobe passed.");
     return 0;
 }

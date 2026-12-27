@@ -838,7 +838,12 @@ void activity_hud_avoiding(Ui *ui, const Rectangle *pickups, int count)
         layout.placed[layout.used++] = around(center(b),b.width+6,b.height+6);
     }
     if (g->discovery_ticks > 0) layout.placed[layout.used++] = discovery_box(false);
-    layout.placed[layout.used++] = (Rectangle){262,view_bounds().y+110,756,52};
+    // At level-up the payout moves to a second line. Leave room for it only
+    // while it is visible; the map's production pickup grid stays fixed.
+    bool second = g->level_ticks && g->message_time > 0 && g->message[0] && !cake_airborne(g);
+    layout.placed[layout.used++] = g->level_ticks ?
+        (Rectangle){212,view_bounds().y+109,847,second ? 123 : 58} :
+        (Rectangle){262,view_bounds().y+110,TOAST_TEXT+2*TOAST_PAD,52};
     reserve_stations(&layout,g);
     for (int i = 0; i < RESIDENT_COUNT; ++i) {
         if (!resident_available(g,i)) {

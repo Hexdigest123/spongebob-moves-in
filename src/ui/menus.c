@@ -722,23 +722,25 @@ static void help_panel(Ui *ui)
 
 /* ---------------------------------------------------------------- messages */
 
-static void fitted_toast(const Ui *ui, float y, float width)
+static void fitted_toast(Ui *ui, float y, float width)
 {
     const Game *g = ui->game;
-    if (!ui->draw || g->message_time <= 0 || !g->message[0])
-        return;
-    float a = fminf(1.0f, g->message_time / 0.4f);
+    if (g->message_time <= 0 || !g->message[0]) return;
+    if (!ui->draw && g->panel != NO_PANEL) return;
     Font bf = body_font(ui);
     float ts = ui_fit(bf, g->message, 28, width);
     Vector2 m = ui_measure(bf, g->message, ts);
     Rectangle r = {640 - m.x / 2 - TOAST_PAD, y, m.x + 2*TOAST_PAD, m.y + 20};
+    ui_block_notice(ui,r,2.5f);
+    if (!ui->draw) return;
+    float a = fminf(1.0f, g->message_time / 0.4f);
     DrawRectangleRounded((Rectangle){r.x, r.y + 4, r.width, r.height}, 1.0f, 12, ColorAlpha(BLACK, 0.25f * a));
     DrawRectangleRounded(r, 1.0f, 12, ColorAlpha(UI_SEA, 0.86f * a));
     DrawRectangleRoundedLinesEx(r, 1.0f, 12, 2.5f, ColorAlpha(UI_AQUA, 0.7f * a));
     DrawTextEx(bf, g->message, (Vector2){roundf(640 - m.x / 2), roundf(r.y + 10)}, ts, ts * 0.02f, ColorAlpha(UI_CREAM, a));
 }
 
-static void toast(const Ui *ui, float y)
+static void toast(Ui *ui, float y)
 {
     fitted_toast(ui,y,TOAST_TEXT);
 }

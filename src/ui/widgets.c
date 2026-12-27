@@ -284,6 +284,16 @@ void ui_block(Ui *ui, Rectangle r)
         ui->act = (Action){ACT_BLOCK, 0};
 }
 
+void ui_block_notice(Ui *ui, Rectangle r, float outline)
+{
+    const Game *g = ui->game;
+    if (g->mode != STORY || g->panel != NO_PANEL || g->tool != BROWSE) return;
+    float radius = r.height/2;
+    float x = fmaxf(r.x+radius,fminf(g->pointer.x,r.x+r.width-radius));
+    if (ui_hover_circle(ui,(Vector2){x,r.y+radius},radius+outline))
+        ui->act = (Action){ACT_BLOCK,0};
+}
+
 static float press_scale(const Ui *ui, bool hover)
 {
     if (!hover)

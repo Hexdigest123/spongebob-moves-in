@@ -55,6 +55,8 @@ bool ui_hover(const Ui *ui, Rectangle r);
 bool ui_hover_circle(const Ui *ui, Vector2 c, float radius);
 /* Claims the pointer when it is inside r: ACT_BLOCK for UI background. */
 void ui_block(Ui *ui, Rectangle r);
+/* Only the painted part of a rounded notification covers the Story map. */
+void ui_block_notice(Ui *ui, Rectangle r, float outline);
 
 /* Round icon button with an optional outlined caption under it. A disabled button
  * still blocks clicks. Returns true when hovered. */
@@ -113,7 +115,7 @@ void ui_sentence(const Ui *ui, const char *text, Rectangle box, float size, Colo
 void level_panel(Ui *ui);
 void passport_panel(Ui *ui);
 void daily_panel(Ui *ui);
-void level_banner(const Ui *ui, float y);
+void level_banner(Ui *ui, float y);
 void fishing_panel(Ui *ui);
 void activity_hud(Ui *ui);
 void activity_hud_avoiding(Ui *ui, const Rectangle *pickups, int count);
