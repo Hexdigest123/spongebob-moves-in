@@ -37,7 +37,7 @@ if(NOT MSVC)
 endif()
 
 add_library(town_view src/render/projection.c src/render/town.c src/render/walk.c src/render/meal.c src/render/mood.c
-    src/render/landscape.c src/render/destination_land.c src/render/sprites.c src/render/jellies.c src/render/jelly_art.c
+    src/render/landscape.c src/render/boardwalk.c src/render/boardwalk_state.c src/render/destination_land.c src/render/sprites.c src/render/jellies.c src/render/jelly_art.c
     src/render/lighting.c src/render/shadows.c src/render/party.c src/render/encounters.c src/render/signage.c
     src/render/routines.c src/render/rig_data.c src/render/rig_mood.c src/render/actors.c src/render/school.c
     src/render/fur.c src/render/companions.c src/render/gary.c src/render/life_ring.c
@@ -123,6 +123,10 @@ endforeach()
 foreach(i RANGE 0 15)
     list(APPEND media "shared/frames/terrainsheet/path${i}.png")
 endforeach()
+foreach(tile sand sand2 interior interior2 water sand_dark sand2_dark interior_dark interior2_dark water_dark
+             edge_corner edge_plain edge_post edge_post_sand)
+    list(APPEND media "shared/frames/terrainsheet/boardwalk_${tile}.png")
+endforeach()
 list(REMOVE_DUPLICATES media)
 foreach(asset IN LISTS media)
     town_asset("assets/moves-in/${asset}")
@@ -175,7 +179,7 @@ if(BUILD_TESTING)
                   outer_render outer_walk civilian_house housing house_walk house_save house_land house_render civilian_art
                   civilian_save civilian_wishes civilian_meal expansion demand city_menu
                   branches branch_jobs branch_save shake_branch_save counter_save counter_mapping branch_render
-                  pennants festival festival_save boardwalk)
+                  pennants festival festival_save boardwalk boardwalk_render)
         add_executable(${test}_test tests/${test}_test.c)
         if(test MATCHES "^(save_race|housing|house_walk|house_save|civilian_save|civilian_wishes|expansion|demand|branches|branch_jobs|branch_save|shake_branch_save|counter_save|counter_mapping|pennants|festival|festival_save)$")
             target_link_libraries(${test}_test PRIVATE town_core)
@@ -183,7 +187,7 @@ if(BUILD_TESTING)
             target_link_libraries(${test}_test PRIVATE town_play)
         elseif(test MATCHES "^(core|catalog|production|day|day_save|streets|level|fishing|quests|destinations|preferences|selling|workshop|market|orchard|drinks|elapsed|police|kelp|ticki|leash|daily|pearl|allowance|gene|manray|progression|save_recovery|city|terrain|city_route|city_stroke|signed_day|outer_save)$")
             target_link_libraries(${test}_test PRIVATE town_core)
-        elseif(test MATCHES "^(editor|story|walk|visits|traffic|mood|jellies|fish_walk|fishing_story|jelly_food|commute|work|fields|encounters|juice|decor|activities|discovery|dialogue|cinema|plankton|pantry|drumming|larry|films|school|chum|orchard_story|kelp_quest|kelp_story|gary|leash_story|tiki_guest|lagoon_guest|bubble_ride|retreat|outings|finds|icecream|requests|gifts|museum|passport|cake|station_audio|pearl_story|allowance_story|jail|good_deed|camera_sim|live_land|land_panel|landscape_city|outer_clear|clear_brush|outer_story|outer_companions|outer_render|outer_walk|civilian_house)$")
+        elseif(test MATCHES "^(editor|story|walk|visits|traffic|mood|jellies|fish_walk|fishing_story|jelly_food|commute|work|fields|encounters|juice|decor|activities|discovery|dialogue|cinema|plankton|pantry|drumming|larry|films|school|chum|orchard_story|kelp_quest|kelp_story|gary|leash_story|tiki_guest|lagoon_guest|bubble_ride|retreat|outings|finds|icecream|requests|gifts|museum|passport|cake|station_audio|pearl_story|allowance_story|jail|good_deed|camera_sim|live_land|land_panel|landscape_city|outer_clear|clear_brush|outer_story|outer_companions|outer_render|outer_walk|civilian_house|boardwalk_render)$")
             target_link_libraries(${test}_test PRIVATE town_play)
         else()
             target_link_libraries(${test}_test PRIVATE town_view)
@@ -193,4 +197,8 @@ if(BUILD_TESTING)
         add_test(NAME ${test} COMMAND "./${test}_test${CMAKE_EXECUTABLE_SUFFIX}")
     endforeach()
     set_tests_properties(save_race PROPERTIES TIMEOUT 60)
+    # Compares pictures from a hidden window. A runner without a display skips it.
+    set_tests_properties(boardwalk_render PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300)
+    # Review pictures read the clutter from the local library until the catalog has it.
+    target_compile_definitions(boardwalk_render_test PRIVATE TOWN_LIBRARY="${CMAKE_CURRENT_SOURCE_DIR}/assets/moves-in")
 endif()

@@ -677,6 +677,15 @@ bool art_load(Art *art)
         snprintf(rel, sizeof rel, "shared/frames/terrainsheet/path%d.png", i);
         load_texture(&art->path[i], NULL, rel, true, &report);
     }
+    static const char *const planks[BOARDWALK_TILES] = {
+        "sand", "sand2", "interior", "interior2", "water",
+        "sand_dark", "sand2_dark", "interior_dark", "interior2_dark", "water_dark",
+        "edge_corner", "edge_plain", "edge_post", "edge_post_sand"
+    };
+    for (int i = 0; i < BOARDWALK_TILES; ++i) {
+        snprintf(rel, sizeof rel, "shared/frames/terrainsheet/boardwalk_%s.png", planks[i]);
+        load_texture(&art->boardwalk[i], NULL, rel, true, &report);
+    }
     Image spill = spill_gradient();
     if (spill.data) {
         upload(&art->spill,&spill,false,"ambient falloff",&report);
@@ -864,6 +873,7 @@ void art_unload(Art *art)
         art->cast = NULL;
     }
     for (int i = 0; i < 16; i++) free_texture(&art->path[i]);
+    for (int i = 0; i < BOARDWALK_TILES; ++i) free_texture(&art->boardwalk[i]);
     for (int k = 0; k < KIND_COUNT; k++) {
         free_texture(&art->objects[k]);
         free_texture(&art->reverse[k]);
