@@ -8,7 +8,9 @@
 #include "patchy_visit.h"
 #include "core/housing.h"
 #include "core/level.h"
+#include "core/outfits.h"
 #include "core/patchy.h"
+#include "core/prizes.h"
 #include "core/quests.h"
 #include "render/hunt.h"
 #include "render/party.h"
@@ -29,6 +31,7 @@ enum { FIELDS, PATCHY, TOWNS };
 enum { TODAY = 20261227, CROSSING = SIM_HZ*3/2, DUE = 60*SIM_HZ, STAY = 5*60*SIM_HZ, AFTER = 60*SIM_HZ };
 static Game game[TOWNS];
 static Art art;
+const bool prize_kinds[MAX_KINDS] = {[BENCH]=true}; // Test prize, as in prizes_test.
 
 /* ---- comparing --------------------------------------------------------------- */
 
@@ -93,7 +96,7 @@ static void place(Game *g, int kind)
 }
 
 // The full town of camera_sim_test, with the sign to the Fields.
-static void build(Game *g)
+static void build(Game *g, bool returning)
 {
     static const int sites[] = {
         BOATING_SCHOOL,PUFF_HOME,MUSEUM,MARKET,JUICE_BAR,APPLE_TREE,LEMON_TREE,LIME_TREE,ICE_CREAM,FLOWER_SHOP,
@@ -132,8 +135,9 @@ static void build(Game *g)
     for (int i = 0; i < NEWCOMERS; ++i) d->newcomer_line[i] = LINES_DONE;
     CHECK(day_fish_start(d,SPONGEBOB,false) && day_step(d,FISH_TICKS) && day_fish_claim(d,SPONGEBOB,NULL));
     place(g,FIELDS_SIGN);
-    // Its first visit is long over: nothing about it may differ from a trip to the Fields.
-    CHECK(patchy_invite(d) && patchy_arrive(d) && day_patchy_quest(d,NULL) && day_valid(d) && day_population(d) == RESIDENT_COUNT);
+    CHECK(patchy_invite(d) && day_population(d) == RESIDENT_COUNT);
+    if (returning) CHECK(patchy_arrive(d) && day_patchy_quest(d,NULL));
+    CHECK(day_valid(d));
 }
 
 // A parcel in the west with one civilian home.
@@ -174,7 +178,7 @@ static void rearrange(Game *g)
 
 static void start(Game *g, bool fast)
 {
-    build(g);
+    build(g,true);
     settle(g);
     story_neighbors(g);
     story_camera(&g->camera);
@@ -185,7 +189,8 @@ static void start(Game *g, bool fast)
     // Production, jobs, a trip with the net and a meal. Rent and wishes are due soon.
     FirstDay *d = &g->day;
     CHECK(day_start(d,0,LETTUCE) && day_start(d,job_slot(OVEN,0),BUN));
-    CHECK(day_work_start(d,KRABS) && day_work_start(d,DAVE) && day_fish_start(d,PATRICK,false) && day_critic_start(d));
+    CHECK(day_work_start(d,KRABS) && day_work_start(d,DAVE) && day_fish_start(d,PATRICK,false));
+    CHECK(day_critic_start(d) && day_tuxedo_start(d));
     g->drag_food = SALAD;
     story_drop(g,SPONGEBOB);
     g->drag_food = -1;
@@ -276,6 +281,7 @@ static void away(bool fast)
     CHECK(!d->kitchen.jobs[0].ticks && !d->kitchen.jobs[job_slot(OVEN,0)].ticks && d->kitchen.jobs[0].food == LETTUCE);
     CHECK(!d->rent && !d->dave_rent && worked && d->work[DAVE].phase == WORK_READY);
     CHECK(d->critic.phase == (fast ? CRITIC_READY : CRITIC_INSIDE));
+    CHECK(day_job(d,SQUIDWARD).phase == (fast ? WORK_READY : WORK_INSIDE));
     CHECK(expired && home->rent < home_rent && home->wish.offer > home_offer);
     int strolled = 0;
     for (int i = 0; i < RESIDENT_COUNT; ++i) strolled += walked[i] > 10;
@@ -298,7 +304,7 @@ static void traceless(void)
 {
     static Game before;
     Game *g = &game[PATCHY];
-    build(g);
+    build(g,true);
     story_neighbors(g);
     rearrange(g);
     memcpy(&before,g,sizeof before);
@@ -314,6 +320,45 @@ static void traceless(void)
         CHECK(g->panel == NO_PANEL && g->visit.phase == VISIT_OFF);
         same(&before,g,"Before and after a trip",trip);
     }
+}
+
+// The discovery board still works after a trip and comes before the welcome back.
+static void discovery(void)
+{
+    Game *g = &game[PATCHY];
+    FirstDay *d = &g->day;
+    build(g,false);
+    CHECK(prize_win(d,BENCH) && prize_win(d,BENCH));
+    for (int i = 0; i < TOWN_SIZE*TOWN_SIZE && !d->prizes[1].placed; ++i)
+        prize_place(d,&g->town,1,(Object){BENCH,i%TOWN_SIZE,i/TOWN_SIZE},1);
+    const int bench = prize_index(d,&g->town,1);
+    CHECK(bench >= 0 && day_critic_start(d) && day_critic_arrive(d));
+    story_neighbors(g);
+    story_camera(&g->camera);
+    story_outfits(g);
+    CHECK(g->new_outfit == OUTFIT_ABRASIVE+1 && g->discovery_ticks > 0);
+    editor_action(g,(Action){ACT_PATCHY,0});
+    patchy_step(g,CROSSING);
+    CHECK(g->visit.phase == VISIT_THERE && d->patchy.stage == PATCHY_VISITED);
+    CHECK(day_critic_step(d,CRITIC_LOOK_TICKS,false,false) && day_work_enter(d,GENE));
+    editor_action(g,(Action){ACT_PATCHY_HOME,0});
+    patchy_step(g,CROSSING);
+    patchy_step(g,2*SIM_HZ);
+    CHECK(!g->visit.thanked && g->discovery_ticks > 0 && g->panel == NO_PANEL);
+    CHECK(day_job(d,GENE).phase == WORK_INSIDE && prize_slot(d,&g->town,bench) == 1);
+    CHECK(prizes_stored(d,BENCH) == 1 && d->prizes[1].facing == 1);
+    g->pointer = (Vector2){640,555};
+    Action board = menus(g,&art,false);
+    CHECK(board.type == ACT_OUTFITS && board.value == SPONGEBOB);
+    editor_action(g,board);
+    CHECK(g->panel == WARDROBE_PANEL && !g->discovery_ticks);
+    editor_action(g,(Action){ACT_WEAR,OUTFIT_ABRASIVE});
+    editor_action(g,(Action){ACT_CLOSE,0});
+    CHECK(outfit_worn(d,SPONGEBOB) == OUTFIT_ABRASIVE && g->panel == NO_PANEL);
+    patchy_step(g,2*SIM_HZ);
+    CHECK(g->visit.thanked);
+    patchy_step(g,1);
+    CHECK(d->patchy.stage == PATCHY_REWARDED && day_valid(d));
 }
 
 // Without lines nobody talks, but the player still learns about the button and gets the reward.
@@ -358,6 +403,7 @@ int main(void)
 {
     viewport_fit(VIEW_W,VIEW_H);
     wordless();
+    discovery();
     traceless();
     for (int fast = 0; fast <= 1; ++fast) away(fast);
     puts("The player's own town went on as during a trip to Jellyfish Fields.");

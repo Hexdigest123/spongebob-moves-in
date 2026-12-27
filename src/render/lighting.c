@@ -1,5 +1,6 @@
 #include "render/lighting.h"
 #include "render/homes.h"
+#include "render/outfit_art.h"
 #include "render/party.h"
 #include "render/patchy.h"
 #include "render/scenery.h"
@@ -476,7 +477,7 @@ static bool covered(const Game *g, const LightScene *scene, Sprite s, const Art 
         for (int i = 0; i < RESIDENT_COUNT; ++i) {
             if (!day_present(&g->day,i) || day_away(&g->day,i) || g->day.visits[i] > 0) continue;
             Rectangle body = resident_box(g,i);
-            if (body.y+body.height > base && CheckCollisionPointRec(p,body) && !resident_foreground(g,i))
+            if (body.y+body.height > base && resident_hit(g,i,body,p,0) && !resident_foreground(g,i))
                 return true;
         }
         SceneryHit crate;

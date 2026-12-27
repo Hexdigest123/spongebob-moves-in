@@ -40,20 +40,22 @@ static Image shadow_sheet(Image atlas)
 bool patchy_load(Art *art)
 {
     if (art->patchy.id) return true;
-    Image atlas = {0};
-    if (!art_load_extra(&art->patchy,&atlas,"desktop/patchy-town.png")) return false;
+    const char *path = "desktop/patchy-town.png";
+    Image atlas = art_read(path);
+    if (!atlas.data) return false;
     Image sheet = shadow_sheet(atlas);
     const size_t count = (size_t)atlas.width*atlas.height;
     const Color *pixels = atlas.data;
     unsigned char *bits = calloc((count+7)/8,1);
     for (size_t i = 0; bits && i < count; ++i)
         if (pixels[i].a >= 48) bits[i/8] |= 1u << (i%8); // As in home_sprite_hit().
-    UnloadImage(atlas);
     art->patchy_bits = bits;
-    bool ok = bits && sheet.data && art_upload(&art->patchy_shadows,&sheet);
-    if (sheet.data) UnloadImage(sheet);
-    if (!ok) patchy_unload(art);
-    return ok;
+    // Both uploads consume their images, including on failure.
+    bool pictures = art_upload(&art->patchy,atlas,path);
+    bool shadows = art_upload(&art->patchy_shadows,sheet,"Patchy shadows");
+    if (bits && pictures && shadows) return true;
+    patchy_unload(art);
+    return false;
 }
 
 void patchy_unload(Art *art)

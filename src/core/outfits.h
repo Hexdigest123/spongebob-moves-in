@@ -10,6 +10,8 @@ typedef enum {
     OUTFIT_COUNT
 } Outfit;
 
+enum { ABRASIVE_LEVEL = 8 };
+
 typedef struct {
     int did;          // Costumes.csv
     int who;          // Resident who can wear it
@@ -22,5 +24,9 @@ bool outfit_owned(const FirstDay *day, int outfit);
 int outfit_worn(const FirstDay *day, int who);        // -1 in their usual clothes
 bool outfit_earn(FirstDay *day, int outfit);          // false when it's owned already
 bool outfit_wear(FirstDay *day, int who, int outfit); // -1 changes back
+// Grants what the town has reached. The tuxedo comes from day_tuxedo_claim().
+bool outfits_step(FirstDay *day);
+// Fills list with what the wardrobe shows: owned outfits and the locked ones with a requirement.
+int outfits_shown(const FirstDay *day, int who, int list[OUTFIT_COUNT]);
 
 #endif

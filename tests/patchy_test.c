@@ -2,9 +2,11 @@
  * where things, people and chests are over there. */
 #include "core/daily.h"
 #include "core/day_codec.h"
+#include "core/elapsed.h"
 #include "core/patchy.h"
 #include "core/patchy_map.h"
 #include "core/outfits.h"
+#include "core/prizes.h"
 #include "tiny_town.h"
 
 #include <limits.h>
@@ -18,6 +20,9 @@
 } } while (0)
 
 enum { TODAY = 20261231, TOMORROW = 20270101, ALL = 7 };
+
+// As in prizes_test, let this test town win decorations the Story doesn't sell.
+const bool prize_kinds[MAX_KINDS] = {[BENCH]=true, [MAILBOX]=true};
 
 static void put32(uint8_t *p, uint32_t v)
 {
@@ -221,7 +226,7 @@ static void saves(void)
         CHECK(day_decode(&back,again,size) && !day_patchy_quest(&back,NULL));
     }
 
-    // After the outfits and the critic, and only in this order.
+    // Older visits have neither a search nor prizes.
     enum { OUTF = 16, CRIT = 24, PTCH = 14 };
     d = critics_town();
     CHECK(outfit_earn(&d,OUTFIT_TUXEDO) && day_patchy_claim(&d,TODAY,1,NULL));
@@ -240,6 +245,64 @@ static void saves(void)
     memset(&d.patchy,0,sizeof d.patchy);
     CHECK(day_encode(&d,again) == all-PTCH && get32(again+first-4) == 2 && !memcmp(again+first,data+first,OUTF+CRIT));
     CHECK(day_decode(&back,again,all-PTCH) && back.critic.done == 3 && !back.patchy.stage);
+}
+
+// The last prize must fit even with every other part present. Both jobs can
+// finish while the town is closed, but a full wallet leaves all rewards waiting.
+static void busy_town(void)
+{
+    static uint8_t data[DAY_SAVE_BYTES], again[DAY_SAVE_BYTES];
+    FirstDay d = critics_town(), back;
+    d.sectors |= 1<<2;
+    d.lots[SQUIDWARD_LOT] = (Cell){13,4};
+    CHECK(outfit_earn(&d,OUTFIT_ABRASIVE) && outfit_wear(&d,SPONGEBOB,OUTFIT_ABRASIVE));
+    CHECK(day_tuxedo_start(&d) && day_work_enter(&d,SQUIDWARD));
+    CHECK(day_critic_start(&d) && day_critic_arrive(&d));
+    CHECK(day_patchy_claim(&d,TODAY,2,NULL));
+    CHECK(PRIZE_LIMIT == 256);
+    for (int i = 0; i < PRIZE_LIMIT; ++i) CHECK(prize_win(&d,i%2 ? BENCH : MAILBOX));
+    CHECK(!prize_win(&d,BENCH));
+    d.saved_at = 100;
+    d.kitchen.coins = d.jelly = INT_MAX;
+    const size_t size = day_encode(&d,data);
+    CHECK(size && !memcmp(data,"BBF1",4));
+    size_t at = 8+get32(data+4);
+    CHECK(get32(data+at) == 5);
+    at += 4;
+    const struct { const char *tag; size_t bytes; } parts[] = {
+        {"OUTF",8}, {"TUXE",8}, {"CRIT",16}, {"PRIZ",4+20*PRIZE_LIMIT}, {"PTCH",6}
+    };
+    for (int i = 0; i < 5; ++i) {
+        CHECK(at+8+parts[i].bytes <= size && !memcmp(data+at,parts[i].tag,4));
+        CHECK(get32(data+at+4) == parts[i].bytes);
+        at += 8+parts[i].bytes;
+    }
+    CHECK(at+4 == size && day_decode(&back,data,size));
+    CHECK(day_encode(&back,again) == size && !memcmp(again,data,size));
+    CHECK(day_job(&back,SQUIDWARD).phase == WORK_INSIDE && day_job(&back,GENE).phase == WORK_OUTSIDE);
+    CHECK(outfit_worn(&back,SPONGEBOB) == OUTFIT_ABRASIVE && back.patchy.taken == 4);
+    CHECK(!memcmp(back.prizes,d.prizes,sizeof d.prizes));
+
+    // The same four-part town from before visits keeps its original bytes.
+    const size_t prior = size-14;
+    put32(data+8+get32(data+4),4);
+    sign(data,prior);
+    CHECK(day_decode(&d,data,prior) && !d.patchy.stage && prize_count(&d,-1) == PRIZE_LIMIT);
+    CHECK(day_encode(&d,again) == prior && !memcmp(data,again,prior));
+
+    day_elapsed(&back,back.saved_at+TUXEDO_TICKS);
+    CHECK(day_job(&back,SQUIDWARD).phase == WORK_READY && day_job(&back,GENE).phase == WORK_READY);
+    CHECK(!day_critic_claim(&back,NULL) && !day_tuxedo_claim(&back,NULL));
+    CHECK(!day_patchy_quest(&back,NULL) && !day_patchy_claim(&back,TODAY,1,NULL));
+    size_t full = day_encode(&back,data);
+    CHECK(full && day_decode(&d,data,full) && d.jelly == INT_MAX && d.kitchen.coins == INT_MAX);
+    CHECK(d.patchy.stage == PATCHY_VISITED && d.patchy.taken == 4 && !outfit_owned(&d,OUTFIT_TUXEDO));
+    d.kitchen.coins = d.jelly = 0;
+    CHECK(day_critic_claim(&d,NULL) && day_tuxedo_claim(&d,NULL));
+    CHECK(day_patchy_quest(&d,NULL) && day_patchy_claim(&d,TODAY,1,NULL));
+    CHECK(!day_critic_claim(&d,NULL) && !day_tuxedo_claim(&d,NULL));
+    CHECK(!day_patchy_quest(&d,NULL) && !day_patchy_claim(&d,TODAY,1,NULL));
+    CHECK(!memcmp(back.prizes,d.prizes,sizeof d.prizes) && day_valid(&d));
 }
 
 static const char *const slot[SAVE_COUNT] = {"patchy-test.town1", "patchy-test.town2", "patchy-test.town3"};
@@ -371,6 +434,7 @@ int main(void)
     chests();
     contents();
     saves();
+    busy_town();
     slots();
     map();
     walks();

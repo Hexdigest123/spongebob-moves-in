@@ -10,6 +10,7 @@
  * no window run, and CTest reports the test as skipped. */
 #include "editor.h"
 #include "render/boardwalk.h"
+#include "render/outfit_art.h"
 #include "render/patchy.h"
 #include "render/scenery.h"
 
@@ -280,12 +281,24 @@ static void before_visit(void)
 // The two towns share the planks, the sheet of figures and the light mask.
 static void back_home(void)
 {
+    game.mode = STORY;
+    day_init(&game.day);
+    CHECK(day_town(&game.day,&game.town) && day_build(&game.day,&game.town,(Object){PINEAPPLE,11,22}));
+    CHECK(outfit_earn(&game.day,OUTFIT_ABRASIVE) && outfit_wear(&game.day,SPONGEBOB,OUTFIT_ABRASIVE));
+    story_neighbors(&game);
     game.camera = look(18,18,2);
     for (int night = 0; night < 2; ++night) {
         game.sky_ticks = night ? MIDNIGHT : NOON;
         Image own = shot_of(&game);
+        Texture2D portrait = resident_picture(&art,&game.day,SPONGEBOB,FACE_NORMAL);
+        CHECK(portrait.id && portrait.id != art.people[SPONGEBOB].id);
         Image there = shot(look(4,40,2)), again = shot(look(4,40,2));
+        const Game *stage = patchy_stage(&game,look(4,40,2));
+        CHECK(resident_dress(&art,stage,SPONGEBOB).outfit == -1);
+        CHECK(resident_picture(&art,&stage->day,SPONGEBOB,FACE_NORMAL).id == art.people[SPONGEBOB].id);
         Image after = shot_of(&game);
+        CHECK(resident_dress(&art,&game,SPONGEBOB).outfit == OUTFIT_ABRASIVE);
+        CHECK(resident_picture(&art,&game.day,SPONGEBOB,FACE_NORMAL).id == portrait.id);
         same_picture(own,after);
         same_picture(there,again);
         long other = 0;

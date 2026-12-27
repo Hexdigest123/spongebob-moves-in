@@ -1,4 +1,5 @@
 #include "ui/widgets.h"
+#include "render/outfit_art.h"
 #include "dialogue.h"
 
 #include <string.h>
@@ -65,14 +66,14 @@ static void speech(const Ui *ui, const StoryLine *line)
         bounds = (Rectangle){74,515,192,117};
         name = "Karen";
     } else {
-        portrait = line->face == FACE_NORMAL ? art->people[who] : art->expressions[who][line->face-1];
+        portrait = resident_picture(art,&ui->game->day,who,line->face);
         // Restore the full figure proportions used in the task journal.
         float aspect = who == DAVE || who == JUDY || who == HARRY || who == PLANKTON || who == GENE ||
                        is_household(who) ? .5f :
                        who == PEARL ? 1.f : who == SANDY ? .97f :
                        who == BILL ? .36f : who == SQUIDWARD || who == SQUILLIAM ? .43f :
                        who == PATRICK ? .84f : .8f;
-        bounds = (Rectangle){170-96*aspect,459,192*aspect,192};
+        bounds = picture_frame(art,who,portrait,(Rectangle){170-96*aspect,459,192*aspect,192});
         name = resident_names[who];
     }
     DrawTexturePro(portrait,(Rectangle){0,0,portrait.width,portrait.height},
