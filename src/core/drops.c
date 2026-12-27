@@ -1,7 +1,6 @@
 #include "core/drops.h"
 #include "core/branches.h"
 #include "core/counter.h"
-#include "core/housing.h"
 #include "core/level.h"
 #include "core/selling.h"
 
@@ -22,7 +21,7 @@ const char *drop_name(int item)
 DropGroup drop_group(int item)
 {
     if (item == DROP_COINS) return DROP_MONEY;
-    if (item == DROP_WOOD || item == SEA_SALT) return DROP_RAW;
+    if (item == DROP_WOOD) return DROP_RAW;
     if (item == DROP_PART || gift_item(item)) return DROP_SPECIAL;
     const Recipe *r = &recipes[item];
     if (r->station == FARM || r->station == FRUIT || r->station == POTS) return DROP_RAW;
@@ -55,11 +54,24 @@ static bool available(const FirstDay *d, int item)
     return orchard_only(item) || day_slots(d,recipes[item].station) > 0;
 }
 
+// Only new offers require these milestones. A waiting pickup from an
+// earlier release is still the player's, even before the first collection.
+static bool earned(const FirstDay *d, int item)
+{
+    if (item == DROP_PART) return d->lab_done > 0;
+    if (item == JELLIED_TOAST) return d->jelly_toast_made;
+    if (item == CHUM_BURGER) return d->chum_made;
+    if (item == KELP_SHAKE) return d->shakes_made >= 2;
+    if (item == FOOD_KELP || (item >= 0 && recipes[item].needs[FOOD_KELP]))
+        return d->kelp_harvests > 0;
+    return true;
+}
+
 DropTable drop_table(const FirstDay *d)
 {
     DropTable table = {0};
     for (int i = DROP_PART; i < FOOD_COUNT; ++i) {
-        if (!available(d,i)) continue;
+        if (!available(d,i) || !earned(d,i)) continue;
         DropGroup group = drop_group(i);
         table.items[group][table.count[group]++] = i;
     }
@@ -141,6 +153,13 @@ static bool nearest(const FirstDay *d, const Town *town, const City *city, int s
 
 bool drops_valid(const FirstDay *d, const Town *town, const City *city)
 {
+    StreetSupply s = d->supply;
+    if (s.kelp < 0 || s.fries < 0 || s.shakes < 0 || (unsigned)s.parts > PARTS_LIMIT ||
+        (unsigned)s.toast > DROP_LIMIT || (unsigned)s.chum > DROP_LIMIT ||
+        (s.kelp && !day_recipe(d,FOOD_KELP)) || (s.fries && !day_recipe(d,KELP_FRIES)) ||
+        (s.shakes && !day_recipe(d,KELP_SHAKE)) || (s.parts && !day_built(d,CHUM_LOT)) ||
+        (s.toast && (!day_recipe(d,JELLIED_TOAST) || d->jelly_toast_made)) ||
+        (s.chum && (!day_recipe(d,CHUM_BURGER) || d->chum_made))) return false;
     for (int i = 0; i < DROP_LIMIT; ++i) {
         StreetDrop a = d->drops[i];
         if (!a.id) {
@@ -172,9 +191,8 @@ bool drops_resettle(FirstDay *d, const Town *town, const City *city)
     return changed;
 }
 
-// Preview one unit, both when it lands and when it's collected. The legacy
-// image bounds some stock by lifetime supplies. Only raise those totals
-// when necessary: a sold portion or a half-used harvest can leave room.
+// Preview one unit, both when it lands and when it's collected. Never call
+// a production collection hook: only the source of the stock changes.
 static bool add_item(FirstDay *next, const FirstDay *d, const City *city, int item)
 {
     *next = *d;
@@ -186,27 +204,19 @@ static bool add_item(FirstDay *next, const FirstDay *d, const City *city, int it
     if (item == DROP_PART) {
         if (d->robot_parts >= PARTS_LIMIT-(d->lab_ticks != 0)) return false;
         ++next->robot_parts;
-        if (next->robot_parts > next->lab_done) next->lab_done = next->robot_parts;
+        ++next->supply.parts;
         return true;
     }
     int held = counter_held(city,item);
     if (d->kitchen.stock[item] >= city_stock_limit(city,d,item)-held) return false;
     ++next->kitchen.stock[item];
-    if (item == JELLIED_TOAST) next->jelly_toast_made = 1;
-    if (item == CHUM_BURGER) next->chum_made = 1;
-    if (item == KELP_SHAKE) {
-        int64_t shakes = (int64_t)next->kitchen.stock[item]+held+d->shakes_served;
-        for (size_t i = 0; i < city_home_count(city); ++i)
-            shakes += city_home(city,i)->wish.shakes;
-        if (shakes > INT_MAX) return false;
-        if (shakes > d->shakes_made) next->shakes_made = (int)shakes;
-    }
-    if (item == FOOD_KELP || recipes[item].needs[FOOD_KELP]) {
-        int yield = recipes[FOOD_KELP].yield;
-        int64_t batches = (city_kelp_used(city,next,NULL)+yield-1)/yield;
-        if (batches > INT_MAX) return false;
-        if (batches > d->kelp_harvests) next->kelp_harvests = (int)batches;
-    }
+    StreetSupply *s = &next->supply;
+    int *extra = item == FOOD_KELP ? &s->kelp : item == KELP_FRIES ? &s->fries :
+                 item == KELP_SHAKE ? &s->shakes : NULL;
+    if (extra && *extra == INT_MAX) return false;
+    if (extra) ++*extra;
+    if (item == JELLIED_TOAST && !d->jelly_toast_made) ++s->toast;
+    if (item == CHUM_BURGER && !d->chum_made) ++s->chum;
     return true;
 }
 

@@ -2508,9 +2508,23 @@ static void street_shakes(void)
     roundtrip("BBCC");
     int paid;
     CHECK(drop_claim(&day,city,11,&paid) && paid == KELP_SHAKE);
-    CHECK(day.shakes_made == 9 && day.kelp_harvests == 9 && day.kitchen.stock[KELP_SHAKE] == 3);
+    CHECK(day.shakes_made == 8 && day.kelp_harvests == 8 && day.kitchen.stock[KELP_SHAKE] == 3);
     CHECK(counter_held(city,KELP_SHAKE) == 1 && day.shakes_served == 2 && city_served(city) == 53);
     roundtrip("BBCC");
+    CHECK(day.supply.shakes == 1 && counter_held(city,KELP_SHAKE) == 1);
+    for (int id = 13; id < 15; ++id) {
+        CHECK(drop_offer(&day,&town,city,at,id,0));
+        day.drops[0].item = FOOD_KELP;
+        CHECK(drop_claim(&day,city,id,&paid) && paid == FOOD_KELP);
+    }
+    CityId bar = city->branches[0].id;
+    CHECK(branch_start(city,bar,0,KELP_SHAKE));
+    roundtrip("BBCC");
+    CHECK(day.supply.kelp == 2 && day.shakes_made == 8 && day.kelp_harvests == 8);
+    city_branches_step(city,180*SIM_HZ,false);
+    CHECK(branch_collect(city,bar,0));
+    roundtrip("BBCC");
+    CHECK(day.shakes_made == 9 && day.kelp_harvests == 8);
 
     // At capacity, putting one serving on display doesn't make room.
     int limit = city_stock_limit(city,&day,BURGER);

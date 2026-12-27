@@ -1,4 +1,5 @@
 #include "core/day.h"
+#include "core/branches.h"
 #include "core/drops.h"
 #include "core/city.h"
 #include "core/city_clear.h"
@@ -1173,15 +1174,8 @@ static bool kelp_valid(const FirstDay *day)
         day->kelp_furry != (day->kelp_recovered || day->fur_ticks[DAVE])) return false;
 
     // Sales and discards can reduce stock. Live batches already spent their kelp.
-    int64_t shakes = day->shakes_made, fries = k->stock[KELP_FRIES];
-    for (int i = 0; i < JOB_COUNT; ++i) {
-        shakes += k->jobs[i].food == KELP_SHAKE;
-        fries += k->jobs[i].food == KELP_FRIES;
-    }
-    if (k->stock[FOOD_KELP] + shakes * recipes[KELP_SHAKE].needs[FOOD_KELP] +
-            fries * recipes[KELP_FRIES].needs[FOOD_KELP] >
-            (int64_t)day->kelp_harvests * recipes[FOOD_KELP].yield ||
-        k->stock[KELP_SHAKE] > day->shakes_made - day->shakes_served) return false;
+    if (city_kelp_used(NULL,day,NULL) > day_kelp_supply(day) ||
+        k->stock[KELP_SHAKE] > day_shake_supply(day) - day->shakes_served) return false;
 
     int drinks = 0, pending = 0, minimum = 0;
     int64_t meals = 0;
@@ -1204,7 +1198,7 @@ static bool kelp_valid(const FirstDay *day)
         meals += day->wishes[i].served - tutorial;
     }
     // Selling the final serving does not cancel an already queued wish.
-    return (!pending || (drinks == 1 && day->shakes_made > day->shakes_served)) &&
+    return (!pending || (drinks == 1 && day_shake_supply(day) > day->shakes_served)) &&
            day->shakes_served >= minimum && day->shakes_served <= meals;
 }
 
@@ -1266,13 +1260,13 @@ bool day_valid(const FirstDay *day)
         (day->growth_orders && !growth_started(day))) return false;
     if (day->jelly_toast_made != 0 && day->jelly_toast_made != 1) return false;
     if (day->jelly_toast_made && !day_built(day, NET_LOT)) return false;
-    if (day->kitchen.stock[JELLIED_TOAST] && !day->jelly_toast_made) return false;
+    if (!day->jelly_toast_made && day->kitchen.stock[JELLIED_TOAST] > day->supply.toast) return false;
     if (day->chum_made < 0 || day->chum_made > 1 ||
         day->chum_served < 0 || day->chum_served > 1 ||
         (day->chum_made && !day_built(day,CHUMINATOR_LOT)) ||
         (day->chum_served && (!day->chum_made || day->wishes[PLANKTON].served <= 0)) ||
-        (!day->chum_made && (day->kitchen.stock[CHUM_BURGER] ||
-                             day->wishes[PLANKTON].food == CHUM_BURGER))) return false;
+        (!day->chum_made && (day->kitchen.stock[CHUM_BURGER] > day->supply.chum ||
+                             (!day->supply.chum && day->wishes[PLANKTON].food == CHUM_BURGER)))) return false;
     for (int food = TOAST; food < FOOD_COUNT; ++food)
         if (day->kitchen.stock[food] && !day_recipe(day, food)) return false;
     for (int i = 0; i < STATION_COUNT; ++i) {
@@ -1937,8 +1931,14 @@ bool day_collect_with_slots(FirstDay *day, int slot, int slots)
     // The standalone kitchen already credited the recipe XP. Settle that
     // crossing before evaluating any first-harvest bonuses on the same copy.
     if (!day_credit(&next,level_rewards(day->kitchen.xp,next.kitchen.xp))) return false;
-    if (food == JELLIED_TOAST) next.jelly_toast_made = 1;
-    if (food == CHUM_BURGER) next.chum_made = 1;
+    if (food == JELLIED_TOAST) {
+        next.jelly_toast_made = 1;
+        next.supply.toast = 0;
+    }
+    if (food == CHUM_BURGER) {
+        next.chum_made = 1;
+        next.supply.chum = 0;
+    }
     if (food == FOOD_KELP) {
         if (next.kelp_harvests == INT_MAX) return false;
         ++next.kelp_harvests;
@@ -2332,7 +2332,7 @@ bool day_deliver(FirstDay *day, int who, int served, Payout *paid)
     if (lesson >= 0 && w->food == (int)lessons[lesson].wish)
         day->learned[lesson] = recipes[lessons[lesson].result].did;
     --day->kitchen.stock[w->food];
-    if (who == PLANKTON && w->food == CHUM_BURGER) day->chum_served = 1;
+    if (who == PLANKTON && w->food == CHUM_BURGER && day->chum_made) day->chum_served = 1;
     if (w->food == KELP_SHAKE) {
         ++day->shakes_served;
         if (!day->fur_ticks[who]) {

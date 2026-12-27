@@ -527,7 +527,9 @@ bool work_valid(const FirstDay *day)
         !leash_valid(day) || !lagoon_valid(day) || !outing_valid(day) || !critic_valid(day))
         return false;
     if (day->lab_ticks < -1 || day->lab_ticks > LAB_TICKS ||
-        day->robot_parts < 0 || day->robot_parts > PARTS_LIMIT || day->robot_parts > day->lab_done ||
+        day->robot_parts < 0 || day->robot_parts > PARTS_LIMIT ||
+        (unsigned)day->supply.parts > (unsigned)day->robot_parts ||
+        day->robot_parts-day->supply.parts > day->lab_done ||
         day->lab_cooldown < 0 || day->lab_cooldown > ACTIVITY_COOLDOWN_TICKS ||
         (day->lab_cooldown && (!day->lab_done || day->lab_ticks))) return false;
     if ((day->lab_ticks || day->lab_done) && !day_built(day,CHUM_LOT)) return false;
@@ -772,6 +774,7 @@ bool day_lab_sell(FirstDay *day)
 {
     if (!work_valid(day) || !day->robot_parts || !day_credit(day,(Payout){10,0,0})) return false;
     --day->robot_parts;
+    if (day->supply.parts) --day->supply.parts;
     return true;
 }
 

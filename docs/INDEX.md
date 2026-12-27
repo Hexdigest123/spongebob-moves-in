@@ -252,12 +252,15 @@ as the last visit.
 item (32%), a prepared ingredient (10%), a cheap dish (7%) or a special
 item (1%). Each unlocked item in a group has equal weight. Pantry sale
 prices split finished dishes at the Krabby Patty's 9 coins. Single-fruit
-juices and non-meal recipe inputs are ingredients. Sea Salt Ice Cream counts
-as raw; driftwood joins after the first bundle. A missing group or full
+juices and non-meal recipe inputs are ingredients. Sea Salt Ice Cream is a
+cheap dish; Banana Ice Cream becomes special when servable. Driftwood
+joins after the first bundle. A missing group or full
 stack pays coins. City stock includes portions reserved at counters.
-Legacy stock checks require recording acquired Jellied Toast, Chum Burgers,
-kelp supplies, shakes and robot parts against their lifetime totals. No
-production payout, XP, jelly, wish draw or job completion runs on pickup.
+Jellied Toast, Chum Burgers and robot parts join after the first real
+collection of each. Kelp and fries require a harvest; shakes require two
+collected batches. Older waiting items still pay as rolled. Street stock
+can be sold, served or cooked with. It grants no production credit, XP,
+jelly, wish draw or job completion. Stock-only stamps still check the pantry.
 Click the bubble or use **T → Locate / Collect** (keys **1–3**). Three
 waiting pickups stop new visits. An edit that covers a pickup moves it to
 the nearest free cell by Manhattan distance, then row and column. If the
@@ -1500,6 +1503,12 @@ is the largest image, `DAY_SAVE_BYTES` the largest file without a City.
 slots hold LE32 encounter ID, signed item (Food, −1 coins, −2 wood, −3
 robot part), signed x and y and a list-only flag. Empty slots are zero.
 City validates against the restored parcels, buildings and obstacles.
+`SUPL` follows `DROP` when external stock needs accounting: LE32 quantities
+of kelp, fries and shakes acquired, then one byte each for unsold parts,
+legacy Jellied Toast and Chum Burgers before first production, and zero.
+Read this 16-byte payload before validating the embedded inventory. Bare
+images have zero external supply. Jobs still spend kelp, and portions on
+display and civilian tastings still count against available supplies.
 Long assignment timers retain their original units on disk. Convert the
 remaining fraction to desktop ticks on load, rounding up. Reverse the
 conversion on save, rounding down. This preserves existing progress and

@@ -3,6 +3,7 @@
 #include "core/drops.h"
 #include "core/level.h"
 #include "core/outfits.h"
+#include "core/quests.h"
 #include "core/selling.h"
 #include "editor.h"
 #include "render/flyby.h"
@@ -36,7 +37,7 @@ static void place(int kind)
     CHECK(false);
 }
 
-static void setup(bool full)
+static void fixture(bool full, bool milestones)
 {
     game_init(&game);
     game.mode = STORY;
@@ -54,13 +55,17 @@ static void setup(bool full)
         CHECK(day_build(d,&game.town,(Object){ROCK_HOME,15,21}));
         CHECK(day_build(d,&game.town,(Object){NET_STORE,12,6}));
         d->kitchen.xp = passport_xp(PASSPORT_LAST);
-        d->kelp_harvests = 1;
         const int sites[] = {BOATING_SCHOOL,PUFF_HOME,MUSEUM,MARKET,JUICE_BAR,APPLE_TREE,
                              LEMON_TREE,LIME_TREE,ORANGE_TREE,ICE_CREAM,FLOWER_SHOP,FLOWER_POT,
                              PERFUME_SHOP,JUDY_HOME,HARRY_HOME,TREEDOME,POLICE_STATION,
-                             CHUM_BUCKET,CHUMINATOR,KELPSHAKE};
+                             CHUM_BUCKET,CHUMINATOR};
         for (size_t i = 0; i < sizeof sites/sizeof *sites; ++i) place(sites[i]);
-        d->jelly_toast_made = d->croutons_made = 1;
+        if (milestones) {
+            d->kelp_harvests = d->shakes_made = 2;
+            d->lab_done = d->jelly_toast_made = d->chum_made = 1;
+            place(KELPSHAKE);
+        }
+        d->croutons_made = 1;
         d->wishes[KRABS].served = d->wishes[SPONGEBOB].served = 1;
         d->learned[0] = recipes[CROUTONS].did;
         d->learned[1] = recipes[SEA_SIR_SALAD].did;
@@ -70,6 +75,8 @@ static void setup(bool full)
     CHECK(day_valid(d));
     story_neighbors(&game);
 }
+
+static void setup(bool full) { fixture(full,true); }
 
 static void million(const char *label, bool full)
 {
@@ -146,6 +153,7 @@ static void each_item(void)
         int before = balance(item), id = item-DROP_PART+1;
         unsigned random = d->random;
         int xp = d->kitchen.xp, jelly = d->jelly;
+        FirstDay old = *d;
         CHECK(drop_offer(d,&game.town,game.city,(Cell){17,18},id,samples[item-DROP_PART]));
         CHECK(!drop_offer(d,&game.town,game.city,(Cell){15,18},id,0));
         reload();
@@ -156,6 +164,10 @@ static void each_item(void)
         CHECK(!drop_count(d) && !drop_claim(d,game.city,id,NULL));
         CHECK(balance(item) == before+(item == DROP_COINS ? DROP_VALUE : 1));
         CHECK(xp == d->kitchen.xp && jelly == d->jelly && random == d->random);
+        CHECK(d->harvests == old.harvests && d->lab_done == old.lab_done &&
+              d->kelp_harvests == old.kelp_harvests && d->shakes_made == old.shakes_made &&
+              d->croutons_made == old.croutons_made && d->salads_made == old.salads_made &&
+              d->chum_made == old.chum_made && d->jelly_toast_made == old.jelly_toast_made);
     }
 }
 
@@ -248,22 +260,134 @@ static void limits(void)
         CHECK(drop_roll(&empty,(uint32_t)(UINT32_MAX/100*i)) == DROP_COINS);
 
     setup(true);
-    CHECK(d->kelp_harvests == 1 && !d->kitchen.stock[FOOD_KELP]);
+    CHECK(d->kelp_harvests == 2 && !d->kitchen.stock[FOOD_KELP]);
     for (int i = 1; i <= 3; ++i) {
         CHECK(drop_offer(d,&game.town,NULL,at,i,samples[FOOD_KELP-DROP_PART]));
         CHECK(drop_claim(d,NULL,i,&paid) && paid == FOOD_KELP);
-        CHECK(d->kelp_harvests == (i+1)/2);
+        reload();
+        CHECK(d->kelp_harvests == 2 && d->supply.kelp == i);
     }
     CHECK(day_start(d,job_slot(SHAKE_BAR,0),KELP_SHAKE));
     CHECK(drop_offer(d,&game.town,NULL,at,4,samples[KELP_FRIES-DROP_PART]));
     CHECK(drop_claim(d,NULL,4,&paid) && paid == KELP_FRIES);
-    CHECK(d->kelp_harvests == 3 && !d->shakes_made && day_valid(d));
+    reload();
+    CHECK(d->kelp_harvests == 2 && d->shakes_made == 2 && d->supply.fries == 1);
     CHECK(drop_offer(d,&game.town,NULL,at,5,samples[KELP_SHAKE-DROP_PART]));
     CHECK(drop_claim(d,NULL,5,&paid) && paid == KELP_SHAKE);
-    CHECK(d->kelp_harvests == 4 && d->shakes_made == 1 && day_sell(d,KELP_SHAKE,1));
+    reload();
+    CHECK(d->kelp_harvests == 2 && d->shakes_made == 2 && day_sell(d,KELP_SHAKE,1));
     CHECK(drop_offer(d,&game.town,NULL,at,6,samples[KELP_SHAKE-DROP_PART]));
     CHECK(drop_claim(d,NULL,6,&paid) && paid == KELP_SHAKE);
-    CHECK(d->kelp_harvests == 4 && d->shakes_made == 1 && day_valid(d));
+    reload();
+    CHECK(d->kelp_harvests == 2 && d->shakes_made == 2 && d->supply.shakes == 2);
+}
+
+static bool offered(int item)
+{
+    DropTable t = drop_table(d);
+    int k = drop_group(item);
+    for (int i = 0; i < t.count[k]; ++i)
+        if (t.items[k][i] == item) return true;
+    return false;
+}
+
+// Simulate the old writer's already rolled item. Neither a change in the
+// table nor a missing first collection should change what the player sees.
+static void waiting(int item)
+{
+    CHECK(drop_offer(d,&game.town,NULL,(Cell){15,18},16,0));
+    d->drops[0].item = item;
+    reload();
+    int paid, before = balance(item), xp = d->kitchen.xp;
+    CHECK(drop_claim(d,NULL,16,&paid) && paid == item);
+    reload();
+    CHECK(balance(item) == before+1 && xp == d->kitchen.xp && !drop_claim(d,NULL,16,NULL));
+}
+
+static void make(int item)
+{
+    int slot = job_slot(recipes[item].station,0);
+    CHECK(day_start(d,slot,item));
+    day_step(d,day_recipe_ticks(d,item));
+    CHECK(day_collect(d,slot));
+    reload();
+}
+
+static void milestones(void)
+{
+    setup(false);
+    place(ROCK_HOME);
+    place(NET_STORE);
+    place(BUBBLE_STAND);
+    d->kitchen.xp = passport_xp(13);
+    CHECK(day_quest_claim(d,12,NULL));
+    int slots = day_slots(d,HOME_KITCHEN);
+    CHECK(!offered(JELLIED_TOAST));
+    waiting(JELLIED_TOAST);
+    CHECK(!offered(JELLIED_TOAST) && !offered(JELLY_PATTY) && !day_recipe(d,JELLY_PATTY));
+    CHECK(!day_quest_claim(d,13,NULL) && !passport_claim(d,13,NULL) && day_slots(d,HOME_KITCHEN) == slots);
+    uint8_t bytes[DAY_SAVE_BYTES];
+    size_t n = day_encode(d,bytes);
+    CHECK(n > 40 && !memcmp(bytes+n-28,"SUPL",4));
+    CHECK(!day_decode(d,bytes+8,n-40)); // the bare image cannot justify the inventory
+    bytes[n-5] = 1;
+    uint32_t hash = 2166136261u;
+    for (size_t j = 0; j < n-4; ++j) hash = (hash^bytes[j])*16777619u;
+    put(bytes+n-4,hash);
+    CHECK(!day_decode(d,bytes,n));
+    CHECK(day_sell(d,JELLIED_TOAST,1));
+    ++d->jelly;
+    ++d->kitchen.stock[TOAST];
+    make(JELLIED_TOAST);
+    CHECK(day_slots(d,HOME_KITCHEN) == slots+1 && offered(JELLY_PATTY) && offered(JELLIED_TOAST));
+    CHECK(!d->supply.toast && day_quest_claim(d,13,NULL) && passport_claim(d,13,NULL));
+    reload();
+
+    fixture(true,false);
+    CHECK(!offered(FOOD_KELP) && !offered(KELP_FRIES) && !offered(CHUM_BURGER) && !offered(DROP_PART));
+    waiting(FOOD_KELP);
+    waiting(KELP_FRIES);
+    CHECK(!d->kelp_harvests && !day_unlocked(d,KELPSHAKE_LOT));
+    CHECK(day_sell(d,KELP_FRIES,1));
+    make(FOOD_KELP);
+    CHECK(d->kelp_harvests == 1 && offered(FOOD_KELP) && offered(KELP_FRIES));
+    place(KELPSHAKE);
+    waiting(KELP_SHAKE);
+    waiting(KELP_SHAKE);
+    CHECK(!d->shakes_made && !offered(KELP_SHAKE));
+    for (int i = 0; i < 2; ++i) {
+        day_advance(d,d->wishes[DAVE].wait,false);
+        d->wishes[DAVE].food = KELP_SHAKE;
+        CHECK(day_deliver(d,DAVE,d->wishes[DAVE].served,NULL));
+        reload();
+    }
+    day_advance(d,FUR_TICKS,false);
+    CHECK(!day_kelp_ready(d) && !d->shakes_made && d->shakes_served == 2);
+    make(KELP_SHAKE);
+    CHECK(!offered(KELP_SHAKE) && !day_kelp_ready(d));
+    make(FOOD_KELP);
+    make(KELP_SHAKE);
+    CHECK(offered(KELP_SHAKE) && day_kelp_ready(d));
+
+    waiting(DROP_PART);
+    CHECK(!d->lab_done && !offered(DROP_PART) && day_lab_sell(d));
+    reload();
+    CHECK(!d->supply.parts && day_lab_start(d));
+    day_step(d,LAB_TICKS);
+    CHECK(day_lab_claim(d,NULL) && d->lab_done == 1 && offered(DROP_PART));
+    waiting(CHUM_BURGER);
+    CHECK(!d->chum_made && !offered(CHUM_BURGER));
+    d->wishes[PLANKTON].food = CHUM_BURGER;
+    CHECK(day_deliver(d,PLANKTON,0,NULL));
+    reload();
+    CHECK(!d->chum_made && !d->chum_served && !day_unlocked(d,WORKSHOP_LOT));
+    ++d->kitchen.stock[CHUM_PATTY];
+    ++d->kitchen.stock[BUN];
+    make(CHUM_BURGER);
+    CHECK(offered(CHUM_BURGER) && d->chum_made && !d->supply.chum);
+    waiting(APPLE_JUICE);
+    CHECK(passport_claim(d,15,NULL) && day_sell(d,APPLE_JUICE,1));
+    reload();
 }
 
 static Action hit(float x, float y)
@@ -361,6 +485,8 @@ int main(void)
     CHECK(drop_group(KETCHUP) == DROP_INGREDIENT && drop_group(SALAD) == DROP_SIMPLE);
     CHECK(drop_group(BURGER) == DROP_SPECIAL && drop_group(JELLIED_TOAST) == DROP_SPECIAL);
     CHECK(drop_group(APPLE_JUICE) == DROP_INGREDIENT && drop_group(SPONGE_CAKE) == DROP_INGREDIENT);
+    CHECK(drop_group(SEA_SALT) == DROP_SIMPLE);
+    CHECK(drop_group(BANANA_ICE) == (wish_food(BANANA_ICE) ? DROP_SPECIAL : DROP_INGREDIENT));
     setup(false);
     million("Young",false);
     setup(true);
@@ -369,6 +495,7 @@ int main(void)
     damaged();
     other_parts();
     limits();
+    milestones();
     slots();
     relocation();
     puts("Street pickups passed.");

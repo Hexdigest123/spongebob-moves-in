@@ -37,7 +37,7 @@ static uint32_t checksum(const uint8_t *data, size_t size)
 
 /* ---- the parts ------------------------------------------------------------ */
 
-enum { OUTFITS_BYTES = 8, CRITIC_BYTES = 16, DROP_BYTES = 20*DROP_LIMIT };
+enum { OUTFITS_BYTES = 8, CRITIC_BYTES = 16, DROP_BYTES = 20*DROP_LIMIT, SUPPLY_BYTES = 16 };
 
 // OUTF: two LE32 masks, owned and worn. Bits are Outfit numbers.
 static size_t write_outfits(const FirstDay *day, uint8_t *data)
@@ -111,6 +111,30 @@ static bool layout_valid(const FirstDay *d)
     return !drop_count(d) || (day_town(d,&town) && drops_valid(d,&town,NULL));
 }
 
+// SUPL: three lifetime supplies, unsold parts and the two small counts
+// for legacy pickups. The last byte is reserved.
+static size_t write_supply(const FirstDay *d, uint8_t *p)
+{
+    StreetSupply s = d->supply;
+    if (!(s.kelp || s.fries || s.shakes || s.parts || s.toast || s.chum)) return 0;
+    put32(p,s.kelp);
+    put32(p+4,s.fries);
+    put32(p+8,s.shakes);
+    p[12] = (uint8_t)s.parts;
+    p[13] = (uint8_t)s.toast;
+    p[14] = (uint8_t)s.chum;
+    p[15] = 0;
+    return SUPPLY_BYTES;
+}
+
+static bool read_supply(FirstDay *d, const uint8_t *p, size_t size)
+{
+    if (size != SUPPLY_BYTES || p[15] || get32(p) > INT_MAX ||
+        get32(p+4) > INT_MAX || get32(p+8) > INT_MAX) return false;
+    d->supply = (StreetSupply){(int)get32(p),(int)get32(p+4),(int)get32(p+8),p[12],p[13],p[14]};
+    return get32(p) || get32(p+4) || get32(p+8) || get32(p+12);
+}
+
 typedef struct {
     char tag[5];
     // Returns the number of bytes, or zero when there's nothing to keep.
@@ -122,10 +146,12 @@ typedef struct {
 static const DayPart parts[] = {
     {"OUTF", write_outfits, read_outfits},
     {"CRIT", write_critic, read_critic},
-    {"DROP", write_drops, read_drops}
+    {"DROP", write_drops, read_drops},
+    {"SUPL", write_supply, read_supply}
 };
 enum { PART_COUNT = (int)(sizeof parts / sizeof *parts) };
-_Static_assert(IMAGE_AT + 4 + PART_COUNT * PART_HEADER + OUTFITS_BYTES + CRITIC_BYTES + DROP_BYTES + 4 <= DAY_PART_BYTES,
+_Static_assert(IMAGE_AT + 4 + PART_COUNT * PART_HEADER + OUTFITS_BYTES + CRITIC_BYTES + DROP_BYTES +
+               SUPPLY_BYTES + 4 <= DAY_PART_BYTES,
                "Make room for every part");
 
 /* ---- the wrapper ---------------------------------------------------------- */
@@ -169,8 +195,10 @@ bool day_decode_city(FirstDay *day, const uint8_t *data, size_t size, int outer_
     if (size < IMAGE_AT + 4 + 4) return false;
     size_t end = size - 4, image = get32(data + 4);
     if (image > end - IMAGE_AT - 4 || get32(data + end) != checksum(data, end)) return false;
-    FirstDay next;
-    if (!day_decode_image(&next, data + IMAGE_AT, image, outer_parcels, outer_cleared, layout)) return false;
+    // Validate the directory before parsing the image. External supplies
+    // must be known when checking the original inventory, also in a City.
+    FirstDay next = {0};
+    const uint8_t *body[PART_COUNT] = {0};
     size_t at = IMAGE_AT + image + 4;
     uint32_t count = get32(data + at - 4);
     if (!count || count > PART_COUNT) return false;
@@ -180,10 +208,17 @@ bool day_decode_city(FirstDay *day, const uint8_t *data, size_t size, int outer_
         while (row < PART_COUNT && memcmp(data + at, parts[row].tag, 4)) ++row;
         size_t bytes = get32(data + at + 4);
         at += PART_HEADER;
-        if (row == PART_COUNT || !bytes || bytes > end - at || !parts[row].read(&next, data + at, bytes)) return false;
+        if (row == PART_COUNT || !bytes || bytes > end - at) return false;
+        if (parts[row].read == read_supply) {
+            if (!read_supply(&next,data+at,bytes)) return false;
+        } else body[row] = data + at;
         at += bytes;
     }
-    if (at != end || !day_valid(&next) || !layout_valid(&next)) return false;
+    if (at != end || !day_restore_image(&next,data+IMAGE_AT,image,outer_parcels,outer_cleared,
+                                        layout,&next.supply)) return false;
+    for (int i = 0; i < PART_COUNT; ++i)
+        if (body[i] && !parts[i].read(&next,body[i],get32(body[i]-4))) return false;
+    if (!day_valid(&next) || !layout_valid(&next)) return false;
     *day = next;
     return true;
 }

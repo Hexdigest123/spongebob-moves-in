@@ -83,15 +83,16 @@ static int kelp_reserved(const Job *jobs, int count)
     return total;
 }
 
-// During restore the candidate has yet to join the city's list; live jobs
-// count once. Street pickups have no candidate, but need the same total.
+// A dropped shake never entered shakes_made. Only finished fries can
+// come from the street: a job in progress must always have spent kelp.
 int64_t city_kelp_used(const City *city, const FirstDay *day, const CityBranch *candidate)
 {
     const Kitchen *k = &day->kitchen;
+    int64_t fries = (int64_t)k->stock[KELP_FRIES]+counter_held(city,KELP_FRIES)-day->supply.fries;
     int64_t used = k->stock[FOOD_KELP] +
                    (int64_t)day->shakes_made * recipes[KELP_SHAKE].needs[FOOD_KELP] +
-                   ((int64_t)k->stock[KELP_FRIES]+counter_held(city,KELP_FRIES)) *
-                       recipes[KELP_FRIES].needs[FOOD_KELP] + kelp_reserved(k->jobs,JOB_COUNT);
+                   (fries > 0 ? fries : 0)*recipes[KELP_FRIES].needs[FOOD_KELP] +
+                   kelp_reserved(k->jobs,JOB_COUNT);
     if (candidate) used += kelp_reserved(candidate->jobs,BRANCH_JOB_COUNT);
     for (size_t i = 0; i < city_branch_count(city); ++i) {
         const CityBranch *other = &city->branches[i];
@@ -131,9 +132,9 @@ static bool jobs_valid(const FirstDay *day, const CityBranch *b, const City *cit
     // Match Story's kelp accounting, including ready batches.
     const Kitchen *k = &day->kitchen;
     if (day->kelp_harvests < 0 || day->shakes_made < 0 || day->shakes_served < 0 ||
-        (int64_t)k->stock[KELP_SHAKE]+counter_held(city,KELP_SHAKE)+day->shakes_served > day->shakes_made)
+        (int64_t)k->stock[KELP_SHAKE]+counter_held(city,KELP_SHAKE)+day->shakes_served > day_shake_supply(day))
         return false;
-    return city_kelp_used(city,day,b) <= (int64_t)day->kelp_harvests * recipes[FOOD_KELP].yield;
+    return city_kelp_used(city,day,b) <= day_kelp_supply(day);
 }
 
 bool branch_jobs_valid(const FirstDay *day, const CityBranch *b)

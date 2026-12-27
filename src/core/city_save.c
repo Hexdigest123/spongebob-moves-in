@@ -725,7 +725,7 @@ static uint8_t home_version(const City *city)
     const FirstDay *day = city->story;
     // Reserve both pantry and counter stock before counting civilian tastings.
     // Any remainder can have been sold or discarded.
-    int64_t spare = (int64_t)day->shakes_made-day->shakes_served-
+    int64_t spare = day_shake_supply(day)-day->shakes_served-
                     day->kitchen.stock[KELP_SHAKE]-counter_held(city,KELP_SHAKE);
     bool drinks = false;
     for (size_t i = 0; i < city->home_count; ++i) {

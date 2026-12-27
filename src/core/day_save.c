@@ -1736,8 +1736,8 @@ bool day_save_slot(const FirstDay *day, const char *path, bool creating)
     return ok;
 }
 
-bool day_decode_image(FirstDay *day, const uint8_t *data, size_t size, int outer_parcels,
-                      bool outer_cleared, const DayLayout *layout)
+bool day_restore_image(FirstDay *day, const uint8_t *data, size_t size, int outer_parcels,
+                       bool outer_cleared, const DayLayout *layout, const StreetSupply *supply)
 {
     if (!day || !data || size < 4 || size > SAVE_SIZE ||
         outer_parcels < 0 || outer_parcels > INT_MAX-12) return false;
@@ -1830,6 +1830,7 @@ bool day_decode_image(FirstDay *day, const uint8_t *data, size_t size, int outer
 
     FirstDay next;
     day_init(&next); // BBD1 had fixed opening origins and only the center sectors.
+    if (supply) next.supply = *supply; // BBF1 only; standalone stock bounds remain unchanged.
     next.outer_parcels = outer_parcels;
     next.outer_cleared = outer_cleared;
     if (layout) {

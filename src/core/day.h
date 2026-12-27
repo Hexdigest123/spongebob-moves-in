@@ -224,6 +224,12 @@ typedef struct {
     bool stored; // No more free ground. Still collectible through Town finds.
 } StreetDrop;
 
+// Supplies from the street, separate from the player's production records.
+// Toast and chum cover old pickups offered before the first real collection.
+typedef struct {
+    int kelp, fries, shakes, parts, toast, chum;
+} StreetSupply;
+
 typedef struct {
     char name[NAME_SIZE];
     Kitchen kitchen;
@@ -323,7 +329,18 @@ typedef struct {
     uint32_t outfits, outfits_worn; // Bit per Outfit, see outfits.h.
     CriticVisit critic; // Never at the same time as Gene's work slot.
     StreetDrop drops[DROP_LIMIT];
+    StreetSupply supply;
 } FirstDay;
+
+static inline int64_t day_shake_supply(const FirstDay *d)
+{
+    return (int64_t)d->shakes_made + d->supply.shakes;
+}
+
+static inline int64_t day_kelp_supply(const FirstDay *d)
+{
+    return (int64_t)d->kelp_harvests * recipes[FOOD_KELP].yield + d->supply.kelp;
+}
 
 Cell find_cell(const GroundFind *item);
 int day_find_at(const FirstDay *day, Cell cell); // -1 for no pickup
