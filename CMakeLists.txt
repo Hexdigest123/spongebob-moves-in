@@ -27,7 +27,7 @@ add_library(town_core src/core/grid.c src/core/save.c src/core/sim.c src/catalog
     src/core/gifts.c
     src/core/selling.c src/core/market.c src/core/orchard.c src/core/elapsed.c src/core/daily.c
     src/core/finds.c src/core/city.c src/core/city_save.c src/core/terrain.c src/core/city_route.c
-    src/core/boardwalk.c src/core/day_parts.c src/core/outfits.c src/core/prizes.c
+    src/core/boardwalk.c src/core/day_parts.c src/core/outfits.c src/core/prizes.c src/core/prize_kinds.c
     src/core/season.c src/core/season_table.c
     src/core/city_stroke.c src/core/housing.c src/core/house_walk.c src/core/civilian_wishes.c
     src/core/expansion.c src/core/demand.c src/core/branches.c src/core/branch_jobs.c
@@ -185,15 +185,15 @@ if(BUILD_TESTING)
                   civilian_save civilian_wishes civilian_meal expansion demand city_menu
                   branches branch_jobs branch_save shake_branch_save counter_save counter_mapping branch_render
                   pennants festival festival_save boardwalk boardwalk_play boardwalk_render rides_render outfits
-                  season)
+                  prizes prizes_play prizes_render season)
         add_executable(${test}_test tests/${test}_test.c)
-        if(test MATCHES "^(save_race|housing|house_walk|house_save|civilian_save|civilian_wishes|expansion|demand|branches|branch_jobs|branch_save|shake_branch_save|counter_save|counter_mapping|pennants|festival|festival_save|outfits|season)$")
+        if(test MATCHES "^(save_race|housing|house_walk|house_save|civilian_save|civilian_wishes|expansion|demand|branches|branch_jobs|branch_save|shake_branch_save|counter_save|counter_mapping|pennants|festival|festival_save|outfits|prizes|season)$")
             target_link_libraries(${test}_test PRIVATE town_core)
         elseif(test MATCHES "^(households|house_land|house_render|civilian_meal|city_menu|branch_render|boardwalk)$")
             target_link_libraries(${test}_test PRIVATE town_play)
         elseif(test MATCHES "^(core|catalog|production|day|day_save|streets|level|fishing|quests|destinations|preferences|selling|workshop|market|orchard|drinks|elapsed|police|kelp|ticki|leash|daily|pearl|allowance|gene|manray|progression|save_recovery|city|terrain|city_route|city_stroke|signed_day|outer_save)$")
             target_link_libraries(${test}_test PRIVATE town_core)
-        elseif(test MATCHES "^(editor|story|walk|visits|traffic|mood|jellies|fish_walk|fishing_story|jelly_food|commute|work|fields|encounters|juice|decor|activities|discovery|dialogue|cinema|plankton|pantry|drumming|larry|films|school|chum|orchard_story|kelp_quest|kelp_story|gary|leash_story|tiki_guest|lagoon_guest|bubble_ride|retreat|outings|finds|icecream|requests|gifts|museum|passport|cake|station_audio|pearl_story|allowance_story|jail|good_deed|camera_sim|live_land|land_panel|landscape_city|outer_clear|clear_brush|outer_story|outer_companions|outer_render|outer_walk|civilian_house|boardwalk_play|boardwalk_render|rides_render)$")
+        elseif(test MATCHES "^(editor|story|walk|visits|traffic|mood|jellies|fish_walk|fishing_story|jelly_food|commute|work|fields|encounters|juice|decor|activities|discovery|dialogue|cinema|plankton|pantry|drumming|larry|films|school|chum|orchard_story|kelp_quest|kelp_story|gary|leash_story|tiki_guest|lagoon_guest|bubble_ride|retreat|outings|finds|icecream|requests|gifts|museum|passport|cake|station_audio|pearl_story|allowance_story|jail|good_deed|camera_sim|live_land|land_panel|landscape_city|outer_clear|clear_brush|outer_story|outer_companions|outer_render|outer_walk|civilian_house|boardwalk_play|boardwalk_render|rides_render|prizes_play|prizes_render)$")
             target_link_libraries(${test}_test PRIVATE town_play)
         else()
             target_link_libraries(${test}_test PRIVATE town_view)
@@ -204,5 +204,5 @@ if(BUILD_TESTING)
     endforeach()
     set_tests_properties(save_race PROPERTIES TIMEOUT 60)
     # These open a hidden window. A runner without a display skips that part.
-    set_tests_properties(boardwalk_play boardwalk_render rides_render PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300)
+    set_tests_properties(boardwalk_play boardwalk_render rides_render prizes_play prizes_render PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300)
 endif()

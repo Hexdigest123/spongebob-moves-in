@@ -224,7 +224,7 @@ typedef struct {
     int move_page, build_page, quest_page;
     int gift_page[2]; // Flower and Perfume columns, retained through City > Expansion.
     TownRequest request_offer; // Frozen journal preview; rechecked on acceptance.
-    int storage_page, restore_lot; // Zero outside a stored decoration preview.
+    int storage_page, restore_lot; // Lot or prize being placed from storage, zero outside that preview.
     int worker, party_ticks, decor_index, sky_ticks;
     int local_date; // YYYYMMDD, or 0 when the system calendar is unavailable.
     int class_kind, class_guests;
@@ -772,7 +772,9 @@ static inline bool town_land(const Game *g, Cell c)
     return town_inside(c) ? day_owned(&g->day,c) : city_owned(g->city,c);
 }
 void game_init(Game *game);
-size_t decoration_count(const Game *g);
+size_t decoration_count(const Game *g); // Everything in storage.
+size_t stored_pennants(const Game *g);
+size_t storage_cards(const Game *g); // Copies of a prize share a card.
 int pennant_key(const Game *g, CityId id);
 void editor_update(Game *game, const Art *art, float dt);
 void editor_cancel_pointer(Game *game);

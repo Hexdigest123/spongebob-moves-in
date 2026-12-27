@@ -50,6 +50,10 @@ enum { TREE_OFFER = LIGHT_OFFER + LIGHT_COUNT, TREE_TYPES = 4,
        STORY_TREES_PER_KIND = 6, STORY_TREES = STORY_TREES_PER_KIND * TREE_TYPES,
        TREE_LIMIT = (1 + CITY_GROWER_STEPS) * STORY_TREES, TREES_PER_KIND = TREE_LIMIT / TREE_TYPES };
 typedef struct { int kind, x, y, ticks, yield; } FruitTree;
+// A decoration won in an event. In storage it has no position but keeps its facing.
+// Menus name a prize by PRIZE_OFFER plus its slot, next to the lots.
+enum { PRIZE_LIMIT = 64, PRIZE_OFFER = TREE_OFFER + TREE_TYPES };
+typedef struct { int kind, x, y, facing, placed; } Prize;
 typedef struct { int food, level, price, seconds; } TreeDef;
 extern const TreeDef tree_defs[TREE_TYPES]; // Indexed by Kind minus APPLE_TREE.
 enum { DAYLIGHT_TICKS = 600 * SIM_HZ, SKY_TICKS = 900 * SIM_HZ };
@@ -215,10 +219,6 @@ typedef struct {
     int loaded, loading;      // Pieces ready for a launch, ticks to the next one.
     uint32_t owed[SEASON_KINDS]; // Per event: rewards that found no room in storage.
 } Season;
-
-// A decoration won in an event. In storage it has no position but keeps its facing.
-enum { PRIZE_LIMIT = 64 };
-typedef struct { int kind, x, y, facing, placed; } Prize;
 
 typedef struct {
     char name[NAME_SIZE];

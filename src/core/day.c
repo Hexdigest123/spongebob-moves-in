@@ -700,7 +700,7 @@ bool day_roads_restore(FirstDay *day, Town *town, const unsigned char paving[ROA
 
 bool day_town(const FirstDay *day, Town *town)
 {
-    _Static_assert(DAY_OPENING+LOT_COUNT+EXTRA_PLOTS+TREE_LIMIT+1+LIGHT_LIMIT <= MAX_OBJECTS,
+    _Static_assert(DAY_OPENING+LOT_COUNT+EXTRA_PLOTS+TREE_LIMIT+1+PRIZE_LIMIT+LIGHT_LIMIT <= MAX_OBJECTS,
                    "Story capacity");
     static const int kinds[DAY_OPENING] = {
         KRUSTY_KRAB, CONE_HOME, SEED_SHOP, GARDEN, GARDEN, GARDEN
@@ -796,10 +796,19 @@ bool day_town(const FirstDay *day, Town *town)
         next.objects[next.count++] = o;
     }
     // The building of an event comes right after the trees, before anything counted from the end.
-    if (!season_valid(day)) return false;
+    if (!season_valid(day) || !prizes_valid(day)) return false;
     if (day->season.placed) {
         Object o = {season_def(day)->prop,day->season.x,day->season.y};
         if (check_site(day,&next,o,-1,0,false,&coverage) != PLACE_OK) return false;
+        next.objects[next.count++] = o;
+    }
+    for (int i = 0; i < PRIZE_LIMIT; ++i) {
+        Prize p = day->prizes[i];
+        if (!p.placed) continue;
+        Object o = {p.kind,p.x,p.y};
+        if (!day_built(day,PINEAPPLE_LOT) ||
+            check_site(day,&next,o,-1,p.facing,false,&coverage) != PLACE_OK) return false;
+        next.flipped[next.count] = (unsigned char)p.facing;
         next.objects[next.count++] = o;
     }
     int lights = day_lights(day);
@@ -1416,9 +1425,12 @@ bool day_move_facing(FirstDay *day, Town *town, int index, Cell origin, int flip
     Object object = {town->objects[index].kind, origin.x, origin.y};
     if (day_check_facing(day, town, object, index, flipped) != PLACE_OK) return false;
     FirstDay next = *day;
+    int prize = prize_slot(day,town,index);
     if (index == season_index(day,town)) {
         next.season.x = origin.x;
         next.season.y = origin.y;
+    } else if (prize >= 0) {
+        next.prizes[prize] = (Prize){object.kind,origin.x,origin.y,flipped,1};
     } else if (light_type(object.kind) >= 0) {
         int slot = light_index(day,town,index);
         if (slot < 0) return false;
@@ -2045,7 +2057,7 @@ bool city_start_clearing(City *city, FirstDay *day, Cell cell, int part, Kind ki
         if (city_at(city,cell) || deck_debris(kind)) return false;
         if (clear_bit(day, cell, part) < 0 || paved_at(day, cell) || day_tree_at(day,cell) >= 0 ||
             day_find_at(day,cell) >= 0 || day_cleared(day, cell, part)) return false;
-        if (signed_layout(day) || day_placed(day,SCHOOL_LOT) || day->season.placed) {
+        if (signed_layout(day) || day_placed(day,SCHOOL_LOT) || day->season.placed || prizes_placed(day)) {
             Town current;
             if (!day_town(day,&current) || town_at(&current,footprints,cell) >= 0) return false;
         }

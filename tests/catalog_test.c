@@ -5,7 +5,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "core/day.h"
+#include "core/prizes.h"
 
 static int checks, failures;
 
@@ -99,6 +99,19 @@ static void check_catalog(void)
               "unused kind %d has footprint %dx%d", k, footprints[k].w, footprints[k].h);
 }
 
+// The Story goes by the kind to tell what it sells, so a prize can't be any of that.
+static void check_prizes(void)
+{
+    for (int k = 0; k < MAX_KINDS; k++) {
+        if (!prize_kinds[k]) continue;
+        CHECK(prize_kind(k) && k < KIND_COUNT, "prize %d isn't in the catalog", k);
+        bool sold = k == KRUSTY_KRAB || k == CONE_HOME || k == SEED_SHOP || k == GARDEN || k == FLOWER_POT ||
+                    k == FESTIVAL_PENNANTS || light_type(k) >= 0 || orchard_kind(k) || civilian_house_kind(k);
+        for (int lot = 0; lot < LOT_COUNT; ++lot) sold |= lot_kinds[lot] == k;
+        CHECK(!sold, "the Story already has prize %d (%s)", k, kind_name(k));
+    }
+}
+
 static void check_starter(void)
 {
     static Town t, again;
@@ -153,6 +166,7 @@ static void check_starter(void)
 int main(void)
 {
     check_catalog();
+    check_prizes();
     check_starter();
     printf("catalog_test: %d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;

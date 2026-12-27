@@ -1,5 +1,6 @@
 #include "core/city_internal.h"
 #include "core/level.h"
+#include "core/prizes.h"
 #include "core/scenery.h"
 #include "core/terrain.h"
 
@@ -13,12 +14,12 @@
 enum {
     OPENING_ID = 1, LOT_ID = 256, PLOT_ID = 512, TREE_ID = 768,
     LIGHT_ID = 1024, SEASON_ID = LIGHT_ID+LIGHT_LIMIT, MORE_TREES_ID = 1056, JOB_ID = 1280,
-    FIRST_TREES = LIGHT_ID-TREE_ID,
-    STORY_RECORDS = DAY_OPENING+LOT_COUNT+EXTRA_PLOTS+TREE_LIMIT+LIGHT_LIMIT+1+JOB_COUNT
+    PRIZE_ID = CITY_DYNAMIC-PRIZE_LIMIT, FIRST_TREES = LIGHT_ID-TREE_ID,
+    STORY_RECORDS = DAY_OPENING+LOT_COUNT+EXTRA_PLOTS+TREE_LIMIT+LIGHT_LIMIT+1+JOB_COUNT+PRIZE_LIMIT
 };
 _Static_assert(OPENING_ID+DAY_OPENING <= LOT_ID && LOT_ID+LOT_COUNT <= PLOT_ID &&
                PLOT_ID+EXTRA_PLOTS <= TREE_ID && (int)SEASON_ID < (int)MORE_TREES_ID &&
-               MORE_TREES_ID+TREE_LIMIT-FIRST_TREES <= JOB_ID && JOB_ID+JOB_COUNT <= CITY_DYNAMIC,
+               MORE_TREES_ID+TREE_LIMIT-FIRST_TREES <= JOB_ID && JOB_ID+JOB_COUNT <= PRIZE_ID,
                "Review reserved Story IDs before extending a category");
 _Static_assert(DAY_EDGE == 9 && TOWN_SIZE == 4*DAY_EDGE, "Story parcel migration");
 
@@ -653,7 +654,7 @@ static bool story_records(City *city, const Town *town)
         if (!story_building(city,town,index++,PLOT_ID+i,0)) return false;
     // The town packs all trees together. Insert the lamps between the two
     // tree ranges here so records stay sorted for binary search.
-    int event = index+trees, lights = event+day->season.placed;
+    int event = index+trees, prizes = event+day->season.placed, lights = prizes+prizes_placed(day);
     if (town->count-lights != day_lights(day)) return false;
     for (int i = 0; i < trees && i < FIRST_TREES; ++i)
         if (!story_building(city,town,index+i,TREE_ID+i,0)) return false;
@@ -669,6 +670,9 @@ static bool story_records(City *city, const Town *town)
         if (!story_order(day,i,&order) || !lookup_id(city,order.order.kitchen) ||
             !append_record(city,order)) return false;
     }
+    // Only what stands in town has an address. A win fills storage without a new layout.
+    for (int i = 0; i < PRIZE_LIMIT; ++i)
+        if (day->prizes[i].placed && !story_building(city,town,prizes++,PRIZE_ID+i,0)) return false;
     return true;
 }
 
