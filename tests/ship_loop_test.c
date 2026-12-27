@@ -163,6 +163,73 @@ static void rent_boundary(bool fast, int due)
     printf("%dx, rent tick %d: %d drop(s), batches 1..5\n",fast ? 20 : 1,due,drop_count(&g.day));
 }
 
+static void stroke(bool erase)
+{
+    g.tool = ROADS;
+    g.pressed = g.over_world = true;
+    g.hover_cell = (Cell){5,0};
+    editor_paint(&g,erase);
+    CHECK(g.painting);
+}
+
+static void close_erase(void)
+{
+    create(0,false);
+    stroke(false);
+    editor_cancel_pointer(&g);
+    CHECK(drop_offer(&g.day,&g.town,g.city,(Cell){5,0},7,0));
+    CHECK(g.day.drops[0].at.x == 5 && !g.day.drops[0].at.y);
+    CHECK(save_game(&g,&paths));
+    stroke(true);
+    CHECK(g.day.drops[0].at.x == 5 && save_game(&g,&paths));
+    CHECK(!g.painting && !g.pressed);
+    reopen(0);
+    CHECK(!city_paved(g.city,(Cell){5,0}) && g.day.drops[0].at.x == 4 && !g.day.drops[0].at.y);
+    CHECK(drop_claim(&g.day,g.city,7,NULL));
+    stroke(false);
+    editor_cancel_pointer(&g);
+    stroke(true);
+    CHECK(save_game(&g,&paths));
+    reopen(0);
+    CHECK(!drop_count(&g.day) && !city_paved(g.city,(Cell){5,0}));
+}
+
+static void switch_retry(void)
+{
+    for (int i = 0; i < SAVE_COUNT; ++i) {
+        create(i,i == 1);
+        g.day.saved_at += i*SKY_TICKS;
+        g.sky_ticks = DAYLIGHT_TICKS+30*SIM_HZ;
+        g.uptime_ms += i;
+        animate_steps(&g,1);
+        CHECK(g.flyby.ticks && drop_offer(&g.day,&g.town,g.city,(Cell){16,18},50+i,0));
+        CHECK(save_game(&g,&paths));
+    }
+    reopen(1);
+    int coins = g.day.kitchen.coins;
+    CHECK(drop_claim(&g.day,g.city,51,NULL));
+    CHECK(drop_offer(&g.day,&g.town,g.city,(Cell){14,18},90,0));
+    g.day.saved_at -= 4000*SIM_HZ;
+    FirstDay unsaved = g.day;
+    g.leave = true;
+    SavePaths bad = paths;
+    strcat(bad.towns[1],"/blocked"); // regular file cannot also be a directory
+    CHECK(!save_game(&g,&bad));
+    editor_save_failed(&g,true);
+    CHECK(g.dirty && g.save_switch && !g.leave && !memcmp(&g.day,&unsaved,sizeof unsaved));
+    FirstDay disk;
+    CHECK(city_slot_summary(&disk,paths.towns[1]) && disk.kitchen.coins == coins && drop_slot(&disk,51) == 0);
+    editor_action(&g,(Action){ACT_RETRY_SAVE,0});
+    CHECK(g.leave && save_game(&g,&paths));
+    for (int i = 0; i < SAVE_COUNT; ++i) {
+        reopen(i);
+        CHECK(g.last_ship == night+30*SIM_HZ+i*SKY_TICKS && g.day.ship_ms == INT64_C(5300000000)+i);
+        CHECK(g.day.saved_at == g.last_ship-(i == 1 ? 4000*SIM_HZ : 0));
+        CHECK(drop_count(&g.day) == 1 && g.day.kitchen.coins == coins+(i == 1 ? DROP_VALUE : 0));
+        CHECK(drop_slot(&g.day,i == 1 ? 90 : 50+i) == 0 && !drop_claim(&g.day,g.city,51,NULL));
+    }
+}
+
 int main(void)
 {
     CHECK(monotonic_ms() > 0);
@@ -173,7 +240,9 @@ int main(void)
         rent_boundary(fast,FLYBY_BOO-1);
         rent_boundary(fast,FLYBY_BOO);
     }
+    close_erase();
+    switch_retry();
     city_free(paths.city);
-    CHECK(!remove(paths.towns[0]));
+    for (int i = 0; i < SAVE_COUNT; ++i) CHECK(!remove(paths.towns[i]));
     return 0;
 }

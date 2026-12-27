@@ -135,6 +135,9 @@ static bool open_layout(Game *game, const char *path) {
 }
 
 static bool save_game(Game *game, const SavePaths *paths) {
+  // Closing or switching towns can bypass the normal button release.
+  // Finish a stroke so exposed scenery displaces pickups before validation.
+  if (game->painting) editor_cancel_pointer(game);
   const char *path =
       game->mode == STORY ? paths->towns[game->town_slot] : paths->sandbox;
   bool saved = game->mode == STORY ? city_slot_update(paths->city, path)

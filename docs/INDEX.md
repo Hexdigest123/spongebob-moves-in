@@ -270,7 +270,9 @@ jelly, wish draw or job completion. Stock-only stamps still check the pantry.
 Click the bubble or use **T → Locate / Collect** (keys **1–3**). Three
 waiting pickups stop new visits. An edit that covers a pickup moves it to
 the nearest free cell by Manhattan distance, then row and column. If the
-town is packed, the entry remains collectible from Town finds.
+town is packed, the entry remains collectible from Town finds. Closing
+or changing towns ends an active road stroke before validating the save.
+A failed switch leaves the current town and its unsaved rewards open for retry.
 
 **Decor and lights:** once the Pineapple opens, B → Decor → Classics has
 the Hall Monitor poster, Bubble Stand, Town Sign and Palm Hammock. Click the
