@@ -72,6 +72,7 @@ uint64_t day_elapsed(FirstDay *day, int64_t now)
         day_beach_step(day,elapsed,fast);
         day_school_step(day,elapsed,fast);
         day_duel_step(day,elapsed); // Never faster than its music.
+        day_critic_step(day,elapsed,fast,true);
     }
     return advance_lots(day,production_ticks(elapsed,fast));
 }

@@ -1,5 +1,6 @@
 #include "game.h"
 #include "render/lighting.h"
+#include "render/outfit_art.h"
 
 #include <math.h>
 #include <stdlib.h>
@@ -12,7 +13,7 @@ static bool willing(const Game *g, int who)
     if (!resident_available(g,who) || w->phase != STROLL || w->offsite || w->at_work ||
         w->lifting || w->lagoon_guest || w->approach || w->teleport || w->build_site ||
         g->lagoon_walker == who+1 || (!aboard && d->visits[who]) || day_trip(d,who) >= 0 ||
-        day_working(d,who) || d->work[who].phase != WORK_IDLE || (!aboard && reacting(g,who)) ||
+        day_working(d,who) || day_job(d,who).phase != WORK_IDLE || (!aboard && reacting(g,who)) ||
         (!aboard && (g->focus_left > 0 || g->activity_open) && g->focus_who == who)) return false;
 
     // Unclaimed shared jobs can outlive their timers and the trip home.
@@ -198,7 +199,7 @@ void draw_giant_bubble(const Game *g, const Art *art)
         return;
     }
 
-    Rectangle b = resident_box(g,who);
+    Rectangle b = resident_shape(g,who,resident_box(g,who));
     float z = zoom_scale(g->camera.zoom), side = separation(g,who).x < 0 ? -1 : 1;
     float radius = fmaxf(63*z,.5f*hypotf(b.width,b.height)+10*z);
     Vector2 p = {b.x+b.width*.5f,b.y+b.height*.47f};

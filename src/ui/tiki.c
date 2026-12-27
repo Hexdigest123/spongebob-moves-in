@@ -63,6 +63,8 @@ static const char *guest_blocker(const Game *g, int who)
     } else {
         if (g->clarinet_left) return "Playing clarinet";
         if (day_dueling(d)) return "Clarinet duel";
+        if (day_tuxedo_running(d)) return "Looking for his tuxedo";
+        if (d->tuxedo.phase == WORK_READY) return "Collect his tuxedo";
         if (d->work[who].phase == WORK_READY) return "Collect parade reward";
         if (day_working(d,who)) return "Clarinet parade";
     }

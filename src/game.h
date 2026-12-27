@@ -26,7 +26,8 @@ typedef enum { NO_PANEL, BUILD_PANEL, PAUSE_PANEL, HELP_PANEL, RESET_PANEL,
                    WORKSHOP_PANEL, POLICE_PANEL, LEASH_PANEL, DAILY_PANEL, OUTING_PANEL, FINDS_PANEL,
                       MUSEUM_PANEL, COOKOFF_PANEL, PASSPORT_PANEL, ALLOWANCE_PANEL, CINEMA_PANEL, JAIL_PANEL,
                        SAVE_ERROR_PANEL, BRUSH_PANEL, HOUSES_PANEL, HOUSE_PANEL, CITY_PANEL,
-                        RESTAURANT_PANEL, PLANT_PANEL, COUNTER_PANEL, COUNTER_EDIT_PANEL, PENNANT_PANEL } Panel;
+                        RESTAURANT_PANEL, PLANT_PANEL, COUNTER_PANEL, COUNTER_EDIT_PANEL, PENNANT_PANEL,
+                        WARDROBE_PANEL } Panel;
 typedef enum { SANDBOX, STORY } Mode;
 typedef enum { SLOT_FREE, SLOT_SAVED, SLOT_INVALID } SlotState;
 typedef struct { SlotState state; FirstDay day; } SaveSlot;
@@ -66,6 +67,7 @@ typedef enum {
     ACT_OUTING_PANEL, ACT_OUTING_START, ACT_OUTING_CLAIM,
     ACT_FINDS, ACT_LOCATE_FIND, ACT_CLAIM_FIND, ACT_ADD_FREEZER,
     ACT_STASH_PANEL, ACT_STASH_START, ACT_STASH_CLAIM,
+    ACT_CRITIC_PANEL, ACT_CRITIC_START, ACT_CRITIC_CLAIM,
     ACT_STORE_DECOR, ACT_RESTORE_DECOR, ACT_STORAGE_PAGE,
     ACT_REQUEST_NEXT, ACT_REQUEST_ACCEPT, ACT_REQUEST_CANCEL, ACT_REQUEST_CLAIM,
     ACT_GIFT_TRAY, ACT_GIFT_FIND, ACT_GIFT_DRAG, ACT_GIFT_SLOT, ACT_FLOWER_STATION,
@@ -84,11 +86,14 @@ typedef enum {
     ACT_GIFT_EXPANSION, ACT_GIFT_MOVE, ACT_GIFT_PAGE, ACT_FIND_POT, ACT_GARDEN_PAGE,
     ACT_FESTIVAL_ACCEPT, ACT_FESTIVAL_LOG, ACT_FESTIVAL_STOP, ACT_FESTIVAL_CANCEL,
     ACT_FESTIVAL_CLAIM, ACT_FESTIVAL_STORAGE,
-    ACT_PENNANT_MOVE, ACT_PENNANT_STORE, ACT_PENNANT_RESTORE
+    ACT_PENNANT_MOVE, ACT_PENNANT_STORE, ACT_PENNANT_RESTORE,
+    ACT_OUTFITS, ACT_WEAR, ACT_TUXEDO_PANEL, ACT_TUXEDO_START, ACT_TUXEDO_CLAIM
 } ActionType;
 enum { CITY_GROWTH, CITY_DEMAND, CITY_SHOPS, CITY_PROJECTS, CITY_TABS, CITY_ROWS = 4 };
 enum { PROJECT_MENU, PROJECT_LOG, PROJECT_CANCEL };
 const char *gene_review(int edition);
+#define CRITIC_TASK "Inspect the Krusty Krab"
+const char *critic_verdict(int visit);
 enum { ORCHARD_PAGE = 7, STORAGE_PAGE, GIFT_PAGE, HOMES_PAGE, STORED_PER_PAGE = 6 };
 enum { HOUSE_PAGE_SIZE = 4 };
 enum { PLOTS_PER_PAGE = 24, UNPAGED_POTS = 36 };
@@ -234,7 +239,7 @@ typedef struct {
     unsigned long long lesson_start;
     unsigned lesson_seed;
     bool spar_preview; // The pair tab, of karate or of the clarinet duel.
-    bool movie_preview, stash_preview;
+    bool movie_preview, stash_preview, critic_preview, tuxedo_preview;
     Panel work_return, outing_return, museum_return, event_return;
     int allowance_line;
     unsigned long long allowance_start; // Live tick of this line, including a replay.
@@ -301,6 +306,9 @@ typedef struct {
     } overview;
     int level_ticks;
     int discovery, discovery_ticks;
+    int new_outfit; // Outfit + 1 on the discovery board, or zero for a recipe.
+    uint32_t outfits_seen; // Announced, or owned already when the town was opened.
+    int wardrobe; // Resident whose outfits are shown.
     int book_product, sale_food, sale_quantity, sale_stock;
     int pantry_page, book_page, book_depth, book_history[FOOD_COUNT];
     bool selling;
@@ -563,6 +571,7 @@ void pose_actors(const Game *g, const Art *art);
 void draw_actor(const Art *art, int slot, Rectangle box, bool left, Color tint);
 void draw_actor_layer(const Art *art, int slot, Rectangle box, bool left, Color tint);
 Vector2 actor_anchor(const Art *art, int who, Rectangle box, bool left);
+float actor_scale(int who, Rectangle box); // Street pixels at 100% zoom to pixels in this box
 Rectangle gary_box(const Game *g);
 Vector2 gary_anchor(const Art *art, Rectangle box, bool left);
 void draw_gary(const Art *art, Rectangle box, bool left, Color tint);
@@ -663,6 +672,7 @@ bool encounter_holds(const Game *g, int who);
 bool encounter_annoyed(const Game *g, int who);
 bool encounter_napping(const Game *g, int who);
 bool encounter_left(const Game *g, int who);
+bool encounter_pajamas(const Game *g);
 bool net_mishap(const Game *g);
 static inline float mishap_frame(const Game *g)
 {
@@ -690,6 +700,10 @@ static inline bool judy_returned(const Game *g)
 {
     return g->day.museum_visit && g->day.work[JUDY].phase == WORK_READY &&
            g->walkers[JUDY].venue != MUSEUM_LOT+1 && !g->walkers[JUDY].at_work;
+}
+static inline bool critic_returned(const Game *g)
+{
+    return g->day.critic.phase == CRITIC_READY && g->walkers[GENE].venue != -1 && !g->walkers[GENE].at_work;
 }
 static inline unsigned request_guests(const Game *g)
 {

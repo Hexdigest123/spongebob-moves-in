@@ -1,7 +1,7 @@
 /* What prizes look like in town and in the menus (HEX-285, HEX-324).
  *
  *   prizes_render_test                      silent checks in a hidden window
- *   prizes_render_test --time WIDTH HEIGHT  frame times of a big City without and with 64 prizes
+ *   prizes_render_test --time WIDTH HEIGHT  a big City with no prizes, 64 and all of them
  *   prizes_render_test --pictures FOLDER    review images
  *
  * No audio device and no save files. Without a display CTest reports the test as skipped. */
@@ -338,43 +338,70 @@ static void big_city(void)
     CHECK(city->home_count > 1000 && art_sync_civilians(&art,city,false));
 }
 
+// The same City with no prizes, 64 and the full list, all in view around the middle of town.
+enum { CROWDS = 3 };
+static const int crowds[CROWDS] = {0,64,PRIZE_LIMIT};
+static Town towns[CROWDS];
+static Prize lists[CROWDS][PRIZE_LIMIT];
+
+static void fill_towns(void)
+{
+    big_city();
+    while (prizes_placed(day)) CHECK(prize_store(day,&game.town,prizes_placed(day)-1));
+    memset(day->prizes,0,sizeof day->prizes);
+    int next = 0;
+    for (int n = 0; n < CROWDS; ++n) {
+        // Loosely for the first 64, then as densely as the streets and houses allow.
+        for (int i = 0; next < crowds[n]; ++i) {
+            const int x = 7+i%26, y = (n == 1 ? 9 : 3)+i/26;
+            const int kind = next%3 == 0 ? BENCH : next%3 == 1 ? MAILBOX : CORAL;
+            CHECK(y < TOWN_SIZE);
+            if ((n == 1 && (x+2*y)%5) ||
+                city_check_story(game.city,&game.town,(Object){kind,x,y},-1,0) != PLACE_OK) continue;
+            place(win(kind),x,y,next%2);
+            ++next;
+        }
+        CHECK(city_sync_story(game.city,&game.town));
+        towns[n] = game.town;
+        memcpy(lists[n],day->prizes,sizeof lists[n]);
+        CHECK(towns[n].count == towns[0].count+crowds[n]);
+    }
+    printf("%zu homes, %d Story objects and up to %d prizes\n",city_home_count(game.city),towns[0].count,PRIZE_LIMIT);
+}
+
+static void crowd(int n)
+{
+    game.town = towns[n];
+    memcpy(day->prizes,lists[n],sizeof lists[n]);
+    CHECK(city_sync_story(game.city,&game.town));
+}
+
+static void report(const char *what, double *ms[CROWDS], int count)
+{
+    for (int n = 0; n < CROWDS; ++n) qsort(ms[n],(size_t)count,sizeof *ms[n],compare_times);
+    printf("%-24s",what);
+    for (int n = 0; n < CROWDS; ++n)
+        printf("  %3d: %6.3f ms (95%% below %6.3f)",crowds[n],ms[n][count/2],ms[n][count*95/100]);
+    printf("  extra %+.3f and %+.3f\n",ms[1][count/2]-ms[0][count/2],ms[2][count/2]-ms[0][count/2]);
+}
+
 // Reading one pixel back waits for the GPU, so this is the cost of the whole frame.
 static void timings(int width, int height)
 {
-    enum { WARM = 20, FRAMES = 600 }; // Of each kind, taken in turns.
-    static double ms[2][FRAMES];
-    static Town towns[2];
+    enum { WARM = 20, FRAMES = 600, EDITS = 60 }; // Of each, taken in turns.
+    static double samples[CROWDS][FRAMES];
+    double *ms[CROWDS] = {samples[0],samples[1],samples[2]};
     static const struct { const char *name; int zoom, ticks; } views[] = {
         {"62.5%, day",ZOOM_MIN,MIDDAY}, {"62.5%, night",ZOOM_MIN,NIGHT},
         {"100%, day",ZOOM_HOME,MIDDAY}, {"100%, night",ZOOM_HOME,NIGHT}
     };
-    big_city();
-    while (prizes_placed(day)) CHECK(prize_store(day,&game.town,prizes_placed(day)-1));
-    memset(day->prizes,0,sizeof day->prizes);
-    CHECK(city_sync_story(game.city,&game.town));
-    towns[0] = game.town;
-    // All in view around the middle of town.
-    int next = 0;
-    for (int y = 9; y < 33 && next < PRIZE_LIMIT; ++y)
-        for (int x = 7; x < 33 && next < PRIZE_LIMIT; ++x) {
-            const int kind = next%3 == 0 ? BENCH : next%3 == 1 ? MAILBOX : CORAL;
-            if ((x+2*y)%5 || city_check_story(game.city,&game.town,(Object){kind,x,y},-1,0) != PLACE_OK) continue;
-            place(win(kind),x,y,next%2);
-            ++next;
-        }
-    CHECK(prizes_placed(day) == PRIZE_LIMIT && city_sync_story(game.city,&game.town));
-    towns[1] = game.town;
-    CHECK(towns[1].count == towns[0].count+PRIZE_LIMIT);
-    printf("%zu homes, %d Story objects and %d prizes\n",city_home_count(game.city),towns[0].count,PRIZE_LIMIT);
-
+    fill_towns();
     const Viewport view = viewport_fit(width,height);
     for (int v = 0; v < 4; ++v) {
         look(20,20.5f,views[v].zoom);
         game.sky_ticks = views[v].ticks;
-        for (int i = 0; i < 2*(WARM+FRAMES); ++i) {
-            // Every other frame is a little slower by itself, so every other pair swaps.
-            const bool with = (i ^ i/2) & 1;
-            game.town = towns[with];
+        for (int i = 0; i < CROWDS*(WARM+FRAMES); ++i) {
+            crowd(i%CROWDS);
             ++game.clock.ticks;
             pose_actors(&game,&art);
             double from = GetTime();
@@ -385,14 +412,19 @@ static void timings(int width, int height)
             EndMode2D();
             rlDrawRenderBatchActive();
             free(rlReadScreenPixels(1,1));
-            if (i >= 2*WARM) ms[with][i/2-WARM] = 1000*(GetTime()-from);
+            if (i >= CROWDS*WARM) ms[i%CROWDS][i/CROWDS-WARM] = 1000*(GetTime()-from);
             EndDrawing();
         }
-        for (int i = 0; i < 2; ++i) qsort(ms[i],FRAMES,sizeof ms[i][0],compare_times);
-        printf("%4dx%-4d  %-12s  without %.3f ms, with %.3f ms, extra %+.3f ms (medians); 95th %.3f, %.3f\n",
-               width,height,views[v].name,ms[0][FRAMES/2],ms[1][FRAMES/2],ms[1][FRAMES/2]-ms[0][FRAMES/2],
-               ms[0][FRAMES*95/100],ms[1][FRAMES*95/100]);
+        report(TextFormat("%dx%d  %s",width,height,views[v].name),ms,FRAMES);
     }
+    // Every cell of a road stroke and every confirmed spot asks for this.
+    for (int i = 0; i < CROWDS*EDITS; ++i) {
+        crowd(i%CROWDS);
+        double from = GetTime();
+        CHECK(story_layout_changed(&game,BENCH));
+        ms[i%CROWDS][i/CROWDS] = 1000*(GetTime()-from);
+    }
+    report("one change of the layout",ms,EDITS);
 }
 
 int main(int argc, char **argv)

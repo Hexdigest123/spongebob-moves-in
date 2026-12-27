@@ -3,7 +3,8 @@
 
 #include <raylib.h>
 
-typedef struct { Vector2 grip, rim; float z, turn; int who; } JellyNet;
+typedef struct { Color ink, skin, light; } HandColors;
+typedef struct { Vector2 grip, rim; float z, turn; int who; HandColors hand; } JellyNet; // Zero is a bare hand.
 
 void net_back(JellyNet net);
 void net_front(JellyNet net);

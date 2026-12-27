@@ -1,6 +1,7 @@
 #include "game.h"
 #include "core/boardwalk.h"
 #include "render/lighting.h"
+#include "render/outfit_art.h"
 #include "render/party.h"
 #include "render/shadows.h"
 
@@ -111,6 +112,13 @@ bool encounter_annoyed(const Game *g, int who)
 bool encounter_napping(const Game *g, int who)
 {
     return who == PATRICK && g->encounters.kind == STREET_NAP && encounter_holds(g,who);
+}
+
+// Squidward's nightshirt and cap are painted over him in the open street only.
+bool encounter_pajamas(const Game *g)
+{
+    return g->mode == STORY && g->panel == NO_PANEL && g->tool == BROWSE && g->drag_food < 0 &&
+           g->encounters.kind == PARTY_COMPLAINT && encounter_holds(g,SQUIDWARD);
 }
 
 bool encounter_left(const Game *g, int who)
@@ -264,7 +272,7 @@ static void complain(Game *g, EncounterKind kind, bool home)
 static bool unobscured_walker(const Game *g, int who)
 {
     Vector2 pos = g->walkers[who].position;
-    return on_walk(g,who) && g->day.work[who].phase == WORK_IDLE &&
+    return on_walk(g,who) && day_job(&g->day,who).phase == WORK_IDLE &&
            !walk_obscured(&g->town,project(pos.x,pos.y));
 }
 
@@ -699,7 +707,7 @@ static void label(Font font, const char *text, Vector2 center, float size, Color
 static void speech(const Game *g, Font font, int who, const char *text, int other_who)
 {
     const Encounters *e = &g->encounters;
-    Rectangle b = resident_box(g,who);
+    Rectangle b = resident_box(g,who), shape = resident_shape(g,who,b);
     float width = MeasureTextEx(font,text,23,1).x + 32;
     float x = b.x+b.width/2, y = b.y+b.height*.22f;
     if (!in_view((Vector2){x,y})) return;
@@ -728,11 +736,12 @@ static void speech(const Game *g, Font font, int who, const char *text, int othe
     float cy = fminf(view.y+view.height-90,fmaxf(view.y+105,y-29));
     float edge = x + side*60;
     Rectangle box = {edge-(side < 0 ? width : 0),cy-24,width,48};
-    Vector2 tip = {x+side*(b.width*.5f+6),y};
+    float reach = side < 0 ? b.x-shape.x : shape.x+shape.width-b.x-b.width;
+    Vector2 tip = {x+side*(b.width*.5f+6+reach),y};
     Vector2 a = {edge+side*3,cy-7*side}, c = {edge+side*3,cy+9*side};
     // At a gathering there can be faces on both sides. Stack the line
     // over the speaker and leave room for their wish and its countdown.
-    float top = b.y-(day_hungry(&g->day,who) ? 86 : 11);
+    float top = shape.y-(day_hungry(&g->day,who) ? 86 : 11);
     if (street_reaction(g,who) && top > view.y+164 && x > view.x+150+width/2 && x < right-70-width/2) {
         cy = top-42;
         box = (Rectangle){x-width/2,cy-24,width,48};
@@ -955,7 +964,7 @@ void draw_encounter_props(const Game *g, const Art *art)
     if (g->mode != STORY || g->panel != NO_PANEL || g->tool != BROWSE || g->drag_food >= 0)
         return;
     draw_coin(g,art);
-    if (g->encounters.kind == PARTY_COMPLAINT && encounter_holds(g,SQUIDWARD))
+    if (encounter_pajamas(g))
         pajamas(resident_box(g,SQUIDWARD),(g->encounters.left-(float)g->clock.remainder)/SIM_HZ);
 }
 

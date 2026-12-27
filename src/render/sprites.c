@@ -10,6 +10,7 @@
 #include "render/art.h"
 #include "render/civilian.h"
 #include "render/lighting.h"
+#include "render/outfit_art.h"
 #include "render/shadows.h"
 #include "render/signage.h"
 
@@ -44,6 +45,7 @@ static const char *const ui_paths[UI_COUNT] = {
     [UI_TODAY] = "shared/frames/SpongebobUI/DailyBonus_TodayPanel.png",
     [UI_TREASURE] = "shared/frames/debrisdeco/TreasureChest_Closed.png",
     [UI_DRIFTWOOD] = "shared/frames/debrisdeco/Driftwood.png",
+    [UI_CLIPBOARD] = "shared/frames/debrisdeco/Icon_ClipBoard.png",
     [UI_TICK] = "shared/frames/SpongebobUI/AcceptCircleBtn.png",
     [UI_CANCEL] = "shared/frames/SpongebobUI/CancelCircleBtn.png",
     [UI_ROUND] = "shared/frames/SpongebobUI/MenuButton_blank.png",
@@ -806,6 +808,20 @@ bool art_load(Art *art)
     return true;
 }
 
+Image art_read(const char *path)
+{
+    LoadReport report = {0};
+    return load_image(path,&report);
+}
+
+bool art_upload(Texture2D *out, Image image, const char *path)
+{
+    LoadReport report = {0};
+    bool loaded = image.data && upload(out,&image,false,path,&report);
+    UnloadImage(image);
+    return loaded;
+}
+
 static void free_texture(Texture2D *tex)
 {
     if (tex->id != 0) UnloadTexture(*tex);
@@ -867,6 +883,7 @@ void art_unload(Art *art)
     art->lifted_rear_mask = (Image){0};
     free_texture(&art->garden_closed);
     art_sync_civilians(art,NULL,false);
+    outfit_art_sync(art,NULL);
     for (int i = 0; i < TREE_TYPES; ++i) {
         free_texture(&art->growing[i]);
         if (art->growing_masks[i].data) UnloadImage(art->growing_masks[i]);

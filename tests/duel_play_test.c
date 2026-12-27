@@ -3,6 +3,7 @@
 #include "ui/widgets.h"
 #include "core/city_internal.h"
 #include "core/elapsed.h"
+#include "core/outfits.h"
 #include "core/prizes.h"
 #include "core/quests.h"
 
@@ -194,7 +195,7 @@ static void panels(void)
     for (int zoom = ZOOM_MIN; zoom <= ZOOM_MAX; ++zoom) {
         game.camera = (TownCamera){project(stage.x,stage.y),zoom};
         Vector2 p;
-        if (!find(ACT_DUEL_PANEL,&p)) continue; // Moved to the bottom row in a small street.
+        CHECK(find(ACT_DUEL_PANEL,&p));
         CHECK(!CheckCollisionPointRec(p,resident_box(&game,SQUIDWARD)) && !CheckCollisionPointRec(p,resident_box(&game,SQUILLIAM)));
     }
 
@@ -223,6 +224,47 @@ static void panels(void)
     act(ACT_DUEL_PANEL,SQUILLIAM);
     press(ACT_DUEL_CLAIM);
     CHECK(day->kitchen.coins == coins+24 && !strstr(game.message,"Record Player") && storage_cards(&game) == 1);
+}
+
+static void tuxedo(void)
+{
+    open_town();
+    act(ACT_TUXEDO_PANEL,SQUIDWARD);
+    CHECK(game.tuxedo_preview && !offered(ACT_SPAR_PREVIEW) && !offered(ACT_DUEL_START));
+    act(ACT_SPAR_PREVIEW,1);
+    CHECK(!game.spar_preview);
+    press(ACT_TUXEDO_START);
+    act(ACT_DUEL_PANEL,SQUILLIAM);
+    CHECK(!game.tuxedo_preview && game.spar_preview && !offered(ACT_DUEL_START));
+    act(ACT_DUEL_START,SQUIDWARD);
+    CHECK(!day->duel.phase && day_tuxedo_running(day));
+    act(ACT_CLOSE,0);
+    CHECK(day_work_enter(day,SQUIDWARD));
+    day_production_step(day,TUXEDO_TICKS,false);
+    act(ACT_DUEL_PANEL,SQUILLIAM);
+    CHECK(!offered(ACT_DUEL_START) && !offered(ACT_TUXEDO_CLAIM));
+    act(ACT_CLOSE,0);
+    act(ACT_TUXEDO_PANEL,SQUIDWARD);
+    press(ACT_TUXEDO_CLAIM);
+    CHECK(outfit_wear(day,SQUIDWARD,OUTFIT_TUXEDO));
+    send();
+    meet();
+    run(DUEL_TICKS);
+    // Pan past the edge while Squidward moves on to his parade. Collect on the HUD.
+    CHECK(day->duel.phase == WORK_READY && day_work_start(day,SQUIDWARD));
+    for (int zoom = ZOOM_MIN; zoom <= ZOOM_MAX; zoom += ZOOM_MAX-ZOOM_MIN) {
+        for (int side = -1; side <= 1; side += 2) {
+            game.camera = (TownCamera){project(host->position.x,host->position.y),zoom};
+            game.camera.center.x += side*VIEW_W/(2*zoom_scale(zoom));
+            CHECK(CheckCollisionRecs(resident_box(&game,SQUIDWARD),view_bounds()) && offered(ACT_DUEL_CLAIM));
+        }
+    }
+    game.camera = (TownCamera){project(0,0),ZOOM_MAX};
+    CHECK(!CheckCollisionRecs(resident_box(&game,SQUIDWARD),view_bounds()));
+    Vector2 at;
+    CHECK(find(ACT_DUEL_CLAIM,&at) && at.y > 572 && at.x > 520 && at.x < 753);
+    press(ACT_DUEL_CLAIM);
+    CHECK(day->duel.cooldown && day_working(day,SQUIDWARD) && outfit_worn(day,SQUIDWARD) == OUTFIT_TUXEDO);
 }
 
 /* ---- the show on the street ------------------------------------------------------- */
@@ -461,6 +503,33 @@ static void overtaken(void)
     CHECK((patrick->cell.x != ahead.x || patrick->cell.y != ahead.y) && encounter_holds(&game,PATRICK)); // He listens on.
 }
 
+static void other_jobs(void)
+{
+    open_town();
+    day->kitchen.xp = 1900;
+    CHECK(day_build(day,&game.town,(Object){CINEMA,23,17}) && day_welcome_gene(day));
+    CHECK(day_build(day,&game.town,(Object){NET_STORE,12,5}) && day_build(day,&game.town,(Object){TREEDOME,18,0}));
+    CHECK(story_layout_changed(&game,TREEDOME));
+    story_neighbors(&game);
+    send();
+    meet();
+    game.encounters.crowd = 0;
+    CHECK(stand(GENE,4,5) && stand(SPONGEBOB,4,5) && stand(PATRICK,4,5));
+    duel_watch(&game);
+    CHECK(encounter_holds(&game,GENE) && encounter_holds(&game,SPONGEBOB) && encounter_holds(&game,PATRICK));
+    CHECK(day_critic_start(day) && day_critic_arrive(day));
+    CHECK(day_fish_start(day,PATRICK,false) && day_spar_start(day));
+    for (int i = 0; i < 30*SIM_HZ; ++i) {
+        run(1);
+        CHECK(!(game.encounters.crowd & ((1u<<GENE)|(1u<<SPONGEBOB)|(1u<<PATRICK)|(1u<<SANDY))));
+        CHECK(!encounter_holds(&game,GENE) && game.duel.plan);
+    }
+    CHECK(day->work[SANDY].phase == WORK_SPAR && game.walkers[PATRICK].phase == FISHING);
+    day_production_step(day,work_duration(SANDY),false);
+    int trip = day_trip(day,PATRICK);
+    CHECK(day->work[SANDY].phase == WORK_SPAR_READY && trip >= 0 && !day->trips[trip].ticks);
+}
+
 // Many towns, no matter where people happen to be. Never more than four, and it always ends.
 static void busy_streets(void)
 {
@@ -487,11 +556,13 @@ static void busy_streets(void)
 int main(void)
 {
     panels();
+    tuxedo();
     clock_and_meals();
     moved();
     resumed();
     watchers();
     overtaken();
+    other_jobs();
     busy_streets();
     city_free(game.city);
     puts("duel play: ok");

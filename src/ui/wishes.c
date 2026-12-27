@@ -6,6 +6,7 @@
 #include "render/homes.h"
 #include "render/civilian.h"
 #include "render/lighting.h"
+#include "render/outfit_art.h"
 #include "render/scenery.h"
 
 #include <limits.h>
@@ -246,7 +247,7 @@ Rectangle wish_box(const Game *g, int who)
 {
     if (lagoon_tray(g)) {
         Rectangle b = lagoon_box(g,g->destination.views[LAGOON],NULL);
-        return (Rectangle){b.x+b.width/2-43,b.y-65,86,60};
+        return (Rectangle){b.x+b.width/2-43,resident_shape(g,who,b).y-65,86,60};
     }
     Rectangle b = resident_box(g,who);
     if ((who == NEPTUNE || who == PEARL || who == GENE || who == MAN_RAY) && g->celebration_left[who]) {
@@ -270,7 +271,7 @@ Rectangle wish_box(const Game *g, int who)
         float cx = b.x+b.width/2, dx = 63*zoom_scale(g->camera.zoom)+43;
         return (Rectangle){cx+(cx > VIEW_W/2 ? -dx : dx)-43,b.y-10,86,60};
     }
-    return (Rectangle){b.x+b.width/2-43,b.y-65,86,60};
+    return (Rectangle){b.x+b.width/2-43,resident_shape(g,who,b).y-65,86,60};
 }
 
 static bool visible_body(const Ui *ui, Rectangle b)
@@ -460,6 +461,11 @@ void wish_markers(Ui *ui)
                        (gifts ? gift == g->drag_food : hungry && g->day.wishes[i].food == g->drag_food);
         float margin = carrying ? 12 : 0;
         bool over_body = ui_hover(ui,(Rectangle){hit.x-margin,hit.y-margin,hit.width+2*margin,hit.height+2*margin});
+        if (!over_body && outfit_worn(&g->day,i) >= 0) { // A hat or wings
+            Rectangle shape = resident_shape(g,i,b);
+            over_body = ui_hover(ui,(Rectangle){shape.x-margin,shape.y-margin,shape.width+2*margin,shape.height+2*margin}) &&
+                        resident_hit(g,i,b,g->pointer,margin);
+        }
         if (over_body && b.y+b.height >= depth && (shore || resident_foreground(g,i) || visible_body(ui,b))) {
             body = i;
             depth = b.y+b.height;
@@ -553,7 +559,7 @@ void meal_overlay(Ui *ui)
         match = false;
         hint = "Wait for the gift reaction to finish";
     } else if (who >= 0) {
-        if (match) hint = TextFormat("Feed %s",resident_names[who]);
+        if (match) hint = TextFormat("Feed %s",resident_mention(who));
         else if (day_hungry(&g->day,who))
             hint = TextFormat("%s wants %s",resident_names[who],recipes[g->day.wishes[who].food].name);
         else hint = TextFormat("%s isn't hungry",resident_names[who]);

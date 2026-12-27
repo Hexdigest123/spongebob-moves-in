@@ -6,6 +6,7 @@
  *   duel-preview --cells OUT TICK ...   both players, enlarged from the cast sheet
  *   duel-preview --at OUT TICK ZOOM day|night
  *   duel-preview --play OUTPUT_FOLDER   the duel in a Story town, from its panel to the prize
+ *   duel-preview --wardrobe FOLDER      the same street at both zoom limits, and the HUD
  *
  * Built by hand (EXCLUDE_FROM_ALL): not a CTest, not part of the game and never
  * installed. Hidden window, no audio device, no save files. The show itself is
@@ -15,6 +16,7 @@
 #include "core/city_internal.h"
 #include "core/housing.h"
 #include "core/level.h"
+#include "core/outfits.h"
 #include "core/prizes.h"
 #include "core/quests.h"
 #include "render/boardwalk.h"
@@ -588,6 +590,44 @@ static void played(const char *folder)
     result_picture(inside(folder,"8-result.png"));
 }
 
+// Check the dressed portraits and street poses at the ends of the zoom range.
+static void dressed(const char *folder)
+{
+    story_town(174);
+    run(20*SIM_HZ);
+    FirstDay *d = &game.day;
+    CHECK(outfit_earn(d,OUTFIT_NAVY) && outfit_wear(d,KRABS,OUTFIT_NAVY));
+    CHECK(outfit_earn(d,OUTFIT_TUXEDO) && outfit_wear(d,SQUIDWARD,OUTFIT_TUXEDO));
+    act(ACT_DUEL_PANEL,SQUILLIAM);
+    keep(screen(),inside(folder,"tuxedo-panel.png"));
+    press(ACT_DUEL_START);
+    until(WORK_OUTSIDE);
+    run((int)moment(&duel_show,DUEL_FIRST,0,.7f));
+    CHECK(encounter_holds(&game,KRABS));
+    game.camera.zoom = ZOOM_MAX;
+    keep(screen(),inside(folder,"9-wardrobe.png"));
+    game.camera.zoom = ZOOM_MIN;
+    keep(screen(),inside(folder,"wide.png"));
+    run((int)moment(&duel_show,DUEL_NOTE,3,.6f)-game.duel.tick);
+    CHECK(outfit_earn(d,OUTFIT_SQUIDWARD_SANTA) && outfit_wear(d,SQUIDWARD,OUTFIT_SQUIDWARD_SANTA));
+    game.sky_ticks = NIGHT;
+    keep(screen(),inside(folder,"night-wide.png"));
+    game.camera.zoom = ZOOM_HOME;
+    keep(screen(),inside(folder,"night.png"));
+    game.camera.zoom = ZOOM_MAX;
+    keep(screen(),inside(folder,"night-close.png"));
+    CHECK(outfit_wear(d,SQUIDWARD,OUTFIT_TUXEDO));
+    until(WORK_READY);
+    game.sky_ticks = MIDDAY;
+    keep(screen(),inside(folder,"result-close.png"));
+    game.camera.zoom = ZOOM_MIN;
+    keep(screen(),inside(folder,"result-wide.png"));
+    game.camera = (TownCamera){project(5,5),ZOOM_MAX};
+    keep(screen(),inside(folder,"10-hud.png"));
+    press(ACT_DUEL_CLAIM);
+    CHECK(prizes_stored(d,RECORD_PLAYER) == 1);
+}
+
 /* ---- the film ------------------------------------------------------------- */
 
 static const DuelPlan short_show = {
@@ -701,6 +741,9 @@ int main(int argc, char **argv)
     } else if (!strcmp(argv[1],"--play")) {
         CHECK(argc > 2);
         played(argv[2]);
+    } else if (!strcmp(argv[1],"--wardrobe")) {
+        CHECK(argc > 2);
+        dressed(argv[2]);
     } else {
         CHECK(argv[1][0] != '-');
         review(argv[1]);

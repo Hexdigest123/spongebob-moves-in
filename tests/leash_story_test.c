@@ -59,22 +59,22 @@ static void check_choices(void)
         {ACT_FISH_PANEL,SPONGEBOB}, {ACT_FIELDS,SPONGEBOB}, {ACT_WORK_PANEL,SPONGEBOB},
         {ACT_SPAR_PANEL,SANDY}, {ACT_SCHOOL_PANEL,DRIVING},
         {ACT_LEASH_PANEL,LEASH_GARY}, {ACT_LEASH_PANEL,LEASH_JELLY},
-        {ACT_OUTING_PANEL,0}, {ACT_COOKOFF,NEPTUNE}
+        {ACT_OUTING_PANEL,0}, {ACT_OUTFITS,SPONGEBOB}, {ACT_COOKOFF,NEPTUNE}
     };
     bool contest = day_present(&game.day,NEPTUNE);
-    int count = contest ? 9 : 8;
+    int count = contest ? 10 : 9;
     for (int edge = 0; edge < 2; ++edge) {
         Vector2 p = edge ? (Vector2){1250,560} : (Vector2){155,180};
         game.walkers[SPONGEBOB].position = screen_grid(game.camera,p);
         select_sponge();
         Rectangle b = game.activity_box;
-        int height[9] = {0};
+        int height[10] = {0};
         for (int y = b.y; y < b.y+b.height; ++y) {
             Action a = hit(b.x+b.width/2,y);
             for (int i = 0; i < count; ++i)
                 if (a.type == expected[i].type && a.value == expected[i].value) ++height[i];
         }
-        for (int i = 0; i < count; ++i) CHECK(height[i] >= (contest ? 35 : 40));
+        for (int i = 0; i < count; ++i) CHECK(height[i] >= (contest ? 31 : 35));
     }
 }
 

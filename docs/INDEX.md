@@ -13,6 +13,7 @@ Review examples and feedback live on the corresponding Linear tickets.
 | Agent entry point | `AGENTS.md` | Maintenance rules |
 | Player introduction and installation steps | `README.md`, `docs/town-scenes.jpg` · Include the strip in the Source ZIP only. | [HEX-497](https://linear.app/hexdigest/issue/HEX-497) |
 | [Fish of Bikini Bottom](fish.html) | `docs/fish.html`, `docs/fish-poses.js`, `docs/fish-portraits.png`, `tools/fish_portraits.py` | HEX-578, HEX-598 · Offline gallery of 53 civilian designs, seven Story fish, three beach swimmers, extra portraits and other cast. Compare multiple IDs with a comma-separated search or [review the seven corrections](fish.html?q=24,24A,71,38,38A,40,27&pose=walk). Select a pose, open a card and use Pause or the frame slider. The gallery loads the same 14 animation sheets as the game. Rebuild the static cast portraits with Pillow and the full local import. |
+| [Food of Bikini Bottom](food.html) | `docs/food.html`, `docs/food-icons.png`, `tools/food_icons.py` | HEX-160 · Offline list of the 116 dishes and drinks of the original game: shop, ingredients, time, coins, XP and who wishes for them, next to what’s playable here. Filter by shop, resident, ingredient or what’s still needed. Views have their own address, such as [Squidward’s wishes](food.html#who=Squidward). When a dish joins the menu, change the first word of its line in `dishes` to `yes`: counts, order and “Still needed” follow. `parts`, `shops` and `people` work the same way. Refusals repeat `unit_accepts_food` in `src/core/day.c`. After adding a line, rebuild the pictures with Pillow and the full local import. |
 | Scope, review and decisions | [HEX-1](https://linear.app/hexdigest/issue/HEX-1) | [Project P-HEX-10](https://linear.app/hexdigest/project/spongebob-my-bikini-bottom-2a611fe033d7) |
 | Playable and planned progression | [Offline dependency tree](progression.html) · `docs/progression.html` | HEX-417 · Inline JSON `#data` holds the entries and `#art` the thumbnails. `needs` requires all parents, `any` one alternative, `planned` marks proposals and `unconfirmed` an unknown gate. Use Connections, Unlock path or Whole tree. The snapshot is independent of town saves. |
 | Local 32×32 placement template | `assets/templates/placement.aseprite`, `assets/templates/placement.png` | [HEX-33](https://linear.app/hexdigest/issue/HEX-33) · Alignment test for HEX-29. Hide `Marker`, use `Artwork` and align the `placement` slice pivot `(16,28)` to the cell center. Keep guides hidden on export. |
@@ -265,10 +266,10 @@ the town for good and can't be sold. A win goes to B → Decor → Storage, wher
 every kind has one card with the number left. With the Pineapple open,
 players place, move and put away prizes for free: on the map, on outer City
 land and on boardwalk planks. The first copy won is placed first. A town
-holds 64 prizes (`PRIZE_LIMIT`). As none ever leaves the list, `prize_win`
+holds 256 prizes (`PRIZE_LIMIT`). As none ever leaves the list, `prize_win`
 returns false from then on, and the event has to give something else.
-The first clarinet duel hands out the Record Player. To add a kind, give it a
-footprint, name and picture in `src/catalog.c` and a row in
+The first clarinet duel hands out the Record Player if there's room.
+To add a kind, give it a footprint, name and picture in `src/catalog.c` and a row in
 `src/core/prize_kinds.c`.
 `catalog_flippable` or `catalog_rotatable` decides whether it can be turned.
 It can't be anything the Story sells, which `tests/catalog_test.c` checks.
@@ -330,7 +331,8 @@ Expressions change independently. Outdoor waits trigger a look of impatience
 after 25 seconds for Squidward, 35 for Mr. Krabs, 45 for Dave, 52 for Patrick
 and 60 for SpongeBob. No penalty. A meal resets the wait. Squidward usually
 looks unimpressed or skeptical. His smiles are brief, and he keeps his
-clarinet flourish after a meal.
+clarinet flourish after a meal. While the critic inspects the Krusty Krab,
+Mr. Krabs switches between peering over and squinting.
 
 **Street life:** walkers favor streets. After one expansion or four residents,
 one in three ordinary route searches looks for an open spot at least 12
@@ -637,7 +639,7 @@ current and queued wishes can generate a new request.
 | Potato ×2 | Level 9, Net Store open, Seed Shop | 18 coins | 20 min | 4 | 8 each |
 | Kelp Fries | Krusty Krab | 5 potatoes + 3 kelp | 1 h | 20 | 26 |
 
-SpongeBob, Dave, Larry, Gene and Martha can ask for bread (118 coins, 10 minutes full).
+SpongeBob, Dave, Larry, the critic and Martha can ask for bread (118 coins, 10 minutes full).
 Sandy or Pearl can ask for fries (132 coins, 90 minutes full). Each gives 1 XP plus
 the normal bonus. At 20×, baking bread takes 15 seconds and frying a side
 takes three minutes.
@@ -832,7 +834,8 @@ regularly can earn more when ingredients and kitchen slots are available.
 | SpongeBob + Patrick | Pretend trip to Mars in Sandy's rocket | 30 min | 25 XP, 100 coins, 1 jelly together |
 | Dave | Sightseeing with a camera | 3 min | 5 XP |
 | Dave | Popcorn outing at the Reef Cinema | 45 min | 11 XP, 50 coins |
-| Gene Scallops | Brainstorm puns at the Reef Cinema | 1 hour | 14 XP, 65 coins and a review |
+| The critic | Brainstorm puns at the Reef Cinema | 1 hour | 14 XP, 65 coins and a review |
+| The critic | Inspect the Krusty Krab (ten seconds of notes outside, then the time inside) | 30 min | 10 XP, 40 coins and a verdict |
 | Man Ray | Visit cronies at the Jail | 1 hour | 18 XP, 70 coins |
 | Plankton | Drum up business outside the Chum Bucket | 1 hour | 14 XP, 65 coins |
 | Plankton | Mini robot experiment with Karen | 15 min | 8 XP, 20 coins, 1 part |
@@ -847,6 +850,7 @@ regularly can earn more when ingredients and kitchen slots are available.
 | Patrick | Lift my rock | 2 min | 5 XP |
 | Patrick | Secret ice cream (after the Ice Cream Shop opens) | 30 min | 1 Sea Salt Ice Cream, 40 coins, 10 XP |
 | Squidward | Clarinet parade | 5 min | 5 XP, 11 coins |
+| Squidward | Look for Old Tuxedo at home (once per town) | 1 hour | 14 XP, 65 coins and his tuxedo |
 | Sandy | Karate practice | 5 min | 5 XP, 11 coins |
 | Sandy + SpongeBob | Spar by the Treedome | 5 min | 12 XP, 22 coins together |
 | Judy | Sniff fresh buns | 5 min | 5 XP, 11 coins |
@@ -858,7 +862,7 @@ regularly can earn more when ingredients and kitchen slots are available.
 | Tommy | Polish monocle at home | 5 min | 5 XP, 11 coins |
 | Bill | Krabby Patty lunch at the Krusty Krab | 5 min | 5 XP, 11 coins |
 | Squilliam | Groom unibrow | 5 min | 5 XP, 11 coins |
-| Squidward + Squilliam | Clarinet duel | 45 s, also at 20× | 6 XP, 12 coins together, the first time also the Record Player |
+| Squidward + Squilliam | Clarinet duel | 45 s, also at 20× | 6 XP, 12 coins together, plus one Record Player if unowned and there's room |
 
 Outdoor jobs unlock when that resident moves in. Patrick walks to his actual
 rock before beginning his reps. The other five performers roam the streets.
@@ -879,21 +883,23 @@ Pineapple dance. The workout lasts 15 seconds at 20×, plus travel time.
 
 **Clarinet duel (HEX-324):** click Squilliam → Clarinet duel, or Squidward →
 Clarinet parade → With Squilliam. Both must be free and have no job reward
-waiting. They meet in front of the Tower, or by Squidward's house if it's too
-crowded there. If no spot opens up within 30 seconds, they give up and can
-try again at once. The show runs once and keeps the pace of its music at 20×.
+waiting. Finish and collect any tuxedo search first. Squidward can change
+outfits during the show. They meet in front of the Tower, or by Squidward's
+house if it's too crowded there. If no spot opens within 30 seconds, they
+can try again at once. The show runs once and keeps the pace of its music at 20×.
 A meal or a gift for either man holds up both. Notes that have left the bell
 fly on and fade. An open panel or a camera elsewhere changes nothing.
 
 Up to four strollers who come within three to six cells stop to listen. Nobody
-is sent there. A job or rent takes them away at once. Listeners in a
-commuter's path step aside and can listen again from there. No random street event
-starts meanwhile.
+is sent there. A job or rent takes them away at once. The critic can't
+join during an inspection. Listeners in a commuter's path step aside and
+can listen again from there. No random street event starts meanwhile.
 
 The result waits on Squidward, in a record of its own, so both men can take
-other jobs before it's collected. The pay is for the two together. The Record
-Player comes with it while the town owns none. If the prize list is full, it
-follows with the next duel. Collecting starts a three-minute pause (nine
+other jobs before it's collected. Off screen, the reward moves to the bottom
+of the HUD. The pay is for the two together. The Record Player goes to
+Build → Decor → Storage if the town owns none and has a free prize slot.
+A full list still pays coins and XP. Collecting starts a three-minute pause (nine
 seconds at 20×). After a reload the show goes on at its tick, and the time
 away counts. Only the walk to the marks waits for the player.
 
@@ -1049,18 +1055,32 @@ The screening starts when he enters (2:15 at 20×). His reward and
 two-minute cooldown are independent of sightseeing. The two jobs share
 Dave's time.
 
-**Gene Scallops:** click an open Reef Cinema → Welcome Gene, including
-in older towns. Gene moves in once for 10 XP. Drag Toast to his first
+**The critic:** Gene Scallops in the supplied game, `GENE` in the code.
+Click an open Reef Cinema → Welcome the critic, including
+in older towns. He moves in once for 10 XP. Drag Toast to his first
 wish. His table 5 also includes Sea Sir Salad, Orange Nut, Lemonade and
-Banana Banana Bread. Select Gene → Reef Cinema to locate his home. Collect
+Banana Banana Bread. Select The critic → Reef Cinema to locate his home. Collect
 60 coins and 5 XP every eight production hours at the theater. The town
 holds 25 Story residents. The Full house stamp still requires 17.
 
-Click Gene or the cinema → Brainstorm puns → Start writing. Once inside,
+Click the critic or the cinema → Brainstorm puns → Start writing. Once inside,
 he works for an hour (3 minutes at 20×). Claim at his bubble or through
 the panel. His latest review stays on the cinema stage. The two-minute
-cooldown starts on collection. Gene, Dave and the movie-night pair can
+cooldown starts on collection. He, Dave and the movie-night pair can
 use the same door and work independently.
+
+Click the critic → Inspect the Krusty Krab → Start inspection. The camera
+follows him to a spot beside the restaurant, where he looks it up and down
+and takes notes for ten seconds at any speed. Then he goes inside for 30
+minutes (90 seconds at 20×), comes back out and writes the last line. Only
+then can his verdict be claimed, at his bubble or through the panel. Mr.
+Krabs is nervous for as long as the critic is there. He does one of his two
+jobs at a time, each with its own count and two-minute cooldown. If the
+restaurant moves, he goes to the new address. With several Krusty Krabs he
+inspects the original. A blocked walk cancels after 30 seconds with no
+cooldown. While the game is closed, the walk to the restaurant waits and
+everything after it goes on. Without a free spot beside the restaurant he
+goes straight in.
 
 **Movie or Mars:** once Patrick moves in, click either friend → Movie or
 Mars. The cinema's Movie night for two button and the rocket's Trip to Mars
@@ -1263,8 +1283,8 @@ only with uncommitted stock. Fullness precedes a 1–3 second wish delay.
 |---|---|---|---:|---:|---|
 | Apple Juice | None | 4 apples | 2 min | 360 s | Judy, Harry, Sage, Coral, King Neptune |
 | Orange Juice | None | 4 oranges | 1 min | 420 s | Patrick, Harry |
-| Orange Nut | Level 8 and an Orange Tree | 4 oranges, 1 Orange Juice | 5 min | 600 s | Patrick, Gene, Martha |
-| Lemonade | Lemon Tree | 4 lemons | 4 min | 480 s | Sandy, Gene, Man Ray |
+| Orange Nut | Level 8 and an Orange Tree | 4 oranges, 1 Orange Juice | 5 min | 600 s | Patrick, the critic, Martha |
+| Lemonade | Lemon Tree | 4 lemons | 4 min | 480 s | Sandy, the critic, Man Ray |
 | Limeade | Lime Tree | 4 limes | 8 min | 864 s | Squidward, Harry, Frank |
 | Citrus Slurvey | Lemon and Lime Trees | 1 Orange Juice, 4 Lemonade, 4 Limeade | 6 h | 21,600 s | Mr. Krabs, Harry |
 
@@ -1455,10 +1475,10 @@ at 6,515. Earlier saves keep their existing homes, cooldowns and stamps.
 BBEB uses the same 6,519 bytes once an allowance job starts. Pearl’s
 previously unused work, completion and cooldown fields record the shared
 assignment. Mr. Krabs has a matching trip and timer until the talks end.
-BBEC (6,563 bytes) begins when Gene joins. At 6,515 it adds his welcome
+BBEC (6,563 bytes) begins when the critic joins. At 6,515 it adds his welcome
 flag, rent and resident 18’s nine fields in BBE8 order. The checksum
 starts at 6,559. Earlier cinemas keep their existing screenings and offer
-the invitation. Gene’s new job stores desktop ticks directly.
+the invitation. His puns store desktop ticks directly.
 BBED (6,619 bytes) begins with Jail placement. At 6,559 it adds the
 origin, low facing bit and construction ticks. The rear bit uses BBDQ.
 Man Ray’s rent is at 6,575, followed by resident 19’s nine fields in
@@ -1487,7 +1507,12 @@ extending the fixed fields. Parts keep the table's order. A town without
 any part keeps the older image byte for byte. An unknown tag belongs to a
 newer build, so the file is refused and stays occupied. `DAY_IMAGE_BYTES`
 is the largest image, `DAY_SAVE_BYTES` the largest file without a City.
-`PRIZ` holds an LE32 count from 1 to 64, then five signed LE32 values per
+`OUTF` holds the LE32 masks of owned and worn outfits, `TUXE`
+the LE32 phase and ticks of Squidward's tuxedo search. The search can't use
+his work slot, because the fixed image refuses him indoors.
+`CRIT` holds the critic's inspection phase, ticks, completed visits and
+cooldown as four LE32 values. It stays after the first completed visit.
+`PRIZ` holds an LE32 count from 1 to 256, then five signed LE32 values per
 prize in the order they were won: kind, x, y, facing (0–3) and placed (0 or
 1). A stored prize is at 0,0 and keeps its facing. Loading checks every
 placed one like any other building. The first prize on outer land turns
@@ -2190,7 +2215,7 @@ civilian meals all three allowances grow, even without a twelfth shop.
 129–140 in the fifth plot word; reject bits 141–159. Pots 67–72 use paid
 pot bits 60–65. Trees 265–288 use City IDs 1064–1087. Rebuild builder
 targets after 123 lots: twelfth shops now use 204–211. `src/core/town.h`
-allows 704 Story objects (646 in use, 64 of them prizes) while Sandbox
+allows 896 Story objects (838 in use, 256 of them prizes) while Sandbox
 still accepts 512.
 Check both sides of each gate, all 270 jobs, signed moves, both purchase
 orders against a twelfth shop and once-only harvests in
@@ -2432,11 +2457,16 @@ product 14. `Resources.csv` lists kelp as non-consumable with Reward Gold 38.
 
 | What to find | Path | Linear |
 |---|---|---|
-| Prizes: the list, storage, placing and `PRIZ` | `src/core/{prizes.h,prizes.c,prize_kinds.c,day.h,day.c,day_parts.c,city.c,city_save.c,town.h}`, `src/{story.c,pennants.c,city_menu.c,game.h}`, `src/render/town.c`, `src/ui/{neighborhood,decor,menus,city}.c`, `tests/{prizes,prizes_play,prizes_render,catalog}_test.c`, `CMakeLists.txt`, `packaging/controls.txt`, `docs/progression.html` | HEX-285, HEX-324 · In a Town, placed prizes stand between the trees and the lights. `prize_index` and `prize_slot` convert between the list and the Town. Placed ones have City IDs 4032–4095. Actions name a prize by `PRIZE_OFFER` plus its slot. Rules: a full list, outer land, planks, doorsteps, reloads and damaged files. Play: storage pages, placing and the panel at four window shapes, clearing, roads and walkers. Render: a hidden window. Without a display CTest reports the last two as skipped. Review with `prizes_render_test --pictures FOLDER` or `--time WIDTH HEIGHT`. |
-| Outfits: names, owners, earned and worn, and the optional save parts (BBF1) | `src/core/{outfits.h,outfits.c,day_parts.c,day_codec.h,day_save.c,day.h,day.c}`, `tests/outfits_test.c`, `CMakeLists.txt` | HEX-279 · Outfit numbers are saved as bits, so append new ones. The two hero costumes aren't in the list. `OUTF` holds the owned and the worn mask. |
+| Prizes: the list, storage, placing and `PRIZ` | `src/core/{prizes.h,prizes.c,prize_kinds.c,day.h,day.c,day_parts.c,city.c,city_save.c,town.h}`, `src/{story.c,pennants.c,city_menu.c,game.h}`, `src/render/town.c`, `src/ui/{neighborhood,decor,menus,city}.c`, `tests/{prizes,prizes_play,prizes_render,catalog}_test.c`, `CMakeLists.txt`, `packaging/controls.txt`, `docs/progression.html` | HEX-285, HEX-324 · In a Town, placed prizes stand between the trees and the lights. `prize_index` and `prize_slot` convert between the list and the Town. Placed ones have City IDs 3840–4095, a fixed range that doesn't follow `PRIZE_LIMIT`. No file holds these IDs yet. Actions name a prize by `PRIZE_OFFER` plus its slot. Rules: a full list, outer land, planks, doorsteps, reloads and damaged files. Play: storage pages, placing and the panel at four window shapes, clearing, roads and walkers. Render: a hidden window. Without a display CTest reports the last two as skipped. Review with `prizes_render_test --pictures FOLDER` or `--time WIDTH HEIGHT`. |
+| Outfits: names, owners, earned and worn, and the optional save parts (BBF1) | `src/core/{outfits.h,outfits.c,day_parts.c,day_codec.h,day_save.c,day.h,day.c}`, `tests/outfits_test.c`, `CMakeLists.txt` | HEX-279 · Outfit numbers are saved as bits, so append new ones. The two hero costumes aren't in the list. Grant an outfit with `outfit_earn()`; `story_outfits()` announces it. `Costumes.csv` 4 and 9 show while locked, the other nine once they're owned. Names from `!!COSTUME_*` in `assets/moves-in/data/localization-data/EN_Sheet1.xml`. |
+| Wardrobe panel, outfit portraits and the board for a new outfit | `src/ui/{wardrobe.c,widgets.h,activities.c,menus.c}`, `src/{game.h,editor.h,story.c}`, `src/platform/{input,loop}.c`, `src/render/{art.h,sprites.c}`, `tests/{wardrobe,outfits,camera_sim}_test.c`, `docs/{runtime-assets.tsv,progression.html}`, `packaging/controls.txt`, `CMakeLists.txt`. Portraits come from `outfit_picture()` in `src/render/outfit_art.h`, read the first time something shows them. | HEX-279, HEX-300 · Abrasive needs level 8 and Squidward's house. The supplied quest "Strut, Briefly" is left out because it needs the underpants costume. "Outfits" is the last row of the action menu. It fills SpongeBob's menu at ten rows. |
+| Squidward's tuxedo search and `TUXE` | `src/core/{day.h,work.c,day_parts.c}`, `src/{game.h,story.c}`, `src/platform/{input,loop}.c`, `src/render/{walk,encounters,bubble_ride}.c`, `src/ui/{work,activities,wardrobe,school,tiki}.c`, `tests/{outfits,wardrobe,commute}_test.c`. Source `assets/moves-in/source/obb/assets/Spreadsheets/export/Tasks.csv` 222, "Look for Old Tuxedo": 65 coins, 14 XP. | HEX-300 · Four supplied hours take one hour, like Gene's job. The search has its own record; `day_job()` returns it like any other job. |
+| Outfits on the residents: skins, hats and other parts, moods, portraits and shapes | `src/render/{outfit_art.h,outfit_art.c,actors.c,art.h,sprites.c,town.c,encounters.c,meal.c,hunt.h,hunt.c,net.h,net.c,routines.c,school.c,lighting.c,jellies.c,bubble_ride.c}`, `src/ui/{widgets.h,widgets.c,activities.c,city.c,destination.c,dialogue.c,fields.c,fishing.c,lagoon.c,level.c,outings.c,passport.c,production.c,school.c,tasks.c,tiki_cast.c,title.c,wishes.c,work.c}`, `src/{game.h,platform/loop.c}`, `assets/desktop/rigs/{krabs,spongebob,patrick,squidward}-outfits.rig`, `tools/rigs/{export,model}.py`, `tests/outfit_render_test.c`, `docs/runtime-assets.tsv`, `CMakeLists.txt`. Sources: `Costumes.csv`, the prefabs `SpongeBob_S_{XmasSuit,Cupid,Anchor}`, `Patrick_XmassTree_S` and `Squidward_S_Santa` in `catalog/unity-objects.tsv`, and the true portrait sizes in `data/atlas-data/portraits.json`. | HEX-279, HEX-300 · Each outfit is a row of `looks[]` in `outfit_art.c`. `outfit_art_sync()` reads its files while somebody wears it, and a town without outfits reads none. `resident_dress()` tells what to draw. `resident_box()` stays the body, `resident_shape()` is the box around hat and wings too, and `resident_hit()` tests a point. Show a resident's portrait with `ui_person()`, `ui_figure()` or `resident_picture()`, and an outfit in the wardrobe with `outfit_picture()`. Pajamas, the karate head guard and mitts, the builder's hard hat, Squidward's canoe clothes and film posters go before an outfit. Review with `outfit_render_test --sheets`, `--panels`, `--pictures`, `--film` or `--measure`. |
 | Frank, Martha and Tommy: homes, wishes, rent, jobs and BBEE | `src/core/{day.h,day.c,day_codec.h,day_save.c,city_save.c,preferences.c,gifts.c,work.c}`, `src/{catalog.h,catalog.c,game.h,story.c}`, `src/render/{actors,destination_land,encounters,lighting,meal,mood,rig_mood,sprites,town,walk}.c`, `src/ui/{activities,dialogue,level,museum,neighborhood,passport,pickups,school,tasks,title,work}.c`, `tests/{households,progression,pantry,signed_day}_test.c`, `tests/pots.h`, `CMakeLists.txt`, `docs/{runtime-assets.tsv,progression.html}`, `packaging/controls.txt`. Source `assets/moves-in/source/obb/assets/Spreadsheets/export/{CharacterBuildings,Units,Wishtables,Tasks}.csv`: buildings 9009, 9006 and 9000, units 3033, 3032 and 3030, tables 26, 25 and 23, tasks 56, 62 and 74. Story-only kinds, lots 52–54. `is_household` covers all three. Only the Krabby Patty of Martha's table exists here, so `preferences.c` names four stand-ins. `households_test` also saves older towns and compares every byte with the build before the homes. | HEX-297 |
+| The critic's inspection of the Krusty Krab, saved part `CRIT` | `src/core/{day.h,day.c,day_parts.c,elapsed.c,work.c}`, `src/{game.h,story.c}`, `src/platform/{input,loop}.c`, `src/render/{walk,actors,rig_mood,routines,mood,encounters,bubble_ride}.c`, `src/ui/{work,activities,cinema}.c`, `tests/{critic,critic_walk}_test.c`, `CMakeLists.txt`, `docs/progression.html`, `packaging/controls.txt`. Source: `assets/moves-in/source/obb/assets/Spreadsheets/export/Tasks.csv` 48, a quick meal at building 1018. Its hour takes 30 minutes on desktop. The verdicts are his lines in `assets/moves-in/data/localization-data/EN_Sheet1.xml`: `!!AUTOQUEST_{HEARTATTACK_GENE_INTRO,7ADAY_GENE_INTRO,FASTFOOD_GENE_OUTRO,7ADAY_GENE_OUTRO}`. `CRIT` holds four LE32 in the order of `CriticVisit`: phase, ticks, done and cooldown. It's written from the first inspection on. This job has its own record, so read `day_job(day,who)` instead of `day->work[who]` wherever any job counts. His spot isn't saved. `spot_cost` in `walk.c` finds it again. | HEX-600 |
+| Critic's clipboard | `assets/moves-in/shared/frames/debrisdeco/Icon_ClipBoard.png`, `src/render/{art.h,sprites.c,routines.c}`, `docs/runtime-assets.tsv`. The files have no pencil, so `held_clipboard` draws one. | HEX-600 |
 | Bill and Squilliam: homes, conversations, wishes, rent, jobs and BBEF | `src/core/{day.h,day.c,day_save.c,preferences.c,quests.h,work.c}`, `src/{catalog.h,catalog.c,dialogue.h,dialogue_lines.c,editor.c,game.h,story.c}`, `src/render/{actors,encounters,lighting,meal,mood,rig_mood,school,sprites,town,walk}.c`, `src/ui/{activities,dialogue,lagoon,neighborhood,passport,pickups,school,tasks,title,work}.c`, `tests/{newcomers,households,dialogue,pantry}_test.c`, `CMakeLists.txt`, `docs/{runtime-assets.tsv,progression.html}`, `packaging/controls.txt`. Source `assets/moves-in/source/obb/assets/Spreadsheets/export/{CharacterBuildings,Units,Wishtables,Tasks}.csv`: buildings 1031 and 1025, units 3034 and 3017, tables 9 and 7, tasks 27 and 126; dialogues 40036 and 2702 in `assets/moves-in/data/localization-data/EN_Sheet1.xml`. Lots 55–56. From Frank on, `day_tenant` and `day_home_lot` pair homes and residents by order, so append the next resident and home to both enums. `newcomer_line` and `TALK_BILL` onward follow the same order. `TOWER_HOME` is also a Sandbox building; `BILL_HOME` is Story-only. `newcomers_test` loads seven files written by the build before the two. | HEX-290, HEX-292 |
-| Gene Scallops, shared Reef Cinema, Brainstorm puns and BBEC | `src/core/{day.h,day.c,day_save.c,work.c,preferences.c}`, `src/{game.h,story.c,platform/input.c}`, `src/render/{town.c,walk.c}`, `src/ui/{cinema.c,widgets.h,activities.c,level.c,menus.c,neighborhood.c,passport.c,pickups.c,title.c,wishes.c,work.c}`, `tests/{gene,gene_walk,cinema,outings,day_save,preferences,requests,story,police,lagoon_guest}_test.c`, `CMakeLists.txt`, `docs/progression.html`, `packaging/controls.txt`. Source `assets/moves-in/source/obb/assets/Spreadsheets/export/{CharacterBuildings,Units,Wishtables,Tasks}.csv`, building 1007, unit 3011, table 5, task 50. The four-hour source job takes one hour on desktop. | [HEX-291](https://linear.app/hexdigest/issue/HEX-291) |
+| The critic (Gene Scallops), shared Reef Cinema, Brainstorm puns and BBEC | `src/core/{day.h,day.c,day_save.c,work.c,preferences.c}`, `src/{game.h,story.c,platform/input.c}`, `src/render/{town.c,walk.c}`, `src/ui/{cinema.c,widgets.h,activities.c,level.c,menus.c,neighborhood.c,passport.c,pickups.c,title.c,wishes.c,work.c}`, `tests/{gene,gene_walk,cinema,outings,day_save,preferences,requests,story,police,lagoon_guest}_test.c`, `CMakeLists.txt`, `docs/progression.html`, `packaging/controls.txt`. Source `assets/moves-in/source/obb/assets/Spreadsheets/export/{CharacterBuildings,Units,Wishtables,Tasks}.csv`, building 1007, unit 3011, table 5, task 50. The four-hour source job takes one hour on desktop. | [HEX-291](https://linear.app/hexdigest/issue/HEX-291) |
 | Allowance conversation, gestures and register | `src/ui/allowance.c`, `src/render/{actors.c,art.h,rig_mood.c}`, `src/{audio.h,game.h,story.c}`, `src/platform/{loop.c,mixer.c,mixer.h}`, `tests/{allowance_story,mood,station_audio}_test.c`, `docs/runtime-assets.tsv`. Supplied `assets/moves-in/characters/mr-krabs/voice/en/Krabs_Laugh.wav` for his counteroffer, `assets/moves-in/characters/pearl/voice/en/PK_43_EN.wav` for her “Hey!” and `assets/moves-in/audio/effects/coin_big.wav` for the register. | [HEX-323](https://linear.app/hexdigest/issue/HEX-323) |
 | Shorter resident assignments, saved progress and time at 20× | `src/core/{day.h,work.c,day_save.c}`, `src/ui/{widgets.h,activities.c,work.c,beach.c,fields.c,fishing.c,museum.c,school.c}`, `tests/{activities,allowance,cinema,day_save,drumming,larry,museum,outings,school,workshop}_test.c`, `docs/progression.html`, `packaging/controls.txt` | [HEX-572](https://linear.app/hexdigest/issue/HEX-572) |
 | Silent rocket with continuous exhaust and beacon | `src/render/{town,lighting}.c`, `src/core/work.c`, `src/platform/{input.c,loop.c,mixer.c,mixer.h}`, `tests/{outings,rocket_audio}_test.c`, `CMakeLists.txt` | [HEX-344](https://linear.app/hexdigest/issue/HEX-344) |
@@ -2539,10 +2569,11 @@ product 14. `Resources.csv` lists kelp as non-consumable with Reward Gold 38.
 | Skeletal models, animation sampling and rendering | `tools/rigs/{model,curves,export}.py`, `assets/desktop/rigs/`, `src/render/{rig_data.h,rig_data.c,rig_mood.c,actors.c,art.h,sprites.c,town.c,routines.c,walk.c,meal.c}`, `src/game.h`, `src/platform/loop.c`, `src/ui/{fields,work}.c`, `tests/rig_data_test.c`. See **Character models** below. | HEX-73, HEX-227–232 |
 | Karate travel, concurrency, rewards and menus | `src/core/{day.h,work.c,day_save.c}`, `src/render/{walk.h,walk.c,actors.c,routines.c,landscape.c}`, `src/{game.h,story.c}`, `src/ui/{work,activities,fields,fishing,wishes}.c`, `tests/{activities,work,commute,day_save}_test.c` | HEX-117, HEX-241–245 |
 | Clarinet duel between Squidward and Squilliam: the show | `src/render/{duel.h,duel.c,duel_notes.c,actors.c,town.c}`, `src/{game.h,ui/wishes.c}`, `tests/duel_test.c`, `CMakeLists.txt`. Every pose, face, note and pause follows from one tick count and a `DuelPlan`; `duel_show` lasts 1,335 ticks, the same as `DUEL_TICKS` in `src/core/day.h`. Both play the parade's clarinet, and `draw_note` draws the notes of both shows. `duel_hold` counts the ticks of a stop, for the notes that fly on. | HEX-324, [HEX-117](https://linear.app/hexdigest/issue/HEX-117) |
-| Clarinet duel: rules, `DUEL`, marks, audience and menus | `src/core/{day.h,day.c,work.c,day_parts.c,elapsed.c}`, `src/render/{walk.c,walk.h,encounters.c,encounters.h}`, `src/{game.h,story.c,editor.h}`, `src/ui/{work,activities,tiki}.c`, `src/platform/{loop,input}.c`, `tests/{duel_rules,duel_play}_test.c`, `CMakeLists.txt`, `packaging/controls.txt`, `docs/progression.html`. `FirstDay.duel` holds the clock, which runs in `walk_step`. Call `duel_sync` after any other change to it. The marks are the first cell of either home + (1,3) and + (3,1), whichever way it faces, or the nearest such pair. The cell between them stays free for the notes. `duel_watch` picks the audience. | HEX-324 |
-| Clarinet duel: sound | `src/platform/{mixer.c,mixer.h}`, `src/render/duel.{c,h}` (`duel_sound`), `tests/duel_audio_test.c`, `CMakeLists.txt`. The phrases last 90, 75, 60 and 50 ticks: `clarinet.wav` at 1, 1.2, 1.5 and 1.8 times its speed, Squidward's always × .97 except in the finale. `clean_note` holds the A sharp from the recording for 2.9 s by looping its steady middle. No part is louder than the parade. The test mixes the show into a buffer and checks levels, lengths, the seams of the loop, pauses, mute and leaving the town. It opens no device. | HEX-324 |
-| Pictures and film of the clarinet duel, for review only | `tests/duel_preview.c`, `CMakeLists.txt`. `ninja duel-preview` builds it by name; CTest doesn't run it and no package holds it. `--play FOLDER` builds a Story town by the rules and plays a duel in it through the menus. It reads the supplied library from the CMake path `TOWN_LIBRARY`, by default `assets/moves-in`. | HEX-324 |
-| Record Player, the prize of the clarinet duel | `src/catalog.{c,h}` (`RECORD_PLAYER`), `src/core/prize_kinds.c`, `src/render/shadows.c`, `src/ui/decor.c`, `assets/moves-in/shared/frames/debrisdeco/ChumPhonograph.png`, `docs/runtime-assets.tsv`. Source `assets/moves-in/source/obb/assets/Spreadsheets/export/{Decorations,ItemIdentities}.csv` DID 20622, one cell, 60 premium jelly. Not in the Sandbox menu. The first duel wins it, and a town gets only one. | HEX-324 |
+| Clarinet duel: rules, `DUEL`, marks, audience and menus | `src/core/{day.h,day.c,work.c,day_parts.c,elapsed.c}`, `src/render/{walk.c,walk.h,encounters.c,encounters.h}`, `src/{game.h,story.c,editor.h}`, `src/ui/{work,activities,tiki}.c`, `src/platform/{loop,input}.c`, `tests/{duel_rules,duel_play}_test.c`, `CMakeLists.txt`, `packaging/controls.txt`, `docs/progression.html`. `FirstDay.duel` holds the clock, which runs in `walk_step`. Call `duel_sync` after any other change to it. The marks are the first cell of either home + (1,3) and + (3,1), whichever way it faces, or the nearest such pair. The cell between them stays free for the notes. `duel_watch` picks the audience. In `advance`, `duel_excuse` checks four steps ahead before a detour. `step_aside` moves a listener clear of the route. `overtaken` checks that Mr. Krabs arrives within 15 seconds and Patrick resumes listening. | HEX-324 |
+| Duel with outfits and other jobs | `src/core/work.c`, `src/render/{encounters,actors,outfit_art}.c`, `src/ui/{activities,work}.c`, `tests/{duel_rules,duel_play}_test.c`. Use `day_job` for the tuxedo search and the inspection. The duel's own result can wait through either. The timer and detached reward use `ui_person` and `picture_face`. Tests cover the five save parts together with 256 prizes, the search and its claim, the critic, fishing, karate and a duel claim after panning away. | HEX-324, HEX-279, HEX-300, HEX-600 |
+| Clarinet duel: sound | `src/platform/{mixer.c,mixer.h}`, `src/render/duel.{c,h}` (`duel_sound`), `tests/duel_audio_test.c`, `CMakeLists.txt`. The phrases last 90, 75, 60 and 50 ticks: `clarinet.wav` at 1, 1.2, 1.5 and 1.8 times its speed, Squidward's always × .97 except in the finale. `clean_note` holds the A sharp from the recording for 2.9 s by looping its steady middle. The test mixes the show into a buffer and checks levels against the parade, lengths, the seams of the loop, pauses, mute and leaving the town. It opens no device. | HEX-324 |
+| Pictures and film of the clarinet duel, for review only | `tests/duel_preview.c`, `CMakeLists.txt`. `ninja duel-preview` builds it by name; CTest doesn't run it and no package holds it. `--play FOLDER` plays a Story duel through the menus. `--wardrobe FOLDER` shows the tuxedo, Navy uniform, Santa suit, zoom limits and offscreen claim. Both run hidden without an audio device. The full set of prize comparisons uses the supplied library from the CMake path `TOWN_LIBRARY`, by default `assets/moves-in`. | HEX-324 |
+| Record Player, the prize of the clarinet duel | `src/catalog.{c,h}` (`RECORD_PLAYER`), `src/core/{prize_kinds,work}.c`, `src/render/shadows.c`, `src/ui/decor.c`, `assets/moves-in/shared/frames/debrisdeco/ChumPhonograph.png`, `docs/runtime-assets.tsv`. Source `assets/moves-in/source/obb/assets/Spreadsheets/export/{Decorations,ItemIdentities}.csv` DID 20622, one cell, 60 premium jelly. Story only. `day_duel_prize` checks for room and counts both stored and placed copies before offering one. | HEX-324 |
 | Directional shadows, shaded swimmers and sign | `src/render/{shadows.c,shadows.h,lighting.c,encounters.c,jellies.c,jelly_art.c,town.c}`, `tests/lighting_test.c` | HEX-193–194, HEX-197 |
 | Series decorations, stable IDs 75–87 | `src/catalog.{c,h}`, `src/ui/{decor,menus,neighborhood}.c`, `src/render/{town,lighting}.c`, `tests/decor_test.c`. Source paths below. | HEX-198–212 |
 | Story decoration storage and BBE5 | `src/core/{day.h,day.c,quests.c,work.c,day_save.c}`, `src/{game.h,story.c,editor.c}`, `src/ui/{activities,decor,menus,neighborhood,outings,widgets}.c`, `src/ui/widgets.h`, `tests/{decor,outings}_test.c`, `docs/progression.html`, `packaging/controls.txt`. Desktop eligibility uses the single-copy Decor collection, not the sale column in `assets/moves-in/source/obb/assets/Spreadsheets/export/ItemIdentities.csv` or the building flags in `RentOnlyBuildings.csv`. | HEX-257 |
@@ -2665,8 +2696,9 @@ Martha shares Judy's rig with her own skin. The three Toasterbots share
 one mesh and motion set but have separate materials and poses. The two
 officers share a uniform and motions, with individual head drawings, body
 proportions and stride lengths. The Glove World rides on the boardwalk use
-the same format and exporter with a single clip, which loops. The export is
-offline: `python tools/rigs/export.py` (Python 3.11+, NumPy and UnityPy
+the same format and exporter with a single clip, which loops. The four
+residents with outfits have a second file each, read only when one is worn.
+The export is offline: `python tools/rigs/export.py` (Python 3.11+, NumPy and UnityPy
 1.25.4); append a slug to rebuild one actor or ride. The importer looks up
 `assets/moves-in/catalog/unity-objects.tsv`, uses serialized mesh, transform
 and skin data under `assets/moves-in/source/obb/assets/bin/Data/` and reads
@@ -2695,8 +2727,12 @@ and the referenced textures for the runtime. No Unity engine is required.
 | `toasterbot.rig` | RobotMinion_S_R · RobotMinion_S, normal costumes 15–17. `shared/animations/RobotMinion_S_*.json`, `characters/toasterbot-{red,green,blue}/portraits/Portrait_RobotMinion_{Red,Green,Blue}.png` | `shared/obb/shared-models/RobotMinion.png`, `characters/plankton/obb/props/Plankton_props.png`. Original alpha-coloring materials affect the casing only. Clips 2–6: dance, short, fall, eat and cheer. Seasonal costumes 18–20 are separate. | HEX-471, HEX-473–474, HEX-479 |
 | `officer.rig` | PoliceFish_S · PoliceFish_Bare. `characters/police-fish/animations/PoliceFish_{Bare_Idle,Bare_Walk,S_Cheer,S_Eating}.json` | `characters/police-fish/obb/parts/PoliceFish_S.png`. Retain the animated `BN_HEAD` joint for the two sets of desktop expressions. | HEX-49, HEX-485–488 |
 | `neptune.rig` | KingNeptune_S · `characters/king-neptune/animations/KingNeptune_{Bare_Idle,Bare_Walk,S_Cheer,Eating}.json`. Export the cheer at ⅔ scale, restore at the feet in town. | `characters/king-neptune/obb/parts/KingNeptune_Body.png`, `characters/king-neptune/obb/portraits/Portrait_Neptune.png`. Mouth vertices 78–81, contest grip 64–67. | HEX-46, HEX-294, HEX-330 |
-| `gene.rig` | GeneScallops_S · `characters/gene/animations/GeneScallops_{Bare_Idle,Bare_Walk,S_Cheer,S_Eating}.json`. The lobby and work panel use the separate activity preview. | `characters/gene/obb/parts/GeneScallops_Body.png`, `characters/gene/obb/portraits/{Portrait_GeneScallops,GeneScallops_Cross,GeneScallops_Jovial}.png`. `tools/rigs/export.py`, `src/render/{art.h,actors.c,sprites.c,meal.c,rig_mood.c,mood.c}`, `src/ui/{tasks,dialogue,activities}.c`, `tests/{rig_data,mood}_test.c`, `docs/runtime-assets.tsv`. | [HEX-48](https://linear.app/hexdigest/issue/HEX-48), HEX-291 |
+| `gene.rig` | GeneScallops_S · `characters/gene/animations/GeneScallops_{Bare_Idle,Bare_Walk,S_Cheer,S_Eating}.json`. The lobby and work panel use the separate activity preview. `rig_critic` bends the idle pose for the inspection. | `characters/gene/obb/parts/GeneScallops_Body.png`, `characters/gene/obb/portraits/{Portrait_GeneScallops,GeneScallops_Cross,GeneScallops_Jovial}.png`. `tools/rigs/export.py`, `src/render/{art.h,actors.c,sprites.c,meal.c,rig_mood.c,mood.c}`, `src/ui/{tasks,dialogue,activities}.c`, `tests/{rig_data,mood}_test.c`, `docs/runtime-assets.tsv`. | [HEX-48](https://linear.app/hexdigest/issue/HEX-48), HEX-291, HEX-600 |
 
+| `spongebob-outfits.rig` | Same joints as `spongebob.rig`. Hat of SpongeBob_S_XmasSuit, wings of SpongeBob_S_Cupid, arms of SpongeBob_S_Anchor. No meal, that's in his own file. | `characters/spongebob/obb/costumes/SpongeBob_{SantaFull,S_Cupid,Costume_Anchor,Abrasive,Skeleton}.png`, parts on `characters/spongebob/obb/props/Spongebob_{T3,T4}.png` | HEX-279, HEX-300 |
+| `patrick-outfits.rig` | Same joints as `patrick.rig`. Treetop with the star and skirt of Patrick_XmassTree_S, then a card behind the head: the Martian's skin cuts off the back of his helmet, and his portrait has it. Clip 0 is Patrick_S_Eating, because his usual meal is a set of drawings in his usual clothes. | `characters/patrick/obb/costumes/Patrick_{ChristmasTree,Mummy,Martian}.png`, parts on `characters/patrick/obb/props/Patrick_T3.png` and `portraits/Portrait_Patrick_Martian.png` | HEX-279, HEX-300 |
+| `squidward-outfits.rig` | Same joints as `squidward.rig`. Coat and hat of Squidward_S_Santa. The beard is on the skin. Clip 0 is Squidward_S_Eating. | `characters/squidward/obb/costumes/Squidward_{Fancy,Santa}.png`, parts on `characters/squidward/obb/props/Squidward_T.png` | HEX-279, HEX-300 |
+| `krabs-outfits.rig` | Same joints as `krabs.rig`. Only clip 0, MrKrabs_S_Eating. The mesh is a single empty triangle. | `characters/mr-krabs/obb/costumes/MrKrabs_Navy_Outfit.png` | HEX-279, HEX-300 |
 | `ferris-wheel.rig` | FerrisWheel_Bare · `FerrisWheel@anim`, 120 frames. Turned round to match its icon and measured in town cells of 20 units. `TRIMS` pulls two corners of the rings back from the leg drawn beside them on the sheet. | `shared/obb/decorations/FerrisWheel_Bare.png`, which is the 512 px cell at (0,256) of the 2048 px building atlas the mesh was made for. The copy in `shared/decorations/` is blotchy. | HEX-301 |
 | `rollercoaster.rig` | Rollercoaster_Bare · `Rollercoaster@anim`, 600 frames. Turned round like the wheel, so its sign can be read. The car returns to the start while it waits out of sight, since the renderer would blend the supplied jump at the end of the clip into view. `TRIMS` moves six corners that cut into a neighboring drawing or cut off an outline. | `shared/obb/decorations/Rollercoaster_Bare.png`, the cell at (1024,1024) of the same atlas. The copy in `shared/decorations/` is darker. | HEX-301 |
 
@@ -2801,7 +2837,7 @@ and `obb/` appear where available. Named townsfolk can share bodies under
 | Pearl | `characters/pearl/obb/{parts/PearlKrabs_S.png,portraits/Portrait_PearlKrabs.png}` and `characters/pearl/frames/building/MrKrabsHouse.png` | HEX-39, HEX-277 |
 | Mrs. Puff | `characters/mrs-puff/parts/MrsPuff_Body.png` | HEX-38 |
 | Dave | `characters/dave/index.json` → shared `Green_Male_Average` | HEX-54 |
-| Gene Scallops | `characters/gene/review.png` → supplied portrait, regular waistcoat and bow tie, model parts and Reef Cinema | HEX-48, HEX-291 |
+| The critic (Gene Scallops) | `characters/gene/review.png` → supplied portrait, regular waistcoat and bow tie, model parts and Reef Cinema | HEX-48, HEX-291 |
 | Man Ray | `characters/man-ray/review.png` → supplied helmet, shoulder, belt and boot references, body sheet and Jail | HEX-51, HEX-298 |
 | Larry | `characters/larry/index.json` → Gym 1009, rig `LarrytheLobster_S` and ten clips | HEX-42, HEX-404 |
 | Kevin the Sea Cucumber | `characters/kevin/index.json` · unit 3012, rig `KevinSeaCucumber_S`, `characters/kevin/frames/building/JellySpottersStand.png` | HEX-50 |
@@ -2817,7 +2853,7 @@ for decoded objects and appends the frame name for individual atlas crops.
 | Partner patrol at both hero introductions | Schedule after HEX-293 and HEX-296. MP4 review HEX-468 precedes gameplay integration. SpongeBob and Patrick meet the passing heroes and fully disappear in tornadoes before changing into the two supplied costumes (`assets/moves-in/characters/spongebob/obb/costumes/SpongeBob_MermaidMan.png`, `assets/moves-in/characters/patrick/obb/costumes/Patrick_Costume_BarnacleBoy.png`). Separate from the Boatmobile patrol. | [HEX-463](https://linear.app/hexdigest/issue/HEX-463), HEX-464–470 |
 | Next citizens and their quests | Extend the Judy and Harry level/population rules. Major unlocks: Kevin via jellyfishing. Order open. See `src/core/level.h` and `assets/moves-in/catalog/units.tsv`. | HEX-141, HEX-146 |
 | Further assignments and interactions | Extend the activity roster. See `assets/moves-in/source/obb/assets/Spreadsheets/export/Tasks.csv` for solo references. | [HEX-100](https://linear.app/hexdigest/issue/HEX-100) |
-| Further food and drink choices | Beyond the 36 food products and four floral products, consult `assets/moves-in/source/obb/assets/Spreadsheets/export/Resources.csv`: 116 food/drink consumables, including 94 on enabled units’ default wish lists. | HEX-160 |
+| Further food and drink choices | Beyond the 36 food products and four floral products, browse the original game’s 116 food/drink consumables in [Food of Bikini Bottom](food.html), starting with [those that need nothing new](food.html#show=ready). 94 are on enabled units’ default wish lists. Source: `assets/moves-in/source/obb/assets/Spreadsheets/export/Resources.csv`. | HEX-160 |
 | Remaining player-approved activities and town events | See Linear for outstanding encounters and assignments. Patrick’s street nap, Squidward’s sign, karate, the clarinet duel and the museum field trip are playable. Source: `assets/moves-in/source/obb/assets/Spreadsheets/export/Tasks.csv`. | [HEX-116](https://linear.app/hexdigest/issue/HEX-116), [HEX-117](https://linear.app/hexdigest/issue/HEX-117) |
 | Far future: what arrives with Kevin the Sea Cucumber? | King Jellyfish roams above Bikini Bottom and randomly zaps outdoor residents. Plan a reusable flying-character system with air-to-ground targeting, a King Jellyfish model and zap animation, and individual zapped models that recover and resume their activities. | [HEX-93](https://linear.app/hexdigest/issue/HEX-93) · Kevin sources HEX-50, rigs HEX-73 |
 | Far future: who else uses flight and targeting? | The Flying Dutchman and his ghost ship roam the sky and scare random residents. Plan scared models and recovery. Supplied references: `assets/moves-in/shared/frames/obj_portraits/{FlyingDutchmanStatue,GhostShip}.png` and the scared portraits under `assets/moves-in/characters/{spongebob,mr-krabs}/obb/portraits/`. | [HEX-94](https://linear.app/hexdigest/issue/HEX-94) |

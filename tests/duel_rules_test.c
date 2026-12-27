@@ -2,6 +2,7 @@
 #include "core/city_internal.h"
 #include "core/day_codec.h"
 #include "core/elapsed.h"
+#include "core/outfits.h"
 #include "core/prizes.h"
 #include "core/quests.h"
 
@@ -118,17 +119,21 @@ static void pauses(void)
 
 static void full_hands(void)
 {
-    // No room on the list: the pay comes now, the Record Player with the next duel.
+    // No room on the list: pay coins and XP without promising a prize.
     FirstDay d = finished();
     bool won = true;
     Payout paid;
     for (int i = 0; i < PRIZE_LIMIT; ++i) d.prizes[i].kind = BENCH;
     int had = d.kitchen.coins;
+    CHECK(!day_duel_prize(&d));
     CHECK(day_duel_claim(&d,&paid,&won) && !won && paid.coins == 12 && d.kitchen.coins == had+12);
     CHECK(!prize_count(&d,RECORD_PLAYER) && prize_count(&d,-1) == PRIZE_LIMIT);
-    memset(d.prizes,0,sizeof d.prizes);
+    // A separate town with one slot left gets the Record Player exactly once.
+    d.prizes[PRIZE_LIMIT-1] = (Prize){0};
     d.duel = (DuelJob){WORK_READY,0,0};
+    CHECK(day_duel_prize(&d));
     CHECK(day_duel_claim(&d,&paid,&won) && won && d.kitchen.coins == had+24 && prize_count(&d,RECORD_PLAYER) == 1);
+    CHECK(!day_duel_prize(&d));
 
     d = finished();
     d.kitchen.coins = INT_MAX-11;
@@ -227,6 +232,39 @@ static void same_again(const FirstDay *d)
     size_t size = day_encode(d,data);
     CHECK(size && day_decode(&back,data,size) && day_encode(&back,again) == size && !memcmp(data,again,size));
     CHECK(!memcmp(&back.duel,&d->duel,sizeof d->duel) && !memcmp(back.prizes,d->prizes,sizeof d->prizes));
+}
+
+static void wardrobe(void)
+{
+    FirstDay d = neighbors();
+    CHECK(day_tuxedo_start(&d) && !day_duel_start(&d));
+    CHECK(day_work_enter(&d,SQUIDWARD) && !day_duel_start(&d));
+    day_production_step(&d,TUXEDO_TICKS,false);
+    CHECK(day_job(&d,SQUIDWARD).phase == WORK_READY && !day_duel_start(&d));
+    CHECK(day_tuxedo_claim(&d,NULL) && outfit_wear(&d,SQUIDWARD,OUTFIT_TUXEDO));
+    CHECK(day_duel_start(&d) && day_duel_begin(&d));
+    same_again(&d);
+
+    d = playing();
+    CHECK(!day_tuxedo_start(&d));
+    // A corrupt combination must be refused even though the two work[] slots are empty.
+    d.tuxedo = (IndoorJob){WORK_INSIDE,100};
+    CHECK(!day_valid(&d));
+    d.duel = (DuelJob){WORK_READY,0,0};
+    CHECK(day_valid(&d));
+    // All five optional parts, including the last prize slot.
+    Town t;
+    d.kitchen.xp = 1900;
+    CHECK(day_town(&d,&t) && day_build(&d,&t,(Object){CINEMA,23,17}) && day_welcome_gene(&d));
+    CHECK(day_critic_start(&d) && day_critic_arrive(&d));
+    CHECK(outfit_earn(&d,OUTFIT_NAVY) && outfit_wear(&d,KRABS,OUTFIT_NAVY));
+    CHECK(PRIZE_LIMIT == 256);
+    for (int i = 0; i < PRIZE_LIMIT; ++i) CHECK(prize_win(&d,RECORD_PLAYER));
+    CHECK(day_valid(&d));
+    same_again(&d);
+    CHECK(day_duel_claim(&d,NULL,NULL) && day_tuxedo_running(&d) && critic_busy(&d,GENE));
+    d.critic.phase = INT_MAX;
+    CHECK(day_job(&d,GENE).phase == WORK_IDLE && !day_valid(&d));
 }
 
 static void part(void)
@@ -368,6 +406,7 @@ int main(void)
     full_hands();
     only_together();
     closed();
+    wardrobe();
     part();
     slots(false);
     slots(true);
