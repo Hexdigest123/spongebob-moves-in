@@ -381,7 +381,9 @@ static void draw_object(const Game *game, const Art *art, Texture2D texture, int
         draw_sprite(art->reverse[kind],dst,tint);
         return;
     }
+    if (carnival_live(kind)) BeginShaderMode(art->cast->resolve);
     draw_facing(texture,facing,dst,tint);
+    if (carnival_live(kind)) EndShaderMode();
 }
 
 // Both columns are lettered forward. Match the roof without flipping the glyphs.
@@ -1447,6 +1449,7 @@ void draw_light_blockers(const Game *g, const Art *art, Rectangle box, int index
             outline_layers(tex,p.dst,WHITE,z,facing & 1);
         int site = construction_site(g,o.kind);
         if (site >= 0) draw_site(g,art,p,i,site,z);
+        else if (carnival_live(o.kind)) draw_facing(tex,facing & 1,p.dst,WHITE); // Keeps the shader.
         else {
             draw_object(g,art,tex,o.kind,facing,animated_box(g,o.kind,facing,p.dst),WHITE,
                         grill_cooking(g,o.kind));

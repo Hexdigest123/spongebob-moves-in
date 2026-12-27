@@ -15,9 +15,17 @@ static const int winter[] = {
     CANDY_ARCH, GARLAND_POLE, LAWN_REINDEER, SNOW_GLOBE,
     GIFT_STACK_2, GIFT_STACK_3, SNOW_SNORKELER, SANTA_TRAP, WINTER_PLANT_2, WINTER_PLANT_5
 };
+static const int carnival[] = {
+    TICKET_BOOTH, THE_MITTEN, SAUCER_RIDE, MERRY_GO_ROUND,
+    HEART_A_WHIRL, HEART_COASTER, FUN_HOUSE, BUDDY_BOUNCE,
+    FUN_FACTORY, TOSS_A_CLAM, KISSING_BOOTH, LOVE_APPLES,
+    BALLOON_CART, CARNIVAL_TENT_1, CARNIVAL_TENT_2, CARNIVAL_TENT_3,
+    GLOVEY_GLOVE
+};
 #define PAGE(name, list) {name,list,sizeof list/sizeof *list}
 const SeasonPage season_pages[] = {
-    PAGE("Winter",winter)
+    PAGE("Winter",winter),
+    PAGE("Carnival",carnival)
 };
 const int season_count = sizeof season_pages/sizeof *season_pages;
 
@@ -50,7 +58,7 @@ int catalog_item(int tab, int slot)
 
 bool catalog_flippable(int kind)
 {
-    return catalog_rotatable(kind) || (catalog_placeable(kind) && kind != GARDEN) ||
+    return catalog_rotatable(kind) || (catalog_placeable(kind) && kind != GARDEN && kind != THE_MITTEN) ||
            kind == GOO_SIGN || kind == TICKI_SIGN || kind == FLOWER_POT || kind == PERFUME_SHOP ||
            kind == FESTIVAL_PENNANTS;
 }
@@ -115,6 +123,11 @@ const Footprint footprints[MAX_KINDS] = {
     [SNOW_SNORKELER] = {1,1}, [GARLAND_POLE] = {1,1}, [LAWN_REINDEER] = {1,1}, [SANTA_TRAP] = {1,2},
     [NUTCRACKER_2] = {1,1}, [NUTCRACKER_1] = {1,1}, [HOLIDAY_TREE] = {1,1}, [GIFT_STACK_3] = {2,2},
     [SNOW_GLOBE] = {2,2}, [NUTCRACKER_PLANKTON] = {1,1}, [BOTTLE_SHOOTER] = {1,1},
+    [TICKET_BOOTH] = {2,3}, [LOVE_APPLES] = {1,1}, [THE_MITTEN] = {4,4}, [BALLOON_CART] = {1,1},
+    [CARNIVAL_TENT_1] = {2,2}, [CARNIVAL_TENT_2] = {2,2}, [CARNIVAL_TENT_3] = {2,2},
+    [KISSING_BOOTH] = {2,2}, [TOSS_A_CLAM] = {2,2}, [GLOVEY_GLOVE] = {1,1}, [FUN_HOUSE] = {3,3},
+    [BUDDY_BOUNCE] = {2,2}, [SAUCER_RIDE] = {3,3}, [MERRY_GO_ROUND] = {3,3}, [HEART_A_WHIRL] = {2,2},
+    [FUN_FACTORY] = {3,3}, [HEART_COASTER] = {5,5},
     [APPLE_TREE] = {1,1}, [ORANGE_TREE] = {1,1}, [LEMON_TREE] = {1,1}, [LIME_TREE] = {1,1},
 };
 
@@ -214,6 +227,23 @@ const Definition catalog[KIND_COUNT] = {
     [SNOW_GLOBE] = {"Large Snow Globe", "shared/frames/debrisdeco/LargeSnowGlobe.png", 58, .712f, .44f},
     [NUTCRACKER_PLANKTON] = {"Nutty Plankton", "shared/frames/debrisdeco/NutcrackerPlankton.png", 15, .84f, .40f},
     [BOTTLE_SHOOTER] = {"Bottle Shooter", "desktop/bottle-shooter.png", 64, .782f, .38f, .133f},
+    [TICKET_BOOTH] = {"Ticket Booth", "shared/obb/events/valentines_CarnivalTicketKiosk.png", 118, .80f, .38f},
+    [LOVE_APPLES] = {"Love Apples Stand", "shared/frames/debrisdeco/valentines_LoveApplesStand.png", 63, .82f, .34f, .02f},
+    [THE_MITTEN] = {"The Mitten", "shared/obb/decorations/TheMitten_Bare.png", 192, .735f, 0, .113f},
+    [BALLOON_CART] = {"Balloon Cart", "shared/frames/debrisdeco/valentines_BalloonCart.png", 67, .90f, .34f, .09f},
+    [CARNIVAL_TENT_1] = {"Carnival Tent 1", "shared/obb/events/valentines_TentA.png", 82, .84f, .46f},
+    [CARNIVAL_TENT_2] = {"Carnival Tent 2", "shared/obb/events/valentines_TentB--d8e0ce501f.png", 82, .84f, .46f},
+    [CARNIVAL_TENT_3] = {"Carnival Tent 3", "shared/obb/events/valentines_TentC--aa567c5408.png", 82, .84f, .46f},
+    [KISSING_BOOTH] = {"Kissing Booth", "shared/obb/events/valentines_KissingBooth--2dfbb273dc.png", 74, .82f, .42f},
+    [TOSS_A_CLAM] = {"Toss a Clam", "shared/obb/events/valentines_TossAClam.png", 98, .74f, .42f},
+    [GLOVEY_GLOVE] = {"Glovey Glove", "shared/frames/debrisdeco/valentines_GloveyGlove.png", 48, .87f, .42f, .02f},
+    [FUN_HOUSE] = {"Fun House", "shared/obb/events/valentines_FunHouse.png", 133, .85f, .42f, .04f},
+    [BUDDY_BOUNCE] = {"Buddy Bounce", "shared/obb/events/valentines_BuddyBounce--6b8833be2a.png", 118, .77f, .44f},
+    [SAUCER_RIDE] = {"Saucer Ride", "shared/obb/decorations/SaucerRide_Bare.png", 209, .896f, .2f, .0095f},
+    [MERRY_GO_ROUND] = {"Merry-Go-Round", "shared/obb/decorations/MerryGoRound_Bare.png", 149, .7685f, .42f, .0165f},
+    [HEART_A_WHIRL] = {"Heart-A-Whirl", "shared/obb/decorations/HeartAWhirl_Bare.png", 204, .946f, .2f},
+    [FUN_FACTORY] = {"Fun Factory", "shared/frames/debrisdeco/Factory_Valentines.png", 167, .821f, .42f, -.07f},
+    [HEART_COASTER] = {"Heart-A-Coaster", "shared/obb/decorations/HeartRollerCoaster.png", 330, .8195f, .3f, .0055f},
     [NET_STORE] = {"Jellyfish Net Store", "desktop/net-store.png", 132, .82f, .43f},
     [FIELDS_SIGN] = {"Jellyfish Fields", "desktop/fields-sign.png", 66, .96f, .17f},
     [TICKI_SIGN] = {"Ticki Tacka Town", "desktop/ticki-sign.png", 84, .94f, .19f},

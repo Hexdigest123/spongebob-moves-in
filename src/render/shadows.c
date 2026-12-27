@@ -1,4 +1,5 @@
 #include "render/shadows.h"
+#include "render/carnival.h"
 #include "render/homes.h"
 #include "render/lighting.h"
 
@@ -10,7 +11,8 @@ static bool solid(int kind)
 {
     return catalog_rotatable(kind) ||
            (kind >= WISHING_WELL && kind <= JUKEBOX && kind != GLOVE_BALLOON) ||
-           (kind >= CANDY_ARCH && kind <= BOTTLE_SHOOTER);
+           (kind >= CANDY_ARCH && kind <= BOTTLE_SHOOTER) ||
+           carnival_kind(kind);
 }
 
 // Keep the roof line, fins and chimneys in a small soft alpha silhouette.
@@ -31,6 +33,10 @@ static void draw_cast(CastShadow s, const Art *art)
     const Color shade = Fade((Color){10,19,58,255},s.opacity);
     if (s.ride) {
         draw_ride_shadow(art,s.ride,s.foot,s.direction,s.height,s.length,shade);
+        return;
+    }
+    if (carnival_live(s.kind)) {
+        draw_carnival_shadow(art,s,shade);
         return;
     }
     Texture2D texture = (s.facing & 2) ? art->rear_shadow[s.kind] : art->shadow[s.kind];

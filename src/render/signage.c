@@ -55,6 +55,17 @@ static const Label labels[] = {
     // MANIAC is deliberately upside down for the poster's 180-degree reveal.
     {WANTED_POSTER, 33, 257, 75, 36, 0, 0},
     {WANTED_POSTER, 41, 231, 289, 23, 0, 0},
+    {TICKET_BOOTH, 140, 223, 96.6f, 14, -.33f, .0018f},
+    {TICKET_BOOTH, 143, 235, 123.1f, 13.4f, -.383f, .0038f},
+    {TICKET_BOOTH, 161, 254, 224.2f, 7.4f, -.428f, -.0023f},
+    {TICKET_BOOTH, 183, 248, 238.9f, 7.8f, -.516f, -.0043f},
+    {LOVE_APPLES, 25, 58, 97.6f, 6.5f, .437f, -.0037f},
+    {LOVE_APPLES, 28, 91, 128.2f, 13.6f, .419f, -.0004f},
+    {BALLOON_CART, 60, 122, 232, 24, .5f, 0},
+    {KISSING_BOOTH, 94, 160, 124.9f, 12.2f, -.393f, -.0006f},
+    {TOSS_A_CLAM, 144, 242, 228.2f, 15, -.494f, -.001f},
+    {FUN_HOUSE, 218, 297, 344, 32, -.35f, 0},
+    {BUDDY_BOUNCE, 206, 279, 173, 29, -.27f, 0},
 };
 
 // Too steep to move by columns. Each line is painted square to its own
@@ -160,6 +171,7 @@ static void restore_label(Image flipped, Image source, Label label)
     const Color *pixels = source.data;
     Color *out = flipped.data;
     int w = source.width;
+    if (carnival_kind(label.kind)) return; // Done by turn_signs().
     for (int x = label.left; x <= label.right; x++) {
         int other = label.left + label.right - x;
         if (x >= w || other >= w) continue;
@@ -193,6 +205,120 @@ static void restore_label(Image flipped, Image source, Label label)
     }
 }
 
+/* The carnival's letters share their strips with petals, roofs and grass. There
+ * only the ink moves, and by fractions of a pixel, which keeps its edges smooth. */
+typedef enum { PLAIN, INK, PROP } Paint;
+
+static Paint paint(int kind, int x, int y, Color c)
+{
+    const int r = c.r, g = c.g, b = c.b;
+    if (c.a < 200) return PROP;
+    switch (kind) {
+    case TICKET_BOOTH: // The hand's outline, the roof and the awning.
+        if (r+7 <= g) return PLAIN;
+        return b < 55+.85f*g || (g < 12 && r < 105 && b < r+4) ? PROP : INK;
+    case LOVE_APPLES: // The rim, the border, the cloth and the wheels.
+        if (r > g+88 && g < 142) return INK;
+        return r < g+60 || r < 175 ? PROP : PLAIN;
+    case BALLOON_CART:
+        if (r > g+45 && r > b+10) return INK;
+        return b < 100 ? PROP : PLAIN;
+    case KISSING_BOOTH: // The white edge, the curtains and the dark below the board.
+        if (r > 150 && g > 40 && g < .72f*r) return INK;
+        return b > 60 || g < 41 || r < 151 ? PROP : PLAIN;
+    case TOSS_A_CLAM: // The counter's edge and the twigs.
+        if (r < 200 && g > r-30 && (b > 24 || g > r)) return INK;
+        return g > 180 || r < 200 ? PROP : PLAIN;
+    case FUN_HOUSE: // The flowers and the steps, with their outlines.
+        if (b > r+6 || b+6 < g || y < 321-.6f*fmaxf(0,x-264) || y > 383+.3f*(x-222)) return PROP;
+        return g > 84 || r < 160 ? INK : PLAIN;
+    case BUDDY_BOUNCE:
+        if (r > g+15) return b+15 > g ? INK : PROP;
+        return b < 150 ? PROP : PLAIN;
+    default: return PLAIN;
+    }
+}
+
+static Color wall(Label l)
+{
+    switch (l.kind) {
+    case TICKET_BOOTH: return l.middle < 160 ? (Color){199,209,239,255} : (Color){121,192,242,255};
+    case LOVE_APPLES: return (Color){238,153,187,255};
+    case BALLOON_CART: return (Color){153,153,221,255};
+    case KISSING_BOOTH: return (Color){232,172,5,255};
+    case TOSS_A_CLAM: return (Color){242,160,178,255};
+    case FUN_HOUSE: return (Color){198,64,99,255};
+    case BUDDY_BOUNCE: return (Color){194,216,215,255};
+    default: return BLANK;
+    }
+}
+
+static float line(Label l, int x)
+{
+    const float dx = x-.5f*(l.left+l.right);
+    return l.middle+dx*(l.slope+l.bow*dx);
+}
+
+// The strips of two lines may overlap. The ink there belongs to the nearer line.
+static bool owns(Label l, int x, int y)
+{
+    const float away = fabsf(y-line(l,x))/l.radius;
+    for (size_t i = 0; i < sizeof labels/sizeof *labels; ++i)
+        if (labels[i].kind == l.kind && x >= labels[i].left && x <= labels[i].right &&
+            fabsf(y-line(labels[i],x))/labels[i].radius < away) return false;
+    return true;
+}
+
+static bool inked(Image source, Label l, int x, int y)
+{
+    return paint(l.kind,x,y,((const Color *)source.data)[y*source.width+x]) == INK && owns(l,x,y);
+}
+
+static int ink_around(Image source, Label l, int x, int y)
+{
+    int n = 0;
+    for (int i = 0; i < 9; ++i) n += inked(source,l,x-1+i%3,y-1+i/3);
+    return n;
+}
+
+// Three in a block of nine make a stroke. Less is dirt.
+static Color written(Image source, Label l, int x, int y)
+{
+    return inked(source,l,x,y) && ink_around(source,l,x,y) > 2 ?
+           ((const Color *)source.data)[y*source.width+x] : wall(l);
+}
+
+static void move_ink(Image flipped, Image source, Label l, bool erase)
+{
+    const int w = source.width;
+    const Color plain = wall(l), *pixels = source.data;
+    for (int x = l.left; x <= l.right; ++x) {
+        const int other = l.left+l.right-x, last = (int)floorf(line(l,x)+l.radius)+1;
+        for (int y = (int)ceilf(line(l,x)-l.radius)-1; y <= last; ++y) {
+            const float from = y-line(l,x)+line(l,other);
+            const int top = (int)floorf(from);
+            if (x < 1 || other < 1 || x >= w-1 || other >= w-1 || y < 1 || top < 1 ||
+                y >= source.height-2 || top >= source.height-2 || paint(l.kind,x,y,pixels[y*w+x]) == PROP) continue;
+            Color ink = plain;
+            if (!erase) ink = ColorLerp(written(source,l,other,top),written(source,l,other,top+1),from-top);
+            else if (!ink_around(source,l,x,y)) continue;
+            if (!erase && ColorIsEqual(ink,plain)) continue;
+            Color *dst = &((Color *)flipped.data)[y*w+w-1-x];
+            ink.a = dst->a;
+            *dst = ink;
+        }
+    }
+}
+
+static void turn_signs(Image flipped, Image source, int kind)
+{
+    for (int erase = 1; erase >= 0; --erase)
+        for (size_t i = 0; i < sizeof labels/sizeof *labels; ++i)
+            // The wheel hides half of the balloon cart's word. Its other side is plain.
+            if (labels[i].kind == kind && (erase || kind != BALLOON_CART))
+                move_ink(flipped,source,labels[i],erase);
+}
+
 Image facing_image(int kind, Image source)
 {
     Image flipped = {0};
@@ -211,5 +337,6 @@ Image facing_image(int kind, Image source)
         else turn_line(flipped, source, steep[i-LABELS]);
     }
     if (kind == ICE_CREAM) swap_boards(flipped, source);
+    if (flipped.data && carnival_kind(kind)) turn_signs(flipped, source, kind);
     return flipped;
 }

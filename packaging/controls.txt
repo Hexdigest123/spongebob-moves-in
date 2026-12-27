@@ -326,8 +326,8 @@ Choose Put away on a decoration. Build > Decor > Storage places it again for fre
 Esc cancels placement and keeps its original facing in storage. Lights refund coins.
 Decorations won in events arrive in Storage too and stay yours for good.
 Copies of the same kind share a card that shows how many are left.
-Sandbox > Build > Seasons holds 14 winter decorations. Previous and Next turn the
-pages, F flips a piece, and some of them glow at night. Back up a Sandbox with
+Sandbox > Build > Seasons holds 14 winter decorations and 17 carnival pieces.
+Previous and Next turn the pages. F flips all except The Mitten. Back up a Sandbox with
 these pieces before switching to an earlier build, which cannot open it.
 
 B          Build

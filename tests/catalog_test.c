@@ -64,6 +64,8 @@ static void check_catalog(void)
     CHECK(season_first(season_count) == sheets, "sheets of all seasons");
     for (int k = WINTER_PLANT_2; k <= BOTTLE_SHOOTER; k++)
         CHECK(listed[k] == (k != BOTTLE_SHOOTER), "winter page and kind %d", k);
+    for (int k = TICKET_BOOTH; k <= HEART_COASTER; k++)
+        CHECK(listed[k], "carnival page and kind %d", k);
     CHECK(!catalog_placeable(-1) && !catalog_placeable(KIND_COUNT), "invalid kind is placeable");
     CHECK(!catalog_flippable(-1) && !catalog_flippable(KIND_COUNT), "invalid kind can flip");
     for (int lot = 0; lot < LOT_COUNT; ++lot)
@@ -75,7 +77,9 @@ static void check_catalog(void)
         // The last Homes card cycles its architectural styles as houses are placed.
         bool selectable = listed[k] || (civilian_house_kind(k) && listed[CIVILIAN_HOME]);
         CHECK(selectable == catalog_placeable(k), "catalog and placement disagree for %d", k);
-        if (listed[k]) CHECK(catalog_flippable(k) == (k != GARDEN), "Sandbox facing for %d", k);
+        // The Mitten's name is painted on a model, so it has no other side.
+        if (listed[k])
+            CHECK(catalog_flippable(k) == (k != GARDEN && k != THE_MITTEN), "Sandbox facing for %d", k);
         if ((k >= KELP && k <= SPROUT) || (k >= BLUE_WEED && k <= DRIFTWOOD))
             CHECK(!catalog_flippable(k), "scenery %d can flip", k);
         if (k >= WISHING_WELL && k <= JUKEBOX)

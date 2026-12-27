@@ -184,34 +184,40 @@ static void sandbox_decor(void)
     CHECK(game.preview.kind == GARDEN);
 }
 
-// Every card of the winter page. The menu opens again on the sheet it was left on.
+// Every card of every season. The menu opens again on the sheet it was left on.
 static void sandbox_seasons(void)
 {
-    const SeasonPage winter = season_pages[0];
-    CHECK(winter.count == 14 && season_sheets(0) == 2);
+    const int sheets = season_first(season_count);
+    CHECK(season_pages[0].count == 14 && season_sheets(0) == 2);
     game_init(&game);
-    game.town = (Town){0};
     editor_action(&game,(Action){ACT_BUILD,0});
     press(1040,158,ACT_TAB);
     press(1040,158,ACT_BLOCK);
     press(225,660,ACT_BLOCK); // No sheet before the first.
-    for (int i = 0; i < winter.count; ++i) {
-        if (i == 8) press(1055,660,ACT_SEASON_SHEET);
-        int slot = i%8, x = 277+242*(slot%4);
-        if (i >= 12) x += 242; // Two cards in the middle of the last row.
-        press(x,slot < 4 ? 300 : 520,ACT_PICK);
-        if (i & 1) editor_action(&game,(Action){ACT_FLIP,0});
-        place(winter.kinds[i],2*i,0);
-        CHECK(game.town.count == i+1 && game.town.flipped[i] == (i & 1));
-        editor_action(&game,(Action){ACT_BUILD,0});
+    for (int season = 0; season < season_count; ++season) {
+        const SeasonPage page = season_pages[season];
+        if (season) press(1055,660,ACT_SEASON_SHEET);
+        game.town = (Town){0};
+        for (int i = 0; i < page.count; ++i) {
+            if (i && i%8 == 0) press(1055,660,ACT_SEASON_SHEET);
+            int slot = i%8, row = page.count-i/4*4, x = 277+242*(slot%4);
+            if (row < 4) x += 121*(4-row); // A short row stands in the middle.
+            press(x,slot < 4 ? 300 : 520,ACT_PICK);
+            if (i & 1) editor_action(&game,(Action){ACT_FLIP,0});
+            place(page.kinds[i],5*(i%7),5*(i/7));
+            CHECK(game.town.count == i+1);
+            CHECK(game.town.flipped[i] == ((i & 1) && catalog_flippable(page.kinds[i])));
+            editor_action(&game,(Action){ACT_BUILD,0});
+        }
+        CHECK(game.season_sheet == season_first(season+1)-1);
+        if ((page.count-1)%8 < 6) press(277,520,ACT_BLOCK); // Nothing beside a short last row.
     }
-    press(277,520,ACT_BLOCK);
-    press(1055,660,ACT_BLOCK);
+    press(1055,660,ACT_BLOCK); // No sheet after the last.
     press(225,660,ACT_SEASON_SHEET);
-    CHECK(!game.season_sheet);
-    editor_action(&game,(Action){ACT_SEASON_SHEET,2});
+    CHECK(game.season_sheet == sheets-2);
+    editor_action(&game,(Action){ACT_SEASON_SHEET,sheets});
     editor_action(&game,(Action){ACT_SEASON_SHEET,-1});
-    CHECK(!game.season_sheet);
+    CHECK(game.season_sheet == sheets-2);
     editor_action(&game,(Action){ACT_PICK,BOTTLE_SHOOTER}); // It belongs to the event.
     CHECK(game.tool == BROWSE && game.panel == BUILD_PANEL);
 }

@@ -800,7 +800,7 @@ static Vector2 threshold(int kind, int width, int height, int x, int y)
 {
     Footprint f = footprints[kind];
     float scale = (float)catalog[kind].width/width;
-    float dx = (x-width*.5f)*scale/64;
+    float dx = (x-width*foot_across(kind,0))*scale/64;
     float dy = (y-height*catalog[kind].anchor)*scale/32;
     return (Vector2){(f.w-1)*.5f+dy+dx,(f.h-1)*.5f+dy-dx};
 }
@@ -820,6 +820,7 @@ static Vector2 door_offset(int kind)
     case POLICE_STATION: return threshold(kind,446,438,354,374); // Top stair below the double doors.
     case JAIL: return threshold(kind,654,574,580,532); // Sill of the small entrance on the right.
     case KELPSHAKE: return threshold(kind,400,688,307,642);
+    case FUN_FACTORY: return threshold(kind,498,682,195,614); // Top stair below the wooden door.
     case TREEDOME: return threshold(kind,592,494,557,478);
     case JUDY_HOME: return threshold(kind,202,462,120,410); // Top stair, like Dave's 2×1 home.
     case HARRY_HOME: return threshold(kind,231,496,122,474);

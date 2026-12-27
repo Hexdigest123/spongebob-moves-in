@@ -28,7 +28,10 @@ typedef enum {
     BILL_HOME,
     WINTER_PLANT_2, WINTER_PLANT_5, CANDY_ARCH, GIFT_STACK_2, SNOW_SNORKELER, GARLAND_POLE,
     LAWN_REINDEER, SANTA_TRAP, NUTCRACKER_2, NUTCRACKER_1, HOLIDAY_TREE, GIFT_STACK_3,
-    SNOW_GLOBE, NUTCRACKER_PLANKTON, BOTTLE_SHOOTER, KIND_COUNT
+    SNOW_GLOBE, NUTCRACKER_PLANKTON, BOTTLE_SHOOTER,
+    TICKET_BOOTH, LOVE_APPLES, THE_MITTEN, BALLOON_CART, CARNIVAL_TENT_1, CARNIVAL_TENT_2, CARNIVAL_TENT_3,
+    KISSING_BOOTH, TOSS_A_CLAM, GLOVEY_GLOVE, FUN_HOUSE, BUDDY_BOUNCE, SAUCER_RIDE, MERRY_GO_ROUND,
+    HEART_A_WHIRL, FUN_FACTORY, HEART_COASTER, KIND_COUNT
 } Kind;
 // Append new civilian elevations together; all share a 2x2 foundation.
 enum { CIVILIAN_LAST = CIVILIAN_PIER, CIVILIAN_STYLES = CIVILIAN_LAST-CIVILIAN_HOME+1 };
@@ -36,6 +39,14 @@ static inline bool civilian_house_kind(int kind) { return kind >= CIVILIAN_HOME 
 static inline bool orchard_kind(int kind) { return kind >= APPLE_TREE && kind <= LIME_TREE; }
 // Debris.csv DIDs 2300-2309 in order. They only lie on new boardwalk sections.
 static inline bool deck_debris(int kind) { return kind >= DECK_BUCKET && kind <= DECK_STACK; }
+// The Glove World carnival, in the order of the supplied IDs. Keep them together.
+static inline bool carnival_kind(int kind) { return kind >= TICKET_BOOTH && kind <= HEART_COASTER; }
+// These five are models that keep moving. Their path is the skin, not a picture.
+static inline bool carnival_live(int kind)
+{
+    return kind == THE_MITTEN || kind == SAUCER_RIDE || kind == MERRY_GO_ROUND || kind == HEART_A_WHIRL ||
+           kind == HEART_COASTER;
+}
 
 enum { DECOR_TAB = 3, NIGHT_TAB, LANDMARKS_TAB, BEACH_TAB, SEASONS_TAB, TAB_COUNT };
 enum { ORIGINAL_TAB_SIZE = 8, TAB_SIZE = 9, BUILDABLE_COUNT = 32 };

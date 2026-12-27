@@ -3,6 +3,7 @@
  * depth in separate transparent cells, then place each cell in the normal
  * street draw order. A character's depth never leaks onto another one. */
 #include "game.h"
+#include "render/carnival.h"
 #include "render/hunt.h"
 #include "render/rides.h"
 
@@ -1714,8 +1715,28 @@ void pose_actors(const Game *g, const Art *art)
     EndShaderMode();
     if (lesson) wheel(angle);
     end_sheet();
+    pose_carnival(g,art);
     pose_rides(g,art);
     pose_winter(g,art);
+}
+
+void pose_upright(const RigData *r, float frame, int poses, Texture2D skin, Shader cutout, RenderTexture2D sheet,
+                  Vector2 origin, float scale)
+{
+    RigMatrix pose[48];
+    Vector3 points[2048];
+    const float foot = sheet.texture.height-origin.y;
+    begin_sheet(sheet,cutout);
+    for (int n = 0; n < poses; ++n) {
+        rig_sample(r,0,frame+.5f*n,pose);
+        for (int i = 0; i < r->vertices; ++i) {
+            const Vector3 p = vertex(&r->points[i],pose);
+            points[i] = (Vector3){origin.x+scale*p.x,foot+scale*p.y,-.5f+.09f*p.z};
+        }
+        triangles(r,points,0,r->body_triangles,skin,false);
+    }
+    EndShaderMode();
+    end_sheet();
 }
 
 static void draw_cell(const Art *art, int slot, Rectangle box, bool left, Color tint, bool fur)
