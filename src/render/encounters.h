@@ -53,7 +53,7 @@ typedef struct {
     bool pending_home;
     int lead, variant;
     unsigned audience, last_pair;
-    unsigned crowd, passed; // Watching the clarinet duel, or done with it.
+    unsigned crowd, aside; // Listening to the clarinet duel, or making way for somebody meanwhile.
     unsigned random;
     Rivalry rivals;
 } Encounters;

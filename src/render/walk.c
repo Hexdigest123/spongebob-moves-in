@@ -1902,6 +1902,12 @@ static void rival_walk(Game *g, int who)
     hop(g,who,true);
 }
 
+// The pace of somebody who's expected.
+static int brisk(int who)
+{
+    return who == PATRICK ? pace[who].return_ticks : who == SPONGEBOB ? 13 : 15;
+}
+
 static void gather(Game *g, int who)
 {
     Walker *w = &g->walkers[who];
@@ -1947,7 +1953,7 @@ static void gather(Game *g, int who)
                 w->route[0] = next;
                 w->remaining = 1;
             }
-            w->duration = who == PATRICK ? pace[who].return_ticks : who == SPONGEBOB ? 13 : 15;
+            w->duration = brisk(who);
         }
     }
     if (w->approach < 0) {
@@ -2085,6 +2091,72 @@ static void groom(Walker *w)
     w->rest = GROOM_TICKS;
 }
 
+// Is somebody standing here out of the way of the next steps, at shoulder distance?
+static bool beside_path(Cell c, const Walker *coming)
+{
+    enum { PATH = 8 };
+    Vector2 from = project(coming->cell.x,coming->cell.y);
+    for (int n = 1; n <= PATH && n <= coming->remaining; ++n) {
+        Cell next = coming->route[coming->remaining-n];
+        Vector2 to = project(next.x,next.y);
+        if (within_mark(c,from,to,true)) return false;
+        from = to;
+    }
+    return true;
+}
+
+// A listener takes the shortest way out of somebody's path and listens on from there.
+// Returns how long that takes.
+static int step_aside(Game *g, int who, const Walker *coming)
+{
+    enum { RADIUS = 4, WIDTH = 2*RADIUS+1 };
+    typedef struct { Cell cell; int parent, steps; } Stop;
+    Stop queue[WIDTH*WIDTH];
+    bool seen[WIDTH][WIDTH] = {0};
+    Walker *w = &g->walkers[who];
+    unsigned bit = 1u<<who;
+    // Work, rent or a meal may have started since the audience was last counted.
+    if (!(g->encounters.crowd & bit) || w->elapsed || !encounter_holds(g,who)) return 0;
+    g->encounters.crowd &= ~bit;
+    g->encounters.aside |= bit;
+    w->remaining = w->passing = w->rest = 0;
+    w->duration = brisk(who);
+    queue[0] = (Stop){.cell = w->cell};
+    seen[RADIUS][RADIUS] = true;
+    for (int i = 0, count = 1; i < count; ++i) {
+        Stop from = queue[i];
+        if (i && beside_path(from.cell,coming)) {
+            for (int at = i; at; at = queue[at].parent) w->route[w->remaining++] = queue[at].cell;
+            return from.steps*w->duration;
+        }
+        for (int j = 0; j < 4; ++j) {
+            Cell c = {from.cell.x+dirs[j].x,from.cell.y+dirs[j].y};
+            int x = c.x-w->cell.x+RADIUS, y = c.y-w->cell.y+RADIUS;
+            if (x < 0 || y < 0 || x >= WIDTH || y >= WIDTH || seen[y][x] || !walkable(g,c) ||
+                clearing(&g->day,c) || !clear_hop(g,who,from.cell,c)) continue;
+            seen[y][x] = true;
+            queue[count++] = (Stop){c,i,from.steps+1};
+        }
+    }
+    plan(g,who,NULL); // No room close by, so it's back to strolling.
+    return 0;
+}
+
+// Give listeners a head start so commuters need only wait for the last few steps.
+static void duel_excuse(Game *g, int who)
+{
+    enum { AHEAD = 4 };
+    Walker *w = &g->walkers[who];
+    Cell from = w->cell;
+    for (int n = 1; n <= AHEAD && n <= w->remaining; ++n) {
+        Cell to = w->route[w->remaining-n];
+        int other = blocker(g,who,from,to,true);
+        int wait = other < 0 ? 0 : step_aside(g,other,w)-(n-1)*w->duration;
+        if (wait > w->rest) w->rest = wait;
+        from = to;
+    }
+}
+
 static void advance(Game *g, int who, int trip, bool working)
 {
     Walker *w = &g->walkers[who];
@@ -2144,6 +2216,8 @@ static void advance(Game *g, int who, int trip, bool working)
             bool patrol = patrolling(g,who) || (g->police_grin && (is_officer(who) || who == PATRICK));
             bool shoulder = patrol || (w->phase == RETURN_HOME &&
                              (w->passing || use_door_route(&g->day,who)));
+            if (w->phase == RETURN_HOME && g->encounters.crowd) duel_excuse(g,who);
+            if (w->rest) return;
             int other = blocker(g,who,w->cell,next,shoulder);
             if (other >= 0 && following(g,who,next,other)) {
                 w->rest = 1;
@@ -2151,7 +2225,6 @@ static void advance(Game *g, int who, int trip, bool working)
             }
             // A normal shoulder pass could carry the march out of its lane.
             if (other >= 0 && (marching || !pass_neighbor(g,who,patrol))) {
-                duel_excuse(g,other);
                 if (w->phase == RETURN_HOME) {
                     // Someone may now be standing on the planned stair. A
                     // local pass can't rejoin a route whose endpoint is busy.

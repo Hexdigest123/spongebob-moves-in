@@ -597,7 +597,6 @@ bool spar_position(const Game *g, Vector2 *out);
 bool duel_position(const Game *g, Vector2 *out); // Halfway between the musicians, where they'd meet or do.
 void duel_sync(Game *g); // Call after any change to day.duel.
 void duel_watch(Game *g); // Who stops to listen. Once per tick, after the walkers.
-void duel_excuse(Game *g, int who); // A listener in somebody's way moves on.
 void draw_karate_preview(const Game *g, const Art *art, bool pair);
 void draw_clarinet(const Game *g, const Art *art, Rectangle box, Color tint, bool preview);
 void draw_note(Vector2 head, float z, float tilt, Color hue, float opacity);

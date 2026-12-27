@@ -411,36 +411,27 @@ static void watchers(void)
     run(1);
     CHECK(crowd() == 2 && !(game.encounters.crowd & (1u << KRABS))); // Sent to work from his menu
     game.focus_left = 0;
-    // Whoever stands in somebody's way moves on and doesn't stop again.
-    duel_excuse(&game,PATRICK);
-    CHECK(!encounter_holds(&game,PATRICK));
-    Vector2 from = game.walkers[PATRICK].position;
-    run(90);
-    Vector2 to = game.walkers[PATRICK].position;
-    CHECK(!(game.encounters.crowd & (1u << PATRICK)) && (from.x != to.x || from.y != to.y));
     // Too near or too far to stop.
+    game.encounters.crowd &= ~(1u << PATRICK);
     CHECK(stand(PATRICK,6.5f,9));
-    game.encounters.passed = 0;
     run(1);
     CHECK(!(game.encounters.crowd & (1u << PATRICK)));
     // After the last note everybody walks on by themselves.
     run(DUEL_TICKS-game.duel.tick);
     CHECK(day->duel.phase == WORK_READY);
     run(1);
-    CHECK(!crowd() && !game.encounters.passed && !encounter_holds(&game,SPONGEBOB));
-    from = game.walkers[SPONGEBOB].position;
+    CHECK(!crowd() && !encounter_holds(&game,SPONGEBOB));
+    Vector2 from = game.walkers[SPONGEBOB].position;
     run(10*SIM_HZ);
-    to = game.walkers[SPONGEBOB].position;
+    Vector2 to = game.walkers[SPONGEBOB].position;
     CHECK(from.x != to.x || from.y != to.y);
 }
 
-// Listeners keep their route while they stand there. Whoever walks behind one mustn't take
-// that for going on ahead and wait until the show is over.
+// Nobody on the way to work waits behind a listener or walks around one. They step aside.
 static void overtaken(void)
 {
     start();
     Walker *krabs = &game.walkers[KRABS], *patrick = &game.walkers[PATRICK];
-    game.encounters.passed = 1u << KRABS;
     CHECK(stand(KRABS,5,9) && day_work_start(day,KRABS));
     Cell step = {0}, ahead = {0};
     for (int t = 0; !step.x && !step.y; ++t) {
@@ -459,11 +450,15 @@ static void overtaken(void)
                         .route={{ahead.x+step.x,ahead.y+step.y}}};
     game.encounters.crowd = 1u << PATRICK;
     CHECK(encounter_holds(&game,PATRICK));
-    for (int t = 0; day->work[KRABS].phase == WORK_GOING; ++t) {
-        CHECK(t < 15*SIM_HZ);
+    int steps = krabs->remaining;
+    run(1);
+    CHECK((game.encounters.aside & (1u << PATRICK)) && !encounter_holds(&game,PATRICK));
+    for (int t = 1; day->work[KRABS].phase == WORK_GOING; ++t) {
+        CHECK(t < 15*SIM_HZ && krabs->remaining <= steps);
         run(1);
     }
     CHECK(day->work[KRABS].phase == WORK_INSIDE && game.duel.plan);
+    CHECK((patrick->cell.x != ahead.x || patrick->cell.y != ahead.y) && encounter_holds(&game,PATRICK)); // He listens on.
 }
 
 // Many towns, no matter where people happen to be. Never more than four, and it always ends.

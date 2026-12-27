@@ -886,8 +886,8 @@ A meal or a gift for either man holds up both. Notes that have left the bell
 fly on and fade. An open panel or a camera elsewhere changes nothing.
 
 Up to four strollers who come within three to six cells stop to listen. Nobody
-is sent there. A job or rent takes them away at once, and whoever stands in
-somebody's way walks on for the rest of the show. No random street event
+is sent there. A job or rent takes them away at once. Listeners in a
+commuter's path step aside and can listen again from there. No random street event
 starts meanwhile.
 
 The result waits on Squidward, in a record of its own, so both men can take
