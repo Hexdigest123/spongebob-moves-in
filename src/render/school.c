@@ -381,7 +381,8 @@ void draw_driving_mask(const Game *g, const Art *art, Object o, int size, int fa
 
 static float pupil_height(int who)
 {
-    return who == SQUIDWARD || who == SQUILLIAM ? 71 : who == BILL ? 66 : 58;
+    return who == REG ? 74 : who == SQUIDWARD || who == SQUILLIAM || who == KEVIN ? 71 :
+           who == BILL ? 66 : 58;
 }
 
 void draw_school_trip(const Game *g, const Art *art)
@@ -398,7 +399,7 @@ void draw_school_trip(const Game *g, const Art *art)
         return;
     }
     int count = 0;
-    for (int mask = job.members; mask; mask &= mask-1) ++count;
+    for (uint64_t mask = job.members; mask; mask &= mask-1) ++count;
     float arriving = job.travel/(float)CLASS_TRAVEL;
     if (job.kind == FIELD_TRIP) {
         // File up the ramp one at a time, then leave the timer on the building.
@@ -408,7 +409,7 @@ void draw_school_trip(const Game *g, const Art *art)
         float z = zoom_scale(g->camera.zoom);
         int row = 0;
         for (int who = 0; who < RESIDENT_COUNT; ++who) {
-            if (!(job.members & (1<<who))) continue;
+            if (!(job.members & resident_bit(who))) continue;
             float step = arriving*count - row++;
             if (step <= 0 || step >= 1.8f) continue;
             float distance = side*step*1.2f;
@@ -426,7 +427,7 @@ void draw_school_trip(const Game *g, const Art *art)
     float z = zoom_scale(g->camera.zoom), t = seconds(g);
     int row = 0;
     for (int who = 0; who < RESIDENT_COUNT; ++who) {
-        if (!(job.members & (1<<who))) continue;
+        if (!(job.members & resident_bit(who))) continue;
         float x = point.x + (row-(count-1)*.5f)*(49+65*arriving)*z;
         float y = point.y + (44+63*arriving-3*fabsf(sinf(t*(arriving ? 10 : 3)+row)))*z;
         float h = pupil_height(who)*z;

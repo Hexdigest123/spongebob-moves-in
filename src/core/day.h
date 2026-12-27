@@ -8,7 +8,10 @@
 
 typedef enum { KRABS, SPONGEBOB, DAVE, PATRICK, SQUIDWARD, SANDY, JUDY, HARRY, PLANKTON, LARRY,
                PUFF, BOT_RED, BOT_GREEN, BOT_BLUE, OFFICER_TALL, OFFICER_SHORT, NEPTUNE, PEARL,
-               GENE, MAN_RAY, FRANK, MARTHA, TOMMY, BILL, SQUILLIAM, RESIDENT_COUNT } Resident;
+               GENE, MAN_RAY, FRANK, MARTHA, TOMMY, BILL, SQUILLIAM, KEVIN, REG, RESIDENT_COUNT } Resident;
+// Sets of residents are 64-bit masks.
+static inline uint64_t resident_bit(int who) { return UINT64_C(1) << who; }
+_Static_assert(RESIDENT_COUNT <= 64, "Extend the resident masks");
 static inline bool is_bot(int who) { return who >= BOT_RED && who <= BOT_BLUE; }
 static inline bool is_officer(int who) { return who == OFFICER_TALL || who == OFFICER_SHORT; }
 static inline bool is_household(int who) { return who >= FRANK && who <= TOMMY; }
@@ -22,9 +25,14 @@ typedef enum {
     WORKSHOP_LOT, POLICE_LOT, KELPSHAKE_LOT, TICKI_LOT, ICE_CREAM_LOT,
     FLOWER_LOT, PERFUME_LOT, FIRST_POT, LAST_POT = FIRST_POT + POT_COUNT - 1, ANCHOR_LOT,
     // From Frank's house on, homes follow the order of their residents.
-    JAIL_LOT, FRANK_LOT, MARTHA_LOT, TOMMY_LOT, BILL_LOT, SQUILLIAM_LOT, FIRST_CITY_POT,
+    JAIL_LOT, FRANK_LOT, MARTHA_LOT, TOMMY_LOT, BILL_LOT, SQUILLIAM_LOT, KEVIN_LOT, REG_LOT, FIRST_CITY_POT,
     LAST_CITY_POT = FIRST_CITY_POT + CITY_POTS - 1, LOT_COUNT
 } Lot;
+// One bit per lot before FIRST_CITY_POT. An ordinary integer to all code that
+// uses it, but with room for 128 lots. GCC and Clang have it on 64-bit targets.
+__extension__ typedef unsigned __int128 LotMask;
+static inline LotMask lot_bit(int lot) { return (LotMask)1 << lot; }
+_Static_assert(FIRST_CITY_POT < 128, "Extend the lot masks");
 enum { PLOT_OFFER = LOT_COUNT, STORY_EXTRA_PLOTS = PLOT_COUNT - START_PLOTS,
        EXTRA_PLOTS = STORY_EXTRA_PLOTS + CITY_PLOTS };
 // Signed like lot+1. These targets are for location 2; branch_target maps later locations.
@@ -117,8 +125,11 @@ enum { FRANK_LEVEL = 8, FRANK_PRICE = 800, FRANK_RENT_TICKS = 21600*SIM_HZ,
 // Bill only needs the Bakery. Squilliam waits for the end of Squidward's quest.
 enum { BILL_PRICE = 150, BILL_RENT_TICKS = 3600*SIM_HZ,
        SQUILLIAM_PRICE = 2500, SQUILLIAM_RENT_TICKS = 10800*SIM_HZ };
-// Residents from Bill on bring a conversation that plays once per town.
-enum { NEWCOMERS = RESIDENT_COUNT-BILL, BILL_LINES = 5, SQUILLIAM_LINES = 4, LINES_DONE = -1 };
+// Bill and Squilliam bring a conversation that plays once per town.
+enum { NEWCOMERS = SQUILLIAM-BILL+1, BILL_LINES = 5, SQUILLIAM_LINES = 4, LINES_DONE = -1 };
+// Kevin comes for the jellyfishing: 25 catches collected, in town or at the Fields.
+enum { KEVIN_CATCHES = 25, KEVIN_PRICE = 80000, KEVIN_RENT_TICKS = 28800*SIM_HZ,
+       REG_LEVEL = 21, REG_PRICE = 28000, REG_RENT_TICKS = 43200*SIM_HZ, REG_JOB_TICKS = 90*60*SIM_HZ };
 enum { DRUM_TICKS = 60*60*SIM_HZ };
 enum { CHUMINATOR_PRICE=500, LAB_TICKS=15*60*SIM_HZ, PARTS_LIMIT=20 };
 enum { WORKSHOP_PRICE=500, WORKSHOP_RENT_TICKS=21600*SIM_HZ, BOT_JOB_TICKS=60*60*SIM_HZ };
@@ -141,7 +152,8 @@ enum { CLASS_NONE, DRIVING, COMPLAINT, FIELD_TRIP, CLASS_COUNT };
 enum { CLASS_TRAVEL=3*SIM_HZ, DRIVING_TICKS=15*60*SIM_HZ, COMPLAINT_TICKS=30*60*SIM_HZ,
        FIELD_TRIP_TICKS=15*60*SIM_HZ };
 typedef struct {
-    int kind, members, travel, ticks;
+    uint64_t members; // resident_bit of Mrs. Puff and everyone in her class
+    int kind, travel, ticks;
     int done[CLASS_COUNT-1], cooldown[CLASS_COUNT-1];
 } SchoolJob;
 enum { LEASH_NONE, LEASH_GARY, LEASH_JELLY, LEASH_COUNT };
@@ -232,7 +244,7 @@ typedef struct {
     bool signed_layout; // Only the city extension can authorize outer Story placements.
     bool outer_campus; // Explicit 6x6 placement when only the old 3x3 fits the original map.
     // A set bit means the corresponding placed origin really is (-1,-1).
-    uint64_t seam_lots; // Lots before FIRST_CITY_POT only.
+    LotMask seam_lots;
     PlotMask seam_plots;
     // Paid pots have two facings. Both masks start at FIRST_CITY_POT and
     // are reconstructed from the City records.
@@ -245,10 +257,10 @@ typedef struct {
     int builder; // Patrick: 0 free, -(lot+1) walking, +(lot+1) hammering
     BranchSites branch_sites; // Rebuilt from City construction records on load.
     int opening_flips;
-    uint64_t lot_flips; // bit per Lot before FIRST_CITY_POT, independent of live Town order
+    LotMask lot_flips; // Independent of live Town order.
     uint32_t stored_decor; // Owned, off-map lots retain their facing bits.
     uint32_t opening_backs; // high facing bits in the same order as flips
-    uint64_t lot_backs;
+    LotMask lot_backs;
     Cell extra_plots[EXTRA_PLOTS]; // purchased in order; (-1, -1) until placed
     int city_plots; // Paid City purchases anywhere in that sequence.
     Object lights[LIGHT_LIMIT]; // compact list following the plots in the live town
@@ -314,7 +326,7 @@ typedef struct {
     int gene_joined, gene_rent;
     int man_ray_rent;
     int household_rent[RESIDENT_COUNT-FRANK]; // Frank onward, in resident order
-    int newcomer_line[NEWCOMERS]; // Bill onward: 0 unopened, then the 1-based line, LINES_DONE at the end
+    int newcomer_line[NEWCOMERS]; // Bill, Squilliam: 0 unopened, then the 1-based line, LINES_DONE at the end
     int museum_visit, museum_done, museum_cooldown;
     uint32_t stamps; // Town Passport: bit 0 is level 11. Independent of level-up pay.
     uint32_t outfits, outfits_worn; // Bit per Outfit, see outfits.h.
@@ -451,10 +463,10 @@ bool day_larry_claim(FirstDay *day, Payout *paid);
 int school_lot(int kind);
 int school_duration(int kind);
 const char *school_name(int kind);
-Payout school_reward(int kind, int members);
+Payout school_reward(int kind, uint64_t members);
 bool school_busy(const FirstDay *day, int who);
 bool school_guest(const FirstDay *day, int who);
-bool day_school_start(FirstDay *day, int kind, int guests);
+bool day_school_start(FirstDay *day, int kind, uint64_t guests);
 bool day_school_step(FirstDay *day, int active_ticks, bool fast);
 bool day_school_claim(FirstDay *day, int kind, Payout *paid);
 extern const Payout puff_gift;
@@ -482,6 +494,7 @@ bool critic_walking(const FirstDay *day, int who);
 bool day_critic_start(FirstDay *day);
 bool day_critic_arrive(FirstDay *day); // At the spot in front of the restaurant.
 void day_critic_restart(FirstDay *day); // Still looking, but the restaurant has moved.
+void day_critic_skip_look(FirstDay *day); // Without a spot to look from, on to the door.
 bool day_critic_step(FirstDay *day, int active_ticks, bool fast, bool away);
 bool day_critic_claim(FirstDay *day, Payout *paid);
 bool day_tuxedo_offered(const FirstDay *day); // Until he has it and the search is paid.
@@ -558,7 +571,7 @@ bool day_placed(const FirstDay *day, int lot);
 int build_ticks(int lot);
 // Standalone Story model without a City. Attached games use city_begin_build.
 bool day_begin_build(FirstDay *day, Town *town, Object object, int flipped);
-uint64_t day_build_step(FirstDay *day, int ticks); // bit per newly completed lot
+LotMask day_build_step(FirstDay *day, int ticks); // bit per newly completed lot
 int day_skip_cost(const FirstDay *day, int lot);
 bool day_skip_build(FirstDay *day, int lot);
 bool day_send_builder(FirstDay *day, int lot);
@@ -619,7 +632,7 @@ bool unit_accepts_food(int unit_id, int food); // catalog/units.tsv ID, not Resi
 bool day_hungry(const FirstDay *day, int who);
 bool day_timed_wish(const FirstDay *day, int who);
 int day_wish_wait_limit(const FirstDay *day, int foods); // maximum ticks for a saved menu
-unsigned day_wish_step(FirstDay *day, int ticks); // bit per refreshed resident
+uint64_t day_wish_step(FirstDay *day, int ticks); // bit per refreshed resident
 Payout day_offer(const FirstDay *day, int who);
 int meal_coins(int food);
 int meal_fullness(int food); // Production ticks before the 1–3 second wish delay.

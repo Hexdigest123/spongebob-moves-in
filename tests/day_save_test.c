@@ -2567,11 +2567,11 @@ static void check_school(FirstDay day)
     day_school_step(&day, 1, true);
     roundtrip_arrivals(&day);
     read_save(data, BBDM_SIZE, "BBDM");
-    CHECK(day.school.members == ((1 << PUFF) | (1 << SPONGEBOB)));
+    CHECK(day.school.members == (resident_bit(PUFF) | resident_bit(SPONGEBOB)));
     CHECK(day.school.travel == CLASS_TRAVEL - 1);
     reject_field(data, BBDM_SIZE, CLASS_JOB, CLASS_COUNT);
     reject_field(data, BBDM_SIZE, CLASS_JOB + 4, 0);
-    reject_field(data, BBDM_SIZE, CLASS_JOB + 4, 1 << RESIDENT_COUNT);
+    reject_field(data, BBDM_SIZE, CLASS_JOB + 4, 1 << 30);
     reject_field(data, BBDM_SIZE, CLASS_JOB + 8, CLASS_TRAVEL + 1);
     CHECK(saved_field(data, CLASS_JOB + 12) == HOUR_TICKS);
     reject_field(data, BBDM_SIZE, CLASS_JOB + 12, HOUR_TICKS - 1);
@@ -2603,7 +2603,7 @@ static void check_school(FirstDay day)
     CHECK(day_school_start(&day, FIELD_TRIP, guests));
     day_school_step(&day, 13, false);
     roundtrip_arrivals(&day);
-    CHECK(day.school.members == (guests | (1 << PUFF)));
+    CHECK(day.school.members == ((uint64_t)guests | resident_bit(PUFF)));
     CHECK(day.cooldown[PUFF] == ACTIVITY_COOLDOWN_TICKS);
     CHECK(day.school.cooldown[DRIVING - 1] == ACTIVITY_COOLDOWN_TICKS - 13);
     read_save(data, BBDM_SIZE, "BBDM");

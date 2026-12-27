@@ -333,7 +333,9 @@ static const DeedHand deed_hands[RESIDENT_COUNT] = {
     [MARTHA]        = { 266,1,11.5f, 77,  0},
     [TOMMY]         = { 384,1,12.1f, 85,  0},
     [BILL]          = { 238,1,12.6f, 85,  0},
-    [SQUILLIAM]     = {  68,2,11.6f, 36, 46}
+    [SQUILLIAM]     = {  68,2,11.6f, 36, 46},
+    [KEVIN]         = {  48,4,11.6f, 76,  5},
+    [REG]           = { 895,1,10.8f, 40, 20}
 };
 
 bool good_deed_neighbor(int who)
@@ -655,13 +657,15 @@ void rig_mood(const Game *g, int who, const RigData *r, RigMatrix *pose)
                 m->m[1][3] += curious ? .045f : annoyed ? -.085f : happy ? .07f : 0;
             }
         } else if (eye) {
-            // Krabs, Larry, Sandy and Pearl have closed lids painted under
-            // the open eyes. Patrick and the three fish use the reverse.
-            bool open = !strcmp(name,"BN_EYEOPEN") || (who == PEARL && !strcmp(name,"BN_EYES_OPEN"));
+            // Krabs, Larry, Sandy, Pearl, Kevin and Reg have closed lids painted
+            // under the open eyes. Patrick and the plain fish use the reverse.
+            bool open = !strcmp(name,"BN_EYEOPEN") ||
+                        ((who == PEARL || who == REG) && !strcmp(name,"BN_EYES_OPEN"));
             if (open) {
                 if (blink) m->m[2][3] -= .65f;
                 else {
-                    m->m[2][3] = head.m[2][3]+(who == KRABS ? .088f : who == LARRY ? .135f : .032f);
+                    m->m[2][3] = head.m[2][3]+(who == KRABS ? .088f :
+                                               who == LARRY || who == REG ? .135f : .032f);
                     if (annoyed) {
                         float center = who == KRABS ? y+2.85f : m->m[1][3];
                         incline(m,x,center,1,0,.73f);

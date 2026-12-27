@@ -784,7 +784,7 @@ static const Vector2 figure_size[RESIDENT_COUNT] = {
     [PUFF]={78,78}, [BOT_RED]={54,62}, [BOT_GREEN]={54,62}, [BOT_BLUE]={54,62},
     [OFFICER_TALL]={40,88}, [OFFICER_SHORT]={46,74}, [NEPTUNE]={80,98}, [PEARL]={93,93},
     [GENE]={42,80}, [MAN_RAY]={82,94}, [FRANK]={39,78}, [MARTHA]={37,75}, [TOMMY]={37,75},
-    [BILL]={32,87}, [SQUILLIAM]={39,90}
+    [BILL]={32,87}, [SQUILLIAM]={39,90}, [KEVIN]={28,92}, [REG]={54,96}
 };
 
 static float ease(float start, float end, float frame)
@@ -1063,7 +1063,7 @@ static void resident_pose(const Game *g, const Art *art, int who, Rectangle box,
             Texture2D tex = resident_picture(art,&g->day,who,g->moods[who].face);
             draw_sprite(tex,picture_body(art,&g->day,who,tex,box),WHITE);
         } else if (who == PATRICK) draw_lift(g,art,box,WHITE,false);
-        else draw_routine(g,art,who,box,WHITE);
+        else draw_routine(g,art,who,box,fade(WHITE,opacity));
     } else {
         if (!doorway && hover_actor(g,who,box)) {
             const Shader *shader = art->cast->masking ? NULL : silhouette_shader();
@@ -1109,7 +1109,8 @@ static void residents(const Game *game, const Art *art, float depth, bool drawn[
         }
         if (who < 0) break;
         const Walker *w = &game->walkers[who];
-        bool doorway = w->phase == ENTER_HOUSE || w->phase == EXIT_HOUSE;
+        bool doorway = w->phase == ENTER_HOUSE || w->phase == EXIT_HOUSE ||
+                       (who == KEVIN && w->lifting && w->doorway < DOOR_TICKS);
         Rectangle box = resident_box(game, who);
         float base = box.y + box.height;
         if (base > depth) break;

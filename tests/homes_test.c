@@ -1,0 +1,1753 @@
+/* HEX-146 and HEX-295: Kevin opens his stand after 25 catches, and Reg guards
+ * the Salty Spitoon. Theirs are the first homes that a save keeps in the HOME
+ * part, and the first on the second page of the lists. For the residents who
+ * follow, most of this only takes another row in the two tables. */
+#include "editor.h"
+#include "ui/widgets.h"
+#include "core/city_internal.h"
+#include "core/day_codec.h"
+#include "core/elapsed.h"
+#include "core/level.h"
+#include "core/outfits.h"
+#include "core/preferences.h"
+#include "core/quests.h"
+#include "core/streets.h"
+#include "render/encounters.h"
+
+#include <limits.h>
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define CHECK(expr) do { if (!(expr)) { \
+    fprintf(stderr,"%s:%d: %s\n",__FILE__,__LINE__,#expr); exit(EXIT_FAILURE); \
+} } while (0)
+
+#define REJECT(day, field, value) do { \
+    FirstDay bad = (day); bad.field = (value); CHECK(!day_valid(&bad)); \
+} while (0)
+
+// Reach card_hint, which has no other way out than the pixels of a card.
+#include "ui/neighborhood.c"
+
+// Buildings.csv, Units.csv and Tasks.csv. Prices are ten times those in jelly.
+static const struct {
+    int who, lot, kind, price, coins, xp, first;
+    int build, rent_every, shift; // minutes
+    int work; // the phase of their job, indoors or out
+    Payout rent, pay;
+    const char *name, *job, *started;
+} homes[] = {
+    {KEVIN,KEVIN_LOT,JELLY_STAND,80000,10,10,SALAD,10,8*60,1,WORK_OUTSIDE,{60,5,0},{6,3,0},
+     "Kevin","Sell ointment","Kevin is heading to his stand to sell ointment."},
+    {REG,REG_LOT,SALTY_SPITOON,28000,0,10,BURGER,10,12*60,90,WORK_OUTSIDE,{70,6,0},{85,26,0},
+     "Reg","Keep out the weenies","Reg is heading to the Salty Spitoon to keep out the weenies."}
+};
+enum { HOMES = sizeof homes/sizeof *homes, MINUTE = 60*SIM_HZ };
+
+// Wishtables.csv 18 and 21, with a dish the desktop town knows for each one it doesn't.
+static const struct { int who, food; unsigned weight; } wishes[] = {
+    {KEVIN,SALAD,999999}, {KEVIN,JELLY_PATTY,999999}, {KEVIN,JELLIED_TOAST,999999}, {KEVIN,ORANGE_JUICE,999999},
+    {KEVIN,ORANGE_NUT,999999}, {KEVIN,SEA_SALT,999999}, {KEVIN,SALTY_BANANA,999999}, {KEVIN,BANANA_BREAD,999999},
+    {KEVIN,TOAST,10},
+    {REG,BURGER,999999}, {REG,KELP_FRIES,999999}, {REG,JELLY_PATTY,999999}, {REG,SALTY_BANANA,999999},
+    {REG,BANANA_BREAD,999999}, {REG,TOAST,10}
+};
+enum { WISHES = sizeof wishes/sizeof *wishes };
+
+static const char path[] = "homes-test.town1";
+
+static int build_time(int i) { return homes[i].build*MINUTE; }
+static int rent_time(int i) { return homes[i].rent_every*MINUTE; }
+static int shift_time(int i) { return homes[i].shift*MINUTE; }
+static int elsewhere(int i) { return homes[i].work == WORK_OUTSIDE ? WORK_INSIDE : WORK_OUTSIDE; }
+static int rent_left(const FirstDay *d, int i) { return d->household_rent[homes[i].who-FRANK]; }
+
+static int level_start(int level)
+{
+    int xp = 0;
+    while (town_level(xp).number < level) ++xp;
+    return xp;
+}
+
+static void put32(uint8_t *p, uint32_t v)
+{
+    for (int i = 0; i < 4; ++i) p[i] = (uint8_t)(v >> (8*i));
+}
+
+static uint32_t get32(const uint8_t *p)
+{
+    uint32_t v = 0;
+    for (int i = 0; i < 4; ++i) v |= (uint32_t)p[i] << (8*i);
+    return v;
+}
+
+static uint64_t get64(const uint8_t *p)
+{
+    return get32(p) | (uint64_t)get32(p+4) << 32;
+}
+
+static void sign(uint8_t *data, size_t size)
+{
+    uint32_t hash = 2166136261u;
+    for (size_t i = 0; i < size-4; ++i) hash = (hash ^ data[i])*16777619u;
+    put32(data+size-4,hash);
+}
+
+/* ---- towns --------------------------------------------------------------- */
+
+static void add(FirstDay *d, const Object *sites, int count)
+{
+    Town t;
+    CHECK(day_town(d,&t));
+    for (int i = 0; i < count; ++i) CHECK(day_build(d,&t,sites[i]));
+}
+
+// The opening minutes and the first neighbors.
+static FirstDay opening_town(void)
+{
+    static const Object sites[] = {{MOAI,10,1}, {ROCK_HOME,15,1}, {NET_STORE,12,5}};
+    FirstDay d;
+    Town t;
+    day_init(&d);
+    d.sectors = 0xffff;
+    CHECK(day_town(&d,&t) && day_build(&d,&t,(Object){PINEAPPLE,11,22}));
+    d.harvests = 63;
+    d.kitchen.coins = 20000;
+    d.kitchen.stock[BURGER] = 1;
+    CHECK(day_build(&d,&t,(Object){DAVE_HOME,20,21}) && day_deliver(&d,DAVE,0,NULL));
+    add(&d,&(Object){BAKERY,20,9},1);
+    CHECK(day_clear(&d,(Cell){26,9},0));
+    add(&d,sites,sizeof sites/sizeof *sites);
+    return d;
+}
+
+// Everybody who came before Kevin.
+static FirstDay full_town(void)
+{
+    static const Object sites[] = {
+        {JUDY_HOME,24,13}, {HARRY_HOME,26,13}, {JAIL,9,9}, {GOO_SIGN,16,4}, {CINEMA,23,17}, {TREEDOME,18,0},
+        {POLICE_STATION,25,0}, {ANCHOR_HOME,28,0}, {BOATING_SCHOOL,0,9}, {PUFF_HOME,0,16},
+        {MUSEUM,0,20}, {CHUM_BUCKET,0,29}, {FLOWER_SHOP,31,0},
+        {FRANK_HOME,20,29}, {MARTHA_HOME,24,29}, {TOMMY_HOME,28,29}, {BILL_HOME,8,33}, {HAMMOCK,8,2}
+    };
+    FirstDay d = opening_town();
+    d.kitchen.xp = passport_xp(PASSPORT_LAST);
+    d.kitchen.coins = 500000;
+    add(&d,sites,sizeof sites/sizeof *sites);
+    d.larry_met = 1;
+    d.wishes[SQUIDWARD].served = 2;
+    for (int step = 0; step < QUEST_STEPS; ++step) CHECK(day_quest_claim(&d,QUEST_STEPS*PEACE_AT_LAST+step,NULL));
+    add(&d,&(Object){TOWER_HOME,12,33},1);
+    d.newcomer_line[0] = d.newcomer_line[1] = LINES_DONE;
+    CHECK(day_valid(&d) && day_present(&d,SQUILLIAM));
+    return d;
+}
+
+// The first free place, row by row.
+static Object spot(const FirstDay *d, int kind, int facing)
+{
+    Town t;
+    CHECK(day_town(d,&t));
+    for (int y = 0; y < TOWN_SIZE; ++y)
+        for (int x = 0; x < TOWN_SIZE; ++x)
+            if (day_check_facing(d,&t,(Object){kind,x,y},-1,facing) == PLACE_OK) return (Object){kind,x,y};
+    CHECK(!"No room for another building");
+    return (Object){0};
+}
+
+// Fulfil what they ask for, but build nothing yet.
+static void welcome(FirstDay *d)
+{
+    d->fishing_seed = 1;
+    d->fishing_done = KEVIN_CATCHES;
+    if (town_level(d->kitchen.xp).number < REG_LEVEL) d->kitchen.xp = level_start(REG_LEVEL);
+    d->kitchen.coins = 500000;
+    CHECK(day_valid(d));
+}
+
+static FirstDay settled(FirstDay d)
+{
+    welcome(&d);
+    for (int i = 0; i < HOMES; ++i) {
+        Object site = spot(&d,homes[i].kind,0);
+        CHECK(day_unlocked(&d,homes[i].lot));
+        add(&d,&site,1);
+        CHECK(day_present(&d,homes[i].who));
+    }
+    CHECK(day_valid(&d));
+    return d;
+}
+
+/* ---- the file ------------------------------------------------------------ */
+
+enum { NUMBER, AT_X, AT_Y, FACING, FLAGS, BUILD_LEFT, RENT_LEFT, FOOD, WAIT, SERVED, AGE, VISIT,
+       WORK_PHASE, WORK_LEFT, WORK_DONE, WORK_REST, WORDS, RECORD = 4*WORDS };
+enum { AT_SEAM = 1, IN_CLASS = 2 };
+
+// Where the records begin. HOME is the last part, and it fills the file up to the checksum.
+static size_t records(const uint8_t *data, size_t size, int *count)
+{
+    CHECK(!memcmp(data,"BBF1",4));
+    size_t at = 8+get32(data+4);
+    uint32_t parts = get32(data+at);
+    for (at += 4; memcmp(data+at,"HOME",4); at += 8+get32(data+at+4)) CHECK(--parts);
+    CHECK(parts == 1 && at+8+get32(data+at+4)+4 == size && !(get32(data+at+4)%RECORD));
+    if (count) *count = (int)(get32(data+at+4)/RECORD);
+    return at+8;
+}
+
+static bool same(const FirstDay *a, const FirstDay *b)
+{
+    return !memcmp(a->lots,b->lots,sizeof a->lots) && a->lot_flips == b->lot_flips &&
+           a->lot_backs == b->lot_backs && a->seam_lots == b->seam_lots &&
+           !memcmp(a->construction,b->construction,sizeof a->construction) && a->builder == b->builder &&
+           branch_sites_equal(a->branch_sites,b->branch_sites) &&
+           !memcmp(a->household_rent,b->household_rent,sizeof a->household_rent) &&
+           !memcmp(a->wishes,b->wishes,sizeof a->wishes) && !memcmp(a->wish_age,b->wish_age,sizeof a->wish_age) &&
+           !memcmp(a->visits,b->visits,sizeof a->visits) && !memcmp(a->work,b->work,sizeof a->work) &&
+           !memcmp(a->work_done,b->work_done,sizeof a->work_done) &&
+           !memcmp(a->cooldown,b->cooldown,sizeof a->cooldown) && a->school.members == b->school.members &&
+           !memcmp(&a->lagoon,&b->lagoon,sizeof a->lagoon) && !memcmp(&a->request,&b->request,sizeof a->request) &&
+           !memcmp(&a->kitchen,&b->kitchen,sizeof a->kitchen) && a->outfits == b->outfits &&
+           a->outfits_worn == b->outfits_worn && !memcmp(&a->critic,&b->critic,sizeof a->critic) &&
+           a->fishing_done == b->fishing_done && day_population(a) == day_population(b);
+}
+
+static int placed(const FirstDay *d)
+{
+    int count = 0;
+    for (int i = 0; i < HOMES; ++i) count += day_placed(d,homes[i].lot);
+    return count;
+}
+
+// Every stage must come back from a plain Story slot as it was, with one record for each home.
+static void reload(FirstDay *d)
+{
+    uint8_t before[DAY_SAVE_BYTES], after[DAY_SAVE_BYTES];
+    size_t size = day_encode(d,before);
+    bool parts = placed(d) || d->outfits || d->critic.phase || d->critic.done;
+    CHECK(size && (memcmp(before,"BBF1",4) == 0) == parts);
+    if (placed(d)) {
+        int count;
+        records(before,size,&count);
+        CHECK(count == placed(d));
+    }
+    FirstDay back;
+    CHECK(day_save(d,path) && day_load(&back,path) && !remove(path));
+    CHECK(day_encode(&back,after) == size && !memcmp(before,after,size));
+    CHECK(same(&back,d));
+    *d = back;
+}
+
+/* ---- arrival, rent, work and wishes -------------------------------------- */
+
+static void absent(FirstDay d, int i)
+{
+    int who = homes[i].who;
+    CHECK(day_valid(&d) && !day_present(&d,who) && !day_hungry(&d,who) && !day_timed_wish(&d,who));
+    CHECK(rent_left(&d,i) == rent_time(i) && day_rent_left(&d,who) == -1);
+    CHECK(d.wishes[who].food == homes[i].first && !day_take_rent(&d,who));
+    CHECK(!day_work_unlocked(&d,who) && !day_work_start(&d,who) && !school_guest(&d,who));
+    CHECK(!day_lagoon_visit(&d,who));
+    REJECT(d,household_rent[who-FRANK],rent_time(i)-1);
+    REJECT(d,visits[who],-1);
+    REJECT(d,wishes[who].food,homes[i].first == TOAST ? BURGER : TOAST);
+    REJECT(d,wishes[who].served,1);
+    REJECT(d,wishes[who].wait,1);
+    REJECT(d,wish_age[who],1);
+    REJECT(d,work[who].phase,WORK_GOING);
+    REJECT(d,work_done[who],1);
+    REJECT(d,cooldown[who],1);
+}
+
+static void locked(FirstDay d, int i)
+{
+    Town t;
+    d.kitchen.coins = 500000;
+    CHECK(day_town(&d,&t) && !day_unlocked(&d,homes[i].lot));
+    CHECK(!day_begin_build(&d,&t,spot(&d,homes[i].kind,0),0));
+    absent(d,i);
+}
+
+static void catch_one(FirstDay *d, bool fields)
+{
+    int before = d->fishing_done;
+    memset(d->cooldown,0,sizeof d->cooldown);
+    CHECK(fields ? day_fields_start(d,SPONGEBOB,false) : day_fish_start(d,SPONGEBOB,false));
+    while (d->trips[day_trip(d,SPONGEBOB)].ticks > 0) fishing_step(d,SIM_HZ);
+    CHECK(d->fishing_done == before && day_fish_claim(d,SPONGEBOB,NULL) && d->fishing_done == before+1);
+}
+
+// Kevin only counts collected catches, from the Net Store and from the Fields.
+static void catches(void)
+{
+    FirstDay d = opening_town(), expert = d;
+    CHECK(town_level(d.kitchen.xp).number < 10);
+    expert.kitchen.xp = passport_xp(PASSPORT_LAST); // No level makes up for them.
+    locked(expert,0);
+    for (int n = 0; n < KEVIN_CATCHES; ++n) {
+        locked(d,0);
+        catch_one(&d,n%2);
+        if (n) continue;
+        Object field = spot(&d,FIELDS_SIGN,0);
+        add(&d,&field,1);
+    }
+    CHECK(d.fishing_done == 25 && town_level(d.kitchen.xp).number < 10 && day_unlocked(&d,KEVIN_LOT));
+    reload(&d);
+    CHECK(day_unlocked(&d,KEVIN_LOT));
+}
+
+// Moving the house or starting the game again must not pay for the opening
+// a second time or put the rent forward.
+static void once(FirstDay d, int i)
+{
+    Town t;
+    int lot = homes[i].lot, xp = d.kitchen.xp, coins = d.kitchen.coins, left = rent_left(&d,i);
+    CHECK(day_town(&d,&t));
+    for (int facing = 0; facing < 4; ++facing) {
+        Object to = spot(&d,homes[i].kind,facing);
+        CHECK(day_move_facing(&d,&t,day_lot_index(&d,lot),(Cell){to.x,to.y},facing));
+        CHECK(!day_move_facing(&d,&t,day_lot_index(&d,lot),(Cell){to.x,to.y},4));
+        reload(&d);
+        CHECK(day_town(&d,&t) && !day_build_step(&d,INT_MAX) && !day_skip_build(&d,lot) && !day_unlocked(&d,lot));
+        int index = day_lot_index(&d,lot);
+        CHECK(t.objects[index].kind == homes[i].kind && t.objects[index].x == to.x && t.objects[index].y == to.y);
+        CHECK(t.flipped[index] == facing && day_lot_facing(&d,lot) == facing);
+        CHECK(!day_begin_build(&d,&t,spot(&d,homes[i].kind,0),0) && day_present(&d,homes[i].who));
+        CHECK(d.kitchen.xp == xp && d.kitchen.coins == coins && rent_left(&d,i) == left);
+    }
+}
+
+static void build(FirstDay *d, int i)
+{
+    Town t;
+    CHECK(day_town(d,&t));
+    int who = homes[i].who, lot = homes[i].lot, xp = d->kitchen.xp, people = day_population(d);
+    Object site = spot(d,homes[i].kind,3);
+    CHECK(day_unlocked(d,lot));
+    d->kitchen.coins = homes[i].price-1;
+    CHECK(!day_begin_build(d,&t,site,3));
+    ++d->kitchen.coins;
+    reload(d);
+    CHECK(day_begin_build(d,&t,site,3) && !d->kitchen.coins && !day_unlocked(d,lot));
+    CHECK(d->construction[lot] == build_time(i) && day_skip_cost(d,lot) == 2*homes[i].build);
+    CHECK(day_population(d) == people && day_lot_facing(d,lot) == 3);
+    CHECK(!day_begin_build(d,&t,spot(d,homes[i].kind,0),0));
+    absent(*d,i);
+    REJECT(*d,construction[lot],build_time(i)+1);
+    // Patrick helps out, and his site is a lot that only the part describes.
+    CHECK(day_send_builder(d,lot));
+    reload(d);
+    CHECK(d->builder == -(lot+1));
+    d->builder = lot+1;
+    reload(d);
+    CHECK(d->builder == lot+1);
+    d->builder = 0;
+    FirstDay skip = *d;
+    skip.jelly = 2*homes[i].build;
+    CHECK(day_skip_build(&skip,lot) && !skip.jelly && day_present(&skip,who));
+    CHECK(!day_skip_build(&skip,lot) && day_valid(&skip) && skip.kitchen.xp == xp+homes[i].xp);
+
+    CHECK(!day_build_step(d,build_time(i)-1));
+    absent(*d,i);
+    reload(d);
+    // The last tick can also pass while the game is closed, or with a full wallet.
+    LotMask opened = lot_bit(lot);
+    FirstDay away = *d, rich = *d;
+    away.saved_at = 1;
+    away.saved_fast = true;
+    CHECK(day_elapsed(&away,2) == opened && rent_left(&away,i) == rent_time(i)-19 && day_valid(&away));
+    CHECK(away.kitchen.xp == xp+homes[i].xp && away.kitchen.coins == homes[i].coins);
+    rich.kitchen.coins = INT_MAX;
+    CHECK((day_build_step(&rich,1) == 0) == (homes[i].coins > 0) && day_valid(&rich));
+    CHECK(day_build_step(d,1) == opened && !day_build_step(d,1) && !day_build_step(d,INT_MAX));
+    CHECK(day_present(d,who) && day_population(d) == people+1 && day_valid(d) && !d->visits[who]);
+    CHECK(d->kitchen.xp == xp+homes[i].xp && d->kitchen.coins == homes[i].coins);
+    CHECK(day_rent_left(d,who) == rent_time(i) && day_timed_wish(d,who));
+    reload(d);
+    once(*d,i);
+    // The town can already make the first dish.
+    CHECK(d->wishes[who].food == homes[i].first && day_recipe(d,homes[i].first));
+    d->kitchen.stock[homes[i].first] = 1;
+    CHECK(day_hungry(d,who) && day_deliver(d,who,0,NULL) && !day_deliver(d,who,0,NULL));
+    CHECK(d->wishes[who].served == 1 && day_valid(d));
+    reload(d);
+}
+
+static void arrivals(void)
+{
+    // Saved files count residents and lots by these numbers.
+    CHECK(SQUILLIAM == 24 && KEVIN == 25 && REG == 26 && SQUILLIAM_LOT == 56 && KEVIN_LOT == 57 && REG_LOT == 58);
+    CHECK(FULL_TOWN == 17 && passport_goal(PASSPORT_LAST)->subject == 17);
+    CHECK(footprints[JELLY_STAND].w == 4 && footprints[JELLY_STAND].h == 4);
+    CHECK(footprints[SALTY_SPITOON].w == 2 && footprints[SALTY_SPITOON].h == 2);
+    CHECK(!is_household(KEVIN) && !is_household(REG));
+    for (int i = 0; i < HOMES; ++i) {
+        int who = homes[i].who, lot = homes[i].lot;
+        CHECK(day_tenant(lot) == who && day_home_lot(who) == lot && lot_kinds[lot] == homes[i].kind);
+        CHECK(!strcmp(resident_names[who],homes[i].name) && lot_prices[lot] == homes[i].price);
+        CHECK(build_ticks(lot) == build_time(i) && !newcomer_lines(who));
+        CHECK(catalog_rotatable(homes[i].kind) && !catalog_placeable(homes[i].kind)); // Story only
+        for (int tab = 0; tab < TAB_COUNT; ++tab)
+            for (int slot = 0; slot < TAB_SIZE; ++slot) CHECK(catalog_item(tab,slot) != homes[i].kind);
+    }
+    catches();
+    // Reg needs the level and somewhere to get his dinner.
+    FirstDay d;
+    Town t;
+    day_init(&d);
+    d.sectors = 0xffff;
+    CHECK(day_town(&d,&t) && day_build(&d,&t,(Object){PINEAPPLE,11,22}));
+    d.kitchen.xp = passport_xp(PASSPORT_LAST);
+    locked(d,1);
+    d = opening_town();
+    d.kitchen.xp = level_start(REG_LEVEL)-1;
+    locked(d,1);
+    ++d.kitchen.xp;
+    CHECK(REG_LEVEL == 21 && day_unlocked(&d,REG_LOT) && !day_unlocked(&d,KEVIN_LOT));
+    // Neither of them needs the other.
+    FirstDay alone = d;
+    build(&alone,1);
+    REJECT(alone,kitchen.xp,level_start(REG_LEVEL)-1);
+    REJECT(alone,construction[BAKERY_LOT],1);
+    d.kitchen.xp = 0;
+    d.fishing_done = KEVIN_CATCHES;
+    d.fishing_seed = 1;
+    build(&d,0);
+    REJECT(d,fishing_done,KEVIN_CATCHES-1);
+    int people = day_population(&d);
+    d.kitchen.xp = level_start(REG_LEVEL);
+    build(&d,1);
+    CHECK(people == 6 && day_population(&d) == 7);
+    // They also find a town where everyone else already lives.
+    d = full_town();
+    welcome(&d);
+    people = day_population(&d);
+    for (int i = 0; i < HOMES; ++i) build(&d,i);
+    CHECK(day_population(&d) == people+HOMES);
+}
+
+static void rent(FirstDay d)
+{
+    for (int i = 0; i < HOMES; ++i) CHECK(rent_left(&d,i) == rent_time(i));
+    for (int minutes = 30; minutes <= 24*60; minutes += 30) {
+        day_step(&d,30*MINUTE-1);
+        for (int i = 0; i < HOMES; ++i) CHECK(rent_left(&d,i) > 0 && !day_take_rent(&d,homes[i].who));
+        reload(&d);
+        day_step(&d,1);
+        for (int i = 0; i < HOMES; ++i) {
+            int who = homes[i].who, before[RESIDENT_COUNT-FRANK];
+            CHECK((day_rent_left(&d,who) == 0) == (minutes%homes[i].rent_every == 0));
+            if (minutes%homes[i].rent_every) continue;
+            CHECK(d.visits[who] == -1 && !day_work_start(&d,who));
+            memcpy(before,d.household_rent,sizeof before);
+            int xp = d.kitchen.xp;
+            d.kitchen.coins = INT_MAX-homes[i].rent.coins+1;
+            CHECK(!day_take_rent(&d,who) && !rent_left(&d,i) && d.kitchen.xp == xp);
+            d.kitchen.coins = 0;
+            CHECK(day_take_rent(&d,who) && !day_take_rent(&d,who));
+            CHECK(d.kitchen.coins == homes[i].rent.coins && d.kitchen.xp == xp+homes[i].rent.xp);
+            before[who-FRANK] = rent_time(i);
+            CHECK(!memcmp(before,d.household_rent,sizeof before) && day_valid(&d));
+            REJECT(d,household_rent[who-FRANK],-1);
+            REJECT(d,household_rent[who-FRANK],rent_time(i)+1);
+        }
+    }
+}
+
+static void jobs(FirstDay d)
+{
+    for (int i = 0; i < HOMES; ++i) {
+        int who = homes[i].who, shift = shift_time(i);
+        Payout pay = work_reward(who);
+        CHECK(!strcmp(work_name(who),homes[i].job) && work_duration(who) == shift && day_work_unlocked(&d,who));
+        CHECK(!memcmp(&pay,&homes[i].pay,sizeof pay));
+        // First they walk there. Only outdoors can a meal still reach them.
+        CHECK(day_work_start(&d,who) && !day_work_start(&d,who) && d.work[who].phase == WORK_GOING);
+        reload(&d);
+        day_work_abandon(&d,who);
+        CHECK(!d.cooldown[who] && day_work_start(&d,who) && day_work_enter(&d,who));
+        CHECK(d.work[who].phase == homes[i].work && d.work[who].ticks == shift && !day_lagoon_visit(&d,who));
+        CHECK(day_away(&d,who) == (homes[i].work == WORK_INSIDE));
+        REJECT(d,work[who].phase,elsewhere(i));
+        REJECT(d,work[who].ticks,shift+1);
+        REJECT(d,visits[who],1);
+    }
+    for (int i = 0; i < HOMES; ++i) {
+        int who = homes[i].who, shift = shift_time(i);
+        FirstDay own = d;
+        Payout paid;
+        own.kitchen.coins = 0;
+        day_advance(&own,shift-1,false);
+        CHECK(own.work[who].ticks == 1 && !day_work_claim(&own,who,NULL));
+        reload(&own);
+        CHECK(day_advance(&own,1,false) && own.work[who].phase == WORK_READY && !day_away(&own,who));
+        reload(&own);
+        int xp = own.kitchen.xp;
+        own.kitchen.coins = INT_MAX-homes[i].pay.coins+1;
+        CHECK(!day_work_claim(&own,who,NULL) && !own.work_done[who]);
+        own.kitchen.coins = 0;
+        CHECK(day_work_claim(&own,who,&paid) && !day_work_claim(&own,who,NULL) && own.work_done[who] == 1);
+        CHECK(!memcmp(&paid,&homes[i].pay,sizeof paid));
+        CHECK(own.kitchen.coins == paid.coins && own.kitchen.xp == xp+paid.xp);
+        CHECK(own.cooldown[who] == ACTIVITY_COOLDOWN_TICKS && !own.cooldown[COOLDOWN_SPAR] && !day_work_start(&own,who));
+        reload(&own);
+        for (int k = 0; k < HOMES; ++k) own.household_rent[homes[k].who-FRANK] = rent_time(k); // He could be due by now.
+        own.visits[who] = 0;
+        day_advance(&own,ACTIVITY_COOLDOWN_TICKS,false);
+        CHECK(day_work_start(&own,who) && day_valid(&own));
+    }
+}
+
+// Wait out one wish after the other. Nobody may get stuck on the same
+// impossible dish, even with nothing but Toast left to ask for.
+static void patience(FirstDay d, int who)
+{
+    d.wishes[who].wait = 0;
+    for (int n = 0; n < 60; ++n) {
+        int food = d.wishes[who].food;
+        CHECK(day_recipe(&d,food) && preference_weight(who,food));
+        d.wish_age[who] = WISH_TICKS-1;
+        CHECK((day_wish_step(&d,1) & resident_bit(who)) && !d.wish_age[who] && day_valid(&d));
+        CHECK(d.wishes[who].food != food || food == TOAST); // Only Toast can follow itself.
+    }
+}
+
+static void wish_cycle(void)
+{
+    for (int i = 0; i < HOMES; ++i)
+        for (int food = 0; food < FOOD_COUNT; ++food) {
+            unsigned weight = 0;
+            for (int n = 0; n < WISHES; ++n)
+                if (wishes[n].who == homes[i].who && wishes[n].food == food) weight = wishes[n].weight;
+            CHECK(preference_weight(homes[i].who,food) == weight);
+            CHECK(unit_accepts_food(resident_unit(homes[i].who),food) == (weight != 0));
+            CHECK(!gift_accepts(homes[i].who,food));
+        }
+    // The smallest town they can move to knows only a few of these dishes.
+    FirstDay d = settled(opening_town());
+    for (int i = 0; i < HOMES; ++i) patience(d,homes[i].who);
+
+    // Every dish on both tables, cooked and paid for.
+    d.kitchen.xp = level_start(30);
+    d.jelly_toast_made = 1;
+    d.kelp_harvests = recipes[KELP_FRIES].needs[FOOD_KELP]; // Fries need kelp that somebody has picked.
+    for (int who = KRABS; who <= SPONGEBOB; ++who) { // Two lessons. The first one brings the croutons.
+        d.wishes[who] = (Wish){TOAST,0,d.wishes[who].served};
+        ++d.kitchen.stock[TOAST];
+        CHECK(day_deliver(&d,who,d.wishes[who].served,NULL));
+        d.croutons_made = 1;
+    }
+    static const int places[] = {MARKET,JUICE_BAR,ICE_CREAM,ORANGE_TREE};
+    for (size_t n = 0; n < sizeof places/sizeof *places; ++n) {
+        Object site = spot(&d,places[n],0);
+        add(&d,&site,1);
+    }
+    for (int i = 0; i < HOMES; ++i) patience(d,homes[i].who);
+    for (int n = 0; n < WISHES; ++n) {
+        FirstDay own = d;
+        int who = wishes[n].who, food = wishes[n].food;
+        own.wishes[who].food = food;
+        own.wishes[who].wait = own.wish_age[who] = 0;
+        own.kitchen.stock[food] = 1;
+        CHECK(day_recipe(&own,food) && day_valid(&own));
+        reload(&own);
+        int served = own.wishes[who].served, coins = own.kitchen.coins, xp = own.kitchen.xp;
+        Payout paid, offer = day_offer(&own,who);
+        CHECK(offer.coins == meal_coins(food) && day_deliver(&own,who,served,&paid) && !own.kitchen.stock[food]);
+        CHECK(paid.coins == offer.coins && own.kitchen.coins == coins+paid.coins && own.kitchen.xp == xp+paid.xp);
+        CHECK(own.wishes[who].served == served+1 && own.wishes[who].wait > 0);
+        reload(&own);
+    }
+}
+
+/* ---- the HOME part ------------------------------------------------------- */
+
+static void refuse(const uint8_t *data, size_t size)
+{
+    FirstDay d = {.name="keep"};
+    uint8_t bad[DAY_SAVE_BYTES+RECORD];
+    memcpy(bad,data,size);
+    sign(bad,size);
+    CHECK(!day_decode(&d,bad,size) && !strcmp(d.name,"keep"));
+}
+
+static void refuse_word(const uint8_t *data, size_t size, size_t at, uint32_t value)
+{
+    uint8_t bad[DAY_SAVE_BYTES];
+    memcpy(bad,data,size);
+    CHECK(get32(bad+at) != value);
+    put32(bad+at,value);
+    refuse(bad,size);
+}
+
+// The same town before any of them moved in.
+static FirstDay without(FirstDay d)
+{
+    FirstDay first;
+    day_init(&first);
+    for (int i = 0; i < HOMES; ++i) {
+        int who = homes[i].who, lot = homes[i].lot;
+        d.lots[lot] = (Cell){-1,-1};
+        d.lot_flips &= ~lot_bit(lot);
+        d.lot_backs &= ~lot_bit(lot);
+        d.seam_lots &= ~lot_bit(lot);
+        d.construction[lot] = d.visits[who] = d.wish_age[who] = d.work_done[who] = d.cooldown[who] = 0;
+        d.household_rent[who-FRANK] = first.household_rent[who-FRANK];
+        d.wishes[who] = first.wishes[who];
+        d.work[who] = (IndoorJob){0};
+    }
+    return d;
+}
+
+/* What the game wrote for three of these towns before anybody from Kevin on
+ * existed: format, size and the checksum that covers all of it. */
+static void old_bytes(void)
+{
+    static const struct { char magic[5]; size_t size; uint32_t sum; } originals[] = {
+        {"BBD6",1061,0x939bc0d6}, {"BBEF",6915,0xb8e1e79a}, {"BBF1",6947,0xadb3d29e}
+    };
+    FirstDay towns[3] = {opening_town(),full_town(),full_town()};
+    CHECK(outfit_earn(&towns[2],OUTFIT_SANTA) && outfit_wear(&towns[2],SPONGEBOB,OUTFIT_SANTA));
+    for (int n = 0; n < 3; ++n) {
+        uint8_t data[DAY_SAVE_BYTES], image[DAY_SAVE_BYTES], more[DAY_SAVE_BYTES];
+        size_t size = day_encode(&towns[n],data);
+        CHECK(size == originals[n].size && !memcmp(data,originals[n].magic,4) && get32(data+size-4) == originals[n].sum);
+        reload(&towns[n]);
+        // The two homes leave the image alone. They only add a part behind it.
+        FirstDay d = settled(towns[n]), plain = without(d);
+        size_t whole = day_encode(&d,more), old = day_encode_image(&plain,image);
+        int count;
+        size_t at = records(more,whole,&count);
+        CHECK(count == HOMES && get32(more+4) == old && !memcmp(more+8,image,old));
+        CHECK(at == 8+old+4+(d.outfits ? 16 : 0)+8 && whole == at+HOMES*RECORD+4);
+        if (d.outfits) CHECK(!memcmp(more+8+old+4,"OUTF",4));
+        reload(&d);
+        if (!d.outfits) continue;
+        // The parts have one order.
+        memcpy(data,more,whole);
+        memcpy(data+8+old+4,more+at-8,8+HOMES*RECORD);
+        memcpy(data+8+old+4+8+HOMES*RECORD,more+8+old+4,16);
+        refuse(data,whole);
+    }
+}
+
+static void format(FirstDay d)
+{
+    CHECK(DAY_PART_BYTES >= 8+4+16+24+8+RECORD*(RESIDENT_COUNT-KEVIN)+4);
+    Town t;
+    CHECK(day_town(&d,&t));
+    for (int i = 0; i < HOMES; ++i) {
+        int who = homes[i].who;
+        Object to = spot(&d,homes[i].kind,3-i%4);
+        CHECK(day_move_facing(&d,&t,day_lot_index(&d,homes[i].lot),(Cell){to.x,to.y},3-i%4));
+        d.wishes[who].served = 3+i;
+        d.wishes[who].wait = 41+i;
+        d.household_rent[who-FRANK] = 12345+i;
+        d.work_done[who] = 6+i;
+        CHECK(day_work_start(&d,who) && day_work_enter(&d,who));
+        d.work[who].ticks -= 7+i;
+    }
+    uint8_t data[DAY_SAVE_BYTES], bad[DAY_SAVE_BYTES+RECORD];
+    int count;
+    const size_t size = day_encode(&d,data), first = records(data,size,&count);
+    CHECK(count == HOMES);
+    for (int i = 0; i < HOMES; ++i) {
+        const uint8_t *p = data+first+i*RECORD;
+        int who = homes[i].who, lot = homes[i].lot;
+        const int words[] = {who,d.lots[lot].x,d.lots[lot].y,3-i%4,0,0,12345+i,d.wishes[who].food,41+i,3+i,
+                             d.wish_age[who],d.visits[who],homes[i].work,shift_time(i)-7-i,6+i,d.cooldown[who]};
+        CHECK(sizeof words == RECORD);
+        for (int n = 0; n < WORDS; ++n) CHECK((int32_t)get32(p+4*n) == words[n]);
+    }
+
+    // One wrong word at a time, with a correct checksum.
+    for (int i = 0; i < HOMES; ++i) {
+        size_t record = first+(size_t)i*RECORD;
+        const struct { int word; uint32_t value; } faults[] = {
+            {NUMBER,0}, {NUMBER,SQUILLIAM}, {NUMBER,(uint32_t)homes[(i+1)%HOMES].who}, {NUMBER,UINT32_MAX},
+            {NUMBER,RESIDENT_COUNT}, {NUMBER,RESIDENT_COUNT+1}, // Someone from a newer build.
+            {AT_X,TOWN_SIZE}, {AT_X,UINT32_MAX}, {AT_Y,(uint32_t)-2}, {AT_Y,INT32_MAX}, {AT_Y,(uint32_t)INT32_MIN},
+            {FACING,4}, {FACING,UINT32_MAX}, {FLAGS,AT_SEAM}, {FLAGS,IN_CLASS}, {FLAGS,4}, {FLAGS,UINT32_MAX},
+            {BUILD_LEFT,UINT32_MAX}, {BUILD_LEFT,(uint32_t)build_time(i)+1},
+            {BUILD_LEFT,1}, // The door has already opened: a wish was served.
+            {RENT_LEFT,UINT32_MAX}, {RENT_LEFT,(uint32_t)rent_time(i)+1},
+            {FOOD,LIMEADE}, {FOOD,FOOD_COUNT}, {FOOD,UINT32_MAX}, {WAIT,UINT32_MAX}, {WAIT,INT32_MAX},
+            {SERVED,0}, {SERVED,UINT32_MAX}, {AGE,WISH_TICKS}, {AGE,UINT32_MAX},
+            {VISIT,VISIT_TICKS+1}, {VISIT,(uint32_t)-TRIP_LIMIT-1}, {WORK_PHASE,(uint32_t)elsewhere(i)}, {WORK_PHASE,99},
+            {WORK_LEFT,(uint32_t)shift_time(i)+1}, {WORK_LEFT,UINT32_MAX}, {WORK_DONE,UINT32_MAX},
+            {WORK_REST,ACTIVITY_COOLDOWN_TICKS+1}, {WORK_REST,UINT32_MAX}
+        };
+        for (size_t n = 0; n < sizeof faults/sizeof *faults; ++n)
+            refuse_word(data,size,record+4*(size_t)faults[n].word,faults[n].value);
+        memcpy(bad,data,size); // A record without a home has nothing to say.
+        put32(bad+record+4*AT_X,UINT32_MAX);
+        put32(bad+record+4*AT_Y,UINT32_MAX);
+        refuse(bad,size);
+        put32(bad+record+4*FLAGS,AT_SEAM); // Nor does a plain Story know signed land.
+        refuse(bad,size);
+    }
+    memcpy(bad,data,size); // Two homes can't share a tile, and records come in resident order.
+    memcpy(bad+first+RECORD+4,data+first+4,8);
+    refuse(bad,size);
+    memcpy(bad+first,data+first+RECORD,RECORD);
+    memcpy(bad+first+RECORD,data+first,RECORD);
+    refuse(bad,size);
+    memcpy(bad,data,first+RECORD); // Twice the same resident.
+    memcpy(bad+first+RECORD,data+first,RECORD);
+    refuse(bad,size);
+
+    // The part ends where its records end, and there is only one.
+    size_t header = first-8;
+    refuse_word(data,size,header,get32((const uint8_t *)"HOMF"));
+    refuse_word(data,size,header+4,0);
+    refuse_word(data,size,header+4,HOMES*RECORD-4);
+    refuse_word(data,size,header+4,HOMES*RECORD+4);
+    refuse_word(data,size,header+4,UINT32_MAX);
+    refuse_word(data,size,header-4,0);
+    refuse_word(data,size,header-4,2);
+    for (size_t less = 4; less < (size_t)HOMES*RECORD; less += 4) {
+        memcpy(bad,data,size-less); // Cut off, once with the old length and once with the new one.
+        refuse(bad,size-less);
+        put32(bad+header+4,(uint32_t)(HOMES*RECORD-less));
+        if (less%RECORD) refuse(bad,size-less);
+    }
+    memcpy(bad,data,size-4);
+    memcpy(bad+size-4,data+header,8+HOMES*RECORD);
+    put32(bad+header-4,2);
+    refuse(bad,size+8+HOMES*RECORD);
+
+    // Each of them alone. Without a record the home is absent and its resident as on the first day.
+    for (int i = 0; i < HOMES; ++i) {
+        memcpy(bad,data,first);
+        memcpy(bad+first,data+first+(size_t)i*RECORD,RECORD);
+        put32(bad+header+4,RECORD);
+        sign(bad,first+RECORD+4);
+        FirstDay one, none = without(d);
+        CHECK(day_decode(&one,bad,first+RECORD+4) && placed(&one) == 1 && day_present(&one,homes[i].who));
+        for (int k = 0; k < HOMES; ++k) if (k != i) absent(one,k);
+        one = without(one);
+        CHECK(same(&one,&none));
+    }
+}
+
+/* The image has room for one resident or one lot in some places: where Patrick
+ * works, who is on the beach, who placed an order. It can name someone whose
+ * home only the part describes, so nothing is checked before both are read. */
+static void named(FirstDay d, int pair)
+{
+    Town t;
+    Object sign_post = spot(&d,GOO_SIGN,0);
+    add(&d,&sign_post,1);
+    uint8_t data[DAY_SAVE_BYTES];
+    uint64_t outside = 0;
+    const int one = homes[pair].who, two = homes[pair+1].who;
+    for (int i = pair; i < pair+2; ++i) {
+        int who = homes[i].who;
+        FirstDay beach = d;
+        beach.wishes[who].wait = 0;
+        CHECK(day_lagoon_visit(&beach,who) && !day_hungry(&beach,who) && !day_work_start(&beach,who));
+        reload(&beach);
+        CHECK(beach.lagoon.visitor == who && day_step(&beach,LAGOON_TRAVEL) && day_hungry(&beach,who));
+        size_t size = day_encode(&beach,data);
+        CHECK(size && !day_decode(&(FirstDay){0},data+8,get32(data+4))); // The image alone is no town.
+        CHECK(day_lagoon_return(&beach) && day_valid(&beach));
+        // Orders take clouds that the pantry can fill right away.
+        d.wishes[who].wait = 0;
+        d.wishes[who].food = homes[i].first;
+        d.kitchen.stock[homes[i].first] = 2;
+        outside |= resident_bit(who);
+    }
+    TownRequest order = request_preview(&d,outside,NULL);
+    CHECK(order.line[0].who == one && order.line[1].who == two && day_request_accept(&d,outside,order));
+    reload(&d);
+    CHECK(day_encode(&d,data) && !day_decode(&(FirstDay){0},data+8,get32(data+4)));
+    CHECK(!memcmp(&d.request,&order,sizeof order));
+    CHECK(day_deliver(&d,one,d.wishes[one].served,NULL) && day_deliver(&d,two,d.wishes[two].served,NULL));
+    CHECK(request_progress(&d) == 2 && day_request_claim(&d,NULL) && day_valid(&d));
+
+    // Mrs. Puff takes three pupils, for the same reward as any three.
+    static const int campus[] = {BOATING_SCHOOL,PUFF_HOME,MUSEUM};
+    for (int i = 0; i < 3; ++i) {
+        Object site = spot(&d,campus[i],0);
+        add(&d,&site,1);
+    }
+    const uint64_t class = resident_bit(SQUIDWARD) | resident_bit(one) | resident_bit(two);
+    CHECK(day_town(&d,&t) && !day_school_start(&d,FIELD_TRIP,class | resident_bit(DAVE)));
+    CHECK(!day_school_start(&d,FIELD_TRIP,resident_bit(RESIDENT_COUNT)));
+    Payout three = school_reward(FIELD_TRIP,class);
+    Payout others = school_reward(FIELD_TRIP,resident_bit(DAVE) | resident_bit(PATRICK) | resident_bit(SPONGEBOB));
+    CHECK(!memcmp(&three,&others,sizeof three));
+    CHECK(day_school_start(&d,FIELD_TRIP,class) && school_busy(&d,one) && !day_work_start(&d,two));
+    reload(&d);
+    CHECK(d.school.members == (class | resident_bit(PUFF)));
+    int count;
+    size_t size = day_encode(&d,data), first = records(data,size,&count);
+    CHECK(count == HOMES && !day_decode(&(FirstDay){0},data+8,get32(data+4)));
+    for (int i = 0; i < HOMES; ++i)
+        CHECK(get32(data+first+(size_t)i*RECORD+4*FLAGS) == (i == pair || i == pair+1 ? IN_CLASS : 0));
+    // The image's own field for the class ends with Squilliam.
+    enum { CLASS_MEMBERS = 8+3899 };
+    CHECK(get32(data+CLASS_MEMBERS) == (1u << PUFF | 1u << SQUIDWARD));
+    put32(data+CLASS_MEMBERS,1u << PUFF | 1u << SQUIDWARD | 1u << one);
+    put32(data+first+(size_t)pair*RECORD+4*FLAGS,0);
+    sign(data+8,get32(data+4));
+    refuse(data,size);
+}
+
+// A file from a newer build has someone this one doesn't know. Leave it alone.
+static void newer_file(void)
+{
+    FirstDay d = settled(opening_town()), back = {.name="keep"};
+    uint8_t data[DAY_SAVE_BYTES], again[DAY_SAVE_BYTES+1];
+    size_t size = day_encode(&d,data), at = records(data,size,NULL)+(HOMES-1)*RECORD;
+    put32(data+at,RESIDENT_COUNT);
+    sign(data,size);
+    remove(path);
+    FILE *f = fopen(path,"wb");
+    CHECK(f && fwrite(data,1,size,f) == size && !fclose(f));
+    City *city = NULL;
+    CHECK(!day_load(&back,path) && day_read_file(&back,path) != STORY_SAVED && !city_slot_summary(&back,path));
+    CHECK(!city_slot_load(&city,path,1) && !city && !strcmp(back.name,"keep") && !day_save_slot(&d,path,true));
+    f = fopen(path,"rb");
+    CHECK(f && fread(again,1,sizeof again,f) == size && !fclose(f) && !memcmp(data,again,size) && !remove(path));
+}
+
+/* ---- City files ---------------------------------------------------------- */
+
+enum { HEADER = 44, LIMIT = DAY_SAVE_BYTES+65536 };
+static FirstDay day;
+static Town town;
+static City *city;
+static uint8_t saved[LIMIT];
+static size_t file_size, story; // The whole file and the Story save inside it.
+
+static size_t read_file(uint8_t *data)
+{
+    FILE *f = fopen(path,"rb");
+    CHECK(f);
+    size_t n = fread(data,1,LIMIT,f);
+    CHECK(n && feof(f) && !ferror(f) && !fclose(f));
+    return n;
+}
+
+static void write_file(const uint8_t *data, size_t n)
+{
+    FILE *f = fopen(path,"wb");
+    CHECK(f && fwrite(data,1,n,f) == n && !fclose(f));
+}
+
+static void land(int x, int y)
+{
+    CityQuote quote;
+    CHECK(city_quote(city,(Cell){x,y},&quote) && city_purchase(city,quote));
+}
+
+// Take a Story town into the City and buy the land around (-1,-1).
+static void settle(FirstDay start)
+{
+    day = start;
+    day.kitchen.coins = 10000000;
+    CHECK(day_save_slot(&day,path,true) && city_slot_load(&city,path,15));
+    CHECK(city_attach(city,&day) && day_town(&day,&town));
+    land(-1,0);
+    land(-1,-1);
+    land(0,-1);
+    for (int y = -1; y < 3; ++y)
+        for (int x = -1; x < 3; ++x) {
+            if (!city_obstacle(city,(Cell){x,y})) continue;
+            CHECK(city_clear(city,(Cell){x,y},0));
+            if (x < 0 || y < 0) day.outer_cleared = true;
+        }
+}
+
+static void leave(void)
+{
+    city_free(city);
+    city = NULL;
+    CHECK(!remove(path));
+}
+
+static void resume(const char *magic, const char *inside)
+{
+    uint8_t image[DAY_SAVE_BYTES], again[LIMIT];
+    FirstDay before = day, summary;
+    story = day_encode(&day,image);
+    CHECK(story && city_slot_save(city,path));
+    file_size = read_file(saved);
+    CHECK(!memcmp(saved,magic,4) && !memcmp(image,inside,4));
+    CHECK(get32(saved+4) == story && !memcmp(saved+HEADER,image,story));
+    if (magic[3] > '2') CHECK(get64(saved+HEADER+story) == day_seam_word(&day));
+    CHECK(city_slot_summary(&summary,path) && day_population(&summary) == day_population(&day));
+    CHECK(city_slot_load(&city,path,0) && city_attach(city,&day) && day_town(&day,&town));
+    CHECK(city_validate_layout(city,&town) && same(&before,&day));
+    CHECK(city_slot_save(city,path) && read_file(again) == file_size && !memcmp(again,saved,file_size));
+}
+
+// The running town keeps its state, and the file nobody understands stays as it is.
+static void reject(uint8_t *bad)
+{
+    static uint8_t after[LIMIT];
+    if (!memcmp(bad+HEADER,"BBF1",4)) sign(bad+HEADER,story);
+    sign(bad,file_size);
+    write_file(bad,file_size);
+    City *before = city;
+    FirstDay summary = {.name="keep"};
+    CHECK(!city_slot_summary(&summary,path) && !strcmp(summary.name,"keep"));
+    CHECK(!city_slot_load(&city,path,0) && city == before && city_story(city) == &day);
+    CHECK(!city_slot_save(city,path) && read_file(after) == file_size && !memcmp(after,bad,file_size));
+    write_file(saved,file_size);
+}
+
+static void reject_word(size_t at, uint32_t value)
+{
+    uint8_t bad[LIMIT];
+    memcpy(bad,saved,file_size);
+    CHECK(get32(bad+at) != value);
+    put32(bad+at,value);
+    reject(bad);
+}
+
+static void turn(int lot, Cell at, int facing)
+{
+    CHECK(day_move_facing(&day,&town,day_lot_index(&day,lot),at,facing) && city_sync_story(city,&town));
+    CHECK(city_at(city,at) == (CityId)(256+lot) && day_lot_facing(&day,lot) == facing);
+}
+
+// Build, finish and turn each house exactly at (-1,-1), which otherwise
+// means that a building is not in town. The City file keeps its format.
+static void corner(void)
+{
+    const Cell at = {-1,-1};
+    FirstDay start = full_town();
+    welcome(&start);
+    settle(start);
+    resume("BBC2","BBEF"); // Nothing new yet.
+    for (int i = 0; i < HOMES; ++i) {
+        int lot = homes[i].lot, count;
+        CHECK(city_check_story(city,&town,(Object){homes[i].kind,-1,-1},-1,3) == PLACE_OK);
+        CHECK(city_begin_build(city,&day,&town,(Object){homes[i].kind,-1,-1},3) && city_sync_story(city,&town));
+        CHECK(day.seam_lots == lot_bit(lot) && day_placed(&day,lot) && !day_seam_word(&day));
+        CHECK(day_send_builder(&day,lot));
+        resume("BBC3","BBF1");
+        CHECK(day.builder == -(lot+1));
+        day.builder = lot+1;
+        resume("BBC3","BBF1");
+        CHECK(day.builder == lot+1 && day.construction[lot] == build_time(i) && !day_present(&day,homes[i].who));
+        CHECK(day_build_step(&day,build_time(i)) == lot_bit(lot) && !day.builder);
+        size_t record = HEADER+records(saved+HEADER,story,&count)+(size_t)i*RECORD;
+        CHECK(count == i+1);
+        for (int facing = 0; facing < 4; ++facing) {
+            turn(lot,at,facing);
+            resume("BBC3","BBF1");
+            CHECK(day.seam_lots == lot_bit(lot) && day_present(&day,homes[i].who));
+            CHECK(get32(saved+record+4*NUMBER) == (uint32_t)homes[i].who && get64(saved+record+4*AT_X) == UINT64_MAX);
+            CHECK(get32(saved+record+4*FACING) == (uint32_t)facing && get32(saved+record+4*FLAGS) == AT_SEAM);
+            CHECK(!get64(saved+HEADER+story)); // The older mask has no bit for these lots.
+        }
+        // No other save path may keep or accept that claim.
+        CHECK(!day_save(&day,path) && !day_load(&(FirstDay){0},path));
+        CHECK(!day_decode(&(FirstDay){0},saved+HEADER,story));
+        reject_word(record+4*FLAGS,0);
+        reject_word(record+4*FLAGS,AT_SEAM | IN_CLASS);
+        reject_word(record+4*NUMBER,RESIDENT_COUNT);
+        for (int bit = 0; bit < 64; ++bit) // Nor can an older lot stand there.
+            reject_word(HEADER+story+(size_t)bit/32*4,1u << bit%32);
+        reject_word(28,0); // The signed parcels are gone.
+        // Outer land in every direction works like any other.
+        turn(lot,(Cell){-1,-5},i);
+        resume("BBC3","BBF1");
+        CHECK(!day.seam_lots && get32(saved+record+4*AT_Y) == (uint32_t)-5 && !get32(saved+record+4*FLAGS));
+        reject_word(record+4*FLAGS,AT_SEAM); // The mark belongs to one cell.
+        turn(lot,(Cell){-6,-6-3*i},i);
+        resume("BBC3","BBF1");
+    }
+    leave();
+}
+
+static void add_homes(size_t count)
+{
+    for (int y = 2*TOWN_SIZE-2; y >= TOWN_SIZE && city_home_count(city) < count; --y)
+        for (int x = TOWN_SIZE-2; x >= 0 && city_home_count(city) < count; --x)
+            if (city_house_buy(city,&town,(Cell){x,y},1)) city_houses_away(city,HOUSE_BUILD,false);
+    city_wishes_init(city);
+    CHECK(city_occupied_homes(city) == count);
+}
+
+static void build_home(int i)
+{
+    for (int y = 3; y < TOWN_SIZE; ++y)
+        for (int x = 0; x < TOWN_SIZE; ++x) {
+            Object site = {homes[i].kind,x,y};
+            if (city_check_story(city,&town,site,-1,i) != PLACE_OK) continue;
+            CHECK(city_begin_build(city,&day,&town,site,i) && city_sync_story(city,&town));
+            return;
+        }
+    CHECK(!"No room for another home");
+}
+
+// Builder targets, branch sites and paid pots are numbered from the lot count,
+// which has moved again. Stop a home and a second grill halfway and load both.
+static void sites(void)
+{
+    FirstDay start = full_town();
+    welcome(&start);
+    CHECK(passport_claim(&start,PASSPORT_LAST,NULL)); // "Full house" doesn't wait for the two.
+    settle(start);
+    land(3,4);
+    add_homes(5);
+    CivilianWish *wish = &city->homes[0].wish;
+    wish->served = 20;
+    wish->offer = 21;
+    wish->previous = wish->fallback;
+    resume("BBC6","BBEF");
+    const size_t old = HEADER+story, tail = file_size-old-4;
+    uint8_t before[LIMIT];
+    memcpy(before,saved+old,tail);
+    build_home(0);
+    resume("BBC6","BBF1"); // Only the Story save grows. Everything behind it stays.
+    CHECK(file_size == HEADER+story+tail+4 && !memcmp(saved+HEADER+story,before,tail));
+    CityId grill = 0;
+    for (int y = 0; y < TOWN_SIZE && !grill; ++y)
+        for (int x = 0; x < TOWN_SIZE && !grill; ++x)
+            if (city_branch_check(city,&town,GRILL,(Cell){x,y},0,0) == PLACE_OK)
+                grill = city_branch_buy(city,&town,GRILL,2,(Cell){x,y},0);
+    CHECK(grill && !city_work_slots(city,&day)); // Both workers are busy.
+    CHECK(!day_build_step(&day,100) && !city_branches_step(city,100,false) && city_send_builder(city,grill));
+    resume("BBC7","BBF1");
+    CHECK(day.builder == -branch_target(GRILL,2) && city_location(city,grill)->construction == SECOND_GRILL_BUILD-100);
+    CHECK(day.construction[KEVIN_LOT] == build_time(0)-100 && branch_sites_any(day.branch_sites));
+    day.builder = 0;
+    CHECK(day_send_builder(&day,KEVIN_LOT));
+    resume("BBC7","BBF1");
+    CHECK(day.builder == -(KEVIN_LOT+1) && !day_present(&day,KEVIN));
+    CHECK(day_build_step(&day,build_time(0)) == lot_bit(KEVIN_LOT));
+    CHECK(city_branches_step(city,SECOND_GRILL_BUILD,false) && !branch_sites_any(day.branch_sites));
+    build_home(1);
+    CHECK(day_build_step(&day,build_time(1)) == lot_bit(REG_LOT));
+    resume("BBC7","BBF1");
+    CHECK(day_present(&day,KEVIN) && day_present(&day,REG) && !day.builder && city_work_slots(city,&day) == 2);
+    leave();
+}
+
+/* ---- screens ------------------------------------------------------------- */
+
+static Game game;
+static Art art;
+
+static Action button_at(int x, int y, ActionType type)
+{
+    game.pointer = (Vector2){x,y};
+    Action hit = menus(&game,&art,false);
+    if (hit.type != type)
+        fprintf(stderr,"At (%d, %d), panel %d: expected action %d, got %d (%d)\n",
+                x,y,game.panel,type,hit.type,hit.value);
+    CHECK(hit.type == type);
+    return hit;
+}
+
+static void press(int x, int y, ActionType type)
+{
+    editor_action(&game,button_at(x,y,type));
+}
+
+static void act(ActionType type, int value)
+{
+    editor_action(&game,(Action){type,value});
+}
+
+static void play(FirstDay d)
+{
+    CHECK(day_valid(&d));
+    game_init(&game);
+    game.mode = STORY;
+    game.walk_seed = 146;
+    game.day = d;
+    CHECK(day_town(&game.day,&game.town));
+    story_camera(&game.camera);
+    story_neighbors(&game);
+}
+
+// Nine homes fill the first page. The pager sits in the tab below them.
+static void open_homes(int page)
+{
+    act(ACT_BUILD,0);
+    press(575,148,ACT_BUILD_PAGE);
+    press(400,650,ACT_BUILD_PAGE);
+    CHECK(game.panel == BUILD_PANEL && game.build_page == HOMES_PAGE);
+    button_at(496,650,ACT_BLOCK);
+    if (page) press(602,650,ACT_BUILD_PAGE);
+    CHECK(game.build_page == HOMES_PAGE+page);
+    if (game.build_page == MORE_HOMES_PAGE) button_at(602,650,ACT_BLOCK);
+}
+
+static Action card_at(int n, bool button, ActionType type)
+{
+    return button_at(139+341*(n%3)+(button ? 207 : 55),188+146*(n/3)+(button ? 113 : 60),type);
+}
+
+static void move_in(int i)
+{
+    FirstDay *d = &game.day;
+    int who = homes[i].who, lot = homes[i].lot, kind = homes[i].kind, xp = d->kitchen.xp;
+    int card = HOMES_PER_PAGE+i;
+    CHECK(!strcmp(card_hint(&game,lot,true),TextFormat("Welcome %s   +%d XP",homes[i].name,homes[i].xp)));
+    d->kitchen.coins = homes[i].price-1;
+    open_homes(card/HOMES_PER_PAGE);
+    card_at(card%HOMES_PER_PAGE,true,ACT_BLOCK);
+    ++d->kitchen.coins;
+    CHECK(card_at(card%HOMES_PER_PAGE,false,ACT_LOT).value == lot);
+    editor_action(&game,card_at(card%HOMES_PER_PAGE,true,ACT_LOT));
+    CHECK(game.panel == NO_PANEL && game.tool == PLACE && game.preview.kind == kind);
+    CHECK(placement_needs_work(&game) && construction_site(&game,kind) < 0);
+    game.preview = spot(d,kind,0);
+    game.pinned = true;
+    act(ACT_CONFIRM,0);
+    CHECK(!d->kitchen.coins && d->construction[lot] == build_time(i));
+    CHECK(construction_site(&game,kind) == lot && !day_present(d,who));
+
+    int index = day_lot_index(d,lot);
+    story_click(&game,index);
+    CHECK(game.panel == CONSTRUCTION_PANEL && game.construction_lot == lot);
+    game.cue = CUE_NONE;
+    story_build_step(&game,build_time(i));
+    CHECK(day_present(d,who) && resident_available(&game,who));
+    CHECK(!strcmp(game.message,TextFormat("%s moved in!",homes[i].name)));
+    CHECK(!game.arrivals && game.cue == CUE_READY && game.speech == SPEECH_NONE); // No film, no voice.
+    CHECK(d->kitchen.xp == xp+homes[i].xp && d->kitchen.coins == homes[i].coins);
+    CHECK(resident_box(&game,who).height > 80);
+    for (int n = 0; n < 3; ++n) story_milestone(&game,story_stage(d));
+    CHECK(game.panel == NO_PANEL && !game.pending_talk); // Nor a conversation.
+
+    // Rent waits at the front door.
+    story_click(&game,index);
+    CHECK(d->kitchen.coins == homes[i].coins && !strncmp(game.message,catalog[kind].name,strlen(catalog[kind].name)));
+    CHECK(strstr(game.message,"rent ready in"));
+    d->household_rent[who-FRANK] = 1;
+    CHECK(day_rent_step(d,1));
+    FirstDay paid = *d;
+    CHECK(day_take_rent(&paid,who));
+    story_click(&game,index);
+    CHECK(d->kitchen.coins == paid.kitchen.coins && d->kitchen.xp == paid.kitchen.xp && day_valid(d));
+    CHECK(!strncmp(game.message,"Rent collected!",15));
+
+    open_homes(card/HOMES_PER_PAGE);
+    CHECK(card_at(card%HOMES_PER_PAGE,false,ACT_MOVE).value == index); // One of each: now it only moves.
+    act(ACT_CLOSE,0);
+}
+
+static void cards(void)
+{
+    // Kevin's card counts along. Reg's names what he waits for.
+    FirstDay start = opening_town();
+    for (int n = 0; n <= 24; n += 12) {
+        start.fishing_done = n;
+        start.fishing_seed = 1;
+        play(start);
+        CHECK(!strcmp(card_hint(&game,KEVIN_LOT,false),TextFormat("%d of 25 catches",n)));
+        CHECK(!strcmp(card_hint(&game,REG_LOT,false),"Level 21 + Bakery"));
+        open_homes(1);
+        for (int i = 0; i < HOMES; ++i) {
+            card_at(i,true,ACT_BLOCK);
+            act(ACT_LOT,homes[i].lot);
+            CHECK(game.panel == BUILD_PANEL && game.tool == BROWSE);
+        }
+    }
+    CHECK(MORE_HOMES_PAGE == HOMES_PAGE+1);
+    press(496,650,ACT_BUILD_PAGE); // Back to the first page, or over to the shops.
+    CHECK(game.build_page == HOMES_PAGE);
+    press(850,650,ACT_BUILD_PAGE);
+    CHECK(game.build_page == 1);
+    act(ACT_BUILD_PAGE,MORE_HOMES_PAGE+1);
+    CHECK(game.build_page == 1);
+
+    welcome(&start);
+    start.newcomer_line[0] = LINES_DONE; // Bill has already asked about the Bakery.
+    play(start);
+    for (int i = 0; i < HOMES; ++i) move_in(i);
+}
+
+// Twenty-five names fill a page of the Level panel, fifteen pupils one of the roster.
+static void lists(void)
+{
+    play(settled(full_town()));
+    FirstDay *d = &game.day;
+    act(ACT_LEVEL,0);
+    CHECK(game.panel == LEVEL_PANEL && !game.level_page && RESIDENTS_PER_PAGE == 25);
+    for (int who = 0; who < RESIDENTS_PER_PAGE; ++who) {
+        Action hit = button_at(208+150*(who%5),269+28*(who/5),day_present(d,who) ? ACT_FOLLOW : ACT_BLOCK);
+        if (day_present(d,who)) CHECK(hit.value == who);
+    }
+    button_at(747,239,ACT_BLOCK);
+    press(853,239,ACT_LEVEL_PAGE);
+    CHECK(game.panel == LEVEL_PANEL && game.level_page == 1);
+    button_at(853,239,ACT_BLOCK);
+    for (int i = 0; i < HOMES; ++i) CHECK(button_at(208+150*(i%5),269+28*(i/5),ACT_FOLLOW).value == homes[i].who);
+    button_at(208+150*(HOMES%5),269+28*(HOMES/5),ACT_BLOCK);
+    act(ACT_LEVEL_PAGE,2);
+    act(ACT_LEVEL_PAGE,-1);
+    act(ACT_LEVEL_PAGE,INT_MAX);
+    CHECK(game.level_page == 1);
+    press(747,239,ACT_LEVEL_PAGE);
+    CHECK(!game.level_page);
+    act(ACT_LEVEL_PAGE,1);
+    press(208,269,ACT_FOLLOW);
+    CHECK(game.panel == NO_PANEL && game.following == KEVIN+1);
+    story_deselect(&game);
+    act(ACT_LEVEL,0);
+    CHECK(game.panel == LEVEL_PANEL && !game.level_page); // It opens where everybody knows their way.
+    act(ACT_CLOSE,0);
+
+    act(ACT_SCHOOL_PANEL,FIELD_TRIP);
+    CHECK(game.panel == SCHOOL_PANEL && PUPILS_PER_PAGE == 15);
+    act(ACT_CLASS_PAGE,school_roster_pages());
+    act(ACT_CLASS_PAGE,-1);
+    act(ACT_CLASS_PAGE,INT_MAX);
+    CHECK(!game.class_page);
+    for (int i = 0; i < HOMES; ++i) {
+        int at = 13+i;
+        Action hit = button_at(661+98*(at%5),243+58*(at/5),ACT_CLASS_GUEST);
+        CHECK(hit.value == homes[i].who);
+        editor_action(&game,hit);
+    }
+    CHECK(game.class_guests == (resident_bit(KEVIN) | resident_bit(REG)));
+    act(ACT_CLASS_START,FIELD_TRIP);
+    CHECK(d->school.kind == FIELD_TRIP && d->school.members == (resident_bit(PUFF) | resident_bit(KEVIN) | resident_bit(REG)));
+}
+
+/* ---- on the street ------------------------------------------------------- */
+
+// Everybody but one stays where he is, so that only the tested walk decides.
+static int mover;
+static void still(int who)
+{
+    mover = who;
+    for (int i = 0; i < RESIDENT_COUNT; ++i) game.walkers[i].rest = i == who ? 0 : INT_MAX/2;
+}
+
+// A change to the town makes the others plan again. Keep them where they are.
+static void rearranged(int kind)
+{
+    CHECK(story_layout_changed(&game,kind));
+    still(mover);
+}
+
+static void restart(int who)
+{
+    FirstDay d = game.day;
+    reload(&d);
+    play(d);
+    CHECK(game.panel == NO_PANEL);
+    still(who);
+}
+
+static void stand(int who, Cell c)
+{
+    CHECK(town_at(&game.town,footprints,c) < 0 && town_inside(c));
+    Walker *w = &game.walkers[who];
+    w->cell = c;
+    w->position = (Vector2){c.x,c.y};
+    w->phase = STROLL;
+    w->remaining = w->elapsed = w->rest = 0;
+}
+
+// Nobody but the two of them within six tiles of that place.
+static bool deserted(Cell c, Footprint f)
+{
+    for (int i = 0; i < RESIDENT_COUNT; ++i) {
+        Cell p = game.walkers[i].cell;
+        if (i != KEVIN && i != REG && day_present(&game.day,i) && p.x >= c.x-6 && p.x < c.x+f.w+6 && p.y >= c.y-6 && p.y < c.y+f.h+6) return false;
+    }
+    return true;
+}
+
+// Move a home to a place with free sand on all sides. The others go back to
+// their doorsteps first, so that nobody is in the way by chance.
+static Object clearing_for(int i, int facing)
+{
+    story_neighbors(&game);
+    still(mover);
+    FirstDay *d = &game.day;
+    int index = day_lot_index(d,homes[i].lot);
+    Object o = game.town.objects[index];
+    Footprint f = footprints[homes[i].kind];
+    for (o.y = 4; o.y < TOWN_SIZE-8; ++o.y)
+        for (o.x = 4; o.x < TOWN_SIZE-8; ++o.x) {
+            bool room = day_check_facing(d,&game.town,o,index,facing) == PLACE_OK && deserted((Cell){o.x,o.y},f);
+            for (int y = -4; room && y < f.h+4; ++y)
+                for (int x = -4; room && x < f.w+4; ++x) {
+                    int at = town_at(&game.town,footprints,(Cell){o.x+x,o.y+y});
+                    room = at < 0 || at == index;
+                }
+            if (!room) continue;
+            CHECK(day_move_facing(d,&game.town,index,(Cell){o.x,o.y},facing));
+            rearranged(homes[i].kind);
+            return o;
+        }
+    CHECK(!"No clearing for this home");
+    return o;
+}
+
+static void start_job(int i)
+{
+    int who = homes[i].who;
+    act(ACT_RESIDENT,who);
+    CHECK(game.activity_open && game.focus_who == who);
+    act(ACT_WORK_PANEL,who);
+    CHECK(game.panel == WORK_PANEL && game.worker == who);
+    press(640,536,ACT_WORK_START);
+    CHECK(game.panel == NO_PANEL && !strcmp(game.message,homes[i].started));
+    CHECK(game.day.work[who].phase == WORK_GOING);
+}
+
+static void finish_job(int i)
+{
+    FirstDay *d = &game.day;
+    int who = homes[i].who;
+    CHECK(d->work[who].phase == WORK_OUTSIDE);
+    day_production_step(d,d->work[who].ticks,false);
+    CHECK(d->work[who].phase == WORK_READY);
+    int coins = d->kitchen.coins = 0, xp = d->kitchen.xp;
+    act(ACT_WORK_CLAIM,who);
+    CHECK(d->kitchen.coins == coins+homes[i].pay.coins && d->kitchen.xp == xp+homes[i].pay.xp);
+    d->cooldown[who] = 0;
+}
+
+static bool at(int who, float x, float y)
+{
+    Vector2 p = game.walkers[who].position;
+    return fabsf(p.x-x) < .001f && fabsf(p.y-y) < .001f;
+}
+
+// Kevin's fence is open under the banner, on the side he faces.
+static bool gap(Cell c, Object o, int facing)
+{
+    int edge = facing & 2 ? -1 : 4;
+    return facing & 1 ? c.y-o.y == edge && c.x >= o.x && c.x < o.x+4 :
+                        c.x-o.x == edge && c.y >= o.y && c.y < o.y+4;
+}
+
+static void in_the_yard(Object o, int facing)
+{
+    const Walker *w = &game.walkers[KEVIN];
+    CHECK(w->lifting && w->phase == STROLL && w->left == (facing == 1 || facing == 2));
+    CHECK(at(KEVIN,o.x+1.53f,o.y+1.53f) && game.day.work[KEVIN].phase == WORK_OUTSIDE);
+    CHECK(!day_away(&game.day,KEVIN) && resident_available(&game,KEVIN) && !w->at_work);
+}
+
+static void yard(int facing, bool sealed)
+{
+    FirstDay *d = &game.day;
+    Walker *w = &game.walkers[KEVIN];
+    still(KEVIN);
+    Object o = clearing_for(0,facing);
+    if (sealed) { // With the opening at the edge of the map nobody can walk in.
+        int index = day_lot_index(d,KEVIN_LOT);
+        bool moved = false;
+        for (int along = 0; along < TOWN_SIZE-4 && !moved; ++along) {
+            Cell c = facing & 1 ? (Cell){along,facing & 2 ? 0 : TOWN_SIZE-4} :
+                                  (Cell){facing & 2 ? 0 : TOWN_SIZE-4,along};
+            moved = deserted(c,footprints[JELLY_STAND]) && day_move_facing(d,&game.town,index,c,facing);
+        }
+        CHECK(moved);
+        rearranged(JELLY_STAND);
+        o = game.town.objects[index];
+    }
+    // He starts behind the yard and has to go all the way around it.
+    int back = facing & 2 ? 6 : -3;
+    Cell from = facing & 1 ? (Cell){o.x+1,o.y+back} : (Cell){o.x+back,o.y+1};
+    if (!sealed) stand(KEVIN,from);
+    start_job(0);
+    Cell last = w->cell;
+    bool transfer = false;
+    for (int t = 0; t < 2*TRIP_LIMIT && !w->lifting; ++t) {
+        last = w->cell;
+        CHECK(town_at(&game.town,footprints,last) < 0);
+        transfer |= w->phase == ENTER_HOUSE && w->teleport;
+        walk_step(&game,1);
+    }
+    in_the_yard(o,facing);
+    CHECK(transfer == sealed && (sealed || gap(last,o,facing)));
+    walk_step(&game,20*SIM_HZ);
+    in_the_yard(o,facing);
+
+    // Leaving the game or moving the stand doesn't interrupt him. Neither does lunch.
+    day_production_step(d,20*SIM_HZ,false);
+    restart(KEVIN);
+    in_the_yard(o,facing);
+    CHECK(d->work[KEVIN].ticks == 40*SIM_HZ);
+    d->wishes[KEVIN] = (Wish){SALAD,0,d->wishes[KEVIN].served};
+    d->kitchen.stock[SALAD] = 1;
+    game.drag_food = SALAD;
+    story_drop(&game,KEVIN);
+    CHECK(game.meals[KEVIN].left == MEAL_TICKS && !d->kitchen.stock[SALAD]);
+    game.drag_food = -1;
+    walk_step(&game,MEAL_TICKS+CELEBRATION_TICKS);
+    in_the_yard(o,facing);
+    if (!sealed) {
+        o = clearing_for(0,(facing+1)%4);
+        in_the_yard(o,(facing+1)%4);
+        o = clearing_for(0,facing);
+        in_the_yard(o,facing);
+    }
+
+    finish_job(0);
+    walk_step(&game,1);
+    CHECK(w->phase == EXIT_HOUSE && (sealed || gap(w->cell,o,facing)));
+    walk_step(&game,DOOR_TICKS);
+    CHECK(!w->lifting && w->phase == STROLL && town_at(&game.town,footprints,w->cell) < 0);
+    CHECK(at(KEVIN,w->cell.x,w->cell.y) && day_valid(d));
+}
+
+// A tall house can hide the opening while a street runs along the fence.
+// Kevin still comes out where he can.
+static void hidden_opening(void)
+{
+    const FirstDay base = settled(opening_town());
+    int tried = 0;
+    for (int facing = 0; facing < 4; ++facing)
+        for (int i = 0; i < TOWN_SIZE*TOWN_SIZE; ++i) {
+            Cell c = {i%TOWN_SIZE,i/TOWN_SIZE}, front = c;
+            *(facing & 1 ? &front.y : &front.x) += facing & 2 ? -4 : 5; // One tile apart.
+            FirstDay d = base;
+            Town t;
+            CHECK(day_town(&d,&t));
+            if (!day_move_facing(&d,&t,day_lot_index(&d,KEVIN_LOT),c,facing) ||
+                !day_move_facing(&d,&t,day_lot_index(&d,SQUIDWARD_LOT),front,0)) continue;
+            d.work[KEVIN] = (IndoorJob){WORK_OUTSIDE,1};
+            play(d);
+            finish_job(0);
+            walk_step(&game,1);
+            const Walker *w = &game.walkers[KEVIN];
+            int out = facing & 1 ? w->cell.y-c.y : w->cell.x-c.x;
+            CHECK(w->phase == EXIT_HOUSE && (facing & 2 ? out <= -1 : out >= 4));
+            ++tried;
+        }
+    CHECK(tried > 1000);
+}
+
+// Reg stands beside the arch, or at the corner in front when the house shows its back.
+static const Vector2 posts[4] = {{.45f,2}, {2,.45f}, {.25f,2.5f}, {2.5f,.25f}};
+
+static void at_the_door(Object o, int facing)
+{
+    const Walker *w = &game.walkers[REG];
+    CHECK(w->lifting && w->phase == STROLL && w->left == (facing == 1 || facing == 2));
+    CHECK(at(REG,o.x+posts[facing].x,o.y+posts[facing].y) && game.day.work[REG].phase == WORK_OUTSIDE);
+    CHECK(!day_away(&game.day,REG) && resident_available(&game,REG) && !w->at_work);
+    CHECK(town_at(&game.town,footprints,w->cell) < 0);
+}
+
+static void go_on_duty(void)
+{
+    const Walker *w = &game.walkers[REG];
+    start_job(1);
+    for (int t = 0; t < 2*TRIP_LIMIT && !(w->lifting && w->phase == STROLL); ++t) walk_step(&game,1);
+}
+
+static void door(int facing)
+{
+    FirstDay *d = &game.day;
+    Walker *w = &game.walkers[REG];
+    still(REG);
+    Object o = clearing_for(1,facing);
+    stand(REG,(Cell){o.x+4,o.y+4});
+    go_on_duty();
+    at_the_door(o,facing);
+    walk_step(&game,60*SIM_HZ);
+    at_the_door(o,facing);
+    day_production_step(d,30*60*SIM_HZ,false);
+    restart(REG);
+    at_the_door(o,facing);
+    CHECK(d->work[REG].ticks == 60*60*SIM_HZ);
+    o = clearing_for(1,(facing+1)%4);
+    at_the_door(o,(facing+1)%4);
+    o = clearing_for(1,facing);
+    at_the_door(o,facing);
+
+    // Someone puts a lamp on his place. He moves aside and comes back once it is gone.
+    Object lamp = {LANTERN,w->cell.x,w->cell.y};
+    d->kitchen.coins = 1000;
+    CHECK(day_build(d,&game.town,lamp));
+    rearranged(LANTERN);
+    CHECK(w->lifting && town_at(&game.town,footprints,w->cell) < 0 && at(REG,w->cell.x,w->cell.y));
+    CHECK(abs(w->cell.x-o.x) <= 4 && abs(w->cell.y-o.y) <= 4 && d->work[REG].phase == WORK_OUTSIDE);
+    CHECK(day_remove_light(d,&game.town,town_at(&game.town,footprints,(Cell){lamp.x,lamp.y})));
+    rearranged(LANTERN);
+    at_the_door(o,facing);
+
+    // At the end of the shift he steps back onto his tile and walks on from there.
+    finish_job(1);
+    for (int t = 0; t < 2*SIM_HZ && w->lifting; ++t) walk_step(&game,1);
+    CHECK(!w->lifting && w->phase == STROLL && at(REG,w->cell.x,w->cell.y) && day_valid(d));
+    w->rest = 0;
+    for (int t = 0; t < 10*SIM_HZ && !w->elapsed; ++t) walk_step(&game,1);
+    CHECK(w->elapsed);
+}
+
+static void come_out(int who)
+{
+    for (int t = 0; t < VISIT_TICKS && game.day.visits[who]; ++t) {
+        day_step(&game.day,1);
+        walk_step(&game,1);
+    }
+    walk_step(&game,2*DOOR_TICKS);
+}
+
+// Both still go home for their rent, through whichever side their door is on.
+static void go_home(int i, int facing)
+{
+    FirstDay *d = &game.day;
+    int who = homes[i].who;
+    Walker *w = &game.walkers[who];
+    still(who);
+    Object o = clearing_for(i,facing);
+    stand(who,(Cell){o.x+footprints[o.kind].w+2,o.y-2});
+    Vector2 sill = building_door(o,facing);
+    d->household_rent[who-FRANK] = 1;
+    CHECK(day_rent_step(d,1) && d->visits[who] == -1);
+    for (int t = 0; t < TRIP_LIMIT && d->visits[who] <= 0; ++t) walk_step(&game,1);
+    CHECK(d->visits[who] > 0 && at(who,sill.x,sill.y));
+    come_out(who);
+    CHECK(resident_available(&game,who) && town_at(&game.town,footprints,w->cell) < 0);
+    CHECK(day_take_rent(d,who) && day_valid(d));
+}
+
+// Kevin walks from there to his yard. Returns the longest time he stood still.
+static int pass_by(Cell from, Object door_of, bool rent)
+{
+    FirstDay *d = &game.day;
+    Walker *w = &game.walkers[KEVIN];
+    still(KEVIN);
+    stand(KEVIN,from);
+    if (rent) {
+        d->household_rent[KEVIN-FRANK] = 1;
+        CHECK(day_rent_step(d,1) && d->visits[KEVIN] == -1);
+    } else start_job(0);
+    int pause = 0, longest = 0;
+    for (int t = 0; !w->lifting && d->visits[KEVIN] <= 0; ++t) {
+        Vector2 before = w->position;
+        CHECK(t < 3*TRIP_LIMIT);
+        walk_step(&game,1);
+        at_the_door(door_of,0);
+        pause = at(KEVIN,before.x,before.y) ? pause+1 : 0;
+        if (pause > longest) longest = pause;
+    }
+    if (rent) {
+        come_out(KEVIN);
+        CHECK(day_take_rent(d,KEVIN));
+    } else {
+        finish_job(0);
+        walk_step(&game,1+DOOR_TICKS);
+    }
+    CHECK(!w->lifting && w->phase == STROLL);
+    return longest;
+}
+
+// Reg is on duty for an hour and a half. Nobody else may have to wait for that.
+static void passers_by(void)
+{
+    FirstDay *d = &game.day;
+    still(REG);
+    Object o = clearing_for(1,0);
+    stand(REG,(Cell){o.x+4,o.y+4});
+    go_on_duty();
+    at_the_door(o,0);
+    const Cell tile = game.walkers[REG].cell;
+    CHECK(tile.x == o.x && tile.y == o.y+2);
+    for (int rent = 0; rent < 2; ++rent) CHECK(pass_by((Cell){tile.x-3,tile.y},o,rent) < SIM_HZ);
+    // Lamps on both sides of the street leave one way out, across his tile.
+    d->kitchen.coins = 1000;
+    for (int x = -4; x < 2; ++x)
+        for (int y = -1; y < 2; ++y) {
+            Cell c = {tile.x+x,tile.y+y};
+            if ((!y && x > -4) || town_at(&game.town,footprints,c) >= 0) continue;
+            CHECK(day_build(d,&game.town,(Object){LANTERN,c.x,c.y}));
+        }
+    rearranged(LANTERN);
+    at_the_door(o,0);
+    for (int rent = 0; rent < 2; ++rent) {
+        int longest = pass_by((Cell){tile.x-3,tile.y},o,rent);
+        CHECK(longest >= SIM_HZ/2 && longest < 3*SIM_HZ); // He asks first.
+    }
+    while (day_lights(d)) {
+        int last = -1;
+        for (int i = 0; i < game.town.count; ++i) if (game.town.objects[i].kind == LANTERN) last = i;
+        CHECK(last >= 0 && day_remove_light(d,&game.town,last));
+    }
+    rearranged(LANTERN);
+
+    // Those with time on their hands walk past, but don't stop right in front of him.
+    int plans = 0;
+    for (int i = 0; i < RESIDENT_COUNT; ++i) if (i != REG) game.walkers[i].rest = 0;
+    for (int t = 0; t < 900*SIM_HZ; ++t) {
+        int before[RESIDENT_COUNT];
+        for (int i = 0; i < RESIDENT_COUNT; ++i) before[i] = game.walkers[i].remaining;
+        walk_step(&game,1);
+        at_the_door(o,0);
+        for (int i = 0; i < RESIDENT_COUNT; ++i) {
+            const Walker *w = &game.walkers[i];
+            if (i == REG || !day_present(d,i) || before[i] || w->remaining < 2 || w->phase != STROLL) continue;
+            Vector2 p = project(o.x+posts[0].x,o.y+posts[0].y), q = project(w->route[0].x,w->route[0].y);
+            CHECK(fabsf(p.x-q.x) >= 64 || fabsf(p.y-q.y) >= 96);
+            ++plans;
+        }
+    }
+    CHECK(plans > 100);
+    finish_job(1);
+}
+
+// Patrick also needs a place to stand, for as long as the building site next door takes.
+static void next_door(void)
+{
+    int tried = 0;
+    for (int facing = 0; facing < 4; ++facing) {
+        still(REG);
+        Object o = clearing_for(1,facing);
+        FirstDay base = game.day;
+        base.kitchen.coins = 10000;
+        for (int side = 0; side < 64; ++side) {
+            Object site = {JUDY_HOME,o.x-3+side%8,o.y-3+side/8};
+            for (int late = 0; late < 2; ++late) { // Either of them can be there first.
+                play(base);
+                still(REG);
+                FirstDay *d = &game.day;
+                if (day_check_facing(d,&game.town,site,-1,0) != PLACE_OK) break;
+                stand(REG,(Cell){o.x+4,o.y+4});
+                if (late) go_on_duty();
+                CHECK(day_begin_build(d,&game.town,site,0));
+                d->builder = JUDY_LOT+1;
+                rearranged(JUDY_HOME);
+                const Walker *reg = &game.walkers[REG], *patrick = &game.walkers[PATRICK];
+                if (!late && town_at(&game.town,footprints,reg->cell) < 0) go_on_duty();
+                if (!reg->lifting) break; // The site covers the spot he started from.
+                CHECK(patrick->build_site == JUDY_LOT+1 && d->builder == JUDY_LOT+1);
+                walk_step(&game,5*SIM_HZ);
+                CHECK(reg->lifting && town_at(&game.town,footprints,reg->cell) < 0);
+                Vector2 p = project(reg->post.x,reg->post.y);
+                Vector2 q = project(patrick->build_mark.x,patrick->build_mark.y);
+                CHECK((fabsf(p.x-q.x) >= 64 || fabsf(p.y-q.y) >= 96) && at(REG,reg->post.x,reg->post.y));
+                ++tried;
+            }
+        }
+        play(base);
+    }
+    CHECK(tried > 150);
+}
+
+// They are greeted like the others, but wouldn't start it themselves, least
+// of all at work.
+static void encounters(void)
+{
+    static const int cast[] = {BILL,KEVIN,REG};
+    FirstDay d = settled(full_town());
+    for (int busy = 0; busy < 2; ++busy) {
+        play(d);
+        game.camera = (TownCamera){project(13,19),ZOOM_HOME};
+        for (int who = 0; who < RESIDENT_COUNT; ++who)
+            game.walkers[who].offsite = who != BILL && who != KEVIN && who != REG;
+        for (int i = 0; i < 3; ++i) game.walkers[cast[i]].position = (Vector2){12+2*i,19};
+        if (busy)
+            for (int i = 0; i < 2; ++i) game.day.work[homes[i].who] = (IndoorJob){WORK_OUTSIDE,shift_time(i)};
+        uint64_t started = 0, greeted = 0;
+        for (int t = 0; t < 3600*SIM_HZ; ++t) {
+            bool idle = !game.encounters.left;
+            encounter_step(&game,1);
+            const Encounters *e = &game.encounters;
+            if (!idle || !e->left) continue;
+            started |= resident_bit(e->lead);
+            if (e->kind == STREET_HELLO) greeted |= e->audience;
+        }
+        CHECK(started == resident_bit(BILL));
+        CHECK(greeted == (busy ? 0 : resident_bit(KEVIN) | resident_bit(REG)));
+    }
+    for (int i = 0; i < HOMES; ++i) CHECK(good_deed_neighbor(homes[i].who));
+}
+
+// An inspection can overlap both shifts, or a trip with the last pupil on the roster.
+static void inspection(void)
+{
+    FirstDay d = settled(full_town());
+    CHECK(day_welcome_gene(&d) && outfit_earn(&d,OUTFIT_SANTA) && outfit_wear(&d,SPONGEBOB,OUTFIT_SANTA));
+    CHECK(day_critic_start(&d) && day_critic_arrive(&d));
+    FirstDay trip = d;
+    uint64_t guests = resident_bit(KEVIN) | resident_bit(RESIDENT_COUNT-1);
+    CHECK(day_school_start(&trip,FIELD_TRIP,guests));
+    reload(&trip);
+    CHECK(trip.school.members == (guests | resident_bit(PUFF)) && day_job(&trip,GENE).phase == WORK_OUTSIDE);
+
+    for (int i = KEVIN; i <= REG; ++i) CHECK(day_work_start(&d,i) && day_work_enter(&d,i));
+    reload(&d);
+    uint8_t bytes[DAY_SAVE_BYTES], swapped[DAY_SAVE_BYTES];
+    size_t size = day_encode(&d,bytes);
+    CHECK(size && !memcmp(bytes,"BBF1",4));
+    size_t parts = 8+get32(bytes+4), critic = parts+4+16, home = critic+24;
+    CHECK(get32(bytes+parts) == 3 && !memcmp(bytes+parts+4,"OUTF",4));
+    CHECK(!memcmp(bytes+critic,"CRIT",4) && !memcmp(bytes+home,"HOME",4));
+    CHECK(records(bytes,size,NULL) == home+8);
+    memcpy(swapped,bytes,size);
+    memcpy(swapped+critic,bytes+home,size-home-4);
+    memcpy(swapped+size-4-24,bytes+critic,24);
+    refuse(swapped,size);
+    refuse_word(bytes,size,home+8,RESIDENT_COUNT);
+
+    play(d);
+    CHECK(game.walkers[KEVIN].lifting && game.walkers[REG].lifting);
+    CHECK(!day_school_start(&game.day,FIELD_TRIP,guests));
+    for (int t = 0; game.day.critic.phase != CRITIC_INSIDE; ++t) {
+        CHECK(t < CRITIC_LOOK_TICKS+TRIP_LIMIT && game.day.critic.phase);
+        walk_step(&game,1);
+        day_advance(&game.day,1,false);
+    }
+    reload(&game.day);
+    play(game.day);
+    CHECK(game.walkers[GENE].at_work && game.walkers[GENE].venue == -1);
+    CHECK(game.walkers[KEVIN].lifting && game.walkers[REG].lifting);
+    CHECK(!(request_guests(&game) & resident_bit(GENE)));
+    CHECK(day_critic_step(&game.day,CRITIC_TICKS+CRITIC_LEAVE_TICKS,false,true));
+    CHECK(day_critic_claim(&game.day,NULL) && !day_critic_claim(&game.day,NULL));
+    CHECK(day_lagoon_visit(&game.day,GENE));
+    reload(&game.day);
+    size = day_encode(&game.day,bytes);
+    CHECK(size && !memcmp(bytes+critic,"CRIT",4));
+    // The lagoon must not look up an invalid inspection phase.
+    refuse_word(bytes,size,critic+8,CRITIC_READY+1);
+}
+
+static void street(void)
+{
+    play(settled(opening_town()));
+    for (int facing = 0; facing < 4; ++facing) {
+        yard(facing,false);
+        yard(facing,true);
+        door(facing);
+        for (int i = 0; i < HOMES; ++i) go_home(i,facing);
+    }
+    hidden_opening();
+    passers_by();
+    next_door();
+}
+
+int main(void)
+{
+    remove(path);
+    arrivals();
+    FirstDay d = settled(opening_town());
+    rent(d);
+    jobs(d);
+    wish_cycle();
+    old_bytes();
+    format(d);
+    for (int i = 0; i+1 < HOMES; i += 2) named(d,i);
+    newer_file();
+    corner();
+    sites();
+    cards();
+    lists();
+    street();
+    encounters();
+    inspection();
+    return 0;
+}

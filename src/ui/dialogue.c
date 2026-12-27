@@ -73,7 +73,7 @@ static void speech(const Ui *ui, const StoryLine *line)
                        is_household(who) ? .5f :
                        who == PEARL ? 1.f : who == SANDY ? .97f :
                        who == BILL ? .36f : who == SQUIDWARD || who == SQUILLIAM ? .43f :
-                       who == PATRICK ? .84f : .8f;
+                       who == PATRICK ? .84f : who == KEVIN ? .3f : who == REG ? .56f : .8f;
         bounds = picture_frame(art,who,portrait,(Rectangle){170-96*aspect,459,192*aspect,192});
         name = resident_names[who];
     }

@@ -173,7 +173,9 @@ static const char *const people_paths[RESIDENT_COUNT] = {
     [MARTHA] = "characters/martha/obb/portraits/Portrait_Martha.png",
     [TOMMY] = "characters/tommy/obb/portraits/Portrait_Tommy.png",
     [BILL] = "characters/bill/obb/portraits/Portrait_Bill.png",
-    [SQUILLIAM] = "characters/squilliam/obb/portraits/Portrait_Squilliam.png"
+    [SQUILLIAM] = "characters/squilliam/obb/portraits/Portrait_Squilliam.png",
+    [KEVIN] = "characters/kevin/obb/portraits/Portrait_Kevin.png",
+    [REG] = "characters/reg/obb/portraits/Portrait_Reg.png"
 };
 
 enum { SHEET_COLUMNS = SQUIDWARD + 1 };
@@ -318,6 +320,9 @@ static Image load_image(const char *rel, LoadReport *report)
             for (int x = 209; x < 256; ++x) pixels[y*256+x] = BLANK;
         ImageCrop(&img,(Rectangle){0,19,256,223});
     }
+    // Seen from behind, the tall posts at the far side of Kevin's yard reach
+    // higher. Front and rear need one shape, so make room above the front.
+    if (rel == catalog[JELLY_STAND].path) ImageResizeCanvas(&img,578,438,0,84,BLANK);
     // Match the boots and helmet to Sandy's wider, outstretched poses.
     if (rel == people_paths[SANDY]) ImageResizeCanvas(&img,192,256,16,0,BLANK);
     if (rel == face_paths[SANDY][FACE_ANNOYED-1]) ImageResizeCanvas(&img,144,256,0,0,BLANK);
@@ -402,7 +407,9 @@ static void load_rear_views(Art *art, LoadReport *report)
         {FRANK_HOME,"desktop/frank-house-rear.png"},
         {MARTHA_HOME,"desktop/martha-house-rear.png"},
         {TOMMY_HOME,"desktop/tommy-house-rear.png"},
-        {BILL_HOME,"desktop/bill-house-rear.png"}
+        {BILL_HOME,"desktop/bill-house-rear.png"},
+        {JELLY_STAND,"desktop/kevin-stand-rear.png"},
+        {SALTY_SPITOON,"desktop/salty-spitoon-rear.png"}
     };
     for (int i = 0; i < 36+(int)(sizeof extra/sizeof *extra); ++i) {
         bool separate = i >= 36;
@@ -580,7 +587,9 @@ static void load_cast(Art *art, LoadReport *report)
         [MARTHA] = "shared/obb/shared-models/Green_Female_Average.png",
         [TOMMY] = "shared/obb/shared-models/Turquoise_Male_Average.png",
         [BILL] = "shared/obb/shared-models/Orange_Male_Anchovy.png",
-        [SQUILLIAM] = "characters/squilliam/obb/parts/Squilliam_S.png"
+        [SQUILLIAM] = "characters/squilliam/obb/parts/Squilliam_S.png",
+        [KEVIN] = "characters/kevin/obb/parts/Kevin_Body.png",
+        [REG] = "characters/reg/obb/parts/Reg_Body.png"
     };
     Cast *cast = art->cast = calloc(1,sizeof *cast);
     if (!cast || !cast_init(cast)) {

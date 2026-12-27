@@ -127,6 +127,10 @@ static void rules(void)
         day_critic_restart(&d);
         if (phase == CRITIC_LOOKING) CHECK(d.critic.phase == CRITIC_GOING && !d.critic.ticks && day_valid(&d));
         else CHECK(!memcmp(&before,&d.critic,sizeof before));
+        d = during(phase);
+        day_critic_skip_look(&d);
+        if (phase == CRITIC_LOOKING) CHECK(d.critic.phase == CRITIC_ENTERING && !d.critic.ticks && day_valid(&d));
+        else CHECK(!memcmp(&before,&d.critic,sizeof before));
     }
 }
 

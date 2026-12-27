@@ -95,11 +95,11 @@ static void unlock(void)
     reload();
     LevelProgress progress = level_progress(d);
     int stage = story_stage(d);
-    uint64_t completed = day_build_step(d,300*SIM_HZ);
-    CHECK(completed == (UINT64_C(1)<<FLOWER_LOT));
+    LotMask completed = day_build_step(d,300*SIM_HZ);
+    CHECK(completed == lot_bit(FLOWER_LOT));
     game.talk_pause = TALK_PAUSE;
     // Paid pots never generate completion messages, even with a stray high bit.
-    story_build_feedback(&game,completed | (UINT64_C(1)<<63),progress,stage);
+    story_build_feedback(&game,completed | lot_bit(FIRST_CITY_POT),progress,stage);
     CHECK(strstr(game.message,"Flower Shop open!"));
     // Bill waits out the preceding scene's pause. Forget his visit after
     // skipping so reload() can continue checking the older gift format.

@@ -132,6 +132,10 @@
  * 0 unopened, 1-based open line, -1 once read or skipped. Bits 0-1 at
  * 6907 mark homes at (-1,-1). The BBEE homes can all be absent here.
  * FNV-1a follows at 6911.
+ * This is the last image. Everyone from Kevin on is saved in the HOME part,
+ * see day_parts.c, whatever the format of the image. Its older fields can
+ * still name them: the builder their lot, the lagoon visitor and an order
+ * their number. So the town is only checked once the parts are in, too.
  * Besides -1 sentinels, visits and the builder can be negative.
  * Embedded in BBC3, Story object origins are signed 32-bit cells. */
 enum { LEGACY_FOODS = 8, LEGACY_JOBS = 24, BBD6_FOODS = 11, BBD6_JOBS = 25,
@@ -141,7 +145,7 @@ enum { LEGACY_FOODS = 8, LEGACY_JOBS = 24, BBD6_FOODS = 11, BBD6_JOBS = 25,
        BBDJ_RESIDENTS = 9, BBDJ_LOTS = 32, BBDJ_STATIONS = 6, BBDN_JOBS = 38,
        BBDN_FOODS = 20, BBDN_STATIONS = 8, BBDS_JOBS = 43, BBDT_FOODS = 26,
        BBDV_FOODS = 28, BBDV_JOBS = 45, BBE4_FOODS = 32, BBE4_JOBS = 52,
-       BBE6_FOODS = 36, BBE7_LOTS = 8, BBDV_RESIDENTS = 16 };
+       BBE6_FOODS = 36, BBE7_LOTS = 8, BBDV_RESIDENTS = 16, IMAGE_RESIDENTS = SQUILLIAM+1 };
 _Static_assert(TOAST == 8 && JELLIED_TOAST == 9 && JELLY_PATTY == 10 &&
                APPLE == 11 && FOOD_ORANGE == 12 && APPLE_JUICE == 13 && ORANGE_JUICE == 14 &&
                CROUTONS == 15 && SEA_SIR_SALAD == 16 && CHUM_CHUNKS == 17 &&
@@ -172,7 +176,7 @@ _Static_assert(TOAST == 8 && JELLIED_TOAST == 9 && JELLY_PATTY == 10 &&
                FLOWER_LOT == 42 && PERFUME_LOT == 43 && FIRST_POT == 44 && LAST_POT == 49 &&
                ANCHOR_LOT == 50 && JAIL_LOT == 51 &&
                FRANK_LOT == 52 && MARTHA_LOT == 53 && TOMMY_LOT == 54 &&
-               BILL_LOT == 55 && SQUILLIAM_LOT == 56 && FIRST_CITY_POT == 57 &&
+               BILL_LOT == 55 && SQUILLIAM_LOT == 56 && KEVIN_LOT == 57 && REG_LOT == 58 &&
                MEADOW == 0 && LAGOON == 1 && TICKI == 2 && DESTINATION_COUNT == 3 && DEST_LIMIT == 32 &&
                SITE_NONE == 0 && SITE_BUBBLES == 13 && SITE_COUNT == 19 &&
                TIKI_HOME == 0 && TIKI_RETURN == 5 && TIKI_COUNT == 14 &&
@@ -187,13 +191,13 @@ _Static_assert(TOAST == 8 && JELLIED_TOAST == 9 && JELLY_PATTY == 10 &&
                OFFICER_TALL == 14 && OFFICER_SHORT == 15 && NEPTUNE == 16 && PEARL == 17 &&
                GENE == 18 && MAN_RAY == 19 &&
                FRANK == 20 && MARTHA == 21 && TOMMY == 22 &&
-               BILL == 23 && SQUILLIAM == 24 && RESIDENT_COUNT == 25 && NEWCOMERS == 2 &&
+               BILL == 23 && SQUILLIAM == 24 && KEVIN == 25 && REG == 26 && NEWCOMERS == 2 &&
                BEACH_NONE == 0 && LIFEGUARD == 1 && CONTEST == 2 &&
                CLASS_NONE == 0 && DRIVING == 1 && COMPLAINT == 2 && FIELD_TRIP == 3 && CLASS_COUNT == 4 &&
-               COOLDOWN_SPAR == 25 && COOLDOWN_FISH_SPONGEBOB == 26 &&
-               COOLDOWN_FISH_PATRICK == 27 && COOLDOWN_FISH_PAIR == 28 &&
-               COOLDOWN_FIELDS_SPONGEBOB == 29 && COOLDOWN_FIELDS_PATRICK == 30 &&
-               COOLDOWN_FIELDS_PAIR == 31 && COOLDOWN_COUNT == 32 &&
+               COOLDOWN_FISH_SPONGEBOB == COOLDOWN_SPAR+1 &&
+               COOLDOWN_FISH_PATRICK == COOLDOWN_SPAR+2 && COOLDOWN_FISH_PAIR == COOLDOWN_SPAR+3 &&
+               COOLDOWN_FIELDS_SPONGEBOB == COOLDOWN_SPAR+4 && COOLDOWN_FIELDS_PATRICK == COOLDOWN_SPAR+5 &&
+               COOLDOWN_FIELDS_PAIR == COOLDOWN_SPAR+6 && COOLDOWN_COUNT == COOLDOWN_SPAR+7 &&
                DAY_OPENING == 6 && NAME_SIZE == 25 && TOWN_SIZE == 36 &&
                LIGHT_LIMIT == 24 && CLEAR_JOB_COUNT == 16 && KIND_COUNT <= 256,
                "Update the day save version and field counts");
@@ -220,7 +224,6 @@ enum { BBD1_FIELDS = 2 + LEGACY_FOODS + 2 * START_JOBS + 2 * 3 + 3 * 3 + 3,
        BBDM_FIELDS = 4 * BBDM_LOTS + 6 + 5 + 4 + 2 * (CLASS_COUNT - 1),
        BBDN_FIELDS = 4 + (BBDN_FOODS - BBDF_FOODS) + 2 * (BBDN_JOBS - BBDE_JOBS) +
                       2 * (BBDN_STATIONS - BBDJ_STATIONS) + 6,
-       RESIDENT_FIELDS = 9,
        BBDR_FIELDS = 6 + RESIDENT_FIELDS * (BOT_BLUE - BOT_RED + 1),
        BBDS_FIELDS = 2 + MARKET_OFFERS + 2 * (BBDS_JOBS - BBDN_JOBS),
        BBDT_FIELDS = BBDT_FOODS - BBDN_FOODS + 5 * STORY_TREES,
@@ -491,11 +494,17 @@ static bool fits_menu(const FirstDay *d, int foods)
     return true;
 }
 
+// Lots with a bit in the stored 64-bit masks.
+static uint64_t stored_lots(LotMask lots)
+{
+    return (uint64_t)lots & ((UINT64_C(1) << SEAM_LOTS) - 1);
+}
+
 static bool needs_bbd7(const FirstDay *d, int **values)
 {
     if (!fits_menu(d, day_built(d, NET_LOT) ? BBD6_FOODS : LEGACY_FOODS)) return true;
     // A placed decoration at (-1,-1) has the same origins as an empty slot.
-    if (d->seam_lots >> FIELDS_LOT) return true;
+    if (stored_lots(d->seam_lots) >> FIELDS_LOT) return true;
     // Compare with exactly what loading an older save would supply.
     FirstDay initial;
     day_init(&initial);
@@ -672,7 +681,7 @@ static void bbdl_fields(FirstDay *d, int *gym_flip, int **out)
         *out++ = &d->beach.cooldown[i];
 }
 
-static void bbdm_fields(FirstDay *d, int *flips, int **out)
+static void bbdm_fields(FirstDay *d, int *flips, int *members, int **out)
 {
     for (int lot = SCHOOL_LOT; lot <= MUSEUM_LOT; ++lot) {
         *out++ = &d->lots[lot].x;
@@ -692,7 +701,7 @@ static void bbdm_fields(FirstDay *d, int *flips, int **out)
     *out++ = &d->cooldown[PUFF];
     *out++ = &d->puff_reward;
     *out++ = &d->school.kind;
-    *out++ = &d->school.members;
+    *out++ = members;
     *out++ = &d->school.travel;
     *out++ = &d->school.ticks;
     for (int i = 0; i < CLASS_COUNT - 1; ++i)
@@ -751,10 +760,10 @@ static int activity_version(const FirstDay *d)
 
 static bool needs_bbdq(const FirstDay *d)
 {
-    return d->opening_backs || d->lot_backs || d->site_backs[MEADOW] || d->site_backs[LAGOON];
+    return d->opening_backs || stored_lots(d->lot_backs) || d->site_backs[MEADOW] || d->site_backs[LAGOON];
 }
 
-static int **resident_fields(FirstDay *d, int i, int **out)
+int **day_resident_fields(FirstDay *d, int i, int **out)
 {
     *out++ = &d->wishes[i].food;
     *out++ = &d->wishes[i].wait;
@@ -776,7 +785,7 @@ static void bbdr_fields(FirstDay *d, int *workshop_flip, int **out)
     *out++ = workshop_flip;
     *out++ = &d->construction[WORKSHOP_LOT];
     for (int i = BOT_RED; i <= BOT_BLUE; ++i)
-        out = resident_fields(d, i, out);
+        out = day_resident_fields(d, i, out);
     *out = &d->workshop_welcome;
 }
 
@@ -823,7 +832,7 @@ static bool needs_bbdt(const FirstDay *d)
         if (d->kitchen.stock[i]) return true;
     for (int i = 0; i < JOB_COUNT; ++i)
         if (d->kitchen.jobs[i].food >= BBDN_FOODS) return true;
-    for (int i = 0; i < RESIDENT_COUNT; ++i)
+    for (int i = 0; i < IMAGE_RESIDENTS; ++i)
         if (d->wishes[i].food >= BBDN_FOODS) return true;
     return false;
 }
@@ -836,7 +845,7 @@ static void bbdu_fields(FirstDay *d, int *police_flip, int **out)
     *out++ = &d->construction[POLICE_LOT];
     for (int i = OFFICER_TALL; i <= OFFICER_SHORT; ++i) {
         *out++ = &d->police_rent[i - OFFICER_TALL];
-        out = resident_fields(d, i, out);
+        out = day_resident_fields(d, i, out);
     }
     *out++ = &d->police_welcome;
     *out = &d->police_reward;
@@ -877,7 +886,7 @@ static bool needs_bbdv(const FirstDay *d)
     // Kelp crops use existing farm slots, even before the bar is placed.
     for (int i = 0; i < JOB_COUNT; ++i)
         if (d->kitchen.jobs[i].food >= BBDT_FOODS) return true;
-    for (int i = 0; i < RESIDENT_COUNT; ++i)
+    for (int i = 0; i < IMAGE_RESIDENTS; ++i)
         if (d->wishes[i].food >= BBDT_FOODS || d->shake_window[i] || d->fur_ticks[i])
             return true;
     return false;
@@ -980,7 +989,7 @@ static bool needs_bbe6(const FirstDay *d)
     // The last serving may be gone, but fries can keep Sandy full for
     // longer than any meal the old reader knows in this particular town.
     int max_wait = day_wish_wait_limit(d,BBE4_FOODS);
-    for (int i = 0; i < RESIDENT_COUNT; ++i)
+    for (int i = 0; i < IMAGE_RESIDENTS; ++i)
         if (d->wishes[i].food >= BBE4_FOODS || d->wishes[i].wait > max_wait) return true;
     return false;
 }
@@ -1015,7 +1024,7 @@ static void bbe8_fields(FirstDay *d, int **out)
 {
     *out++ = &d->neptune_joined;
     *out++ = &d->neptune_rent;
-    out = resident_fields(d,NEPTUNE,out);
+    out = day_resident_fields(d,NEPTUNE,out);
     *out++ = &d->museum_visit;
     *out++ = &d->museum_done;
     *out = &d->museum_cooldown;
@@ -1028,7 +1037,7 @@ static void bbea_fields(FirstDay *d, int *flip, int **out)
     *out++ = flip;
     *out++ = &d->construction[ANCHOR_LOT];
     *out++ = &d->pearl_rent;
-    out = resident_fields(d, PEARL, out);
+    out = day_resident_fields(d, PEARL, out);
     *out = &d->pearl_line;
 }
 
@@ -1041,7 +1050,7 @@ static void bbec_fields(FirstDay *d, int **out)
 {
     *out++ = &d->gene_joined;
     *out++ = &d->gene_rent;
-    resident_fields(d, GENE, out);
+    day_resident_fields(d, GENE, out);
 }
 
 static void bbed_fields(FirstDay *d, int *flip, int **out)
@@ -1051,7 +1060,7 @@ static void bbed_fields(FirstDay *d, int *flip, int **out)
     *out++ = flip;
     *out++ = &d->construction[JAIL_LOT];
     *out++ = &d->man_ray_rent;
-    resident_fields(d, MAN_RAY, out);
+    day_resident_fields(d, MAN_RAY, out);
 }
 
 // One home after Harry's, together with the resident who lives there.
@@ -1063,7 +1072,7 @@ static int **home_fields(FirstDay *d, int lot, int *facing, int **out)
     *out++ = facing;
     *out++ = &d->construction[lot];
     *out++ = &d->household_rent[who - FRANK];
-    return resident_fields(d, who, out);
+    return day_resident_fields(d, who, out);
 }
 
 static void bbee_fields(FirstDay *d, int *facings, int **out)
@@ -1094,6 +1103,8 @@ static bool needs_bbef(const FirstDay *d)
     return false;
 }
 
+// The oldest format that holds everything the image has to keep. Residents
+// from Kevin on don't count: a wish of theirs is in the HOME part.
 static int save_version(const FirstDay *d, int **extension)
 {
     if (needs_bbef(d)) return 51;
@@ -1138,7 +1149,7 @@ static int save_version(const FirstDay *d, int **extension)
     int activity = activity_version(d);
     if (activity) return activity;
     if (needs_bbda(d)) return 10;
-    if (d->opening_flips || d->lot_flips) return 9;
+    if (d->opening_flips || stored_lots(d->lot_flips)) return 9;
     if (needs_bbd8(d)) return 8;
     if (needs_bbd7(d, extension)) return 7;
     if (day_built(d, NET_LOT)) return 6;
@@ -1160,14 +1171,8 @@ static uint32_t get32(const uint8_t *p)
     return value;
 }
 
-// Lots with a bit in the stored 64-bit masks.
-static uint64_t stored_lots(uint64_t lots)
-{
-    return lots & ((UINT64_C(1) << SEAM_LOTS) - 1);
-}
-
-// These homes have no bit in the stored masks. Each format from BBEE on
-// keeps the facings of its own homes, and the seams in one word.
+// These homes have no bit in the stored masks. BBEE and BBEF each keep the
+// facings of their own homes, and the seams in one word.
 static uint32_t home_seams(const FirstDay *day, int lot, int homes)
 {
     return (uint32_t)(day->seam_lots >> lot) & ((1u << homes) - 1);
@@ -1177,11 +1182,11 @@ static bool read_homes(FirstDay *day, int lot, int homes, const int *facings, ui
 {
     // Without signed land (-1,-1) always means that the home is absent.
     if (seams >> homes || (seams && !day->signed_layout)) return false;
-    day->seam_lots |= (uint64_t)seams << lot;
+    day->seam_lots |= (LotMask)seams << lot;
     for (int i = 0; i < homes; ++i) {
         if ((unsigned)facings[i] > 3) return false;
-        day->lot_flips |= (uint64_t)(facings[i] & 1) << (lot + i);
-        day->lot_backs |= (uint64_t)(facings[i] >> 1) << (lot + i);
+        day->lot_flips |= (LotMask)(facings[i] & 1) << (lot + i);
+        day->lot_backs |= (LotMask)(facings[i] >> 1) << (lot + i);
     }
     return true;
 }
@@ -1457,9 +1462,11 @@ size_t day_encode_image(const FirstDay *day, uint8_t data[DAY_IMAGE_BYTES])
     }
     if (version >= 22) {
         int flips[BBDM_LOTS], *puff[BBDM_FIELDS];
+        // Classmates from Kevin on are marked in their own record.
+        int members = (int)(day->school.members & (resident_bit(IMAGE_RESIDENTS) - 1));
         for (int i = 0; i < BBDM_LOTS; ++i)
             flips[i] = (int)((day->lot_flips >> (SCHOOL_LOT + i)) & 1u);
-        bbdm_fields(&snapshot, flips, puff);
+        bbdm_fields(&snapshot, flips, &members, puff);
         for (int i = 0; i < BBDM_FIELDS; ++i)
             put32(data + BBDM_OFFSET + 4 * i, (uint32_t)*puff[i]);
         payload = BBDN_OFFSET;
@@ -1736,10 +1743,10 @@ bool day_save_slot(const FirstDay *day, const char *path, bool creating)
     return ok;
 }
 
-bool day_decode_image(FirstDay *day, const uint8_t *data, size_t size, int outer_parcels,
-                      bool outer_cleared, const DayLayout *layout)
+bool day_read_image(FirstDay *day, const uint8_t *data, size_t size, int outer_parcels,
+                    bool outer_cleared, const DayLayout *layout, int *image_version)
 {
-    if (!day || !data || size < 4 || size > SAVE_SIZE ||
+    if (size < 4 || size > SAVE_SIZE ||
         outer_parcels < 0 || outer_parcels > INT_MAX-12) return false;
     if (!outer_parcels) {
         if (outer_cleared) return false;
@@ -1971,10 +1978,12 @@ bool day_decode_image(FirstDay *day, const uint8_t *data, size_t size, int outer
         next.lot_flips |= (uint64_t)gym_flip << GYM_LOT;
     }
     if (version >= 22) {
-        int flips[BBDM_LOTS], *puff[BBDM_FIELDS];
-        bbdm_fields(&next, flips, puff);
+        int flips[BBDM_LOTS], members, *puff[BBDM_FIELDS];
+        bbdm_fields(&next, flips, &members, puff);
         if (!read_layout_fields(&next, data + BBDM_OFFSET, puff, BBDM_FIELDS) ||
+            members < 0 || members >> IMAGE_RESIDENTS ||
             (version == 22 && !day_placed(&next, SCHOOL_LOT))) return false;
+        next.school.members = (uint64_t)members;
         for (int i = 0; i < BBDM_LOTS; ++i) {
             if ((unsigned)flips[i] > 1) return false;
             next.lot_flips |= (uint64_t)flips[i] << (SCHOOL_LOT + i);
@@ -2186,18 +2195,25 @@ bool day_decode_image(FirstDay *day, const uint8_t *data, size_t size, int outer
     if (count < BBD3_FIELDS && next.rent == 0)
         next.visits[SPONGEBOB] = -1;
     // The later extensions identify jobs that share the early work slots.
-    if (!convert_job_timers(&next, READ_TIMERS) || !day_valid(&next))
-        return false;
+    if (!convert_job_timers(&next, READ_TIMERS)) return false;
+    *image_version = version;
+    *day = next;
+    return true;
+}
+
+bool day_loaded_valid(FirstDay *day, int image_version, const DayLayout *layout)
+{
+    if (!day_valid(day)) return false;
     // The per-kind limit can be exceeded before the Story array is full.
     // Standalone saves and earlier City formats must keep the original limit.
-    if (city_orchard(&next) != (orchard_count > 0) ||
-        (orchard_count && orchard_count != day_trees(&next,-1))) return false;
-    if (next.seam_lots || plot_mask_any(next.seam_plots) || plot_mask_any(next.pot_seams)) {
+    int orchard_count = layout ? layout->orchard_count : 0;
+    if (city_orchard(day) != (orchard_count > 0) ||
+        (orchard_count && orchard_count != day_trees(day,-1))) return false;
+    if (day->seam_lots || plot_mask_any(day->seam_plots) || plot_mask_any(day->pot_seams)) {
         // A mask cannot create a lot or plot missing from this image version.
         int *extension[BBD7_FIELDS];
-        bbd7_fields(&next,extension);
-        if (save_version(&next,extension) > version) return false;
+        bbd7_fields(day,extension);
+        if (save_version(day,extension) > image_version) return false;
     }
-    *day = next;
     return true;
 }

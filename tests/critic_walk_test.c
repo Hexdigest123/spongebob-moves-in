@@ -386,6 +386,33 @@ static void blocked(void)
     CHECK(seen == 1<<CRITIC_GOING && at_door());
     until(CRITIC_READY);
     claim_once();
+
+    // The same if he was taking notes when the game closed. The time away counts.
+    for (int away = 0; away < 2; ++away) {
+        setup(0);
+        move_to((Cell){24,22},2);
+        CHECK(day_critic_start(d) && day_critic_arrive(d));
+        play(1);
+        *visit = (CriticVisit){.phase=CRITIC_LOOKING,.ticks=100};
+        reload();
+        CHECK(visit->phase == CRITIC_ENTERING && day_valid(d));
+        if (away) {
+            d->saved_at = 1000;
+            day_elapsed(d,1000+2*CRITIC_TICKS);
+            CHECK(visit->phase == CRITIC_READY);
+        }
+        game.fast = true;
+        if (!away) {
+            until(CRITIC_INSIDE);
+            CHECK(at_door());
+            until(CRITIC_READY);
+        }
+        for (int t = 0; !critic_returned(&game); ++t) {
+            CHECK(t < SIM_HZ);
+            play(1);
+        }
+        claim_once();
+    }
 }
 
 // Somebody stands on the best spot when he sets off. Most people move on, so he

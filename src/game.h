@@ -82,6 +82,7 @@ typedef enum {
     ACT_BRANCH_WELCOME, ACT_BRANCH_FINISH, ACT_BRANCH_PICKUP, ACT_BRANCH_BUILDER,
     ACT_COUNTER, ACT_COUNTER_STOCK, ACT_COUNTER_WITHDRAW, ACT_COUNTER_DELTA, ACT_COUNTER_CONFIRM,
     ACT_GIFT_EXPANSION, ACT_GIFT_MOVE, ACT_GIFT_PAGE, ACT_FIND_POT, ACT_GARDEN_PAGE,
+    ACT_LEVEL_PAGE, ACT_CLASS_PAGE,
     ACT_FESTIVAL_ACCEPT, ACT_FESTIVAL_LOG, ACT_FESTIVAL_STOP, ACT_FESTIVAL_CANCEL,
     ACT_FESTIVAL_CLAIM, ACT_FESTIVAL_STORAGE,
     ACT_PENNANT_MOVE, ACT_PENNANT_STORE, ACT_PENNANT_RESTORE,
@@ -92,7 +93,8 @@ enum { PROJECT_MENU, PROJECT_LOG, PROJECT_CANCEL };
 const char *gene_review(int edition);
 #define CRITIC_TASK "Inspect the Krusty Krab"
 const char *critic_verdict(int visit);
-enum { ORCHARD_PAGE = 7, STORAGE_PAGE, GIFT_PAGE, HOMES_PAGE, STORED_PER_PAGE = 6 };
+enum { ORCHARD_PAGE = 7, STORAGE_PAGE, GIFT_PAGE, HOMES_PAGE, MORE_HOMES_PAGE, STORED_PER_PAGE = 6 };
+enum { RESIDENTS_PER_PAGE = 25, PUPILS_PER_PAGE = 15, HOMES_PER_PAGE = 9 };
 enum { HOUSE_PAGE_SIZE = 4 };
 enum { PLOTS_PER_PAGE = 24, UNPAGED_POTS = 36 };
 typedef struct { int ready, full, empty, next_ticks; } GardenStatus;
@@ -134,7 +136,7 @@ typedef struct {
     int index, serial, food, count, maximum;
     bool withdraw;
     int pantry, available, stocked, claimed, total, customers;
-    unsigned story_wishes;
+    uint64_t story_wishes;
     CounterPortion orders[COUNTER_SIZE]; // A new diner can replace one who just left.
 } CounterReview;
 
@@ -235,7 +237,9 @@ typedef struct {
     int storage_page, restore_lot; // Lot or prize being placed from storage, zero outside that preview.
     int worker, party_ticks, decor_index, sky_ticks;
     int local_date; // YYYYMMDD, or 0 when the system calendar is unavailable.
-    int class_kind, class_guests;
+    int class_kind;
+    uint64_t class_guests;
+    int level_page, class_page; // Lists of residents, back at the first page whenever their panel opens.
     unsigned long long lesson_start;
     unsigned lesson_seed;
     bool spar_preview;
@@ -682,11 +686,11 @@ static inline bool critic_returned(const Game *g)
 {
     return g->day.critic.phase == CRITIC_READY && g->walkers[GENE].venue != -1 && !g->walkers[GENE].at_work;
 }
-static inline unsigned request_guests(const Game *g)
+static inline uint64_t request_guests(const Game *g)
 {
-    unsigned outside = 0;
+    uint64_t outside = 0;
     for (int i = 0; i < RESIDENT_COUNT; ++i)
-        if (resident_available(g,i) && !reacting(g,i)) outside |= 1u << i;
+        if (resident_available(g,i) && !reacting(g,i)) outside |= resident_bit(i);
     return outside;
 }
 static inline bool lagoon_tray(const Game *g)

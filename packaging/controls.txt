@@ -38,8 +38,9 @@ Planks work like a street and take no asphalt, garden plots or fruit trees.
 The first section upgrades this town to BBCg (lowercase g). Back up before
 switching builds.
 In Build > Move, click the picture to move a building or Find to visit it.
-Click the XP star, then a resident to follow them. Pan, press Esc or click Stop
-to take control of the camera again. Home returns to the original town.
+Click the XP star and use the arrows to find a resident. Click to follow.
+Pan, press Esc or click Stop to take control of the camera again. Home returns
+to the original town.
 After building beyond the original map, keep a backup before switching builds.
 Older versions cannot open the new save format.
 Click the XP star > Town Passport to preview 25 goals across levels 11-35.
@@ -279,7 +280,8 @@ At level 8 with the Bakery open and your first clear done, click scenery and
 choose Exploding cake. Preview the 5x5 area for free. Spend 25 jelly to clear
 all highlighted pieces instantly. Back cancels. Cake clears give no rewards.
 Open the Fry Cook Museum after Mrs. Puff moves in. Send Judy and collect on her return.
-Build > Places has two pages. Use the Homes and Places & shops tabs below the cards.
+Build > Places has Homes and Places & shops tabs below the cards.
+Use the arrows beside Homes to turn the page.
 Frank can move in at level 8 once Harry's house is open, Martha at level 9 after
 Frank and Tommy at level 11 after Martha. A locked card names what is missing.
 Click one of them for a five-minute job at home. A town with one of these homes
@@ -301,6 +303,13 @@ a card and Tab switches residents. SpongeBob's Abrasive Side needs level 8 and
 Squidward's house. For the tuxedo, click Squidward > Look for Old Tuxedo and
 collect it at his house after one hour (3 min at 20x). A town with an outfit
 is saved as BBF1. Back up before switching to an earlier build.
+On Homes page 2, the Jelly Spotters Stand opens for purchase after you collect
+25 catches in town or at Jellyfish Fields. It costs 80,000 coins. Click Kevin
+to sell ointment in his yard for one minute.
+At level 21 with the Bakery open, build the Salty Spitoon for 28,000 coins
+on the same page. Click Reg > Keep out the weenies for a 90-minute door shift.
+Both sites take ten minutes to build. Back up before placing either: earlier
+builds cannot read towns with these homes.
 At level 5 with an open Bakery, choose Build > Places > Homes > Anchor House to welcome
 Pearl. Her first wish is a Krabby Patty. Click Pearl > Anchor House to find her home.
 Click Pearl or Mr. Krabs > Weekly allowance, or Krusty Krab > Allowance.

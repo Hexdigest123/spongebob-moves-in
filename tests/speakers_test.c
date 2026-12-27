@@ -100,8 +100,8 @@ static void bakery(void)
     CHECK(game.panel == NO_PANEL && !day->talks && !game.dirty);
     int before = story_stage(day);
     LevelProgress level = level_progress(day);
-    uint64_t done = day_elapsed(day,day->saved_at+build_ticks(BAKERY_LOT));
-    CHECK(done == (UINT64_C(1)<<BAKERY_LOT));
+    LotMask done = day_elapsed(day,day->saved_at+build_ticks(BAKERY_LOT));
+    CHECK(done == lot_bit(BAKERY_LOT));
     story_build_feedback(&game,done,level,before);
     CHECK(day->talks == talk_bit(TALK_BAKERY));
     read_scene(TALK_BAKERY,9);

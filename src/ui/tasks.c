@@ -83,7 +83,8 @@ static void speaker(Ui *ui, int who, float x, float y, float height)
     // The full figures are packed into narrow textures, especially Squidward (64x256).
     float aspect = who == DAVE || who == JUDY || who == HARRY || who == GENE || is_household(who) ? .5f :
                    who == SANDY || who == LARRY ? .97f : who == BILL ? .36f :
-                   who == SQUIDWARD || who == SQUILLIAM ? .43f : who == PATRICK ? .84f : .8f;
+                   who == SQUIDWARD || who == SQUILLIAM ? .43f : who == PATRICK ? .84f :
+                   who == KEVIN ? .3f : who == REG ? .56f : .8f;
     float width = height * aspect;
     ui_figure(ui,who,(Rectangle){x-width/2,y,width,height},WHITE);
 }
@@ -1033,7 +1034,7 @@ static void lunch_card(Ui *ui, RequestLine meal, int index, bool active)
                     (Vector2){x+71,454},25,served ? UI_KELP : UI_HONEY);
     }
     if (active && !served) {
-        const char *label = !stock ? "Find kitchen" : !here ? "Away" : TextFormat("Find %s",resident_names[who]);
+        const char *label = !stock ? "Find kitchen" : !here ? "Away" : TextFormat("Find %s",resident_mention(who));
         ui_bar_button(ui,UI_BLUE,(Rectangle){x-65,429,272,52},label,action,!stock || here);
     }
 }

@@ -51,7 +51,9 @@ static const struct {
     [MARTHA] = {"Watch soap operas", 300*SIM_HZ, {11,5,0}, WORK_INSIDE, true},
     [TOMMY]  = {"Polish monocle",    300*SIM_HZ, {11,5,0}, WORK_INSIDE, true},
     [BILL] = {"Krabby Patty lunch", 300*SIM_HZ, {11,5,0}, WORK_INSIDE, true}, // Tasks.csv 27, at the Krusty Krab
-    [SQUILLIAM] = {"Groom unibrow", 300*SIM_HZ, {11,5,0}, WORK_OUTSIDE, false} // Tasks.csv 126
+    [SQUILLIAM] = {"Groom unibrow", 300*SIM_HZ, {11,5,0}, WORK_OUTSIDE, false}, // Tasks.csv 126
+    [KEVIN] = {"Sell ointment", 60*SIM_HZ, {6,3,0}, WORK_OUTSIDE, true}, // Tasks.csv 150, in his yard
+    [REG] = {"Keep out the weenies", REG_JOB_TICKS, {85,26,0}, WORK_OUTSIDE, true} // Tasks.csv 133, at his door
 };
 
 static bool worker(int who)
@@ -235,7 +237,8 @@ bool beach_busy(const FirstDay *day, int who)
 
 static const struct {
     const char *name;
-    int lot, ticks, partner;
+    int lot, ticks;
+    uint64_t partner;
     Payout reward;
 } classes[CLASS_COUNT] = {
     [DRIVING]    = {"Driving lesson",    SCHOOL_LOT, DRIVING_TICKS,   1<<SPONGEBOB, {40,10,0}},
@@ -243,9 +246,12 @@ static const struct {
     [FIELD_TRIP] = {"Museum field trip", MUSEUM_LOT, FIELD_TRIP_TICKS, 0,           {40,10,0}}
 };
 
-enum { GUEST_MASK = (1<<DAVE) | (1<<PATRICK) | (1<<JUDY) | (1<<HARRY) |
-                    (1<<SANDY) | (1<<SPONGEBOB) | (1<<SQUIDWARD) | (1<<LARRY) |
-                    (1<<FRANK) | (1<<MARTHA) | (1<<TOMMY) | (1<<BILL) | (1<<SQUILLIAM) };
+// Who can come along on a field trip.
+static const bool pupils[RESIDENT_COUNT] = {
+    [DAVE]=true, [PATRICK]=true, [JUDY]=true, [HARRY]=true, [SANDY]=true, [SPONGEBOB]=true,
+    [SQUIDWARD]=true, [LARRY]=true, [FRANK]=true, [MARTHA]=true, [TOMMY]=true,
+    [BILL]=true, [SQUILLIAM]=true, [KEVIN]=true, [REG]=true
+};
 
 int school_duration(int kind)
 {
@@ -262,14 +268,15 @@ const char *school_name(int kind)
     return school_duration(kind) ? classes[kind].name : "";
 }
 
-static int guest_count(int members)
+static int guest_count(uint64_t members)
 {
     int count = 0;
-    for (int mask = members & GUEST_MASK; mask; mask &= mask-1) ++count;
+    for (int who = 0; who < RESIDENT_COUNT; ++who)
+        count += pupils[who] && (members & resident_bit(who));
     return count;
 }
 
-Payout school_reward(int kind, int members)
+Payout school_reward(int kind, uint64_t members)
 {
     if (!school_duration(kind)) return (Payout){0};
     Payout reward = classes[kind].reward;
@@ -279,7 +286,7 @@ Payout school_reward(int kind, int members)
 
 bool school_busy(const FirstDay *day, int who)
 {
-    return day && worker(who) && day->school.ticks > 0 && (day->school.members & (1<<who));
+    return day && worker(who) && day->school.ticks > 0 && (day->school.members & resident_bit(who));
 }
 
 static bool tiki_guest(int who)
@@ -393,13 +400,16 @@ static bool class_open(const FirstDay *day, int kind)
     return day_present(day,kind == DRIVING ? SPONGEBOB : SQUIDWARD);
 }
 
-static int class_members(int kind, int guests)
+static uint64_t class_members(int kind, uint64_t guests)
 {
     if (!school_duration(kind)) return 0;
     if (kind == FIELD_TRIP) {
-        if (!guests || (guests & ~GUEST_MASK) || guest_count(guests) > 3) return 0;
+        uint64_t others = guests;
+        for (int who = 0; who < RESIDENT_COUNT; ++who)
+            if (pupils[who]) others &= ~resident_bit(who);
+        if (!guests || others || guest_count(guests) > 3) return 0;
     } else if (guests) return 0;
-    return (1<<PUFF) | classes[kind].partner | guests;
+    return resident_bit(PUFF) | classes[kind].partner | guests;
 }
 
 static bool school_valid(const FirstDay *day)
@@ -413,12 +423,12 @@ static bool school_valid(const FirstDay *day)
     }
     if (job->kind == CLASS_NONE) return !job->members && !job->ticks && !job->travel;
     int duration = school_duration(job->kind);
-    int guests = job->kind == FIELD_TRIP ? job->members & ~(1<<PUFF) : 0;
+    uint64_t guests = job->kind == FIELD_TRIP ? job->members & ~resident_bit(PUFF) : 0;
     if (!duration || !job->members || job->members != class_members(job->kind,guests) ||
         job->ticks < 0 || job->ticks > duration || job->travel < 0 ||
         job->travel > CLASS_TRAVEL || (job->travel && job->ticks != duration)) return false;
     for (int who = 0; who < RESIDENT_COUNT; ++who) {
-        if (!(job->members & (1<<who))) continue;
+        if (!(job->members & resident_bit(who))) continue;
         if (!day_present(day,who)) return false;
         if (job->ticks && (day_job(day,who).phase != WORK_IDLE || other_work(day,who))) return false;
     }
@@ -549,8 +559,9 @@ static bool builder_site(const FirstDay *day, int builder)
 
 bool work_valid(const FirstDay *day)
 {
-    if (!day || !beach_valid(day) || !school_valid(day) || !tiki_valid(day) ||
-        !leash_valid(day) || !lagoon_valid(day) || !outing_valid(day) || !critic_valid(day) || !tuxedo_valid(day))
+    // Validate the inspection phase before any call to day_job.
+    if (!day || !critic_valid(day) || !tuxedo_valid(day) || !beach_valid(day) || !school_valid(day) ||
+        !tiki_valid(day) || !leash_valid(day) || !lagoon_valid(day) || !outing_valid(day))
         return false;
     if (day->lab_ticks < -1 || day->lab_ticks > LAB_TICKS ||
         day->robot_parts < 0 || day->robot_parts > PARTS_LIMIT || day->robot_parts > day->lab_done ||
@@ -804,16 +815,16 @@ bool day_lab_sell(FirstDay *day)
 bool school_guest(const FirstDay *day, int who)
 {
     // Attending class doesn't require unlocking the guest's solo activity.
-    return day && worker(who) && (GUEST_MASK & (1<<who)) && day_present(day,who) && idle(day,who);
+    return day && worker(who) && pupils[who] && day_present(day,who) && idle(day,who);
 }
 
-bool day_school_start(FirstDay *day, int kind, int guests)
+bool day_school_start(FirstDay *day, int kind, uint64_t guests)
 {
-    int members = class_members(kind,guests);
+    uint64_t members = class_members(kind,guests);
     if (!members || !work_valid(day) || day->school.kind != CLASS_NONE ||
         day->school.cooldown[kind-1] || !class_open(day,kind) || !idle(day,PUFF)) return false;
     for (int who = 0; who < RESIDENT_COUNT; ++who)
-        if (who != PUFF && (members & (1<<who)) && !school_guest(day,who)) return false;
+        if (who != PUFF && (members & resident_bit(who)) && !school_guest(day,who)) return false;
     day->school.kind = kind;
     day->school.members = members;
     day->school.travel = CLASS_TRAVEL;
@@ -1035,6 +1046,13 @@ void day_critic_restart(FirstDay *day)
 {
     if (day->critic.phase != CRITIC_LOOKING) return;
     day->critic.phase = CRITIC_GOING;
+    day->critic.ticks = 0;
+}
+
+void day_critic_skip_look(FirstDay *day)
+{
+    if (day->critic.phase != CRITIC_LOOKING) return;
+    day->critic.phase = CRITIC_ENTERING;
     day->critic.ticks = 0;
 }
 

@@ -124,7 +124,7 @@ static void travel(int kind)
         walk_step(&game,1);
         for (int who = 0; who < RESIDENT_COUNT; ++who) {
             Walker *w = &game.walkers[who];
-            if ((OUTING_PAIR & (1<<who)) && w->phase == ENTER_HOUSE && !w->teleport && !w->at_work)
+            if ((OUTING_PAIR & resident_bit(who)) && w->phase == ENTER_HOUSE && !w->teleport && !w->at_work)
                 CHECK(w->cell.x >= 23 && w->cell.y >= 21);
         }
     }
@@ -169,7 +169,7 @@ static void travel(int kind)
     if (kind == MARS_TRIP) CHECK(!can_store_decor(&game,ROCKET_LOT));
     walk_step(&game,1);
     for (int who = 0; who < RESIDENT_COUNT; ++who) {
-        if (!(OUTING_PAIR & (1<<who))) continue;
+        if (!(OUTING_PAIR & resident_bit(who))) continue;
         Walker *w = &game.walkers[who];
         CHECK(w->phase == EXIT_HOUSE && w->position.x == door.x && w->position.y == door.y);
     }

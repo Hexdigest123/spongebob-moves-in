@@ -250,7 +250,8 @@ Rectangle wish_box(const Game *g, int who)
         return (Rectangle){b.x+b.width/2-43,resident_shape(g,who,b).y-65,86,60};
     }
     Rectangle b = resident_box(g,who);
-    if ((who == NEPTUNE || who == PEARL || who == GENE || who == MAN_RAY) && g->celebration_left[who]) {
+    if ((who == NEPTUNE || who == PEARL || who == GENE || who == MAN_RAY || who == KEVIN || who == REG) &&
+        g->celebration_left[who]) {
         float side = g->walkers[who].left ? -1 : 1;
         return (Rectangle){b.x+b.width*.5f+side*(64*zoom_scale(g->camera.zoom)+44)-43,
                            b.y-18,86,60};

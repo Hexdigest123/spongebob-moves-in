@@ -12,9 +12,9 @@
 #include <stdio.h>
 #include <string.h>
 
-enum { CELL = 144, BASE = 120, SS = 3, COLS = 4, SIDE = CELL*SS };
+enum { CELL = 144, BASE = 120, SS = 3, COLS = 5, SIDE = CELL*SS };
 // The karate, cookoff and allowance panels are mutually exclusive. Share
-// their paired preview cells so 25 residents fit in nine rows.
+// their paired preview cells. Nine rows, within 4096 px, hold 37 residents.
 enum { PEARL_RIGHT = GARY_SLOT+1, SHEET_CELLS };
 _Static_assert(SHEET_CELLS <= 9*COLS, "Review cast sheet layout before allocating another row");
 static int sheet_cell(int slot)
@@ -25,7 +25,8 @@ static int sheet_cell(int slot)
 }
 
 enum { GARY_HEIGHT = 38, GARY_SHELL = 108 };
-enum { IDLE, WALK, ACTION, SPECIAL, SPONGE_EAT };
+enum { IDLE, WALK, ACTION, SPECIAL, SPONGE_EAT, FIN_SHAKE = 6 };
+enum { ASK = SPONGE_EAT }; // Kevin has this in the slot of the others' long meal.
 enum { BOT_DANCE = 2, BOT_SHORT, BOT_FALL, BOT_EAT, BOT_CHEER };
 static const struct {
     const char *name;
@@ -57,7 +58,9 @@ static const struct {
     [MARTHA]  = {"judy",    75, 11.5f,  .02f, 25}, // Same body, her own skin.
     [TOMMY]   = {"tommy",   75, 12.1f,  .02f, 23},
     [BILL]    = {"bill",    87, 12.6f,  .02f, 21},
-    [SQUILLIAM] = {"squilliam", 90, 11.6f, -.10f, 10.2f}
+    [SQUILLIAM] = {"squilliam", 90, 11.6f, -.10f, 10.2f},
+    [KEVIN]   = {"kevin",   92, 11.6f, -.08f, 20},
+    [REG]     = {"reg",     96, 10.8f,     0, 14}
 };
 
 static const char *const cutout =
@@ -86,7 +89,8 @@ enum { RAY_GLOVE = 15, RAY_MOUTH = 48, KING_MOUTH = 78, KING_HAND = 64, BOB_MOUT
        BOB_CROWN = 112, BOB_CROWN_SIDE = 110, BOB_HEM = 114,
        STAR_KNEE = 41, STAR_SHIN = 52, PUFF_FIN = 1010,
        LARRY_LEFT_CLAW = 120, LARRY_CLAW = 125, SANDY_LEFT = 40, SANDY_RIGHT = 88,
-       GENE_NEAR_FIN = 21, GENE_FAR_FIN = 41 };
+       GENE_NEAR_FIN = 21, GENE_FAR_FIN = 41,
+       REG_NEAR = 978, REG_FAR = 895 };
 // Tips of the near fins on the plain fish, zero for everyone else.
 static const int fins[RESIDENT_COUNT] = {
     [DAVE] = 450, [JUDY] = 200, [FRANK] = 244, [MARTHA] = 200, [TOMMY] = 450, [BILL] = 174
@@ -130,6 +134,14 @@ bool cast_init(Cast *cast)
             ok = ok && r->clips[ACTION].count == 56 && r->clips[SPECIAL].count == GROOM_TICKS &&
                  r->clips[SPONGE_EAT].count == MEAL_TICKS && r->body_triangles < r->triangles &&
                  rig_joint(r,"BN_HEAD") >= 0 && rig_joint(r,"BN_EYES_PUPILS") >= 0;
+        if (i == KEVIN)
+            ok = ok && r->clips[ACTION].count && r->clips[SPECIAL].count && r->clips[ASK].count &&
+                 rig_joint(r,"BN_HEAD") >= 0;
+        if (i == REG)
+            ok = ok && r->clips[ACTION].count == 39 && r->clips[SPECIAL].count == MEAL_TICKS &&
+                 r->clips[FIN_SHAKE].count && rig_joint(r,"BN_HEAD") >= 0 &&
+                 rig_joint(r,"BN_EYES_OPEN") >= 0 &&
+                 socket(r,REG_NEAR,"BN_ELBOW_L") && socket(r,REG_FAR,"BN_ELBOW_R");
         if (i == LARRY)
             ok = ok && r->clips[ACTION].count && r->clips[SPECIAL].count && rig_joint(r,"BN_HEAD") >= 0 &&
                  socket(r,LARRY_LEFT_CLAW,"BN_ELBOW_L") && socket(r,LARRY_LEFT_CLAW+4,"BN_ELBOW_L") &&
@@ -243,7 +255,8 @@ void animate_steps(Game *g, int ticks)
             bool walking = dist > .0001f && dist < .25f && resident_available(g,i);
             gait->step = walking ? v : (Vector2){0};
             gait->speed = walking ? dist*cast_info[i].frames_per_tile : 0;
-            gait->distance = fmodf(gait->distance+gait->speed,2400);
+            // Kevin's 90-frame stride would jump by 60 frames at 2,400.
+            gait->distance = fmodf(gait->distance+gait->speed,i == KEVIN ? 90 : 2400);
             gait->weight = fminf(1,fmaxf(0,gait->weight+(walking ? .22f : -.16f)));
         }
     }
@@ -617,7 +630,8 @@ static bool perform(const Game *g, int slot, int who, const RigData *r, const Ri
             rig_sample(r,SPECIAL,frame*r->clips[SPECIAL].count,bones);
             return who == SANDY || g->day.work[SANDY].phase == WORK_SPAR;
         }
-        if (who == LARRY || who == KRABS || who == NEPTUNE || who == PEARL || who == GENE || who == MAN_RAY) {
+        if (who == LARRY || who == KRABS || who == NEPTUNE || who == PEARL || who == GENE || who == MAN_RAY ||
+            who == KEVIN || who == REG) {
             rig_sample(r,ACTION,frame*(r->clips[ACTION].count-1),bones);
             if (who == KRABS && !meal_left(g,who)) {
                 // His eyestalks make the two strokes of a dollar sign.
@@ -703,6 +717,30 @@ static bool perform(const Game *g, int slot, int who, const RigData *r, const Ri
             blend(r,bones,walk,weight);
         }
         return true;
+    }
+    if (who == REG && (outside || slot == PREVIEW_JOB)) {
+        // On his post he shakes a fin at whoever wants in. On the way there he walks.
+        Gait gait = g->gait[who];
+        float weight = slot == PREVIEW_JOB ? 0 : gait.weight*gait.weight*(3-2*gait.weight);
+        rig_sample(r,FIN_SHAKE,now,bones);
+        if (weight > 0) {
+            RigMatrix walk[48];
+            rig_sample(r,WALK,gait.distance+gait.speed*(alpha-1),walk);
+            blend(r,bones,walk,weight);
+        }
+        return false;
+    }
+    if (who == KEVIN && (outside || slot == PREVIEW_JOB)) {
+        // He looks out for customers, now and then asking for their coins.
+        rig_sample(r,IDLE,now,bones);
+        float ask = pulse(fmodf(now,180),120,26,26);
+        ask = fminf(1,2.4f*ask);
+        if (ask > 0) {
+            RigMatrix hold[48];
+            rig_sample(r,ASK,0,hold);
+            blend(r,bones,hold,ask);
+        }
+        return false;
     }
     if (slot == PREVIEW_JOB && who == GENE) {
         // A little double bow from the anticipation of his cheer. Keep the
@@ -1437,7 +1475,8 @@ static void render_slot(const Art *art, const Game *g, int slot)
         }
     }
     int anchor = rig_joint(r,is_bot(who) ? "BN_BODY" : who == PUFF ? "BN_MOUTH_EAT" :
-                           who == LARRY || who == PEARL || who == GENE || who == SQUILLIAM ? "BN_HEAD" :
+                           who == LARRY || who == PEARL || who == GENE || who == SQUILLIAM ||
+                           who == KEVIN || who == REG ? "BN_HEAD" :
                            who == SQUIDWARD ? "BN_HAND_CLARINET" :
                            who == SPONGEBOB || who == PATRICK ? "BN_ELBOW_R" : "BN_HIP");
     Vector2 joint = pivot(&pose[anchor >= 0 ? anchor : 0]);
@@ -1455,11 +1494,12 @@ static void render_slot(const Art *art, const Game *g, int slot)
         // The toothy grin is painted just above the head pivot.
         joint.x += .17f;
         joint.y += .4f;
-    } else if (who == PEARL || who == GENE) {
-        // Both mouths are painted on the head. Follow the moving drawing
+    } else if (who == PEARL || who == GENE || who == KEVIN || who == REG) {
+        // Their mouths are painted on the head. Follow the moving drawing
         // in head space, where the fins meet on each bite.
         const RigMatrix *head = &pose[anchor];
-        Vector2 lip = who == GENE ? gene_lip : (Vector2){1.1f,.4f};
+        Vector2 lip = who == GENE ? gene_lip : who == KEVIN ? (Vector2){.31f,.4f} :
+                      who == REG ? (Vector2){.32f,.54f} : (Vector2){1.1f,.4f};
         joint.x += lip.y*head->m[0][2]-lip.x*head->m[0][1];
         joint.y += lip.y*head->m[1][2]-lip.x*head->m[1][1];
     }
@@ -1770,7 +1810,8 @@ void pose_actors(const Game *g, const Art *art)
         render_slot(art,g,PREVIEW_JOB);
     } else if (g->panel == WORK_PANEL &&
         (g->worker == JUDY || g->worker == HARRY || g->worker == DAVE ||
-         g->worker == PLANKTON || g->worker == SQUILLIAM || is_bot(g->worker))) {
+         g->worker == PLANKTON || g->worker == SQUILLIAM || g->worker == KEVIN || g->worker == REG ||
+         is_bot(g->worker))) {
         cast->preview_actor = g->worker;
         render_slot(art,g,PREVIEW_JOB);
     }
