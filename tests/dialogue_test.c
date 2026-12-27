@@ -72,6 +72,8 @@ static void play(int scene, Panel resume)
         else click(1090,554,ACT_TALK_NEXT);
     }
     CHECK(game.panel == resume && game.talk_pause == TALK_PAUSE);
+    before.talk_moment = 0;
+    before.talk_page = 0;
     CHECK(!memcmp(&before,&game.day,sizeof before));
 }
 

@@ -3,7 +3,7 @@
 #include <stddef.h>
 
 // Dialogue sequence numbers, Dialogs.csv IDs and English Sheet1 text.
-static const StoryLine scenes[TALK_COUNT][14] = {
+static const StoryLine scenes[TALK_COUNT][20] = {
     [TALK_INTRO] = { // 40000: 793
         {SPONGEBOB, FACE_HAPPY, "Ahh... Bikini Bottom, it's everything I dreamed it would be!"},
         {SPONGEBOB, FACE_CURIOUS, "Let me just drop off my stuff... Uh, Gary, where's my house?"},
@@ -198,12 +198,13 @@ const StoryLine *story_line(int scene, int index) {
 
 bool story_has_next(const FirstDay *day, int scene, int index)
 {
-    if (scene == TALK_BAKERY && index == 2 && day_expansions(day)) return false;
+    if (scene == TALK_BAKERY && index+1 >= talk_pages(day,scene)) return false;
     return story_line(scene,index+1) != NULL;
 }
 
 int *story_saved_line(FirstDay *day, int scene)
 {
+    if (day->talk_moment && day->talk_moment == talk_bit(scene)) return &day->talk_page;
     if (scene == TALK_KAREN) return &day->karen_line;
     if (scene == TALK_PEARL) return &day->pearl_line;
     return scene >= TALK_BILL && scene < TALK_BILL+NEWCOMERS ? &day->newcomer_line[scene-TALK_BILL] : NULL;

@@ -292,7 +292,9 @@ about Toast. Ding Dong offers land and new buildings until you place them.
 Talking Tuna Fish introduces the Chum Bucket. Wait after Karen's talk to hear
 Cricket before placing the Chuminator. Claim Plankton's Drum up business
 twice to meet the customer and see what Mr. Krabs finds out.
-The first of these scenes adds TALK to the BBF1 save. Back up before changing builds.
+Close the window during one of these conversations to resume on the same
+page in that town. Finish, Skip or Esc ends it. While reading, the TALK
+part of the BBF1 save grows from 4 to 12 bytes. Back up before changing builds.
 Bill can move in as soon as the Bakery is open, Squilliam once you have collected
 all three Peace at last rewards from Squidward (Q > Local life). Click Bill to send
 him to lunch at the Krusty Krab, or Squilliam to groom his unibrow. Both take five

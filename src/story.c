@@ -47,12 +47,16 @@ void story_talk(Game *g, int scene)
         return;
     }
     uint32_t bit = talk_bit(scene);
-    if (bit) {
+    if (bit && g->day.talk_moment) {
+        if (bit != g->day.talk_moment || g->day.karen_line) return;
+    } else if (bit) {
         if (scene == TALK_BAKERY) {
             if (!day_built(&g->day,BAKERY_LOT) || ((g->talk_past | g->day.talks) & bit)) return;
         } else if (scene != talk_next(&g->day,g->talk_past)) return;
-        // Opening counts even if the player skips the scene or closes the game.
+        // Keep the one-time bit after dismissal, the page only until then.
         g->day.talks |= g->talk_past | bit;
+        g->day.talk_moment = bit;
+        g->day.talk_page = 1;
         g->talk_past = 0;
         if (scene == TALK_TOAST) g->day.talks &= ~TALK_BUN_PENDING;
         if (scene == TALK_JELLYSPOTTERS || scene == TALK_SPITOON) g->day.talks &= ~TALK_HOME_PENDING;
@@ -125,6 +129,13 @@ void story_milestone(Game *g, int before)
     if (g->talk_pause || !can_listen(g) || (g->panel != NO_PANEL && g->panel != PRODUCTION_PANEL)) return;
     if (g->karen_pending) {
         if (g->panel == NO_PANEL) story_talk(g,TALK_KAREN);
+        return;
+    }
+    if (g->day.talk_moment) {
+        if (g->panel != NO_PANEL || g->day.karen_line) return;
+        int scene = talk_resume(&g->day);
+        story_talk(g,scene);
+        if (scene == TALK_BAKERY && scene < now) g->pending_talk = TALK_LAND;
         return;
     }
     if (g->pending_talk) {

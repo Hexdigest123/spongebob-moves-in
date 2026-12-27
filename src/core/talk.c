@@ -2,12 +2,12 @@
 
 // Row numbers are saved bits. Append here even if the scene enum changes.
 // A lot means the first opportunity to build it, ending at site placement.
-static const struct { int scene, lot; } moments[] = {
-    {TALK_BAKERY, -1}, {TALK_LAND, -1}, {TALK_TOAST, -1},
-    {TALK_CRICKET, CHUMINATOR_LOT}, {TALK_CUSTOMER, -1}, {TALK_CAUGHT, -1},
-    {TALK_TUNA, CHUM_LOT}, {TALK_ROCK, PATRICK_LOT}, {TALK_MOAI, SQUIDWARD_LOT},
-    {TALK_POLICE, POLICE_LOT}, {TALK_CINEMA, CINEMA_LOT}, {TALK_JAIL, JAIL_LOT},
-    {TALK_JELLYSPOTTERS, KEVIN_LOT}, {TALK_SPITOON, REG_LOT},
+static const struct { int scene, lot, pages; } moments[] = {
+    {TALK_BAKERY, -1, 9}, {TALK_LAND, -1, 2}, {TALK_TOAST, -1, 2},
+    {TALK_CRICKET, CHUMINATOR_LOT, 9}, {TALK_CUSTOMER, -1, 10}, {TALK_CAUGHT, -1, 9},
+    {TALK_TUNA, CHUM_LOT, 14}, {TALK_ROCK, PATRICK_LOT, 1}, {TALK_MOAI, SQUIDWARD_LOT, 2},
+    {TALK_POLICE, POLICE_LOT, 1}, {TALK_CINEMA, CINEMA_LOT, 2}, {TALK_JAIL, JAIL_LOT, 1},
+    {TALK_JELLYSPOTTERS, KEVIN_LOT, 1}, {TALK_SPITOON, REG_LOT, 1},
 };
 enum { MOMENTS = sizeof moments / sizeof *moments };
 _Static_assert(MOMENTS <= 29, "Keep pending flags separate from scene bits");
@@ -16,6 +16,21 @@ uint32_t talk_bit(int scene)
 {
     for (int i = 0; i < MOMENTS; ++i)
         if (moments[i].scene == scene) return 1u << i;
+    return 0;
+}
+
+int talk_resume(const FirstDay *day)
+{
+    for (int i = 0; i < MOMENTS; ++i)
+        if (day->talk_moment == (1u << i)) return moments[i].scene;
+    return -1;
+}
+
+int talk_pages(const FirstDay *day, int scene)
+{
+    if (scene == TALK_BAKERY && day_expansions(day)) return 3;
+    for (int i = 0; i < MOMENTS; ++i)
+        if (moments[i].scene == scene) return moments[i].pages;
     return 0;
 }
 
@@ -63,6 +78,16 @@ bool talk_track_homes(FirstDay *day, uint32_t past)
 bool talks_valid(const FirstDay *day)
 {
     uint32_t mask = day->talks;
+    if (day->talk_moment) {
+        int scene = talk_resume(day);
+        if (!(mask & day->talk_moment) || day->talk_page < 1 || day->talk_page > talk_pages(day,scene))
+            return false;
+        if (scene == TALK_CAUGHT && day->work_done[PLANKTON] < 2) return false;
+        if (scene == TALK_LAND && day_has_cleared(day)) return false;
+        for (int i = 0; i < MOMENTS; ++i)
+            if (moments[i].scene == scene && moments[i].lot >= 0 && !day_unlocked(day,moments[i].lot))
+                return false;
+    } else if (day->talk_page) return false;
     if (!mask) return true;
     uint32_t available = reached(day);
     if (!(mask & talk_bit(TALK_BAKERY)) || (mask & ~(available | TALK_BUN_PENDING | TALK_HOME_PENDING))) return false;
@@ -75,7 +100,7 @@ bool talks_valid(const FirstDay *day)
 int talk_next(const FirstDay *day, uint32_t past)
 {
     uint32_t mask = day->talks | past;
-    if (!(mask & talk_bit(TALK_BAKERY)) || day->karen_line) return -1;
+    if (!(mask & talk_bit(TALK_BAKERY)) || day->karen_line || day->talk_moment) return -1;
     for (int i = 0; i < MOMENTS; ++i) {
         if (mask & (1u << i)) continue;
         int scene = moments[i].scene, lot = moments[i].lot;

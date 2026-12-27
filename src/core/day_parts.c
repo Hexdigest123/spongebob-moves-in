@@ -49,7 +49,7 @@ static uint32_t checksum(const uint8_t *data, size_t size)
 /* ---- the parts ------------------------------------------------------------ */
 
 enum { OUTFITS_BYTES = 8, TUXEDO_BYTES = 8, CRITIC_BYTES = 16, PRIZE_BYTES = 20,
-       PRIZES_BYTES = 4 + PRIZE_LIMIT * PRIZE_BYTES, TALK_BYTES = 4 };
+       PRIZES_BYTES = 4 + PRIZE_LIMIT * PRIZE_BYTES, TALK_BYTES = 4, TALK_READING_BYTES = 12 };
 
 // OUTF: two LE32 masks, owned and worn. Bits are Outfit numbers.
 static size_t write_outfits(const FirstDay *day, uint8_t *data)
@@ -203,18 +203,27 @@ static bool read_prizes(FirstDay *day, const uint8_t *data, size_t size)
     return prize_count(day, -1) == (int)count;
 }
 
-// TALK: one LE32 mask. A missing part keeps the original town byte for byte.
+// TALK: the original LE32 mask, then only while reading, the moment bit
+// and 1-based page. Scene enum values change when new stories join.
 static size_t write_talk(const FirstDay *day, uint8_t *data)
 {
     if (!day->talks) return 0;
     put32(data,day->talks);
-    return TALK_BYTES;
+    if (!day->talk_moment) return TALK_BYTES;
+    put32(data+4,day->talk_moment);
+    put32(data+8,(uint32_t)day->talk_page);
+    return TALK_READING_BYTES;
 }
 
 static bool read_talk(FirstDay *day, const uint8_t *data, size_t size)
 {
-    if (size != TALK_BYTES) return false;
+    if (size != TALK_BYTES && size != TALK_READING_BYTES) return false;
     day->talks = get32(data);
+    if (size == TALK_READING_BYTES) {
+        day->talk_moment = get32(data+4);
+        day->talk_page = get_int(data+8);
+        if (!day->talk_moment) return false;
+    }
     return day->talks != 0;
 }
 
@@ -235,7 +244,7 @@ static const DayPart parts[] = {
     {"HOME", write_homes, read_homes}
 };
 enum { PART_COUNT = (int)(sizeof parts / sizeof *parts),
-       PART_ROOM = OUTFITS_BYTES + TUXEDO_BYTES + CRITIC_BYTES + PRIZES_BYTES + TALK_BYTES +
+       PART_ROOM = OUTFITS_BYTES + TUXEDO_BYTES + CRITIC_BYTES + PRIZES_BYTES + TALK_READING_BYTES +
                    (RESIDENT_COUNT - KEVIN) * HOME_BYTES };
 _Static_assert(IMAGE_AT + 4 + PART_COUNT * PART_HEADER + PART_ROOM + 4 <= DAY_PART_BYTES,
                "Make room for every part");

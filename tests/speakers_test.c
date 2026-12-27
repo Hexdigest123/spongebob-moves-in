@@ -18,6 +18,7 @@
 
 static Game game;
 static FirstDay *const day = &game.day;
+static void reload(void);
 
 // Exercise the optional prize part with one of the prizes_test fixtures.
 const bool prize_kinds[MAX_KINDS] = {[BENCH]=true};
@@ -44,17 +45,42 @@ static void wait(void)
     frame();
 }
 
+// Close without a dismissal, then deliberately dismiss the restored page.
+// The original run continues independently through the entire conversation.
+static void interrupt_page(int scene, int index)
+{
+    static Game live;
+    live = game;
+    reload();
+    frame();
+    CHECK(game.panel == TALK_PANEL && game.talk_scene == scene && game.talk_index == index);
+    CHECK(game.talk_return == NO_PANEL && !game.dirty);
+    CHECK(day->kitchen.coins == live.day.kitchen.coins && day->kitchen.xp == live.day.kitchen.xp &&
+          day->work_done[PLANKTON] == live.day.work_done[PLANKTON]);
+    act(index % 2 ? ACT_CLOSE : ACT_TALK_SKIP,0);
+    CHECK(game.panel == NO_PANEL && game.dirty && game.talk_pause == TALK_PAUSE);
+    reload();
+    frame();
+    CHECK(game.panel != TALK_PANEL || game.talk_scene != scene);
+    game = live;
+}
+
 static void read_scene(int scene, int count)
 {
     CHECK(game.panel == TALK_PANEL && game.talk_scene == scene);
-    CHECK(!story_saved_line(day,scene) && (day->talks & talk_bit(scene)));
+    CHECK(story_saved_line(day,scene) == &day->talk_page && (day->talks & talk_bit(scene)));
     FirstDay before = *day;
+    before.talk_page = before.talk_moment = 0;
     for (int i = 0; i < count; ++i) {
         CHECK(game.panel == TALK_PANEL && game.talk_scene == scene && game.talk_index == i);
+        CHECK(talk_resume(day) == scene && day->talk_page == i+1);
         const StoryLine *line = story_line(scene,i);
         CHECK(line && line->who >= 0 && line->who < SPEAKER_COUNT && line->face < FACE_COUNT);
         CHECK(line->text[0] && !strstr(line->text,"!!"));
+        interrupt_page(scene,i);
+        game.dirty = false;
         act(ACT_TALK_NEXT,0);
+        CHECK(game.dirty);
     }
     CHECK(!story_line(scene,count) && game.panel == NO_PANEL && game.talk_pause == TALK_PAUSE);
     CHECK(!memcmp(&before,day,sizeof before) && day_valid(day));
@@ -92,6 +118,7 @@ static void reload(void)
     size_t size = day_encode(day,bytes);
     FirstDay restored;
     CHECK(size && day_decode(&restored,bytes,size) && restored.talks == day->talks);
+    CHECK(restored.talk_moment == day->talk_moment && restored.talk_page == day->talk_page);
     load(restored);
 }
 
@@ -130,6 +157,9 @@ static void buns(void)
     act(ACT_COLLECT_ALL,toast);
     CHECK(game.panel == TALK_PANEL && game.talk_scene == TALK_TOAST && game.talk_index == 0);
     CHECK(story_line(TALK_TOAST,1)->who == COOK_SPEAKER && !story_line(TALK_TOAST,2));
+    interrupt_page(TALK_TOAST,0);
+    act(ACT_TALK_NEXT,0);
+    interrupt_page(TALK_TOAST,1);
     act(ACT_CLOSE,0);
     CHECK(game.panel == PRODUCTION_PANEL && game.station == OVEN);
     story_talk_step(&game,TALK_PAUSE);
@@ -398,6 +428,7 @@ static void saves(void)
     frame();
     CHECK(game.panel == TALK_PANEL && game.talk_scene == TALK_POLICE && day->talks);
     CHECK(day->talks == (talk_past(&old) | talk_bit(TALK_POLICE)));
+    act(ACT_TALK_NEXT,0); // Finish returns the part to the original mask alone.
     size = day_encode(day,bytes);
     CHECK(size == length+28);
     uint32_t bad[] = {0,UINT32_MAX,day->talks | (1u<<29),day->talks | TALK_BUN_PENDING,
@@ -412,6 +443,81 @@ static void saves(void)
     }
 }
 
+static void page_saves(void)
+{
+    opening();
+    for (int scene = 0; scene < TALK_COUNT; ++scene) {
+        if (!talk_bit(scene)) continue;
+        int n = 0;
+        while (story_line(scene,n)) ++n;
+        CHECK(n && n == talk_pages(day,scene));
+    }
+    CHECK(day_expand(day,1));
+    story_build_step(&game,build_ticks(BAKERY_LOT));
+    CHECK(game.panel == TALK_PANEL && talk_resume(day) == TALK_BAKERY);
+    CHECK(talk_pages(day,TALK_BAKERY) == 3);
+    for (int page = 1; page <= 3; ++page) {
+        reload();
+        frame();
+        CHECK(game.talk_scene == TALK_BAKERY && game.talk_index == page-1 && game.pending_talk == TALK_LAND);
+        if (page < 3) act(ACT_TALK_NEXT,0);
+    }
+    uint8_t bytes[DAY_SAVE_BYTES], copy[DAY_SAVE_BYTES];
+    size_t n = day_encode(day,bytes);
+    CHECK(n > 36 && !memcmp(bytes+n-24,"TALK",4) && bytes[n-20] == 12);
+    CHECK(bytes[n-12] == 1 && bytes[n-8] == 3);
+    FirstDay before = *day;
+    const uint32_t bad[][2] = {
+        {0,0}, {0,1}, {1,0}, {1,4}, {1,UINT32_MAX}, {2,1}, {3,1},
+        {TALK_BUN_PENDING,1}, {TALK_HOME_PENDING,1}, {1u<<31,1}
+    };
+    for (size_t i = 0; i < sizeof bad / sizeof *bad; ++i) {
+        memcpy(copy,bytes,n);
+        put32(copy+n-12,bad[i][0]);
+        put32(copy+n-8,bad[i][1]);
+        uint32_t hash = 2166136261u;
+        for (size_t j = 0; j < n-4; ++j) hash = (hash ^ copy[j])*16777619u;
+        put32(copy+n-4,hash);
+        CHECK(!day_decode(day,copy,n) && !memcmp(day,&before,sizeof before));
+        FirstDay invalid = before;
+        invalid.talk_moment = bad[i][0];
+        invalid.talk_page = (int)bad[i][1];
+        if (invalid.talk_moment || invalid.talk_page) CHECK(!day_encode(&invalid,copy));
+    }
+    act(ACT_TALK_NEXT,0);
+    wait();
+    read_scene(TALK_LAND,2);
+    reload();
+    frame();
+    CHECK(game.panel == TALK_PANEL && game.talk_scene == TALK_BILL);
+}
+
+static void interrupted_welcome(void)
+{
+    net_store();
+    place(CHUM_BUCKET);
+    day->kitchen.xp = 475;
+    wait();
+    CHECK(game.panel == TALK_PANEL && game.talk_scene == TALK_POLICE);
+    story_build_step(&game,MAX_BUILD_TICKS);
+    CHECK(game.arrivals && day->karen_line == 1 && talk_resume(day) == TALK_POLICE);
+    reload();
+    game.arrivals = resident_bit(PLANKTON);
+    frame();
+    CHECK(game.panel == NO_PANEL);
+    game.arrivals = 0;
+    story_talk(&game,TALK_KAREN);
+    act(ACT_TALK_NEXT,0);
+    reload();
+    story_talk(&game,TALK_KAREN);
+    CHECK(game.talk_index == 1 && talk_resume(day) == TALK_POLICE);
+    act(ACT_TALK_SKIP,0);
+    wait();
+    read_scene(TALK_POLICE,1);
+    wait();
+    read_scene(TALK_CRICKET,9);
+}
+
 int main(void)
 {
     CHECK(!story_saved_line(day,TALK_BILL-1) && !story_saved_line(day,TALK_BILL+NEWCOMERS));
@@ -419,5 +525,7 @@ int main(void)
     offers();
     saves();
     home_offers();
+    page_saves();
+    interrupted_welcome();
     return 0;
 }

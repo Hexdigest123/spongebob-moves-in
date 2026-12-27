@@ -14,6 +14,8 @@ enum { TALK_INTRO, TALK_PINEAPPLE, TALK_COOK, TALK_DAVE, TALK_LUNCH,
 enum { TALK_PAUSE = 5 * SIM_HZ, TALK_HOME_PENDING = 1u << 29, TALK_BUN_PENDING = 1u << 30 };
 
 uint32_t talk_bit(int scene); // Zero for a scene outside the TALK part.
+int talk_resume(const FirstDay *day); // Saved moment -> current scene, or -1.
+int talk_pages(const FirstDay *day, int scene);
 uint32_t talk_past(const FirstDay *day); // Legacy baseline, before advancing time away.
 bool talk_track_homes(FirstDay *day, uint32_t past); // Save a newly earned offer through a delay.
 bool talks_valid(const FirstDay *day);

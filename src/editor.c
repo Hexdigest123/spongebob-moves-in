@@ -523,6 +523,7 @@ void editor_action(Game *game, Action action)
             if (line) {
                 // Nothing else in the town tells that a newcomer has had their say.
                 *line = game->talk_scene >= TALK_BILL && game->talk_scene < TALK_BILL+NEWCOMERS ? LINES_DONE : 0;
+                if (line == &game->day.talk_page) game->day.talk_moment = 0;
                 game->dirty = true;
             }
             game->panel = game->talk_return;

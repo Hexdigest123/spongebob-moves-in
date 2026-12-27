@@ -239,6 +239,9 @@ static bool launch(Game *game, SavePaths *paths, Mixer *mixer, Art *art) {
     if (game->day.karen_line)
       story_talk(game, TALK_KAREN);
     catch_up(game, utc_ticks());
+    // Restore before the first map input, after any arrivals have queued their films.
+    if (game->day.talk_moment)
+      story_milestone(game, story_stage(&game->day));
     city_wishes_init(game->city);
   }
   game->lesson_start = game->clock.ticks + game->day.school.travel;

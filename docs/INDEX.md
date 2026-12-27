@@ -92,6 +92,9 @@ Dave's arrival and first lunch, the Bakery, first parcel and first
 clearing each trigger a scene once. Conversations leave five seconds of
 free map time between them, even at 20×. Placement, other tools, menus,
 drags and time away don't use up that interval.
+Closing the window during a side conversation keeps its current page in
+that slot. Reopening returns to the map after the conversation. Finish,
+Skip and Escape dismiss it; a live kitchen returns to the same station.
 
 The cook opens the Bakery and introduces Toast on the first Bun pickup.
 Ding Dong from Bikini Bottom Realty offers land if the town still has
@@ -1535,7 +1538,7 @@ the LE32 phase and ticks of Squidward's tuxedo search. The search can't use
 his work slot, because the fixed image refuses him indoors.
 `CRIT` holds the inspection phase, ticks, count and cooldown.
 
-`TALK` holds one LE32 mask from the first side scene shown. Bits 0–13
+`TALK` starts with one LE32 mask from the first side scene shown. Bits 0–13
 follow `moments[]` in `src/core/talk.c`; append new rows. Each bit means
 the scene opened or was already past on migration. Bits 12 and 13 are
 the Stand and Spitoon offers. The first version of `TALK` had neither.
@@ -1543,6 +1546,15 @@ Until one of these bits is set, bit 29 distinguishes a newly unlocked
 offer waiting to speak from a threshold reached in that older version.
 Bit 30 keeps a first Bun pickup waiting through a pause. The pause itself
 lasts only in the live session.
+
+The original four bytes still stand alone when no page is open. While
+reading, two more LE32 words store one `moments[]` bit from that mask
+and the 1-based page. Never store a `TALK_*` enum value. Keep the page
+counts in `src/core/talk.c` aligned with `src/dialogue_lines.c` (capacity
+20, new scenes before `TALK_BILL`). An early first parcel shortens the
+Bakery to three pages. Validate the page, offer and milestone after all
+parts load. Karen, Pearl and newcomers retain their own saved lines.
+`tests/speakers_test.c` checks interrupted pages and deliberate dismissals.
 
 Without `TALK`, `launch()` takes the old milestones before
 `catch_up()` so construction finished while away can still start a scene.
