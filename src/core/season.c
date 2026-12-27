@@ -131,7 +131,7 @@ SeasonChange season_date(FirstDay *day, int today)
     for (int id = NO_SEASON+1; id < SEASON_COUNT; ++id) {
         const SeasonDef *def = &season_defs[id];
         int opened = window(def,today);
-        if (opened <= day->season.opened || !day_present(day,def->resident)) continue;
+        if (!daily_date(opened) || opened <= day->season.opened || !day_present(day,def->resident)) continue;
         begin(day,id,opened);
         return SEASON_STARTED;
     }

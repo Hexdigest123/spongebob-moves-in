@@ -229,6 +229,12 @@ static void calendar(void)
 {
     settle(true,true);
     FirstDay quiet = day;
+    // The January tail of the 1969 event predates the save calendar.
+    for (int date = 19700101; date <= 19700107; ++date) {
+        CHECK(season_date(&day,date) == SEASON_SAME && !day.season.opened);
+        reload();
+        same_town(&day,&quiet);
+    }
     static const int outside[] = {0,-1,20260107,20260715,20261130,20261301,20270107};
     for (size_t i = 0; i < sizeof outside/sizeof *outside; ++i)
         CHECK(season_date(&day,outside[i]) == SEASON_SAME && !memcmp(&day,&quiet,sizeof day));
