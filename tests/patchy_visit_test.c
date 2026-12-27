@@ -92,7 +92,7 @@ static void invitation(void)
     for (int i = 0; i < QUIET-1; ++i) patchy_step(&game,1);
     CHECK(game.panel == NO_PANEL && game.day.patchy.stage == PATCHY_UNKNOWN);
     patchy_step(&game,1);
-    CHECK(game.panel == PATCHY_TALK_PANEL && game.dirty && game.day.patchy.stage == PATCHY_INVITED);
+    CHECK(game.panel == PATCHY_TALK_PANEL && !patchy_ready(&game));
     branch_site_set(&game.pending_branch_open,GRILL,3,true);
     restaurant_open_notice(&game);
     CHECK(game.message_time <= 0); // Not in the middle of the talk.
@@ -101,7 +101,7 @@ static void invitation(void)
         CHECK(hit((Vector2){62,64}).type == ACT_BLOCK);
         click(1090,554,ACT_TALK_NEXT);
     }
-    CHECK(game.panel == NO_PANEL && !patchy_line(&game,0));
+    CHECK(game.panel == NO_PANEL && !patchy_line(&game,0) && game.dirty && patchy_ready(&game));
     restaurant_open_notice(&game);
     CHECK(game.message_time > 0);
     patchy_step(&game,600*SIM_HZ);
@@ -392,7 +392,7 @@ static void homecoming(void)
         never_again();
     }
 
-    // Closed at any point in between, the talk and the reward come at the next start.
+    // Closed between arrival and payout, only unfinished steps come back.
     for (int when = 0; when < 5; ++when) {
         invited();
         arrive();
@@ -403,8 +403,10 @@ static void homecoming(void)
         count_wallet();
         CHECK(game.day.patchy.stage == PATCHY_VISITED);
         reopen();
-        thanks_begin();
-        editor_action(&game,(Action){ACT_TALK_SKIP,0});
+        if (when < 4) {
+            thanks_begin();
+            editor_action(&game,(Action){ACT_TALK_SKIP,0});
+        }
         patchy_step(&game,1);
         never_again();
     }
@@ -462,13 +464,11 @@ static void full_wallet(void)
         arrive();
         leave();
     }
-    // The next start tells the story again, because only then does everybody know why.
-    reopen();
-    thanks_begin();
-    editor_action(&game,(Action){ACT_TALK_SKIP,0});
-    game.message_time = 0;
-    patchy_step(&game,1);
-    CHECK(wallet_grew(0,0));
+    for (int i = 0; i < 3; ++i) {
+        reopen();
+        idle();
+        CHECK(game.panel == NO_PANEL && game.day.patchy.notice == PATCHY_THANKED && wallet_grew(0,0));
+    }
     game.day.jelly = 40;
     count_wallet();
     patchy_step(&game,1);

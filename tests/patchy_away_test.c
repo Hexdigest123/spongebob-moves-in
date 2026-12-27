@@ -344,7 +344,7 @@ static void discovery(void)
     editor_action(g,(Action){ACT_PATCHY_HOME,0});
     patchy_step(g,CROSSING);
     patchy_step(g,2*SIM_HZ);
-    CHECK(!g->visit.thanked && g->discovery_ticks > 0 && g->panel == NO_PANEL);
+    CHECK(!d->patchy.notice && g->discovery_ticks > 0 && g->panel == NO_PANEL);
     CHECK(day_job(d,GENE).phase == WORK_INSIDE && prize_slot(d,&g->town,bench) == 1);
     CHECK(prizes_stored(d,BENCH) == 1 && d->prizes[1].facing == 1);
     g->pointer = (Vector2){640,555};
@@ -356,7 +356,7 @@ static void discovery(void)
     editor_action(g,(Action){ACT_CLOSE,0});
     CHECK(outfit_worn(d,SPONGEBOB) == OUTFIT_ABRASIVE && g->panel == NO_PANEL);
     patchy_step(g,2*SIM_HZ);
-    CHECK(g->visit.thanked);
+    CHECK(d->patchy.notice == PATCHY_THANKED);
     patchy_step(g,1);
     CHECK(d->patchy.stage == PATCHY_REWARDED && day_valid(d));
 }

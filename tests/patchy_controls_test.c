@@ -1,6 +1,7 @@
 /* HEX-280, HEX-303: use whole window pixels and the real input, drawing and
  * menu passes. Optional: patchy_controls_test --pictures FOLDER 640|1280. */
 #include "editor.h"
+#include "core/day_codec.h"
 #include "core/patchy.h"
 #include "render/boardwalk.h"
 #include "render/patchy.h"
@@ -78,7 +79,7 @@ static void start(void)
     CHECK(day_town(&game.day,&game.town));
 }
 
-static void home_controls(void)
+static void neighborhood(void)
 {
     start();
     FirstDay *d = &game.day;
@@ -89,6 +90,12 @@ static void home_controls(void)
     CHECK(day_build(d,&game.town,(Object){DAVE_HOME,20,21}) && day_deliver(d,DAVE,0,NULL));
     CHECK(day_build(d,&game.town,(Object){BAKERY,20,9}) && day_expand(d,1));
     CHECK(day_start_clearing(d,(Cell){26,9},0,CLAM,NULL));
+}
+
+static void home_controls(void)
+{
+    neighborhood();
+    FirstDay *d = &game.day;
     d->sectors = 0xffff;
     CHECK(day_build(d,&game.town,(Object){ROCK_HOME,15,1}) && day_build(d,&game.town,(Object){MOAI,10,16}));
     CHECK(patchy_invite(d) && day_valid(d));
@@ -174,6 +181,111 @@ static void two_chests(void)
     CHECK(game.day.patchy.taken == 6 && game.day.kitchen.coins == 925);
 }
 
+static void reopen(void)
+{
+    static uint8_t bytes[DAY_SAVE_BYTES];
+    size_t size = day_encode(&game.day,bytes);
+    start();
+    CHECK(size && day_decode(&game.day,bytes,size) && day_town(&game.day,&game.town));
+    game.outfits_seen = game.day.outfits & ~game.day.patchy.unannounced;
+    story_neighbors(&game);
+    story_camera(&game.camera);
+}
+
+static void interrupted_talks(void)
+{
+    CHECK(patchy_town.invitation_count == 6 && patchy_town.arrival_count == 7);
+    for (int page = 0; page < patchy_town.invitation_count; ++page) {
+        start();
+        CHECK(day_expand(&game.day,1));
+        patchy_step(&game,60);
+        for (int i = 0; i < page; ++i) click(1090,554,ACT_TALK_NEXT);
+        CHECK(!patchy_ready(&game) && patchy_line(&game,0) == patchy_town.invitation+page);
+        reopen();
+        patchy_step(&game,60);
+        CHECK(patchy_line(&game,0) == patchy_town.invitation);
+        click(1090,634,ACT_TALK_SKIP);
+        CHECK(patchy_ready(&game) && game.dirty);
+    }
+    for (int page = 0; page < patchy_town.arrival_count; ++page) {
+        start();
+        CHECK(day_expand(&game.day,1) && patchy_invite(&game.day));
+        click(1194,498,ACT_PATCHY);
+        patchy_step(&game,45);
+        for (int i = 0; i < page; ++i) click(1090,554,ACT_TALK_NEXT);
+        CHECK(patchy_line(&game,0) == patchy_town.arrival+page);
+        reopen();
+        CHECK(game.panel == NO_PANEL && game.day.patchy.stage == PATCHY_VISITED);
+        patchy_step(&game,60);
+        for (int i = 0; i < patchy_town.arrival_count; ++i) {
+            CHECK(game.panel == PATCHY_TALK_PANEL && patchy_line(&game,0) == patchy_town.arrival+i);
+            if (!i && !page) show("resumed-arrival");
+            click(1090,554,ACT_TALK_NEXT);
+        }
+        reopen();
+        patchy_step(&game,60);
+        CHECK(patchy_line(&game,0) == patchy_town.homecoming);
+        reopen();
+        patchy_step(&game,60);
+        CHECK(patchy_line(&game,0) == patchy_town.homecoming);
+        int xp = game.day.kitchen.xp, jelly = game.day.jelly;
+        click(1090,554,ACT_TALK_NEXT);
+        reopen();
+        patchy_step(&game,1);
+        CHECK(game.day.patchy.stage == PATCHY_REWARDED && game.day.kitchen.xp == xp+25 && game.day.jelly == jelly+10);
+    }
+    puts("Restarted all 6 invitation pages, 7 arrival pages and the welcome back in order.");
+}
+
+static void outfit_away(void)
+{
+    neighborhood();
+    FirstDay *d = &game.day;
+    CHECK(day_begin_build(d,&game.town,(Object){MOAI,10,1},0));
+    d->kitchen.xp = 1875;
+    CHECK(day_valid(d) && patchy_invite(d) && !outfits_step(d));
+    story_neighbors(&game);
+    click(1194,498,ACT_PATCHY);
+    patchy_step(&game,45);
+    click(1090,634,ACT_TALK_SKIP);
+    click(970,55,ACT_SPEED);
+    CHECK(game.fast);
+    for (int i = 0; i < 600; ++i) {
+        story_build_step(&game,production_ticks(1,game.fast));
+        story_outfits(&game);
+    }
+    CHECK(day_present(d,SQUIDWARD) && outfit_owned(d,OUTFIT_ABRASIVE));
+    CHECK(!game.discovery_ticks && d->patchy.unannounced == (1u << OUTFIT_ABRASIVE));
+    CHECK(outfit_earn(d,OUTFIT_SANTA));
+    story_outfits(&game);
+    for (int i = 0; i < 2; ++i) {
+        reopen();
+        game.panel = PANTRY_PANEL;
+        story_outfits(&game);
+        CHECK(!game.discovery_ticks);
+        game.panel = NO_PANEL;
+        story_outfits(&game);
+        CHECK(game.discovery_ticks == 5*SIM_HZ && game.new_outfit == OUTFIT_ABRASIVE+1);
+    }
+    // Saving between scheduling and drawing did not count as showing it.
+    CHECK(point(640,555).type == ACT_OUTFITS);
+    show("abrasive");
+    story_outfit_shown(&game);
+    CHECK(d->patchy.unannounced == (1u << OUTFIT_SANTA));
+    click(640,555,ACT_OUTFITS);
+    CHECK(game.panel == WARDROBE_PANEL && game.wardrobe == SPONGEBOB);
+    reopen();
+    story_outfits(&game);
+    CHECK(game.new_outfit == OUTFIT_SANTA+1 && game.discovery_ticks == 5*SIM_HZ);
+    show("second-outfit");
+    story_outfit_shown(&game);
+    reopen();
+    story_outfits(&game);
+    CHECK(!game.discovery_ticks && !d->patchy.unannounced);
+    patchy_step(&game,60);
+    CHECK(patchy_line(&game,0) == patchy_town.homecoming);
+}
+
 int main(int argc, char **argv)
 {
     CHECK(argc == 1 || (argc == 4 && !strcmp(argv[1],"--pictures")));
@@ -188,6 +300,8 @@ int main(int argc, char **argv)
     CHECK(art_load(&art) && patchy_load(&art));
     home_controls();
     two_chests();
+    interrupted_talks();
+    outfit_away();
     unload_outline();
     art_unload(&art);
     CloseWindow();

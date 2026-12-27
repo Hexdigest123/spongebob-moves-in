@@ -217,7 +217,7 @@ static bool launch(Game *game, SavePaths *paths, Mixer *mixer, Art *art) {
     return false;
   }
   game->city = paths->city;
-  game->outfits_seen = game->day.outfits;
+  game->outfits_seen = game->day.outfits & ~game->day.patchy.unannounced;
   game->town_slot = number;
   game->mode = STORY;
   game->fast = game->day.saved_fast;
@@ -722,6 +722,7 @@ int run_game(void) {
     }
     mixer_update(&mixer, &game, focused, dt);
     draw_frame(&game, &art, view, diagnostics);
+    if (focused && view.scale > 0) story_outfit_shown(&game);
     // The crossing is on screen by now and covers the wait.
     if (game.panel == PATCHY_PANEL && !patchy_load(&art))
       patchy_missing(&game);

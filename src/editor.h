@@ -14,6 +14,7 @@ int story_stage(const FirstDay *day);
 void story_milestone(Game *g, int before);
 void story_finds_step(Game *g, int ticks);
 void story_outfits(Game *g); // Once per live step, after the other cues.
+void story_outfit_shown(Game *g); // After a visible frame at home.
 void story_build_step(Game *g, int ticks);
 void story_build_feedback(Game *g, uint64_t completed, LevelProgress progress, int before);
 void story_talk(Game *g, int scene);

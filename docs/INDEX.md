@@ -420,9 +420,12 @@ visit. Click **Visit** above Build. Drag to pan, scroll to zoom, click a
 building or walker for its name and use the small house to recenter.
 Production continues at home. Click **Home** at top left or press Esc to
 return to the same view. During dialogue, Esc skips the remaining lines.
-After the first trip, finish or skip Patchy's last line at home for 10 jelly
-and 25 XP once. If you quit during that trip, the welcome back and reward
-wait in your own town. A full wallet delays the reward.
+Finish or skip the invitation to unlock Visit. Closing the game during a
+conversation restarts that scene at home. If you missed the first arrival,
+it plays before the welcome back. Choosing **Home** during arrival skips
+that introduction. Finish or skip the welcome back for 10 jelly and 25 XP
+once. A full wallet delays payment without repeating the conversation.
+Outfits earned while away wait for the discovery board at home.
 
 The only things to collect there are three treasure chests per local day
 per Story slot. Each holds 75, 125, 175, 200 or 225 coins. The red number
@@ -1498,7 +1501,7 @@ extending the fixed fields. Parts keep the table's order. A town without
 any part keeps the older image byte for byte. An unknown tag belongs to a
 newer build, so the file is refused and stays occupied. `DAY_IMAGE_BYTES`
 is the largest image, `DAY_SAVE_BYTES` the largest file without a City.
-Write the parts in order: `OUTF`, `TUXE`, `CRIT`, `PRIZ`, `PTCH`, omitting
+Write the parts in order: `OUTF`, `TUXE`, `CRIT`, `PRIZ`, `PTCH`, `PNOT`, omitting
 each one that isn't needed.
 `OUTF` holds the LE32 masks of owned and worn outfits, `TUXE`
 the LE32 phase and ticks of Squidward's tuxedo search. The search can't use
@@ -1514,6 +1517,13 @@ refused.
 bits and the last claim date (LE32 YYYYMMDD, zero before the first chest)
 in six bytes. A slot without an invitation has no `PTCH`. The visit never
 saves a copy of Patchy's town.
+`PNOT` follows `PTCH` only while there is something to remember: one byte
+for dialogue (0 normal, 1 first arrival unfinished, 2 welcome back acknowledged
+but unpaid), then the LE32 mask of owned outfits awaiting display at home.
+Both dialogue exceptions require stage 2; arrival requires zero chest claims.
+The 5-byte payload adds 13 bytes including the header. All six parts with 256
+prizes and the wrapper take 5,231 of the 8,192 reserved bytes. With the
+largest Story image this is 12,146 bytes before City extensions.
 Long assignment timers retain their original units on disk. Convert the
 remaining fraction to desktop ticks on load, rounding up. Reverse the
 conversion on save, rounding down. This preserves existing progress and
@@ -2451,7 +2461,7 @@ product 14. `Resources.csv` lists kelp as non-consumable with Reward Gold 38.
 
 | What to find | Path | Linear |
 |---|---|---|
-| Visit to Patchy's town: invitation, crossing, names, daily chests, first-visit reward and `PTCH` | `src/core/{patchy_town,patchy_map,patchy}.{h,c}`, `src/core/{day.h,day.c,day_parts.c}`, `src/render/patchy.{h,c}`, `src/patchy_visit.{h,c}`, `src/ui/{patchy,menus,dialogue,pickups}.c`, `src/ui/widgets.h`, `src/{game.h,editor.c,restaurant.c}`, `src/platform/{input,loop,mixer}.c`, `src/render/walk.c`, `tests/{patchy,patchy_town,patchy_visit,patchy_away}_test.c`, `tests/tiny_town.h`, `CMakeLists.txt`, `docs/progression.html`, `packaging/controls.txt` | HEX-280, HEX-303 · Both home conversations wait for two quiet seconds. Quest 2400 pays 10 jelly and 25 XP once. Each crossing takes 45 live ticks. `patchy_away_test` compares every tick of the visiting town with a trip to Jellyfish Fields, including the critic's inspection. The local date and chest number select one of twelve clear spots and a coin amount weighted by `Treasure.csv` 20001. `patchy_test` checks all three slots and the `OUTF`, `TUXE`, `CRIT`, `PRIZ`, `PTCH` save order. `patchy_town_test` checks the shipped table and dialogue. |
+| Visit to Patchy's town: invitation, crossing, names, daily chests, first-visit reward, `PTCH` and `PNOT` | `src/core/{patchy_town,patchy_map,patchy}.{h,c}`, `src/core/{day.h,day.c,day_parts.c}`, `src/render/patchy.{h,c}`, `src/patchy_visit.{h,c}`, `src/ui/{patchy,menus,dialogue,pickups}.c`, `src/ui/widgets.h`, `src/{game.h,editor.h,editor.c,story.c,restaurant.c}`, `src/platform/{input,loop,mixer}.c`, `src/render/walk.c`, `tests/{patchy,patchy_town,patchy_visit,patchy_away,patchy_controls}_test.c`, `tests/tiny_town.h`, `CMakeLists.txt`, `docs/progression.html`, `packaging/controls.txt` | HEX-280, HEX-303 · Home conversations wait for two quiet seconds. Quest 2400 pays 10 jelly and 25 XP once. Each crossing takes 45 live ticks. `patchy_away_test` compares every tick of the visiting town with a trip to Jellyfish Fields, including the critic's inspection. The local date and chest number select one of twelve clear spots and a coin amount weighted by `Treasure.csv` 20001. `patchy_test` checks all three slots and the `OUTF`, `TUXE`, `CRIT`, `PRIZ`, `PTCH`, `PNOT` save order. `patchy_town_test` checks the shipped table and dialogue. |
 | Prizes: the list, storage, placing and `PRIZ` | `src/core/{prizes.h,prizes.c,prize_kinds.c,day.h,day.c,day_parts.c,city.c,city_save.c,town.h}`, `src/{story.c,pennants.c,city_menu.c,game.h}`, `src/render/town.c`, `src/ui/{neighborhood,decor,menus,city}.c`, `tests/{prizes,prizes_play,prizes_render,catalog}_test.c`, `CMakeLists.txt`, `packaging/controls.txt`, `docs/progression.html` | HEX-285, HEX-324 · In a Town, placed prizes stand between the trees and the lights. `prize_index` and `prize_slot` convert between the list and the Town. Placed ones have City IDs 3840–4095, a fixed range that doesn't follow `PRIZE_LIMIT`. No file holds these IDs yet. Actions name a prize by `PRIZE_OFFER` plus its slot. Rules: a full list, outer land, planks, doorsteps, reloads and damaged files. Play: storage pages, placing and the panel at four window shapes, clearing, roads and walkers. Render: a hidden window. Without a display CTest reports the last two as skipped. Review with `prizes_render_test --pictures FOLDER` or `--time WIDTH HEIGHT`. |
 | Outfits: names, owners, earned and worn, and the optional save parts (BBF1) | `src/core/{outfits.h,outfits.c,day_parts.c,day_codec.h,day_save.c,day.h,day.c}`, `tests/outfits_test.c`, `CMakeLists.txt` | HEX-279 · Outfit numbers are saved as bits, so append new ones. The two hero costumes aren't in the list. Grant an outfit with `outfit_earn()`; `story_outfits()` announces it. `Costumes.csv` 4 and 9 show while locked, the other nine once they're owned. Names from `!!COSTUME_*` in `assets/moves-in/data/localization-data/EN_Sheet1.xml`. |
 | Wardrobe panel, outfit portraits and the board for a new outfit | `src/ui/{wardrobe.c,widgets.h,activities.c,menus.c}`, `src/{game.h,editor.h,story.c}`, `src/platform/{input,loop}.c`, `src/render/{art.h,sprites.c}`, `tests/{wardrobe,outfits,camera_sim}_test.c`, `docs/{runtime-assets.tsv,progression.html}`, `packaging/controls.txt`, `CMakeLists.txt`. Portraits come from `outfit_picture()` in `src/render/outfit_art.h`, read the first time something shows them. | HEX-279, HEX-300 · Abrasive needs level 8 and Squidward's house. The supplied quest "Strut, Briefly" is left out because it needs the underpants costume. "Outfits" is the last row of the action menu. It fills SpongeBob's menu at ten rows. |

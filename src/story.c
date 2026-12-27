@@ -1669,16 +1669,36 @@ static void wardrobe_action(Game *g, Action action)
 void story_outfits(Game *g)
 {
     g->dirty |= outfits_step(&g->day);
+    if (g->panel == PATCHY_PANEL) {
+        // Production at home can unlock several outfits before the return.
+        uint32_t waiting = g->day.outfits & ~g->outfits_seen;
+        g->dirty |= (waiting & ~g->day.patchy.unannounced) != 0;
+        g->day.patchy.unannounced |= waiting;
+        return;
+    }
     if (g->discovery_ticks > 0 || g->activity_open) return;
     for (int i = 0; i < OUTFIT_COUNT; ++i) {
         uint32_t bit = UINT32_C(1) << i;
         if (!(g->day.outfits & ~g->outfits_seen & bit) || !day_present(&g->day,outfit_defs[i].who)) continue;
+        if ((g->day.patchy.unannounced & bit) &&
+            (g->panel != NO_PANEL || g->tool != BROWSE || g->drag_food >= 0)) continue;
         g->outfits_seen |= bit;
         g->new_outfit = i+1;
         g->discovery_ticks = 5*SIM_HZ;
         if (g->cue == CUE_NONE) g->cue = CUE_COLLECT;
         return;
     }
+}
+
+// Autosave and move-in films can intervene between scheduling and drawing.
+void story_outfit_shown(Game *g)
+{
+    if (!g->day.patchy.unannounced || !g->new_outfit || !g->discovery_ticks ||
+        g->mode != STORY || g->panel != NO_PANEL || g->tool != BROWSE || g->drag_food >= 0) return;
+    uint32_t bit = UINT32_C(1) << (g->new_outfit-1);
+    if (!(g->day.patchy.unannounced & bit)) return;
+    g->day.patchy.unannounced &= ~bit;
+    g->dirty = true;
 }
 
 int pantry_items(const FirstDay *day, int items[PANTRY_ITEMS])

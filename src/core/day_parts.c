@@ -45,7 +45,8 @@ static uint32_t checksum(const uint8_t *data, size_t size)
 /* ---- the parts ------------------------------------------------------------ */
 
 enum { OUTFITS_BYTES = 8, TUXEDO_BYTES = 8, CRITIC_BYTES = 16,
-       PRIZE_BYTES = 20, PRIZES_BYTES = 4 + PRIZE_LIMIT * PRIZE_BYTES, PATCHY_BYTES = 6 };
+       PRIZE_BYTES = 20, PRIZES_BYTES = 4 + PRIZE_LIMIT * PRIZE_BYTES, PATCHY_BYTES = 6,
+       NOTICE_BYTES = 5 };
 
 // OUTF: two LE32 masks, owned and worn. Bits are Outfit numbers.
 static size_t write_outfits(const FirstDay *day, uint8_t *data)
@@ -154,6 +155,24 @@ static bool read_patchy(FirstDay *day, const uint8_t *data, size_t size)
     return day->patchy.stage != PATCHY_UNKNOWN;
 }
 
+// PNOT: an exceptional dialogue state and the LE32 mask of unseen outfits.
+// Ordinary visits (including every old PTCH) need neither.
+static size_t write_notice(const FirstDay *day, uint8_t *data)
+{
+    if (!day->patchy.notice && !day->patchy.unannounced) return 0;
+    data[0] = (uint8_t)day->patchy.notice;
+    put32(data + 1, day->patchy.unannounced);
+    return NOTICE_BYTES;
+}
+
+static bool read_notice(FirstDay *day, const uint8_t *data, size_t size)
+{
+    if (size != NOTICE_BYTES) return false;
+    day->patchy.notice = data[0];
+    day->patchy.unannounced = get32(data + 1);
+    return day->patchy.notice || day->patchy.unannounced;
+}
+
 typedef struct {
     char tag[5];
     // Returns the number of bytes, or zero when there's nothing to keep.
@@ -167,11 +186,12 @@ static const DayPart parts[] = {
     {"TUXE", write_tuxedo, read_tuxedo},
     {"CRIT", write_critic, read_critic},
     {"PRIZ", write_prizes, read_prizes},
-    {"PTCH", write_patchy, read_patchy}
+    {"PTCH", write_patchy, read_patchy},
+    {"PNOT", write_notice, read_notice}
 };
 enum { PART_COUNT = (int)(sizeof parts / sizeof *parts) };
 _Static_assert(IMAGE_AT + 4 + PART_COUNT * PART_HEADER + OUTFITS_BYTES + TUXEDO_BYTES + CRITIC_BYTES +
-               PRIZES_BYTES + PATCHY_BYTES + 4 <= DAY_PART_BYTES, "Make room for every part");
+               PRIZES_BYTES + PATCHY_BYTES + NOTICE_BYTES + 4 <= DAY_PART_BYTES, "Make room for every part");
 
 /* ---- the wrapper ---------------------------------------------------------- */
 

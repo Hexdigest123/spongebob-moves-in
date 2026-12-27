@@ -321,7 +321,11 @@ typedef struct {
     IndoorJob tuxedo; // Squidward's search at home. The fixed image refuses him indoors, so it isn't in work[].
     CriticVisit critic; // Never at the same time as Gene's work slot.
     Prize prizes[PRIZE_LIMIT]; // In the order they were won, see prizes.h. Zero kind marks unused.
-    struct { int stage, date, taken; } patchy; // Visits to Patchy's town, see patchy.h.
+    struct {
+        int stage, date, taken; // PTCH: visit and chest claims, see patchy.h.
+        int notice;             // PNOT: interrupted arrival or acknowledged homecoming.
+        uint32_t unannounced;   // Outfits waiting for the board at home.
+    } patchy;
 } FirstDay;
 
 Cell find_cell(const GroundFind *item);

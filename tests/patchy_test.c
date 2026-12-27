@@ -247,6 +247,51 @@ static void saves(void)
     CHECK(day_decode(&back,again,all-PTCH) && back.critic.done == 3 && !back.patchy.stage);
 }
 
+static void notices(void)
+{
+    static uint8_t prior[DAY_SAVE_BYTES], data[DAY_SAVE_BYTES], bad[DAY_SAVE_BYTES];
+    FirstDay d = visited(), back;
+    CHECK(outfit_earn(&d,OUTFIT_ABRASIVE));
+    const size_t old = day_encode(&d,prior);
+    d.patchy.notice = PATCHY_ARRIVAL;
+    d.patchy.unannounced = 1u << OUTFIT_ABRASIVE;
+    CHECK(!day_patchy_claim(&d,TODAY,0,NULL) && !day_patchy_quest(&d,NULL));
+    const size_t size = day_encode(&d,data), at = old-4;
+    CHECK(old && size == old+13 && !memcmp(data+at,"PNOT",4) && get32(data+at+4) == 5);
+    CHECK(!memcmp(data+at-30,prior+at-30,30)); // Original OUTF and PTCH, headers included.
+    CHECK(day_decode(&back,data,size) && back.patchy.notice == PATCHY_ARRIVAL &&
+          back.patchy.unannounced == d.patchy.unannounced);
+    CHECK(day_encode(&back,bad) == size && !memcmp(data,bad,size));
+    const struct { int stage, notice; uint32_t mask; } wrong[] = {
+        {2,0,0}, {2,3,1}, {2,255,1}, {1,1,1}, {3,2,1}, {2,0,2}, {2,1,UINT32_MAX}
+    };
+    for (size_t i = 0; i < sizeof wrong/sizeof *wrong; ++i) {
+        memcpy(bad,data,size);
+        bad[at-6] = (uint8_t)wrong[i].stage;
+        bad[at+8] = (uint8_t)wrong[i].notice;
+        put32(bad+at+9,wrong[i].mask);
+        sign(bad,size);
+        CHECK(!day_decode(&back,bad,size));
+    }
+    memcpy(bad,data,size);
+    bad[at-5] = 1;
+    put32(bad+at-4,TODAY);
+    sign(bad,size);
+    CHECK(!day_decode(&back,bad,size)); // Cannot have opened a chest in the first arrival.
+    memcpy(bad,data,size);
+    put32(bad+at+4,4);
+    sign(bad,size-1);
+    CHECK(!day_decode(&back,bad,size-1));
+    memcpy(bad,data,size);
+    memcpy(bad+at-14,data+at,13);
+    memcpy(bad+at-1,data+at-14,14);
+    sign(bad,size);
+    CHECK(!day_decode(&back,bad,size));
+    d.patchy.notice = PATCHY_NO_NOTICE;
+    d.patchy.unannounced = 0;
+    CHECK(day_encode(&d,bad) == old && !memcmp(prior,bad,old));
+}
+
 // The last prize must fit even with every other part present. Both jobs can
 // finish while the town is closed, but a full wallet leaves all rewards waiting.
 static void busy_town(void)
@@ -282,6 +327,11 @@ static void busy_town(void)
     CHECK(day_job(&back,SQUIDWARD).phase == WORK_INSIDE && day_job(&back,GENE).phase == WORK_OUTSIDE);
     CHECK(outfit_worn(&back,SPONGEBOB) == OUTFIT_ABRASIVE && back.patchy.taken == 4);
     CHECK(!memcmp(back.prizes,d.prizes,sizeof d.prizes));
+    d.patchy.notice = PATCHY_THANKED;
+    d.patchy.unannounced = 1u << OUTFIT_ABRASIVE;
+    CHECK(day_encode(&d,again) == size+13 && size+13 <= DAY_SAVE_BYTES);
+    CHECK(day_decode(&d,again,size+13) && d.patchy.notice == PATCHY_THANKED &&
+          d.patchy.unannounced && prize_count(&d,-1) == PRIZE_LIMIT);
 
     // The same four-part town from before visits keeps its original bytes.
     const size_t prior = size-14;
@@ -434,6 +484,7 @@ int main(void)
     chests();
     contents();
     saves();
+    notices();
     busy_town();
     slots();
     map();

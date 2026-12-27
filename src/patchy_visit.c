@@ -18,9 +18,9 @@ bool patchy_ready(const Game *g)
 const PatchyLine *patchy_line(const Game *g, int ahead)
 {
     const PatchyTown *t = &patchy_town;
-    bool home = g->panel == PATCHY_TALK_PANEL, back = g->day.patchy.stage == PATCHY_VISITED;
-    const PatchyLine *lines = !home ? t->arrival : back ? t->homecoming : t->invitation;
-    int count = !home ? t->arrival_count : back ? t->homecoming_count : t->invitation_count;
+    bool arrival = g->day.patchy.notice == PATCHY_ARRIVAL, back = g->day.patchy.stage == PATCHY_VISITED;
+    const PatchyLine *lines = arrival ? t->arrival : back ? t->homecoming : t->invitation;
+    int count = arrival ? t->arrival_count : back ? t->homecoming_count : t->invitation_count;
     int i = g->visit.line-1+ahead;
     return g->visit.line > 0 && i < count ? &lines[i] : NULL;
 }
@@ -41,7 +41,8 @@ static void talk(Game *g)
 // Only the reward is left. Like any other, it waits for room in the wallet.
 static void thanked(Game *g)
 {
-    g->visit.thanked = true;
+    g->day.patchy.notice = PATCHY_THANKED;
+    g->dirty = true;
     if (!day_can_credit(&g->day,patchy_quest)) editor_message(g,"Balance full. Patchy's reward is waiting.");
 }
 
@@ -50,7 +51,6 @@ static void pay(Game *g)
     const LevelProgress before = level_progress(&g->day);
     Payout paid;
     if (!day_patchy_quest(&g->day,&paid)) return;
-    g->visit.thanked = false;
     g->dirty = true;
     g->cue = CUE_COLLECT;
     pickup_reward(g,(Vector2){VIEW_W/2,VIEW_H/2},paid);
@@ -72,7 +72,7 @@ static void at_home(Game *g, int ticks)
         g->visit.quiet = 0;
         return;
     }
-    if (g->visit.thanked) {
+    if (d->patchy.notice == PATCHY_THANKED) {
         pay(g);
         return;
     }
@@ -80,15 +80,23 @@ static void at_home(Game *g, int ticks)
     if (g->visit.quiet < QUIET_TICKS) return;
     g->visit.quiet = 0;
     if (back) {
+        // A restart always returns safely home. Finish the introduction
+        // here, before the welcome back, unless the player visits again.
+        if (d->patchy.notice == PATCHY_ARRIVAL && patchy_town.arrival_count) {
+            talk(g);
+            return;
+        }
+        g->day.patchy.notice = PATCHY_NO_NOTICE;
         if (patchy_town.homecoming_count) talk(g);
         else thanked(g);
         return;
     }
-    patchy_invite(&g->day);
-    g->dirty = true;
-    g->cue = CUE_OPEN;
     if (patchy_town.invitation_count) talk(g);
-    else editor_message(g,"You can visit Patchy's town now. The button is above Build.");
+    else {
+        g->dirty |= patchy_invite(&g->day);
+        g->cue = CUE_OPEN;
+        editor_message(g,"You can visit Patchy's town now. The button is above Build.");
+    }
 }
 
 static TownCamera overview(void)
@@ -101,8 +109,7 @@ static void set_out(Game *g)
     if (g->tool != BROWSE || g->panel != NO_PANEL || g->drag_food >= 0 || !patchy_ready(g)) return;
     story_deselect(g);
     TownCamera camera = g->visit.framed ? g->visit.camera : overview();
-    g->visit = (PatchyVisit){.camera = camera, .framed = true, .phase = VISIT_LEAVING, .ticks = CROSSING,
-                             .thanked = g->visit.thanked};
+    g->visit = (PatchyVisit){.camera = camera, .framed = true, .phase = VISIT_LEAVING, .ticks = CROSSING};
     g->panel = PATCHY_PANEL;
     g->message_time = 0;
     g->cue = CUE_OPEN;
@@ -155,14 +162,22 @@ static void open_chest(Game *g, int chest)
                      TextFormat("+%d coins! That was the last chest for today.",paid.coins));
 }
 
+static void finish_arrival(Game *g)
+{
+    g->day.patchy.notice = PATCHY_NO_NOTICE;
+    g->dirty = true;
+}
+
 static void next_line(Game *g, bool skip)
 {
     bool more = !skip && patchy_line(g,1);
     g->visit.line = more ? g->visit.line+1 : 0;
     g->cue = more ? CUE_TAP : CUE_CLOSE;
-    if (more || g->panel != PATCHY_TALK_PANEL) return;
-    g->panel = NO_PANEL;
-    if (g->day.patchy.stage == PATCHY_VISITED) thanked(g);
+    if (more) return;
+    if (g->panel == PATCHY_TALK_PANEL) g->panel = NO_PANEL;
+    if (g->day.patchy.notice == PATCHY_ARRIVAL) finish_arrival(g);
+    else if (g->day.patchy.stage == PATCHY_VISITED) thanked(g);
+    else g->dirty |= patchy_invite(&g->day);
 }
 
 void patchy_action(Game *g, Action action)
@@ -175,7 +190,10 @@ void patchy_action(Game *g, Action action)
     if (g->panel == PATCHY_TALK_PANEL || (g->panel == PATCHY_PANEL && g->visit.line)) {
         if (action.type == ACT_TALK_NEXT) next_line(g,false);
         else if (action.type == ACT_TALK_SKIP || action.type == ACT_CLOSE) next_line(g,true);
-        else if (action.type == ACT_PATCHY_HOME && g->panel == PATCHY_PANEL) go_home(g);
+        else if (action.type == ACT_PATCHY_HOME && g->panel == PATCHY_PANEL) {
+            finish_arrival(g); // Deliberate exit, unlike closing the game.
+            go_home(g);
+        }
         return;
     }
     if (g->panel != PATCHY_PANEL || g->visit.phase != VISIT_THERE) return;
@@ -233,7 +251,8 @@ void patchy_step(Game *g, int ticks)
     }
     v->phase = VISIT_THERE;
     if (patchy_arrive(&g->day)) {
-        v->line = patchy_town.arrival_count > 0;
+        if (patchy_town.arrival_count) g->day.patchy.notice = PATCHY_ARRIVAL;
         g->dirty = true;
     }
+    if (g->day.patchy.notice == PATCHY_ARRIVAL && patchy_town.arrival_count) v->line = 1;
 }

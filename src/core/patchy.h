@@ -3,10 +3,11 @@
 
 #include "core/day.h"
 
-// Patchy's town is only for looking around. The visiting town keeps how far
-// its introduction got and which of today's chests it opened, nothing else.
+// Patchy's town is only for looking around. The visiting save owns the
+// introduction, outstanding announcements and daily chest claims.
 enum { PATCHY_CHESTS = 3 };
 enum { PATCHY_UNKNOWN, PATCHY_INVITED, PATCHY_VISITED, PATCHY_REWARDED }; // day->patchy.stage
+enum { PATCHY_NO_NOTICE, PATCHY_ARRIVAL, PATCHY_THANKED }; // day->patchy.notice
 extern const Payout patchy_quest; // 2400, for the first visit
 
 bool patchy_open(const FirstDay *day);   // The first parcel is bought.

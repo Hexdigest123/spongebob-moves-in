@@ -20,6 +20,10 @@ bool patchy_valid(const FirstDay *day)
 {
     int stage = day->patchy.stage, date = day->patchy.date, taken = day->patchy.taken;
     if (stage < PATCHY_UNKNOWN || stage > PATCHY_REWARDED || (stage && !patchy_open(day))) return false;
+    int notice = day->patchy.notice;
+    if (notice < PATCHY_NO_NOTICE || notice > PATCHY_THANKED || (notice && stage != PATCHY_VISITED)) return false;
+    if (notice == PATCHY_ARRIVAL && taken) return false;
+    if (day->patchy.unannounced && (!stage || (day->patchy.unannounced & ~day->outfits))) return false;
     if (!date) return !taken;
     return stage >= PATCHY_VISITED && daily_date(date) && taken > 0 && taken <= ALL_CHESTS;
 }
@@ -40,8 +44,10 @@ bool patchy_arrive(FirstDay *day)
 
 bool day_patchy_quest(FirstDay *day, Payout *paid)
 {
-    if (day->patchy.stage != PATCHY_VISITED || !day_credit(day,patchy_quest)) return false;
+    if (day->patchy.stage != PATCHY_VISITED || day->patchy.notice == PATCHY_ARRIVAL ||
+        !day_credit(day,patchy_quest)) return false;
     day->patchy.stage = PATCHY_REWARDED;
+    day->patchy.notice = PATCHY_NO_NOTICE;
     if (paid) *paid = patchy_quest;
     return true;
 }
@@ -67,7 +73,8 @@ Payout patchy_reward(int today, int chest)
 
 bool day_patchy_claim(FirstDay *day, int today, int chest, Payout *paid)
 {
-    if (chest < 0 || chest >= PATCHY_CHESTS || !((patchy_chests(day,today) >> chest) & 1)) return false;
+    if (chest < 0 || chest >= PATCHY_CHESTS || !((patchy_chests(day,today) >> chest) & 1) ||
+        day->patchy.notice == PATCHY_ARRIVAL) return false;
     Payout reward = patchy_reward(today,chest);
     if (!day_credit(day,reward)) return false;
     if (today > day->patchy.date) day->patchy.taken = 0;
