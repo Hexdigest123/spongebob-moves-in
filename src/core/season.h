@@ -5,7 +5,7 @@
 
 /* Events with a window in the calendar (HEX-285). Each has an entry condition, a
  * currency of its own, a chain of goals that tells its story, jobs that earn the
- * currency, one building that makes some, and a track of rewards. What is special
+ * currency, an optional building, and a track of rewards. What is special
  * to an event sits in season_table.c. The date comes in as an argument.
  *
  * An event is known by the date its window opened, and the next one has to open
@@ -37,7 +37,8 @@ typedef enum {
     GOAL_PLACE,     // The building stands
     GOAL_LAUNCH,    // Its first launch
     GOAL_TOTAL,     // That much currency
-    GOAL_PRIZE      // A decoration from the track stands in town. If it was reached, the goal hands it over.
+    GOAL_PRIZE,     // A decoration from the track stands in town. If it was reached, the goal hands it over.
+    GOAL_DATE       // On this date skip unfinished goals through this one, stopping for GOAL_PLACE.
 } SeasonGoalType;
 
 enum { GOAL_JOBS = 3 };
@@ -56,12 +57,15 @@ typedef struct {
     uint64_t cast;        // CAST(SANDY)|CAST(LARRY)
     int building;         // Lot + 1, even for a goal without jobs. Zero needs no extra building.
     bool waits;           // The story stops here instead, and goes on once nothing is missing.
+    int date;             // GOAL_DATE: MMDD in calendar order from opens, including across New Year.
 } SeasonGoal;
 
 typedef struct {
     int count, kind;
     int ride, coins;      // RideKind + 1 in place of a kind, and what it pays if the town has that ride already
 } SeasonReward;
+
+typedef enum { SEASON_SAME, SEASON_STARTED, SEASON_ENDED } SeasonChange;
 
 typedef struct {
     const char *name, *currency;
@@ -72,6 +76,7 @@ typedef struct {
     const SeasonReward *rewards; // Rising
     int task_count, goal_count, reward_count;
     // The building: seconds to load one piece, how many it holds and what each one pays.
+    // With load_limit zero it can still host jobs, but makes neither currency nor rent.
     int prop, load_seconds, load_limit;
     Payout load_reward;
     bool treats[FOOD_COUNT];
@@ -80,6 +85,10 @@ typedef struct {
     int places;           // Limit on repeated jobs at AT_EVENT until collection. Zero uses only SEASON_HANDS.
     bool rent;            // The building pays load_reward but no currency, and is empty at first.
     int gift, gift_count, gift_seconds; // BOUQUET or CAPSIZE, the currency for giving one away, and the pause after it
+    // Once per valid season_date for this event, after its date goals. STARTED sees the new
+    // event, SAME includes repeated dates and clock changes, ENDED runs before removal and
+    // automatic claims. The event is still running in all three. Don't call season_date here.
+    void (*rules)(FirstDay *day, int today, SeasonChange change);
 } SeasonDef;
 extern const SeasonDef season_defs[SEASON_COUNT];
 enum { SEASON_TOP = 10000 }; // The counter stops here, as supplied.
@@ -88,8 +97,8 @@ const SeasonDef *season_def(const FirstDay *day); // The running or the last eve
 bool season_running(const FirstDay *day);
 bool season_valid(const FirstDay *day); // The state alone. day_town checks where the building stands.
 
-typedef enum { SEASON_SAME, SEASON_STARTED, SEASON_ENDED } SeasonChange;
 // Starts and ends events. The end takes the building away, so rebuild the Town after it.
+// Check again after placing a late building. SEASON_SAME can still advance goals and rules.
 SeasonChange season_date(FirstDay *day, int today);
 int season_days_left(const FirstDay *day, int today); // Counts today. Zero when none is running.
 bool season_run(FirstDay *day, int ticks);            // Real ticks. True when something got ready.
@@ -112,7 +121,7 @@ bool season_task_start(FirstDay *day, int task);
 bool season_task_claim(FirstDay *day, int who, SeasonPay *paid);
 int season_free_places(const FirstDay *day);                 // In its building, for repeated jobs. The story takes none.
 
-void season_earn(FirstDay *day, int count);                  // Currency from anything that isn't in the tables
+void season_earn(FirstDay *day, int count);                  // Positive outside earnings while running, capped at SEASON_TOP
 int season_gift(const FirstDay *day, int food);              // Currency for giving this away now, or zero
 void season_give(FirstDay *day, int food);
 

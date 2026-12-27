@@ -1,4 +1,4 @@
-/* HEX-285, HEX-307: what the events can do beyond winter, shown with events that don't exist. */
+/* HEX-285, HEX-307, HEX-309: what the events can do beyond winter, shown with events that don't exist. */
 #include "core/day_codec.h"
 #include "core/prizes.h"
 #include "core/rides.h"
@@ -81,7 +81,50 @@ static const SeasonTask ebb_tasks[] = {{.name="Collect shells", .who=SPONGEBOB, 
 static const SeasonGoal ebb_goals[] = {{.name="Collect shells", .type=GOAL_TASKS, .tasks={1}}};
 static const SeasonReward ebb_rewards[] = {{.count=5, .kind=WINTER_PLANT_5}};
 
+// A race against the calendar. No rent, no loads, and the final two points
+// come from the rules just before the prizes go into storage.
+enum { P_WOOD, P_ROUTE, P_SITE, P_POINTS, P_FLAGS, P_EVE, P_GUEST, P_NEW_YEAR, P_SCORE, P_CLOSE, P_END };
+static const SeasonTask parade_tasks[] = {
+    {.name="Raise a flag", .who=PATRICK, .seconds=60, .count=3, .indoors=true, .place=AT_EVENT},
+    {.name="Paint a flag", .who=SPONGEBOB, .seconds=120, .count=4},
+    {.name="Play a tune", .who=DAVE, .seconds=180, .count=5, .opens=P_POINTS, .indoors=true, .place=AT_EVENT},
+    {.name="Plan the route", .who=PEARL, .seconds=60, .count=2}
+};
+static const SeasonGoal parade_goals[P_END] = {
+    [P_WOOD]     = {.name="Collect wood", .type=GOAL_WOOD, .amount=10, .reward={100,0,0}},
+    [P_ROUTE]    = {.name="Plan the route", .type=GOAL_TASKS, .tasks={4}, .cast=CAST(PEARL)},
+    [P_SITE]     = {.name="Place the stage", .type=GOAL_PLACE},
+    [P_POINTS]   = {.name="Earn six points", .type=GOAL_TOTAL, .amount=6},
+    [P_FLAGS]    = {.name="Prepare the flags", .type=GOAL_TASKS, .tasks={1,2}, .reward={200,0,0}},
+    [P_EVE]      = {.name="Wait for the parade", .type=GOAL_DATE, .date=1230, .reward={13,0,0}},
+    [P_GUEST]    = {.name="Find a marshal", .type=GOAL_TOTAL, .amount=40, .building=POLICE_LOT+1, .waits=true},
+    [P_NEW_YEAR] = {.name="Wait for New Year", .type=GOAL_DATE, .date=101, .reward={17,0,0}},
+    [P_SCORE]    = {.name="Score 20", .type=GOAL_TOTAL, .amount=20},
+    [P_CLOSE]    = {.name="Wait until midnight", .type=GOAL_DATE, .date=104}
+};
+static const SeasonReward parade_rewards[] = {{.count=20, .kind=CANDY_ARCH}};
+static int calls, called_on, seen_goal, seen_site;
+static SeasonChange seen_change;
+
+static void parade(FirstDay *d, int today, SeasonChange change)
+{
+    CHECK(season_running(d) && d->season.id == SEASON_WINTER);
+    ++calls;
+    called_on = today;
+    seen_goal = d->season.goal;
+    seen_site = d->season.placed;
+    seen_change = change;
+    if (change == SEASON_STARTED) CHECK(!d->season.count && !d->season.placed);
+    if (change == SEASON_ENDED && d->season.placed) season_earn(d,2);
+}
+
 const SeasonDef season_defs[SEASON_COUNT] = {
+    [SEASON_WINTER] = {
+        .name="Parade", .currency="Points", .opens=1227, .closes=103, .resident=SANDY,
+        .tasks=parade_tasks, .goals=parade_goals, .rewards=parade_rewards,
+        .task_count=LIST(parade_tasks), .goal_count=P_END, .reward_count=LIST(parade_rewards),
+        .prop=BOTTLE_SHOOTER, .load_limit=0, .places=1, .rules=parade
+    },
     [SEASON_HALLOWEEN] = {
         .name="The Fair", .currency="Tickets", .opens=1001, .closes=1031, .resident=PATRICK, .aim="Win everything!",
         .tasks=fair_tasks, .goals=fair_goals, .rewards=fair_rewards,
@@ -275,7 +318,7 @@ static void sign(uint8_t *data, size_t size)
     put32(data+size-4,hash);
 }
 
-// Winter has no row here at all and the games have no name. Neither exists.
+// The parade needs Sandy. The games have no name, even though Krabs is always here.
 static void nameless(void)
 {
     static uint8_t data[DAY_SAVE_BYTES];
@@ -714,6 +757,161 @@ static void rent(void)
     reload();
 }
 
+/* ---- dates and an event's own rules --------------------------------------- */
+
+static void check_date(int date, SeasonChange change, int goal)
+{
+    int before = calls, placed = day.season.placed;
+    CHECK(season_date(&day,date) == change && day.season.goal == goal);
+    CHECK(calls == before+1 && called_on == date && seen_change == change);
+    CHECK(seen_goal == goal && seen_site == placed);
+    reload();
+    CHECK(calls == before+1);
+}
+
+static void parade_town(void)
+{
+    settle();
+    add(SQUIDWARD_LOT);
+    Cell at = room(NET_STORE);
+    CHECK(day_build(&day,&town,(Object){NET_STORE,at.x,at.y}));
+    add(SANDY_LOT);
+    calls = 0;
+    season_earn(&day,INT_MAX);
+    CHECK(!day.season.count && season_date(&day,20271226) == SEASON_SAME && !calls);
+}
+
+static void stage_up(void)
+{
+    parade_town();
+    check_date(20271227,SEASON_STARTED,P_WOOD);
+    open_goal(P_WOOD);
+    season_wood(&day,10);
+    open_goal(P_SITE);
+    build();
+    open_goal(P_POINTS);
+    int coins = day.kitchen.coins;
+    CHECK(!season_run(&day,INT_MAX) && !season_launch(&day,NULL));
+    CHECK(day.kitchen.coins == coins && !day.season.loaded && !day.season.loading);
+    season_earn(&day,INT_MIN);
+    season_earn(&day,0);
+    CHECK(day.season.count == 0 && calls == 1);
+    season_earn(&day,5);
+    reload();
+    CHECK(day.season.goal == P_POINTS && season_progress(&day,NULL) == 5);
+    season_earn(&day,1);
+    CHECK(day.season.goal == P_FLAGS && season_untold(&day));
+    open_goal(P_FLAGS);
+}
+
+static void date_goals(void)
+{
+    stage_up();
+    work(0);
+    work(1);
+    open_goal(P_EVE);
+    int coins = day.kitchen.coins, total;
+    CHECK(!season_progress(&day,&total) && total == 1);
+    CHECK(!season_run(&day,INT_MAX) && day.season.goal == P_EVE);
+    check_date(20271229,SEASON_SAME,P_EVE);
+    CHECK(day.season.told && !season_untold(&day));
+    day.season.done = 1;
+    CHECK(!day_valid(&day)); // The calendar is the only way through a date.
+    day.season.done = 0;
+    day.kitchen.coins = INT_MAX;
+    check_date(20271230,SEASON_SAME,P_EVE); // The reward doesn't fit.
+    day.kitchen.coins = coins;
+    check_date(20271230,SEASON_SAME,P_GUEST);
+    CHECK(season_waiting(&day) && !season_untold(&day) && day.kitchen.coins == coins+13);
+    check_date(20271230,SEASON_SAME,P_GUEST);
+    check_date(20261230,SEASON_SAME,P_GUEST);
+    check_date(20271231,SEASON_SAME,P_GUEST);
+    check_date(20280101,SEASON_SAME,P_SCORE); // No police station, so the intervening wait expires.
+    CHECK(day.kitchen.coins == coins+30 && season_untold(&day));
+    check_date(20271231,SEASON_SAME,P_SCORE);
+    int before = calls;
+    CHECK(season_date(&day,20271301) == SEASON_SAME && calls == before);
+    open_goal(P_SCORE);
+    season_earn(&day,INT_MAX);
+    CHECK(day.season.count == SEASON_TOP && day.season.goal == P_CLOSE);
+    open_goal(P_CLOSE);
+    check_date(20280103,SEASON_SAME,P_CLOSE);
+    check_date(20280104,SEASON_ENDED,P_END);
+    CHECK(day.kitchen.coins == coins+30 && !day.season.placed && !season_running(&day));
+    CHECK(day.season.count == SEASON_TOP && prizes_stored(&day,CANDY_ARCH) == 1);
+    before = calls;
+    CHECK(season_date(&day,20280102) == SEASON_SAME && season_date(&day,20280105) == SEASON_SAME);
+    CHECK(calls == before && prizes_stored(&day,CANDY_ARCH) == 1);
+    check_date(20281228,SEASON_STARTED,P_WOOD);
+}
+
+static void late_dates(void)
+{
+    // Both dates have passed. A first visit stops at the building, even with no scene read.
+    parade_town();
+    check_date(20280102,SEASON_STARTED,P_SITE);
+    CHECK(day.season.opened == 20271227 && season_untold(&day));
+    open_goal(P_SITE);
+    check_date(20280102,SEASON_SAME,P_SITE);
+    int coins = day.kitchen.coins;
+    build();
+    check_date(20280102,SEASON_SAME,P_SCORE);
+    CHECK(day.kitchen.coins == coins+30 && !day.season.count && season_untold(&day));
+    season_earn(&day,18);
+    CHECK(!season_can_claim(&day,0));
+    check_date(20280215,SEASON_ENDED,P_END); // The callback sees the stage and earns the last two.
+    CHECK(day.season.count == 20 && !day.season.placed && prizes_stored(&day,CANDY_ARCH) == 1);
+    season_earn(&day,INT_MAX);
+    CHECK(day.season.count == 20);
+
+    // A half-finished goal loses its progress and pays nothing. The stage is never forced.
+    parade_town();
+    check_date(20271228,SEASON_STARTED,P_WOOD);
+    open_goal(P_WOOD);
+    season_wood(&day,4);
+    coins = day.kitchen.coins;
+    check_date(20271230,SEASON_SAME,P_SITE);
+    CHECK(!day.season.done && season_untold(&day));
+    check_date(20280104,SEASON_ENDED,P_SITE);
+    CHECK(!day.season.count && day.kitchen.coins == coins && !day.season.placed);
+}
+
+static void interrupted_jobs(void)
+{
+    // A job before the site can still be running both before and after placement.
+    parade_town();
+    add(ANCHOR_LOT);
+    check_date(20271229,SEASON_STARTED,P_WOOD);
+    open_goal(P_WOOD);
+    season_wood(&day,10);
+    open_goal(P_ROUTE);
+    CHECK(season_task_start(&day,3));
+    check_date(20271230,SEASON_SAME,P_SITE);
+    open_goal(P_SITE);
+    build();
+    check_date(20271230,SEASON_SAME,P_GUEST);
+    CHECK(season_run(&day,MINUTE) && season_task_claim(&day,PEARL,NULL) && day.season.count == 2);
+    reload();
+
+    stage_up();
+    int coins = day.kitchen.coins;
+    for (int i = 0; i < 3; ++i) CHECK(season_task_start(&day,i));
+    CHECK(season_run(&day,MINUTE) && !season_free_places(&day));
+    // One pickup, one unfinished job and one shift. The date leaves all three intact.
+    check_date(20271230,SEASON_SAME,P_GUEST);
+    CHECK(season_waiting(&day) && !season_task_open(&day,0));
+    CHECK(season_task_claim(&day,PATRICK,NULL) && !season_task_claim(&day,PATRICK,NULL));
+    CHECK(!season_task_claim(&day,SPONGEBOB,NULL) && !season_run(&day,MINUTE-1));
+    check_date(20280101,SEASON_SAME,P_SCORE);
+    CHECK(season_run(&day,1) && season_task_claim(&day,SPONGEBOB,NULL));
+    CHECK(!season_task_claim(&day,DAVE,NULL) && season_run(&day,MINUTE));
+    CHECK(season_task_claim(&day,DAVE,NULL) && season_free_places(&day) == 1);
+    CHECK(day.season.count == 18 && !day.season.done && day.kitchen.coins == coins+30);
+    reload();
+    check_date(20280104,SEASON_ENDED,P_END);
+    CHECK(prizes_stored(&day,CANDY_ARCH) == 1);
+}
+
 /* ---- saves ---------------------------------------------------------------- */
 
 static void saves(void)
@@ -895,6 +1093,9 @@ int main(void)
     rides();
     gifts();
     rent();
+    date_goals();
+    late_dates();
+    interrupted_jobs();
     saves();
     every_town();
     at_random();
