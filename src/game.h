@@ -693,8 +693,8 @@ static inline bool resident_available(const Game *g, int who)
            g->day.visits[who] <= 0 &&
            g->walkers[who].phase != ENTER_HOUSE && g->walkers[who].phase != EXIT_HOUSE;
 }
-// A job of an event starts its clock at once. They still walk home, and are only indoors
-// once they have reached their door. Nobody can stop them on the way.
+// The event clock starts at once. They still walk to the assigned door,
+// usually their own home. Nobody can stop them on the way.
 static inline bool heading_home(const Game *g, int who)
 {
     return day_present(&g->day,who) && season_task(&g->day,who) && !g->walkers[who].at_work &&

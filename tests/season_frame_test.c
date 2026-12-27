@@ -1,5 +1,6 @@
 /* HEX-285, HEX-307, HEX-309: what the events can do beyond winter, shown with events that don't exist. */
 #include "core/day_codec.h"
+#include "core/elapsed.h"
 #include "core/prizes.h"
 #include "core/rides.h"
 #include "core/season.h"
@@ -8,6 +9,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #define CHECK(expr) do { if (!(expr)) { \
     fprintf(stderr,"%s:%d: %s\n",__FILE__,__LINE__,#expr); exit(EXIT_FAILURE); \
@@ -36,7 +38,7 @@ static const SeasonTask fair_tasks[FAIR_TASKS] = {
     [SUNDAE] = {.name="Eat a sundae",    .who=PATRICK,   .seconds=60,  .count=5, .indoors=true, .place=ICE_CREAM_LOT+1},
 
     [SPONGE_SHIFT]  = {.name="Work", .who=SPONGEBOB, .seconds=3600, .count=9, .indoors=true, .place=AT_EVENT, .opens=F_THREE},
-    [STAR_SHIFT]    = {.name="Work", .who=PATRICK,   .seconds=3600, .count=9, .indoors=true, .place=AT_EVENT, .opens=F_THREE},
+    [STAR_SHIFT]    = {.name="Work", .who=PATRICK,   .seconds=3600, .count=9, .indoors=true, .place=AT_EVENT, .opens=F_THREE, .reward={50,11,0}},
     [SQUID_SHIFT]   = {.name="Work", .who=SQUIDWARD, .seconds=3600, .count=9, .indoors=true, .place=AT_EVENT, .opens=F_THREE},
     [SPONGE_SCOOPS] = {.name="Scoop", .who=SPONGEBOB, .seconds=3600, .count=9, .indoors=true, .place=ICE_CREAM_LOT+1, .opens=F_THREE},
     [SPONGE_FLYERS] = {.name="Hand out flyers", .who=SPONGEBOB, .seconds=3600, .count=9, .opens=F_THREE}
@@ -115,7 +117,10 @@ static void parade(FirstDay *d, int today, SeasonChange change)
     seen_site = d->season.placed;
     seen_change = change;
     if (change == SEASON_STARTED) CHECK(!d->season.count && !d->season.placed);
-    if (change == SEASON_ENDED && d->season.placed) season_earn(d,2);
+    if (change == SEASON_ENDED && d->season.placed) {
+        CHECK(!season_task_start(d,2) && !season_run(d,MINUTE) && !season_free_places(d));
+        season_earn(d,2);
+    }
 }
 
 const SeasonDef season_defs[SEASON_COUNT] = {
@@ -921,6 +926,171 @@ static void interrupted_jobs(void)
     CHECK(prizes_stored(&day,CANDY_ARCH) == 1);
 }
 
+// A second annual award of the same prize must survive both a full list
+// and a full wallet. One failing key must not block a later one.
+static void repeated_debts(void)
+{
+    settle();
+    day.kitchen.coins = INT_MAX;
+    day.season_kept.rides = 0;
+    for (int i = 0; i < PRIZE_LIMIT; ++i) CHECK(prize_win(&day,HOLIDAY_TREE));
+    for (int year = 2027; year <= 2028; ++year) {
+        CHECK(season_date(&day,year*10000+1001) == SEASON_STARTED);
+        if (year == 2027) day.season_kept.rides = (1u<<FERRIS_WHEEL) | (1u<<ROLLERCOASTER);
+        season_earn(&day,300);
+        CHECK(season_date(&day,year*10000+1101) == SEASON_ENDED);
+        reload();
+        for (int i = 0; i < FAIR_REWARDS; ++i)
+            CHECK(day.season.owed[SEASON_HALLOWEEN][i] == (unsigned)(year-2026));
+    }
+    CHECK(season_date(&day,20290201) == SEASON_STARTED);
+    // Simulate one free storage slot and only enough wallet space for one ride.
+    day.prizes[PRIZE_LIMIT-1] = (Prize){0};
+    day.kitchen.coins = INT_MAX-3600;
+    CHECK(season_date(&day,20290201) == SEASON_SAME);
+    CHECK(prizes_stored(&day,WINTER_PLANT_2) == 1 && day.kitchen.coins == INT_MAX);
+    CHECK(day.season.owed[SEASON_HALLOWEEN][R_PLANT] == 1 && day.season.owed[SEASON_HALLOWEEN][R_WHEEL] == 1);
+    reload();
+    day.kitchen.coins = 0;
+    CHECK(season_date(&day,20290201) == SEASON_SAME && day.kitchen.coins == 3*3600+2*4000);
+    CHECK(day.season.owed[SEASON_HALLOWEEN][R_ARCH] == 2);
+    memmove(day.prizes,day.prizes+3,(PRIZE_LIMIT-3)*sizeof(Prize));
+    memset(day.prizes+PRIZE_LIMIT-3,0,3*sizeof(Prize));
+    for (int i = 0; i < 2; ++i) {
+        CHECK(season_date(&day,20290201) == SEASON_SAME && day.kitchen.coins == 3*3600+2*4000);
+        CHECK(prizes_stored(&day,WINTER_PLANT_2) == 2 && prizes_stored(&day,CANDY_ARCH) == 2);
+        check_rides(0);
+        reload();
+    }
+}
+
+static void real_clocks(void)
+{
+    struct tm end = {.tm_year=127,.tm_mon=10,.tm_mday=1,.tm_isdst=-1};
+    int64_t midnight = (int64_t)mktime(&end)*SIM_HZ;
+    CHECK(midnight > 0);
+    fair(F_THREE);
+    open_goal(F_THREE);
+    CHECK(season_task_start(&day,STAR_SHIFT));
+    season_give(&day,BOUQUET);
+    day.saved_fast = 1;
+    day_advance(&day,1,true);
+    CHECK(day_job(&day,PATRICK).ticks == HOUR-1 && day.season.loading == RENT-1 && day.season_kept.rest == PAUSE-1);
+    day.saved_at = midnight-3*HOUR;
+    day_elapsed(&day,midnight-5*HOUR);
+    reload();
+    day_elapsed(&day,midnight-3*HOUR);
+    CHECK(day_job(&day,PATRICK).ticks == HOUR-1 && day.season.loading == RENT-1 && day.season_kept.rest == PAUSE-1);
+    day_elapsed(&day,midnight-2*HOUR);
+    CHECK(day_job(&day,PATRICK).phase == WORK_READY && day.season.loading == RENT-HOUR-1);
+    CHECK(day.season_kept.rest == PAUSE-HOUR-1);
+    reload();
+    CHECK(season_task_claim(&day,PATRICK,NULL));
+    day.visits[PATRICK] = 0;
+    CHECK(season_task_start(&day,STAR_SHIFT));
+    day.kitchen.coins = INT_MAX;
+    int xp = day.kitchen.xp, count = day.season.count;
+    day_elapsed(&day,midnight+HOUR);
+    CHECK(day.season.closed && day.season.loaded == 1 && day_job(&day,PATRICK).phase == WORK_READY);
+    CHECK(!season_task_start(&day,SPONGE_SHIFT) && !season_free_places(&day) && !season_launch(&day,NULL));
+    reload();
+    CHECK(season_date(&day,20271031) == SEASON_ENDED && day.season.count == count);
+    CHECK(season_date(&day,20280201) == SEASON_STARTED && !day.season_kept.rest);
+    CHECK(day.season.owed[SEASON_HALLOWEEN][SEASON_LOAD] == 1);
+    CHECK(day.season.owed[SEASON_HALLOWEEN][SEASON_TASK_PAY+STAR_SHIFT] == 1);
+    reload();
+    day.kitchen.coins = 0;
+    for (int i = 0; i < 2; ++i) {
+        CHECK(season_date(&day,20280201) == SEASON_SAME);
+        CHECK(day.kitchen.coins == 125 && day.kitchen.xp == xp+15 && !day.season.count);
+        reload();
+    }
+    // Only the last tick belongs to the event, even with the panel open for hours.
+    fair(F_THREE);
+    open_goal(F_THREE);
+    CHECK(season_task_start(&day,STAR_SHIFT));
+    day.saved_at = midnight-1;
+    day_elapsed(&day,midnight+2*HOUR);
+    CHECK(day.season.closed && !day.season.loaded && day.season.loading == RENT-1);
+    CHECK(!season_gift(&day,BOUQUET) && !season_run(&day,HOUR));
+    count = day.season.count;
+    season_give(&day,BOUQUET);
+    season_earn(&day,7);
+    CHECK(day.season.count == count && !day.season_kept.rest && season_task_claim(&day,PATRICK,NULL));
+    CHECK(day.season.count == count+9 && !season_task_claim(&day,PATRICK,NULL));
+    reload();
+}
+
+static void closed_wallet(void)
+{
+    // A date can skip an unfinished scene, but cannot discard a completed one.
+    parade_town();
+    check_date(20271227,SEASON_STARTED,P_WOOD);
+    open_goal(P_WOOD);
+    day.kitchen.coins = INT_MAX;
+    season_wood(&day,10);
+    check_date(20271230,SEASON_SAME,P_WOOD);
+    CHECK(day.season.done == 10);
+    check_date(20280104,SEASON_ENDED,P_SITE);
+    CHECK(day.season.owed[SEASON_WINTER][SEASON_GOAL_PAY+P_WOOD] == 1);
+    day.kitchen.coins = 0;
+    CHECK(season_date(&day,20280104) == SEASON_SAME && day.kitchen.coins == 100);
+
+    // An earned placement reward can be blocked even though done is zero.
+    fair(F_BOOTH);
+    open_goal(F_BOOTH);
+    show(WINTER_PLANT_2);
+    day.kitchen.coins = INT_MAX;
+    CHECK(!season_run(&day,1) && day.season.goal == F_BOOTH);
+    CHECK(season_date(&day,20271101) == SEASON_ENDED);
+    CHECK(day.season.owed[SEASON_HALLOWEEN][SEASON_GOAL_PAY+F_BOOTH] == 1);
+    reload();
+    day.kitchen.coins = 0;
+    CHECK(season_date(&day,20271102) == SEASON_SAME && day.kitchen.coins == 100);
+
+    // The local cutoff has already happened, then the clock goes back while a panel is open.
+    stage_up();
+    season_earn(&day,12);
+    day.kitchen.coins = INT_MAX;
+    CHECK(season_close(&day,20280104,0));
+    reload();
+    season_earn(&day,3);
+    CHECK(day.season.count == 18);
+    check_date(20271229,SEASON_ENDED,P_END);
+    CHECK(day.season.count == 20 && prizes_stored(&day,CANDY_ARCH) == 1);
+    CHECK(day.season.owed[SEASON_WINTER][SEASON_GOAL_PAY+P_EVE] == 1);
+    CHECK(day.season.owed[SEASON_WINTER][SEASON_GOAL_PAY+P_NEW_YEAR] == 1);
+    day.kitchen.coins = 0;
+    for (int i = 0; i < 2; ++i) {
+        CHECK(season_date(&day,20280104) == SEASON_SAME && day.kitchen.coins == 30);
+        reload();
+    }
+}
+
+// An earlier save can carry a completed cumulative goal through the farewell.
+// Only its saved progress counts. Keep an incomplete one unpaid.
+static void prior_progress(void)
+{
+    for (int done = 9; done <= 10; ++done) {
+        parade_town();
+        check_date(20271227,SEASON_STARTED,P_WOOD);
+        day.season.done = done;
+        day.season.over = 1;
+        day.kitchen.coins = INT_MAX;
+        reload();
+        CHECK(day.season.done == done && day.season.goal == P_WOOD);
+        CHECK(season_date(&day,20280201) == SEASON_STARTED);
+        CHECK(day.season.owed[SEASON_WINTER][SEASON_GOAL_PAY+P_WOOD] == (unsigned)(done == 10));
+        reload();
+        day.kitchen.coins = 0;
+        for (int i = 0; i < 2; ++i) {
+            CHECK(season_date(&day,20280201) == SEASON_SAME);
+            CHECK(day.kitchen.coins == (done == 10 ? 100 : 0));
+            reload();
+        }
+    }
+}
+
 /* ---- saves ---------------------------------------------------------------- */
 
 static void saves(void)
@@ -1105,6 +1275,10 @@ int main(void)
     date_goals();
     late_dates();
     interrupted_jobs();
+    repeated_debts();
+    real_clocks();
+    closed_wallet();
+    prior_progress();
     saves();
     every_town();
     at_random();

@@ -247,16 +247,31 @@ static void hand_over(FirstDay *day)
     }
 }
 
+// A prize on display or a currency total can be complete with done == 0.
+// Check the goal before adding any automatic building earnings.
+static bool awaiting_payment(const FirstDay *day)
+{
+    const SeasonGoal *goal = season_goal(day);
+    if (!goal || !day->season.told) return false;
+    // A gate with no payout cannot have been blocked by the wallet.
+    Payout pay = goal->reward;
+    if (!day->season.done && !goal->outfit && !pay.coins && !pay.xp && !pay.jelly) return false;
+    int total;
+    int progress = season_progress(day,&total);
+    return total > 0 && progress >= total;
+}
+
 static void finish(FirstDay *day)
 {
     Season *s = &day->season;
+    bool pending = awaiting_payment(day);
     // Give the currency once, even if the wallet must wait.
     automatic_pay(day,SEASON_LOAD,s->loaded);
     if (!season_def(day)->rent) earn(s,s->loaded);
     close_jobs(s);
     s->over = 1;
     s->closed = 0;
-    if (s->done) settle_goal(day); // A completed treat goal can still be waiting for wallet space.
+    if (pending) settle_goal(day);
     s->told = 0;
     s->placed = s->x = s->y = s->loaded = s->loading = 0;
     day->season_kept.rest = 0;
@@ -290,8 +305,8 @@ static bool complete_goal(FirstDay *day, const SeasonGoal *goal, bool automatic)
     return true;
 }
 
-// The goal number remembers which dates have passed, even across a reload or a
-// clock change. Only the dated goals pay; the scenes they overtake are missed.
+// The goal number remembers which dates have passed. A completed goal may
+// still need its payment; unfinished scenes a date overtakes are missed.
 static void date_goals(FirstDay *day, int today, bool ending)
 {
     Season *s = &day->season;
@@ -306,6 +321,12 @@ static void date_goals(FirstDay *day, int today, bool ending)
         // Ask for the building even on a late start. Leave its scene alone if already shown.
         int target = site >= 0 ? site : i;
         if (s->goal < target) {
+            if (awaiting_payment(day)) {
+                if (!complete_goal(day,&def->goals[s->goal],ending)) break;
+                i = s->goal-1;
+                site = -1;
+                continue;
+            }
             s->goal = target;
             s->done = s->told = 0;
             skip(day);
@@ -316,12 +337,22 @@ static void date_goals(FirstDay *day, int today, bool ending)
     }
 }
 
+// Only during the final rules call. The event may credit its last award,
+// but production, gifts and new assignments must stay closed.
+enum { FINAL_RULES = 2 };
+
 static SeasonChange visit(FirstDay *day, int today, SeasonChange change)
 {
     const SeasonDef *def = season_def(day);
-    date_goals(day,today,change == SEASON_ENDED);
-    if (def->rules) def->rules(day,today,change);
-    if (change == SEASON_ENDED) finish(day);
+    bool ending = change == SEASON_ENDED;
+    // A closed save proves midnight passed, even after a clock rollback.
+    int cutoff = ending ? daily_next_date(last_date(def,day->season.opened)) : 0;
+    date_goals(day,today < cutoff ? cutoff : today,ending);
+    if (def->rules) {
+        if (ending) day->season.closed = FINAL_RULES;
+        def->rules(day,today,change);
+    }
+    if (ending) finish(day);
     return change;
 }
 
@@ -334,12 +365,14 @@ SeasonChange season_date(FirstDay *day, int today)
         int end = last_date(season_def(day),day->season.opened);
         return visit(day,today,day->season.closed || today > end ? SEASON_ENDED : SEASON_SAME);
     }
-    // Older winters kept the tenth treat on expiry if the goal couldn't pay.
-    // Settle it before begin() replaces the progress, even on a direct jump to December.
+    // Older endings can carry the last treat or piece of wood if the wallet
+    // was full. Settle saved progress before begin() replaces the table.
     const Season *s = &day->season;
     const SeasonDef *last = season_def(day);
-    if (s->over && s->done && last && s->goal < last->goal_count && last->goals[s->goal].type == GOAL_TREATS)
-        settle_goal(day);
+    if (s->over && s->done && last && s->goal < last->goal_count) {
+        SeasonGoalType type = last->goals[s->goal].type;
+        if (type == GOAL_TREATS || type == GOAL_WOOD) settle_goal(day);
+    }
     for (int id = NO_SEASON+1; id < SEASON_COUNT; ++id) {
         const SeasonDef *def = definition(id);
         if (!def || ((day->season_kept.held >> id) & 1)) continue;
@@ -582,7 +615,7 @@ bool season_run(FirstDay *day, int ticks)
 
 void season_earn(FirstDay *day, int count)
 {
-    if (!producing(day) || count <= 0) return;
+    if (count <= 0 || !season_running(day) || (day->season.closed && day->season.closed != FINAL_RULES)) return;
     earn(&day->season,count);
     settle_goal(day);
 }

@@ -244,8 +244,12 @@ static void helper_card(Ui *ui, int who, Rectangle r)
         }
         meter(ui,(Rectangle){middle-120,r.y+144,240,14},1-(float)job.ticks/(task->seconds*SIM_HZ));
         label(ui,ui_countdown(job.ticks),middle,r.y+185,200,36,UI_HONEY);
-        label(ui,task->indoors ? heading_home(g,who) ? "On the way home" : "At home" : "In the streets",
-              middle,r.y+216,200,18,UI_AQUA);
+        const char *where = "In the streets";
+        if (task->indoors) {
+            if (task->place) where = heading_home(g,who) ? "On the way" : "At work";
+            else where = heading_home(g,who) ? "On the way home" : "At home";
+        }
+        label(ui,where,middle,r.y+216,200,18,UI_AQUA);
         return;
     }
     int open[HELPER_ROWS], count = 0;

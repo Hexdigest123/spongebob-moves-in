@@ -74,6 +74,11 @@ static bool museum_trip(const FirstDay *day, int who)
 
 static int work_venue(const FirstDay *d, int who)
 {
+    const SeasonTask *task = season_task(d,who);
+    if (task && task->indoors) {
+        if (task->place == AT_EVENT) return EVENT_VENUE;
+        return task->place ? task->place : day_home_lot(who)+1;
+    }
     if (contest_member(d,who) || allowance_member(d,who) || critic_busy(d,who)) return -1;
     if (who == BILL) return -1; // He has lunch there.
     if (who == JUDY && d->museum_visit) return MUSEUM_LOT+1;
@@ -83,6 +88,8 @@ static int work_venue(const FirstDay *d, int who)
 
 static bool use_door_route(const FirstDay *d, int who)
 {
+    const SeasonTask *task = season_task(d,who);
+    if (task && task->place && day_job(d,who).phase == WORK_INSIDE) return true;
     // The Jail's double doors project past the wall onto a particular step.
     if (who == MAN_RAY) return true;
     // Keep Dave's ordinary street route when he has the theater to himself.
@@ -95,13 +102,13 @@ static bool use_door_route(const FirstDay *d, int who)
            who == GENE || who == NEPTUNE || (who == JUDY && d->museum_visit);
 }
 
-static void enter_venue(Game *g, int who, int lot)
+static void enter_venue(Game *g, int who, int venue)
 {
     Walker *w = &g->walkers[who];
     w->remaining = w->elapsed = w->rest = w->passing = w->approach = 0;
     w->offsite = w->teleport = false;
     w->outing_wait = w->outing_delay = 0;
-    w->venue = lot+1;
+    w->venue = venue;
     w->at_work = true;
     w->phase = ENTER_HOUSE;
     w->doorway = DOOR_TICKS;
@@ -156,9 +163,9 @@ void walk_reset(Game *g)
             .random = (g->walk_seed ^ (0x7f4a7c15u + i * 0x9e3779b9u)) | 1u, .breath = i * 2.f
         };
         if (g->day.outing.inside & (1<<i)) {
-            enter_venue(g,i,outing_defs[g->day.outing.kind].lot);
+            enter_venue(g,i,outing_defs[g->day.outing.kind].lot+1);
         } else if (museum_trip(&g->day,i)) {
-            enter_venue(g,i,MUSEUM_LOT);
+            enter_venue(g,i,MUSEUM_LOT+1);
         } else if (i == PATRICK && g->day.work[i].phase == WORK_OUTSIDE) {
             lift_rock(g);
         } else if (day_job(&g->day,i).phase == WORK_INSIDE || g->day.visits[i] > 0 ||
@@ -780,9 +787,14 @@ static Destination destination(const Game *g, int who)
     const Walker *w = &g->walkers[who];
     // Keep an alternate door through the exit, even after an early claim.
     int venue = w->venue;
-    if (!venue && day_job(&g->day,who).phase == WORK_GOING && w->phase != EXIT_HOUSE)
+    if (!venue && w->phase != EXIT_HOUSE && (heading_home(g,who) || day_job(&g->day,who).phase == WORK_GOING))
         venue = work_venue(&g->day,who);
-    if (who != KRABS && venue != -1) {
+    if (venue == EVENT_VENUE) {
+        int site = season_index(&g->day,&g->town);
+        if (site >= 0) return (Destination){g->town.objects[site],g->town.flipped[site]};
+        venue = 0; // The event ended before the exit. Use their own door.
+    }
+    if (venue > 0 || (who != KRABS && !venue)) {
         int lot = venue ? venue-1 :
                   outing_busy(&g->day,who) ? outing_defs[g->day.outing.kind].lot : day_home_lot(who);
         if (lot < 0) return (Destination){{-1,-1,-1},0};
@@ -861,20 +873,26 @@ static Vector2 door(Destination target)
     return building_door(target.house,target.facing);
 }
 
+// Plankton normally stops outside his shop. He still enters indoor events.
+static bool stops_outside(const Game *g, int who)
+{
+    return who == PLANKTON && !heading_home(g,who);
+}
+
 static bool city_commute(Game *g, int who, Destination target)
 {
     Walker *w = &g->walkers[who];
     CityRoute route = trip_route(g,w->cell,target.house);
     bool transfer = route.status == CITY_ROUTE_TRANSFER;
     Cell end = route.count ? route.hops[route.count-1] : w->cell;
-    bool reachable = route.status == CITY_ROUTE_ENTRANCE ||
-                     (transfer && (who != PLANKTON || beside(end,target)));
+    bool outside = stops_outside(g,who);
+    bool reachable = route.status == CITY_ROUTE_ENTRANCE || (transfer && (!outside || beside(end,target)));
     if (reachable) {
         copy_leg(w,route);
         w->duration = pace[who].return_ticks;
         w->phase = RETURN_HOME;
-        w->teleport = !w->more_hops && transfer && who != PLANKTON;
-        if (!transfer && who != PLANKTON) {
+        w->teleport = !w->more_hops && transfer && !outside;
+        if (!transfer && !outside) {
             // A legal front edge can still be several tiles from the sill.
             // Walk around the corner before starting the short entry pose.
             Vector2 sill = door(target);
@@ -1077,7 +1095,7 @@ static void commute(Game *g, int who)
         if (plan(g,who,&target)) return;
     }
     int n = street_route(&g->day,&g->town,w->cell,house,w->route);
-    if (who == PLANKTON && n >= 0) {
+    if (stops_outside(g,who) && n >= 0) {
         // An outdoor parade has no door transfer. Try open ground if the
         // road stops short or only reaches the wrong side of a rear shop.
         Cell end = n ? w->route[n-1] : w->cell;
@@ -1110,7 +1128,7 @@ static void commute(Game *g, int who)
     bool rear = target.facing & 2;
     // Man Ray only reaches this fallback when the entrance edge is sealed.
     // A transfer keeps him from cutting across the 4x4 Jail.
-    w->teleport = who != PLANKTON && (who == MAN_RAY || !street_at_entrance(end,house,target.facing) ||
+    w->teleport = !stops_outside(g,who) && (who == MAN_RAY || !street_at_entrance(end,house,target.facing) ||
                   (!rear && (end.x < house.x || end.y < house.y)) ||
                   obscured(&g->town,project(end.x,end.y),rear ? house.kind : -1));
 }
@@ -1529,7 +1547,7 @@ static void doorstep(Game *g, int who)
             return;
         }
         if (outing_busy(&g->day,who)) {
-            if (day_outing_enter(&g->day,who)) enter_venue(g,who,outing_defs[g->day.outing.kind].lot);
+            if (day_outing_enter(&g->day,who)) enter_venue(g,who,outing_defs[g->day.outing.kind].lot+1);
             else start_exit(g,who);
             g->dirty = true;
             return;
@@ -1538,7 +1556,7 @@ static void doorstep(Game *g, int who)
         // A ready event pickup can coexist with a rent visit. Only a running
         // indoor assignment takes the resident out of the rent queue.
         if (heading_home(g,who)) {
-            enter_venue(g,who,day_home_lot(who));
+            enter_venue(g,who,work_venue(&g->day,who));
             return;
         }
         if (day_working(&g->day,who)) {
@@ -2175,7 +2193,7 @@ static void advance(Game *g, int who, int trip, bool working)
             (home || !day_job(&g->day,who).ticks) && !w->outing_wait))) commute(g,who);
     }
     if (w->phase == RETURN_HOME && !w->remaining && w->more_hops) commute(g,who);
-    if (who == PLANKTON && w->phase == RETURN_HOME && !w->elapsed) {
+    if (w->phase == RETURN_HOME && !w->elapsed && stops_outside(g,who)) {
         // Even a street approach or a traffic detour can meet the shop
         // before its planned endpoint. Stay on that tile, outside the door.
         Destination shop = destination(g,who);
@@ -2383,11 +2401,11 @@ void walk_step(Game *g, int ticks)
                 continue;
             }
             if (museum_trip(&g->day,i)) {
-                if (w->venue != MUSEUM_LOT+1) enter_venue(g,i,MUSEUM_LOT);
+                if (w->venue != MUSEUM_LOT+1) enter_venue(g,i,MUSEUM_LOT+1);
                 continue;
             }
             if (g->day.outing.inside & (1<<i)) {
-                if (!w->at_work) enter_venue(g,i,outing_defs[g->day.outing.kind].lot);
+                if (!w->at_work) enter_venue(g,i,outing_defs[g->day.outing.kind].lot+1);
                 continue;
             }
             bool critic = i == GENE && critic_busy(&g->day,i);
@@ -2395,7 +2413,7 @@ void walk_step(Game *g, int ticks)
             // even out again.
             if (i == GENE && !w->at_work && (g->day.critic.phase == CRITIC_INSIDE ||
                 (g->day.critic.phase > CRITIC_INSIDE && w->venue == -1 && w->phase != EXIT_HOUSE)))
-                enter_venue(g,i,-2);
+                enter_venue(g,i,-1);
             if (w->at_work) {
                 if (day_job(&g->day,i).phase != WORK_INSIDE) start_exit(g,i);
                 continue;
@@ -2483,8 +2501,8 @@ void walk_step(Game *g, int ticks)
                 if (++w->outing_wait >= TRIP_LIMIT) cancel_outing(g);
                 continue;
             } else if (heading_home(g,i)) {
-                // Nothing to call off: the job has begun. Without a way through they are just home.
-                if (++w->outing_wait >= TRIP_LIMIT) enter_venue(g,i,day_home_lot(i));
+                // The clock is already running. A sealed path still leads indoors.
+                if (++w->outing_wait >= TRIP_LIMIT) enter_venue(g,i,work_venue(&g->day,i));
                 continue;
             } else if (working) {
                 if (!day_work_blocked(&g->day,i)) continue;

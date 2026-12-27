@@ -5,6 +5,7 @@
 #include <raylib.h>
 
 enum { WALK_RANGE = 8, DOOR_TICKS = SIM_HZ/2 }; // Local outings and traffic detours.
+enum { EVENT_VENUE = -2 }; // Walker venue -1 is already the opening restaurant.
 typedef enum { STROLL, RETURN_HOME, ENTER_HOUSE, EXIT_HOUSE, FISHING } WalkPhase;
 
 typedef struct {
@@ -34,7 +35,7 @@ typedef struct {
     bool lagoon_guest; // Preserve the sign exit even if travel finishes between walking ticks.
     bool sign_route; // A cached approach to the Lagoon sign, interrupted by edits or a new job.
     int sign_wait; // Steps behind the board while waiting for the other contestant.
-    int venue; // Alternate lot + 1 through the exit; -1 is the opening restaurant.
+    int venue; // Alternate lot + 1 through the exit, -1 for the restaurant or EVENT_VENUE.
     int outing_wait, outing_delay; // Total blocked time and current traffic delay.
     int groomed; // Walking ticks since Squilliam last stopped with his mirror.
     bool lifting; // Use the Rock's center through the last step of Patrick's exit.

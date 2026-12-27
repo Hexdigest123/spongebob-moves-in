@@ -997,7 +997,7 @@ void story_follow_camera(Game *g)
         else if (who == PLANKTON && d->lab_ticks > 0) lot = CHUMINATOR_LOT;
         else if (day_trip(d,who) >= 0) lot = FIELDS_LOT;
         else if (outing_busy(d,who)) lot = outing_defs[d->outing.kind].lot;
-        int index = lot < 0 ? 0 : day_lot_index(d,lot);
+        int index = w->venue == EVENT_VENUE ? season_index(d,&g->town) : lot < 0 ? 0 : day_lot_index(d,lot);
         if (index >= 0 && index < g->town.count) center_building(g,index);
         g->following = 0;
         return;

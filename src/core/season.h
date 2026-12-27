@@ -91,7 +91,8 @@ typedef struct {
     int gift, gift_count, gift_seconds; // BOUQUET or CAPSIZE, the currency for giving one away, and the pause after it
     // Once per valid season_date for this event, after its date goals. STARTED sees the new
     // event, SAME includes repeated dates and clock changes, ENDED runs before removal and
-    // automatic claims. The event is still running in all three. Don't call season_date here.
+    // automatic claims. ENDED can credit a final award with season_earn; clocks, gifts and
+    // new assignments are closed. Don't call season_date here.
     void (*rules)(FirstDay *day, int today, SeasonChange change);
 } SeasonDef;
 extern const SeasonDef season_defs[SEASON_COUNT];

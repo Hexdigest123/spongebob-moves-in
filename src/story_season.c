@@ -15,12 +15,14 @@ static void turn_page(Game *g)
 {
     FirstDay *d = &g->day;
     int stored = prizes_stored(d,-1);
-    int goal = d->season.goal;
+    int goal = d->season.goal, count = d->season.count, claimed = d->season.claimed;
+    uint32_t rides = d->season_kept.rides;
     Payout before = {d->kitchen.coins,d->kitchen.xp,d->jelly};
     SeasonChange change = season_date(d,g->local_date);
-    // An old completed goal can turn into a debt without changing the wallet.
-    if (d->season.goal != goal) g->dirty = true;
-    if (d->kitchen.coins != before.coins || d->kitchen.xp != before.xp || d->jelly != before.jelly)
+    // A date, rules award or deferred goal can advance without changing the wallet.
+    if (d->season.goal != goal || d->season.count != count || d->season.claimed != claimed ||
+        d->season_kept.rides != rides || d->kitchen.coins != before.coins ||
+        d->kitchen.xp != before.xp || d->jelly != before.jelly)
         g->dirty = true;
     int won = prizes_stored(d,-1)-stored;
     const SeasonDef *def = season_def(d);

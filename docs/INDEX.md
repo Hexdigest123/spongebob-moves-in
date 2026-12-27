@@ -1558,9 +1558,19 @@ pickups. An unplaced `GOAL_PLACE` stops the jump; check the date again after
 placement. `SeasonDef.rules(day,today,change)` runs after these checks, once
 per valid call for the active event. `SEASON_SAME` includes repeated dates
 and clock rollbacks. `SEASON_ENDED` runs before removal and automatic claims.
+The final callback may credit a last award while clocks, starts and gifts stay
+closed. A due date waits for a blocked goal payment. At expiry the calendar
+queues the payment under the original goal key. It also checks saved `done`
+progress before replacing an older ended event. `src/story_season.c` marks
+progress for saving even if neither the wallet nor storage changes.
 Use `season_earn(day,count)` for positive earnings up to `SEASON_TOP`. With
 `load_limit = 0` a building can host `AT_EVENT` jobs without loading currency
 or paying rent.
+
+`tests/season_walk_test.c` checks the three indoor job destinations: home,
+another lot and the event site. `src/render/walk.{h,c}` keeps the alternate
+door through the exit. `src/story.c` and `src/ui/activities.c` use the site
+for the camera and job timer. A ready pickup still lets a rent visit finish.
 
 `PRIZ` holds an LE32 count from 1 to 256, then five signed LE32 values per
 prize in the order they were won: kind, x, y, facing (0–3) and placed (0 or

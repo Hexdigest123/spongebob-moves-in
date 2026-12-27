@@ -86,6 +86,11 @@ static Rectangle building(const Game *g, int lot)
     int kind = lot < 0 ? KRUSTY_KRAB : lot_kinds[lot];
     Cell c = lot < 0 ? g->day.opening[0] : g->day.lots[lot];
     int index = lot < 0 ? 0 : day_lot_index(&g->day,lot);
+    if (lot == EVENT_VENUE && g->day.season.placed) {
+        index = season_index(&g->day,&g->town);
+        kind = season_def(&g->day)->prop;
+        c = (Cell){g->day.season.x,g->day.season.y};
+    }
     Footprint f = index >= 0 ? town_footprint(&g->town,footprints,index) : footprints[kind];
     Vector2 p = cell_screen(g->camera,c.x+(f.w-1)*.5f,c.y+(f.h-1)*.5f);
     float z = zoom_scale(g->camera.zoom);
@@ -201,6 +206,9 @@ static Rectangle performance_box(const Game *g, int who)
 static Rectangle resident_anchor(const Game *g, int who)
 {
     if (heading_home(g,who) && resident_outside(g,who)) return performance_box(g,who);
+    const Walker *w = &g->walkers[who];
+    if (w->venue && season_task(&g->day,who))
+        return building(g,w->venue < 0 ? w->venue : w->venue-1);
     // Bill comes out of the Krusty Krab with his lunch reward, not out of his house.
     if (!resident_available(g,who))
         return building(g,who == BILL && g->walkers[BILL].venue ? -1 : day_home_lot(who));
@@ -845,8 +853,7 @@ void activity_hud_avoiding(Ui *ui, const Rectangle *pickups, int count)
         const SeasonTask *task = season_task(d,who);
         if (task) {
             if (job.phase == WORK_READY) reward(ui,&layout,resident_anchor(g,who),(Action){ACT_SEASON_CLAIM,who});
-            else timer(ui,&layout,task->indoors && !heading_home(g,who) ? building(g,day_home_lot(who)) : resident_anchor(g,who),
-                       (Action){ACT_SEASON,who},job.ticks,task->seconds*SIM_HZ);
+            else timer(ui,&layout,resident_anchor(g,who),(Action){ACT_SEASON,who},job.ticks,task->seconds*SIM_HZ);
         } else if (!day_work_unlocked(d,who)) continue;
         else if (allowance_member(d,who)) {
             if (who == KRABS) continue;
