@@ -333,6 +333,7 @@ typedef struct {
     bool toggle_fullscreen; // Request consumed by the platform loop.
     AudioSettings sound;
     AudioCue cue;
+    int order_quiet; // Live ticks until another finished order may ring.
     Tool tool;
     int tab, selected, moving, hovered; // -1 means no object.
     Object preview;
