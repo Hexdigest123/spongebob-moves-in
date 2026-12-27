@@ -276,16 +276,63 @@ static void begin(FirstDay *day, int id, int opened)
     skip(day);
 }
 
+// A full wallet holds a live goal back. At closing keep the debt instead.
+static bool complete_goal(FirstDay *day, const SeasonGoal *goal, bool automatic)
+{
+    Season *s = &day->season;
+    if (automatic) automatic_pay(day,SEASON_GOAL_PAY+s->goal,1);
+    else if (!day_credit(day,goal->reward)) return false;
+    if (goal->outfit) outfit_earn(day,goal->outfit-1);
+    ++s->goal;
+    s->done = 0;
+    if (!s->over) s->told = 0;
+    skip(day);
+    return true;
+}
+
+// The goal number remembers which dates have passed, even across a reload or a
+// clock change. Only the dated goals pay; the scenes they overtake are missed.
+static void date_goals(FirstDay *day, int today, bool ending)
+{
+    Season *s = &day->season;
+    const SeasonDef *def = season_def(day);
+    int site = -1;
+    for (int i = s->goal; i < def->goal_count; ++i) {
+        const SeasonGoal *goal = &def->goals[i];
+        if (goal->type == GOAL_PLACE && !s->placed) site = i;
+        if (goal->type != GOAL_DATE || !goal->date) continue;
+        int year = s->opened/10000 + (goal->date < def->opens);
+        if (today < year*10000+goal->date) break;
+        // Ask for the building even on a late start. Leave its scene alone if already shown.
+        int target = site >= 0 ? site : i;
+        if (s->goal < target) {
+            s->goal = target;
+            s->done = s->told = 0;
+            skip(day);
+        }
+        if (site >= 0) break;
+        if (s->goal == i && (stopped(day) || !complete_goal(day,goal,ending))) break;
+        i = s->goal-1;
+    }
+}
+
+static SeasonChange visit(FirstDay *day, int today, SeasonChange change)
+{
+    const SeasonDef *def = season_def(day);
+    date_goals(day,today,change == SEASON_ENDED);
+    if (def->rules) def->rules(day,today,change);
+    if (change == SEASON_ENDED) finish(day);
+    return change;
+}
+
 SeasonChange season_date(FirstDay *day, int today)
 {
     if (!day || !daily_date(today)) return SEASON_SAME;
     retry_pay(day);
     hand_over(day);
     if (season_running(day)) {
-        // An earlier date only means that the clock was set back.
-        if (!day->season.closed && today <= last_date(season_def(day),day->season.opened)) return SEASON_SAME;
-        finish(day);
-        return SEASON_ENDED;
+        int end = last_date(season_def(day),day->season.opened);
+        return visit(day,today,day->season.closed || today > end ? SEASON_ENDED : SEASON_SAME);
     }
     for (int id = NO_SEASON+1; id < SEASON_COUNT; ++id) {
         const SeasonDef *def = definition(id);
@@ -293,7 +340,7 @@ SeasonChange season_date(FirstDay *day, int today)
         int opened = window(def,today);
         if (!daily_date(opened) || opened <= day->season.opened || !day_present(day,def->resident)) continue;
         begin(day,id,opened);
-        return SEASON_STARTED;
+        return visit(day,today,SEASON_STARTED);
     }
     return SEASON_SAME;
 }
@@ -356,22 +403,13 @@ bool season_untold(const FirstDay *day)
            !season_waiting(day) && season_missing(day) < 0;
 }
 
-// A full wallet holds the goal back until its reward fits.
 static bool settle_goal(FirstDay *day)
 {
     Season *s = &day->season;
     const SeasonDef *def = season_def(day);
     if (!def || (!s->told && !s->over) || s->goal >= def->goal_count || stopped(day)) return false;
     const SeasonGoal *goal = &def->goals[s->goal];
-    if (goal_progress(goal,day) < goal_total(goal)) return false;
-    if (s->over) automatic_pay(day,SEASON_GOAL_PAY+s->goal,1);
-    else if (!day_credit(day,goal->reward)) return false;
-    if (goal->outfit) outfit_earn(day,goal->outfit-1);
-    ++s->goal;
-    s->done = 0;
-    if (!s->over) s->told = 0;
-    skip(day);
-    return true;
+    return goal_progress(goal,day) >= goal_total(goal) && complete_goal(day,goal,s->over);
 }
 
 void season_told(FirstDay *day)
@@ -430,15 +468,19 @@ IndoorJob *season_errand(FirstDay *day, int who)
     return slot >= 0 ? &day->season.jobs[slot].job : NULL;
 }
 
+static int task_bit(const SeasonGoal *goal, int task)
+{
+    for (int i = 0; goal->type == GOAL_TASKS && i < GOAL_JOBS; ++i)
+        if (goal->tasks[i] == task+1) return 1 << i;
+    return 0;
+}
+
 // The bit of a story task within the current goal, or zero.
 static int goal_bit(const FirstDay *day, int task)
 {
     const SeasonDef *def = season_def(day);
     if (!def || day->season.goal >= def->goal_count) return 0;
-    const SeasonGoal *goal = &def->goals[day->season.goal];
-    for (int i = 0; goal->type == GOAL_TASKS && i < GOAL_JOBS; ++i)
-        if (goal->tasks[i] == task+1) return 1 << i;
-    return 0;
+    return task_bit(&def->goals[day->season.goal],task);
 }
 
 bool season_task_open(const FirstDay *day, int task)
@@ -490,7 +532,7 @@ static bool claim_task(FirstDay *day, int slot, bool automatic, SeasonPay *paid)
     else if (!day_credit(day,task->reward)) return false;
     s->jobs[slot] = (SeasonJob){0};
     earn(s,task->count);
-    if (bit) s->done |= bit;
+    if (s->told || s->over) s->done |= bit;
     settle_goal(day);
     hand_over(day);
     if (paid) *paid = (SeasonPay){task->reward,task->count};
@@ -638,6 +680,23 @@ int season_coins(const FirstDay *day, int reward)
 
 /* ---- checks --------------------------------------------------------------- */
 
+// A date can overtake a story job. Its clock and pickup survive, just like a
+// repeatable job's. It must belong to a goal before a date the story has reached
+// (or before GOAL_PLACE if the date stopped there). The building may have
+// gone up since, with the next calendar check still to come.
+static bool overtaken(const SeasonDef *def, int current, int task)
+{
+    bool found = false, site = false;
+    for (int i = 0; i < def->goal_count; ++i) {
+        const SeasonGoal *goal = &def->goals[i];
+        if (found && goal->type == GOAL_DATE && goal->date) return true;
+        if (found && goal->type == GOAL_PLACE) site = true;
+        if (i == current && !site) break;
+        if (i < current && task_bit(goal,task)) found = true;
+    }
+    return false;
+}
+
 static bool jobs_valid(const FirstDay *day, const SeasonDef *def)
 {
     const Season *s = &day->season;
@@ -656,9 +715,13 @@ static bool jobs_valid(const FirstDay *day, const SeasonDef *def)
         if (hand.job.phase == WORK_READY ? hand.job.ticks != 0 :
             hand.job.phase != (task->indoors ? WORK_INSIDE : WORK_OUTSIDE) || s->over || s->closed ||
             hand.job.ticks <= 0 || hand.job.ticks > task->seconds*SIM_HZ) return false;
-        int bit = goal_bit(day,hand.task-1);
-        if (task->opens ? s->goal < task->opens : !bit || (s->done & bit)) return false;
-        if (!s->over && !s->told && (!task->opens || s->goal == task->opens)) return false;
+        bool untold = !s->over && !s->told;
+        if (task->opens) {
+            if (s->goal < task->opens || (s->goal == task->opens && untold)) return false;
+        } else {
+            int bit = goal_bit(day,hand.task-1);
+            if (bit ? untold || (s->done & bit) : !overtaken(def,s->goal,hand.task-1)) return false;
+        }
     }
     return !def->places || places <= def->places;
 }

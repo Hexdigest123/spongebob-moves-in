@@ -1544,6 +1544,20 @@ in this order, with a full prize list, and checks both job clocks at 20×.
 `CARN` follows `SEAS` only when at least one of its three LE32 words is nonzero:
 the last event held in each alternating pair, the rides won and still to build
 (both bitsets), and the real ticks before gifts pay event currency again.
+
+`SEAS` already saves the current goal. The calendar rules (HEX-285, HEX-309,
+`src/core/season.{h,c}`, `tests/season_frame_test.c`) need no extra bytes.
+Use `GOAL_DATE` with `SeasonGoal.date` in MMDD order from the opening day,
+e.g. `1101` for November 1. `season_date` completes due dates, skipping
+unfinished earlier goals without their rewards. Jobs keep their clocks and
+pickups. An unplaced `GOAL_PLACE` stops the jump; check the date again after
+placement. `SeasonDef.rules(day,today,change)` runs after these checks, once
+per valid call for the active event. `SEASON_SAME` includes repeated dates
+and clock rollbacks. `SEASON_ENDED` runs before removal and automatic claims.
+Use `season_earn(day,count)` for positive earnings up to `SEASON_TOP`. With
+`load_limit = 0` a building can host `AT_EVENT` jobs without loading currency
+or paying rent.
+
 `PRIZ` holds an LE32 count from 1 to 256, then five signed LE32 values per
 prize in the order they were won: kind, x, y, facing (0–3) and placed (0 or
 1). Only in `PRIZ`, codes 118–131 still identify the fourteen original winter
