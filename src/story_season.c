@@ -24,10 +24,11 @@ static void turn_page(Game *g)
         g->dirty = true;
     int won = prizes_stored(d,-1)-stored;
     const SeasonDef *def = season_def(d);
-    if (change == SEASON_STARTED) editor_message(g,def->opening);
-    else if (won) editor_message(g,TextFormat("%s%d %s in Build > Decor > Storage.",
-                                              change == SEASON_ENDED ? "The event is over! " : "",won,
-                                              won == 1 ? "gift is" : "gifts are"));
+    // An opening can collect last winter's work. Tell the player where the gift went.
+    if (won > 0) editor_message(g,TextFormat("%s%d %s in Build > Decor > Storage.",
+                                            change == SEASON_ENDED ? "The event is over! " : "",won,
+                                            won == 1 ? "gift is" : "gifts are"));
+    else if (change == SEASON_STARTED) editor_message(g,def->opening);
     else if (change == SEASON_ENDED) editor_message(g,"The event is over!");
     if (change != SEASON_ENDED) {
         g->dirty |= change != SEASON_SAME || won;

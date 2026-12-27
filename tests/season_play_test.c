@@ -928,6 +928,39 @@ static void ended_treats(void)
     CHECK(!*due && day->kitchen.coins == INT_MAX && day->kitchen.xp == xp+25);
 }
 
+static void opening_gift(const char *folder)
+{
+    found(true,true);
+    skip_to(G_SUIT);
+    listen(TALK_WINTER+G_SUIT);
+    while (day->season.count < 112) {
+        if (!day->season.loaded) season_run(day,10*MINUTE);
+        CHECK(season_launch(day,NULL));
+    }
+    CHECK(day->season.count == 112);
+    start(SQUIDWARD,true);
+    press(KEY_ESCAPE);
+    season_run(day,10*MINUTE);
+    CHECK(day->season.loaded == 1);
+    game.local_date = 20270107;
+    live(1);
+    CHECK(day->season.over && day->season.count == 113 && prize_count(day,-1) == 1);
+    CHECK(season_task(day,SQUIDWARD) && !outfit_owned(day,OUTFIT_SQUIDWARD_SANTA));
+    save_town(2);
+    open_town(2,20271201);
+    live(1);
+    CHECK(day->season.opened == 20271201 && !day->season.count && !season_task(day,SQUIDWARD));
+    CHECK(prizes_stored(day,WINTER_PLANT_2) == 1 && prizes_stored(day,WINTER_PLANT_5) == 1);
+    CHECK(game.message_time > 0 && !strcmp(game.message,"1 gift is in Build > Decor > Storage."));
+    CHECK(game.discovery_ticks > 0 && game.new_outfit == OUTFIT_SQUIDWARD_SANTA+1);
+    if (folder) keep(folder,"76-opening-gift");
+    try_on(OUTFIT_SQUIDWARD_SANTA,NULL,NULL);
+    reopen(20271201);
+    live(1);
+    CHECK(prize_count(day,-1) == 2 && outfit_worn(day,SQUIDWARD) == OUTFIT_SQUIDWARD_SANTA);
+    CHECK(!game.discovery_ticks && !game.message_time && !season_task_claim(day,SQUIDWARD,NULL));
+}
+
 static void full_storage(void)
 {
     found(true,true);
@@ -1538,6 +1571,7 @@ static void pictures(const char *folder)
     enclosed_shooter(folder);
     panel_cutoff(folder);
     placement_cutoff(true,true,false,folder);
+    opening_gift(folder);
 }
 
 // A launch of three bottles, 30 frames a second
@@ -1579,6 +1613,7 @@ int main(int argc, char **argv)
         panel_cutoff(NULL);
         summer();
         ended_treats();
+        opening_gift(NULL);
         full_storage();
         neighbors();
         busy();

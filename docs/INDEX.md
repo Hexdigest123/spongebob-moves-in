@@ -319,7 +319,9 @@ first click or Enter on refocus. Ordinary moves can finish. The shooter, Stan
 and snow leave when the current interaction ends. Running jobs finish and wait for pickup, loaded bottles count
 and gifts that were reached go to storage by themselves. What was won stays.
 Uncollected jobs pay automatically when the next event starts, including
-any outfit earned by the job. A full wallet leaves the coins and XP due
+any outfit earned by the job. If a gift arrives then, its Storage notice
+takes priority over the greeting and the outfit banner still appears.
+A full wallet leaves the coins and XP due
 until there's room. This also covers the last load and completed treat goal.
 The event returns each December with a new counter and new goals. Changing
 the computer's date never pays anything twice.
