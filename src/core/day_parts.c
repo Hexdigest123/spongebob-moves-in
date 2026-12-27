@@ -141,7 +141,8 @@ static bool read_prizes(FirstDay *day, const uint8_t *data, size_t size)
 #define SEASON_EXT UINT32_C(0x80010000)
 enum {
     SEASON_FIELDS = 13 + 3 * SEASON_HANDS,
-    SEASON_WORDS = SEASON_FIELDS + 1 + (SEASON_KINDS-1)*SEASON_DUES
+    HAS_CHECKPOINT = 1,
+    SEASON_WORDS = SEASON_FIELDS + 1 + 2 + (SEASON_KINDS-1)*SEASON_DUES
 };
 _Static_assert(SEASON_KINDS <= 256 && SEASON_DUES <= 256 && SEASON_REWARDS <= 31, "SEAS reward keys and masks");
 
@@ -167,7 +168,8 @@ static size_t write_season(const FirstDay *day, uint8_t *data)
     season_fields(&s, fields);
     for (int i = 0; i < SEASON_FIELDS; ++i) put32(data + 4 * i, (uint32_t)*fields[i]);
     uint32_t masks[SEASON_KINDS] = {0};
-    bool extended = false;
+    uint32_t flags = s.credited_until ? HAS_CHECKPOINT : 0;
+    bool extended = flags != 0;
     int last = 0;
     for (int id = 1; id < SEASON_COUNT; ++id)
         for (int i = 0; i < SEASON_DUES; ++i) {
@@ -180,7 +182,11 @@ static size_t write_season(const FirstDay *day, uint8_t *data)
     if (!extended) {
         for (int id = 1; id <= last; ++id) put32(data + 4*n++, masks[id]);
     } else {
-        put32(data + 4*n++, SEASON_EXT);
+        put32(data + 4*n++, SEASON_EXT | flags);
+        if (flags & HAS_CHECKPOINT) {
+            put32(data + 4*n++, (uint32_t)s.credited_until);
+            put32(data + 4*n++, (uint32_t)(s.credited_until >> 32));
+        }
         for (int id = 1; id <= last; ++id)
             for (int i = 0; i < SEASON_DUES; ++i)
                 if (s.owed[id][i])
@@ -200,7 +206,8 @@ static bool read_season(FirstDay *day, const uint8_t *data, size_t size)
     if (s->id == NO_SEASON) return false;
     size_t n = SEASON_FIELDS;
     if (n == words) return true;
-    if (get32(data + 4*n) != SEASON_EXT) {
+    uint32_t header = get32(data + 4*n);
+    if (!(header & UINT32_C(0x80000000))) {
         if (words-n >= SEASON_COUNT || !get32(data + size-4)) return false;
         for (int id = 1; n < words; ++id) {
             uint32_t mask = get32(data + 4*n++);
@@ -211,8 +218,16 @@ static bool read_season(FirstDay *day, const uint8_t *data, size_t size)
         return true;
     }
     ++n;
+    if ((header & ~(uint32_t)HAS_CHECKPOINT) != SEASON_EXT) return false;
+    if (header & HAS_CHECKPOINT) {
+        if (words-n < 2) return false;
+        uint64_t stamp = get32(data+4*n) | ((uint64_t)get32(data+4*(n+1)) << 32);
+        if (!stamp || stamp > INT64_MAX) return false;
+        s->credited_until = (int64_t)stamp;
+        n += 2;
+    }
     unsigned previous = 0;
-    bool needed = false;
+    bool needed = header != SEASON_EXT;
     while (n < words) {
         uint32_t row = get32(data + 4*n++);
         int id = (int)(row >> 24), i = (row >> 16) & 255;

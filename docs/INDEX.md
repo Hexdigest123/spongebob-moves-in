@@ -1552,7 +1552,9 @@ opened (YYYYMMDD), over (0 or 1), currency, a mask of claimed rewards, goal
 ticks to the next one for its building, then job (from 1, 0 for none), phase
 and ticks for each of four jobs. For single copies the original LE32 masks
 of owed rewards follow, through the last nonzero mask. Otherwise `0x80010000`
-starts an extended tail. Its ordered LE32 records pack event ID in bits
+starts an extended tail. Flag 1 adds a positive LE64 UTC tick checkpoint
+after the header only while a rewind puts the ordinary save time behind it.
+Offline event timers resume after that checkpoint. The ordered LE32 records pack event ID in bits
 24–31, source key in 16–23 and copies in 0–15. Keys 0–30 are prizes; key
 31 pays one loaded piece, 32–63 pay jobs and 64–95 pay goals, using the
 event's table for coins, XP and jelly. Counts are bounded by annual windows

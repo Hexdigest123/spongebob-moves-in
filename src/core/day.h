@@ -239,6 +239,7 @@ typedef struct {
     int placed, x, y;         // Its building
     int loaded, loading;      // Pieces ready for a launch, ticks to the next one.
     uint16_t owed[SEASON_KINDS][SEASON_DUES]; // Unpaid copies by event and saved key.
+    int64_t credited_until;   // Latest seasonal checkpoint if later than saved_at.
 } Season;
 
 typedef struct {

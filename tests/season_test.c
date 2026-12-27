@@ -550,6 +550,35 @@ static void late_outfits(void)
     }
 }
 
+static void offline_rewind(void)
+{
+    start(G_FIRST);
+    season_told(&day);
+    CHECK(season_task_start(&day,task_named(PATRICK,false)));
+    const int64_t noon = INT64_C(1798372800)*SIM_HZ;
+    day.saved_at = noon;
+    int left = day_job(&day,PATRICK).ticks;
+    for (int i = 0; i < 8; ++i) {
+        if (i%2) day_checkpoint(&day,noon-80*MINUTE); // Live clock reset.
+        else day_elapsed(&day,noon-80*MINUTE);
+        CHECK(day.saved_at == noon-80*MINUTE && day.season.credited_until == noon);
+        reload();
+        day_elapsed(&day,noon-30*MINUTE);
+        reload();
+        day_elapsed(&day,noon);
+        CHECK(!day.season.credited_until && !season_launch(&day,NULL));
+        CHECK(day_job(&day,PATRICK).ticks == left && day.season.count == 1);
+        reload();
+    }
+    day_elapsed(&day,noon-80*MINUTE);
+    CHECK(day_start(&day,job_slot(OVEN,0),TOAST));
+    day_elapsed(&day,noon+10*MINUTE);
+    CHECK(day_collect(&day,job_slot(OVEN,0))); // Ordinary production keeps its original clock.
+    CHECK(day_job(&day,PATRICK).ticks == left-10*MINUTE && day.season.loaded == 1);
+    CHECK(season_launch(&day,NULL) && day.season.count == 2);
+    reload();
+}
+
 static void clock_set_back(void)
 {
     start(G_HIDE);
@@ -781,6 +810,23 @@ static void damaged(void)
     put32(bad+part+27*4,0x01020002);
     sign(bad,size+4);
     CHECK(!day_decode(&keep,bad,size+4));
+
+    day.saved_at = INT64_C(1798372800)*SIM_HZ;
+    day_elapsed(&day,day.saved_at-MINUTE);
+    size = day_encode(&day,data);
+    part = size-4-29*4;
+    CHECK(size && get32(data+part-4) == 29*4 && day_decode(&keep,data,size));
+    for (int i = 0; i < 4; ++i) {
+        memcpy(bad,data,size);
+        if (!i) put32(bad+part+25*4,0x80018001);
+        else {
+            uint64_t stamp = i == 1 ? 0 : i == 2 ? (uint64_t)day.saved_at : UINT64_MAX;
+            put32(bad+part+26*4,(uint32_t)stamp);
+            put32(bad+part+27*4,(uint32_t)(stamp >> 32));
+        }
+        sign(bad,size);
+        CHECK(!day_decode(&keep,bad,size));
+    }
 }
 
 /* ---- City towns and slots ------------------------------------------------- */
@@ -951,6 +997,7 @@ int main(void)
     left_behind();
     late_outfits();
     clock_set_back();
+    offline_rewind();
     full_storage();
     full_wallet();
     combined_jobs();

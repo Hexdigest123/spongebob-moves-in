@@ -378,7 +378,7 @@ int run_game(void) {
             int live = (int)fmin(5, dt * SIM_HZ + game.clock.remainder);
             catch_up(&game, now - live);
           }
-          game.day.saved_at = now;
+          day_checkpoint(&game.day,now);
         }
       }
     }

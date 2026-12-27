@@ -134,6 +134,7 @@ static void finish(FirstDay *day)
     for (int i = 0; i < SEASON_HANDS; ++i)
         if (s->jobs[i].task) s->jobs[i].job = (IndoorJob){WORK_READY,0};
     s->over = 1;
+    s->credited_until = 0;
     if (s->done) settle_goal(day); // A completed treat goal can still be waiting for wallet space.
     s->told = 0;
     s->placed = s->x = s->y = s->loaded = s->loading = 0;
@@ -484,6 +485,7 @@ bool season_valid(const FirstDay *day)
     static const Season none;
     const Season *s = &day->season;
     if (s->id == NO_SEASON) return !memcmp(s,&none,sizeof none);
+    if (s->credited_until && (s->over || day->saved_at <= 0 || s->credited_until <= day->saved_at)) return false;
     const SeasonDef *def = season_def(day);
     if (!def || !daily_date(s->opened) || s->opened%10000 != def->opens || !day_present(day,def->resident) ||
         (unsigned)s->over > 1 || (unsigned)s->told > 1 || (unsigned)s->placed > 1 ||
