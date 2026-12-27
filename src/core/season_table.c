@@ -75,8 +75,7 @@ static const SeasonReward winter_rewards[] = {
 
 #define LIST(list) (int)(sizeof (list)/sizeof *(list))
 _Static_assert(LIST(winter_rewards) <= SEASON_REWARDS, "Too many winter rewards");
-_Static_assert(SHOOTER_LIMIT*(9999-1970+1) <= UINT16_MAX &&
-               WINTER_TASKS <= SEASON_GOAL_PAY-SEASON_TASK_PAY &&
+_Static_assert(WINTER_TASKS <= SEASON_GOAL_PAY-SEASON_TASK_PAY &&
                LIST(winter_goals) <= SEASON_DUES-SEASON_GOAL_PAY, "Extend the saved payout keys");
 const SeasonDef season_defs[SEASON_COUNT] = {
     [SEASON_WINTER] = {
@@ -88,6 +87,7 @@ const SeasonDef season_defs[SEASON_COUNT] = {
         .task_count = WINTER_TASKS, .goal_count = LIST(winter_goals), .reward_count = LIST(winter_rewards),
         // Tasks.csv 294 onward: one bottle, 6 gold and 1 XP.
         .prop = BOTTLE_SHOOTER, .load_seconds = 10*60, .load_limit = SHOOTER_LIMIT, .load_reward = {6,1,0},
-        .treats = {[TOAST]=true, [JELLIED_TOAST]=true, [SPONGE_CAKE]=true, [BANANA_BREAD]=true}
+        .treats = {[TOAST]=true, [JELLIED_TOAST]=true, [SPONGE_CAKE]=true, [BANANA_BREAD]=true},
+        .launch_currency = true
     }
 };

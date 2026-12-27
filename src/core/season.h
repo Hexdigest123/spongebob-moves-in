@@ -14,7 +14,10 @@
  * Its jobs and its building run in real time, whatever the town's speed: the
  * calendar doesn't run any faster at 20x either. */
 
-typedef enum { NO_SEASON, SEASON_WINTER, SEASON_COUNT } SeasonId; // Saved. Append new ones.
+// Saved, including the source of each unpaid reward. Append only. Unnamed rows are absent.
+typedef enum {
+    NO_SEASON, SEASON_WINTER, SEASON_HALLOWEEN, SEASON_CARNIVAL, SEASON_SWEETHEARTS, SEASON_GAMES, SEASON_COUNT
+} SeasonId;
 
 typedef struct {
     const char *name;
@@ -59,6 +62,7 @@ typedef struct {
     int prop, load_seconds, load_limit;
     Payout load_reward;
     bool treats[FOOD_COUNT];
+    bool launch_currency; // Mandatory story, first launch and no outside sources: validate its gates.
 } SeasonDef;
 extern const SeasonDef season_defs[SEASON_COUNT];
 enum { SEASON_TOP = 10000 }; // The counter stops here, as supplied.

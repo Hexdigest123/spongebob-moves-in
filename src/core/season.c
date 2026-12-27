@@ -13,10 +13,22 @@ _Static_assert(SEASON_REWARDS <= 31 && UINT16_MAX >= 9999-1970+1, "Claim bits an
 
 /* ---- the event ------------------------------------------------------------ */
 
+// Every event must fit its own row of saved keys, including one full building
+// per annual closing. An absent table never borrows the active event's row.
+static const SeasonDef *definition(int id)
+{
+    if (id <= NO_SEASON || id >= SEASON_COUNT) return NULL;
+    const SeasonDef *def = &season_defs[id];
+    if (!def->name || (unsigned)def->reward_count > SEASON_REWARDS ||
+        (unsigned)def->task_count > SEASON_GOAL_PAY-SEASON_TASK_PAY ||
+        (unsigned)def->goal_count > SEASON_DUES-SEASON_GOAL_PAY ||
+        (unsigned)def->load_limit > UINT32_MAX/(9999-1970+1)) return NULL;
+    return def;
+}
+
 const SeasonDef *season_def(const FirstDay *day)
 {
-    int id = day ? day->season.id : NO_SEASON;
-    return id > NO_SEASON && id < SEASON_COUNT ? &season_defs[id] : NULL;
+    return day ? definition(day->season.id) : NULL;
 }
 
 bool season_running(const FirstDay *day)
@@ -72,11 +84,14 @@ static void automatic_pay(FirstDay *day, int key, int copies)
 
 static void retry_pay(FirstDay *day)
 {
-    for (int id = 1; id < SEASON_COUNT; ++id)
+    for (int id = 1; id < SEASON_COUNT; ++id) {
+        const SeasonDef *source = definition(id);
+        if (!source) continue;
         for (int key = SEASON_LOAD; key < SEASON_DUES; ++key) {
-            uint16_t *left = &day->season.owed[id][key];
-            while (*left && day_credit(day,payment(&season_defs[id],key))) --*left;
+            uint32_t *left = &day->season.owed[id][key];
+            while (*left && day_credit(day,payment(source,key))) --*left;
         }
+    }
 }
 
 static bool settle_goal(FirstDay *day);
@@ -96,7 +111,8 @@ static int window(const SeasonDef *def, int today)
 
 static int last_date(const SeasonDef *def, int opened)
 {
-    return (opened/10000+(def->closes < def->opens))*10000+def->closes;
+    int last = (opened/10000+(def->closes < def->opens))*10000+def->closes;
+    return def->closes == 229 && !daily_date(last) ? last-1 : last;
 }
 
 static void close_jobs(Season *s)
@@ -156,12 +172,15 @@ static void hand_over(FirstDay *day)
             if (due & (UINT32_C(1) << i)) ++s->owed[s->id][i];
         s->claimed |= (int)due;
     }
-    for (int id = NO_SEASON+1; id < SEASON_COUNT; ++id)
-        for (int i = 0; i < season_defs[id].reward_count; ++i)
+    for (int id = NO_SEASON+1; id < SEASON_COUNT; ++id) {
+        const SeasonDef *source = definition(id);
+        if (!source) continue;
+        for (int i = 0; i < source->reward_count; ++i)
             while (s->owed[id][i]) {
-                if (!prize_win(day,season_defs[id].rewards[i].kind)) return;
+                if (!prize_win(day,source->rewards[i].kind)) break;
                 --s->owed[id][i];
             }
+    }
 }
 
 static void finish(FirstDay *day)
@@ -202,7 +221,8 @@ SeasonChange season_date(FirstDay *day, int today)
         return SEASON_ENDED;
     }
     for (int id = NO_SEASON+1; id < SEASON_COUNT; ++id) {
-        const SeasonDef *def = &season_defs[id];
+        const SeasonDef *def = definition(id);
+        if (!def) continue;
         int opened = window(def,today);
         if (!daily_date(opened) || opened <= day->season.opened || !day_present(day,def->resident)) continue;
         begin(day,id,opened);
@@ -435,8 +455,9 @@ bool season_place(FirstDay *day, Town *town, Object object)
     s->placed = 1;
     s->x = object.x;
     s->y = object.y;
-    s->loaded = 1; // It comes with the first one in.
-    s->loading = load_ticks(season_def(day));
+    const SeasonDef *def = season_def(day);
+    s->loaded = def->load_limit > 0;
+    s->loading = s->loaded < def->load_limit ? load_ticks(def) : 0;
     advance_goal(&next,GOAL_PLACE,1);
     if (!day_town(&next,town)) return false;
     *day = next;
@@ -570,25 +591,27 @@ bool season_valid(const FirstDay *day)
         s->count < 0 || s->count > SEASON_TOP || (unsigned)s->goal > (unsigned)def->goal_count) return false;
     uint32_t due = reached(def,s->count), claimed = (uint32_t)s->claimed;
     if (s->claimed < 0 || (claimed & ~due) || (s->over && claimed != due)) return false;
+    static const uint32_t empty[SEASON_DUES];
     for (int id = 0; id < SEASON_KINDS; ++id) {
-        int rewards = id > NO_SEASON && id < SEASON_COUNT ? season_defs[id].reward_count : 0;
-        if (rewards > SEASON_REWARDS) return false;
+        if (!memcmp(s->owed[id],empty,sizeof empty)) continue;
+        const SeasonDef *source = definition(id);
+        if (!source) return false;
+        // Earlier windows may already have closed this year. Two events
+        // with the same opening date can never both have run this year.
         int years = s->opened/10000 - 1970;
-        if (rewards && season_defs[id].opens < def->opens) ++years;
+        if (source->opens < def->opens) ++years;
         for (int i = 0; i < SEASON_DUES; ++i) {
             if (!s->owed[id][i]) continue;
-            if (!id || id >= SEASON_COUNT) return false;
             bool ended = id == s->id && s->over;
-            int limit = years;
+            int64_t limit = years;
             if (i < SEASON_REWARDS) {
-                if (i >= rewards) return false;
+                if (i >= source->reward_count) return false;
                 limit += ended && season_claimed(day,i);
             } else {
-                const SeasonDef *source = &season_defs[id];
                 Payout pay = payment(source,i);
                 if (!pay.coins && !pay.xp && !pay.jelly) return false;
                 // Jobs auto-collect only when a later window starts.
-                if (i == SEASON_LOAD) limit = (years+ended)*source->load_limit;
+                if (i == SEASON_LOAD) limit = (int64_t)(years+ended)*source->load_limit;
                 if (i >= SEASON_GOAL_PAY) limit += ended && i-SEASON_GOAL_PAY < s->goal;
             }
             if (s->owed[id][i] > limit) return false;
@@ -608,5 +631,5 @@ bool season_valid(const FirstDay *day)
     if (!s->placed ? s->x || s->y || s->loaded || s->loading :
         s->loaded < 0 || s->loaded > def->load_limit || s->loading < 0 || s->loading > load_ticks(def) ||
         (s->loaded == def->load_limit) != !s->loading) return false;
-    return currency_valid(s,def,site) && jobs_valid(day,def);
+    return (!def->launch_currency || currency_valid(s,def,site)) && jobs_valid(day,def);
 }

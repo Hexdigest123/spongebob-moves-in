@@ -855,7 +855,7 @@ static void full_storage(void)
     press(KEY_ESCAPE);
     game.local_date = 20270107;
     live(1);
-    uint16_t *due = day->season.owed[SEASON_WINTER];
+    uint32_t *due = day->season.owed[SEASON_WINTER];
     CHECK(day->season.over && !strcmp(game.message,"The event is over!") && due[0] == 1 && due[1] == 1);
     reopen(20270108);
     CHECK(due[0] == 1 && due[1] == 1);

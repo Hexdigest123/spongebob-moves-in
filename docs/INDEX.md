@@ -1550,12 +1550,13 @@ gifts in track order. `src/core/day_parts.c` translates them to layout kinds
 placed one like any other building. The first prize on outer land turns
 `BBC2` into `BBC3`. A save that would lose a prize or change its kind is
 refused.
-`SEAS` holds 25 signed LE32 fields: event (1 is winter), the date its window
+`SEAS` holds 25 signed LE32 fields: event (1 is winter, 2–5 reserved), the date its window
 opened (YYYYMMDD), over (0 or 1), currency, a mask of claimed rewards, goal
 (from 0), told, progress on that goal, then placed, x, y, pieces loaded and
 ticks to the next one for its building, then job (from 1, 0 for none), phase
-and ticks for each of four jobs. For single copies the original LE32 masks
-of owed rewards follow, through the last nonzero mask. Otherwise `0x80010000`
+and ticks for each of four jobs. For single copies without flags the original
+LE32 masks of owed rewards follow, one per event ID from 1 through the last
+nonzero mask, including zeros in between. Otherwise `0x80010000`
 starts an extended tail. Flag 1 adds a positive LE64 UTC tick checkpoint
 after the header only while a rewind puts the ordinary save time behind it.
 Offline event timers resume after that checkpoint. Flag 2 records that the
@@ -1563,11 +1564,16 @@ calendar has closed production while the building is still on screen. The
 two flags are mutually exclusive. The ordered LE32 records pack event ID in bits
 24–31, source key in 16–23 and copies in 0–15. Keys 0–30 are prizes; key
 31 pays one loaded piece, 32–63 pay jobs and 64–95 pay goals, using the
-event's table for coins, XP and jelly. Counts are bounded by annual windows
-since 1970 and the building's capacity. Only a town that has had an event carries
-this part. Jobs, goals and rewards are saved by their place in
-`src/core/season_table.c`, so append there and never reorder.
-Validation follows the goal table in order. Winter earns zero before the
+source event's table for coins, XP and jelly. For key 31 only, zero copies
+introduces an additional unsigned LE32 count greater than 65,535. Each
+source's annual windows since 1970 and its building capacity bound the count.
+The maximum `SEAS` payload is 2,828 bytes (25 fields, header, checkpoint
+and up to 97 words per event for seven events). Only a town that has had an
+event carries this part. Keep `SeasonId` and every job, goal and reward
+index stable. Unnamed tables cannot incur or redeem debts.
+`tests/season_debt_test.c` uses two test tables with different prizes, pay
+and building sizes. Only tables with `launch_currency` opt into the
+mandatory launch and story checks. Winter earns zero before the
 first launch, except for the automatic final load of 1–8 if the event ends
 with the shooter still unused. Goal 11 needs 60, goal 17 at least 102
 after five story jobs, and a finished track at least 1,080. Repeat jobs

@@ -153,7 +153,8 @@ static bool read_prizes(FirstDay *day, const uint8_t *data, size_t size)
 enum {
     SEASON_FIELDS = 13 + 3 * SEASON_HANDS,
     HAS_CHECKPOINT = 1, CLOSED = 2,
-    SEASON_WORDS = SEASON_FIELDS + 1 + 2 + (SEASON_KINDS-1)*SEASON_DUES
+    // At most one extra word for the building's cumulative count per event.
+    SEASON_WORDS = SEASON_FIELDS + 1 + 2 + (SEASON_KINDS-1)*(SEASON_DUES+1)
 };
 _Static_assert(SEASON_KINDS <= 256 && SEASON_DUES <= 256 && SEASON_REWARDS <= 31, "SEAS reward keys and masks");
 
@@ -200,9 +201,13 @@ static size_t write_season(const FirstDay *day, uint8_t *data)
             put32(data + 4*n++, (uint32_t)(s.credited_until >> 32));
         }
         for (int id = 1; id <= last; ++id)
-            for (int i = 0; i < SEASON_DUES; ++i)
-                if (s.owed[id][i])
-                    put32(data + 4*n++, (uint32_t)id << 24 | (uint32_t)i << 16 | s.owed[id][i]);
+            for (int i = 0; i < SEASON_DUES; ++i) {
+                uint32_t copies = s.owed[id][i];
+                if (!copies) continue;
+                uint32_t key = (uint32_t)id << 24 | (uint32_t)i << 16;
+                put32(data + 4*n++, key | (copies <= UINT16_MAX ? copies : 0));
+                if (copies > UINT16_MAX) put32(data + 4*n++, copies);
+            }
     }
     return 4*n;
 }
@@ -223,9 +228,9 @@ static bool read_season(FirstDay *day, const uint8_t *data, size_t size)
         if (words-n >= SEASON_COUNT || !get32(data + size-4)) return false;
         for (int id = 1; n < words; ++id) {
             uint32_t mask = get32(data + 4*n++);
-            if (mask >> season_defs[id].reward_count) return false;
-            for (int i = 0; i < season_defs[id].reward_count; ++i)
-                s->owed[id][i] = (uint16_t)((mask >> i) & 1);
+            if (mask >> SEASON_REWARDS) return false;
+            // season_valid checks each nonzero key against its source table.
+            for (int i = 0; mask; ++i, mask >>= 1) s->owed[id][i] = mask & 1u;
         }
         return true;
     }
@@ -244,9 +249,14 @@ static bool read_season(FirstDay *day, const uint8_t *data, size_t size)
     while (n < words) {
         uint32_t row = get32(data + 4*n++);
         int id = (int)(row >> 24), i = (row >> 16) & 255;
-        uint16_t copies = (uint16_t)row;
+        uint32_t copies = row & UINT16_MAX;
         if (!id || id >= SEASON_COUNT || i >= SEASON_DUES ||
-            !copies || (row >> 16) <= previous) return false;
+            (row >> 16) <= previous) return false;
+        if (!copies) {
+            if (i != SEASON_LOAD || n == words) return false;
+            copies = get32(data + 4*n++);
+            if (copies <= UINT16_MAX) return false;
+        }
         s->owed[id][i] = copies;
         previous = row >> 16;
         needed |= i >= SEASON_REWARDS || copies > 1;

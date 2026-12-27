@@ -639,7 +639,7 @@ static void full_storage(void)
     while (prize_count(&day,-1) < PRIZE_LIMIT-1) CHECK(prize_win(&day,HOLIDAY_TREE));
     CHECK(season_claim(&day,0) && !season_claim(&day,1) && !season_claimed(&day,1) && season_can_claim(&day,1));
     CHECK(season_date(&day,20270107) == SEASON_ENDED && day_valid(&day) && day_town(&day,&town));
-    uint16_t *due = day.season.owed[SEASON_WINTER];
+    uint32_t *due = day.season.owed[SEASON_WINTER];
     CHECK(!due[0] && due[1] == 1 && due[2] == 1 && due[3] == 1 && prize_count(&day,-1) == PRIZE_LIMIT);
     reload();
     CHECK(season_date(&day,20271224) == SEASON_STARTED && due[1] && due[2] && due[3] && !day.season.claimed);
@@ -664,7 +664,8 @@ static void full_storage(void)
         day.prizes[i] = day.prizes[PRIZE_LIMIT-1];
         day.prizes[PRIZE_LIMIT-1] = (Prize){0};
         CHECK(season_date(&day,20280108) == SEASON_SAME && prize_count(&day,-1) == PRIZE_LIMIT);
-        CHECK(due[3] == (i < 3 ? 2 : 4-i) && prize_count(&day,GIFT_STACK_2) == 2-due[3]);
+        int remaining = i < 3 ? 2 : 4-i;
+        CHECK(due[3] == (uint32_t)remaining && prize_count(&day,GIFT_STACK_2) == 2-remaining);
         reload();
     }
     CHECK(season_date(&day,20280109) == SEASON_SAME && !due[3] && prize_count(&day,GIFT_STACK_2) == 2);
