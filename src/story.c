@@ -3,6 +3,7 @@
 #include "core/boardwalk.h"
 #include "core/level.h"
 #include "core/daily.h"
+#include "core/prizes.h"
 #include "city_menu.h"
 #include "core/quests.h"
 #include "core/selling.h"
@@ -664,13 +665,15 @@ static void confirm_lot(Game *g)
         if (changed) editor_message(g, turned ? "Facing changed!" : "Moved to a new spot!");
         else g->message_time = 0;
     } else if (g->restore_lot) {
-        if (decor_lot(o.kind) != g->restore_lot ||
-            !day_restore_decor(&g->day,&g->town,o,g->preview_flipped)) {
+        bool prize = g->restore_lot >= PRIZE_OFFER;
+        if (prize ? !prize_place(&g->day,&g->town,g->restore_lot-PRIZE_OFFER,o,g->preview_flipped) :
+                    decor_lot(o.kind) != g->restore_lot ||
+                    !day_restore_decor(&g->day,&g->town,o,g->preview_flipped)) {
             editor_message(g,"Choose an open spot. Your decoration is still in storage.");
             return;
         }
         g->restore_lot = 0;
-        editor_message(g,TextFormat("%s is back in town!",catalog[o.kind].name));
+        editor_message(g,TextFormat(prize ? "%s placed!" : "%s is back in town!",catalog[o.kind].name));
     } else {
         if (o.kind == GARDEN && !plot_offer_current(g)) {
             editor_message(g,"Check your coins and choose a plot again in Build.");
@@ -1180,7 +1183,9 @@ void story_drop(Game *g, int who)
 
 bool can_store_decor(const Game *g, int lot)
 {
-    if (g->mode != STORY || !day_can_store(&g->day,lot)) return false;
+    if (g->mode != STORY) return false;
+    if (lot >= PRIZE_OFFER) return prize_index(&g->day,&g->town,lot-PRIZE_OFFER) >= 0;
+    if (!day_can_store(&g->day,lot)) return false;
     // The pair can still be stepping out when the reward is collected.
     return lot != ROCKET_LOT || (g->walkers[SPONGEBOB].venue != ROCKET_LOT+1 &&
                                 g->walkers[PATRICK].venue != ROCKET_LOT+1);
@@ -1218,7 +1223,7 @@ void story_click(Game *g, int index)
         g->cue = CUE_OPEN;
         return;
     }
-    if (light_type(kind) >= 0 || decor_lot(kind) >= 0) {
+    if (light_type(kind) >= 0 || decor_lot(kind) >= 0 || prize_slot(&g->day,&g->town,index) >= 0) {
         g->decor_index = index;
         g->poster_flipped = false;
         g->message_time = 0;
@@ -2563,7 +2568,7 @@ void story_action(Game *g, Action action)
         break;
     case ACT_STORAGE_PAGE:
         if (g->panel == BUILD_PANEL && g->build_page == STORAGE_PAGE &&
-            value >= 0 && (size_t)value*STORED_PER_PAGE < decoration_count(g)) {
+            value >= 0 && (size_t)value*STORED_PER_PAGE < storage_cards(g)) {
             g->storage_page = value;
             g->cue = CUE_TAP;
         }
@@ -2573,11 +2578,15 @@ void story_action(Game *g, Action action)
         break;
     case ACT_STORE_DECOR: {
         if (g->tool != BROWSE || g->drag_food >= 0 || !can_store_decor(g,value)) return;
-        bool card = g->panel == BUILD_PANEL && (g->build_page == 2 || g->build_page == 4 || g->build_page == 5);
-        if (!card && (g->panel != DECOR_PANEL || g->decor_index != day_lot_index(d,value))) return;
+        int slot = value-PRIZE_OFFER;
+        bool prize = slot >= 0;
+        bool card = !prize && g->panel == BUILD_PANEL &&
+                    (g->build_page == 2 || g->build_page == 4 || g->build_page == 5);
+        int index = prize ? prize_index(d,&g->town,slot) : day_lot_index(d,value);
+        if (!card && (g->panel != DECOR_PANEL || g->decor_index != index)) return;
         bool compact = !g->town.expanded_index_plus1;
-        if (!day_store_decor(d,&g->town,value)) return;
-        int kind = lot_kinds[value];
+        if (prize ? !prize_store(d,&g->town,slot) : !day_store_decor(d,&g->town,value)) return;
+        int kind = prize ? d->prizes[slot].kind : lot_kinds[value];
         if (!card) g->panel = NO_PANEL;
         g->decor_index = g->selected = g->hovered = g->moving = -1;
         g->poster_flipped = false;
@@ -2588,17 +2597,21 @@ void story_action(Game *g, Action action)
         if (!card) editor_message(g,TextFormat("%s stored. Find it in Build > Decor > Storage.",catalog[kind].name));
         break;
     }
-    case ACT_RESTORE_DECOR:
-        if (g->mode != STORY || g->tool != BROWSE || g->drag_food >= 0 || !day_stored(d,value)) return;
+    case ACT_RESTORE_DECOR: {
+        if (g->mode != STORY || g->tool != BROWSE || g->drag_food >= 0) return;
+        int slot = value-PRIZE_OFFER;
+        Prize prize = slot >= 0 && slot < PRIZE_LIMIT ? d->prizes[slot] : (Prize){0};
+        if (prize.kind ? prize.placed || !day_built(d,PINEAPPLE_LOT) : !day_stored(d,value)) return;
         if (g->panel == OUTING_PANEL && value == ROCKET_LOT) {
             g->build_page = STORAGE_PAGE;
             g->storage_page = 0;
         } else if (g->panel != BUILD_PANEL) return;
-        preview(g,lot_kinds[value],-1);
+        preview(g,prize.kind ? prize.kind : lot_kinds[value],-1);
         g->restore_lot = value;
-        g->preview_flipped = day_lot_facing(d,value);
+        g->preview_flipped = prize.kind ? prize.facing : day_lot_facing(d,value);
         editor_preview_at(g,g->pointer);
         break;
+    }
     case ACT_QUEST_PAGE:
         if (g->panel == TASK_PANEL && ((value >= 0 && value <= 4+day_built(d,LAGOON_LOT)) ||
                                       (value == REQUEST_PAGE && requests_open(d)))) {

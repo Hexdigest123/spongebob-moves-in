@@ -628,7 +628,7 @@ void city_panel(Ui *ui)
         label(ui,TextFormat("%zu / %zu",v.page+1,v.pages),640,626,188,26,UI_CREAM);
         ui_bar_button(ui,UI_BLUE,(Rectangle){739,598,85,58},">",(Action){ACT_CITY_PAGE,1},v.page+1<v.pages);
     }
-    if (project && !detail && decoration_count(g) > (size_t)day_storage_count(&g->day))
+    if (project && !detail && stored_pennants(g))
         ui_bar_button(ui,UI_BLUE,(Rectangle){910,598,240,58},"Storage",(Action){ACT_FESTIVAL_STORAGE,g->overview.project_serial},true);
     else ui_bar_button(ui,UI_BLUE,(Rectangle){910,598,240,58},"Civilian homes",(Action){ACT_HOUSES,0},true);
 }
