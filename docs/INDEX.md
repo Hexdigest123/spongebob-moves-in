@@ -2188,6 +2188,13 @@ everything else, but debris is solid: it stands among buildings and people
 in depth order. Nothing grows in the water or on its bank. Farther out, the
 water parcels show wild plants that nobody can pick or clear.
 
+`src/render/sprites.c` extends both outer plank colors under the beam before
+building mipmaps. `src/render/boardwalk.c` draws each shoreline band along
+the whole bank before starting the next. `tests/boardwalk_render_test.c`
+checks the covered texels and fractional pans; `tests/rides_render_test.c`
+checks the entire paused town and each ride sheet separately, including
+motion after resuming and exact restoration of the earlier tick.
+
 | What to find | Path | Context |
 |---|---|---|
 | Strip, ground and land for sale | `src/core/{boardwalk.h,boardwalk.c,city.h,city.c,city_internal.h,city_route.c,town.h}`, `src/{story.c,render/walk.c,render/encounters.c}` | `city_boardwalk` returns the column, one bit per owned section and their count. `city_ground` is the one source for sand, planks, locked planks and water at a cell; `CityParcel.planks` caches it for `step_cost`. Residents ask `city_street` for asphalt or planks, civilians follow the step cost. `city_quote` prices sand and sections alike. `CityQuote.section` tells them apart and `city_land_status` says why a parcel has no price. |

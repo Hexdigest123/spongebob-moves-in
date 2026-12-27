@@ -408,29 +408,40 @@ static float swash(int i, float time)
 
 static void draw_bank(const Sight *s, float time)
 {
-    Vector2 rows[2][STOPS] = {0};
+    Vector2 rows[OUTLINE+1][STOPS];
+    int visible[OUTLINE], count = 0;
     bool linked = false;
-    rlSetTexture(rlGetTextureIdDefault());
-    rlBegin(RL_QUADS);
     for (int i = 0; i <= OUTLINE; ++i) {
         const Shore *o = &shape.shore[i], *last = o-(i > 0);
         bool shown = o->at.x > s->first-1 && o->at.x < s->last+1 && (o->beach || last->beach);
-        Vector2 *p = rows[i%2], *q = rows[1-i%2];
         if (shown) {
+            Vector2 *p = rows[i];
             float foam = swash(i,time);
             for (int j = 0; j < STOPS; ++j) p[j] = spot(s,bank_point(o,bank[j].at+(j < WET ? foam : 0)));
-        }
-        if (shown && linked && !outside((Vector2[]){q[0],p[0],p[STOPS-1],q[STOPS-1]},s->view)) {
-            static const int bands[][2] = {{0,1},{2,3},{4,5},{6,7},{7,8}};
-            for (int j = 0; j < 5; ++j) {
-                int in = bands[j][0], out = bands[j][1];
-                vertex(q[in],(Vector2){0},mixed(last->light,bank[in].c));
-                vertex(p[in],(Vector2){0},mixed(o->light,bank[in].c));
-                vertex(p[out],(Vector2){0},mixed(o->light,bank[out].c));
-                vertex(q[out],(Vector2){0},mixed(last->light,bank[out].c));
+            if (linked) {
+                Vector2 *q = rows[i-1];
+                if (!outside((Vector2[]){q[0],p[0],p[STOPS-1],q[STOPS-1]},s->view)) visible[count++] = i;
             }
         }
         linked = shown;
+    }
+    // Finish the translucent shallows along the whole shore before drawing
+    // the foam and sand. Interleaving their edges by segment gave unstable
+    // multisample colors at the waterline on Intel, even at a fixed tick.
+    static const int bands[][2] = {{0,1},{2,3},{4,5},{6,7},{7,8}};
+    rlSetTexture(rlGetTextureIdDefault());
+    rlBegin(RL_QUADS);
+    for (int j = 0; j < 5; ++j) {
+        int in = bands[j][0], out = bands[j][1];
+        for (int k = 0; k < count; ++k) {
+            int i = visible[k];
+            const Shore *o = &shape.shore[i], *last = o-1;
+            const Vector2 *p = rows[i], *q = rows[i-1];
+            vertex(q[in],(Vector2){0},mixed(last->light,bank[in].c));
+            vertex(p[in],(Vector2){0},mixed(o->light,bank[in].c));
+            vertex(p[out],(Vector2){0},mixed(o->light,bank[out].c));
+            vertex(q[out],(Vector2){0},mixed(last->light,bank[out].c));
+        }
     }
     rlEnd();
 }

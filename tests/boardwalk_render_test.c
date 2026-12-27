@@ -700,9 +700,24 @@ static void draw_tiles(void)
         if (shape.runs[i].tile != PAINT) draw_runs(&s,&art,i,i+1,strip.owned,WHITE);
 }
 
+// Check the source of the mip levels, even on drivers whose filters never
+// pick up the water in the last columns of the original tiles.
+static void under_beams(void)
+{
+    for (int dark = 0; dark < 2; ++dark) {
+        Image tile = LoadImageFromTexture(art.boardwalk[PLANK_OUTER+dark*PLANK_DARK]);
+        CHECK(tile.data && tile.width == 128 && tile.height == 128);
+        for (int y = 0; y < tile.height; ++y)
+            for (int x = 120; x < tile.width; ++x) {
+                Color c = GetImageColor(tile,x,y);
+                CHECK(c.a == 255 && c.r >= c.g);
+            }
+        UnloadImage(tile);
+    }
+}
+
 // Magenta left between the shore and the outer edge is a gap, and so is any at
-// all once the sand is there. The outer tiles hold a little water of their own
-// that must stay behind the beams. Fractional pans move the joins across the pixels.
+// all once the sand is there. Fractional pans move the joins across the pixels.
 static void gaps(void)
 {
     int looked = 0;
@@ -1435,6 +1450,7 @@ int main(int argc, char **argv)
         if (measure) locked_sections(true);
         else {
             nothing_to_draw();
+            under_beams();
             gaps();
             street_joints();
             shore_step();

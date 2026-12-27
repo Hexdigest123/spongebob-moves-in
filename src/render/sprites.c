@@ -719,7 +719,18 @@ bool art_load(Art *art)
     };
     for (int i = 0; i < BOARDWALK_TILES; ++i) {
         snprintf(rel, sizeof rel, "shared/frames/terrainsheet/boardwalk_%s.png", planks[i]);
-        load_texture(&art->boardwalk[i], NULL, rel, true, &report);
+        Image tile = load_image(rel,&report);
+        if (!tile.data) continue;
+        // The beam covers the last eight columns of the outer planks, but
+        // filtering can still sample the water painted there. Extend the
+        // wood under the beam before building the smaller mip levels.
+        if ((i == PLANK_OUTER || i == PLANK_DARK+PLANK_OUTER) && tile.width == 128) {
+            Color *row = tile.data;
+            for (int y = 0; y < tile.height; ++y, row += tile.width)
+                for (int x = 120; x < tile.width; ++x) row[x] = row[119];
+        }
+        upload(&art->boardwalk[i],&tile,true,rel,&report);
+        UnloadImage(tile);
     }
     Image spill = spill_gradient();
     if (spill.data) {

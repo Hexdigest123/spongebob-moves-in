@@ -728,18 +728,31 @@ static void clocked(void)
         look(22,4,ZOOM_HOME);
         set_clock(31);
         Image first = shot();
+        Texture2D texture = art.cast->ride_sheet[k].texture;
+        Image pose = LoadImageFromTexture(texture);
         WaitTime(.05);
-        for (int i = 0; i < 5; ++i) CHECK(!sim_advance(&game.clock,.02,true));
-        Image paused = shot();
-        CHECK(!compare(first,paused,0).most);
+        for (int i = 0; i < 5; ++i) {
+            CHECK(!sim_advance(&game.clock,.02,true));
+            Image paused = shot(), still = LoadImageFromTexture(texture);
+            CHECK(!compare(pose,still,0).most);
+            CHECK(!compare(first,paused,0).most);
+            UnloadImage(still);
+            UnloadImage(paused);
+        }
         CHECK(sim_advance(&game.clock,.1,false) == 3);
         Image later = shot();
+        Image moving = LoadImageFromTexture(texture);
+        CHECK(compare(pose,moving,40).over > 200);
         CHECK(compare(first,later,40).over > 200);
         set_clock(31);
         Image again = shot();
+        Image restored = LoadImageFromTexture(texture);
+        CHECK(!compare(pose,restored,0).most);
         CHECK(!compare(first,again,0).most);
+        UnloadImage(restored);
+        UnloadImage(moving);
+        UnloadImage(pose);
         UnloadImage(first);
-        UnloadImage(paused);
         UnloadImage(later);
         UnloadImage(again);
     }
