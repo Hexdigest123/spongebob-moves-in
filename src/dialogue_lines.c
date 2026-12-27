@@ -164,6 +164,12 @@ static const StoryLine scenes[TALK_COUNT][14] = {
                                      "What are you going to do now, go off and sulk?"},
         {PLANKTON, FACE_ANNOYED, "No, KAREN, I'm NOT going to go off and sulk!"},
     },
+    [TALK_JELLYSPOTTERS] = { // 416
+        {REALTOR_SPEAKER, FACE_HAPPY, "It's time for the Biannual Jellyfish Convention!  Let's build the Jellyspotters Stand!"},
+    },
+    [TALK_SPITOON] = { // 426
+        {REALTOR_SPEAKER, FACE_HAPPY, "Bikini Bottom is looking way too respectable!  Let's build the Salty Spitoon!"},
+    },
     [TALK_BILL] = { // 40036: 846-850
         {DAVE, FACE_HAPPY, "I love this place! It's in the middle of nowhere so I can eat my burger in peace and quiet..."},
         {BILL, FACE_HAPPY, "So, this is where the delicious trail of greasy goodness is coming from?"},

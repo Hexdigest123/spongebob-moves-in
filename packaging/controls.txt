@@ -308,8 +308,10 @@ On Homes page 2, the Jelly Spotters Stand opens for purchase after you collect
 to sell ointment in his yard for one minute.
 At level 21 with the Bakery open, build the Salty Spitoon for 28,000 coins
 on the same page. Click Reg > Keep out the weenies for a 90-minute door shift.
-Both sites take ten minutes to build. Back up before placing either: earlier
-builds cannot read towns with these homes.
+Ding Dong calls once when each home becomes available. Leave the map open
+before placing the site to hear the offer. Both sites take ten minutes to
+build. Back up before placing either: earlier builds cannot read towns with
+these homes.
 At level 5 with an open Bakery, choose Build > Places > Homes > Anchor House to welcome
 Pearl. Her first wish is a Krabby Patty. Click Pearl > Anchor House to find her home.
 Click Pearl or Mr. Krabs > Weekly allowance, or Krusty Krab > Allowance.

@@ -540,16 +540,18 @@ static void sheets(const char *folder)
 
 /* ---- measures ---------------------------------------------------------------- */
 
-enum { CELL = 144, BASE = 120, SHEET_COLS = 4 };
+enum { CELL = 144, BASE = 120, SIDE = CELL*3 };
 
 // A resident as drawn for the town, in the full resolution of the actor sheet.
 static Image cell_of(int slot)
 {
     pose_actors(&game,&art);
     Image sheet = LoadImageFromTexture(art.cast->sheet.texture);
-    int side = sheet.width/SHEET_COLS;
+    // The sheet grows across as well as down when the cast expands.
+    int cols = sheet.width/SIDE;
+    CHECK(cols > 0 && sheet.width == cols*SIDE && (slot/cols+1)*SIDE <= sheet.height);
     ImageFlipVertical(&sheet);
-    ImageCrop(&sheet,(Rectangle){slot%SHEET_COLS*side,slot/SHEET_COLS*side,side,side});
+    ImageCrop(&sheet,(Rectangle){slot%cols*SIDE,slot/cols*SIDE,SIDE,SIDE});
     return sheet;
 }
 

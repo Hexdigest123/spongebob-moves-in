@@ -7,9 +7,10 @@ static const struct { int scene, lot; } moments[] = {
     {TALK_CRICKET, CHUMINATOR_LOT}, {TALK_CUSTOMER, -1}, {TALK_CAUGHT, -1},
     {TALK_TUNA, CHUM_LOT}, {TALK_ROCK, PATRICK_LOT}, {TALK_MOAI, SQUIDWARD_LOT},
     {TALK_POLICE, POLICE_LOT}, {TALK_CINEMA, CINEMA_LOT}, {TALK_JAIL, JAIL_LOT},
+    {TALK_JELLYSPOTTERS, KEVIN_LOT}, {TALK_SPITOON, REG_LOT},
 };
 enum { MOMENTS = sizeof moments / sizeof *moments };
-_Static_assert(MOMENTS <= 30, "Keep the bun pickup separate from scene bits");
+_Static_assert(MOMENTS <= 29, "Keep pending flags separate from scene bits");
 
 uint32_t talk_bit(int scene)
 {
@@ -33,16 +34,39 @@ static uint32_t reached(const FirstDay *day)
     return mask;
 }
 
+static uint32_t home_offers(void)
+{
+    return talk_bit(TALK_JELLYSPOTTERS) | talk_bit(TALK_SPITOON);
+}
+
 uint32_t talk_past(const FirstDay *day)
 {
-    return day->talks ? 0 : reached(day);
+    if (!day->talks) return reached(day);
+    // The first TALK saves predate both homes. Retire only offers that
+    // were already available, leaving earlier queued scenes alone.
+    if (day->talks & (home_offers() | TALK_HOME_PENDING)) return 0;
+    return reached(day) & home_offers();
+}
+
+// Until the first home offer opens, distinguish a new unlock held behind
+// a menu or pause from a pre-existing milestone in an older TALK save.
+bool talk_track_homes(FirstDay *day, uint32_t past)
+{
+    if (!day->talks || (day->talks & (home_offers() | TALK_HOME_PENDING))) return false;
+    if (((past & talk_bit(TALK_JELLYSPOTTERS)) || !day_unlocked(day,KEVIN_LOT)) &&
+        ((past & talk_bit(TALK_SPITOON)) || !day_unlocked(day,REG_LOT))) return false;
+    // Either an older offer or the flag identifies a town tracking these homes.
+    day->talks |= past ? past : TALK_HOME_PENDING;
+    return true;
 }
 
 bool talks_valid(const FirstDay *day)
 {
     uint32_t mask = day->talks;
     if (!mask) return true;
-    if (!(mask & talk_bit(TALK_BAKERY)) || (mask & ~(reached(day) | TALK_BUN_PENDING))) return false;
+    uint32_t available = reached(day);
+    if (!(mask & talk_bit(TALK_BAKERY)) || (mask & ~(available | TALK_BUN_PENDING | TALK_HOME_PENDING))) return false;
+    if ((mask & TALK_HOME_PENDING) && (!(available & home_offers()) || (mask & home_offers()))) return false;
     if ((mask & TALK_BUN_PENDING) && (mask & talk_bit(TALK_TOAST))) return false;
     if ((mask & talk_bit(TALK_CAUGHT)) && !(mask & talk_bit(TALK_CUSTOMER))) return false;
     return true;

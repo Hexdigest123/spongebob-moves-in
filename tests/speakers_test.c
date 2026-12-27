@@ -3,6 +3,8 @@
 #include "core/day_codec.h"
 #include "core/elapsed.h"
 #include "core/level.h"
+#include "core/outfits.h"
+#include "core/prizes.h"
 #include "dialogue.h"
 #include "editor.h"
 
@@ -16,6 +18,9 @@
 
 static Game game;
 static FirstDay *const day = &game.day;
+
+// Exercise the optional prize part with one of the prizes_test fixtures.
+const bool prize_kinds[MAX_KINDS] = {[BENCH]=true};
 
 static void frame(void)
 {
@@ -176,7 +181,7 @@ static void offers(void)
     wait();
     CHECK(strstr(story_line(TALK_CINEMA,0)->text,"The critic wants"));
     read_scene(TALK_CINEMA,2);
-    day->kitchen.xp = 100000;
+    day->kitchen.xp = passport_xp(JAIL_LEVEL);
     wait();
     read_scene(TALK_JAIL,1);
     reload();
@@ -197,7 +202,7 @@ static void offers(void)
     CHECK(game.panel == NO_PANEL);
 }
 
-static void rivalry(void)
+static void net_store(void)
 {
     bakery();
     CHECK(day_expand(day,1) && day_start_clearing(day,(Cell){26,9},0,CLAM,NULL));
@@ -207,6 +212,11 @@ static void rivalry(void)
     frame();
     CHECK(story_line(TALK_TUNA,5)->who == TUNA_SPEAKER);
     read_scene(TALK_TUNA,14);
+}
+
+static void rivalry(void)
+{
+    net_store();
     CHECK(day_begin_build(day,&game.town,(Object){CHUM_BUCKET,13,5},0));
     story_build_step(&game,build_ticks(CHUM_LOT));
     CHECK(game.arrivals && day->karen_line == 1 && game.panel == NO_PANEL);
@@ -258,6 +268,114 @@ static void put32(uint8_t *p, uint32_t v)
     for (int i = 0; i < 4; ++i) p[i] = (uint8_t)(v >> (8*i));
 }
 
+static void place(int kind)
+{
+    for (int y = 0; y < TOWN_SIZE; ++y)
+        for (int x = 0; x < TOWN_SIZE; ++x) {
+            Object site = {kind,x,y};
+            if (day_check(day,&game.town,site,-1) != PLACE_OK) continue;
+            CHECK(day_begin_build(day,&game.town,site,0));
+            return;
+        }
+    CHECK(!"No space for the site");
+}
+
+static void home_offers(void)
+{
+    CHECK(talk_bit(TALK_JELLYSPOTTERS) == (1u<<12) && talk_bit(TALK_SPITOON) == (1u<<13));
+    CHECK(story_line(TALK_JELLYSPOTTERS,0)->who == REALTOR_SPEAKER);
+    CHECK(story_line(TALK_SPITOON,0)->who == REALTOR_SPEAKER);
+    net_store();
+    day->kitchen.coins = 500000;
+    day->kitchen.xp = passport_xp(REG_LEVEL)-2;
+    day->fishing_done = KEVIN_CATCHES-1;
+    CHECK(!day_unlocked(day,KEVIN_LOT) && !day_unlocked(day,REG_LOT));
+    wait();
+    read_scene(TALK_POLICE,1);
+    wait();
+    read_scene(TALK_CINEMA,2);
+    wait();
+    read_scene(TALK_JAIL,1);
+    wait();
+    CHECK(game.panel == NO_PANEL);
+    FirstDay before = *day;
+
+    // Completing a trip alone earns nothing. Collecting it reaches both
+    // thresholds. A pause and a reload must keep both announcements.
+    CHECK(day_fish_start(day,SPONGEBOB,false));
+    fishing_step(day,FISH_TICKS);
+    frame();
+    CHECK(game.panel == NO_PANEL && day->fishing_done == KEVIN_CATCHES-1);
+    game.talk_pause = TALK_PAUSE;
+    act(ACT_FISH_CLAIM,SPONGEBOB);
+    CHECK(day_unlocked(day,KEVIN_LOT) && day_unlocked(day,REG_LOT));
+    CHECK(game.panel == NO_PANEL && (day->talks & TALK_HOME_PENDING));
+    FirstDay both = *day;
+    reload();
+    frame();
+    read_scene(TALK_JELLYSPOTTERS,1);
+    wait();
+    read_scene(TALK_SPITOON,1);
+    reload();
+    frame();
+    CHECK(game.panel == NO_PANEL && !(day->talks & TALK_HOME_PENDING));
+
+    // A town saved before either home existed may already have TALK.
+    // Ignore only the newly added offers, with no change to the save.
+    both.talks = before.talks;
+    load(both);
+    frame();
+    CHECK(game.panel == NO_PANEL && !game.dirty && day->talks == before.talks);
+    both.talks &= ~talk_bit(TALK_JAIL);
+    load(both);
+    frame();
+    read_scene(TALK_JAIL,1);
+    wait();
+    CHECK(game.panel == NO_PANEL);
+    both.talks = 0;
+    load(both);
+    frame();
+    CHECK(game.panel == NO_PANEL && !day->talks && !game.dirty);
+
+    FirstDay angler = before;
+    angler.fishing_done = KEVIN_CATCHES;
+    load(angler);
+    CHECK(day_credit(day,(Payout){0,2,0}));
+    game.tool = PLACE;
+    frame();
+    CHECK(game.panel == NO_PANEL);
+    reload();
+    frame();
+    read_scene(TALK_SPITOON,1);
+    wait();
+    CHECK(game.panel == NO_PANEL);
+
+    // Both sites are placed while their offers wait. Carry the construction
+    // timers, a running inspection, the wardrobe and a prize through BBF1.
+    load(before);
+    game.panel = BUILD_PANEL;
+    ++day->fishing_done;
+    CHECK(day_credit(day,(Payout){0,2,0}));
+    frame();
+    CHECK(game.panel == BUILD_PANEL);
+    game.panel = NO_PANEL;
+    CHECK(day_build_facing(day,&game.town,(Object){CINEMA,10,16},1));
+    place(JELLY_STAND);
+    place(SALTY_SPITOON);
+    CHECK(day_welcome_gene(day) && day_critic_start(day) && day_critic_arrive(day));
+    CHECK(day_tuxedo_start(day) && day_work_enter(day,SQUIDWARD));
+    CHECK(outfit_earn(day,OUTFIT_TREE) && outfit_wear(day,PATRICK,OUTFIT_TREE) && prize_win(day,BENCH));
+    reload();
+    frame();
+    CHECK(game.panel == NO_PANEL && day->construction[KEVIN_LOT] && day->construction[REG_LOT]);
+    CHECK(day->critic.phase == CRITIC_LOOKING && day_tuxedo_running(day));
+    CHECK(outfit_worn(day,PATRICK) == OUTFIT_TREE && prize_count(day,BENCH) == 1);
+    CHECK(day_build_step(day,MAX_BUILD_TICKS) == (lot_bit(KEVIN_LOT) | lot_bit(REG_LOT)));
+    reload();
+    frame();
+    CHECK(game.panel == NO_PANEL && day_present(day,KEVIN) && day_present(day,REG));
+}
+
 static void saves(void)
 {
     rivalry();
@@ -300,5 +418,6 @@ int main(void)
     buns();
     offers();
     saves();
+    home_offers();
     return 0;
 }

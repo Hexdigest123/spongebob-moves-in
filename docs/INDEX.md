@@ -98,7 +98,9 @@ Ding Dong from Bikini Bottom Realty offers land if the town still has
 only its starter parcels. The first purchase gets a greeting once the
 Bakery opens, provided the first clearing is still ahead. Ding Dong also
 calls when Patrick's Rock, Squidward's house, the Police Station, Reef
-Cinema and Jail become available. Placing the site ends its offer.
+Cinema and Jail become available. The Jelly Spotters Stand gets a call on
+the 25th collected catch, the Salty Spitoon at level 21 with the Bakery
+open. Placing a site ends its offer, even while construction is underway.
 
 Talking Tuna Fish introduces Plankton's plan when the Chum Bucket unlocks.
 After the Chum Bucket movie, Karen and Plankton talk. Resume on the saved
@@ -1533,16 +1535,22 @@ the LE32 phase and ticks of Squidward's tuxedo search. The search can't use
 his work slot, because the fixed image refuses him indoors.
 `CRIT` holds the inspection phase, ticks, count and cooldown.
 
-`TALK` holds one LE32 mask from the first side scene shown. Bits 0–11
+`TALK` holds one LE32 mask from the first side scene shown. Bits 0–13
 follow `moments[]` in `src/core/talk.c`; append new rows. Each bit means
-the scene opened or was already past on migration. Bit 30 keeps a first
-Bun pickup waiting through a pause. The pause itself lasts only in the
-live session. Without `TALK`, `launch()` takes the old milestones before
+the scene opened or was already past on migration. Bits 12 and 13 are
+the Stand and Spitoon offers. The first version of `TALK` had neither.
+Until one of these bits is set, bit 29 distinguishes a newly unlocked
+offer waiting to speak from a threshold reached in that older version.
+Bit 30 keeps a first Bun pickup waiting through a pause. The pause itself
+lasts only in the live session.
+
+Without `TALK`, `launch()` takes the old milestones before
 `catch_up()` so construction finished while away can still start a scene.
 An open Bakery in an older town counts as past the Bun pickup, which had
 no record. One prior drumming claim retires both customer visits. Until
 a side scene opens, leaving town also retires any unshown offers that
 became available during that session.
+
 `PRIZ` holds an LE32 count from 1 to 64, then five signed LE32 values per
 prize in the order they were won: kind, x, y, facing (0–3) and placed (0 or
 1). A stored prize is at 0,0 and keeps its facing. Loading checks every
@@ -2589,7 +2597,7 @@ product 14. `Resources.csv` lists kelp as non-consumable with Reward Gold 38.
 | Recipe book and sales | `src/core/selling.{c,h}`, `src/ui/{story,recipes,menus}.c`, `src/{story,editor}.c`, `tests/{selling,pantry}_test.c` | HEX-253, HEX-263 |
 | Recipe book and Pantry/Sell overflow | `src/{game.h,story.c}`, `src/ui/{widgets.h,recipes.c,story.c}`, `tests/pantry_test.c`. Above 26 recipes or 28 visible stacks, the respective panel shows 24 per page. Back retraces ingredient links. | HEX-521 |
 | Expansion and rivalry conversations | `src/{dialogue_lines.c,dialogue.h,story.c,editor.c}`, `src/platform/loop.c`, `src/ui/{activities,dialogue}.c`, `src/core/day_save.c`, `tests/{plankton,dialogue}_test.c`. `assets/moves-in/characters/karen/obb/portraits/Portrait_Karen.png` | HEX-267, HEX-278, HEX-351 |
-| Side speakers, one-time scenes and the pause between conversations | `src/core/{talk.h,talk.c,day.h,day.c,day_parts.c}`, `src/{dialogue.h,dialogue_lines.c,editor.h,editor.c,game.h,story.c,platform/loop.c,ui/dialogue.c,render/art.h,render/sprites.c}`, `tests/{speakers,dialogue,discovery,newcomers,gifts,pearl_story}_test.c`, `CMakeLists.txt`, `docs/{runtime-assets.tsv,progression.html}`, `packaging/controls.txt` | HEX-789 · `speakers[]` lists the dialogue-only cast and atlas sizes. Resident portraits use `resident_picture()` and `picture_frame()`. Add scenes before `TALK_BILL`. Supplied `Dialogs.csv` and `EN_Sheet1.xml`: 11, 20, 74, 232, 404, 414, 422, 424 (The critic), 430, 2910, 2918, 3004 and 3010. |
+| Side speakers, one-time scenes and the pause between conversations | `src/core/{talk.h,talk.c,day.h,day.c,day_parts.c}`, `src/{dialogue.h,dialogue_lines.c,editor.h,editor.c,game.h,story.c,platform/loop.c,ui/dialogue.c,render/art.h,render/sprites.c}`, `tests/{speakers,dialogue,discovery,newcomers,gifts,pearl_story}_test.c`, `CMakeLists.txt`, `docs/{runtime-assets.tsv,progression.html}`, `packaging/controls.txt` | HEX-789 · `speakers[]` lists the dialogue-only cast and atlas sizes. Snow Wars can use `TUNA_SPEAKER` with `FACE_NORMAL` and the existing `UI_TALKING_TUNA` image. Resident portraits use `resident_picture()` and `picture_frame()`. Add scenes before `TALK_BILL`. Supplied `Dialogs.csv` and `EN_Sheet1.xml`: 11, 20, 74, 232, 404, 414, 416, 422, 424 (The critic), 426, 430, 2910, 2918, 3004 and 3010. |
 | Plankton's drum, two mallets and parade | `tools/rigs/export.py`, `src/core/{day.h,work.c,day_save.c}`, `src/render/{walk,actors,routines,sprites}.c`, `src/ui/{activities,work}.c`, `src/platform/{loop.c,mixer.c,mixer.h}`, `tests/{drumming,rig_data,day_save}_test.c`. `assets/moves-in/characters/plankton/obb/props/Plankton_props.png`, `assets/moves-in/characters/plankton/animations/Plankton_S_{WalkDrum,DrumWalk}.json`. Synthesized hits follow frames 0, 8, 20, 30, 41 and 50; the first of four bars is accented. | HEX-110, HEX-336, HEX-352 |
 | Active grill and alternate facing | `assets/moves-in/characters/mr-krabs/frames/building/KrustyKrab{,_producing}.png`, `src/render/{art.h,sprites.c,town.c,signage.c}`, `tests/picking_test.c`. Four frames at 3 fps. Source stride 686×568, visible 682×546, width 244, anchor .72, 3×5 footprint. | HEX-16 |
 | Garden states at the Seed Shop | `assets/moves-in/shared/frames/debrisdeco/GardenPlot_{PreOpen,Blank}.png`, `{Lettuce,Tomato,Onion}_{Seeded,HalfGrown,FullGrown}.png` in the same folder. `src/render/{art.h,sprites.c,town.c}`, `tests/picking_test.c`. Before Pineapple placement show the closed sign. All stages share a 64-wide base, anchor .50 and one cell. | HEX-19 |

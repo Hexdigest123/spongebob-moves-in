@@ -55,6 +55,7 @@ void story_talk(Game *g, int scene)
         g->day.talks |= g->talk_past | bit;
         g->talk_past = 0;
         if (scene == TALK_TOAST) g->day.talks &= ~TALK_BUN_PENDING;
+        if (scene == TALK_JELLYSPOTTERS || scene == TALK_SPITOON) g->day.talks &= ~TALK_HOME_PENDING;
         g->dirty = true;
     }
     int *line = story_saved_line(&g->day,scene);
@@ -120,6 +121,7 @@ void story_milestone(Game *g, int before)
     // pending scene while a panel or a drag delays the conversation.
     if (now > before && !g->pending_talk) g->pending_talk = before+1;
     if (g->pending_talk == TALK_LAND && day_has_cleared(&g->day)) g->pending_talk = TALK_CLEAR;
+    g->dirty |= talk_track_homes(&g->day,g->talk_past);
     if (g->talk_pause || !can_listen(g) || (g->panel != NO_PANEL && g->panel != PRODUCTION_PANEL)) return;
     if (g->karen_pending) {
         if (g->panel == NO_PANEL) story_talk(g,TALK_KAREN);
