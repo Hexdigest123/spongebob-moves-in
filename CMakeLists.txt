@@ -202,4 +202,10 @@ if(BUILD_TESTING)
     set_tests_properties(save_race PROPERTIES TIMEOUT 60)
     # These open a hidden window. A runner without a display skips that part.
     set_tests_properties(boardwalk_play boardwalk_render rides_render PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300)
+
+    # HEX-93 review tool. Built by name only, never run by CTest or installed.
+    add_executable(king-jelly-preview EXCLUDE_FROM_ALL tests/king_jelly_preview.c tests/king_jelly_flight.c
+        tests/king_jelly_art.c tests/king_jelly_zapped.c)
+    target_link_libraries(king-jelly-preview PRIVATE town_play)
+    target_compile_definitions(king-jelly-preview PRIVATE TOWN_ASSETS="${CMAKE_CURRENT_SOURCE_DIR}/assets")
 endif()
