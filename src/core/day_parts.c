@@ -46,7 +46,11 @@ static uint32_t checksum(const uint8_t *data, size_t size)
 
 enum { OUTFITS_BYTES = 8, TUXEDO_BYTES = 8, CRITIC_BYTES = 16,
        PRIZE_BYTES = 20, PRIZES_BYTES = 4 + PRIZE_LIMIT * PRIZE_BYTES,
-       DISH_BYTES = 4 * (1 + DISH_COUNT + 1 + 3 * STORY_JOBS + 1 + 3 * RESIDENT_COUNT + 2) };
+       JOBS_AND_WISHES = 1 + 3 * STORY_JOBS + 1 + 3 * RESIDENT_COUNT,
+       DISH_BYTES = 4 * (1 + DISH_COUNT + JOBS_AND_WISHES + 2),
+       CHUM_STOCKS = CHUM_FRIES - PAPRIKA + 1, CHUM_BYTES = 4 * (CHUM_STOCKS + JOBS_AND_WISHES) };
+_Static_assert(FIRST_DISH == 40 && DISH_COUNT == 11 && PAPRIKA == 51 && CHUM_STOCKS == 5,
+               "Keep the DISH and CHUM food numbers and lengths");
 
 // OUTF: two LE32 masks, owned and worn. Bits are Outfit numbers.
 static size_t write_outfits(const FirstDay *day, uint8_t *data)
@@ -115,20 +119,45 @@ static uint8_t *add32(uint8_t *p, int value)
     return p + 4;
 }
 
-static size_t write_dishes(const FirstDay *day, uint8_t *data)
+// Remove CHUM before computing DISH. A Fries wait may exceed the old menu
+// even after the diner has moved on to Toast. A longer DISH wait stays in DISH.
+static bool hide_chum(FirstDay *day)
 {
-    if (!day->dishes) return 0;
-    FirstDay image = dishes_hidden(day);
+    bool used = false;
+    for (int food = PAPRIKA; food <= CHUM_FRIES; ++food) {
+        used |= day->kitchen.stock[food] != 0;
+        day->kitchen.stock[food] = 0;
+    }
+    for (int i = 0; i < STORY_JOBS; ++i) {
+        Job *job = &day->kitchen.jobs[i];
+        if (chum_product(job->food)) {
+            *job = (Job){-1,0};
+            used = true;
+        }
+    }
+    int limit = day_wish_wait_limit(day,PAPRIKA);
+    for (int i = 0; i < RESIDENT_COUNT; ++i) {
+        Wish *wish = &day->wishes[i];
+        if (chum_product(wish->food)) {
+            wish->food = first_meal(i);
+            used = true;
+        }
+        if (wish->wait > limit) {
+            wish->wait = limit;
+            used = true;
+        }
+    }
+    return used;
+}
+
+static uint8_t *write_orders(const FirstDay *day, const FirstDay *image, uint8_t *p)
+{
     int jobs = 0, wishes = 0;
-    put32(data, day->dishes);
-    uint8_t *p = data + 4;
-    for (int food = FIRST_DISH; food < FOOD_COUNT; ++food)
-        if (dish_learned(day, food)) p = add32(p, day->kitchen.stock[food]);
     uint8_t *count = p;
     p += 4;
     for (int i = 0; i < STORY_JOBS; ++i) {
         Job job = day->kitchen.jobs[i];
-        if (!late_dish(job.food)) continue;
+        if (job.food == image->kitchen.jobs[i].food) continue;
         p = add32(add32(add32(p, i), job.food), job.ticks);
         ++jobs;
     }
@@ -137,11 +166,23 @@ static size_t write_dishes(const FirstDay *day, uint8_t *data)
     p += 4;
     for (int i = 0; i < RESIDENT_COUNT; ++i) {
         Wish wish = day->wishes[i];
-        if (wish.food == image.wishes[i].food && wish.wait == image.wishes[i].wait) continue;
+        if (wish.food == image->wishes[i].food && wish.wait == image->wishes[i].wait) continue;
         p = add32(add32(add32(p, i), wish.food), wish.wait);
         ++wishes;
     }
     add32(count, wishes);
+    return p;
+}
+
+static size_t write_dishes(const FirstDay *day, uint8_t *data)
+{
+    if (!day->dishes) return 0;
+    FirstDay image = dishes_hidden(day);
+    put32(data, day->dishes);
+    uint8_t *p = data + 4;
+    for (int food = FIRST_DISH; food <= SAILORS_SURPRISE; ++food)
+        if (dish_learned(day, food)) p = add32(p, day->kitchen.stock[food]);
+    p = write_orders(day, &image, p);
     for (int i = 0; i < 2; ++i) {
         int food = day->request.line[i].food;
         p = add32(p, late_dish(food) ? food : 0);
@@ -162,28 +203,33 @@ static int take(Words *words, int limit)
     return (int)get32(words->at - 4);
 }
 
+static void read_orders(FirstDay *day, Words *words, int last)
+{
+    for (int n = take(words, STORY_JOBS); n > 0; --n) {
+        Job *job = &day->kitchen.jobs[take(words, STORY_JOBS - 1)];
+        job->food = take(words, last);
+        job->ticks = take(words, INT32_MAX);
+    }
+    for (int n = take(words, RESIDENT_COUNT); n > 0; --n) {
+        Wish *wish = &day->wishes[take(words, RESIDENT_COUNT - 1)];
+        wish->food = take(words, last);
+        wish->wait = take(words, INT32_MAX);
+    }
+}
+
 static bool read_dishes(FirstDay *day, const uint8_t *data, size_t size)
 {
     FirstDay next = *day;
     Words words = {data, data + size, false};
     next.dishes = (uint32_t)take(&words, INT32_MAX);
-    for (int food = FIRST_DISH; food < FOOD_COUNT; ++food)
+    for (int food = FIRST_DISH; food <= SAILORS_SURPRISE; ++food)
         if (dish_learned(&next, food)) next.kitchen.stock[food] = take(&words, INT32_MAX);
-    for (int n = take(&words, STORY_JOBS); n > 0; --n) {
-        Job *job = &next.kitchen.jobs[take(&words, STORY_JOBS - 1)];
-        job->food = take(&words, FOOD_COUNT - 1);
-        job->ticks = take(&words, INT32_MAX);
-    }
-    for (int n = take(&words, RESIDENT_COUNT); n > 0; --n) {
-        Wish *wish = &next.wishes[take(&words, RESIDENT_COUNT - 1)];
-        wish->food = take(&words, FOOD_COUNT - 1);
-        wish->wait = take(&words, INT32_MAX);
-    }
+    read_orders(&next, &words, SAILORS_SURPRISE);
     for (int i = 0; i < 2; ++i) {
-        int food = take(&words, FOOD_COUNT - 1);
+        int food = take(&words, SAILORS_SURPRISE);
         if (food) next.request.line[i].food = food;
     }
-    if (words.bad || words.at != words.end) return false;
+    if (words.bad || words.at != words.end || hide_chum(&next)) return false;
     // A town has one encoding: it has to give these bytes and this image again.
     uint8_t again[DISH_BYTES];
     if (write_dishes(&next, again) != size || memcmp(again, data, size)) return false;
@@ -191,6 +237,35 @@ static bool read_dishes(FirstDay *day, const uint8_t *data, size_t size)
     if (memcmp(&image.kitchen, &day->kitchen, sizeof image.kitchen) ||
         memcmp(image.wishes, day->wishes, sizeof image.wishes) ||
         memcmp(&image.request, &day->request, sizeof image.request)) return false;
+    *day = next;
+    return true;
+}
+
+// CHUM: five LE32 stock counts in food order, then the same two lists of
+// triples as DISH. No lessons or Lunch for Two lines belong to this chain.
+static size_t write_chum(const FirstDay *day, uint8_t *data)
+{
+    FirstDay image = *day;
+    if (!hide_chum(&image)) return 0;
+    uint8_t *p = data;
+    for (int food = PAPRIKA; food <= CHUM_FRIES; ++food) p = add32(p, day->kitchen.stock[food]);
+    return (size_t)(write_orders(day, &image, p) - data);
+}
+
+static bool read_chum(FirstDay *day, const uint8_t *data, size_t size)
+{
+    FirstDay next = *day;
+    Words words = {data, data + size, false};
+    for (int food = PAPRIKA; food <= CHUM_FRIES; ++food)
+        next.kitchen.stock[food] = take(&words, INT32_MAX);
+    read_orders(&next, &words, CHUM_FRIES);
+    if (words.bad || words.at != words.end) return false;
+    uint8_t again[CHUM_BYTES];
+    if (write_chum(&next, again) != size || memcmp(again, data, size)) return false;
+    FirstDay image = next;
+    hide_chum(&image);
+    if (memcmp(&image.kitchen, &day->kitchen, sizeof image.kitchen) ||
+        memcmp(image.wishes, day->wishes, sizeof image.wishes)) return false;
     *day = next;
     return true;
 }
@@ -240,29 +315,30 @@ static const DayPart parts[] = {
     {"TUXE", write_tuxedo, read_tuxedo},
     {"CRIT", write_critic, read_critic},
     {"PRIZ", write_prizes, read_prizes},
-    {"DISH", write_dishes, read_dishes}
+    {"DISH", write_dishes, read_dishes},
+    {"CHUM", write_chum, read_chum}
 };
 enum { PART_COUNT = (int)(sizeof parts / sizeof *parts) };
 _Static_assert(IMAGE_AT + 4 + PART_COUNT * PART_HEADER + OUTFITS_BYTES + TUXEDO_BYTES + CRITIC_BYTES +
-               PRIZES_BYTES + DISH_BYTES + 4 <= DAY_PART_BYTES, "Make room for every part");
+               PRIZES_BYTES + DISH_BYTES + CHUM_BYTES + 4 <= DAY_PART_BYTES, "Make room for every part");
 
 /* ---- the wrapper ---------------------------------------------------------- */
 
 size_t day_encode(const FirstDay *day, uint8_t data[DAY_SAVE_BYTES])
 {
     if (!day || !data) return 0;
+    FirstDay prior = *day;
+    bool chum = hide_chum(&prior);
+    if ((chum || day->dishes) && !day_valid(day)) return 0;
     FirstDay hidden;
-    if (day->dishes) {
-        // The image only shows what's left without them, so check the whole town here.
-        if (!day_valid(day)) return 0;
-        hidden = dishes_hidden(day);
-    }
-    size_t image = day_encode_image(day->dishes ? &hidden : day, data);
+    if (day->dishes) hidden = dishes_hidden(&prior);
+    size_t image = day_encode_image(day->dishes ? &hidden : &prior, data);
     if (!image) return 0;
     uint8_t *start = data + IMAGE_AT + image + 4, *p = start;
     uint32_t count = 0;
     for (int i = 0; i < PART_COUNT; ++i) {
-        size_t size = parts[i].write(day, p + PART_HEADER);
+        // DISH describes the menu before CHUM, just as on its first release.
+        size_t size = parts[i].write(parts[i].write == write_dishes ? &prior : day, p + PART_HEADER);
         if (!size) continue;
         memcpy(p, parts[i].tag, 4);
         put32(p + 4, (uint32_t)size);

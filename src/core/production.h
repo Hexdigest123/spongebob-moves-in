@@ -14,7 +14,13 @@ typedef enum { LETTUCE, TOMATO, ONION, PATTY, KETCHUP, BURGER, SALAD, BUN,
                SEA_FLOWER, CUP_CORAL, BOUQUET, CAPSIZE,
                TOMATO_BISQUE, DUTCHMANS_DOUBLE, SEAWEED_SALAD, CRYING_JOHNNY, BRUSCHETTA,
                VEGGIE_PATTY, KETCHUP_KABOBS, KRABBY_KLONE, WANNANANA, LEMON_GELATO,
-               SAILORS_SURPRISE, FOOD_COUNT } Food;
+               SAILORS_SURPRISE, PAPRIKA, CHUM_SLURRY, CHUM_GREASE, CHUM_SHAKE, CHUM_FRIES,
+               FOOD_COUNT } Food;
+static inline bool chum_product(int food) { return food >= PAPRIKA && food <= CHUM_FRIES; }
+static inline bool chum_meal(int food)
+{
+    return food == CHUM_BURGER || food == KRABBY_KLONE || food == CHUM_SHAKE || food == CHUM_FRIES;
+}
 static inline bool orchard_only(int food) { return food == LEMON || food == FOOD_LIME; }
 static inline bool gift_item(int food) { return food == BOUQUET || food == CAPSIZE; }
 typedef enum { FARM, GRILL, OVEN, HOME_KITCHEN, FRUIT, JUICER, CHUM_MILL, CHUM_GRILL, SHAKE_BAR,

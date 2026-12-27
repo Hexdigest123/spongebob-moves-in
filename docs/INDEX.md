@@ -10,6 +10,7 @@ Review examples and feedback live on the corresponding Linear tickets.
 
 | What to find | Path | Context |
 |---|---|---|
+| Chum Shake, Chum Fries and ingredients | `src/core/{production,day,dishes}.{c,h}`, `src/core/{day_parts,day_save,preferences,branch_jobs,city,selling}.c`, `src/ui/{production,recipes,wishes}.c`, `src/render/{sprites,meal}.c`, `tests/{chum_order,dish_save}_test.c`, `assets/moves-in/shared/frames/debrisdeco/{Paprika,ChumSlurry,ChumGrease,ChumShake,ChumFries}.png`, `docs/{runtime-assets.tsv,food.html,progression.html}`, `packaging/controls.txt` | HEX-788 · Food dependency. Saved IDs 51–55, optional `CHUM` part and successful pickups in `day_craft_collected`. |
 | Agent entry point | `AGENTS.md` | Maintenance rules |
 | Player introduction and installation steps | `README.md`, `docs/town-scenes.jpg` · Include the strip in the Source ZIP only. | [HEX-497](https://linear.app/hexdigest/issue/HEX-497) |
 | [Fish of Bikini Bottom](fish.html) | `docs/fish.html`, `docs/fish-poses.js`, `docs/fish-portraits.png`, `tools/fish_portraits.py` | HEX-578, HEX-598 · Offline gallery of 53 civilian designs, seven Story fish, three beach swimmers, extra portraits and other cast. Compare multiple IDs with a comma-separated search or [review the seven corrections](fish.html?q=24,24A,71,38,38A,40,27&pose=walk). Select a pose, open a card and use Pause or the frame slider. The gallery loads the same 14 animation sheets as the game. Rebuild the static cast portraits with Pillow and the full local import. |
@@ -200,7 +201,9 @@ to whole batches. Capacity is derived from the town, not stored separately.
 | Flower and Cup Coral | 40 (1 pot) | 750 (72 pots) |
 | Friendly Flower Bouquet and Capsize For Her | 10 (1 slot) | 425 per gift (7 slots at each of twelve addresses) |
 | Kelp Shake | 10 (2 blenders) | 120 (24 blenders) |
-| Chum Chunks / Patty / Burger or Krabby Klone | 21 / 20 / 10 | 21 / 25 / 15 |
+| Paprika | 20 | 135 (25 market slots) |
+| Chum Chunks / Slurry or Grease / Patty | 21 / 20 / 20 | 21 / 20 / 25 |
+| Chum Burger, Krabby Klone, Chum Shake or Chum Fries | 10 | 15 |
 
 Currency is separate. Older over-limit stock remains
 usable and sellable. The limit applies on collection, not on starting a job.
@@ -214,7 +217,7 @@ At the original limits of twelve plots and seven grill slots, each crop
 holds 130, each grilled meal holds 35 and Patty and Ketchup hold 45.
 The rotating market offers use the same total storage as the Pantry.
 
-**Pantry:** I → Recipe book shows 50 recipes on three pages (24 + 24 + 2),
+**Pantry:** I → Recipe book shows 55 recipes on three pages (24 + 24 + 7),
 with missing stock, unlock conditions, quantities and times. Select an
 ingredient to follow its recipe; Back retraces links across pages. Locate
 centers the actual station. Pantry and Sell use a single page through 28
@@ -315,11 +318,12 @@ stock, deliveries or quest progress. A missed Toast lesson can return.
 New towns roll a seed once and save the evolving stream. The ordinary menu
 respects unlocks, diets and individual preferences. Common meals get more
 weight than drinks, jelly recipes and Sea Sir Salad. Across current and
-queued requests, new rolls allow one drink across all eight recipes, two jelly meals
-and one Sea Sir Salad. Rare families do not repeat back-to-back. Requests
+queued requests, new rolls allow one drink across the seven Juice Bar recipes,
+Kelp Shake and Salty Banana, two jelly meals and one Sea Sir Salad. Chum Shake
+uses the Bucket’s own stock rule. Rare families do not repeat back-to-back. Requests
 from older saves remain valid until served or refreshed.
 Each meal lasts 50 active ticks. Solid food uses two bites and a chew;
-all eight drinks use the supplied LiquidSlurp at straw contact (tick 5).
+all ten drinks use the supplied LiquidSlurp at straw contact (tick 5).
 SpongeBob's eating clip moves the arms and mouth on the walking rig.
 The food follows the mouth while the leash stays attached to his hand.
 After a successful delivery, SpongeBob blows bubbles, Mr. Krabs counts
@@ -554,7 +558,7 @@ or cloud. A delivery consumes one serving and credits one reward and one
 civilian meal. Build → Houses shows the town total. Each resident has a
 favorite, an inexpensive alternative and a food they never request. Scarce
 orders require spare stock after Story reservations. Each scarce family has
-one slot per five occupied homes, rounded up. The two chum meals, Banana
+one slot per five occupied homes, rounded up. The four chum meals, Banana
 Ice Cream and Sailor’s Surprise stay exclusive to Story. Kelp Shakes join
 the civilian drink menu after Dave first turns green. Civilian meals never
 advance named tasks.
@@ -601,7 +605,7 @@ the level’s coins and jelly.
 | Level | Total XP | Residents | Station | Maximum jobs |
 |---|---:|---:|---|---:|
 | 6 | 1,150 | 4 | Bakery | 7 |
-| 7 | 1,500 | 5 | Barg'N-Mart fruit orders | 3 |
+| 7 | 1,500 | 5 | Barg'N-Mart orders | 3 |
 | 8 | 1,875 | 5 | Juice Bar | 3 |
 | 9 | 2,325 | 6 | Chum Bucket grill, with Chuminator open | 3 |
 | 10 | 2,925 | 7 | Krusty Krab | 7 |
@@ -1137,6 +1141,36 @@ Chuminator is open and the two Bakery lessons are complete. Stocked
 chum meals take priority over regular Toast. New requests account for
 servings already spoken for.
 
+**Chum Shake and Chum Fries (HEX-788 food dependency):** the two mill
+slots can also make Chum Slurry (30 coins, 2 h, 2 XP) and Chum Grease
+(25 coins, 4 h, 4 XP). Order Paprika for 10 coins in 30 seconds, 1 XP, at
+any Barg’N-Mart. It uses a timed slot and shares market upgrades. It leaves
+the specials, their saved IDs 0–8 and the three shelf positions alone.
+All five new recipes yield one. The Bucket blends one Slurry into a Shake
+in 1 h for 1 XP. Once the market and level 9 potatoes are available, fry
+one Grease, two potatoes and one Paprika there in 4 h for 4 XP.
+
+The supplied chum rewards are zero. Double the ingredients as for the
+Burger (2 × (20 + 5) = 50) and Klone (2 × 33½ = 67): **60** for a Shake
+(2 × 30), **106** for Fries (2 × (25 + 18 + 10)). A serving pays 1 XP
+plus the usual bonus roll. Fullness is two production minutes per recipe
+hour, then 1–3 seconds. Pantry sales round down one fifth of the wish
+price (12, 21), mill cost (6, 5) or Paprika’s original 15 gold (3).
+`BonusPaytables.csv` groups Shake, Burger, Fries and Klone together.
+All four use the shared desktop wish bonus: 97% XP (15, 10 or 5),
+3% jelly (1 or 2). The City demand preview uses the same roll.
+Only Plankton and T119C/A/B draw spare servings, each with the same
+weight as Chum Burger. Plankton’s first Burger has priority over the new
+choices for Workshop progress. The Shake has a sip pose and stays out of
+Dave’s Kelp Shake tasting, drink reservations and fur history.
+
+`day_craft_collected(day, food, portions)` in `src/core/day.c` observes
+committed station jobs. Read `recipes[food].did` there for the supplied
+product number. Shift pickup calls it once per successful job. Time away
+can finish jobs; collection still requires a pickup. No event for loading,
+checking a station, stock transfers, specials, sales, discards or blocked
+rewards. The kitchen keeps no separate story counters for these foods.
+
 **Flowers and perfume:** **B → Gifts** shows the shops and the next pot.
 Level 13 (6,150 XP) teaches Flower, including in older towns. This is a
 recipe, not an item. Level 27 (189,975 XP) and an open Pineapple allow
@@ -1264,7 +1298,7 @@ costs 500 coins and takes ten production minutes. Opening pays 10 XP, adds
 three residents and introduces the trio through the Workshop panel. Click
 the Workshop to assign several jobs in succession or a robot to follow a
 single job. Each takes three minutes at 20×. Each robot has a separate cooldown
-and asks for Toast or a stocked Chum Burger or Krabby Klone. Red represents
+and asks for Toast or a stocked chum meal. Red represents
 the household for one rent visit and one 100-coin, 18-XP payment every six
 production hours.
 
@@ -1313,9 +1347,9 @@ only with uncommitted stock. Fullness precedes a 1–3 second wish delay.
 
 Orange Nut substitutes for Patrick's table 10 smoothie (DID 30006).
 
-**Barg'N-Mart specials:** click the store on the map. Under the fruit
-orders, each Buy 1 spends the shown coins for one ingredient straight into
-the pantry. The shelf works with all fruit slots busy. It refreshes every
+**Barg'N-Mart specials:** click the store on the map. Under the fruit and
+Paprika orders, each Buy 1 spends the shown coins for one ingredient straight into
+the pantry. The shelf works with all order slots busy. It refreshes every
 five active minutes, independent of production speed, and each save keeps
 its own timer and quantities. A click held across a refresh is cancelled.
 The six selections rotate through lettuce, tomato, bun, onion, ketchup,
@@ -1531,7 +1565,7 @@ any part keeps the older image byte for byte. An unknown tag belongs to a
 newer build, so the file is refused and stays occupied. `DAY_IMAGE_BYTES`
 is the largest image, `DAY_SAVE_BYTES` the largest file without a City.
 
-Part order: `OUTF`, `TUXE`, `CRIT`, `PRIZ`, `DISH`. Skip unused parts.
+Part order: `OUTF`, `TUXE`, `CRIT`, `PRIZ`, `DISH`, `CHUM`. Skip unused parts.
 `OUTF` holds the LE32 masks of owned and worn outfits, `TUXE`
 the LE32 phase and ticks of Squidward's tuxedo search. The search can't use
 his work slot, because the fixed image refuses him indoors.
@@ -1556,9 +1590,22 @@ it requires a reader that accepts the new wish.
 
 `tests/dish_save_test.c` checks the combined file against wardrobe `dc3cade`
 with all eleven outfits, the tuxedo search, an inspection and 256 test prizes.
-It then adds `DISH` and checks queued jobs, reloads and rejected files. Keep
-the sum of all five maximum payloads and the wrapper within the 8 KiB part
-budget. The fixed Story image remains at most 6,915 bytes.
+It then adds `DISH` and checks queued jobs, reloads and rejected files.
+
+**Food numbers 51–55** are Paprika, Chum Slurry, Chum Grease, Chum Shake
+and Chum Fries in that order. `CHUM` stores five LE32 stock counts followed
+by the same two counted lists of triples as `DISH`. It has no learned bits
+or Lunch for Two fields. Strip `CHUM` first, then `DISH`; restore in reverse.
+A wait beyond the earlier menu’s limit goes in the new part even when the
+next wish is Toast. Empty state uses zero bytes. A market branch job alone
+uses the existing signed City job pair, with no change to the Story image.
+
+The fixed Story image remains at most 6,915 bytes. For the 8,192 optional
+bytes the static check allows all 72 jobs and 25 wishes in **each** list
+pair: `DISH` 1,228 and `CHUM` 1,192 payload bytes. Including its header,
+`CHUM` thus reserves 1,200 more bytes (7,640 total, 552 left). It actually
+adds 36–180 bytes to a wrapped file: at most eight jobs (3 market, 2 mill,
+3 Bucket) and four wishes. Add 16 bytes if this is the first part.
 
 Long assignment timers retain their original units on disk. Convert the
 remaining fraction to desktop ticks on load, rounding up. Reverse the
@@ -1617,7 +1664,7 @@ and `CMakeLists.txt` for purchase order, job accounting and save checks.
 **Bakery 2 and Barg'N-Mart 2 (HEX-594, HEX-586, HEX-592):** At 15 occupied
 homes and 100 civilian meals, open City → Expansion. Bakery 2 is on page one
 (2,000 coins, one production minute, three ovens). Barg'N-Mart 2 is on page
-two (2,500 coins, two production minutes, two fruit slots). Each needs its
+two (2,500 coins, two production minutes, two order slots). Each needs its
 original open. Both can be built before buying another restaurant. The two
 markets share specials, quantities and refresh time. Baking Croutons at
 either Bakery counts toward the next lesson. Only a delivery to the named

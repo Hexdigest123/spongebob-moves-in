@@ -314,7 +314,8 @@ int main(void)
         for (int food = 0; food < FOOD_COUNT; ++food) {
             CHECK(preference_weight(who,food) == preference_weight(PLANKTON,food));
             CHECK(unit_accepts_food(resident_unit(who),food) ==
-                  (food == TOAST || food == CHUM_BURGER || food == KRABBY_KLONE));
+                  (food == TOAST || food == CHUM_BURGER || food == KRABBY_KLONE ||
+                   food == CHUM_SHAKE || food == CHUM_FRIES));
         }
     }
     FirstDay d;

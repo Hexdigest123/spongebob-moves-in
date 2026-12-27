@@ -5,8 +5,8 @@
 
 // Dishes the Story image has no room for. Learning one sets its bit in
 // FirstDay.dishes. Everything that belongs to it is saved in the part DISH.
-enum { FIRST_DISH = CAPSIZE + 1, DISH_COUNT = FOOD_COUNT - FIRST_DISH };
-static inline bool late_dish(int food) { return food >= FIRST_DISH && food < FOOD_COUNT; }
+enum { FIRST_DISH = CAPSIZE + 1, DISH_COUNT = SAILORS_SURPRISE - FIRST_DISH + 1 };
+static inline bool late_dish(int food) { return food >= FIRST_DISH && food <= SAILORS_SURPRISE; }
 
 bool dishes_valid(const FirstDay *day);
 bool dish_learned(const FirstDay *day, int food);

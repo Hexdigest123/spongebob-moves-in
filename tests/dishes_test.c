@@ -277,7 +277,8 @@ static void pages(void)
     game.city = dish_city(d,&game.town,path);
     learn_menu(d);
     int items[PANTRY_ITEMS];
-    CHECK(book_items(d,items) == FOOD_COUNT-1 && items[FOOD_COUNT-2] == LEMON_GELATO);
+    CHECK(book_items(d,items) == FOOD_COUNT-1 && items[LEMON_GELATO] == LEMON_GELATO &&
+          items[SAILORS_SURPRISE] == PAPRIKA);
     CHECK(!sale_price(d,SAILORS_SURPRISE) && meal_center(&game,SAILORS_SURPRISE).x < 0);
     editor_action(&game,(Action){ACT_PANTRY,0});
     click(ACT_RECIPES,0);

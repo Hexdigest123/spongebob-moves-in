@@ -145,7 +145,7 @@ static void preview_and_cancel(void)
     CHECK(day_recipe(&day,CHUM_BURGER) && day_recipe(&day,KELP_SHAKE));
     for (int food = 0; food < FOOD_COUNT; ++food) {
         bool eligible = wish_food(food) && day_recipe(&day,food) && food != CHUM_BURGER && food != KELP_SHAKE &&
-                        food != BANANA_ICE; // Only Bill asks for that one.
+                        food != CHUM_SHAKE && food != CHUM_FRIES && food != BANANA_ICE;
         CHECK(!!(preview.eligible & DISH(food)) == eligible);
     }
     day.kitchen.stock[TOAST] = 2;

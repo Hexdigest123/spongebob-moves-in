@@ -33,7 +33,7 @@ bool dish_learned(const FirstDay *day, int food)
 bool dishes_valid(const FirstDay *day)
 {
     if ((uint64_t)day->dishes >> DISH_COUNT) return false;
-    for (int food = FIRST_DISH; food < FOOD_COUNT; ++food)
+    for (int food = FIRST_DISH; food <= SAILORS_SURPRISE; ++food)
         if (dish_learned(day, food) && !possible(day, food)) return false;
     return true;
 }
@@ -70,11 +70,11 @@ FirstDay dishes_hidden(const FirstDay *day)
 {
     FirstDay image = *day;
     image.dishes = 0;
-    for (int food = FIRST_DISH; food < FOOD_COUNT; ++food) image.kitchen.stock[food] = 0;
+    for (int food = FIRST_DISH; food <= SAILORS_SURPRISE; ++food) image.kitchen.stock[food] = 0;
     for (int i = 0; i < STORY_JOBS; ++i)
         if (late_dish(image.kitchen.jobs[i].food)) image.kitchen.jobs[i] = (Job){-1, 0};
     // A new dish can keep somebody full for longer than any the image knows.
-    int limit = day_wish_wait_limit(&image, FOOD_COUNT);
+    int limit = day_wish_wait_limit(&image, PAPRIKA);
     for (int i = 0; i < RESIDENT_COUNT; ++i) {
         Wish *wish = &image.wishes[i];
         if (late_dish(wish->food)) wish->food = first_meal(i);

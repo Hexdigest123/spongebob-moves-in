@@ -1,5 +1,5 @@
-/* HEX-160: everything about a dish after Capsize For Her is saved in the part DISH.
- * The older image around it, and every town without such a dish, stays as it was. */
+/* HEX-160 and HEX-788: keep DISH and CHUM separate. A town without the
+ * later foods keeps its exact older image and optional parts. */
 #include "dish_town.h"
 #include "core/dishes.h"
 #include "core/elapsed.h"
@@ -125,7 +125,7 @@ static void combinations(void)
     enum { NO_LUNCH, WAITING, SERVED, LUNCHES };
     const FirstDay town = dish_town();
     int towns = 0;
-    for (int food = FIRST_DISH; food < FOOD_COUNT; ++food) {
+    for (int food = FIRST_DISH; food <= SAILORS_SURPRISE; ++food) {
         const Station station = recipes[food].station;
         const int who = eater(food), friend = who == PATRICK ? SANDY : PATRICK;
         for (int mix = 0; mix < MIXES; ++mix)
@@ -135,7 +135,7 @@ static void combinations(void)
                 if (lunch && !guest(who)) continue;
                 FirstDay d = town;
                 CHECK(dish_learn(&d,food) && !dish_learn(&d,food));
-                for (int i = FIRST_DISH; (mix & OTHERS) && i < FOOD_COUNT; ++i) dish_learn(&d,i);
+                for (int i = FIRST_DISH; (mix & OTHERS) && i <= SAILORS_SURPRISE; ++i) dish_learn(&d,i);
                 if (mix & STOCK) d.kitchen.stock[food] = 3;
                 if (station == FREEZER) d.extra_freezers = 1;
                 CHECK(day_slots(&d,station) >= 2);
@@ -163,7 +163,7 @@ static void combinations(void)
 // Cook, collect and serve through the game's own functions, with a break after each step.
 static void cooking(void)
 {
-    for (int food = FIRST_DISH; food < FOOD_COUNT; ++food) {
+    for (int food = FIRST_DISH; food <= SAILORS_SURPRISE; ++food) {
         FirstDay d = dish_town();
         const Station station = recipes[food].station;
         const int slot = job_slot(station,0), who = eater(food);
@@ -248,9 +248,9 @@ static void weeks(void)
         unsigned random = rnd(1u<<30);
         for (int copy = 0; copy < 2; ++copy) {
             FirstDay *d = copy ? &saved : &open;
-            for (int i = 0; i < FOOD_COUNT; ++i) // The pantry always has the ingredients.
+            for (int i = 0; i <= SAILORS_SURPRISE; ++i) // Exercise the original DISH menu.
                 if (!wish_food(i) && day_recipe(d,i)) d->kitchen.stock[i] = stock_limit(i,0);
-            int food = (int)(random%FOOD_COUNT), slots = day_slots(d,recipes[food].station);
+            int food = (int)(random%(SAILORS_SURPRISE+1)), slots = day_slots(d,recipes[food].station);
             for (int i = 0; i < slots && wish_food(food); ++i)
                 if (day_start(d,job_slot(recipes[food].station,i),food)) break;
             for (int i = 0; i < STORY_JOBS; ++i) {
@@ -280,7 +280,7 @@ static void weeks(void)
     }
     // Over Toast they learned the ten, and ate and cooked them all. Nobody shares the last one.
     CHECK(lunches > 50);
-    for (int food = FIRST_DISH; food < FOOD_COUNT; ++food) {
+    for (int food = FIRST_DISH; food <= SAILORS_SURPRISE; ++food) {
         bool taught = food != SAILORS_SURPRISE;
         CHECK(dish_learned(&open,food) == taught && !!served[food] == taught && !!cooked[food] == taught);
     }
@@ -297,7 +297,7 @@ static void untouched(void)
     CHECK(size == DAY_IMAGE_BYTES && checksum(data,size) == story_before);
     CHECK(day_decode(&back,data,size) && day_encode(&back,again) == size && !memcmp(data,again,size));
     // Everything from an older town is still in the image once it has learned a dish.
-    for (int food = FIRST_DISH; food < FOOD_COUNT; ++food) {
+    for (int food = FIRST_DISH; food <= SAILORS_SURPRISE; ++food) {
         FirstDay next = d;
         CHECK(dish_learn(&next,food));
         size_t more = day_encode(&next,again);
@@ -315,7 +315,7 @@ static void untouched(void)
 static FirstDay busy_town(void)
 {
     FirstDay d = dish_town();
-    for (int food = FIRST_DISH; food < FOOD_COUNT; ++food)
+    for (int food = FIRST_DISH; food <= SAILORS_SURPRISE; ++food)
         if (food != LEMON_GELATO) CHECK(dish_learn(&d,food));
     d.kitchen.stock[TOMATO_BISQUE] = 2;
     d.kitchen.stock[SEAWEED_SALAD] = 4;
@@ -377,7 +377,8 @@ static void damaged(void)
     refused(bad,size+1);
 
     // With one, a number in the part is either refused or a town that saves as this very file.
-    const uint32_t values[] = {0,1,2,FIRST_DISH-1,FIRST_DISH,LEMON_GELATO,SAILORS_SURPRISE,FOOD_COUNT,
+    const uint32_t values[] = {0,1,2,FIRST_DISH-1,FIRST_DISH,LEMON_GELATO,SAILORS_SURPRISE,
+                               PAPRIKA,CHUM_SLURRY,CHUM_SHAKE,CHUM_FRIES,FOOD_COUNT,
                                RESIDENT_COUNT,STORY_JOBS,(1u<<DISH_COUNT)-1,1u<<DISH_COUNT,INT32_MAX,1u<<31,UINT32_MAX};
     // Another stock, slot or time makes another sound town. The words around them fit only once:
     // the mask, ten stocks, two jobs, three wishes and the order.
@@ -662,11 +663,136 @@ static void all_parts(void)
     CHECK(day.kitchen.stock[TOMATO_BISQUE] == 1 && day.kitchen.stock[KRABBY_KLONE] == 1);
 }
 
+// Fill all eight original slots and all four clouds. Confirm that taking the
+// last CHUM state out restores exactly the five earlier parts, including DISH.
+static void chum_orders(void)
+{
+    static uint8_t prior[LIMIT], saved[LIMIT], bad[LIMIT], story[DAY_SAVE_BYTES];
+    restart();
+    wardrobe(&day);
+    for (int i = FIRST_DISH; i <= SAILORS_SURPRISE; ++i) CHECK(dish_learn(&day,i));
+    day.kitchen.jobs[job_slot(GRILL,0)] = (Job){TOMATO_BISQUE,1};
+    day.wishes[LARRY] = (Wish){SEAWEED_SALAD,0,1};
+    int eaters[] = {PLANKTON,BOT_RED,BOT_GREEN,BOT_BLUE};
+    for (int i = 0; i < 4; ++i)
+        day.wishes[eaters[i]] = (Wish){first_meal(eaters[i]),i ? 0 : meal_fullness(TOMATO_BISQUE),3};
+    FirstDay old = day;
+    CHECK(city_slot_save(city,path));
+    size_t original = read_file(prior);
+    for (int i = PAPRIKA; i <= CHUM_FRIES; ++i) day.kitchen.stock[i] = i-PAPRIKA+1;
+    for (int i = 0; i < 3; ++i) {
+        day.kitchen.jobs[job_slot(FRUIT,i)] = (Job){PAPRIKA,i};
+        day.kitchen.jobs[job_slot(CHUM_GRILL,i)] = (Job){i ? CHUM_FRIES : CHUM_SHAKE,5*i};
+    }
+    day.kitchen.jobs[34] = (Job){CHUM_SLURRY,7200*SIM_HZ};
+    day.kitchen.jobs[35] = (Job){CHUM_GREASE,14400*SIM_HZ};
+    for (int i = 0; i < 4; ++i) day.wishes[eaters[i]].food = i%2 ? CHUM_SHAKE : CHUM_FRIES;
+    CHECK(day_valid(&day) && city_slot_save(city,path));
+    size_t size = read_file(saved);
+    const uint8_t *s = saved+STORY_AT;
+    size_t bytes = get32(saved+4), count = 8+get32(s+4), part = bytes-4-180;
+    CHECK(size == original+180 && get32(s+count) == 6);
+    CHECK(!memcmp(s+part,"CHUM",4) && get32(s+part+4) == 172);
+    CHECK(!memcmp(s+count+4,prior+STORY_AT+count+4,part-count-4));
+    size_t jobs = part+8+5*4, wishes = jobs+4+8*12;
+    CHECK(get32(s+jobs) == 8 && get32(s+wishes) == 4);
+    resume();
+    CHECK(city_slot_save(city,path));
+    unchanged(saved,size);
+    CHECK(day.wishes[PLANKTON].food == CHUM_FRIES && day.wishes[PLANKTON].wait == meal_fullness(TOMATO_BISQUE));
+    CHECK(day.kitchen.jobs[41].food == CHUM_FRIES && day.kitchen.jobs[39].ticks == 2);
+
+    // Both checksums are good. Reject wrong stations, overlapping or
+    // duplicate slots, locked diners, impossible timers and foreign foods.
+    const struct { size_t at; uint32_t value; } faults[] = {
+        {part,0}, {part+4,168}, {part+8,UINT32_MAX}, {jobs,9}, {jobs+4,0},
+        {jobs+4,26}, {jobs+4,3}, {jobs+8,CHUM_GREASE}, {jobs+8,APPLE},
+        {jobs+12,30*SIM_HZ+1}, {wishes,5}, {wishes+4,DAVE}, {wishes+4,BOT_RED},
+        {wishes+8,PAPRIKA}, {wishes+8,KRABBY_KLONE}, {wishes+12,INT_MAX}
+    };
+    for (size_t i = 0; i < sizeof faults/sizeof *faults; ++i) {
+        memcpy(story,s,bytes);
+        put32(story+faults[i].at,faults[i].value);
+        sign(story,bytes);
+        refused_city(bad,with_story(bad,saved,size,story,bytes));
+    }
+    write_file(saved,size);
+    day = old;
+    CHECK(city_slot_save(city,path));
+    unchanged(prior,original);
+}
+
+static void chum_image(void)
+{
+    uint8_t bytes[DAY_SAVE_BYTES], prior[DAY_SAVE_BYTES];
+    FirstDay d = dish_town();
+    size_t n = day_encode(&d,prior);
+    CHECK(n == DAY_IMAGE_BYTES && !memcmp(prior,"BBEF",4));
+    // Plankton's BBDG cloud and the BBDN mill and Bucket slots otherwise
+    // look like legal jobs and wishes. They must use CHUM, even on their own.
+    const struct { int offset, food, slot; } edits[] = {
+        {3451,CHUM_SHAKE,-1}, {3451,CHUM_FRIES,-1}, {3963,CHUM_SLURRY,34},
+        {3971,CHUM_GREASE,35}, {3979,CHUM_SHAKE,36}, {3987,CHUM_FRIES,37}
+    };
+    for (size_t i = 0; i < sizeof edits/sizeof *edits; ++i) {
+        FirstDay used = d;
+        if (edits[i].slot < 0) used.wishes[PLANKTON].food = edits[i].food;
+        else used.kitchen.jobs[edits[i].slot] = (Job){edits[i].food,0};
+        CHECK(day_valid(&used) && !day_encode_image(&used,bytes));
+        CHECK(day_encode(&used,bytes) == n+16+36+12 && !memcmp(prior,bytes+8,n));
+        memcpy(bytes,prior,n);
+        put32(bytes+edits[i].offset,edits[i].food);
+        sign(bytes,n);
+        refused(bytes,n);
+    }
+}
+
+static void three_slots(void)
+{
+    const char *names[] = {"chum.v1.town1","chum.v1.town2","chum.v1.town3"};
+    FirstDay d = dish_town(), back;
+    uint8_t saved[3][DAY_SAVE_BYTES], disk[DAY_SAVE_BYTES];
+    size_t length[3];
+    for (int i = 0; i < 3; ++i) {
+        remove(names[i]);
+        if (i == 1) CHECK(dish_learn(&d,KRABBY_KLONE));
+        if (i == 2) d.kitchen.stock[PAPRIKA] = 1;
+        length[i] = day_encode(&d,saved[i]);
+        CHECK(length[i] && day_save_slot(&d,names[i],true));
+        CHECK(city_slot_summary(&back,names[i]) && back.kitchen.stock[PAPRIKA] == (i == 2));
+        CHECK(dish_learned(&back,KRABBY_KLONE) == !!i);
+    }
+    CHECK(length[0] == 6915 && length[2] == length[1]+36);
+    const size_t n = length[2], part = n-40;
+    CHECK(!memcmp(saved[2]+part,"CHUM",4));
+    for (int i = 0; i < 4; ++i) {
+        uint8_t bad[DAY_SAVE_BYTES];
+        memcpy(bad,saved[2],n);
+        if (i == 0) memcpy(bad+part,"NEXT",4);
+        if (i == 1) put32(bad+part+8,0); // No job, wish or stock.
+        if (i == 2) put32(bad+part+8,UINT32_MAX);
+        if (i == 3) bad[n-1] ^= 1;
+        else sign(bad,n);
+        refused(bad,n);
+        FILE *f = fopen(names[2],"wb");
+        CHECK(f && fwrite(bad,1,n,f) == n && !fclose(f));
+        uint64_t revision = 1;
+        CHECK(city_slot_inspect(&back,names[2],&revision) == STORY_UNREADABLE && !revision);
+        CHECK(!day_save_slot(&d,names[2],false) && !day_save_slot(&d,names[2],true));
+        for (int j = 0; j < 3; ++j) {
+            f = fopen(names[j],"rb");
+            CHECK(f && fread(disk,1,sizeof disk,f) == length[j] && !fclose(f));
+            CHECK(!memcmp(disk,j == 2 ? bad : saved[j],length[j]));
+        }
+    }
+    for (int i = 0; i < 3; ++i) CHECK(!remove(names[i]));
+}
+
 static void city_places(void)
 {
     static uint8_t saved[LIMIT], bad[LIMIT], story[DAY_SAVE_BYTES];
     int files = 0;
-    for (int food = FIRST_DISH; food < FOOD_COUNT; ++food)
+    for (int food = FIRST_DISH; food <= SAILORS_SURPRISE; ++food)
         for (Place place = 0; place < PLACES; ++place) {
             restart();
             CHECK(!holds_dish(place,food) && dish_learn(&day,food));
@@ -730,8 +856,11 @@ int main(void)
     weeks();
     shared_file();
     damaged();
+    chum_image();
+    three_slots();
     found_city();
     all_parts();
+    chum_orders();
     city_places();
     puts("Dishes stay in every save.");
     return 0;

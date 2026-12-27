@@ -76,6 +76,12 @@ const Recipe recipes[FOOD_COUNT] = {
     [WANNANANA] = {"Wannanana", 30011, JUICER, 300, 1, 0, 14, {[BANANA] = 4}},
     [LEMON_GELATO] = {"Lemon Gelato", 40005, FREEZER, 900, 1, 0, 17, {[LEMON] = 4}},
     [SAILORS_SURPRISE] = {"Sailor's Surprise", 25, GRILL, 60, 1, 0, 18, {[BURGER] = 2, [FOOD_KELP] = 4}},
+    [PAPRIKA] = {"Paprika", 9007, FRUIT, 30, 1, 10, 1, {0}},
+    [CHUM_SLURRY] = {"Chum Slurry", 9502, CHUM_MILL, 7200, 1, 30, 2, {0}},
+    [CHUM_GREASE] = {"Chum Grease", 9503, CHUM_MILL, 14400, 1, 25, 4, {0}},
+    [CHUM_SHAKE] = {"Chum Shake", 9504, CHUM_GRILL, 3600, 1, 0, 1, {[CHUM_SLURRY] = 1}},
+    [CHUM_FRIES] = {"Chum Fries", 9506, CHUM_GRILL, 14400, 1, 0, 4,
+                    {[CHUM_GREASE] = 1, [POTATO] = 2, [PAPRIKA] = 1}},
 };
 
 int recipe_jelly(int food)
@@ -86,13 +92,14 @@ int recipe_jelly(int food)
 bool recipe_drink(int food)
 {
     if (food < 0 || food >= FOOD_COUNT) return false;
-    return recipes[food].station == JUICER || recipes[food].station == SHAKE_BAR || food == SALTY_BANANA;
+    return recipes[food].station == JUICER || recipes[food].station == SHAKE_BAR ||
+           food == SALTY_BANANA || food == CHUM_SHAKE;
 }
 
 bool wish_food(int food)
 {
     return food == BURGER || food == SALAD || food == TOAST || food == SEA_SIR_SALAD ||
-           food == JELLIED_TOAST || food == JELLY_PATTY || food == CHUM_BURGER ||
+           food == JELLIED_TOAST || food == JELLY_PATTY || chum_meal(food) ||
            food == SEA_SALT || food == BANANA_ICE || food == KELP_FRIES || food == BANANA_BREAD ||
            recipe_drink(food) || (food >= TOMATO_BISQUE && food <= SAILORS_SURPRISE);
 }
@@ -106,7 +113,7 @@ int stock_limit(int food, int slots)
         [CHUM_MILL]=MILL_COUNT, [CHUM_GRILL]=CHUM_GRILL_COUNT, [SHAKE_BAR]=SHAKE_COUNT, [FREEZER]=1,
         [POTS]=1, [FLORIST]=1, [PERFUMERY]=1
     };
-    bool raw = r->station == FARM || r->station == FRUIT || r->station == POTS;
+    bool raw = r->station == FARM || (r->station == FRUIT && food != PAPRIKA) || r->station == POTS;
     // Toast and Banana Ice Cream are also ingredients.
     bool finished = (wish_food(food) && food != TOAST && food != BANANA_ICE) || gift_item(food);
     // The total across locations can exceed the original kitchen's job array.

@@ -239,14 +239,13 @@ bool branch_collect(City *city, CityId id, int slot)
     // Count collected batches for the shared harvest history and Bakery
     // journal. First-cook rewards and recipe discovery have separate triggers.
     FirstDay *day = city->story;
-    if (job->food == KELP_SHAKE && day->shakes_made == INT_MAX) return false;
-    const Recipe *r = &recipes[job->food];
+    int food = job->food;
+    const Recipe *r = &recipes[food];
+    if (food == KELP_SHAKE && day->shakes_made > INT_MAX-r->yield) return false;
     if (!day_credit(day,(Payout){.xp=r->xp})) return false;
-    if (job->food == KELP_SHAKE) ++day->shakes_made;
-    if (job->food == CROUTONS && day->croutons_made < INT_MAX) ++day->croutons_made;
-    if (job->food == SEA_SIR_SALAD && day->salads_made < INT_MAX) ++day->salads_made;
-    day->kitchen.stock[job->food] += r->yield;
+    day->kitchen.stock[food] += r->yield;
     *job = (Job){-1,0};
+    day_craft_collected(day,food,r->yield);
     return true;
 }
 

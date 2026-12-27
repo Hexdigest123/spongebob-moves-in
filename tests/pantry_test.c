@@ -270,7 +270,7 @@ static void recipes_by_stage(void)
     click(ACT_PANTRY,0);
     click(ACT_RECIPES,0);
     for (int food = 0; food < FOOD_COUNT; ++food) {
-        bool learned = food < CHUM_CHUNKS || food == FOOD_KELP;
+        bool learned = food < CHUM_CHUNKS || food == FOOD_KELP || food == PAPRIKA;
         CHECK(day_recipe(d,food) == learned);
         if (dish_secret(d,food)) { // The book keeps quiet about this one.
             CHECK(food == SAILORS_SURPRISE && !button(ACT_BOOK_SELECT,recipes[food].did));

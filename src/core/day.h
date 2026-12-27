@@ -612,6 +612,8 @@ bool day_collect(FirstDay *day, int slot);
 bool day_discard(FirstDay *day, int slot, int food);
 // The job stays in its original slot. Capacity includes other open locations.
 bool day_collect_with_slots(FirstDay *day, int slot, int slots);
+// Called only by the two station collectors, after stock and rewards are committed.
+void day_craft_collected(FirstDay *day, int food, int portions);
 bool day_discard_with_slots(FirstDay *day, int slot, int food, int slots);
 int day_rent_left(const FirstDay *day, int who); // simulation ticks, -1 without a home
 bool day_take_rent(FirstDay *day, int who);

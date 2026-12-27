@@ -175,7 +175,7 @@ if(BUILD_TESTING)
     foreach(test core catalog projection picking editor production day day_save story walk streets visits traffic
                  mood jellies level fishing fish_walk fishing_story jelly_food lighting
                  commute work fields encounters juice quests decor activities destinations rig_data discovery
-                 preferences dialogue cinema plankton selling pantry drumming larry films school chum workshop market
+                 preferences dialogue cinema plankton selling pantry drumming larry films school chum chum_order workshop market
                   orchard orchard_story drinks elapsed police kelp kelp_quest kelp_story ticki leash gary leash_story tiki_guest
                   lagoon_guest bubble_ride retreat daily outings finds icecream requests gifts museum passport cake station_audio
                   pearl pearl_story allowance allowance_story rocket_audio gene gene_walk critic critic_walk manray manray_walk jail good_deed
@@ -189,7 +189,7 @@ if(BUILD_TESTING)
         add_executable(${test}_test tests/${test}_test.c)
         if(test MATCHES "^(dish_save|save_race|housing|house_walk|house_save|civilian_save|civilian_wishes|expansion|demand|branches|branch_jobs|branch_save|shake_branch_save|counter_save|counter_mapping|pennants|festival|festival_save|outfits|prizes)$")
             target_link_libraries(${test}_test PRIVATE town_core)
-        elseif(test MATCHES "^(dishes|households|newcomers|house_land|house_render|civilian_meal|city_menu|branch_render|boardwalk)$")
+        elseif(test MATCHES "^(dishes|chum_order|households|newcomers|house_land|house_render|civilian_meal|city_menu|branch_render|boardwalk)$")
             target_link_libraries(${test}_test PRIVATE town_play)
         elseif(test MATCHES "^(core|catalog|production|day|day_save|streets|level|fishing|quests|destinations|preferences|selling|workshop|market|orchard|drinks|elapsed|police|kelp|ticki|leash|daily|pearl|allowance|gene|critic|manray|progression|save_recovery|city|terrain|city_route|city_stroke|signed_day|outer_save)$")
             target_link_libraries(${test}_test PRIVATE town_core)

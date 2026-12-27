@@ -183,7 +183,7 @@ static void second_locations(void)
     // Both workers can finish on the same tick, during play or while away.
     // Preserve each opening behind the earlier notice, with no repeat on resume.
     const char *const notices[STATION_COUNT] = {
-        [OVEN]="Bakery 2 is open with 3 ovens!", [FRUIT]="Barg'N-Mart 2 is open with 2 fruit slots!",
+        [OVEN]="Bakery 2 is open with 3 ovens!", [FRUIT]="Barg'N-Mart 2 is open with 2 order slots!",
         [JUICER]="Juice Bar 2 is open with 2 presses!", [FREEZER]="Ice Cream Shop 2 is open with 1 freezer!",
         [FLORIST]="Flower Shop 2 is open with 1 slot!", [PERFUMERY]="Perfume Shop 2 is open with 1 slot!"
     };

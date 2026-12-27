@@ -23,7 +23,10 @@ int sale_price(const FirstDay *d, int food)
         [SEA_FLOWER] = 11, [CUP_CORAL] = 15, [BOUQUET] = 36, [CAPSIZE] = 43,
         [TOMATO_BISQUE] = 46, [DUTCHMANS_DOUBLE] = 15, [SEAWEED_SALAD] = 12, [CRYING_JOHNNY] = 12,
         [BRUSCHETTA] = 11, [VEGGIE_PATTY] = 6, [KETCHUP_KABOBS] = 7, [KRABBY_KLONE] = 13,
-        [WANNANANA] = 17, [LEMON_GELATO] = 18, [SAILORS_SURPRISE] = 24
+        [WANNANANA] = 17, [LEMON_GELATO] = 18, [SAILORS_SURPRISE] = 24,
+        // Paprika: 15/5. Zero-gold mill ingredients use cost/5 like Chum Chunks.
+        // Finished chum uses the desktop wish payout divided by five.
+        [PAPRIKA] = 3, [CHUM_SLURRY] = 6, [CHUM_GREASE] = 5, [CHUM_SHAKE] = 12, [CHUM_FRIES] = 21
     };
     if (!d || d->wishes[DAVE].served <= 0 || food < 0 || food >= FOOD_COUNT ||
         !day_recipe(d, food)) return 0;

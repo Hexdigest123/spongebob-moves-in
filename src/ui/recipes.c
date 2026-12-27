@@ -101,7 +101,7 @@ static const char *hint(const FirstDay *d, int food, bool built, int slot, bool 
             return "Serve SpongeBob plain Toast when he asks for it.";
         case JELLIED_TOAST: return "Move in Patrick and Squidward, then build the Net Store.";
         case JELLY_PATTY: return "Collect Jellied Toast from the Pineapple to learn this.";
-        case APPLE: case FOOD_ORANGE: return "Build the Net Store, then open Barg'N-Mart.";
+        case APPLE: case FOOD_ORANGE: case PAPRIKA: return "Build the Net Store, then open Barg'N-Mart.";
         case APPLE_JUICE: case ORANGE_JUICE: return "Open Barg'N-Mart, then build the Juice Bar.";
         case LEMONADE: return "Build the Juice Bar and plant a Lemon Tree.";
         case LIMEADE: return "Build the Juice Bar and plant a Lime Tree.";
@@ -128,6 +128,10 @@ static const char *hint(const FirstDay *d, int food, bool built, int slot, bool 
             if (!day_built(d,CHUM_LOT)) return "Open the Chum Bucket in Places.";
             return "Build KelpShake in Services.";
         case CHUM_CHUNKS: case CHUM_PATTY: case CHUM_BURGER:
+        case CHUM_SLURRY: case CHUM_GREASE: case CHUM_SHAKE: case CHUM_FRIES:
+            if (food == CHUM_FRIES && day_built(d,CHUMINATOR_LOT))
+                return !day_recipe(d,PAPRIKA) ? "Open Barg'N-Mart to order Paprika." :
+                                               "Reach level 9 to grow potatoes in the garden.";
             return day_built(d, CHUM_LOT) ? "Place the Chuminator from the Chum Bucket."
                                          : "Open the Chum Bucket, then build the Chuminator.";
         }
@@ -140,7 +144,7 @@ static const char *hint(const FirstDay *d, int food, bool built, int slot, bool 
     if (slot < 0) return "All slots are full. Collect a batch to free one up.";
     if (food == KELP_FRIES) return "Keep a serving in stock for Sandy or Pearl.";
     if (food == BANANA_BREAD) return "Stock a loaf for SpongeBob, Dave or Larry.";
-    if (food == KRABBY_KLONE)
+    if (chum_meal(food) && ready)
         return day_built(d,WORKSHOP_LOT) ? "Keep one in stock for Plankton and the Toasterbots." :
                                            "Keep one in stock for Plankton.";
     if (food == SAILORS_SURPRISE) return "Only Mr. Krabs craves this, and only in his Navy Uniform.";

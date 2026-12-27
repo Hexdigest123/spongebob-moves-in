@@ -340,7 +340,7 @@ void draw_meal(const Game *g, const Art *art, int who, Rectangle body)
         if (drink) {
             // Rotate the cup around the straw tip (or the open glass rim),
             // not its center. The labels stay readable in both facings.
-            float tip = meal->food == ORANGE_NUT ? 0 : meal->food == SALTY_BANANA ? .11f :
+            float tip = meal->food == ORANGE_NUT ? 0 : meal->food == CHUM_SHAKE ? .15f : meal->food == SALTY_BANANA ? .11f :
                         meal->food == CITRUS_SLURVEY ? .17f : .21f;
             float a = turn*DEG2RAD;
             p.x = mouth.x-size*(tip*cosf(a)+.44f*sinf(a));

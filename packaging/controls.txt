@@ -27,7 +27,15 @@ pantry is full, serve or sell a portion before collecting the finished dish.
 Among the ten new dishes, only Veggie Patty can be requested before you
 have a spare serving. Keep Klones for Plankton and the Toasterbots.
 Back up before switching builds. Older builds cannot open a town with
-these lessons or a Banana Ice Cream wish.
+these lessons, a Banana Ice Cream wish or the new chum orders.
+Open the Chum Bucket, then place the Chuminator from Build > Services.
+Keep a Chum Burger for Plankton to help unlock his Workshop. For a Chum
+Shake, make Slurry at the Chuminator (30 coins, 2 h), then blend it at the
+Bucket (1 h). For Chum Fries, make Grease (25 coins, 4 h), order Paprika
+at any Barg'N-Mart (10 coins, 30 s) and grow two potatoes from level 9.
+Fry them together at the Bucket (4 h). Shift-click to collect ready jobs.
+Plankton and the three Toasterbots request spare servings. Drag a Shake
+or Fries from Wishes to a matching cloud for 60 or 106 coins respectively.
 Press L or choose Build > Land to buy neighboring parcels from day one.
 Drag to pan and click a + to review the price. Esc cancels the selection.
 The first parcel gives back 10 coins and pays 25 XP. Later plots cost up
@@ -104,7 +112,7 @@ At 15 occupied homes and 100 civilian meals, City > Expansion offers six
 more shops. Each needs its original open. Buy them in any order, even
 before Krusty Krab 2 or KelpShake 2.
 Page 1: Bakery 2 costs 2,000 coins for three ovens. It opens in one minute.
-Page 2: Barg'N-Mart 2 costs 2,500 coins for two fruit orders. It opens in
+Page 2: Barg'N-Mart 2 costs 2,500 coins for two order slots. It opens in
 two minutes. Both markets share the same Specials and refresh timer.
 Each address keeps its own orders and temporary boost. A permanent upgrade
 applies to both locations. Use Locations to find the numbered shops.

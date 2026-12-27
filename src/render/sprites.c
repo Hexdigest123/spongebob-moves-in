@@ -142,6 +142,11 @@ static const char *const food_paths[FOOD_COUNT] = {
     [WANNANANA] = "shared/frames/debrisdeco/WanananaSmoothie.png",
     [LEMON_GELATO] = "shared/frames/debrisdeco/LemonGelatoIceCream.png",
     [SAILORS_SURPRISE] = "shared/frames/debrisdeco/SailorsSurprise.png",
+    [PAPRIKA] = "shared/frames/debrisdeco/Paprika.png",
+    [CHUM_SLURRY] = "shared/frames/debrisdeco/ChumSlurry.png",
+    [CHUM_GREASE] = "shared/frames/debrisdeco/ChumGrease.png",
+    [CHUM_SHAKE] = "shared/frames/debrisdeco/ChumShake.png",
+    [CHUM_FRIES] = "shared/frames/debrisdeco/ChumFries.png",
 };
 
 static const char *const crop_paths[FOOD_COUNT][3] = {

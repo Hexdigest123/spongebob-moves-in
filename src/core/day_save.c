@@ -142,7 +142,7 @@ enum { LEGACY_FOODS = 8, LEGACY_JOBS = 24, BBD6_FOODS = 11, BBD6_JOBS = 25,
        BBDN_FOODS = 20, BBDN_STATIONS = 8, BBDS_JOBS = 43, BBDT_FOODS = 26,
        BBDV_FOODS = 28, BBDV_JOBS = 45, BBE4_FOODS = 32, BBE4_JOBS = 52,
        BBE6_FOODS = 36, BBE7_LOTS = 8, BBDV_RESIDENTS = 16,
-       IMAGE_FOODS = 40 }; // Later ones are saved in the part DISH, see day_parts.c.
+       IMAGE_FOODS = 40 }; // Later ones use DISH and CHUM, see day_parts.c.
 _Static_assert(TOAST == 8 && JELLIED_TOAST == 9 && JELLY_PATTY == 10 &&
                APPLE == 11 && FOOD_ORANGE == 12 && APPLE_JUICE == 13 && ORANGE_JUICE == 14 &&
                CROUTONS == 15 && SEA_SIR_SALAD == 16 && CHUM_CHUNKS == 17 &&
@@ -1300,11 +1300,24 @@ static bool convert_job_timers(FirstDay *d, TimerMode mode)
                          outing_defs[d->outing.kind].ticks, d->outing.inside != OUTING_PAIR);
 }
 
+// A newer food must never slip into an old job or wish, even with a valid checksum.
+static bool fits_image(const FirstDay *day)
+{
+    for (int food = IMAGE_FOODS; food < FOOD_COUNT; ++food)
+        if (day->kitchen.stock[food]) return false;
+    for (int i = 0; i < STORY_JOBS; ++i)
+        if (day->kitchen.jobs[i].food >= IMAGE_FOODS) return false;
+    int limit = day_wish_wait_limit(day,PAPRIKA);
+    for (int i = 0; i < RESIDENT_COUNT; ++i)
+        if (day->wishes[i].food >= IMAGE_FOODS || day->wishes[i].wait > limit) return false;
+    return true;
+}
+
 size_t day_encode_image(const FirstDay *day, uint8_t data[DAY_IMAGE_BYTES])
 {
     // The image would drop a later dish without a word, so day_encode hides them first.
     if (!day || !data || day->saved_at < 0 || day->dishes ||
-        (!day->saved_at && day->saved_fast) || !day_valid(day))
+        (!day->saved_at && day->saved_fast) || !day_valid(day) || !fits_image(day))
         return 0;
 
     memset(data, 0, SAVE_SIZE);
@@ -2188,7 +2201,7 @@ bool day_decode_image(FirstDay *day, const uint8_t *data, size_t size, int outer
     if (count < BBD3_FIELDS && next.rent == 0)
         next.visits[SPONGEBOB] = -1;
     // The later extensions identify jobs that share the early work slots.
-    if (!convert_job_timers(&next, READ_TIMERS) || !day_valid(&next))
+    if (!convert_job_timers(&next, READ_TIMERS) || !day_valid(&next) || !fits_image(&next))
         return false;
     // The per-kind limit can be exceeded before the Story array is full.
     // Standalone saves and earlier City formats must keep the original limit.

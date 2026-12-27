@@ -53,7 +53,7 @@ const char *branch_capacity_label(Station station)
 {
     static const char *const units[STATION_COUNT] = {
         [GRILL]="grill slots", [SHAKE_BAR]="blenders", [OVEN]="ovens",
-        [FRUIT]="fruit slots", [JUICER]="presses", [FREEZER]="freezer",
+        [FRUIT]="order slots", [JUICER]="presses", [FREEZER]="freezer",
         [FLORIST]="slot", [PERFUMERY]="slot"
     };
     int slots = branch_slots(station);
