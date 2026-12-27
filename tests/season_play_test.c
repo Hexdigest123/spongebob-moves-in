@@ -691,6 +691,37 @@ static void moving(void)
     CHECK(game.panel == NO_PANEL && game.find_index == season_index(day,&game.town));
 }
 
+static void enclosed_shooter(const char *folder)
+{
+    found(true,true);
+    skip_to(G_PLACE);
+    listen(TALK_WINTER+G_PLACE);
+    CHECK(roomy(YARD));
+    for (int i = 0; i < 9; ++i) {
+        if (i == 4) continue;
+        Object pot = {WINTER_PLANT_2,YARD.x+i%3-1,YARD.y+i/3-1};
+        CHECK(prize_win(day,pot.kind) && prize_place(day,&game.town,prize_count(day,-1)-1,pot,0));
+    }
+    CHECK(story_layout_changed(&game,WINTER_PLANT_2));
+    put_shooter(YARD);
+    listen(TALK_WINTER+G_LAUNCH);
+    for (int i = 0; i < 2; ++i) {
+        if (i) reopen(20261205);
+        live(20*SIM_HZ);
+        show(YARD.x,YARD.y,ZOOM_HOME);
+        CHECK(game.winter.visitor && offered(ACT_STAN,ANY) && offered(ACT_SEASON_LAUNCH,ANY));
+    }
+    if (folder) {
+        away();
+        keep(folder,"73-stan-enclosed");
+    }
+    choose(ACT_STAN,ANY);
+    CHECK(game.panel == SEASON_PANEL);
+    press(KEY_ESCAPE);
+    choose(ACT_SEASON_LAUNCH,ANY);
+    CHECK(day->season.count == 1 && day_valid(day));
+}
+
 // Three jobs are running and a gift is waiting.
 static void evening(void)
 {
@@ -1377,6 +1408,7 @@ static void pictures(const char *folder)
     away();
     keep(folder,"51-panel-listen");
     holiday_clothes(folder);
+    enclosed_shooter(folder);
 }
 
 // A launch of three bottles, 30 frames a second
@@ -1418,6 +1450,7 @@ int main(int argc, char **argv)
         neighbors();
         busy();
         offline_rent();
+        enclosed_shooter(NULL);
         walled_in();
         outskirts();
         three_towns();

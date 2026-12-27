@@ -73,6 +73,20 @@ static bool find_post(const Game *g, Object shooter, Post *post)
         *post = (Post){{c.x,c.y},around[i].x > around[i].y};
         return true;
     }
+    // Decorations can surround all eight sides. Prefer a nearby spot in
+    // front of the ring, where Stan can still be clicked beside the shooter.
+    for (int r = 2; r <= 5; ++r) {
+        for (int offset = 0; offset <= r; ++offset) {
+            const Cell edge[] = {{r,offset},{offset,r},{r,-offset},{-offset,r},
+                                 {-r,offset},{offset,-r},{-r,-offset},{-offset,-r}};
+            for (int i = 0; i < (int)(sizeof edge/sizeof *edge); ++i) {
+                Cell c = {x+edge[i].x,y+edge[i].y};
+                if (!open_cell(g,c)) continue;
+                *post = (Post){{c.x,c.y},edge[i].x > edge[i].y};
+                return true;
+            }
+        }
+    }
     return false;
 }
 
