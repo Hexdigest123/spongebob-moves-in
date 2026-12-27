@@ -21,8 +21,9 @@ After the Pineapple opens, use R to pave. Drag left to paint and right to
 erase. Ctrl+Z undoes a stroke, even across the original town boundary.
 After your first parcel, wait in town for Patchy and Potty's invitation.
 Click Visit above Build to see Patchy's Bikini Bottom! Drag to look around,
-scroll to zoom and click a building or resident for its name. Your town
-keeps running. Find up to three chests of coins per day in each Story slot.
+scroll to zoom and click a building or resident for its name. Click the
+same spot again to inspect what's behind it. Your town keeps running.
+Find up to three chests of coins per day in each Story slot.
 Click Home at top left or press Esc to return to the same view. Finish or
 skip Patchy's welcome back for 10 jelly and 25 XP once.
 Story buildings, civilian homes and scenery clearing share two jobs per

@@ -39,6 +39,7 @@ static void things(void)
     for (int i = 0; i < town->thing_count; ++i) {
         const PatchyThing *t = &town->things[i];
         CHECK(t->name && *t->name && t->w > 0 && t->h > 0);
+        CHECK(!strchr(t->name,'~'));
         if (t->kind == PATCHY_PICTURE) CHECK(t->picture >= 0 && t->picture < town->picture_count);
         else if (t->kind == PATCHY_RIDE) {
             CHECK(t->picture >= 0 && t->picture < RIDE_KINDS);

@@ -17,6 +17,8 @@ const Game *patchy_stage(const Game *g, TownCamera camera);
 void draw_patchy(const Game *stage, const Art *art);
 // The foremost thing under the pointer, or NULL.
 const PatchyThing *patchy_pick(const Game *stage, const Art *art, Vector2 point);
+// Repeat a click to inspect the next solid object underneath, wrapping at the back.
+const PatchyThing *patchy_pick_after(const Game *stage, const Art *art, Vector2 point, const PatchyThing *after);
 
 const Ride *patchy_ride(const PatchyThing *thing);
 bool patchy_walks(const Game *stage, int who);

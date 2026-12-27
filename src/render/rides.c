@@ -82,6 +82,7 @@ void rides_free(Cast *cast)
 {
     for (int i = 0; i < RIDE_KINDS; ++i) {
         rig_free(&cast->rides[i]);
+        if (cast->ride_mask[i].data) UnloadImage(cast->ride_mask[i]);
         if (cast->ride_skin[i].id) UnloadTexture(cast->ride_skin[i]);
         if (cast->ride_sheet[i].id) UnloadRenderTexture(cast->ride_sheet[i]);
     }
@@ -174,6 +175,50 @@ Rectangle ride_box(const Game *g, const Ride *ride)
     Vector2 ground = ride_ground(g,ride);
     float z = zoom_scale(g->camera.zoom);
     return (Rectangle){ground.x+z*b.x,ground.y+z*b.y,z*b.width,z*b.height};
+}
+
+// Match the cutout shader's linearly filtered alpha, clamped at the skin edges.
+static bool painted(Image mask, float u, float v)
+{
+    float x = fminf(mask.width-1,fmaxf(0,u*mask.width-.5f));
+    float y = fminf(mask.height-1,fmaxf(0,v*mask.height-.5f));
+    int x0 = (int)x, y0 = (int)y;
+    int x1 = x0+1 < mask.width ? x0+1 : x0, y1 = y0+1 < mask.height ? y0+1 : y0;
+    float dx = x-x0, dy = y-y0;
+    float top = (1-dx)*GetImageColor(mask,x0,y0).a+dx*GetImageColor(mask,x1,y0).a;
+    float bottom = (1-dx)*GetImageColor(mask,x0,y1).a+dx*GetImageColor(mask,x1,y1).a;
+    return (1-dy)*top+dy*bottom >= .36f*255;
+}
+
+// Pick the posed triangles, including gaps in each painted part. Input can
+// precede the first draw, so use the same pose without reading the GPU sheet.
+bool ride_hit(const Game *g, const Art *art, const Ride *ride, Vector2 point)
+{
+    const Cast *cast = art->cast;
+    RideKind kind = ride->kind;
+    if (!cast || !cast->ride_mask[kind].data || !CheckCollisionPointRec(point,ride_box(g,ride))) return false;
+    Image mask = cast->ride_mask[kind];
+    const RigData *r = &cast->rides[kind];
+    Vector2 foot = ride_ground(g,ride);
+    float scale = rides[kind].scale*zoom_scale(g->camera.zoom);
+    if (ride->facing & 1) point.x = 2*foot.x-point.x;
+    Vector2 origin = {foot.x-scale*rides[kind].foot.x,foot.y+scale*rides[kind].foot.y};
+    Vector3 points[2048];
+    rig_points(r,ride_frame(g,cast,kind),origin,scale,points);
+    for (int i = 0; i < r->body_triangles; ++i) {
+        const uint16_t *idx = r->indices+3*i;
+        Vector3 a = points[idx[0]], b = points[idx[1]], c = points[idx[2]];
+        float det = (b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);
+        if (!det) continue;
+        float x = point.x-a.x, y = point.y-a.y;
+        float v = (x*(c.y-a.y)-y*(c.x-a.x))/det;
+        float w = (y*(b.x-a.x)-x*(b.y-a.y))/det;
+        if (v < 0 || w < 0 || v+w > 1) continue;
+        const float *s = r->points[idx[0]].uv, *t = r->points[idx[1]].uv, *u = r->points[idx[2]].uv;
+        float tx = s[0]*(1-v-w)+t[0]*v+u[0]*w, ty = s[1]*(1-v-w)+t[1]*v+u[1]*w;
+        if (painted(mask,tx,ty)) return true;
+    }
+    return false;
 }
 
 static Rectangle sheet_frame(Texture2D sheet, int facing)

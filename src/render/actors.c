@@ -1721,16 +1721,21 @@ static void end_sheet(void)
     EndTextureMode();
 }
 
-void pose_rig(const RigData *r, float frame, Texture2D skin, Shader cutout, RenderTexture2D sheet,
-              Vector2 origin, float scale)
+void rig_points(const RigData *r, float frame, Vector2 origin, float scale, Vector3 points[2048])
 {
     RigMatrix pose[48];
-    Vector3 points[2048];
     rig_sample(r,0,frame,pose);
     for (int i = 0; i < r->vertices; ++i) {
         Vector3 p = vertex(&r->points[i],pose);
         points[i] = (Vector3){origin.x+scale*p.x,origin.y-scale*p.y,-.5f+.09f*p.z};
     }
+}
+
+void pose_rig(const RigData *r, float frame, Texture2D skin, Shader cutout, RenderTexture2D sheet,
+              Vector2 origin, float scale)
+{
+    Vector3 points[2048];
+    rig_points(r,frame,origin,scale,points);
     begin_sheet(sheet,cutout);
     triangles(r,points,0,r->body_triangles,skin,false);
     EndShaderMode();

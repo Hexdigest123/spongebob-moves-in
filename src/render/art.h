@@ -66,6 +66,7 @@ typedef struct {
     RenderTexture2D sheet;
     RigData rides[RIDE_KINDS];
     Texture2D ride_skin[RIDE_KINDS];
+    Image ride_mask[RIDE_KINDS];
     RenderTexture2D ride_sheet[RIDE_KINDS];
     Shader cutout, resolve, fur, ride_cutout, ride_shadow;
     bool masking; // Keep the active cutout shader when replaying poses for light occlusion.
@@ -133,6 +134,7 @@ void art_unload(Art *art);
 bool cast_init(Cast *cast);
 void cast_free(Cast *cast);
 // Draw a model outside the cast into a sheet of its own.
+void rig_points(const RigData *rig, float frame, Vector2 origin, float scale, Vector3 points[2048]);
 void pose_rig(const RigData *rig, float frame, Texture2D skin, Shader cutout, RenderTexture2D sheet,
               Vector2 origin, float scale);
 bool patrol_left(float seconds);

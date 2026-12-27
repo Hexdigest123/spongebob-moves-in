@@ -286,6 +286,100 @@ static void outfit_away(void)
     CHECK(patchy_line(&game,0) == patchy_town.homecoming);
 }
 
+static void press(int code)
+{
+    input_key = code;
+    editor_update(&game,&art,1.f/60);
+    input_key = 0;
+}
+
+static void arrival_controls(void)
+{
+    start();
+    CHECK(day_expand(&game.day,1) && patchy_invite(&game.day));
+    click(1194,498,ACT_PATCHY);
+    patchy_step(&game,45);
+    CHECK(game.visit.line == 1);
+    // Visit again before the interrupted arrival restarts at home.
+    reopen();
+    click(1194,498,ACT_PATCHY);
+    patchy_step(&game,45);
+    CHECK(game.visit.line == 1 && patchy_line(&game,0) == patchy_town.arrival);
+    Cell c;
+    CHECK(patchy_chest(&game,0,&c));
+    game.visit.camera = (TownCamera){project(c.x,c.y),ZOOM_HOME};
+    TownCamera before = game.visit.camera;
+    click(640,346,ACT_BLOCK);
+    CHECK(!game.over_world && !game.day.patchy.taken);
+    show("arrival");
+    input_wheel = 1;
+    press(KEY_EQUAL);
+    input_wheel = 0;
+    press(KEY_LEFT);
+    press(KEY_HOME);
+    mouse = PRESS;
+    editor_update(&game,&art,.01f);
+    mouse = HOLD;
+    point(730,400);
+    editor_update(&game,&art,.01f);
+    CHECK(!game.panning);
+    mouse = RELEASE;
+    editor_update(&game,&art,.01f);
+    mouse = UP;
+    CHECK(!memcmp(&game.visit.camera,&before,sizeof before) && game.visit.line == 1);
+    press(KEY_ENTER);
+    CHECK(game.visit.line == 2);
+    click(80,48,ACT_PATCHY_HOME);
+    CHECK(game.visit.phase == VISIT_RETURNING && !game.day.patchy.notice);
+    reopen();
+    patchy_step(&game,60);
+    CHECK(patchy_line(&game,0) == patchy_town.homecoming);
+    press(KEY_ESCAPE);
+    patchy_step(&game,1);
+    CHECK(game.day.patchy.stage == PATCHY_REWARDED);
+    click(1194,498,ACT_PATCHY);
+    patchy_step(&game,45);
+    CHECK(!game.visit.line);
+    press(KEY_EQUAL);
+    CHECK(game.visit.camera.zoom == ZOOM_HOME+1);
+}
+
+static void inspect(float x, float y, const char *name)
+{
+    click(x,y,ACT_PATCHY_THING);
+    CHECK(game.visit.thing);
+    const char *found = patchy_town.things[game.visit.thing-1].name;
+    printf("(%g,%g) selected %s\n",game.pointer.x,game.pointer.y,found);
+    CHECK(!strcmp(found,name));
+}
+
+static void names(void)
+{
+    game.visit.camera = (TownCamera){project(4,40),ZOOM_HOME};
+    inspect(591,138,"Fun House");
+    show("fun-house");
+    game.level_ticks = SIM_HZ;
+    editor_message(&game,"+200 coins for your town!");
+    show("stacked");
+    game.level_ticks = 0;
+    game.message_time = 0;
+    game.visit.camera = (TownCamera){project(36,38),ZOOM_MAX};
+    inspect(640,334,"Hospital");
+    show("hospital");
+    inspect(640,334,"Ship In Bottle");
+    show("bottle");
+    inspect(640,334,"Hospital");
+    game.visit.camera = (TownCamera){project(24,30),ZOOM_HOME};
+    inspect(620,704,"Jail");
+    show("jail");
+    game.visit.camera = (TownCamera){project(29,28),ZOOM_MAX};
+    inspect(640,340,"Pirate Flag");
+    inspect(640,340,"Fortune Teller's Table");
+    show("fortune");
+    press(KEY_ESCAPE);
+    CHECK(game.visit.phase == VISIT_RETURNING);
+}
+
 int main(int argc, char **argv)
 {
     CHECK(argc == 1 || (argc == 4 && !strcmp(argv[1],"--pictures")));
@@ -302,6 +396,8 @@ int main(int argc, char **argv)
     two_chests();
     interrupted_talks();
     outfit_away();
+    arrival_controls();
+    names();
     unload_outline();
     art_unload(&art);
     CloseWindow();

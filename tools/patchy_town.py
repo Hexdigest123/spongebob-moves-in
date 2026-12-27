@@ -124,7 +124,8 @@ class Supplied:
 
     def name(self, did):
         text = self.texts[self.info[did][0].strip()]
-        return re.sub(r"\s+", " ", text.replace("|", " ")).strip()
+        text = re.sub(r"\s+", " ", text.replace("|", " ")).strip()
+        return re.sub(r"\s*~\d+(?:\.\d+)?$", "", text)  # Label scale in the source UI
 
     def picture(self, did):
         if did in PICTURES:

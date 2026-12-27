@@ -220,7 +220,7 @@ void patchy_action(Game *g, Action action)
 
 void patchy_camera(Game *g, Vector2 delta, int zoom, Vector2 anchor)
 {
-    if (g->visit.phase != VISIT_THERE) return;
+    if (g->visit.phase != VISIT_THERE || g->visit.line) return;
     TownCamera *camera = &g->visit.camera;
     if (delta.x || delta.y) story_pan(camera,delta);
     if (zoom) story_zoom(camera,zoom,anchor);

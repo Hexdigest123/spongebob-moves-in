@@ -163,8 +163,8 @@ static void table(void)
 {
     const PatchyTown *town = &patchy_town;
     CHECK(town->width <= PATCHY_SIDE && town->height <= PATCHY_SIDE);
-    CHECK(town->thing_count > 200 && town->thing_count <= PATCHY_THINGS);
-    CHECK(town->walker_count > 0 && town->walker_count <= PATCHY_WALKERS && town->chest_count > 0);
+    CHECK(town->thing_count >= 224 && town->thing_count <= PATCHY_THINGS);
+    CHECK(town->walker_count == 20 && town->chest_count == 12);
     for (int y = 0; y < town->height; ++y) {
         CHECK((int)strlen(town->ground[y]) == town->width);
         CHECK(strspn(town->ground[y]," .#=") == (size_t)town->width);
@@ -315,7 +315,7 @@ static void back_home(void)
 // Everything can be pointed at somewhere, and only where it is.
 static void pointing(void)
 {
-    int found = 0;
+    int front = 0;
     for (int i = 0; i < patchy_town.thing_count; ++i) {
         const PatchyThing *t = &patchy_town.things[i];
         const Game *stage = patchy_stage(&game,look(t->x+t->w*.5f,t->y+t->h*.5f,ZOOM_MAX));
@@ -323,9 +323,20 @@ static void pointing(void)
         for (int y = -150; y <= 40 && !seen; y += 5)
             for (int x = -60; x <= 60 && !seen; x += 5)
                 seen = patchy_pick(stage,&art,(Vector2){VIEW_W/2+x,VIEW_H/2+y}) == t;
-        found += seen;
+        if (seen) ++front;
+        else {
+            const Vector2 p = cell_screen(stage->camera,t->x,t->y);
+            Vector2 point = {p.x,p.y-26};
+            const PatchyThing *over = patchy_pick(stage,&art,point);
+            CHECK(!strcmp(t->name,"Ship In Bottle") && over && over->kind == HOSPITAL);
+            CHECK(patchy_pick_after(stage,&art,point,over) == t);
+        }
     }
-    CHECK(found > patchy_town.thing_count*95/100);
+    CHECK(front >= patchy_town.thing_count-1);
+    printf("Names: %d in front, %d behind.\n",front,patchy_town.thing_count-front);
+    const Game *pier = patchy_stage(&game,look(4,40,ZOOM_HOME));
+    const PatchyThing *roof = patchy_pick(pier,&art,(Vector2){591,138});
+    CHECK(roof && !strcmp(roof->name,"Fun House"));
     const Game *stage = patchy_stage(&game,look(-20,-20,2));
     CHECK(!patchy_pick(stage,&art,(Vector2){VIEW_W/2,VIEW_H/2}));
 }

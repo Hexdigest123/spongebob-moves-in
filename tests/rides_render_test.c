@@ -429,6 +429,26 @@ static Image cover(void (*draw)(void))
     return black;
 }
 
+// Compare the CPU pick with the actual rendered silhouette. The filtered
+// edges between opaque and clear pixels depend on the graphics driver.
+static void check_picks(Image mask)
+{
+    const Color *pixels = mask.data;
+    Rectangle box = ride_box(&game,subject);
+    int empty = 0, solid = 0, misses = 0;
+    for (int y = 0; y < mask.height; y += 5)
+        for (int x = 0; x < mask.width; x += 5) {
+            Vector2 point = {x+.5f,y+.5f};
+            if (!CheckCollisionPointRec(point,box)) continue;
+            int alpha = pixels[y*mask.width+x].a;
+            if (alpha == EDGES) continue;
+            if (alpha == CLEAR) ++empty;
+            else ++solid;
+            misses += ride_hit(&game,&art,subject,point) != (alpha == OPAQUE);
+        }
+    CHECK(empty > 20 && solid > 20 && misses*100 < empty+solid);
+}
+
 static Difference inside(Image mask, Image p, Image q, long *size)
 {
     Difference found = {0};
@@ -466,6 +486,7 @@ static void hidden_behind(void)
                     CHECK(art_sync_civilians(&art,game.city,false));
                     Image both = shot();
                     Image mask = cover(front ? draw_figure : draw_subject);
+                    if (!front && !house) check_picks(mask);
                     // Take away the one behind.
                     if (front) total = 0;
                     else if (house) game.city->home_count = 0;

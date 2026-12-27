@@ -218,19 +218,30 @@ const Ride *patchy_ride(const PatchyThing *t)
 
 const PatchyThing *patchy_pick(const Game *stage, const Art *art, Vector2 point)
 {
+    return patchy_pick_after(stage,art,point,NULL);
+}
+
+const PatchyThing *patchy_pick_after(const Game *stage, const Art *art, Vector2 point, const PatchyThing *after)
+{
     const HomeView view = visible_homes(stage,art,(Rectangle){point.x-1,point.y-1,2,2});
-    const PatchyThing *found = NULL;
-    for (size_t i = view.count; i-- > 0 && !found;) {
+    const PatchyThing *first = NULL, *found = NULL;
+    for (size_t i = view.count; i-- > 0;) {
         const HomeSprite s = view.items[i];
         if (s.ride) {
+            if (!ride_hit(stage,art,s.ride,point)) continue;
             for (int k = 0; k < stage->elsewhere->thing_count && !found; ++k) {
                 const PatchyThing *t = &stage->elsewhere->things[k];
                 if (t->kind == PATCHY_RIDE && thing_id(t->x,t->y) == s.ride->id) found = t;
             }
         } else if (s.thing && home_sprite_hit(stage,art,s,point)) found = s.thing;
+        if (!found) continue;
+        if (!after) break;
+        if (!first) first = found;
+        if (after == found) after = NULL;
+        found = NULL;
     }
     free_home_view(view);
-    return found;
+    return found ? found : first;
 }
 
 /* ---- for the visit ---------------------------------------------------------- */

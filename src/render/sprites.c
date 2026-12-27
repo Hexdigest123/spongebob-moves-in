@@ -620,8 +620,10 @@ static void load_cast(Art *art, LoadReport *report)
     load_texture(&cast->presents[1],NULL,"desktop/held-perfume.png",false,report);
     load_texture(&cast->headguard,NULL,"desktop/karate-headguard.png",false,report);
     load_texture(&cast->clarinet,NULL,"characters/squidward/obb/props/Squidward_T.png",false,report);
-    load_texture(&cast->ride_skin[FERRIS_WHEEL],NULL,"shared/obb/decorations/FerrisWheel_Bare.png",false,report);
-    load_texture(&cast->ride_skin[ROLLERCOASTER],NULL,"shared/obb/decorations/Rollercoaster_Bare.png",false,report);
+    load_texture(&cast->ride_skin[FERRIS_WHEEL],&cast->ride_mask[FERRIS_WHEEL],
+                 "shared/obb/decorations/FerrisWheel_Bare.png",false,report);
+    load_texture(&cast->ride_skin[ROLLERCOASTER],&cast->ride_mask[ROLLERCOASTER],
+                 "shared/obb/decorations/Rollercoaster_Bare.png",false,report);
     // The library has no icon of Squilliam's mirror. Cut one from the prop.
     const char *glass = "characters/squilliam/obb/props/Squilliam_T.png";
     Image mirror = load_image(glass,report);

@@ -13,6 +13,7 @@ Footprint ride_lot(RideKind kind, int facing);
 int ride_facings(RideKind kind); // 1 for a ride with writing on it, otherwise 2.
 Vector2 ride_ground(const Game *g, const Ride *ride); // The middle of the lot.
 Rectangle ride_box(const Game *g, const Ride *ride); // All parts over the whole loop.
+bool ride_hit(const Game *g, const Art *art, const Ride *ride, Vector2 point);
 float ride_frame(const Game *g, const Cast *cast, RideKind kind);
 float ride_contact(RideKind kind); // Size of the soft shadow, like Definition.shadow.
 // A mask pass keeps its own shader.

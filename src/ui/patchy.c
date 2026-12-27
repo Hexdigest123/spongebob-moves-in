@@ -74,13 +74,31 @@ static void crossing(const Ui *ui)
     if (text) ui_text(ui,ui->art->title,text,(Vector2){640,bottom-36},ui_fit(ui->art->title,text,48,620),UI_CREAM);
 }
 
-static void name_tag(const Ui *ui, const char *name, Vector2 at)
+static Rectangle chest_bar(void)
+{
+    return (Rectangle){470,640-view_bounds().y,340,54};
+}
+
+static void name_tag(const Ui *ui, const char *name, const PatchyThing *thing, Vector2 at, Rectangle notice)
 {
     Rectangle v = view_bounds();
-    float width = ui_measure(ui->art->title,name,27).x+44;
-    at.x = fmaxf(v.x+width/2+12,fminf(v.x+v.width-width/2-12,at.x));
-    at.y = fmaxf(v.y+128,at.y-34);
+    // Include a thumbnail so even a decoration hidden by the next roof is visible.
+    bool picture = thing && thing->kind == PATCHY_PICTURE;
+    float width = ui_measure(ui->art->title,name,27).x+44+(picture ? 42 : 0);
+    float top = v.y+(ui->game->level_ticks ? 198 : 128);
+    at.y = fminf(chest_bar().y-32,fmaxf(top,at.y-34));
+    if (notice.width && at.y+27 > notice.y && at.y-22 < notice.y+notice.height)
+        at.y = notice.y+notice.height+30;
+    float right = at.y > 98 && at.y < 380 ? 1182-v.x : v.x+v.width-12;
+    at.x = fmaxf(v.x+width/2+12,fminf(right-width/2,at.x));
     ui_plank(ui,(Rectangle){at.x-width/2,at.y-22,width,44});
+    if (picture) {
+        const PatchyPicture *p = &patchy_town.pictures[thing->picture];
+        float scale = 36.f/fmaxf(p->w,p->h);
+        Rectangle box = {at.x-width/2+36-p->w*scale/2,at.y-p->h*scale/2,p->w*scale,p->h*scale};
+        draw_patchy_picture(ui->art,p,thing->flipped,box);
+        at.x += 21;
+    }
     ui_text(ui,ui->art->title,name,at,27,UI_CREAM);
 }
 
@@ -117,7 +135,8 @@ static void chests(Ui *ui, TownCamera camera, Rectangle notice)
         const Rectangle box = chest_box(camera,cell);
         const Vector2 middle = {box.x+box.width*.5f,box.y+box.height*.5f};
         const bool open = g->visit.opening == i+1;
-        const bool hot = !open && !ui_hover(ui,notice) && ui_hover_circle(ui,middle,fmaxf(14,box.width*.46f));
+        const bool hot = !g->visit.line && !open && !ui_hover(ui,notice) &&
+                         ui_hover_circle(ui,middle,fmaxf(14,box.width*.46f));
         if (hot) ui->act = (Action){ACT_PATCHY_CHEST,i};
         if (!ui->draw) continue;
         draw_chest(ui,box,open);
@@ -141,17 +160,19 @@ static int walker_at(const Game *stage, Vector2 point, const PatchyThing *thing)
 }
 
 // As long as the owner is in sight, even if it's only a hand.
-static void tags(const Ui *ui, const Game *stage)
+static void tags(const Ui *ui, const Game *stage, Rectangle notice)
 {
     const PatchyVisit *v = &ui->game->visit;
     const Rectangle view = view_bounds();
     if (v->thing) {
         const Vector2 at = cell_screen(v->camera,v->tag.x,v->tag.y);
-        if (CheckCollisionPointRec(at,view)) name_tag(ui,patchy_town.things[v->thing-1].name,at);
+        const PatchyThing *thing = &patchy_town.things[v->thing-1];
+        if (CheckCollisionPointRec(at,view)) name_tag(ui,thing->name,thing,at,notice);
     } else if (v->walker) {
         const int who = patchy_town.walkers[v->walker-1].who;
         const Rectangle body = resident_box(stage,who);
-        if (CheckCollisionRecs(body,view)) name_tag(ui,resident_names[who],(Vector2){body.x+body.width*.5f,body.y});
+        if (CheckCollisionRecs(body,view))
+            name_tag(ui,resident_names[who],NULL,(Vector2){body.x+body.width*.5f,body.y},notice);
     }
 }
 
@@ -166,30 +187,38 @@ void patchy_panel(Ui *ui, Rectangle notice)
     }
     const TownCamera camera = g->visit.camera;
     const Game *stage = patchy_stage(g,camera);
-    const PatchyThing *thing = patchy_pick(stage,ui->art,g->pointer);
-    const int walker = walker_at(stage,g->pointer,thing);
-    ui->act = walker >= 0 ? (Action){ACT_PATCHY_WALKER,walker} :
-              thing ? (Action){ACT_PATCHY_THING,(int)(thing-patchy_town.things)} : (Action){ACT_PATCHY_GROUND,0};
+    ui->act = (Action){ACT_BLOCK,0};
+    if (!g->visit.line) {
+        const PatchyThing *thing = patchy_pick(stage,ui->art,g->pointer);
+        const int walker = walker_at(stage,g->pointer,thing);
+        if (g->visit.thing && thing && walker < 0) {
+            Vector2 previous = cell_screen(camera,g->visit.tag.x,g->visit.tag.y);
+            if (CheckCollisionPointCircle(g->pointer,previous,6))
+                thing = patchy_pick_after(stage,ui->art,g->pointer,&patchy_town.things[g->visit.thing-1]);
+        }
+        ui->act = walker >= 0 ? (Action){ACT_PATCHY_WALKER,walker} :
+                  thing ? (Action){ACT_PATCHY_THING,(int)(thing-patchy_town.things)} : (Action){ACT_PATCHY_GROUND,0};
+    }
     if (ui->draw) draw_patchy(stage,ui->art);
     chests(ui,camera,notice);
     ui_block(ui,notice);
-    if (ui->draw) tags(ui,stage);
+    if (ui->draw && !g->visit.line) tags(ui,stage,notice);
 
     ui_bar_button(ui,UI_BLUE,(Rectangle){21+v.x,23+v.y,163,70},"Home",(Action){ACT_PATCHY_HOME,0},true);
     ui_balance(ui,UI_COINS,g->day.kitchen.coins,371+v.x);
     const char *title = patchy_town.title ? patchy_town.title : "Patchy's town";
     ui_text(ui,ui->art->title,title,(Vector2){fmaxf(640,718+v.x),56+v.y},ui_fit(ui->art->title,title,48,376),UI_CREAM);
-    ui_bar_button(ui,UI_PLANK,(Rectangle){922-v.x,26+v.y,107,65},g->fast ? "20x" : "1x",(Action){ACT_SPEED,0},true);
-    ui_icon_button(ui,UI_ROUND,GLYPH_PLUS,(Vector2){1228-v.x,166},66,NULL,(Action){ACT_ZOOM,1},camera.zoom < ZOOM_MAX);
-    ui_icon_button(ui,UI_ROUND,GLYPH_MINUS,(Vector2){1228-v.x,239},66,NULL,(Action){ACT_ZOOM,-1},camera.zoom > ZOOM_MIN);
-    ui_icon_button(ui,UI_HOME,GLYPH_NONE,(Vector2){1228-v.x,312},66,NULL,(Action){ACT_HOME,0},true);
     if (g->visit.line) {
         patchy_talk_panel(ui);
         return;
     }
+    ui_bar_button(ui,UI_PLANK,(Rectangle){922-v.x,26+v.y,107,65},g->fast ? "20x" : "1x",(Action){ACT_SPEED,0},true);
+    ui_icon_button(ui,UI_ROUND,GLYPH_PLUS,(Vector2){1228-v.x,166},66,NULL,(Action){ACT_ZOOM,1},camera.zoom < ZOOM_MAX);
+    ui_icon_button(ui,UI_ROUND,GLYPH_MINUS,(Vector2){1228-v.x,239},66,NULL,(Action){ACT_ZOOM,-1},camera.zoom > ZOOM_MIN);
+    ui_icon_button(ui,UI_HOME,GLYPH_NONE,(Vector2){1228-v.x,312},66,NULL,(Action){ACT_HOME,0},true);
     if (!g->local_date) return; // Without a calendar there's nothing to count.
     int count = waiting_chests(g);
-    Rectangle bar = {470,640-v.y,340,54};
+    Rectangle bar = chest_bar();
     ui_block(ui,bar);
     ui_plank(ui,bar);
     ui_text(ui,ui->art->title,count ? TextFormat("Chests to find today: %d",count) : "More chests tomorrow",
