@@ -44,6 +44,7 @@ static const char *const ui_paths[UI_COUNT] = {
     [UI_TODAY] = "shared/frames/SpongebobUI/DailyBonus_TodayPanel.png",
     [UI_TREASURE] = "shared/frames/debrisdeco/TreasureChest_Closed.png",
     [UI_DRIFTWOOD] = "shared/frames/debrisdeco/Driftwood.png",
+    [UI_CLIPBOARD] = "shared/frames/debrisdeco/Icon_ClipBoard.png",
     [UI_TICK] = "shared/frames/SpongebobUI/AcceptCircleBtn.png",
     [UI_CANCEL] = "shared/frames/SpongebobUI/CancelCircleBtn.png",
     [UI_ROUND] = "shared/frames/SpongebobUI/MenuButton_blank.png",

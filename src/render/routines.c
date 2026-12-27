@@ -154,6 +154,57 @@ void held_prop(const Cast *cast, int who, Vector2 hip, Vector2 grip, float scale
     rlPopMatrix();
 }
 
+// Follow the ruled lines of the supplied clipboard, with a little scribble.
+enum { BOARD_TILT = -8 };
+Vector2 pencil_tip(CriticPose p)
+{
+    float row = floorf(p.lines), u = p.lines-row;
+    float along = u < .86f ? u/.86f : (1-u)/.14f;
+    float x = -9+10.5f*along+.5f*sinf(p.lines*61);
+    float y = -5+2.8f*row+(u < .86f ? .8f*sinf(p.lines*47) : 2.8f*(1-along));
+    float c = cosf(BOARD_TILT*DEG2RAD), s = sinf(BOARD_TILT*DEG2RAD);
+    return (Vector2){c*x-s*y,s*x+c*y};
+}
+
+static void pencil_part(Vector2 tip, float from, float to, float width, Color color)
+{
+    // Up and to the left, out of the closed fin.
+    static const Vector2 along = {-.56f,-.83f};
+    Vector2 a = {tip.x+from*along.x,tip.y+from*along.y}, b = {tip.x+to*along.x,tip.y+to*along.y};
+    Vector2 n = {-along.y*width*.5f,along.x*width*.5f};
+    rlColor4ub(color.r,color.g,color.b,color.a);
+    rlVertex3f(a.x-n.x,a.y-n.y,-.385f);
+    rlVertex3f(a.x+n.x,a.y+n.y,-.385f);
+    rlVertex3f(b.x+n.x,b.y+n.y,-.385f);
+    rlVertex3f(b.x-n.x,b.y-n.y,-.385f);
+}
+
+// The far fin holds the board from behind, the near one closes around the pencil.
+void held_clipboard(const Cast *cast, Texture2D board, Vector2 grip, CriticPose p, float scale)
+{
+    if (!board.id || p.notes <= .02f) return;
+    rlCheckRenderBatchLimit(32);
+    rlPushMatrix();
+    rlTranslatef(grip.x,grip.y,0);
+    rlScalef(scale*p.notes,scale*p.notes,1);
+    rlPushMatrix();
+    rlRotatef(BOARD_TILT+30*(1-p.notes),0,0,1);
+    held_sprite(board,(Rectangle){-13,-14,20,27.1f});
+    rlPopMatrix();
+    // The cast's shader ignores plain colors.
+    EndShaderMode();
+    Vector2 tip = pencil_tip(p);
+    rlSetTexture(rlGetTextureIdDefault());
+    rlBegin(RL_QUADS);
+    pencil_part(tip,-.4f,11.4f,2.9f,(Color){60,39,48,255});
+    pencil_part(tip,1.7f,8.8f,1.6f,(Color){255,196,46,255});
+    pencil_part(tip,8.8f,10.8f,1.6f,(Color){238,122,137,255});
+    rlEnd();
+    rlSetTexture(0);
+    BeginShaderMode(cast->cutout);
+    rlPopMatrix();
+}
+
 static void sightseeing(float t, float s, Color tint)
 {
     float flash = camera_flash(t);
