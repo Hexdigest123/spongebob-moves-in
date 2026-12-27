@@ -3,9 +3,10 @@
 
 #include "core/day.h"
 
-/* HEX-280: Patchy's town, a finished town to look at. Nothing in it is saved or
- * ever changes. patchy_town.c holds the table, core/patchy_map.h answers
- * questions about it and src/render/patchy.c draws it. */
+/* HEX-280: the finished town that came with the original game. It's there to look
+ * at: nothing in it is saved or ever changes. tools/patchy_town.py writes
+ * patchy_town.c and assets/desktop/patchy-town.png from the supplied files,
+ * core/patchy_map.h answers questions about it and src/render/patchy.c draws it. */
 enum { PATCHY_PICTURE = -1, PATCHY_RIDE = -2 };
 enum { PATCHY_THINGS = 256, PATCHY_PICTURES = 256, PATCHY_WALKERS = 32, PATCHY_SIDE = 64 }; // At most
 

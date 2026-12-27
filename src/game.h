@@ -141,6 +141,7 @@ typedef struct { int xp; unsigned slots; } LevelProgress;
 // All three supplied eating clips run for 50 frames at 30 Hz.
 enum { MEAL_TICKS = 50, MEAL_REWARD_TICK = 20, SIP_TICK = 5, CLARINET_TICKS = 3*SIM_HZ,
        CELEBRATION_TICKS = 54, PARADE_PHRASE = 6*SIM_HZ, DRUM_CYCLE = 56, DRUM_PHRASE = 4*DRUM_CYCLE };
+enum { GROOM_STROLL = 8*SIM_HZ, GROOM_TICKS = 2*SIM_HZ }; // Squilliam walks, then looks into his mirror.
 enum { GIFT_TICKS = 90, GIFT_CATCH = 10, SPRITZ_TICK = 29 };
 enum { CAKE_TOSS_TICKS = 10, CAKE_BURST_TICKS = CAKE_TOSS_TICKS + 36 };
 typedef struct { int food, left; Vector2 from; } GiftReaction;
@@ -377,6 +378,7 @@ typedef struct {
     bool dirty, quit;
     char message[128];
     float message_time;
+    const struct PatchyTown *elsewhere; // Only in a stand-in that draws his town, see render/patchy.h.
 } Game;
 
 // Show active time left at the current speed. A negative assignment is
@@ -563,6 +565,7 @@ void draw_meal(const Game *g, const Art *art, int who, Rectangle body);
 void draw_receiving(const Game *g, const Art *art, int who, Rectangle body);
 void draw_celebration(const Game *g, const Art *art, int who, Rectangle body, Color tint);
 void animate_steps(Game *g, int ticks);
+void animate_gait(Game *g, int who, Vector2 step, bool available);
 void rig_mood(const Game *g, int who, const RigData *rig, RigMatrix *pose);
 void rig_cook(const RigData *rig, RigMatrix *pose, int who, float frame);
 static inline float chef_frame(const Game *g, int who)

@@ -17,8 +17,11 @@ static const struct { float stroll_seconds; int return_ticks; } pace[RESIDENT_CO
     [BOT_RED] = {.75f,20}, [BOT_GREEN] = {.70f,19}, [BOT_BLUE] = {.80f,22},
     [OFFICER_TALL] = {.72f,19}, [OFFICER_SHORT] = {.81f,22}, [NEPTUNE] = {.83f,22},
     [PEARL] = {.8f,21}, [GENE] = {.84f,23}, [MAN_RAY] = {.76f,20},
-    [FRANK] = {.85f,23}, [MARTHA] = {.76f,20}, [TOMMY] = {.78f,21}
+    [FRANK] = {.85f,23}, [MARTHA] = {.76f,20}, [TOMMY] = {.78f,21},
+    [BILL] = {.87f,24}, [SQUILLIAM] = {.5f,15}
 };
+
+int stroll_step(int who) { return (int)(pace[who].stroll_seconds*SIM_HZ); }
 
 typedef struct { Object house; int facing; } Destination;
 
@@ -72,7 +75,7 @@ static bool museum_trip(const FirstDay *day, int who)
 
 static int work_venue(const FirstDay *d, int who)
 {
-    if (contest_member(d,who) || allowance_member(d,who)) return -1;
+    if (contest_member(d,who) || allowance_member(d,who) || who == BILL) return -1; // Bill has lunch there.
     if (who == JUDY && d->museum_visit) return MUSEUM_LOT+1;
     if (who == DAVE && d->movie) return CINEMA_LOT+1;
     return 0;
@@ -86,6 +89,8 @@ static bool use_door_route(const FirstDay *d, int who)
     if (who == DAVE)
         return d->movie && d->work[DAVE].phase == WORK_GOING &&
                (d->gene_joined || d->outing.kind == MOVIE_NIGHT);
+    // His own front door is on the street like those of the other fish.
+    if (who == BILL && d->work[BILL].phase == WORK_GOING) return true;
     return is_officer(who) || outing_busy(d,who) || contest_member(d,who) || allowance_member(d,who) ||
            who == GENE || who == NEPTUNE || (who == JUDY && d->museum_visit);
 }
@@ -818,6 +823,8 @@ static Vector2 door_offset(int kind)
     case FRANK_HOME: return threshold(kind,300,458,204,394);
     case MARTHA_HOME: return threshold(kind,202,462,120,410);
     case TOMMY_HOME: return threshold(kind,311,530,238,491);
+    case BILL_HOME: return threshold(kind,300,458,204,394);
+    case TOWER_HOME: return threshold(kind,308,1246,232,1220);
     case CIVILIAN_HOME: return threshold(kind,245,401,172,365);
     case CIVILIAN_TOWER: return threshold(kind,202,462,119,404);
     case CIVILIAN_BEND: return threshold(kind,231,496,122,474);
@@ -1952,6 +1959,14 @@ static void beach_crew(Game *g)
     g->dirty = true;
 }
 
+// Squilliam finishes the step underfoot before each look into the mirror.
+static void groom(Walker *w)
+{
+    if (w->rest || ++w->groomed < GROOM_STROLL || w->elapsed) return;
+    w->groomed = 0;
+    w->rest = GROOM_TICKS;
+}
+
 static void advance(Game *g, int who, int trip, bool working)
 {
     Walker *w = &g->walkers[who];
@@ -1969,7 +1984,8 @@ static void advance(Game *g, int who, int trip, bool working)
     if (roaming(g,who)) {
         // Keep the normal street planner and passing rules, but skip idle
         // pauses and leave any pending rent trip queued until the job ends.
-        if (!w->remaining) w->rest = 0;
+        if (who == SQUILLIAM) groom(w);
+        else if (!w->remaining) w->rest = 0;
     } else if (w->phase == STROLL && !w->elapsed && (working || g->day.visits[who] < 0) &&
         (!w->rest || (working ? !g->day.work[who].ticks && !w->outing_wait : g->day.visits[who] == -1)))
         commute(g,who);

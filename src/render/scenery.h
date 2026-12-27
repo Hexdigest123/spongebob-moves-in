@@ -35,4 +35,14 @@ int landscape_path_mask(const Game *game, Cell cell);
 int64_t object_depth(const Town *town, int index);
 void draw_cake_targets(const Game *game, const Art *art);
 
+// Somebody else's town: rows of '.' sand, '#' street, '=' planks and ' ' outside.
+// Its pier runs along the west side.
+typedef struct { const char *const *rows; int width, height; } GroundMap;
+static inline char map_ground(GroundMap m, int x, int y)
+{
+    return x >= 0 && y >= 0 && x < m.width && y < m.height ? m.rows[y][x] : ' ';
+}
+void draw_map_landscape(TownCamera camera, const Art *art, GroundMap map);
+void draw_map_plants(TownCamera camera, const Art *art, GroundMap map); // Only outside.
+
 #endif

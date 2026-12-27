@@ -10,6 +10,7 @@ typedef struct {
     int kind;
     int facing;
     const Ride *ride; // In place of a kind and its still mask.
+    int picture; // Likewise in Patchy's town, plus 1.
 } CastShadow;
 
 typedef struct {
@@ -18,6 +19,7 @@ typedef struct {
 } Shadows;
 
 Image shadow_mask(int kind, Image image);
+Image soft_shadow(Image image); // The same for any picture.
 void plan_shadows(Shadows *out, const Game *g, const Art *art);
 void draw_shadows(const Shadows *shadows, const Art *art);
 float shade_at(const Shadows *shadows, Vector2 foot, float elevation);

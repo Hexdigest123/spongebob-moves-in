@@ -45,7 +45,7 @@ static void play(int scene, Panel resume)
     FirstDay before;
     memcpy(&before,&game.day,sizeof before);
     CHECK(game.panel == TALK_PANEL && game.talk_scene == scene);
-    if (resume == TALK_PANEL) CHECK(story_stage(&game.day) > scene && game.pending_talk == scene+1);
+    if (game.pending_talk) CHECK(resume == TALK_PANEL && story_stage(&game.day) > scene && game.pending_talk == scene+1);
     else CHECK(story_stage(&game.day) == scene);
     click(62,64,ACT_BLOCK); // Pause underneath the dialogue.
     act(ACT_GUIDE,0);
@@ -60,6 +60,25 @@ static void play(int scene, Panel resume)
         else click(1090,554,ACT_TALK_NEXT);
     }
     CHECK(game.panel == resume && !story_line(scene,counts[scene]));
+    if (game.panel == TALK_PANEL && game.talk_scene == TALK_BILL) before.newcomer_line[0] = 1;
+    CHECK(!memcmp(&before,&game.day,sizeof before));
+}
+
+// Bill comes by once the open Bakery has no more lessons to give. Only this
+// scene is remembered in the town, and it changes nothing else there.
+static void bill(void)
+{
+    static const int speakers[BILL_LINES] = {DAVE,BILL,DAVE,KRABS,BILL};
+    FirstDay before;
+    memcpy(&before,&game.day,sizeof before);
+    CHECK(!game.pending_talk && day_unlocked(&game.day,BILL_LOT));
+    for (int i = 0; i < BILL_LINES; ++i) {
+        CHECK(game.panel == TALK_PANEL && game.talk_scene == TALK_BILL && game.talk_index == i);
+        CHECK(game.day.newcomer_line[0] == i+1 && story_line(TALK_BILL,i)->who == speakers[i]);
+        click(1090,554,ACT_TALK_NEXT);
+    }
+    CHECK(game.panel == NO_PANEL && !story_line(TALK_BILL,BILL_LINES));
+    before.newcomer_line[0] = LINES_DONE;
     CHECK(!memcmp(&before,&game.day,sizeof before));
 }
 
@@ -250,17 +269,23 @@ static void tutorial(bool early_land, bool early_clear)
     CHECK(!day_unlocked(&game.day,PATRICK_LOT) && !day_unlocked(&game.day,SQUIDWARD_LOT));
     xp = game.day.kitchen.xp;
     place(BAKERY_LOT,20,9);
-    play(TALK_BAKERY,early_land ? TALK_PANEL : NO_PANEL);
+    play(TALK_BAKERY,TALK_PANEL); // The lessons already earned come first, then Bill.
     CHECK(game.day.kitchen.coins == coins-BAKERY_PRICE && game.day.kitchen.xp == xp);
-    if (!early_land) expand();
-    play(TALK_LAND,early_clear ? TALK_PANEL : NO_PANEL);
+    if (!early_land) {
+        bill();
+        expand();
+    }
+    play(TALK_LAND,early_land ? TALK_PANEL : NO_PANEL);
     if (!early_clear) {
+        if (early_land) bill();
         story_milestone(&game,story_stage(&game.day));
         CHECK(game.panel == NO_PANEL && !day_unlocked(&game.day,PATRICK_LOT));
         clear_piece();
     }
-    play(TALK_CLEAR,NO_PANEL);
+    play(TALK_CLEAR,early_clear ? TALK_PANEL : NO_PANEL);
+    if (early_clear) bill();
     reload();
+    CHECK(game.day.newcomer_line[0] == LINES_DONE);
     CHECK(day_unlocked(&game.day,PATRICK_LOT) && day_unlocked(&game.day,SQUIDWARD_LOT));
     coins = game.day.kitchen.coins;
     act(ACT_PARCEL,2);

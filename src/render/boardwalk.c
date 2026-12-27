@@ -1,12 +1,13 @@
 /* The boardwalk on the east side of town (HEX-283): supplied planks and beams
- * over painted water.
+ * over painted water. Patchy's town has a smaller one in the west (HEX-280).
  *
  * Points are (a,d): a runs south along the shore and d away from it, in cells
- * from the strip's north-west corner. Everything that rests is built once per
- * column. A frame projects what the camera can see of it and moves the foam. */
+ * from the shore's north end. Everything that rests is built once per column.
+ * A frame projects what the camera can see of it and moves the foam. */
 #include "render/boardwalk.h"
 #include "render/ground.h"
 #include "render/lighting.h"
+#include "render/patchy.h"
 #include "render/scenery.h"
 #include "core/scenery.h"
 
@@ -16,7 +17,6 @@
 
 #define APRON 1.15f // Open water beyond the beams.
 #define TUCK .0625f // The outer tile's planks stop 8 texels short. Slide the beam over the gap.
-#define BEAMS (STRIP_DEEP+1-TUCK) // Far side of the long row of beams.
 #define REACH 1.7f // From the beams to the last trace of the bank.
 
 // Flat colors taken from the edge tiles: open water, and the shade under the deck.
@@ -25,12 +25,15 @@ static const Color open_water = {16,109,106,255}, shaded_water = {32,60,57,255};
 enum { OUTLINE = 640, QUADS = 1300, RUNS = 24, PAINT = -1 };
 typedef struct { Vector2 at[4], uv[4]; Color light[4]; float from, to; } Quad; // Spans a = from..to.
 typedef struct { int tile, first, count; } Run; // Consecutive quads with one texture.
+// In cells. The planks run from the column at the shore to the given side, 1 for
+// east. In the west the deck hides its own far side: no beams there.
+typedef struct { int shore, top, length, deep, side; } Deck;
 // The waterline at rest. No beach where the bank slips under the first planks.
 typedef struct { Vector2 at, out; float beach; Color light; } Shore;
 
 static struct {
-    bool ready;
-    int left; // The sand's light depends on the column, nothing else does.
+    Deck deck; // The sand's light depends on the place, too.
+    float far; // Where planks and beams end.
     Quad quads[QUADS];
     Run runs[RUNS];
     int quad_count, run_count, above; // Runs from above on cover the bank.
@@ -64,7 +67,8 @@ static Color mixed(Color light, Color c)
 
 static Color light_at(Vector2 p, Color c)
 {
-    float x = (float)((double)shape.left-.5+p.y), y = STRIP_TOP-.5f+p.x;
+    const Deck *deck = &shape.deck;
+    float x = (float)(deck->shore+deck->side*((double)p.y-.5)), y = deck->top-.5f+p.x;
     return sand_light(x,y,mixed(PATH_TINT,c));
 }
 
@@ -87,7 +91,7 @@ static void quad(const Vector2 at[4], const Vector2 uv[4], const Color c[4])
         q->to = fmaxf(q->to,p.x);
     }
     for (int i = 0; i < 4; ++i) {
-        int j = area < 0 ? (4-i)%4 : i; // Both ways fan out from the first corner.
+        int j = shape.deck.side*area < 0 ? (4-i)%4 : i; // Both ways fan out from the first corner.
         q->at[i] = at[j];
         q->uv[i] = uv ? uv[j] : (Vector2){0};
         q->light[i] = light_at(at[j],c[j]);
@@ -101,18 +105,19 @@ static void paint(Vector2 a, Vector2 b, Vector2 c, Vector2 d, Color ca, Color cb
 
 /* Planks run away from the shore. A post, and the cut end of a beam, lie along
  * the tile's falling diagonal: they stand upright only where u climbs the
- * screen and v descends. Reverse u for the beams at the south end, and give the
- * long side a quarter turn as well. */
+ * screen and v descends. Away from an eastern shore, reverse u for the beams at
+ * the south end, and give the long side a quarter turn as well. */
 typedef enum { PLANKS, END_BEAM, SIDE_BEAM } Grain;
 
 // Corners are fractions of the tile, so a cropped tile keeps its scale.
 static void tile_part(float a, float d, const Vector2 part[4], Grain grain, Color c)
 {
     const float h = .5f/128;
+    const bool reversed = grain == END_BEAM && shape.deck.side > 0;
     Vector2 at[4], uv[4];
     for (int i = 0; i < 4; ++i) {
         float s = part[i].x, t = part[i].y;
-        Vector2 texel = grain == SIDE_BEAM ? (Vector2){1-s,t} : (Vector2){grain == END_BEAM ? 1-t : t,s};
+        Vector2 texel = grain == SIDE_BEAM ? (Vector2){1-s,t} : (Vector2){reversed ? 1-t : t,s};
         at[i] = (Vector2){a+s,d+t};
         uv[i] = (Vector2){h+texel.x*(1-2*h),h+texel.y*(1-2*h)};
     }
@@ -130,7 +135,7 @@ static BoardwalkTile plank(int a, int d)
     // nailed planks on 41 of 144.
     uint32_t h = cell_hash(a*5+17,d*3-29);
     if (!d) return h%9 < 4 ? PLANK_SHORE2 : PLANK_SHORE;
-    if (d == STRIP_DEEP-1) return PLANK_OUTER;
+    if (d == shape.deck.deep-1) return PLANK_OUTER;
     return h%7 < 2 ? PLANK_INNER2 : PLANK_INNER;
 }
 
@@ -139,8 +144,8 @@ static void build_deck(void)
 {
     for (BoardwalkTile tile = PLANK_SHORE; tile <= PLANK_OUTER; ++tile) {
         run(tile);
-        for (int a = 0; a < STRIP_LONG; ++a)
-            for (int d = 0; d < STRIP_DEEP; ++d)
+        for (int a = 0; a < shape.deck.length; ++a)
+            for (int d = 0; d < shape.deck.deep; ++d)
                 if (plank(a,d) == tile) tile_box(a,d,1,1,PLANKS,WHITE);
     }
 }
@@ -148,19 +153,22 @@ static void build_deck(void)
 // Posts on every second cell, as in the original.
 static void build_beams(void)
 {
-    const float side = STRIP_DEEP-TUCK;
+    const int deep = shape.deck.deep, length = shape.deck.length;
+    const float side = deep-TUCK;
     for (int post = 0; post < 2; ++post) {
         run(post ? BEAM_POST : BEAM_PLAIN);
-        for (int d = 0; d < STRIP_DEEP; ++d)
-            if (d%2 != post) tile_box(STRIP_LONG,d,1,d == STRIP_DEEP-1 ? 1-TUCK : 1,END_BEAM,WHITE);
-        for (int a = 1; a < STRIP_LONG; ++a)
+        for (int d = 0; d < deep; ++d)
+            if (d%2 != post) tile_box(length,d,1,d == deep-1 ? 1-TUCK : 1,END_BEAM,WHITE);
+        if (shape.deck.side < 0) continue;
+        for (int a = 1; a < length; ++a)
             if (a%2 == post) tile_box(a,side,1,1,SIDE_BEAM,WHITE);
         // No supplied tile turns the corner nearest the camera. The two beams
         // meet along the upright diagonal of one more cell.
         if (post) continue;
-        tile_part(STRIP_LONG,side,(Vector2[]){{0,0},{1,0},{1,1},{1,1}},END_BEAM,WHITE);
-        tile_part(STRIP_LONG,side,(Vector2[]){{0,0},{1,1},{1,1},{0,1}},SIDE_BEAM,WHITE);
+        tile_part(length,side,(Vector2[]){{0,0},{1,0},{1,1},{1,1}},END_BEAM,WHITE);
+        tile_part(length,side,(Vector2[]){{0,0},{1,1},{1,1},{0,1}},SIDE_BEAM,WHITE);
     }
+    if (shape.deck.side < 0) return;
     run(BEAM_CORNER);
     tile_box(0,side,1,1,SIDE_BEAM,WHITE);
 }
@@ -170,24 +178,30 @@ static void build_beams(void)
 static void build_shore_ends(void)
 {
     const float w = 16/128.f, h = 27/128.f;
+    const int length = shape.deck.length;
     run(plank(0,0));
     tile_box(0,0,1,1,PLANKS,WHITE);
-    run(plank(STRIP_LONG-1,0));
-    tile_box(STRIP_LONG-1,0,1,1,PLANKS,WHITE);
+    run(plank(length-1,0));
+    tile_box(length-1,0,1,1,PLANKS,WHITE);
+    if (shape.deck.side < 0) { // The tile was made for this side.
+        run(BEAM_POST_SHORE);
+        tile_box(length,0,1,1,END_BEAM,WHITE);
+        return;
+    }
     // The first post stands in front of the bank: cut it out along its outline.
     static const float post[5][2] = {{27,87},{27,124},{102,49},{102,28},{89,25}};
     Vector2 p[5];
     for (int i = 0; i < 5; ++i) p[i] = (Vector2){post[i][0]/128,1-post[i][1]/128};
     run(BEAM_POST);
-    tile_part(STRIP_LONG,0,(Vector2[]){p[0],p[1],p[2],p[3]},END_BEAM,WHITE);
-    tile_part(STRIP_LONG,0,(Vector2[]){p[0],p[3],p[4],p[4]},END_BEAM,WHITE);
+    tile_part(length,0,(Vector2[]){p[0],p[1],p[2],p[3]},END_BEAM,WHITE);
+    tile_part(length,0,(Vector2[]){p[0],p[3],p[4],p[4]},END_BEAM,WHITE);
     run(BEAM_PLAIN);
-    tile_box(STRIP_LONG,0,h,1,END_BEAM,WHITE);
+    tile_box(length,0,h,1,END_BEAM,WHITE);
     // With u reversed the tile would have its sand at the wrong end. Lay just
     // that corner of it over the beam, the right way round. Its sand is lighter
     // than the shore's; bring it down to the same color.
     run(BEAM_POST_SHORE);
-    tile_box(STRIP_LONG,0,h,w,PLANKS,(Color){238,238,245,255});
+    tile_box(length,0,h,w,PLANKS,(Color){238,238,245,255});
 }
 
 // A rounded rectangle around the beams, loosened by two slow waves so that the
@@ -195,8 +209,9 @@ static void build_shore_ends(void)
 static void trace_shore(void)
 {
     typedef struct { Vector2 at, from, to; float length, radius; } Stretch; // radius 0: straight
-    const float left = -APRON, right = STRIP_LONG+1+APRON, near = .13f;
-    const float far = BEAMS+APRON, r = 1.7f, s = .6f;
+    const int length = shape.deck.length;
+    const float left = -APRON, right = length+1+APRON, near = .13f;
+    const float far = shape.far+APRON, r = 1.7f, s = .6f;
     const Stretch path[] = {
         {{left,near+s},{0,1},{0,0},far-r-near-s,0}, {{left+r,far-r},{-1,0},{0,1},r*PI/2,r},
         {{left+r,far},{1,0},{0,0},right-left-2*r,0}, {{right-r,far-r},{0,1},{1,0},r*PI/2,r},
@@ -227,7 +242,7 @@ static void trace_shore(void)
         float wave = .10f*sinf(43*turn)+.05f*sinf(91*turn+1.1f);
         // The deck brings its own shore. Let the bank slip under its first cell.
         bool shore = o->at.y < 1;
-        float in = shore ? fminf(o->at.x,STRIP_LONG-o->at.x) : -1;
+        float in = shore ? fminf(o->at.x,length-o->at.x) : -1;
         o->beach = in <= 0 ? 1 : fmaxf(0,1-in*1.2f);
         if (shore) wave *= .45f;
         o->at.x += o->out.x*wave;
@@ -244,13 +259,14 @@ static Vector2 bank_point(const Shore *s, float out)
 
 static Vector2 below_deck(Vector2 p)
 {
-    return (Vector2){fminf(fmaxf(p.x,.5f),STRIP_LONG+.5f),fminf(fmaxf(p.y,.5f),BEAMS-.5f)};
+    return (Vector2){fminf(fmaxf(p.x,.5f),shape.deck.length+.5f),fminf(fmaxf(p.y,.5f),shape.far-.5f)};
 }
 
 static void build_water(void)
 {
     const Color dark = shaded_water, none = {dark.r,dark.g,dark.b,0}, sea = open_water;
-    const float reach = .75f, end = STRIP_LONG+1, fade = .72f;
+    const int deep = shape.deck.deep;
+    const float reach = .75f, end = shape.deck.length+1, fade = .72f, beams = shape.far;
     run(PAINT);
     for (int i = 0; i < OUTLINE; ++i) {
         const Shore *s = &shape.shore[i], *t = &shape.shore[i+1];
@@ -259,15 +275,16 @@ static void build_water(void)
     }
     // The tiles are dark for one whole cell under the deck. Let that shade run
     // out instead of ending on a line.
-    for (int a = 1; a <= STRIP_LONG; ++a)
-        paint((Vector2){a,BEAMS},(Vector2){a+1,BEAMS},(Vector2){a+1,BEAMS+reach},(Vector2){a,BEAMS+reach},
+    const bool open = shape.deck.side > 0;
+    for (int a = 1; open && a <= shape.deck.length; ++a)
+        paint((Vector2){a,beams},(Vector2){a+1,beams},(Vector2){a+1,beams+reach},(Vector2){a,beams+reach},
               dark,dark,none,none);
-    paint((Vector2){end,BEAMS},(Vector2){end+reach,BEAMS},(Vector2){end+reach*.7f,BEAMS+reach*.7f},
-          (Vector2){end,BEAMS+reach},dark,none,none,none);
-    paint((Vector2){1-fade,BEAMS},(Vector2){1,BEAMS},(Vector2){1,BEAMS+reach},(Vector2){1-fade*.6f,BEAMS+reach*.6f},
-          none,dark,none,none);
-    for (int d = 0; d < STRIP_DEEP; ++d) {
-        float far = d == STRIP_DEEP-1 ? BEAMS : d+1;
+    paint((Vector2){end,beams},(Vector2){end+reach,beams},(Vector2){end+reach*.7f,beams+reach*.7f},
+          (Vector2){end,beams+reach},dark,none,none,none);
+    if (open) paint((Vector2){1-fade,beams},(Vector2){1,beams},(Vector2){1,beams+reach},
+                    (Vector2){1-fade*.6f,beams+reach*.6f},none,dark,none,none);
+    for (int d = 0; d < deep; ++d) {
+        float far = d == deep-1 ? beams : d+1;
         paint((Vector2){end,d},(Vector2){end+reach,d},(Vector2){end+reach,far},(Vector2){end,far},dark,none,none,dark);
     }
 }
@@ -276,15 +293,19 @@ static void build_water(void)
 static void build_corner_shade(void)
 {
     const Color dark = shaded_water, none = {dark.r,dark.g,dark.b,0};
-    const float lip = 27/128.f, fade = .72f;
+    const float lip = 27/128.f, fade = .72f, beams = shape.far;
+    if (shape.deck.side < 0) return;
     run(PAINT);
-    paint((Vector2){1-fade,BEAMS-1+lip},(Vector2){1,BEAMS-1+lip},(Vector2){1,BEAMS},(Vector2){1-fade,BEAMS},
+    paint((Vector2){1-fade,beams-1+lip},(Vector2){1,beams-1+lip},(Vector2){1,beams},(Vector2){1-fade,beams},
           none,dark,dark,none);
 }
 
-static void build(int left)
+static float far_side(Deck deck) { return deck.deep+(deck.side > 0)-TUCK; }
+
+static void build(Deck deck)
 {
-    shape.left = left;
+    shape.deck = deck;
+    shape.far = far_side(deck);
     shape.quad_count = shape.run_count = 0;
     trace_shore();
     build_water();
@@ -293,7 +314,6 @@ static void build(int left)
     shape.above = shape.run_count;
     build_corner_shade();
     build_shore_ends();
-    shape.ready = true;
 }
 
 /* ---- drawing ---------------------------------------------------------------- */
@@ -303,39 +323,46 @@ typedef struct {
     Vector2 corner; // Grid position of (0,0) from the basis' offset.
     Rectangle view;
     float first, last; // Range of a the view can touch.
+    int side;
 } Sight;
 
 static Vector2 spot(const Sight *s, Vector2 p)
 {
-    return grid_point(&s->basis,s->corner.x+p.y,s->corner.y+p.x);
+    return grid_point(&s->basis,s->corner.x+s->side*p.y,s->corner.y+p.x);
 }
 
 // The strip and the view are both parallelograms. They are apart if they are
 // apart along the sides of one of them.
-static bool in_sight(int left, TownCamera camera, Sight *s)
+static bool in_sight(Deck deck, TownCamera camera, Sight *s)
 {
     Cell center;
     if (!landscape_center(camera,&center)) return false;
     const Basis b = s->basis = ground_basis(camera,center);
     const Rectangle v = s->view = view_bounds();
-    s->corner = (Vector2){(float)((double)left-b.offset.x)-.5f,(float)((double)STRIP_TOP-b.offset.y)-.5f};
-    const Vector2 lo = {-REACH,-REACH}, hi = {STRIP_LONG+1+REACH,BEAMS+REACH};
+    s->side = deck.side;
+    s->corner = (Vector2){(float)((double)deck.shore-b.offset.x)-.5f*deck.side,
+                          (float)((double)deck.top-b.offset.y)-.5f};
+    const Vector2 lo = {-REACH,-REACH}, hi = {deck.length+1+REACH,far_side(deck)+REACH};
 
     float det = b.ex.x*b.ey.y-b.ex.y*b.ey.x, d0 = INFINITY, d1 = -INFINITY;
     s->first = INFINITY;
     s->last = -INFINITY;
     for (int i = 0; i < 4; ++i) {
         float x = v.x+(i & 1)*v.width-b.origin.x, y = v.y+(i >> 1)*v.height-b.origin.y;
-        float d = (x*b.ey.y-y*b.ey.x)/det-s->corner.x, a = (b.ex.x*y-b.ex.y*x)/det-s->corner.y;
+        float d = deck.side*((x*b.ey.y-y*b.ey.x)/det-s->corner.x), a = (b.ex.x*y-b.ex.y*x)/det-s->corner.y;
         d0 = fminf(d0,d);
         d1 = fmaxf(d1,d);
         s->first = fminf(s->first,a);
         s->last = fmaxf(s->last,a);
     }
     if (d1 < lo.y || d0 > hi.y || s->last < lo.x || s->first > hi.x) return false;
-    Vector2 west = spot(s,(Vector2){hi.x,lo.y}), east = spot(s,(Vector2){lo.x,hi.y});
-    Vector2 north = spot(s,lo), south = spot(s,hi);
-    return east.x > v.x && west.x < v.x+v.width && south.y > v.y && north.y < v.y+v.height;
+    Vector2 min = {INFINITY,INFINITY}, max = {-INFINITY,-INFINITY};
+    for (int i = 0; i < 4; ++i) {
+        Vector2 p = spot(s,(Vector2){i & 1 ? hi.x : lo.x,i & 2 ? hi.y : lo.y});
+        min = (Vector2){fminf(min.x,p.x),fminf(min.y,p.y)};
+        max = (Vector2){fmaxf(max.x,p.x),fmaxf(max.y,p.y)};
+    }
+    return max.x > v.x && min.x < v.x+v.width && max.y > v.y && min.y < v.y+v.height;
 }
 
 static bool outside(const Vector2 p[4], Rectangle v)
@@ -424,6 +451,7 @@ static void draw_bank(const Sight *s, float time)
             static const int bands[][2] = {{0,1},{2,3},{4,5},{6,7},{7,8}};
             for (int j = 0; j < 5; ++j) {
                 int in = bands[j][0], out = bands[j][1];
+                if (shape.deck.side < 0) in = bands[j][1], out = bands[j][0]; // rlgl needs one turn.
                 vertex(q[in],(Vector2){0},mixed(last->light,bank[in].c));
                 vertex(p[in],(Vector2){0},mixed(o->light,bank[in].c));
                 vertex(p[out],(Vector2){0},mixed(o->light,bank[out].c));
@@ -481,6 +509,10 @@ Color boardwalk_dim(int sky_ticks)
 
 static bool street_end(const Game *g, const Strip *strip, int a)
 {
+    if (g->elsewhere) {
+        const int y = shape.deck.top+a;
+        return a >= 0 && a < shape.deck.length && g->elsewhere->ground[y][shape.deck.shore+1] == '#';
+    }
     Cell c = {strip->left,STRIP_TOP+a};
     return boardwalk_deck(strip,c) && boardwalk_owned(strip,c) && landscape_path_mask(g,c) & 1;
 }
@@ -490,26 +522,53 @@ static bool street_end(const Game *g, const Strip *strip, int a)
 static void draw_street_ends(const Sight *s, const Game *g, const Strip *strip, const Art *art)
 {
     const float side = 7/102.f, h = .5f/102; // The texture has sand beside the street.
-    for (int a = (int)fmaxf(0,s->first); a < STRIP_LONG && a < s->last; ++a) {
+    const bool mirrored = shape.deck.side < 0;
+    for (int a = (int)fmaxf(0,s->first); a < shape.deck.length && a < s->last; ++a) {
         if (!street_end(g,strip,a)) continue;
         bool north = street_end(g,strip,a-1), south = street_end(g,strip,a+1);
         float top = north ? 0 : side, low = south ? 1 : 1-side, far = plank(a,0) == PLANK_SHORE ? .18f : .26f;
         const Vector2 at[] = {{top,0},{low,0},{low,far},{top,far}};
         rlSetTexture(art->path[5 | (south ? 2 : 0) | (north ? 8 : 0)].id);
         rlBegin(RL_QUADS);
-        for (int i = 0; i < 4; ++i) {
+        for (int k = 0; k < 4; ++k) {
+            const int i = mirrored ? 3-k : k;
             Vector2 p = {a+at[i].x,at[i].y};
-            vertex(spot(s,p),(Vector2){h+at[i].y*(1-2*h),h+at[i].x*(1-2*h)},light_at(p,WHITE));
+            const float u = mirrored ? 1-at[i].y : at[i].y;
+            vertex(spot(s,p),(Vector2){h+u*(1-2*h),h+at[i].x*(1-2*h)},light_at(p,WHITE));
         }
         rlEnd();
     }
 }
 
+static Deck town_deck(Strip strip) { return (Deck){strip.left,STRIP_TOP,STRIP_LONG,STRIP_DEEP,1}; }
+
+static Deck pier(const PatchyTown *town)
+{
+    Deck d = {.side=-1};
+    for (int y = 0; y < town->height; ++y) {
+        int deep = 0;
+        while (town->ground[y][deep] == '=') ++deep;
+        if (!deep) continue;
+        if (!d.length++) d.top = y;
+        d.deep = deep;
+        d.shore = deep-1;
+    }
+    return d;
+}
+
+static bool same_deck(Deck a, Deck b)
+{
+    return a.shore == b.shore && a.top == b.top && a.length == b.length && a.deep == b.deep && a.side == b.side;
+}
+
 void draw_boardwalk(const Game *game, Strip strip, const Art *art)
 {
+    if (!strip.reach && !game->elsewhere) return;
+    const Deck deck = game->elsewhere ? pier(game->elsewhere) : town_deck(strip);
+    if (game->elsewhere) strip.owned = ~0u;
     Sight s;
-    if (!strip.reach || !in_sight(strip.left,game->camera,&s)) return;
-    if (!shape.ready || shape.left != strip.left) build(strip.left);
+    if (!in_sight(deck,game->camera,&s)) return;
+    if (!same_deck(deck,shape.deck)) build(deck);
     float time = ((float)(game->clock.ticks % (SIM_HZ*3600))+game->clock.remainder)/SIM_HZ;
     Color dim = boardwalk_dim(game->sky_ticks);
     draw_runs(&s,art,0,shape.above,strip.owned,dim);

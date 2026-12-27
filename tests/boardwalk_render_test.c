@@ -56,6 +56,7 @@ static int batches;
 static void count_batch(int mode) { ++batches; rlBegin(mode); }
 #define rlBegin count_batch
 #include "render/boardwalk.c"
+#define BEAMS (STRIP_DEEP+1-TUCK) // Far side of the long row of beams.
 #undef rlBegin
 
 /* ---- a town to stand it in ------------------------------------------------- */
@@ -536,8 +537,8 @@ static void draw_tiles(void)
 {
     Strip strip = boardwalk_state(&game);
     Sight s;
-    if (!in_sight(strip.left,game.camera,&s)) return;
-    if (!shape.ready || shape.left != strip.left) build(strip.left);
+    if (!in_sight(town_deck(strip),game.camera,&s)) return;
+    if (!same_deck(shape.deck,town_deck(strip))) build(town_deck(strip));
     for (int i = 0; i < shape.above; ++i)
         if (shape.runs[i].tile != PAINT) draw_runs(&s,&art,i,i+1,strip.owned,WHITE);
 }
@@ -856,17 +857,17 @@ static void nothing_to_draw(void)
 
     // Out of view it costs nothing, not even the geometry of a new column.
     static const Vector2 away[] = {{27,-40},{27,50},{-60,4},{120,4},{-20,30},{80,-25}};
-    shape.ready = false;
+    shape.deck = (Deck){0};
     for (size_t i = 0; i < sizeof away/sizeof *away; ++i) {
         look(away[i].x,away[i].y,ZOOM_HOME);
         UnloadImage(shot(draw_strip,BLACK));
-        CHECK(!batches && !shape.ready);
+        CHECK(!batches && !shape.deck.side);
     }
     look(27,4.5f,ZOOM_HOME);
     UnloadImage(shot(draw_strip,BLACK));
-    CHECK(batches > 5 && shape.ready && shape.left == TOWN_SIZE);
+    CHECK(batches > 5 && shape.deck.shore == TOWN_SIZE);
     CHECK(shape.quad_count <= QUADS && shape.run_count <= RUNS);
-    shape.ready = false;
+    shape.deck = (Deck){0};
 }
 
 /* ---- crates among everything else ---------------------------------------------- */
@@ -1108,7 +1109,7 @@ static void timings(int width, int height)
         printf("%4dx%-4d  %-12s  draw_boardwalk takes %.1f us of CPU time\n",width,height,views[v].name,1e6*spent/CALLS);
     }
     double from = GetTime();
-    for (int i = 0; i < 100; ++i) build(TOWN_SIZE);
+    for (int i = 0; i < 100; ++i) build(town_deck((Strip){.left=TOWN_SIZE}));
     printf("Geometry of a new column: %.2f ms, once\n",10*(GetTime()-from));
 }
 

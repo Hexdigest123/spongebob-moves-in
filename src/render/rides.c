@@ -4,6 +4,7 @@
  * kind once into a sheet of its own, with its own depth. The finished picture
  * then takes its place in the street like a house. */
 #include "render/rides.h"
+#include "render/patchy.h"
 
 #include <math.h>
 #include <rlgl.h>
@@ -125,9 +126,14 @@ static bool near_view(const Game *g, const Ride *ride)
 
 void pose_rides(const Game *g, const Art *art)
 {
-    if (g->mode != STORY) return;
+    if (g->mode != STORY && !g->elsewhere) return;
     Cast *cast = art->cast;
     bool seen[RIDE_KINDS] = {false};
+    for (int i = 0; g->elsewhere && i < g->elsewhere->thing_count; ++i) {
+        if (g->elsewhere->things[i].kind != PATCHY_RIDE) continue;
+        const Ride *ride = patchy_ride(&g->elsewhere->things[i]);
+        seen[ride->kind] = seen[ride->kind] || near_view(g,ride);
+    }
     for (size_t i = 0, n = city_ride_count(g->city); i < n; ++i) {
         const Ride *ride = city_ride(g->city,i);
         seen[ride->kind] = seen[ride->kind] || near_view(g,ride);
