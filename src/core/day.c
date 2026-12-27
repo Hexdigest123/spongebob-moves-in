@@ -875,6 +875,8 @@ bool day_learned(const FirstDay *day, int product)
 {
     for (int i = 0; i < LESSONS; ++i)
         if (product > 0 && day->learned[i] == product) return true;
+    for (int food = FIRST_DISH; food < FOOD_COUNT; ++food)
+        if (recipes[food].did == product) return dish_learned(day,food);
     return false;
 }
 
@@ -2251,14 +2253,15 @@ bool meal_stock_only(int food)
            food == BANANA_BREAD || (recipe_drink(food) && food != APPLE_JUICE && food != ORANGE_JUICE);
 }
 
-static int next_meal(const FirstDay *day, int who, unsigned *seed, bool expired)
+// Replace the previous meal after a timeout or a lesson. Otherwise a regular
+// Toast roll could trigger the next lesson immediately.
+static int next_meal(const FirstDay *day, int who, unsigned *seed, bool replace)
 {
     int lesson = day_lesson(day,who), previous = day->wishes[who].food;
-    if (lesson >= 0 && (!expired || previous != LESSON_WISH)) {
-        // Someone can have several later dishes to share, so they eat something else in between.
-        // Their second Kelp Shake has to come in time and goes first.
-        if (!late_dish(lesson) || (previous != LESSON_WISH && !day->shake_window[who])) return LESSON_WISH;
-    }
+    // A second Kelp Shake has to come in time and goes before later lessons.
+    if (late_dish(lesson) && previous == LESSON_WISH) replace = true;
+    if (lesson >= 0 && (!replace || previous != LESSON_WISH) &&
+        (!late_dish(lesson) || !day->shake_window[who])) return LESSON_WISH;
     int demand[FAMILIES] = {0}, repeats[FOOD_COUNT] = {0};
     for (int i = 0; i < RESIDENT_COUNT; ++i) {
         if (i == who || !day_present(day,i)) continue;
@@ -2293,7 +2296,7 @@ static int next_meal(const FirstDay *day, int who, unsigned *seed, bool expired)
             if (food == previous) w = w*3/4;
             if (repeats[food] >= 3) w = w*3/4;
         }
-        if (expired && food == previous) w = 0;
+        if (replace && food == previous) w = 0;
         weights[food] = w;
         total += w;
     }
@@ -2383,7 +2386,7 @@ bool day_deliver(FirstDay *day, int who, int served, Payout *paid)
         ++day->growth_orders;
     w->wait = (fullness[w->food] + 1 + (int)roll(&seed, 3)) * SIM_HZ;
     day->wish_age[who] = 0;
-    w->food = next_meal(day, who, &seed,false);
+    w->food = next_meal(day, who, &seed,lesson >= 0);
     day->random = seed;
     if (paid) *paid = p;
     return true;

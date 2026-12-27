@@ -610,6 +610,36 @@ happens on delivery, independently of journal claims. Completed goals
 count even if they precede earlier claims. Collect the five rewards in
 order. The pantry locates ingredients and dishes on the map.
 
+**More Toast lessons (HEX-786, HEX-160):** once Sea Sir Salad is learned,
+serve plain Toast on request to the teachers below. The kitchen must be
+open and its ingredients unlocked. The two original lessons come first,
+including in older towns. Each neighbor offers the first available recipe
+on their own list. Finish a Kelp Shake tasting first. Between lessons the
+teacher asks for something else. A missed lesson can return.
+
+| Teacher | Dish | Kitchen | Time | Cooking XP | Wish coins |
+|---|---|---|---:|---:|---:|
+| SpongeBob | Cubed Ketchup Kabobs | Krusty Krab | 30 min | 18 | 50 |
+| Dave | Crying Johnny | Krusty Krab | 4 min | 12 | 61 |
+| Mr. Krabs | Dutchman's Double | Krusty Krab | 10 min | 16 | 79 |
+| Squidward | Tomato Bisque | Krusty Krab | 24 h | 43 | 231 |
+| Squidward | Barnacle Bruschetta | Krusty Krab | 15 min | 16 | 56 |
+| Larry | Seaweed Salad | Krusty Krab | 5 min | 12 | 63 |
+| Patrick | Veggie Patty | Krusty Krab | 90 s | 10 | 34 |
+| Patrick | Wannanana | Juice Bar | 5 min | 14 | 87 |
+| Patrick | Lemon Gelato | Ice Cream Shop | 15 min | 17 | 91 |
+| Plankton | Krabby Klone | Chum Bucket | 24 h | 24 | 67 |
+
+Use **I → Recipe book** for lesson hints. Each new recipe other than Veggie
+Patty needs spare stock before a Story resident can request it. Civilians
+can ask for all nine non-chum dishes using spare portions. Only Plankton
+and his robots eat Krabby Klones. The desktop payout doubles the ingredient
+cost: 5 + 1½ + 4 + 1 + 20 + 2 = 33½ coins. A Klone keeps them full for
+48 production minutes. Squidward refuses every patty, including Crying Johnny.
+Sailor’s Surprise (2 Krabby Patties + 4 kelp, 60 s, 18 XP, 120 wish coins)
+is hidden until the Navy Uniform story calls `dish_learn(day,SAILORS_SURPRISE)`.
+It has no ordinary teacher, wish roll or civilian order.
+
 **Grill and Bakery specials:** serve Mr. Krabs his Toast wish to learn
 Croutons. The following two finished dishes also require that discovery.
 Their ingredients unlock independently, and only collected stock beyond
@@ -2406,6 +2436,7 @@ product 14. `Resources.csv` lists kelp as non-consumable with Reward Gold 38.
 | Perfume Shop and Capsize For Her | `assets/moves-in/shared/frames/building/PerfumeShop.png`, `assets/moves-in/shared/frames/debrisdeco/Perfume2.png`, `assets/moves-in/audio/effects/Spritz.wav`, `src/render/{sprites,signage,lighting}.c`. Sources: `assets/moves-in/source/obb/assets/Spreadsheets/export/{Shops,ItemIdentities,ProductionSlots,Recipes,Resources,Wishtables}.csv` (1057, 70001, tables 8 and 20). | HEX-276 |
 | Gift production, delivery, staging and BBE7 | `src/{catalog.h,catalog.c,game.h,audio.h,story.c}`, `src/core/{gifts.c,day.c,day.h,day_save.c,level.c,production.c,production.h,selling.c}`, `src/platform/{input,loop,mixer}.c`, `src/render/actors.c`, `src/ui/{wishes,recipes,production,neighborhood,pickups,activities}.c`, `tests/{gifts,pantry,production}_test.c`, `docs/{runtime-assets.tsv,progression.html}`, `packaging/controls.txt`, `CMakeLists.txt`. Story-only pot and perfume kinds 97–98, lots 42–49. | HEX-273, HEX-276 |
 | Lunch for Two repeatable requests and BBE6 | `src/core/{day.h,day.c,day_save.c,quests.h,quests.c}`, `src/{game.h,story.c}`, `src/ui/{tasks,wishes}.c`, `tests/requests_test.c`, `CMakeLists.txt`, `docs/progression.html`, `packaging/controls.txt`. Adapted from `assets/moves-in/source/obb/assets/Spreadsheets/export/{AutoQuest,AutoQuestCategories,AutoQuestDialog}.csv` (Fast Food 8: two servings, guest pool and 1.1× coins; desktop pairs actual wishes and gives 10 bonus XP). | HEX-259 |
+| Ten Toast recipes, Banana Ice Cream wishes and the Navy Uniform recipe | `src/core/{dishes.c,dishes.h,production.c,production.h,preferences.c,day.h,day.c,day_parts.c,day_save.c,selling.c,civilian_wishes.c,city_internal.h,counter.c}`, `src/{game.h,story.c,restaurant.c,city_menu.c}`, `src/ui/{counter.c,menus.c,production.c,recipes.c,story.c,widgets.h,wishes.c}`, `src/render/{sprites,meal}.c`, `tests/{dish_town.h,dish_save_test.c,dishes_test.c}`, `CMakeLists.txt`. `assets/moves-in/shared/frames/debrisdeco/{TomatoBisque,Dutchman'sDouble,SeaweedSalad,CryingJohnny,Bruschetta,VeggiePatty,KetchupCubeSkewer,KrabbyKlone,WanananaSmoothie,LemonGelatoIceCream,SailorsSurprise}.png` in saved food order 40–50. Source: `assets/moves-in/source/obb/assets/Spreadsheets/export/{Recipes,Resources,Wishtables}.csv`, `docs/runtime-assets.tsv`. | HEX-786, HEX-160 |
 | Potato, Kelp Fries and the Bakery dessert chain | `assets/moves-in/shared/frames/debrisdeco/{potato,Potato_Seeded,Potato_HalfGrown,Potato_FullGrown,KelpFries,SpongeCakeSquareBake,BananaBananaBread}.png`, `src/core/{production.h,production.c,preferences.c,selling.c,day.h,day.c,day_save.c}`, `src/render/sprites.c`, `src/ui/{production.c,recipes.c,story.c,tasks.c,widgets.h,wishes.c}`, `tests/{requests,production,preferences,pantry}_test.c`, `docs/{runtime-assets.tsv,progression.html}`, `packaging/controls.txt`. Source: `assets/moves-in/source/obb/assets/Spreadsheets/export/{Recipes,Resources,Wishtables}.csv` (recipes 1002, 18, 80015, 80000; tables 14, 1, 2, 19). | HEX-264 |
 | Town treasure chest | `assets/moves-in/shared/frames/debrisdeco/TreasureChest_Closed.png`, `src/render/{art.h,sprites.c}`, `docs/runtime-assets.tsv` | HEX-282 |
 | Loose driftwood, resource 9004 | `assets/moves-in/shared/frames/debrisdeco/Driftwood.png`, `src/render/{art.h,sprites.c}`, `docs/runtime-assets.tsv` | HEX-306 |

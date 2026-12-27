@@ -1,0 +1,322 @@
+/* HEX-786, HEX-160: go from the Toast lessons to the actual kitchen, book,
+ * counter and tray buttons. The save combinations live in dish_save_test.c. */
+#include "dish_town.h"
+#include "core/dishes.h"
+#include "core/outfits.h"
+#include "core/preferences.h"
+#include "core/selling.h"
+#include "editor.h"
+#include "ui/widgets.h"
+
+static Game game;
+static Art art;
+
+static void setup(FirstDay d)
+{
+    game_init(&game);
+    game.mode = STORY;
+    game.day = d;
+    story_camera(&game.camera);
+    CHECK(day_valid(&d) && day_town(&d,&game.town));
+    story_neighbors(&game);
+}
+
+static void give(FirstDay *d, int who)
+{
+    Wish *w = &d->wishes[who];
+    w->wait = 0;
+    if (!d->kitchen.stock[w->food]) d->kitchen.stock[w->food] = 1;
+    CHECK(day_deliver(d,who,w->served,NULL) && day_valid(d));
+}
+
+static void drag(int who, int food)
+{
+    FirstDay *d = &game.day;
+    CHECK(day_hungry(d,who) && d->wishes[who].food == food);
+    d->kitchen.stock[food] = 1;
+    tray_reveal(&game,food);
+    game.pointer = meal_center(&game,food);
+    Action button = menus(&game,&art,false);
+    CHECK(button.type == ACT_MEAL && button.value == food);
+    editor_action(&game,button);
+    CHECK(game.drag_food == food);
+    story_drop(&game,who);
+    CHECK(!d->kitchen.stock[food] && game.meals[who].food == food && game.meals[who].left == MEAL_TICKS);
+    CHECK(game.cue == (recipe_drink(food) ? CUE_DRINK : CUE_FEED) && day_valid(d));
+}
+
+static void lessons(void)
+{
+    FirstDay d = dish_town();
+    d.learned[0] = d.learned[1] = d.croutons_made = 0;
+    CHECK(day_lesson(&d,KRABS) == CROUTONS && day_lesson(&d,PATRICK) < 0);
+    d.learned[0] = recipes[CROUTONS].did;
+    CHECK(day_lesson(&d,SPONGEBOB) < 0);
+    d.croutons_made = 1;
+    CHECK(day_lesson(&d,SPONGEBOB) == SEA_SIR_SALAD && day_lesson(&d,KRABS) < 0);
+    d.learned[1] = recipes[SEA_SIR_SALAD].did;
+    CHECK(!d.dishes && day_valid(&d));
+    const struct { int who, food; } order[] = {
+        {SQUIDWARD,TOMATO_BISQUE}, {PATRICK,VEGGIE_PATTY}, {PATRICK,WANNANANA},
+        {KRABS,DUTCHMANS_DOUBLE}, {DAVE,CRYING_JOHNNY}, {SPONGEBOB,KETCHUP_KABOBS},
+        {SQUIDWARD,BRUSCHETTA}, {LARRY,SEAWEED_SALAD}, {PATRICK,LEMON_GELATO}, {PLANKTON,KRABBY_KLONE}
+    };
+    for (size_t i = 0; i < sizeof order/sizeof *order; ++i) {
+        int who = order[i].who, food = order[i].food;
+        Wish *w = &d.wishes[who];
+        CHECK(dish_teacher(food) == who && day_lesson(&d,who) == food && !day_recipe(&d,food));
+        if (w->food != TOAST) give(&d,who);
+        CHECK(w->food == TOAST);
+        w->wait = 0;
+        d.wish_age[who] = WISH_TICKS-1;
+        CHECK(day_wish_step(&d,1) == (1u<<who) && w->food != TOAST && !day_recipe(&d,food));
+        give(&d,who);
+        CHECK(w->food == TOAST);
+        w->wait = 0;
+        for (unsigned seed = 1; seed <= 64; ++seed) {
+            FirstDay trial = d;
+            trial.random = seed;
+            give(&trial,who);
+            CHECK(trial.wishes[who].food != TOAST && day_recipe(&trial,food));
+        }
+        setup(d);
+        drag(who,TOAST);
+        CHECK(game.discovery == food && game.discovery_ticks == 5*SIM_HZ);
+        d = game.day;
+        CHECK(day_learned(&d,recipes[food].did) && day_recipe(&d,food));
+    }
+    for (int who = 0; who < RESIDENT_COUNT; ++who) CHECK(day_lesson(&d,who) < 0);
+    CHECK(dish_secret(&d,SAILORS_SURPRISE) && dish_teacher(SAILORS_SURPRISE) < 0);
+}
+
+// Patrick's next dish becomes possible with bananas. A level gained from
+// serving ordinary Toast must not teach the recipe retroactively.
+static void level_up(void)
+{
+    FirstDay d;
+    Town t;
+    day_init(&d);
+    d.sectors = 0xffff;
+    d.kitchen.coins = 50000;
+    CHECK(day_town(&d,&t) && day_build(&d,&t,(Object){PINEAPPLE,11,22}));
+    d.harvests = 63;
+    d.kitchen.stock[BURGER] = 1;
+    CHECK(day_build(&d,&t,(Object){DAVE_HOME,20,21}) && day_deliver(&d,DAVE,0,NULL));
+    CHECK(day_build(&d,&t,(Object){BAKERY,20,9}) && day_clear(&d,(Cell){26,9},0));
+    const int sites[] = {MOAI,ROCK_HOME,NET_STORE,MARKET,JUICE_BAR};
+    for (size_t i = 0; i < sizeof sites/sizeof *sites; ++i) put(&d,sites[i]);
+    d.learned[0] = recipes[CROUTONS].did;
+    d.learned[1] = recipes[SEA_SIR_SALAD].did;
+    d.croutons_made = d.wishes[KRABS].served = d.wishes[SPONGEBOB].served = 1;
+    d.kitchen.xp = 1874;
+    CHECK(dish_learn(&d,VEGGIE_PATTY) && !dish_learn(&d,WANNANANA));
+    d.wishes[PATRICK] = (Wish){TOAST,0,1};
+    setup(d);
+    CHECK(day_lesson(&game.day,PATRICK) < 0);
+    drag(PATRICK,TOAST);
+    d = game.day;
+    CHECK(town_level(d.kitchen.xp).number == 8 && !game.discovery_ticks && !day_recipe(&d,WANNANANA));
+    CHECK(day_lesson(&d,PATRICK) == WANNANANA && d.wishes[PATRICK].food != TOAST);
+    give(&d,PATRICK);
+    CHECK(d.wishes[PATRICK].food == TOAST);
+    give(&d,PATRICK);
+    CHECK(day_recipe(&d,WANNANANA));
+}
+
+static void tasting(void)
+{
+    FirstDay d = dish_town();
+    d.shakes_made += 2;
+    d.kitchen.stock[KELP_SHAKE] = 2;
+    d.wishes[PATRICK].food = KELP_SHAKE;
+    give(&d,PATRICK);
+    CHECK(d.shake_window[PATRICK] && d.wishes[PATRICK].food != TOAST);
+    give(&d,PATRICK);
+    CHECK(d.wishes[PATRICK].food == KELP_SHAKE);
+    give(&d,PATRICK);
+    CHECK(d.fur_ticks[PATRICK] && d.wishes[PATRICK].food == TOAST);
+}
+
+static void learn_menu(FirstDay *d)
+{
+    for (int food = FIRST_DISH; food <= LEMON_GELATO; ++food) CHECK(dish_learn(d,food));
+}
+
+static void wishes(void)
+{
+    FirstDay d = dish_town();
+    learn_menu(&d);
+    CHECK(dish_learn(&d,SAILORS_SURPRISE));
+    CHECK(preference_weight(SQUILLIAM,BURGER) == 719999 && unit_accepts_food(resident_unit(SQUILLIAM),BURGER));
+    CHECK(!preference_weight(MARTHA,JELLY_PATTY) && unit_accepts_food(resident_unit(MARTHA),JELLY_PATTY));
+    const int patties[] = {BURGER,JELLY_PATTY,DUTCHMANS_DOUBLE,CRYING_JOHNNY,VEGGIE_PATTY,SAILORS_SURPRISE};
+    for (size_t i = 0; i < sizeof patties/sizeof *patties; ++i)
+        CHECK(!unit_accepts_food(resident_unit(SQUIDWARD),patties[i]));
+    for (int who = 0; who < RESIDENT_COUNT; ++who) {
+        int unit = resident_unit(who);
+        bool chum = who == PLANKTON || is_bot(who);
+        CHECK(unit_accepts_food(unit,BANANA_ICE) == (who == BILL));
+        CHECK(unit_accepts_food(unit,KRABBY_KLONE) == chum);
+        CHECK(!chum || !unit_accepts_food(unit,VEGGIE_PATTY));
+        CHECK(!preference_weight(who,SAILORS_SURPRISE));
+        CHECK(unit_accepts_food(unit,SAILORS_SURPRISE) == (who == KRABS));
+    }
+    CHECK(meal_coins(KRABBY_KLONE) == 67 && meal_fullness(KRABBY_KLONE) == 2880*SIM_HZ);
+    CHECK(meal_coins(BANANA_ICE) == 88 && stock_limit(BANANA_ICE,1) == 20);
+    CHECK(recipes[TOMATO_BISQUE].seconds == 86400 && recipes[KRABBY_KLONE].seconds == 86400);
+    CHECK(recipe_drink(WANNANANA) && !recipe_drink(LEMON_GELATO));
+    // Let each eligible diner roll with an empty pantry, then with one serving.
+    // A queued wish for that serving must block every subsequent roll.
+    for (int food = BANANA_ICE; food <= LEMON_GELATO; ++food) {
+        if (food != BANANA_ICE && !late_dish(food)) continue;
+        CHECK(meal_stock_only(food) == (food != VEGGIE_PATTY));
+        int first = -1;
+        for (int who = 0; who < RESIDENT_COUNT; ++who) {
+            if (!preference_weight(who,food)) continue;
+            for (int stock = 0; stock <= 2; ++stock) {
+                if (stock == 2 && first < 0) continue;
+                bool seen = false;
+                for (unsigned seed = 1; seed <= 512; ++seed) {
+                    FirstDay trial = d;
+                    trial.random = seed;
+                    trial.kitchen.stock[food] = stock > 0;
+                    if (stock == 2) trial.wishes[first] = (Wish){food,1,1};
+                    trial.wishes[who].food = TOAST;
+                    ++trial.kitchen.stock[TOAST];
+                    CHECK(day_deliver(&trial,who,trial.wishes[who].served,NULL));
+                    CHECK(trial.wishes[who].food != SAILORS_SURPRISE);
+                    if (trial.wishes[who].food == food) seen = true;
+                }
+                bool blocked = stock == 2 && (meal_stock_only(food) || recipe_drink(food));
+                CHECK(seen == (!blocked && (stock || !meal_stock_only(food))));
+            }
+            if (first < 0) first = who;
+        }
+        CHECK(first >= 0);
+        d.wishes[first].food = food;
+        setup(d);
+        drag(first,food);
+        d.wishes[first].food = first_meal(first);
+    }
+}
+
+static void click(ActionType type, int value)
+{
+    for (int y = 8; y < VIEW_H; y += 14)
+        for (int x = 10; x < VIEW_W; x += 32) {
+            game.pointer = (Vector2){x,y};
+            Action hit = menus(&game,&art,false);
+            if (hit.type != type || hit.value != value) continue;
+            editor_action(&game,hit);
+            return;
+        }
+    fprintf(stderr,"Missing button %d:%d in panel %d\n",type,value,game.panel);
+    exit(EXIT_FAILURE);
+}
+
+static void visit(int kind)
+{
+    CHECK(game.panel == NO_PANEL);
+    for (int i = 0; i < game.town.count; ++i)
+        if (game.town.objects[i].kind == kind) {
+            story_click(&game,i);
+            CHECK(game.panel == PRODUCTION_PANEL);
+            return;
+        }
+    CHECK(false);
+}
+
+static void pages(void)
+{
+    setup(dish_town());
+    const char *path = "dish-menu-test.town1";
+    remove(path);
+    FirstDay *d = &game.day;
+    game.city = dish_city(d,&game.town,path);
+    learn_menu(d);
+    int items[PANTRY_ITEMS];
+    CHECK(book_items(d,items) == FOOD_COUNT-1 && items[FOOD_COUNT-2] == LEMON_GELATO);
+    CHECK(!sale_price(d,SAILORS_SURPRISE) && meal_center(&game,SAILORS_SURPRISE).x < 0);
+    editor_action(&game,(Action){ACT_PANTRY,0});
+    click(ACT_RECIPES,0);
+    click(ACT_BOOK_PAGE,1);
+    click(ACT_BOOK_SELECT,recipes[KETCHUP_KABOBS].did);
+    CHECK(game.recipe_page == 1);
+    click(ACT_BOOK_PAGE,2);
+    click(ACT_BOOK_SELECT,recipes[LEMON_GELATO].did);
+    editor_action(&game,(Action){ACT_BOOK_SELECT,recipes[SAILORS_SURPRISE].did});
+    CHECK(game.book_product == recipes[LEMON_GELATO].did);
+    click(ACT_CLOSE,0);
+    click(ACT_CLOSE,0);
+
+    // The last of the fourteen grill rows starts a real job.
+    CHECK(kitchen_recipes(d,GRILL,items) == 14 && items[13] == KETCHUP_KABOBS);
+    d->kitchen.stock[KETCHUP] = 4;
+    visit(KRUSTY_KRAB);
+    CHECK(game.recipe_page == 1);
+    click(ACT_DISH_PAGE,0);
+    CHECK(game.recipe_page == 0);
+    click(ACT_DISH_PAGE,1);
+    editor_action(&game,(Action){ACT_DISH_PAGE,2});
+    CHECK(game.recipe_page == 1);
+    click(ACT_START_JOB,KETCHUP_KABOBS);
+    CHECK(d->kitchen.jobs[job_slot(GRILL,0)].food == KETCHUP_KABOBS);
+    CHECK(day_production_step(d,1800*SIM_HZ,false));
+    click(ACT_COLLECT,job_slot(GRILL,0));
+    CHECK(d->kitchen.stock[KETCHUP_KABOBS] == 1);
+    click(ACT_COUNTER,COUNTER_GRILL);
+    CHECK(game.panel == COUNTER_PANEL && !game.counter_page);
+    click(ACT_DISH_PAGE,1);
+    CHECK(game.counter_page == 1);
+    click(ACT_COUNTER_STOCK,KETCHUP_KABOBS);
+    click(ACT_COUNTER_CONFIRM,game.counter.serial);
+    CHECK(counter_held(game.city,KETCHUP_KABOBS) == 1 && game.counter_page == 1);
+    click(ACT_COUNTER_WITHDRAW,KETCHUP_KABOBS);
+    click(ACT_COUNTER_CONFIRM,game.counter.serial);
+    CHECK(d->kitchen.stock[KETCHUP_KABOBS] == 1 && !counter_held(game.city,KETCHUP_KABOBS));
+    click(ACT_CLOSE,0);
+    click(ACT_CLOSE,0);
+    visit(JUICE_BAR);
+    CHECK(kitchen_recipes(d,JUICER,items) == 7 && items[6] == WANNANANA);
+    click(ACT_COUNTER,COUNTER_JUICE);
+    click(ACT_DISH_PAGE,1);
+    CHECK(game.counter_page == 1 && counter_dishes(d,COUNTER_JUICE,items) == 7);
+    click(ACT_CLOSE,0);
+    click(ACT_CLOSE,0);
+
+    // Only the explicit navy lesson can reveal the last recipe. No civilian
+    // counter, ordinary wish or festival can request it, even with stock.
+    CHECK(outfit_earn(d,OUTFIT_NAVY) && outfit_wear(d,KRABS,OUTFIT_NAVY));
+    CHECK(dish_secret(d,SAILORS_SURPRISE) && dish_learn(d,SAILORS_SURPRISE));
+    CHECK(!dish_secret(d,SAILORS_SURPRISE) && book_items(d,items) == FOOD_COUNT);
+    CHECK(kitchen_recipes(d,GRILL,items) == 15 && items[14] == SAILORS_SURPRISE);
+    CHECK(!counter_accepts(d,COUNTER_GRILL,SAILORS_SURPRISE) && !civilian_food(d,SAILORS_SURPRISE));
+    d->kitchen.stock[SAILORS_SURPRISE] = 1;
+    CHECK(!(civilian_menu(game.city,NULL) >> SAILORS_SURPRISE & 1));
+    visit(KRUSTY_KRAB);
+    click(ACT_DISH_PAGE,2);
+    CHECK(game.recipe_page == 2);
+    click(ACT_CLOSE,0);
+    editor_action(&game,(Action){ACT_PANTRY,0});
+    click(ACT_RECIPES,0);
+    click(ACT_BOOK_PAGE,1);
+    click(ACT_BOOK_PAGE,2);
+    click(ACT_BOOK_SELECT,recipes[SAILORS_SURPRISE].did);
+    click(ACT_BOOK_LINK,recipes[BURGER].did);
+    CHECK(!game.book_page && !game.recipe_page);
+    click(ACT_BOOK_BACK,0);
+    CHECK(game.book_page == 2 && game.recipe_page == 2);
+    city_free(game.city);
+    game.city = NULL;
+    CHECK(!remove(path));
+}
+
+int main(void)
+{
+    lessons();
+    level_up();
+    tasting();
+    wishes();
+    pages();
+    return 0;
+}
