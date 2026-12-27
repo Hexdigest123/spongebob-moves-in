@@ -1598,6 +1598,8 @@ void walk_layout_changed(Game *g, int changed_kind)
     for (int i = 0; i < RESIDENT_COUNT; ++i)
         if (g->walkers[i].lagoon_guest) stage_lagoon(g,i);
     gary_layout_changed(g);
+    // The marks may have moved or disappeared while the music kept playing.
+    if (g->duel.plan) duel_watch(g);
 }
 
 static void start_exit(Game *g, int who)
@@ -2405,9 +2407,11 @@ static void advance(Game *g, int who, int trip, bool working)
             // A normal shoulder pass could carry the march out of its lane.
             if (other >= 0 && (marching || !pass_neighbor(g,who,patrol))) {
                 if (w->phase == RETURN_HOME) {
-                    // Someone may now be standing on the planned stair. A
-                    // local pass can't rejoin a route whose endpoint is busy.
-                    if (w->outing_delay >= SIM_HZ ||
+                    // A local pass may be unable to rejoin beyond a reserved
+                    // mark. Replan to the station before waiting out the show.
+                    bool stage = duelist(other) && g->walkers[other].spar_reserved && day_dueling(&g->day);
+                    if ((stage && !expanded(g) && who != PLANKTON) ||
+                        w->outing_delay >= SIM_HZ ||
                         (use_door_route(&g->day,who) && (working ? day_job(&g->day,who).ticks > SIM_HZ :
                                                      -g->day.visits[who] > 4*SIM_HZ))) {
                         Destination station = destination(g,who);

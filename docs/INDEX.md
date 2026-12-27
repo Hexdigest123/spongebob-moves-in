@@ -268,7 +268,7 @@ players place, move and put away prizes for free: on the map, on outer City
 land and on boardwalk planks. The first copy won is placed first. A town
 holds 256 prizes (`PRIZE_LIMIT`). As none ever leaves the list, `prize_win`
 returns false from then on, and the event has to give something else.
-The first clarinet duel hands out the Record Player if there's room.
+Each clarinet duel checks for room until the town owns a Record Player.
 To add a kind, give it a footprint, name and picture in `src/catalog.c` and a row in
 `src/core/prize_kinds.c`.
 `catalog_flippable` or `catalog_rotatable` decides whether it can be turned.
@@ -893,15 +893,19 @@ fly on and fade. An open panel or a camera elsewhere changes nothing.
 Up to four strollers who come within three to six cells stop to listen. Nobody
 is sent there. A job or rent takes them away at once. The critic can't
 join during an inspection. Listeners in a commuter's path step aside and
-can listen again from there. No random street event starts meanwhile.
+can listen again from there. If a layout change moves the show, anyone
+outside the new three-to-six-cell range walks on. Without reserved marks
+the whole audience leaves. No random street event starts meanwhile.
 
 The result waits on Squidward, in a record of its own, so both men can take
 other jobs before it's collected. Off screen, the reward moves to the bottom
 of the HUD. The pay is for the two together. The Record Player goes to
 Build → Decor → Storage if the town owns none and has a free prize slot.
-A full list still pays coins and XP. Collecting starts a three-minute pause (nine
-seconds at 20×). After a reload the show goes on at its tick, and the time
-away counts. Only the walk to the marks waits for the player.
+A full list still pays coins and XP and shows “No room for the Record Player.”
+The next claim checks ownership and space again. Placing prizes never frees
+a slot. Collecting starts a three-minute pause (nine seconds at 20×). After
+a reload the show goes on at its tick, and the time away counts. Only the walk
+to the marks waits for the player.
 
 **Police Station:** level 4 (475 XP) and an open Bakery unlock the supplied
 3×3 building in B → Services. Price: 600 coins. The desktop build takes
@@ -2569,7 +2573,8 @@ product 14. `Resources.csv` lists kelp as non-consumable with Reward Gold 38.
 | Skeletal models, animation sampling and rendering | `tools/rigs/{model,curves,export}.py`, `assets/desktop/rigs/`, `src/render/{rig_data.h,rig_data.c,rig_mood.c,actors.c,art.h,sprites.c,town.c,routines.c,walk.c,meal.c}`, `src/game.h`, `src/platform/loop.c`, `src/ui/{fields,work}.c`, `tests/rig_data_test.c`. See **Character models** below. | HEX-73, HEX-227–232 |
 | Karate travel, concurrency, rewards and menus | `src/core/{day.h,work.c,day_save.c}`, `src/render/{walk.h,walk.c,actors.c,routines.c,landscape.c}`, `src/{game.h,story.c}`, `src/ui/{work,activities,fields,fishing,wishes}.c`, `tests/{activities,work,commute,day_save}_test.c` | HEX-117, HEX-241–245 |
 | Clarinet duel between Squidward and Squilliam: the show | `src/render/{duel.h,duel.c,duel_notes.c,actors.c,town.c}`, `src/{game.h,ui/wishes.c}`, `tests/duel_test.c`, `CMakeLists.txt`. Every pose, face, note and pause follows from one tick count and a `DuelPlan`; `duel_show` lasts 1,335 ticks, the same as `DUEL_TICKS` in `src/core/day.h`. Both play the parade's clarinet, and `draw_note` draws the notes of both shows. `duel_hold` counts the ticks of a stop, for the notes that fly on. | HEX-324, [HEX-117](https://linear.app/hexdigest/issue/HEX-117) |
-| Clarinet duel: rules, `DUEL`, marks, audience and menus | `src/core/{day.h,day.c,work.c,day_parts.c,elapsed.c}`, `src/render/{walk.c,walk.h,encounters.c,encounters.h}`, `src/{game.h,story.c,editor.h}`, `src/ui/{work,activities,tiki}.c`, `src/platform/{loop,input}.c`, `tests/{duel_rules,duel_play}_test.c`, `CMakeLists.txt`, `packaging/controls.txt`, `docs/progression.html`. `FirstDay.duel` holds the clock, which runs in `walk_step`. Call `duel_sync` after any other change to it. The marks are the first cell of either home + (1,3) and + (3,1), whichever way it faces, or the nearest such pair. The cell between them stays free for the notes. `duel_watch` picks the audience. In `advance`, `duel_excuse` checks four steps ahead before a detour. `step_aside` moves a listener clear of the route. `overtaken` checks that Mr. Krabs arrives within 15 seconds and Patrick resumes listening. | HEX-324 |
+| Clarinet duel: rules, `DUEL`, marks, audience and menus | `src/core/{day.h,day.c,work.c,day_parts.c,elapsed.c}`, `src/render/{walk.c,walk.h,encounters.c,encounters.h}`, `src/{game.h,story.c,editor.h}`, `src/ui/{work,activities,tiki}.c`, `src/platform/{loop,input}.c`, `tests/{duel_rules,duel_play}_test.c`, `CMakeLists.txt`, `packaging/controls.txt`, `docs/progression.html`. `FirstDay.duel` holds the clock, which runs in `walk_step`. Call `duel_sync` after any other change to it. The marks are the first cell of either home + (1,3) and + (3,1), whichever way it faces, or the nearest such pair. The cell between them stays free for the notes. | HEX-324 |
+| Duel traffic and audience | `src/render/{walk,encounters}.c`, `tests/duel_play_test.c`. `duel_watch` checks `within_earshot` on entry, each tick and after layout edits. In `advance`, `duel_excuse` looks four steps ahead and `step_aside` moves a listener clear. If a local pass fails at a reserved duelist, original-town commuters except Plankton replan to the station. `overtaken` keeps the 15 s deadline. `past_stage` and `moved_audience` cover seed 2936 at both speeds. | HEX-324 |
 | Duel with outfits and other jobs | `src/core/work.c`, `src/render/{encounters,actors,outfit_art}.c`, `src/ui/{activities,work}.c`, `tests/{duel_rules,duel_play}_test.c`. Use `day_job` for the tuxedo search and the inspection. The duel's own result can wait through either. The timer and detached reward use `ui_person` and `picture_face`. Tests cover the five save parts together with 256 prizes, the search and its claim, the critic, fishing, karate and a duel claim after panning away. | HEX-324, HEX-279, HEX-300, HEX-600 |
 | Clarinet duel: sound | `src/platform/{mixer.c,mixer.h}`, `src/render/duel.{c,h}` (`duel_sound`), `tests/duel_audio_test.c`, `CMakeLists.txt`. The phrases last 90, 75, 60 and 50 ticks: `clarinet.wav` at 1, 1.2, 1.5 and 1.8 times its speed, Squidward's always × .97 except in the finale. `clean_note` holds the A sharp from the recording for 2.9 s by looping its steady middle. The test mixes the show into a buffer and checks levels against the parade, lengths, the seams of the loop, pauses, mute and leaving the town. It opens no device. | HEX-324 |
 | Pictures and film of the clarinet duel, for review only | `tests/duel_preview.c`, `CMakeLists.txt`. `ninja duel-preview` builds it by name; CTest doesn't run it and no package holds it. `--play FOLDER` plays a Story duel through the menus. `--wardrobe FOLDER` shows the tuxedo, Navy uniform, Santa suit, zoom limits and offscreen claim. Both run hidden without an audio device. The full set of prize comparisons uses the supplied library from the CMake path `TOWN_LIBRARY`, by default `assets/moves-in`. | HEX-324 |

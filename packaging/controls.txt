@@ -291,8 +291,10 @@ minutes. Once Bill has stopped by, the town is saved as BBEF. Back up first as a
 Click Squilliam > Clarinet duel, or Squidward > Clarinet parade > With Squilliam.
 Both must be free. Collect any tuxedo search first. They play for 45 seconds,
 also at 20x. Collect 12 coins and 6 XP on Squidward or at the bottom of the
-screen if he's out of view. The first duel also wins the Record Player if
-there's room in Storage. Play again after 3 minutes (9 seconds at 20x).
+screen if he's out of view. You also win one Record Player if you own none
+and have a free prize slot. A full list still pays coins and XP. Every duel
+checks again. Placed prizes still count toward the 256-prize limit.
+Play again after 3 minutes (9 seconds at 20x).
 A town with a duel or a prize is saved as BBF1. Back up first as above.
 Click SpongeBob or Squidward > Outfits to change their clothes. It's free at
 any time, even during a job. Locked outfits show what's missing. Keys 1-9 pick

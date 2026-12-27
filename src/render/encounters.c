@@ -302,32 +302,38 @@ static bool stays(const Game *g, int who)
                                  !day_working(&g->day,who) && day_trip(&g->day,who) < 0);
 }
 
+static bool within_earshot(const Walker *w, Vector2 notes)
+{
+    float distance = hypotf(w->position.x-notes.x,w->position.y-notes.y);
+    return distance >= 3 && distance <= 6;
+}
+
 // Four passers-by at most stop where they are, three to six cells from the notes.
 // Nobody is sent there, and nobody has to stay.
 void duel_watch(Game *g)
 {
-    enum { CROWD = 4, NEAR = 3, FAR = 6 };
+    enum { CROWD = 4 };
     Encounters *e = &g->encounters;
-    if (!g->duel.plan) {
+    const Walker *host = &g->walkers[SQUIDWARD];
+    if (!g->duel.plan || !host->spar_reserved || !g->walkers[SQUILLIAM].spar_reserved) {
         e->crowd = e->aside = 0;
         return;
     }
+    Vector2 notes = {host->spar_mark.x+1,host->spar_mark.y-1};
     int count = 0;
     for (int i = 0; i < RESIDENT_COUNT; ++i) {
         const Walker *w = &g->walkers[i];
         unsigned bit = 1u<<i;
-        if ((e->crowd & bit) && !stays(g,i)) e->crowd &= ~bit;
+        if ((e->crowd & bit) && (!within_earshot(w,notes) || !stays(g,i))) e->crowd &= ~bit;
         // Out of the way by now, or called away meanwhile.
         if ((e->aside & bit) && ((!w->remaining && !w->elapsed) || !on_walk(g,i))) e->aside &= ~bit;
         count += ((e->crowd|e->aside) & bit) != 0;
     }
-    Vector2 stage = g->walkers[SQUIDWARD].position;
     for (int i = 0; i < RESIDENT_COUNT && count < CROWD; ++i) {
         const Walker *w = &g->walkers[i];
         if (((e->crowd|e->aside) & (1u<<i)) || is_bot(i) || !at_leisure(g,i) || w->elapsed || w->passing ||
             w->arriving || w->lagoon_guest || w->approach || w->teleport || w->build_site) continue;
-        float far = hypotf(w->position.x-stage.x-1,w->position.y-stage.y+1);
-        if (far < NEAR || far > FAR) continue;
+        if (!within_earshot(w,notes)) continue;
         e->crowd |= 1u<<i;
         ++count;
     }

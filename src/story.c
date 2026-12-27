@@ -1728,8 +1728,9 @@ static void duel_action(Game *g, Action action)
         if (!day_duel_claim(d,&paid,&won)) return;
         pickup_reward(g,g->pointer,paid);
         g->cue = CUE_COLLECT;
-        editor_message(g,TextFormat(won ? "You won the Record Player! It's in Storage.   +%d coins   +%d XP" :
-                                          "Bravo!   +%d coins   +%d XP",paid.coins,paid.xp));
+        const char *message = won ? "You won the Record Player! It's in Storage." :
+                              prize_count(d,RECORD_PLAYER) ? "Bravo!" : "No room for the Record Player.";
+        editor_message(g,TextFormat("%s   +%d coins   +%d XP",message,paid.coins,paid.xp));
     }
     story_deselect(g);
     g->find_left = 0;

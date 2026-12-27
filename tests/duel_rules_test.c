@@ -119,21 +119,18 @@ static void pauses(void)
 
 static void full_hands(void)
 {
-    // No room on the list: pay coins and XP without promising a prize.
+    // The production table has just one kind. Even at capacity, the
+    // regular payout must go through exactly once and start the pause.
     FirstDay d = finished();
     bool won = true;
     Payout paid;
-    for (int i = 0; i < PRIZE_LIMIT; ++i) d.prizes[i].kind = BENCH;
-    int had = d.kitchen.coins;
-    CHECK(!day_duel_prize(&d));
-    CHECK(day_duel_claim(&d,&paid,&won) && !won && paid.coins == 12 && d.kitchen.coins == had+12);
-    CHECK(!prize_count(&d,RECORD_PLAYER) && prize_count(&d,-1) == PRIZE_LIMIT);
-    // A separate town with one slot left gets the Record Player exactly once.
-    d.prizes[PRIZE_LIMIT-1] = (Prize){0};
-    d.duel = (DuelJob){WORK_READY,0,0};
-    CHECK(day_duel_prize(&d));
-    CHECK(day_duel_claim(&d,&paid,&won) && won && d.kitchen.coins == had+24 && prize_count(&d,RECORD_PLAYER) == 1);
-    CHECK(!day_duel_prize(&d));
+    for (int i = 0; i < PRIZE_LIMIT; ++i) CHECK(prize_win(&d,RECORD_PLAYER));
+    int coins = d.kitchen.coins, xp = d.kitchen.xp;
+    CHECK(day_valid(&d) && !day_duel_prize(&d));
+    CHECK(day_duel_claim(&d,&paid,&won) && !won && paid.coins == 12 && paid.xp == 6 && !paid.jelly);
+    CHECK(d.duel.phase == WORK_IDLE && d.duel.cooldown == DUEL_PAUSE && !day_duel_claim(&d,NULL,NULL));
+    CHECK(d.kitchen.coins == coins+12 && d.kitchen.xp == xp+6);
+    CHECK(prize_count(&d,RECORD_PLAYER) == PRIZE_LIMIT && day_valid(&d));
 
     d = finished();
     d.kitchen.coins = INT_MAX-11;

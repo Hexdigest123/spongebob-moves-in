@@ -2,6 +2,7 @@
 #include "editor.h"
 #include "ui/widgets.h"
 #include "core/city_internal.h"
+#include "core/day_codec.h"
 #include "core/elapsed.h"
 #include "core/outfits.h"
 #include "core/prizes.h"
@@ -21,6 +22,10 @@ static Game game;
 static Art art;
 static FirstDay *const day = &game.day;
 static Walker *const host = &game.walkers[SQUIDWARD], *const rival = &game.walkers[SQUILLIAM];
+
+// A second registered prize lets us fill a valid town before its first win.
+// duel_rules_test and the preview use the game's own prize table.
+const bool prize_kinds[MAX_KINDS] = {[RECORD_PLAYER]=true, [BENCH]=true};
 
 static FirstDay neighbors(void)
 {
@@ -267,6 +272,40 @@ static void tuxedo(void)
     CHECK(day->duel.cooldown && day_working(day,SQUIDWARD) && outfit_worn(day,SQUIDWARD) == OUTFIT_TUXEDO);
 }
 
+static void full_storage(void)
+{
+    start();
+    for (int i = 0; i < PRIZE_LIMIT; ++i) CHECK(prize_win(day,BENCH));
+    run(DUEL_TICKS);
+    CHECK(day_valid(day) && !day_duel_prize(day) && day->duel.phase == WORK_READY);
+    int coins = day->kitchen.coins, xp = day->kitchen.xp;
+    act(ACT_DUEL_PANEL,SQUILLIAM);
+    press(ACT_DUEL_CLAIM);
+    CHECK(day->duel.phase == WORK_IDLE && day->duel.cooldown == DUEL_PAUSE);
+    CHECK(day->kitchen.coins == coins+12 && day->kitchen.xp == xp+6);
+    CHECK(strstr(game.message,"No room for the Record Player"));
+    CHECK(prize_count(day,BENCH) == PRIZE_LIMIT && !prize_count(day,RECORD_PLAYER));
+    CHECK(!day_duel_claim(day,NULL,NULL));
+
+    uint8_t bytes[DAY_SAVE_BYTES];
+    size_t size = day_encode(day,bytes);
+    CHECK(size && day_decode(day,bytes,size) && day_valid(day));
+    CHECK(day->duel.phase == WORK_IDLE && day->duel.cooldown == DUEL_PAUSE && !day_duel_claim(day,NULL,NULL));
+    CHECK(prize_count(day,BENCH) == PRIZE_LIMIT && !prize_count(day,RECORD_PLAYER));
+    CHECK(day->kitchen.coins == coins+12 && day->kitchen.xp == xp+6 && !day_duel_prize(day));
+    // Only the fixture can make room. Placing or storing never removes a prize.
+    day->prizes[PRIZE_LIMIT-1] = (Prize){0};
+    CHECK(day_valid(day) && day_duel_prize(day));
+    day_production_step(day,DUEL_PAUSE,false);
+    send();
+    meet();
+    run(DUEL_TICKS);
+    press(ACT_DUEL_CLAIM);
+    CHECK(strstr(game.message,"You won") && day->kitchen.coins == coins+24 && day->kitchen.xp == xp+12);
+    CHECK(prizes_stored(day,RECORD_PLAYER) == 1 && prize_count(day,-1) == PRIZE_LIMIT);
+    CHECK(!day_duel_prize(day) && day_valid(day));
+}
+
 /* ---- the show on the street ------------------------------------------------------- */
 
 static void clock_and_meals(void)
@@ -453,8 +492,10 @@ static void watchers(void)
     run(1);
     CHECK(crowd() == 2 && !(game.encounters.crowd & (1u << KRABS))); // Sent to work from his menu
     game.focus_left = 0;
-    // Too near or too far to stop.
-    game.encounters.crowd &= ~(1u << PATRICK);
+    // Recheck the distance even for a listener who already has a place.
+    CHECK(stand(PATRICK,2,2.9f));
+    duel_watch(&game);
+    CHECK(!(game.encounters.crowd & (1u << PATRICK)));
     CHECK(stand(PATRICK,6.5f,9));
     run(1);
     CHECK(!(game.encounters.crowd & (1u << PATRICK)));
@@ -530,6 +571,92 @@ static void other_jobs(void)
     CHECK(day->work[SANDY].phase == WORK_SPAR_READY && trip >= 0 && !day->trips[trip].ticks);
 }
 
+// Keep production, visits and moods in step with the walk, including at 20x.
+static void live(int ticks)
+{
+    while (ticks-- > 0) {
+        ++game.clock.ticks;
+        int shore = shore_reaction(&game);
+        mood_step(&game,1);
+        animate_steps(&game,1);
+        day_wish_step(day,1);
+        story_finds_step(&game,1);
+        city_street_step(game.city,1,game.fast);
+        day_advance_meal(day,1,game.fast,shore);
+        companion_step(&game,1);
+        encounter_step(&game,1);
+        story_outfits(&game);
+    }
+}
+
+static void crowded_tower(bool fast)
+{
+    open_town();
+    game.fast = fast;
+    game.walk_seed = 2936*7919;
+    story_neighbors(&game);
+    live(1120);
+    send();
+    for (int t = 0; t < 40*SIM_HZ && day->duel.phase == WORK_GOING; ++t) live(1);
+    live(160);
+    CHECK(game.duel.tick == 160 && crowd() && day_valid(day));
+}
+
+// The street route goes straight through Squidward's mark. A local pass
+// can't rejoin it, but there's a clear way to the Rock around the Tower.
+static void past_stage(bool fast)
+{
+    crowded_tower(fast);
+    Cell a = host->cell, b = rival->cell;
+    if (!fast) CHECK(a.x == 17 && a.y == 24);
+    act(ACT_WORK_PANEL,PATRICK);
+    press(ACT_WORK_START);
+    CHECK(day->work[PATRICK].phase == WORK_GOING);
+    Walker *p = &game.walkers[PATRICK];
+    bool rerouted = false;
+    while (day->work[PATRICK].phase == WORK_GOING) {
+        CHECK(game.duel.plan && host->spar_reserved && rival->spar_reserved);
+        CHECK(host->cell.x == a.x && host->cell.y == a.y && rival->cell.x == b.x && rival->cell.y == b.y);
+        bool blocked = !p->elapsed && !p->rest && p->cell.x == 16 && p->cell.y == 25 && p->remaining &&
+                       p->route[p->remaining-1].x == 17 && p->route[p->remaining-1].y == 25;
+        live(1);
+        if (blocked) {
+            CHECK(!p->passing && p->remaining && (p->route[p->remaining-1].x != 17 || p->route[p->remaining-1].y != 25));
+            rerouted = true;
+        }
+    }
+    CHECK(fast || rerouted);
+    CHECK(p->lifting && day->work[PATRICK].phase == WORK_OUTSIDE && game.duel.plan && day_valid(day));
+}
+
+static void moved_audience(bool fast)
+{
+    crowded_tower(fast);
+    unsigned old = game.encounters.crowd;
+    CHECK(crowd() == (fast ? 1 : 3));
+    int tower = day_lot_index(day,SQUILLIAM_LOT);
+    CHECK(day_move_facing(day,&game.town,tower,(Cell){26,28},0) && story_layout_changed(&game,TOWER_HOME));
+    CHECK(game.duel.tick == 160 && !(game.encounters.crowd & old));
+    for (int t = 160; t < DUEL_TICKS; ++t) {
+        CHECK(game.duel.tick == t && host->spar_reserved && rival->spar_reserved);
+        for (int i = 0; i < RESIDENT_COUNT; ++i) {
+            if (!(game.encounters.crowd & (1u<<i))) continue;
+            Vector2 p = game.walkers[i].position;
+            float distance = hypotf(p.x-host->position.x-1,p.y-host->position.y+1);
+            CHECK(distance >= 3 && distance <= 6);
+        }
+        live(1);
+    }
+    CHECK(!crowd() && !game.encounters.aside && day->duel.phase == WORK_READY && day_valid(day));
+
+    // A layout edit can temporarily leave the active show without any marks.
+    crowded_tower(fast);
+    game.encounters.aside = 1u<<KRABS;
+    host->spar_reserved = rival->spar_reserved = false;
+    duel_watch(&game);
+    CHECK(!crowd() && !game.encounters.aside && !encounter_holds(&game,PATRICK));
+}
+
 // Many towns, no matter where people happen to be. Never more than four, and it always ends.
 static void busy_streets(void)
 {
@@ -563,6 +690,11 @@ int main(void)
     watchers();
     overtaken();
     other_jobs();
+    for (int fast = 0; fast < 2; ++fast) {
+        past_stage(fast);
+        moved_audience(fast);
+    }
+    full_storage();
     busy_streets();
     city_free(game.city);
     puts("duel play: ok");
