@@ -296,6 +296,7 @@ typedef struct {
     int museum_visit, museum_done, museum_cooldown;
     uint32_t stamps; // Town Passport: bit 0 is level 11. Independent of level-up pay.
     uint32_t outfits, outfits_worn; // Bit per Outfit, see outfits.h.
+    struct { int stage, date, taken; } patchy; // Visits to Patchy's town, see patchy.h.
 } FirstDay;
 
 Cell find_cell(const GroundFind *item);

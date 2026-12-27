@@ -32,6 +32,26 @@ static int wrap(Font font, const char *text, float size, float width,
     return count;
 }
 
+void ui_speech(const Ui *ui, Rectangle box, const char *text)
+{
+    if (!ui->draw) return;
+    const Art *art = ui->art;
+    DrawRectangleRounded(box,.22f,12,UI_CREAM);
+    DrawRectangleRoundedLinesEx(box,.22f,12,3,UI_BARK);
+    char rows[SPEECH_ROWS][SPEECH_CHARS+1];
+    float size = 28;
+    int count = wrap(art->body,text,size,box.width-40,rows);
+    while (!count && size > 12) {
+        size -= 2;
+        count = wrap(art->body,text,size,box.width-40,rows);
+    }
+    float y = box.y + (box.height-count*(size+2))/2;
+    for (int i = 0; i < count; ++i) {
+        ui_text_left(ui,art->body,rows[i],(Vector2){box.x+20,y},size,UI_INK);
+        y += size+2;
+    }
+}
+
 static void speech(const Ui *ui, const StoryLine *line)
 {
     const Art *art = ui->art;
@@ -59,21 +79,7 @@ static void speech(const Ui *ui, const StoryLine *line)
     ui_plank(ui,(Rectangle){78,639,184,48});
     ui_text(ui,art->title,name,(Vector2){170,662},30,UI_HONEY);
 
-    Rectangle box = {274,512,702,168};
-    DrawRectangleRounded(box,.22f,12,UI_CREAM);
-    DrawRectangleRoundedLinesEx(box,.22f,12,3,UI_BARK);
-    char rows[SPEECH_ROWS][SPEECH_CHARS+1];
-    float size = 28;
-    int count = wrap(art->body,line->text,size,box.width-40,rows);
-    while (!count && size > 12) {
-        size -= 2;
-        count = wrap(art->body,line->text,size,box.width-40,rows);
-    }
-    float y = box.y + (box.height-count*(size+2))/2;
-    for (int i = 0; i < count; ++i) {
-        ui_text_left(ui,art->body,rows[i],(Vector2){box.x+20,y},size,UI_INK);
-        y += size+2;
-    }
+    ui_speech(ui,(Rectangle){274,512,702,168},line->text);
 }
 
 void dialogue_panel(Ui *ui)

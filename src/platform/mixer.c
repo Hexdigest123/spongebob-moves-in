@@ -371,7 +371,7 @@ static bool on_current_map(const Game *g, int who)
 {
     if (lagoon_busy(&g->day,who))
         return g->panel == DESTINATION_PANEL && g->destination.map == LAGOON;
-    return g->panel != DESTINATION_PANEL;
+    return !away_from_town(g);
 }
 
 static void drum_mix(Mixer *m, const Game *g, float volume)
@@ -410,7 +410,7 @@ static void drum_mix(Mixer *m, const Game *g, float volume)
 static void dance_mix(Mixer *m, const Game *g, float level, float dt)
 {
     if (!IsMusicValid(m->dance)) return;
-    if (!level || playback_paused(g) || g->panel == DESTINATION_PANEL || !party_active(g)) {
+    if (!level || playback_paused(g) || away_from_town(g) || !party_active(g)) {
         stop_dance(m);
         return;
     }
@@ -596,7 +596,7 @@ void mixer_update(Mixer *mixer, const Game *game, bool focused, float dt)
             speaking = true;
     }
     int event = game->speech;
-    if (game->panel == DESTINATION_PANEL) event &= ~(SPEECH_RAY_ENTER | SPEECH_RAY_WELCOME);
+    if (away_from_town(game)) event &= ~(SPEECH_RAY_ENTER | SPEECH_RAY_WELCOME);
     if (!on_current_map(game,MAN_RAY)) event &= ~SPEECH_RAY_FED;
     bool jail = (event & SPEECH_RAY_ENTER) && game->mode == STORY && !title && !paused;
     if (title || game->mode != STORY || !volume) stop_speech(&mixer->speech);
@@ -639,7 +639,7 @@ void mixer_update(Mixer *mixer, const Game *game, bool focused, float dt)
         Sound sound = mixer->effects[i];
         if (!IsSoundValid(sound)) continue;
         bool play = (int)action == i || (int)street == i || (i == CUE_JAIL_CLOSE && jail) ||
-                    (i == CUE_CAKE_BOOM && game->cake.impact && game->panel != DESTINATION_PANEL);
+                    (i == CUE_CAKE_BOOM && game->cake.impact && !away_from_town(game));
         if (play || IsSoundPlaying(sound))
             SetSoundVolume(sound, effects[i].trim * mixer_effect_level(s,i,speaking));
         if (play && volume) PlaySound(sound);

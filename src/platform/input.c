@@ -1,4 +1,5 @@
 #include "editor.h"
+#include "patchy_visit.h"
 #include "clear_brush.h"
 #include "ui/widgets.h"
 #include "render/homes.h"
@@ -58,6 +59,10 @@ static ActionType shortcut(const Game *game)
     }
     if (game->panel == TALK_PANEL)
         return IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER) ? ACT_TALK_NEXT : ACT_NONE;
+    if (game->panel == PATCHY_TALK_PANEL || (game->panel == PATCHY_PANEL && game->visit.line))
+        return IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER) ? ACT_TALK_NEXT : ACT_NONE;
+    if (game->panel == PATCHY_PANEL)
+        return IsKeyPressed(KEY_HOME) ? ACT_HOME : IsKeyPressed(KEY_SPACE) ? ACT_SPEED : ACT_NONE;
     if (game->panel == ALLOWANCE_PANEL && (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER)))
         return ACT_ALLOWANCE_LINE;
     if (game->panel == NAME_PANEL && (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER)))
@@ -129,6 +134,10 @@ static void camera_controls(Game *game, float dt)
     Vector2 anchor = game->over_world ? game->pointer : (Vector2){VIEW_W * 0.5f, VIEW_H * 0.5f};
     if (game->panel == DESTINATION_PANEL) {
         if (x || y || steps) destination_camera(game,delta,steps,anchor);
+        return;
+    }
+    if (game->panel == PATCHY_PANEL) {
+        if (x || y || steps) patchy_camera(game,delta,steps,anchor);
         return;
     }
     if (game->mode == STORY && game->city) {
@@ -295,6 +304,7 @@ static void drag_view(Game *game)
     game->panning = true;
     Vector2 delta = {point.x - game->last_pointer.x, point.y - game->last_pointer.y};
     if (game->panel == DESTINATION_PANEL) destination_camera(game,delta,0,point);
+    else if (game->panel == PATCHY_PANEL) patchy_camera(game,delta,0,point);
     else if (game->mode == STORY && game->city) story_pan(&game->camera,delta);
     else camera_pan(&game->camera,delta);
     game->last_pointer = point;
@@ -386,6 +396,9 @@ void editor_update(Game *game, const Art *art, float dt)
     game->over_world = (hit.type == ACT_NONE || on_resident || hit.type == ACT_CIVILIAN || hit.type == ACT_GARY ||
                         hit.type == ACT_CLAIM_FIND) && game->panel == NO_PANEL;
     bool destination = game->panel == DESTINATION_PANEL;
+    bool patchy = game->panel == PATCHY_PANEL;
+    if (patchy)
+        game->over_world = hit.type >= ACT_PATCHY_CHEST && hit.type <= ACT_PATCHY_GROUND;
     bool land = game->panel == LAND_PANEL && game->city;
     if (land) game->over_world = hit.type == ACT_CITY_PICK;
     if (destination)
@@ -400,7 +413,7 @@ void editor_update(Game *game, const Art *art, float dt)
     int button = active_button();
     if (capture_ui(game, art, button, hit)) return;
 
-    if (!game->pressed && (game->panel == NO_PANEL || destination || land)) camera_controls(game, dt);
+    if (!game->pressed && (game->panel == NO_PANEL || destination || patchy || land)) camera_controls(game, dt);
     if (game->pressed && (game->panning || (game->tool != ROADS && game->tool != CLEAR_BRUSH)))
         drag_view(game);
     if (land) {
@@ -412,12 +425,13 @@ void editor_update(Game *game, const Art *art, float dt)
         }
         return;
     }
-    if (destination) {
+    if (destination || patchy) {
         if (game->pressed && IsMouseButtonReleased(button)) {
             // A net or a fast-moving bell may have left the pointer in
             // mid-click. Keep the original target, just as on a town walk.
             Action start = game->pressed_action;
-            bool moving = start.type == ACT_FIELDS || start.type == ACT_FIELD_JELLY;
+            bool moving = start.type == ACT_FIELDS || start.type == ACT_FIELD_JELLY ||
+                          start.type == ACT_PATCHY_WALKER;
             bool click = !game->panning && game->over_world &&
                          (moving || (start.type == hit.type && start.value == hit.value));
             end_drag(game);

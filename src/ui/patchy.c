@@ -1,0 +1,185 @@
+/* The visit to Patchy's town: its button, the crossings, the talks, the chests and
+ * the name tags. What belongs to Patchy comes from src/core/patchy_town.c, and
+ * src/render/patchy.c draws it. */
+#include "ui/widgets.h"
+#include "patchy_visit.h"
+#include "core/patchy.h"
+#include "render/lighting.h"
+#include "render/patchy.h"
+
+#include <math.h>
+
+static int waiting_chests(const Game *g)
+{
+    int mask = patchy_chests(&g->day,g->local_date), count = 0;
+    for (int i = 0; i < PATCHY_CHESTS; ++i) count += (mask >> i) & 1;
+    return count;
+}
+
+void patchy_button(Ui *ui)
+{
+    const Game *g = ui->game;
+    if (!patchy_ready(g) || g->drag_food >= 0) return;
+    Rectangle v = view_bounds();
+    Vector2 p = {1194-v.x,498-v.y};
+    bool hot = ui_icon_button(ui,UI_ROUND,GLYPH_NONE,p,92,"Visit",(Action){ACT_PATCHY,0},true);
+    if (!ui->draw) return;
+    draw_patchy_button(ui->art,p,hot ? 31 : 28);
+    int count = waiting_chests(g);
+    if (!count) return;
+    Vector2 badge = {p.x+32,p.y-31};
+    DrawCircleV(badge,17,UI_BARK);
+    DrawCircleV(badge,15,RED);
+    ui_text(ui,ui->art->title,TextFormat("%d",count),badge,23,WHITE);
+}
+
+void patchy_talk_panel(Ui *ui)
+{
+    const PatchyLine *line = patchy_line(ui->game,0);
+    if (!line) return;
+    Rectangle panel = {64,490,1152,212};
+    ui_block(ui,panel);
+    ui_panel(ui,panel);
+    if (ui->draw) {
+        draw_patchy_speaker(ui->art,line->face,(Rectangle){74,459,192,192});
+        ui_plank(ui,(Rectangle){78,639,184,48});
+        ui_text(ui,ui->art->title,line->speaker,(Vector2){170,662},ui_fit(ui->art->title,line->speaker,30,164),UI_HONEY);
+        ui_speech(ui,(Rectangle){274,512,702,168},line->text);
+    }
+    ui_bar_button(ui,UI_GREEN,(Rectangle){994,523,198,66},NULL,(Action){ACT_TALK_NEXT,0},true);
+    ui_bar_button(ui,UI_BLUE,(Rectangle){994,603,198,66},NULL,(Action){ACT_TALK_SKIP,0},true);
+    ui_text(ui,ui->art->title,patchy_line(ui->game,1) ? "Next" : "Finish",(Vector2){1051,554},31,UI_CREAM);
+    ui_key_chip(ui,"Enter",(Vector2){1141,554},30);
+    ui_text(ui,ui->art->title,"Skip",(Vector2){1051,634},31,UI_CREAM);
+    ui_key_chip(ui,"Esc",(Vector2){1141,634},30);
+}
+
+static void crossing(const Ui *ui, float done)
+{
+    const bool home = ui->game->visit.phase == VISIT_RETURNING;
+    const char *text = home ? patchy_town.leave : patchy_town.enter;
+    if (!text) text = home ? "Back to your town" : "Off to Patchy's town";
+    draw_patchy_crossing(ui->art,home,done);
+    ui_text(ui,ui->art->title,text,(Vector2){640,612},ui_fit(ui->art->title,text,52,1100),UI_CREAM);
+}
+
+static void name_tag(const Ui *ui, const char *name, Vector2 at)
+{
+    Rectangle v = view_bounds();
+    float width = ui_measure(ui->art->title,name,27).x+44;
+    at.x = fmaxf(v.x+width/2+12,fminf(v.x+v.width-width/2-12,at.x));
+    at.y = fmaxf(v.y+128,at.y-34);
+    ui_plank(ui,(Rectangle){at.x-width/2,at.y-22,width,44});
+    ui_text(ui,ui->art->title,name,at,27,UI_CREAM);
+}
+
+/* ---- chests ----------------------------------------------------------------- */
+
+// As large as the finds in the player's own town.
+static Rectangle chest_box(TownCamera camera, Cell cell)
+{
+    Vector2 base = cell_screen(camera,cell.x,cell.y);
+    float size = 40*zoom_scale(camera.zoom);
+    return (Rectangle){base.x-size*.5f,base.y-size*.86f,size,size};
+}
+
+// An opened one hops, shines and fades.
+static void draw_chest(const Ui *ui, Rectangle box, bool open)
+{
+    const Game *g = ui->game;
+    const float t = open ? (float)g->visit.lid/SIM_HZ : 0, size = box.width;
+    const float solid = open ? fminf(1,fmaxf(0,4-2*t)) : 1, hop = t < .5f ? sinf(2*PI*t) : 0;
+    const Vector2 foot = {box.x+size*.5f,box.y+size*.86f};
+    DrawEllipseV(foot,size*.48f,size*.2f,Fade((Color){8,26,44,255},.28f*solid));
+    if (open) DrawCircleGradient((Vector2){foot.x,foot.y-size*.4f},size*1.1f,
+                                 Fade((Color){255,226,130,255},.75f*solid),Fade((Color){255,226,130,255},0));
+    box.y -= .3f*size*hop;
+    ui_image(ui,ui->art->ui[UI_TREASURE],box,Fade(bubble_tint(g->sky_ticks),solid),false);
+}
+
+static void chests(Ui *ui, TownCamera camera)
+{
+    const Game *g = ui->game;
+    for (int i = 0; i < PATCHY_CHESTS; ++i) {
+        Cell cell;
+        if (!patchy_chest(g,i,&cell)) continue;
+        const Rectangle box = chest_box(camera,cell);
+        const Vector2 middle = {box.x+box.width*.5f,box.y+box.height*.5f};
+        const bool open = g->visit.opening == i+1;
+        const bool hot = !open && ui_hover_circle(ui,middle,fmaxf(14,box.width*.46f));
+        if (hot) ui->act = (Action){ACT_PATCHY_CHEST,i};
+        if (!ui->draw) continue;
+        draw_chest(ui,box,open);
+        if (hot) ui_text(ui,ui->art->title,"Open treasure",(Vector2){middle.x,box.y-20},24,UI_CREAM);
+    }
+}
+
+/* ---- the visit -------------------------------------------------------------- */
+
+static int walker_at(const Game *stage, Vector2 point, const PatchyThing *thing)
+{
+    for (int i = 0; i < patchy_town.walker_count; ++i) {
+        const int who = patchy_town.walkers[i].who;
+        const Vector2 at = stage->walkers[who].position;
+        // Not through a building in front of them.
+        const bool covered = thing && 2*(thing->x+thing->y)+thing->w+thing->h-2 > 2*(at.x+at.y);
+        if (!covered && CheckCollisionPointRec(point,resident_box(stage,who))) return i;
+    }
+    return -1;
+}
+
+// As long as the owner is in sight, even if it's only a hand.
+static void tags(const Ui *ui, const Game *stage)
+{
+    const PatchyVisit *v = &ui->game->visit;
+    const Rectangle view = view_bounds();
+    if (v->thing) {
+        const Vector2 at = cell_screen(v->camera,v->tag.x,v->tag.y);
+        if (CheckCollisionPointRec(at,view)) name_tag(ui,patchy_town.things[v->thing-1].name,at);
+    } else if (v->walker) {
+        const int who = patchy_town.walkers[v->walker-1].who;
+        const Rectangle body = resident_box(stage,who);
+        if (CheckCollisionRecs(body,view)) name_tag(ui,resident_names[who],(Vector2){body.x+body.width*.5f,body.y});
+    }
+}
+
+void patchy_panel(Ui *ui)
+{
+    const Game *g = ui->game;
+    Rectangle v = view_bounds();
+    float done = patchy_crossing(g);
+    if (done >= 0) {
+        ui_block(ui,v);
+        if (ui->draw) crossing(ui,done);
+        return;
+    }
+    const TownCamera camera = g->visit.camera;
+    const Game *stage = patchy_stage(g,camera);
+    const PatchyThing *thing = patchy_pick(stage,ui->art,g->pointer);
+    const int walker = walker_at(stage,g->pointer,thing);
+    ui->act = walker >= 0 ? (Action){ACT_PATCHY_WALKER,walker} :
+              thing ? (Action){ACT_PATCHY_THING,(int)(thing-patchy_town.things)} : (Action){ACT_PATCHY_GROUND,0};
+    if (ui->draw) draw_patchy(stage,ui->art);
+    chests(ui,camera);
+    if (ui->draw) tags(ui,stage);
+
+    ui_bar_button(ui,UI_BLUE,(Rectangle){21+v.x,23+v.y,163,70},"Home",(Action){ACT_PATCHY_HOME,0},true);
+    ui_balance(ui,UI_COINS,g->day.kitchen.coins,371+v.x);
+    const char *title = patchy_town.title ? patchy_town.title : "Patchy's town";
+    ui_text(ui,ui->art->title,title,(Vector2){fmaxf(640,718+v.x),56+v.y},ui_fit(ui->art->title,title,48,376),UI_CREAM);
+    ui_bar_button(ui,UI_PLANK,(Rectangle){922-v.x,26+v.y,107,65},g->fast ? "20x" : "1x",(Action){ACT_SPEED,0},true);
+    ui_icon_button(ui,UI_ROUND,GLYPH_PLUS,(Vector2){1228-v.x,166},66,NULL,(Action){ACT_ZOOM,1},camera.zoom < ZOOM_MAX);
+    ui_icon_button(ui,UI_ROUND,GLYPH_MINUS,(Vector2){1228-v.x,239},66,NULL,(Action){ACT_ZOOM,-1},camera.zoom > ZOOM_MIN);
+    ui_icon_button(ui,UI_HOME,GLYPH_NONE,(Vector2){1228-v.x,312},66,NULL,(Action){ACT_HOME,0},true);
+    if (g->visit.line) {
+        patchy_talk_panel(ui);
+        return;
+    }
+    if (!g->local_date) return; // Without a calendar there's nothing to count.
+    int count = waiting_chests(g);
+    Rectangle bar = {470,640-v.y,340,54};
+    ui_block(ui,bar);
+    ui_plank(ui,bar);
+    ui_text(ui,ui->art->title,count ? TextFormat("Chests to find today: %d",count) : "More chests tomorrow",
+            (Vector2){640,bar.y+27},27,count ? UI_HONEY : UI_CREAM);
+}

@@ -63,7 +63,8 @@ const char *branch_capacity_label(Station station)
 void restaurant_open_notice(Game *g)
 {
     if (!branch_sites_any(g->pending_branch_open) || g->message_time > 0 || g->level_ticks || g->discovery_ticks ||
-        g->panel == TALK_PANEL || g->pending_talk || g->cake.preview || cake_airborne(g)) return;
+        g->panel == TALK_PANEL || g->panel == PATCHY_TALK_PANEL || g->pending_talk || g->cake.preview ||
+        cake_airborne(g)) return;
     for (int n = 2; n <= BRANCH_LIMIT; ++n)
         for (int s = 0; s < STATION_COUNT; ++s) {
             if (!branch_site_has(g->pending_branch_open,s,n)) continue;

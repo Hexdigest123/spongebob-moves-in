@@ -1091,11 +1091,17 @@ int pickup_layout(Ui *ui, Rectangle bounds[PICKUP_CAPACITY], PickupHud *hud)
     return layout.count;
 }
 
+// Rewards stay on the map where they were earned.
+static int pickup_scene(const Game *g)
+{
+    return g->panel == DESTINATION_PANEL ? g->destination.map+1 : g->panel == PATCHY_PANEL ? DESTINATION_COUNT+1 : 0;
+}
+
 static void begin(Game *g, Vector2 origin, int food, Payout paid)
 {
     Pickups *fx = &g->pickups;
     fx->bursts[fx->next] = (PickupBurst){origin, seconds(g), food, paid.coins, paid.xp,
-                                         paid.jelly, g->panel == DESTINATION_PANEL ? g->destination.map+1 : 0};
+                                         paid.jelly, pickup_scene(g)};
     fx->next = (fx->next+1) % PICKUP_CAPACITY;
     if (fx->count < PICKUP_CAPACITY) ++fx->count;
 }
@@ -1165,7 +1171,7 @@ void pickup_effects(Ui *ui)
         g->panel == HELP_PANEL || g->panel == RESET_PANEL || g->panel == SOUND_PANEL) return;
     // Meal rewards have their own clock and follow the resident even when
     // the player has already panned over to serve the next wish.
-    int scene = g->panel == DESTINATION_PANEL ? g->destination.map+1 : 0;
+    int scene = pickup_scene(g);
     Rectangle view = view_bounds();
     Vector2 coins = {scene ? 399+view.x : 432,view.y+60};
     Vector2 xp = {scene ? 239+view.x : 604,view.y+60};

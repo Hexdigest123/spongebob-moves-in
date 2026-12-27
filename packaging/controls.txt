@@ -19,6 +19,10 @@ The first parcel gives back 10 coins and pays 25 XP. Later plots cost up
 to 50,000 coins each. Home returns to your original neighborhood.
 After the Pineapple opens, use R to pave. Drag left to paint and right to
 erase. Ctrl+Z undoes a stroke, even across the original town boundary.
+After your first parcel, the Visit button above Build takes you to Patchy's
+town. Drag to look around, use the wheel to zoom and click a building or
+resident to read the name. Up to three chests a day hold coins for your
+town. Home or Esc brings you back to the same view.
 Story buildings, civilian homes and scenery clearing share two jobs per
 town. Open Build to see how many are busy. A job frees its slot when its
 timer ends, even before you collect the star. Extra paid jobs from an

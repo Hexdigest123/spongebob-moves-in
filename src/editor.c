@@ -1,4 +1,5 @@
 #include "editor.h"
+#include "patchy_visit.h"
 #include "clear_brush.h"
 #include "dialogue.h"
 #include "core/boardwalk.h"
@@ -601,6 +602,10 @@ void editor_action(Game *game, Action action)
     if (action.type == ACT_TITLE) {
         game->leave = true;
         game->cue = CUE_CLOSE;
+        return;
+    }
+    if (action.type == ACT_PATCHY || game->panel == PATCHY_PANEL || game->panel == PATCHY_TALK_PANEL) {
+        patchy_action(game,action);
         return;
     }
     if (game->panel == DESTINATION_PANEL) {

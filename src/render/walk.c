@@ -1848,7 +1848,7 @@ static bool beach_free(const Game *g, int who)
     // Let the player pan to follow a walker or open the beach ahead of them.
     if (!g->lagoon_walker && (g->tool != BROWSE || (g->pressed && !g->panning) ||
         g->drag_food >= 0 || g->activity_open || (g->panel != NO_PANEL &&
-        !(g->panel == DESTINATION_PANEL && g->destination.mode == DEST_BROWSE)))) return false;
+        g->panel != PATCHY_PANEL && !(g->panel == DESTINATION_PANEL && g->destination.mode == DEST_BROWSE)))) return false;
     // Leave ready pickups and their participants in town until collection.
     if (!stroll_free(g,who) || encounter_holds(g,who) || (who == KRABS && g->coin.left) ||
         d->work[who].phase != WORK_IDLE || day_trip(d,who) >= 0 ||
@@ -2091,7 +2091,7 @@ void walk_step(Game *g, int ticks)
                 g->panel != PRODUCTION_PANEL && g->panel != PLANT_PANEL && g->panel != UPGRADE_PANEL &&
                 g->panel != COUNTER_PANEL && g->panel != COUNTER_EDIT_PANEL &&
                 g->panel != SCHOOL_PANEL && g->panel != WORKSHOP_PANEL && g->panel != POLICE_PANEL &&
-                g->panel != DESTINATION_PANEL && g->panel != LEASH_PANEL && g->panel != OUTING_PANEL &&
+                !away_from_town(g) && g->panel != LEASH_PANEL && g->panel != OUTING_PANEL &&
                 g->panel != MUSEUM_PANEL && g->panel != COOKOFF_PANEL && g->panel != ALLOWANCE_PANEL &&
                 g->panel != CINEMA_PANEL && g->panel != JAIL_PANEL);
     for (int tick = 0; tick < ticks; ++tick) {

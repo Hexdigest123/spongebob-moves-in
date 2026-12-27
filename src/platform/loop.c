@@ -4,6 +4,7 @@
 #include "city_menu.h"
 #include "dialogue.h"
 #include "editor.h"
+#include "patchy_visit.h"
 #include "platform/intro.h"
 #include "platform/mixer.h"
 #include "platform/storage.h"
@@ -12,6 +13,7 @@
 #include "render/civilian.h"
 #include "render/hunt.h"
 #include "render/party.h"
+#include "render/patchy.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -260,7 +262,7 @@ static Viewport window_view(Game *game) {
 static void draw_frame(const Game *game, const Art *art, Viewport view,
                        bool diagnostics) {
   if (!front_end(game) && game->mode == STORY)
-    pose_actors(game, art);
+    pose_actors(game->panel == PATCHY_PANEL ? patchy_stage(game, game->visit.camera) : game, art);
   BeginDrawing();
   ClearBackground((Color){10, 52, 72, 255});
   if (view.scale > 0) {
@@ -269,7 +271,7 @@ static void draw_frame(const Game *game, const Art *art, Viewport view,
     int y = (int)roundf(view.y + bounds.y * view.scale);
     BeginScissorMode(x, y, view.width - 2*x, view.height - 2*y);
     BeginMode2D((Camera2D){.offset = {view.x, view.y}, .zoom = view.scale});
-    if (!front_end(game) && game->panel != DESTINATION_PANEL) {
+    if (!front_end(game) && !away_from_town(game)) {
       draw_landscape(game, art);
       draw_boardwalk(game, boardwalk_state(game), art);
       draw_scenery(game, art);
@@ -444,6 +446,7 @@ int run_game(void) {
     // order on this frame must not swallow the boom.
     game.cake.impact = flying && !cake_airborne(&game);
     jelly_step(&game, ticks);
+    patchy_step(&game, ticks);
     if (game.mode == STORY && ticks && game.panel == NO_PANEL &&
         game.tool == BROWSE) {
       if (game.focus_left > 0 && !game.activity_open)
@@ -710,6 +713,9 @@ int run_game(void) {
     }
     mixer_update(&mixer, &game, focused, dt);
     draw_frame(&game, &art, view, diagnostics);
+    // The crossing is on screen by now and covers the wait.
+    if (game.panel == PATCHY_PANEL && !patchy_load(&art))
+      patchy_missing(&game);
   }
 
   editor_cancel_pointer(&game);

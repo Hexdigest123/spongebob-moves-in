@@ -803,10 +803,20 @@ Action menus(const Game *game, const Art *art, bool draw)
         if (lagoon_tray(game) && game->drag_food >= 0) meal_overlay(&ui);
         return ui.act;
     }
-    if (game->panel == TALK_PANEL) {
+    if (game->panel == PATCHY_PANEL) {
+        ui.live = true;
+        patchy_panel(&ui);
+        pickup_effects(&ui);
+        float top = view_bounds().y;
+        level_banner(&ui,top+140);
+        toast(&ui,top+(game->level_ticks ? 181 : 101));
+        return ui.act;
+    }
+    if (game->panel == TALK_PANEL || game->panel == PATCHY_TALK_PANEL) {
         ui.live = true;
         ui.act = ACT(ACT_BLOCK,0);
-        dialogue_panel(&ui);
+        if (game->panel == TALK_PANEL) dialogue_panel(&ui);
+        else patchy_talk_panel(&ui);
         pickup_effects(&ui);
         level_banner(&ui,55);
         toast(&ui,game->level_ticks ? 106 : 22);
@@ -825,6 +835,7 @@ Action menus(const Game *game, const Art *art, bool draw)
         if (game->tool == BROWSE) {
             hud = story_hud(&ui);
             finds_button(&ui);
+            patchy_button(&ui);
         }
     }
     town_sign(&ui);

@@ -21,10 +21,10 @@ find_package(PkgConfig REQUIRED)
 # 6.2 includes the ComputeSHA256 correctness fix (raylib #6144).
 pkg_check_modules(RAYLIB REQUIRED IMPORTED_TARGET raylib>=6.2)
 
-add_library(town_core src/core/grid.c src/core/save.c src/core/sim.c src/catalog.c
+add_library(town_core src/core/grid.c src/core/save.c src/core/sim.c src/catalog.c src/core/patchy_town.c
     src/core/day.c src/core/day_save.c src/core/production.c src/core/streets.c src/core/level.c
     src/core/fishing.c src/core/work.c src/core/quests.c src/core/destinations.c src/core/preferences.c
-    src/core/gifts.c
+    src/core/gifts.c src/core/patchy.c src/core/patchy_map.c
     src/core/selling.c src/core/market.c src/core/orchard.c src/core/elapsed.c src/core/daily.c
     src/core/finds.c src/core/city.c src/core/city_save.c src/core/terrain.c src/core/city_route.c
     src/core/boardwalk.c src/core/day_parts.c src/core/outfits.c
@@ -42,7 +42,7 @@ add_library(town_view src/render/projection.c src/render/town.c src/render/walk.
     src/render/routines.c src/render/rig_data.c src/render/rig_mood.c src/render/actors.c src/render/school.c
     src/render/fur.c src/render/companions.c src/render/gary.c src/render/life_ring.c
     src/render/hunt.c src/render/net.c src/render/bubble_ride.c src/render/civilian.c src/render/homes.c
-    src/render/rides.c src/render/rides_state.c)
+    src/render/rides.c src/render/rides_state.c src/render/patchy.c)
 target_link_libraries(town_view PUBLIC town_core PkgConfig::RAYLIB)
 add_library(town_play src/editor.c src/story.c src/clearing.c src/clear_brush.c src/ui/clearing.c src/ui/cake.c src/ui/menus.c src/ui/widgets.c
     src/ui/production.c src/ui/story.c src/ui/title.c src/ui/pickups.c
@@ -52,7 +52,7 @@ add_library(town_play src/editor.c src/story.c src/clearing.c src/clear_brush.c 
     src/ui/beach.c src/ui/films.c src/ui/school.c src/ui/lab.c src/ui/tiki.c src/ui/tiki_cast.c
     src/ui/leash.c src/ui/lagoon.c src/ui/outings.c src/ui/finds.c src/ui/museum.c src/ui/passport.c
     src/ui/allowance.c src/ui/cinema.c src/ui/jail.c src/ui/housing.c src/city_menu.c src/ui/city.c
-    src/restaurant.c src/ui/counter.c src/pennants.c)
+    src/restaurant.c src/ui/counter.c src/pennants.c src/patchy_visit.c src/ui/patchy.c)
 target_link_libraries(town_play PUBLIC town_view)
 add_executable(bikini-bottom src/main.c src/platform/smoke.c src/platform/loop.c src/platform/storage.c src/platform/mixer.c
     src/platform/input.c src/platform/intro.c)
@@ -172,6 +172,7 @@ if(BUILD_TESTING)
     endif()
     foreach(test core catalog projection picking editor production day day_save story walk streets visits traffic
                  mood jellies level fishing fish_walk fishing_story jelly_food lighting
+                 patchy patchy_town patchy_visit patchy_away
                  commute work fields encounters juice quests decor activities destinations rig_data discovery
                  preferences dialogue cinema plankton selling pantry drumming larry films school chum workshop market
                   orchard orchard_story drinks elapsed police kelp kelp_quest kelp_story ticki leash gary leash_story tiki_guest
@@ -191,6 +192,10 @@ if(BUILD_TESTING)
         elseif(test MATCHES "^(core|catalog|production|day|day_save|streets|level|fishing|quests|destinations|preferences|selling|workshop|market|orchard|drinks|elapsed|police|kelp|ticki|leash|daily|pearl|allowance|gene|manray|progression|save_recovery|city|terrain|city_route|city_stroke|signed_day|outer_save)$")
             target_link_libraries(${test}_test PRIVATE town_core)
         elseif(test MATCHES "^(editor|story|walk|visits|traffic|mood|jellies|fish_walk|fishing_story|jelly_food|commute|work|fields|encounters|juice|decor|activities|discovery|dialogue|cinema|plankton|pantry|drumming|larry|films|school|chum|orchard_story|kelp_quest|kelp_story|gary|leash_story|tiki_guest|lagoon_guest|bubble_ride|retreat|outings|finds|icecream|requests|gifts|museum|passport|cake|station_audio|pearl_story|allowance_story|jail|good_deed|camera_sim|live_land|land_panel|landscape_city|outer_clear|clear_brush|outer_story|outer_companions|outer_render|outer_walk|civilian_house|boardwalk_play|boardwalk_render|rides_render)$")
+            target_link_libraries(${test}_test PRIVATE town_play)
+        elseif(test STREQUAL "patchy")
+            target_link_libraries(${test}_test PRIVATE town_core)
+        elseif(test MATCHES "^patchy_(visit|away)$")
             target_link_libraries(${test}_test PRIVATE town_play)
         else()
             target_link_libraries(${test}_test PRIVATE town_view)

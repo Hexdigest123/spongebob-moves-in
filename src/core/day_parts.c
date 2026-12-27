@@ -9,6 +9,7 @@
  * To save something new, add a row here. Don't add fields to the old image.
  * A town without any part keeps the older format byte for byte. */
 #include "core/day_codec.h"
+#include "core/patchy.h"
 #include "core/outfits.h"
 #include <string.h>
 
@@ -52,6 +53,25 @@ static bool read_outfits(FirstDay *day, const uint8_t *data, size_t size)
     return day->outfits != 0;
 }
 
+// PTCH: a byte for the stage, a byte with the opened chests, their LE32 date.
+static size_t write_patchy(const FirstDay *day, uint8_t *data)
+{
+    if (!day->patchy.stage) return 0;
+    data[0] = (uint8_t)day->patchy.stage;
+    data[1] = (uint8_t)day->patchy.taken;
+    put32(data + 2, (uint32_t)day->patchy.date);
+    return 6;
+}
+
+static bool read_patchy(FirstDay *day, const uint8_t *data, size_t size)
+{
+    if (size != 6 || get32(data + 2) > 99991231) return false;
+    day->patchy.stage = data[0];
+    day->patchy.taken = data[1];
+    day->patchy.date = (int)get32(data + 2);
+    return day->patchy.stage != PATCHY_UNKNOWN;
+}
+
 typedef struct {
     char tag[5];
     // Returns the number of bytes, or zero when there's nothing to keep.
@@ -61,10 +81,11 @@ typedef struct {
 
 // Append new parts. Raise DAY_PART_BYTES in day_codec.h if they need more room.
 static const DayPart parts[] = {
-    {"OUTF", write_outfits, read_outfits}
+    {"OUTF", write_outfits, read_outfits},
+    {"PTCH", write_patchy, read_patchy}
 };
 enum { PART_COUNT = (int)(sizeof parts / sizeof *parts) };
-_Static_assert(IMAGE_AT + 4 + PART_COUNT * PART_HEADER + 8 + 4 <= DAY_PART_BYTES, "Make room for every part");
+_Static_assert(IMAGE_AT + 4 + PART_COUNT * PART_HEADER + 8 + 6 + 4 <= DAY_PART_BYTES, "Make room for every part");
 
 /* ---- the wrapper ---------------------------------------------------------- */
 

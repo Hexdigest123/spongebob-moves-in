@@ -105,6 +105,10 @@ void task_panel(Ui *ui);
 Action ui_producer_target(const Game *g, int food, int *seconds);
 bool task_branch_target(const Game *g, int index);
 void dialogue_panel(Ui *ui);
+void ui_speech(const Ui *ui, Rectangle box, const char *text); // Wrapped, on a cream card.
+void patchy_button(Ui *ui);
+void patchy_panel(Ui *ui);
+void patchy_talk_panel(Ui *ui);
 void level_panel(Ui *ui);
 void passport_panel(Ui *ui);
 void daily_panel(Ui *ui);

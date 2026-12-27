@@ -25,7 +25,8 @@ typedef enum { NO_PANEL, BUILD_PANEL, PAUSE_PANEL, HELP_PANEL, RESET_PANEL,
                    WORKSHOP_PANEL, POLICE_PANEL, LEASH_PANEL, DAILY_PANEL, OUTING_PANEL, FINDS_PANEL,
                       MUSEUM_PANEL, COOKOFF_PANEL, PASSPORT_PANEL, ALLOWANCE_PANEL, CINEMA_PANEL, JAIL_PANEL,
                        SAVE_ERROR_PANEL, BRUSH_PANEL, HOUSES_PANEL, HOUSE_PANEL, CITY_PANEL,
-                        RESTAURANT_PANEL, PLANT_PANEL, COUNTER_PANEL, COUNTER_EDIT_PANEL, PENNANT_PANEL } Panel;
+                        RESTAURANT_PANEL, PLANT_PANEL, COUNTER_PANEL, COUNTER_EDIT_PANEL, PENNANT_PANEL,
+                         PATCHY_PANEL, PATCHY_TALK_PANEL } Panel;
 typedef enum { SANDBOX, STORY } Mode;
 typedef enum { SLOT_FREE, SLOT_SAVED, SLOT_INVALID } SlotState;
 typedef struct { SlotState state; FirstDay day; } SaveSlot;
@@ -82,7 +83,9 @@ typedef enum {
     ACT_GIFT_EXPANSION, ACT_GIFT_MOVE, ACT_GIFT_PAGE, ACT_FIND_POT, ACT_GARDEN_PAGE,
     ACT_FESTIVAL_ACCEPT, ACT_FESTIVAL_LOG, ACT_FESTIVAL_STOP, ACT_FESTIVAL_CANCEL,
     ACT_FESTIVAL_CLAIM, ACT_FESTIVAL_STORAGE,
-    ACT_PENNANT_MOVE, ACT_PENNANT_STORE, ACT_PENNANT_RESTORE
+    ACT_PENNANT_MOVE, ACT_PENNANT_STORE, ACT_PENNANT_RESTORE,
+    ACT_PATCHY, ACT_PATCHY_HOME, ACT_PATCHY_CHEST, ACT_PATCHY_THING, ACT_PATCHY_WALKER,
+    ACT_PATCHY_GROUND
 } ActionType;
 enum { CITY_GROWTH, CITY_DEMAND, CITY_SHOPS, CITY_PROJECTS, CITY_TABS, CITY_ROWS = 4 };
 enum { PROJECT_MENU, PROJECT_LOG, PROJECT_CANCEL };
@@ -166,6 +169,20 @@ typedef struct {
     Cell pin;
 } DestinationEditor;
 
+typedef enum { VISIT_OFF, VISIT_LEAVING, VISIT_THERE, VISIT_RETURNING } VisitPhase;
+typedef struct {
+    TownCamera camera; // In Patchy's town. The own town keeps its own.
+    bool framed;
+    VisitPhase phase;
+    int ticks;         // Left on the crossing.
+    int quiet;         // Calm ticks in town before the invitation.
+    int line;          // Talk progress from 1, zero when nobody is speaking.
+    int opening, lid;  // Chest + 1 and the ticks since it was opened.
+    int today;         // Date of that chest.
+    int thing, walker; // + 1 for the name tag on show.
+    Vector2 tag;       // Grid point of the click on that thing.
+} PatchyVisit;
+
 static inline Vector2 carried_meal(Vector2 pointer, bool left)
 {
     Rectangle view = view_bounds();
@@ -247,6 +264,7 @@ typedef struct {
     unsigned long long field_return[FIELD_SWIMMERS]; // Live tick when a new bell can drift in.
     Vector2 field_aim, field_spot[TRIP_COUNT]; // Preferred clearing, in meadow grid units.
     DestinationEditor destination;
+    PatchyVisit visit;
     int tiki_guest;
     unsigned long long tiki_start, canoe_launch;
     SaveSlot saves[SAVE_COUNT];
@@ -770,6 +788,11 @@ static inline bool town_land(const Game *g, Cell c)
 {
     if (g->mode != STORY) return town_inside(c);
     return town_inside(c) ? day_owned(&g->day,c) : city_owned(g->city,c);
+}
+// The own town runs on unseen.
+static inline bool away_from_town(const Game *g)
+{
+    return g->panel == DESTINATION_PANEL || g->panel == PATCHY_PANEL;
 }
 void game_init(Game *game);
 size_t decoration_count(const Game *g);
