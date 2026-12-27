@@ -16,6 +16,7 @@
 #include "render/civilian.h"
 #include "render/homes.h"
 #include "render/lighting.h"
+#include "render/outfit_art.h"
 #include "render/rides.c"
 
 #include <stdarg.h>
@@ -613,9 +614,50 @@ static void own_cell(void)
         for (int i = 0; i < shots[0].width*shots[0].height; ++i) a[i].a = memcmp(a+i,b+i,sizeof *a) ? 255 : 0;
         const Reach m = drawn(shots[0]);
         CHECK((int)m.left/SIDE == (int)m.right/SIDE && (int)m.top/SIDE == (int)m.bottom/SIDE);
+        // Readback is upside down. Pearl's other pose follows Gary, then the rider.
+        CHECK((shots[0].height/SIDE-1-(int)m.top/SIDE)*4+(int)m.left/SIDE == GARY_SLOT+2);
         CHECK((int)m.left%SIDE > 6*SS && (int)m.right%SIDE < SIDE-6*SS && (int)m.top%SIDE > 6*SS && (int)m.bottom%SIDE < SIDE-6*SS);
         UnloadImage(shots[0]);
         UnloadImage(shots[1]);
+    }
+}
+
+// Change while seated, keeping the clock fixed. Compare the actual rider with
+// the same attachments but the old skin, then check every hat at the top.
+static void dressed_riders(void)
+{
+    for (int i = 0; i < OUTFIT_COUNT; ++i) {
+        int who = outfit_defs[i].who;
+        stage_wheel(i%2);
+        CHECK(day_present(&game.day,who) && outfit_earn(&game.day,i));
+        ride_at(who,1190,1256);
+        game.day.riders = game.day.aboard = 1u<<who;
+        Image usual = wheel_with(NO_PARTS,true);
+        CHECK(outfit_wear(&game.day,who,i));
+        Image worn = wheel_with(NO_PARTS,true);
+        Dress dress = resident_dress(&art,&game,who);
+        CHECK(dress.outfit == i && trip.shown == 1);
+        art.cast->outfits.skin[i] = art.cast->skin[who];
+        Image old_skin = wheel_with(NO_PARTS,true);
+        art.cast->outfits.skin[i] = dress.skin;
+        CHECK(compare(worn,old_skin,10).over > 100);
+        if (dress.vertices) CHECK(compare(old_skin,usual,10).over > 100);
+        Reach m = drawn(worn);
+        CHECK(m.top > SS && m.left > SS && m.right < worn.width-SS && m.bottom < worn.height-SS);
+        if (i == OUTFIT_TREE) {
+            const Vector2 ground = ride_ground(&game,subject);
+            const Rectangle b = rides[FERRIS_WHEEL].box;
+            const Vector3 seat = ride_seat(art.cast,FERRIS_WHEEL,trip.seat,ride_frame(&game,art.cast,FERRIS_WHEEL));
+            const Vector2 star = {ground.x+seat.x,ground.y+m.top/SS+b.y-EDGE+5};
+            CHECK(star.y < ground.y+seat.y-72 && ride_hit(&game,&art,subject,star));
+        }
+        CHECK(outfit_wear(&game.day,who,-1));
+        Image restored = wheel_with(NO_PARTS,true);
+        CHECK(!compare(usual,restored,0).most);
+        UnloadImage(usual);
+        UnloadImage(worn);
+        UnloadImage(old_skin);
+        UnloadImage(restored);
     }
 }
 
@@ -1335,6 +1377,7 @@ int main(int argc, char **argv)
     else if (time) timings(atoi(argv[2]),atoi(argv[3]));
     else {
         SetTraceLogCallback(listen);
+        dressed_riders();
         loops();
         lap();
         riders();

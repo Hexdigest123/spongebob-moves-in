@@ -30,6 +30,7 @@ int ride_seats(RideKind kind);
 Vector3 ride_seat(const Cast *cast, RideKind kind, int seat, float frame);
 // In actors.c: draws a resident without legs. The seat is in pixels of a sheet of
 // the cast's scale. Whatever the sheet holds nearer than its z stays in front.
-void seat_rider(const Game *g, const Art *art, int who, RenderTexture2D sheet, Vector3 seat, float shown);
+// Returns the bounds of outfit parts relative to the seat at normal zoom.
+Rectangle seat_rider(const Game *g, const Art *art, int who, RenderTexture2D sheet, Vector3 seat, float shown);
 
 #endif

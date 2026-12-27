@@ -27,7 +27,7 @@ typedef enum { NO_PANEL, BUILD_PANEL, PAUSE_PANEL, HELP_PANEL, RESET_PANEL,
                       MUSEUM_PANEL, COOKOFF_PANEL, PASSPORT_PANEL, ALLOWANCE_PANEL, CINEMA_PANEL, JAIL_PANEL,
                        SAVE_ERROR_PANEL, BRUSH_PANEL, HOUSES_PANEL, HOUSE_PANEL, CITY_PANEL,
                         RESTAURANT_PANEL, PLANT_PANEL, COUNTER_PANEL, COUNTER_EDIT_PANEL, PENNANT_PANEL,
-                         RIDE_PANEL } Panel;
+                         RIDE_PANEL, WARDROBE_PANEL } Panel;
 typedef enum { SANDBOX, STORY } Mode;
 typedef enum { SLOT_FREE, SLOT_SAVED, SLOT_INVALID } SlotState;
 typedef struct { SlotState state; FirstDay day; } SaveSlot;
@@ -87,7 +87,8 @@ typedef enum {
     ACT_FESTIVAL_CLAIM, ACT_FESTIVAL_STORAGE,
     ACT_PENNANT_MOVE, ACT_PENNANT_STORE, ACT_PENNANT_RESTORE,
     ACT_RIDE_BUY, ACT_RIDE_MOVE, ACT_RIDE_FIND, ACT_RIDE_PANEL, ACT_RIDE_CLAIM, // RideKind
-    ACT_RIDE_VISITOR, ACT_RIDE_START // Resident
+    ACT_RIDE_VISITOR, ACT_RIDE_START, // Resident
+    ACT_OUTFITS, ACT_WEAR, ACT_TUXEDO_PANEL, ACT_TUXEDO_START, ACT_TUXEDO_CLAIM
 } ActionType;
 enum { CITY_GROWTH, CITY_DEMAND, CITY_SHOPS, CITY_PROJECTS, CITY_TABS, CITY_ROWS = 4 };
 enum { PROJECT_MENU, PROJECT_LOG, PROJECT_CANCEL };
@@ -234,14 +235,14 @@ typedef struct {
     int move_page, build_page, quest_page;
     int gift_page[2]; // Flower and Perfume columns, retained through City > Expansion.
     TownRequest request_offer; // Frozen journal preview; rechecked on acceptance.
-    int storage_page, restore_lot; // Zero outside a stored decoration preview.
+    int storage_page, restore_lot; // Lot or prize being placed from storage, zero outside that preview.
     int worker, party_ticks, decor_index, sky_ticks;
     int local_date; // YYYYMMDD, or 0 when the system calendar is unavailable.
     int class_kind, class_guests;
     unsigned long long lesson_start;
     unsigned lesson_seed;
     bool spar_preview;
-    bool movie_preview, stash_preview, critic_preview;
+    bool movie_preview, stash_preview, critic_preview, tuxedo_preview;
     Panel work_return, outing_return, museum_return, event_return;
     int allowance_line;
     unsigned long long allowance_start; // Live tick of this line, including a replay.
@@ -307,6 +308,9 @@ typedef struct {
     } overview;
     int level_ticks;
     int discovery, discovery_ticks;
+    int new_outfit; // Outfit + 1 on the discovery board, or zero for a recipe.
+    uint32_t outfits_seen; // Announced, or owned already when the town was opened.
+    int wardrobe; // Resident whose outfits are shown.
     int book_product, sale_food, sale_quantity, sale_stock;
     int pantry_page, book_page, book_depth, book_history[FOOD_COUNT];
     bool selling;
@@ -569,6 +573,7 @@ void pose_actors(const Game *g, const Art *art);
 void draw_actor(const Art *art, int slot, Rectangle box, bool left, Color tint);
 void draw_actor_layer(const Art *art, int slot, Rectangle box, bool left, Color tint);
 Vector2 actor_anchor(const Art *art, int who, Rectangle box, bool left);
+float actor_scale(int who, Rectangle box); // Street pixels at 100% zoom to pixels in this box
 Rectangle gary_box(const Game *g);
 Vector2 gary_anchor(const Art *art, Rectangle box, bool left);
 void draw_gary(const Art *art, Rectangle box, bool left, Color tint);
@@ -651,6 +656,7 @@ bool encounter_holds(const Game *g, int who);
 bool encounter_annoyed(const Game *g, int who);
 bool encounter_napping(const Game *g, int who);
 bool encounter_left(const Game *g, int who);
+bool encounter_pajamas(const Game *g);
 bool net_mishap(const Game *g);
 static inline float mishap_frame(const Game *g)
 {
@@ -802,7 +808,9 @@ static inline bool town_land(const Game *g, Cell c)
     return town_inside(c) ? day_owned(&g->day,c) : city_owned(g->city,c);
 }
 void game_init(Game *game);
-size_t decoration_count(const Game *g);
+size_t decoration_count(const Game *g); // Everything in storage.
+size_t stored_pennants(const Game *g);
+size_t storage_cards(const Game *g); // Copies of a prize share a card.
 int pennant_key(const Game *g, CityId id);
 void editor_update(Game *game, const Art *art, float dt);
 void editor_cancel_pointer(Game *game);

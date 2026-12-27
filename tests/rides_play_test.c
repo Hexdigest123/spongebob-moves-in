@@ -7,12 +7,15 @@
 #include "core/boardwalk.h"
 #include "core/city_internal.h"
 #include "core/level.h"
+#include "core/outfits.h"
+#include "core/prizes.h"
 #include "editor.h"
 #include "platform/intro.h"
 #include "platform/mixer.h"
 #include "platform/storage.h"
 #include "render/boardwalk.h"
 #include "render/homes.h"
+#include "render/outfit_art.h"
 #include "render/rides.h"
 #include "ui/widgets.h"
 
@@ -75,6 +78,9 @@ static Game game;
 static Art art;
 static Viewport view;
 static FirstDay *const day = &game.day;
+
+// As in prizes_test: these two kinds are fixtures, not a new event.
+const bool prize_kinds[MAX_KINDS] = {[BENCH]=true,[MAILBOX]=true};
 
 /* ---- the player ------------------------------------------------------------- */
 
@@ -619,6 +625,13 @@ static void inviting(void)
         choose_button(ACT_RIDE_VISITOR,GENE);
         CHECK(!offered(ACT_RIDE_VISITOR,GENE));
         day->critic = (CriticVisit){0};
+        choose_button(ACT_RIDE_VISITOR,SQUIDWARD);
+        CHECK(day_tuxedo_start(day) && !offered(ACT_RIDE_START,SQUIDWARD));
+        editor_action(&game,(Action){ACT_RIDE_START,SQUIDWARD});
+        CHECK(ride(kind)->phase == RIDE_OPEN && game.panel == RIDE_PANEL);
+        choose_button(ACT_RIDE_VISITOR,SQUIDWARD);
+        CHECK(!offered(ACT_RIDE_VISITOR,SQUIDWARD));
+        day->tuxedo = (IndoorJob){0};
         // The choice doesn't last beyond the panel.
         choose_button(ACT_RIDE_VISITOR,PATRICK);
         close_all();
@@ -1219,6 +1232,112 @@ void mixer_update(Mixer *m, const Game *g, bool focused, float dt)
     stage = 0;
 }
 
+// The wardrobe remains usable through both phases, even when the visitor
+// isn't available on the street. Changing clothes never restarts the ride.
+static void changing(void)
+{
+    fairground();
+    CHECK(outfit_earn(day,OUTFIT_TREE) && outfit_earn(day,OUTFIT_MUMMY));
+    send(FERRIS_WHEEL,PATRICK);
+    for (int i = 0; i < 2; ++i) {
+        int outfit = i ? OUTFIT_TREE : OUTFIT_MUMMY;
+        if (i) arrive(FERRIS_WHEEL);
+        int left = ride(FERRIS_WHEEL)->ticks;
+        editor_action(&game,(Action){ACT_OUTFITS,PATRICK});
+        CHECK(game.panel == WARDROBE_PANEL);
+        press(KEY_SPACE);
+        CHECK(game.fast);
+        press(KEY_SPACE);
+        CHECK(!game.fast);
+        game.dirty = false;
+        choose_button(ACT_WEAR,outfit);
+        CHECK(game.dirty && outfit_worn(day,PATRICK) == outfit);
+        close_all();
+        reload();
+        CHECK(outfit_worn(day,PATRICK) == outfit && ride(FERRIS_WHEEL)->ticks == left);
+        CHECK(ride(FERRIS_WHEEL)->phase == (i ? RIDE_ABOARD : RIDE_COMING));
+        CHECK(day->riders == (1u<<PATRICK) && day->aboard == (i ? day->riders : 0));
+        open(FERRIS_WHEEL);
+        read_screen();
+        CHECK(resident_dress(&art,&game,PATRICK).outfit == outfit);
+        close_all();
+    }
+}
+
+// Use the title screen's real slots, loader and versioned save. Keep a second
+// ride occupied while a ride and a tuxedo pay. A recipe owns the discovery
+// board, and a second outfit is queued behind it.
+static void recover_rewards(void)
+{
+    SavePaths paths = {0};
+    Mixer silent = {0};
+    int starting_xp[SAVE_COUNT];
+    CHECK(SAVE_COUNT == 3 && PRIZE_LIMIT == 256);
+    city_free(game.city);
+    choose_town(&game,&paths);
+    for (int i = 0; i < SAVE_COUNT; ++i) {
+        fairground();
+        CHECK(city_ride_start(game.city,ride(FERRIS_WHEEL)->id,PATRICK));
+        CHECK(city_ride_enter(game.city,ride(FERRIS_WHEEL)->id));
+        CHECK(city_rides_step(game.city,RIDE_TICKS,false));
+        CHECK(city_ride_start(game.city,ride(ROLLERCOASTER)->id,KRABS));
+        CHECK(city_ride_enter(game.city,ride(ROLLERCOASTER)->id));
+        CHECK(day_tuxedo_start(day) && day_work_enter(day,SQUIDWARD) && work_step(day,TUXEDO_TICKS));
+        CHECK(day_critic_start(day) && outfit_earn(day,OUTFIT_TREE) && outfit_wear(day,PATRICK,OUTFIT_TREE));
+        for (int j = 0; j < PRIZE_LIMIT; ++j) CHECK(prize_win(day,j == i ? MAILBOX : BENCH));
+        Object last = {BENCH,36,14};
+        CHECK(city_check_story(game.city,&game.town,last,-1,0) == PLACE_OK);
+        CHECK(prize_place(day,&game.town,255,last,0) && story_layout_changed(&game,BENCH));
+        CHECK(at((Cell){36,14}) == 4095);
+        day->kitchen.coins = INT_MAX;
+        starting_xp[i] = day->kitchen.xp;
+        day->saved_fast = i == 1;
+        day->saved_at = utc_ticks();
+        CHECK(city_slot_save(game.city,paths.towns[i]));
+    }
+    city_free(game.city);
+    for (int pass = 0; pass < 3; ++pass)
+        for (int i = 0; i < SAVE_COUNT; ++i) {
+            choose_town(&game,&paths);
+            game.town_slot = i;
+            game.next_mode = STORY;
+            CHECK(launch(&game,&paths,&silent,&art) && game.fast == (i == 1));
+            CHECK(!game.discovery_ticks && game.outfits_seen == day->outfits);
+            CHECK(prize_count(day,-1) == 256 && day->prizes[i].kind == MAILBOX && prize_count(day,MAILBOX) == 1);
+            CHECK(day->prizes[255].placed && at((Cell){36,14}) == 4095);
+            CHECK(ride(FERRIS_WHEEL)->id == CITY_DYNAMIC && ride(ROLLERCOASTER)->id == CITY_DYNAMIC+1);
+            CHECK(day->riders == (1u<<KRABS) && day->aboard == day->riders && day->critic.phase == CRITIC_GOING);
+            CHECK(outfit_worn(day,PATRICK) == OUTFIT_TREE);
+            int xp = starting_xp[i];
+            CHECK(day->kitchen.xp == xp+(pass == 2 ? 19 : 0));
+            CHECK(ride(FERRIS_WHEEL)->phase == (pass == 2 ? RIDE_OPEN : RIDE_PAYS));
+            CHECK(day->tuxedo.phase == (pass == 2 ? WORK_IDLE : WORK_READY));
+            CHECK(outfit_owned(day,OUTFIT_TUXEDO) == (pass == 2));
+            CHECK(day->kitchen.coins == (pass == 2 ? COINS+i+76 : INT_MAX));
+            if (pass == 2) {
+                CHECK(!city_ride_claim(game.city,ride(FERRIS_WHEEL)->id,NULL) && !day_tuxedo_claim(day,NULL));
+                continue;
+            }
+            game.discovery = CROUTONS;
+            game.discovery_ticks = 5*SIM_HZ;
+            story_outfits(&game);
+            CHECK(outfit_owned(day,OUTFIT_ABRASIVE));
+            if (pass) day->kitchen.coins = COINS+i;
+            editor_action(&game,(Action){ACT_TUXEDO_CLAIM,SQUIDWARD});
+            editor_action(&game,(Action){ACT_RIDE_CLAIM,FERRIS_WHEEL});
+            CHECK(day->kitchen.coins == (pass ? COINS+i+76 : INT_MAX) && day->kitchen.xp == xp+(pass ? 19 : 0));
+            CHECK(game.discovery_ticks == 5*SIM_HZ && game.discovery == CROUTONS && !game.new_outfit);
+            if (pass) {
+                game.discovery_ticks = 0;
+                story_outfits(&game);
+                CHECK(game.new_outfit == OUTFIT_TUXEDO+1);
+            }
+            CHECK(save_game(&game,&paths));
+        }
+    choose_town(&game,&paths);
+    for (int i = 0; i < SAVE_COUNT; ++i) CHECK(city_slot_delete(paths.towns[i],paths.revisions[i]));
+}
+
 static void whole_visits(void)
 {
     neighborhood(true);
@@ -1258,6 +1377,8 @@ int main(void)
     }
     art = (Art){0};
     CHECK(art_load(&art));
+    changing();
+    recover_rewards();
     for (int i = 0; i < 4; ++i) {
         CHECK(resize(shapes[i][0],shapes[i][1]));
         screens(shapes[i][0],shapes[i][1]);

@@ -126,6 +126,7 @@ static struct {
     int who, seat;
     double since, off; // When they came, and when they have left the glove.
     float shown;       // 0 to 1 while they get on, and back while they get off.
+    Rectangle extra;
 } trip;
 
 static float ramp(double ticks) { return (float)fmin(1,fmax(0,ticks/HOP)); }
@@ -187,7 +188,7 @@ static void pose_visitor(const Game *g, const Art *art, float frame)
     rlColorMask(true,true,true,true);
     Vector3 seat = ride_seat(cast,FERRIS_WHEEL,trip.seat,frame);
     seat = (Vector3){SS*(EDGE-box.x+seat.x),SS*(EDGE-box.y+seat.y+3),.5f}; // 3 px deep in the cuff.
-    seat_rider(g,art,trip.who,cast->ride_sheet[FERRIS_WHEEL],seat,trip.shown);
+    trip.extra = seat_rider(g,art,trip.who,cast->ride_sheet[FERRIS_WHEEL],seat,trip.shown);
 }
 
 // A ride out of view can still throw its shadow into it.
@@ -287,7 +288,8 @@ bool ride_hit(const Game *g, const Art *art, const Ride *ride, Vector2 point)
     if (trip.ride != ride->id || trip.shown <= 0) return false;
     // Their head may stick out.
     const Vector3 seat = ride_seat(art->cast,ride->kind,trip.seat,ride_frame(g,art->cast,ride->kind));
-    return CheckCollisionPointRec(p,(Rectangle){seat.x-28,seat.y-72,56,75});
+    return CheckCollisionPointRec(p,(Rectangle){seat.x-28,seat.y-72,56,75}) ||
+           CheckCollisionPointRec((Vector2){p.x-seat.x,p.y-seat.y-3},trip.extra);
 }
 
 void draw_ride(const Art *art, const Ride *ride, Rectangle box, bool mask, Color tint)

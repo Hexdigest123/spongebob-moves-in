@@ -1271,6 +1271,14 @@ static bool keeps_growers(const City *city, const City *previous)
     return true;
 }
 
+// Prizes are won for good, and each keeps its slot.
+static bool keeps_prizes(const City *city, const City *previous)
+{
+    for (int i = 0; i < PRIZE_LIMIT && previous->story->prizes[i].kind; ++i)
+        if (city->story->prizes[i].kind != previous->story->prizes[i].kind) return false;
+    return true;
+}
+
 static bool write_plain_locked(City *city, const char *path, bool updating)
 {
     if (!counters_valid(city) || city->pennant_count || !festival_valid(city)) return false;
@@ -1280,7 +1288,7 @@ static bool write_plain_locked(City *city, const char *path, bool updating)
         City *previous = read_and_close(old,city->seed,true);
         if (!previous) return false;
         city->slot_conflict = !previous->has_story_hash || slot_revision(city) != slot_revision(previous) ||
-                              !keeps_growers(city,previous);
+                              !keeps_growers(city,previous) || !keeps_prizes(city,previous);
         city_free(previous);
         if (city->slot_conflict) return false;
     } else if (!can_create(city,updating)) return false;
@@ -1410,7 +1418,7 @@ static bool write_city_locked(City *city, const char *path, bool updating)
         City *previous = read_and_close(old, city->seed, city->attached);
         if (!previous) return false;
         bool kept = (!city->attached || (slot_revision(city) == slot_revision(previous) &&
-                                         keeps_growers(city,previous))) &&
+                                         keeps_growers(city,previous) && keeps_prizes(city,previous))) &&
                     keeps_households(city,previous) && keeps_branches(city,previous) &&
                     keeps_pennants(city,previous) && keeps_rides(city,previous) &&
                     city->story->city_plots >= previous->story->city_plots &&

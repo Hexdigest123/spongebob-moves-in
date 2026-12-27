@@ -45,7 +45,7 @@ static void visitors(Ui *ui, const Ride *r)
         DrawRectangleRounded(box,.3f,8,chosen ? (Color){24,114,94,255} : (Color){20,79,113,255});
         if (hover || chosen) DrawRectangleRoundedLinesEx(box,.3f,8,3,hover ? UI_HONEY : UI_KELP);
         if (reason) caption(ui,x,box.y+22,reason,19,97,UI_HONEY);
-        else ui_image(ui,ui->art->people[who],(Rectangle){x-29,box.y+3,58,42},WHITE,false);
+        else ui_image(ui,ui_person(ui,who),(Rectangle){x-29,box.y+3,58,42},WHITE,false);
         if (chosen) ui_image(ui,ui->art->ui[UI_TICK],(Rectangle){box.x+79,box.y+5,23,23},WHITE,false);
         caption(ui,x,box.y+54,resident_names[who],19,99,enabled ? UI_CREAM : LIGHTGRAY);
     }
@@ -74,7 +74,7 @@ static void visit(Ui *ui, const Ride *r)
     if (ui->draw) {
         DrawCircleV((Vector2){828,285},112,UI_AQUA);
         DrawCircleV((Vector2){828,285},106,UI_CREAM);
-        ui_image(ui,ui->art->people[r->visitor],(Rectangle){748,203,160,164},WHITE,true);
+        ui_image(ui,ui_person(ui,r->visitor),(Rectangle){748,203,160,164},WHITE,true);
     }
     const bool back = r->phase == RIDE_PAYS;
     caption(ui,828,430,TextFormat(back ? "%s is back!" : r->phase == RIDE_ABOARD ? "%s is aboard" : "%s is on the way",name),

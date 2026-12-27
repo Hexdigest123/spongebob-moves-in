@@ -481,6 +481,7 @@ static bool shift(void) { return day_beach_start(day,LIFEGUARD); }
 static bool beach_contest(void) { return day_beach_start(day,CONTEST); }
 static bool puns(void) { return day_work_start(day,GENE); }
 static bool inspection(void) { return day_critic_start(day); }
+static bool tuxedo(void) { return day_tuxedo_start(day); }
 static bool count_money(void) { return day_work_start(day,KRABS); }
 static bool dance(void) { return day_work_start(day,SPONGEBOB); }
 static bool grill(void) { return day_contest_start(day); }
@@ -505,7 +506,7 @@ static const struct { bool (*start)(void); unsigned who; } jobs[] = {
     {allowance,BY(PEARL)|BY(KRABS)}, {museum,BY(JUDY)}, {movie,BY(DAVE)}, {stash,BY(PATRICK)},
     {spar,BY(SANDY)|BY(SPONGEBOB)}, {lab,BY(PLANKTON)}, {fish,BY(PATRICK)}, {fish_both,BY(SPONGEBOB)|BY(PATRICK)},
     {fields,BY(SPONGEBOB)}, {lesson,BY(PUFF)|BY(SPONGEBOB)}, {complaint,BY(PUFF)|BY(SQUIDWARD)},
-    {field_trip,BY(PUFF)|BY(FRANK)|BY(MARTHA)}, {inspection,BY(GENE)}
+    {field_trip,BY(PUFF)|BY(FRANK)|BY(MARTHA)}, {inspection,BY(GENE)}, {tuxedo,BY(SQUIDWARD)}
 };
 
 // Whoever rides is busy everywhere, and whoever is busy anywhere can't ride.
@@ -564,7 +565,13 @@ static void busy(void)
             ++crossed;
         }
     }
-    CHECK(crossed == 35);
+    CHECK(crossed == 36);
+    CHECK(day_tuxedo_start(day) && day_work_enter(day,SQUIDWARD));
+    CHECK(day_away(day,SQUIDWARD) && !city_ride_start(city,wheel,SQUIDWARD));
+    CHECK(work_step(day,TUXEDO_TICKS) && day->tuxedo.phase == WORK_READY);
+    CHECK(!day_away(day,SQUIDWARD) && !city_ride_start(city,wheel,SQUIDWARD));
+    CHECK(day_tuxedo_claim(day,NULL) && city_ride_start(city,wheel,SQUIDWARD));
+    city_ride_abandon(city,wheel);
     // Gene has a separate job record. Keep it exclusive through collection.
     CHECK(day_critic_start(day));
     for (int phase = CRITIC_GOING; phase <= CRITIC_READY; ++phase) {
@@ -1061,9 +1068,9 @@ static void hostile(void)
     finish_pier();
     CityId wheel = stand(FERRIS_WHEEL,20,3,0), coaster = stand(ROLLERCOASTER,30,2,0);
     CHECK(city_ride_start(city,wheel,SPONGEBOB) && city_ride_enter(city,wheel) && city_ride_start(city,coaster,PEARL));
-    CHECK(day_work_start(day,KRABS) && day_critic_start(day));
+    CHECK(day_work_start(day,KRABS) && day_critic_start(day) && day_tuxedo_start(day));
     roundtrip('h');
-    CHECK(day->critic.phase == CRITIC_GOING);
+    CHECK(day->critic.phase == CRITIC_GOING && day->tuxedo.phase == WORK_GOING);
     const size_t w = records(), c = w+RECORD;
 
     for (int version = 0; version < 256; ++version) {
@@ -1116,10 +1123,10 @@ static void hostile(void)
     const uint32_t ticks[] = {0,RIDE_TICKS+1,UINT32_MAX,INT32_MAX,(uint32_t)INT32_MIN};
     for (size_t i = 0; i < 5; ++i) fault(w+TICKS,ticks[i]);
     fault(c+TICKS,1);
-    const uint32_t people[] = {KRABS,GENE,PEARL,LARRY,NEPTUNE,MAN_RAY,BOT_RED,BOT_BLUE,OFFICER_TALL,OFFICER_SHORT,
+    const uint32_t people[] = {KRABS,GENE,SQUIDWARD,PEARL,LARRY,NEPTUNE,MAN_RAY,BOT_RED,BOT_BLUE,OFFICER_TALL,OFFICER_SHORT,
                                RESIDENT_COUNT,31,32,33,UINT32_MAX,(uint32_t)INT32_MIN};
     for (size_t i = 0; i < sizeof people/sizeof *people; ++i) fault(w+VISITOR,people[i]);
-    const uint32_t too[] = {KRABS,GENE,SPONGEBOB,BOT_GREEN,OFFICER_SHORT,RESIDENT_COUNT,UINT32_MAX};
+    const uint32_t too[] = {KRABS,GENE,SQUIDWARD,SPONGEBOB,BOT_GREEN,OFFICER_SHORT,RESIDENT_COUNT,UINT32_MAX};
     for (size_t i = 0; i < sizeof too/sizeof *too; ++i) fault(c+VISITOR,too[i]);
     // The next ID, up and down.
     fault(NEXT,(uint32_t)coaster);
