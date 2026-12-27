@@ -10,6 +10,7 @@
  * A town without any part keeps the older format byte for byte. */
 #include "core/day_codec.h"
 #include "core/outfits.h"
+#include "core/prizes.h"
 #include <limits.h>
 #include <string.h>
 
@@ -27,6 +28,12 @@ static uint32_t get32(const uint8_t *p)
     return value;
 }
 
+static int get_int(const uint8_t *p)
+{
+    uint32_t v = get32(p);
+    return v > INT_MAX ? -1 - (int)(UINT32_MAX - v) : (int)v;
+}
+
 static uint32_t checksum(const uint8_t *data, size_t size)
 {
     uint32_t hash = 2166136261u;
@@ -36,7 +43,7 @@ static uint32_t checksum(const uint8_t *data, size_t size)
 
 /* ---- the parts ------------------------------------------------------------ */
 
-enum { OUTFITS_BYTES = 8, CRITIC_BYTES = 16 };
+enum { OUTFITS_BYTES = 8, CRITIC_BYTES = 16, PRIZE_BYTES = 20, PRIZES_BYTES = 4 + PRIZE_LIMIT * PRIZE_BYTES };
 
 // OUTF: two LE32 masks, owned and worn. Bits are Outfit numbers.
 static size_t write_outfits(const FirstDay *day, uint8_t *data)
@@ -78,6 +85,38 @@ static bool read_critic(FirstDay *day, const uint8_t *data, size_t size)
     return v->phase || v->done;
 }
 
+// PRIZ: LE32 count, then kind, x, y, facing and placed for each prize in the order
+// they were won. These are signed, since a prize can stand west or north of the old map.
+static size_t write_prizes(const FirstDay *day, uint8_t *data)
+{
+    int count = prize_count(day, -1);
+    if (!count) return 0;
+    put32(data, (uint32_t)count);
+    for (int i = 0; i < count; ++i) {
+        const Prize *prize = &day->prizes[i];
+        uint8_t *p = data + 4 + PRIZE_BYTES * i;
+        put32(p, (uint32_t)prize->kind);
+        put32(p + 4, (uint32_t)prize->x);
+        put32(p + 8, (uint32_t)prize->y);
+        put32(p + 12, (uint32_t)prize->facing);
+        put32(p + 16, (uint32_t)prize->placed);
+    }
+    return 4 + PRIZE_BYTES * (size_t)count;
+}
+
+static bool read_prizes(FirstDay *day, const uint8_t *data, size_t size)
+{
+    if (size < 4) return false;
+    uint32_t count = get32(data);
+    if (!count || count > PRIZE_LIMIT || size != 4 + PRIZE_BYTES * (size_t)count) return false;
+    for (uint32_t i = 0; i < count; ++i) {
+        const uint8_t *p = data + 4 + PRIZE_BYTES * (size_t)i;
+        day->prizes[i] = (Prize){get_int(p), get_int(p + 4), get_int(p + 8), get_int(p + 12), get_int(p + 16)};
+    }
+    // A gap would drop the prizes behind it. day_valid checks everything else.
+    return prize_count(day, -1) == (int)count;
+}
+
 typedef struct {
     char tag[5];
     // Returns the number of bytes, or zero when there's nothing to keep.
@@ -88,10 +127,11 @@ typedef struct {
 // Append new parts. Raise DAY_PART_BYTES in day_codec.h if they need more room.
 static const DayPart parts[] = {
     {"OUTF", write_outfits, read_outfits},
-    {"CRIT", write_critic, read_critic}
+    {"CRIT", write_critic, read_critic},
+    {"PRIZ", write_prizes, read_prizes}
 };
 enum { PART_COUNT = (int)(sizeof parts / sizeof *parts) };
-_Static_assert(IMAGE_AT + 4 + PART_COUNT * PART_HEADER + OUTFITS_BYTES + CRITIC_BYTES + 4 <= DAY_PART_BYTES,
+_Static_assert(IMAGE_AT + 4 + PART_COUNT * PART_HEADER + OUTFITS_BYTES + CRITIC_BYTES + PRIZES_BYTES + 4 <= DAY_PART_BYTES,
                "Make room for every part");
 
 /* ---- the wrapper ---------------------------------------------------------- */

@@ -324,6 +324,8 @@ for every two batches of Cup Coral, using the same number of pots each time.
 Gifts earn coins and XP separately from civilian meals.
 Choose Put away on a decoration. Build > Decor > Storage places it again for free.
 Esc cancels placement and keeps its original facing in storage. Lights refund coins.
+Decorations won in events arrive in Storage too and stay yours for good.
+Copies of the same kind share a card that shows how many are left.
 
 B          Build
 F          Turn right or flip. Shift+F turns left.

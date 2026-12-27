@@ -51,6 +51,10 @@ enum { TREE_OFFER = LIGHT_OFFER + LIGHT_COUNT, TREE_TYPES = 4,
        STORY_TREES_PER_KIND = 6, STORY_TREES = STORY_TREES_PER_KIND * TREE_TYPES,
        TREE_LIMIT = (1 + CITY_GROWER_STEPS) * STORY_TREES, TREES_PER_KIND = TREE_LIMIT / TREE_TYPES };
 typedef struct { int kind, x, y, ticks, yield; } FruitTree;
+// A decoration won in an event. In storage it has no position but keeps its facing.
+// Menus name a prize by PRIZE_OFFER plus its slot, next to the lots.
+enum { PRIZE_LIMIT = 256, PRIZE_OFFER = TREE_OFFER + TREE_TYPES };
+typedef struct { int kind, x, y, facing, placed; } Prize;
 typedef struct { int food, level, price, seconds; } TreeDef;
 extern const TreeDef tree_defs[TREE_TYPES]; // Indexed by Kind minus APPLE_TREE.
 enum { DAYLIGHT_TICKS = 600 * SIM_HZ, SKY_TICKS = 900 * SIM_HZ };
@@ -314,6 +318,7 @@ typedef struct {
     uint32_t stamps; // Town Passport: bit 0 is level 11. Independent of level-up pay.
     uint32_t outfits, outfits_worn; // Bit per Outfit, see outfits.h.
     CriticVisit critic; // Never at the same time as Gene's work slot.
+    Prize prizes[PRIZE_LIMIT]; // In the order they were won, see prizes.h. Zero kind marks unused.
 } FirstDay;
 
 Cell find_cell(const GroundFind *item);
