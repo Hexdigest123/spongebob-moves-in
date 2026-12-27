@@ -280,7 +280,9 @@ that count. Putting away a placed prize doesn't free a slot.
 To add a kind, give it a footprint, name and
 picture in `src/catalog.c`, a row in `src/core/prize_kinds.c` and a pair
 in `prize_dids` in `src/core/day_parts.c`. Test both directions in
-`prize_codes` in `tests/season_test.c`.
+`prize_codes` in `tests/season_test.c`. When the Record Player joins the
+catalog, move its DID 20622 from the rejection cases to the round-trip
+checks and keep its new layout number in the rejection cases.
 `catalog_flippable` or `catalog_rotatable` decides whether it can be turned.
 It can't be anything the Story sells, which `tests/catalog_test.c` checks.
 Tests of the list define their own `prize_kinds`, so keep that file down to
@@ -355,11 +357,13 @@ slots are taken, a notice names the tree still owed, the panel keeps
 the reminder and the story continues. Squidward, SpongeBob, Patrick and Plankton
 can all throw at once in quest 3818. The next battle (3830) has six throws
 while Plankton invents at the Chum Bucket. Each objective pays separately.
-Finish both and hear Eureka for the free 2×2 Fort. Each throw or move-in takes two minutes for 50 coins and 11 XP;
+Finish both and hear Eureka for the free 2×2 Fort. Each throw or move-in
+takes two minutes for 50 coins and 11 XP;
 the invention takes 24 minutes for 120 coins and 30 XP. The original shop
 scenes introduce two six-minute jobs: a dozen Chocolates at the Krusty
-Krab (60 XP) and a dozen Snickerdoodles at the Bakery (84 XP). Bringing
-the treats takes a minute for 15 coins and 6 XP per delivery.
+Krab (60 XP) and a dozen Snickerdoodles at the Bakery (84 XP). Both jobs
+pay zero coins. Bringing the treats takes a minute for 15 coins and 6 XP
+per delivery.
 
 Story jobs include three seconds of travel each way. Moving the target
 restarts the approach with the work left intact. Click the Fort to move

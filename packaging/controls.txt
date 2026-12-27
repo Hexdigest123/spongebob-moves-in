@@ -357,10 +357,10 @@ Click Holidays > Snow Wars or a timer to see what to do next. Use Start to
 send neighbors and Collect to get paid, or click their rewards in town.
 Each of the 18 steps pays 25 coins and 25 XP on top of the jobs.
 
-Choose Place for free for the Pink Coral Tree and Silver Tree, or find them
-in Build > Decor > Storage. If all 256 prize slots are full, the game tells
-you which tree you're still owed and the story continues. Putting a prize
-away keeps its slot.
+When the Pink Coral Tree or Silver Tree arrives, choose "Place for free"
+or find it in Build > Decor > Storage. If all 256 prize slots are full,
+the game tells you which tree you're still owed and the story continues.
+Putting a prize away keeps its slot.
 
 Four neighbors can throw at once in the first battle. Each attack takes two
 real minutes plus three seconds each way, even at 20x. Move a target and
