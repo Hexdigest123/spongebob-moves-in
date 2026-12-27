@@ -96,6 +96,8 @@ typedef struct {
     Texture2D food[FOOD_COUNT], crops[FOOD_COUNT][3], people[RESIDENT_COUNT];
     Texture2D gary_portrait;
     Texture2D garden_closed;
+    Texture2D patchy, patchy_shadows; // Loaded for the first visit, see render/patchy.h.
+    unsigned char *patchy_bits; // One hit bit per pixel.
     Texture2D growing[TREE_TYPES];
     Image growing_masks[TREE_TYPES];
     Texture2D expressions[RESIDENT_COUNT][FACE_COUNT-1];
@@ -106,6 +108,9 @@ typedef struct {
 } Art;
 
 bool art_load(Art *art);
+// One more picture later on, prepared like the others. The caller frees both.
+bool art_load_extra(Texture2D *out, Image *image, const char *path);
+bool art_upload(Texture2D *out, const Image *image);
 void draw_marquee(const Art *art, Rectangle box, int facing, bool opening, Color tint);
 void art_unload(Art *art);
 bool cast_init(Cast *cast);

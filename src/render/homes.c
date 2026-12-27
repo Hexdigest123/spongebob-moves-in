@@ -1,6 +1,7 @@
 #include "render/homes.h"
 #include "render/civilian.h"
 #include "render/lighting.h"
+#include "render/patchy.h"
 
 #include <math.h>
 #include <stdlib.h>
@@ -295,8 +296,54 @@ static Rectangle expanded(Rectangle area, float x, float y)
     return (Rectangle){area.x-x,area.y-y,area.width+2*x,area.height+2*y};
 }
 
+static HomeSprite patchy_sprite(const Game *g, const Art *art, const PatchyThing *t)
+{
+    HomeSprite s = {.thing=t,.opacity=1,.depth=2*(t->x+t->y)+t->w+t->h-2};
+    if (t->kind == PATCHY_RIDE) {
+        s.thing = NULL;
+        s.ride = patchy_ride(t);
+        s.box = ride_box(g,s.ride);
+        return s;
+    }
+    const Vector2 foot = cell_screen(g->camera,t->x+(t->w-1)*.5,t->y+(t->h-1)*.5);
+    const PatchyPicture *p = home_sprite_picture(g,s);
+    if (p) {
+        const float w = p->width*zoom_scale(g->camera.zoom), h = w*p->h/p->w;
+        s.box = (Rectangle){foot.x-w*home_sprite_across(g,s),foot.y-h*p->anchor,w,h};
+        return s;
+    }
+    // Some of the supplied lots are larger than ours. Stand in their middle.
+    const Object o = home_sprite_object(s);
+    const Footprint fp = oriented(footprints[o.kind],t->flipped);
+    const Vector2 own = cell_screen(g->camera,o.x+(fp.w-1)*.5,o.y+(fp.h-1)*.5);
+    s.box = object_box(g,art,o,t->flipped);
+    s.box.x += foot.x-own.x;
+    s.box.y += foot.y-own.y;
+    return s;
+}
+
+static HomeView patchy_view(const Game *g, const Art *art, Rectangle area)
+{
+    const PatchyTown *town = g->elsewhere;
+    HomeView view = {0};
+    size_t capacity = 0;
+    for (int i = 0; i < town->thing_count+town->walker_count; ++i) {
+        HomeSprite s;
+        if (i < town->thing_count) s = patchy_sprite(g,art,&town->things[i]);
+        else {
+            const int who = town->walkers[i-town->thing_count].who;
+            const Vector2 at = g->walkers[who].position;
+            s = (HomeSprite){.walker=who+1,.box=resident_box(g,who),.depth=2*((double)at.x+at.y),.opacity=1};
+        }
+        if (CheckCollisionRecs(s.box,area) && !append(&view,&capacity,s)) break;
+    }
+    if (view.count > 1) qsort(view.items,view.count,sizeof *view.items,compare_sprites);
+    return view;
+}
+
 HomeView visible_homes(const Game *g, const Art *art, Rectangle area)
 {
+    if (g->elsewhere) return patchy_view(g,art,area);
     HomeView view = {0};
     if (g->mode != STORY || !g->city) return view;
     size_t count = city_home_count(g->city), capacity = 0;

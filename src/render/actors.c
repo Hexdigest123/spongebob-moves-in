@@ -4,6 +4,7 @@
  * street draw order. A character's depth never leaks onto another one. */
 #include "game.h"
 #include "render/hunt.h"
+#include "render/patchy.h"
 #include "render/rides.h"
 
 #include <math.h>
@@ -234,17 +235,21 @@ void animate_steps(Game *g, int ticks)
         for (int i = 0; i < RESIDENT_COUNT; ++i) before[i] = g->walkers[i].position;
         walk_step(g,1);
         for (int i = 0; i < RESIDENT_COUNT; ++i) {
-            Walker *w = &g->walkers[i];
-            Gait *gait = &g->gait[i];
-            Vector2 v = {w->position.x-before[i].x,w->position.y-before[i].y};
-            float dist = hypotf(v.x,v.y);
-            bool walking = dist > .0001f && dist < .25f && resident_available(g,i);
-            gait->step = walking ? v : (Vector2){0};
-            gait->speed = walking ? dist*cast_info[i].frames_per_tile : 0;
-            gait->distance = fmodf(gait->distance+gait->speed,2400);
-            gait->weight = fminf(1,fmaxf(0,gait->weight+(walking ? .22f : -.16f)));
+            const Vector2 at = g->walkers[i].position;
+            animate_gait(g,i,(Vector2){at.x-before[i].x,at.y-before[i].y},resident_available(g,i));
         }
     }
+}
+
+void animate_gait(Game *g, int who, Vector2 v, bool available)
+{
+    Gait *gait = &g->gait[who];
+    float dist = hypotf(v.x,v.y);
+    bool walking = dist > .0001f && dist < .25f && available;
+    gait->step = walking ? v : (Vector2){0};
+    gait->speed = walking ? dist*cast_info[who].frames_per_tile : 0;
+    gait->distance = fmodf(gait->distance+gait->speed,2400);
+    gait->weight = fminf(1,fmaxf(0,gait->weight+(walking ? .22f : -.16f)));
 }
 
 static int actor(const Cast *cast, int slot)
@@ -1589,8 +1594,8 @@ void pose_actors(const Game *g, const Art *art)
     begin_sheet(cast->sheet,cast->cutout);
     for (int i = 0; i < RESIDENT_COUNT; ++i) {
         cast->furry[i] = g->day.fur_ticks[i] > 0;
-        if (day_present(&g->day,i) || (i == LARRY && at_lagoon(g) && g->day.larry_met))
-            render_slot(art,g,i);
+        if (g->elsewhere ? patchy_walks(g,i) :
+            day_present(&g->day,i) || (i == LARRY && at_lagoon(g) && g->day.larry_met)) render_slot(art,g,i);
     }
     if (g->gary.visible) pose_gary(cast,g);
     if (g->panel == COOKOFF_PANEL) {

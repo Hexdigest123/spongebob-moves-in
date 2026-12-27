@@ -359,6 +359,7 @@ typedef struct {
     bool dirty, quit;
     char message[128];
     float message_time;
+    const struct PatchyTown *elsewhere; // Only in a stand-in that draws his town, see render/patchy.h.
 } Game;
 
 // Show active time left at the current speed. A negative assignment is
@@ -545,6 +546,7 @@ void draw_meal(const Game *g, const Art *art, int who, Rectangle body);
 void draw_receiving(const Game *g, const Art *art, int who, Rectangle body);
 void draw_celebration(const Game *g, const Art *art, int who, Rectangle body, Color tint);
 void animate_steps(Game *g, int ticks);
+void animate_gait(Game *g, int who, Vector2 step, bool available);
 void rig_mood(const Game *g, int who, const RigData *rig, RigMatrix *pose);
 void rig_cook(const RigData *rig, RigMatrix *pose, int who, float frame);
 static inline float chef_frame(const Game *g, int who)

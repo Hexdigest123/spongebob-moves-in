@@ -1,6 +1,7 @@
 #include "render/lighting.h"
 #include "render/homes.h"
 #include "render/party.h"
+#include "render/patchy.h"
 #include "render/scenery.h"
 
 #include <math.h>
@@ -382,6 +383,7 @@ typedef struct {
     bool preview;
     int facing;
     LightAddress address;
+    size_t home; // Its place among the homes, or beyond them.
 } Sprite;
 
 typedef struct {
@@ -397,6 +399,7 @@ static Vector2 frame_point(Rectangle box, int facing, float x, float y)
 
 static LightAddress light_address(const Game *g, Object o, int index)
 {
+    if (g->elsewhere) return (LightAddress){thing_id(o.x,o.y),false};
     // A moving preview keeps the address's dusk phase and construction state
     // even over an empty cell. Original shops retain their own Town indices.
     if (index < 0 && g->mode == STORY && g->city) {
@@ -438,7 +441,7 @@ static int visible_sprites(const Game *g, const Art *art, Sprite sprites[MAX_OBJ
         if (!CheckCollisionRecs(box,region)) continue;
         int64_t depth = preview ? 0 : object_depth(&g->town,i);
         int index = preview ? g->moving : i;
-        sprites[count++] = (Sprite){box,o.kind,depth,index,preview,facing,light_address(g,o,index)};
+        sprites[count++] = (Sprite){box,o.kind,depth,index,preview,facing,light_address(g,o,index),SIZE_MAX};
     }
     return count;
 }
@@ -455,7 +458,7 @@ static bool source_sprite(const LightScene *scene, size_t i, Sprite *s)
         if (site && (!entry.branch || (entry.branch->number == 2 &&
             kind != FLOWER_SHOP && kind != PERFUME_SHOP))) return false;
         *s = (Sprite){entry.box,kind,(int64_t)entry.depth,-1,false,
-                      home_sprite_facing(entry),{home_sprite_id(entry),site}};
+                      home_sprite_facing(entry),{home_sprite_id(entry),site},i-scene->count};
     }
     return windows(s->kind,s->facing)[0].rx != 0;
 }
@@ -506,7 +509,7 @@ static bool covered(const Game *g, const LightScene *scene, Sprite s, const Art 
 // the first one in front of a sprite, to cut out everything from there on.
 static size_t ride_ahead(const Game *g, HomeView homes, Sprite s)
 {
-    size_t i = city_ride_count(g->city) ? 0 : homes.count;
+    size_t i = g->elsewhere || city_ride_count(g->city) ? 0 : homes.count;
     while (i < homes.count && (!homes.items[i].ride || before_lot(homes.items[i],s.depth) ||
                                !CheckCollisionRecs(homes.items[i].box,s.box))) ++i;
     return i;
@@ -546,7 +549,9 @@ static void draw_treedome(const Game *g, const Art *art, const LightScene *scene
     Texture2D tex = (s.facing & 2) ? art->rear_glass[TREEDOME] : art->glass[TREEDOME];
     Rectangle b = s.box;
     if (!tex.id || !CheckCollisionRecs(b,view_bounds())) return;
-    if (!s.preview) mask_light(g,art,b,s.town_index,scene->homes,scene->homes.count);
+    HomeView ahead = scene->homes;
+    if (s.home < ahead.count) ahead = (HomeView){ahead.items+s.home+1,ahead.count-s.home-1};
+    if (!s.preview) mask_light(g,art,b,s.town_index,ahead,ahead.count);
     Rectangle src = {0,0,(s.facing & 1) ? -tex.width : tex.width,tex.height};
     DrawTexturePro(tex,src,b,(Vector2){0},0,Fade(WHITE,brightness));
     if (!s.preview) unmask_light();
@@ -874,7 +879,7 @@ void draw_scene_lighting(const Game *g, const Art *art, HomeView homes)
     size_t masked = none;
     for (size_t i = first; i < count; ++i) {
         if (!source_sprite(&scene,i,&s) || s.preview || !CheckCollisionRecs(view,s.box)) continue;
-        size_t mask = g->mode == STORY && s.kind != TREEDOME ? ride_ahead(g,homes,s) : none;
+        size_t mask = (g->mode == STORY || g->elsewhere) && s.kind != TREEDOME ? ride_ahead(g,homes,s) : none;
         if (mask != masked && masked != none) unmask_light();
         if (mask != masked && mask != none) mask_light(g,art,view,MASK_FOREGROUND,homes,mask);
         masked = mask;
@@ -904,7 +909,7 @@ void preview_light(const Game *g, const Art *art, Rectangle box)
     float night = night_amount(g->sky_ticks);
     if (night <= .08f || !windows(g->preview.kind,g->preview_flipped)[0].rx) return;
     Sprite s = {box,g->preview.kind,0,g->moving,true,g->preview_flipped,
-                light_address(g,g->preview,g->moving)};
+                light_address(g,g->preview,g->moving),SIZE_MAX};
     float z = zoom_scale(g->camera.zoom);
     float time = (float)((double)g->clock.ticks+g->clock.remainder)/SIM_HZ;
     illuminate(g,art,NULL,s,night,z,time,LIT_GLASS);

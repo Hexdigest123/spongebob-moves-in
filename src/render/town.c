@@ -8,6 +8,7 @@
 #include "render/shadows.h"
 #include "render/party.h"
 #include "render/net.h"
+#include "render/patchy.h"
 
 #include <float.h>
 #include <math.h>
@@ -1314,7 +1315,7 @@ static void mask_performers(const Game *g, const Art *art, float base)
 
 static Placement home_placement(const Game *g, HomeSprite s)
 {
-    Vector2 ground = {s.box.x+s.box.width*.5f,depth_screen(g->camera,s.depth)};
+    Vector2 ground = {s.box.x+s.box.width*home_sprite_across(g,s),depth_screen(g->camera,s.depth)};
     return (Placement){s.box,s.ride ? ride_ground(g,s.ride) : ground};
 }
 
@@ -1335,6 +1336,17 @@ static ShopBadge branch_badge(const Game *g, HomeSprite s)
 static void draw_home_sprite(const Game *g, const Art *art, HomeSprite s, bool mask)
 {
     Placement p = home_placement(g,s);
+    if (s.walker) {
+        const bool left = g->walkers[s.walker-1].left;
+        if (!mask) draw_shadow(p.ground,s.box.width,.47f,1);
+        if (mask) draw_actor_layer(art,s.walker-1,s.box,left,WHITE);
+        else draw_actor(art,s.walker-1,s.box,left,WHITE);
+        return;
+    }
+    if (home_sprite_picture(g,s)) {
+        draw_patchy_picture(art,home_sprite_picture(g,s),s.thing->flipped,s.box);
+        return;
+    }
     if (s.fish) {
         if (!mask) draw_shadow(p.ground,s.box.width,.43f,s.opacity);
         civilian_pose(g,art,s,mask);
@@ -1533,9 +1545,11 @@ void draw_town(const Game *game, const Art *art)
     // Shadows first so neighbours never darken a sprite drawn earlier.
     for (size_t i = 0; i < homes.count; ++i) {
         HomeSprite s = homes.items[i];
-        if (s.fish || !on_screen(s.box,64)) continue;
-        float contact = s.ride ? ride_contact(s.ride->kind) : catalog[home_sprite_object(s).kind].shadow;
-        draw_shadow(home_placement(game,s).ground,s.box.width,contact,1);
+        if (s.fish || s.walker || !on_screen(s.box,64)) continue;
+        const PatchyPicture *picture = home_sprite_picture(game,s);
+        float contact = s.ride ? ride_contact(s.ride->kind) :
+                        picture ? picture->shadow : catalog[home_sprite_object(s).kind].shadow;
+        draw_shadow(home_placement(game,s).ground,s.box.width,contact,s.thing && !picture && !interactive(s.thing->kind) ? .55f : 1);
     }
     for (int i = 0; i < n; i++) {
         const int index = order[i].index;
@@ -1717,7 +1731,10 @@ static bool mask_hit(const Image *mask, Rectangle dst, Vector2 point, bool flipp
 
 bool home_sprite_hit(const Game *g, const Art *art, HomeSprite s, Vector2 point)
 {
-    if (!s.home && !s.branch && !s.pennant) return false;
+    if (s.walker) return CheckCollisionPointRec(point,s.box);
+    const PatchyPicture *picture = home_sprite_picture(g,s);
+    if (picture) return patchy_picture_hit(art,picture,s.thing->flipped,s.box,point);
+    if (!s.home && !s.branch && !s.pennant && !s.thing) return false;
     if (s.fish) return civilian_hit(g,art,s,point);
     const int *timer = home_sprite_timer(s);
     if (timer && *timer) {

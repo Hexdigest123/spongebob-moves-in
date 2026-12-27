@@ -62,5 +62,6 @@ typedef struct {
 } GaryState;
 
 bool walk_obscured(const Town *town, Vector2 p);
+int stroll_step(int who); // Ticks per cell without a hurry.
 
 #endif

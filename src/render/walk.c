@@ -21,6 +21,8 @@ static const struct { float stroll_seconds; int return_ticks; } pace[RESIDENT_CO
     [BILL] = {.87f,24}, [SQUILLIAM] = {.5f,15}
 };
 
+int stroll_step(int who) { return (int)(pace[who].stroll_seconds*SIM_HZ); }
+
 typedef struct { Object house; int facing; } Destination;
 
 static Destination destination(const Game *g, int who);

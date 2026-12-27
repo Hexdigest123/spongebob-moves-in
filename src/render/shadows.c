@@ -1,6 +1,7 @@
 #include "render/shadows.h"
 #include "render/homes.h"
 #include "render/lighting.h"
+#include "render/patchy.h"
 
 #include <math.h>
 #include <rlgl.h>
@@ -16,7 +17,12 @@ static bool solid(int kind)
 // The texture is made once from the same artwork used for picking.
 Image shadow_mask(int kind, Image image)
 {
-    if (!solid(kind) || !image.data) return (Image){0};
+    return solid(kind) ? soft_shadow(image) : (Image){0};
+}
+
+Image soft_shadow(Image image)
+{
+    if (!image.data) return (Image){0};
     Image soft = ImageCopy(image);
     if (!soft.data) return soft;
     ImageResize(&soft,72,72);
@@ -33,14 +39,23 @@ static void draw_cast(CastShadow s, const Art *art)
         return;
     }
     Texture2D texture = (s.facing & 2) ? art->rear_shadow[s.kind] : art->shadow[s.kind];
+    Rectangle src = {0,0,texture.width,texture.height};
+    float anchor = catalog[s.kind].anchor, across = .5f;
+    if (s.picture) {
+        const PatchyPicture *p = &patchy_town.pictures[s.picture-1];
+        texture = art->patchy_shadows;
+        src = patchy_shadow_cell(s.picture-1);
+        anchor = p->anchor;
+        across += (s.facing & 1) ? -p->foot : p->foot;
+    }
     if (!texture.id) return;
-    float scale = 88.f/72, height = s.length/catalog[s.kind].anchor;
-    Vector2 pivot = {s.width*scale*.5f,s.length+height*(scale-1)*.5f};
+    if (s.facing & 1) src.width *= -1;
+    float scale = 88.f/72, height = s.length/anchor;
+    Vector2 pivot = {s.width*(across+(scale-1)*.5f),s.length+height*(scale-1)*.5f};
     rlPushMatrix();
     rlTranslatef(s.foot.x,s.foot.y,0);
     rlScalef(1,.5f,1);
-    DrawTexturePro(texture,(Rectangle){0,0,(s.facing & 1) ? -texture.width : texture.width,texture.height},
-                   (Rectangle){0,0,s.width*scale,height*scale},pivot,
+    DrawTexturePro(texture,src,(Rectangle){0,0,s.width*scale,height*scale},pivot,
                    atan2f(s.direction.x,-s.direction.y)*RAD2DEG,shade);
     rlPopMatrix();
 }
@@ -84,10 +99,17 @@ static bool standing(const Game *g, const Art *art, HomeView homes, size_t i, Ca
         *s = (CastShadow){.foot=foot,.width=entry->box.width,.height=foot.y-entry->box.y,.ride=entry->ride};
         return true;
     }
+    const PatchyPicture *p = entry ? home_sprite_picture(g,*entry) : NULL;
+    if (p) {
+        const Rectangle b = entry->box;
+        *s = (CastShadow){.foot={b.x+b.width*home_sprite_across(g,*entry),b.y+b.height*p->anchor},.width=b.width*.96f,.height=b.height*p->anchor,
+                          .picture=entry->thing->picture+1,.facing=entry->thing->flipped};
+        return true;
+    }
     Object o;
     int facing;
     if (!caster(g,homes,i,&o,&facing) || !solid(o.kind)) return false;
-    Rectangle box = object_box(g,art,o,facing);
+    Rectangle box = entry && entry->thing ? entry->box : object_box(g,art,o,facing);
     float width = box.width*.96f, height = box.height*catalog[o.kind].anchor;
     Vector2 foot = {box.x+box.width*.5f,box.y+height};
     if (o.kind == ROCK_HOME) {

@@ -10,6 +10,7 @@
 #include "render/boardwalk.h"
 #include "render/ground.h"
 #include "render/homes.h"
+#include "render/patchy.h"
 #include "core/scenery.h"
 #include "core/terrain.h"
 
@@ -141,20 +142,51 @@ static void cell_quad(const Basis *b, Texture2D tex, Color tint, int x, int y,
 }
 
 // Vary grain size and placement without stretching boundary or street art.
-static void sand_cell(const Basis *b, const Game *game, Texture2D tex, Cell cell)
+static void grain(const Basis *b, Texture2D tex, Cell cell, uint32_t h)
 {
-    TerrainSample sample;
-    uint32_t h = exterior_sample(game,cell,&sample) ? sample.variant : cell_hash(cell.x+33,cell.y-71);
     float inset = .42f * fraction(h >> 8);
     Vector2 start = {inset * fraction(h >> 16), inset * fraction(h >> 24)};
     Vector2 end = {start.x + 1 - inset, start.y + 1 - inset};
     cell_quad(b, tex, WHITE, cell.x, cell.y, 0, 0, 1, 1, (int)(h & 7u), start, end);
 }
 
+static void sand_cell(const Basis *b, const Game *game, Texture2D tex, Cell cell)
+{
+    TerrainSample sample;
+    grain(b, tex, cell, exterior_sample(game,cell,&sample) ? sample.variant : cell_hash(cell.x+33,cell.y-71));
+}
+
 static void full_cell(const Basis *b, Texture2D tex, Color tint, int x, int y, int o)
 {
     cell_quad(b, tex, tint, x, y, 0.0f, 0.0f, 1.0f, 1.0f, o,
               (Vector2){0.0f, 0.0f}, (Vector2){1.0f, 1.0f});
+}
+
+// Outside the town, next to its sand on one side or on two.
+static bool rim(const Basis *b, const Art *art, int x, int y, int dx, int dy)
+{
+    if (dx && dy) {
+        full_cell(b, art->corner, WHITE, x, y, (dx > 0 ? O_FLIP_U : 0) | (dy > 0 ? O_FLIP_V : 0));
+        return true;
+    }
+    if (!dx && !dy) return false;
+    // The wavy light strip is at u=0. Alternate v to meet end to end.
+    int o = dx ? (dx > 0 ? O_FLIP_U : 0) | ((y & 1) ? O_FLIP_V : 0)
+               : O_SWAP | (dy > 0 ? O_FLIP_U : 0) | ((x & 1) ? O_FLIP_V : 0);
+    full_cell(b, art->edge, WHITE, x, y, o);
+    return true;
+}
+
+/* Diagonal neighbour of a town corner: fill the tiny notch where the two
+ * boundary strips meet, sampled from the solid light corner of the corner tile. */
+static void notch(const Basis *b, const Art *art, int x, int y, int dx, int dy)
+{
+    float s0 = dx > 0 ? 1.0f - CORNER_PATCH : 0.0f;
+    float t0 = dy > 0 ? 1.0f - CORNER_PATCH : 0.0f;
+    Texture2D tex = art->corner.id ? art->corner : art->edge;
+    float span = 3.0f / (float)(tex.width > 0 ? tex.width : 128);
+    cell_quad(b, tex, WHITE, x, y, s0, t0, s0 + CORNER_PATCH, t0 + CORNER_PATCH, 0,
+              (Vector2){0.0f, 0.0f}, (Vector2){span, span});
 }
 
 static void draw_cell(const Basis *b, const Game *game, const Art *art, const Strip *strip, int x, int y)
@@ -177,30 +209,9 @@ static void draw_cell(const Basis *b, const Game *game, const Art *art, const St
     int dy = y % DAY_EDGE == 0 ? -1 : (y+1) % DAY_EDGE == 0 ? 1 : 0;
     bool side_x = dx && rimmed(game, strip, (Cell){x+dx,y});
     bool side_y = dy && rimmed(game, strip, (Cell){x,y+dy});
-    if (side_x && side_y) {
-        full_cell(b, art->corner, WHITE, x, y, (dx > 0 ? O_FLIP_U : 0) | (dy > 0 ? O_FLIP_V : 0));
-        return;
-    }
-    if (side_x || side_y) {
-        // The wavy light strip is at u=0. Alternate v to meet end to end.
-        int o = side_x ? (dx > 0 ? O_FLIP_U : 0) | ((y & 1) ? O_FLIP_V : 0)
-                       : O_SWAP | (dy > 0 ? O_FLIP_U : 0) | ((x & 1) ? O_FLIP_V : 0);
-        full_cell(b, art->edge, WHITE, x, y, o);
-        return;
-    }
-
+    if (rim(b, art, x, y, side_x ? dx : 0, side_y ? dy : 0)) return;
     sand_cell(b, game, art->outskirts, cell);
-    if (dx && dy && rimmed(game, strip, (Cell){x+dx,y+dy})) {
-        /* Diagonal neighbour of a town corner: fill the tiny notch where the two
-         * boundary strips meet, sampled from the solid light corner of the
-         * corner tile. */
-        float s0 = dx > 0 ? 1.0f - CORNER_PATCH : 0.0f;
-        float t0 = dy > 0 ? 1.0f - CORNER_PATCH : 0.0f;
-        Texture2D tex = art->corner.id ? art->corner : art->edge;
-        float span = 3.0f / (float)(tex.width > 0 ? tex.width : 128);
-        cell_quad(b, tex, WHITE, x, y, s0, t0, s0 + CORNER_PATCH, t0 + CORNER_PATCH, 0,
-                  (Vector2){0.0f, 0.0f}, (Vector2){span, span});
-    }
+    if (dx && dy && rimmed(game, strip, (Cell){x+dx,y+dy})) notch(b, art, x, y, dx, dy);
 }
 
 // A low crescent of sand: a bright lip above a tapered shadow. Both strokes
@@ -246,23 +257,32 @@ Basis ground_basis(TownCamera camera, Cell center)
     return b;
 }
 
-void draw_landscape(const Game *game, const Art *art)
+// The cells of a frame, including the outskirts on wider views. A diamond covers
+// |sx|/hw + |sy|/hh <= 1 around its center. Skip those that miss the padded
+// screen: half the bounding cells are off it in an isometric view.
+typedef struct {
+    Basis basis;
+    float left, right, top, bottom, hw, hh;
+    int x0, y0, x1, y1;
+} Field;
+
+static bool visible_field(TownCamera camera, Field *f)
 {
     Cell center;
-    if (!landscape_center(game->camera,&center)) return;
-    Basis b = ground_basis(game->camera,center);
-    const Strip strip = boardwalk_state(game);
-    float z = zoom_scale(game->camera.zoom);
+    if (!landscape_center(camera,&center)) return false;
+    const Basis b = f->basis = ground_basis(camera,center);
     float det = b.ex.x * b.ey.y - b.ex.y * b.ey.x;
-    if (fabsf(det) < 1e-6f) return;
+    if (fabsf(det) < 1e-6f) return false;
 
     /* Invert the padded visible corners, including the outskirts on wider views. */
     const Rectangle view = view_bounds();
     const float margin = 96.0f;
-    const float left = view.x-margin, right = view.x+view.width+margin;
-    const float top = view.y-margin, bottom = view.y+view.height+margin;
+    f->left = view.x-margin;
+    f->right = view.x+view.width+margin;
+    f->top = view.y-margin;
+    f->bottom = view.y+view.height+margin;
     const Vector2 corners[4] = {
-        {left, top}, {right, top}, {left, bottom}, {right, bottom},
+        {f->left, f->top}, {f->right, f->top}, {f->left, f->bottom}, {f->right, f->bottom},
     };
     float gx0 = INFINITY, gx1 = -INFINITY, gy0 = INFINITY, gy1 = -INFINITY;
     for (int i = 0; i < 4; i++) {
@@ -272,50 +292,77 @@ void draw_landscape(const Game *game, const Art *art)
         gx0 = fminf(gx0, gx); gx1 = fmaxf(gx1, gx);
         gy0 = fminf(gy0, gy); gy1 = fmaxf(gy1, gy);
     }
-    int x0 = (int)floorf(gx0) - 1, x1 = (int)ceilf(gx1) + 1;
-    int y0 = (int)floorf(gy0) - 1, y1 = (int)ceilf(gy1) + 1;
+    f->x0 = (int)floorf(gx0) - 1;
+    f->x1 = (int)ceilf(gx1) + 1;
+    f->y0 = (int)floorf(gy0) - 1;
+    f->y1 = (int)ceilf(gy1) + 1;
+    f->hw = (fabsf(b.ex.x) + fabsf(b.ey.x)) * 0.5f;
+    f->hh = (fabsf(b.ex.y) + fabsf(b.ey.y)) * 0.5f;
+    return true;
+}
 
-    /* A diamond covers |sx|/hw + |sy|/hh <= 1 around its center; skip cells whose
-     * diamond misses the padded screen rectangle (half the rectangle's bounding
-     * cells are off-screen in an isometric view). */
-    float hw = (fabsf(b.ex.x) + fabsf(b.ey.x)) * 0.5f;
-    float hh = (fabsf(b.ex.y) + fabsf(b.ey.y)) * 0.5f;
-    for (int y = y0; y <= y1; y++) {
-        for (int x = x0; x <= x1; x++) {
-            Vector2 c = grid_point(&b, (float)x, (float)y);
-            if (c.x + hw < left || c.x - hw > right ||
-                c.y + hh < top || c.y - hh > bottom) continue;
-            draw_cell(&b, game, art, &strip, x+b.offset.x, y+b.offset.y);
-        }
+static bool in_field(const Field *f, int x, int y)
+{
+    Vector2 c = grid_point(&f->basis, (float)x, (float)y);
+    return c.x + f->hw >= f->left && c.x - f->hw <= f->right &&
+           c.y + f->hh >= f->top && c.y - f->hh <= f->bottom;
+}
+
+// The occasional paired ripple in a cell. Call it between rlBegin and rlEnd.
+static void cell_ripples(const Field *f, int x, int y, uint32_t h, float z, bool exterior)
+{
+    Vector2 p = grid_point(&f->basis, x, y);
+    p.x += (fraction(h >> 8) - .5f) * 13 * z;
+    p.y += (fraction(h >> 16) - .5f) * 6 * z;
+    float radius = (8 + 8 * fraction(h >> 24)) * z;
+    float bend = (h & 1 ? .13f : -.13f) * radius;
+    ripple(p, radius, bend);
+    if (h & 2) {
+        // Every seed must keep the second crescent within its tile.
+        p.x += (h & 4 ? 1 : -1) * (exterior ? 3 : 5) * z;
+        p.y += (exterior ? 3 : 4) * z;
+        ripple(p, radius * .6f, bend * .55f);
     }
+}
+
+static GroundMap elsewhere(const Game *g)
+{
+    return (GroundMap){g->elsewhere->ground,g->elsewhere->width,g->elsewhere->height};
+}
+
+void draw_landscape(const Game *game, const Art *art)
+{
+    if (game->elsewhere) {
+        draw_map_landscape(game->camera,art,elsewhere(game));
+        return;
+    }
+    Field f;
+    if (!visible_field(game->camera,&f)) return;
+    const Basis b = f.basis;
+    const Strip strip = boardwalk_state(game);
+    const float z = zoom_scale(game->camera.zoom);
+    const Rectangle view = view_bounds();
+    for (int y = f.y0; y <= f.y1; y++)
+        for (int x = f.x0; x <= f.x1; x++)
+            if (in_field(&f,x,y)) draw_cell(&b, game, art, &strip, x+b.offset.x, y+b.offset.y);
     rlSetTexture(0);
 
     // Batch the occasional paired ripple separately from the textured ground.
     rlSetTexture(rlGetTextureIdDefault());
     rlBegin(RL_QUADS);
     rlTexCoord2f(0, 0);
-    for (int y = y0; y <= y1; y++) {
-        for (int x = x0; x <= x1; x++) {
+    for (int y = f.y0; y <= f.y1; y++) {
+        for (int x = f.x0; x <= f.x1; x++) {
             Vector2 p = grid_point(&b, x, y);
-            if (p.x < view.x-hw || p.x > view.x+view.width+hw ||
-                p.y < view.y-hh || p.y > view.y+view.height+hh) continue;
+            if (p.x < view.x-f.hw || p.x > view.x+view.width+f.hw ||
+                p.y < view.y-f.hh || p.y > view.y+view.height+f.hh) continue;
             Cell cell = {x+b.offset.x,y+b.offset.y};
             if (boardwalk_near(&strip,cell)) continue;
             TerrainSample sample;
             bool exterior = exterior_sample(game,cell,&sample);
             uint32_t h = exterior ? sample.variant : cell_hash(cell.x-213,cell.y+67);
             if (h % 13 || paved(game,cell) || (expanded(game) && city_at(game->city,cell))) continue;
-            p.x += (fraction(h >> 8) - .5f) * 13 * z;
-            p.y += (fraction(h >> 16) - .5f) * 6 * z;
-            float radius = (8 + 8 * fraction(h >> 24)) * z;
-            float bend = (h & 1 ? .13f : -.13f) * radius;
-            ripple(p, radius, bend);
-            if (h & 2) {
-                // Every seed must keep the second crescent within its tile.
-                p.x += (h & 4 ? 1 : -1) * (exterior ? 3 : 5) * z;
-                p.y += (exterior ? 3 : 4) * z;
-                ripple(p, radius * .6f, bend * .55f);
-            }
+            cell_ripples(&f,x,y,h,z,exterior);
         }
     }
     rlEnd();
@@ -688,10 +735,100 @@ static bool visit_scenery(const Game *game, const Art *art, const Vector2 *point
 
 void draw_scenery(const Game *game, const Art *art)
 {
+    if (game->elsewhere) {
+        draw_map_plants(game->camera,art,elsewhere(game));
+        return;
+    }
     visit_scenery(game, art, NULL, NULL);
 }
 
 bool pick_scenery(const Game *game, const Art *art, Vector2 point, SceneryHit *hit)
 {
     return game->mode == STORY && in_view(point) && visit_scenery(game, art, &point, hit);
+}
+
+/* ---- somebody else's town ------------------------------------------------ */
+
+static bool map_land(GroundMap m, int x, int y) { return map_ground(m,x,y) != ' '; }
+
+static void map_cell(const Basis *b, const Art *art, GroundMap m, int x, int y)
+{
+    char c = map_ground(m,x,y);
+    uint32_t h = cell_hash(x+33,y-71);
+    if (c == '#') {
+        const char shore = map_ground(m,x-1,y); // Streets run on to the planks.
+        int mask = (shore == '#' || shore == '=' ? 1 : 0) | (map_ground(m,x,y+1) == '#' ? 2 : 0) |
+                   (map_ground(m,x+1,y) == '#' ? 4 : 0) | (map_ground(m,x,y-1) == '#' ? 8 : 0);
+        full_cell(b, art->path[mask], PATH_TINT, x, y, 0);
+        return;
+    }
+    if (c != ' ') {
+        grain(b, art->sand, (Cell){x,y}, h);
+        return;
+    }
+    int dx = map_land(m,x-1,y) ? -1 : map_land(m,x+1,y) ? 1 : 0;
+    int dy = map_land(m,x,y-1) ? -1 : map_land(m,x,y+1) ? 1 : 0;
+    if (rim(b, art, x, y, dx, dy)) return;
+    grain(b, art->outskirts, (Cell){x,y}, h);
+    for (int i = 0; i < 4; ++i) {
+        int sx = i & 1 ? 1 : -1, sy = i & 2 ? 1 : -1;
+        if (map_land(m,x+sx,y+sy)) notch(b, art, x, y, sx, sy);
+    }
+}
+
+void draw_map_landscape(TownCamera camera, const Art *art, GroundMap map)
+{
+    Field f;
+    if (!visible_field(camera,&f)) return;
+    const Basis b = f.basis;
+    for (int y = f.y0; y <= f.y1; y++)
+        for (int x = f.x0; x <= f.x1; x++)
+            if (in_field(&f,x,y)) map_cell(&b, art, map, x+b.offset.x, y+b.offset.y);
+    rlSetTexture(rlGetTextureIdDefault());
+    rlBegin(RL_QUADS);
+    rlTexCoord2f(0, 0);
+    for (int y = f.y0; y <= f.y1; y++)
+        for (int x = f.x0; x <= f.x1; x++) {
+            Cell c = {x+b.offset.x,y+b.offset.y};
+            uint32_t h = cell_hash(c.x-213,c.y+67);
+            if (h % 13 || map_ground(map,c.x,c.y) == '#' || !in_field(&f,x,y)) continue;
+            cell_ripples(&f,x,y,h,zoom_scale(camera.zoom),false);
+        }
+    rlEnd();
+    rlSetTexture(0);
+}
+
+// Water lies three cells around the planks, and a little sand after that.
+static bool near_pier(GroundMap m, int x, int y)
+{
+    for (int dy = -4; dy <= 4; ++dy)
+        for (int dx = -1; dx <= 4; ++dx)
+            if (map_ground(m,x+dx,y+dy) == '=') return true;
+    return false;
+}
+
+// The same wild plants as around the player's town, on the same kind of cells.
+void draw_map_plants(TownCamera camera, const Art *art, GroundMap map)
+{
+    Field f;
+    if (!visible_field(camera,&f)) return;
+    const Rectangle view = view_bounds();
+    const float z = zoom_scale(camera.zoom);
+    for (int row = f.x0+f.y0; row <= f.x1+f.y1; ++row)
+        for (int x = f.x0; x <= f.x1; ++x) {
+            int y = row-x;
+            if (y < f.y0 || y > f.y1 || !in_field(&f,x,y)) continue;
+            Cell c = {x+f.basis.offset.x,y+f.basis.offset.y};
+            uint32_t h = root_hash(c.x,c.y), seed = plant_hash(c.x,c.y);
+            int roll = (int)(h % 1000);
+            if (roll >= WILD_END || map_land(map,c.x,c.y) || near_pier(map,c.x,c.y)) continue;
+            Kind kind = species(roll, seed >> 24);
+            Texture2D tex = art->objects[kind];
+            if (tex.id == 0 || tex.width <= 0 || crowded(c.x,c.y,kind,roll)) continue;
+            Vector2 p = cell_screen(camera,c.x+.4f*(fraction(seed >> 8)-.5f),c.y+.4f*(fraction(seed >> 16)-.5f));
+            float w = catalog[kind].width*(.64f+.56f*fraction(seed))*z, tall = w*tex.height/tex.width;
+            Rectangle box = {p.x-w*.5f,p.y-tall*catalog[kind].anchor,w,tall};
+            if (!CheckCollisionRecs(box,view)) continue;
+            DrawTexturePro(tex,(Rectangle){0,0,(h & 1) ? -tex.width : tex.width,tex.height},box,(Vector2){0},0,WHITE);
+        }
 }

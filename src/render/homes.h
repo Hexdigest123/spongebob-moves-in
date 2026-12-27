@@ -3,6 +3,7 @@
 
 #include "game.h"
 #include "core/housing.h"
+#include "core/patchy_town.h"
 #include "core/pennants.h"
 #include "render/rides.h"
 #include "render/shadows.h"
@@ -65,6 +66,8 @@ typedef struct {
     const CityBranch *branch;
     const CityPennant *pennant;
     const Ride *ride;
+    const PatchyThing *thing; // In Patchy's town everything but the rides.
+    int walker; // Resident + 1 on his streets.
     Rectangle box;
     Vector2 rent_offset;
     double depth; // Twice the sum of the feet's grid coordinates, like object_depth().
@@ -91,22 +94,29 @@ static inline Object branch_object(const CityBranch *b)
     return (Object){chain_kind(b->station),b->at.x,b->at.y};
 }
 
+// Tells things at the same depth apart: the one farther left comes first.
+static inline CityId thing_id(int x, int y) { return 1+PATCHY_SIDE*(CityId)x+y; }
+
 static inline CityId home_sprite_id(HomeSprite s)
 {
+    if (s.thing) return thing_id(s.thing->x,s.thing->y);
+    if (s.walker) return thing_id(PATCHY_SIDE,s.walker);
     if (s.pennant) return s.pennant->id;
     if (s.ride) return s.ride->id;
     return s.branch ? s.branch->id : s.home ? s.home->id : 0;
 }
 
-// Not for rides, which have no catalog kind.
+// Not for rides, which have no catalog kind. A picture in Patchy's town has a negative one.
 static inline Object home_sprite_object(HomeSprite s)
 {
+    if (s.thing) return (Object){s.thing->kind,s.thing->x,s.thing->y};
     if (s.pennant) return (Object){FESTIVAL_PENNANTS,s.pennant->at.x,s.pennant->at.y};
     return s.branch ? branch_object(s.branch) : home_object(s.home);
 }
 
 static inline int home_sprite_facing(HomeSprite s)
 {
+    if (s.thing) return s.thing->flipped;
     if (s.pennant) return s.pennant->facing;
     return s.branch ? s.branch->facing : s.home->facing;
 }
@@ -114,6 +124,8 @@ static inline int home_sprite_facing(HomeSprite s)
 // Only buildings have a construction timer. The work queue needs its live address.
 static inline const int *home_sprite_timer(HomeSprite s)
 {
+    static const int finished;
+    if (s.thing) return s.thing->kind >= 0 ? &finished : NULL;
     if (s.branch) return &s.branch->construction;
     return s.home && !s.fish ? &s.home->construction : NULL;
 }
