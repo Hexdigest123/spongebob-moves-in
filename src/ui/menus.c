@@ -826,8 +826,6 @@ Action menus(const Game *game, const Art *art, bool draw)
             notice = (Rectangle){r.x-3,r.y-3,r.width+6,r.height+7}; // Outline and shadow
         }
         patchy_panel(&ui,notice);
-        pickup_effects(&ui);
-        level_banner(&ui,top+140);
         toast(&ui,y);
         return ui.act;
     }

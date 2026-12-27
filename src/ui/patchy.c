@@ -79,19 +79,30 @@ static Rectangle chest_bar(void)
     return (Rectangle){470,640-view_bounds().y,340,54};
 }
 
-static void name_tag(const Ui *ui, const char *name, const PatchyThing *thing, Vector2 at, Rectangle notice)
+static Rectangle visit_plank(Ui *ui, Rectangle box)
+{
+    ui_plank(ui,box);
+    box.width += 2; // The plank casts a shadow down and to the right.
+    box.height += 5;
+    ui_block(ui,box);
+    return box;
+}
+
+static Rectangle name_tag(Ui *ui, const char *name, const PatchyThing *thing, Vector2 at, Rectangle notice)
 {
     Rectangle v = view_bounds();
     // Include a thumbnail so even a decoration hidden by the next roof is visible.
     bool picture = thing && thing->kind == PATCHY_PICTURE;
     float width = ui_measure(ui->art->title,name,27).x+44+(picture ? 42 : 0);
     float top = v.y+(ui->game->level_ticks ? 198 : 128);
-    at.y = fminf(chest_bar().y-32,fmaxf(top,at.y-34));
-    if (notice.width && at.y+27 > notice.y && at.y-22 < notice.y+notice.height)
-        at.y = notice.y+notice.height+30;
+    if (notice.width) top = fmaxf(top,notice.y+notice.height+30);
+    // Clamping above a high roof can cover the very point used to cycle
+    // through objects. In that case hang the plank below the click.
+    at.y = at.y-34 < top ? fmaxf(top,at.y+34) : fminf(chest_bar().y-32,at.y-34);
     float right = at.y > 98 && at.y < 380 ? 1182-v.x : v.x+v.width-12;
     at.x = fmaxf(v.x+width/2+12,fminf(right-width/2,at.x));
-    ui_plank(ui,(Rectangle){at.x-width/2,at.y-22,width,44});
+    Rectangle box = visit_plank(ui,(Rectangle){at.x-width/2,at.y-22,width,44});
+    if (!ui->draw) return box;
     if (picture) {
         const PatchyPicture *p = &patchy_town.pictures[thing->picture];
         float scale = 36.f/fmaxf(p->w,p->h);
@@ -100,6 +111,7 @@ static void name_tag(const Ui *ui, const char *name, const PatchyThing *thing, V
         at.x += 21;
     }
     ui_text(ui,ui->art->title,name,at,27,UI_CREAM);
+    return box;
 }
 
 /* ---- chests ----------------------------------------------------------------- */
@@ -126,23 +138,40 @@ static void draw_chest(const Ui *ui, Rectangle box, bool open)
     ui_image(ui,ui->art->ui[UI_TREASURE],box,Fade(bubble_tint(g->sky_ticks),solid),false);
 }
 
-static void chests(Ui *ui, TownCamera camera, Rectangle notice)
+static void chests(Ui *ui, TownCamera camera)
 {
     const Game *g = ui->game;
+    // Keep every closed chest in front of the previous lid and flying coins.
+    Cell opening;
+    if (ui->draw && g->visit.opening && patchy_chest(g,g->visit.opening-1,&opening))
+        draw_chest(ui,chest_box(camera,opening),true);
+    pickup_effects(ui);
     for (int i = 0; i < PATCHY_CHESTS; ++i) {
         Cell cell;
-        if (!patchy_chest(g,i,&cell)) continue;
+        if (g->visit.opening == i+1 || !patchy_chest(g,i,&cell)) continue;
         const Rectangle box = chest_box(camera,cell);
         const Vector2 middle = {box.x+box.width*.5f,box.y+box.height*.5f};
-        const bool open = g->visit.opening == i+1;
-        const bool hot = !g->visit.line && !open && !ui_hover(ui,notice) &&
-                         ui_hover_circle(ui,middle,fmaxf(14,box.width*.46f));
-        if (hot) ui->act = (Action){ACT_PATCHY_CHEST,i};
-        if (!ui->draw) continue;
-        draw_chest(ui,box,open);
-        if (hot && !CheckCollisionRecs((Rectangle){middle.x-100,box.y-36,200,32},notice))
-            ui_text(ui,ui->art->title,"Open treasure",(Vector2){middle.x,box.y-20},24,UI_CREAM);
+        if (!g->visit.line && ui_hover_circle(ui,middle,fmaxf(14,box.width*.46f)))
+            ui->act = (Action){ACT_PATCHY_CHEST,i};
+        if (ui->draw) draw_chest(ui,box,false);
     }
+}
+
+// Only the winning hit can advertise a payment. All HUD layers, including
+// the moving inspection tag and the two independent messages, have voted.
+static void chest_hint(const Ui *ui, Rectangle notice, Rectangle tag)
+{
+    const Game *g = ui->game;
+    Cell cell;
+    if (!ui->draw || ui->act.type != ACT_PATCHY_CHEST || !patchy_chest(g,ui->act.value,&cell)) return;
+    Rectangle box = chest_box(g->visit.camera,cell);
+    Vector2 at = {box.x+box.width*.5f,box.y-20};
+    Rectangle label = ui_text_bounds(ui->art->title,"Open treasure",at,24);
+    Rectangle v = view_bounds();
+    if (label.y < v.y+(g->level_ticks ? 171 : 98) || CheckCollisionRecs(label,notice) ||
+        CheckCollisionRecs(label,tag) || CheckCollisionRecs(label,chest_bar()) ||
+        CheckCollisionRecs(label,(Rectangle){1192-v.x,130,72,218})) return;
+    ui_text(ui,ui->art->title,"Open treasure",at,24,UI_CREAM);
 }
 
 /* ---- the visit -------------------------------------------------------------- */
@@ -160,20 +189,21 @@ static int walker_at(const Game *stage, Vector2 point, const PatchyThing *thing)
 }
 
 // As long as the owner is in sight, even if it's only a hand.
-static void tags(const Ui *ui, const Game *stage, Rectangle notice)
+static Rectangle tags(Ui *ui, const Game *stage, Rectangle notice)
 {
     const PatchyVisit *v = &ui->game->visit;
     const Rectangle view = view_bounds();
     if (v->thing) {
         const Vector2 at = cell_screen(v->camera,v->tag.x,v->tag.y);
         const PatchyThing *thing = &patchy_town.things[v->thing-1];
-        if (CheckCollisionPointRec(at,view)) name_tag(ui,thing->name,thing,at,notice);
+        if (CheckCollisionPointRec(at,view)) return name_tag(ui,thing->name,thing,at,notice);
     } else if (v->walker) {
         const int who = patchy_town.walkers[v->walker-1].who;
         const Rectangle body = resident_box(stage,who);
         if (CheckCollisionRecs(body,view))
-            name_tag(ui,resident_names[who],NULL,(Vector2){body.x+body.width*.5f,body.y},notice);
+            return name_tag(ui,resident_names[who],NULL,(Vector2){body.x+body.width*.5f,body.y},notice);
     }
+    return (Rectangle){0};
 }
 
 void patchy_panel(Ui *ui, Rectangle notice)
@@ -200,14 +230,18 @@ void patchy_panel(Ui *ui, Rectangle notice)
                   thing ? (Action){ACT_PATCHY_THING,(int)(thing-patchy_town.things)} : (Action){ACT_PATCHY_GROUND,0};
     }
     if (ui->draw) draw_patchy(stage,ui->art);
-    chests(ui,camera,notice);
+    chests(ui,camera);
     ui_block(ui,notice);
-    if (ui->draw && !g->visit.line) tags(ui,stage,notice);
+    Rectangle tag = g->visit.line ? (Rectangle){0} : tags(ui,stage,notice);
 
     ui_bar_button(ui,UI_BLUE,(Rectangle){21+v.x,23+v.y,163,70},"Home",(Action){ACT_PATCHY_HOME,0},true);
     ui_balance(ui,UI_COINS,g->day.kitchen.coins,371+v.x);
     const char *title = patchy_town.title ? patchy_town.title : "Patchy's town";
-    ui_text(ui,ui->art->title,title,(Vector2){fmaxf(640,718+v.x),56+v.y},ui_fit(ui->art->title,title,48,376),UI_CREAM);
+    Vector2 center = {fmaxf(640,718+v.x),56+v.y};
+    float size = ui_fit(ui->art->title,title,48,376);
+    ui_block(ui,ui_text_bounds(ui->art->title,title,center,size));
+    ui_text(ui,ui->art->title,title,center,size,UI_CREAM);
+    level_banner(ui,v.y+140);
     if (g->visit.line) {
         patchy_talk_panel(ui);
         return;
@@ -216,11 +250,12 @@ void patchy_panel(Ui *ui, Rectangle notice)
     ui_icon_button(ui,UI_ROUND,GLYPH_PLUS,(Vector2){1228-v.x,166},66,NULL,(Action){ACT_ZOOM,1},camera.zoom < ZOOM_MAX);
     ui_icon_button(ui,UI_ROUND,GLYPH_MINUS,(Vector2){1228-v.x,239},66,NULL,(Action){ACT_ZOOM,-1},camera.zoom > ZOOM_MIN);
     ui_icon_button(ui,UI_HOME,GLYPH_NONE,(Vector2){1228-v.x,312},66,NULL,(Action){ACT_HOME,0},true);
-    if (!g->local_date) return; // Without a calendar there's nothing to count.
-    int count = waiting_chests(g);
-    Rectangle bar = chest_bar();
-    ui_block(ui,bar);
-    ui_plank(ui,bar);
-    ui_text(ui,ui->art->title,count ? TextFormat("Chests to find today: %d",count) : "More chests tomorrow",
-            (Vector2){640,bar.y+27},27,count ? UI_HONEY : UI_CREAM);
+    if (g->local_date) {
+        int count = waiting_chests(g);
+        Rectangle bar = chest_bar();
+        visit_plank(ui,bar);
+        ui_text(ui,ui->art->title,count ? TextFormat("Chests to find today: %d",count) : "More chests tomorrow",
+                (Vector2){640,bar.y+27},27,count ? UI_HONEY : UI_CREAM);
+    }
+    chest_hint(ui,notice,tag);
 }

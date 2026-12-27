@@ -212,6 +212,11 @@ static void names(void)
             ++seen[i];
             editor_action(&game,action);
             CHECK(game.visit.walker == i+1 && !game.visit.thing);
+            // A moving name plank can cover another walker's face. Check it
+            // first, then clear the selection before probing the next body.
+            if (body.y >= 162 && body.y <= 640)
+                CHECK(hit((Vector2){body.x+body.width*.5f,body.y-34}).type == ACT_BLOCK);
+            editor_action(&game,(Action){ACT_PATCHY_GROUND,0});
         }
         for (int i = 0; i < 2*SIM_HZ; ++i) { // One tick at a time, as on screen.
             ++game.clock.ticks;

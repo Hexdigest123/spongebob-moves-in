@@ -33,6 +33,7 @@ Vector2 ui_measure(Font font, const char *text, float size);
 float ui_fit(Font font, const char *text, float size, float max_width);
 /* Outlined, shadowed text centred on a point. */
 void ui_text(const Ui *ui, Font font, const char *text, Vector2 center, float size, Color fill);
+Rectangle ui_text_bounds(Font font, const char *text, Vector2 center, float size);
 /* Plain text with a soft shadow, left aligned at a point. */
 void ui_text_left(const Ui *ui, Font font, const char *text, Vector2 at, float size, Color fill);
 
@@ -117,7 +118,7 @@ void patchy_talk_panel(Ui *ui);
 void level_panel(Ui *ui);
 void passport_panel(Ui *ui);
 void daily_panel(Ui *ui);
-void level_banner(const Ui *ui, float y);
+void level_banner(Ui *ui, float y);
 void fishing_panel(Ui *ui);
 void activity_hud(Ui *ui);
 void activity_hud_avoiding(Ui *ui, const Rectangle *pickups, int count);

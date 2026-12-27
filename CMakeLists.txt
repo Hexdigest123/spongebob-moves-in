@@ -207,7 +207,8 @@ if(BUILD_TESTING)
         add_test(NAME ${test} COMMAND "./${test}_test${CMAKE_EXECUTABLE_SUFFIX}")
     endforeach()
     set_tests_properties(save_race PROPERTIES TIMEOUT 60)
+    add_test(NAME patchy_controls_small COMMAND patchy_controls_test 640)
     # These open a hidden window. A runner without a display skips that part.
     set_tests_properties(boardwalk_play boardwalk_render rides_render prizes_play prizes_render outfit_render patchy_render patchy_controls
-                         PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300)
+                          patchy_controls_small PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300)
 endif()

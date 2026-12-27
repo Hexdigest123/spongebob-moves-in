@@ -293,6 +293,135 @@ static void press(int code)
     input_key = 0;
 }
 
+static void pointer_event(int event, int x, int y)
+{
+    point(x,y);
+    mouse = event;
+    editor_update(&game,&art,1.f/60);
+    mouse = UP;
+}
+
+static void drag_map(int x, int y, int dx, int dy)
+{
+    pointer_event(PRESS,x,y);
+    CHECK(game.pressed && game.over_world);
+    pointer_event(HOLD,x+dx,y+dy);
+    CHECK(game.panning);
+    pointer_event(RELEASE,x+dx,y+dy);
+    CHECK(!game.panning && !game.pressed);
+}
+
+static void zoom_map(int steps)
+{
+    point(640,360);
+    input_wheel = steps > 0 ? 1 : -1;
+    for (int i = 0; i < abs(steps); ++i) editor_update(&game,&art,1.f/60);
+    input_wheel = 0;
+}
+
+static void covered(int x, int y, const char *label)
+{
+    int coins = game.day.kitchen.coins;
+    click(x,y,ACT_BLOCK);
+    CHECK(!game.day.patchy.taken && game.day.kitchen.coins == coins);
+    CHECK(point(x,y).type == ACT_BLOCK);
+    show(label);
+}
+
+static void exposed(int x, int y)
+{
+    const int coins = game.day.kitchen.coins;
+    CHECK(!game.day.patchy.taken && point(x,y).value == 1);
+    click(x,y,ACT_PATCHY_CHEST);
+    CHECK(game.day.patchy.taken == 2 && game.day.kitchen.coins == coins+patchy_reward(game.local_date,1).coins);
+    CHECK(!day_patchy_claim(&game.day,game.local_date,1,NULL));
+    printf("Exposed chest 1: %d -> %d, mask 2\n",coins,game.day.kitchen.coins);
+}
+
+static void visit_overlays(void)
+{
+    for (int example = 0; example < 3; ++example) {
+        neighborhood();
+        game.day.kitchen.xp = 1866;
+        CHECK(day_begin_build(&game.day,&game.town,(Object){MOAI,10,1},0) && patchy_invite(&game.day));
+        story_neighbors(&game);
+        if (example == 2) game.local_date = 20261219;
+        click(1226,466,ACT_PATCHY);
+        patchy_step(&game,45);
+        press(KEY_ESCAPE);
+        if (example == 2) {
+            drag_map(920,620,-128,-528);
+            zoom_map(-2);
+            CHECK(game.visit.camera.center.x == 32 && game.visit.camera.center.y == 1232);
+            CHECK(point(640,352).type == ACT_PATCHY_CHEST);
+            click(584,390,ACT_PATCHY_THING);
+            CHECK(game.visit.thing && !strcmp(patchy_town.things[game.visit.thing-1].name,"Payphone"));
+            covered(640,352,"payphone");
+            click(584,390,ACT_PATCHY_THING); // Still possible to cycle.
+            int x = 20;
+            while (x < 1280 && point(x,400).type != ACT_PATCHY_GROUND) x += 10;
+            CHECK(x < 1280);
+            click(x,400,ACT_PATCHY_GROUND);
+            exposed(640,352);
+            continue;
+        }
+        click(970,56,ACT_SPEED);
+        drag_map(920,620,-380,-400);
+        zoom_map(3);
+        drag_map(640,360,20,2);
+        drag_map(640,360,-20,0);
+        CHECK(game.visit.camera.center.x == 284 && game.visit.camera.center.y == 1103);
+        if (example == 1) {
+            CHECK(point(756,140).type == ACT_PATCHY_CHEST);
+            drag_map(660,320,470,26);
+            covered(1226,166,"disabled-zoom");
+            drag_map(660,320,-470,-26);
+            drag_map(660,104,-116,528);
+            covered(640,668,"counter");
+            CHECK(point(640,698).type == ACT_BLOCK);
+            drag_map(660,620,116,-528);
+            drag_map(660,320,120,-64);
+            CHECK(game.visit.camera.center.x == 224 && game.visit.camera.center.y == 1135);
+            covered(890,58,"title");
+            CHECK(point(430,60).type == ACT_BLOCK && point(522,58).type != ACT_BLOCK);
+            drag_map(660,320,-120,64);
+            exposed(770,122);
+            continue;
+        }
+        // A live construction triggers the level banner between press and release.
+        CHECK(point(756,140).type == ACT_PATCHY_CHEST);
+        pointer_event(PRESS,756,140);
+        for (int i = 0; i < 500 && !game.level_ticks; ++i)
+            story_build_step(&game,production_ticks(1,game.fast));
+        CHECK(game.level_ticks && game.message_time > 0 && game.day.kitchen.xp == 1876);
+        int coins = game.day.kitchen.coins;
+        pointer_event(RELEASE,756,140);
+        CHECK(!game.day.patchy.taken && game.day.kitchen.coins == coins);
+        covered(756,140,"level-with-toast");
+        CHECK(point(620,202).type == ACT_BLOCK && point(620,174).type != ACT_BLOCK);
+        game.message_time = 0;
+        game.level_slots = 0;
+        covered(756,140,"level-only");
+        CHECK(point(340,140).type == ACT_BLOCK && point(700,168).type == ACT_BLOCK);
+        CHECK(point(214,140).type != ACT_BLOCK && point(934,140).type != ACT_BLOCK);
+        game.level_ticks = 1;
+        covered(756,140,"level-fading");
+        game.level_ticks = SIM_HZ;
+        game.level_slots = 1;
+        CHECK(point(214,140).type == ACT_BLOCK && point(1058,140).type == ACT_BLOCK);
+        covered(756,140,"level-with-job");
+        game.level_bonus = (Payout){0};
+        CHECK(point(340,140).type != ACT_BLOCK && point(420,140).type == ACT_BLOCK);
+        covered(756,140,"job-only");
+        game.level_ticks = 1;
+        pointer_event(PRESS,756,140);
+        game.level_ticks = 0;
+        pointer_event(RELEASE,756,140);
+        CHECK(!game.day.patchy.taken && game.day.kitchen.coins == coins);
+        exposed(756,140);
+    }
+}
+
 static void arrival_controls(void)
 {
     start();
@@ -382,8 +511,8 @@ static void names(void)
 
 int main(int argc, char **argv)
 {
-    CHECK(argc == 1 || (argc == 4 && !strcmp(argv[1],"--pictures")));
-    int width = argc == 1 ? VIEW_W : atoi(argv[3]);
+    CHECK(argc == 1 || argc == 2 || (argc == 4 && !strcmp(argv[1],"--pictures")));
+    int width = argc == 1 ? VIEW_W : atoi(argv[argc-1]);
     CHECK(width == 640 || width == VIEW_W);
     if (argc == 4) pictures = argv[2];
     SetTraceLogLevel(LOG_WARNING);
@@ -396,6 +525,7 @@ int main(int argc, char **argv)
     two_chests();
     interrupted_talks();
     outfit_away();
+    visit_overlays();
     arrival_controls();
     names();
     unload_outline();

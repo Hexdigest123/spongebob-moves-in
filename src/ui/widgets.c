@@ -34,13 +34,23 @@ float ui_fit(Font font, const char *text, float size, float max_width)
     return w > max_width && w > 0 ? size * max_width / w : size;
 }
 
+// Include the outline and the downward text shadow.
+static float outline(float size) { return fmaxf(1.5f, size * 0.06f); }
+
+Rectangle ui_text_bounds(Font font, const char *text, Vector2 center, float size)
+{
+    Vector2 m = ui_measure(font, text, size);
+    float o = outline(size);
+    return (Rectangle){roundf(center.x-m.x/2)-o,roundf(center.y-m.y/2)-o,m.x+2*o,m.y+2.8f*o};
+}
+
 void ui_text(const Ui *ui, Font font, const char *text, Vector2 center, float size, Color fill)
 {
     if (!ui->draw || !text || !*text)
         return;
-    Vector2 m = ui_measure(font, text, size);
-    Vector2 p = {roundf(center.x - m.x / 2), roundf(center.y - m.y / 2)};
-    float o = fmaxf(1.5f, size * 0.06f), sp = spacing(size);
+    Rectangle box = ui_text_bounds(font,text,center,size);
+    float o = outline(size), sp = spacing(size);
+    Vector2 p = {box.x+o,box.y+o};
     Color ink = ColorAlpha(UI_INK, fill.a / 255.0f);
     DrawTextEx(font, text, (Vector2){p.x, p.y + o * 1.8f}, size, sp, ColorAlpha(UI_INK, 0.55f * fill.a / 255.0f));
     for (int i = 0; i < 8; i++) {
