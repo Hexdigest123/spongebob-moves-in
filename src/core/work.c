@@ -330,9 +330,23 @@ bool day_tuxedo_running(const FirstDay *day)
     return day && (day->tuxedo.phase == WORK_GOING || day->tuxedo.phase == WORK_INSIDE);
 }
 
+static int job_worker(int job)
+{
+    return outfit_defs[outfit_job_defs[job].outfit].who;
+}
+
+int day_outfit_job(const FirstDay *day, int who)
+{
+    for (int i = 0; day && i < OUTFIT_JOB_COUNT; ++i)
+        if (day->outfit_jobs[i].phase != WORK_IDLE && job_worker(i) == who) return i;
+    return -1;
+}
+
 // The record behind a resident's job. The critic's inspection has phases of its own.
 static IndoorJob *errand(FirstDay *day, int who)
 {
+    int job = day_outfit_job(day,who);
+    if (job >= 0) return &day->outfit_jobs[job];
     return who == SQUIDWARD && day->tuxedo.phase != WORK_IDLE ? &day->tuxedo : &day->work[who];
 }
 
@@ -342,7 +356,8 @@ IndoorJob day_job(const FirstDay *day, int who)
         [CRITIC_GOING] = WORK_GOING, [CRITIC_LOOKING] = WORK_OUTSIDE, [CRITIC_ENTERING] = WORK_GOING,
         [CRITIC_INSIDE] = WORK_INSIDE, [CRITIC_LEAVING] = WORK_OUTSIDE, [CRITIC_READY] = WORK_READY
     };
-    if (who == GENE && day->critic.phase) return (IndoorJob){phases[day->critic.phase],day->critic.ticks};
+    if (who == GENE && day->critic.phase > CRITIC_HOME && day->critic.phase <= CRITIC_READY)
+        return (IndoorJob){phases[day->critic.phase],day->critic.ticks};
     return *errand((FirstDay *)day,who);
 }
 
@@ -509,7 +524,7 @@ static bool outing_valid(const FirstDay *day)
     }
     if (job->ticks) {
         for (int who = 0; who < RESIDENT_COUNT; ++who)
-            if (outing_busy(day,who) && (day->work[who].phase != WORK_IDLE ||
+            if (outing_busy(day,who) && (day_job(day,who).phase != WORK_IDLE ||
                 lagoon_busy(day,who) || school_busy(day,who) || other_work(day,who))) return false;
     }
     return true;
@@ -519,7 +534,7 @@ static bool leash_valid(const FirstDay *day)
 {
     const LeashJob *job = &day->leash;
     if ((unsigned)job->kind >= LEASH_COUNT || (unsigned)job->ticks > LEASH_TICKS) return false;
-    if (job->ticks && (job->kind == LEASH_NONE || day->work[SPONGEBOB].phase != WORK_IDLE ||
+    if (job->ticks && (job->kind == LEASH_NONE || day_job(day,SPONGEBOB).phase != WORK_IDLE ||
                        tiki_busy(day,SPONGEBOB) || day_sparring(day))) return false;
     for (int kind = LEASH_GARY; kind < LEASH_COUNT; ++kind) {
         int done = job->done[kind-1], cooldown = job->cooldown[kind-1];
@@ -558,6 +573,37 @@ static bool tuxedo_valid(const FirstDay *day)
            job.phase == WORK_INSIDE && job.ticks > 0 && job.ticks <= TUXEDO_TICKS;
 }
 
+static bool place_open(const FirstDay *day, int place)
+{
+    return place < 0 || day_built(day,place);
+}
+
+// One job per resident, next to nothing else. Changing clothes doesn't end it.
+static bool outfit_jobs_valid(const FirstDay *day)
+{
+    bool busy[RESIDENT_COUNT] = {false};
+    for (int i = 0; i < OUTFIT_JOB_COUNT; ++i) {
+        IndoorJob job = day->outfit_jobs[i];
+        if (job.phase == WORK_IDLE && !job.ticks) continue;
+        const OutfitJobDef *def = &outfit_job_defs[i];
+        int who = job_worker(i);
+        if (job.ticks < 0 || !outfit_owned(day,def->outfit) ||
+            !day_present(day,who) || !place_open(day,def->place)) return false;
+        if (job.phase == WORK_IDLE) {
+            if (job.ticks > ACTIVITY_COOLDOWN_TICKS) return false;
+            continue;
+        }
+        if (busy[who] || day->work[who].phase != WORK_IDLE ||
+            (who == SQUIDWARD && day->tuxedo.phase != WORK_IDLE)) return false;
+        busy[who] = true;
+        bool wander = def->place == JOB_WANDER;
+        if (job.phase == WORK_READY ? job.ticks != 0 :
+            job.phase == WORK_GOING ? wander || job.ticks >= TRIP_LIMIT :
+            job.phase != (wander ? WORK_OUTSIDE : WORK_INSIDE) || !job.ticks || job.ticks > def->ticks) return false;
+    }
+    return true;
+}
+
 static bool builder_site(const FirstDay *day, int builder)
 {
     if (builder < -LOT_COUNT || builder > LOT_COUNT)
@@ -568,9 +614,9 @@ static bool builder_site(const FirstDay *day, int builder)
 bool work_valid(const FirstDay *day)
 {
     // Validate the separate jobs before school, the lagoon or Tiki uses day_job.
-    if (!day || !critic_valid(day) || !tuxedo_valid(day) || !beach_valid(day) || !school_valid(day) ||
-        !tiki_valid(day) || !leash_valid(day) || !lagoon_valid(day) || !outing_valid(day))
-        return false;
+    if (!day || !critic_valid(day) || !tuxedo_valid(day) || !outfit_jobs_valid(day) ||
+        !beach_valid(day) || !school_valid(day) || !tiki_valid(day) ||
+        !leash_valid(day) || !lagoon_valid(day) || !outing_valid(day)) return false;
     if (day->lab_ticks < -1 || day->lab_ticks > LAB_TICKS ||
         day->robot_parts < 0 || day->robot_parts > PARTS_LIMIT || day->robot_parts > day->lab_done ||
         day->lab_cooldown < 0 || day->lab_cooldown > ACTIVITY_COOLDOWN_TICKS ||
@@ -579,7 +625,7 @@ bool work_valid(const FirstDay *day)
     if (day->lab_ticks && day->robot_parts == PARTS_LIMIT) return false;
     if (day->lab_ticks > 0 && day->work[PLANKTON].phase != WORK_IDLE) return false;
     if (day->builder) {
-        if (!day_present(day,PATRICK) || day->work[PATRICK].phase != WORK_IDLE ||
+        if (!day_present(day,PATRICK) || day_job(day,PATRICK).phase != WORK_IDLE ||
             !builder_site(day,day->builder)) return false;
     }
     if (day->movie < 0 || day->movie > 1 || day->movie_done < 0 ||
@@ -602,7 +648,7 @@ bool work_valid(const FirstDay *day)
         (day->stash && day->work[PATRICK].phase == WORK_IDLE)) return false;
     if ((day->stash || day->stash_done) &&
         (!day_built(day,ICE_CREAM_LOT) || !day_present(day,PATRICK))) return false;
-    if (day_sparring(day) && day->work[SPONGEBOB].phase != WORK_IDLE) return false;
+    if (day_sparring(day) && day_job(day,SPONGEBOB).phase != WORK_IDLE) return false;
     int spar = day->cooldown[COOLDOWN_SPAR];
     if (spar < 0 || spar > ACTIVITY_COOLDOWN_TICKS ||
         (spar && (!day->work_done[SANDY] || !day_work_unlocked(day,SPONGEBOB)))) return false;
@@ -1132,6 +1178,43 @@ bool day_tuxedo_claim(FirstDay *day, Payout *paid)
     return true;
 }
 
+int day_outfit_jobs(const FirstDay *day, int who, int list[OUTFIT_JOB_COUNT])
+{
+    int count = 0;
+    if (!day || (unsigned)who >= RESIDENT_COUNT) return 0;
+    int worn = outfit_worn(day,who);
+    for (int i = 0; i < OUTFIT_JOB_COUNT; ++i)
+        if (job_worker(i) == who && (outfit_job_defs[i].outfit == worn || day->outfit_jobs[i].phase != WORK_IDLE))
+            list[count++] = i;
+    return count;
+}
+
+bool day_outfit_job_open(const FirstDay *day, int job)
+{
+    if (!day || (unsigned)job >= OUTFIT_JOB_COUNT) return false;
+    const OutfitJobDef *def = &outfit_job_defs[job];
+    return outfit_worn(day,job_worker(job)) == def->outfit && day_present(day,job_worker(job)) &&
+           place_open(day,def->place);
+}
+
+bool day_outfit_job_start(FirstDay *day, int job)
+{
+    if (!day_outfit_job_open(day,job) || day->outfit_jobs[job].ticks || !idle(day,job_worker(job)) ||
+        !work_valid(day)) return false;
+    const OutfitJobDef *def = &outfit_job_defs[job];
+    day->outfit_jobs[job] = def->place == JOB_WANDER ? (IndoorJob){WORK_OUTSIDE,def->ticks} : (IndoorJob){WORK_GOING,0};
+    return true;
+}
+
+bool day_outfit_job_claim(FirstDay *day, int job, Payout *paid)
+{
+    if (!day || (unsigned)job >= OUTFIT_JOB_COUNT || day->outfit_jobs[job].phase != WORK_READY ||
+        !work_valid(day) || !day_credit(day,outfit_job_defs[job].reward)) return false;
+    day->outfit_jobs[job] = (IndoorJob){WORK_IDLE,ACTIVITY_COOLDOWN_TICKS};
+    if (paid) *paid = outfit_job_defs[job].reward;
+    return true;
+}
+
 bool day_work_enter(FirstDay *day, int who)
 {
     if (!worker(who) || !work_valid(day)) return false;
@@ -1141,6 +1224,11 @@ bool day_work_enter(FirstDay *day, int who)
         return true;
     }
     if (errand(day,who)->phase != WORK_GOING) return false;
+    int job = day_outfit_job(day,who);
+    if (job >= 0) {
+        day->outfit_jobs[job] = (IndoorJob){WORK_INSIDE,outfit_job_defs[job].ticks};
+        return true;
+    }
     if (errand(day,who) == &day->tuxedo) {
         day->tuxedo = (IndoorJob){WORK_INSIDE,TUXEDO_TICKS};
         return true;
@@ -1204,6 +1292,12 @@ bool work_step(FirstDay *day, int ticks)
         ready |= activity_countdown(&day->leash.cooldown[i],ticks,false);
     if (day->tuxedo.phase == WORK_INSIDE && activity_countdown(&day->tuxedo.ticks,ticks,false)) {
         day->tuxedo.phase = WORK_READY;
+        ready = true;
+    }
+    for (int i = 0; i < OUTFIT_JOB_COUNT; ++i) {
+        IndoorJob *job = &day->outfit_jobs[i];
+        if (job->phase == WORK_GOING || !activity_countdown(&job->ticks,ticks,false)) continue;
+        if (job->phase != WORK_IDLE) job->phase = WORK_READY;
         ready = true;
     }
     if (day->lab_ticks > 0 && activity_countdown(&day->lab_ticks,ticks,false)) {

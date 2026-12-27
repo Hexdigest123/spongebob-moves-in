@@ -53,6 +53,8 @@ OUTFITS = {
     "patrick": ("Patrick_S_Eating", ["Patrick_XmassTree_S"]),
     "squidward": ("Squidward_S_Eating", ["Squidward_S_Santa"]),
 }
+# Tasks.csv 12 (walk_abrasive) and 225 (walk_fancy).
+JOB_WALKS = {"spongebob": "SpongeBob_S_WalkAbrasive", "squidward": "Squidward_S_WalkFancy"}
 # The rides' meshes use the 2048 px atlas of all buildings. Corner of the
 # 512 px cell in it that is also supplied as a sheet of its own.
 SHEETS = {"ferris-wheel": (0, 256), "rollercoaster": (1024, 1024)}
@@ -221,6 +223,10 @@ def motion(skeleton, joints, name, effects=()):
         tracks.update(curves.sample(clip(name+"@"+name.rpartition("_")[2]), t))
     if name == "Squidward_S_WalkClarinet":
         tracks.update(curves.sample(clip("Squidward_S_Clarinet@Walk"), t))
+    if name == "Squidward_S_WalkFancy":
+        # This take leaves the root at depth 20. Use Bare_Walk's .2 so he
+        # stays inside the cast plane, preserving the limbs' relative depth.
+        tracks["BN_ROOT"]["p"][:, 2] = .2
     if name == "Plankton_S_WalkDrum":
         # Keep the body's shared arm chains; the prop supplies their tips and drum.
         drum = curves.sample(clip("Plankton_S_DrumWalk"), t)
@@ -440,7 +446,10 @@ def export_outfits(slug):
         blank.faces = blank.faces[:1]*0
         worn = [blank]
     pose = motion(skeleton, joints, meal or base+"_Idle")
-    write(slug+"-outfits", joints, worn, sum(len(p.faces) for p in worn), [(0, pose if meal else pose[:1])])
+    clips = [(0, pose if meal else pose[:1])]
+    if slug in JOB_WALKS:
+        clips.append((1, motion(skeleton, joints, JOB_WALKS[slug])))
+    write(slug+"-outfits", joints, worn, sum(len(p.faces) for p in worn), clips)
 
 
 if __name__ == "__main__":

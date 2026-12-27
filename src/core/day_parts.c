@@ -48,30 +48,69 @@ static uint32_t checksum(const uint8_t *data, size_t size)
 
 /* ---- the parts ------------------------------------------------------------ */
 
-enum { OUTFITS_BYTES = 8, OWNER_BYTES = 4, TUXEDO_BYTES = 8, CRITIC_BYTES = 16,
+enum { OUTFITS_BYTES = 8, OWNER_BYTES = 4, OUTFIT_JOB_BYTES = 12, TUXEDO_BYTES = 8, CRITIC_BYTES = 16,
        PRIZE_BYTES = 20, PRIZES_BYTES = 4 + PRIZE_LIMIT * PRIZE_BYTES };
+
+typedef struct {
+    FirstDay *day;
+    uint32_t special; // Resolve only after all the ordinary meals are back.
+} PartReader;
 
 // OUTF: owned and worn use Outfit numbers. The optional third LE32 uses
 // resident numbers. The fixed image always carries the ordinary meal.
 static size_t write_outfits(const FirstDay *day, uint8_t *data)
 {
     if (!day->outfits) return 0;
+    uint32_t special = 0;
+    for (int who = 0; who < RESIDENT_COUNT && who < 32; ++who)
+        if (day->usual_wish[who]) special |= UINT32_C(1) << who;
     put32(data, day->outfits);
     put32(data + 4, day->outfits_worn);
-    if (!day->outfit_wishes) return OUTFITS_BYTES;
-    put32(data + OUTFITS_BYTES, day->outfit_wishes);
+    if (!special) return OUTFITS_BYTES;
+    put32(data + OUTFITS_BYTES, special);
     return OUTFITS_BYTES + OWNER_BYTES;
 }
 
-static bool read_outfits(FirstDay *day, const uint8_t *data, size_t size)
+static bool read_outfits(PartReader *reader, const uint8_t *data, size_t size)
 {
+    FirstDay *day = reader->day;
     bool extended = size == OUTFITS_BYTES + OWNER_BYTES;
     if (size != OUTFITS_BYTES && !extended) return false;
     day->outfits = get32(data);
     day->outfits_worn = get32(data + 4);
-    day->outfit_wishes = extended ? get32(data + OUTFITS_BYTES) : 0;
-    // outfits_valid checks the owners after the rest of the town is restored.
-    return day->outfits && (!extended || day->outfit_wishes);
+    if (!day->outfits || !outfits_valid(day)) return false;
+    if (!extended) return true;
+    reader->special = get32(data + OUTFITS_BYTES);
+    return reader->special && !(reader->special & ~outfit_owner_mask());
+}
+
+// OJOB: LE32 task number, phase and ticks for each job of an outfit that's under way or resting.
+static size_t write_outfit_jobs(const FirstDay *day, uint8_t *data)
+{
+    uint8_t *p = data;
+    for (int i = 0; i < OUTFIT_JOB_COUNT; ++i) {
+        IndoorJob job = day->outfit_jobs[i];
+        if (job.phase == WORK_IDLE && !job.ticks) continue;
+        put32(p, (uint32_t)outfit_job_defs[i].did);
+        put32(p + 4, (uint32_t)job.phase);
+        put32(p + 8, (uint32_t)job.ticks);
+        p += OUTFIT_JOB_BYTES;
+    }
+    return (size_t)(p - data);
+}
+
+static bool read_outfit_jobs(PartReader *reader, const uint8_t *data, size_t size)
+{
+    if (size % OUTFIT_JOB_BYTES) return false;
+    int row = 0;
+    for (const uint8_t *p = data; p < data + size; p += OUTFIT_JOB_BYTES, ++row) {
+        while (row < OUTFIT_JOB_COUNT && (uint32_t)outfit_job_defs[row].did != get32(p)) ++row;
+        if (row == OUTFIT_JOB_COUNT || get32(p + 4) > INT_MAX || get32(p + 8) > INT_MAX) return false;
+        IndoorJob job = {(int)get32(p + 4), (int)get32(p + 8)};
+        if (job.phase == WORK_IDLE && !job.ticks) return false;
+        reader->day->outfit_jobs[row] = job;
+    }
+    return true;
 }
 
 /* HOME: every home from Kevin's on that stands or is being built, in resident
@@ -111,8 +150,9 @@ static size_t write_homes(const FirstDay *day, uint8_t *data)
     return (size_t)(p - data);
 }
 
-static bool read_homes(FirstDay *day, const uint8_t *data, size_t size)
+static bool read_homes(PartReader *reader, const uint8_t *data, size_t size)
 {
+    FirstDay *day = reader->day;
     if (size % HOME_BYTES) return false;
     uint32_t last = KEVIN - 1;
     for (const uint8_t *p = data; p < data + size; p += HOME_BYTES) {
@@ -147,8 +187,9 @@ static size_t write_tuxedo(const FirstDay *day, uint8_t *data)
     return TUXEDO_BYTES;
 }
 
-static bool read_tuxedo(FirstDay *day, const uint8_t *data, size_t size)
+static bool read_tuxedo(PartReader *reader, const uint8_t *data, size_t size)
 {
+    FirstDay *day = reader->day;
     if (size != TUXEDO_BYTES || get32(data) > INT_MAX || get32(data + 4) > INT_MAX) return false;
     day->tuxedo = (IndoorJob){(int)get32(data), (int)get32(data + 4)};
     return day->tuxedo.phase != WORK_IDLE;
@@ -164,8 +205,9 @@ static size_t write_critic(const FirstDay *day, uint8_t *data)
     return CRITIC_BYTES;
 }
 
-static bool read_critic(FirstDay *day, const uint8_t *data, size_t size)
+static bool read_critic(PartReader *reader, const uint8_t *data, size_t size)
 {
+    FirstDay *day = reader->day;
     if (size != CRITIC_BYTES) return false;
     CriticVisit *v = &day->critic;
     int *fields[] = {&v->phase, &v->ticks, &v->done, &v->cooldown};
@@ -196,8 +238,9 @@ static size_t write_prizes(const FirstDay *day, uint8_t *data)
     return 4 + PRIZE_BYTES * (size_t)count;
 }
 
-static bool read_prizes(FirstDay *day, const uint8_t *data, size_t size)
+static bool read_prizes(PartReader *reader, const uint8_t *data, size_t size)
 {
+    FirstDay *day = reader->day;
     if (size < 4) return false;
     uint32_t count = get32(data);
     if (!count || count > PRIZE_LIMIT || size != 4 + PRIZE_BYTES * (size_t)count) return false;
@@ -213,19 +256,20 @@ typedef struct {
     char tag[5];
     // Returns the number of bytes, or zero when there's nothing to keep.
     size_t (*write)(const FirstDay *day, uint8_t *data);
-    bool (*read)(FirstDay *day, const uint8_t *data, size_t size); // day_loaded_valid follows
+    bool (*read)(PartReader *reader, const uint8_t *data, size_t size);
 } DayPart;
 
-// Append new parts. Raise DAY_PART_BYTES in day_codec.h if they need more room.
+// Keep parts in this order and within the existing DAY_PART_BYTES budget.
 static const DayPart parts[] = {
     {"OUTF", write_outfits, read_outfits},
+    {"OJOB", write_outfit_jobs, read_outfit_jobs},
     {"TUXE", write_tuxedo, read_tuxedo},
     {"CRIT", write_critic, read_critic},
     {"PRIZ", write_prizes, read_prizes},
     {"HOME", write_homes, read_homes}
 };
 enum { PART_COUNT = (int)(sizeof parts / sizeof *parts),
-       PART_ROOM = OUTFITS_BYTES + OWNER_BYTES + TUXEDO_BYTES + CRITIC_BYTES +
+       PART_ROOM = OUTFITS_BYTES + OWNER_BYTES + OUTFIT_JOB_COUNT * OUTFIT_JOB_BYTES + TUXEDO_BYTES + CRITIC_BYTES +
                    PRIZES_BYTES + (RESIDENT_COUNT - KEVIN) * HOME_BYTES };
 _Static_assert(IMAGE_AT + 4 + PART_COUNT * PART_HEADER + PART_ROOM + 4 <= DAY_PART_BYTES,
                "Make room for every part");
@@ -264,6 +308,7 @@ bool day_decode(FirstDay *day, const uint8_t *data, size_t size)
 
 static bool read_parts(FirstDay *day, const uint8_t *data, size_t size)
 {
+    PartReader reader = {.day = day};
     uint32_t count = get32(data);
     size_t at = 4;
     if (!count || count > PART_COUNT) return false;
@@ -273,10 +318,13 @@ static bool read_parts(FirstDay *day, const uint8_t *data, size_t size)
         while (row < PART_COUNT && memcmp(data + at, parts[row].tag, 4)) ++row;
         size_t bytes = get32(data + at + 4);
         at += PART_HEADER;
-        if (row == PART_COUNT || !bytes || bytes > size - at || !parts[row].read(day, data + at, bytes)) return false;
+        if (row == PART_COUNT || !bytes || bytes > size - at || !parts[row].read(&reader, data + at, bytes)) return false;
         at += bytes;
     }
-    return at == size;
+    if (at != size) return false;
+    for (int who = 0; who < RESIDENT_COUNT && who < 32; ++who)
+        if ((reader.special & (UINT32_C(1) << who)) && !day_restore_special_wish(day,who)) return false;
+    return true;
 }
 
 bool day_decode_city(FirstDay *day, const uint8_t *data, size_t size, int outer_parcels,

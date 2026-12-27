@@ -186,7 +186,7 @@ if(BUILD_TESTING)
                   civilian_save civilian_wishes civilian_meal expansion demand city_menu
                   branches branch_jobs branch_save shake_branch_save counter_save counter_mapping branch_render
                   pennants festival festival_save boardwalk boardwalk_play boardwalk_render rides_render outfits
-                  prizes prizes_play prizes_render wardrobe outfit_render)
+                  prizes prizes_play prizes_render wardrobe outfit_render outfit_walk)
         add_executable(${test}_test tests/${test}_test.c)
         if(test MATCHES "^(save_race|housing|house_walk|house_save|civilian_save|civilian_wishes|expansion|demand|branches|branch_jobs|branch_save|shake_branch_save|counter_save|counter_mapping|pennants|festival|festival_save|outfits|prizes)$")
             target_link_libraries(${test}_test PRIVATE town_core)
@@ -204,6 +204,12 @@ if(BUILD_TESTING)
         add_test(NAME ${test} COMMAND "./${test}_test${CMAKE_EXECUTABLE_SUFFIX}")
     endforeach()
     set_tests_properties(save_race PROPERTIES TIMEOUT 60)
+    foreach(width 640 1280)
+        add_test(NAME homes_wardrobe_${width} COMMAND "./homes_test${CMAKE_EXECUTABLE_SUFFIX}" --wardrobe ${width})
+        set_tests_properties(homes_wardrobe_${width} PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300)
+    endforeach()
+    # These three use the same disposable Story slot.
+    set_tests_properties(homes homes_wardrobe_640 homes_wardrobe_1280 PROPERTIES RESOURCE_LOCK homes_slot)
     # These open a hidden window. A runner without a display skips that part.
     set_tests_properties(boardwalk_play boardwalk_render rides_render prizes_play prizes_render outfit_render PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300)
 endif()

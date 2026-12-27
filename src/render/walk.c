@@ -42,7 +42,7 @@ static bool partner(int who)
 
 static bool roaming(const Game *g, int who)
 {
-    return g->day.work[who].phase == WORK_OUTSIDE ||
+    return day_job(&g->day,who).phase == WORK_OUTSIDE ||
            (who == SPONGEBOB && g->day.leash.ticks > 0);
 }
 
@@ -87,13 +87,23 @@ static bool museum_trip(const FirstDay *day, int who)
     return day->school.kind == FIELD_TRIP && school_busy(day,who);
 }
 
+// Lot + 1, or -1 for the Krusty Krab. Zero means his own door, or no door at all.
+static int outfit_venue(const FirstDay *d, int who)
+{
+    int job = day_outfit_job(d,who);
+    if (job < 0) return 0;
+    int place = outfit_job_defs[job].place;
+    if (place == JOB_KRUSTY_KRAB) return who == KRABS ? 0 : -1;
+    return place < 0 || place == day_home_lot(who) ? 0 : place+1;
+}
+
 static int work_venue(const FirstDay *d, int who)
 {
     if (contest_member(d,who) || allowance_member(d,who) || critic_busy(d,who)) return -1;
     if (who == BILL || who == LENNY) return -1; // They go there for the Krabby Patties.
     if (who == JUDY && d->museum_visit) return MUSEUM_LOT+1;
     if (who == DAVE && d->movie) return CINEMA_LOT+1;
-    return 0;
+    return outfit_venue(d,who);
 }
 
 static bool use_door_route(const FirstDay *d, int who)
@@ -108,7 +118,7 @@ static bool use_door_route(const FirstDay *d, int who)
     // Bill and Lenny take the door route only when heading to the restaurant.
     if ((who == BILL || who == LENNY) && d->work[who].phase == WORK_GOING) return true;
     return is_officer(who) || outing_busy(d,who) || contest_member(d,who) || allowance_member(d,who) ||
-           who == GENE || who == NEPTUNE || (who == JUDY && d->museum_visit);
+           who == GENE || who == NEPTUNE || (who == JUDY && d->museum_visit) || outfit_venue(d,who);
 }
 
 static void enter_venue(Game *g, int who, int lot)
@@ -830,7 +840,7 @@ static Destination destination(const Game *g, int who)
     int venue = w->venue;
     if (!venue && day_job(&g->day,who).phase == WORK_GOING && w->phase != EXIT_HOUSE)
         venue = work_venue(&g->day,who);
-    if (who != KRABS && venue != -1) {
+    if (venue > 0 || (!venue && who != KRABS)) {
         int lot = venue ? venue-1 :
                   outing_busy(&g->day,who) ? outing_defs[g->day.outing.kind].lot : day_home_lot(who);
         if (lot < 0) return (Destination){{-1,-1,-1},0};
@@ -1164,9 +1174,9 @@ static void commute(Game *g, int who)
     w->phase = RETURN_HOME;
     Cell end = n > 0 ? w->route[0] : w->cell;
     bool rear = target.facing & 2;
-    // Man Ray and Kevin only reach this fallback when the entrance edge is
+    // The Jail and Kevin's yard only reach this fallback when the entrance edge is
     // sealed. A transfer keeps them from cutting across a 4x4 lot.
-    w->teleport = who != PLANKTON && (who == MAN_RAY || who == KEVIN ||
+    w->teleport = who != PLANKTON && (house.kind == JAIL || who == KEVIN ||
                   !street_at_entrance(end,house,target.facing) ||
                   (!rear && (end.x < house.x || end.y < house.y)) ||
                   obscured(&g->town,project(end.x,end.y),rear ? house.kind : -1));
@@ -1656,7 +1666,8 @@ static void doorstep(Game *g, int who)
         if (day_working(&g->day,who)) {
             w->venue = work_venue(&g->day,who);
             if (!day_work_enter(&g->day,who)) start_exit(g,who);
-            else if (who == KEVIN || (who == PATRICK && !g->day.stash)) stand_on_lot(g,who);
+            else if (who == KEVIN || (who == PATRICK && day_job(&g->day,who).phase == WORK_OUTSIDE))
+                stand_on_lot(g,who);
             else if (who == REG) {
                 // Reg clocks in, then comes back out to his place by the door.
                 stand_guard(g);

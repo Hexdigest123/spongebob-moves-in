@@ -14,6 +14,7 @@
 #include "core/quests.h"
 #include "core/streets.h"
 #include "render/encounters.h"
+#include "render/outfit_art.h"
 
 #include <limits.h>
 #include <math.h>
@@ -242,7 +243,8 @@ static bool same(const FirstDay *a, const FirstDay *b)
            !memcmp(&a->lagoon,&b->lagoon,sizeof a->lagoon) && !memcmp(&a->request,&b->request,sizeof a->request) &&
            !memcmp(&a->kitchen,&b->kitchen,sizeof a->kitchen) && a->outfits == b->outfits &&
            a->outfits_worn == b->outfits_worn && !memcmp(&a->critic,&b->critic,sizeof a->critic) &&
-           a->outfit_wishes == b->outfit_wishes && !memcmp(&a->tuxedo,&b->tuxedo,sizeof a->tuxedo) &&
+           !memcmp(a->usual_wish,b->usual_wish,sizeof a->usual_wish) &&
+           !memcmp(a->outfit_jobs,b->outfit_jobs,sizeof a->outfit_jobs) && !memcmp(&a->tuxedo,&b->tuxedo,sizeof a->tuxedo) &&
            !memcmp(a->prizes,b->prizes,sizeof a->prizes) &&
            a->fishing_done == b->fishing_done && day_population(a) == day_population(b);
 }
@@ -971,6 +973,77 @@ static void turn(int lot, Cell at, int facing)
     CHECK(city_at(city,at) == (CityId)(256+lot) && day_lot_facing(&day,lot) == facing);
 }
 
+static void special_menu(FirstDay *d)
+{
+    d->wishes[KRABS].served = 1;
+    d->wishes[SPONGEBOB] = (Wish){SALAD,0,1};
+    d->wishes[SQUIDWARD] = (Wish){SALAD,0,2};
+    d->croutons_made = 1;
+    d->learned[0] = recipes[CROUTONS].did;
+    d->learned[1] = recipes[SEA_SIR_SALAD].did;
+    Object o = spot(d,MARKET,0);
+    add(d,&o,1);
+    CHECK(day_recipe(d,SEA_SIR_SALAD) && day_recipe(d,BANANA_BREAD));
+    const int outfits[] = {OUTFIT_NAVY,OUTFIT_ABRASIVE,OUTFIT_TREE,OUTFIT_TUXEDO};
+    for (int i = 0; i < 4; ++i) {
+        int id = outfits[i], who = outfit_defs[id].who;
+        CHECK(outfit_earn(d,id) && outfit_wear(d,who,id));
+    }
+    CHECK(day_valid(d));
+}
+
+// A later part on an otherwise readable signed town still occupies the slot.
+static void unknown_part(void)
+{
+    uint8_t bad[LIMIT], after[LIMIT];
+    size_t count = HEADER+8+get32(saved+HEADER+4), end = HEADER+story-4;
+    CHECK(file_size+12 < LIMIT && story+12 <= DAY_SAVE_BYTES);
+    memcpy(bad,saved,end);
+    put32(bad+4,(uint32_t)story+12);
+    put32(bad+count,get32(saved+count)+1);
+    memcpy(bad+end,"NEXT",4);
+    put32(bad+end+4,4);
+    put32(bad+end+8,1);
+    memcpy(bad+end+12,saved+end,file_size-end);
+    sign(bad+HEADER,story+12);
+    sign(bad,file_size+12);
+    write_file(bad,file_size+12);
+    City *before = city;
+    FirstDay preview = {.name="keep"};
+    CHECK(city_slot_inspect(&preview,path,NULL) == STORY_UNREADABLE && !strcmp(preview.name,"keep"));
+    CHECK(!city_slot_load(&city,path,0) && city == before && !city_slot_save(city,path));
+    CHECK(!day_save_slot(&day,path,true) && !day_save_slot(&day,path,false));
+    CHECK(read_file(after) == file_size+12 && !memcmp(bad,after,file_size+12));
+    write_file(saved,file_size);
+}
+
+// The ordinary image predates Banana Banana Bread. A loaf already promised
+// survives selling the last one, including when a seam forces a version check.
+static void signed_special(void)
+{
+    FirstDay d = opening_town();
+    d.kitchen.xp = level_start(12);
+    d.kitchen.coins = 500000;
+    d.fishing_seed = 1;
+    d.fishing_done = KEVIN_CATCHES;
+    special_menu(&d);
+    Object o = spot(&d,JELLY_STAND,0);
+    add(&d,&o,1);
+    settle(d);
+    turn(MARKET_LOT,(Cell){-5,-5},0); // Free the original corner for the Stand.
+    turn(KEVIN_LOT,(Cell){-1,-1},3);
+    uint8_t plain[DAY_IMAGE_BYTES];
+    size_t n = day_encode_image(&day,plain);
+    CHECK(n && memcmp(plain,"BBE6",4) < 0 && !day.kitchen.stock[BANANA_BREAD]);
+    CHECK(day_special_wish(&day,SQUIDWARD));
+    resume("BBC3","BBF1");
+    CHECK(get32(saved+HEADER+4) == n && !memcmp(saved+HEADER+8,plain,n));
+    CHECK(day.wishes[SQUIDWARD].food == BANANA_BREAD && day.usual_wish[SQUIDWARD] == SALAD+1);
+    CHECK(day.seam_lots == lot_bit(KEVIN_LOT) && day_present(&day,KEVIN));
+    unknown_part();
+    leave();
+}
+
 // Neither the school trip nor the builder can be validated until HOME is read.
 // The last lot is first a construction site and then the last pupil's home.
 static void all_parts(void)
@@ -996,7 +1069,13 @@ static void all_parts(void)
     CHECK(day_critic_start(&d) && day_critic_arrive(&d));
     CHECK(day_job(&d,GENE).phase == WORK_OUTSIDE && day_job(&d,SQUIDWARD).phase == WORK_INSIDE);
     CHECK(!day_work_start(&d,SQUIDWARD) && !day_work_start(&d,GENE));
-    CHECK(outfit_earn(&d,OUTFIT_ABRASIVE) && outfit_wear(&d,SPONGEBOB,OUTFIT_ABRASIVE));
+    // The search can finish if the tuxedo was also earned elsewhere. All
+    // four of Squidward's jobs can be resting, but none can be active.
+    special_menu(&d);
+    CHECK(day_outfit_job_start(&d,0));
+    for (int i = 1; i < OUTFIT_JOB_COUNT; ++i) d.outfit_jobs[i].ticks = i;
+    REJECT(d,outfit_jobs[3].phase,WORK_GOING);
+    CHECK(day_town(&d,&town));
     for (int i = 0; i < 256; ++i) CHECK(prize_win(&d,BENCH));
     CHECK(!prize_win(&d,BENCH) && prize_place(&d,&town,255,spot(&d,BENCH,0),0));
     for (int stage = 0; stage < 3; ++stage) {
@@ -1004,32 +1083,45 @@ static void all_parts(void)
         if (stage == 2) {
             CHECK(day_build_step(&d,build_time(HOMES-1)) == lot_bit(last) && !d.builder);
             CHECK(day_population(&d) == RESIDENT_COUNT);
-            CHECK(day_school_start(&d,FIELD_TRIP,resident_bit(KEVIN)|resident_bit(pupil)));
+            CHECK(day_school_start(&d,FIELD_TRIP,resident_bit(KEVIN)|resident_bit(LENNY)|resident_bit(pupil)));
         }
         for (int extended = 0; extended <= 1; ++extended) {
-            d.outfit_wishes = extended ? (uint32_t)resident_bit(SPONGEBOB) : 0;
+            if (extended) CHECK(day_special_wish(&d,SPONGEBOB) && day_special_wish(&d,SQUIDWARD));
+            else {
+                day_usual_wish(&d,SPONGEBOB);
+                day_usual_wish(&d,SQUIDWARD);
+            }
             reload(&d);
             uint8_t bytes[DAY_SAVE_BYTES];
             size_t n = day_encode(&d,bytes);
             CHECK(get32(bytes+4) == DAY_IMAGE_BYTES && !memcmp(bytes+8,"BBEF",4));
-            const char *tags[] = {"OUTF","TUXE","CRIT","PRIZ","HOME"};
-            const int lengths[] = {extended ? 12 : 8,8,16,5124,64*HOMES};
+            const char *tags[] = {"OUTF","OJOB","TUXE","CRIT","PRIZ","HOME"};
+            const int lengths[] = {extended ? 12 : 8,84,8,16,5124,64*HOMES};
             size_t start = 12+DAY_IMAGE_BYTES, at = start;
-            CHECK(get32(bytes+start-4) == 5);
-            for (int i = 0; i < 5; ++i) {
+            CHECK(get32(bytes+start-4) == 6 && DAY_PART_BYTES == 8192);
+            for (int i = 0; i < 6; ++i) {
                 CHECK(!memcmp(bytes+at,tags[i],4) && get32(bytes+at+4) == (uint32_t)lengths[i]);
-                if (i == 3) CHECK(get32(bytes+at+8) == 256);
-                if (i == 4) CHECK(get32(bytes+at+8+RECORD*(HOMES-1)) == (uint32_t)pupil);
+                if (i == 1) {
+                    for (int j = 0; j < OUTFIT_JOB_COUNT; ++j)
+                        CHECK(get32(bytes+at+8+12*j) == (uint32_t)outfit_job_defs[j].did);
+                    refuse_word(bytes,n,at+20,12); // Duplicate task.
+                }
+                if (i == 4) CHECK(get32(bytes+at+8) == 256);
+                if (i == 5) CHECK(get32(bytes+at+8+RECORD*(HOMES-1)) == (uint32_t)pupil);
                 if (i) refuse_word(bytes,n,at,get32((const uint8_t *)tags[i-1]));
                 at += 8+lengths[i];
             }
-            CHECK(n == at+4 && !day_decode(&(FirstDay){0},bytes+8,DAY_IMAGE_BYTES));
+            CHECK(n == at+4 && n == (extended ? 12735u : 12731u));
+            CHECK(!day_decode(&(FirstDay){0},bytes+8,DAY_IMAGE_BYTES));
             if (extended) {
+                CHECK(get32(bytes+start+16) == 0x12 && outfit_owner_mask() == 0x1b);
                 refuse_word(bytes,n,start+16,0);
                 for (int i = 0; i < 32; ++i)
-                    if (i != SPONGEBOB) refuse_word(bytes,n,start+16,UINT32_C(1)<<i);
+                    if (i != SPONGEBOB && i != SQUIDWARD) refuse_word(bytes,n,start+16,0x12 | (UINT32_C(1)<<i));
                 FirstDay change = d;
-                CHECK(outfit_wear(&change,SPONGEBOB,-1) && !change.outfit_wishes);
+                CHECK(outfit_wear(&change,SPONGEBOB,-1) && !change.usual_wish[SPONGEBOB]);
+                CHECK(day_encode(&change,bytes) == n && get32(bytes+start+16) == resident_bit(SQUIDWARD));
+                CHECK(outfit_wear(&change,SQUIDWARD,-1) && !change.usual_wish[SQUIDWARD]);
                 CHECK(day_encode(&change,bytes) == n-4);
             }
             settle(d);
@@ -1040,25 +1132,18 @@ static void all_parts(void)
             }
             resume("BBC3","BBF1");
             CHECK(story == n && day.lots[last].x == -5 && day.lots[last].y == -5 && prize_count(&day,-1) == 256);
-            if (stage == 2) CHECK(school_busy(&day,KEVIN) && school_busy(&day,pupil));
+            if (stage == 2) CHECK(school_busy(&day,KEVIN) && school_busy(&day,LENNY) && school_busy(&day,pupil));
             else CHECK(day.builder == (stage ? last+1 : -last-1));
             if (extended) reject_word(HEADER+start+16,UINT32_C(1)<<31);
+            if (stage == 2 && extended) unknown_part();
             leave();
         }
     }
-    // OUTF uses resident numbers, not outfit numbers or the size of the roster.
-    const int outfits[] = {OUTFIT_NAVY,OUTFIT_TREE,OUTFIT_TUXEDO};
-    for (int i = 0; i < 3; ++i) {
-        int id = outfits[i], who = outfit_defs[id].who;
-        CHECK(outfit_earn(&d,id) && outfit_wear(&d,who,id));
-        d.outfit_wishes |= (uint32_t)resident_bit(who);
-    }
-    reload(&d);
-    CHECK(d.outfit_wishes == 0x1b);
+    CHECK(d.usual_wish[SPONGEBOB] && d.usual_wish[SQUIDWARD]);
     d.kitchen.stock[d.wishes[SPONGEBOB].food] = 1;
-    CHECK(day_deliver(&d,SPONGEBOB,d.wishes[SPONGEBOB].served,NULL) && d.outfit_wishes == 0x19);
+    CHECK(day_deliver(&d,SPONGEBOB,d.wishes[SPONGEBOB].served,NULL) && !d.usual_wish[SPONGEBOB]);
     d.wish_age[PATRICK] = WISH_TICKS-1;
-    CHECK(day_wish_step(&d,1) == resident_bit(PATRICK) && d.outfit_wishes == 0x11);
+    CHECK(day_wish_step(&d,1) == resident_bit(PATRICK) && d.usual_wish[SQUIDWARD]);
     reload(&d);
 }
 
@@ -1441,6 +1526,140 @@ static void last_requests(FirstDay full)
     }
 }
 
+// The old household writer could set a pending bit before the recipe
+// was learned. Keep its ordinary order, wait, clock and every HOME row.
+static void missing_recipes(FirstDay full)
+{
+    special_menu(&full);
+    full.wish_age[SPONGEBOB] = 0;
+    full.wishes[SPONGEBOB].wait = 90;
+    full.wish_age[SQUIDWARD] = 17;
+    for (int missing = 0; missing < 4; ++missing) {
+        FirstDay d = full, back;
+        if (missing & 1) d.learned[1] = 0;
+        if (missing & 2) d.lots[MARKET_LOT] = (Cell){-1,-1};
+        uint8_t bytes[DAY_SAVE_BYTES], again[DAY_SAVE_BYTES];
+        size_t n = day_encode(&d,bytes), at = 12+get32(bytes+4);
+        CHECK(n && !memcmp(bytes+at,"OUTF",4) && get32(bytes+at+4) == 8);
+        memmove(bytes+at+20,bytes+at+16,n-at-16);
+        put32(bytes+at+4,12);
+        put32(bytes+at+16,0x12);
+        sign(bytes,n+4);
+        CHECK(day_decode(&back,bytes,n+4));
+        CHECK(day_special_wish(&d,SPONGEBOB) == !(missing & 1));
+        CHECK(day_special_wish(&d,SQUIDWARD) == !(missing & 2));
+        CHECK(same(&back,&d));
+        size_t m = day_encode(&back,again);
+        CHECK(m == n+(missing == 3 ? 0 : 4));
+        CHECK(!memcmp(bytes+records(bytes,n+4,NULL),again+records(again,m,NULL),HOMES*RECORD));
+        if (!missing) CHECK(!memcmp(bytes,again,m));
+        // Even when neither dish is known, the wearer must have a matching wish.
+        refuse_word(bytes,n+4,at+16,0x1b);
+        refuse_word(bytes,n+4,at+12,0);
+    }
+}
+
+// Only Lenny (bit 31) and Bob (bit 32) are eligible. Both take their
+// lunch order on the trip with them.
+static void class_lunch(FirstDay full)
+{
+    special_menu(&full);
+    for (int i = 0; i < RESIDENT_COUNT; ++i) {
+        full.wish_age[i] = 0;
+        if (i == LENNY || i == BOB) full.wishes[i] = (Wish){TOAST,0,3};
+        else if (i != SPONGEBOB && i != SQUIDWARD) {
+            full.wishes[i].served = 3;
+            full.wishes[i].wait = 90;
+        }
+    }
+    full.kitchen.stock[TOAST] = 2;
+    full.kitchen.stock[SEA_SIR_SALAD] = full.kitchen.stock[BANANA_BREAD] = 1;
+    CHECK(day_special_wish(&full,SPONGEBOB) && day_special_wish(&full,SQUIDWARD));
+    const uint64_t pair = resident_bit(LENNY) | resident_bit(BOB);
+    CHECK(!request_preview(&full,~pair,NULL).line[0].target);
+    play(full);
+    FirstDay *d = &game.day;
+    act(ACT_GUIDE,0);
+    press(990,74,ACT_QUEST_PAGE);
+    TownRequest order = game.request_offer;
+    CHECK(order.line[0].who == LENNY && order.line[1].who == BOB);
+    CHECK(!request_available(d,resident_bit(LENNY),order) && !request_available(d,resident_bit(BOB),order));
+    press(975,615,ACT_REQUEST_ACCEPT);
+    CHECK(request_progress(d) == 0 && !day_timed_wish(d,LENNY) && !day_timed_wish(d,BOB));
+    CHECK(day_outfit_job_start(d,0) && day_school_start(d,FIELD_TRIP,pair|resident_bit(KEVIN)));
+    reload(d);
+    play(*d);
+    CHECK(d->school.members == (pair|resident_bit(KEVIN)|resident_bit(PUFF)) && !(request_guests(&game)&pair));
+    CHECK(request_pending(d,LENNY) && request_pending(d,BOB) && !day_work_start(d,BOB) && !day_work_start(d,LENNY));
+    CHECK(!day_spare_servings(d,BANANA_BREAD) && !day_spare_servings(d,SEA_SIR_SALAD));
+    // Change while working. Only his deferred order returns.
+    act(ACT_OUTFITS,SPONGEBOB);
+    CHECK(game.panel == WARDROBE_PANEL && game.wardrobe == SPONGEBOB);
+    act(ACT_WEAR,-1);
+    CHECK(!d->usual_wish[SPONGEBOB] && d->wishes[SPONGEBOB].food == SALAD && d->usual_wish[SQUIDWARD]);
+    CHECK(day_spare_servings(d,SEA_SIR_SALAD) == 1 && day_job(d,SPONGEBOB).phase == WORK_OUTSIDE);
+    CHECK(day_school_step(d,CLASS_TRAVEL+school_duration(FIELD_TRIP),false));
+    reload(d);
+    CHECK(day_school_claim(d,FIELD_TRIP,NULL) && !day_school_claim(d,FIELD_TRIP,NULL));
+    CHECK(request_progress(d) == 0 && !memcmp(&d->request,&order,sizeof order));
+    for (int who = BOB; who >= LENNY; --who) {
+        CHECK(day_deliver(d,who,3,NULL) && !day_deliver(d,who,3,NULL));
+        CHECK(day_work_start(d,who) && day_work_enter(d,who));
+        reload(d);
+        CHECK(day_job(d,who).phase == WORK_INSIDE && request_progress(d) == BOB-who+1);
+    }
+    CHECK(!d->kitchen.stock[TOAST] && day_request_claim(d,NULL));
+    CHECK(work_step(d,5*MINUTE));
+    reload(d);
+    Payout paid;
+    CHECK(!day_request_claim(d,NULL) && !day_work_claim(d,SPONGEBOB,NULL));
+    CHECK(day_outfit_job_claim(d,0,&paid) && paid.coins == 11 && paid.xp == 5);
+    CHECK(day_work_claim(d,LENNY,NULL) && day_job(d,BOB).phase == WORK_READY);
+    CHECK(day_work_claim(d,BOB,NULL) && day_deliver(d,SQUIDWARD,2,&paid));
+    CHECK(paid.coins == 125 && !d->kitchen.stock[BANANA_BREAD] && d->kitchen.stock[SEA_SIR_SALAD] == 1);
+    reload(d);
+    CHECK(!day_outfit_job_claim(d,0,NULL) && !day_work_claim(d,BOB,NULL) && !day_work_claim(d,LENNY,NULL));
+    CHECK(!day_school_claim(d,FIELD_TRIP,NULL) && !day_deliver(d,SQUIDWARD,2,NULL) && day_population(d) == 33);
+}
+
+// Extra customers for a single loaf: ordinary wishes in the HOME part
+// and a special one in OUTF compete with a queued, deferred order.
+static void last_loaf(FirstDay full)
+{
+    special_menu(&full);
+    full.wishes[SPONGEBOB] = (Wish){BANANA_BREAD,90,1};
+    full.wish_age[SPONGEBOB] = 0;
+    full.kitchen.stock[SEA_SIR_SALAD] = full.kitchen.stock[BANANA_BREAD] = 1;
+    CHECK(day_special_wish(&full,SPONGEBOB));
+    reload(&full);
+    CHECK(!day_spare_servings(&full,BANANA_BREAD) && !day_spare_servings(&full,SEA_SIR_SALAD));
+    const int guests[] = {SQUIDWARD,DAVE,KEVIN,REG,SUSIE,SOPHIE};
+    for (size_t i = 0; i < sizeof guests/sizeof *guests; ++i) {
+        int who = guests[i], seconds = 0;
+        for (int loaves = 1; loaves <= 2; ++loaves) {
+            for (unsigned seed = 1; seed <= 256; ++seed) {
+                FirstDay d = full;
+                d.random = seed;
+                d.wishes[who].wait = 0;
+                d.wish_age[who] = WISH_TICKS-1;
+                d.kitchen.stock[BANANA_BREAD] = loaves;
+                CHECK(day_wish_step(&d,1) == resident_bit(who));
+                if (d.wishes[who].food != BANANA_BREAD) continue;
+                CHECK(loaves == 2 && !day_spare_servings(&d,BANANA_BREAD));
+                ++seconds;
+            }
+        }
+        CHECK(seconds);
+    }
+    CHECK(outfit_wear(&full,SPONGEBOB,-1) && full.wishes[SPONGEBOB].food == BANANA_BREAD);
+    CHECK(full.wishes[SPONGEBOB].wait == 90 && day_spare_servings(&full,SEA_SIR_SALAD) == 1);
+    reload(&full);
+    CHECK(!day_deliver(&full,SPONGEBOB,1,NULL));
+    day_step(&full,90);
+    CHECK(day_deliver(&full,SPONGEBOB,1,NULL) && !full.kitchen.stock[BANANA_BREAD]);
+    reload(&full);
+}
+
 // Each pair shares a look. Serve both clouds, move just one home, send
 // both residents to work, and collect their earnings at different times.
 static void shared_models(FirstDay start)
@@ -1521,6 +1740,9 @@ static void three_slots(FirstDay d)
 {
     const char *names[] = {"households-test.town1","households-test.town2","households-test.town3"};
     CHECK(SAVE_COUNT == 3);
+    special_menu(&d);
+    CHECK(day_special_wish(&d,SPONGEBOB) && day_special_wish(&d,SQUIDWARD));
+    CHECK(day_outfit_job_start(&d,1) && day_outfit_job_start(&d,4));
     CHECK(day_school_start(&d,FIELD_TRIP,resident_bit(BOB) | resident_bit(LENNY) | resident_bit(DAVE)));
     CHECK(day_work_start(&d,TYLER) && day_work_enter(&d,TYLER));
     for (int i = 0; i < SAVE_COUNT; ++i) {
@@ -2231,9 +2453,70 @@ static void street(void)
     next_door();
 }
 
-int main(void)
+// Exercise the real wardrobe, portraits and actor sheet with the last
+// two resident cells occupied. The usual homes test needs no display.
+static int full_wardrobe(int width)
+{
+    CHECK(width == 640 || width == 1280);
+    SetTraceLogLevel(LOG_WARNING);
+    SetConfigFlags(FLAG_WINDOW_HIDDEN);
+    InitWindow(width,width*9/16,"Household wardrobe");
+    if (!IsWindowReady()) return 77;
+    CHECK(IsWindowState(FLAG_WINDOW_HIDDEN) && art_load(&art));
+    FirstDay d = last_opening();
+    special_menu(&d);
+    for (int i = 0; i < OUTFIT_COUNT; ++i)
+        if (!outfit_owned(&d,i)) CHECK(outfit_earn(&d,i));
+    CHECK(day_special_wish(&d,SPONGEBOB) && day_special_wish(&d,SQUIDWARD));
+    CHECK(day_outfit_job_start(&d,0) && day_outfit_job_start(&d,4));
+    reload(&d);
+    play(d);
+    game.display_width = width;
+    game.display_height = width*9/16;
+    act(ACT_OUTFITS,BOB);
+    CHECK(game.panel == NO_PANEL);
+    act(ACT_OUTFITS,SPONGEBOB);
+    const int owners[] = {SPONGEBOB,PATRICK,SQUIDWARD,KRABS};
+    for (int tab = 0; tab < 4; ++tab) {
+        int who = owners[tab], outfit = outfit_worn(&game.day,who);
+        if (tab) press(301+226*tab,166,ACT_OUTFITS);
+        CHECK(game.panel == WARDROBE_PANEL && game.wardrobe == who);
+        pose_actors(&game,&art);
+        BeginDrawing();
+        ClearBackground(BLACK);
+        BeginMode2D((Camera2D){.zoom=width/1280.f});
+        draw_town(&game,&art);
+        menus(&game,&art,true);
+        EndMode2D();
+        EndDrawing();
+        Dress dress = resident_dress(&art,&game,who);
+        Texture2D portrait = resident_picture(&art,&game.day,who,FACE_NORMAL);
+        CHECK(dress.outfit == outfit && dress.skin.id && portrait.id && portrait.id == outfit_picture(&art,outfit).id);
+        if (who == SPONGEBOB || who == SQUIDWARD) {
+            CHECK(dress.walk && game.day.usual_wish[who] == SALAD+1);
+            CHECK(button_at(415,594,ACT_OUTFIT_JOB).value == (who == SPONGEBOB ? 0 : 3));
+        }
+        for (int guest = LENNY; guest <= BOB; ++guest) {
+            CHECK(resident_dress(&art,&game,guest).outfit == -1);
+            CHECK(art.people[guest].id && resident_picture(&art,&game.day,guest,FACE_NORMAL).id == art.people[guest].id);
+        }
+        editor_action(&game,wardrobe_card(&game,0));
+        CHECK(outfit_worn(&game.day,who) == -1 && !game.day.usual_wish[who]);
+    }
+    reload(&game.day);
+    CHECK(day_outfit_job(&game.day,SPONGEBOB) == 0 && day_outfit_job(&game.day,SQUIDWARD) == 4);
+    pose_actors(&game,&art);
+    CHECK(resident_dress(&art,&game,SPONGEBOB).walk && resident_dress(&art,&game,SQUIDWARD).walk);
+    art_unload(&art);
+    CloseWindow();
+    return 0;
+}
+
+int main(int argc, char **argv)
 {
     remove(path);
+    if (argc == 3 && !strcmp(argv[1],"--wardrobe")) return full_wardrobe(atoi(argv[2]));
+    CHECK(argc == 1);
     arrivals();
     FirstDay d = settled(opening_town());
     rent(d);
@@ -2243,6 +2526,7 @@ int main(void)
     format(d);
     for (int i = 0; i+1 < HOMES; i += 2) named(d,i);
     newer_file();
+    signed_special();
     all_parts();
     corner();
     sites();
@@ -2250,6 +2534,9 @@ int main(void)
     stand_markers(pair_town());
     FirstDay full = last_opening();
     last_requests(full);
+    missing_recipes(full);
+    class_lunch(full);
+    last_loaf(full);
     shared_models(full);
     three_slots(full);
     lists(full);

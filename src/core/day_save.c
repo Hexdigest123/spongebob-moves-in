@@ -1307,6 +1307,17 @@ static bool convert_job_timers(FirstDay *d, TimerMode mode)
                          outing_defs[d->outing.kind].ticks, d->outing.inside != OUTING_PAIR);
 }
 
+// Match the fixed image on both version checks. For example, an out-of-stock
+// special loaf doesn't require BBE6 if the ordinary wish was Salad.
+static void ordinary_wishes(FirstDay *snapshot)
+{
+    for (int who = 0; who < RESIDENT_COUNT; ++who) {
+        if (!snapshot->usual_wish[who]) continue;
+        snapshot->wishes[who].food = snapshot->usual_wish[who]-1;
+        snapshot->usual_wish[who] = 0;
+    }
+}
+
 size_t day_encode_image(const FirstDay *day, uint8_t data[DAY_IMAGE_BYTES])
 {
     if (!day || !data || day->saved_at < 0 ||
@@ -1316,13 +1327,14 @@ size_t day_encode_image(const FirstDay *day, uint8_t data[DAY_IMAGE_BYTES])
     memset(data, 0, SAVE_SIZE);
     memcpy(data, "BBD", 3);
     FirstDay snapshot = *day;
+    ordinary_wishes(&snapshot);
+    int *extension[BBD7_FIELDS];
+    bbd7_fields(&snapshot, extension);
+    int version = save_version(&snapshot, extension);
     // The branch record carries Patrick's destination. Never write a
     // non-Story lot index into the standalone Story image.
     if (snapshot.builder < -LOT_COUNT || snapshot.builder > LOT_COUNT)
         snapshot.builder = 0;
-    int *extension[BBD7_FIELDS];
-    bbd7_fields(&snapshot, extension);
-    int version = save_version(day, extension);
     if (!convert_job_timers(&snapshot, WRITE_TIMERS)) return 0;
     if (version == 51) memcpy(data, "BBEF", 4);
     else if (version == 50) memcpy(data, "BBEE", 4);
@@ -2214,9 +2226,11 @@ bool day_loaded_valid(FirstDay *day, int image_version, const DayLayout *layout)
         (orchard_count && orchard_count != day_trees(day,-1))) return false;
     if (day->seam_lots || plot_mask_any(day->seam_plots) || plot_mask_any(day->pot_seams)) {
         // A mask cannot create a lot or plot missing from this image version.
+        FirstDay snapshot = *day;
+        ordinary_wishes(&snapshot);
         int *extension[BBD7_FIELDS];
-        bbd7_fields(day,extension);
-        if (save_version(day,extension) > image_version) return false;
+        bbd7_fields(&snapshot,extension);
+        if (save_version(&snapshot,extension) > image_version) return false;
     }
     return true;
 }
