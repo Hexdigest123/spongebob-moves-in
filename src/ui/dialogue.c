@@ -44,6 +44,10 @@ static void speech(const Ui *ui, const StoryLine *line)
         // The packed OBB uses a power-of-two texture. Restore the 242:147 atlas crop.
         bounds = (Rectangle){74,515,192,117};
         name = "Karen";
+    } else if (who == TUNA_SPEAKER) {
+        portrait = art->ui[UI_TUNA];
+        bounds = (Rectangle){74,532,192,100}; // 256:133 in portraits.json
+        name = "Talking Tuna Fish";
     } else {
         portrait = line->face == FACE_NORMAL ? art->people[who] : art->expressions[who][line->face-1];
         // Restore the full figure proportions used in the task journal.
@@ -58,7 +62,7 @@ static void speech(const Ui *ui, const StoryLine *line)
     DrawTexturePro(portrait,(Rectangle){0,0,portrait.width,portrait.height},
                    bounds,(Vector2){0},0,WHITE);
     ui_plank(ui,(Rectangle){78,639,184,48});
-    ui_text(ui,art->title,name,(Vector2){170,662},30,UI_HONEY);
+    ui_text(ui,art->title,name,(Vector2){170,662},who == TUNA_SPEAKER ? 20 : 30,UI_HONEY);
 
     Rectangle box = {274,512,702,168};
     DrawRectangleRounded(box,.22f,12,UI_CREAM);
