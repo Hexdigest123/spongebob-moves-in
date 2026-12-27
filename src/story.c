@@ -2599,8 +2599,8 @@ void story_action(Game *g, Action action)
     }
     case ACT_RESTORE_DECOR: {
         if (g->mode != STORY || g->tool != BROWSE || g->drag_food >= 0) return;
-        int slot = value-PRIZE_OFFER;
-        Prize prize = slot >= 0 && slot < PRIZE_LIMIT ? d->prizes[slot] : (Prize){0};
+        bool listed = value >= PRIZE_OFFER && value < PRIZE_OFFER+PRIZE_LIMIT;
+        Prize prize = listed ? d->prizes[value-PRIZE_OFFER] : (Prize){0};
         if (prize.kind ? prize.placed || !day_built(d,PINEAPPLE_LOT) : !day_stored(d,value)) return;
         if (g->panel == OUTING_PANEL && value == ROCKET_LOT) {
             g->build_page = STORAGE_PAGE;
