@@ -46,6 +46,7 @@ typedef struct {
     Music dance;
     float dance_gain;
     AudioSettings saved;
+    bool unsaved; // The last write failed.
     char settings_path[4096];
     bool ready;
 } Mixer;

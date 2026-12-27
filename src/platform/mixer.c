@@ -1,18 +1,11 @@
 #include "platform/mixer.h"
+#include "core/save_file.h"
 #include "render/party.h"
 
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
-
-#ifdef _WIN32
-// Only the file API is needed. WinUser, GDI and WinMM clash with raylib.
-#define WIN32_LEAN_AND_MEAN
-#define NOUSER
-#define NOGDI
-#include <windows.h>
-#endif
 
 // The supplied menu file contains just the ambient layer. Pair it with a
 // musical passage from the long mix, starting the town at a different song.
@@ -95,9 +88,11 @@ static AudioSettings preferences(const char *path)
     return settings;
 }
 
-static void save_preferences(Mixer *mixer, const AudioSettings *settings)
+// Don't repeat a failed write on every frame. The next change or closing the
+// mixer tries again.
+static void save_preferences(Mixer *mixer, const AudioSettings *settings, bool closing)
 {
-    if (mixer->saved.muted == settings->muted &&
+    if (mixer->saved.muted == settings->muted && !(closing && mixer->unsaved) &&
         !memcmp(mixer->saved.level, settings->level, sizeof settings->level)) return;
     mixer->saved = *settings;
     if (!*mixer->settings_path) return;
@@ -107,17 +102,8 @@ static void save_preferences(Mixer *mixer, const AudioSettings *settings)
     char tmp[sizeof mixer->settings_path + 4];
     snprintf(tmp, sizeof tmp, "%s.tmp", mixer->settings_path);
     FILE *f = fopen(tmp, "wb");
-    bool ok = f && fwrite(b, 1, sizeof b, f) == sizeof b;
-    if (f && fclose(f)) ok = false;
-#ifdef _WIN32
-    ok = ok && MoveFileExA(tmp, mixer->settings_path, MOVEFILE_REPLACE_EXISTING);
-#else
-    ok = ok && rename(tmp, mixer->settings_path) == 0;
-#endif
-    if (!ok) {
-        if (f) remove(tmp);
-        TraceLog(LOG_WARNING, "Could not save audio settings");
-    }
+    mixer->unsaved = !f || !save_finish(f, fwrite(b, 1, sizeof b, f) == sizeof b, tmp, mixer->settings_path);
+    if (mixer->unsaved) TraceLog(LOG_WARNING, "Could not save audio settings");
 }
 
 static bool media_path(char *out, size_t capacity, const char *file)
@@ -534,7 +520,7 @@ static void school_mix(Mixer *m, const Game *g, bool paused, float volume)
 void mixer_update(Mixer *mixer, const Game *game, bool focused, float dt)
 {
     const AudioSettings *s = &game->sound;
-    save_preferences(mixer, s);
+    save_preferences(mixer, s, false);
     if (!mixer->ready) return;
     Panel panel = game->panel == SOUND_PANEL ? game->sound_return : game->panel;
     bool title = panel == TITLE_PANEL || panel == NAME_PANEL || panel == DELETE_PANEL;
@@ -648,7 +634,7 @@ void mixer_update(Mixer *mixer, const Game *game, bool focused, float dt)
 
 void mixer_close(Mixer *mixer, const AudioSettings *settings)
 {
-    save_preferences(mixer, settings);
+    save_preferences(mixer, settings, true);
     if (!mixer->ready) return;
     if (IsMusicValid(mixer->dance)) UnloadMusicStream(mixer->dance);
     if (IsSoundValid(mixer->clarinet.sound)) UnloadSound(mixer->clarinet.sound);
