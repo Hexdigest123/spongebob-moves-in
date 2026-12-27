@@ -5,8 +5,8 @@
 #include <limits.h>
 #include <stdint.h>
 
-enum { PAIR = (1 << SPONGEBOB) | (1 << PATRICK) };
-static const int leaders[TRIP_COUNT] = {SPONGEBOB, PATRICK};
+enum { PAIR = (1 << SPONGEBOB) | (1 << PATRICK), GUIDE = 1 << KEVIN };
+const int fish_leaders[FISHING_SLOTS] = {SPONGEBOB, PATRICK, KEVIN};
 
 JellyColor jelly_palette(unsigned per_thousand)
 {
@@ -49,8 +49,8 @@ JellyColor day_fish_color(const FirstDay *day)
 
 int day_trip(const FirstDay *day, int who)
 {
-    if (!day || (who != SPONGEBOB && who != PATRICK)) return -1;
-    for (int i = 0; i < TRIP_COUNT; ++i)
+    if (!day || (who != SPONGEBOB && who != PATRICK && who != KEVIN)) return -1;
+    for (int i = 0; i < FISHING_SLOTS; ++i)
         if (day->trips[i].members & (1 << who)) return i;
     return -1;
 }
@@ -64,7 +64,7 @@ static int cooldown_slot(int who, bool together, bool fields)
 
 int day_fish_cooldown(const FirstDay *day, int who, bool together, bool fields)
 {
-    if (!day || (who != SPONGEBOB && who != PATRICK)) return 0;
+    if (!day || (who != SPONGEBOB && who != PATRICK && !(who == KEVIN && together && !fields))) return 0;
     return day->cooldown[cooldown_slot(who,together,fields)];
 }
 
@@ -91,12 +91,13 @@ bool fishing_valid(const FirstDay *day)
     if (cooling > day->fishing_done) return false;
 
     int busy = 0, active = 0, targets = 0;
-    for (int i = 0; i < TRIP_COUNT; ++i) {
+    for (int i = 0; i < FISHING_SLOTS; ++i) {
         FishingTrip t = day->trips[i];
-        int target = day->field_target[i];
+        int target = i < TRIP_COUNT ? day->field_target[i] : 0;
         int finish = day->field_finish[i];
-        if (finish && (!target || finish < 1 || finish > 3 * SIM_HZ + 1 ||
-                       t.ticks > production_ticks(3 * SIM_HZ, true))) return false;
+        int sweep = i == KEVIN_TRIP ? SIM_HZ : 3 * SIM_HZ;
+        if (finish && ((!target && i != KEVIN_TRIP) || finish < 1 || finish > sweep + 1 ||
+                       t.ticks <= 0 || t.ticks > production_ticks(sweep,true))) return false;
         if (target) {
             if (target < 1 || target > FIELD_SWIMMERS || !t.fields || t.ticks <= 0 ||
                 t.color != (int)field_jelly_color(target - 1) || (targets & (1 << target)))
@@ -107,10 +108,13 @@ bool fishing_valid(const FirstDay *day)
             if (t.ticks || t.color || t.caught || t.fields) return false;
             continue;
         }
+        if (i == KEVIN_TRIP) {
+            if (t.fields || !day_present(day,KEVIN) || day->fishing_done < KEVIN_CATCHES ||
+                !(t.members & PAIR) || (t.members & ~PAIR) != GUIDE) return false;
+        } else if (t.members != (1 << fish_leaders[i]) && t.members != PAIR) return false;
         if (!open || (t.members & busy) ||
-            (t.members != (1 << leaders[i]) && t.members != PAIR) ||
             (t.fields && (t.fields != 1 || !fields)) ||
-            day_fish_cooldown(day,leaders[i],t.members == PAIR,t.fields) ||
+            day_fish_cooldown(day,fish_leaders[i],i == KEVIN_TRIP || t.members == PAIR,t.fields) ||
             t.ticks < 0 || t.ticks > (t.fields ? FIELDS_TICKS : FISH_TICKS) ||
             t.color < 0 || t.color >= JELLY_COUNT ||
             (t.caught && (t.caught != 1 || t.color == JELLY_PINK))) return false;
@@ -118,26 +122,27 @@ bool fishing_valid(const FirstDay *day)
         if (t.ticks) active |= t.members;
     }
     // At the end of a trip, rent visits resume even before the catch is claimed.
-    for (int i = 0; i < TRIP_COUNT; ++i) {
-        int who = leaders[i];
+    for (int i = 0; i < FISHING_SLOTS; ++i) {
+        int who = fish_leaders[i];
         if ((active & (1 << who)) && day->visits[who] > 0) return false;
         if ((busy & (1 << who)) && day_working(day, who)) return false;
     }
     return true;
 }
 
-static bool start(FirstDay *day, int who, bool together, bool fields, int target)
+static bool start(FirstDay *day, int who, int members, bool fields, int target)
 {
-    if (!day || (who != SPONGEBOB && who != PATRICK) ||
+    if (!day || (who != SPONGEBOB && who != PATRICK && who != KEVIN) ||
         (fields && !day_built(day, FIELDS_LOT)) ||
-        day_fish_cooldown(day,who,together,fields) ||
+        day_fish_cooldown(day,who,members != (1 << who),fields) ||
         !day_built(day, NET_LOT) || !fishing_valid(day)) return false;
-    int members = together ? PAIR : 1 << who;
-    for (int i = 0; i < TRIP_COUNT; ++i) {
-        int resident = leaders[i];
-        if (target && day->field_target[i] == target) return false;
+    int slot = who == KEVIN ? KEVIN_TRIP : who == SPONGEBOB ? 0 : 1;
+    for (int i = 0; i < FISHING_SLOTS; ++i) {
+        int resident = fish_leaders[i];
+        if (target && i < TRIP_COUNT && day->field_target[i] == target) return false;
         if ((members & (1 << resident)) &&
-            (day->visits[resident] || day_working(day, resident) || day_trip(day, resident) >= 0))
+            (!day_present(day,resident) || day->visits[resident] ||
+             day_working(day, resident) || day_trip(day, resident) >= 0))
             return false;
     }
 
@@ -145,38 +150,49 @@ static bool start(FirstDay *day, int who, bool together, bool fields, int target
     // Keep the catch roll and subsequent trips on the original random stream.
     if (target) color = field_jelly_color(target - 1);
     bool caught = roll(&day->fishing_seed, 100) < RARE_CATCH_PERCENT && color != JELLY_PINK;
-    int slot = who == SPONGEBOB ? 0 : 1;
     day->trips[slot] = (FishingTrip){members, fields ? FIELDS_TICKS : FISH_TICKS, color, caught, fields};
-    day->field_target[slot] = target;
+    if (slot < TRIP_COUNT) day->field_target[slot] = target;
     return true;
+}
+
+static bool regular(FirstDay *day, int who, bool together, bool fields, int target)
+{
+    if (who != SPONGEBOB && who != PATRICK) return false;
+    return start(day,who,together ? PAIR : 1 << who,fields,target);
 }
 
 bool day_fish_start(FirstDay *day, int who, bool together)
 {
-    return start(day, who, together, false, 0);
+    return regular(day, who, together, false, 0);
+}
+
+bool day_expedition_start(FirstDay *day, int guests)
+{
+    if (!day || !guests || (guests & ~PAIR) || day->fishing_done < KEVIN_CATCHES) return false;
+    return start(day,KEVIN,GUIDE | guests,false,0);
 }
 
 bool day_fields_start(FirstDay *day, int who, bool together)
 {
-    return start(day, who, together, true, 0);
+    return regular(day, who, together, true, 0);
 }
 
 bool day_fields_target(FirstDay *day, int who, bool together, int swimmer)
 {
     if (swimmer < 0 || swimmer >= FIELD_SWIMMERS) return false;
-    return start(day, who, together, true, swimmer + 1);
+    return regular(day, who, together, true, swimmer + 1);
 }
 
 bool fishing_step(FirstDay *day, int ticks)
 {
     if (!day || ticks <= 0) return false;
     bool ready = false;
-    for (int i = 0; i < TRIP_COUNT; ++i) {
+    for (int i = 0; i < FISHING_SLOTS; ++i) {
         FishingTrip *t = &day->trips[i];
         if (t->ticks <= 0) continue;
         t->ticks = ticks >= t->ticks ? 0 : t->ticks - ticks;
         if (!t->ticks) {
-            day->field_target[i] = 0;
+            if (i < TRIP_COUNT) day->field_target[i] = 0;
             day->field_finish[i] = 0;
             ready = true;
         }
@@ -184,12 +200,18 @@ bool fishing_step(FirstDay *day, int ticks)
     return ready;
 }
 
+Payout fish_base(int members, bool fields)
+{
+    bool kevin = (members & GUIDE) != 0;
+    int people = kevin + !!(members & (1 << SPONGEBOB)) + !!(members & (1 << PATRICK));
+    int jars = people * (fields ? 3 : 1) + (people > 1) + (kevin ? KEVIN_BONUS : 0);
+    return (Payout){0,2*people,jars};
+}
+
 int day_fish_yield(const FishingTrip *trip)
 {
     if (!trip || !trip->members || trip->ticks) return 0;
-    int base = trip->members == PAIR ? 3 : 1;
-    if (trip->fields) base = base * 2 + 1;
-    return base + (trip->caught ? 2 : 0);
+    return fish_base(trip->members,trip->fields).jelly + (trip->caught ? 2 : 0);
 }
 
 bool day_fish_claim(FirstDay *day, int who, Payout *paid)
@@ -197,10 +219,11 @@ bool day_fish_claim(FirstDay *day, int who, Payout *paid)
     int slot = day_trip(day, who);
     if (slot < 0 || !fishing_valid(day)) return false;
     FishingTrip trip = day->trips[slot];
-    Payout reward = {0,trip.members == PAIR ? 4 : 2,day_fish_yield(&trip)};
+    Payout reward = fish_base(trip.members,trip.fields);
+    reward.jelly = day_fish_yield(&trip);
     if (!reward.jelly || !day_credit(day,reward)) return false;
     if (day->fishing_done < INT_MAX) ++day->fishing_done;
-    day->cooldown[cooldown_slot(who,trip.members == PAIR,trip.fields)] = ACTIVITY_COOLDOWN_TICKS;
+    day->cooldown[cooldown_slot(who,trip.members != (1 << who),trip.fields)] = ACTIVITY_COOLDOWN_TICKS;
     day->trips[slot] = (FishingTrip){0};
     if (paid) *paid = reward;
     return true;

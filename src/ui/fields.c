@@ -159,9 +159,12 @@ static void progress(Ui *ui, FishingTrip trip)
 {
     const Game *g = ui->game;
     if (ui->draw) {
-        const char *title = trip.ticks ? (trip.fields ? "Fishing in the Fields" : "Fishing in town") :
+        bool expedition = (trip.members & (1 << KEVIN)) != 0;
+        const char *title = trip.ticks ? (expedition ? "With Kevin in town" :
+                            trip.fields ? "Fishing in the Fields" : "Fishing in town") :
                             trip.caught ? "Rare catch! +2 jelly" :
-                            trip.color != JELLY_PINK ? "Rare escape! Usual catch saved" : "Catch ready!";
+                            trip.color != JELLY_PINK ? "Rare escape! Usual catch saved" :
+                            expedition ? "Kevin's catch ready!" : "Catch ready!";
         ui_text(ui,ui->art->title,title,(Vector2){922,562},32,UI_CREAM);
         ui_image(ui,ui->art->ui[UI_NET],(Rectangle){670,588,64,99},WHITE,true);
         if (trip.ticks) {
@@ -175,7 +178,7 @@ static void progress(Ui *ui, FishingTrip trip)
     }
     if (!trip.ticks) {
         int jars = day_fish_yield(&trip);
-        int xp = trip.members == (1 << g->fisher) ? 2 : 4;
+        int xp = fish_base(trip.members,trip.fields).xp;
         bool room = day_can_credit(&g->day,(Payout){0,xp,jars});
         const char *label = room ? TextFormat("Claim %d jelly   +%d XP",jars,xp) : "Balance full";
         ui_bar_button(ui,UI_GREEN,(Rectangle){792,598,373,73},label,

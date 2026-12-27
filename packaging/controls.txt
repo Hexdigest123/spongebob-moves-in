@@ -293,6 +293,13 @@ minutes. Once Bill has stopped by, the town is saved as BBEF. Back up first as a
 On Homes page 2, the Jelly Spotters Stand opens for purchase after you collect
 25 catches in town or at Jellyfish Fields. It costs 80,000 coins. Click Kevin
 to sell ointment in his yard for one minute.
+Click Kevin > Expedition or the Net Store > Kevin's expedition. Click SpongeBob
+or Patrick to invite or remove them. Take one or both friends for 2 minutes
+(6 seconds at 20x). Each brings 1 jar and 2 XP. Add 1 jar for teamwork and 1
+for Kevin leading: 4 jars with one friend, 5 with both. A rare catch adds 2.
+Drag meals to the crew as usual. Click the timer to check the trip. Collect
+once for everyone. This starts the same 2-minute cooldown as fishing together
+in town. Older builds cannot read a town with an expedition awaiting collection.
 At level 21 with the Bakery open, build the Salty Spitoon for 28,000 coins
 on the same page. Click Reg > Keep out the weenies for a 90-minute door shift.
 Both sites take ten minutes to build. Back up before placing either: earlier

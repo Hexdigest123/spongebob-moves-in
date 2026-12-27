@@ -223,9 +223,11 @@ bool fields_start(Game *g, int who, bool pair)
 void fields_speed_change(Game *g)
 {
     if (!g->fast) return;
-    for (int i = 0; i < TRIP_COUNT; ++i) {
+    for (int i = 0; i < FISHING_SLOTS; ++i) {
+        if (i != KEVIN_TRIP && !g->day.field_target[i]) continue;
         int left = (g->day.trips[i].ticks+19)/20;
-        if (g->day.field_target[i] && left <= 3*SIM_HZ && !g->day.field_finish[i])
+        int sweep = i == KEVIN_TRIP ? SIM_HZ : 3*SIM_HZ;
+        if (left && left <= sweep && !g->day.field_finish[i])
             g->day.field_finish[i] = left+1;
     }
 }

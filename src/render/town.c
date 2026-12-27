@@ -835,30 +835,73 @@ Rectangle resident_box(const Game *g, int who)
     return body;
 }
 
-// Swing the handle around the hand, with staggered strokes for the two friends.
+// In the final second Kevin scoops the same bell his friends were chasing.
+// A rare miss breaks out through the ring. Serving him takes pose priority.
+static float scoop(const Game *g)
+{
+    if (reacting(g,KEVIN)) return 0;
+    float left = g->day.trips[KEVIN_TRIP].ticks/(g->fast ? 20.f : 1.f);
+    int lock = g->day.field_finish[KEVIN_TRIP];
+    if (lock) left = fminf(left,lock-1);
+    return fmaxf(0,1-left/SIM_HZ);
+}
+
+static Vector2 floating_bell(Vector2 p, float z, float phase, int id)
+{
+    p.y -= ((id == KEVIN_TRIP ? 101 : 58)+8*sinf(phase))*z;
+    p.x += ((id == KEVIN_TRIP ? 27 : 0)+8*cosf(phase))*z;
+    return p;
+}
+
+static void scoop_target(const Game *g, JellyNet net, Vector2 target, float t)
+{
+    FishingTrip trip = g->day.trips[KEVIN_TRIP];
+    float into = ease(0,.52f,t), z = net.z;
+    float escape = trip.caught || trip.color == JELLY_PINK ? 0 : ease(.58f,1,t);
+    float phase = (float)(g->clock.ticks % (SIM_HZ*3)) * (4*PI/(SIM_HZ*3));
+    Vector2 bell = floating_bell(cell_screen(g->camera,target.x,target.y),z,phase,KEVIN_TRIP);
+    Vector2 pocket = net_pocket(net);
+    bell.x += (pocket.x-bell.x)*into + (net.rim.x < net.grip.x ? -96 : 96)*escape*z;
+    bell.y += (pocket.y-bell.y)*into - (12*sinf(PI*into)+92*escape)*z;
+    draw_jelly(bell,(40-16*into*(1-escape))*z,13*cosf(phase),phase,trip.color,1-escape);
+}
+
+// Swing the handle around the hand, with staggered strokes.
 static void fishing_net(const Game *g, const Art *art, int who, Rectangle body)
 {
     int id = day_trip(&g->day,who);
     if (id < 0 || !g->day.trips[id].ticks || g->day.trips[id].fields) return;
     float z = zoom_scale(g->camera.zoom);
+    if (g->walkers[who].phase == FISHING && g->walkers[who].teleport) z = body.height/figure_size[who].y;
     Vector2 target = fishing_target(g,id);
     Vector2 pos = g->walkers[who].position;
     bool left = encounter_left(g,who);
-    float phase = g->walkers[who].breath*1.65f + (who == PATRICK ? PI : 0);
+    float phase = id == KEVIN_TRIP ? expedition_phase(g,who) :
+                  g->walkers[who].breath*1.65f + (who == PATRICK ? PI : 0);
     float reach = fmaxf(0,sinf(phase));
     float swing = hypotf(target.x-pos.x,target.y-pos.y) < 3 ? 53 : 14;
     float tilt = (31 + swing*reach*reach - 10*cosf(phase))*DEG2RAD;
+    float finish = id == KEVIN_TRIP ? scoop(g) : 0;
+    if (who == KEVIN) {
+        tilt += ((70-35*ease(.32f,.92f,finish))*DEG2RAD-tilt)*ease(0,.32f,finish);
+    } else if (id == KEVIN_TRIP) {
+        z *= .77f;
+        tilt = (21+36*reach*reach*(1-ease(0,.32f,finish))-8*cosf(phase))*DEG2RAD;
+    }
     Vector2 hand = actor_anchor(art,who,body,left);
     Vector2 rim = {hand.x+(left ? -66 : 66)*z*sinf(tilt),hand.y-66*z*cosf(tilt)};
     JellyNet net = {hand,rim,z,.72f+.24f*sinf(phase*2),who};
+    // Turn the full hoop towards the player to show what's inside.
+    if (who == KEVIN) net.turn += (.14f-net.turn)*ease(.24f,.62f,finish);
     net_back(net);
+    if (who == KEVIN && finish > 0) scoop_target(g,net,target,finish);
     net_front(net);
 }
 
 static void fishing_targets(const Game *g, const Shadows *shadows)
 {
     if (g->mode != STORY) return;
-    for (int id = 0; id < TRIP_COUNT; ++id) {
+    for (int id = 0; id < FISHING_SLOTS; ++id) {
         FishingTrip t = g->day.trips[id];
         if (t.ticks <= 0 || t.fields) continue;
         Vector2 world = fishing_target(g,id);
@@ -866,10 +909,10 @@ static void fishing_targets(const Game *g, const Shadows *shadows)
         float z = zoom_scale(g->camera.zoom);
         float phase = (float)(g->clock.ticks % (SIM_HZ*3)) * (4*PI/(SIM_HZ*3)) + id*PI;
         draw_shadow(p,35*z,.48f,.65f);
-        float height = (58+8*sinf(phase))*z;
-        float light = shade_at(shadows,p,height);
-        p.y -= height;
-        p.x += 8*z*cosf(phase);
+        if (id == KEVIN_TRIP && scoop(g) > 0) continue;
+        Vector2 bell = floating_bell(p,z,phase,id);
+        float light = shade_at(shadows,p,p.y-bell.y);
+        p = bell;
         draw_shaded_jelly(p,40*z,13*cosf(phase),phase,t.color,1,light);
         if (t.color != JELLY_PINK) {
             for (int i = 0; i < 3; ++i) {
@@ -1098,6 +1141,7 @@ static void residents(const Game *game, const Art *art, float depth, bool drawn[
         if (who < 0) break;
         const Walker *w = &game->walkers[who];
         bool doorway = w->phase == ENTER_HOUSE || w->phase == EXIT_HOUSE ||
+                       (w->phase == FISHING && w->teleport) ||
                        (who == KEVIN && w->lifting && w->doorway < DOOR_TICKS);
         Rectangle box = resident_box(game, who);
         float base = box.y + box.height;

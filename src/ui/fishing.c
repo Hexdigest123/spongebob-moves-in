@@ -16,6 +16,32 @@ static void caption(const Ui *ui, const char *label, float x, float y, float wid
     DrawTextEx(f,label,(Vector2){x-m.x/2,y-m.y/2},size,size*.02f,ink);
 }
 
+static const char *status(const Game *g, int who, const char *available)
+{
+    if (!day_present(&g->day,who)) return "Not in town";
+    int index = day_trip(&g->day,who);
+    if (index >= 0) {
+        const FishingTrip *trip = &g->day.trips[index];
+        const char *kind = index == KEVIN_TRIP ? "With Kevin" : trip->fields ? "Fields" :
+                           together(trip) ? "Together" : "Solo";
+        return TextFormat("%s   %s",kind,trip->ticks ? ui_countdown(ui_job_eta(g,trip->ticks)) : "Ready!");
+    }
+    if (who == SPONGEBOB && day_sparring(&g->day)) return "Sparring with Sandy";
+    if (tiki_busy(&g->day,who)) return "At Ticki Tacka Town";
+    if (lagoon_busy(&g->day,who)) return "At Goo Lagoon";
+    if (school_busy(&g->day,who)) return "At school";
+    if (who == SPONGEBOB && g->day.leash.ticks) return "Out on a walk";
+    if (who == PATRICK && g->day.builder) return "Building";
+    if (outing_busy(&g->day,who)) return outing_defs[g->day.outing.kind].name;
+    if (contest_member(&g->day,who)) return "Grill contest";
+    if (day_working(&g->day,who)) return work_name(who);
+    if (g->meals[who].left) return "Eating";
+    if (g->receiving[who].left) return "Enjoying a gift";
+    if (g->celebration_left[who]) return "Celebrating";
+    if (!ui_activity_available(g,who)) return "Visiting home";
+    return available;
+}
+
 static void leader_card(Ui *ui, int who, float x)
 {
     const Game *g = ui->game;
@@ -37,26 +63,7 @@ static void leader_card(Ui *ui, int who, float x)
         ui_image(ui,ui->art->ui[UI_TICK],(Rectangle){x+137,183,42,42},WHITE,true);
     ui_text(ui,ui->art->title,resident_names[who],(Vector2){x+31,210},34,
             selected ? UI_HONEY : UI_CREAM);
-    int index = day_trip(&g->day,who);
-    const char *status;
-    if (index >= 0) {
-        const FishingTrip *trip = &g->day.trips[index];
-        status = TextFormat("%s   %s",trip->fields ? "Fields" : together(trip) ? "Together" : "Solo",
-                            trip->ticks ? ui_countdown(ui_job_eta(g,trip->ticks)) : "Ready!");
-    } else if (who == SPONGEBOB && day_sparring(&g->day)) status = "Sparring with Sandy";
-    else if (tiki_busy(&g->day,who)) status = "At Ticki Tacka Town";
-    else if (lagoon_busy(&g->day,who)) status = "At Goo Lagoon";
-    else if (who == SPONGEBOB && g->day.leash.ticks) status = "Out on a walk";
-    else if (who == PATRICK && g->day.builder) status = "Building";
-    else if (outing_busy(&g->day,who)) status = outing_defs[g->day.outing.kind].name;
-    else if (contest_member(&g->day,who)) status = "Grill contest";
-    else if (day_working(&g->day,who)) status = work_name(who);
-    else if (g->meals[who].left) status = "Eating";
-    else if (g->receiving[who].left) status = "Enjoying a gift";
-    else if (g->celebration_left[who]) status = "Celebrating";
-    else if (!ui_activity_available(g,who)) status = "Visiting home";
-    else status = selected ? "Trip leader" : "Available";
-    caption(ui,status,x+31,252,238,25,selected ? UI_AQUA : UI_SEA);
+    caption(ui,status(g,who,selected ? "Trip leader" : "Available"),x+31,252,238,25,selected ? UI_AQUA : UI_SEA);
 }
 
 static void offer(Ui *ui, float x, bool pair, bool enabled)
@@ -82,11 +89,96 @@ static void offer(Ui *ui, float x, bool pair, bool enabled)
                        ui_job_eta(ui->game,day_fish_cooldown(&ui->game->day,who,pair,false)));
 }
 
+static void expedition_card(Ui *ui, int who, float x, bool selected, bool booked)
+{
+    const Game *g = ui->game;
+    bool leader = who == KEVIN;
+    bool free = ui_activity_available(g,who);
+    Rectangle card = {x-126,174,252,116};
+    bool hover = !leader && !booked && (selected || free) && ui_hover(ui,card);
+    if (hover) ui->act = (Action){ACT_EXPEDITION_GUEST,who};
+    if (!ui->draw) return;
+
+    DrawRectangleRounded(card,.34f,12,selected ? UI_SEA : UI_PARCH);
+    DrawRectangleRoundedLinesEx(card,.34f,12,selected || hover ? 5 : 3,
+                                hover ? WHITE : leader ? UI_HONEY : selected ? UI_AQUA : UI_BARK);
+    Texture2D portrait = ui->art->people[who];
+    float width = leader ? 32 : who == PATRICK ? 74 : 70;
+    DrawTexturePro(portrait,(Rectangle){0,0,portrait.width,portrait.height},
+                   (Rectangle){x-78-width/2,187,width,90},(Vector2){0},0,
+                   selected || (!booked && free) ? WHITE : GRAY);
+    Font f = ui->art->title;
+    ui_text(ui,f,resident_names[who],(Vector2){x+39,211},ui_fit(f,resident_names[who],29,148),
+            selected ? UI_HONEY : UI_CREAM);
+    const char *role = leader ? "Leader" : selected ? "Joined" : "Invite";
+    const char *line = booked ? (selected ? role : "Not on trip") : status(g,who,role);
+    bool tick = selected && (booked || free);
+    if (tick) ui_image(ui,ui->art->ui[UI_TICK],(Rectangle){x-26,236,33,33},WHITE,true);
+    caption(ui,line,x+(tick ? 53 : 39),253,tick ? 116 : 148,24,selected ? UI_AQUA : UI_SEA);
+}
+
+static void expedition(Ui *ui)
+{
+    const Game *g = ui->game;
+    const FishingTrip *t = &g->day.trips[KEVIN_TRIP];
+    bool booked = t->members != 0;
+    int members = booked ? t->members : g->fish_guests | (1 << KEVIN);
+    bool ready = booked && !t->ticks;
+    bool available = ui_activity_available(g,KEVIN);
+    expedition_card(ui,KEVIN,368,true,booked);
+    for (int i = 0; i < TRIP_COUNT; ++i) {
+        int who = fish_leaders[i];
+        bool invited = (members & (1 << who)) != 0;
+        if (invited && !ui_activity_available(g,who)) available = false;
+        expedition_card(ui,who,640+272*i,invited,booked);
+    }
+    Payout base = fish_base(members,false);
+    if (ui->draw) {
+        Rectangle box = {242,310,796,198};
+        DrawRectangleRounded(box,.2f,12,UI_PARCH);
+        DrawRectangleRoundedLinesEx(box,.2f,12,3,UI_BARK);
+        DrawCircleV((Vector2){340,407},73,UI_SEA);
+        if (booked) {
+            float phase = (float)(g->clock.ticks % (SIM_HZ*3)) * (4*PI/(SIM_HZ*3));
+            draw_jelly((Vector2){340,389},84,-12,phase,t->color,1);
+        } else ui_image(ui,ui->art->ui[UI_NET],(Rectangle){286,352,108,108},WHITE,true);
+        const char *title = !booked && !g->fish_guests ? "Choose one or both friends" :
+                            TextFormat("%d jars guaranteed   +%d XP",base.jelly,base.xp);
+        ui_text(ui,ui->art->title,title,(Vector2){714,341},33,UI_HONEY);
+        caption(ui,TextFormat("1 each   +1 for teamwork   +%d for Kevin leading",KEVIN_BONUS),
+                714,377,560,26,UI_SEA);
+        const char *hint = ready ? (t->caught ? "Rare catch! +2 extra jars" :
+                                    t->color == JELLY_PINK ? "Catch ready!" : "Rare escape! You keep the guaranteed jars.") :
+                           booked ? "Drag meals to the crew while they fish." :
+                           !available ? "Check who's busy before setting out." :
+                           g->fast ? "Town trip: 6 sec at 20x" : "Town trip: 2 min";
+        caption(ui,hint,714,410,550,24,UI_BARK);
+        if (t->ticks) {
+            Rectangle bar = {451,457,356,20};
+            DrawRectangleRounded(bar,1,10,UI_SEA);
+            bar.width *= 1-t->ticks/(float)FISH_TICKS;
+            if (bar.width > 0) DrawRectangleRounded(bar,1,10,UI_AQUA);
+            ui_text(ui,ui->art->title,ui_countdown(ui_job_eta(g,t->ticks)),(Vector2){915,466},39,UI_HONEY);
+        }
+    }
+    Rectangle button = {509,431,410,65};
+    if (ready) {
+        base.jelly = day_fish_yield(t);
+        bool room = day_can_credit(&g->day,base);
+        ui_bar_button(ui,UI_GREEN,button,room ? TextFormat("Claim %d jelly   +%d XP",base.jelly,base.xp) :
+                      "Balance full",(Action){ACT_FISH_CLAIM,KEVIN},room);
+    } else if (!booked) {
+        int rest = day_fish_cooldown(&g->day,KEVIN,true,false);
+        ui_activity_button(ui,UI_GREEN,button,"Start expedition",(Action){ACT_EXPEDITION_START,KEVIN},
+                           available && g->fish_guests,ui_job_eta(g,rest));
+    }
+}
+
 static void assignment(Ui *ui, const FishingTrip *trip)
 {
     const Game *g = ui->game;
     int who = g->fisher;
-    int xp = together(trip) ? 4 : 2;
+    int xp = fish_base(trip->members,trip->fields).xp;
     if (ui->draw) {
         Rectangle box = {242,314,796,194};
         DrawRectangleRounded(box,.2f,12,UI_PARCH);
@@ -95,14 +187,16 @@ static void assignment(Ui *ui, const FishingTrip *trip)
         float phase = (float)(g->clock.ticks % (SIM_HZ*3)) * (4*PI/(SIM_HZ*3));
         draw_jelly((Vector2){344,391},85,-12,phase,trip->color,1);
         Font f = ui->art->title;
-        const char *crew = together(trip) ? "SpongeBob & Patrick" : resident_names[who];
+        bool led = (trip->members & (1 << KEVIN)) != 0;
+        const char *crew = led ? "Kevin's expedition" : together(trip) ? "SpongeBob & Patrick" : resident_names[who];
         ui_text(ui,f,crew,(Vector2){716,350},35,UI_CREAM);
         if (trip->fields) {
             const char *status = trip->ticks ? TextFormat("Jellyfish Fields   %s",ui_countdown(ui_job_eta(g,trip->ticks))) :
                                  TextFormat("Jellyfish Fields   %d jelly   +%d XP",day_fish_yield(trip),xp);
             caption(ui,status,716,394,550,26,UI_SEA);
         } else if (trip->ticks) {
-            caption(ui,g->fast ? "20x speed. Press Space to return to 1x." :
+            caption(ui,led ? "Open Kevin's expedition to see the crew." :
+                       g->fast ? "20x speed. Press Space to return to 1x." :
                                   "You can still drag meals to them in town.",716,393,540,24,UI_BARK);
             Rectangle bar = {465,446,364,20};
             DrawRectangleRounded(bar,1,10,UI_SEA);
@@ -163,7 +257,8 @@ void fishing_panel(Ui *ui)
     if (ui->draw) {
         ui_panel(ui,(Rectangle){190,68,900,596});
         ui_plank(ui,(Rectangle){413,38,454,80});
-        ui_text(ui,ui->art->title,"Jellyfishing",(Vector2){640,75},47,UI_CREAM);
+        ui_text(ui,ui->art->title,g->fisher == KEVIN ? "Kevin's expedition" : "Jellyfishing",
+                (Vector2){640,75},g->fisher == KEVIN ? 38 : 47,UI_CREAM);
         ui_image(ui,ui->art->ui[UI_NET],(Rectangle){392,30,87,87},WHITE,true);
         draw_jelly((Vector2){845,59},59,18,2,JELLY_PINK,1);
 
@@ -182,13 +277,25 @@ void fishing_panel(Ui *ui)
         store(ui);
         return;
     }
-    if (day_built(day,FIELDS_LOT)) {
-        if (ui->draw)
-            ui_text(ui,ui->art->title,"Town trips",(Vector2){434,139},29,UI_CREAM);
+    if (g->fisher == KEVIN) {
+        ui_bar_button(ui,UI_BLUE,(Rectangle){254,115,256,48},"Town trips",
+                      (Action){ACT_FISH_PANEL,SPONGEBOB},true);
+        if (ui->draw) ui_text(ui,ui->art->title,day_trip(day,KEVIN) < 0 ?
+                              "Click a friend to invite or remove" : "Expedition crew",
+                              (Vector2){779,139},28,UI_CREAM);
+        expedition(ui);
+        return;
+    }
+    if (day_present(day,KEVIN))
+        ui_bar_button(ui,UI_GREEN,(Rectangle){254,115,360,48},"Kevin's expedition",
+                      (Action){ACT_FISH_PANEL,KEVIN},true);
+    else if (ui->draw && day_built(day,FIELDS_LOT))
+        ui_text(ui,ui->art->title,"Town trips",(Vector2){434,139},29,UI_CREAM);
+    else if (ui->draw)
+        ui_text(ui,ui->art->title,"Choose a leader or check a trip",(Vector2){640,139},29,UI_CREAM);
+    if (day_built(day,FIELDS_LOT))
         ui_bar_button(ui,UI_BLUE,(Rectangle){702,115,288,48},"Visit Jellyfish Fields",
                       (Action){ACT_FIELDS,g->fisher},true);
-    } else if (ui->draw)
-        ui_text(ui,ui->art->title,"Choose a leader or check a trip",(Vector2){640,139},29,UI_CREAM);
     leader_card(ui,SPONGEBOB,434);
     leader_card(ui,PATRICK,846);
     int index = day_trip(day,g->fisher);

@@ -7,8 +7,7 @@
 
 // One job per resident, a trip and moment per leader, plus the outing,
 // leash, two destinations, beach, school, lab and Police Station.
-enum { MAX_CHOICES = 9, BUBBLE = 64, MAX_ACTIVITIES = RESIDENT_COUNT + 2*TRIP_COUNT + 8 };
-static const int leaders[TRIP_COUNT] = {SPONGEBOB,PATRICK};
+enum { MAX_CHOICES = 9, BUBBLE = 64, MAX_ACTIVITIES = RESIDENT_COUNT + 2*FISHING_SLOTS + 8 };
 
 typedef struct { Action act; int ticks, total; bool timed; } Activity;
 
@@ -183,7 +182,11 @@ static void reserve_stations(Layout *layout, const Game *g)
 static Rectangle performance_box(const Game *g, int who)
 {
     Rectangle b = resident_box(g,who);
-    if (who == SPONGEBOB && g->day.leash.kind == LEASH_JELLY && g->day.leash.ticks) {
+    if (who == KEVIN && g->day.trips[KEVIN_TRIP].ticks) {
+        // Keep the timer and other pickups clear of his scoop.
+        float z = zoom_scale(g->camera.zoom);
+        b = (Rectangle){center(b).x-22*z,b.y+b.height-141*z,146*z,141*z};
+    } else if (who == SPONGEBOB && g->day.leash.kind == LEASH_JELLY && g->day.leash.ticks) {
         // Leave the full arc clear so the timer stays still through tugs and turns.
         float z = zoom_scale(g->camera.zoom);
         b = (Rectangle){center(b).x-124*z,b.y+b.height-188*z,248*z,188*z};
@@ -517,6 +520,8 @@ static int choices_for(const Game *g, Choice choices[MAX_CHOICES])
 {
     int who = g->focus_who;
     int count = 0;
+    if (who == KEVIN && day_present(&g->day,KEVIN))
+        choices[count++] = (Choice){"Expedition",{ACT_FISH_PANEL,KEVIN}};
     if ((who == SPONGEBOB || who == PATRICK) && day_present(&g->day,PATRICK) &&
         day_present(&g->day,SQUIDWARD)) {
         bool fields = day_built(&g->day,FIELDS_LOT);
@@ -706,6 +711,16 @@ static bool cooldown_line(const Ui *ui, Action act, Vector2 p, int size)
     int who = act.value;
     bool fields = act.type == ACT_FIELDS;
     bool fish = act.type == ACT_FISH_PANEL || fields;
+    if (fish && who == KEVIN) {
+        FishingTrip t = day->trips[KEVIN_TRIP];
+        int ticks = t.members ? t.ticks : day_fish_cooldown(day,KEVIN,true,false);
+        const char *eta = ui_countdown(ui_job_eta(g,ticks));
+        const char *line = t.members ? (ticks ? eta : "Claim catch") :
+                           ticks ? TextFormat("Team cooldown %s",eta) : NULL;
+        if (!line) return false;
+        ui_text(ui,ui->art->title,line,p,ui_fit(ui->art->title,line,size,150),UI_HONEY);
+        return true;
+    }
     bool spar = act.type == ACT_SPAR_PANEL;
     int ticks = act.type == ACT_MOVIE_PANEL ? day->movie_cooldown :
                 act.type == ACT_STASH_PANEL ? day->stash_cooldown :
@@ -804,7 +819,8 @@ void activity_hud_avoiding(Ui *ui, const Rectangle *pickups, int count)
     bool gift = day_police_ready(d);
     bool active = gift || g->activity_open || d->moments || d->beach.kind || d->lagoon.phase || g->lagoon_walker ||
                   d->school.kind || d->lab_ticks || d->outing.kind || d->critic.phase ||
-                  d->leash.kind || d->tiki.phase != TIKI_HOME || d->trips[0].members || d->trips[1].members;
+                  d->leash.kind || d->tiki.phase != TIKI_HOME;
+    for (int i = 0; i < FISHING_SLOTS && !active; ++i) active = d->trips[i].members != 0;
     for (int i = 0; i < RESIDENT_COUNT && !active; ++i) active = d->work[i].phase != WORK_IDLE;
     if (!active) return;
     Layout layout = {.pickups=count};
@@ -883,14 +899,16 @@ void activity_hud_avoiding(Ui *ui, const Rectangle *pickups, int count)
                   job.ticks,walking ? 0 : work_duration(who));
         }
     }
-    for (int i = 0; i < TRIP_COUNT; ++i) {
-        int who = leaders[i];
+    for (int i = 0; i < FISHING_SLOTS; ++i) {
+        int who = fish_leaders[i];
         FishingTrip t = d->trips[i];
         if (fishing && t.members) {
             if (!t.ticks) {
-                int other = leaders[1-i];
-                int host = !resident_available(g,who) && (t.members & (1 << other)) &&
-                           resident_available(g,other) ? other : who;
+                int host = who;
+                for (int j = 0; j < TRIP_COUNT && !resident_available(g,host); ++j) {
+                    int other = fish_leaders[j];
+                    if ((t.members & (1 << other)) && resident_available(g,other)) host = other;
+                }
                 reward(ui,&layout,resident_anchor(g,host),(Action){ACT_FISH_CLAIM,who});
             } else if (t.fields)
                 timer(ui,&layout,building(g,FIELDS_LOT),(Action){ACT_FIELDS,who},t.ticks,FIELDS_TICKS);

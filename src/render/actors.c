@@ -88,7 +88,7 @@ enum { RAY_GLOVE = 15, RAY_MOUTH = 48, KING_MOUTH = 78, KING_HAND = 64, BOB_MOUT
        BOB_CROWN = 112, BOB_CROWN_SIDE = 110, BOB_HEM = 114,
        STAR_KNEE = 41, STAR_SHIN = 52, PUFF_FIN = 1010,
        LARRY_LEFT_CLAW = 120, LARRY_CLAW = 125, SANDY_LEFT = 40, SANDY_RIGHT = 88,
-       GENE_NEAR_FIN = 21, GENE_FAR_FIN = 41,
+       GENE_NEAR_FIN = 21, GENE_FAR_FIN = 41, KEVIN_HAND = 48,
        REG_NEAR = 978, REG_FAR = 895 };
 // Tips of the near fins on the plain fish, zero for everyone else.
 static const int fins[RESIDENT_COUNT] = {
@@ -135,7 +135,8 @@ bool cast_init(Cast *cast)
                  rig_joint(r,"BN_HEAD") >= 0 && rig_joint(r,"BN_EYES_PUPILS") >= 0;
         if (i == KEVIN)
             ok = ok && r->clips[ACTION].count && r->clips[SPECIAL].count && r->clips[ASK].count &&
-                 rig_joint(r,"BN_HEAD") >= 0;
+                 rig_joint(r,"BN_HEAD") >= 0 && rig_joint(r,"BN_SHOULDER_R") >= 0 &&
+                 socket(r,KEVIN_HAND,"BN_ELBOW_R") && socket(r,KEVIN_HAND+3,"BN_ELBOW_R");
         if (i == REG)
             ok = ok && r->clips[ACTION].count == 39 && r->clips[SPECIAL].count == MEAL_TICKS &&
                  r->clips[FIN_SHAKE].count && rig_joint(r,"BN_HEAD") >= 0 &&
@@ -821,7 +822,7 @@ static bool perform(const Game *g, int slot, int who, const RigData *r, RigMatri
         return false;
     }
     int trip = day_trip(&g->day,who);
-    if (trip >= 0 && g->day.trips[trip].ticks > 0) {
+    if (who != KEVIN && trip >= 0 && g->day.trips[trip].ticks > 0) {
         if (g->day.trips[trip].fields) {
             HuntingPose p = hunting_pose(g,trip,who);
             RigMatrix stance[48];
@@ -866,6 +867,25 @@ static Vector3 vertex(const RigVertex *v, const RigMatrix *pose)
         }
     }
     return (Vector3){out[0],out[1],out[2]};
+}
+
+// Kevin's ACTION clip is his cheer. Keep his walking stride and reach
+// forward from the moving shoulder, with the pole held in the painted fist.
+static void kevin_grip(const RigData *r, RigMatrix *pose, float phase)
+{
+    RigMatrix *upper = &pose[rig_joint(r,"BN_SHOULDER_R")];
+    RigMatrix *lower = &pose[rig_joint(r,"BN_ELBOW_R")];
+    Vector2 root = pivot(upper), palm = {0};
+    for (int i = 0; i < 4; ++i) {
+        Vector3 p = vertex(&r->points[KEVIN_HAND+i],pose);
+        palm.x += .25f*p.x;
+        palm.y += .25f*p.y;
+    }
+    float reach = fmaxf(0,sinf(phase));
+    Vector2 grip = {root.x+1.18f+.53f*reach,root.y-.12f-.48f*reach+.2f*cosf(phase)};
+    Vector2 mid = elbow(root,grip,.93,1.02);
+    aim(upper,root,mid,pivot(lower));
+    aim(lower,mid,grip,palm);
 }
 
 static void carry(const Game *g, int who, const RigData *r, RigMatrix *pose, int tip)
@@ -1299,6 +1319,8 @@ static void render_slot(const Art *art, const Game *g, int slot)
                     (g->day.work[who].phase == WORK_OUTSIDE && !reacting(g,who)));
     int fin = fins[who];
     if (carrying) carry(g,who,r,pose,fin);
+    bool guiding = slot == KEVIN && g->day.trips[KEVIN_TRIP].ticks && !reacting(g,KEVIN);
+    if (guiding) kevin_grip(r,pose,expedition_phase(g,KEVIN));
     float scale = cast_info[who].scale, floor = cast_info[who].floor;
     // The low marching stance leaves room for a full 52 px silhouette.
     if (who == PLANKTON && props) scale = 12.5f;
@@ -1460,10 +1482,10 @@ static void render_slot(const Art *art, const Game *g, int slot)
             }
         }
     }
-    if (slot == CHEF_KING || slot == CHEF_SPONGE) {
+    if (slot == CHEF_KING || slot == CHEF_SPONGE || guiding) {
         // A prop attaches at the free palm while cooking, separate
         // from the mouth socket on the resident's street drawing.
-        int first = who == NEPTUNE ? KING_HAND : BOB_RIGHT;
+        int first = guiding ? KEVIN_HAND : who == NEPTUNE ? KING_HAND : BOB_RIGHT;
         Vector2 hand = {0};
         for (int i = first; i < first+4; ++i) {
             hand.x += (points[i].x-x)/(4*SS);

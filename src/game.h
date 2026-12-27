@@ -84,7 +84,8 @@ typedef enum {
     ACT_LEVEL_PAGE, ACT_CLASS_PAGE,
     ACT_FESTIVAL_ACCEPT, ACT_FESTIVAL_LOG, ACT_FESTIVAL_STOP, ACT_FESTIVAL_CANCEL,
     ACT_FESTIVAL_CLAIM, ACT_FESTIVAL_STORAGE,
-    ACT_PENNANT_MOVE, ACT_PENNANT_STORE, ACT_PENNANT_RESTORE
+    ACT_PENNANT_MOVE, ACT_PENNANT_STORE, ACT_PENNANT_RESTORE,
+    ACT_EXPEDITION_GUEST, ACT_EXPEDITION_START
 } ActionType;
 enum { CITY_GROWTH, CITY_DEMAND, CITY_SHOPS, CITY_PROJECTS, CITY_TABS, CITY_ROWS = 4 };
 enum { PROJECT_MENU, PROJECT_LOG, PROJECT_CANCEL };
@@ -249,6 +250,7 @@ typedef struct {
     int police_grin, police_cooldown;
     bool police_near;
     int fisher; // initiating resident for the current fishing panel
+    int fish_guests; // preview only, before Kevin starts a trip
     int field_jelly; // One-based wild swimmer, or zero for the general fishing menu.
     unsigned long long field_tap;
     unsigned long long field_launch[TRIP_COUNT], field_kick[TRIP_COUNT];
@@ -640,6 +642,11 @@ bool walk_can_retreat(const Game *g);
 bool walk_retreat(Game *g);
 void draw_coin(const Game *g, const Art *art);
 Vector2 fishing_target(const Game *g, int trip);
+static inline float expedition_phase(const Game *g, int who)
+{
+    int beat = who == KEVIN ? 0 : who == SPONGEBOB ? 16 : 32;
+    return ((g->walkers[KEVIN].trail.ticks+beat)%48)*(2*PI/48);
+}
 void mood_step(Game *g, int ticks);
 void jelly_step(Game *g, int ticks);
 int ambient_jelly_limit(const Game *g);

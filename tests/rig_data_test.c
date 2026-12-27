@@ -426,6 +426,9 @@ static void check_asset(const char *name)
     if (!strcmp(name, "kevin")) {
         CHECK(rig.clips[1].count == 90 && rig.clips[2].count == 100);
         CHECK(rig.clips[3].count == 65 && rig.clips[4].count == 3);
+        CHECK(rig.vertices > 51 && rig_joint(&rig,"BN_SHOULDER_R") >= 0);
+        for (int i = 48; i <= 51; ++i)
+            CHECK(rig.points[i].joints[0] == rig_joint(&rig,"BN_ELBOW_R"));
     }
     if (!strcmp(name, "reg")) {
         CHECK(rig.clips[1].count == 60 && rig.clips[6].count == 115);

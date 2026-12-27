@@ -105,6 +105,9 @@ typedef struct { int who, food, target; } RequestLine;
 typedef struct { RequestLine line[2]; } TownRequest; // Both targets zero when idle.
 
 enum { NET_PRICE = 250, TRIP_COUNT = 2, FISH_TICKS = 120 * SIM_HZ, RARE_CATCH_PERCENT = 15 };
+// Only the two original slots live in the fixed Story image and visit the Fields.
+enum { KEVIN_TRIP = TRIP_COUNT, FISHING_SLOTS, KEVIN_BONUS = 1 };
+extern const int fish_leaders[FISHING_SLOTS];
 enum { FIELD_SWIMMERS = 10 };
 enum { FIELDS_TICKS = 180 * SIM_HZ, COUNT_TICKS = 300 * SIM_HZ, DANCE_TICKS = 120 * SIM_HZ };
 // Long assignments use shorter production times on desktop. Their original
@@ -284,9 +287,9 @@ typedef struct {
     int kelp_furry, kelp_recovered, kelp_reward;
     int shake_window[RESIDENT_COUNT], fur_ticks[RESIDENT_COUNT];
     int fishing_seed; // independent positive 31-bit state once the store opens
-    FishingTrip trips[TRIP_COUNT]; // led by SpongeBob (0) or Patrick (1)
+    FishingTrip trips[FISHING_SLOTS]; // indexed by leader; Kevin's expedition lives in EXPD
     int field_target[TRIP_COUNT]; // active swimmer + 1, zero for untargeted or finished trips
-    int field_finish[TRIP_COUNT]; // unscaled finale ticks + 1 after slowing; 0 unlocked, 1 holding
+    int field_finish[FISHING_SLOTS]; // unscaled finale ticks + 1 after slowing; Kevin's goes in EXPD
     int fishing_done;
     IndoorJob work[RESIDENT_COUNT];
     int work_done[RESIDENT_COUNT], quests;
@@ -431,8 +434,10 @@ JellyColor day_fish_color(const FirstDay *day); // peek the next untargeted colo
 int day_trip(const FirstDay *day, int who); // -1 when unassigned
 int day_fish_cooldown(const FirstDay *day, int who, bool together, bool fields);
 bool day_fish_start(FirstDay *day, int who, bool together);
+bool day_expedition_start(FirstDay *day, int guests); // SpongeBob, Patrick or both (resident bits)
 bool day_fields_start(FirstDay *day, int who, bool together);
 bool day_fields_target(FirstDay *day, int who, bool together, int swimmer); // zero-based
+Payout fish_base(int members, bool fields); // guaranteed, before the rare roll
 int day_fish_yield(const FishingTrip *trip);
 bool day_fish_claim(FirstDay *day, int who, Payout *paid);
 bool fishing_valid(const FirstDay *day);

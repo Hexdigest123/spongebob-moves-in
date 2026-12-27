@@ -506,15 +506,10 @@ static Cell pursuit(const Game *g, int who, Cell start, Vector2 aim)
 
 enum { FLOAT_HOP = 22 };
 
-static int leader(int trip)
-{
-    return trip == 0 ? SPONGEBOB : PATRICK;
-}
-
 Vector2 fishing_target(const Game *g, int trip)
 {
-    if (trip < 0 || trip >= TRIP_COUNT) return (Vector2){0};
-    const Walker *w = &g->walkers[leader(trip)];
+    if (trip < 0 || trip >= FISHING_SLOTS) return (Vector2){0};
+    const Walker *w = &g->walkers[fish_leaders[trip]];
     const FishingTrail *trail = &w->trail;
     if (!trail->ticks) return w->position;
     float t = (float)((trail->ticks-1)%FLOAT_HOP+1)/FLOAT_HOP;
@@ -525,7 +520,7 @@ Vector2 fishing_target(const Game *g, int trip)
 
 static void drift(Game *g, int trip)
 {
-    Walker *w = &g->walkers[leader(trip)];
+    Walker *w = &g->walkers[fish_leaders[trip]];
     FishingTrail *trail = &w->trail;
     if (g->day.trips[trip].ticks <= 0 || g->day.trips[trip].fields) {
         trail->ticks = 0;
@@ -539,17 +534,55 @@ static void drift(Game *g, int trip)
         // A looping lure, with a different starting direction for each solo.
         float angle = trail->ticks * (2*PI/(18*FLOAT_HOP)) + trip*PI;
         Vector2 aim = {trail->origin.x+3*cosf(angle),trail->origin.y+2.5f*sinf(angle)};
+        if (trip == KEVIN_TRIP) {
+            // Loop mostly in depth; the three nets span a wide stretch of street.
+            float depth = -1.85f*cosf(angle), flank = 1.25f*sinf(angle);
+            aim = (Vector2){trail->origin.x+depth+flank,trail->origin.y+depth-flank};
+        }
         trail->from = (Vector2){trail->to.x,trail->to.y};
         trail->to = pursuit(g,-1,trail->to,aim);
     }
     ++trail->ticks;
 }
 
+// A friend across town might otherwise spend the entire six seconds at
+// 20x running to Kevin. Use the street's bubble arrival on a clear flank
+// when joining from afar, including on load. Nearby friends run up as usual.
+static void join_kevin(Game *g, int who)
+{
+    Walker *w = &g->walkers[who];
+    Cell lead = g->walkers[KEVIN].cell;
+    if (abs(w->cell.x-lead.x)+abs(w->cell.y-lead.y) <= 6) return;
+    int side = who == SPONGEBOB ? -1 : 1;
+    int best = INT_MAX;
+    Cell landing = w->cell;
+    for (int y = -4; y <= 4; ++y)
+        for (int x = -4; x <= 4; ++x) {
+            Cell c = {lead.x+x,lead.y+y};
+            int cost = abs(x-2*side)+abs(y+2*side);
+            if (cost >= best || !clear_mark(g,who,c)) continue;
+            best = cost;
+            landing = c;
+        }
+    if (best == INT_MAX) return;
+    w->remaining = w->elapsed = w->doorway = 0;
+    w->cell = landing;
+    w->position = (Vector2){landing.x,landing.y};
+    w->teleport = true;
+}
+
 static void chase(Game *g, int who, int trip)
 {
     Walker *w = &g->walkers[who];
     Vector2 aim = fishing_target(g,trip);
-    if (g->day.trips[trip].members != (1 << who)) {
+    if (trip == KEVIN_TRIP) {
+        // Kevin reaches up from just in front of the others. Leave room
+        // between the flanking nets for his full sweep.
+        float flank = who == KEVIN ? -.5f : who == SPONGEBOB ? -2.55f : 2.15f;
+        float depth = who == KEVIN ? .5f : 0;
+        aim.x += depth+flank;
+        aim.y += depth-flank;
+    } else if (g->day.trips[trip].members != (1 << who)) {
         // Reach from opposite sides of the bell in projected space.
         float flank = who == SPONGEBOB ? -.6f : .6f;
         aim.x += flank;
@@ -562,7 +595,7 @@ static void chase(Game *g, int who, int trip)
     }
     w->route[0] = next;
     w->remaining = 1;
-    w->duration = who == SPONGEBOB ? 13 : 15;
+    w->duration = who == KEVIN ? 12 : who == SPONGEBOB ? 13 : 15;
 }
 
 static bool outside_stroll(const Game *g, int who)
@@ -2272,8 +2305,12 @@ static void advance(Game *g, int who, int trip, bool working)
     if (w->sign_route) interrupt(w,STROLL);
     if (expanded(g) && !w->elapsed && w->remaining && !walkable(g,w->route[w->remaining-1]))
         interrupt(w,STROLL);
-    if ((trip >= 0) != (w->phase == FISHING))
+    if ((trip >= 0) != (w->phase == FISHING)) {
         interrupt(w,trip >= 0 ? FISHING : STROLL);
+        if (trip == KEVIN_TRIP && who != KEVIN) join_kevin(g,who);
+    }
+    if (trip == KEVIN_TRIP && w->teleport && ++w->doorway >= DOOR_TICKS)
+        w->teleport = false;
     // Finish the current fractional step before replacing the route.
     bool leash = who == SPONGEBOB && g->day.leash.ticks > 0;
     if (leash && w->phase == RETURN_HOME) interrupt(w,STROLL);
@@ -2441,7 +2478,7 @@ void walk_step(Game *g, int ticks)
         bool mishap = net_mishap(g);
         // Patrick stops to untangle his net, but his target keeps flying.
         if (!held)
-            for (int trip = 0; trip < TRIP_COUNT; ++trip) drift(g,trip);
+            for (int trip = 0; trip < FISHING_SLOTS; ++trip) drift(g,trip);
         if (g->encounters.retreat &&
             (!day_present(&g->day,SQUIDWARD) || day_away(&g->day,SQUIDWARD) ||
              day_working(&g->day,SQUIDWARD) || g->day.visits[SQUIDWARD] ||

@@ -184,7 +184,7 @@ int ambient_jelly_limit(const Game *g)
     // without pausing, replacing or rerolling the ambient visitors.
     int slots = TOWN_JELLIES - (g->jelly_release > 0);
     if (g->mode == STORY) {
-        for (int i = 0; i < TRIP_COUNT; ++i) {
+        for (int i = 0; i < FISHING_SLOTS; ++i) {
             FishingTrip trip = g->day.trips[i];
             if (trip.ticks > 0 && !trip.fields) --slots;
         }

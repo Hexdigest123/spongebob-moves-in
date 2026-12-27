@@ -47,7 +47,7 @@ static uint32_t checksum(const uint8_t *data, size_t size)
 
 /* ---- the parts ------------------------------------------------------------ */
 
-enum { OUTFITS_BYTES = 8, CRITIC_BYTES = 16 };
+enum { OUTFITS_BYTES = 8, CRITIC_BYTES = 16, EXPEDITION_BYTES = 20 };
 
 // OUTF: two LE32 masks, owned and worn. Bits are Outfit numbers.
 static size_t write_outfits(const FirstDay *day, uint8_t *data)
@@ -153,6 +153,29 @@ static bool read_critic(FirstDay *day, const uint8_t *data, size_t size)
     return v->phase || v->done;
 }
 
+// EXPD: a town trip led by Kevin. The original image already keeps the
+// fishing stream, catch count and shared town team cooldown after collection.
+static size_t write_expedition(const FirstDay *day, uint8_t *data)
+{
+    const FishingTrip *t = &day->trips[KEVIN_TRIP];
+    if (!t->members) return 0;
+    put32(data,(uint32_t)t->members);
+    put32(data+4,(uint32_t)t->ticks);
+    put32(data+8,(uint32_t)t->color);
+    put32(data+12,(uint32_t)t->caught);
+    put32(data+16,(uint32_t)day->field_finish[KEVIN_TRIP]);
+    return EXPEDITION_BYTES;
+}
+
+static bool read_expedition(FirstDay *day, const uint8_t *data, size_t size)
+{
+    if (size != EXPEDITION_BYTES) return false;
+    FishingTrip *t = &day->trips[KEVIN_TRIP];
+    *t = (FishingTrip){get_int(data),get_int(data+4),get_int(data+8),get_int(data+12),0};
+    day->field_finish[KEVIN_TRIP] = get_int(data+16);
+    return t->members != 0;
+}
+
 typedef struct {
     char tag[5];
     // Returns the number of bytes, or zero when there's nothing to keep.
@@ -164,10 +187,11 @@ typedef struct {
 static const DayPart parts[] = {
     {"OUTF", write_outfits, read_outfits},
     {"CRIT", write_critic, read_critic},
-    {"HOME", write_homes, read_homes}
+    {"HOME", write_homes, read_homes},
+    {"EXPD", write_expedition, read_expedition}
 };
 enum { PART_COUNT = (int)(sizeof parts / sizeof *parts),
-       PART_ROOM = OUTFITS_BYTES + CRITIC_BYTES + (RESIDENT_COUNT - KEVIN) * HOME_BYTES };
+       PART_ROOM = OUTFITS_BYTES + CRITIC_BYTES + (RESIDENT_COUNT - KEVIN) * HOME_BYTES + EXPEDITION_BYTES };
 _Static_assert(IMAGE_AT + 4 + PART_COUNT * PART_HEADER + PART_ROOM + 4 <= DAY_PART_BYTES,
                "Make room for every part");
 

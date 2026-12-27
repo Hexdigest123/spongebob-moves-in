@@ -595,7 +595,7 @@ int run_game(void) {
         for (int i = 0; i < CLEAR_JOB_COUNT; ++i)
           if (before.clearing[i].ticks && !game.day.clearing[i].ticks)
             game.cue = CUE_READY;
-        for (int i = 0; i < TRIP_COUNT; ++i)
+        for (int i = 0; i < FISHING_SLOTS; ++i)
           if (before.trips[i].ticks && !game.day.trips[i].ticks)
             game.cue = CUE_READY;
         for (int map = 0; map < DESTINATION_COUNT; ++map)

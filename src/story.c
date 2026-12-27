@@ -1288,10 +1288,19 @@ static void fishing_action(Game *g, Action action)
     int who = action.value;
     FirstDay *d = &g->day;
     if (g->mode != STORY || g->tool != BROWSE || g->drag_food >= 0 ||
-        (who != SPONGEBOB && who != PATRICK) ||
+        (who != SPONGEBOB && who != PATRICK && who != KEVIN) ||
         !day_present(d,PATRICK) || !day_present(d,SQUIDWARD)) return;
     bool fields = g->panel == DESTINATION_PANEL;
     if (fields && g->destination.map != MEADOW) return;
+    if (who == KEVIN && (fields || action.type == ACT_FIELDS || !day_present(d,KEVIN))) return;
+    if (action.type == ACT_EXPEDITION_GUEST) {
+        if (g->panel != FISH_PANEL || g->fisher != KEVIN || who == KEVIN ||
+            !day_present(d,KEVIN) || day_trip(d,KEVIN) >= 0) return;
+        if (!(g->fish_guests & (1 << who)) && !ui_activity_available(g,who)) return;
+        g->fish_guests ^= 1 << who;
+        g->cue = CUE_TAP;
+        return;
+    }
     if (action.type == ACT_FISH_PANEL || action.type == ACT_FIELDS) {
         if (g->panel != NO_PANEL && g->panel != FISH_PANEL && g->panel != TASK_PANEL && !fields) return;
         if (action.type == ACT_FIELDS) {
@@ -1312,6 +1321,10 @@ static void fishing_action(Game *g, Action action)
             if (!fields) g->panel = FISH_PANEL;
         }
         g->fisher = who;
+        g->fish_guests = 0;
+        if (who == KEVIN && day_trip(d,KEVIN) < 0)
+            for (int i = 0; i < TRIP_COUNT; ++i)
+                if (ui_activity_available(g,fish_leaders[i])) g->fish_guests |= 1 << fish_leaders[i];
         g->message_time = 0;
         return;
     }
@@ -1321,13 +1334,20 @@ static void fishing_action(Game *g, Action action)
         if (id < 0) return;
         FishingTrip trip = d->trips[id];
         Payout paid;
-        if (!day_fish_claim(d,who,&paid)) return;
+        if (!day_fish_claim(d,who,&paid)) {
+            if (id == KEVIN_TRIP && !trip.ticks && g->panel == NO_PANEL)
+                fishing_action(g,(Action){ACT_FISH_PANEL,KEVIN});
+            return;
+        }
         if (trip.members & (1<<SPONGEBOB)) g->speech |= SPEECH_FINISH;
         g->cue = CUE_COLLECT;
         pickup_reward(g,g->pointer,paid);
         const char *result = trip.caught ? "Rare catch!" :
             trip.color != JELLY_PINK ? "The rare one got away!" : "Catch collected!";
-        if (d->fishing_done == 1)
+        if (id == KEVIN_TRIP)
+            editor_message(g,TextFormat("%s   +%d jelly (includes Kevin's +%d)   +%d XP",
+                                        result,paid.jelly,KEVIN_BONUS,paid.xp));
+        else if (d->fishing_done == 1)
             editor_message(g,TextFormat("+%d jelly   +%d XP   Jellyfish Fields unlocked in Build > Places",
                                         paid.jelly,paid.xp));
         else editor_message(g,TextFormat("%s   +%d jelly   +%d XP",result,paid.jelly,paid.xp));
@@ -1335,16 +1355,25 @@ static void fishing_action(Game *g, Action action)
         if ((!fields && g->panel != FISH_PANEL) || g->fisher != who) return;
         bool pair = action.type == ACT_FISH_PAIR;
         int friend = who == SPONGEBOB ? PATRICK : SPONGEBOB;
-        if (!resident_available(g,who) || reacting(g,who) ||
-            (pair && (!resident_available(g,friend) || reacting(g,friend))) ||
-            !(fields ? fields_start(g,who,pair) : day_fish_start(d,who,pair))) return;
+        if (action.type == ACT_EXPEDITION_START) {
+            if (who != KEVIN || !ui_activity_available(g,KEVIN)) return;
+            for (int i = 0; i < TRIP_COUNT; ++i)
+                if ((g->fish_guests & (1 << fish_leaders[i])) && !ui_activity_available(g,fish_leaders[i])) return;
+            if (!day_expedition_start(d,g->fish_guests)) return;
+        } else if (who == KEVIN || !resident_available(g,who) || reacting(g,who) ||
+                   (pair && (!resident_available(g,friend) || reacting(g,friend))) ||
+                   !(fields ? fields_start(g,who,pair) : day_fish_start(d,who,pair))) return;
         g->cue = CUE_NET;
         if (!fields) {
             Vector2 p = g->walkers[who].position;
             g->camera.center = project(p.x,p.y);
-            g->camera.center.y -= 40;
-            editor_message(g,pair ? "SpongeBob and Patrick are jellyfishing!" :
-                                    TextFormat("%s is jellyfishing!",resident_names[who]));
+            g->camera.center.y -= who == KEVIN ? 60 : 40;
+            if (who == KEVIN) {
+                const char *guests = g->fish_guests == (1 << SPONGEBOB) ? "SpongeBob" :
+                                     g->fish_guests == (1 << PATRICK) ? "Patrick" : "SpongeBob and Patrick";
+                editor_message(g,TextFormat("Kevin leads %s on a jellyfishing expedition!",guests));
+            } else editor_message(g,pair ? "SpongeBob and Patrick are jellyfishing!" :
+                                           TextFormat("%s is jellyfishing!",resident_names[who]));
         } else g->message_time = 0;
     }
     story_deselect(g);
@@ -2497,6 +2526,7 @@ void story_action(Game *g, Action action)
         break;
     }
     case ACT_FIELDS: case ACT_FISH_PANEL: case ACT_FISH_SOLO: case ACT_FISH_PAIR: case ACT_FISH_CLAIM:
+    case ACT_EXPEDITION_GUEST: case ACT_EXPEDITION_START:
         fishing_action(g,action);
         break;
     case ACT_SPAR_PREVIEW:

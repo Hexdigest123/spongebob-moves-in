@@ -602,6 +602,16 @@ Town trips use the same color weights as ambient visitors. For a rare target
 there is a separate 15% chance of catching it: +2 jars for a total of 3 or
 5. Escapes still give the usual catch. Trip results are determined at start.
 
+**Kevin’s expedition:** click Kevin → Expedition or the Net Store → Kevin’s
+expedition once the Jelly Spotters Stand opens. Click SpongeBob or Patrick
+to change the crew. Available friends start selected. Start commits the
+crew and rolls one town target. Kevin takes one or both friends for two
+minutes. Each brings back one jar and 2 XP. Add one teamwork jar and one
+for Kevin leading: 4 jars and 4 XP with one friend, 5 jars and 6 XP with
+both. Catching a rare target adds 2 jars. Drag meals to anyone on the trip.
+One claim frees the crew, counts one catch and starts the two-minute town
+team cooldown. Solo and Fields cooldowns are separate.
+
 **Recipe discovery:** Q → Bakery follows five goals after Dave's first
 delivery. Build the Bakery to make plain Toast (10 coins, 30 seconds).
 Serve Mr. Krabs his current meal. His next wish is Toast; drag plain Toast
@@ -1494,7 +1504,7 @@ The builder, beach guest or order can name someone whose home appears
 only in a part. `day_read_image` reads the fields; `day_loaded_valid`
 checks the whole town once, after all parts have been read.
 The order is `OUTF` (owned and worn outfits), `CRIT` (inspection phase,
-ticks, count and cooldown) then `HOME`. Omit each unused part.
+ticks, count and cooldown), `HOME`, then `EXPD`. Omit each unused part.
 
 `HOME` holds one 64-byte record per placed home from Kevin onward, including
 construction sites, in ascending resident order. Its 16 LE32 words are the
@@ -1504,6 +1514,16 @@ cooldown. Times use desktop ticks. Flag 1 marks a real origin at (−1,−1);
 flag 2 means the resident is in class. The fixed class mask ends with
 Squilliam. An unknown resident number, duplicate, reordered record or other
 flag refuses the slot without replacing it. Absent homes take no space.
+
+`EXPD` holds Kevin’s active or unclaimed town trip. Five LE32 words:
+resident bits (Kevin and one or both fishing friends), production ticks
+left (zero when ready), color, rare catch flag and the final sweep timer.
+Slowing from 20× in the last second locks the swing as in the Fields:
+zero for unlocked, otherwise live ticks remaining plus one. Validate against `HOME`,
+other trips, visits, jobs and cooldowns. After collection the fixed image
+already holds the fishing seed, catch count, payout and team cooldown.
+`TRIP_COUNT` stays two for the image and Fields; iterate `FISHING_SLOTS`
+for all trips. The invitation preview and walker positions are transient.
 
 Long assignment timers retain their original units on disk. Convert the
 remaining fraction to desktop ticks on load, rounding up. Reverse the
@@ -2599,6 +2619,7 @@ product 14. `Resources.csv` lists kelp as non-consumable with Reward Gold 38.
 | Net Store and menu icon | `assets/desktop/net-store.aseprite` → `assets/desktop/net-store.png`. Adapted from `assets/moves-in/shared/frames/building/BubbleStand.png`, `assets/moves-in/shared/frames/debrisdeco/Icon_JellyFishNet.png`. Sound `assets/moves-in/audio/effects/SB_NET_FX.wav`, `src/platform/mixer.c`. | HEX-153 |
 | Shared rarity weights, two-minute trips, claims and persistence | `src/core/fishing.c`, `src/core/day.h`, `src/core/day_save.c`, `src/platform/loop.c`, `tests/{fishing,fishing_story,day_save,jellies}_test.c` | HEX-149–151 |
 | Group pursuit, target, net swings and queued home routes | `src/render/{walk.h,walk.c,town.c}`, `tests/fish_walk_test.c` | HEX-152 |
+| Kevin’s expedition and saved part `EXPD` | `src/core/{day.h,day.c,day_parts.c,fishing.c}`, `src/{game.h,story.c}`, `src/platform/loop.c`, `src/render/{actors,encounters,hunt,jellies,net,town,walk}.c`, `src/ui/{activities,fields,fishing,wishes}.c`, `tests/{expedition,rig_data}_test.c`, `CMakeLists.txt`, `docs/progression.html`, `packaging/controls.txt`. `assets/moves-in/source/obb/assets/Spreadsheets/export/Tasks.csv` lists 150–152 for Kevin (3012) and 557 for SpongeBob, with no group hunt for Kevin. Desktop uses town trip rules and adds one leader jar. His walking rig grips the existing net at vertices 48–51 on `BN_ELBOW_R`. | HEX-329 |
 | Jelly recipes, diet rules and kitchen interaction | `src/core/{day.c,production.c,production.h}`, `src/ui/{wishes,production,story,pickups}.c`, `src/story.c`, `src/render/meal.c`, `tests/{day,production,jelly_food}_test.c`. See `assets/moves-in/source/obb/assets/Spreadsheets/export/{Recipes,Resources,Units,Wishtables}.csv` (92, 96, 32; units 3016, 3052). | HEX-104, HEX-155–157 |
 | Toast, Jellied Toast and Jelly Patty | `assets/moves-in/shared/frames/debrisdeco/{Toast,Toast_Jam,JellyPatty}.png`, `src/render/sprites.c` | HEX-154, HEX-158–159 |
 | Home door transfers and passing | `src/render/walk.c`, `src/render/town.c`, `tests/traffic_test.c`, `tests/visits_test.c` | HEX-130–131 |

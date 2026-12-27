@@ -260,6 +260,13 @@ Rectangle wish_box(const Game *g, int who)
         float x = b.x+b.width/2+(who == SANDY ? 1 : -1)*fmaxf(24,18*z);
         return (Rectangle){x-43,b.y+b.height-116*z-63,86,60};
     }
+    if (g->day.trips[KEVIN_TRIP].ticks && day_trip(&g->day,who) == KEVIN_TRIP && !reacting(g,who)) {
+        // Leave the scoop visible. Keep the same cloud for display and drops.
+        float z = zoom_scale(g->camera.zoom);
+        float side = who == KEVIN ? 0 : who == SPONGEBOB ? -1 : 1;
+        float x = b.x+b.width/2+side*fmaxf(28,19*z);
+        return (Rectangle){x-43,b.y+b.height-(who == KEVIN ? 140 : 111)*z-63,86,60};
+    }
     if (who == PATRICK && g->day.work[who].phase == WORK_OUTSIDE) {
         // Keep the entire rep visible. Put the wish on the free side at
         // eye level, even when the rock almost reaches the top of the view.

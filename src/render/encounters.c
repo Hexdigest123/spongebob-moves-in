@@ -124,6 +124,12 @@ bool encounter_left(const Game *g, int who)
         Vector2 a = g->walkers[who].position, b = g->walkers[target].position;
         return a.x-a.y > b.x-b.y;
     }
+    if (g->day.trips[KEVIN_TRIP].ticks && day_trip(&g->day,who) == KEVIN_TRIP && !reacting(g,who)) {
+        // Keep the leader's scoop on the open side of the formation.
+        if (who == KEVIN) return false;
+        Vector2 a = g->walkers[who].position, b = fishing_target(g,KEVIN_TRIP);
+        return a.x-a.y > b.x-b.y;
+    }
     return g->walkers[who].left;
 }
 
@@ -174,7 +180,7 @@ static bool nets_nearby(const Game *g, bool *at_home)
     Cell lot = g->day.lots[SQUIDWARD_LOT];
     Vector2 home = {lot.x+.5f,lot.y+.5f};
     bool by_house = false;
-    for (int i = 0; i < TRIP_COUNT; ++i) {
+    for (int i = 0; i < FISHING_SLOTS; ++i) {
         FishingTrip t = g->day.trips[i];
         if (!t.members || t.fields || t.ticks <= 0) continue;
         for (int who = 0; who < RESIDENT_COUNT; ++who) {

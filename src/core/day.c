@@ -1704,7 +1704,7 @@ bool day_production_step(FirstDay *day, int active_ticks, bool fast)
     ready |= orchard_step(day,ticks);
     ready |= fishing_step(day,ticks);
     // A slowed final sweep finishes at real speed, then holds until the trip ends.
-    for (int i = 0; i < TRIP_COUNT; ++i) {
+    for (int i = 0; i < FISHING_SLOTS; ++i) {
         int left = day->field_finish[i];
         if (left > 1)
             day->field_finish[i] = active_ticks >= left - 1 ? 1 : left - active_ticks;
