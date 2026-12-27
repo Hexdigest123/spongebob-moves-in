@@ -11,6 +11,7 @@
 #include "render/boardwalk.h"
 #include "render/civilian.h"
 #include "render/hunt.h"
+#include "render/outfit_art.h"
 #include "render/party.h"
 
 #include <math.h>
@@ -199,6 +200,7 @@ static bool launch(Game *game, SavePaths *paths, Mixer *mixer, Art *art) {
     editor_message(game, "Couldn't open this town. The file was left intact.");
     return false;
   }
+  outfit_art_sync(art,NULL);
   if (!art_sync_civilians(art,paths->city,false)) {
     art_sync_civilians(art,NULL,false);
     choose_town(game,paths);
@@ -694,6 +696,7 @@ int run_game(void) {
       } else {
         choose_town(&game, &paths);
         art_sync_civilians(&art,NULL,false);
+        outfit_art_sync(&art,NULL);
         pending_movies = 0;
         timer_changed = writable = diagnostics = false;
       }

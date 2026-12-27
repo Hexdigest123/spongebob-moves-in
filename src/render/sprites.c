@@ -10,6 +10,7 @@
 #include "render/art.h"
 #include "render/civilian.h"
 #include "render/lighting.h"
+#include "render/outfit_art.h"
 #include "render/shadows.h"
 #include "render/signage.h"
 
@@ -166,21 +167,6 @@ static const char *const people_paths[RESIDENT_COUNT] = {
     [TOMMY] = "characters/tommy/obb/portraits/Portrait_Tommy.png",
     [BILL] = "characters/bill/obb/portraits/Portrait_Bill.png",
     [SQUILLIAM] = "characters/squilliam/obb/portraits/Portrait_Squilliam.png"
-};
-
-// The portraits named in Costumes.csv.
-static const char *const outfit_paths[OUTFIT_COUNT] = {
-    [OUTFIT_ABRASIVE] = "characters/spongebob/obb/portraits/Portrait_Spongebob_AbrasiveSide.png",
-    [OUTFIT_TUXEDO] = "characters/squidward/obb/portraits/Portrait_Squidward_Fancy.png",
-    [OUTFIT_SANTA] = "characters/spongebob/obb/portraits/Portrait_Spongebob_SantaFull.png",
-    [OUTFIT_SQUIDWARD_SANTA] = "characters/squidward/obb/portraits/Portrait_Squidward_Santa.png",
-    [OUTFIT_TREE] = "characters/patrick/obb/portraits/Portrait_Patrick_ChristmasTree.png",
-    [OUTFIT_SKELETON] = "characters/spongebob/obb/portraits/Portrait_Spongebob_Skeleton.png",
-    [OUTFIT_MUMMY] = "characters/patrick/obb/portraits/Portrait_Patrick_Mummy.png",
-    [OUTFIT_CUPID] = "characters/spongebob/obb/portraits/Portrait_Spongebob_Cupid.png",
-    [OUTFIT_ANCHOR] = "characters/spongebob/obb/portraits/Portrait_Spongebob_Crossed_MuscleArms.png",
-    [OUTFIT_MARTIAN] = "characters/patrick/obb/portraits/Portrait_Patrick_Martian.png",
-    [OUTFIT_NAVY] = "characters/mr-krabs/obb/portraits/Portrait_MrKrabs_Navy.png"
 };
 
 enum { SHEET_COLUMNS = SQUIDWARD + 1 };
@@ -801,8 +787,6 @@ bool art_load(Art *art)
         load_texture(&art->food[i], NULL, food_paths[i], false, &report);
     for (int i = 0; i < RESIDENT_COUNT; ++i)
         load_texture(&art->people[i], NULL, people_paths[i], false, &report);
-    for (int i = 0; i < OUTFIT_COUNT; ++i)
-        load_texture(&art->outfits[i], NULL, outfit_paths[i], false, &report);
     load_expressions(art,&report);
     load_cast(art,&report);
     for (int i = 0; i < FOOD_COUNT; ++i) {
@@ -822,6 +806,20 @@ bool art_load(Art *art)
     }
     TraceLog(LOG_INFO, "ART: Loaded %d textures and 2 fonts", report.uploaded);
     return true;
+}
+
+Image art_read(const char *path)
+{
+    LoadReport report = {0};
+    return load_image(path,&report);
+}
+
+bool art_upload(Texture2D *out, Image image, const char *path)
+{
+    LoadReport report = {0};
+    bool loaded = image.data && upload(out,&image,false,path,&report);
+    UnloadImage(image);
+    return loaded;
 }
 
 static void free_texture(Texture2D *tex)
@@ -885,6 +883,7 @@ void art_unload(Art *art)
     art->lifted_rear_mask = (Image){0};
     free_texture(&art->garden_closed);
     art_sync_civilians(art,NULL,false);
+    outfit_art_sync(art,NULL);
     for (int i = 0; i < TREE_TYPES; ++i) {
         free_texture(&art->growing[i]);
         if (art->growing_masks[i].data) UnloadImage(art->growing_masks[i]);
@@ -950,7 +949,6 @@ void art_unload(Art *art)
         }
         free_texture(&art->people[i]);
     }
-    for (int i = 0; i < OUTFIT_COUNT; ++i) free_texture(&art->outfits[i]);
     for (int i = 0; i < FOOD_COUNT; ++i)
         for (int j = 0; j < 3; ++j) free_texture(&art->crops[i][j]);
     free_font(&art->title);

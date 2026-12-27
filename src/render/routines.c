@@ -1,4 +1,5 @@
 #include "game.h"
+#include "render/outfit_art.h"
 
 #include <math.h>
 #include <rlgl.h>
@@ -32,6 +33,10 @@ float rock_lift(const Game *g)
 void draw_lift(const Game *g, const Art *art, Rectangle box, Color tint, bool preview)
 {
     if (preview) {
+        if (resident_dress(art,g,PATRICK).outfit >= 0) {
+            draw_actor(art,PREVIEW_JOB,box,false,tint);
+            return;
+        }
         Texture2D cheer = art->ui[UI_PATRICK_CHEER];
         box.y -= 19;
         box.height += 19;

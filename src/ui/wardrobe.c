@@ -1,6 +1,7 @@
 /* HEX-279, HEX-300: who wears what. Cards, clicks and number keys share wardrobe_card(). */
 #include "ui/widgets.h"
 #include "core/level.h"
+#include "render/outfit_art.h"
 
 #include <math.h>
 #include <stdlib.h>
@@ -27,7 +28,7 @@ static const Figure dressed[OUTFIT_COUNT] = {
 static void picture(const Ui *ui, int who, int outfit, bool icon, Rectangle box, Color tint)
 {
     if (!ui->draw) return;
-    Texture2D t = outfit < 0 ? ui->art->people[who] : ui->art->outfits[outfit];
+    Texture2D t = outfit < 0 ? ui->art->people[who] : outfit_picture(ui->art,outfit);
     Figure f = outfit < 0 ? usual[who] : dressed[outfit];
     float part = icon ? f.face : 1;
     float k = fminf(box.width/f.width,box.height/(part*f.height)), w = k*f.width, h = k*part*f.height;

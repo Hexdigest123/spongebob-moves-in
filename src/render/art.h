@@ -44,9 +44,19 @@ AllowanceFace rig_allowance(const RigData *rig, RigMatrix *pose, int who, int li
 typedef struct { float up, down, notes, lines; bool active, stern; } CriticPose;
 void rig_critic(const RigData *rig, RigMatrix *pose, CriticPose p);
 
+// Read while the town is open, see outfit_art.h.
+enum { OUTFIT_WEARERS = SQUIDWARD+1 };
+typedef struct {
+    RigData rigs[OUTFIT_WEARERS]; // Parts and meals
+    Texture2D skin[OUTFIT_COUNT], sheet[OUTFIT_COUNT], pictures[OUTFIT_COUNT][FACE_COUNT];
+    Texture2D detail[OUTFIT_COUNT]; // SpongeBob's wand in a matching hand, Squidward's grin
+    bool unusable[OUTFIT_COUNT], unseen[OUTFIT_COUNT][FACE_COUNT]; // Don't try these again.
+} OutfitArt;
+
 typedef struct {
     RigData models[RESIDENT_COUNT];
     RigData gary;
+    OutfitArt outfits;
     Texture2D gary_skin;
     Texture2D skin[RESIDENT_COUNT], pearl_reverse, gloves, clarinet, mirror, headguard, drum, drum_reverse;
     Texture2D wand, money, camera, bun, presents[2];
@@ -63,6 +73,7 @@ typedef struct {
     Vector2 anchor[ACTOR_SLOTS];
     GiftProp gift[RESIDENT_COUNT];
     Vector2 sponge_mouth; // Relative to the feet in body heights, independent of the leash hand.
+    Vector2 dressed_mouth[OUTFIT_WEARERS]; // The same for the others, who eat on the rig in an outfit.
     Rectangle bot_bounds[BOT_BLUE-BOT_RED+1]; // Normalized to street figure height, relative to feet.
     int preview_actor;
 } Cast;
@@ -99,7 +110,6 @@ typedef struct {
     Image tiki_masks;
     Texture2D glass[KIND_COUNT], shadow[KIND_COUNT], spill;
     Texture2D food[FOOD_COUNT], crops[FOOD_COUNT][3], people[RESIDENT_COUNT];
-    Texture2D outfits[OUTFIT_COUNT]; // Portraits. Draw them with outfit_portrait().
     Texture2D gary_portrait;
     Texture2D garden_closed;
     Texture2D growing[TREE_TYPES];
@@ -112,6 +122,9 @@ typedef struct {
 } Art;
 
 bool art_load(Art *art);
+// Pictures that are only read while the town is open, prepared like the others.
+Image art_read(const char *path); // Without data when the file can't be used
+bool art_upload(Texture2D *out, Image image, const char *path); // Frees the image.
 void draw_marquee(const Art *art, Rectangle box, int facing, bool opening, Color tint);
 void art_unload(Art *art);
 bool cast_init(Cast *cast);

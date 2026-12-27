@@ -1,6 +1,7 @@
 /* The same posed hunters, hoop and swimmer drive drawing and picking. */
 #include "ui/widgets.h"
 #include "core/level.h"
+#include "render/outfit_art.h"
 
 #include <math.h>
 
@@ -60,14 +61,15 @@ static void swimmers(Ui *ui, TownCamera camera, bool live)
 static bool hunter_hit(Ui *ui, Hunter h)
 {
     Vector2 p = ui->game->pointer;
-    return ui_hover(ui,h.body) || net_hit(h.net,p) ||
+    return ui_hover(ui,h.shape) || net_hit(h.net,p) ||
            CheckCollisionPointCircle(p,net_pocket(h.net),24*h.net.z) ||
            CheckCollisionPointLine(p,h.net.grip,h.net.rim,(int)(6*h.net.z));
 }
 
 static void draw_hunter(const Art *art, Hunter h)
 {
-    DrawEllipseV(h.feet,h.body.width*.46f,7*h.net.z,(Color){72,74,43,82});
+    Vector2 ground = {h.feet.x+shape_shift(h.shape,h.body),h.feet.y};
+    DrawEllipseV(ground,h.shape.width*.46f,7*h.net.z,(Color){72,74,43,82});
     draw_actor(art,h.net.who,h.body,h.left,WHITE);
     net_back(h.net);
 }
@@ -148,7 +150,7 @@ static void participant(Ui *ui, int who, float x)
     else if (!ui_activity_available(g,who)) status = "Visiting home";
     DrawRectangleRounded(box,.45f,10,selected ? UI_SEA : UI_PARCH);
     DrawRectangleRoundedLinesEx(box,.45f,10,4,hover ? WHITE : selected ? UI_AQUA : UI_BARK);
-    ui_image(ui,ui->art->people[who],(Rectangle){x+11,599,60,75},WHITE,false);
+    ui_image(ui,ui_person(ui,who),(Rectangle){x+11,599,60,75},WHITE,false);
     ui_text(ui,ui->art->title,resident_names[who],(Vector2){x+164,618},31,
             selected ? UI_HONEY : UI_CREAM);
     ui_text(ui,ui->art->body,status,(Vector2){x+164,654},ui_fit(ui->art->body,status,23,190),

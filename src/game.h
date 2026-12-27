@@ -568,6 +568,7 @@ void pose_actors(const Game *g, const Art *art);
 void draw_actor(const Art *art, int slot, Rectangle box, bool left, Color tint);
 void draw_actor_layer(const Art *art, int slot, Rectangle box, bool left, Color tint);
 Vector2 actor_anchor(const Art *art, int who, Rectangle box, bool left);
+float actor_scale(int who, Rectangle box); // Street pixels at 100% zoom to pixels in this box
 Rectangle gary_box(const Game *g);
 Vector2 gary_anchor(const Art *art, Rectangle box, bool left);
 void draw_gary(const Art *art, Rectangle box, bool left, Color tint);
@@ -650,6 +651,7 @@ bool encounter_holds(const Game *g, int who);
 bool encounter_annoyed(const Game *g, int who);
 bool encounter_napping(const Game *g, int who);
 bool encounter_left(const Game *g, int who);
+bool encounter_pajamas(const Game *g);
 bool net_mishap(const Game *g);
 static inline float mishap_frame(const Game *g)
 {

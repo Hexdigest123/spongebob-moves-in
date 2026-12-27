@@ -4,12 +4,6 @@
 #include <math.h>
 #include <stddef.h>
 
-static void figure(Texture2D tex, Rectangle box, bool mirror)
-{
-    DrawTexturePro(tex,(Rectangle){0,0,mirror ? -tex.width : tex.width,tex.height},
-                   box,(Vector2){0},0,WHITE);
-}
-
 static void street_scene(const Ui *ui, int who, float beat)
 {
     const Art *art = ui->art;
@@ -95,7 +89,7 @@ static void scene(const Ui *ui, int who, bool spar, bool movie)
         float t = (ui->game->clock.ticks%120+ui->game->clock.remainder)/120.f;
         float peek = .5f-.5f*cosf(2*PI*t);
         DrawEllipseV((Vector2){472,395},105,19,ColorAlpha(UI_AQUA,.35f));
-        ui_image(ui,art->people[PATRICK],(Rectangle){465,270-40*peek,113,139},WHITE,true);
+        ui_image(ui,ui_person(ui,PATRICK),(Rectangle){465,270-40*peek,113,139},WHITE,true);
         ui_image(ui,art->objects[ROCK_HOME],(Rectangle){350,245,200,165},WHITE,true);
         ui_image(ui,art->food[SEA_SALT],(Rectangle){499,347-18*peek,75,75},WHITE,true);
         return;
@@ -129,7 +123,7 @@ static void scene(const Ui *ui, int who, bool spar, bool movie)
     }
     ui_image(ui,art->objects[dance ? PINEAPPLE : KRUSTY_KRAB],
              (Rectangle){351,214,220,211},WHITE,true);
-    figure(art->people[who],(Rectangle){500,304,dance ? 118 : 142,151},false);
+    ui_figure(ui,who,(Rectangle){500,304,dance ? 118 : 142,151},WHITE);
     if (dance) {
         draw_jelly((Vector2){381,236},52,-19,beat,JELLY_PINK,1);
         draw_jelly((Vector2){567,244},42,17,beat+2,JELLY_LILAC,1);
