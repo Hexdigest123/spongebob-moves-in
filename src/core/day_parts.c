@@ -273,6 +273,64 @@ static bool read_season(FirstDay *day, const uint8_t *data, size_t size)
     return needed;
 }
 
+// GAME: signed LE32 fields. Cans on the shelves by kind, ticks to the next one, its kind, the round
+// of the Games, the first one here, the last one whose news was seen, cans eaten, 1 once the Torch
+// was handed over. Then a row for each resident, in the order of Eater. Empty rows at the end are
+// left out, so residents who join the cast later need no new layout.
+enum { GAMES_FIELDS = CAN_COUNT + 7, EATER_FIELDS = 9,
+       GAMES_BYTES = 4 * (GAMES_FIELDS + EATER_FIELDS * RESIDENT_COUNT) };
+
+static void games_fields(Games *g, int *fields[GAMES_FIELDS])
+{
+    int *own[] = {&g->filling, &g->next, &g->round, &g->first, &g->shown, &g->eaten, &g->torch};
+    _Static_assert(sizeof own / sizeof *own + CAN_COUNT == GAMES_FIELDS, "List every field");
+    for (int i = 0; i < GAMES_FIELDS; ++i) fields[i] = i < CAN_COUNT ? &g->cans[i] : own[i - CAN_COUNT];
+}
+
+static void eater_fields(Eater *e, int *fields[EATER_FIELDS])
+{
+    int *own[] = {&e->total, &e->today, &e->before, &e->place, &e->last, &e->full, &e->rounds,
+                  &e->prior_total, &e->prior_last};
+    _Static_assert(sizeof own / sizeof *own == EATER_FIELDS && sizeof(Eater) == sizeof(int) * EATER_FIELDS, "List every field");
+    memcpy(fields, own, sizeof own);
+}
+
+static size_t write_games(const FirstDay *day, uint8_t *data, size_t room)
+{
+    static const Games none;
+    static const Eater nobody;
+    if (!memcmp(&day->games, &none, sizeof none)) return 0;
+    Games g = day->games;
+    int *fields[GAMES_FIELDS], *row[EATER_FIELDS], rows = RESIDENT_COUNT;
+    while (rows && !memcmp(&g.eaters[rows - 1], &nobody, sizeof nobody)) --rows;
+    if (room < 4 * (size_t)(GAMES_FIELDS + rows * EATER_FIELDS)) return SIZE_MAX;
+    uint8_t *p = data;
+    games_fields(&g, fields);
+    for (int i = 0; i < GAMES_FIELDS; ++i, p += 4) put32(p, (uint32_t)*fields[i]);
+    for (int who = 0; who < rows; ++who) {
+        eater_fields(&g.eaters[who], row);
+        for (int i = 0; i < EATER_FIELDS; ++i, p += 4) put32(p, (uint32_t)*row[i]);
+    }
+    return (size_t)(p - data);
+}
+
+static bool read_games(FirstDay *day, const uint8_t *data, size_t size)
+{
+    static const Games none;
+    static const Eater nobody;
+    if (size % 4 || size < 4 * GAMES_FIELDS || size > GAMES_BYTES || (size / 4 - GAMES_FIELDS) % EATER_FIELDS) return false;
+    Games *g = &day->games;
+    int *fields[GAMES_FIELDS], *row[EATER_FIELDS], rows = (int)(size / 4 - GAMES_FIELDS) / EATER_FIELDS;
+    games_fields(g, fields);
+    for (int i = 0; i < GAMES_FIELDS; ++i, data += 4) *fields[i] = get_int(data);
+    for (int who = 0; who < rows; ++who) {
+        eater_fields(&g->eaters[who], row);
+        for (int i = 0; i < EATER_FIELDS; ++i, data += 4) *row[i] = get_int(data);
+    }
+    // One town has one image: no empty part, and no empty row at the end.
+    return rows ? memcmp(&g->eaters[rows - 1], &nobody, sizeof nobody) != 0 : memcmp(g, &none, sizeof none) != 0;
+}
+
 // CARN: three LE32 words, what events keep besides SEAS. A bit per event that takes turns for
 // the last one of each two, a bit per ride that is won but not built, ticks until a gift pays again.
 enum { KEPT_BYTES = 12 };
@@ -311,7 +369,8 @@ typedef struct {
     X("CRIT", critic, CRITIC_BYTES) \
     X("PRIZ", prizes, PRIZES_BYTES) \
     X("SEAS", season, 4 * SEASON_WORDS) \
-    X("CARN", kept, KEPT_BYTES)
+    X("CARN", kept, KEPT_BYTES) \
+    X("GAME", games, GAMES_BYTES)
 #ifndef DAY_PARTS // save_capacity_test substitutes one part that fills the entire budget.
 #define DAY_PARTS STORY_PARTS
 #endif

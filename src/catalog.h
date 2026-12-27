@@ -28,7 +28,9 @@ typedef enum {
     BILL_HOME,
     WINTER_PLANT_2, WINTER_PLANT_5, CANDY_ARCH, GIFT_STACK_2, SNOW_SNORKELER, GARLAND_POLE,
     LAWN_REINDEER, SANTA_TRAP, NUTCRACKER_2, NUTCRACKER_1, HOLIDAY_TREE, GIFT_STACK_3,
-    SNOW_GLOBE, NUTCRACKER_PLANKTON, BOTTLE_SHOOTER, KIND_COUNT
+    SNOW_GLOBE, NUTCRACKER_PLANKTON, BOTTLE_SHOOTER,
+    CLIMBING_WALL, KARATE_DOJO, COLISEUM, TETHERBALL, VOLLEYBALL_COURT,
+    SPIN_CLASS, HALF_PIPE, DANCE_STUDIO, SWIMMING_POOL, FULL_OF_HEALTH, GILDED_TORCH, KIND_COUNT
 } Kind;
 // Append new civilian elevations together; all share a 2x2 foundation.
 enum { CIVILIAN_LAST = CIVILIAN_PIER, CIVILIAN_STYLES = CIVILIAN_LAST-CIVILIAN_HOME+1 };
@@ -36,6 +38,9 @@ static inline bool civilian_house_kind(int kind) { return kind >= CIVILIAN_HOME 
 static inline bool orchard_kind(int kind) { return kind >= APPLE_TREE && kind <= LIME_TREE; }
 // Debris.csv DIDs 2300-2309 in order. They only lie on new boardwalk sections.
 static inline bool deck_debris(int kind) { return kind >= DECK_BUCKET && kind <= DECK_STACK; }
+// Decorations.csv DIDs 20401-20409 in order, Squilliam's shop 20400 and his torch 20410:
+// everything that comes with the Bikini Bottom Games.
+static inline bool sports_kind(int kind) { return kind >= CLIMBING_WALL && kind <= GILDED_TORCH; }
 
 enum { DECOR_TAB = 3, NIGHT_TAB, LANDMARKS_TAB, BEACH_TAB, SEASONS_TAB, TAB_COUNT };
 enum { ORIGINAL_TAB_SIZE = 8, TAB_SIZE = 9, BUILDABLE_COUNT = 32 };

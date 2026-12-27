@@ -13,6 +13,7 @@
 #include "render/hunt.h"
 #include "render/outfit_art.h"
 #include "render/party.h"
+#include "render/sports.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -264,6 +265,8 @@ static void draw_frame(const Game *game, const Art *art, Viewport view,
                        bool diagnostics) {
   if (!front_end(game) && game->mode == STORY)
     pose_actors(game, art);
+  if (!front_end(game))
+    pose_sports(game, art);
   BeginDrawing();
   ClearBackground((Color){10, 52, 72, 255});
   if (view.scale > 0) {

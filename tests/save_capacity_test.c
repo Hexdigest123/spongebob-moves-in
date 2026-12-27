@@ -43,6 +43,8 @@ static void check_writers(void)
     d.tuxedo.phase = WORK_READY;
     d.critic.done = 1;
     d.season_kept.rides = 1;
+    d.games.eaters[RESIDENT_COUNT-1].total = 5;
+    CHECK(write_games(&d,data,GAMES_BYTES) == GAMES_BYTES);
     for (int i = 0; i < PRIZE_LIMIT; ++i) d.prizes[i].kind = WINTER_PLANT_2;
     d.season.id = SEASON_WINTER;
     d.season.credited_until = 1;

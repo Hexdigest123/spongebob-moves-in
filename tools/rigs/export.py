@@ -44,7 +44,18 @@ CAST = {
     "rollercoaster": ("Rollercoaster_Bare", "Rollercoaster@anim", None, None),
     # Winds up, pumps and fires a bottle. Its first frame is the resting pose.
     "bottle-shooter": ("XmassListShooter", "XmassShooter_Anim@Take 001", None, None),
+    # Each sports facility has a single looping clip.
+    "climbing-wall": ("RockClimbingWall_Bare", "RockClimbingWall_anim@Take 001", None, None),
+    "coliseum": ("Coliseum_Bare", "Coliseum_anim@Take 001", None, None),
+    "tetherball": ("TetherBall_Bare", "TetherBall_anim@Take 001", None, None),
+    "volleyball-court": ("VolleyballCourt_Bare", "VolleyballCourt_anim@Take 001", None, None),
+    "spin-class": ("SpinClass_Bare", "SpinClass_anim@Take 001", None, None),
+    "half-pipe": ("HalfPipe_Bare", "HalfPipe_anim@Take 001", None, None),
+    "dance-studio": ("DanceStudio_Bare", "DanceStudio_anim@Take 001", None, None),
+    "swimming-pool": ("FloatingPool_Bare", "FloatingPool_anim@Take 001", None, None),
 }
+SPORTS = {CAST[slug][1] for slug in ("climbing-wall", "coliseum", "tetherball", "volleyball-court",
+                                     "spin-class", "half-pipe", "dance-studio", "swimming-pool")}
 # An outfit is the usual mesh in another skin. What some of them wear on top goes
 # into a file of its own, which the town loads only while somebody has one on: the
 # parts of these models in this order, and the meal that three residents otherwise
@@ -57,8 +68,12 @@ OUTFITS = {
 }
 # These meshes use the 2048 px atlas of all buildings. Corner and size of the
 # cell in it that is also supplied as a sheet of its own.
-SHEETS = {"ferris-wheel": (0, 256, 512), "rollercoaster": (1024, 1024, 512),
-          "bottle-shooter": (1792, 256, 256)}
+SHEETS = {
+    "ferris-wheel": (0, 256, 512), "rollercoaster": (1024, 1024, 512),
+    "climbing-wall": (512, 0, 512), "coliseum": (0, 1280, 512), "tetherball": (1024, 0, 256),
+    "volleyball-court": (1536, 512, 512), "spin-class": (1024, 512, 512), "half-pipe": (1024, 1536, 512),
+    "dance-studio": (0, 768, 512), "swimming-pool": (512, 1536, 512), "bottle-shooter": (1792, 256, 256),
+}
 # Some corners of their cards reach into the drawing beside them, which leaves
 # specks in town, and one card cuts off the coaster's lowest outline. Vertex:
 # share of the way to move towards each neighbor, seven texels at the most.
@@ -66,6 +81,7 @@ TRIMS = {
     "ferris-wheel": {198: {193: .013, 197: .054}, 206: {201: .013, 205: .054}},
     "rollercoaster": {19: {20: .015}, 22: {21: .015}, 47: {49: .24}, 137: {136: .05, 139: .05},
                       133: {128: -.045}, 134: {128: -.045}},
+    "dance-studio": {28: {26: .025}, 46: {43: .025}},
 }
 
 
@@ -246,9 +262,9 @@ def motion(skeleton, joints, name, effects=()):
         for side in ("L", "R"):
             transforms[:, joints.index("BN_ELBOW_"+side), :2, :3] *= .78
         transforms[:, :, 0, 3] -= .5
-    if name.endswith("@anim"):
-        # Turn the rides round: only then can the coaster's sign be read and
-        # does the wheel match its icon. Measure them in town cells of 20 units.
+    if name.endswith("@anim") or name in SPORTS:
+        # Turn rides and sports places round: only then can their signs be read
+        # and do they match their icons. Measure them in town cells of 20 units.
         transforms[:, :, 0] *= -1
         transforms /= 20
     if name.startswith("Rollercoaster"):

@@ -206,14 +206,41 @@ static void sandbox_seasons(void)
         editor_action(&game,(Action){ACT_BUILD,0});
     }
     press(277,520,ACT_BLOCK);
-    press(1055,660,ACT_BLOCK);
     press(225,660,ACT_SEASON_SHEET);
     CHECK(!game.season_sheet);
-    editor_action(&game,(Action){ACT_SEASON_SHEET,2});
+    editor_action(&game,(Action){ACT_SEASON_SHEET,season_first(season_count)});
     editor_action(&game,(Action){ACT_SEASON_SHEET,-1});
     CHECK(!game.season_sheet);
     editor_action(&game,(Action){ACT_PICK,BOTTLE_SHOOTER}); // It belongs to the event.
     CHECK(game.tool == BROWSE && game.panel == BUILD_PANEL);
+}
+
+static void sandbox_games(void)
+{
+    const int kinds[] = {
+        FULL_OF_HEALTH, TETHERBALL, VOLLEYBALL_COURT, SPIN_CLASS, HALF_PIPE, DANCE_STUDIO, SWIMMING_POOL,
+        CLIMBING_WALL, KARATE_DOJO, COLISEUM, GILDED_TORCH
+    };
+    int page = 0;
+    while (page < season_count && strcmp(season_pages[page].name,"Games")) ++page;
+    CHECK(page < season_count && season_sheets(page) == 2 && season_pages[page].count == 11);
+    game_init(&game);
+    game.town = (Town){0};
+    editor_action(&game,(Action){ACT_BUILD,0});
+    press(1040,158,ACT_TAB);
+    for (int i = 0; i < season_first(page); ++i) press(1055,660,ACT_SEASON_SHEET);
+    for (int i = 0; i < 11; ++i) {
+        if (i == 8) press(1055,660,ACT_SEASON_SHEET);
+        CHECK(game.season_sheet == season_first(page)+i/8);
+        int x = 277+242*(i%4)+(i >= 8 ? 121 : 0); // Last three are centered.
+        press(x,i%8 < 4 ? 300 : 520,ACT_PICK);
+        editor_action(&game,(Action){ACT_FLIP,0});
+        place(kinds[i],8*(i%4),8*(i/4));
+        CHECK(game.town.count == i+1 && game.town.flipped[i] == 1);
+        editor_action(&game,(Action){ACT_BUILD,0});
+    }
+    press(225,660,ACT_SEASON_SHEET);
+    CHECK(game.season_sheet == season_first(page));
 }
 
 int main(void)
@@ -287,5 +314,6 @@ int main(void)
     CHECK(t->count == count-1);
     sandbox_decor();
     sandbox_seasons();
+    sandbox_games();
     return 0;
 }

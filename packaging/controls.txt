@@ -349,9 +349,10 @@ in town or let the next event collect them for you. If your wallet is full,
 the pay waits for room. Your gifts stay, and the event returns next December.
 A town that has had an event is saved as BBF1. Back up before switching to an
 earlier build, which cannot open it.
-Sandbox > Build > Seasons holds 14 winter decorations. Previous and Next turn the
-pages, F flips a piece, and some of them glow at night. Back up a Sandbox with
-these pieces before switching to an earlier build, which cannot open it.
+Sandbox > Build > Seasons has 14 winter decorations and a Games page with nine
+sports facilities, Full of Health and the Gilded Torch. Previous and Next turn
+the pages. F flips a piece. Back up a Sandbox with these pieces before
+switching to an earlier build, which cannot open it.
 
 B          Build
 F          Turn right or flip. Shift+F turns left.
