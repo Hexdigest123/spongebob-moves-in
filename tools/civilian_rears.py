@@ -235,6 +235,31 @@ def tommy(image):
     <use href="#sand" transform="translate(268 422) scale(.95 .8)"/></g>''')
 
 
+def bill(image):
+    # Frank's building in green, the outline to within a pixel. On his front
+    # the seams beside the door lie on one line, so draw it through behind the
+    # door. The wall below has the vent and a riveted seam like the one higher
+    # up. Every color is taken from his own front.
+    return paint(image, 337, '''
+    <path d="M151 312H217V330H236V369Q225 370 220 377.5Q208 378 203 386.5Q190 387 185 396
+        Q174 396.5 170 403.5Q162 403.5 158 407.5Q155 411 151 411Z" fill="#99aa22"/>
+    <path d="M214.5 311V378M221.5 329V376" stroke="#99bb33"/>
+    <path d="M178.5 309V332" stroke="#556600" stroke-width="5"/>
+    <path d="M152.3 344.3L216 316.5" stroke="#556600" stroke-width="3.7"/>
+    <path d="M152.3 344.3V409" stroke="#556600" stroke-width="2"/>
+    <path d="M203 323V386" stroke="#445500" stroke-width="2.6"/>
+    <path d="M217.9 290V376" stroke="#112200" stroke-width="4.6"/>
+    <g fill="#334400"><circle cx="197" cy="334" r="1.7"/><circle cx="197" cy="344.5" r="1.7"/>
+        <circle cx="197" cy="355" r="1.7"/><circle cx="197" cy="365.5" r="1.7"/><circle cx="197" cy="376" r="1.7"/></g>
+    <path d="M160 360L189 346.5V374L160 388Z" fill="#ccee55" stroke="#334400" stroke-width="3.6"/>
+    <path d="M166 364.2L183 356.2M166 371.2L183 363.2M166 378.2L183 370.2" stroke="#334400" stroke-width="3.2"/>
+    <path d="M146 411.5Q155 412 158 407.5Q162 403.5 170 403.5Q174 396.5 185 396Q190 387 203 386.5
+        Q208 378 220 377.5Q225 370 236 369" fill="none" stroke="#443300" stroke-width="4"/>
+    <path d="M166 401.5Q174 401.5 179 407.5Q173 405.5 166 405.5ZM181 394Q189 394 194 400Q188 398 181 398Z
+        M199 384.5Q207 384.5 212 390.5Q206 388.5 199 388.5ZM216 375.5Q224 375.5 229 381.5Q223 379.5 216 379.5Z" fill="#443300"/>''',
+        (233, 337, 300, 370), left=151)
+
+
 STYLES = {
     "tower": ("1_Green", tower),
     "bend": ("4_Orange", bend),
@@ -245,6 +270,7 @@ RESIDENTS = {
     "frank": ("2_Purple", frank),
     "martha": ("1_Mustard", martha),
     "tommy": ("5_Yellow", tommy),
+    "bill": ("2_Green", bill),
 }
 
 

@@ -359,6 +359,14 @@ HomeView visible_homes(const Game *g, const Art *art, Rectangle area)
         if (!p->placed || (g->tool == PLACE && g->pennant_moving == p->id)) continue;
         if (!append_object(g,art,area,&view,&capacity,(HomeSprite){.pennant=p})) break;
     }
+    count = city_ride_count(g->city);
+    for (size_t i = 0; i < count; ++i) {
+        const Ride *ride = city_ride(g->city,i);
+        Footprint fp = ride_lot(ride->kind,ride->facing);
+        HomeSprite s = {.ride=ride,.box=ride_box(g,ride),.opacity=1};
+        s.depth = 2*((double)ride->at.x+ride->at.y)+fp.w+fp.h-2;
+        if (CheckCollisionRecs(s.box,area) && !append(&view,&capacity,s)) break;
+    }
     if (view.count > 1) qsort(view.items,view.count,sizeof *view.items,compare_sprites);
     return view;
 }

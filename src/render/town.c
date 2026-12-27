@@ -781,7 +781,8 @@ static const Vector2 figure_size[RESIDENT_COUNT] = {
     [SANDY]={76,78}, [JUDY]={37,75}, [HARRY]={39,78}, [PLANKTON]={36,52}, [LARRY]={92,96},
     [PUFF]={78,78}, [BOT_RED]={54,62}, [BOT_GREEN]={54,62}, [BOT_BLUE]={54,62},
     [OFFICER_TALL]={40,88}, [OFFICER_SHORT]={46,74}, [NEPTUNE]={80,98}, [PEARL]={93,93},
-    [GENE]={42,80}, [MAN_RAY]={82,94}, [FRANK]={39,78}, [MARTHA]={37,75}, [TOMMY]={37,75}
+    [GENE]={42,80}, [MAN_RAY]={82,94}, [FRANK]={39,78}, [MARTHA]={37,75}, [TOMMY]={37,75},
+    [BILL]={32,87}, [SQUILLIAM]={39,90}
 };
 
 static float ease(float start, float end, float frame)
@@ -1314,7 +1315,7 @@ static void mask_performers(const Game *g, const Art *art, float base)
 static Placement home_placement(const Game *g, HomeSprite s)
 {
     Vector2 ground = {s.box.x+s.box.width*.5f,depth_screen(g->camera,s.depth)};
-    return (Placement){s.box,ground};
+    return (Placement){s.box,s.ride ? ride_ground(g,s.ride) : ground};
 }
 
 Rectangle home_barricade(const Game *g, HomeSprite s, ShopBadge badge)
@@ -1337,6 +1338,10 @@ static void draw_home_sprite(const Game *g, const Art *art, HomeSprite s, bool m
     if (s.fish) {
         if (!mask) draw_shadow(p.ground,s.box.width,.43f,s.opacity);
         civilian_pose(g,art,s,mask);
+        return;
+    }
+    if (s.ride) {
+        draw_ride(art,s.ride,s.box,mask);
         return;
     }
     CityId id = home_sprite_id(s);
@@ -1529,7 +1534,8 @@ void draw_town(const Game *game, const Art *art)
     for (size_t i = 0; i < homes.count; ++i) {
         HomeSprite s = homes.items[i];
         if (s.fish || !on_screen(s.box,64)) continue;
-        draw_shadow(home_placement(game,s).ground,s.box.width,catalog[home_sprite_object(s).kind].shadow,1);
+        float contact = s.ride ? ride_contact(s.ride->kind) : catalog[home_sprite_object(s).kind].shadow;
+        draw_shadow(home_placement(game,s).ground,s.box.width,contact,1);
     }
     for (int i = 0; i < n; i++) {
         const int index = order[i].index;

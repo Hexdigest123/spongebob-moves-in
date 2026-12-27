@@ -1,7 +1,7 @@
 #ifndef TOWN_ART_H
 #define TOWN_ART_H
 
-#include "core/day.h"
+#include "core/rides.h"
 #include "render/mood.h"
 #include "render/rig_data.h"
 #include <raylib.h>
@@ -30,7 +30,7 @@ enum { SANDY_GRIP = 23 }; // Distance from the center of the contest bar at norm
 static inline bool actor_eats_on_rig(int who)
 {
     return who == SPONGEBOB || who == LARRY || who == PUFF || who == NEPTUNE || who == PEARL ||
-           who == GENE || who == MAN_RAY || is_bot(who) || is_officer(who);
+           who == GENE || who == MAN_RAY || who == SQUILLIAM || is_bot(who) || is_officer(who);
 }
 
 // Unmirrored cast-cell pixels relative to the feet; positive y is down.
@@ -43,12 +43,15 @@ typedef struct {
     RigData models[RESIDENT_COUNT];
     RigData gary;
     Texture2D gary_skin;
-    Texture2D skin[RESIDENT_COUNT], pearl_reverse, gloves, clarinet, headguard, drum, drum_reverse;
+    Texture2D skin[RESIDENT_COUNT], pearl_reverse, gloves, clarinet, mirror, headguard, drum, drum_reverse;
     Texture2D wand, money, camera, bun, presents[2];
     int wand_first; // First prop triangle after SpongeBob's karate mitts.
     Texture2D officer_heads[2];
     RenderTexture2D sheet;
-    Shader cutout, resolve, fur;
+    RigData rides[RIDE_KINDS];
+    Texture2D ride_skin[RIDE_KINDS];
+    RenderTexture2D ride_sheet[RIDE_KINDS];
+    Shader cutout, resolve, fur, ride_cutout, ride_shadow;
     bool masking; // Keep the active cutout shader when replaying poses for light occlusion.
     int fur_region, fur_size, fur_style;
     bool furry[RESIDENT_COUNT];
@@ -74,7 +77,7 @@ typedef struct {
     Texture2D civilians[STREET_SHEET_COUNT];
     unsigned char *civilian_masks[STREET_SHEET_COUNT]; // One hit bit per full-resolution pixel.
     Texture2D objects[KIND_COUNT], ui[UI_COUNT];
-    Texture2D lifted_rock, rock_sand, builder, barbell;
+    Texture2D lifted_rock, rock_sand, builder, barbell, mirror;
     Texture2D lifted_rear;
     Image lifted_rear_mask;
     Texture2D grill[4][2]; // Production frame, facing
@@ -107,6 +110,9 @@ void draw_marquee(const Art *art, Rectangle box, int facing, bool opening, Color
 void art_unload(Art *art);
 bool cast_init(Cast *cast);
 void cast_free(Cast *cast);
+// Draw a model outside the cast into a sheet of its own.
+void pose_rig(const RigData *rig, float frame, Texture2D skin, Shader cutout, RenderTexture2D sheet,
+              Vector2 origin, float scale);
 bool patrol_left(float seconds);
 void life_ring(Vector3 grip, float scale, float seconds);
 void held_prop(const Cast *cast, int who, Vector2 hip, Vector2 grip, float scale);

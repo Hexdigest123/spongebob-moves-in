@@ -34,11 +34,15 @@ typedef struct {
 
 // The stored lot mask was laid out before Frank's house. Its bits are the
 // lots up to the Jail, then the first six paid pots. The homes that follow
-// the Jail in memory keep their own flags in BBEE.
+// the Jail in memory keep their own flags in BBEE and BBEF.
 enum { SEAM_LOTS = 52, SEAM_POTS = 6 };
 uint64_t day_seam_word(const FirstDay *day);
 
-enum { DAY_SAVE_BYTES = 6791 };
+// The image holds the fixed fields, BBD1 to BBEF. Optional parts can follow it, see day_parts.c.
+enum { DAY_IMAGE_BYTES = 6915, DAY_PART_BYTES = 4096, DAY_SAVE_BYTES = DAY_IMAGE_BYTES + DAY_PART_BYTES };
+size_t day_encode_image(const FirstDay *day, uint8_t data[DAY_IMAGE_BYTES]);
+bool day_decode_image(FirstDay *day, const uint8_t *data, size_t size, int outer_parcels,
+                      bool outer_cleared, const DayLayout *layout);
 size_t day_encode(const FirstDay *day, uint8_t data[DAY_SAVE_BYTES]);
 bool day_decode(FirstDay *day, const uint8_t *data, size_t size);
 bool day_decode_city(FirstDay *day, const uint8_t *data, size_t size, int outer_parcels,

@@ -108,7 +108,7 @@ static const Pane panes[KIND_COUNT][4] = {
     [ANCHOR_HOME]    = {{58,202,7,9},{127,135,7,9},{122,181,4,5}},
     [PUFF_HOME]      = {{106,88,5,8}},
     [CONE_HOME]      = {{79,103,10,10},{178,185,10,5}},
-    [TOWER_HOME]     = {{123,135,10,2},{135,190,11,2},{191,184,9,2}},
+    [TOWER_HOME]     = {{123,135,10,2},{135,190,11,2},{191,184,9,2},{165,129,10,2}},
     [KRUSTY_KRAB]    = {{78,156,19,30},{146,153,11,26},{173,127,10,23},{122,159,8,18}},
     [SEED_SHOP]      = {{140,137,10,5}},
     [BAKERY]         = {{100,170,19,12},{147,178,5,6}},
@@ -133,6 +133,7 @@ static const Pane panes[KIND_COUNT][4] = {
     [FRANK_HOME]     = {{43,114,8,8},{115,89,8,8},{91,161,8,8}},
     [MARTHA_HOME]    = {{75,93,13,6},{85,143,10,5}},
     [TOMMY_HOME]     = {{52,89,8,7},{111,90,8,7},{38,153,7,7},{95,190,7,6}},
+    [BILL_HOME]      = {{43,114,7,7},{116,90,7,7},{92,162,7,7}}, // Light blue rims glow with wider panes.
     [CIVILIAN_HOME]  = {{54,149.5f,8,7},{167,105.5f,8,11}},
     [CIVILIAN_TOWER] = {{75,93,13,6},{85,143,10,5}},
     [CIVILIAN_BEND]  = {{156,110,11,8},{52,187,10,8},{119,195,6,4}},
@@ -160,7 +161,7 @@ static const Pane rear_panes[KIND_COUNT][4] = {
     [ANCHOR_HOME]    = {{162,202,7,9},{93,135,7,9},{98,170,5,6}},
     [PUFF_HOME]      = {{114,88,5,8}},
     [CONE_HOME]      = {{79,103,10,10}},
-    [TOWER_HOME]     = {{97,135,10,2},{85,190,11,2},{29,184,9,2}},
+    [TOWER_HOME]     = {{97,135,10,2},{85,190,11,2},{29,184,9,2},{55,129,10,2}},
     [KRUSTY_KRAB]    = {{78,156,19,30},{138,138,4,7},{168,119,4,7}},
     [BAKERY]         = {{100,170,19,12}},
     [FLOWER_SHOP]    = {{38,175,18,19},{113,158,24,10}},
@@ -181,6 +182,7 @@ static const Pane rear_panes[KIND_COUNT][4] = {
     [FRANK_HOME]     = {{177,114,8,8},{105,89,8,8},{129,161,8,8}},
     [MARTHA_HOME]    = {{145,93,13,6},{135,143,10,5}},
     [TOMMY_HOME]     = {{168,89,8,7},{109,90,8,7},{182,153,7,7},{100,154,7,7}},
+    [BILL_HOME]      = {{177,114,7,7},{104,90,7,7},{128,162,7,7}},
     [CIVILIAN_HOME]  = {{55,115,8,7},{148,143,8,11}},
     [CIVILIAN_TOWER] = {{145,93,13,6},{135,143,10,5}},
     [CIVILIAN_BEND]  = {{64,110,11,8},{168,187,10,8}},
@@ -363,7 +365,7 @@ static const Vector2 thresholds[KIND_COUNT] = {
     [POLICE_STATION]={184,199}, [GYM]={152,189}, [CINEMA]={168,188},
     [JAIL]={196,193}, [MUSEUM]={157,188}, [NET_STORE]={108,178},
     [DAVE_HOME]={119,182}, [JUDY_HOME]={119,182}, [HARRY_HOME]={119,212},
-    [FRANK_HOME]={150,189}, [MARTHA_HOME]={119,182}, [TOMMY_HOME]={169,204},
+    [FRANK_HOME]={150,189}, [MARTHA_HOME]={119,182}, [TOMMY_HOME]={169,204}, [BILL_HOME]={150,189},
     [CIVILIAN_HOME]={154,200},
     [CIVILIAN_TOWER]={130,192}, [CIVILIAN_BEND]={116,210},
     [CIVILIAN_TERRACE]={169,204}, [CIVILIAN_PIER]={150,189},
@@ -482,7 +484,7 @@ static bool covered(const Game *g, const LightScene *scene, Sprite s, const Art 
         if (before_lot(other,s.depth) ||
             (!other.foreground && !other.pennant && other.depth == s.depth &&
              home_sprite_id(other) <= s.address.id)) break;
-        if (home_sprite_hit(g,art,other,p)) return true;
+        if (!other.ride && home_sprite_hit(g,art,other,p)) return true;
     }
     for (int j = 0; j < scene->count; ++j) {
         Sprite other = scene->lots[j];
@@ -500,9 +502,19 @@ static bool covered(const Game *g, const LightScene *scene, Sprite s, const Art 
     return false;
 }
 
+// A ride turns, so covered() can't tell which part of a pane it hides. Find
+// the first one in front of a sprite, to cut out everything from there on.
+static size_t ride_ahead(const Game *g, HomeView homes, Sprite s)
+{
+    size_t i = city_ride_count(g->city) ? 0 : homes.count;
+    while (i < homes.count && (!homes.items[i].ride || before_lot(homes.items[i],s.depth) ||
+                               !CheckCollisionRecs(homes.items[i].box,s.box))) ++i;
+    return i;
+}
+
 // The bright part of a pool lands on the ground, behind the moving figures
 // and buildings. A separate, weaker wash can fall across their surfaces.
-static void mask_light(const Game *g, const Art *art, Rectangle box, int index, HomeView homes)
+static void mask_light(const Game *g, const Art *art, Rectangle box, int index, HomeView homes, size_t ride)
 {
     rlDrawRenderBatchActive();
     rlColorMask(false,false,false,false);
@@ -514,6 +526,8 @@ static void mask_light(const Game *g, const Art *art, Rectangle box, int index, 
     draw_light_blockers(g,art,box,index);
     float m = 24*zoom_scale(g->camera.zoom);
     draw_home_blockers(g,art,homes,(Rectangle){box.x-m,box.y-m,box.width+2*m,box.height+2*m},index);
+    for (size_t i = ride; i < homes.count; ++i)
+        if (homes.items[i].ride) draw_ride(art,homes.items[i].ride,homes.items[i].box,true);
     rlPopMatrix();
     EndShaderMode();
     rlColorMask(true,true,true,true);
@@ -532,7 +546,7 @@ static void draw_treedome(const Game *g, const Art *art, const LightScene *scene
     Texture2D tex = (s.facing & 2) ? art->rear_glass[TREEDOME] : art->glass[TREEDOME];
     Rectangle b = s.box;
     if (!tex.id || !CheckCollisionRecs(b,view_bounds())) return;
-    if (!s.preview) mask_light(g,art,b,s.town_index,scene->homes);
+    if (!s.preview) mask_light(g,art,b,s.town_index,scene->homes,scene->homes.count);
     Rectangle src = {0,0,(s.facing & 1) ? -tex.width : tex.width,tex.height};
     DrawTexturePro(tex,src,b,(Vector2){0},0,Fade(WHITE,brightness));
     if (!s.preview) unmask_light();
@@ -664,10 +678,15 @@ static Color jukebox_color(float time)
 
 // Projector bulbs and the launch beacon emit their own light. Keep the
 // exhaust on the street pass, where the sky can shade it.
+static bool outing_lot(const Game *g, Sprite s)
+{
+    return !s.preview && g->mode == STORY && g->day.outing.inside == OUTING_PAIR &&
+           s.kind == lot_kinds[outing_defs[g->day.outing.kind].lot];
+}
+
 static void outing_bulbs(const Game *g, const Art *art, const LightScene *scene, Sprite s, float time)
 {
-    if (s.preview || g->mode != STORY || g->day.outing.inside != OUTING_PAIR ||
-        s.kind != lot_kinds[outing_defs[g->day.outing.kind].lot]) return;
+    if (!outing_lot(g,s)) return;
     Rectangle box = s.box;
     bool flip = s.facing & 1;
     Color gold = {255,216,85,255};
@@ -826,7 +845,13 @@ void draw_scene_lighting(const Game *g, const Art *art, HomeView homes)
     scene.count = visible_sprites(g,art,scene.lots,200*z);
     size_t count = scene.count+homes.count;
     if (night <= .08f) {
-        for (int i = 0; i < scene.count; ++i) outing_bulbs(g,art,&scene,scene.lots[i],time);
+        for (int i = 0; i < scene.count; ++i) {
+            if (!outing_lot(g,scene.lots[i])) continue;
+            size_t ride = ride_ahead(g,homes,scene.lots[i]);
+            if (ride < homes.count) mask_light(g,art,view_bounds(),MASK_FOREGROUND,homes,ride);
+            outing_bulbs(g,art,&scene,scene.lots[i],time);
+            if (ride < homes.count) unmask_light();
+        }
         return;
     }
     Sprite s;
@@ -834,7 +859,7 @@ void draw_scene_lighting(const Game *g, const Art *art, HomeView homes)
     while (first < count && !source_sprite(&scene,first,&s)) ++first;
     if (first == count) return;
     Rectangle view = view_bounds();
-    mask_light(g,art,view,MASK_STREET,homes);
+    mask_light(g,art,view,MASK_STREET,homes,homes.count);
     rlSetBlendFactorsSeparate(RL_ONE_MINUS_DST_COLOR,RL_ONE_MINUS_SRC_ALPHA,RL_ZERO,RL_ONE,
                               RL_FUNC_ADD,RL_FUNC_ADD);
     BeginBlendMode(BLEND_CUSTOM_SEPARATE);
@@ -842,21 +867,23 @@ void draw_scene_lighting(const Game *g, const Art *art, HomeView homes)
         if (source_sprite(&scene,i,&s)) illuminate(g,art,&scene,s,night,z,time,GROUND_LIGHT);
     EndBlendMode();
     unmask_light();
-    // Reuse a single foreground cutout across panes. The Treedome's
-    // full garden exposure needs its own depth-ordered blocker pass.
-    bool masked = false;
+    // Reuse a single foreground cutout across panes. Only a building behind
+    // a ride adds to it. The Treedome's full garden exposure needs its own
+    // depth-ordered blocker pass.
+    const size_t none = SIZE_MAX;
+    size_t masked = none;
     for (size_t i = first; i < count; ++i) {
         if (!source_sprite(&scene,i,&s) || s.preview || !CheckCollisionRecs(view,s.box)) continue;
-        bool front = g->mode == STORY && s.kind != TREEDOME;
-        if (front && !masked) mask_light(g,art,view,MASK_FOREGROUND,homes);
-        if (!front && masked) unmask_light();
-        masked = front;
+        size_t mask = g->mode == STORY && s.kind != TREEDOME ? ride_ahead(g,homes,s) : none;
+        if (mask != masked && masked != none) unmask_light();
+        if (mask != masked && mask != none) mask_light(g,art,view,MASK_FOREGROUND,homes,mask);
+        masked = mask;
         if (s.address.site && i >= (size_t)scene.count)
             site_ink(g,art,&scene,s,homes.items[i-scene.count],night);
         else illuminate(g,art,&scene,s,night,z,time,LIT_GLASS);
         if (outing) outing_bulbs(g,art,&scene,s,time);
     }
-    if (masked) unmask_light();
+    if (masked != none) unmask_light();
     begin_spill();
     for (size_t i = first; i < count; ++i)
         if (source_sprite(&scene,i,&s) && !s.preview) illuminate(g,art,&scene,s,night,z,time,SOFT_LIGHT);

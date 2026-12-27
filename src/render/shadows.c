@@ -27,6 +27,11 @@ Image shadow_mask(int kind, Image image)
 
 static void draw_cast(CastShadow s, const Art *art)
 {
+    const Color shade = Fade((Color){10,19,58,255},s.opacity);
+    if (s.ride) {
+        draw_ride_shadow(art,s.ride,s.foot,s.direction,s.height,s.length,shade);
+        return;
+    }
     Texture2D texture = (s.facing & 2) ? art->rear_shadow[s.kind] : art->shadow[s.kind];
     if (!texture.id) return;
     float scale = 88.f/72, height = s.length/catalog[s.kind].anchor;
@@ -36,16 +41,16 @@ static void draw_cast(CastShadow s, const Art *art)
     rlScalef(1,.5f,1);
     DrawTexturePro(texture,(Rectangle){0,0,(s.facing & 1) ? -texture.width : texture.width,texture.height},
                    (Rectangle){0,0,s.width*scale,height*scale},pivot,
-                   atan2f(s.direction.x,-s.direction.y)*RAD2DEG,
-                   Fade((Color){10,19,58,255},s.opacity));
+                   atan2f(s.direction.x,-s.direction.y)*RAD2DEG,shade);
     rlPopMatrix();
 }
 
-static void project_shadow(Shadows *field, const Art *overflow, int kind, int facing, Vector2 foot, Vector2 dir,
-                           float width, float height, float length, float opacity)
+static void project_shadow(Shadows *field, const Art *overflow, CastShadow s, Vector2 dir, float length, float opacity)
 {
     if (opacity < .01f) return;
-    CastShadow s = {foot,dir,width,height*length,height,opacity,kind,facing};
+    s.direction = dir;
+    s.length = s.height*length;
+    s.opacity = opacity;
     // The sample field for jellyfish is bounded. In a densely packed wide
     // view, send any remaining ground shadows straight to the same pass.
     if (field->count < 3*MAX_OBJECTS) field->casts[field->count++] = s;
@@ -67,6 +72,31 @@ static bool caster(const Game *g, HomeView homes, size_t i, Object *object, int 
         *object = home_sprite_object(entry);
         *facing = home_sprite_facing(entry);
     }
+    return true;
+}
+
+// Everything about a shadow but the light.
+static bool standing(const Game *g, const Art *art, HomeView homes, size_t i, CastShadow *s)
+{
+    const HomeSprite *entry = i < (size_t)g->town.count ? NULL : &homes.items[i-g->town.count];
+    if (entry && entry->ride) {
+        Vector2 foot = ride_ground(g,entry->ride);
+        *s = (CastShadow){.foot=foot,.width=entry->box.width,.height=foot.y-entry->box.y,.ride=entry->ride};
+        return true;
+    }
+    Object o;
+    int facing;
+    if (!caster(g,homes,i,&o,&facing) || !solid(o.kind)) return false;
+    Rectangle box = object_box(g,art,o,facing);
+    float width = box.width*.96f, height = box.height*catalog[o.kind].anchor;
+    Vector2 foot = {box.x+box.width*.5f,box.y+height};
+    if (o.kind == ROCK_HOME) {
+        // The rock rises but its projected shadow stays on the sand.
+        float rise = rock_lift(g)*zoom_scale(g->camera.zoom);
+        foot.y += rise;
+        height += rise;
+    }
+    *s = (CastShadow){.foot=foot,.width=width,.height=height,.kind=o.kind,.facing=facing};
     return true;
 }
 
@@ -107,38 +137,29 @@ static void plan(Shadows *field, const Game *g, const Art *art, HomeView homes, 
         }
     }
     for (size_t i = 0; i < total; ++i) {
-        Object o;
-        int facing;
-        if (!caster(g,homes,i,&o,&facing) || !solid(o.kind)) continue;
-        Rectangle box = object_box(g,art,o,facing);
-        float width = box.width*.96f, height = box.height*catalog[o.kind].anchor;
-        Vector2 foot = {box.x+box.width*.5f,box.y+height};
-        if (o.kind == ROCK_HOME) {
-            // The rock rises but its projected shadow stays on the sand.
-            float rise = rock_lift(g)*z;
-            foot.y += rise;
-            height += rise;
-        }
-        float reach = height+width;
+        CastShadow s;
+        if (!standing(g,art,homes,i,&s)) continue;
+        const Vector2 foot = s.foot;
+        const float width = s.width, reach = s.height+width;
         if (foot.x < view.x-reach || foot.x > view.x+view.width+reach ||
             foot.y < view.y-reach || foot.y > view.y+view.height+reach)
             continue;
-        project_shadow(field,draw ? art : NULL,o.kind,facing,foot,sun,width,height,.38f+.52f*fabsf(side),
+        project_shadow(field,draw ? art : NULL,s,sun,.38f+.52f*fabsf(side),
                        (.13f+.09f*fabsf(side))*(1-night));
         // Take the two dominant sources, not a single average: lamps on
         // opposite sides should cast in opposite directions, never cancel.
         float best[2] = {0};
         Vector2 dirs[2] = {0};
         for (size_t j = 0; j < count; ++j) {
-            Source s = lights[j];
-            if (s.index == i) continue;
-            float dx = foot.x-s.position.x, dy = 2*(foot.y-s.position.y);
-            float reach2 = s.range+width*.38f;
+            Source light = lights[j];
+            if (light.index == i) continue;
+            float dx = foot.x-light.position.x, dy = 2*(foot.y-light.position.y);
+            float reach2 = light.range+width*.38f;
             if (fabsf(dx) >= reach2 || fabsf(dy) >= reach2) continue;
             float d = hypotf(dx,dy);
             if (d < z || d >= reach2) continue;
-            float u = fminf(1,(reach2-d)/s.range);
-            float power = s.power*u*u*(3-2*u);
+            float u = fminf(1,(reach2-d)/light.range);
+            float power = light.power*u*u*(3-2*u);
             if (power <= best[1]) continue;
             int n = power > best[0] ? 0 : 1;
             if (!n) { best[1] = best[0]; dirs[1] = dirs[0]; }
@@ -146,7 +167,7 @@ static void plan(Shadows *field, const Game *g, const Art *art, HomeView homes, 
             dirs[n] = (Vector2){dx/d,dy/d};
         }
         for (int j = 0; j < 2; ++j)
-            project_shadow(field,draw ? art : NULL,o.kind,facing,foot,dirs[j],width,height,.62f+.34f*best[j],.36f*best[j]);
+            project_shadow(field,draw ? art : NULL,s,dirs[j],.62f+.34f*best[j],.36f*best[j]);
     }
     if (lights != fixed) free(lights);
 }
