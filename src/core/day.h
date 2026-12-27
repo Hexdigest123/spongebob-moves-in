@@ -517,6 +517,7 @@ Payout spar_reward(void);
 bool day_work_claim(FirstDay *day, int who, Payout *paid);
 bool city_work_claim(const struct City *city, FirstDay *day, int who, Payout *paid);
 bool work_valid(const FirstDay *day);
+bool work_blocks_event(const FirstDay *day, int who); // Existing assignment of a present event worker.
 bool work_step(FirstDay *day, int ticks);
 bool day_moments_valid(const FirstDay *day);
 bool day_moment_ready(FirstDay *day, int who, unsigned roll);

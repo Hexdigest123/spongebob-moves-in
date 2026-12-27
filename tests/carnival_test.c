@@ -812,6 +812,16 @@ static void damaged(bool second)
     CHECK(!season_valid(&bad));
 }
 
+static void inspecting(int phase, int shift)
+{
+    CHECK(day.critic.phase == phase && !season_task_start(&day,shift));
+    reload();
+    reject_change(JOB,shift+1);
+    FirstDay both = day;
+    both.season.jobs[0] = (SeasonJob){shift+1,{WORK_READY,0}};
+    CHECK(!season_valid(&both) && !day_valid(&both));
+}
+
 static void assignments(void)
 {
     small();
@@ -822,16 +832,33 @@ static void assignments(void)
     int shift = task(GENE,45,true);
     CHECK(shift >= 0);
     day.visits[GENE] = 0;
-    CHECK(day_critic_start(&day) && !season_task_start(&day,shift));
+    FirstDay idle = day;
+    CHECK(season_task_start(&day,shift) && !day_critic_start(&day));
+    CHECK(season_run(&day,45*MINUTE) && !day_critic_start(&day));
     reload();
-    reject_change(JOB,shift+1);
-    CHECK(day_critic_arrive(&day) && day_critic_step(&day,CRITIC_LOOK_TICKS,false,false));
-    CHECK(day_work_enter(&day,GENE) && day_critic_step(&day,CRITIC_TICKS,false,false));
-    CHECK(day_critic_step(&day,CRITIC_LEAVE_TICKS,false,false) && day.critic.phase == CRITIC_READY);
-    reject_change(JOB,shift+1);
+    day = idle;
+    CHECK(day_critic_start(&day));
+    inspecting(CRITIC_GOING,shift);
+    CHECK(day_critic_arrive(&day));
+    inspecting(CRITIC_LOOKING,shift);
+    CHECK(day_critic_step(&day,CRITIC_LOOK_TICKS,false,false));
+    inspecting(CRITIC_ENTERING,shift);
+    CHECK(day_work_enter(&day,GENE));
+    inspecting(CRITIC_INSIDE,shift);
+    CHECK(day_critic_step(&day,CRITIC_TICKS,false,false));
+    inspecting(CRITIC_LEAVING,shift);
+    CHECK(day_critic_step(&day,CRITIC_LEAVE_TICKS,false,false));
+    inspecting(CRITIC_READY,shift);
+    day.visits[SPONGEBOB] = day.visits[PATRICK] = 0;
+    CHECK(day_leash_start(&day,LEASH_GARY) && season_task_start(&day,task(PATRICK,45,true)));
+    reload(); // Three different residents can be occupied.
     CHECK(day_critic_claim(&day,NULL) && season_task_start(&day,shift));
     reload();
-    CHECK(season_run(&day,45*MINUTE) && season_task_claim(&day,GENE,NULL));
+    day_advance(&day,1,false);
+    CHECK(day.leash.ticks == LEASH_TICKS-1 && day_job(&day,PATRICK).ticks == 45*MINUTE-1 &&
+          day_job(&day,GENE).ticks == 45*MINUTE-1);
+    CHECK(season_run(&day,45*MINUTE-1) && season_task_claim(&day,GENE,NULL));
+    CHECK(season_task_claim(&day,PATRICK,NULL));
 
     total(FIRST,600);
     scene(UPGRADE);

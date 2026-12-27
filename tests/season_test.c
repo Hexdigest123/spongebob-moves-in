@@ -321,6 +321,41 @@ static void alone(void)
 // Someone with an event job does nothing else, and nobody starts one from another job.
 static void one_thing_at_a_time(void)
 {
+    start(G_ATTIC);
+    season_told(&day);
+    int attic = task_named(SPONGEBOB,true);
+    CHECK(attic >= 0);
+    FirstDay free_day = day;
+    CHECK(day_leash_start(&day,LEASH_GARY) && !season_task_start(&day,attic));
+    LeashJob walking = day.leash;
+    reload();
+    day = free_day;
+    CHECK(season_task_start(&day,attic) && !day_leash_start(&day,LEASH_GARY));
+    day.leash = walking;
+    CHECK(!season_valid(&day) && !day_valid(&day));
+    day.leash = (LeashJob){0};
+    day.rent = 1;
+    day_advance(&day,1,false);
+    CHECK(day.visits[SPONGEBOB] < 0 && day_job(&day,SPONGEBOB).phase == WORK_INSIDE);
+    reload(); // Rent can come due during the job.
+    CHECK(season_run(&day,2*MINUTE) && day_job(&day,SPONGEBOB).phase == WORK_READY);
+    day.leash = walking;
+    CHECK(!season_valid(&day));
+    day.leash = (LeashJob){0};
+    day.visits[SPONGEBOB] = VISIT_TICKS;
+    reload(); // He can go home with a pickup pending.
+    CHECK(season_task_claim(&day,SPONGEBOB,NULL));
+
+    day = free_day;
+    CHECK(day_leash_start(&day,LEASH_GARY));
+    day_advance(&day,LEASH_TICKS,false);
+    CHECK(day.leash.kind == LEASH_GARY && !day.leash.ticks);
+    day.visits[SPONGEBOB] = 0;
+    CHECK(season_task_start(&day,attic));
+    reload();
+    CHECK(day_leash_claim(&day,LEASH_GARY,NULL) && !day_leash_claim(&day,LEASH_GARY,NULL));
+    CHECK(season_run(&day,2*MINUTE) && season_task_claim(&day,SPONGEBOB,NULL));
+
     start(G_FIRST);
     season_told(&day);
     day.lots[NET_LOT] = room(NET_STORE);
@@ -346,7 +381,12 @@ static void one_thing_at_a_time(void)
         if (winter->tasks[i].who == SPONGEBOB) CHECK(!season_task_start(&day,i));
     CHECK(day_fish_start(&day,PATRICK,false)); // The others go on with their day.
     // A pickup still blocks the next job, like every other one.
-    CHECK(season_run(&day,HOUR) && !day_work_start(&day,SPONGEBOB) && season_task_claim(&day,SPONGEBOB,NULL));
+    CHECK(season_run(&day,HOUR) && !day_work_start(&day,SPONGEBOB));
+    FirstDay ready = day;
+    CHECK(day_fish_start(&day,SPONGEBOB,false)); // Fishing allows an uncollected pickup.
+    reload();
+    day = ready;
+    CHECK(season_task_claim(&day,SPONGEBOB,NULL));
     CHECK(day_work_start(&day,SPONGEBOB) && day_valid(&day));
 }
 

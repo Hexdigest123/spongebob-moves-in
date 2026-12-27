@@ -317,14 +317,19 @@ IndoorJob day_job(const FirstDay *day, int who)
     return job ? *job : day->work[who];
 }
 
-static bool other_work(const FirstDay *day, int who)
+static bool separate_activity(const FirstDay *day, int who)
 {
     if (tiki_busy(day,who) || (who == SPONGEBOB && day->leash.ticks > 0)) return true;
     if (critic_busy(day,who)) return true;
     if (who == PLANKTON && day->lab_ticks > 0) return true;
     if (beach_busy(day,who)) return true;
     if (who == PATRICK && day->builder) return true;
-    if ((who == SANDY || who == SPONGEBOB) && day_sparring(day)) return true;
+    return (who == SANDY || who == SPONGEBOB) && day_sparring(day);
+}
+
+static bool other_work(const FirstDay *day, int who)
+{
+    if (separate_activity(day,who)) return true;
     int phase = day_job(day,who).phase;
     return phase == WORK_GOING || phase == WORK_INSIDE || phase == WORK_OUTSIDE;
 }
@@ -332,6 +337,15 @@ static bool other_work(const FirstDay *day, int who)
 bool outing_busy(const FirstDay *day, int who)
 {
     return day && day->outing.ticks > 0 && (who == SPONGEBOB || who == PATRICK);
+}
+
+// Check the other assignments without day_job(), which can return the very
+// event job being validated. An inspection reserves Gene through pickup.
+bool work_blocks_event(const FirstDay *day, int who)
+{
+    if (!day || (unsigned)who >= RESIDENT_COUNT) return true;
+    return day->work[who].phase != WORK_IDLE || (who == GENE && day->critic.phase != CRITIC_HOME) ||
+           separate_activity(day,who) || outing_busy(day,who) || lagoon_busy(day,who) || school_busy(day,who);
 }
 
 bool day_working(const FirstDay *day, int who)
