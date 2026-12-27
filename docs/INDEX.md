@@ -2277,10 +2277,16 @@ The visitor can change outfits on the way or aboard. `pose_rider` paints
 the current skin and its attached parts in `WHEEL_RIDER` after Pearl's
 second cell. The ride panel and timers use the current portrait. The same
 ride ID can belong to different towns; `reset_session` clears the glove
-pose so it follows the new town's clock and visitor. The same
-job check excludes Gene's inspection and Squidward's tuxedo search until
+pose so it follows the new town's clock and visitor. `day_job` excludes
+Gene's inspection and Squidward's tuxedo search until
 collection. `rides_play` reloads all three slots with pending pay, a second
 ride, the inspection, the search and all 256 prizes, including ID 4095.
+
+`walker_visible` in `src/render/town.c` checks the same Story lot and
+boardwalk clutter depth and City sprite as map picking. `src/ui/wishes.c`
+uses it with `street_line` for both residents and Gary. Foreground poses
+stay ahead of buildings; Find and Follow lift a City sprite above the
+street. Wish clouds and matching meal drops keep their own priority.
 
 `BBCh` (HEX-301) starts with the first ride. `src/core/city_save.c` keeps the
 `BBCg` layout and adds an LE32 count and 36 bytes per ride at the end: ID,

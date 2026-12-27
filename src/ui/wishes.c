@@ -269,20 +269,6 @@ Rectangle wish_box(const Game *g, int who)
     return (Rectangle){b.x+b.width/2-43,resident_shape(g,who,b).y-65,86,60};
 }
 
-static bool visible_body(const Ui *ui, Rectangle b)
-{
-    const Game *g = ui->game;
-    // The projected foot is the depth key for both render and input.
-    SceneryHit crate;
-    if (pick_clutter(g,ui->art,g->pointer,&crate) &&
-        cell_screen(g->camera,crate.cell.x,crate.cell.y).y >= b.y+b.height) return false;
-    int hit = pick_object(g,ui->art,g->pointer);
-    if (hit < 0) return true;
-    Object o = g->town.objects[hit];
-    Footprint f = town_footprint(&g->town,footprints,hit);
-    return cell_screen(g->camera,o.x+(f.w-1)/2.f,o.y+(f.h-1)/2.f).y < b.y+b.height;
-}
-
 static void target_light(const Ui *ui, Rectangle b, bool hot)
 {
     Vector2 feet = {b.x+b.width/2,b.y+b.height};
@@ -431,7 +417,9 @@ void wish_markers(Ui *ui)
     bool carrying = g->drag_food >= 0;
     Color cloud_tint = ui->draw ? bubble_tint(g->sky_ticks) : WHITE;
     int body = -1, cloud = -1, recipient = -1, heart = -1;
-    float depth = -INFINITY, nearest = INFINITY;
+    double depth = -INFINITY;
+    bool foreground = false;
+    float nearest = INFINITY;
     float closest_meal = INFINITY;
     for (int i = 0; i < RESIDENT_COUNT; ++i) {
         if (shore ? !meal_target(g,i) : !resident_available(g,i)) continue;
@@ -461,9 +449,16 @@ void wish_markers(Ui *ui)
             over_body = ui_hover(ui,(Rectangle){shape.x-margin,shape.y-margin,shape.width+2*margin,shape.height+2*margin}) &&
                         resident_hit(g,i,b,g->pointer,margin);
         }
-        if (over_body && b.y+b.height >= depth && (shore || resident_foreground(g,i) || visible_body(ui,b))) {
-            body = i;
-            depth = b.y+b.height;
+        if (over_body) {
+            Vector2 at = g->walkers[i].position;
+            bool front = shore || resident_foreground(g,i);
+            double order = shore ? b.y+b.height : street_depth(g->city,at.x,at.y,(Footprint){1,1});
+            if ((front > foreground || (front == foreground && order >= depth)) &&
+                (shore || walker_visible(g,ui->art,g->pointer,front ? INFINITY : street_line(g,b,at)))) {
+                body = i;
+                depth = order;
+                foreground = front;
+            }
         }
         bool over_wish = gifts ? gift >= 0 && ui_hover(ui,box) : over_meal;
         // A passing resident's wish can overlap another resident's body.
@@ -524,9 +519,12 @@ void wish_markers(Ui *ui)
     int who = recipient >= 0 ? recipient : cloud >= 0 ? cloud : body;
     if (who >= 0) ui->act = (Action){ACT_RESIDENT,who};
     if (!carrying && heart >= 0) ui->act = (Action){ACT_GIFT_FIND,heart};
-    if (!shore && g->gary.visible && !carrying && cloud < 0) {
+    if (!shore && g->gary.visible && !carrying && cloud < 0 && !foreground) {
         Rectangle pet = gary_box(g);
-        if (pet.y+pet.height >= depth && ui_hover(ui,pet) && (g->gary.transfer || visible_body(ui,pet)))
+        Vector2 at = g->gary.position;
+        // Gary is drawn first at a tie. A transfer passes above the buildings.
+        if (ui_hover(ui,pet) && (g->gary.transfer || street_depth(g->city,at.x,at.y,(Footprint){1,1}) > depth) &&
+            walker_visible(g,ui->art,g->pointer,g->gary.transfer ? INFINITY : street_line(g,pet,at)))
             ui->act = (Action){ACT_GARY,0};
     }
     if (!shore) civilian_markers(ui,closest_meal);

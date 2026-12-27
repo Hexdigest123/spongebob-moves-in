@@ -609,6 +609,24 @@ static void crate_order(void)
     move_building(building_of(ANCHOR_HOME),deck(29,4),0);
     CHECK(boardwalk_clutter(&game,&art,view_bounds(),true,items) == 2);
     CHECK(items[0].cell.x == b.x && items[0].depth < items[1].depth);
+    // At opaque crate pixels, a walker between its old and new lines is
+    // covered. Crossing the adjusted line brings the walker back in front.
+    float line = depth_screen(game.camera,items[1].depth);
+    float old = cell_screen(game.camera,a.x,a.y).y;
+    CHECK(old < line);
+    Rectangle box = items[1].box;
+    int checked = 0;
+    for (float y = box.y; y < box.y+box.height; y += 3)
+        for (float x = box.x; x < box.x+box.width; x += 3) {
+            Vector2 point = {x,y};
+            SceneryHit hit;
+            if (!pick_clutter(&game,&art,point,&hit) || hit.cell.x != a.x ||
+                pick_object(&game,&art,point) >= 0) continue;
+            CHECK(!walker_visible(&game,&art,point,(old+line)/2));
+            CHECK(walker_visible(&game,&art,point,line+.01f));
+            ++checked;
+        }
+    CHECK(checked > 10);
 }
 
 /* ---- checks in a hidden window ------------------------------------------------ */

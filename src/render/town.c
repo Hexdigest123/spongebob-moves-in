@@ -1909,7 +1909,9 @@ static bool walker_in_front(const Game *g, Vector2 point, float base)
     return false;
 }
 
-static CityId pick_address(const Game *g, const Art *art, Vector2 point, double lot, bool *fish)
+// Find the frontmost City hit before comparing it with a pedestrian. Both
+// the map and the wish UI must see the same sprite, including Follow/Find.
+static HomeSprite pick_sprite(const Game *g, const Art *art, Vector2 point, double lot)
 {
     // Include the sign overhang at minimum zoom and the bubble above the roof.
     Rectangle area = {point.x-68,point.y-68,136,140};
@@ -1920,12 +1922,31 @@ static CityId pick_address(const Game *g, const Art *art, Vector2 point, double 
         HomeSprite s = near.items[i-1];
         if (rent_hit(g,near,s,point) || (s.foreground && home_sprite_hit(g,art,s,point))) {
             hit = s;
+            hit.foreground = true;
             break;
         }
         if (home_sprite_id(hit) || before_lot(s,lot) || !home_sprite_hit(g,art,s,point)) continue;
-        if (!walker_in_front(g,point,depth_screen(g->camera,s.depth))) hit = s;
+        hit = s;
     }
     free_home_view(near);
+    return hit;
+}
+
+bool walker_visible(const Game *g, const Art *art, Vector2 point, float line)
+{
+    double lot;
+    pick_lot(g,art,point,&lot); // Includes the frontmost crate, even without a lot.
+    if (line <= depth_screen(g->camera,lot)) return false;
+    if (!has_city_sprites(g)) return true;
+    HomeSprite hit = pick_sprite(g,art,point,lot);
+    return !home_sprite_id(hit) || (!hit.foreground && line > depth_screen(g->camera,hit.depth));
+}
+
+static CityId pick_address(const Game *g, const Art *art, Vector2 point, double lot, bool *fish)
+{
+    HomeSprite hit = pick_sprite(g,art,point,lot);
+    if (home_sprite_id(hit) && !hit.foreground && walker_in_front(g,point,depth_screen(g->camera,hit.depth)))
+        return 0;
     if (fish) *fish = hit.fish;
     return home_sprite_id(hit);
 }

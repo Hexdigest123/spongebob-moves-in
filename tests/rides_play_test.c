@@ -17,6 +17,7 @@
 #include "render/homes.h"
 #include "render/outfit_art.h"
 #include "render/rides.h"
+#include "render/scenery.h"
 #include "ui/widgets.h"
 
 #include <limits.h>
@@ -858,6 +859,100 @@ static void on_toast(const char *text)
     reads(game.message,28,(Rectangle){200,view_bounds().y+60,880,160});
 }
 
+// Click through the real menus and input adapter at whole display pixels.
+// These overlaps include (643,364) at 1280x720 on the wheel and (313,175)
+// at 640x360 on Larry beside the reversed Krusty Krab, both at 100%.
+static void street_clicks(int width, int height)
+{
+    for (int kind = 0; kind < RIDE_KINDS; ++kind) {
+        neighborhood(true);
+        view = viewport_fit(width,height);
+        Cell lot = {kind ? 37 : 38,10};
+        CityId id = city_ride_buy(game.city,&game.town,kind,lot,0);
+        CHECK(id && story_layout_changed(&game,-1));
+        Walker *w = game.walkers+KRABS;
+        w->cell = (Cell){lot.x-1,lot.y-1};
+        w->position = (Vector2){w->cell.x,w->cell.y};
+        day->wishes[KRABS].wait = 0;
+        day->wishes[KRABS].food = BURGER;
+        CHECK(day_hungry(day,KRABS));
+        for (int z = ZOOM_MIN; z <= ZOOM_MAX; ++z) {
+            game.camera.zoom = z;
+            ride_center(&game,ride(kind));
+            story_bounds(&game);
+            float scale = zoom_scale(z);
+            Vector2 foot = cell_screen(game.camera,w->cell.x,w->cell.y);
+            Vector2 p = pixel((Vector2){foot.x+(kind ? 0 : -13)*scale,foot.y-(kind ? 34 : 35)*scale});
+            CHECK(CheckCollisionPointRec(p,resident_box(&game,KRABS)) && pick_house(&game,&art,p,NULL) == id);
+            game.pointer = p;
+            CHECK(menus(&game,&art,false).type == ACT_NONE);
+            // Focus and a matching meal lift the intended recipient above the ride.
+            game.focus_who = KRABS;
+            game.focus_left = 1;
+            Action hit = menus(&game,&art,false);
+            CHECK(hit.type == ACT_RESIDENT && hit.value == KRABS);
+            game.focus_left = 0;
+            game.drag_food = BURGER;
+            hit = menus(&game,&art,false);
+            CHECK(hit.type == ACT_RESIDENT && hit.value == KRABS);
+            game.drag_food = -1;
+            click(p);
+            CHECK(game.panel == RIDE_PANEL && game.ride_kind == (RideKind)kind);
+            close_all();
+            w->sign_wait = 1;
+            game.gary = (GaryState){.visible=true,.position=w->position};
+            game.pointer = pixel((Vector2){foot.x,foot.y-20*scale});
+            CHECK(CheckCollisionPointRec(game.pointer,gary_box(&game)));
+            CHECK(menus(&game,&art,false).type == ACT_NONE && pick_house(&game,&art,game.pointer,NULL) == id);
+            game.gary.departure = w->position;
+            game.gary.transfer = GARY_TRANSFER;
+            CHECK(menus(&game,&art,false).type == ACT_GARY);
+            game.gary.visible = false;
+            w->sign_wait = 0;
+            if (kind == FERRIS_WHEEL) {
+                // In front of a normal wheel, but behind the Find highlight.
+                Vector2 back = w->position;
+                w->position = (Vector2){40,11};
+                Vector2 near = cell_screen(game.camera,40,11);
+                game.pointer = pixel((Vector2){near.x-12*scale,near.y-46*scale});
+                CHECK(ride_hit(&game,&art,ride(kind),game.pointer));
+                CHECK(menus(&game,&art,false).type == ACT_RESIDENT && !pick_house(&game,&art,game.pointer,NULL));
+                game.house_selected = id;
+                game.house_highlight = 5;
+                CHECK(menus(&game,&art,false).type == ACT_NONE && pick_house(&game,&art,game.pointer,NULL) == id);
+                game.house_highlight = 0;
+                game.house_selected = 0;
+                w->position = back;
+            }
+        }
+    }
+
+    neighborhood(true);
+    view = viewport_fit(width,height);
+    CHECK(game.town.objects[0].kind == KRUSTY_KRAB);
+    CHECK(day_move_facing(day,&game.town,0,(Cell){38,10},2) && story_layout_changed(&game,KRUSTY_KRAB));
+    Walker *l = game.walkers+LARRY;
+    l->cell = (Cell){41,10};
+    l->position = (Vector2){41,10};
+    for (int z = ZOOM_MIN; z <= ZOOM_MAX; ++z) {
+        game.camera = (TownCamera){project(41,10),z};
+        story_bounds(&game);
+        Vector2 foot = cell_screen(game.camera,41,10);
+        float scale = zoom_scale(z);
+        Vector2 p = pixel((Vector2){foot.x-14*scale,foot.y-10*scale});
+        CHECK(pick_object(&game,&art,p) == 0 && !resident_foreground(&game,LARRY));
+        click(p);
+        CHECK(game.panel == NO_PANEL && game.focus_who == LARRY && game.focus_left > 0);
+        game.focus_left = 0;
+        l->sign_wait = 1;
+        game.gary = (GaryState){.visible=true,.position=l->position};
+        click(p);
+        CHECK(game.panel == NO_PANEL && game.gary.reaction == SIM_HZ);
+        game.gary.visible = false;
+        l->sign_wait = 0;
+    }
+}
+
 static void screens(int width, int height)
 {
     neighborhood(false);
@@ -1477,6 +1572,7 @@ int main(void)
     switch_riders();
     for (int i = 0; i < 4; ++i) {
         CHECK(resize(shapes[i][0],shapes[i][1]));
+        street_clicks(shapes[i][0],shapes[i][1]);
         screens(shapes[i][0],shapes[i][1]);
     }
     art_unload(&art);

@@ -35,6 +35,9 @@ int64_t object_depth(const Town *town, int index);
 double street_depth(const City *city, double x, double y, Footprint f);
 // The same for the lower edge of a walker's box on the screen.
 float street_line(const Game *g, Rectangle box, Vector2 at);
+// At this pointer, is a pedestrian ahead of lots, clutter and City sprites?
+// Use INFINITY for poses drawn in front of ordinary buildings.
+bool walker_visible(const Game *g, const Art *art, Vector2 point, float line);
 void draw_cake_targets(const Game *game, const Art *art);
 
 #endif
