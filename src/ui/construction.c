@@ -36,7 +36,8 @@ void construction_panel(Ui *ui)
                              free ? "Build twice as fast for free" :
                              !day_present(d,PATRICK) ? "Move Patrick in to get help" :
                              d->builder ? "Helping at another site" : d->visits[PATRICK] ? "Patrick is visiting home" :
-                             day_trip(d,PATRICK) >= 0 ? "Patrick is on a fishing trip" : "Patrick is busy";
+                             day_trip(d,PATRICK) >= 0 ? "Patrick is on a fishing trip" :
+                             season_task(d,PATRICK) ? season_busy(g,PATRICK) : "Patrick is busy";
         ui_text(ui,f,status,(Vector2){544,400},ui_fit(f,status,25,288),UI_CREAM);
         ui_text(ui,f,"One site at a time",(Vector2){544,437},22,UI_AQUA);
         ui_image(ui,ui->art->ui[UI_JELLY],(Rectangle){702,387,54,63},WHITE,true);

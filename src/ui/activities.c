@@ -5,17 +5,17 @@
 #include <math.h>
 #include <stddef.h>
 
-// One job per resident, a trip and moment per leader, plus the outing,
-// leash, two destinations, beach, school, lab and Police Station.
-enum { MAX_CHOICES = 9, BUBBLE = 64, MAX_ACTIVITIES = RESIDENT_COUNT + 2*TRIP_COUNT + 8 };
+// One job per resident, a trip and moment per leader, the jobs of an event, plus the
+// outing, leash, two destinations, beach, school, lab and Police Station.
+enum { MAX_CHOICES = 9, BUBBLE = 64, MAX_ACTIVITIES = RESIDENT_COUNT + 2*TRIP_COUNT + SEASON_HANDS + 8 };
 static const int leaders[TRIP_COUNT] = {SPONGEBOB,PATRICK};
 
 typedef struct { Action act; int ticks, total; bool timed; } Activity;
 
 typedef struct {
     Rectangle busy[2*STATION_COUNT + PLOT_COUNT + CITY_PLOTS + POT_LIMIT + 5];
-    // Bodies and wishes, two gift targets, rock, Gary, popup and both banners.
-    Rectangle placed[PICKUP_CAPACITY + FIND_COUNT + 2*RESIDENT_COUNT + MAX_ACTIVITIES + 7];
+    // Bodies and wishes, two gift targets, rock, Gary, popup, both banners and the event's button.
+    Rectangle placed[PICKUP_CAPACITY + FIND_COUNT + 2*RESIDENT_COUNT + MAX_ACTIVITIES + 8];
     Activity overflow[MAX_ACTIVITIES];
     int count, used, pickups, finds, pending;
 } Layout;
@@ -199,6 +199,7 @@ static Rectangle performance_box(const Game *g, int who)
 
 static Rectangle resident_anchor(const Game *g, int who)
 {
+    if (heading_home(g,who) && resident_outside(g,who)) return performance_box(g,who);
     if (!resident_available(g,who)) return building(g,day_home_lot(who));
     Rectangle wish = wish_box(g,who);
     if (day_hungry(&g->day,who) && CheckCollisionRecs(wish,view_bounds())) return wish;
@@ -259,6 +260,10 @@ static void reward_at(Ui *ui, Rectangle box, Action act, bool detached)
                       spar_reward() : work_reward(act.value);
         icon = paid.coins ? UI_COINS : paid.jelly ? UI_JELLY : UI_XP;
     }
+    if (act.type == ACT_SEASON_CLAIM) {
+        const SeasonTask *task = season_task(&g->day,act.value);
+        icon = task && task->count ? season_unit(&g->day) : UI_COINS;
+    }
     float phase = (float)fmod((g->clock.ticks+g->clock.remainder)*2.5/SIM_HZ,2*PI)
                   + act.value + act.type*1.7f;
     float scale = box.width/BUBBLE;
@@ -274,7 +279,7 @@ static void reward_at(Ui *ui, Rectangle box, Action act, bool detached)
     Texture2D prize = act.type == ACT_STASH_CLAIM ? ui->art->food[SEA_SALT] :
                       act.type == ACT_COOKOFF_CLAIM ? ui->art->food[BURGER] : ui->art->ui[icon];
     bool portrait = detached && (act.type == ACT_WORK_CLAIM || act.type == ACT_FISH_CLAIM ||
-                                 act.type == ACT_MOMENT_CLAIM);
+                                 act.type == ACT_MOMENT_CLAIM || act.type == ACT_SEASON_CLAIM);
     if (portrait) reward_portrait(ui,act.value,p,r,tint);
     else ui_image(ui,prize,around(p,r*1.4f,r*1.4f),tint,true);
     if (portrait || bonus || icon != UI_XP) {
@@ -315,7 +320,7 @@ static void timer_at(Ui *ui, Rectangle box, Action act, int ticks, int total)
     if (!ui->draw) return;
 
     Color accent = act.type == ACT_WORK_PANEL || act.type == ACT_MOVIE_PANEL ||
-                   act.type == ACT_STASH_PANEL ? UI_HONEY : UI_AQUA;
+                   act.type == ACT_STASH_PANEL || act.type == ACT_SEASON ? UI_HONEY : UI_AQUA;
     DrawRectangleRounded(pill,1,12,UI_SEA);
     DrawRectangleRoundedLinesEx(pill,1,12,(hot ? 4 : 2)*scale,hot ? WHITE : accent);
     Vector2 portrait = {p.x-31*scale,p.y};
@@ -329,8 +334,8 @@ static void timer_at(Ui *ui, Rectangle box, Action act, int ticks, int total)
                        around(portrait,(who == GENE || is_household(who) ? 18 : 29)*scale,36*scale),
                        (Vector2){0},0,WHITE);
     }
-    // The guest stroll, sign crossings and Squidward's recording run in real time.
-    bool live = act.type == ACT_LAGOON_PANEL || (act.type == ACT_TIKI_PANEL &&
+    // Events, the guest stroll, sign crossings and Squidward's recording run in real time.
+    bool live = act.type == ACT_SEASON || act.type == ACT_LAGOON_PANEL || (act.type == ACT_TIKI_PANEL &&
                 (act.value == SQUIDWARD || ui->game->day.tiki.phase != TIKI_SING));
     const IndoorJob *work = ui->game->day.work;
     bool waiting = (act.type == ACT_COOKOFF &&
@@ -600,7 +605,7 @@ void pin_activity_popup(Game *g)
 bool ui_activity_available(const Game *g, int who)
 {
     return resident_available(g,who) && !reacting(g,who) && !g->day.visits[who] &&
-           !day_working(&g->day,who) && day_trip(&g->day,who) < 0;
+           !day_working(&g->day,who) && !season_task(&g->day,who) && day_trip(&g->day,who) < 0;
 }
 
 static void mode_time(const Ui *ui, Vector2 p, const char *mode, int ticks, bool free)
@@ -769,7 +774,7 @@ void activity_hud_avoiding(Ui *ui, const Rectangle *pickups, int count)
     bool active = gift || g->activity_open || d->moments || d->beach.kind || d->lagoon.phase || g->lagoon_walker ||
                   d->school.kind || d->lab_ticks || d->outing.kind ||
                   d->leash.kind || d->tiki.phase != TIKI_HOME || d->trips[0].members || d->trips[1].members;
-    for (int i = 0; i < RESIDENT_COUNT && !active; ++i) active = d->work[i].phase != WORK_IDLE;
+    for (int i = 0; i < RESIDENT_COUNT && !active; ++i) active = day_errand(d,i)->phase != WORK_IDLE;
     if (!active) return;
     Layout layout = {.pickups=count};
     for (int i = 0; i < count; ++i) layout.placed[layout.used++] = pickups[i];
@@ -783,6 +788,7 @@ void activity_hud_avoiding(Ui *ui, const Rectangle *pickups, int count)
     }
     if (g->discovery_ticks > 0) layout.placed[layout.used++] = discovery_box(false);
     layout.placed[layout.used++] = (Rectangle){262,view_bounds().y+110,756,52};
+    if (season_running(d)) layout.placed[layout.used++] = season_button_box();
     reserve_stations(&layout,g);
     for (int i = 0; i < RESIDENT_COUNT; ++i) {
         if (!resident_available(g,i)) {
@@ -839,6 +845,14 @@ void activity_hud_avoiding(Ui *ui, const Rectangle *pickups, int count)
             timer(ui,&layout,anchor,(Action){ACT_WORK_PANEL,who},
                   job.ticks,walking ? 0 : work_duration(who));
         }
+    }
+    for (int who = 0; who < RESIDENT_COUNT; ++who) {
+        const SeasonTask *task = season_task(d,who);
+        if (!task) continue;
+        IndoorJob job = *day_errand(d,who);
+        if (job.phase == WORK_READY) reward(ui,&layout,resident_anchor(g,who),(Action){ACT_SEASON_CLAIM,who});
+        else timer(ui,&layout,task->indoors && !heading_home(g,who) ? building(g,day_home_lot(who)) : resident_anchor(g,who),
+                   (Action){ACT_SEASON,who},job.ticks,task->seconds*SIM_HZ);
     }
     for (int i = 0; i < TRIP_COUNT; ++i) {
         int who = leaders[i];

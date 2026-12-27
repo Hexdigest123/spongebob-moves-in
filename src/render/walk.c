@@ -38,7 +38,7 @@ static bool partner(int who)
 
 static bool roaming(const Game *g, int who)
 {
-    return g->day.work[who].phase == WORK_OUTSIDE ||
+    return day_errand(&g->day,who)->phase == WORK_OUTSIDE ||
            (who == SPONGEBOB && g->day.leash.ticks > 0);
 }
 
@@ -62,7 +62,7 @@ static void lift_rock(Game *g)
 static bool offsite(const FirstDay *day, int who)
 {
     // Groups away from the street don't reserve their interrupted hops.
-    return day_away(day,who) && day->work[who].phase != WORK_INSIDE;
+    return day_away(day,who) && day_errand(day,who)->phase != WORK_INSIDE;
 }
 
 static bool museum_trip(const FirstDay *day, int who)
@@ -156,9 +156,9 @@ void walk_reset(Game *g)
             enter_venue(g,i,MUSEUM_LOT);
         } else if (i == PATRICK && g->day.work[i].phase == WORK_OUTSIDE) {
             lift_rock(g);
-        } else if (g->day.work[i].phase == WORK_INSIDE || g->day.visits[i] > 0) {
+        } else if (day_errand(&g->day,i)->phase == WORK_INSIDE || g->day.visits[i] > 0) {
             Walker *w = &g->walkers[i];
-            w->at_work = g->day.work[i].phase == WORK_INSIDE;
+            w->at_work = day_errand(&g->day,i)->phase == WORK_INSIDE;
             if (w->at_work) w->venue = work_venue(&g->day,i);
             w->phase = ENTER_HOUSE;
             w->doorway = DOOR_TICKS;
@@ -1352,6 +1352,10 @@ static void doorstep(Game *g, int who)
             return;
         }
         w->cell = exit_cell(g,who);
+        if (season_task(&g->day,who)) { // Its clock has been running since the start.
+            enter_venue(g,who,day_home_lot(who));
+            return;
+        }
         if (day_working(&g->day,who)) {
             w->venue = work_venue(&g->day,who);
             if (!day_work_enter(&g->day,who)) start_exit(g,who);
@@ -1851,7 +1855,7 @@ static bool beach_free(const Game *g, int who)
         !(g->panel == DESTINATION_PANEL && g->destination.mode == DEST_BROWSE)))) return false;
     // Leave ready pickups and their participants in town until collection.
     if (!stroll_free(g,who) || encounter_holds(g,who) || (who == KRABS && g->coin.left) ||
-        d->work[who].phase != WORK_IDLE || day_trip(d,who) >= 0 ||
+        day_errand(d,who)->phase != WORK_IDLE || day_trip(d,who) >= 0 ||
         (d->school.members & (1<<who)) || (who < MOMENT_BONUS_SHIFT && (d->moments & (1<<who))) ||
         (who == SPONGEBOB && (d->leash.kind || d->work[SANDY].phase == WORK_SPAR_READY)) ||
         (who == PLANKTON && d->lab_ticks) || (who == LARRY && d->beach.kind) ||
@@ -1971,7 +1975,7 @@ static void advance(Game *g, int who, int trip, bool working)
         // pauses and leave any pending rent trip queued until the job ends.
         if (!w->remaining) w->rest = 0;
     } else if (w->phase == STROLL && !w->elapsed && (working || g->day.visits[who] < 0) &&
-        (!w->rest || (working ? !g->day.work[who].ticks && !w->outing_wait : g->day.visits[who] == -1)))
+        (!w->rest || (working ? !day_errand(&g->day,who)->ticks && !w->outing_wait : g->day.visits[who] == -1)))
         commute(g,who);
     if (w->phase == RETURN_HOME && !w->remaining && w->more_hops) commute(g,who);
     if (who == PLANKTON && w->phase == RETURN_HOME && !w->elapsed) {
@@ -2093,7 +2097,7 @@ void walk_step(Game *g, int ticks)
                 g->panel != SCHOOL_PANEL && g->panel != WORKSHOP_PANEL && g->panel != POLICE_PANEL &&
                 g->panel != DESTINATION_PANEL && g->panel != LEASH_PANEL && g->panel != OUTING_PANEL &&
                 g->panel != MUSEUM_PANEL && g->panel != COOKOFF_PANEL && g->panel != ALLOWANCE_PANEL &&
-                g->panel != CINEMA_PANEL && g->panel != JAIL_PANEL);
+                g->panel != CINEMA_PANEL && g->panel != JAIL_PANEL && g->panel != SEASON_PANEL);
     for (int tick = 0; tick < ticks; ++tick) {
         if (g->lagoon_walker && !beach_free(g,g->lagoon_walker-1)) g->lagoon_walker = 0;
         if (g->day.lagoon.phase == LAGOON_RETURN)
@@ -2187,7 +2191,7 @@ void walk_step(Game *g, int ticks)
                 continue;
             }
             if (w->at_work) {
-                if (g->day.work[i].phase != WORK_INSIDE) start_exit(g,i);
+                if (day_errand(&g->day,i)->phase != WORK_INSIDE) start_exit(g,i);
                 continue;
             }
             if (w->lifting && w->phase != EXIT_HOUSE) {
@@ -2269,6 +2273,10 @@ void walk_step(Game *g, int ticks)
             if (outing_busy(&g->day,i)) {
                 ++w->outing_delay;
                 if (++w->outing_wait >= TRIP_LIMIT) cancel_outing(g);
+                continue;
+            } else if (heading_home(g,i)) {
+                // Nothing to call off: the job has begun. Without a way through they are just home.
+                if (++w->outing_wait >= TRIP_LIMIT) enter_venue(g,i,day_home_lot(i));
                 continue;
             } else if (working) {
                 if (++g->day.work[i].ticks < TRIP_LIMIT) continue;

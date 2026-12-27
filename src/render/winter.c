@@ -12,7 +12,8 @@
 // Frames of each clip in stan.rig. 44 frames of his walk take him one tile, so
 // .68 tiles a second is the supplied speed.
 static const int stan_frames[STAN_CLIPS] = {50,60,50,50,50,38};
-enum { STAN_STRIDE = 44, STAN_FADE = 5 };
+enum { STAN_STRIDE = 44, STAN_FADE = 5, STAN_VANISH = 24 };
+#define STAN_PACE (.68f/SIM_HZ)
 
 // The shooter's clip: three pumps, two harder ones, the shot and its recoil.
 enum { PUMP = 30, LOAD_LOOP = 2*PUMP, WIND_UP = 3*PUMP, LAUNCH = WIND_UP+SHOT_TICKS, CLIP_END = 170 };
@@ -44,6 +45,38 @@ static void gesture(Winter *w)
 
 void shooter_fire(Winter *w) { w->firing = true; }
 
+void stan_send(Winter *w, Vector2 from, Vector2 post, bool left)
+{
+    if (!w->visitor || from.x != w->position.x || from.y != w->position.y) {
+        w->position = w->last = from;
+        w->faint = 1;
+    }
+    w->visitor = w->guided = true;
+    w->leaving = false;
+    w->post = post;
+    w->post_left = left;
+}
+
+bool stan_ready(const Winter *w)
+{
+    return !w->guided || (w->position.x == w->post.x && w->position.y == w->post.y);
+}
+
+static void guide_stan(Winter *w)
+{
+    const float fade = 1.f/STAN_VANISH;
+    if (w->leaving) {
+        w->faint += fade;
+        if (w->faint >= 1) w->visitor = w->guided = w->leaving = false;
+        return;
+    }
+    w->faint = fmaxf(0,w->faint-fade);
+    if (!w->guided || stan_ready(w)) return;
+    Vector2 way = {w->post.x-w->position.x,w->post.y-w->position.y};
+    float far = hypotf(way.x,way.y), part = far > STAN_PACE ? STAN_PACE/far : 1;
+    w->position = part < 1 ? (Vector2){w->position.x+part*way.x,w->position.y+part*way.y} : w->post;
+}
+
 static void walk_stan(Winter *w)
 {
     Vector2 v = {w->position.x-w->last.x,w->position.y-w->last.y};
@@ -56,6 +89,7 @@ static void walk_stan(Winter *w)
     w->stride = fmodf(w->stride+w->speed,(float)stan_frames[STAN_WALK]);
     w->weight = fminf(1,fmaxf(0,w->weight+(walking ? .22f : -.16f)));
     if (walking && v.x != v.y) w->left = v.x < v.y;
+    else if (!walking && w->guided) w->left = w->post_left;
     w->idle_ticks = (w->idle_ticks+1)%stan_frames[STAN_IDLE];
     gesture(w);
 }
@@ -77,7 +111,12 @@ static void work_shooter(Winter *w)
 void winter_step(Winter *w)
 {
     w->flurry = fminf(1,fmaxf(0,w->flurry+(w->snow ? 1.f : -1.f)/FLURRY_TICKS));
+    if (w->visitor) guide_stan(w);
     walk_stan(w);
+    if (w->due > 0 && !w->firing && stan_ready(w)) {
+        --w->due;
+        shooter_fire(w);
+    }
     work_shooter(w);
     if (shooter_launched(w)) stan_act(w,STAN_CHEER);
 }

@@ -32,6 +32,7 @@ static const char *busy(const Game *g, int who)
     if (d->work[who].phase == WORK_READY)
         return who == JUDY ? "Collect Judy's bun reward first" : "Collect the Jellyfish Dance reward first";
     if (trip >= 0 && !d->trips[trip].ticks) return "Collect the catch first";
+    if (season_task(d,who)) return TextFormat("%s: %s",resident_names[who],season_busy(g,who));
     const char *reason = "busy";
     if (g->meals[who].left) reason = "eating";
     else if (g->receiving[who].left) reason = "enjoying a gift";

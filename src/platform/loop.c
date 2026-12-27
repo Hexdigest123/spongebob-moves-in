@@ -429,6 +429,8 @@ int run_game(void) {
       if (game.quit)
         break;
       local_clock(&game);
+      if (writable && game.mode == STORY)
+        season_opened(&game);
       focused = IsWindowFocused() && !IsWindowMinimized();
       view = window_view(&game);
       timer_changed = diagnostics = false;
@@ -463,6 +465,7 @@ int run_game(void) {
       // Walking and visits use active time, independent of production speed.
       int shore_pause = shore_reaction(&game);
       mood_step(&game, ticks);
+      season_live(&game, ticks, pending_movies != 0);
       animate_steps(&game, ticks);
       if (before.builder && !game.day.builder)
         editor_message(&game, "Patrick needs an open spot beside the site. "
@@ -561,7 +564,7 @@ int run_game(void) {
       else if (!enjoying_meal(&game, SANDY) && !enjoying_meal(&game, SPONGEBOB))
         game.spar_ticks += ticks;
       // Phrases and repetitions follow active seconds even at 20x.
-      bool parade = game.day.work[SQUIDWARD].phase == WORK_OUTSIDE &&
+      bool parade = parading(&game, SQUIDWARD) &&
                     !game.meals[SQUIDWARD].left && !game.clarinet_left;
       game.parade_ticks =
           parade ? (game.parade_ticks + ticks) % PARADE_PHRASE : 0;
@@ -587,6 +590,8 @@ int run_game(void) {
         if (before.school.ticks && !game.day.school.ticks)
           game.cue = CUE_READY;
         if (before.lab_ticks > 0 && game.day.lab_ticks < 0)
+          game.cue = CUE_READY;
+        if (season_became_ready(&before, &game.day))
           game.cue = CUE_READY;
         for (int i = 0; i < JOB_COUNT; ++i)
           if (before.kitchen.jobs[i].ticks && !game.day.kitchen.jobs[i].ticks)

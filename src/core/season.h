@@ -47,7 +47,8 @@ typedef struct {
 typedef struct { int count, kind; } SeasonReward;
 
 typedef struct {
-    const char *name, *currency;
+    const char *name, *opening; // What the town hears when it starts
+    const char *units[2];       // Its currency: one, and more
     int opens, closes;    // MMDD, both days included. An event may run past New Year.
     int resident;         // Has to live here before it starts.
     const SeasonTask *tasks;

@@ -82,6 +82,7 @@ static const char *busy(const Game *g, int who)
     if (who == PATRICK && d->builder) return "Building";
     if (d->work[who].phase == WORK_READY || d->work[who].phase == WORK_SPAR_READY)
         return "Claim job";
+    if (season_task(d,who)) return season_busy(g,who);
     if (!resident_available(g,who) || day_working(d,who) ||
         (who != PUFF && !school_guest(d,who))) return "Busy";
     return NULL;

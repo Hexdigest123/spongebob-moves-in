@@ -268,12 +268,45 @@ players place, move and put away prizes for free: on the map, on outer City
 land and on boardwalk planks. The first copy won is placed first. A town
 holds 64 prizes (`PRIZE_LIMIT`). As none ever leaves the list, `prize_win`
 returns false from then on, and the event has to give something else.
-No event hands out prizes yet. To add a kind, give it a footprint, name and
+To add a kind, give it a footprint, name and
 picture in `src/catalog.c` and a row in `src/core/prize_kinds.c`.
 `catalog_flippable` or `catalog_rotatable` decides whether it can be turned.
 It can't be anything the Story sells, which `tests/catalog_test.c` checks.
 Tests of the list define their own `prize_kinds`, so keep that file down to
 the table.
+
+**Patrick's Holiday Decorations (HEX-285, HEX-305):** a winter event from
+December 1 to January 6 by the computer's date. It starts once Patrick lives
+in town. Snow falls, and the Holidays button below Home opens the event's
+panel with 17 goals that tell the supplied story. At goal 8 the player puts
+the free Bottle Shooter on any clear spot, and Stan comes to look after it.
+Move works on it like on any building. Click the shooter to launch every
+bottle it has loaded, or Stan to open the panel. From goal 9 on, Holiday
+Spirit Bottles come from:
+
+| Source | Takes | Bottles | Coins | XP |
+|---|---|---:|---:|---:|
+| Bottle Shooter, holds 8 | 10 min each | 1 each | 6 each | 1 each |
+| Hot cocoa, holiday TV or time off at home | 45 min | 5 | 50 | 11 |
+| Spread Holiday Spirit! in the streets | 60 min | 7 | 65 | 14 |
+| The jobs of goals 11 and 13–16, once each | 4–24 min | 42 in all | 65–120 | 14–30 |
+
+SpongeBob, Patrick and Squidward do these jobs, each one at a time. Squidward
+spreads spirit only after goal 16. Shooter and jobs run in real time, also at
+20×, because the calendar doesn't run any faster either. Goal 4 counts ten
+pieces of Toast, Jellied Toast, Sponge Cake Square Bake or Banana Banana
+Bread when they're picked up and pays 250 coins and 25 XP. Goal 12 counts 25
+driftwood. Goals 1, 2 and 15 earn an outfit. From goal 11 the story waits for
+Squidward's home, while bottles and gifts go on.
+
+Ten gifts follow at 60, 120 … 600 bottles and four more at 720, 840, 960 and
+1,080. Click one on the track to take it to B → Decor → Storage. With two
+visits a day of half an hour, a simulated town has ten gifts on day 11 and
+all fourteen on day 19. After January 6 the goals, the shooter, Stan and the
+snow are gone. Running jobs finish and wait for pickup, loaded bottles count
+and gifts that were reached go to storage by themselves. What was won stays.
+The event returns each December with a new counter and new goals. Changing
+the computer's date never pays anything twice.
 
 **Wishes:** drag a matching meal from the left tray onto a hungry
 resident or their white wish cloud. Click a resident for a brief hint; click
@@ -1445,6 +1478,14 @@ prize in the order they were won: kind, x, y, facing (0–3) and placed (0 or
 placed one like any other building. The first prize on outer land turns
 `BBC2` into `BBC3`. A save that would lose a prize or change its kind is
 refused.
+`SEAS` holds 25 signed LE32 fields: event (1 is winter), the date its window
+opened (YYYYMMDD), over (0 or 1), currency, a mask of claimed rewards, goal
+(from 0), told, progress on that goal, then placed, x, y, pieces loaded and
+ticks to the next one for its building, then job (from 1, 0 for none), phase
+and ticks for each of four jobs. A mask of owed rewards per event follows, up
+to the last one that isn't zero. Only a town that has had an event carries
+this part. Jobs, goals and rewards are saved by their place in
+`src/core/season_table.c`, so append there and never reorder.
 Long assignment timers retain their original units on disk. Convert the
 remaining fraction to desktop ticks on load, rounding up. Reverse the
 conversion on save, rounding down. This preserves existing progress and
@@ -2378,8 +2419,10 @@ product 14. `Resources.csv` lists kelp as non-consumable with Reward Gold 38.
 
 | What to find | Path | Linear |
 |---|---|---|
-| Prizes: the list, storage, placing and `PRIZ` | `src/core/{prizes.h,prizes.c,prize_kinds.c,day.h,day.c,day_parts.c,city.c,city_save.c,town.h}`, `src/{story.c,pennants.c,city_menu.c,game.h}`, `src/render/town.c`, `src/ui/{neighborhood,decor,menus,city}.c`, `tests/{prizes,prizes_play,prizes_render,catalog}_test.c`, `CMakeLists.txt`, `packaging/controls.txt`, `docs/progression.html` | HEX-285, HEX-324 · In a Town, placed prizes stand between the trees and the lights. `prize_index` and `prize_slot` convert between the list and the Town. Placed ones have City IDs 4032–4095. Actions name a prize by `PRIZE_OFFER` plus its slot. Rules: a full list, outer land, planks, doorsteps, reloads and damaged files. Play: storage pages, placing and the panel at four window shapes, clearing, roads and walkers. Render: a hidden window. Without a display CTest reports the last two as skipped. Review with `prizes_render_test --pictures FOLDER` or `--time WIDTH HEIGHT`. |
-| Winter event in the street: decorations, Stan, bottle shooter and snow | `src/render/{winter.h,winter.c,actors.c,art.h,sprites.c,town.c,shadows.c,lighting.c,signage.c}`, `src/{catalog.h,catalog.c,game.h,editor.c}`, `src/ui/menus.c`, `assets/desktop/{bottle-shooter.png,rigs/stan.rig,rigs/bottle-shooter.rig}`, `tools/{bottle_shooter.py,rigs/export.py}`, `tests/{winter_render,catalog,decor}_test.c`, `CMakeLists.txt`, `docs/runtime-assets.tsv`. Sources under "Winter decorations" below. | HEX-305 · Kinds `WINTER_PLANT_2` to `BOTTLE_SHOOTER`. `Game.winter` holds what shows. The rules set `snow`, `visitor`, `position` and `loading` and call `shooter_fire`; `animate_steps` runs `winter_step` once a tick. All zero is a town without the event, and none of it is saved. Stan and the shooter are posed once per frame in sheets of their own. The shooter's sheet takes the place of its still picture, so picking, shadow and outline need nothing extra. Its bottle is drawn separately and leaves every view. `draw_snow` works out each flake from its place in town and the clock and stores nothing. `Definition.foot` says how far a piece stands from the middle of its picture; `foot_across` turns it with the facing. A `Pane` with a color is a small light of its own. `season_pages` in `src/catalog.c` holds one list of kinds per season for the Sandbox tab. The CTest compares pictures in a hidden window and is skipped without a display. Review with `winter_render_test --pictures FOLDER` or `--clip FOLDER`. |
+| Prizes: the list, storage, placing and `PRIZ` | `src/core/{prizes.h,prizes.c,prize_kinds.c,day.h,day.c,day_parts.c,city.c,city_save.c,town.h}`, `src/{story.c,pennants.c,city_menu.c,game.h}`, `src/render/town.c`, `src/ui/{neighborhood,decor,menus,city}.c`, `tests/{prizes,prizes_play,prizes_render,catalog}_test.c`, `CMakeLists.txt`, `packaging/controls.txt`, `docs/progression.html` | HEX-285, HEX-324 · In a Town, placed prizes stand between the trees and the lights, after the building of a running event. `prize_index` and `prize_slot` convert between the list and the Town. Placed ones have City IDs 4032–4095. Actions name a prize by `PRIZE_OFFER` plus its slot. Rules: a full list, outer land, planks, doorsteps, reloads and damaged files. Play: storage pages, placing and the panel at four window shapes, clearing, roads and walkers. Render: a hidden window. Without a display CTest reports the last two as skipped. Review with `prizes_render_test --pictures FOLDER` or `--time WIDTH HEIGHT`. |
+| Events of a season: calendar, goals, jobs, counter, rewards and `SEAS` | `src/core/{season.h,season.c,season_table.c,day.h,day.c,day_parts.c,work.c,finds.c,branch_jobs.c,city.c,city_save.c}`, `tests/season_test.c`, `CMakeLists.txt` | HEX-285, HEX-305 · Everything that is special to one event is in `season_table.c`. For the next one add a `SeasonId`, its row in `season_defs`, its scenes in `season_scene` (`src/dialogue_lines.c`) and its pictures in `looks` (`src/ui/season.c`). The date comes in as an argument. An event is known by the date its window opened, and the next one has to open later. Only a date after the last day ends an event. `season_run` takes real ticks, whatever the town's speed. A resident's job is in `day_errand`, which returns `work` for everyone without one. In a Town the building stands between the trees and the prizes, with City ID `SEASON_ID`. Rewards that `prize_win` refuses stay owed and are tried again. The test plays whole winters with two visits a day. |
+| Winter event in the running town: start, end, Stan, scenes, panel and button | `src/{story_season.c,story.c,editor.c,editor.h,game.h,dialogue.h,dialogue_lines.c,pickups.h}`, `src/ui/{season,menus,dialogue,pickups,activities,wishes,work,construction,fields,fishing,leash,museum,outings,school,tiki}.c`, `src/ui/widgets.h`, `src/render/{winter.h,winter.c,walk.c,town.c,actors.c,art.h,sprites.c,lighting.c,jellies.c,encounters.c,bubble_ride.c}`, `src/platform/{loop,input,mixer}.c`, `tests/{season_play,pantry}_test.c`, `CMakeLists.txt`, `packaging/controls.txt`, `docs/{runtime-assets.tsv,progression.html}`. Sources under "Winter event" below. | HEX-285, HEX-305 · `season_opened` runs once when a town opens, `season_live` every tick before `animate_steps`. An event starts and ends only without an open panel, tool, drag or arrival. Each goal opens with a scene, which counts as told once it was read or skipped. It waits for messages, banners, flying bottles and every resident it needs. The player is paid on the click; `Winter.due` holds the bottles that still have to fly. Stan stands at the crank, or on another free side, and walks in along the longest open lane. An indoor job's clock runs while the resident still walks home (`heading_home`). The play test clicks through the real menus, reads every state of the panel in a hidden window and is skipped without a display. Review with `season_play_test --pictures FOLDER` or `--clip FOLDER`. The pantry test clicks all 946 pickups of the fullest City in the middle of the event. |
+| Winter event in the street: decorations, Stan, bottle shooter and snow | `src/render/{winter.h,winter.c,actors.c,art.h,sprites.c,town.c,shadows.c,lighting.c,signage.c}`, `src/{catalog.h,catalog.c,game.h,editor.c}`, `src/ui/menus.c`, `assets/desktop/{bottle-shooter.png,rigs/stan.rig,rigs/bottle-shooter.rig}`, `tools/{bottle_shooter.py,rigs/export.py}`, `tests/{winter_render,catalog,decor}_test.c`, `CMakeLists.txt`, `docs/runtime-assets.tsv`. Sources under "Winter decorations" below. | HEX-305 · Kinds `WINTER_PLANT_2` to `BOTTLE_SHOOTER`. `Game.winter` holds what shows. The rules set `snow`, `loading` and `due` and send Stan to his post with `stan_send`; `animate_steps` runs `winter_step` once a tick. All zero is a town without the event, and none of it is saved. Stan and the shooter are posed once per frame in sheets of their own. The shooter's sheet takes the place of its still picture, so picking, shadow and outline need nothing extra. Its bottle is drawn separately and leaves every view. `draw_snow` works out each flake from its place in town and the clock and stores nothing. `Definition.foot` says how far a piece stands from the middle of its picture; `foot_across` turns it with the facing. A `Pane` with a color is a small light of its own. `season_pages` in `src/catalog.c` holds one list of kinds per season for the Sandbox tab. The CTest compares pictures in a hidden window and is skipped without a display. Review with `winter_render_test --pictures FOLDER` or `--clip FOLDER`. |
 | Outfits: names, owners, earned and worn, and the optional save parts (BBF1) | `src/core/{outfits.h,outfits.c,day_parts.c,day_codec.h,day_save.c,day.h,day.c}`, `tests/outfits_test.c`, `CMakeLists.txt` | HEX-279 · Outfit numbers are saved as bits, so append new ones. The two hero costumes aren't in the list. `OUTF` holds the owned and the worn mask. |
 | Frank, Martha and Tommy: homes, wishes, rent, jobs and BBEE | `src/core/{day.h,day.c,day_codec.h,day_save.c,city_save.c,preferences.c,gifts.c,work.c}`, `src/{catalog.h,catalog.c,game.h,story.c}`, `src/render/{actors,destination_land,encounters,lighting,meal,mood,rig_mood,sprites,town,walk}.c`, `src/ui/{activities,dialogue,level,museum,neighborhood,passport,pickups,school,tasks,title,work}.c`, `tests/{households,progression,pantry,signed_day}_test.c`, `tests/pots.h`, `CMakeLists.txt`, `docs/{runtime-assets.tsv,progression.html}`, `packaging/controls.txt`. Source `assets/moves-in/source/obb/assets/Spreadsheets/export/{CharacterBuildings,Units,Wishtables,Tasks}.csv`: buildings 9009, 9006 and 9000, units 3033, 3032 and 3030, tables 26, 25 and 23, tasks 56, 62 and 74. Story-only kinds, lots 52–54. `is_household` covers all three. Only the Krabby Patty of Martha's table exists here, so `preferences.c` names four stand-ins. `households_test` also saves older towns and compares every byte with the build before the homes. | HEX-297 |
 | Gene Scallops, shared Reef Cinema, Brainstorm puns and BBEC | `src/core/{day.h,day.c,day_save.c,work.c,preferences.c}`, `src/{game.h,story.c,platform/input.c}`, `src/render/{town.c,walk.c}`, `src/ui/{cinema.c,widgets.h,activities.c,level.c,menus.c,neighborhood.c,passport.c,pickups.c,title.c,wishes.c,work.c}`, `tests/{gene,gene_walk,cinema,outings,day_save,preferences,requests,story,police,lagoon_guest}_test.c`, `CMakeLists.txt`, `docs/progression.html`, `packaging/controls.txt`. Source `assets/moves-in/source/obb/assets/Spreadsheets/export/{CharacterBuildings,Units,Wishtables,Tasks}.csv`, building 1007, unit 3011, table 5, task 50. The four-hour source job takes one hour on desktop. | [HEX-291](https://linear.app/hexdigest/issue/HEX-291) |
@@ -2703,6 +2746,7 @@ independent of the C game.
 | Landmarks (HEX-200, HEX-202, HEX-204, HEX-206–208, HEX-212) | `shared/frames/building/{WishingWell,GoldenSpatula}.png`, `shared/obb/object-icons/GloveWorldBalloon_Portrait.png`, `shared/frames/obj_portraits/{FlyingDutchmanStatue,Rocket}.png`, `shared/frames/debrisdeco/{SpongeBuckStatue,JellyHivePremium}.png` |
 | Beach & fun (HEX-201, HEX-203, HEX-205, HEX-209–211) | `shared/frames/debrisdeco/{LifeGuardTower,BeachUmbrella,MusselBeachSign,MM_KrabbyPattyStatue,BB_KrabbyPattyStatue,Jukebox}.png` |
 | Winter decorations (HEX-305) | `shared/frames/debrisdeco/{WintryPlantlife2,WintryPlantlife5,CandyCaneArch,StacksOfGifts2,SnowSnorkeler,GarlandWrappedPole,LawnReindeer,Nutcracker2,Nutcracker1,ChristmasTreeWithStarfish,StacksOfGifts3,LargeSnowGlobe,NutcrackerPlankton}.png`, `characters/patrick/frames/debrisdeco/PatricksSantaTrap.png`, `shared/effects/FX_snow_flake.png`. Sizes, click boxes and turning are in `Decorations.csv`, DIDs 20074–20114. |
+| Winter event (HEX-305) | `shared/frames/SpongebobUI/{HolidayWishes_UI,MysteryItem,Xmas14_MenuButton3,Xmas_Lights_Snow_Header}.png`. `source/obb/assets/Spreadsheets/export/`: `Events.csv` 3, `EventItems.csv` rows of event 3, `Tasks.csv` 294–440, `Dialogs.csv` for quests 2800–2850. Texts `!!QUEST_ID28…`, `!!CONDITION_ID28…` and `!!EVENT_…XMAS_2014` in `data/localization-data/EN_Sheet1.xml`. |
 | Atlas lookup | `catalog/frames.tsv` · 1,664 extracted frames; other rows link to standalone images or full sheets. Preserve trim offsets in atlas JSON. |
 | Animation and Unity objects | `characters/<slug>/animations/`, `shared/animations/`, `catalog/unity-objects.tsv`. Native keys resolve in `source/obb/assets/bin/Data/`. Two decoration exports represent infinite tangent values as strings. |
 | Game tables | `source/obb/assets/Spreadsheets/export/` · start with `Units.csv`, `Costumes.csv`, `CharacterBuildings.csv`, `Recipes.csv`, `Resources.csv`, `Sound.csv` |
@@ -2760,7 +2804,7 @@ for decoded objects and appends the frame name for individual atlas crops.
 | Far future: what arrives with Kevin the Sea Cucumber? | King Jellyfish roams above Bikini Bottom and randomly zaps outdoor residents. Plan a reusable flying-character system with air-to-ground targeting, a King Jellyfish model and zap animation, and individual zapped models that recover and resume their activities. | [HEX-93](https://linear.app/hexdigest/issue/HEX-93) · Kevin sources HEX-50, rigs HEX-73 |
 | Far future: who else uses flight and targeting? | The Flying Dutchman and his ghost ship roam the sky and scare random residents. Plan scared models and recovery. Supplied references: `assets/moves-in/shared/frames/obj_portraits/{FlyingDutchmanStatue,GhostShip}.png` and the scared portraits under `assets/moves-in/characters/{spongebob,mr-krabs}/obb/portraits/`. | [HEX-94](https://linear.app/hexdigest/issue/HEX-94) |
 | Far future: what do reactions drop? | One weighted roll per successful zap, scare or other eligible encounter. Gold coins, tomatoes, ketchup, salads and Krabby Patties drop at the resident’s feet. A Krabby Patty must be much rarer than a tomato. Use town balances and inventory in `src/core/day.c` and `src/core/production.h`, with `src/ui/pickups.c` for collection. | [HEX-95](https://linear.app/hexdigest/issue/HEX-95) |
-| Later stage: seasonal events and special locations | Account for all 66 profiles in `assets/moves-in/catalog/cast.tsv`, including Halloween and holiday visitors, event-only stories and location-specific encounters. | [HEX-96](https://linear.app/hexdigest/issue/HEX-96) |
+| Later stage: seasonal events and special locations | Account for all 66 profiles in `assets/moves-in/catalog/cast.tsv`, including Halloween visitors, event-only stories and location-specific encounters. Stan and the winter event are playable. | [HEX-96](https://linear.app/hexdigest/issue/HEX-96) |
 | Where do we verify a whole gameplay session? | `tests/` and desktop playtests | HEX-30, HEX-31 |
 | Which hosted checks and policies remain? | Require the two platform checks and Verified downloads on protected `staging` and `main`. Stable releases also require HEX-31 and HEX-310. | HEX-492–493, HEX-495–496 |
 

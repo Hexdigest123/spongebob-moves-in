@@ -1,13 +1,16 @@
 #ifndef TOWN_DIALOGUE_H
 #define TOWN_DIALOGUE_H
 
-#include "core/day.h"
+#include "core/season.h"
 #include "render/mood.h"
 
 enum { TALK_INTRO, TALK_PINEAPPLE, TALK_COOK, TALK_DAVE, TALK_LUNCH,
-       TALK_BAKERY, TALK_LAND, TALK_CLEAR, TALK_KAREN, TALK_PEARL, TALK_COUNT };
-enum { KAREN_SPEAKER = RESIDENT_COUNT };
+       TALK_BAKERY, TALK_LAND, TALK_CLEAR, TALK_KAREN, TALK_PEARL,
+       // One for each goal of the winter event, one after the last goal and two farewells.
+       TALK_WINTER, TALK_WINTER_WON = TALK_WINTER+17, TALK_WINTER_END, TALK_WINTER_SHORT, TALK_COUNT };
+enum { KAREN_SPEAKER = RESIDENT_COUNT, STAN_SPEAKER };
 typedef struct { int who, face; const char *text; } StoryLine;
 const StoryLine *story_line(int scene, int index);
+int season_scene(const FirstDay *day); // What the event has to say next, or -1
 
 #endif

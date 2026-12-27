@@ -129,6 +129,10 @@ void workshop_panel(Ui *ui);
 void police_panel(Ui *ui);
 void fields_chase(Ui *ui, TownCamera camera);
 void work_panel(Ui *ui);
+void season_panel(Ui *ui);
+void season_button(Ui *ui);
+Rectangle season_button_box(void);
+UiImage season_unit(const FirstDay *day); // What its currency looks like
 void cinema_panel(Ui *ui);
 void jail_panel(Ui *ui);
 void outing_panel(Ui *ui);

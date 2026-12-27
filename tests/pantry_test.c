@@ -3333,6 +3333,52 @@ static void panned_harvest(Ui *ui, Viewport window, const Action *hits, Rectangl
     restore_shops(old,MOVES);
 }
 
+// The same harvest in the middle of an event: a full launcher adds a bubble, and
+// the event's button takes a piece of the street.
+static void holiday_harvest(Ui *ui, Viewport window, const Action *hits, Rectangle *boxes, int n)
+{
+    FirstDay *d = &game.day, before = *d;
+    // Only the top of it reaches into the view, like the homes of the last residents.
+    Cell yard = {-1,-1};
+    for (int sum = 64; sum < 68 && yard.x < 0; ++sum)
+        for (int x = 28; x <= 40; ++x) {
+            Object o = {BOTTLE_SHOOTER,x,sum-x};
+            if (city_check_story(game.city,&game.town,o,-1,0) == PLACE_OK) yard = (Cell){o.x,o.y};
+        }
+    CHECK(yard.x >= 0);
+    d->season = (Season){.id=SEASON_WINTER,.opened=20261201,.goal=16,.told=1,.count=1066,
+                         .placed=1,.x=yard.x,.y=yard.y,.loaded=8};
+    CHECK(day_valid(d) && day_town(d,&game.town) && city_sync_story(game.city,&game.town));
+    story_deselect(&game);
+    game.camera.center = project(18.75f,17.25f);
+    for (int banner = 1; banner >= 0; --banner) {
+        game.discovery_ticks = banner ? 5*SIM_HZ : 0;
+        for (int menu = 0; menu < 2; ++menu) {
+            if (menu) pin_from_street(window);
+            CHECK(game.activity_open == (menu == 1) && pickup_targets(ui,boxes) == n+1);
+            check_toast(ui,boxes,n+1);
+            int launcher = -1;
+            for (int i = 0, k = 0; i <= n; ++i) {
+                Action hit = pickup_hit(window,boxes,i);
+                CHECK(!CheckCollisionCircleRec(center(boxes[i]),boxes[i].width/2,season_button_box()));
+                if (hit.type == ACT_SEASON_LAUNCH) {
+                    CHECK(launcher < 0);
+                    launcher = i;
+                    continue;
+                }
+                CHECK(hit.type == hits[k].type && hit.value == hits[k].value);
+                ++k;
+            }
+            CHECK(launcher >= 0);
+            Rectangle b = season_button_box();
+            CHECK(pixel_hit(window,(Vector2){b.x+b.width/2,b.y+44}).type == ACT_SEASON);
+            story_deselect(&game);
+        }
+    }
+    *d = before;
+    CHECK(day_town(d,&game.town) && city_sync_story(game.city,&game.town));
+}
+
 static void seven_layouts(Ui *ui, Viewport window, Action *hits, Rectangle *boxes, SevenTown size)
 {
     FirstDay *d = &game.day;
@@ -3470,6 +3516,7 @@ static void seven_layouts(Ui *ui, Viewport window, Action *hits, Rectangle *boxe
         } else CHECK(city_branch_move(game.city,&game.town,id,previous,0));
     }
     if (size.targets == 646) panned_menu(ui,window,hits,boxes,size);
+    if (size.homes) holiday_harvest(ui,window,hits,boxes,size.targets);
     for (int i = 0; i < WORKERS; ++i) d->work[workers[i]] = (IndoorJob){0};
     d->kitchen = before;
     story_deselect(&game);

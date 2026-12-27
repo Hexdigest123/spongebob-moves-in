@@ -568,7 +568,7 @@ void mixer_update(Mixer *mixer, const Game *game, bool focused, float dt)
                         effects[j ? CUE_SPRITZ : CUE_FLOWERS].trim * gain);
         }
     }
-    bool parade = game->day.work[SQUIDWARD].phase == WORK_OUTSIDE &&
+    bool parade = parading(game,SQUIDWARD) &&
                   !game->meals[SQUIDWARD].left && game->parade_ticks < CLARINET_TICKS;
     float wind = .32f * volume;
     if (parade && !game->clarinet_left) {

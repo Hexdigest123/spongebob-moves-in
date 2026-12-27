@@ -861,6 +861,7 @@ Action menus(const Game *game, const Art *art, bool draw)
         if (game->tool == BROWSE) {
             hud = story_hud(&ui);
             finds_button(&ui);
+            season_button(&ui);
         }
     }
     town_sign(&ui);
@@ -938,6 +939,7 @@ Action menus(const Game *game, const Art *art, bool draw)
         case DAILY_PANEL: daily_panel(&ui); break;
         case FISH_PANEL: fishing_panel(&ui); break;
         case WORK_PANEL: work_panel(&ui); break;
+        case SEASON_PANEL: season_panel(&ui); break;
         case CINEMA_PANEL: cinema_panel(&ui); break;
         case JAIL_PANEL: jail_panel(&ui); break;
         case OUTING_PANEL: outing_panel(&ui); break;
@@ -968,7 +970,7 @@ Action menus(const Game *game, const Art *art, bool draw)
         case CONSTRUCTION_PANEL: construction_panel(&ui); break;
         default: break;
         }
-        toast(&ui,game->panel == SCHOOL_PANEL || game->panel == CITY_PANEL ? 658 : 5);
+        toast(&ui,game->panel == SCHOOL_PANEL || game->panel == CITY_PANEL || game->panel == SEASON_PANEL ? 658 : 5);
         level_banner(&ui,690);
     }
     if (game->mode == STORY && (game->panel == PRODUCTION_PANEL || game->panel == PLANT_PANEL ||
@@ -977,7 +979,8 @@ Action menus(const Game *game, const Art *art, bool draw)
                                game->panel == MUSEUM_PANEL || game->panel == COOKOFF_PANEL ||
                                game->panel == ALLOWANCE_PANEL || game->panel == CINEMA_PANEL || game->panel == JAIL_PANEL ||
                                game->panel == DAILY_PANEL || game->panel == PASSPORT_PANEL ||
-                               game->panel == HOUSE_PANEL || game->panel == HOUSES_PANEL))
+                               game->panel == HOUSE_PANEL || game->panel == HOUSES_PANEL ||
+                               game->panel == SEASON_PANEL))
         pickup_effects(&ui);
     if (game->drag_food >= 0 && game->panel == NO_PANEL) meal_overlay(&ui);
     return ui.act;

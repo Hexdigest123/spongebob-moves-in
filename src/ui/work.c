@@ -186,6 +186,7 @@ static const char *busy_reason(const Game *g, int who)
     if (outing_busy(day,who)) return outing_defs[day->outing.kind].name;
     if (contest_member(day,who)) return "Grill contest";
     if (allowance_member(day,who)) return "Weekly allowance";
+    if (season_task(day,who)) return season_busy(g,who);
     if (day_working(day,who)) return "dancing";
     if (day->work[who].phase == WORK_READY) return "dance reward ready";
     if (day->visits[who] || !resident_available(g,who)) return "visiting home";
@@ -249,7 +250,7 @@ void work_panel(Ui *ui)
                       (Action){stash ? ACT_STASH_CLAIM : ACT_WORK_CLAIM,who},room && !full);
     } else if (who == SPONGEBOB && day_sparring(day)) {
         ui_bar_button(ui,UI_BLUE,button,"Sparring with Sandy",(Action){ACT_SPAR_PANEL,SANDY},true);
-    } else if (day_working(day,who)) {
+    } else if (day_working(day,who) && !season_task(day,who)) {
         ui_bar_button(ui,UI_BLUE,button,g->work_return == POLICE_PANEL ? "Back to station" :
                       g->work_return == CINEMA_PANEL ? "Back to cinema" :
                       g->work_return == JAIL_PANEL ? "Back to Jail" :

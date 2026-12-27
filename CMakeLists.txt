@@ -53,7 +53,7 @@ add_library(town_play src/editor.c src/story.c src/clearing.c src/clear_brush.c 
     src/ui/beach.c src/ui/films.c src/ui/school.c src/ui/lab.c src/ui/tiki.c src/ui/tiki_cast.c
     src/ui/leash.c src/ui/lagoon.c src/ui/outings.c src/ui/finds.c src/ui/museum.c src/ui/passport.c
     src/ui/allowance.c src/ui/cinema.c src/ui/jail.c src/ui/housing.c src/city_menu.c src/ui/city.c
-    src/restaurant.c src/ui/counter.c src/pennants.c)
+    src/restaurant.c src/ui/counter.c src/pennants.c src/story_season.c src/ui/season.c)
 target_link_libraries(town_play PUBLIC town_view)
 add_executable(bikini-bottom src/main.c src/platform/smoke.c src/platform/loop.c src/platform/storage.c src/platform/mixer.c
     src/platform/input.c src/platform/intro.c)
@@ -185,7 +185,7 @@ if(BUILD_TESTING)
                   civilian_save civilian_wishes civilian_meal expansion demand city_menu
                   branches branch_jobs branch_save shake_branch_save counter_save counter_mapping branch_render
                   pennants festival festival_save boardwalk boardwalk_play boardwalk_render rides_render outfits
-                  prizes prizes_play prizes_render winter_render season)
+                  prizes prizes_play prizes_render winter_render season season_play)
         add_executable(${test}_test tests/${test}_test.c)
         if(test MATCHES "^(save_race|housing|house_walk|house_save|civilian_save|civilian_wishes|expansion|demand|branches|branch_jobs|branch_save|shake_branch_save|counter_save|counter_mapping|pennants|festival|festival_save|outfits|prizes|season)$")
             target_link_libraries(${test}_test PRIVATE town_core)
@@ -193,7 +193,7 @@ if(BUILD_TESTING)
             target_link_libraries(${test}_test PRIVATE town_play)
         elseif(test MATCHES "^(core|catalog|production|day|day_save|streets|level|fishing|quests|destinations|preferences|selling|workshop|market|orchard|drinks|elapsed|police|kelp|ticki|leash|daily|pearl|allowance|gene|manray|progression|save_recovery|city|terrain|city_route|city_stroke|signed_day|outer_save)$")
             target_link_libraries(${test}_test PRIVATE town_core)
-        elseif(test MATCHES "^(editor|story|walk|visits|traffic|mood|jellies|fish_walk|fishing_story|jelly_food|commute|work|fields|encounters|juice|decor|activities|discovery|dialogue|cinema|plankton|pantry|drumming|larry|films|school|chum|orchard_story|kelp_quest|kelp_story|gary|leash_story|tiki_guest|lagoon_guest|bubble_ride|retreat|outings|finds|icecream|requests|gifts|museum|passport|cake|station_audio|pearl_story|allowance_story|jail|good_deed|camera_sim|live_land|land_panel|landscape_city|outer_clear|clear_brush|outer_story|outer_companions|outer_render|outer_walk|civilian_house|boardwalk_play|boardwalk_render|rides_render|prizes_play|prizes_render|winter_render)$")
+        elseif(test MATCHES "^(editor|story|walk|visits|traffic|mood|jellies|fish_walk|fishing_story|jelly_food|commute|work|fields|encounters|juice|decor|activities|discovery|dialogue|cinema|plankton|pantry|drumming|larry|films|school|chum|orchard_story|kelp_quest|kelp_story|gary|leash_story|tiki_guest|lagoon_guest|bubble_ride|retreat|outings|finds|icecream|requests|gifts|museum|passport|cake|station_audio|pearl_story|allowance_story|jail|good_deed|camera_sim|live_land|land_panel|landscape_city|outer_clear|clear_brush|outer_story|outer_companions|outer_render|outer_walk|civilian_house|boardwalk_play|boardwalk_render|rides_render|prizes_play|prizes_render|winter_render|season_play)$")
             target_link_libraries(${test}_test PRIVATE town_play)
         else()
             target_link_libraries(${test}_test PRIVATE town_view)
@@ -204,5 +204,5 @@ if(BUILD_TESTING)
     endforeach()
     set_tests_properties(save_race PROPERTIES TIMEOUT 60)
     # These open a hidden window. A runner without a display skips that part.
-    set_tests_properties(boardwalk_play boardwalk_render rides_render prizes_play prizes_render winter_render PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300)
+    set_tests_properties(boardwalk_play boardwalk_render rides_render prizes_play prizes_render winter_render season_play PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300)
 endif()

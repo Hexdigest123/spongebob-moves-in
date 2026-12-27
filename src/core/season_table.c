@@ -76,7 +76,9 @@ static const SeasonReward winter_rewards[] = {
 #define LIST(list) (int)(sizeof (list)/sizeof *(list))
 const SeasonDef season_defs[SEASON_COUNT] = {
     [SEASON_WINTER] = {
-        .name = "Patrick's Holiday Decorations", .currency = "Holiday Spirit Bottles",
+        .name = "Patrick's Holiday Decorations",
+        .opening = "It's snowing in Bikini Bottom! The holidays last until January 6.",
+        .units = {"Holiday Spirit Bottle","Holiday Spirit Bottles"},
         .opens = 1201, .closes = 106, .resident = PATRICK,
         .tasks = winter_tasks, .goals = winter_goals, .rewards = winter_rewards,
         .task_count = WINTER_TASKS, .goal_count = LIST(winter_goals), .reward_count = LIST(winter_rewards),

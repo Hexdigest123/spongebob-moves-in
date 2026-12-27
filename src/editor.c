@@ -158,6 +158,7 @@ static void enter_tool(Game *game, Tool tool)
     game->selected = game->moving = game->hovered = -1;
     game->pinned = game->erasing = false;
     game->restore_lot = 0;
+    game->season_prop = false;
     game->preview_flipped = 0;
 }
 
@@ -313,6 +314,7 @@ static void back(Game *game)
     } else if (game->tool == PLACE) {
         int original = game->moving;
         bool restore = game->restore_lot != 0;
+        bool prop = game->season_prop;
         bool branch = game->branch_preview;
         enter_tool(game, BROWSE);
         if (game->pennant_moving) {
@@ -333,8 +335,8 @@ static void back(Game *game)
             game->house_moving = 0;
             game->message_time = 0;
         }
-        if (restore) {
-            game->panel = BUILD_PANEL;
+        if (restore || prop) {
+            game->panel = restore ? BUILD_PANEL : SEASON_PANEL;
             game->message_time = 0;
         }
         if (game->mode == SANDBOX) game->selected = original;
@@ -523,6 +525,10 @@ void editor_action(Game *game, Action action)
         } else if (action.type == ACT_CLOSE || action.type == ACT_TALK_SKIP || action.type == ACT_TALK_NEXT) {
             if (line) {
                 *line = 0;
+                game->dirty = true;
+            }
+            if (game->talk_scene == season_scene(&game->day)) {
+                season_told(&game->day);
                 game->dirty = true;
             }
             game->panel = game->talk_return;
