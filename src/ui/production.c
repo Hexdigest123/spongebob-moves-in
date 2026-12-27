@@ -798,7 +798,7 @@ static void gifts_footer(Ui *ui, const CityBranch *branch, int food, int slots)
     bool shared = city_second(g->city,g->station) != NULL;
     if (ui->draw) {
         DrawRectangleRounded((Rectangle){116,442,1048,112},.3f,10,UI_SEA);
-        ui_image(ui,ui->art->people[who],(Rectangle){138,450,98,94},WHITE,true);
+        ui_image(ui,ui_person(ui,who),(Rectangle){138,450,98,94},WHITE,true);
         const char *title = TextFormat("%s for %s   +%d coins   +%d XP",shared ? "Shared gift" : "Gift",
                                        resident_names[who],reward.coins,reward.xp);
         label(ui,title,514,475,540,31,UI_HONEY);

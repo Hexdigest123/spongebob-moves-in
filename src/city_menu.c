@@ -207,13 +207,13 @@ static void project_action(Game *g, const CityPage *v, Action a)
             g->cue = CUE_COLLECT;
             g->message_time = 0;
         } else {
-            if (decoration_count(g) == (size_t)day_storage_count(&g->day)) return;
+            if (!stored_pennants(g)) return;
             g->message_time = 0;
             g->cue = CUE_OPEN;
         }
         g->panel = BUILD_PANEL;
         g->build_page = STORAGE_PAGE;
-        g->storage_page = (int)((decoration_count(g)-1)/STORED_PER_PAGE);
+        g->storage_page = (int)((storage_cards(g)-1)/STORED_PER_PAGE);
     } else if (a.type == ACT_FESTIVAL_ACCEPT) {
         if (!menu || active || !v->festival.eligible || !festival_accept(g->city,&v->festival)) return;
         g->dirty = true;
