@@ -397,17 +397,30 @@ static bool hides(Object o, Footprint f, Vector2 p)
 
 // A rear approach is intentionally behind its own building. Other buildings
 // still count as obstructions when choosing a landing or activity mark.
-static bool obscured(const Town *town, Vector2 p, int ignore)
+static int cover(const Town *town, Vector2 p, int ignore, bool first)
 {
     float row = project(1,0).y;
+    int count = 0;
     for (int i = 0; i < town->count; ++i) {
         Object o = town->objects[i];
         // Most of a large town is on other rows. No footprint exceeds the campus.
         float y = ((float)o.x+o.y)*row-p.y;
         if (o.kind == ignore || y >= HIDING_HEIGHT || y < -CAMPUS_SIZE*row) continue;
-        if (hides(o,town_footprint(town,footprints,i),p)) return true;
+        if (!hides(o,town_footprint(town,footprints,i),p)) continue;
+        ++count;
+        if (first) break;
     }
-    return false;
+    return count;
+}
+
+int walk_cover(const Town *town, Vector2 p)
+{
+    return cover(town,p,-1,false);
+}
+
+static bool obscured(const Town *town, Vector2 p, int ignore)
+{
+    return cover(town,p,ignore,true) != 0;
 }
 
 bool walk_obscured(const Town *town, Vector2 p)

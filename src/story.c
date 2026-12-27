@@ -129,8 +129,9 @@ static void home_spots(Game *g)
                 float distance = dx*dx + dy*dy;
                 if (distance >= best) continue;
                 Cell c = {x,y};
-                if (!town_land(g,c) || city_at(g->city,c) || (!town_inside(c) && city_obstacle(g->city,c)) ||
-                    town_at(town,footprints,c) >= 0) continue;
+                // Both callers just synced every Story footprint to the parcel index.
+                if (!town_land(g,c) || (g->city ? city_at(g->city,c) != 0 : town_at(town,footprints,c) >= 0) ||
+                    (!town_inside(c) && city_obstacle(g->city,c))) continue;
                 bool road = town_inside(c) ? town->paths[y][x] : city_street(g->city,c);
                 float score = distance + (road ? 0 : 6);
                 if (score >= best) continue;
@@ -140,14 +141,7 @@ static void home_spots(Game *g)
                     Vector2 q = project(g->neighbors[j].x,g->neighbors[j].y);
                     if (fabsf(p.x-q.x) < 100 && fabsf(p.y-q.y) < 110) score += 100;
                 }
-                for (int j = 0; j < town->count && score < best; ++j) {
-                    Object o = town->objects[j];
-                    Footprint f = town_footprint(town,footprints,j);
-                    Vector2 q = project(o.x+(f.w-1)*.5f,o.y+(f.h-1)*.5f);
-                    float height = o.kind == GARDEN ? 30 : 170;
-                    if (fabsf(q.x-p.x) < catalog[o.kind].width*.5f+20 &&
-                        q.y >= p.y && q.y-p.y < height) score += 80;
-                }
+                if (score < best) score += 80*walk_cover(town,p);
                 if (score < best) {
                     best = score;
                     g->neighbors[who] = c;

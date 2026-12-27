@@ -108,26 +108,22 @@ to continue crafting. Either purchase requires Wave 41 or later (BBCF).
 After Full house, Build > Gifts shows the numbered gift shops.
 Find or move an owned shop there, or open Expansion to see an offer.
 At 25 occupied civilian homes and 200 civilian meals you can build a third
-location of each of the eight businesses. At 35 homes and 300 meals you
-can build a fourth. At 45 homes and 400 meals you can build a fifth.
-At 55 occupied homes and 500 meals you can build a sixth.
-At 65 occupied homes and 600 meals you can build a seventh.
-At 75 occupied homes and 700 meals you can build an eighth.
-At 85 occupied homes and 800 meals you can build a ninth.
-At 95 occupied homes and 900 meals you can build a tenth.
-At 105 occupied homes and 1,000 meals you can build an eleventh.
-At 115 occupied homes and 1,100 meals you can build a twelfth.
-Choose City > Expansion. Open the original first, then place numbers
-2 through 12 in order. You can build two sites at once
+location of each of the eight businesses. Each additional 10 occupied
+homes and 100 meals unlocks another location of each kind, 12 garden
+plots, 6 trees of each kind and 6 pots. At 125 homes and 1,200 meals,
+choose Build 13th in City > Expansion. The town limit is 50 of each
+shop at 495 occupied homes and 4,900 meals.
+Open the original first, then buy the numbered locations in order.
+You can build two sites at once
 if both workers are free. Each additional location has the same price,
 build time and starting slots as number 2. Only Krusty Krab 2 gets the
-Grand Opening banner. Numbers 3 through 12 open automatically.
+Grand Opening banner. Numbers 3 through 50 open automatically.
 When an eighth gift shop becomes available, use the arrows below
 its column in Build > Gifts. Each column has its own pages.
-Numbers 11 and 12 appear on the fourth page of each column.
+Numbers 11 to 13 appear on the fourth page of each column.
 Use City > Locations to compare queues and locate a shop. Choose Next
 above the first four addresses to compare numbers 5 through 8.
-Choose Next again to compare numbers 9 through 12.
+Keep choosing Next for four more at a time.
 Boosts and extra slots stay at that address. Upgrades and pantry stock
 are shared. Buying a third location requires Wave 45 or later (BBCJ);
 buying a fourth requires Wave 46 or later (BBCK). Buying a fifth
@@ -138,7 +134,8 @@ A ninth requires Wave 65 or later (BBCY).
 A tenth requires Wave 67 or later (BBCa, lowercase a).
 An eleventh requires Wave 70 or later (BBCc, lowercase c).
 A twelfth requires Wave 73 or later (BBCe, lowercase e).
-The thirteenth location at 125 homes and 1,200 meals is a preview.
+The thirteenth location and all later ones require Wave 75 or later
+(BBCi, lowercase i). Back up your town before switching builds.
 With six KelpShake shops at base speed, 40 ripe kelp plots and 16 stored
 kelp can keep all 12 blenders busy if you harvest and replant right away.
 For seven shops and 14 blenders, start with 47 ripe plots and 18 stored
@@ -157,10 +154,8 @@ Check Live wishes before making more. Selling a shake pays 11 coins;
 growing its kelp costs 12. A matching civilian order pays 55.
 Flower pots: open the Flower Shop and place the first six for free.
 At 15 occupied civilian homes and 100 civilian meals you can have 12 pots.
-You can have 18 at 25/200, 24 at 35/300, 30 at 45/400, 36 at 55/500,
-42 at 65/600, 48 at 75/700, 54 at 85/800, 60 at 95/900, 66 at 105/1000
-and 72 at 115/1100. From pot 37, use the tabs in Manage pots.
-Pots 49-72 are on page three.
+Add six per step, up to 300. From pot 37, use the tabs in Manage pots.
+Pots 73-78 appear on page four at 125 homes and 1,200 meals.
 Each pot after the first six costs 400 coins. Choose Build >
 Gifts or Manage pots. Each new pot earns 5 XP. Moving a pot keeps its crop.
 With a paid pot, Shift-click Flower or Cup Coral to choose how many to
@@ -168,15 +163,13 @@ plant and check the total. Shift-click a ripe plant to collect all that
 fit. Both Shift actions cover all pages. Locate in the recipe book finds
 a pot with the requested crop or an empty pot for planting.
 The first pot holds 40 of each ingredient. Each extra pot adds 10 spaces,
-up to 750 Flowers and 750 Cup Coral with 72 pots.
+up to 3,030 Flowers and 3,030 Cup Coral with 300 pots.
 You can expand pots, gardens and orchards without buying another shop.
 Placing pot seven requires Wave 44 or later (BBCI). Placing pot 13
 requires Wave 50 or later (BBCN). Back up before switching builds.
 Garden plots: earn 3 extra spaces at 5 occupied civilian homes and 20
-civilian meals, 6 total at 10/50, 12 at 15/100, 24 at 25/200, 36 at
-35/300, 48 at 45/400, 60 at 55/500, 72 at 65/600, 84 at 75/700,
-96 at 85/800, 108 at 95/900, 120 at 105/1000 and 132 at 115/1100.
-With all 12 Story plots, you can have 144 plots and store 1,450 of
+civilian meals, 6 total at 10/50, 12 at 15/100 and 12 more per step.
+With all 12 Story plots, you can have 600 plots and store 6,010 of
 each crop.
 Choose a garden plot in Build. Available Story plots come first at their
 usual prices. Each City plot costs 400 coins. No second shop is required.
@@ -184,8 +177,11 @@ The first City plot needs Wave 35 or later (BBC9).
 The seventh City plot uses BBCG and requires Wave 42 or later, even if
 some Story plots are still locked. The thirteenth City plot requires
 Wave 48 or later (BBCL). Back up before switching builds.
-The Seed Shop shows up to 24 plots per page. Plots 121-144 are on page six.
-Shift actions reach all pages.
+The Seed Shop shows up to 24 plots per page. Plots 145-156 are on page
+seven at 125 homes and 1,200 meals. Beyond six pages, the Seed Shop and
+Manage pots show five tabs at a time. Use the arrows to change groups.
+Each arrow counts the ready crops on all pages in that direction.
+Shift actions reach all pages, including those outside the current group.
 With a City plot placed, Shift-click a crop at the Seed Shop or any plot.
 Use -/+ to choose how many to plant and check the total before paying.
 The garden and pot menus show how much of a new harvest will fit after
@@ -198,16 +194,14 @@ or 28 ripe plots and eight in stock. Replant immediately after harvesting.
 For ten blenders, start with 34 ripe kelp plots and 12 kelp in stock.
 Orchard: open Barg'N-Mart and choose Build > Orchard. Story unlocks
 up to six trees of each kind. At 15 occupied civilian homes and 100 meals
-you can buy up to 12 of each kind. At 25/200 you can plant 18 each, at
-35/300 24 each, at 45/400 30 each, at 55/500 36 each, at 65/600
-42 each, at 75/700 48 each, at 85/800 54 each and at 95/900 60 each.
-At 105 occupied homes and 1,000 meals you can plant 66 each.
-At 115 occupied homes and 1,100 meals you can plant 72 each, 288 in all.
+you can buy up to 12 of each kind. Each step adds six more per kind.
+At 125 homes and 1,200 meals you can plant 78 each, 312 in all.
+The orchard holds up to 300 trees of each kind, 1,200 in all.
 Find ripe tree favors a crop that fits. Click a tree or its bubble for 2-6 fruit.
 The whole crop waits if it won't fit. Moving a tree keeps the crop and timer.
 Each fruit stack holds at least six fruit per matching tree. Twelve orange
-trees give room for 72 oranges, even with one market. With 72 trees
-of a kind the pantry holds 432 of that fruit.
+trees give room for 72 oranges, even with one market. With 300 trees
+of a kind the pantry holds 1,800 of that fruit.
 Order bananas while cakes and Sea Salt are cooking. Start freezers in
 groups to leave enough bananas for the Bakery.
 Planting a seventh tree of any one kind requires Wave 43 or later (BBCH).
@@ -227,6 +221,8 @@ Buying City plot 109, planting tree 61 of one kind or placing pot 61
 requires Wave 71 or later (BBCd, lowercase d).
 Buying City plot 121, planting tree 67 of one kind or placing pot 67
 requires Wave 74 or later (BBCf, lowercase f).
+Buying City plot 133, planting tree 73 of one kind or placing pot 73
+requires Wave 75 or later (BBCi, lowercase i).
 Back up before switching builds.
 On a crowded street, look between Speed and Finds for activity timers
 and rewards. You can claim them even with a full fruit pantry.
@@ -244,14 +240,17 @@ adjust the quantity with -/+ and confirm. Story wishes keep their portions.
 Held meals still use pantry space. Withdraw returns them to free stock.
 City > Live wishes > Assigned shows which civilian is walking to each
 restaurant. Pick a dish and Follow to see the trip. The oldest matching
-wish gets priority. The customer eats at the restaurant during live play.
+wish gets priority. Each customer looks at up to 12 nearby counters
+with the right dish. Keep a path to the entrance clear. The customer
+eats at the restaurant during live play.
 You can still deliver a free serving by hand. The held meal then stays
 on the counter for another customer. Withdraw everything for manual play.
 Counter stock needs at least BBCB for the first two grills, or BBCC for
 other counters. Newer purchases can require a later version, including
 BBCJ for a third shop, BBCK for a fourth, BBCP for a fifth, BBCS for
 a sixth, BBCU for a seventh, BBCW for an eighth, BBCY for a ninth,
-BBCa for a tenth, BBCc for an eleventh and BBCe for a twelfth.
+BBCa for a tenth, BBCc for an eleventh, BBCe for a twelfth and BBCi
+from the thirteenth shop onward.
 If a counter is waiting to offer unclaimed food again, resuming its
 countdown requires Wave 56 or later (BBCR).
 Back up before switching to an earlier build.

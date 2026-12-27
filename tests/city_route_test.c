@@ -496,9 +496,9 @@ static void parcel_collisions(void)
     city_free(city);
 }
 
-// A sealed street fits in the direct index first, then extends beyond both
-// the trip window and the counter queue's cost cache. Include the far end
-// in the blocked component but never include the benches on the boundary.
+// A sealed street fits in the local index first, extends beyond the trip
+// window and the cost cache, then fills the whole-town index. Include the
+// far end in the blocked component but never the benches on the boundary.
 static void check_street(const CitySearch *visited, size_t count, void *context)
 {
     int *width = context;
@@ -521,8 +521,9 @@ static void counter_streets(void)
     for (int y = 9; y <= 17; ++y) place(city,BENCH,0,y,0);
     const Cell start = {-20,13};
     int blocks = 0;
-    for (int pass = 0; pass < 2; ++pass) {
-        while (blocks < (pass ? 23 : 5)) buy(city,-(++blocks),1,NULL);
+    const int lengths[] = {5,23,103};
+    for (size_t pass = 0; pass < sizeof lengths/sizeof *lengths; ++pass) {
+        while (blocks < lengths[pass]) buy(city,-(++blocks),1,NULL);
         if (!pass) for (int x = -3; x < 0; ++x) CHECK(city_pave(city,(Cell){x,13},true));
         CityRouteCosts costs = {0};
         for (int j = 0; j < 2; ++j) {

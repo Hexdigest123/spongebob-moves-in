@@ -18,7 +18,7 @@ typedef enum { FARM, GRILL, OVEN, HOME_KITCHEN, FRUIT, JUICER, CHUM_MILL, CHUM_G
                FREEZER, POTS, FLORIST, PERFUMERY, STATION_COUNT } Station;
 // The one limit on a growing city: addresses per chain, original included. Every
 // step adds an address, twelve plots, six trees of each kind and six pots. It only
-// sizes arrays, BBCi stores any number. Story IDs leave room for 60 addresses.
+// sizes arrays; BBCi stores counts. Check the object and ID limits in city.c.
 enum { CITY_LOCATIONS = 50 };
 // Saved slot IDs stay fixed; later grower steps append a plot run then a pot run.
 enum { START_PLOTS = 3, START_JOBS = 8, PLOT_COUNT = 12,

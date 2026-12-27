@@ -7,9 +7,13 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { STORY_RECORDS = DAY_OPENING+LOT_COUNT+EXTRA_PLOTS+TREE_LIMIT+LIGHT_LIMIT+JOB_COUNT };
-_Static_assert(OPENING_ID+DAY_OPENING <= LOT_ID && JOB_ID+JOB_COUNT <= CITY_DYNAMIC,
+// One record per object (including stored lots), then one per production job.
+enum { STORY_RECORDS = MAX_OBJECTS+JOB_COUNT };
+_Static_assert(OPENING_ID+DAY_OPENING <= LOT_ID && JOB_ID+JOB_COUNT <= PRIZE_ID &&
+               PRIZE_ID+256 == CITY_DYNAMIC,
                "Review reserved Story IDs before extending a category");
+_Static_assert(DAY_OPENING+LOT_COUNT+EXTRA_PLOTS+TREE_LIMIT+LIGHT_LIMIT+256 <= MAX_OBJECTS,
+               "Leave space for prizes alongside all Story lots");
 _Static_assert(DAY_EDGE == 9 && TOWN_SIZE == 4*DAY_EDGE, "Story parcel migration");
 
 static int parcel_axis(int v)

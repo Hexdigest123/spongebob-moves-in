@@ -144,6 +144,7 @@ typedef struct CitySearch {
     CityRouteCosts *costs;
     unsigned left, top;
     uint16_t *local;
+    unsigned width, height; // Nonzero when lookup covers the whole town.
 } Search;
 
 #define PROBE_STEP UINT32_C(0x85ebca6b)
@@ -151,6 +152,7 @@ _Static_assert(PROBE_STEP % 2, "Triangular probes require an odd multiplier");
 
 static inline size_t bucket(const Search *s, Cell c)
 {
+    if (s->width) return (c.y-s->top)*s->width+(c.x-s->left);
     size_t mask = 2*s->capacity-1;
     // Take the high bits of the golden-ratio product so successive rows
     // stay well separated as the table grows. Keep neighbors contiguous.
@@ -182,6 +184,8 @@ bool city_route_visited(const CitySearch *visited, Cell cell)
         unsigned index = visited->local[y*SIDE+x];
         return index && index != BLOCKED;
     }
+    if (visited->width && (cell.x-visited->left >= visited->width ||
+                           cell.y-visited->top >= visited->height)) return false;
     return visited->lookup[bucket(visited,cell)] != 0;
 }
 
@@ -215,13 +219,9 @@ static inline int entry_cost(Search *s, size_t index, const Target *target,
     return *tile-1;
 }
 
-static bool grow(Search *s)
+static bool reserve(Search *s, size_t cap, size_t entries)
 {
-    if (s->capacity > SIZE_MAX/sizeof(Stop)/2 ||
-        s->capacity > SIZE_MAX/sizeof(size_t)/4) return false;
-    enum { INITIAL_BITS = 5 };
-    size_t cap = s->capacity ? 2*s->capacity : 1u << INITIAL_BITS;
-    size_t *lookup = calloc(2*cap,sizeof *lookup);
+    size_t *lookup = calloc(entries,sizeof *lookup);
     if (!lookup) return false;
     Stop *stops = realloc(s->stops,cap*sizeof *stops);
     if (!stops) {
@@ -231,8 +231,48 @@ static bool grow(Search *s)
     free(s->lookup);
     s->lookup = lookup;
     s->stops = stops;
-    s->row_shift = s->capacity ? s->row_shift-1 : 64-INITIAL_BITS-1;
     s->capacity = cap;
+    return true;
+}
+
+// A sealed entrance can send a walk through the entire connected component.
+// Once the search is large, use one direct index if the parcels fit a compact
+// rectangle. Include a rim for the four neighbors of every walkable cell.
+static bool whole_town(Search *s, const City *city)
+{
+    enum { LIMIT = 131072 };
+    if (!city->count || city->count > LIMIT/CITY_CELLS) return false;
+    Cell lo = city->parcels[0].at, hi = lo;
+    for (size_t i = 1; i < city->count; ++i) {
+        Cell p = city->parcels[i].at;
+        if (p.x < lo.x) lo.x = p.x;
+        if (p.y < lo.y) lo.y = p.y;
+        if (p.x > hi.x) hi.x = p.x;
+        if (p.y > hi.y) hi.y = p.y;
+    }
+    uint64_t w = ((int64_t)hi.x-lo.x+1)*DAY_EDGE+2;
+    uint64_t h = ((int64_t)hi.y-lo.y+1)*DAY_EDGE+2;
+    if (w > LIMIT || h > LIMIT/w) return false;
+    // At most one stop per owned cell. The direct table cannot grow again.
+    if (!reserve(s,city->count*CITY_CELLS,(size_t)(w*h))) return false;
+    s->local = NULL;
+    s->left = (unsigned)lo.x*DAY_EDGE-1;
+    s->top = (unsigned)lo.y*DAY_EDGE-1;
+    s->width = (unsigned)w;
+    s->height = (unsigned)h;
+    reindex(s);
+    return true;
+}
+
+static bool grow(Search *s, const City *city)
+{
+    if (s->capacity == 8192 && whole_town(s,city)) return true;
+    if (s->capacity > SIZE_MAX/sizeof(Stop)/2 ||
+        s->capacity > SIZE_MAX/sizeof(size_t)/4) return false;
+    enum { INITIAL_BITS = 5 };
+    size_t cap = s->capacity ? 2*s->capacity : 1u << INITIAL_BITS;
+    if (!reserve(s,cap,2*cap)) return false;
+    s->row_shift = s->row_shift ? s->row_shift-1 : 64-INITIAL_BITS-1;
     // Reserve the ordinary lookup at the same time even if the local
     // window still fits. Crossing its edge must never require allocation.
     if (!s->local) reindex(s);
@@ -267,7 +307,7 @@ static bool search(Search *s, const City *city, Cell start, Bounds house,
     Target trip = {.edge=edge,.exact=exact};
     Target *target = mode == EXPANDED || exact ? &trip : NULL;
     if (target) road_range(target,city,start);
-    if (!grow(s)) return false;
+    if (!grow(s,city)) return false;
     uint64_t first = estimate(start,target);
     // Unsigned offsets also handle a window extending past INT_MIN.
     s->left = (unsigned)(((int64_t)start.x+house.left)/2)-SIDE/2;
@@ -348,7 +388,7 @@ static bool search(Search *s, const City *city, Cell start, Bounds house,
                 size_t next = cost+(target ? step : 1);
                 if (index && s->stops[index-1].cost <= next) continue;
                 if (!index && s->count == s->capacity) {
-                    if (!grow(s)) return false;
+                    if (!grow(s,city)) return false;
                     if (!s->local) pos = bucket(s,n);
                 }
                 uint64_t h;

@@ -26,8 +26,8 @@ static int line_count;
 static void say(Font font, const char *text, Vector2 at, float size, float gap, Color tint)
 {
     // The shadow and outline of a text come first, its letters last. Keep those.
-    Line *l = lines+line_count-1;
-    if (!line_count || strncmp(l->text,text,sizeof l->text-1) || l->size != size ||
+    Line *l = line_count ? &lines[line_count-1] : NULL;
+    if (!l || strncmp(l->text,text,sizeof l->text-1) || l->size != size ||
         hypotf(l->box.x-at.x,l->box.y-at.y) > size*.4f) {
         CHECK(line_count < 600);
         l = &lines[line_count++];
@@ -166,7 +166,7 @@ static void buy_shop(int row, Station s)
     // From now on the row leads to the shops. Neither the old button nor a made-up
     // one for number 51 opens another preview.
     open_expansion(row/CITY_ROWS);
-    CHECK(!city_menu_offer(&game,s,city_progress(game.city)));
+    CHECK(!city_menu_offer(&game,s,city_progress(game.city)) && !city_menu_offer(&game,s,goal(LAST+1)));
     editor_action(&game,buy);
     editor_action(&game,(Action){ACT_BRANCH_BUILD,branch_offer_key(s,LAST+1)});
     CHECK(!game.branch_preview && game.panel == CITY_PANEL);

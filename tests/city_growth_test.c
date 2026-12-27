@@ -238,7 +238,8 @@ static void addresses(void)
         CHECK(city_at(city,(Cell){r.building.object.x,r.building.object.y}) == id);
         ++buildings;
     }
-    CHECK(buildings == town.count && JOB_ID+JOB_COUNT <= CITY_DYNAMIC);
+    CHECK(buildings == town.count && JOB_ID+JOB_COUNT <= PRIZE_ID && PRIZE_ID == 3840);
+    CHECK(MAX_OBJECTS >= DAY_OPENING+LOT_COUNT+EXTRA_PLOTS+TREE_LIMIT+LIGHT_LIMIT+256);
     for (int slot = 0; slot < JOB_COUNT; ++slot) {
         int n;
         Station s = job_address(slot,&n);

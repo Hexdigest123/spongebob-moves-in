@@ -4,9 +4,10 @@
 #include "core/day.h"
 #include <stddef.h>
 
-// The city extension embeds one Story image. BBC3 and later supply the
-// masks distinguishing a placement at (-1,-1) from an absent object
-// and the explicit campus expansion across the original boundary.
+// The city extension embeds one Story image. BBC3 and later distinguish
+// a placement at (-1,-1) from an absent object and mark an expanded campus
+// outside the original square. BBCi rebuilds the masks from one signed
+// corner index and the counted lists instead of storing fixed-width masks.
 typedef struct {
     uint64_t seam_lots; // As stored, see day_seam_word.
     PlotMask seam_plots; // BBC3, BBCL, BBCT, BBCZ and BBCd each add 32 bits.
@@ -23,7 +24,8 @@ typedef struct {
     FruitTree tail_trees[TREE_LIMIT-STORY_TREES];
     // BBCI appends only the paid pots. The first six remain in BBE7.
     // BBCN onward uses the same records for pots 13+, including (-1,-1).
-    // Pots 7-12 at that origin also need their bit in seam_lots.
+    // Pots 7-12 at that origin also need their bit in seam_lots. In BBCi
+    // the reader sets it directly from the pot record.
     int city_pots;
     struct {
         Cell at;
@@ -39,7 +41,7 @@ enum { SEAM_LOTS = 52, SEAM_POTS = 6 };
 uint64_t day_seam_word(const FirstDay *day);
 
 // The image holds the fixed fields, BBD1 to BBEE. Optional parts can follow it, see day_parts.c.
-enum { DAY_IMAGE_BYTES = 6791, DAY_PART_BYTES = 4096, DAY_SAVE_BYTES = DAY_IMAGE_BYTES + DAY_PART_BYTES };
+enum { DAY_IMAGE_BYTES = 6791, DAY_PART_BYTES = 8192, DAY_SAVE_BYTES = DAY_IMAGE_BYTES + DAY_PART_BYTES };
 size_t day_encode_image(const FirstDay *day, uint8_t data[DAY_IMAGE_BYTES]);
 bool day_decode_image(FirstDay *day, const uint8_t *data, size_t size, int outer_parcels,
                       bool outer_cleared, const DayLayout *layout);

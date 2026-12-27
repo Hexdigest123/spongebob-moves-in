@@ -61,5 +61,6 @@ typedef struct {
 } GaryState;
 
 bool walk_obscured(const Town *town, Vector2 p);
+int walk_cover(const Town *town, Vector2 p); // All overlapping buildings count when ranking home spots.
 
 #endif

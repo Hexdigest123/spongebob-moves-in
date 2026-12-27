@@ -1065,9 +1065,11 @@ static void resident_pose(const Game *g, const Art *art, int who, Rectangle box,
         draw_companion(g,art,box);
 }
 
-static void residents(const Game *game, const Art *art, float depth, bool drawn[RESIDENT_COUNT+1])
+// Return the next baseline. Until the scenery reaches it the same pedestrian
+// would stop this pass, even across thousands of garden and orchard objects.
+static float residents(const Game *game, const Art *art, float depth, bool drawn[RESIDENT_COUNT+1])
 {
-    if (game->mode != STORY) return;
+    if (game->mode != STORY) return INFINITY;
     // Two pedestrians passing on different sides of a street can both
     // fall between the same buildings. Paint the more distant one first.
     for (int pass = 0; pass <= RESIDENT_COUNT; ++pass) {
@@ -1087,7 +1089,7 @@ static void residents(const Game *game, const Art *art, float depth, bool drawn[
         if (!drawn[RESIDENT_COUNT] && game->gary.visible && !game->gary.transfer &&
             game->gary.position.x+game->gary.position.y <= nearest) {
             Rectangle box = gary_box(game);
-            if (box.y+box.height > depth) break;
+            if (box.y+box.height > depth) return box.y+box.height;
             drawn[RESIDENT_COUNT] = true;
             snail(game,art);
             if (drawn[SPONGEBOB] && game->day.leash.kind == LEASH_GARY)
@@ -1099,7 +1101,7 @@ static void residents(const Game *game, const Art *art, float depth, bool drawn[
         bool doorway = w->phase == ENTER_HOUSE || w->phase == EXIT_HOUSE;
         Rectangle box = resident_box(game, who);
         float base = box.y + box.height;
-        if (base > depth) break;
+        if (base > depth) return base;
         drawn[who] = true;
         Vector2 feet = {box.x + box.width/2, base};
         float opacity = 1;
@@ -1132,6 +1134,7 @@ static void residents(const Game *game, const Art *art, float depth, bool drawn[
         } else draw_shadow(feet, box.width, .47f, opacity);
         resident_pose(game,art,who,box,opacity,doorway,drawn[RESIDENT_COUNT]);
     }
+    return INFINITY;
 }
 
 static bool interactive(int kind)
@@ -1553,6 +1556,7 @@ void draw_town(const Game *game, const Art *art)
     }
 
     bool drawn[RESIDENT_COUNT+1] = {false};
+    float next_person = -INFINITY;
     Vector2 sign;
     bool sign_pending = quiet_sign_base(game,&sign);
     const Strip strip = boardwalk_state(game);
@@ -1573,11 +1577,11 @@ void draw_town(const Game *game, const Art *art)
         // off-center inside a school course or rises off the sand.
         float base = depth_screen(game->camera,depth);
         if (sign_pending && sign.y <= base) {
-            residents(game,art,sign.y,drawn);
+            if (sign.y >= next_person) next_person = residents(game,art,sign.y,drawn);
             draw_quiet_sign(game,art,&shadows,sign);
             sign_pending = false;
         }
-        residents(game, art, base, drawn);
+        if (base >= next_person) next_person = residents(game,art,base,drawn);
         if (solid) {
             draw_clutter(game,art,&strip,clutter[piece++]);
             continue;
@@ -1591,13 +1595,14 @@ void draw_town(const Game *game, const Art *art)
         if (index == hidden) continue;
         const Object o = town->objects[index];
         int flipped = town->flipped[index];
-        const Texture2D tex = lot_texture(game,art,o,flipped);
-        if (!texture_ok(tex)) continue;
         const Placement p = place_object(game,art,o,flipped);
         bool lesson = driving(game,o.kind) ||
                       (o.kind == MUSEUM && game->mode == STORY &&
                        game->day.school.kind == FIELD_TRIP && game->day.school.travel > 0);
         if (!on_screen(p.dst,lesson ? 280*scale : o.kind == GOO_SIGN ? 110*scale : 16.0f)) continue;
+        // Only visible trees need a search for their growth timer.
+        const Texture2D tex = lot_texture(game,art,o,flipped);
+        if (!texture_ok(tex)) continue;
 
         if (interactive(o.kind) && index != game->moving) {
             if (index == game->selected) draw_outline(tex,p.dst,HL_GOLD,scale,flipped & 1);

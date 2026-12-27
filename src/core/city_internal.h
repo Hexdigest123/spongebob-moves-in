@@ -21,7 +21,8 @@ enum {
 // first two ranges, so those never move. The rest is live only.
 enum {
     OPENING_ID = 1, LOT_ID = 256, PLOT_ID = LOT_ID+LOT_COUNT, TREE_ID = PLOT_ID+EXTRA_PLOTS,
-    LIGHT_ID = TREE_ID+TREE_LIMIT, JOB_ID = LIGHT_ID+LIGHT_LIMIT
+    LIGHT_ID = TREE_ID+TREE_LIMIT, JOB_ID = LIGHT_ID+LIGHT_LIMIT,
+    PRIZE_ID = 3840 // Reserve the last 256 addresses before dynamic records.
 };
 
 typedef struct {
