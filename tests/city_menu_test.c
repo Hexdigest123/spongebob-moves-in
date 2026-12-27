@@ -1312,7 +1312,7 @@ static void pot_progression(void)
         else if (n == 60) pot_expansion(105,1000,66);
         else if (n == 66) pot_expansion(115,1100,72);
         int lot = pot_lot(n), price = n < 6 ? 0 : 400;
-        if (n >= 30) CHECK(lot == 81+n-30);
+        if (n >= 30) CHECK(lot == FIRST_CITY_POT+n-POT_COUNT);
         int coins = d->kitchen.coins, xp = d->kitchen.xp;
         CHECK(day_slots(d,POTS) == n && lot_prices[lot] == price);
         CHECK(hit(640,369).type == ACT_LOT && hit(640,369).value == lot);
@@ -1361,12 +1361,12 @@ static void pot_progression(void)
             find_in_move_list(index);
             story_click(&game,index);
             CHECK(game.panel == PRODUCTION_PANEL && game.station == POTS && game.slot == job_slot(POTS,n));
-            if (n >= 66) CHECK(lot == 117+n-66 && game.slot == 264+n-66 && !game.garden_page);
-            else if (n >= 60) CHECK(lot == 111+n-60 && game.slot == 246+n-60 && !game.garden_page);
-            else if (n >= 54) CHECK(lot == 105+n-54 && game.slot == 228+n-54 && !game.garden_page);
-            else if (n >= 48) CHECK(lot == 99+n-48 && game.slot == 210+n-48 && !game.garden_page);
-            else if (n >= 42) CHECK(lot == 93+n-42 && game.slot == 192+n-42 && !game.garden_page);
-            else if (n >= 36) CHECK(lot == 87+n-36 && game.slot == 174+n-36 && !game.garden_page);
+            if (n >= 66) CHECK(lot == FIRST_CITY_POT+n-POT_COUNT && game.slot == 264+n-66 && !game.garden_page);
+            else if (n >= 60) CHECK(lot == FIRST_CITY_POT+n-POT_COUNT && game.slot == 246+n-60 && !game.garden_page);
+            else if (n >= 54) CHECK(lot == FIRST_CITY_POT+n-POT_COUNT && game.slot == 228+n-54 && !game.garden_page);
+            else if (n >= 48) CHECK(lot == FIRST_CITY_POT+n-POT_COUNT && game.slot == 210+n-48 && !game.garden_page);
+            else if (n >= 42) CHECK(lot == FIRST_CITY_POT+n-POT_COUNT && game.slot == 192+n-42 && !game.garden_page);
+            else if (n >= 36) CHECK(lot == FIRST_CITY_POT+n-POT_COUNT && game.slot == 174+n-36 && !game.garden_page);
             editor_action(&game,(Action){ACT_CLOSE,0});
         }
         editor_action(&game,(Action){ACT_BUILD,0});

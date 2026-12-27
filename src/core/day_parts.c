@@ -1,15 +1,21 @@
 /* Optional parts of a Story save, for features that most towns never use.
  *
- * BBF1 wraps a complete older Story image: the four letters, LE32 image size,
- * the image with its own checksum, LE32 part count, then for each part a
- * four-letter tag, LE32 size and that many bytes. FNV-1a over all of it follows.
- * Parts come in table order, at most once each and never empty. An unknown tag
- * belongs to a newer build, so the file is refused and stays as it is.
+ * BBF1 wraps a Story image: the four letters, LE32 image size, the image with
+ * its own checksum, LE32 part count, then for each part a four-letter tag,
+ * LE32 size and that many bytes. FNV-1a over all of it follows. Parts come in
+ * table order, at most once each and never empty. An unknown tag belongs to a
+ * newer build, so the file is refused and stays as it is.
+ *
+ * The image inside isn't always a town of its own. It can name someone whose
+ * home is in a part, as Patrick's building site, on the beach or in an order.
+ * So neither the image nor a part is checked alone: day_loaded_valid runs once,
+ * after the last part. A plain image without BBF1 takes the same way.
  *
  * To save something new, add a row here. Don't add fields to the old image.
  * A town without any part keeps the older format byte for byte. */
 #include "core/day_codec.h"
 #include "core/outfits.h"
+#include <limits.h>
 #include <string.h>
 
 enum { IMAGE_AT = 8, PART_HEADER = 8 };
@@ -24,6 +30,12 @@ static uint32_t get32(const uint8_t *p)
     uint32_t value = 0;
     for (int i = 0; i < 4; ++i) value |= (uint32_t)p[i] << (8 * i);
     return value;
+}
+
+static int get_int(const uint8_t *p)
+{
+    uint32_t value = get32(p);
+    return value > INT_MAX ? -1 - (int)(UINT32_MAX - value) : (int)value;
 }
 
 static uint32_t checksum(const uint8_t *data, size_t size)
@@ -52,19 +64,86 @@ static bool read_outfits(FirstDay *day, const uint8_t *data, size_t size)
     return day->outfits != 0;
 }
 
+/* HOME: every home from Kevin's on that stands or is being built, in resident
+ * order, 16 LE32 words each: resident number, x, y, facing (0-3), flags,
+ * construction, rent, then the nine day_resident_fields. Everything is in live
+ * ticks, and cells can be anywhere on signed land. Without a record the home
+ * is absent and its resident as on the first day. A number this build doesn't
+ * know belongs to a newer one.
+ *
+ * The next resident needs no change here, only a place at the end of both
+ * enums in day.h, resident and lot. Their numbers are saved, so keep them. */
+enum { HOME_BYTES = 4 * (7 + RESIDENT_FIELDS),
+       HOME_AT_SEAM = 1,  // It really stands at (-1,-1).
+       HOME_IN_CLASS = 2, // The resident is out with Mrs. Puff's class.
+       HOME_FLAGS = HOME_AT_SEAM | HOME_IN_CLASS };
+
+static size_t write_homes(const FirstDay *day, uint8_t *data)
+{
+    FirstDay copy = *day; // The field list hands out plain pointers.
+    uint8_t *p = data;
+    for (int who = KEVIN; who < RESIDENT_COUNT; ++who) {
+        int lot = day_home_lot(who);
+        if (!day_placed(day, lot)) continue;
+        put32(p, (uint32_t)who);
+        put32(p + 4, (uint32_t)day->lots[lot].x);
+        put32(p + 8, (uint32_t)day->lots[lot].y);
+        put32(p + 12, (uint32_t)day_lot_facing(day, lot));
+        put32(p + 16, (day->seam_lots & lot_bit(lot) ? HOME_AT_SEAM : 0u) |
+                      (day->school.members & resident_bit(who) ? HOME_IN_CLASS : 0u));
+        put32(p + 20, (uint32_t)day->construction[lot]);
+        put32(p + 24, (uint32_t)day->household_rent[who - FRANK]);
+        int *fields[RESIDENT_FIELDS];
+        day_resident_fields(&copy, who, fields);
+        for (int i = 0; i < RESIDENT_FIELDS; ++i) put32(p + 28 + 4 * i, (uint32_t)*fields[i]);
+        p += HOME_BYTES;
+    }
+    return (size_t)(p - data);
+}
+
+static bool read_homes(FirstDay *day, const uint8_t *data, size_t size)
+{
+    if (size % HOME_BYTES) return false;
+    uint32_t last = KEVIN - 1;
+    for (const uint8_t *p = data; p < data + size; p += HOME_BYTES) {
+        uint32_t who = get32(p), facing = get32(p + 12), flags = get32(p + 16);
+        if (who <= last || who >= RESIDENT_COUNT || facing > 3 || flags > HOME_FLAGS) return false;
+        last = who;
+        // Without signed land (-1,-1) always means that the home is absent.
+        if ((flags & HOME_AT_SEAM) && !day->signed_layout) return false;
+        int lot = day_home_lot((int)who);
+        LotMask bit = lot_bit(lot);
+        day->lots[lot] = (Cell){get_int(p + 4), get_int(p + 8)};
+        if (flags & HOME_AT_SEAM) day->seam_lots |= bit;
+        if (facing & 1) day->lot_flips |= bit;
+        if (facing & 2) day->lot_backs |= bit;
+        if (flags & HOME_IN_CLASS) day->school.members |= resident_bit((int)who);
+        if (!day_placed(day, lot)) return false;
+        day->construction[lot] = get_int(p + 20);
+        day->household_rent[who - FRANK] = get_int(p + 24);
+        int *fields[RESIDENT_FIELDS];
+        day_resident_fields(day, (int)who, fields);
+        for (int i = 0; i < RESIDENT_FIELDS; ++i) *fields[i] = get_int(p + 28 + 4 * i);
+    }
+    return true;
+}
+
 typedef struct {
     char tag[5];
     // Returns the number of bytes, or zero when there's nothing to keep.
     size_t (*write)(const FirstDay *day, uint8_t *data);
-    bool (*read)(FirstDay *day, const uint8_t *data, size_t size); // day_valid follows
+    bool (*read)(FirstDay *day, const uint8_t *data, size_t size); // day_loaded_valid follows
 } DayPart;
 
 // Append new parts. Raise DAY_PART_BYTES in day_codec.h if they need more room.
 static const DayPart parts[] = {
-    {"OUTF", write_outfits, read_outfits}
+    {"OUTF", write_outfits, read_outfits},
+    {"HOME", write_homes, read_homes}
 };
-enum { PART_COUNT = (int)(sizeof parts / sizeof *parts) };
-_Static_assert(IMAGE_AT + 4 + PART_COUNT * PART_HEADER + 8 + 4 <= DAY_PART_BYTES, "Make room for every part");
+enum { PART_COUNT = (int)(sizeof parts / sizeof *parts),
+       PART_ROOM = 8 + (RESIDENT_COUNT - KEVIN) * HOME_BYTES }; // Both parts at their fullest.
+_Static_assert(IMAGE_AT + 4 + PART_COUNT * PART_HEADER + PART_ROOM + 4 <= DAY_PART_BYTES,
+               "Make room for every part");
 
 /* ---- the wrapper ---------------------------------------------------------- */
 
@@ -98,30 +177,42 @@ bool day_decode(FirstDay *day, const uint8_t *data, size_t size)
     return day_decode_city(day, data, size, 0, false, NULL);
 }
 
+static bool read_parts(FirstDay *day, const uint8_t *data, size_t size)
+{
+    uint32_t count = get32(data);
+    size_t at = 4;
+    if (!count || count > PART_COUNT) return false;
+    int row = 0;
+    for (uint32_t n = 0; n < count; ++n, ++row) {
+        if (size - at < PART_HEADER) return false;
+        while (row < PART_COUNT && memcmp(data + at, parts[row].tag, 4)) ++row;
+        size_t bytes = get32(data + at + 4);
+        at += PART_HEADER;
+        if (row == PART_COUNT || !bytes || bytes > size - at || !parts[row].read(day, data + at, bytes)) return false;
+        at += bytes;
+    }
+    return at == size;
+}
+
 bool day_decode_city(FirstDay *day, const uint8_t *data, size_t size, int outer_parcels,
                      bool outer_cleared, const DayLayout *layout)
 {
     if (!day || !data || size < 4 || size > DAY_SAVE_BYTES) return false;
-    if (memcmp(data, "BBF1", 4))
-        return day_decode_image(day, data, size, outer_parcels, outer_cleared, layout);
-    if (size < IMAGE_AT + 4 + 4) return false;
-    size_t end = size - 4, image = get32(data + 4);
-    if (image > end - IMAGE_AT - 4 || get32(data + end) != checksum(data, end)) return false;
-    FirstDay next;
-    if (!day_decode_image(&next, data + IMAGE_AT, image, outer_parcels, outer_cleared, layout)) return false;
-    size_t at = IMAGE_AT + image + 4;
-    uint32_t count = get32(data + at - 4);
-    if (!count || count > PART_COUNT) return false;
-    int row = 0;
-    for (uint32_t n = 0; n < count; ++n, ++row) {
-        if (end - at < PART_HEADER) return false;
-        while (row < PART_COUNT && memcmp(data + at, parts[row].tag, 4)) ++row;
-        size_t bytes = get32(data + at + 4);
-        at += PART_HEADER;
-        if (row == PART_COUNT || !bytes || bytes > end - at || !parts[row].read(&next, data + at, bytes)) return false;
-        at += bytes;
+    bool wrapped = !memcmp(data, "BBF1", 4);
+    size_t at = 0, image = size, rest = 0;
+    if (wrapped) {
+        if (size < IMAGE_AT + 4 + 4) return false;
+        size_t end = size - 4;
+        at = IMAGE_AT;
+        image = get32(data + 4);
+        if (image > end - IMAGE_AT - 4 || get32(data + end) != checksum(data, end)) return false;
+        rest = end - IMAGE_AT - image;
     }
-    if (at != end || !day_valid(&next)) return false;
+    FirstDay next;
+    int version;
+    if (!day_read_image(&next, data + at, image, outer_parcels, outer_cleared, layout, &version) ||
+        (wrapped && !read_parts(&next, data + at + image, rest)) ||
+        !day_loaded_valid(&next, version, layout)) return false;
     *day = next;
     return true;
 }

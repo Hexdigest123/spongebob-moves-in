@@ -235,7 +235,7 @@ static void lamp_and_rent(void)
     gain(&before,(Payout){140,28,0});
 }
 
-static void finish_class(int kind, int members, int seconds, Payout reward)
+static void finish_class(int kind, uint64_t members, int seconds, Payout reward)
 {
     FirstDay *d = &game.day;
     SchoolJob *job = &d->school;
@@ -247,11 +247,11 @@ static void finish_class(int kind, int members, int seconds, Payout reward)
     day_advance(d,2,true); // Only the tick after arrival gets accelerated.
     CHECK(!job->travel && job->ticks == seconds*SIM_HZ-20);
     for (int who = 0; who < RESIDENT_COUNT; ++who) {
-        bool attending = (members & (1<<who)) != 0;
+        bool attending = (members & resident_bit(who)) != 0;
         CHECK(day_working(d,who) == attending && day_away(d,who) == attending);
         if (attending) CHECK(!day_work_start(d,who));
     }
-    if (members & (1<<SPONGEBOB)) {
+    if (members & resident_bit(SPONGEBOB)) {
         CHECK(!day_spar_start(d));
         CHECK(!day_fish_start(d,SPONGEBOB,false));
     }
@@ -260,7 +260,7 @@ static void finish_class(int kind, int members, int seconds, Payout reward)
     CHECK(job->ticks == 1 && !day_school_claim(d,kind,NULL));
     CHECK(day_advance(d,1,false));
     for (int who = 0; who < RESIDENT_COUNT; ++who)
-        if (members & (1<<who)) CHECK(!day_working(d,who) && !day_away(d,who));
+        if (members & resident_bit(who)) CHECK(!day_working(d,who) && !day_away(d,who));
     reload();
     CHECK(job->kind == kind && job->members == members && !job->ticks);
     CHECK(!day_school_claim(d,kind == DRIVING ? COMPLAINT : DRIVING,NULL));
@@ -382,7 +382,7 @@ static void museum(void)
     for (size_t i = 0; i < sizeof guests/sizeof guests[0]; ++i) {
         FirstDay single = *d;
         CHECK(day_school_start(&single,FIELD_TRIP,1<<guests[i]));
-        CHECK(single.school.members == ((1<<PUFF)|(1<<guests[i])));
+        CHECK(single.school.members == (resident_bit(PUFF)|resident_bit(guests[i])));
         day_advance(&single,CLASS_TRAVEL+FIELD_TRIP_TICKS,false);
         Payout paid;
         CHECK(day_school_claim(&single,FIELD_TRIP,&paid));
@@ -394,7 +394,7 @@ static void museum_doors(void)
 {
     FirstDay *d = &game.day;
     FirstDay before = *d;
-    const int guests = (1<<JUDY)|(1<<HARRY)|(1<<SQUIDWARD);
+    const uint64_t guests = resident_bit(JUDY)|resident_bit(HARRY)|resident_bit(SQUIDWARD);
     for (int facing = 0; facing < 4; ++facing) {
         *d = before;
         CHECK(day_town(d,&game.town));
@@ -414,9 +414,9 @@ static void museum_doors(void)
         // The indoor visit needs no actor overlay, even on the first frame after load.
         draw_school_trip(&game,NULL);
         CHECK(resident_available(&game,DAVE));
-        int group = guests | (1<<PUFF);
+        uint64_t group = guests | resident_bit(PUFF);
         for (int i = 0; i < RESIDENT_COUNT; ++i)
-            if (group & (1<<i)) CHECK(day_away(d,i) && !resident_available(&game,i));
+            if (group & resident_bit(i)) CHECK(day_away(d,i) && !resident_available(&game,i));
 
         CHECK(day_advance(d,FIELD_TRIP_TICKS,false));
         // Even a claim before the next animation tick must preserve the exit.
@@ -437,7 +437,7 @@ static void museum_doors(void)
         }
         walk_step(&game,DOOR_TICKS);
         for (int i = 0; i < RESIDENT_COUNT; ++i)
-            if (group & (1<<i)) CHECK(resident_available(&game,i));
+            if (group & resident_bit(i)) CHECK(resident_available(&game,i));
     }
     *d = before;
     CHECK(day_town(d,&game.town));
@@ -447,7 +447,7 @@ static void museum_doors(void)
 static void excursion(void)
 {
     FirstDay *d = &game.day;
-    int group = (1<<SPONGEBOB)|(1<<SANDY)|(1<<LARRY);
+    uint64_t group = resident_bit(SPONGEBOB)|resident_bit(SANDY)|resident_bit(LARRY);
     FirstDay busy = *d;
     CHECK(day_beach_start(&busy,CONTEST) && !day_school_start(&busy,FIELD_TRIP,group));
     busy = *d;
@@ -457,7 +457,7 @@ static void excursion(void)
     editor_action(&game,(Action){ACT_CLASS_SELECT,FIELD_TRIP});
     CHECK(game.class_kind == FIELD_TRIP);
     editor_action(&game,(Action){ACT_CLASS_GUEST,DAVE});
-    CHECK(game.class_guests == (1<<DAVE));
+    CHECK(game.class_guests == resident_bit(DAVE));
     editor_action(&game,(Action){ACT_CLASS_GUEST,DAVE});
     CHECK(!game.class_guests);
     editor_action(&game,(Action){ACT_CLASS_GUEST,SPONGEBOB});
@@ -466,7 +466,7 @@ static void excursion(void)
     CHECK(game.class_guests == group);
     editor_action(&game,(Action){ACT_CLASS_START,FIELD_TRIP});
     CHECK(game.panel == NO_PANEL && !day_beach_start(d,LIFEGUARD));
-    finish_class(FIELD_TRIP,group|(1<<PUFF),900,(Payout){40,25,0});
+    finish_class(FIELD_TRIP,group|resident_bit(PUFF),900,(Payout){40,25,0});
     FirstDay released = *d;
     CHECK(day_work_start(&released,PUFF)); // Lamp is independent of trip cooldown.
     CHECK(day_beach_start(d,CONTEST)); // Guests released; class cooldown belongs to the trip.

@@ -1389,7 +1389,7 @@ static void lists(void)
     open_homes();
     for (int n = 0; n < 9; ++n) CHECK(card_at(n,false,ACT_MOVE).value == day_lot_index(d,cards[n]));
     game.panel = LEVEL_PANEL;
-    for (int who = 0; who < RESIDENT_COUNT; ++who) {
+    for (int who = 0; who < KEVIN; ++who) { // Kevin and Reg have a page of their own.
         int x = 208+150*(who%5), y = 269+28*(who/5);
         Action hit = button_at(x,y,is_bot(who) ? ACT_BLOCK : ACT_FOLLOW);
         if (!is_bot(who)) CHECK(hit.value == who);

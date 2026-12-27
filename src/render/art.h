@@ -30,7 +30,8 @@ enum { SANDY_GRIP = 23 }; // Distance from the center of the contest bar at norm
 static inline bool actor_eats_on_rig(int who)
 {
     return who == SPONGEBOB || who == LARRY || who == PUFF || who == NEPTUNE || who == PEARL ||
-           who == GENE || who == MAN_RAY || who == SQUILLIAM || is_bot(who) || is_officer(who);
+           who == GENE || who == MAN_RAY || who == SQUILLIAM || who == KEVIN || who == REG ||
+           is_bot(who) || is_officer(who);
 }
 
 // Unmirrored cast-cell pixels relative to the feet; positive y is down.

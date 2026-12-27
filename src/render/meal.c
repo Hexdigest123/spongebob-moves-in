@@ -307,7 +307,8 @@ void draw_meal(const Game *g, const Art *art, int who, Rectangle body)
             [PATRICK] = {.06f,-.57f}, [SQUIDWARD] = {-.08f,-.72f},
             [SANDY] = {.06f,-.65f}, [JUDY] = {.23f,-.72f}, [HARRY] = {.29f,-.75f},
             [PLANKTON] = {.08f,-.26f},
-            [FRANK] = {.22f,-.78f}, [MARTHA] = {.23f,-.79f}, [TOMMY] = {.29f,-.80f}, [BILL] = {.31f,-.86f}
+            [FRANK] = {.22f,-.78f}, [MARTHA] = {.23f,-.79f}, [TOMMY] = {.29f,-.80f}, [BILL] = {.31f,-.86f},
+            [KEVIN] = {.14f,-.60f}, [REG] = {.20f,-.62f}
         };
         float x = side*width*lips[who].x, y = height*lips[who].y;
         float c = cosf(angle*DEG2RAD), s = sinf(angle*DEG2RAD);

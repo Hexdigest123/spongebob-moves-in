@@ -128,23 +128,27 @@ static void experience(Ui *ui, const FirstDay *d)
 
 static void neighbors(Ui *ui, const FirstDay *day)
 {
+    enum { COLUMNS = 5 };
+    int pages = 1+(RESIDENT_COUNT-1)/RESIDENTS_PER_PAGE;
+    int page = ui->game->level_page < pages ? ui->game->level_page : pages-1;
     Rectangle sheet = {126,222,763,176};
     if (ui->draw) {
         DrawRectangleRounded(sheet,.2f,12,UI_PARCH);
         DrawRectangleRoundedLinesEx(sheet,.2f,12,3,UI_BARK);
         ui_text(ui,ui->art->title,TextFormat("Population   %d / %d",day_population(day),RESIDENT_COUNT),
-                (Vector2){285,241},26,UI_CREAM);
+                (Vector2){262,241},26,UI_CREAM);
         ui_text_left(ui,ui->art->body,"Click a resident to follow them",
-                     (Vector2){492,227},24,UI_SEA);
+                     (Vector2){403,227},24,UI_SEA);
     }
-    // Names sit beside the portraits. Below them the longest would shrink
-    // too far to read in the smallest window.
-    enum { COLUMNS = 5, ROWS = 5 };
-    _Static_assert(RESIDENT_COUNT <= COLUMNS*ROWS, "Add a row of residents");
+    if (pages > 1) ui_pager(ui,(Vector2){sheet.x+sheet.width-9,239},ACT_LEVEL_PAGE,0,page,pages);
+    // Names sit beside the portraits. Below them, or in a sixth row, the
+    // longest would shrink too far to read in the smallest window.
     float width = (sheet.width-14)/COLUMNS, height = 28;
-    for (int i = 0; i < RESIDENT_COUNT; ++i) {
+    int first = page*RESIDENTS_PER_PAGE;
+    for (int i = first; i < RESIDENT_COUNT && i < first+RESIDENTS_PER_PAGE; ++i) {
         bool here = day_present(day,i);
-        Rectangle cell = {sheet.x+7+width*(i%COLUMNS),255+height*(i/COLUMNS),width,height};
+        int at = i-first;
+        Rectangle cell = {sheet.x+7+width*(at%COLUMNS),255+height*(at/COLUMNS),width,height};
         float x = cell.x+17, y = cell.y+height*.5f;
         bool hot = here && ui_hover(ui,cell);
         if (hot) ui->act = (Action){ACT_FOLLOW,i};

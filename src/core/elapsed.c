@@ -34,7 +34,7 @@ WorkQueue work_after_clearing(const FirstDay *day)
 
 // Construction can start rent, but never another build. Use the original
 // deadlines so a full wallet leaving a site at one tick cannot cause a loop.
-static uint64_t advance_lots(FirstDay *day, int ticks)
+static LotMask advance_lots(FirstDay *day, int ticks)
 {
     int due[LOT_COUNT];
     WorkQueue queue = {0};
@@ -43,7 +43,7 @@ static uint64_t advance_lots(FirstDay *day, int ticks)
         due[i] = duration ? work_reserve(&queue,duration)+duration : 0;
     }
 
-    uint64_t opened = 0;
+    LotMask opened = 0;
     for (int elapsed = 0; elapsed < ticks;) {
         int next = ticks;
         for (int i = 0; i < LOT_COUNT; ++i)
@@ -55,7 +55,7 @@ static uint64_t advance_lots(FirstDay *day, int ticks)
     return opened;
 }
 
-uint64_t day_elapsed(FirstDay *day, int64_t now)
+LotMask day_elapsed(FirstDay *day, int64_t now)
 {
     if (!day || now <= 0) return 0;
     int64_t then = day->saved_at;

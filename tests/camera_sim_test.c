@@ -61,7 +61,7 @@ static void place(Game *g, int kind)
 }
 
 // Extend passport_test's 17-resident town with Pearl, Gene, Man Ray, the three
-// households that follow Harry's, Bill and Squilliam.
+// households that follow Harry's, Bill, Squilliam, Kevin and Reg.
 static void expand(Game *g)
 {
     FirstDay *d = &g->day;
@@ -80,6 +80,9 @@ static void expand(Game *g)
     d->wishes[SQUIDWARD].served = 2;
     for (int i = 0; i < QUEST_STEPS; ++i) CHECK(day_quest_claim(d,QUEST_STEPS*PEACE_AT_LAST+i,NULL));
     place(g,TOWER_HOME);
+    d->fishing_done = KEVIN_CATCHES;
+    place(g,JELLY_STAND);
+    place(g,SALTY_SPITOON);
     d->chum_made = d->chum_served = d->wishes[PLANKTON].served = 1;
     d->lab_done = d->work_done[PLANKTON] = d->larry_met = 1;
     place(g,WORKSHOP);
@@ -95,7 +98,7 @@ static void setup(bool full, bool fast)
     FirstDay *d = &g->day;
     pineapple(g);
     d->harvests = 63;
-    d->kitchen.coins = 200000;
+    d->kitchen.coins = full ? 400000 : 200000;
     d->kitchen.stock[BURGER] = 4;
     d->kitchen.stock[SALAD] = 1;
     CHECK(day_build(d,&g->town,(Object){DAVE_HOME,24,13}) && day_deliver(d,DAVE,0,NULL));

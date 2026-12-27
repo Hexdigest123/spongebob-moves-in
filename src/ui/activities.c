@@ -97,6 +97,7 @@ static Rectangle building(const Game *g, int lot)
                    kind == WORKSHOP ? 129 : kind == POLICE_STATION ? 138 :
                    kind == MUSEUM ? 177 : kind == JAIL ? 144 : kind == PUFF_HOME ? 108 : kind == TICKI_SIGN ? 99 :
                    kind == ROCK_HOME ? 77 : kind == CINEMA ? 126 : kind == ROCKET ? 143 :
+                   kind == JELLY_STAND ? 108 : kind == SALTY_SPITOON ? 158 :
                    kind == BAKERY ? 114 : kind == MARKET ? 180 :
                    kind == FLOWER_SHOP ? 119 : kind == PERFUME_SHOP ? 168 :
                    kind == JUICE_BAR ? 128 : kind == KELPSHAKE ? 199 : kind == ICE_CREAM ? 93 : 72;
@@ -144,6 +145,16 @@ static void reserve_stations(Layout *layout, const Game *g)
             layout->busy[layout->count++] = around((Vector2){center(b).x,y},84,84);
         }
     }
+    if (g->day.work[KEVIN].phase == WORK_OUTSIDE) {
+        // Keep the whole yard in view while he sells. It narrows towards the front.
+        Rectangle yard = building(g,KEVIN_LOT);
+        float z = zoom_scale(g->camera.zoom);
+        layout->busy[layout->count++] = yard;
+        layout->busy[layout->count++] =
+            (Rectangle){yard.x+28*z,yard.y+yard.height,yard.width-56*z,64*z};
+    }
+    if (day_built(&g->day,REG_LOT)) // The doorman's timer stays off the swing doors and the board.
+        layout->busy[layout->count++] = building(g,REG_LOT);
     if (ready[POTS]) {
         int pots = day_slots(&g->day,POTS);
         for (int i = 0; i < pots; ++i) {
@@ -188,7 +199,7 @@ static Rectangle performance_box(const Game *g, int who)
         b.x -= reach;
         b.width += 2*reach;
     } else if (g->day.work[who].phase == WORK_OUTSIDE || (who == SQUIDWARD && g->clarinet_left)) {
-        float reach = (who == SQUIDWARD ? 27 : who == SQUILLIAM ? 21 : who == DAVE ? 18 :
+        float reach = (who == SQUIDWARD ? 27 : who == REG ? 22 : who == SQUILLIAM ? 21 : who == DAVE ? 18 :
                        who == JUDY || who == SANDY || who == PLANKTON ? 14 : 0)
                       *zoom_scale(g->camera.zoom);
         if (g->walkers[who].left) b.x -= reach;
@@ -328,8 +339,9 @@ static void timer_at(Ui *ui, Rectangle box, Action act, int ticks, int total)
         int who = act.type == ACT_SCHOOL_PANEL ? PUFF : act.value;
         Texture2D person = ui->art->people[who];
         DrawTexturePro(person,(Rectangle){0,0,person.width,person.height},
-                       around(portrait,(who == BILL ? 13 : who == SQUILLIAM ? 16 :
-                                        who == GENE || is_household(who) ? 18 : 29)*scale,36*scale),
+                       around(portrait,(who == KEVIN ? 11 : who == BILL ? 13 : who == SQUILLIAM ? 16 :
+                                        who == GENE || is_household(who) ? 18 : who == REG ? 20 : 29)*scale,
+                              36*scale),
                        (Vector2){0},0,WHITE);
     }
     // The guest stroll, sign crossings and Squidward's recording run in real time.
@@ -484,8 +496,18 @@ static Texture2D choice_icon(const Ui *ui, Action act)
     case TOMMY: return art->objects[TOMMY_HOME];
     case BILL: return art->food[BURGER];
     case SQUILLIAM: return art->mirror;
+    case REG: return art->objects[SALTY_SPITOON];
     default: return art->ui[UI_XP];
     }
+}
+
+// Kevin's whole yard is too wide for a row. Show the table with his tubes.
+static void ointment_icon(const Ui *ui, Vector2 p, float size)
+{
+    Texture2D stand = ui->art->objects[JELLY_STAND];
+    float x = stand.width/578.f, y = stand.height/438.f;
+    DrawTexturePro(stand,(Rectangle){112*x,222*y,94*x,124*y},around(p,size*94/124,size),
+                   (Vector2){0},0,WHITE);
 }
 
 static int choices_for(const Game *g, Choice choices[MAX_CHOICES])
@@ -739,6 +761,7 @@ static void popup(Ui *ui)
         Vector2 image = {row.x+26,p.y};
         if (c.act.type == ACT_OUTING_PANEL) outing_portraits(ui,image,icon,WHITE);
         else if (c.act.type == ACT_LEASH_PANEL) leash_portrait(ui,c.act.value,image,icon,WHITE);
+        else if (c.act.type == ACT_WORK_PANEL && who == KEVIN) ointment_icon(ui,image,icon);
         else ui_image(ui,choice_icon(ui,c.act),around(image,icon,icon),WHITE,true);
         Font f = ui->art->title;
         Vector2 line = {p.x+12,p.y+offset};

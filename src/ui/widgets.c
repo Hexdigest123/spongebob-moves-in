@@ -367,6 +367,16 @@ bool ui_bar_button(Ui *ui, UiImage image, Rectangle r, const char *label, Action
     return hover;
 }
 
+void ui_pager(Ui *ui, Vector2 right, ActionType type, int first, int page, int pages)
+{
+    Rectangle button = {right.x-54,right.y-16,54,32};
+    ui_bar_button(ui,UI_BLUE,button,">",(Action){type,first+page+1},page+1 < pages);
+    button.x -= 106;
+    ui_bar_button(ui,UI_BLUE,button,"<",(Action){type,first+page-1},page > 0);
+    if (ui->draw)
+        ui_text(ui,ui->art->title,TextFormat("%d / %d",page+1,pages),(Vector2){right.x-80,right.y},22,UI_CREAM);
+}
+
 void ui_journal_tab(Ui *ui, int page, const char *label, bool selected, bool ready)
 {
     int step = day_built(&ui->game->day,LAGOON_LOT) ? 165 : 198;

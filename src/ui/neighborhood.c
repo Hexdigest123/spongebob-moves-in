@@ -30,7 +30,7 @@ static bool decor_page(int page)
 
 static bool places_page(int page)
 {
-    return page == 1 || page == HOMES_PAGE;
+    return page == 1 || page == HOMES_PAGE || page == MORE_HOMES_PAGE;
 }
 
 static const char *original_name(const Game *g, int kind)
@@ -146,6 +146,8 @@ static const char *card_hint(const Game *g, int lot, bool unlocked)
         if (lot == TOMMY_LOT) return TextFormat("Level %d + Martha's house",TOMMY_LEVEL);
         if (lot == BILL_LOT) return "Open the Bakery";
         if (lot == SQUILLIAM_LOT) return "Finish Squidward's quest";
+        if (lot == KEVIN_LOT) return TextFormat("%d of %d catches",d->fishing_done,KEVIN_CATCHES);
+        if (lot == REG_LOT) return TextFormat("Level %d + Bakery",REG_LEVEL);
         if (lot == MARKET_LOT) return "Open the Net Store";
         if (lot == JUICE_LOT) return "Open Barg'N-Mart";
         if (lot == ICE_CREAM_LOT) return "Level 23 + Pineapple";
@@ -420,10 +422,10 @@ static void decor_cards(Ui *ui)
 }
 
 // Three wide cards or four narrow ones fill a row, as under Lights.
-static void card_row(Ui *ui, const int *lots, int count, float y, float height)
+static void card_row(Ui *ui, const int *lots, int count, int columns, float y, float height)
 {
-    float step = count == 3 ? 341 : 254, width = count == 3 ? 320 : 240;
-    for (int i = 0; i < count; ++i)
+    float step = columns == 3 ? 341 : 254, width = columns == 3 ? 320 : 240;
+    for (int i = 0; i < count && i < columns; ++i)
         building_card(ui,lots[i],(Rectangle){139+step*i,y,width,height});
 }
 
@@ -431,15 +433,19 @@ static void places_cards(Ui *ui, int page)
 {
     // Roughly in the order they become available.
     static const int homes[] = {BILL_LOT,SANDY_LOT,JUDY_LOT,HARRY_LOT,ANCHOR_LOT,
-                                FRANK_LOT,MARTHA_LOT,TOMMY_LOT,SQUILLIAM_LOT};
+                                FRANK_LOT,MARTHA_LOT,TOMMY_LOT,SQUILLIAM_LOT,
+                                KEVIN_LOT,REG_LOT};
+    enum { HOMES = sizeof homes/sizeof *homes, HOME_PAGES = 1+(HOMES-1)/HOMES_PER_PAGE };
+    _Static_assert(HOME_PAGES == MORE_HOMES_PAGE-HOMES_PAGE+1, "Match the pages of homes");
     static const int places[] = {FIELDS_LOT,LAGOON_LOT,TICKI_LOT,CINEMA_LOT};
     static const int shops[] = {MARKET_LOT,JUICE_LOT,CHUM_LOT,ICE_CREAM_LOT};
-    bool home = page == HOMES_PAGE;
+    bool home = page != 1;
     if (home)
-        for (int i = 0; i < 3; ++i) card_row(ui,homes+3*i,3,188+146*i,138);
+        for (int i = (page-HOMES_PAGE)*HOMES_PER_PAGE, row = 0; row < 3 && i < HOMES; ++row, i += 3)
+            card_row(ui,homes+i,HOMES-i,3,188+146*row,138);
     else {
-        card_row(ui,places,4,188,208);
-        card_row(ui,shops,4,408,208);
+        card_row(ui,places,4,4,188,208);
+        card_row(ui,shops,4,4,408,208);
     }
     // The same tabs as over the garden, below the cards as under Decor.
     for (int i = 0; i < 2; ++i) {
@@ -449,13 +455,16 @@ static void places_cards(Ui *ui, int page)
                           (Action){ACT_BUILD_PAGE,i ? 1 : HOMES_PAGE},true);
             continue;
         }
-        if (!ui->draw) continue;
-        Rectangle face = {tab.x+4,tab.y+2,tab.width-8,tab.height-4};
-        float x = tab.x+tab.width/2;
-        DrawRectangleRounded(face,.55f,8,UI_SEA);
-        DrawRectangleRoundedLinesEx(face,.55f,8,3,UI_HONEY);
-        DrawTriangle((Vector2){x,tab.y-3},(Vector2){x-11,tab.y+3},(Vector2){x+11,tab.y+3},UI_HONEY);
-        ui_text(ui,ui->art->title,i ? "Places & shops" : "Homes",(Vector2){x,tab.y+24},28,UI_HONEY);
+        if (ui->draw) {
+            Rectangle face = {tab.x+4,tab.y+2,tab.width-8,tab.height-4};
+            float x = tab.x+tab.width/2;
+            DrawRectangleRounded(face,.55f,8,UI_SEA);
+            DrawRectangleRoundedLinesEx(face,.55f,8,3,UI_HONEY);
+            DrawTriangle((Vector2){x,tab.y-3},(Vector2){x-11,tab.y+3},(Vector2){x+11,tab.y+3},UI_HONEY);
+            ui_text(ui,ui->art->title,i ? "Places & shops" : "Homes",(Vector2){x,tab.y+24},28,UI_HONEY);
+        }
+        if (home)
+            ui_pager(ui,(Vector2){tab.x+tab.width-14,tab.y+25},ACT_BUILD_PAGE,HOMES_PAGE,page-HOMES_PAGE,HOME_PAGES);
     }
 }
 

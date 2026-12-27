@@ -62,7 +62,7 @@ static bool on_walk(const Game *g, int who)
 static int listener(const Encounters *e)
 {
     for (int i = 0; i < RESIDENT_COUNT; ++i)
-        if (e->audience & (1u<<i)) return i;
+        if (e->audience & resident_bit(i)) return i;
     return -1;
 }
 
@@ -72,10 +72,10 @@ bool street_reaction(const Game *g, int who)
 {
     const Encounters *e = &g->encounters;
     if (g->mode != STORY || e->left <= 0 || (unsigned)who >= RESIDENT_COUNT ||
-        (who != e->lead && !(e->audience & (1u<<who)))) return false;
+        (who != e->lead && !(e->audience & resident_bit(who)))) return false;
     if (e->kind == GOOD_DEED) {
         int other = listener(e);
-        return e->lead == MAN_RAY && good_deed_neighbor(other) && e->audience == (1u<<other) &&
+        return e->lead == MAN_RAY && good_deed_neighbor(other) && e->audience == resident_bit(other) &&
                g->tool == BROWSE && g->panel == NO_PANEL &&
                deed_walker(g,MAN_RAY) && deed_walker(g,other);
     }
@@ -178,7 +178,7 @@ static bool nets_nearby(const Game *g, bool *at_home)
         FishingTrip t = g->day.trips[i];
         if (!t.members || t.fields || t.ticks <= 0) continue;
         for (int who = 0; who < RESIDENT_COUNT; ++who) {
-            if (!(t.members & (1 << who)) || !resident_available(g,who)) continue;
+            if (!(t.members & resident_bit(who)) || !resident_available(g,who)) continue;
             Vector2 pos = g->walkers[who].position;
             if (nearby(pos,g->walkers[SQUIDWARD].position)) {
                 *at_home = false;
@@ -272,7 +272,7 @@ static bool deed_walker(const Game *g, int who)
     const Walker *w = &g->walkers[who];
     if (!unobscured_walker(g,who) || w->arriving || w->lagoon_guest || w->approach || w->teleport ||
         w->passing || w->build_site || g->lagoon_walker == who+1 || !paved(g,w->cell) ||
-        (d->school.members & (1<<who)) || (d->outing.kind && (OUTING_PAIR & (1<<who))) ||
+        (d->school.members & resident_bit(who)) || (d->outing.kind && (OUTING_PAIR & resident_bit(who))) ||
         (who == SPONGEBOB && (d->leash.kind || d->work[SANDY].phase == WORK_SPAR_READY)) ||
         (d->beach.kind && (who == LARRY || (who == SANDY && d->beach.kind == CONTEST))) ||
         (g->police_grin && (is_officer(who) || who == PATRICK))) return false;
@@ -333,7 +333,7 @@ static bool good_deed(Game *g)
     Encounters *e = &g->encounters;
     e->kind = GOOD_DEED;
     e->lead = MAN_RAY;
-    e->audience = 1u<<other;
+    e->audience = resident_bit(other);
     e->left = GOOD_DEED_TICKS;
     return true;
 }
@@ -343,7 +343,7 @@ static bool good_deed(Game *g)
 static bool neighbors(Game *g, EncounterKind kind)
 {
     static const int cast[] = {SPONGEBOB,DAVE,PATRICK,SQUIDWARD,SANDY,JUDY,HARRY,LARRY,PUFF,
-                               FRANK,MARTHA,TOMMY,BILL,SQUILLIAM};
+                               FRANK,MARTHA,TOMMY,BILL,SQUILLIAM,KEVIN,REG};
     Encounters *e = &g->encounters;
     int ids[RESIDENT_COUNT], count = 0;
     for (unsigned i = 0; i < sizeof cast/sizeof *cast; ++i) {
@@ -361,7 +361,7 @@ static bool neighbors(Game *g, EncounterKind kind)
         if (kind == STREET_STUMBLE && !fish) continue;
         if (!fish && lead != SPONGEBOB && lead != PATRICK && lead != SANDY) continue;
         Vector2 a = g->walkers[lead].position;
-        unsigned audience = 0;
+        uint64_t audience = 0;
         int listeners = 0;
         for (int j = 0; kind != STREET_JIG && j < count; ++j) {
             int other = ids[j];
@@ -369,14 +369,14 @@ static bool neighbors(Game *g, EncounterKind kind)
             Vector2 b = g->walkers[other].position;
             float dx = fabsf((a.x-a.y)-(b.x-b.y));
             if (dx < 1.8f || dx > 6 || fabsf((a.x+a.y)-(b.x+b.y)) > 4.5f) continue;
-            if (hello && count > 2 && ((1u<<lead)|(1u<<other)) == e->last_pair) continue;
-            audience |= 1u<<other;
+            if (hello && count > 2 && (resident_bit(lead)|resident_bit(other)) == e->last_pair) continue;
+            audience |= resident_bit(other);
             if (++listeners == (hello ? 1 : 2)) break;
         }
         if (hello && !listeners) continue;
         e->lead = lead;
         e->audience = audience;
-        if (hello) e->last_pair = audience | (1u<<lead);
+        if (hello) e->last_pair = audience | resident_bit(lead);
         if (hello) e->variant = (e->variant+1+roll(e,3))%4;
         e->kind = kind;
         e->left = hello ? HELLO_TICKS : kind == STREET_JIG ? JIG_TICKS : STUMBLE_TICKS;
@@ -583,8 +583,8 @@ void encounter_step(Game *g, int ticks)
             if (e->left) --e->left;
             if (e->audience) {
                 for (int j = 0; j < RESIDENT_COUNT; ++j) {
-                    if (!(e->audience & (1u<<j))) continue;
-                    if (!on_walk(g,j)) e->audience &= ~(1u<<j);
+                    if (!(e->audience & resident_bit(j))) continue;
+                    if (!on_walk(g,j)) e->audience &= ~resident_bit(j);
                 }
             }
             if (!encounter_holds(g,actor(e)) || (e->kind == STREET_HELLO && !e->audience) ||

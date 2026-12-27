@@ -14,7 +14,7 @@ int story_stage(const FirstDay *day);
 void story_milestone(Game *g, int before);
 void story_finds_step(Game *g, int ticks);
 void story_build_step(Game *g, int ticks);
-void story_build_feedback(Game *g, uint64_t completed, LevelProgress progress, int before);
+void story_build_feedback(Game *g, LotMask completed, LevelProgress progress, int before);
 void story_talk(Game *g, int scene);
 void story_deselect(Game *game);
 void story_click(Game *game, int index);

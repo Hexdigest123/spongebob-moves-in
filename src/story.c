@@ -580,17 +580,16 @@ void story_build_step(Game *g, int ticks)
 {
     LevelProgress progress = level_progress(&g->day);
     int before = story_stage(&g->day);
-    uint64_t completed = day_build_step(&g->day,ticks);
+    LotMask completed = day_build_step(&g->day,ticks);
     story_build_feedback(g,completed,progress,before);
 }
 
-void story_build_feedback(Game *g, uint64_t completed, LevelProgress progress, int before)
+void story_build_feedback(Game *g, LotMask completed, LevelProgress progress, int before)
 {
     if (!completed) return;
     // Paid pots are instant. Only the original lots have construction bits.
-    _Static_assert(FIRST_CITY_POT <= 64, "Extend completed building mask");
     for (int lot = 0; lot < FIRST_CITY_POT; ++lot)
-        if (completed & (UINT64_C(1) << lot)) open_building(g,lot);
+        if (completed & lot_bit(lot)) open_building(g,lot);
     level_feedback(g,progress);
     story_milestone(g,before);
 }
@@ -1149,7 +1148,8 @@ void story_drop(Game *g, int who)
     g->cue = recipe_drink(food) ? CUE_DRINK : CUE_FEED;
     bool celebrate = who == PUFF || who == SPONGEBOB || who == SANDY || who == KRABS ||
                      who == LARRY || who == PLANKTON || who == PATRICK ||
-                     who == NEPTUNE || who == PEARL || who == GENE || who == MAN_RAY;
+                     who == NEPTUNE || who == PEARL || who == GENE || who == MAN_RAY ||
+                     who == KEVIN || who == REG;
     g->meals[who] = (Meal){food,MEAL_TICKS,carried_meal(g->pointer,meal_left(g,who)),paid,celebrate};
     g->celebration_left[who] = 0;
     g->focus_left = 0;
@@ -1249,6 +1249,8 @@ void story_click(Game *g, int index)
     case TOMMY_HOME: story_action(g,(Action){ACT_RENT,TOMMY_LOT}); break;
     case BILL_HOME: story_action(g,(Action){ACT_RENT,BILL_LOT}); break;
     case TOWER_HOME: story_action(g,(Action){ACT_RENT,SQUILLIAM_LOT}); break;
+    case JELLY_STAND: story_action(g,(Action){ACT_RENT,KEVIN_LOT}); break;
+    case SALTY_SPITOON: story_action(g,(Action){ACT_RENT,REG_LOT}); break;
     case ANCHOR_HOME: story_action(g,(Action){ACT_RENT,ANCHOR_LOT}); break;
     case BOATING_SCHOOL:
         story_action(g,(Action){ACT_SCHOOL_PANEL,g->day.school.kind ? g->day.school.kind : DRIVING});
@@ -1531,6 +1533,8 @@ static void work_action(Game *g, Action action)
                              who == FRANK ? "Frank is heading home to organize receipts." :
                              who == MARTHA ? "Martha is heading home to watch soap operas." :
                              who == TOMMY ? "Tommy is heading home to polish the monocle." :
+                             who == KEVIN ? "Kevin is heading to his stand to sell ointment." :
+                             who == REG ? "Reg is heading to the Salty Spitoon to keep out the weenies." :
                                             TextFormat("%s is heading to work.",resident_names[who]));
         } else {
             if (g->work_return == NO_PANEL) {
@@ -2033,6 +2037,7 @@ static void school_action(Game *g, Action action)
         g->panel = SCHOOL_PANEL;
         g->class_kind = value;
         g->class_guests = 0;
+        g->class_page = 0;
         g->message_time = 0;
         g->cue = CUE_OPEN;
         return;
@@ -2044,12 +2049,18 @@ static void school_action(Game *g, Action action)
         g->cue = CUE_TAP;
         return;
     }
+    if (action.type == ACT_CLASS_PAGE) {
+        if (g->class_kind != FIELD_TRIP || value < 0 || value*PUPILS_PER_PAGE >= RESIDENT_COUNT) return;
+        g->class_page = value;
+        g->cue = CUE_TAP;
+        return;
+    }
     if (action.type == ACT_CLASS_GUEST) {
         if (g->class_kind != FIELD_TRIP || d->school.kind || (unsigned)value >= RESIDENT_COUNT) return;
-        int bit = 1<<value;
+        uint64_t bit = resident_bit(value);
         if (!(g->class_guests & bit)) {
             int count = 0;
-            for (int set = g->class_guests; set; set &= set-1) ++count;
+            for (uint64_t set = g->class_guests; set; set &= set-1) ++count;
             if (count >= 3 || !school_guest(d,value) || !resident_available(g,value) || reacting(g,value)) return;
         }
         g->class_guests ^= bit;
@@ -2058,10 +2069,11 @@ static void school_action(Game *g, Action action)
     }
     if (action.type == ACT_CLASS_START) {
         if (value != g->class_kind || !school_duration(value)) return;
-        int guests = value == FIELD_TRIP ? g->class_guests : 0;
-        int group = (1<<PUFF) | (value == DRIVING ? 1<<SPONGEBOB : value == COMPLAINT ? 1<<SQUIDWARD : guests);
+        uint64_t guests = value == FIELD_TRIP ? g->class_guests : 0;
+        uint64_t group = resident_bit(PUFF) | (value == DRIVING ? resident_bit(SPONGEBOB) :
+                                               value == COMPLAINT ? resident_bit(SQUIDWARD) : guests);
         for (int i = 0; i < RESIDENT_COUNT; ++i)
-                if ((group & (1<<i)) && (!resident_available(g,i) || reacting(g,i))) return;
+            if ((group & resident_bit(i)) && (!resident_available(g,i) || reacting(g,i))) return;
         if (!day_school_start(d,value,guests)) return;
         g->panel = NO_PANEL;
         center_building(g,day_lot_index(d,school_lot(value)));
@@ -2316,7 +2328,7 @@ void story_action(Game *g, Action action)
     case ACT_COOKOFF: case ACT_COOKOFF_START: case ACT_COOKOFF_CLAIM:
         museum_action(g,action);
         break;
-    case ACT_SCHOOL_PANEL: case ACT_CLASS_SELECT: case ACT_CLASS_GUEST:
+    case ACT_SCHOOL_PANEL: case ACT_CLASS_SELECT: case ACT_CLASS_GUEST: case ACT_CLASS_PAGE:
     case ACT_CLASS_START: case ACT_CLASS_CLAIM: case ACT_PUFF_CLAIM:
         school_action(g,action);
         break;
@@ -2523,7 +2535,7 @@ void story_action(Game *g, Action action)
         work_action(g,action);
         break;
     case ACT_BUILD_PAGE:
-        if (g->panel == BUILD_PANEL && value >= 0 && value <= HOMES_PAGE) {
+        if (g->panel == BUILD_PANEL && value >= 0 && value <= MORE_HOMES_PAGE) {
             g->build_page = value;
             g->gift_page[0] = g->gift_page[1] = 0;
             g->storage_page = 0;
@@ -2702,8 +2714,15 @@ void story_action(Game *g, Action action)
     case ACT_LEVEL:
         if (g->tool == BROWSE && (g->panel == NO_PANEL || g->panel == TASK_PANEL)) {
             g->panel = LEVEL_PANEL;
+            g->level_page = 0;
             g->cue = CUE_OPEN;
             g->message_time = 0;
+        }
+        break;
+    case ACT_LEVEL_PAGE:
+        if (g->panel == LEVEL_PANEL && value >= 0 && value*RESIDENTS_PER_PAGE < RESIDENT_COUNT) {
+            g->level_page = value;
+            g->cue = CUE_TAP;
         }
         break;
     case ACT_GUIDE:
@@ -2726,7 +2745,7 @@ void story_action(Game *g, Action action)
         g->build_page = g->quest_page = 0;
         if (action.type == ACT_BUILD && g->panel == MUSEUM_PANEL) g->build_page = HOMES_PAGE;
         if (action.type == ACT_BUILD && (g->panel == PASSPORT_PANEL || g->panel == TASK_PANEL) &&
-            (unsigned)value <= HOMES_PAGE)
+            (unsigned)value <= MORE_HOMES_PAGE)
             g->build_page = value;
         if (action.type == ACT_BUILD && g->panel == CITY_PANEL && g->overview.tab == CITY_GROWTH &&
             (value == ORCHARD_PAGE || value == GIFT_PAGE))
