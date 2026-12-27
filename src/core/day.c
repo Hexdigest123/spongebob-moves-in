@@ -8,6 +8,7 @@
 #include "core/housing.h"
 #include "core/level.h"
 #include "core/outfits.h"
+#include "core/talk.h"
 #include "core/quests.h"
 #include "core/preferences.h"
 #include "core/prizes.h"
@@ -1237,7 +1238,7 @@ bool day_valid(const FirstDay *day)
     }
     if ((unsigned)day->extra_freezers >= FREEZER_COUNT ||
         (day->extra_freezers && !day_built(day,ICE_CREAM_LOT))) return false;
-    if (day->karen_line < 0 || day->karen_line > KAREN_LINES ||
+    if (!talks_valid(day) || day->karen_line < 0 || day->karen_line > KAREN_LINES ||
         (day->karen_line && !day_built(day,CHUM_LOT))) return false;
     if ((unsigned)day->pearl_line > PEARL_LINES ||
         (day->pearl_line && !day_built(day,ANCHOR_LOT))) return false;

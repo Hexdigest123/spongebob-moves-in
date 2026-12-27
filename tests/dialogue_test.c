@@ -29,23 +29,34 @@ static void click(float x, float y, ActionType type)
     act(hit.type,hit.value);
 }
 
+static void breathe(void)
+{
+    CHECK(game.panel == NO_PANEL && game.talk_pause == TALK_PAUSE);
+    story_talk_step(&game,TALK_PAUSE-1);
+    story_milestone(&game,story_stage(&game.day));
+    CHECK(game.panel == NO_PANEL && game.talk_pause == 1);
+    story_talk_step(&game,1);
+    story_milestone(&game,story_stage(&game.day));
+}
+
 static void play(int scene, Panel resume)
 {
-    static const int counts[] = {2,2,3,2,5,3,2,3};
-    static const int speakers[][5] = {
+    const int counts[] = {2,2,3,2,5,day_expansions(&game.day) ? 3 : 9,2,3};
+    static const int speakers[][9] = {
         [TALK_INTRO] = {SPONGEBOB,SPONGEBOB},
         [TALK_PINEAPPLE] = {SPONGEBOB,KRABS},
         [TALK_COOK] = {KRABS,SPONGEBOB,SPONGEBOB},
         [TALK_DAVE] = {DAVE,DAVE},
         [TALK_LUNCH] = {DAVE,KRABS,SPONGEBOB,KRABS,SPONGEBOB},
-        [TALK_BAKERY] = {SPONGEBOB,KRABS,SPONGEBOB},
-        [TALK_LAND] = {SPONGEBOB,SPONGEBOB},
+        [TALK_BAKERY] = {COOK_SPEAKER,COOK_SPEAKER,KRABS,REALTOR_SPEAKER,SPONGEBOB,
+                         REALTOR_SPEAKER,SPONGEBOB,REALTOR_SPEAKER,KRABS},
+        [TALK_LAND] = {REALTOR_SPEAKER,SPONGEBOB},
         [TALK_CLEAR] = {DAVE,SPONGEBOB,KRABS}
     };
     FirstDay before;
     memcpy(&before,&game.day,sizeof before);
     CHECK(game.panel == TALK_PANEL && game.talk_scene == scene);
-    if (game.pending_talk) CHECK(resume == TALK_PANEL && story_stage(&game.day) > scene && game.pending_talk == scene+1);
+    if (game.pending_talk) CHECK(story_stage(&game.day) > scene && game.pending_talk == scene+1);
     else CHECK(story_stage(&game.day) == scene);
     click(62,64,ACT_BLOCK); // Pause underneath the dialogue.
     act(ACT_GUIDE,0);
@@ -56,16 +67,15 @@ static void play(int scene, Panel resume)
         CHECK(game.panel == TALK_PANEL && game.talk_scene == scene && game.talk_index == i);
         const StoryLine *line = story_line(scene,i);
         CHECK(line && line->who == speakers[scene][i] && line->text && *line->text);
+        CHECK(story_has_next(&game.day,scene,i) == (i+1 < counts[scene]));
         if (i == 1) act(ACT_TALK_NEXT,0); // Enter
         else click(1090,554,ACT_TALK_NEXT);
     }
-    CHECK(game.panel == resume && !story_line(scene,counts[scene]));
-    if (game.panel == TALK_PANEL && game.talk_scene == TALK_BILL) before.newcomer_line[0] = 1;
+    CHECK(game.panel == resume && game.talk_pause == TALK_PAUSE);
     CHECK(!memcmp(&before,&game.day,sizeof before));
 }
 
-// Bill comes by once the open Bakery has no more lessons to give. Only this
-// scene is remembered in the town, and it changes nothing else there.
+// Bill comes by once the open Bakery has no more lessons to give.
 static void bill(void)
 {
     static const int speakers[BILL_LINES] = {DAVE,BILL,DAVE,KRABS,BILL};
@@ -141,7 +151,7 @@ static void grill(void)
 
 static void reload(void)
 {
-    // The opening lessons use saved achievements, with no dialogue state.
+    // The opening lessons before the Bakery need no dialogue state.
     FirstDay before = game.day;
     const char *path = "dialogue_test.v1";
     CHECK(city_slot_save(game.city,path));
@@ -153,6 +163,7 @@ static void reload(void)
     game_init(&game);
     game.mode = STORY;
     CHECK(city_slot_load(&game.city,path,1234) && city_attach(game.city,&game.day));
+    game.talk_past = talk_past(&game.day);
     CHECK(remove(path) == 0);
     CHECK(day_town(&game.day,&game.town));
     story_camera(&game.camera);
@@ -178,6 +189,11 @@ static void check_cooking(void)
     CHECK(k->coins == 210 && k->xp == xp+10 && d->jelly == jelly+2);
     play(TALK_COOK,PRODUCTION_PANEL);
     CHECK(game.station == GRILL && available_slot(&game) == job_slot(GRILL,1));
+    story_talk(&game,TALK_COOK);
+    CHECK(game.panel == PRODUCTION_PANEL);
+    act(ACT_CLOSE,0);
+    breathe();
+    grill();
     story_talk(&game,TALK_COOK);
     CHECK(game.panel == TALK_PANEL);
     click(1090,635,ACT_TALK_SKIP);
@@ -227,6 +243,7 @@ static void tutorial(bool early_land, bool early_clear)
     story_camera(&game.camera);
     story_talk(&game,TALK_INTRO);
     play(TALK_INTRO,NO_PANEL);
+    breathe();
 
     if (early_land) {
         expand();
@@ -238,12 +255,14 @@ static void tutorial(bool early_land, bool early_clear)
     }
     place(PINEAPPLE_LOT,11,22);
     play(TALK_PINEAPPLE,NO_PANEL);
+    breathe();
     CHECK(game.day.kitchen.coins == (early_clear ? 130 : 110));
     check_speech();
     check_cooking();
     int coins = game.day.kitchen.coins;
     place(DAVE_LOT,20,21);
     play(TALK_DAVE,NO_PANEL);
+    breathe();
     CHECK(game.day.kitchen.coins == coins-DAVE_PRICE+10);
 
     coins = game.day.kitchen.coins;
@@ -254,6 +273,7 @@ static void tutorial(bool early_land, bool early_clear)
     story_drop(&game,DAVE);
     story_milestone(&game,before);
     play(TALK_LUNCH,NO_PANEL);
+    breathe();
     CHECK(game.day.wishes[DAVE].served == 1 && !game.day.kitchen.stock[BURGER]);
     coins += 57 + level_rewards(xp,game.day.kitchen.xp).coins;
     CHECK(game.day.kitchen.coins == coins);
@@ -263,27 +283,43 @@ static void tutorial(bool early_land, bool early_clear)
     CHECK(game.panel == TALK_PANEL && game.talk_index == 1);
     act(ACT_CLOSE,0); // Esc dismisses the conversation without pausing.
     CHECK(game.panel == NO_PANEL);
+    breathe();
     act(ACT_GUIDE,0);
     CHECK(game.panel == TASK_PANEL && game.day.kitchen.coins == coins);
     act(ACT_CLOSE,0);
     CHECK(!day_unlocked(&game.day,PATRICK_LOT) && !day_unlocked(&game.day,SQUIDWARD_LOT));
     xp = game.day.kitchen.xp;
     place(BAKERY_LOT,20,9);
-    play(TALK_BAKERY,TALK_PANEL); // The lessons already earned come first, then Bill.
+    play(TALK_BAKERY,NO_PANEL);
+    breathe();
     CHECK(game.day.kitchen.coins == coins-BAKERY_PRICE && game.day.kitchen.xp == xp);
     if (!early_land) {
         bill();
+        breathe();
         expand();
     }
-    play(TALK_LAND,early_land ? TALK_PANEL : NO_PANEL);
     if (!early_clear) {
-        if (early_land) bill();
+        play(TALK_LAND,NO_PANEL);
+        breathe();
+        if (early_land) {
+            bill();
+            breathe();
+        }
         story_milestone(&game,story_stage(&game.day));
         CHECK(game.panel == NO_PANEL && !day_unlocked(&game.day,PATRICK_LOT));
         clear_piece();
     }
-    play(TALK_CLEAR,early_clear ? TALK_PANEL : NO_PANEL);
-    if (early_clear) bill();
+    play(TALK_CLEAR,NO_PANEL);
+    breathe();
+    if (early_clear) {
+        bill();
+        breathe();
+    }
+    CHECK(game.panel == TALK_PANEL && game.talk_scene == TALK_ROCK);
+    act(ACT_TALK_SKIP,0);
+    breathe();
+    CHECK(game.panel == TALK_PANEL && game.talk_scene == TALK_MOAI);
+    act(ACT_TALK_SKIP,0);
     reload();
     CHECK(game.day.newcomer_line[0] == LINES_DONE);
     CHECK(day_unlocked(&game.day,PATRICK_LOT) && day_unlocked(&game.day,SQUIDWARD_LOT));

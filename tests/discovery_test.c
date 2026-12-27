@@ -1,6 +1,7 @@
 /* Headless Story: follow both Toast lessons, deferring journal claims. */
 #include "core/city_internal.h"
 #include "core/quests.h"
+#include "core/talk.h"
 #include "editor.h"
 #include "ui/widgets.h"
 
@@ -26,14 +27,17 @@ static void reopen(const char *format)
     FirstDay before = game.day;
     CHECK(day_save(&before,path));
     FILE *file = fopen(path,"rb");
-    char magic[4];
-    CHECK(file && fread(magic,1,sizeof magic,file) == sizeof magic);
-    CHECK(!fclose(file) && !memcmp(magic,format,sizeof magic));
+    // The cook has opened the Bakery. Check the original discovery image
+    // inside the optional parts wrapper as well as the saved conversation.
+    char header[12];
+    CHECK(file && fread(header,1,sizeof header,file) == sizeof header);
+    CHECK(!fclose(file) && !memcmp(header,"BBF1",4) && !memcmp(header+8,format,4));
     game_init(&game);
     game.mode = STORY;
     story_camera(&game.camera);
     FirstDay *d = &game.day;
     CHECK(day_load(d,path) && !remove(path));
+    CHECK(d->talks == before.talks && d->talks == talk_bit(TALK_BAKERY));
     CHECK(day_town(d,&game.town));
     story_neighbors(&game);
     CHECK(d->quests == before.quests && d->extra_quests == before.extra_quests);

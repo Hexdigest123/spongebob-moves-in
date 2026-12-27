@@ -43,7 +43,8 @@ static uint32_t checksum(const uint8_t *data, size_t size)
 
 /* ---- the parts ------------------------------------------------------------ */
 
-enum { OUTFITS_BYTES = 8, TUXEDO_BYTES = 8, CRITIC_BYTES = 16, PRIZE_BYTES = 20, PRIZES_BYTES = 4 + PRIZE_LIMIT * PRIZE_BYTES };
+enum { OUTFITS_BYTES = 8, TUXEDO_BYTES = 8, CRITIC_BYTES = 16, PRIZE_BYTES = 20,
+       PRIZES_BYTES = 4 + PRIZE_LIMIT * PRIZE_BYTES, TALK_BYTES = 4 };
 
 // OUTF: two LE32 masks, owned and worn. Bits are Outfit numbers.
 static size_t write_outfits(const FirstDay *day, uint8_t *data)
@@ -133,6 +134,21 @@ static bool read_prizes(FirstDay *day, const uint8_t *data, size_t size)
     return prize_count(day, -1) == (int)count;
 }
 
+// TALK: one LE32 mask. A missing part keeps the original town byte for byte.
+static size_t write_talk(const FirstDay *day, uint8_t *data)
+{
+    if (!day->talks) return 0;
+    put32(data,day->talks);
+    return TALK_BYTES;
+}
+
+static bool read_talk(FirstDay *day, const uint8_t *data, size_t size)
+{
+    if (size != TALK_BYTES) return false;
+    day->talks = get32(data);
+    return day->talks != 0;
+}
+
 typedef struct {
     char tag[5];
     // Returns the number of bytes, or zero when there's nothing to keep.
@@ -145,11 +161,12 @@ static const DayPart parts[] = {
     {"OUTF", write_outfits, read_outfits},
     {"TUXE", write_tuxedo, read_tuxedo},
     {"CRIT", write_critic, read_critic},
-    {"PRIZ", write_prizes, read_prizes}
+    {"PRIZ", write_prizes, read_prizes},
+    {"TALK", write_talk, read_talk}
 };
 enum { PART_COUNT = (int)(sizeof parts / sizeof *parts) };
 _Static_assert(IMAGE_AT + 4 + PART_COUNT * PART_HEADER + OUTFITS_BYTES + TUXEDO_BYTES + CRITIC_BYTES +
-               PRIZES_BYTES + 4 <= DAY_PART_BYTES, "Make room for every part");
+               PRIZES_BYTES + TALK_BYTES + 4 <= DAY_PART_BYTES, "Make room for every part");
 
 /* ---- the wrapper ---------------------------------------------------------- */
 

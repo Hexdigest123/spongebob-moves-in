@@ -2,9 +2,26 @@
 #include "render/outfit_art.h"
 #include "dialogue.h"
 
+#include <math.h>
 #include <string.h>
 
 enum { SPEECH_ROWS = 5, SPEECH_CHARS = 190 };
+
+// Unpacked frame sizes from portraits.json. The OBB textures are squeezed
+// to powers of two. Use the first pose for any expression without its own art.
+typedef struct { UiImage image; int width, height; } Portrait;
+static const struct {
+    const char *name;
+    Portrait poses[FACE_COUNT];
+} speakers[SPEAKER_COUNT-RESIDENT_COUNT] = {
+    [KAREN_SPEAKER-RESIDENT_COUNT] = {"Karen", {{UI_KAREN,242,147}}},
+    [REALTOR_SPEAKER-RESIDENT_COUNT] = {"Ding Dong", {{UI_REALTOR,102,224}}},
+    [COOK_SPEAKER-RESIDENT_COUNT] = {"Cook", {{UI_COOK,152,224}, [FACE_HAPPY]={UI_COOK_EXUBERANT,132,224}}},
+    [CUSTOMER_SPEAKER-RESIDENT_COUNT] = {"Customer", {{UI_CUSTOMER,94,220},
+                                                    [FACE_ANNOYED]={UI_CUSTOMER_DISGUSTED,112,216}}},
+    [TUNA_SPEAKER-RESIDENT_COUNT] = {"Talking Tuna Fish", {{UI_TALKING_TUNA,256,133}}},
+    [CRICKET_SPEAKER-RESIDENT_COUNT] = {"Cricket", {{UI_CRICKET,228,203}}},
+};
 
 static int wrap(Font font, const char *text, float size, float width,
                 char rows[][SPEECH_CHARS+1])
@@ -40,11 +57,15 @@ static void speech(const Ui *ui, const StoryLine *line)
     Texture2D portrait;
     Rectangle bounds;
     const char *name;
-    if (who == KAREN_SPEAKER) {
-        portrait = art->ui[UI_KAREN];
-        // The packed OBB uses a power-of-two texture. Restore the 242:147 atlas crop.
-        bounds = (Rectangle){74,515,192,117};
-        name = "Karen";
+    if (who >= RESIDENT_COUNT) {
+        int i = who-RESIDENT_COUNT;
+        Portrait p = speakers[i].poses[line->face];
+        if (!p.width) p = speakers[i].poses[FACE_NORMAL];
+        portrait = art->ui[p.image];
+        float scale = 192.f / fmaxf(p.width,p.height);
+        float w = p.width*scale, h = p.height*scale;
+        bounds = (Rectangle){170-w/2,632-h,w,h};
+        name = speakers[i].name;
     } else {
         portrait = resident_picture(art,&ui->game->day,who,line->face);
         // Restore the full figure proportions used in the task journal.
@@ -59,7 +80,7 @@ static void speech(const Ui *ui, const StoryLine *line)
     DrawTexturePro(portrait,(Rectangle){0,0,portrait.width,portrait.height},
                    bounds,(Vector2){0},0,WHITE);
     ui_plank(ui,(Rectangle){78,639,184,48});
-    ui_text(ui,art->title,name,(Vector2){170,662},30,UI_HONEY);
+    ui_text(ui,art->title,name,(Vector2){170,662},ui_fit(art->title,name,30,166),UI_HONEY);
 
     Rectangle box = {274,512,702,168};
     DrawRectangleRounded(box,.22f,12,UI_CREAM);
@@ -88,7 +109,7 @@ void dialogue_panel(Ui *ui)
     ui_panel(ui,panel);
     if (ui->draw) speech(ui,line);
 
-    const char *advance = story_line(scene,index+1) ? "Next" : "Finish";
+    const char *advance = story_has_next(&ui->game->day,scene,index) ? "Next" : "Finish";
     ui_bar_button(ui,UI_GREEN,(Rectangle){994,523,198,66},NULL,(Action){ACT_TALK_NEXT,0},true);
     ui_bar_button(ui,UI_BLUE,(Rectangle){994,603,198,66},NULL,(Action){ACT_TALK_SKIP,0},true);
     ui_text(ui,ui->art->title,advance,(Vector2){1051,554},31,UI_CREAM);

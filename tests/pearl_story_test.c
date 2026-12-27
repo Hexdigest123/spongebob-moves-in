@@ -32,6 +32,7 @@ static void reload(void)
     game.mode = STORY;
     game.walk_seed = 145;
     CHECK(day_load(&game.day,path) && !remove(path));
+    game.talk_past = talk_past(&game.day);
     CHECK(day_town(&game.day,&game.town));
     story_camera(&game.camera);
     story_neighbors(&game);
@@ -142,12 +143,18 @@ static void away(void)
     int stage = story_stage(d);
     LevelProgress before = level_progress(d);
     game.panel = PANTRY_PANEL;
+    game.talk_pause = TALK_PAUSE;
     uint64_t completed = day_elapsed(d,100+301*SIM_HZ);
     CHECK(completed == (UINT64_C(1)<<ANCHOR_LOT));
     story_build_feedback(&game,completed,before,stage);
     CHECK(game.panel == PANTRY_PANEL && d->pearl_line == 1 && d->kitchen.xp == 810);
     CHECK(d->pearl_rent == PEARL_RENT_TICKS-SIM_HZ);
+    story_talk_step(&game,TALK_PAUSE);
+    CHECK(game.talk_pause == TALK_PAUSE);
     editor_action(&game,(Action){ACT_CLOSE,0});
+    story_milestone(&game,stage);
+    CHECK(game.panel == NO_PANEL && d->pearl_line == 1);
+    story_talk_step(&game,TALK_PAUSE);
     story_milestone(&game,stage);
     CHECK(game.panel == TALK_PANEL && game.talk_scene == TALK_PEARL);
     press(1090,635,ACT_TALK_SKIP);

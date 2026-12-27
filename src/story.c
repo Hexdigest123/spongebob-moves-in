@@ -39,9 +39,28 @@ void story_talk(Game *g, int scene)
 {
     if (g->mode != STORY || g->tool != BROWSE || !story_line(scene,0) ||
         (g->panel != NO_PANEL && g->panel != PRODUCTION_PANEL)) return;
+    if (g->talk_pause) {
+        if (scene == TALK_KAREN && day_built(&g->day,CHUM_LOT)) {
+            story_deselect(g);
+            g->karen_pending = true;
+        }
+        return;
+    }
+    uint32_t bit = talk_bit(scene);
+    if (bit) {
+        if (scene == TALK_BAKERY) {
+            if (!day_built(&g->day,BAKERY_LOT) || ((g->talk_past | g->day.talks) & bit)) return;
+        } else if (scene != talk_next(&g->day,g->talk_past)) return;
+        // Opening counts even if the player skips the scene or closes the game.
+        g->day.talks |= g->talk_past | bit;
+        g->talk_past = 0;
+        if (scene == TALK_TOAST) g->day.talks &= ~TALK_BUN_PENDING;
+        g->dirty = true;
+    }
     int *line = story_saved_line(&g->day,scene);
     if (scene == TALK_KAREN) {
         if (!day_built(&g->day,CHUM_LOT)) return;
+        g->karen_pending = false;
         if (!g->day.karen_line) {
             g->day.karen_line = 1;
             g->dirty = true;
@@ -52,7 +71,7 @@ void story_talk(Game *g, int scene)
             index < 0 || index >= g->town.count || g->panel != NO_PANEL) return;
         story_deselect(g);
         center_building(g,index);
-    } else if (scene >= TALK_BILL) {
+    } else if (scene >= TALK_BILL && scene < TALK_BILL+NEWCOMERS) {
         int who = BILL+scene-TALK_BILL, index = day_lot_index(&g->day,day_home_lot(who));
         if (*line == LINES_DONE || !day_newcomer_ready(&g->day,who) || g->panel != NO_PANEL) return;
         if (!*line) {
@@ -69,14 +88,25 @@ void story_talk(Game *g, int scene)
     g->panel = TALK_PANEL;
 }
 
+static bool can_listen(const Game *g)
+{
+    return g->tool == BROWSE && !g->activity_open &&
+           !g->pressed && !g->panning && g->drag_food < 0 && !g->arrivals;
+}
+
+void story_talk_step(Game *g, int ticks)
+{
+    if (g->talk_pause && ticks > 0 && g->panel == NO_PANEL && can_listen(g))
+        g->talk_pause = g->talk_pause > ticks ? g->talk_pause-ticks : 0;
+}
+
 // A queued welcome survives leaving town during a drag or another panel.
 static void welcome_residents(Game *g)
 {
-    if (g->pending_talk || g->pressed || g->panning ||
-        g->drag_food >= 0 || g->tool != BROWSE || g->panel != NO_PANEL) return;
+    if (g->pending_talk || g->talk_pause || g->panel != NO_PANEL || !can_listen(g)) return;
     if (g->day.workshop_welcome) story_action(g,(Action){ACT_WORKSHOP,0});
     else if (g->day.police_welcome) story_action(g,(Action){ACT_POLICE,0});
-    else if (!g->arrivals && !g->day.karen_line) {
+    else if (!g->day.karen_line) {
         if (g->day.pearl_line) story_talk(g,TALK_PEARL);
         // A newcomer who isn't due yet or has had their say is turned down there.
         for (int i = 0; i < NEWCOMERS && g->panel == NO_PANEL; ++i) story_talk(g,TALK_BILL+i);
@@ -89,11 +119,26 @@ void story_milestone(Game *g, int before)
     // Opening the Bakery can also earn both land lessons. Keep the earliest
     // pending scene while a panel or a drag delays the conversation.
     if (now > before && !g->pending_talk) g->pending_talk = before+1;
-    if (g->pending_talk && !g->pressed && !g->panning && g->drag_food < 0 && g->panel != TALK_PANEL) {
+    if (g->pending_talk == TALK_LAND && day_has_cleared(&g->day)) g->pending_talk = TALK_CLEAR;
+    if (g->talk_pause || !can_listen(g) || (g->panel != NO_PANEL && g->panel != PRODUCTION_PANEL)) return;
+    if (g->karen_pending) {
+        if (g->panel == NO_PANEL) story_talk(g,TALK_KAREN);
+        return;
+    }
+    if (g->pending_talk) {
         story_talk(g,g->pending_talk);
         if (g->panel == TALK_PANEL) g->pending_talk = g->talk_scene < now ? g->talk_scene+1 : 0;
+        return;
+    }
+    // A pickup can speak in the kitchen that produced it. Building offers
+    // and welcomes wait for the map and are rechecked after each pause.
+    int scene = talk_next(&g->day,g->talk_past);
+    if (scene == TALK_TOAST) {
+        story_talk(g,scene);
+        return;
     }
     welcome_residents(g);
+    if (scene >= 0 && g->panel == NO_PANEL) story_talk(g,scene);
 }
 
 void story_finds_step(Game *g, int ticks)
@@ -2080,6 +2125,11 @@ static void collect_jobs(Game *g, int target, bool all, CityId address)
         }
         int coins = k->coins, before = k->xp;
         if (!(b ? branch_collect(g->city,b->id,slot) : city_original_collect(g->city,d,slot))) continue;
+        if (job.food == BUN && !((d->talks | g->talk_past) & talk_bit(TALK_TOAST))) {
+            // A Shift pickup can include a bun even when another batch was clicked.
+            if (d->talks) d->talks |= TALK_BUN_PENDING;
+            else g->talk_past |= TALK_BUN_PENDING;
+        }
         int bonus = k->coins - coins - level_rewards(before,k->xp).coins;
         pickup_begin(g,job.food,bonus,k->xp-before);
         earned += bonus;

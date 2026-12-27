@@ -216,6 +216,9 @@ static bool launch(Game *game, SavePaths *paths, Mixer *mixer, Art *art) {
   }
   game->city = paths->city;
   game->outfits_seen = game->day.outfits;
+  // Only milestones already reached in the saved town are old. A building
+  // finished by catch_up below still gets its first conversation.
+  game->talk_past = talk_past(&game->day);
   game->town_slot = number;
   game->mode = STORY;
   game->fast = game->day.saved_fast;
@@ -457,6 +460,7 @@ int run_game(void) {
         game.house_highlight -= (float)ticks / SIM_HZ;
     }
     if (game.mode == STORY && ticks) {
+      story_talk_step(&game, ticks);
       game.level_ticks =
           game.level_ticks > ticks ? game.level_ticks - ticks : 0;
       if (game.panel == NO_PANEL && game.tool == BROWSE)

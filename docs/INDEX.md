@@ -89,9 +89,25 @@ Enter and Esc end playback. A video-disabled build still tracks unlocked cards.
 returns to the town or the active kitchen. The town clock continues while
 reading. A new town, first Pineapple, first Krabby Patty on the grill,
 Dave's arrival and first lunch, the Bakery, first parcel and first
-clearing each trigger a scene once. A reload uses the current milestones.
+clearing each trigger a scene once. Conversations leave five seconds of
+free map time between them, even at 20×. Placement, other tools, menus,
+drags and time away don't use up that interval.
+
+The cook opens the Bakery and introduces Toast on the first Bun pickup.
+Ding Dong from Bikini Bottom Realty offers land if the town still has
+only its starter parcels. The first purchase gets a greeting once the
+Bakery opens, provided the first clearing is still ahead. Ding Dong also
+calls when Patrick's Rock, Squidward's house, the Police Station, Reef
+Cinema and Jail become available. Placing the site ends its offer.
+
+Talking Tuna Fish introduces Plankton's plan when the Chum Bucket unlocks.
 After the Chum Bucket movie, Karen and Plankton talk. Resume on the saved
 line or replay the conversation from Plankton → Talk to Karen.
+Cricket answers Plankton's announcement after the pause if there's no
+Chuminator site yet. Claim **Drum up business** once for the customer’s
+first visit and again for the return visit with Mr. Krabs. Chum Fries
+and a Chum Shake appear only in the conversation.
+
 Bill drops in on Dave and Mr. Krabs once the Bakery is open, and Squilliam
 greets Squidward once he has moved in. Each of these two plays once per
 town. An interrupted one resumes on the saved line; a finished or skipped
@@ -1471,8 +1487,8 @@ where they are and may all be absent. At 6,787 and 6,843 Bill and Squilliam
 follow in the same 56-byte records. Two signed words at 6,899 hold their
 conversations: 0 before it opens, then the one-based line, −1 once read or
 skipped. Reject a line before its trigger. Bits 0–1 at 6,907 mark a house at
-(-1,-1). The checksum starts at 6,911. Any town with a Bakery is written as
-BBEF as soon as Bill has started talking.
+(-1,-1). The checksum starts at 6,911. A town with a Bakery uses the BBEF
+image inside any wrappers as soon as Bill has started talking.
 `BBF1` adds optional parts behind the Story image, for features that most
 towns never use. It wraps the complete older image, which keeps its own
 checksum: magic, LE32 image size, image, LE32 part count, then per part a
@@ -1485,6 +1501,16 @@ is the largest image, `DAY_SAVE_BYTES` the largest file without a City.
 `OUTF` holds the LE32 masks of owned and worn outfits, `TUXE`
 the LE32 phase and ticks of Squidward's tuxedo search. The search can't use
 his work slot, because the fixed image refuses him indoors.
+`TALK` holds one LE32 mask from the first side scene shown. Bits 0–11
+follow `moments[]` in `src/core/talk.c`; append new rows. Each bit means
+the scene opened or was already past on migration. Bit 30 keeps a first
+Bun pickup waiting through a pause. The pause itself lasts only in the
+live session. Without `TALK`, `launch()` takes the old milestones before
+`catch_up()` so construction finished while away can still start a scene.
+An open Bakery in an older town counts as past the Bun pickup, which had
+no record. One prior drumming claim retires both customer visits. Until
+a side scene opens, leaving town also retires any unshown offers that
+became available during that session.
 `PRIZ` holds an LE32 count from 1 to 64, then five signed LE32 values per
 prize in the order they were won: kind, x, y, facing (0–3) and placed (0 or
 1). A stored prize is at 0,0 and keeps its facing. Loading checks every
@@ -2516,6 +2542,7 @@ product 14. `Resources.csv` lists kelp as non-consumable with Reward Gold 38.
 | Recipe book and sales | `src/core/selling.{c,h}`, `src/ui/{story,recipes,menus}.c`, `src/{story,editor}.c`, `tests/{selling,pantry}_test.c` | HEX-253, HEX-263 |
 | Recipe book and Pantry/Sell overflow | `src/{game.h,story.c}`, `src/ui/{widgets.h,recipes.c,story.c}`, `tests/pantry_test.c`. Above 26 recipes or 28 visible stacks, the respective panel shows 24 per page. Back retraces ingredient links. | HEX-521 |
 | Expansion and rivalry conversations | `src/{dialogue_lines.c,dialogue.h,story.c,editor.c}`, `src/platform/loop.c`, `src/ui/{activities,dialogue}.c`, `src/core/day_save.c`, `tests/{plankton,dialogue}_test.c`. `assets/moves-in/characters/karen/obb/portraits/Portrait_Karen.png` | HEX-267, HEX-278, HEX-351 |
+| Side speakers, one-time scenes and the pause between conversations | `src/core/{talk.h,talk.c,day.h,day.c,day_parts.c}`, `src/{dialogue.h,dialogue_lines.c,editor.h,editor.c,game.h,story.c,platform/loop.c,ui/dialogue.c,render/art.h,render/sprites.c}`, `tests/{speakers,dialogue,discovery,newcomers,gifts,pearl_story}_test.c`, `CMakeLists.txt`, `docs/{runtime-assets.tsv,progression.html}`, `packaging/controls.txt` | HEX-789 · `speakers[]` lists the dialogue-only cast and atlas sizes. Resident portraits use `resident_picture()` and `picture_frame()`. Add scenes before `TALK_BILL`. Supplied `Dialogs.csv` and `EN_Sheet1.xml`: 11, 20, 74, 232, 404, 414, 422, 424 (The critic), 430, 2910, 2918, 3004 and 3010. |
 | Plankton's drum, two mallets and parade | `tools/rigs/export.py`, `src/core/{day.h,work.c,day_save.c}`, `src/render/{walk,actors,routines,sprites}.c`, `src/ui/{activities,work}.c`, `src/platform/{loop.c,mixer.c,mixer.h}`, `tests/{drumming,rig_data,day_save}_test.c`. `assets/moves-in/characters/plankton/obb/props/Plankton_props.png`, `assets/moves-in/characters/plankton/animations/Plankton_S_{WalkDrum,DrumWalk}.json`. Synthesized hits follow frames 0, 8, 20, 30, 41 and 50; the first of four bars is accented. | HEX-110, HEX-336, HEX-352 |
 | Active grill and alternate facing | `assets/moves-in/characters/mr-krabs/frames/building/KrustyKrab{,_producing}.png`, `src/render/{art.h,sprites.c,town.c,signage.c}`, `tests/picking_test.c`. Four frames at 3 fps. Source stride 686×568, visible 682×546, width 244, anchor .72, 3×5 footprint. | HEX-16 |
 | Garden states at the Seed Shop | `assets/moves-in/shared/frames/debrisdeco/GardenPlot_{PreOpen,Blank}.png`, `{Lettuce,Tomato,Onion}_{Seeded,HalfGrown,FullGrown}.png` in the same folder. `src/render/{art.h,sprites.c,town.c}`, `tests/picking_test.c`. Before Pineapple placement show the closed sign. All stages share a 64-wide base, anchor .50 and one cell. | HEX-19 |
@@ -2794,6 +2821,8 @@ and `obb/` appear where available. Named townsfolk can share bodies under
 | Gary | `characters/gary/parts/Gary_Body.png` | HEX-41 |
 | Plankton | `characters/plankton/parts/Plankton_S.png` | HEX-37 |
 | Karen | `characters/karen/obb/portraits/Portrait_Karen.png`, restored to the 242:147 crop in `data/atlas-data/portraits.json` · no separate resident rig found | HEX-40, HEX-351 |
+| Ding Dong and the Bakery cook | `characters/realtor/obb/portraits/realtorportrait_happy.png`, `characters/cook-citizen/obb/portraits/CookCitizen_{Happy,Exhuberant}.png` | HEX-789 |
+| Customer, Talking Tuna Fish and Cricket | `characters/customer/obb/portraits/Portrait_Customer_{Neutral,Disgusted}.png`, `characters/talking-tuna/obb/portraits/Portrait_TalkingTunaFish.png`, `characters/cricket/obb/portraits/Portrait_Cricket.png` | HEX-789 |
 | Pearl | `characters/pearl/obb/{parts/PearlKrabs_S.png,portraits/Portrait_PearlKrabs.png}` and `characters/pearl/frames/building/MrKrabsHouse.png` | HEX-39, HEX-277 |
 | Mrs. Puff | `characters/mrs-puff/parts/MrsPuff_Body.png` | HEX-38 |
 | Dave | `characters/dave/index.json` → shared `Green_Male_Average` | HEX-54 |
