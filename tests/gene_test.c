@@ -44,7 +44,7 @@ static FirstDay cinema(void)
     Town t;
     day_init(&d);
     CHECK(GENE == 18 && !day_welcome_gene(NULL));
-    CHECK(!strcmp(resident_names[GENE],"Gene Scallops"));
+    CHECK(!strcmp(resident_names[GENE],"The critic"));
     CHECK(day_tenant(CINEMA_LOT) == GENE && day_home_lot(GENE) == CINEMA_LOT);
     absent(d);
     CHECK(day_town(&d,&t) && day_build(&d,&t,(Object){PINEAPPLE,11,22}));

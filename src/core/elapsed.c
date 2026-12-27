@@ -71,6 +71,7 @@ uint64_t day_elapsed(FirstDay *day, int64_t now)
         // Fixed travel delays count offline, but the walk to the sign waits.
         day_beach_step(day,elapsed,fast);
         day_school_step(day,elapsed,fast);
+        day_critic_step(day,elapsed,fast,true);
     }
     return advance_lots(day,production_ticks(elapsed,fast));
 }

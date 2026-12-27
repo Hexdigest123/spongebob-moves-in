@@ -280,6 +280,32 @@ void rig_hunt(const RigData *r, RigMatrix *pose, int who, HuntingPose p)
     raise_leg(r,pose,false,-.52f*p.strike);
 }
 
+// The critic stands with his feet planted. Lean from the hip, then tilt his head
+// a little further. The near fin goes to his chin, the far one holds the board.
+void rig_critic(const RigData *r, RigMatrix *pose, CriticPose p)
+{
+    int far[] = {rig_joint(r,"BN_SHOULDER_R"),rig_joint(r,"BN_ELBOW_R"),-1,-1};
+    int near[] = {rig_joint(r,"BN_SHOULDER_L"),rig_joint(r,"BN_ELBOW_L"),-1,-1};
+    int hip = rig_joint(r,"BN_HIP"), head = rig_joint(r,"BN_HEAD");
+    float chin = p.up*(1-p.notes);
+    float think[] = {75*DEG2RAD*chin,115*DEG2RAD*chin,0};
+    float hold[] = {14*DEG2RAD*p.notes,88*DEG2RAD*p.notes,0};
+    bend_arm(pose,near,think);
+    bend_arm(pose,far,hold);
+    pose[near[1]].m[2][3] += .14f*chin;
+    float nod = (17*p.up-17*p.down-9*p.notes*(1-p.up))*DEG2RAD;
+    float lean = (6*p.up*(1-p.notes)-9*p.down-2*p.notes)*DEG2RAD;
+    float x = pose[head].m[0][3], y = pose[head].m[1][3];
+    incline(&pose[head],x,y,cosf(nod),sinf(nod),1);
+    x = pose[hip].m[0][3];
+    y = pose[hip].m[1][3];
+    for (int i = 0; i < r->bones; ++i) {
+        const char *name = r->names[i];
+        if (strstr(name,"THIGH") || strstr(name,"KNEE") || strstr(name,"FOOT") || strstr(name,"TOE")) continue;
+        incline(&pose[i],x,y,cosf(lean),sinf(lean),1);
+    }
+}
+
 // Painted fingertips on the idle meshes, in the same cast units as the walk.
 // The turns open the right arm from each character's own resting stance.
 typedef struct {

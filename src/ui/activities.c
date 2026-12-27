@@ -251,7 +251,7 @@ static void reward_at(Ui *ui, Rectangle box, Action act, bool detached)
     UiImage icon = moment ? UI_XP : UI_JELLY;
     if (act.type == ACT_BEACH_PANEL || act.type == ACT_CLASS_CLAIM || act.type == ACT_LAB_PANEL ||
         act.type == ACT_LEASH_CLAIM || act.type == ACT_OUTING_CLAIM || act.type == ACT_MUSEUM_CLAIM ||
-        act.type == ACT_ALLOWANCE_CLAIM)
+        act.type == ACT_ALLOWANCE_CLAIM || act.type == ACT_CRITIC_CLAIM)
         icon = UI_COINS;
     if (act.type == ACT_WORK_CLAIM) {
         Payout paid = act.value == DAVE && g->day.movie ? movie_reward() :
@@ -274,7 +274,7 @@ static void reward_at(Ui *ui, Rectangle box, Action act, bool detached)
     Texture2D prize = act.type == ACT_STASH_CLAIM ? ui->art->food[SEA_SALT] :
                       act.type == ACT_COOKOFF_CLAIM ? ui->art->food[BURGER] : ui->art->ui[icon];
     bool portrait = detached && (act.type == ACT_WORK_CLAIM || act.type == ACT_FISH_CLAIM ||
-                                 act.type == ACT_MOMENT_CLAIM);
+                                 act.type == ACT_MOMENT_CLAIM || act.type == ACT_CRITIC_CLAIM);
     if (portrait) reward_portrait(ui,act.value,p,r,tint);
     else ui_image(ui,prize,around(p,r*1.4f,r*1.4f),tint,true);
     if (portrait || bonus || icon != UI_XP) {
@@ -315,7 +315,7 @@ static void timer_at(Ui *ui, Rectangle box, Action act, int ticks, int total)
     if (!ui->draw) return;
 
     Color accent = act.type == ACT_WORK_PANEL || act.type == ACT_MOVIE_PANEL ||
-                   act.type == ACT_STASH_PANEL ? UI_HONEY : UI_AQUA;
+                   act.type == ACT_STASH_PANEL || act.type == ACT_CRITIC_PANEL ? UI_HONEY : UI_AQUA;
     DrawRectangleRounded(pill,1,12,UI_SEA);
     DrawRectangleRoundedLinesEx(pill,1,12,(hot ? 4 : 2)*scale,hot ? WHITE : accent);
     Vector2 portrait = {p.x-31*scale,p.y};
@@ -339,6 +339,8 @@ static void timer_at(Ui *ui, Rectangle box, Action act, int ticks, int total)
                     (work[KRABS].phase == WORK_INSIDE || work[PEARL].phase == WORK_INSIDE));
     const char *label = total ? ui_countdown(live ? ticks : ui_job_eta(ui->game,ticks)) :
                          waiting ? "Waiting" :
+                        act.type == ACT_CRITIC_PANEL && !critic_walking(&ui->game->day,GENE) ?
+                        ui->game->day.critic.phase == CRITIC_LOOKING ? "Looking" : "Writing" :
                         act.type != ACT_TIKI_PANEL ? "Walking" :
                         ui->game->day.tiki.phase == TIKI_READY ? "Ready" : "Visit";
     Font f = ui->art->title;
@@ -458,6 +460,7 @@ static Texture2D choice_icon(const Ui *ui, Action act)
     if (act.type == ACT_FIELDS) return art->objects[FIELDS_SIGN];
     if (act.type == ACT_MOVIE_PANEL) return art->objects[CINEMA];
     if (act.type == ACT_STASH_PANEL) return art->food[SEA_SALT];
+    if (act.type == ACT_CRITIC_PANEL) return art->ui[UI_CLIPBOARD];
     if (act.type == ACT_KAREN || act.type == ACT_LAB_PANEL) return art->ui[UI_KAREN];
     if (act.type == ACT_WORKSHOP) return art->objects[WORKSHOP];
     if (act.type == ACT_POLICE) return art->objects[POLICE_STATION];
@@ -505,6 +508,8 @@ static int choices_for(const Game *g, Choice choices[MAX_CHOICES])
         }
     } else if (who != NEPTUNE && who != PEARL && day_work_unlocked(&g->day,who))
         choices[count++] = (Choice){work_name(who),{ACT_WORK_PANEL,who}};
+    if (who == GENE && day_work_unlocked(&g->day,GENE))
+        choices[count++] = (Choice){CRITIC_TASK,{ACT_CRITIC_PANEL,GENE}};
     if ((who == PEARL || who == KRABS) && day_present(&g->day,PEARL) && !g->day.pearl_line)
         choices[count++] = (Choice){"Weekly allowance",{ACT_ALLOWANCE,who}};
     if ((who == JUDY || who == NEPTUNE) && day_built(&g->day,MUSEUM_LOT))
@@ -677,6 +682,7 @@ static bool cooldown_line(const Ui *ui, Action act, Vector2 p, int size)
     bool spar = act.type == ACT_SPAR_PANEL;
     int ticks = act.type == ACT_MOVIE_PANEL ? day->movie_cooldown :
                 act.type == ACT_STASH_PANEL ? day->stash_cooldown :
+                act.type == ACT_CRITIC_PANEL ? day->critic.cooldown :
                 fish ? day_fish_cooldown(day,who,false,fields) : day_work_cooldown(day,who,spar);
     ticks = ui_job_eta(g,ticks);
     if (!fish && (who != SANDY || spar)) {
@@ -722,6 +728,7 @@ static void popup(Ui *ui)
         Rectangle row = {box.x+7,box.y+34+i*step,box.width-14,step-(count >= 8 ? 2 : 5)};
         bool blocked = c.act.type == ACT_WORK_PANEL &&
                        ((who == DAVE && g->day.movie) || (who == PATRICK && g->day.stash) ||
+                         (who == GENE && g->day.critic.phase) ||
                          (who == JUDY && g->day.museum_visit) || contest_member(&g->day,who) ||
                          allowance_member(&g->day,who));
         bool hot = !blocked && ui_hover(ui,row);
@@ -740,6 +747,7 @@ static void popup(Ui *ui)
         bool timed = !blocked && cooldown_line(ui,c.act,line,status_size);
         if (blocked) {
             const char *reason = who == JUDY && judy_returned(g) ? "Claim visit reward" :
+                                 who == GENE && critic_returned(g) ? "Claim the verdict" :
                                  TextFormat("%s is busy",resident_names[who]);
             ui_text(ui,f,reason,line,status_size,UI_HONEY);
             timed = true;
@@ -767,7 +775,7 @@ void activity_hud_avoiding(Ui *ui, const Rectangle *pickups, int count)
         g->drag_food >= 0 || g->panning) return;
     bool gift = day_police_ready(d);
     bool active = gift || g->activity_open || d->moments || d->beach.kind || d->lagoon.phase || g->lagoon_walker ||
-                  d->school.kind || d->lab_ticks || d->outing.kind ||
+                  d->school.kind || d->lab_ticks || d->outing.kind || d->critic.phase ||
                   d->leash.kind || d->tiki.phase != TIKI_HOME || d->trips[0].members || d->trips[1].members;
     for (int i = 0; i < RESIDENT_COUNT && !active; ++i) active = d->work[i].phase != WORK_IDLE;
     if (!active) return;
@@ -799,7 +807,7 @@ void activity_hud_avoiding(Ui *ui, const Rectangle *pickups, int count)
     if (g->gary.visible) layout.placed[layout.used++] = gary_box(g);
     bool fishing = day_present(d,PATRICK) && day_present(d,SQUIDWARD);
     for (int who = 0; who < RESIDENT_COUNT; ++who) {
-        IndoorJob job = d->work[who];
+        IndoorJob job = day_job(d,who);
         if (job.phase == WORK_IDLE || !day_work_unlocked(d,who)) continue;
         if (allowance_member(d,who)) {
             if (who == KRABS) continue;
@@ -826,6 +834,11 @@ void activity_hud_avoiding(Ui *ui, const Rectangle *pickups, int count)
                 reward(ui,&layout,rock,(Action){ACT_STASH_CLAIM,PATRICK});
             else timer(ui,&layout,rock,(Action){ACT_STASH_PANEL,PATRICK},
                        job.ticks,job.phase == WORK_GOING ? 0 : STASH_TICKS);
+        } else if (who == GENE && d->critic.phase) {
+            if (critic_returned(g))
+                reward(ui,&layout,resident_anchor(g,GENE),(Action){ACT_CRITIC_CLAIM,GENE});
+            else timer(ui,&layout,building(g,-1),(Action){ACT_CRITIC_PANEL,GENE},
+                       job.ticks,job.phase == WORK_INSIDE ? CRITIC_TICKS : 0);
         } else if (job.phase == WORK_READY || job.phase == WORK_SPAR_READY)
             reward(ui,&layout,resident_anchor(g,who),(Action){ACT_WORK_CLAIM,who});
         else if (who == DAVE && d->movie)

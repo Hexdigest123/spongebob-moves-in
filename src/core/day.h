@@ -147,6 +147,16 @@ typedef struct {
 } Outing;
 enum { WORK_IDLE, WORK_GOING, WORK_INSIDE, WORK_READY, WORK_OUTSIDE,
        WORK_SPAR_GOING, WORK_SPAR, WORK_SPAR_READY };
+// The critic's visit to the original Krusty Krab. He stops at a spot in front of
+// it, looks and takes notes, then walks to the door. Back outside he has his verdict.
+enum { CRITIC_HOME, CRITIC_GOING, CRITIC_LOOKING, CRITIC_ENTERING, CRITIC_INSIDE,
+       CRITIC_LEAVING, CRITIC_READY };
+enum { CRITIC_TICKS = 30*60*SIM_HZ, CRITIC_LOOK_TICKS = 10*SIM_HZ, CRITIC_LEAVE_TICKS = 3*SIM_HZ };
+typedef struct {
+    int phase;
+    int ticks; // Time left. On foot: how long he has been held up.
+    int done, cooldown;
+} CriticVisit;
 // Solo assignments use their resident ID. A team shares one timer whichever
 // partner starts or collects it. The two fishing destinations are independent.
 enum { ACTIVITY_COOLDOWN_TICKS = 120 * SIM_HZ, COOLDOWN_SPAR = RESIDENT_COUNT,
@@ -296,6 +306,7 @@ typedef struct {
     int museum_visit, museum_done, museum_cooldown;
     uint32_t stamps; // Town Passport: bit 0 is level 11. Independent of level-up pay.
     uint32_t outfits, outfits_worn; // Bit per Outfit, see outfits.h.
+    CriticVisit critic; // Never at the same time as Gene's work slot.
 } FirstDay;
 
 Cell find_cell(const GroundFind *item);
@@ -445,6 +456,17 @@ bool day_movie_start(FirstDay *day);
 Payout movie_reward(void);
 bool day_stash_start(FirstDay *day);
 Payout stash_reward(void);
+// A resident's job as everyone else sees it. The critic's inspection has its
+// own record, but counts like any other job.
+IndoorJob day_job(const FirstDay *day, int who);
+extern const Payout critic_reward;
+bool critic_busy(const FirstDay *day, int who); // From his first step until he's back outside.
+bool critic_walking(const FirstDay *day, int who);
+bool day_critic_start(FirstDay *day);
+bool day_critic_arrive(FirstDay *day); // At the spot in front of the restaurant.
+void day_critic_restart(FirstDay *day); // Still looking, but the restaurant has moved.
+bool day_critic_step(FirstDay *day, int active_ticks, bool fast, bool away);
+bool day_critic_claim(FirstDay *day, Payout *paid);
 bool day_work_enter(FirstDay *day, int who);
 void day_work_abandon(FirstDay *day, int who);
 // Sandy owns the shared timer and pickup. SpongeBob is busy only until completion.
@@ -464,6 +486,7 @@ enum { RENT_TICKS = 300 * SIM_HZ, DAVE_RENT_TICKS = 1800 * SIM_HZ,
        VISIT_TICKS = 5 * SIM_HZ, TRIP_LIMIT = 30 * SIM_HZ };
 enum { BAKERY_PRICE = 50, DAVE_PRICE = 150, PATRICK_PRICE = 800, SQUIDWARD_PRICE = 1200, DAY_EDGE = 9 };
 extern const char *const resident_names[RESIDENT_COUNT];
+const char *resident_mention(int who); // Within a sentence: "Feed the critic".
 extern const int lot_kinds[LOT_COUNT];
 extern const int lot_prices[LOT_COUNT];
 int day_home_lot(int who); // -1 without a Story home

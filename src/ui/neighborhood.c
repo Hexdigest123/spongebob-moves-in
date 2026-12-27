@@ -205,7 +205,7 @@ static const char *card_hint(const Game *g, int lot, bool unlocked)
         return TextFormat("Place %d free pots",POT_COUNT);
     }
     if (lot == PERFUME_LOT) return "Blend Capsize For Her";
-    if (lot == CINEMA_LOT) return "Gene Scallops and movie nights";
+    if (lot == CINEMA_LOT) return "The critic and movie nights";
     if (lot == ROCKET_LOT) return "Pretend trip to Mars";
     if (lot == SCHOOL_LOT) return "Includes a driving course";
     if (lot == PUFF_LOT) return "Welcome Mrs. Puff";
