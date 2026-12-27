@@ -355,7 +355,14 @@ static void open_slot(void)
 }
 
 static bool create(void) { return day_save_slot(&day,SLOT,true); }
-static bool update(void) { return city_slot_update(city,SLOT); }
+static bool update(void)
+{
+    bool saved = city_slot_update(city,SLOT);
+    // Nothing else wrote to this slot. Even a failed read or close of the
+    // previous version must not offer to discard the player's edits.
+    CHECK(!city_slot_conflict(city));
+    return saved;
+}
 static bool layout(void) { return town_save(&town,SANDBOX); }
 
 static bool create_or_open(void)

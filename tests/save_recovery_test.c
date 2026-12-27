@@ -449,6 +449,13 @@ static void newer_while_open(void)
             CHECK(!city_slot_busy(city) && !city_slot_lock_error(city) && missing(legacy.tmp));
             unchanged(legacy.path, &newer);
         }
+        // A bad checksum and an unreadable path both fail safely, without
+        // telling the player that another window saved a different version.
+        write_file(legacy.path, &newer, newer.size - 1);
+        CHECK(!city_slot_update(city, legacy.path) && !city_slot_conflict(city));
+        CHECK(remove(legacy.path) == 0 && make_dir(legacy.path) == 0);
+        CHECK(!city_slot_update(city, legacy.path) && !city_slot_conflict(city));
+        CHECK(remove_dir(legacy.path) == 0);
         // The version this session knows is back, so saving goes on.
         write_file(legacy.path, &legacy.committed, legacy.committed.size);
         CHECK(city_slot_update(city, legacy.path) && !city_slot_conflict(city));
@@ -523,7 +530,6 @@ static void newer_files(void)
     CHECK(city_slot_load(&city, legacy.path, 1) && city_attach(city, &live) && city_purchases(city));
     Image expanded, plain = other.committed;
     read_file(legacy.path, &expanded);
-    city_free(city);
     CHECK(!memcmp(expanded.bytes, "BBC2", 4));
 
     Image next = titled(&plain, "BBEG"), known = wrapped(&plain, "OUTF"), part = wrapped(&plain, "NEXT");
@@ -537,6 +543,9 @@ static void newer_files(void)
     };
     for (size_t i = 0; i < sizeof later / sizeof *later; ++i) {
         classify(&later[i], STORY_UNREADABLE, true);
+        CHECK(!city_slot_update(city, legacy.path) && city_slot_conflict(city));
+        CHECK(missing(legacy.tmp));
+        unchanged(legacy.path, &later[i]);
         // One changed bit anywhere, or a missing end, is damage.
         for (size_t at = 0; at < later[i].size; at += at < 64 ? 1 : 97) {
             Image damaged = later[i];
@@ -547,6 +556,7 @@ static void newer_files(void)
         --cut.size;
         classify(&cut, STORY_UNREADABLE, false);
     }
+    city_free(city);
 
     // Formats this build knows, with a valid checksum but the wrong content.
     const char *const old[] = {"BBE3", "BBD7", "BBEF", "BBC1", "BBC4", "BBCg", "BBXX",
