@@ -3,6 +3,7 @@
 #include "core/level.h"
 #include "core/outfits.h"
 #include "core/prizes.h"
+#include "core/rides.h"
 
 #include <limits.h>
 #include <string.h>
@@ -97,6 +98,40 @@ static void retry_pay(FirstDay *day)
 static bool settle_goal(FirstDay *day);
 static bool claim_task(FirstDay *day, int slot, bool automatic, SeasonPay *paid);
 
+// Somewhere to work. The event's building goes with the event, but its last jobs still count.
+static bool stands(const FirstDay *day, int place)
+{
+    return place == AT_EVENT ? day->season.placed || day->season.over : !place || day_built(day,place-1);
+}
+
+static bool fits(const FirstDay *day, const SeasonGoal *goal)
+{
+    if (!stands(day,goal->building)) return false;
+    for (int who = 0; who < RESIDENT_COUNT; ++who)
+        if ((goal->cast & CAST(who)) && !day_present(day,who)) return false;
+    for (int i = 0; i < GOAL_JOBS && goal->tasks[i]; ++i)
+        if (!stands(day,season_def(day)->tasks[goal->tasks[i]-1].place)) return false;
+    return true;
+}
+
+static bool stopped(const FirstDay *day)
+{
+    const SeasonDef *def = season_def(day);
+    if (!def || day->season.goal >= def->goal_count) return false;
+    const SeasonGoal *goal = &def->goals[day->season.goal];
+    return goal->waits && !fits(day,goal);
+}
+
+bool season_waiting(const FirstDay *day) { return season_running(day) && stopped(day); }
+
+// The story leaves out what can't be played in this town.
+static void skip(FirstDay *day)
+{
+    int *goal = &day->season.goal;
+    const SeasonDef *def = season_def(day);
+    while (*goal < def->goal_count && !def->goals[*goal].waits && !fits(day,&def->goals[*goal])) ++*goal;
+}
+
 /* ---- the calendar --------------------------------------------------------- */
 
 // The day the window around this date opened, or zero outside of it.
@@ -159,6 +194,35 @@ int season_days_left(const FirstDay *day, int today)
     return days;
 }
 
+// The event it takes turns with, or zero
+static int partner(int id)
+{
+    const SeasonDef *def = definition(id);
+    return def && definition(def->turns) ? def->turns : 0;
+}
+
+static void take_turn(FirstDay *day)
+{
+    int id = day->season.id, other = partner(id);
+    uint32_t *held = &day->season_kept.held;
+    if (other) *held = (*held & ~(UINT32_C(1) << other)) | (UINT32_C(1) << id);
+}
+
+// A ride stands once per town. Another one is worth its price.
+static int spare_ride(const FirstDay *day, const SeasonReward *reward)
+{
+    if (!reward->ride) return 0;
+    return ((day->season_kept.rides | day->rides_built) >> (reward->ride-1)) & 1 ? reward->coins : 0;
+}
+
+static bool hand_out(FirstDay *day, const SeasonReward *reward)
+{
+    if (!reward->ride) return prize_win(day,reward->kind);
+    if (!day_credit(day,(Payout){spare_ride(day,reward),0,0})) return false;
+    day->season_kept.rides |= (UINT32_C(1) << (reward->ride-1)) & ~day->rides_built;
+    return true;
+}
+
 // After the end every reward that was reached goes to storage by itself. What finds
 // no room there stays owed, also through the events that follow.
 static void hand_over(FirstDay *day)
@@ -177,7 +241,7 @@ static void hand_over(FirstDay *day)
         if (!source) continue;
         for (int i = 0; i < source->reward_count; ++i)
             while (s->owed[id][i]) {
-                if (!prize_win(day,source->rewards[i].kind)) break;
+                if (!hand_out(day,&source->rewards[i])) break;
                 --s->owed[id][i];
             }
     }
@@ -188,13 +252,14 @@ static void finish(FirstDay *day)
     Season *s = &day->season;
     // Give the currency once, even if the wallet must wait.
     automatic_pay(day,SEASON_LOAD,s->loaded);
-    earn(s,s->loaded);
+    if (!season_def(day)->rent) earn(s,s->loaded);
     close_jobs(s);
     s->over = 1;
     s->closed = 0;
     if (s->done) settle_goal(day); // A completed treat goal can still be waiting for wallet space.
     s->told = 0;
     s->placed = s->x = s->y = s->loaded = s->loading = 0;
+    day->season_kept.rest = 0;
     hand_over(day);
 }
 
@@ -207,6 +272,8 @@ static void begin(FirstDay *day, int id, int opened)
     hand_over(day);
     memcpy(next.owed,s->owed,sizeof next.owed);
     *s = next;
+    if (!season_def(day)->prop) take_turn(day); // Otherwise it counts once its building stands.
+    skip(day);
 }
 
 SeasonChange season_date(FirstDay *day, int today)
@@ -222,7 +289,7 @@ SeasonChange season_date(FirstDay *day, int today)
     }
     for (int id = NO_SEASON+1; id < SEASON_COUNT; ++id) {
         const SeasonDef *def = definition(id);
-        if (!def) continue;
+        if (!def || ((day->season_kept.held >> id) & 1)) continue;
         int opened = window(def,today);
         if (!daily_date(opened) || opened <= day->season.opened || !day_present(day,def->resident)) continue;
         begin(day,id,opened);
@@ -235,7 +302,7 @@ SeasonChange season_date(FirstDay *day, int today)
 
 const SeasonGoal *season_goal(const FirstDay *day)
 {
-    if (!season_running(day) || day->season.goal >= season_def(day)->goal_count) return NULL;
+    if (!season_running(day) || season_waiting(day) || day->season.goal >= season_def(day)->goal_count) return NULL;
     return &season_def(day)->goals[day->season.goal];
 }
 
@@ -247,8 +314,17 @@ static int goal_total(const SeasonGoal *goal)
     return total;
 }
 
-static int goal_progress(const SeasonGoal *goal, const Season *s)
+// Once it stands, or if a full storage can't take it.
+static bool on_show(const FirstDay *day, int reward)
 {
+    int kind = season_def(day)->rewards[reward].kind, stored = prizes_stored(day,kind);
+    return prize_count(day,kind) > stored || (!stored && prize_count(day,-1) == PRIZE_LIMIT);
+}
+
+static int goal_progress(const SeasonGoal *goal, const FirstDay *day)
+{
+    const Season *s = &day->season;
+    if (goal->type == GOAL_PRIZE) return on_show(day,goal->prize-1);
     if (goal->type == GOAL_TOTAL) return s->count < goal->amount ? s->count : goal->amount;
     if (goal->type != GOAL_TASKS) return s->done;
     int done = 0;
@@ -260,7 +336,7 @@ int season_progress(const FirstDay *day, int *total)
 {
     const SeasonGoal *goal = season_goal(day);
     if (total) *total = goal ? goal_total(goal) : 0;
-    return goal ? goal_progress(goal,&day->season) : 0;
+    return goal ? goal_progress(goal,day) : 0;
 }
 
 int season_missing(const FirstDay *day)
@@ -276,7 +352,8 @@ int season_missing(const FirstDay *day)
 bool season_untold(const FirstDay *day)
 {
     // A scene doesn't start before everyone its goal needs lives here.
-    return season_def(day) && !day->season.closed && !day->season.told && season_missing(day) < 0;
+    return season_def(day) && !day->season.closed && !day->season.told &&
+           !season_waiting(day) && season_missing(day) < 0;
 }
 
 // A full wallet holds the goal back until its reward fits.
@@ -284,15 +361,16 @@ static bool settle_goal(FirstDay *day)
 {
     Season *s = &day->season;
     const SeasonDef *def = season_def(day);
-    if (!def || (!s->told && !s->over) || s->goal >= def->goal_count) return false;
+    if (!def || (!s->told && !s->over) || s->goal >= def->goal_count || stopped(day)) return false;
     const SeasonGoal *goal = &def->goals[s->goal];
-    if (goal_progress(goal,s) < goal_total(goal)) return false;
+    if (goal_progress(goal,day) < goal_total(goal)) return false;
     if (s->over) automatic_pay(day,SEASON_GOAL_PAY+s->goal,1);
     else if (!day_credit(day,goal->reward)) return false;
     if (goal->outfit) outfit_earn(day,goal->outfit-1);
     ++s->goal;
     s->done = 0;
     if (!s->over) s->told = 0;
+    skip(day);
     return true;
 }
 
@@ -300,6 +378,8 @@ void season_told(FirstDay *day)
 {
     if (!season_untold(day)) return;
     day->season.told = 1;
+    const SeasonGoal *goal = season_goal(day);
+    if (goal && goal->type == GOAL_PRIZE) season_claim(day,goal->prize-1); // It's in storage now, if it was reached.
     if (!day->season.over) settle_goal(day);
 }
 
@@ -366,17 +446,29 @@ bool season_task_open(const FirstDay *day, int task)
     if (!producing(day) || task < 0 || task >= season_def(day)->task_count) return false;
     const SeasonTask *t = &season_def(day)->tasks[task];
     const Season *s = &day->season;
-    if (!day_present(day,t->who)) return false;
+    if (!day_present(day,t->who) || !stands(day,t->place)) return false;
     // The scene that opens a goal also opens the jobs that come with it.
     if (t->opens) return s->goal > t->opens || (s->goal == t->opens && s->told);
     int bit = goal_bit(day,task);
     return s->told && bit && !(s->done & bit);
 }
 
+int season_free_places(const FirstDay *day)
+{
+    if (!producing(day) || !day->season.placed) return 0;
+    int left = season_def(day)->places ? season_def(day)->places : SEASON_HANDS;
+    for (int i = 0; i < SEASON_HANDS; ++i) {
+        const SeasonTask *task = task_of(day,i);
+        left -= task && task->opens && task->place == AT_EVENT;
+    }
+    return left > 0 ? left : 0;
+}
+
 bool season_task_start(FirstDay *day, int task)
 {
     if (!season_task_open(day,task)) return false;
     const SeasonTask *t = &season_def(day)->tasks[task];
+    if (t->opens && t->place == AT_EVENT && !season_free_places(day)) return false;
     if (!day_idle(day,t->who) || !work_valid(day)) return false;
     for (int i = 0; i < SEASON_HANDS; ++i) {
         SeasonJob *hand = &day->season.jobs[i];
@@ -415,6 +507,8 @@ bool season_run(FirstDay *day, int ticks)
     if (!producing(day) || ticks <= 0) return false;
     Season *s = &day->season;
     const SeasonDef *def = season_def(day);
+    int *rest = &day->season_kept.rest;
+    *rest = ticks < *rest ? *rest-ticks : 0;
     bool ready = false;
     for (int i = 0; i < SEASON_HANDS; ++i) {
         IndoorJob *job = &s->jobs[i].job;
@@ -438,6 +532,26 @@ bool season_run(FirstDay *day, int ticks)
     return ready;
 }
 
+void season_earn(FirstDay *day, int count)
+{
+    if (!producing(day) || count <= 0) return;
+    earn(&day->season,count);
+    settle_goal(day);
+}
+
+int season_gift(const FirstDay *day, int food)
+{
+    if (!producing(day) || day->season_kept.rest || food != season_def(day)->gift) return 0;
+    return season_def(day)->gift_count;
+}
+
+void season_give(FirstDay *day, int food)
+{
+    int count = season_gift(day,food);
+    if (count) day->season_kept.rest = season_def(day)->gift_seconds*SIM_HZ;
+    season_earn(day,count);
+}
+
 /* ---- the building --------------------------------------------------------- */
 
 bool season_can_place(const FirstDay *day)
@@ -456,8 +570,9 @@ bool season_place(FirstDay *day, Town *town, Object object)
     s->x = object.x;
     s->y = object.y;
     const SeasonDef *def = season_def(day);
-    s->loaded = def->load_limit > 0;
+    s->loaded = def->load_limit && !def->rent; // It comes with the first one in.
     s->loading = s->loaded < def->load_limit ? load_ticks(def) : 0;
+    take_turn(&next);
     advance_goal(&next,GOAL_PLACE,1);
     if (!day_town(&next,town)) return false;
     *day = next;
@@ -481,16 +596,16 @@ bool season_launch(FirstDay *day, SeasonPay *paid)
     const SeasonDef *def = season_def(day);
     const SeasonGoal *goal = season_goal(day);
     if (goal && goal->type == GOAL_LAUNCH && !s->told) return false; // The first one has its scene.
-    int n = s->loaded;
+    int n = s->loaded, count = def->rent ? 0 : n;
     Payout pay = load_pay(def,n);
     if (!day_credit(day,pay)) return false;
     // The piece in the making keeps its progress.
     if (n == def->load_limit) s->loading = load_ticks(def);
     s->loaded = 0;
-    earn(s,n);
+    earn(s,count);
     advance_goal(day,GOAL_LAUNCH,1);
     settle_goal(day);
-    if (paid) *paid = (SeasonPay){pay,n};
+    if (paid) *paid = (SeasonPay){pay,count};
     return true;
 }
 
@@ -510,9 +625,15 @@ bool season_can_claim(const FirstDay *day, int reward)
 
 bool season_claim(FirstDay *day, int reward)
 {
-    if (!season_can_claim(day,reward) || !prize_win(day,season_def(day)->rewards[reward].kind)) return false;
+    if (!season_can_claim(day,reward) || !hand_out(day,&season_def(day)->rewards[reward])) return false;
     day->season.claimed |= 1 << reward;
     return true;
+}
+
+int season_coins(const FirstDay *day, int reward)
+{
+    if (!season_def(day) || reward < 0 || reward >= season_def(day)->reward_count || season_claimed(day,reward)) return 0;
+    return spare_ride(day,&season_def(day)->rewards[reward]);
 }
 
 /* ---- checks --------------------------------------------------------------- */
@@ -520,6 +641,7 @@ bool season_claim(FirstDay *day, int reward)
 static bool jobs_valid(const FirstDay *day, const SeasonDef *def)
 {
     const Season *s = &day->season;
+    int places = 0;
     for (int i = 0; i < SEASON_HANDS; ++i) {
         SeasonJob hand = s->jobs[i];
         if (!hand.task) {
@@ -527,9 +649,10 @@ static bool jobs_valid(const FirstDay *day, const SeasonDef *def)
             continue;
         }
         const SeasonTask *task = task_of(day,i);
-        if (!task || slot_of(day,task->who) != i || !day_present(day,task->who) ||
+        if (!task || slot_of(day,task->who) != i || !day_present(day,task->who) || !stands(day,task->place) ||
             day->work[task->who].phase != WORK_IDLE ||
             (task->who == SQUIDWARD && day->tuxedo.phase != WORK_IDLE)) return false;
+        if (task->opens && task->place == AT_EVENT) ++places;
         if (hand.job.phase == WORK_READY ? hand.job.ticks != 0 :
             hand.job.phase != (task->indoors ? WORK_INSIDE : WORK_OUTSIDE) || s->over || s->closed ||
             hand.job.ticks <= 0 || hand.job.ticks > task->seconds*SIM_HZ) return false;
@@ -537,7 +660,7 @@ static bool jobs_valid(const FirstDay *day, const SeasonDef *def)
         if (task->opens ? s->goal < task->opens : !bit || (s->done & bit)) return false;
         if (!s->over && !s->told && (!task->opens || s->goal == task->opens)) return false;
     }
-    return def != NULL;
+    return !def->places || places <= def->places;
 }
 
 // Derive the minimum from completed gates and mandatory pickups in order.
@@ -578,11 +701,27 @@ static bool currency_valid(const Season *s, const SeasonDef *def, int site)
     return s->count <= minimum;
 }
 
+static bool kept_valid(const FirstDay *day)
+{
+    const SeasonKept *kept = &day->season_kept;
+    int rest = season_running(day) ? season_def(day)->gift_seconds*SIM_HZ : 0;
+    if (kept->rides >> RIDE_KINDS || kept->rest < 0 || kept->rest > rest) return false;
+    for (int id = 0; id < 32; ++id) {
+        if (!((kept->held >> id) & 1)) continue;
+        int other = id < SEASON_COUNT ? partner(id) : 0;
+        if (!other || ((kept->held >> other) & 1)) return false;
+    }
+    return true;
+}
+
 bool season_valid(const FirstDay *day)
 {
     static const Season none;
+    static const SeasonKept nothing;
     const Season *s = &day->season;
-    if (s->id == NO_SEASON) return !memcmp(s,&none,sizeof none);
+    if (s->id == NO_SEASON)
+        return !memcmp(s,&none,sizeof none) && !memcmp(&day->season_kept,&nothing,sizeof nothing);
+    if (!kept_valid(day)) return false;
     if ((unsigned)s->closed > 1 || (s->closed && s->over)) return false;
     if (s->credited_until && (s->over || s->closed || day->saved_at <= 0 || s->credited_until <= day->saved_at)) return false;
     const SeasonDef *def = season_def(day);

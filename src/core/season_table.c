@@ -1,6 +1,8 @@
 #include "core/outfits.h"
 #include "core/season.h"
 
+#pragma GCC diagnostic ignored "-Wmissing-field-initializers" // The rows leave out whatever is zero.
+
 /* Winter: "Patrick's Holiday Decorations", Events.csv 3 with the quests 2800-2848 (HEX-305).
  *
  * The supplied hours of a story job are minutes here, so the shooter can stand on

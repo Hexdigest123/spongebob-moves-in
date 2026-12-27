@@ -1,5 +1,6 @@
 #include "core/day.h"
 #include "core/level.h"
+#include "core/season.h"
 
 #include <limits.h>
 
@@ -84,6 +85,7 @@ bool day_give(FirstDay *d, int who, int food, int delivered, Payout *paid)
         order->recipient = next+1;
         break;
     }
+    season_give(d,food);
     if (paid) *paid = reward;
     return true;
 }

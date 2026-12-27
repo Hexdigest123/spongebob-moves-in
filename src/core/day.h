@@ -242,6 +242,12 @@ typedef struct {
     int closed;               // Production stopped; removal waits for the current interaction.
     int64_t credited_until;   // Latest seasonal checkpoint if later than saved_at.
 } Season;
+// What some events need besides, or for longer than their own month.
+typedef struct {
+    uint32_t held;  // Bit per event that takes turns: whichever of the two came last.
+    uint32_t rides; // Bit per RideKind: won, and free to build as soon as there's a boardwalk.
+    int rest;       // Real ticks until a gift pays currency again
+} SeasonKept;
 
 typedef struct {
     char name[NAME_SIZE];
@@ -344,6 +350,8 @@ typedef struct {
     CriticVisit critic; // Never at the same time as Gene's work slot.
     Prize prizes[PRIZE_LIMIT]; // In the order they were won, see prizes.h. Zero kind marks unused.
     Season season;
+    SeasonKept season_kept;
+    uint32_t rides_built; // Bit per RideKind on the boardwalk. The City mirrors them here, so it isn't saved.
 } FirstDay;
 
 Cell find_cell(const GroundFind *item);
