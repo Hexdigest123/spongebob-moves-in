@@ -2,6 +2,7 @@
 #include "core/housing.h"
 #include "core/city_internal.h"
 #include "core/level.h"
+#include "core/season.h"
 
 #include <limits.h>
 #include <stddef.h>
@@ -290,6 +291,18 @@ bool lagoon_busy(const FirstDay *day, int who)
            day->lagoon.phase >= LAGOON_ARRIVING && day->lagoon.phase <= LAGOON_RETURN;
 }
 
+// Event jobs live outside the fixed image of a save, which checks work[] by itself.
+static IndoorJob *errand(FirstDay *day, int who)
+{
+    IndoorJob *job = season_errand(day,who);
+    return job ? job : &day->work[who];
+}
+
+const IndoorJob *day_errand(const FirstDay *day, int who)
+{
+    return errand((FirstDay *)day,who);
+}
+
 static bool other_work(const FirstDay *day, int who)
 {
     if (tiki_busy(day,who) || (who == SPONGEBOB && day->leash.ticks > 0)) return true;
@@ -297,7 +310,7 @@ static bool other_work(const FirstDay *day, int who)
     if (beach_busy(day,who)) return true;
     if (who == PATRICK && day->builder) return true;
     if ((who == SANDY || who == SPONGEBOB) && day_sparring(day)) return true;
-    int phase = day->work[who].phase;
+    int phase = day_errand(day,who)->phase;
     return phase == WORK_GOING || phase == WORK_INSIDE || phase == WORK_OUTSIDE;
 }
 
@@ -320,7 +333,7 @@ bool day_away(const FirstDay *day, int who)
     if (who == PLANKTON && day->lab_ticks > 0) return true;
     if (beach_busy(day,who) && day->beach.travel != BEACH_APPROACH) return true;
     if (school_busy(day,who)) return true;
-    if (worker(who) && day->work[who].phase == WORK_INSIDE) return true;
+    if (worker(who) && day_errand(day,who)->phase == WORK_INSIDE) return true;
     int trip = day_trip(day,who);
     return trip >= 0 && day->trips[trip].fields && day->trips[trip].ticks > 0;
 }
@@ -378,7 +391,7 @@ static bool school_valid(const FirstDay *day)
     for (int who = 0; who < RESIDENT_COUNT; ++who) {
         if (!(job->members & (1<<who))) continue;
         if (!day_present(day,who)) return false;
-        if (job->ticks && (day->work[who].phase != WORK_IDLE || other_work(day,who))) return false;
+        if (job->ticks && (day_errand(day,who)->phase != WORK_IDLE || other_work(day,who))) return false;
     }
     return true;
 }
@@ -399,7 +412,7 @@ static bool tiki_valid(const FirstDay *day)
         return false;
     if (t->phase == TIKI_HOME) return !t->visitor && !t->ticks;
     if (!tiki_guest(t->visitor) || !day_present(day,t->visitor) ||
-        day->work[t->visitor].phase != WORK_IDLE ||
+        day_errand(day,t->visitor)->phase != WORK_IDLE ||
         (t->visitor == SPONGEBOB && day_sparring(day))) return false;
     switch (t->phase) {
     case TIKI_EXPLORE:
@@ -419,7 +432,7 @@ static bool lagoon_valid(const FirstDay *day)
     if (t->phase == LAGOON_HOME) return !t->visitor && !t->ticks;
     int who = t->visitor;
     if (!lagoon_busy(day,who) || !day_destination_open(day,LAGOON) || !day_present(day,who) ||
-        day->work[who].phase != WORK_IDLE || school_busy(day,who) || other_work(day,who))
+        day_errand(day,who)->phase != WORK_IDLE || school_busy(day,who) || other_work(day,who))
         return false;
     return t->ticks > 0 && t->ticks <= (t->phase == LAGOON_STROLL ? LAGOON_TICKS : LAGOON_TRAVEL);
 }
@@ -568,8 +581,13 @@ bool work_valid(const FirstDay *day)
 
 static bool idle(const FirstDay *day, int who)
 {
-    return day->work[who].phase == WORK_IDLE &&
+    return day_errand(day,who)->phase == WORK_IDLE &&
            !day_working(day,who) && !day->visits[who] && day_trip(day,who) < 0;
+}
+
+bool day_idle(const FirstDay *day, int who)
+{
+    return day && (unsigned)who < RESIDENT_COUNT && day_present(day,who) && idle(day,who);
 }
 
 static bool available(const FirstDay *day, int who)

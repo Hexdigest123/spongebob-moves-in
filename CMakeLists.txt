@@ -27,7 +27,8 @@ add_library(town_core src/core/grid.c src/core/save.c src/core/sim.c src/catalog
     src/core/gifts.c
     src/core/selling.c src/core/market.c src/core/orchard.c src/core/elapsed.c src/core/daily.c
     src/core/finds.c src/core/city.c src/core/city_save.c src/core/terrain.c src/core/city_route.c
-    src/core/boardwalk.c src/core/day_parts.c src/core/outfits.c
+    src/core/boardwalk.c src/core/day_parts.c src/core/outfits.c src/core/prizes.c
+    src/core/season.c src/core/season_table.c
     src/core/city_stroke.c src/core/housing.c src/core/house_walk.c src/core/civilian_wishes.c
     src/core/expansion.c src/core/demand.c src/core/branches.c src/core/branch_jobs.c
     src/core/counter.c src/core/counter_walk.c src/core/pennants.c src/core/festival.c)
@@ -141,7 +142,8 @@ foreach(sprite daves-house meal-faces neighbor-meals moods net-store wanted-post
                civilian-tower-rear civilian-bend-rear civilian-terrace-rear civilian-pier-rear
                frank-house-rear martha-house-rear tommy-house-rear
                officer-sage officer-sage-portrait officer-coral officer-coral-portrait
-               kelpshake kelpshake-rear kelp-shake ticki-sign ticki-shore music-grove tikis ticki-canoe ticki-paddler)
+               kelpshake kelpshake-rear kelp-shake ticki-sign ticki-shore music-grove tikis ticki-canoe ticki-paddler
+               bottle-shooter)
     town_asset("assets/desktop/${sprite}.png")
 endforeach()
 foreach(i RANGE 0 9)
@@ -182,9 +184,10 @@ if(BUILD_TESTING)
                   outer_render outer_walk civilian_house housing house_walk house_save house_land house_render civilian_art
                   civilian_save civilian_wishes civilian_meal expansion demand city_menu
                   branches branch_jobs branch_save shake_branch_save counter_save counter_mapping branch_render
-                  pennants festival festival_save boardwalk boardwalk_play boardwalk_render rides_render outfits)
+                  pennants festival festival_save boardwalk boardwalk_play boardwalk_render rides_render outfits
+                  season)
         add_executable(${test}_test tests/${test}_test.c)
-        if(test MATCHES "^(save_race|housing|house_walk|house_save|civilian_save|civilian_wishes|expansion|demand|branches|branch_jobs|branch_save|shake_branch_save|counter_save|counter_mapping|pennants|festival|festival_save|outfits)$")
+        if(test MATCHES "^(save_race|housing|house_walk|house_save|civilian_save|civilian_wishes|expansion|demand|branches|branch_jobs|branch_save|shake_branch_save|counter_save|counter_mapping|pennants|festival|festival_save|outfits|season)$")
             target_link_libraries(${test}_test PRIVATE town_core)
         elseif(test MATCHES "^(households|house_land|house_render|civilian_meal|city_menu|branch_render|boardwalk)$")
             target_link_libraries(${test}_test PRIVATE town_play)

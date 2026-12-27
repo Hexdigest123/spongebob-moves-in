@@ -200,6 +200,26 @@ typedef struct {
     GroundFind item[FIND_COUNT];
 } TownFinds;
 
+// The event of the season, see season.h. All zero until a town has its first one.
+enum { SEASON_HANDS = 4, SEASON_KINDS = 8 };
+typedef struct {
+    int task;     // Number in the event's list + 1, zero for a free place.
+    IndoorJob job; // Indoors, in the street or ready to collect. It never waits for a walk.
+} SeasonJob;
+typedef struct {
+    int id, opened, over;     // Which event, the date its window opened, 1 after its last day.
+    int count, claimed;       // Its currency, and a bit per reward handed over.
+    int goal, told, done;     // Current goal, 1 once its scene was shown, then its progress.
+    SeasonJob jobs[SEASON_HANDS];
+    int placed, x, y;         // Its building
+    int loaded, loading;      // Pieces ready for a launch, ticks to the next one.
+    uint32_t owed[SEASON_KINDS]; // Per event: rewards that found no room in storage.
+} Season;
+
+// A decoration won in an event. In storage it has no position but keeps its facing.
+enum { PRIZE_LIMIT = 64 };
+typedef struct { int kind, x, y, facing, placed; } Prize;
+
 typedef struct {
     char name[NAME_SIZE];
     Kitchen kitchen;
@@ -296,6 +316,8 @@ typedef struct {
     int museum_visit, museum_done, museum_cooldown;
     uint32_t stamps; // Town Passport: bit 0 is level 11. Independent of level-up pay.
     uint32_t outfits, outfits_worn; // Bit per Outfit, see outfits.h.
+    Prize prizes[PRIZE_LIMIT]; // In the order they were won, see prizes.h. Zero kind marks unused.
+    Season season;
 } FirstDay;
 
 Cell find_cell(const GroundFind *item);
@@ -445,6 +467,9 @@ bool day_movie_start(FirstDay *day);
 Payout movie_reward(void);
 bool day_stash_start(FirstDay *day);
 Payout stash_reward(void);
+bool day_idle(const FirstDay *day, int who); // Lives here and has nothing on, not even a pickup.
+// The job a resident is on or hasn't been paid for. Usually their work slot.
+const IndoorJob *day_errand(const FirstDay *day, int who);
 bool day_work_enter(FirstDay *day, int who);
 void day_work_abandon(FirstDay *day, int who);
 // Sandy owns the shared timer and pickup. SpongeBob is busy only until completion.
