@@ -111,6 +111,22 @@ static void check_rear(const FirstDay *day, int facing)
     check_route(day, &town, start, house, 0, start);
 }
 
+// The porch of the Haunted House is on its left wall. Turned round, it opens
+// toward the edge where other backs have no door.
+static void check_left_door(const FirstDay *day)
+{
+    const Object house = {HAUNTED_HOUSE,15,16};
+    for (int facing = 0; facing < 4; ++facing) {
+        Town town = {0};
+        CHECK(town_place_facing(&town, footprints, house, -1, facing));
+        const Cell left = {14,16}, above = {15,15};
+        CHECK(street_at_entrance(left, house, facing) == (facing != 2));
+        CHECK(street_at_entrance(above, house, facing) == (facing != 3));
+        if (facing == 2) check_route(day, &town, left, house, 2, above);
+        if (facing == 3) check_route(day, &town, above, house, 2, left);
+    }
+}
+
 static void check_flipped(const FirstDay *day)
 {
     Town town = {0};
@@ -152,5 +168,6 @@ int main(void)
     check_flipped(&day);
     check_rear(&day,2);
     check_rear(&day,3);
+    check_left_door(&day);
     return 0;
 }

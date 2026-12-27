@@ -38,6 +38,12 @@ static inline bool deck_debris(int kind) { return kind >= DECK_BUCKET && kind <=
 // Append Halloween pieces together. The buildings come first and have a rear view.
 static inline bool halloween_kind(int kind) { return kind >= RIB_EYE && kind <= WITCH_CAULDRON; }
 static inline bool haunted_building(int kind) { return kind >= RIB_EYE && kind <= HAUNTED_OUTHOUSE; }
+// Most fronts have the door on the right wall. For the few with one on the left,
+// this is the facing of a right-hand door that opens on the same edge of the lot.
+static inline int door_facing(int kind, int facing)
+{
+    return facing ^ (kind == HAUNTED_HOUSE);
+}
 
 enum { DECOR_TAB = 3, NIGHT_TAB, LANDMARKS_TAB, BEACH_TAB, TAB_COUNT };
 enum { ORIGINAL_TAB_SIZE = 8, TAB_SIZE = 9, BUILDABLE_COUNT = 32 };

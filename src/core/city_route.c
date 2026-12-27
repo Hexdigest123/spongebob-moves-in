@@ -5,7 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-typedef struct { int left, top, right, bottom, facing; bool front; } Bounds;
+typedef struct { int left, top, right, bottom, facing; bool front; } Bounds; // facing is that of the door.
 
 static bool live_streets(const City *city)
 {
@@ -23,7 +23,7 @@ static bool destination(const City *city, CityId id, Bounds *out)
     // Plankton's parade only need a place to stand beside the lot.
     bool front = live_streets(city) && (id < CITY_DYNAMIC || city_location(city,id)) &&
                  o.kind != GOO_SIGN && o.kind != CHUM_BUCKET;
-    Bounds b = {o.x,o.y,o.x,o.y,r.building.facing,front};
+    Bounds b = {o.x,o.y,o.x,o.y,door_facing(o.kind,r.building.facing),front};
     // Occupied rectangles include the school's actual compact or expanded campus.
     while (b.right < INT_MAX && city_at(city,(Cell){b.right+1,o.y}) == id) ++b.right;
     while (b.bottom < INT_MAX && city_at(city,(Cell){o.x,b.bottom+1}) == id) ++b.bottom;

@@ -294,8 +294,9 @@ static bool beside(Cell c, Destination target)
 static bool at_entrance(Cell c, Destination target)
 {
     if (!beside(c,target)) return false;
-    if (target.facing == 2) return c.x < target.house.x;
-    if (target.facing == 3) return c.y < target.house.y;
+    int facing = door_facing(target.house.kind,target.facing);
+    if (facing == 2) return c.x < target.house.x;
+    if (facing == 3) return c.y < target.house.y;
     return true;
 }
 
@@ -1334,9 +1335,10 @@ static void doorstep(Game *g, int who)
     // the departure puff, but show the entire shrinking pose at the home.
     Vector2 step = {w->cell.x,w->cell.y};
     if (entering && w->teleport) {
-        float dir = target.facing & 2 ? -1 : 1;
-        step = (Vector2){entrance.x+dir*(target.facing & 1 ? .2f : .4f),
-                         entrance.y+dir*(target.facing & 1 ? .4f : .2f)};
+        int facing = door_facing(target.house.kind,target.facing);
+        float dir = facing & 2 ? -1 : 1;
+        step = (Vector2){entrance.x+dir*(facing & 1 ? .2f : .4f),
+                         entrance.y+dir*(facing & 1 ? .4f : .2f)};
     }
     float t = entering ? progress : 1-progress;
     w->position = (Vector2){step.x+(entrance.x-step.x)*t,step.y+(entrance.y-step.y)*t};

@@ -755,8 +755,7 @@ static void draw_placement(const Game *game, const Art *art)
     draw_shop_badge(game,art,badge,g.kind == KELPSHAKE ? ghost : ColorLerp(ghost,WHITE,.6f),false);
     if (catalog_rotatable(g.kind)) {
         // Mark the entrance edge even when the door faces away from the camera.
-        // Only the porch of the Haunted House is painted on the left.
-        int side = ((game->preview_flipped ^ (g.kind == HAUNTED_HOUSE)) + 1) % 4;
+        int side = (door_facing(g.kind,game->preview_flipped) + 1) % 4;
         Vector2 a = q[side], b = q[(side+1)%4];
         Vector2 dir = {side < 2 ? 1 : -1, (side == 1 || side == 2) ? .5f : -.5f};
         Vector2 mid = {(a.x+b.x)*.5f,(a.y+b.y)*.5f};

@@ -8,6 +8,7 @@
  * No audio device and no save files. Without a display only the checks that need
  * no window run, and CTest reports the test as skipped. */
 #include "core/city_internal.h"
+#include "core/streets.h"
 #include "editor.h"
 #include "render/civilian.h"
 #include "render/haunts.c"
@@ -885,14 +886,33 @@ static void clicked(void)
         }
 }
 
+// The cell outside a lot that the painted door opens to.
+static Cell landing(Object house, int facing)
+{
+    const Footprint f = oriented(footprints[house.kind],facing);
+    const Vector2 d = building_door(house,facing);
+    const float x = d.x-house.x+.5f, y = d.y-house.y+.5f, gap[] = {f.w-x,f.h-y,x,y};
+    int side = 0;
+    for (int i = 1; i < 4; ++i)
+        if (gap[i] < gap[side]) side = i;
+    const Cell c = {house.x+(int)fminf(f.w-1,fmaxf(0,x)),house.y+(int)fminf(f.h-1,fmaxf(0,y))};
+    return side == 0 ? (Cell){house.x+f.w,c.y} : side == 1 ? (Cell){c.x,house.y+f.h} :
+           side == 2 ? (Cell){house.x-1,c.y} : (Cell){c.x,house.y-1};
+}
+
 // Doors open at the front edge of a lot, or at the far one if it shows its back.
 // The tower of the Haunted Fish House is slimmer than its lot.
 static void doors(void)
 {
     for (int kind = RIB_EYE; haunted_building(kind); ++kind)
         for (int facing = 0; facing < 4; ++facing) {
+            const Object house = {kind,16,16};
             const Footprint f = oriented(footprints[kind],facing);
-            const Vector2 d = building_door((Object){kind,16,16},facing);
+            const Vector2 d = building_door(house,facing);
+            const Cell at = landing(house,facing);
+            CHECK(street_at_entrance(at,house,facing));
+            // A back has one entrance. Streets don't lead to its other far edge.
+            CHECK(!(facing & 2) || !street_at_entrance((Cell){at.y,at.x},house,facing));
             const float x = d.x-15.5f, y = d.y-15.5f;
             const float out = facing & 2 ? fmaxf(-x,-y) : fmaxf(x-f.w,y-f.h);
             CHECK(out > (kind == HAUNTED_FISH_HOUSE ? -.7f : -.25f) && out < .35f);
