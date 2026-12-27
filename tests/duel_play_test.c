@@ -629,6 +629,81 @@ static void past_stage(bool fast)
     CHECK(p->lifting && day->work[PATRICK].phase == WORK_OUTSIDE && game.duel.plan && day_valid(day));
 }
 
+// Seed 3729: Mr. Krabs and a listening Dave leave SpongeBob no way out.
+// Run both the live Story and the traffic comparison's walk-only clock.
+static void count_money_start(bool fast, bool story)
+{
+    open_town();
+    day->kitchen.xp = 1900;
+    CHECK(day_build(day,&game.town,(Object){NET_STORE,12,5}) && story_layout_changed(&game,NET_STORE));
+    game.fast = fast;
+    game.walk_seed = 3729*7919;
+    story_neighbors(&game);
+    void (*step)(int) = story ? live : run;
+    step(780);
+    if (story) send();
+    else {
+        memset(day->visits,0,sizeof day->visits);
+        CHECK(day_duel_start(day));
+    }
+    for (int t = 0; t < 40*SIM_HZ && day->duel.phase == WORK_GOING; ++t) step(1);
+    CHECK(day->duel.phase == WORK_OUTSIDE);
+    step(200);
+    if (story) {
+        act(ACT_WORK_PANEL,KRABS);
+        press(ACT_WORK_START);
+    } else {
+        memset(day->visits,0,sizeof day->visits);
+        CHECK(day_work_start(day,KRABS));
+    }
+    CHECK(day->work[KRABS].phase == WORK_GOING && TRIP_LIMIT == 900);
+}
+
+static void past_queue(bool fast, bool story)
+{
+    count_money_start(fast,story);
+    void (*step)(int) = story ? live : run;
+    Walker *k = &game.walkers[KRABS], *bob = &game.walkers[SPONGEBOB], *dave = &game.walkers[DAVE];
+    IndoorJob *job = &day->work[KRABS];
+    bool queued = !story || !fast, moved = false;
+    for (int t = 0; job->phase == WORK_GOING; ++t) {
+        CHECK(game.duel.plan && host->spar_reserved && rival->spar_reserved && job->ticks < TRIP_LIMIT);
+        if (queued && t == 82) {
+            CHECK(k->cell.x == 8 && k->cell.y == 20 && !k->elapsed && k->remaining);
+            CHECK(k->route[k->remaining-1].x == 9 && k->route[k->remaining-1].y == 20);
+            CHECK(bob->cell.x == 9 && bob->cell.y == 19 && !bob->elapsed && !encounter_holds(&game,SPONGEBOB));
+            CHECK(dave->cell.x == 11 && dave->cell.y == 19 && encounter_holds(&game,DAVE));
+        }
+        if (queued && t >= 82 && !moved) {
+            CHECK(encounter_holds(&game,DAVE) && !dave->elapsed && !bob->elapsed);
+            if (k->elapsed) {
+                CHECK(job->ticks >= SIM_HZ && !k->passing && k->remaining);
+                CHECK(k->route[k->remaining-1].x == 7 && k->route[k->remaining-1].y == 20);
+                moved = true;
+            }
+        }
+        step(1);
+    }
+    CHECK(job->phase == WORK_INSIDE && k->at_work && day_valid(day));
+    CHECK(!queued || moved);
+}
+
+// A click pauses Dave but keeps his place in the crowd. The audience bit
+// alone mustn't make Mr. Krabs take the long route.
+static void paused_listener(void)
+{
+    count_money_start(false,false);
+    run(82);
+    Walker *k = &game.walkers[KRABS];
+    CHECK(encounter_holds(&game,DAVE) && k->remaining);
+    game.focus_who = DAVE;
+    game.focus_left = 3*SIM_HZ;
+    run(2*SIM_HZ);
+    CHECK((game.encounters.crowd & (1u<<DAVE)) && !encounter_holds(&game,DAVE));
+    CHECK(day->work[KRABS].ticks == 2*SIM_HZ && !k->elapsed && k->remaining);
+    CHECK(k->route[k->remaining-1].x == 9 && k->route[k->remaining-1].y == 20);
+}
+
 static void moved_audience(bool fast)
 {
     crowded_tower(fast);
@@ -689,9 +764,12 @@ int main(void)
     resumed();
     watchers();
     overtaken();
+    paused_listener();
     other_jobs();
     for (int fast = 0; fast < 2; ++fast) {
         past_stage(fast);
+        past_queue(fast,true);
+        past_queue(fast,false);
         moved_audience(fast);
     }
     full_storage();

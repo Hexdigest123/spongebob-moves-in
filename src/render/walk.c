@@ -2337,6 +2337,27 @@ static void duel_excuse(Game *g, int who)
     }
 }
 
+// Go around a reserved mark at once. After a second of blocked job time,
+// check whether a listener is keeping the stroller ahead from moving.
+static bool duel_detour(const Game *g, int who, int other, bool working)
+{
+    if (who == PLANKTON || expanded(g)) return false;
+    const Walker *w = &g->walkers[other];
+    if (duelist(other) && w->spar_reserved && day_dueling(&g->day)) return true;
+    if (!working || !g->duel.plan || !g->encounters.crowd || day_job(&g->day,who).ticks < SIM_HZ ||
+        w->elapsed || w->remaining || !stroll_free(g,other)) return false;
+
+    bool listener = false;
+    for (int i = 0; i < 4; ++i) {
+        Cell c = {w->cell.x+dirs[i].x,w->cell.y+dirs[i].y};
+        if (!walkable(g,c) || clearing(&g->day,c)) continue;
+        int next = blocker(g,other,w->cell,c,false);
+        if (next < 0) return false;
+        if ((g->encounters.crowd & (1u<<next)) && encounter_holds(g,next)) listener = true;
+    }
+    return listener;
+}
+
 static void advance(Game *g, int who, int trip, bool working)
 {
     Walker *w = &g->walkers[who];
@@ -2407,10 +2428,7 @@ static void advance(Game *g, int who, int trip, bool working)
             // A normal shoulder pass could carry the march out of its lane.
             if (other >= 0 && (marching || !pass_neighbor(g,who,patrol))) {
                 if (w->phase == RETURN_HOME) {
-                    // A local pass may be unable to rejoin beyond a reserved
-                    // mark. Replan to the station before waiting out the show.
-                    bool stage = duelist(other) && g->walkers[other].spar_reserved && day_dueling(&g->day);
-                    if ((stage && !expanded(g) && who != PLANKTON) ||
+                    if (duel_detour(g,who,other,working) ||
                         w->outing_delay >= SIM_HZ ||
                         (use_door_route(&g->day,who) && (working ? day_job(&g->day,who).ticks > SIM_HZ :
                                                      -g->day.visits[who] > 4*SIM_HZ))) {
