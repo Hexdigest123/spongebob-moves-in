@@ -36,14 +36,14 @@ enum { NEW_HOMES = 3, HEADER = 44, LIMIT = DAY_SAVE_BYTES+65536,
 static const struct {
     int who, lot, kind, before, level, price, seconds, rent_hours, first;
     Payout rent;
-    const char *name, *job, *locked;
+    const char *name, *job, *locked, *errand;
 } homes[NEW_HOMES] = {
     {FRANK,FRANK_LOT,FRANK_HOME,HARRY_LOT,8,800,240,6,BURGER,{50,4,0},
-     "Frank","Organize receipts","Level 8 + Harry's house"},
+     "Frank","Organize receipts","Level 8 + Harry's house","Frank is heading home to organize receipts."},
     {MARTHA,MARTHA_LOT,MARTHA_HOME,FRANK_LOT,9,1000,300,8,BURGER,{60,5,0},
-     "Martha","Watch soap operas","Level 9 + Frank's house"},
+     "Martha","Watch soap operas","Level 9 + Frank's house","Martha is heading home to watch soap operas."},
     {TOMMY,TOMMY_LOT,TOMMY_HOME,MARTHA_LOT,11,1200,300,12,TOAST,{70,6,0},
-     "Tommy","Polish monocle","Level 11 + Martha's house"}
+     "Tommy","Polish monocle","Level 11 + Martha's house","Tommy is heading home to polish the monocle."}
 };
 static const char path[] = "households-test.town1";
 
@@ -1216,7 +1216,7 @@ static void shift(int i, int facing)
     editor_action(&game,(Action){ACT_WORK_PANEL,who});
     CHECK(game.panel == WORK_PANEL && game.worker == who);
     press(640,536,ACT_WORK_START);
-    CHECK(game.panel == NO_PANEL && d->work[who].phase == WORK_GOING);
+    CHECK(game.panel == NO_PANEL && d->work[who].phase == WORK_GOING && !strcmp(game.message,homes[i].errand));
     for (int t = 0; t < TRIP_LIMIT && !w->at_work; ++t) walk_step(&game,1);
     CHECK(w->at_work && day_away(d,who) && !resident_available(&game,who) && game.speech == SPEECH_NONE);
     CHECK(w->position.x == door.x && w->position.y == door.y);

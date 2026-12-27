@@ -1510,7 +1510,11 @@ static void work_action(Game *g, Action action)
                              who == MAN_RAY ? "Man Ray is heading to the Jail to visit his cronies." :
                              who == PLANKTON ? "Plankton is heading to the Chum Bucket!" :
                              who == PATRICK ? "Patrick is heading home to lift his rock!" :
-                                               "SpongeBob is heading home to start the party!");
+                             who == SPONGEBOB ? "SpongeBob is heading home to start the party!" :
+                             who == FRANK ? "Frank is heading home to organize receipts." :
+                             who == MARTHA ? "Martha is heading home to watch soap operas." :
+                             who == TOMMY ? "Tommy is heading home to polish the monocle." :
+                                            TextFormat("%s is heading to work.",resident_names[who]));
         } else {
             if (g->work_return == NO_PANEL) {
                 Vector2 p = g->walkers[who].position;
