@@ -200,6 +200,8 @@ if(BUILD_TESTING)
         add_test(NAME ${test} COMMAND "./${test}_test${CMAKE_EXECUTABLE_SUFFIX}")
     endforeach()
     set_tests_properties(save_race PROPERTIES TIMEOUT 60)
+    # It traces its own child, which only works on Linux with an x86-64 CPU.
+    set_tests_properties(save_fault PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 60)
     # These open a hidden window. A runner without a display skips that part.
     set_tests_properties(boardwalk_play boardwalk_render rides_render PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300)
 endif()
