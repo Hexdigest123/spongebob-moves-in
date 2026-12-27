@@ -35,7 +35,7 @@ static bool behind(const PatchyThing *p, const PatchyThing *q)
 
 static void things(void)
 {
-    CHECK(town->thing_count > 0 && town->thing_count <= PATCHY_THINGS);
+    CHECK(town->thing_count == 228 && town->thing_count <= PATCHY_THINGS);
     for (int i = 0; i < town->thing_count; ++i) {
         const PatchyThing *t = &town->things[i];
         CHECK(t->name && *t->name && t->w > 0 && t->h > 0);
@@ -57,13 +57,36 @@ static void things(void)
     }
 }
 
+// Regenerate against the joined catalog: the earlier art branch alone also
+// loses Bill's native house, Bill and Squilliam.
+static void pier(void)
+{
+    const struct { int kind, picture, x, y; const char *name; } lots[] = {
+        {THE_MITTEN,0,0,26,"The Mitten"}, {SAUCER_RIDE,0,0,31,"Saucer Ride"},
+        {MERRY_GO_ROUND,0,0,34,"Merry-Go-Round"}, {HEART_A_WHIRL,0,4,29,"Heart-A-Whirl"},
+        {PATCHY_RIDE,FERRIS_WHEEL,0,45,"Ferris Wheel"},
+        {PATCHY_RIDE,ROLLERCOASTER,0,40,"Fiery Fist O' Pain"},
+        {BILL_HOME,0,22,14,"Bill's House"}
+    };
+    for (size_t i = 0; i < sizeof lots/sizeof *lots; ++i) {
+        int index = patchy_thing_at(town,(Cell){lots[i].x,lots[i].y});
+        CHECK(index >= 0);
+        const PatchyThing *t = &town->things[index];
+        CHECK(t->kind == lots[i].kind && t->picture == lots[i].picture && !strcmp(t->name,lots[i].name));
+        CHECK(t->x == lots[i].x && t->y == lots[i].y && t->flipped == (t->kind == BILL_HOME));
+        if (t->kind >= 0) CHECK(t->w == footprints[t->kind].w && t->h == footprints[t->kind].h);
+    }
+}
+
 static void walkers(void)
 {
-    CHECK(town->walker_count >= 0 && town->walker_count <= PATCHY_WALKERS);
+    bool present[RESIDENT_COUNT] = {0};
+    CHECK(town->walker_count == 20 && town->walker_count <= PATCHY_WALKERS);
     for (int i = 0; i < town->walker_count; ++i) {
         const PatchyWalker *w = &town->walkers[i];
         CHECK(w->who >= 0 && w->who < RESIDENT_COUNT && patchy_street(town,w->start));
-        for (int k = 0; k < i; ++k) CHECK(town->walkers[k].who != w->who);
+        CHECK(!present[w->who]);
+        present[w->who] = true;
         Cell route[PATCHY_ROUTE];
         int moves = 0;
         patchy_route(town,i,route);
@@ -74,11 +97,12 @@ static void walkers(void)
         }
         CHECK(moves > 0);
     }
+    CHECK(present[BILL] && present[SQUILLIAM]);
 }
 
 static void chests(void)
 {
-    CHECK(town->chest_count >= 3*PATCHY_CHESTS);
+    CHECK(town->chest_count == 12);
     for (int i = 0; i < town->chest_count; ++i) {
         const Cell c = town->chests[i];
         CHECK(ground(c.x,c.y) != ' ' && ground(c.x,c.y) != '~' && patchy_thing_at(town,c) < 0);
@@ -100,6 +124,7 @@ int main(void)
 {
     grounds();
     things();
+    pier();
     walkers();
     chests();
     CHECK(town->title && !strcmp(town->title,"Patchy's Bikini Bottom!"));

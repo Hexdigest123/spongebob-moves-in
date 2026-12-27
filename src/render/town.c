@@ -3,6 +3,7 @@
 #include "game.h"
 #include "core/prizes.h"
 #include "render/boardwalk.h"
+#include "render/carnival.h"
 #include "render/homes.h"
 #include "render/scenery.h"
 #include "render/lighting.h"
@@ -53,8 +54,8 @@ static Placement place_object(const Game *game, const Art *art, Object obj, int 
     // straight street or turn a corner by flipping the next length.
     if (obj.kind == FESTIVAL_PENNANTS)
         p.ground = cell_screen(game->camera,obj.x-((flipped & 1) ? .5 : 0),obj.y-((flipped & 1) ? 0 : .5));
-    p.dst = (Rectangle){ p.ground.x - width / 2.0f, p.ground.y - catalog[obj.kind].anchor * height,
-                         width, height };
+    p.dst = (Rectangle){ p.ground.x - width * foot_across(obj.kind,flipped),
+                         p.ground.y - catalog[obj.kind].anchor * height, width, height };
     if (obj.kind == ROCK_HOME)
         p.dst.y -= rock_lift(game)*zoom_scale(game->camera.zoom);
     if (obj.kind == GLOVE_BALLOON) {
@@ -383,7 +384,9 @@ static void draw_object(const Game *game, const Art *art, Texture2D texture, int
         draw_sprite(art->reverse[kind],dst,tint);
         return;
     }
+    if (carnival_live(kind)) BeginShaderMode(art->cast->resolve);
     draw_facing(texture,facing,dst,tint);
+    if (carnival_live(kind)) EndShaderMode();
 }
 
 // Both columns are lettered forward. Match the roof without flipping the glyphs.
@@ -1151,7 +1154,7 @@ static void residents(const Game *game, const Art *art, float depth, bool drawn[
 static bool interactive(int kind)
 {
     // The Sandbox catalog omits Story-only homes, businesses, travel signs and prizes.
-    if (catalog_placeable(kind) || orchard_kind(kind) || prize_kind(kind)) return true;
+    if (catalog_placeable(kind) || orchard_kind(kind) || prize_kind(kind) || carnival_kind(kind)) return true;
     for (int lot = 0; lot < LOT_COUNT; ++lot)
         if (lot_kinds[lot] == kind) return true;
     return false;
@@ -1390,7 +1393,8 @@ static void draw_home_sprite(const Game *g, const Art *art, HomeSprite s, bool m
                    hovered,s.branch ? branch_target(s.branch->station,s.branch->number) : 0,
                    city_work_queued(g->city,&g->day,timer),home_barricade(g,s,badge));
     else {
-        draw_object(g,art,tex,o.kind,facing,p.dst,WHITE,branch_cooking(s.branch));
+        if (mask && carnival_live(o.kind)) draw_facing(tex,facing & 1,p.dst,WHITE);
+        else draw_object(g,art,tex,o.kind,facing,p.dst,WHITE,branch_cooking(s.branch));
         if (grill_marquee(s.branch)) draw_marquee(art,p.dst,facing,s.branch->opening,WHITE);
     }
     if (!mask && s.branch) draw_shop_badge(g,art,badge,WHITE,false);
@@ -1437,6 +1441,7 @@ void draw_light_blockers(const Game *g, const Art *art, Rectangle box, int index
             outline_layers(tex,p.dst,WHITE,z,facing & 1);
         int site = construction_site(g,o.kind);
         if (site >= 0) draw_site(g,art,p,i,site,z);
+        else if (carnival_live(o.kind)) draw_facing(tex,facing & 1,p.dst,WHITE); // Keeps the shader.
         else {
             draw_object(g,art,tex,o.kind,facing,animated_box(g,o.kind,facing,p.dst),WHITE,
                         grill_cooking(g,o.kind));
@@ -1748,6 +1753,8 @@ bool home_sprite_hit(const Game *g, const Art *art, HomeSprite s, Vector2 point)
     if (s.walker) return CheckCollisionPointRec(point,s.box);
     const PatchyPicture *picture = home_sprite_picture(g,s);
     if (picture) return patchy_picture_hit(art,picture,s.thing->flipped,s.box,point);
+    if (s.thing && carnival_live(s.thing->kind))
+        return carnival_hit(g,art,s.thing->kind,s.thing->flipped,s.box,point);
     if (!s.home && !s.branch && !s.pennant && !s.thing) return false;
     if (s.fish) return civilian_hit(g,art,s,point);
     const int *timer = home_sprite_timer(s);

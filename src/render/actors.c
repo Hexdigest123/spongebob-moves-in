@@ -3,6 +3,7 @@
  * depth in separate transparent cells, then place each cell in the normal
  * street draw order. A character's depth never leaks onto another one. */
 #include "game.h"
+#include "render/carnival.h"
 #include "render/hunt.h"
 #include "render/outfit_art.h"
 #include "render/patchy.h"
@@ -1790,7 +1791,54 @@ void pose_actors(const Game *g, const Art *art)
     EndShaderMode();
     if (lesson) wheel(angle);
     end_sheet();
+    pose_carnival(g,art);
     pose_rides(g,art);
+}
+
+void pose_upright(const RigData *r, float frame, int poses, Texture2D skin, Shader cutout, RenderTexture2D sheet,
+                  Vector2 origin, float scale)
+{
+    RigMatrix pose[48];
+    Vector3 points[2048];
+    const float foot = sheet.texture.height-origin.y;
+    begin_sheet(sheet,cutout);
+    for (int n = 0; n < poses; ++n) {
+        rig_sample(r,0,frame+.5f*n,pose);
+        for (int i = 0; i < r->vertices; ++i) {
+            const Vector3 p = vertex(&r->points[i],pose);
+            points[i] = (Vector3){origin.x+scale*p.x,foot+scale*p.y,-.5f+.09f*p.z};
+        }
+        triangles(r,points,0,r->body_triangles,skin,false);
+    }
+    EndShaderMode();
+    end_sheet();
+}
+
+// A single pointer in model space. Sample only the triangles under it, so
+// the visit can pick through a moving gap without reading the GPU each frame.
+bool pose_hit(const RigData *r, float frame, Image alpha, Vector2 point)
+{
+    if (!alpha.data) return false;
+    RigMatrix pose[48];
+    Vector3 p[2048];
+    rig_sample(r,0,frame,pose);
+    for (int i = 0; i < r->vertices; ++i) p[i] = vertex(&r->points[i],pose);
+    for (int i = 0; i < r->body_triangles; ++i) {
+        const uint16_t *idx = r->indices+3*i;
+        Vector3 a = p[idx[0]], b = p[idx[1]], c = p[idx[2]];
+        float bx = b.x-a.x, by = b.y-a.y, cx = c.x-a.x, cy = c.y-a.y;
+        float det = bx*cy-by*cx;
+        if (fabsf(det) < 1e-9f) continue;
+        float u = ((point.x-a.x)*cy-(point.y-a.y)*cx)/det;
+        float v = ((point.y-a.y)*bx-(point.x-a.x)*by)/det;
+        if (u < 0 || v < 0 || u+v > 1) continue;
+        const float *s = r->points[idx[0]].uv, *t = r->points[idx[1]].uv, *w = r->points[idx[2]].uv;
+        int x = (int)(((1-u-v)*s[0]+u*t[0]+v*w[0])*alpha.width);
+        int y = (int)(((1-u-v)*s[1]+u*t[1]+v*w[1])*alpha.height);
+        if ((unsigned)x < (unsigned)alpha.width && (unsigned)y < (unsigned)alpha.height &&
+            ((unsigned char *)alpha.data)[y*alpha.width+x] >= 92) return true; // .36 in ride_cutout
+    }
+    return false;
 }
 
 static void draw_cell(const Art *art, int slot, Rectangle box, bool left, Color tint, bool fur)

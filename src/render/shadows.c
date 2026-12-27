@@ -1,4 +1,5 @@
 #include "render/shadows.h"
+#include "render/carnival.h"
 #include "render/homes.h"
 #include "render/lighting.h"
 #include "render/patchy.h"
@@ -10,7 +11,7 @@
 static bool solid(int kind)
 {
     return catalog_rotatable(kind) ||
-           (kind >= WISHING_WELL && kind <= JUKEBOX && kind != GLOVE_BALLOON);
+           (kind >= WISHING_WELL && kind <= JUKEBOX && kind != GLOVE_BALLOON) || carnival_kind(kind);
 }
 
 // Keep the roof line, fins and chimneys in a small soft alpha silhouette.
@@ -38,15 +39,19 @@ static void draw_cast(CastShadow s, const Art *art)
         draw_ride_shadow(art,s.ride,s.foot,s.direction,s.height,s.length,shade);
         return;
     }
+    if (carnival_live(s.kind)) {
+        draw_carnival_shadow(art,s,shade);
+        return;
+    }
     Texture2D texture = (s.facing & 2) ? art->rear_shadow[s.kind] : art->shadow[s.kind];
     Rectangle src = {0,0,texture.width,texture.height};
-    float anchor = catalog[s.kind].anchor, across = .5f;
+    float anchor = catalog[s.kind].anchor, across = foot_across(s.kind,s.facing);
     if (s.picture) {
         const PatchyPicture *p = &patchy_town.pictures[s.picture-1];
         texture = art->patchy_shadows;
         src = patchy_shadow_cell(s.picture-1);
         anchor = p->anchor;
-        across += (s.facing & 1) ? -p->foot : p->foot;
+        across = .5f+((s.facing & 1) ? -p->foot : p->foot);
     }
     if (!texture.id) return;
     if (s.facing & 1) src.width *= -1;
@@ -111,7 +116,7 @@ static bool standing(const Game *g, const Art *art, HomeView homes, size_t i, Ca
     if (!caster(g,homes,i,&o,&facing) || !solid(o.kind)) return false;
     Rectangle box = entry && entry->thing ? entry->box : object_box(g,art,o,facing);
     float width = box.width*.96f, height = box.height*catalog[o.kind].anchor;
-    Vector2 foot = {box.x+box.width*.5f,box.y+height};
+    Vector2 foot = {box.x+box.width*foot_across(o.kind,facing),box.y+height};
     if (o.kind == ROCK_HOME) {
         // The rock rises but its projected shadow stays on the sand.
         float rise = rock_lift(g)*zoom_scale(g->camera.zoom);
