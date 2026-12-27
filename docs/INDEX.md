@@ -221,7 +221,8 @@ The rotating market offers use the same total storage as the Pantry.
 with missing stock, unlock conditions, quantities and times. Select an
 ingredient to follow its recipe; Back retraces links across pages. Locate
 centers the actual station. Pantry and Sell use a single page through 28
-visible stacks, then up to three pages of 24. Learning Sailor’s Surprise
+visible stacks, then up to three pages of 24. The 55 products plus jelly,
+robot parts and driftwood make 58 entries. Learning Sailor’s Surprise
 adds one entry to the book and pantry. Kitchens show up to seven recipes
 per page and counters up to six. After Dave’s first delivery,
 I → Sell marks eligible goods with coins. Choose a stack, change the amount
