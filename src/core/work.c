@@ -48,7 +48,9 @@ static const struct {
     // Tasks.csv 56, 62 and 74, each inside the resident's own home.
     [FRANK]  = {"Organize receipts", 300*SIM_HZ, {11,5,0}, WORK_INSIDE, true},
     [MARTHA] = {"Watch soap operas", 300*SIM_HZ, {11,5,0}, WORK_INSIDE, true},
-    [TOMMY]  = {"Polish monocle",    300*SIM_HZ, {11,5,0}, WORK_INSIDE, true}
+    [TOMMY]  = {"Polish monocle",    300*SIM_HZ, {11,5,0}, WORK_INSIDE, true},
+    [BILL] = {"Krabby Patty lunch", 300*SIM_HZ, {11,5,0}, WORK_INSIDE, true}, // Tasks.csv 27, at the Krusty Krab
+    [SQUILLIAM] = {"Groom unibrow", 300*SIM_HZ, {11,5,0}, WORK_OUTSIDE, false} // Tasks.csv 126
 };
 
 static bool worker(int who)
@@ -237,7 +239,7 @@ static const struct {
 
 enum { GUEST_MASK = (1<<DAVE) | (1<<PATRICK) | (1<<JUDY) | (1<<HARRY) |
                     (1<<SANDY) | (1<<SPONGEBOB) | (1<<SQUIDWARD) | (1<<LARRY) |
-                    (1<<FRANK) | (1<<MARTHA) | (1<<TOMMY) };
+                    (1<<FRANK) | (1<<MARTHA) | (1<<TOMMY) | (1<<BILL) | (1<<SQUILLIAM) };
 
 int school_duration(int kind)
 {

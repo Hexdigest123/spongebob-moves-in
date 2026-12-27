@@ -5,6 +5,7 @@
 
 // Each original chain owns three consecutive save bits, earliest step first.
 enum { QUEST_STEPS = 3, QUEST_CHAINS = 9, QUEST_COUNT = QUEST_STEPS * QUEST_CHAINS };
+enum { PEACE_AT_LAST = 2 }; // Squidward's chain. Its last reward puts Squilliam's Tower on sale.
 enum { BAKERY_STEPS = 5, BAKERY_FIRST = QUEST_COUNT };
 typedef enum {
     QUEST_BUILD, QUEST_WISH, QUEST_WORK, QUEST_TRIP, QUEST_TOAST,

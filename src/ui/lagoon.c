@@ -14,7 +14,8 @@ Rectangle lagoon_box(const Game *g, TownCamera camera, bool *left)
     float z = zoom_scale(camera.zoom);
     Vector2 origin = cell_screen(camera,6.5f,6.5f);
     float h = (who == PLANKTON ? 55 : who == LARRY || who == NEPTUNE ? 98 :
-               who == MAN_RAY ? 94 : who == PEARL ? 93 : who == SQUIDWARD ? 90 : 79)*z;
+               who == MAN_RAY ? 94 : who == PEARL ? 93 : who == SQUIDWARD || who == SQUILLIAM ? 90 :
+               who == BILL ? 87 : 79)*z;
     Rectangle box = {origin.x+x*z-h*.5f,origin.y+y*z-h,h,h};
     if (!CheckCollisionRecs(box,view_bounds())) return (Rectangle){0};
     return box;
