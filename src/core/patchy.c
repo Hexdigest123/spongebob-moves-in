@@ -3,6 +3,7 @@
 #include "core/level.h"
 
 enum { ALL_CHESTS = (1 << PATCHY_CHESTS) - 1 };
+const Payout patchy_quest = {.xp = 25, .jelly = 10};
 
 // Treasure.csv 20001: coins and how many chests in a hundred hold them.
 static const struct { int coins, share; } contents[] = {
@@ -18,9 +19,9 @@ bool patchy_open(const FirstDay *day)
 bool patchy_valid(const FirstDay *day)
 {
     int stage = day->patchy.stage, date = day->patchy.date, taken = day->patchy.taken;
-    if (stage < PATCHY_UNKNOWN || stage > PATCHY_VISITED || (stage && !patchy_open(day))) return false;
+    if (stage < PATCHY_UNKNOWN || stage > PATCHY_REWARDED || (stage && !patchy_open(day))) return false;
     if (!date) return !taken;
-    return stage == PATCHY_VISITED && daily_date(date) && taken > 0 && taken <= ALL_CHESTS;
+    return stage >= PATCHY_VISITED && daily_date(date) && taken > 0 && taken <= ALL_CHESTS;
 }
 
 bool patchy_invite(FirstDay *day)
@@ -37,9 +38,17 @@ bool patchy_arrive(FirstDay *day)
     return true;
 }
 
+bool day_patchy_quest(FirstDay *day, Payout *paid)
+{
+    if (day->patchy.stage != PATCHY_VISITED || !day_credit(day,patchy_quest)) return false;
+    day->patchy.stage = PATCHY_REWARDED;
+    if (paid) *paid = patchy_quest;
+    return true;
+}
+
 int patchy_chests(const FirstDay *day, int today)
 {
-    if (!day || day->patchy.stage != PATCHY_VISITED || !daily_date(today) ||
+    if (!day || day->patchy.stage < PATCHY_VISITED || !daily_date(today) ||
         today < day->patchy.date) return 0;
     return today > day->patchy.date ? ALL_CHESTS : ALL_CHESTS & ~day->patchy.taken;
 }

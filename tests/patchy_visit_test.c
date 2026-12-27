@@ -2,6 +2,8 @@
  * the main loop. It leads to the tests' own town, and no window is needed. */
 #include "editor.h"
 #include "patchy_visit.h"
+#include "core/day_codec.h"
+#include "core/level.h"
 #include "core/patchy.h"
 #include "core/patchy_map.h"
 #include "render/patchy.h"
@@ -292,10 +294,247 @@ static void chests(void)
     CHECK(waiting() == PATCHY_CHESTS);
 }
 
+/* ---- the first return ---------------------------------------------------------- */
+
+static void leave(void)
+{
+    editor_action(&game,(Action){ACT_CLOSE,0});
+    CHECK(game.visit.phase == VISIT_RETURNING);
+    patchy_step(&game,CROSSING);
+    CHECK(game.panel == NO_PANEL && game.visit.phase == VISIT_OFF);
+}
+
+// Nobody touches anything and every message runs out, for ten minutes.
+static void idle(void)
+{
+    for (int i = 0; i < 600; ++i) {
+        game.message_time = 0;
+        game.level_ticks = 0;
+        patchy_step(&game,SIM_HZ);
+    }
+}
+
+// Closed and opened again: only the save is left.
+static void reopen(void)
+{
+    static uint8_t data[DAY_SAVE_BYTES];
+    static FirstDay day;
+    const size_t size = day_encode(&game.day,data);
+    CHECK(size && day_decode(&day,data,size));
+    game_init(&game);
+    game.mode = STORY;
+    game.day = day;
+    CHECK(day_valid(&game.day) && day_town(&game.day,&game.town));
+    story_neighbors(&game);
+    story_camera(&game.camera);
+    game.local_date = TODAY;
+}
+
+static void thanks_begin(void)
+{
+    patchy_step(&game,QUIET-1);
+    CHECK(game.panel == NO_PANEL);
+    patchy_step(&game,1);
+    CHECK(game.panel == PATCHY_TALK_PANEL && patchy_line(&game,0) == &patchy_town.homecoming[0]);
+}
+
+static struct { int coins, xp, jelly; } wallet;
+static void count_wallet(void)
+{
+    wallet.coins = game.day.kitchen.coins;
+    wallet.xp = game.day.kitchen.xp;
+    wallet.jelly = game.day.jelly;
+}
+
+static bool wallet_grew(int jelly, int xp)
+{
+    return game.day.jelly == wallet.jelly+jelly && game.day.kitchen.xp == wallet.xp+xp &&
+           game.day.kitchen.coins == wallet.coins;
+}
+
+// Whatever happens from now on, it was the only time.
+static void never_again(void)
+{
+    CHECK(wallet_grew(10,25) && game.day.patchy.stage == PATCHY_REWARDED && day_valid(&game.day));
+    for (int i = 0; i < 2; ++i) {
+        idle();
+        CHECK(game.panel == NO_PANEL && wallet_grew(10,25));
+        game.message_time = 0;
+        arrive();
+        leave();
+        idle();
+        CHECK(game.panel == NO_PANEL && wallet_grew(10,25));
+        reopen();
+    }
+}
+
+static void homecoming(void)
+{
+    // Listen to all of it, skip it or press Escape: the reward follows on the next tick.
+    static const ActionType ways[] = {ACT_TALK_NEXT, ACT_TALK_SKIP, ACT_CLOSE};
+    for (size_t way = 0; way < sizeof ways/sizeof *ways; ++way) {
+        invited();
+        arrive();
+        leave();
+        count_wallet();
+        thanks_begin();
+        for (int i = 0; ways[way] == ACT_TALK_NEXT && i < patchy_town.homecoming_count-1; ++i) {
+            CHECK(patchy_line(&game,0) == &patchy_town.homecoming[i]);
+            click(1090,554,ACT_TALK_NEXT);
+        }
+        patchy_step(&game,60*SIM_HZ);
+        CHECK(game.panel == PATCHY_TALK_PANEL && wallet_grew(0,0)); // Not before the talk is over.
+        editor_action(&game,(Action){ways[way],0});
+        CHECK(game.panel == NO_PANEL && wallet_grew(0,0));
+        game.dirty = false;
+        patchy_step(&game,1);
+        CHECK(wallet_grew(10,25) && game.dirty && game.message_time > 0 && !game.level_ticks);
+        never_again();
+    }
+
+    // Closed at any point in between, the talk and the reward come at the next start.
+    for (int when = 0; when < 5; ++when) {
+        invited();
+        arrive();
+        if (when > 0) editor_action(&game,(Action){ACT_PATCHY_HOME,0});
+        if (when > 1) patchy_step(&game,CROSSING);
+        if (when > 2) thanks_begin();
+        if (when > 3) editor_action(&game,(Action){ACT_TALK_SKIP,0});
+        count_wallet();
+        CHECK(game.day.patchy.stage == PATCHY_VISITED);
+        reopen();
+        thanks_begin();
+        editor_action(&game,(Action){ACT_TALK_SKIP,0});
+        patchy_step(&game,1);
+        never_again();
+    }
+
+    // Off again before the talk could start: it waits for the next return.
+    invited();
+    arrive();
+    leave();
+    patchy_step(&game,QUIET-1);
+    arrive();
+    count_wallet();
+    leave();
+    thanks_begin();
+    editor_action(&game,(Action){ACT_CLOSE,0});
+    patchy_step(&game,1);
+    never_again();
+
+    // It also waits for everything else that's going on.
+    invited();
+    arrive();
+    leave();
+    count_wallet();
+    game.panel = PANTRY_PANEL;
+    idle();
+    CHECK(game.panel == PANTRY_PANEL && wallet_grew(0,0));
+    game.panel = NO_PANEL;
+    thanks_begin();
+    editor_action(&game,(Action){ACT_TALK_SKIP,0});
+    game.drag_food = BURGER;
+    patchy_step(&game,60*SIM_HZ);
+    CHECK(wallet_grew(0,0));
+    game.drag_food = -1;
+    patchy_step(&game,1);
+    never_again();
+}
+
+static void full_wallet(void)
+{
+    invited();
+    arrive();
+    leave();
+    game.day.jelly = INT_MAX-9;
+    count_wallet();
+    thanks_begin();
+    editor_action(&game,(Action){ACT_TALK_SKIP,0});
+    CHECK(game.message_time > 0 && game.panel == NO_PANEL);
+    // One talk and one message are enough. After that it waits quietly.
+    for (int trip = 0; trip < 2; ++trip) {
+        for (int i = 0; i < 600; ++i) {
+            game.message_time = 0;
+            patchy_step(&game,SIM_HZ);
+            CHECK(game.message_time <= 0 && game.panel == NO_PANEL && wallet_grew(0,0));
+        }
+        CHECK(game.day.patchy.stage == PATCHY_VISITED && day_valid(&game.day));
+        arrive();
+        leave();
+    }
+    // The next start tells the story again, because only then does everybody know why.
+    reopen();
+    thanks_begin();
+    editor_action(&game,(Action){ACT_TALK_SKIP,0});
+    game.message_time = 0;
+    patchy_step(&game,1);
+    CHECK(wallet_grew(0,0));
+    game.day.jelly = 40;
+    count_wallet();
+    patchy_step(&game,1);
+    CHECK(game.message_time > 0);
+    never_again();
+}
+
+// The 25 XP can bring the next level. The loop only notices levels from clicks.
+static void next_level(void)
+{
+    invited();
+    arrive();
+    leave();
+    game.day.kitchen.xp = 130;
+    count_wallet();
+    const Payout bonus = level_rewards(130,155);
+    CHECK(bonus.coins && bonus.jelly);
+    thanks_begin();
+    editor_action(&game,(Action){ACT_TALK_SKIP,0});
+    patchy_step(&game,1);
+    CHECK(game.day.kitchen.coins == wallet.coins+bonus.coins && game.day.jelly == wallet.jelly+10+bonus.jelly);
+    CHECK(game.level_ticks > 0 && game.level_first == 2);
+    CHECK(game.level_bonus.coins == bonus.coins && game.level_bonus.jelly == bonus.jelly);
+}
+
+// Switching between the three towns in one session. Each has its own first visit.
+static void three_towns(void)
+{
+    static FirstDay town[SAVE_COUNT];
+    invited();
+    arrive();
+    town[0] = game.day;      // Left in the middle of the visit
+    leave();
+    thanks_begin();
+    editor_action(&game,(Action){ACT_TALK_SKIP,0});
+    patchy_step(&game,1);
+    town[1] = game.day;      // Has it already
+    start(true);
+    town[2] = game.day;      // Not even invited
+    CHECK(town[1].jelly == town[0].jelly+10 && town[2].jelly == town[0].jelly);
+    for (int round = 0; round < 3; ++round)
+        for (int i = 0; i < SAVE_COUNT; ++i) {
+            game.day = town[i];
+            reopen();
+            count_wallet();
+            patchy_step(&game,QUIET);
+            const bool due = !round && i == 0, invitation = !round && i == 2;
+            CHECK((game.panel == PATCHY_TALK_PANEL) == (due || invitation));
+            if (due) CHECK(patchy_line(&game,0) == patchy_town.homecoming);
+            if (invitation) CHECK(patchy_line(&game,0) == patchy_town.invitation);
+            if (game.panel == PATCHY_TALK_PANEL) editor_action(&game,(Action){ACT_TALK_SKIP,0});
+            idle();
+            CHECK(wallet_grew(due ? 10 : 0,due ? 25 : 0));
+            town[i] = game.day;
+        }
+    CHECK(town[0].jelly == town[1].jelly && town[2].jelly == town[0].jelly-10);
+}
+
 int main(void)
 {
     invitation();
     round_trip();
+    homecoming();
+    full_wallet();
+    next_level();
+    three_towns();
     names();
     chests();
     puts("Trips to Patchy's town passed.");

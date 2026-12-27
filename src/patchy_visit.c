@@ -2,6 +2,7 @@
  * chests. Their own town keeps running, and its camera is never touched here. */
 #include "patchy_visit.h"
 #include "editor.h"
+#include "core/level.h"
 #include "core/patchy.h"
 #include "core/patchy_map.h"
 
@@ -16,9 +17,10 @@ bool patchy_ready(const Game *g)
 
 const PatchyLine *patchy_line(const Game *g, int ahead)
 {
-    bool invited = g->panel == PATCHY_TALK_PANEL;
-    const PatchyLine *lines = invited ? patchy_town.invitation : patchy_town.arrival;
-    int count = invited ? patchy_town.invitation_count : patchy_town.arrival_count;
+    const PatchyTown *t = &patchy_town;
+    bool home = g->panel == PATCHY_TALK_PANEL, back = g->day.patchy.stage == PATCHY_VISITED;
+    const PatchyLine *lines = !home ? t->arrival : back ? t->homecoming : t->invitation;
+    int count = !home ? t->arrival_count : back ? t->homecoming_count : t->invitation_count;
     int i = g->visit.line-1+ahead;
     return g->visit.line > 0 && i < count ? &lines[i] : NULL;
 }
@@ -29,26 +31,64 @@ float patchy_crossing(const Game *g)
     return 1-(float)g->visit.ticks/CROSSING;
 }
 
-// Never on top of another talk, a message or a gesture.
-static void welcome(Game *g, int ticks)
+static void talk(Game *g)
+{
+    g->visit.line = 1;
+    g->panel = PATCHY_TALK_PANEL;
+    g->cue = CUE_OPEN;
+}
+
+// Only the reward is left. Like any other, it waits for room in the wallet.
+static void thanked(Game *g)
+{
+    g->visit.thanked = true;
+    if (!day_can_credit(&g->day,patchy_quest)) editor_message(g,"Balance full. Patchy's reward is waiting.");
+}
+
+static void pay(Game *g)
+{
+    const LevelProgress before = level_progress(&g->day);
+    Payout paid;
+    if (!day_patchy_quest(&g->day,&paid)) return;
+    g->visit.thanked = false;
+    g->dirty = true;
+    g->cue = CUE_COLLECT;
+    pickup_reward(g,(Vector2){VIEW_W/2,VIEW_H/2},paid);
+    editor_message(g,TextFormat("First visit to Patchy's town!   +%d jelly   +%d XP",paid.jelly,paid.xp));
+    level_feedback(g,before); // The loop only does this for clicks.
+}
+
+// What still waits at home: the invitation, or the talk after the first visit
+// and its reward. Never on top of another talk, a message or a gesture.
+static void at_home(Game *g, int ticks)
 {
     const FirstDay *d = &g->day;
     bool quiet = g->mode == STORY && g->tool == BROWSE && g->panel == NO_PANEL && !g->pressed && !g->panning &&
                  g->drag_food < 0 && !g->activity_open && !g->arrivals && !g->pending_talk && !g->level_ticks &&
                  !g->discovery_ticks && !g->following && !g->house_follow && g->message_time <= 0 &&
                  !d->karen_line && !d->pearl_line;
-    bool waiting = patchy_open(d) && d->patchy.stage == PATCHY_UNKNOWN;
-    g->visit.quiet = quiet && waiting ? g->visit.quiet+ticks : 0;
-    if (g->visit.quiet < QUIET_TICKS || !patchy_invite(&g->day)) return;
-    g->visit.quiet = 0;
-    g->dirty = true;
-    g->cue = CUE_OPEN;
-    if (!patchy_town.invitation_count) {
-        editor_message(g,"You can visit Patchy's town now. The button is above Build.");
+    bool invite = patchy_open(d) && d->patchy.stage == PATCHY_UNKNOWN, back = d->patchy.stage == PATCHY_VISITED;
+    if (!quiet || (!invite && !back)) {
+        g->visit.quiet = 0;
         return;
     }
-    g->visit.line = 1;
-    g->panel = PATCHY_TALK_PANEL;
+    if (g->visit.thanked) {
+        pay(g);
+        return;
+    }
+    g->visit.quiet += ticks;
+    if (g->visit.quiet < QUIET_TICKS) return;
+    g->visit.quiet = 0;
+    if (back) {
+        if (patchy_town.homecoming_count) talk(g);
+        else thanked(g);
+        return;
+    }
+    patchy_invite(&g->day);
+    g->dirty = true;
+    g->cue = CUE_OPEN;
+    if (patchy_town.invitation_count) talk(g);
+    else editor_message(g,"You can visit Patchy's town now. The button is above Build.");
 }
 
 static TownCamera overview(void)
@@ -61,7 +101,8 @@ static void set_out(Game *g)
     if (g->tool != BROWSE || g->panel != NO_PANEL || g->drag_food >= 0 || !patchy_ready(g)) return;
     story_deselect(g);
     TownCamera camera = g->visit.framed ? g->visit.camera : overview();
-    g->visit = (PatchyVisit){.camera = camera, .framed = true, .phase = VISIT_LEAVING, .ticks = CROSSING};
+    g->visit = (PatchyVisit){.camera = camera, .framed = true, .phase = VISIT_LEAVING, .ticks = CROSSING,
+                             .thanked = g->visit.thanked};
     g->panel = PATCHY_PANEL;
     g->message_time = 0;
     g->cue = CUE_OPEN;
@@ -118,8 +159,10 @@ static void next_line(Game *g, bool skip)
 {
     bool more = !skip && patchy_line(g,1);
     g->visit.line = more ? g->visit.line+1 : 0;
-    if (!more && g->panel == PATCHY_TALK_PANEL) g->panel = NO_PANEL;
     g->cue = more ? CUE_TAP : CUE_CLOSE;
+    if (more || g->panel != PATCHY_TALK_PANEL) return;
+    g->panel = NO_PANEL;
+    if (g->day.patchy.stage == PATCHY_VISITED) thanked(g);
 }
 
 void patchy_action(Game *g, Action action)
@@ -172,7 +215,7 @@ void patchy_step(Game *g, int ticks)
     PatchyVisit *v = &g->visit;
     if (ticks <= 0) return;
     if (g->panel != PATCHY_PANEL) {
-        welcome(g,ticks);
+        at_home(g,ticks);
         return;
     }
     if (v->opening) {

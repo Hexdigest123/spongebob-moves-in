@@ -46,6 +46,7 @@ static const PatchyLine tiny_invitation[] = {
     {"Ann",0,"This is the first line."}, {"Ben",1,"This is the second one."}, {"Ann",0,"And this is the last."}
 };
 static const PatchyLine tiny_arrival[] = {{"Ben",1,"Here we are."}, {"Ann",0,"Look around."}};
+static const PatchyLine tiny_homecoming[] = {{"Ann",0,"Home again."}, {"Ben",1,"This is for you."}};
 #endif
 
 #define TINY_COUNT(a) ((int)(sizeof (a)/sizeof *(a)))
@@ -58,7 +59,8 @@ const PatchyTown patchy_town = {
 #ifndef TINY_TOWN_WORDLESS
     .title = "Tiny Town", .enter = "Off to Tiny Town", .leave = "Home from Tiny Town",
     .invitation = tiny_invitation, .invitation_count = TINY_COUNT(tiny_invitation),
-    .arrival = tiny_arrival, .arrival_count = TINY_COUNT(tiny_arrival)
+    .arrival = tiny_arrival, .arrival_count = TINY_COUNT(tiny_arrival),
+    .homecoming = tiny_homecoming, .homecoming_count = TINY_COUNT(tiny_homecoming)
 #endif
 };
 

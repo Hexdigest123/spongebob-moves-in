@@ -101,6 +101,7 @@ int main(void)
     chests();
     lines(town->invitation,town->invitation_count);
     lines(town->arrival,town->arrival_count);
+    lines(town->homecoming,town->homecoming_count);
     printf("Patchy's town passed: %d by %d cells, %d things, %d pictures, %d walkers, %d places for chests.\n",
            town->width,town->height,town->thing_count,town->picture_count,town->walker_count,town->chest_count);
     return 0;

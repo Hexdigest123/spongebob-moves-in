@@ -49,6 +49,8 @@ typedef struct PatchyTown {
     int invitation_count;
     const PatchyLine *arrival;         // On the first visit
     int arrival_count;
+    const PatchyLine *homecoming;      // At home again, once, before the reward
+    int homecoming_count;
 } PatchyTown;
 
 extern const PatchyTown patchy_town;

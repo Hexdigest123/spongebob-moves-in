@@ -175,7 +175,8 @@ typedef struct {
     bool framed;
     VisitPhase phase;
     int ticks;         // Left on the crossing.
-    int quiet;         // Calm ticks in town before the invitation.
+    int quiet;         // Calm ticks at home before the next talk.
+    bool thanked;      // The talk after the first visit is over, only its reward is left.
     int line;          // Talk progress from 1, zero when nobody is speaking.
     int opening, lid;  // Chest + 1 and the ticks since it was opened.
     int today;         // Date of that chest.

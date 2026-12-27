@@ -13,6 +13,7 @@
 #include "render/party.h"
 #include "tiny_town.h"
 
+#include <limits.h>
 #include <math.h>
 #include <stddef.h>
 #include <stdio.h>
@@ -126,7 +127,8 @@ static void build(Game *g)
     d->police_welcome = d->workshop_welcome = d->pearl_line = 0;
     CHECK(day_fish_start(d,SPONGEBOB,false) && day_step(d,FISH_TICKS) && day_fish_claim(d,SPONGEBOB,NULL));
     place(g,FIELDS_SIGN);
-    CHECK(patchy_invite(d) && patchy_arrive(d) && day_valid(d) && day_population(d) > 20);
+    // Its first visit is long over: nothing about it may differ from a trip to the Fields.
+    CHECK(patchy_invite(d) && patchy_arrive(d) && day_patchy_quest(d,NULL) && day_valid(d) && day_population(d) > 20);
 }
 
 // A parcel in the west with one civilian home.
@@ -308,7 +310,7 @@ static void traceless(void)
     }
 }
 
-// Without lines nobody talks, but the player still learns about the button.
+// Without lines nobody talks, but the player still learns about the button and gets the reward.
 static void wordless(void)
 {
     Game *g = &game[PATCHY];
@@ -325,6 +327,25 @@ static void wordless(void)
     patchy_step(g,CROSSING);
     CHECK(g->visit.phase == VISIT_THERE && !patchy_line(g,0) && g->day.patchy.stage == PATCHY_VISITED);
     menus(g,&art,false);
+
+    // At home again with a full wallet: a message now, the reward once there's room.
+    editor_action(g,(Action){ACT_CLOSE,0});
+    patchy_step(g,CROSSING);
+    const int jelly = g->day.jelly, xp = g->day.kitchen.xp;
+    g->day.jelly = INT_MAX;
+    patchy_step(g,2*SIM_HZ);
+    CHECK(g->panel == NO_PANEL && g->message_time > 0 && g->day.jelly == INT_MAX && g->day.kitchen.xp == xp);
+    g->message_time = 0;
+    patchy_step(g,60*SIM_HZ);
+    CHECK(g->message_time <= 0 && g->day.patchy.stage == PATCHY_VISITED);
+    g->day.jelly = jelly;
+    for (int i = 0; i < 100; ++i) {
+        patchy_step(g,SIM_HZ);
+        CHECK(g->panel == NO_PANEL && g->day.jelly == jelly+10 && g->day.kitchen.xp == xp+25);
+        CHECK(i || g->message_time > 0);
+        g->message_time = 0;
+    }
+    CHECK(g->day.patchy.stage == PATCHY_REWARDED && day_valid(&g->day));
 }
 
 int main(void)

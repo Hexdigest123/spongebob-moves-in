@@ -6,12 +6,14 @@
 // Patchy's town is only for looking around. The visiting town keeps how far
 // its introduction got and which of today's chests it opened, nothing else.
 enum { PATCHY_CHESTS = 3 };
-enum { PATCHY_UNKNOWN, PATCHY_INVITED, PATCHY_VISITED }; // day->patchy.stage
+enum { PATCHY_UNKNOWN, PATCHY_INVITED, PATCHY_VISITED, PATCHY_REWARDED }; // day->patchy.stage
+extern const Payout patchy_quest; // 2400, for the first visit
 
 bool patchy_open(const FirstDay *day);   // The first parcel is bought.
 bool patchy_valid(const FirstDay *day);
 bool patchy_invite(FirstDay *day);       // Only the first call succeeds.
 bool patchy_arrive(FirstDay *day);       // True on the first arrival.
+bool day_patchy_quest(FirstDay *day, Payout *paid); // Once after that visit, when there's room.
 
 // Dates are local YYYYMMDD from the caller, as in daily.h. An invalid date or
 // one before the last opened chest leaves nothing to open.

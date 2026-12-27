@@ -69,6 +69,41 @@ static void steps(void)
     CHECK(patchy_chests(&d,TODAY) == ALL);
 }
 
+// Quest 2400 pays 10 jelly and 25 XP, once, and only after a visit.
+static void quest(void)
+{
+    FirstDay d = grown(), keep;
+    Payout paid = {0};
+    CHECK(!day_patchy_quest(&d,&paid) && patchy_invite(&d) && !day_patchy_quest(&d,&paid) && !paid.jelly && !paid.xp);
+    CHECK(patchy_arrive(&d));
+    const int coins = d.kitchen.coins, xp = d.kitchen.xp, jelly = d.jelly;
+    CHECK(day_patchy_quest(&d,&paid) && paid.jelly == 10 && paid.xp == 25 && !paid.coins && day_valid(&d));
+    CHECK(d.jelly == jelly+10 && d.kitchen.xp == xp+25 && d.kitchen.coins == coins);
+    keep = d;
+    CHECK(!day_patchy_quest(&d,NULL) && !patchy_invite(&d) && !patchy_arrive(&d) && !memcmp(&keep,&d,sizeof d));
+    // The chests don't mind, before or after.
+    CHECK(patchy_chests(&d,TODAY) == ALL && day_patchy_claim(&d,TODAY,1,NULL) && day_valid(&d));
+    CHECK(patchy_chests(&d,TODAY) == 5 && patchy_chests(&d,TOMORROW) == ALL && !day_patchy_quest(&d,NULL));
+    d = visited();
+    CHECK(day_patchy_claim(&d,TODAY,1,NULL) && day_patchy_quest(&d,NULL) && patchy_chests(&d,TODAY) == 5 && day_valid(&d));
+
+    // Without room for all of it nothing changes, and it's still there later.
+    static const struct { int jelly, xp, spare_jelly, spare_xp; } full[] = {
+        {INT_MAX,50,10,0}, {INT_MAX-9,50,1,0}, {3,INT_MAX,0,25}, {3,INT_MAX-24,0,1},
+        {INT_MAX-19,130,1,0} // The new level brings 10 more.
+    };
+    for (size_t i = 0; i < sizeof full/sizeof *full; ++i) {
+        d = visited();
+        d.jelly = full[i].jelly;
+        d.kitchen.xp = full[i].xp;
+        keep = d;
+        CHECK(!day_patchy_quest(&d,&paid) && !memcmp(&keep,&d,sizeof d));
+        d.jelly -= full[i].spare_jelly;
+        d.kitchen.xp -= full[i].spare_xp;
+        CHECK(day_patchy_quest(&d,NULL) && !day_patchy_quest(&d,NULL) && d.patchy.stage == PATCHY_REWARDED);
+    }
+}
+
 static void chests(void)
 {
     FirstDay d = visited();
@@ -139,8 +174,8 @@ static void saves(void)
 
     // Signed again, the values still have to make sense together.
     const struct { int stage, taken; uint32_t date; } wrong[] = {
-        {0,0,0}, {0,2,TODAY}, {3,2,TODAY}, {255,2,TODAY}, {1,2,TODAY}, {2,0,TODAY}, {2,8,TODAY},
-        {2,2,0}, {2,2,20261301}, {2,2,99991232}, {2,2,UINT32_MAX}
+        {0,0,0}, {0,2,TODAY}, {4,2,TODAY}, {4,0,0}, {255,2,TODAY}, {1,2,TODAY}, {2,0,TODAY}, {2,8,TODAY},
+        {2,2,0}, {2,2,20261301}, {2,2,99991232}, {2,2,UINT32_MAX}, {3,0,TODAY}, {3,8,TODAY}, {3,2,0}, {3,2,20261301}
     };
     for (size_t i = 0; i < sizeof wrong/sizeof *wrong; ++i) {
         memcpy(bad,data,size);
@@ -151,6 +186,20 @@ static void saves(void)
         CHECK(!day_decode(&keep,bad,size));
     }
     CHECK(!strcmp(keep.name,"keep"));
+    // Every stage comes back as it was, and only the third one pays.
+    const struct { int stage, taken; uint32_t date; } right[] = {{1,0,0}, {2,0,0}, {2,2,TODAY}, {3,0,0}, {3,7,TODAY}};
+    for (size_t i = 0; i < sizeof right/sizeof *right; ++i) {
+        memcpy(bad,data,size);
+        bad[part+8] = (uint8_t)right[i].stage;
+        bad[part+9] = (uint8_t)right[i].taken;
+        put32(bad+part+10,right[i].date);
+        sign(bad,size);
+        CHECK(day_decode(&back,bad,size) && back.patchy.stage == right[i].stage && back.patchy.taken == right[i].taken);
+        CHECK(day_encode(&back,again) == size && !memcmp(again,bad,size));
+        CHECK(day_patchy_quest(&back,NULL) == (right[i].stage == PATCHY_VISITED));
+        CHECK(day_encode(&back,again) == size && again[part+8] == (right[i].stage == PATCHY_VISITED ? 3 : right[i].stage));
+        CHECK(day_decode(&back,again,size) && !day_patchy_quest(&back,NULL));
+    }
 
     // Together with the outfits, and only in table order.
     CHECK(outfit_earn(&d,OUTFIT_TUXEDO));
@@ -164,19 +213,53 @@ static void saves(void)
     CHECK(!day_decode(&keep,bad,both) && !strcmp(keep.name,"keep"));
 }
 
+static const char *const slot[SAVE_COUNT] = {"patchy-test.town1", "patchy-test.town2", "patchy-test.town3"};
+
+static void save(const FirstDay *d, bool creating)
+{
+    for (int i = 0; i < SAVE_COUNT; ++i) CHECK(day_save_slot(&d[i],slot[i],creating));
+}
+
+static void load(FirstDay *d)
+{
+    memset(d,0,SAVE_COUNT*sizeof *d);
+    for (int i = 0; i < SAVE_COUNT; ++i) CHECK(day_read_file(&d[i],slot[i]) == STORY_SAVED);
+}
+
+static void clear_slots(void)
+{
+    static const char *const lock[SAVE_COUNT] = {"patchy-test.town1.lck", "patchy-test.town2.lck", "patchy-test.town3.lck"};
+    for (int i = 0; i < SAVE_COUNT; ++i) {
+        remove(slot[i]);
+        remove(lock[i]);
+    }
+}
+
 static void slots(void)
 {
-    static const char *const path[] = {"patchy-test-1.town1", "patchy-test-2.town1"};
-    FirstDay d[2] = {visited(), visited()};
-    for (int i = 0; i < 2; ++i) remove(path[i]);
+    FirstDay d[SAVE_COUNT] = {visited(), visited(), visited()};
+    clear_slots();
     CHECK(day_patchy_claim(&d[0],TODAY,0,NULL) && day_patchy_claim(&d[0],TODAY,2,NULL));
-    for (int i = 0; i < 2; ++i) CHECK(day_save_slot(&d[i],path[i],true));
-    for (int i = 0; i < 2; ++i) CHECK(day_read_file(&d[i],path[i]) == STORY_SAVED);
-    CHECK(patchy_chests(&d[0],TODAY) == 2 && patchy_chests(&d[1],TODAY) == ALL);
+    save(d,true);
+    load(d);
+    CHECK(patchy_chests(&d[0],TODAY) == 2 && patchy_chests(&d[1],TODAY) == ALL && patchy_chests(&d[2],TODAY) == ALL);
     CHECK(!day_patchy_claim(&d[0],TODAY,0,NULL) && day_patchy_claim(&d[1],TODAY,0,NULL));
-    for (int i = 0; i < 2; ++i) CHECK(!remove(path[i]));
-    remove("patchy-test-1.town1.lck");
-    remove("patchy-test-2.town1.lck");
+
+    // The reward: one slot after the other, and never twice, however often they're loaded.
+    for (int paid = 0; paid <= SAVE_COUNT; ++paid) {
+        for (int again = 0; again < 2; ++again) {
+            save(d,false);
+            load(d);
+            for (int i = 0; i < SAVE_COUNT; ++i) {
+                FirstDay copy = d[i];
+                CHECK(day_patchy_quest(&copy,NULL) == (i >= paid));
+            }
+        }
+        if (paid < SAVE_COUNT) CHECK(day_patchy_quest(&d[paid],NULL));
+    }
+    const FirstDay fresh = grown();
+    for (int i = 0; i < SAVE_COUNT; ++i) CHECK(d[i].jelly == fresh.jelly+10 && d[i].kitchen.xp == fresh.kitchen.xp+25);
+    clear_slots();
 }
 
 static void map(void)
@@ -255,6 +338,7 @@ static void places(void)
 int main(void)
 {
     steps();
+    quest();
     chests();
     contents();
     saves();
