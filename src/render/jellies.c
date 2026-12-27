@@ -2,6 +2,7 @@
 #include "core/city.h"
 #include "core/scenery.h"
 #include "platform/wall_clock.h"
+#include "render/outfit_art.h"
 #include "render/shadows.h"
 
 #include <math.h>
@@ -169,7 +170,7 @@ static float visibility(const Game *g, Vector2 center, float size)
     if (g->mode != STORY) return alpha;
     for (int i = 0; i < RESIDENT_COUNT; ++i) {
         if (!day_present(&g->day,i) || g->day.visits[i] > 0 || day_away(&g->day,i)) continue;
-        Rectangle box = resident_box(g,i);
+        Rectangle box = resident_shape(g,i,resident_box(g,i));
         float dx = fabsf(center.x-box.x-box.width*.5f) - box.width*.5f;
         float dy = fabsf(center.y+size*.4f-box.y-box.height*.5f) - box.height*.5f;
         float gap = fmaxf(dx-size*.3f,dy-size*.6f);

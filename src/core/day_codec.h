@@ -39,7 +39,7 @@ enum { SEAM_LOTS = 52, SEAM_POTS = 6 };
 uint64_t day_seam_word(const FirstDay *day);
 
 // The image holds the fixed fields, BBD1 to BBEF. Optional parts can follow it, see day_parts.c.
-enum { DAY_IMAGE_BYTES = 6915, DAY_PART_BYTES = 4096, DAY_SAVE_BYTES = DAY_IMAGE_BYTES + DAY_PART_BYTES };
+enum { DAY_IMAGE_BYTES = 6915, DAY_PART_BYTES = 8192, DAY_SAVE_BYTES = DAY_IMAGE_BYTES + DAY_PART_BYTES };
 size_t day_encode_image(const FirstDay *day, uint8_t data[DAY_IMAGE_BYTES]);
 // Zero unless this is a known fixed image with the right length and checksum.
 int day_image_version(const uint8_t *data, size_t size);

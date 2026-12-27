@@ -289,6 +289,12 @@ Bill can move in as soon as the Bakery is open, Squilliam once you have collecte
 all three Peace at last rewards from Squidward (Q > Local life). Click Bill to send
 him to lunch at the Krusty Krab, or Squilliam to groom his unibrow. Both take five
 minutes. Once Bill has stopped by, the town is saved as BBEF. Back up first as above.
+Click SpongeBob or Squidward > Outfits to change their clothes. It's free at
+any time, even during a job. Locked outfits show what's missing. Keys 1-9 pick
+a card and Tab switches residents. SpongeBob's Abrasive Side needs level 8 and
+Squidward's house. For the tuxedo, click Squidward > Look for Old Tuxedo and
+collect it at his house after one hour (3 min at 20x). A town with an outfit
+is saved as BBF1. Back up before switching to an earlier build.
 At level 5 with an open Bakery, choose Build > Places > Homes > Anchor House to welcome
 Pearl. Her first wish is a Krabby Patty. Click Pearl > Anchor House to find her home.
 Click Pearl or Mr. Krabs > Weekly allowance, or Krusty Krab > Allowance.
@@ -325,6 +331,8 @@ for every two batches of Cup Coral, using the same number of pots each time.
 Gifts earn coins and XP separately from civilian meals.
 Choose Put away on a decoration. Build > Decor > Storage places it again for free.
 Esc cancels placement and keeps its original facing in storage. Lights refund coins.
+Decorations won in events arrive in Storage too and stay yours for good.
+Copies of the same kind share a card that shows how many are left.
 
 B          Build
 F          Turn right or flip. Shift+F turns left.

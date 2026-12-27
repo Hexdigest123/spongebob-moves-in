@@ -102,6 +102,7 @@ static void handle(JellyNet n, Frame f)
     Color ink = star ? (Color){147,54,70,255} : (Color){133,83,10,255};
     Color skin = star ? (Color){255,151,146,255} : (Color){255,231,53,255};
     Color light = star ? (Color){255,198,174,255} : (Color){255,251,146,255};
+    if (n.hand.skin.a) ink = n.hand.ink, skin = n.hand.skin, light = n.hand.light;
     DrawCircleV(n.grip,(star ? 6.4f : 5.5f)*z,ink);
     DrawCircleV(local(n,f,0,-.4f),(star ? 5.45f : 4.7f)*z,skin);
     for (int i = -1; i <= 1; ++i) {
