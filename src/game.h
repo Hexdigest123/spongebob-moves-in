@@ -307,7 +307,7 @@ typedef struct {
     int discovery, discovery_ticks;
     int new_outfit; // Outfit + 1 on the discovery board, or zero for a recipe.
     int special_wish; // Resident + 1 whose outfit's wish is on that board, or zero.
-    unsigned wishes_seen; // Bit per resident whose special wish has been on it.
+    uint32_t wishes_seen; // Same outfit owner bits as OUTF.
     uint32_t outfits_seen; // Announced, or owned already when the town was opened.
     int wardrobe; // Resident whose outfits are shown.
     int book_product, sale_food, sale_quantity, sale_stock;

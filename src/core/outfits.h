@@ -41,6 +41,7 @@ typedef struct {
 extern const OutfitJobDef outfit_job_defs[OUTFIT_JOB_COUNT];
 
 bool outfits_valid(const FirstDay *day);
+uint32_t outfit_owner_mask(void); // OUTF uses the owners' resident IDs, independent of town size.
 bool outfit_owned(const FirstDay *day, int outfit);
 int outfit_worn(const FirstDay *day, int who);        // -1 in their usual clothes
 bool outfit_earn(FirstDay *day, int outfit);          // false when it's owned already

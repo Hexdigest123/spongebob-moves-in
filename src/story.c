@@ -1153,7 +1153,8 @@ void story_drop(Game *g, int who)
         g->discovery = knew_croutons ? SEA_SIR_SALAD : CROUTONS;
         // An outfit's board makes way and comes back afterwards.
         if (g->discovery_ticks > 0 && g->new_outfit) g->outfits_seen &= ~(UINT32_C(1) << (g->new_outfit-1));
-        if (g->discovery_ticks > 0 && g->special_wish) g->wishes_seen &= ~(1u << (g->special_wish-1));
+        if (g->discovery_ticks > 0 && g->special_wish > 0 && g->special_wish <= 32)
+            g->wishes_seen &= ~(UINT32_C(1) << (g->special_wish-1));
         g->new_outfit = g->special_wish = 0;
         g->discovery_ticks = 5*SIM_HZ;
     }
@@ -1729,9 +1730,10 @@ void story_outfits(Game *g)
 {
     const FirstDay *d = &g->day;
     g->dirty |= outfits_step(&g->day);
-    for (int i = 0; i < RESIDENT_COUNT; ++i) {
+    // The announcement and OUTF both use the outfit owners' 32-bit mask.
+    for (int i = 0; i < RESIDENT_COUNT && i < 32; ++i) {
         if (d->usual_wish[i]) continue;
-        g->wishes_seen &= ~(1u << i);
+        g->wishes_seen &= ~(UINT32_C(1) << i);
         if (g->special_wish == i+1) g->special_wish = g->discovery_ticks = 0;
     }
     if (g->discovery_ticks > 0 || g->activity_open) return;
@@ -1745,9 +1747,10 @@ void story_outfits(Game *g)
         if (g->cue == CUE_NONE) g->cue = CUE_COLLECT;
         return;
     }
-    for (int i = 0; i < RESIDENT_COUNT; ++i) {
-        if (!d->usual_wish[i] || (g->wishes_seen & (1u << i)) || !day_hungry(d,i) || !resident_available(g,i)) continue;
-        g->wishes_seen |= 1u << i;
+    for (int i = 0; i < RESIDENT_COUNT && i < 32; ++i) {
+        uint32_t bit = UINT32_C(1) << i;
+        if (!d->usual_wish[i] || (g->wishes_seen & bit) || !day_hungry(d,i) || !resident_available(g,i)) continue;
+        g->wishes_seen |= bit;
         g->special_wish = i+1;
         g->new_outfit = 0;
         g->discovery_ticks = 8*SIM_HZ; // A whole sentence to read.

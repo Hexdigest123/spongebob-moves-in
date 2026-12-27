@@ -1515,10 +1515,15 @@ extending the fixed fields. Parts keep the table's order. A town without
 any part keeps the older image byte for byte. An unknown tag belongs to a
 newer build, so the file is refused and stays occupied. `DAY_IMAGE_BYTES`
 is the largest image, `DAY_SAVE_BYTES` the largest file without a City.
-`OUTF` holds the LE32 masks of owned and worn outfits. Only while a special
-wish is open or queued, a third LE32 marks the requesting residents. The
-image retains the ordinary order, also used if the town can't cook the
-special dish on load. `OJOB` holds one LE32 triple per active, unclaimed
+`OUTF` holds the LE32 masks of owned and worn outfits (8 bytes). Only while
+a special wish is open or queued, a third LE32 makes it 12 bytes. Bits use
+the resident IDs of outfit owners: Mr. Krabs (0), SpongeBob (1), Patrick
+(3) and Squidward (4). `outfit_owner_mask` rejects owners outside that
+32-bit word regardless of town size. Refuse unsupported bits, a wearer
+without a matching special wish or an ordinary meal that can't be deferred.
+The image retains the ordinary order. Only an unavailable special recipe
+falls back to it on load; running out of stock doesn't cancel a wish.
+`OJOB` holds one LE32 triple per active, unclaimed
 or resting outfit job in `outfit_job_defs` order: task number, phase and
 ticks. Idle with ticks left means cooldown. `TUXE` holds the LE32 phase
 and ticks of Squidward's tuxedo search. The search can't use his work

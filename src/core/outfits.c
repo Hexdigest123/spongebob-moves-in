@@ -57,9 +57,22 @@ static uint32_t closet(int who)
     return mask;
 }
 
+uint32_t outfit_owner_mask(void)
+{
+    uint32_t mask = 0;
+    for (int i = 0; i < OUTFIT_COUNT; ++i) {
+        unsigned who = outfit_defs[i].who;
+        // An owner outside the saved word needs a new representation first.
+        if (who >= RESIDENT_COUNT || who >= 32) return 0;
+        mask |= UINT32_C(1) << who;
+    }
+    return mask;
+}
+
 bool outfits_valid(const FirstDay *day)
 {
-    if ((day->outfits & ~((UINT32_C(1) << OUTFIT_COUNT) - 1)) || (day->outfits_worn & ~day->outfits)) return false;
+    if (!outfit_owner_mask() || (day->outfits & ~(UINT32_MAX >> (32-OUTFIT_COUNT))) ||
+        (day->outfits_worn & ~day->outfits)) return false;
     for (int i = 0; i < OUTFIT_COUNT; ++i) {
         uint32_t worn = day->outfits_worn & closet(outfit_defs[i].who);
         if (worn & (worn - 1)) return false; // Two at once

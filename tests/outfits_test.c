@@ -46,10 +46,12 @@ static void rules(void)
     FirstDay d;
     day_init(&d);
     CHECK(day_valid(&d) && !d.outfits && !d.outfits_worn);
+    CHECK(outfit_owner_mask() == ((1u<<KRABS) | (1u<<SPONGEBOB) | (1u<<PATRICK) | (1u<<SQUIDWARD)));
     for (int who = 0; who < RESIDENT_COUNT; ++who) CHECK(outfit_worn(&d,who) == -1);
     CHECK(!outfit_wear(&d,SPONGEBOB,OUTFIT_SANTA) && outfit_wear(&d,SPONGEBOB,-1) && !d.outfits_worn);
     for (int i = 0; i < OUTFIT_COUNT; ++i) {
         CHECK(outfit_defs[i].name && outfit_defs[i].did > 0 && !outfit_owned(&d,i));
+        CHECK((unsigned)outfit_defs[i].who < 32 && (unsigned)outfit_defs[i].who < RESIDENT_COUNT);
         for (int k = 0; k < i; ++k) CHECK(outfit_defs[k].did != outfit_defs[i].did);
         CHECK(outfit_earn(&d,i) && outfit_owned(&d,i) && !outfit_earn(&d,i) && !d.outfits_worn && day_valid(&d));
     }
@@ -942,7 +944,15 @@ static void wish_saves(void)
 
     // Bits that belong to nobody in such an outfit.
     const Part outf = part(data,"OUTF");
-    const uint32_t wrong[] = {0, 1u<<RESIDENT_COUNT, mask|1u<<31, 1u<<DAVE, mask|1u<<KRABS, mask|1u<<NEPTUNE, UINT32_MAX};
+    for (unsigned bit = 0; bit < 32; ++bit) {
+        uint32_t flag = UINT32_C(1) << bit;
+        if (outfit_owner_mask() & flag) continue;
+        memcpy(bad,data,size+4);
+        put32(bad+outf.at+8,mask|flag);
+        sign(bad,size+4);
+        CHECK(!day_decode(&keep,bad,size+4) && !strcmp(keep.name,"keep"));
+    }
+    const uint32_t wrong[] = {0, 1u<<DAVE, mask|1u<<KRABS, mask|1u<<PATRICK, UINT32_MAX};
     for (size_t i = 0; i < sizeof wrong/sizeof *wrong; ++i) {
         memcpy(bad,data,size+4);
         put32(bad+outf.at+8,wrong[i]);
@@ -954,6 +964,27 @@ static void wish_saves(void)
     put32(bad+outf.at+4,0);
     sign(bad,size+4);
     CHECK(!day_decode(&keep,bad,size+4));
+
+    // Both residents have a bit, but only one still has an outfit with a special wish.
+    memcpy(bad,data,size+4);
+    put32(bad+outf.at,d.outfits | (1u<<OUTFIT_SQUIDWARD_SANTA));
+    put32(bad+outf.at+4,(1u<<OUTFIT_ABRASIVE) | (1u<<OUTFIT_SQUIDWARD_SANTA));
+    sign(bad,size+4);
+    CHECK(!day_decode(&keep,bad,size+4) && !strcmp(keep.name,"keep"));
+
+    // A rare meal can never be deferred, even when the special recipe is unavailable.
+    for (int available = 0; available <= 1; ++available) {
+        d = hungry(SQUIDWARD,JELLIED_TOAST);
+        if (!available) d.lots[MARKET_LOT] = (Cell){-1,-1};
+        const size_t n = day_encode(&d,bad);
+        CHECK(n && day_decode(&back,bad,n) && back.wishes[SQUIDWARD].food == JELLIED_TOAST);
+        const Part p = part(bad,"OUTF");
+        CHECK(p.size == 8 && n == p.at+12);
+        put32(bad+p.at-4,12);
+        put32(bad+p.at+8,1u<<SQUIDWARD);
+        sign(bad,n+4);
+        CHECK(!day_decode(&keep,bad,n+4) && !strcmp(keep.name,"keep"));
+    }
 
     // Another build may have picked a dish that this town can't cook. He keeps the usual wish then.
     d = town();

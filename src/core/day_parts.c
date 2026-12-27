@@ -47,13 +47,12 @@ enum { OUTFITS_BYTES = 8, SPECIAL_BYTES = 4, OUTFIT_JOB_BYTES = 12, TUXEDO_BYTES
        PRIZE_BYTES = 20, PRIZES_BYTES = 4 + PRIZE_LIMIT * PRIZE_BYTES };
 
 // OUTF: two LE32 masks, owned and worn. Bits are Outfit numbers. A third one follows while
-// somebody has a special wish, with a bit per resident. The image keeps his usual wish.
+// somebody has a special wish, with bits at outfit owners' resident IDs. The image keeps his usual wish.
 static size_t write_outfits(const FirstDay *day, uint8_t *data)
 {
-    _Static_assert(RESIDENT_COUNT < 32, "Extend the mask of special wishes");
     if (!day->outfits) return 0;
     uint32_t special = 0;
-    for (int who = 0; who < RESIDENT_COUNT; ++who)
+    for (int who = 0; who < RESIDENT_COUNT && who < 32; ++who)
         if (day->usual_wish[who]) special |= UINT32_C(1) << who;
     put32(data, day->outfits);
     put32(data + 4, day->outfits_worn);
@@ -68,13 +67,9 @@ static bool read_outfits(FirstDay *day, const uint8_t *data, size_t size)
     day->outfits = get32(data);
     day->outfits_worn = get32(data + 4);
     uint32_t special = asking ? get32(data + OUTFITS_BYTES) : 0;
-    if (!day->outfits || (asking && !special) || special >> RESIDENT_COUNT) return false;
-    for (int who = 0; who < RESIDENT_COUNT; ++who) {
-        if (!((special >> who) & 1u)) continue;
-        if (outfit_worn(day, who) < 0) return false;
-        // A newer build may know a better dish that this town can't cook yet. Then he keeps the usual wish.
-        day_special_wish(day, who);
-    }
+    if (!day->outfits || (asking && !special) || (special & ~outfit_owner_mask())) return false;
+    for (int who = 0; who < RESIDENT_COUNT && who < 32; ++who)
+        if ((special & (UINT32_C(1) << who)) && !day_restore_special_wish(day,who)) return false;
     return true;
 }
 

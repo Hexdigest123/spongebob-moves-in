@@ -1020,27 +1020,34 @@ static int meal_family(int food)
 
 // Whether his outfit's own dish can stand in for the usual one. Drinks and other rare
 // meals wait for their turn, so they're never put off.
-static bool special_fits(const FirstDay *day, int who, int usual)
+static const OutfitWish *special_for(const FirstDay *day, int who, int usual)
 {
     const OutfitWish *wish = outfit_wish(outfit_worn(day,who));
     return wish && usual != wish->food && meal_family(usual) == COMMON &&
-           eligible_meal(day,who,usual) && day_present(day,who) && day_recipe(day,wish->food);
+           eligible_meal(day,who,usual) && day_present(day,who) ? wish : NULL;
 }
 
 static bool special_valid(const FirstDay *day, int who)
 {
-    return special_fits(day,who,day->usual_wish[who]-1) &&
-           day->wishes[who].food == outfit_wish(outfit_worn(day,who))->food;
+    if (day->usual_wish[who] <= 0) return false;
+    const OutfitWish *wish = special_for(day,who,day->usual_wish[who]-1);
+    return wish && day->wishes[who].food == wish->food && day_recipe(day,wish->food);
 }
 
-bool day_special_wish(FirstDay *day, int who)
+static bool apply_special(FirstDay *day, int who, bool loading)
 {
     int *food = &day->wishes[who].food;
-    if (day->usual_wish[who] || !special_fits(day,who,*food)) return false;
+    const OutfitWish *wish = special_for(day,who,*food);
+    if (!wish || day->usual_wish[who]) return false;
+    // Only a missing recipe may leave a valid saved order at its usual meal.
+    if (!day_recipe(day,wish->food)) return loading;
     day->usual_wish[who] = *food+1;
-    *food = outfit_wish(outfit_worn(day,who))->food;
+    *food = wish->food;
     return true;
 }
+
+bool day_special_wish(FirstDay *day, int who) { return apply_special(day,who,false); }
+bool day_restore_special_wish(FirstDay *day, int who) { return apply_special(day,who,true); }
 
 void day_usual_wish(FirstDay *day, int who)
 {
@@ -2346,10 +2353,10 @@ static void roll_wish(FirstDay *day, int who, unsigned *seed, bool expired)
     int food = next_meal(day,who,seed,expired);
     day->wishes[who].food = food;
     day->usual_wish[who] = 0;
-    if (again || lesson_for(day,who) >= 0 || !special_fits(day,who,food)) return;
-    int special = outfit_wish(outfit_worn(day,who))->food;
-    if (!day_spare_servings(day,special)) return;
-    int family = meal_family(special);
+    if (again || lesson_for(day,who) >= 0) return;
+    const OutfitWish *wish = special_for(day,who,food);
+    if (!wish || !day_recipe(day,wish->food) || !day_spare_servings(day,wish->food)) return;
+    int family = meal_family(wish->food);
     if (family != COMMON)
         for (int i = 0; i < RESIDENT_COUNT; ++i)
             if (day_present(day,i) && meal_family(day->wishes[i].food) == family) return;
