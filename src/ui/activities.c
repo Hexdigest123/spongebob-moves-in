@@ -847,7 +847,12 @@ void activity_hud_avoiding(Ui *ui, const Rectangle *pickups, int count)
             continue;
         }
         layout.placed[layout.used++] = performance_box(g,i);
-        if (day_hungry(d,i)) layout.placed[layout.used++] = meal_cloud_box(g,i);
+        if (day_hungry(d,i)) {
+            Rectangle meal = meal_cloud_box(g,i);
+            if ((i == KEVIN || i == REG) && d->work[i].phase == WORK_OUTSIDE)
+                meal = meal_clearance(meal);
+            layout.placed[layout.used++] = meal;
+        }
         if (showing_gifts(g) && (gift_target(g,i,BOUQUET) || gift_target(g,i,CAPSIZE)))
             layout.placed[layout.used++] = wish_box(g,i);
     }

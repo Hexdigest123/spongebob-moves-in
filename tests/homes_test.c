@@ -223,7 +223,7 @@ static bool same(const FirstDay *a, const FirstDay *b)
 static int placed(const FirstDay *d)
 {
     int count = 0;
-    for (int i = 0; i < HOMES; ++i) count += day_placed(d,homes[i].lot);
+    for (int who = KEVIN; who < RESIDENT_COUNT; ++who) count += day_placed(d,day_home_lot(who));
     return count;
 }
 
@@ -1133,6 +1133,38 @@ static void sites(void)
 static Game game;
 static Art art;
 
+// Exercise the desktop press, capture and release path without a window.
+// Keep this simulated device local to the test; render probes also use
+// these town fixtures alongside the normal input translation unit.
+enum { DOWN = 1, HELD, UP };
+static int pointer_phase;
+#define IsMouseButtonPressed(b)  ((b) == MOUSE_BUTTON_LEFT && pointer_phase == DOWN)
+#define IsMouseButtonDown(b)     ((b) == MOUSE_BUTTON_LEFT && (pointer_phase == DOWN || pointer_phase == HELD))
+#define IsMouseButtonReleased(b) ((b) == MOUSE_BUTTON_LEFT && pointer_phase == UP)
+#define IsKeyPressed(k) false
+#define IsKeyPressedRepeat(k) false
+#define IsKeyDown(k) false
+#define GetMouseWheelMove() 0
+#define editor_update homes_input
+#define editor_cancel_pointer homes_cancel
+#include "platform/input.c"
+#undef editor_cancel_pointer
+#undef editor_update
+#undef GetMouseWheelMove
+#undef IsKeyDown
+#undef IsKeyPressedRepeat
+#undef IsKeyPressed
+#undef IsMouseButtonReleased
+#undef IsMouseButtonDown
+#undef IsMouseButtonPressed
+
+static void pointer_at(Viewport view, Vector2 p, int phase)
+{
+    pointer_phase = phase;
+    game.pointer = viewport_pointer(view,(Vector2){roundf(p.x*view.scale),roundf(p.y*view.scale)});
+    homes_input(&game,&art,1.f/60);
+}
+
 static Action button_at(int x, int y, ActionType type)
 {
     game.pointer = (Vector2){x,y};
@@ -1433,6 +1465,31 @@ static void in_the_yard(Object o, int facing)
     CHECK(!day_away(&game.day,KEVIN) && resident_available(&game,KEVIN) && !w->at_work);
 }
 
+// Check the actual Requests button with only the final two residents
+// hungry. This also covers bits 31 and 32 when the roster reaches 33.
+static void end_of_roster(FirstDay d)
+{
+    int last = RESIDENT_COUNT-1;
+    for (int i = 0; i < last-1; ++i) {
+        if (!day_present(&d,i)) continue;
+        d.wishes[i].served = 3;
+        d.wishes[i].wait = 90;
+        d.wish_age[i] = 0;
+    }
+    for (int i = last-1; i <= last; ++i) d.wishes[i] = (Wish){TOAST,0,3};
+    d.kitchen.stock[TOAST] = 2;
+    play(d);
+    act(ACT_GUIDE,0);
+    press(965,77,ACT_QUEST_PAGE);
+    CHECK(game.request_offer.line[0].who == last-1 && game.request_offer.line[1].who == last);
+    game.day.kitchen.stock[TOAST] = 1;
+    button_at(975,615,ACT_BLOCK);
+    game.day.kitchen.stock[TOAST] = 2;
+    press(975,615,ACT_REQUEST_ACCEPT);
+    reload(&game.day);
+    CHECK(request_pending(&game.day,last) && request_pending(&game.day,last-1));
+}
+
 // A due rent coin used to cover Kevin's Salad at the two smaller zooms.
 // Hit the actual markers through the HUD, rounded to physical pixels.
 static void stand_markers(FirstDay start)
@@ -1499,6 +1556,178 @@ static void stand_markers(FirstDay start)
             press(lroundf((b.x+b.width/2)*v.scale)/v.scale,lroundf((b.y+b.height/2)*v.scale)/v.scale,ACT_RENT);
             CHECK(d->kitchen.coins == coins+60 && day_rent_left(d,KEVIN) == KEVIN_RENT_TICKS);
         }
+}
+
+static FirstDay at_posts(Cell stand_at, Cell door_at)
+{
+    FirstDay d = opening_town();
+    welcome(&d);
+    d.newcomer_line[0] = LINES_DONE;
+    d.kitchen.stock[SALAD] = d.kitchen.stock[BURGER] = 1;
+    add(&d,&(Object){SALTY_SPITOON,door_at.x,door_at.y},1);
+    add(&d,&(Object){JELLY_STAND,stand_at.x,stand_at.y},1);
+    CHECK(day_work_start(&d,KEVIN) && day_work_start(&d,REG));
+    play(d);
+    for (int i = 0; i < TRIP_LIMIT; ++i) {
+        walk_step(&game,1);
+        day_advance(&game.day,1,false);
+        if (game.day.work[KEVIN].phase == WORK_OUTSIDE && game.day.work[REG].phase == WORK_OUTSIDE) break;
+    }
+    walk_step(&game,2*SIM_HZ);
+    for (int who = KEVIN; who <= REG; ++who) {
+        CHECK(game.day.work[who].phase == WORK_OUTSIDE && day_timed_wish(&game.day,who));
+        game.day.wish_age[who] = WISH_TICKS-25*SIM_HZ;
+    }
+    return game.day;
+}
+
+static Vector2 food_point(Rectangle b)
+{
+    return (Vector2){b.x+43,b.y+24.5f};
+}
+
+// Both hit boxes and the space above them for the final countdown must
+// stay clear, even between pointer down and release on a rent tick.
+static void post_targets(Viewport view, const Rectangle meals[2], int due)
+{
+    Ui ui = {.game=&game,.art=&art,.live=true};
+    Rectangle pickups[PICKUP_CAPACITY], clocks[2];
+    int n = pickup_targets(&ui,pickups);
+    for (int i = 0; i < 2; ++i) {
+        int who = KEVIN+i;
+        Rectangle b = meal_cloud_box(&game,who);
+        CHECK(!memcmp(&b,&meals[i],sizeof b));
+        clocks[i] = (Rectangle){b.x,b.y-16,b.width,b.height+16};
+        for (int j = 0; j < n; ++j) CHECK(!CheckCollisionRecs(clocks[i],pickups[j]));
+        Vector2 p = food_point(b);
+        int x = roundf(p.x*view.scale)/view.scale, y = roundf(p.y*view.scale)/view.scale;
+        for (int dx = -20; dx <= 20; dx += 20)
+            for (int dy = -20; dy <= 20; dy += 20)
+                CHECK(button_at(x+dx,y+dy,ACT_RESIDENT).value == who);
+        for (int dx = -24; dx <= 24; dx += 12) {
+            game.pointer = (Vector2){x+dx,y-32};
+            ui.act = (Action){0};
+            activity_hud_avoiding(&ui,pickups,n);
+            CHECK(ui.act.type != ACT_WORK_PANEL);
+        }
+    }
+    CHECK(!CheckCollisionRecs(clocks[0],clocks[1]));
+    int found = 0;
+    for (int j = 0; j < n; ++j) {
+        Rectangle b = pickups[j];
+        game.pointer = (Vector2){roundf((b.x+b.width/2)*view.scale)/view.scale,
+                                 roundf((b.y+b.height/2)*view.scale)/view.scale};
+        Action hit = menus(&game,&art,false);
+        if (hit.type == ACT_RENT && hit.value == KEVIN_LOT) found |= 1;
+        if (hit.type == ACT_RENT && hit.value == REG_LOT) found |= 2;
+    }
+    CHECK(found == due);
+}
+
+static void collect_post_rent(Viewport view, int i)
+{
+    Ui ui = {.game=&game,.art=&art,.live=true};
+    Rectangle pickups[PICKUP_CAPACITY];
+    int n = pickup_targets(&ui,pickups);
+    for (int j = 0; j < n; ++j) {
+        Rectangle b = pickups[j];
+        Vector2 p = {b.x+b.width/2,b.y+b.height/2};
+        game.pointer = p;
+        Action hit = menus(&game,&art,false);
+        if (hit.type != ACT_RENT || hit.value != homes[i].lot) continue;
+        int coins = game.day.kitchen.coins, xp = game.day.kitchen.xp;
+        pointer_at(view,p,DOWN);
+        pointer_at(view,p,UP);
+        CHECK(game.day.kitchen.coins == coins+homes[i].rent.coins && game.day.kitchen.xp == xp+homes[i].rent.xp);
+        CHECK(rent_left(&game.day,i) == rent_time(i) && !day_take_rent(&game.day,homes[i].who));
+        return;
+    }
+    CHECK(!"Missing rent at a worker's post");
+}
+
+static void neighboring_workers(Cell stand_at, Cell door_at)
+{
+    FirstDay d = at_posts(stand_at,door_at);
+    d.household_rent[REG-FRANK] = 1;
+    d.household_rent[KEVIN-FRANK] = 2;
+    for (int width = 640; width <= 1280; width *= 2) {
+        Viewport view = viewport_fit(width,width*9/16);
+        for (int z = ZOOM_MIN; z <= ZOOM_MAX; ++z) {
+            TownCamera camera = {project(stand_at.x+1.5f,stand_at.y+1.5f),z};
+            play(d);
+            game.display_width = width;
+            game.display_height = width*9/16;
+            game.camera = camera;
+            Rectangle meals[] = {meal_cloud_box(&game,KEVIN),meal_cloud_box(&game,REG)};
+            post_targets(view,meals,0);
+            pointer_at(view,food_point(meals[0]),DOWN);
+            CHECK(day_advance(&game.day,1,false));
+            post_targets(view,meals,2);
+            pointer_at(view,food_point(meals[0]),UP);
+            CHECK(game.activity_open && game.focus_who == KEVIN && !day_rent_left(&game.day,REG));
+            story_deselect(&game);
+            CHECK(day_advance(&game.day,1,false));
+            post_targets(view,meals,3);
+            FirstDay both = game.day;
+            reload(&both);
+            collect_post_rent(view,1);
+            post_targets(view,meals,1);
+            collect_post_rent(view,0);
+            post_targets(view,meals,0);
+            for (int i = 0; i < 2; ++i) {
+                play(both);
+                game.display_width = width;
+                game.display_height = width*9/16;
+                game.camera = camera;
+                post_targets(view,meals,3);
+                int who = KEVIN+i, food = game.day.wishes[who].food;
+                Vector2 p = food_point(meals[i]);
+                pointer_at(view,p,DOWN);
+                pointer_at(view,p,UP);
+                CHECK(game.activity_open && game.focus_who == who && game.day.kitchen.coins == d.kitchen.coins);
+                story_deselect(&game);
+                pointer_at(view,meal_center(&game,food),DOWN);
+                pointer_at(view,p,HELD);
+                CHECK(game.drag_food == food && game.day.kitchen.stock[food] == 1);
+                pointer_at(view,p,UP);
+                CHECK(!game.day.kitchen.stock[food] && game.day.wishes[who].served == d.wishes[who].served+1);
+                CHECK(!day_rent_left(&game.day,KEVIN) && !day_rent_left(&game.day,REG));
+                CHECK(game.day.kitchen.stock[i ? SALAD : BURGER] == 1);
+                Rectangle remaining = meal_cloud_box(&game,KEVIN+1-i);
+                CHECK(!memcmp(&remaining,&meals[1-i],sizeof remaining));
+                collect_post_rent(view,i);
+                collect_post_rent(view,1-i);
+            }
+        }
+    }
+}
+
+// Pan until the other side would land under the tray or off the right
+// edge. Check a second street on the opposite side of the Stand, too.
+static void posts_at_edges(void)
+{
+    Viewport view = viewport_fit(640,360);
+    for (int side = 0; side < 2; ++side) {
+        FirstDay d = at_posts((Cell){8,8},side ? (Cell){8,13} : (Cell){13,8});
+        d.household_rent[REG-FRANK] = d.household_rent[KEVIN-FRANK] = 0;
+        for (int facing = 0; facing < 4; ++facing) {
+            for (int lot = KEVIN_LOT; lot <= REG_LOT; ++lot) {
+                CHECK(day_town(&d,&town));
+                CHECK(day_move_facing(&d,&town,day_lot_index(&d,lot),d.lots[lot],facing));
+            }
+            reload(&d);
+            play(d);
+            game.display_width = view.width;
+            game.display_height = view.height;
+            for (int z = ZOOM_MIN; z <= ZOOM_MAX; ++z) {
+                game.camera = (TownCamera){project(9.5f,9.5f),z};
+                story_pan(&game.camera,(Vector2){side ? 550 : -420,0});
+                Rectangle meals[] = {meal_cloud_box(&game,KEVIN),meal_cloud_box(&game,REG)};
+                CHECK(meals[0].x > 142 && meals[0].x+meals[0].width < VIEW_W);
+                post_targets(view,meals,3);
+            }
+        }
+    }
 }
 
 static void yard(int facing, bool sealed)
@@ -1910,7 +2139,11 @@ int main(void)
     corner();
     sites();
     cards();
+    end_of_roster(d);
     stand_markers(d);
+    neighboring_workers((Cell){10,8},(Cell){16,11});
+    neighboring_workers((Cell){8,8},(Cell){13,8});
+    posts_at_edges();
     lists();
     street();
     encounters();
