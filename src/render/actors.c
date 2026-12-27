@@ -881,6 +881,45 @@ static float ease(float f, float start, float end)
     return t*t*(3-2*t);
 }
 
+// Slasher has no meal clips. Leave his raised mask, legs and trike on
+// the idle take, bring one mouth forward and reach with the free arm.
+void slasher_meal(const RigData *r, RigMatrix *pose, float f, bool drink, bool left)
+{
+    const char *card = drink && f >= 4 && f < 29 ? "BN_MOUTH_SLURP" :
+                       !drink && ((f >= 3 && f < 7) || (f >= 14 && f < 19)) ? "BN_MOUTH_YELL" :
+                       !drink && f >= 7 && f < 25 ? "BN_MOUTH_CHEW" :
+                       f >= 25 && f < 45 ? "BN_MOUTH_SMILE" : NULL;
+    RigMatrix *frown = &pose[rig_joint(r,"BN_MOUTH_FROWN")];
+    if (card) {
+        RigMatrix *next = &pose[rig_joint(r,card)];
+        next->m[2][3] = frown->m[2][3]+.025f;
+        frown->m[2][3] -= 1;
+        for (int i = 0; i < 3; ++i)
+            for (int j = 1; j <= 2; ++j) {
+                frown->m[i][j] *= .05f;
+                next->m[i][j] *= 20;
+            }
+    }
+    float reach = ease(f,0,4.5f)*(1-ease(f,drink ? 23 : 17,drink ? 33 : 26));
+    if (reach <= 0) return;
+    RigMatrix *upper = &pose[rig_joint(r,"BN_SHOULDER_R")];
+    RigMatrix *lower = &pose[rig_joint(r,"BN_ELBOW_R")];
+    RigMatrix *hand = &pose[rig_joint(r,"BN_HANDR_NORMAL")];
+    Vector2 root = pivot(upper), old = pivot(lower), wrist = pivot(hand), mouth = pivot(frown);
+    float size = (88/10.4f)*(.41f-.15f*ease(f,5,8));
+    float x = drink ? 1.53f+(left ? .2f : -.2f)*size : .38f+.25f*size;
+    float y = drink ? -.7f*size : -.47f*size*(1-.45f*ease(f,15,17));
+    Vector2 to = {mix(wrist.x,mouth.x+x-.28f,reach),mix(wrist.y,mouth.y+y-.25f,reach)};
+    Vector2 mid = elbow(root,to,2.1,1.56);
+    mid = (Vector2){mix(old.x,mid.x,reach),mix(old.y,mid.y,reach)};
+    aim(upper,root,mid,old);
+    aim(lower,mid,to,wrist);
+    aim(hand,to,(Vector2){to.x+.23f+.16f*reach,to.y-.38f+.6f*reach},
+        (Vector2){wrist.x+.23f,wrist.y-.38f});
+    lower->m[2][3] += reach*.66f;
+    hand->m[2][3] += reach*.75f;
+}
+
 // Eating brings the glove all the way to the grille. For lemonade lower
 // the fist to the carton; the label and bent straw always face the reader.
 static void man_ray_sip(const RigData *r, RigMatrix *pose, float f, bool left)

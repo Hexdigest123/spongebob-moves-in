@@ -480,6 +480,12 @@ static void check_asset(const char *name)
     if (!strcmp(name, "manray")) check_man_ray(&rig);
     if (!strcmp(name, "angler")) check_halloween(&rig,true);
     if (!strcmp(name, "slasher")) check_halloween(&rig,false);
+    if (!strcmp(name, "jenkins")) {
+        static const int frames[8] = {150,40,66,63,45,40};
+        CHECK(rig.bones == 37 && rig.vertices == 1227 && rig.triangles == 1147);
+        for (int i = 0; i < 8; ++i) CHECK(rig.clips[i].count == frames[i]);
+        CHECK(rig.points[455].joints[0] == rig_joint(&rig,"BN_HANDR_NORMAL"));
+    }
     if (!strcmp(name, "gary")) {
         CHECK(rig.clips[0].count == 60 && rig.clips[1].count == 60);
         // The leash attaches to the shell at vertex 108 in actors.c.
@@ -548,7 +554,7 @@ int main(void)
                            "squidward", "sandy", "judy", "harry", "plankton", "larry", "puff",
                            "toasterbot", "officer", "neptune", "pearl", "gene", "manray", "gary",
                            "ferris-wheel", "rollercoaster",
-                           "rusty", "casper", "cyclops", "gargoyle", "godzilla", "goober", "angler", "slasher"};
+                           "rusty", "casper", "cyclops", "gargoyle", "godzilla", "goober", "angler", "slasher", "jenkins"};
     check_sampling();
     for (size_t i = 0; i < sizeof names / sizeof *names; ++i) check_asset(names[i]);
     return 0;

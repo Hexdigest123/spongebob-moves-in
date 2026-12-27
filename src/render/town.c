@@ -1106,7 +1106,8 @@ static void draw_ghost(const Game *g, const Art *art, int index)
 {
     const Haunt h = haunt_at(g,index);
     // The light pass adds the glow once the sky has darkened the street.
-    float night = night_amount(g->sky_ticks), solid = h.kind == HAUNT_RUSTY ? 1-.3f*night : .7f;
+    float night = night_amount(g->sky_ticks);
+    float solid = h.kind >= HAUNT_KINDS ? 1 : h.kind == HAUNT_RUSTY ? 1-.3f*night : .7f;
     Rectangle box = haunt_box(g,&h);
     draw_shadow(haunt_foot(g,&h),box.width,.47f,h.opacity*(.7f-.45f*night));
     if (hover_actor(g,box) && g->drag_food < 0) draw_haunt_outline(g,art,&h,fade(HL_GOLD,h.opacity));
@@ -1115,7 +1116,7 @@ static void draw_ghost(const Game *g, const Art *art, int index)
 }
 
 // Residents, the snail, the foreman, then the Halloween figures.
-enum { GARY = RESIDENT_COUNT, STAN, FIRST_GHOST, STREET_FIGURES = FIRST_GHOST+HAUNT_KINDS };
+enum { GARY = RESIDENT_COUNT, STAN, FIRST_GHOST, STREET_FIGURES = FIRST_GHOST+H_GUESTS };
 
 static void residents(const Game *game, const Art *art, float depth, bool drawn[STREET_FIGURES])
 {
@@ -1510,12 +1511,27 @@ static void light_blockers(const Game *g, const Art *art, Rectangle box, const D
 
 void draw_light_blockers(const Game *g, const Art *art, Rectangle box, int index)
 {
-    if (index == MASK_FOREGROUND) mask_performers(g,art,INFINITY);
-    else if (index < 0) light_blockers(g,art,box,NULL,-INFINITY);
+    if (index == MASK_FOREGROUND) {
+        mask_performers(g,art,INFINITY);
+        return;
+    }
+    float base = -INFINITY;
+    if (index < 0) light_blockers(g,art,box,NULL,base);
     else {
         DepthKey lot = depth_key(&g->town,index);
-        light_blockers(g,art,box,&lot,depth_screen(g->camera,lot.depth));
+        base = depth_screen(g->camera,lot.depth);
+        light_blockers(g,art,box,&lot,base);
     }
+    // The three living visitors also cut out light on the ground and
+    // the painted windows behind them. Ghosts let the light through.
+    art->cast->masking = true;
+    for (int i = 0; i < haunt_count(g); ++i) {
+        const Haunt h = haunt_at(g,i);
+        if (h.kind < HAUNT_KINDS || h.opacity <= 0 || haunt_foot(g,&h).y <= base) continue;
+        draw_haunt(g,art,&h,WHITE);
+        draw_haunt_dish(g,art,i,WHITE);
+    }
+    art->cast->masking = false;
 }
 
 // Everything in front of a figure on the street, other ghosts included.
@@ -1535,7 +1551,7 @@ void draw_haunt_blockers(const Game *g, const Art *art, HomeView homes, int inde
     for (int i = 0; i < haunt_count(g); ++i) {
         const Haunt other = haunt_at(g,i);
         const float there = other.x+other.y, near = h.x+h.y;
-        if (there < near || (there == near && i <= index)) continue;
+        if (other.opacity <= 0 || there < near || (there == near && i <= index)) continue;
         draw_haunt(g,art,&other,WHITE);
         draw_haunt_dish(g,art,i,WHITE);
     }

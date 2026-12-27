@@ -154,7 +154,7 @@ foreach(i RANGE 0 9)
 endforeach()
 foreach(actor krabs spongebob dave patrick squidward sandy judy harry plankton larry puff toasterbot officer neptune pearl gene manray
               frank tommy bill squilliam gary ferris-wheel rollercoaster stan bottle-shooter
-              rusty casper cyclops gargoyle godzilla goober angler slasher)
+              rusty casper cyclops gargoyle godzilla goober angler slasher jenkins)
     town_asset("assets/desktop/rigs/${actor}.rig")
 endforeach()
 foreach(sound stadium-rave.ogg ticki.ogg clarinet.wav krabs-money.wav)

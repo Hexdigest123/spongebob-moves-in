@@ -180,7 +180,8 @@ static void first(void)
     CHECK(!halloween_serve(&day,H_JENKINS_GUEST) && day.halloween.rye && !day.season.count);
     day.kitchen.coins = coins;
     CHECK(halloween_serve(&day,H_JENKINS_GUEST) && !halloween_serve(&day,H_JENKINS_GUEST));
-    CHECK(day.season.count == 10 && day.halloween.tables == 1 && !day.halloween.rye);
+    CHECK(day.season.count == 10 && !day.halloween.tables && !day.halloween.rye);
+    CHECK(prize_count(&day,FORTUNE_TABLE) == 1);
     CHECK(halloween_scene(&day,0)->who == JENKINS_SPEAKER && halloween_scene(&day,1)->who == CASPER_SPEAKER);
     reload();
 }
@@ -252,6 +253,8 @@ static void requests(void)
         reload();
     }
     CHECK(!halloween_serve(&day,H_SLASHER_GUEST));
+    CHECK(halloween_scene(&day,0)->who == SLASHER_SPEAKER);
+    show(H_CLOCK);
     open_goal(H_ROUND);
     int count = day.season.count;
     for (int i = 0; i < 5; ++i) {
@@ -260,6 +263,8 @@ static void requests(void)
         sandwich(HAUNT_CASPER+i);
         CHECK(day.season.count == count+30*(i+1));
     }
+    CHECK(halloween_scene(&day,0)->who == FORTUNE_TENT_SPEAKER);
+    show(H_TENT);
     CHECK(!halloween_claim_episode(&day));
     open_goal(H_PESKY);
     FirstDay before = day;
@@ -280,7 +285,9 @@ static void requests(void)
         CHECK(day.season.done == i);
         sandwich(H_JENKINS_GUEST);
     }
-    CHECK(day.halloween.tables == 1 && day.season.count == count+300);
+    CHECK(prize_count(&day,FORTUNE_TABLE) == 1 && day.season.count == count+300);
+    CHECK(halloween_scene(&day,0)->who == JENKINS_SPEAKER);
+    show(H_SCARECROW);
     show(H_BOAT);
     CHECK(halloween_guest(&day,H_ANGLER_GUEST));
     show(H_GRAVE1);
@@ -328,7 +335,7 @@ static void calendar(void)
     CHECK(!day.season.count && !day.season.claimed && halloween_recipe(&day));
     CHECK(outfit_owned(&day,OUTFIT_MUMMY) && day_driftwood(&day) == pieces);
     place();
-    CHECK(day.season.goal == H_SUPPLIES && prize_count(&day,-1) == H_REWARDS+1);
+    CHECK(day.season.goal == H_SUPPLIES && prize_count(&day,-1) == H_REWARDS+2);
     open_goal(H_SUPPLIES);
     CHECK(day_driftwood(&day) < 3);
     order(H_WOOD);
@@ -338,7 +345,7 @@ static void calendar(void)
     open_goal(H_COOK);
     order(H_RYE);
     open_goal(H_FIRST);
-    CHECK(halloween_serve(&day,H_JENKINS_GUEST) && day.halloween.tables == 2);
+    CHECK(halloween_serve(&day,H_JENKINS_GUEST) && prize_count(&day,FORTUNE_TABLE) == 2);
     CHECK(season_date(&day,20261001) == SEASON_SAME && !halloween_serve(&day,H_JENKINS_GUEST));
     reload();
 }
@@ -360,12 +367,31 @@ static void late_market(void)
     CHECK(!halloween_serve(&day,HAUNT_CASPER) && halloween_serve(&day,H_JENKINS_GUEST));
     CHECK(day.season.goal == H_PATCH && day.season.count == 10 && day.halloween.first);
     sandwich(HAUNT_GOOBER);
-    CHECK(day.season.count == 40 && day.halloween.tables == 1);
+    CHECK(day.season.count == 40 && prize_count(&day,FORTUNE_TABLE) == 1);
     order(H_WOOD);
     CHECK(halloween_start(&day,H_SHELLAC));
     CHECK(season_date(&day,20261101) == SEASON_SAME && !day.halloween.order && !day.halloween.first);
     CHECK(!halloween_run(&day,INT_MAX) && !halloween_collect(&day));
     reload();
+}
+
+// Spending the last piece must leave the one-time tutorial completed, even
+// after saving with an empty Pantry and buying another batch at the market.
+static void empty_pantry(void)
+{
+    settle(true);
+    begin();
+    first();
+    CHECK(day_finds_step(&day,&town,2*HOUR) & (1<<FIND_WOOD));
+    day.finds.item[FIND_WOOD].amount = 2;
+    CHECK(day_find_claim(&day,FIND_WOOD,NULL) && day_driftwood(&day) == 3);
+    open_goal(H_CASPER);
+    sandwich(HAUNT_CASPER);
+    CHECK(day_driftwood(&day) == 0 && day.finds.driftwood == 6);
+    CHECK(!(day_finds_step(&day,&town,20*SIM_HZ) & (1<<FIND_WOOD)));
+    open_goal(H_SAUCE);
+    order(H_WOOD);
+    CHECK(day_driftwood(&day) == 3 && day.finds.driftwood == 9);
 }
 
 static void missing_and_full(void)
@@ -384,7 +410,7 @@ static void missing_and_full(void)
     settle(true);
     begin();
     first();
-    for (int i = 0; i < PRIZE_LIMIT; ++i) CHECK(prize_win(&day,WITCH_CAULDRON));
+    while (prize_count(&day,-1) < PRIZE_LIMIT) CHECK(prize_win(&day,WITCH_CAULDRON));
     season_earn(&day,SEASON_TOP);
     CHECK(!season_claim(&day,HP_PATCH) && !season_claimed(&day,HP_PATCH));
     CHECK(season_date(&day,20261102) == SEASON_ENDED && day_town(&day,&town));
@@ -403,6 +429,70 @@ static void missing_and_full(void)
     place();
     CHECK(season_date(&day,START) == SEASON_SAME && !halloween_poltergeist(&day));
     reload();
+}
+
+static void table_debt(void)
+{
+    settle(true);
+    begin();
+    while (prize_count(&day,-1) < PRIZE_LIMIT) CHECK(prize_win(&day,WITCH_CAULDRON));
+    for (int year = 0; year < 2; ++year) {
+        if (!year) {
+            open_goal(H_SUPPLIES);
+            CHECK(day_finds_step(&day,&town,20*SIM_HZ) & (1<<FIND_WOOD));
+            CHECK(day_find_claim(&day,FIND_WOOD,NULL));
+        } else {
+            CHECK(season_date(&day,20271001) == SEASON_STARTED);
+            place();
+            open_goal(H_SUPPLIES);
+            order(H_WOOD);
+        }
+        order(H_SHELLAC);
+        order(H_SPACKLE);
+        open_goal(H_COOK);
+        order(H_RYE);
+        open_goal(H_FIRST);
+        CHECK(halloween_serve(&day,H_JENKINS_GUEST) && !halloween_serve(&day,H_JENKINS_GUEST));
+        CHECK(!prize_count(&day,FORTUNE_TABLE) && day.halloween.tables == year+1);
+        reload();
+        CHECK(season_date(&day,20261102+year*10000) == SEASON_ENDED && day_town(&day,&town));
+        reload();
+    }
+    CHECK(season_date(&day,20271201) == SEASON_STARTED && day.season.id == SEASON_WINTER);
+    for (int i = 1; i <= 2; ++i) {
+        // Simulate removing one cauldron while keeping any delivered table.
+        day.prizes[PRIZE_LIMIT-i] = day.prizes[PRIZE_LIMIT-1];
+        day.prizes[PRIZE_LIMIT-1] = (Prize){0};
+        CHECK(season_date(&day,20271201) == SEASON_SAME);
+        CHECK(prize_count(&day,FORTUNE_TABLE) == i && day.halloween.tables == 2-i);
+        reload();
+    }
+}
+
+// Largest legal BBF1 on this branch: the last live track is number two.
+static void save_bound(void)
+{
+    settle(true);
+    day.kitchen.xp = 900;
+    day.lots[CINEMA_LOT] = (Cell){15,16};
+    CHECK(day_welcome_gene(&day));
+    day.critic.done = 1;
+    CHECK(day_town(&day,&town));
+    CHECK(day_build(&day,&town,room(BILL_HOME))); // Force the full BBEF image.
+    begin();
+    first();
+    while (prize_count(&day,-1) < PRIZE_LIMIT) CHECK(prize_win(&day,WITCH_CAULDRON));
+    day.season_kept.rides = 1;
+    day.season.owed[SEASON_WINTER] = 1;
+    season_earn(&day,SEASON_TOP);
+    CHECK(season_date(&day,20261102) == SEASON_ENDED && day_town(&day,&town));
+    reload();
+    uint8_t bytes[DAY_SAVE_BYTES];
+    size_t size = day_encode(&day,bytes);
+    CHECK(!memcmp(bytes+8,"BBEF",4));
+    CHECK(size == DAY_IMAGE_BYTES+16+6*8+8+16+4+20*PRIZE_LIMIT+100+8+12+48);
+    printf("Maximum Story image: %zu bytes (%zu optional, %d capacity), HALL 48+8\n",
+           size,size-DAY_IMAGE_BYTES,DAY_PART_BYTES);
 }
 
 static void slots(void)
@@ -473,7 +563,7 @@ static void damaged(void)
     day.halloween.ticks = 0;
     day.halloween.tables = 2;
     CHECK(!day_valid(&day));
-    day.halloween.tables = 1;
+    day.halloween.tables = 0;
     day.halloween.spent += 3;
     CHECK(!day_valid(&day));
 }
@@ -531,16 +621,44 @@ static void pace(void)
             day.visits[halloween_tasks[i].who] = 0;
             if (season_task_open(&day,i)) CHECK(season_task_start(&day,i));
         }
-        if (!tenth && day.season.count >= halloween_rewards[9].count) tenth = visit/2+1;
-        if (day.season.count >= halloween_rewards[H_REWARDS-1].count) last = visit/2+1;
+        if (!tenth && day.season.count >= halloween_rewards[halloween_track[9]].count) tenth = visit/2+1;
+        if (day.season.count >= halloween_rewards[halloween_track[H_REWARDS-1]].count) last = visit/2+1;
         day.saved_at = now+10*MINUTE;
     }
     printf("Two visits per day: tenth on day %d, last on day %d\n",tenth,last);
     CHECK(tenth >= 8 && tenth <= 13 && last >= 17 && last <= 24);
 }
 
+// Every supplied line belongs to exactly one scene on the full route. The
+// source order puts Jenkins's first serving after the ghost who mentions it.
+static void scenes(void)
+{
+    const StoryLine *seen[77];
+    int count = 0;
+    settle(true);
+    CHECK(season_date(&day,START) == SEASON_STARTED);
+    for (int goal = 0; goal < H_GOALS; ++goal) {
+        FirstDay at = day;
+        at.season.goal = goal;
+        at.season.placed = goal > H_SITE;
+        const StoryLine *line;
+        for (int i = 0; (line = halloween_scene(&at,i)); ++i) {
+            CHECK(count < 77);
+            for (int j = 0; j < count; ++j) CHECK(seen[j] != line);
+            seen[count++] = line;
+        }
+    }
+    CHECK(count == 77);
+}
+
 int main(void)
 {
+    int previous = 0;
+    for (int i = 0; i < H_REWARDS; ++i) {
+        int key = halloween_track[i];
+        CHECK(key >= 0 && key < H_REWARDS && halloween_rewards[key].count > previous);
+        previous = halloween_rewards[key].count;
+    }
     int lines = 0;
     for (int did = 2000; did <= 2063; ++did)
         for (int i = 0; halloween_line(did,i); ++i) ++lines;
@@ -548,13 +666,17 @@ int main(void)
     CHECK(strstr(halloween_line(2000,0)->text,"clean shaven") && halloween_line(2014,0));
     CHECK(halloween_line(2044,0)->who == SLASHER_SPEAKER && halloween_line(2058,0)->who == ANGLER_SPEAKER);
     CHECK(!halloween_poltergeist(NULL) && !halloween_start(NULL,H_CART));
+    scenes();
     settle(true);
     begin();
     first();
     requests();
     calendar();
     late_market();
+    empty_pantry();
     missing_and_full();
+    table_debt();
+    save_bound();
     damaged();
     slots();
     pace();

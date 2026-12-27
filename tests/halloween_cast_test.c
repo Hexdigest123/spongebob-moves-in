@@ -25,7 +25,7 @@ static void lots(void)
         const int kind = rows[i].kind;
         const Footprint f = footprints[kind];
         CHECK(halloween_cast_kind(kind) && f.w*20 == rows[i].width && f.h*20 == rows[i].height);
-        CHECK(catalog_flippable(kind) && !catalog_placeable(kind));
+        CHECK(catalog_flippable(kind) && catalog_placeable(kind));
         CHECK(catalog_rotatable(kind) == (kind != FORTUNE_TABLE && kind != SCARECROW));
     }
     CHECK(!halloween_cast_kind(JENKINS_HOME-1) && !halloween_cast_kind(SCARECROW+1));
@@ -69,10 +69,10 @@ static void entrances(void)
 // Jenkins and Slasher use the one that is closed on all other backs.
 static void left_doors(void)
 {
-    static const int homes[] = {JENKINS_HOME,SLASHER_HOME};
+    static const int homes[] = {JENKINS_HOME,SLASHER_HOME,HAUNTED_HOUSE};
     FirstDay day;
     day_init(&day);
-    for (int i = 0; i < 2; ++i)
+    for (int i = 0; i < 3; ++i)
         for (int facing = 0; facing < 4; ++facing) {
             const Object house = {homes[i],15,16};
             const Cell left = {14,16}, above = {15,15};

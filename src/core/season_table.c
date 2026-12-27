@@ -83,7 +83,7 @@ const SeasonDef season_defs[SEASON_COUNT] = {
         .opens = 1001, .closes = 1101, .resident = SPONGEBOB,
         .tasks = halloween_tasks, .goals = halloween_goals, .rewards = halloween_rewards,
         .task_count = H_TASKS, .goal_count = H_GOALS, .reward_count = H_REWARDS,
-        .prop = RIB_EYE, .treats = {[BURGER]=true}, .rules = halloween_rules,
+        .prop = RIB_EYE, .treats = {[BURGER]=true}, .rules = halloween_rules, .deliver = halloween_deliver,
         .aim = "Make a Rusty on Rye for Old Man Jenkins."
     },
     [SEASON_WINTER] = {

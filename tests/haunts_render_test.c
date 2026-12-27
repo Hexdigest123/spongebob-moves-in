@@ -14,6 +14,7 @@
 #include "render/haunts.c"
 #include "render/homes.h"
 #include "render/lighting.h"
+#include "ui/widgets.h"
 
 #include <limits.h>
 #include <stdarg.h>
@@ -26,7 +27,7 @@
 
 /* ---- stand-ins for the event ----------------------------------------------- */
 
-static Haunt cast[HAUNT_KINDS];
+static Haunt cast[H_GUESTS];
 static int total;
 static Texture2D served;
 int haunt_count(const Game *g) { (void)g; return total; }
@@ -154,6 +155,56 @@ static void meals(const Cast *models)
     }
 }
 
+// Test both sides, every half-tick, and all 30 starting idle phases for
+// Slasher. His meal must leave the wheels, pedals and raised mask alone.
+static void guest_meals(const Cast *models)
+{
+    for (int k = H_JENKINS_GUEST; k < H_GUESTS; ++k) {
+        const RigData *r = &models->haunts[k];
+        int samples = 0;
+        float width = 0, top = 0, bottom = 0;
+        for (int start = 0; start < (k == H_SLASHER_GUEST ? r->clips[IDLE].count : 1); ++start)
+            for (int i = 0; i < 400; ++i) {
+                bool drink = (i/100)&1;
+                int frame = i%100/2;
+                Haunt h = {.kind=k,.left=i>=200,.meal=drink ? HAUNT_DRINKS : HAUNT_EATS,.ticks=frame};
+                SimClock clock = {.ticks=start+frame,.remainder=(i&1)*.5};
+                RigMatrix pose[48];
+                Vector3 points[2048];
+                strike(r,&h,clock,pose);
+                lay_out(r,pose,points);
+                for (int v = 0; v < r->vertices; ++v) {
+                    float x = points[v].x*scale_of(k)/unit;
+                    float y = (points[v].y/unit+floor_of(k))*scale_of(k);
+                    CHECK(isfinite(x) && isfinite(y));
+                    width = fmaxf(width,fabsf(x));
+                    top = fmaxf(top,-y);
+                    bottom = fmaxf(bottom,y);
+                }
+                if (k == H_SLASHER_GUEST) {
+                    RigMatrix idle[48];
+                    rig_sample(r,IDLE,looping(r,IDLE,clock),idle);
+                    for (int j = 0; j < r->bones; ++j)
+                        if (!strncmp(r->names[j],"BN_BIKE_",8) || !strncmp(r->names[j],"BN_EYE_MASK_",12))
+                            CHECK(!memcmp(idle+j,pose+j,sizeof *pose));
+                    static const char *const mouths[] = {"BN_MOUTH_FROWN","BN_MOUTH_YELL","BN_MOUTH_CHEW",
+                                                          "BN_MOUTH_SLURP","BN_MOUTH_SMILE"};
+                    int expected = drink ? (frame < 4 ? 0 : frame < 29 ? 3 : frame < 45 ? 4 : 0) :
+                        (frame < 3 ? 0 : frame < 7 ? 1 : frame < 14 ? 2 : frame < 19 ? 1 :
+                         frame < 25 ? 2 : frame < 45 ? 4 : 0);
+                    for (int j = 0; j < 5; ++j) {
+                        int bone = rig_joint(r,mouths[j]);
+                        CHECK(bone >= 0);
+                        CHECK((pose[bone].m[2][3] > pose[rig_joint(r,"BN_HEAD")].m[2][3]) == (j == expected));
+                    }
+                }
+                ++samples;
+            }
+        CHECK(width < WIDE/2 && top < BASE && bottom < TALL-BASE);
+        printf("%s: %d meal poses, |x| <= %.2f, y up [%.2f, %.2f]\n",haunts[k].name,samples,width,-bottom,top);
+    }
+}
+
 /* ---- a street to haunt ------------------------------------------------------ */
 
 enum { MIDDAY = 300*SIM_HZ, DUSK = 598*SIM_HZ, NIGHT = 750*SIM_HZ };
@@ -249,6 +300,7 @@ static void visitor(int who, float x, float y, bool left)
 
 static Haunt *haunt(HauntKind kind, float x, float y, bool left, float moving)
 {
+    CHECK(total < H_GUESTS);
     cast[total] = (Haunt){.kind=kind,.x=x,.y=y,.left=left,.moving=moving,.opacity=1};
     return &cast[total++];
 }
@@ -414,7 +466,7 @@ static Overlap filed(int kind, int facing, int row, int type, bool night)
 }
 
 // The ghosts are see-through at any hour, Rusty only when he glows.
-static bool sheer(HauntKind kind, bool night) { return night || kind != HAUNT_RUSTY; }
+static bool sheer(HauntKind kind, bool night) { return kind < HAUNT_KINDS && (night || kind != HAUNT_RUSTY); }
 
 // Whoever is nearer covers the other one. After dark nothing glows through a
 // lot, and a lamp behind a resident only washes over him.
@@ -458,7 +510,7 @@ static void in_the_city(void)
 // Ghosts among themselves and with a resident.
 static void passing(void)
 {
-    for (int k = 0; k < HAUNT_KINDS; ++k)
+    for (int k = 0; k < H_GUESTS; ++k)
         for (int type = VISITOR; type <= GHOST; ++type)
             for (int nearer = 0; nearer < 2; ++nearer) {
                 stage();
@@ -669,7 +721,7 @@ static void servings(void)
 static void in_front_of_light(void)
 {
     static const int behind[] = {-1,RIB_EYE,BAKERY,JUICE_BAR}, hours[] = {MIDDAY,DUSK,NIGHT};
-    for (int k = 0; k < HAUNT_KINDS; ++k)
+    for (int k = 0; k < H_GUESTS; ++k)
         for (int i = 0; i < 12; ++i) {
             const int kind = behind[i/3];
             stage();
@@ -1085,8 +1137,103 @@ static Image cast_sheet(void)
     return all;
 }
 
+static const StoryLine *sample;
+static void draw_speaker(void)
+{
+    draw_world();
+    Ui ui = {.game=&game,.art=&art,.draw=true};
+    ui_panel(&ui,(Rectangle){64,490,1152,212});
+    dialogue_speech(&ui,sample);
+}
+
+static void guest_street(const char *folder)
+{
+    CHECK(art.ui[UI_FORTUNE_TELLER].width == 169 && art.ui[UI_FORTUNE_TELLER].height == 193);
+    CHECK(art.ui[UI_KAREN].id != art.ui[UI_FORTUNE_TELLER].id);
+    CHECK(art.cast->haunt_sheet.texture.width == 1584 && art.cast->haunt_sheet.texture.height == 1296);
+    for (int did = 2000; did <= 2063; ++did) {
+        for (int i = 0; (sample = halloween_line(did,i)); ++i) {
+            for (const char *p = sample->text; *p;) {
+                int bytes, code = GetCodepointNext(p,&bytes);
+                int index = GetGlyphIndex(art.body,code);
+                CHECK(index >= 0 && art.body.glyphs[index].value == code);
+                p += bytes;
+            }
+        }
+    }
+    stage();
+    look(16,16,ZOOM_MAX);
+    Haunt *lamp = haunt(H_ANGLER_GUEST,16,16,false,0);
+    set_clock(0);
+    pose_haunts(&game,&art);
+    Vector2 origin = haunt_foot(&game,lamp);
+    CHECK(fabsf(art.cast->angler_lamp.x-28.31f) < .02f && fabsf(art.cast->angler_lamp.y+73.43f) < .02f);
+    Vector2 idle = angler_lamp(&game,&art,lamp);
+    lamp->moving = 1;
+    set_clock(14);
+    pose_haunts(&game,&art);
+    Vector2 right = angler_lamp(&game,&art,lamp);
+    CHECK(hypotf(right.x-idle.x,right.y-idle.y) > 1);
+    lamp->left = true;
+    Vector2 left = angler_lamp(&game,&art,lamp);
+    CHECK(fabsf(left.x+right.x-2*origin.x) < .01f && left.y == right.y);
+    game.sky_ticks = NIGHT;
+    Image shine = shot();
+    // Keep the posed body in place; displace the light alone for comparison.
+    art.cast->angler_lamp.x += 64;
+    BeginDrawing();
+    ClearBackground(BLACK);
+    draw_world();
+    Image dark = LoadImageFromScreen();
+    EndDrawing();
+    CHECK(apart(GetImageColor(shine,left.x,left.y),GetImageColor(dark,left.x,left.y)) > 20);
+    UnloadImage(dark);
+    UnloadImage(shine);
+    for (int i = 0; i < 4; ++i) {
+        stage();
+        look(16,16,ZOOM_MAX);
+        game.camera.center.y -= 48;
+        game.sky_ticks = i & 1 ? NIGHT : MIDDAY;
+        set_clock(5);
+        served = i < 2 ? art.food[BURGER] : art.food[KELP_SHAKE];
+        for (int k = H_JENKINS_GUEST; k < H_GUESTS; ++k) {
+            float d = (k-H_ANGLER_GUEST)*2.1f;
+            Haunt *h = haunt(k,16+d,16-d,i&1,0);
+            h->meal = i < 2 ? HAUNT_EATS : HAUNT_DRINKS;
+            h->ticks = 5;
+        }
+        Image scene = shot();
+        for (int j = 0; j < total; ++j) {
+            static const Vector2 at[2][3] = {{{9.87f,-52.87f},{8.83f,-56.31f},{21.33f,-61.91f}},
+                                              {{20.16f,-54.07f},{20.54f,-48.97f},{36.2f,-63.67f}}};
+            Vector2 lip = art.cast->haunt_mouth[cast[j].kind], wanted = at[i/2][j];
+            CHECK(hypotf(lip.x-wanted.x,lip.y-wanted.y) < .03f);
+            CHECK(haunt_dish_box(&game,&art,j).width > 0);
+        }
+        if (folder) keep(scene,folder,TextFormat("guests-%d",i));
+        else UnloadImage(scene);
+    }
+    served = (Texture2D){0};
+    busy();
+    haunt(H_JENKINS_GUEST,16,14,false,0);
+    haunt(H_ANGLER_GUEST,20,16,true,1);
+    haunt(H_SLASHER_GUEST,10,16,false,0);
+    look(17,17,ZOOM_HOME);
+    game.sky_ticks = NIGHT;
+    CHECK(total == H_GUESTS);
+    static const int lines[][2] = {{2006,0},{2050,0},{2010,1},{2010,3},{2010,5},{2046,0},{2054,0},{2046,3}};
+    for (int i = 0; i < 8; ++i) {
+        sample = halloween_line(lines[i][0],lines[i][1]);
+        CHECK(sample);
+        Image scene = shot_on(draw_speaker,BLACK);
+        if (folder) keep(scene,folder,TextFormat("speaker-%d",i));
+        else UnloadImage(scene);
+    }
+}
+
 static void pictures(const char *folder)
 {
+    guest_street(folder);
     busy();
     look(17.2f,17.2f,ZOOM_HOME);
     keep(shot(),folder,"2-halloween-day");
@@ -1159,14 +1306,15 @@ int main(int argc, char **argv)
     const bool numbers = argc == 2 && !strcmp(mode,"--measure"), film = argc == 3 && !strcmp(mode,"--clip");
     CHECK(argc == 1 || numbers || review || film);
     static Cast models;
-    for (int i = 0; i < HAUNT_KINDS; ++i)
+    for (int i = 0; i < H_GUESTS; ++i)
         CHECK(rig_load(&models.haunts[i],TextFormat("assets/desktop/rigs/%s.rig",haunts[i].name)));
     if (numbers) measure(&models);
+    if (numbers || argc == 1) guest_meals(&models);
     if (argc == 1) {
         clips(&models);
         meals(&models);
     }
-    for (int i = 0; i < HAUNT_KINDS; ++i) rig_free(&models.haunts[i]);
+    for (int i = 0; i < H_GUESTS; ++i) rig_free(&models.haunts[i]);
     if (numbers) return EXIT_SUCCESS;
     SetConfigFlags(FLAG_WINDOW_HIDDEN | FLAG_MSAA_4X_HINT);
     InitWindow(VIEW_W,VIEW_H,"Haunts");
@@ -1180,6 +1328,7 @@ int main(int argc, char **argv)
     else if (film) clip(argv[2]);
     else {
         SetTraceLogCallback(listen);
+        guest_street(NULL);
         in_order();
         in_the_city();
         passing();

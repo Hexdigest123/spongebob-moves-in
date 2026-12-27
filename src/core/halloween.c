@@ -18,8 +18,7 @@ const SeasonTask halloween_tasks[H_TASKS] = {
                     .count=7, .opens=H_TREE1, .until=H_GOALS}
 };
 
-// Dialogs.csv DIDs, with the conditions from EN_Sheet1. A wish for a
-// decoration without a prize yet is skipped, including its opening scene.
+// Dialogs.csv DIDs, with the conditions from EN_Sheet1.
 #define MARKET_ACTION(text, n) {.name=text, .type=GOAL_EVENT, .amount=n, .building=MARKET_LOT+1}
 #define DISPLAY(text, item) {.name=text, .type=GOAL_PRIZE, .prize=item+1}
 const SeasonGoal halloween_goals[H_GOALS] = {
@@ -41,12 +40,13 @@ const SeasonGoal halloween_goals[H_GOALS] = {
                    .building=BAKERY_LOT+1},                                    // 2026, 2044
     [H_SLASHER] = {.name="Serve 5 Krabby Patties to Slasher McGee", .type=GOAL_EVENT,
                    .amount=5, .building=BAKERY_LOT+1},
-    [H_CLOCK] = {.name="Place the Clock Tower", .type=GOAL_PRIZE},             // 2046
+    [H_CLOCK] = DISPLAY("Place the Clock Tower",HP_CLOCK),                      // 2046
     [H_ROUND] = MARKET_ACTION("Serve a Rusty on Rye to each of the five ghosts",5), // 2028
-    [H_TENT] = {.name="Place the Fortune Teller's Tent", .type=GOAL_PRIZE},    // 2030
+    [H_TENT] = {.name="Place the Fortune Teller's Tent", .type=GOAL_PRIZE,
+                .prize=HP_TENT+1, .building=MARKET_LOT+1},                       // 2030
     [H_PESKY] = MARKET_ACTION("Collect the Pesky Poltergeists reward",1),       // 2031
     [H_FIVE] = MARKET_ACTION("Serve 5 Rusty on Ryes to Old Man Jenkins",5),      // 2048
-    [H_SCARECROW] = {.name="Place a Scarecrow", .type=GOAL_PRIZE},              // 2050
+    [H_SCARECROW] = DISPLAY("Place a Scarecrow",HP_SCARECROW),                 // 2050
     [H_BOAT] = DISPLAY("Place the Old Boatmobile",HP_BOAT),                     // 2052
     [H_GRAVE1] = DISPLAY("Place Grave Stone #1",HP_GRAVE1),                     // 2054
     [H_GRAVE2] = DISPLAY("Place Grave Stone #2",HP_GRAVE2),
@@ -67,7 +67,14 @@ const SeasonReward halloween_rewards[H_REWARDS] = {
     [HP_GRAVE3]={540,GRAVESTONE_3,0,0}, [HP_POLE]={600,SKULL_POLE,0,0},
     [HP_SHIP]={720,SUNKEN_SHIP,0,0}, [HP_CAULDRON]={840,WITCH_CAULDRON,0,0},
     [HP_ROCK]={960,SKULL_ROCK,0,0}, [HP_OUTHOUSE]={1080,HAUNTED_OUTHOUSE,0,0},
-    [HP_SPOOKY]={1200,SPOOKY_HOUSE,0,0}
+    [HP_SPOOKY]={1200,SPOOKY_HOUSE,0,0},
+    [HP_CLOCK]={270,CLOCK_TOWER,0,0}, [HP_TENT]={315,FORTUNE_TENT,0,0}, [HP_SCARECROW]={345,SCARECROW,0,0}
+};
+
+// Keep the first fifteen claim and debt bits stable across the cast join.
+const int halloween_track[H_REWARDS] = {
+    HP_PATCH, HP_TREE1, HP_TREE2, HP_HOUSE, HP_CLOCK, HP_PUMPKIN, HP_TENT, HP_SCARECROW,
+    HP_BOAT, HP_GRAVE1, HP_GRAVE2, HP_GRAVE3, HP_POLE, HP_SHIP, HP_CAULDRON, HP_ROCK, HP_OUTHOUSE, HP_SPOOKY
 };
 
 // Recipes.csv. One shopping trip for the five ingredients of 9020.
@@ -108,18 +115,17 @@ bool halloween_guest(const FirstDay *day, int guest)
     return day->season.placed;
 }
 
-static void deliver(FirstDay *day)
+void halloween_deliver(FirstDay *day)
 {
     Halloween *h = &day->halloween;
+    while (h->tables && prize_win(day,FORTUNE_TABLE)) --h->tables;
     while (h->houses && prize_win(day,HAUNTED_FISH_HOUSE)) --h->houses;
-    // DID 20067 is owed in tables until the reviewed Fortune Teller art lands.
 }
 
 void halloween_rules(FirstDay *day, int today, SeasonChange change)
 {
     Season *s = &day->season;
     Halloween *h = &day->halloween;
-    deliver(day);
     if (change == SEASON_STARTED && h->recipe && s->goal < H_SITE)
         s->goal = H_SITE; // Only the summoning lines and placement on a return visit.
     // A date goal stops at an unplaced site. Remember the cutoff even if
@@ -250,6 +256,7 @@ bool halloween_serve(FirstDay *day, int guest)
         if (first) {
             h->first = 1;
             ++h->tables;
+            halloween_deliver(day);
             season_earn(day,10);
         }
         if (!first || goal == H_FIRST) season_action(day);
@@ -279,7 +286,7 @@ bool halloween_claim_episode(FirstDay *day)
     if (!halloween_poltergeist(day) || day->season.goal != H_PESKY || !day->season.told ||
         !day_credit(day,(Payout){0,100,0})) return false;
     ++day->halloween.houses;
-    deliver(day);
+    halloween_deliver(day);
     season_earn(day,150);
     season_action(day);
     return true;
@@ -294,14 +301,15 @@ bool halloween_valid(const FirstDay *day)
         (unsigned)h->expired > 1 || (h->expired && (!october(day) ||
             (s->goal != H_SITE && s->goal != H_SUPPLIES && s->goal != H_PATCH))) ||
         h->spent < 0 || h->spent%3 || h->spent > day->finds.driftwood ||
-        (unsigned)h->tables > (unsigned)years || (unsigned)h->houses > (unsigned)h->tables ||
-        h->tables > h->spent/3 || (h->spent && !halloween_recipe(day))) return false;
+        (unsigned)h->tables > (unsigned)years || (unsigned)h->houses > (unsigned)years ||
+        h->tables > h->spent/3 || h->houses > h->spent/3 || (h->spent && !halloween_recipe(day))) return false;
     if (!halloween_poltergeist(day))
         return !h->order && !h->ticks && !h->shellac && !h->spackle && !h->rye && !h->served && !h->first;
     const SeasonGoal *goal = &halloween_goals[s->goal];
     if ((s->goal < H_SITE && h->recipe) || (goal->building && !day_built(day,goal->building-1)) ||
         (goal->type == GOAL_EVENT && s->done >= goal->amount)) return false;
-    if ((unsigned)h->first > 1 || (h->first && (s->goal <= H_FIRST || !h->tables || s->count < 10)) ||
+    if ((unsigned)h->first > 1 || (h->first && (s->goal <= H_FIRST || !h->spent || s->count < 10 ||
+                                              (!h->tables && !prize_count(day,FORTUNE_TABLE)))) ||
         (!h->first && (s->goal == H_CASPER || s->goal == H_SAUCE || s->goal == H_PESKY ||
                       ((s->goal == H_ROUND || s->goal == H_FIVE) && s->done)))) return false;
     if ((unsigned)h->order >= H_ORDERS || h->ticks < 0 || h->ticks > halloween_menu[h->order].seconds*SIM_HZ ||

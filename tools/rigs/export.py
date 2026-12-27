@@ -29,6 +29,7 @@ CAST = {
     "bill": ("Orange_Male_Anchovy_Bare", "Male_Anchovy_Bare", None, None),
     "angler": ("AnglerFish_Bare", "AnglerFish_Bare", None, None),
     "slasher": ("SlasherMcGee_Bare", "SlasherMcGee_Bare", None, None),
+    "jenkins": ("HillBilly_Bare", "HillBilly_Bare", None, None),
     "plankton": ("Plankton_S", "Plankton_Bare", "Plankton_S_WalkDrum", None),
     "larry": ("LarrytheLobster_S", "LarrytheLobster_Bare", "LarrytheLobster_S_Cheer", "LarrytheLobster_S_Eating"),
     "puff": ("MrsPuff_S", "MrsPuff_Bare", "MrsPuff_S_Cheer", "MrsPuff_S_Eating"),
@@ -339,6 +340,9 @@ def export(slug):
         clips.append(base+"_Eating")
         skins.extend(pads())
         effect("Wand", "SpongeBob_S_Bubbles", alternate, "SpongeBob_S_Bubbles@Idle")
+    elif slug == "jenkins":
+        # Keep the driver's first three slots and original timing.
+        clips = [base+"_"+take for take in ("idle", "walk", "Drink", "Eat", "AngryIdle", "AngryWalk")]
     elif slug == "angler":
         clips[1:] = [base+"_"+take for take in ("walk", "AngryIdle", "Eat", "Drink", "AngryWalk")]
     elif slug == "slasher":

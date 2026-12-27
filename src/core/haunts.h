@@ -6,7 +6,9 @@
 /* HEX-304: Rusty Rickets and the five ghosts who live at his Rib Eye, units
  * 3040, 3035, 3036, 3037, 3038 and 3039. There is one of each. */
 typedef enum {
-    HAUNT_RUSTY, HAUNT_CASPER, HAUNT_CYCLOPS, HAUNT_GARGOYLE, HAUNT_GODZILLA, HAUNT_GOOBER, HAUNT_KINDS
+    HAUNT_RUSTY, HAUNT_CASPER, HAUNT_CYCLOPS, HAUNT_GARGOYLE, HAUNT_GODZILLA, HAUNT_GOOBER, HAUNT_KINDS,
+    // The last row of the event sheet holds three living visitors. No Resident IDs.
+    H_JENKINS_GUEST = HAUNT_KINDS, H_ANGLER_GUEST, H_SLASHER_GUEST, H_GUESTS
 } HauntKind;
 
 typedef enum { HAUNT_NO_MEAL, HAUNT_EATS, HAUNT_DRINKS } HauntMeal;
@@ -25,14 +27,15 @@ typedef struct {
 static inline int haunt_meal_ticks(HauntKind kind, HauntMeal meal)
 {
     static const int length[HAUNT_KINDS][2] = {{70,95},{110,110},{60,65},{70,70},{65,70},{60,60}};
-    return meal ? length[kind][meal-HAUNT_EATS] : 0;
+    if (!meal) return 0;
+    return kind >= HAUNT_KINDS ? 50 : length[kind][meal-HAUNT_EATS];
 }
 
 // The mouth closes on the dish at this tick. Until then it lies in the right hand.
 static inline int haunt_bite_tick(HauntKind kind)
 {
     static const int bites[HAUNT_KINDS] = {33,55,31,26,31,28};
-    return bites[kind];
+    return kind >= HAUNT_KINDS ? 17 : bites[kind];
 }
 
 #endif

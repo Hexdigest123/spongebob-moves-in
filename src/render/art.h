@@ -17,7 +17,8 @@ typedef enum {
     UI_FOOD_MENU, UI_WISH_FOOTER, UI_WISH_TAB, UI_WISH_FULL,
     UI_HEART, UI_MEAL_FACES, UI_KRABS_FEAST, UI_NEIGHBOR_MEALS, UI_PATRICK_CHEER,
     UI_NET, UI_CLARINET, UI_TRAP, UI_CASTLE, UI_STADIUM, UI_KAREN, UI_PUFFED, UI_BOAT, UI_TODAY,
-    UI_TREASURE, UI_DRIFTWOOD, UI_CLIPBOARD, UI_COUNT
+    UI_TREASURE, UI_DRIFTWOOD, UI_CLIPBOARD, UI_FORTUNE_TELLER, UI_JENKINS, UI_JENKINS_HAPPY,
+    UI_ANGLER, UI_SLASHER, UI_RUSTY_ON_RYE, UI_COUNT
 } UiImage;
 
 enum { PREVIEW_SANDY = RESIDENT_COUNT, PREVIEW_SPONGE, PREVIEW_MUSIC, PREVIEW_JOB,
@@ -60,10 +61,10 @@ typedef struct {
     Texture2D stan_skin, shooter_skin;
     RenderTexture2D stan_sheet, shooter_sheet;
     float shooter_frame; // The one in the sheet.
-    RigData haunts[HAUNT_KINDS];
-    Texture2D haunt_skin[HAUNT_KINDS];
-    RenderTexture2D haunt_sheet;
-    Vector2 haunt_hand[HAUNT_KINDS], haunt_mouth[HAUNT_KINDS]; // Pixels from the feet, facing right.
+    RigData haunts[H_GUESTS];
+    Texture2D haunt_skin[H_GUESTS];
+    RenderTexture2D haunt_sheet, casper_portrait;
+    Vector2 haunt_hand[H_GUESTS], haunt_mouth[H_GUESTS], angler_lamp; // Pixels from the feet, facing right.
     Shader cutout, resolve, fur, ride_cutout, ride_shadow, haunt_aura, haunt_outline;
     bool masking; // Keep the active cutout shader when replaying poses for light occlusion.
     int fur_region, fur_size, fur_style;

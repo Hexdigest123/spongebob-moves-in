@@ -326,7 +326,7 @@ Choose Put away on a decoration. Build > Decor > Storage places it again for fre
 Esc cancels placement and keeps its original facing in storage. Lights refund coins.
 Decorations won in events arrive in Storage too and stay yours for good.
 Copies of the same kind share a card that shows how many are left.
-Sandbox > Build > Seasons holds 14 winter pieces and 17 Halloween pieces.
+Sandbox > Build > Seasons holds 14 winter pieces and 24 Halloween pieces.
 Previous and Next turn the pages. F turns buildings and flips decorations.
 Try the cauldron or the haunted houses at night. Back up a Sandbox with
 these pieces before switching to an earlier build, which cannot open it.

@@ -20,14 +20,23 @@ static const struct {
     float width, height; // Of the body, without a raised spatula.
     const char *plate, *glass; // Cards of the right hand while eating and drinking.
     float lip[3]; // Middle of the mouth, in the space of the head.
-} haunts[HAUNT_KINDS] = {
+} haunts[H_GUESTS] = {
     [HAUNT_RUSTY] = {"rusty",50,88,"BN_HANDR_PALM","BN_HANDR_SHAKE",{-.17f,-.64f,.31f}},
     [HAUNT_CASPER] = {"casper",46,67,"BN_HANDR_PALM","BN_HANDR_SHAKE",{-.11f,-.27f,-.15f}},
     [HAUNT_CYCLOPS] = {"cyclops",46,67,"BN_HANDR_OPEN","BN_HANDR_OPEN",{-.02f,-.13f,-.61f}},
     [HAUNT_GARGOYLE] = {"gargoyle",64,91,"BN_HANDR_PALM","BN_HANDR_SHAKE",{.03f,-.87f,-.15f}},
     [HAUNT_GODZILLA] = {"godzilla",64,89,"BN_HANDR_HANDOUT","BN_HANDR_FIST",{.06f,-.88f,-.82f}},
-    [HAUNT_GOOBER] = {"goober",54,56,"BN_HANDR_PALM","BN_HANDR_SHAKE",{-.22f,-.11f,.03f}}
+    [HAUNT_GOOBER] = {"goober",54,56,"BN_HANDR_PALM","BN_HANDR_SHAKE",{-.22f,-.11f,.03f}},
+    [H_JENKINS_GUEST] = {"jenkins",40,67,"BN_HANDR_PALM","BN_HANDR_SHAKE",{0}},
+    [H_ANGLER_GUEST] = {"angler",69,82,"BN_HANDR_PALM","BN_HANDR_SHAKE",{0}},
+    [H_SLASHER_GUEST] = {"slasher",76,88,"BN_HANDR_NORMAL","BN_HANDR_NORMAL",{0}}
 };
+
+static float scale_of(HauntKind k) { return k < HAUNT_KINDS ? unit : k == H_JENKINS_GUEST ? 9.12f : 10.4f; }
+static float floor_of(HauntKind k)
+{
+    return k == H_JENKINS_GUEST ? .02f : k == H_ANGLER_GUEST ? -.12f : k == H_SLASHER_GUEST ? -.15f : 0;
+}
 
 // Twelve soft samples of the silhouette around each point. The fourth mipmap
 // still keeps the cells of the sheet apart. Some drivers add the bias to it.
@@ -53,20 +62,28 @@ bool haunts_init(Cast *cast)
     cast->haunt_aura = LoadShaderFromMemory(NULL,aura);
     cast->haunt_outline = LoadShaderFromMemory(NULL,outline);
     if (!IsShaderValid(cast->haunt_aura) || !IsShaderValid(cast->haunt_outline)) return false;
-    for (int i = 0; i < HAUNT_KINDS; ++i) {
+    for (int i = 0; i < H_GUESTS; ++i) {
         char path[1024];
         snprintf(path,sizeof path,"%sassets/desktop/rigs/%s.rig",GetApplicationDirectory(),haunts[i].name);
         RigData *r = &cast->haunts[i];
         bool ok = rig_load(r,path) && rig_joint(r,"BN_HEAD") >= 0 &&
                   rig_joint(r,haunts[i].plate) >= 0 && rig_joint(r,haunts[i].glass) >= 0;
-        for (int c = 0; c < CLIPS; ++c) ok = ok && r->clips[c].count;
+        for (int c = 0; c < CLIPS; ++c)
+            if (i != H_SLASHER_GUEST || c < ANGRY || c == ANGRY_WALK) ok = ok && r->clips[c].count;
+        if (i >= HAUNT_KINDS) ok = ok && rig_joint(r,"BN_MOUTH_SLURP") >= 0;
+        if (i == H_ANGLER_GUEST) ok = ok && rig_joint(r,"BN_ANTENNA") >= 0 && rig_joint(r,"BN_MOUTH_OPEN") >= 0;
+        if (i == H_JENKINS_GUEST) ok = ok && rig_joint(r,"BN_MOUTH_YELL") >= 0;
+        if (i == H_SLASHER_GUEST)
+            ok = ok && rig_joint(r,"BN_MOUTH_FROWN") >= 0 && rig_joint(r,"BN_MOUTH_YELL") >= 0 &&
+                 rig_joint(r,"BN_MOUTH_CHEW") >= 0 && rig_joint(r,"BN_MOUTH_SMILE") >= 0 &&
+                 rig_joint(r,"BN_SHOULDER_R") >= 0 && rig_joint(r,"BN_ELBOW_R") >= 0;
         if (!ok) {
-            TraceLog(LOG_WARNING,"Missing or invalid ghost model: %s",path);
+            TraceLog(LOG_WARNING,"Missing or invalid Halloween model: %s",path);
             return false;
         }
     }
     RenderTexture2D *sheet = &cast->haunt_sheet;
-    *sheet = LoadRenderTexture(SS*WIDE*COLS,SS*TALL*((HAUNT_KINDS+COLS-1)/COLS));
+    *sheet = LoadRenderTexture(SS*WIDE*COLS,SS*TALL*((H_GUESTS+COLS-1)/COLS));
     if (!IsRenderTextureValid(*sheet)) return false;
     GenTextureMipmaps(&sheet->texture);
     SetTextureFilter(sheet->texture,TEXTURE_FILTER_TRILINEAR);
@@ -77,11 +94,12 @@ bool haunts_init(Cast *cast)
 
 void haunts_free(Cast *cast)
 {
-    for (int i = 0; i < HAUNT_KINDS; ++i) {
+    for (int i = 0; i < H_GUESTS; ++i) {
         rig_free(&cast->haunts[i]);
         if (cast->haunt_skin[i].id) UnloadTexture(cast->haunt_skin[i]);
     }
     if (cast->haunt_sheet.id) UnloadRenderTexture(cast->haunt_sheet);
+    if (cast->casper_portrait.id) UnloadRenderTexture(cast->casper_portrait);
     if (cast->haunt_aura.id) UnloadShader(cast->haunt_aura);
     if (cast->haunt_outline.id) UnloadShader(cast->haunt_outline);
 }
@@ -110,10 +128,26 @@ static float looping(const RigData *r, int clip, SimClock clock)
 static void strike(const RigData *r, const Haunt *h, SimClock clock, RigMatrix *pose)
 {
     rig_sample(r,IDLE,looping(r,IDLE,clock),pose);
+    const bool jenkins = h->kind == H_JENKINS_GUEST, slasher = h->kind == H_SLASHER_GUEST;
+    if (h->meal && h->kind >= HAUNT_KINDS) {
+        float f = fminf(49,(float)(h->ticks+clock.remainder));
+        bool drink = h->meal == HAUNT_DRINKS;
+        if (slasher) slasher_meal(r,pose,f,drink,h->left);
+        else if (jenkins) {
+            // Retiming belongs only to this meal. The driver uses clip 2 as supplied.
+            float begin = drink ? 27 : 22, end = drink ? 51 : 33, last = drink ? 65 : 62;
+            float time = drink ? 28 : 17;
+            float src = f < 5 ? f*begin/5 : f < time ? begin+(end-begin)*(f-5)/(time-5) :
+                        end+(last-end)*(f-time)/(49-time);
+            rig_sample(r,drink ? 2 : EAT,src,pose);
+        } else rig_sample(r,drink ? DRINK : EAT,f,pose);
+        return;
+    }
     add(r,pose,WALK,looping(r,WALK,clock),h->moving);
     if (h->anger > 0) {
         RigMatrix angry[48];
-        rig_sample(r,ANGRY,looping(r,ANGRY,clock),angry);
+        int clip = slasher ? IDLE : jenkins ? 4 : ANGRY;
+        rig_sample(r,clip,looping(r,clip,clock),angry);
         add(r,angry,ANGRY_WALK,looping(r,ANGRY_WALK,clock),h->moving);
         mix(r,pose,angry,h->anger);
     }
@@ -149,6 +183,23 @@ static Vector2 lips(const RigData *r, const RigMatrix *pose, HauntKind kind)
                      -unit*(y[0]*lip[0]+y[1]*lip[1]+y[2]*lip[2]+y[3])};
 }
 
+// A point on a posed drawing, in street pixels relative to the feet.
+static Vector2 on_card(HauntKind kind, const RigMatrix *m, float x, float y)
+{
+    float scale = scale_of(kind);
+    return (Vector2){scale*(m->m[0][3]-x*m->m[0][1]+y*m->m[0][2]),
+                     -scale*(m->m[1][3]-x*m->m[1][1]+y*m->m[1][2]-floor_of(kind))};
+}
+
+static Vector2 guest_lips(const RigData *r, const RigMatrix *pose, const Haunt *h)
+{
+    bool drink = h->meal == HAUNT_DRINKS, angler = h->kind == H_ANGLER_GUEST, slasher = h->kind == H_SLASHER_GUEST;
+    const char *name = drink ? "BN_MOUTH_SLURP" : angler ? "BN_MOUTH_OPEN" :
+                       slasher ? "BN_MOUTH_FROWN" : "BN_MOUTH_YELL";
+    return on_card(h->kind,&pose[rig_joint(r,name)],drink ? (slasher ? 1.56f : 1.3f) : angler ? .55f : .16f,
+                   drink ? (angler ? .26f : -.08f) : .10f);
+}
+
 void pose_haunts(const Game *g, const Art *art)
 {
     const int n = haunt_count(g);
@@ -162,10 +213,14 @@ void pose_haunts(const Game *g, const Art *art)
         Vector3 points[2048];
         strike(r,&h,g->clock,pose);
         const Vector2 origin = {SS*(WIDE*(h.kind%COLS)+WIDE/2),SS*(TALL*(h.kind/COLS)+BASE)};
-        draw_rig(r,pose,cast->haunt_skin[h.kind],origin,(Vector2){SS*unit,-SS*unit},points);
+        const float scale = SS*scale_of(h.kind);
+        Vector2 base = {origin.x,origin.y+scale*floor_of(h.kind)};
+        draw_rig(r,pose,cast->haunt_skin[h.kind],base,(Vector2){scale,-scale},points);
         const Vector2 hand = card(r,points,serving(h.kind,h.meal));
         cast->haunt_hand[h.kind] = (Vector2){(hand.x-origin.x)/SS,(hand.y-origin.y)/SS};
-        cast->haunt_mouth[h.kind] = lips(r,pose,h.kind);
+        cast->haunt_mouth[h.kind] = h.kind < HAUNT_KINDS ? lips(r,pose,h.kind) : guest_lips(r,pose,&h);
+        if (h.kind == H_ANGLER_GUEST)
+            cast->angler_lamp = on_card(h.kind,&pose[rig_joint(r,"BN_ANTENNA")],3.64f,1.10f);
     }
     EndShaderMode();
     end_sheet();
@@ -230,6 +285,11 @@ Vector2 haunt_hand(const Game *g, const Art *art, const Haunt *h)
     return on_street(g,h,art->cast->haunt_hand[h->kind]);
 }
 
+Vector2 angler_lamp(const Game *g, const Art *art, const Haunt *h)
+{
+    return on_street(g,h,art->cast->angler_lamp);
+}
+
 Vector2 haunt_mouth(const Game *g, const Art *art, const Haunt *h)
 {
     return on_street(g,h,art->cast->haunt_mouth[h->kind]);
@@ -243,12 +303,27 @@ Rectangle haunt_dish_box(const Game *g, const Art *art, int index)
     const Haunt h = haunt_at(g,index);
     const Texture2D dish = haunt_dish(g,art,index);
     const bool eats = h.meal == HAUNT_EATS;
-    const float end = eats ? haunt_bite_tick(h.kind) : haunt_meal_ticks(h.kind,h.meal);
+    const bool guest = h.kind >= HAUNT_KINDS;
+    const float end = eats ? haunt_bite_tick(h.kind) : guest ? 28 : haunt_meal_ticks(h.kind,h.meal);
     const float f = (float)(h.ticks+g->clock.remainder), left = fminf(1,(end-f)/EASE);
     if (!dish.id || !h.meal || left <= 0) return (Rectangle){0};
-    const float size = .38f*zoom_scale(g->camera.zoom)*haunts[h.kind].height*fminf(left,fminf(1,(f+1)/EASE));
+    float portion = .38f;
+    if (guest) {
+        portion = .41f-.15f*fminf(1,fmaxf(0,(f-5)/3));
+        if (eats) portion *= h.kind == H_SLASHER_GUEST ? .72f : h.kind == H_ANGLER_GUEST ? .87f : 1;
+    }
+    const float size = portion*zoom_scale(g->camera.zoom)*haunts[h.kind].height*fminf(left,fminf(1,(f+1)/EASE));
     const float s = size/fmaxf(dish.width,dish.height), wide = s*dish.width, tall = s*dish.height;
     Vector2 p = haunt_hand(g,art,&h);
+    if (guest) {
+        float t = fminf(1,f/5), side = h.left ? -1 : 1;
+        Vector2 lip = haunt_mouth(g,art,&h);
+        float x = h.kind == H_ANGLER_GUEST ? .08f : h.kind == H_SLASHER_GUEST ? .36f : .34f;
+        float y = h.kind == H_ANGLER_GUEST ? -.13f : h.kind == H_SLASHER_GUEST ? .21f : .16f;
+        p.x += t*(lip.x+size*(eats ? side*x : -.21f)-p.x);
+        p.y += t*(lip.y+size*(eats ? y : .44f)-p.y);
+        return (Rectangle){p.x-.5f*wide,p.y-.5f*tall,wide,tall};
+    }
     if (eats) {
         const Vector2 mouth = haunt_mouth(g,art,&h);
         p = (Vector2){mouth.x+left*(p.x-mouth.x),mouth.y+left*(p.y-mouth.y)};

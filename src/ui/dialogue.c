@@ -17,14 +17,17 @@ static int wrap(Font font, const char *text, float size, float width,
         int n = 0, space = 0;
         while (text[n] && n < SPEECH_CHARS) {
             if (text[n] == ' ') space = n;
-            row[n] = text[n];
-            row[n+1] = '\0';
+            int bytes;
+            GetCodepointNext(text+n,&bytes);
+            if (n+bytes > SPEECH_CHARS) break;
+            memcpy(row+n,text+n,bytes);
+            row[n+bytes] = '\0';
             if (n && ui_measure(font,row,size).x > width) {
                 // Split a word only when it cannot fit on a row by itself.
                 if (space) n = space;
                 break;
             }
-            ++n;
+            n += bytes;
         }
         row[n] = '\0';
         text += n;
@@ -32,18 +35,64 @@ static int wrap(Font font, const char *text, float size, float width,
     return count;
 }
 
-static void speech(const Ui *ui, const StoryLine *line)
+void dialogue_speech(const Ui *ui, const StoryLine *line)
 {
     const Art *art = ui->art;
     int who = line->who;
     Texture2D portrait;
     Rectangle bounds;
     const char *name;
+    float title = 30;
     if (who == KAREN_SPEAKER) {
         portrait = art->ui[UI_KAREN];
         // The packed OBB uses a power-of-two texture. Restore the 242:147 atlas crop.
         bounds = (Rectangle){74,515,192,117};
         name = "Karen";
+    } else if (who > KAREN_SPEAKER) {
+        bounds = (Rectangle){74,459,192,192};
+        switch (who) {
+        case FORTUNE_TENT_SPEAKER:
+            portrait = art->ui[UI_FORTUNE_TELLER];
+            bounds = (Rectangle){86,451,168,192};
+            name = "Fortune Teller";
+            title = 23;
+            break;
+        case JENKINS_SPEAKER:
+            portrait = art->ui[line->face == FACE_HAPPY ? UI_JENKINS_HAPPY : UI_JENKINS];
+            bounds = (Rectangle){122,459,96,192};
+            name = "Old Man Jenkins";
+            title = 20;
+            break;
+        case ANGLER_SPEAKER:
+            portrait = art->ui[UI_ANGLER];
+            bounds = (Rectangle){170-96*.77f,459,192*.77f,192};
+            name = "Angler Fish";
+            title = 26;
+            break;
+        case SLASHER_SPEAKER:
+            portrait = art->ui[UI_SLASHER];
+            bounds = (Rectangle){170-96*.65f,459,192*.65f,192};
+            name = "Slasher McGee";
+            title = 22;
+            break;
+        case RUSTY_SPEAKER:
+            portrait = art->rusty_portrait;
+            bounds = (Rectangle){98,459,144,192};
+            name = "Rusty Rickets";
+            title = 24;
+            break;
+        case RYE_SPEAKER:
+            portrait = art->ui[UI_RUSTY_ON_RYE];
+            bounds = (Rectangle){90,548-80.f*portrait.height/portrait.width,160,160.f*portrait.height/portrait.width};
+            name = "Rusty on Rye";
+            title = 24;
+            break;
+        case CASPER_SPEAKER:
+            portrait = art->cast->casper_portrait.texture;
+            name = "Ghost";
+            break;
+        default: return;
+        }
     } else {
         portrait = line->face == FACE_NORMAL ? art->people[who] : art->expressions[who][line->face-1];
         // Restore the full figure proportions used in the task journal.
@@ -55,10 +104,10 @@ static void speech(const Ui *ui, const StoryLine *line)
         bounds = (Rectangle){170-96*aspect,459,192*aspect,192};
         name = resident_names[who];
     }
-    DrawTexturePro(portrait,(Rectangle){0,0,portrait.width,portrait.height},
+    DrawTexturePro(portrait,(Rectangle){0,0,portrait.width,who == CASPER_SPEAKER ? -portrait.height : portrait.height},
                    bounds,(Vector2){0},0,WHITE);
     ui_plank(ui,(Rectangle){78,639,184,48});
-    ui_text(ui,art->title,name,(Vector2){170,662},30,UI_HONEY);
+    ui_text(ui,art->title,name,(Vector2){170,662},title,UI_HONEY);
 
     Rectangle box = {274,512,702,168};
     DrawRectangleRounded(box,.22f,12,UI_CREAM);
@@ -85,7 +134,7 @@ void dialogue_panel(Ui *ui)
     Rectangle panel = {64,490,1152,212};
     ui_block(ui,panel);
     ui_panel(ui,panel);
-    if (ui->draw) speech(ui,line);
+    if (ui->draw) dialogue_speech(ui,line);
 
     const char *advance = story_line(scene,index+1) ? "Next" : "Finish";
     ui_bar_button(ui,UI_GREEN,(Rectangle){994,523,198,66},NULL,(Action){ACT_TALK_NEXT,0},true);

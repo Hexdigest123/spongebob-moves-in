@@ -4,7 +4,7 @@
 #include "core/haunts.h"
 #include "core/season.h"
 
-// HEX-304. Saved positions, including the three wishes awaiting their art.
+// HEX-304. Saved positions: append new rows, even for an earlier scene.
 enum {
     H_SHOP, H_MUSTARD, H_SEANCE, H_SITE, H_SUPPLIES, H_COOK, H_FIRST, H_CASPER,
     H_SAUCE, H_PATCH, H_TREE1, H_TREE2, H_HOUSE, H_BURGERS, H_SLASHER, H_CLOCK,
@@ -14,11 +14,13 @@ enum {
 enum { H_SUMMON, H_CREEP, H_EGYPTIAN, H_TASKS };
 enum {
     HP_PATCH, HP_TREE1, HP_TREE2, HP_HOUSE, HP_PUMPKIN, HP_BOAT, HP_GRAVE1, HP_GRAVE2,
-    HP_GRAVE3, HP_POLE, HP_SHIP, HP_CAULDRON, HP_ROCK, HP_OUTHOUSE, HP_SPOOKY, H_REWARDS
+    HP_GRAVE3, HP_POLE, HP_SHIP, HP_CAULDRON, HP_ROCK, HP_OUTHOUSE, HP_SPOOKY,
+    HP_CLOCK, HP_TENT, HP_SCARECROW, H_REWARDS
 };
 extern const SeasonTask halloween_tasks[H_TASKS];
 extern const SeasonGoal halloween_goals[H_GOALS];
 extern const SeasonReward halloween_rewards[H_REWARDS];
+extern const int halloween_track[H_REWARDS]; // Saved reward indices in display order
 
 // Event-only orders. No saved Food, Resident or production slot numbers.
 typedef enum {
@@ -27,10 +29,8 @@ typedef enum {
 } HalloweenOrder;
 typedef struct { const char *name; int did, seconds, coins, xp, quantity; } HalloweenRecipe;
 extern const HalloweenRecipe halloween_menu[H_ORDERS];
-// The five ghost numbers are HauntKind. Rusty cooks at the door.
-enum { H_JENKINS_GUEST = HAUNT_KINDS, H_ANGLER_GUEST, H_SLASHER_GUEST, H_GUESTS };
-
 void halloween_rules(FirstDay *day, int today, SeasonChange change);
+void halloween_deliver(FirstDay *day);
 bool halloween_valid(const FirstDay *day);
 bool halloween_run(FirstDay *day, int ticks);
 bool halloween_recipe(const FirstDay *day); // Learned on placing 9035, retained every year

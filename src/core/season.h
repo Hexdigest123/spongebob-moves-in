@@ -52,7 +52,7 @@ typedef struct {
     int tasks[GOAL_JOBS]; // Task + 1
     int outfit;           // Outfit + 1, earned when the goal is done
     Payout reward;
-    int prize;            // For GOAL_PRIZE: the decoration's place on the track + 1
+    int prize;            // For GOAL_PRIZE: the decoration's saved reward index + 1
     // What the goal needs: everyone in cast, this building, and those its jobs are in. If something is missing
     // when the story gets there, the goal is left out for good. A run of goals with the same needs stays or goes
     // as a whole. Never for GOAL_PLACE. People with a job who aren't in cast are waited for.
@@ -75,7 +75,7 @@ typedef struct {
     int resident;         // Has to live here before it starts.
     const SeasonTask *tasks;
     const SeasonGoal *goals;
-    const SeasonReward *rewards; // Rising
+    const SeasonReward *rewards; // Saved key order, independent of display order
     int task_count, goal_count, reward_count;
     // The building: seconds to load one piece, how many it holds and what each one pays.
     // With load_limit zero it can still host jobs, but makes neither currency nor rent.
@@ -91,6 +91,8 @@ typedef struct {
     // event, SAME includes repeated dates and clock changes, ENDED runs before removal and
     // automatic claims. The event is still running in all three. Don't call season_date here.
     void (*rules)(FirstDay *day, int today, SeasonChange change);
+    // Retry prizes outside the track, even while a later season is running.
+    void (*deliver)(FirstDay *day);
 } SeasonDef;
 extern const SeasonDef season_defs[SEASON_COUNT];
 enum { SEASON_TOP = 10000 }; // The counter stops here, as supplied.

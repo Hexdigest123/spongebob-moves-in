@@ -207,10 +207,10 @@ static void sandbox_seasons(void)
     }
     press(277,520,ACT_BLOCK);
     const SeasonPage october = season_pages[1];
-    CHECK(october.count == 17 && season_sheets(1) == 3);
+    CHECK(october.count == 24 && season_sheets(1) == 3);
     for (int i = 0; i < october.count; ++i) {
         if (!(i%8)) press(1055,660,ACT_SEASON_SHEET);
-        int x = i == 16 ? 640 : 277+242*(i%4);
+        int x = 277+242*(i%4);
         press(x,i%8 < 4 ? 300 : 520,ACT_PICK);
         if (i & 1) editor_action(&game,(Action){ACT_FLIP,0});
         place(october.kinds[i],4*(i%8),5+4*(i/8));

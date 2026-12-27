@@ -51,8 +51,6 @@ static bool stands(const FirstDay *day, int place)
 
 static bool fits(const FirstDay *day, const SeasonGoal *goal)
 {
-    // Keep an unavailable decoration's goal number stable until its reward ships.
-    if (goal->type == GOAL_PRIZE && !goal->prize) return false;
     if (!stands(day,goal->building)) return false;
     for (int who = 0; who < RESIDENT_COUNT; ++who)
         if ((goal->cast & CAST(who)) && !day_present(day,who)) return false;
@@ -147,10 +145,12 @@ static void hand_over(FirstDay *day)
         s->owed[s->id] |= due;
         s->claimed |= (int)due;
     }
-    for (int id = NO_SEASON+1; id < SEASON_COUNT; ++id)
+    for (int id = NO_SEASON+1; id < SEASON_COUNT; ++id) {
+        if (season_defs[id].deliver) season_defs[id].deliver(day);
         for (int i = 0; s->owed[id] >> i; ++i)
             if (((s->owed[id] >> i) & 1u) && hand_out(day,&season_defs[id].rewards[i]))
                 s->owed[id] &= ~(UINT32_C(1) << i);
+    }
 }
 
 static void finish(FirstDay *day)
@@ -651,8 +651,6 @@ bool season_valid(const FirstDay *day)
     if (!def || !daily_date(s->opened) || s->opened%10000 != def->opens || !day_present(day,def->resident) ||
         (unsigned)s->over > 1 || (unsigned)s->told > 1 || (unsigned)s->placed > 1 ||
         s->count < 0 || s->count > SEASON_TOP || (unsigned)s->goal > (unsigned)def->goal_count) return false;
-    if (s->goal < def->goal_count && def->goals[s->goal].type == GOAL_PRIZE && !def->goals[s->goal].prize)
-        return false;
     uint32_t due = reached(def,s->count), claimed = (uint32_t)s->claimed;
     if (s->claimed < 0 || (claimed & ~due) || (s->over && claimed != due)) return false;
     for (int id = 0; id < SEASON_KINDS; ++id) {

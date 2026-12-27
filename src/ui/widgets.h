@@ -6,6 +6,7 @@
 #define TOWN_UI_WIDGETS_H
 
 #include "game.h"
+#include "dialogue.h"
 #include "render/hunt.h"
 
 typedef struct {
@@ -105,6 +106,7 @@ void task_panel(Ui *ui);
 Action ui_producer_target(const Game *g, int food, int *seconds);
 bool task_branch_target(const Game *g, int index);
 void dialogue_panel(Ui *ui);
+void dialogue_speech(const Ui *ui, const StoryLine *line);
 void level_panel(Ui *ui);
 void passport_panel(Ui *ui);
 void daily_panel(Ui *ui);

@@ -21,5 +21,6 @@ const bool prize_kinds[MAX_KINDS] = {
     [PUMPKIN_PATCH] = true, [SCARY_TREE_1] = true, [SCARY_TREE_2] = true, [HAUNTED_HOUSE] = true,
     [BLACK_PUMPKIN] = true, [OLD_BOATMOBILE] = true, [GRAVESTONE_1] = true, [GRAVESTONE_2] = true,
     [GRAVESTONE_3] = true, [SKULL_POLE] = true, [SUNKEN_SHIP] = true, [WITCH_CAULDRON] = true,
-    [SKULL_ROCK] = true, [HAUNTED_OUTHOUSE] = true, [SPOOKY_HOUSE] = true, [HAUNTED_FISH_HOUSE] = true
+    [SKULL_ROCK] = true, [HAUNTED_OUTHOUSE] = true, [SPOOKY_HOUSE] = true, [HAUNTED_FISH_HOUSE] = true,
+    [CLOCK_TOWER] = true, [FORTUNE_TENT] = true, [SCARECROW] = true, [FORTUNE_TABLE] = true
 };

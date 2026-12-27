@@ -607,6 +607,12 @@ static bool covered(const Game *g, const LightScene *scene, Sprite s, const Art 
             Rectangle stan = stan_box(g);
             if (stan.y+stan.height > base && CheckCollisionPointRec(p,stan)) return true;
         }
+        for (int i = 0; i < haunt_count(g); ++i) {
+            const Haunt h = haunt_at(g,i);
+            if (h.kind < HAUNT_KINDS || h.opacity <= 0 || haunt_foot(g,&h).y <= base) continue;
+            if (CheckCollisionPointRec(p,haunt_box(g,&h)) || CheckCollisionPointRec(p,haunt_dish_box(g,art,i)))
+                return true;
+        }
         for (int i = 0; i < RESIDENT_COUNT; ++i) {
             if (!day_present(&g->day,i) || day_away(&g->day,i) || g->day.visits[i] > 0) continue;
             Rectangle body = resident_box(g,i);
@@ -1015,18 +1021,27 @@ static void site_ink(const Game *g, const Art *art, const LightScene *scene, Spr
 // The street has the ghosts see-through, darkened by the sky. Lay their own
 // colors over that, so what shines behind them still shows, and add a rim in
 // the green that's painted around their houses. A dish catches some of it.
-static void ghost_glow(const Game *g, const Art *art, HomeView homes, float lit)
+static void ghost_glow(const Game *g, const Art *art, HomeView homes, float lit, float night, float z)
 {
     const Color rim = {92,247,112,255}, body = {226,244,255,255};
     const Color dish = ColorLerp(WHITE,(Color){170,208,196,255},lit);
     for (int i = 0; i < haunt_count(g); ++i) {
         const Haunt h = haunt_at(g,i);
+        if (h.kind >= HAUNT_KINDS && h.kind != H_ANGLER_GUEST) continue;
         if (h.opacity <= 0 || !CheckCollisionRecs(haunt_reach(g,&h),view_bounds())) continue;
         const float power = h.opacity*lit;
         begin_mask(art);
         draw_haunt_blockers(g,art,homes,i);
         end_mask();
         begin_spill();
+        if (h.kind == H_ANGLER_GUEST) {
+            Vector2 lamp = angler_lamp(g,art,&h);
+            spill(art,lamp,28*z,28*z,(Color){112,251,200,255},.48f*night*h.opacity);
+            spill(art,lamp,10*z,10*z,(Color){247,255,162,255},night*h.opacity);
+            EndBlendMode();
+            unmask_light();
+            continue;
+        }
         draw_haunt_aura(g,art,&h,Fade(rim,.55f*power));
         EndBlendMode();
         draw_haunt(g,art,&h,Fade(body,.55f*power));
@@ -1040,6 +1055,7 @@ static void ghost_ground(const Game *g, const Art *art, float lit, float z)
 {
     for (int i = 0; i < haunt_count(g); ++i) {
         const Haunt h = haunt_at(g,i);
+        if (h.kind >= HAUNT_KINDS) continue;
         ground_spill(art,haunt_foot(g,&h),74*z,(Color){92,247,112,255},.3f*lit*h.opacity);
     }
 }
@@ -1098,7 +1114,7 @@ void draw_scene_lighting(const Game *g, const Art *art, HomeView homes)
         if (outing) outing_bulbs(g,art,&scene,s,time);
     }
     if (masked != none) unmask_light();
-    ghost_glow(g,art,homes,haunting);
+    ghost_glow(g,art,homes,haunting,night,z);
     begin_spill();
     for (size_t i = first; i < count; ++i)
         if (source_sprite(&scene,i,&s) && !s.preview) illuminate(g,art,&scene,s,night,z,time,SOFT_LIGHT);

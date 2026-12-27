@@ -13,6 +13,8 @@ Texture2D haunt_dish(const Game *g, const Art *art, int index);
 bool haunts_init(Cast *cast);
 void haunts_free(Cast *cast);
 void pose_haunts(const Game *g, const Art *art); // Called by pose_actors.
+void slasher_meal(const RigData *r, RigMatrix *pose, float f, bool drink, bool left);
+Vector2 angler_lamp(const Game *g, const Art *art, const Haunt *h);
 
 Vector2 haunt_foot(const Game *g, const Haunt *h); // The point on the ground below the figure.
 Rectangle haunt_box(const Game *g, const Haunt *h); // The body, for clicks and signs.

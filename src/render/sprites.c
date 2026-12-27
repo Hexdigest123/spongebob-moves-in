@@ -68,6 +68,12 @@ static const char *const ui_paths[UI_COUNT] = {
     [UI_CASTLE] = "desktop/sand-castle.png",
     [UI_STADIUM] = "desktop/sand-stadium.png",
     [UI_KAREN] = "characters/karen/obb/portraits/Portrait_Karen.png",
+    [UI_FORTUNE_TELLER] = "shared/frames/obj_portraits/FortuneTellersTent_Portrait.png",
+    [UI_JENKINS] = "characters/hillbilly-fish/obb/portraits/Portrait_HillBilly.png",
+    [UI_JENKINS_HAPPY] = "characters/hillbilly-fish/obb/portraits/Portrait_HillBilly_Excited.png",
+    [UI_ANGLER] = "characters/angler-fish/obb/portraits/Portrait_AnglerFish.png",
+    [UI_SLASHER] = "characters/slasher-mcgee/obb/portraits/PortraitSlasherMcGee.png",
+    [UI_RUSTY_ON_RYE] = "shared/frames/debrisdeco/RustyOnRye.png",
     [UI_TIMER] = "shared/frames/SpongebobUI/TimerIcon.png",
     [UI_INVENTORY] = "desktop/hud-pantry.png",
     [UI_WISH] = "shared/frames/SpongebobUI/wish_cloud.png",
@@ -651,15 +657,29 @@ static void load_cast(Art *art, LoadReport *report)
         upload(&art->mirror,&mirror,false,glass,report);
     } else if (mirror.data) ++report->failed;
     UnloadImage(mirror);
-    static const char *const ghosts[HAUNT_KINDS] = {
+    static const char *const guests[H_GUESTS] = {
         [HAUNT_RUSTY] = "characters/rusty-rickets/parts/RustyRickets_Bare.png",
         [HAUNT_CASPER] = "characters/evil-casper-ghost/parts/EvilCasperGhost_Bare.png",
         [HAUNT_CYCLOPS] = "characters/cyclops-ghost/parts/CyclopsGhost_Bare.png",
         [HAUNT_GARGOYLE] = "characters/gargoyle-ghost/parts/GargoyleGhost_Bare.png",
         [HAUNT_GODZILLA] = "characters/godzilla-ghost/parts/GodzillaGhost_Bare.png",
-        [HAUNT_GOOBER] = "characters/goober-ghost/parts/GooberGhost_Bare.png"
+        [HAUNT_GOOBER] = "characters/goober-ghost/parts/GooberGhost_Bare.png",
+        [H_JENKINS_GUEST] = "characters/hillbilly-fish/parts/HillBilly_Bare.png",
+        [H_ANGLER_GUEST] = "characters/angler-fish/parts/AnglerFish_Bare.png",
+        [H_SLASHER_GUEST] = "characters/slasher-mcgee/parts/SlasherMcGee_Bare.png"
     };
-    for (int i = 0; i < HAUNT_KINDS; ++i) load_texture(&cast->haunt_skin[i],NULL,ghosts[i],false,report);
+    for (int i = 0; i < H_GUESTS; ++i) load_texture(&cast->haunt_skin[i],NULL,guests[i],false,report);
+    // The catalog has no Portrait_EvilCasperGhost_Angry. Keep his expression
+    // independent of whether the street is visible during the scene.
+    cast->casper_portrait = LoadRenderTexture(384,384);
+    if (IsRenderTextureValid(cast->casper_portrait) && cast->haunt_skin[HAUNT_CASPER].id) {
+        RigMatrix pose[48];
+        const RigData *ghost = &cast->haunts[HAUNT_CASPER];
+        rig_sample(ghost,2,0,pose);
+        pose_sheet(ghost,pose,cast->haunt_skin[HAUNT_CASPER],cast->cutout,cast->casper_portrait,
+                   (Vector2){192,360},(Vector2){50,-50});
+        SetTextureFilter(cast->casper_portrait.texture,TEXTURE_FILTER_BILINEAR);
+    } else ++report->failed;
     load_texture(&art->rusty_portrait,NULL,"characters/rusty-rickets/obb/portraits/Portrait_RustyRickets.png",false,report);
     const char *prop = "characters/plankton/obb/props/Plankton_props.png";
     Image drum = load_image(prop,report);
@@ -698,7 +718,12 @@ static void load_font(Font *out, const char *file, int size, LoadReport *report)
         if (c != '|') codepoints[n++] = c;
     codepoints[n++] = 0x00d7;
     codepoints[n++] = 0x00b0;
+    codepoints[n++] = 0x00e9;
+    codepoints[n++] = 0x2013;
+    codepoints[n++] = 0x2014;
     codepoints[n++] = 0x2019;
+    codepoints[n++] = 0x201c;
+    codepoints[n++] = 0x201d;
     codepoints[n++] = 0x2026;
 
     char path[PATH_MAX_LEN];
