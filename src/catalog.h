@@ -22,12 +22,16 @@ typedef enum {
     APPLE_TREE, ORANGE_TREE, LEMON_TREE, LIME_TREE, KELPSHAKE,
     TICKI_SIGN = 96, FLOWER_POT, PERFUME_SHOP, CIVILIAN_HOME,
     CIVILIAN_TOWER, CIVILIAN_BEND, CIVILIAN_TERRACE, CIVILIAN_PIER, FESTIVAL_PENNANTS,
-    FRANK_HOME, MARTHA_HOME, TOMMY_HOME, KIND_COUNT
+    FRANK_HOME, MARTHA_HOME, TOMMY_HOME,
+    DECK_BUCKET, DECK_ROPE, DECK_BARREL, DECK_CRATE, DECK_OLD_CRATE,
+    DECK_DRUM, DECK_LARGE_CRATE, DECK_BARRELS, DECK_CARGO, DECK_STACK, KIND_COUNT
 } Kind;
 // Append new civilian elevations together; all share a 2x2 foundation.
 enum { CIVILIAN_LAST = CIVILIAN_PIER, CIVILIAN_STYLES = CIVILIAN_LAST-CIVILIAN_HOME+1 };
 static inline bool civilian_house_kind(int kind) { return kind >= CIVILIAN_HOME && kind <= CIVILIAN_LAST; }
 static inline bool orchard_kind(int kind) { return kind >= APPLE_TREE && kind <= LIME_TREE; }
+// Debris.csv DIDs 2300-2309 in order. They only lie on new boardwalk sections.
+static inline bool deck_debris(int kind) { return kind >= DECK_BUCKET && kind <= DECK_STACK; }
 
 enum { DECOR_TAB = 3, NIGHT_TAB, LANDMARKS_TAB, BEACH_TAB, TAB_COUNT };
 enum { ORIGINAL_TAB_SIZE = 8, TAB_SIZE = 9, BUILDABLE_COUNT = 32 };

@@ -1,5 +1,6 @@
 #include "ui/widgets.h"
 #include "city_menu.h"
+#include "core/boardwalk.h"
 #include "core/level.h"
 
 #include <inttypes.h>
@@ -931,17 +932,32 @@ static void land_details(Ui *ui, Rectangle box, bool owned, bool caution)
     if (ui->draw) {
         ui_panel(ui,(Rectangle){box.x,y+16,box.width,box.height-16});
         ui_plank(ui,(Rectangle){box.x+25,y,box.width-50,55});
-        const char *name = TextFormat("Parcel  %d, %d",g->land_plot.x,g->land_plot.y);
+        int section = boardwalk_section(g->city,g->land_plot);
+        const char *name = section ? TextFormat("Boardwalk  %d of %d",section,BOARDWALK_SECTIONS) :
+                                     TextFormat("Parcel  %d, %d",g->land_plot.x,g->land_plot.y);
         Font f = ui->art->title;
         ui_text(ui,f,name,(Vector2){x,y+26},ui_fit(f,name,32,box.width-78),UI_CREAM);
         inset(ui,(Rectangle){box.x+17,y+65,box.width-34,box.height-(owned || q.cost ? 146 : 85)},
               UI_SEA,UI_BARK);
         if (owned || !q.cost) {
-            caption(ui,owned ? "Your land   /   9 x 9 tiles" : "Choose a parcel that shares",
-                    x,y+91,292,24,UI_CREAM);
-            caption(ui,owned ? TextFormat("Next parcel: %d coins",city_price(city_purchases(g->city))) :
-                               "an edge with your land.",
-                    x,y+120,292,23,UI_AQUA);
+            const char *state = "Choose a parcel that shares", *note = "an edge with your land.";
+            switch (city_land_status(g->city,g->land_plot)) {
+            case LAND_OWNED:
+                state = "Your land   /   9 x 9 tiles";
+                note = TextFormat("Next parcel: %d coins",city_price(city_purchases(g->city)));
+                break;
+            case LAND_EARLY:
+                state = "Buy a parcel of sand first.";
+                note = "The boardwalk comes after.";
+                break;
+            case LAND_WATER:
+                state = "Water and its shore";
+                note = "are never for sale.";
+                break;
+            default: break;
+            }
+            caption(ui,state,x,y+91,292,24,UI_CREAM);
+            caption(ui,note,x,y+120,292,23,UI_AQUA);
         } else {
             const char *unit = q.balance == -1 || q.balance == 1 ? "coin" : "coins";
             const char *balance = q.balance < 0 ? TextFormat("Need %d more %s",-q.balance,unit) :

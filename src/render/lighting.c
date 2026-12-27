@@ -154,7 +154,7 @@ static const Pane panes[KIND_COUNT][4] = {
 
 // Same reference grid as the front. The party uses this same porthole.
 static const Pane rear_panes[KIND_COUNT][4] = {
-    [PINEAPPLE]      = {{91,134,13,7},{61,176,10,8}},
+    [PINEAPPLE]      = {{91,134,13,7},{61,176,9,6}},
     [MOAI]           = {{107,120,11,10}},
     [TREEDOME]       = {{114,103,105,102}},
     [ANCHOR_HOME]    = {{162,202,7,9},{93,135,7,9},{98,170,5,6}},
@@ -164,17 +164,17 @@ static const Pane rear_panes[KIND_COUNT][4] = {
     [KRUSTY_KRAB]    = {{78,156,19,30},{138,138,4,7},{168,119,4,7}},
     [BAKERY]         = {{100,170,19,12}},
     [FLOWER_SHOP]    = {{38,175,18,19},{113,158,24,10}},
-    [JUICE_BAR]      = {{149,160,7,8}},
+    [JUICE_BAR]      = {{149,158,7,8}},
     [KELPSHAKE]      = {{69,83,14,9},{173,63,12,8},{169,175,12,9}},
-    [ICE_CREAM]      = {{50,154,22,18},{111,146,7,8}},
-    [MARKET]         = {{29,186,5,7},{52,195,5,7},{75,203,5,7},{107,204,3,7}},
+    [ICE_CREAM]      = {{50,154,22,18},{111,146,4,6}},
+    [MARKET]         = {{29,186,5,7},{52,195,5,7},{75,203,5,7},{108,204,5,7}},
     [BOATING_SCHOOL] = {{116,167,6,8},{186,136,6,8},{52,110,3,3}},
     [LIGHTHOUSE]     = {{105,48,42,10},{169,82,7,4},{55,112,6,4}},
     [HOSPITAL]       = {{34,111,5,5},{158,64,7,7},{82,194,5,6},{109,197,5,6}},
     [POLICE_STATION] = {{47,128,7,10},{105,141,7,10}},
     [GYM]            = {{187,148,5,8},{119,191,5,8}},
     [JAIL]           = {{93,104,7,5},{147,126,6,5},{180,94,6,5}},
-    [MUSEUM]         = {{119,169,6,6},{97,160,6,6}},
+    [MUSEUM]         = {{119,169,6,6},{97,160,6,6},{71,155,6,6}},
     [DAVE_HOME]      = {{145,93,13,6},{135,143,10,5}},
     [JUDY_HOME]      = {{145,93,13,6},{135,143,10,5}},
     [HARRY_HOME]     = {{64,110,11,8},{168,187,10,8}},
@@ -474,6 +474,8 @@ static bool covered(const Game *g, const LightScene *scene, Sprite s, const Art 
             if (body.y+body.height > base && CheckCollisionPointRec(p,body) && !resident_foreground(g,i))
                 return true;
         }
+        SceneryHit crate;
+        if (pick_clutter(g,art,p,&crate) && clutter_depth(crate) > s.depth) return true;
     }
     for (size_t j = scene->homes.count; j > 0; --j) {
         HomeSprite other = scene->homes.items[j-1];

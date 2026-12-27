@@ -160,6 +160,7 @@ static const char *place_problem(PlaceResult result)
     case PLACE_PATH: return "A path is in the way";
     case PLACE_FULL: return "The town is full";
     case PLACE_INVALID: return "Can't be placed";
+    case PLACE_PLANKS: return "Plots and trees need sand, not planks";
     case PLACE_OK: break;
     }
     return NULL;
@@ -190,7 +191,8 @@ static void place_bar(Ui *ui)
                 for (int x = 0; x < f.w; ++x) {
                     Cell c = {g->preview.x+x,g->preview.y+y};
                     if (!town_inside(c) && city_obstacle(g->city,c))
-                        line = "Clear the plants or rocks here first";
+                        line = deck_debris(city_root_kind(g->city,c)) ? "Clear the crates and barrels here first" :
+                                                                       "Clear the plants or rocks here first";
                 }
             for (int i = 0; i < FIND_COUNT; ++i) {
                 Cell c = find_cell(&g->day.finds.item[i]);

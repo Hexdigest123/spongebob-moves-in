@@ -7,6 +7,8 @@
  * show seams at any zoom. The texture rectangle maps TL -> top, TR -> right,
  * BR -> bottom, BL -> left, i.e. texture u follows grid +x and v follows grid +y. */
 #include "render/scenery.h"
+#include "render/boardwalk.h"
+#include "render/ground.h"
 #include "render/homes.h"
 #include "core/scenery.h"
 #include "core/terrain.h"
@@ -17,21 +19,12 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* Path tiles carry a slightly lighter sand (246,226,205) than sand.png
- * (238,222,197); this multiply tint makes the two meet without a visible box. */
-static const Color PATH_TINT = {247, 250, 245, 255};
-
 /* Light boundary width in edge-texture pixels at the cell corners, used to fill
  * the small gap where two boundary strips meet at a town corner. */
 #define CORNER_PATCH (6.0f / 128.0f)
 
 /* Orientation flags: swap local s/t, then mirror u and/or v. */
 enum { O_SWAP = 1, O_FLIP_U = 2, O_FLIP_V = 4 };
-
-typedef struct {
-    Vector2 origin, ex, ey; // Screen position of grid point (gx,gy) = origin + ex*gx + ey*gy.
-    Cell offset; // World cell at the local projection origin.
-} Basis;
 
 // A City may have a snapshot of the original parcels. The live town always
 // wins within that square, including on the inside of a cross-border road.
@@ -40,10 +33,17 @@ static bool expanded(const Game *g)
     return g->mode == STORY && g->city;
 }
 
-static bool land(const Game *g, Cell c)
+static bool land(const Game *g, const Strip *strip, Cell c)
 {
     if (town_inside(c)) return g->mode != STORY || day_owned(&g->day,c);
+    if (boardwalk_deck(strip,c)) return boardwalk_owned(strip,c);
     return expanded(g) && city_owned(g->city,c);
+}
+
+// Sand ends in a pale rim at bought land and at every plank.
+static bool rimmed(const Game *g, const Strip *strip, Cell c)
+{
+    return boardwalk_deck(strip,c) || land(g,strip,c);
 }
 
 static bool paved(const Game *g, Cell c)
@@ -52,12 +52,18 @@ static bool paved(const Game *g, Cell c)
     return expanded(g) && city_paved(g->city,c);
 }
 
+// The only side of the planks that touches land is their west.
+static bool planks_east(const Game *g, Cell c)
+{
+    return city_ground(g->city,(Cell){c.x+1,c.y}) == GROUND_PLANKS;
+}
+
 int landscape_path_mask(const Game *g, Cell c)
 {
     if (!expanded(g)) return town_path_mask(&g->town,c);
     return (c.x > INT_MIN && paved(g,(Cell){c.x-1,c.y}) ? 1 : 0)
          | (c.y < INT_MAX && paved(g,(Cell){c.x,c.y+1}) ? 2 : 0)
-         | (c.x < INT_MAX && paved(g,(Cell){c.x+1,c.y}) ? 4 : 0)
+         | (c.x < INT_MAX && (paved(g,(Cell){c.x+1,c.y}) || planks_east(g,c)) ? 4 : 0)
          | (c.y > INT_MIN && paved(g,(Cell){c.x,c.y-1}) ? 8 : 0);
 }
 
@@ -77,12 +83,6 @@ bool landscape_center(TownCamera camera, Cell *c)
            c->y >= INT_MIN+512 && c->y <= INT_MAX-512;
 }
 
-static Vector2 grid_point(const Basis *b, float gx, float gy)
-{
-    return (Vector2){b->origin.x + b->ex.x * gx + b->ey.x * gy,
-                     b->origin.y + b->ex.y * gx + b->ey.y * gy};
-}
-
 static float fraction(uint32_t bits)
 {
     return (bits & 255u) / 255.0f;
@@ -90,7 +90,7 @@ static float fraction(uint32_t bits)
 
 // Broad, bent bands of warm sand and cooler hollows. Evaluate in world space
 // at the shared vertices, including the road shoulders and parcel trim.
-static Color sand_light(float x, float y, Color tint)
+Color sand_light(float x, float y, Color tint)
 {
     float along = x - y, across = x + y;
     float drift = sinf(.53f * across + 1.65f * sinf(.34f * along));
@@ -157,10 +157,11 @@ static void full_cell(const Basis *b, Texture2D tex, Color tint, int x, int y, i
               (Vector2){0.0f, 0.0f}, (Vector2){1.0f, 1.0f});
 }
 
-static void draw_cell(const Basis *b, const Game *game, const Art *art, int x, int y)
+static void draw_cell(const Basis *b, const Game *game, const Art *art, const Strip *strip, int x, int y)
 {
     Cell cell = {x, y};
-    if (land(game, cell)) {
+    if (boardwalk_deck(strip, cell)) return; // Planks cover all of it.
+    if (land(game, strip, cell)) {
         if (paved(game,cell)) {
             int mask = landscape_path_mask(game,cell);
             full_cell(b, art->path[mask], PATH_TINT, x, y, 0);
@@ -174,8 +175,8 @@ static void draw_cell(const Basis *b, const Game *game, const Art *art, int x, i
     // touching sides form a concave corner in an expanded neighborhood.
     int dx = x % DAY_EDGE == 0 ? -1 : (x+1) % DAY_EDGE == 0 ? 1 : 0;
     int dy = y % DAY_EDGE == 0 ? -1 : (y+1) % DAY_EDGE == 0 ? 1 : 0;
-    bool side_x = dx && land(game, (Cell){x+dx,y});
-    bool side_y = dy && land(game, (Cell){x,y+dy});
+    bool side_x = dx && rimmed(game, strip, (Cell){x+dx,y});
+    bool side_y = dy && rimmed(game, strip, (Cell){x,y+dy});
     if (side_x && side_y) {
         full_cell(b, art->corner, WHITE, x, y, (dx > 0 ? O_FLIP_U : 0) | (dy > 0 ? O_FLIP_V : 0));
         return;
@@ -189,7 +190,7 @@ static void draw_cell(const Basis *b, const Game *game, const Art *art, int x, i
     }
 
     sand_cell(b, game, art->outskirts, cell);
-    if (dx && dy && land(game, (Cell){x+dx,y+dy})) {
+    if (dx && dy && rimmed(game, strip, (Cell){x+dx,y+dy})) {
         /* Diagonal neighbour of a town corner: fill the tiny notch where the two
          * boundary strips meet, sampled from the solid light corner of the
          * corner tile. */
@@ -228,7 +229,7 @@ static void ripple(Vector2 p, float radius, float bend)
     }
 }
 
-static Basis ground_basis(TownCamera camera, Cell center)
+Basis ground_basis(TownCamera camera, Cell center)
 {
     Basis b = {0};
     // Keep the original vertex arithmetic anywhere the old grid is visible.
@@ -250,6 +251,7 @@ void draw_landscape(const Game *game, const Art *art)
     Cell center;
     if (!landscape_center(game->camera,&center)) return;
     Basis b = ground_basis(game->camera,center);
+    const Strip strip = boardwalk_state(game);
     float z = zoom_scale(game->camera.zoom);
     float det = b.ex.x * b.ey.y - b.ex.y * b.ey.x;
     if (fabsf(det) < 1e-6f) return;
@@ -283,7 +285,7 @@ void draw_landscape(const Game *game, const Art *art)
             Vector2 c = grid_point(&b, (float)x, (float)y);
             if (c.x + hw < left || c.x - hw > right ||
                 c.y + hh < top || c.y - hh > bottom) continue;
-            draw_cell(&b, game, art, x+b.offset.x, y+b.offset.y);
+            draw_cell(&b, game, art, &strip, x+b.offset.x, y+b.offset.y);
         }
     }
     rlSetTexture(0);
@@ -298,6 +300,7 @@ void draw_landscape(const Game *game, const Art *art)
             if (p.x < view.x-hw || p.x > view.x+view.width+hw ||
                 p.y < view.y-hh || p.y > view.y+view.height+hh) continue;
             Cell cell = {x+b.offset.x,y+b.offset.y};
+            if (boardwalk_near(&strip,cell)) continue;
             TerrainSample sample;
             bool exterior = exterior_sample(game,cell,&sample);
             uint32_t h = exterior ? sample.variant : cell_hash(cell.x-213,cell.y+67);
@@ -319,13 +322,33 @@ void draw_landscape(const Game *game, const Art *art)
     rlSetTexture(0);
 }
 
+// Crates, barrels and rope on the planks.
+static int clutter(const Game *game, const Art *art, Cell cell, SceneryHit *piece, bool pending)
+{
+    int kind = city_base_kind(game->city,cell);
+    if (kind < 0 || (!pending && city_cleared(game->city,cell,0)) ||
+        city_paved(game->city,cell) || city_at(game->city,cell)) return 0;
+    Texture2D tex = art->objects[kind];
+    if (!tex.id || tex.width <= 0 || tex.height <= 0) return 0;
+    Vector2 p = cell_screen(game->camera,cell.x,cell.y);
+    float w = catalog[kind].width*zoom_scale(game->camera.zoom), h = w*tex.height/tex.width;
+    Rectangle box = {p.x-w/2,p.y-h*catalog[kind].anchor,w,h};
+    *piece = (SceneryHit){cell,0,kind,box,false};
+    return 1;
+}
+
 // The signed terrain has one persistent obstacle per non-sand sample. Fit
 // the same sprite to a square for both drawing and selection, and
 // keep the fitted bounds (not the enclosing square) for alpha picking.
-static int exterior_plant(const Game *game, const Art *art, Cell cell, SceneryHit *piece, bool pending)
+static int exterior_plant(const Game *game, const Art *art, const Strip *strip, Cell cell,
+                          SceneryHit *piece, bool pending)
 {
+    if (boardwalk_near(strip,cell))
+        return boardwalk_deck(strip,cell) ? clutter(game,art,cell,piece,pending) : 0;
     TerrainSample sample;
     if (!exterior_sample(game,cell,&sample)) return 0;
+    // The City has no roots on the strip's water parcels. Beyond the bank the
+    // wild ones stand there just for show, as nobody can ever own them.
     int kind = terrain_plant(sample);
     if (kind < 0 || (!pending && city_cleared(game->city,cell,0)) ||
         city_paved(game->city,cell) || city_at(game->city,cell)) return 0;
@@ -393,7 +416,8 @@ static bool crowded(int x, int y, Kind kind, int roll)
 
 // Crowding and road clearance depend on the original main plant even when
 // only its companion survives. Apply individual removals last, in plant().
-static int cluster(const Game *game, const Art *art, Cell cell, SceneryHit pieces[2], bool drawing)
+static int cluster(const Game *game, const Art *art, const Strip *strip, Cell cell,
+                   SceneryHit pieces[2], bool drawing)
 {
     // Both sides of a boundary stay visible until impact. Picking and
     // persistence reflect the confirmed transaction immediately.
@@ -405,7 +429,7 @@ static int cluster(const Game *game, const Art *art, Cell cell, SceneryHit piece
         if (col >= 0 && col < CAKE_SIDE && row >= 0 && row < CAKE_SIDE)
             pending = a->parts[row][col];
     }
-    if (expanded(game) && !town_inside(cell)) return exterior_plant(game,art,cell,pieces,pending & 1);
+    if (expanded(game) && !town_inside(cell)) return exterior_plant(game,art,strip,cell,pieces,pending & 1);
     int x = cell.x, y = cell.y;
     if (town_inside(cell) && game->town.paths[y][x]) return 0;
     if (game->day.work[SANDY].phase == WORK_SPAR && game->walkers[SPONGEBOB].spar_reserved) {
@@ -416,7 +440,7 @@ static int cluster(const Game *game, const Art *art, Cell cell, SceneryHit piece
     uint32_t h = root_hash(x, y);
     int roll = (int)(h % 1000);
     if (roll >= WILD_END) return 0;
-    if (land(game,cell) && (roll < REEF_END || roll >= OWNED_END)) return 0;
+    if (land(game,strip,cell) && (roll < REEF_END || roll >= OWNED_END)) return 0;
     // The Town occupancy mask covers the fixed slots. A civilian site or
     // home can hide both parts of a classic root, even during a cake toss.
     if (expanded(game) && city_at(game->city,cell)) return 0;
@@ -455,10 +479,11 @@ static int cluster(const Game *game, const Art *art, Cell cell, SceneryHit piece
 
 bool scenery_piece(const Game *game, const Art *art, Cell cell, int part, SceneryHit *hit)
 {
-    if (game->mode != STORY || part < 0 || part > 1 || !land(game,cell) ||
+    const Strip strip = boardwalk_state(game);
+    if (game->mode != STORY || part < 0 || part > 1 || !land(game,&strip,cell) ||
         (town_inside(cell) && town_at(&game->town,footprints,cell) >= 0)) return false;
     SceneryHit pieces[2];
-    int count = cluster(game, art, cell, pieces, false);
+    int count = cluster(game, art, &strip, cell, pieces, false);
     for (int i = 0; i < count; i++) {
         if (pieces[i].part != part) continue;
         if (hit) *hit = pieces[i];
@@ -476,6 +501,42 @@ static bool opaque(Image mask, SceneryHit piece, Vector2 point)
     if (x < 0 || y < 0 || x >= mask.width || y >= mask.height) return false;
     if (piece.mirror) x = mask.width - 1 - x;
     return GetImageColor(mask, x, y).a >= 48; // Same threshold as pick_object.
+}
+
+int boardwalk_clutter(const Game *game, const Art *art, Rectangle area, bool drawing, SceneryHit out[CLUTTER_MAX])
+{
+    const Strip strip = boardwalk_state(game);
+    Cell center;
+    if (!strip.reach || !landscape_center(game->camera,&center)) return 0;
+    // Count diagonals from the center: x+y runs down the screen and x-y to the
+    // right. The highest stack reaches almost five rows up from its root.
+    const Vector2 p = cell_screen(game->camera,center.x,center.y);
+    const float w = 32*zoom_scale(game->camera.zoom), h = w/2;
+    const int top = (int)floorf((area.y-p.y)/h)-1, low = (int)ceilf((area.y+area.height-p.y)/h)+5;
+    const int left = (int)floorf((area.x-p.x)/w)-1, right = (int)ceilf((area.x+area.width-p.x)/w)+1;
+    const int64_t x = (int64_t)strip.left-center.x, y = (int64_t)STRIP_TOP-center.y;
+    if (x-y+STRIP_DEEP <= left || x-y-STRIP_LONG >= right) return 0;
+    int count = 0;
+    for (int64_t row = x+y > top ? x+y : top; row <= low && row < x+y+STRIP_DEEP+STRIP_LONG-1; ++row)
+        for (int d = 0; d < STRIP_DEEP; ++d) {
+            const int64_t a = row-x-y-d, col = x+d-y-a;
+            if (a < 0 || a >= STRIP_LONG || col < left || col > right) continue;
+            SceneryHit piece[2];
+            if (cluster(game,art,&strip,(Cell){strip.left+d,STRIP_TOP+(int)a},piece,drawing) &&
+                CheckCollisionRecs(piece->box,area)) out[count++] = *piece;
+        }
+    return count;
+}
+
+bool pick_clutter(const Game *game, const Art *art, Vector2 point, SceneryHit *hit)
+{
+    SceneryHit pieces[CLUTTER_MAX];
+    for (int i = boardwalk_clutter(game,art,(Rectangle){point.x-1,point.y-1,2,2},false,pieces); i-- > 0;) {
+        if (!opaque(art->masks[pieces[i].kind],pieces[i],point)) continue;
+        if (hit) *hit = pieces[i];
+        return true;
+    }
+    return false;
 }
 
 // Unlike idle classic plants, an uncleared obstacle next to a new road
@@ -577,6 +638,7 @@ static bool visit_scenery(const Game *game, const Art *art, const Vector2 *point
     Cell center, at = {0};
     if (!landscape_center(game->camera,&center)) return false;
     Basis b = ground_basis(game->camera,center);
+    const Strip strip = boardwalk_state(game);
     float z = zoom_scale(game->camera.zoom);
     int rows = (int)ceilf(view.height / (32*z)) + 11;
     int columns = (int)ceilf(view.width / (64*z)) + 5;
@@ -596,14 +658,16 @@ static bool visit_scenery(const Game *game, const Art *art, const Vector2 *point
             int x = center.x + (row + col) / 2, y = center.y + (row - col) / 2;
             Cell cell = {x,y};
             if (town_inside(cell) && occupied[y][x]) continue;
+            const bool deck = boardwalk_deck(&strip,cell);
+            if (deck && !point) continue; // See boardwalk_clutter().
             SceneryHit pieces[2];
-            int count = cluster(game, art, cell, pieces, !point);
+            int count = cluster(game, art, &strip, cell, pieces, !point);
             for (int i = 0; i < count; i++) {
                 SceneryHit piece = pieces[point ? count - 1 - i : i];
                 if (point) {
                     if (!opaque(art->masks[piece.kind], piece, *point)) continue;
-                    if (expanded(game) && protected_tile(game,cell,at)) continue;
-                    if (!land(game,cell)) return false;
+                    if (expanded(game) && !deck && protected_tile(game,cell,at)) continue;
+                    if (!land(game,&strip,cell)) return false;
                     // Above the footprint, an opaque roof can still cover
                     // an otherwise selectable plant or brush sample.
                     if (pick_house(game,art,*point,NULL)) return false;

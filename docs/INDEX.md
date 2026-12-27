@@ -390,7 +390,8 @@ parcels. The first seven purchases cost 10, 50, 160, 240, 400, 700 and
 purchase 56 onward. Quest 40039 pays back the first 10 coins and grants
 25 XP once. Older 16-parcel towns keep all 12 purchases. Their next one
 costs 7,200. Buying early can delay Dave and the Bakery; the free
-Pineapple still pays rent.
+Pineapple still pays rent. Six parcels in the east are boardwalk sections
+instead of sand, and the ten around them are water and never for sale (HEX-283).
 
 The original 36×36 map and all new parcels share one view. Story sites,
 homes, shops, gardens, orchards, decorations and lights can span purchased
@@ -2107,6 +2108,51 @@ Check both sides of each gate, all 270 jobs, signed moves, both purchase
 orders against a twelfth shop and once-only harvests in
 `tests/{branches,shake_branch_save,counter_save,expansion,city_menu,production,pantry,signed_day,day,camera_sim}_test.c`.
 
+**Boardwalk (HEX-283):** Every City has a strip of six sections from the
+start, bought or not. Each is one 9×9 parcel in the same column C, at rows
+−1 to 4, numbered 1 to 6 from the north. Column C+1 at rows −2 to 5 and
+the parcels (C,−2) and (C,5) are water and shore and are never sold. C is
+the first column from 4 on where the town owns none of these 16 parcels.
+It is computed when a town is created, imported or loaded, and nothing
+the player can buy moves it. Sand that an older version sold there can,
+at the next load. The first section stores C in the save for good.
+
+A section needs an earlier land purchase and shares an edge with the
+town's land or another section. It costs what the next parcel of sand
+would and counts as a purchase. The Land panel calls it “Boardwalk 3 of 6”
+and says why a parcel has no price. Planks walk like a road. They take no
+asphalt, garden plots or fruit trees (`PLACE_PLANKS`). Everything else
+that fits may stand on them, or half on sand. A new section comes with
+the supplied debris instead of wild plants. Clear it with the usual jobs,
+brush or cake.
+
+Streets run up to the planks of an owned section and end before a locked
+one. Locked planks and their debris stay dim at night. Wild plants lie below
+everything else, but debris is solid: it stands among buildings and people
+in depth order. Nothing grows in the water or on its bank. Farther out, the
+water parcels show wild plants that nobody can pick or clear.
+
+| What to find | Path | Context |
+|---|---|---|
+| Strip, ground and land for sale | `src/core/{boardwalk.h,boardwalk.c,city.h,city.c,city_internal.h,city_route.c,town.h}`, `src/{story.c,render/walk.c,render/encounters.c}` | `city_boardwalk` returns the column, one bit per owned section and their count. `city_ground` is the one source for sand, planks, locked planks and water at a cell; `CityParcel.planks` caches it for `step_cost`. Residents ask `city_street` for asphalt or planks, civilians follow the step cost. `city_quote` prices sand and sections alike. `CityQuote.section` tells them apart and `city_land_status` says why a parcel has no price. |
+| Debris | `src/catalog.{h,c}` (`DECK_BUCKET` to `DECK_STACK`, `deck_debris`), `src/core/{boardwalk.c,day.c}`, `src/render/landscape.c`, `tools/boardwalk_layout.py`, `assets/moves-in/shared/frames/debrisdeco/valentines_debris{01..10}.png`, `docs/runtime-assets.tsv` | `Debris.csv` DIDs 2300–2309 and the 118 pieces on `DebrisPlacement.csv` slot DIDs 42–47. `city_root_kind` gives the piece at a cell, on locked sections too, and `city_base_kind` ignores clearing. Run `python3 -I tools/boardwalk_layout.py` with the full local import to check the six maps against the spreadsheets. The maps and the ten kind numbers are part of `BBCg`. `tests/boardwalk_test.c` pins both: update `FIRST_DEBRIS` when a kind goes in front of them, but never after a release with `BBCg`. |
+| Panels, placement and roads | `src/ui/{neighborhood,menus}.c`, `src/{editor.c,render/town.c}`, `packaging/controls.txt`, `docs/progression.html` | `boardwalk_section` gives the number in the title. The placement bar names crates or plants in the way. The Roads tool marks planks as blocked and says why. |
+| Planks, water and street ends | `src/render/{boardwalk.h,boardwalk.c,ground.h,landscape.c,art.h,sprites.c}`, `src/platform/loop.c`, `assets/moves-in/shared/frames/terrainsheet/boardwalk_{sand,sand2,interior,interior2,water}{,_dark}.png`, `assets/moves-in/shared/frames/terrainsheet/boardwalk_edge_{corner,plain,post,post_sand}.png`, `CMakeLists.txt`, `docs/runtime-assets.tsv` | `boardwalk_state` turns the City's strip into cells. Planks and water draw between the landscape and its scenery. Geometry is built once per parcel column. Every motion of the water turns a whole number of times per hour, where its clock wraps. The supplied shore tiles start with sand, so `draw_street_ends` carries each street across it. |
+| Debris among buildings and people | `src/render/{scenery.h,landscape.c,town.c,lighting.c}`, `src/ui/wishes.c` | `boardwalk_clutter` lists the pieces in view from back to front. `draw_town` merges them with lots, homes and walkers. At a tie they come after walkers and before lots. `pick_clutter` and the light masks follow the same order, so a click reaches whatever is drawn in front. |
+| Checks | `tests/{boardwalk,boardwalk_play,boardwalk_render}_test.c`, `CMakeLists.txt` | Rules: both purchase orders, sand from older versions, buildings across the shore, each kind of debris once with a reload in between, residents and civilians on planks, `BBCg` and damaged files. Play: buying, clearing and building through clicks and keys, and panel text at four window shapes. Render: pictures from a hidden window. Without a display CTest reports the last two as skipped. Review with `boardwalk_render_test --pictures FOLDER`, `--clip FOLDER`, `--measure` or `--time WIDTH HEIGHT`. |
+
+`BBCg` (HEX-283) starts with the first boardwalk section, with or without
+civilian homes. `src/core/city_save.c` keeps the `BBCf` layout and limits
+and inserts the column C as LE32 at layout offset 32, between the fifth
+plot word and the home count. It writes every count from the homes on,
+even when zero. Sections are ordinary parcel records at rows −1 to 4 of
+column C and keep their place in the purchase order. On load, the first one
+must find the strip at C given only the sand before it, and no sand may
+follow it onto the strip. Reject a file without any section, one that isn't
+connected, asphalt, plots or trees on planks and debris the section never
+had. Towns without a section keep writing `BBC2` to `BBCf` unchanged. A later
+version that they can reach should store 0 for the column.
+
 **Neighborhood Food Festival (HEX-588, HEX-585):** At 15 occupied civilian
 homes and 100 civilian meals, open City → Projects. A round costs nothing
 and has no deadline. The menu freezes at acceptance. Serve 12 qualifying
@@ -2353,7 +2399,8 @@ product 14. `Resources.csv` lists kelp as non-consumable with Reward Gold 38.
 | Street pursuit by the Krusty Krab | `src/render/{encounters.h,encounters.c,walk.c}`, `tests/encounters_test.c` | HEX-335, HEX-481–482 |
 | Man Ray’s awkward good deed | `src/render/{encounters.h,encounters.c,rig_mood.c}`, `tests/{good_deed,encounters}_test.c`, `docs/progression.html`, `CMakeLists.txt`. Uses the existing coin artwork. | [HEX-333](https://linear.app/hexdigest/issue/HEX-333) |
 | Jail, Visiting hours, Man Ray’s routine and BBED | `assets/moves-in/characters/man-ray/frames/building/Jail.png`, `src/core/{day.h,day.c,day_save.c,preferences.c,work.c}`, `src/{game.h,story.c,platform/input.c}`, `src/render/{walk,town}.c`, `src/ui/{jail.c,widgets.h,activities.c,lagoon.c,level.c,menus.c,neighborhood.c,passport.c,pickups.c,title.c,wishes.c,work.c}`, `tests/{manray,manray_walk,jail,preferences,day_save,gene}_test.c`, `CMakeLists.txt`, `docs/progression.html`, `packaging/controls.txt`. Source `assets/moves-in/source/obb/assets/Spreadsheets/export/{CharacterBuildings,ItemIdentities,Units,Wishtables,Tasks}.csv`, building 1002, unit 3010, table 17, task 120. Desktop: require an open Bakery, shorten the original day of construction to ten minutes and the six-hour visit to one hour. | [HEX-298](https://linear.app/hexdigest/issue/HEX-298) |
-| Full quarter turns, rear art and entrances | `assets/desktop/rear-views.png` · 6×6 cells, longest side 512 px, top-left aligned, adapted from the front sprites in `src/catalog.c` and desktop destination art. Order: `load_rear_views` in `src/render/sprites.c`; the tower is shared. `src/{game.h,catalog.h,editor.c,story.c,destination.c,platform/input.c}`, `src/core/{grid.c,save.c,town.h,day.c,day.h,day_save.c,streets.c,streets.h,destinations.c}`, `src/render/{art.h,town.c,walk.c,routines.c,encounters.c,school.c,lighting.c,lighting.h,shadows.c,shadows.h}`, `src/ui/{menus,widgets,decor,destination}.c`, `src/ui/widgets.h`, `tests/{core,editor,day,day_save,fields,destinations,lighting,picking,plankton,streets,commute,school}_test.c`. | HEX-422–429 |
+| Full quarter turns, rear art and entrances | `assets/desktop/rear-views.png` · 6×6 cells, longest side 512 px, top-left aligned, adapted from the front sprites in `src/catalog.c` and desktop destination art. Order: `load_rear_views` in `src/render/sprites.c`; the tower is shared. Every cell except 33, the Jellyfish Trap, is drawn or retouched by `tools/rear_repairs.py` (next row): change it there, not in the PNG. `src/{game.h,catalog.h,editor.c,story.c,destination.c,platform/input.c}`, `src/core/{grid.c,save.c,town.h,day.c,day.h,day_save.c,streets.c,streets.h,destinations.c}`, `src/render/{art.h,town.c,walk.c,routines.c,encounters.c,school.c,lighting.c,lighting.h,shadows.c,shadows.h}`, `src/ui/{menus,widgets,decor,destination}.c`, `src/ui/widgets.h`, `tests/{core,editor,day,day_save,fields,destinations,lighting,picking,plankton,streets,commute,school}_test.c`. | HEX-422–429 |
+| Redrawn rear cells | `tools/rear_repairs.py` → `assets/desktop/rear-views.png`. `BUILDINGS` in the script names the cell and the front of all 35. 29 are redrawn. In 1 Easter Island Head, 2 Patrick's Rock, 3 Treedome, 24 Bubble Stand, 29 Wishing Well and 31 Lifeguard Tower only the spot in `SPOTS` is replaced. | HEX-424 · Run `python tools/rear_repairs.py` with Pillow and rsvg-convert to rebuild all of them, or add names such as `gym "seed shop"` to rebuild only those. Each back is its front with the entrance cut out and the wall behind it drawn in the front's pixel coordinates. A second run changes no pixel. After moving a window, adjust `rear_panes` in `src/render/lighting.c`. Glass is told apart by its light blue, so keep an entry off light blue frames and pipes. |
 | Chum production, wishes, lab and BBDN | `src/{catalog,game}.h`, `src/{catalog,editor,story}.c`, `src/core/{production,day}.{c,h}`, `src/core/{day_save,selling,preferences,work}.c`, `src/ui/{lab,production,neighborhood,activities,pickups,recipes,story,wishes,menus}.c`, `src/ui/widgets.h`, `src/render/{sprites,shadows}.c`, `src/platform/{input,loop}.c`, `tests/{chum,plankton,production,day_save,pantry}_test.c`. Supplied `assets/moves-in/shared/obb/decorations/Chuminator.png` (loose corner parts excluded on load), `assets/moves-in/shared/frames/debrisdeco/{ChumChunks,ChumPatty,ChumBurger}.png`. | HEX-270, HEX-321, HEX-411–415 |
 | School campus, driving, impact and seated rigs | `src/core/{town.h,grid.c,day.c,day.h}`, `src/{game.h,story.c,editor.c}`, `src/render/{town,school,actors,lighting,landscape,walk}.c`, `src/render/art.h`, `src/ui/{school,activities,neighborhood,story,pickups,wishes}.c`, `src/platform/{loop.c,mixer.c,mixer.h}`, `tests/{school,day_save}_test.c`. `SCHOOL_DRIVER` and `SCHOOL_TEACHER` use the supplied rigs with seat-local arm targets. `assets/moves-in/audio/effects/{ItemDropBounce,Bwoop}.wav` | HEX-113, HEX-406, HEX-410, HEX-416, HEX-419–420 |
 | Building, sign, light and destination facings, BBDO/P | `src/{catalog,editor,story,destination}.c`, `src/platform/input.c`, `src/core/{day.h,day.c,day_save.c,destinations.c,save.c}`, `src/render/{signage,lighting}.{c,h}`, `src/render/{art.h,sprites.c}`, `src/ui/{menus,neighborhood,decor,destination,widgets}.c`, `src/ui/widgets.h`, `tests/{core,catalog,decor,editor,day_save,fields,destinations}_test.c`. | HEX-215, HEX-218, HEX-418 |
@@ -2484,7 +2531,7 @@ product 14. `Resources.csv` lists kelp as non-consumable with Reward Gold 38.
 | Simulation and headless town model | `src/core/town.h`, `src/core/sim.c`, `src/core/grid.c` | HEX-2, HEX-59 |
 | Layout format, validation, atomic replacement and writable directory | `src/core/save.c`, `src/platform/storage.c`, `src/platform/storage.h` | HEX-59 |
 | Viewport, camera, projection and inverse grid coordinates | `src/render/view.h`, `src/render/projection.c` | HEX-6 |
-| Vertex-tinted sand, grain, ripples, parcel edges, 16 street masks and stable reef clusters | `src/render/landscape.c`, `src/catalog.h`, `src/catalog.c` | HEX-56, HEX-83, HEX-84 |
+| Vertex-tinted sand, grain, ripples, parcel edges, 16 street masks and stable reef clusters | `src/render/landscape.c`, `src/render/ground.h`, `src/catalog.h`, `src/catalog.c` | HEX-56, HEX-83, HEX-84 |
 | Sprites, depth, contact shadows, alpha picking, bubbles, outlines and previews | `src/render/town.c` | HEX-29 |
 | Stable kind IDs, seven Sandbox tabs, footprints, sprite anchors and initial lots | `src/catalog.h`, `src/catalog.c` | HEX-60, HEX-167, HEX-199 |
 | Runtime image paths, GPU resources, CPU masks and fonts | `src/render/art.h`, `src/render/sprites.c` | HEX-60 |
@@ -2498,12 +2545,12 @@ The sandbox’s editable 36×36 map starts with 40 objects and 133 street tiles.
 last three `catalog_item` pages are placeable. Scenery draws on unoccupied sand without
 claiming a plot. Append stable IDs rather than reordering saved kinds. CMake
 stages the PNG paths in the runtime tables plus `path0.png` through
-`path15.png` under `build/assets/`. Keep these paths literal and relative to
-`assets/moves-in/`. CMake stages the 25 file-backed effects, including
-`desktop/krabs-money.wav`, the supplied loops and voices, the Stadium Rave
-and Ticki tracks, and the clarinet phrase. The `desktop/` prefix resolves
-under `assets/` instead. The mixer generates the snore and two chirps.
-Run the catalog test from the build directory to verify
+`path15.png` and the 14 `boardwalk_*.png` tiles under `build/assets/`. Keep
+these paths literal and relative to `assets/moves-in/`. CMake stages the 25
+file-backed effects, including `desktop/krabs-money.wav`, the supplied loops
+and voices, the Stadium Rave and Ticki tracks, and the clarinet phrase. The
+`desktop/` prefix resolves under `assets/` instead. The mixer generates the
+snore and two chirps. Run the catalog test from the build directory to verify
 the staged files.
 
 **Sandbox controls:** drag the map or use WASD/arrows, scroll to zoom, Home to recenter.

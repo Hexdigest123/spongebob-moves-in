@@ -68,7 +68,31 @@ static CityParcel *parcel_at(const City *city, Cell at)
     return index ? &city->parcels[index-1] : NULL;
 }
 
-static bool append_parcel(City *city, Cell at)
+// Catalog kind before the player's edits, or -1. Fails only for terrain from
+// an unknown generator. The strip's own parcels never carry wild plants.
+static bool base_kind(const City *city, CityGround ground, Cell world, int *kind)
+{
+    *kind = -1;
+    if (ground == GROUND_WATER) return true;
+    if (ground != GROUND_SAND) {
+        int i = local_cell(world);
+        *kind = boardwalk_debris(boardwalk_section(city,city_parcel(world)),i%DAY_EDGE,i/DAY_EDGE);
+        return true;
+    }
+    TerrainSample sample;
+    if (!terrain_sample(city->seed,city->generation,world,&sample)) return false;
+    *kind = terrain_plant(sample);
+    return true;
+}
+
+static bool free_column(const City *city, int column)
+{
+    for (int y = BOARDWALK_TOP-1; y <= BOARDWALK_TOP+BOARDWALK_SECTIONS; ++y)
+        if (parcel_at(city,(Cell){column,y}) || parcel_at(city,(Cell){column+1,y})) return false;
+    return true;
+}
+
+static bool append_parcel(City *city, Cell at, bool planks)
 {
     if (city->count == city->capacity) {
         if (city->capacity > SIZE_MAX / sizeof(CityParcel) / 2) return false;
@@ -89,19 +113,25 @@ static bool append_parcel(City *city, Cell at)
     }
     size_t pos = bucket(city,at);
     CityParcel *p = city->parcels+city->count;
-    *p = (CityParcel){.at=at};
+    *p = (CityParcel){.at=at,.planks=planks ? CITY_ROAD : 0};
     // Keep only bought terrain in the traversal index. Search, placement,
     // and movement all consult the same edits when a root is removed.
     _Static_assert(KIND_COUNT <= UINT8_MAX, "Increase parcel root kind storage");
     if ((unsigned)at.x >= 4 || (unsigned)at.y >= 4) {
         for (int i = 0; i < CITY_CELLS; ++i) {
-            TerrainSample sample;
             Cell c = {at.x*DAY_EDGE+i%DAY_EDGE,at.y*DAY_EDGE+i/DAY_EDGE};
-            if (!terrain_sample(city->seed,city->generation,c,&sample)) return false;
-            p->roots[i] = (uint8_t)(terrain_plant(sample)+1);
+            int kind;
+            if (!base_kind(city,planks ? GROUND_PLANKS : GROUND_SAND,c,&kind)) return false;
+            p->roots[i] = (uint8_t)(kind+1);
         }
     }
     city->lookup[pos] = ++city->count;
+    if (planks) city->sections |= 1u << (boardwalk_section(city,at)-1);
+    else if (boardwalk_ground(city,at) != GROUND_SAND) {
+        // An older version sold this sand. Land is never given back, so the
+        // columns already passed stay taken and the search can continue.
+        while (!free_column(city,city->boardwalk)) ++city->boardwalk;
+    }
     return true;
 }
 
@@ -114,7 +144,13 @@ static bool adjacent(const City *city, Cell p)
 
 bool city_extend(City *city, Cell p)
 {
-    return adjacent(city,p) && append_parcel(city,p);
+    return adjacent(city,p) && (!city->sections || boardwalk_ground(city,p) == GROUND_SAND) &&
+           append_parcel(city,p,false);
+}
+
+bool city_extend_section(City *city, Cell p)
+{
+    return adjacent(city,p) && boardwalk_section(city,p) && append_parcel(city,p,true);
 }
 
 // An original corner can be purchased from an outer parcel. Its bit is
@@ -160,9 +196,17 @@ int city_price(size_t purchased)
     return 1200 + 1000*((int)purchased-6);
 }
 
+LandStatus city_land_status(const City *city, Cell parcel)
+{
+    if (parcel_at(city,parcel)) return LAND_OWNED;
+    if (boardwalk_ground(city,parcel) == GROUND_WATER) return LAND_WATER;
+    if (boardwalk_section(city,parcel) && !city_purchases(city)) return LAND_EARLY;
+    return adjacent(city,parcel) ? LAND_FOR_SALE : LAND_APART;
+}
+
 bool city_quote(const City *city, Cell parcel, CityQuote *out)
 {
-    if (!out || !adjacent(city,parcel)) return false;
+    if (!out || city_land_status(city,parcel) != LAND_FOR_SALE) return false;
     size_t count = city_purchases(city);
     int cost = city_price(count);
     int balance = city->story->kitchen.coins-cost;
@@ -172,7 +216,7 @@ bool city_quote(const City *city, Cell parcel, CityQuote *out)
         if (!day_credit(&next,(Payout){10,25,0})) return false;
         balance = next.kitchen.coins;
     }
-    *out = (CityQuote){parcel,count,cost,city_price(count+1),balance,!count};
+    *out = (CityQuote){parcel,count,cost,city_price(count+1),balance,!count,boardwalk_section(city,parcel)};
     return true;
 }
 
@@ -181,7 +225,8 @@ bool city_purchase(City *city, CityQuote quote)
     CityQuote now;
     if (!city_quote(city,quote.parcel,&now) || now.balance < 0 ||
         now.purchased != quote.purchased || now.cost != quote.cost ||
-        now.balance != quote.balance || now.first_bonus != quote.first_bonus) return false;
+        now.balance != quote.balance || now.first_bonus != quote.first_bonus ||
+        now.section != quote.section) return false;
     FirstDay next = *city->story;
     bool original = city->attached && (unsigned)now.parcel.x < 4 && (unsigned)now.parcel.y < 4;
     if (original) {
@@ -196,7 +241,7 @@ bool city_purchase(City *city, CityQuote quote)
     if (now.first_bonus && !day_credit(&next,(Payout){10,25,0})) return false;
     // Nothing after the allocation can fail. The quote is now stale even
     // at the price ceiling, where consecutive parcels have the same cost.
-    if (!append_parcel(city,now.parcel)) return false;
+    if (!append_parcel(city,now.parcel,now.section != 0)) return false;
     *city->story = next;
     if (city->attached) city->expanded_save = true;
     return true;
@@ -259,18 +304,19 @@ bool city_cleared(const City *city, Cell c, int part)
     return p && (unsigned)part < 2 && (p->edits[local_cell(c)] & (CITY_CLEAR_0 << part));
 }
 
-int city_root_kind(const City *city, Cell c)
+static int root_kind(const City *city, Cell c, int cleared)
 {
     // Original scenery is decorative for placement and walking. New roots
     // have the same location in a preview, an owned parcel and a reload.
-    const CityParcel *p = parcel_at(city,city_parcel(c));
-    if (p) {
-        int i = local_cell(c);
-        return p->edits[i] & CITY_CLEAR_0 ? -1 : p->roots[i]-1;
-    }
-    TerrainSample sample;
-    return city && terrain_sample(city->seed,city->generation,c,&sample) ? terrain_plant(sample) : -1;
+    Cell at = city_parcel(c);
+    const CityParcel *p = parcel_at(city,at);
+    int i = local_cell(c), kind;
+    if (p) return p->edits[i] & cleared ? -1 : p->roots[i]-1;
+    return city && base_kind(city,boardwalk_ground(city,at),c,&kind) ? kind : -1;
 }
+
+int city_root_kind(const City *city, Cell c) { return root_kind(city,c,CITY_CLEAR_0); }
+int city_base_kind(const City *city, Cell c) { return root_kind(city,c,0); }
 
 bool city_obstacle(const City *city, Cell c) { return city_root_kind(city,c) >= 0; }
 
@@ -280,7 +326,8 @@ static inline int step_cost(const City *city, const CityParcel *p, Cell c)
     int x = c.x-p->at.x*DAY_EDGE, y = c.y-p->at.y*DAY_EDGE;
     int i = y*DAY_EDGE+x;
     // Read all three fields together; a cleared root never blocks a step.
-    unsigned edits = p->edits[i];
+    // Planks set the road bit for their whole parcel.
+    unsigned edits = p->edits[i] | p->planks;
     bool root = (p->roots[i] != 0) & !(edits & CITY_CLEAR_0);
     if (p->occupant[i] | root) return 0;
     // An outer clearing job always has its root until collection. Original
@@ -310,6 +357,13 @@ int city_route_step(const City *city, Cell c, CitySteps *steps)
     return step_cost(city,p,c);
 }
 
+// Garden plots and fruit trees take a single cell and need sand there.
+static bool planted_on_planks(const City *city, Object o)
+{
+    return (o.kind == GARDEN || orchard_kind(o.kind)) &&
+           city_ground(city,(Cell){o.x,o.y}) == GROUND_PLANKS;
+}
+
 // The Story array is authoritative for Story-vs-Story overlaps. Its previous
 // footprint can still be in the parcel index while a move is being checked.
 static PlaceResult parcel_space(const City *city, Object o, Footprint f)
@@ -329,6 +383,8 @@ static PlaceResult parcel_space(const City *city, Object o, Footprint f)
 PlaceResult city_check_story(const City *city, const Town *town, Object o, int moving, int facing)
 {
     if (!city || !town || o.kind == FESTIVAL_PENNANTS) return PLACE_INVALID;
+    // Name the planks as the problem even if something else is in the way too.
+    if (planted_on_planks(city,o)) return PLACE_PLANKS;
     PlaceResult result = day_check_facing(city->story,town,o,moving,facing);
     if (result != PLACE_OK) return result;
     Footprint f = oriented(footprints[o.kind],facing);
@@ -375,7 +431,7 @@ bool city_validate_layout(const City *city, const Town *town)
         Footprint f = town_footprint(town,footprints,i);
         Object o = town->objects[i];
         if (o.kind == FESTIVAL_PENNANTS || f.w <= 0 || f.h <= 0 || o.x > INT_MAX-f.w || o.y > INT_MAX-f.h ||
-            parcel_space(city,o,f) != PLACE_OK) return false;
+            planted_on_planks(city,o) || parcel_space(city,o,f) != PLACE_OK) return false;
     }
     return true;
 }
@@ -383,7 +439,7 @@ bool city_validate_layout(const City *city, const Town *town)
 bool city_pave(City *city, Cell c, bool paved)
 {
     CityParcel *p = parcel_at(city,city_parcel(c));
-    if (!p || day_owned(city->story,c) || city_at(city,c) ||
+    if (!p || p->planks || day_owned(city->story,c) || city_at(city,c) ||
         city_paved(city,c) == paved || (paved && city_obstacle(city,c))) return false;
     p->edits[local_cell(c)] ^= CITY_ROAD;
     return true;
@@ -665,7 +721,7 @@ static bool import_story(City *city, const Town *town)
     if (!city->records) return false;
     city->reserved = STORY_RECORDS;
     for (int s = 0; s < 16; ++s)
-        if ((city->story->sectors & (1 << s)) && !append_parcel(city,(Cell){s%4,s/4})) return false;
+        if ((city->story->sectors & (1 << s)) && !append_parcel(city,(Cell){s%4,s/4},false)) return false;
     if (!story_records(city,town)) return false;
     // The signed reader installs the additional parcels before publishing
     // the initial occupancy map. Legacy towns already have all their land.
@@ -689,6 +745,7 @@ City *city_import(const FirstDay *story, uint64_t seed)
     city->seed = seed;
     city->generation = TERRAIN_VERSION;
     city->next_id = CITY_DYNAMIC;
+    city->boardwalk = BOARDWALK_COLUMN;
     if (import_story(city,&town)) return city;
     city_free(city);
     return NULL;
@@ -758,6 +815,7 @@ bool city_can_place(const City *city, CityBuilding b, CityId moving)
     if (b.placement != CITY_PLACED || (unsigned)b.construction > MAX_BUILD_TICKS ||
         (unsigned)b.boost > BOOST_MAX_TICKS || (b.boost && (b.construction || station == STATION_COUNT)) ||
         (o.kind == BENCH && b.construction)) return false;
+    if (planted_on_planks(city,o)) return false;
     Footprint f = oriented(footprints[o.kind],b.facing);
     if (o.x > INT_MAX-(f.w-1) || o.y > INT_MAX-(f.h-1)) return false;
     for (int y = 0; y < f.h; ++y)

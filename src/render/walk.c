@@ -1,4 +1,5 @@
 #include "game.h"
+#include "core/boardwalk.h"
 #include "core/city_route.h"
 #include "core/level.h"
 #include "core/streets.h"
@@ -255,7 +256,7 @@ static bool walkable(const Game *g, Cell c)
 
 static bool paved(const Game *g, Cell c)
 {
-    if (expanded(g)) return city_paved(g->city,c);
+    if (expanded(g)) return city_street(g->city,c);
     return town_inside(c) && g->town.paths[c.y][c.x];
 }
 

@@ -431,6 +431,14 @@ static ClearOffer debris(Kind kind)
     case BROAD_LEAF: return (ClearOffer){100,6000,25,0,3}; // 4009
     case DRIFTWOOD: return (ClearOffer){200,7200,100,0,10}; // 4029
     case TALL_KELP: case FOREST_KELP: return (ClearOffer){250,43200,100,0,10}; // 4011, 4013
+    // Boardwalk sections only, from bp_0.json and bp_1.json.
+    case DECK_BUCKET: case DECK_ROPE: return (ClearOffer){15,15,5,0,1}; // 2300, 2301
+    case DECK_BARREL: return (ClearOffer){75,60,5,0,3}; // 2302
+    case DECK_CRATE: case DECK_OLD_CRATE: return (ClearOffer){75,60,5,0,1}; // 2303, 2304
+    case DECK_DRUM: return (ClearOffer){150,600,25,0,0}; // 2305
+    case DECK_LARGE_CRATE: return (ClearOffer){300,300,25,0,3}; // 2306
+    case DECK_BARRELS: case DECK_CARGO: return (ClearOffer){300,6000,25,0,3}; // 2307, 2308
+    case DECK_STACK: return (ClearOffer){750,43200,100,0,10}; // 2309
     default: return (ClearOffer){0};
     }
 }
@@ -1290,7 +1298,7 @@ bool day_valid(const FirstDay *day)
         }
         ClearOffer offer = debris(j.kind);
         if (!offer.cost || j.ticks < 0 || j.ticks > offer.seconds * SIM_HZ ||
-            !day_expansions(day) || !day_has_cleared(day) ||
+            (deck_debris(j.kind) && town_inside(j.cell)) || !day_expansions(day) || !day_has_cleared(day) ||
             day_clearing(day, j.cell, j.part) != i || day_cleared(day, j.cell, j.part))
             return false;
     }
@@ -2019,7 +2027,7 @@ bool city_start_clearing(City *city, FirstDay *day, Cell cell, int part, Kind ki
 {
     if (!day || !day_expansions(day) || day_clearing(day,cell,part) >= 0) return false;
     if (town_inside(cell)) {
-        if (city_at(city,cell)) return false;
+        if (city_at(city,cell) || deck_debris(kind)) return false;
         if (clear_bit(day, cell, part) < 0 || paved_at(day, cell) || day_tree_at(day,cell) >= 0 ||
             day_find_at(day,cell) >= 0 || day_cleared(day, cell, part)) return false;
         if (signed_layout(day) || day_placed(day,SCHOOL_LOT)) {
