@@ -416,7 +416,7 @@ static void real_time(void)
 
 static void track(void)
 {
-    start(G_FIRST);
+    start(G_HIDE);
     season_told(&day);
     CHECK(winter->reward_count == REWARDS && !season_can_claim(&day,-1) && !season_can_claim(&day,REWARDS));
     static const int counts[REWARDS] = {60,120,180,240,300,360,420,480,540,600,720,840,960,1080};
@@ -861,6 +861,39 @@ static void damaged(void)
     }
 }
 
+static void currency_gates(void)
+{
+    static uint8_t bytes[DAY_SAVE_BYTES];
+    FirstDay back;
+    const struct { int goal, wrong; } cases[] = {
+        {G_ATTIC,1080}, {G_PLACE,1}, {G_LAUNCH,1}, {G_FIRST,0}, {G_HIDE,0},
+        {G_HIDE,59}, {G_WOOD,68}, {G_SUIT,87}, {G_ALL,101}, {G_END,1079}
+    };
+    for (size_t i = 0; i < sizeof cases/sizeof *cases; ++i) {
+        start(cases[i].goal);
+        size_t size = day_encode(&day,bytes);
+        CHECK(size >= 112 && !memcmp(bytes+size-112,"SEAS",4));
+        put32(bytes+size-104+3*4,cases[i].wrong);
+        sign(bytes,size);
+        CHECK(!day_decode(&back,bytes,size));
+    }
+    start(G_LAUNCH);
+    season_run(&day,INT_MAX);
+    CHECK(season_date(&day,20270107) == SEASON_ENDED && day_town(&day,&town));
+    CHECK(day.season.count == winter->load_limit);
+    reload();
+    ++day.season.count;
+    CHECK(!day_valid(&day));
+    start(G_FIRST);
+    season_told(&day);
+    day.season.count = 60;
+    CHECK(!season_valid(&day));
+    CHECK(season_run(&day,1) && day.season.goal == G_HIDE);
+    // The total is a gate, never a ceiling on subsequent jobs or launches.
+    day.season.count = SEASON_TOP;
+    reload();
+}
+
 /* ---- City towns and slots ------------------------------------------------- */
 
 // Out on the new land the shooter needs a free cell, like any other building.
@@ -1035,6 +1068,7 @@ int main(void)
     full_wallet();
     combined_jobs();
     damaged();
+    currency_gates();
     city_town();
     balance();
     puts("Seasons passed.");

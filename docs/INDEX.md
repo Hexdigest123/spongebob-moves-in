@@ -1564,6 +1564,12 @@ event's table for coins, XP and jelly. Counts are bounded by annual windows
 since 1970 and the building's capacity. Only a town that has had an event carries
 this part. Jobs, goals and rewards are saved by their place in
 `src/core/season_table.c`, so append there and never reorder.
+Validation follows the goal table in order. Winter earns zero before the
+first launch, except for the automatic final load of 1–8 if the event ends
+with the shooter still unused. Goal 11 needs 60, goal 17 at least 102
+after five story jobs, and a finished track at least 1,080. Repeat jobs
+and launches can take the counter to 10,000 even while the story waits
+for Squidward. These are minimums, not spending thresholds.
 Long assignment timers retain their original units on disk. Convert the
 remaining fraction to desktop ticks on load, rounding up. Reverse the
 conversion on save, rounding down. This preserves existing progress and

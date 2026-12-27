@@ -514,8 +514,47 @@ static bool jobs_valid(const FirstDay *day, const SeasonDef *def)
             hand.job.ticks <= 0 || hand.job.ticks > task->seconds*SIM_HZ) return false;
         int bit = goal_bit(day,hand.task-1);
         if (task->opens ? s->goal < task->opens : !bit || (s->done & bit)) return false;
+        if (!s->over && !s->told && (!task->opens || s->goal == task->opens)) return false;
     }
     return def != NULL;
+}
+
+// Derive the minimum from completed gates and mandatory pickups in order.
+// Only the sources available before the first launch constrain the maximum:
+// after it the player can keep launching while the story waits for a resident.
+static bool currency_valid(const Season *s, const SeasonDef *def, int site)
+{
+    int minimum = 0;
+    for (int i = 0; i <= s->goal && i < def->goal_count; ++i) {
+        const SeasonGoal *goal = &def->goals[i];
+        if (goal->type == GOAL_TASKS) {
+            for (int j = 0; j < GOAL_JOBS && goal->tasks[j]; ++j)
+                if (i < s->goal || (s->done & (1 << j)))
+                    minimum += def->tasks[goal->tasks[j]-1].count;
+        } else if (i < s->goal) {
+            if (goal->type == GOAL_TOTAL && goal->amount > minimum) minimum = goal->amount;
+            if (goal->type == GOAL_LAUNCH) ++minimum;
+        } else if (goal->type == GOAL_TOTAL && s->told && !s->over && s->count >= goal->amount &&
+                   !goal->reward.coins && !goal->reward.xp && !goal->reward.jelly) {
+            return false; // This gate advances immediately; no payment can block it.
+        }
+    }
+    if (s->count < (minimum < SEASON_TOP ? minimum : SEASON_TOP)) return false;
+    if (s->goal > site) {
+        if (s->goal != site+1 || s->goal == def->goal_count || def->goals[s->goal].type != GOAL_LAUNCH)
+            return true;
+        // The free first piece never leaves until launch, or automatic collection at expiry.
+        if (s->over) {
+            if (s->count <= minimum) return false;
+            minimum += def->load_limit;
+        } else if (!s->loaded) return false;
+    }
+    for (int i = 0; i < def->task_count; ++i) {
+        const SeasonTask *task = &def->tasks[i];
+        if (task->count && task->opens && (s->goal > task->opens ||
+            (s->goal == task->opens && (s->told || s->over)))) return true;
+    }
+    return s->count <= minimum;
 }
 
 bool season_valid(const FirstDay *day)
@@ -569,5 +608,5 @@ bool season_valid(const FirstDay *day)
     if (!s->placed ? s->x || s->y || s->loaded || s->loading :
         s->loaded < 0 || s->loaded > def->load_limit || s->loading < 0 || s->loading > load_ticks(def) ||
         (s->loaded == def->load_limit) != !s->loading) return false;
-    return jobs_valid(day,def);
+    return currency_valid(s,def,site) && jobs_valid(day,def);
 }

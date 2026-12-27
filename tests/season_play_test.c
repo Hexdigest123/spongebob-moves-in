@@ -352,7 +352,14 @@ static void skip_to(int goal)
         s->loaded = 1;
         s->loading = 10*MINUTE;
     }
+    if (goal > G_LAUNCH) s->count = 1;
     if (goal > G_FIRST) s->count = 60;
+    if (goal > G_HIDE) s->count += 9;
+    if (goal > G_CRAFT) s->count += 12;
+    if (goal > G_FETCH) s->count += 7;
+    if (goal > G_SUIT) s->count += 7;
+    if (goal > G_SQUID) s->count += 7;
+    if (goal > G_ALL) s->count = 1080;
     CHECK(season_valid(day) && day_town(day,&game.town) && story_layout_changed(&game,BOTTLE_SHOOTER));
 }
 
