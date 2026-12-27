@@ -8,7 +8,7 @@
 #include <limits.h>
 #include <string.h>
 
-/* BBC1 review / BBC2–BBCZ and BBCa–BBCe live: little-endian header, one Story image,
+/* BBC1 review / BBC2–BBCZ and BBCa–BBCf live: little-endian header, one Story image,
  * extra parcels in purchase order, dynamic records in ID order, then FNV-1a
  * over all of it. BBC3 uses signed origins in the image and inserts a 64-bit
  * lot mask, a 32-bit plot mask and a 32-bit outer campus flag immediately
@@ -102,6 +102,8 @@
  * It adds plot bits 128–159 at layout offset 28. Only bit 128 is in use.
  * BBCe keeps the BBCd layout and grower limits for a twelfth site
  * or shop. Counters 56–60 follow the same five-address order as BBCJ.
+ * BBCf keeps the BBCd layout for paid City plot 121, tree 67 of one
+ * kind or paid pot 61. Plots 133–144 use bits 129–140.
  * Without outer land the flags are zero and the Story uses original bounds.
  * Each parcel is x, y and 81 edit bytes. Records start with ID and type;
  * homes start with home and fish IDs. Payloads follow city.h and housing.h.
@@ -126,12 +128,12 @@ _Static_assert(GRILL == 1 && SHAKE_BAR == 8 && OVEN == 2 && FRUIT == 4 &&
                JUICER == 5 && FREEZER == 9 && FLORIST == 11 && PERFUMERY == 12 && BRANCH_SIZE == 100,
                "Preserve branch records");
 _Static_assert(STORY_EXTRA_PLOTS+BBCK_PLOTS <= 32 && STORY_EXTRA_PLOTS+BBCS_PLOTS <= 64 &&
-               CITY_PLOTS == 120 && STORY_EXTRA_PLOTS+CITY_PLOTS <= 160 &&
+               CITY_PLOTS == 132 && STORY_EXTRA_PLOTS+CITY_PLOTS <= 160 &&
                JOB_COUNT >= STORY_JOBS+CITY_PLOTS+CITY_POTS, "Preserve City plot and pot records");
-_Static_assert(STORY_TREES == 24 && TREE_TYPES == 4 && TREE_LIMIT == 264,
-               "Preserve the embedded Story orchard and BBCd tree counts");
-_Static_assert(CITY_POT_STEP == 6 && CITY_POTS == 60 && FIRST_EXTRA_POT == 58,
-               "Preserve the BBCd pot count and original lot mask boundary");
+_Static_assert(STORY_TREES == 24 && TREE_TYPES == 4 && TREE_LIMIT == 288,
+               "Preserve the embedded Story orchard and BBCf tree counts");
+_Static_assert(CITY_POT_STEP == 6 && CITY_POTS == 66 && FIRST_EXTRA_POT == 58,
+               "Preserve the BBCf pot count and original lot mask boundary");
 _Static_assert(COUNTER_GRILL == 1 && COUNTER_GRILL_2 == 2 && COUNTER_SIZE == 4 && LETTUCE == 0,
                "Preserve BBCB counters");
 _Static_assert(COUNTER_SHAKE == 3 && COUNTER_SHAKE_2 == 4 && COUNTER_JUICE == 5 &&
@@ -423,7 +425,7 @@ static const GrowerLimit grower_limits[] = {
     // Earliest version, paid plots, total trees of one kind, paid pots.
     {0, 36, 24, 18}, {'Q', BBCS_PLOTS, 30, 24}, {'T', 60, 36, 30}, {'V', 72, 42, 36},
     {'X', 84, 48, 42}, {'Z', 96, 54, 48}, {'b', 108, 60, 54},
-    {'d', CITY_PLOTS, TREES_PER_KIND, CITY_POTS}
+    {'d', 120, 66, 60}, {'f', CITY_PLOTS, TREES_PER_KIND, CITY_POTS}
 };
 
 static GrowerLimit grower_limit(uint8_t version)
@@ -1016,7 +1018,7 @@ static City *read_city(FILE *file, uint64_t legacy_seed, bool live)
     bool has_homes = live && !memcmp(header,"BBC",3) &&
                      ((header[3] >= '4' && header[3] <= '9') ||
                       (header[3] >= 'A' && header[3] <= 'Z') ||
-                      (header[3] >= 'a' && header[3] <= 'e'));
+                      (header[3] >= 'a' && header[3] <= 'f'));
     if (!bbc3 && !has_homes && memcmp(header, live ? "BBC2" : "BBC1", 4)) {
         memcpy(data, header, 4);
         size_t size = 4 + fread(data + 4, 1, sizeof data - 4, file);
