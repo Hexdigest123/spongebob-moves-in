@@ -52,7 +52,7 @@ bool catalog_flippable(int kind)
 {
     return catalog_rotatable(kind) || (catalog_placeable(kind) && kind != GARDEN) ||
            kind == GOO_SIGN || kind == TICKI_SIGN || kind == FLOWER_POT || kind == PERFUME_SHOP ||
-           kind == FESTIVAL_PENNANTS;
+           kind == FESTIVAL_PENNANTS || halloween_kind(kind);
 }
 
 bool catalog_rotatable(int kind)
@@ -61,7 +61,7 @@ bool catalog_rotatable(int kind)
            kind == NET_STORE || kind == JUDY_HOME || kind == HARRY_HOME || civilian_house_kind(kind) ||
            kind == FRANK_HOME || kind == MARTHA_HOME || kind == TOMMY_HOME || kind == BILL_HOME ||
            kind == CHUMINATOR || kind == BUBBLE_STAND || kind == WISHING_WELL ||
-           kind == LIFEGUARD_TOWER || kind == WORKSHOP || kind == KELPSHAKE;
+           kind == LIFEGUARD_TOWER || kind == WORKSHOP || kind == KELPSHAKE || haunted_building(kind);
 }
 
 bool catalog_placeable(int kind)
@@ -115,6 +115,11 @@ const Footprint footprints[MAX_KINDS] = {
     [SNOW_SNORKELER] = {1,1}, [GARLAND_POLE] = {1,1}, [LAWN_REINDEER] = {1,1}, [SANTA_TRAP] = {1,2},
     [NUTCRACKER_2] = {1,1}, [NUTCRACKER_1] = {1,1}, [HOLIDAY_TREE] = {1,1}, [GIFT_STACK_3] = {2,2},
     [SNOW_GLOBE] = {2,2}, [NUTCRACKER_PLANKTON] = {1,1}, [BOTTLE_SHOOTER] = {1,1},
+    [RIB_EYE] = {2,3}, [HAUNTED_HOUSE] = {3,3}, [SPOOKY_HOUSE] = {2,2},
+    [HAUNTED_FISH_HOUSE] = {2,2}, [HAUNTED_OUTHOUSE] = {1,1},
+    [GRAVESTONE_1] = {1,1}, [GRAVESTONE_2] = {1,1}, [GRAVESTONE_3] = {1,1},
+    [PUMPKIN_PATCH] = {2,3}, [BLACK_PUMPKIN] = {1,1}, [SKULL_POLE] = {1,1},
+    [SKULL_ROCK] = {2,2}, [WITCH_CAULDRON] = {1,1},
     [APPLE_TREE] = {1,1}, [ORANGE_TREE] = {1,1}, [LEMON_TREE] = {1,1}, [LIME_TREE] = {1,1},
 };
 
@@ -256,6 +261,19 @@ const Definition catalog[KIND_COUNT] = {
     [MARTHA_HOME] = {"Martha's House", "shared/frames/building_accents/FishHouse1_Mustard.png", 86, .86f, .32f},
     [TOMMY_HOME] = {"Tommy's House", "shared/frames/building_accents/FishHouse5_Yellow.png", 119, .85f, .42f},
     [BILL_HOME] = {"Bill's House", "shared/frames/building_accents/FishHouse2_Green.png", 114, .79f, .42f},
+    [RIB_EYE] = {"Rusty's Rib Eye", "shared/frames/building/RibEyeShack.png", 158, .787f, .38f},
+    [HAUNTED_HOUSE] = {"Haunted House", "shared/frames/building/HauntedHouse.png", 182, .775f, .37f},
+    [SPOOKY_HOUSE] = {"Spooky Fish House", "shared/frames/obj_portraits/HauntedHouse3.png", 120, .80f, .42f},
+    [HAUNTED_FISH_HOUSE] = {"Haunted Fish House", "shared/frames/building/HauntedFishHouse.png", 105, .92f, .22f},
+    [HAUNTED_OUTHOUSE] = {"Haunted Outhouse", "shared/frames/debrisdeco/HauntedOuthouse.png", 62, .89f, .37f},
+    [GRAVESTONE_1] = {"Ambitions Gravestone", "shared/frames/debrisdeco/GraveStone1.png", 42, .80f, .38f},
+    [GRAVESTONE_2] = {"Wormy's Gravestone", "shared/frames/debrisdeco/GraveStone2.png", 29, .81f, .40f},
+    [GRAVESTONE_3] = {"R.I.P. Gravestone", "shared/frames/debrisdeco/GraveStone3.png", 48, .77f, .42f},
+    [PUMPKIN_PATCH] = {"Pumpkin Patch", "shared/frames/debrisdeco/PumpkinPatch.png", 144, .625f, 0},
+    [BLACK_PUMPKIN] = {"Black Pumpkin", "shared/frames/debrisdeco/BlackPumpkin.png", 32, .925f, .20f},
+    [SKULL_POLE] = {"Skull On Pole", "shared/frames/debrisdeco/SkullPole.png", 19, .97f, .30f},
+    [SKULL_ROCK] = {"Skull Rock", "shared/frames/debrisdeco/SkullRock.png", 125, .76f, .42f},
+    [WITCH_CAULDRON] = {"Witch's Cauldron", "shared/frames/debrisdeco/WitchesCauldron.png", 38, .85f, .42f},
 };
 
 void starter_town(Town *town)

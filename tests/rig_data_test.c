@@ -397,6 +397,13 @@ static void check_coaster(const RigData *rig)
     }
 }
 
+// Rusty Rickets and his ghosts: idle, walk, angry, eat, drink and the angry walk.
+static void check_ghost(const RigData *rig)
+{
+    for (int id = 0; id < 8; ++id) CHECK((id < 6) == (rig->clips[id].count > 0));
+    CHECK(rig->body_triangles == rig->triangles && rig_joint(rig,"BN_HEAD") >= 0);
+}
+
 static void check_asset(const char *name)
 {
     char path[128];
@@ -412,6 +419,8 @@ static void check_asset(const char *name)
     else CHECK(rig.clips[1].count);
     if (lap == 120) check_wheel(&rig);
     if (lap == 600) check_coaster(&rig);
+    static const char *const ghosts[] = {"rusty","casper","cyclops","gargoyle","godzilla","goober"};
+    for (int i = 0; i < 6; ++i) if (!strcmp(name,ghosts[i])) check_ghost(&rig);
     if (!strcmp(name, "krabs")) check_wish_props(&rig,false);
     if (!strcmp(name, "spongebob")) {
         check_wish_props(&rig,true);
@@ -490,7 +499,8 @@ int main(void)
     const char *names[] = {"krabs", "spongebob", "dave", "patrick",
                            "squidward", "sandy", "judy", "harry", "plankton", "larry", "puff",
                            "toasterbot", "officer", "neptune", "pearl", "gene", "manray", "gary",
-                           "ferris-wheel", "rollercoaster"};
+                           "ferris-wheel", "rollercoaster",
+                           "rusty", "casper", "cyclops", "gargoyle", "godzilla", "goober"};
     check_sampling();
     for (size_t i = 0; i < sizeof names / sizeof *names; ++i) check_asset(names[i]);
     return 0;

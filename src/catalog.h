@@ -28,7 +28,10 @@ typedef enum {
     BILL_HOME,
     WINTER_PLANT_2, WINTER_PLANT_5, CANDY_ARCH, GIFT_STACK_2, SNOW_SNORKELER, GARLAND_POLE,
     LAWN_REINDEER, SANTA_TRAP, NUTCRACKER_2, NUTCRACKER_1, HOLIDAY_TREE, GIFT_STACK_3,
-    SNOW_GLOBE, NUTCRACKER_PLANKTON, BOTTLE_SHOOTER, KIND_COUNT
+    SNOW_GLOBE, NUTCRACKER_PLANKTON, BOTTLE_SHOOTER,
+    RIB_EYE, HAUNTED_HOUSE, SPOOKY_HOUSE, HAUNTED_FISH_HOUSE, HAUNTED_OUTHOUSE,
+    GRAVESTONE_1, GRAVESTONE_2, GRAVESTONE_3, PUMPKIN_PATCH, BLACK_PUMPKIN,
+    SKULL_POLE, SKULL_ROCK, WITCH_CAULDRON, KIND_COUNT
 } Kind;
 // Append new civilian elevations together; all share a 2x2 foundation.
 enum { CIVILIAN_LAST = CIVILIAN_PIER, CIVILIAN_STYLES = CIVILIAN_LAST-CIVILIAN_HOME+1 };
@@ -36,6 +39,15 @@ static inline bool civilian_house_kind(int kind) { return kind >= CIVILIAN_HOME 
 static inline bool orchard_kind(int kind) { return kind >= APPLE_TREE && kind <= LIME_TREE; }
 // Debris.csv DIDs 2300-2309 in order. They only lie on new boardwalk sections.
 static inline bool deck_debris(int kind) { return kind >= DECK_BUCKET && kind <= DECK_STACK; }
+// Append Halloween pieces together. The buildings come first and have a rear view.
+static inline bool halloween_kind(int kind) { return kind >= RIB_EYE && kind <= WITCH_CAULDRON; }
+static inline bool haunted_building(int kind) { return kind >= RIB_EYE && kind <= HAUNTED_OUTHOUSE; }
+// Most fronts have the door on the right wall. For the few with one on the left,
+// this is the facing of a right-hand door that opens on the same edge of the lot.
+static inline int door_facing(int kind, int facing)
+{
+    return facing ^ (kind == HAUNTED_HOUSE);
+}
 
 enum { DECOR_TAB = 3, NIGHT_TAB, LANDMARKS_TAB, BEACH_TAB, SEASONS_TAB, TAB_COUNT };
 enum { ORIGINAL_TAB_SIZE = 8, TAB_SIZE = 9, BUILDABLE_COUNT = 32 };

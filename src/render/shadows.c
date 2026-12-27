@@ -10,7 +10,8 @@ static bool solid(int kind)
 {
     return catalog_rotatable(kind) ||
            (kind >= WISHING_WELL && kind <= JUKEBOX && kind != GLOVE_BALLOON) ||
-           (kind >= CANDY_ARCH && kind <= BOTTLE_SHOOTER);
+           (kind >= CANDY_ARCH && kind <= BOTTLE_SHOOTER) ||
+           (halloween_kind(kind) && kind != PUMPKIN_PATCH); // Loose pumpkins lie on the sand.
 }
 
 // Keep the roof line, fins and chimneys in a small soft alpha silhouette.

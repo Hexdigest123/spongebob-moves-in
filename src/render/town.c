@@ -3,6 +3,7 @@
 #include "game.h"
 #include "core/prizes.h"
 #include "render/boardwalk.h"
+#include "render/haunts.h"
 #include "render/homes.h"
 #include "render/scenery.h"
 #include "render/lighting.h"
@@ -755,7 +756,7 @@ static void draw_placement(const Game *game, const Art *art)
     draw_shop_badge(game,art,badge,g.kind == KELPSHAKE ? ghost : ColorLerp(ghost,WHITE,.6f),false);
     if (catalog_rotatable(g.kind)) {
         // Mark the entrance edge even when the door faces away from the camera.
-        int side = (game->preview_flipped + 1) % 4;
+        int side = (door_facing(g.kind,game->preview_flipped) + 1) % 4;
         Vector2 a = q[side], b = q[(side+1)%4];
         Vector2 dir = {side < 2 ? 1 : -1, (side == 1 || side == 2) ? .5f : -.5f};
         Vector2 mid = {(a.x+b.x)*.5f,(a.y+b.y)*.5f};
@@ -1087,18 +1088,31 @@ static void foreman(const Game *g, const Art *art)
     draw_stan(art,box,g->winter.left,WHITE);
 }
 
-// Those who walk the street and aren't residents.
-enum { GARY = RESIDENT_COUNT, STAN, WALKERS };
-
-static void residents(const Game *game, const Art *art, float depth, bool drawn[WALKERS])
+static void draw_ghost(const Game *g, const Art *art, int index)
 {
-    if (game->mode != STORY) return;
+    const Haunt h = haunt_at(g,index);
+    // The light pass adds the glow once the sky has darkened the street.
+    float night = night_amount(g->sky_ticks), solid = h.kind == HAUNT_RUSTY ? 1-.3f*night : .7f;
+    Rectangle box = haunt_box(g,&h);
+    draw_shadow(haunt_foot(g,&h),box.width,.47f,h.opacity*(.7f-.45f*night));
+    if (hover_actor(g,box) && g->drag_food < 0) draw_haunt_outline(g,art,&h,fade(HL_GOLD,h.opacity));
+    draw_haunt(g,art,&h,fade(WHITE,h.opacity*solid));
+    draw_haunt_dish(g,art,index,fade(WHITE,h.opacity));
+}
+
+// Residents, the snail, the foreman, then the Halloween figures.
+enum { GARY = RESIDENT_COUNT, STAN, FIRST_GHOST, STREET_FIGURES = FIRST_GHOST+HAUNT_KINDS };
+
+static void residents(const Game *game, const Art *art, float depth, bool drawn[STREET_FIGURES])
+{
+    const int ghosts = haunt_count(game), people = game->mode == STORY ? RESIDENT_COUNT : 0;
+    if (!people && !ghosts) return;
     // Two pedestrians passing on different sides of a street can both
     // fall between the same buildings. Paint the more distant one first.
-    for (int pass = 0; pass < WALKERS; ++pass) {
-        int who = -1;
+    for (int pass = 0; pass < STREET_FIGURES; ++pass) {
+        int who = -1, ghost = -1;
         float nearest = INFINITY;
-        for (int i = 0; i < RESIDENT_COUNT; ++i) {
+        for (int i = 0; i < people; ++i) {
             if (drawn[i] || !day_present(&game->day,i) || game->day.visits[i] > 0 ||
                 game->walkers[i].sign_wait || day_away(&game->day,i)) continue;
             bool bubble = depth == FLT_MAX && game->encounters.kind == GIANT_BUBBLE && encounter_holds(game,i);
@@ -1109,10 +1123,17 @@ static void residents(const Game *game, const Art *art, float depth, bool drawn[
                 who = i;
             }
         }
+        for (int i = 0; i < ghosts; ++i) {
+            const Haunt h = haunt_at(game,i);
+            if (drawn[FIRST_GHOST+i] || h.x+h.y >= nearest) continue;
+            nearest = h.x+h.y;
+            ghost = i;
+        }
         const Winter *event = &game->winter;
-        bool stan = !drawn[STAN] && event->visitor && event->position.x+event->position.y <= nearest;
+        bool stan = people && !drawn[STAN] && event->visitor &&
+                    event->position.x+event->position.y <= nearest;
         if (stan) nearest = event->position.x+event->position.y;
-        if (!drawn[GARY] && game->gary.visible && !game->gary.transfer &&
+        if (people && !drawn[GARY] && game->gary.visible && !game->gary.transfer &&
             game->gary.position.x+game->gary.position.y <= nearest) {
             Rectangle box = gary_box(game);
             if (box.y+box.height > depth) break;
@@ -1127,6 +1148,13 @@ static void residents(const Game *game, const Art *art, float depth, bool drawn[
             if (box.y+box.height > depth) break;
             drawn[STAN] = true;
             foreman(game,art);
+            continue;
+        }
+        if (ghost >= 0) {
+            const Haunt h = haunt_at(game,ghost);
+            if (haunt_foot(game,&h).y > depth) break;
+            drawn[FIRST_GHOST+ghost] = true;
+            draw_ghost(game,art,ghost);
             continue;
         }
         if (who < 0) break;
@@ -1172,7 +1200,8 @@ static void residents(const Game *game, const Art *art, float depth, bool drawn[
 static bool interactive(int kind)
 {
     // The Sandbox catalog omits Story-only homes, businesses, travel signs and prizes.
-    if (catalog_placeable(kind) || orchard_kind(kind) || prize_kind(kind) || kind == BOTTLE_SHOOTER) return true;
+    if (catalog_placeable(kind) || orchard_kind(kind) || prize_kind(kind) || halloween_kind(kind) ||
+        kind == BOTTLE_SHOOTER) return true;
     for (int lot = 0; lot < LOT_COUNT; ++lot)
         if (lot_kinds[lot] == kind) return true;
     return false;
@@ -1419,24 +1448,19 @@ void draw_home_blockers(const Game *g, const Art *art, HomeView view, Rectangle 
 
 // Depth-only pass. Reuse the current poses, cropped plants, signs and
 // swimming silhouettes rather than punching rectangular holes in the lawn.
-void draw_light_blockers(const Game *g, const Art *art, Rectangle box, int index)
+// from is the first thing that stays lit, or NULL to cut out everything.
+static void light_blockers(const Game *g, const Art *art, Rectangle box, const DepthKey *from, float base)
 {
-    if (index == MASK_FOREGROUND) {
-        mask_performers(g,art,INFINITY);
-        return;
-    }
     const Town *town = &g->town;
     float z = zoom_scale(g->camera.zoom);
-    DepthKey dome = index < 0 ? (DepthKey){0} : depth_key(town,index);
-    float base = index < 0 ? -INFINITY : depth_screen(g->camera,dome.depth);
     Rectangle region = {box.x-8*z,box.y-8*z,box.width+16*z,box.height+16*z};
-    if (index < 0) draw_scenery(g,art);
+    if (!from) draw_scenery(g,art);
     SceneryHit clutter[CLUTTER_MAX];
     for (int i = boardwalk_clutter(g,art,region,true,clutter); i-- > 0;)
-        if (index < 0 || clutter_depth(clutter[i]) > dome.depth)
+        if (!from || clutter_depth(clutter[i]) > from->depth)
             draw_sprite(art->objects[clutter[i].kind],clutter[i].box,WHITE);
     for (int i = 0; i < town->count; ++i) {
-        if (i == g->moving || (index >= 0 && !key_before(dome,depth_key(town,i)))) continue;
+        if (i == g->moving || (from && !key_before(*from,depth_key(town,i)))) continue;
         Object o = town->objects[i];
         int facing = town->flipped[i];
         Placement p = place_object(g,art,o,facing);
@@ -1468,6 +1492,40 @@ void draw_light_blockers(const Game *g, const Art *art, Rectangle box, int index
     if (quiet_sign_base(g,&sign) && sign.y > base) draw_quiet_sign(g,art,NULL,sign);
     draw_jellies(g,NULL);
     fishing_targets(g,NULL);
+}
+
+void draw_light_blockers(const Game *g, const Art *art, Rectangle box, int index)
+{
+    if (index == MASK_FOREGROUND) mask_performers(g,art,INFINITY);
+    else if (index < 0) light_blockers(g,art,box,NULL,-INFINITY);
+    else {
+        DepthKey lot = depth_key(&g->town,index);
+        light_blockers(g,art,box,&lot,depth_screen(g->camera,lot.depth));
+    }
+}
+
+// Everything in front of a figure on the street, other ghosts included.
+void draw_haunt_blockers(const Game *g, const Art *art, HomeView homes, int index)
+{
+    const Haunt h = haunt_at(g,index);
+    const Rectangle box = haunt_reach(g,&h);
+    const double depth = 2.*(h.x+h.y);
+    const DepthKey here = {(int64_t)ceil(depth),-1};
+    light_blockers(g,art,box,&here,haunt_foot(g,&h).y);
+    for (size_t i = homes.count; i > 0; --i) {
+        HomeSprite s = homes.items[i-1];
+        if (!s.foreground && s.depth < depth) break;
+        if (CheckCollisionRecs(s.box,box)) draw_home_sprite(g,art,s,true);
+    }
+    art->cast->masking = true;
+    for (int i = 0; i < haunt_count(g); ++i) {
+        const Haunt other = haunt_at(g,i);
+        const float there = other.x+other.y, near = h.x+h.y;
+        if (there < near || (there == near && i <= index)) continue;
+        draw_haunt(g,art,&other,WHITE);
+        draw_haunt_dish(g,art,i,WHITE);
+    }
+    art->cast->masking = false;
 }
 
 /* ---- public ------------------------------------------------------------ */
@@ -1591,7 +1649,7 @@ void draw_town(const Game *game, const Art *art)
             draw_facing(art->rock_sand,town->flipped[index] & 1,base,fade(WHITE,.65f));
     }
 
-    bool drawn[WALKERS] = {false};
+    bool drawn[STREET_FIGURES] = {false};
     Vector2 sign;
     bool sign_pending = quiet_sign_base(game,&sign);
     const Strip strip = boardwalk_state(game);
@@ -1662,6 +1720,7 @@ void draw_town(const Game *game, const Art *art)
         ShopBadge badge = shop_badge(game,o.kind,box,flipped,NULL,false);
         draw_shop_badge(game,art,badge,tint,false);
         if (index != game->moving && o.kind == ROCKET) rocket_smoke(game,flipped,box);
+        if (index != game->moving && o.kind == WITCH_CAULDRON) draw_brew(game,flipped,box,1);
         if (o.kind == GOO_SIGN) sign_walk(game,art,p.ground,false);
         if (lesson && flipped < 2) draw_school_trip(game,art);
         if (dancing && night_amount(game->sky_ticks) <= .08f) draw_party(game,box,flipped & 1);
@@ -1824,6 +1883,10 @@ static bool walker_in_front(const Game *g, Vector2 point, float base)
         if (!resident_available(g,i)) continue;
         Rectangle b = resident_box(g,i);
         if (CheckCollisionPointRec(point,b) && (resident_foreground(g,i) || b.y+b.height > base)) return true;
+    }
+    for (int i = 0; i < haunt_count(g); ++i) {
+        const Haunt h = haunt_at(g,i);
+        if (haunt_foot(g,&h).y > base && CheckCollisionPointRec(point,haunt_box(g,&h))) return true;
     }
     return false;
 }

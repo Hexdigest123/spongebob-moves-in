@@ -1,6 +1,7 @@
 #ifndef TOWN_ART_H
 #define TOWN_ART_H
 
+#include "core/haunts.h"
 #include "core/rides.h"
 #include "render/mood.h"
 #include "render/rig_data.h"
@@ -59,7 +60,11 @@ typedef struct {
     Texture2D stan_skin, shooter_skin;
     RenderTexture2D stan_sheet, shooter_sheet;
     float shooter_frame; // The one in the sheet.
-    Shader cutout, resolve, fur, ride_cutout, ride_shadow;
+    RigData haunts[HAUNT_KINDS];
+    Texture2D haunt_skin[HAUNT_KINDS];
+    RenderTexture2D haunt_sheet;
+    Vector2 haunt_hand[HAUNT_KINDS], haunt_mouth[HAUNT_KINDS]; // Pixels from the feet, facing right.
+    Shader cutout, resolve, fur, ride_cutout, ride_shadow, haunt_aura, haunt_outline;
     bool masking; // Keep the active cutout shader when replaying poses for light occlusion.
     int fur_region, fur_size, fur_style;
     bool furry[RESIDENT_COUNT];
@@ -102,7 +107,7 @@ typedef struct {
     Image tiki_masks;
     Texture2D glass[KIND_COUNT], shadow[KIND_COUNT], spill;
     Texture2D food[FOOD_COUNT], crops[FOOD_COUNT][3], people[RESIDENT_COUNT];
-    Texture2D gary_portrait, stan_portrait, stan_figure, flake;
+    Texture2D gary_portrait, stan_portrait, stan_figure, flake, rusty_portrait;
     Texture2D garden_closed;
     Texture2D growing[TREE_TYPES];
     Image growing_masks[TREE_TYPES];
@@ -118,7 +123,13 @@ void draw_marquee(const Art *art, Rectangle box, int facing, bool opening, Color
 void art_unload(Art *art);
 bool cast_init(Cast *cast);
 void cast_free(Cast *cast);
-// Draw a model outside the cast into a sheet of its own.
+// Models outside the cast each go into a sheet of their own. The first two
+// leave the cutout shader active. A model's y points up, so scale.y is negative.
+// points returns where the vertices went.
+void begin_sheet(RenderTexture2D sheet, Shader cutout);
+void draw_rig(const RigData *rig, const RigMatrix *pose, Texture2D skin, Vector2 origin, Vector2 scale,
+              Vector3 points[2048]);
+void end_sheet(void);
 void pose_rig(const RigData *rig, float frame, Texture2D skin, Shader cutout, RenderTexture2D sheet,
               Vector2 origin, float scale);
 // The same for a pose already worked out. A negative y scale is upright.

@@ -10,7 +10,7 @@ from copy import deepcopy
 import numpy as np
 
 import curves
-from model import ROOT, Skeleton, clip
+from model import CLIPS, ROOT, Skeleton, clip
 
 
 # Slug -> model, ordinary animation prefix, optional action and alternate clip.
@@ -39,12 +39,20 @@ CAST = {
     "gary": ("Gary_S", "Gary_S", None, None),
     # The winter event's elf foreman has clip names of his own, listed in export().
     "stan": ("ChristmasStan", "Stan@", None, None),
+    # The Halloween figures play the six HAUNTS below.
+    "rusty": ("RustyRickets_Bare", "RustyRickets", None, None),
+    "casper": ("EvilCasperGhost_Bare", "EvilCasperGhost", None, None),
+    "cyclops": ("CyclopsGhost_Bare", "CyclopsGhost", None, None),
+    "gargoyle": ("GargoyleGhost_Bare", "GargoyleGhost", None, None),
+    "godzilla": ("GodzillaGhost_Bare", "GodzillaGhost", None, None),
+    "goober": ("GooberGhost_Bare", "GooberGhost", None, None),
     # Boardwalk rides have a single clip, which loops.
     "ferris-wheel": ("FerrisWheel_Bare", "FerrisWheel@anim", None, None),
     "rollercoaster": ("Rollercoaster_Bare", "Rollercoaster@anim", None, None),
     # Winds up, pumps and fires a bottle. Its first frame is the resting pose.
     "bottle-shooter": ("XmassListShooter", "XmassShooter_Anim@Take 001", None, None),
 }
+HAUNTS = ("Idle", "Walk", "AngryIdle", "Eat", "Drink", "AngryWalk")
 # These meshes use the 2048 px atlas of all buildings. Corner and size of the
 # cell in it that is also supplied as a sheet of its own.
 SHEETS = {"ferris-wheel": (0, 256, 512), "rollercoaster": (1024, 1024, 512),
@@ -57,6 +65,13 @@ TRIMS = {
     "rollercoaster": {19: {20: .015}, 22: {21: .015}, 47: {49: .24}, 137: {136: .05, 139: .05},
                       133: {128: -.045}, 134: {128: -.045}},
 }
+
+
+def haunt(base, action):
+    """A Halloween clip. The files don't agree on "_Bare" or on capitals."""
+    spellings = {f"{base}_{action}".lower(), f"{base}_Bare_{action}".lower()}
+    name, = (c for c in CLIPS if c.lower() in spellings)
+    return name
 
 
 def pads():
@@ -292,6 +307,8 @@ def export(slug):
                 part[corner] += sum(share*(part[k] - part[corner]) for k, share in pulls.items())
     elif slug == "stan":
         clips = [base+name for name in ("idle", "walk", "cheer", "wish", "eating", "deny")]
+    elif model.endswith("Ghost_Bare") or slug == "rusty":
+        clips = [haunt(base, action) for action in HAUNTS]
     elif slug == "krabs":
         effect("Cash", "MrKrabs_S_CountMoney", action, "MrKrabs_S_CountMoney@Walk")
     elif slug in ("squidward", "squilliam", "plankton"):

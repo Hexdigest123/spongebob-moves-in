@@ -394,7 +394,12 @@ static void load_rear_views(Art *art, LoadReport *report)
         {FRANK_HOME,"desktop/frank-house-rear.png"},
         {MARTHA_HOME,"desktop/martha-house-rear.png"},
         {TOMMY_HOME,"desktop/tommy-house-rear.png"},
-        {BILL_HOME,"desktop/bill-house-rear.png"}
+        {BILL_HOME,"desktop/bill-house-rear.png"},
+        {RIB_EYE,"desktop/rib-eye-rear.png"},
+        {HAUNTED_HOUSE,"desktop/haunted-house-rear.png"},
+        {SPOOKY_HOUSE,"desktop/spooky-fish-house-rear.png"},
+        {HAUNTED_FISH_HOUSE,"desktop/haunted-fish-house-rear.png"},
+        {HAUNTED_OUTHOUSE,"desktop/haunted-outhouse-rear.png"}
     };
     for (int i = 0; i < 36+(int)(sizeof extra/sizeof *extra); ++i) {
         bool separate = i >= 36;
@@ -635,6 +640,16 @@ static void load_cast(Art *art, LoadReport *report)
         upload(&art->mirror,&mirror,false,glass,report);
     } else if (mirror.data) ++report->failed;
     UnloadImage(mirror);
+    static const char *const ghosts[HAUNT_KINDS] = {
+        [HAUNT_RUSTY] = "characters/rusty-rickets/parts/RustyRickets_Bare.png",
+        [HAUNT_CASPER] = "characters/evil-casper-ghost/parts/EvilCasperGhost_Bare.png",
+        [HAUNT_CYCLOPS] = "characters/cyclops-ghost/parts/CyclopsGhost_Bare.png",
+        [HAUNT_GARGOYLE] = "characters/gargoyle-ghost/parts/GargoyleGhost_Bare.png",
+        [HAUNT_GODZILLA] = "characters/godzilla-ghost/parts/GodzillaGhost_Bare.png",
+        [HAUNT_GOOBER] = "characters/goober-ghost/parts/GooberGhost_Bare.png"
+    };
+    for (int i = 0; i < HAUNT_KINDS; ++i) load_texture(&cast->haunt_skin[i],NULL,ghosts[i],false,report);
+    load_texture(&art->rusty_portrait,NULL,"characters/rusty-rickets/obb/portraits/Portrait_RustyRickets.png",false,report);
     const char *prop = "characters/plankton/obb/props/Plankton_props.png";
     Image drum = load_image(prop,report);
     if (drum.data && drum.width == 256 && drum.height == 256) {
@@ -914,6 +929,7 @@ void art_unload(Art *art)
     free_texture(&art->stan_portrait);
     free_texture(&art->stan_figure);
     free_texture(&art->flake);
+    free_texture(&art->rusty_portrait);
     if (art->cast) {
         if (art->objects[BOTTLE_SHOOTER].id == art->cast->shooter_sheet.texture.id)
             art->objects[BOTTLE_SHOOTER] = (Texture2D){0};

@@ -138,6 +138,7 @@ bool home_sprite_hit(const Game *g, const Art *art, HomeSprite s, Vector2 point)
 bool rent_hit(const Game *g, HomeView view, HomeSprite s, Vector2 point);
 void draw_rents(const Game *g, const Art *art, HomeView view);
 void draw_home_blockers(const Game *g, const Art *art, HomeView view, Rectangle area, int index);
+void draw_haunt_blockers(const Game *g, const Art *art, HomeView view, int haunt); // Index for haunt_at().
 void draw_scene_lighting(const Game *g, const Art *art, HomeView view);
 void draw_scene_shadows(Shadows *field, const Game *g, const Art *art, HomeView view);
 

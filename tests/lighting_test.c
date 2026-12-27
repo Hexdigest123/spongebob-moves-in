@@ -158,6 +158,51 @@ static void rocket_windows(void)
     UnloadImage(frame);
 }
 
+// The haunted buildings are painted with their lights on. From behind as well,
+// every window shines, the walls stay dark, and only three stand in a haze.
+static void haunted_buildings(void)
+{
+    static const struct { int kind; const char *rear; bool haze; Vector2 panes[4]; } houses[] = {
+        {RIB_EYE,"rib-eye",true,{{58,154}}},
+        {HAUNTED_HOUSE,"haunted-house",false,{{159,80},{84,90},{160,129},{75,173}}},
+        {SPOOKY_HOUSE,"spooky-fish-house",true,{{48,120},{113,98},{91,162},{121,13}}},
+        {HAUNTED_FISH_HOUSE,"haunted-fish-house",true,{{62,186},{144,116}}},
+        {HAUNTED_OUTHOUSE,"haunted-outhouse",false,{{87,96}}}
+    };
+    for (int i = 0; i < 5; ++i)
+        for (int rear = 0; rear < 2; ++rear) {
+            const int kind = houses[i].kind;
+            Image frame = LoadImage(rear ? TextFormat("assets/desktop/%s-rear.png",houses[i].rear) :
+                                           TextFormat("assets/moves-in/%s",catalog[kind].path));
+            Image mask = rear ? rear_light_mask(kind,frame) : light_mask(kind,frame);
+            CHECK(frame.data && mask.width == frame.width && mask.height == frame.height);
+            for (int j = 0; j < 4 && houses[i].panes[j].x; ++j) {
+                // Its frame may cross a window, and one spot stands for two of them.
+                const Vector2 p = houses[i].panes[j];
+                int brightest = 0;
+                for (int dy = -4; dy <= 4; ++dy)
+                    for (int dx = -10; dx <= 10; ++dx) {
+                        const int x = (int)((rear ? 220-p.x : p.x)+dx)*mask.width/220;
+                        const int a = GetImageColor(mask,x,(int)(p.y+dy)*mask.height/220).a;
+                        brightest = a > brightest ? a : brightest;
+                    }
+                CHECK(brightest > 240);
+            }
+            long solid = 0, lit = 0, haze = 0;
+            for (int y = 0; y < mask.height; ++y)
+                for (int x = 0; x < mask.width; ++x) {
+                    const int a = GetImageColor(mask,x,y).a;
+                    if (GetImageColor(frame,x,y).a > 200) {
+                        ++solid;
+                        lit += a > 60;
+                    } else haze += a > 20;
+                }
+            CHECK(lit > solid/500 && lit < solid/8 && (houses[i].haze ? haze > solid/50 : !haze));
+            UnloadImage(mask);
+            UnloadImage(frame);
+        }
+}
+
 static void street_pool(void)
 {
     static Game g;
@@ -196,6 +241,7 @@ int main(void)
     rotated_buildings();
     treedome();
     rocket_windows();
+    haunted_buildings();
     street_pool();
     const int noon = 300*SIM_HZ, sunset = 600*SIM_HZ, midnight = 750*SIM_HZ;
     CHECK(DAYLIGHT_TICKS == sunset && SKY_TICKS == 900*SIM_HZ);

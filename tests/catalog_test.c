@@ -64,6 +64,7 @@ static void check_catalog(void)
     CHECK(season_first(season_count) == sheets, "sheets of all seasons");
     for (int k = WINTER_PLANT_2; k <= BOTTLE_SHOOTER; k++)
         CHECK(listed[k] == (k != BOTTLE_SHOOTER), "winter page and kind %d", k);
+    CHECK(HAUNTED_OUTHOUSE-RIB_EYE == 4 && WITCH_CAULDRON-RIB_EYE == 12, "Halloween kinds have to stay together");
     CHECK(!catalog_placeable(-1) && !catalog_placeable(KIND_COUNT), "invalid kind is placeable");
     CHECK(!catalog_flippable(-1) && !catalog_flippable(KIND_COUNT), "invalid kind can flip");
     for (int lot = 0; lot < LOT_COUNT; ++lot)
@@ -80,6 +81,10 @@ static void check_catalog(void)
             CHECK(!catalog_flippable(k), "scenery %d can flip", k);
         if (k >= WISHING_WELL && k <= JUKEBOX)
             CHECK(listed[k], "missing decor kind %d", k);
+        if (halloween_kind(k)) {
+            CHECK(catalog_flippable(k), "%s cannot flip", kind_name(k));
+            CHECK(catalog_rotatable(k) == haunted_building(k), "back view of %s", kind_name(k));
+        }
         const Definition *d = &catalog[k];
         const Footprint f = footprints[k];
         CHECK(d->name && d->name[0], "kind %d has no name", k);

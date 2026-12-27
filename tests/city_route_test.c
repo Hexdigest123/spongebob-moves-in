@@ -321,6 +321,24 @@ static void randomized_costs(void)
     }
 }
 
+// The back of a house with its door on the left wall opens toward the other far
+// edge. The City has no Haunted House yet, but a Bakery covers the same lot.
+static void left_door(void)
+{
+    for (int facing = 2; facing < 4; ++facing) {
+        City *city = new_city(11);
+        buy(city,0,1,NULL);
+        CityId id = place(city,BAKERY,3,DAY_EDGE+3,facing);
+        const Cell left = {2,DAY_EDGE+3}, above = {3,DAY_EDGE+2};
+        check_walk(city,facing == 2 ? above : left,id,CITY_ROUTE_ENTRANCE,2,facing == 2 ? left : above);
+        CityRecord *lot = &city->records[city->used-1]; // The latest one.
+        CHECK(lot->id == id);
+        lot->building.object.kind = HAUNTED_HOUSE;
+        check_walk(city,facing == 2 ? left : above,id,CITY_ROUTE_ENTRANCE,2,facing == 2 ? above : left);
+        city_free(city);
+    }
+}
+
 static void nearby_shop(void)
 {
     // On the untouched seed-42 terrain, the old street search walked 23–25
@@ -623,6 +641,7 @@ int main(void)
     legacy();
     live_addresses();
     randomized_costs();
+    left_door();
     nearby_shop();
     detour_and_transfer();
     obstacles();

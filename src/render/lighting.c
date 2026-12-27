@@ -1,4 +1,5 @@
 #include "render/lighting.h"
+#include "render/haunts.h"
 #include "render/homes.h"
 #include "render/party.h"
 #include "render/scenery.h"
@@ -170,7 +171,14 @@ static const Pane panes[KIND_COUNT][PANES] = {
                         {70,115.5f,15,9,BAUBLE_GOLD}},
     // The snow under the glass, then the windows of the two houses.
     [SNOW_GLOBE]     = {{110,97,68,65,{206,228,255,120}},{144,92,5.7f,6.3f,{255,226,140,255}},
-                        {111,114,3.8f,4.2f,{255,226,140,255}},{123.5f,108,3.8f,4.2f,{255,226,140,255}}}
+                        {111,114,3.8f,4.2f,{255,226,140,255}},{123.5f,108,3.8f,4.2f,{255,226,140,255}}},
+    // These buildings glow through haunted_mask(). The rows only place the glow.
+    [RIB_EYE]        = {{58,154,19,17},{152,159,7,29}},
+    [HAUNTED_HOUSE]  = {{159,80,2.4f,5.7f},{84,90,2.8f,7.4f},{160,129,2.4f,5.5f},{75,173,12,5.7f}},
+    [SPOOKY_HOUSE]   = {{48,120,6.6f,7.2f},{113,98,6.3f,7.2f},{91,162,5.9f,7.2f},{121,13,5,8}},
+    [HAUNTED_FISH_HOUSE] = {{62,186,8.3f,6.8f},{144,116,7.9f,6.6f}},
+    [HAUNTED_OUTHOUSE] = {{87,96,7.7f,7}},
+    [WITCH_CAULDRON] = {{123,33,68,12}}
 };
 
 // Same reference grid as the front. The party uses this same porthole.
@@ -209,6 +217,11 @@ static const Pane rear_panes[KIND_COUNT][PANES] = {
     [CIVILIAN_TERRACE] = {{168,89,8,7},{109,90,8,7},{182,153,7,7},{100,154,7,7}},
     [CIVILIAN_PIER] = {{177,114,8,8},{105,89,8,8},{129,161,8,8}},
     [WORKSHOP]       = {{131,182,6,7},{35,132,4,4}},
+    [RIB_EYE]        = {{162,154,19,17}},
+    [HAUNTED_HOUSE]  = {{61,80,2.4f,5.7f},{136,90,2.8f,7.4f},{60,129,2.4f,5.5f},{145,173,12,5.7f}},
+    [SPOOKY_HOUSE]   = {{172,120,6.6f,7.2f},{107,98,6.3f,7.2f},{129,162,5.9f,7.2f},{99,13,5,8}},
+    [HAUNTED_FISH_HOUSE] = {{158,186,8.3f,6.8f},{76,116,7.9f,6.6f}},
+    [HAUNTED_OUTHOUSE] = {{133,96,7.7f,7}},
 };
 
 static const Pane *windows(int kind, int facing)
@@ -221,7 +234,7 @@ static const Pane *windows(int kind, int facing)
 static Image glass_mask(int kind, Image source, const Pane *row)
 {
     if (!source.data || !row[0].rx) return (Image){0};
-    bool lamp = light_type(kind) >= 0 || kind == DUTCHMAN_STATUE || kind == JUKEBOX;
+    bool lamp = light_type(kind) >= 0 || kind == DUTCHMAN_STATUE || kind == JUKEBOX || kind == WITCH_CAULDRON;
     Image mask = GenImageColor(source.width,source.height,(Color){255,255,255,0});
     if (!mask.data) return mask;
     Color *pixels = mask.data;
@@ -243,6 +256,7 @@ static Image glass_mask(int kind, Image source, const Pane *row)
                 if (kind == ROCKET) strength = smooth((c.g-c.r-30.f)/50)*smooth((c.b-115.f)/60);
                 if (p.color.a) strength = smooth((fmaxf(c.r,fmaxf(c.g,c.b))-80)/110);
                 if (kind == LAWN_REINDEER) strength = smooth((c.g-104.f)/66); // Not the brown coat.
+                if (kind == WITCH_CAULDRON) strength = smooth((c.g-c.r-30.f)/40)*smooth((c.g-110.f)/40);
                 if (!strength) continue;
                 float u = fabsf((x+.5f)*sx-p.x)/rx, v = fabsf((y+.5f)*sy-p.y)/ry;
                 bool rounded = !lamp && kind != KRUSTY_KRAB && kind != BAKERY && kind != TREEDOME;
@@ -299,16 +313,44 @@ static Image treedome_mask(Image source, bool rear)
     return mask;
 }
 
+// The haunted buildings are painted with their lights already on: windows,
+// candle flames and a green haze. Keep just those, in their own colors.
+static Image haunted_mask(int kind, Image source)
+{
+    if (!source.data) return (Image){0};
+    Image mask = GenImageColor(source.width,source.height,BLANK);
+    if (!mask.data) return mask;
+    Color *pixels = mask.data;
+    for (int y = 0; y < source.height; ++y) {
+        for (int x = 0; x < source.width; ++x) {
+            Color c = GetImageColor(source,x,y);
+            float other = fmaxf(c.r,c.b), green = 0, warm = 0;
+            // The eaves of the Rib Eye are nearly as warm as a window, and the
+            // other two have no green light at all.
+            if (kind != HAUNTED_HOUSE && kind != HAUNTED_OUTHOUSE)
+                green = smooth((c.g-215.f)/25)*smooth((c.g-other-80)/40);
+            if (kind != RIB_EYE)
+                warm = smooth((c.r-180.f)/22)*smooth((c.r-c.b-60.f)/60)*smooth((c.g-90.f)/20);
+            float strength = fmaxf(warm,green*(c.a < 250 ? .8f : 1));
+            c.a = (unsigned char)(c.a*strength);
+            pixels[y*source.width+x] = c; // The color stays for the filtering, also where it's clear.
+        }
+    }
+    return mask;
+}
+
 Image light_mask(int kind, Image source)
 {
     if (kind == SEED_SHOP || kind == NET_STORE) return (Image){0};
     if (kind == TREEDOME) return treedome_mask(source,false);
+    if (haunted_building(kind)) return haunted_mask(kind,source);
     return glass_mask(kind,source,panes[kind]);
 }
 
 Image rear_light_mask(int kind, Image source)
 {
     if (kind == TREEDOME) return treedome_mask(source,true);
+    if (haunted_building(kind)) return haunted_mask(kind,source);
     return glass_mask(kind,source,rear_panes[kind]);
 }
 
@@ -392,7 +434,9 @@ static const Vector2 thresholds[KIND_COUNT] = {
     [CIVILIAN_HOME]={154,200},
     [CIVILIAN_TOWER]={130,192}, [CIVILIAN_BEND]={116,210},
     [CIVILIAN_TERRACE]={169,204}, [CIVILIAN_PIER]={150,189},
-    [WORKSHOP]={171,194}, [KELPSHAKE]={169,205}, [PERFUME_SHOP]={154,205}
+    [WORKSHOP]={171,194}, [KELPSHAKE]={169,205}, [PERFUME_SHOP]={154,205},
+    [RIB_EYE]={152,186}, [HAUNTED_HOUSE]={33,195}, [SPOOKY_HOUSE]={171,209},
+    [HAUNTED_FISH_HOUSE]={115,213}, [HAUNTED_OUTHOUSE]={145,214}
 };
 
 typedef struct { CityId id; bool site; } LightAddress;
@@ -541,7 +585,7 @@ static size_t ride_ahead(const Game *g, HomeView homes, Sprite s)
 
 // The bright part of a pool lands on the ground, behind the moving figures
 // and buildings. A separate, weaker wash can fall across their surfaces.
-static void mask_light(const Game *g, const Art *art, Rectangle box, int index, HomeView homes, size_t ride)
+static void begin_mask(const Art *art)
 {
     rlDrawRenderBatchActive();
     rlColorMask(false,false,false,false);
@@ -550,15 +594,25 @@ static void mask_light(const Game *g, const Art *art, Rectangle box, int index, 
     BeginShaderMode(art->cast->cutout);
     rlPushMatrix();
     rlTranslatef(0,0,.5f);
+}
+
+static void end_mask(void)
+{
+    rlPopMatrix();
+    EndShaderMode();
+    rlColorMask(true,true,true,true);
+    rlDisableDepthMask(); // All overlapping light sources share this cutout.
+}
+
+static void mask_light(const Game *g, const Art *art, Rectangle box, int index, HomeView homes, size_t ride)
+{
+    begin_mask(art);
     draw_light_blockers(g,art,box,index);
     float m = 24*zoom_scale(g->camera.zoom);
     draw_home_blockers(g,art,homes,(Rectangle){box.x-m,box.y-m,box.width+2*m,box.height+2*m},index);
     for (size_t i = ride; i < homes.count; ++i)
         if (homes.items[i].ride) draw_ride(art,homes.items[i].ride,homes.items[i].box,true);
-    rlPopMatrix();
-    EndShaderMode();
-    rlColorMask(true,true,true,true);
-    rlDisableDepthMask(); // All overlapping light sources share this cutout.
+    end_mask();
 }
 
 static void unmask_light(void)
@@ -568,12 +622,15 @@ static void unmask_light(void)
     rlDisableDepthTest();
 }
 
-static void draw_treedome(const Game *g, const Art *art, const LightScene *scene, Sprite s, float brightness)
+// A texture over the whole sprite, with light in several colors.
+static bool exposure(int kind) { return kind == TREEDOME || haunted_building(kind); }
+
+static void draw_exposure(const Game *g, const Art *art, const LightScene *scene, Sprite s, float brightness)
 {
-    Texture2D tex = (s.facing & 2) ? art->rear_glass[TREEDOME] : art->glass[TREEDOME];
+    Texture2D tex = (s.facing & 2) ? art->rear_glass[s.kind] : art->glass[s.kind];
     Rectangle b = s.box;
     if (!tex.id || !CheckCollisionRecs(b,view_bounds())) return;
-    if (!s.preview) mask_light(g,art,b,s.town_index,scene->homes,scene->homes.count);
+    if (!s.preview) mask_light(g,art,b,s.town_index,scene->homes,ride_ahead(g,scene->homes,s));
     Rectangle src = {0,0,(s.facing & 1) ? -tex.width : tex.width,tex.height};
     DrawTexturePro(tex,src,b,(Vector2){0},0,Fade(WHITE,brightness));
     if (!s.preview) unmask_light();
@@ -680,6 +737,20 @@ static void downlight(const Art *art, Vector2 from, Vector2 to, float radius, Co
     rlSetTexture(0);
 }
 
+// The strongest light painted on the sprite. By name, since the shades of
+// other buildings follow from their kind number.
+static Color haunted_color(int kind)
+{
+    switch (kind) {
+    case RIB_EYE: return (Color){96,255,140,255};
+    case HAUNTED_HOUSE: return (Color){255,150,50,255};
+    case SPOOKY_HOUSE: return (Color){214,255,90,255};
+    case HAUNTED_FISH_HOUSE: return (Color){204,255,80,255};
+    case HAUNTED_OUTHOUSE: return (Color){255,170,60,255};
+    default: return (Color){90,255,90,255}; // Cauldron
+    }
+}
+
 typedef enum { GROUND_LIGHT, LIT_GLASS, SOFT_LIGHT } LightPass;
 
 // Each shade or window has its own glow and soft path to the ground.
@@ -783,6 +854,7 @@ static void illuminate(const Game *g, const Art *art, const LightScene *scene,
     if (s.preview) brightness *= .55f;
     Color light = ColorLerp((Color){255,149,73,255},(Color){255,211,142,255},.5f+.45f*sinf(k*2.7f));
     if (k == DUTCHMAN_STATUE) light = (Color){87,255,140,255};
+    if (halloween_kind(k)) light = haunted_color(k);
     if (k == JUKEBOX) light = jukebox_color(time);
     // Colored bulbs add up to a warm white. The globe's light comes off its snow.
     if (row[0].color.a) light = k == SNOW_GLOBE ? (Color){206,228,255,255} : (Color){255,192,108,255};
@@ -815,7 +887,7 @@ static void illuminate(const Game *g, const Art *art, const LightScene *scene,
     Vector2 foot = ground_point(k,b,s.facing);
     if (k == TREEDOME) {
         Color garden = {255,203,72,255};
-        if (glass) draw_treedome(g,art,scene,s,brightness);
+        if (glass) draw_exposure(g,art,scene,s,brightness);
         else if (ground) ground_spill(art,foot,radius,garden,brightness*.86f);
         else {
             // A little reflected light reaches people walking along the rim.
@@ -835,6 +907,7 @@ static void illuminate(const Game *g, const Art *art, const LightScene *scene,
     if (!lamp && thresholds[k].x)
         foot.y = fmaxf(foot.y,b.y+b.height*.92f)+radius*.12f;
     if (ground) ground_spill(art,foot,radius,light,brightness*(lamp ? .39f : .34f));
+    else if (glass && exposure(k)) draw_exposure(g,art,scene,s,brightness*.92f);
     else if (glass) {
         unsigned visible = 0;
         for (int j = 0; j < PANES && row[j].rx; ++j) {
@@ -843,6 +916,7 @@ static void illuminate(const Game *g, const Art *art, const LightScene *scene,
         }
         Color material = ColorLerp(light,(Color){255,239,181,255},lamp ? .26f : .13f);
         pane_tint(art,k,b,material,brightness*(lamp ? .89f : .88f),visible,s.facing);
+        if (k == WITCH_CAULDRON && visible) draw_brew(g,s.facing,b,.8f*brightness);
     } else source_glow(art,row,b,s.facing,foot,radius,light,brightness,lamp);
 }
 
@@ -870,6 +944,38 @@ static void site_ink(const Game *g, const Art *art, const LightScene *scene, Spr
                         city_work_queued(g->city,&g->day,&b->construction),opacity);
 }
 
+// The street has the ghosts see-through, darkened by the sky. Lay their own
+// colors over that, so what shines behind them still shows, and add a rim in
+// the green that's painted around their houses. A dish catches some of it.
+static void ghost_glow(const Game *g, const Art *art, HomeView homes, float lit)
+{
+    const Color rim = {92,247,112,255}, body = {226,244,255,255};
+    const Color dish = ColorLerp(WHITE,(Color){170,208,196,255},lit);
+    for (int i = 0; i < haunt_count(g); ++i) {
+        const Haunt h = haunt_at(g,i);
+        if (h.opacity <= 0 || !CheckCollisionRecs(haunt_reach(g,&h),view_bounds())) continue;
+        const float power = h.opacity*lit;
+        begin_mask(art);
+        draw_haunt_blockers(g,art,homes,i);
+        end_mask();
+        begin_spill();
+        draw_haunt_aura(g,art,&h,Fade(rim,.55f*power));
+        EndBlendMode();
+        draw_haunt(g,art,&h,Fade(body,.55f*power));
+        // Sooner than the glow, or windows that light up early would shine through it.
+        draw_haunt_dish(g,art,i,Fade(dish,h.opacity*fminf(1,5*lit)));
+        unmask_light();
+    }
+}
+
+static void ghost_ground(const Game *g, const Art *art, float lit, float z)
+{
+    for (int i = 0; i < haunt_count(g); ++i) {
+        const Haunt h = haunt_at(g,i);
+        ground_spill(art,haunt_foot(g,&h),74*z,(Color){92,247,112,255},.3f*lit*h.opacity);
+    }
+}
+
 void draw_scene_lighting(const Game *g, const Art *art, HomeView homes)
 {
     draw_sky(g->sky_ticks);
@@ -895,7 +1001,8 @@ void draw_scene_lighting(const Game *g, const Art *art, HomeView homes)
     Sprite s;
     size_t first = 0;
     while (first < count && !source_sprite(&scene,first,&s)) ++first;
-    if (first == count) return;
+    if (first == count && !haunt_count(g)) return;
+    const float haunting = fminf(1,1.6f*fmaxf(0,night-.08f)); // From nothing when this pass sets in.
     Rectangle view = view_bounds();
     mask_light(g,art,view,MASK_STREET,homes,homes.count);
     rlSetBlendFactorsSeparate(RL_ONE_MINUS_DST_COLOR,RL_ONE_MINUS_SRC_ALPHA,RL_ZERO,RL_ONE,
@@ -903,16 +1010,17 @@ void draw_scene_lighting(const Game *g, const Art *art, HomeView homes)
     BeginBlendMode(BLEND_CUSTOM_SEPARATE);
     for (size_t i = first; i < count; ++i)
         if (source_sprite(&scene,i,&s)) illuminate(g,art,&scene,s,night,z,time,GROUND_LIGHT);
+    ghost_ground(g,art,haunting,z);
     EndBlendMode();
     unmask_light();
     // Reuse a single foreground cutout across panes. Only a building behind
-    // a ride adds to it. The Treedome's full garden exposure needs its own
-    // depth-ordered blocker pass.
+    // a ride adds to it. The full exposures of the Treedome and the haunted
+    // buildings need their own depth-ordered blocker pass.
     const size_t none = SIZE_MAX;
     size_t masked = none;
     for (size_t i = first; i < count; ++i) {
         if (!source_sprite(&scene,i,&s) || s.preview || !CheckCollisionRecs(view,s.box)) continue;
-        size_t mask = g->mode == STORY && s.kind != TREEDOME ? ride_ahead(g,homes,s) : none;
+        size_t mask = g->mode == STORY && !exposure(s.kind) ? ride_ahead(g,homes,s) : none;
         if (mask != masked && masked != none) unmask_light();
         if (mask != masked && mask != none) mask_light(g,art,view,MASK_FOREGROUND,homes,mask);
         masked = mask;
@@ -922,6 +1030,7 @@ void draw_scene_lighting(const Game *g, const Art *art, HomeView homes)
         if (outing) outing_bulbs(g,art,&scene,s,time);
     }
     if (masked != none) unmask_light();
+    ghost_glow(g,art,homes,haunting);
     begin_spill();
     for (size_t i = first; i < count; ++i)
         if (source_sprite(&scene,i,&s) && !s.preview) illuminate(g,art,&scene,s,night,z,time,SOFT_LIGHT);
