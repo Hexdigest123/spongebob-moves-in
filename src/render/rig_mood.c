@@ -492,9 +492,16 @@ static void street_pose(const Game *g, int who, const RigData *r, RigMatrix *pos
     }
 }
 
+// Separate faces and full-body clips should agree while a walker waits.
+// The underlying mood keeps its own clock and random stream.
+Face resident_face(const Game *g, int who)
+{
+    return encounter_annoyed(g,who) || jenkins_annoys(g,who) ? FACE_ANNOYED : g->moods[who].face;
+}
+
 void rig_mood(const Game *g, int who, const RigData *r, RigMatrix *pose)
 {
-    Face face = encounter_annoyed(g,who) ? FACE_ANNOYED : g->moods[who].face;
+    Face face = resident_face(g,who);
     bool deed = g->encounters.kind == GOOD_DEED && street_reaction(g,who);
     if (deed) {
         float f = GOOD_DEED_TICKS-g->encounters.left+g->clock.remainder;

@@ -601,6 +601,7 @@ static void load_cast(Art *art, LoadReport *report)
     load_bot_skins(cast,report);
     load_officers(cast,report);
     load_texture(&cast->gary_skin,NULL,"characters/gary/obb/parts/Gary_Body.png",false,report);
+    load_texture(&cast->jenkins_skin,NULL,"characters/hillbilly-fish/parts/HillBilly_Bare.png",false,report);
     load_texture(&art->gary_portrait,NULL,"characters/gary/portraits/Gary_Portrait.png",false,report);
     load_texture(&cast->gloves,NULL,"characters/sandy/props/Sandy_Prop.png",false,report);
     load_texture(&cast->wand,NULL,"characters/spongebob/obb/props/Spongebob_T3.png",false,report);
@@ -739,6 +740,7 @@ bool art_load(Art *art)
     load_texture(&art->tikis,&art->tiki_masks,"desktop/tikis.png",false,&report);
     load_texture(&art->canoe,NULL,"desktop/ticki-canoe.png",false,&report);
     load_texture(&art->paddler,NULL,"desktop/ticki-paddler.png",false,&report);
+    load_texture(&art->jenkins_boat,NULL,"desktop/jenkins-boat.png",false,&report);
     load_grill(art,&report);
     load_texture(&art->marquee,&art->marquee_mask,"desktop/grill-marquee.png",false,&report);
     if (art->marquee.width != 1364 || art->marquee.height != 1092) ++report.failed;
@@ -896,6 +898,7 @@ void art_unload(Art *art)
     free_texture(&art->tikis);
     free_texture(&art->canoe);
     free_texture(&art->paddler);
+    free_texture(&art->jenkins_boat);
     if (art->tiki_masks.data) UnloadImage(art->tiki_masks);
     art->tiki_masks = (Image){0};
     free_texture(&art->rock_sand);

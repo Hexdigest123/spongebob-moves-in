@@ -479,6 +479,7 @@ static bool covered(const Game *g, const LightScene *scene, Sprite s, const Art 
         }
         SceneryHit crate;
         if (pick_clutter(g,art,p,&crate) && clutter_depth(crate) > s.depth) return true;
+        if (jenkins_covers(g,p,s.depth)) return true;
     }
     for (size_t j = scene->homes.count; j > 0; --j) {
         HomeSprite other = scene->homes.items[j-1];
@@ -833,6 +834,19 @@ static void site_ink(const Game *g, const Art *art, const LightScene *scene, Spr
                         city_work_queued(g->city,&g->day,&b->construction),opacity);
 }
 
+static void turn_signal(const Game *g, const Art *art, const LightScene *scene, float night)
+{
+    Vector2 lamp;
+    if (!jenkins_signal(g,&lamp)) return;
+    Sprite boat = {.depth=(int64_t)jenkins_depth(g,0),.town_index=-1};
+    if (covered(g,scene,boat,art,lamp)) return;
+    float z = zoom_scale(g->camera.zoom);
+    draw_jenkins_signal(g,art,night);
+    begin_spill();
+    spill(art,lamp,44*z,38*z,(Color){255,170,48,255},.42f*night);
+    EndBlendMode();
+}
+
 void draw_scene_lighting(const Game *g, const Art *art, HomeView homes)
 {
     draw_sky(g->sky_ticks);
@@ -858,7 +872,10 @@ void draw_scene_lighting(const Game *g, const Art *art, HomeView homes)
     Sprite s;
     size_t first = 0;
     while (first < count && !source_sprite(&scene,first,&s)) ++first;
-    if (first == count) return;
+    if (first == count) {
+        turn_signal(g,art,&scene,night);
+        return;
+    }
     Rectangle view = view_bounds();
     mask_light(g,art,view,MASK_STREET,homes,homes.count);
     rlSetBlendFactorsSeparate(RL_ONE_MINUS_DST_COLOR,RL_ONE_MINUS_SRC_ALPHA,RL_ZERO,RL_ONE,
@@ -889,6 +906,7 @@ void draw_scene_lighting(const Game *g, const Art *art, HomeView homes)
     for (size_t i = first; i < count; ++i)
         if (source_sprite(&scene,i,&s) && !s.preview) illuminate(g,art,&scene,s,night,z,time,SOFT_LIGHT);
     EndBlendMode();
+    turn_signal(g,art,&scene,night);
 }
 
 void draw_lighting(const Game *g, const Art *art)

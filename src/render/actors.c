@@ -15,7 +15,7 @@
 enum { CELL = 144, BASE = 120, SS = 3, COLS = 4, SIDE = CELL*SS };
 // The karate, cookoff and allowance panels are mutually exclusive. Share
 // their paired preview cells so 25 residents fit in nine rows.
-enum { PEARL_RIGHT = GARY_SLOT+1, SHEET_CELLS };
+enum { PEARL_RIGHT = GARY_SLOT+1, JENKINS_CELL, SHEET_CELLS };
 _Static_assert(SHEET_CELLS <= 9*COLS, "Review cast sheet layout before allocating another row");
 static int sheet_cell(int slot)
 {
@@ -188,6 +188,14 @@ bool cast_init(Cast *cast)
         TraceLog(LOG_WARNING,"Missing or invalid pet model: %s",path);
         return false;
     }
+    snprintf(path,sizeof path,"%sassets/desktop/rigs/jenkins.rig",GetApplicationDirectory());
+    const RigData *driver = &cast->jenkins;
+    if (!rig_load(&cast->jenkins,path) || driver->clips[ACTION].count != 66 ||
+        rig_joint(driver,"BN_SHOULDER_R") < 0 || rig_joint(driver,"BN_ELBOW_R") < 0 ||
+        rig_joint(driver,"BN_HANDR_SHAKE") < 0 || !socket(driver,293,"BN_HANDR_FIST")) {
+        TraceLog(LOG_WARNING,"Missing or invalid driver model: %s",path);
+        return false;
+    }
     cast->cutout = LoadShaderFromMemory(NULL,cutout);
     cast->resolve = LoadShaderFromMemory(NULL,resolve);
     cast->sheet = LoadRenderTexture(SIDE*COLS,SIDE*((SHEET_CELLS+COLS-1)/COLS));
@@ -205,6 +213,8 @@ void cast_free(Cast *cast)
     }
     rig_free(&cast->gary);
     if (cast->gary_skin.id) UnloadTexture(cast->gary_skin);
+    rig_free(&cast->jenkins);
+    if (cast->jenkins_skin.id) UnloadTexture(cast->jenkins_skin);
     if (cast->gloves.id) UnloadTexture(cast->gloves);
     if (cast->wand.id) UnloadTexture(cast->wand);
     if (cast->money.id) UnloadTexture(cast->money);
@@ -226,6 +236,8 @@ void cast_free(Cast *cast)
     if (cast->resolve.id) UnloadShader(cast->resolve);
     if (cast->fur.id) UnloadShader(cast->fur);
 }
+
+float resident_stride(int who) { return cast_info[who].frames_per_tile; }
 
 // Keep a distance clock instead of restarting a cycle at every tile. Resting,
 // blocked or selected walkers settle on both feet. Transfers never count as steps.
@@ -554,7 +566,7 @@ static bool perform(const Game *g, int slot, int who, const RigData *r, const Ri
         float gate = lagoon_gate(g,who)/SIGN_STEP;
         bool home = lagoon_busy(&g->day,who) && g->day.lagoon.phase == LAGOON_RETURN;
         float distance = home ? gate : 1-gate;
-        rig_sample(r,WALK,g->gait[who].distance+distance*cast_info[who].frames_per_tile,bones);
+        rig_sample(r,WALK,resident_gait(g,who).distance+distance*cast_info[who].frames_per_tile,bones);
         if (who == PLANKTON) center_plankton(r,bones);
         return false;
     }
@@ -693,7 +705,7 @@ static bool perform(const Game *g, int slot, int who, const RigData *r, const Ri
     if (who == SQUILLIAM && (outside || slot == PREVIEW_JOB)) {
         // Standing he strokes his brow, strolling he rests that hand on his
         // hip. The mirror stays in the other hand, so the two clips blend.
-        Gait gait = g->gait[who];
+        Gait gait = resident_gait(g,who);
         float weight = slot == PREVIEW_JOB ? 0 : gait.weight*gait.weight*(3-2*gait.weight);
         rig_sample(r,SPECIAL,now,bones);
         if (weight > 0) {
@@ -742,7 +754,7 @@ static bool perform(const Game *g, int slot, int who, const RigData *r, const Ri
         else counter(r,bones,t);
         return true;
     }
-    Gait gait = g->gait[who];
+    Gait gait = resident_gait(g,who);
     float phase = gait.distance + gait.speed*(alpha-1);
     float weight = gait.weight*gait.weight*(3-2*gait.weight);
     if (who == SQUIDWARD && (outside || preview || g->clarinet_left)) {
@@ -811,7 +823,7 @@ static bool perform(const Game *g, int slot, int who, const RigData *r, const Ri
     // The cheer owns both the eyes and the mouth. Fade it out with the
     // standing pose, keeping the regular walk's blink at full stride.
     bool cheer = (who == PUFF || is_officer(who) || (is_bot(who) && !outside)) &&
-                 g->moods[who].face == FACE_HAPPY && weight < 1 && !street_reaction(g,who) &&
+                 resident_face(g,who) == FACE_HAPPY && weight < 1 && !street_reaction(g,who) &&
                  !bubble_rider(g,who);
     if (cheer) rig_sample(r,is_bot(who) ? BOT_CHEER : ACTION,now,bones);
     else if (who == PATRICK && bubble_rider(g,who)) rig_sample(r,IDLE,36+sinf(now*.12f),bones);
@@ -1045,16 +1057,16 @@ static Vector2 officer_point(const RigMatrix *head, float x, float y)
 static void officer_head(Cast *cast, const Game *g, int who, const RigMatrix *head,
                          float x, float y, float scale, float width)
 {
-    int face = g->moods[who].face;
+    int face = resident_face(g,who);
     if (g->meals[who].left) {
         float frame = meal_frame(g,who);
         face = (frame >= 4 && frame < 12) || (frame >= 16 && frame < 23) ? 5 : FACE_HAPPY;
     } else if (g->police_grin) {
         // A left-facing pose mirrors the whole card. Aim the eyes in local
         // space so they follow Patrick as he crosses behind the walker.
-        Vector2 p = g->walkers[PATRICK].position, q = g->walkers[who].position;
+        Vector2 p = resident_position(g,PATRICK), q = resident_position(g,who);
         bool left = p.x-p.y < q.x-q.y;
-        face = left == g->walkers[who].left ? 6 : 7;
+        face = left == resident_left(g,who) ? 6 : 7;
     } else if ((g->clock.ticks+31*(who+1))%(109+who*7) < 3) face = 4;
     static const Vector2 uv[] = {{0,0},{1,0},{1,1},{0,1}};
     rlCheckRenderBatchLimit(4);
@@ -1190,7 +1202,7 @@ static const Vector2 gene_lip = {.05f,.60f};
 static void gene_face(const Art *art, const Game *g, const RigMatrix *head, CriticPose notes,
                       float x, float y, float scale)
 {
-    Face face = g->moods[GENE].face;
+    Face face = resident_face(g,GENE);
     if (notes.active) face = notes.stern ? FACE_ANNOYED : FACE_NORMAL;
     else if (g->meals[GENE].left) {
         float f = meal_frame(g,GENE);
@@ -1289,12 +1301,12 @@ static void render_slot(const Art *art, const Game *g, int slot)
         else if (g->meals[who].left && recipe_drink(g->meals[who].food))
             man_ray_sip(r,pose,meal_frame(g,who),meal_left(g,who));
         else if (!enjoying_meal(g,who) && !street_reaction(g,who) && !bubble_rider(g,who))
-            man_ray_face(r,pose,g->moods[who].face);
+            man_ray_face(r,pose,resident_face(g,who));
     }
     if (slot == PEARL && enjoying_meal(g,who)) {
         // The performance clips hang both arms at her sides. Ease out of
         // the hands-on-hips stance for the reach and back after the split.
-        float rest = g->meals[who].left ? (1-g->gait[who].weight)*(1-ease(meal_frame(g,who),0,3)) :
+        float rest = g->meals[who].left ? (1-resident_gait(g,who).weight)*(1-ease(meal_frame(g,who),0,3)) :
                      ease(celebration_frame(g,who),CELEBRATION_TICKS-4,CELEBRATION_TICKS);
         if (rest > 0) {
             RigMatrix idle[48];
@@ -1345,7 +1357,9 @@ static void render_slot(const Art *art, const Game *g, int slot)
                      g->meals[who].left) &&
                    !(is_bot(who) && (props || g->meals[who].left)) &&
                    !((who == SANDY || who == SPONGEBOB) && g->day.work[SANDY].phase == WORK_SPAR);
-    float slope = walking ? (g->walkers[who].uphill ? .26f : -.26f)*g->gait[who].weight : 0;
+    const JenkinsFigure *held_up = jenkins_figure(g,who);
+    bool uphill = held_up ? held_up->uphill : g->walkers[who].uphill;
+    float slope = walking ? (uphill ? .26f : -.26f)*resident_gait(g,who).weight : 0;
     // The SpongeBob export appends both mitts after the body mesh.
     int mitt = props && who == SPONGEBOB && r->body_triangles < r->triangles ?
                r->indices[3*r->body_triangles] : r->vertices;
@@ -1699,6 +1713,97 @@ static void pose_gary(Cast *cast, const Game *g)
     triangles(r,points,0,r->body_triangles,cast->gary_skin,false);
 }
 
+// Old Man Jenkins' wheel, a circle across the boat seen from the front or
+// from behind: the way to its near side, and the one to its top.
+static void helm(Vector2 hub, float z, bool away)
+{
+    enum { SIDES = 40 };
+    const Color ink = {17,17,17,255}, gleam = {74,74,74,255};
+    Vector2 near = {away ? .62f*z : -.62f*z,.29f*z}, top = {.26f*z,away ? -.82f*z : -.58f*z};
+    Vector2 rim[SIDES+1];
+    for (int i = 0; i <= SIDES; ++i) {
+        float a = 2*PI*i/SIDES;
+        rim[i] = (Vector2){hub.x+cosf(a)*near.x+sinf(a)*top.x,hub.y+cosf(a)*near.y+sinf(a)*top.y};
+    }
+    DrawLineEx(rim[0],rim[SIDES/2],.13f*z,ink);
+    DrawLineEx(hub,rim[SIDES*3/4],.13f*z,ink);
+    for (int pass = 0; pass < 2; ++pass)
+        for (int i = 0; i < SIDES; ++i) {
+            DrawLineEx(rim[i],rim[i+1],pass ? .07f*z : .25f*z,pass ? gleam : ink);
+            if (!pass) DrawCircleV(rim[i],.125f*z,ink);
+        }
+}
+
+// Turn a joint around one point and take that point somewhere else.
+static void swivel(RigMatrix *m, Vector2 from, Vector2 to, float angle)
+{
+    float c = cosf(angle), s = sinf(angle);
+    for (int i = 0; i < 4; ++i) {
+        float x = m->m[0][i]-(i == 3 ? from.x : 0), y = m->m[1][i]-(i == 3 ? from.y : 0);
+        m->m[0][i] = c*x-s*y+(i == 3 ? to.x : 0);
+        m->m[1][i] = s*x+c*y+(i == 3 ? to.y : 0);
+    }
+}
+
+static float angle_to(Vector2 a, Vector2 b) { return atan2f(b.y-a.y,b.x-a.x); }
+
+static bool right_hand(const char *name) { return !strncmp(name,"BN_HANDR",8); }
+
+// In his own drinking clip one hand is out in front, where the glass was.
+// Close it to the fist of his other clips and bend that arm just enough to
+// bring it onto the wheel.
+static void take_wheel(const RigData *r, RigMatrix *pose, Vector2 grip)
+{
+    int hand = rig_joint(r,"BN_HANDR_FIST");
+    RigMatrix wrist = pose[rig_joint(r,"BN_HANDR_SHAKE")];
+    for (int i = 0; i < r->bones; ++i)
+        if (right_hand(r->names[i])) pose[i] = i == hand ? wrist : (RigMatrix){0};
+    RigMatrix *upper = &pose[rig_joint(r,"BN_SHOULDER_R")], *lower = &pose[rig_joint(r,"BN_ELBOW_R")];
+    Vector2 palm = {0}, root = pivot(upper), old = pivot(lower);
+    int count = 0;
+    for (int i = 0; i < r->vertices; ++i) {
+        if (r->points[i].joints[0] != hand) continue;
+        Vector3 v = vertex(&r->points[i],pose);
+        palm.x += v.x;
+        palm.y += v.y;
+        ++count;
+    }
+    palm.x /= count;
+    palm.y /= count;
+    Vector2 mid = elbow(root,grip,hypotf(old.x-root.x,old.y-root.y),hypotf(palm.x-old.x,palm.y-old.y));
+    float turn = angle_to(mid,grip)-angle_to(old,palm);
+    swivel(upper,root,root,angle_to(root,mid)-angle_to(root,old));
+    swivel(lower,old,mid,turn);
+    swivel(&pose[hand],old,mid,turn);
+}
+
+static void pose_jenkins(Cast *cast, const Game *g)
+{
+    const RigData *r = &cast->jenkins;
+    const Jenkins *j = &g->jenkins;
+    bool away = j->dir.x+j->dir.y < 0;
+    RigMatrix pose[48];
+    rig_sample(r,ACTION,jenkins_frame(g),pose);
+    Vector2 hub = away ? (Vector2){1.85f,5.25f} : (Vector2){1.45f,4.5f};
+    take_wheel(r,pose,away ? (Vector2){hub.x+.55f,hub.y-.45f} : (Vector2){hub.x+.4f,hub.y+.65f});
+    float x = (JENKINS_CELL%COLS*CELL+CELL*.5f)*SS, y = (JENKINS_CELL/COLS*CELL+BASE)*SS;
+    float scale = JENKINS_SCALE*SS;
+    Vector3 points[2048];
+    for (int i = 0; i < r->vertices; ++i) {
+        Vector3 p = vertex(&r->points[i],pose);
+        float layer = right_hand(r->names[r->points[i].joints[0]]) ? -.15f : -.8f;
+        points[i] = (Vector3){x+scale*p.x,y-scale*p.y,layer+.09f*p.z};
+    }
+    triangles(r,points,0,r->body_triangles,cast->jenkins_skin,false);
+    // The wheel goes between his hand and his beard, from the back behind both.
+    EndShaderMode();
+    rlPushMatrix();
+    rlTranslatef(0,0,away ? .05f : .5f);
+    helm((Vector2){x+hub.x*scale,y-hub.y*scale},scale,away);
+    rlPopMatrix();
+    BeginShaderMode(cast->cutout);
+}
+
 static void begin_sheet(RenderTexture2D sheet, Shader cutout)
 {
     BeginTextureMode(sheet);
@@ -1743,6 +1848,7 @@ void pose_actors(const Game *g, const Art *art)
             render_slot(art,g,i);
     }
     if (g->gary.visible) pose_gary(cast,g);
+    if (jenkins_visible(g)) pose_jenkins(cast,g);
     if (g->panel == COOKOFF_PANEL) {
         render_slot(art,g,CHEF_SPONGE);
         render_slot(art,g,CHEF_KING);
@@ -1833,6 +1939,17 @@ void draw_gary(const Art *art, Rectangle box, bool left, Color tint)
     BeginShaderMode(art->cast->resolve);
     draw_gary_layer(art,box,left,tint);
     EndShaderMode();
+}
+
+void draw_driver(const Art *art, Vector2 seat, float z, bool left, float from, float to, float belt, Color tint)
+{
+    Texture2D sheet = art->cast->sheet.texture;
+    float width = CELL*z, x = seat.x-.5f*width;
+    float a = fmaxf(0,(from-x)/width), b = fminf(1,(to-x)/width);
+    if (a >= b) return;
+    Rectangle src = {(JENKINS_CELL%COLS+(left ? 1-b : a))*SIDE,sheet.height-JENKINS_CELL/COLS*SIDE-(BASE-belt)*SS,
+                     (left ? a-b : b-a)*SIDE,(belt-BASE)*SS};
+    DrawTexturePro(sheet,src,(Rectangle){x+a*width,seat.y-BASE*z,(b-a)*width,(BASE-belt)*z},(Vector2){0},0,tint);
 }
 
 void draw_actor_layer(const Art *art, int slot, Rectangle box, bool left, Color tint)

@@ -192,7 +192,7 @@ static Rectangle performance_box(const Game *g, int who)
         float reach = (who == SQUIDWARD ? 27 : who == SQUILLIAM ? 21 : who == DAVE ? 18 :
                        who == JUDY || who == SANDY || who == PLANKTON ? 14 : 0)
                       *zoom_scale(g->camera.zoom);
-        if (g->walkers[who].left) b.x -= reach;
+        if (resident_left(g,who)) b.x -= reach;
         b.width += reach;
     }
     return b;

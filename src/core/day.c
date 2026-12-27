@@ -1673,7 +1673,8 @@ bool day_welcome_neptune(FirstDay *day)
 
 bool day_hungry(const FirstDay *day, int who)
 {
-    return day && (unsigned)who < RESIDENT_COUNT && !(day->outing.inside & (1<<who)) && !tiki_busy(day,who) &&
+    return day && (unsigned)who < RESIDENT_COUNT &&
+           !(day->outing.inside & resident_bit(who)) && !tiki_busy(day,who) &&
            (!lagoon_busy(day,who) || day->lagoon.phase == LAGOON_STROLL) && has_wish(day,who);
 }
 
@@ -2293,26 +2294,26 @@ static int next_meal(const FirstDay *day, int who, unsigned *seed, bool expired)
     return SALAD;
 }
 
-unsigned day_wish_step(FirstDay *day, int ticks)
+uint64_t day_wish_step(FirstDay *day, int ticks)
 {
-    unsigned changed = 0, active = 0;
+    uint64_t changed = 0, active = 0;
     for (int i = 0; i < RESIDENT_COUNT; ++i)
         if (day_timed_wish(day,i) && (!day_away(day,i) || lagoon_busy(day,i)) && day->visits[i] <= 0)
-            active |= 1u << i;
+            active |= resident_bit(i);
     // Advance to each deadline in order, even if a single step spans several.
     // Simultaneous offers always draw in the same resident order after reload.
     while (ticks > 0 && active) {
         int step = ticks;
         for (int i = 0; i < RESIDENT_COUNT; ++i)
-            if ((active & (1u<<i)) && step > WISH_TICKS-day->wish_age[i])
+            if ((active & resident_bit(i)) && step > WISH_TICKS-day->wish_age[i])
                 step = WISH_TICKS-day->wish_age[i];
         for (int i = 0; i < RESIDENT_COUNT; ++i) {
-            if (!(active & (1u<<i))) continue;
+            if (!(active & resident_bit(i))) continue;
             day->wish_age[i] += step;
             if (day->wish_age[i] < WISH_TICKS) continue;
             day->wishes[i].food = next_meal(day,i,&day->random,true);
             day->wish_age[i] = 0;
-            changed |= 1u << i;
+            changed |= resident_bit(i);
         }
         ticks -= step;
     }

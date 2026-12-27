@@ -58,6 +58,8 @@ typedef struct {
     RigData gary;
     OutfitArt outfits;
     Texture2D gary_skin;
+    RigData jenkins;
+    Texture2D jenkins_skin;
     Texture2D skin[RESIDENT_COUNT], pearl_reverse, gloves, clarinet, mirror, headguard, drum, drum_reverse;
     Texture2D wand, money, camera, bun, presents[2];
     int wand_first; // First prop triangle after SpongeBob's karate mitts.
@@ -106,6 +108,7 @@ typedef struct {
     Image rear_masks[KIND_COUNT], site_rear_masks[SITE_COUNT];
     Texture2D stadium_reverse;
     Texture2D ticki_shore, grove, tikis, canoe, paddler;
+    Texture2D jenkins_boat; // tools/jenkins_boat.py. He's in the cast.
     Texture2D bathers[3];
     Image tiki_masks;
     Texture2D glass[KIND_COUNT], shadow[KIND_COUNT], spill;

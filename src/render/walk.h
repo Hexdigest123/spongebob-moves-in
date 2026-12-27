@@ -47,6 +47,12 @@ typedef struct {
     FishingTrail trail; // Only the leader advances the shared target.
 } Walker;
 
+// The drawn step: distance in animation frames, so a cycle never restarts.
+typedef struct {
+    Vector2 step;
+    float distance, speed, weight;
+} Gait;
+
 enum { GARY_RANGE = 5, GARY_PACE = 40, GARY_TRANSFER = SIM_HZ };
 typedef struct {
     Vector2 position; // Fractional grid coordinates at Gary's foot.

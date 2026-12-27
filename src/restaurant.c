@@ -221,11 +221,11 @@ bool counter_over_limit(const Game *g, int food)
            g->day.kitchen.stock[food] > city_stock_limit(g->city,&g->day,food)-counter_held(g->city,food);
 }
 
-static unsigned story_orders(const FirstDay *day, int food)
+static uint64_t story_orders(const FirstDay *day, int food)
 {
-    unsigned wishes = 0;
+    uint64_t wishes = 0;
     for (int i = 0; i < RESIDENT_COUNT; ++i)
-        if (day->wishes[i].food == food && day_present(day,i)) wishes |= 1u << i;
+        if (day->wishes[i].food == food && day_present(day,i)) wishes |= resident_bit(i);
     return wishes;
 }
 

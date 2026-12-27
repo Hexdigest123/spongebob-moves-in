@@ -7,6 +7,7 @@
 #include "render/mood.h"
 #include "render/jellies.h"
 #include "render/encounters.h"
+#include "render/jenkins.h"
 #include "core/city.h"
 #include "core/housing.h"
 #include "core/branches.h"
@@ -134,7 +135,7 @@ typedef struct {
     int index, serial, food, count, maximum;
     bool withdraw;
     int pantry, available, stocked, claimed, total, customers;
-    unsigned story_wishes;
+    uint64_t story_wishes;
     CounterPortion orders[COUNTER_SIZE]; // A new diner can replace one who just left.
 } CounterReview;
 
@@ -153,11 +154,6 @@ typedef struct {
     Payout paid;
     bool celebrate;
 } Meal;
-
-typedef struct {
-    Vector2 step;
-    float distance, speed, weight;
-} Gait;
 
 typedef enum { DEST_BROWSE, DEST_BUILD, DEST_PLACE, DEST_INSPECT, DEST_FISH, DEST_BEACH,
                DEST_TIKI } DestinationMode;
@@ -244,6 +240,7 @@ typedef struct {
     int spar_ticks;
     bool poster_flipped;
     Encounters encounters;
+    Jenkins jenkins; // Presentation only: nothing else in the town may read it.
     int police_grin, police_cooldown;
     bool police_near;
     int fisher; // initiating resident for the current fishing panel
@@ -554,6 +551,7 @@ void draw_receiving(const Game *g, const Art *art, int who, Rectangle body);
 void draw_celebration(const Game *g, const Art *art, int who, Rectangle body, Color tint);
 void animate_steps(Game *g, int ticks);
 void rig_mood(const Game *g, int who, const RigData *rig, RigMatrix *pose);
+Face resident_face(const Game *g, int who);
 void rig_cook(const RigData *rig, RigMatrix *pose, int who, float frame);
 static inline float chef_frame(const Game *g, int who)
 {
@@ -573,6 +571,9 @@ Rectangle gary_box(const Game *g);
 Vector2 gary_anchor(const Art *art, Rectangle box, bool left);
 void draw_gary(const Art *art, Rectangle box, bool left, Color tint);
 void draw_gary_layer(const Art *art, Rectangle box, bool left, Color tint);
+// Old Man Jenkins above his belt, only between two columns of the screen. The
+// seat is where he would stand. The belt is this many pixels higher.
+void draw_driver(const Art *art, Vector2 seat, float z, bool left, float from, float to, float belt, Color tint);
 void gary_reset(Game *g);
 void gary_join_walk(Game *g);
 void gary_step(Game *g);
@@ -635,6 +636,7 @@ Vector2 building_door(Object house, int facing);
 void walk_reset(Game *g);
 void walk_layout_changed(Game *g, int changed_kind);
 void walk_home_arrival(Game *g, int who);
+bool walk_held(const Game *g); // Panels and tools that stop everyone in place.
 void walk_step(Game *g, int ticks);
 bool coin_start(Game *g, unsigned seed);
 bool rivalry_start(Game *g);
@@ -663,6 +665,34 @@ Rectangle bubble_lift(const Game *g, int who, Rectangle ground);
 bool bubble_left(const Game *g);
 void draw_giant_bubble(const Game *g, const Art *art);
 bool street_reaction(const Game *g, int who);
+void jenkins_reset(Game *g);
+void jenkins_layout_changed(Game *g);
+void jenkins_retire(Game *g);
+void jenkins_step(Game *g); // Once per active tick, after walkers, households and encounters.
+// Whoever Old Man Jenkins holds up is drawn, picked and followed here, not
+// where the town already has him. NULL means there's no difference.
+const JenkinsFigure *jenkins_figure(const Game *g, int who);
+const JenkinsFigure *jenkins_fish(const Game *g, CityId fish);
+Vector2 resident_position(const Game *g, int who);
+Vector2 fish_position(const Game *g, const CityHome *h);
+bool fish_left(const Game *g, const CityHome *h);
+Gait resident_gait(const Game *g, int who);
+float resident_stride(int who); // Animation frames per cell.
+bool fish_stride(const Game *g, const JenkinsFigure *f, float *phase); // False while it stands.
+bool jenkins_annoys(const Game *g, int who);
+static inline bool resident_left(const Game *g, int who)
+{
+    const JenkinsFigure *f = jenkins_figure(g,who);
+    return f ? f->left : g->walkers[who].left;
+}
+bool jenkins_visible(const Game *g);
+double jenkins_depth(const Game *g, int strip); // Like HomeSprite.depth.
+bool jenkins_covers(const Game *g, Vector2 point, double depth);
+bool jenkins_signal(const Game *g, Vector2 *lamp); // False while the lamp is dark.
+float jenkins_frame(const Game *g); // Of his drinking clip.
+void draw_jenkins(const Game *g, const Art *art, int strip, bool mask);
+void draw_jenkins_signal(const Game *g, const Art *art, float night);
+void draw_jenkins_puffs(const Game *g, const Art *art);
 void draw_encounter_props(const Game *g, const Art *art);
 void draw_encounters(const Game *g, const Art *art);
 static inline bool resident_available(const Game *g, int who)
@@ -680,11 +710,11 @@ static inline bool critic_returned(const Game *g)
 {
     return g->day.critic.phase == CRITIC_READY && g->walkers[GENE].venue != -1 && !g->walkers[GENE].at_work;
 }
-static inline unsigned request_guests(const Game *g)
+static inline uint64_t request_guests(const Game *g)
 {
-    unsigned outside = 0;
+    uint64_t outside = 0;
     for (int i = 0; i < RESIDENT_COUNT; ++i)
-        if (resident_available(g,i) && !reacting(g,i)) outside |= 1u << i;
+        if (resident_available(g,i) && !reacting(g,i)) outside |= resident_bit(i);
     return outside;
 }
 static inline bool lagoon_tray(const Game *g)
@@ -800,7 +830,7 @@ void draw_destination_land(const Game *g, const Art *art, int map, TownCamera ca
 float lagoon_position(const Game *g, bool *left, float *stride);
 static inline bool meal_left(const Game *g, int who)
 {
-    bool left = g->walkers[who].left;
+    bool left = resident_left(g,who);
     if (lagoon_busy(&g->day,who)) lagoon_position(g,&left,NULL);
     return left;
 }
