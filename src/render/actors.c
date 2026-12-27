@@ -13,9 +13,9 @@
 
 enum { CELL = 144, BASE = 120, SS = 3, COLS = 4, SIDE = CELL*SS };
 // The karate, cookoff and allowance panels are mutually exclusive. Share
-// their paired preview cells so 23 residents fit in eight rows.
+// their paired preview cells so 25 residents fit in nine rows.
 enum { PEARL_RIGHT = GARY_SLOT+1, SHEET_CELLS };
-_Static_assert(SHEET_CELLS <= 8*COLS, "Review cast sheet layout before allocating another row");
+_Static_assert(SHEET_CELLS <= 9*COLS, "Review cast sheet layout before allocating another row");
 static int sheet_cell(int slot)
 {
     if (slot == CHEF_SPONGE || slot == ALLOWANCE_PEARL) return PREVIEW_SANDY;
@@ -54,7 +54,9 @@ static const struct {
     [MAN_RAY] = {"manray", 94*MAN_RAY_STAGE, 10.4f*MAN_RAY_STAGE, 0, 17},
     [FRANK]   = {"frank",   78, 12.6f,  .02f, 21},
     [MARTHA]  = {"judy",    75, 11.5f,  .02f, 25}, // Same body, her own skin.
-    [TOMMY]   = {"tommy",   75, 12.1f,  .02f, 23}
+    [TOMMY]   = {"tommy",   75, 12.1f,  .02f, 23},
+    [BILL]    = {"bill",    87, 12.6f,  .02f, 21},
+    [SQUILLIAM] = {"squilliam", 90, 11.6f, -.10f, 10.2f}
 };
 
 static const char *const cutout =
@@ -82,10 +84,11 @@ enum { RAY_GLOVE = 15, RAY_MOUTH = 48, KING_MOUTH = 78, KING_HAND = 64, BOB_MOUT
        STAR_RIGHT = 34, STAR_LEFT = 40,
        BOB_CROWN = 112, BOB_CROWN_SIDE = 110, BOB_HEM = 114,
        STAR_KNEE = 41, STAR_SHIN = 52, PUFF_FIN = 1010,
-       LARRY_LEFT_CLAW = 120, LARRY_CLAW = 125, SANDY_LEFT = 40, SANDY_RIGHT = 88 };
+       LARRY_LEFT_CLAW = 120, LARRY_CLAW = 125, SANDY_LEFT = 40, SANDY_RIGHT = 88,
+       GENE_NEAR_FIN = 21, GENE_FAR_FIN = 41 };
 // Tips of the near fins on the plain fish, zero for everyone else.
 static const int fins[RESIDENT_COUNT] = {
-    [DAVE] = 450, [JUDY] = 200, [FRANK] = 244, [MARTHA] = 200, [TOMMY] = 450
+    [DAVE] = 450, [JUDY] = 200, [FRANK] = 244, [MARTHA] = 200, [TOMMY] = 450, [BILL] = 174
 };
 
 static bool socket(const RigData *r, int index, const char *bone)
@@ -122,6 +125,10 @@ bool cast_init(Cast *cast)
         if (i == SQUIDWARD || i == PLANKTON) ok = ok && rig_joint(r,"BN_HIP") >= 0;
         if (i == PLANKTON)
             ok = ok && r->clips[ACTION].count == DRUM_CYCLE && r->body_triangles < r->triangles;
+        if (i == SQUILLIAM)
+            ok = ok && r->clips[ACTION].count == 56 && r->clips[SPECIAL].count == GROOM_TICKS &&
+                 r->clips[SPONGE_EAT].count == MEAL_TICKS && r->body_triangles < r->triangles &&
+                 rig_joint(r,"BN_HEAD") >= 0 && rig_joint(r,"BN_EYES_PUPILS") >= 0;
         if (i == LARRY)
             ok = ok && r->clips[ACTION].count && r->clips[SPECIAL].count && rig_joint(r,"BN_HEAD") >= 0 &&
                  socket(r,LARRY_LEFT_CLAW,"BN_ELBOW_L") && socket(r,LARRY_LEFT_CLAW+4,"BN_ELBOW_L") &&
@@ -141,7 +148,7 @@ bool cast_init(Cast *cast)
                  r->clips[ACTION].count == 69 && r->clips[SPECIAL].count == MEAL_TICKS &&
                  socket(r,0,"BN_HEAD") && socket(r,4,"BN_HEAD") &&
                  rig_joint(r,"BN_SHOULDER_L") >= 0 && rig_joint(r,"BN_SHOULDER_R") >= 0 &&
-                 socket(r,21,"BN_ELBOW_L") && socket(r,41,"BN_ELBOW_R");
+                 socket(r,GENE_NEAR_FIN,"BN_ELBOW_L") && socket(r,GENE_FAR_FIN,"BN_ELBOW_R");
         if (i == MAN_RAY) {
             ok = ok && r->clips[IDLE].count == 130 && r->clips[WALK].count == 40 &&
                  r->clips[ACTION].count == 70 && r->clips[SPECIAL].count == MEAL_TICKS &&
@@ -208,6 +215,7 @@ void cast_free(Cast *cast)
         if (cast->officer_heads[i].id) UnloadTexture(cast->officer_heads[i]);
     if (cast->headguard.id) UnloadTexture(cast->headguard);
     if (cast->clarinet.id) UnloadTexture(cast->clarinet);
+    if (cast->mirror.id) UnloadTexture(cast->mirror);
     if (cast->drum.id) UnloadTexture(cast->drum);
     if (cast->drum_reverse.id) UnloadTexture(cast->drum_reverse);
     if (cast->pearl_reverse.id) UnloadTexture(cast->pearl_reverse);
@@ -466,6 +474,65 @@ static void hold_net(const RigData *r, int who, float now, RigMatrix *stance)
     stance[lower] = hold[lower];
 }
 
+// Zero outside a and d, one between b and c.
+static float hold(float f, float a, float b, float c, float d)
+{
+    float u = fmaxf(0,fminf(1,fminf((f-a)/(b-a),(d-f)/(d-c))));
+    return u*u*(3-2*u);
+}
+
+// In front of the Krusty Krab: up to the sign, down to the doorstep, up again
+// with a scowl, then his notes with one more glance. Outside he adds the last line.
+// The job panel repeats the first part.
+static CriticPose critic_pose(const Game *g, int slot)
+{
+    bool preview = slot == PREVIEW_JOB;
+    CriticVisit v = g->day.critic;
+    CriticPose p = {0};
+    if (preview ? g->panel != WORK_PANEL || !g->critic_preview :
+        slot != GENE || !critic_busy(&g->day,GENE) || critic_walking(&g->day,GENE) ||
+        g->walkers[GENE].phase != STROLL || enjoying_meal(g,GENE)) return p;
+    if (preview) {
+        v.phase = CRITIC_LOOKING;
+        v.ticks = CRITIC_LOOK_TICKS-(int)(g->clock.ticks%CRITIC_LOOK_TICKS);
+    }
+    p.active = true;
+    float f = -v.ticks+g->clock.remainder;
+    if (v.phase == CRITIC_LOOKING) {
+        f += CRITIC_LOOK_TICKS;
+        p.up = hold(f,10,28,66,80)+hold(f,120,134,158,172)+.8f*hold(f,216,224,238,246);
+        p.down = hold(f,72,88,114,128);
+        p.notes = hold(f,162,180,284,298);
+        // The pencil rests during the glance.
+        p.lines = (fminf(28,fmaxf(0,f-184))+fminf(32,fmaxf(0,f-250)))/24;
+        p.stern = f > 74 && f < 176;
+    } else if (v.phase == CRITIC_LEAVING) {
+        f += CRITIC_LEAVE_TICKS;
+        p.notes = hold(f,DOOR_TICKS,DOOR_TICKS+12,76,89);
+        p.lines = 3+fminf(44,fmaxf(0,f-30))/24;
+    }
+    return p;
+}
+
+// Reach for the board with a two-link arm, so the pencil stays on its line.
+static void inspect(const RigData *r, RigMatrix *pose, CriticPose p)
+{
+    rig_critic(r,pose,p);
+    if (p.notes <= 0) return;
+    float scale = cast_info[GENE].scale;
+    RigMatrix *upper = &pose[rig_joint(r,"BN_SHOULDER_L")], *lower = &pose[rig_joint(r,"BN_ELBOW_L")];
+    Vector3 board = vertex(&r->points[GENE_FAR_FIN],pose), fin = vertex(&r->points[GENE_NEAR_FIN],pose);
+    Vector2 root = pivot(upper), old = pivot(lower), tip = pencil_tip(p);
+    // His fin closes around the lower half of the pencil.
+    Vector2 grip = {mix(fin.x,board.x+(tip.x-1.5f)/scale,p.notes),
+                    mix(fin.y,board.y-(tip.y-4.5f)/scale,p.notes)};
+    Vector2 mid = elbow(root,grip,hypotf(old.x-root.x,old.y-root.y),hypotf(fin.x-old.x,fin.y-old.y));
+    mid = (Vector2){mix(old.x,mid.x,p.notes),mix(old.y,mid.y,p.notes)};
+    aim(upper,root,mid,old);
+    aim(lower,mid,grip,(Vector2){fin.x,fin.y});
+    lower->m[2][3] = mix(lower->m[2][3],2,p.notes);
+}
+
 static bool wand_ride(const Game *g)
 {
     return bubble_rider(g,g->encounters.rider-1);
@@ -578,7 +645,7 @@ static bool perform(const Game *g, int slot, int who, const RigData *r, RigMatri
         return false;
     }
     if (slot == who && g->meals[who].left && actor_eats_on_rig(who)) {
-        int clip = who == SPONGEBOB ? SPONGE_EAT : is_bot(who) ? BOT_EAT : SPECIAL;
+        int clip = who == SPONGEBOB || who == SQUILLIAM ? SPONGE_EAT : is_bot(who) ? BOT_EAT : SPECIAL;
         rig_sample(r,clip,meal_frame(g,who)*r->clips[clip].count/MEAL_TICKS,bones);
         return false;
     }
@@ -616,10 +683,29 @@ static bool perform(const Game *g, int slot, int who, const RigData *r, RigMatri
         center_plankton(r,bones);
         return true;
     }
+    if (who == SQUILLIAM && (outside || slot == PREVIEW_JOB)) {
+        // Standing he strokes his brow, strolling he rests that hand on his
+        // hip. The mirror stays in the other hand, so the two clips blend.
+        Gait gait = g->gait[who];
+        float weight = slot == PREVIEW_JOB ? 0 : gait.weight*gait.weight*(3-2*gait.weight);
+        rig_sample(r,SPECIAL,now,bones);
+        if (weight > 0) {
+            // These steps are longer than those of his ordinary walk.
+            RigMatrix walk[48];
+            rig_sample(r,ACTION,(gait.distance+gait.speed*(alpha-1))*1.2f,walk);
+            blend(r,bones,walk,weight);
+        }
+        return true;
+    }
     if (slot == PREVIEW_JOB && who == GENE) {
         // A little double bow from the anticipation of his cheer. Keep the
         // critic on his mark even when the street actor is mid-somersault.
         rig_sample(r,IDLE,now,bones);
+        CriticPose notes = critic_pose(g,slot);
+        if (notes.active) {
+            inspect(r,bones,notes);
+            return false;
+        }
         float t = fmodf(now,180);
         float nod = pulse(t,48,9,10)+.6f*pulse(t,67,7,9);
         if (nod > 0) {
@@ -724,7 +810,9 @@ static bool perform(const Game *g, int slot, int who, const RigData *r, RigMatri
         blend(r,bones,walk,weight);
     }
     if (who == PLANKTON) center_plankton(r,bones);
-    if (!outside && !cheer) rig_mood(g,who,r,bones);
+    CriticPose notes = critic_pose(g,slot);
+    if (notes.active) inspect(r,bones,notes);
+    else if (!outside && !cheer) rig_mood(g,who,r,bones);
     return false;
 }
 
@@ -1081,10 +1169,12 @@ static void pearl_face(const Cast *cast, const RigMatrix *head, const RigMatrix 
 // line below it is the chin. Register the two 128x256 portrait details at
 // the same lip point as the food, allowing for the tilt of the portrait.
 static const Vector2 gene_lip = {.05f,.60f};
-static void gene_face(const Art *art, const Game *g, const RigMatrix *head, float x, float y, float scale)
+static void gene_face(const Art *art, const Game *g, const RigMatrix *head, CriticPose notes,
+                      float x, float y, float scale)
 {
     Face face = g->moods[GENE].face;
-    if (g->meals[GENE].left) {
+    if (notes.active) face = notes.stern ? FACE_ANNOYED : FACE_NORMAL;
+    else if (g->meals[GENE].left) {
         float f = meal_frame(g,GENE);
         bool sip = recipe_drink(g->meals[GENE].food);
         bool open = sip ? f >= 3 && f < 28 : (f >= 2 && f < 7) || (f >= 14 && f < 20);
@@ -1281,7 +1371,7 @@ static void render_slot(const Art *art, const Game *g, int slot)
         }
     }
     int anchor = rig_joint(r,is_bot(who) ? "BN_BODY" : who == PUFF ? "BN_MOUTH_EAT" :
-                           who == LARRY || who == PEARL || who == GENE ? "BN_HEAD" :
+                           who == LARRY || who == PEARL || who == GENE || who == SQUILLIAM ? "BN_HEAD" :
                            who == SQUIDWARD ? "BN_HAND_CLARINET" :
                            who == SPONGEBOB || who == PATRICK ? "BN_ELBOW_R" : "BN_HIP");
     Vector2 joint = pivot(&pose[anchor >= 0 ? anchor : 0]);
@@ -1365,7 +1455,13 @@ static void render_slot(const Art *art, const Game *g, int slot)
     } else cast->anchor[slot] = (Vector2){scale*joint.x,y/SS-(cell/COLS*CELL+BASE)-scale*(joint.y-floor)};
     Texture2D skin = slot == ALLOWANCE_PEARL ? cast->pearl_reverse : cast->skin[who];
     triangles(r,points,0,r->body_triangles,skin,false);
-    if (slot == GENE) gene_face(art,g,&pose[anchor],x,y+scale*SS*floor,scale*SS);
+    if (who == GENE) {
+        CriticPose notes = critic_pose(g,slot);
+        Vector3 grip = points[GENE_FAR_FIN];
+        if (slot == GENE || notes.active)
+            gene_face(art,g,&pose[anchor],notes,x,y+scale*SS*floor,scale*SS);
+        held_clipboard(cast,art->ui[UI_CLIPBOARD],(Vector2){grip.x,grip.y},notes,SS);
+    }
     if (talk) {
         const RigMatrix *head = &pose[rig_joint(r,"BN_HEAD")];
         float origin = y+scale*SS*floor;
@@ -1403,7 +1499,8 @@ static void render_slot(const Art *art, const Game *g, int slot)
     if (blowing) triangles(r,points,cast->wand_first,r->triangles,cast->wand,false);
     if (props && who == SPONGEBOB) headguard(cast->headguard,points);
     if (props) {
-        Texture2D sheet = who == SQUIDWARD ? cast->clarinet : who == KRABS ? cast->money :
+        Texture2D sheet = who == SQUIDWARD ? cast->clarinet : who == SQUILLIAM ? cast->mirror :
+                          who == KRABS ? cast->money :
                           who == PLANKTON || is_bot(who) ? cast->drum : cast->gloves;
         if (who == PLANKTON && (slot == PREVIEW_JOB || !g->walkers[who].left)) sheet = cast->drum_reverse;
         int end = who == SPONGEBOB ? cast->wand_first : r->triangles;
@@ -1594,7 +1691,7 @@ void pose_actors(const Game *g, const Art *art)
         render_slot(art,g,PREVIEW_JOB);
     } else if (g->panel == WORK_PANEL &&
         (g->worker == JUDY || g->worker == HARRY || g->worker == DAVE ||
-         g->worker == PLANKTON || is_bot(g->worker))) {
+         g->worker == PLANKTON || g->worker == SQUILLIAM || is_bot(g->worker))) {
         cast->preview_actor = g->worker;
         render_slot(art,g,PREVIEW_JOB);
     }

@@ -8,7 +8,7 @@
 
 typedef enum { KRABS, SPONGEBOB, DAVE, PATRICK, SQUIDWARD, SANDY, JUDY, HARRY, PLANKTON, LARRY,
                PUFF, BOT_RED, BOT_GREEN, BOT_BLUE, OFFICER_TALL, OFFICER_SHORT, NEPTUNE, PEARL,
-               GENE, MAN_RAY, FRANK, MARTHA, TOMMY, RESIDENT_COUNT } Resident;
+               GENE, MAN_RAY, FRANK, MARTHA, TOMMY, BILL, SQUILLIAM, RESIDENT_COUNT } Resident;
 static inline bool is_bot(int who) { return who >= BOT_RED && who <= BOT_BLUE; }
 static inline bool is_officer(int who) { return who == OFFICER_TALL || who == OFFICER_SHORT; }
 static inline bool is_household(int who) { return who >= FRANK && who <= TOMMY; }
@@ -21,7 +21,8 @@ typedef enum {
     CINEMA_LOT, CHUM_LOT, GYM_LOT, SCHOOL_LOT, PUFF_LOT, MUSEUM_LOT, CHUMINATOR_LOT,
     WORKSHOP_LOT, POLICE_LOT, KELPSHAKE_LOT, TICKI_LOT, ICE_CREAM_LOT,
     FLOWER_LOT, PERFUME_LOT, FIRST_POT, LAST_POT = FIRST_POT + POT_COUNT - 1, ANCHOR_LOT,
-    JAIL_LOT, FRANK_LOT, MARTHA_LOT, TOMMY_LOT, FIRST_CITY_POT,
+    // From Frank's house on, homes follow the order of their residents.
+    JAIL_LOT, FRANK_LOT, MARTHA_LOT, TOMMY_LOT, BILL_LOT, SQUILLIAM_LOT, FIRST_CITY_POT,
     LAST_CITY_POT = FIRST_CITY_POT + CITY_POTS - 1, LOT_COUNT
 } Lot;
 enum { PLOT_OFFER = LOT_COUNT, STORY_EXTRA_PLOTS = PLOT_COUNT - START_PLOTS,
@@ -112,6 +113,11 @@ enum { JAIL_LEVEL = 18, JAIL_PRICE = 12000, MAN_RAY_RENT_TICKS = 86400*SIM_HZ,
 enum { FRANK_LEVEL = 8, FRANK_PRICE = 800, FRANK_RENT_TICKS = 21600*SIM_HZ,
        MARTHA_LEVEL = 9, MARTHA_PRICE = 1000, MARTHA_RENT_TICKS = 28800*SIM_HZ,
        TOMMY_LEVEL = 11, TOMMY_PRICE = 1200, TOMMY_RENT_TICKS = 43200*SIM_HZ };
+// Bill only needs the Bakery. Squilliam waits for the end of Squidward's quest.
+enum { BILL_PRICE = 150, BILL_RENT_TICKS = 3600*SIM_HZ,
+       SQUILLIAM_PRICE = 2500, SQUILLIAM_RENT_TICKS = 10800*SIM_HZ };
+// Residents from Bill on bring a conversation that plays once per town.
+enum { NEWCOMERS = RESIDENT_COUNT-BILL, BILL_LINES = 5, SQUILLIAM_LINES = 4, LINES_DONE = -1 };
 enum { DRUM_TICKS = 60*60*SIM_HZ };
 enum { CHUMINATOR_PRICE=500, LAB_TICKS=15*60*SIM_HZ, PARTS_LIMIT=20 };
 enum { WORKSHOP_PRICE=500, WORKSHOP_RENT_TICKS=21600*SIM_HZ, BOT_JOB_TICKS=60*60*SIM_HZ };
@@ -151,6 +157,16 @@ typedef struct {
 } Outing;
 enum { WORK_IDLE, WORK_GOING, WORK_INSIDE, WORK_READY, WORK_OUTSIDE,
        WORK_SPAR_GOING, WORK_SPAR, WORK_SPAR_READY };
+// The critic's visit to the original Krusty Krab. He stops at a spot in front of
+// it, looks and takes notes, then walks to the door. Back outside he has his verdict.
+enum { CRITIC_HOME, CRITIC_GOING, CRITIC_LOOKING, CRITIC_ENTERING, CRITIC_INSIDE,
+       CRITIC_LEAVING, CRITIC_READY };
+enum { CRITIC_TICKS = 30*60*SIM_HZ, CRITIC_LOOK_TICKS = 10*SIM_HZ, CRITIC_LEAVE_TICKS = 3*SIM_HZ };
+typedef struct {
+    int phase;
+    int ticks; // Time left. On foot: how long he has been held up.
+    int done, cooldown;
+} CriticVisit;
 // Solo assignments use their resident ID. A team shares one timer whichever
 // partner starts or collects it. The two fishing destinations are independent.
 enum { ACTIVITY_COOLDOWN_TICKS = 120 * SIM_HZ, COOLDOWN_SPAR = RESIDENT_COUNT,
@@ -296,10 +312,12 @@ typedef struct {
     int pearl_rent, pearl_line; // 1-based welcome line, zero once read or skipped.
     int gene_joined, gene_rent;
     int man_ray_rent;
-    int household_rent[3]; // Frank, Martha, Tommy
+    int household_rent[RESIDENT_COUNT-FRANK]; // Frank onward, in resident order
+    int newcomer_line[NEWCOMERS]; // Bill onward: 0 unopened, then the 1-based line, LINES_DONE at the end
     int museum_visit, museum_done, museum_cooldown;
     uint32_t stamps; // Town Passport: bit 0 is level 11. Independent of level-up pay.
     uint32_t outfits, outfits_worn; // Bit per Outfit, see outfits.h.
+    CriticVisit critic; // Never at the same time as Gene's work slot.
     Prize prizes[PRIZE_LIMIT]; // In the order they were won, see prizes.h. Zero kind marks unused.
 } FirstDay;
 
@@ -321,6 +339,8 @@ void market_step(FirstDay *day, int active_ticks);
 
 typedef struct { int coins, xp, jelly; } Payout;
 bool day_welcome_gene(FirstDay *day);
+int newcomer_lines(int who); // zero for anyone without a conversation of their own
+bool day_newcomer_ready(const FirstDay *day, int who); // that conversation may open
 bool day_neptune_ready(const FirstDay *day);
 bool day_welcome_neptune(FirstDay *day);
 Payout museum_reward(void);
@@ -450,6 +470,17 @@ bool day_movie_start(FirstDay *day);
 Payout movie_reward(void);
 bool day_stash_start(FirstDay *day);
 Payout stash_reward(void);
+// A resident's job as everyone else sees it. The critic's inspection has its
+// own record, but counts like any other job.
+IndoorJob day_job(const FirstDay *day, int who);
+extern const Payout critic_reward;
+bool critic_busy(const FirstDay *day, int who); // From his first step until he's back outside.
+bool critic_walking(const FirstDay *day, int who);
+bool day_critic_start(FirstDay *day);
+bool day_critic_arrive(FirstDay *day); // At the spot in front of the restaurant.
+void day_critic_restart(FirstDay *day); // Still looking, but the restaurant has moved.
+bool day_critic_step(FirstDay *day, int active_ticks, bool fast, bool away);
+bool day_critic_claim(FirstDay *day, Payout *paid);
 bool day_work_enter(FirstDay *day, int who);
 void day_work_abandon(FirstDay *day, int who);
 // Sandy owns the shared timer and pickup. SpongeBob is busy only until completion.
@@ -469,6 +500,7 @@ enum { RENT_TICKS = 300 * SIM_HZ, DAVE_RENT_TICKS = 1800 * SIM_HZ,
        VISIT_TICKS = 5 * SIM_HZ, TRIP_LIMIT = 30 * SIM_HZ };
 enum { BAKERY_PRICE = 50, DAVE_PRICE = 150, PATRICK_PRICE = 800, SQUIDWARD_PRICE = 1200, DAY_EDGE = 9 };
 extern const char *const resident_names[RESIDENT_COUNT];
+const char *resident_mention(int who); // Within a sentence: "Feed the critic".
 extern const int lot_kinds[LOT_COUNT];
 extern const int lot_prices[LOT_COUNT];
 int day_home_lot(int who); // -1 without a Story home

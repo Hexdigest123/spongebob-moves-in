@@ -16,7 +16,7 @@ typedef enum {
     UI_FOOD_MENU, UI_WISH_FOOTER, UI_WISH_TAB, UI_WISH_FULL,
     UI_HEART, UI_MEAL_FACES, UI_KRABS_FEAST, UI_NEIGHBOR_MEALS, UI_PATRICK_CHEER,
     UI_NET, UI_CLARINET, UI_TRAP, UI_CASTLE, UI_STADIUM, UI_KAREN, UI_PUFFED, UI_BOAT, UI_TODAY,
-    UI_TREASURE, UI_DRIFTWOOD, UI_COUNT
+    UI_TREASURE, UI_DRIFTWOOD, UI_CLIPBOARD, UI_COUNT
 } UiImage;
 
 enum { PREVIEW_SANDY = RESIDENT_COUNT, PREVIEW_SPONGE, PREVIEW_MUSIC, PREVIEW_JOB,
@@ -30,7 +30,7 @@ enum { SANDY_GRIP = 23 }; // Distance from the center of the contest bar at norm
 static inline bool actor_eats_on_rig(int who)
 {
     return who == SPONGEBOB || who == LARRY || who == PUFF || who == NEPTUNE || who == PEARL ||
-           who == GENE || who == MAN_RAY || is_bot(who) || is_officer(who);
+           who == GENE || who == MAN_RAY || who == SQUILLIAM || is_bot(who) || is_officer(who);
 }
 
 // Unmirrored cast-cell pixels relative to the feet; positive y is down.
@@ -38,12 +38,16 @@ typedef struct { Vector2 grip; float angle, size, handle; } GiftProp;
 // Details painted on the head and eye cards, without bones of their own.
 typedef struct { float open, look_down; bool grin; } AllowanceFace;
 AllowanceFace rig_allowance(const RigData *rig, RigMatrix *pose, int who, int line, float frame);
+// How far the critic looks up or down and holds out his clipboard. Lines counts
+// what he has written so far.
+typedef struct { float up, down, notes, lines; bool active, stern; } CriticPose;
+void rig_critic(const RigData *rig, RigMatrix *pose, CriticPose p);
 
 typedef struct {
     RigData models[RESIDENT_COUNT];
     RigData gary;
     Texture2D gary_skin;
-    Texture2D skin[RESIDENT_COUNT], pearl_reverse, gloves, clarinet, headguard, drum, drum_reverse;
+    Texture2D skin[RESIDENT_COUNT], pearl_reverse, gloves, clarinet, mirror, headguard, drum, drum_reverse;
     Texture2D wand, money, camera, bun, presents[2];
     int wand_first; // First prop triangle after SpongeBob's karate mitts.
     Texture2D officer_heads[2];
@@ -77,7 +81,7 @@ typedef struct {
     Texture2D civilians[STREET_SHEET_COUNT];
     unsigned char *civilian_masks[STREET_SHEET_COUNT]; // One hit bit per full-resolution pixel.
     Texture2D objects[KIND_COUNT], ui[UI_COUNT];
-    Texture2D lifted_rock, rock_sand, builder, barbell;
+    Texture2D lifted_rock, rock_sand, builder, barbell, mirror;
     Texture2D lifted_rear;
     Image lifted_rear_mask;
     Texture2D grill[4][2]; // Production frame, facing
@@ -116,6 +120,8 @@ void pose_rig(const RigData *rig, float frame, Texture2D skin, Shader cutout, Re
 bool patrol_left(float seconds);
 void life_ring(Vector3 grip, float scale, float seconds);
 void held_prop(const Cast *cast, int who, Vector2 hip, Vector2 grip, float scale);
+Vector2 pencil_tip(CriticPose p); // From the hand holding the board, y down.
+void held_clipboard(const Cast *cast, Texture2D board, Vector2 grip, CriticPose p, float scale);
 bool fur_init(Cast *cast);
 void fur_sprite(const Cast *cast, int who, Texture2D texture, Rectangle src, Rectangle dst,
                 Vector2 pivot, float angle, Color tint, Vector2 size, bool stage);

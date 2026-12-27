@@ -83,7 +83,8 @@ static void speaker(Ui *ui, int who, float x, float y, float height)
     Texture2D portrait = ui->art->people[who];
     // The full figures are packed into narrow textures, especially Squidward (64x256).
     float aspect = who == DAVE || who == JUDY || who == HARRY || who == GENE || is_household(who) ? .5f :
-                   who == SANDY || who == LARRY ? .97f : who == SQUIDWARD ? .43f : who == PATRICK ? .84f : .8f;
+                   who == SANDY || who == LARRY ? .97f : who == BILL ? .36f :
+                   who == SQUIDWARD || who == SQUILLIAM ? .43f : who == PATRICK ? .84f : .8f;
     float width = height * aspect;
     DrawTexturePro(portrait,(Rectangle){0,0,portrait.width,portrait.height},
                    (Rectangle){x-width/2,y,width,height},(Vector2){0},0,WHITE);

@@ -57,6 +57,7 @@ static void garden(void)
     CHECK(day_build(d,&game.town,(Object){DAVE_HOME,20,21}));
     CHECK(day_deliver(d,DAVE,0,NULL));
     CHECK(day_build(d,&game.town,(Object){BAKERY,20,9}));
+    d->newcomer_line[0] = LINES_DONE; // Bill came by when the Bakery opened.
     CHECK(day_expand(d,1));
     CHECK(day_start_clearing(d,(Cell){26,9},0,CLAM,NULL));
     CHECK(day_build(d,&game.town,(Object){MOAI,10,1}));
