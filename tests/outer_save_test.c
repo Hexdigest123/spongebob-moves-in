@@ -129,7 +129,7 @@ static void story_orchard(void)
     save("BBDT");
     orchard_conflict(stale);
     CityQuote quote;
-    CHECK(city_quote(stale,(Cell){4,1},&quote) && city_purchase(stale,quote));
+    CHECK(city_quote(stale,(Cell){1,4},&quote) && city_purchase(stale,quote));
     orchard_conflict(stale); // Migrating cannot roll back the harvest either.
 
     CHECK(day_build(&day,&town,(Object){JAIL,9,9}));
@@ -141,7 +141,7 @@ static void story_orchard(void)
     orchard_conflict(stale);
 
     CHECK(city_slot_load(&stale,path,11) && city_attach(stale,&old));
-    buy(4,1);
+    buy(1,4);
     save("BBC2");
     orchard_conflict(stale);
     const char *copy = "outer-save-test.town2";
@@ -158,27 +158,29 @@ static void crossing(void)
     CHECK(day_build(&day,&town,(Object){PINEAPPLE,11,22}));
     bakery();
     // The old compact school remains 3x3 even after buying the land beside it.
-    CHECK(day_build(&day,&town,(Object){BOATING_SCHOOL,33,10}));
-    buy(4,1);
-    clear_site(36,9,3,9);
+    CHECK(day_build(&day,&town,(Object){BOATING_SCHOOL,10,33}));
+    buy(1,4);
+    clear_site(9,36,9,3);
     roundtrip("BBC2");
-    CHECK(!day.outer_campus && !town.expanded_index_plus1 && !city_at(city,(Cell){36,10}));
+    CHECK(!day.outer_campus && !town.expanded_index_plus1 && !city_at(city,(Cell){10,36}));
     int school = day_lot_index(&day,SCHOOL_LOT);
-    CHECK(day_move(&day,&town,school,(Cell){32,10}));
+    CHECK(day_move(&day,&town,school,(Cell){10,32}));
     CHECK(day.outer_campus && town.expanded_index_plus1 == school+1);
     roundtrip("BBC3");
-    CHECK(city_at(city,(Cell){37,15}) && city_at(city,(Cell){37,15}) == city_at(city,(Cell){32,10}));
+    CHECK(city_at(city,(Cell){15,37}) && city_at(city,(Cell){15,37}) == city_at(city,(Cell){10,32}));
     CHECK(day_move(&day,&town,school,(Cell){1,1}) && !day.outer_campus);
     CHECK(!remove(path)); // No previous file to tell the writer which version to keep.
     roundtrip("BBC3");
     finish();
 
     setup();
-    buy(4,1);
-    clear_site(36,12,1,3);
-    // Only the rotated footprint reaches x=36. Reversing the move in the
+    buy(1,4);
+    clear_site(12,36,3,1);
+    // Only the upright footprint reaches y=36. Reversing the move in the
     // same session must not downgrade an already committed BBC3 slot.
-    CHECK(day_move_facing(&day,&town,0,(Cell){32,12},1));
+    CHECK(day_move_facing(&day,&town,0,(Cell){12,32},1));
+    save("BBC2");
+    CHECK(day_move_facing(&day,&town,0,(Cell){12,32},0));
     save("BBC3");
     CHECK(day_move_facing(&day,&town,0,(Cell){12,14},0));
     roundtrip("BBC3");

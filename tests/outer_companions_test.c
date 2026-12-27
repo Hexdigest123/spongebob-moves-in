@@ -45,7 +45,7 @@ static void setup(void)
     CHECK(day_clear(&g.day,(Cell){10,24},0));
     g.city = city_import(&g.day,42);
     CHECK(g.city && city_attach(g.city,&g.day));
-    const Cell parcels[] = {{-1,1},{-1,0},{-1,-1},{0,-1},{4,1}};
+    const Cell parcels[] = {{-1,1},{-1,0},{-1,-1},{0,-1},{1,4}};
     for (size_t i = 0; i < sizeof parcels/sizeof *parcels; ++i) {
         CityQuote q;
         CHECK(city_quote(g.city,parcels[i],&q) && city_purchase(g.city,q));
@@ -128,12 +128,12 @@ static void leash(void)
     }
     CHECK(w->cell.x == 2 && w->cell.y == 13 && !w->remaining);
     // A long return through the original grid to a moved, turned home.
-    for (int y = 11; y <= 12; ++y)
-        for (int x = 39; x <= 40; ++x) prepare(x,y);
-    move(day_lot_index(&g.day,PINEAPPLE_LOT),39,11,1);
+    for (int y = 39; y <= 40; ++y)
+        for (int x = 10; x <= 11; ++x) prepare(x,y);
+    move(day_lot_index(&g.day,PINEAPPLE_LOT),10,39,1);
     gary_layout_changed(&g);
     g.day.leash.ticks = 0;
-    return_home(40,13);
+    return_home(11,41);
 }
 
 static void event(EncounterKind kind)
@@ -148,10 +148,10 @@ static void street(void)
 {
     walk_reset(&g);
     g.day.leash = (LeashJob){0};
-    g.walkers[PATRICK] = (Walker){.cell={38,13},.position={38,13}};
+    g.walkers[PATRICK] = (Walker){.cell={13,38},.position={13,38}};
     event(STREET_NAP);
     CHECK(!g.encounters.left);
-    CHECK(city_pave(g.city,(Cell){38,13},true));
+    CHECK(city_pave(g.city,(Cell){13,38},true));
     event(STREET_NAP);
     CHECK(encounter_napping(&g,PATRICK));
 

@@ -69,10 +69,11 @@ Cell city_parcel(Cell world);
 bool city_owned(const City *city, Cell world);
 Cell city_nearest_parcel(const City *city, Cell world);
 CityId city_at(const City *city, Cell world);
-bool city_paved(const City *city, Cell world);
+bool city_paved(const City *city, Cell world); // Asphalt only, see city_ground for planks.
 bool city_cleared(const City *city, Cell world, int part);
 bool city_obstacle(const City *city, Cell world);
 int city_root_kind(const City *city, Cell world); // -1 when no generated root remains.
+int city_base_kind(const City *city, Cell world); // The same before any clearing.
 
 // day_town reconstructs the fixed Story slots. Check their footprints against
 // the purchased land and edits before publishing a new layout or saving it.
@@ -87,9 +88,11 @@ typedef struct {
     int cost, next_cost;
     int balance; // Negative means short by that many coins.
     bool first_bonus;
+    int section; // Boardwalk section 1 to 6 from the north, or 0 for sand.
 } CityQuote;
 
 int city_price(size_t purchased);
+// Sand and boardwalk sections alike. city_land_status explains a refusal.
 bool city_quote(const City *city, Cell parcel, CityQuote *out);
 bool city_purchase(City *city, CityQuote quote);
 

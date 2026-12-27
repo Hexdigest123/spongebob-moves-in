@@ -509,12 +509,11 @@ static void start_fifteenth_house(City *city)
     CHECK(city_occupied_homes(city) == 14 && city_served(city) == 100);
 }
 
+// Homes fill the town from the south and shops from the north, starting on any land bought there.
 static void fill_houses(City *city, size_t count)
 {
-    int width = city_owned(city,(Cell){TOWN_SIZE,TOWN_SIZE-1}) ? TOWN_SIZE+DAY_EDGE : TOWN_SIZE;
-    if (city_owned(city,(Cell){width,TOWN_SIZE-1})) width += DAY_EDGE;
-    for (int y = TOWN_SIZE-3; y >= DAY_EDGE && city_home_count(city) < count; --y)
-        for (int x = 0; x < width && city_home_count(city) < count; ++x) {
+    for (int y = TOWN_SIZE+DAY_EDGE-3; y >= DAY_EDGE && city_home_count(city) < count; --y)
+        for (int x = 0; x < TOWN_SIZE && city_home_count(city) < count; ++x) {
             Cell at = {x,y};
             if (city_house_check(city,&town,at,1,0) != PLACE_OK) continue;
             if (!city_work_slots(city,&day)) city_houses_away(city,HOUSE_BUILD,false);
@@ -616,10 +615,8 @@ static void paired_grill_sites(int assigned)
 static Cell vacant_site(const City *city, Station s, int facing, CityId moving)
 {
     const CityBranch *b = moving ? city_location(city,moving) : NULL;
-    int width = city_owned(city,(Cell){TOWN_SIZE,0}) ? TOWN_SIZE+DAY_EDGE : TOWN_SIZE;
-    if (city_owned(city,(Cell){width,0})) width += DAY_EDGE;
-    for (int y = 0; y < TOWN_SIZE; ++y)
-        for (int x = 0; x < width; ++x) {
+    for (int y = -2*DAY_EDGE; y < TOWN_SIZE; ++y)
+        for (int x = 0; x < TOWN_SIZE; ++x) {
             if (b && b->at.x == x && b->at.y == y) continue;
             if (city_branch_check(city,&town,s,(Cell){x,y},facing,moving) == PLACE_OK) return (Cell){x,y};
         }
@@ -1845,22 +1842,11 @@ static void first_site(City *city, Cell spare, int number)
 static void open_locations(City *city, int number, bool meals_first, Cell spare)
 {
     Kitchen *k = &day.kitchen;
-    if (number == 8) {
-        clear_block(city,(Cell){4,0}); // Shops.
-        clear_block(city,(Cell){4,3}); // Homes.
+    if (number >= 8 && number < 12) {
+        clear_block(city,(Cell){number-8,-1}); // Shops.
+        clear_block(city,(Cell){number-8,4});  // Homes.
     }
-    if (number == 9) {
-        clear_block(city,(Cell){4,1});
-        clear_block(city,(Cell){4,2});
-    }
-    if (number == 11) {
-        clear_block(city,(Cell){5,0});
-        clear_block(city,(Cell){5,3});
-    }
-    if (number == 12) {
-        clear_block(city,(Cell){5,1});
-        clear_block(city,(Cell){5,2});
-    }
+    if (number >= 11) clear_block(city,(Cell){number-11,-2}); // More shops.
     size_t homes = 5+10*(number-1);
     uint64_t meals = 100*(number-1);
     fill_houses(city,homes-meals_first);
@@ -2249,7 +2235,8 @@ static void full_grill_queues(void)
     City *city = restaurants();
     fill_houses(city,HOMES);
     clear_block(city,(Cell){-1,0});
-    clear_block(city,(Cell){4,0});
+    // One row for all ten grills, so that none stands in front of another.
+    for (int x = 0; x < 4; ++x) clear_block(city,(Cell){x,-1});
     for (int i = 0; i < HOMES; ++i) {
         CityHome *h = city->homes+i;
         h->wish.served = 10;

@@ -43,7 +43,8 @@ typedef enum {
     PLACE_OCCUPIED,
     PLACE_PATH,
     PLACE_FULL,
-    PLACE_INVALID
+    PLACE_INVALID,
+    PLACE_PLANKS // Garden plots and fruit trees need sand, not a boardwalk section.
 } PlaceResult;
 
 bool town_inside(Cell cell);
