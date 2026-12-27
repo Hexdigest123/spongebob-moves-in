@@ -330,6 +330,41 @@ static void streets(void)
     city_free(city);
 }
 
+// At the edge of the usual walks, the only way on can lead out of them. Take it
+// instead of standing there until the next rent.
+static void edge(void)
+{
+    FirstDay day;
+    City *city = start(&day,0);
+    CityHome *h = city->homes;
+    CHECK(city_houses_step(city,HOUSE_BUILD+HOUSE_DOOR,false));
+    h->cell = h->next = (Cell){12,3};
+    h->elapsed = h->rest = 0;
+    day.clearing[0] = (ClearingJob){.kind=CLAM,.cell={11,3}};
+    day.clearing[1] = (ClearingJob){.kind=CLAM,.cell={12,4}};
+    city_houses_replan(city);
+    CHECK(same(h->cell,(Cell){12,3}));
+    for (int t = 0, still = 0; t < HOUSE_RENT/4; ++t) {
+        Cell from = h->cell;
+        CHECK(!city_houses_step(city,1,false) && h->phase == HOUSE_STROLL);
+        legal(city,h);
+        still = same(h->cell,from) ? still+1 : 0;
+        CHECK(still <= 5*SIM_HZ+HOUSE_STEP);
+    }
+
+    // Shut in at its own door, it waits outside, where it can still be fed.
+    const Cell walls[] = {{6,3},{5,4},{5,2}};
+    h->cell = h->next = (Cell){5,3};
+    h->elapsed = h->rest = 0;
+    for (int i = 0; i < 3; ++i) day.clearing[i] = (ClearingJob){.kind=CLAM,.cell=walls[i]};
+    city_houses_replan(city);
+    for (int t = 0; t < 30*SIM_HZ; ++t) {
+        CHECK(!city_houses_step(city,1,false) && h->phase == HOUSE_STROLL);
+        CHECK(same(h->cell,(Cell){5,3}) && same(h->next,h->cell));
+    }
+    city_free(city);
+}
+
 int main(void)
 {
     setup();
@@ -340,5 +375,6 @@ int main(void)
     blocked_return();
     edits();
     streets();
+    edge();
     return 0;
 }

@@ -88,34 +88,7 @@ static void stride(CityHome *h, Cell to)
     h->left = to.x-h->cell.x < to.y-h->cell.y;
 }
 
-// Ordinary walks only inspect four cells. Favor streets and avoid doubling
-// back on every step, but allow a fish to leave a loop or a dead end.
-static void stroll(const City *city, CityHome *h, Cell previous)
-{
-    unsigned weights[4] = {0}, total = 0;
-    for (int i = 0; i < 4; ++i) {
-        Cell c = neighbor(h->cell,i);
-        if (!nearby(h,c)) continue;
-        int cost = city_step_cost(city,c);
-        if (!cost) continue;
-        weights[i] = (cost == 1 ? 8 : 1) * (same(c,previous) ? 1 : 6);
-        total += weights[i];
-    }
-    if (!total) {
-        h->rest = SIM_HZ;
-        return;
-    }
-    unsigned pick = roll(h,total);
-    for (int i = 0; i < 4; ++i) {
-        if (pick < weights[i]) {
-            stride(h,neighbor(h->cell,i));
-            return;
-        }
-        pick -= weights[i];
-    }
-}
-
-// Search only at a hop boundary on a return trip or after a distant move.
+// Search only at a hop boundary on a return trip, after a distant move or at a dead end.
 // The two steps touch, so if both are free either reaches the same component.
 static void toward_home(const City *city, CityHome *h)
 {
@@ -135,6 +108,35 @@ static void toward_home(const City *city, CityHome *h)
         city_route_free(&route);
     }
     if (same(h->cell,h->next)) h->rest = 5*SIM_HZ;
+}
+
+// Ordinary walks only inspect four cells. Favor streets and avoid doubling
+// back on every step, but allow a fish to leave a loop or a dead end.
+static void stroll(const City *city, CityHome *h, Cell previous)
+{
+    unsigned weights[4] = {0}, total = 0;
+    for (int i = 0; i < 4; ++i) {
+        Cell c = neighbor(h->cell,i);
+        if (!nearby(h,c)) continue;
+        int cost = city_step_cost(city,c);
+        if (!cost) continue;
+        weights[i] = (cost == 1 ? 8 : 1) * (same(c,previous) ? 1 : 6);
+        total += weights[i];
+    }
+    if (!total) {
+        // At the edge, the only way on may lead outside. Shut in at the door, wait there.
+        if (at_door(h)) h->rest = SIM_HZ;
+        else toward_home(city,h);
+        return;
+    }
+    unsigned pick = roll(h,total);
+    for (int i = 0; i < 4; ++i) {
+        if (pick < weights[i]) {
+            stride(h,neighbor(h->cell,i));
+            return;
+        }
+        pick -= weights[i];
+    }
 }
 
 static void walk(const City *city, CityHome *h, int ticks)

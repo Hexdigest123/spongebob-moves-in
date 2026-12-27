@@ -866,6 +866,29 @@ static void civilians(void)
     restart();
 }
 
+// Two lamps close the way back from the planks, so it leads past the usual walks.
+static void detour(void)
+{
+    neighborhood();
+    buy(4,1);
+    clear_site(36,9,DAY_EDGE,DAY_EDGE);
+    CHECK(city_house_buy(city,town,(Cell){33,14},2));
+    city_houses_away(city,HOUSE_BUILD,false);
+    city_houses_step(city,HOUSE_DOOR,false);
+    CityHome *h = city->homes+city_home_count(city)-1;
+    CHECK(h->phase == HOUSE_STROLL);
+    h->cell = h->next = (Cell){38,10};
+    h->elapsed = h->rest = 0;
+    CHECK(day_build(day,town,(Object){STREET_LIGHT,37,10}) && day_build(day,town,(Object){STREET_LIGHT,38,11}));
+    CHECK(city_sync_story(city,town) && city_ground(city,h->cell) == GROUND_PLANKS);
+    for (int t = 0, still = 0; t < 5*60*SIM_HZ; ++t) {
+        Cell from = h->cell;
+        city_houses_step(city,1,false);
+        still = h->cell.x == from.x && h->cell.y == from.y ? still+1 : 0;
+        CHECK(still <= 5*SIM_HZ+HOUSE_STEP);
+    }
+}
+
 typedef struct { size_t layout, counts, clearing, parcels, homes, branches, festival; } Fields;
 
 // Walk a BBCg file by its documented layout, down to the last byte.
@@ -1327,6 +1350,7 @@ int main(void)
     tools();
     resident();
     civilians();
+    detour();
     migration();
     hostile();
     full_town();
