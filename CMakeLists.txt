@@ -28,7 +28,7 @@ add_library(town_core src/core/grid.c src/core/save.c src/core/sim.c src/catalog
     src/core/selling.c src/core/market.c src/core/orchard.c src/core/elapsed.c src/core/daily.c
     src/core/finds.c src/core/city.c src/core/city_save.c src/core/terrain.c src/core/city_route.c
     src/core/boardwalk.c src/core/day_parts.c src/core/outfits.c src/core/prizes.c src/core/prize_kinds.c
-    src/core/season.c src/core/season_table.c
+    src/core/season.c src/core/season_table.c src/core/games.c
     src/core/city_stroke.c src/core/housing.c src/core/house_walk.c src/core/civilian_wishes.c
     src/core/expansion.c src/core/demand.c src/core/branches.c src/core/branch_jobs.c
     src/core/counter.c src/core/counter_walk.c src/core/pennants.c src/core/festival.c)

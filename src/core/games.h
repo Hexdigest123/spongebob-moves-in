@@ -1,0 +1,61 @@
+#ifndef TOWN_GAMES_H
+#define TOWN_GAMES_H
+
+#include "core/season.h"
+
+/* The Bikini Bottom Games (HEX-309): the cans in the Full of Health, who eats them, and the
+ * four competitions at the end. A can brings Gilded Doorknobs, for the town's prizes and for
+ * whoever ate it.
+ *
+ * One rule ranks everybody on every day: more doorknobs today, at a tie more since the event
+ * began, at a tie again whoever got there first. So a day on which nobody comes needs no rule
+ * of its own. All of them have zero then, and the doorknobs from before decide.
+ *
+ * Any number of residents can eat at the same time. A can never touches their normal wish. */
+
+typedef struct {
+    const char *name;
+    int knobs, seconds; // Doorknobs, and how long it keeps someone full
+    Payout reward;
+} CanDef;
+extern const CanDef can_defs[CAN_COUNT];
+enum { CAN_LIMIT = 16, CAN_TICKS = 70*60*SIM_HZ }; // Room on the shelves, time to fill one
+
+void games_open(FirstDay *day);           // The store stands. Its shelves are full.
+void games_close(FirstDay *day);          // It's gone, with whatever nobody ate.
+bool games_run(FirstDay *day, int ticks); // Real ticks. True when the shelves got full.
+int games_cans(const FirstDay *day);      // On the shelves
+
+bool games_eater(const FirstDay *day, int who);   // Everyone who lives here but Squilliam. He's the judge.
+bool games_can_eat(const FirstDay *day, int who); // In town and not full. There may be no can left.
+bool games_eat(FirstDay *day, int who, int can, SeasonPay *paid); // Counts at once
+
+// Rounds 1 to 4 are the competitions, a day each. After them there's a winner.
+enum { GAMES_DAYS = 4, GAMES_OVER };
+extern const char *const games_names[GAMES_DAYS];
+int games_round(int opened, int today);        // By the calendar. Zero before the first one.
+bool games_turn(FirstDay *day, int round);     // Ends every round before this one. False if there's none.
+int games_places(int round);                   // How many go on when it ends
+bool games_racing(const FirstDay *day, int who); // Is in today's competition
+
+typedef struct {
+    int who;
+    bool ahead; // Goes on if the day ended now
+    int gap;    // Ahead: doorknobs more than the best one who's out. Otherwise: how many are missing to go on.
+} GamesPlace;
+// Best first: today's competition, everybody before the first one, the final standing after the last one.
+int games_ranking(const FirstDay *day, GamesPlace list[RESIDENT_COUNT]);
+
+typedef enum {
+    LINE_NONE,  // Everyone goes on, or it isn't a day of the Games
+    LINE_TODAY, // Today's doorknobs
+    LINE_TOTAL, // A tie, so all of them count. Also while nobody has eaten today.
+    LINE_FIRST  // A tie there, too
+} GamesLine;
+GamesLine games_line(const FirstDay *day);     // What separates the last one who goes on from the next
+
+int games_results(const FirstDay *day, int who[RESIDENT_COUNT]); // The competition before, best first
+int games_winner(const FirstDay *day);         // -1 until the end, or if nobody took part
+bool games_valid(const FirstDay *day);
+
+#endif

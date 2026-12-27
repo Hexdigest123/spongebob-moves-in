@@ -236,6 +236,25 @@ typedef struct {
     uint32_t owed[SEASON_KINDS]; // Per event: rewards that found no room in storage.
 } Season;
 
+// The Bikini Bottom Games, see games.h. All zero in a town without them.
+enum { CAN_MILK, CAN_BREAD, CAN_FLAKES, CAN_COUNT };
+typedef struct {
+    int total, today, before; // Gilded Doorknobs: in all, in today's competition, in the one before it
+    int place;                // In the competition before, from 1. Zero for anyone who wasn't in it.
+    int last;                 // Number of the last can they had, counted through the whole town
+    int full;                 // Real ticks until they want another one
+    int rounds;               // Competitions they got through
+} Eater;
+typedef struct {
+    int cans[CAN_COUNT];      // On the shelves
+    int filling, next;        // Real ticks to the next can, and which one it is
+    int round, first;         // Today's competition from 1, and the first one that anybody here could be in
+    int shown;                // The last round whose news the player has seen
+    int eaten;                // Cans in all
+    int torch;                // 1 once Squilliam's gift was handed over
+    Eater eaters[RESIDENT_COUNT];
+} Games;
+
 typedef struct {
     char name[NAME_SIZE];
     Kitchen kitchen;
@@ -336,6 +355,7 @@ typedef struct {
     CriticVisit critic; // Never at the same time as Gene's work slot.
     Prize prizes[PRIZE_LIMIT]; // In the order they were won, see prizes.h. Zero kind marks unused.
     Season season;
+    Games games;
 } FirstDay;
 
 Cell find_cell(const GroundFind *item);

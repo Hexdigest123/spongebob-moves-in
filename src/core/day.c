@@ -13,6 +13,7 @@
 #include "core/prizes.h"
 #include "core/scenery.h"
 #include "core/season.h"
+#include "core/games.h"
 
 #include <limits.h>
 #include <string.h>
@@ -1268,7 +1269,7 @@ bool day_valid(const FirstDay *day)
     if ((unsigned)day->neptune_joined > 1 || (day->neptune_joined &&
         (!day_built(day,MUSEUM_LOT) || !(day->harvests & COLLECTED_BURGER)))) return false;
     if ((unsigned)day->gene_joined > 1 || (day->gene_joined && !day_built(day,CINEMA_LOT))) return false;
-    if (!outfits_valid(day) || !prizes_valid(day) || !season_valid(day) || !passport_valid(day) || !daily_valid(day) || !finds_valid(day) || !kelp_valid(day) || !gifts_valid(day) || !fishing_valid(day) ||
+    if (!outfits_valid(day) || !prizes_valid(day) || !season_valid(day) || !games_valid(day) || !passport_valid(day) || !daily_valid(day) || !finds_valid(day) || !kelp_valid(day) || !gifts_valid(day) || !fishing_valid(day) ||
         !work_valid(day) || !lessons_valid(day) ||
         !quests_valid(day) || !day_moments_valid(day) || !sites_valid(day) || !market_valid(day))
         return false;
