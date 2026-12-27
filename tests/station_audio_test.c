@@ -316,6 +316,66 @@ static void queued_openings(void)
     CHECK(!branch_sites_any(game.pending_branch_open));
 }
 
+// One order finishing on every step is worse than any real town.
+static int order_calls_in(int seconds, int ticks)
+{
+    int calls = 0;
+    for (int t = 0; t < seconds*SIM_HZ; t += ticks) {
+        game.cue = CUE_READY;
+        restaurant_order_call(&game,ticks,false);
+        calls += game.cue == CUE_READY;
+    }
+    return calls;
+}
+
+static void order_calls(void)
+{
+    // Every order rings until the City adds more slots than a Story town can have.
+    town();
+    CHECK(!restaurant_order_pause(&game) && order_calls_in(10,1) == 10*SIM_HZ && !game.order_quiet);
+
+    CityBranch shops[(BRANCH_LIMIT-1)*STATION_COUNT] = {0};
+    City city = {.story=&game.day,.attached=true,.branches=shops,.branch_capacity=sizeof shops/sizeof *shops};
+    game.city = &city;
+    int slots = 0, last = 0;
+    for (int s = 0; s < STATION_COUNT; ++s) slots += day_slots(&game.day,s);
+    for (int n = 2; n <= BRANCH_LIMIT; ++n)
+        for (int s = 0; s < STATION_COUNT; ++s) {
+            if (!branch_slots(s)) continue;
+            int full = s == FREEZER ? FREEZER_COUNT : s == FLORIST || s == PERFUMERY ? GIFT_SLOTS : branch_slots(s);
+            shops[city.branch_count++] = (CityBranch){.station=s,.number=n,.slots=full};
+            slots += full;
+            int pause = restaurant_order_pause(&game);
+            CHECK(pause >= last && pause <= 60*SIM_HZ && (pause > 0) == (slots > STORY_JOBS));
+            CHECK(pause == 60*SIM_HZ || slots <= STORY_JOBS || pause == (slots-STORY_JOBS)*3*SIM_HZ/10);
+            last = pause;
+        }
+    CHECK(last == 60*SIM_HZ);
+    shops[0].construction = 1; // A site has no orders yet.
+    CHECK(restaurant_order_pause(&game) == 60*SIM_HZ);
+
+    // The largest towns hear one call a minute at any frame rate.
+    CHECK(order_calls_in(600,1) == 10);
+    game.order_quiet = 0;
+    CHECK(order_calls_in(600,2) == 10 && game.order_quiet > 0);
+
+    // Other sounds pass and leave the pause alone. An opening rings in the middle of it.
+    game.order_quiet = 30*SIM_HZ;
+    game.cue = CUE_COLLECT;
+    restaurant_order_call(&game,1,false);
+    CHECK(game.cue == CUE_COLLECT && game.order_quiet == 30*SIM_HZ-1);
+    game.cue = CUE_READY;
+    restaurant_order_call(&game,1,true);
+    CHECK(game.cue == CUE_READY && game.order_quiet == 60*SIM_HZ);
+    game.cue = CUE_READY;
+    restaurant_order_call(&game,1,false);
+    CHECK(game.cue == CUE_NONE && game.order_quiet == 60*SIM_HZ-1);
+
+    // The next town starts without a pause.
+    town();
+    CHECK(!game.order_quiet && !game.city);
+}
+
 static void mix(void)
 {
     Wave theme = LoadWave("assets/moves-in/audio/effects/PirateTheme.wav");
@@ -367,6 +427,7 @@ int main(void)
     second_locations();
     for (int first = 2; first < BRANCH_LIMIT; ++first) simultaneous_openings(first);
     queued_openings();
+    order_calls();
     mix();
     return 0;
 }

@@ -1428,6 +1428,9 @@ history and one builder. `src/{game.h,restaurant.c,city_menu.c,story.c}` and
 before placement and the permanent address after purchase. `src/platform/loop.c`,
 `src/editor.h`, `src/restaurant.c` and `tests/station_audio_test.c` handle the
 opening message and the usual order-ready cue for live branch pickups.
+`restaurant_order_pause` adds quiet after each "Order up!" once a town has more
+than `STORY_JOBS` work slots: .3 seconds per extra slot, up to a minute (HEX-78).
+Openings always ring.
 `src/render/{homes.h,town.c,lighting.c,walk.c}`
 use `assets/desktop/{kelpshake,kelpshake-rear}.png` with upright numbers and
 two local activity lights. Check Patrick, map pickups and navigation in
