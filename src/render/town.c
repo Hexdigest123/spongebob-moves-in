@@ -1,6 +1,7 @@
 /* Town object rendering and picking (HEX-29).
  * Called after the terrain renderer, inside the gameplay view transform. */
 #include "game.h"
+#include "core/prizes.h"
 #include "render/boardwalk.h"
 #include "render/homes.h"
 #include "render/scenery.h"
@@ -1143,8 +1144,8 @@ static void residents(const Game *game, const Art *art, float depth, bool drawn[
 
 static bool interactive(int kind)
 {
-    // The Sandbox catalog omits Story-only homes, businesses and travel signs.
-    if (catalog_placeable(kind) || orchard_kind(kind)) return true;
+    // The Sandbox catalog omits Story-only homes, businesses, travel signs and prizes.
+    if (catalog_placeable(kind) || orchard_kind(kind) || prize_kind(kind)) return true;
     for (int lot = 0; lot < LOT_COUNT; ++lot)
         if (lot_kinds[lot] == kind) return true;
     return false;

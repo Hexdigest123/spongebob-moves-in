@@ -1,0 +1,29 @@
+#ifndef TOWN_PRIZES_H
+#define TOWN_PRIZES_H
+
+#include "core/day.h"
+
+/* Decorations won in events and duels. The player keeps them for good: they
+ * arrive in storage, stand in town for free and can't be sold. Every copy keeps
+ * its slot, so a slot number names the same prize forever. */
+
+// Which kinds can be won. Add yours in prize_kinds.c.
+extern const bool prize_kinds[MAX_KINDS];
+bool prize_kind(int kind);
+
+bool prize_win(FirstDay *day, int kind);        // false only when the list is full
+int prize_count(const FirstDay *day, int kind); // owned, placed or stored; -1 counts all
+bool prizes_valid(const FirstDay *day);         // The list alone. day_town checks each site.
+
+int prizes_placed(const FirstDay *day);
+int prizes_stored(const FirstDay *day, int kind); // Copies left to place; -1 counts all.
+// Storage shows one card per kind, in the order the kinds were first won.
+// Each entry is the slot of the copy that is placed next.
+int prize_cards(const FirstDay *day, int slots[PRIZE_LIMIT]);
+
+int prize_slot(const FirstDay *day, const Town *town, int index); // -1 if another object stands there
+int prize_index(const FirstDay *day, const Town *town, int slot); // live Town index, -1 in storage
+bool prize_place(FirstDay *day, Town *town, int slot, Object object, int facing);
+bool prize_store(FirstDay *day, Town *town, int slot);
+
+#endif
