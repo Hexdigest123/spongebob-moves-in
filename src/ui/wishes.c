@@ -259,6 +259,11 @@ Rectangle wish_box(const Game *g, int who)
         float x = b.x+b.width/2+(who == SANDY ? 1 : -1)*fmaxf(24,18*z);
         return (Rectangle){x-43,b.y+b.height-116*z-63,86,60};
     }
+    if (duel_part(g,who) >= 0) {
+        // The air between the players belongs to their notes, 34 px to each side.
+        float out = fmaxf(0,43-30*zoom_scale(g->camera.zoom));
+        return (Rectangle){b.x+b.width/2+(g->walkers[who].left ? out : -out)-43,b.y-65,86,60};
+    }
     if (who == PATRICK && g->day.work[who].phase == WORK_OUTSIDE) {
         // Keep the entire rep visible. Put the wish on the free side at
         // eye level, even when the rock almost reaches the top of the view.

@@ -26,7 +26,7 @@ bool catalog_flippable(int kind)
 {
     return catalog_rotatable(kind) || (catalog_placeable(kind) && kind != GARDEN) ||
            kind == GOO_SIGN || kind == TICKI_SIGN || kind == FLOWER_POT || kind == PERFUME_SHOP ||
-           kind == FESTIVAL_PENNANTS;
+           kind == FESTIVAL_PENNANTS || kind == RECORD_PLAYER;
 }
 
 bool catalog_rotatable(int kind)
@@ -85,6 +85,7 @@ const Footprint footprints[MAX_KINDS] = {
     [DECK_BUCKET] = {1,1}, [DECK_ROPE] = {1,1}, [DECK_BARREL] = {1,1}, [DECK_CRATE] = {1,1},
     [DECK_OLD_CRATE] = {1,1}, [DECK_DRUM] = {1,1}, [DECK_LARGE_CRATE] = {1,1},
     [DECK_BARRELS] = {1,1}, [DECK_CARGO] = {1,1}, [DECK_STACK] = {1,1},
+    [RECORD_PLAYER] = {1,1},
     [APPLE_TREE] = {1,1}, [ORANGE_TREE] = {1,1}, [LEMON_TREE] = {1,1}, [LIME_TREE] = {1,1},
 };
 
@@ -208,6 +209,7 @@ const Definition catalog[KIND_COUNT] = {
     [FRANK_HOME] = {"Frank's House", "shared/frames/building_accents/FishHouse2_Purple.png", 114, .79f, .42f},
     [MARTHA_HOME] = {"Martha's House", "shared/frames/building_accents/FishHouse1_Mustard.png", 86, .86f, .32f},
     [TOMMY_HOME] = {"Tommy's House", "shared/frames/building_accents/FishHouse5_Yellow.png", 119, .85f, .42f},
+    [RECORD_PLAYER] = {"Record Player", "shared/frames/debrisdeco/ChumPhonograph.png", 41, .87f, .37f},
 };
 
 void starter_town(Town *town)

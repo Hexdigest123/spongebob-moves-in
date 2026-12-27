@@ -19,7 +19,7 @@ CAST = {
     "spongebob": ("SpongeBob_S", "SpongeBob_S", "SpongeBob_S_WalkKite", "SpongeBob_S_IdleBubble"),
     "dave": ("Green_Male_Average_Bare", "Male_Average_Bare", None, None),
     "patrick": ("Patrick_S", "Patrick_Bare", "Patrick_S_MartianWalk", "Patrick_S_Cheer"),
-    "squidward": ("Squidward_S", "Squidward_Bare", "Squidward_S_WalkClarinet", None),
+    "squidward": ("Squidward_S", "Squidward_Bare", "Squidward_S_WalkClarinet", "Squidward_S_IdleClarinet"),
     "squilliam": ("Squilliam_S", "Squilliam_Bare", "Squilliam_S_Groom_Walk", "Squilliam_S_Groom_Idle"),
     "sandy": ("Sandy_S", "Sandy_Bare", "Sandy_S_WalkKarate", "Sandy_S_IdleKarate"),
     "judy": ("Pink_Female_Average_Bare", "Female_Average_Bare", None, None),
@@ -92,6 +92,25 @@ def pearl_stance(world):
         elbow[:, :2, :3] = .92 * turn(lower) @ elbow[:, :2, :3]
 
 
+# Squidward's two takes with the clarinet, playing and bowing, and the clips
+# of the instrument. His skeleton and Squilliam's are the same bone for bone.
+CLARINET = {"Squidward_S_WalkClarinet": "Squidward_S_Clarinet@Walk",
+            "Squidward_S_IdleClarinet": "Squidward_S_Clarinet@Idle"}
+
+
+def idle_props(name, joints):
+    """Joints to collapse because nothing holds their mesh in this take."""
+    if "BN_MIRROR" in joints:
+        # Squilliam owns two props. One sheet each, never both at once.
+        if name not in CLARINET:
+            return ["BN_HAND_CLARINET", "BN_MOUTH_BLOW"]
+        return ["BN_MIRROR"] + ["BN_MOUTH_BLOW"]*(name == "Squidward_S_IdleClarinet")
+    if name == "Squidward_S_IdleClarinet":
+        # He takes the clarinet from his lips to bow.
+        return ["BN_MOUTH_BLOW", "BN_HAND_NOTE1", "BN_HAND_NOTE2", "BN_HAND_NOTE3"]
+    return []
+
+
 def motion(skeleton, joints, name, effects=()):
     anim = clip(name)
     frames = round(curves.duration(anim)*30)
@@ -157,8 +176,8 @@ def motion(skeleton, joints, name, effects=()):
         lids[lids[:, 0] < 0, 0] = -.054
     if name.startswith("Squilliam_S_Groom_"):
         tracks.update(curves.sample(clip(name+"@"+name.rpartition("_")[2]), t))
-    if name == "Squidward_S_WalkClarinet":
-        tracks.update(curves.sample(clip("Squidward_S_Clarinet@Walk"), t))
+    if name in CLARINET:
+        tracks.update(curves.sample(clip(CLARINET[name]), t))
     if name == "Plankton_S_WalkDrum":
         # Keep the body's shared arm chains; the prop supplies their tips and drum.
         drum = curves.sample(clip("Plankton_S_DrumWalk"), t)
@@ -167,6 +186,8 @@ def motion(skeleton, joints, name, effects=()):
         part = "Walk" if "Walk" in name else "Idle"
         tracks.update(curves.sample(clip("Sandy_S_Karate@"+part), t))
     world = skeleton.matrices(tracks, frames)
+    for joint in idle_props(name, joints):
+        world[joint] = np.zeros((frames, 4, 4))
     if name == "PearlKrabs_Bare_Idle":
         pearl_stance(world)
     for active, source, prop, aliases in effects:
@@ -282,15 +303,29 @@ def export(slug):
     elif slug == "krabs":
         effect("Cash", "MrKrabs_S_CountMoney", action, "MrKrabs_S_CountMoney@Walk")
     elif slug in ("squidward", "squilliam", "plankton"):
-        prop = Skeleton({"squidward": "Squidward_Clarinet_Walk", "squilliam": "Squilliam_Groom_Walk",
-                         "plankton": "Plankton_S_Drum"}[slug])
-        for joint in prop.parents:
-            if joint.startswith("BN_") and joint not in skeleton.parents:
-                skeleton.parents[joint] = prop.parents[joint]
-                skeleton.rest[joint] = prop.rest[joint]
-        skins.extend(prop.skins)
+        def hold(root):
+            prop = Skeleton(root)
+            for joint in prop.parents:
+                if joint.startswith("BN_") and joint not in skeleton.parents:
+                    skeleton.parents[joint] = prop.parents[joint]
+                    skeleton.rest[joint] = prop.rest[joint]
+            skins.extend(prop.skins)
+            return prop.skins
+
+        hold({"squidward": "Squidward_Clarinet_Walk", "squilliam": "Squilliam_Groom_Walk",
+              "plankton": "Plankton_S_Drum"}[slug])
         if slug == "squilliam":
             clips.extend(model+"_"+take for take in ("Eating", "Cheer", "Gimmie"))
+            # For the duel he borrows Squidward's clarinet and both takes. The
+            # town draws its own notes, so leave out the three in this mesh.
+            clips.extend(CLARINET)
+            clarinet = hold("Squidward_Clarinet_Walk")[0]
+            keep = clarinet.ids[:, 0] == clarinet.bones.index("BN_HAND_CLARINET")
+            remap = np.cumsum(keep)-1
+            clarinet.faces = remap[clarinet.faces[keep[clarinet.faces].all(1)]].astype("<u2")
+            clarinet.uv, clarinet.local = clarinet.uv[keep], clarinet.local[keep]
+            clarinet.ids = np.zeros_like(clarinet.ids[keep])
+            clarinet.bones = ["BN_HAND_CLARINET"]
     elif slug == "sandy":
         skins.extend(Skeleton("Sandy_S_Walk_Karate").skins)
     elif slug == "spongebob":

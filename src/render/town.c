@@ -883,6 +883,19 @@ static void fishing_targets(const Game *g, const Shadows *shadows)
     }
 }
 
+void draw_note(Vector2 head, float z, float tilt, Color hue, float opacity)
+{
+    float c = cosf(tilt), s = sinf(tilt);
+    Vector2 top = {head.x+z*(2*c+12*s),head.y+z*(2*s-12*c)};
+    Vector2 flag = {top.x+z*(5*c-3*s),top.y+z*(5*s+3*c)};
+    for (int pass = 0; pass < 2; ++pass) {
+        Color ink = fade(pass ? hue : (Color){24,43,71,255},opacity);
+        DrawLineEx(head,top,(pass ? 2 : 4)*z,ink);
+        DrawLineEx(top,flag,(pass ? 2 : 4)*z,ink);
+        DrawCircleV(head,(pass ? 2.8f : 4)*z,ink);
+    }
+}
+
 void draw_clarinet(const Game *g, const Art *art, Rectangle box, Color tint, bool preview)
 {
     static const int onsets[] = {0,9,15,27,31,46,53,63};
@@ -903,14 +916,7 @@ void draw_clarinet(const Game *g, const Art *art, Rectangle box, Color tint, boo
         float age = (frame-onsets[i])/22;
         if (age >= 1) continue;
         Vector2 head = {grip.x+side*z*(23+age*16), grip.y+z*(4-37*age-pitch[i])};
-        Color hue = i%2 ? (Color){255,214,105,255} : (Color){97,229,226,255};
-        for (int pass = 0; pass < 2; ++pass) {
-            Color c = fade(pass ? hue : (Color){24,43,71,255},sinf(age*PI)*ease);
-            Vector2 top = {head.x+2*z,head.y-12*z};
-            DrawLineEx(head,top,(pass ? 2 : 4)*z,c);
-            DrawLineEx(top,(Vector2){top.x+5*z,top.y+3*z},(pass ? 2 : 4)*z,c);
-            DrawCircleV(head,(pass ? 2.8f : 4)*z,c);
-        }
+        draw_note(head,z,0,i%2 ? NOTE_GOLD : NOTE_AQUA,sinf(age*PI)*ease);
     }
 }
 
@@ -1042,6 +1048,7 @@ static void resident_pose(const Game *g, const Art *art, int who, Rectangle box,
     if (g->receiving[who].left) draw_receiving(g,art,who,box);
     else if (g->meals[who].left > 0) draw_meal(g,art,who,box);
     else if (g->celebration_left[who]) draw_celebration(g,art,who,box,WHITE);
+    else if (duel_part(g,who) >= 0) draw_duelist(g,art,who,box);
     else if (who == PATRICK && g->day.builder > 0) draw_builder(g,art,box,WHITE);
     else if (who == SQUIDWARD && (outside || g->clarinet_left)) draw_clarinet(g,art,box,WHITE,false);
     else if (outside) {
@@ -1673,6 +1680,7 @@ void draw_town(const Game *game, const Art *art)
         draw_course(game,game->preview,campus_size(game,game->preview,game->preview_flipped),
                     game->preview_flipped,true);
     draw_scene_lighting(game,art,homes);
+    draw_duel_light(game,art);
     draw_encounters(game,art);
     draw_rents(game,art,homes);
     free_home_view(homes);

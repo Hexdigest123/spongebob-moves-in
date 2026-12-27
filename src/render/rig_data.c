@@ -44,7 +44,7 @@ static bool read_clip(FILE *f, RigData *rig)
     uint8_t header[4];
     if (!fread(header, sizeof header, 1, f)) return false;
     int id = u16(header), count = u16(header + 2);
-    if (id >= 8 || rig->clips[id].frames || count < 1 || count > 600) return false;
+    if (id >= RIG_CLIPS || rig->clips[id].frames || count < 1 || count > 600) return false;
     RigClip *clip = &rig->clips[id];
     clip->count = count;
     int matrices = count * rig->bones;
@@ -70,7 +70,7 @@ static bool read_rig(FILE *f, RigData *rig)
     int clips = u16(h + 12);
     if (rig->bones < 1 || rig->bones > 48 || rig->vertices < 1 || rig->vertices > 2048 ||
         rig->body_triangles < 1 || rig->body_triangles > rig->triangles ||
-        rig->triangles > 4096 || clips < 1 || clips > 8) return false;
+        rig->triangles > 4096 || clips < 1 || clips > RIG_CLIPS) return false;
 
     for (int i = 0; i < rig->bones; ++i) {
         char *name = rig->names[i];
@@ -114,7 +114,7 @@ void rig_free(RigData *rig)
     if (!rig) return;
     free(rig->points);
     free(rig->indices);
-    for (int i = 0; i < 8; ++i) free(rig->clips[i].frames);
+    for (int i = 0; i < RIG_CLIPS; ++i) free(rig->clips[i].frames);
     *rig = (RigData){0};
 }
 
@@ -129,7 +129,7 @@ int rig_joint(const RigData *rig, const char *name)
 void rig_sample(const RigData *rig, int clip, float frame, RigMatrix *out)
 {
     if (!rig || !out) return;
-    if (clip < 0 || clip >= 8 || !rig->clips[clip].count) clip = 0;
+    if (clip < 0 || clip >= RIG_CLIPS || !rig->clips[clip].count) clip = 0;
     const RigClip *c = &rig->clips[clip];
     if (!c->count) return;
     double pos = isfinite(frame) ? fmod(frame, c->count) : 0;

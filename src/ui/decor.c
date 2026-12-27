@@ -103,7 +103,8 @@ static void keepsake(Ui *ui, int kind)
         [MUSSEL_SIGN] = {"Mussel Beach", "Flex before entering!"},
         [MERMAID_STATUE] = {"Mermaid Man", "Defender of the secret formula!"},
         [BARNACLE_STATUE] = {"Barnacle Boy", "A sidekick with extra pickles."},
-        [JUKEBOX] = {"One more song", "Who picked the clarinet solo?"}
+        [JUKEBOX] = {"One more song", "Who picked the clarinet solo?"},
+        [RECORD_PLAYER] = {"Great for evil laughter", "Or for kids' parties."}
     };
     const Game *g = ui->game;
     bool poster = kind == WANTED_POSTER;

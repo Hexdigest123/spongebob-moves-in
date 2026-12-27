@@ -7,6 +7,7 @@
 #include "render/mood.h"
 #include "render/jellies.h"
 #include "render/encounters.h"
+#include "render/duel.h"
 #include "core/city.h"
 #include "core/housing.h"
 #include "core/branches.h"
@@ -236,6 +237,7 @@ typedef struct {
     int allowance_line;
     unsigned long long allowance_start; // Live tick of this line, including a replay.
     int spar_ticks;
+    Duel duel;
     bool poster_flipped;
     Encounters encounters;
     int police_grin, police_cooldown;
@@ -592,6 +594,9 @@ Vector2 spar_center(const Game *g);
 bool spar_position(const Game *g, Vector2 *out);
 void draw_karate_preview(const Game *g, const Art *art, bool pair);
 void draw_clarinet(const Game *g, const Art *art, Rectangle box, Color tint, bool preview);
+void draw_note(Vector2 head, float z, float tilt, Color hue, float opacity);
+#define NOTE_AQUA ((Color){97,229,226,255})
+#define NOTE_GOLD ((Color){255,214,105,255})
 float rock_lift(const Game *g);
 void draw_lift(const Game *g, const Art *art, Rectangle box, Color tint, bool preview);
 static inline float meal_frame(const Game *g, int who)
@@ -615,6 +620,18 @@ static inline float gift_frame(const Game *g, int who)
 static inline bool reacting(const Game *g, int who)
 {
     return enjoying_meal(g,who) || g->receiving[who].left > 0;
+}
+// Which side of the clarinet duel, or -1.
+static inline int duel_part(const Game *g, int who)
+{
+    if (!g->duel.plan) return -1;
+    return who == SQUIDWARD ? DUEL_HOST : who == g->duel.rival ? DUEL_RIVAL : -1;
+}
+// One of them eating holds up both, like the karate pair.
+static inline float duel_frame(const Game *g)
+{
+    bool wait = reacting(g,SQUIDWARD) || reacting(g,g->duel.rival);
+    return g->duel.tick+(wait ? 0 : (float)g->clock.remainder);
 }
 bool can_store_decor(const Game *g, int lot);
 bool allowance_available(const Game *g, int who);
@@ -653,6 +670,9 @@ bool bubble_left(const Game *g);
 void draw_giant_bubble(const Game *g, const Art *art);
 bool street_reaction(const Game *g, int who);
 void draw_encounter_props(const Game *g, const Art *art);
+Vector2 duel_mouth(const Game *g, const Art *art, int who, float frame);
+void draw_duelist(const Game *g, const Art *art, int who, Rectangle box);
+void draw_duel_light(const Game *g, const Art *art); // The one clean note, above the lit street.
 void draw_encounters(const Game *g, const Art *art);
 static inline bool resident_available(const Game *g, int who)
 {
@@ -726,7 +746,7 @@ static inline bool resident_foreground(const Game *g, int who)
             (trip >= 0 && g->day.trips[trip].ticks > 0) ||
             (who == PATRICK && g->day.work[who].phase == WORK_OUTSIDE) ||
             ((who == SANDY || who == SPONGEBOB) && g->day.work[SANDY].phase == WORK_SPAR) ||
-             (who == SQUIDWARD && g->clarinet_left > 0) ||
+             duel_part(g,who) >= 0 || (who == SQUIDWARD && g->clarinet_left > 0) ||
              (who == SQUIDWARD && g->encounters.retreat) ||
              encounter_holds(g,who) || reacting(g,who);
 }

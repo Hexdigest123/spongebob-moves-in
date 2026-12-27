@@ -647,6 +647,16 @@ static bool perform(const Game *g, int slot, int who, const RigData *r, RigMatri
     Gait gait = g->gait[who];
     float phase = gait.distance + gait.speed*(alpha-1);
     float weight = gait.weight*gait.weight*(3-2*gait.weight);
+    if (!preview && duel_part(g,who) >= 0) {
+        // Out of the last step and his idle stance, and back into it at the end.
+        RigMatrix rest[48], walk[48];
+        rig_sample(r,IDLE,now+who*11,rest);
+        rig_sample(r,WALK,phase,walk);
+        blend(r,rest,walk,weight);
+        rig_mood(g,who,r,rest);
+        duel_pose(g->duel.plan,duel_part(g,who),duel_frame(g),r,rest,bones);
+        return true;
+    }
     if (who == SQUIDWARD && (outside || preview || g->clarinet_left)) {
         float phrase = preview ? now :
                        g->clarinet_left ? CLARINET_TICKS-g->clarinet_left+alpha :
@@ -1165,6 +1175,7 @@ static void render_slot(const Art *art, const Game *g, int slot)
         }
     }
     bool receiving = slot == who && g->receiving[who].left;
+    bool duel = slot == who && !reacting(g,who) && duel_part(g,who) >= 0;
     if (receiving)
         cast->gift[who] = receive(r,pose,who,gift_frame(g,who),g->receiving[who].food == CAPSIZE);
     bool carrying = (who == DAVE || who == JUDY) && (slot == PREVIEW_JOB ||
@@ -1289,6 +1300,7 @@ static void render_slot(const Art *art, const Game *g, int slot)
         joint = officer_point(&pose[rig_joint(r,"BN_HEAD")],183,232);
         joint.x = joint.x*width+.25f;
     } else if (lifting) joint = bar;
+    else if (duel) duel_bell(r,pose,&joint.x,&joint.y);
     else if (is_bot(who)) {
         // Center of the near toast slot, in the casing's local coordinates.
         const RigMatrix *body = &pose[anchor];
@@ -1403,7 +1415,7 @@ static void render_slot(const Art *art, const Game *g, int slot)
     if (blowing) triangles(r,points,cast->wand_first,r->triangles,cast->wand,false);
     if (props && who == SPONGEBOB) headguard(cast->headguard,points);
     if (props) {
-        Texture2D sheet = who == SQUIDWARD ? cast->clarinet : who == KRABS ? cast->money :
+        Texture2D sheet = who == SQUIDWARD || duel ? cast->clarinet : who == KRABS ? cast->money :
                           who == PLANKTON || is_bot(who) ? cast->drum : cast->gloves;
         if (who == PLANKTON && (slot == PREVIEW_JOB || !g->walkers[who].left)) sheet = cast->drum_reverse;
         int end = who == SPONGEBOB ? cast->wand_first : r->triangles;
@@ -1696,6 +1708,18 @@ Vector2 actor_anchor(const Art *art, int who, Rectangle box, bool left)
     Vector2 offset = art->cast->anchor[who];
     float z = box.height/cast_info[actor(art->cast,who)].height;
     return (Vector2){box.x+box.width*.5f+(left ? -1 : 1)*z*offset.x,box.y+box.height+z*offset.y};
+}
+
+// The bell at any tick of the duel, in street pixels from his feet at 100%.
+Vector2 duel_mouth(const Game *g, const Art *art, int who, float frame)
+{
+    const RigData *r = &art->cast->models[who];
+    RigMatrix pose[48];
+    Vector2 p = {0};
+    duel_pose(g->duel.plan,duel_part(g,who),frame,r,NULL,pose);
+    duel_bell(r,pose,&p.x,&p.y);
+    float side = g->walkers[who].left ? -1 : 1, scale = cast_info[who].scale;
+    return (Vector2){side*scale*p.x,-scale*(p.y-cast_info[who].floor)};
 }
 
 void draw_karate_preview(const Game *g, const Art *art, bool pair)

@@ -1,0 +1,542 @@
+/* HEX-324: review-only look at the clarinet duel in front of Squilliam's Tower.
+ *
+ *   duel-preview OUTPUT_FOLDER          the review pictures
+ *   duel-preview --film OUT|-           20 s of raw RGBA frames, the show shortened
+ *   duel-preview --film OUT|- full      the show at its own speed
+ *   duel-preview --cells OUT TICK ...   both players, enlarged from the cast sheet
+ *   duel-preview --at OUT TICK ZOOM day|night
+ *
+ * Built by hand (EXCLUDE_FROM_ALL): not a CTest, not part of the game and never
+ * installed. Hidden window, no audio device, no save files. The show itself is
+ * the game's own code; this program only sets the stage and turns the clock. */
+#include "editor.h"
+#include "core/city_internal.h"
+#include "core/housing.h"
+#include "core/level.h"
+#include "render/civilian.h"
+#include "render/homes.h"
+#include "render/lighting.h"
+#include "render/scenery.h"
+
+#include <math.h>
+#include <rlgl.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define CHECK(expr) do { if (!(expr)) { \
+    fprintf(stderr,"%s:%d: %s\n",__FILE__,__LINE__,#expr); exit(EXIT_FAILURE); \
+} } while (0)
+
+enum { MORNING = 130*SIM_HZ, MIDDAY = 300*SIM_HZ, NIGHT = 750*SIM_HZ };
+
+static Game game;
+static Art art;
+
+/* ---- STAND-IN: delete this block once the branch "newcomers" is in ---------
+ * Squilliam isn't a resident in this tree yet. Harry lends him his place in the
+ * cast; then SQUILLIAM and SQUILLIAM_LOT come from core/day.h instead. Also drop
+ * the calls of borrow_harry(), borrow_lot() and borrow_eyes(). */
+enum { SQUILLIAM = HARRY, SQUILLIAM_LOT = HARRY_LOT };
+
+static void borrow_harry(void)
+{
+    // Harry is drawn at 12.6 from floor .02, Squilliam at 11.6 from -.10.
+    const float s = 11.6f/12.6f;
+    RigData *r = &art.cast->models[HARRY];
+    rig_free(r);
+    CHECK(rig_load(r,DUEL_TREE "/assets/desktop/rigs/squilliam.rig"));
+    for (int c = 0; c < RIG_CLIPS; ++c)
+        for (int i = 0; i < r->clips[c].count*r->bones; ++i) {
+            RigMatrix *m = &r->clips[c].frames[i];
+            for (int k = 0; k < 4; ++k) {
+                m->m[0][k] *= s;
+                m->m[1][k] *= s;
+            }
+            m->m[1][3] += .10f*s+.02f;
+        }
+    Texture2D skin = LoadTexture(DUEL_LIBRARY "/characters/squilliam/obb/parts/Squilliam_S.png");
+    CHECK(skin.id);
+    GenTextureMipmaps(&skin);
+    SetTextureFilter(skin,TEXTURE_FILTER_TRILINEAR);
+    SetTextureWrap(skin,TEXTURE_WRAP_CLAMP);
+    UnloadTexture(art.cast->skin[HARRY]);
+    art.cast->skin[HARRY] = skin;
+}
+
+static void borrow_lot(void)
+{
+    int home = day_lot_index(&game.day,HARRY_LOT);
+    CHECK(home >= 0 && footprints[HARRY_HOME].w == footprints[TOWER_HOME].w &&
+          footprints[HARRY_HOME].h == footprints[TOWER_HOME].h);
+    game.town.objects[home].kind = TOWER_HOME;
+}
+
+// Harry's mood code moves fish lids and would push these eyes into the head.
+// They hide from it whenever the duel doesn't set the face itself.
+static void borrow_eyes(void)
+{
+    DuelMoment m = {.beat=DUEL_OVER};
+    if (game.duel.plan) m = duel_moment(game.duel.plan,duel_frame(&game));
+    bool hide = m.beat == DUEL_OVER || (m.beat == DUEL_READY && m.at <= .3f*m.length) ||
+                (m.beat == DUEL_PART && m.at >= .6f*m.length);
+    RigData *r = &art.cast->models[HARRY];
+    for (int i = 0; i < r->bones; ++i)
+        if (!strncmp(r->names[i]+1,"N_EYE",5)) r->names[i][0] = hide ? '-' : 'B';
+}
+/* ---- end of the stand-in -------------------------------------------------- */
+
+/* ---- the town ------------------------------------------------------------- */
+
+// The Tower's first cell. His door opens to the right, onto the main crossing.
+enum { TX = 16, TY = 17 };
+static const Cell mark[DUEL_PLAYERS] = {{TX+1,TY+3},{TX+3,TY+1}};
+
+static void lot(int id, int x, int y, int facing)
+{
+    FirstDay *d = &game.day;
+    d->lots[id] = (Cell){x,y};
+    if (facing & 1) d->lot_flips |= UINT64_C(1) << id;
+    if (facing & 2) d->lot_backs |= UINT64_C(1) << id;
+}
+
+static void pave(int x0, int y0, int x1, int y1)
+{
+    static Town plain;
+    static FirstDay fresh;
+    static bool ready;
+    if (!ready) {
+        day_init(&fresh);
+        CHECK(day_town(&fresh,&plain));
+        ready = true;
+    }
+    for (int y = y0; y <= y1; ++y)
+        for (int x = x0; x <= x1; ++x) {
+            if (plain.paths[y][x]) continue; // Paving is stored as a change.
+            int bit = y*TOWN_SIZE+x;
+            game.day.paving[bit/8] |= (unsigned char)(1u << bit%8);
+        }
+}
+
+static void light(int kind, int x, int y, bool flip)
+{
+    int n = day_lights(&game.day);
+    CHECK(n < LIGHT_LIMIT);
+    game.day.lights[n] = (Object){kind,x,y};
+    if (flip) game.day.light_flips |= UINT32_C(1) << n;
+}
+
+// Pull up the wild plants, as a player would before building.
+static void clear_land(int x0, int y0, int x1, int y1)
+{
+    CHECK(x0 >= 0 && y0 >= 0 && x1 < TOWN_SIZE && y1 < TOWN_SIZE);
+    for (int y = y0; y <= y1; ++y)
+        for (int x = x0; x <= x1; ++x) {
+            int bit = 2*(y*TOWN_SIZE+x);
+            game.day.cleared[bit/8] |= (unsigned char)(3u << bit%8);
+        }
+}
+
+static void street(void)
+{
+    if (game.city) city_free(game.city);
+    game_init(&game);
+    day_init(&game.day);
+    game.mode = STORY;
+    game.walk_seed = 1357;
+    game.bubbles = false;
+    game.pointer = (Vector2){-1e4f,-1e4f};
+    FirstDay *d = &game.day;
+    d->sectors = 0xffff;
+    d->kitchen.xp = passport_xp(JAIL_LEVEL);
+
+    // The streets of a new town cross at (18,19). Keep them, widen the corner
+    // in front of the Tower into a small square, and move the shops apart.
+    d->opening[0] = (Cell){3,16}; // Krusty Krab, turned towards the street.
+    d->opening_flips |= 1;
+    d->opening[1] = (Cell){13,8};
+    d->opening[2] = (Cell){20,10};
+    d->opening[3] = (Cell){24,11};
+    d->opening[4] = (Cell){24,12};
+    d->opening[5] = (Cell){24,13};
+    lot(PINEAPPLE_LOT,12,17,1);
+    pave(3,19,9,19);
+    pave(18,25,18,31);
+    pave(17,20,17,20);
+    pave(19,18,19,18);
+    pave(17,19,19,20);
+    lot(PATRICK_LOT,9,17,1);
+    lot(SQUIDWARD_LOT,16,13,0);
+    lot(SQUILLIAM_LOT,TX,TY,0);
+    lot(DAVE_LOT,16,27,0);
+    lot(JUDY_LOT,26,17,1);
+    lot(SANDY_LOT,27,3,0);
+    light(STREET_LIGHT,15,20,false);
+    light(STREET_LIGHT,19,16,true);
+    clear_land(8,8,25,27);
+    CHECK(day_town(d,&game.town));
+    borrow_lot();
+    static FirstDay staged, empty;
+    staged = *d;
+    day_init(&empty);
+    empty.sectors = 0xffff;
+    game.city = city_import(&empty,11);
+    CHECK(game.city && city_attach(game.city,d));
+    *d = staged;
+    story_neighbors(&game);
+    for (int i = 0; i < RESIDENT_COUNT; ++i) {
+        game.walkers[i].position = (Vector2){200,200}; // Off stage until placed.
+        game.walkers[i].cell = (Cell){200,200};
+        game.gait[i] = (Gait){0};
+    }
+    game.gary.visible = false;
+    CHECK(art_sync_civilians(&art,game.city,false));
+}
+
+/* ---- the people ----------------------------------------------------------- */
+
+// Seconds per tile and walk frames per tile, as in render/walk.c and actors.c.
+static const struct { int who; float seconds, frames; } gaits[] = {
+    {SQUIDWARD,.83f,22}, {SQUILLIAM,.5f,10.2f}, {SPONGEBOB,.66f,26},
+    {PATRICK,.96f,29}, {SANDY,.69f,24}, {DAVE,.78f,23}
+};
+
+// Walk along one street from a to b, starting at a tick, then stand and look
+// at the middle. Before and after, the legs ease into and out of the stride.
+static void stroll(int who, Vector2 a, Vector2 b, float start, float t, bool left)
+{
+    CHECK(day_present(&game.day,who));
+    size_t k = 0;
+    while (gaits[k].who != who) CHECK(++k < sizeof gaits/sizeof *gaits);
+    float dx = b.x-a.x, dy = b.y-a.y, length = hypotf(dx,dy), pace = gaits[k].seconds*SIM_HZ;
+    float gone = length ? fmaxf(0,fminf(length,(t-start)/pace)) : 0, end = start+length*pace;
+    bool walking = t > start && t < end;
+    Walker *w = &game.walkers[who];
+    w->position = length ? (Vector2){a.x+dx*gone/length,a.y+dy*gone/length} : a;
+    w->cell = (Cell){(int)roundf(w->position.x),(int)roundf(w->position.y)};
+    w->left = walking ? dx-dy < 0 : left;
+    w->uphill = dx+dy < 0;
+    w->phase = STROLL;
+    float weight = t >= end ? 1-.16f*(t-end) : .22f*(t-start);
+    game.gait[who] = (Gait){.distance=gone*gaits[k].frames,.weight=length ? fmaxf(0,fminf(1,weight)) : 0};
+}
+
+typedef struct { int who; Vector2 from, spot, to; float comes, goes; Face mood; } Watcher;
+// They come along the two streets, keep the mood they have, and walk on.
+static const Watcher watchers[] = {
+    {SPONGEBOB,{25.5f,19},{22,19},{15,19},-60,4,FACE_HAPPY},
+    {SANDY,{18,28},{18,23},{18,28},8,10,FACE_CURIOUS},
+    {PATRICK,{28,19},{24,19},{28,19},40,-4,FACE_HAPPY},
+    {DAVE,{18,30.5f},{18,25},{18,30.5f},86,-2,FACE_NORMAL}
+};
+
+static void audience(float t, float end)
+{
+    for (size_t i = 0; i < sizeof watchers/sizeof *watchers; ++i) {
+        const Watcher *w = &watchers[i];
+        bool left = w->spot.x-w->spot.y > mark[0].x-mark[0].y+2;
+        game.moods[w->who] = (Mood){.face=w->mood};
+        if (t < end+w->goes) stroll(w->who,w->from,w->spot,w->comes,t,left);
+        else stroll(w->who,w->spot,w->to,end+w->goes,t,left);
+    }
+}
+
+/* ---- the show ------------------------------------------------------------- */
+
+static void clock_at(float tick)
+{
+    CHECK(tick >= 0);
+    game.clock.ticks = 3000+(unsigned long long)tick;
+    game.clock.remainder = tick-(int)tick;
+}
+
+static void play(const DuelPlan *plan, float tick)
+{
+    game.duel = (Duel){plan,(int)tick,SQUILLIAM};
+    clock_at(tick);
+    stroll(SQUIDWARD,(Vector2){mark[0].x,mark[0].y},(Vector2){mark[0].x,mark[0].y},0,0,false);
+    stroll(SQUILLIAM,(Vector2){mark[1].x,mark[1].y},(Vector2){mark[1].x,mark[1].y},0,0,true);
+}
+
+// The same with everybody already watching, for the still pictures.
+static void still(const DuelPlan *plan, float tick)
+{
+    play(plan,tick);
+    audience(1e4f,1e6f);
+    game.clock.ticks = 60; // Nobody on stage is halfway through a blink.
+}
+
+static Image shoot(Vector2 at, int zoom, int sky)
+{
+    game.camera = (TownCamera){project(at.x,at.y),zoom};
+    game.sky_ticks = sky;
+    viewport_fit(VIEW_W,VIEW_H);
+    borrow_eyes();
+    pose_actors(&game,&art);
+    BeginDrawing();
+    ClearBackground((Color){10,52,72,255});
+    BeginMode2D((Camera2D){.zoom=1});
+    draw_landscape(&game,&art);
+    draw_scenery(&game,&art);
+    draw_town(&game,&art);
+    EndMode2D();
+    rlDrawRenderBatchActive();
+    Image image = LoadImageFromScreen();
+    EndDrawing();
+    CHECK(image.width == VIEW_W && image.height == VIEW_H);
+    return image;
+}
+
+static void keep(Image image, const char *path)
+{
+    CHECK(ExportImage(image,path));
+    printf("%s\n",path);
+    UnloadImage(image);
+}
+
+static const Color PAPER = {245,238,220,255}, INK = {20,48,66,255};
+
+static void caption(Image *sheet, const char *text, float x, float y, float size, Color ink)
+{
+    Vector2 w = MeasureTextEx(art.body,text,size,0);
+    ImageDrawTextEx(sheet,art.body,text,(Vector2){x-w.x*.5f,y},size,0,ink);
+}
+
+/* ---- the pictures --------------------------------------------------------- */
+
+// Found by its beat, so that no picture depends on the plan's numbers.
+static float moment(const DuelPlan *plan, DuelBeat beat, int round, float share)
+{
+    for (int t = 0; t < duel_length(plan); ++t) {
+        DuelMoment m = duel_moment(plan,t);
+        if (m.beat == beat && m.round == round) return t+share*m.length;
+    }
+    CHECK(!"no such beat");
+    return 0;
+}
+
+// At 200% the frame holds the highest note and the last watcher's shoes.
+static const Vector2 close_up = {TX+.05f,TY+.05f}, whole_square = {TX+1,TY+1};
+static const Cell prize_spot = {20,21}; // Just off the crossing.
+
+static void rounds(const char *path)
+{
+    static const struct { DuelBeat beat; int round; float share; const char *text; } step[] = {
+        {DUEL_FIRST,0,.62f,"1  Squidward opens, stiff and a little off"},
+        {DUEL_ANSWER,0,.74f,"2  Squilliam answers with ease, one brow up"},
+        {DUEL_BOW,1,.46f,"3  ... and bows"},
+        {DUEL_FIRST,2,.80f,"4  Round three: Squidward loses his balance"},
+        {DUEL_ANSWER,3,.93f,"5  Round four: three notes at a time"},
+        {DUEL_TOGETHER,3,.86f,"6  Both at once, Squidward gets carried away"},
+        {DUEL_NOTE,3,.80f,"7  His one clean note. Squilliam is speechless"},
+        {DUEL_THANKS,3,.62f,"8  For once, Squidward takes the bow"}
+    };
+    enum { W = 640, H = 600, TOP = 34, N = sizeof step/sizeof *step, COLUMNS = 4 };
+    Image sheet = GenImageColor(COLUMNS*W+COLUMNS-1,2*(H+TOP),PAPER);
+    street();
+    for (int i = 0; i < N; ++i) {
+        still(&duel_show,moment(&duel_show,step[i].beat,step[i].round,step[i].share));
+        Image shot = shoot(close_up,ZOOM_MAX,MIDDAY);
+        float x = i%COLUMNS*(W+1), y = i/COLUMNS*(H+TOP);
+        ImageDrawImageRec(&sheet,shot,(Rectangle){(VIEW_W-W)/2.f-11,48,W,H},(Vector2){x,y+TOP},WHITE);
+        UnloadImage(shot);
+        caption(&sheet,step[i].text,x+W/2.f,y+6,22,INK);
+    }
+    keep(sheet,path);
+}
+
+// The finale as it looks in play, and the clean note close up.
+static void after_dark(const char *path)
+{
+    enum { TOP = 34 };
+    Image sheet = GenImageColor(VIEW_W,2*(VIEW_H+TOP),PAPER);
+    street();
+    for (int i = 0; i < 2; ++i) {
+        still(&duel_show,i ? moment(&duel_show,DUEL_NOTE,3,.80f) : moment(&duel_show,DUEL_TOGETHER,3,.58f));
+        Image shot = i ? shoot(close_up,ZOOM_MAX,NIGHT) : shoot(whole_square,ZOOM_HOME,NIGHT);
+        ImageDrawImage(&sheet,shot,0,i*(VIEW_H+TOP)+TOP,WHITE);
+        UnloadImage(shot);
+        caption(&sheet,i ? "The clean note at 200%" : "The finale at 100%",VIEW_W/2.f,i*(VIEW_H+TOP)+6,22,INK);
+    }
+    keep(sheet,path);
+}
+
+static void prizes(const char *path)
+{
+    static const struct { const char *file, *name, *facts; } card[] = {
+        {"ChumPhonograph","1  Record Player (favorite)","20622, 1 x 1 cell, 60 jelly in the supplied game"},
+        {"SingingClams","2  Singing Clams","20304, 2 x 1 cells, 500 coins in the supplied game"},
+        {"FancyPainting","3  Fancy Painting","20618, 1 x 2 cells, 45 jelly in the supplied game"}
+    };
+    enum { W = 640, H = 420, TOP = 34, CARD = 470, WIDE = 2*W+1, THIRD = WIDE/3 };
+    Image sheet = GenImageColor(WIDE,CARD+2*(H+TOP),PAPER);
+    for (int i = 0; i < 3; ++i) {
+        Image art_file = LoadImage(TextFormat(DUEL_LIBRARY "/shared/frames/debrisdeco/%s.png",card[i].file));
+        CHECK(art_file.data);
+        float w = 1.7f*art_file.width, h = 1.7f*art_file.height, x = (i+.5f)*THIRD;
+        ImageResize(&art_file,(int)w,(int)h);
+        ImageDrawImage(&sheet,art_file,(int)(x-w/2),(int)(400-h),WHITE);
+        UnloadImage(art_file);
+        caption(&sheet,card[i].name,x,408,26,INK);
+        caption(&sheet,card[i].facts,x,438,18,INK);
+    }
+    street();
+    // The winner, the loser and a fan behind it.
+    CHECK(town_place(&game.town,footprints,(Object){RECORD_PLAYER,prize_spot.x,prize_spot.y},-1));
+    game.moods[SQUIDWARD] = (Mood){.face=FACE_HAPPY};
+    game.moods[SPONGEBOB] = (Mood){.face=FACE_HAPPY};
+    Vector2 at = {prize_spot.x,prize_spot.y};
+    Vector2 host = {at.x-.8f,at.y+1}, rival = {at.x+1.1f,at.y-.9f}, fan = {at.x-1,at.y-.9f};
+    clock_at(60);
+    stroll(SQUIDWARD,host,host,0,0,false);
+    stroll(SQUILLIAM,rival,rival,0,0,true);
+    stroll(SPONGEBOB,fan,fan,0,0,true);
+    for (int i = 0; i < 4; ++i) {
+        bool close = i >= 2, night = i & 1;
+        Image shot = shoot((Vector2){at.x-1.4f,at.y-1.4f},close ? ZOOM_MAX : ZOOM_HOME,night ? NIGHT : MORNING);
+        float x = i%2*(W+1), y = CARD+i/2*(H+TOP);
+        ImageDrawImageRec(&sheet,shot,(Rectangle){(VIEW_W-W)/2.f,(VIEW_H-H)/2.f,W,H},(Vector2){x,y+TOP},WHITE);
+        UnloadImage(shot);
+        caption(&sheet,TextFormat("In town at %d%%, by %s",close ? 200 : 100,night ? "night" : "day"),x+W/2.f,y+6,22,INK);
+    }
+    keep(sheet,path);
+}
+
+static const char *inside(const char *folder, const char *name)
+{
+    static char path[1024];
+    CHECK(snprintf(path,sizeof path,"%s/%s",folder,name) < (int)sizeof path);
+    return path;
+}
+
+static void review(const char *folder)
+{
+    street();
+    still(&duel_show,moment(&duel_show,DUEL_TOGETHER,3,.58f));
+    keep(shoot(whole_square,ZOOM_HOME,MIDDAY),inside(folder,"1-duel.png"));
+    rounds(inside(folder,"2-rounds.png"));
+    after_dark(inside(folder,"3-night.png"));
+    prizes(inside(folder,"4-prize.png"));
+}
+
+/* ---- the film ------------------------------------------------------------- */
+
+static const DuelPlan short_show = {
+    .ready = 18, .phrase = {38,34,30,28}, .rest = 2, .bow = {15,15,15,20},
+    .together = 70, .hush = 16, .note = 48, .speechless = 14, .thanks = 28, .part = 10
+};
+enum { WALK_IN = 27, SHORT_FILM = 600, WALK_OFF = 105 };
+
+static void film_frame(const DuelPlan *plan, int frame)
+{
+    int end = WALK_IN+duel_length(plan);
+    Vector2 host = {mark[0].x,mark[0].y}, rival = {mark[1].x,mark[1].y};
+    if (frame >= WALK_IN && frame < end) play(plan,frame-WALK_IN);
+    else {
+        game.duel = (Duel){0};
+        game.moods[SQUIDWARD] = (Mood){.face=frame < end ? FACE_NORMAL : FACE_HAPPY};
+        game.moods[SQUILLIAM] = (Mood){0};
+        if (frame < end) {
+            stroll(SQUIDWARD,(Vector2){host.x-1.4f,host.y},host,-10,frame,false);
+            stroll(SQUILLIAM,(Vector2){rival.x-1,rival.y},rival,4,frame,true);
+        } else {
+            // One goes home along the square, the other back to his door.
+            stroll(SQUIDWARD,host,(Vector2){host.x,host.y+4},end+4,frame,false);
+            stroll(SQUILLIAM,rival,(Vector2){rival.x-1,rival.y},end+12,frame,true);
+        }
+    }
+    clock_at(frame);
+    audience(frame,end);
+}
+
+// Raw RGBA frames for an encoder. It starts with a look around at 100%.
+static void film(const char *path, bool full)
+{
+    const DuelPlan *plan = full ? &duel_show : &short_show;
+    int shown = WALK_IN+duel_length(plan), frames = full ? shown+WALK_OFF : SHORT_FILM;
+    FILE *out = strcmp(path,"-") ? fopen(path,"wb") : stdout;
+    CHECK(out && shown < frames);
+    street();
+    for (int i = 0; i < frames; ++i) {
+        film_frame(plan,i);
+        int nearer = i < 18 ? 0 : (i-18)/2+1, zoom = ZOOM_HOME+nearer < ZOOM_MAX ? ZOOM_HOME+nearer : ZOOM_MAX;
+        float t = (zoom-ZOOM_HOME)/(float)(ZOOM_MAX-ZOOM_HOME);
+        Vector2 at = {whole_square.x+t*(close_up.x-whole_square.x),whole_square.y+t*(close_up.y-whole_square.y)};
+        Image shot = shoot(at,zoom,MIDDAY);
+        ImageFormat(&shot,PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
+        CHECK(fwrite(shot.data,4,VIEW_W*VIEW_H,out) == VIEW_W*VIEW_H);
+        UnloadImage(shot);
+    }
+    if (out != stdout) CHECK(!fclose(out));
+}
+
+/* ---- the cast sheet ------------------------------------------------------- */
+
+// render/actors.c: 144 px cells at 3x, feet on row 120.
+enum { CELL = 144, BASE = 120, SS = 3, COLS = 4, SIDE = CELL*SS };
+
+static Image sheet_cell_image(const Image *all, int who)
+{
+    return ImageFromImage(*all,(Rectangle){who%COLS*SIDE,who/COLS*SIDE,SIDE,SIDE});
+}
+
+// Both men as they stand to each other, three times the size at 100%.
+static void cells(const char *path, int n, char **ticks)
+{
+    enum { W = 620, H = 400, FEET = 340 };
+    int columns = n < 4 ? n : 4, rows = (n+columns-1)/columns;
+    Image sheet = GenImageColor(columns*W,rows*H,(Color){225,214,186,255});
+    street();
+    for (int i = 0; i < n; ++i) {
+        float tick = (float)atof(ticks[i]);
+        play(&duel_show,tick);
+        borrow_eyes();
+        pose_actors(&game,&art);
+        Image all = LoadImageFromTexture(art.cast->sheet.texture);
+        ImageFlipVertical(&all);
+        for (int side = 0; side < DUEL_PLAYERS; ++side) {
+            Image cell = sheet_cell_image(&all,side == DUEL_HOST ? SQUIDWARD : SQUILLIAM);
+            if (side == DUEL_RIVAL) ImageFlipHorizontal(&cell);
+            float x = i%columns*W+W/2+(side ? 1 : -1)*128*SS/2-SIDE/2;
+            ImageDrawImageRec(&sheet,cell,(Rectangle){0,0,SIDE,SIDE},(Vector2){x,i/columns*H+FEET-BASE*SS},WHITE);
+            UnloadImage(cell);
+        }
+        UnloadImage(all);
+        DuelMoment m = duel_moment(&duel_show,tick);
+        ImageDrawText(&sheet,TextFormat("%.5g  beat %d round %d  %.0f/%.0f",tick,m.beat,m.round+1,m.at,m.length),
+                      i%columns*W+8,i/columns*H+6,20,(Color){40,60,80,255});
+    }
+    keep(sheet,path);
+}
+
+int main(int argc, char **argv)
+{
+    CHECK(argc > 1);
+    SetTraceLogLevel(LOG_WARNING);
+    SetConfigFlags(FLAG_WINDOW_HIDDEN | FLAG_MSAA_4X_HINT);
+    InitWindow(VIEW_W,VIEW_H,"Clarinet duel");
+    CHECK(IsWindowReady() && GetRenderWidth() == VIEW_W && GetRenderHeight() == VIEW_H);
+    CHECK(art_load(&art));
+    viewport_fit(VIEW_W,VIEW_H);
+    borrow_harry();
+    CHECK(duel_rig(&art.cast->models[SQUIDWARD],DUEL_HOST) && duel_rig(&art.cast->models[SQUILLIAM],DUEL_RIVAL));
+    if (!strcmp(argv[1],"--cells")) {
+        CHECK(argc > 3);
+        cells(argv[2],argc-3,argv+3);
+    } else if (!strcmp(argv[1],"--film")) {
+        CHECK(argc > 2);
+        film(argv[2],argc > 3 && !strcmp(argv[3],"full"));
+    } else if (!strcmp(argv[1],"--at")) {
+        CHECK(argc > 5);
+        street();
+        still(&duel_show,(float)atof(argv[3]));
+        keep(shoot(whole_square,atoi(argv[4]),strcmp(argv[5],"night") ? MIDDAY : NIGHT),argv[2]);
+    } else {
+        CHECK(argv[1][0] != '-');
+        review(argv[1]);
+    }
+    if (game.city) city_free(game.city);
+    art_unload(&art);
+    CloseWindow();
+    return EXIT_SUCCESS;
+}

@@ -13,12 +13,14 @@ typedef struct {
 typedef struct { float m[3][4]; } RigMatrix;
 typedef struct { int count; RigMatrix *frames; } RigClip;
 
+enum { RIG_CLIPS = 10 };
+
 typedef struct {
     int bones, vertices, body_triangles, triangles;
     char names[48][24];
     RigVertex *points;
     uint16_t *indices;
-    RigClip clips[8];
+    RigClip clips[RIG_CLIPS];
 } RigData;
 
 // Free a loaded rig before reusing it. Failure leaves out empty.
