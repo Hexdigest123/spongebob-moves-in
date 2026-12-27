@@ -213,6 +213,7 @@ static bool launch(Game *game, SavePaths *paths, Mixer *mixer, Art *art) {
     return false;
   }
   game->city = paths->city;
+  game->outfits_seen = game->day.outfits;
   game->town_slot = number;
   game->mode = STORY;
   game->fast = game->day.saved_fast;
@@ -613,6 +614,7 @@ int run_game(void) {
           restaurant_ready_cue(&game, restaurant_ready);
       }
       restaurant_order_call(&game, ticks, opened);
+      story_outfits(&game);
       if (game.panel == ALLOWANCE_PANEL && game.allowance_line == ALLOWANCE_LINES-1 &&
           game.cue == CUE_NONE) {
         unsigned long long frame = game.clock.ticks - game.allowance_start;

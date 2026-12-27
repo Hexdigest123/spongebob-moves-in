@@ -168,6 +168,21 @@ static const char *const people_paths[RESIDENT_COUNT] = {
     [SQUILLIAM] = "characters/squilliam/obb/portraits/Portrait_Squilliam.png"
 };
 
+// The portraits named in Costumes.csv.
+static const char *const outfit_paths[OUTFIT_COUNT] = {
+    [OUTFIT_ABRASIVE] = "characters/spongebob/obb/portraits/Portrait_Spongebob_AbrasiveSide.png",
+    [OUTFIT_TUXEDO] = "characters/squidward/obb/portraits/Portrait_Squidward_Fancy.png",
+    [OUTFIT_SANTA] = "characters/spongebob/obb/portraits/Portrait_Spongebob_SantaFull.png",
+    [OUTFIT_SQUIDWARD_SANTA] = "characters/squidward/obb/portraits/Portrait_Squidward_Santa.png",
+    [OUTFIT_TREE] = "characters/patrick/obb/portraits/Portrait_Patrick_ChristmasTree.png",
+    [OUTFIT_SKELETON] = "characters/spongebob/obb/portraits/Portrait_Spongebob_Skeleton.png",
+    [OUTFIT_MUMMY] = "characters/patrick/obb/portraits/Portrait_Patrick_Mummy.png",
+    [OUTFIT_CUPID] = "characters/spongebob/obb/portraits/Portrait_Spongebob_Cupid.png",
+    [OUTFIT_ANCHOR] = "characters/spongebob/obb/portraits/Portrait_Spongebob_Crossed_MuscleArms.png",
+    [OUTFIT_MARTIAN] = "characters/patrick/obb/portraits/Portrait_Patrick_Martian.png",
+    [OUTFIT_NAVY] = "characters/mr-krabs/obb/portraits/Portrait_MrKrabs_Navy.png"
+};
+
 enum { SHEET_COLUMNS = SQUIDWARD + 1 };
 static const char *const face_paths[RESIDENT_COUNT][FACE_COUNT-1] = {
     [SANDY] = {
@@ -786,6 +801,8 @@ bool art_load(Art *art)
         load_texture(&art->food[i], NULL, food_paths[i], false, &report);
     for (int i = 0; i < RESIDENT_COUNT; ++i)
         load_texture(&art->people[i], NULL, people_paths[i], false, &report);
+    for (int i = 0; i < OUTFIT_COUNT; ++i)
+        load_texture(&art->outfits[i], NULL, outfit_paths[i], false, &report);
     load_expressions(art,&report);
     load_cast(art,&report);
     for (int i = 0; i < FOOD_COUNT; ++i) {
@@ -933,6 +950,7 @@ void art_unload(Art *art)
         }
         free_texture(&art->people[i]);
     }
+    for (int i = 0; i < OUTFIT_COUNT; ++i) free_texture(&art->outfits[i]);
     for (int i = 0; i < FOOD_COUNT; ++i)
         for (int j = 0; j < 3; ++j) free_texture(&art->crops[i][j]);
     free_font(&art->title);

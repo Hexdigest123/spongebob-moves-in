@@ -2287,7 +2287,7 @@ void walk_step(Game *g, int ticks)
                 g->panel != SCHOOL_PANEL && g->panel != WORKSHOP_PANEL && g->panel != POLICE_PANEL &&
                 g->panel != DESTINATION_PANEL && g->panel != LEASH_PANEL && g->panel != OUTING_PANEL &&
                 g->panel != MUSEUM_PANEL && g->panel != COOKOFF_PANEL && g->panel != ALLOWANCE_PANEL &&
-                g->panel != CINEMA_PANEL && g->panel != JAIL_PANEL);
+                g->panel != CINEMA_PANEL && g->panel != JAIL_PANEL && g->panel != WARDROBE_PANEL);
     for (int tick = 0; tick < ticks; ++tick) {
         if (g->lagoon_walker && !beach_free(g,g->lagoon_walker-1)) g->lagoon_walker = 0;
         if (g->day.lagoon.phase == LAGOON_RETURN)
@@ -2473,8 +2473,7 @@ void walk_step(Game *g, int ticks)
                 if (++w->outing_wait >= TRIP_LIMIT) cancel_outing(g);
                 continue;
             } else if (working) {
-                int *wait = critic ? &g->day.critic.ticks : &g->day.work[i].ticks;
-                if (++*wait < TRIP_LIMIT) continue;
+                if (!day_work_blocked(&g->day,i)) continue;
                 if (contest_member(&g->day,i))
                     turn_back(g,i == NEPTUNE ? SPONGEBOB : NEPTUNE,-1);
                 if (allowance_member(&g->day,i))

@@ -81,7 +81,7 @@ static const char *busy(const Game *g, int who)
     int trip = day_trip(d,who);
     if (trip >= 0) return d->trips[trip].ticks ? "Fishing" : "Claim catch";
     if (who == PATRICK && d->builder) return "Building";
-    if (d->work[who].phase == WORK_READY || d->work[who].phase == WORK_SPAR_READY)
+    if (day_job(d,who).phase == WORK_READY || d->work[who].phase == WORK_SPAR_READY)
         return "Claim job";
     if (!resident_available(g,who) || day_working(d,who) ||
         (who != PUFF && !school_guest(d,who))) return "Busy";

@@ -1,6 +1,7 @@
 #ifndef TOWN_ART_H
 #define TOWN_ART_H
 
+#include "core/outfits.h"
 #include "core/rides.h"
 #include "render/mood.h"
 #include "render/rig_data.h"
@@ -98,6 +99,7 @@ typedef struct {
     Image tiki_masks;
     Texture2D glass[KIND_COUNT], shadow[KIND_COUNT], spill;
     Texture2D food[FOOD_COUNT], crops[FOOD_COUNT][3], people[RESIDENT_COUNT];
+    Texture2D outfits[OUTFIT_COUNT]; // Portraits. Draw them with outfit_portrait().
     Texture2D gary_portrait;
     Texture2D garden_closed;
     Texture2D growing[TREE_TYPES];

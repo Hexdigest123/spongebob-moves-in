@@ -129,6 +129,14 @@ void workshop_panel(Ui *ui);
 void police_panel(Ui *ui);
 void fields_chase(Ui *ui, TownCamera camera);
 void work_panel(Ui *ui);
+void wardrobe_panel(Ui *ui);
+// The one place that picks and proportions the picture of an outfit. -1 is the usual clothes.
+// Both stand on the bottom edge of the box. Icons only show the upper part, or Squidward
+// would be a thin line.
+void outfit_portrait(const Ui *ui, int who, int outfit, Rectangle box, Color tint);
+void outfit_icon(const Ui *ui, int who, int outfit, Rectangle box, Color tint);
+Action wardrobe_card(const Game *g, int index); // Click or number key. Card 0 is the usual clothes.
+Action wardrobe_tab(const Game *g, int step);
 void cinema_panel(Ui *ui);
 void jail_panel(Ui *ui);
 void outing_panel(Ui *ui);
