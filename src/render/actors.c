@@ -14,7 +14,7 @@
 enum { CELL = 144, BASE = 120, SS = 3, COLS = 4, SIDE = CELL*SS };
 // The karate, cookoff and allowance panels are mutually exclusive. Share
 // their paired preview cells so 23 residents fit in eight rows.
-enum { PEARL_RIGHT = GARY_SLOT+1, SHEET_CELLS };
+enum { PEARL_RIGHT = GARY_SLOT+1, WHEEL_RIDER, SHEET_CELLS };
 _Static_assert(SHEET_CELLS <= 8*COLS, "Review cast sheet layout before allocating another row");
 static int sheet_cell(int slot)
 {
@@ -248,6 +248,11 @@ static int actor(const Cast *cast, int slot)
            slot == PREVIEW_MUSIC ? SQUIDWARD : slot == PREVIEW_SANDY ? SANDY :
            slot == SCHOOL_TEACHER ? PUFF :
            slot == PREVIEW_SPONGE || slot == SCHOOL_DRIVER ? SPONGEBOB : slot;
+}
+
+static const RigData *model(const Cast *cast, int who)
+{
+    return &cast->models[is_bot(who) ? BOT_RED : is_officer(who) ? OFFICER_TALL : who];
 }
 
 static float mix(float a, float b, float t) { return a+(b-a)*t; }
@@ -1133,7 +1138,7 @@ static void render_slot(const Art *art, const Game *g, int slot)
 {
     Cast *cast = art->cast;
     int who = actor(cast,slot);
-    const RigData *r = &cast->models[is_bot(who) ? BOT_RED : is_officer(who) ? OFFICER_TALL : who];
+    const RigData *r = model(cast,who);
     RigMatrix pose[48];
     const BeachJob *job = &g->day.beach;
     bool lifting = (slot == LARRY || slot == SANDY) && at_lagoon(g) && job->kind == CONTEST &&
@@ -1528,13 +1533,18 @@ static void pose_gary(Cast *cast, const Game *g)
     triangles(r,points,0,r->body_triangles,cast->gary_skin,false);
 }
 
-static void begin_sheet(RenderTexture2D sheet, Shader cutout)
+static void resume_sheet(RenderTexture2D sheet, Shader cutout)
 {
     BeginTextureMode(sheet);
-    ClearBackground(BLANK);
     BeginShaderMode(cutout);
     rlEnableDepthTest();
     rlDisableBackfaceCulling();
+}
+
+static void begin_sheet(RenderTexture2D sheet, Shader cutout)
+{
+    resume_sheet(sheet,cutout);
+    ClearBackground(BLANK);
 }
 
 static void end_sheet(void)
@@ -1559,6 +1569,73 @@ void pose_rig(const RigData *r, float frame, Texture2D skin, Shader cutout, Rend
     triangles(r,points,0,r->body_triangles,skin,false);
     EndShaderMode();
     end_sheet();
+}
+
+// Someone in a glove gets a cell of their own, since a panel may show the same
+// resident standing. Their legs would hang out, so leave them away. Returns how
+// far above the feet the body ends, in sheet pixels.
+static float pose_rider(const Game *g, const Art *art, int who)
+{
+    Cast *cast = art->cast;
+    const RigData *r = model(cast,who);
+    RigMatrix pose[48];
+    rig_sample(r,IDLE,g->clock.ticks%36000+g->clock.remainder+who*11,pose);
+    if (who == PLANKTON) center_plankton(r,pose);
+    rig_mood(g,who,r,pose);
+    const float scale = SS*cast_info[who].scale, floor = cast_info[who].floor;
+    const float width = who == OFFICER_SHORT ? 1.24f : 1;
+    const float x = (WHEEL_RIDER%COLS*CELL+CELL*.5f)*SS, y = (WHEEL_RIDER/COLS*CELL+BASE)*SS;
+    Vector3 points[2048];
+    for (int i = 0; i < r->vertices; ++i) {
+        Vector3 v = vertex(&r->points[i],pose);
+        points[i] = (Vector3){x+scale*width*v.x,y-scale*(v.y-floor),-.5f+.09f*v.z};
+    }
+    bool legs[48];
+    for (int i = 0; i < r->bones; ++i) legs[i] = leg(r->names[i]) || strstr(r->names[i],"WHEEL");
+    const int hip = rig_joint(r,"BN_HIP"), body = rig_joint(r,"BN_BODY");
+    float end = -INFINITY;
+    resume_sheet(cast->sheet,cast->cutout);
+    for (int t = 0; t < r->body_triangles; ++t) {
+        const uint16_t *corner = r->indices+3*t;
+        bool hidden = false;
+        for (int i = 0; i < 3; ++i) hidden = hidden || legs[r->points[corner[i]].joints[0]];
+        if (hidden) continue;
+        triangles(r,points,t,t+1,cast->skin[who],false);
+        for (int i = 0; i < 3; ++i) { // Arms may hang lower than the body.
+            const int joint = r->points[corner[i]].joints[0];
+            if (joint == hip || joint == body) end = fmaxf(end,points[corner[i]].y);
+        }
+    }
+    if (who == GENE) gene_face(art,g,&pose[rig_joint(r,"BN_HEAD")],x,y+scale*floor,scale);
+    if (is_officer(who)) officer_head(cast,g,who,&pose[rig_joint(r,"BN_HEAD")],x,y,scale/SS,width);
+    EndShaderMode();
+    end_sheet();
+    return y-end;
+}
+
+void seat_rider(const Game *g, const Art *art, int who, RenderTexture2D sheet, Vector3 seat, float shown)
+{
+    const float feet = seat.y+pose_rider(g,art,who);
+    const Color tint = Fade(WHITE,shown);
+    Texture2D cells = art->cast->sheet.texture;
+    Rectangle src = {WHEEL_RIDER%COLS*SIDE,cells.height-(WHEEL_RIDER/COLS+1)*SIDE,SIDE,-SIDE};
+    // Whole pixels keep the drawing sharp.
+    Rectangle dst = {roundf(seat.x-.5f*SIDE),roundf(feet-BASE*SS),SIDE,SIDE};
+    BeginTextureMode(sheet);
+    rlEnableDepthTest();
+    rlSetBlendFactorsSeparate(RL_SRC_ALPHA,RL_ONE_MINUS_SRC_ALPHA,RL_ONE,RL_ONE_MINUS_SRC_ALPHA,
+                              RL_FUNC_ADD,RL_FUNC_ADD);
+    BeginBlendMode(BLEND_CUSTOM_SEPARATE);
+    rlPushMatrix();
+    rlTranslatef(0,0,-.5f+.09f*seat.z);
+    rlScalef(1,1,0);
+    if (art->cast->furry[who])
+        fur_sprite(art->cast,who,cells,src,dst,(Vector2){0},0,tint,(Vector2){CELL,CELL},true);
+    else DrawTexturePro(cells,src,dst,(Vector2){0},0,tint);
+    rlPopMatrix();
+    EndBlendMode();
+    rlDisableDepthTest();
+    EndTextureMode();
 }
 
 void pose_actors(const Game *g, const Art *art)

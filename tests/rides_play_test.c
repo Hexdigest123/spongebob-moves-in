@@ -398,8 +398,9 @@ static Vector2 front(Game *g, const Art *a, RideKind kind)
     const Ride *r = city_ride_kind(g->city,kind);
     const Vector2 foot = ride_ground(g,r);
     const float zoom = zoom_scale(g->camera.zoom);
+    const int height = kind == ROLLERCOASTER ? 60 : 40; // Above the neighboring wheel's timer.
     for (int i = 0; i < 40; ++i) {
-        g->pointer = pixel((Vector2){foot.x+(i%5-2)*20*zoom,foot.y-(40+20*(i/5))*zoom});
+        g->pointer = pixel((Vector2){foot.x+(i%5-2)*20*zoom,foot.y-(height+20*(i/5))*zoom});
         if (pick_house(g,a,g->pointer,NULL) == r->id && menus(g,a,false).type == ACT_NONE) return g->pointer;
     }
     CHECK(false);
