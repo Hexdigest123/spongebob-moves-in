@@ -131,6 +131,28 @@ static const SeasonReward carnival_rewards[] = {
     {4000,HEART_A_WHIRL}, {5000,HEART_COASTER}
 };
 
+// Event 0, 2014. The same shifts open with the second goal, with room for three.
+enum { SWEETHEARTS_OPEN = 1 };
+#define SWEETHEARTS_AIM "Earn Hearts by doing jobs in the Fun Factory to unlock these Carnival Prizes!"
+static const SeasonGoal sweethearts_goals[] = {
+    {"Build the Fun Factory", GOAL_PLACE, .outfit=OUTFIT_CUPID+1},
+    [SWEETHEARTS_OPEN] = {SWEETHEARTS_AIM, GOAL_TOTAL, .amount=8000}
+};
+static const SeasonTask sweethearts_tasks[] = {
+#define SHIFT(who, job, minutes, hearts, xp) {job, who, (minutes)*60, true, {0,xp,0}, hearts, SWEETHEARTS_OPEN, AT_EVENT}
+#include "core/carnival_shifts.inc"
+#undef SHIFT
+};
+
+// Keep separate claims for the two tents at the same price as the cart.
+// The three community rides have local targets; the Fiery Fist closes the track.
+static const SeasonReward sweethearts_rewards[] = {
+    {60,THE_MITTEN}, {150,BALLOON_CART}, {150,CARNIVAL_TENT_2}, {150,CARNIVAL_TENT_3},
+    {270,LOVE_APPLES}, {390,KISSING_BOOTH}, {600,TOSS_A_CLAM}, {1200,GLOVEY_GLOVE},
+    {1800,FUN_HOUSE}, {2400,BUDDY_BOUNCE}, {3300,SAUCER_RIDE}, {3600,.ride=FERRIS_WHEEL+1,.coins=3600},
+    {4500,MERRY_GO_ROUND}, {7200,HEART_A_WHIRL}, {8000,.ride=ROLLERCOASTER+1,.coins=4000}
+};
+
 #define LIST(list) (int)(sizeof (list)/sizeof *(list))
 const SeasonDef season_defs[SEASON_COUNT] = {
     [SEASON_WINTER] = {
@@ -150,5 +172,14 @@ const SeasonDef season_defs[SEASON_COUNT] = {
         .prop = FUN_FACTORY, .places = 2, .rent = true, .load_seconds = 75*60, .load_limit = 1, .load_reward = {75,4,0},
         .gift = BOUQUET, .gift_count = 15, .gift_seconds = 8*3600,
         .treats = {[CHUM_BURGER]=true} // Quest 3134: replace with Krabby Klone when joining dishes (66e347d).
+    },
+    [SEASON_SWEETHEARTS] = {
+        .name = "Valentine's Day Carnival", .currency = "Hearts", .aim = SWEETHEARTS_AIM,
+        .opens = 201, .closes = 229, .resident = PATRICK, .turns = SEASON_CARNIVAL,
+        .tasks = sweethearts_tasks, .goals = sweethearts_goals, .rewards = sweethearts_rewards,
+        .task_count = LIST(sweethearts_tasks), .goal_count = LIST(sweethearts_goals),
+        .reward_count = LIST(sweethearts_rewards),
+        .prop = FUN_FACTORY, .places = 3, .rent = true, .load_seconds = 75*60, .load_limit = 1, .load_reward = {75,4,0},
+        .gift = BOUQUET, .gift_count = 15, .gift_seconds = 8*3600
     }
 };

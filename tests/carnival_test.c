@@ -19,6 +19,7 @@
 #define LIST(a) (int)(sizeof (a)/sizeof *(a))
 
 enum { MINUTE=60*SIM_HZ, HOUR=60*MINUTE, FEB=20270201, MARCH=20270301, WHEEL=1<<FERRIS_WHEEL };
+enum { NEXT_FEB=20280201, NEXT_MARCH=20280301, FIST=1<<ROLLERCOASTER };
 enum { PLACE, TRY, BOOTH, FIRST, UPGRADE, BOTS, KNOTS, GIRDERS, WATCH, STAKE, BETTER, STAR_TV, EXTRA, KLONE, ALL, END };
 static FirstDay day;
 static Town town;
@@ -103,7 +104,19 @@ static void start(int date, int id)
     CHECK(season_place(&day,&town,room(FUN_FACTORY)) && day.kitchen.coins == coins);
     CHECK(season_index(&day,&town) >= 0 && !season_can_place(&day) && !season_launch(&day,NULL));
     CHECK(day.season.loading == 75*MINUTE && season_free_places(&day) == season_def(&day)->places);
+    CHECK(day.season_kept.held == (1u<<id));
     reload();
+}
+
+static void next_february(void)
+{
+    start(FEB,3);
+    CHECK(season_days_left(&day,FEB) == 28 && season_days_left(&day,FEB+27) == 1);
+    CHECK(season_date(&day,FEB+27) == SEASON_SAME && season_date(&day,MARCH) == SEASON_ENDED);
+    reload();
+    CHECK(!outfit_owned(&day,OUTFIT_CUPID));
+    start(NEXT_FEB,4);
+    CHECK(outfit_owned(&day,OUTFIT_CUPID) && !outfit_earn(&day,OUTFIT_CUPID));
 }
 
 static void scene(int goal)
@@ -300,7 +313,8 @@ static void bouquet(void)
     day.kitchen.stock[BOUQUET] = 1;
     Payout paid;
     CHECK(day_give(&day,who,BOUQUET,n,&paid) && !day_give(&day,who,BOUQUET,n,NULL));
-    CHECK(paid.coins == 180 && paid.xp == 1 && day.season.count == count+bonus);
+    int expected = count+bonus < SEASON_TOP ? count+bonus : SEASON_TOP;
+    CHECK(paid.coins == 180 && paid.xp == 1 && day.season.count == expected);
 }
 
 static void flowers(void)
@@ -389,6 +403,114 @@ static void prizes(void)
     CHECK(!day.season_kept.rides && day.kitchen.coins == coins+3600);
 }
 
+static void turns(void)
+{
+    small();
+    CHECK(season_date(&day,FEB) == SEASON_STARTED && day.season.id == 3);
+    CHECK(season_date(&day,MARCH) == SEASON_ENDED && !day.season_kept.held);
+    CHECK(season_date(&day,FEB+10) == SEASON_SAME);
+    start(NEXT_FEB,3); // Just looking didn't cost the town the story.
+    CHECK(season_date(&day,NEXT_MARCH) == SEASON_ENDED);
+    CHECK(season_date(&day,20291201) == SEASON_STARTED && day.season.id == SEASON_WINTER);
+    reload();
+    CHECK(season_date(&day,20300107) == SEASON_ENDED);
+    CHECK(season_date(&day,20300228) == SEASON_STARTED && day.season.id == 4);
+    CHECK(season_date(&day,20300301) == SEASON_ENDED && day.season_kept.held == 1u<<3);
+    reload();
+    start(20310201,4);
+    CHECK(season_days_left(&day,20310228) == 1 && season_date(&day,20310228) == SEASON_SAME);
+    CHECK(season_date(&day,20310301) == SEASON_ENDED && season_date(&day,20310201) == SEASON_SAME);
+    start(20320229,3);
+    CHECK(season_date(&day,20320301) == SEASON_ENDED);
+    start(20360229,4);
+    CHECK(season_days_left(&day,20360229) == 1);
+}
+
+static void sweethearts(void)
+{
+    static const int price[] = {60,150,150,150,270,390,600,1200,1800,2400,3300,3600,4500,7200,8000};
+    static const int kind[] = {THE_MITTEN,BALLOON_CART,CARNIVAL_TENT_2,CARNIVAL_TENT_3,LOVE_APPLES,KISSING_BOOTH,
+                               TOSS_A_CLAM,GLOVEY_GLOVE,FUN_HOUSE,BUDDY_BOUNCE,SAUCER_RIDE,0,MERRY_GO_ROUND,HEART_A_WHIRL,0};
+    small();
+    next_february();
+    CHECK(season_def(&day)->goal_count == 2 && season_def(&day)->task_count == 63 && season_free_places(&day) == 3);
+    CHECK(season_days_left(&day,NEXT_FEB) == 29 && task(KRABS,75,true) < 0);
+    scene(1);
+    track(price,kind,LIST(price));
+    CHECK(day.season.goal == 2 && !season_goal(&day) && prize_count(&day,-1) == 13);
+    CHECK(day.season_kept.rides == (WHEEL|FIST) && season_date(&day,20280229) == SEASON_SAME);
+    CHECK(season_date(&day,NEXT_MARCH) == SEASON_ENDED && season_untold(&day));
+    season_told(&day);
+    reload();
+    FirstDay closed = day;
+    for (int i = 0; i < 10; ++i) {
+        CHECK(season_date(&day,i%2 ? 20280229 : NEXT_MARCH) == SEASON_SAME);
+        CHECK(!season_claim(&day,14) && !memcmp(&day,&closed,sizeof day));
+    }
+    // Nothing built yet. A second wheel pays once, even on automatic handover.
+    start(20290201,3);
+    int coins = day.kitchen.coins;
+    season_earn(&day,3000);
+    CHECK(season_coins(&day,10) == 3600 && season_date(&day,20290301) == SEASON_ENDED);
+    CHECK(day.kitchen.coins == coins+3600 && season_date(&day,20290228) == SEASON_SAME);
+    start(20300201,4);
+    CHECK(day.season_kept.rides == (WHEEL|FIST) && day.kitchen.coins == coins+3600);
+    season_earn(&day,8000);
+    CHECK(season_coins(&day,14) == 4000 && season_claim(&day,14) && !season_claim(&day,14));
+    CHECK(day.kitchen.coins == coins+7600 && !season_coins(&day,14));
+    reload();
+    CHECK(season_date(&day,20300301) == SEASON_ENDED && day.kitchen.coins == coins+11200);
+}
+
+static void three_places(void)
+{
+    small();
+    next_february();
+    scene(1);
+    CHECK(season_task_start(&day,task(KRABS,75,true)));
+    CHECK(season_task_start(&day,task(PATRICK,60,true)));
+    CHECK(season_task_start(&day,task(SPONGEBOB,45,true)));
+    CHECK(!season_free_places(&day) && !season_task_start(&day,task(DAVE,75,true)));
+    day_advance(&day,45*MINUTE,true);
+    reload();
+    CHECK(!season_free_places(&day) && season_task_claim(&day,SPONGEBOB,NULL));
+    CHECK(day.season.count == 50 && season_free_places(&day) == 1);
+    day.visits[DAVE] = 0;
+    CHECK(season_task_start(&day,task(DAVE,75,true)));
+    CHECK(season_date(&day,NEXT_MARCH) == SEASON_ENDED && !season_free_places(&day));
+    reload();
+    CHECK(season_task_claim(&day,PATRICK,NULL) && !season_task_claim(&day,PATRICK,NULL));
+    CHECK(prize_count(&day,THE_MITTEN) == 1 && !prize_count(&day,BALLOON_CART));
+    CHECK(season_task_claim(&day,KRABS,NULL) && season_task_claim(&day,DAVE,NULL));
+    CHECK(day.season.count == 255 && !day.season_kept.rides && prize_count(&day,-1) == 4);
+    reload();
+    start(20290201,3);
+    CHECK(prize_count(&day,-1) == 4 && outfit_owned(&day,OUTFIT_CUPID));
+}
+
+static void no_room(void)
+{
+    small();
+    next_february();
+    for (int i = 0; i < PRIZE_LIMIT; ++i) CHECK(prize_win(&day,HOLIDAY_TREE));
+    day.rides_built = WHEEL|FIST;
+    day.kitchen.coins = INT_MAX;
+    season_earn(&day,8000);
+    CHECK(season_coins(&day,11) == 3600 && season_coins(&day,14) == 4000);
+    CHECK(!season_claim(&day,0) && !season_claim(&day,11) && !season_claim(&day,14));
+    CHECK(season_date(&day,NEXT_MARCH) == SEASON_ENDED && day.season.owed[4] == 0x7fff);
+    reload();
+    day.kitchen.coins = 0;
+    CHECK(season_date(&day,NEXT_FEB) == SEASON_SAME && day.kitchen.coins == 7600 && !day.season_kept.rides);
+    CHECK(day.season.owed[4] == (0x7fff ^ (1<<11) ^ (1<<14)));
+    reload();
+    for (int i = PRIZE_LIMIT-4; i < PRIZE_LIMIT; ++i) day.prizes[i] = (Prize){0};
+    CHECK(season_date(&day,NEXT_MARCH) == SEASON_SAME && day.kitchen.coins == 7600);
+    CHECK(prizes_stored(&day,CARNIVAL_TENT_2) == 1 && prizes_stored(&day,CARNIVAL_TENT_3) == 1);
+    start(20290201,3);
+    CHECK(day.season.owed[4] && !(day.season.owed[4] & 15u));
+}
+
 static void shifts(void)
 {
     const SeasonDef *def = season_def(&day);
@@ -453,15 +575,17 @@ static void simulate(bool big, bool once, int target)
         add(FLOWER_SHOP);
         add(FLOWER_POT);
     }
-    start(FEB,3);
+    if (target == 5000) start(FEB,3);
+    else next_february();
     shifts();
+    int date = day.season.opened;
     int last = 0, tenth = 0;
     const SeasonDef *def = season_def(&day);
     for (int d = 1; d <= 28; ++d) {
         for (int v = once; v < 2; ++v) {
             int64_t now = ((int64_t)d*24+(v ? 19 : 9))*HOUR;
             day_elapsed(&day,now);
-            CHECK(season_date(&day,FEB+d-1) == SEASON_SAME);
+            CHECK(season_date(&day,date+d-1) == SEASON_SAME);
             for (int m = 0; m <= 30; ++m) {
                 if (m) day_advance(&day,MINUTE,false);
                 visit(big,once);
@@ -476,20 +600,26 @@ static void simulate(bool big, bool once, int target)
     printf("Event %d, %s, %d visit(s): tenth day %d, last day %d (%d Hearts)\n",
            day.season.id,big ? "big" : "small",once ? 1 : 2,tenth,last,day.season.count);
     CHECK(tenth && last && last <= 28 && (once || (tenth >= 5 && tenth <= 12 && last >= 15 && last <= 22)));
-    CHECK(big ? day.season.goal == END : season_waiting(&day));
-    CHECK(season_date(&day,MARCH) == SEASON_ENDED && day.season.claimed == (1<<def->reward_count)-1);
+    CHECK(big || target == 8000 ? day.season.goal == def->goal_count : season_waiting(&day));
+    CHECK(season_date(&day,date+100) == SEASON_ENDED && day.season.claimed == (1<<def->reward_count)-1);
     reload();
 }
 
-static void slots(void)
+static void slots(bool second)
 {
     const char *paths[SAVE_COUNT] = {"carnival-test.town1","carnival-test.town2","carnival-test.town3"};
     FirstDay saved[SAVE_COUNT];
     for (int i = 0; i < SAVE_COUNT; ++i) {
         small();
-        opening();
+        if (second) {
+            next_february();
+            scene(1);
+        } else opening();
         season_earn(&day,i*1500);
-        if (i == 2) CHECK(season_claim(&day,10));
+        if (i == 2) {
+            if (second) season_earn(&day,600);
+            CHECK(season_claim(&day,second ? 11 : 10));
+        }
         CHECK(season_task_start(&day,task(SPONGEBOB,60,true)));
         day_advance(&day,(i+1)*MINUTE,false);
         City *city = city_import(&day,101+i);
@@ -509,7 +639,7 @@ static void slots(void)
         day_advance(&day,HOUR,false);
         CHECK(season_task_claim(&day,SPONGEBOB,NULL) && !season_task_claim(&day,SPONGEBOB,NULL));
         CHECK(day.season.count == saved[i].season.count+65);
-        CHECK(season_date(&day,MARCH) == SEASON_ENDED && day_town(&day,&town));
+        CHECK(season_date(&day,second ? NEXT_MARCH : MARCH) == SEASON_ENDED && day_town(&day,&town));
         CHECK(city_sync_story(city,&town) && !city_at(city,factory) && city_slot_save(city,paths[i]));
         CHECK(city_slot_summary(&day,paths[i]) && day.season.over && outfit_owned(&day,OUTFIT_CUPID));
         city_free(city);
@@ -517,12 +647,16 @@ static void slots(void)
     }
 }
 
-static void damaged(void)
+static void damaged(bool second)
 {
     static uint8_t bytes[DAY_SAVE_BYTES];
     FirstDay keep;
     small();
-    opening();
+    if (second) {
+        next_february();
+        scene(1);
+        CHECK(season_task_start(&day,task(DAVE,45,true)));
+    } else opening();
     CHECK(season_task_start(&day,task(SPONGEBOB,45,true)));
     CHECK(season_task_start(&day,task(PATRICK,45,true)));
     size_t size = day_encode(&day,bytes);
@@ -535,7 +669,7 @@ static void damaged(void)
     }
     // Even with a correct checksum these states can't be produced by play.
     FirstDay bad = day;
-    bad.season.jobs[2] = (SeasonJob){task(KRABS,45,true)+1,{WORK_INSIDE,45*MINUTE}};
+    bad.season.jobs[2+second] = (SeasonJob){task(KRABS,45,true)+1,{WORK_INSIDE,45*MINUTE}};
     CHECK(!season_valid(&bad) && !day_encode(&bad,bytes));
     bad = day;
     bad.season.told = 0;
@@ -548,6 +682,12 @@ static void damaged(void)
     CHECK(!season_valid(&bad));
     bad = day;
     bad.season.loading = 75*MINUTE+1;
+    CHECK(!season_valid(&bad));
+    bad = day;
+    bad.season_kept.held = (1u<<3)|(1u<<4);
+    CHECK(!season_valid(&bad));
+    bad = day;
+    bad.season_kept.rides = 1u<<RIDE_KINDS;
     CHECK(!season_valid(&bad));
 }
 
@@ -598,12 +738,24 @@ int main(void)
     simulate(false,false,5000);
     simulate(true,false,5000);
     simulate(false,true,5000);
-    slots();
-    damaged();
+    turns();
+    sweethearts();
+    three_places();
+    no_room();
+    simulate(false,false,8000);
+    simulate(true,false,8000);
+    simulate(false,true,8000);
+    slots(false);
+    slots(true);
+    damaged(false);
+    damaged(true);
     for (int i = 0; i < 5; ++i) {
         small();
         if (i & 1) grow(-1);
         opening();
+        random_play();
+        start(NEXT_FEB,4);
+        scene(1);
         random_play();
     }
     return 0;
