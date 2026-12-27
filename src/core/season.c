@@ -70,11 +70,11 @@ static bool stopped(const FirstDay *day)
 bool season_waiting(const FirstDay *day) { return season_running(day) && stopped(day); }
 
 // The story leaves out what can't be played in this town.
-static void skip(FirstDay *day)
+static void select_goal(FirstDay *day, int next)
 {
-    int *goal = &day->season.goal;
     const SeasonDef *def = season_def(day);
-    while (*goal < def->goal_count && !def->goals[*goal].waits && !fits(day,&def->goals[*goal])) ++*goal;
+    while (next < def->goal_count && !def->goals[next].waits && !fits(day,&def->goals[next])) ++next;
+    day->season.goal = def->route ? def->route(day,next) : next;
 }
 
 /* ---- the calendar --------------------------------------------------------- */
@@ -184,7 +184,7 @@ static void begin(FirstDay *day, int id, int opened)
     memcpy(next.owed,s->owed,sizeof next.owed);
     *s = next;
     if (!season_def(day)->prop) take_turn(day); // Otherwise it counts once its building stands.
-    skip(day);
+    select_goal(day,0);
 }
 
 // A full wallet holds the goal back until its reward fits.
@@ -193,10 +193,9 @@ static bool complete_goal(FirstDay *day, const SeasonGoal *goal)
     Season *s = &day->season;
     if (!day_credit(day,goal->reward)) return false;
     if (goal->outfit) outfit_earn(day,goal->outfit-1);
-    ++s->goal;
+    select_goal(day,s->goal+1);
     s->done = 0;
     if (!s->over) s->told = 0;
-    skip(day);
     return true;
 }
 
@@ -216,9 +215,8 @@ static void date_goals(FirstDay *day, int today)
         // Ask for the building even on a late start. Leave its scene alone if already shown.
         int target = site >= 0 ? site : i;
         if (s->goal < target) {
-            s->goal = target;
+            select_goal(day,target);
             s->done = s->told = 0;
-            skip(day);
         }
         if (site >= 0) break;
         if (s->goal == i && (stopped(day) || !complete_goal(day,goal))) break;
@@ -229,6 +227,7 @@ static void date_goals(FirstDay *day, int today)
 static SeasonChange visit(FirstDay *day, int today, SeasonChange change)
 {
     const SeasonDef *def = season_def(day);
+    season_placement_outfit(day); // Older saves can have a confirmed placement at 1/1.
     date_goals(day,today);
     if (def->rules) def->rules(day,today,change);
     if (change == SEASON_ENDED) finish(day);
@@ -319,6 +318,12 @@ static bool settle_goal(FirstDay *day)
     if (!def || (!s->told && !s->over) || s->goal >= def->goal_count || stopped(day)) return false;
     const SeasonGoal *goal = &def->goals[s->goal];
     return goal_progress(goal,day) >= goal_total(goal) && complete_goal(day,goal);
+}
+
+void season_placement_outfit(FirstDay *day)
+{
+    const SeasonGoal *goal = season_goal(day);
+    if (goal && goal->type == GOAL_PRIZE && goal->outfit) settle_goal(day);
 }
 
 void season_told(FirstDay *day)

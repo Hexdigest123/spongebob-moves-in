@@ -7,6 +7,7 @@
 
 _Static_assert(H_GOALS <= 32 && H_TASKS <= 32 && H_REWARDS <= 31, "Extend seasonal payment keys first");
 _Static_assert(HAUNT_KINDS == 6, "One host and five guests at the Rib Eye");
+_Static_assert((int)H_ORDERS == HALLOWEEN_PAYMENTS, "Reserve craft XP for every finished order");
 
 // Tasks.csv 3, 609, 610. Story hours are minutes. The two four-hour
 // costume jobs follow winter's repeatable time and seven-unit payout.
@@ -115,31 +116,92 @@ bool halloween_guest(const FirstDay *day, int guest)
     return day->season.placed;
 }
 
+// Decide when the story takes the branch. A shop may finish construction
+// between opening a scene and reading even its first line.
+int halloween_route(FirstDay *day, int next)
+{
+    const Season *s = &day->season;
+    Halloween *h = &day->halloween;
+    if (s->goal == H_PESKY && s->told && next == H_EXPIRY) h->pesky = 1;
+    if (h->expired && s->placed) next = H_GOALS;
+    h->short_scene = (next == H_SEANCE && s->goal == H_SHOP) ||
+                     (next == H_CLOCK && s->goal == H_HOUSE) ||
+                     (next == H_EXPIRY && s->goal == H_CAULDRON);
+    return next;
+}
+
+// Old records did not remember an omission. Recover it while the prerequisite
+// is still absent. The first sandwich itself distinguishes the two patch scenes.
+void halloween_restore_scene(FirstDay *day)
+{
+    if (!halloween_poltergeist(day)) return;
+    int goal = day->season.goal;
+    if ((goal == H_SEANCE && !day_built(day,MARKET_LOT)) ||
+        (goal == H_CLOCK && !day_built(day,BAKERY_LOT)) ||
+        (goal == H_EXPIRY && !day_present(day,DAVE))) day->halloween.short_scene = 1;
+}
+
+// A pickup and any level bonus must fit together. Only wood also goes
+// into the permanent Pantry; event stock has no use in a later season.
+static bool pickup(FirstDay *day, int order)
+{
+    const HalloweenRecipe *item = &halloween_menu[order];
+    if (order == H_WOOD && day->finds.driftwood > INT_MAX-item->quantity) return false;
+    if (!day_credit(day,(Payout){0,order ? item->xp : 100,0})) return false;
+    if (order == H_WOOD) day->finds.driftwood += item->quantity;
+    return true;
+}
+
 void halloween_deliver(FirstDay *day)
 {
     Halloween *h = &day->halloween;
+    for (int i = 0; i < HALLOWEEN_PAYMENTS; ++i)
+        while (h->owed[i] && pickup(day,i)) --h->owed[i];
     while (h->tables && prize_win(day,FORTUNE_TABLE)) --h->tables;
     while (h->houses && prize_win(day,HAUNTED_FISH_HOUSE)) --h->houses;
+}
+
+static void episode(FirstDay *day)
+{
+    day->halloween.pesky = 0;
+    ++day->halloween.houses;
+    season_earn(day,150);
+    halloween_deliver(day);
 }
 
 void halloween_rules(FirstDay *day, int today, SeasonChange change)
 {
     Season *s = &day->season;
     Halloween *h = &day->halloween;
-    if (change == SEASON_STARTED && h->recipe && s->goal < H_SITE)
+    if (change == SEASON_STARTED && h->recipe && s->goal < H_SITE) {
         s->goal = H_SITE; // Only the summoning lines and placement on a return visit.
-    // A date goal stops at an unplaced site. Remember the cutoff even if
-    // the clock is rewound between showing the site and placing it.
-    if (today >= s->opened/10000*10000+halloween_goals[H_EXPIRY].date && !s->placed) h->expired = 1;
+        h->short_scene = 0;
+    }
+    // On the last day keep a finished pickup, even if the date stopped
+    // at an unplaced site. Never turn an unfinished order into a pickup.
+    if (!h->expired && (s->goal == H_GOALS || today >= s->opened/10000*10000+halloween_goals[H_EXPIRY].date)) {
+        h->expired = 1;
+        if (h->ticks) h->order = H_EMPTY;
+        h->ticks = h->shellac = h->spackle = h->rye = h->served = h->first = h->short_scene = 0;
+    }
     if (h->expired && s->placed) {
-        s->goal = H_GOALS;
-        s->done = s->told = 0;
+        h->recipe = 1;
+        if (s->goal != H_GOALS) { // A late placement in an older save.
+            s->goal = H_GOALS;
+            s->done = s->told = 0;
+        }
     }
-    if (s->goal == H_GOALS || change == SEASON_ENDED || h->expired) {
-        *h = (Halloween){.recipe=h->recipe || s->placed, .spent=h->spent,
-                         .tables=h->tables, .houses=h->houses,
-                         .expired=h->expired && !s->placed && change != SEASON_ENDED};
+    if (change != SEASON_ENDED) return;
+
+    // Count the episode against THIS October before the track is handed
+    // over. A full wallet can delay XP, never the house or Ectoplasm.
+    if (h->pesky) {
+        ++h->owed[0];
+        episode(day);
     }
+    if (h->order) ++h->owed[h->order];
+    h->order = h->shellac = h->spackle = h->rye = h->expired = 0;
+    // finish() calls halloween_deliver for these and any earlier arrears.
 }
 
 bool halloween_run(FirstDay *day, int ticks)
@@ -213,18 +275,19 @@ bool halloween_start(FirstDay *day, int order)
 
 bool halloween_collect(FirstDay *day)
 {
-    if (!halloween_poltergeist(day)) return false;
+    if (!october(day)) return false;
     Halloween *h = &day->halloween;
     int order = h->order, goal = day->season.goal;
-    if (order <= H_EMPTY || order >= H_ORDERS || order == H_KEBOB || h->ticks ||
-        (order == H_WOOD && day->finds.driftwood > INT_MAX-3)) return false;
+    // Until the ghosts leave a Kebob goes straight to the guest. After
+    // departure its cook can still collect craft XP, without serving pay.
+    if (order <= H_EMPTY || order >= H_ORDERS || (order == H_KEBOB && !h->expired) ||
+        h->ticks || !pickup(day,order)) return false;
     const HalloweenRecipe *item = &halloween_menu[order];
-    if (!day_credit(day,(Payout){0,item->xp,0})) return false;
-    if (order == H_WOOD) day->finds.driftwood += item->quantity;
     if (order == H_SHELLAC) h->shellac += item->quantity;
     if (order == H_SPACKLE) h->spackle += item->quantity;
     if (order == H_RYE) ++h->rye;
     h->order = H_EMPTY;
+    if (h->expired) return true;
     if (order == H_CART || order == H_YELLOW_MUSTARD || order == H_SPICY_SAUCE ||
         (goal == H_SUPPLIES && order != H_WOOD) || goal == H_COOK) season_action(day);
     return true;
@@ -243,7 +306,8 @@ bool halloween_serve(FirstDay *day, int guest)
     Halloween *h = &day->halloween;
     int goal = day->season.goal;
     if (guest == H_SLASHER_GUEST) {
-        if (goal != H_SLASHER || !day->kitchen.stock[BURGER]) return false;
+        if (goal != H_SLASHER || !day->kitchen.stock[BURGER] ||
+            !day_credit(day,(Payout){meal_coins(BURGER),1,0})) return false;
         --day->kitchen.stock[BURGER];
         season_action(day);
         return true;
@@ -265,7 +329,7 @@ bool halloween_serve(FirstDay *day, int guest)
     if (guest < HAUNT_CASPER || guest > HAUNT_GOOBER || goal < H_CASPER ||
         (h->served & (1 << (guest-HAUNT_CASPER)))) return false;
     if (goal == H_KEBOBS) {
-        if (h->order != H_KEBOB || h->ticks || !day_credit(day,(Payout){0,halloween_menu[H_KEBOB].xp,0}))
+        if (h->order != H_KEBOB || h->ticks || !day_credit(day,(Payout){50,halloween_menu[H_KEBOB].xp+1,0}))
             return false;
         h->order = H_EMPTY;
         fed(day,guest);
@@ -283,13 +347,56 @@ bool halloween_serve(FirstDay *day, int guest)
 
 bool halloween_claim_episode(FirstDay *day)
 {
-    if (!halloween_poltergeist(day) || day->season.goal != H_PESKY || !day->season.told ||
-        !day_credit(day,(Payout){0,100,0})) return false;
-    ++day->halloween.houses;
-    halloween_deliver(day);
-    season_earn(day,150);
-    season_action(day);
+    if (!october(day)) return false;
+    bool live = day->season.goal == H_PESKY && day->season.told;
+    if ((!live && !day->halloween.pesky) || !pickup(day,0)) return false;
+    episode(day);
+    if (live) season_action(day);
     return true;
+}
+
+// One ready order and one episode at most per past October. The same
+// cooked sandwich cannot be owed as a pickup and have fed Jenkins.
+static bool debts_valid(const FirstDay *day, int years)
+{
+    const Halloween *h = &day->halloween;
+    int ended = years-october(day);
+    if (ended < 0 || (unsigned)h->owed[0] > (unsigned)ended) return false;
+    int pickups = 0;
+    for (int i = 1; i < HALLOWEEN_PAYMENTS; ++i) {
+        if (h->owed[i] < 0 || h->owed[i] > ended-pickups) return false;
+        pickups += h->owed[i];
+    }
+    if (h->owed[H_WOOD] && !day->finds.driftwood) return false;
+    if (h->owed[H_KEBOB] && !day_present(day,DAVE)) return false;
+    if (pickups > h->owed[H_KEBOB] && !day_built(day,MARKET_LOT)) return false;
+    if (pickups > h->owed[H_CART]+h->owed[H_YELLOW_MUSTARD] && !h->recipe) return false;
+    return 6*(h->owed[0]+h->pesky)+h->owed[H_RYE] <= h->spent/3;
+}
+
+static bool closed_valid(const FirstDay *day)
+{
+    const Halloween *h = &day->halloween;
+    const Season *s = &day->season;
+    if (h->ticks || h->first || h->served || h->short_scene) return false;
+    if (!h->expired) return !h->order && !h->shellac && !h->spackle && !h->rye && !h->pesky;
+    if (!october(day) || (s->goal != H_SITE && s->goal != H_SUPPLIES && s->goal != H_PATCH &&
+                          s->goal != H_GOALS)) return false;
+    if (h->pesky && (s->goal != H_GOALS || h->spent < 18 || s->count < 160 ||
+                     (!h->tables && !prize_count(day,FORTUNE_TABLE)))) return false;
+    if (!h->order && !h->shellac && !h->spackle && !h->rye) return true;
+    if (h->order) {
+        if (h->order < H_CART || h->order >= H_ORDERS || h->shellac || h->spackle || h->rye) return false;
+        if (h->order == H_KEBOB) return s->placed && !h->pesky && day_present(day,DAVE);
+        if (!day_built(day,MARKET_LOT)) return false;
+        if (h->order == H_CART || h->order == H_YELLOW_MUSTARD) return !h->pesky;
+        if (h->order == H_WOOD && !day->finds.driftwood) return false;
+        return s->placed && (h->order != H_RYE || h->spent);
+    }
+    if (!s->placed || !day_built(day,MARKET_LOT)) return false;
+    return (h->shellac == 3 && !h->spackle && !h->rye) ||
+           (h->spackle == 2 && !h->shellac && !h->rye) ||
+           (h->rye == 1 && h->spent && !h->shellac && !h->spackle);
 }
 
 bool halloween_valid(const FirstDay *day)
@@ -298,13 +405,14 @@ bool halloween_valid(const FirstDay *day)
     const Season *s = &day->season;
     int years = s->opened ? s->opened/10000-1969-(s->opened%10000 < 1001) : 0;
     if ((unsigned)h->recipe > 1 || (h->recipe && !years) ||
-        (unsigned)h->expired > 1 || (h->expired && (!october(day) ||
-            (s->goal != H_SITE && s->goal != H_SUPPLIES && s->goal != H_PATCH))) ||
+        (unsigned)h->expired > 1 || (unsigned)h->pesky > 1 || (unsigned)h->short_scene > 1 ||
         h->spent < 0 || h->spent%3 || h->spent > day->finds.driftwood ||
         (unsigned)h->tables > (unsigned)years || (unsigned)h->houses > (unsigned)years ||
         h->tables > h->spent/3 || h->houses > h->spent/3 || (h->spent && !halloween_recipe(day))) return false;
-    if (!halloween_poltergeist(day))
-        return !h->order && !h->ticks && !h->shellac && !h->spackle && !h->rye && !h->served && !h->first;
+    if (!debts_valid(day,years)) return false;
+    if (!halloween_poltergeist(day)) return closed_valid(day);
+    if (h->pesky || (h->short_scene && s->goal != H_SEANCE && s->goal != H_CLOCK &&
+                     s->goal != H_EXPIRY)) return false;
     const SeasonGoal *goal = &halloween_goals[s->goal];
     if ((s->goal < H_SITE && h->recipe) || (goal->building && !day_built(day,goal->building-1)) ||
         (goal->type == GOAL_EVENT && s->done >= goal->amount)) return false;
@@ -319,6 +427,10 @@ bool halloween_valid(const FirstDay *day)
     if ((h->shellac || h->spackle || h->rye || h->first) && (!s->placed || !day_built(day,MARKET_LOT))) return false;
     if ((h->order == H_RYE || h->rye) && (!h->spent || h->rye + (h->order == H_RYE) > 1)) return false;
     if (!h->first && (h->shellac || h->order == H_SHELLAC) && day_driftwood(day) < 3) return false;
+    // The short route can defer the first sandwich all the way to H_ROUND.
+    // It still buys Shellac first and spends both batches together.
+    if (!h->first && h->spackle && (h->spackle != 2 || !h->shellac)) return false;
+    if (!h->first && (h->rye || h->order == H_RYE) && (h->shellac || h->spackle)) return false;
     if (s->goal == H_SUPPLIES && (h->shellac != 3*s->done || h->spackle || h->rye)) return false;
     if (s->goal == H_COOK && (h->shellac != (h->order ? 0 : 3) || h->spackle != (h->order ? 0 : 2) || h->rye)) return false;
     if (s->goal == H_FIRST && (!h->rye || h->shellac || h->spackle)) return false;

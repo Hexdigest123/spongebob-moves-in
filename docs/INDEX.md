@@ -1492,10 +1492,18 @@ is the largest image, `DAY_SAVE_BYTES` the largest file without a City.
 words: a bit per event that takes turns, set for the one of each two that was
 held last, a bit per ride that was won and isn't built yet, and the ticks until
 a gift pays currency again. It's only written while one of them isn't zero.
-`HALL` (HEX-304) follows `CARN` when used. Twelve signed LE32 words:
+`HALL` (HEX-304) follows `CARN` when used. The original twelve LE32 words:
 recipe kept, driftwood spent, tables owed, houses owed, order, ticks,
-shellac, spackle, sandwiches, five-ghost serving mask, expiry while waiting
-for placement, first sandwich delivered. The first four survive November 1.
+shellac, spackle, sandwiches, five-ghost serving mask, expiry, first sandwich
+delivered. Old records use 0 or 1 for the recipe. When extra state is needed,
+the top byte of word 0 is `0x48`; bit 0 is still the recipe, bit 16 selects
+the short scene, bit 17 holds a November 1 Pesky claim. Other bits are zero.
+Only in that form, the high 16 bits of words 3–11 count deferred payments:
+episode XP, then orders `H_CART` through `H_KEBOB` in saved order.
+The low halves keep the original fields. Wood spent stays full width.
+At most one pickup and one episode per ended October can wait for payment.
+After the ghosts leave, a ready Kebob still pays its 18 craft XP. With no flags or
+debts the writer uses the old form, omitting an all-zero record.
 The fixed image and `SEAS` layout are unchanged. `save_bound()` in
 `tests/halloween_test.c` exercises the largest standalone Story file here:
 6,915 bytes of BBEF and 1,540 optional bytes, including the 56 for `HALL`.
@@ -1505,7 +1513,9 @@ Use `GOAL_DATE` with `SeasonGoal.date` in MMDD order from the opening day,
 e.g. `1101` for November 1. `season_date` completes due dates, skipping
 unfinished earlier goals without their rewards. Jobs keep their clocks and
 pickups. An unplaced `GOAL_PLACE` stops the jump; check the date again after
-placement. `SeasonDef.rules(day,today,change)` runs after these checks, once
+placement. `SeasonDef.route(day,next)` sees the prior scene and its told
+flag after checking the next goal's prerequisites and before resetting progress.
+`SeasonDef.rules(day,today,change)` runs after the date checks, once
 per valid call for the active event. `SEASON_SAME` includes repeated dates
 and clock rollbacks. `SEASON_ENDED` runs before removal and automatic claims.
 Use `season_earn(day,count)` for positive earnings up to `SEASON_TOP`. With
@@ -2459,7 +2469,8 @@ Story scheduling and interaction await the event interface. Pictures are under
 |---|---|---|
 | A Strange Order and Pesky Poltergeists | `src/core/{halloween.h,halloween.c,season.h,season.c,season_table.c,prize_kinds.c,day.h,day.c,day_parts.c,finds.c}`, `src/{story.c,ui/story.c,ui/finds.c}`, `tests/halloween_test.c`, `CMakeLists.txt` | HEX-304 · October 1–November 1. `GOAL_EVENT` counts successful event actions; `SeasonTask.until` closes repeat jobs. `halloween_poltergeist` supplies the captain choice to the sky encounter. `WITCH_CAULDRON` is also available for HEX-788. |
 | 77 character lines, speakers and goal groups | `src/{dialogue.h,halloween_lines.c}` · `Dialogs.csv` DIDs 2000–2063, `assets/moves-in/data/localization-data/EN_Sheet1.xml` `!!QUEST_ID…` (including 202014), `!!CONDITION_ID2000_TEXT1` through `!!CONDITION_ID2062_TEXT2`. Quest 2530 in `assets/moves-in/source/obb/assets/Quests/q_2.json` unlocks the recipe. | HEX-304 · Read `halloween_scene` before `season_told`. Jenkins is HillBilly Fish. The Fortune Teller uses the tent portrait. |
-| Rewards and saved order | `src/core/halloween.{h,c}`, `src/core/season.{h,c}`, `src/core/season_table.c`, `tests/halloween_test.c` | HEX-304 · 3 tasks, 28 goals, 18 track rewards. Use `halloween_track` to display saved reward indices by increasing price. Clock Tower, tent and Scarecrow are keys 15–17. `SeasonDef.deliver` retries the separate Fortune Teller's Table and Haunted Fish House payments across seasons. `HALL` uses 56 bytes including its header. |
+| Rewards and saved order | `src/core/halloween.{h,c}`, `src/core/season.{h,c}`, `src/core/{season_table,prizes,day_parts}.c`, `tests/halloween_test.c` | HEX-304 · 3 tasks, 28 goals, 18 track rewards. Use `halloween_track` to display saved reward indices by increasing price. Clock Tower, tent and Scarecrow are keys 15–17. `season_placement_outfit` settles a confirmed Pumpkin Patch immediately. November 1 keeps finished pickups and the earned 2031 claim open, with no visitors or new work. At removal, count the 150 Ectoplasm before paying the track. `SeasonDef.deliver` retries tables, houses, episode XP and finished orders across seasons. `HALL` uses 56 bytes including its header. |
+| Short routes and meal pay | `src/{halloween_lines.c,core/halloween.c}`, `tests/halloween_test.c` | HEX-304 · `halloween_route` remembers omitted goals across construction and reload. Keep 2000 if there was no shopping, show 2017 only after the sauce, keep 2020, move 2026 ahead of 2046 without a Bakery, and omit 2033 without 2032. `Resources.csv` 1 and 95 allow wish pay. Slasher gets a patty for 47 coins/1 XP, ghosts a Kebob for 50 coins/1 XP plus 18 craft XP. A failed serving keeps the patty or cooked Kebob. |
 | Speaker pictures and lettering | `src/ui/{dialogue.c,widgets.h}`, `src/render/{sprites.c,art.h}`, `tests/haunts_render_test.c` · `assets/moves-in/shared/frames/{obj_portraits/FortuneTellersTent_Portrait.png,debrisdeco/RustyOnRye.png}` and `assets/moves-in/characters/` → `hillbilly-fish/obb/portraits/Portrait_HillBilly{,_Excited}.png`, `angler-fish/obb/portraits/Portrait_AnglerFish.png`, `slasher-mcgee/obb/portraits/PortraitSlasherMcGee.png` | HEX-304 · `dialogue_speech` draws the whole white-bordered tent image for both faces. The missing angry Ghost portrait uses a pose from `casper.rig`. UTF-8 wrapping preserves Séance, curly quotes and dashes. |
 
 | Art | Path | Linear |

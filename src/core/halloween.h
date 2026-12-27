@@ -29,6 +29,8 @@ typedef enum {
 } HalloweenOrder;
 typedef struct { const char *name; int did, seconds, coins, xp, quantity; } HalloweenRecipe;
 extern const HalloweenRecipe halloween_menu[H_ORDERS];
+int halloween_route(FirstDay *day, int next);
+void halloween_restore_scene(FirstDay *day);
 void halloween_rules(FirstDay *day, int today, SeasonChange change);
 void halloween_deliver(FirstDay *day);
 bool halloween_valid(const FirstDay *day);

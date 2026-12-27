@@ -242,11 +242,14 @@ typedef struct {
     int rest;       // Real ticks until a gift pays currency again
 } SeasonKept;
 
-// HALL. The kitchen empties on November 1. The recipe, wood already spent
-// and any episode rewards still owed belong to the town.
+// HALL. On November 1 only earned claims remain. After removal, owe one
+// payment per missed pickup (0 = episode XP, 1..8 = finished orders).
+enum { HALLOWEEN_PAYMENTS = 9 };
 typedef struct {
     int recipe, spent, tables, houses;
     int order, ticks, shellac, spackle, rye, served, expired, first;
+    int short_scene, pesky;
+    int owed[HALLOWEEN_PAYMENTS];
 } Halloween;
 
 typedef struct {

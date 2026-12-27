@@ -164,15 +164,17 @@ const StoryLine *halloween_scene(const FirstDay *day, int index)
         [H_SHOP]={2000,2002,2004}, [H_MUSTARD]={2005,2006}, [H_SITE]={2008},
         [H_SUPPLIES]={2010}, [H_COOK]={2012}, [H_FIRST]={2062}, [H_CASPER]={2063,2014},
         [H_SAUCE]={2015,2016}, [H_PATCH]={2017,2020}, [H_TREE1]={2021,2022},
-        [H_HOUSE]={2024}, [H_BURGERS]={2026,2044}, [H_CLOCK]={2046}, [H_ROUND]={2028},
+        [H_HOUSE]={2024}, [H_BURGERS]={2026,2044}, [H_CLOCK]={2026,2046}, [H_ROUND]={2028},
         [H_TENT]={2030}, [H_PESKY]={2031}, [H_FIVE]={2048}, [H_SCARECROW]={2050},
         [H_BOAT]={2052}, [H_GRAVE1]={2054}, [H_SHIP]={2056}, [H_CAULDRON]={2058},
         [H_KEBOBS]={2032}, [H_EXPIRY]={2033}
     };
     if (index < 0 || !halloween_poltergeist(day) || !season_untold(day)) return NULL;
     int goal = day->season.goal;
-    if (goal == H_SEANCE) return day_built(day,MARKET_LOT) ? NULL : halloween_line(2000,index);
-    if (goal == H_PATCH && !day_built(day,MARKET_LOT)) return halloween_line(2020,index);
+    if (goal == H_SEANCE) return day->halloween.short_scene ? halloween_line(2000,index) : NULL;
+    if (goal == H_PATCH && !day->halloween.first) return halloween_line(2020,index);
+    if (goal == H_CLOCK && !day->halloween.short_scene) return halloween_line(2046,index);
+    if (goal == H_EXPIRY && day->halloween.short_scene) return NULL;
     for (int i = 0; i < 3 && groups[goal][i]; ++i) {
         const StoryLine *line;
         for (int j = 0; (line = halloween_line(groups[goal][i],j)); ++j)

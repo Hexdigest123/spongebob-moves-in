@@ -9,6 +9,7 @@
  * To save something new, add a row here. Don't add fields to the old image.
  * A town without any part keeps the older format byte for byte. */
 #include "core/day_codec.h"
+#include "core/halloween.h"
 #include "core/outfits.h"
 #include "core/prizes.h"
 #include "core/season.h"
@@ -184,18 +185,28 @@ static bool read_kept(FirstDay *day, const uint8_t *data, size_t size)
     return kept.held || kept.rides || kept.rest;
 }
 
-// HALL: twelve signed LE32s, in the order of Halloween. No part until first use.
-enum { HALL_BYTES = 12*4 };
+// HALL stays twelve LE32s. The original recipe flag was 0 or 1. Only
+// tagged records use its high bytes and the spare halves of words 3..11.
+// The low halves hold at most 8,030 houses, 3,600 ticks or a five-bit mask;
+// each upper half counts at most 8,030 missed payments. Spent wood stays intact.
+enum { HALL_BYTES = 12*4, HALL_TAG = 0x48000000, HALL_PAY = 3 };
+_Static_assert(HALL_PAY + HALLOWEEN_PAYMENTS == HALL_BYTES/4, "Reserve space for all Halloween payments");
 static size_t write_halloween(const FirstDay *day, uint8_t *data)
 {
     const Halloween *h = &day->halloween;
-    int fields[] = {h->recipe,h->spent,h->tables,h->houses,h->order,h->ticks,
-                    h->shellac,h->spackle,h->rye,h->served,h->expired,h->first};
+    uint32_t fields[] = {h->recipe,h->spent,h->tables,h->houses,h->order,h->ticks,
+                         h->shellac,h->spackle,h->rye,h->served,h->expired,h->first};
     _Static_assert(sizeof fields/sizeof *fields == HALL_BYTES/4, "List every field in HALL");
+    bool tagged = h->short_scene || h->pesky;
+    for (int i = 0; i < HALLOWEEN_PAYMENTS; ++i) {
+        tagged |= h->owed[i] != 0;
+        fields[HALL_PAY+i] |= (uint32_t)h->owed[i] << 16;
+    }
+    if (tagged) fields[0] |= HALL_TAG | (h->short_scene << 16) | (h->pesky << 17);
     bool used = false;
     for (int i = 0; i < HALL_BYTES/4; ++i) {
         used |= fields[i] != 0;
-        put32(data + 4*i,(uint32_t)fields[i]);
+        put32(data + 4*i,fields[i]);
     }
     return used ? HALL_BYTES : 0;
 }
@@ -209,7 +220,22 @@ static bool read_halloween(FirstDay *day, const uint8_t *data, size_t size)
         f[i] = get_int(data + 4*i);
         used |= f[i] != 0;
     }
-    day->halloween = (Halloween){f[0],f[1],f[2],f[3],f[4],f[5],f[6],f[7],f[8],f[9],f[10],f[11]};
+    Halloween *h = &day->halloween;
+    if (f[0] != 0 && f[0] != 1) {
+        if ((f[0] & ~0x30001) != HALL_TAG) return false;
+        h->short_scene = (f[0] >> 16) & 1;
+        h->pesky = (f[0] >> 17) & 1;
+        f[0] &= 1;
+        used = h->short_scene || h->pesky;
+        for (int i = 0; i < HALLOWEEN_PAYMENTS; ++i) {
+            h->owed[i] = (uint32_t)f[HALL_PAY+i] >> 16;
+            f[HALL_PAY+i] &= 0xffff;
+            used |= h->owed[i] != 0;
+        }
+    }
+    h->recipe = f[0]; h->spent = f[1]; h->tables = f[2]; h->houses = f[3];
+    h->order = f[4]; h->ticks = f[5]; h->shellac = f[6]; h->spackle = f[7];
+    h->rye = f[8]; h->served = f[9]; h->expired = f[10]; h->first = f[11];
     return used;
 }
 
@@ -290,6 +316,7 @@ bool day_decode_city(FirstDay *day, const uint8_t *data, size_t size, int outer_
         at += bytes;
     }
     if (at != end || !day_valid(&next)) return false;
+    halloween_restore_scene(&next);
     *day = next;
     return true;
 }

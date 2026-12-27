@@ -93,6 +93,9 @@ typedef struct {
     void (*rules)(FirstDay *day, int today, SeasonChange change);
     // Retry prizes outside the track, even while a later season is running.
     void (*deliver)(FirstDay *day);
+    // The next playable goal, after omissions, while the old scene is still known.
+    // May shorten the route further, e.g. after a late placement.
+    int (*route)(FirstDay *day, int next);
 } SeasonDef;
 extern const SeasonDef season_defs[SEASON_COUNT];
 enum { SEASON_TOP = 10000 }; // The counter stops here, as supplied.
@@ -117,6 +120,7 @@ bool season_waiting(const FirstDay *day);             // Stopped by `waits`: no 
 void season_treat(FirstDay *day, int food);
 void season_wood(FirstDay *day, int pieces);
 void season_action(FirstDay *day); // One successful action on a GOAL_EVENT
+void season_placement_outfit(FirstDay *day); // Settle on confirmation, without running any clocks.
 
 typedef struct { Payout pay; int count; } SeasonPay;
 const SeasonTask *season_task(const FirstDay *day, int who); // Started and not yet paid, or NULL
