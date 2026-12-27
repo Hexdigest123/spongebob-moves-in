@@ -520,6 +520,36 @@ static void left_behind(void)
     CHECK(day.kitchen.coins >= coins+150 && prize_count(&day,-1) == prizes+1 && !season_task(&day,SPONGEBOB));
 }
 
+static void late_outfits(void)
+{
+    const int goals[] = {G_ATTIC,G_OUTFIT,G_SUIT};
+    for (int i = 0; i < 3; ++i) {
+        start(goals[i]);
+        open_goal(goals[i]);
+        const SeasonGoal *goal = season_goal(&day);
+        int task = goal->tasks[0]-1, who = winter->tasks[task].who;
+        day.visits[who] = 0;
+        CHECK(season_task_start(&day,task) && season_run(&day,HOUR));
+        CHECK(!outfit_owned(&day,goal->outfit-1));
+        CHECK(season_date(&day,20270107) == SEASON_ENDED && day_town(&day,&town));
+        reload();
+        FirstDay manual = day, full = day;
+        CHECK(season_task_claim(&manual,who,NULL) && !season_task_claim(&manual,who,NULL));
+        CHECK(season_date(&manual,20271201) == SEASON_STARTED);
+        CHECK(season_date(&day,20271201) == SEASON_STARTED && outfit_owned(&day,goal->outfit-1));
+        same_town(&manual,&day);
+        day = full;
+        int coins = day.kitchen.coins;
+        day.kitchen.coins = INT_MAX;
+        CHECK(!season_task_claim(&day,who,NULL) && season_date(&day,20271201) == SEASON_STARTED);
+        CHECK(outfit_owned(&day,goal->outfit-1) && day.season.owed[SEASON_WINTER][SEASON_TASK_PAY+task] == 1);
+        reload();
+        day.kitchen.coins = coins;
+        for (int j = 0; j < 2; ++j) CHECK(season_date(&day,20271201) == SEASON_SAME);
+        same_town(&manual,&day);
+    }
+}
+
 static void clock_set_back(void)
 {
     start(G_HIDE);
@@ -592,14 +622,32 @@ static void full_wallet(void)
     CHECK(season_date(&end,20270107) == SEASON_ENDED && end.season.count == count+6 && end.kitchen.coins == INT_MAX);
     day.kitchen.coins = coins;
     CHECK(season_task_claim(&day,PATRICK,NULL) && season_launch(&day,NULL) && day.season.count == count+11);
+    FirstDay paid = day;
+    day = end;
+    CHECK(day_town(&day,&town) && day.season.owed[SEASON_WINTER][SEASON_LOAD] == 6);
+    reload();
+    CHECK(season_date(&day,20271201) == SEASON_STARTED && !season_task(&day,PATRICK));
+    reload();
+    day.kitchen.coins = coins;
+    for (int j = 0; j < 2; ++j) CHECK(season_date(&day,20271201) == SEASON_SAME);
+    CHECK(day.kitchen.coins == paid.kitchen.coins && day.kitchen.xp == paid.kitchen.xp && !day.season.count);
+    reload();
     // The treat goal pays coins, too. It waits for room, and the treats aren't lost.
     start(G_TREATS);
     season_told(&day);
     day.kitchen.coins = INT_MAX;
     for (int i = 0; i < 12; ++i) season_treat(&day,i%2 ? SPONGE_CAKE : BANANA_BREAD);
     CHECK(day.season.goal == G_TREATS && day.season.done == 10 && !season_run(&day,1) && day_valid(&day));
+    end = day;
     day.kitchen.coins = 0;
     CHECK(season_run(&day,1) && day.season.goal == G_AGAIN && day.kitchen.coins >= 250);
+    paid = day;
+    day = end;
+    CHECK(season_date(&day,20270107) == SEASON_ENDED && day.season.goal == G_AGAIN);
+    reload();
+    day.kitchen.coins = 0;
+    CHECK(season_date(&day,20270108) == SEASON_SAME && season_date(&day,20271201) == SEASON_STARTED);
+    CHECK(day.kitchen.coins == paid.kitchen.coins && day.kitchen.xp == paid.kitchen.xp);
 }
 
 /* ---- saves ---------------------------------------------------------------- */
@@ -901,6 +949,7 @@ int main(void)
     midnight();
     second_winter();
     left_behind();
+    late_outfits();
     clock_set_back();
     full_storage();
     full_wallet();

@@ -315,6 +315,9 @@ visits a day of half an hour, a simulated town has ten gifts on day 11 and
 all fourteen on day 19. After January 6 the goals, the shooter, Stan and the
 snow are gone. Running jobs finish and wait for pickup, loaded bottles count
 and gifts that were reached go to storage by themselves. What was won stays.
+Uncollected jobs pay automatically when the next event starts, including
+any outfit earned by the job. A full wallet leaves the coins and XP due
+until there's room. This also covers the last load and completed treat goal.
 The event returns each December with a new counter and new goals. Changing
 the computer's date never pays anything twice.
 
@@ -1550,8 +1553,10 @@ ticks to the next one for its building, then job (from 1, 0 for none), phase
 and ticks for each of four jobs. For single copies the original LE32 masks
 of owed rewards follow, through the last nonzero mask. Otherwise `0x80010000`
 starts an extended tail. Its ordered LE32 records pack event ID in bits
-24–31, reward index in 16–23 and copies in 0–15. Counts cannot exceed the
-number of annual windows since 1970. Only a town that has had an event carries
+24–31, source key in 16–23 and copies in 0–15. Keys 0–30 are prizes; key
+31 pays one loaded piece, 32–63 pay jobs and 64–95 pay goals, using the
+event's table for coins, XP and jelly. Counts are bounded by annual windows
+since 1970 and the building's capacity. Only a town that has had an event carries
 this part. Jobs, goals and rewards are saved by their place in
 `src/core/season_table.c`, so append there and never reorder.
 Long assignment timers retain their original units on disk. Convert the

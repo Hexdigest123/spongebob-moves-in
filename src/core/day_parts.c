@@ -141,9 +141,9 @@ static bool read_prizes(FirstDay *day, const uint8_t *data, size_t size)
 #define SEASON_EXT UINT32_C(0x80010000)
 enum {
     SEASON_FIELDS = 13 + 3 * SEASON_HANDS,
-    SEASON_WORDS = SEASON_FIELDS + 1 + (SEASON_KINDS-1)*SEASON_REWARDS
+    SEASON_WORDS = SEASON_FIELDS + 1 + (SEASON_KINDS-1)*SEASON_DUES
 };
-_Static_assert(SEASON_KINDS <= 256 && SEASON_REWARDS <= 31, "SEAS reward keys and masks");
+_Static_assert(SEASON_KINDS <= 256 && SEASON_DUES <= 256 && SEASON_REWARDS <= 31, "SEAS reward keys and masks");
 
 static void season_fields(Season *s, int *fields[SEASON_FIELDS])
 {
@@ -170,10 +170,10 @@ static size_t write_season(const FirstDay *day, uint8_t *data)
     bool extended = false;
     int last = 0;
     for (int id = 1; id < SEASON_COUNT; ++id)
-        for (int i = 0; i < season_defs[id].reward_count; ++i) {
+        for (int i = 0; i < SEASON_DUES; ++i) {
             if (!s.owed[id][i]) continue;
-            extended |= s.owed[id][i] > 1;
-            masks[id] |= UINT32_C(1) << i;
+            extended |= i >= SEASON_REWARDS || s.owed[id][i] > 1;
+            if (i < SEASON_REWARDS) masks[id] |= UINT32_C(1) << i;
             last = id;
         }
     size_t n = SEASON_FIELDS;
@@ -182,7 +182,7 @@ static size_t write_season(const FirstDay *day, uint8_t *data)
     } else {
         put32(data + 4*n++, SEASON_EXT);
         for (int id = 1; id <= last; ++id)
-            for (int i = 0; i < season_defs[id].reward_count; ++i)
+            for (int i = 0; i < SEASON_DUES; ++i)
                 if (s.owed[id][i])
                     put32(data + 4*n++, (uint32_t)id << 24 | (uint32_t)i << 16 | s.owed[id][i]);
     }
@@ -217,11 +217,11 @@ static bool read_season(FirstDay *day, const uint8_t *data, size_t size)
         uint32_t row = get32(data + 4*n++);
         int id = (int)(row >> 24), i = (row >> 16) & 255;
         uint16_t copies = (uint16_t)row;
-        if (!id || id >= SEASON_COUNT || i >= season_defs[id].reward_count ||
+        if (!id || id >= SEASON_COUNT || i >= SEASON_DUES ||
             !copies || (row >> 16) <= previous) return false;
         s->owed[id][i] = copies;
         previous = row >> 16;
-        needed |= copies > 1;
+        needed |= i >= SEASON_REWARDS || copies > 1;
     }
     return needed;
 }

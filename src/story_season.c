@@ -15,7 +15,10 @@ static void turn_page(Game *g)
 {
     FirstDay *d = &g->day;
     int stored = prizes_stored(d,-1);
+    Payout before = {d->kitchen.coins,d->kitchen.xp,d->jelly};
     SeasonChange change = season_date(d,g->local_date);
+    if (d->kitchen.coins != before.coins || d->kitchen.xp != before.xp || d->jelly != before.jelly)
+        g->dirty = true;
     int won = prizes_stored(d,-1)-stored;
     const SeasonDef *def = season_def(d);
     if (change == SEASON_STARTED) editor_message(g,def->opening);

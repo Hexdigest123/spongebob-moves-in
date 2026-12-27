@@ -15,7 +15,7 @@ enum {
     SPONGE_COCOA, SPONGE_TV, SPONGE_SPIRIT, STAR_COCOA, STAR_TV, STAR_SPIRIT, SQUID_TIME, SQUID_TV, SQUID_SPIRIT,
     WINTER_TASKS
 };
-enum { BOTTLES_OPEN = 9, SQUID_OPEN = 16 }; // Goals from which the repeated jobs are on offer.
+enum { BOTTLES_OPEN = 9, SQUID_OPEN = 16, SHOOTER_LIMIT = 8 };
 
 static const SeasonTask winter_tasks[WINTER_TASKS] = {
     [ATTIC]        = {"Find Holiday Decorations in Attic",    SPONGEBOB, 2*60,  true,  {50,11,0},  0,  0},
@@ -75,6 +75,9 @@ static const SeasonReward winter_rewards[] = {
 
 #define LIST(list) (int)(sizeof (list)/sizeof *(list))
 _Static_assert(LIST(winter_rewards) <= SEASON_REWARDS, "Too many winter rewards");
+_Static_assert(SHOOTER_LIMIT*(9999-1970+1) <= UINT16_MAX &&
+               WINTER_TASKS <= SEASON_GOAL_PAY-SEASON_TASK_PAY &&
+               LIST(winter_goals) <= SEASON_DUES-SEASON_GOAL_PAY, "Extend the saved payout keys");
 const SeasonDef season_defs[SEASON_COUNT] = {
     [SEASON_WINTER] = {
         .name = "Patrick's Holiday Decorations",
@@ -84,7 +87,7 @@ const SeasonDef season_defs[SEASON_COUNT] = {
         .tasks = winter_tasks, .goals = winter_goals, .rewards = winter_rewards,
         .task_count = WINTER_TASKS, .goal_count = LIST(winter_goals), .reward_count = LIST(winter_rewards),
         // Tasks.csv 294 onward: one bottle, 6 gold and 1 XP.
-        .prop = BOTTLE_SHOOTER, .load_seconds = 10*60, .load_limit = 8, .load_reward = {6,1,0},
+        .prop = BOTTLE_SHOOTER, .load_seconds = 10*60, .load_limit = SHOOTER_LIMIT, .load_reward = {6,1,0},
         .treats = {[TOAST]=true, [JELLIED_TOAST]=true, [SPONGE_CAKE]=true, [BANANA_BREAD]=true}
     }
 };

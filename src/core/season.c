@@ -43,6 +43,38 @@ static Payout load_pay(const SeasonDef *def, int pieces)
     return (Payout){one.coins*pieces,one.xp*pieces,one.jelly*pieces};
 }
 
+// Keep the source of a failed automatic payment, never an arbitrary sum
+// from a save. Retry through day_credit so level bonuses are paid once too.
+static Payout payment(const SeasonDef *def, int key)
+{
+    if (key == SEASON_LOAD) return def->load_reward;
+    if (key >= SEASON_TASK_PAY && key < SEASON_TASK_PAY+def->task_count)
+        return def->tasks[key-SEASON_TASK_PAY].reward;
+    if (key >= SEASON_GOAL_PAY && key < SEASON_GOAL_PAY+def->goal_count)
+        return def->goals[key-SEASON_GOAL_PAY].reward;
+    return (Payout){0};
+}
+
+static void automatic_pay(FirstDay *day, int key, int copies)
+{
+    Season *s = &day->season;
+    Payout pay = payment(season_def(day),key);
+    while (copies && day_credit(day,pay)) --copies;
+    s->owed[s->id][key] += copies;
+}
+
+static void retry_pay(FirstDay *day)
+{
+    for (int id = 1; id < SEASON_COUNT; ++id)
+        for (int key = SEASON_LOAD; key < SEASON_DUES; ++key) {
+            uint16_t *left = &day->season.owed[id][key];
+            while (*left && day_credit(day,payment(&season_defs[id],key))) --*left;
+        }
+}
+
+static bool settle_goal(FirstDay *day);
+static bool claim_task(FirstDay *day, int slot, bool automatic, SeasonPay *paid);
+
 /* ---- the calendar --------------------------------------------------------- */
 
 // The day the window around this date opened, or zero outside of it.
@@ -95,14 +127,14 @@ static void hand_over(FirstDay *day)
 static void finish(FirstDay *day)
 {
     Season *s = &day->season;
-    const SeasonDef *def = season_def(day);
-    // What the building holds counts. A town that was closed has had the time to load it.
-    day_credit(day,load_pay(def,s->loaded));
+    // Give the currency once, even if the wallet must wait.
+    automatic_pay(day,SEASON_LOAD,s->loaded);
     earn(s,s->loaded);
     // Everyone comes home with what they have. The pickups wait as long as they need to.
     for (int i = 0; i < SEASON_HANDS; ++i)
         if (s->jobs[i].task) s->jobs[i].job = (IndoorJob){WORK_READY,0};
     s->over = 1;
+    if (s->done) settle_goal(day); // A completed treat goal can still be waiting for wallet space.
     s->told = 0;
     s->placed = s->x = s->y = s->loaded = s->loading = 0;
     hand_over(day);
@@ -112,12 +144,8 @@ static void begin(FirstDay *day, int id, int opened)
 {
     Season *s = &day->season, next = {.id=id,.opened=opened};
     // Pay what still waits from the last event.
-    for (int i = 0; i < SEASON_HANDS; ++i) {
-        if (!s->jobs[i].task) continue;
-        const SeasonTask *task = &season_def(day)->tasks[s->jobs[i].task-1];
-        day_credit(day,task->reward);
-        earn(s,task->count);
-    }
+    for (int i = 0; i < SEASON_HANDS; ++i)
+        if (s->jobs[i].task) claim_task(day,i,true,NULL);
     hand_over(day);
     memcpy(next.owed,s->owed,sizeof next.owed);
     *s = next;
@@ -126,6 +154,7 @@ static void begin(FirstDay *day, int id, int opened)
 SeasonChange season_date(FirstDay *day, int today)
 {
     if (!day || !daily_date(today)) return SEASON_SAME;
+    retry_pay(day);
     hand_over(day);
     if (season_running(day)) {
         // An earlier date only means that the clock was set back.
@@ -198,7 +227,9 @@ static bool settle_goal(FirstDay *day)
     const SeasonDef *def = season_def(day);
     if (!def || (!s->told && !s->over) || s->goal >= def->goal_count) return false;
     const SeasonGoal *goal = &def->goals[s->goal];
-    if (goal_progress(goal,s) < goal_total(goal) || !day_credit(day,goal->reward)) return false;
+    if (goal_progress(goal,s) < goal_total(goal)) return false;
+    if (s->over) automatic_pay(day,SEASON_GOAL_PAY+s->goal,1);
+    else if (!day_credit(day,goal->reward)) return false;
     if (goal->outfit) outfit_earn(day,goal->outfit-1);
     ++s->goal;
     s->done = 0;
@@ -297,14 +328,15 @@ bool season_task_start(FirstDay *day, int task)
     return false;
 }
 
-bool season_task_claim(FirstDay *day, int who, SeasonPay *paid)
+static bool claim_task(FirstDay *day, int slot, bool automatic, SeasonPay *paid)
 {
-    int slot = slot_of(day,who);
     if (slot < 0 || day->season.jobs[slot].job.phase != WORK_READY) return false;
     const SeasonTask *task = task_of(day,slot);
-    int bit = task->opens ? 0 : goal_bit(day,day->season.jobs[slot].task-1);
-    if (!day_credit(day,task->reward)) return false;
     Season *s = &day->season;
+    int number = s->jobs[slot].task-1;
+    int bit = task->opens ? 0 : goal_bit(day,number);
+    if (automatic) automatic_pay(day,SEASON_TASK_PAY+number,1);
+    else if (!day_credit(day,task->reward)) return false;
     s->jobs[slot] = (SeasonJob){0};
     earn(s,task->count);
     if (bit) s->done |= bit;
@@ -312,6 +344,11 @@ bool season_task_claim(FirstDay *day, int who, SeasonPay *paid)
     hand_over(day);
     if (paid) *paid = (SeasonPay){task->reward,task->count};
     return true;
+}
+
+bool season_task_claim(FirstDay *day, int who, SeasonPay *paid)
+{
+    return claim_task(day,slot_of(day,who),false,paid);
 }
 
 bool season_run(FirstDay *day, int ticks)
@@ -458,10 +495,23 @@ bool season_valid(const FirstDay *day)
         if (rewards > SEASON_REWARDS) return false;
         int years = s->opened/10000 - 1970;
         if (rewards && season_defs[id].opens < def->opens) ++years;
-        for (int i = 0; i < SEASON_REWARDS; ++i) {
+        for (int i = 0; i < SEASON_DUES; ++i) {
             if (!s->owed[id][i]) continue;
-            int current = id == s->id && s->over && season_claimed(day,i);
-            if (i >= rewards || s->owed[id][i] > years+current) return false;
+            if (!id || id >= SEASON_COUNT) return false;
+            bool ended = id == s->id && s->over;
+            int limit = years;
+            if (i < SEASON_REWARDS) {
+                if (i >= rewards) return false;
+                limit += ended && season_claimed(day,i);
+            } else {
+                const SeasonDef *source = &season_defs[id];
+                Payout pay = payment(source,i);
+                if (!pay.coins && !pay.xp && !pay.jelly) return false;
+                // Jobs auto-collect only when a later window starts.
+                if (i == SEASON_LOAD) limit = (years+ended)*source->load_limit;
+                if (i >= SEASON_GOAL_PAY) limit += ended && i-SEASON_GOAL_PAY < s->goal;
+            }
+            if (s->owed[id][i] > limit) return false;
         }
     }
     if (s->done) {
