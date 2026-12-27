@@ -24,7 +24,10 @@ typedef enum {
     CIVILIAN_TOWER, CIVILIAN_BEND, CIVILIAN_TERRACE, CIVILIAN_PIER, FESTIVAL_PENNANTS,
     FRANK_HOME, MARTHA_HOME, TOMMY_HOME,
     DECK_BUCKET, DECK_ROPE, DECK_BARREL, DECK_CRATE, DECK_OLD_CRATE,
-    DECK_DRUM, DECK_LARGE_CRATE, DECK_BARRELS, DECK_CARGO, DECK_STACK, KIND_COUNT
+    DECK_DRUM, DECK_LARGE_CRATE, DECK_BARRELS, DECK_CARGO, DECK_STACK,
+    WINTER_PLANT_2, WINTER_PLANT_5, CANDY_ARCH, GIFT_STACK_2, SNOW_SNORKELER, GARLAND_POLE,
+    LAWN_REINDEER, SANTA_TRAP, NUTCRACKER_2, NUTCRACKER_1, HOLIDAY_TREE, GIFT_STACK_3,
+    SNOW_GLOBE, NUTCRACKER_PLANKTON, BOTTLE_SHOOTER, KIND_COUNT
 } Kind;
 // Append new civilian elevations together; all share a 2x2 foundation.
 enum { CIVILIAN_LAST = CIVILIAN_PIER, CIVILIAN_STYLES = CIVILIAN_LAST-CIVILIAN_HOME+1 };
@@ -33,9 +36,20 @@ static inline bool orchard_kind(int kind) { return kind >= APPLE_TREE && kind <=
 // Debris.csv DIDs 2300-2309 in order. They only lie on new boardwalk sections.
 static inline bool deck_debris(int kind) { return kind >= DECK_BUCKET && kind <= DECK_STACK; }
 
-enum { DECOR_TAB = 3, NIGHT_TAB, LANDMARKS_TAB, BEACH_TAB, TAB_COUNT };
+enum { DECOR_TAB = 3, NIGHT_TAB, LANDMARKS_TAB, BEACH_TAB, SEASONS_TAB, TAB_COUNT };
 enum { ORIGINAL_TAB_SIZE = 8, TAB_SIZE = 9, BUILDABLE_COUNT = 32 };
 int catalog_item(int tab, int slot);
+// The Seasons tab: one list per season, as long as it needs to be. The menu
+// splits it into sheets. Everything on a list can be placed in the Sandbox.
+typedef struct { const char *name; const int *kinds; int count; } SeasonPage;
+extern const SeasonPage season_pages[];
+extern const int season_count;
+// Sheets are numbered through all seasons.
+static inline int season_sheets(int season)
+{
+    return (season_pages[season].count+ORIGINAL_TAB_SIZE-1)/ORIGINAL_TAB_SIZE;
+}
+int season_first(int season); // First sheet; season_count gives the number of sheets.
 bool catalog_placeable(int kind);
 bool catalog_flippable(int kind);
 bool catalog_rotatable(int kind);
@@ -45,9 +59,15 @@ typedef struct {
     float width;        // Rendered pixels at 100% in the 1280x720 design space.
     float anchor;       // Height fraction over the footprint center.
     float shadow;       // Radius as fraction of rendered width; zero for flat props.
+    float foot;         // Where it stands, right of the picture's middle, as fraction of the width.
 } Definition;
 
 extern const Definition catalog[KIND_COUNT];
+// The same as a fraction from the left edge of the picture, in either facing.
+static inline float foot_across(int kind, int facing)
+{
+    return .5f+((facing & 1) ? -catalog[kind].foot : catalog[kind].foot);
+}
 extern const Footprint footprints[MAX_KINDS];
 extern const char *const tab_names[TAB_COUNT];
 

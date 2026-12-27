@@ -318,6 +318,9 @@ for every two batches of Cup Coral, using the same number of pots each time.
 Gifts earn coins and XP separately from civilian meals.
 Choose Put away on a decoration. Build > Decor > Storage places it again for free.
 Esc cancels placement and keeps its original facing in storage. Lights refund coins.
+Sandbox > Build > Seasons holds 14 winter decorations. Previous and Next turn the
+pages, F flips a piece, and some of them glow at night. Back up a Sandbox with
+these pieces before switching to an earlier build, which cannot open it.
 
 B          Build
 F          Turn right or flip. Shift+F turns left.

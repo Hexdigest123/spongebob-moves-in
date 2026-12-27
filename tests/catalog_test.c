@@ -49,6 +49,21 @@ static void check_catalog(void)
             if (kind >= 0 && kind < KIND_COUNT) listed[kind] = true;
         }
     }
+    int sheets = 0;
+    for (int i = 0; i < season_count; i++) {
+        const SeasonPage page = season_pages[i];
+        CHECK(page.name && page.name[0] && page.count > 0, "season %d is empty", i);
+        CHECK(season_first(i) == sheets && season_sheets(i) == (page.count+7)/8, "sheets of season %d", i);
+        sheets += season_sheets(i);
+        for (int j = 0; j < page.count; j++) {
+            int kind = page.kinds[j];
+            CHECK(kind >= 0 && kind < KIND_COUNT && !listed[kind], "invalid or repeated kind %d", kind);
+            if (kind >= 0 && kind < KIND_COUNT) listed[kind] = true;
+        }
+    }
+    CHECK(season_first(season_count) == sheets, "sheets of all seasons");
+    for (int k = WINTER_PLANT_2; k <= BOTTLE_SHOOTER; k++)
+        CHECK(listed[k] == (k != BOTTLE_SHOOTER), "winter page and kind %d", k);
     CHECK(!catalog_placeable(-1) && !catalog_placeable(KIND_COUNT), "invalid kind is placeable");
     CHECK(!catalog_flippable(-1) && !catalog_flippable(KIND_COUNT), "invalid kind can flip");
     for (int lot = 0; lot < LOT_COUNT; ++lot)
@@ -79,6 +94,8 @@ static void check_catalog(void)
               "kind %d (%s) anchor %g", k, kind_name(k), (double)d->anchor);
         CHECK(isfinite(d->shadow) && d->shadow >= 0.0f && d->shadow < 1.0f,
               "kind %d (%s) shadow %g", k, kind_name(k), (double)d->shadow);
+        CHECK(isfinite(d->foot) && fabsf(d->foot) < .5f, "kind %d (%s) foot %g", k, kind_name(k), (double)d->foot);
+        CHECK(fabsf(foot_across(k,0)+foot_across(k,1)-1) < 1e-6f, "kind %d (%s) turns on its foot", k, kind_name(k));
 
         const char *p = d->path;
         CHECK(p && p[0], "kind %d (%s) has no asset path", k, kind_name(k));
