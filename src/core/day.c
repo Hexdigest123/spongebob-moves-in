@@ -1606,6 +1606,7 @@ static bool place_build(City *city, FirstDay *day, Town *town, Object object, in
                                                         day_unlocked(day,lot);
             if (!available) return false;
             place_lot(&next, lot, origin, flipped);
+            talk_placed(&next,lot);
             next.kitchen.coins -= lot_prices[lot];
             if (timed && build_ticks(lot)) {
                 if (!city_work_slots(city,day) || !day_can_credit(&next, build_bonus[lot])) return false;

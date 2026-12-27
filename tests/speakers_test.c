@@ -513,10 +513,27 @@ static void interrupted_welcome(void)
     story_talk(&game,TALK_KAREN);
     CHECK(game.talk_index == 1 && talk_resume(day) == TALK_POLICE);
     act(ACT_TALK_SKIP,0);
+    FirstDay after_karen = *day;
     wait();
     read_scene(TALK_POLICE,1);
     wait();
     read_scene(TALK_CRICKET,9);
+
+    // The map is usable during the pause after Karen. If the player builds
+    // the station then, its suspended offer must no longer block a save.
+    load(after_karen);
+    game.talk_pause = TALK_PAUSE;
+    place(WANTED_POSTER);
+    CHECK(talk_resume(day) == TALK_POLICE && day->talk_page == 1);
+    place(POLICE_STATION);
+    frame();
+    CHECK(day_valid(day) && !day->talk_moment && !day->talk_page);
+    CHECK(day->talks & talk_bit(TALK_POLICE));
+    reload();
+    frame();
+    read_scene(TALK_CRICKET,9);
+    wait();
+    CHECK(game.panel == NO_PANEL && day->construction[POLICE_LOT]);
 }
 
 static void first_queue(void)

@@ -15,6 +15,7 @@ enum { TALK_PAUSE = 5 * SIM_HZ, TALK_HOME_PENDING = 1u << 29, TALK_BUN_PENDING =
 
 uint32_t talk_bit(int scene); // Zero for a scene outside the TALK part.
 int talk_resume(const FirstDay *day); // Saved moment -> current scene, or -1.
+void talk_placed(FirstDay *day, int lot); // Retire a suspended offer for this site.
 int talk_pages(const FirstDay *day, int scene);
 uint32_t talk_past(const FirstDay *day); // Legacy baseline, before advancing time away.
 bool talk_track(FirstDay *day, uint32_t past); // Save a newly earned offer through a delay.

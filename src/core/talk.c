@@ -1,8 +1,11 @@
 #include "core/talk.h"
 
+#include <stddef.h>
+
 // Row numbers are saved bits. Append here even if the scene enum changes.
 // A lot means the first opportunity to build it, ending at site placement.
-static const struct { int scene, lot, pages; } moments[] = {
+typedef struct { int scene, lot, pages; } Moment;
+static const Moment moments[] = {
     {TALK_BAKERY, -1, 9}, {TALK_LAND, -1, 2}, {TALK_TOAST, -1, 2},
     {TALK_CRICKET, CHUMINATOR_LOT, 9}, {TALK_CUSTOMER, -1, 10}, {TALK_CAUGHT, -1, 9},
     {TALK_TUNA, CHUM_LOT, 14}, {TALK_ROCK, PATRICK_LOT, 1}, {TALK_MOAI, SQUIDWARD_LOT, 2},
@@ -19,11 +22,29 @@ uint32_t talk_bit(int scene)
     return 0;
 }
 
+static const Moment *reading(const FirstDay *day)
+{
+    if (!day->talk_moment) return NULL;
+    for (int i = 0; i < MOMENTS; ++i)
+        if (day->talk_moment == (1u << i)) return &moments[i];
+    return NULL;
+}
+
 int talk_resume(const FirstDay *day)
 {
-    for (int i = 0; i < MOMENTS; ++i)
-        if (day->talk_moment == (1u << i)) return moments[i].scene;
-    return -1;
+    const Moment *moment = reading(day);
+    return moment ? moment->scene : -1;
+}
+
+void talk_placed(FirstDay *day, int lot)
+{
+    // A higher-priority welcome can leave a saved offer waiting through
+    // a map pause. Placing that site ends the offer, keeping its seen bit.
+    const Moment *moment = reading(day);
+    if (moment && lot >= 0 && moment->lot == lot) {
+        day->talk_moment = 0;
+        day->talk_page = 0;
+    }
 }
 
 int talk_pages(const FirstDay *day, int scene)
@@ -67,14 +88,13 @@ bool talks_valid(const FirstDay *day)
 {
     uint32_t mask = day->talks;
     if (day->talk_moment) {
-        int scene = talk_resume(day);
-        if (!(mask & day->talk_moment) || day->talk_page < 1 || day->talk_page > talk_pages(day,scene))
+        const Moment *moment = reading(day);
+        if (!moment || !(mask & day->talk_moment) ||
+            day->talk_page < 1 || day->talk_page > talk_pages(day,moment->scene))
             return false;
-        if (scene == TALK_CAUGHT && day->work_done[PLANKTON] < 2) return false;
-        if (scene == TALK_LAND && day_has_cleared(day)) return false;
-        for (int i = 0; i < MOMENTS; ++i)
-            if (moments[i].scene == scene && moments[i].lot >= 0 && !day_unlocked(day,moments[i].lot))
-                return false;
+        if (moment->scene == TALK_CAUGHT && day->work_done[PLANKTON] < 2) return false;
+        if (moment->scene == TALK_LAND && day_has_cleared(day)) return false;
+        if (moment->lot >= 0 && !day_unlocked(day,moment->lot)) return false;
     } else if (day->talk_page) return false;
     if (!mask) return true;
     uint32_t available = reached(day);
