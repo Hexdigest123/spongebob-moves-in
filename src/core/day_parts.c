@@ -219,6 +219,28 @@ static bool read_games(FirstDay *day, const uint8_t *data, size_t size)
     return rows ? memcmp(&g->eaters[rows - 1], &nobody, sizeof nobody) != 0 : memcmp(g, &none, sizeof none) != 0;
 }
 
+// CARN: three LE32 words, what events keep besides SEAS. A bit per event that takes turns for
+// the last one of each two, a bit per ride that is won but not built, ticks until a gift pays again.
+enum { KEPT_BYTES = 12 };
+
+static size_t write_kept(const FirstDay *day, uint8_t *data)
+{
+    const SeasonKept *kept = &day->season_kept;
+    if (!kept->held && !kept->rides && !kept->rest) return 0;
+    put32(data, kept->held);
+    put32(data + 4, kept->rides);
+    put32(data + 8, (uint32_t)kept->rest);
+    return KEPT_BYTES;
+}
+
+static bool read_kept(FirstDay *day, const uint8_t *data, size_t size)
+{
+    if (size != KEPT_BYTES) return false;
+    SeasonKept kept = {get32(data), get32(data + 4), get_int(data + 8)};
+    day->season_kept = kept;
+    return kept.held || kept.rides || kept.rest;
+}
+
 typedef struct {
     char tag[5];
     // Returns the number of bytes, or zero when there's nothing to keep.
@@ -232,11 +254,12 @@ static const DayPart parts[] = {
     {"CRIT", write_critic, read_critic},
     {"PRIZ", write_prizes, read_prizes},
     {"SEAS", write_season, read_season},
+    {"CARN", write_kept, read_kept},
     {"GAME", write_games, read_games}
 };
 enum { PART_COUNT = (int)(sizeof parts / sizeof *parts) };
 _Static_assert(IMAGE_AT + 4 + PART_COUNT * PART_HEADER + OUTFITS_BYTES + CRITIC_BYTES + PRIZES_BYTES +
-               4 * (SEASON_FIELDS + SEASON_KINDS) + GAMES_BYTES + 4 <= DAY_PART_BYTES, "Make room for every part");
+               4 * (SEASON_FIELDS + SEASON_KINDS) + KEPT_BYTES + GAMES_BYTES + 4 <= DAY_PART_BYTES, "Make room for every part");
 
 /* ---- the wrapper ---------------------------------------------------------- */
 
