@@ -55,6 +55,17 @@ static const Label labels[] = {
     // MANIAC is deliberately upside down for the poster's 180-degree reveal.
     {WANTED_POSTER, 33, 257, 75, 36, 0, 0},
     {WANTED_POSTER, 41, 231, 289, 23, 0, 0},
+    // The Games. All but the dojo and the shop are sheets of parts, with the front laid out as it stands.
+    {KARATE_DOJO, 56, 75, 529, 61, -.46f, 0},
+    {COLISEUM, 90, 150, 278, 8, .22f, -.0094f},
+    {SPIN_CLASS, 224, 277, 389, 15, .44f, -.0117f},
+    {SPIN_CLASS, 218, 286, 420.5f, 15, .434f, -.0097f},
+    {SPIN_CLASS, 62, 264, 213, 32, -.2f, 0},
+    {DANCE_STUDIO, 343, 490, 281.5f, 22, -.488f, 0},
+    {DANCE_STUDIO, 246, 328, 206, 35, -.2f, 0},
+    {DANCE_STUDIO, 333, 376, 180, 34, -.2f, 0},
+    {DANCE_STUDIO, 384, 440, 144, 34, -.2f, 0},
+    {FULL_OF_HEALTH, 238, 460, 329.7f, 21, -.488f, .00296f},
 };
 
 // Too steep to move by columns. Each line is painted square to its own
@@ -155,6 +166,50 @@ static Color lettering(int kind, Color old, Color ink)
     return ink;
 }
 
+// The inside of the tin is yellow with olive letters. The fish on it, the rim and the
+// rolled lid are redder or bluer.
+static bool tin_label(Color c) { return c.g > .6f*c.r && c.b <= .5f*c.r; }
+
+// The letters end above the fish, and before half an E that the roll covers.
+static bool tin_letters(int x, int y)
+{
+    return x < 247-.35f*(y-200) && (x < 140 || y < fmaxf(221,232-.355f*(x-150)));
+}
+
+// The wall behind the neon notes, between its bright edge, the cap of a pillar and the awning.
+static bool dance_wall(int x, int y)
+{
+    return y > 305.5f-.489f*x && y < 391.5f-.497f*x && (x > 265 || y > (x > 249 ? 300.5f-.42f*x : 211));
+}
+
+static Color games_label(Label label, Color old, Color ink, Vector2 here, Vector2 there)
+{
+    if (label.kind == COLISEUM) {
+        // A bright stripe runs down the green cup.
+        const Color cup[] = {{34,187,68,255},{68,255,136,255}}, letters[] = {{34,51,34,255},{85,119,85,255}};
+        const int to = here.x > 145, from = there.x > 145;
+        float coverage = (float)(cup[from].g-ink.g)/(cup[from].g-letters[from].g);
+        return ColorLerp(cup[to],letters[to],fmaxf(0,fminf(1,coverage)));
+    }
+    if (label.kind == SPIN_CLASS && label.slope < 0) {
+        if (!tin_label(old)) return old;
+        // The light band along the top has a little more blue than the rest.
+        if (!tin_letters(there.x,there.y) || !tin_label(ink) || ink.r > 225)
+            return old.r > 225 && old.b > 17 ? old : (Color){238,238,17,255};
+    }
+    if (label.kind == FULL_OF_HEALTH) {
+        // Red letters in an arch on plain paper. The sun below them keeps its rays.
+        const Color paper = {205,181,97,255}, red = {194,52,40,255};
+        if (old.b > paper.b+8) return old;
+        return ColorLerp(paper,red,fmaxf(0,fminf(1,(float)(paper.g-ink.g)/(paper.g-red.g))));
+    }
+    if (label.kind == DANCE_STUDIO && label.slope > -.4f) {
+        if (!dance_wall(here.x,here.y)) return old;
+        if (!dance_wall(there.x,there.y)) return (Color){119,85,102,255};
+    }
+    return ink;
+}
+
 static void restore_label(Image flipped, Image source, Label label)
 {
     const Color *pixels = source.data;
@@ -187,6 +242,7 @@ static void restore_label(Image flipped, Image source, Label label)
             if (label.kind == MUSEUM && ink.g >= 153 && ink.b < 80 && ink.r >= 170)
                 ink = x < 582 ? (Color){187,170,34,255} : (Color){204,204,51,255};
             ink = lettering(label.kind, *dst, ink);
+            ink = games_label(label, *dst, ink, (Vector2){x,y}, (Vector2){other,sy});
             ink.a = dst->a;
             *dst = ink;
         }

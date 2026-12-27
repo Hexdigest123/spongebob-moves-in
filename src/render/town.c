@@ -7,6 +7,7 @@
 #include "render/scenery.h"
 #include "render/lighting.h"
 #include "render/shadows.h"
+#include "render/sports.h"
 #include "render/party.h"
 #include "render/net.h"
 
@@ -1033,6 +1034,19 @@ static void snail(const Game *g, const Art *art)
     }
 }
 
+// Somebody at a door shrinks and fades. Returns how opaque they still are.
+static float doorway_pose(const Walker *w, Rectangle *box)
+{
+    float t = (float)w->doorway/DOOR_TICKS;
+    float opacity = w->phase == ENTER_HOUSE ? 1-t : t;
+    float shrink = .48f * (1-opacity);
+    box->x += box->width*shrink*.5f;
+    box->y += box->height*shrink;
+    box->width *= 1-shrink;
+    box->height *= 1-shrink;
+    return opacity;
+}
+
 // Draw a pose and all its attachments as one unit. The light cutout reuses
 // this exact pose: a bite, a raised net or a costume can extend past the rig.
 static void resident_pose(const Game *g, const Art *art, int who, Rectangle box, float opacity,
@@ -1140,12 +1154,7 @@ static void residents(const Game *game, const Art *art, float depth, bool drawn[
         float opacity = 1;
         if (doorway) {
             float t = (float)w->doorway/DOOR_TICKS;
-            opacity = w->phase == ENTER_HOUSE ? 1-t : t;
-            float shrink = .48f * (1-opacity);
-            box.x += box.width*shrink*.5f;
-            box.y += box.height*shrink;
-            box.width *= 1-shrink;
-            box.height *= 1-shrink;
+            opacity = doorway_pose(w,&box);
             // Bubble puff at a disconnected road end, and at the door.
             bool transfer = w->phase == ENTER_HOUSE && w->teleport;
             Vector2 from = cell_screen(game->camera,w->cell.x,w->cell.y);
@@ -1338,6 +1347,16 @@ static void mask_performers(const Game *g, const Art *art, float base)
         if (encounter_napping(g,i)) draw_nap_body(g,art,body,true);
         else if (body.y+body.height > base || resident_foreground(g,i))
             resident_pose(g,art,i,body,1,false,true);
+    }
+    // At a door that is lit as a whole, they stand in its light until they are half gone.
+    for (int i = 0; i < RESIDENT_COUNT && isfinite(base); ++i) {
+        const Walker *w = &g->walkers[i];
+        if ((w->phase != ENTER_HOUSE && w->phase != EXIT_HOUSE) || !day_present(&g->day,i) ||
+            day_away(&g->day,i) || w->sign_wait || g->day.visits[i] > 0) continue;
+        Rectangle body = resident_box(g,i);
+        if (body.y+body.height <= base) continue;
+        float opacity = doorway_pose(w,&body);
+        resident_pose(g,art,i,body,opacity,true,true);
     }
     if (snag) draw_mishap(g,art);
     if (g->day.work[SANDY].phase == WORK_SPAR) draw_sparring(g,art);
@@ -1798,7 +1817,8 @@ static int pick_lot(const Game *game, const Art *art, Vector2 point, int64_t *de
         bool sign = construction_site(game,o.kind) >= 0 &&
                     CheckCollisionPointRec(point,barricade(p,zoom_scale(game->camera.zoom),(ShopBadge){0}));
         if (sign || (CheckCollisionPointRec(point,p.dst) &&
-                     mask_hit(object_mask(game,art,o,flipped),p.dst,point,flipped & 1))) {
+                     (sports_model(o.kind) ? sports_hit(game,art,o.kind,flipped,p.dst,point) :
+                      mask_hit(object_mask(game,art,o,flipped),p.dst,point,flipped & 1)))) {
             *depth = order[i].depth;
             return index;
         }

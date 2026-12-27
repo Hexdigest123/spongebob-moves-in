@@ -70,6 +70,8 @@ typedef struct {
     int preview_actor;
 } Cast;
 
+typedef struct Sports Sports; // The models behind the places of the Games
+
 // Boardwalk tiles from the shore to the outer edge, the same five on a locked
 // section, then the beams over the water.
 typedef enum {
@@ -101,6 +103,7 @@ typedef struct {
     Texture2D bathers[3];
     Image tiki_masks;
     Texture2D glass[KIND_COUNT], shadow[KIND_COUNT], spill;
+    Texture2D glass_reverse[KIND_COUNT]; // Lit lettering for the alternate facing
     Texture2D food[FOOD_COUNT], crops[FOOD_COUNT][3], people[RESIDENT_COUNT];
     Texture2D gary_portrait, stan_portrait, stan_figure, flake;
     Texture2D garden_closed;
@@ -108,6 +111,7 @@ typedef struct {
     Image growing_masks[TREE_TYPES];
     Texture2D expressions[RESIDENT_COUNT][FACE_COUNT-1];
     Cast *cast;
+    Sports *sports;
     Image masks[KIND_COUNT];
     Image venue_masks[3]; // UI_TRAP through UI_STADIUM
     Font title, body;

@@ -6,6 +6,7 @@
 #include "core/elapsed.h"
 #include "core/games.h"
 #include "core/level.h"
+#include "core/prizes.h"
 #include "core/quests.h"
 
 #include <limits.h>
@@ -1230,6 +1231,23 @@ static void balance(void)
     }
 }
 
+// These are the nine facilities and the parting gift. The store goes with the event.
+static void storage(void)
+{
+    static const int gifts[] = {
+        TETHERBALL, VOLLEYBALL_COURT, SPIN_CLASS, HALF_PIPE, DANCE_STUDIO,
+        SWIMMING_POOL, CLIMBING_WALL, KARATE_DOJO, COLISEUM, GILDED_TORCH
+    };
+    open_store(&small);
+    play("Sf | | | | |");
+    CHECK(!prize_win(&day,FULL_OF_HEALTH));
+    for (size_t i = 0; i < sizeof gifts/sizeof *gifts; ++i) CHECK(prize_win(&day,gifts[i]));
+    games_close(&day);
+    reload();
+    CHECK(prizes_stored(&day,-1) == 10 && !prizes_stored(&day,FULL_OF_HEALTH));
+    for (size_t i = 0; i < sizeof gifts/sizeof *gifts; ++i) CHECK(prizes_stored(&day,gifts[i]) == 1);
+}
+
 int main(void)
 {
     towns();
@@ -1247,6 +1265,7 @@ int main(void)
     layout();
     damaged();
     slots();
+    storage();
     balance();
     puts("Games passed.");
     return 0;

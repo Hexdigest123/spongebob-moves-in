@@ -129,6 +129,28 @@ static void check_prizes(void)
     }
 }
 
+// Height and width of 20401 through 20409 in the supplied Decorations.csv, then of the
+// shop 20400 in Shops.csv and the torch 20410.
+static void check_games(void)
+{
+    static const struct { const char *name; int height, width; } supplied[] = {
+        {"Climbing Wall",40,40}, {"Karate Dojo",60,60}, {"Coliseum",140,100}, {"Tetherball",60,60},
+        {"Volleyball Court",80,100}, {"Spin Class",60,80}, {"Half-Pipe",60,40}, {"Dance Studio",60,60},
+        {"Swimming Pool",60,80}, {"Full of Health",60,60}, {"Gilded Torch",20,20}
+    };
+    const int count = GILDED_TORCH-CLIMBING_WALL+1;
+    CHECK(count == (int)(sizeof supplied/sizeof *supplied), "%d kinds of the Games", count);
+    for (int i = 0; i < count; i++) {
+        const int k = CLIMBING_WALL+i;
+        CHECK(sports_kind(k) && catalog_placeable(k) && catalog_flippable(k) && !catalog_rotatable(k),
+              "%s can't be placed and flipped", kind_name(k));
+        CHECK(!strcmp(kind_name(k), supplied[i].name), "%s instead of %s", kind_name(k), supplied[i].name);
+        CHECK(footprints[k].w*20 == supplied[i].width && footprints[k].h*20 == supplied[i].height,
+              "%s stands on %dx%d", kind_name(k), footprints[k].w, footprints[k].h);
+    }
+    CHECK(!sports_kind(CLIMBING_WALL-1) && !sports_kind(GILDED_TORCH+1), "other kinds belong to the Games");
+}
+
 static void check_starter(void)
 {
     static Town t, again;
@@ -184,6 +206,7 @@ int main(void)
 {
     check_catalog();
     check_prizes();
+    check_games();
     check_starter();
     printf("catalog_test: %d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
