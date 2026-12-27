@@ -387,17 +387,25 @@ static bool pass_neighbor(Game *g, int who, bool patrol)
     return false;
 }
 
+enum { HIDING_HEIGHT = 170, HIDING_MARGIN = 20, HIDING_RANGE = 24 }; // Pixels, pixels, cells.
+static bool hides(Object o, Footprint f, Vector2 p)
+{
+    Vector2 q = project(o.x+(f.w-1)*.5f, o.y+(f.h-1)*.5f);
+    return q.y >= p.y && q.y-p.y < (o.kind == GARDEN ? 30 : HIDING_HEIGHT) &&
+           fabsf(q.x-p.x) < catalog[o.kind].width*.5f+HIDING_MARGIN;
+}
+
 // A rear approach is intentionally behind its own building. Other buildings
 // still count as obstructions when choosing a landing or activity mark.
 static bool obscured(const Town *town, Vector2 p, int ignore)
 {
+    float row = project(1,0).y;
     for (int i = 0; i < town->count; ++i) {
         Object o = town->objects[i];
-        if (o.kind == ignore) continue;
-        Footprint f = town_footprint(town,footprints,i);
-        Vector2 q = project(o.x+(f.w-1)*.5f, o.y+(f.h-1)*.5f);
-        if (q.y >= p.y && q.y-p.y < (o.kind == GARDEN ? 30 : 170) &&
-            fabsf(q.x-p.x) < catalog[o.kind].width*.5f+20) return true;
+        // Most of a large town is on other rows. No footprint exceeds the campus.
+        float y = ((float)o.x+o.y)*row-p.y;
+        if (o.kind == ignore || y >= HIDING_HEIGHT || y < -CAMPUS_SIZE*row) continue;
+        if (hides(o,town_footprint(town,footprints,i),p)) return true;
     }
     return false;
 }
@@ -405,6 +413,32 @@ static bool obscured(const Town *town, Vector2 p, int ignore)
 bool walk_obscured(const Town *town, Vector2 p)
 {
     return obscured(town,p,-1);
+}
+
+// Answer obscured() for every cell of a planning window at once. A town can
+// have thousands of objects, but each one only hides a few cells behind it.
+static void find_hidden(const Town *town, Cell origin, int ignore, bool hidden[TOWN_SIZE*TOWN_SIZE])
+{
+    Vector2 half = project(1,0);
+    memset(hidden,0,TOWN_SIZE*TOWN_SIZE*sizeof *hidden);
+    for (int i = 0; i < town->count; ++i) {
+        Object o = town->objects[i];
+        int64_t x = (int64_t)o.x-origin.x, y = (int64_t)o.y-origin.y;
+        if (o.kind == ignore || x < -HIDING_RANGE || y < -HIDING_RANGE ||
+            x >= TOWN_SIZE+HIDING_RANGE || y >= TOWN_SIZE+HIDING_RANGE) continue;
+        Footprint f = town_footprint(town,footprints,i);
+        // Walk the screen rows and columns around its base, a little too far.
+        int up = (int)(HIDING_HEIGHT/half.y)+1, down = (f.w+f.h)/2;
+        int side = (int)((catalog[o.kind].width*.5f+HIDING_MARGIN)/half.x)+2, middle = (f.w-f.h)/2;
+        for (int v = -up; v <= down; ++v) {
+            int u = middle-side;
+            for (u += (u+v)&1; u <= middle+side; u += 2) {
+                Cell c = {o.x+(v+u)/2,o.y+(v-u)/2};
+                int slot = window_index(origin,c);
+                if (slot >= 0 && !hidden[slot]) hidden[slot] = hides(o,f,project(c.x,c.y));
+            }
+        }
+    }
 }
 
 // Choose just the first hop toward the closest reachable point. Search past
@@ -429,6 +463,8 @@ static Cell pursuit(const Game *g, int who, Cell start, Vector2 aim)
     bool fixed = rival || (partner(who) && day_sparring(&g->day)) || (who == PATRICK && g->day.builder);
     float best = fixed ? dx0*dx0+dy0*dy0 : INFINITY;
     Cell result = start;
+    bool hidden[TOWN_SIZE*TOWN_SIZE];
+    if (who < 0) find_hidden(&g->town,origin,-1,hidden);
     for (int i = 0; i < count; ++i) {
         Cell from = queue[i].cell;
         for (int j = 0; j < 4; ++j) {
@@ -445,7 +481,7 @@ static Cell pursuit(const Game *g, int who, Cell start, Vector2 aim)
             if (who >= 0 && fabsf(dx) <= .5f && fabsf(dy) <= .5f) return first;
             if (who < 0) {
                 if (paved(g,c)) cost += 2;
-                if (walk_obscured(&g->town,project(c.x,c.y))) cost += 4;
+                if (hidden[slot]) cost += 4;
             }
             if (cost < best) {
                 best = cost;
@@ -620,6 +656,8 @@ static bool plan_route(const Game *g, int who, const Destination *station, Walke
         w->duration = (int)(pace[who].stroll_seconds*SIM_HZ);
         return true;
     }
+    bool hidden[TOWN_SIZE*TOWN_SIZE], scenic = !station && !marching;
+    if (scenic) find_hidden(&g->town,origin,-1,hidden);
     queue[0] = (Stop){.cell = w->cell};
     seen[initial] = 1;
     int count = 1, goal = 0, first = roll(w,4);
@@ -679,7 +717,7 @@ static bool plan_route(const Game *g, int who, const Destination *station, Walke
             if (blocker(g,who,from.cell,c,patrol || (station && !lagoon)) >= 0) continue;
             seen[slot] = count+1;
             Vector2 p = project(c.x,c.y);
-            bool road = paved(g,c), behind = !station && !marching && walk_obscured(&g->town,p);
+            bool road = paved(g,c), behind = scenic && hidden[slot];
             Stop next = {c,i,from.steps+1,from.roads+road,from.obscured+behind};
             queue[count] = next;
             if (across && next.steps > WALK_RANGE) {
@@ -950,6 +988,8 @@ static Cell exit_cell(Game *g, int who)
     Cell result = g->neighbors[who];
     float best = INFINITY;
     Cell origin = window_origin(g,(Cell){target.house.x,target.house.y});
+    bool hidden[TOWN_SIZE*TOWN_SIZE];
+    find_hidden(&g->town,origin,rear ? target.house.kind : -1,hidden);
     for (int row = 0; row < TOWN_SIZE; ++row) {
         for (int column = 0; column < TOWN_SIZE; ++column) {
             int x = origin.x+column, y = origin.y+row;
@@ -960,7 +1000,7 @@ static Cell exit_cell(Game *g, int who)
             if (!rear && (target.house.kind == ROCKET || target.house.kind == CINEMA) &&
                 (x < target.house.x || y < target.house.y)) cost += 4;
             if (rear && !at_entrance(c,target)) cost += 2;
-            if (obscured(&g->town,project(x,y),rear ? target.house.kind : -1)) cost += 2;
+            if (hidden[row*TOWN_SIZE+column]) cost += 2;
             if (cost < best) {
                 best = cost;
                 result = c;
@@ -1059,6 +1099,8 @@ static bool spar_left(const Game *g, Cell *best)
     Cell aim = {dome.house.x+(rear ? -1 : f.w-1),dome.house.y+(rear ? 0 : f.h)};
     int score = INT_MAX;
     Cell origin = window_origin(g,aim);
+    bool hidden[TOWN_SIZE*TOWN_SIZE];
+    find_hidden(&g->town,origin,rear ? TREEDOME : -1,hidden);
     for (int row = 1; row < TOWN_SIZE; ++row) {
         for (int column = 0; column+1 < TOWN_SIZE; ++column) {
             int x = origin.x+column, y = origin.y+row;
@@ -1066,8 +1108,8 @@ static bool spar_left(const Game *g, Cell *best)
             int dx = x-aim.x, dy = y-aim.y;
             int cost = dx*dx+dy*dy;
             if (cost >= score || !clear_mark(g,SPONGEBOB,a) || !clear_mark(g,SANDY,b)) continue;
-            if (obscured(&g->town,project(a.x,a.y),rear ? TREEDOME : -1)) cost += 100;
-            if (obscured(&g->town,project(b.x,b.y),rear ? TREEDOME : -1)) cost += 100;
+            if (hidden[row*TOWN_SIZE+column]) cost += 100;
+            if (hidden[(row-1)*TOWN_SIZE+column+1]) cost += 100;
             if (cost < score) {
                 score = cost;
                 *best = a;

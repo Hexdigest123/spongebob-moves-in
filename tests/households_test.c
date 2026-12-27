@@ -179,7 +179,7 @@ static FirstDay grown_town(void)
 static FirstDay arrivals(void)
 {
     CHECK(MAN_RAY == 19 && FRANK == 20 && MARTHA == 21 && TOMMY == 22 && RESIDENT_COUNT == 23);
-    CHECK(JAIL_LOT == 51 && FRANK_LOT == 52 && TOMMY_LOT == 54 && FIRST_CITY_POT == 55 && LOT_COUNT == 121);
+    CHECK(JAIL_LOT == 51 && FRANK_LOT == 52 && TOMMY_LOT == 54 && FIRST_CITY_POT == 55);
     CHECK(FESTIVAL_PENNANTS == 104 && FRANK_HOME > FESTIVAL_PENNANTS); // Saved kind numbers stay put.
     FirstDay d = judys_town();
     Town t;
@@ -886,7 +886,7 @@ static void old_gardens(void)
     turn(pot_lot(17),at,1);
     original_city();
     turn(pot_lot(17),(Cell){25,29},1);
-    add_pots(POT_LIMIT);
+    add_pots(72); // The last ones before BBCi.
     CHECK(day_start(&day,job_slot(POTS,5),SEA_FLOWER) && day_start(&day,job_slot(POTS,6),CUP_CORAL));
     CHECK(day_start(&day,job_slot(POTS,12),SEA_FLOWER) && day_start(&day,job_slot(POTS,71),CUP_CORAL));
     original_city();
@@ -940,7 +940,7 @@ static void pots(void)
         resume("BBCf","BBEE");
         CHECK(!memcmp(saved+HEADER+story,before+old,tail) && day_lot_facing(&day,homes[i].lot) == i);
     }
-    for (int i = 0; i < POT_LIMIT; ++i)
+    for (int i = 0; i < 72; ++i)
         CHECK(day_lot_facing(&day,pot_lot(i)) == i%2 && city_at(city,day.lots[pot_lot(i)]) == (CityId)(256+pot_lot(i)));
     for (int i = POT_COUNT; i < 12; ++i)
         for (int facing = 0; facing < 2; ++facing) pot_corner(i,facing);

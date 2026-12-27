@@ -7,7 +7,7 @@
 #include <limits.h>
 #include <string.h>
 
-/* BBC1 review / BBC2–BBCZ and BBCa–BBCg live: little-endian header, one Story image,
+/* BBC1 review / BBC2–BBCZ, BBCa–BBCg and BBCi live: little-endian header, one Story image,
  * extra parcels in purchase order, dynamic records in ID order, then FNV-1a
  * over all of it. BBC3 uses signed origins in the image and inserts a 64-bit
  * lot mask, a 32-bit plot mask and a 32-bit outer campus flag immediately
@@ -110,6 +110,16 @@
  * zero, and adds the parcel column of the strip (LE32) at layout offset 32.
  * Sections are the parcels at rows -1 to 4 of that column. They take their
  * turn in purchase order, after any sand that older versions sold there.
+ * BBCh is reserved for the Glove World rides. This build refuses it.
+ * BBCi starts at the thirteenth site or shop, paid City plot 133, tree 73 of
+ * one kind or paid pot 67. It is the last step: every section is a count and
+ * a list, so a larger CITY_LOCATIONS needs no new version. Three LE32 values
+ * replace the masks, the campus flag and the column. The first names the only
+ * object that can stand at (-1,-1): a lot below 52 plus one, or minus one for
+ * plot 4, minus two for plot 5 and so on, else zero. A paid pot there needs no
+ * number. The campus flag follows, then the strip column, zero without a
+ * section. The counts and lists keep the BBCg order. The rides close the file
+ * as an LE32 count and their records, in the layout of BBCh. It is zero here.
  * Without outer land the flags are zero and the Story uses original bounds.
  * Each parcel is x, y and 81 edit bytes. Records start with ID and type;
  * homes start with home and fish IDs. Payloads follow city.h and housing.h.
@@ -124,6 +134,8 @@ enum {
     BBCB_COUNTERS = 2, BBCC_COUNTERS = 7, PORTION_SIZE = 20,
     FESTIVAL_SIZE = 36, MEAL_SIZE = 20, PENNANT_SIZE = 24
 };
+// Where the masks and tables end. Never raise these: BBCi has room for the rest.
+enum { MASKED_LOCATIONS = 12, MASKED_PLOTS = 132, MASKED_TREES_PER_KIND = 72, MASKED_POTS = 66 };
 _Static_assert(INT_MIN == INT32_MIN && INT_MAX == INT32_MAX, "Expected 32-bit coordinates");
 _Static_assert(CITY_CELLS == 81 && CITY_ROAD == 1 && CITY_CLEAR_0 == 2 && CITY_CLEAR_1 == 4 &&
                CITY_DYNAMIC == 4096 && CITY_BUILDING == 1 && CITY_NEIGHBOR == 2 && CITY_ORDER == 3 &&
@@ -134,11 +146,11 @@ _Static_assert(GRILL == 1 && SHAKE_BAR == 8 && OVEN == 2 && FRUIT == 4 &&
                JUICER == 5 && FREEZER == 9 && FLORIST == 11 && PERFUMERY == 12 && BRANCH_SIZE == 100,
                "Preserve branch records");
 _Static_assert(STORY_EXTRA_PLOTS+BBCK_PLOTS <= 32 && STORY_EXTRA_PLOTS+BBCS_PLOTS <= 64 &&
-               CITY_PLOTS == 132 && STORY_EXTRA_PLOTS+CITY_PLOTS <= 160 &&
+               STORY_EXTRA_PLOTS+MASKED_PLOTS <= 160 && (int)MASKED_PLOTS <= CITY_PLOTS &&
                JOB_COUNT >= STORY_JOBS+CITY_PLOTS+CITY_POTS, "Preserve City plot and pot records");
-_Static_assert(STORY_TREES == 24 && TREE_TYPES == 4 && TREE_LIMIT == 288,
+_Static_assert(STORY_TREES == 24 && TREE_TYPES == 4 && (int)MASKED_TREES_PER_KIND <= TREES_PER_KIND,
                "Preserve the embedded Story orchard and BBCf tree counts");
-_Static_assert(CITY_POT_STEP == 6 && CITY_POTS == 66 && SEAM_LOTS == 52 && SEAM_POTS == 6,
+_Static_assert(CITY_POT_STEP == 6 && (int)MASKED_POTS <= CITY_POTS && SEAM_LOTS == 52 && SEAM_POTS == 6,
                "Preserve the BBCf pot count and original lot mask boundary");
 _Static_assert(COUNTER_GRILL == 1 && COUNTER_GRILL_2 == 2 && COUNTER_SIZE == 4 && LETTUCE == 0,
                "Preserve BBCB counters");
@@ -304,7 +316,7 @@ static bool write_home(Stream *s, const CityHome *h)
     return write_bytes(s, data, sizeof data);
 }
 
-static bool read_home(Stream *s, City *city, const CityHouseLayout *layout, CityId limit)
+static bool read_home(Stream *s, City *city, const CityLayout *layout, CityId limit)
 {
     uint8_t data[HOME_SIZE];
     if (!read_bytes(s, data, sizeof data) || get32(data + 52) > HOUSE_EXIT ||
@@ -386,11 +398,13 @@ static const uint8_t location_versions[] = {
     [3] = 'J', [4] = 'K', [5] = 'P', [6] = 'S', [7] = 'U', [8] = 'W', [9] = 'Y',
     [10] = 'a', [11] = 'c', [12] = 'e'
 };
-_Static_assert(sizeof location_versions == BRANCH_LIMIT+1, "Assign each new location a save version");
+_Static_assert(sizeof location_versions == MASKED_LOCATIONS+1 && (int)MASKED_LOCATIONS <= BRANCH_LIMIT,
+               "Preserve the location versions through BBCe");
 
 static int location_limit(uint8_t version)
 {
-    int number = BRANCH_LIMIT;
+    if (version >= 'i') return BRANCH_LIMIT;
+    int number = MASKED_LOCATIONS;
     while (number > 2 && location_versions[number] > version) --number;
     return number;
 }
@@ -404,7 +418,8 @@ static uint64_t branch_count_limit(uint8_t version)
     return (location_limit(version)-1)*BRANCH_STRIDE;
 }
 
-static bool read_branch(Stream *s, City *city, const Town *town, CityId limit, uint8_t version)
+static bool read_branch(Stream *s, City *city, const CityLayout *layout, CityProgress progress,
+                        CityId limit, uint8_t version)
 {
     uint8_t data[BRANCH_SIZE];
     if (!read_bytes(s, data, sizeof data) || get32(data + 8) >= STATION_COUNT ||
@@ -418,7 +433,7 @@ static bool read_branch(Stream *s, City *city, const Town *town, CityId limit, u
     };
     for (int i = 0; i < BRANCH_JOB_COUNT; ++i)
         branch.jobs[i] = (Job){get_int(data + 44 + 8*i), get_int(data + 48 + 8*i)};
-    if (branch.id >= limit || !city_branch_restore(city,town,branch)) return false;
+    if (branch.id >= limit || !city_branch_restore_in(city,layout,progress,branch)) return false;
     if (state < 2) return true;
     int target = branch_target(branch.station,branch.number);
     if (!target || !branch.construction || city->story->builder) return false;
@@ -433,11 +448,12 @@ static const GrowerLimit grower_limits[] = {
     // Earliest version, paid plots, total trees of one kind, paid pots.
     {0, 36, 24, 18}, {'Q', BBCS_PLOTS, 30, 24}, {'T', 60, 36, 30}, {'V', 72, 42, 36},
     {'X', 84, 48, 42}, {'Z', 96, 54, 48}, {'b', 108, 60, 54},
-    {'d', 120, 66, 60}, {'f', CITY_PLOTS, TREES_PER_KIND, CITY_POTS}
+    {'d', 120, 66, 60}, {'f', MASKED_PLOTS, MASKED_TREES_PER_KIND, MASKED_POTS}
 };
 
 static GrowerLimit grower_limit(uint8_t version)
 {
+    if (version >= 'i') return (GrowerLimit){'i',CITY_PLOTS,TREES_PER_KIND,CITY_POTS};
     size_t i = sizeof grower_limits / sizeof *grower_limits - 1;
     while (i && version < grower_limits[i].version) --i;
     return grower_limits[i];
@@ -560,6 +576,9 @@ static bool read_pots(Stream *s, DayLayout *layout, uint8_t version)
         layout->pots[i].at = (Cell){get_int(p),get_int(p+4)};
         layout->pots[i].flipped = get_int(p+8);
         layout->pots[i].job = (Job){get_int(p+12),get_int(p+16)};
+        // The first six have a bit in the lot mask. Without it BBCi goes by the record.
+        if (version >= 'i' && i < SEAM_POTS && layout->pots[i].at.x == -1 && layout->pots[i].at.y == -1)
+            layout->seam_lots |= UINT64_C(1) << (SEAM_LOTS+i);
     }
     return true;
 }
@@ -717,6 +736,19 @@ static bool read_festival(Stream *s, City *city, const Town *town, CityId next, 
     return true;
 }
 
+// BBCh keeps the Glove World rides here, in front of the checksum. BBCi counts
+// them as well, so towns of any size can get their rides without a new version.
+static bool write_rides(Stream *s)
+{
+    return write_bytes(s,(uint8_t[4]){0},4);
+}
+
+static bool read_rides(Stream *s)
+{
+    uint8_t count[4];
+    return read_bytes(s,count,sizeof count) && !get32(count);
+}
+
 // Select the earliest lossless encoding. Zero rejects invalid wishes or purchases.
 static uint8_t home_version(const City *city)
 {
@@ -757,7 +789,8 @@ static uint8_t home_version(const City *city)
         if (day->city_plots <= cap.plots && most_trees <= cap.trees_per_kind && pots <= POT_COUNT+cap.pots)
             break;
     }
-    if (i == tiers || highest > BRANCH_LIMIT) return 0;
+    if (highest > BRANCH_LIMIT) return 0;
+    if (i == tiers || highest > MASKED_LOCATIONS) return 'i';
     if (city->sections) return 'g';
     uint8_t needed = location_versions[highest];
     if (needed < 'R' && pending_retry(city)) needed = 'R';
@@ -839,11 +872,73 @@ static unsigned plot_words(uint8_t version)
            (version >= 'Z') + (version >= 'd');
 }
 
+// Whatever stands at (-1,-1) has to be told from the lots and plots that
+// don't exist, which are kept there too. Only one origin fits.
+static int corner(const FirstDay *day)
+{
+    for (int lot = 0; lot < SEAM_LOTS; ++lot)
+        if ((day->seam_lots >> lot) & 1u) return lot+1;
+    for (int plot = 0; plot < EXTRA_PLOTS; ++plot)
+        if (plot_mask_has(day->seam_plots,plot)) return -1-plot;
+    return 0;
+}
+
+static bool write_layout(Stream *s, const City *city, uint8_t version)
+{
+    const FirstDay *day = city->story;
+    uint8_t bytes[16];
+    if (version >= 'i') {
+        put32(bytes,(uint32_t)corner(day));
+        put32(bytes+4,day->outer_campus);
+        put32(bytes+8,city->sections ? (uint32_t)city->boardwalk : 0);
+        return write_bytes(s,bytes,12);
+    }
+    unsigned words = plot_words(version);
+    if (!plot_mask_fits(day->seam_plots,32*words)) return false;
+    if (!words) return true;
+    put64(bytes,day_seam_word(day));
+    put32(bytes+8,(uint32_t)day->seam_plots.words[0]);
+    put32(bytes+12,day->outer_campus);
+    if (!write_bytes(s,bytes,sizeof bytes)) return false;
+    for (unsigned i = 1; i < words; ++i) {
+        put32(bytes,(uint32_t)(day->seam_plots.words[i/2] >> (32*(i%2))));
+        if (!write_bytes(s,bytes,4)) return false;
+    }
+    if (version < 'g') return true;
+    put32(bytes,(uint32_t)city->boardwalk);
+    return write_bytes(s,bytes,4);
+}
+
+static bool read_layout(Stream *s, DayLayout *layout, int *column, uint8_t version)
+{
+    uint8_t bytes[16];
+    if (version >= 'i') {
+        if (!read_bytes(s,bytes,12) || get32(bytes+4) > 1) return false;
+        int at = get_int(bytes);
+        if (at > SEAM_LOTS || at < -EXTRA_PLOTS) return false;
+        if (at > 0) layout->seam_lots = UINT64_C(1) << (at-1);
+        if (at < 0) plot_mask_set(&layout->seam_plots,(unsigned)(-1-at),true);
+        layout->outer_campus = get32(bytes+4) != 0;
+        *column = get_int(bytes+8);
+        return true;
+    }
+    if (!read_bytes(s,bytes,sizeof bytes) || get32(bytes+12) > 1) return false;
+    layout->seam_lots = get64(bytes);
+    layout->seam_plots.words[0] = get32(bytes+8);
+    layout->outer_campus = get32(bytes+12) != 0;
+    for (unsigned i = 1; i < plot_words(version); ++i) {
+        if (!read_bytes(s,bytes,4)) return false;
+        layout->seam_plots.words[i/2] |= (uint64_t)get32(bytes) << (32*(i%2));
+    }
+    if (version < 'g') return true;
+    if (!read_bytes(s,bytes,4)) return false;
+    *column = get_int(bytes);
+    return true;
+}
+
 static bool write_city(Stream *s, const City *city, const uint8_t *story, size_t size, uint8_t version)
 {
     const FirstDay *day = city->story;
-    unsigned words = plot_words(version);
-    if (!plot_mask_fits(day->seam_plots,32*words)) return false;
     size_t base = 4 + (size_t)(day_expansions(day)-day->outer_parcels);
     if (city->count < base) return false;
     size_t first = 0;
@@ -859,23 +954,8 @@ static bool write_city(Stream *s, const City *city, const uint8_t *story, size_t
     put64(header + NEXT_ID, city->next_id);
     put64(header + PARCELS, city->count - base);
     put64(header + RECORDS, city->used - first);
-    if (!write_bytes(s, header, sizeof header) || !write_bytes(s, story, size)) return false;
-    if (words) {
-        uint8_t layout[16];
-        put64(layout,day_seam_word(day));
-        put32(layout+8,(uint32_t)day->seam_plots.words[0]);
-        put32(layout+12,day->outer_campus);
-        if (!write_bytes(s,layout,sizeof layout)) return false;
-        for (unsigned i = 1; i < words; ++i) {
-            put32(layout,(uint32_t)(day->seam_plots.words[i/2] >> (32*(i%2))));
-            if (!write_bytes(s,layout,4)) return false;
-        }
-    }
-    if (version >= 'g') {
-        uint8_t column[4];
-        put32(column,(uint32_t)city->boardwalk);
-        if (!write_bytes(s,column,sizeof column)) return false;
-    }
+    if (!write_bytes(s, header, sizeof header) || !write_bytes(s, story, size) ||
+        !write_layout(s, city, version)) return false;
     if (version >= '4') {
         uint8_t count[8];
         put64(count,city->home_count);
@@ -933,6 +1013,7 @@ static bool write_city(Stream *s, const City *city, const uint8_t *story, size_t
         if (!write_bytes(s,delay,sizeof delay)) return false;
     }
     if (version >= 'O' && !write_festival(s,city)) return false;
+    if (version >= 'h' && !write_rides(s)) return false;
     uint8_t sum[4];
     put32(sum, s->hash);
     return fwrite(sum, 1, sizeof sum, s->file) == sizeof sum && !ferror(s->file);
@@ -960,7 +1041,8 @@ static bool read_extension(Stream *s, City *city, const uint8_t *header, int col
         if (city->expanded_save && (unsigned)p.x < 4 && (unsigned)p.y < 4) return false;
         // The first section has to find the strip in the saved column, given
         // only the sand bought before it. Nothing else may follow it there.
-        bool section = header[3] >= 'g' && p.x == column && p.y >= BOARDWALK_TOP &&
+        // The strip never reaches column 0, which stands for no section.
+        bool section = column && p.x == column && p.y >= BOARDWALK_TOP &&
                        p.y < BOARDWALK_TOP+BOARDWALK_SECTIONS;
         if (!(section ? city_extend_section(city,p) : city_extend(city,p))) return false;
         memcpy(city->parcels[city->count - 1].edits, data + 8, CITY_CELLS);
@@ -970,6 +1052,7 @@ static bool read_extension(Stream *s, City *city, const uint8_t *header, int col
             if (city_obstacle(city,c)) return false;
         }
     }
+    if (header[3] >= 'i' && column != (city->sections ? city->boardwalk : 0)) return false;
     for (uint64_t i = 0; i < records; ++i)
         if (!read_record(s, city)) return false;
     // Install land and all earlier occupants before validating the 2x2 sites
@@ -978,7 +1061,7 @@ static bool read_extension(Stream *s, City *city, const uint8_t *header, int col
         Town town;
         if (!day_town(city->story,&town) || !city_sync_story(city,&town) || !clear_state(city))
             return false;
-        CityHouseLayout layout = city_house_layout(&town);
+        CityLayout layout = city_layout(city,&town);
         for (uint64_t i = 0; i < homes; ++i)
             if (!read_home(s,city,&layout,next)) return false;
         if (header[3] >= '5') {
@@ -991,8 +1074,9 @@ static bool read_extension(Stream *s, City *city, const uint8_t *header, int col
         }
         // Branches and pennants can occupy gaps between household pairs.
         // Validate the shared cursor only after restoring all three arrays.
+        CityProgress progress = city_progress(city);
         for (uint64_t i = 0; i < branches; ++i)
-            if (!read_branch(s,city,&town,next,header[3])) return false;
+            if (!read_branch(s,city,&layout,progress,next,header[3])) return false;
         if (header[3] >= 'A') {
             for (size_t i = 0; i < city->home_count; ++i) {
                 uint8_t data[12];
@@ -1012,6 +1096,7 @@ static bool read_extension(Stream *s, City *city, const uint8_t *header, int col
             if (city->counter_retry != pending_retry(city)) return false;
         }
         if (header[3] >= 'O' && !read_festival(s,city,&town,next,header[3])) return false;
+        if (header[3] >= 'h' && !read_rides(s)) return false;
         if (header[3] >= '4' && (!city_houses_valid(city,&town) || !counters_valid(city) ||
                                  !city_branches_valid(city,&town) || !city_pennants_valid(city,&town) ||
                                  !festival_valid(city) || (homes && next != city->next_id) ||
@@ -1035,7 +1120,7 @@ static City *read_city(FILE *file, uint64_t legacy_seed, bool live)
     bool has_homes = live && !memcmp(header,"BBC",3) &&
                      ((header[3] >= '4' && header[3] <= '9') ||
                       (header[3] >= 'A' && header[3] <= 'Z') ||
-                      (header[3] >= 'a' && header[3] <= 'g'));
+                      (header[3] >= 'a' && header[3] <= 'g') || header[3] == 'i');
     bool boardwalk = has_homes && header[3] >= 'g';
     if (!bbc3 && !has_homes && memcmp(header, live ? "BBC2" : "BBC1", 4)) {
         memcpy(data, header, 4);
@@ -1058,19 +1143,7 @@ static City *read_city(FILE *file, uint64_t legacy_seed, bool live)
     int column = 0;
     bool signed_save = bbc3 || (has_homes && extra);
     if (bbc3 || has_homes) {
-        uint8_t bytes[16];
-        if (!read_bytes(&s,bytes,sizeof bytes) || get32(bytes+12) > 1) return NULL;
-        layout.seam_lots = get64(bytes);
-        layout.seam_plots.words[0] = get32(bytes+8);
-        layout.outer_campus = get32(bytes+12) != 0;
-        for (unsigned i = 1; i < plot_words(header[3]); ++i) {
-            if (!read_bytes(&s,bytes,4)) return NULL;
-            layout.seam_plots.words[i/2] |= (uint64_t)get32(bytes) << (32*(i%2));
-        }
-        if (boardwalk) {
-            if (!read_bytes(&s,bytes,4)) return NULL;
-            column = get_int(bytes);
-        }
+        if (!read_layout(&s,&layout,&column,header[3])) return NULL;
         if (!extra && (layout.seam_lots || plot_mask_any(layout.seam_plots) || layout.outer_campus))
             return NULL;
     }

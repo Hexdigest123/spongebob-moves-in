@@ -193,23 +193,22 @@ const CityBranch *city_suggest_branch(const City *city, int food)
     return choice;
 }
 
-static bool eligible(const City *city, Station station, int number)
+static bool earned(const City *city, CityProgress progress, Station station, int number)
 {
     return branch_target(station,number) && chain_open(city->story,station) &&
            day_housing_status(city->story) == HOUSING_READY &&
-           city_allowance(city_progress(city),station) >= (uint64_t)number;
+           city_allowance(progress,station) >= (uint64_t)number;
 }
 
-static PlaceResult site(const City *city, const Town *town, Station station, Cell at,
-                        int facing, CityId moving, bool indexed)
+static bool eligible(const City *city, Station station, int number)
 {
-    int kind = chain_kind(station);
-    if (kind < 0 || (unsigned)facing > 3 || (facing && !catalog_flippable(kind)) ||
-        (facing > 1 && !catalog_rotatable(kind))) return PLACE_INVALID;
-    Footprint size = oriented(footprints[kind],facing);
-    PlaceResult result = city_dynamic_site(city,town,at,size,moving,indexed);
-    if (result != PLACE_OK) return result;
-    return city_keeps_house_access(city,town,at,size,moving) ? PLACE_OK : PLACE_OCCUPIED;
+    return earned(city,city_progress(city),station,number);
+}
+
+static bool facing_fits(int kind, int facing)
+{
+    return kind >= 0 && (unsigned)facing <= 3 && (!facing || catalog_flippable(kind)) &&
+           (facing <= 1 || catalog_rotatable(kind));
 }
 
 PlaceResult city_branch_check(const City *city, const Town *town, Station station,
@@ -226,7 +225,12 @@ PlaceResult city_branch_check(const City *city, const Town *town, Station statio
         if (city->next_id == UINT64_MAX || number > BRANCH_LIMIT) return PLACE_FULL;
         if (!eligible(city,station,number) || city_numbered(city,station,number)) return PLACE_INVALID;
     }
-    return site(city,town,station,at,facing,moving,false);
+    int kind = chain_kind(station);
+    if (!facing_fits(kind,facing)) return PLACE_INVALID;
+    Footprint size = oriented(footprints[kind],facing);
+    PlaceResult result = city_dynamic_site(city,town,at,size,moving,false);
+    if (result != PLACE_OK) return result;
+    return city_keeps_house_access(city,town,at,size,moving) ? PLACE_OK : PLACE_OCCUPIED;
 }
 
 static void occupy(City *city, const CityBranch *b, CityId id)
@@ -318,21 +322,33 @@ bool city_branch_finish(City *city, CityId id, int price)
     return true;
 }
 
-static bool valid(const City *city, const Town *town, const CityBranch *b, CityId last, bool indexed)
+static bool valid(const City *city, const CityLayout *layout, CityProgress progress,
+                  const CityBranch *b, CityId last, bool indexed)
 {
-    return b->id >= CITY_DYNAMIC && b->id > last && b->id != UINT64_MAX &&
-           !city_address(city,b->id) && !city_pennant_by_id(city,b->id) &&
-           eligible(city,b->station,b->number) &&
-           city_branch_jobs_valid(city,b) &&
-           site(city,town,b->station,b->at,b->facing,indexed ? b->id : 0,indexed) == PLACE_OK;
+    int kind = chain_kind(b->station);
+    if (b->id < CITY_DYNAMIC || b->id <= last || b->id == UINT64_MAX ||
+        city_address(city,b->id) || city_pennant_by_id(city,b->id) ||
+        !earned(city,progress,b->station,b->number) || !city_branch_state_valid(city,b) ||
+        !facing_fits(kind,b->facing)) return false;
+    Footprint size = oriented(footprints[kind],b->facing);
+    CityId id = indexed ? b->id : 0;
+    return city_dynamic_site_in(city,layout,b->at,size,id,indexed) == PLACE_OK &&
+           city_keeps_house_access(city,layout->town,b->at,size,id);
 }
 
-bool city_branch_restore(City *city, const Town *town, CityBranch branch)
+bool city_branch_restore_in(City *city, const CityLayout *layout, CityProgress progress, CityBranch branch)
 {
     if (!city || city->attached || !city_cursor_valid(city)) return false;
     CityId last = city->branch_count ? city->branches[city->branch_count-1].id :
                   city->used ? city->records[city->used-1].id : 0;
-    return valid(city,town,&branch,last,false) && append(city,branch);
+    return valid(city,layout,progress,&branch,last,false) && append(city,branch);
+}
+
+bool city_branch_restore(City *city, const Town *town, CityBranch branch)
+{
+    if (!city_kelp_valid(city,&branch)) return false;
+    CityLayout layout = city_layout(city,town);
+    return city_branch_restore_in(city,&layout,city_progress(city),branch);
 }
 
 bool city_branches_valid(const City *city, const Town *town)
@@ -340,10 +356,14 @@ bool city_branches_valid(const City *city, const Town *town)
     if (!town || !city_cursor_valid(city) || !city->story) return false;
     if (city->branch_count && !city->expanded_save) return false;
     BranchSites building = {0};
+    if (!city->branch_count) return branch_sites_equal(city->story->branch_sites,building);
+    if (!city_kelp_valid(city,NULL)) return false;
+    CityLayout layout = city_layout(city,town);
+    CityProgress progress = city_progress(city);
     CityId last = city->used ? city->records[city->used-1].id : 0;
     for (size_t i = 0; i < city->branch_count; ++i) {
         const CityBranch *b = city->branches+i;
-        if (!valid(city,town,b,last,true)) return false;
+        if (!valid(city,&layout,progress,b,last,true)) return false;
         if (b->construction) branch_site_set(&building,b->station,b->number,true);
         last = b->id;
     }

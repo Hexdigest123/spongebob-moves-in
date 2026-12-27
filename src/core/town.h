@@ -9,7 +9,7 @@
 #define TOWN_SIZE 36
 // Story includes the expanded orchard. Keep Sandbox files within their original limit.
 #define SANDBOX_LIMIT 512
-#define MAX_OBJECTS 640
+#define MAX_OBJECTS 2304
 #define MAX_KINDS 255 // One byte per root in a parcel
 #define SIM_HZ 30
 

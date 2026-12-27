@@ -85,23 +85,24 @@ const char *counter_title(const City *city, int index)
 {
     if (counter_number(index) != 1) return counter_name(index);
     Station station = counter_station(index);
-    for (int n = 2; n <= BRANCH_LIMIT; ++n)
-        if (city_numbered(city,station,n)) return counter_name(index);
+    for (size_t i = 0; i < city_branch_count(city); ++i)
+        if (city->branches[i].station == station) return counter_name(index);
     return chain_name(station);
 }
 
-static CityId open_branch(const City *city, Station station, int number)
+static bool serving(const City *city, const CityBranch *b)
 {
-    const CityBranch *b = city_numbered(city,station,number);
-    return b && !b->construction && !b->opening && chain_open(city->story,station) ? b->id : 0;
+    return b && !b->construction && !b->opening && chain_open(city->story,b->station);
 }
 
 bool counter_open(const City *city)
 {
     // A later location can finish while the second is still a site or awaiting its banner.
-    for (int n = 2; n <= BRANCH_LIMIT; ++n)
-        if (open_branch(city,GRILL,n) || open_branch(city,SHAKE_BAR,n))
+    for (size_t i = 0; i < city_branch_count(city); ++i) {
+        const CityBranch *b = city->branches+i;
+        if ((b->station == GRILL || b->station == SHAKE_BAR) && serving(city,b))
             return day_housing_status(city->story) == HOUSING_READY;
+    }
     return false;
 }
 
@@ -122,27 +123,30 @@ CityId counter_location(const City *city, int index)
     Station station = counter_station(index);
     if (!number || !counter_open(city) || (station == SHAKE_BAR && city->story->kelp_furry != 1))
         return 0;
-    if (number > 1) return open_branch(city,station,number);
+    if (number > 1) {
+        const CityBranch *b = city_numbered(city,station,number);
+        return serving(city,b) ? b->id : 0;
+    }
     if (!chain_open(city->story,station)) return 0;
     Cell at = station == GRILL ? city->story->opening[0] : city->story->lots[legacy[index].lot];
     return city_at(city,at);
 }
 
-static bool matching(const City *city, CounterPortion p)
+bool counter_claims(const CounterPortion *p, const CityHome *h)
 {
-    const CityHome *h = city_address(city,p.fish);
-    return h && h->fish == p.fish && civilian_hungry(h) &&
-           h->wish.food == p.food && h->wish.offer == p.offer && h->wish.served < INT_MAX;
+    return h && p->fish == h->fish && p->food == h->wish.food && p->offer == h->wish.offer &&
+           civilian_hungry(h) && h->wish.served < INT_MAX;
 }
 
 int counter_assigned(const City *city, CityId fish)
 {
-    if (!city || !fish) return 0;
-    for (int i = 0; i < COUNTER_SHOPS; ++i)
-        for (int j = 0; j < COUNTER_SIZE; ++j) {
-            CounterPortion p = city->counters[i][j];
-            if (p.fish == fish && matching(city,p)) return i+1;
-        }
+    const CityHome *h = fish ? city_address(city,fish) : NULL;
+    if (!h || h->fish != fish || !civilian_hungry(h)) return 0;
+    // Only the chain that sells the wish can hold a claim for it.
+    Station station = recipes[h->wish.food].station;
+    for (int n = 1, index; (index = counter_index(station,n)) != 0; ++n)
+        for (int j = 0; j < COUNTER_SIZE; ++j)
+            if (counter_claims(&city->counters[index-1][j],h)) return index;
     return 0;
 }
 
@@ -171,9 +175,12 @@ int counter_held(const City *city, int food)
 {
     int held = 0;
     if (!city || (food != -1 && (unsigned)food >= FOOD_COUNT)) return 0;
-    for (int n = 1; n <= COUNTER_SHOPS; ++n)
-        if (food == -1 || counter_station(n) == recipes[food].station)
-            held += counter_count(city,n,food);
+    if (food == -1) {
+        for (int index = 1; index <= COUNTER_SHOPS; ++index) held += counter_count(city,index,-1);
+        return held;
+    }
+    for (int n = 1, index; (index = counter_index(recipes[food].station,n)) != 0; ++n)
+        held += counter_count(city,index,food);
     return held;
 }
 
@@ -191,30 +198,32 @@ int counter_available(const City *city, int food)
 bool counters_valid(const City *city)
 {
     if (!city || !city->story || (unsigned)city->counter_retry > SIM_HZ) return false;
-    CityId diners[COUNTER_SHOPS*COUNTER_SIZE];
-    int used = 0;
+    int held[FOOD_COUNT] = {0};
     const FirstDay *day = city->story;
     for (int i = 0; i < COUNTER_SHOPS; ++i) {
+        const CounterPortion *shelf = city->counters[i];
+        if (counter_count(city,i+1,-1) && !counter_location(city,i+1)) return false;
         for (int j = 0; j < COUNTER_SIZE; ++j) {
-            CounterPortion p = city->counters[i][j];
+            CounterPortion p = shelf[j];
             if (!p.food) {
                 if (p.fish || p.offer) return false;
                 continue;
             }
-            if (!counter_location(city,i+1) || !counter_accepts(day,i+1,p.food) ||
-                day->kitchen.stock[p.food] < 0 ||
-                day->kitchen.stock[p.food] > city_stock_limit(city,day,p.food)-counter_held(city,p.food))
-                return false;
+            if (!counter_accepts(day,i+1,p.food)) return false;
+            ++held[p.food];
             if (!p.fish) {
                 if (p.offer) return false;
                 continue;
             }
-            if (!matching(city,p)) return false;
-            for (int k = 0; k < used; ++k)
-                if (diners[k] == p.fish) return false;
-            diners[used++] = p.fish;
+            // One portion per diner: the first claim in ID order has to be this one.
+            if (counter_assigned(city,p.fish) != i+1) return false;
+            for (int k = 0; k < j; ++k)
+                if (shelf[k].fish == p.fish) return false;
         }
     }
+    for (int food = 0; food < FOOD_COUNT; ++food)
+        if (held[food] && (day->kitchen.stock[food] < 0 ||
+                           day->kitchen.stock[food] > city_stock_limit(city,day,food)-held[food])) return false;
     return true;
 }
 

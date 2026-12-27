@@ -225,21 +225,29 @@ static const CityBranch *production_branch(const Game *g)
     return b;
 }
 
-GardenStatus garden_status(const Game *g, int page)
+GardenStatus garden_range(const Game *g, int first, int end)
 {
     GardenStatus status = {0};
-    if (g->station != FARM && g->station != POTS) return status;
-    GardenPage range = planting_page(g->station,day_slots(&g->day,g->station),page);
-    if (range.index != page) return status;
-    for (int i = range.first; i < range.end; ++i) {
+    signed char fits[FOOD_COUNT] = {0}; // Ask once per crop, however long the garden is.
+    for (int i = first; i < end; ++i) {
         Job job = g->day.kitchen.jobs[job_slot(g->station,i)];
         if (job.food < 0) ++status.empty;
         else if (job.ticks) {
             if (!status.next_ticks || job.ticks < status.next_ticks) status.next_ticks = job.ticks;
-        } else if (city_batch_fits(g->city,&g->day,job.food)) ++status.ready;
-        else ++status.full;
+        } else {
+            if (!fits[job.food]) fits[job.food] = city_batch_fits(g->city,&g->day,job.food) ? 1 : -1;
+            if (fits[job.food] > 0) ++status.ready;
+            else ++status.full;
+        }
     }
     return status;
+}
+
+GardenStatus garden_status(const Game *g, int page)
+{
+    if (g->station != FARM && g->station != POTS) return (GardenStatus){0};
+    GardenPage range = planting_page(g->station,day_slots(&g->day,g->station),page);
+    return range.index == page ? garden_range(g,range.first,range.end) : (GardenStatus){0};
 }
 
 // Choose once on entry. A crop ripening must never turn the page under the pointer.

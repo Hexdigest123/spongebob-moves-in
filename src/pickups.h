@@ -13,7 +13,7 @@ typedef struct {
 
 // JOB_COUNT covers the originals. Allow every extra address its full queue,
 // plus one rent per resident, for both map targets and reward flights.
-enum { PICKUP_CAPACITY = JOB_COUNT + (BRANCH_LIMIT-1) * STATION_COUNT * BRANCH_JOB_COUNT +
+enum { PICKUP_CAPACITY = JOB_COUNT + BRANCH_SITE_COUNT * BRANCH_JOB_COUNT +
                          RESIDENT_COUNT + CLEAR_JOB_COUNT + TREE_LIMIT };
 typedef struct {
     PickupBurst bursts[PICKUP_CAPACITY];

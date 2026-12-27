@@ -42,14 +42,14 @@ typedef struct {
 } Marker;
 
 // Toast, tray, Build, discovery, activity menu and the worker overflow strip.
-enum { MAX_RESERVED = 6+FIND_COUNT+BRANCH_LIMIT*STATION_COUNT };
+enum { MAX_RESERVED = 6+FIND_COUNT+BRANCH_LIMIT*BRANCH_STRIDE };
 typedef struct {
     Rectangle area;
-    Marker markers[PICKUP_CAPACITY];
     Rectangle reserved[MAX_RESERVED];
     float plate_width[MAX_RESERVED];
     int count, occupied, edge_signs, discovery;
     float radius;
+    Marker markers[PICKUP_CAPACITY]; // Last, so a copy can stop after count.
 } Layout;
 
 static bool clear_of_hud(const Layout *layout, Vector2 p, float radius)
@@ -144,13 +144,13 @@ enum { SCAN_MARGIN = 12, SCAN_PAD = SCAN_MARGIN+1,
 // Keep reservations in their original order: jumping past a sign can
 // leave a different gap if another sign overlaps it. As in grid_cells,
 // include one extra unit for rounding and let raylib test the candidates.
-typedef struct { unsigned char count, index[BIN_SIZE]; } ScanBin;
+typedef struct { uint16_t count, index[BIN_SIZE]; } ScanBin;
 typedef struct {
     int count, end;
-    unsigned char index[MAX_RESERVED];
+    uint16_t index[MAX_RESERVED];
     ScanBin bins[BINS];
 } ScanBand;
-_Static_assert(MAX_RESERVED <= 256, "ScanBand index is too small");
+_Static_assert(MAX_RESERVED <= UINT16_MAX, "ScanBand index is too small");
 
 // view_bounds extends at most half a screen beyond either side.
 static int scan_bin(float x)
@@ -173,12 +173,12 @@ static int scan_bands(const Layout *layout, ScanBand *bands, int rows, float sta
         for (int j = 0; j < layout->occupied; ++j) {
             Rectangle box = layout->reserved[j];
             if (bottom < box.y-SCAN_PAD || top > box.y+box.height+SCAN_PAD) continue;
-            band->index[band->count++] = j;
+            band->index[band->count++] = (uint16_t)j;
             int last = scan_bin(box.x+box.width+SCAN_PAD);
             for (int k = scan_bin(box.x-SCAN_PAD); k <= last; ++k) {
                 ScanBin *bin = &band->bins[k];
                 if (bin->count > BIN_SIZE) continue;
-                if (bin->count < BIN_SIZE) bin->index[bin->count] = j;
+                if (bin->count < BIN_SIZE) bin->index[bin->count] = (uint16_t)j;
                 ++bin->count; // BIN_SIZE+1 switches to the complete list.
             }
         }
@@ -187,16 +187,16 @@ static int scan_bands(const Layout *layout, ScanBand *bands, int rows, float sta
 }
 
 // A crowded bin falls back to its entire band, in the same order.
-static inline const Rectangle *scan_hit(const Layout *layout, const ScanBand *band, Vector2 p)
+static inline const Rectangle *scan_hit(const Layout *layout, const ScanBand *band, Vector2 p, float margin)
 {
     const ScanBin *bin = &band->bins[scan_bin(p.x)];
     bool full = bin->count > BIN_SIZE;
-    const unsigned char *index = full ? band->index : bin->index;
+    const uint16_t *index = full ? band->index : bin->index;
     int n = full ? band->count : bin->count;
     for (int i = 0; i < n; ++i) {
         const Rectangle *b = &layout->reserved[index[i]];
         if (p.y < b->y-SCAN_PAD || p.y > b->y+b->height+SCAN_PAD || p.x > b->x+b->width+SCAN_PAD) continue;
-        if (p.x >= b->x-SCAN_PAD && CheckCollisionCircleRec(p,SCAN_MARGIN,*b)) return b;
+        if (p.x >= b->x-SCAN_PAD && CheckCollisionCircleRec(p,margin,*b)) return b;
     }
     return NULL;
 }
@@ -224,7 +224,7 @@ static int packed_cells(const Layout *layout, Vector2 *cells, int scale)
             for (int y = first; y < band->end; ++y) {
                 if (next[y] > x) continue;
                 Vector2 p = {area.x+SCAN_MARGIN+x/(float)scale,area.y+SCAN_MARGIN+y/(float)scale};
-                const Rectangle *b = scan_hit(layout,band,p);
+                const Rectangle *b = scan_hit(layout,band,p,SCAN_MARGIN);
                 if (b) {
                     // Skip until the left edge of the envelope clears this box.
                     next[y] = (int)((b->x+b->width-area.x)*scale)+1;
@@ -262,6 +262,13 @@ static inline int best_row(const float *next, int rows, int first, int end, floa
     return row;
 }
 
+// The space to leave around signs. Below 17 units of spacing the bubbles are
+// so much smaller, with their rims, shadows and bob, that they can come closer.
+static float sign_margin(float spacing)
+{
+    return fminf(SCAN_MARGIN,spacing*.5f+3.5f);
+}
+
 // At maximum density, advance each scanline directly to the edge of a
 // circle or sign. Prefer narrow gaps before a nearby circle seals them.
 static int gap_cells(const Layout *layout, Vector2 *cells, int steps, bool bottom, float diameter)
@@ -271,7 +278,7 @@ static int gap_cells(const Layout *layout, Vector2 *cells, int steps, bool botto
     enum { MAX_STEPS = 60 };
     if (steps < 1 || steps > MAX_STEPS) return 0;
     float reach[2*MAX_STEPS];
-    float pitch = diameter/steps;
+    float pitch = diameter/steps, margin = sign_margin(diameter);
     reach[steps] = sqrtf(diameter*diameter);
     for (int i = 1; i < steps; ++i) {
         float d = i*pitch;
@@ -296,10 +303,10 @@ static int gap_cells(const Layout *layout, Vector2 *cells, int steps, bool botto
             // Each jump may land inside an earlier reservation.
             const ScanBand *band = &bands[i/BAND_ROWS];
             while (p.x <= right) {
-                const Rectangle *b = scan_hit(layout,band,p);
+                const Rectangle *b = scan_hit(layout,band,p,margin);
                 if (!b) break;
                 float h = fmaxf(0,fmaxf(b->y-p.y,p.y-b->y-b->height));
-                float dx = sqrtf(fmaxf(0,SCAN_MARGIN*SCAN_MARGIN-h*h));
+                float dx = sqrtf(fmaxf(0,margin*margin-h*h));
                 p.x = fmaxf(p.x,b->x+b->width+dx)+.01f;
             }
             next[i] = p.x;
@@ -548,14 +555,18 @@ static int close_up(Layout *layout, Vector2 *cells, float *spacing)
     int need = layout->count-rim;
     // Rows per unit. A tall window only has room for two.
     float fine = fminf(3,(SCAN_ROWS-1)/(layout->area.height-2*SCAN_MARGIN));
-    for (*spacing = 20; *spacing >= 12;) {
+    const float least = 12; // Any closer, and there would be nothing left to click.
+    for (*spacing = 20;;) {
         // The sweeps differ by a few rewards, so try all three if it's close.
         for (int i = 0; i < 3 && street < need && (!i || 1.03f*street >= need); ++i)
             street = gap_cells(layout,cells+rim,(int)((i ? fine : 2)**spacing),i != 1,*spacing+.01f);
-        if (street >= need) break;
-        // Room grows with the square of the spacing. Skip steps that are too wide.
-        float next = *spacing*sqrtf(1.03f*street/need);
-        *spacing = fminf(*spacing-.25f,floorf(4*next)/4);
+        if (street >= need || *spacing <= least) break;
+        // Room grows with the square of the spacing. Skip steps that are too
+        // wide. Far too full, a sweep costs more than the last quarter unit is
+        // worth: signs and edges leave a bit less room, so aim for that.
+        float part = (float)street/need;
+        float next = *spacing*(part > .9f ? sqrtf(1.03f*part) : powf(part,.55f));
+        *spacing = fmaxf(least,fminf(*spacing-.25f,floorf(4*next)/4));
     }
     *toast = (Rectangle){448,y,384,52};
     return rim+street;
@@ -608,6 +619,59 @@ static int retry_street(Layout *layout, Vector2 *grid, Vector2 **cells, int coun
     return count;
 }
 
+// Give each reward in turn the nearest free place, the first in the list if
+// two are equally near. The last place then moves up to fill the gap, so the
+// list stays as short as the search. Buckets spare us from measuring them all.
+static void nearest_places(Layout *layout, const Vector2 *cells, int count, float radius)
+{
+    enum { SIZE = 32, COLUMNS = 2*VIEW_W/SIZE, ROWS = 4*VIEW_H/3/SIZE, NONE = UINT16_MAX };
+    _Static_assert(2*PICKUP_CAPACITY < NONE, "Places need a wider index");
+    static uint16_t head[ROWS][COLUMNS], next[2*PICKUP_CAPACITY];
+    static uint16_t list[2*PICKUP_CAPACITY], order[2*PICKUP_CAPACITY]; // Cell by position and back.
+    Rectangle view = view_bounds();
+    memset(head,0xff,sizeof head);
+#define BUCKET(v,edge,n) (int)fmaxf(0,fminf((n)-1,((v)-(edge))/SIZE))
+    for (int i = 0; i < count; ++i) {
+        uint16_t *first = &head[BUCKET(cells[i].y,view.y,ROWS)][BUCKET(cells[i].x,view.x,COLUMNS)];
+        next[i] = *first;
+        *first = list[i] = order[i] = (uint16_t)i;
+    }
+    for (int i = 0; i < layout->count; ++i) {
+        Marker *m = &layout->markers[i];
+        int row = BUCKET(m->target.y,view.y,ROWS), column = BUCKET(m->target.x,view.x,COLUMNS);
+        uint16_t *best = NULL;
+        float nearest = INFINITY;
+        // Nothing in ring n is closer than n-1 whole buckets.
+        for (int ring = 0; ring < COLUMNS && nearest >= (float)SIZE*SIZE*(ring-1)*(ring-1); ++ring)
+            for (int y = row-ring; y <= row+ring; ++y) {
+                if (y < 0 || y >= ROWS) continue;
+                bool edge = y == row-ring || y == row+ring;
+                for (int x = column-ring; x <= column+ring; x += edge || !ring ? 1 : 2*ring) {
+                    if (x < 0 || x >= COLUMNS) continue;
+                    for (uint16_t *at = &head[y][x]; *at != NONE; at = &next[*at]) {
+                        float distance = distance_squared(m->target,cells[*at]);
+                        if (distance > nearest || (distance == nearest && order[*at] > order[*best])) continue;
+                        nearest = distance;
+                        best = at;
+                    }
+                }
+            }
+        int cell = *best, place = order[cell], last = list[--count];
+        *best = next[cell];
+        list[place] = (uint16_t)last;
+        order[last] = (uint16_t)place;
+        m->center = cells[cell];
+        // Only the street closes up. The rim always has room for a radius of 5.
+        m->radius = fminf(m->radius,CheckCollisionPointRec(m->center,layout->area) ? radius : 5);
+    }
+#undef BUCKET
+}
+
+static void copy_layout(Layout *to, const Layout *from)
+{
+    memcpy(to,from,offsetof(Layout,markers)+from->count*sizeof *from->markers);
+}
+
 static void place_markers(Layout *layout)
 {
     if (!layout->count) return;
@@ -631,8 +695,11 @@ static void place_markers(Layout *layout)
     // Keep the existing square grid whenever it fits. In a crowded town
     // with an activity menu open, offset alternate rows by one radius:
     // the circles remain two radii apart with a shorter vertical step.
+    // The UI thread alone lays out pickups. Keep its buffers off the stack:
+    // a full city can have thousands of rewards.
     enum { MAX_CELLS = 2*PICKUP_CAPACITY };
-    Vector2 grid[MAX_CELLS], *cells = grid;
+    static Vector2 grid[MAX_CELLS], street[MAX_CELLS];
+    Vector2 *cells = grid;
     int count = 0;
     bool stagger = false;
     for (;;) {
@@ -644,37 +711,22 @@ static void place_markers(Layout *layout)
     // See first if full spacing can hold them all. If so, look for a layout
     // that leaves more of the notices alone. Otherwise close up right away.
     float radius = r-7;
-    Vector2 street[MAX_CELLS];
     if (count < layout->count) count = shift_grid(layout,grid,&cells,count);
     if (count < layout->count) {
-        Layout tight = *layout;
+        static Layout tight;
+        copy_layout(&tight,layout);
         float spacing;
         int most = close_up(&tight,street,&spacing);
         if (spacing == 20) count = retry_street(layout,grid,&cells,count);
         if (count < layout->count) {
-            *layout = tight;
+            copy_layout(layout,&tight);
             cells = street;
             count = most;
             radius = spacing/2-5;
         }
     }
     if (count < layout->count) layout->count = count;
-    for (int i = 0; i < layout->count; ++i) {
-        Marker *m = &layout->markers[i];
-        int best = 0;
-        float nearest = distance_squared(m->target,cells[0]);
-        for (int j = 1; j < count; ++j) {
-            float distance = distance_squared(m->target,cells[j]);
-            if (distance < nearest) {
-                nearest = distance;
-                best = j;
-            }
-        }
-        m->center = cells[best];
-        // Only the street closes up. The rim always has room for a radius of 5.
-        m->radius = fminf(m->radius,CheckCollisionPointRec(m->center,layout->area) ? radius : 5);
-        cells[best] = cells[--count];
-    }
+    nearest_places(layout,cells,count,radius);
 }
 
 static void add_marker(Layout *layout, Vector2 source, Vector2 target, ActionType type, int slot, int food)
@@ -949,7 +1001,7 @@ static bool same_geometry(const PlacementCache *cache, const Layout *layout)
 
 static void place_cached(Layout *layout)
 {
-    static _Thread_local PlacementCache last;
+    static PlacementCache last;
     if (!layout->count) return;
     if (same_geometry(&last,layout)) {
         layout->count = last.placed;
@@ -1009,7 +1061,8 @@ int pickup_targets(Ui *ui, Rectangle bounds[PICKUP_CAPACITY])
 
 int pickup_layout(Ui *ui, Rectangle bounds[PICKUP_CAPACITY], PickupHud *hud)
 {
-    Layout layout = {0};
+    static Layout layout;
+    memset(&layout,0,offsetof(Layout,markers));
     gather_markers(&layout,ui);
     place_cached(&layout);
     if (hud) {

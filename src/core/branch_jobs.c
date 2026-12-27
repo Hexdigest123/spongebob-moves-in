@@ -89,7 +89,7 @@ static bool branch_recipe(const FirstDay *day, int food)
     return day_recipe(day,food) && (!gift_item(food) || day_built(day,FIRST_POT));
 }
 
-static bool jobs_valid(const FirstDay *day, const CityBranch *b, const City *city)
+static bool state_valid(const FirstDay *day, const CityBranch *b)
 {
     if (!day || !b) return false;
     int duration = branch_duration(b->station);
@@ -111,8 +111,13 @@ static bool jobs_valid(const FirstDay *day, const CityBranch *b, const City *cit
             !branch_recipe(day,job.food) || job.ticks < 0 ||
             job.ticks > day_recipe_ticks(day,job.food)) return false;
     }
-    // Match Story's kelp accounting, including ready batches. During restore
-    // the candidate has yet to join the city's list; live jobs count once.
+    return true;
+}
+
+// Match Story's kelp accounting, including ready batches. During restore
+// the candidate has yet to join the city's list; live jobs count once.
+static bool kelp_valid(const FirstDay *day, const City *city, const CityBranch *b)
+{
     const Kitchen *k = &day->kitchen;
     if (day->kelp_harvests < 0 || day->shakes_made < 0 || day->shakes_served < 0 ||
         (int64_t)k->stock[KELP_SHAKE]+counter_held(city,KELP_SHAKE)+day->shakes_served > day->shakes_made)
@@ -121,20 +126,25 @@ static bool jobs_valid(const FirstDay *day, const CityBranch *b, const City *cit
                    (int64_t)day->shakes_made * recipes[KELP_SHAKE].needs[FOOD_KELP] +
                    ((int64_t)k->stock[KELP_FRIES]+counter_held(city,KELP_FRIES)) *
                        recipes[KELP_FRIES].needs[FOOD_KELP] +
-                   kelp_reserved(k->jobs,JOB_COUNT) + kelp_reserved(b->jobs,BRANCH_JOB_COUNT);
+                   kelp_reserved(k->jobs,JOB_COUNT) + (b ? kelp_reserved(b->jobs,BRANCH_JOB_COUNT) : 0);
     for (size_t i = 0; i < city_branch_count(city); ++i) {
         const CityBranch *other = &city->branches[i];
-        if (other->id != b->id) used += kelp_reserved(other->jobs,BRANCH_JOB_COUNT);
+        if (!b || other->id != b->id) used += kelp_reserved(other->jobs,BRANCH_JOB_COUNT);
     }
     return used <= (int64_t)day->kelp_harvests * recipes[FOOD_KELP].yield;
 }
 
 bool branch_jobs_valid(const FirstDay *day, const CityBranch *b)
 {
-    return jobs_valid(day,b,NULL);
+    return state_valid(day,b) && kelp_valid(day,NULL,b);
 }
 
-bool city_branch_jobs_valid(const City *city, const CityBranch *b)
+bool city_kelp_valid(const City *city, const CityBranch *extra)
+{
+    return city && city->story && kelp_valid(city->story,city,extra);
+}
+
+bool city_branch_state_valid(const City *city, const CityBranch *b)
 {
     if (!city || !b) return false;
     // Purchases and restores append in ID order. A move or job preview keeps
@@ -150,7 +160,12 @@ bool city_branch_jobs_valid(const City *city, const CityBranch *b)
         if (other->id > b->id || other->number != next || next >= BRANCH_LIMIT) return false;
         ++next;
     }
-    return b->number == next && jobs_valid(city->story,b,city);
+    return b->number == next && state_valid(city->story,b);
+}
+
+bool city_branch_jobs_valid(const City *city, const CityBranch *b)
+{
+    return city_branch_state_valid(city,b) && city_kelp_valid(city,b);
 }
 
 bool city_upgrade(City *city, FirstDay *day, Station station)

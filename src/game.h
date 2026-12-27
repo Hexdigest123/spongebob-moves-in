@@ -424,6 +424,7 @@ static inline uint64_t empty_planting_slots(const FirstDay *day, Station station
 }
 
 GardenStatus garden_status(const Game *g, int page);
+GardenStatus garden_range(const Game *g, int first, int end); // Beds of the selected station, end excluded.
 bool planting_current(const Game *g);
 int planting_room(const Game *g, int food);
 

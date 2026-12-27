@@ -1328,15 +1328,18 @@ static void edge_clearance(void)
     viewport_fit(640,360);
 }
 
-// Once full spacing runs out, the whole street closes up evenly. Ask for more
-// rewards than any town can have, with signs in the street and on the rail.
+// Once full spacing runs out, the whole street closes up evenly, with signs in
+// the street and on the rail. The smallest view has 2,304 tiles, and even a
+// ripe grower only asks for one place. Then try more rewards than that.
 static void closed_street(void)
 {
     const int screens[][2] = {{640,360},{640,480},{853,480},{2560,720}};
-    for (size_t s = 0; s < sizeof screens/sizeof *screens; ++s) {
+    for (size_t pass = 0; pass < 2*sizeof screens/sizeof *screens; ++pass) {
+        size_t s = pass/2;
+        bool packed = pass%2;
         viewport_fit(screens[s][0],screens[s][1]);
         Rectangle v = view_bounds(), sign = {884,v.y+4,40,34};
-        Layout l = {.count=PICKUP_CAPACITY,.occupied=5,.discovery=3,.edge_signs=1};
+        Layout l = {.count=packed ? 2700 : 1600,.occupied=5,.discovery=3,.edge_signs=1};
         l.reserved[0] = (Rectangle){262,v.y+110,756,52};
         l.reserved[2] = (Rectangle){1117-v.x,561-v.y,126,126};
         l.reserved[3] = discovery_box(false);
@@ -1348,14 +1351,18 @@ static void closed_street(void)
         float spacing;
         int n = close_up(&l,cells,&spacing);
         // The tall and the wide window still have room at full spacing.
-        CHECK(n >= l.count && (s%2 ? spacing == 20 : spacing >= 17 && spacing < 20));
+        CHECK(n >= l.count);
+        if (!packed) CHECK(s%2 ? spacing == 20 : spacing >= 17 && spacing < 20);
+        else CHECK(s == 3 ? spacing == 20 : s == 1 ? spacing >= 17 : spacing > 13);
         CHECK(l.reserved[0].x == 448 && l.reserved[0].y == v.y+110 && l.reserved[0].width == 384);
         Rectangle board = discovery_box(true);
         CHECK(!memcmp(&l.reserved[3],&board,sizeof board));
         for (int i = 0; i < n; ++i) {
             Vector2 p = cells[i];
             CHECK(p.x-12 >= v.x && p.x+12 <= VIEW_W-v.x && p.y-12 >= v.y && p.y+12 <= VIEW_H-v.y);
-            for (int j = 0; j < l.occupied; ++j) CHECK(!CheckCollisionCircleRec(p,12,l.reserved[j]));
+            // The small bubbles of a packed street come closer to signs, but never touch one.
+            float margin = p.y < v.y+96 || p.y > 576-v.y ? 12 : fminf(12,spacing/2+3.5f);
+            for (int j = 0; j < l.occupied; ++j) CHECK(!CheckCollisionCircleRec(p,margin,l.reserved[j]));
             CHECK(!CheckCollisionCircleRec(p,12,sign));
             if (p.y < v.y+96 || p.y > 576-v.y) check_hud_edges(v,p,12);
             for (int j = 0; j < i; ++j) CHECK(!CheckCollisionCircles(p,spacing/2,cells[j],spacing/2));
@@ -1390,6 +1397,7 @@ static void check_sweep(const Layout *l, int steps, bool bottom, float diameter)
     int count = gap_cells(l,cells,steps,bottom,diameter);
     CHECK(count > 40 && count < l->count);
     float pitch = diameter/steps, dy = bottom ? -pitch : pitch;
+    float margin = diameter < 17 ? diameter/2+3.5f : 12; // Around signs, not at the edges.
     Rectangle a = l->area;
     float y = bottom ? a.y+a.height-12 : a.y+12, right = a.x+a.width-12;
     int rows = (int)((a.height-24)/pitch)+1;
@@ -1400,9 +1408,9 @@ static void check_sweep(const Layout *l, int steps, bool bottom, float diameter)
             Vector2 p = {next[i],y+i*dy};
             for (int j = 0; j < l->occupied && p.x <= right; ++j) {
                 Rectangle b = l->reserved[j];
-                if (!CheckCollisionCircleRec(p,12,b)) continue;
+                if (!CheckCollisionCircleRec(p,margin,b)) continue;
                 float h = fmaxf(0,fmaxf(b.y-p.y,p.y-b.y-b.height));
-                p.x = fmaxf(p.x,b.x+b.width+sqrtf(fmaxf(0,144-h*h)))+.01f;
+                p.x = fmaxf(p.x,b.x+b.width+sqrtf(fmaxf(0,margin*margin-h*h)))+.01f;
                 j = -1; // A jump can land on an earlier sign.
             }
             next[i] = p.x;
@@ -1439,25 +1447,67 @@ static void sweep_edges(void)
     ScanBand band;
     CHECK(scan_bands(&l,&band,BAND_ROWS,120,1) == 1);
     CHECK(band.bins[scan_bin(-44)].count > BIN_SIZE);
-    CHECK(scan_hit(&l,&band,(Vector2){-44,140}) == &l.reserved[BIN_SIZE]);
-    CHECK(scan_hit(&l,&band,(Vector2){-44,125}) == &l.reserved[0]);
-    CHECK(!scan_hit(&l,&band,(Vector2){-635,140}));
-    CHECK(!scan_hit(&l,&band,(Vector2){1919,140}));
+    CHECK(scan_hit(&l,&band,(Vector2){-44,140},12) == &l.reserved[BIN_SIZE]);
+    CHECK(scan_hit(&l,&band,(Vector2){-44,125},12) == &l.reserved[0]);
+    CHECK(!scan_hit(&l,&band,(Vector2){-635,140},12));
+    CHECK(!scan_hit(&l,&band,(Vector2){1919,140},12));
     for (int i = 0; i < 2; ++i) {
         check_sweep(&l,40,i,20.01f);
         check_sweep(&l,60,i,20.01f);
         check_sweep(&l,38,i,19.01f);
+        check_sweep(&l,29,i,14.51f);
+        check_sweep(&l,24,i,12.01f);
     }
+}
+
+// The buckets must choose the same place as a search through the whole list,
+// also where several are equally near, all near ones are gone or a reward
+// belongs to a shop outside the view.
+static void nearest_match(void)
+{
+    static Layout l;
+    static Vector2 cells[2*PICKUP_CAPACITY], left[2*PICKUP_CAPACITY];
+    unsigned seed = 594;
+    for (int pass = 0; pass < 24; ++pass) {
+        viewport_fit(pass%3 ? 640 : 1280,pass%3 == 1 ? 480 : 360);
+        Rectangle v = view_bounds();
+        int count = pass < 2 ? pass+1 : 150*pass, wanted = pass%2 ? count : count-count/7;
+        for (int i = 0; i < count; ++i) {
+            seed = seed*1103515245+12345;
+            // Half of them share a grid, so many distances are the same.
+            float x = seed>>8&1023, y = seed>>18&511;
+            if (pass%2) x = floorf(x/16)*16, y = floorf(y/16)*16;
+            cells[i] = left[i] = (Vector2){v.x+x*v.width/1024,v.y+y*v.height/512};
+        }
+        l = (Layout){.area=v,.count=wanted};
+        for (int i = 0; i < wanted; ++i) {
+            seed = seed*1103515245+12345;
+            // Send every other pass to one corner. Its places soon run out.
+            float x = (float)(seed>>8&1023)*(pass%4 < 2 ? 1.5f : .2f)-100, y = (float)(seed>>18&511)*1.5f-100;
+            l.markers[i] = (Marker){.target={v.x+x,v.y+y},.radius=20};
+        }
+        nearest_places(&l,cells,count,7);
+        for (int i = 0, n = count; i < wanted; ++i) {
+            int best = 0;
+            for (int j = 1; j < n; ++j)
+                if (distance_squared(l.markers[i].target,left[j]) < distance_squared(l.markers[i].target,left[best]))
+                    best = j;
+            CHECK(l.markers[i].center.x == left[best].x && l.markers[i].center.y == left[best].y);
+            left[best] = left[--n];
+        }
+    }
+    viewport_fit(640,360);
 }
 
 static void placement_reuse(void)
 {
     // Leave a narrow strip at the right edge, even on the last sweep.
+    enum { REWARDS = 120, TAIL = REWARDS-1 };
     viewport_fit(640,360);
     Layout l = {.area={1200,0,80,30},.reserved={{262,110,756,52},{0},{0},{0,0,1248,720}},
                 .plate_width={0,0,0,1246},.occupied=4,.radius=24};
-    for (int i = 0; i < 80; ++i)
-        add_marker(&l,(Vector2){10,10},(Vector2){1264,100+i},ACT_COLLECT,i,LETTUCE);
+    for (int i = 0; i < REWARDS; ++i)
+        add_marker(&l,(Vector2){10,10},(Vector2){1264,100+i%80},ACT_COLLECT,i,LETTUCE);
     int n = check_placement(&l,false);
     CHECK(n > 0 && n < l.count);
     // Another town may have different rewards at the same targets.
@@ -1466,11 +1516,11 @@ static void placement_reuse(void)
     l.markers[0].food = PATTY;
     check_placement(&l,true);
     // Compare the entire request, including the truncated tail, at full precision.
-    l.markers[79].target.x = nextafterf(l.markers[79].target.x,INFINITY);
+    l.markers[TAIL].target.x = nextafterf(l.markers[TAIL].target.x,INFINITY);
     check_placement(&l,false);
-    l.markers[79].target.y = nextafterf(l.markers[79].target.y,INFINITY);
+    l.markers[TAIL].target.y = nextafterf(l.markers[TAIL].target.y,INFINITY);
     check_placement(&l,false);
-    l.markers[79].radius -= 1;
+    l.markers[TAIL].radius -= 1;
     check_placement(&l,false);
     l.plate_width[3] += 1;
     check_placement(&l,false);
@@ -2627,8 +2677,7 @@ static void pot_pickups(int homes, int meals, int pots, int limit)
     }
     city->homes[0].wish.served = meals;
     grower_limits(city,d,2*pots,4*pots,pots);
-    CHECK(POT_LIMIT == 72 && LOT_COUNT == 121 && JOB_COUNT == 270);
-    CHECK(pot_lot(72) == -1 && job_slot(POTS,72) == -1 && job_slot(FARM,144) == -1);
+    CHECK(pot_lot(POT_LIMIT) == -1 && job_slot(POTS,POT_LIMIT) == -1 && job_slot(FARM,PLOT_COUNT+CITY_PLOTS) == -1);
     int width = pots == 48 ? 7 : 6;
     for (int i = 0; i < pots; ++i) {
         Object pot = {FLOWER_POT,20+i%width,20+i/width};
@@ -3859,6 +3908,7 @@ int main(void)
     edge_clearance();
     closed_street();
     sweep_edges();
+    nearest_match();
     placement_reuse();
     seven_pickups((SevenTown){7,72,36,144,162,530,216,390,3327,false});
     seven_pickups((SevenTown){7,84,42,168,180,572,252,450,3381,false});

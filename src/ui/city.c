@@ -49,7 +49,6 @@ const char *garden_goal(const Game *g)
 
 static const char *goal_name(CityMilestone m)
 {
-    if (m.locations > BRANCH_LIMIT) return TextFormat("%" PRIu64 " of each shop (preview)",m.locations);
     if (m.station == STATION_COUNT) return TextFormat("%" PRIu64 " of each shop",m.locations);
     return TextFormat("%s 2",chain_name(m.station));
 }
@@ -68,21 +67,25 @@ static void milestones(const Ui *ui, CityProgress p)
 {
     if (!ui->draw) return;
     CityMilestone next = city_milestone(p,0), later = city_milestone(p,1);
+    bool full = next.locations > BRANCH_LIMIT;
     strip(ui,166,68,false);
-    if (next.locations <= BRANCH_LIMIT) {
-        label(ui,TextFormat("Next: %s",goal_name(next)),311,183,336,25,UI_AQUA);
-        label(ui,goal_gains(next,p),311,215,345,28,UI_CREAM);
-    } else {
-        label(ui,"Future expansion",311,183,336,25,UI_AQUA);
-        label(ui,goal_name(next),311,215,345,28,UI_CREAM);
-    }
+    label(ui,full ? "Town limit reached!" : TextFormat("Next: %s",goal_name(next)),311,183,336,25,UI_AQUA);
+    label(ui,full ? TextFormat("%d of each shop",BRANCH_LIMIT) : goal_gains(next,p),311,215,345,28,UI_CREAM);
+    // The pattern goes on, but the town doesn't. Leave the last goal up.
+    if (full) next.goal = chain_goal(FRUIT,BRANCH_LIMIT);
     meter(ui,661,p.homes,next.goal.homes,"Occupied homes");
     meter(ui,990,p.meals,next.goal.meals,"Civilian meals");
-    bool preview = later.locations > BRANCH_LIMIT;
-    label(ui,TextFormat("Then: %s",goal_name(later)),377,preview ? 257 : 247,506,22,UI_CREAM);
-    if (!preview) label(ui,goal_gains(later,next.goal),377,270,506,22,UI_CREAM);
-    label(ui,TextFormat("%" PRIu64 " occupied homes   /   %" PRIu64 " civilian meals",
-          later.goal.homes,later.goal.meals),377,preview ? 283 : 293,506,22,UI_CREAM);
+    if (later.locations <= BRANCH_LIMIT) {
+        label(ui,TextFormat("Then: %s",goal_name(later)),377,247,506,22,UI_CREAM);
+        label(ui,goal_gains(later,next.goal),377,270,506,22,UI_CREAM);
+        label(ui,TextFormat("%" PRIu64 " occupied homes   /   %" PRIu64 " civilian meals",
+              later.goal.homes,later.goal.meals),377,293,506,22,UI_CREAM);
+    } else {
+        label(ui,TextFormat("%s holds up to %d of each shop,",full ? "A town" : "That's the last goal. A town",
+                            BRANCH_LIMIT),377,257,506,22,UI_CREAM);
+        label(ui,TextFormat("%d plots, %d trees and %d pots.",PLOT_COUNT+CITY_PLOTS,TREE_LIMIT,POT_LIMIT),
+              377,283,506,22,UI_CREAM);
+    }
     const Game *g = ui->game;
     int plots = day_slots(&g->day,FARM), story = day_plot_limit(&g->day), extra = city_plot_allowance(p);
     int price = city_plot_price(g->city,&g->day), wishes = day_next_plot_wishes(&g->day);
@@ -158,10 +161,10 @@ static void growth_row(Ui *ui, Station s, CityProgress p, float y)
             label(ui,TextFormat("%d building",built-open),505,y+12,158,21,UI_HONEY);
         } else label(ui,open ? TextFormat("%d open",open) : "Original needed",505,y,158,23,
                      open ? UI_KELP : UI_HONEY);
-        bool future = allowed > BRANCH_LIMIT;
-        label(ui,TextFormat("%d allowed",future ? BRANCH_LIMIT : (int)allowed),
-              662,y-(future ? 12 : 0),142,24,allowed > 1 ? UI_HONEY : UI_CREAM);
-        if (future) label(ui,TextFormat("%d+ preview",BRANCH_LIMIT+1),662,y+13,142,20,UI_AQUA);
+        bool full = allowed >= BRANCH_LIMIT;
+        label(ui,TextFormat("%d allowed",full ? BRANCH_LIMIT : (int)allowed),
+              662,y-(full ? 12 : 0),142,24,allowed > 1 ? UI_HONEY : UI_CREAM);
+        if (full) label(ui,"Town limit",662,y+13,142,20,UI_AQUA);
         if (offer) {
             Footprint f = footprints[kind];
             label(ui,TextFormat("%d coins / %s",price,branch_capacity_label(s)),
@@ -179,8 +182,8 @@ static void growth_row(Ui *ui, Station s, CityProgress p, float y)
                   858,y-13,222,21,UI_AQUA);
             label(ui,TextFormat("%" PRIu64 "/%" PRIu64 " meals",p.meals,target.meals),858,y+12,222,21,UI_CREAM);
         } else {
-            label(ui,TextFormat("Preview: %" PRIu64 " homes",target.homes),858,y-13,222,21,UI_AQUA);
-            label(ui,TextFormat("%" PRIu64 " meals",target.meals),858,y+12,222,21,UI_CREAM);
+            label(ui,TextFormat("All %d built!",built),858,y-13,222,21,UI_AQUA);
+            label(ui,"No room for more",858,y+12,222,21,UI_CREAM);
         }
     }
     if (offer)

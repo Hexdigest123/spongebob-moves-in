@@ -16,6 +16,10 @@ static inline bool orchard_only(int food) { return food == LEMON || food == FOOD
 static inline bool gift_item(int food) { return food == BOUQUET || food == CAPSIZE; }
 typedef enum { FARM, GRILL, OVEN, HOME_KITCHEN, FRUIT, JUICER, CHUM_MILL, CHUM_GRILL, SHAKE_BAR,
                FREEZER, POTS, FLORIST, PERFUMERY, STATION_COUNT } Station;
+// The one limit on a growing city: addresses per chain, original included. Every
+// step adds an address, twelve plots, six trees of each kind and six pots. It only
+// sizes arrays, BBCi stores any number. Story IDs leave room for 60 addresses.
+enum { CITY_LOCATIONS = 50 };
 // Saved slot IDs stay fixed; later grower steps append a plot run then a pot run.
 enum { START_PLOTS = 3, START_JOBS = 8, PLOT_COUNT = 12,
        GRILL_COUNT = 6, OVEN_COUNT = 6, FRUIT_COUNT = 2, JUICER_COUNT = 2,
@@ -25,7 +29,7 @@ enum { START_PLOTS = 3, START_JOBS = 8, PLOT_COUNT = 12,
        STORY_JOBS = PLOT_COUNT + GRILL_COUNT + OVEN_COUNT + HOME_COUNT + FRUIT_COUNT + JUICER_COUNT +
                     MILL_COUNT + CHUM_GRILL_COUNT + LEVEL_JOB_COUNT + SHAKE_COUNT + FREEZER_COUNT +
                     POT_COUNT + 2 * GIFT_SLOTS,
-       CITY_GROWER_STEPS = 11,
+       CITY_GROWER_STEPS = CITY_LOCATIONS - 1,
        CITY_PLOT_STEP = 12, CITY_PLOTS = CITY_GROWER_STEPS * CITY_PLOT_STEP,
        CITY_POT_STEP = 6, CITY_POTS = CITY_GROWER_STEPS * CITY_POT_STEP, POT_LIMIT = POT_COUNT + CITY_POTS,
        JOB_COUNT = STORY_JOBS + CITY_PLOTS + CITY_POTS };

@@ -30,7 +30,7 @@ enum { PLOT_OFFER = LOT_COUNT, STORY_EXTRA_PLOTS = PLOT_COUNT - START_PLOTS,
 enum { GRILL_BUILDER = LOT_COUNT+1, SHAKE_BUILDER, OVEN_BUILDER, FRUIT_BUILDER,
        JUICE_BUILDER, ICE_BUILDER, FLOWER_BUILDER, PERFUME_BUILDER };
 // Branch masks are transient. Bit zero always names Grill 2, even if LOT_COUNT grows.
-enum { BRANCH_LIMIT = 12, // Includes the original Story shop.
+enum { BRANCH_LIMIT = CITY_LOCATIONS, // Includes the original Story shop.
        BRANCH_STRIDE = PERFUME_BUILDER-GRILL_BUILDER+1,
        BRANCH_SITE_COUNT = (BRANCH_LIMIT-1)*BRANCH_STRIDE,
        BRANCH_SITE_WORDS = (BRANCH_SITE_COUNT+31)/32 };
@@ -474,6 +474,7 @@ int pot_lot(int ordinal); // zero-based pot ordinal to permanent lot ID, -1 if i
 int day_pot_at(const FirstDay *day, Cell cell); // zero-based pot ordinal, -1 if absent
 int day_lights(const FirstDay *day);
 int day_trees(const FirstDay *day, int kind); // -1 counts all trees
+bool day_grows(const FirstDay *day, int kind); // At least one tree, without counting them.
 int day_tree_limit(const FirstDay *day, int kind); // Story milestones only
 bool city_orchard(const FirstDay *day); // At least one kind exceeds the Story cap.
 int day_tree_at(const FirstDay *day, Cell cell); // stable tree slot, -1 if absent

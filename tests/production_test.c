@@ -11,8 +11,16 @@
     } \
 } while (0)
 
+// Every later step adds twelve plots and then six pots, so 18 numbers.
+static int later_slot(Station s, int i)
+{
+    int size = s == FARM ? 12 : 6, n = i-12*size;
+    return (s == FARM ? 270 : 282) + 18*(n/size) + n%size;
+}
+
 static void saved_slots(void)
 {
+    // Saves name each of these, through twelve locations per chain.
     const int slots[][144] = {
         [FARM] = {0, 1, 2, 8, 9, 10, 11, 12, 13, 14, 15, 16,
                   72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83,
@@ -44,26 +52,29 @@ static void saved_slots(void)
         [FLORIST] = {58, 59, 60, 61, 62, 63, 64},
         [PERFUMERY] = {65, 66, 67, 68, 69, 70, 71},
     };
-    const int counts[] = {144, 7, 7, 6, 3, 3, 2, 3, 2, 7, 72, 7, 7};
+    const int saved[] = {144, 7, 7, 6, 3, 3, 2, 3, 2, 7, 72, 7, 7};
+    const int plots = 12*CITY_LOCATIONS, pots = 6*CITY_LOCATIONS;
+    const int counts[] = {plots, 7, 7, 6, 3, 3, 2, 3, 2, 7, pots, 7, 7};
     const int foods[] = {LETTUCE, PATTY, BUN, JELLIED_TOAST, APPLE, ORANGE_JUICE,
                          CHUM_CHUNKS, CHUM_PATTY, KELP_SHAKE, SEA_SALT, SEA_FLOWER, BOUQUET, CAPSIZE};
     Kitchen k;
     kitchen_init(&k);
     k.stock[TOAST] = HOME_COUNT;
-    k.coins = 256 + 7*8 + 72*20 + 132*3;
+    k.coins = 256 + 7*8 + pots*20 + (plots-12)*3;
     k.stock[SEA_FLOWER] = 49;
     k.stock[CUP_CORAL] = 14;
     k.stock[CHUM_CHUNKS] = 3;
     k.stock[FOOD_ORANGE] = 12;
     k.stock[FOOD_KELP] = 4;
-    CHECK(CITY_GROWER_STEPS == 11 && CITY_PLOTS == 132 && CITY_POTS == 66);
-    CHECK(STORY_JOBS == 72 && JOB_COUNT == 270);
+    CHECK(CITY_LOCATIONS >= 24 && CITY_GROWER_STEPS == CITY_LOCATIONS-1);
+    CHECK(CITY_PLOTS == plots-12 && CITY_POTS == pots-6 && POT_LIMIT == pots);
+    CHECK(STORY_JOBS == 72 && JOB_COUNT == 72+18*(CITY_LOCATIONS-1));
     for (Station s = FARM; s < STATION_COUNT; ++s) {
         CHECK(job_slot(s, -1) == -1 && job_slot(s, counts[s]) == -1);
         CHECK(job_slot(s,INT_MAX) == -1 && job_slot(s,INT_MIN) == -1);
         for (int i = 0; i < counts[s]; ++i) {
             int slot = job_slot(s, i);
-            CHECK(slot == slots[s][i] && job_station(slot) == s);
+            CHECK(slot == (i < saved[s] ? slots[s][i] : later_slot(s,i)) && job_station(slot) == s);
             int ordinal = -1;
             CHECK(job_address(slot,&ordinal) == s && ordinal == i);
             CHECK(kitchen_start(&k, slot, foods[s]));
@@ -94,14 +105,15 @@ static void saved_slots(void)
         if (i == 245) CHECK(k.stock[LETTUCE] == 265 && k.stock[SEA_FLOWER] == 60);
         if (i == 251) CHECK(k.stock[LETTUCE] == 265 && k.stock[SEA_FLOWER] == 66);
         if (i == 263) CHECK(k.stock[LETTUCE] == 289 && k.stock[SEA_FLOWER] == 66);
+        if (i == 269) CHECK(k.stock[LETTUCE] == 289 && k.stock[SEA_FLOWER] == 72);
     }
-    CHECK(k.stock[LETTUCE] == 289 && k.stock[PATTY] == 7 && k.stock[BUN] == 14);
+    CHECK(k.stock[LETTUCE] == 1+2*plots && k.stock[PATTY] == 7 && k.stock[BUN] == 14);
     CHECK(k.stock[JELLIED_TOAST] == 6 && !k.stock[TOAST]);
     CHECK(!k.coins && k.stock[APPLE] == 6 && !k.stock[FOOD_ORANGE] && k.stock[ORANGE_JUICE] == 3);
     CHECK(k.stock[CHUM_CHUNKS] == 6 && k.stock[CHUM_PATTY] == 3);
     CHECK(!k.stock[FOOD_KELP] && k.stock[KELP_SHAKE] == 2);
     CHECK(k.stock[SEA_SALT] == 7);
-    CHECK(k.stock[SEA_FLOWER] == 72 && !k.stock[CUP_CORAL]);
+    CHECK(k.stock[SEA_FLOWER] == pots && !k.stock[CUP_CORAL]);
     CHECK(k.stock[BOUQUET] == 7 && k.stock[CAPSIZE] == 7);
 }
 

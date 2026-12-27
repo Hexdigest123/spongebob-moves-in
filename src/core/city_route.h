@@ -15,6 +15,7 @@ typedef struct {
     CityRouteStatus status;
     Cell *hops;   // Walking order, excluding start. NULL for zero hops.
     size_t count; // Number of cardinal steps, independent of routing costs.
+    size_t visited; // Cells the search looked at. The same work on every machine.
 } CityRoute;
 
 // Classic trips to original buildings approach the nearest street and stay

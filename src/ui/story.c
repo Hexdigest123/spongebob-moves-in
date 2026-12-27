@@ -105,7 +105,7 @@ PickupHud story_hud(Ui *ui)
                       TextFormat("Following %s   /   Stop",name),
                       (Action){ACT_CLOSE,0},true);
     }
-    Rectangle pickups[PICKUP_CAPACITY];
+    static Rectangle pickups[PICKUP_CAPACITY]; // Room for a full city, too large for the stack.
     PickupHud hud = {.toast_text=TOAST_TEXT};
     int count = g->drag_food < 0 ? pickup_layout(ui,pickups,&hud) : 0;
     ui_balance(ui,UI_COINS,g->day.kitchen.coins,404);

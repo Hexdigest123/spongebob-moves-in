@@ -413,9 +413,11 @@ static CityRoute plan(const City *city, Cell start, Bounds house, SearchMode mod
             blocked(&s,s.count,context);
         free(s.lookup);
         free(s.stops);
+        route.visited += s.count;
         if (!ok || goal == SIZE_MAX) {
             free(route.hops);
-            return (CityRoute){.status=ok ? CITY_ROUTE_BLOCKED : CITY_ROUTE_NO_MEMORY};
+            return (CityRoute){.status=ok ? CITY_ROUTE_BLOCKED : CITY_ROUTE_NO_MEMORY,
+                               .visited=route.visited};
         }
         if (mode != SEEK_STREET || !city_paved(city,start)) break;
         mode = FOLLOW_STREET;

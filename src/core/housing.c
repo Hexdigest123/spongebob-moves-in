@@ -179,25 +179,40 @@ static Footprint story_size(const Town *town, int i)
            town_footprint(town,footprints,i);
 }
 
-CityHouseLayout city_house_layout(const Town *town)
+static bool overlaps(const Town *town, int i, Cell at, Footprint size)
 {
-    CityHouseLayout b = {town,INT_MAX,INT_MAX,INT_MIN,INT_MIN};
-    if (!town || (unsigned)town->count > MAX_OBJECTS) return b;
-    for (int i = 0; i < town->count; ++i) {
-        Object o = town->objects[i];
-        Footprint f = story_size(town,i);
-        if (o.x < b.left) b.left = o.x;
-        if (o.y < b.top) b.top = o.y;
-        if ((int64_t)o.x+f.w > b.right) b.right = (int64_t)o.x+f.w;
-        if ((int64_t)o.y+f.h > b.bottom) b.bottom = (int64_t)o.y+f.h;
-    }
-    return b;
+    Object o = town->objects[i];
+    if (at.x+size.w <= o.x || at.y+size.h <= o.y) return false;
+    Footprint f = story_size(town,i);
+    return (int64_t)at.x-o.x < f.w && (int64_t)at.y-o.y < f.h;
+}
+
+// Whether each of its cells already names a Story building in the index.
+static bool covered(const City *city, const Town *town, int i)
+{
+    Object o = town->objects[i];
+    Footprint f = story_size(town,i);
+    for (int y = 0; y < f.h; ++y)
+        for (int x = 0; x < f.w; ++x) {
+            CityId id = city_at(city,(Cell){o.x+x,o.y+y});
+            if (!id || id >= CITY_DYNAMIC) return false;
+        }
+    return true;
+}
+
+CityLayout city_layout(const City *city, const Town *town)
+{
+    CityLayout layout = {.town=town};
+    if (!town || (unsigned)town->count > MAX_OBJECTS) return layout;
+    for (int i = 0; i < town->count; ++i)
+        if (!covered(city,town,i)) layout.open[layout.count++] = (uint16_t)i;
+    return layout;
 }
 
 // A move may overlap its old address. When validating a save, all
 // cells must already belong to this address in the parcel index.
 static PlaceResult dynamic_site(const City *city, const Town *town, Cell at, Footprint size,
-                                CityId id, bool indexed, const CityHouseLayout *bounds)
+                                CityId id, bool indexed, const CityLayout *layout)
 {
     if (!town || (unsigned)town->count > MAX_OBJECTS || size.w <= 0 || size.h <= 0)
         return PLACE_INVALID;
@@ -212,16 +227,9 @@ static PlaceResult dynamic_site(const City *city, const Town *town, Cell at, Foo
             if (city_paved(city,c) || (town_inside(c) && town->paths[y][x])) return PLACE_PATH;
             if (city_obstacle(city,c) || reserved(city->story,c)) return PLACE_OCCUPIED;
         }
-    // A disjoint home cannot overlap any Story footprint. Paths and the
-    // live parcel index above still apply outside these bounds.
-    if (bounds && (at.x+size.w <= bounds->left || at.y+size.h <= bounds->top ||
-                   at.x >= bounds->right || at.y >= bounds->bottom)) return PLACE_OK;
-    for (int i = 0; i < town->count; ++i) {
-        Object o = town->objects[i];
-        if (at.x+size.w <= o.x || at.y+size.h <= o.y) continue;
-        Footprint f = story_size(town,i);
-        if ((int64_t)at.x-o.x < f.w && (int64_t)at.y-o.y < f.h) return PLACE_OCCUPIED;
-    }
+    int count = layout ? layout->count : town->count;
+    for (int i = 0; i < count; ++i)
+        if (overlaps(town,layout ? layout->open[i] : i,at,size)) return PLACE_OCCUPIED;
     return PLACE_OK;
 }
 
@@ -229,6 +237,12 @@ PlaceResult city_dynamic_site(const City *city, const Town *town, Cell at, Footp
                               CityId id, bool indexed)
 {
     return dynamic_site(city,town,at,size,id,indexed,NULL);
+}
+
+PlaceResult city_dynamic_site_in(const City *city, const CityLayout *layout, Cell at, Footprint size,
+                                 CityId id, bool indexed)
+{
+    return dynamic_site(city,layout->town,at,size,id,indexed,layout);
 }
 
 static Cell outside(Cell at, Footprint size, int side, int n)
@@ -464,7 +478,7 @@ static bool valid(const City *city, const CityHome *h, CityId minimum)
     }
 }
 
-bool city_house_restore_in(City *city, const CityHouseLayout *layout, CityHome home)
+bool city_house_restore_in(City *city, const CityLayout *layout, CityHome home)
 {
     return city && !city->attached && !city->branch_count && day_housing_status(city->story) == HOUSING_READY &&
            dynamic_site(city,layout->town,home.at,footprints[CIVILIAN_HOME],0,false,layout) == PLACE_OK &&
@@ -474,7 +488,7 @@ bool city_house_restore_in(City *city, const CityHouseLayout *layout, CityHome h
 
 bool city_house_restore(City *city, const Town *town, CityHome home)
 {
-    CityHouseLayout layout = city_house_layout(town);
+    CityLayout layout = city_layout(city,town);
     return city_house_restore_in(city,&layout,home);
 }
 
@@ -487,7 +501,7 @@ bool city_houses_valid(const City *city, const Town *town)
     if (last == UINT64_MAX) return false;
     CityId next = last < CITY_DYNAMIC ? CITY_DYNAMIC : last+1;
     bool seen[CIVILIAN_LOOKS] = {false};
-    CityHouseLayout layout = city_house_layout(town);
+    CityLayout layout = city_layout(city,town);
     for (size_t i = 0; i < city->home_count; ++i) {
         const CityHome *h = city->homes+i;
         if (dynamic_site(city,town,h->at,footprints[CIVILIAN_HOME],h->id,true,&layout) != PLACE_OK ||

@@ -549,7 +549,7 @@ static void orchard_cards(Ui *ui)
                           total,capacity,ripe_total),640,192,990,23,UI_SEA);
     const char *step;
     if (capacity == TREE_LIMIT) {
-        step = TextFormat("All orchard space unlocked! Up to %d trees of each kind.",capacity/TREE_TYPES);
+        step = TextFormat("All orchard space unlocked! The town limit is %d trees of each kind.",capacity/TREE_TYPES);
     } else {
         // Every shared milestone adds one Story orchard, even without buying another market.
         CityProgress target = chain_goal(FRUIT,capacity/STORY_TREES+1);
@@ -642,7 +642,7 @@ static void gift_progress(const Ui *ui, CityProgress p, int placed)
     Font f = ui->art->title;
     inset(ui,(Rectangle){139,606,1002,49},UI_SEA,UI_TEAK);
     ui_text(ui,f,status,(Vector2){640,618},ui_fit(f,status,23,976),UI_CREAM);
-    const char *hint = "All gift shops share the pots. Use Manage pots to plant or harvest.";
+    const char *hint;
     if (paid < CITY_POTS) {
         int next = next_gift_tier(paid);
         CityProgress goal = chain_goal(FLORIST,next);
@@ -650,6 +650,8 @@ static void gift_progress(const Ui *ui, CityProgress p, int placed)
                           "%" PRIu64 "/%d civilian meals",POT_COUNT+city_pot_allowance(goal),next,
                           p.homes,(int)goal.homes,p.meals,(int)goal.meals);
     } else if (!placed) hint = "Grow Flowers and Cup Coral in pots for both gift shops.";
+    else hint = TextFormat("Town limit: %d pots and %d of each shop. Use Manage pots to plant or harvest.",
+                           POT_LIMIT,BRANCH_LIMIT);
     ui_text(ui,f,hint,(Vector2){640,641},ui_fit(f,hint,23,976),UI_HONEY);
 }
 

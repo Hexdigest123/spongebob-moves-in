@@ -152,19 +152,49 @@ static void job_card(Ui *ui, Action collect, const Job *job, int boost, Rectangl
     }
 }
 
+// Six tabs fit side by side. A longer garden shows five at a time, and the
+// arrows beside them share the room of the sixth.
+enum { GARDEN_TABS = 6, GARDEN_GROUP = GARDEN_TABS-1 };
+
+// Open the neighboring group. Count what is ready on all pages of that side.
+static void garden_arrow(Ui *ui, float x, float width, bool next, int first, int slots)
+{
+    int group = GARDEN_GROUP*PLOTS_PER_PAGE;
+    int from = next ? first+group : 0, to = next ? slots : first;
+    bool enabled = from < to;
+    Rectangle r = {x,160,width,46};
+    ui_bar_button(ui,UI_BLUE,r,enabled ? NULL : next ? ">" : "<",
+                  (Action){ACT_GARDEN_PAGE,next ? from/PLOTS_PER_PAGE : to/PLOTS_PER_PAGE-1},enabled);
+    if (!ui->draw || !enabled) return;
+    int ready = garden_range(ui->game,from,to).ready;
+    const char *text = TextFormat("%d ready",ready);
+    Font f = ui_font(&ui->art->title);
+    x += width/2;
+    ui_text(ui,f,next ? ">" : "<",(Vector2){x,174},21,UI_CREAM);
+    ui_text(ui,f,text,(Vector2){x,192},ui_fit(f,text,17,width-16),ready ? UI_KELP : UI_CREAM);
+}
+
 // Leave each range and its activity visible while another page is open.
 static void garden_tabs(Ui *ui, GardenPage page, int slots, int boost)
 {
-    _Static_assert(PLOT_COUNT+CITY_PLOTS <= 6*PLOTS_PER_PAGE && POT_LIMIT <= 3*PLOTS_PER_PAGE,
-                   "Allow room for another planting tab");
     const Game *g = ui->game;
-    float step = 1060.0f/page.pages;
-    bool compact = page.pages > 2;
-    bool stacked = page.pages >= 4;
-    bool narrow = page.pages >= 5;
-    float title = page.pages == 6 ? 80 : stacked ? 88 : compact ? 96 : 180;
-    for (int p = 0; p < page.pages; ++p) {
-        Rectangle tab = {116+step*p,160,step-12,46};
+    int start = 0, end = page.pages, tabs = end;
+    float step = 1060.0f/tabs, edge = 116;
+    if (end > GARDEN_TABS) {
+        start = page.index-page.index%GARDEN_GROUP;
+        if (end > start+GARDEN_GROUP) end = start+GARDEN_GROUP;
+        tabs = GARDEN_TABS;
+        step = 1060.0f/tabs;
+        for (int side = 0; side < 2; ++side)
+            garden_arrow(ui,edge+side*(1060-step/2),step/2-12,side,start*PLOTS_PER_PAGE,slots);
+        edge += step/2;
+    }
+    bool compact = tabs > 2;
+    bool stacked = tabs >= 4;
+    bool narrow = tabs >= 5;
+    float title = tabs == GARDEN_TABS ? 80 : stacked ? 88 : compact ? 96 : 180;
+    for (int p = start; p < end; ++p) {
+        Rectangle tab = {edge+step*(p-start),160,step-12,46};
         bool selected = page.index == p;
         if (!selected)
             ui_bar_button(ui,UI_BLUE,tab,NULL,(Action){ACT_GARDEN_PAGE,p},true);
@@ -201,7 +231,7 @@ static void garden_tabs(Ui *ui, GardenPage page, int slots, int boost)
             if (!stacked)
                 label(ui,s.empty ? TextFormat("%d empty",s.empty) : "Growing",left+.23f*w,y,.4f*w,22,UI_AQUA);
             const char *time = ui_countdown(ui_job_eta(g,eta));
-            if (page.pages == 6) {
+            if (tabs == GARDEN_TABS) {
                 label(ui,"Next",left+.5f*w,y-8,w-8,17,UI_CREAM);
                 label(ui,time,left+.5f*w,y+8,w-8,17,UI_CREAM);
             } else {
@@ -934,7 +964,8 @@ void production_panel(Ui *ui)
             const char *plots = price ? TextFormat("%d/%d plots - Build: %d coins",slots,limit,price) :
                                 limit < PLOT_COUNT+CITY_PLOTS && day_housing_status(&g->day) == HOUSING_READY ?
                                 TextFormat("%d/%d - Esc, then Q for goals",slots,limit) :
-                                TextFormat("%d/%d plots placed",slots,limit);
+                                TextFormat(slots == PLOT_COUNT+CITY_PLOTS ? "%d/%d plots - town limit" :
+                                           "%d/%d plots placed",slots,limit);
             ui_text(ui, f, plots, (Vector2){370, 140}, ui_fit(f, plots, 23, 276), UI_HONEY);
         }
         const char *rate = boost ? TextFormat("2x boost   %s",ui_countdown(boost)) :
@@ -1015,7 +1046,9 @@ void production_panel(Ui *ui)
                                   limit+CITY_POT_STEP,(int)goal.homes,(int)goal.meals) :
                        TextFormat("More pots: Full house, %d occupied homes, %d civilian meals.",
                                   (int)goal.homes,(int)goal.meals);
-            } else if (n >= POT_COUNT && n < limit && g->day.kitchen.coins < CITY_POT_PRICE)
+            } else if (n == POT_LIMIT)
+                hint = TextFormat("Town limit reached: %d pots is the most.",n);
+            else if (n >= POT_COUNT && n < limit && g->day.kitchen.coins < CITY_POT_PRICE)
                 hint = TextFormat("Need %d more coins for another pot.",CITY_POT_PRICE-g->day.kitchen.coins);
             label(ui,hint,402,630,563,23,UI_SEA);
         }

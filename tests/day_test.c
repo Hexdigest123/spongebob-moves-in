@@ -28,14 +28,15 @@ static void check_pots(FirstDay d, Town t)
 {
     CHECK(FIRST_POT == 44 && LAST_POT == 49 && ANCHOR_LOT == 50 && JAIL_LOT == 51);
     CHECK(FRANK_LOT == 52 && MARTHA_LOT == 53 && TOMMY_LOT == 54);
-    CHECK(FIRST_CITY_POT == 55 && LAST_CITY_POT == 120 && LOT_COUNT == 121);
-    CHECK(POT_COUNT == 6 && POT_LIMIT == 72 && pot_lot(-1) == -1 && pot_lot(72) == -1);
+    CHECK(FIRST_CITY_POT == 55 && LAST_CITY_POT == 54+CITY_POTS && LOT_COUNT == LAST_CITY_POT+1);
+    CHECK(POT_COUNT == 6 && POT_LIMIT == 6*CITY_LOCATIONS && pot_lot(-1) == -1 && pot_lot(POT_LIMIT) == -1);
     CHECK(pot_lot(35) == 84 && pot_lot(36) == 85 && pot_lot(41) == 90);
     CHECK(pot_lot(42) == 91 && pot_lot(47) == 96);
     CHECK(pot_lot(48) == 97 && pot_lot(53) == 102);
     CHECK(pot_lot(54) == 103 && pot_lot(59) == 108);
     CHECK(pot_lot(60) == 109 && pot_lot(65) == 114);
     CHECK(pot_lot(66) == 115 && pot_lot(71) == 120);
+    CHECK(pot_lot(72) == 121 && pot_lot(POT_LIMIT-1) == LAST_CITY_POT);
     CHECK(day_pot_at(&d,(Cell){-1,-1}) == -1 && day_pot_at(NULL,(Cell){0,0}) == -1);
     d.kitchen.xp = passport_xp(FLOWER_LEVEL);
     d.kitchen.coins = 7000;
@@ -523,8 +524,9 @@ static void check_moves(FirstDay d, Town t)
 
 static void check_capacity(FirstDay d, Town t)
 {
-    CHECK(MAX_OBJECTS >= 577 && PLOT_COUNT == 12 && EXTRA_PLOTS == 141);
-    CHECK(TREE_LIMIT == 288 && TREES_PER_KIND == 72);
+    CHECK(PLOT_COUNT == 12 && EXTRA_PLOTS == 9+CITY_PLOTS && CITY_PLOTS == 12*(CITY_LOCATIONS-1));
+    CHECK(TREES_PER_KIND == 6*CITY_LOCATIONS && TREE_LIMIT == TREE_TYPES*TREES_PER_KIND);
+    CHECK(MAX_OBJECTS >= DAY_OPENING+LOT_COUNT+EXTRA_PLOTS+TREE_LIMIT+LIGHT_LIMIT);
     const int targets[] = {25,40,55,75,100,125,150};
     const int prices[] = {75,100,150,200,250,300,400};
     CHECK(day_slots(&d, FARM) == 4 && day_plot_price(&d) == 50);

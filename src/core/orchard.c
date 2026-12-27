@@ -18,6 +18,13 @@ int day_trees(const FirstDay *day, int kind)
     return count;
 }
 
+bool day_grows(const FirstDay *day, int kind)
+{
+    for (int i = 0; i < TREE_LIMIT && day->trees[i].kind; ++i)
+        if (day->trees[i].kind == kind) return true;
+    return false;
+}
+
 int day_tree_at(const FirstDay *day, Cell cell)
 {
     for (int i = 0; i < TREE_LIMIT && day->trees[i].kind; ++i)

@@ -15,6 +15,14 @@ enum {
     CITY_ROAD = 1, CITY_CLEAR_0 = 2, CITY_CLEAR_1 = 4,
     CITY_DYNAMIC = 4096
 };
+// Fixed addresses for everything the Story image keeps. They don't depend on
+// the order in which the legacy view packs its objects: an empty lot, an extra
+// home or a stored decoration can't renumber what follows it. Counters save the
+// first two ranges, so those never move. The rest is live only.
+enum {
+    OPENING_ID = 1, LOT_ID = 256, PLOT_ID = LOT_ID+LOT_COUNT, TREE_ID = PLOT_ID+EXTRA_PLOTS,
+    LIGHT_ID = TREE_ID+TREE_LIMIT, JOB_ID = LIGHT_ID+LIGHT_LIMIT
+};
 
 typedef struct {
     Cell at;
@@ -85,16 +93,25 @@ PlaceResult city_dynamic_site(const City *city, const Town *town, Cell at, Footp
                               CityId id, bool indexed);
 void city_occupy(City *city, Object o, Footprint size, CityId id);
 void city_house_occupy(City *city, Cell at, CityId id);
+// Story objects the parcel index doesn't fully cover, such as a compact school
+// with its future course. All others already refuse a house or shop there.
 // Only valid while this particular Story layout is unchanged.
 typedef struct {
     const Town *town;
-    int left, top;
-    int64_t right, bottom;
-} CityHouseLayout;
-CityHouseLayout city_house_layout(const Town *town);
-bool city_house_restore_in(City *city, const CityHouseLayout *layout, CityHome home);
+    int count;
+    uint16_t open[MAX_OBJECTS];
+} CityLayout;
+CityLayout city_layout(const City *city, const Town *town);
+PlaceResult city_dynamic_site_in(const City *city, const CityLayout *layout, Cell at, Footprint size,
+                                 CityId id, bool indexed);
+bool city_house_restore_in(City *city, const CityLayout *layout, CityHome home);
 bool city_house_restore(City *city, const Town *town, CityHome home);
 bool city_houses_valid(const City *city, const Town *town);
+// Leaves the shared kelp to city_branches_valid, which has to follow the last one.
+bool city_branch_restore_in(City *city, const CityLayout *layout, CityProgress progress, CityBranch branch);
+bool city_branch_state_valid(const City *city, const CityBranch *branch); // All but the shared kelp.
+bool city_kelp_valid(const City *city, const CityBranch *extra); // Counts a shop outside the list too.
+bool counter_claims(const CounterPortion *portion, const CityHome *home); // Kept for this wish?
 void counter_release(City *city, CityId fish);
 bool counter_serve(City *city, CounterPortion *portion, Payout *paid);
 bool counter_step(City *city);

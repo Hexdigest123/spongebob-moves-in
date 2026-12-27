@@ -1,6 +1,7 @@
 /* HEX-581: fixed-seed Story simulation must agree across camera paths.
  * --repro runs just the two-resident regression. --benchmark times three runs.
- * --city 64, 256 or 1024 replays ten minutes with all 96 shops and 60 stocked counters.
+ * --city 64, 256 or 1024 replays ten minutes with stocked counters at every location.
+ * Add the number of locations per chain to compare two towns of the same size.
  * No window, devices, platform input, save files or wall-clock progression. */
 #ifndef _WIN32
 #define _POSIX_C_SOURCE 200809L
@@ -499,9 +500,17 @@ static const struct { Station station; int job, menu; } shops[] = {
     {JUICER,LIMEADE,APPLE_JUICE}, {SHAKE_BAR,KELP_SHAKE,KELP_SHAKE}, {FREEZER,SEA_SALT,SEA_SALT},
     {FRUIT,APPLE,-1}, {FLORIST,BOUQUET,-1}, {PERFUMERY,CAPSIZE,-1}
 };
-enum { CHAINS = sizeof shops/sizeof *shops, LOCATIONS = BRANCH_LIMIT, EXTRAS = (LOCATIONS-1)*CHAINS,
-       SHOP_BLOCKS = (EXTRAS+1)/2, CROPS = 10*(LOCATIONS-1),
-       PORTIONS = COUNTER_SHOPS*COUNTER_SIZE, PREVIOUS = 1100, SYNC = EDIT+1 };
+enum { CHAINS = sizeof shops/sizeof *shops, MENUS = COUNTER_SHOPS/BRANCH_LIMIT, SYNC = EDIT+1 };
+
+// One town: every chain has the same number of locations, with all suppliers
+// and exactly the meals that size needs. Two shops share a block.
+typedef struct { int locations, extras, blocks, crops, counters, portions, meals; } CitySize;
+
+static CitySize city_size(int locations)
+{
+    int extras = (locations-1)*CHAINS, counters = MENUS*locations;
+    return (CitySize){locations,extras,(extras+1)/2,10*(locations-1),counters,counters*COUNTER_SIZE,100*(locations-1)};
+}
 
 // Build rings around the original town. Each block has two through streets.
 // They cross the boardwalk, so the town got its land from an older version.
@@ -521,48 +530,50 @@ static void block(City *c, int x, int y)
 }
 
 // Use the back and front rows of each shop block, leaving columns 4 and 8
-// open from street to street. Even 64 parcels can fit all suppliers and 115 homes.
+// open from street to street. Even 64 parcels can fit twelve locations of
+// every chain with all their suppliers and 115 homes.
 static void plant(Game *g, int i, int kind)
 {
     const int columns[] = {1,2,3,5,6,7};
     Cell p;
-    CHECK(i/12 < SHOP_BLOCKS && city_parcel_origin(g->city,16+i/12,&p));
+    CHECK(city_parcel_origin(g->city,16+i/12,&p));
     Object o = {kind,p.x+columns[i%6],p.y+(i%12 < 6 ? 1 : 8)};
     CHECK(city_begin_build(g->city,&g->day,&g->town,o,0) && city_sync_story(g->city,&g->town));
 }
 
 // Move the last stocked counter one row forward with its freezer running.
 // Restore each camera after the placement tool centers the address.
-static void move_counter(Game *g)
+static void move_counter(Game *g, int number)
 {
     City *c = g->city;
     TownCamera camera = g->camera;
-    const CityBranch *b = city_numbered(c,FREEZER,LOCATIONS);
-    CityId id = counter_location(c,COUNTER_SHOPS);
+    const CityBranch *b = city_numbered(c,FREEZER,number);
+    int counter = counter_index(FREEZER,number);
+    CityId id = counter_location(c,counter);
     CHECK(b && id == b->id && b->jobs[0].food == SEA_SALT && b->jobs[0].ticks > 0);
     Cell old = b->at;
     int ticks = b->jobs[0].ticks, coins = g->day.kitchen.coins;
     restaurant_select(g,id);
-    CHECK(selected_counter(g) == 60);
-    editor_action(g,(Action){ACT_BRANCH_MOVE,branch_target(FREEZER,LOCATIONS)});
+    CHECK(selected_counter(g) == counter);
+    editor_action(g,(Action){ACT_BRANCH_MOVE,branch_target(FREEZER,number)});
     CHECK(g->pinned && g->branch_moving == id);
     ++g->preview.y;
     editor_action(g,(Action){ACT_CONFIRM,branch_confirm_value(g)});
     CHECK(g->tool == BROWSE && !g->branch_moving && g->day.kitchen.coins == coins);
     CHECK(!city_at(c,old) && city_at(c,(Cell){old.x,old.y+1}) == id);
-    CHECK(counter_location(c,60) == id && counter_count(c,60,SEA_SALT) == COUNTER_SIZE);
+    CHECK(counter_location(c,counter) == id && counter_count(c,counter,SEA_SALT) == COUNTER_SIZE);
     b = city_location(c,id);
     CHECK(b && b->jobs[0].food == SEA_SALT && b->jobs[0].ticks == ticks);
     g->camera = camera;
 }
 
-static void busy_streets(Game *g, int width, int homes)
+static void busy_streets(Game *g, int width, int homes, CitySize size)
 {
     FirstDay *d = &g->day;
     CHECK(passport_claim(d,PASSPORT_LAST,NULL));
     d->kitchen.coins = 80000000;
     d->jelly = 10000;
-    d->kelp_harvests = 200;
+    d->kelp_harvests = 200*size.locations/12; // Enough for every shake and portion of fries.
     place(g,KELPSHAKE);
     place(g,ORANGE_TREE);
     d->learned[0] = recipes[CROUTONS].did;
@@ -586,13 +597,13 @@ static void busy_streets(Game *g, int width, int homes)
 
     // Two shops per block leave a 2x2 site beside the second shop's aisle.
     // Spread IDs across the rest so a closer diner may be late in the address book.
-    int blocks = width*width-16-SHOP_BLOCKS;
+    int blocks = width*width-16-size.blocks;
     // A prime stride must not divide the number of available blocks.
     int stride = blocks%43 ? 43 : 47;
     // On the smallest map use four rows and leave an aisle between columns.
     const Cell lots[] = {{1,1},{4,4},{1,4},{4,1},{7,4},{4,7},{7,1},{1,7},{7,7}};
     int residential = (width == 8 ? 12 : (int)(sizeof lots/sizeof *lots))*blocks;
-    CHECK(blocks > 0 && blocks%stride && homes <= residential+SHOP_BLOCKS+3*(SHOP_BLOCKS/4));
+    CHECK(blocks > 0 && blocks%stride && homes <= residential+size.blocks+3*(size.blocks/4));
     for (int i = 0; i < homes; ++i) {
         if (!city_work_slots(c,d)) {
             city_houses_away(c,HOUSE_BUILD,false);
@@ -602,17 +613,19 @@ static void busy_streets(Game *g, int width, int homes)
         if (i < residential) {
             int j = i/blocks;
             offset = width == 8 ? (Cell){1+3*(j%3),1+2*(j/3)} : lots[j];
-            CHECK(city_parcel_origin(c,16+SHOP_BLOCKS+(stride*i)%blocks,&p));
-        } else if (i < residential+SHOP_BLOCKS) {
+            CHECK(city_parcel_origin(c,16+size.blocks+(stride*i)%blocks,&p));
+        } else if (i < residential+size.blocks) {
             offset = (Cell){5,6};
             CHECK(city_parcel_origin(c,16+i-residential,&p));
         } else {
             // A second home fits behind the left shop except on grill blocks.
-            int j = i-residential-SHOP_BLOCKS;
+            int j = i-residential-size.blocks;
             offset = (Cell){1,6};
             CHECK(city_parcel_origin(c,16+4*(j/3)+1+j%3,&p));
         }
-        int facing = width == 8 ? (offset.x >= 5 ? 2 : 0) : offset.x == 7 ? 2 : offset.y == 7 ? 3 : i%4;
+        // Beside a shop, turn the door away from the plants.
+        int facing = width == 8 || i >= residential ? (offset.x >= 5 ? 2 : 0) :
+                     offset.x == 7 ? 2 : offset.y == 7 ? 3 : i%4;
         CHECK(city_house_buy(c,&g->town,(Cell){p.x+offset.x,p.y+offset.y},facing));
     }
     city_houses_away(c,HOUSE_BUILD,false);
@@ -620,9 +633,9 @@ static void busy_streets(Game *g, int width, int homes)
     city_houses_step(c,HOUSE_DOOR,false);
     CHECK(city_occupied_homes(c) == (size_t)homes);
     CivilianWish *first = &c->homes[0].wish;
-    first->served = PREVIOUS;
+    first->served = size.meals;
     first->previous = first->food;
-    first->offer = PREVIOUS+1;
+    first->offer = size.meals+1;
     for (int i = 0; i < homes; ++i) {
         CityHome *h = c->homes+i;
         CHECK(civilian_hungry(h) && h->wish.food == h->favorite);
@@ -631,17 +644,17 @@ static void busy_streets(Game *g, int width, int homes)
     }
 
     CityProgress progress = city_progress(c);
-    CHECK(progress.homes == (uint64_t)homes && progress.meals == PREVIOUS);
+    CHECK(progress.homes == (uint64_t)homes && progress.meals == (uint64_t)size.meals);
     int plots = city_plot_limit(c,d), trees = city_orchard_capacity(c,d), pots = city_pot_limit(c,d);
-    CHECK(plots == 144 && trees == 288 && pots == 72);
+    CHECK(plots == 12*size.locations && trees == 24*size.locations && pots == 6*size.locations);
     int site = 0;
     for (int i = day_slots(d,FARM); i < plots; ++i) plant(g,site++,GARDEN);
     for (int i = day_trees(d,-1); i < trees; ++i) plant(g,site++,APPLE_TREE+i%TREE_TYPES);
     for (int i = day_slots(d,POTS); i < pots; ++i) plant(g,site++,FLOWER_POT);
-    CHECK(site == 496 && site <= 12*SHOP_BLOCKS);
+    CHECK(site == 42*size.locations-8 && site <= 12*size.blocks);
     CHECK(day_slots(d,FARM) == plots && day_trees(d,-1) == trees && day_slots(d,POTS) == pots);
 
-    for (int i = 0; i < EXTRAS; ++i) {
+    for (int i = 0; i < size.extras; ++i) {
         Cell p;
         CHECK(city_parcel_origin(c,16+i/2,&p));
         Cell at = {p.x+1+4*(i%2),p.y+2}; // One clear aisle beside each entrance.
@@ -652,17 +665,17 @@ static void busy_streets(Game *g, int width, int homes)
     for (int i = 0; i < FOOD_COUNT; ++i) {
         if (!wish_food(i) || !day_recipe(d,i)) continue;
         int limit = city_stock_limit(c,d,i);
-        int stock = LOCATIONS*COUNTER_SIZE+4;
+        int stock = size.locations*COUNTER_SIZE+4;
         d->kitchen.stock[i] = limit < stock ? limit : stock;
     }
     d->shakes_made = d->shakes_served+d->kitchen.stock[KELP_SHAKE];
     // Two fries and two shakes per extra address use ten of each crop.
-    d->kitchen.stock[FOOD_KELP] = d->kitchen.stock[POTATO] = CROPS;
-    d->kitchen.stock[FOOD_LIME] = 4*(LOCATIONS-1);
-    d->kitchen.stock[SEA_FLOWER] = 7*(LOCATIONS-1);
-    d->kitchen.stock[CUP_CORAL] = 2*(LOCATIONS-1);
-    CHECK(city_branch_count(c)+CHAINS == 96);
-    for (int i = 0; i < EXTRAS; ++i) {
+    d->kitchen.stock[FOOD_KELP] = d->kitchen.stock[POTATO] = size.crops;
+    d->kitchen.stock[FOOD_LIME] = 4*(size.locations-1);
+    d->kitchen.stock[SEA_FLOWER] = 7*(size.locations-1);
+    d->kitchen.stock[CUP_CORAL] = 2*(size.locations-1);
+    CHECK(city_branch_count(c) == (size_t)size.extras);
+    for (int i = 0; i < size.extras; ++i) {
         const CityBranch *b = city_branch(c,i);
         CHECK(b && b->station == shops[i%CHAINS].station && b->number == 2+i/CHAINS);
         for (int j = 0; j < b->slots; ++j) {
@@ -674,8 +687,8 @@ static void busy_streets(Game *g, int width, int homes)
     CHECK(!d->kitchen.stock[SEA_FLOWER] && !d->kitchen.stock[CUP_CORAL]);
     for (int i = 0; i < CHAINS; ++i) {
         Station s = shops[i].station;
-        CHECK(city_locations(c,s,false) == 12);
-        for (int n = 1; n <= LOCATIONS; ++n) {
+        CHECK(city_locations(c,s,false) == size.locations);
+        for (int n = 1; n <= size.locations; ++n) {
             int index = counter_index(s,n);
             if (shops[i].menu < 0) CHECK(!index);
             else {
@@ -684,7 +697,7 @@ static void busy_streets(Game *g, int width, int homes)
             }
         }
     }
-    CHECK(COUNTER_SHOPS == 60 && PORTIONS == 240 && counter_held(c,-1) == PORTIONS);
+    CHECK(counter_held(c,-1) == size.portions);
     CHECK(day_start(d,0,LETTUCE) && day_start(d,2,ONION));
     CHECK(day_start(d,job_slot(FARM,plots-1),FOOD_KELP) && day_start(d,job_slot(POTS,pots-1),CUP_CORAL));
     CHECK(day_start(d,job_slot(OVEN,0),BUN));
@@ -699,13 +712,14 @@ static void busy_streets(Game *g, int width, int homes)
         d->wish_age[i] = WISH_TICKS-SYNC;
     }
     CHECK(day_valid(d) && story_layout_changed(g,CIVILIAN_HOME));
-    if (homes == 115) move_counter(g);
+    if (width == 8) move_counter(g,size.locations);
 }
 
-static void city_replay(int width, int homes, bool fast, int ticks)
+static void city_replay(int width, int homes, int locations, bool fast, int ticks)
 {
+    CitySize size = city_size(locations);
     setup(true,fast);
-    for (int v = 0; v < VIEWS; ++v) busy_streets(&game[v],width,homes);
+    for (int v = 0; v < VIEWS; ++v) busy_streets(&game[v],width,homes,size);
     game[DISTANT].camera.center = project(-DAY_EDGE*(width-4)/2,1);
     int added[VIEWS] = {0};
     for (int t = 1; t <= ticks; ++t) {
@@ -720,7 +734,7 @@ static void city_replay(int width, int homes, bool fast, int ticks)
             }
             if (t >= 60*SIM_HZ && !(t%(15*SIM_HZ))) {
                 int n = t/(15*SIM_HZ)-4, dish = n%2 ? TOAST : n%4 ? SALAD : BURGER;
-                int index = counter_index(recipes[dish].station,1+(n/2)%LOCATIONS);
+                int index = counter_index(recipes[dish].station,1+(n/2)%locations);
                 if (counter_count(c,index,-1) < COUNTER_SIZE && counter_available(c,dish)) {
                     CHECK(counter_change(c,index,dish,1));
                     ++added[v];
@@ -729,15 +743,22 @@ static void city_replay(int width, int homes, bool fast, int ticks)
             unsigned refreshed = frame(g);
             samples[v][t-1] = now_us()-start;
             if (t == SYNC) {
-                CHECK(refreshed == (1u<<RESIDENT_COUNT)-1 && counter_held(c,-1) == PORTIONS);
-                int claims = 0;
+                CHECK(refreshed == (1u<<RESIDENT_COUNT)-1);
+                int claims = 0, eaten = 0;
                 for (int i = 1; i <= COUNTER_SHOPS; ++i) claims += counter_claimed(c,i,-1);
                 CHECK(claims > 0);
                 for (int i = 0; i < homes; ++i) {
                     const CityHome *h = city_home(c,i);
-                    CHECK(!h->rent && h->wish.offer == (uint64_t)(i ? 2 : PREVIOUS+2));
+                    CHECK(!h->rent);
+                    if (h->wish.served > (i ? 0 : size.meals)) {
+                        ++eaten;
+                        continue;
+                    }
+                    CHECK(h->wish.offer == (uint64_t)(i ? 2 : size.meals+2));
                     CHECK(h->wish.food != h->favorite);
                 }
+                // Only somebody next door to a counter can be this quick.
+                CHECK(eaten == size.portions-counter_held(c,-1) && eaten <= size.portions/50);
             }
         }
         for (int v = 1; v < VIEWS; ++v) compare(v);
@@ -747,15 +768,15 @@ static void city_replay(int width, int homes, bool fast, int ticks)
         City *c = g->city;
         CHECK(g->clock.ticks == (unsigned)ticks && day_valid(&g->day) && city_validate_layout(c,&g->town));
         CHECK(city_houses_valid(c,&g->town) && city_branches_valid(c,&g->town) && counters_valid(c));
-        CHECK(city_served(c)-PREVIOUS == (uint64_t)(PORTIONS+added[v]-counter_held(c,-1)));
-        if (ticks == TICKS) CHECK(added[v] && city_served(c) > PREVIOUS);
+        CHECK(city_served(c)-size.meals == (uint64_t)(size.portions+added[v]-counter_held(c,-1)));
+        if (ticks == TICKS) CHECK(added[v] && city_served(c) > (uint64_t)size.meals);
         double *s = samples[v], expiry = s[SYNC-1], edit = s[2*EDIT-1];
         int late = 0;
         for (int i = 0; i < ticks; ++i) late += s[i] > 1e6/SIM_HZ;
         qsort(s,ticks,sizeof *s,order);
-        printf("%d parcels, %d homes, %dx, %-7s %d ticks, %d over budget; us/tick "
+        printf("%d parcels, %d homes, %d locations, %dx, %-7s %d ticks, %d over budget; us/tick "
                "p50 %.2f p95 %.2f p99 %.2f max %.2f; expiry %.2f edit %.2f\n",
-               width*width,homes,fast ? 20 : 1,views[v],ticks,late,s[ticks/2-1],s[95*ticks/100-1],
+               width*width,homes,locations,fast ? 20 : 1,views[v],ticks,late,s[ticks/2-1],s[95*ticks/100-1],
                s[99*ticks/100-1],s[ticks-1],expiry,edit);
         city_free(c);
         g->city = NULL;
@@ -766,17 +787,18 @@ int main(int argc, char **argv)
 {
     bool benchmark = argc == 2 && !strcmp(argv[1],"--benchmark");
     bool repro = argc == 2 && !strcmp(argv[1],"--repro");
-    bool city = argc == 3 && !strcmp(argv[1],"--city");
+    bool city = (argc == 3 || argc == 4) && !strcmp(argv[1],"--city");
     int width = !city ? 0 : !strcmp(argv[2],"64") ? 8 : !strcmp(argv[2],"256") ? 16 :
                 !strcmp(argv[2],"1024") ? 32 : 0;
-    if (argc != 1 && !benchmark && !repro && !width) {
-        fprintf(stderr,"usage: %s [--repro | --benchmark | --city 64|256|1024]\n",argv[0]);
+    int locations = argc == 4 ? atoi(argv[3]) : width == 8 ? 12 : BRANCH_LIMIT;
+    if ((argc != 1 && !benchmark && !repro && !width) || locations < 2 || locations > (width == 8 ? 12 : BRANCH_LIMIT)) {
+        fprintf(stderr,"usage: %s [--repro | --benchmark | --city 64|256|1024 [LOCATIONS]]\n",argv[0]);
         return EXIT_FAILURE;
     }
     viewport_fit(VIEW_W,VIEW_H);
     if (width) {
         for (int fast = 0; fast <= 1; ++fast)
-            city_replay(width,width == 8 ? 115 : width == 16 ? 500 : 2000,fast,TICKS);
+            city_replay(width,width == 8 ? 115 : width == 16 ? 500 : 2000,locations,fast,TICKS);
         return EXIT_SUCCESS;
     }
     reproduce();
@@ -786,8 +808,9 @@ int main(int argc, char **argv)
             replay(full,fast,benchmark);
     for (int fast = 0; fast <= 1; ++fast) west(fast,benchmark);
     for (int fast = 0; fast <= 1; ++fast) neighborhood(fast);
-    city_replay(8,115,true,2*EDIT); // Exact gate for the twelfth address of every chain.
-    city_replay(8,115,false,2*EDIT);
+    city_replay(8,115,12,true,2*EDIT); // The smallest town with twelve of every chain.
+    city_replay(8,115,12,false,2*EDIT);
+    city_replay(16,500,BRANCH_LIMIT,true,2*EDIT); // The last goal, with every shop and supplier.
     puts("Story simulation matched at every tick across all three camera paths.");
     return EXIT_SUCCESS;
 }

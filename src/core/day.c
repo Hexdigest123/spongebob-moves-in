@@ -21,12 +21,11 @@ const char *const resident_names[RESIDENT_COUNT] = {
     "Officer Sage", "Officer Coral", "King Neptune", "Pearl", "Gene Scallops", "Man Ray",
     "Frank", "Martha", "Tommy"
 };
-#define SIX_POTS(value) value, value, value, value, value, value
-#define PAID_POTS(value) SIX_POTS(value), SIX_POTS(value), SIX_POTS(value), \
-                         SIX_POTS(value), SIX_POTS(value), SIX_POTS(value), \
-                         SIX_POTS(value), SIX_POTS(value), SIX_POTS(value), \
-                         SIX_POTS(value), SIX_POTS(value)
-_Static_assert(CITY_POT_STEP == 6 && CITY_POTS == 66, "Declare each paid pot in the lot tables");
+#define SEVEN(value) value, value, value, value, value, value, value
+#define EACH_STEP(value) SEVEN(SEVEN(value))
+#define PAID_POTS(value) EACH_STEP(value), EACH_STEP(value), EACH_STEP(value), \
+                         EACH_STEP(value), EACH_STEP(value), EACH_STEP(value)
+_Static_assert(CITY_POT_STEP == 6 && CITY_GROWER_STEPS == 7*7, "Declare each paid pot in the lot tables");
 const int lot_kinds[LOT_COUNT] = {
     PINEAPPLE, DAVE_HOME, BAKERY, ROCK_HOME, MOAI, NET_STORE, FIELDS_SIGN, TREEDOME, JUDY_HOME,
     HARRY_HOME, MARKET, JUICE_BAR, WANTED_POSTER, BUBBLE_STAND, SIGN, HAMMOCK,
@@ -49,7 +48,8 @@ const int lot_prices[LOT_COUNT] = {
     [FIRST_CITY_POT]=PAID_POTS(CITY_POT_PRICE)
 };
 #undef PAID_POTS
-#undef SIX_POTS
+#undef EACH_STEP
+#undef SEVEN
 const int light_kinds[LIGHT_COUNT] = {
     LANTERN, GAS_LAMP, JACK_LANTERN, TIKI_TORCH, STREET_LIGHT, TWIN_LIGHT, SUNSET_LIGHT
 };
@@ -917,15 +917,15 @@ bool day_recipe(const FirstDay *day, int food)
     if (food == CROUTONS || food == SEA_SIR_SALAD) return day_learned(day,recipes[food].did);
     if (food == CHUM_CHUNKS || food == CHUM_PATTY || food == CHUM_BURGER)
         return day_built(day,CHUMINATOR_LOT);
-    if (food == LEMON) return day_trees(day,LEMON_TREE) > 0;
-    if (food == FOOD_LIME) return day_trees(day,LIME_TREE) > 0;
+    if (food == LEMON) return day_grows(day,LEMON_TREE);
+    if (food == FOOD_LIME) return day_grows(day,LIME_TREE);
     if (recipe_drink(food)) {
         if (!day_built(day,JUICE_LOT)) return false;
         if (food == LEMONADE) return day_recipe(day,LEMON);
         if (food == LIMEADE) return day_recipe(day,FOOD_LIME);
         if (food == CITRUS_SLURVEY) return day_recipe(day,LEMON) && day_recipe(day,FOOD_LIME);
         if (food == ORANGE_NUT)
-            return day_trees(day,ORANGE_TREE) > 0 && town_level(day->kitchen.xp).number >= 8;
+            return day_grows(day,ORANGE_TREE) && town_level(day->kitchen.xp).number >= 8;
         return true;
     }
     if (!day_built(day, NET_LOT)) return false;

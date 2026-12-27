@@ -7,18 +7,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-// These ranges are independent of the order in which the legacy view packs
-// its objects. An empty lot, an extra home or a stored decoration can't
-// renumber the buildings, orders, trees and lights that follow it.
-enum {
-    OPENING_ID = 1, LOT_ID = 256, PLOT_ID = 512, TREE_ID = 768,
-    LIGHT_ID = 1024, MORE_TREES_ID = 1056, JOB_ID = 1280,
-    FIRST_TREES = LIGHT_ID-TREE_ID,
-    STORY_RECORDS = DAY_OPENING+LOT_COUNT+EXTRA_PLOTS+TREE_LIMIT+LIGHT_LIMIT+JOB_COUNT
-};
-_Static_assert(OPENING_ID+DAY_OPENING <= LOT_ID && LOT_ID+LOT_COUNT <= PLOT_ID &&
-               PLOT_ID+EXTRA_PLOTS <= TREE_ID && LIGHT_ID+LIGHT_LIMIT <= MORE_TREES_ID &&
-               MORE_TREES_ID+TREE_LIMIT-FIRST_TREES <= JOB_ID && JOB_ID+JOB_COUNT <= CITY_DYNAMIC,
+enum { STORY_RECORDS = DAY_OPENING+LOT_COUNT+EXTRA_PLOTS+TREE_LIMIT+LIGHT_LIMIT+JOB_COUNT };
+_Static_assert(OPENING_ID+DAY_OPENING <= LOT_ID && JOB_ID+JOB_COUNT <= CITY_DYNAMIC,
                "Review reserved Story IDs before extending a category");
 _Static_assert(DAY_EDGE == 9 && TOWN_SIZE == 4*DAY_EDGE, "Story parcel migration");
 
@@ -648,19 +638,15 @@ static bool story_records(City *city, const Town *town)
             if (!append_record(city,(CityRecord){.type=CITY_BUILDING,.id=LOT_ID+lot,.building=b})) return false;
         }
     }
-    int plots = day_slots(day,FARM)-START_PLOTS, trees = day_trees(day,-1);
+    // The town packs these in the same order, so records stay sorted by ID.
+    int plots = day_slots(day,FARM)-START_PLOTS, trees = day_trees(day,-1), lights = day_lights(day);
+    if (town->count-index != plots+trees+lights) return false;
     for (int i = 0; i < plots; ++i)
         if (!story_building(city,town,index++,PLOT_ID+i,0)) return false;
-    // The town packs all trees together. Insert the lamps between the two
-    // tree ranges here so records stay sorted for binary search.
-    int lights = index+trees;
-    if (town->count-lights != day_lights(day)) return false;
-    for (int i = 0; i < trees && i < FIRST_TREES; ++i)
-        if (!story_building(city,town,index+i,TREE_ID+i,0)) return false;
-    for (int i = 0; lights+i < town->count; ++i)
-        if (!story_building(city,town,lights+i,LIGHT_ID+i,0)) return false;
-    for (int i = FIRST_TREES; i < trees; ++i)
-        if (!story_building(city,town,index+i,MORE_TREES_ID+i-FIRST_TREES,0)) return false;
+    for (int i = 0; i < trees; ++i)
+        if (!story_building(city,town,index++,TREE_ID+i,0)) return false;
+    for (int i = 0; i < lights; ++i)
+        if (!story_building(city,town,index++,LIGHT_ID+i,0)) return false;
 
     for (int i = 0; i < JOB_COUNT; ++i) {
         if (day->kitchen.jobs[i].food == -1) continue;

@@ -1,12 +1,14 @@
 #ifndef TOWN_PLOT_MASK_H
 #define TOWN_PLOT_MASK_H
 
+#include "core/production.h"
+
 #include <stdbool.h>
 #include <stdint.h>
 
 // Seam ordinals start after the three opening plots. Planting ordinals
 // include those plots. Neither is a production job number.
-enum { PLOT_MASK_WORDS = 3, PLOT_MASK_BITS = 64*PLOT_MASK_WORDS };
+enum { PLOT_MASK_WORDS = (PLOT_COUNT+CITY_PLOTS+63)/64, PLOT_MASK_BITS = 64*PLOT_MASK_WORDS };
 typedef struct { uint64_t words[PLOT_MASK_WORDS]; } PlotMask;
 
 static inline bool plot_mask_equal(PlotMask a, PlotMask b)
