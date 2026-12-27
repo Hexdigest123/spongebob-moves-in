@@ -1530,16 +1530,22 @@ void walk_layout_changed(Game *g, int changed_kind)
     gary_layout_changed(g);
 }
 
-// Off at the doorstep, or beside it while somebody else is standing there.
+// The step itself is protected, but a player can seal its last way out
+// while the visitor is aboard. Prefer a landing with an onward step.
 static Cell ride_exit(const Game *g, int who, Cell step)
 {
+    enum { RADIUS = 3, ISOLATED = 2*RADIUS*RADIUS+1 };
     int best = INT_MAX;
     Cell result = step;
-    for (int y = -3; y <= 3; ++y)
-        for (int x = -3; x <= 3; ++x) {
+    for (int y = -RADIUS; y <= RADIUS; ++y)
+        for (int x = -RADIUS; x <= RADIUS; ++x) {
             Cell c = {step.x+x,step.y+y};
-            if (x*x+y*y >= best || !clear_mark(g,who,c)) continue;
-            best = x*x+y*y;
+            int cost = x*x+y*y;
+            if (cost >= best || !clear_mark(g,who,c)) continue;
+            if (!walkable(g,(Cell){c.x-1,c.y}) && !walkable(g,(Cell){c.x+1,c.y}) &&
+                !walkable(g,(Cell){c.x,c.y-1}) && !walkable(g,(Cell){c.x,c.y+1})) cost += ISOLATED;
+            if (cost >= best) continue;
+            best = cost;
             result = c;
         }
     return result;

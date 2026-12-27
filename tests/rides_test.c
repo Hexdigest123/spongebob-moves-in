@@ -1009,6 +1009,38 @@ static void roundtrip(char version)
 
 static void restart(void) { CHECK(!remove(path)); }
 
+static void sealed_exit(void)
+{
+    for (int reload = 0; reload < 2; ++reload) {
+        neighborhood();
+        finish_pier();
+        CityId wheel = stand(FERRIS_WHEEL,19,6,0);
+        story_neighbors(&game);
+        game.fast = true;
+        game.walk_seed = 381;
+        CHECK(city_ride_start(city,wheel,KRABS));
+        for (int i = 0; i < 5000 && state(wheel).phase == RIDE_COMING; ++i) street_ticks(1);
+        CHECK(state(wheel).phase == RIDE_ABOARD);
+        for (int y = 10; y <= 12; y += 2) {
+            Object lamp = {STREET_LIGHT,44,y};
+            CHECK(city_check_story(city,town,lamp,-1,0) == PLACE_OK);
+            CHECK(day_build(day,town,lamp) && story_layout_changed(&game,STREET_LIGHT));
+        }
+        if (reload) {
+            roundtrip('h');
+            restart();
+            story_neighbors(&game);
+        }
+        street_ticks(RIDE_TICKS/20-1+DOOR_TICKS);
+        Cell landing = game.walkers[KRABS].cell;
+        CHECK(resident_available(&game,KRABS) && city_step_cost(city,landing) && !same_cell(landing,gate(wheel)));
+        CHECK(city_ride_claim(city,wheel,NULL) && !city_ride_claim(city,wheel,NULL));
+        int t = 0;
+        while (same_cell(game.walkers[KRABS].cell,landing) && t++ < 60*SIM_HZ) street_ticks(1);
+        CHECK(t <= 60*SIM_HZ);
+    }
+}
+
 static size_t records(void) { return size-4-RECORD*city_ride_count(city); }
 
 // Every phase of both rides at once, on a small town and on a full one.
@@ -1306,6 +1338,7 @@ int main(void)
     walks();
     detours();
     movie_after_wait();
+    sealed_exit();
     standing();
     phases();
     hostile();
