@@ -1,4 +1,5 @@
 #include "render/lighting.h"
+#include "render/fran.h"
 #include "render/homes.h"
 #include "render/outfit_art.h"
 #include "render/party.h"
@@ -542,7 +543,8 @@ static size_t ride_ahead(const Game *g, HomeView homes, Sprite s)
 
 // The bright part of a pool lands on the ground, behind the moving figures
 // and buildings. A separate, weaker wash can fall across their surfaces.
-static void mask_light(const Game *g, const Art *art, Rectangle box, int index, HomeView homes, size_t ride)
+static void mask_light(const Game *g, const Art *art, Rectangle box, int index, HomeView homes, size_t ride,
+                       bool fran)
 {
     rlDrawRenderBatchActive();
     rlColorMask(false,false,false,false);
@@ -552,6 +554,7 @@ static void mask_light(const Game *g, const Art *art, Rectangle box, int index, 
     rlPushMatrix();
     rlTranslatef(0,0,.5f);
     draw_light_blockers(g,art,box,index);
+    if (fran) draw_fran(art,g->camera,true);
     float m = 24*zoom_scale(g->camera.zoom);
     draw_home_blockers(g,art,homes,(Rectangle){box.x-m,box.y-m,box.width+2*m,box.height+2*m},index);
     for (size_t i = ride; i < homes.count; ++i)
@@ -574,7 +577,7 @@ static void draw_treedome(const Game *g, const Art *art, const LightScene *scene
     Texture2D tex = (s.facing & 2) ? art->rear_glass[TREEDOME] : art->glass[TREEDOME];
     Rectangle b = s.box;
     if (!tex.id || !CheckCollisionRecs(b,view_bounds())) return;
-    if (!s.preview) mask_light(g,art,b,s.town_index,scene->homes,scene->homes.count);
+    if (!s.preview) mask_light(g,art,b,s.town_index,scene->homes,scene->homes.count,false);
     Rectangle src = {0,0,(s.facing & 1) ? -tex.width : tex.width,tex.height};
     DrawTexturePro(tex,src,b,(Vector2){0},0,Fade(WHITE,brightness));
     if (!s.preview) unmask_light();
@@ -883,13 +886,18 @@ void draw_scene_lighting(const Game *g, const Art *art, HomeView homes)
     scene.homes = homes;
     scene.count = visible_sprites(g,art,scene.lots,200*z);
     size_t count = scene.count+homes.count;
+    // The street and dome already draw Fran in draw_light_blockers. For
+    // individual bulbs behind her, add her moving outline to the pane mask.
+    float fran_depth = g->mode == STORY && art->fran ?
+        2*(art->fran->position.x+art->fran->position.y) : -INFINITY;
     if (night <= .08f) {
         for (int i = 0; i < scene.count; ++i) {
             if (!outing_lot(g,scene.lots[i])) continue;
             size_t ride = ride_ahead(g,homes,scene.lots[i]);
-            if (ride < homes.count) mask_light(g,art,view_bounds(),MASK_FOREGROUND,homes,ride);
+            bool fran = fran_depth > scene.lots[i].depth;
+            if (fran || ride < homes.count) mask_light(g,art,view_bounds(),MASK_FOREGROUND,homes,ride,fran);
             outing_bulbs(g,art,&scene,scene.lots[i],time);
-            if (ride < homes.count) unmask_light();
+            if (fran || ride < homes.count) unmask_light();
         }
         return;
     }
@@ -898,7 +906,7 @@ void draw_scene_lighting(const Game *g, const Art *art, HomeView homes)
     while (first < count && !source_sprite(&scene,first,&s)) ++first;
     if (first == count) return;
     Rectangle view = view_bounds();
-    mask_light(g,art,view,MASK_STREET,homes,homes.count);
+    mask_light(g,art,view,MASK_STREET,homes,homes.count,false);
     rlSetBlendFactorsSeparate(RL_ONE_MINUS_DST_COLOR,RL_ONE_MINUS_SRC_ALPHA,RL_ZERO,RL_ONE,
                               RL_FUNC_ADD,RL_FUNC_ADD);
     BeginBlendMode(BLEND_CUSTOM_SEPARATE);
@@ -906,17 +914,21 @@ void draw_scene_lighting(const Game *g, const Art *art, HomeView homes)
         if (source_sprite(&scene,i,&s)) illuminate(g,art,&scene,s,night,z,time,GROUND_LIGHT);
     EndBlendMode();
     unmask_light();
-    // Reuse a single foreground cutout across panes. Only a building behind
-    // a ride adds to it. The Treedome's full garden exposure needs its own
-    // depth-ordered blocker pass.
+    // Reuse the foreground cutout until a ride or visitor changes sides.
+    // The Treedome's full garden exposure needs its own depth-ordered pass.
     const size_t none = SIZE_MAX;
     size_t masked = none;
+    bool masked_fran = false;
     for (size_t i = first; i < count; ++i) {
         if (!source_sprite(&scene,i,&s) || s.preview || !CheckCollisionRecs(view,s.box)) continue;
         size_t mask = g->mode == STORY && s.kind != TREEDOME ? ride_ahead(g,homes,s) : none;
-        if (mask != masked && masked != none) unmask_light();
-        if (mask != masked && mask != none) mask_light(g,art,view,MASK_FOREGROUND,homes,mask);
+        bool fran = mask != none && fran_depth > s.depth;
+        if (mask != masked || fran != masked_fran) {
+            if (masked != none) unmask_light();
+            if (mask != none) mask_light(g,art,view,MASK_FOREGROUND,homes,mask,fran);
+        }
         masked = mask;
+        masked_fran = fran;
         if (s.address.site && i >= (size_t)scene.count)
             site_ink(g,art,&scene,s,homes.items[i-scene.count],night);
         else illuminate(g,art,&scene,s,night,z,time,LIT_GLASS);

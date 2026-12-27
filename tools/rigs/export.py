@@ -40,6 +40,8 @@ CAST = {
     # The winter event's elf foreman has clip names of his own, listed in export().
     "stan": ("ChristmasStan", "Stan@", None, None),
     "mecha-spongebob": ("MechaSpongeBob", "MechaSpongeBob@", None, None),
+    "fran": ("ChristmasFran", "ChristmasFran@", None, None),
+    "fran-jerk": ("ChristmasFran_Jerk", "ChristmasFranJerk@", None, None),
     # Boardwalk rides have a single clip, which loops.
     "ferris-wheel": ("FerrisWheel_Bare", "FerrisWheel@anim", None, None),
     "rollercoaster": ("Rollercoaster_Bare", "Rollercoaster@anim", None, None),
@@ -303,7 +305,7 @@ def export(slug):
                 part[corner] += sum(share*(part[k] - part[corner]) for k, share in pulls.items())
     elif slug == "stan":
         clips = [base+name for name in ("idle", "walk", "cheer", "wish", "eating", "deny")]
-    elif slug == "mecha-spongebob":
+    elif slug in ("mecha-spongebob", "fran", "fran-jerk"):
         clips = [base+name for name in ("Idle", "Walk", "Cheer", "Wish", "Eating", "Gimmie", "Deny")]
     elif slug == "krabs":
         effect("Cash", "MrKrabs_S_CountMoney", action, "MrKrabs_S_CountMoney@Walk")

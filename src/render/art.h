@@ -121,6 +121,7 @@ typedef struct {
     Texture2D expressions[RESIDENT_COUNT][FACE_COUNT-1];
     Cast *cast;
     const struct Impostor *impostor; // Borrowed only while staging the winter visitor.
+    const struct Fran *fran;        // Another borrowed visitor, with two distinct rigs.
     Image masks[KIND_COUNT];
     Image venue_masks[3]; // UI_TRAP through UI_STADIUM
     Font title, body;

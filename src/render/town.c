@@ -5,6 +5,7 @@
 #include "render/boardwalk.h"
 #include "render/homes.h"
 #include "render/impostor.h"
+#include "render/fran.h"
 #include "render/scenery.h"
 #include "render/lighting.h"
 #include "render/outfit_art.h"
@@ -1101,7 +1102,7 @@ static void foreman(const Game *g, const Art *art)
 }
 
 // Those who walk the street and aren't residents.
-enum { GARY = RESIDENT_COUNT, STAN, IMPOSTOR, WALKERS };
+enum { GARY = RESIDENT_COUNT, STAN, IMPOSTOR, FRAN, WALKERS };
 
 static void residents(const Game *game, const Art *art, float depth, bool drawn[WALKERS])
 {
@@ -1128,6 +1129,9 @@ static void residents(const Game *game, const Art *art, float depth, bool drawn[
         const Impostor *a = art->impostor;
         bool mecha = a && !drawn[IMPOSTOR] && a->position.x+a->position.y <= nearest;
         if (mecha) nearest = a->position.x+a->position.y;
+        const Fran *f = art->fran;
+        bool fran = f && !drawn[FRAN] && f->position.x+f->position.y <= nearest;
+        if (fran) nearest = f->position.x+f->position.y;
         if (!drawn[GARY] && game->gary.visible && !game->gary.transfer &&
             game->gary.position.x+game->gary.position.y <= nearest) {
             Rectangle box = gary_box(game);
@@ -1138,12 +1142,14 @@ static void residents(const Game *game, const Art *art, float depth, bool drawn[
                 draw_companion(game,art,resident_box(game,SPONGEBOB));
             continue;
         }
-        if (mecha) {
-            Vector2 feet = cell_screen(game->camera,a->position.x,a->position.y);
+        if (fran || mecha) {
+            Vector2 p = fran ? f->position : a->position;
+            Vector2 feet = cell_screen(game->camera,p.x,p.y);
             if (feet.y > depth) break;
-            drawn[IMPOSTOR] = true;
-            draw_shadow(feet,44*zoom_scale(game->camera.zoom),.47f,1);
-            draw_impostor(art,game->camera,false);
+            drawn[fran ? FRAN : IMPOSTOR] = true;
+            draw_shadow(feet,(fran ? 34 : 44)*zoom_scale(game->camera.zoom),.47f,1);
+            if (fran) draw_fran(art,game->camera,false);
+            else draw_impostor(art,game->camera,false);
             continue;
         }
         if (stan) {
@@ -1489,6 +1495,10 @@ void draw_light_blockers(const Game *g, const Art *art, Rectangle box, int index
     if (g->mode == STORY && art->impostor) {
         Vector2 p = art->impostor->position;
         if (cell_screen(g->camera,p.x,p.y).y > base) draw_impostor(art,g->camera,true);
+    }
+    if (g->mode == STORY && art->fran) {
+        Vector2 p = art->fran->position;
+        if (cell_screen(g->camera,p.x,p.y).y > base) draw_fran(art,g->camera,true);
     }
     mask_performers(g,art,base);
     // Lighting changes color only; the depth cutout needs just the alpha.
