@@ -466,16 +466,16 @@ static bool covered(const Game *g, const LightScene *scene, Sprite s, const Art 
         float base = depth_screen(g->camera,s.depth);
         if (g->gary.visible) {
             Rectangle pet = gary_box(g);
-            if (pet.y+pet.height > base && CheckCollisionPointRec(p,pet)) return true;
+            if (CheckCollisionPointRec(p,pet) && street_line(g,pet,g->gary.position) > base) return true;
         }
         for (int i = 0; i < RESIDENT_COUNT; ++i) {
             if (!day_present(&g->day,i) || day_away(&g->day,i) || g->day.visits[i] > 0) continue;
             Rectangle body = resident_box(g,i);
-            if (body.y+body.height > base && CheckCollisionPointRec(p,body) && !resident_foreground(g,i))
-                return true;
+            if (CheckCollisionPointRec(p,body) && !resident_foreground(g,i) &&
+                street_line(g,body,g->walkers[i].position) > base) return true;
         }
         SceneryHit crate;
-        if (pick_clutter(g,art,p,&crate) && clutter_depth(crate) > s.depth) return true;
+        if (pick_clutter(g,art,p,&crate) && crate.depth > s.depth) return true;
     }
     for (size_t j = scene->homes.count; j > 0; --j) {
         HomeSprite other = scene->homes.items[j-1];

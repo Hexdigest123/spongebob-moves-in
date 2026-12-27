@@ -68,7 +68,7 @@ typedef struct {
     const Ride *ride;
     Rectangle box;
     Vector2 rent_offset;
-    double depth; // Twice the sum of the feet's grid coordinates, like object_depth().
+    double depth; // Like object_depth(). Fish and rides use street_depth().
     float opacity;
     bool fish, foreground, rear_pennant;
 } HomeSprite;
@@ -119,7 +119,7 @@ static inline const int *home_sprite_timer(HomeSprite s)
     return s.home && !s.fish ? &s.home->construction : NULL;
 }
 
-static inline bool before_lot(HomeSprite s, int64_t depth)
+static inline bool before_lot(HomeSprite s, double depth)
 {
     // At a tie: walkers, rear pennants, Story lots, City buildings, front pennants.
     return !s.foreground && (s.depth < depth || (s.depth == depth && (s.fish || s.rear_pennant)));

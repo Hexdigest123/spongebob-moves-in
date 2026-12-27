@@ -11,6 +11,7 @@
 #include "editor.h"
 #include "core/city_clear.h"
 #include "core/city_internal.h"
+#include "core/rides.h"
 #include "core/terrain.h"
 #include "render/boardwalk.h"
 #include "render/civilian.h"
@@ -451,6 +452,163 @@ static void dims(void)
     for (int t = 0; t <= SKY_TICKS; ++t) CHECK(boardwalk_dim(t).a == 255);
     Color noon = boardwalk_dim(MIDDAY), night = boardwalk_dim(NIGHT);
     CHECK(noon.r == 255 && noon.g == 255 && noon.b == 255 && night.r < 200 && night.g < 200 && night.b < 220);
+}
+
+static const int long_kinds[] = {ANCHOR_HOME,KRUSTY_KRAB,SEED_SHOP};
+
+static int building_of(int kind)
+{
+    int i = 0;
+    while (game.town.objects[i].kind != kind) CHECK(++i < game.town.count);
+    return i;
+}
+
+static bool on_deck(Cell at, Footprint f)
+{
+    const Strip strip = boardwalk_state(&game);
+    return boardwalk_deck(&strip,at) && boardwalk_deck(&strip,(Cell){at.x+f.w-1,at.y+f.h-1});
+}
+
+static void move_building(int index, Cell at, int facing)
+{
+    CHECK(day_move_facing(&game.day,&game.town,index,at,facing) && city_sync_story(game.city,&game.town));
+}
+
+static bool covers(int index, Vector2 p)
+{
+    const Object o = game.town.objects[index];
+    const int facing = game.town.flipped[index];
+    const Rectangle box = object_box(&game,&art,o,facing);
+    if (!CheckCollisionPointRec(p,box)) return false;
+    const Image *mask = object_mask(&game,&art,o,facing);
+    const int x = (int)((p.x-box.x)*mask->width/box.width), y = (int)((p.y-box.y)*mask->height/box.height);
+    return GetImageColor(*mask,facing & 1 ? mask->width-1-x : x,y).a > 200;
+}
+
+// Beside its two near sides everything belongs in front of a building, and beside the
+// other two behind it, all the way to the corners.
+static void sides(double lot, Cell at, Footprint size)
+{
+    const float base = depth_screen(game.camera,lot);
+    for (int side = 0; side < 4; ++side) {
+        const bool near = side < 2, across = side & 1;
+        double last = -INFINITY;
+        for (int i = 0; i < 20*(across ? size.w : size.h); ++i) {
+            // Sample inside each interval: the boundary belongs to the next cell.
+            const float t = .05f*i-.475f;
+            const Vector2 p = across ? (Vector2){at.x+t,at.y+(near ? size.h : -1)} :
+                                       (Vector2){at.x+(near ? size.w : -1),at.y+t};
+            const double depth = street_depth(game.city,p.x,p.y,(Footprint){1,1});
+            CHECK((depth > lot) == near && depth > last);
+            last = depth;
+            // The picture follows up to a step behind, from either direction.
+            for (int way = -1; way < 2; ++way) {
+                const Vector2 foot = cell_screen(game.camera,p.x+.08f*way*across,p.y+.08f*way*!across);
+                CHECK((street_line(&game,(Rectangle){foot.x-20,foot.y-60,40,60},p) > base) == near);
+            }
+        }
+        for (int ride = 0; ride < RIDE_KINDS; ++ride)
+            for (int turn = 0; turn < ride_turns(ride); ++turn) {
+                const Footprint f = ride_size(ride,turn);
+                for (int i = 1-(across ? f.w : f.h); i < (across ? size.w : size.h); ++i) {
+                    const Cell c = across ? (Cell){at.x+i,at.y+(near ? size.h : -f.h)} :
+                                            (Cell){at.x+(near ? size.w : -f.w),at.y+i};
+                    CHECK((street_depth(game.city,c.x,c.y,f) > lot) == near);
+                }
+            }
+    }
+}
+
+static void clear_deck(void)
+{
+    for (int i = 0; i < STRIP_LONG*STRIP_DEEP; ++i) {
+        const Cell c = deck(i/STRIP_DEEP,i%STRIP_DEEP);
+        if (city_obstacle(game.city,c)) CHECK(city_clear(game.city,c,0));
+    }
+}
+
+static void beside_buildings(void)
+{
+    stage(0x3f);
+    clear_deck();
+    const Footprint foot = {1,1};
+    CHECK(street_depth(game.city,INT_MIN,0,foot) == 2.*INT_MIN);
+    CHECK(street_depth(game.city,0,(float)INT_MAX,foot) == 2.*(float)INT_MAX);
+    game.camera = (TownCamera){project(41,10),ZOOM_HOME};
+    const Cell at = deck(16,2); // Nothing else within a coaster's length.
+    for (int k = 0; k < 3; ++k) {
+        const int i = building_of(long_kinds[k]);
+        const Object home = game.town.objects[i];
+        for (int facing = 0; facing < 4; ++facing) {
+            move_building(i,at,facing);
+            sides(object_depth(&game.town,i),at,oriented(footprints[home.kind],facing));
+            // A walker already in the doorway keeps their natural depth.
+            CHECK(street_depth(game.city,at.x,at.y,(Footprint){1,1}) == 2*(at.x+at.y));
+        }
+        move_building(i,(Cell){home.x,home.y},0);
+    }
+    // The course fills six cells, even though the school sprite uses only three.
+    const Cell campus = deck(32,1);
+    move_building(building_of(BOATING_SCHOOL),campus,0);
+    const Cell rear = {campus.x-1,campus.y+CAMPUS_SIZE-1};
+    CHECK(street_depth(game.city,rear.x,rear.y,(Footprint){1,1}) == 2*(rear.x+rear.y));
+    // The same for the Krusty Krab 2, which belongs to the City.
+    stage_shop(GRILL,2,16,2);
+    HomeView view = scene_homes(&game,&art);
+    CHECK(view.count == 1 && view.items[0].branch);
+    sides(view.items[0].depth,at,footprints[KRUSTY_KRAB]);
+    free_home_view(view);
+}
+
+static double place(int x, int y) { return street_depth(game.city,x,y,(Footprint){1,1}); }
+
+// In a corner between two buildings both count. A wheel that made way for one takes its
+// own neighbors along.
+static void inside_corners(void)
+{
+    stage(0x3f);
+    clear_deck();
+    const int krab = building_of(KRUSTY_KRAB), house = building_of(ANCHOR_HOME);
+    const Cell c = deck(16,4);
+    move_building(krab,(Cell){c.x,c.y-3},1);
+    move_building(house,(Cell){c.x-2,c.y},0);
+    CHECK(place(c.x,c.y) > object_depth(&game.town,krab) && place(c.x,c.y) > object_depth(&game.town,house));
+    move_building(krab,deck(30,2),0);
+    move_building(house,(Cell){c.x+1,c.y-4},0);
+    move_building(krab,(Cell){c.x-4,c.y+1},1);
+    CHECK(place(c.x,c.y) < object_depth(&game.town,krab) && place(c.x,c.y) < object_depth(&game.town,house));
+
+    move_building(krab,deck(30,2),0);
+    move_building(house,(Cell){c.x-2,c.y},0);
+    const double lot = object_depth(&game.town,house);
+    const Footprint f = ride_size(FERRIS_WHEEL,0);
+    CHECK(city_ride_buy(game.city,&game.town,FERRIS_WHEEL,(Cell){c.x,c.y-2},0));
+    const double wheel = street_depth(game.city,c.x,c.y-2,f);
+    CHECK(wheel > lot && place(c.x+2,c.y-2) > wheel && place(c.x,c.y-3) < wheel);
+    const Cell rear = {c.x-4,c.y+4};
+    CHECK(city_ride_move(game.city,&game.town,city_ride(game.city,0)->id,rear,0));
+    const double moved = street_depth(game.city,rear.x,rear.y,f);
+    CHECK(moved < lot && place(rear.x-1,rear.y+2) < moved && place(rear.x,rear.y+3) > moved);
+}
+
+// Two pieces on one diagonal. Moving the Anchor House behind the first one
+// brings it forward, past the second.
+static void crate_order(void)
+{
+    stage(0x3f);
+    const Cell a = deck(29,6), b = deck(28,7);
+    for (int i = 0; i < STRIP_LONG*STRIP_DEEP; ++i) {
+        const Cell c = deck(i/STRIP_DEEP,i%STRIP_DEEP);
+        if ((c.x == a.x && c.y == a.y) || (c.x == b.x && c.y == b.y)) continue;
+        if (city_obstacle(game.city,c)) CHECK(city_clear(game.city,c,0));
+    }
+    game.camera = (TownCamera){project(a.x,a.y),ZOOM_HOME};
+    SceneryHit items[CLUTTER_MAX];
+    CHECK(boardwalk_clutter(&game,&art,view_bounds(),true,items) == 2);
+    CHECK(items[0].cell.x == a.x && items[0].depth == items[1].depth);
+    move_building(building_of(ANCHOR_HOME),deck(29,4),0);
+    CHECK(boardwalk_clutter(&game,&art,view_bounds(),true,items) == 2);
+    CHECK(items[0].cell.x == b.x && items[0].depth < items[1].depth);
 }
 
 /* ---- checks in a hidden window ------------------------------------------------ */
@@ -959,6 +1117,118 @@ static void in_order(Other other, Side side)
     else CHECK(!covered && !wrong);
 }
 
+typedef enum { CRATE, NEIGHBOR, DINER, WHEEL, GUESTS } Guest;
+
+static HomeSprite sprite_of(CityId id)
+{
+    HomeView view = scene_homes(&game,&art);
+    HomeSprite found = {0};
+    for (size_t i = 0; i < view.count; ++i)
+        if (home_sprite_id(view.items[i]) == id && (view.items[i].fish || view.items[i].ride)) found = view.items[i];
+    CHECK(home_sprite_id(found) == id);
+    free_home_view(view);
+    return found;
+}
+
+// At the ends of a long building the centers of the two lots are level, or even say the
+// opposite. Whoever is in front still shows there, and gets the click. Returns whether the
+// pictures meet at all.
+static bool at_end(Guest guest, int kind, int facing, bool behind)
+{
+    stage(0x3f);
+    const bool across = facing & 1;
+    const Footprint lot = oriented(footprints[kind],facing);
+    const Footprint f = guest == WHEEL ? ride_size(FERRIS_WHEEL,across) : (Footprint){1,1};
+    const Cell by = across ? behind ? (Cell){lot.w-1,-f.h} : (Cell){1-f.w,lot.h} :
+                             behind ? (Cell){-f.w,lot.h-1} : (Cell){lot.w,1-f.h};
+    Cell c = {0}, at = {0};
+    for (int i = 10*STRIP_DEEP; i < STRIP_LONG*STRIP_DEEP && !c.x; ++i) {
+        const Cell q = deck(i/STRIP_DEEP,i%STRIP_DEEP);
+        const int root = city_root_kind(game.city,q);
+        at = (Cell){q.x-by.x,q.y-by.y};
+        if (on_deck(at,lot) && on_deck(q,f) && (guest != CRATE || root == DECK_LARGE_CRATE || root == DECK_CARGO)) c = q;
+    }
+    CHECK(c.x);
+    for (int i = 0; i < STRIP_LONG*STRIP_DEEP; ++i) {
+        const Cell q = deck(i/STRIP_DEEP,i%STRIP_DEEP);
+        const bool kept = guest == CRATE && q.x == c.x && q.y == c.y;
+        if (!kept && city_obstacle(game.city,q)) CHECK(city_clear(game.city,q,0));
+    }
+    game.camera = (TownCamera){project(c.x+(f.w-1)/2.f,c.y+(f.h-1)/2.f),ZOOM_HOME};
+
+    const int building = building_of(kind);
+    const Cell home = {game.town.objects[building].x,game.town.objects[building].y};
+    move_building(building,at,facing);
+    SceneryHit crate;
+    HomeSprite sprite = {0};
+    Rectangle body = {0};
+    if (guest == CRATE) CHECK(scenery_piece(&game,&art,c,0,&crate));
+    else if (guest == NEIGHBOR) {
+        // On the way along the building, still nearer to its end.
+        const float along = kind == ANCHOR_HOME ? behind ? -.4f : .4f : 0;
+        game.neighbors[LARRY] = game.walkers[LARRY].cell = c;
+        game.walkers[LARRY].position = (Vector2){c.x+(across ? along : 0),c.y+(across ? 0 : along)};
+        // A second pedestrian at the opposite end must not delay drawing Larry
+        // until after the building, even if their unadjusted feet are higher.
+        if (behind) {
+            const Cell front = {at.x+(across ? 0 : lot.w),at.y+(across ? lot.h : 0)};
+            game.neighbors[SPONGEBOB] = game.walkers[SPONGEBOB].cell = front;
+            game.walkers[SPONGEBOB].position = (Vector2){front.x,front.y};
+        }
+        body = resident_box(&game,LARRY);
+    } else if (guest == DINER) {
+        int a = 0;
+        while (city_dynamic_site(game.city,&game.town,deck(a,2),footprints[CIVILIAN_HOME],0,false) != PLACE_OK) ++a;
+        stage_home(a,2,a,5,true);
+        CityHome *h = game.city->homes;
+        h->cell = h->next = c;
+        CHECK(art_sync_civilians(&art,game.city,false));
+        sprite = sprite_of(h->id);
+    } else sprite = sprite_of(city_ride_buy(game.city,&game.town,FERRIS_WHEEL,c,across));
+    Image both = shot(draw_world,BLACK);
+
+    enum { STEP = 2, WIDE = 200/STEP, HIGH = 260/STEP };
+    static struct { int pixel; bool clicked; } shared[WIDE*HIGH];
+    int meet = 0;
+    for (int i = 0; i < WIDE*HIGH; ++i) {
+        const int x = VIEW_W/2-100+i%WIDE*STEP, y = VIEW_H/2-200+i/WIDE*STEP;
+        const Vector2 p = {x+.5f,y+.5f};
+        const bool there = guest == CRATE ? solid(crate,p) : guest == NEIGHBOR ? CheckCollisionPointRec(p,body) :
+                                                                                 home_sprite_hit(&game,&art,sprite,p);
+        if (!there || !covers(building,p)) continue;
+        shared[meet].pixel = y*VIEW_W+x;
+        shared[meet++].clicked = pick_object(&game,&art,p) == building;
+    }
+    move_building(building,home,0);
+    Image alone = shot(draw_world,BLACK);
+    int seen = 0, covered = 0, wrong = 0;
+    for (int i = 0; i < meet; ++i) {
+        const Color c = ((const Color *)alone.data)[shared[i].pixel];
+        if (guest == NEIGHBOR && c.r < c.g+70) continue; // Larry is red, and his shadow isn't.
+        const bool shows = differs(both,alone,shared[i].pixel);
+        ++seen;
+        covered += shows;
+        wrong += guest != NEIGHBOR && shared[i].clicked != shows; // The user interface looks for them first.
+    }
+    UnloadImage(both);
+    UnloadImage(alone);
+    if (seen < 8) return false;
+    CHECK(behind ? 5*covered > 4*seen : 5*covered < seen); // Soft edges.
+    CHECK(5*wrong < seen);
+    return true;
+}
+
+static void long_buildings(void)
+{
+    for (int guest = 0; guest < GUESTS; ++guest)
+        for (int behind = 0; behind < 2; ++behind) {
+            int met = 0;
+            for (int i = 0; i < 12; ++i) met += at_end((Guest)guest,long_kinds[i/4],i%4,behind);
+            // A fish is too narrow to touch from behind, and a wheel from in front.
+            CHECK(met >= 2 || (guest == DINER && behind) || (guest == WHEEL && !behind));
+        }
+}
+
 // Exactly the pieces that touch the area, from back to front.
 static void nothing_missing(void)
 {
@@ -979,7 +1249,7 @@ static void nothing_missing(void)
             CHECK(n == expected);
             for (int i = 0; i < n; ++i) {
                 CHECK(CheckCollisionRecs(found[i].box,area) && !found[i].mirror);
-                CHECK(!i || clutter_depth(found[i-1]) <= clutter_depth(found[i]));
+                CHECK(!i || found[i-1].depth <= found[i].depth);
             }
             listed += n;
         }
@@ -1131,6 +1401,8 @@ int main(int argc, char **argv)
         before_a_street();
         tides();
         dims();
+        beside_buildings();
+        inside_corners();
     }
 
     const int width = time ? atoi(argv[2]) : VIEW_W, height = time ? atoi(argv[3]) : VIEW_H;
@@ -1171,8 +1443,10 @@ int main(int argc, char **argv)
             surroundings();
             locked_sections(false);
             nothing_missing();
+            crate_order();
             for (int i = 0; i < OTHERS*3; ++i)
                 if (i%3 != BESIDE || i/3 >= FISH) in_order((Other)(i/3),(Side)(i%3));
+            long_buildings();
         }
     }
     art_sync_civilians(&art,NULL,false);

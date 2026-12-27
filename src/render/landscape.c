@@ -333,7 +333,7 @@ static int clutter(const Game *game, const Art *art, Cell cell, SceneryHit *piec
     Vector2 p = cell_screen(game->camera,cell.x,cell.y);
     float w = catalog[kind].width*zoom_scale(game->camera.zoom), h = w*tex.height/tex.width;
     Rectangle box = {p.x-w/2,p.y-h*catalog[kind].anchor,w,h};
-    *piece = (SceneryHit){cell,0,kind,box,false};
+    *piece = (SceneryHit){.cell=cell,.kind=kind,.box=box};
     return 1;
 }
 
@@ -359,7 +359,7 @@ static int exterior_plant(const Game *game, const Art *art, const Strip *strip, 
     float scale = fminf(side/tex.width,side/tex.height);
     float w = tex.width*scale, h = tex.height*scale;
     Rectangle box = {p.x-side/2+(side-w)/2,p.y-side*.84f+(side-h)/2,w,h};
-    *piece = (SceneryHit){cell,0,kind,box,false};
+    *piece = (SceneryHit){.cell=cell,.kind=kind,.box=box};
     return 1;
 }
 
@@ -376,7 +376,7 @@ static void plant(const Game *game, const Art *art, Cell cell, int part, Kind ki
     float width = def.width * size * zoom_scale(game->camera.zoom);
     float height = width * tex.height / tex.width;
     Rectangle box = {base.x - width * .5f, base.y - height * def.anchor, width, height};
-    pieces[(*count)++] = (SceneryHit){cell, part, kind, box, mirror};
+    pieces[(*count)++] = (SceneryHit){.cell=cell,.part=part,.kind=kind,.box=box,.mirror=mirror};
 }
 
 static const Kind small[] = {SEA_GRASS, SHELL, SPROUT, SEA_BULB, CUP_FLOWER,
@@ -522,8 +522,12 @@ int boardwalk_clutter(const Game *game, const Art *art, Rectangle area, bool dra
             const int64_t a = row-x-y-d, col = x+d-y-a;
             if (a < 0 || a >= STRIP_LONG || col < left || col > right) continue;
             SceneryHit piece[2];
-            if (cluster(game,art,&strip,(Cell){strip.left+d,STRIP_TOP+(int)a},piece,drawing) &&
-                CheckCollisionRecs(piece->box,area)) out[count++] = *piece;
+            const Cell c = {strip.left+d,STRIP_TOP+(int)a};
+            if (!cluster(game,art,&strip,c,piece,drawing) || !CheckCollisionRecs(piece->box,area)) continue;
+            piece->depth = street_depth(game->city,c.x,c.y,(Footprint){1,1});
+            int i = count++;
+            for (; i && out[i-1].depth > piece->depth; --i) out[i] = out[i-1];
+            out[i] = *piece;
         }
     return count;
 }

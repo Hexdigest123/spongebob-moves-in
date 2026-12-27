@@ -1,6 +1,7 @@
 #include "render/homes.h"
 #include "render/civilian.h"
 #include "render/lighting.h"
+#include "render/scenery.h"
 
 #include <math.h>
 #include <stdlib.h>
@@ -335,9 +336,10 @@ HomeView visible_homes(const Game *g, const Art *art, Rectangle area)
         bool match = civilian_match(g,i,h);
         bool front = g->house_follow == h->id || h->wish.eating > 0 || match;
         if (front) opacity = fmaxf(.5f,opacity);
-        HomeSprite fish = {.home=h,.box=box,.depth=2*((double)pos.x+pos.y),
+        if (!CheckCollisionRecs(box,area)) continue;
+        HomeSprite fish = {.home=h,.box=box,.depth=street_depth(g->city,pos.x,pos.y,(Footprint){1,1}),
                            .opacity=opacity,.fish=true,.foreground=front};
-        if (CheckCollisionRecs(box,area) && !append(&view,&capacity,fish)) break;
+        if (!append(&view,&capacity,fish)) break;
     }
     count = city_branch_count(g->city);
     if (rents && view.count) {
@@ -363,9 +365,8 @@ HomeView visible_homes(const Game *g, const Art *art, Rectangle area)
     for (size_t i = 0; i < count; ++i) {
         const Ride *ride = city_ride(g->city,i);
         if (placing_ride(g) && g->ride_kind == ride->kind) continue;
-        Footprint fp = ride_lot(ride->kind,ride->facing);
         HomeSprite s = {.ride=ride,.box=ride_box(g,ride),.opacity=1,.foreground=located_address(g,ride->id)};
-        s.depth = 2*((double)ride->at.x+ride->at.y)+fp.w+fp.h-2;
+        s.depth = street_depth(g->city,ride->at.x,ride->at.y,ride_lot(ride->kind,ride->facing));
         if (CheckCollisionRecs(s.box,area) && !append(&view,&capacity,s)) break;
     }
     if (view.count > 1) qsort(view.items,view.count,sizeof *view.items,compare_sprites);
