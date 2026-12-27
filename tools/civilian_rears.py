@@ -16,7 +16,7 @@ ASSETS = Path(__file__).resolve().parents[1] / "assets"
 FRONTS = ASSETS / "moves-in/shared/frames/building_accents"
 
 
-def paint(image, cutoff, drawing, keep=None, left=0):
+def paint(image, cutoff, drawing, keep=None, left=0, oval=False):
     """Keep the original above the cut and repaint the lower wall at 2x."""
     w, h = image.size
     svg = f'''<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}"
@@ -29,7 +29,11 @@ def paint(image, cutoff, drawing, keep=None, left=0):
         # A nearby porthole can project below the top of the old entrance.
         original = image.resize(back.size, Image.Resampling.LANCZOS)
         region = tuple(v*2 for v in keep)
-        back.paste(original.crop(region), region)
+        mask = None
+        if oval:  # Follow the porthole, clear of the door arch beside it.
+            mask = Image.new("L", (region[2]-region[0], region[3]-region[1]))
+            ImageDraw.Draw(mask).ellipse((0, 0, mask.width-1, mask.height-1), fill=255)
+        back.paste(original.crop(region), region, mask)
     return ImageOps.mirror(back)
 
 
@@ -145,6 +149,29 @@ def frank(image):
         (233, 337, 300, 370), left=151)
 
 
+def martha(image):
+    # The same tower as Judy's in mustard. Every color is taken from her own
+    # front, and the wall, panel and seabed left of the door stay as they are.
+    # The ring around the tower sits lower on the right: so does the ground.
+    return paint(image, 317, '''
+    <path d="M84 313H127V397L118 405L104 411L91 414L84 412Z" fill="#aa9900"/>
+    <path d="M83.5 330H85.6V412H83.5Z" fill="#887700"/>
+    <path d="M126.5 313V397" stroke="#333300" stroke-width="4.4" stroke-linecap="butt"/>
+    <path d="M125.5 313V396" stroke="#222200" stroke-width="1.2" stroke-linecap="butt"/>
+    <path d="M83.5 373.8H92Q110 373.4 124.5 369" fill="none" stroke="#444400" stroke-width="2.5"/>
+    <g fill="#444400"><circle cx="94" cy="367" r="1.7"/><circle cx="93" cy="380" r="1.7"/>
+        <circle cx="106.5" cy="365.8" r="1.7"/><circle cx="105.5" cy="378.8" r="1.7"/>
+        <circle cx="118" cy="363.6" r="1.7"/><circle cx="117" cy="376.6" r="1.7"/></g>
+    <path d="M94 334L117 329.5V351.5L94 356Z" fill="#ccbb11" stroke="#333300" stroke-width="3"/>
+    <path d="M99 338.7L112 336.2M99 344.2L112 341.7M99 349.7L112 347.2" stroke="#444400" stroke-width="2.8"/>
+    <path d="M83.5 409.7Q88.5 410.4 91 412.2Q94.5 410.5 98 410.5Q103.5 411.5 108.3 418.4Q102.5 415 98 414.8
+        Q94.5 415 92 417.4Q88.5 420 83.5 421.7V418.7Q86 417.4 86.6 416.6Q85.4 415.4 83.5 414.7Z
+        M98 412Q103 407 109.5 407Q117 408.5 121.8 415.7Q114.5 410.6 109.5 410.6Q105.5 411 103 413Z
+        M109.5 410Q117.5 399 126 399Q133.5 399.8 138 405.3Q131.5 403.4 126 403.4Q120.5 404 115 411Z
+        M123 399Q126.5 390.5 132 390.2Q135 390.3 138 392.6Q130.5 392.6 126.5 399.5Z" fill="#443300"/>''',
+        (52, 274, 103, 330), left=84, oval=True)
+
+
 STYLES = {
     "tower": ("1_Green", tower),
     "bend": ("4_Orange", bend),
@@ -153,6 +180,7 @@ STYLES = {
 }
 RESIDENTS = {
     "frank": ("2_Purple", frank),
+    "martha": ("1_Mustard", martha),
 }
 
 
