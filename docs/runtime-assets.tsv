@@ -8,6 +8,10 @@ audio/effects/Eat.wav	bonus	Bonus Decompiled Assets (Some Unused)/Audio/Eat.wav	
 audio/effects/Flowers.wav	bonus	Bonus Decompiled Assets (Some Unused)/Audio/Flowers.wav	262464	cd2d05f2d61c85f75e39916a1f6261781ef6038b38cd429552059535ea04094e
 audio/effects/GenericCloseWindow.wav	bonus	Bonus Decompiled Assets (Some Unused)/Audio/GenericCloseWindow.wav	6646	d80461eb95ec054b1b330854a55c031cd374333c38624e6cd5be15bb51092bc5
 audio/effects/GenericOpenWindow.wav	bonus	Bonus Decompiled Assets (Some Unused)/Audio/GenericOpenWindow.wav	28750	db748a9148903d594b244965fedd98e354c95f0658f452c5343e88d90f1f0427
+audio/effects/Holiday_multiple_quest_complete.wav	bonus	Bonus Decompiled Assets (Some Unused)/Audio/Holiday_multiple_quest_complete.wav	658988	e9b99ae26041b4c3d020691574c0e16a010c8c1aee32ca7dacc81f668d4a4193
+audio/effects/Holiday_multiple_quest_start.wav	bonus	Bonus Decompiled Assets (Some Unused)/Audio/Holiday_multiple_quest_start.wav	423980	7b17708e84a19b190d71c7d1170b087e88205db93d981632fedc1949bff44067
+audio/effects/Holiday_simple_quest_complete.wav	bonus	Bonus Decompiled Assets (Some Unused)/Audio/Holiday_simple_quest_complete.wav	543788	70c0db354bb6b0244c19b99c6f3d22bf537de19dd448cdce9020c912825e1645
+audio/effects/Holiday_simple_quest_start.wav	bonus	Bonus Decompiled Assets (Some Unused)/Audio/Holiday_simple_quest_start.wav	423980	7ce20833513d8a087a850a47c74c6c780c2d98800637c6850f88fda083b1fb8c
 audio/effects/ItemDropBounce.wav	bonus	Bonus Decompiled Assets (Some Unused)/Audio/ItemDropBounce.wav	34596	0743a9fb4b349907a287f0aed6d6b93cdba4159758ae422f3366994c7b56e9e6
 audio/effects/PirateTheme.wav	bonus	Bonus Decompiled Assets (Some Unused)/Audio/PirateTheme.wav	425100	c68c84668a92d261715f630635ca5455b2147609afdc9efe969dffc33bb120fa
 audio/effects/Pop.wav	bonus	Bonus Decompiled Assets (Some Unused)/Audio/Pop.wav	54092	8cc12037235f208dcab47c5ac2931fbfc5a3570ad668a9d6726eedbb24e7613b
@@ -23,8 +27,10 @@ audio/effects/bake_button.wav	bonus	Bonus Decompiled Assets (Some Unused)/Audio/
 audio/effects/coin_big.wav	bonus	Bonus Decompiled Assets (Some Unused)/Audio/coin_big.wav	148020	c7f1c967a7aa8c1532f31ddebae82e94ea06898540f768df5f7aeed807c8831e
 audio/effects/collect_finished_food.wav	bonus	Bonus Decompiled Assets (Some Unused)/Audio/collect_finished_food.wav	202020	e70afaf872a08e7a4fd17e27c35fc00988d8445be409510e6ce582b3803fba63
 audio/effects/collect_ingredients.wav	bonus	Bonus Decompiled Assets (Some Unused)/Audio/collect_ingredients.wav	42288	0ce3d830f8a798fb3e86eb1b9437cb7d5183e54417abeb7b61bc138af32b0e1a
+audio/effects/sfx_snowflake_collect.wav	bonus	Bonus Decompiled Assets (Some Unused)/Audio/sfx_snowflake_collect.wav	152108	dc502313bccad404cd7e9bd027ec014d80379f8065471daa0582bd2e992ff2e6
 audio/effects/tap_screen.wav	bonus	Bonus Decompiled Assets (Some Unused)/Audio/tap_screen.wav	63216	15a56cb51851a4626028c608c3886b329cae58281642cdebc64408fe44da7dcb
 audio/music/MUSIC_Menu_AmbientOnly.wav	bonus	Bonus Decompiled Assets (Some Unused)/Audio/MUSIC_Menu_AmbientOnly.wav	4530284	17995c30b523b6679c3fbd14cbdd3c1eaf2fc6f2853da023cfee269454dca12e
+audio/music/obb/MUSIC_InGame_Christmas.mp3	unity	621c1e267b86a44c39e6e50e6b98e057#1	5888209	a54a3da37982aeee5976deb30d82bd61e8b1eb14308a2b447ed01a3e349a145e
 audio/music/obb/MUSIC_InGame_MultiMix.mp3	unity	43b4b62a9f3d14785be0cde487431d13#1	8842762	1bc4e6bcc9441ab2273e0fa0f50e61c1a115ebd95b9fe7c39f3685f1756c7b66
 characters/bottomite/voice/en/Bottomite1_17_EN.wav	bonus	Bonus Decompiled Assets (Some Unused)/Audio/Bottomite1_17_EN.wav	48568	151451af6c5b71385a42647e4601e57a0a362a16e4eb038c9d858a5633198062
 characters/dave/obb/portraits/Portrait_Dave.png	unity	922170197d32441608efe224219958b9#1	19285	f3f6e9da725ae34178844d49027cd809bce762e047a40c08d2c40ce388d81ecc
@@ -112,6 +118,8 @@ characters/spongebob/video/7_spongebob.m4v	obb	assets/Video/7_spongebob.m4v	8243
 characters/spongebob/voice/en/SB293_EN.wav	bonus	Bonus Decompiled Assets (Some Unused)/Audio/SB293_EN.wav	63806	6fbad33e6f018eb141953f70ab91db572021f386ea4be487f5dd898e7d999d87
 characters/spongebob/voice/en/SB554_EN.wav	bonus	Bonus Decompiled Assets (Some Unused)/Audio/SB554_EN.wav	137174	1449b89c6450e6db9fd21bdf16287a2254aca5f6cc8ba47828505e311b4de84b
 characters/spongebob/voice/en/SB722_EN.wav	bonus	Bonus Decompiled Assets (Some Unused)/Audio/SB722_EN.wav	89868	90224754a16f67f0d2389884f7d73e5c1448f66b49e79465fac1ce2c641fc3d9
+characters/spongebob/voice/en/SB912_EN.wav	bonus	Bonus Decompiled Assets (Some Unused)/Audio/SB912_EN.wav	120032	535871e72e1e2b509644190c21bd01038291b3d537b32cf680a35a532423a944
+characters/spongebob/voice/en/SB922_EN.wav	bonus	Bonus Decompiled Assets (Some Unused)/Audio/SB922_EN.wav	108712	80dcbb2ecd3eca9ca8cd4be4e349456a1fd6bdcbbb0bf7d34c190945d3dca28a
 characters/squidward/frames/building/EasterIslandHouse.png	atlas	ac9b89573a6ec4c25ace5057150b507e#1/EasterIslandHouse.png	38475	e9d7f93337d985f7a075fe43dde00308bf363df353ee2eb1ec9715fb13ea9e2a
 characters/squidward/obb/parts/Squidward_S.png	unity	1f849ace98c793d4789607f6c71b32a6#1	62696	83baec949fad887a4f97c7137098d161b8d7a81dbaf3b1bfee553cb7e08c09d3
 characters/squidward/obb/portraits/Squidward_Annoyed.png	unity	9cacfdfa3a17147778af2eb94e9c9356#1	12481	e49339e1a06f1ce375586d896f0337b01d20ec357b17c74673df19ebeed71f29

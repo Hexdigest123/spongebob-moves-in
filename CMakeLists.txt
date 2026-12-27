@@ -179,7 +179,7 @@ if(BUILD_TESTING)
                   orchard orchard_story drinks elapsed police kelp kelp_quest kelp_story ticki leash gary leash_story tiki_guest
                   lagoon_guest bubble_ride retreat daily outings finds icecream requests gifts museum passport cake station_audio
                   pearl pearl_story allowance allowance_story rocket_audio gene gene_walk manray manray_walk jail good_deed
-                  households progression save_recovery save_race manray_audio city terrain city_route camera_sim city_stroke live_land
+                  households progression save_recovery save_race manray_audio season_audio city terrain city_route camera_sim city_stroke live_land
                   land_panel landscape_city outer_clear clear_brush outer_story signed_day outer_save outer_companions
                   outer_render outer_walk civilian_house housing house_walk house_save house_land house_render civilian_art
                   civilian_save civilian_wishes civilian_meal expansion demand city_menu

@@ -321,6 +321,7 @@ static void collect(int who)
     Vector2 p = game.walkers[who].position;
     show(p.x,p.y,ZOOM_HOME);
     choose(ACT_SEASON_CLAIM,who);
+    CHECK(game.cue == (task->count ? CUE_BOTTLES : CUE_COLLECT));
     CHECK(!season_task(day,who) && day->season.count == count+task->count && day->kitchen.coins >= coins+task->reward.coins);
 }
 
@@ -535,6 +536,7 @@ static void story(void)
     listen(TALK_WINTER+8);
     CHECK(game.panel == NO_PANEL && live_until(at_post,12*SIM_HZ));
     click_shooter();
+    CHECK(game.cue == CUE_BOTTLES);
     CHECK(day->season.count == 1 && !day->season.loaded && !strcmp(game.message,"+1 Holiday Spirit Bottle   +6 coins   +1 XP"));
     CHECK(live_until(past_him,10*SIM_HZ) && game.winter.flight);
     int waited = 0;
@@ -1220,6 +1222,13 @@ static void pictures(const char *folder)
     live(4*SIM_HZ);
     shot_at(folder,"42-january-day",18,19,ZOOM_HOME,MIDDAY);
     shot_at(folder,"43-january-night",18,19,ZOOM_HOME,NIGHT);
+    game.panel = DECOR_PANEL;
+    for (int i = 0; i < game.town.count; ++i) {
+        if (game.town.objects[i].kind != NUTCRACKER_1) continue;
+        game.decor_index = i;
+        keep(folder,"44-spongecracker");
+        CHECK(says("Note: Sponge nutcrackers") && says("may not actually work"));
+    }
 
     // Without Squidward, and with something to say
     found(true,false);

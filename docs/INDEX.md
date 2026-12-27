@@ -308,6 +308,11 @@ and gifts that were reached go to storage by themselves. What was won stays.
 The event returns each December with a new counter and new goals. Changing
 the computer's date never pays anything twice.
 
+The town plays the holiday mix during the event. Settings → Music also
+controls this mix. The usual score resumes when the event ends. Effects
+controls the goal chimes, the sound of picking up bottles and SpongeBob’s
+two greetings during the treat goal. Click a placed gift for its description.
+
 **Wishes:** drag a matching meal from the left tray onto a hungry
 resident or their white wish cloud. Click a resident for a brief hint; click
 elsewhere to release them immediately. Holding the mouse, dragging meals and
@@ -2578,6 +2583,7 @@ product 14. `Resources.csv` lists kelp as non-consumable with Reward Gold 38.
 | Jelly recipes, diet rules and kitchen interaction | `src/core/{day.c,production.c,production.h}`, `src/ui/{wishes,production,story,pickups}.c`, `src/story.c`, `src/render/meal.c`, `tests/{day,production,jelly_food}_test.c`. See `assets/moves-in/source/obb/assets/Spreadsheets/export/{Recipes,Resources,Units,Wishtables}.csv` (92, 96, 32; units 3016, 3052). | HEX-104, HEX-155–157 |
 | Toast, Jellied Toast and Jelly Patty | `assets/moves-in/shared/frames/debrisdeco/{Toast,Toast_Jam,JellyPatty}.png`, `src/render/sprites.c` | HEX-154, HEX-158–159 |
 | Home door transfers and passing | `src/render/walk.c`, `src/render/town.c`, `tests/traffic_test.c`, `tests/visits_test.c` | HEX-130–131 |
+| Winter audio and gift descriptions | `src/{audio.h,story_season.c,ui/decor.c}`, `src/platform/mixer.{h,c}`, `tests/{season_audio,season_play}_test.c`, `docs/runtime-assets.tsv`, `CMakeLists.txt`, `packaging/controls.txt` | HEX-285, HEX-305 · `assets/moves-in/data/localization-data/EN_Sheet1.xml` supplies all 14 `!!BLDG_NAME_*_DESC` entries. Audio sources and assignments below. |
 | Mixer, loop transitions, effect paths and preferences | `src/audio.h`, `src/platform/mixer.h`, `src/platform/mixer.c`, `src/platform/loop.c` | HEX-77, HEX-78 |
 | Settings audio levels and mute controls | `src/ui/menus.c`, `src/ui/title.c`, `src/platform/input.c`, `src/editor.c`, `src/story.c` | HEX-76, HEX-78, HEX-569 |
 | First neighborhood, prerequisites, milestones, rewards and repeat wishes | `src/core/day.h`, `src/core/day.c`, `src/story.c` | HEX-8, HEX-9, HEX-61 |
@@ -2736,6 +2742,8 @@ independent of the C game.
 | Speaker clips | `characters/<slug>/voice/<locale>/` · bonus PCM WAVs. `obb/` underneath holds corresponding native encodings. |
 | Shared audio | `audio/music/`, `audio/ambience/`, `audio/effects/`, `audio/unconfirmed-voice/<locale>/` |
 | Desktop soundtrack | `audio/music/obb/MUSIC_InGame_MultiMix.mp3` (selector passage 80–150 s; in-town music starts at 9.5 s), `audio/music/MUSIC_Menu_AmbientOnly.wav`, `audio/ambience/underwater_loop.wav`. The selector pairs the ambient menu file with the musical passage. Menus lower the town music; 20× only affects simulation. |
+| Winter town music | `audio/music/obb/MUSIC_InGame_Christmas.mp3` · Crossfade at entry and exit. Start the first pass at 20.8 s, just before the first loud passage. Gain .34 to match the normal mix (median difference 9.4 dB over musical passages). Keep the selector, destinations and party rules. |
+| Holiday effects and speech | `audio/effects/{Holiday_simple_quest_start,Holiday_simple_quest_complete,Holiday_multiple_quest_start,Holiday_multiple_quest_complete,sfx_snowflake_collect}.wav`, `characters/spongebob/voice/en/{SB912,SB922}_EN.wav`. `source/obb/assets/Spreadsheets/export/{Sound,Resources,Dialogs}.csv`: 97 → bottle currency 56, once per pickup. Dialogs 28xx have no assigned effect or voiceover. Desktop uses 156–159 when goals open and finish (multi for paired jobs and the 2808–2816 treat quest line). Adapt the Snickerdoodle completions 2075 and 2083: `SB_HappyHolidays` at the first treat, `SB_MerryChristmas` at the fifth. The silent mixer test decodes all eight files offline. |
 | Sound controls | `shared/frames/SpongebobUI/{MusicOnButton,MusicOffButton,SoundOnButton,SoundOffButton}.png` |
 | Audio references | `catalog/audio.tsv` gives mappings and confidence, duration for WAVs and hashes. `catalog/sound-events.tsv` indexes the OBB event names. |
 | Buildings, UI, items and tiles | `shared/frames/{building,SpongebobUI,debrisdeco,terrainsheet}/`, `characters/<slug>/frames/`. `data/atlas-data/` holds atlas metadata. |

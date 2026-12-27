@@ -322,6 +322,8 @@ Decorations won in events arrive in Storage too and stay yours for good.
 Copies of the same kind share a card that shows how many are left.
 From December 1 to January 6, by the computer's date, a town where Patrick lives
 celebrates the holidays. Click Holidays below Home for the goals, jobs and gifts.
+Settings > Music controls the holiday soundtrack. Effects controls the goal
+chimes, bottle pickups and SpongeBob's greetings as you collect treats.
 At goal 8 place the Bottle Shooter for free on any clear spot. It loads a bottle
 every ten minutes and holds 8. Click it to launch them all, or Stan beside it to
 open the event. SpongeBob, Patrick and Squidward earn more bottles with their jobs.

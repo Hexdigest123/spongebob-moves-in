@@ -3,7 +3,7 @@
 
 #include "game.h"
 
-typedef enum { TITLE_THEME, TOWN_THEME, TICKI_THEME, MENU_BED, WATER_BED, TRACK_COUNT } TrackId;
+typedef enum { TITLE_THEME, TOWN_THEME, WINTER_THEME, TICKI_THEME, MENU_BED, WATER_BED, TRACK_COUNT } TrackId;
 typedef struct {
     Music music;
     float fade;
@@ -17,6 +17,7 @@ typedef struct {
 
 typedef enum {
     SB_GREETING, SB_LAUGH, SB_FINISHED,
+    SB_HAPPY_HOLIDAYS, SB_MERRY_CHRISTMAS,
     RAY_HEY, RAY_WATCH, RAY_TICKLES, RAY_MOVE_IN, RAY_EVIL, RAY_TRANSFORMED, RAY_QUITE_NICE,
     LINE_COUNT
 } VoiceLine;
@@ -34,6 +35,12 @@ typedef struct {
 typedef struct {
     LoopTrack tracks[TRACK_COUNT];
     bool on_island;
+    struct {
+        const SeasonGoal *goal;
+        int done;
+        bool told;
+        AudioCue pending;
+    } holiday;
     Sound effects[CUE_COUNT];
     AudioCue street_beat;
     TimedVoice meals[RESIDENT_COUNT], drinks[RESIDENT_COUNT], clarinet;
@@ -57,6 +64,7 @@ static inline AudioCue mixer_action_sound(AudioCue cue, bool available)
     switch (cue) {
     case CUE_KRABS_LAUGH: case CUE_PEARL_HEY: return available ? cue : CUE_TAP;
     case CUE_KK_SELECT: return available ? CUE_KK_SELECT : CUE_OPEN;
+    case CUE_BOTTLES: return available ? cue : CUE_COLLECT;
     case CUE_HOME_SELECT: return available ? CUE_MEOW : CUE_OPEN;
     case CUE_GRILL_PREP: return available ? CUE_PLANT : CUE_GRILL;
     case CUE_PREP: return available ? CUE_PLANT : CUE_BAKE;
@@ -71,6 +79,8 @@ static inline float mixer_effect_level(const AudioSettings *s, AudioCue sound, b
     if (!speaking) return level;
     switch (sound) {
     case CUE_CAKE_BOOM: return .30f * level;
+    case CUE_BOTTLES: case CUE_HOLIDAY_START: case CUE_HOLIDAY_DONE:
+    case CUE_HOLIDAY_MULTI_START: case CUE_HOLIDAY_MULTI_DONE:
     case CUE_KK_SELECT: case CUE_OPEN: case CUE_PLANT: case CUE_GRILL: case CUE_BAKE:
     case CUE_HARVEST: case CUE_COLLECT: case CUE_READY: case CUE_MEOW: return .35f * level;
     default: return level;

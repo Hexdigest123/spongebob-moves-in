@@ -243,7 +243,7 @@ static void collect_task(Game *g, int who)
     story_deselect(g);
     // Make way for the scene of the next goal.
     if (season_untold(d)) g->panel = NO_PANEL;
-    g->cue = CUE_COLLECT;
+    g->cue = paid.count && d->season.id == SEASON_WINTER ? CUE_BOTTLES : CUE_COLLECT;
     g->dirty = true;
 }
 
@@ -274,7 +274,7 @@ static void launch(Game *g)
     editor_message(g,TextFormat("+%d %s   +%d coins   +%d XP",paid.count,def->units[paid.count != 1],
                                 paid.pay.coins,paid.pay.xp));
     if (d->season.id == SEASON_WINTER) g->winter.due += paid.count;
-    g->cue = CUE_COLLECT;
+    g->cue = d->season.id == SEASON_WINTER ? CUE_BOTTLES : CUE_COLLECT;
     g->dirty = true;
 }
 
