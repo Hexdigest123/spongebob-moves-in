@@ -2303,7 +2303,7 @@ static int next_meal(const FirstDay *day, int who, unsigned *seed, bool expired)
         total -= weights[TOAST];
         weights[TOAST] = 0;
     }
-    // Gene, Tommy, Squilliam and the bots can have only Toast available when it expires.
+    // Gene, Tommy and the bots can have only Toast available when it expires.
     if (!total && !eligible_meal(day,who,SALAD)) return TOAST;
     // Without chum, Plankton can switch to Salad after missing Toast.
     if (!total) return previous == SALAD ? TOAST : SALAD;

@@ -450,14 +450,15 @@ static void jobs(FirstDay d)
 // Wishtables.csv 9 and 7, limited to dishes that the desktop town can make.
 static const struct { int who, food; unsigned weight; } wishes[] = {
     {BILL,BURGER,400000}, {BILL,SALAD,400000}, {BILL,BANANA_ICE,1199999}, {BILL,TOAST,6},
-    {SQUILLIAM,JELLY_PATTY,400000}, {SQUILLIAM,JELLIED_TOAST,400000}, {SQUILLIAM,SEA_SIR_SALAD,719999},
-    {SQUILLIAM,BRUSCHETTA,719999}, {SQUILLIAM,TOMATO_BISQUE,719999}, {SQUILLIAM,TOAST,10}
+    {SQUILLIAM,BURGER,719999}, {SQUILLIAM,JELLY_PATTY,400000}, {SQUILLIAM,JELLIED_TOAST,400000},
+    {SQUILLIAM,SEA_SIR_SALAD,719999}, {SQUILLIAM,BRUSCHETTA,719999}, {SQUILLIAM,TOMATO_BISQUE,719999},
+    {SQUILLIAM,TOAST,10}
 };
 enum { WISHES = sizeof wishes/sizeof *wishes };
 
 // Wait out one wish after the other. Nobody may get stuck on the same
-// impossible dish, even with nothing but Toast left to ask for.
-static void patience(FirstDay d, int who, int expected)
+// impossible dish or on Toast alone.
+static void patience(FirstDay d, int who)
 {
     int seen = 0;
     d.wishes[who].wait = 0;
@@ -470,12 +471,11 @@ static void patience(FirstDay d, int who, int expected)
         CHECK(next != food || next == TOAST); // Only Toast can follow itself.
         seen |= next == TOAST ? 1 : 2;
     }
-    CHECK(seen == expected);
+    CHECK(seen == 3);
 }
 
 static void wish_cycle(void)
 {
-    enum { TOAST_ONLY = 1, BOTH = 3 };
     for (int i = 0; i < NEW_HOMES; ++i)
         for (int food = 0; food < FOOD_COUNT; ++food) {
             unsigned weight = 0;
@@ -487,10 +487,10 @@ static void wish_cycle(void)
     // The first towns they move into have none of the later kitchens.
     FirstDay d = settled(neighbors_town());
     CHECK(day_recipe(&d,BURGER) && day_recipe(&d,SALAD) && day_recipe(&d,TOAST) && !day_recipe(&d,JELLIED_TOAST));
-    patience(d,BILL,BOTH);
-    patience(d,SQUILLIAM,TOAST_ONLY);
+    patience(d,BILL);
+    patience(d,SQUILLIAM);
     d = settled(judys_town());
-    patience(d,SQUILLIAM,BOTH);
+    patience(d,SQUILLIAM);
 
     // Every dish on the two tables, bought and paid for.
     Town t;
