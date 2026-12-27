@@ -1,0 +1,127 @@
+/* Optional parts of a Story save, for features that most towns never use.
+ *
+ * BBF1 wraps a complete older Story image: the four letters, LE32 image size,
+ * the image with its own checksum, LE32 part count, then for each part a
+ * four-letter tag, LE32 size and that many bytes. FNV-1a over all of it follows.
+ * Parts come in table order, at most once each and never empty. An unknown tag
+ * belongs to a newer build, so the file is refused and stays as it is.
+ *
+ * To save something new, add a row here. Don't add fields to the old image.
+ * A town without any part keeps the older format byte for byte. */
+#include "core/day_codec.h"
+#include "core/outfits.h"
+#include <string.h>
+
+enum { IMAGE_AT = 8, PART_HEADER = 8 };
+
+static void put32(uint8_t *p, uint32_t value)
+{
+    for (int i = 0; i < 4; ++i) p[i] = (uint8_t)(value >> (8 * i));
+}
+
+static uint32_t get32(const uint8_t *p)
+{
+    uint32_t value = 0;
+    for (int i = 0; i < 4; ++i) value |= (uint32_t)p[i] << (8 * i);
+    return value;
+}
+
+static uint32_t checksum(const uint8_t *data, size_t size)
+{
+    uint32_t hash = 2166136261u;
+    for (size_t i = 0; i < size; ++i) hash = (hash ^ data[i]) * 16777619u;
+    return hash;
+}
+
+/* ---- the parts ------------------------------------------------------------ */
+
+// OUTF: two LE32 masks, owned and worn. Bits are Outfit numbers.
+static size_t write_outfits(const FirstDay *day, uint8_t *data)
+{
+    if (!day->outfits) return 0;
+    put32(data, day->outfits);
+    put32(data + 4, day->outfits_worn);
+    return 8;
+}
+
+static bool read_outfits(FirstDay *day, const uint8_t *data, size_t size)
+{
+    if (size != 8) return false;
+    day->outfits = get32(data);
+    day->outfits_worn = get32(data + 4);
+    return day->outfits != 0;
+}
+
+typedef struct {
+    char tag[5];
+    // Returns the number of bytes, or zero when there's nothing to keep.
+    size_t (*write)(const FirstDay *day, uint8_t *data);
+    bool (*read)(FirstDay *day, const uint8_t *data, size_t size); // day_valid follows
+} DayPart;
+
+// Append new parts. Raise DAY_PART_BYTES in day_codec.h if they need more room.
+static const DayPart parts[] = {
+    {"OUTF", write_outfits, read_outfits}
+};
+enum { PART_COUNT = (int)(sizeof parts / sizeof *parts) };
+_Static_assert(IMAGE_AT + 4 + PART_COUNT * PART_HEADER + 8 + 4 <= DAY_PART_BYTES, "Make room for every part");
+
+/* ---- the wrapper ---------------------------------------------------------- */
+
+size_t day_encode(const FirstDay *day, uint8_t data[DAY_SAVE_BYTES])
+{
+    if (!day || !data) return 0;
+    size_t image = day_encode_image(day, data);
+    if (!image) return 0;
+    uint8_t *start = data + IMAGE_AT + image + 4, *p = start;
+    uint32_t count = 0;
+    for (int i = 0; i < PART_COUNT; ++i) {
+        size_t size = parts[i].write(day, p + PART_HEADER);
+        if (!size) continue;
+        memcpy(p, parts[i].tag, 4);
+        put32(p + 4, (uint32_t)size);
+        p += PART_HEADER + size;
+        ++count;
+    }
+    if (!count) return image;
+    memmove(data + IMAGE_AT, data, image);
+    memcpy(data, "BBF1", 4);
+    put32(data + 4, (uint32_t)image);
+    put32(start - 4, count);
+    size_t size = (size_t)(p - data);
+    put32(p, checksum(data, size));
+    return size + 4;
+}
+
+bool day_decode(FirstDay *day, const uint8_t *data, size_t size)
+{
+    return day_decode_city(day, data, size, 0, false, NULL);
+}
+
+bool day_decode_city(FirstDay *day, const uint8_t *data, size_t size, int outer_parcels,
+                     bool outer_cleared, const DayLayout *layout)
+{
+    if (!day || !data || size < 4 || size > DAY_SAVE_BYTES) return false;
+    if (memcmp(data, "BBF1", 4))
+        return day_decode_image(day, data, size, outer_parcels, outer_cleared, layout);
+    if (size < IMAGE_AT + 4 + 4) return false;
+    size_t end = size - 4, image = get32(data + 4);
+    if (image > end - IMAGE_AT - 4 || get32(data + end) != checksum(data, end)) return false;
+    FirstDay next;
+    if (!day_decode_image(&next, data + IMAGE_AT, image, outer_parcels, outer_cleared, layout)) return false;
+    size_t at = IMAGE_AT + image + 4;
+    uint32_t count = get32(data + at - 4);
+    if (!count || count > PART_COUNT) return false;
+    int row = 0;
+    for (uint32_t n = 0; n < count; ++n, ++row) {
+        if (end - at < PART_HEADER) return false;
+        while (row < PART_COUNT && memcmp(data + at, parts[row].tag, 4)) ++row;
+        size_t bytes = get32(data + at + 4);
+        at += PART_HEADER;
+        if (row == PART_COUNT || !bytes || bytes > end - at || !parts[row].read(&next, data + at, bytes)) return false;
+        at += bytes;
+    }
+    if (at != end || !day_valid(&next)) return false;
+    *day = next;
+    return true;
+}

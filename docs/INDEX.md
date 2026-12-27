@@ -1411,6 +1411,15 @@ BBE8 order. Bits 0–2 at 6,783 mark a house that really stands at (-1,-1),
 possible only on signed City land. The checksum starts at 6,787. Towns
 without these homes keep the format they had. City files embed this image
 and need no version of their own for it.
+`BBF1` adds optional parts behind the Story image, for features that most
+towns never use. It wraps the complete older image, which keeps its own
+checksum: magic, LE32 image size, image, LE32 part count, then per part a
+four-letter tag, LE32 size and payload, then FNV-1a over all of it. Add
+new saved state as a row in the table in `src/core/day_parts.c` instead of
+extending the fixed fields. Parts keep the table's order. A town without
+any part keeps the older image byte for byte. An unknown tag belongs to a
+newer build, so the file is refused and stays occupied. `DAY_IMAGE_BYTES`
+is the largest image, `DAY_SAVE_BYTES` the largest file without a City.
 Long assignment timers retain their original units on disk. Convert the
 remaining fraction to desktop ticks on load, rounding up. Reverse the
 conversion on save, rounding down. This preserves existing progress and
@@ -2343,6 +2352,7 @@ product 14. `Resources.csv` lists kelp as non-consumable with Reward Gold 38.
 
 | What to find | Path | Linear |
 |---|---|---|
+| Outfits: names, owners, earned and worn, and the optional save parts (BBF1) | `src/core/{outfits.h,outfits.c,day_parts.c,day_codec.h,day_save.c,day.h,day.c}`, `tests/outfits_test.c`, `CMakeLists.txt` | HEX-279 · Outfit numbers are saved as bits, so append new ones. The two hero costumes aren't in the list. `OUTF` holds the owned and the worn mask. |
 | Frank, Martha and Tommy: homes, wishes, rent, jobs and BBEE | `src/core/{day.h,day.c,day_codec.h,day_save.c,city_save.c,preferences.c,gifts.c,work.c}`, `src/{catalog.h,catalog.c,game.h,story.c}`, `src/render/{actors,destination_land,encounters,lighting,meal,mood,rig_mood,sprites,town,walk}.c`, `src/ui/{activities,dialogue,level,museum,neighborhood,passport,pickups,school,tasks,title,work}.c`, `tests/{households,progression,pantry,signed_day}_test.c`, `tests/pots.h`, `CMakeLists.txt`, `docs/{runtime-assets.tsv,progression.html}`, `packaging/controls.txt`. Source `assets/moves-in/source/obb/assets/Spreadsheets/export/{CharacterBuildings,Units,Wishtables,Tasks}.csv`: buildings 9009, 9006 and 9000, units 3033, 3032 and 3030, tables 26, 25 and 23, tasks 56, 62 and 74. Story-only kinds, lots 52–54. `is_household` covers all three. Only the Krabby Patty of Martha's table exists here, so `preferences.c` names four stand-ins. `households_test` also saves older towns and compares every byte with the build before the homes. | HEX-297 |
 | Gene Scallops, shared Reef Cinema, Brainstorm puns and BBEC | `src/core/{day.h,day.c,day_save.c,work.c,preferences.c}`, `src/{game.h,story.c,platform/input.c}`, `src/render/{town.c,walk.c}`, `src/ui/{cinema.c,widgets.h,activities.c,level.c,menus.c,neighborhood.c,passport.c,pickups.c,title.c,wishes.c,work.c}`, `tests/{gene,gene_walk,cinema,outings,day_save,preferences,requests,story,police,lagoon_guest}_test.c`, `CMakeLists.txt`, `docs/progression.html`, `packaging/controls.txt`. Source `assets/moves-in/source/obb/assets/Spreadsheets/export/{CharacterBuildings,Units,Wishtables,Tasks}.csv`, building 1007, unit 3011, table 5, task 50. The four-hour source job takes one hour on desktop. | [HEX-291](https://linear.app/hexdigest/issue/HEX-291) |
 | Allowance conversation, gestures and register | `src/ui/allowance.c`, `src/render/{actors.c,art.h,rig_mood.c}`, `src/{audio.h,game.h,story.c}`, `src/platform/{loop.c,mixer.c,mixer.h}`, `tests/{allowance_story,mood,station_audio}_test.c`, `docs/runtime-assets.tsv`. Supplied `assets/moves-in/characters/mr-krabs/voice/en/Krabs_Laugh.wav` for his counteroffer, `assets/moves-in/characters/pearl/voice/en/PK_43_EN.wav` for her “Hey!” and `assets/moves-in/audio/effects/coin_big.wav` for the register. | [HEX-323](https://linear.app/hexdigest/issue/HEX-323) |

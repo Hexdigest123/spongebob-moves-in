@@ -329,7 +329,7 @@ _Static_assert(BBEC_OFFSET + 4 == 6519, "Preserve the BBEA and BBEB layouts");
 _Static_assert(BBED_OFFSET + 4 == 6563, "Preserve the BBEC layout");
 _Static_assert(BBEE_OFFSET + 4 == 6619, "Preserve the BBED layout");
 _Static_assert(BBEE_HOMES == 3 && BBEE_SEAMS == 6783, "Preserve the BBEE layout");
-_Static_assert(SAVE_SIZE == 6791 && (int)SAVE_SIZE == DAY_SAVE_BYTES, "Preserve the BBEE layout");
+_Static_assert(SAVE_SIZE == 6791 && (int)SAVE_SIZE == DAY_IMAGE_BYTES, "Preserve the BBEE layout");
 _Static_assert((int)TRIP_LIMIT >= LOT_COUNT, "read_fields must accept every walking builder");
 
 static void fields(FirstDay *d, int **out)
@@ -1242,7 +1242,7 @@ static bool convert_job_timers(FirstDay *d, TimerMode mode)
                          outing_defs[d->outing.kind].ticks, d->outing.inside != OUTING_PAIR);
 }
 
-size_t day_encode(const FirstDay *day, uint8_t data[DAY_SAVE_BYTES])
+size_t day_encode_image(const FirstDay *day, uint8_t data[DAY_IMAGE_BYTES])
 {
     if (!day || !data || day->saved_at < 0 ||
         (!day->saved_at && day->saved_fast) || !day_valid(day))
@@ -1617,7 +1617,7 @@ bool day_write_locked(const FirstDay *day, const char *path, uint32_t *hash)
     char tmp[4096];
     int n = snprintf(tmp, sizeof tmp, "%s.tmp", path);
     if (n < 0 || (size_t)n >= sizeof tmp) return false;
-    uint8_t data[SAVE_SIZE];
+    uint8_t data[DAY_SAVE_BYTES];
     size_t size = day_encode(day, data);
     if (!size) return false;
     FILE *f = fopen(tmp, "wb");
@@ -1642,7 +1642,7 @@ StoryFileState day_read_file(FirstDay *day, const char *path)
     if (!day || !path || !*path) return STORY_UNREADABLE;
     FILE *f = fopen(path, "rb");
     if (!f) return errno == ENOENT ? STORY_ABSENT : STORY_UNREADABLE;
-    uint8_t data[SAVE_SIZE + 1];
+    uint8_t data[DAY_SAVE_BYTES + 1];
     size_t size = fread(data, 1, sizeof data, f);
     bool ok = !ferror(f);
     if (fclose(f) != 0 || !ok || !day_decode(day,data,size)) return STORY_UNREADABLE;
@@ -1668,13 +1668,8 @@ bool day_save_slot(const FirstDay *day, const char *path, bool creating)
     return ok;
 }
 
-bool day_decode(FirstDay *day, const uint8_t *data, size_t size)
-{
-    return day_decode_city(day,data,size,0,false,NULL);
-}
-
-bool day_decode_city(FirstDay *day, const uint8_t *data, size_t size, int outer_parcels,
-                     bool outer_cleared, const DayLayout *layout)
+bool day_decode_image(FirstDay *day, const uint8_t *data, size_t size, int outer_parcels,
+                      bool outer_cleared, const DayLayout *layout)
 {
     if (!day || !data || size < 4 || size > SAVE_SIZE ||
         outer_parcels < 0 || outer_parcels > INT_MAX-12) return false;

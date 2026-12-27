@@ -122,7 +122,7 @@ static void reload(FirstDay *d)
     uint8_t before[DAY_SAVE_BYTES], after[DAY_SAVE_BYTES];
     size_t size = day_encode(d,before);
     bool later = day_placed(d,FRANK_LOT);
-    CHECK(size && (memcmp(before,"BBEE",4) == 0) == later && (size == DAY_SAVE_BYTES) == later);
+    CHECK(size && (memcmp(before,"BBEE",4) == 0) == later && (size == DAY_IMAGE_BYTES) == later);
     FirstDay back;
     CHECK(day_save(d,path) && day_load(&back,path) && !remove(path));
     CHECK(day_encode(&back,after) == size && !memcmp(before,after,size));
@@ -523,7 +523,7 @@ static void refuse(const uint8_t *data, size_t size, size_t at, uint32_t value)
 
 static void format(FirstDay d)
 {
-    CHECK(DAY_SAVE_BYTES == 6791 && FIRST_HOME+NEW_HOMES*HOME_BYTES == CORNERS);
+    CHECK(DAY_IMAGE_BYTES == 6791 && FIRST_HOME+NEW_HOMES*HOME_BYTES == CORNERS);
     Town t;
     CHECK(day_town(&d,&t) && day_move_facing(&d,&t,day_lot_index(&d,MARTHA_LOT),(Cell){20,31},2));
     d.wishes[TOMMY].wait = 41;
@@ -533,7 +533,7 @@ static void format(FirstDay d)
     d.work_done[TOMMY] = 6;
     uint8_t data[DAY_SAVE_BYTES], changed[DAY_SAVE_BYTES];
     const size_t size = day_encode(&d,data);
-    CHECK(size == DAY_SAVE_BYTES && !memcmp(data,"BBEE",4) && !get32(data+CORNERS));
+    CHECK(size == DAY_IMAGE_BYTES && !memcmp(data,"BBEE",4) && !get32(data+CORNERS));
     for (int i = 0; i < NEW_HOMES; ++i) {
         const uint8_t *p = data+FIRST_HOME+i*HOME_BYTES;
         int who = homes[i].who, lot = homes[i].lot;
@@ -935,7 +935,7 @@ static void pots(void)
     for (int i = 0; i < NEW_HOMES; ++i) {
         build_home(i);
         resume("BBCf","BBEE");
-        CHECK(size == HEADER+DAY_SAVE_BYTES+tail+4 && !memcmp(saved+HEADER+story,before+old,tail));
+        CHECK(size == HEADER+DAY_IMAGE_BYTES+tail+4 && !memcmp(saved+HEADER+story,before+old,tail));
         CHECK(day_build_step(&day,build_ticks(homes[i].lot)) == UINT64_C(1) << homes[i].lot);
         resume("BBCf","BBEE");
         CHECK(!memcmp(saved+HEADER+story,before+old,tail) && day_lot_facing(&day,homes[i].lot) == i);
