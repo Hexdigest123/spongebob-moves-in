@@ -113,6 +113,56 @@ static void cooldown(bool fast)
     CHECK(g.flyby.ticks);
 }
 
+static void frame(int count)
+{
+    while (count) {
+        int ticks = story_batch(&g,count);
+        CHECK(ticks > 0 && ticks <= count);
+        g.clock.ticks += ticks;
+        mood_step(&g,ticks);
+        animate_steps(&g,ticks);
+        day_wish_step(&g.day,ticks);
+        story_finds_step(&g,ticks);
+        city_street_step(g.city,ticks,g.fast);
+        day_advance_meal(&g.day,ticks,g.fast,0);
+        story_build_step(&g,production_ticks(ticks,g.fast));
+        encounter_step(&g,ticks);
+        count -= ticks;
+    }
+}
+
+static void rent_boundary(bool fast, int due)
+{
+    create(0,fast);
+    g.sky_ticks = DAYLIGHT_TICKS+30*SIM_HZ;
+    g.walk_seed = 4;
+    g.day.dave_rent = production_ticks(due,fast);
+    for (int i = 0; i < RESIDENT_COUNT; ++i)
+        if (i != DAVE) g.startled[i] = 1000;
+    g.walkers[DAVE] = (Walker){.position={17,18},.cell={17,18},.rest=400};
+    frame(FLYBY_BOO-5);
+    CHECK(g.flyby.who == DAVE && flyby_holds(&g.flyby,DAVE));
+    static Game before;
+    before = g;
+    StreetDrop expected = {0};
+    for (int batch = 1; batch <= 5; ++batch) {
+        g = before;
+        g.camera.zoom = batch%2 ? ZOOM_MAX : ZOOM_MIN;
+        frame(5-batch);
+        frame(batch);
+        CHECK(!day_rent_left(&g.day,DAVE));
+        CHECK(drop_count(&g.day) == (due == FLYBY_BOO));
+        if (batch == 1) expected = g.day.drops[0];
+        CHECK(!memcmp(&expected,&g.day.drops[0],sizeof expected));
+        CHECK(day_take_rent(&g.day,DAVE) && !day_take_rent(&g.day,DAVE));
+        CHECK(save_game(&g,&paths));
+    }
+    reopen(0);
+    CHECK(drop_count(&g.day) == (due == FLYBY_BOO) && !day_take_rent(&g.day,DAVE));
+    CHECK(!memcmp(&expected,&g.day.drops[0],sizeof expected));
+    printf("%dx, rent tick %d: %d drop(s), batches 1..5\n",fast ? 20 : 1,due,drop_count(&g.day));
+}
+
 int main(void)
 {
     CHECK(monotonic_ms() > 0);
@@ -120,6 +170,8 @@ int main(void)
         rollback(fast,false);
         rollback(fast,true);
         cooldown(fast);
+        rent_boundary(fast,FLYBY_BOO-1);
+        rent_boundary(fast,FLYBY_BOO);
     }
     city_free(paths.city);
     CHECK(!remove(paths.towns[0]));

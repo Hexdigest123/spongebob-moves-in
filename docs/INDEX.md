@@ -250,7 +250,9 @@ monotonic clock (`src/platform/monotonic.c`), independent of speed or UTC
 corrections. Time closed counts when the clock continues. A missing anchor
 or a lower reading after reboot starts a conservative eight-minute wait
 at the next reliable sample. A rollback cannot replay older nights.
-`tests/ship_loop_test.c` exercises the slot writer and offline catch-up.
+`src/platform/loop.c` splits a frame at rent deadlines. Movement and the
+scare run before rent on the deadline tick; the next tick sees the queued
+walk. `tests/ship_loop_test.c` checks both orders, saves and offline catch-up.
 
 **Street pickups (HEX-95):** one roll at the scare gives 10 coins (50%), a raw
 item (32%), a prepared ingredient (10%), a cheap dish (7%) or a special

@@ -300,6 +300,21 @@ static void draw_frame(const Game *game, const Art *art, Viewport view,
   EndDrawing();
 }
 
+// Movement sees rent due on the *previous* tick. Finish the deadline
+// tick (including its scare) before walking anybody on the next one.
+// Check every home: a flight can also start inside this frame.
+static int story_batch(const Game *game, int left) {
+  int rate = production_ticks(1, game->fast);
+  for (int i = 0; i < RESIDENT_COUNT && left > 1; ++i) {
+    int rent = day_rent_left(&game->day, i);
+    if (rent > 0) {
+      int due = 1 + (rent - 1) / rate;
+      if (due < left) left = due;
+    }
+  }
+  return left;
+}
+
 int run_game(void) {
   SetTraceLogLevel(LOG_WARNING);
   SetConfigFlags(FLAG_WINDOW_RESIZABLE | FLAG_MSAA_4X_HINT);
@@ -441,23 +456,25 @@ int run_game(void) {
       dt = 0;
     }
     bool flying = cake_airborne(&game);
-    int ticks =
+    int frame_ticks =
         sim_advance(&game.clock, dt, !focused || paused(&game) || was_paused);
     // Keep the landing separate from the action cue: a tap or finished
     // order on this frame must not swallow the boom.
     game.cake.impact = flying && !cake_airborne(&game);
-    jelly_step(&game, ticks);
-    if (game.mode == STORY && ticks && game.panel == NO_PANEL &&
-        game.tool == BROWSE) {
-      if (game.focus_left > 0 && !game.activity_open)
-        game.focus_left -= (float)ticks / SIM_HZ;
-      if (game.find_left > 0)
-        game.find_left -= (float)ticks / SIM_HZ;
-      if (game.house_highlight > 0)
-        game.house_highlight -= (float)ticks / SIM_HZ;
-    }
-    if (game.mode == STORY && ticks) {
-      game.uptime_ms = monotonic_ms();
+    jelly_step(&game, frame_ticks);
+    if (game.mode == STORY && frame_ticks) game.uptime_ms = monotonic_ms();
+    for (int left = game.mode == STORY ? frame_ticks : 0; left > 0;) {
+      int ticks = story_batch(&game, left);
+      left -= ticks;
+      game.clock.ticks -= left;
+      if (game.panel == NO_PANEL && game.tool == BROWSE) {
+        if (game.focus_left > 0 && !game.activity_open)
+          game.focus_left -= (float)ticks / SIM_HZ;
+        if (game.find_left > 0)
+          game.find_left -= (float)ticks / SIM_HZ;
+        if (game.house_highlight > 0)
+          game.house_highlight -= (float)ticks / SIM_HZ;
+      }
       game.level_ticks =
           game.level_ticks > ticks ? game.level_ticks - ticks : 0;
       if (game.panel == NO_PANEL && game.tool == BROWSE)
@@ -625,6 +642,7 @@ int run_game(void) {
       }
       if (memcmp(&before, &game.day, sizeof before))
         timer_changed = true;
+      game.clock.ticks += left;
     }
     was_focused = focused;
     if (game.following || game.house_follow) story_follow_camera(&game);
