@@ -1,4 +1,5 @@
 #include "ui/widgets.h"
+#include "render/outfit_art.h"
 
 #include <math.h>
 #include <stddef.h>
@@ -14,7 +15,8 @@ Rectangle lagoon_box(const Game *g, TownCamera camera, bool *left)
     float z = zoom_scale(camera.zoom);
     Vector2 origin = cell_screen(camera,6.5f,6.5f);
     float h = (who == PLANKTON ? 55 : who == LARRY || who == NEPTUNE ? 98 :
-               who == MAN_RAY ? 94 : who == PEARL ? 93 : who == SQUIDWARD ? 90 : 79)*z;
+               who == MAN_RAY ? 94 : who == PEARL ? 93 : who == SQUIDWARD || who == SQUILLIAM ? 90 :
+               who == BILL ? 87 : 79)*z;
     Rectangle box = {origin.x+x*z-h*.5f,origin.y+y*z-h,h,h};
     if (!CheckCollisionRecs(box,view_bounds())) return (Rectangle){0};
     return box;
@@ -31,6 +33,8 @@ void lagoon_guest(Ui *ui, TownCamera camera)
     Vector2 feet = {box.x+h*.5f,box.y+h};
     int who = g->day.lagoon.visitor;
     float visible = fminf(1,-lagoon_gate(g,who)/8);
-    DrawEllipseV(feet,h*.34f,7*z,ColorAlpha(UI_BARK,.29f*visible));
+    Rectangle shape = resident_shape(g,who,box);
+    feet.x += shape_shift(shape,box);
+    DrawEllipseV(feet,shape.width*.34f,7*z,ColorAlpha(UI_BARK,.29f*visible));
     draw_actor(ui->art,who,box,left,ColorAlpha(WHITE,visible));
 }

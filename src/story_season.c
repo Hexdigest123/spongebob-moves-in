@@ -134,7 +134,7 @@ static void street(Game *g, int ticks)
     for (int i = 0; i < 2; ++i) {
         int who = cheerful[i];
         if (every(g,ticks,8*SIM_HZ,i*3*SIM_HZ) && season_task(d,who) && resident_available(g,who) &&
-            day_errand(d,who)->phase == WORK_OUTSIDE && g->walkers[who].phase == STROLL && !reacting(g,who))
+            day_job(d,who).phase == WORK_OUTSIDE && g->walkers[who].phase == STROLL && !reacting(g,who))
             g->celebration_left[who] = CELEBRATION_TICKS;
     }
 }
@@ -205,7 +205,7 @@ bool season_gift_ready(const Game *g)
 const char *season_busy(const Game *g, int who)
 {
     const SeasonTask *task = season_task(&g->day,who);
-    return !task ? NULL : day_errand(&g->day,who)->phase == WORK_READY ? "Collect the event reward first" : task->name;
+    return !task ? NULL : day_job(&g->day,who).phase == WORK_READY ? "Collect the event reward first" : task->name;
 }
 
 static void start_task(Game *g, int task)
@@ -229,7 +229,7 @@ static void collect_task(Game *g, int who)
     SeasonPay paid;
     int stored = prizes_stored(d,-1);
     if (!season_task_claim(d,who,&paid)) {
-        if (day_errand(d,who)->phase == WORK_READY) editor_message(g,"No room for the coins. The reward is waiting.");
+        if (day_job(d,who).phase == WORK_READY) editor_message(g,"No room for the coins. The reward is waiting.");
         return;
     }
     pickup_reward(g,g->pointer,paid.pay);

@@ -15,7 +15,7 @@
 #include <limits.h>
 #include <string.h>
 
-enum { IMAGE_AT = 8, PART_HEADER = 8, PRIZE_BYTES = 20 };
+enum { IMAGE_AT = 8, PART_HEADER = 8 };
 
 static void put32(uint8_t *p, uint32_t value)
 {
@@ -44,21 +44,62 @@ static uint32_t checksum(const uint8_t *data, size_t size)
 
 /* ---- the parts ------------------------------------------------------------ */
 
+enum { OUTFITS_BYTES = 8, TUXEDO_BYTES = 8, CRITIC_BYTES = 16, PRIZE_BYTES = 20, PRIZES_BYTES = 4 + PRIZE_LIMIT * PRIZE_BYTES };
+
 // OUTF: two LE32 masks, owned and worn. Bits are Outfit numbers.
 static size_t write_outfits(const FirstDay *day, uint8_t *data)
 {
     if (!day->outfits) return 0;
     put32(data, day->outfits);
     put32(data + 4, day->outfits_worn);
-    return 8;
+    return OUTFITS_BYTES;
 }
 
 static bool read_outfits(FirstDay *day, const uint8_t *data, size_t size)
 {
-    if (size != 8) return false;
+    if (size != OUTFITS_BYTES) return false;
     day->outfits = get32(data);
     day->outfits_worn = get32(data + 4);
     return day->outfits != 0;
+}
+
+// TUXE: LE32 phase and ticks of Squidward's search.
+static size_t write_tuxedo(const FirstDay *day, uint8_t *data)
+{
+    if (day->tuxedo.phase == WORK_IDLE) return 0;
+    put32(data, (uint32_t)day->tuxedo.phase);
+    put32(data + 4, (uint32_t)day->tuxedo.ticks);
+    return TUXEDO_BYTES;
+}
+
+static bool read_tuxedo(FirstDay *day, const uint8_t *data, size_t size)
+{
+    if (size != TUXEDO_BYTES || get32(data) > INT_MAX || get32(data + 4) > INT_MAX) return false;
+    day->tuxedo = (IndoorJob){(int)get32(data), (int)get32(data + 4)};
+    return day->tuxedo.phase != WORK_IDLE;
+}
+
+// CRIT: four LE32 numbers for the critic's visits, in the order of CriticVisit.
+static size_t write_critic(const FirstDay *day, uint8_t *data)
+{
+    const CriticVisit *v = &day->critic;
+    if (!v->phase && !v->done) return 0;
+    const int fields[] = {v->phase, v->ticks, v->done, v->cooldown};
+    for (int i = 0; i < 4; ++i) put32(data + 4 * i, (uint32_t)fields[i]);
+    return CRITIC_BYTES;
+}
+
+static bool read_critic(FirstDay *day, const uint8_t *data, size_t size)
+{
+    if (size != CRITIC_BYTES) return false;
+    CriticVisit *v = &day->critic;
+    int *fields[] = {&v->phase, &v->ticks, &v->done, &v->cooldown};
+    for (int i = 0; i < 4; ++i) {
+        uint32_t value = get32(data + 4 * i);
+        if (value > INT_MAX) return false;
+        *fields[i] = (int)value;
+    }
+    return v->phase || v->done;
 }
 
 // PRIZ: LE32 count, then kind, x, y, facing and placed for each prize in the order
@@ -147,12 +188,15 @@ typedef struct {
 // Append new parts. Raise DAY_PART_BYTES in day_codec.h if they need more room.
 static const DayPart parts[] = {
     {"OUTF", write_outfits, read_outfits},
+    {"TUXE", write_tuxedo, read_tuxedo},
+    {"CRIT", write_critic, read_critic},
     {"PRIZ", write_prizes, read_prizes},
     {"SEAS", write_season, read_season}
 };
 enum { PART_COUNT = (int)(sizeof parts / sizeof *parts) };
-_Static_assert(IMAGE_AT + 4 + PART_COUNT * PART_HEADER + 8 + (4 + PRIZE_LIMIT * PRIZE_BYTES) +
-               4 * (SEASON_FIELDS + SEASON_KINDS) + 4 <= DAY_PART_BYTES, "Make room for every part");
+_Static_assert(IMAGE_AT + 4 + PART_COUNT * PART_HEADER + OUTFITS_BYTES + TUXEDO_BYTES + CRITIC_BYTES +
+               PRIZES_BYTES + 4 * (SEASON_FIELDS + SEASON_KINDS) + 4 <= DAY_PART_BYTES,
+               "Make room for every part");
 
 /* ---- the wrapper ---------------------------------------------------------- */
 

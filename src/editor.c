@@ -513,8 +513,7 @@ void editor_action(Game *game, Action action)
         return;
     }
     if (game->panel == TALK_PANEL) {
-        int *line = game->talk_scene == TALK_KAREN ? &game->day.karen_line :
-                    game->talk_scene == TALK_PEARL ? &game->day.pearl_line : NULL;
+        int *line = story_saved_line(&game->day,game->talk_scene);
         if (action.type == ACT_TALK_NEXT && story_line(game->talk_scene,game->talk_index+1)) {
             ++game->talk_index;
             if (line) {
@@ -524,7 +523,8 @@ void editor_action(Game *game, Action action)
             game->cue = CUE_TAP;
         } else if (action.type == ACT_CLOSE || action.type == ACT_TALK_SKIP || action.type == ACT_TALK_NEXT) {
             if (line) {
-                *line = 0;
+                // Nothing else in the town tells that a newcomer has had their say.
+                *line = game->talk_scene >= TALK_BILL ? LINES_DONE : 0;
                 game->dirty = true;
             }
             if (game->talk_scene == season_scene(&game->day)) {

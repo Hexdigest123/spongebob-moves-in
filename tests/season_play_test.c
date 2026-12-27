@@ -171,6 +171,7 @@ static void live(int ticks)
         day_advance_meal(day,1,game.fast,0);
         companion_step(&game,1);
         encounter_step(&game,1);
+        story_outfits(&game);
         called |= season_became_ready(&before,day);
         CHECK(season_valid(day));
     }
@@ -230,6 +231,7 @@ static void open_town(int slot, int date)
     game.sky_ticks = MIDDAY;
     game.city = loaded;
     CHECK(city_attach(loaded,day) && day_town(day,&game.town) && city_validate_layout(loaded,&game.town));
+    game.outfits_seen = day->outfits;
     story_neighbors(&game);
     story_camera(&game.camera);
     game.local_date = date;
@@ -244,7 +246,7 @@ static void reopen(int date)
     bool same = season_running(day) && date/100 != 202701 && date < 20270107;
     save_town(0);
     open_town(0,date);
-    CHECK(before.outfits == day->outfits);
+    CHECK(before.outfits == day->outfits && before.outfits_worn == day->outfits_worn);
     if (same) CHECK(!memcmp(&before.season,&day->season,sizeof before.season) &&
                     !memcmp(before.prizes,day->prizes,sizeof before.prizes));
 }
@@ -270,8 +272,8 @@ static void listen(int scene)
 static int waiting_who;
 static bool collectable(void)
 {
-    const IndoorJob *job = day_errand(day,waiting_who);
-    return season_task(day,waiting_who) && job->phase == WORK_READY && resident_available(&game,waiting_who);
+    IndoorJob job = day_job(day,waiting_who);
+    return season_task(day,waiting_who) && job.phase == WORK_READY && resident_available(&game,waiting_who);
 }
 static bool idle(void) { return !season_busy(&game,waiting_who) && day_idle(day,waiting_who) &&
                                 resident_available(&game,waiting_who) && !reacting(&game,waiting_who); }
@@ -300,7 +302,7 @@ static void start(int who, bool story)
 static bool settled(void)
 {
     const Walker *w = &game.walkers[waiting_who];
-    return day_errand(day,waiting_who)->phase == WORK_OUTSIDE ? w->phase == STROLL : w->at_work;
+    return day_job(day,waiting_who).phase == WORK_OUTSIDE ? w->phase == STROLL : w->at_work;
 }
 
 // Out of the panel, let most of the time pass, then click the reward above their head.
@@ -309,9 +311,9 @@ static void collect(int who)
     waiting_who = who;
     if (game.panel == SEASON_PANEL) press(KEY_ESCAPE);
     const SeasonTask *task = season_task(day,who);
-    if (day_errand(day,who)->ticks) {
+    if (day_job(day,who).ticks) {
         CHECK(live_until(settled,TRIP_LIMIT+5*SIM_HZ));
-        int left = day_errand(day,who)->ticks;
+        int left = day_job(day,who).ticks;
         if (left > SIM_HZ) season_run(day,left-SIM_HZ);
         called = false;
         CHECK(!called && live_until(collectable,12*SIM_HZ) && called);
@@ -320,6 +322,7 @@ static void collect(int who)
     int count = day->season.count, coins = day->kitchen.coins;
     Vector2 p = game.walkers[who].position;
     show(p.x,p.y,ZOOM_HOME);
+    CHECK(!offered(ACT_WORK_CLAIM,who));
     choose(ACT_SEASON_CLAIM,who);
     CHECK(game.cue == (task->count ? CUE_BOTTLES : CUE_COLLECT));
     CHECK(!season_task(day,who) && day->season.count == count+task->count && day->kitchen.coins >= coins+task->reward.coins);
@@ -462,6 +465,26 @@ static bool both_cheered(void)
 }
 static bool indoors(void) { return game.walkers[waiting_who].at_work; }
 static bool past_him(void) { return !talking() && game.winter.act == STAN_CHEER; }
+static void keep(const char *folder, const char *name);
+
+// A goal gives the clothes, but each resident changes only on the player's click.
+static void try_on(int outfit, const char *folder, const char *name)
+{
+    int who = outfit_defs[outfit].who;
+    CHECK(outfit_owned(day,outfit) && outfit_worn(day,who) == -1);
+    story_outfits(&game);
+    CHECK(game.discovery_ticks > 0 && game.new_outfit == outfit+1);
+    choose(ACT_OUTFITS,who);
+    CHECK(game.panel == WARDROBE_PANEL && game.wardrobe == who && !game.discovery_ticks);
+    choose(ACT_WEAR,outfit);
+    CHECK(outfit_worn(day,who) == outfit);
+    if (folder) {
+        away();
+        keep(folder,name);
+    }
+    press(KEY_ESCAPE);
+    CHECK(game.panel == NO_PANEL);
+}
 
 static void story(void)
 {
@@ -470,15 +493,15 @@ static void story(void)
     start(SPONGEBOB,true);
     CHECK(!offered(ACT_SEASON_START,ANY) && heading_home(&game,SPONGEBOB) && !resident_available(&game,SPONGEBOB));
     press(KEY_ESCAPE);
-    int from = day_errand(day,SPONGEBOB)->ticks;
-    CHECK(live_until(indoors,TRIP_LIMIT+5*SIM_HZ) && day_errand(day,SPONGEBOB)->ticks < from);
+    int from = day_job(day,SPONGEBOB).ticks;
+    CHECK(live_until(indoors,TRIP_LIMIT+5*SIM_HZ) && day_job(day,SPONGEBOB).ticks < from);
     reopen(20261202);
     CHECK(season_task(day,SPONGEBOB) && !heading_home(&game,SPONGEBOB) && indoors());
     collect(SPONGEBOB);
-    CHECK(outfit_owned(day,OUTFIT_SANTA) && outfit_worn(day,SPONGEBOB) == -1);
+    try_on(OUTFIT_SANTA,NULL,NULL);
     listen(TALK_WINTER+1);
     perform(PATRICK);
-    CHECK(outfit_owned(day,OUTFIT_TREE));
+    try_on(OUTFIT_TREE,NULL,NULL);
     listen(TALK_WINTER+2);
 
     // Both up and down the street, with a cheer now and then.
@@ -487,7 +510,7 @@ static void story(void)
     press(KEY_ESCAPE);
     CHECK(live_until(both_cheered,60*SIM_HZ));
     reopen(20261202);
-    CHECK(day_errand(day,PATRICK)->phase == WORK_OUTSIDE && !game.walkers[PATRICK].lifting);
+    CHECK(day_job(day,PATRICK).phase == WORK_OUTSIDE && !game.walkers[PATRICK].lifting);
     collect(PATRICK);
     CHECK(day->season.goal == G_CHEER && !season_untold(day));
     collect(SPONGEBOB);
@@ -586,7 +609,8 @@ static void story(void)
     perform(SPONGEBOB);
     listen(TALK_WINTER+14);
     perform(SQUIDWARD);
-    CHECK(outfit_owned(day,OUTFIT_SQUIDWARD_SANTA) && day->season.goal == G_SQUID);
+    CHECK(day->season.goal == G_SQUID);
+    try_on(OUTFIT_SQUIDWARD_SANTA,NULL,NULL);
     // This goal has no scene of its own.
     live(5*SIM_HZ);
     CHECK(day->season.told && !talking());
@@ -758,7 +782,8 @@ static void full_storage(void)
     CHECK(prize_count(day,-1) == PRIZE_LIMIT);
     for (int i = 0; i < 2; ++i) {
         choose(ACT_SEASON_REWARD,i);
-        CHECK(!season_claimed(day,i) && season_can_claim(day,i) && strstr(game.message,"You own 64 prizes"));
+        CHECK(!season_claimed(day,i) && season_can_claim(day,i) &&
+              strstr(game.message,TextFormat("You own %d prizes",PRIZE_LIMIT)));
     }
     press(KEY_ESCAPE);
     game.local_date = 20270107;
@@ -826,6 +851,23 @@ static void busy(void)
     // The same pickup is in the panel.
     choose(ACT_SEASON_CLAIM,SPONGEBOB);
     CHECK(!season_task(day,SPONGEBOB) && game.panel == SEASON_PANEL);
+
+    // Neither of Squidward's other panels can start a job or take his event reward.
+    found(true,true);
+    skip_to(G_HIDE);
+    listen(TALK_WINTER+G_HIDE);
+    start(SQUIDWARD,true);
+    press(KEY_ESCAPE);
+    CHECK(season_run(day,10*MINUTE));
+    story_action(&game,(Action){ACT_WORK_PANEL,SQUIDWARD});
+    CHECK(game.panel == WORK_PANEL && !offered(ACT_WORK_CLAIM,SQUIDWARD) && !offered(ACT_WORK_START,SQUIDWARD));
+    press(KEY_ESCAPE);
+    story_action(&game,(Action){ACT_TUXEDO_PANEL,SQUIDWARD});
+    CHECK(game.panel == WORK_PANEL && !offered(ACT_TUXEDO_CLAIM,SQUIDWARD) && !offered(ACT_TUXEDO_START,SQUIDWARD));
+    press(KEY_ESCAPE);
+    open_event();
+    choose(ACT_SEASON_CLAIM,SQUIDWARD);
+    CHECK(!season_task(day,SQUIDWARD) && day->season.goal == G_WOOD);
 }
 
 // Without a way through he is simply home after a while.
@@ -957,7 +999,7 @@ static void readable(void)
     skip_to(G_ATTIC);
     listen(TALK_WINTER);
     read_panel();
-    CHECK(says("Start the green job below. It earns an outfit: Santa Suit!"));
+    CHECK(says("Start the green job below. It earns an outfit: Santa!"));
     start(SPONGEBOB,true);
     read_panel();
     CHECK(says("The job is under way. The story goes on after it.") && says("On the way home"));
@@ -980,7 +1022,7 @@ static void readable(void)
     while (prize_win(day,HOLIDAY_TREE)) {}
     game.panel = SEASON_PANEL;
     read_panel();
-    CHECK(says("Shooter full") && says("Prize storage (64)"));
+    CHECK(says("Shooter full") && says(TextFormat("Prize storage (%d)",PRIZE_LIMIT)));
     for (int i = 0; i < winter->reward_count; ++i) {
         game.pointer = pixel((Vector2){142+i*76.6f,560});
         read_panel();
@@ -1091,6 +1133,53 @@ static void until_flight(int ticks)
     for (int i = 0; i < 300 && game.winter.flight != ticks; ++i) live(1);
     CHECK(game.winter.flight == ticks);
     away();
+}
+
+// The first three speakers after Squidward's parade are the three helpers.
+static void holiday_clothes(const char *folder)
+{
+    found(true,true);
+    skip_to(G_ALL);
+    const int outfits[] = {OUTFIT_SANTA,OUTFIT_TREE,OUTFIT_SQUIDWARD_SANTA};
+    const char *cards[] = {"60-santa","61-tree","62-squidward-santa"};
+    for (int i = 0; i < 3; ++i) {
+        CHECK(outfit_earn(day,outfits[i]));
+        story_outfits(&game);
+        away();
+        if (!i) keep(folder,"59-new-outfit");
+        try_on(outfits[i],folder,cards[i]);
+    }
+    reopen(20261205);
+    CHECK(live_until(talking,20*SIM_HZ) && game.talk_scene == TALK_WINTER+G_ALL);
+    const char *scenes[] = {"63-scene-squidward","64-scene-spongebob","65-scene-patrick"};
+    for (int i = 0; i < 3; ++i) {
+        away();
+        keep(folder,scenes[i]);
+        press(KEY_ENTER);
+    }
+    skip_talk();
+    CHECK(game.panel == SEASON_PANEL);
+    keep(folder,"66-panel-dressed");
+    press(KEY_ESCAPE);
+    CHECK(live_until(at_post,20*SIM_HZ));
+    live(5*SIM_HZ);
+    // Hold the three walkers side by side for comparisons at each zoom and light level.
+    for (int i = 0; i < 3; ++i) {
+        int who = outfit_defs[outfits[i]].who;
+        Walker *w = &game.walkers[who];
+        w->position = (Vector2){19+2*i,25-2*i};
+        w->cell = game.neighbors[who] = (Cell){19+2*i,25-2*i};
+        w->phase = STROLL;
+        game.gait[who] = (Gait){0};
+    }
+    shot_at(folder,"67-street-day",21,22,ZOOM_HOME,MIDDAY);
+    shot_at(folder,"68-street-night",21,22,ZOOM_HOME,NIGHT);
+    shot_at(folder,"69-street-62",21,22,ZOOM_MIN,MIDDAY);
+    shot_at(folder,"70-street-200",21,22,ZOOM_MAX,MIDDAY);
+    shot_at(folder,"71-street-200-night",21,22,ZOOM_MAX,NIGHT);
+    for (int i = 0; i < 3; ++i) start(outfit_defs[outfits[i]].who,false);
+    press(KEY_ESCAPE);
+    shot_at(folder,"72-street-jobs",21,22,ZOOM_MAX,MIDDAY);
 }
 
 static void pictures(const char *folder)
@@ -1223,11 +1312,15 @@ static void pictures(const char *folder)
     shot_at(folder,"42-january-day",18,19,ZOOM_HOME,MIDDAY);
     shot_at(folder,"43-january-night",18,19,ZOOM_HOME,NIGHT);
     game.panel = DECOR_PANEL;
-    for (int i = 0; i < game.town.count; ++i) {
-        if (game.town.objects[i].kind != NUTCRACKER_1) continue;
-        game.decor_index = i;
-        keep(folder,"44-spongecracker");
-        CHECK(says("Note: Sponge nutcrackers") && says("may not actually work"));
+    for (int i = 0; i < winter->reward_count; ++i) {
+        int kind = winter->rewards[i].kind;
+        game.decor_index = 0;
+        while (game.decor_index < game.town.count && game.town.objects[game.decor_index].kind != kind)
+            ++game.decor_index;
+        CHECK(game.decor_index < game.town.count);
+        keep(folder,kind == NUTCRACKER_1 ? "44-spongecracker" : TextFormat("44-gift-%02d",i+1));
+        CHECK(says(winter->name) && !says("You earned it!"));
+        if (kind == NUTCRACKER_1) CHECK(says("Note: Sponge nutcrackers") && says("may not actually work"));
     }
 
     // Without Squidward, and with something to say
@@ -1247,6 +1340,7 @@ static void pictures(const char *folder)
     live(2);
     away();
     keep(folder,"51-panel-listen");
+    holiday_clothes(folder);
 }
 
 // A launch of three bottles, 30 frames a second

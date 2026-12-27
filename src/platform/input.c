@@ -75,7 +75,7 @@ static ActionType shortcut(const Game *game)
                                  game->panel == LEASH_PANEL || game->panel == OUTING_PANEL ||
                                  game->panel == MUSEUM_PANEL || game->panel == COOKOFF_PANEL ||
                                  game->panel == ALLOWANCE_PANEL || game->panel == CINEMA_PANEL || game->panel == JAIL_PANEL ||
-                                 game->panel == FINDS_PANEL) &&
+                                 game->panel == FINDS_PANEL || game->panel == WARDROBE_PANEL) &&
         IsKeyPressed(KEY_SPACE)) return ACT_SPEED;
     ActionType turn = turn_key(game);
     if (game->panel == DESTINATION_PANEL) {
@@ -114,6 +114,17 @@ static ActionType shortcut(const Game *game)
     if (game->tool == PLACE && (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER)))
         return ACT_CONFIRM;
     return ACT_NONE;
+}
+
+// The number keys match the chips on the cards.
+static Action wardrobe_key(const Game *game)
+{
+    if (game->panel != WARDROBE_PANEL || game->pressed) return (Action){ACT_NONE,0};
+    if (IsKeyPressed(KEY_TAB))
+        return wardrobe_tab(game,IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT) ? -1 : 1);
+    for (int i = 0; i < 9; ++i)
+        if (IsKeyPressed(KEY_ONE+i) || IsKeyPressed(KEY_KP_1+i)) return wardrobe_card(game,i);
+    return (Action){ACT_NONE,0};
 }
 
 static void camera_controls(Game *game, float dt)
@@ -245,6 +256,8 @@ static bool capture_ui(Game *game, const Art *art, int button, Action hit)
         bool pickup = game->panel == NO_PANEL && (start.type == ACT_MOMENT_CLAIM ||
                         start.type == ACT_FISH_CLAIM || start.type == ACT_WORK_CLAIM ||
                         start.type == ACT_STASH_CLAIM || start.type == ACT_MUSEUM_CLAIM ||
+                        start.type == ACT_CRITIC_CLAIM ||
+                        start.type == ACT_TUXEDO_CLAIM ||
                         start.type == ACT_COOKOFF_CLAIM || start.type == ACT_ALLOWANCE_CLAIM ||
                         start.type == ACT_CLASS_CLAIM || start.type == ACT_POLICE_RENT ||
                         start.type == ACT_LEASH_CLAIM || start.type == ACT_OUTING_CLAIM ||
@@ -369,6 +382,12 @@ void editor_update(Game *game, const Art *art, float dt)
         bool cancel_meal = game->drag_food >= 0 && key == ACT_CLOSE;
         editor_cancel_pointer(game);
         if (!cancel_meal) editor_action(game, (Action){key, key == ACT_RESIDENT || key == ACT_MOVE ? -1 : 0});
+        return;
+    }
+
+    Action change = wardrobe_key(game);
+    if (change.type != ACT_NONE) {
+        editor_action(game,change);
         return;
     }
 

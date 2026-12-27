@@ -1,5 +1,6 @@
 #include "render/lighting.h"
 #include "render/homes.h"
+#include "render/outfit_art.h"
 #include "render/party.h"
 #include "render/scenery.h"
 
@@ -114,7 +115,7 @@ static const Pane panes[KIND_COUNT][PANES] = {
     [ANCHOR_HOME]    = {{58,202,7,9},{127,135,7,9},{122,181,4,5}},
     [PUFF_HOME]      = {{106,88,5,8}},
     [CONE_HOME]      = {{79,103,10,10},{178,185,10,5}},
-    [TOWER_HOME]     = {{123,135,10,2},{135,190,11,2},{191,184,9,2}},
+    [TOWER_HOME]     = {{123,135,10,2},{135,190,11,2},{191,184,9,2},{165,129,10,2}},
     [KRUSTY_KRAB]    = {{78,156,19,30},{146,153,11,26},{173,127,10,23},{122,159,8,18}},
     [SEED_SHOP]      = {{140,137,10,5}},
     [BAKERY]         = {{100,170,19,12},{147,178,5,6}},
@@ -139,6 +140,7 @@ static const Pane panes[KIND_COUNT][PANES] = {
     [FRANK_HOME]     = {{43,114,8,8},{115,89,8,8},{91,161,8,8}},
     [MARTHA_HOME]    = {{75,93,13,6},{85,143,10,5}},
     [TOMMY_HOME]     = {{52,89,8,7},{111,90,8,7},{38,153,7,7},{95,190,7,6}},
+    [BILL_HOME]      = {{43,114,7,7},{116,90,7,7},{92,162,7,7}}, // Light blue rims glow with wider panes.
     [CIVILIAN_HOME]  = {{54,149.5f,8,7},{167,105.5f,8,11}},
     [CIVILIAN_TOWER] = {{75,93,13,6},{85,143,10,5}},
     [CIVILIAN_BEND]  = {{156,110,11,8},{52,187,10,8},{119,195,6,4}},
@@ -180,7 +182,7 @@ static const Pane rear_panes[KIND_COUNT][PANES] = {
     [ANCHOR_HOME]    = {{162,202,7,9},{93,135,7,9},{98,170,5,6}},
     [PUFF_HOME]      = {{114,88,5,8}},
     [CONE_HOME]      = {{79,103,10,10}},
-    [TOWER_HOME]     = {{97,135,10,2},{85,190,11,2},{29,184,9,2}},
+    [TOWER_HOME]     = {{97,135,10,2},{85,190,11,2},{29,184,9,2},{55,129,10,2}},
     [KRUSTY_KRAB]    = {{78,156,19,30},{138,138,4,7},{168,119,4,7}},
     [BAKERY]         = {{100,170,19,12}},
     [FLOWER_SHOP]    = {{38,175,18,19},{113,158,24,10}},
@@ -201,6 +203,7 @@ static const Pane rear_panes[KIND_COUNT][PANES] = {
     [FRANK_HOME]     = {{177,114,8,8},{105,89,8,8},{129,161,8,8}},
     [MARTHA_HOME]    = {{145,93,13,6},{135,143,10,5}},
     [TOMMY_HOME]     = {{168,89,8,7},{109,90,8,7},{182,153,7,7},{100,154,7,7}},
+    [BILL_HOME]      = {{177,114,7,7},{104,90,7,7},{128,162,7,7}},
     [CIVILIAN_HOME]  = {{55,115,8,7},{148,143,8,11}},
     [CIVILIAN_TOWER] = {{145,93,13,6},{135,143,10,5}},
     [CIVILIAN_BEND]  = {{64,110,11,8},{168,187,10,8}},
@@ -386,7 +389,7 @@ static const Vector2 thresholds[KIND_COUNT] = {
     [POLICE_STATION]={184,199}, [GYM]={152,189}, [CINEMA]={168,188},
     [JAIL]={196,193}, [MUSEUM]={157,188}, [NET_STORE]={108,178},
     [DAVE_HOME]={119,182}, [JUDY_HOME]={119,182}, [HARRY_HOME]={119,212},
-    [FRANK_HOME]={150,189}, [MARTHA_HOME]={119,182}, [TOMMY_HOME]={169,204},
+    [FRANK_HOME]={150,189}, [MARTHA_HOME]={119,182}, [TOMMY_HOME]={169,204}, [BILL_HOME]={150,189},
     [CIVILIAN_HOME]={154,200},
     [CIVILIAN_TOWER]={130,192}, [CIVILIAN_BEND]={116,210},
     [CIVILIAN_TERRACE]={169,204}, [CIVILIAN_PIER]={150,189},
@@ -498,7 +501,7 @@ static bool covered(const Game *g, const LightScene *scene, Sprite s, const Art 
         for (int i = 0; i < RESIDENT_COUNT; ++i) {
             if (!day_present(&g->day,i) || (day_away(&g->day,i) && !heading_home(g,i)) || g->day.visits[i] > 0) continue;
             Rectangle body = resident_box(g,i);
-            if (body.y+body.height > base && CheckCollisionPointRec(p,body) && !resident_foreground(g,i))
+            if (body.y+body.height > base && resident_hit(g,i,body,p,0) && !resident_foreground(g,i))
                 return true;
         }
         SceneryHit crate;

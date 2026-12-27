@@ -1,6 +1,7 @@
 /* Music Grove: local coordinates are projected pixels from the island centre.
  * The two riverbanks have separate depths. Draw and pick in the same order. */
 #include "ui/widgets.h"
+#include "render/outfit_art.h"
 
 #include <math.h>
 #include <rlgl.h>
@@ -97,7 +98,7 @@ void tiki_portrait(const Ui *ui, int who, Rectangle box)
 {
     if (!ui->draw) return;
     if (who != SQUIDWARD) {
-        ui_image(ui,ui->art->people[who],box,WHITE,true);
+        ui_image(ui,ui_person(ui,who),box,WHITE,true);
         return;
     }
     // The rider's arms are articulated separately from his shirt. Rest
@@ -241,8 +242,10 @@ static void visitor(Ui *ui, Vector2 center, float z, float t)
         rise = 14*fabsf(sinf(PI*beat));
     }
     Vector2 p = {center.x+x*z,center.y+y*z};
-    DrawEllipseV(p,(28-.48f*rise)*z,7*z,(Color){84,46,27,85});
-    draw_actor(ui->art,SPONGEBOB,(Rectangle){p.x-34*z,p.y-(85+rise)*z,68*z,85*z},left,WHITE);
+    Rectangle box = {p.x-34*z,p.y-(85+rise)*z,68*z,85*z}, shape = resident_shape_facing(ui->game,SPONGEBOB,box,left);
+    DrawEllipseV((Vector2){p.x+shape_shift(shape,box),p.y},(28-.48f*rise)*z*(shape.width/box.width),7*z,
+                 (Color){84,46,27,85});
+    draw_actor(ui->art,SPONGEBOB,box,left,WHITE);
 }
 
 void tiki_cast(Ui *ui, TownCamera camera, float after, float through)

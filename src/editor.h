@@ -15,6 +15,7 @@ void story_milestone(Game *g, int before);
 void story_place_season(Game *g); // Pick a spot for the event's building.
 void story_show(Game *g, int index);
 void story_finds_step(Game *g, int ticks);
+void story_outfits(Game *g); // Once per live step, after the other cues.
 void story_build_step(Game *g, int ticks);
 void story_build_feedback(Game *g, uint64_t completed, LevelProgress progress, int before);
 void story_talk(Game *g, int scene);

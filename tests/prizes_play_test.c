@@ -505,6 +505,39 @@ static void pages(void)
     CHECK(decoration_count(&game) == PRIZE_LIMIT-10);
 }
 
+// The last prize has the highest number a button can name. Everything else is in town.
+static void full_list(void)
+{
+    begin(ALL);
+    const int last = PRIZE_LIMIT-1;
+    while (prize_win(day,CORAL)) {}
+    for (int i = 0, next = 0; next < last; ++i) {
+        const Object o = {CORAL,i%TOWN_SIZE,i/TOWN_SIZE};
+        CHECK(i < 34*TOWN_SIZE);
+        if (city_check_story(game.city,&game.town,o,-1,0) != PLACE_OK) continue;
+        CHECK(prize_place(day,&game.town,next++,o,0) && city_sync_story(game.city,&game.town));
+    }
+    CHECK(decoration_count(&game) == 1 && storage_cards(&game) == 1);
+    take(last);
+    put(last,20,34);
+    reload();
+    CHECK(stands(last,20,34,0) && !decoration_count(&game));
+    look_at(last);
+    choose(ACT_STORE_DECOR,PRIZE_OFFER+last);
+    CHECK(!day->prizes[last].placed && prizes_placed(day) == last && decoration_count(&game) == 1);
+
+    // No other number does anything.
+    shelf();
+    keep();
+    const int none[] = {INT_MIN,-1,PRIZE_OFFER-1,PRIZE_OFFER,PRIZE_OFFER+PRIZE_LIMIT,INT_MAX};
+    for (int i = 0; i < 6; ++i) {
+        editor_action(&game,(Action){ACT_RESTORE_DECOR,none[i]});
+        CHECK(game.tool == BROWSE && !game.restore_lot);
+        editor_action(&game,(Action){ACT_STORE_DECOR,none[i]});
+        CHECK(game.panel == BUILD_PANEL && untouched());
+    }
+}
+
 /* ---- the edges of the town -------------------------------------------------------------- */
 
 static void edges(void)
@@ -727,11 +760,11 @@ static void words(int width, int height)
     CHECK(city_sync_story(game.city,&game.town) && city_pennant_award(game.city));
     shelf();
     read_screen();
-    reads("Storage (66)",28,(Rectangle){901,625,238,50});
+    reads("Storage (258)",28,(Rectangle){901,625,238,50});
     reads("Decoration storage    1 / 2",32,(Rectangle){340,185,600,52});
     static const char *const cards[][2] = {
         {"Wanted Poster","1 x 1"}, {"Bench","1 x 1   /   3 left"}, {"Mailbox","1 x 1   /   1 left"},
-        {"Tube Coral","1 x 1   /   57 left"}, {"Hospital","3 x 2   /   1 left"}, {"Lighthouse","2 x 2   /   1 left"},
+        {"Tube Coral","1 x 1   /   249 left"}, {"Hospital","3 x 2   /   1 left"}, {"Lighthouse","2 x 2   /   1 left"},
         {"Giant Clam","1 x 1   /   1 left"}, {"Festival Pennants","1 x 1   /   #1"}
     };
     for (int i = 0; i < 6; ++i) {
@@ -790,6 +823,7 @@ int main(void)
     for (int i = 0; i < 4; ++i) everyday(shapes[i][0],shapes[i][1]);
     early();
     pages();
+    full_list();
     edges();
     neighbors();
     strolling();

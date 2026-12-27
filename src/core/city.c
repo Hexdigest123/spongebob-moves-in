@@ -11,15 +11,18 @@
 // These ranges are independent of the order in which the legacy view packs
 // its objects. An empty lot, an extra home or a stored decoration can't
 // renumber the buildings, orders, trees and lights that follow it.
+// City files name shops by these numbers, so a range never moves once it's in
+// use. No file names a prize yet, but its range must not follow PRIZE_LIMIT either.
 enum {
     OPENING_ID = 1, LOT_ID = 256, PLOT_ID = 512, TREE_ID = 768,
-    LIGHT_ID = 1024, SEASON_ID = LIGHT_ID+LIGHT_LIMIT, MORE_TREES_ID = 1056, JOB_ID = 1280,
-    PRIZE_ID = CITY_DYNAMIC-PRIZE_LIMIT, FIRST_TREES = LIGHT_ID-TREE_ID,
+    LIGHT_ID = 1024, SEASON_ID = LIGHT_ID+LIGHT_LIMIT, MORE_TREES_ID = 1056, JOB_ID = 1280, PRIZE_ID = 3840,
+    FIRST_TREES = LIGHT_ID-TREE_ID,
     STORY_RECORDS = DAY_OPENING+LOT_COUNT+EXTRA_PLOTS+TREE_LIMIT+LIGHT_LIMIT+1+JOB_COUNT+PRIZE_LIMIT
 };
 _Static_assert(OPENING_ID+DAY_OPENING <= LOT_ID && LOT_ID+LOT_COUNT <= PLOT_ID &&
-               PLOT_ID+EXTRA_PLOTS <= TREE_ID && (int)SEASON_ID < (int)MORE_TREES_ID &&
-               MORE_TREES_ID+TREE_LIMIT-FIRST_TREES <= JOB_ID && JOB_ID+JOB_COUNT <= PRIZE_ID,
+               PLOT_ID+EXTRA_PLOTS <= TREE_ID && SEASON_ID < MORE_TREES_ID &&
+               MORE_TREES_ID+TREE_LIMIT-FIRST_TREES <= JOB_ID && JOB_ID+JOB_COUNT <= PRIZE_ID &&
+               PRIZE_ID+PRIZE_LIMIT <= CITY_DYNAMIC,
                "Review reserved Story IDs before extending a category");
 _Static_assert(DAY_EDGE == 9 && TOWN_SIZE == 4*DAY_EDGE, "Story parcel migration");
 

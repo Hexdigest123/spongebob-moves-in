@@ -251,7 +251,24 @@ static const StoryLine scenes[TALK_COUNT][10] = {
         {SPONGEBOB, FACE_HAPPY, "Wow, time flies! It's too bad holidays have to end... "
                                 "But it's good, too, so we can have other cool holidays later!"},
     },
+    [TALK_BILL] = { // 40036: 846-850
+        {DAVE, FACE_HAPPY, "I love this place! It's in the middle of nowhere so I can eat my burger in peace and quiet..."},
+        {BILL, FACE_HAPPY, "So, this is where the delicious trail of greasy goodness is coming from?"},
+        {DAVE, FACE_ANNOYED, "Aw, man, this place is already going to the anchovies..."},
+        {KRABS, FACE_HAPPY, "It is indeed, my hungry sir! Welcome to the world famous Krusty Krab!"},
+        {BILL, FACE_HAPPY, "Never heard of it. But I'd move here if it meant I could swim in this gourmet grease "
+                           "all day long. In fact, I'm going to!"},
+    },
+    [TALK_SQUILLIAM] = { // 2702: 1297-1300
+        {SQUILLIAM, FACE_HAPPY, "Squidward, please, stop strangling that poor animal! "
+                                "I can't bear to hear its horrible cries of anguish any longer!"},
+        {SQUIDWARD, FACE_NORMAL, "Oh, no... Squilliam Fancyson, my old rival from high school band class..."},
+        {SQUILLIAM, FACE_HAPPY, "Yes, Squiddy, and I not only have my own band, I am fabulously rich, famous, "
+                                "and living your dreams!"},
+        {SQUIDWARD, FACE_NORMAL, "Oh, yeah? I know something I can do better than you!"},
+    },
 };
+_Static_assert(TALK_COUNT-TALK_BILL == NEWCOMERS, "Give each newcomer a conversation");
 
 // Goals of the winter event whose words here depend on them.
 enum { WINTER_CLARINET = 15, WINTER_GOALS = TALK_WINTER_WON-TALK_WINTER };
@@ -270,4 +287,11 @@ const StoryLine *story_line(int scene, int index) {
         (size_t)index >= sizeof scenes[0] / sizeof scenes[0][0]) return NULL;
     const StoryLine *line = &scenes[scene][index];
     return line->text ? line : NULL;
+}
+
+int *story_saved_line(FirstDay *day, int scene)
+{
+    if (scene == TALK_KAREN) return &day->karen_line;
+    if (scene == TALK_PEARL) return &day->pearl_line;
+    return scene >= TALK_BILL && scene < TALK_COUNT ? &day->newcomer_line[scene-TALK_BILL] : NULL;
 }

@@ -76,7 +76,7 @@ static const char *job_hint(const FirstDay *d, const SeasonGoal *goal)
     bool ready = false;
     for (int i = 0; i < GOAL_JOBS && goal->tasks[i]; ++i) {
         const SeasonTask *task = &def->tasks[goal->tasks[i]-1];
-        if (season_task(d,task->who) == task) ready |= day_errand(d,task->who)->phase == WORK_READY;
+        if (season_task(d,task->who) == task) ready |= day_job(d,task->who).phase == WORK_READY;
         else open += season_task_open(d,goal->tasks[i]-1);
     }
     if (open && goal->outfit)
@@ -175,14 +175,14 @@ static const char *occupied(const Game *g, int who)
     if (g->celebration_left[who]) return "Celebrating";
     int trip = day_trip(d,who);
     if (trip >= 0) return d->trips[trip].ticks ? "Out jellyfishing" : "Collect the catch first";
-    if (d->work[who].phase == WORK_READY) return "Collect the reward first";
+    if (day_job(d,who).phase == WORK_READY) return "Collect the reward first";
     if (tiki_busy(d,who)) return "At Ticki Tacka Town";
     if (lagoon_busy(d,who)) return "At Goo Lagoon";
     if (school_busy(d,who)) return "With Mrs. Puff";
     if (outing_busy(d,who)) return outing_defs[d->outing.kind].name;
     if (who == SPONGEBOB && d->leash.kind) return "Out on a walk";
     if (who == PATRICK && d->builder) return "Helping at a building site";
-    if (d->work[who].phase != WORK_IDLE) return "Busy with other work";
+    if (day_job(d,who).phase != WORK_IDLE) return "Busy with other work";
     if (d->visits[who]) return "Visiting home";
     return !day_idle(d,who) || !resident_available(g,who) || reacting(g,who) ? "Busy for a moment" : NULL;
 }
@@ -222,10 +222,8 @@ static void helper_card(Ui *ui, int who, Rectangle r)
     const float middle = r.x+r.width/2;
     box(ui,r,UI_BARK,3);
     if (ui->draw) {
-        Texture2D t = ui->art->people[who];
         float height = 60, width = height*(who == PATRICK ? .84f : who == SQUIDWARD ? .43f : .8f);
-        DrawTexturePro(t,(Rectangle){0,0,t.width,t.height},(Rectangle){r.x+38-width/2,r.y-14,width,height},
-                       (Vector2){0},0,here ? WHITE : (Color){30,60,80,255});
+        ui_figure(ui,who,(Rectangle){r.x+38-width/2,r.y-14,width,height},here ? WHITE : (Color){30,60,80,255});
         label_left(ui,resident_names[who],r.x+72,r.y+23,120,24,here ? UI_CREAM : UI_AQUA);
         if (busy) label(ui,busy,r.x+r.width-80,r.y+24,144,16,UI_CORAL);
     }
@@ -235,16 +233,16 @@ static void helper_card(Ui *ui, int who, Rectangle r)
         return;
     }
     if (task) {
-        const IndoorJob *job = day_errand(d,who);
-        const bool ready = job->phase == WORK_READY;
+        IndoorJob job = day_job(d,who);
+        const bool ready = job.phase == WORK_READY;
         label(ui,task->name,middle,r.y+78,r.width-32,24,UI_CREAM);
         pay_strip(ui,task,unit,middle,r.y+110,false);
         if (ready) {
             ui_bar_button(ui,UI_GREEN,(Rectangle){middle-110,r.y+144,220,64},"Collect",(Action){ACT_SEASON_CLAIM,who},true);
             return;
         }
-        meter(ui,(Rectangle){middle-120,r.y+144,240,14},1-(float)job->ticks/(task->seconds*SIM_HZ));
-        label(ui,ui_countdown(job->ticks),middle,r.y+185,200,36,UI_HONEY);
+        meter(ui,(Rectangle){middle-120,r.y+144,240,14},1-(float)job.ticks/(task->seconds*SIM_HZ));
+        label(ui,ui_countdown(job.ticks),middle,r.y+185,200,36,UI_HONEY);
         label(ui,task->indoors ? heading_home(g,who) ? "On the way home" : "At home" : "In the streets",
               middle,r.y+216,200,18,UI_AQUA);
         return;

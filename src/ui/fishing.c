@@ -29,10 +29,8 @@ static void leader_card(Ui *ui, int who, float x)
     DrawRectangleRoundedLinesEx(card,.34f,12,selected || hover ? 5 : 3,
                                 hover ? WHITE : selected ? UI_AQUA : UI_BARK);
     // The full figures were packed into narrow, power-of-two textures.
-    Texture2D portrait = ui->art->people[who];
     float width = who == PATRICK ? 83 : 79;
-    DrawTexturePro(portrait,(Rectangle){0,0,portrait.width,portrait.height},
-                   (Rectangle){x-126-width/2,182,width,100},(Vector2){0},0,WHITE);
+    ui_figure(ui,who,(Rectangle){x-126-width/2,182,width,100},WHITE);
     if (selected)
         ui_image(ui,ui->art->ui[UI_TICK],(Rectangle){x+137,183,42,42},WHITE,true);
     ui_text(ui,ui->art->title,resident_names[who],(Vector2){x+31,210},34,

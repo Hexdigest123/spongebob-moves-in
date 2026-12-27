@@ -10,6 +10,7 @@
 #include "render/art.h"
 #include "render/civilian.h"
 #include "render/lighting.h"
+#include "render/outfit_art.h"
 #include "render/shadows.h"
 #include "render/signage.h"
 
@@ -48,6 +49,7 @@ static const char *const ui_paths[UI_COUNT] = {
     [UI_MYSTERY] = "shared/frames/SpongebobUI/MysteryItem.png",
     [UI_HOLIDAYS] = "shared/frames/SpongebobUI/Xmas14_MenuButton3.png",
     [UI_SNOW_LIGHTS] = "shared/frames/SpongebobUI/Xmas_Lights_Snow_Header.png",
+    [UI_CLIPBOARD] = "shared/frames/debrisdeco/Icon_ClipBoard.png",
     [UI_TICK] = "shared/frames/SpongebobUI/AcceptCircleBtn.png",
     [UI_CANCEL] = "shared/frames/SpongebobUI/CancelCircleBtn.png",
     [UI_ROUND] = "shared/frames/SpongebobUI/MenuButton_blank.png",
@@ -166,7 +168,9 @@ static const char *const people_paths[RESIDENT_COUNT] = {
     [MAN_RAY] = "characters/man-ray/obb/portraits/Portrait_ManRay.png",
     [FRANK] = "characters/frank/obb/portraits/Portrait_Frank.png",
     [MARTHA] = "characters/martha/obb/portraits/Portrait_Martha.png",
-    [TOMMY] = "characters/tommy/obb/portraits/Portrait_Tommy.png"
+    [TOMMY] = "characters/tommy/obb/portraits/Portrait_Tommy.png",
+    [BILL] = "characters/bill/obb/portraits/Portrait_Bill.png",
+    [SQUILLIAM] = "characters/squilliam/obb/portraits/Portrait_Squilliam.png"
 };
 
 enum { SHEET_COLUMNS = SQUIDWARD + 1 };
@@ -189,6 +193,15 @@ static const char *const face_paths[RESIDENT_COUNT][FACE_COUNT-1] = {
     [GENE] = {
         [FACE_HAPPY-1] = "characters/gene/obb/portraits/GeneScallops_Jovial.png",
         [FACE_ANNOYED-1] = "characters/gene/obb/portraits/GeneScallops_Cross.png",
+    },
+    [BILL] = {
+        [FACE_HAPPY-1] = "characters/bill/obb/portraits/Portrait_Bill_VeryHappy.png",
+        [FACE_ANNOYED-1] = "characters/bill/obb/portraits/Portrait_Bill_Mad.png",
+    },
+    [SQUILLIAM] = {
+        [FACE_HAPPY-1] = "characters/squilliam/obb/portraits/Portrait_Squilliam_Smug.png",
+        [FACE_CURIOUS-1] = "characters/squilliam/obb/portraits/Portrait_Squilliam_Concerned.png",
+        [FACE_ANNOYED-1] = "characters/squilliam/obb/portraits/Portrait_Squilliam_Concerned.png",
     },
 };
 
@@ -385,7 +398,8 @@ static void load_rear_views(Art *art, LoadReport *report)
         {CIVILIAN_PIER,"desktop/civilian-pier-rear.png"},
         {FRANK_HOME,"desktop/frank-house-rear.png"},
         {MARTHA_HOME,"desktop/martha-house-rear.png"},
-        {TOMMY_HOME,"desktop/tommy-house-rear.png"}
+        {TOMMY_HOME,"desktop/tommy-house-rear.png"},
+        {BILL_HOME,"desktop/bill-house-rear.png"}
     };
     for (int i = 0; i < 36+(int)(sizeof extra/sizeof *extra); ++i) {
         bool separate = i >= 36;
@@ -567,7 +581,9 @@ static void load_cast(Art *art, LoadReport *report)
         [MAN_RAY] = "characters/man-ray/obb/parts/ManRay_Body.png",
         [FRANK] = "shared/obb/shared-models/Blue_Male_Minnow.png",
         [MARTHA] = "shared/obb/shared-models/Green_Female_Average.png",
-        [TOMMY] = "shared/obb/shared-models/Turquoise_Male_Average.png"
+        [TOMMY] = "shared/obb/shared-models/Turquoise_Male_Average.png",
+        [BILL] = "shared/obb/shared-models/Orange_Male_Anchovy.png",
+        [SQUILLIAM] = "characters/squilliam/obb/parts/Squilliam_S.png"
     };
     Cast *cast = art->cast = calloc(1,sizeof *cast);
     if (!cast || !cast_init(cast)) {
@@ -615,6 +631,15 @@ static void load_cast(Art *art, LoadReport *report)
     load_texture(&cast->clarinet,NULL,"characters/squidward/obb/props/Squidward_T.png",false,report);
     load_texture(&cast->ride_skin[FERRIS_WHEEL],NULL,"shared/obb/decorations/FerrisWheel_Bare.png",false,report);
     load_texture(&cast->ride_skin[ROLLERCOASTER],NULL,"shared/obb/decorations/Rollercoaster_Bare.png",false,report);
+    // The library has no icon of Squilliam's mirror. Cut one from the prop.
+    const char *glass = "characters/squilliam/obb/props/Squilliam_T.png";
+    Image mirror = load_image(glass,report);
+    if (mirror.data && mirror.width == 256 && mirror.height == 256) {
+        upload(&cast->mirror,&mirror,false,glass,report);
+        ImageCrop(&mirror,(Rectangle){134,8,110,110});
+        upload(&art->mirror,&mirror,false,glass,report);
+    } else if (mirror.data) ++report->failed;
+    UnloadImage(mirror);
     const char *prop = "characters/plankton/obb/props/Plankton_props.png";
     Image drum = load_image(prop,report);
     if (drum.data && drum.width == 256 && drum.height == 256) {
@@ -801,6 +826,20 @@ bool art_load(Art *art)
     return true;
 }
 
+Image art_read(const char *path)
+{
+    LoadReport report = {0};
+    return load_image(path,&report);
+}
+
+bool art_upload(Texture2D *out, Image image, const char *path)
+{
+    LoadReport report = {0};
+    bool loaded = image.data && upload(out,&image,false,path,&report);
+    UnloadImage(image);
+    return loaded;
+}
+
 bool art_sync_civilians(Art *art, const City *city, bool preview)
 {
     bool needed[STREET_SHEET_COUNT] = {false};
@@ -849,12 +888,14 @@ void art_unload(Art *art)
     free_texture(&art->corner);
     free_texture(&art->spill);
     free_texture(&art->lifted_rock);
+    free_texture(&art->mirror);
     free_texture(&art->barbell);
     free_texture(&art->lifted_rear);
     if (art->lifted_rear_mask.data) UnloadImage(art->lifted_rear_mask);
     art->lifted_rear_mask = (Image){0};
     free_texture(&art->garden_closed);
     art_sync_civilians(art,NULL,false);
+    outfit_art_sync(art,NULL);
     for (int i = 0; i < TREE_TYPES; ++i) {
         free_texture(&art->growing[i]);
         if (art->growing_masks[i].data) UnloadImage(art->growing_masks[i]);

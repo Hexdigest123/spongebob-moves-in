@@ -1,6 +1,7 @@
 /* Headless Story: use the actual pantry hit targets, replay stale actions separately. */
 #include "core/city_internal.h"
 #include "core/level.h"
+#include "core/quests.h"
 #include "core/selling.h"
 #include "editor.h"
 #include "render/homes.h"
@@ -19,8 +20,8 @@ static Game game;
 static Art art;
 
 // The towns below are fitted around the first sixteen rents, tile by tile and
-// step by step. They leave out the three later homes. Only the largest has them.
-static bool later_home(int lot) { return lot >= FRANK_LOT && lot <= TOMMY_LOT; }
+// step by step. They leave out the later homes. Only the largest has them.
+static bool later_home(int lot) { return lot >= FRANK_LOT && lot < FIRST_CITY_POT; }
 
 static bool button(ActionType type, int value)
 {
@@ -1589,7 +1590,8 @@ static void activity_rows(Viewport window)
     const Action rows[] = {
         {ACT_FISH_PANEL,SPONGEBOB}, {ACT_FIELDS,SPONGEBOB}, {ACT_WORK_PANEL,SPONGEBOB},
         {ACT_COOKOFF,NEPTUNE}, {ACT_SPAR_PANEL,SANDY}, {ACT_SCHOOL_PANEL,DRIVING},
-        {ACT_LEASH_PANEL,LEASH_GARY}, {ACT_LEASH_PANEL,LEASH_JELLY}, {ACT_OUTING_PANEL,0}
+        {ACT_LEASH_PANEL,LEASH_GARY}, {ACT_LEASH_PANEL,LEASH_JELLY}, {ACT_OUTING_PANEL,0},
+        {ACT_OUTFITS,SPONGEBOB}
     };
     Rectangle b = game.activity_box;
     int count = sizeof rows/sizeof *rows;
@@ -1601,7 +1603,7 @@ static void activity_rows(Viewport window)
 }
 
 // Pack the numbered shops into the middle of the screen and plant the
-// orchard around them. At 0.8x, opening the nine-row menu used to hide the
+// orchard around them. At 0.8x, opening SpongeBob's full menu used to hide the
 // last seven clear jobs at five locations, then even ripe trees at six.
 static void central_shops(Ui *ui, Viewport window, const Action *hits, int n)
 {
@@ -1777,14 +1779,14 @@ static int crowded_pickups(Ui *ui, const Town *sites, Action *hits, int n)
             work_targets(ui,window,boxes,n);
             game.day.work[DAVE] = (IndoorJob){WORK_READY,0};
         }
-        // The discovery banner used to intercept the final "Movie or Mars"
-        // row. The same physical pixel must still work when the banner fades.
+        // The discovery banner used to intercept the final row of the menu.
+        // The same physical pixel must still work when the banner fades.
         Rectangle b = game.activity_box;
         Vector2 last = {center(b).x,b.y+b.height-26};
-        CHECK(pixel_hit(window,last).type == ACT_OUTING_PANEL);
+        CHECK(pixel_hit(window,last).type == ACT_OUTFITS);
         CHECK(!CheckCollisionRecs(b,(Rectangle){392,510,496,87}) && !CheckCollisionRecs(b,tray_box()));
         game.discovery_ticks = 0;
-        CHECK(pixel_hit(window,last).type == ACT_OUTING_PANEL);
+        CHECK(pixel_hit(window,last).type == ACT_OUTFITS);
         if (fields) activity_rows(window);
         CHECK(pickup_targets(ui,boxes) == n);
         shop_labels(boxes,n);
@@ -2158,9 +2160,9 @@ static void offline_pickups(int locations, int plots, int trees, int pots, int f
             if (s == FARM && i >= 72) CHECK(slot == 162+(i-72));
             else if (s == FARM && i >= 60) CHECK(slot == 144+(i-60));
             else if (s == FARM && i >= 48) CHECK(slot == 126+(i-48));
-            if (s == POTS && i >= 36) CHECK(slot == 174+(i-36) && pot_lot(i) == 85+(i-36));
-            else if (s == POTS && i >= 30) CHECK(slot == 156+(i-30) && pot_lot(i) == 79+(i-30));
-            else if (s == POTS && i >= 24) CHECK(slot == 138+(i-24) && pot_lot(i) == 73+(i-24));
+            if (s == POTS && i >= 36) CHECK(slot == 174+(i-36) && pot_lot(i) == 87+(i-36));
+            else if (s == POTS && i >= 30) CHECK(slot == 156+(i-30) && pot_lot(i) == 81+(i-30));
+            else if (s == POTS && i >= 24) CHECK(slot == 138+(i-24) && pot_lot(i) == 75+(i-24));
             CHECK(d->kitchen.jobs[slot].food == -1);
             // Both ingredients can be blocked at once. Keep the first twelve
             // Flower jobs unchanged and grow Cup Coral in the additional pots.
@@ -2627,17 +2629,17 @@ static void pot_pickups(int homes, int meals, int pots, int limit)
     }
     city->homes[0].wish.served = meals;
     grower_limits(city,d,2*pots,4*pots,pots);
-    CHECK(POT_LIMIT == 72 && LOT_COUNT == 121 && JOB_COUNT == 270);
+    CHECK(POT_LIMIT == 72 && LOT_COUNT == 123 && JOB_COUNT == 270);
     CHECK(pot_lot(72) == -1 && job_slot(POTS,72) == -1 && job_slot(FARM,144) == -1);
     int width = pots == 48 ? 7 : 6;
     for (int i = 0; i < pots; ++i) {
         Object pot = {FLOWER_POT,20+i%width,20+i/width};
         CHECK(city_begin_build(city,d,&game.town,pot,0));
-        if (i >= 42) CHECK(pot_lot(i) == 91+(i-42) && job_slot(POTS,i) == 192+(i-42));
-        else if (i >= 36) CHECK(pot_lot(i) == 85+(i-36) && job_slot(POTS,i) == 174+(i-36));
-        else if (i >= 30) CHECK(pot_lot(i) == 79+(i-30) && job_slot(POTS,i) == 156+(i-30));
-        else if (i >= 24) CHECK(pot_lot(i) == 73+(i-24) && job_slot(POTS,i) == 138+(i-24));
-        else if (i >= 12) CHECK(pot_lot(i) == 61+(i-12) && job_slot(POTS,i) == 114+(i-12));
+        if (i >= 42) CHECK(pot_lot(i) == 93+(i-42) && job_slot(POTS,i) == 192+(i-42));
+        else if (i >= 36) CHECK(pot_lot(i) == 87+(i-36) && job_slot(POTS,i) == 174+(i-36));
+        else if (i >= 30) CHECK(pot_lot(i) == 81+(i-30) && job_slot(POTS,i) == 156+(i-30));
+        else if (i >= 24) CHECK(pot_lot(i) == 75+(i-24) && job_slot(POTS,i) == 138+(i-24));
+        else if (i >= 12) CHECK(pot_lot(i) == 63+(i-12) && job_slot(POTS,i) == 114+(i-12));
         CHECK(day_slots(d,POTS) == i+1);
         CHECK(day_stock_limit(d,SEA_FLOWER) == 40+10*i && day_stock_limit(d,CUP_CORAL) == 40+10*i);
         CHECK(day_start(d,job_slot(POTS,i),i%2 ? CUP_CORAL : SEA_FLOWER));
@@ -2905,12 +2907,18 @@ static void harvest_layout(City *city, SevenTown size, bool sand)
         // Release both crews, then buy every paid pot, plot and tree on
         // the actual city grid. The first six pots are in the base town.
         day_elapsed(d,d->saved_at+CLEAR_JOB_COUNT);
+        if (size.homes) {
+            // Squilliam's tower waits for Squidward's quest. A stored hammock counts too.
+            d->stored_decor = 1u << HAMMOCK_LOT;
+            d->wishes[SQUIDWARD].served = 2;
+            d->quests = 7 << (QUEST_STEPS*PEACE_AT_LAST);
+        }
         CHECK(day_town(d,&game.town) && game.town.expanded_index_plus1);
         game.city = harvest_city(city,size.locations);
         // Every visible tile is taken. The later homes stand just below the
         // screen, where only their roofs and rent bubbles reach into it.
-        static const Cell yards[] = {{34,35},{30,40},{36,34}};
-        for (int i = 0; size.homes && i < 3; ++i) {
+        static const Cell yards[] = {{34,35},{30,40},{36,34},{27,43},{40,33}};
+        for (int i = 0; size.homes && i < FIRST_CITY_POT-FRANK_LOT; ++i) {
             int lot = FRANK_LOT+i;
             CHECK(city_begin_build(game.city,d,&game.town,(Object){lot_kinds[lot],yards[i].x,yards[i].y},0));
             CHECK(day_build_step(d,build_ticks(lot)) == UINT64_C(1) << lot);
@@ -2982,13 +2990,13 @@ static void harvest_layout(City *city, SevenTown size, bool sand)
             else if (s == FARM && i >= 84) CHECK(slot == 180+(i-84));
             else if (s == FARM && i >= 72) CHECK(slot == 162+(i-72));
             else if (s == FARM && i >= 60) CHECK(slot == 144+(i-60));
-            if (s == POTS && i >= 66) CHECK(slot == 264+(i-66) && pot_lot(i) == 115+(i-66));
-            else if (s == POTS && i >= 60) CHECK(slot == 246+(i-60) && pot_lot(i) == 109+(i-60));
-            else if (s == POTS && i >= 54) CHECK(slot == 228+(i-54) && pot_lot(i) == 103+(i-54));
-            else if (s == POTS && i >= 48) CHECK(slot == 210+(i-48) && pot_lot(i) == 97+(i-48));
-            else if (s == POTS && i >= 42) CHECK(slot == 192+(i-42) && pot_lot(i) == 91+(i-42));
-            else if (s == POTS && i >= 36) CHECK(slot == 174+(i-36) && pot_lot(i) == 85+(i-36));
-            else if (s == POTS && i >= 30) CHECK(slot == 156+(i-30) && pot_lot(i) == 79+(i-30));
+            if (s == POTS && i >= 66) CHECK(slot == 264+(i-66) && pot_lot(i) == 117+(i-66));
+            else if (s == POTS && i >= 60) CHECK(slot == 246+(i-60) && pot_lot(i) == 111+(i-60));
+            else if (s == POTS && i >= 54) CHECK(slot == 228+(i-54) && pot_lot(i) == 105+(i-54));
+            else if (s == POTS && i >= 48) CHECK(slot == 210+(i-48) && pot_lot(i) == 99+(i-48));
+            else if (s == POTS && i >= 42) CHECK(slot == 192+(i-42) && pot_lot(i) == 93+(i-42));
+            else if (s == POTS && i >= 36) CHECK(slot == 174+(i-36) && pot_lot(i) == 87+(i-36));
+            else if (s == POTS && i >= 30) CHECK(slot == 156+(i-30) && pot_lot(i) == 81+(i-30));
             CHECK(d->kitchen.jobs[slot].food == -1);
             d->kitchen.jobs[slot] = (Job){s == POTS && i >= 12 ? CUP_CORAL : foods[s],1};
         }
@@ -3321,14 +3329,14 @@ static void panned_harvest(Ui *ui, Viewport window, const Action *hits, Rectangl
         story_pan(&game.camera,(Vector2){i/8%2 ? 2 : -2,i%4 ? 0 : 1});
         CHECK(pickup_targets(ui,NULL) == n);
     }
-    // With only 33 plots ripe the rest just fits. Don't close up too early.
+    // This view has room for exactly 834 rewards. Don't close up too early.
     game.camera.center = streets[0];
-    int plots = day_slots(&game.day,FARM);
-    for (int i = 33; i < plots; ++i) game.day.kitchen.jobs[job_slot(FARM,i)].ticks = 1;
+    int plots = day_slots(&game.day,FARM), kept = plots-(n-834);
+    for (int i = kept; i < plots; ++i) game.day.kitchen.jobs[job_slot(FARM,i)].ticks = 1;
     int ripe = pickup_targets(ui,boxes);
-    CHECK(ripe == n-(plots-33));
+    CHECK(ripe == 834);
     for (int i = 0; i < ripe; ++i) CHECK(boxes[i].width/2-2 == 10);
-    for (int i = 33; i < plots; ++i) game.day.kitchen.jobs[job_slot(FARM,i)].ticks = 0;
+    for (int i = kept; i < plots; ++i) game.day.kitchen.jobs[job_slot(FARM,i)].ticks = 0;
     game.discovery_ticks = 0;
     restore_shops(old,MOVES);
 }
@@ -3615,8 +3623,8 @@ static void seven_rewards(Ui *ui, const Action *hits, const Rectangle *boxes, Se
     }
     CHECK(jobs == size.jobs && plots == size.plots && pots == size.pots && !local);
     CHECK(branches == 32*(size.locations-1) && index == 8*(size.locations-1));
-    CHECK(trees == size.trees && clears == 16 && rents == (size.homes ? 19 : 16));
-    CHECK(rent_xp == (size.homes ? 165 : 150) && rent_coins == (size.homes ? 1345 : 1165));
+    CHECK(trees == size.trees && clears == 16 && rents == (size.homes ? 21 : 16));
+    CHECK(rent_xp == (size.homes ? 179 : 150) && rent_coins == (size.homes ? 1455 : 1165));
     CHECK(stock[SEA_FLOWER] == 12 && stock[CUP_CORAL] == size.pots-12);
     CHECK(stock[BOUQUET] == 7*size.locations && stock[CAPSIZE] == 7*size.locations && !pickup_targets(ui,NULL));
     for (int i = 0; i < TREE_TYPES; ++i) CHECK(stock[tree_defs[i].food] == size.fruit);
@@ -3920,7 +3928,7 @@ int main(void)
     seven_pickups((SevenTown){11,132,66,264,252,868,396,690,5037,false});
     seven_pickups((SevenTown){12,132,66,264,252,900,396,690,5397,false});
     seven_pickups((SevenTown){12,144,72,288,270,942,432,750,5451,false});
-    seven_pickups((SevenTown){12,144,72,288,270,945,432,750,5466,true}); // All 23 residents.
+    seven_pickups((SevenTown){12,144,72,288,270,947,432,750,5480,true}); // All 25 residents.
     offline_pickups(1,12,24,12,50,118);
     offline_pickups(3,24,48,12,90,218);
     offline_pickups(4,24,48,12,110,250);

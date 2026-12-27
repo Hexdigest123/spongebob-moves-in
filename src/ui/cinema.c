@@ -44,7 +44,7 @@ static void stage(const Ui *ui)
     DrawEllipseV((Vector2){389,407},79,10,(Color){240,178,110,255});
     if (ui->art->cast) draw_actor(ui->art,PREVIEW_JOB,(Rectangle){290,220,198,189},false,WHITE);
     else ui_image(ui,ui->art->people[GENE],(Rectangle){290,220,198,189},WHITE,true);
-    caption(ui,"Gene Scallops",389,192,37,258,UI_HONEY);
+    caption(ui,resident_names[GENE],389,192,37,258,UI_HONEY);
 }
 
 static void critic(Ui *ui)
@@ -58,14 +58,18 @@ static void critic(Ui *ui)
             caption(ui,"Invite the film critic to live at the Reef.",389,488,23,392,UI_AQUA);
         }
         bool room = day_can_credit(d,(Payout){0,10,0});
-        ui_bar_button(ui,UI_GREEN,(Rectangle){209,518,360,68},room ? "Welcome Gene   +10 XP" : "Balance full",
+        ui_bar_button(ui,UI_GREEN,(Rectangle){209,518,360,68},room ? "Welcome the critic   +10 XP" : "Balance full",
                       (Action){ACT_WELCOME_GENE,0},room);
         return;
     }
-    IndoorJob job = d->work[GENE];
+    IndoorJob job = day_job(d,GENE);
+    bool inspecting = d->critic.phase != CRITIC_HOME;
     int rent = day_rent_left(d,GENE);
     if (ui->draw) {
-        const char *headline = job.phase == WORK_GOING ? "Walking to the Reef" :
+        const char *headline = inspecting ? job.phase == WORK_READY ? "The verdict is ready!" :
+                               job.phase == WORK_INSIDE ? TextFormat("Inside the Krusty Krab   %s left",
+                                   ui_countdown(ui_job_eta(g,job.ticks))) : "Inspecting the Krusty Krab" :
+                               job.phase == WORK_GOING ? "Walking to the Reef" :
                                job.phase == WORK_READY ? "The new review is ready!" :
                                job.phase == WORK_INSIDE ? TextFormat("Writing a review   %s left",
                                    ui_countdown(ui_job_eta(g,job.ticks))) :
@@ -81,10 +85,12 @@ static void critic(Ui *ui)
         ui_bar_button(ui,UI_GREEN,button,room ? "Collect rent" : "Balance full",(Action){ACT_RENT,CINEMA_LOT},room);
     } else {
         bool find = resident_available(g,GENE) || lagoon_busy(d,GENE);
-        ui_bar_button(ui,UI_BLUE,button,find ? "Find Gene" : "Inside",(Action){ACT_RESIDENT,GENE},find);
+        ui_bar_button(ui,UI_BLUE,button,find ? "Find critic" : critic_busy(d,GENE) ? "Away" : "Inside",
+                      (Action){ACT_RESIDENT,GENE},find);
     }
     ui_bar_button(ui,UI_GREEN,(Rectangle){352,519,240,65},
-                  job.phase == WORK_READY ? "Review ready!" : work_name(GENE),(Action){ACT_WORK_PANEL,GENE},true);
+                  inspecting ? "Check inspection" : job.phase == WORK_READY ? "Review ready!" : work_name(GENE),
+                  (Action){inspecting ? ACT_CRITIC_PANEL : ACT_WORK_PANEL,GENE},true);
 }
 
 static const char *showtime(const Game *g, bool pair)

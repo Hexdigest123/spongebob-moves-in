@@ -153,7 +153,7 @@ static void neighbors(Ui *ui, const FirstDay *day)
         int kind = lot < 0 ? KRUSTY_KRAB : lot_kinds[lot];
         DrawCircleV((Vector2){x,y},hot ? 15 : 13.5f,hot ? UI_HONEY : here ? UI_SEA : UI_TEAK);
         DrawCircleV((Vector2){x,y},12.5f,here ? UI_AQUA : UI_CREAM);
-        ui_image(ui,here ? ui->art->people[i] : ui->art->objects[kind],(Rectangle){x-12,y-12,24,24},
+        ui_image(ui,here ? ui_person(ui,i) : ui->art->objects[kind],(Rectangle){x-12,y-12,24,24},
                  here ? WHITE : ColorAlpha(UI_SEA,.38f),here);
         if (here)
             ui_image(ui,ui->art->ui[UI_TICK],(Rectangle){x+5,y,15,15},WHITE,true);
@@ -233,7 +233,7 @@ static const char *goal(const Game *g)
     if (day_police_ready(day)) return "First shift complete! Claim your gift at the Police Station.";
     if (day_neptune_ready(day)) return "King Neptune is ready! Welcome him at the Fry Cook Museum.";
     if (day_built(day,CINEMA_LOT) && !day_present(day,GENE))
-        return "Click the Reef Cinema to welcome Gene Scallops, the film critic.";
+        return "Click the Reef Cinema to welcome the critic.";
     if (day_present(day,MAN_RAY) && (!day->wishes[MAN_RAY].served || !day->work_done[MAN_RAY]))
         return "Visiting hours: click the Jail to check Man Ray's first meal and visit.";
     if (day_unlocked(day,PERFUME_LOT)) return "Level 30: open Build > Gifts for the Perfume Shop.";

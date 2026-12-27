@@ -2,6 +2,7 @@
  * The menu uses the original Boat1 frame; the map boat turns in ground space. */
 #include "game.h"
 #include "render/lighting.h"
+#include "render/outfit_art.h"
 
 #include <math.h>
 
@@ -378,6 +379,11 @@ void draw_driving_mask(const Game *g, const Art *art, Object o, int size, int fa
     drive(g,art,campus(g,o,size,facing),true);
 }
 
+static float pupil_height(int who)
+{
+    return who == SQUIDWARD || who == SQUILLIAM ? 71 : who == BILL ? 66 : 58;
+}
+
 void draw_school_trip(const Game *g, const Art *art)
 {
     SchoolJob job = g->day.school;
@@ -408,7 +414,7 @@ void draw_school_trip(const Game *g, const Art *art)
             float distance = side*step*1.2f;
             Vector2 feet = cell_screen(g->camera,door.x+(facing & 1 ? 0 : distance),
                                        door.y+(facing & 1 ? distance : 0));
-            float h = (who == SQUIDWARD ? 71 : 58)*z*fminf(1,.5f+step);
+            float h = pupil_height(who)*z*fminf(1,.5f+step);
             float opacity = fminf(1,fminf(1.8f-step,step)*2.5f);
             DrawEllipseV(feet,17*z,4*z,ColorAlpha((Color){49,43,76,255},.35f*opacity));
             draw_actor(art,who,(Rectangle){feet.x-h*.46f,feet.y-h,h*.92f,h},
@@ -423,14 +429,19 @@ void draw_school_trip(const Game *g, const Art *art)
         if (!(job.members & (1<<who))) continue;
         float x = point.x + (row-(count-1)*.5f)*(49+65*arriving)*z;
         float y = point.y + (44+63*arriving-3*fabsf(sinf(t*(arriving ? 10 : 3)+row)))*z;
-        float h = (who == SQUIDWARD ? 71 : 58)*z;
+        float h = pupil_height(who)*z;
         Rectangle box = {x-h*.46f,y-h,h*.92f,h};
         DrawEllipseV((Vector2){x,y},19*z,5*z,(Color){49,43,76,85});
         draw_actor(art,who,box,row>=count/2,WHITE);
         if (!arriving && job.kind == COMPLAINT && ((int)(t*.85f)%2 == row)) {
             DrawEllipseV((Vector2){x,y-h-23*z},24*z,17*z,WHITE);
             DrawCircleV((Vector2){x+4*z,y-h-5*z},4*z,WHITE);
-            figure(art->people[SPONGEBOB],(Rectangle){x-10*z,y-h-35*z,20*z,24*z},false,.75f);
+            Rectangle head = {x-10*z,y-h-35*z,20*z,24*z}, src = picture_face(&g->day,SPONGEBOB);
+            if (src.width) {
+                Texture2D tex = resident_picture(art,&g->day,SPONGEBOB,FACE_NORMAL);
+                float width = head.height*src.width/src.height;
+                DrawTexturePro(tex,src,(Rectangle){x-width/2,head.y,width,head.height},(Vector2){0},0,WHITE);
+            } else figure(art->people[SPONGEBOB],head,false,.75f);
         }
         ++row;
     }

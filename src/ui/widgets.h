@@ -38,6 +38,10 @@ void ui_text_left(const Ui *ui, Font font, const char *text, Vector2 at, float s
 
 /* Aspect-fit a whole texture into dest (centred), with an optional drop shadow. */
 void ui_image(const Ui *ui, Texture2D tex, Rectangle dest, Color tint, bool shadow);
+/* The portrait of a resident as they're dressed now. */
+Texture2D ui_person(const Ui *ui, int who);
+/* Stretched into the box with the true shape of the usual one. Outfits have their own shape. */
+void ui_figure(const Ui *ui, int who, Rectangle box, Color tint);
 void ui_facing_image(const Ui *ui, int kind, int facing, Rectangle dest, Color tint);
 void ui_grill_image(const Ui *ui, int number, int facing, bool opening, Rectangle dest);
 void ui_placed_image(const Ui *ui, int index, Rectangle dest, Color tint);
@@ -133,6 +137,14 @@ void season_panel(Ui *ui);
 void season_button(Ui *ui);
 Rectangle season_button_box(void);
 UiImage season_unit(const FirstDay *day); // What its currency looks like
+void wardrobe_panel(Ui *ui);
+// The one place that picks and proportions the picture of an outfit. -1 is the usual clothes.
+// Both stand on the bottom edge of the box. Icons only show the upper part, or Squidward
+// would be a thin line.
+void outfit_portrait(const Ui *ui, int who, int outfit, Rectangle box, Color tint);
+void outfit_icon(const Ui *ui, int who, int outfit, Rectangle box, Color tint);
+Action wardrobe_card(const Game *g, int index); // Click or number key. Card 0 is the usual clothes.
+Action wardrobe_tab(const Game *g, int step);
 void cinema_panel(Ui *ui);
 void jail_panel(Ui *ui);
 void outing_panel(Ui *ui);

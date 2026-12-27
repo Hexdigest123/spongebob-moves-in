@@ -105,10 +105,10 @@ static SeasonPay work(int who)
     CHECK(task >= 0 && !season_task(&day,who) && season_task_start(&day,task) && !season_task_start(&day,task));
     const SeasonTask *t = season_task(&day,who);
     CHECK(t == &winter->tasks[task] && day_working(&day,who) && !day_idle(&day,who) && !season_task_claim(&day,who,NULL));
-    CHECK(day_away(&day,who) == t->indoors && day_errand(&day,who)->phase == (t->indoors ? WORK_INSIDE : WORK_OUTSIDE));
-    CHECK(!season_run(&day,t->seconds*SIM_HZ-1) && day_errand(&day,who)->ticks == 1);
+    CHECK(day_away(&day,who) == t->indoors && day_job(&day,who).phase == (t->indoors ? WORK_INSIDE : WORK_OUTSIDE));
+    CHECK(!season_run(&day,t->seconds*SIM_HZ-1) && day_job(&day,who).ticks == 1);
     reload();
-    CHECK(season_run(&day,1) && day_errand(&day,who)->phase == WORK_READY && !day_working(&day,who) && !day_away(&day,who));
+    CHECK(season_run(&day,1) && day_job(&day,who).phase == WORK_READY && !day_working(&day,who) && !day_away(&day,who));
     CHECK(!day_idle(&day,who)); // The pickup comes first.
     reload();
     int coins = day.kitchen.coins, xp = day.kitchen.xp;
@@ -394,11 +394,11 @@ static void real_time(void)
     start(G_FIRST);
     season_told(&day);
     CHECK(season_task_start(&day,task_named(PATRICK,false)));
-    int left = day_errand(&day,PATRICK)->ticks;
+    int left = day_job(&day,PATRICK).ticks;
     FirstDay slow = day, fast = day, shut = day;
     day_advance(&slow,20*MINUTE,false);
     day_advance(&fast,20*MINUTE,true);
-    CHECK(day_errand(&fast,PATRICK)->ticks == left-20*MINUTE && !memcmp(&slow.season,&fast.season,sizeof slow.season));
+    CHECK(day_job(&fast,PATRICK).ticks == left-20*MINUTE && !memcmp(&slow.season,&fast.season,sizeof slow.season));
     shut.saved_at = 1;
     shut.saved_fast = true;
     day_elapsed(&shut,1+20*MINUTE);
@@ -462,7 +462,7 @@ static void midnight(void)
     reload();
     const int who[] = {PATRICK,SQUIDWARD,SPONGEBOB};
     for (int i = 0; i < 3; ++i) {
-        CHECK(day_errand(&day,who[i])->phase == WORK_READY && season_task_claim(&day,who[i],NULL));
+        CHECK(day_job(&day,who[i]).phase == WORK_READY && season_task_claim(&day,who[i],NULL));
         CHECK(!season_task_claim(&day,who[i],NULL));
         reload();
     }
@@ -595,6 +595,49 @@ static void sign(uint8_t *data, size_t size)
     uint32_t hash = 2166136261u;
     for (size_t i = 0; i < size-4; ++i) hash = (hash ^ data[i])*16777619u;
     put32(data+size-4,hash);
+}
+
+// A busy holiday town can need all five parts at once. The tuxedo search
+// shares Squidward's time with the event, but runs on the town's clock.
+static void combined_jobs(void)
+{
+    start(G_HIDE);
+    season_told(&day);
+    int hide = task_named(SQUIDWARD,true);
+    CHECK(hide >= 0 && season_task_start(&day,hide) && !day_tuxedo_start(&day));
+    day.tuxedo = (IndoorJob){WORK_READY,0};
+    CHECK(!day_valid(&day) && day_job(&day,SQUIDWARD).phase == WORK_INSIDE);
+
+    start(G_HIDE);
+    season_told(&day);
+    day.lots[CINEMA_LOT] = room(CINEMA);
+    CHECK(day_welcome_gene(&day) && day_town(&day,&town) && day_critic_start(&day));
+    CHECK(outfit_wear(&day,SPONGEBOB,OUTFIT_SANTA) && outfit_wear(&day,PATRICK,OUTFIT_TREE));
+    for (int i = 0; i < PRIZE_LIMIT; ++i) CHECK(prize_win(&day,HOLIDAY_TREE));
+    CHECK(day_tuxedo_start(&day) && !season_task_start(&day,hide) && day_work_enter(&day,SQUIDWARD));
+    CHECK(season_task_start(&day,task_named(PATRICK,false)));
+    int left = day_job(&day,PATRICK).ticks;
+    day_advance(&day,1,true);
+    CHECK(day_job(&day,SQUIDWARD).ticks == TUXEDO_TICKS-20 && day_job(&day,PATRICK).ticks == left-1);
+
+    static const char *const tags[] = {"OUTF","TUXE","CRIT","PRIZ","SEAS"};
+    static uint8_t data[DAY_SAVE_BYTES];
+    size_t size = day_encode(&day,data);
+    CHECK(size && !memcmp(data,"BBF1",4));
+    size_t pos = 12+get32(data+4);
+    CHECK(pos < size && get32(data+pos-4) == 5);
+    for (int i = 0; i < 5; ++i) {
+        CHECK(pos+8 <= size && !memcmp(data+pos,tags[i],4));
+        pos += 8+get32(data+pos+4);
+    }
+    CHECK(pos+4 == size);
+    reload();
+    CHECK(day_job(&day,GENE).phase == WORK_GOING && day_job(&day,PATRICK).ticks == left-1);
+    CHECK(work_step(&day,TUXEDO_TICKS) && !season_task_start(&day,hide));
+    CHECK(day_job(&day,PATRICK).ticks == left-1 && !day_work_claim(&day,SQUIDWARD,NULL));
+    CHECK(day_tuxedo_claim(&day,NULL) && season_task_start(&day,hide));
+    CHECK(season_run(&day,HOUR) && !day_tuxedo_claim(&day,NULL) && season_task_claim(&day,SQUIDWARD,NULL));
+    reload();
 }
 
 static void damaged(void)
@@ -817,6 +860,7 @@ int main(void)
     clock_set_back();
     full_storage();
     full_wallet();
+    combined_jobs();
     damaged();
     city_town();
     balance();

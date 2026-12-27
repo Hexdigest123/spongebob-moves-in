@@ -313,7 +313,7 @@ static void diner_row(Ui *ui, const Diner *d, float y)
     strip(ui,y-29,58,false);
     if (ui->draw) {
         if (h) draw_civilian_portrait(ui->art,h,g->clock,(Vector2){171,y-.5f},58,53);
-        else ui_image(ui,ui->art->people[d->resident],(Rectangle){145,y-25,52,50},WHITE,true);
+        else ui_image(ui,ui_person(ui,d->resident),(Rectangle){145,y-25,52,50},WHITE,true);
         const Festival *f = g->overview.tab == CITY_PROJECTS ? festival_active(g->city) : NULL;
         if (f && festival_progress(f).diners >= FESTIVAL_DINERS) f = NULL;
         bool seen = false;
