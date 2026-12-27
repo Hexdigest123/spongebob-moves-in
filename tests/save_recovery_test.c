@@ -282,6 +282,12 @@ static void reject(FirstDay *day, Town *town, const Image *binary, const Image *
     CHECK(!memcmp(before_day, day, sizeof *day));
     CHECK(!town_load(town, footprints, layout.path));
     CHECK(!memcmp(before_town, town, sizeof *town));
+    // The old window is still open. Neither autosave nor a retry on quit
+    // may replace the newer or damaged layout, even its staging file.
+    write_file(layout.tmp, &layout.committed, layout.committed.size);
+    CHECK(!town_save(town, layout.path) && !town_save(town, layout.path));
+    unchanged(layout.tmp, &layout.committed);
+    CHECK(remove(layout.tmp) == 0);
     unchanged(story.path, binary);
     unchanged(layout.path, text);
 }
@@ -298,6 +304,14 @@ static void damaged_files(FirstDay *day, Town *town)
     memcpy(binary.bytes, "BBEZ", 4);
     sign(&binary);
     text.bytes[strlen("BBTOWN ")] = '9';
+    reject(day, town, &binary, &text);
+    // Future objects may appear under a version we still recognize.
+    text = layout.committed;
+    size_t at = strlen("BBTOWN 1\nobjects 2\n");
+    CHECK(text.bytes[at+1] == ' ' && text.size + 2 < sizeof text.bytes);
+    memmove(text.bytes + at + 3, text.bytes + at + 1, text.size - at - 1);
+    memcpy(text.bytes + at, "999", 3);
+    text.size += 2;
     reject(day, town, &binary, &text);
     write_file(story.path, &story.committed, story.committed.size);
     write_file(layout.path, &layout.committed, layout.committed.size);
@@ -654,7 +668,7 @@ int main(void)
     CHECK(town_place(&town, footprints, (Object){STREET_LIGHT,5,5}, -1));
     CHECK(town_path(&town, footprints, (Cell){4,5}, true));
 
-    // A directory at the destination lets staging succeed but blocks replacement.
+    // A directory at the destination blocks Story replacement and Sandbox validation.
     CHECK(make_dir(story.path) == 0 && make_dir(layout.path) == 0);
     CHECK(!day_save(&day, story.path));
     CHECK(!town_save(&town, layout.path));

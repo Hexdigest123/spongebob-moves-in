@@ -75,8 +75,10 @@ and can retry. If that window has saved a change or deleted the town, the
 older session cannot replace it. On a failed switch, the player can discard
 local edits after a second confirmation and return to the town selector.
 Deleting a town requires the version shown on its card. A changed slot
-refreshes the list. Each slot and Sandbox have their own lock. Sandbox
-has no check for edits committed between writes.
+refreshes the list. Each slot and Sandbox have their own lock. Before
+writing, Sandbox checks the existing layout under that lock. An unreadable
+or newer layout stays intact. Two windows can still replace each other's
+edits when both layouts are supported.
 
 **Film Collection:** press V in a Story town, or Esc → Movies. The seven cards
 use saved milestones: Intro is always unlocked, the Pineapple unlocks

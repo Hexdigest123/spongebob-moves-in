@@ -98,8 +98,9 @@ release, also verify real display, sound, input and save continuity by hand.
   the writer closes or exits, even after a crash. Backups need only the
   actual saves and settings. If a second window changes or deletes a town,
   the older window cannot overwrite it. There is no automatic merge.
-  Use one window for Sandbox: each write takes a lock, but the layout has
-  no version check between writes. Close older game builds before playing.
+  Sandbox checks that it can read the existing layout while holding the
+  lock. Use one window: edits in another supported layout can still be
+  overwritten. Close older game builds before playing.
 
 ## Publication and rollback
 
