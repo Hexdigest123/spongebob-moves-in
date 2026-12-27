@@ -4,12 +4,18 @@
  *   patchy_render_test --pictures FOLDER  review images
  *   patchy_render_test --map FILE         the whole town in one picture
  *   patchy_render_test --clip FOLDER      fifteen seconds on the streets at 30 fps
+ *   patchy_render_test --pier FOLDER      the six rides in daylight and after dark
+ *   patchy_render_test --pan FOLDER       fifteen seconds on the pier at 30 fps
  *   patchy_render_test --time             frame times at each zoom
  *
  * No audio device and no save files. Without a display only the checks that need
  * no window run, and CTest reports the test as skipped. */
 #include "editor.h"
+#include "core/patchy.h"
+#include "core/patchy_map.h"
+#include "patchy_visit.h"
 #include "render/boardwalk.h"
+#include "render/carnival.h"
 #include "render/outfit_art.h"
 #include "render/patchy.h"
 #include "render/scenery.h"
@@ -45,10 +51,13 @@ static void draw(const Game *g)
     BeginDrawing();
     ClearBackground((Color){10,52,72,255});
     BeginMode2D((Camera2D){.offset={view.x,view.y},.zoom=view.scale});
-    draw_landscape(g,&art);
-    draw_boardwalk(g,boardwalk_state(g),&art);
-    draw_scenery(g,&art);
-    draw_town(g,&art);
+    if (g->elsewhere) draw_patchy(g,&art);
+    else {
+        draw_landscape(g,&art);
+        draw_boardwalk(g,boardwalk_state(g),&art);
+        draw_scenery(g,&art);
+        draw_town(g,&art);
+    }
     EndMode2D();
 }
 
@@ -123,6 +132,42 @@ static void clip(const char *folder)
     }
 }
 
+static float ease(float t)
+{
+    t = fminf(1,fmaxf(0,t));
+    return t*t*(3-2*t);
+}
+
+static void pier_pictures(const char *folder)
+{
+    tick(200);
+    const TownCamera wide = {{-1112,546},3};
+    picture(folder,"day",wide,NOON+140*SIM_HZ);
+    picture(folder,"night",wide,MIDNIGHT);
+    picture(folder,"detail",look(0,29,5),NOON);
+    picture(folder,"lamps",look(0,29,5),MIDNIGHT);
+    picture(folder,"street",look(2,36,2),NOON);
+    picture(folder,"wide",look(5,34,0),MIDNIGHT);
+}
+
+static void pier_pan(const char *folder)
+{
+    tick(160);
+    for (int i = 0; i < 15*SIM_HZ; ++i) {
+        tick(1);
+        float t = i/(float)SIM_HZ;
+        // Start on the wheel, open out to all six, finish by the rainbow.
+        float left = 1-ease(t/6), right = ease((t-8)/7);
+        TownCamera camera = {{-1112-157*left+186*right,546+64*left-78*right},3};
+        float z = 1+.46f*left+.60f*right;
+        view = (Viewport){(1-z)*VIEW_W/2,(1-z)*VIEW_H/2,z,VIEW_W,VIEW_H};
+        game.sky_ticks = DAYLIGHT_TICKS+(int)(SIM_HZ*(90*ease((t-4)/8)-45));
+        Image frame = shot(camera);
+        CHECK(ExportImage(frame,TextFormat("%s/%03d.png",folder,i)));
+        UnloadImage(frame);
+    }
+}
+
 static void timings(void)
 {
     for (int night = 0; night < 2; ++night)
@@ -163,7 +208,7 @@ static void table(void)
 {
     const PatchyTown *town = &patchy_town;
     CHECK(town->width <= PATCHY_SIDE && town->height <= PATCHY_SIDE);
-    CHECK(town->thing_count >= 224 && town->thing_count <= PATCHY_THINGS);
+    CHECK(town->thing_count == 228 && town->thing_count <= PATCHY_THINGS);
     CHECK(town->walker_count == 20 && town->chest_count == 12);
     for (int y = 0; y < town->height; ++y) {
         CHECK((int)strlen(town->ground[y]) == town->width);
@@ -341,13 +386,227 @@ static void pointing(void)
     CHECK(!patchy_pick(stage,&art,(Vector2){VIEW_W/2,VIEW_H/2}));
 }
 
+static const int moving[] = {THE_MITTEN,SAUCER_RIDE,MERRY_GO_ROUND,HEART_A_WHIRL};
+enum { MODELS = sizeof moving/sizeof *moving, ON_PIER = MODELS+RIDE_KINDS };
+static const TownCamera pier_view = {{-1112,546},3};
+
+static Image model(int i)
+{
+    Texture2D texture = i < MODELS ? art.objects[moving[i]] : art.cast->ride_sheet[i-MODELS].texture;
+    Image img = LoadImageFromTexture(texture);
+    CHECK(img.data && img.format == PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
+    return img;
+}
+
+static int changed(Image a, Image b)
+{
+    CHECK(a.width == b.width && a.height == b.height);
+    int total = 0;
+    for (int i = 0; i < a.width*a.height; ++i) {
+        Color p = ((Color *)a.data)[i], q = ((Color *)b.data)[i];
+        total += abs(p.r-q.r)+abs(p.g-q.g)+abs(p.b-q.b)+abs(p.a-q.a) > 40;
+    }
+    return total;
+}
+
+// Pose the real visit with an empty Town. Frame zero from the loading pass
+// would look plausible in a still even if the visibility scan missed every ride.
+static void pier_motion(void)
+{
+    Image start[ON_PIER], next[ON_PIER];
+    for (int fast = 0; fast <= 1; ++fast) {
+        game.fast = fast;
+        game.clock = (SimClock){.ticks=200};
+        const Game *stage = patchy_stage(&game,pier_view);
+        CHECK(!stage->town.count && !stage->city && stage->elsewhere == &patchy_town);
+        pose_actors(stage,&art);
+        for (int i = 0; i < ON_PIER; ++i) {
+            Image still = model(i);
+            if (!fast) start[i] = still;
+            else {
+                same_picture(start[i],still);
+                UnloadImage(still);
+            }
+        }
+        CHECK(sim_advance(&game.clock,.1,true) == 0 && game.clock.ticks == 200);
+        for (int j = 0; j < 13; ++j) CHECK(sim_advance(&game.clock,1.0/SIM_HZ,false) == 1);
+        CHECK(!sim_advance(&game.clock,.5/SIM_HZ,false));
+        pose_actors(patchy_stage(&game,pier_view),&art);
+        for (int i = 0; i < ON_PIER; ++i) {
+            Image after = model(i);
+            CHECK(changed(start[i],after) > 100);
+            if (!fast) next[i] = after;
+            else {
+                same_picture(next[i],after);
+                UnloadImage(after);
+                UnloadImage(start[i]);
+                UnloadImage(next[i]);
+            }
+        }
+    }
+    game.fast = false;
+}
+
+// Sample away from antialiased edges. Even inside the loop's click mask,
+// a clear space can reveal a different attraction behind the moving one.
+static void pier_pixels(const Game *stage, HomeSprite s, Image sheet)
+{
+    int ink = 0, clear = 0, gaps = 0;
+    const Image sweep = art.masks[s.thing->kind];
+    for (int y = 8; y < sheet.height-8; y += 17)
+        for (int x = 8; x < sheet.width-8; x += 17) {
+            int solid = 0;
+            for (int dy = -4; dy <= 4; dy += 2)
+                for (int dx = -4; dx <= 4; dx += 2)
+                    solid += GetImageColor(sheet,x+dx,y+dy).a > 128;
+            if (solid && solid != 25) continue;
+            float u = (x+.5f)/sheet.width, v = (y+.5f)/sheet.height;
+            Vector2 point = {s.box.x+u*s.box.width,s.box.y+v*s.box.height};
+            CHECK(home_sprite_hit(stage,&art,s,point) == (solid > 0));
+            if (solid) ++ink;
+            else {
+                ++clear;
+                CHECK(patchy_pick(stage,&art,point) != s.thing);
+                gaps += GetImageColor(sweep,(int)(u*sweep.width),(int)(v*sweep.height)).a > 128;
+            }
+        }
+    CHECK(ink > 20 && clear > 20);
+    if (s.thing->kind != MERRY_GO_ROUND) CHECK(gaps > 10);
+}
+
+static void pier_lighting(void)
+{
+    game.clock = (SimClock){.ticks=200};
+    game.sky_ticks = NOON;
+    const Game *stage = patchy_stage(&game,pier_view);
+    Image day = shot_of(stage);
+    HomeView homes = visible_homes(stage,&art,view_bounds());
+    static Shadows shadows;
+    plan_shadows(&shadows,stage,&art);
+    int live = 0;
+    for (size_t j = 0; j < homes.count; ++j) {
+        HomeSprite s = homes.items[j];
+        if (j) CHECK(s.depth >= homes.items[j-1].depth);
+        if (!s.thing || !carnival_live(s.thing->kind)) continue;
+        const PatchyThing *t = s.thing;
+        Vector2 foot = cell_screen(stage->camera,t->x+(t->w-1)*.5,t->y+(t->h-1)*.5);
+        CHECK(fabsf(s.box.x+home_sprite_across(stage,s)*s.box.width-foot.x) < .01f);
+        int casts = 0;
+        for (int n = 0; n < shadows.count; ++n) {
+            const CastShadow *c = &shadows.casts[n];
+            if (c->kind != t->kind) continue;
+            CHECK(c->length > 0 && c->opacity > 0 && hypotf(foot.x-c->foot.x,foot.y-c->foot.y) < .01f);
+            ++casts;
+        }
+        CHECK(casts == 1);
+        Image sheet = LoadImageFromTexture(art.objects[t->kind]);
+        pier_pixels(stage,s,sheet);
+        UnloadImage(sheet);
+        ++live;
+    }
+    CHECK(live == MODELS);
+    free_home_view(homes);
+    game.sky_ticks = MIDNIGHT;
+    Image night = shot(pier_view);
+    for (int i = 0; i < MODELS; ++i) {
+        int k = moving[i];
+        Texture2D saved = art.glass[k];
+        art.glass[k] = (Texture2D){0};
+        Image dark = shot(pier_view);
+        CHECK(changed(night,dark) > 50);
+        UnloadImage(dark);
+        game.sky_ticks = NOON;
+        Image unlit = shot(pier_view);
+        same_picture(day,unlit);
+        UnloadImage(unlit);
+        art.glass[k] = saved;
+        game.sky_ticks = MIDNIGHT;
+    }
+    UnloadImage(day);
+    UnloadImage(night);
+}
+
+static void visit_pier(void)
+{
+    game_init(&game);
+    for (int k = TICKET_BOOTH; carnival_kind(k); ++k) {
+        editor_action(&game,(Action){ACT_PICK,k});
+        CHECK(game.tool != PLACE);
+    }
+    game.mode = STORY;
+    day_init(&game.day);
+    game.day.kitchen.coins = 500;
+    CHECK(day_expand(&game.day,1) && day_town(&game.day,&game.town));
+    story_neighbors(&game);
+    patchy_step(&game,2*SIM_HZ);
+    editor_action(&game,(Action){ACT_TALK_SKIP,0});
+    editor_action(&game,(Action){ACT_PATCHY,0});
+    patchy_step(&game,3*SIM_HZ/2);
+    editor_action(&game,(Action){ACT_TALK_SKIP,0});
+    CHECK(game.panel == PATCHY_PANEL && game.visit.phase == VISIT_THERE && !game.visit.line);
+    TownCamera home = game.camera;
+    game.clock.ticks = 200;
+    for (int zoom = ZOOM_MIN; zoom <= ZOOM_MAX; ++zoom) {
+        game.visit.camera = look(2,31,zoom);
+        const Game *stage = patchy_stage(&game,game.visit.camera);
+        HomeView homes = visible_homes(stage,&art,view_bounds());
+        int names = 0;
+        for (size_t j = 0; j < homes.count; ++j) {
+            HomeSprite s = homes.items[j];
+            if (!s.thing || !carnival_live(s.thing->kind)) continue;
+            int index = (int)(s.thing-patchy_town.things);
+            bool found = false;
+            for (int y = 2; y <= 9 && !found; ++y)
+                for (int x = 1; x <= 9 && !found; ++x) {
+                    game.pointer = (Vector2){s.box.x+s.box.width*x/10,s.box.y+s.box.height*y/10};
+                    if (!in_view(game.pointer)) continue;
+                    Action pick = menus(&game,&art,false);
+                    if (pick.type != ACT_PATCHY_THING || pick.value != index) continue;
+                    editor_action(&game,pick);
+                    CHECK(game.visit.thing == index+1 && !game.visit.walker);
+                    found = true;
+                }
+            names += found;
+        }
+        free_home_view(homes);
+        CHECK(names == MODELS);
+    }
+    // Exercise all twelve real locations through the visit's menu and claim path.
+    editor_action(&game,(Action){ACT_PATCHY_GROUND,0});
+    unsigned seen = 0;
+    for (int date = 20261201; date <= 20261228; ++date) {
+        game.local_date = date;
+        for (int i = 0; i < PATCHY_CHESTS; ++i) {
+            Cell c = patchy_chest_cell(&patchy_town,date,i);
+            for (int j = 0; j < patchy_town.chest_count; ++j)
+                if (patchy_town.chests[j].x == c.x && patchy_town.chests[j].y == c.y) seen |= 1u<<j;
+            game.visit.camera = look(c.x,c.y,i == 0 ? ZOOM_MIN : i == 1 ? ZOOM_HOME : ZOOM_MAX);
+            patchy_camera(&game,(Vector2){0},0,game.pointer);
+            game.pointer = cell_screen(game.visit.camera,c.x,c.y);
+            game.pointer.y -= 14.4f*zoom_scale(game.visit.camera.zoom);
+            game.message_time = 0;
+            Action open = menus(&game,&art,false);
+            CHECK(open.type == ACT_PATCHY_CHEST && open.value == i);
+            int coins = game.day.kitchen.coins+patchy_reward(date,i).coins;
+            editor_action(&game,open);
+            patchy_step(&game,2*SIM_HZ);
+            editor_action(&game,open);
+            CHECK(game.day.kitchen.coins == coins && !game.visit.opening);
+        }
+        CHECK(!patchy_chests(&game.day,date));
+    }
+    CHECK(seen == 0xfff && !memcmp(&home,&game.camera,sizeof home));
+    game_init(&game);
+}
+
 int main(int argc, char **argv)
 {
     SetTraceLogLevel(LOG_WARNING);
     const char *mode = argc > 1 ? argv[1] : "";
     const bool review = argc == 3 && !strcmp(mode,"--pictures"), map = argc == 3 && !strcmp(mode,"--map");
     const bool film = argc == 3 && !strcmp(mode,"--clip"), time = argc == 2 && !strcmp(mode,"--time");
-    CHECK(argc == 1 || review || map || film || time);
+    const bool pier = argc == 3 && !strcmp(mode,"--pier"), pan = argc == 3 && !strcmp(mode,"--pan");
+    CHECK(argc == 1 || review || map || film || time || pier || pan);
     game_init(&game);
     if (argc == 1) {
         table();
@@ -367,9 +626,14 @@ int main(int argc, char **argv)
     if (review) pictures(argv[2]);
     else if (map) whole_town(argv[2]);
     else if (film) clip(argv[2]);
+    else if (pier) pier_pictures(argv[2]);
+    else if (pan) pier_pan(argv[2]);
     else if (time) timings();
     else {
         pointing();
+        pier_motion();
+        pier_lighting();
+        visit_pier();
         back_home();
         patchy_unload(&art); // Without its pictures the town is merely emptier.
         CHECK(!art.patchy.id && !art.patchy_bits);

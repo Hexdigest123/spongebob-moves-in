@@ -397,6 +397,42 @@ static void check_coaster(const RigData *rig)
     }
 }
 
+// The rides and the moving pieces of the carnival have one clip, which loops.
+static int lap_frames(const char *name)
+{
+    static const struct { const char *name; int frames; } laps[] = {
+        {"ferris-wheel",120}, {"rollercoaster",600}, {"the-mitten",120}, {"saucer-ride",60},
+        {"merry-go-round",120}, {"heart-a-whirl",413}, {"heart-coaster",291}
+    };
+    for (size_t i = 0; i < sizeof laps/sizeof *laps; ++i)
+        if (!strcmp(name,laps[i].name)) return laps[i].frames;
+    return 0;
+}
+
+// The step from the last frame to the first is no longer than any other.
+static void check_carnival(const RigData *rig)
+{
+    const int last = rig->clips[0].count-1;
+    float most = 0;
+    for (int f = 0; f < last; ++f) most = fmaxf(most,stride(rig,NULL,f));
+    CHECK(most > .02f && most < .5f && stride(rig,NULL,last) <= most+.0001f);
+}
+
+// The car of the Heart-A-Coaster leaps once, behind its wall. It is drawn in to
+// a point meanwhile, so that no blend shows it on the way. Its last drop is fast.
+static void check_heart_coaster(const RigData *rig)
+{
+    const int car = rig_joint(rig,"BN_CAR");
+    CHECK(car >= 0);
+    for (int f = 0; f < 291; ++f) {
+        const RigMatrix m = rig->clips[0].frames[f*rig->bones+car];
+        float size = 0;
+        for (int i = 0; i < 9; ++i) size += fabsf(m.m[i/3][i%3]);
+        CHECK(!size == (f == 75 || f == 76));
+        CHECK(!stride(rig,"BN_ROOT",f) && stride(rig,"BN_CAR",f) < (f == 75 || f > 288 ? .7f : .27f));
+    }
+}
+
 static void check_asset(const char *name)
 {
     char path[128];
@@ -406,12 +442,14 @@ static void check_asset(const char *name)
         fprintf(stderr, "Cannot load %s\n", path);
         exit(EXIT_FAILURE);
     }
-    const int lap = !strcmp(name,"ferris-wheel") ? 120 : !strcmp(name,"rollercoaster") ? 600 : 0;
+    const int lap = lap_frames(name);
     CHECK(rig.points && rig.indices && rig.clips[0].count);
     if (lap) CHECK(rig.clips[0].count == lap && !rig.clips[1].count && rig.body_triangles == rig.triangles);
     else CHECK(rig.clips[1].count);
-    if (lap == 120) check_wheel(&rig);
-    if (lap == 600) check_coaster(&rig);
+    if (!strcmp(name,"ferris-wheel")) check_wheel(&rig);
+    else if (!strcmp(name,"rollercoaster")) check_coaster(&rig);
+    else if (!strcmp(name,"heart-coaster")) check_heart_coaster(&rig);
+    else if (lap) check_carnival(&rig);
     if (!strcmp(name, "krabs")) check_wish_props(&rig,false);
     if (!strcmp(name, "spongebob")) {
         check_wish_props(&rig,true);
@@ -490,7 +528,8 @@ int main(void)
     const char *names[] = {"krabs", "spongebob", "dave", "patrick",
                            "squidward", "sandy", "judy", "harry", "plankton", "larry", "puff",
                            "toasterbot", "officer", "neptune", "pearl", "gene", "manray", "gary",
-                           "ferris-wheel", "rollercoaster"};
+                           "ferris-wheel", "rollercoaster",
+                           "the-mitten", "saucer-ride", "merry-go-round", "heart-a-whirl", "heart-coaster"};
     check_sampling();
     for (size_t i = 0; i < sizeof names / sizeof *names; ++i) check_asset(names[i]);
     return 0;

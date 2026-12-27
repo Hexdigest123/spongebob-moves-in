@@ -3,6 +3,7 @@
 #include "editor.h"
 #include "core/day_codec.h"
 #include "core/patchy.h"
+#include "core/patchy_map.h"
 #include "render/boardwalk.h"
 #include "render/patchy.h"
 #include "render/scenery.h"
@@ -509,6 +510,78 @@ static void names(void)
     CHECK(game.visit.phase == VISIT_RETURNING);
 }
 
+// Two ordinary drags from the overview to the western pan limit. No review
+// camera: the rides at x=0 and the chest at y=47 must be reachable from here.
+static void pier_stop(int row, int zoom)
+{
+    press(KEY_HOME);
+    Vector2 target = project(2,row);
+    int dx = (game.visit.camera.center.x-target.x)/2;
+    int dy = (game.visit.camera.center.y-target.y)/2;
+    for (int i = 0; i < 2; ++i) drag_map(200,360,dx,dy);
+    zoom_map(zoom-ZOOM_HOME);
+    TownCamera c = game.visit.camera;
+    CHECK(c.center.x == target.x && c.center.y == target.y && c.zoom == zoom);
+}
+
+static void pier_controls(void)
+{
+    static const Cell lots[] = {{0,26},{4,29},{0,31},{0,34},{0,40},{0,45}};
+    static const int rows[] = {28,30,32,35,42,45};
+    start();
+    game.local_date = 20261228;
+    CHECK(day_expand(&game.day,1) && patchy_invite(&game.day));
+    const TownCamera home = game.camera;
+    click(1194,498,ACT_PATCHY);
+    patchy_step(&game,45);
+    click(1090,634,ACT_TALK_SKIP);
+    const FirstDay before = game.day;
+    for (int i = 0; i < 6; ++i) {
+        int index = patchy_thing_at(&patchy_town,lots[i]);
+        CHECK(index >= 0);
+        const PatchyThing *t = &patchy_town.things[index];
+        game.clock.ticks += 37;
+        game.sky_ticks = i%2 ? DAYLIGHT_TICKS+20*SIM_HZ : DAYLIGHT_TICKS/2;
+        pier_stop(rows[i],i%2 ? ZOOM_MAX : ZOOM_HOME);
+        const Game *stage = patchy_stage(&game,game.visit.camera);
+        HomeView homes = visible_homes(stage,&art,view_bounds());
+        bool picked = false;
+        for (size_t j = 0; j < homes.count; ++j) {
+            HomeSprite s = homes.items[j];
+            if (s.thing != t && !(s.ride && t->kind == PATCHY_RIDE && (int)s.ride->kind == t->picture)) continue;
+            for (int y = 3; y < 9 && !picked; ++y)
+                for (int x = 3; x < 9 && !picked; ++x) {
+                    Action a = point(s.box.x+x*s.box.width/10,s.box.y+y*s.box.height/10);
+                    if (a.type != ACT_PATCHY_THING || a.value != index) continue;
+                    inspect(game.pointer.x,game.pointer.y,t->name);
+                    CHECK(game.visit.thing == index+1);
+                    picked = true;
+                }
+        }
+        free_home_view(homes);
+        CHECK(picked);
+        char label[32];
+        snprintf(label,sizeof label,"pier-%d",i);
+        show(label);
+    }
+    CHECK(!memcmp(&game.day,&before,sizeof before));
+    pier_stop(45,ZOOM_MIN);
+    Cell c;
+    CHECK(patchy_chest(&game,0,&c) && c.x == 6 && c.y == 47);
+    Vector2 p = cell_screen(game.visit.camera,c.x,c.y);
+    click(p.x,p.y-10,ACT_PATCHY_CHEST);
+    CHECK(game.day.patchy.taken == 1 && game.day.kitchen.coins == before.kitchen.coins+patchy_reward(game.local_date,0).coins);
+    show("water-chest");
+    click(86,58,ACT_PATCHY_HOME);
+    patchy_step(&game,45);
+    CHECK(!game.panel && !memcmp(&game.camera,&home,sizeof home));
+    patchy_step(&game,60);
+    click(1090,554,ACT_TALK_NEXT);
+    patchy_step(&game,1);
+    CHECK(game.day.jelly == before.jelly+10 && game.day.kitchen.xp == before.kitchen.xp+25);
+    CHECK(!day_patchy_quest(&game.day,NULL) && !day_patchy_claim(&game.day,game.local_date,0,NULL));
+}
+
 int main(int argc, char **argv)
 {
     CHECK(argc == 1 || argc == 2 || (argc == 4 && !strcmp(argv[1],"--pictures")));
@@ -528,6 +601,7 @@ int main(int argc, char **argv)
     visit_overlays();
     arrival_controls();
     names();
+    pier_controls();
     unload_outline();
     art_unload(&art);
     CloseWindow();

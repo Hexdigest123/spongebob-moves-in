@@ -40,6 +40,11 @@ CAST = {
     # Boardwalk rides have a single clip, which loops.
     "ferris-wheel": ("FerrisWheel_Bare", "FerrisWheel@anim", None, None),
     "rollercoaster": ("Rollercoaster_Bare", "Rollercoaster@anim", None, None),
+    "the-mitten": ("TheMitten_Bare", "TheMitten@anim", None, None),
+    "saucer-ride": ("SaucerRide_Bare", "SaucerRide@anim", None, None),
+    "merry-go-round": ("MerryGoRound_Bare", "MerryGoRound@anim", None, None),
+    "heart-a-whirl": ("HeartAWhirl_Bare", "HeartAWhirl@anim", None, None),
+    "heart-coaster": ("HeartCoaster", "HeartCoaster_Anim@Take 001", None, None),
 }
 # An outfit is the usual mesh in another skin. What some of them wear on top goes
 # into a file of its own, which the town loads only while somebody has one on: the
@@ -53,7 +58,11 @@ OUTFITS = {
 }
 # The rides' meshes use the 2048 px atlas of all buildings. Corner of the
 # 512 px cell in it that is also supplied as a sheet of its own.
-SHEETS = {"ferris-wheel": (0, 256), "rollercoaster": (1024, 1024)}
+SHEETS = {
+    "ferris-wheel": (0, 256), "rollercoaster": (1024, 1024), "the-mitten": (1280, 0),
+    "saucer-ride": (1536, 1024), "merry-go-round": (512, 512), "heart-a-whirl": (512, 1024),
+    "heart-coaster": (1536, 1536),
+}
 # Some corners of their cards reach into the drawing beside them, which leaves
 # specks in town, and one card cuts off the coaster's lowest outline. Vertex:
 # share of the way to move towards each neighbor, seven texels at the most.
@@ -83,6 +92,40 @@ def pads():
     return [left, right]
 
 
+def ropes(skeleton, skin):
+    # Each chair of the Heart-A-Whirl hangs on a flat drawing of two ropes,
+    # which breaks into dashes when the ride turns its edge to the street.
+    # Give every rope three sides where it is drawn, in the same black.
+    card = np.array([(122, 379), (144, 213), (167, 379)])
+    drawn = (((143.3, 226), (126.3, 379)), ((145.7, 226), (163.3, 379)))
+    world = skeleton.matrices(curves.sample(clip("HeartAWhirl@anim"), [0]), 1)
+    texels = np.round(skin.uv*512)
+    flat = np.array([all((texels[k] == c).all(1).any() for c in card) for k in skin.faces])
+    assert flat.sum() == 8
+    corners = skin.faces[flat]
+    skin.faces = skin.faces[~flat]
+    sides = np.array([(i, j, j+3, i, j+3, i+3) for i, j in ((0, 1), (1, 2), (2, 0))]).reshape(-1, 3)
+    for k in corners:
+        # The upper corner belongs to the ring, the other two to the chair.
+        k = np.array([k[(texels[k] == c).all(1)][0] for c in card])
+        chair = world[skin.bones[skin.ids[k[0], 0]]][0, :3, :3]
+        width = 2.4/45*np.linalg.norm(chair @ (skin.local[k[2], 0, :3]-skin.local[k[0], 0, :3]))
+        turn = np.arange(3)*2*np.pi/3
+        around = np.c_[np.sin(turn), 0*turn, np.cos(turn)]*width/1.62 @ np.linalg.inv(chair).T
+        for rope in drawn:
+            shares = np.linalg.solve(np.c_[card, np.ones(3)].T, np.c_[rope, np.ones(2)].T).T
+            shares = np.clip(shares, 0, 1) # Both ends lie in the card, but for rounding.
+            ids = np.zeros((6, 4), skin.ids.dtype)
+            ids[:, :3] = skin.ids[k, 0]
+            local = np.zeros((6, 4, 4))
+            local[:, :3] = np.repeat(shares, 3, axis=0)[..., None]*skin.local[k, 0]
+            local[:, 0, :3] += np.tile(around, (2, 1))
+            skin.faces = np.r_[skin.faces, sides+len(skin.uv)]
+            skin.uv = np.r_[skin.uv, np.full((6, 2), (38, 283))/512]
+            skin.ids = np.r_[skin.ids, ids]
+            skin.local = np.r_[skin.local, local]
+
+
 def pearl_stance(world):
     # Bare_Idle relaxes both arms. Turn the elbows out and the fins back
     # onto the waistband as in the portrait, retaining the breathing motion.
@@ -109,6 +152,11 @@ def motion(skeleton, joints, name, effects=()):
     if name == "MrKrabs_S_Walk":
         frames = 30
     t = np.arange(frames) / 30
+    if name == "HeartAWhirl@anim":
+        # 13.75 seconds end between two frames. Spread them evenly, or the
+        # chairs leap at the end of every loop.
+        frames = 413
+        t = np.arange(frames)*curves.duration(anim)/frames
     if name in ("PearlKrabs_S_Eating", "Squilliam_S_Eating"):
         # Bring both hands to the lip on the two town bite beats.
         t = np.interp(t*30, [0, 5, 17, 40, 50], [0, 10, 20, 40, 50])/30
@@ -241,7 +289,7 @@ def motion(skeleton, joints, name, effects=()):
         for side in ("L", "R"):
             transforms[:, joints.index("BN_ELBOW_"+side), :2, :3] *= .78
         transforms[:, :, 0, 3] -= .5
-    if name.endswith("@anim"):
+    if name.endswith("@anim") or name.startswith("HeartCoaster"):
         # Turn the rides round: only then can the coaster's sign be read and
         # does the wheel match its icon. Measure them in town cells of 20 units.
         transforms[:, :, 0] *= -1
@@ -254,6 +302,10 @@ def motion(skeleton, joints, name, effects=()):
         behind = car[-1, 2, 3]
         car[560:] = car[0]
         car[560:-1, 2, 3] = behind
+    if name.startswith("HeartCoaster"):
+        # This car jumps once on its way, behind the wall before and after. Draw
+        # it in to a point for those two frames, so that no blend shows it between.
+        transforms[75:77, joints.index("BN_CAR"), :, :3] = 0
     if not np.isfinite(transforms).all() or np.max(np.abs(transforms)) > 32:
         raise ValueError(f"{name}: incompatible skeleton or model units")
     return transforms.astype("<f4")
@@ -286,9 +338,12 @@ def export(slug):
         clips = [base]
         skin, = skins
         skin.uv = (skin.uv*2048 - SHEETS[slug])/512
-        for corner, pulls in TRIMS[slug].items():
+        for corner, pulls in TRIMS.get(slug, {}).items():
             for part in (skin.uv, skin.local):
                 part[corner] += sum(share*(part[k] - part[corner]) for k, share in pulls.items())
+        if slug == "heart-a-whirl":
+            ropes(skeleton, skin)
+            body = len(skin.faces)
     elif slug == "krabs":
         effect("Cash", "MrKrabs_S_CountMoney", action, "MrKrabs_S_CountMoney@Walk")
     elif slug in ("squidward", "squilliam", "plankton"):

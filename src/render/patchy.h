@@ -41,7 +41,8 @@ static inline const PatchyPicture *home_sprite_picture(const Game *g, HomeSprite
 static inline float home_sprite_across(const Game *g, HomeSprite s)
 {
     const PatchyPicture *p = home_sprite_picture(g,s);
-    return p ? .5f+(s.thing->flipped ? -p->foot : p->foot) : .5f;
+    if (p) return .5f+(s.thing->flipped ? -p->foot : p->foot);
+    return s.thing && s.thing->kind >= 0 ? foot_across(s.thing->kind,s.thing->flipped) : .5f;
 }
 
 #endif

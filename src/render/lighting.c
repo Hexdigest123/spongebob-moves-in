@@ -1,4 +1,5 @@
 #include "render/lighting.h"
+#include "render/carnival.h"
 #include "render/homes.h"
 #include "render/outfit_art.h"
 #include "render/party.h"
@@ -152,7 +153,24 @@ static const Pane panes[KIND_COUNT][4] = {
     [JACK_LANTERN]   = {{105,124,11,13},{160,109,9,13},{138,166,42,14}},
     [TIKI_TORCH]     = {{35,20,31,20},{183,20,31,20}},
     [DUTCHMAN_STATUE]= {{125,74,10,6},{146,70,7,5}},
-    [JUKEBOX]        = {{55,57,38,21},{124,149,10,5},{149,142,10,5},{173,136,10,5}}
+    [JUKEBOX]        = {{55,57,38,21},{124,149,10,5},{149,142,10,5},{173,136,10,5}},
+    // These glow through carnival_lights(). The rows only place the halos.
+    [TICKET_BOOTH]   = {{144,164,48,24},{129,64,36,20}},
+    [LOVE_APPLES]    = {{80,146,42,26}},
+    [BALLOON_CART]   = {{99,173,32,14}},
+    [CARNIVAL_TENT_1] = {{158,188,20,28}},
+    [CARNIVAL_TENT_2] = {{158,188,20,28}},
+    [CARNIVAL_TENT_3] = {{160,188,20,28}},
+    [KISSING_BOOTH]  = {{147,158,24,36},{42,131,20,16}},
+    [TOSS_A_CLAM]    = {{152,119,48,36},{154,176,38,20}},
+    [FUN_HOUSE]      = {{153,146,30,22},{145,82,22,12},{197,69,18,11},{74,121,30,10}},
+    [BUDDY_BOUNCE]   = {{160,99,38,28},{71,153,28,28}},
+    [THE_MITTEN]     = {{86,84,42,34},{29,80,14,22},{131,44,18,20}},
+    [SAUCER_RIDE]    = {{111,85,54,32}},
+    [MERRY_GO_ROUND] = {{113,126,74,32}},
+    [HEART_A_WHIRL]  = {{108,35,35,28}},
+    [FUN_FACTORY]    = {{79,132,28,17},{202,168,17,24}},
+    [HEART_COASTER]  = {{44,50,32,27},{100,97,12,11},{202,75,13,12}}
 };
 
 // Same reference grid as the front. The party uses this same porthole.
@@ -195,7 +213,9 @@ static const Pane rear_panes[KIND_COUNT][4] = {
 
 static const Pane *windows(int kind, int facing)
 {
-    return (facing & 2) ? rear_panes[kind] : panes[kind];
+    // Only one side of the balloon cart has lettering to light up.
+    const bool rear = (facing & 2) || (kind == BALLOON_CART && (facing & 1));
+    return rear ? rear_panes[kind] : panes[kind];
 }
 
 // Use the original illustration as a stencil. Tint only the actual glass,
@@ -281,7 +301,7 @@ static Image treedome_mask(Image source, bool rear)
 
 Image light_mask(int kind, Image source)
 {
-    if (kind == SEED_SHOP || kind == NET_STORE) return (Image){0};
+    if (kind == SEED_SHOP || kind == NET_STORE || carnival_kind(kind)) return (Image){0};
     if (kind == TREEDOME) return treedome_mask(source,false);
     return glass_mask(kind,source,panes[kind]);
 }
@@ -371,7 +391,11 @@ static const Vector2 thresholds[KIND_COUNT] = {
     [CIVILIAN_HOME]={154,200},
     [CIVILIAN_TOWER]={130,192}, [CIVILIAN_BEND]={116,210},
     [CIVILIAN_TERRACE]={169,204}, [CIVILIAN_PIER]={150,189},
-    [WORKSHOP]={171,194}, [KELPSHAKE]={169,205}, [PERFUME_SHOP]={154,205}
+    [WORKSHOP]={171,194}, [KELPSHAKE]={169,205}, [PERFUME_SHOP]={154,205},
+    [TICKET_BOOTH]={153,194}, [CARNIVAL_TENT_1]={163,211}, [CARNIVAL_TENT_2]={163,211},
+    [CARNIVAL_TENT_3]={165,211}, [KISSING_BOOTH]={146,200}, [TOSS_A_CLAM]={151,196},
+    [FUN_HOUSE]={144,201}, [BUDDY_BOUNCE]={115,204}, [FUN_FACTORY]={86,198},
+    [HEART_COASTER]={114,206}
 };
 
 typedef struct { CityId id; bool site; } LightAddress;
@@ -464,6 +488,11 @@ static bool source_sprite(const LightScene *scene, size_t i, Sprite *s)
     return windows(s->kind,s->facing)[0].rx != 0;
 }
 
+static bool pier_piece(HomeSprite s)
+{
+    return s.thing && carnival_kind(s.thing->kind);
+}
+
 static bool covered(const Game *g, const LightScene *scene, Sprite s, const Art *art, Vector2 p)
 {
     if (s.preview || located_address(g,s.address.id)) return false;
@@ -488,10 +517,11 @@ static bool covered(const Game *g, const LightScene *scene, Sprite s, const Art 
         if (before_lot(other,s.depth) ||
             (!other.foreground && !other.pennant && other.depth == s.depth &&
              home_sprite_id(other) <= s.address.id)) break;
-        if (!other.ride && home_sprite_hit(g,art,other,p)) return true;
+        if (!other.ride && !pier_piece(other) && home_sprite_hit(g,art,other,p)) return true;
     }
     for (int j = 0; j < scene->count; ++j) {
         Sprite other = scene->lots[j];
+        if (carnival_kind(other.kind)) continue; // In the cutout, like the rides.
         if (!other.preview && (other.depth < s.depth ||
             (other.depth == s.depth && (s.address.id || other.town_index <= s.town_index)))) continue;
         Rectangle b = other.box;
@@ -511,9 +541,31 @@ static bool covered(const Game *g, const LightScene *scene, Sprite s, const Art 
 static size_t ride_ahead(const Game *g, HomeView homes, Sprite s)
 {
     size_t i = g->elsewhere || city_ride_count(g->city) ? 0 : homes.count;
-    while (i < homes.count && (!homes.items[i].ride || before_lot(homes.items[i],s.depth) ||
+    if (s.home < homes.count) i = s.home+1;
+    while (i < homes.count && ((!homes.items[i].ride && !pier_piece(homes.items[i])) || before_lot(homes.items[i],s.depth) ||
                                !CheckCollisionRecs(homes.items[i].box,s.box))) ++i;
     return i;
+}
+
+// The same among the lots: the first piece of the carnival in front, or -1. Its
+// hands, flags and handles would let the light of half a pane through.
+static bool lot_before(Sprite a, Sprite b)
+{
+    if (a.preview || b.preview) return !a.preview;
+    return a.depth < b.depth || (a.depth == b.depth && a.town_index < b.town_index);
+}
+
+static int fair_ahead(const LightScene *scene, Sprite s)
+{
+    int first = -1;
+    for (int j = 0; j < scene->count; ++j) {
+        const Sprite other = scene->lots[j];
+        if (!carnival_kind(other.kind) || !CheckCollisionRecs(other.box,s.box)) continue;
+        if (!other.preview && (other.depth < s.depth ||
+            (other.depth == s.depth && (s.address.id || other.town_index <= s.town_index)))) continue;
+        if (first < 0 || lot_before(other,scene->lots[first])) first = j;
+    }
+    return first;
 }
 
 // The bright part of a pool lands on the ground, behind the moving figures
@@ -530,12 +582,41 @@ static void mask_light(const Game *g, const Art *art, Rectangle box, int index, 
     draw_light_blockers(g,art,box,index);
     float m = 24*zoom_scale(g->camera.zoom);
     draw_home_blockers(g,art,homes,(Rectangle){box.x-m,box.y-m,box.width+2*m,box.height+2*m},index);
-    for (size_t i = ride; i < homes.count; ++i)
-        if (homes.items[i].ride) draw_ride(art,homes.items[i].ride,homes.items[i].box,true);
+    for (size_t i = ride; i < homes.count; ++i) {
+        HomeSprite s = homes.items[i];
+        if (s.ride) draw_ride(art,s.ride,s.box,true);
+        else if (pier_piece(s)) {
+            Texture2D tex = art->objects[s.thing->kind];
+            DrawTexturePro(tex,(Rectangle){0,0,s.thing->flipped ? -tex.width : tex.width,tex.height},s.box,
+                           (Vector2){0},0,WHITE);
+        }
+    }
     rlPopMatrix();
     EndShaderMode();
     rlColorMask(true,true,true,true);
     rlDisableDepthMask(); // All overlapping light sources share this cutout.
+}
+
+// Add the carnival to an open cutout, from the given piece on.
+static void mask_fair(const Art *art, const LightScene *scene, int first)
+{
+    rlDrawRenderBatchActive();
+    rlColorMask(false,false,false,false);
+    rlEnableDepthMask();
+    BeginShaderMode(art->cast->cutout);
+    rlPushMatrix();
+    rlTranslatef(0,0,.5f);
+    for (int j = 0; j < scene->count; ++j) {
+        const Sprite s = scene->lots[j];
+        if (!carnival_kind(s.kind) || (j != first && lot_before(s,scene->lots[first]))) continue;
+        const Texture2D tex = art->objects[s.kind];
+        DrawTexturePro(tex,(Rectangle){0,0,(s.facing & 1) ? -tex.width : tex.width,tex.height},s.box,
+                       (Vector2){0},0,WHITE);
+    }
+    rlPopMatrix();
+    EndShaderMode();
+    rlColorMask(true,true,true,true);
+    rlDisableDepthMask();
 }
 
 static void unmask_light(void)
@@ -545,16 +626,20 @@ static void unmask_light(void)
     rlDisableDepthTest();
 }
 
-static void draw_treedome(const Game *g, const Art *art, const LightScene *scene, Sprite s, float brightness)
+// A texture over the whole sprite, with light in several colors.
+static bool exposure(int kind) { return kind == TREEDOME || carnival_kind(kind); }
+
+static void draw_exposure(const Game *g, const Art *art, const LightScene *scene, Sprite s, float brightness)
 {
-    Texture2D tex = (s.facing & 2) ? art->rear_glass[TREEDOME] : art->glass[TREEDOME];
+    Texture2D tex = (s.facing & 2) ? art->rear_glass[s.kind] : art->glass[s.kind];
     Rectangle b = s.box;
     if (!tex.id || !CheckCollisionRecs(b,view_bounds())) return;
     HomeView ahead = scene->homes;
     if (s.home < ahead.count) ahead = (HomeView){ahead.items+s.home+1,ahead.count-s.home-1};
     if (!s.preview) mask_light(g,art,b,s.town_index,ahead,ahead.count);
     Rectangle src = {0,0,(s.facing & 1) ? -tex.width : tex.width,tex.height};
-    DrawTexturePro(tex,src,b,(Vector2){0},0,Fade(WHITE,brightness));
+    if (carnival_kind(s.kind)) draw_carnival_lights(art,s.kind,s.facing,b,brightness);
+    else DrawTexturePro(tex,src,b,(Vector2){0},0,Fade(WHITE,brightness));
     if (!s.preview) unmask_light();
 }
 
@@ -783,7 +868,7 @@ static void illuminate(const Game *g, const Art *art, const LightScene *scene,
     Vector2 foot = ground_point(k,b,s.facing);
     if (k == TREEDOME) {
         Color garden = {255,203,72,255};
-        if (glass) draw_treedome(g,art,scene,s,brightness);
+        if (glass) draw_exposure(g,art,scene,s,brightness);
         else if (ground) ground_spill(art,foot,radius,garden,brightness*.86f);
         else {
             // A little reflected light reaches people walking along the rim.
@@ -802,7 +887,13 @@ static void illuminate(const Game *g, const Art *art, const LightScene *scene,
     // brightest part behind the walls. The air wash still meets the sill.
     if (!lamp && thresholds[k].x)
         foot.y = fmaxf(foot.y,b.y+b.height*.92f)+radius*.12f;
+    if (carnival_kind(k)) {
+        light = carnival_glow(k);
+        if (!glass) brightness *= light.a/255.f;
+        light.a = 255;
+    }
     if (ground) ground_spill(art,foot,radius,light,brightness*(lamp ? .39f : .34f));
+    else if (glass && exposure(k)) draw_exposure(g,art,scene,s,brightness);
     else if (glass) {
         unsigned visible = 0;
         for (int j = 0; j < 4 && row[j].rx; ++j) {
@@ -854,9 +945,12 @@ void draw_scene_lighting(const Game *g, const Art *art, HomeView homes)
         for (int i = 0; i < scene.count; ++i) {
             if (!outing_lot(g,scene.lots[i])) continue;
             size_t ride = ride_ahead(g,homes,scene.lots[i]);
-            if (ride < homes.count) mask_light(g,art,view_bounds(),MASK_FOREGROUND,homes,ride);
+            int fair = fair_ahead(&scene,scene.lots[i]);
+            bool cut = ride < homes.count || fair >= 0;
+            if (cut) mask_light(g,art,view_bounds(),MASK_FOREGROUND,homes,ride);
+            if (fair >= 0) mask_fair(art,&scene,fair);
             outing_bulbs(g,art,&scene,scene.lots[i],time);
-            if (ride < homes.count) unmask_light();
+            if (cut) unmask_light();
         }
         return;
     }
@@ -874,16 +968,22 @@ void draw_scene_lighting(const Game *g, const Art *art, HomeView homes)
     EndBlendMode();
     unmask_light();
     // Reuse a single foreground cutout across panes. Only a building behind
-    // a ride adds to it. The Treedome's full garden exposure needs its own
-    // depth-ordered blocker pass.
+    // a ride or the carnival adds to it. The full exposures of the Treedome and
+    // the carnival need their own depth-ordered blocker pass.
     const size_t none = SIZE_MAX;
     size_t masked = none;
+    int cut = -1;
     for (size_t i = first; i < count; ++i) {
         if (!source_sprite(&scene,i,&s) || s.preview || !CheckCollisionRecs(view,s.box)) continue;
-        size_t mask = (g->mode == STORY || g->elsewhere) && s.kind != TREEDOME ? ride_ahead(g,homes,s) : none;
-        if (mask != masked && masked != none) unmask_light();
-        if (mask != masked && mask != none) mask_light(g,art,view,MASK_FOREGROUND,homes,mask);
+        size_t mask = (g->mode == STORY || g->elsewhere) && !exposure(s.kind) ? ride_ahead(g,homes,s) : none;
+        int fair = exposure(s.kind) ? -1 : fair_ahead(&scene,s);
+        if (fair >= 0 && mask == none) mask = homes.count; // Nothing else to cut out in the Sandbox.
+        bool same = mask == masked && fair == cut;
+        if (!same && masked != none) unmask_light();
+        if (!same && mask != none) mask_light(g,art,view,MASK_FOREGROUND,homes,mask);
+        if (!same && fair >= 0) mask_fair(art,&scene,fair);
         masked = mask;
+        cut = fair;
         if (s.address.site && i >= (size_t)scene.count)
             site_ink(g,art,&scene,s,homes.items[i-scene.count],night);
         else illuminate(g,art,&scene,s,night,z,time,LIT_GLASS);

@@ -324,6 +324,12 @@ static void test_facing(void)
     decor.flipped[2] = 1;
     decor.objects[0].kind = GARDEN;
     CHECK(!town_save(&decor, SAVE_FILE));
+    // Patchy's carnival is visit art only, even after it has a footprint.
+    for (int k = TICKET_BOOTH; carnival_kind(k); ++k) {
+        Town trial = {.count=1,.objects={{k,2,2}}};
+        CHECK(!town_save(&trial,SAVE_FILE));
+    }
+    CHECK(town_load(&loaded,footprints,SAVE_FILE) && loaded.objects[0].kind == SIGN);
     remove(SAVE_FILE);
 }
 
