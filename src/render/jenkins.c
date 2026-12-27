@@ -302,9 +302,8 @@ static void face_corner(JenkinsFigure *f)
     }
 }
 
-// Take this share of the real way since the last step. A slow frame can span
-// a corner, which is always the center of the new cell.
-static bool track(const Game *g, JenkinsFigure *f, float share)
+// A change of cell marks a corner on the real walk.
+static bool track(const Game *g, JenkinsFigure *f)
 {
     Vector2 to;
     Cell cell;
@@ -319,17 +318,13 @@ static bool track(const Game *g, JenkinsFigure *f, float share)
         cell = g->walkers[f->who-1].cell;
     }
     Vector2 turn = same(cell,f->cell) ? to : (Vector2){cell.x,cell.y};
-    float a = gap(f->real,turn), way = share*(a+gap(turn,to));
+    float way = gap(f->real,turn)+gap(turn,to);
     if (way > .25f) return false; // Not a step: he was moved.
     if (way > .02f) f->pace = way;
     bool patient = f->place >= 0 && (!g->jenkins.passing || f->wait < FOLLOW_SUIT);
-    if (way < a) f->real = toward(f->real,turn,way);
-    else {
-        f->cell = cell;
-        if (!f->errand && !extend(f,turn,patient)) return false;
-        f->real = toward(turn,to,way-a);
-    }
-    return f->errand || extend(f,f->real,patient);
+    f->cell = cell;
+    f->real = to;
+    return f->errand || (extend(f,turn,patient) && extend(f,to,patient));
 }
 
 static void puff(Jenkins *j, Vector2 at)
@@ -1087,51 +1082,60 @@ void jenkins_layout_changed(Game *g)
     leave(&g->jenkins);
 }
 
-void jenkins_step(Game *g, int ticks)
+// Behind a panel or film, discard even a return trail left after the boat
+// has gone. Only a boat still on screen owes a new departure cooldown.
+void jenkins_retire(Game *g)
+{
+    Jenkins *j = &g->jenkins;
+    if (j->phase) finish(j);
+    j->count = 0;
+    memset(j->stride,0,sizeof j->stride);
+    memset(j->puffs,0,sizeof j->puffs);
+}
+
+void jenkins_step(Game *g)
 {
     Jenkins *j = &g->jenkins;
     if (g->mode != STORY) return;
-    if (g->panel == DESTINATION_PANEL) { // The town is out of sight.
-        if (j->phase) finish(j);
-        j->count = 0;
+    // Households keep walking behind panels that stop the Story walkers.
+    // A frozen line would put them back inside the boat on resumption.
+    bool held = walk_held(g);
+    if (g->panel == DESTINATION_PANEL || (held && city_home_count(g->city))) {
+        jenkins_retire(g);
         return;
     }
-    // Everyone stands still in some panels. With a tool he's already leaving,
-    // and the others walk to where they really stopped.
-    if (ticks > 0 && walk_held(g) && g->tool == BROWSE) {
+    if (held && g->tool == BROWSE) {
         j->step = 0;
-        for (int i = 0; i < j->count*ticks; ++i) swing(&j->figures[i/ticks],(Vector2){0});
+        for (int i = 0; i < j->count; ++i) swing(&j->figures[i],(Vector2){0});
         return;
     }
-    for (int n = 0; n < ticks; ++n) {
-        for (int i = 0; i < JENKINS_PUFFS; ++i)
-            if (j->puffs[i].left) --j->puffs[i].left;
-        for (int i = 0; i < RESIDENT_COUNT; ++i)
-            if (g->gait[i].weight <= 0) j->stride[i] = 0;
-        if (j->phase) drive(g);
-        else if (!j->count) wait_for_him(g);
-        else if (++j->ticks > LATE) while (j->count) drop(g,j->count-1);
-        for (int i = j->count; i-- > 0;) {
-            JenkinsFigure *f = &j->figures[i];
-            bool real = track(g,f,1.f/(ticks-n));
-            if (critic_walking(&g->day,f->who-1)) f->rest = 0;
-            if (real && f->errand && !f->rest && errand_over(g,f)) real = head_back(g,f);
-            if (real) face_corner(f);
-            else drop(g,i);
-        }
+    for (int i = 0; i < JENKINS_PUFFS; ++i)
+        if (j->puffs[i].left) --j->puffs[i].left;
+    for (int i = 0; i < RESIDENT_COUNT; ++i)
+        if (g->gait[i].weight <= 0) j->stride[i] = 0;
+    if (j->phase) drive(g);
+    else if (!j->count) wait_for_him(g);
+    else if (++j->ticks > LATE) while (j->count) drop(g,j->count-1);
+    for (int i = j->count; i-- > 0;) {
+        JenkinsFigure *f = &j->figures[i];
+        bool real = track(g,f);
+        if (critic_walking(&g->day,f->who-1)) f->rest = 0;
+        if (real && f->errand && !f->rest && errand_over(g,f)) real = head_back(g,f);
+        if (real) face_corner(f);
+        else drop(g,i);
+    }
+    line_up(g);
+    if (overfull(j)) {
+        leave(j);
         line_up(g);
-        if (overfull(j)) {
-            leave(j);
-            line_up(g);
-        }
-        pull_out(g);
-        for (int i = 0; i < j->count; ++i) move(g,&j->figures[i]);
-        for (int i = j->count; i-- > 0;)
-            if (settled(g,&j->figures[i])) drop(g,i);
-        if (on_street(j)) {
-            look_around(g);
-            invite(g);
-        }
+    }
+    pull_out(g);
+    for (int i = 0; i < j->count; ++i) move(g,&j->figures[i]);
+    for (int i = j->count; i-- > 0;)
+        if (settled(g,&j->figures[i])) drop(g,i);
+    if (on_street(j)) {
+        look_around(g);
+        invite(g);
     }
 }
 

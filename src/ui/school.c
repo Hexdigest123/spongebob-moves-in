@@ -227,7 +227,7 @@ static void controls(Ui *ui, int kind, int members, Payout pay)
     }
     const char *reason = NULL;
     for (int who = 0; who < RESIDENT_COUNT; ++who) {
-        if (!(members & (1 << who))) continue;
+        if (!(members & resident_bit(who))) continue;
         const char *why = busy(g,who);
         if (why) {
             reason = TextFormat("%s: %s",resident_names[who],why);

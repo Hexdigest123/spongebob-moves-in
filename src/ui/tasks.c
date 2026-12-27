@@ -1048,7 +1048,7 @@ static void requests_panel(Ui *ui)
     int progress = request_progress(d);
     bool active = progress >= 0, ready = progress == 2;
     TownRequest pair = active ? d->request : g->request_offer;
-    unsigned outside = request_guests(g);
+    uint64_t outside = request_guests(g);
     if (!pair.line[0].target) {
         if (ui->draw) {
             DrawRectangleRounded((Rectangle){150,185,980,338},.15f,12,UI_SEA);

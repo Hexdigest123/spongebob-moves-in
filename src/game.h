@@ -133,7 +133,7 @@ typedef struct {
     int index, serial, food, count, maximum;
     bool withdraw;
     int pantry, available, stocked, claimed, total, customers;
-    unsigned story_wishes;
+    uint64_t story_wishes;
     CounterPortion orders[COUNTER_SIZE]; // A new diner can replace one who just left.
 } CounterReview;
 
@@ -660,7 +660,8 @@ void draw_giant_bubble(const Game *g, const Art *art);
 bool street_reaction(const Game *g, int who);
 void jenkins_reset(Game *g);
 void jenkins_layout_changed(Game *g);
-void jenkins_step(Game *g, int ticks); // After the residents and the fish have moved.
+void jenkins_retire(Game *g);
+void jenkins_step(Game *g); // Once per active tick, after walkers, households and encounters.
 // Whoever Old Man Jenkins holds up is drawn, picked and followed here, not
 // where the town already has him. NULL means there's no difference.
 const JenkinsFigure *jenkins_figure(const Game *g, int who);
@@ -702,11 +703,11 @@ static inline bool critic_returned(const Game *g)
 {
     return g->day.critic.phase == CRITIC_READY && g->walkers[GENE].venue != -1 && !g->walkers[GENE].at_work;
 }
-static inline unsigned request_guests(const Game *g)
+static inline uint64_t request_guests(const Game *g)
 {
-    unsigned outside = 0;
+    uint64_t outside = 0;
     for (int i = 0; i < RESIDENT_COUNT; ++i)
-        if (resident_available(g,i) && !reacting(g,i)) outside |= 1u << i;
+        if (resident_available(g,i) && !reacting(g,i)) outside |= resident_bit(i);
     return outside;
 }
 static inline bool lagoon_tray(const Game *g)

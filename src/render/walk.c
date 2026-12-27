@@ -155,7 +155,7 @@ void walk_reset(Game *g)
                             (beach_busy(&g->day,i) && g->day.beach.travel != BEACH_APPROACH),
             .random = (g->walk_seed ^ (0x7f4a7c15u + i * 0x9e3779b9u)) | 1u, .breath = i * 2.f
         };
-        if (g->day.outing.inside & (1<<i)) {
+        if (g->day.outing.inside & resident_bit(i)) {
             enter_venue(g,i,outing_defs[g->day.outing.kind].lot);
         } else if (museum_trip(&g->day,i)) {
             enter_venue(g,i,MUSEUM_LOT);
@@ -2037,7 +2037,7 @@ static bool beach_free(const Game *g, int who)
     // Leave ready pickups and their participants in town until collection.
     if (!stroll_free(g,who) || encounter_holds(g,who) || (who == KRABS && g->coin.left) ||
         day_job(d,who).phase != WORK_IDLE || day_trip(d,who) >= 0 ||
-        (d->school.members & (1<<who)) || (who < MOMENT_BONUS_SHIFT && (d->moments & (1<<who))) ||
+        (d->school.members & resident_bit(who)) || (who < MOMENT_BONUS_SHIFT && (d->moments & (1<<who))) ||
         (who == SPONGEBOB && (d->leash.kind || d->work[SANDY].phase == WORK_SPAR_READY)) ||
         (who == PLANKTON && d->lab_ticks) || (who == LARRY && d->beach.kind) ||
         (who == SANDY && d->beach.kind == CONTEST) ||
@@ -2282,13 +2282,14 @@ static void cancel_outing(Game *g)
 
 bool walk_held(const Game *g)
 {
-    return (g->tool != BROWSE && g->tool != ROADS) || (g->panel != NO_PANEL && g->panel != WORK_PANEL &&
+    if (g->tool != BROWSE && g->tool != ROADS) return true;
+    return g->panel != NO_PANEL && g->panel != WORK_PANEL &&
            g->panel != PRODUCTION_PANEL && g->panel != PLANT_PANEL && g->panel != UPGRADE_PANEL &&
            g->panel != COUNTER_PANEL && g->panel != COUNTER_EDIT_PANEL &&
            g->panel != SCHOOL_PANEL && g->panel != WORKSHOP_PANEL && g->panel != POLICE_PANEL &&
            g->panel != DESTINATION_PANEL && g->panel != LEASH_PANEL && g->panel != OUTING_PANEL &&
            g->panel != MUSEUM_PANEL && g->panel != COOKOFF_PANEL && g->panel != ALLOWANCE_PANEL &&
-           g->panel != CINEMA_PANEL && g->panel != JAIL_PANEL);
+           g->panel != CINEMA_PANEL && g->panel != JAIL_PANEL;
 }
 
 void walk_step(Game *g, int ticks)
@@ -2383,7 +2384,7 @@ void walk_step(Game *g, int ticks)
                 if (w->venue != MUSEUM_LOT+1) enter_venue(g,i,MUSEUM_LOT);
                 continue;
             }
-            if (g->day.outing.inside & (1<<i)) {
+            if (g->day.outing.inside & resident_bit(i)) {
                 if (!w->at_work) enter_venue(g,i,outing_defs[g->day.outing.kind].lot);
                 continue;
             }

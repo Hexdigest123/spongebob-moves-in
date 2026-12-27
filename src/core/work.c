@@ -273,7 +273,7 @@ Payout school_reward(int kind, int members)
 
 bool school_busy(const FirstDay *day, int who)
 {
-    return day && worker(who) && day->school.ticks > 0 && (day->school.members & (1<<who));
+    return day && worker(who) && day->school.ticks > 0 && (day->school.members & resident_bit(who));
 }
 
 static bool tiki_guest(int who)
@@ -402,7 +402,7 @@ static bool school_valid(const FirstDay *day)
         job->ticks < 0 || job->ticks > duration || job->travel < 0 ||
         job->travel > CLASS_TRAVEL || (job->travel && job->ticks != duration)) return false;
     for (int who = 0; who < RESIDENT_COUNT; ++who) {
-        if (!(job->members & (1<<who))) continue;
+        if (!(job->members & resident_bit(who))) continue;
         if (!day_present(day,who)) return false;
         if (job->ticks && (day->work[who].phase != WORK_IDLE || other_work(day,who))) return false;
     }
@@ -778,7 +778,7 @@ bool day_lab_sell(FirstDay *day)
 bool school_guest(const FirstDay *day, int who)
 {
     // Attending class doesn't require unlocking the guest's solo activity.
-    return day && worker(who) && (GUEST_MASK & (1<<who)) && day_present(day,who) && idle(day,who);
+    return day && worker(who) && (GUEST_MASK & resident_bit(who)) && day_present(day,who) && idle(day,who);
 }
 
 bool day_school_start(FirstDay *day, int kind, int guests)
@@ -787,7 +787,7 @@ bool day_school_start(FirstDay *day, int kind, int guests)
     if (!members || !work_valid(day) || day->school.kind != CLASS_NONE ||
         day->school.cooldown[kind-1] || !class_open(day,kind) || !idle(day,PUFF)) return false;
     for (int who = 0; who < RESIDENT_COUNT; ++who)
-        if (who != PUFF && (members & (1<<who)) && !school_guest(day,who)) return false;
+        if (who != PUFF && (members & resident_bit(who)) && !school_guest(day,who)) return false;
     day->school.kind = kind;
     day->school.members = members;
     day->school.travel = CLASS_TRAVEL;

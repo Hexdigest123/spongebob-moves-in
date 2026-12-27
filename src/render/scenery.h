@@ -33,6 +33,8 @@ bool landscape_center(TownCamera camera, Cell *cell);
 int landscape_path_mask(const Game *game, Cell cell);
 // Signed footprint-center order in half cells; break ties by Town index.
 int64_t object_depth(const Town *town, int index);
+// Projected foot, or INFINITY for a foreground pose. Follow and rent draw above both.
+bool walker_visible(const Game *g, const Art *art, Vector2 point, float line);
 void draw_cake_targets(const Game *game, const Art *art);
 
 #endif

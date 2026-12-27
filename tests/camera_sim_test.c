@@ -164,19 +164,17 @@ static void inputs(Game *g, int t, bool full)
     }
 }
 
-// Live Story update order in platform/loop.c, one active tick per frame.
-// animate_steps includes walking, trips, reactions, visits and Gary.
-static unsigned frame(Game *g)
+// Independent single-tick control: keep the original sequence with no driver.
+static uint64_t without_driver(Game *g)
 {
-    CHECK(sim_advance(&g->clock,1.0/SIM_HZ,false) == 1);
     jelly_step(g,1);
     FirstDay before = g->day;
     int pause = shore_reaction(g);
     mood_step(g,1);
     animate_steps(g,1);
-    unsigned refreshed = day_wish_step(&g->day,1);
+    uint64_t refreshed = day_wish_step(&g->day,1);
     for (int i = 0; i < RESIDENT_COUNT; ++i)
-        if (refreshed & (1u<<i)) g->moods[i].hungry_ticks = 0;
+        if (refreshed & resident_bit(i)) g->moods[i].hungry_ticks = 0;
     story_finds_step(g,1);
     city_street_step(g->city,1,g->fast);
     if (day_advance_meal(&g->day,1,g->fast,pause)) fields_end(g,&before);
@@ -184,11 +182,16 @@ static unsigned frame(Game *g)
     story_build_step(g,production_ticks(1,g->fast));
     g->party_ticks = party_active(g) ? g->party_ticks+1 : 0;
     encounter_step(g,1);
-    if (g == &game[ALONE]) return refreshed;
+    return refreshed;
+}
+
+static uint64_t frame(Game *g)
+{
+    CHECK(sim_advance(&g->clock,1.0/SIM_HZ,false) == 1);
+    if (g == &game[ALONE]) return without_driver(g);
     // Old Man Jenkins drives through the other views as often as he fits in.
     if (g->jenkins.next > SIM_HZ) g->jenkins.next = SIM_HZ;
-    jenkins_step(g,1);
-    return refreshed;
+    return story_street_step(g,1).refreshed;
 }
 
 static void equal(int view, const char *name, const void *a, const void *b, size_t n)
@@ -353,7 +356,7 @@ static void replay(bool full, bool fast, bool benchmark)
            full ? "16 parcels/25 residents" : "4 parcels/3 residents",fast ? 20 : 1,TICKS);
     for (int run = 0; run < (benchmark ? RUNS : 1); ++run) {
         setup(full,fast);
-        unsigned refreshed[VIEWS] = {0};
+        uint64_t refreshed[VIEWS] = {0};
         jams = held_up = 0;
         for (int t = 0; t < TICKS; ++t) {
             for (int view = 0; view < VIEWS; ++view) {
@@ -760,10 +763,10 @@ static void city_replay(int width, int homes, bool fast, int ticks)
                     ++added[v];
                 }
             }
-            unsigned refreshed = frame(g);
+            uint64_t refreshed = frame(g);
             samples[v][t-1] = now_us()-start;
             if (t == SYNC) {
-                CHECK(refreshed == (1u<<RESIDENT_COUNT)-1 && counter_held(c,-1) == PORTIONS);
+                CHECK(refreshed == UINT64_MAX >> (64-RESIDENT_COUNT) && counter_held(c,-1) == PORTIONS);
                 int claims = 0;
                 for (int i = 1; i <= COUNTER_SHOPS; ++i) claims += counter_claimed(c,i,-1);
                 CHECK(claims > 0);

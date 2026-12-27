@@ -16,7 +16,7 @@ static bool willing(const Game *g, int who)
         (!aboard && (g->focus_left > 0 || g->activity_open) && g->focus_who == who)) return false;
 
     // Unclaimed shared jobs can outlive their timers and the trip home.
-    if (d->school.members & (1<<who)) return false;
+    if (d->school.members & resident_bit(who)) return false;
     if (d->beach.kind && (who == LARRY || (who == SANDY && d->beach.kind == CONTEST))) return false;
     if (who == SPONGEBOB && (d->leash.kind || d->work[SANDY].phase == WORK_SPAR_READY)) return false;
     if (who == PLANKTON && d->lab_ticks) return false;

@@ -2077,7 +2077,7 @@ static void school_action(Game *g, Action action)
     }
     if (action.type == ACT_CLASS_GUEST) {
         if (g->class_kind != FIELD_TRIP || d->school.kind || (unsigned)value >= RESIDENT_COUNT) return;
-        int bit = 1<<value;
+        uint64_t bit = resident_bit(value);
         if (!(g->class_guests & bit)) {
             int count = 0;
             for (int set = g->class_guests; set; set &= set-1) ++count;
@@ -2092,7 +2092,7 @@ static void school_action(Game *g, Action action)
         int guests = value == FIELD_TRIP ? g->class_guests : 0;
         int group = (1<<PUFF) | (value == DRIVING ? 1<<SPONGEBOB : value == COMPLAINT ? 1<<SQUIDWARD : guests);
         for (int i = 0; i < RESIDENT_COUNT; ++i)
-                if ((group & (1<<i)) && (!resident_available(g,i) || reacting(g,i))) return;
+            if ((group & resident_bit(i)) && (!resident_available(g,i) || reacting(g,i))) return;
         if (!day_school_start(d,value,guests)) return;
         g->panel = NO_PANEL;
         center_building(g,day_lot_index(d,school_lot(value)));

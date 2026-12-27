@@ -5,6 +5,7 @@
 #include "core/town.h"
 #include "render/rig_data.h"
 #include <raylib.h>
+#include <stdint.h>
 
 typedef enum {
     ENCOUNTER_NONE, NET_COMPLAINT, PARTY_COMPLAINT, STREET_NAP, GIANT_BUBBLE,
@@ -52,7 +53,7 @@ typedef struct {
     EncounterKind previous, pending_complaint;
     bool pending_home;
     int lead, variant;
-    unsigned audience, last_pair;
+    uint64_t audience, last_pair;
     unsigned random;
     Rivalry rivals;
 } Encounters;

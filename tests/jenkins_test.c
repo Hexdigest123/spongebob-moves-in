@@ -10,8 +10,7 @@
 #include "core/level.h"
 #include "core/quests.h"
 #include "render/homes.h"
-#include "render/hunt.h"
-#include "render/party.h"
+#include "ui/widgets.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -203,7 +202,7 @@ static void step(void)
 {
     ++game.clock.ticks;
     march();
-    jenkins_step(&game,1);
+    jenkins_step(&game);
     check(1);
 }
 
@@ -527,25 +526,171 @@ static void town(bool homes)
     story_neighbors(g);
 }
 
-// Live Story update order in platform/loop.c. A slow frame spans several ticks.
-static void frame(int ticks)
+// Exercise the same tick boundary as the desktop loop.
+static StreetFrame frame(int ticks)
 {
-    Game *g = &game;
-    CHECK(sim_advance(&g->clock,(double)ticks/SIM_HZ,false) == ticks);
-    jelly_step(g,ticks);
-    FirstDay before = g->day;
-    int pause = shore_reaction(g);
-    mood_step(g,ticks);
-    animate_steps(g,ticks);
-    day_wish_step(&g->day,ticks);
-    story_finds_step(g,ticks);
-    city_street_step(g->city,ticks,g->fast);
-    if (day_advance_meal(&g->day,ticks,g->fast,pause)) fields_end(g,&before);
-    companion_step(g,ticks);
-    story_build_step(g,production_ticks(ticks,g->fast));
-    g->party_ticks = party_active(g) ? g->party_ticks+ticks : 0;
-    encounter_step(g,ticks);
-    jenkins_step(g,ticks);
+    CHECK(sim_advance(&game.clock,(double)ticks/SIM_HZ,false) == ticks);
+    return story_street_step(&game,ticks);
+}
+
+// The search is due on the first tick of this frame. Reusing the final
+// positions for that search used to start a drive instead of retrying.
+static void slow_frame(void)
+{
+    town(false);
+    game.walk_seed = 6;
+    story_neighbors(&game);
+    for (int t = 0; t < 7778; ++t) frame(1);
+    CHECK(!jenkins->phase && !jenkins->next);
+    game.clock.remainder = .25;
+    saved = game;
+    for (int q = 1; q <= 5; ++q) {
+        game = saved;
+        frame(q);
+        for (int t = q; t < 5; ++t) frame(1);
+        CHECK(game.clock.ticks == 7783 && game.clock.remainder == .25);
+        if (q == 1) other = game;
+        CHECK(!jenkins->phase && jenkins->next == 9);
+        CHECK(!memcmp(jenkins,&other.jenkins,sizeof *jenkins));
+        CHECK(!memcmp(game.walkers,other.walkers,sizeof game.walkers));
+        CHECK(!memcmp(&game.encounters,&other.encounters,sizeof game.encounters));
+        CHECK(!memcmp(&game.day,&other.day,sizeof game.day));
+    }
+
+    // Both sides of the production boundary fall inside one frame.
+    for (int fast = 0; fast <= 1; ++fast) {
+        town(false);
+        game.fast = fast;
+        game.day.wishes[DAVE].wait = production_ticks(2,fast);
+        game.day.wish_age[KRABS] = WISH_TICKS-2;
+        game.day.rent = production_ticks(10,fast);
+        StreetFrame result = frame(5);
+        CHECK(result.ready && result.refreshed == resident_bit(KRABS));
+        CHECK(game.day.wish_age[DAVE] == 3 && game.day.wish_age[KRABS] == 3);
+        CHECK(game.day.rent == production_ticks(5,fast));
+    }
+}
+
+static void city_scene(int tick)
+{
+    town(true);
+    game.day.kitchen.stock[SALAD] = 1;
+    for (int t = 0; t < tick; ++t) frame(1);
+    CHECK(jenkins->phase == JENKINS_DRIVING);
+}
+
+static void house_card(void)
+{
+    city_scene(56182);
+    const CityHome *h = city_address(game.city,4105);
+    CHECK(h && jenkins_fish(&game,h->fish));
+    Vector2 start = civilian_position(h);
+    story_house_select(&game,h->id,false);
+    CHECK(game.panel == HOUSE_PANEL && walk_held(&game));
+    frame(1);
+    CHECK(!jenkins->phase && at_home());
+    int next = jenkins->next;
+    unsigned random = jenkins->random;
+    CHECK(next >= 5*MINUTE && next <= 8*MINUTE);
+    for (int t = 1; t < 101; t += 5) frame(5);
+    CHECK(jenkins->next == next && jenkins->random == random);
+    Vector2 from = fish_position(&game,h);
+    CHECK(hypotf(start.x-from.x,start.y-from.y) > 2);
+    editor_action(&game,(Action){ACT_HOUSE_FOLLOW,0});
+    CHECK(!game.panel && game.house_follow == h->id);
+    Vector2 camera = game.camera.center;
+    frame(1);
+    story_follow_camera(&game);
+    Vector2 to = fish_position(&game,h);
+    CHECK(hypotf(from.x-to.x,from.y-to.y) < .2f);
+    CHECK(hypotf(camera.x-game.camera.center.x,camera.y-game.camera.center.y) < 8);
+    CHECK(!jenkins->phase && at_home() && jenkins->next == next-1);
+    city_free(game.city);
+    game.city = NULL;
+}
+
+static void wish_overlap(void)
+{
+    static Art art;
+    city_scene(84585);
+    const CityHome *h = city_address(game.city,4099);
+    CHECK(h && civilian_hungry(h) && h->wish.food == BURGER);
+    for (int zoom = ZOOM_MIN; zoom <= ZOOM_HOME; zoom += 2) {
+        if (zoom == ZOOM_HOME) for (int i = 0; i < 9; ++i) frame(1);
+        CHECK(jenkins_fish(&game,h->fish) && jenkins_figure(&game,MAN_RAY));
+        float back = jenkins->at-2;
+        game.camera = (TownCamera){project(jenkins->from.x+back*jenkins->dir.x,
+                                           jenkins->from.y+back*jenkins->dir.y),zoom};
+        game.camera.center.y -= 50;
+        game.pointer = zoom == ZOOM_HOME ? (Vector2){600,280} : (Vector2){606,300};
+        Rectangle toast = meal_cloud_box(&game,MAN_RAY);
+        CHECK(CheckCollisionPointRec(game.pointer,toast));
+        Action a = menus(&game,&art,false);
+        CHECK(a.type == ACT_CIVILIAN && city_home(game.city,a.value) == h);
+        game.drag_food = BURGER;
+        a = menus(&game,&art,false);
+        CHECK(a.type == ACT_CIVILIAN && city_home(game.city,a.value) == h);
+        game.drag_food = -1;
+        game.pointer = (Vector2){toast.x+toast.width/2,toast.y+toast.height/2};
+        a = menus(&game,&art,false);
+        CHECK(a.type == ACT_RESIDENT && a.value == MAN_RAY);
+    }
+    // A return trail can outlive the boat. Clearing it must not reroll the delay.
+    for (int i = 0; jenkins->phase; ++i) {
+        CHECK(i < 45*SIM_HZ);
+        frame(1);
+    }
+    CHECK(jenkins->count);
+    int next = jenkins->next;
+    unsigned random = jenkins->random;
+    game.panel = BUILD_PANEL;
+    frame(5);
+    CHECK(at_home() && jenkins->next == next && jenkins->random == random);
+
+    // Isolate both displayed figures away from the rest of the town.
+    // At minimum zoom the centers are y=266.25 and 289.75.
+    game.panel = NO_PANEL;
+    game.camera = (TownCamera){project(80,80),ZOOM_MIN};
+    game.jenkins.count = 2;
+    game.jenkins.figures[0] = (JenkinsFigure){.who=MAN_RAY+1,.at={80,80}};
+    game.jenkins.figures[1] = (JenkinsFigure){.fish=h->fish,.at={80,80}};
+    game.pointer = (Vector2){640,278};
+    Action a = menus(&game,&art,false);
+    CHECK(a.type == ACT_RESIDENT && a.value == MAN_RAY);
+    game.pointer.y += 1;
+    a = menus(&game,&art,false);
+    CHECK(a.type == ACT_CIVILIAN && city_home(game.city,a.value) == h);
+    game.jenkins.figures[0].at = (Vector2){78,78};
+    CHECK(CheckCollisionPointRec(game.pointer,resident_box(&game,MAN_RAY)));
+    a = menus(&game,&art,false);
+    CHECK(a.type == ACT_CIVILIAN && city_home(game.city,a.value) == h);
+    city_free(game.city);
+    game.city = NULL;
+}
+
+static void pick_order(void)
+{
+    static Art art;
+    pave(0,12);
+    stand(0,2,0);
+    stand(1,8,0);
+    game.camera = (TownCamera){project(6,17),ZOOM_HOME};
+    game.pointer = (Vector2){640,340};
+    game.jenkins.count = 2;
+    game.jenkins.figures[0] = (JenkinsFigure){.who=SPONGEBOB+1,.at={6,17}};
+    game.jenkins.figures[1] = (JenkinsFigure){.who=PATRICK+1,.at={5.5f,16.5f}};
+    game.gary = (GaryState){.visible=true,.position={6,17}};
+    CHECK(CheckCollisionPointRec(game.pointer,gary_box(&game)));
+    CHECK(CheckCollisionPointRec(game.pointer,resident_box(&game,PATRICK)));
+    // Gary is drawn first on a tie. Focus raises a walker above both.
+    Action a = menus(&game,&art,false);
+    CHECK(a.type == ACT_RESIDENT && a.value == SPONGEBOB);
+    game.gary.position = (Vector2){6.25f,17.25f};
+    CHECK(menus(&game,&art,false).type == ACT_GARY);
+    game.focus_who = PATRICK;
+    game.focus_left = 1;
+    a = menus(&game,&art,false);
+    CHECK(a.type == ACT_RESIDENT && a.value == PATRICK);
 }
 
 static void traffic(bool homes, int pace)
@@ -752,6 +897,18 @@ static void tools(void)
 // He makes room for anything else, and never comes while it lasts.
 static void events(void)
 {
+    resume();
+    game.panel = FILMS_PANEL;
+    game.jenkins.puffs[0].left = 3;
+    game.jenkins.stride[DAVE] = 1;
+    jenkins_retire(&game);
+    CHECK(!jenkins->phase && at_home() && !jenkins->puffs[0].left && !jenkins->stride[DAVE]);
+    CHECK(jenkins->next >= 5*MINUTE && jenkins->next <= 8*MINUTE);
+    int next = jenkins->next;
+    unsigned random = jenkins->random;
+    jenkins_retire(&game);
+    CHECK(jenkins->next == next && jenkins->random == random);
+
     enum { NAP, MOVIE, CLASS, OUTING, SPAR, DASH, EVENTS };
     for (int k = 0; k < EVENTS; ++k)
         for (int due = 0; due <= 1; ++due) {
@@ -769,7 +926,7 @@ static void events(void)
             if (k == SPAR) game.day.work[SANDY].phase = WORK_SPAR;
             if (k == DASH) game.coin.left = 5*SIM_HZ;
             for (int t = 0; t < (due ? 5*SIM_HZ : 1); ++t) {
-                jenkins_step(&game,1);
+                jenkins_step(&game);
                 CHECK(jenkins->phase == (due ? JENKINS_AWAY : JENKINS_LEAVING));
             }
         }
@@ -796,7 +953,7 @@ static void held_back(void)
     Vector2 a = resident_position(&game,who), b = game.walkers[who].position;
     CHECK(hypotf(a.x-b.x,a.y-b.y) > 1);
     game.encounters.left = 1; // Something else comes up, and he leaves.
-    jenkins_step(&game,1);
+    jenkins_step(&game);
     over();
 }
 
@@ -855,6 +1012,13 @@ static void cut_short(void)
 int main(void)
 {
     viewport_fit(VIEW_W,VIEW_H);
+    // The 33rd resident must never alias Krabs, even in a smaller cast.
+    Encounters group = {.audience=resident_bit(32),.last_pair=resident_bit(32)|resident_bit(KRABS)};
+    CHECK(group.audience == UINT64_C(0x100000000) && group.last_pair == UINT64_C(0x100000001));
+    slow_frame();
+    house_card();
+    wish_overlap();
+    pick_order();
     empty_street();
     for (int homes = 0; homes <= 1; ++homes) traffic(homes,1);
     traffic(false,3); // Ten frames a second.

@@ -190,15 +190,15 @@ static bool request_valid(const FirstDay *d)
     return true;
 }
 
-static bool can_request(const FirstDay *d, unsigned outside, int who)
+static bool can_request(const FirstDay *d, uint64_t outside, int who)
 {
-    if (!guest(who) || !(outside & (1u<<who)) ||
+    if (!guest(who) || !(outside & resident_bit(who)) ||
         !day_hungry(d,who) || day_away(d,who) || d->visits[who] > 0) return false;
     Wish w = d->wishes[who];
     return w.served < INT_MAX && d->kitchen.stock[w.food] > 0;
 }
 
-bool request_available(const FirstDay *d, unsigned outside, TownRequest offer)
+bool request_available(const FirstDay *d, uint64_t outside, TownRequest offer)
 {
     if (!requests_open(d) || d->request.line[0].target || offer.line[0].who >= offer.line[1].who)
         return false;
@@ -213,7 +213,7 @@ bool request_available(const FirstDay *d, unsigned outside, TownRequest offer)
 
 // Two servings like AutoQuest's Fast Food. Use actual clouds instead of
 // rolling replacement meals or drawing from the town's wish random stream.
-TownRequest request_preview(const FirstDay *d, unsigned outside, const TownRequest *after)
+TownRequest request_preview(const FirstDay *d, uint64_t outside, const TownRequest *after)
 {
     TownRequest first = {0};
     if (!requests_open(d) || d->request.line[0].target) return first;
@@ -240,7 +240,7 @@ Payout request_reward(TownRequest order)
     return (Payout){(total+9)/10,10,0};
 }
 
-bool day_request_accept(FirstDay *d, unsigned outside, TownRequest offer)
+bool day_request_accept(FirstDay *d, uint64_t outside, TownRequest offer)
 {
     if (!request_available(d,outside,offer)) return false;
     d->request = offer;

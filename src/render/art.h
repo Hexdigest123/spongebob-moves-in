@@ -45,8 +45,10 @@ void rig_critic(const RigData *rig, RigMatrix *pose, CriticPose p);
 
 typedef struct {
     RigData models[RESIDENT_COUNT];
-    RigData gary, jenkins;
-    Texture2D gary_skin, jenkins_skin;
+    RigData gary;
+    Texture2D gary_skin;
+    RigData jenkins;
+    Texture2D jenkins_skin;
     Texture2D skin[RESIDENT_COUNT], pearl_reverse, gloves, clarinet, mirror, headguard, drum, drum_reverse;
     Texture2D wand, money, camera, bun, presents[2];
     int wand_first; // First prop triangle after SpongeBob's karate mitts.

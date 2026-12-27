@@ -44,7 +44,7 @@ add_library(town_view src/render/projection.c src/render/town.c src/render/walk.
     src/render/hunt.c src/render/net.c src/render/bubble_ride.c src/render/civilian.c src/render/homes.c
     src/render/rides.c src/render/rides_state.c)
 target_link_libraries(town_view PUBLIC town_core PkgConfig::RAYLIB)
-add_library(town_play src/editor.c src/story.c src/clearing.c src/clear_brush.c src/ui/clearing.c src/ui/cake.c src/ui/menus.c src/ui/widgets.c
+add_library(town_play src/editor.c src/story.c src/street.c src/clearing.c src/clear_brush.c src/ui/clearing.c src/ui/cake.c src/ui/menus.c src/ui/widgets.c
     src/ui/production.c src/ui/story.c src/ui/title.c src/ui/pickups.c
     src/ui/tasks.c src/ui/neighborhood.c src/ui/wishes.c src/ui/level.c src/ui/fishing.c
     src/ui/work.c src/ui/fields.c src/ui/decor.c src/ui/activities.c src/destination.c src/ui/destination.c
@@ -149,9 +149,10 @@ foreach(i RANGE 0 9)
     town_asset("assets/desktop/civilian-crowd-${i}.png")
 endforeach()
 foreach(actor krabs spongebob dave patrick squidward sandy judy harry plankton larry puff toasterbot officer neptune pearl gene manray
-              frank tommy bill squilliam gary jenkins ferris-wheel rollercoaster)
+              frank tommy bill squilliam gary ferris-wheel rollercoaster)
     town_asset("assets/desktop/rigs/${actor}.rig")
 endforeach()
+town_asset("assets/desktop/rigs/jenkins.rig")
 foreach(sound stadium-rave.ogg ticki.ogg clarinet.wav krabs-money.wav)
     town_asset("assets/desktop/${sound}")
 endforeach()
@@ -171,7 +172,7 @@ if(BUILD_TESTING)
         add_executable(package-profile packaging/windows/profile.c)
         target_link_libraries(package-profile PRIVATE town_core)
     endif()
-    foreach(test core catalog projection picking editor production day day_save story walk streets visits traffic
+    foreach(test core catalog projection picking editor production day day_save story walk streets visits traffic jenkins
                  mood jellies level fishing fish_walk fishing_story jelly_food lighting
                  commute work fields encounters juice quests decor activities destinations rig_data discovery
                  preferences dialogue cinema plankton selling pantry drumming larry films school chum workshop market
@@ -183,7 +184,7 @@ if(BUILD_TESTING)
                   outer_render outer_walk civilian_house housing house_walk house_save house_land house_render civilian_art
                   civilian_save civilian_wishes civilian_meal expansion demand city_menu
                   branches branch_jobs branch_save shake_branch_save counter_save counter_mapping branch_render
-                  pennants festival festival_save boardwalk boardwalk_play boardwalk_render rides_render outfits jenkins)
+                  pennants festival festival_save boardwalk boardwalk_play boardwalk_render rides_render outfits)
         add_executable(${test}_test tests/${test}_test.c)
         if(test MATCHES "^(save_race|housing|house_walk|house_save|civilian_save|civilian_wishes|expansion|demand|branches|branch_jobs|branch_save|shake_branch_save|counter_save|counter_mapping|pennants|festival|festival_save|outfits)$")
             target_link_libraries(${test}_test PRIVATE town_core)
