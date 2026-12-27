@@ -875,6 +875,8 @@ static Vector2 door_offset(int kind)
     case BILL_HOME: return threshold(kind,300,458,204,394);
     case JELLY_STAND: return threshold(kind,578,438,419,360); // The opening under the banner.
     case SALTY_SPITOON: return threshold(kind,316,490,186,461);
+    case CONVENTION_HALL: return threshold(kind,335,576,248,549);
+    case KRABS_LOCKER: return threshold(kind,101,162,75,148); // Ground below the raised door.
     case TOWER_HOME: return threshold(kind,308,1246,232,1220);
     case CIVILIAN_HOME: return threshold(kind,245,401,172,365);
     case CIVILIAN_TOWER: return threshold(kind,202,462,119,404);

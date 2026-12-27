@@ -323,6 +323,9 @@ static Image load_image(const char *rel, LoadReport *report)
     // Seen from behind, the tall posts at the far side of Kevin's yard reach
     // higher. Front and rear need one shape, so make room above the front.
     if (rel == catalog[JELLY_STAND].path) ImageResizeCanvas(&img,578,438,0,84,BLANK);
+    // The supplied locker opens to the left. Put its door on the +x
+    // edge at facing zero for walking, turning and the entrance arrow.
+    if (rel == catalog[KRABS_LOCKER].path) ImageFlipHorizontal(&img);
     // Match the boots and helmet to Sandy's wider, outstretched poses.
     if (rel == people_paths[SANDY]) ImageResizeCanvas(&img,192,256,16,0,BLANK);
     if (rel == face_paths[SANDY][FACE_ANNOYED-1]) ImageResizeCanvas(&img,144,256,0,0,BLANK);
@@ -409,7 +412,9 @@ static void load_rear_views(Art *art, LoadReport *report)
         {TOMMY_HOME,"desktop/tommy-house-rear.png"},
         {BILL_HOME,"desktop/bill-house-rear.png"},
         {JELLY_STAND,"desktop/kevin-stand-rear.png"},
-        {SALTY_SPITOON,"desktop/salty-spitoon-rear.png"}
+        {SALTY_SPITOON,"desktop/salty-spitoon-rear.png"},
+        {CONVENTION_HALL,"desktop/convention-hall-rear.png"},
+        {KRABS_LOCKER,"desktop/krabs-locker-rear.png"}
     };
     for (int i = 0; i < 36+(int)(sizeof extra/sizeof *extra); ++i) {
         bool separate = i >= 36;
