@@ -1,6 +1,7 @@
 /* Map actions use the same moving anchors for painting and pointer tests. */
 #include "ui/widgets.h"
 #include "render/lighting.h"
+#include "render/outfit_art.h"
 
 #include <math.h>
 #include <stddef.h>
@@ -171,7 +172,7 @@ static void reserve_stations(Layout *layout, const Game *g)
 
 static Rectangle performance_box(const Game *g, int who)
 {
-    Rectangle b = resident_box(g,who);
+    Rectangle b = resident_shape(g,who,resident_box(g,who));
     if (who == SPONGEBOB && g->day.leash.kind == LEASH_JELLY && g->day.leash.ticks) {
         // Leave the full arc clear so the timer stays still through tugs and turns.
         float z = zoom_scale(g->camera.zoom);
@@ -220,7 +221,7 @@ static void sparkle(Vector2 p, float r, Color tint)
 // face instead of shrinking the whole standing figure to a few pixels.
 static void reward_portrait(const Ui *ui, int who, Vector2 p, float r, Color tint)
 {
-    Texture2D t = ui->art->people[who];
+    Texture2D t = ui_person(ui,who);
     if (!t.width || !t.height) return;
     Rectangle src = {0,0,t.width,t.height};
     if (t.height > t.width) {
@@ -232,6 +233,8 @@ static void reward_portrait(const Ui *ui, int who, Vector2 p, float r, Color tin
         if (who == PLANKTON) src = (Rectangle){25,88,82,125};
         if (who == PATRICK) src = (Rectangle){28,0,94,123};
     }
+    Rectangle dressed = picture_face(&ui->game->day,who);
+    if (dressed.width) src = dressed;
     float k = 1.53f*r/fmaxf(src.width,src.height);
     Rectangle dest = around((Vector2){p.x-.09f*r,p.y-.04f*r},k*src.width,k*src.height);
     DrawCircleV(p,.88f*r,UI_SEA);
@@ -324,10 +327,7 @@ static void timer_at(Ui *ui, Rectangle box, Action act, int ticks, int total)
     else if (act.type == ACT_ALLOWANCE) ui_image(ui,ui->art->people[PEARL],around(portrait,34*scale,34*scale),WHITE,false);
     else {
         int who = act.type == ACT_SCHOOL_PANEL ? PUFF : act.value;
-        Texture2D person = ui->art->people[who];
-        DrawTexturePro(person,(Rectangle){0,0,person.width,person.height},
-                       around(portrait,(who == GENE || is_household(who) ? 18 : 29)*scale,36*scale),
-                       (Vector2){0},0,WHITE);
+        ui_figure(ui,who,around(portrait,(who == GENE || is_household(who) ? 18 : 29)*scale,36*scale),WHITE);
     }
     // The guest stroll, sign crossings and Squidward's recording run in real time.
     bool live = act.type == ACT_LAGOON_PANEL || (act.type == ACT_TIKI_PANEL &&
@@ -446,7 +446,7 @@ static Texture2D choice_icon(const Ui *ui, Action act)
     const Art *art = ui->art;
     if (act.type == ACT_MUSEUM) return art->objects[MUSEUM];
     if (act.type == ACT_COOKOFF) return art->food[BURGER];
-    if (act.type == ACT_ALLOWANCE) return art->people[act.value == KRABS ? PEARL : KRABS];
+    if (act.type == ACT_ALLOWANCE) return ui_person(ui,act.value == KRABS ? PEARL : KRABS);
     if (act.type == ACT_BEACH_PANEL) return art->objects[GOO_SIGN];
     if (act.type == ACT_SCHOOL_PANEL) return art->objects[lot_kinds[school_lot(act.value)]];
     if (act.type == ACT_FIND) return art->objects[act.value];
@@ -786,7 +786,7 @@ void activity_hud_avoiding(Ui *ui, const Rectangle *pickups, int count)
     reserve_stations(&layout,g);
     for (int i = 0; i < RESIDENT_COUNT; ++i) {
         if (!resident_available(g,i)) {
-            if (lagoon_gate(g,i) > 0) layout.placed[layout.used++] = resident_box(g,i);
+            if (lagoon_gate(g,i) > 0) layout.placed[layout.used++] = resident_shape(g,i,resident_box(g,i));
             continue;
         }
         layout.placed[layout.used++] = performance_box(g,i);

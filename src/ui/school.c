@@ -105,7 +105,7 @@ static void roster(Ui *ui, int kind, int members, bool current)
         if (!ui->draw) return;
         int partner = kind == DRIVING ? SPONGEBOB : SQUIDWARD;
         ui_image(ui,ui->art->people[PUFF],(Rectangle){701,232,133,126},WHITE,true);
-        ui_image(ui,ui->art->people[partner],(Rectangle){878,232,133,126},WHITE,true);
+        ui_image(ui,ui_person(ui,partner),(Rectangle){878,232,133,126},WHITE,true);
         caption(ui,856,295,"+",34,38,UI_HONEY);
         return;
     }
@@ -123,7 +123,7 @@ static void roster(Ui *ui, int kind, int members, bool current)
         if (hover || chosen)
             DrawRectangleRoundedLinesEx(r,.3f,8,3,hover ? UI_HONEY : UI_KELP);
         if (reason) caption(ui,r.x+55,r.y+18,reason,18,chosen ? 66 : 100,UI_HONEY);
-        else ui_image(ui,ui->art->people[who],(Rectangle){r.x+32,r.y+2,46,33},
+        else ui_image(ui,ui_person(ui,who),(Rectangle){r.x+32,r.y+2,46,33},
                       chosen || enabled ? WHITE : ColorAlpha(WHITE,.48f),false);
         if (chosen) ui_image(ui,ui->art->ui[UI_TICK],(Rectangle){r.x+82,r.y+5,23,23},WHITE,false);
         caption(ui,r.x+55,r.y+43,resident_names[who],19,102,chosen || enabled ? UI_CREAM : LIGHTGRAY);
@@ -148,7 +148,7 @@ static void preview(const Ui *ui, int kind, int members, Payout pay)
         ui_image(ui,kind == COMPLAINT ? art->ui[UI_PUFFED] : art->people[PUFF],
                  (Rectangle){221,277,109,112},WHITE,true);
         if (kind == COMPLAINT)
-            ui_image(ui,art->people[SQUIDWARD],(Rectangle){439,274,107,115},WHITE,true);
+            ui_image(ui,ui_person(ui,SQUIDWARD),(Rectangle){439,274,107,115},WHITE,true);
     }
     int ticks = school_duration(kind);
     caption(ui,382,416,TextFormat("%ds travel  +  %s at %dx",CLASS_TRAVEL/SIM_HZ,
