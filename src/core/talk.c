@@ -63,18 +63,6 @@ uint32_t talk_past(const FirstDay *day)
     return reached(day) & home_offers();
 }
 
-// Until the first home offer opens, distinguish a new unlock held behind
-// a menu or pause from a pre-existing milestone in an older TALK save.
-bool talk_track_homes(FirstDay *day, uint32_t past)
-{
-    if (!day->talks || (day->talks & (home_offers() | TALK_HOME_PENDING))) return false;
-    if (((past & talk_bit(TALK_JELLYSPOTTERS)) || !day_unlocked(day,KEVIN_LOT)) &&
-        ((past & talk_bit(TALK_SPITOON)) || !day_unlocked(day,REG_LOT))) return false;
-    // Either an older offer or the flag identifies a town tracking these homes.
-    day->talks |= past ? past : TALK_HOME_PENDING;
-    return true;
-}
-
 bool talks_valid(const FirstDay *day)
 {
     uint32_t mask = day->talks;
@@ -97,10 +85,9 @@ bool talks_valid(const FirstDay *day)
     return true;
 }
 
-int talk_next(const FirstDay *day, uint32_t past)
+static int waiting(const FirstDay *day, uint32_t mask)
 {
-    uint32_t mask = day->talks | past;
-    if (!(mask & talk_bit(TALK_BAKERY)) || day->karen_line || day->talk_moment) return -1;
+    if (!(mask & talk_bit(TALK_BAKERY))) return -1;
     for (int i = 0; i < MOMENTS; ++i) {
         if (mask & (1u << i)) continue;
         int scene = moments[i].scene, lot = moments[i].lot;
@@ -111,4 +98,30 @@ int talk_next(const FirstDay *day, uint32_t past)
         if (scene == TALK_CAUGHT && day->work_done[PLANKTON] >= 2) return scene;
     }
     return -1;
+}
+
+int talk_next(const FirstDay *day, uint32_t past)
+{
+    if (day->karen_line || day->talk_moment) return -1;
+    return waiting(day,day->talks | past);
+}
+
+bool talk_track(FirstDay *day, uint32_t past)
+{
+    // Keep an old town unchanged until a fresh offer is actually due.
+    // Saving only the baseline lets placement retire an unshown offer.
+    uint32_t before = day->talks;
+    if (!before) {
+        if (waiting(day,past) < 0) return false;
+        day->talks = past;
+    }
+    // The first four-byte saves predate the two home offers. Distinguish
+    // an unlock earned here from a threshold reached in that older version.
+    uint32_t previous = past & home_offers();
+    if (!(day->talks & (home_offers() | TALK_HOME_PENDING)) &&
+        ((!(past & talk_bit(TALK_JELLYSPOTTERS)) && day_unlocked(day,KEVIN_LOT)) ||
+         (!(past & talk_bit(TALK_SPITOON)) && day_unlocked(day,REG_LOT)))) {
+        day->talks |= previous ? previous : TALK_HOME_PENDING;
+    }
+    return day->talks != before;
 }

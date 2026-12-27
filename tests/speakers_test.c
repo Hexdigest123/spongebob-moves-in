@@ -8,6 +8,7 @@
 #include "dialogue.h"
 #include "editor.h"
 
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -518,6 +519,71 @@ static void interrupted_welcome(void)
     read_scene(TALK_CRICKET,9);
 }
 
+static void first_queue(void)
+{
+    opening();
+    act(ACT_GUIDE,0);
+    story_build_step(&game,build_ticks(BAKERY_LOT));
+    CHECK(game.panel == TASK_PANEL && game.pending_talk == TALK_BAKERY);
+    reload();
+    frame();
+    read_scene(TALK_BAKERY,9);
+    wait();
+    CHECK(game.panel == TALK_PANEL && game.talk_scene == TALK_BILL);
+
+    // A mature save with no TALK must stay byte-identical until the
+    // first fresh offer. A refused claim is still just a ready trip.
+    net_store();
+    day->kitchen.coins = 500000;
+    day->kitchen.xp = passport_xp(REG_LEVEL)-2;
+    day->fishing_done = KEVIN_CATCHES-1;
+    place(FIELDS_SIGN);
+    story_build_step(&game,MAX_BUILD_TICKS);
+    day->talks = 0;
+    reload();
+    uint8_t bytes[DAY_SAVE_BYTES], again[DAY_SAVE_BYTES];
+    size_t n = day_encode(day,bytes);
+    frame();
+    CHECK(!game.dirty && game.panel == NO_PANEL && !day->talks);
+    CHECK(n && day_encode(day,again) == n && !memcmp(bytes,again,n));
+    act(ACT_FIELDS,SPONGEBOB);
+    CHECK(game.panel == DESTINATION_PANEL);
+    CHECK(day_fields_start(day,SPONGEBOB,false) && fishing_step(day,FIELDS_TICKS));
+    int jelly = day->jelly;
+    day->jelly = INT_MAX;
+    act(ACT_FISH_CLAIM,SPONGEBOB);
+    CHECK(!day->talks && day->fishing_done == KEVIN_CATCHES-1);
+    day->jelly = jelly;
+    act(ACT_FISH_CLAIM,SPONGEBOB);
+    CHECK(day->fishing_done == 25 && day->kitchen.xp == 52275 && game.panel == DESTINATION_PANEL);
+    CHECK(day->talks & TALK_HOME_PENDING);
+    FirstDay earned = *day;
+    for (int placed = 0; placed < 4; ++placed) {
+        load(earned);
+        if (placed & 1) place(JELLY_STAND);
+        if (placed & 2) place(SALTY_SPITOON);
+        reload();
+        frame();
+        if (!(placed & 1)) { read_scene(TALK_JELLYSPOTTERS,1); wait(); }
+        if (!(placed & 2)) { read_scene(TALK_SPITOON,1); wait(); }
+        CHECK(game.panel == NO_PANEL && day->fishing_done == 25 && day->kitchen.xp == 52275);
+    }
+
+    // An ordinary offer also survives, with no home flag and no old lessons.
+    bakery();
+    day->talks = 0;
+    reload();
+    game.tool = PLACE;
+    day->kitchen.xp = 475;
+    frame();
+    CHECK(game.dirty && game.panel == NO_PANEL && !(day->talks & TALK_HOME_PENDING));
+    reload();
+    frame();
+    read_scene(TALK_POLICE,1);
+    wait();
+    CHECK(game.panel == NO_PANEL);
+}
+
 int main(void)
 {
     CHECK(!story_saved_line(day,TALK_BILL-1) && !story_saved_line(day,TALK_BILL+NEWCOMERS));
@@ -527,5 +593,6 @@ int main(void)
     home_offers();
     page_saves();
     interrupted_welcome();
+    first_queue();
     return 0;
 }

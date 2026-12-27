@@ -1538,7 +1538,7 @@ the LE32 phase and ticks of Squidward's tuxedo search. The search can't use
 his work slot, because the fixed image refuses him indoors.
 `CRIT` holds the inspection phase, ticks, count and cooldown.
 
-`TALK` starts with one LE32 mask from the first side scene shown. Bits 0–13
+`TALK` starts with one LE32 mask when the first side scene is earned. Bits 0–13
 follow `moments[]` in `src/core/talk.c`; append new rows. Each bit means
 the scene opened or was already past on migration. Bits 12 and 13 are
 the Stand and Spitoon offers. The first version of `TALK` had neither.
@@ -1547,7 +1547,7 @@ offer waiting to speak from a threshold reached in that older version.
 Bit 30 keeps a first Bun pickup waiting through a pause. The pause itself
 lasts only in the live session.
 
-The original four bytes still stand alone when no page is open. While
+The original four bytes still stand alone when no page is saved. While
 reading, two more LE32 words store one `moments[]` bit from that mask
 and the 1-based page. Never store a `TALK_*` enum value. Keep the page
 counts in `src/core/talk.c` aligned with `src/dialogue_lines.c` (capacity
@@ -1559,9 +1559,11 @@ parts load. Karen, Pearl and newcomers retain their own saved lines.
 Without `TALK`, `launch()` takes the old milestones before
 `catch_up()` so construction finished while away can still start a scene.
 An open Bakery in an older town counts as past the Bun pickup, which had
-no record. One prior drumming claim retires both customer visits. Until
-a side scene opens, leaving town also retires any unshown offers that
-became available during that session.
+no record. One prior drumming claim retires both customer visits. Loading
+alone never creates `TALK`. Finishing the Bakery reserves the cook's first
+page even behind the journal. `talk_track()` checks for fresh offers at
+milestones and before saving, including the 25th catch in the Fields.
+Saving the old milestones leaves new offers due until shown or placed.
 
 `PRIZ` holds an LE32 count from 1 to 64, then five signed LE32 values per
 prize in the order they were won: kind, x, y, facing (0–3) and placed (0 or

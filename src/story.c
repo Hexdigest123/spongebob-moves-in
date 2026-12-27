@@ -35,6 +35,18 @@ int story_stage(const FirstDay *d)
 
 static void center_building(Game *g, int index);
 
+static void first_page(Game *g, int scene)
+{
+    // Keep the one-time bit after dismissal, the page only until then.
+    g->day.talk_moment = talk_bit(scene);
+    g->day.talk_page = 1;
+    g->day.talks |= g->talk_past | g->day.talk_moment;
+    g->talk_past = 0;
+    if (scene == TALK_TOAST) g->day.talks &= ~TALK_BUN_PENDING;
+    if (scene == TALK_JELLYSPOTTERS || scene == TALK_SPITOON) g->day.talks &= ~TALK_HOME_PENDING;
+    g->dirty = true;
+}
+
 void story_talk(Game *g, int scene)
 {
     if (g->mode != STORY || g->tool != BROWSE || !story_line(scene,0) ||
@@ -53,14 +65,7 @@ void story_talk(Game *g, int scene)
         if (scene == TALK_BAKERY) {
             if (!day_built(&g->day,BAKERY_LOT) || ((g->talk_past | g->day.talks) & bit)) return;
         } else if (scene != talk_next(&g->day,g->talk_past)) return;
-        // Keep the one-time bit after dismissal, the page only until then.
-        g->day.talks |= g->talk_past | bit;
-        g->day.talk_moment = bit;
-        g->day.talk_page = 1;
-        g->talk_past = 0;
-        if (scene == TALK_TOAST) g->day.talks &= ~TALK_BUN_PENDING;
-        if (scene == TALK_JELLYSPOTTERS || scene == TALK_SPITOON) g->day.talks &= ~TALK_HOME_PENDING;
-        g->dirty = true;
+        first_page(g,scene);
     }
     int *line = story_saved_line(&g->day,scene);
     if (scene == TALK_KAREN) {
@@ -125,10 +130,19 @@ void story_milestone(Game *g, int before)
     // pending scene while a panel or a drag delays the conversation.
     if (now > before && !g->pending_talk) g->pending_talk = before+1;
     if (g->pending_talk == TALK_LAND && day_has_cleared(&g->day)) g->pending_talk = TALK_CLEAR;
-    g->dirty |= talk_track_homes(&g->day,g->talk_past);
+    // Unlike a building offer the cook's lesson cannot expire. Reserve
+    // page one at completion, even if the journal still has the screen.
+    if (before < TALK_BAKERY && now >= TALK_BAKERY && !g->day.talks && !g->talk_past)
+        first_page(g,TALK_BAKERY);
+    g->dirty |= talk_track(&g->day,g->talk_past);
     if (g->talk_pause || !can_listen(g) || (g->panel != NO_PANEL && g->panel != PRODUCTION_PANEL)) return;
     if (g->karen_pending) {
         if (g->panel == NO_PANEL) story_talk(g,TALK_KAREN);
+        return;
+    }
+    if (g->pending_talk) {
+        story_talk(g,g->pending_talk);
+        if (g->panel == TALK_PANEL) g->pending_talk = g->talk_scene < now ? g->talk_scene+1 : 0;
         return;
     }
     if (g->day.talk_moment) {
@@ -136,11 +150,6 @@ void story_milestone(Game *g, int before)
         int scene = talk_resume(&g->day);
         story_talk(g,scene);
         if (scene == TALK_BAKERY && scene < now) g->pending_talk = TALK_LAND;
-        return;
-    }
-    if (g->pending_talk) {
-        story_talk(g,g->pending_talk);
-        if (g->panel == TALK_PANEL) g->pending_talk = g->talk_scene < now ? g->talk_scene+1 : 0;
         return;
     }
     // A pickup can speak in the kitchen that produced it. Building offers

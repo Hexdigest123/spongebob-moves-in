@@ -135,9 +135,9 @@ static bool open_layout(Game *game, const char *path) {
 }
 
 static bool save_game(Game *game, const SavePaths *paths) {
-  // Counter sales can reach level 21 after this frame's milestone check.
+  // Counter sales can unlock offers after this frame's milestone check.
   if (game->mode == STORY)
-    talk_track_homes(&game->day, game->talk_past);
+    talk_track(&game->day, game->talk_past);
   const char *path =
       game->mode == STORY ? paths->towns[game->town_slot] : paths->sandbox;
   if (game->mode == STORY ? city_slot_update(paths->city, path)
