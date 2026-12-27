@@ -280,6 +280,32 @@ void rig_hunt(const RigData *r, RigMatrix *pose, int who, HuntingPose p)
     raise_leg(r,pose,false,-.52f*p.strike);
 }
 
+// The critic stands with his feet planted. Lean from the hip, then tilt his head
+// a little further. The near fin goes to his chin, the far one holds the board.
+void rig_critic(const RigData *r, RigMatrix *pose, CriticPose p)
+{
+    int far[] = {rig_joint(r,"BN_SHOULDER_R"),rig_joint(r,"BN_ELBOW_R"),-1,-1};
+    int near[] = {rig_joint(r,"BN_SHOULDER_L"),rig_joint(r,"BN_ELBOW_L"),-1,-1};
+    int hip = rig_joint(r,"BN_HIP"), head = rig_joint(r,"BN_HEAD");
+    float chin = p.up*(1-p.notes);
+    float think[] = {75*DEG2RAD*chin,115*DEG2RAD*chin,0};
+    float hold[] = {14*DEG2RAD*p.notes,88*DEG2RAD*p.notes,0};
+    bend_arm(pose,near,think);
+    bend_arm(pose,far,hold);
+    pose[near[1]].m[2][3] += .14f*chin;
+    float nod = (17*p.up-17*p.down-9*p.notes*(1-p.up))*DEG2RAD;
+    float lean = (6*p.up*(1-p.notes)-9*p.down-2*p.notes)*DEG2RAD;
+    float x = pose[head].m[0][3], y = pose[head].m[1][3];
+    incline(&pose[head],x,y,cosf(nod),sinf(nod),1);
+    x = pose[hip].m[0][3];
+    y = pose[hip].m[1][3];
+    for (int i = 0; i < r->bones; ++i) {
+        const char *name = r->names[i];
+        if (strstr(name,"THIGH") || strstr(name,"KNEE") || strstr(name,"FOOT") || strstr(name,"TOE")) continue;
+        incline(&pose[i],x,y,cosf(lean),sinf(lean),1);
+    }
+}
+
 // Painted fingertips on the idle meshes, in the same cast units as the walk.
 // The turns open the right arm from each character's own resting stance.
 typedef struct {
@@ -305,7 +331,9 @@ static const DeedHand deed_hands[RESIDENT_COUNT] = {
     [GENE]          = {  41,4,11.5f, 58, 38},
     [FRANK]         = { 178,1,12.6f, 85,  0},
     [MARTHA]        = { 266,1,11.5f, 77,  0},
-    [TOMMY]         = { 384,1,12.1f, 85,  0}
+    [TOMMY]         = { 384,1,12.1f, 85,  0},
+    [BILL]          = { 238,1,12.6f, 85,  0},
+    [SQUILLIAM]     = {  68,2,11.6f, 36, 46}
 };
 
 bool good_deed_neighbor(int who)
@@ -523,7 +551,7 @@ void rig_mood(const Game *g, int who, const RigData *r, RigMatrix *pose)
     }
     bool happy = face == FACE_HAPPY, curious = face == FACE_CURIOUS;
     bool annoyed = face == FACE_ANNOYED;
-    bool fish = who == DAVE || who == JUDY || who == HARRY || is_household(who);
+    bool fish = who == DAVE || who == JUDY || who == HARRY || who == BILL || is_household(who);
     bool torso = who == SPONGEBOB || who == PLANKTON || is_bot(who);
     int root = rig_joint(r,fish ? "BN_HIP" : torso ? "BN_BODY" : "BN_HEAD");
     if (root < 0) return;
@@ -570,7 +598,7 @@ void rig_mood(const Game *g, int who, const RigData *r, RigMatrix *pose)
         stretch = 1+(stretch-1)*(deed ? 0 : .65f);
     }
     float c = cosf(tilt), s = sinf(tilt);
-    if (who == SQUIDWARD) {
+    if (who == SQUIDWARD || who == SQUILLIAM) {
         if (happy) squid_smile(r,pose,&head);
         // The clip closes both lids as it retracts the pupils. Don't raise
         // the top lid independently during that swap or the whites show.
@@ -618,7 +646,7 @@ void rig_mood(const Game *g, int who, const RigData *r, RigMatrix *pose)
                 if (annoyed || (happy && !strcmp(name,"BN_MOUTH_SMILE"))) m->m[2][3] -= .32f;
                 else if (happy) m->m[2][3] += .16f;
             }
-        } else if (who == SQUIDWARD) {
+        } else if (who == SQUIDWARD || who == SQUILLIAM) {
             // A sideways glance under heavy lids. Keep the clip's blink.
             if (!strcmp(name,"BN_EYES_PUPILS")) {
                 m->m[0][3] += curious ? -.10f : annoyed ? -.08f : 0;

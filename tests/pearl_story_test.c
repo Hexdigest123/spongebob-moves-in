@@ -51,6 +51,7 @@ static void place(void)
     d->kitchen.stock[BURGER] = 4;
     CHECK(day_build(d,&game.town,(Object){DAVE_HOME,24,13}));
     CHECK(day_deliver(d,DAVE,0,NULL) && day_build(d,&game.town,(Object){BAKERY,20,9}));
+    d->newcomer_line[0] = LINES_DONE; // Bill came by when the Bakery opened.
     d->kitchen.xp = 799;
     story_neighbors(&game);
     editor_action(&game,(Action){ACT_BUILD,0});
@@ -58,10 +59,10 @@ static void place(void)
     CHECK(game.build_page == 1);
     press(400,650,ACT_BUILD_PAGE);
     CHECK(game.build_page == HOMES_PAGE);
-    press(1030,254,ACT_BLOCK);
+    press(640,400,ACT_BLOCK);
     d->kitchen.xp = 800;
     int coins = d->kitchen.coins;
-    press(1030,254,ACT_LOT);
+    press(640,400,ACT_LOT);
     CHECK(game.tool == PLACE && game.preview.kind == ANCHOR_HOME);
     game.preview = (Object){ANCHOR_HOME,15,14};
     game.pinned = true;
