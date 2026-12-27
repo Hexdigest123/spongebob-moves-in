@@ -340,6 +340,63 @@ static void check_sponge_meal(const RigData *rig)
     }
 }
 
+static void place(const RigVertex *v, const RigMatrix *pose, float p[3])
+{
+    for (int axis = 0; axis < 3; ++axis) {
+        p[axis] = 0;
+        for (int j = 0; j < 4; ++j)
+            for (int k = 0; k < 4; ++k) p[axis] += pose[v->joints[j]].m[axis][k]*v->local[j][k];
+    }
+}
+
+// How far one joint, or any, takes a corner from a frame to the next. The last
+// frame leads to the first.
+static float stride(const RigData *rig, const char *joint, int f)
+{
+    const RigClip clip = rig->clips[0];
+    const RigMatrix *pose = clip.frames+f*rig->bones, *next = clip.frames+(f+1)%clip.count*rig->bones;
+    float most = 0, a[3], b[3];
+    for (int i = 0; i < 3*rig->triangles; ++i) {
+        const RigVertex *v = &rig->points[rig->indices[i]];
+        if (joint && strcmp(rig->names[v->joints[0]],joint)) continue;
+        place(v,pose,a);
+        place(v,next,b);
+        most = fmaxf(most,hypotf(hypotf(a[0]-b[0],a[1]-b[1]),a[2]-b[2]));
+    }
+    return most;
+}
+
+static void check_wheel(const RigData *rig)
+{
+    for (int f = 0; f < 120; ++f) {
+        float step = stride(rig,NULL,f), a[3], b[3];
+        CHECK(step > .038f && step < .046f); // It turns evenly.
+        // Each glove has a joint of its own and stays upright within 7 degrees.
+        for (int i = 0; i < 6; ++i) {
+            const RigVertex *v = &rig->points[218+4*i];
+            CHECK(!strncmp(rig->names[v->joints[0]],"BN_HAND",7));
+            CHECK(!i || v->joints[0] != v[-4].joints[0]);
+            place(v,rig->clips[0].frames+f*rig->bones,a);
+            place(v+3,rig->clips[0].frames+f*rig->bones,b);
+            CHECK(fabsf(atan2f(b[0]-a[0],b[1]-a[1])) < .122f);
+        }
+    }
+}
+
+static void check_coaster(const RigData *rig)
+{
+    static const struct { const char *joint; float step; } parts[] = {
+        {"BN_ROOT",0}, {"BN_FIST",.022f}, {"BN_ROPE",.004f}, {"BN_SAW",.154f}
+    };
+    for (int f = 0; f < 600; ++f) {
+        for (int i = 0; i < 4; ++i) CHECK(stride(rig,parts[i].joint,f) <= parts[i].step);
+        // The car runs its lap. It leaps back to the start while it waits, not
+        // on the last frame, which has to lead to the first.
+        float car = stride(rig,"BN_CAR",f);
+        CHECK(f < 540 ? car < .31f : f < 599 || car < .0001f);
+    }
+}
+
 static void check_asset(const char *name)
 {
     char path[128];
@@ -349,7 +406,12 @@ static void check_asset(const char *name)
         fprintf(stderr, "Cannot load %s\n", path);
         exit(EXIT_FAILURE);
     }
-    CHECK(rig.points && rig.indices && rig.clips[0].count && rig.clips[1].count);
+    const int lap = !strcmp(name,"ferris-wheel") ? 120 : !strcmp(name,"rollercoaster") ? 600 : 0;
+    CHECK(rig.points && rig.indices && rig.clips[0].count);
+    if (lap) CHECK(rig.clips[0].count == lap && !rig.clips[1].count && rig.body_triangles == rig.triangles);
+    else CHECK(rig.clips[1].count);
+    if (lap == 120) check_wheel(&rig);
+    if (lap == 600) check_coaster(&rig);
     if (!strcmp(name, "krabs")) check_wish_props(&rig,false);
     if (!strcmp(name, "spongebob")) {
         check_wish_props(&rig,true);
@@ -427,7 +489,8 @@ int main(void)
 {
     const char *names[] = {"krabs", "spongebob", "dave", "patrick",
                            "squidward", "sandy", "judy", "harry", "plankton", "larry", "puff",
-                           "toasterbot", "officer", "neptune", "pearl", "gene", "manray", "gary"};
+                           "toasterbot", "officer", "neptune", "pearl", "gene", "manray", "gary",
+                           "ferris-wheel", "rollercoaster"};
     check_sampling();
     for (size_t i = 0; i < sizeof names / sizeof *names; ++i) check_asset(names[i]);
     return 0;

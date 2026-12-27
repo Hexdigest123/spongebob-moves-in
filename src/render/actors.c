@@ -4,6 +4,7 @@
  * street draw order. A character's depth never leaks onto another one. */
 #include "game.h"
 #include "render/hunt.h"
+#include "render/rides.h"
 
 #include <math.h>
 #include <rlgl.h>
@@ -176,7 +177,7 @@ bool cast_init(Cast *cast)
     cast->resolve = LoadShaderFromMemory(NULL,resolve);
     cast->sheet = LoadRenderTexture(SIDE*COLS,SIDE*((SHEET_CELLS+COLS-1)/COLS));
     if (!IsRenderTextureValid(cast->sheet) || !IsShaderValid(cast->cutout) ||
-        !IsShaderValid(cast->resolve) || !fur_init(cast)) return false;
+        !IsShaderValid(cast->resolve) || !fur_init(cast) || !rides_init(cast)) return false;
     SetTextureFilter(cast->sheet.texture,TEXTURE_FILTER_BILINEAR);
     return true;
 }
@@ -204,6 +205,7 @@ void cast_free(Cast *cast)
     if (cast->drum_reverse.id) UnloadTexture(cast->drum_reverse);
     if (cast->pearl_reverse.id) UnloadTexture(cast->pearl_reverse);
     if (cast->sheet.id) UnloadRenderTexture(cast->sheet);
+    rides_free(cast);
     if (cast->cutout.id) UnloadShader(cast->cutout);
     if (cast->resolve.id) UnloadShader(cast->resolve);
     if (cast->fur.id) UnloadShader(cast->fur);
@@ -1519,14 +1521,43 @@ static void pose_gary(Cast *cast, const Game *g)
     triangles(r,points,0,r->body_triangles,cast->gary_skin,false);
 }
 
+static void begin_sheet(RenderTexture2D sheet, Shader cutout)
+{
+    BeginTextureMode(sheet);
+    ClearBackground(BLANK);
+    BeginShaderMode(cutout);
+    rlEnableDepthTest();
+    rlDisableBackfaceCulling();
+}
+
+static void end_sheet(void)
+{
+    rlDrawRenderBatchActive();
+    rlEnableBackfaceCulling();
+    rlDisableDepthTest();
+    EndTextureMode();
+}
+
+void pose_rig(const RigData *r, float frame, Texture2D skin, Shader cutout, RenderTexture2D sheet,
+              Vector2 origin, float scale)
+{
+    RigMatrix pose[48];
+    Vector3 points[2048];
+    rig_sample(r,0,frame,pose);
+    for (int i = 0; i < r->vertices; ++i) {
+        Vector3 p = vertex(&r->points[i],pose);
+        points[i] = (Vector3){origin.x+scale*p.x,origin.y-scale*p.y,-.5f+.09f*p.z};
+    }
+    begin_sheet(sheet,cutout);
+    triangles(r,points,0,r->body_triangles,skin,false);
+    EndShaderMode();
+    end_sheet();
+}
+
 void pose_actors(const Game *g, const Art *art)
 {
     Cast *cast = art->cast;
-    BeginTextureMode(cast->sheet);
-    ClearBackground(BLANK);
-    BeginShaderMode(cast->cutout);
-    rlEnableDepthTest();
-    rlDisableBackfaceCulling();
+    begin_sheet(cast->sheet,cast->cutout);
     for (int i = 0; i < RESIDENT_COUNT; ++i) {
         cast->furry[i] = g->day.fur_ticks[i] > 0;
         if (day_present(&g->day,i) || (i == LARRY && at_lagoon(g) && g->day.larry_met))
@@ -1570,10 +1601,8 @@ void pose_actors(const Game *g, const Art *art)
     }
     EndShaderMode();
     if (lesson) wheel(angle);
-    rlDrawRenderBatchActive();
-    rlEnableBackfaceCulling();
-    rlDisableDepthTest();
-    EndTextureMode();
+    end_sheet();
+    pose_rides(g,art);
 }
 
 static void draw_cell(const Art *art, int slot, Rectangle box, bool left, Color tint, bool fur)

@@ -33,6 +33,20 @@ CAST = {
     "toasterbot": ("RobotMinion_S_R", "RobotMinion_S", "RobotMinion_S_IdleDance", "RobotMinion_S_IdleShort"),
     "officer": ("PoliceFish_S", "PoliceFish_Bare", "PoliceFish_S_Cheer", "PoliceFish_S_Eating"),
     "gary": ("Gary_S", "Gary_S", None, None),
+    # Boardwalk rides have a single clip, which loops.
+    "ferris-wheel": ("FerrisWheel_Bare", "FerrisWheel@anim", None, None),
+    "rollercoaster": ("Rollercoaster_Bare", "Rollercoaster@anim", None, None),
+}
+# The rides' meshes use the 2048 px atlas of all buildings. Corner of the
+# 512 px cell in it that is also supplied as a sheet of its own.
+SHEETS = {"ferris-wheel": (0, 256), "rollercoaster": (1024, 1024)}
+# Some corners of their cards reach into the drawing beside them, which leaves
+# specks in town, and one card cuts off the coaster's lowest outline. Vertex:
+# share of the way to move towards each neighbor, seven texels at the most.
+TRIMS = {
+    "ferris-wheel": {198: {193: .013, 197: .054}, 206: {201: .013, 205: .054}},
+    "rollercoaster": {19: {20: .015}, 22: {21: .015}, 47: {49: .24}, 137: {136: .05, 139: .05},
+                      133: {128: -.045}, 134: {128: -.045}},
 }
 
 
@@ -202,6 +216,19 @@ def motion(skeleton, joints, name, effects=()):
         for side in ("L", "R"):
             transforms[:, joints.index("BN_ELBOW_"+side), :2, :3] *= .78
         transforms[:, :, 0, 3] -= .5
+    if name.endswith("@anim"):
+        # Turn the rides round: only then can the coaster's sign be read and
+        # does the wheel match its icon. Measure them in town cells of 20 units.
+        transforms[:, :, 0] *= -1
+        transforms /= 20
+    if name.startswith("Rollercoaster"):
+        # The car waits out of sight at the end, then jumps to the start. The
+        # game would blend that jump into view. Go back while it waits, first
+        # behind everything and then straight forward.
+        car = transforms[:, joints.index("BN_CAR")]
+        behind = car[-1, 2, 3]
+        car[560:] = car[0]
+        car[560:-1, 2, 3] = behind
     if not np.isfinite(transforms).all() or np.max(np.abs(transforms)) > 32:
         raise ValueError(f"{name}: incompatible skeleton or model units")
     return transforms.astype("<f4")
@@ -230,7 +257,14 @@ def export(slug):
         skins.extend(prop.skins)
         effects.append((active, source, prop, aliases))
 
-    if slug == "krabs":
+    if slug in SHEETS:
+        clips = [base]
+        skin, = skins
+        skin.uv = (skin.uv*2048 - SHEETS[slug])/512
+        for corner, pulls in TRIMS[slug].items():
+            for part in (skin.uv, skin.local):
+                part[corner] += sum(share*(part[k] - part[corner]) for k, share in pulls.items())
+    elif slug == "krabs":
         effect("Cash", "MrKrabs_S_CountMoney", action, "MrKrabs_S_CountMoney@Walk")
     elif slug in ("squidward", "plankton"):
         prop = Skeleton("Plankton_S_Drum" if slug == "plankton" else "Squidward_Clarinet_Walk")

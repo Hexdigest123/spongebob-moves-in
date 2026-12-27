@@ -473,7 +473,7 @@ static bool covered(const Game *g, const LightScene *scene, Sprite s, const Art 
         if (before_lot(other,s.depth) ||
             (!other.foreground && !other.pennant && other.depth == s.depth &&
              home_sprite_id(other) <= s.address.id)) break;
-        if (home_sprite_hit(g,art,other,p)) return true;
+        if (!other.ride && home_sprite_hit(g,art,other,p)) return true;
     }
     for (int j = 0; j < scene->count; ++j) {
         Sprite other = scene->lots[j];
@@ -491,9 +491,19 @@ static bool covered(const Game *g, const LightScene *scene, Sprite s, const Art 
     return false;
 }
 
+// A ride turns, so covered() can't tell which part of a pane it hides. Find
+// the first one in front of a sprite, to cut out everything from there on.
+static size_t ride_ahead(const Game *g, HomeView homes, Sprite s)
+{
+    size_t i = city_ride_count(g->city) ? 0 : homes.count;
+    while (i < homes.count && (!homes.items[i].ride || before_lot(homes.items[i],s.depth) ||
+                               !CheckCollisionRecs(homes.items[i].box,s.box))) ++i;
+    return i;
+}
+
 // The bright part of a pool lands on the ground, behind the moving figures
 // and buildings. A separate, weaker wash can fall across their surfaces.
-static void mask_light(const Game *g, const Art *art, Rectangle box, int index, HomeView homes)
+static void mask_light(const Game *g, const Art *art, Rectangle box, int index, HomeView homes, size_t ride)
 {
     rlDrawRenderBatchActive();
     rlColorMask(false,false,false,false);
@@ -505,6 +515,8 @@ static void mask_light(const Game *g, const Art *art, Rectangle box, int index, 
     draw_light_blockers(g,art,box,index);
     float m = 24*zoom_scale(g->camera.zoom);
     draw_home_blockers(g,art,homes,(Rectangle){box.x-m,box.y-m,box.width+2*m,box.height+2*m},index);
+    for (size_t i = ride; i < homes.count; ++i)
+        if (homes.items[i].ride) draw_ride(art,homes.items[i].ride,homes.items[i].box,true);
     rlPopMatrix();
     EndShaderMode();
     rlColorMask(true,true,true,true);
@@ -523,7 +535,7 @@ static void draw_treedome(const Game *g, const Art *art, const LightScene *scene
     Texture2D tex = (s.facing & 2) ? art->rear_glass[TREEDOME] : art->glass[TREEDOME];
     Rectangle b = s.box;
     if (!tex.id || !CheckCollisionRecs(b,view_bounds())) return;
-    if (!s.preview) mask_light(g,art,b,s.town_index,scene->homes);
+    if (!s.preview) mask_light(g,art,b,s.town_index,scene->homes,scene->homes.count);
     Rectangle src = {0,0,(s.facing & 1) ? -tex.width : tex.width,tex.height};
     DrawTexturePro(tex,src,b,(Vector2){0},0,Fade(WHITE,brightness));
     if (!s.preview) unmask_light();
@@ -655,10 +667,15 @@ static Color jukebox_color(float time)
 
 // Projector bulbs and the launch beacon emit their own light. Keep the
 // exhaust on the street pass, where the sky can shade it.
+static bool outing_lot(const Game *g, Sprite s)
+{
+    return !s.preview && g->mode == STORY && g->day.outing.inside == OUTING_PAIR &&
+           s.kind == lot_kinds[outing_defs[g->day.outing.kind].lot];
+}
+
 static void outing_bulbs(const Game *g, const Art *art, const LightScene *scene, Sprite s, float time)
 {
-    if (s.preview || g->mode != STORY || g->day.outing.inside != OUTING_PAIR ||
-        s.kind != lot_kinds[outing_defs[g->day.outing.kind].lot]) return;
+    if (!outing_lot(g,s)) return;
     Rectangle box = s.box;
     bool flip = s.facing & 1;
     Color gold = {255,216,85,255};
@@ -817,7 +834,13 @@ void draw_scene_lighting(const Game *g, const Art *art, HomeView homes)
     scene.count = visible_sprites(g,art,scene.lots,200*z);
     size_t count = scene.count+homes.count;
     if (night <= .08f) {
-        for (int i = 0; i < scene.count; ++i) outing_bulbs(g,art,&scene,scene.lots[i],time);
+        for (int i = 0; i < scene.count; ++i) {
+            if (!outing_lot(g,scene.lots[i])) continue;
+            size_t ride = ride_ahead(g,homes,scene.lots[i]);
+            if (ride < homes.count) mask_light(g,art,view_bounds(),MASK_FOREGROUND,homes,ride);
+            outing_bulbs(g,art,&scene,scene.lots[i],time);
+            if (ride < homes.count) unmask_light();
+        }
         return;
     }
     Sprite s;
@@ -825,7 +848,7 @@ void draw_scene_lighting(const Game *g, const Art *art, HomeView homes)
     while (first < count && !source_sprite(&scene,first,&s)) ++first;
     if (first == count) return;
     Rectangle view = view_bounds();
-    mask_light(g,art,view,MASK_STREET,homes);
+    mask_light(g,art,view,MASK_STREET,homes,homes.count);
     rlSetBlendFactorsSeparate(RL_ONE_MINUS_DST_COLOR,RL_ONE_MINUS_SRC_ALPHA,RL_ZERO,RL_ONE,
                               RL_FUNC_ADD,RL_FUNC_ADD);
     BeginBlendMode(BLEND_CUSTOM_SEPARATE);
@@ -833,21 +856,23 @@ void draw_scene_lighting(const Game *g, const Art *art, HomeView homes)
         if (source_sprite(&scene,i,&s)) illuminate(g,art,&scene,s,night,z,time,GROUND_LIGHT);
     EndBlendMode();
     unmask_light();
-    // Reuse a single foreground cutout across panes. The Treedome's
-    // full garden exposure needs its own depth-ordered blocker pass.
-    bool masked = false;
+    // Reuse a single foreground cutout across panes. Only a building behind
+    // a ride adds to it. The Treedome's full garden exposure needs its own
+    // depth-ordered blocker pass.
+    const size_t none = SIZE_MAX;
+    size_t masked = none;
     for (size_t i = first; i < count; ++i) {
         if (!source_sprite(&scene,i,&s) || s.preview || !CheckCollisionRecs(view,s.box)) continue;
-        bool front = g->mode == STORY && s.kind != TREEDOME;
-        if (front && !masked) mask_light(g,art,view,MASK_FOREGROUND,homes);
-        if (!front && masked) unmask_light();
-        masked = front;
+        size_t mask = g->mode == STORY && s.kind != TREEDOME ? ride_ahead(g,homes,s) : none;
+        if (mask != masked && masked != none) unmask_light();
+        if (mask != masked && mask != none) mask_light(g,art,view,MASK_FOREGROUND,homes,mask);
+        masked = mask;
         if (s.address.site && i >= (size_t)scene.count)
             site_ink(g,art,&scene,s,homes.items[i-scene.count],night);
         else illuminate(g,art,&scene,s,night,z,time,LIT_GLASS);
         if (outing) outing_bulbs(g,art,&scene,s,time);
     }
-    if (masked) unmask_light();
+    if (masked != none) unmask_light();
     begin_spill();
     for (size_t i = first; i < count; ++i)
         if (source_sprite(&scene,i,&s) && !s.preview) illuminate(g,art,&scene,s,night,z,time,SOFT_LIGHT);

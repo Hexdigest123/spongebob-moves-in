@@ -586,6 +586,8 @@ static void load_cast(Art *art, LoadReport *report)
     load_texture(&cast->presents[1],NULL,"desktop/held-perfume.png",false,report);
     load_texture(&cast->headguard,NULL,"desktop/karate-headguard.png",false,report);
     load_texture(&cast->clarinet,NULL,"characters/squidward/obb/props/Squidward_T.png",false,report);
+    load_texture(&cast->ride_skin[FERRIS_WHEEL],NULL,"shared/obb/decorations/FerrisWheel_Bare.png",false,report);
+    load_texture(&cast->ride_skin[ROLLERCOASTER],NULL,"shared/obb/decorations/Rollercoaster_Bare.png",false,report);
     const char *prop = "characters/plankton/obb/props/Plankton_props.png";
     Image drum = load_image(prop,report);
     if (drum.data && drum.width == 256 && drum.height == 256) {

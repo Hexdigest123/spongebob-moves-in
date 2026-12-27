@@ -1,7 +1,7 @@
 #ifndef TOWN_SHADOWS_H
 #define TOWN_SHADOWS_H
 
-#include "game.h"
+#include "render/rides.h"
 
 // Coordinates in the ground plane have twice the screen-space y scale.
 typedef struct {
@@ -9,6 +9,7 @@ typedef struct {
     float width, length, height, opacity;
     int kind;
     int facing;
+    const Ride *ride; // In place of a kind and its still mask.
 } CastShadow;
 
 typedef struct {
