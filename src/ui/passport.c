@@ -56,7 +56,7 @@ static Route household(const FirstDay *d, int who)
     int lot = day_home_lot(who);
     if (who == MAN_RAY) return build(d,JAIL_LOT,6);
     if (who == GENE && day_built(d,CINEMA_LOT))
-        return (Route){"Choose Welcome Gene at the Reef Cinema.","Find cinema",{ACT_FIND,CINEMA}};
+        return (Route){"Choose Welcome the critic at the Reef Cinema.","Find cinema",{ACT_FIND,CINEMA}};
     if (who == NEPTUNE || who == PUFF) return museum(d,true);
     if (who == OFFICER_TALL || who == PLANKTON || is_bot(who)) {
         if (who == OFFICER_TALL) return build(d,POLICE_LOT,6);
@@ -126,7 +126,8 @@ static Route route(const FirstDay *d, int level, const Stamp *goal)
     if (goal->kind == STAMP_RESIDENT) return household(d,id);
     if (goal->kind == STAMP_TREE) return orchard(d,id);
     if (goal->kind == STAMP_POPULATION) {
-        const int homes[] = {JUDY,HARRY,FRANK,MARTHA,TOMMY,SANDY,OFFICER_TALL,PEARL,GENE,PLANKTON,PUFF,LARRY,
+        // Squilliam waits for a quest. The others are enough for the stamp.
+        const int homes[] = {BILL,JUDY,HARRY,FRANK,MARTHA,TOMMY,SANDY,OFFICER_TALL,PEARL,GENE,PLANKTON,PUFF,LARRY,
                              NEPTUNE,BOT_RED,MAN_RAY};
         for (int i = 0; i < (int)(sizeof homes/sizeof homes[0]); ++i)
             if (!day_present(d,homes[i])) return household(d,homes[i]);

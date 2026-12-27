@@ -7,6 +7,7 @@
 #include "render/party.h"
 
 #include <float.h>
+#include <limits.h>
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -159,7 +160,7 @@ static bool tied(const Game *g, int who)
     return encounter_holds(g,who) || w->offsite || w->at_work || w->lifting || w->lagoon_guest ||
            w->approach || w->build_site || w->teleport || w->arriving ||
            lagoon_busy(d,who) || beach_busy(d,who) || (trip >= 0 && d->trips[trip].ticks > 0) ||
-           d->work[who].phase == WORK_OUTSIDE || (who == SPONGEBOB && d->leash.kind) ||
+           day_job(d,who).phase == WORK_OUTSIDE || (who == SPONGEBOB && d->leash.kind) ||
            ((who == SPONGEBOB || who == SANDY) && day_sparring(d)) || (who == PATRICK && d->builder) ||
            (who == SQUIDWARD && g->encounters.retreat) || (who == KRABS && g->coin.left) ||
            ((who == KRABS || who == PLANKTON) && g->encounters.rivals.phase);
@@ -421,13 +422,17 @@ static bool leads_past(const Game *g, const JenkinsFigure *f)
     return beside(j,(Vector2){c.x,c.y}).x > PAST+.5f;
 }
 
-static void line_up(Jenkins *j)
+static void line_up(Game *g)
 {
+    Jenkins *j = &g->jenkins;
     float x[JENKINS_FIGURES];
     for (int i = 0; i < j->count; ++i) {
         JenkinsFigure *f = &j->figures[i];
         Vector2 b = beside(j,f->at);
-        bool waits = on_street(j) && !f->lane && fabsf(f->side) < .5f && fabsf(b.y) < .5f &&
+        // The critic must reach his inspection spot on cue, even if he was
+        // already in the line when the player sent him.
+        bool waits = on_street(j) && !critic_busy(&g->day,f->who-1) &&
+                     !f->lane && fabsf(f->side) < .5f && fabsf(b.y) < .5f &&
                      b.x < -1 && b.x > -10 && bearing(j,f) == 1;
         x[i] = b.x;
         f->place = waits ? 0 : -1;
@@ -457,6 +462,18 @@ static bool arrived(const Jenkins *j, const JenkinsFigure *f, float distance)
 {
     const JenkinsFigure *next = in_line(j,f->place-1);
     return room_ahead(j,f) < distance && (!next || next->wait);
+}
+
+// Four may wait. A side street or doorway can also put a newcomer in
+// the middle of the line, displacing the fourth or pinning two together.
+static bool overfull(const Jenkins *j)
+{
+    for (int i = 0; i < j->count; ++i) {
+        const JenkinsFigure *f = &j->figures[i];
+        if (f->place >= JENKINS_QUEUE && (f->wait || arrived(j,f,.7f))) return true;
+        if (f->place > 0 && f->wait && room_ahead(j,f) < .6f-SPACING) return true;
+    }
+    return false;
 }
 
 // The line loses its patience once everyone is there and has had a look.
@@ -536,7 +553,7 @@ static float queue_step(const Jenkins *j, JenkinsFigure *f, float way)
 {
     float left = room_ahead(j,f);
     f->held = left < (f->held ? .5f : .02f);
-    if (arrived(j,f,.6f)) ++f->wait;
+    if (f->place < JENKINS_QUEUE && arrived(j,f,.6f)) ++f->wait;
     if (f->held) return 0;
     return left < 2 ? fminf(way,fminf(left,1.3f*f->pace)) : way;
 }
@@ -621,7 +638,8 @@ static bool step_along(const Walker *w, int n, Cell dir, int hops)
 
 static bool stroller(const Game *g, int who)
 {
-    return on_foot(g,who) && !busy(g,who,0) && !reacting(g,who) && !(who == SQUIDWARD && g->clarinet_left) &&
+    return (unsigned)g->walkers[who].remaining <= TOWN_SIZE*TOWN_SIZE && on_foot(g,who) &&
+           !busy(g,who,0) && !reacting(g,who) && !(who == SQUIDWARD && g->clarinet_left) &&
            !(g->focus_left > 0 && g->focus_who == who);
 }
 
@@ -649,7 +667,7 @@ static bool closed(const Jenkins *j, const Field *field, Cell c)
 }
 
 // Measure the way to a goal from everywhere around it.
-static void survey(const Game *g, Field *field, Cell goal, float line)
+static void survey(const Game *g, Field *field, Cell goal, float line, int limit)
 {
     Cell queue[FIELD*FIELD];
     memset(field->steps,-1,sizeof field->steps);
@@ -658,11 +676,13 @@ static void survey(const Game *g, Field *field, Cell goal, float line)
     *steps_at(field,goal) = 0;
     queue[0] = goal;
     for (int i = 0, count = 1; i < count; ++i) {
+        int distance = *steps_at(field,queue[i])+1;
+        if (distance > limit) break;
         for (int k = 0; k < 4; ++k) {
             Cell c = {queue[i].x+dirs[k].x,queue[i].y+dirs[k].y};
             short *steps = steps_at(field,c);
             if (!steps || *steps >= 0 || !open_cell(g,c)) continue;
-            *steps = *steps_at(field,queue[i])+1;
+            *steps = distance;
             if (!closed(&g->jenkins,field,c)) queue[count++] = c;
         }
     }
@@ -673,7 +693,6 @@ static bool lead(const Jenkins *j, Field *field, JenkinsFigure *f, Cell from)
 {
     short *here = steps_at(field,from);
     if (!here || *here < 0) return false;
-    f->corners = 0;
     if (!extend(f,(Vector2){from.x,from.y},true)) return false;
     int k = f->heading.x > .5f ? 0 : f->heading.y > .5f ? 1 : f->heading.x < -.5f ? 2 : 3;
     while (*here > 0) {
@@ -690,16 +709,36 @@ static bool lead(const Jenkins *j, Field *field, JenkinsFigure *f, Cell from)
     return true;
 }
 
+// The line leaves no room to turn around. Whoever is called out of it steps
+// aside first, where the way back is shorter.
+static Cell step_out(const Jenkins *j, Field *field, JenkinsFigure *f)
+{
+    Cell from = nearest(f->at);
+    int shortest = INT_MAX;
+    for (int side = -1; on_street(j) && f->place >= 0 && side <= 1; side += 2) {
+        Vector2 out = sidestep(j,f->at,side);
+        const short *steps = steps_at(field,nearest(out));
+        if (!steps || *steps < 0 || *steps >= shortest) continue;
+        shortest = *steps;
+        from = nearest(out);
+        f->trail[0] = out;
+        f->corners = 1;
+    }
+    return from;
+}
+
 // Done with him: back to the real position. False if there's no way.
 static bool head_back(const Game *g, JenkinsFigure *f)
 {
+    const Jenkins *j = &g->jenkins;
     Field field;
-    survey(g,&field,f->cell,SLOT+SPACING*JENKINS_QUEUE);
+    survey(g,&field,f->cell,SLOT+SPACING*JENKINS_QUEUE,FIELD*FIELD);
     f->errand = false;
-    if (f->lane || f->side) f->at = shown(&g->jenkins,f);
+    if (f->lane || f->side) f->at = shown(j,f);
     f->side = 0;
     f->lane = 0;
-    return lead(&g->jenkins,&field,f,nearest(f->at)) && extend(f,f->real,false);
+    f->corners = 0;
+    return lead(j,&field,f,step_out(j,&field,f)) && extend(f,f->real,false);
 }
 
 static bool within_reach(const Jenkins *j, Vector2 p)
@@ -781,7 +820,7 @@ static void invite(Game *g)
     Cell goal = street_cell(j,(int)floorf(j->at-end),0);
     if (!open_cell(g,goal)) return;
     Field field;
-    survey(g,&field,goal,end-.5f);
+    survey(g,&field,goal,end-.5f,NEARBY);
     JenkinsFigure best = {0};
     Cell from = {0};
     float shortest = FLT_MAX;
@@ -789,7 +828,7 @@ static void invite(Game *g)
         if (!stroller(g,i)) continue;
         const Walker *w = &g->walkers[i];
         const JenkinsFigure *f = jenkins_figure(g,i);
-        Cell next = w->elapsed ? w->route[w->remaining-1] : w->cell;
+        Cell next = w->elapsed && w->remaining ? w->route[w->remaining-1] : w->cell;
         // By the time he has passed the boat.
         int hops = w->remaining < 16 ? w->remaining : 16;
         float way = detour(j,&field,f,next,hop_cell(w,hops-1));
@@ -800,15 +839,17 @@ static void invite(Game *g)
     }
     for (size_t i = 0; !best.who && i < city_home_count(g->city); ++i) {
         const CityHome *h = city_home(g->city,i);
+        if (!outdoors(h) || abs(h->next.x-goal.x)+abs(h->next.y-goal.y) > NEARBY) continue;
         const JenkinsFigure *f = jenkins_fish(g,h->fish);
-        float way = idle_fish(g,h) ? detour(j,&field,f,h->next,(Vector2){h->next.x,h->next.y}) : 0;
-        if (!way || way >= shortest) continue;
+        float way = detour(j,&field,f,h->next,(Vector2){h->next.x,h->next.y});
+        if (!way || way >= shortest || !idle_fish(g,h)) continue;
         shortest = way;
         from = h->next;
         best = f ? *f : fish_now(h);
     }
     if ((!best.who && !best.fish) || *steps_at(&field,from)*24 > left-6*SIM_HZ) return;
     best.errand = true;
+    best.corners = 0;
     Cell end_cell = street_cell(j,j->length,0);
     if (!lead(j,&field,&best,from) || !extend(&best,(Vector2){end_cell.x,end_cell.y},true)) return;
     JenkinsFigure *f = (JenkinsFigure *)(best.who ? jenkins_figure(g,best.who-1) : jenkins_fish(g,best.fish));
@@ -882,8 +923,8 @@ static bool crowded(const Game *g)
 {
     const Jenkins *j = &g->jenkins;
     if (j->count == JENKINS_FIGURES) return true;
-    const JenkinsFigure *fifth = in_line(j,JENKINS_QUEUE);
-    if (fifth && arrived(j,fifth,.7f)) return true;
+    const JenkinsFigure *critic = jenkins_figure(g,GENE);
+    if (critic && critic->place < 0 && critic->held && critic_walking(&g->day,GENE)) return true;
     for (int i = 0; i < RESIDENT_COUNT; ++i) {
         if (!resident_available(g,i) || jenkins_figure(g,i)) continue;
         Vector2 b = beside(j,g->walkers[i].position);
@@ -927,7 +968,7 @@ static int traffic(const Game *g)
             continue;
         }
         int stride = w->duration ? w->duration : 24, time = w->rest-w->elapsed;
-        for (int n = 0; step_along(w,n,j->dir,1) || n < w->remaining-1; ++n) {
+        for (int n = 0; n+1 < w->remaining; ++n) {
             time += stride;
             float at = (float)time/CRAWL;
             if (at > j->length-4) break;
@@ -1073,11 +1114,16 @@ void jenkins_step(Game *g, int ticks)
         for (int i = j->count; i-- > 0;) {
             JenkinsFigure *f = &j->figures[i];
             bool real = track(g,f,1.f/(ticks-n));
+            if (critic_walking(&g->day,f->who-1)) f->rest = 0;
             if (real && f->errand && !f->rest && errand_over(g,f)) real = head_back(g,f);
             if (real) face_corner(f);
             else drop(g,i);
         }
-        line_up(j);
+        line_up(g);
+        if (overfull(j)) {
+            leave(j);
+            line_up(g);
+        }
         pull_out(g);
         for (int i = 0; i < j->count; ++i) move(g,&j->figures[i]);
         for (int i = j->count; i-- > 0;)

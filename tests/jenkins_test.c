@@ -8,6 +8,7 @@
 #include "core/day_codec.h"
 #include "core/elapsed.h"
 #include "core/level.h"
+#include "core/quests.h"
 #include "render/homes.h"
 #include "render/hunt.h"
 #include "render/party.h"
@@ -30,7 +31,7 @@ static const Jenkins *const jenkins = &game.jenkins;
 static struct {
     Vector2 before[RESIDENT_COUNT];
     bool followed[RESIDENT_COUNT], behind[RESIDENT_COUNT];
-    int full, late;                 // Ticks with five in line, and since he left.
+    int late;                       // Ticks since he left.
     int scenes, most, passed, fish; // What there was to see.
     JenkinsPhase phase;
 } seen;
@@ -86,6 +87,8 @@ static void check(int ticks)
     for (int i = 0; i < jenkins->count; ++i) {
         const JenkinsFigure *f = &jenkins->figures[i];
         CHECK(!f->who != !f->fish && f->corners <= JENKINS_TRAIL && fabsf(f->side) <= 1);
+        if (critic_busy(&game.day,f->who-1))
+            CHECK(critic_walking(&game.day,GENE) && !f->errand && f->place < 0 && !f->wait);
         line += f->place >= 0 && f->wait > 0;
         seen.fish += f->fish && f->place >= 0;
         if (!f->who || !f->lane) continue;
@@ -93,9 +96,7 @@ static void check(int ticks)
         seen.passed += seen.behind[f->who-1] && !behind;
         seen.behind[f->who-1] = behind;
     }
-    // He turns off as soon as a fifth one steps into the line.
-    seen.full = line > JENKINS_QUEUE ? seen.full+1 : 0;
-    CHECK(seen.full <= 1);
+    CHECK(line <= JENKINS_QUEUE);
     if (line > seen.most) seen.most = line;
     if (driving()) {
         CHECK(!game.encounters.left && jenkins->at < jenkins->length-1.5f);
@@ -126,9 +127,9 @@ static void check(int ticks)
 static Cell start, dir;
 static const struct { int who, lot; } crowd[] = {
     {SPONGEBOB,PINEAPPLE_LOT},{PATRICK,PATRICK_LOT},{SQUIDWARD,SQUIDWARD_LOT},
-    {SANDY,SANDY_LOT},{PEARL,ANCHOR_LOT},{DAVE,DAVE_LOT}
+    {SANDY,SANDY_LOT},{PEARL,ANCHOR_LOT},{DAVE,DAVE_LOT},{GENE,CINEMA_LOT}
 };
-enum { CROWD = sizeof crowd/sizeof *crowd };
+enum { CROWD = sizeof crowd/sizeof *crowd, CRITIC = CROWD-1 };
 
 static Cell tile(int along, int side)
 {
@@ -162,6 +163,7 @@ static void send(int i, int from, int to)
 {
     CHECK(i < CROWD);
     game.day.lots[crowd[i].lot] = (Cell){33,2+3*i}; // They have a home, far from the street.
+    game.day.gene_joined = 1;
     Walker *w = &game.walkers[crowd[i].who];
     Cell c = tile(from,0);
     *w = (Walker){.cell=c,.position={c.x,c.y},.duration=20,.remaining=to-from};
@@ -169,6 +171,14 @@ static void send(int i, int from, int to)
     seen.before[crowd[i].who] = w->position; // Not a jump: they start over.
     seen.followed[crowd[i].who] = false;
     CHECK(resident_available(&game,crowd[i].who));
+}
+
+static void stand(int i, int along, int side)
+{
+    send(i,0,0);
+    Walker *w = &game.walkers[crowd[i].who];
+    w->cell = tile(along,side);
+    w->position = seen.before[crowd[i].who] = (Vector2){w->cell.x,w->cell.y};
 }
 
 // Real steps, one cell after the other, without plans of their own.
@@ -241,7 +251,10 @@ static void line(int way, int people, int blocked)
     enum { STREET = 24, BEYOND = 35 }; // The street ends on open sand, and the walkers go on.
     pave(way,STREET);
     for (int k = 0; blocked && k < TOWN_SIZE; ++k) block(k,blocked);
-    for (int i = 0; i < people; ++i) send(i,2*(people-1-i),BEYOND-i);
+    for (int i = 0; i < people; ++i) {
+        send(i,2*(people-1-i),BEYOND-i);
+        game.moods[crowd[i].who].face = FACE_HAPPY;
+    }
     game.jenkins.looks = DUE;
     begin();
     int order = 0, lane[CROWD] = {0}, longest = 0;
@@ -251,6 +264,7 @@ static void line(int way, int people, int blocked)
             const JenkinsFigure *f = jenkins_figure(&game,crowd[i].who);
             if (f && f->wait > longest) longest = f->wait;
             CHECK(jenkins_annoys(&game,crowd[i].who) == (f && f->wait >= SIM_HZ));
+            CHECK(resident_face(&game,crowd[i].who) == (f && f->wait >= SIM_HZ ? FACE_ANNOYED : FACE_HAPPY));
             if (!f || !f->lane || lane[i]) continue;
             lane[i] = f->lane;
             CHECK(order++ == i);
@@ -265,23 +279,50 @@ static void line(int way, int people, int blocked)
     for (int i = 0; i < order; ++i) CHECK(lane[i] == (blocked < 0 ? 1 : -1)); // On his left if they can.
 }
 
-// Whoever has a job to get to walks around him and the line at once.
-static void hurry(int way)
+// A walker turns onto the road halfway along a full line. The last waiter
+// already has time on the clock when the order changes.
+static void cutting_in(int way)
 {
     pave(way,24);
+    for (int i = 0; i < JENKINS_QUEUE; ++i) send(i,6-2*i,35-i);
+    game.jenkins.looks = DUE;
+    begin();
+    for (int t = 0; seen.most < JENKINS_QUEUE; ++t) {
+        CHECK(t < 15*SIM_HZ);
+        step();
+    }
+    const JenkinsFigure *last = jenkins_figure(&game,SANDY);
+    CHECK(last && last->place == JENKINS_QUEUE-1 && last->wait);
+    int from = (jenkins->from.x-start.x)*dir.x+(jenkins->from.y-start.y)*dir.y;
+    send(JENKINS_QUEUE,from+(int)roundf(jenkins->at)-4,31);
+    step(); // The newcomer is now tracked.
+    CHECK(driving() && jenkins_figure(&game,PEARL));
+    step(); // No tick with five waiting, even before anyone has pulled out.
+    CHECK(jenkins->phase == JENKINS_LEAVING);
+    for (int t = 0; t < BACK; ++t) step();
+    CHECK(at_home());
+}
+
+// Whoever has a job to get to walks around him and the line at once. So does the
+// critic, whose inspection has a record of its own.
+static void hurry(int way, int i)
+{
+    int who = crowd[i].who;
+    pave(way,24);
     send(0,4,35);
-    send(1,0,34);
-    game.day.work[PATRICK].phase = WORK_GOING;
+    send(i,0,34);
+    if (i == CRITIC) game.day.critic.phase = CRITIC_GOING;
+    else game.day.work[who].phase = WORK_GOING;
     game.jenkins.looks = DUE;
     begin();
     bool waited = false, passed = false;
     for (int t = 0; t < 2*MINUTE; ++t) {
         step();
-        const JenkinsFigure *f = jenkins_figure(&game,PATRICK), *g = jenkins_figure(&game,SPONGEBOB);
+        const JenkinsFigure *f = jenkins_figure(&game,who), *g = jenkins_figure(&game,SPONGEBOB);
         waited |= g && g->wait >= SIM_HZ;
         passed |= f && f->lane && g && g->place == 0;
-        CHECK(!jenkins_annoys(&game,PATRICK));
-        Vector2 a = resident_position(&game,PATRICK), b = game.walkers[PATRICK].position;
+        CHECK(!jenkins_annoys(&game,who));
+        Vector2 a = resident_position(&game,who), b = game.walkers[who].position;
         CHECK(hypotf(a.x-b.x,a.y-b.y) < 1.6f); // The sidestep, and hardly any delay.
     }
     CHECK(waited && passed && at_home());
@@ -293,12 +334,8 @@ static void visitors(int way)
 {
     pave(way,24);
     send(0,0,35);
-    for (int i = 1; i <= 2; ++i) {
-        send(i,0,0);
-        Cell c = tile(5+i,6-10*(i == 2)); // One on either side of the street.
-        game.walkers[crowd[i].who].cell = c;
-        game.walkers[crowd[i].who].position = (Vector2){c.x,c.y};
-    }
+    stand(1,6,6); // One on either side of the street.
+    stand(2,7,-4);
     game.jenkins.looks = DUE;
     begin();
     for (int t = 0; t < 2*MINUTE; ++t) {
@@ -306,6 +343,73 @@ static void visitors(int way)
         CHECK(!jenkins->stopped);
     }
     CHECK(seen.scenes == 1 && seen.most == 3 && seen.passed == 3 && !jenkins->phase && at_home());
+}
+
+// Patrick can reach the tail in three steps either way. He must come
+// around behind SpongeBob rather than step into the line and double back.
+static void side_street(int way)
+{
+    pave(way,24);
+    send(0,0,35);
+    stand(1,2,2);
+    game.jenkins.looks = DUE;
+    begin();
+    Cell tail = tile(1,0);
+    for (int t = 0; ; ++t) {
+        CHECK(t < 4*SIM_HZ);
+        step();
+        const JenkinsFigure *f = jenkins_figure(&game,PATRICK);
+        CHECK(f && f->errand);
+        Vector2 p = resident_position(&game,PATRICK);
+        if (beside(p).y >= .9f) continue;
+        CHECK(fabsf((p.x-tail.x)*dir.x+(p.y-tail.y)*dir.y) < .1f);
+        break;
+    }
+}
+
+// Nobody asks the critic along on his way to the Krusty Krab. Once the player has
+// sent him, he leaves the line, and nothing shifts him while he takes his notes.
+static void inspection(int way)
+{
+    const JenkinsFigure *f;
+    for (int sent = 0; sent <= 1; ++sent) {
+        pave(way,24);
+        send(0,0,35);
+        stand(CRITIC,6,6);
+        if (sent) game.day.critic.phase = CRITIC_GOING;
+        game.jenkins.looks = DUE;
+        begin();
+        int called = 0;
+        for (int t = 0; t < 2*MINUTE; ++t) {
+            step();
+            f = jenkins_figure(&game,GENE);
+            if (sent) CHECK(!f);
+            else if (called) {
+                CHECK(!f || (!f->errand && f->place < 0));
+                CHECK(t < called+15*SIM_HZ || !f);
+            } else if (f && f->wait >= SIM_HZ) {
+                game.day.critic.phase = CRITIC_GOING;
+                called = t;
+            }
+        }
+        CHECK(seen.scenes == 1 && !sent == !!called && !jenkins->phase && at_home());
+    }
+    for (int side = 0; side <= 1; ++side) {
+        pave(way,24);
+        send(0,0,35);
+        stand(CRITIC,10,side);
+        game.day.critic = (CriticVisit){.phase=CRITIC_LOOKING,.ticks=CRITIC_LOOK_TICKS};
+        game.jenkins.looks = DUE;
+        begin();
+        float closest = 9;
+        for (int t = 0; t < 2*MINUTE; ++t) {
+            step();
+            CHECK(!jenkins_figure(&game,GENE));
+            if (driving()) closest = fminf(closest,fabsf(beside(game.walkers[GENE].position).x));
+        }
+        // Beside the street he drives past him. On it he turns off well before.
+        CHECK(seen.scenes == 1 && (side ? closest < .1f : closest > 3 && closest < 4) && at_home());
+    }
 }
 
 // Somebody stands right where he wants to go. He gives up, and they move on.
@@ -330,11 +434,15 @@ static void empty_street(void)
     patience();
     for (int way = 0; way < 4; ++way) {
         lengths(way);
-        for (int people = 1; people <= CROWD; ++people) line(way,people,0);
+        for (int people = 1; people < CROWD; ++people) line(way,people,0);
         line(way,2,-1);
         line(way,2,1);
-        hurry(way);
+        cutting_in(way);
+        hurry(way,1);
+        hurry(way,CRITIC);
         visitors(way);
+        side_street(way);
+        inspection(way);
         obstructed(way);
     }
 }
@@ -353,7 +461,7 @@ static void place(int kind)
     CHECK(false);
 }
 
-// The two towns of camera_sim_test: 23 residents, and 36 homes in the west.
+// The two towns of camera_sim_test: 25 residents, and 36 homes in the west.
 static void town(bool homes)
 {
     Game *g = &game;
@@ -379,14 +487,19 @@ static void town(bool homes)
     const int sites[] = {BOATING_SCHOOL,PUFF_HOME,MUSEUM,MARKET,JUICE_BAR,APPLE_TREE,LEMON_TREE,
                          LIME_TREE,ICE_CREAM,FLOWER_SHOP,FLOWER_POT,PERFUME_SHOP,JUDY_HOME,
                          HARRY_HOME,TREEDOME,POLICE_STATION,CHUM_BUCKET,CHUMINATOR,GOO_SIGN,
-                         ANCHOR_HOME,CINEMA,JAIL,FRANK_HOME,MARTHA_HOME,TOMMY_HOME};
+                         ANCHOR_HOME,CINEMA,JAIL,FRANK_HOME,MARTHA_HOME,TOMMY_HOME,
+                         BILL_HOME,HAMMOCK};
     for (size_t i = 0; i < sizeof sites/sizeof sites[0]; ++i) place(sites[i]);
+    d->wishes[SQUIDWARD].served = 2;
+    for (int i = 0; i < QUEST_STEPS; ++i) CHECK(day_quest_claim(d,QUEST_STEPS*PEACE_AT_LAST+i,NULL));
+    place(TOWER_HOME);
     d->chum_made = d->chum_served = d->wishes[PLANKTON].served = 1;
     d->lab_done = d->work_done[PLANKTON] = d->larry_met = 1;
     place(WORKSHOP);
     place(GYM);
     CHECK(day_welcome_neptune(d) && day_welcome_gene(d));
     d->police_welcome = d->workshop_welcome = d->pearl_line = 0;
+    for (int i = 0; i < NEWCOMERS; ++i) d->newcomer_line[i] = LINES_DONE;
     if (homes) {
         CHECK(passport_claim(d,35,NULL));
         g->city = city_import(d,9981);
@@ -460,12 +573,32 @@ static void traffic(bool homes, int pace)
         check(pace);
     }
     printf("%s, %d ticks per frame: %d scenes, up to %d in line, %d passed him\n",
-           homes ? "23 residents and 36 homes" : "23 residents",pace,seen.scenes,seen.most,seen.passed);
+           homes ? "25 residents and 36 homes" : "25 residents",pace,seen.scenes,seen.most,seen.passed);
     CHECK(seen.scenes >= 8 && seen.most >= 3 && seen.passed >= 8 && (!homes || seen.fish));
     if (homes) CHECK(city_validate_layout(game.city,&game.town));
     CHECK(day_valid(&game.day));
     if (game.city) city_free(game.city);
     game.city = NULL;
+}
+
+// The real critic. The player always sends him while he is shown in the line.
+static void inspections(void)
+{
+    town(false);
+    begin();
+    int sent = 0, arrived = 0;
+    for (int t = 0; t < 40*MINUTE; ++t) {
+        CriticVisit *v = &game.day.critic;
+        const JenkinsFigure *f = jenkins_figure(&game,GENE);
+        if (!v->phase && f && f->errand && f->place >= 0) sent += day_critic_start(&game.day);
+        if (jenkins->next > SIM_HZ) game.jenkins.next = SIM_HZ;
+        frame(1);
+        check(1);
+        if (v->phase != CRITIC_ENTERING) continue;
+        *v = (CriticVisit){0}; // He has seen enough for this test.
+        ++arrived;
+    }
+    CHECK(sent >= 2 && arrived >= sent-1 && day_valid(&game.day));
 }
 
 /* ---- cut short ------------------------------------------------------------- */
@@ -725,6 +858,7 @@ int main(void)
     empty_street();
     for (int homes = 0; homes <= 1; ++homes) traffic(homes,1);
     traffic(false,3); // Ten frames a second.
+    inspections();
     cut_short();
     puts("Old Man Jenkins held up the traffic and nobody was left behind.");
     return EXIT_SUCCESS;

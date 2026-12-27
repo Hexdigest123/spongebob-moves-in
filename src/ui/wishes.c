@@ -548,7 +548,7 @@ void meal_overlay(Ui *ui)
         match = false;
         hint = "Wait for the gift reaction to finish";
     } else if (who >= 0) {
-        if (match) hint = TextFormat("Feed %s",resident_names[who]);
+        if (match) hint = TextFormat("Feed %s",resident_mention(who));
         else if (day_hungry(&g->day,who))
             hint = TextFormat("%s wants %s",resident_names[who],recipes[g->day.wishes[who].food].name);
         else hint = TextFormat("%s isn't hungry",resident_names[who]);
