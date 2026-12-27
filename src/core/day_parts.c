@@ -47,9 +47,10 @@ static uint32_t checksum(const uint8_t *data, size_t size)
 enum { OUTFITS_BYTES = 8, TUXEDO_BYTES = 8, CRITIC_BYTES = 16, PRIZE_BYTES = 20, PRIZES_BYTES = 4 + PRIZE_LIMIT * PRIZE_BYTES };
 
 // OUTF: two LE32 masks, owned and worn. Bits are Outfit numbers.
-static size_t write_outfits(const FirstDay *day, uint8_t *data)
+static size_t write_outfits(const FirstDay *day, uint8_t *data, size_t room)
 {
     if (!day->outfits) return 0;
+    if (room < OUTFITS_BYTES) return SIZE_MAX;
     put32(data, day->outfits);
     put32(data + 4, day->outfits_worn);
     return OUTFITS_BYTES;
@@ -64,9 +65,10 @@ static bool read_outfits(FirstDay *day, const uint8_t *data, size_t size)
 }
 
 // TUXE: LE32 phase and ticks of Squidward's search.
-static size_t write_tuxedo(const FirstDay *day, uint8_t *data)
+static size_t write_tuxedo(const FirstDay *day, uint8_t *data, size_t room)
 {
     if (day->tuxedo.phase == WORK_IDLE) return 0;
+    if (room < TUXEDO_BYTES) return SIZE_MAX;
     put32(data, (uint32_t)day->tuxedo.phase);
     put32(data + 4, (uint32_t)day->tuxedo.ticks);
     return TUXEDO_BYTES;
@@ -80,10 +82,11 @@ static bool read_tuxedo(FirstDay *day, const uint8_t *data, size_t size)
 }
 
 // CRIT: four LE32 numbers for the critic's visits, in the order of CriticVisit.
-static size_t write_critic(const FirstDay *day, uint8_t *data)
+static size_t write_critic(const FirstDay *day, uint8_t *data, size_t room)
 {
     const CriticVisit *v = &day->critic;
     if (!v->phase && !v->done) return 0;
+    if (room < CRITIC_BYTES) return SIZE_MAX;
     const int fields[] = {v->phase, v->ticks, v->done, v->cooldown};
     for (int i = 0; i < 4; ++i) put32(data + 4 * i, (uint32_t)fields[i]);
     return CRITIC_BYTES;
@@ -110,10 +113,11 @@ enum { FIRST_WINTER_CODE = 118, LAST_WINTER_CODE = 131 };
 _Static_assert(WINTER_PLANT_2 == FIRST_WINTER_CODE+1 && NUTCRACKER_PLANKTON == LAST_WINTER_CODE+1,
                "Keep the original winter prize order");
 
-static size_t write_prizes(const FirstDay *day, uint8_t *data)
+static size_t write_prizes(const FirstDay *day, uint8_t *data, size_t room)
 {
     int count = prize_count(day, -1);
     if (!count) return 0;
+    if ((unsigned)count > PRIZE_LIMIT || room < 4 + PRIZE_BYTES * (size_t)count) return SIZE_MAX;
     put32(data, (uint32_t)count);
     for (int i = 0; i < count; ++i) {
         const Prize *prize = &day->prizes[i];
@@ -172,25 +176,30 @@ static void season_fields(Season *s, int *fields[SEASON_FIELDS])
     }
 }
 
-static size_t write_season(const FirstDay *day, uint8_t *data)
+static size_t write_season(const FirstDay *day, uint8_t *data, size_t room)
 {
     if (day->season.id == NO_SEASON) return 0;
     Season s = day->season;
-    int *fields[SEASON_FIELDS];
-    season_fields(&s, fields);
-    for (int i = 0; i < SEASON_FIELDS; ++i) put32(data + 4 * i, (uint32_t)*fields[i]);
     uint32_t masks[SEASON_KINDS] = {0};
     uint32_t flags = s.credited_until ? HAS_CHECKPOINT : 0;
     if (s.closed) flags |= CLOSED;
     bool extended = flags != 0;
+    size_t tail = 1 + (s.credited_until ? 2 : 0);
     int last = 0;
     for (int id = 1; id < SEASON_COUNT; ++id)
         for (int i = 0; i < SEASON_DUES; ++i) {
             if (!s.owed[id][i]) continue;
+            if (s.owed[id][i] > UINT16_MAX && i != SEASON_LOAD) return SIZE_MAX;
+            tail += s.owed[id][i] > UINT16_MAX ? 2 : 1;
             extended |= i >= SEASON_REWARDS || s.owed[id][i] > 1;
             if (i < SEASON_REWARDS) masks[id] |= UINT32_C(1) << i;
             last = id;
         }
+    if (!extended) tail = (size_t)last;
+    if (SEASON_FIELDS + tail > room / 4) return SIZE_MAX;
+    int *fields[SEASON_FIELDS];
+    season_fields(&s, fields);
+    for (int i = 0; i < SEASON_FIELDS; ++i) put32(data + 4 * i, (uint32_t)*fields[i]);
     size_t n = SEASON_FIELDS;
     if (!extended) {
         for (int id = 1; id <= last; ++id) put32(data + 4*n++, masks[id]);
@@ -268,10 +277,11 @@ static bool read_season(FirstDay *day, const uint8_t *data, size_t size)
 // the last one of each two, a bit per ride that is won but not built, ticks until a gift pays again.
 enum { KEPT_BYTES = 12 };
 
-static size_t write_kept(const FirstDay *day, uint8_t *data)
+static size_t write_kept(const FirstDay *day, uint8_t *data, size_t room)
 {
     const SeasonKept *kept = &day->season_kept;
     if (!kept->held && !kept->rides && !kept->rest) return 0;
+    if (room < KEPT_BYTES) return SIZE_MAX;
     put32(data, kept->held);
     put32(data + 4, kept->rides);
     put32(data + 8, (uint32_t)kept->rest);
@@ -288,23 +298,28 @@ static bool read_kept(FirstDay *day, const uint8_t *data, size_t size)
 
 typedef struct {
     char tag[5];
-    // Returns the number of bytes, or zero when there's nothing to keep.
-    size_t (*write)(const FirstDay *day, uint8_t *data);
+    size_t maximum;
+    // Check room before writing. Zero omits a part; SIZE_MAX fails the save.
+    size_t (*write)(const FirstDay *day, uint8_t *data, size_t room);
     bool (*read)(FirstDay *day, const uint8_t *data, size_t size); // day_valid follows
 } DayPart;
 
-// Append new parts. Raise DAY_PART_BYTES in day_codec.h if they need more room.
-static const DayPart parts[] = {
-    {"OUTF", write_outfits, read_outfits},
-    {"TUXE", write_tuxedo, read_tuxedo},
-    {"CRIT", write_critic, read_critic},
-    {"PRIZ", write_prizes, read_prizes},
-    {"SEAS", write_season, read_season},
-    {"CARN", write_kept, read_kept}
-};
+// Append in wire order. One list supplies both the dispatch table and its bound.
+#define STORY_PARTS(X) \
+    X("OUTF", outfits, OUTFITS_BYTES) \
+    X("TUXE", tuxedo, TUXEDO_BYTES) \
+    X("CRIT", critic, CRITIC_BYTES) \
+    X("PRIZ", prizes, PRIZES_BYTES) \
+    X("SEAS", season, 4 * SEASON_WORDS) \
+    X("CARN", kept, KEPT_BYTES)
+#ifndef DAY_PARTS // save_capacity_test substitutes one part that fills the entire budget.
+#define DAY_PARTS STORY_PARTS
+#endif
+#define PART_ROW(tag, name, maximum) {tag, maximum, write_##name, read_##name},
+#define PART_BYTES(tag, name, maximum) + PART_HEADER + (maximum)
+static const DayPart parts[] = { DAY_PARTS(PART_ROW) };
 enum { PART_COUNT = (int)(sizeof parts / sizeof *parts) };
-_Static_assert(IMAGE_AT + 4 + PART_COUNT * PART_HEADER + OUTFITS_BYTES + TUXEDO_BYTES + CRITIC_BYTES +
-               PRIZES_BYTES + 4 * SEASON_WORDS + KEPT_BYTES + 4 <= DAY_PART_BYTES,
+_Static_assert(IMAGE_AT + 4 + 4 DAY_PARTS(PART_BYTES) <= DAY_PART_BYTES,
                "Make room for every part");
 
 /* ---- the wrapper ---------------------------------------------------------- */
@@ -313,15 +328,20 @@ size_t day_encode(const FirstDay *day, uint8_t data[DAY_SAVE_BYTES])
 {
     if (!day || !data) return 0;
     size_t image = day_encode_image(day, data);
-    if (!image) return 0;
+    if (!image || image > DAY_IMAGE_BYTES) return 0;
     uint8_t *start = data + IMAGE_AT + image + 4, *p = start;
+    size_t left = DAY_PART_BYTES - IMAGE_AT - 4 - 4; // count and final checksum
     uint32_t count = 0;
     for (int i = 0; i < PART_COUNT; ++i) {
-        size_t size = parts[i].write(day, p + PART_HEADER);
+        size_t room = parts[i].maximum;
+        if (left < PART_HEADER || room > left - PART_HEADER) return 0;
+        size_t size = parts[i].write(day, p + PART_HEADER, room);
+        if (size > room) return 0;
         if (!size) continue;
         memcpy(p, parts[i].tag, 4);
         put32(p + 4, (uint32_t)size);
         p += PART_HEADER + size;
+        left -= PART_HEADER + size;
         ++count;
     }
     if (!count) return image;
@@ -347,7 +367,8 @@ bool day_decode_city(FirstDay *day, const uint8_t *data, size_t size, int outer_
         return day_decode_image(day, data, size, outer_parcels, outer_cleared, layout);
     if (size < IMAGE_AT + 4 + 4) return false;
     size_t end = size - 4, image = get32(data + 4);
-    if (image > end - IMAGE_AT - 4 || get32(data + end) != checksum(data, end)) return false;
+    if (image > end - IMAGE_AT - 4 || size - image > DAY_PART_BYTES ||
+        get32(data + end) != checksum(data, end)) return false;
     FirstDay next;
     if (!day_decode_image(&next, data + IMAGE_AT, image, outer_parcels, outer_cleared, layout)) return false;
     size_t at = IMAGE_AT + image + 4;
@@ -359,7 +380,8 @@ bool day_decode_city(FirstDay *day, const uint8_t *data, size_t size, int outer_
         while (row < PART_COUNT && memcmp(data + at, parts[row].tag, 4)) ++row;
         size_t bytes = get32(data + at + 4);
         at += PART_HEADER;
-        if (row == PART_COUNT || !bytes || bytes > end - at || !parts[row].read(&next, data + at, bytes)) return false;
+        if (row == PART_COUNT || !bytes || bytes > end - at || bytes > parts[row].maximum ||
+            !parts[row].read(&next, data + at, bytes)) return false;
         at += bytes;
     }
     if (at != end || !day_valid(&next)) return false;
