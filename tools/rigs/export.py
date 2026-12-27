@@ -36,6 +36,7 @@ CAST = {
     "manray": ("ManRay_S", "ManRay_Bare", "ManRay_S_Cheer", "ManRay_S_Eating"),
     "toasterbot": ("RobotMinion_S_R", "RobotMinion_S", "RobotMinion_S_IdleDance", "RobotMinion_S_IdleShort"),
     "officer": ("PoliceFish_S", "PoliceFish_Bare", "PoliceFish_S_Cheer", "PoliceFish_S_Eating"),
+    "kevin": ("KevinSeaCucumber_S", "KevinSeaCucumber_Bare", "KevinSeaCucumber_S_Cheer", "KevinSeaCucumber_S_Eating"),
     "gary": ("Gary_S", "Gary_S", None, None),
     # Boardwalk rides have a single clip, which loops.
     "ferris-wheel": ("FerrisWheel_Bare", "FerrisWheel@anim", None, None),
@@ -291,6 +292,8 @@ def export(slug):
         skins.extend(prop.skins)
         if slug == "squilliam":
             clips.extend(model+"_"+take for take in ("Eating", "Cheer", "Gimmie"))
+    elif slug == "kevin":
+        clips.append(model+"_Gimmie")
     elif slug == "sandy":
         skins.extend(Skeleton("Sandy_S_Walk_Karate").skins)
     elif slug == "spongebob":
