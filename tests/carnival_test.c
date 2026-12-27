@@ -499,7 +499,10 @@ static void turns(void)
 {
     small();
     CHECK(season_date(&day,FEB) == SEASON_STARTED && day.season.id == 3);
+    CHECK(!day.season.placed && !day.season_kept.held);
+    reload();
     CHECK(season_date(&day,MARCH) == SEASON_ENDED && !day.season_kept.held);
+    reload();
     CHECK(season_date(&day,FEB+10) == SEASON_SAME);
     start(NEXT_FEB,3); // Just looking didn't cost the town the story.
     CHECK(season_date(&day,NEXT_MARCH) == SEASON_ENDED);
@@ -519,6 +522,23 @@ static void turns(void)
     CHECK(season_date(&day,20320301) == SEASON_ENDED);
     start(20360229,4);
     CHECK(season_days_left(&day,20360229) == 1);
+
+    // Missing CARN must not change 2029 to the first story, even when
+    // 2014 never placed its factory and the save is already past February.
+    small();
+    start(FEB,3);
+    reject_change(DROP_TURN,0);
+    CHECK(season_date(&day,MARCH) == SEASON_ENDED);
+    reload();
+    CHECK(season_date(&day,NEXT_FEB) == SEASON_STARTED && day.season.id == 4);
+    CHECK(!day.season.placed && day.season_kept.held == 1u<<3);
+    reload();
+    reject_change(DROP_TURN,0);
+    CHECK(season_date(&day,NEXT_MARCH) == SEASON_ENDED);
+    reload();
+    reject_change(DROP_TURN,0);
+    start(20290201,4);
+    reject_change(DROP_TURN,0);
 }
 
 static void sweethearts(void)

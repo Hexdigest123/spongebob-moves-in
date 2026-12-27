@@ -15,13 +15,16 @@
 
 // Test-only tables. Use an existing 2x3 kind to exercise a change of footprint.
 static const SeasonGoal place[] = {{.type=GOAL_PLACE}};
-#define SITE(date,kind) .name="Site", .resident=KRABS, .opens=date, .closes=date, .prop=kind, \
+#define SITE(date,kind,who) .name="Site", .resident=who, .opens=date, .closes=date, .prop=kind, \
                         .goals=place, .goal_count=1
+// A higher partner can open first if the lower one needs a different
+// resident (May) or a different window (October).
 const SeasonDef season_defs[SEASON_COUNT] = {
-    [SEASON_WINTER] = {SITE(101,BOTTLE_SHOOTER)},
-    [SEASON_CARNIVAL] = {SITE(201,FUN_FACTORY)},
-    [SEASON_GAMES] = {SITE(523,WORKSHOP), .fixed_site=true},
-    [SEASON_HALLOWEEN] = {SITE(1001,HOSPITAL)}
+    [SEASON_WINTER] = {SITE(101,BOTTLE_SHOOTER,KRABS), .turns=SEASON_HALLOWEEN},
+    [SEASON_CARNIVAL] = {SITE(201,FUN_FACTORY,KRABS)},
+    [SEASON_SWEETHEARTS] = {SITE(523,FUN_FACTORY,SANDY), .turns=SEASON_GAMES},
+    [SEASON_GAMES] = {SITE(523,WORKSHOP,KRABS), .fixed_site=true, .turns=SEASON_SWEETHEARTS},
+    [SEASON_HALLOWEEN] = {SITE(1001,HOSPITAL,KRABS), .turns=SEASON_WINTER}
 };
 
 static Game game;
@@ -38,6 +41,7 @@ static void open_site(int date)
     game.day.kitchen.xp = 200000;
     game.day.sectors = 0xffff;
     CHECK(season_date(&game.day,date) == SEASON_STARTED);
+    CHECK(!game.day.season_kept.held && !game.day.season.placed && season_valid(&game.day));
     season_told(&game.day);
     game.city = city_import(&game.day,307);
     CHECK(game.city && city_attach(game.city,&game.day) && day_town(&game.day,&game.town));

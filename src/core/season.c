@@ -659,8 +659,11 @@ bool season_valid(const FirstDay *day)
     if (other) {
         bool taken = !def->prop || s->goal > site;
         if (((day->season_kept.held >> s->id) & 1u) != taken) return false;
-        // The second event can open only after the first took a turn.
-        if (!taken && other < s->id && !((day->season_kept.held >> other) & 1u)) return false;
+        // With identical entry rules, the earlier table would have won the
+        // scan in season_date unless it was still holding the previous turn.
+        const SeasonDef *first = &season_defs[other];
+        if (!taken && other < s->id && first->opens == def->opens && first->closes == def->closes &&
+            first->resident == def->resident && !((day->season_kept.held >> other) & 1u)) return false;
     }
     if (!s->placed ? s->x || s->y || s->loaded || s->loading :
         s->loaded < 0 || s->loaded > def->load_limit || s->loading < 0 || s->loading > load_ticks(def) ||
