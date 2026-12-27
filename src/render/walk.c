@@ -816,6 +816,7 @@ static Vector2 door_offset(int kind)
     case ROCKET: return threshold(kind,321,594,167,464); // Board via the deck below the raised hatch.
     case MUSEUM: return threshold(kind,670,756,476,647); // Top of the entrance ramp.
     case CHUM_BUCKET: return threshold(kind,280,502,200,469);
+    case FORT_SQUIDWARD: return threshold(kind,146,408,115,386);
     case WORKSHOP: return threshold(kind,338,393,262,347);
     case POLICE_STATION: return threshold(kind,446,438,354,374); // Top stair below the double doors.
     case JAIL: return threshold(kind,654,574,580,532); // Sill of the small entrance on the right.

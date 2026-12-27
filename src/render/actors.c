@@ -97,6 +97,23 @@ static bool socket(const RigData *r, int index, const char *bone)
     return index < r->vertices && r->points[index].joints[0] == rig_joint(r,bone);
 }
 
+static Vector3 vertex(const RigVertex *v, const RigMatrix *pose);
+
+static Rectangle release_box(const RigData *r, int who)
+{
+    const RigMatrix *pose = r->clips[0].frames+snow_release(who)*r->bones;
+    float l = INFINITY, t = INFINITY, b = -INFINITY, right = -INFINITY;
+    for (int i = 0; i < r->vertices; ++i) {
+        Vector3 p = vertex(&r->points[i],pose);
+        float x = p.x*cast_info[who].scale, y = (cast_info[who].floor-p.y)*cast_info[who].scale;
+        l = fminf(l,x);
+        t = fminf(t,y);
+        right = fmaxf(right,x);
+        b = fmaxf(b,y);
+    }
+    return (Rectangle){l,t,right-l,b-t};
+}
+
 bool cast_init(Cast *cast)
 {
     for (int i = 0; i < RESIDENT_COUNT; ++i) {
@@ -192,7 +209,10 @@ bool cast_init(Cast *cast)
     cast->resolve = LoadShaderFromMemory(NULL,resolve);
     cast->sheet = LoadRenderTexture(SIDE*COLS,SIDE*((SHEET_CELLS+COLS-1)/COLS));
     if (!IsRenderTextureValid(cast->sheet) || !IsShaderValid(cast->cutout) ||
-        !IsShaderValid(cast->resolve) || !fur_init(cast) || !rides_init(cast) || !winter_init(cast)) return false;
+        !IsShaderValid(cast->resolve) || !fur_init(cast) || !rides_init(cast) || !winter_init(cast) ||
+        !snow_init(cast)) return false;
+    for (int i = 0; i < RESIDENT_COUNT; ++i)
+        if (snow_thrower(i)) cast->release[i] = release_box(&cast->throw_rig[i],i);
     SetTextureFilter(cast->sheet.texture,TEXTURE_FILTER_BILINEAR);
     return true;
 }
@@ -223,6 +243,7 @@ void cast_free(Cast *cast)
     if (cast->sheet.id) UnloadRenderTexture(cast->sheet);
     rides_free(cast);
     winter_free(cast);
+    snow_free(cast);
     if (cast->cutout.id) UnloadShader(cast->cutout);
     if (cast->resolve.id) UnloadShader(cast->resolve);
     if (cast->fur.id) UnloadShader(cast->fur);
@@ -248,6 +269,7 @@ void animate_steps(Game *g, int ticks)
             gait->weight = fminf(1,fmaxf(0,gait->weight+(walking ? .22f : -.16f)));
         }
         winter_step(&g->winter);
+        snow_step(g);
     }
 }
 
@@ -417,8 +439,6 @@ float lagoon_position(const Game *g, bool *left, float *stride)
     return x;
 }
 
-static Vector3 vertex(const RigVertex *v, const RigMatrix *pose);
-
 // Aim the painted pincer openings or glove centers at the shaft, then
 // return the shaft center in the same model space.
 static Vector2 press(const RigData *r, RigMatrix *pose, bool sandy, float now)
@@ -541,8 +561,59 @@ static bool wand_ride(const Game *g)
     return bubble_rider(g,g->encounters.rider-1);
 }
 
-static bool perform(const Game *g, int slot, int who, const RigData *r, const RigData *meal, RigMatrix *bones)
+// The snow rig has the same body joints, followed by its own tiny prop.
+static void snow_pose(const Game *g, int who, const RigData *r, const RigData *snow, RigMatrix *bones)
 {
+    const Thrower *t = &g->snowballs.throwers[who];
+    float alpha = g->clock.remainder;
+    rig_sample(r,IDLE,g->clock.ticks%36000+alpha+who*11,bones);
+    // Center only the idle pose we ease into. Keep the snow clip's full leap.
+    if (who == PLANKTON) center_plankton(r,bones);
+    if (t->frame) {
+        float frame = t->frame-1+alpha;
+        RigMatrix take[48];
+        rig_sample(snow,0,frame,take);
+        float weight = hold(frame,-1,3,snow->clips[0].count-4,snow->clips[0].count);
+        int prop = snow->bones-1;
+        bones[prop] = take[prop];
+        blend(snow,bones,take,weight);
+        // A collapsed matrix on the next frame means release. Hold the full ball
+        // for the last fraction of a tick instead of interpolating it to zero.
+        if (t->frame == snow_release(who)+1)
+            bones[prop] = snow->clips[0].frames[(t->frame-1)*snow->bones+prop];
+        return;
+    }
+    rig_mood(g,who,r,bones);
+    float duck = snow_duck(g,who);
+    if (duck > 0) {
+        RigMatrix crouch[48];
+        rig_sample(snow,0,12,crouch);
+        bones[snow->bones-1] = (RigMatrix){0};
+        blend(snow,bones,crouch,duck);
+    }
+    float hit = t->struck ? t->struck+alpha : 0;
+    float cheer = t->cheer ? t->cheer+alpha : 0;
+    float roll = -.22f*pulse(hit,5,5,13)+.14f*sinf(hit*1.17f)*hold(hit,38,47,63,76);
+    float hop = .48f*fabsf(sinf(cheer*PI/16))*hold(cheer,4,12,33,45);
+    float c = cosf(roll), s = sinf(roll);
+    for (int i = 0; i < r->bones; ++i) {
+        RigMatrix *m = &bones[i];
+        for (int j = 0; j < 4; ++j) {
+            float x = m->m[0][j], y = m->m[1][j];
+            m->m[0][j] = c*x+s*y;
+            m->m[1][j] = c*y-s*x;
+        }
+        m->m[1][3] += hop;
+    }
+}
+
+static bool perform(const Game *g, int slot, int who, const RigData *r, const RigData *meal,
+                    const RigData *snow, RigMatrix *bones)
+{
+    if (snow) {
+        snow_pose(g,who,r,snow,bones);
+        return false;
+    }
     float alpha = g->clock.remainder;
     float now = (float)(g->clock.ticks % 36000)+alpha;
     bool outside = g->day.work[who].phase == WORK_OUTSIDE;
@@ -1280,9 +1351,10 @@ static void render_slot(const Art *art, const Game *g, int slot)
     bool talk = slot == ALLOWANCE_PEARL || slot == ALLOWANCE_KRABS;
     AllowanceFace face = {0};
     Vector2 bar = {0};
+    const RigData *snow = slot == who && snow_busy(g,who) ? &cast->throw_rig[who] : NULL;
     if (lifting) bar = press(r,pose,who == SANDY,g->clock.ticks%36000+g->clock.remainder);
     else if (talk) face = rig_allowance(r,pose,who,g->allowance_line,allowance_frame(g));
-    else props = perform(g,slot,who,r,dress.meal,pose);
+    else props = perform(g,slot,who,r,dress.meal,snow,pose);
     // The head guard takes the place of a hat.
     if (props && who == SPONGEBOB && dress.hat) dress.vertices = 0;
     bool grin = dress.grin.id && shave(r,pose);
@@ -1318,6 +1390,15 @@ static void render_slot(const Art *art, const Game *g, int slot)
     int cell = sheet_cell(slot);
     float center = (cell%COLS*CELL+CELL*.5f)*SS;
     float x = center, y = (cell/COLS*CELL+BASE)*SS;
+    if (slot == who) {
+        // Plankton reaches 122 px high; Patrick's star swings out to x=84.
+        // Keep the entire take and undo the sheet offset in draw_cell().
+        Vector2 offset = {snow && who == PATRICK && dress.vertices ? -14 : 0,
+                          snow && who == PLANKTON ? 8 : 0};
+        cast->snow_offset[who] = offset;
+        x += SS*offset.x;
+        y += SS*offset.y;
+    }
     float width = who == OFFICER_SHORT ? 1.24f : 1;
     if (is_officer(who)) x += .25f*SS*scale;
     if (slot == PREVIEW_JOB && who == MAN_RAY) {
@@ -1342,7 +1423,7 @@ static void render_slot(const Art *art, const Game *g, int slot)
     // The clips were drawn on level ground. Tilt the path of the ankles
     // toward the far or near end of the isometric tile. Fade the correction
     // up the shin so it doesn't roll the shoulders or shear the face.
-    bool walking = !receiving && slot < RESIDENT_COUNT && g->panel != DESTINATION_PANEL &&
+    bool walking = !snow && !receiving && slot < RESIDENT_COUNT && g->panel != DESTINATION_PANEL &&
                    !((who == SPONGEBOB || who == PEARL || who == GENE || who == MAN_RAY || dress.meal) &&
                      g->meals[who].left) &&
                    !(is_bot(who) && (props || g->meals[who].left)) &&
@@ -1527,6 +1608,19 @@ static void render_slot(const Art *art, const Game *g, int slot)
     if (dress.vertices)
         triangles(dress.rig,points+r->vertices-dress.vertex,dress.first,dress.end,dress.sheet,false);
     if (grin) santa_grin(dress.grin,&pose[rig_joint(r,"BN_HEAD")],x,y+scale*SS*floor,scale*SS);
+    if (snow && g->snowballs.throwers[who].frame && g->snowballs.throwers[who].frame <= snow_release(who)+1) {
+        Vector3 ball[5];
+        for (int j = 0; j < snow->vertices; ++j) {
+            Vector3 p = vertex(&snow->points[j],pose);
+            ball[j] = (Vector3){x+SS*scale*p.x,y-SS*scale*(p.y-floor),-.5f+.09f*p.z};
+        }
+        triangles(snow,ball,0,snow->triangles,cast->wand,false);
+    }
+    if (snow && g->winter.snow && g->snowballs.throwers[who].struck) {
+        EndShaderMode();
+        draw_struck(&g->snowballs.throwers[who],(Vector2){x,y},cast_info[who].height,SS);
+        BeginShaderMode(cast->cutout);
+    }
     if (who == GENE) {
         CriticPose notes = critic_pose(g,slot);
         Vector3 grip = points[GENE_FAR_FIN];
@@ -1795,6 +1889,7 @@ void pose_actors(const Game *g, const Art *art)
     end_sheet();
     pose_rides(g,art);
     pose_winter(g,art);
+    pose_snowballs(g,art);
 }
 
 static void draw_cell(const Art *art, int slot, Rectangle box, bool left, Color tint, bool fur)
@@ -1805,6 +1900,11 @@ static void draw_cell(const Art *art, int slot, Rectangle box, bool left, Color 
     int cell = slot == PEARL && !left ? PEARL_RIGHT : sheet_cell(slot);
     Rectangle src = {cell%COLS*SIDE, sheet.height-(cell/COLS+1)*SIDE, left ? -SIDE : SIDE, -SIDE};
     Rectangle dest = {box.x+box.width*.5f-CELL*z*.5f,box.y+box.height-BASE*z,CELL*z,CELL*z};
+    if (slot < RESIDENT_COUNT) {
+        Vector2 shift = art->cast->snow_offset[slot];
+        dest.x -= (left ? -1 : 1)*shift.x*z;
+        dest.y -= shift.y*z;
+    }
     if (fur) fur_sprite(art->cast,who,sheet,src,dest,(Vector2){0},0,tint,(Vector2){CELL,CELL},true);
     else DrawTexturePro(sheet,src,dest,(Vector2){0},0,tint);
 }

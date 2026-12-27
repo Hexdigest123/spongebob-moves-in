@@ -63,6 +63,7 @@ static Placement place_object(const Game *game, const Art *art, Object obj, int 
         p.dst.y -= lift;
         p.dst.height += lift;
     }
+    p.dst = snow_shake(game,obj.kind,p.dst);
     return p;
 }
 
@@ -1437,6 +1438,12 @@ void draw_light_blockers(const Game *g, const Art *art, Rectangle box, int index
         return;
     }
     const Town *town = &g->town;
+    if (index >= 0) {
+        Object o = town->objects[index];
+        int facing = town->flipped[index];
+        Rectangle b = object_box(g,art,o,facing);
+        draw_house_snow(art,o.kind,facing,animated_box(g,o.kind,facing,b));
+    }
     float z = zoom_scale(g->camera.zoom);
     DepthKey dome = index < 0 ? (DepthKey){0} : depth_key(town,index);
     float base = index < 0 ? -INFINITY : depth_screen(g->camera,dome.depth);
@@ -1605,6 +1612,7 @@ void draw_town(const Game *game, const Art *art)
     }
 
     bool drawn[WALKERS] = {false};
+    unsigned snow = snow_ahead(game,-INFINITY);
     Vector2 sign;
     bool sign_pending = quiet_sign_base(game,&sign);
     const Strip strip = boardwalk_state(game);
@@ -1630,6 +1638,11 @@ void draw_town(const Game *game, const Art *art)
             sign_pending = false;
         }
         residents(game, art, base, drawn);
+        if (snow) {
+            unsigned nearer = snow_ahead(game,base);
+            draw_snowballs(game,art,snow & ~nearer);
+            snow = nearer;
+        }
         if (solid) {
             draw_clutter(game,art,&strip,clutter[piece++]);
             continue;
@@ -1672,6 +1685,7 @@ void draw_town(const Game *game, const Art *art)
         if (o.kind == GOO_SIGN) sign_walk(game,art,p.ground,true);
         bool cooking = grill_cooking(game,o.kind);
         draw_object(game,art,tex,o.kind,flipped,box,tint,cooking);
+        if (index != game->moving) draw_house_snow(art,o.kind,flipped,box);
         ShopBadge badge = shop_badge(game,o.kind,box,flipped,NULL,false);
         draw_shop_badge(game,art,badge,tint,false);
         if (index != game->moving && o.kind == ROCKET) rocket_smoke(game,flipped,box);
@@ -1717,6 +1731,7 @@ void draw_town(const Game *game, const Art *art)
     // Interactive poses still come in front of buildings, but light the
     // whole performance together, including food, costumes, nets and pets.
     residents(game, art, INFINITY, drawn);
+    draw_snowballs(game,art,snow);
     if (game->day.work[SANDY].phase == WORK_SPAR) draw_sparring(game,art);
     draw_encounter_props(game,art);
     // Follow and Find keep one target above even a dense block of towers.

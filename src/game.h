@@ -8,6 +8,7 @@
 #include "render/jellies.h"
 #include "render/encounters.h"
 #include "render/winter.h"
+#include "render/snowball.h"
 #include "core/city.h"
 #include "core/housing.h"
 #include "core/branches.h"
@@ -270,6 +271,7 @@ typedef struct {
     CoinDash coin;
     GaryState gary;
     Winter winter; // Filled by the winter event, drawn in Story towns only.
+    Snowballs snowballs;
     int companion; // Selected leash outing.
     float jelly_side; // Smoothly swing the tethered jellyfish through turns.
     bool jelly_tethered;
@@ -552,6 +554,16 @@ void draw_meal(const Game *g, const Art *art, int who, Rectangle body);
 void draw_receiving(const Game *g, const Art *art, int who, Rectangle body);
 void draw_celebration(const Game *g, const Art *art, int who, Rectangle body, Color tint);
 void animate_steps(Game *g, int ticks);
+void snow_step(Game *g);
+bool snow_busy(const Game *g, int who);
+float snow_spot_cost(const Game *g, int kind, Cell c);
+void pose_snowballs(const Game *g, const Art *art);
+Rectangle snow_shake(const Game *g, int kind, Rectangle box);
+void draw_house_snow(const Art *art, int kind, int facing, Rectangle box);
+unsigned snow_ahead(const Game *g, float depth);
+void draw_snowballs(const Game *g, const Art *art, unsigned mask);
+float snow_duck(const Game *g, int who);
+void draw_struck(const Thrower *t, Vector2 foot, float height, float scale);
 void rig_mood(const Game *g, int who, const RigData *rig, RigMatrix *pose);
 void rig_cook(const RigData *rig, RigMatrix *pose, int who, float frame);
 static inline float chef_frame(const Game *g, int who)

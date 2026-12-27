@@ -111,6 +111,13 @@ enum { PANES = 9 };
 static const Pane panes[KIND_COUNT][PANES] = {
     [PINEAPPLE]      = {{91,134,13,7}},
     [MOAI]           = {{143,134,7,9},{196,115,7,9}},
+    [FORT_SQUIDWARD] = {{50,75,5,4.7f},{104,80,5.5f,4.5f},{157,75,5,4.7f}},
+    [SILVER_TREE]    = {{97,26,32,21,BAUBLE_GOLD},{84,85,12,8,BAUBLE_RED},{134,94,12,8,BAUBLE_GOLD},
+                        {65,130,12,8,BAUBLE_GOLD},{113,126,12,8,BAUBLE_RED},{172,133,12,8,BAUBLE_RED},
+                        {44,173,12,8,BAUBLE_RED},{124,166,12,8,BAUBLE_GOLD},{184,177,12,8,BAUBLE_GOLD}},
+    [PINK_CORAL_TREE]= {{35,13,16,9,BAUBLE_GOLD},{90,35,13,7,BAUBLE_GOLD},{128,65,13,7,BAUBLE_GOLD},
+                        {103,89,13,8,BAUBLE_GOLD},{120,115,14,7,BAUBLE_GOLD},{165,138,20,11,BAUBLE_GOLD},
+                        {102,165,18,10,BAUBLE_GOLD},{42,181,20,11,BAUBLE_GOLD},{118,184,14,8,BAUBLE_GOLD}},
     [TREEDOME]       = {{171,180,13,22}},
     [ANCHOR_HOME]    = {{58,202,7,9},{127,135,7,9},{122,181,4,5}},
     [PUFF_HOME]      = {{106,88,5,8}},
@@ -244,6 +251,9 @@ static Image glass_mask(int kind, Image source, const Pane *row)
                 if (kind == ROCKET) strength = smooth((c.g-c.r-30.f)/50)*smooth((c.b-115.f)/60);
                 if (p.color.a) strength = smooth((fmaxf(c.r,fmaxf(c.g,c.b))-80)/110);
                 if (kind == LAWN_REINDEER) strength = smooth((c.g-104.f)/66); // Not the brown coat.
+                if (kind == PINK_CORAL_TREE) strength = smooth((c.g-120.f)/88);
+                if (kind == SILVER_TREE) strength *= smooth((c.r-c.b-25.f)/70);
+                if (kind == FORT_SQUIDWARD) strength = smooth((c.b-c.r-68.f)/32)*smooth((c.g-112.f)/48);
                 if (!strength) continue;
                 float u = fabsf((x+.5f)*sx-p.x)/rx, v = fabsf((y+.5f)*sy-p.y)/ry;
                 bool rounded = !lamp && kind != KRUSTY_KRAB && kind != BAKERY && kind != TREEDOME;
@@ -381,6 +391,7 @@ static void pane_tint(const Art *art, int kind, Rectangle box, Color color, floa
 // Where light falls across the threshold, on the same grid as the glass.
 static const Vector2 thresholds[KIND_COUNT] = {
     [PINEAPPLE]={163,213}, [MOAI]={174,203}, [TREEDOME]={179,196},
+    [FORT_SQUIDWARD]={173,208},
     [ANCHOR_HOME]={122,195}, [PUFF_HOME]={105,156}, [CONE_HOME]={179,207},
     [TOWER_HOME]={166,211}, [KRUSTY_KRAB]={149,184}, [SEED_SHOP]={144,165},
     [BAKERY]={146,198}, [CHUM_BUCKET]={160,207}, [FLOWER_SHOP]={180,166},
@@ -395,6 +406,15 @@ static const Vector2 thresholds[KIND_COUNT] = {
     [CIVILIAN_TERRACE]={169,204}, [CIVILIAN_PIER]={150,189},
     [WORKSHOP]={171,194}, [KELPSHAKE]={169,205}, [PERFUME_SHOP]={154,205}
 };
+
+Vector2 snow_threshold(int kind, int facing)
+{
+    // The Rock opens along its lower lip. On a rear elevation the entrance
+    // is out of sight, so let snow build up at the base of the wall.
+    if (kind == ROCK_HOME) return (Vector2){110,200};
+    if (facing & 2) return (Vector2){110,208};
+    return thresholds[kind];
+}
 
 typedef struct { CityId id; bool site; } LightAddress;
 
@@ -542,7 +562,8 @@ static size_t ride_ahead(const Game *g, HomeView homes, Sprite s)
 
 // The bright part of a pool lands on the ground, behind the moving figures
 // and buildings. A separate, weaker wash can fall across their surfaces.
-static void mask_light(const Game *g, const Art *art, Rectangle box, int index, HomeView homes, size_t ride)
+static void mask_light(const Game *g, const Art *art, Rectangle box, int index, HomeView homes,
+                       size_t ride, unsigned snow)
 {
     rlDrawRenderBatchActive();
     rlColorMask(false,false,false,false);
@@ -551,6 +572,7 @@ static void mask_light(const Game *g, const Art *art, Rectangle box, int index, 
     BeginShaderMode(art->cast->cutout);
     rlPushMatrix();
     rlTranslatef(0,0,.5f);
+    draw_snowballs(g,art,snow);
     draw_light_blockers(g,art,box,index);
     float m = 24*zoom_scale(g->camera.zoom);
     draw_home_blockers(g,art,homes,(Rectangle){box.x-m,box.y-m,box.width+2*m,box.height+2*m},index);
@@ -574,7 +596,8 @@ static void draw_treedome(const Game *g, const Art *art, const LightScene *scene
     Texture2D tex = (s.facing & 2) ? art->rear_glass[TREEDOME] : art->glass[TREEDOME];
     Rectangle b = s.box;
     if (!tex.id || !CheckCollisionRecs(b,view_bounds())) return;
-    if (!s.preview) mask_light(g,art,b,s.town_index,scene->homes,scene->homes.count);
+    if (!s.preview) mask_light(g,art,b,s.town_index,scene->homes,scene->homes.count,
+                               snow_ahead(g,depth_screen(g->camera,s.depth)));
     Rectangle src = {0,0,(s.facing & 1) ? -tex.width : tex.width,tex.height};
     DrawTexturePro(tex,src,b,(Vector2){0},0,Fade(WHITE,brightness));
     if (!s.preview) unmask_light();
@@ -627,7 +650,8 @@ static float pool_radius(int k, float z)
     case JACK_LANTERN: return 116*z;
     case TWIN_LIGHT: return 198*z;
     case TIKI_TORCH: case LANTERN: return 146*z;
-    case HOLIDAY_TREE: case GARLAND_POLE: case SNOW_GLOBE: return 88*z;
+    case HOLIDAY_TREE: case GARLAND_POLE: case SNOW_GLOBE:
+    case PINK_CORAL_TREE: case SILVER_TREE: return 88*z;
     case LAWN_REINDEER: return 60*z;
     default: return z*(light_type(k) >= 0 ? 172 : fminf(188,108+.38f*catalog[k].width));
     }
@@ -887,7 +911,7 @@ void draw_scene_lighting(const Game *g, const Art *art, HomeView homes)
         for (int i = 0; i < scene.count; ++i) {
             if (!outing_lot(g,scene.lots[i])) continue;
             size_t ride = ride_ahead(g,homes,scene.lots[i]);
-            if (ride < homes.count) mask_light(g,art,view_bounds(),MASK_FOREGROUND,homes,ride);
+            if (ride < homes.count) mask_light(g,art,view_bounds(),MASK_FOREGROUND,homes,ride,0);
             outing_bulbs(g,art,&scene,scene.lots[i],time);
             if (ride < homes.count) unmask_light();
         }
@@ -898,7 +922,8 @@ void draw_scene_lighting(const Game *g, const Art *art, HomeView homes)
     while (first < count && !source_sprite(&scene,first,&s)) ++first;
     if (first == count) return;
     Rectangle view = view_bounds();
-    mask_light(g,art,view,MASK_STREET,homes,homes.count);
+    unsigned flying = snow_ahead(g,-INFINITY);
+    mask_light(g,art,view,MASK_STREET,homes,homes.count,flying);
     rlSetBlendFactorsSeparate(RL_ONE_MINUS_DST_COLOR,RL_ONE_MINUS_SRC_ALPHA,RL_ZERO,RL_ONE,
                               RL_FUNC_ADD,RL_FUNC_ADD);
     BeginBlendMode(BLEND_CUSTOM_SEPARATE);
@@ -906,16 +931,29 @@ void draw_scene_lighting(const Game *g, const Art *art, HomeView homes)
         if (source_sprite(&scene,i,&s)) illuminate(g,art,&scene,s,night,z,time,GROUND_LIGHT);
     EndBlendMode();
     unmask_light();
-    // Reuse a single foreground cutout across panes. Only a building behind
-    // a ride adds to it. The Treedome's full garden exposure needs its own
-    // depth-ordered blocker pass.
+    // Reuse a foreground cutout while the rides and snow in front are the
+    // same. A snowy wall and the Treedome each need their own cutout.
     const size_t none = SIZE_MAX;
     size_t masked = none;
+    unsigned previous = 0;
     for (size_t i = first; i < count; ++i) {
         if (!source_sprite(&scene,i,&s) || s.preview || !CheckCollisionRecs(view,s.box)) continue;
         size_t mask = g->mode == STORY && s.kind != TREEDOME ? ride_ahead(g,homes,s) : none;
-        if (mask != masked && masked != none) unmask_light();
-        if (mask != masked && mask != none) mask_light(g,art,view,MASK_FOREGROUND,homes,mask);
+        unsigned snow = flying && s.kind != TREEDOME ? snow_ahead(g,depth_screen(g->camera,s.depth)) : 0;
+        int house = snow_house(s.kind);
+        if (house >= 0 && art->cast && art->cast->snow_visible[house] && s.town_index >= 0) {
+            if (masked != none) unmask_light();
+            masked = none;
+            mask_light(g,art,s.box,s.town_index,homes,homes.count,snow);
+            illuminate(g,art,&scene,s,night,z,time,LIT_GLASS);
+            unmask_light();
+            continue;
+        }
+        if (mask != masked || snow != previous) {
+            if (masked != none) unmask_light();
+            if (mask != none) mask_light(g,art,view,MASK_FOREGROUND,homes,mask,snow);
+        }
+        previous = snow;
         masked = mask;
         if (s.address.site && i >= (size_t)scene.count)
             site_ink(g,art,&scene,s,homes.items[i-scene.count],night);

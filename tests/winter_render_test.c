@@ -406,7 +406,8 @@ static Vector2 show_piece(int kind, int facing, int zoom)
 static void in_order(void)
 {
     static const int kinds[] = {HOLIDAY_TREE,NUTCRACKER_1,NUTCRACKER_2,CANDY_ARCH,GARLAND_POLE,LAWN_REINDEER,
-                                SNOW_GLOBE,GIFT_STACK_2,GIFT_STACK_3,SNOW_SNORKELER,SANTA_TRAP,BOTTLE_SHOOTER};
+                                SNOW_GLOBE,GIFT_STACK_2,GIFT_STACK_3,SNOW_SNORKELER,SANTA_TRAP,BOTTLE_SHOOTER,
+                                FORT_SQUIDWARD,PINK_CORAL_TREE,SILVER_TREE};
     for (int k = 0; k < (int)(sizeof kinds/sizeof *kinds); ++k)
         for (int facing = 0; facing <= catalog_flippable(kinds[k]); ++facing)
             for (int stan = 0; stan < 2; ++stan)
@@ -415,6 +416,9 @@ static void in_order(void)
                     Vector2 at = show_piece(kinds[k],facing,ZOOM_HOME);
                     Footprint f = town_footprint(&game.town,footprints,subject);
                     float x = at.x+(front ? .5f : -.5f)*f.w, y = at.y+(front ? .5f : -.5f)*f.h;
+                    // The Fort hides the whole figure down its center line.
+                    // Straddle the right edge, keeping the same street depth.
+                    if (kinds[k] == FORT_SQUIDWARD) { x += .5f; y -= .5f; }
                     figure = stan ? -1 : SPONGEBOB;
                     if (stan) put_stan(x,y);
                     else put(SPONGEBOB,x,y);
@@ -425,7 +429,7 @@ static void in_order(void)
                     Image alone = shot();
                     long size, changed = changed_inside(mask,both,alone,&size);
                     CHECK(size > 150 && !changed);
-                    CHECK(compare(both,alone,20) > 60); // They do overlap.
+                    CHECK(compare(both,alone,20) > 60); // The farther one still peeks out.
                     UnloadImage(both);
                     UnloadImage(alone);
                     UnloadImage(mask);
@@ -435,15 +439,18 @@ static void in_order(void)
 // A click lands on what is painted there, in either facing.
 static void clicks(void)
 {
-    for (int kind = WINTER_PLANT_2; kind <= BOTTLE_SHOOTER; ++kind)
+    for (int kind = WINTER_PLANT_2; kind <= SILVER_TREE; ++kind)
         for (int facing = 0; facing <= catalog_flippable(kind); ++facing) {
             empty_stage();
             show_piece(kind,facing,ZOOM_MAX);
+            Rectangle box = object_box(&game,&art,game.town.objects[subject],facing);
             Image mask = cover(draw_subject);
             const Color *m = mask.data;
             long hits = 0;
             for (int y = 4; y < mask.height-4; y += 3)
                 for (int x = 4; x < mask.width-4; x += 3) {
+                    // The picking mask is the still. Skip the moving cloud and flakes.
+                    if (kind == FORT_SQUIDWARD && y < box.y+.24f*box.height) continue;
                     int around = 0; // Leave the rim to rounding.
                     for (int i = 0; i < 49; ++i) around += m[(y+i/7-3)*mask.width+x+i%7-3].a;
                     if (around && around != 49*OPAQUE) continue;
@@ -501,10 +508,12 @@ static void lights(void)
 {
     // The first and the last light of each picture, as a check on all between them.
     static const struct { int kind; float top, bottom; } lit[] = {
-        {HOLIDAY_TREE,.12f,.88f}, {GARLAND_POLE,.24f,.72f}, {LAWN_REINDEER,.56f,.66f}, {SNOW_GLOBE,.36f,.6f}
+        {HOLIDAY_TREE,.12f,.88f}, {GARLAND_POLE,.24f,.72f}, {LAWN_REINDEER,.56f,.66f}, {SNOW_GLOBE,.36f,.6f},
+        {FORT_SQUIDWARD,.35f,.37f}, {PINK_CORAL_TREE,.10f,.81f}, {SILVER_TREE,.10f,.79f}
     };
-    for (int i = 0; i < 4; ++i)
-        for (int facing = 0; facing < 2; ++facing) {
+    const int count = sizeof lit/sizeof *lit;
+    for (int i = 0; i < count; ++i)
+        for (int facing = 0; facing <= catalog_flippable(lit[i].kind); ++facing) {
             empty_stage();
             show_piece(lit[i].kind,facing,ZOOM_MAX);
             CHECK(!lit_rows(lit[i].kind).y); // Not in daylight.
@@ -512,9 +521,9 @@ static void lights(void)
             Vector2 rows = lit_rows(lit[i].kind);
             CHECK(rows.x < lit[i].top && rows.y > lit[i].bottom);
         }
-    for (int kind = WINTER_PLANT_2; kind <= BOTTLE_SHOOTER; ++kind) {
+    for (int kind = WINTER_PLANT_2; kind <= SILVER_TREE; ++kind) {
         bool lamp = false;
-        for (int i = 0; i < 4; ++i) lamp |= lit[i].kind == kind;
+        for (int i = 0; i < count; ++i) lamp |= lit[i].kind == kind;
         CHECK((art.glass[kind].id > 0) == lamp);
     }
 }
@@ -696,16 +705,17 @@ static void keep(Image image, const char *folder, const char *name)
     UnloadImage(image);
 }
 
-// One piece on open sand at 200%, cut out around its feet. No kind is Stan.
+// One piece at 200% (62.5% for the tall Fort). No kind is Stan.
 enum { CUT_W = 200, CUT_H = 224, CUT_FOOT = 48 };
 static void cut_out(Image *sheet, int kind, int sky, float x, float y)
 {
     empty_stage();
     Vector2 at = {23,23};
-    if (kind >= 0) at = show_piece(kind,0,ZOOM_MAX);
+    int zoom = kind == FORT_SQUIDWARD ? ZOOM_MIN : ZOOM_MAX;
+    if (kind >= 0) at = show_piece(kind,0,zoom);
     else put_stan(at.x,at.y);
     game.sky_ticks = sky;
-    look(at.x,at.y,ZOOM_MAX);
+    look(at.x,at.y,zoom);
     Image image = shot();
     ImageDrawImageRec(sheet,image,(Rectangle){.5f*(VIEW_W-CUT_W),.5f*VIEW_H+CUT_FOOT-CUT_H,CUT_W,CUT_H},
                       (Vector2){x,y},WHITE);
