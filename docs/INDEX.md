@@ -1481,7 +1481,7 @@ open its Expansion page and use Back to return to Gifts.
 |---|---|---|
 | Sites, production and saved gifts | `src/core/{branches.h,branches.c,branch_jobs.c,day.h,gifts.c,city_save.c}`, `tests/{branches,counter_save}_test.c` | Open the second Flower Shop before placing a pot. Verify that only a town with a pot can have a paid bouquet job. Preserve the slots at each shop and the two shared gift histories. |
 | Navigation and gift controls | `src/{game.h,story.c,restaurant.c,city_menu.c,platform/input.c}`, `src/ui/{city,menus,neighborhood,production,recipes,tasks,wishes}.c`, `src/ui/widgets.h` | Build → Gifts links to each branch by address. Manage pots returns to the selected address. `ui_producer_target` locates the next pickup or available shop. Add slot checks the shop and count. A changed finish price cancels the payment. |
-| Address signs and pickup bubbles | `src/render/{town.c,homes.h,lighting.c}`, `src/pickups.h`, `src/ui/{pickups,activities}.c`, `tests/{branch_render,pantry}_test.c` | Four Flower Shop facings and two Perfume Shop facings. Seven slots use rows of four and three. Crowded pickups use a compact grid with staggered rows if needed. Check 424, 456, 498, 530, 572, 604, 646, 678, 720, 752, 794, 826, 868 and 900 pickups with an activity open and the last menu row before and after the discovery banner fades. |
+| Address signs and pickup bubbles | `src/render/{town.c,homes.h,lighting.c}`, `src/pickups.h`, `src/ui/{pickups,activities}.c`, `tests/{branch_render,pantry}_test.c` | Four Flower Shop facings and two Perfume Shop facings. Seven slots use rows of four and three. Crowded pickups use a compact grid with staggered rows if needed. Check 424, 456, 498, 530, 572, 604, 646, 678, 720, 752, 794, 826, 868, 900 and 942 pickups with an activity open and the last menu row before and after the discovery banner fades. |
 | Walkthroughs and controls | `tests/{city_menu,gifts,passport,station_audio}_test.c`, `docs/progression.html`, `packaging/controls.txt` | Check the two shop pairs in either order. Retrieve gifts, give them to their named recipients and verify the single reward and cooldown for each. |
 
 **Crowded activity rewards (HEX-593):** `src/ui/{activities,pickups}.c`,
@@ -1491,7 +1491,7 @@ Frame the worker's face in the reward bubble. Alternate row directions and
 center shorter rows to limit movement as residents enter and leave the view.
 Reserve ground finds, the discovery banner and the pinned activity menu.
 Check all five workers with ripe trees, full fruit storage and up to
-900 pickups. Slide the staggered grid a few pixels if a shop sign or menu
+942 pickups. Slide the staggered grid a few pixels if a shop sign or menu
 would hide a clearing reward. If that still leaves a shortage, reduce the
 gap between rows and columns and try shifting the tightest grid too.
 Skip square grids too small even without obstacles. Check each grid row
@@ -1522,9 +1522,14 @@ Keep the earlier geometry and banner sizes if the retry gains nothing.
 Only when the rectangular reservations leave a shortage, `round_plates`
 fits around the enamel corners and the KelpShake porthole, including both
 lights and its lower shadow. Keep the entire illuminated 2 reserved.
-`mixed_sweeps` tests the replacements and the fallback. `pickup_layout` passes
-both choices through `PickupHud` and `story_hud` to `fitted_toast` and
-`discovery` in `src/ui/{widgets.h,story.c,menus.c}`. The activity menu
+If that still falls short, `spread_pickups` runs once more with `rails`: it
+keeps the best street, `fill_rail` sweeps both rails around the painted
+outlines in `controls`, and `top_up` fills the widest gaps left in the
+street. Build then counts as its round outline. Update `controls` whenever a
+rail control moves or changes size. `rail_sweeps` checks this stage at four
+window shapes. `mixed_sweeps` tests the replacements and the fallback.
+`pickup_layout` passes both choices through `PickupHud` and `story_hud` to
+`fitted_toast` and `discovery` in `src/ui/{widgets.h,story.c,menus.c}`. The activity menu
 stays pinned; `panned_menu` replays a 646-pickup pan with ten moved shops.
 The targets stay in place as messages appear and fade. `edge_clearance`
 checks the hit circles, hover art and label bounds. `crowded_edges` checks
@@ -2109,6 +2114,7 @@ engineering writer refuses to replace Story files.
 | Land quotes and purchases | `src/core/{city.h,city.c,day.c,day.h}`, `src/{story.c,dialogue_lines.c,game.h,editor.c,platform/input.c}`, `src/ui/{menus,neighborhood,level,passport,tasks}.c`, `tests/{city,live_land,land_panel,progression,dialogue,day,story}_test.c`, `docs/progression.html`, `packaging/controls.txt` | HEX-587 · Opening purchase before the Pineapple, one-time award, stale quotes, migration and the price ceiling. The Bakery still gates the original neighbors. |
 | Versioned parcel terrain | `src/core/{terrain.h,terrain.c,city.c}`, `tests/{terrain,city}_test.c` | HEX-583 · Reserve space for a 3×5 or 5×3 shop and routes between the four edges. Sample from signed cells, version and town seed, then apply root edits. |
 | Signed map and seams | `CMakeLists.txt`, `src/render/{view.h,projection.c,landscape.c,scenery.h,town.c,lighting.c,school.c}`, `tests/{projection,landscape_city,outer_render}_test.c`, `src/ui/title.c` | HEX-580, HEX-587 · Camera-relative terrain, ownership boundaries, road joins, depth ordering, lighting and input over signed cells. |
+| Boardwalk planks, water and clutter | `src/render/{boardwalk.h,boardwalk.c,boardwalk_state.c,ground.h,landscape.c,art.h,sprites.c}`, `src/platform/loop.c`, `tests/boardwalk_render_test.c`, `assets/moves-in/shared/frames/terrainsheet/boardwalk_{sand,sand2,interior,interior2,water}{,_dark}.png`, `assets/moves-in/shared/frames/terrainsheet/boardwalk_edge_{corner,plain,post,post_sand}.png`, `CMakeLists.txt`, `docs/runtime-assets.tsv` | HEX-283 · Not in the game yet: `boardwalk_state.c` is a placeholder that reports no strip. Replace its two lookups with the City rules, then delete it. Planks and water draw between the landscape and its scenery. Clutter takes the path of the exterior plants. Geometry is built once per parcel column. Every motion of the water turns a whole number of times per hour, where its clock wraps. The CTest compares pictures in a hidden window and is skipped without a display. Review with `boardwalk_render_test --pictures FOLDER`, `--clip FOLDER`, `--measure` or `--time WIDTH HEIGHT`. |
 | Cross-boundary walking and camera follow | `src/render/{walk.h,walk.c,gary.c,bubble_ride.c,encounters.c}`, `src/{game.h,story.c,editor.h,editor.c,platform/input.c,platform/loop.c,ui/level.c,ui/story.c}`, `tests/{outer_walk,outer_companions,outer_story,camera_sim}_test.c`, `packaging/controls.txt` | HEX-580, HEX-581 · A long trip uses successive route segments and the current doorway. Only blocked time counts against the timeout. Camera tracking is independent of interaction focus. |
 | Street search | `src/core/city_route.{c,h}`, `tests/city_route_test.c` | HEX-580, HEX-581 · Use a permanent building ID or an exact cell. Expanded trips use A* with a lower bound for unavoidable sand. Classic roads retain their original ordering. The caller releases the hop list with `city_route_free`. |
 | Civilian House art and Sandbox | `assets/moves-in/shared/frames/building_accents/FishHouse3_LightBlue.png`, `assets/desktop/civilian-house-rear.{svg,png}`, `src/{catalog.h,catalog.c,ui/menus.c,render/sprites.c,render/lighting.c,render/walk.c}`, `src/core/city.c`, `tests/civilian_house_test.c`, `CMakeLists.txt`, `docs/runtime-assets.tsv` | HEX-574 · Use the complete supplied accent as the front. Export the rear SVG at 490×802 with rsvg-convert. The orange door sill is at (172,365) in the 245×401 front. |
@@ -2441,7 +2447,7 @@ product 14. `Resources.csv` lists kelp as non-consumable with Reward Gold 38.
 | Simulation and headless town model | `src/core/town.h`, `src/core/sim.c`, `src/core/grid.c` | HEX-2, HEX-59 |
 | Layout format, validation, atomic replacement and writable directory | `src/core/save.c`, `src/platform/storage.c`, `src/platform/storage.h` | HEX-59 |
 | Viewport, camera, projection and inverse grid coordinates | `src/render/view.h`, `src/render/projection.c` | HEX-6 |
-| Vertex-tinted sand, grain, ripples, parcel edges, 16 street masks and stable reef clusters | `src/render/landscape.c`, `src/catalog.h`, `src/catalog.c` | HEX-56, HEX-83, HEX-84 |
+| Vertex-tinted sand, grain, ripples, parcel edges, 16 street masks and stable reef clusters | `src/render/landscape.c`, `src/render/ground.h`, `src/catalog.h`, `src/catalog.c` | HEX-56, HEX-83, HEX-84 |
 | Sprites, depth, contact shadows, alpha picking, bubbles, outlines and previews | `src/render/town.c` | HEX-29 |
 | Stable kind IDs, seven Sandbox tabs, footprints, sprite anchors and initial lots | `src/catalog.h`, `src/catalog.c` | HEX-60, HEX-167, HEX-199 |
 | Runtime image paths, GPU resources, CPU masks and fonts | `src/render/art.h`, `src/render/sprites.c` | HEX-60 |
@@ -2455,12 +2461,12 @@ The sandbox’s editable 36×36 map starts with 40 objects and 133 street tiles.
 last three `catalog_item` pages are placeable. Scenery draws on unoccupied sand without
 claiming a plot. Append stable IDs rather than reordering saved kinds. CMake
 stages the PNG paths in the runtime tables plus `path0.png` through
-`path15.png` under `build/assets/`. Keep these paths literal and relative to
-`assets/moves-in/`. CMake stages the 25 file-backed effects, including
-`desktop/krabs-money.wav`, the supplied loops and voices, the Stadium Rave
-and Ticki tracks, and the clarinet phrase. The `desktop/` prefix resolves
-under `assets/` instead. The mixer generates the snore and two chirps.
-Run the catalog test from the build directory to verify
+`path15.png` and the 14 `boardwalk_*.png` tiles under `build/assets/`. Keep
+these paths literal and relative to `assets/moves-in/`. CMake stages the 25
+file-backed effects, including `desktop/krabs-money.wav`, the supplied loops
+and voices, the Stadium Rave and Ticki tracks, and the clarinet phrase. The
+`desktop/` prefix resolves under `assets/` instead. The mixer generates the
+snore and two chirps. Run the catalog test from the build directory to verify
 the staged files.
 
 **Sandbox controls:** drag the map or use WASD/arrows, scroll to zoom, Home to recenter.

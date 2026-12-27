@@ -59,11 +59,18 @@ typedef struct {
     int preview_actor;
 } Cast;
 
+// Boardwalk tiles from the shore to the outer edge, the same five on a locked
+// section, then the beams over the water.
+typedef enum {
+    PLANK_SHORE, PLANK_SHORE2, PLANK_INNER, PLANK_INNER2, PLANK_OUTER, PLANK_DARK,
+    BEAM_CORNER = 2*PLANK_DARK, BEAM_PLAIN, BEAM_POST, BEAM_POST_SHORE, BOARDWALK_TILES
+} BoardwalkTile;
+
 // The first four looks each have a sheet. The ten crowd sheets follow in look order.
 enum { STREET_FRED, STREET_YELLOW, STREET_SPOTTED, STREET_SALMON,
        STREET_CROWD, STREET_SHEET_COUNT = STREET_CROWD+10 };
 typedef struct {
-    Texture2D sand, outskirts, edge, corner, path[16];
+    Texture2D sand, outskirts, edge, corner, path[16], boardwalk[BOARDWALK_TILES];
     Texture2D civilians[STREET_SHEET_COUNT];
     unsigned char *civilian_masks[STREET_SHEET_COUNT]; // One hit bit per full-resolution pixel.
     Texture2D objects[KIND_COUNT], ui[UI_COUNT];
