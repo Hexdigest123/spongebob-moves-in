@@ -123,6 +123,13 @@ void story_camera(TownCamera *camera)
 static void home_spots(Game *g)
 {
     const Town *town = &g->town;
+    // Every resident tests the same building centers against many candidate cells.
+    Vector2 centers[MAX_OBJECTS];
+    for (int j = 0; j < town->count; ++j) {
+        Object o = town->objects[j];
+        Footprint f = town_footprint(town,footprints,j);
+        centers[j] = project(o.x+(f.w-1)*.5f,o.y+(f.h-1)*.5f);
+    }
     for (int who = 0; who < RESIDENT_COUNT; ++who) {
         if (!day_present(&g->day,who)) continue;
         int index = who == KRABS ? 0 : day_lot_index(&g->day,day_home_lot(who));
@@ -157,8 +164,7 @@ static void home_spots(Game *g)
                 }
                 for (int j = 0; j < town->count && score < best; ++j) {
                     Object o = town->objects[j];
-                    Footprint f = town_footprint(town,footprints,j);
-                    Vector2 q = project(o.x+(f.w-1)*.5f,o.y+(f.h-1)*.5f);
+                    Vector2 q = centers[j];
                     float height = o.kind == GARDEN ? 30 : 170;
                     if (fabsf(q.x-p.x) < catalog[o.kind].width*.5f+20 &&
                         q.y >= p.y && q.y-p.y < height) score += 80;
