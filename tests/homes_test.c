@@ -10,6 +10,7 @@
 #include "core/level.h"
 #include "core/outfits.h"
 #include "core/preferences.h"
+#include "core/prizes.h"
 #include "core/quests.h"
 #include "core/streets.h"
 #include "render/encounters.h"
@@ -78,6 +79,8 @@ static const struct { int who, food; unsigned weight; } wishes[] = {
 enum { WISHES = sizeof wishes/sizeof *wishes };
 
 static const char path[] = "homes-test.town1";
+// As in prizes_test.c, register a fixture decoration only in this test binary.
+const bool prize_kinds[MAX_KINDS] = {[BENCH]=true};
 
 static int build_time(int i) { return homes[i].build*MINUTE; }
 static int rent_time(int i) { return homes[i].rent_every*MINUTE; }
@@ -239,6 +242,8 @@ static bool same(const FirstDay *a, const FirstDay *b)
            !memcmp(&a->lagoon,&b->lagoon,sizeof a->lagoon) && !memcmp(&a->request,&b->request,sizeof a->request) &&
            !memcmp(&a->kitchen,&b->kitchen,sizeof a->kitchen) && a->outfits == b->outfits &&
            a->outfits_worn == b->outfits_worn && !memcmp(&a->critic,&b->critic,sizeof a->critic) &&
+           a->outfit_wishes == b->outfit_wishes && !memcmp(&a->tuxedo,&b->tuxedo,sizeof a->tuxedo) &&
+           !memcmp(a->prizes,b->prizes,sizeof a->prizes) &&
            a->fishing_done == b->fishing_done && day_population(a) == day_population(b);
 }
 
@@ -254,7 +259,7 @@ static void reload(FirstDay *d)
 {
     uint8_t before[DAY_SAVE_BYTES], after[DAY_SAVE_BYTES];
     size_t size = day_encode(d,before);
-    bool parts = placed(d) || d->outfits || d->critic.phase || d->critic.done;
+    bool parts = placed(d) || d->outfits || d->tuxedo.phase || d->critic.phase || d->critic.done || d->prizes[0].kind;
     CHECK(size && (memcmp(before,"BBF1",4) == 0) == parts);
     if (placed(d)) {
         int count;
@@ -682,7 +687,7 @@ static void old_bytes(void)
 
 static void format(FirstDay d)
 {
-    CHECK(DAY_PART_BYTES >= 8+4+16+24+8+RECORD*(RESIDENT_COUNT-KEVIN)+4);
+    CHECK(DAY_PART_BYTES == 8192 && DAY_PART_BYTES >= 16+5*8+12+8+16+4+256*20+RECORD*HOMES);
     Town t;
     CHECK(day_town(&d,&t));
     for (int i = 0; i < HOMES; ++i) {
@@ -966,6 +971,97 @@ static void turn(int lot, Cell at, int facing)
     CHECK(city_at(city,at) == (CityId)(256+lot) && day_lot_facing(&day,lot) == facing);
 }
 
+// Neither the school trip nor the builder can be validated until HOME is read.
+// The last lot is first a construction site and then the last pupil's home.
+static void all_parts(void)
+{
+    FirstDay d = full_town();
+    welcome(&d);
+    d.chum_made = d.chum_served = d.wishes[PLANKTON].served = 1;
+    d.lab_done = d.work_done[PLANKTON] = 1;
+    const int rest[] = {CHUMINATOR,WORKSHOP,GYM};
+    for (size_t i = 0; i < sizeof rest/sizeof *rest; ++i) {
+        Object o = spot(&d,rest[i],0);
+        add(&d,&o,1);
+    }
+    CHECK(day_welcome_gene(&d) && day_welcome_neptune(&d));
+    const int last = homes[HOMES-1].lot, pupil = homes[HOMES-1].who;
+    for (int i = 0; i < HOMES-1; ++i) {
+        Object site = spot(&d,homes[i].kind,0);
+        add(&d,&site,1);
+    }
+    Object site = spot(&d,lot_kinds[last],3);
+    CHECK(day_town(&d,&town) && day_begin_build(&d,&town,site,3) && day_send_builder(&d,last));
+    CHECK(day_tuxedo_start(&d) && day_work_enter(&d,SQUIDWARD));
+    CHECK(day_critic_start(&d) && day_critic_arrive(&d));
+    CHECK(day_job(&d,GENE).phase == WORK_OUTSIDE && day_job(&d,SQUIDWARD).phase == WORK_INSIDE);
+    CHECK(!day_work_start(&d,SQUIDWARD) && !day_work_start(&d,GENE));
+    CHECK(outfit_earn(&d,OUTFIT_ABRASIVE) && outfit_wear(&d,SPONGEBOB,OUTFIT_ABRASIVE));
+    for (int i = 0; i < 256; ++i) CHECK(prize_win(&d,BENCH));
+    CHECK(!prize_win(&d,BENCH) && prize_place(&d,&town,255,spot(&d,BENCH,0),0));
+    for (int stage = 0; stage < 3; ++stage) {
+        if (stage == 1) d.builder = last+1;
+        if (stage == 2) {
+            CHECK(day_build_step(&d,build_time(HOMES-1)) == lot_bit(last) && !d.builder);
+            CHECK(day_population(&d) == RESIDENT_COUNT);
+            CHECK(day_school_start(&d,FIELD_TRIP,resident_bit(KEVIN)|resident_bit(pupil)));
+        }
+        for (int extended = 0; extended <= 1; ++extended) {
+            d.outfit_wishes = extended ? (uint32_t)resident_bit(SPONGEBOB) : 0;
+            reload(&d);
+            uint8_t bytes[DAY_SAVE_BYTES];
+            size_t n = day_encode(&d,bytes);
+            CHECK(get32(bytes+4) == DAY_IMAGE_BYTES && !memcmp(bytes+8,"BBEF",4));
+            const char *tags[] = {"OUTF","TUXE","CRIT","PRIZ","HOME"};
+            const int lengths[] = {extended ? 12 : 8,8,16,5124,64*HOMES};
+            size_t start = 12+DAY_IMAGE_BYTES, at = start;
+            CHECK(get32(bytes+start-4) == 5);
+            for (int i = 0; i < 5; ++i) {
+                CHECK(!memcmp(bytes+at,tags[i],4) && get32(bytes+at+4) == (uint32_t)lengths[i]);
+                if (i == 3) CHECK(get32(bytes+at+8) == 256);
+                if (i == 4) CHECK(get32(bytes+at+8+RECORD*(HOMES-1)) == (uint32_t)pupil);
+                if (i) refuse_word(bytes,n,at,get32((const uint8_t *)tags[i-1]));
+                at += 8+lengths[i];
+            }
+            CHECK(n == at+4 && !day_decode(&(FirstDay){0},bytes+8,DAY_IMAGE_BYTES));
+            if (extended) {
+                refuse_word(bytes,n,start+16,0);
+                for (int i = 0; i < 32; ++i)
+                    if (i != SPONGEBOB) refuse_word(bytes,n,start+16,UINT32_C(1)<<i);
+                FirstDay change = d;
+                CHECK(outfit_wear(&change,SPONGEBOB,-1) && !change.outfit_wishes);
+                CHECK(day_encode(&change,bytes) == n-4);
+            }
+            settle(d);
+            turn(last,(Cell){-5,-5},3);
+            if (stage == 1) {
+                CHECK(day.builder == -last-1); // Moving the site sends Patrick back out.
+                day.builder = last+1;
+            }
+            resume("BBC3","BBF1");
+            CHECK(story == n && day.lots[last].x == -5 && day.lots[last].y == -5 && prize_count(&day,-1) == 256);
+            if (stage == 2) CHECK(school_busy(&day,KEVIN) && school_busy(&day,pupil));
+            else CHECK(day.builder == (stage ? last+1 : -last-1));
+            if (extended) reject_word(HEADER+start+16,UINT32_C(1)<<31);
+            leave();
+        }
+    }
+    // OUTF uses resident numbers, not outfit numbers or the size of the roster.
+    const int outfits[] = {OUTFIT_NAVY,OUTFIT_TREE,OUTFIT_TUXEDO};
+    for (int i = 0; i < 3; ++i) {
+        int id = outfits[i], who = outfit_defs[id].who;
+        CHECK(outfit_earn(&d,id) && outfit_wear(&d,who,id));
+        d.outfit_wishes |= (uint32_t)resident_bit(who);
+    }
+    reload(&d);
+    CHECK(d.outfit_wishes == 0x1b);
+    d.kitchen.stock[d.wishes[SPONGEBOB].food] = 1;
+    CHECK(day_deliver(&d,SPONGEBOB,d.wishes[SPONGEBOB].served,NULL) && d.outfit_wishes == 0x19);
+    d.wish_age[PATRICK] = WISH_TICKS-1;
+    CHECK(day_wish_step(&d,1) == resident_bit(PATRICK) && d.outfit_wishes == 0x11);
+    reload(&d);
+}
+
 // Build, finish and turn each house exactly at (-1,-1), which otherwise
 // means that a building is not in town. The City file keeps its format.
 static void corner(void)
@@ -1244,7 +1340,7 @@ static void cards(void)
 
 // Bring in everyone except Bob, then watch the last tick of his opening.
 // The high lot bit must reach Story feedback, and his wish must not share
-// Mr. Krabs' bit. Keep all three optional parts in this town.
+// Mr. Krabs' bit. Also check the original OUTF, CRIT, HOME combination.
 static FirstDay last_opening(void)
 {
     FirstDay d = full_town();
@@ -1289,6 +1385,60 @@ static FirstDay last_opening(void)
     CHECK(records(bytes,size,NULL) == at+52 && get32(bytes+at+48) == 512);
     reload(&d);
     return d;
+}
+
+// Only Reg and one of the last two residents are hungry. Bob and Lenny
+// both accept Toast. The preview and the panel must use the same guest mask.
+static void last_requests(FirstDay full)
+{
+    CHECK(LENNY == 31 && BOB == 32 && day_population(&full) == 33);
+    for (int who = LENNY; who <= BOB; ++who) {
+        FirstDay start = full;
+        for (int i = 0; i < RESIDENT_COUNT; ++i) {
+            start.wish_age[i] = 0;
+            if (i == REG || i == who) start.wishes[i] = (Wish){TOAST,0,3};
+            else {
+                start.wishes[i].served = 3;
+                start.wishes[i].wait = 90;
+            }
+        }
+        start.kitchen.stock[TOAST] = 2;
+        play(start);
+        FirstDay *d = &game.day;
+        act(ACT_GUIDE,0);
+        press(990,74,ACT_QUEST_PAGE);
+        CHECK(game.panel == TASK_PANEL && game.quest_page == REQUEST_PAGE);
+        TownRequest order = game.request_offer;
+        CHECK(order.line[0].who == REG && order.line[1].who == who);
+        CHECK(request_available(d,request_guests(&game),order));
+        --d->kitchen.stock[TOAST];
+        button_at(975,615,ACT_BLOCK);
+        ++d->kitchen.stock[TOAST];
+        press(975,615,ACT_REQUEST_ACCEPT);
+        CHECK(!memcmp(&d->request,&order,sizeof order));
+        for (int i = 0; i < 2; ++i) {
+            reload(d);
+            play(*d);
+            CHECK(request_progress(d) == i && !day_request_claim(d,NULL));
+            act(ACT_GUIDE,0);
+            int target = i ? REG : who;
+            CHECK(request_pending(d,target) && game.quest_page == REQUEST_PAGE);
+            press(i ? 460 : 960,455,ACT_RESIDENT);
+            CHECK(game.panel == NO_PANEL);
+            act(ACT_MEAL,TOAST);
+            story_drop(&game,target);
+            CHECK(d->wishes[target].served == 4 && d->kitchen.stock[TOAST] == 1-i);
+        }
+        reload(d);
+        CHECK(request_progress(d) == 2);
+        int coins = d->kitchen.coins, xp = d->kitchen.xp;
+        Payout bonus = request_reward(order);
+        act(ACT_GUIDE,0);
+        press(640,615,ACT_REQUEST_CLAIM);
+        reload(d);
+        act(ACT_REQUEST_CLAIM,0);
+        CHECK(request_progress(d) < 0 && d->kitchen.coins == coins+bonus.coins && d->kitchen.xp == xp+bonus.xp);
+    }
 }
 
 // Each pair shares a look. Serve both clouds, move just one home, send
@@ -1563,6 +1713,74 @@ static void in_the_yard(Object o, int facing)
     CHECK(w->lifting && w->phase == STROLL && w->left == (facing == 1 || facing == 2));
     CHECK(at(KEVIN,o.x+1.53f,o.y+1.53f) && game.day.work[KEVIN].phase == WORK_OUTSIDE);
     CHECK(!day_away(&game.day,KEVIN) && resident_available(&game,KEVIN) && !w->at_work);
+}
+
+// A due rent coin used to cover Kevin's Salad at the two smaller zooms.
+// Hit the actual markers through the HUD, rounded to physical pixels.
+static void stand_markers(FirstDay start)
+{
+    const int zooms[] = {ZOOM_MIN,ZOOM_HOME,ZOOM_MAX};
+    start.kitchen.stock[SALAD] = 1;
+    for (int width = 640; width <= 1280; width *= 2)
+        for (int z = 0; z < 3; ++z) {
+            play(start);
+            game.display_width = width;
+            game.display_height = width*9/16;
+            Viewport v = viewport_fit(width,game.display_height);
+            FirstDay *d = &game.day;
+            still(KEVIN);
+            Object o = clearing_for(0,0);
+            stand(KEVIN,(Cell){o.x+5,o.y+1});
+            start_job(0);
+            for (int t = 0; t < TRIP_LIMIT && !game.walkers[KEVIN].lifting; ++t) walk_step(&game,1);
+            walk_step(&game,2*SIM_HZ);
+            in_the_yard(o,0);
+            game.camera = (TownCamera){project(o.x+1.5f,o.y+1.5f),zooms[z]};
+            game.message_time = 0;
+            Rectangle meal = meal_cloud_box(&game,KEVIN);
+            int x = lroundf((meal.x+43)*v.scale)/v.scale, y = lroundf((meal.y+24.5f)*v.scale)/v.scale;
+            CHECK(button_at(x,y,ACT_RESIDENT).value == KEVIN);
+            d->household_rent[KEVIN-FRANK] = 1;
+            CHECK(day_advance(d,1,false) && !day_rent_left(d,KEVIN));
+            reload(d);
+            CHECK(button_at(x,y,ACT_RESIDENT).value == KEVIN);
+            Ui ui = {.game=&game,.art=&art,.live=true};
+            Rectangle boxes[PICKUP_CAPACITY];
+            int n = pickup_targets(&ui,boxes), rent = -1;
+            for (int j = 0; j < n; ++j) {
+                Rectangle b = boxes[j];
+                game.pointer = (Vector2){roundf((b.x+b.width/2)*v.scale)/v.scale,
+                                         roundf((b.y+b.height/2)*v.scale)/v.scale};
+                Action a = menus(&game,&art,false);
+                if (a.type == ACT_RENT && a.value == KEVIN_LOT) rent = j;
+            }
+            CHECK(rent >= 0 && !CheckCollisionRecs(meal,boxes[rent]));
+            bool timer = false;
+            for (int ty = 114; !timer && ty < 550; ty += 24)
+                for (int tx = 300; !timer && tx < 980; tx += 32) {
+                    game.pointer = (Vector2){tx,ty};
+                    ui.act = (Action){0};
+                    activity_hud_avoiding(&ui,boxes,n);
+                    if (ui.act.type != ACT_WORK_PANEL || ui.act.value != KEVIN) continue;
+                    press(tx,ty,ACT_WORK_PANEL);
+                    CHECK(game.panel == WORK_PANEL && game.worker == KEVIN);
+                    act(ACT_CLOSE,0);
+                    timer = true;
+                }
+            CHECK(timer && !day_rent_left(d,KEVIN));
+            press(x,y,ACT_RESIDENT);
+            CHECK(game.activity_open && game.focus_who == KEVIN && !day_rent_left(d,KEVIN));
+            story_deselect(&game);
+            game.drag_food = SALAD;
+            CHECK(button_at(x,y,ACT_RESIDENT).value == KEVIN);
+            story_drop(&game,KEVIN);
+            game.drag_food = -1;
+            CHECK(!d->kitchen.stock[SALAD] && !day_rent_left(d,KEVIN) && d->work[KEVIN].phase == WORK_OUTSIDE);
+            Rectangle b = boxes[rent];
+            int coins = d->kitchen.coins;
+            press(lroundf((b.x+b.width/2)*v.scale)/v.scale,lroundf((b.y+b.height/2)*v.scale)/v.scale,ACT_RENT);
+            CHECK(d->kitchen.coins == coins+60 && day_rent_left(d,KEVIN) == KEVIN_RENT_TICKS);
+        }
 }
 
 static void yard(int facing, bool sealed)
@@ -2025,10 +2243,13 @@ int main(void)
     format(d);
     for (int i = 0; i+1 < HOMES; i += 2) named(d,i);
     newer_file();
+    all_parts();
     corner();
     sites();
     cards();
+    stand_markers(pair_town());
     FirstDay full = last_opening();
+    last_requests(full);
     shared_models(full);
     three_slots(full);
     lists(full);

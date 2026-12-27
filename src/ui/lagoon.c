@@ -1,4 +1,5 @@
 #include "ui/widgets.h"
+#include "render/outfit_art.h"
 
 #include <math.h>
 #include <stddef.h>
@@ -33,6 +34,8 @@ void lagoon_guest(Ui *ui, TownCamera camera)
     Vector2 feet = {box.x+h*.5f,box.y+h};
     int who = g->day.lagoon.visitor;
     float visible = fminf(1,-lagoon_gate(g,who)/8);
-    DrawEllipseV(feet,h*.34f,7*z,ColorAlpha(UI_BARK,.29f*visible));
+    Rectangle shape = resident_shape(g,who,box);
+    feet.x += shape_shift(shape,box);
+    DrawEllipseV(feet,shape.width*.34f,7*z,ColorAlpha(UI_BARK,.29f*visible));
     draw_actor(ui->art,who,box,left,ColorAlpha(WHITE,visible));
 }

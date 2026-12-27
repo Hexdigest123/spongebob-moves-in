@@ -1,4 +1,5 @@
 #include "ui/widgets.h"
+#include "render/outfit_art.h"
 #include "core/level.h"
 
 #include <math.h>
@@ -52,7 +53,7 @@ static void save_card(Ui *ui, int i)
             caption(ui, text, 991, y+59, 68, 28, UI_BARK);
             snprintf(text, sizeof text, "%d / %d", day_population(d), RESIDENT_COUNT);
             int face = day_present(d,PLANKTON) ? PLANKTON : KRABS;
-            ui_image(ui, ui->art->people[face], (Rectangle){1066,y+52,30,44}, WHITE, false);
+            ui_image(ui, resident_picture(ui->art,d,face,FACE_NORMAL), (Rectangle){1066,y+52,30,44}, WHITE, false);
             caption(ui, text, 1101, y+60, 67, 25, UI_BARK);
         } else {
             char text[48];

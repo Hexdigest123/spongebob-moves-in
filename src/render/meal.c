@@ -1,6 +1,7 @@
 /* Meals use the resident's rig or illustrated poses. Capture the served
  * food on delivery: the next wish has already been rolled. */
 #include "game.h"
+#include "render/outfit_art.h"
 
 #include <math.h>
 
@@ -155,7 +156,7 @@ void draw_receiving(const Game *g, const Art *art, int who, Rectangle body)
         float t = (f-50-5*i)/26;
         if (t < 0 || t >= 1) continue;
         Vector2 p = {feet.x+side*z*((i-1)*(16+9*t)+4*sinf(5*t+i)),
-                     body.y-z*(9+25*t+10*sinf(PI*t))};
+                     resident_shape(g,who,body).y-z*(9+25*t+10*sinf(PI*t))};
         icon(art->ui[UI_HEART],p,z*(i == 1 ? 18 : 13)*ramp(t,0,.24f),side*(i-1)*15,1-ramp(t,.65f,1));
     }
 }
@@ -211,8 +212,9 @@ void draw_meal(const Game *g, const Art *art, int who, Rectangle body)
     MealMotion m = motion(who,f);
     float bite = m.bite, chew = m.chew, jump = m.jump;
     float tilt = m.tilt, lift = 0, squash = m.squash;
-    bool rigged = actor_eats_on_rig(who);
-    if (is_bot(who) || who == SPONGEBOB || who == PEARL || who == GENE || who == MAN_RAY) {
+    bool dressed = resident_dress(art,g,who).meal != NULL;
+    bool rigged = dressed || actor_eats_on_rig(who);
+    if (dressed || is_bot(who) || who == SPONGEBOB || who == PEARL || who == GENE || who == MAN_RAY) {
         squash = tilt = 0;
     } else if (who == KRABS) {
         // A very enthusiastic, slightly messy claw salute.
@@ -319,6 +321,9 @@ void draw_meal(const Game *g, const Art *art, int who, Rectangle body)
         if (who == SPONGEBOB) {
             Vector2 lip = art->cast->sponge_mouth;
             mouth = (Vector2){feet.x+side*h*lip.x,feet.y+h*lip.y};
+        } else if (dressed) {
+            Vector2 lip = art->cast->dressed_mouth[who];
+            mouth = (Vector2){feet.x+side*h*lip.x,feet.y+h*lip.y};
         } else if (rigged) mouth = actor_anchor(art,who,body,left);
         bool drink = recipe_drink(meal->food);
         float reach = ramp(f,0,drink ? SIP_TICK : 4.5f);
@@ -357,7 +362,8 @@ void draw_meal(const Game *g, const Art *art, int who, Rectangle body)
         float fade = 1-ramp(f,43,50);
         float pop = ramp(f,22,29)+.16f*beat(f,28,36);
         float size = fminf(90,fmaxf(55,h*.94f))*pop;
-        Vector2 p = {feet.x,feet.y-height-size*.42f-7-12*ramp(f,39,50)};
+        float hat = body.y-resident_shape(g,who,body).y;
+        Vector2 p = {feet.x,feet.y-height-hat-size*.42f-7-12*ramp(f,39,50)};
         icon(art->ui[UI_WISH_FULL],p,size,0,fade);
         p.y += size*.1f;
         icon(art->ui[UI_HEART],p,size*(.32f+.1f*beat(f,35,42)),side*7,fade);

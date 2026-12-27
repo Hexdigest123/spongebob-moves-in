@@ -1,5 +1,6 @@
 #include "ui/widgets.h"
 #include "render/lighting.h"
+#include "render/outfit_art.h"
 #include "core/level.h"
 
 #include <limits.h>
@@ -168,8 +169,9 @@ static void shore_guest(Ui *ui, TownCamera camera)
     Rectangle box = lagoon_box(g,camera,NULL);
     if (!box.width) return;
     int who = g->day.lagoon.visitor;
-    Vector2 feet = {box.x+box.width*.5f,box.y+box.height};
-    DrawEllipseV(feet,box.width*.34f,7*zoom_scale(camera.zoom),ColorAlpha(UI_BARK,.29f));
+    Rectangle shape = resident_shape(g,who,box);
+    Vector2 feet = {box.x+box.width*.5f+shape_shift(shape,box),box.y+box.height};
+    DrawEllipseV(feet,shape.width*.34f,7*zoom_scale(camera.zoom),ColorAlpha(UI_BARK,.29f));
     if (g->meals[who].left) draw_meal(g,ui->art,who,box);
     else if (who == SQUIDWARD) draw_clarinet(g,ui->art,box,WHITE,false);
     else draw_celebration(g,ui->art,who,box,WHITE);

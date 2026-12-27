@@ -1590,7 +1590,8 @@ static void activity_rows(Viewport window)
     const Action rows[] = {
         {ACT_FISH_PANEL,SPONGEBOB}, {ACT_FIELDS,SPONGEBOB}, {ACT_WORK_PANEL,SPONGEBOB},
         {ACT_COOKOFF,NEPTUNE}, {ACT_SPAR_PANEL,SANDY}, {ACT_SCHOOL_PANEL,DRIVING},
-        {ACT_LEASH_PANEL,LEASH_GARY}, {ACT_LEASH_PANEL,LEASH_JELLY}, {ACT_OUTING_PANEL,0}
+        {ACT_LEASH_PANEL,LEASH_GARY}, {ACT_LEASH_PANEL,LEASH_JELLY}, {ACT_OUTING_PANEL,0},
+        {ACT_OUTFITS,SPONGEBOB}
     };
     Rectangle b = game.activity_box;
     int count = sizeof rows/sizeof *rows;
@@ -1602,7 +1603,7 @@ static void activity_rows(Viewport window)
 }
 
 // Pack the numbered shops into the middle of the screen and plant the
-// orchard around them. At 0.8x, opening the nine-row menu used to hide the
+// orchard around them. At 0.8x, opening SpongeBob's full menu used to hide the
 // last seven clear jobs at five locations, then even ripe trees at six.
 static void central_shops(Ui *ui, Viewport window, const Action *hits, int n)
 {
@@ -1778,14 +1779,14 @@ static int crowded_pickups(Ui *ui, const Town *sites, Action *hits, int n)
             work_targets(ui,window,boxes,n);
             game.day.work[DAVE] = (IndoorJob){WORK_READY,0};
         }
-        // The discovery banner used to intercept the final "Movie or Mars"
-        // row. The same physical pixel must still work when the banner fades.
+        // The discovery banner used to intercept the final row of the menu.
+        // The same physical pixel must still work when the banner fades.
         Rectangle b = game.activity_box;
         Vector2 last = {center(b).x,b.y+b.height-26};
-        CHECK(pixel_hit(window,last).type == ACT_OUTING_PANEL);
+        CHECK(pixel_hit(window,last).type == ACT_OUTFITS);
         CHECK(!CheckCollisionRecs(b,(Rectangle){392,510,496,87}) && !CheckCollisionRecs(b,tray_box()));
         game.discovery_ticks = 0;
-        CHECK(pixel_hit(window,last).type == ACT_OUTING_PANEL);
+        CHECK(pixel_hit(window,last).type == ACT_OUTFITS);
         if (fields) activity_rows(window);
         CHECK(pickup_targets(ui,boxes) == n);
         shop_labels(boxes,n);

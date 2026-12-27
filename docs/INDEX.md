@@ -13,6 +13,7 @@ Review examples and feedback live on the corresponding Linear tickets.
 | Agent entry point | `AGENTS.md` | Maintenance rules |
 | Player introduction and installation steps | `README.md`, `docs/town-scenes.jpg` · Include the strip in the Source ZIP only. | [HEX-497](https://linear.app/hexdigest/issue/HEX-497) |
 | [Fish of Bikini Bottom](fish.html) | `docs/fish.html`, `docs/fish-poses.js`, `docs/fish-portraits.png`, `tools/fish_portraits.py` | HEX-578, HEX-598 · Offline gallery of 53 civilian designs, seven Story fish, three beach swimmers, extra portraits and other cast. Compare multiple IDs with a comma-separated search or [review the seven corrections](fish.html?q=24,24A,71,38,38A,40,27&pose=walk). Select a pose, open a card and use Pause or the frame slider. The gallery loads the same 14 animation sheets as the game. Rebuild the static cast portraits with Pillow and the full local import. |
+| [Food of Bikini Bottom](food.html) | `docs/food.html`, `docs/food-icons.png`, `tools/food_icons.py` | HEX-160 · Offline list of the 116 dishes and drinks of the original game: shop, ingredients, time, coins, XP and who wishes for them, next to what’s playable here. Filter by shop, resident, ingredient or what’s still needed. Views have their own address, such as [Squidward’s wishes](food.html#who=Squidward). When a dish joins the menu, change the first word of its line in `dishes` to `yes`: counts, order and “Still needed” follow. `parts`, `shops` and `people` work the same way. Refusals repeat `unit_accepts_food` in `src/core/day.c`. After adding a line, rebuild the pictures with Pillow and the full local import. |
 | Scope, review and decisions | [HEX-1](https://linear.app/hexdigest/issue/HEX-1) | [Project P-HEX-10](https://linear.app/hexdigest/project/spongebob-my-bikini-bottom-2a611fe033d7) |
 | Playable and planned progression | [Offline dependency tree](progression.html) · `docs/progression.html` | HEX-417 · Inline JSON `#data` holds the entries and `#art` the thumbnails. `needs` requires all parents, `any` one alternative, `planned` marks proposals and `unconfirmed` an unknown gate. Use Connections, Unlock path or Whole tree. The snapshot is independent of town saves. |
 | Local 32×32 placement template | `assets/templates/placement.aseprite`, `assets/templates/placement.png` | [HEX-33](https://linear.app/hexdigest/issue/HEX-33) · Alignment test for HEX-29. Hide `Marker`, use `Artwork` and align the `placement` slice pivot `(16,28)` to the cell center. Keep guides hidden on export. |
@@ -259,6 +260,20 @@ Sandy’s completed Treedome lights the tree, lawn and furniture behind the
 glass and casts light beyond the rim in all four facings.
 Patrick’s street nap uses the same sky and nearby
 lamps as his walk, including when he passes the last building on the street.
+
+**Prizes (HEX-285, HEX-324):** decorations won in events and duels belong to
+the town for good and can't be sold. A win goes to B → Decor → Storage, where
+every kind has one card with the number left. With the Pineapple open,
+players place, move and put away prizes for free: on the map, on outer City
+land and on boardwalk planks. The first copy won is placed first. A town
+holds 256 prizes (`PRIZE_LIMIT`). As none ever leaves the list, `prize_win`
+returns false from then on, and the event has to give something else.
+No event hands out prizes yet. To add a kind, give it a footprint, name and
+picture in `src/catalog.c` and a row in `src/core/prize_kinds.c`.
+`catalog_flippable` or `catalog_rotatable` decides whether it can be turned.
+It can't be anything the Story sells, which `tests/catalog_test.c` checks.
+Tests of the list define their own `prize_kinds`, so keep that file down to
+the table.
 
 **Wishes:** drag a matching meal from the left tray onto a hungry
 resident or their white wish cloud. Click a resident for a brief hint; click
@@ -837,6 +852,7 @@ regularly can earn more when ingredients and kitchen slots are available.
 | Patrick | Lift my rock | 2 min | 5 XP |
 | Patrick | Secret ice cream (after the Ice Cream Shop opens) | 30 min | 1 Sea Salt Ice Cream, 40 coins, 10 XP |
 | Squidward | Clarinet parade | 5 min | 5 XP, 11 coins |
+| Squidward | Look for Old Tuxedo at home (once per town) | 1 hour | 14 XP, 65 coins and his tuxedo |
 | Sandy | Karate practice | 5 min | 5 XP, 11 coins |
 | Sandy + SpongeBob | Spar by the Treedome | 5 min | 12 XP, 22 coins together |
 | Judy | Sniff fresh buns | 5 min | 5 XP, 11 coins |
@@ -1517,8 +1533,25 @@ is the largest image, `DAY_SAVE_BYTES` the largest file without a City.
 The builder, beach guest or order can name someone whose home appears
 only in a part. `day_read_image` reads the fields; `day_loaded_valid`
 checks the whole town once, after all parts have been read.
-The order is `OUTF` (owned and worn outfits), `CRIT` (inspection phase,
-ticks, count and cooldown) then `HOME`. Omit each unused part.
+The order is `OUTF`, `TUXE`, `CRIT`, `PRIZ`, `HOME`. Omit each unused
+part. `DAY_PART_BYTES` allows 8,192 bytes including all wrapper overhead.
+`tests/homes_test.c` exercises all five together with pupils and builders.
+
+`OUTF` holds the LE32 masks of owned and worn outfits. Its optional third
+word is a nonempty mask of present owners wearing an outfit (resident IDs
+0, 1, 3 and 4). This build keeps those bits on reload and uses the ordinary
+meal in the image. Changing clothes, serving or replacing the meal clears
+that owner's bit. `TUXE` holds the LE32 phase and ticks of Squidward's
+tuxedo search. The search can't use his work slot, because the fixed image
+refuses him indoors. `CRIT` holds the inspection phase, ticks, count and
+cooldown. Use `day_job` for a resident's current job.
+
+`PRIZ` holds an LE32 count from 1 to 256, then five signed LE32 values per
+prize in the order they were won: kind, x, y, facing (0–3) and placed (0 or
+1). A stored prize is at 0,0 and keeps its facing. Loading checks every
+placed one like any other building. The first prize on outer land turns
+`BBC2` into `BBC3`. A save that would lose a prize or change its kind is
+refused.
 
 `HOME` holds one 64-byte record per placed home from Kevin onward, including
 construction sites, in ascending resident order. Its 16 LE32 words are the
@@ -1529,9 +1562,11 @@ flag 2 means the resident is in class. The fixed class mask ends with
 Squilliam. An unknown resident number, duplicate, reordered record or other
 flag refuses the slot without replacing it. Absent homes take no space.
 Residents 25–32 occupy lots 57–64. All eight records take 512 bytes
-(520 with the `HOME` header). With `OUTF` and `CRIT` the wrapper adds
-576 of the 4,096 reserved bytes. The 6,915-byte `BBEF` image and wrapper
-total 7,491 bytes. The City envelope is separate.
+(520 with the `HOME` header). With eight-byte `OUTF` and `CRIT` the
+wrapper adds 576 bytes, for 7,491 including the 6,915-byte `BBEF` image.
+With twelve-byte `OUTF`, `TUXE`, `CRIT`, all 256 prizes and all eight
+homes, the wrapper adds 5,728 of 8,192 bytes, for a total of 12,643.
+The City envelope is separate.
 
 Long assignment timers retain their original units on disk. Convert the
 remaining fraction to desktop ticks on load, rounding up. Reverse the
@@ -2226,7 +2261,8 @@ civilian meals all three allowances grow, even without a twelfth shop.
 129–140 in the fifth plot word; reject bits 141–159. Pots 67–72 use paid
 pot bits 60–65. Trees 265–288 use City IDs 1064–1087. Rebuild builder
 targets after 131 lots: twelfth shops now use 212–219. `src/core/town.h`
-allows 640 Story objects (590 in use) while Sandbox still accepts 512.
+allows 896 Story objects (846 in use, 256 of them prizes) while Sandbox
+still accepts 512.
 Check both sides of each gate, all 270 jobs, signed moves, both purchase
 orders against a twelfth shop and once-only harvests in
 `tests/{branches,shake_branch_save,counter_save,expansion,city_menu,production,pantry,signed_day,day,camera_sim}_test.c`.
@@ -2328,10 +2364,10 @@ engineering writer refuses to replace Story files.
 | Bill's house | `assets/moves-in/shared/frames/building_accents/FishHouse2_Green.png`, `tools/civilian_rears.py` → `assets/desktop/bill-house-rear.png` | HEX-290 · `BILL_HOME`. `python tools/civilian_rears.py bill` rebuilds the back alone. The front follows the red pier house to within one source pixel, so its 2×2 lot, width, foot line, door and window positions apply. The light-blue rings around his windows would glow with the glass at night, so his panes have a radius of 7, not the pier's 8. |
 | Kevin's Jelly Spotters Stand | `assets/moves-in/characters/kevin/frames/building/JellySpottersStand.png`, `tools/civilian_rears.py` → `assets/desktop/kevin-stand-rear.png` | HEX-146 · `python tools/civilian_rears.py kevin-stand` rebuilds the back alone. An open, fenced yard on a 4×4 lot. The way in is under the banner, at (419,276) in the 578×354 front. The front gets 84 extra pixels of headroom to align with the tall posts on the rear. The banner's back is blank. |
 | The Salty Spitoon | `assets/moves-in/characters/reg/frames/building/SaltySpitoon.png`, `tools/civilian_rears.py` → `assets/desktop/salty-spitoon-rear.png` | HEX-295, HEX-47 · `python tools/civilian_rears.py salty-spitoon` rebuilds the back alone. 2×2 lot, width 120, anchor .87, shadow .38. The door sill is at (186,461) in the 316×490 front. `src/render/signage.c` keeps the writing legible on mirrored fronts. |
-| Kevin and Reg: arrivals, rent, food and outdoor work | `src/core/{day.h,day.c,preferences.c,work.c}`, `src/{catalog.h,catalog.c,story.c}`, `src/render/{actors,encounters,lighting,meal,mood,rig_mood,school,sprites,town,walk}.c`, `src/ui/{activities,pickups,work}.c`, `docs/runtime-assets.tsv` | HEX-146, HEX-295 · Building/unit 1012/3012 and 1014/3015, wish tables 18 and 21, tasks 150 and 133. Portraits: `assets/moves-in/characters/kevin/obb/portraits/Portrait_Kevin.png` and `assets/moves-in/characters/reg/obb/portraits/Portrait_Reg.png`. |
+| Kevin and Reg: arrivals, rent, food and outdoor work | `src/core/{day.h,day.c,preferences.c,work.c}`, `src/{catalog.h,catalog.c,story.c}`, `src/render/{actors,encounters,lighting,meal,mood,rig_mood,school,sprites,town,walk}.c`, `src/ui/{activities,pickups,tasks,wishes,work}.c`, `tests/homes_test.c`, `docs/runtime-assets.tsv` | HEX-146, HEX-295 · Building/unit 1012/3012 and 1014/3015, wish tables 18 and 21, tasks 150 and 133. `stand_markers` checks the food cloud beside Kevin, his timer and rent. Requests must keep all 64 bits of `request_guests`. Portraits: `assets/moves-in/characters/kevin/obb/portraits/Portrait_Kevin.png` and `assets/moves-in/characters/reg/obb/portraits/Portrait_Reg.png`. |
 | Later homes, saved part `HOME` and roster pages | `src/core/{day_codec.h,day_parts.c,day_save.c}`, `src/{game.h,story.c}`, `src/ui/{level,neighborhood,school,widgets}.c`, `tests/homes_test.c`, `CMakeLists.txt` | HEX-146, HEX-295, HEX-299 · `homes` checks Story and City files, doors and paths, visits, jobs, rent, wishes, unlocks and menus. Two pages each: 17 Homes cards (9+8), 33 Level entries (25+8), 21 pupils (15+6). |
 | Houses of John, Susie, Tyler, Sophie, Lenny and Bob | `assets/moves-in/shared/frames/building_accents/FishHouse{3_Purple,3_Orange,4_LightBlue,2_Gray,3_Yellow,5_LightBlue}.png`, `tools/civilian_rears.py` → `assets/desktop/{john,susie,tyler,sophie,lenny,bob}-house-rear.png`, `src/{catalog.h,catalog.c,render/lighting.c,render/walk.c,render/sprites.c,ui/pickups.c}`, `tests/fish_houses_test.c` | HEX-299 · `JOHN_HOME` to `BOB_HOME`, in that order. `python tools/civilian_rears.py john` rebuilds one back alone. John's, Susie's and Lenny's have the Civilian House's shape and recolor `civilian-house-rear.svg`; their fronts are cropped two source pixels closer. Tyler's follows Harry's house, Sophie's Frank's and Bob's Tommy's. Susie, Tyler and Lenny have their supplied color. Civilian houses already use the supplied colors of the other three, so John, Sophie and Bob have the fronts of supplied rental houses instead. The test compares Dave's house and every `FishHouse` front in the catalog with each other, so a later house that looks like another one fails. |
-| Six households after Tommy | `src/core/{day.h,day.c,day_save.c,gifts.c,preferences.c,work.c}`, `src/story.c`, `src/render/{actors,destination_land,encounters,meal,mood,rig_mood,school,sprites,town,walk}.c`, `src/ui/{activities,dialogue,lagoon,neighborhood,passport,school,tasks,title,work}.c`, `tests/{homes,camera_sim,pantry}_test.c` | HEX-299 · `shared_models` checks independent meals, work, rent and moves for each pair. `last_opening` tests Bob at lot 64, resident 32 and the full three-part save. `three_slots` keeps three different job timers. |
+| Six households after Tommy | `src/core/{day.h,day.c,day_save.c,gifts.c,preferences.c,work.c}`, `src/story.c`, `src/render/{actors,destination_land,encounters,meal,mood,rig_mood,school,sprites,town,walk}.c`, `src/ui/{activities,dialogue,lagoon,neighborhood,passport,school,tasks,title,work}.c`, `tests/{homes,camera_sim,pantry}_test.c` | HEX-299 · `shared_models` checks independent meals, work, rent and moves for each pair. `last_opening` tests Bob at lot 64, resident 32. `last_requests` accepts and completes both Lenny's and Bob's lunches with Reg. `all_parts` fills all five parts. `three_slots` keeps three different job timers. |
 | Full house eligibility, purchase and address book | `src/core/level.{c,h}`, `src/{game.h,story.c,editor.h,editor.c,platform/input.c,ui/level.c,ui/menus.c,ui/neighborhood.c,ui/passport.c,ui/story.c,ui/housing.c,ui/widgets.h}`, `tests/passport_test.c`, `packaging/controls.txt` | HEX-575, HEX-582 · The claimed level 35 stamp requires 17 Story residents. Occupied civilian homes are counted separately. |
 | Persistent households, rent and walking | `src/core/{housing.h,housing.c,house_walk.c,city.c,city_internal.h,city_route.c,city_save.c}`, `src/platform/loop.c`, `tests/{housing,house_walk,house_save,camera_sim}_test.c` | HEX-577, HEX-581, HEX-582 · One ID pair per address. The session owns the array; never retain an element pointer across purchases or slot changes. |
 | Civilian fish and houses on the street | `assets/desktop/civilian-{fred,yellow,spotted,salmon}.{aseprite,png}`, `src/render/{art.h,sprites.c,civilian.h,civilian.c,homes.h,homes.c,town.c,lighting.c,shadows.c,walk.c,gary.c,bubble_ride.c,encounters.c}`, `tests/{civilian_art,house_render}_test.c`, `CMakeLists.txt` | HEX-578, HEX-582 · Look IDs 0–3 use individual sheets in the listed order. Export 18 columns of untrimmed 112×160 cells, tags Idle/Walk/Eat/Sip. Use the same cell for painting and alpha picking. `civilian_art_test --render` checks both directions in a hidden window. |
@@ -2473,7 +2509,11 @@ product 14. `Resources.csv` lists kelp as non-consumable with Reward Gold 38.
 
 | What to find | Path | Linear |
 |---|---|---|
-| Outfits: names, owners, earned and worn, and the optional save parts (BBF1) | `src/core/{outfits.h,outfits.c,day_parts.c,day_codec.h,day_save.c,day.h,day.c}`, `tests/outfits_test.c`, `CMakeLists.txt` | HEX-279 · Outfit numbers are saved as bits, so append new ones. The two hero costumes aren't in the list. `OUTF` holds the owned and the worn mask. |
+| Prizes: the list, storage, placing and `PRIZ` | `src/core/{prizes.h,prizes.c,prize_kinds.c,day.h,day.c,day_parts.c,city.c,city_save.c,town.h}`, `src/{story.c,pennants.c,city_menu.c,game.h}`, `src/render/town.c`, `src/ui/{neighborhood,decor,menus,city}.c`, `tests/{prizes,prizes_play,prizes_render,catalog}_test.c`, `CMakeLists.txt`, `packaging/controls.txt`, `docs/progression.html` | HEX-285, HEX-324 · In a Town, placed prizes stand between the trees and the lights. `prize_index` and `prize_slot` convert between the list and the Town. Placed ones have City IDs 3840–4095, a fixed range that doesn't follow `PRIZE_LIMIT`. No file holds these IDs yet. Actions name a prize by `PRIZE_OFFER` plus its slot. Rules: a full list, outer land, planks, doorsteps, reloads and damaged files. Play: storage pages, placing and the panel at four window shapes, clearing, roads and walkers. Render: a hidden window. Without a display CTest reports the last two as skipped. Review with `prizes_render_test --pictures FOLDER` or `--time WIDTH HEIGHT`. |
+| Outfits: names, owners, earned and worn, and the optional save parts (BBF1) | `src/core/{outfits.h,outfits.c,day_parts.c,day_codec.h,day_save.c,day.h,day.c}`, `tests/outfits_test.c`, `CMakeLists.txt` | HEX-279 · Outfit numbers are saved as bits, so append new ones. The two hero costumes aren't in the list. Grant an outfit with `outfit_earn()`; `story_outfits()` announces it. `Costumes.csv` 4 and 9 show while locked, the other nine once they're owned. Names from `!!COSTUME_*` in `assets/moves-in/data/localization-data/EN_Sheet1.xml`. |
+| Wardrobe panel, outfit portraits and the board for a new outfit | `src/ui/{wardrobe.c,widgets.h,activities.c,menus.c}`, `src/{game.h,editor.h,story.c}`, `src/platform/{input,loop}.c`, `src/render/{art.h,sprites.c}`, `tests/{wardrobe,outfits,camera_sim}_test.c`, `docs/{runtime-assets.tsv,progression.html}`, `packaging/controls.txt`, `CMakeLists.txt`. Portraits come from `outfit_picture()` in `src/render/outfit_art.h`, read the first time something shows them. | HEX-279, HEX-300 · Abrasive needs level 8 and Squidward's house. The supplied quest "Strut, Briefly" is left out because it needs the underpants costume. "Outfits" is the last row of the action menu. It fills SpongeBob's menu at ten rows. |
+| Squidward's tuxedo search and `TUXE` | `src/core/{day.h,work.c,day_parts.c}`, `src/{game.h,story.c}`, `src/platform/{input,loop}.c`, `src/render/{walk,encounters,bubble_ride}.c`, `src/ui/{work,activities,wardrobe,school,tiki}.c`, `tests/{outfits,wardrobe,commute}_test.c`. Source `assets/moves-in/source/obb/assets/Spreadsheets/export/Tasks.csv` 222, "Look for Old Tuxedo": 65 coins, 14 XP. | HEX-300 · Four supplied hours take one hour, like Gene's job. The search has its own record; `day_job()` returns it like any other job. |
+| Outfits on the residents: skins, hats and other parts, moods, portraits and shapes | `src/render/{outfit_art.h,outfit_art.c,actors.c,art.h,sprites.c,town.c,encounters.c,meal.c,hunt.h,hunt.c,net.h,net.c,routines.c,school.c,lighting.c,jellies.c,bubble_ride.c}`, `src/ui/{widgets.h,widgets.c,activities.c,city.c,destination.c,dialogue.c,fields.c,fishing.c,lagoon.c,level.c,outings.c,passport.c,production.c,school.c,tasks.c,tiki_cast.c,title.c,wishes.c,work.c}`, `src/{game.h,platform/loop.c}`, `assets/desktop/rigs/{krabs,spongebob,patrick,squidward}-outfits.rig`, `tools/rigs/{export,model}.py`, `tests/outfit_render_test.c`, `docs/runtime-assets.tsv`, `CMakeLists.txt`. Sources: `Costumes.csv`, the prefabs `SpongeBob_S_{XmasSuit,Cupid,Anchor}`, `Patrick_XmassTree_S` and `Squidward_S_Santa` in `catalog/unity-objects.tsv`, and the true portrait sizes in `data/atlas-data/portraits.json`. | HEX-279, HEX-300 · Each outfit is a row of `looks[]` in `outfit_art.c`. `outfit_art_sync()` reads its files while somebody wears it, and a town without outfits reads none. `resident_dress()` tells what to draw. `resident_box()` stays the body, `resident_shape()` is the box around hat and wings too, and `resident_hit()` tests a point. Show a resident's portrait with `ui_person()`, `ui_figure()` or `resident_picture()`, and an outfit in the wardrobe with `outfit_picture()`. Pajamas, the karate head guard and mitts, the builder's hard hat, Squidward's canoe clothes and film posters go before an outfit. Review with `outfit_render_test --sheets`, `--panels`, `--pictures`, `--film` or `--measure`. |
 | Frank, Martha and Tommy: homes, wishes, rent, jobs and BBEE | `src/core/{day.h,day.c,day_codec.h,day_save.c,city_save.c,preferences.c,gifts.c,work.c}`, `src/{catalog.h,catalog.c,game.h,story.c}`, `src/render/{actors,destination_land,encounters,lighting,meal,mood,rig_mood,sprites,town,walk}.c`, `src/ui/{activities,dialogue,level,museum,neighborhood,passport,pickups,school,tasks,title,work}.c`, `tests/{households,progression,pantry,signed_day}_test.c`, `tests/pots.h`, `CMakeLists.txt`, `docs/{runtime-assets.tsv,progression.html}`, `packaging/controls.txt`. Source `assets/moves-in/source/obb/assets/Spreadsheets/export/{CharacterBuildings,Units,Wishtables,Tasks}.csv`: buildings 9009, 9006 and 9000, units 3033, 3032 and 3030, tables 26, 25 and 23, tasks 56, 62 and 74. Story-only kinds, lots 52–54. `is_household` covers all three. Only the Krabby Patty of Martha's table exists here, so `preferences.c` names four stand-ins. `households_test` also saves older towns and compares every byte with the build before the homes. | HEX-297 |
 | The critic's inspection of the Krusty Krab, saved part `CRIT` | `src/core/{day.h,day.c,day_parts.c,elapsed.c,work.c}`, `src/{game.h,story.c}`, `src/platform/{input,loop}.c`, `src/render/{walk,actors,rig_mood,routines,mood,encounters,bubble_ride}.c`, `src/ui/{work,activities,cinema}.c`, `tests/{critic,critic_walk}_test.c`, `CMakeLists.txt`, `docs/progression.html`, `packaging/controls.txt`. Source: `assets/moves-in/source/obb/assets/Spreadsheets/export/Tasks.csv` 48, a quick meal at building 1018. Its hour takes 30 minutes on desktop. The verdicts are his lines in `assets/moves-in/data/localization-data/EN_Sheet1.xml`: `!!AUTOQUEST_{HEARTATTACK_GENE_INTRO,7ADAY_GENE_INTRO,FASTFOOD_GENE_OUTRO,7ADAY_GENE_OUTRO}`. `CRIT` holds four LE32 in the order of `CriticVisit`: phase, ticks, done and cooldown. It's written from the first inspection on. This job has its own record, so read `day_job(day,who)` instead of `day->work[who]` wherever any job counts. His spot isn't saved. `spot_cost` in `walk.c` finds it again. | HEX-600 |
 | Critic's clipboard | `assets/moves-in/shared/frames/debrisdeco/Icon_ClipBoard.png`, `src/render/{art.h,sprites.c,routines.c}`, `docs/runtime-assets.tsv`. The files have no pencil, so `held_clipboard` draws one. | HEX-600 |
@@ -2705,8 +2745,9 @@ Martha shares Judy's rig with her own skin. The three Toasterbots share
 one mesh and motion set but have separate materials and poses. The two
 officers share a uniform and motions, with individual head drawings, body
 proportions and stride lengths. The Glove World rides on the boardwalk use
-the same format and exporter with a single clip, which loops. The export is
-offline: `python tools/rigs/export.py` (Python 3.11+, NumPy and UnityPy
+the same format and exporter with a single clip, which loops. The four
+residents with outfits have a second file each, read only when one is worn.
+The export is offline: `python tools/rigs/export.py` (Python 3.11+, NumPy and UnityPy
 1.25.4); append a slug to rebuild one actor or ride. The importer looks up
 `assets/moves-in/catalog/unity-objects.tsv`, uses serialized mesh, transform
 and skin data under `assets/moves-in/source/obb/assets/bin/Data/` and reads
@@ -2739,6 +2780,10 @@ and the referenced textures for the runtime. No Unity engine is required.
 | `neptune.rig` | KingNeptune_S · `characters/king-neptune/animations/KingNeptune_{Bare_Idle,Bare_Walk,S_Cheer,Eating}.json`. Export the cheer at ⅔ scale, restore at the feet in town. | `characters/king-neptune/obb/parts/KingNeptune_Body.png`, `characters/king-neptune/obb/portraits/Portrait_Neptune.png`. Mouth vertices 78–81, contest grip 64–67. | HEX-46, HEX-294, HEX-330 |
 | `gene.rig` | GeneScallops_S · `characters/gene/animations/GeneScallops_{Bare_Idle,Bare_Walk,S_Cheer,S_Eating}.json`. The lobby and work panel use the separate activity preview. `rig_critic` bends the idle pose for the inspection. | `characters/gene/obb/parts/GeneScallops_Body.png`, `characters/gene/obb/portraits/{Portrait_GeneScallops,GeneScallops_Cross,GeneScallops_Jovial}.png`. `tools/rigs/export.py`, `src/render/{art.h,actors.c,sprites.c,meal.c,rig_mood.c,mood.c}`, `src/ui/{tasks,dialogue,activities}.c`, `tests/{rig_data,mood}_test.c`, `docs/runtime-assets.tsv`. | [HEX-48](https://linear.app/hexdigest/issue/HEX-48), HEX-291, HEX-600 |
 
+| `spongebob-outfits.rig` | Same joints as `spongebob.rig`. Hat of SpongeBob_S_XmasSuit, wings of SpongeBob_S_Cupid, arms of SpongeBob_S_Anchor. No meal, that's in his own file. | `characters/spongebob/obb/costumes/SpongeBob_{SantaFull,S_Cupid,Costume_Anchor,Abrasive,Skeleton}.png`, parts on `characters/spongebob/obb/props/Spongebob_{T3,T4}.png` | HEX-279, HEX-300 |
+| `patrick-outfits.rig` | Same joints as `patrick.rig`. Treetop with the star and skirt of Patrick_XmassTree_S, then a card behind the head: the Martian's skin cuts off the back of his helmet, and his portrait has it. Clip 0 is Patrick_S_Eating, because his usual meal is a set of drawings in his usual clothes. | `characters/patrick/obb/costumes/Patrick_{ChristmasTree,Mummy,Martian}.png`, parts on `characters/patrick/obb/props/Patrick_T3.png` and `portraits/Portrait_Patrick_Martian.png` | HEX-279, HEX-300 |
+| `squidward-outfits.rig` | Same joints as `squidward.rig`. Coat and hat of Squidward_S_Santa. The beard is on the skin. Clip 0 is Squidward_S_Eating. | `characters/squidward/obb/costumes/Squidward_{Fancy,Santa}.png`, parts on `characters/squidward/obb/props/Squidward_T.png` | HEX-279, HEX-300 |
+| `krabs-outfits.rig` | Same joints as `krabs.rig`. Only clip 0, MrKrabs_S_Eating. The mesh is a single empty triangle. | `characters/mr-krabs/obb/costumes/MrKrabs_Navy_Outfit.png` | HEX-279, HEX-300 |
 | `ferris-wheel.rig` | FerrisWheel_Bare · `FerrisWheel@anim`, 120 frames. Turned round to match its icon and measured in town cells of 20 units. `TRIMS` pulls two corners of the rings back from the leg drawn beside them on the sheet. | `shared/obb/decorations/FerrisWheel_Bare.png`, which is the 512 px cell at (0,256) of the 2048 px building atlas the mesh was made for. The copy in `shared/decorations/` is blotchy. | HEX-301 |
 | `rollercoaster.rig` | Rollercoaster_Bare · `Rollercoaster@anim`, 600 frames. Turned round like the wheel, so its sign can be read. The car returns to the start while it waits out of sight, since the renderer would blend the supplied jump at the end of the clip into view. `TRIMS` moves six corners that cut into a neighboring drawing or cut off an outline. | `shared/obb/decorations/Rollercoaster_Bare.png`, the cell at (1024,1024) of the same atlas. The copy in `shared/decorations/` is darker. | HEX-301 |
 
@@ -2857,7 +2902,7 @@ for decoded objects and appends the frame name for individual atlas crops.
 | Partner patrol at both hero introductions | Schedule after HEX-293 and HEX-296. MP4 review HEX-468 precedes gameplay integration. SpongeBob and Patrick meet the passing heroes and fully disappear in tornadoes before changing into the two supplied costumes (`assets/moves-in/characters/spongebob/obb/costumes/SpongeBob_MermaidMan.png`, `assets/moves-in/characters/patrick/obb/costumes/Patrick_Costume_BarnacleBoy.png`). Separate from the Boatmobile patrol. | [HEX-463](https://linear.app/hexdigest/issue/HEX-463), HEX-464–470 |
 | Next citizens and their quests | Extend the Judy and Harry level/population rules. See `src/core/level.h` and `assets/moves-in/catalog/units.tsv`. | HEX-141 |
 | Further assignments and interactions | Extend the activity roster. See `assets/moves-in/source/obb/assets/Spreadsheets/export/Tasks.csv` for solo references. | [HEX-100](https://linear.app/hexdigest/issue/HEX-100) |
-| Further food and drink choices | Beyond the 36 food products and four floral products, consult `assets/moves-in/source/obb/assets/Spreadsheets/export/Resources.csv`: 116 food/drink consumables, including 94 on enabled units’ default wish lists. | HEX-160 |
+| Further food and drink choices | Beyond the 36 food products and four floral products, browse the original game’s 116 food/drink consumables in [Food of Bikini Bottom](food.html), starting with [those that need nothing new](food.html#show=ready). 94 are on enabled units’ default wish lists. Source: `assets/moves-in/source/obb/assets/Spreadsheets/export/Resources.csv`. | HEX-160 |
 | Remaining player-approved activities and town events | See Linear for outstanding encounters and assignments such as the clarinet duel. Patrick’s street nap, Squidward’s sign, karate and the museum field trip are playable. Source: `assets/moves-in/source/obb/assets/Spreadsheets/export/Tasks.csv`. | [HEX-116](https://linear.app/hexdigest/issue/HEX-116), [HEX-117](https://linear.app/hexdigest/issue/HEX-117) |
 | Far future: what arrives with Kevin the Sea Cucumber? | King Jellyfish roams above Bikini Bottom and randomly zaps outdoor residents. Plan a reusable flying-character system with air-to-ground targeting, a King Jellyfish model and zap animation, and individual zapped models that recover and resume their activities. | [HEX-93](https://linear.app/hexdigest/issue/HEX-93) · Kevin sources HEX-50, rigs HEX-73 |
 | Far future: who else uses flight and targeting? | The Flying Dutchman and his ghost ship roam the sky and scare random residents. Plan scared models and recovery. Supplied references: `assets/moves-in/shared/frames/obj_portraits/{FlyingDutchmanStatue,GhostShip}.png` and the scared portraits under `assets/moves-in/characters/{spongebob,mr-krabs}/obb/portraits/`. | [HEX-94](https://linear.app/hexdigest/issue/HEX-94) |

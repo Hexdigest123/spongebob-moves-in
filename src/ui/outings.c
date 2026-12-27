@@ -6,9 +6,8 @@
 void outing_portraits(const Ui *ui, Vector2 center, float size, Color tint)
 {
     for (int i = 0; i < 2; ++i) {
-        Texture2D t = ui->art->people[i ? PATRICK : SPONGEBOB];
         Rectangle box = {center.x+size*(i ? -.09f : -.58f),center.y-size*.4f,size*.65f,size*.8f};
-        DrawTexturePro(t,(Rectangle){0,0,t.width,t.height},box,(Vector2){0},0,tint);
+        ui_figure(ui,i ? PATRICK : SPONGEBOB,box,tint);
     }
 }
 
