@@ -9,6 +9,11 @@
 #include "platform/wall_clock.h"
 #include "platform/input.c"
 
+// Exercise the real settings writer, including shutdown, with no audio device.
+#define InitAudioDevice() ((void)0)
+#define IsAudioDeviceReady() false
+#include "platform/mixer.c"
+
 #include <stdlib.h>
 #include <string.h>
 
@@ -18,14 +23,20 @@
 
 #define BASE "save-loop-test.v1"
 #define SLOT BASE ".town1"
+#define AUDIO BASE ".audio"
 static int step;
-static bool display;
+static bool display, missing, close_window;
 static FirstDay original;
-static void script(Game *game);
+static SaveLock town_lock;
+static void (*script)(Game *game);
 
 bool layout_path(char *dest, size_t capacity)
 {
     CHECK(capacity >= sizeof BASE);
+    if (missing) {
+        *dest = 0;
+        return false;
+    }
     strcpy(dest, BASE);
     return true;
 }
@@ -41,18 +52,23 @@ static bool fixed_time(struct timespec *now)
 #define IsWindowReady() (display = IsWindowReady())
 #define IsWindowFocused() true
 #define IsWindowMinimized() false
-#define WindowShouldClose() false
+#define WindowShouldClose() close_window
 #define GetTime() ((double)step)
 #define editor_update(g,a,dt) script(g)
-#define mixer_open(m,s,p) ((void)(m))
-#define mixer_update(m,g,f,d) ((void)0)
-#define mixer_suspend(m) ((void)(m))
-#define mixer_close(m,s) ((void)0)
 #define available_movies() 0
 #define play_intro(s,m) ((void)(m), false)
 #include "platform/loop.c"
 
-static void script(Game *g)
+static void press(Game *g, int x, int y, ActionType type)
+{
+    static Art art;
+    g->pointer = (Vector2){x,y};
+    Action hit = menus(g,&art,false);
+    CHECK(hit.type == type);
+    editor_action(g,hit);
+}
+
+static void town_retry(Game *g)
 {
     static SaveLock lock;
     FirstDay saved;
@@ -93,7 +109,94 @@ static void script(Game *g)
         break;
     case 10:
         CHECK(g->panel == TITLE_PANEL && g->saves[0].day.kitchen.coins == saved.kitchen.coins);
-        g->quit = true;
+        CHECK(save_lock(&lock,AUDIO) == SAVE_LOCKED);
+        editor_action(g,(Action){ACT_MUTE,0});
+        break;
+    case 11:
+        CHECK(g->sound_unsaved && g->message_time > 0 && !FileExists(AUDIO));
+        editor_action(g,(Action){ACT_SOUND,0});
+        save_unlock(&lock);
+        press(g,735,600,ACT_RETRY_SAVE);
+        break;
+    case 12:
+        CHECK(!g->sound_unsaved && !g->retry_sound && preferences(AUDIO).muted);
+        CHECK(save_lock(&lock,AUDIO) == SAVE_LOCKED);
+        editor_action(g,(Action){ACT_MUTE,0});
+        editor_action(g,(Action){ACT_CLOSE,0});
+        editor_action(g,(Action){ACT_PLAY,1});
+        CHECK(g->panel == NAME_PANEL);
+        break;
+    case 13:
+        editor_action(g,(Action){ACT_CREATE,0}); // Close during the intro.
+        break;
+    case 14:
+        CHECK(g->panel == SOUND_ERROR_PANEL && !g->confirm_discard);
+        press(g,800,445,ACT_DISCARD_QUIT);
+        CHECK(g->confirm_discard);
+        press(g,800,445,ACT_CLOSE); // A double click can't confirm.
+        CHECK(!g->confirm_discard && !g->quit);
+        press(g,800,445,ACT_DISCARD_QUIT);
+        close_window = true;
+        break;
+    case 15:
+        CHECK(g->panel == SOUND_ERROR_PANEL && !g->quit && !g->confirm_discard);
+        close_window = false;
+        press(g,800,445,ACT_DISCARD_QUIT);
+        break;
+    case 16:
+        save_unlock(&lock); // Even a newly writable file must stay untouched.
+        press(g,480,445,ACT_DISCARD_QUIT);
+        CHECK(g->quit);
+        break;
+    default:
+        CHECK(false);
+    }
+}
+
+static void sound_retry(Game *g)
+{
+    static SaveLock sound_lock;
+    switch (++step) {
+    case 1:
+        CHECK(g->panel == TITLE_PANEL && g->saves[0].state == SLOT_INVALID);
+        editor_action(g,(Action){ACT_SOUND,0});
+        editor_action(g,(Action){ACT_QUIETER,MIX_MUSIC});
+        break;
+    case 2:
+        CHECK(g->sound_unsaved && g->sound.level[MIX_MUSIC] == 60);
+        missing = false;
+        editor_action(g,(Action){ACT_CLOSE,0});
+        editor_action(g,(Action){ACT_SANDBOX,0});
+        break;
+    case 3:
+        editor_action(g,(Action){ACT_TITLE,0});
+        break;
+    case 4:
+        CHECK(g->panel == TITLE_PANEL && g->saves[0].state == SLOT_SAVED);
+        CHECK(!g->sound_unsaved && g->sound.muted && preferences(AUDIO).muted);
+        CHECK(preferences(AUDIO).level[MIX_MUSIC] == 60);
+        editor_action(g,(Action){ACT_PLAY,0});
+        break;
+    case 5:
+        CHECK(g->mode == STORY && save_lock(&town_lock,SLOT) == SAVE_LOCKED);
+        CHECK(save_lock(&sound_lock,AUDIO) == SAVE_LOCKED);
+        editor_action(g,(Action){ACT_MUTE,0});
+        editor_action(g,(Action){ACT_QUIT,0});
+        break;
+    case 6:
+        CHECK(g->panel == SAVE_ERROR_PANEL && g->sound_unsaved && g->dirty);
+        save_unlock(&town_lock);
+        press(g,800,425,ACT_RETRY_SAVE);
+        break;
+    case 7:
+        CHECK(g->panel == SOUND_ERROR_PANEL && !g->confirm_discard && !g->dirty);
+        CHECK(!g->city && save_lock(&town_lock,SLOT) == SAVE_LOCKED);
+        press(g,480,445,ACT_RETRY_SAVE);
+        break;
+    case 8:
+        CHECK(g->panel == SOUND_ERROR_PANEL && g->message_time > 0);
+        save_unlock(&sound_lock);
+        press(g,480,445,ACT_RETRY_SAVE);
         break;
     default:
         CHECK(false);
@@ -105,19 +208,31 @@ static void cleanup(void)
     remove(SLOT);
     remove(SLOT ".lck");
     remove(SLOT ".tmp");
+    remove(AUDIO);
+    remove(AUDIO ".tmp");
+    remove(AUDIO ".lck");
 }
 
 int main(void)
 {
     Town town;
+    cleanup();
     day_init(&original);
     CHECK(day_town(&original,&town) && day_build(&original,&town,(Object){PINEAPPLE,11,22}));
     CHECK(day_start(&original,0,TOMATO));
     original.saved_at = (INT64_C(1700000000)-1)*SIM_HZ;
     CHECK(day_save_slot(&original,SLOT,true));
     CHECK(!atexit(cleanup));
+    script = town_retry;
     int result = run_game();
     if (!display) return 77;
-    CHECK(result == EXIT_SUCCESS && step == 10);
+    CHECK(result == EXIT_SUCCESS && step == 16 && preferences(AUDIO).muted);
+    CHECK(!FileExists(BASE ".town2"));
+    step = 0;
+    missing = true;
+    script = sound_retry;
+    CHECK(run_game() == EXIT_SUCCESS && step == 8);
+    save_unlock(&town_lock); // No further town write while retrying sound.
+    CHECK(!preferences(AUDIO).muted && preferences(AUDIO).level[MIX_MUSIC] == 60);
     return 0;
 }

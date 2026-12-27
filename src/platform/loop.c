@@ -72,8 +72,19 @@ typedef struct {
 
 static bool front_end(const Game *game) {
   return game->panel == TITLE_PANEL || game->panel == NAME_PANEL ||
-         game->panel == DELETE_PANEL ||
+         game->panel == DELETE_PANEL || game->panel == SOUND_ERROR_PANEL ||
          (game->panel == SOUND_PANEL && game->sound_return == TITLE_PANEL);
+}
+
+static void recover_sound_path(Mixer *mixer, Game *game, const SavePaths *paths) {
+  if (*mixer->settings_path)
+    return;
+  // A failed startup lookup must not bind a running Sandbox to a new file.
+  char layout[sizeof paths->sandbox];
+  if (*paths->sandbox)
+    mixer_restore_path(mixer, &game->sound, paths->sandbox);
+  else if (layout_path(layout, sizeof layout))
+    mixer_restore_path(mixer, &game->sound, layout);
 }
 
 static void reset_session(Game *game) {
@@ -327,17 +338,36 @@ int run_game(void) {
   bool was_focused = false, diagnostics = false;
   double retry_after = 0, last_save = 0;
   double previous_frame = GetTime();
+  double check_folder = previous_frame + 5;
   for (;;) {
     if (game.quit || WindowShouldClose()) {
       bool discard = game.quit && game.panel == SAVE_ERROR_PANEL && game.confirm_discard;
       if (discard || !writable || (game.mode != STORY && !game.dirty && !timer_changed) ||
-          save_game(&game, &paths))
-        break;
-      // The window must stay alive for retry. A second window-close request
-      // is another save attempt, never confirmation to discard the town.
-      editor_cancel_pointer(&game);
-      editor_save_failed(&game, false);
-      retry_after = GetTime() + 5;
+          save_game(&game, &paths)) {
+        // The town is settled. Retrying or discarding sound must never
+        // repeat a town write or inherit a town discard confirmation.
+        bool retry = game.panel == SOUND_ERROR_PANEL;
+        if (retry && game.quit && game.confirm_discard)
+          break;
+        recover_sound_path(&mixer, &game, &paths);
+        if (mixer_close(&mixer, &game.sound))
+          break;
+        editor_cancel_pointer(&game);
+        city_free(paths.city);
+        paths.city = NULL;
+        reset_session(&game);
+        writable = timer_changed = diagnostics = false;
+        pending_movies = 0;
+        game.panel = SOUND_ERROR_PANEL;
+        game.sound_unsaved = true;
+        if (retry)
+          editor_message(&game, "Still couldn't save sound settings.");
+      } else {
+        // Another window-close request retries, never confirms discard.
+        editor_cancel_pointer(&game);
+        editor_save_failed(&game, false);
+        retry_after = GetTime() + 5;
+      }
     }
     local_clock(&game);
     bool focused = IsWindowFocused() && !IsWindowMinimized();
@@ -432,7 +462,7 @@ int run_game(void) {
     if (launching) {
       writable = launch(&game, &paths, &mixer, &art);
       if (game.quit)
-        break;
+        continue; // Closing during the intro still needs the settings check.
       local_clock(&game);
       focused = IsWindowFocused() && !IsWindowMinimized();
       view = window_view(&game);
@@ -717,12 +747,24 @@ int run_game(void) {
       game.counter_festival = false;
       game.counter_rewards = (Payout){0};
     }
-    mixer_update(&mixer, &game, focused, dt);
+    if (game.panel != SOUND_ERROR_PANEL) {
+      if (!*mixer.settings_path && (*paths.sandbox || game.retry_sound || frame >= check_folder)) {
+        recover_sound_path(&mixer, &game, &paths);
+        check_folder = frame + 5;
+      }
+      mixer_update(&mixer, &game, focused, dt);
+      if (mixer.unsaved && (!game.sound_unsaved || game.retry_sound) &&
+          game.panel != SAVE_ERROR_PANEL && (game.retry_sound || game.message_time <= 0))
+        editor_message(&game, "Sound settings not saved. Retrying shortly.");
+      if (!mixer.unsaved && game.sound_unsaved && game.panel == SOUND_PANEL)
+        editor_message(&game, "Sound settings saved.");
+      game.sound_unsaved = mixer.unsaved != 0;
+      game.retry_sound = false;
+    }
     draw_frame(&game, &art, view, diagnostics);
   }
 
   editor_cancel_pointer(&game);
-  mixer_close(&mixer, &game.sound);
   city_free(paths.city);
   unload_outline();
   art_unload(&art);

@@ -352,4 +352,7 @@ M          Mute
 Esc        Back, cancel or open the pause menu
 
 Use Settings on the town selector or pause menu for fullscreen and sound.
+If you see Sound not saved, check the save folder and choose Retry save.
+The game also retries automatically. On exit, finish saving your town first.
+The sound prompt lets you retry or quit without saving your sound changes.
 Resize the window to show more of the map. Help lists more controls.

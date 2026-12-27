@@ -101,6 +101,10 @@ release, also verify real display, sound, input and save continuity by hand.
   Sandbox checks that it can read the existing layout while holding the
   lock. Use one window: edits in another supported layout can still be
   overwritten. Close older game builds before playing.
+- Sound changes are saved separately. Each window updates only the levels
+  or mute setting it changed. If saving fails, open **Settings** and choose
+  **Retry save**. At exit, the game resolves the town first. The sound prompt
+  lets you retry or confirm that you want to discard unsaved sound changes.
 - The game flushes and syncs each staged file before replacing the old one.
   Windows uses `_commit` and `MoveFileExA` with `MOVEFILE_REPLACE_EXISTING`
   and `MOVEFILE_WRITE_THROUGH`. Linux uses `fsync`, `rename` and a best-effort

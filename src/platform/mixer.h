@@ -80,8 +80,10 @@ static inline float mixer_effect_level(const AudioSettings *s, AudioCue sound, b
 }
 
 void mixer_open(Mixer *mixer, AudioSettings *settings, const char *layout);
+void mixer_restore_path(Mixer *mixer, AudioSettings *settings, const char *layout);
 void mixer_update(Mixer *mixer, const Game *game, bool focused, float dt);
 void mixer_suspend(Mixer *mixer);
-void mixer_close(Mixer *mixer, const AudioSettings *settings);
+// Releases the audio device once. If false, call again to retry the settings.
+bool mixer_close(Mixer *mixer, const AudioSettings *settings);
 
 #endif

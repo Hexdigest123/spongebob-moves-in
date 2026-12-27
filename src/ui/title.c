@@ -172,7 +172,7 @@ static void splash(const Ui *ui)
 void title_screen(Ui *ui)
 {
     if (ui->draw) splash(ui);
-    if (ui->game->panel == SOUND_PANEL) return;
+    if (ui->game->panel == SOUND_PANEL || ui->game->panel == SOUND_ERROR_PANEL) return;
     if (ui->game->panel != TITLE_PANEL) {
         confirm_panel(ui);
         return;

@@ -2,6 +2,17 @@
  * the old file nor lose the change for good. No audio device is opened. */
 #include <stdbool.h>
 #include <stdio.h>
+#include <errno.h>
+
+static bool deny_read;
+static FILE *open_settings(const char *path, const char *mode)
+{
+    if (deny_read && *mode == 'r') {
+        errno = EACCES;
+        return NULL;
+    }
+    return fopen(path,mode);
+}
 
 // Fail the read's close even though every MIX1 byte arrived.
 static bool fail_close;
@@ -13,9 +24,11 @@ static int close_settings(FILE *f)
     return EOF;
 }
 
+#define fopen open_settings
 #define fclose close_settings
 #include "platform/mixer.c"
 #undef fclose
+#undef fopen
 
 #include <stdlib.h>
 #ifdef _WIN32
@@ -103,8 +116,12 @@ static void failed_read(void)
     start();
     AudioSettings before = game.sound;
     game.sound.level[MIX_AMBIENCE] = 90;
-    fail_close = true;
+    deny_read = true;
     frame();
+    deny_read = false;
+    CHECK(mixer.unsaved && same(preferences(SETTINGS),before));
+    fail_close = true;
+    CHECK(!mixer_close(&mixer,&game.sound));
     CHECK(!fail_close && mixer.unsaved && same(preferences(SETTINGS),before));
     CHECK(!FileExists(SETTINGS ".tmp"));
 

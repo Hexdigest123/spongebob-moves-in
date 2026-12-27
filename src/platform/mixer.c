@@ -101,27 +101,41 @@ static AudioSettings preferences(const char *path)
 
 enum { MUTE_BIT = 1u << MIX_COUNT };
 
+static AudioSettings merge_preferences(AudioSettings current, const AudioSettings *local, unsigned fields)
+{
+    for (int i = 0; i < MIX_COUNT; ++i)
+        if (fields & (1u << i)) current.level[i] = local->level[i];
+    if (fields & MUTE_BIT) current.muted = local->muted;
+    return current;
+}
+
 // Hold the same lock from the read through replacement. Another window
 // may have saved a different channel since our last edit or failed write.
 static bool write_preferences_locked(const Mixer *mixer)
 {
     AudioSettings current;
     if (!read_preferences(mixer->settings_path,&current)) return false;
+    current = merge_preferences(current,&mixer->saved,mixer->unsaved);
     unsigned char b[4 + MIX_COUNT + 1] = "MIX1";
-    for (int i = 0; i < MIX_COUNT; i++)
-        b[4 + i] = (unsigned char)((mixer->unsaved & (1u << i)) ? mixer->saved.level[i] : current.level[i]);
-    b[4 + MIX_COUNT] = (mixer->unsaved & MUTE_BIT) ? mixer->saved.muted : current.muted;
+    for (int i = 0; i < MIX_COUNT; i++) b[4 + i] = (unsigned char)current.level[i];
+    b[4 + MIX_COUNT] = current.muted;
     char tmp[sizeof mixer->settings_path + 4];
     snprintf(tmp, sizeof tmp, "%s.tmp", mixer->settings_path);
     FILE *f = fopen(tmp, "wb");
     return f && save_finish(f, fwrite(b, 1, sizeof b, f) == sizeof b, tmp, mixer->settings_path);
 }
 
-static void save_preferences(Mixer *mixer, const AudioSettings *settings, bool retry)
+static unsigned edits(const Mixer *mixer, const AudioSettings *settings)
 {
     unsigned changed = mixer->saved.muted != settings->muted ? MUTE_BIT : 0;
     for (int i = 0; i < MIX_COUNT; ++i)
         if (mixer->saved.level[i] != settings->level[i]) changed |= 1u << i;
+    return changed;
+}
+
+static void save_preferences(Mixer *mixer, const AudioSettings *settings, bool retry)
+{
+    unsigned changed = edits(mixer,settings);
     if (!changed && !(retry && mixer->unsaved)) return;
     mixer->saved = *settings;
     mixer->unsaved |= changed;
@@ -227,12 +241,27 @@ static Sound cake_boom(void)
     return LoadSoundFromWave((Wave){FRAMES,RATE,32,1,samples});
 }
 
+void mixer_restore_path(Mixer *mixer, AudioSettings *settings, const char *layout)
+{
+    if (*mixer->settings_path || !*layout) return;
+    int n = snprintf(mixer->settings_path, sizeof mixer->settings_path, "%s.audio", layout);
+    if (n < 0 || (size_t)n >= sizeof mixer->settings_path) {
+        mixer->settings_path[0] = 0;
+        return;
+    }
+    // Load untouched fields for playback, preserving even an edit made
+    // earlier this frame. The writer will read again under the lock.
+    mixer->unsaved |= edits(mixer,settings);
+    AudioSettings disk = preferences(mixer->settings_path);
+    *settings = mixer->saved = merge_preferences(disk,settings,mixer->unsaved);
+    mixer->retry_in = 0;
+}
+
 void mixer_open(Mixer *mixer, AudioSettings *settings, const char *layout)
 {
     *mixer = (Mixer){.last_drum_tick = -1};
-    int n = snprintf(mixer->settings_path, sizeof mixer->settings_path, "%s.audio", layout);
-    if (!*layout || n < 0 || (size_t)n >= sizeof mixer->settings_path) mixer->settings_path[0] = 0;
-    *settings = mixer->saved = preferences(mixer->settings_path);
+    *settings = mixer->saved = defaults;
+    mixer_restore_path(mixer,settings,layout);
     InitAudioDevice();
     mixer->ready = IsAudioDeviceReady();
     if (!mixer->ready) return;
@@ -549,7 +578,7 @@ void mixer_update(Mixer *mixer, const Game *game, bool focused, float dt)
 {
     const AudioSettings *s = &game->sound;
     if (focused && mixer->unsaved) mixer->retry_in -= dt;
-    save_preferences(mixer, s, mixer->retry_in <= 0);
+    save_preferences(mixer, s, game->retry_sound || mixer->retry_in <= 0);
     if (!mixer->ready) return;
     Panel panel = game->panel == SOUND_PANEL ? game->sound_return : game->panel;
     bool title = panel == TITLE_PANEL || panel == NAME_PANEL || panel == DELETE_PANEL;
@@ -661,10 +690,10 @@ void mixer_update(Mixer *mixer, const Game *game, bool focused, float dt)
     }
 }
 
-void mixer_close(Mixer *mixer, const AudioSettings *settings)
+bool mixer_close(Mixer *mixer, const AudioSettings *settings)
 {
     save_preferences(mixer, settings, true);
-    if (!mixer->ready) return;
+    if (!mixer->ready) return !mixer->unsaved;
     if (IsMusicValid(mixer->dance)) UnloadMusicStream(mixer->dance);
     if (IsSoundValid(mixer->clarinet.sound)) UnloadSound(mixer->clarinet.sound);
     if (IsSoundValid(mixer->bump.sound)) UnloadSound(mixer->bump.sound);
@@ -684,4 +713,6 @@ void mixer_close(Mixer *mixer, const AudioSettings *settings)
     for (int i = 1; i < CUE_COUNT; ++i)
         if (IsSoundValid(mixer->effects[i])) UnloadSound(mixer->effects[i]);
     CloseAudioDevice();
+    mixer->ready = false;
+    return !mixer->unsaved;
 }
