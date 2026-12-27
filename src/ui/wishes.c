@@ -243,7 +243,14 @@ void meal_tray(Ui *ui)
     }
 }
 
-Rectangle wish_box(const Game *g, int who)
+// Leave space for the countdown above the hit box and the tick on a
+// matching drag. Hovering, picking up food and rent must not move a wish.
+Rectangle meal_clearance(Rectangle cloud)
+{
+    return (Rectangle){cloud.x-5,cloud.y-18,cloud.width+10,cloud.height+20};
+}
+
+static Rectangle initial_wish_box(const Game *g, int who)
 {
     if (lagoon_tray(g)) {
         Rectangle b = lagoon_box(g,g->destination.views[LAGOON],NULL);
@@ -268,6 +275,34 @@ Rectangle wish_box(const Game *g, int who)
         return (Rectangle){cx+(cx > VIEW_W/2 ? -dx : dx)-43,b.y-10,86,60};
     }
     return (Rectangle){b.x+b.width/2-43,resident_shape(g,who,b).y-65,86,60};
+}
+
+Rectangle wish_box(const Game *g, int who)
+{
+    Rectangle box = initial_wish_box(g,who);
+    if (who != KEVIN || g->day.work[KEVIN].phase != WORK_OUTSIDE ||
+        g->day.work[REG].phase != WORK_OUTSIDE || !resident_available(g,REG) ||
+        lagoon_tray(g)) return box;
+
+    // Both workers have fixed posts. Prefer the other side of the Stand
+    // when the doorman's order would hide Kevin's.
+    Rectangle guard = meal_clearance(initial_wish_box(g,REG));
+    Rectangle wish = meal_clearance(box);
+    if (!CheckCollisionRecs(wish,guard)) return box;
+    Rectangle body = resident_box(g,KEVIN);
+    Rectangle other = box;
+    other.x = 2*body.x+body.width-box.x-box.width;
+    Rectangle view = view_bounds(), tray = tray_box();
+    Rectangle space = meal_clearance(other);
+    if (space.x >= tray.x+tray.width && space.x+space.width <= view.x+view.width &&
+        !CheckCollisionRecs(space,guard)) return other;
+
+    // Near either edge, keep the inward side and separate the clocks
+    // vertically. Prefer the shorter move that clears the rails.
+    float up = guard.y-(wish.y+wish.height), down = guard.y+guard.height-wish.y;
+    bool above = wish.y+up >= view.y+110;
+    box.y += above && (-up <= down || wish.y+wish.height+down > 566-view.y) ? up : down;
+    return box;
 }
 
 static bool visible_body(const Ui *ui, Rectangle b)

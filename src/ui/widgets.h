@@ -171,6 +171,7 @@ void meal_tray(Ui *ui);
 void meal_overlay(Ui *ui);
 Rectangle wish_box(const Game *g, int who);
 Rectangle meal_cloud_box(const Game *g, int who);
+Rectangle meal_clearance(Rectangle cloud);
 Rectangle tray_box(void);
 Vector2 meal_center(const Game *g, int food);
 void pantry_panel(Ui *ui);
