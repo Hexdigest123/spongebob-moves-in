@@ -1745,6 +1745,7 @@ bool day_production_step(FirstDay *day, int active_ticks, bool fast)
     ready |= countdown(&day->movie_cooldown,ticks);
     ready |= countdown(&day->stash_cooldown,ticks);
     ready |= season_run(day,active_ticks);
+    ready |= games_run(day,active_ticks);
     return ready;
 }
 

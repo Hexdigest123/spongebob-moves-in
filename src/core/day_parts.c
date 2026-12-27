@@ -166,7 +166,7 @@ static bool read_season(FirstDay *day, const uint8_t *data, size_t size)
 // of the Games, the first one here, the last one whose news was seen, cans eaten, 1 once the Torch
 // was handed over. Then a row for each resident, in the order of Eater. Empty rows at the end are
 // left out, so residents who join the cast later need no new layout.
-enum { GAMES_FIELDS = CAN_COUNT + 7, EATER_FIELDS = 7,
+enum { GAMES_FIELDS = CAN_COUNT + 7, EATER_FIELDS = 9,
        GAMES_BYTES = 4 * (GAMES_FIELDS + EATER_FIELDS * RESIDENT_COUNT) };
 
 static void games_fields(Games *g, int *fields[GAMES_FIELDS])
@@ -178,7 +178,8 @@ static void games_fields(Games *g, int *fields[GAMES_FIELDS])
 
 static void eater_fields(Eater *e, int *fields[EATER_FIELDS])
 {
-    int *own[] = {&e->total, &e->today, &e->before, &e->place, &e->last, &e->full, &e->rounds};
+    int *own[] = {&e->total, &e->today, &e->before, &e->place, &e->last, &e->full, &e->rounds,
+                  &e->prior_total, &e->prior_last};
     _Static_assert(sizeof own / sizeof *own == EATER_FIELDS && sizeof(Eater) == sizeof(int) * EATER_FIELDS, "List every field");
     memcpy(fields, own, sizeof own);
 }

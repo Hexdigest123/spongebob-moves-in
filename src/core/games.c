@@ -35,6 +35,7 @@ static void fill(Games *g)
 
 void games_open(FirstDay *day)
 {
+    if (!day_present(day,SQUILLIAM) || day->games.filling || day->games.eaten) return;
     while (games_cans(day) < CAN_LIMIT) fill(&day->games);
     day->games.filling = 0;
 }
@@ -50,7 +51,7 @@ void games_close(FirstDay *day)
 bool games_run(FirstDay *day, int ticks)
 {
     Games *g = &day->games;
-    if (ticks <= 0) return false;
+    if (ticks <= 0 || (!g->filling && !games_cans(day))) return false;
     for (int who = 0; who < RESIDENT_COUNT; ++who) {
         int *full = &g->eaters[who].full;
         *full = ticks < *full ? *full-ticks : 0;
@@ -81,8 +82,8 @@ bool games_can_eat(const FirstDay *day, int who)
 bool games_eat(FirstDay *day, int who, int can, SeasonPay *paid)
 {
     Games *g = &day->games;
-    if ((unsigned)can >= CAN_COUNT || !g->cans[can] || !games_can_eat(day,who) ||
-        !day_credit(day,can_defs[can].reward)) return false;
+    if ((unsigned)can >= CAN_COUNT || !g->cans[can] || g->eaten >= INT_MAX/can_defs[CAN_FLAKES].knobs ||
+        !games_can_eat(day,who) || !day_credit(day,can_defs[can].reward)) return false;
     const CanDef *def = &can_defs[can];
     Eater *e = &g->eaters[who];
     if (games_cans(day) == CAN_LIMIT) g->filling = CAN_TICKS; // There's room again.
@@ -109,11 +110,19 @@ bool games_racing(const FirstDay *day, int who)
     return games_places(g->round) && games_eater(day,who) && g->eaters[who].rounds == g->round-g->first;
 }
 
-static bool better(const Eater *a, const Eater *b)
+// For two residents who never had a can, use their order in the cast.
+static bool better(const Eater *a, const Eater *b, bool results)
 {
-    if (a->today != b->today) return a->today > b->today;
-    if (a->total != b->total) return a->total > b->total;
-    return a->last < b->last;
+    if (results) {
+        if (a->before != b->before) return a->before > b->before;
+        if (a->prior_total != b->prior_total) return a->prior_total > b->prior_total;
+        if (a->prior_last != b->prior_last) return a->prior_last < b->prior_last;
+    } else {
+        if (a->today != b->today) return a->today > b->today;
+        if (a->total != b->total) return a->total > b->total;
+        if (a->last != b->last) return a->last < b->last;
+    }
+    return a < b; // Both rows belong to the same eaters array.
 }
 
 int games_ranking(const FirstDay *day, GamesPlace list[RESIDENT_COUNT])
@@ -128,7 +137,7 @@ int games_ranking(const FirstDay *day, GamesPlace list[RESIDENT_COUNT])
         for (; at; --at) {
             const Eater *other = &g->eaters[list[at-1].who];
             // At the end it counts first how far they got. Until then that's the same for all of them.
-            if (e->rounds != other->rounds ? e->rounds < other->rounds : !better(e,other)) break;
+            if (e->rounds != other->rounds ? e->rounds < other->rounds : !better(e,other,false)) break;
             list[at] = list[at-1];
         }
         list[at] = (GamesPlace){who,false,0};
@@ -150,7 +159,8 @@ GamesLine games_line(const FirstDay *day)
     int places = games_places(day->games.round);
     if (!places || games_ranking(day,list) <= places) return LINE_NONE;
     const Eater *in = &day->games.eaters[list[places-1].who], *out = &day->games.eaters[list[places].who];
-    return in->today != out->today ? LINE_TODAY : in->total != out->total ? LINE_TOTAL : LINE_FIRST;
+    if (in->today != out->today) return LINE_TODAY;
+    return in->total != out->total ? LINE_TOTAL : in->last ? LINE_FIRST : LINE_CAST;
 }
 
 /* ---- the rounds ----------------------------------------------------------- */
@@ -169,11 +179,13 @@ static void end_round(FirstDay *day)
     for (int who = 0; who < RESIDENT_COUNT; ++who) {
         Eater *e = &g->eaters[who];
         e->before = e->today;
-        e->today = e->place = 0;
+        e->today = e->place = e->prior_total = e->prior_last = 0;
     }
     for (int i = 0; i < count; ++i) {
         Eater *e = &g->eaters[list[i].who];
         e->place = i+1;
+        e->prior_total = e->total;
+        e->prior_last = e->last;
         e->rounds += list[i].ahead;
     }
 }
@@ -182,7 +194,7 @@ bool games_turn(FirstDay *day, int round)
 {
     Games *g = &day->games;
     if (round > GAMES_OVER) round = GAMES_OVER;
-    if (round <= g->round) return false;
+    if (round <= g->round || !day_present(day,SQUILLIAM)) return false;
     while (g->round < round) {
         if (g->round && g->eaten) end_round(day);
         ++g->round;
@@ -191,6 +203,9 @@ bool games_turn(FirstDay *day, int round)
     }
     return true;
 }
+
+bool games_news(const FirstDay *day) { return day->games.shown < day->games.round; }
+void games_seen(FirstDay *day) { day->games.shown = day->games.round; }
 
 int games_results(const FirstDay *day, int who[RESIDENT_COUNT])
 {
@@ -215,36 +230,54 @@ int games_winner(const FirstDay *day)
 
 /* ---- checks --------------------------------------------------------------- */
 
-static bool shelves_valid(const Games *g, int stock)
+static bool shelves_valid(const Games *g, int64_t total)
 {
-    for (int i = 0; i < CAN_COUNT; ++i) if (g->cans[i] < 0 || g->cans[i] > CAN_LIMIT) return false;
+    int stock = 0;
+    for (int i = 0; i < CAN_COUNT; ++i) {
+        if ((unsigned)g->cans[i] > CAN_LIMIT) return false;
+        stock += g->cans[i];
+    }
     if (stock > CAN_LIMIT || g->filling < 0 || g->filling > CAN_TICKS || (unsigned)g->next >= CAN_COUNT) return false;
-    // A store always has a can in the making unless its shelves are full.
-    if (!stock && !g->filling) return !g->next;
-    return (stock == CAN_LIMIT) == !g->filling;
+    if (!stock && !g->filling) {
+        for (int who = 0; who < RESIDENT_COUNT; ++who) if (g->eaters[who].full) return false;
+        return !g->next;
+    }
+    // Nothing goes to waste until the store closes. Its fixed rotation tells us exactly
+    // how many of each kind have been eaten, even when two residents ate at once.
+    int made = g->eaten+stock;
+    if (made < CAN_LIMIT || g->next != made%CAN_COUNT || (stock == CAN_LIMIT) != !g->filling) return false;
+    for (int i = 0; i < CAN_COUNT; ++i) {
+        int eaten = made/CAN_COUNT+(i < g->next)-g->cans[i];
+        if (eaten < 0) return false;
+        total -= (int64_t)eaten*can_defs[i].knobs;
+    }
+    return !total;
 }
 
 // How many got through each round, and who came in which place on the last one.
 static bool rounds_valid(const Games *g)
 {
     const int passed = g->round-g->first;
-    int survivors[GAMES_OVER+1] = {0}, places[RESIDENT_COUNT+1] = {0}, last = 0;
+    const Eater *places[RESIDENT_COUNT+1] = {NULL};
+    int survivors[GAMES_OVER+1] = {0}, last = 0;
     for (int who = 0; who < RESIDENT_COUNT; ++who) {
         const Eater *e = &g->eaters[who];
         if (e->rounds < 0 || e->rounds > passed || e->place < 0 || e->place > RESIDENT_COUNT) return false;
-        for (int i = 0; i <= e->rounds; ++i) ++survivors[i];
+        for (int i = 1; i <= e->rounds; ++i) ++survivors[i];
         if (e->place > last) last = e->place;
-        if (e->place && places[e->place]++) return false;
+        if (e->place && places[e->place]) return false;
+        if (e->place) places[e->place] = e;
         // The best of the last round, and nobody else, are the ones who got through it.
         if (passed && (e->rounds == passed) != (e->place && e->place <= games_places(g->round-1))) return false;
         if (!passed && e->place) return false;
         if (passed > 1 && (e->rounds >= passed-1) != !!e->place) return false;
     }
-    for (int i = 1; i <= last; ++i) if (!places[i]) return false;
-    for (int i = 1; i <= passed; ++i) {
-        int most = games_places(g->first+i-1);
-        if (!survivors[i] || survivors[i] > most || (i > 1 && survivors[i] < most && survivors[i] < survivors[i-1])) return false;
-    }
+    for (int i = 1; i <= last; ++i)
+        if (!places[i] || (i > 1 && !better(places[i-1],places[i],true))) return false;
+    // Even the smallest town with Squilliam has four contestants.
+    if (passed == 1 && last < games_places(1)) return false;
+    for (int i = 1; i <= passed; ++i)
+        if (survivors[i] != games_places(g->first+i-1)) return false;
     return true;
 }
 
@@ -256,15 +289,28 @@ static bool eater_valid(const FirstDay *day, int who)
     if (!games_eater(day,who)) return !memcmp(e,&none,sizeof none);
     if (e->total < 0 || e->today < 0 || e->before < 0 || e->today > e->total || e->before > e->total-e->today ||
         !e->total != !e->last || e->last < 0 || e->last > g->eaten || e->full < 0 || (e->full && !e->total)) return false;
-    if ((e->today && !games_racing(day,who)) || (e->before && !e->place)) return false;
-    for (int i = 0; e->last && i < who; ++i) if (g->eaters[i].last == e->last) return false;
+    if (!e->place && (e->before || e->prior_total || e->prior_last)) return false;
+    if (e->prior_total < e->before || e->prior_total > e->total-e->today ||
+        !e->prior_total != !e->prior_last || e->prior_last < 0 || e->prior_last > e->last ||
+        (e->prior_total == e->total) != (e->prior_last == e->last)) return false;
+    if (games_racing(day,who)) {
+        if (e->place && e->total-e->today != e->prior_total) return false;
+    } else if (e->today) return false;
+    // Both the live list and the results use the same sequence of cans.
+    for (int i = 0; e->last && i < who; ++i) {
+        const Eater *other = &g->eaters[i];
+        if ((e->last && (other->last == e->last || other->prior_last == e->last)) ||
+            (e->prior_last && (other->last == e->prior_last || other->prior_last == e->prior_last))) return false;
+    }
     return e->full <= can_defs[CAN_FLAKES].seconds*SIM_HZ;
 }
 
 bool games_valid(const FirstDay *day)
 {
+    static const Games none;
     const Games *g = &day->games;
-    if (!shelves_valid(g,games_cans(day)) || (unsigned)g->round > GAMES_OVER ||
+    if (!memcmp(g,&none,sizeof none)) return true;
+    if (!day_present(day,SQUILLIAM) || (unsigned)g->round > GAMES_OVER ||
         g->first < !!g->round || g->first > g->round || (unsigned)g->shown > (unsigned)g->round ||
         g->eaten < 0 || g->eaten > INT_MAX/can_defs[CAN_FLAKES].knobs ||
         (g->round > g->first && !g->eaten) || (unsigned)g->torch > 1) return false;
@@ -277,6 +323,6 @@ bool games_valid(const FirstDay *day)
     }
     // Every doorknob came out of a can, and somebody had the last one.
     if (last != g->eaten || total < (int64_t)g->eaten*can_defs[CAN_MILK].knobs ||
-        total > (int64_t)g->eaten*can_defs[CAN_FLAKES].knobs || !rounds_valid(g)) return false;
+        total > (int64_t)g->eaten*can_defs[CAN_FLAKES].knobs || !shelves_valid(g,total) || !rounds_valid(g)) return false;
     return !g->torch || games_winner(day) >= 0;
 }

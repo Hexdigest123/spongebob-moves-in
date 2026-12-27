@@ -244,6 +244,7 @@ typedef struct {
     int last;                 // Number of the last can they had, counted through the whole town
     int full;                 // Real ticks until they want another one
     int rounds;               // Competitions they got through
+    int prior_total, prior_last; // Tie breakers at the previous finish, before anyone ate again
 } Eater;
 typedef struct {
     int cans[CAN_COUNT];      // On the shelves

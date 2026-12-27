@@ -50,10 +50,13 @@ typedef enum {
     LINE_NONE,  // Everyone goes on, or it isn't a day of the Games
     LINE_TODAY, // Today's doorknobs
     LINE_TOTAL, // A tie, so all of them count. Also while nobody has eaten today.
-    LINE_FIRST  // A tie there, too
+    LINE_FIRST, // A tie there, too: who got there first
+    LINE_CAST   // Neither ever had a can, so it's the order of the cast. One can is enough to go on.
 } GamesLine;
 GamesLine games_line(const FirstDay *day);     // What separates the last one who goes on from the next
 
+bool games_news(const FirstDay *day);          // The player hasn't seen this round yet, nor the results before it.
+void games_seen(FirstDay *day);
 int games_results(const FirstDay *day, int who[RESIDENT_COUNT]); // The competition before, best first
 int games_winner(const FirstDay *day);         // -1 until the end, or if nobody took part
 bool games_valid(const FirstDay *day);
