@@ -282,7 +282,7 @@ static void wrapped_serial(void)
     CHECK(city_home(city,1)->wish.offer);
     city->homes[1].wish.offer = UINT64_MAX;
     CityQuote quote;
-    CHECK(city_quote(city,(Cell){4,1},&quote) && city_purchase(city,quote));
+    CHECK(city_quote(city,(Cell){1,4},&quote) && city_purchase(city,quote));
     roundtrip();
     CivilianWish last = city_home(city,1)->wish;
     CHECK(last.offer == UINT64_MAX);

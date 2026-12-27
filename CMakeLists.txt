@@ -27,6 +27,7 @@ add_library(town_core src/core/grid.c src/core/save.c src/core/sim.c src/catalog
     src/core/gifts.c
     src/core/selling.c src/core/market.c src/core/orchard.c src/core/elapsed.c src/core/daily.c
     src/core/finds.c src/core/city.c src/core/city_save.c src/core/terrain.c src/core/city_route.c
+    src/core/boardwalk.c
     src/core/city_stroke.c src/core/housing.c src/core/house_walk.c src/core/civilian_wishes.c
     src/core/expansion.c src/core/demand.c src/core/branches.c src/core/branch_jobs.c
     src/core/counter.c src/core/counter_walk.c src/core/pennants.c src/core/festival.c)
@@ -174,11 +175,11 @@ if(BUILD_TESTING)
                   outer_render outer_walk civilian_house housing house_walk house_save house_land house_render civilian_art
                   civilian_save civilian_wishes civilian_meal expansion demand city_menu
                   branches branch_jobs branch_save shake_branch_save counter_save counter_mapping branch_render
-                  pennants festival festival_save)
+                  pennants festival festival_save boardwalk)
         add_executable(${test}_test tests/${test}_test.c)
         if(test MATCHES "^(save_race|housing|house_walk|house_save|civilian_save|civilian_wishes|expansion|demand|branches|branch_jobs|branch_save|shake_branch_save|counter_save|counter_mapping|pennants|festival|festival_save)$")
             target_link_libraries(${test}_test PRIVATE town_core)
-        elseif(test MATCHES "^(house_land|house_render|civilian_meal|city_menu|branch_render)$")
+        elseif(test MATCHES "^(house_land|house_render|civilian_meal|city_menu|branch_render|boardwalk)$")
             target_link_libraries(${test}_test PRIVATE town_play)
         elseif(test MATCHES "^(core|catalog|production|day|day_save|streets|level|fishing|quests|destinations|preferences|selling|workshop|market|orchard|drinks|elapsed|police|kelp|ticki|leash|daily|pearl|allowance|gene|manray|progression|save_recovery|city|terrain|city_route|city_stroke|signed_day|outer_save)$")
             target_link_libraries(${test}_test PRIVATE town_core)

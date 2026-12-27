@@ -96,8 +96,8 @@ static void first_outside(void)
     FirstDay *d = &game.day;
     unsigned random = d->random;
     CHECK(city_root_kind(game.city,first) == BLUE_CORAL);
-    CHECK(!city_owned(game.city,(Cell){37,9}) && city_obstacle(game.city,(Cell){37,9}));
-    reject_start((Cell){37,9},0,PINK_CORAL);
+    CHECK(!city_owned(game.city,(Cell){19,41}) && city_obstacle(game.city,(Cell){19,41}));
+    reject_start((Cell){19,41},0,PINK_CORAL);
     reject_start((Cell){-5,13},0,BLUE_CORAL); // Bare sand.
     reject_start((Cell){INT_MIN,INT_MAX},0,BLUE_CORAL);
     reject_start(first,1,BLUE_CORAL);
@@ -208,24 +208,24 @@ static void first_inside(void)
     CHECK(d->outer_cleared && d->kitchen.coins == 45 && d->kitchen.xp == 80);
 
     d->kitchen.coins = 100000;
-    buy(3,1);
-    buy(4,1);
+    buy(1,3);
+    buy(1,4);
     ClearingJob legacy[CLEAR_JOB_COUNT];
     int n = 0;
-    for (int x = -9; x < 45 && n < CLEAR_JOB_COUNT; ++x) {
-        for (int y = 9; y < 18 && n < CLEAR_JOB_COUNT; ++y) {
+    for (int x = -9; x < 18 && n < CLEAR_JOB_COUNT; ++x) {
+        for (int y = 9; y < 45 && n < CLEAR_JOB_COUNT; ++y) {
             Cell c = {x,y};
             int kind = city_root_kind(game.city,c);
-            if (kind < 0) continue;
+            if (kind < 0 || !city_owned(game.city,c)) continue;
             CHECK(city_start_clearing(game.city,d,c,0,(Kind)kind,NULL));
             CHECK(day_clearing(d,c,0) == n);
             legacy[n] = d->clearing[n];
             if (++n % 2 == 0) CHECK(day_step(d,INT_MAX));
         }
     }
-    CHECK(n == CLEAR_JOB_COUNT && d->clearing[n-1].cell.x >= TOWN_SIZE);
+    CHECK(n == CLEAR_JOB_COUNT && d->clearing[n-1].cell.y >= TOWN_SIZE);
     CHECK(city_work_slots(game.city,d) == 2 && !day_start_clearing(d,clam,1,SPROUT,NULL));
-    reject_start((Cell){44,17},0,BLUE_CORAL);
+    reject_start((Cell){12,42},0,PINK_CORAL);
     // Older towns could save all sixteen roots with time still remaining.
     memcpy(d->clearing,legacy,sizeof legacy);
     reload();

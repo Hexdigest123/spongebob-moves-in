@@ -2733,6 +2733,15 @@ static Cell outer_tree(int *next, int edge)
     return (Cell){0};
 }
 
+// These poses need the sand east of the original town. A town can have it
+// from before the boardwalk, but it is no longer sold.
+static bool old_sand(City *city, Cell at)
+{
+    if (!city_extend(city,at)) return false;
+    ++city->story->outer_parcels;
+    return city->story->signed_layout = city->expanded_save = true;
+}
+
 static void harvest_layout(City *city, SevenTown size, bool sand)
 {
     CHECK(size.plots <= PLOT_COUNT+CITY_PLOTS && size.pots <= POT_LIMIT && size.trees <= TREE_LIMIT);
@@ -2899,7 +2908,7 @@ static void harvest_layout(City *city, SevenTown size, bool sand)
         if (size.locations == 10)
             CHECK(city_quote(game.city,(Cell){2,4},&quote) && city_purchase(game.city,quote));
         if (size.locations < 10) for (int row = 1; row <= 2; ++row)
-            CHECK(city_quote(game.city,(Cell){4,row},&quote) && city_purchase(game.city,quote));
+            CHECK(old_sand(game.city,(Cell){4,row}));
         if (extra >= 84 && size.locations < 12) for (int row = 1; row <= 2; ++row)
             CHECK(city_quote(game.city,(Cell){-1,row},&quote) && city_purchase(game.city,quote));
         if (extra >= 126 && size.locations < 12) for (int x = 1; x <= 2; ++x)
@@ -2998,10 +3007,7 @@ static City *harvest_city(const City *layout, int locations)
     d->kitchen.coins = locations >= 11 ? 1600000 : locations == 10 ? 1200000 : 1000000;
     int homes = 5+10*(locations-1), meals = 100*(locations-1);
     int columns = (homes+2)/3;
-    for (int x = 4; x*DAY_EDGE < 54+2*columns; ++x) {
-        CityQuote quote;
-        CHECK(city_quote(city,(Cell){x,0},&quote) && city_purchase(city,quote));
-    }
+    for (int x = 4; x*DAY_EDGE < 54+2*columns; ++x) CHECK(old_sand(city,(Cell){x,0}));
     for (int y = 0; y < 9; ++y)
         for (int x = 54; x < 54+2*columns; ++x) {
             Cell c = {x,y};
@@ -3026,9 +3032,8 @@ static City *harvest_city(const City *layout, int locations)
     if (locations >= 10) {
         const Cell land[] = {{4,1},{4,2},{4,3},{1,4},{2,4},{3,4},{-1,1},{-1,2},{1,-1},{2,-1}};
         for (int parcel = 0; parcel < (locations == 10 ? 3 : locations == 11 ? 6 : 10); ++parcel) {
-            CityQuote quote;
             Cell at = land[parcel];
-            CHECK(city_quote(city,at,&quote) && city_purchase(city,quote));
+            CHECK(old_sand(city,at));
             for (int i = 0; i < CITY_CELLS; ++i) {
                 Cell c = {at.x*DAY_EDGE+i%DAY_EDGE,at.y*DAY_EDGE+i/DAY_EDGE};
                 if (city_obstacle(city,c)) CHECK(city_clear(city,c,0));

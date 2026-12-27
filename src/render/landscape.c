@@ -326,7 +326,7 @@ static int exterior_plant(const Game *game, const Art *art, Cell cell, SceneryHi
 {
     TerrainSample sample;
     if (!exterior_sample(game,cell,&sample)) return 0;
-    int kind = terrain_plant(sample);
+    int kind = city_base_kind(game->city,cell);
     if (kind < 0 || (!pending && city_cleared(game->city,cell,0)) ||
         city_paved(game->city,cell) || city_at(game->city,cell)) return 0;
     Texture2D tex = art->objects[kind];

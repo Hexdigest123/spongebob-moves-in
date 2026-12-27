@@ -502,10 +502,12 @@ enum { CHAINS = sizeof shops/sizeof *shops, LOCATIONS = BRANCH_LIMIT, EXTRAS = (
        PORTIONS = COUNTER_SHOPS*COUNTER_SIZE, PREVIOUS = 1100, SYNC = EDIT+1 };
 
 // Build rings around the original town. Each block has two through streets.
+// They cross the boardwalk, so the town got its land from an older version.
 static void block(City *c, int x, int y)
 {
-    CityQuote q;
-    CHECK(city_quote(c,(Cell){x,y},&q) && city_purchase(c,q));
+    CHECK(city_extend(c,(Cell){x,y}));
+    ++c->story->outer_parcels;
+    c->story->signed_layout = c->expanded_save = true;
     for (int j = 0; j < CITY_CELLS; ++j) {
         Cell p = {x*DAY_EDGE+j%DAY_EDGE,y*DAY_EDGE+j/DAY_EDGE};
         if (city_obstacle(c,p)) {

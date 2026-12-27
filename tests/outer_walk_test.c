@@ -1,4 +1,5 @@
 #include "game.h"
+#include "core/boardwalk.h"
 #include "core/city_route.h"
 #include "core/elapsed.h"
 
@@ -208,7 +209,8 @@ static void replan(void)
     CHECK(w->phase == RETURN_HOME && w->position.y > 13 && w->route[0].y == 14);
 
     // Keep the committed hop when the target moves. Its origin is now
-    // inside the old map, but the restaurant extends into the next parcel.
+    // inside the old map, but the restaurant extends onto the boardwalk.
+    CHECK(city_ground(game.city,(Cell){36,11}) == GROUND_PLANKS);
     before = w->position;
     move(0,(Cell){35,11},2);
     CHECK(w->position.x == before.x && w->position.y == before.y && w->remaining == 1);

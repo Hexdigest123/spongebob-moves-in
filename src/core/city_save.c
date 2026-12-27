@@ -2,13 +2,12 @@
 #include "core/day_codec.h"
 #include "core/level.h"
 #include "core/save_file.h"
-#include "core/terrain.h"
 
 #include <errno.h>
 #include <limits.h>
 #include <string.h>
 
-/* BBC1 review / BBC2–BBCZ and BBCa–BBCf live: little-endian header, one Story image,
+/* BBC1 review / BBC2–BBCZ and BBCa–BBCg live: little-endian header, one Story image,
  * extra parcels in purchase order, dynamic records in ID order, then FNV-1a
  * over all of it. BBC3 uses signed origins in the image and inserts a 64-bit
  * lot mask, a 32-bit plot mask and a 32-bit outer campus flag immediately
@@ -104,6 +103,11 @@
  * or shop. Counters 56–60 follow the same five-address order as BBCJ.
  * BBCf keeps the BBCd layout for paid City plot 121, tree 67 of one
  * kind or paid pot 61. Plots 133–144 use bits 129–140.
+ * BBCg starts at the first boardwalk section, with or without homes. It
+ * keeps the BBCf layout, writes every count from the homes on even when
+ * zero, and adds the parcel column of the strip (LE32) at layout offset 32.
+ * Sections are the parcels at rows -1 to 4 of that column. They take their
+ * turn in purchase order, after any sand that older versions sold there.
  * Without outer land the flags are zero and the Story uses original bounds.
  * Each parcel is x, y and 81 edit bytes. Records start with ID and type;
  * homes start with home and fish IDs. Payloads follow city.h and housing.h.
@@ -146,6 +150,8 @@ _Static_assert(COUNTER_GRILL_3 == 11 && COUNTER_SHAKE_3 == 12 && COUNTER_BAKERY_
 _Static_assert(COUNTER_GRILL_4 == 16 && COUNTER_SHAKE_4 == 17 && COUNTER_BAKERY_4 == 18 &&
                COUNTER_JUICE_4 == 19 && COUNTER_ICE_4 == 20, "Preserve BBCK counter order");
 _Static_assert(FOOD_COUNT <= 64 && FESTIVAL_LOG == 19, "Preserve BBCO food mask and log capacity");
+_Static_assert(BOARDWALK_SECTIONS == 6 && BOARDWALK_TOP == -1 && BOARDWALK_COLUMN == 4,
+               "Preserve the BBCg strip");
 
 static const uint32_t fnv_basis = 2166136261u;
 
@@ -750,6 +756,7 @@ static uint8_t home_version(const City *city)
             break;
     }
     if (i == tiers || highest > BRANCH_LIMIT) return 0;
+    if (city->sections) return 'g';
     uint8_t needed = location_versions[highest];
     if (needed < 'R' && pending_retry(city)) needed = 'R';
     if (grower_limits[i].version > needed) return grower_limits[i].version;
@@ -786,12 +793,10 @@ static bool clear_state(const City *city)
         const CityParcel *p = city->parcels+i;
         if ((unsigned)p->at.x < 4 && (unsigned)p->at.y < 4) continue;
         for (int j = 0; j < CITY_CELLS; ++j) {
-            if (p->edits[j] & CITY_CLEAR_1) return false;
+            // Planks hold the road bit themselves and never take asphalt.
+            if (p->edits[j] & (CITY_CLEAR_1 | p->planks)) return false;
             if (!(p->edits[j] & CITY_CLEAR_0)) continue;
-            Cell c = {p->at.x*DAY_EDGE+j%DAY_EDGE,p->at.y*DAY_EDGE+j/DAY_EDGE};
-            TerrainSample sample;
-            if (!terrain_sample(city->seed,city->generation,c,&sample) || sample.kind < TERRAIN_CORAL)
-                return false;
+            if (!p->roots[j]) return false;
             cleared = true;
         }
     }
@@ -864,7 +869,12 @@ static bool write_city(Stream *s, const City *city, const uint8_t *story, size_t
             if (!write_bytes(s,layout,4)) return false;
         }
     }
-    if (city->home_count) {
+    if (version >= 'g') {
+        uint8_t column[4];
+        put32(column,(uint32_t)city->boardwalk);
+        if (!write_bytes(s,column,sizeof column)) return false;
+    }
+    if (version >= '4') {
         uint8_t count[8];
         put64(count,city->home_count);
         if (!write_bytes(s,count,sizeof count)) return false;
@@ -926,7 +936,8 @@ static bool write_city(Stream *s, const City *city, const uint8_t *story, size_t
     return fwrite(sum, 1, sizeof sum, s->file) == sizeof sum && !ferror(s->file);
 }
 
-static bool read_extension(Stream *s, City *city, const uint8_t *header, uint64_t homes, uint64_t branches)
+static bool read_extension(Stream *s, City *city, const uint8_t *header, int column,
+                           uint64_t homes, uint64_t branches)
 {
     uint64_t parcels = get64(header + PARCELS), records = get64(header + RECORDS);
     CityId next = get64(header + NEXT_ID);
@@ -945,7 +956,11 @@ static bool read_extension(Stream *s, City *city, const uint8_t *header, uint64_
             if (data[8 + j] & ~(CITY_ROAD | CITY_CLEAR_0 | CITY_CLEAR_1)) return false;
         Cell p = {get_int(data),get_int(data + 4)};
         if (city->expanded_save && (unsigned)p.x < 4 && (unsigned)p.y < 4) return false;
-        if (!city_extend(city,p)) return false;
+        // The first section has to find the strip in the saved column, given
+        // only the sand bought before it. Nothing else may follow it there.
+        bool section = header[3] >= 'g' && p.x == column && p.y >= BOARDWALK_TOP &&
+                       p.y < BOARDWALK_TOP+BOARDWALK_SECTIONS;
+        if (!(section ? city_extend_section(city,p) : city_extend(city,p))) return false;
         memcpy(city->parcels[city->count - 1].edits, data + 8, CITY_CELLS);
         for (int j = 0; j < CITY_CELLS; ++j) {
             if (!(data[8+j] & CITY_ROAD)) continue;
@@ -995,10 +1010,10 @@ static bool read_extension(Stream *s, City *city, const uint8_t *header, uint64_
             if (city->counter_retry != pending_retry(city)) return false;
         }
         if (header[3] >= 'O' && !read_festival(s,city,&town,next,header[3])) return false;
-        if (homes && (!city_houses_valid(city,&town) || !counters_valid(city) ||
-                      !city_branches_valid(city,&town) || !city_pennants_valid(city,&town) ||
-                      !festival_valid(city) || next != city->next_id ||
-                      home_version(city) != header[3])) return false;
+        if (header[3] >= '4' && (!city_houses_valid(city,&town) || !counters_valid(city) ||
+                                 !city_branches_valid(city,&town) || !city_pennants_valid(city,&town) ||
+                                 !festival_valid(city) || (homes && next != city->next_id) ||
+                                 home_version(city) != header[3])) return false;
     }
     if (next < city->next_id) return false;
     city->next_id = next;
@@ -1018,7 +1033,8 @@ static City *read_city(FILE *file, uint64_t legacy_seed, bool live)
     bool has_homes = live && !memcmp(header,"BBC",3) &&
                      ((header[3] >= '4' && header[3] <= '9') ||
                       (header[3] >= 'A' && header[3] <= 'Z') ||
-                      (header[3] >= 'a' && header[3] <= 'f'));
+                      (header[3] >= 'a' && header[3] <= 'g'));
+    bool boardwalk = has_homes && header[3] >= 'g';
     if (!bbc3 && !has_homes && memcmp(header, live ? "BBC2" : "BBC1", 4)) {
         memcpy(data, header, 4);
         size_t size = 4 + fread(data + 4, 1, sizeof data - 4, file);
@@ -1037,6 +1053,7 @@ static City *read_city(FILE *file, uint64_t legacy_seed, bool live)
     if (extra > INT_MAX-12 || (bbc3 && !extra) || size > sizeof data ||
         !read_bytes(&s, data, size)) return NULL;
     DayLayout layout = {0};
+    int column = 0;
     bool signed_save = bbc3 || (has_homes && extra);
     if (bbc3 || has_homes) {
         uint8_t bytes[16];
@@ -1048,6 +1065,10 @@ static City *read_city(FILE *file, uint64_t legacy_seed, bool live)
             if (!read_bytes(&s,bytes,4)) return NULL;
             layout.seam_plots.words[i/2] |= (uint64_t)get32(bytes) << (32*(i%2));
         }
+        if (boardwalk) {
+            if (!read_bytes(&s,bytes,4)) return NULL;
+            column = get_int(bytes);
+        }
         if (!extra && (layout.seam_lots || plot_mask_any(layout.seam_plots) || layout.outer_campus))
             return NULL;
     }
@@ -1056,7 +1077,9 @@ static City *read_city(FILE *file, uint64_t legacy_seed, bool live)
         uint8_t count[8];
         if (!read_bytes(&s,count,sizeof count)) return NULL;
         homes = get64(count);
-        if (!homes || (header[3] >= 'O' && header[3] != 'R' && homes < FESTIVAL_HOMES)) return NULL;
+        // Sections need no households. Every earlier version was written for them.
+        if (!boardwalk && (!homes || (header[3] >= 'O' && header[3] != 'R' && homes < FESTIVAL_HOMES)))
+            return NULL;
         if (header[3] >= '7') {
             if (!read_bytes(&s,count,sizeof count)) return NULL;
             branches = get64(count);
@@ -1089,7 +1112,7 @@ static City *read_city(FILE *file, uint64_t legacy_seed, bool live)
     if (!city) return NULL;
     city->expanded_save = live;
     city->signed_save = signed_save;
-    if (!read_extension(&s, city, header, homes, branches)) {
+    if (!read_extension(&s, city, header, column, homes, branches)) {
         city_free(city);
         return NULL;
     }
@@ -1297,7 +1320,7 @@ static bool write_city_locked(City *city, const char *path, bool updating)
         city->branch_count > city->home_count ||
         (!city->home_count && (city->pennant_count || city->story->city_plots || city_orchard(city->story) ||
                               day_placed(city->story,FIRST_CITY_POT)))) return false;
-    if (!city->attached && (city->expanded_save || city->home_count || city->branch_count ||
+    if (!city->attached && (city->expanded_save || city->home_count || city->branch_count || city->sections ||
                             city->story->outer_parcels || city->story->signed_layout)) return false;
     char tmp[4096];
     int n = snprintf(tmp, sizeof tmp, "%s.tmp", path);
@@ -1345,7 +1368,7 @@ static bool write_city_locked(City *city, const char *path, bool updating)
 
     if (signed_save && (!city->attached || !city->story->outer_parcels)) return false;
     uint8_t version = !city->attached ? '1' : signed_save ? '3' : '2';
-    if (city->home_count) {
+    if (city->home_count || city->sections) {
         version = home_version(city);
         if (!version) return false;
     }

@@ -1,5 +1,6 @@
 /* Signed terrain and road joins, using CPU masks without a window or audio. */
 #include "render/scenery.h"
+#include "core/city_internal.h"
 #include "core/terrain.h"
 
 #include <limits.h>
@@ -32,6 +33,12 @@ static void setup(void)
     CHECK(day_town(&game.day,&game.town));
     CHECK(!scenery_piece(&game,&art,(Cell){-5,-3},0,NULL));
     for (size_t i = 0; i < sizeof parcels/sizeof *parcels; ++i) {
+        if (parcels[i].x == 4) {
+            // Only a town from before the boardwalk has sand on its east edge.
+            CHECK(city_extend(game.city,parcels[i]));
+            ++game.day.outer_parcels;
+            continue;
+        }
         CityQuote quote;
         CHECK(city_quote(game.city,parcels[i],&quote) && city_purchase(game.city,quote));
     }
