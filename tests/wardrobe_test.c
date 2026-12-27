@@ -478,6 +478,29 @@ static void announcements(void)
     story_neighbors(&game);
     live(1);
     CHECK(board(OUTFIT_TREE));
+
+    // Not over an open menu, where it would take the click for the lowest row.
+    begin(true);
+    select_resident(PATRICK);
+    CHECK(game.activity_open && outfit_earn(day,OUTFIT_TREE));
+    live(1);
+    CHECK(!game.discovery_ticks);
+    game.activity_open = false;
+    live(1);
+    CHECK(board(OUTFIT_TREE));
+
+    // A meal that teaches a recipe has priority. The outfit is announced again afterwards.
+    live(SIM_HZ);
+    day->wishes[KRABS] = (Wish){.food=TOAST,.served=1};
+    day->kitchen.stock[TOAST] = 1;
+    CHECK(day_valid(day) && board(OUTFIT_TREE) && !day_recipe(day,CROUTONS));
+    game.drag_food = TOAST;
+    story_drop(&game,KRABS);
+    CHECK(day_recipe(day,CROUTONS) && game.discovery == CROUTONS && !game.new_outfit);
+    live(5*SIM_HZ);
+    CHECK(board(OUTFIT_TREE));
+    live(5*SIM_HZ);
+    CHECK(!game.discovery_ticks);
 }
 
 int main(void)

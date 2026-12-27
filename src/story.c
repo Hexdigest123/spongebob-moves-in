@@ -1147,6 +1147,8 @@ void story_drop(Game *g, int who)
     if ((!knew_croutons && day_recipe(&g->day,CROUTONS)) ||
         (!knew_salad && day_recipe(&g->day,SEA_SIR_SALAD))) {
         g->discovery = knew_croutons ? SEA_SIR_SALAD : CROUTONS;
+        // An outfit's board makes way and comes back afterwards.
+        if (g->discovery_ticks > 0 && g->new_outfit) g->outfits_seen &= ~(UINT32_C(1) << (g->new_outfit-1));
         g->new_outfit = 0;
         g->discovery_ticks = 5*SIM_HZ;
     }
@@ -1662,11 +1664,12 @@ static void wardrobe_action(Game *g, Action action)
 }
 
 // Each new outfit gets the discovery board once, whatever granted it. It waits behind
-// recipes and other outfits, and for a resident who hasn't moved in yet.
+// recipes, other outfits and an open menu that it would cover, and for a resident who
+// hasn't moved in yet.
 void story_outfits(Game *g)
 {
     g->dirty |= outfits_step(&g->day);
-    if (g->discovery_ticks > 0) return;
+    if (g->discovery_ticks > 0 || g->activity_open) return;
     for (int i = 0; i < OUTFIT_COUNT; ++i) {
         uint32_t bit = UINT32_C(1) << i;
         if (!(g->day.outfits & ~g->outfits_seen & bit) || !day_present(&g->day,outfit_defs[i].who)) continue;
