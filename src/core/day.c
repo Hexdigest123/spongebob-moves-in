@@ -1633,7 +1633,7 @@ bool day_welcome_gene(FirstDay *day)
 int newcomer_lines(int who)
 {
     static const int lines[NEWCOMERS] = {BILL_LINES, SQUILLIAM_LINES};
-    return who >= BILL && who < RESIDENT_COUNT ? lines[who-BILL] : 0;
+    return who >= BILL && who < BILL+NEWCOMERS ? lines[who-BILL] : 0;
 }
 
 // Mr. Krabs, Dave and Bill talk when the house goes on sale, even if it is

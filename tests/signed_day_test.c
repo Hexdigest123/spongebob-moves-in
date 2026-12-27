@@ -165,13 +165,13 @@ static void sentinel_and_storage(void)
     FirstDay bad = d;
     bad.seam_lots = 1;
     CHECK(!day_town(&bad,&t));
-    bad.seam_lots = UINT64_C(1) << 63;
+    bad.seam_lots = lot_bit(FIRST_CITY_POT);
     CHECK(!day_valid(&bad));
     bad = d;
-    bad.lot_flips |= UINT64_C(1) << FIRST_CITY_POT;
+    bad.lot_flips |= lot_bit(FIRST_CITY_POT);
     CHECK(!day_valid(&bad));
     bad = d;
-    bad.lot_backs |= UINT64_C(1) << FIRST_CITY_POT;
+    bad.lot_backs |= lot_bit(FIRST_CITY_POT);
     CHECK(!day_valid(&bad));
     bad = d;
     // Late pots have distinct signed origins and flips, but cannot skip earlier purchases.

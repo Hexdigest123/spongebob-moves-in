@@ -476,7 +476,7 @@ static void company(FirstDay d)
 
     CHECK(day_build(&d,&t,(Object){BOATING_SCHOOL,0,9}) && day_build(&d,&t,(Object){PUFF_HOME,0,16}));
     CHECK(day_build(&d,&t,(Object){MUSEUM,0,20}));
-    const int class = 1<<FRANK | 1<<MARTHA | 1<<TOMMY;
+    const uint64_t class = 1<<FRANK | 1<<MARTHA | 1<<TOMMY;
     CHECK(!day_school_start(&d,FIELD_TRIP,class | 1<<JUDY)); // Still three seats.
     Payout three = school_reward(FIELD_TRIP,class), others = school_reward(FIELD_TRIP,1<<DAVE | 1<<JUDY | 1<<HARRY);
     CHECK(three.coins == others.coins && three.xp == others.xp && three.jelly == others.jelly);

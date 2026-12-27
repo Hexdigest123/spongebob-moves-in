@@ -426,7 +426,7 @@ static void museum_doors(void)
         Footprint f = town_footprint(&game.town,footprints,index);
         Vector2 center = project(21+(f.w-1)*.5f,3+(f.h-1)*.5f);
         for (int i = 0; i < RESIDENT_COUNT; ++i) {
-            if (!(group & (1<<i))) continue;
+            if (!(group & resident_bit(i))) continue;
             Walker *w = &game.walkers[i];
             CHECK(w->phase == EXIT_HOUSE && !resident_available(&game,i));
             Vector2 feet = project(w->position.x,w->position.y);

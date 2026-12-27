@@ -423,6 +423,15 @@ static void check_asset(const char *name)
     if (!strcmp(name, "pearl")) check_pearl(&rig);
     if (!strcmp(name, "gene")) check_gene(&rig);
     if (!strcmp(name, "manray")) check_man_ray(&rig);
+    if (!strcmp(name, "kevin")) {
+        CHECK(rig.clips[1].count == 90 && rig.clips[2].count == 100);
+        CHECK(rig.clips[3].count == 65 && rig.clips[4].count == 3);
+    }
+    if (!strcmp(name, "reg")) {
+        CHECK(rig.clips[1].count == 60 && rig.clips[6].count == 115);
+        CHECK(rig.vertices > 978 && rig.points[978].joints[0] == rig_joint(&rig,"BN_ELBOW_L"));
+        CHECK(rig.points[895].joints[0] == rig_joint(&rig,"BN_ELBOW_R"));
+    }
     if (!strcmp(name, "gary")) {
         CHECK(rig.clips[0].count == 60 && rig.clips[1].count == 60);
         // The leash attaches to the shell at vertex 108 in actors.c.
@@ -490,7 +499,7 @@ int main(void)
     const char *names[] = {"krabs", "spongebob", "dave", "patrick",
                            "squidward", "sandy", "judy", "harry", "plankton", "larry", "puff",
                            "toasterbot", "officer", "neptune", "pearl", "gene", "manray", "gary",
-                           "ferris-wheel", "rollercoaster"};
+                           "kevin", "reg", "ferris-wheel", "rollercoaster"};
     check_sampling();
     for (size_t i = 0; i < sizeof names / sizeof *names; ++i) check_asset(names[i]);
     return 0;

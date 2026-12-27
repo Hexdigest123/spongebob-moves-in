@@ -253,7 +253,8 @@ void animate_steps(Game *g, int ticks)
             bool walking = dist > .0001f && dist < .25f && resident_available(g,i);
             gait->step = walking ? v : (Vector2){0};
             gait->speed = walking ? dist*cast_info[i].frames_per_tile : 0;
-            gait->distance = fmodf(gait->distance+gait->speed,2400);
+            // Kevin's 90-frame stride would jump by 60 frames at 2,400.
+            gait->distance = fmodf(gait->distance+gait->speed,i == KEVIN ? 90 : 2400);
             gait->weight = fminf(1,fmaxf(0,gait->weight+(walking ? .22f : -.16f)));
         }
     }

@@ -2921,12 +2921,13 @@ static void harvest_layout(City *city, SevenTown size, bool sand)
         Cell stand = d->lots[JAIL_LOT];
         if (size.homes) CHECK(day_move_facing(d,&game.town,day_lot_index(d,JAIL_LOT),(Cell){29,40},0));
         const Cell yards[] = {{34,35},{27,42},{36,34},{27,43},{40,33},stand,{38,33}};
+        _Static_assert(sizeof yards/sizeof *yards == FIRST_CITY_POT-FRANK_LOT, "Place every later home");
         for (int i = 0; size.homes && i < FIRST_CITY_POT-FRANK_LOT; ++i) {
             int lot = FRANK_LOT+i;
             Object home = {lot_kinds[lot],yards[i].x,yards[i].y};
             CHECK(city_check_story(game.city,&game.town,home,-1,0) == PLACE_OK);
             CHECK(city_begin_build(game.city,d,&game.town,home,0));
-            CHECK(day_build_step(d,build_ticks(lot)) == UINT64_C(1) << lot);
+            CHECK(day_build_step(d,build_ticks(lot)) == lot_bit(lot));
         }
         for (int i = POT_COUNT; i < size.pots; ++i) {
             Cell c = seven_site(&sites,FLOWER_POT);

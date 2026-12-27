@@ -94,7 +94,7 @@ static void check_pots(FirstDay d, Town t)
         CHECK(!day_town(&bad,&t) && !day_valid(&bad) && !day_collect(&bad,slot));
     }
     bad = d;
-    bad.lot_flips = UINT64_C(1) << FIRST_CITY_POT;
+    bad.lot_flips = lot_bit(FIRST_CITY_POT);
     CHECK(!day_town(&bad,&t) && !day_valid(&bad));
 }
 

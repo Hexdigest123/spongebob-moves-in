@@ -33,16 +33,18 @@
 
 // Buildings.csv, Units.csv and Tasks.csv. Prices are ten times those in jelly.
 static const struct {
-    int who, lot, kind, price, coins, xp, rent_hours, first, minutes;
+    int who, lot, kind, price, coins, xp, first;
+    int build, rent_every, shift; // minutes
+    int work; // the phase of their job, indoors or out
     Payout rent, pay;
     const char *name, *job, *started;
 } homes[] = {
-    {KEVIN,KEVIN_LOT,JELLY_STAND,80000,10,10,8,SALAD,1,{60,5,0},{6,3,0},
+    {KEVIN,KEVIN_LOT,JELLY_STAND,80000,10,10,SALAD,10,8*60,1,WORK_OUTSIDE,{60,5,0},{6,3,0},
      "Kevin","Sell ointment","Kevin is heading to his stand to sell ointment."},
-    {REG,REG_LOT,SALTY_SPITOON,28000,0,10,12,BURGER,90,{70,6,0},{85,26,0},
+    {REG,REG_LOT,SALTY_SPITOON,28000,0,10,BURGER,10,12*60,90,WORK_OUTSIDE,{70,6,0},{85,26,0},
      "Reg","Keep out the weenies","Reg is heading to the Salty Spitoon to keep out the weenies."}
 };
-enum { HOMES = sizeof homes/sizeof *homes, BUILD_TICKS = 600*SIM_HZ };
+enum { HOMES = sizeof homes/sizeof *homes, MINUTE = 60*SIM_HZ };
 
 // Wishtables.csv 18 and 21, with a dish the desktop town knows for each one it doesn't.
 static const struct { int who, food; unsigned weight; } wishes[] = {
@@ -56,7 +58,10 @@ enum { WISHES = sizeof wishes/sizeof *wishes };
 
 static const char path[] = "homes-test.town1";
 
-static int rent_time(int i) { return homes[i].rent_hours*3600*SIM_HZ; }
+static int build_time(int i) { return homes[i].build*MINUTE; }
+static int rent_time(int i) { return homes[i].rent_every*MINUTE; }
+static int shift_time(int i) { return homes[i].shift*MINUTE; }
+static int elsewhere(int i) { return homes[i].work == WORK_OUTSIDE ? WORK_INSIDE : WORK_OUTSIDE; }
 static int rent_left(const FirstDay *d, int i) { return d->household_rent[homes[i].who-FRANK]; }
 
 static int level_start(int level)
@@ -246,7 +251,7 @@ static void absent(FirstDay d, int i)
     CHECK(!day_lagoon_visit(&d,who));
     REJECT(d,household_rent[who-FRANK],rent_time(i)-1);
     REJECT(d,visits[who],-1);
-    REJECT(d,wishes[who].food,TOAST);
+    REJECT(d,wishes[who].food,homes[i].first == TOAST ? BURGER : TOAST);
     REJECT(d,wishes[who].served,1);
     REJECT(d,wishes[who].wait,1);
     REJECT(d,wish_age[who],1);
@@ -325,11 +330,11 @@ static void build(FirstDay *d, int i)
     ++d->kitchen.coins;
     reload(d);
     CHECK(day_begin_build(d,&t,site,3) && !d->kitchen.coins && !day_unlocked(d,lot));
-    CHECK(d->construction[lot] == BUILD_TICKS && day_skip_cost(d,lot) == 20);
+    CHECK(d->construction[lot] == build_time(i) && day_skip_cost(d,lot) == 2*homes[i].build);
     CHECK(day_population(d) == people && day_lot_facing(d,lot) == 3);
     CHECK(!day_begin_build(d,&t,spot(d,homes[i].kind,0),0));
     absent(*d,i);
-    REJECT(*d,construction[lot],BUILD_TICKS+1);
+    REJECT(*d,construction[lot],build_time(i)+1);
     // Patrick helps out, and his site is a lot that only the part describes.
     CHECK(day_send_builder(d,lot));
     reload(d);
@@ -339,11 +344,11 @@ static void build(FirstDay *d, int i)
     CHECK(d->builder == lot+1);
     d->builder = 0;
     FirstDay skip = *d;
-    skip.jelly = 20;
+    skip.jelly = 2*homes[i].build;
     CHECK(day_skip_build(&skip,lot) && !skip.jelly && day_present(&skip,who));
     CHECK(!day_skip_build(&skip,lot) && day_valid(&skip) && skip.kitchen.xp == xp+homes[i].xp);
 
-    CHECK(!day_build_step(d,BUILD_TICKS-1));
+    CHECK(!day_build_step(d,build_time(i)-1));
     absent(*d,i);
     reload(d);
     // The last tick can also pass while the game is closed, or with a full wallet.
@@ -376,11 +381,12 @@ static void arrivals(void)
     CHECK(FULL_TOWN == 17 && passport_goal(PASSPORT_LAST)->subject == 17);
     CHECK(footprints[JELLY_STAND].w == 4 && footprints[JELLY_STAND].h == 4);
     CHECK(footprints[SALTY_SPITOON].w == 2 && footprints[SALTY_SPITOON].h == 2);
+    CHECK(!is_household(KEVIN) && !is_household(REG));
     for (int i = 0; i < HOMES; ++i) {
         int who = homes[i].who, lot = homes[i].lot;
         CHECK(day_tenant(lot) == who && day_home_lot(who) == lot && lot_kinds[lot] == homes[i].kind);
         CHECK(!strcmp(resident_names[who],homes[i].name) && lot_prices[lot] == homes[i].price);
-        CHECK(build_ticks(lot) == BUILD_TICKS && !is_household(who) && !newcomer_lines(who));
+        CHECK(build_ticks(lot) == build_time(i) && !newcomer_lines(who));
         CHECK(catalog_rotatable(homes[i].kind) && !catalog_placeable(homes[i].kind)); // Story only
         for (int tab = 0; tab < TAB_COUNT; ++tab)
             for (int slot = 0; slot < TAB_SIZE; ++slot) CHECK(catalog_item(tab,slot) != homes[i].kind);
@@ -409,13 +415,14 @@ static void arrivals(void)
     d.fishing_seed = 1;
     build(&d,0);
     REJECT(d,fishing_done,KEVIN_CATCHES-1);
-    welcome(&d);
+    int people = day_population(&d);
+    d.kitchen.xp = level_start(REG_LEVEL);
     build(&d,1);
-    CHECK(day_population(&d) == 7);
+    CHECK(people == 6 && day_population(&d) == 7);
     // They also find a town where everyone else already lives.
     d = full_town();
     welcome(&d);
-    int people = day_population(&d);
+    people = day_population(&d);
     for (int i = 0; i < HOMES; ++i) build(&d,i);
     CHECK(day_population(&d) == people+HOMES);
 }
@@ -423,15 +430,15 @@ static void arrivals(void)
 static void rent(FirstDay d)
 {
     for (int i = 0; i < HOMES; ++i) CHECK(rent_left(&d,i) == rent_time(i));
-    for (int hour = 1; hour <= 24; ++hour) {
-        day_step(&d,3600*SIM_HZ-1);
+    for (int minutes = 30; minutes <= 24*60; minutes += 30) {
+        day_step(&d,30*MINUTE-1);
         for (int i = 0; i < HOMES; ++i) CHECK(rent_left(&d,i) > 0 && !day_take_rent(&d,homes[i].who));
         reload(&d);
         day_step(&d,1);
         for (int i = 0; i < HOMES; ++i) {
             int who = homes[i].who, before[RESIDENT_COUNT-FRANK];
-            CHECK((day_rent_left(&d,who) == 0) == (hour%homes[i].rent_hours == 0));
-            if (hour%homes[i].rent_hours) continue;
+            CHECK((day_rent_left(&d,who) == 0) == (minutes%homes[i].rent_every == 0));
+            if (minutes%homes[i].rent_every) continue;
             CHECK(d.visits[who] == -1 && !day_work_start(&d,who));
             memcpy(before,d.household_rent,sizeof before);
             int xp = d.kitchen.xp;
@@ -451,22 +458,23 @@ static void rent(FirstDay d)
 static void jobs(FirstDay d)
 {
     for (int i = 0; i < HOMES; ++i) {
-        int who = homes[i].who, shift = homes[i].minutes*60*SIM_HZ;
+        int who = homes[i].who, shift = shift_time(i);
         Payout pay = work_reward(who);
         CHECK(!strcmp(work_name(who),homes[i].job) && work_duration(who) == shift && day_work_unlocked(&d,who));
         CHECK(!memcmp(&pay,&homes[i].pay,sizeof pay));
-        // First he walks there. Then he works outdoors, where a meal can reach him.
+        // First they walk there. Only outdoors can a meal still reach them.
         CHECK(day_work_start(&d,who) && !day_work_start(&d,who) && d.work[who].phase == WORK_GOING);
         reload(&d);
         day_work_abandon(&d,who);
-        CHECK(!d.cooldown[who] && day_work_start(&d,who) && day_work_enter(&d,who) && !day_away(&d,who));
-        CHECK(d.work[who].phase == WORK_OUTSIDE && d.work[who].ticks == shift && !day_lagoon_visit(&d,who));
-        REJECT(d,work[who].phase,WORK_INSIDE);
+        CHECK(!d.cooldown[who] && day_work_start(&d,who) && day_work_enter(&d,who));
+        CHECK(d.work[who].phase == homes[i].work && d.work[who].ticks == shift && !day_lagoon_visit(&d,who));
+        CHECK(day_away(&d,who) == (homes[i].work == WORK_INSIDE));
+        REJECT(d,work[who].phase,elsewhere(i));
         REJECT(d,work[who].ticks,shift+1);
         REJECT(d,visits[who],1);
     }
     for (int i = 0; i < HOMES; ++i) {
-        int who = homes[i].who, shift = homes[i].minutes*60*SIM_HZ;
+        int who = homes[i].who, shift = shift_time(i);
         FirstDay own = d;
         Payout paid;
         own.kitchen.coins = 0;
@@ -631,8 +639,8 @@ static void format(FirstDay d)
     CHECK(day_town(&d,&t));
     for (int i = 0; i < HOMES; ++i) {
         int who = homes[i].who;
-        Object to = spot(&d,homes[i].kind,3-i);
-        CHECK(day_move_facing(&d,&t,day_lot_index(&d,homes[i].lot),(Cell){to.x,to.y},3-i));
+        Object to = spot(&d,homes[i].kind,3-i%4);
+        CHECK(day_move_facing(&d,&t,day_lot_index(&d,homes[i].lot),(Cell){to.x,to.y},3-i%4));
         d.wishes[who].served = 3+i;
         d.wishes[who].wait = 41+i;
         d.household_rent[who-FRANK] = 12345+i;
@@ -647,8 +655,8 @@ static void format(FirstDay d)
     for (int i = 0; i < HOMES; ++i) {
         const uint8_t *p = data+first+i*RECORD;
         int who = homes[i].who, lot = homes[i].lot;
-        const int words[] = {who,d.lots[lot].x,d.lots[lot].y,3-i,0,0,12345+i,d.wishes[who].food,41+i,3+i,
-                             d.wish_age[who],d.visits[who],WORK_OUTSIDE,homes[i].minutes*60*SIM_HZ-7-i,6+i,d.cooldown[who]};
+        const int words[] = {who,d.lots[lot].x,d.lots[lot].y,3-i%4,0,0,12345+i,d.wishes[who].food,41+i,3+i,
+                             d.wish_age[who],d.visits[who],homes[i].work,shift_time(i)-7-i,6+i,d.cooldown[who]};
         CHECK(sizeof words == RECORD);
         for (int n = 0; n < WORDS; ++n) CHECK((int32_t)get32(p+4*n) == words[n]);
     }
@@ -661,13 +669,13 @@ static void format(FirstDay d)
             {NUMBER,RESIDENT_COUNT}, {NUMBER,RESIDENT_COUNT+1}, // Someone from a newer build.
             {AT_X,TOWN_SIZE}, {AT_X,UINT32_MAX}, {AT_Y,(uint32_t)-2}, {AT_Y,INT32_MAX}, {AT_Y,(uint32_t)INT32_MIN},
             {FACING,4}, {FACING,UINT32_MAX}, {FLAGS,AT_SEAM}, {FLAGS,IN_CLASS}, {FLAGS,4}, {FLAGS,UINT32_MAX},
-            {BUILD_LEFT,UINT32_MAX}, {BUILD_LEFT,BUILD_TICKS+1},
+            {BUILD_LEFT,UINT32_MAX}, {BUILD_LEFT,(uint32_t)build_time(i)+1},
             {BUILD_LEFT,1}, // The door has already opened: a wish was served.
             {RENT_LEFT,UINT32_MAX}, {RENT_LEFT,(uint32_t)rent_time(i)+1},
             {FOOD,LIMEADE}, {FOOD,FOOD_COUNT}, {FOOD,UINT32_MAX}, {WAIT,UINT32_MAX}, {WAIT,INT32_MAX},
             {SERVED,0}, {SERVED,UINT32_MAX}, {AGE,WISH_TICKS}, {AGE,UINT32_MAX},
-            {VISIT,VISIT_TICKS+1}, {VISIT,(uint32_t)-TRIP_LIMIT-1}, {WORK_PHASE,WORK_INSIDE}, {WORK_PHASE,99},
-            {WORK_LEFT,(uint32_t)homes[i].minutes*60*SIM_HZ+1}, {WORK_LEFT,UINT32_MAX}, {WORK_DONE,UINT32_MAX},
+            {VISIT,VISIT_TICKS+1}, {VISIT,(uint32_t)-TRIP_LIMIT-1}, {WORK_PHASE,(uint32_t)elsewhere(i)}, {WORK_PHASE,99},
+            {WORK_LEFT,(uint32_t)shift_time(i)+1}, {WORK_LEFT,UINT32_MAX}, {WORK_DONE,UINT32_MAX},
             {WORK_REST,ACTIVITY_COOLDOWN_TICKS+1}, {WORK_REST,UINT32_MAX}
         };
         for (size_t n = 0; n < sizeof faults/sizeof *faults; ++n)
@@ -726,14 +734,15 @@ static void format(FirstDay d)
 /* The image has room for one resident or one lot in some places: where Patrick
  * works, who is on the beach, who placed an order. It can name someone whose
  * home only the part describes, so nothing is checked before both are read. */
-static void named(FirstDay d)
+static void named(FirstDay d, int pair)
 {
     Town t;
     Object sign_post = spot(&d,GOO_SIGN,0);
     add(&d,&sign_post,1);
     uint8_t data[DAY_SAVE_BYTES];
     uint64_t outside = 0;
-    for (int i = 0; i < HOMES; ++i) {
+    const int one = homes[pair].who, two = homes[pair+1].who;
+    for (int i = pair; i < pair+2; ++i) {
         int who = homes[i].who;
         FirstDay beach = d;
         beach.wishes[who].wait = 0;
@@ -750,11 +759,11 @@ static void named(FirstDay d)
         outside |= resident_bit(who);
     }
     TownRequest order = request_preview(&d,outside,NULL);
-    CHECK(order.line[0].who == KEVIN && order.line[1].who == REG && day_request_accept(&d,outside,order));
+    CHECK(order.line[0].who == one && order.line[1].who == two && day_request_accept(&d,outside,order));
     reload(&d);
     CHECK(day_encode(&d,data) && !day_decode(&(FirstDay){0},data+8,get32(data+4)));
     CHECK(!memcmp(&d.request,&order,sizeof order));
-    for (int i = 0; i < HOMES; ++i) CHECK(day_deliver(&d,homes[i].who,d.wishes[homes[i].who].served,NULL));
+    CHECK(day_deliver(&d,one,d.wishes[one].served,NULL) && day_deliver(&d,two,d.wishes[two].served,NULL));
     CHECK(request_progress(&d) == 2 && day_request_claim(&d,NULL) && day_valid(&d));
 
     // Mrs. Puff takes three pupils, for the same reward as any three.
@@ -763,24 +772,25 @@ static void named(FirstDay d)
         Object site = spot(&d,campus[i],0);
         add(&d,&site,1);
     }
-    const uint64_t class = resident_bit(SQUIDWARD) | resident_bit(KEVIN) | resident_bit(REG);
+    const uint64_t class = resident_bit(SQUIDWARD) | resident_bit(one) | resident_bit(two);
     CHECK(day_town(&d,&t) && !day_school_start(&d,FIELD_TRIP,class | resident_bit(DAVE)));
     CHECK(!day_school_start(&d,FIELD_TRIP,resident_bit(RESIDENT_COUNT)));
     Payout three = school_reward(FIELD_TRIP,class);
     Payout others = school_reward(FIELD_TRIP,resident_bit(DAVE) | resident_bit(PATRICK) | resident_bit(SPONGEBOB));
     CHECK(!memcmp(&three,&others,sizeof three));
-    CHECK(day_school_start(&d,FIELD_TRIP,class) && school_busy(&d,KEVIN) && !day_work_start(&d,REG));
+    CHECK(day_school_start(&d,FIELD_TRIP,class) && school_busy(&d,one) && !day_work_start(&d,two));
     reload(&d);
     CHECK(d.school.members == (class | resident_bit(PUFF)));
     int count;
     size_t size = day_encode(&d,data), first = records(data,size,&count);
     CHECK(count == HOMES && !day_decode(&(FirstDay){0},data+8,get32(data+4)));
-    for (int i = 0; i < HOMES; ++i) CHECK(get32(data+first+(size_t)i*RECORD+4*FLAGS) == IN_CLASS);
+    for (int i = 0; i < HOMES; ++i)
+        CHECK(get32(data+first+(size_t)i*RECORD+4*FLAGS) == (i == pair || i == pair+1 ? IN_CLASS : 0));
     // The image's own field for the class ends with Squilliam.
     enum { CLASS_MEMBERS = 8+3899 };
     CHECK(get32(data+CLASS_MEMBERS) == (1u << PUFF | 1u << SQUIDWARD));
-    put32(data+CLASS_MEMBERS,1u << PUFF | 1u << SQUIDWARD | 1u << KEVIN);
-    put32(data+first+4*FLAGS,0);
+    put32(data+CLASS_MEMBERS,1u << PUFF | 1u << SQUIDWARD | 1u << one);
+    put32(data+first+(size_t)pair*RECORD+4*FLAGS,0);
     sign(data+8,get32(data+4));
     refuse(data,size);
 }
@@ -923,8 +933,8 @@ static void corner(void)
         CHECK(day.builder == -(lot+1));
         day.builder = lot+1;
         resume("BBC3","BBF1");
-        CHECK(day.builder == lot+1 && day.construction[lot] == BUILD_TICKS && !day_present(&day,homes[i].who));
-        CHECK(day_build_step(&day,BUILD_TICKS) == lot_bit(lot) && !day.builder);
+        CHECK(day.builder == lot+1 && day.construction[lot] == build_time(i) && !day_present(&day,homes[i].who));
+        CHECK(day_build_step(&day,build_time(i)) == lot_bit(lot) && !day.builder);
         size_t record = HEADER+records(saved+HEADER,story,&count)+(size_t)i*RECORD;
         CHECK(count == i+1);
         for (int facing = 0; facing < 4; ++facing) {
@@ -1006,15 +1016,15 @@ static void sites(void)
     CHECK(!day_build_step(&day,100) && !city_branches_step(city,100,false) && city_send_builder(city,grill));
     resume("BBC7","BBF1");
     CHECK(day.builder == -branch_target(GRILL,2) && city_location(city,grill)->construction == SECOND_GRILL_BUILD-100);
-    CHECK(day.construction[KEVIN_LOT] == BUILD_TICKS-100 && branch_sites_any(day.branch_sites));
+    CHECK(day.construction[KEVIN_LOT] == build_time(0)-100 && branch_sites_any(day.branch_sites));
     day.builder = 0;
     CHECK(day_send_builder(&day,KEVIN_LOT));
     resume("BBC7","BBF1");
     CHECK(day.builder == -(KEVIN_LOT+1) && !day_present(&day,KEVIN));
-    CHECK(day_build_step(&day,BUILD_TICKS) == lot_bit(KEVIN_LOT));
+    CHECK(day_build_step(&day,build_time(0)) == lot_bit(KEVIN_LOT));
     CHECK(city_branches_step(city,SECOND_GRILL_BUILD,false) && !branch_sites_any(day.branch_sites));
     build_home(1);
-    CHECK(day_build_step(&day,BUILD_TICKS) == lot_bit(REG_LOT));
+    CHECK(day_build_step(&day,build_time(1)) == lot_bit(REG_LOT));
     resume("BBC7","BBF1");
     CHECK(day_present(&day,KEVIN) && day_present(&day,REG) && !day.builder && city_work_slots(city,&day) == 2);
     leave();
@@ -1093,14 +1103,14 @@ static void move_in(int i)
     game.preview = spot(d,kind,0);
     game.pinned = true;
     act(ACT_CONFIRM,0);
-    CHECK(!d->kitchen.coins && d->construction[lot] == BUILD_TICKS);
+    CHECK(!d->kitchen.coins && d->construction[lot] == build_time(i));
     CHECK(construction_site(&game,kind) == lot && !day_present(d,who));
 
     int index = day_lot_index(d,lot);
     story_click(&game,index);
     CHECK(game.panel == CONSTRUCTION_PANEL && game.construction_lot == lot);
     game.cue = CUE_NONE;
-    story_build_step(&game,BUILD_TICKS);
+    story_build_step(&game,build_time(i));
     CHECK(day_present(d,who) && resident_available(&game,who));
     CHECK(!strcmp(game.message,TextFormat("%s moved in!",homes[i].name)));
     CHECK(!game.arrivals && game.cue == CUE_READY && game.speech == SPEECH_NONE); // No film, no voice.
@@ -1239,9 +1249,9 @@ static void stand(int who, Cell c)
 // Nobody but the two of them within six tiles of that place.
 static bool deserted(Cell c, Footprint f)
 {
-    for (int i = 0; i < KEVIN; ++i) {
+    for (int i = 0; i < RESIDENT_COUNT; ++i) {
         Cell p = game.walkers[i].cell;
-        if (day_present(&game.day,i) && p.x >= c.x-6 && p.x < c.x+f.w+6 && p.y >= c.y-6 && p.y < c.y+f.h+6) return false;
+        if (i != KEVIN && i != REG && day_present(&game.day,i) && p.x >= c.x-6 && p.x < c.x+f.w+6 && p.y >= c.y-6 && p.y < c.y+f.h+6) return false;
     }
     return true;
 }
@@ -1564,15 +1574,15 @@ static void passers_by(void)
 
     // Those with time on their hands walk past, but don't stop right in front of him.
     int plans = 0;
-    for (int i = 0; i < REG; ++i) game.walkers[i].rest = 0;
+    for (int i = 0; i < RESIDENT_COUNT; ++i) if (i != REG) game.walkers[i].rest = 0;
     for (int t = 0; t < 900*SIM_HZ; ++t) {
         int before[RESIDENT_COUNT];
         for (int i = 0; i < RESIDENT_COUNT; ++i) before[i] = game.walkers[i].remaining;
         walk_step(&game,1);
         at_the_door(o,0);
-        for (int i = 0; i < REG; ++i) {
+        for (int i = 0; i < RESIDENT_COUNT; ++i) {
             const Walker *w = &game.walkers[i];
-            if (!day_present(d,i) || before[i] || w->remaining < 2 || w->phase != STROLL) continue;
+            if (i == REG || !day_present(d,i) || before[i] || w->remaining < 2 || w->phase != STROLL) continue;
             Vector2 p = project(o.x+posts[0].x,o.y+posts[0].y), q = project(w->route[0].x,w->route[0].y);
             CHECK(fabsf(p.x-q.x) >= 64 || fabsf(p.y-q.y) >= 96);
             ++plans;
@@ -1629,11 +1639,11 @@ static void encounters(void)
     for (int busy = 0; busy < 2; ++busy) {
         play(d);
         game.camera = (TownCamera){project(13,19),ZOOM_HOME};
-        for (int who = 0; who < RESIDENT_COUNT; ++who) game.walkers[who].offsite = who != BILL && who < KEVIN;
+        for (int who = 0; who < RESIDENT_COUNT; ++who)
+            game.walkers[who].offsite = who != BILL && who != KEVIN && who != REG;
         for (int i = 0; i < 3; ++i) game.walkers[cast[i]].position = (Vector2){12+2*i,19};
         if (busy)
-            for (int i = 0; i < HOMES; ++i)
-                game.day.work[homes[i].who] = (IndoorJob){WORK_OUTSIDE,homes[i].minutes*60*SIM_HZ};
+            for (int i = 0; i < 2; ++i) game.day.work[homes[i].who] = (IndoorJob){WORK_OUTSIDE,shift_time(i)};
         uint64_t started = 0, greeted = 0;
         for (int t = 0; t < 3600*SIM_HZ; ++t) {
             bool idle = !game.encounters.left;
@@ -1673,7 +1683,7 @@ int main(void)
     wish_cycle();
     old_bytes();
     format(d);
-    named(d);
+    for (int i = 0; i+1 < HOMES; i += 2) named(d,i);
     newer_file();
     corner();
     sites();
