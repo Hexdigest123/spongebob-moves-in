@@ -1,6 +1,6 @@
 /* HEX-791: Fran is a holiday visitor only in this hidden art review.
  * --pictures DIR writes the stills. --clip DIR writes a sequence at 30 Hz. */
-#include "editor.h"
+#include "holiday_street.h"
 #include "core/elapsed.h"
 #include "render/boardwalk.h"
 #include "render/fran.h"
@@ -17,71 +17,10 @@
 static Game game;
 static Art art;
 static Fran fran;
-enum { DAY = 300*SIM_HZ, DUSK = 614*SIM_HZ, NIGHT = 750*SIM_HZ };
-
-// Along and across a road in half tiles, with the shooter on the far side.
-static Vector2 street(float along, float depth)
-{
-    return (Vector2){22+(depth+along)*.5f,22+(depth-along)*.5f};
-}
 
 static void stage(void)
 {
-    game_init(&game);
-    game.mode = STORY;
-    game.bubbles = false;
-    game.walk_seed = 1357;
-    FirstDay *d = &game.day;
-    day_init(d);
-    d->sectors = 0xffff;
-    game.city = city_import(d,11);
-    CHECK(game.city && city_attach(game.city,d));
-    d->lots[PINEAPPLE_LOT] = (Cell){15,20};
-    d->opening[2] = (Cell){30,5};
-    for (int i = 3; i < DAY_OPENING; ++i) d->opening[i].x += 9;
-    CHECK(day_town(d,&game.town));
-    for (int y = 0; y < TOWN_SIZE; ++y)
-        for (int x = 0; x < TOWN_SIZE; ++x) {
-            bool paved = abs(x+y-44) <= 2 && abs(x-y) <= 15;
-            int bit = y*TOWN_SIZE+x;
-            if (game.town.paths[y][x] != paved) d->paving[bit/8] ^= (unsigned char)(1u << (bit%8));
-        }
-    CHECK(day_town(d,&game.town));
-    story_neighbors(&game);
-    game.gary.visible = false;
-    for (int i = 0; i < RESIDENT_COUNT; ++i) game.walkers[i].position = (Vector2){5,5};
-    game.winter = (Winter){.snow=true,.flurry=1};
-    game.camera = (TownCamera){project(21,21),ZOOM_MAX};
-    game.sky_ticks = DAY;
-    static const int pieces[][3] = {
-        {MOAI,6,-8}, {ROCK_HOME,-10,-8}, {HOLIDAY_TREE,0,-8},
-        {GIFT_STACK_3,-2,-10}, {GIFT_STACK_2,2,-10},
-        {GARLAND_POLE,-7,-3}, {GARLAND_POLE,7,-3},
-        {HOLIDAY_TREE,-9,-3}, {HOLIDAY_TREE,9,-3},
-        {STREET_LIGHT,-3,-3}, {STREET_LIGHT,1,-5},
-        {LAWN_REINDEER,-5,-3}, {BOTTLE_SHOOTER,5,-3},
-        {WINTER_PLANT_5,-1,-7}, {WINTER_PLANT_5,1,-7},
-        {CANDY_ARCH,-8,4}, {SNOW_GLOBE,8,4},
-        {HOLIDAY_TREE,-6,6}, {HOLIDAY_TREE,6,6},
-        {GIFT_STACK_2,-4,6}, {GIFT_STACK_3,4,6},
-        {WINTER_PLANT_2,-2,6}, {WINTER_PLANT_2,2,6},
-        {GARLAND_POLE,-5,5}, {GARLAND_POLE,5,5}
-    };
-    for (size_t i = 0; i < sizeof pieces/sizeof *pieces; ++i) {
-        int k = pieces[i][0];
-        Vector2 p = street(pieces[i][1],pieces[i][2]);
-        CHECK(town_place(&game.town,footprints,(Object){k,(int)p.x,(int)p.y},-1));
-        if (k == STREET_LIGHT) {
-            game.town.light_mode[game.town.count-1] = 1;
-            game.town.flipped[game.town.count-1] = pieces[i][1] < 0;
-        }
-        if (k == BOTTLE_SHOOTER) {
-            Vector2 post = {p.x-1.1f,p.y+.6f};
-            stan_send(&game.winter,post,post,true);
-            for (int j = 0; j < SIM_HZ; ++j) winter_step(&game.winter);
-        }
-    }
-    CHECK(game.winter.visitor && stan_ready(&game.winter) && !game.winter.faint);
+    CHECK(holiday_street(&game));
     CHECK(!art.fran && !art.impostor);
     art.fran = &fran;
 }
@@ -89,12 +28,6 @@ static void stage(void)
 static Vector2 feet(void)
 {
     return cell_screen(game.camera,fran.position.x,fran.position.y);
-}
-
-static float ease(float t, float from, float to)
-{
-    float u = fmaxf(0,fminf(1,(t-from)/(to-from)));
-    return u*u*(3-2*u);
 }
 
 enum { BITE = 220, CHANGE = BITE+24, LENGTH = 17*SIM_HZ };
@@ -251,22 +184,6 @@ static void check_clips(void)
     }
 }
 
-static int difference(Color a, Color b)
-{
-    return abs(a.r-b.r)+abs(a.g-b.g)+abs(a.b-b.b);
-}
-
-static int changed(Image a, Image b, Vector2 center, float rx, float ry)
-{
-    int total = 0;
-    for (int y = (int)(center.y-ry); y <= center.y+ry; ++y)
-        for (int x = (int)(center.x-rx); x <= center.x+rx; ++x) {
-            int i = y*a.width+x;
-            total += difference(((Color *)a.data)[i],((Color *)b.data)[i]) > 25;
-        }
-    return total;
-}
-
 static void check_street(void)
 {
     fran.position = street(0,lane);
@@ -323,14 +240,7 @@ static void check_depth(void)
         Image road = shot();
         art.fran = &fran;
         Image alone = shot();
-        int overlap = 0, correct = 0;
-        for (int i = 0; i < VIEW_W*VIEW_H; ++i) {
-            Color b = ((Color *)road.data)[i], s = ((Color *)stan.data)[i], f = ((Color *)alone.data)[i];
-            if (difference(s,b) < 60 || difference(f,b) < 60 || difference(f,s) < 60) continue;
-            ++overlap;
-            correct += difference(((Color *)both.data)[i],front ? f : s) < 30;
-        }
-        CHECK(overlap > 2000 && correct > .9f*overlap);
+        CHECK(front_matches(both,front ? alone : stan,front ? stan : alone,road,2000));
         UnloadImage(both);
         UnloadImage(stan);
         UnloadImage(road);

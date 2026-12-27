@@ -33,11 +33,12 @@ def source_file(name):
     return next(iter(UnityPy.load(str(DATA / name)).files.values()))
 
 
-def resolve(src, ref):
+def resolve(src, ref, *, typed=False):
     index = ref["m_FileID"]
     if index:
         src = source_file(src.externals[index-1].path.split("/")[-1])
-    return src, src.objects[ref["m_PathID"]].read_typetree()
+    obj = src.objects[ref["m_PathID"]]
+    return src, obj.read() if typed else obj.read_typetree()
 
 
 def texture(src, material):
@@ -94,18 +95,49 @@ def local(node):
     return [np.array(list(node["m_Local"+k].values())) for k in ("Position", "Rotation", "Scale")]
 
 
+def clip_rest(name):
+    """Unkeyed defaults on the clip's own hierarchy can differ from the prefab."""
+    file = next(r["file"] for r in OBJECTS if r["type"] == "AnimationClip" and r["root"] == name)
+    nodes, names = hierarchy(source_file(file))
+    return {names[i]: dict(zip("pqs", local(node))) for i, node in nodes.items()}
+
+
+def compressed_skin(mesh):
+    """Unity 4 stores the worker meshes, including skin weights, in packed streams."""
+    from UnityPy.helpers.MeshHelper import MeshHandler
+
+    data = MeshHandler(mesh)
+    data.decompress_compressed_mesh()
+    n = data.m_VertexCount
+    uv = np.array(data.m_UV0)
+    uv[:, 1] = 1-uv[:, 1]
+    faces = np.array(data.m_IndexBuffer).reshape(-1, 3)
+    ids = np.array(data.m_BoneIndices, dtype=int)
+    weights = np.array(data.m_BoneWeights)
+    # Unity implies the fourth weight. UnityPy 1.25.4 subtracts the raw
+    # five-bit sum from 1 here, even though its first three entries are normalized.
+    weights[:, 3] = 1-weights[:, :3].sum(axis=1)
+    assert weights.shape == ids.shape == (n, 4) and uv.shape == (n, 2)
+    assert weights.min() >= 0 and faces.min() >= 0 and faces.max() < n
+    return np.c_[data.m_Vertices, np.ones(n)], uv, faces, ids, weights
+
+
 class Skin:
     def __init__(self, src, renderer, names):
         _, mesh = resolve(src, renderer["m_Mesh"])
         self.name = mesh["m_Name"]
         self.texture = texture(src, renderer["m_Materials"][0])
         self.bones = [names[ref["m_PathID"]] for ref in renderer["m_Bones"]]
-        positions, self.uv, self.faces = geometry(mesh)
+        if mesh["m_MeshCompression"]:
+            _, packed = resolve(src, renderer["m_Mesh"], typed=True)
+            positions, self.uv, self.faces, self.ids, weights = compressed_skin(packed)
+        else:
+            positions, self.uv, self.faces = geometry(mesh)
+            self.ids = np.array([[v[f"boneIndex[{j}]"] for j in range(4)] for v in mesh["m_Skin"]])
+            weights = np.array([[v[f"weight[{j}]"] for j in range(4)] for v in mesh["m_Skin"]])
         bind = np.array([[[m[f"e{i}{j}"] for j in range(4)] for i in range(4)]
                          for m in mesh["m_BindPose"]])
         assert len(bind) == len(self.bones)
-        self.ids = np.array([[v[f"boneIndex[{j}]"] for j in range(4)] for v in mesh["m_Skin"]])
-        weights = np.array([[v[f"weight[{j}]"] for j in range(4)] for v in mesh["m_Skin"]])
         # Fold inverse bind poses and normalized weights into joint-local points.
         self.local = np.einsum("nkij,nj,nk->nki", bind[self.ids], positions, weights)
 

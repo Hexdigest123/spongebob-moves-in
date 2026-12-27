@@ -6,6 +6,7 @@
 #include "render/homes.h"
 #include "render/impostor.h"
 #include "render/fran.h"
+#include "render/elf_worker.h"
 #include "render/scenery.h"
 #include "render/lighting.h"
 #include "render/outfit_art.h"
@@ -1102,11 +1103,18 @@ static void foreman(const Game *g, const Art *art)
 }
 
 // Those who walk the street and aren't residents.
-enum { GARY = RESIDENT_COUNT, STAN, IMPOSTOR, FRAN, WALKERS };
+enum { GARY = RESIDENT_COUNT, STAN, IMPOSTOR, FRAN, FIRST_ELF, WALKERS = FIRST_ELF+ELF_WORKERS };
 
 static void residents(const Game *game, const Art *art, float depth, bool drawn[WALKERS])
 {
     if (game->mode != STORY) return;
+    const Vector2 *visitors[WALKERS-IMPOSTOR] = {0};
+    if (art->impostor) visitors[0] = &art->impostor->position;
+    if (art->fran) visitors[FRAN-IMPOSTOR] = &art->fran->position;
+    if (art->workers) for (int i = 0; i < ELF_WORKERS; ++i) {
+        const ElfWorker *w = &art->workers->actor[i];
+        if (w->visible) visitors[FIRST_ELF+i-IMPOSTOR] = &w->position;
+    }
     // Two pedestrians passing on different sides of a street can both
     // fall between the same buildings. Paint the more distant one first.
     for (int pass = 0; pass < WALKERS; ++pass) {
@@ -1126,12 +1134,14 @@ static void residents(const Game *game, const Art *art, float depth, bool drawn[
         const Winter *event = &game->winter;
         bool stan = !drawn[STAN] && event->visitor && event->position.x+event->position.y <= nearest;
         if (stan) nearest = event->position.x+event->position.y;
-        const Impostor *a = art->impostor;
-        bool mecha = a && !drawn[IMPOSTOR] && a->position.x+a->position.y <= nearest;
-        if (mecha) nearest = a->position.x+a->position.y;
-        const Fran *f = art->fran;
-        bool fran = f && !drawn[FRAN] && f->position.x+f->position.y <= nearest;
-        if (fran) nearest = f->position.x+f->position.y;
+        int visitor = -1;
+        for (int i = IMPOSTOR; i < WALKERS; ++i) {
+            const Vector2 *p = visitors[i-IMPOSTOR];
+            if (p && !drawn[i] && p->x+p->y <= nearest) {
+                visitor = i;
+                nearest = p->x+p->y;
+            }
+        }
         if (!drawn[GARY] && game->gary.visible && !game->gary.transfer &&
             game->gary.position.x+game->gary.position.y <= nearest) {
             Rectangle box = gary_box(game);
@@ -1142,13 +1152,15 @@ static void residents(const Game *game, const Art *art, float depth, bool drawn[
                 draw_companion(game,art,resident_box(game,SPONGEBOB));
             continue;
         }
-        if (fran || mecha) {
-            Vector2 p = fran ? f->position : a->position;
-            Vector2 feet = cell_screen(game->camera,p.x,p.y);
+        if (visitor >= 0) {
+            const Vector2 *p = visitors[visitor-IMPOSTOR];
+            Vector2 feet = cell_screen(game->camera,p->x,p->y);
             if (feet.y > depth) break;
-            drawn[fran ? FRAN : IMPOSTOR] = true;
-            draw_shadow(feet,(fran ? 34 : 44)*zoom_scale(game->camera.zoom),.47f,1);
-            if (fran) draw_fran(art,game->camera,false);
+            drawn[visitor] = true;
+            float width = visitor == FRAN ? 34 : visitor == IMPOSTOR ? 44 : 40;
+            draw_shadow(feet,width*zoom_scale(game->camera.zoom),.47f,1);
+            if (visitor >= FIRST_ELF) draw_elf_worker(art,game->camera,visitor-FIRST_ELF,false);
+            else if (visitor == FRAN) draw_fran(art,game->camera,false);
             else draw_impostor(art,game->camera,false);
             continue;
         }
@@ -1499,6 +1511,11 @@ void draw_light_blockers(const Game *g, const Art *art, Rectangle box, int index
     if (g->mode == STORY && art->fran) {
         Vector2 p = art->fran->position;
         if (cell_screen(g->camera,p.x,p.y).y > base) draw_fran(art,g->camera,true);
+    }
+    if (g->mode == STORY && art->workers) for (int i = 0; i < ELF_WORKERS; ++i) {
+        const ElfWorker *w = &art->workers->actor[i];
+        if (w->visible && cell_screen(g->camera,w->position.x,w->position.y).y > base)
+            draw_elf_worker(art,g->camera,i,true);
     }
     mask_performers(g,art,base);
     // Lighting changes color only; the depth cutout needs just the alpha.

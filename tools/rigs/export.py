@@ -10,7 +10,7 @@ from copy import deepcopy
 import numpy as np
 
 import curves
-from model import ROOT, Part, Skeleton, clip, parts
+from model import ROOT, Part, Skeleton, clip, clip_rest, parts
 
 
 # Slug -> model, ordinary animation prefix, optional action and alternate clip.
@@ -42,6 +42,8 @@ CAST = {
     "mecha-spongebob": ("MechaSpongeBob", "MechaSpongeBob@", None, None),
     "fran": ("ChristmasFran", "ChristmasFran@", None, None),
     "fran-jerk": ("ChristmasFran_Jerk", "ChristmasFranJerk@", None, None),
+    "elf-worker": ("ChristmasElfJerk_Bare", "ChristmasElf@", None, None),
+    "elf-worker-jerk": ("ChristmasElfJerk_Jerky_Bare", "ChristmasElfJerk@", None, None),
     # Boardwalk rides have a single clip, which loops.
     "ferris-wheel": ("FerrisWheel_Bare", "FerrisWheel@anim", None, None),
     "rollercoaster": ("Rollercoaster_Bare", "Rollercoaster@anim", None, None),
@@ -131,6 +133,12 @@ def motion(skeleton, joints, name, effects=()):
         frames = 50
         t = np.interp(np.arange(frames), [0, 5, 17, 22, 28, 50], [0, 16, 29, 33, 46, 60])/30
     tracks = curves.sample(anim, t)
+    if name == "ChristmasElf@Idle":
+        # Idle leaves some channels unkeyed. Its own defaults are in model
+        # units; the Bare prefab has a 0.01 scale for each of these joints.
+        rest = clip_rest(name)
+        for joint in ("BN_ROOT", "BN_HAND_R", "BN_FOOT_R", "BN_FOOT_L"):
+            tracks[joint] = rest[joint] | tracks.get(joint, {})
     if name in ("PearlKrabs_S_Cheer", "PearlKrabs_S_Eating"):
         # In Cheer and Eating the open eye sits flush with the painted lid.
         # Keep the blink timing but give the card Bare_Idle's clearance.
@@ -202,6 +210,16 @@ def motion(skeleton, joints, name, effects=()):
         else:
             world.update(dict.fromkeys(aliases.values(), np.zeros((frames, 4, 4))))
     transforms = np.stack([world[j][:, :3] for j in joints], axis=1)
+    if name.startswith(("ChristmasElf@", "ChristmasElfJerk@")):
+        # The reaching worker switches supporting feet, and the two walks
+        # have different floors. Register each pose without losing the leap.
+        foot = skeleton.skins[0].pose(transforms)[:, :, 1].min(axis=1)
+        if name == "ChristmasElf@Cheer":
+            foot = np.minimum(foot, foot[0])
+        transforms[:, :, 1, 3] -= foot[:, None]
+        # Cancelling rotations leave different traces of zero across BLAS builds.
+        rotation = transforms[:, :, :, :3]
+        rotation[np.abs(rotation) < 1e-14] = 0
     if name.startswith("GeneScallops_"):
         # Match the width of the waistcoat in Portrait_GeneScallops. Widen
         # across the torso's local Y so the shape follows the somersault.
@@ -305,7 +323,7 @@ def export(slug):
                 part[corner] += sum(share*(part[k] - part[corner]) for k, share in pulls.items())
     elif slug == "stan":
         clips = [base+name for name in ("idle", "walk", "cheer", "wish", "eating", "deny")]
-    elif slug in ("mecha-spongebob", "fran", "fran-jerk"):
+    elif slug in ("mecha-spongebob", "fran", "fran-jerk", "elf-worker", "elf-worker-jerk"):
         clips = [base+name for name in ("Idle", "Walk", "Cheer", "Wish", "Eating", "Gimmie", "Deny")]
     elif slug == "krabs":
         effect("Cash", "MrKrabs_S_CountMoney", action, "MrKrabs_S_CountMoney@Walk")
