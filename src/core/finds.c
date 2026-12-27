@@ -22,6 +22,13 @@ static int interval(TownFinds *finds, int kind)
     return (300+draw(finds,6901))*SIM_HZ;
 }
 
+// The fixed Story image counts pieces collected, starting at four. Keeping
+// the debit separately preserves its validation and the one-time tutorial.
+int day_driftwood(const FirstDay *day)
+{
+    return day->finds.driftwood-day->halloween.spent;
+}
+
 Cell find_cell(const GroundFind *item)
 {
     if (item->tile <= 0 || item->tile > TOWN_SIZE*TOWN_SIZE) return (Cell){-1,-1};

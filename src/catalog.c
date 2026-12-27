@@ -15,9 +15,15 @@ static const int winter[] = {
     CANDY_ARCH, GARLAND_POLE, LAWN_REINDEER, SNOW_GLOBE,
     GIFT_STACK_2, GIFT_STACK_3, SNOW_SNORKELER, SANTA_TRAP, WINTER_PLANT_2, WINTER_PLANT_5
 };
+static const int halloween[] = {
+    RIB_EYE, HAUNTED_HOUSE, SPOOKY_HOUSE, HAUNTED_FISH_HOUSE,
+    HAUNTED_OUTHOUSE, SKULL_ROCK, PUMPKIN_PATCH, WITCH_CAULDRON,
+    GRAVESTONE_1, GRAVESTONE_2, GRAVESTONE_3, BLACK_PUMPKIN,
+    SKULL_POLE, SCARY_TREE_1, SCARY_TREE_2, OLD_BOATMOBILE, SUNKEN_SHIP
+};
 #define PAGE(name, list) {name,list,sizeof list/sizeof *list}
 const SeasonPage season_pages[] = {
-    PAGE("Winter",winter)
+    PAGE("Winter",winter), PAGE("Halloween",halloween)
 };
 const int season_count = sizeof season_pages/sizeof *season_pages;
 
@@ -120,6 +126,7 @@ const Footprint footprints[MAX_KINDS] = {
     [GRAVESTONE_1] = {1,1}, [GRAVESTONE_2] = {1,1}, [GRAVESTONE_3] = {1,1},
     [PUMPKIN_PATCH] = {2,3}, [BLACK_PUMPKIN] = {1,1}, [SKULL_POLE] = {1,1},
     [SKULL_ROCK] = {2,2}, [WITCH_CAULDRON] = {1,1},
+    [SCARY_TREE_1] = {1,1}, [SCARY_TREE_2] = {1,1}, [OLD_BOATMOBILE] = {1,2}, [SUNKEN_SHIP] = {1,3},
     [APPLE_TREE] = {1,1}, [ORANGE_TREE] = {1,1}, [LEMON_TREE] = {1,1}, [LIME_TREE] = {1,1},
 };
 
@@ -274,6 +281,10 @@ const Definition catalog[KIND_COUNT] = {
     [SKULL_POLE] = {"Skull On Pole", "shared/frames/debrisdeco/SkullPole.png", 19, .97f, .30f},
     [SKULL_ROCK] = {"Skull Rock", "shared/frames/debrisdeco/SkullRock.png", 125, .76f, .42f},
     [WITCH_CAULDRON] = {"Witch's Cauldron", "shared/frames/debrisdeco/WitchesCauldron.png", 38, .85f, .42f},
+    [SCARY_TREE_1] = {"Scary Tree #1", "shared/frames/debrisdeco/ScaryTree1.png", 67, .91f, .36f},
+    [SCARY_TREE_2] = {"Old Dead Tree", "shared/frames/debrisdeco/ScaryTree2.png", 84, .94f, .32f},
+    [OLD_BOATMOBILE] = {"Old Boatmobile", "shared/frames/debrisdeco/BrokenDownAirBoat.png", 92, .63f, .42f},
+    [SUNKEN_SHIP] = {"Sunken Ship", "shared/frames/debrisdeco/SunkenSkellyShip.png", 124, .70f, .42f},
 };
 
 void starter_town(Town *town)

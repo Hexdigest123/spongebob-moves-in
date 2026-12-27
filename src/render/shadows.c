@@ -11,6 +11,7 @@ static bool solid(int kind)
     return catalog_rotatable(kind) ||
            (kind >= WISHING_WELL && kind <= JUKEBOX && kind != GLOVE_BALLOON) ||
            (kind >= CANDY_ARCH && kind <= BOTTLE_SHOOTER) ||
+           (kind >= SCARY_TREE_1 && kind <= SUNKEN_SHIP) ||
            (halloween_kind(kind) && kind != PUMPKIN_PATCH); // Loose pumpkins lie on the sand.
 }
 

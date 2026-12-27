@@ -1623,7 +1623,7 @@ int pantry_items(const FirstDay *day, int items[PANTRY_ITEMS])
         if (day_recipe(day,i)) items[count++] = i;
     if (day_built(day,NET_LOT)) items[count++] = PANTRY_JAR;
     if (day_built(day,CHUM_LOT)) items[count++] = PANTRY_PARTS;
-    if (day->finds.driftwood) items[count++] = PANTRY_WOOD;
+    if (day_driftwood(day)) items[count++] = PANTRY_WOOD;
     return count;
 }
 
@@ -2534,7 +2534,7 @@ void story_action(Game *g, Action action)
             g->pending_finds &= ~(1u<<value);
             if (wood) pickup_begin(g,PANTRY_WOOD,0,0);
             else pickup_reward(g,g->pointer,(Payout){0,paid.xp,paid.amount});
-            if (wood) editor_message(g,TextFormat("+%d driftwood   /   %d in Pantry (I)",paid.amount,d->finds.driftwood));
+            if (wood) editor_message(g,TextFormat("+%d driftwood   /   %d in Pantry (I)",paid.amount,day_driftwood(d)));
             else if (paid.amount) editor_message(g,TextFormat("Treasure!   +%d XP   +%d jelly",paid.xp,paid.amount));
             else editor_message(g,TextFormat("Treasure!   +%d XP",paid.xp));
             g->cue = CUE_COLLECT;

@@ -242,6 +242,13 @@ typedef struct {
     int rest;       // Real ticks until a gift pays currency again
 } SeasonKept;
 
+// HALL. The kitchen empties on November 1. The recipe, wood already spent
+// and any episode rewards still owed belong to the town.
+typedef struct {
+    int recipe, spent, tables, houses;
+    int order, ticks, shellac, spackle, rye, served, expired, first;
+} Halloween;
+
 typedef struct {
     char name[NAME_SIZE];
     Kitchen kitchen;
@@ -343,10 +350,12 @@ typedef struct {
     Prize prizes[PRIZE_LIMIT]; // In the order they were won, see prizes.h. Zero kind marks unused.
     Season season;
     SeasonKept season_kept;
+    Halloween halloween;
     uint32_t rides_built; // Bit per RideKind on the boardwalk. The City mirrors them here, so it isn't saved.
 } FirstDay;
 
 Cell find_cell(const GroundFind *item);
+int day_driftwood(const FirstDay *day); // Available after cooking at the Rib Eye
 int day_find_at(const FirstDay *day, Cell cell); // -1 for no pickup
 bool finds_valid(const FirstDay *day);
 bool finds_room(const FirstDay *day, const Town *town);

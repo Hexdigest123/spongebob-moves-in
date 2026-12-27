@@ -206,10 +206,22 @@ static void sandbox_seasons(void)
         editor_action(&game,(Action){ACT_BUILD,0});
     }
     press(277,520,ACT_BLOCK);
+    const SeasonPage october = season_pages[1];
+    CHECK(october.count == 17 && season_sheets(1) == 3);
+    for (int i = 0; i < october.count; ++i) {
+        if (!(i%8)) press(1055,660,ACT_SEASON_SHEET);
+        int x = i == 16 ? 640 : 277+242*(i%4);
+        press(x,i%8 < 4 ? 300 : 520,ACT_PICK);
+        if (i & 1) editor_action(&game,(Action){ACT_FLIP,0});
+        place(october.kinds[i],4*(i%8),5+4*(i/8));
+        CHECK(game.town.count == winter.count+i+1 && game.town.flipped[winter.count+i] == (i & 1));
+        editor_action(&game,(Action){ACT_BUILD,0});
+    }
     press(1055,660,ACT_BLOCK);
+    for (int i = 0; i < season_sheets(1); ++i) press(225,660,ACT_SEASON_SHEET);
     press(225,660,ACT_SEASON_SHEET);
     CHECK(!game.season_sheet);
-    editor_action(&game,(Action){ACT_SEASON_SHEET,2});
+    editor_action(&game,(Action){ACT_SEASON_SHEET,season_first(season_count)});
     editor_action(&game,(Action){ACT_SEASON_SHEET,-1});
     CHECK(!game.season_sheet);
     editor_action(&game,(Action){ACT_PICK,BOTTLE_SHOOTER}); // It belongs to the event.

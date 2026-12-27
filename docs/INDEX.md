@@ -253,7 +253,8 @@ price. In Sandbox use B → After dark, or Decor for the original streetlight;
 select a lamp and click Lighting. B → Seasons has decorations for one season
 after the other, eight cards to a sheet. Previous and Next turn the sheets,
 the buttons between them jump to a season, and the menu opens again on the
-last sheet. At night the baubles of the winter tree and garland, the
+last sheet. Winter has 14 pieces; Halloween has 17 including Rusty's Rib Eye.
+At night the baubles of the winter tree and garland, the
 reindeer's harness and the snow globe glow, each light in a color of its own.
 Window masks preserve the illustrated
 frames. Each lit pane or shade casts a soft wash down to a wider pool on
@@ -271,8 +272,8 @@ every kind has one card with the number left. With the Pineapple open,
 players place, move and put away prizes for free: on the map, on outer City
 land and on boardwalk planks. The first copy won is placed first. A town
 holds 64 prizes (`PRIZE_LIMIT`). As none ever leaves the list, `prize_win`
-returns false from then on, and the event has to give something else.
-No event hands out prizes yet. To add a kind, give it a footprint, name and
+returns false from then on. The season keeps unpaid track rewards until room
+is available. To add a kind, give it a footprint, name and
 picture in `src/catalog.c` and a row in `src/core/prize_kinds.c`.
 `catalog_flippable` or `catalog_rotatable` decides whether it can be turned.
 It can't be anything the Story sells, which `tests/catalog_test.c` checks.
@@ -440,9 +441,10 @@ editing the layout, pausing and time away do not advance them.
 
 The desktop introduction places four pieces of loose driftwood together
 after 10–20 seconds and the first treasure chest after 30 seconds. The
-driftwood tutorial starts after lunch because the original seasonal
-building gate in quest 2530 is unavailable. The Pantry holds resource
-9004 separately from food. Click its tile to reopen Finds. Buried
+driftwood tutorial starts after lunch all year. Quest 2530 gates the
+Halloween recipe on placing the Rib Eye. The Pantry shows available
+resource 9004 (`day_driftwood`), subtracting pieces spent from lifetime
+collections so cooking cannot repeat the introduction. Click its tile to reopen Finds. Buried
 driftwood still uses the paid clearing rules below.
 
 Claiming restarts that item's regular schedule: one chest every 16–36
@@ -1490,6 +1492,11 @@ is the largest image, `DAY_SAVE_BYTES` the largest file without a City.
 words: a bit per event that takes turns, set for the one of each two that was
 held last, a bit per ride that was won and isn't built yet, and the ticks until
 a gift pays currency again. It's only written while one of them isn't zero.
+`HALL` (HEX-304) follows `CARN` when used. Twelve signed LE32 words:
+recipe kept, driftwood spent, tables owed, houses owed, order, ticks,
+shellac, spackle, sandwiches, five-ghost serving mask, expiry while waiting
+for placement, first sandwich delivered. The first four survive November 1.
+The fixed image and `SEAS` layout are unchanged.
 `SEAS` already saves the current goal. The calendar rules (HEX-285, HEX-309,
 `src/core/season.{h,c}`, `tests/season_frame_test.c`) need no extra bytes.
 Use `GOAL_DATE` with `SeasonGoal.date` in MMDD order from the opening day,
@@ -2440,16 +2447,22 @@ product 14. `Resources.csv` lists kelp as non-consumable with Reward Gold 38.
 
 ### Halloween assets
 
-Art only so far. `halloween_kind()` names the thirteen pieces, but no Build tab
-lists them yet, and nobody haunts the town until the event supplies
-`haunt_count()`, `haunt_at()` and `haunt_dish()`. Pictures are under
+Sandbox → Build → Seasons lists the 13 contiguous `halloween_kind()` pieces
+and four more decorations. Story scheduling and interaction await the event
+interface. Pictures are under
 `assets/moves-in/shared/frames/`, sizes and prices in
 `assets/moves-in/source/obb/assets/Spreadsheets/export/`.
+
+| Rules and evidence | Path | Linear |
+|---|---|---|
+| A Strange Order and Pesky Poltergeists | `src/core/{halloween.h,halloween.c,season.h,season.c,season_table.c,prize_kinds.c,day.h,day.c,day_parts.c,finds.c}`, `src/{story.c,ui/story.c,ui/finds.c}`, `tests/halloween_test.c`, `CMakeLists.txt` | HEX-304 · October 1–November 1. `GOAL_EVENT` counts successful event actions; `SeasonTask.until` closes repeat jobs. `halloween_poltergeist` supplies the captain choice to the sky encounter. `WITCH_CAULDRON` is also available for HEX-788. |
+| 77 character lines, speakers and goal groups | `src/{dialogue.h,halloween_lines.c}` · `Dialogs.csv` DIDs 2000–2063, `assets/moves-in/data/localization-data/EN_Sheet1.xml` `!!QUEST_ID…` (including 202014), `!!CONDITION_ID2000_TEXT1` through `!!CONDITION_ID2062_TEXT2`. Quest 2530 in `assets/moves-in/source/obb/assets/Quests/q_2.json` unlocks the recipe. | HEX-304 · Read `halloween_scene` before `season_told`. Jenkins is HillBilly Fish. The Fortune Teller uses the tent portrait. |
 
 | Art | Path | Linear |
 |---|---|---|
 | Rusty's Rib Eye (DID 9035, `Shops.csv`) | `building/RibEyeShack.png` · The home and shop of Rusty and the five ghosts. | HEX-304 |
-| Haunted House, Haunted Fish House and Spooky Fish House (9037, 9041 and 22001, `RentOnlyBuildings.csv`) | `building/{HauntedHouse,HauntedFishHouse}.png`, `obj_portraits/HauntedHouse3.png` · They pay rent and have no residents. | HEX-304 |
+| Haunted House, Haunted Fish House and Spooky Fish House (9037, 9041 and 22001, `RentOnlyBuildings.csv`) | `building/{HauntedHouse,HauntedFishHouse}.png`, `obj_portraits/HauntedHouse3.png` · Kept as prizes without tenants or rent. | HEX-304 |
+| Scary Tree #1, Old Dead Tree, Old Boatmobile and Sunken Ship (20056, 20057, 20044, 20064) | `debrisdeco/{ScaryTree1,ScaryTree2,BrokenDownAirBoat,SunkenSkellyShip}.png`, `src/catalog.{c,h}`, `src/render/shadows.c`, `tests/{decor,haunts_render}_test.c`, `docs/runtime-assets.tsv` | HEX-304 · Conditions 2022, 2052 and 2056. |
 | Haunted Outhouse (20050, `Decorations.csv`) | `debrisdeco/HauntedOuthouse.png` | HEX-304 |
 | Backs of these five | `tools/halloween_rears.py` → `assets/desktop/{rib-eye,haunted-house,haunted-fish-house,spooky-fish-house,haunted-outhouse}-rear.png` · Run it with Pillow and rsvg-convert, or name single ones. Each back is its front turned round, with wall in place of the entrance and sign. After moving a window, adjust `rear_panes` in `src/render/lighting.c`. | HEX-304 |
 | Gravestones, pumpkin patch, black pumpkin, skull on pole, skull rock and cauldron (20047–20049, 20051, 20603, 20009, 20059 and 20066, `Decorations.csv`) | `debrisdeco/{GraveStone1,GraveStone2,GraveStone3,PumpkinPatch,BlackPumpkin,SkullPole,SkullRock,WitchesCauldron}.png` · The gas lamp and the jack-o'-lantern are on the After dark tab. | HEX-304 |

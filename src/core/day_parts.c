@@ -184,6 +184,35 @@ static bool read_kept(FirstDay *day, const uint8_t *data, size_t size)
     return kept.held || kept.rides || kept.rest;
 }
 
+// HALL: twelve signed LE32s, in the order of Halloween. No part until first use.
+enum { HALL_BYTES = 12*4 };
+static size_t write_halloween(const FirstDay *day, uint8_t *data)
+{
+    const Halloween *h = &day->halloween;
+    int fields[] = {h->recipe,h->spent,h->tables,h->houses,h->order,h->ticks,
+                    h->shellac,h->spackle,h->rye,h->served,h->expired,h->first};
+    _Static_assert(sizeof fields/sizeof *fields == HALL_BYTES/4, "List every field in HALL");
+    bool used = false;
+    for (int i = 0; i < HALL_BYTES/4; ++i) {
+        used |= fields[i] != 0;
+        put32(data + 4*i,(uint32_t)fields[i]);
+    }
+    return used ? HALL_BYTES : 0;
+}
+
+static bool read_halloween(FirstDay *day, const uint8_t *data, size_t size)
+{
+    if (size != HALL_BYTES) return false;
+    int f[HALL_BYTES/4];
+    bool used = false;
+    for (int i = 0; i < HALL_BYTES/4; ++i) {
+        f[i] = get_int(data + 4*i);
+        used |= f[i] != 0;
+    }
+    day->halloween = (Halloween){f[0],f[1],f[2],f[3],f[4],f[5],f[6],f[7],f[8],f[9],f[10],f[11]};
+    return used;
+}
+
 typedef struct {
     char tag[5];
     // Returns the number of bytes, or zero when there's nothing to keep.
@@ -197,11 +226,13 @@ static const DayPart parts[] = {
     {"CRIT", write_critic, read_critic},
     {"PRIZ", write_prizes, read_prizes},
     {"SEAS", write_season, read_season},
-    {"CARN", write_kept, read_kept}
+    {"CARN", write_kept, read_kept},
+    {"HALL", write_halloween, read_halloween}
 };
 enum { PART_COUNT = (int)(sizeof parts / sizeof *parts) };
 _Static_assert(IMAGE_AT + 4 + PART_COUNT * PART_HEADER + OUTFITS_BYTES + CRITIC_BYTES + PRIZES_BYTES +
-               4 * (SEASON_FIELDS + SEASON_KINDS) + KEPT_BYTES + 4 <= DAY_PART_BYTES, "Make room for every part");
+               4 * (SEASON_FIELDS + SEASON_KINDS) + KEPT_BYTES + HALL_BYTES + 4 <= DAY_PART_BYTES,
+               "Make room for every part");
 
 /* ---- the wrapper ---------------------------------------------------------- */
 

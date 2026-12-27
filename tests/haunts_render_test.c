@@ -864,7 +864,7 @@ static void brews(void)
 // A click lands on what's painted, in every facing, and beside it on the sand.
 static void clicked(void)
 {
-    for (int kind = RIB_EYE; kind <= WITCH_CAULDRON; ++kind)
+    for (int kind = RIB_EYE; kind <= SUNKEN_SHIP; ++kind)
         for (int facing = 0; facing < kinds_at(kind); ++facing) {
             stage();
             const int i = place(kind,16,16,facing);
@@ -1095,6 +1095,20 @@ static void pictures(const char *folder)
     keep(cast_sheet(),folder,"3-cast");
     backs();
     keep(shot(),folder,"4-backs");
+    // Both facings of the four requests from conditions 2022, 2052 and 2056.
+    static const int wishes[] = {SCARY_TREE_1,SCARY_TREE_2,OLD_BOATMOBILE,SUNKEN_SHIP};
+    static const int gaps[] = {-4,-2,1,4};
+    stage();
+    line_up(wishes,4,14,14,0,gaps);
+    line_up(wishes,4,18,18,1,gaps);
+    for (int i = 0; i < 3; ++i) {
+        const int zoom[] = {ZOOM_MIN,ZOOM_HOME,ZOOM_MAX};
+        look(16,15.6f,zoom[i]);
+        for (int night = 0; night < 2; ++night) {
+            game.sky_ticks = night ? NIGHT : MIDDAY;
+            keep(shot(),folder,TextFormat("wishes-%d-%s",i,night ? "night" : "day"));
+        }
+    }
 }
 
 static float eased(float from, float to, float t)

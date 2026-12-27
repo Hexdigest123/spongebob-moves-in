@@ -192,7 +192,7 @@ void pantry_panel(Ui *ui)
         float height = rows >= 4 ? 44 : rows == 3 ? 72 : 112;
         float left = eligible ? coin+6 : 10, badge_width = compact ? 70 : 88;
         ui_image(ui,icon,(Rectangle){box.x+left,box.y+5,box.width-left-badge_width-6,height},WHITE,true);
-        int have = wood ? d->finds.driftwood : jar ? d->jelly : parts ? d->robot_parts : d->kitchen.stock[i];
+        int have = wood ? day_driftwood(d) : jar ? d->jelly : parts ? d->robot_parts : d->kitchen.stock[i];
         int held = i < FOOD_COUNT ? counter_held(ui->game->city,i) : 0;
         int limit = jar || wood ? 0 : parts ? PARTS_LIMIT : city_stock_limit(ui->game->city,d,i);
         bool full = parts ? have >= limit : i < FOOD_COUNT && !story_product_fits(ui->game,i);

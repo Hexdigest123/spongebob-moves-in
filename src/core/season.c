@@ -51,6 +51,8 @@ static bool stands(const FirstDay *day, int place)
 
 static bool fits(const FirstDay *day, const SeasonGoal *goal)
 {
+    // Keep an unavailable decoration's goal number stable until its reward ships.
+    if (goal->type == GOAL_PRIZE && !goal->prize) return false;
     if (!stands(day,goal->building)) return false;
     for (int who = 0; who < RESIDENT_COUNT; ++who)
         if ((goal->cast & CAST(who)) && !day_present(day,who)) return false;
@@ -344,6 +346,7 @@ void season_treat(FirstDay *day, int food)
 }
 
 void season_wood(FirstDay *day, int pieces) { advance_goal(day,GOAL_WOOD,pieces); }
+void season_action(FirstDay *day) { advance_goal(day,GOAL_EVENT,1); }
 
 /* ---- jobs ----------------------------------------------------------------- */
 
@@ -395,7 +398,7 @@ bool season_task_open(const FirstDay *day, int task)
     if (!season_running(day) || task < 0 || task >= season_def(day)->task_count) return false;
     const SeasonTask *t = &season_def(day)->tasks[task];
     const Season *s = &day->season;
-    if (!day_present(day,t->who) || !stands(day,t->place)) return false;
+    if (!day_present(day,t->who) || !stands(day,t->place) || (t->until && s->goal >= t->until)) return false;
     // The scene that opens a goal also opens the jobs that come with it.
     if (t->opens) return s->goal > t->opens || (s->goal == t->opens && s->told);
     int bit = goal_bit(day,task);
@@ -648,6 +651,8 @@ bool season_valid(const FirstDay *day)
     if (!def || !daily_date(s->opened) || s->opened%10000 != def->opens || !day_present(day,def->resident) ||
         (unsigned)s->over > 1 || (unsigned)s->told > 1 || (unsigned)s->placed > 1 ||
         s->count < 0 || s->count > SEASON_TOP || (unsigned)s->goal > (unsigned)def->goal_count) return false;
+    if (s->goal < def->goal_count && def->goals[s->goal].type == GOAL_PRIZE && !def->goals[s->goal].prize)
+        return false;
     uint32_t due = reached(def,s->count), claimed = (uint32_t)s->claimed;
     if (s->claimed < 0 || (claimed & ~due) || (s->over && claimed != due)) return false;
     for (int id = 0; id < SEASON_KINDS; ++id) {
@@ -658,7 +663,8 @@ bool season_valid(const FirstDay *day)
         if (s->done < 0 || s->goal == def->goal_count || (!s->told && !s->over)) return false;
         const SeasonGoal *goal = &def->goals[s->goal];
         int limit = goal->type == GOAL_TASKS ? 1 << goal_total(goal) :
-                    goal->type == GOAL_TREATS || goal->type == GOAL_WOOD ? goal_total(goal)+1 : 0;
+                    goal->type == GOAL_TREATS || goal->type == GOAL_WOOD || goal->type == GOAL_EVENT ?
+                    goal_total(goal)+1 : 0;
         if (s->done >= limit) return false;
     }
     // The building stands from its goal to the end, wherever that finds the story.

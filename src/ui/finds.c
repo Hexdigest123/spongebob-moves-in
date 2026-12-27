@@ -71,7 +71,7 @@ static void find_card(Ui *ui, int kind, float y)
         glint((Vector2){293,cy+23},8,color);
         const char *name = !wood ? "Treasure chest" : !d->finds.driftwood ? "First driftwood" : "Loose driftwood";
         ui_text(ui,f,name,(Vector2){575,cy-44},34,color);
-        const char *hint = wood ? TextFormat("In the Pantry: %d",d->finds.driftwood) : "One chest at a time";
+        const char *hint = wood ? TextFormat("In the Pantry: %d",day_driftwood(d)) : "One chest at a time";
         ui_text(ui,f,hint,(Vector2){575,cy+46},22,UI_CREAM);
         if (item.tile) {
             const char *reward = wood ? TextFormat("+%d driftwood",item.amount) :

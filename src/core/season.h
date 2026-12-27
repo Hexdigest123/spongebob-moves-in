@@ -27,6 +27,7 @@ typedef struct {
     int count;      // Event currency
     int opens;      // Index of the goal that opens this repeatable job. Zero for a job of the story.
     int place;      // Where an indoor job is: AT_EVENT, or Lot + 1. Zero for their own home.
+    int until;      // Stop offering it at this goal. Jobs already started still pay.
 } SeasonTask;
 enum { AT_EVENT = -1 }; // In the event's building
 
@@ -38,7 +39,8 @@ typedef enum {
     GOAL_LAUNCH,    // Its first launch
     GOAL_TOTAL,     // That much currency
     GOAL_PRIZE,     // A decoration from the track stands in town. If it was reached, the goal hands it over.
-    GOAL_DATE       // On this date skip unfinished goals through this one, stopping for GOAL_PLACE.
+    GOAL_DATE,      // On this date skip unfinished goals through this one, stopping for GOAL_PLACE.
+    GOAL_EVENT      // Actions verified by the event, counted in done like treats and wood.
 } SeasonGoalType;
 
 enum { GOAL_JOBS = 3 };
@@ -112,6 +114,7 @@ int season_missing(const FirstDay *day);              // Resident the goal waits
 bool season_waiting(const FirstDay *day);             // Stopped by `waits`: no goal to show, only the aim
 void season_treat(FirstDay *day, int food);
 void season_wood(FirstDay *day, int pieces);
+void season_action(FirstDay *day); // One successful action on a GOAL_EVENT
 
 typedef struct { Payout pay; int count; } SeasonPay;
 const SeasonTask *season_task(const FirstDay *day, int who); // Started and not yet paid, or NULL

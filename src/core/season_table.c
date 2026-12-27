@@ -1,4 +1,5 @@
 #include "core/outfits.h"
+#include "core/halloween.h"
 #include "core/season.h"
 
 #pragma GCC diagnostic ignored "-Wmissing-field-initializers" // The rows leave out whatever is zero.
@@ -77,6 +78,14 @@ static const SeasonReward winter_rewards[] = {
 
 #define LIST(list) (int)(sizeof (list)/sizeof *(list))
 const SeasonDef season_defs[SEASON_COUNT] = {
+    [SEASON_HALLOWEEN] = {
+        .name = "A Strange Order", .currency = "Ectoplasm",
+        .opens = 1001, .closes = 1101, .resident = SPONGEBOB,
+        .tasks = halloween_tasks, .goals = halloween_goals, .rewards = halloween_rewards,
+        .task_count = H_TASKS, .goal_count = H_GOALS, .reward_count = H_REWARDS,
+        .prop = RIB_EYE, .treats = {[BURGER]=true}, .rules = halloween_rules,
+        .aim = "Make a Rusty on Rye for Old Man Jenkins."
+    },
     [SEASON_WINTER] = {
         .name = "Patrick's Holiday Decorations", .currency = "Holiday Spirit Bottles",
         .opens = 1201, .closes = 106, .resident = PATRICK,
