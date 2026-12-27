@@ -26,7 +26,7 @@ bool catalog_flippable(int kind)
 {
     return catalog_rotatable(kind) || (catalog_placeable(kind) && kind != GARDEN) ||
            kind == GOO_SIGN || kind == TICKI_SIGN || kind == FLOWER_POT || kind == PERFUME_SHOP ||
-           kind == FESTIVAL_PENNANTS;
+           kind == FESTIVAL_PENNANTS || halloween_cast_kind(kind);
 }
 
 bool catalog_rotatable(int kind)
@@ -35,7 +35,8 @@ bool catalog_rotatable(int kind)
            kind == NET_STORE || kind == JUDY_HOME || kind == HARRY_HOME || civilian_house_kind(kind) ||
            kind == FRANK_HOME || kind == MARTHA_HOME || kind == TOMMY_HOME || kind == BILL_HOME ||
            kind == CHUMINATOR || kind == BUBBLE_STAND || kind == WISHING_WELL ||
-           kind == LIFEGUARD_TOWER || kind == WORKSHOP || kind == KELPSHAKE;
+           kind == LIFEGUARD_TOWER || kind == WORKSHOP || kind == KELPSHAKE ||
+           (halloween_cast_kind(kind) && kind != FORTUNE_TABLE && kind != SCARECROW);
 }
 
 bool catalog_placeable(int kind)
@@ -85,6 +86,8 @@ const Footprint footprints[MAX_KINDS] = {
     [DECK_BUCKET] = {1,1}, [DECK_ROPE] = {1,1}, [DECK_BARREL] = {1,1}, [DECK_CRATE] = {1,1},
     [DECK_OLD_CRATE] = {1,1}, [DECK_DRUM] = {1,1}, [DECK_LARGE_CRATE] = {1,1},
     [DECK_BARRELS] = {1,1}, [DECK_CARGO] = {1,1}, [DECK_STACK] = {1,1},
+    [JENKINS_HOME] = {3,2}, [ANGLER_HOME] = {3,2}, [SLASHER_HOME] = {3,3}, [FORTUNE_TENT] = {2,2},
+    [FORTUNE_TABLE] = {1,1}, [CLOCK_TOWER] = {2,2}, [SCARECROW] = {1,1},
     [APPLE_TREE] = {1,1}, [ORANGE_TREE] = {1,1}, [LEMON_TREE] = {1,1}, [LIME_TREE] = {1,1},
 };
 
@@ -209,6 +212,13 @@ const Definition catalog[KIND_COUNT] = {
     [MARTHA_HOME] = {"Martha's House", "shared/frames/building_accents/FishHouse1_Mustard.png", 86, .86f, .32f},
     [TOMMY_HOME] = {"Tommy's House", "shared/frames/building_accents/FishHouse5_Yellow.png", 119, .85f, .42f},
     [BILL_HOME] = {"Bill's House", "shared/frames/building_accents/FishHouse2_Green.png", 114, .79f, .42f},
+    [JENKINS_HOME] = {"Jenkins' House", "characters/hillbilly-fish/frames/building/HillbillyHouse.png", 148, .85f, .36f},
+    [ANGLER_HOME] = {"Anglerfish House", "characters/angler-fish/frames/building/AnglerFishHouse.png", 152, .83f, .36f},
+    [SLASHER_HOME] = {"Slasher's House", "characters/slasher-mcgee/frames/building/SlasherMcGeeHouse.png", 184, .74f, .37f},
+    [FORTUNE_TENT] = {"Fortune Teller's Tent", "shared/frames/building/FortuneTellerTent.png", 114, .80f, .42f},
+    [FORTUNE_TABLE] = {"Fortune Teller's Table", "shared/frames/debrisdeco/FortuneTellerTable.png", 46, .78f, .43f},
+    [CLOCK_TOWER] = {"Clock Tower", "shared/frames/debrisdeco/ClockTower.png", 100, .89f, .42f},
+    [SCARECROW] = {"Scarecrow", "shared/frames/debrisdeco/ScareCrow.png", 62, .95f, .17f},
 };
 
 void starter_town(Town *town)

@@ -384,6 +384,11 @@ static void load_rear_views(Art *art, LoadReport *report)
     _Static_assert(TOWN_FRAMES + sizeof sites / sizeof *sites == 36, "Check rear elevation atlas");
     // The original atlas is full. Later buildings supply a matching rear file.
     static const struct { int kind; const char *path; } extra[] = {
+        {JENKINS_HOME,"desktop/jenkins-house-rear.png"},
+        {ANGLER_HOME,"desktop/angler-house-rear.png"},
+        {SLASHER_HOME,"desktop/slasher-house-rear.png"},
+        {FORTUNE_TENT,"desktop/fortune-tent-rear.png"},
+        {CLOCK_TOWER,"desktop/clock-tower-rear.png"},
         {KELPSHAKE,"desktop/kelpshake-rear.png"},
         {CIVILIAN_HOME,"desktop/civilian-house-rear.png"},
         {CIVILIAN_TOWER,"desktop/civilian-tower-rear.png"},

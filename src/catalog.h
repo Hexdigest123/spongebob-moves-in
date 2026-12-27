@@ -25,7 +25,8 @@ typedef enum {
     FRANK_HOME, MARTHA_HOME, TOMMY_HOME,
     DECK_BUCKET, DECK_ROPE, DECK_BARREL, DECK_CRATE, DECK_OLD_CRATE,
     DECK_DRUM, DECK_LARGE_CRATE, DECK_BARRELS, DECK_CARGO, DECK_STACK,
-    BILL_HOME, KIND_COUNT
+    BILL_HOME,
+    JENKINS_HOME, ANGLER_HOME, SLASHER_HOME, FORTUNE_TENT, FORTUNE_TABLE, CLOCK_TOWER, SCARECROW, KIND_COUNT
 } Kind;
 // Append new civilian elevations together; all share a 2x2 foundation.
 enum { CIVILIAN_LAST = CIVILIAN_PIER, CIVILIAN_STYLES = CIVILIAN_LAST-CIVILIAN_HOME+1 };
@@ -33,6 +34,14 @@ static inline bool civilian_house_kind(int kind) { return kind >= CIVILIAN_HOME 
 static inline bool orchard_kind(int kind) { return kind >= APPLE_TREE && kind <= LIME_TREE; }
 // Debris.csv DIDs 2300-2309 in order. They only lie on new boardwalk sections.
 static inline bool deck_debris(int kind) { return kind >= DECK_BUCKET && kind <= DECK_STACK; }
+// The homes of the Halloween cast, then what they and the Fortune Teller ask for.
+static inline bool halloween_cast_kind(int kind) { return kind >= JENKINS_HOME && kind <= SCARECROW; }
+// Most fronts have the door on the right wall. For the few with one on the left,
+// this is the facing of a right-hand door that opens on the same edge of the lot.
+static inline int door_facing(int kind, int facing)
+{
+    return facing ^ (kind == JENKINS_HOME || kind == SLASHER_HOME);
+}
 
 enum { DECOR_TAB = 3, NIGHT_TAB, LANDMARKS_TAB, BEACH_TAB, TAB_COUNT };
 enum { ORIGINAL_TAB_SIZE = 8, TAB_SIZE = 9, BUILDABLE_COUNT = 32 };

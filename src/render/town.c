@@ -754,7 +754,7 @@ static void draw_placement(const Game *game, const Art *art)
     draw_shop_badge(game,art,badge,g.kind == KELPSHAKE ? ghost : ColorLerp(ghost,WHITE,.6f),false);
     if (catalog_rotatable(g.kind)) {
         // Mark the entrance edge even when the door faces away from the camera.
-        int side = (game->preview_flipped + 1) % 4;
+        int side = (door_facing(g.kind,game->preview_flipped) + 1) % 4;
         Vector2 a = q[side], b = q[(side+1)%4];
         Vector2 dir = {side < 2 ? 1 : -1, (side == 1 || side == 2) ? .5f : -.5f};
         Vector2 mid = {(a.x+b.x)*.5f,(a.y+b.y)*.5f};
@@ -1138,7 +1138,7 @@ static void residents(const Game *game, const Art *art, float depth, bool drawn[
 static bool interactive(int kind)
 {
     // The Sandbox catalog omits Story-only homes, businesses and travel signs.
-    if (catalog_placeable(kind) || orchard_kind(kind)) return true;
+    if (catalog_placeable(kind) || orchard_kind(kind) || halloween_cast_kind(kind)) return true;
     for (int lot = 0; lot < LOT_COUNT; ++lot)
         if (lot_kinds[lot] == kind) return true;
     return false;

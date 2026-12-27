@@ -2,7 +2,7 @@
 
 #include <limits.h>
 
-typedef struct { int x, y, right, bottom, facing; } Bounds;
+typedef struct { int x, y, right, bottom, facing; } Bounds; // facing is that of the door.
 
 static bool bounds(Object house, int facing, Bounds *out)
 {
@@ -11,7 +11,8 @@ static bool bounds(Object house, int facing, Bounds *out)
     Footprint f = oriented(footprints[house.kind], facing);
     if (f.w <= 0 || f.h <= 0 || f.w > TOWN_SIZE - house.x || f.h > TOWN_SIZE - house.y)
         return false;
-    *out = (Bounds){house.x, house.y, house.x + f.w - 1, house.y + f.h - 1, facing};
+    *out = (Bounds){house.x, house.y, house.x + f.w - 1, house.y + f.h - 1,
+                    door_facing(house.kind, facing)};
     return true;
 }
 

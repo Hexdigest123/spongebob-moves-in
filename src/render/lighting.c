@@ -5,6 +5,7 @@
 
 #include <math.h>
 #include <rlgl.h>
+#include <stdlib.h>
 
 static int cycle(int ticks)
 {
@@ -139,6 +140,13 @@ static const Pane panes[KIND_COUNT][4] = {
     [CIVILIAN_BEND]  = {{156,110,11,8},{52,187,10,8},{119,195,6,4}},
     [CIVILIAN_TERRACE] = {{52,89,8,7},{111,90,8,7},{38,153,7,7},{95,190,7,6}},
     [CIVILIAN_PIER] = {{43,114,8,8},{115,89,8,8},{91,161,8,8}},
+    // Each area may hold several windows. cast_strength() picks what shines.
+    [JENKINS_HOME]   = {{115,173,24.3f,16},{175.7f,172.4f,18.3f,11.9f},{153.7f,88,26.9f,11.5f},{130.2f,125.2f,50.8f,16.7f}},
+    [ANGLER_HOME]    = {{188,122,8,9.3f},{116,109,7.6f,9.3f},{166.2f,142.4f,16.7f,7.1f},{136,161.6f,18.1f,13.7f}},
+    [SLASHER_HOME]   = {{31.2f,166.5f,10.6f,10.8f},{113,131.4f,7.5f,4.3f},{137.8f,120.2f,6.2f,5},{164.4f,104.2f,8.1f,6.5f}},
+    [FORTUNE_TENT]   = {{166.7f,181,13,14.5f},{127,176.2f,25,24.5f},{57.4f,162.6f,33,27.2f}},
+    [FORTUNE_TABLE]  = {{118,109.3f,52.6f,41.5f}},
+    [CLOCK_TOWER]    = {{76.5f,90.2f,9.8f,3.9f},{128,90,9.8f,3.9f}},
     [NET_STORE]      = {{56,156,6,6},{177,119,6,6}},
     [WORKSHOP]       = {{89,182,6,7}},
     [ROCKET]         = {{62,37,8,4},{27,53,8,6},{99,73,8,5}},
@@ -183,6 +191,11 @@ static const Pane rear_panes[KIND_COUNT][4] = {
     [MARTHA_HOME]    = {{145,93,13,6},{135,143,10,5}},
     [TOMMY_HOME]     = {{168,89,8,7},{109,90,8,7},{182,153,7,7},{100,154,7,7}},
     [BILL_HOME]      = {{177,114,7,7},{104,90,7,7},{128,162,7,7}},
+    [JENKINS_HOME]   = {{98.6f,167.2f,39.1f,23.1f},{175.7f,172.4f,18.3f,11.9f},{153.7f,88,26.9f,11.5f},{130.2f,125.2f,50.8f,16.7f}},
+    [ANGLER_HOME]    = {{92.4f,114.6f,5.4f,6.8f},{116,109,7.6f,9.3f},{166.2f,142.4f,16.7f,7.1f},{136,161.6f,18.1f,13.7f}},
+    [SLASHER_HOME]   = {{113,131.4f,7.5f,4.3f},{137.8f,120.2f,6.2f,5},{164.4f,104.2f,8.1f,6.5f}},
+    [FORTUNE_TENT]   = {{151.2f,166.8f,41,28.9f},{57.4f,162.6f,33,27.2f}},
+    [CLOCK_TOWER]    = {{76.5f,90.2f,9.8f,3.9f},{128,90,9.8f,3.9f}},
     [CIVILIAN_HOME]  = {{55,115,8,7},{148,143,8,11}},
     [CIVILIAN_TOWER] = {{145,93,13,6},{135,143,10,5}},
     [CIVILIAN_BEND]  = {{64,110,11,8},{168,187,10,8}},
@@ -196,13 +209,47 @@ static const Pane *windows(int kind, int facing)
     return (facing & 2) ? rear_panes[kind] : panes[kind];
 }
 
+// The light of the Halloween cast, by name: the shades of other buildings
+// follow from their kind number.
+static Color cast_color(int kind)
+{
+    switch (kind) {
+    case SLASHER_HOME: return (Color){255,132,46,255};
+    case FORTUNE_TENT: return (Color){255,158,74,255};
+    case FORTUNE_TABLE: return (Color){92,238,255,255}; // Crystal ball
+    case CLOCK_TOWER: return (Color){255,160,48,255};
+    default: return (Color){255,200,112,255};
+    }
+}
+
+static float cast_strength(int kind, Color c)
+{
+    switch (kind) {
+    case JENKINS_HOME: // The siding is greener than the glass.
+        return smooth((c.g-116.f)/72)*smooth((c.b-128.f)/65)*smooth((c.b-c.r-18.f)/68)*smooth((c.b-c.g+20.f)/15);
+    case ANGLER_HOME: // Nothing else on his house is blue.
+        return smooth((c.b-c.r-20.f)/25)*smooth((c.b-105.f)/30)*(.74f+.26f*smooth((c.g-130.f)/90));
+    case SLASHER_HOME: // Openings without glass. The black door handles have more blue and less red.
+        return smooth((48.f-c.r)/12)*smooth((26.f-c.g)/8)*smooth((26.f-c.b)/8)*
+               fmaxf(smooth((c.r-24.f)/6),smooth((10.f-c.b)/6));
+    case FORTUNE_TENT: // Purple behind the opening, and a little light through the cloth.
+        return smooth((24.f-c.g)/16)*smooth((44.f-abs(c.r-c.b))/16)*(.24f+.7f*smooth((112.f-c.r)/24));
+    case FORTUNE_TABLE: // The ball and the flames light up the cloth around them.
+        return .5f+.5f*smooth((fmaxf(c.r,fmaxf(c.g,c.b))-226.f)/22);
+    default: // Painted orange windows
+        return smooth((c.r-180.f)/22)*smooth((c.r-c.b-60.f)/60)*smooth((c.g-90.f)/20);
+    }
+}
+
 // Use the original illustration as a stencil. Tint only the actual glass,
 // keeping crossbars, rivets, door handles and the outlines of the shades.
 static Image glass_mask(int kind, Image source, const Pane *row)
 {
     if (!source.data || !row[0].rx) return (Image){0};
     bool lamp = light_type(kind) >= 0 || kind == DUTCHMAN_STATUE || kind == JUKEBOX;
-    Image mask = GenImageColor(source.width,source.height,(Color){255,255,255,0});
+    bool cast = halloween_cast_kind(kind);
+    Color tint = cast ? ColorLerp(cast_color(kind),(Color){255,239,181,255},.13f) : WHITE;
+    Image mask = GenImageColor(source.width,source.height,(Color){tint.r,tint.g,tint.b,0});
     if (!mask.data) return mask;
     Color *pixels = mask.data;
     float sx = 220.f/source.width, sy = 220.f/source.height;
@@ -221,9 +268,11 @@ static Image glass_mask(int kind, Image source, const Pane *row)
                 // The rocket glass is darker than a storefront. Its blue
                 // hull and silver rims lack the teal of the three panes.
                 if (kind == ROCKET) strength = smooth((c.g-c.r-30.f)/50)*smooth((c.b-115.f)/60);
+                if (cast) strength = cast_strength(kind,c);
                 if (!strength) continue;
                 float u = fabsf((x+.5f)*sx-p.x)/rx, v = fabsf((y+.5f)*sy-p.y)/ry;
-                bool rounded = !lamp && kind != KRUSTY_KRAB && kind != BAKERY && kind != TREEDOME;
+                bool rounded = !lamp && kind != KRUSTY_KRAB && kind != BAKERY && kind != TREEDOME &&
+                               (!cast || kind == FORTUNE_TENT || kind == FORTUNE_TABLE);
                 float edge = rounded ? sqrtf(u*u+v*v) : fmaxf(u,v);
                 strength *= smooth((1-edge)/(rounded ? .42f : .19f));
                 // Light fades toward the tops of the panes, with the warmth
@@ -231,6 +280,7 @@ static Image glass_mask(int kind, Image source, const Pane *row)
                 strength *= lamp ? .74f+c.g*.001f : .84f+.15f*((y+.5f)*sy-p.y)/ry;
                 Color *dest = &pixels[y*source.width+x];
                 unsigned char alpha = (unsigned char)(c.a*strength);
+                if (kind == FORTUNE_TABLE) *dest = (Color){c.r,c.g,c.b,alpha}; // Ball and flames keep their colors.
                 if (alpha > dest->a) dest->a = alpha;
             }
         }
@@ -369,6 +419,8 @@ static const Vector2 thresholds[KIND_COUNT] = {
     [CIVILIAN_HOME]={154,200},
     [CIVILIAN_TOWER]={130,192}, [CIVILIAN_BEND]={116,210},
     [CIVILIAN_TERRACE]={169,204}, [CIVILIAN_PIER]={150,189},
+    [JENKINS_HOME]={51,176}, [ANGLER_HOME]={194,198}, [SLASHER_HOME]={26,176},
+    [FORTUNE_TENT]={166,193}, [CLOCK_TOWER]={148,203},
     [WORKSHOP]={171,194}, [KELPSHAKE]={169,205}, [PERFUME_SHOP]={154,205}
 };
 
@@ -541,12 +593,15 @@ static void unmask_light(void)
     rlDisableDepthTest();
 }
 
-static void draw_treedome(const Game *g, const Art *art, const LightScene *scene, Sprite s, float brightness)
+// A texture over the whole sprite, with light in several colors.
+static bool exposure(int kind) { return kind == TREEDOME || halloween_cast_kind(kind); }
+
+static void draw_exposure(const Game *g, const Art *art, const LightScene *scene, Sprite s, float brightness)
 {
-    Texture2D tex = (s.facing & 2) ? art->rear_glass[TREEDOME] : art->glass[TREEDOME];
+    Texture2D tex = (s.facing & 2) ? art->rear_glass[s.kind] : art->glass[s.kind];
     Rectangle b = s.box;
     if (!tex.id || !CheckCollisionRecs(b,view_bounds())) return;
-    if (!s.preview) mask_light(g,art,b,s.town_index,scene->homes,scene->homes.count);
+    if (!s.preview) mask_light(g,art,b,s.town_index,scene->homes,ride_ahead(g,scene->homes,s));
     Rectangle src = {0,0,(s.facing & 1) ? -tex.width : tex.width,tex.height};
     DrawTexturePro(tex,src,b,(Vector2){0},0,Fade(WHITE,brightness));
     if (!s.preview) unmask_light();
@@ -597,6 +652,7 @@ static float pool_radius(int k, float z)
     case TREEDOME: return 288*z;
     case JACK_LANTERN: return 116*z;
     case TWIN_LIGHT: return 198*z;
+    case FORTUNE_TABLE: return 104*z;
     case TIKI_TORCH: case LANTERN: return 146*z;
     default: return z*(light_type(k) >= 0 ? 172 : fminf(188,108+.38f*catalog[k].width));
     }
@@ -748,6 +804,7 @@ static void illuminate(const Game *g, const Art *art, const LightScene *scene,
     Color light = ColorLerp((Color){255,149,73,255},(Color){255,211,142,255},.5f+.45f*sinf(k*2.7f));
     if (k == DUTCHMAN_STATUE) light = (Color){87,255,140,255};
     if (k == JUKEBOX) light = jukebox_color(time);
+    if (halloween_cast_kind(k)) light = cast_color(k);
     if (lamp) {
         int mode = s.town_index < 0 ? 0 : g->town.light_mode[s.town_index];
         if (mode == 5) return;
@@ -777,7 +834,7 @@ static void illuminate(const Game *g, const Art *art, const LightScene *scene,
     Vector2 foot = ground_point(k,b,s.facing);
     if (k == TREEDOME) {
         Color garden = {255,203,72,255};
-        if (glass) draw_treedome(g,art,scene,s,brightness);
+        if (glass) draw_exposure(g,art,scene,s,brightness);
         else if (ground) ground_spill(art,foot,radius,garden,brightness*.86f);
         else {
             // A little reflected light reaches people walking along the rim.
@@ -797,6 +854,7 @@ static void illuminate(const Game *g, const Art *art, const LightScene *scene,
     if (!lamp && thresholds[k].x)
         foot.y = fmaxf(foot.y,b.y+b.height*.92f)+radius*.12f;
     if (ground) ground_spill(art,foot,radius,light,brightness*(lamp ? .39f : .34f));
+    else if (glass && exposure(k)) draw_exposure(g,art,scene,s,brightness*.92f);
     else if (glass) {
         unsigned visible = 0;
         for (int j = 0; j < 4 && row[j].rx; ++j) {
@@ -868,13 +926,13 @@ void draw_scene_lighting(const Game *g, const Art *art, HomeView homes)
     EndBlendMode();
     unmask_light();
     // Reuse a single foreground cutout across panes. Only a building behind
-    // a ride adds to it. The Treedome's full garden exposure needs its own
-    // depth-ordered blocker pass.
+    // a ride adds to it. The full exposures of the Treedome and the Halloween
+    // cast need their own depth-ordered blocker pass.
     const size_t none = SIZE_MAX;
     size_t masked = none;
     for (size_t i = first; i < count; ++i) {
         if (!source_sprite(&scene,i,&s) || s.preview || !CheckCollisionRecs(view,s.box)) continue;
-        size_t mask = g->mode == STORY && s.kind != TREEDOME ? ride_ahead(g,homes,s) : none;
+        size_t mask = g->mode == STORY && !exposure(s.kind) ? ride_ahead(g,homes,s) : none;
         if (mask != masked && masked != none) unmask_light();
         if (mask != masked && mask != none) mask_light(g,art,view,MASK_FOREGROUND,homes,mask);
         masked = mask;
