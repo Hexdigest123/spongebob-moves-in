@@ -6,6 +6,7 @@
 #include "render/homes.h"
 #include "render/civilian.h"
 #include "render/lighting.h"
+#include "render/scenery.h"
 
 #include <limits.h>
 #include <math.h>
@@ -271,6 +272,9 @@ static bool visible_body(const Ui *ui, Rectangle b)
 {
     const Game *g = ui->game;
     // The projected foot is the depth key for both render and input.
+    SceneryHit crate;
+    if (pick_clutter(g,ui->art,g->pointer,&crate) &&
+        cell_screen(g->camera,crate.cell.x,crate.cell.y).y >= b.y+b.height) return false;
     int hit = pick_object(g,ui->art,g->pointer);
     if (hit < 0) return true;
     Object o = g->town.objects[hit];

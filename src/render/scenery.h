@@ -2,6 +2,7 @@
 #define TOWN_SCENERY_H
 
 #include "game.h"
+#include "core/boardwalk.h"
 
 typedef struct {
     Cell cell; // Signed root. Exterior terrain has just the main plant (0).
@@ -15,6 +16,17 @@ typedef struct {
 // Check town_inside(hit.cell) before starting a classic clearing job.
 bool pick_scenery(const Game *game, const Art *art, Vector2 point, SceneryHit *hit);
 bool scenery_piece(const Game *game, const Art *art, Cell cell, int part, SceneryHit *hit);
+
+// Plants lie below everything else. Crates and barrels on the boardwalk are solid:
+// they stand among the residents and buildings, back to front, on locked sections too.
+enum { CLUTTER_MAX = BOARDWALK_SECTIONS*DAY_EDGE*DAY_EDGE };
+int boardwalk_clutter(const Game *game, const Art *art, Rectangle area, bool drawing, SceneryHit out[CLUTTER_MAX]);
+bool pick_clutter(const Game *game, const Art *art, Vector2 point, SceneryHit *hit); // The frontmost.
+static inline int64_t clutter_depth(SceneryHit piece) // Like object_depth().
+{
+    return 2*((int64_t)piece.cell.x+piece.cell.y);
+}
+
 // The terrain and grid need the same safe apron around the visible cells.
 bool landscape_center(TownCamera camera, Cell *cell);
 // Same direction bits as town_path_mask, including streets across the original boundary.

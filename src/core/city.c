@@ -70,18 +70,17 @@ static CityParcel *parcel_at(const City *city, Cell at)
 
 // Catalog kind before the player's edits, or -1. Fails only for terrain from
 // an unknown generator. The strip's own parcels never carry wild plants.
-static bool base_kind(const City *city, CityGround ground, Cell parcel, int cell, int *kind)
+static bool base_kind(const City *city, CityGround ground, Cell world, int *kind)
 {
-    int x = cell%DAY_EDGE, y = cell/DAY_EDGE;
     *kind = -1;
     if (ground == GROUND_WATER) return true;
     if (ground != GROUND_SAND) {
-        *kind = boardwalk_debris(boardwalk_section(city,parcel),x,y);
+        int i = local_cell(world);
+        *kind = boardwalk_debris(boardwalk_section(city,city_parcel(world)),i%DAY_EDGE,i/DAY_EDGE);
         return true;
     }
     TerrainSample sample;
-    Cell c = {parcel.x*DAY_EDGE+x,parcel.y*DAY_EDGE+y};
-    if (!terrain_sample(city->seed,city->generation,c,&sample)) return false;
+    if (!terrain_sample(city->seed,city->generation,world,&sample)) return false;
     *kind = terrain_plant(sample);
     return true;
 }
@@ -120,8 +119,9 @@ static bool append_parcel(City *city, Cell at, bool planks)
     _Static_assert(KIND_COUNT <= UINT8_MAX, "Increase parcel root kind storage");
     if ((unsigned)at.x >= 4 || (unsigned)at.y >= 4) {
         for (int i = 0; i < CITY_CELLS; ++i) {
+            Cell c = {at.x*DAY_EDGE+i%DAY_EDGE,at.y*DAY_EDGE+i/DAY_EDGE};
             int kind;
-            if (!base_kind(city,planks ? GROUND_PLANKS : GROUND_SAND,at,i,&kind)) return false;
+            if (!base_kind(city,planks ? GROUND_PLANKS : GROUND_SAND,c,&kind)) return false;
             p->roots[i] = (uint8_t)(kind+1);
         }
     }
@@ -312,7 +312,7 @@ static int root_kind(const City *city, Cell c, int cleared)
     const CityParcel *p = parcel_at(city,at);
     int i = local_cell(c), kind;
     if (p) return p->edits[i] & cleared ? -1 : p->roots[i]-1;
-    return city && base_kind(city,boardwalk_ground(city,at),at,i,&kind) ? kind : -1;
+    return city && base_kind(city,boardwalk_ground(city,at),c,&kind) ? kind : -1;
 }
 
 int city_root_kind(const City *city, Cell c) { return root_kind(city,c,CITY_CLEAR_0); }

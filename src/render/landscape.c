@@ -52,12 +52,18 @@ static bool paved(const Game *g, Cell c)
     return expanded(g) && city_paved(g->city,c);
 }
 
+// The only side of the planks that touches land is their west.
+static bool planks_east(const Game *g, Cell c)
+{
+    return city_ground(g->city,(Cell){c.x+1,c.y}) == GROUND_PLANKS;
+}
+
 int landscape_path_mask(const Game *g, Cell c)
 {
     if (!expanded(g)) return town_path_mask(&g->town,c);
     return (c.x > INT_MIN && paved(g,(Cell){c.x-1,c.y}) ? 1 : 0)
          | (c.y < INT_MAX && paved(g,(Cell){c.x,c.y+1}) ? 2 : 0)
-         | (c.x < INT_MAX && paved(g,(Cell){c.x+1,c.y}) ? 4 : 0)
+         | (c.x < INT_MAX && (paved(g,(Cell){c.x+1,c.y}) || planks_east(g,c)) ? 4 : 0)
          | (c.y > INT_MIN && paved(g,(Cell){c.x,c.y-1}) ? 8 : 0);
 }
 
@@ -316,11 +322,10 @@ void draw_landscape(const Game *game, const Art *art)
     rlSetTexture(0);
 }
 
-// Crates, barrels and rope on the planks. Nothing grows in the water around
-// them or on its bank.
+// Crates, barrels and rope on the planks.
 static int clutter(const Game *game, const Art *art, Cell cell, SceneryHit *piece, bool pending)
 {
-    int kind = strip_debris(game->city,cell);
+    int kind = city_base_kind(game->city,cell);
     if (kind < 0 || (!pending && city_cleared(game->city,cell,0)) ||
         city_paved(game->city,cell) || city_at(game->city,cell)) return 0;
     Texture2D tex = art->objects[kind];
@@ -342,7 +347,9 @@ static int exterior_plant(const Game *game, const Art *art, const Strip *strip, 
         return boardwalk_deck(strip,cell) ? clutter(game,art,cell,piece,pending) : 0;
     TerrainSample sample;
     if (!exterior_sample(game,cell,&sample)) return 0;
-    int kind = city_base_kind(game->city,cell);
+    // The City has no roots on the strip's water parcels. Beyond the bank the
+    // wild ones stand there just for show, as nobody can ever own them.
+    int kind = terrain_plant(sample);
     if (kind < 0 || (!pending && city_cleared(game->city,cell,0)) ||
         city_paved(game->city,cell) || city_at(game->city,cell)) return 0;
     Texture2D tex = art->objects[kind];
@@ -496,6 +503,42 @@ static bool opaque(Image mask, SceneryHit piece, Vector2 point)
     return GetImageColor(mask, x, y).a >= 48; // Same threshold as pick_object.
 }
 
+int boardwalk_clutter(const Game *game, const Art *art, Rectangle area, bool drawing, SceneryHit out[CLUTTER_MAX])
+{
+    const Strip strip = boardwalk_state(game);
+    Cell center;
+    if (!strip.reach || !landscape_center(game->camera,&center)) return 0;
+    // Count diagonals from the center: x+y runs down the screen and x-y to the
+    // right. The highest stack reaches almost five rows up from its root.
+    const Vector2 p = cell_screen(game->camera,center.x,center.y);
+    const float w = 32*zoom_scale(game->camera.zoom), h = w/2;
+    const int top = (int)floorf((area.y-p.y)/h)-1, low = (int)ceilf((area.y+area.height-p.y)/h)+5;
+    const int left = (int)floorf((area.x-p.x)/w)-1, right = (int)ceilf((area.x+area.width-p.x)/w)+1;
+    const int64_t x = (int64_t)strip.left-center.x, y = (int64_t)STRIP_TOP-center.y;
+    if (x-y+STRIP_DEEP <= left || x-y-STRIP_LONG >= right) return 0;
+    int count = 0;
+    for (int64_t row = x+y > top ? x+y : top; row <= low && row < x+y+STRIP_DEEP+STRIP_LONG-1; ++row)
+        for (int d = 0; d < STRIP_DEEP; ++d) {
+            const int64_t a = row-x-y-d, col = x+d-y-a;
+            if (a < 0 || a >= STRIP_LONG || col < left || col > right) continue;
+            SceneryHit piece[2];
+            if (cluster(game,art,&strip,(Cell){strip.left+d,STRIP_TOP+(int)a},piece,drawing) &&
+                CheckCollisionRecs(piece->box,area)) out[count++] = *piece;
+        }
+    return count;
+}
+
+bool pick_clutter(const Game *game, const Art *art, Vector2 point, SceneryHit *hit)
+{
+    SceneryHit pieces[CLUTTER_MAX];
+    for (int i = boardwalk_clutter(game,art,(Rectangle){point.x-1,point.y-1,2,2},false,pieces); i-- > 0;) {
+        if (!opaque(art->masks[pieces[i].kind],pieces[i],point)) continue;
+        if (hit) *hit = pieces[i];
+        return true;
+    }
+    return false;
+}
+
 // Unlike idle classic plants, an uncleared obstacle next to a new road
 // must stay visible and selectable. Exclude only the pixels that would
 // cover a road or lot. Inside the old town, keep the original overlaps
@@ -524,7 +567,7 @@ static int clip_edge(const Vector2 *in, int count, Vector2 *out, bool vertical, 
     return n;
 }
 
-static void draw_fragment(const Basis *b, int x, int y, SceneryHit piece, Texture2D texture, Color tint)
+static void draw_fragment(const Basis *b, int x, int y, SceneryHit piece, Texture2D texture)
 {
     Rectangle box = piece.box;
     Vector2 a[8] = {grid_point(b,x-.5f,y-.5f),grid_point(b,x-.5f,y+.5f),
@@ -537,7 +580,7 @@ static void draw_fragment(const Basis *b, int x, int y, SceneryHit piece, Textur
     rlCheckRenderBatchLimit(3*(n-2));
     rlSetTexture(texture.id);
     rlBegin(RL_TRIANGLES);
-    rlColor4ub(tint.r,tint.g,tint.b,tint.a);
+    rlColor4ub(255,255,255,255);
     for (int i = 1; i < n-1; ++i) {
         Vector2 triangle[] = {a[0],a[i],a[i+1]};
         for (int j = 0; j < 3; ++j) {
@@ -551,7 +594,7 @@ static void draw_fragment(const Basis *b, int x, int y, SceneryHit piece, Textur
     rlSetTexture(0);
 }
 
-static bool draw_clipped(const Game *g, const Basis *b, SceneryHit piece, Texture2D tex, Color tint)
+static bool draw_clipped(const Game *g, const Basis *b, SceneryHit piece, Texture2D tex)
 {
     // Invert the sprite bounds into a small range of local grid cells.
     Rectangle box = GetCollisionRec(piece.box,view_bounds());
@@ -570,7 +613,7 @@ static bool draw_clipped(const Game *g, const Basis *b, SceneryHit piece, Textur
     for (int y = y0; y <= y1; ++y)
         for (int x = x0; x <= x1; ++x)
             if (!protected_tile(g,piece.cell,(Cell){b->offset.x+x,b->offset.y+y}))
-                draw_fragment(b,x,y,piece,tex,tint);
+                draw_fragment(b,x,y,piece,tex);
     return true;
 }
 
@@ -596,7 +639,6 @@ static bool visit_scenery(const Game *game, const Art *art, const Vector2 *point
     if (!landscape_center(game->camera,&center)) return false;
     Basis b = ground_basis(game->camera,center);
     const Strip strip = boardwalk_state(game);
-    const Color dim = boardwalk_dim(game->sky_ticks);
     float z = zoom_scale(game->camera.zoom);
     int rows = (int)ceilf(view.height / (32*z)) + 11;
     int columns = (int)ceilf(view.width / (64*z)) + 5;
@@ -616,13 +658,15 @@ static bool visit_scenery(const Game *game, const Art *art, const Vector2 *point
             int x = center.x + (row + col) / 2, y = center.y + (row - col) / 2;
             Cell cell = {x,y};
             if (town_inside(cell) && occupied[y][x]) continue;
+            const bool deck = boardwalk_deck(&strip,cell);
+            if (deck && !point) continue; // See boardwalk_clutter().
             SceneryHit pieces[2];
             int count = cluster(game, art, &strip, cell, pieces, !point);
             for (int i = 0; i < count; i++) {
                 SceneryHit piece = pieces[point ? count - 1 - i : i];
                 if (point) {
                     if (!opaque(art->masks[piece.kind], piece, *point)) continue;
-                    if (expanded(game) && protected_tile(game,cell,at)) continue;
+                    if (expanded(game) && !deck && protected_tile(game,cell,at)) continue;
                     if (!land(game,&strip,cell)) return false;
                     // Above the footprint, an opaque roof can still cover
                     // an otherwise selectable plant or brush sample.
@@ -633,10 +677,9 @@ static bool visit_scenery(const Game *game, const Art *art, const Vector2 *point
                 Rectangle box = piece.box;
                 if (!CheckCollisionRecs(box,view)) continue;
                 Texture2D tex = art->objects[piece.kind];
-                Color tint = boardwalk_deck(&strip,cell) && !boardwalk_owned(&strip,cell) ? dim : WHITE;
-                if (expanded(game) && draw_clipped(game,&b,piece,tex,tint)) continue;
+                if (expanded(game) && draw_clipped(game,&b,piece,tex)) continue;
                 Rectangle src = {0, 0, piece.mirror ? -tex.width : tex.width, tex.height};
-                DrawTexturePro(tex, src, box, (Vector2){0}, 0, tint);
+                DrawTexturePro(tex, src, box, (Vector2){0}, 0, WHITE);
             }
         }
     }

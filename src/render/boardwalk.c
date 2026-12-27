@@ -50,10 +50,9 @@ static const struct { float at; Color c; } bank[STOPS] = {
 
 Strip boardwalk_state(const Game *game)
 {
-    int column;
-    unsigned owned;
-    if (game->mode != STORY || !game->city || !strip_placed(game->city,&column,&owned)) return (Strip){0};
-    return (Strip){column*DAY_EDGE,STRIP_DEEP+STRIP_BANK,owned};
+    if (game->mode != STORY || !game->city) return (Strip){0};
+    Boardwalk b = city_boardwalk(game->city);
+    return (Strip){b.column*DAY_EDGE,STRIP_DEEP+STRIP_BANK,b.owned};
 }
 
 /* ---- geometry, once per column -------------------------------------------- */
@@ -379,7 +378,7 @@ static void draw_run(const Sight *s, Run r, Texture2D tex, unsigned sections, Co
 
 static void draw_runs(const Sight *s, const Art *art, int from, int to, unsigned owned, Color dim)
 {
-    const unsigned all = (1u << STRIP_SECTIONS)-1;
+    const unsigned all = (1u << BOARDWALK_SECTIONS)-1;
     for (int i = from; i < to; ++i) {
         Run r = shape.runs[i];
         if (r.tile == PAINT) draw_run(s,r,(Texture2D){.id=rlGetTextureIdDefault()},0,WHITE);
@@ -480,16 +479,43 @@ Color boardwalk_dim(int sky_ticks)
     return dim;
 }
 
-void draw_boardwalk(Strip strip, TownCamera camera, const SimClock *clock, int sky_ticks, const Art *art)
+static bool street_end(const Game *g, const Strip *strip, int a)
+{
+    Cell c = {strip->left,STRIP_TOP+a};
+    return boardwalk_deck(strip,c) && boardwalk_owned(strip,c) && landscape_path_mask(g,c) & 1;
+}
+
+// The shore tiles start with sand of their own. Carry each street across it, or
+// a bright wedge stays between the two.
+static void draw_street_ends(const Sight *s, const Game *g, const Strip *strip, const Art *art)
+{
+    const float side = 7/102.f, h = .5f/102; // The texture has sand beside the street.
+    for (int a = (int)fmaxf(0,s->first); a < STRIP_LONG && a < s->last; ++a) {
+        if (!street_end(g,strip,a)) continue;
+        bool north = street_end(g,strip,a-1), south = street_end(g,strip,a+1);
+        float top = north ? 0 : side, low = south ? 1 : 1-side, far = plank(a,0) == PLANK_SHORE ? .18f : .26f;
+        const Vector2 at[] = {{top,0},{low,0},{low,far},{top,far}};
+        rlSetTexture(art->path[5 | (south ? 2 : 0) | (north ? 8 : 0)].id);
+        rlBegin(RL_QUADS);
+        for (int i = 0; i < 4; ++i) {
+            Vector2 p = {a+at[i].x,at[i].y};
+            vertex(spot(s,p),(Vector2){h+at[i].y*(1-2*h),h+at[i].x*(1-2*h)},light_at(p,WHITE));
+        }
+        rlEnd();
+    }
+}
+
+void draw_boardwalk(const Game *game, Strip strip, const Art *art)
 {
     Sight s;
-    if (!strip.reach || !in_sight(strip.left,camera,&s)) return;
+    if (!strip.reach || !in_sight(strip.left,game->camera,&s)) return;
     if (!shape.ready || shape.left != strip.left) build(strip.left);
-    float time = ((float)(clock->ticks % (SIM_HZ*3600))+clock->remainder)/SIM_HZ;
-    Color dim = boardwalk_dim(sky_ticks);
+    float time = ((float)(game->clock.ticks % (SIM_HZ*3600))+game->clock.remainder)/SIM_HZ;
+    Color dim = boardwalk_dim(game->sky_ticks);
     draw_runs(&s,art,0,shape.above,strip.owned,dim);
     draw_bank(&s,time);
     draw_glints(&s,time);
     draw_runs(&s,art,shape.above,shape.run_count,strip.owned,dim);
+    draw_street_ends(&s,game,&strip,art);
     rlSetTexture(0);
 }

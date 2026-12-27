@@ -8,6 +8,7 @@
 #include "core/day_codec.h"
 #include "core/elapsed.h"
 #include "core/level.h"
+#include "core/terrain.h"
 #include "game.h"
 #include "render/scenery.h"
 
@@ -203,6 +204,9 @@ static void columns(void)
         Cell c = {far[i%6],far[i/6]};
         CHECK(city_ground(city,c) == GROUND_SAND && city_land_status(city,c) == LAND_APART);
         CHECK(!city_extend(city,c) && !city_extend_section(city,c));
+        TerrainSample wild;
+        CHECK(terrain_sample(city_seed(city),city_generation(city),c,&wild));
+        CHECK(city_root_kind(city,c) == terrain_plant(wild) && city_base_kind(city,c) == terrain_plant(wild));
     }
 
     // Any of the 16 parcels moves the strip.
@@ -504,6 +508,18 @@ static void placement(void)
     city_free(review);
 }
 
+// Both are part of BBCg: an update that moves a piece or renumbers the kinds
+// refuses towns that have cleared, built on or are clearing one.
+enum { FIRST_DEBRIS = 108 }; // DECK_BUCKET. Final once a BBCg build is released.
+static const char maps[6][CITY_CELLS+1] = { // Sections 1 to 6, row by row.
+    "..........6..57.1.34.76..2..67....3..5............5...3.........4.....40.........",
+    ".3.......0837.615..64..14..7.................3....4....2.......5.5............90.",
+    "......0...3674.23.89.......4......0..67........5....5..........34..1.15..........",
+    ".........7.759..0..6....50.......4...11....5.3..........34...4..238.6............",
+    "......0...3674.23.89.......4......0..67........5....5..........34..1.15..........",
+    "...3......6.18..2..6...394.0.3...5...7....0...........15..7.....44....5.........."
+};
+
 // Debris.csv 2300 to 2309 and how often DebrisPlacement.csv uses each.
 static const struct { Kind kind; int cost, seconds, xp, jelly, placed; } pieces[] = {
     {DECK_BUCKET,15,15,5,1,11}, {DECK_ROPE,15,15,5,1,11}, {DECK_BARREL,75,60,5,3,6},
@@ -518,6 +534,7 @@ static void debris(void)
     // No menu offers a piece and no lot holds one.
     for (int i = 0; i < PIECES; ++i) {
         Kind kind = pieces[i].kind;
+        CHECK((int)kind == FIRST_DEBRIS+i);
         CHECK(deck_debris(kind) && !catalog_placeable(kind) && !catalog_flippable(kind) && !catalog_rotatable(kind));
         for (int tab = 0; tab < TAB_COUNT; ++tab)
             for (int slot = 0; slot < TAB_SIZE; ++slot) CHECK(catalog_item(tab,slot) != (int)kind);
@@ -528,7 +545,9 @@ static void debris(void)
     begin(ALL);
     int count[KIND_COUNT] = {0}, before[6*CITY_CELLS];
     for (int i = 0; i < 6*CITY_CELLS; ++i) {
+        const char piece = maps[i/CITY_CELLS][i%CITY_CELLS];
         before[i] = city_root_kind(city,cell_in((Cell){4,-1},i));
+        CHECK(before[i] == (piece == '.' ? -1 : FIRST_DEBRIS+piece-'0'));
         if (before[i] >= 0) ++count[before[i]];
         if (i%CITY_CELLS == CITY_CELLS-1) {
             int total = 0;
@@ -1298,6 +1317,7 @@ static void full_town(void)
 
 int main(void)
 {
+    remove(path); // A failed run may have left it behind.
     columns();
     sales();
     surface();

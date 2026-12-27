@@ -1,6 +1,7 @@
 /* Town object rendering and picking (HEX-29).
  * Called after the terrain renderer, inside the gameplay view transform. */
 #include "game.h"
+#include "render/boardwalk.h"
 #include "render/homes.h"
 #include "render/scenery.h"
 #include "render/lighting.h"
@@ -666,7 +667,7 @@ static void draw_road_hover(const Game *game)
     const Cell c = game->hover_cell;
     if (!game->over_world || (!town_inside(c) && !game->city)) return;
     const bool blocked = !town_land(game,c) || town_at(&game->town,footprints,c) >= 0 ||
-        (!town_inside(c) && city_obstacle(game->city,c)) ||
+        (!town_inside(c) && city_obstacle(game->city,c)) || city_ground(game->city,c) == GROUND_PLANKS ||
         (game->mode == STORY && game->city && city_at(game->city,c)) ||
         (game->mode == STORY && (day_clearing(&game->day,c,0) >= 0 || day_clearing(&game->day,c,1) >= 0));
     const Color tint = blocked ? HL_INVALID : game->erasing ? (Color){ 255, 168, 120, 255 } : HL_AQUA;
@@ -1391,6 +1392,10 @@ void draw_light_blockers(const Game *g, const Art *art, Rectangle box, int index
     float base = index < 0 ? -INFINITY : depth_screen(g->camera,dome.depth);
     Rectangle region = {box.x-8*z,box.y-8*z,box.width+16*z,box.height+16*z};
     if (index < 0) draw_scenery(g,art);
+    SceneryHit clutter[CLUTTER_MAX];
+    for (int i = boardwalk_clutter(g,art,region,true,clutter); i-- > 0;)
+        if (index < 0 || clutter_depth(clutter[i]) > dome.depth)
+            draw_sprite(art->objects[clutter[i].kind],clutter[i].box,WHITE);
     for (int i = 0; i < town->count; ++i) {
         if (i == g->moving || (index >= 0 && !key_before(dome,depth_key(town,i)))) continue;
         Object o = town->objects[i];
@@ -1441,15 +1446,34 @@ static void sign_walk(const Game *g, const Art *art, Vector2 sign, bool behind)
     }
 }
 
+// The piece under the pointer, or in the open panel.
+static bool clearing_marked(const Game *g)
+{
+    return g->mode == STORY && g->tool == BROWSE && !g->cake.preview &&
+           (g->panel == CLEAR_PANEL || g->panel == NO_PANEL) &&
+           g->clear_kind >= KELP && g->clear_kind < KIND_COUNT;
+}
+
+static void draw_clutter(const Game *g, const Art *art, const Strip *strip, SceneryHit s)
+{
+    const Cell marked = g->clear_cell;
+    bool gold = false;
+    for (int i = 0; g->tool == CLEAR_BRUSH && i < g->brush.count; ++i)
+        gold |= g->brush.items[i].cell.x == s.cell.x && g->brush.items[i].cell.y == s.cell.y;
+    bool aqua = clearing_marked(g) && s.kind == g->clear_kind && s.cell.x == marked.x && s.cell.y == marked.y;
+    gold |= aqua && (g->panel == CLEAR_PANEL || g->find_left > 0);
+    Texture2D tex = art->objects[s.kind];
+    if (gold || aqua) draw_outline(tex,s.box,gold ? HL_GOLD : HL_AQUA,zoom_scale(g->camera.zoom),false);
+    draw_sprite(tex,s.box,boardwalk_owned(strip,s.cell) ? WHITE : boardwalk_dim(g->sky_ticks));
+}
+
 void draw_town(const Game *game, const Art *art)
 {
     static DepthKey order[MAX_OBJECTS];
     const Town *town = &game->town;
     const float scale = zoom_scale(game->camera.zoom);
 
-    if (game->mode == STORY && game->tool == BROWSE && !game->cake.preview &&
-        (game->panel == CLEAR_PANEL || game->panel == NO_PANEL) &&
-        game->clear_kind >= KELP && game->clear_kind < KIND_COUNT) {
+    if (clearing_marked(game) && !deck_debris(game->clear_kind)) {
         SceneryHit hit;
         if (scenery_piece(game,art,game->clear_cell,game->clear_part,&hit) && hit.kind == game->clear_kind) {
             bool selected = game->panel == CLEAR_PANEL || game->find_left > 0;
@@ -1470,7 +1494,7 @@ void draw_town(const Game *game, const Art *art)
         for (int i = 0; i < game->brush.count; ++i) {
             ClearingJob item = game->brush.items[i];
             SceneryHit hit;
-            if (!scenery_piece(game,art,item.cell,item.part,&hit)) continue;
+            if (deck_debris(item.kind) || !scenery_piece(game,art,item.cell,item.part,&hit)) continue;
             Texture2D tex = art->objects[hit.kind];
             draw_outline(tex,hit.box,HL_GOLD,zoom_scale(game->camera.zoom),hit.mirror);
             draw_facing(tex,hit.mirror,hit.box,WHITE);
@@ -1526,20 +1550,33 @@ void draw_town(const Game *game, const Art *art)
     bool drawn[RESIDENT_COUNT+1] = {false};
     Vector2 sign;
     bool sign_pending = quiet_sign_base(game,&sign);
-    // Merge the two ordered streams without reserving any Town slots.
+    const Strip strip = boardwalk_state(game);
+    SceneryHit clutter[CLUTTER_MAX];
+    const int pieces = boardwalk_clutter(game,art,view_bounds(),true,clutter);
+    // Merge the three ordered streams without reserving any Town slots.
     size_t next = 0;
-    for (int i = 0; i < n || next < homes.count;) {
+    int piece = 0;
+    for (int i = 0; i < n || next < homes.count || piece < pieces;) {
         bool home = next < homes.count && (i == n || before_lot(homes.items[next],order[i].depth));
-        if (home && homes.items[next].foreground) break;
+        double depth = home ? homes.items[next].depth : i < n ? (double)order[i].depth : INFINITY;
+        // At a tie, crates come right before the Story lots.
+        int64_t row = piece < pieces ? clutter_depth(clutter[piece]) : 0;
+        bool solid = piece < pieces && (home ? !before_lot(homes.items[next],row) : (double)row <= depth);
+        if (solid) depth = (double)row;
+        else if (home && homes.items[next].foreground) break;
         // Interleave with the footprint center even when the sprite sits
         // off-center inside a school course or rises off the sand.
-        float base = depth_screen(game->camera,home ? homes.items[next].depth : order[i].depth);
+        float base = depth_screen(game->camera,depth);
         if (sign_pending && sign.y <= base) {
             residents(game,art,sign.y,drawn);
             draw_quiet_sign(game,art,&shadows,sign);
             sign_pending = false;
         }
         residents(game, art, base, drawn);
+        if (solid) {
+            draw_clutter(game,art,&strip,clutter[piece++]);
+            continue;
+        }
         if (home) {
             HomeSprite s = homes.items[next++];
             if (on_screen(s.box,24)) draw_home_sprite(game,art,s,false);
@@ -1701,9 +1738,11 @@ static int pick_lot(const Game *game, const Art *art, Vector2 point, int64_t *de
     // The out-of-window pointer sentinel is in screen space. Its namesake
     // in world space is a normal tile, including when a shop spans (0,0).
     if (!isfinite(point.x) || !isfinite(point.y) || (point.x == -1 && point.y == -1)) return -1;
+    SceneryHit crate;
+    if (pick_clutter(game,art,point,&crate)) *depth = clutter_depth(crate);
     static DepthKey order[MAX_OBJECTS];
     const int n = depth_order(&game->town, order);
-    for (int i = n - 1; i >= 0; i--) { // Frontmost first.
+    for (int i = n - 1; i >= 0 && order[i].depth >= *depth; i--) { // Frontmost first.
         const int index = order[i].index;
         const Object o = game->town.objects[index];
         if (!interactive(o.kind)) continue;
@@ -1717,7 +1756,7 @@ static int pick_lot(const Game *game, const Art *art, Vector2 point, int64_t *de
             return index;
         }
     }
-    if (game->mode == STORY && day_placed(&game->day,SCHOOL_LOT)) {
+    if (*depth == INT64_MIN && game->mode == STORY && day_placed(&game->day,SCHOOL_LOT)) {
         int i = town_at(&game->town,footprints,screen_cell(game->camera,point));
         if (i >= 0 && game->town.objects[i].kind == BOATING_SCHOOL) return i;
     }
