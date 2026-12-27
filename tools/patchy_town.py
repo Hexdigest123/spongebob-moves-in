@@ -70,6 +70,26 @@ RESIDENTS = {
 }
 CHESTS = 12
 
+# Speakers and expressions for the supplied quest lines. 2401 skips IDs 7 and 8.
+PATCHY = "Patchy the Pirate", "PATCHY_EXCITED"
+POTTY = "Potty the Parrot", "POTTY_EXCITED"
+BORED = "Potty the Parrot", "POTTY_BORED"
+TALKS = {
+    "invitation": (2400, [(1, PATCHY), (2, POTTY), (3, PATCHY), (4, POTTY), (5, PATCHY)]),
+    "arrival": (2401, [(1, PATCHY), (2, POTTY), (3, PATCHY), (4, POTTY), (5, PATCHY), (6, BORED), (9, PATCHY)]),
+    "homecoming": (2402, [(1, PATCHY)]),
+}
+
+
+def conversation(texts, quest, lines):
+    for n, (speaker, face) in lines:
+        text = texts[f"!!QUEST_ID{quest}_TEXT{n}"].replace("||", " ").replace("tap the Home", "click the Home")
+        # Keep the last invitation's two paragraphs on separate pages.
+        pages = text.splitlines() if (quest, n) == (2400, 5) else [text]
+        for page in pages:
+            if page.strip():
+                yield speaker, face, " ".join(page.split())
+
 
 def rows(path):
     with path.open(newline="", encoding="utf-8-sig") as f:
@@ -263,6 +283,13 @@ def convert(root, library):
     while len(chosen) < CHESTS:
         chosen.append(max(clear, key=lambda c: (min((c[0] - o[0]) ** 2 + (c[1] - o[1]) ** 2 for o in chosen), c)))
     town["chests"] = sorted(chosen)
+    texts = supplied.texts
+    town["title"] = texts["!!PATCHY_TITLE_LABEL"]
+    town["loading"], town["enter"] = texts["!!PATCHY_ENTER"].split("||")
+    loading, town["leave"] = texts["!!PATCHY_EXIT"].split("||")
+    assert loading == town["loading"]
+    for name, (quest, lines) in TALKS.items():
+        town[name] = list(conversation(texts, quest, lines))
     return town
 
 
@@ -285,12 +312,19 @@ def source(town):
     out += [f"    {{{who}, {{{x},{y}}}}}," for who, (x, y) in town["walkers"]]
     out += ["};", "", "static const Cell chests[] = {"]
     out += [f"    {{{x},{y}}}," for x, y in town["chests"]]
+    for name in TALKS:
+        out += ["};", "", f"static const PatchyLine {name}[] = {{"]
+        for speaker, face, text in town[name]:
+            out.append(f'    {{"{speaker}",{face},{json.dumps(text)}}},')
     out += ["};", "", "#define COUNT(a) ((int)(sizeof (a)/sizeof *(a)))", "const PatchyTown patchy_town = {",
             f'    .width = {town["width"]}, .height = {town["height"]}, .ground = ground,',
             "    .pictures = pictures, .picture_count = COUNT(pictures),",
             "    .things = things, .thing_count = COUNT(things),",
             "    .walkers = walkers, .walker_count = COUNT(walkers),",
-            "    .chests = chests, .chest_count = COUNT(chests)", "};", ""]
+            "    .chests = chests, .chest_count = COUNT(chests),"]
+    out += [f"    .{key} = {json.dumps(town[key])}," for key in ("title", "loading", "enter", "leave")]
+    out += [f"    .{name} = {name}, .{name}_count = COUNT({name})," for name in TALKS]
+    out += ["};", ""]
     return "\n".join(out)
 
 

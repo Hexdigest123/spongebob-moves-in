@@ -4,7 +4,7 @@
 #include "render/homes.h"
 
 /* Patchy's town (HEX-280) is drawn like the player's own: draw_landscape,
- * draw_boardwalk, draw_scenery and draw_town take a stand-in Game that has
+ * draw_boardwalk, draw_scenery and draw_town take a separate Game that has
  * `elsewhere` set. Its things and strollers come in as HomeSprites. */
 
 // Called after every frame of a visit, first behind the crossing. Only the first
@@ -12,7 +12,7 @@
 bool patchy_load(Art *art);
 void patchy_unload(Art *art);
 
-// The stand-in for this frame. The sky and the clock are the player's.
+// The visit shares the player's sky and clock.
 const Game *patchy_stage(const Game *g, TownCamera camera);
 void draw_patchy(const Game *stage, const Art *art);
 // The foremost thing under the pointer, or NULL.
@@ -28,7 +28,7 @@ Rectangle patchy_shadow_cell(int picture);
 // These three can come before patchy_load(): two belong to the player's own town.
 void draw_patchy_button(const Art *art, Vector2 center, float radius);
 void draw_patchy_speaker(const Art *art, int face, Rectangle box); // Standing on its lower edge
-void draw_patchy_crossing(const Art *art, bool home, float done);  // The whole view, done from 0 to 1
+void draw_patchy_crossing(const Art *art);
 
 static inline const PatchyPicture *home_sprite_picture(const Game *g, HomeSprite s)
 {

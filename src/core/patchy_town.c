@@ -473,11 +473,41 @@ static const Cell chests[] = {
     {41,47},
 };
 
+static const PatchyLine invitation[] = {
+    {"Patchy the Pirate",PATCHY_EXCITED,"Ahoy! Patchy the Pirate here, president of the SpongeBob SquarePants Fan Club! I'm calling ye direct from Club Headquarters--"},
+    {"Potty the Parrot",POTTY_EXCITED,"In his mom's basement, SQUAWK!"},
+    {"Patchy the Pirate",PATCHY_EXCITED,"Yer name may be Potty the Parrot, but I say you're a mangy multicolored chicken!"},
+    {"Potty the Parrot",POTTY_EXCITED,"A bird of my tongue's better than a beast of yours! SQUAWK! Shakespeare wins! Beaten by the Bard! Beaten by the Bard!"},
+    {"Patchy the Pirate",PATCHY_EXCITED,"Uh...anyhoo, I want to show you something..."},
+    {"Patchy the Pirate",PATCHY_EXCITED,"Come visit MY version of Bikini Bottom and see what yer Bikini Bottom can look like if ye keep playing and don't stop believin'!"},
+};
+
+static const PatchyLine arrival[] = {
+    {"Patchy the Pirate",PATCHY_EXCITED,"AAAAAH! What are you doing here?!"},
+    {"Potty the Parrot",POTTY_EXCITED,"SQUAWK! You bragged so much about your Bikini Bottom, they invited everyone to come see it!"},
+    {"Patchy the Pirate",PATCHY_EXCITED,"Tis true, Potty! Ye should expect no less from the president of the SpongeBob SquarePants Fan Club!"},
+    {"Potty the Parrot",POTTY_EXCITED,"They can do better! SQUAWK!"},
+    {"Patchy the Pirate",PATCHY_EXCITED,"I think yer right, Potty. If they have the right stuff and keep at it, they can do much better than old Patchy the Pirate!"},
+    {"Potty the Parrot",POTTY_BORED,"ANYONE could do better!"},
+    {"Patchy the Pirate",PATCHY_EXCITED,"When yer done, click the Home button. Remember, come back and look for more buried treasure later!"},
+};
+
+static const PatchyLine homecoming[] = {
+    {"Patchy the Pirate",PATCHY_EXCITED,"You can come back and visit old Patchy every day... ...and dig up more treasure!"},
+};
+
 #define COUNT(a) ((int)(sizeof (a)/sizeof *(a)))
 const PatchyTown patchy_town = {
     .width = 42, .height = 48, .ground = ground,
     .pictures = pictures, .picture_count = COUNT(pictures),
     .things = things, .thing_count = COUNT(things),
     .walkers = walkers, .walker_count = COUNT(walkers),
-    .chests = chests, .chest_count = COUNT(chests)
+    .chests = chests, .chest_count = COUNT(chests),
+    .title = "Patchy's Bikini Bottom!",
+    .loading = "LOADING",
+    .enter = "PATCHY'S BIKINI BOTTOM",
+    .leave = "YOUR BIKINI BOTTOM",
+    .invitation = invitation, .invitation_count = COUNT(invitation),
+    .arrival = arrival, .arrival_count = COUNT(arrival),
+    .homecoming = homecoming, .homecoming_count = COUNT(homecoming),
 };

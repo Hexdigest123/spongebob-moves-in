@@ -381,7 +381,7 @@ typedef struct {
     bool dirty, quit;
     char message[128];
     float message_time;
-    const struct PatchyTown *elsewhere; // Only in a stand-in that draws his town, see render/patchy.h.
+    const struct PatchyTown *elsewhere; // Set on Patchy's separate stage, see render/patchy.h.
 } Game;
 
 // Show active time left at the current speed. A negative assignment is

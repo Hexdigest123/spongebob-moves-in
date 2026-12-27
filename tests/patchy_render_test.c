@@ -3,7 +3,7 @@
  *   patchy_render_test                    silent checks in a hidden window
  *   patchy_render_test --pictures FOLDER  review images
  *   patchy_render_test --map FILE         the whole town in one picture
- *   patchy_render_test --clip FOLDER      ten seconds on the streets, 30 frames each
+ *   patchy_render_test --clip FOLDER      fifteen seconds on the streets at 30 fps
  *   patchy_render_test --time             frame times at each zoom
  *
  * No audio device and no save files. Without a display only the checks that need
@@ -75,11 +75,14 @@ enum { NOON = DAYLIGHT_TICKS/2, MIDNIGHT = (DAYLIGHT_TICKS+SKY_TICKS)/2 };
 static void pictures(const char *folder)
 {
     tick(40*SIM_HZ);
-    picture(folder,"1-middle",look(24,30,2),NOON);
-    picture(folder,"2-pier",look(4,40,2),NOON);
-    picture(folder,"3-middle-night",look(24,30,2),MIDNIGHT);
-    picture(folder,"4-far",look(22,28,0),NOON);
+    picture(folder,"1-patchy-day",look(22,28,0),NOON);
+    picture(folder,"2-patchy-night",look(22,28,0),MIDNIGHT);
+    picture(folder,"3-street",look(24,30,2),NOON);
+    picture(folder,"3b-carnival",look(4,40,2),NOON);
+    picture(folder,"3c-winter",look(16,16,2),NOON);
+    picture(folder,"3d-street-night",look(24,30,2),MIDNIGHT);
     picture(folder,"5-near",look(30,20,5),NOON);
+    picture(folder,"5-near-night",look(30,20,5),MIDNIGHT);
     picture(folder,"6-pier-night",look(6,42,2),MIDNIGHT);
     picture(folder,"7-telescope",look(39,33,4),NOON);
 }
@@ -111,7 +114,7 @@ static void clip(const char *folder)
 {
     tick(40*SIM_HZ);
     game.sky_ticks = NOON;
-    for (int i = 0; i < 10*SIM_HZ; ++i) {
+    for (int i = 0; i < 15*SIM_HZ; ++i) {
         tick(1);
         Image image = shot(look(9+.02f*i,37-.01f*i,2));
         CHECK(ExportImage(image,TextFormat("%s/%03d.png",folder,i)));
@@ -244,6 +247,36 @@ static void same_picture(Image a, Image b)
     CHECK(!memcmp(a.data,b.data,(size_t)a.width*a.height*sizeof(Color)));
 }
 
+// Neither the invitation nor the crossing can wait for the first visit to load.
+static void before_visit(void)
+{
+    CHECK(!art.patchy.id && art.ui[UI_PATCHY_SPLASH].id && art.ui[UI_PATCHY_BUTTON].id);
+    CHECK(art.ui[UI_PATCHY_SPLASH].width == 1024 && art.ui[UI_PATCHY_SPLASH].height == 768);
+    CHECK(art.ui[UI_PATCHY_EXCITED].id && art.ui[UI_POTTY_EXCITED].id && art.ui[UI_POTTY_BORED].id);
+    BeginDrawing();
+    ClearBackground(BLACK);
+    draw_patchy_crossing(&art);
+    rlDrawRenderBatchActive();
+    Image splash = LoadImageFromScreen();
+    draw_patchy_button(&art,(Vector2){100,100},46);
+    for (int i = 0; i < PATCHY_FACES; ++i)
+        draw_patchy_speaker(&art,i,(Rectangle){200+200*i,20,192,192});
+    rlDrawRenderBatchActive();
+    Image with_cast = LoadImageFromScreen();
+    EndDrawing();
+    int changed[PATCHY_FACES+1] = {0};
+    for (int y = 0; y < 220; ++y)
+        for (int x = 0; x < 200*(PATCHY_FACES+1); ++x) {
+            const int pos = y*splash.width+x;
+            if (memcmp((Color *)splash.data+pos,(Color *)with_cast.data+pos,sizeof(Color))) ++changed[x/200];
+        }
+    for (int i = 0; i <= PATCHY_FACES; ++i) CHECK(changed[i] > 3000);
+    const Color edge = GetImageColor(splash,0,splash.height-1);
+    CHECK(edge.b > 80 && edge.g < 150); // The purple border, clear of the white padding.
+    UnloadImage(splash);
+    UnloadImage(with_cast);
+}
+
 // The two towns share the planks, the sheet of figures and the light mask.
 static void back_home(void)
 {
@@ -304,7 +337,9 @@ int main(int argc, char **argv)
         return 77;
     }
     view = viewport_fit(VIEW_W,VIEW_H);
-    CHECK(art_load(&art) && !art.patchy.id && patchy_load(&art) && art.patchy.id && patchy_load(&art));
+    CHECK(art_load(&art));
+    if (argc == 1) before_visit();
+    CHECK(!art.patchy.id && patchy_load(&art) && art.patchy.id && patchy_load(&art));
     if (review) pictures(argv[2]);
     else if (map) whole_town(argv[2]);
     else if (film) clip(argv[2]);

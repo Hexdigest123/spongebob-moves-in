@@ -22,9 +22,11 @@ void patchy_button(Ui *ui)
     if (!patchy_ready(g) || g->drag_food >= 0) return;
     Rectangle v = view_bounds();
     Vector2 p = {1194-v.x,498-v.y};
-    bool hot = ui_icon_button(ui,UI_ROUND,GLYPH_NONE,p,92,"Visit",(Action){ACT_PATCHY,0},true);
+    bool hot = ui_hover_circle(ui,p,46) || ui_hover(ui,(Rectangle){p.x-30,p.y+31,60,24});
+    if (hot) ui->act = (Action){ACT_PATCHY,0};
     if (!ui->draw) return;
-    draw_patchy_button(ui->art,p,hot ? 31 : 28);
+    draw_patchy_button(ui->art,p,hot ? (g->pressed ? 43 : 49) : 46);
+    ui_text(ui,ui->art->title,"Visit",(Vector2){p.x,p.y+43},24,UI_CREAM);
     int count = waiting_chests(g);
     if (!count) return;
     Vector2 badge = {p.x+32,p.y-31};
@@ -41,7 +43,7 @@ void patchy_talk_panel(Ui *ui)
     ui_block(ui,panel);
     ui_panel(ui,panel);
     if (ui->draw) {
-        draw_patchy_speaker(ui->art,line->face,(Rectangle){74,459,192,192});
+        draw_patchy_speaker(ui->art,line->face,(Rectangle){74,448,192,192});
         ui_plank(ui,(Rectangle){78,639,184,48});
         ui_text(ui,ui->art->title,line->speaker,(Vector2){170,662},ui_fit(ui->art->title,line->speaker,30,164),UI_HONEY);
         ui_speech(ui,(Rectangle){274,512,702,168},line->text);
@@ -54,13 +56,14 @@ void patchy_talk_panel(Ui *ui)
     ui_key_chip(ui,"Esc",(Vector2){1141,634},30);
 }
 
-static void crossing(const Ui *ui, float done)
+static void crossing(const Ui *ui)
 {
     const bool home = ui->game->visit.phase == VISIT_RETURNING;
     const char *text = home ? patchy_town.leave : patchy_town.enter;
-    if (!text) text = home ? "Back to your town" : "Off to Patchy's town";
-    draw_patchy_crossing(ui->art,home,done);
-    ui_text(ui,ui->art->title,text,(Vector2){640,612},ui_fit(ui->art->title,text,52,1100),UI_CREAM);
+    draw_patchy_crossing(ui->art);
+    float bottom = VIEW_H-view_bounds().y;
+    ui_text(ui,ui->art->title,patchy_town.loading,(Vector2){640,bottom-86},36,UI_HONEY);
+    if (text) ui_text(ui,ui->art->title,text,(Vector2){640,bottom-36},ui_fit(ui->art->title,text,48,620),UI_CREAM);
 }
 
 static void name_tag(const Ui *ui, const char *name, Vector2 at)
@@ -147,10 +150,9 @@ void patchy_panel(Ui *ui)
 {
     const Game *g = ui->game;
     Rectangle v = view_bounds();
-    float done = patchy_crossing(g);
-    if (done >= 0) {
+    if (patchy_crossing(g) >= 0) {
         ui_block(ui,v);
-        if (ui->draw) crossing(ui,done);
+        if (ui->draw) crossing(ui);
         return;
     }
     const TownCamera camera = g->visit.camera;

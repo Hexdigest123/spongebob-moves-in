@@ -241,28 +241,42 @@ void draw_patchy(const Game *stage, const Art *art)
     draw_town(stage,art);
 }
 
-// Plain shapes for now, until the supplied button, portraits and loading picture are in.
+// The invitation and the first crossing precede the town atlas. All five
+// pictures live with the regular HUD textures.
 void draw_patchy_button(const Art *art, Vector2 c, float r)
 {
-    (void)art;
-    DrawLineEx((Vector2){c.x-r*.4f,c.y+r*.8f},(Vector2){c.x-r*.4f,c.y-r*.8f},r*.18f,(Color){82,44,20,255});
-    DrawTriangle((Vector2){c.x-r*.3f,c.y-r*.8f},(Vector2){c.x-r*.3f,c.y+r*.1f},(Vector2){c.x+r*.8f,c.y-r*.35f},
-                 (Color){250,190,60,255});
+    const Texture2D button = art->ui[UI_PATCHY_BUTTON];
+    const Rectangle src = {0,0,button.width,button.height};
+    Rectangle box = {c.x-r,c.y-r,2*r,2*r};
+    DrawTexturePro(button,src,box,(Vector2){0,-4},0,Fade(BLACK,.32f));
+    DrawTexturePro(button,src,box,(Vector2){0},0,WHITE);
 }
 
 void draw_patchy_speaker(const Art *art, int face, Rectangle box)
 {
-    (void)art; (void)face;
-    const float x = box.x+box.width*.5f, foot = box.y+box.height, r = box.height*.2f;
-    const Color plain = {104,158,178,255};
-    DrawRectangleRounded((Rectangle){x-2*r,foot-2*r,4*r,2*r},.8f,12,plain);
-    DrawCircleV((Vector2){x,foot-3.2f*r},r,plain);
+    // Restore the frame proportions in portraits.json after power-of-two packing.
+    static const struct { UiImage image; float aspect; } faces[PATCHY_FACES] = {
+        [PATCHY_EXCITED] = {UI_PATCHY_EXCITED,127.f/259},
+        [POTTY_EXCITED] = {UI_POTTY_EXCITED,187.f/170},
+        [POTTY_BORED] = {UI_POTTY_BORED,156.f/163}
+    };
+    if ((unsigned)face >= PATCHY_FACES) return;
+    const Texture2D portrait = art->ui[faces[face].image];
+    const float h = fminf(box.width/faces[face].aspect,box.height*(face == PATCHY_EXCITED ? 1 : .75f));
+    const float w = h*faces[face].aspect;
+    Rectangle dest = {box.x+(box.width-w)/2,box.y+box.height-h,w,h};
+    DrawTexturePro(portrait,(Rectangle){0,0,portrait.width,portrait.height},dest,(Vector2){0},0,WHITE);
 }
 
-void draw_patchy_crossing(const Art *art, bool home, float done)
+void draw_patchy_crossing(const Art *art)
 {
-    (void)art; (void)home; (void)done;
     const Rectangle v = view_bounds();
-    DrawRectangleGradientV((int)v.x-1,(int)v.y-1,(int)v.width+2,(int)v.height+2,
-                           (Color){43,110,133,255},(Color){12,54,84,255});
+    const Texture2D image = art->ui[UI_PATCHY_SPLASH];
+    // Rows 14..590 at 16:9. Taller views reveal the violet border.
+    const float h = image.width*v.height/VIEW_W, y = fminf(14,image.height-h);
+    DrawTexturePro(image,(Rectangle){0,y,image.width,h},(Rectangle){0,v.y,VIEW_W,v.height},(Vector2){0},0,WHITE);
+    if (v.x < 0) {
+        DrawTexturePro(image,(Rectangle){0,y,2,h},(Rectangle){v.x,v.y,-v.x,v.height},(Vector2){0},0,WHITE);
+        DrawTexturePro(image,(Rectangle){image.width-2,y,2,h},(Rectangle){VIEW_W,v.y,-v.x,v.height},(Vector2){0},0,WHITE);
+    }
 }

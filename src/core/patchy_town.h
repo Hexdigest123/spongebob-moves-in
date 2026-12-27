@@ -26,6 +26,8 @@ typedef struct {
 
 typedef struct { short who; Cell start; } PatchyWalker; // Resident, first street cell
 
+enum { PATCHY_EXCITED, POTTY_EXCITED, POTTY_BORED, PATCHY_FACES };
+
 typedef struct {
     const char *speaker;
     int face; // Handed on to draw_patchy_speaker().
@@ -44,8 +46,7 @@ typedef struct PatchyTown {
     const Cell *chests;        // Open cells where a chest can lie, at least nine
     int chest_count;
 
-    // The words that go with it. The visit also works without any of them.
-    const char *title, *enter, *leave; // Above the town and on the two crossings
+    const char *title, *loading, *enter, *leave;
     const PatchyLine *invitation;      // At home, once
     int invitation_count;
     const PatchyLine *arrival;         // On the first visit

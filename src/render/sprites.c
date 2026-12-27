@@ -46,6 +46,11 @@ static const char *const ui_paths[UI_COUNT] = {
     [UI_TREASURE] = "shared/frames/debrisdeco/TreasureChest_Closed.png",
     [UI_DRIFTWOOD] = "shared/frames/debrisdeco/Driftwood.png",
     [UI_CLIPBOARD] = "shared/frames/debrisdeco/Icon_ClipBoard.png",
+    [UI_PATCHY_BUTTON] = "shared/frames/SpongebobUI/PatchyPottyButton.png",
+    [UI_PATCHY_SPLASH] = "shared/obb/interface/splash_bg_patchy_lr.png",
+    [UI_PATCHY_EXCITED] = "characters/patchy/obb/portraits/Patchy_Excited_Origin.png",
+    [UI_POTTY_EXCITED] = "characters/potty/obb/portraits/Potty_Excited_Origin.png",
+    [UI_POTTY_BORED] = "characters/potty/obb/portraits/Potty_Bored_Origin.png",
     [UI_TICK] = "shared/frames/SpongebobUI/AcceptCircleBtn.png",
     [UI_CANCEL] = "shared/frames/SpongebobUI/CancelCircleBtn.png",
     [UI_ROUND] = "shared/frames/SpongebobUI/MenuButton_blank.png",
@@ -300,6 +305,9 @@ static Image load_image(const char *rel, LoadReport *report)
     // both sides evenly so the packet stays centered.
     if (strcmp(rel, food_paths[KETCHUP]) == 0 && img.width == 128 && img.height == 128)
         ImageCrop(&img, (Rectangle){4,0,120,128});
+    // Keep the white padding below the painting out of the mipmaps, even at 4:3.
+    if (rel == ui_paths[UI_PATCHY_SPLASH] && img.width == 1024 && img.height == 1024)
+        ImageCrop(&img, (Rectangle){0,0,1024,768});
     ImageFormat(&img, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
     // The decoration sheet packs two loose pipe parts in the empty
     // corners of the mill. Keep only the assembled machine on the map.

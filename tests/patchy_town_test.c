@@ -88,9 +88,12 @@ static void chests(void)
 
 static void lines(const PatchyLine *line, int count)
 {
-    CHECK(count >= 0 && (!count || line));
-    for (int i = 0; i < count; ++i)
-        CHECK(line[i].speaker && *line[i].speaker && line[i].text && *line[i].text);
+    CHECK(line && count > 0);
+    for (int i = 0; i < count; ++i) {
+        CHECK(line[i].text && *line[i].text && (unsigned)line[i].face < PATCHY_FACES);
+        const char *name = line[i].face == PATCHY_EXCITED ? "Patchy the Pirate" : "Potty the Parrot";
+        CHECK(line[i].speaker && !strcmp(line[i].speaker,name));
+    }
 }
 
 int main(void)
@@ -99,9 +102,17 @@ int main(void)
     things();
     walkers();
     chests();
+    CHECK(town->title && !strcmp(town->title,"Patchy's Bikini Bottom!"));
+    CHECK(town->loading && !strcmp(town->loading,"LOADING"));
+    CHECK(town->enter && !strcmp(town->enter,"PATCHY'S BIKINI BOTTOM"));
+    CHECK(town->leave && !strcmp(town->leave,"YOUR BIKINI BOTTOM"));
+    CHECK(town->invitation_count == 6 && town->arrival_count == 7 && town->homecoming_count == 1);
     lines(town->invitation,town->invitation_count);
     lines(town->arrival,town->arrival_count);
     lines(town->homecoming,town->homecoming_count);
+    CHECK(town->invitation[1].face == POTTY_EXCITED && town->arrival[5].face == POTTY_BORED);
+    CHECK(strstr(town->arrival[6].text,"click the Home button"));
+    CHECK(strstr(town->homecoming[0].text,"every day"));
     printf("Patchy's town passed: %d by %d cells, %d things, %d pictures, %d walkers, %d places for chests.\n",
            town->width,town->height,town->thing_count,town->picture_count,town->walker_count,town->chest_count);
     return 0;
