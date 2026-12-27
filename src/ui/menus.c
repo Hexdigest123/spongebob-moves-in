@@ -174,7 +174,8 @@ static void place_bar(Ui *ui)
     bool ok = result == PLACE_OK;
     bool new_pot = g->mode == STORY && g->preview.kind == FLOWER_POT && g->moving < 0;
     char title[96];
-    snprintf(title, sizeof title, "%s %s", g->moving >= 0 ? "Move" : g->restore_lot ? "Restore" : "Place",
+    bool restore = g->restore_lot && g->restore_lot < PRIZE_OFFER; // A prize may never have been in town.
+    snprintf(title, sizeof title, "%s %s", g->moving >= 0 ? "Move" : restore ? "Restore" : "Place",
              kind_name(g->preview.kind));
     const char *line = !ok ? place_problem(result)
         : g->pinned ? "Looks good! Confirm to finish" : "Click a spot to pin it";

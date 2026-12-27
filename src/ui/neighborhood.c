@@ -2,6 +2,7 @@
 #include "city_menu.h"
 #include "core/boardwalk.h"
 #include "core/level.h"
+#include "core/prizes.h"
 
 #include <inttypes.h>
 #include <math.h>
@@ -144,6 +145,8 @@ static const char *card_hint(const Game *g, int lot, bool unlocked)
         if (lot == FRANK_LOT) return TextFormat("Level %d + Harry's house",FRANK_LEVEL);
         if (lot == MARTHA_LOT) return TextFormat("Level %d + Frank's house",MARTHA_LEVEL);
         if (lot == TOMMY_LOT) return TextFormat("Level %d + Martha's house",TOMMY_LEVEL);
+        if (lot == BILL_LOT) return "Open the Bakery";
+        if (lot == SQUILLIAM_LOT) return "Finish Squidward's quest";
         if (lot == MARKET_LOT) return "Open the Net Store";
         if (lot == JUICE_LOT) return "Open Barg'N-Mart";
         if (lot == ICE_CREAM_LOT) return "Level 23 + Pineapple";
@@ -205,7 +208,7 @@ static const char *card_hint(const Game *g, int lot, bool unlocked)
         return TextFormat("Place %d free pots",POT_COUNT);
     }
     if (lot == PERFUME_LOT) return "Blend Capsize For Her";
-    if (lot == CINEMA_LOT) return "Gene Scallops and movie nights";
+    if (lot == CINEMA_LOT) return "The critic and movie nights";
     if (lot == ROCKET_LOT) return "Pretend trip to Mars";
     if (lot == SCHOOL_LOT) return "Includes a driving course";
     if (lot == PUFF_LOT) return "Welcome Mrs. Puff";
@@ -217,7 +220,8 @@ static const char *card_hint(const Game *g, int lot, bool unlocked)
     if (lot == POLICE_LOT) return "Welcome two officers   +10 XP";
     if (lot == JAIL_LOT) return "Welcome Man Ray";
     if (lot == CHUM_LOT) return "Welcome Plankton";
-    if (is_household(day_tenant(lot))) return TextFormat("Welcome %s   +10 XP",resident_names[day_tenant(lot)]);
+    if (lot >= FRANK_LOT && lot < FIRST_CITY_POT)
+        return TextFormat("Welcome %s   +%d XP",resident_names[day_tenant(lot)],lot == BILL_LOT ? 25 : 10);
     if (lot >= POSTER_LOT) return "Town decoration";
     if (lot == NET_LOT) return "Reusable jellyfish nets";
     if (lot == PATRICK_LOT || lot == SQUIDWARD_LOT) return "Move-in   +10 XP";
@@ -310,13 +314,13 @@ static void building_card(Ui *ui, int lot, Rectangle box)
     ui_bar_button(ui,placed ? UI_BLUE : UI_GREEN,button,label,click,can_place);
 }
 
-static void storage_card(Ui *ui, int i, int count, int kind, int facing, Action restore)
+static void storage_card(Ui *ui, int i, int count, int kind, int facing, const char *note, Action restore, bool ready)
 {
     int cols = count-(i/3)*3;
     if (cols > 3) cols = 3;
     float x = 640+(i%3-(cols-1)*.5f)*340, y = count <= 3 ? 269 : 247+185*(i/3);
     Rectangle box = {x-161,y,322,170};
-    bool hot = ui_hover(ui,box);
+    bool hot = ready && ui_hover(ui,box);
     if (hot) ui->act = restore;
     if (ui->draw) {
         Font title = ui->art->title;
@@ -326,18 +330,19 @@ static void storage_card(Ui *ui, int i, int count, int kind, int facing, Action 
         const char *name = catalog[kind].name;
         ui_text(ui,title,name,(Vector2){x+59,y+37},ui_fit(title,name,28,173),UI_CREAM);
         Footprint size = oriented(footprints[kind],facing);
-        const char *detail = kind == FESTIVAL_PENNANTS ? TextFormat("1 x 1   /   #%u",(unsigned)restore.value) :
-                             TextFormat("%d x %d",size.w,size.h);
+        const char *detail = TextFormat(note ? "%d x %d   /   %s" : "%d x %d",size.w,size.h,note);
         caption(ui,detail,x+59,y+76,152,24,UI_BARK);
     }
-    ui_bar_button(ui,UI_GREEN,(Rectangle){x-26,y+102,176,54},"Place for free",restore,true);
+    ui_bar_button(ui,UI_GREEN,(Rectangle){x-26,y+102,176,54},ready ? "Place for free" : "Finish the Pineapple",
+                  restore,ready);
 }
 
-static void storage(Ui *ui, size_t count)
+static void storage(Ui *ui)
 {
     const Game *g = ui->game;
     const FirstDay *d = &g->day;
     Font title = ui->art->title;
+    size_t count = storage_cards(g);
     if (!count) {
         if (!ui->draw) return;
         inset(ui,(Rectangle){204,219,872,360},UI_SEA,UI_BARK);
@@ -373,14 +378,24 @@ static void storage(Ui *ui, size_t count)
     for (int lot = POSTER_LOT; lot <= JUKEBOX_LOT; ++lot) {
         if (!day_stored(d,lot)) continue;
         if (n >= first && n-first < STORED_PER_PAGE)
-            storage_card(ui,(int)(n-first),visible,lot_kinds[lot],day_lot_facing(d,lot),(Action){ACT_RESTORE_DECOR,lot});
+            storage_card(ui,(int)(n-first),visible,lot_kinds[lot],day_lot_facing(d,lot),NULL,
+                         (Action){ACT_RESTORE_DECOR,lot},true);
         ++n;
+    }
+    int slots[PRIZE_LIMIT], cards = prize_cards(d,slots);
+    for (int i = 0; i < cards && n < first+visible; ++i, ++n) {
+        if (n < first) continue;
+        Prize next = d->prizes[slots[i]];
+        // A prize can arrive before the town may place any decoration.
+        storage_card(ui,(int)(n-first),visible,next.kind,next.facing,TextFormat("%d left",prizes_stored(d,next.kind)),
+                     (Action){ACT_RESTORE_DECOR,PRIZE_OFFER+slots[i]},day_built(d,PINEAPPLE_LOT));
     }
     for (size_t j = 0; j < city_pennant_count(g->city) && n < first+visible; ++j) {
         const CityPennant *p = city_pennant(g->city,j);
         if (p->placed) continue;
         if (n >= first)
-            storage_card(ui,(int)(n-first),visible,FESTIVAL_PENNANTS,p->facing,(Action){ACT_PENNANT_RESTORE,(int)(j+1)});
+            storage_card(ui,(int)(n-first),visible,FESTIVAL_PENNANTS,p->facing,TextFormat("#%d",(int)(j+1)),
+                         (Action){ACT_PENNANT_RESTORE,(int)(j+1)},true);
         ++n;
     }
 }
@@ -392,11 +407,11 @@ static void decor_cards(Ui *ui)
         {4,LANDMARKS_TAB,WISHING_LOT,HIVE_LOT},
         {5,BEACH_TAB,TOWER_LOT,JUKEBOX_LOT}
     };
-    size_t stored = decoration_count(ui->game);
     bool shelf = ui->game->build_page == STORAGE_PAGE;
     ui_bar_button(ui,shelf ? UI_BLUE : UI_PLANK,(Rectangle){901,625,238,50},
-                  TextFormat("Storage (%zu)",stored),(Action){shelf ? ACT_BLOCK : ACT_BUILD_PAGE,STORAGE_PAGE},true);
-    if (shelf) storage(ui,stored);
+                  TextFormat("Storage (%zu)",decoration_count(ui->game)),
+                  (Action){shelf ? ACT_BLOCK : ACT_BUILD_PAGE,STORAGE_PAGE},true);
+    if (shelf) storage(ui);
     for (int i = 0; i < 3; ++i) {
         bool active = ui->game->build_page == groups[i].page;
         ui_bar_button(ui,active ? UI_BLUE : UI_PLANK,(Rectangle){157+248*i,625,238,50},
@@ -417,21 +432,27 @@ static void decor_cards(Ui *ui)
 }
 
 // Three wide cards or four narrow ones fill a row, as under Lights.
-static void card_row(Ui *ui, const int *lots, int count, float y)
+static void card_row(Ui *ui, const int *lots, int count, float y, float height)
 {
     float step = count == 3 ? 341 : 254, width = count == 3 ? 320 : 240;
     for (int i = 0; i < count; ++i)
-        building_card(ui,lots[i],(Rectangle){139+step*i,y,width,208});
+        building_card(ui,lots[i],(Rectangle){139+step*i,y,width,height});
 }
 
 static void places_cards(Ui *ui, int page)
 {
-    static const int homes[] = {SANDY_LOT,JUDY_LOT,HARRY_LOT,ANCHOR_LOT}, later[] = {FRANK_LOT,MARTHA_LOT,TOMMY_LOT};
+    // Roughly in the order they become available.
+    static const int homes[] = {BILL_LOT,SANDY_LOT,JUDY_LOT,HARRY_LOT,ANCHOR_LOT,
+                                FRANK_LOT,MARTHA_LOT,TOMMY_LOT,SQUILLIAM_LOT};
     static const int places[] = {FIELDS_LOT,LAGOON_LOT,TICKI_LOT,CINEMA_LOT};
     static const int shops[] = {MARKET_LOT,JUICE_LOT,CHUM_LOT,ICE_CREAM_LOT};
     bool home = page == HOMES_PAGE;
-    card_row(ui,home ? homes : places,4,188);
-    card_row(ui,home ? later : shops,home ? 3 : 4,408);
+    if (home)
+        for (int i = 0; i < 3; ++i) card_row(ui,homes+3*i,3,188+146*i,138);
+    else {
+        card_row(ui,places,4,188,208);
+        card_row(ui,shops,4,408,208);
+    }
     // The same tabs as over the garden, below the cards as under Decor.
     for (int i = 0; i < 2; ++i) {
         Rectangle tab = {157+496*i,625,486,50};

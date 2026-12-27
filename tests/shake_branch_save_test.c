@@ -1079,7 +1079,7 @@ static void migrate_pots(const char *before, CityId bar, Cell corner)
     CHECK(day_move_facing(&day,&town,index,corner,1) && city_sync_story(city,&town));
     roundtrip("BBCN");
     CHECK(!day.seam_plots.words[0] && !day_seam_word(&day) && late_pots(day.pot_seams) == (1u<<11));
-    CHECK(day_pot_at(&day,corner) == 23 && city_at(city,corner) == 256+72);
+    CHECK(day_pot_at(&day,corner) == 23 && city_at(city,corner) == 256+74);
     fault(layout_at+16,1u<<12);
 }
 
@@ -1418,7 +1418,7 @@ static void migrate_suppliers(Cell corner)
         CHECK(job_slot(FARM,60+i) == 144+i && day_start(&day,144+i,i%2 ? TOMATO : FOOD_KELP));
     }
     for (int i = 0; i < 6; ++i) {
-        CHECK(pot_lot(30+i) == 79+i && job_slot(POTS,30+i) == 156+i);
+        CHECK(pot_lot(30+i) == 81+i && job_slot(POTS,30+i) == 156+i);
         plant_pot(30+i);
     }
     for (int kind = APPLE_TREE; kind <= LIME_TREE; ++kind)
@@ -1464,16 +1464,16 @@ static void signed_suppliers(Cell corner)
     CHECK(!day_storage_count(&day) && day.seam_lots == (UINT64_C(1)<<SIGN_LOT) &&
           city_at(city,corner) == 256+SIGN_LOT);
     CHECK(day_store_decor(&day,&town,SIGN_LOT) && city_sync_story(city,&town));
-    Cell pot = day.lots[84];
-    move_supplier(pot,corner,256+84,"BBCT");
+    Cell pot = day.lots[86];
+    move_supplier(pot,corner,256+86,"BBCT");
     CHECK(!day_seam_word(&day) && late_pots(day.pot_seams) == (1u<<23) && late_pots(day.pot_flips) == 0xaaaaaa &&
-          day_pot_at(&day,corner) == 35 && day_lot_facing(&day,84) == 1);
+          day_pot_at(&day,corner) == 35 && day_lot_facing(&day,86) == 1);
     CityRecord order;
-    CHECK(city_get(city,1280+161,&order) && order.type == CITY_ORDER && order.order.kitchen == 256+84 &&
+    CHECK(city_get(city,1280+161,&order) && order.type == CITY_ORDER && order.order.kitchen == 256+86 &&
           order.order.job.food == CUP_CORAL && order.order.job.ticks == 900*SIM_HZ);
     CHECK(city_get(city,1280+155,&order) && order.type == CITY_ORDER && order.order.kitchen == 512+68 &&
           order.order.job.food == TOMATO && order.order.job.ticks == 36*SIM_HZ);
-    move_supplier(corner,pot,256+84,"BBCT");
+    move_supplier(corner,pot,256+86,"BBCT");
     FruitTree lime = day.trees[143];
     move_supplier((Cell){lime.x,lime.y},corner,768+143,"BBCT");
     CHECK(!plot_mask_any(day.pot_seams) && day_tree_at(&day,corner) == 143 &&
@@ -1611,7 +1611,7 @@ static void seventh_suppliers(Cell corner, CityId bar)
         CHECK(job_slot(FARM,72+i) == 162+i && day_start(&day,162+i,i%2 ? FOOD_KELP : TOMATO));
     }
     for (int i = 0; i < 6; ++i) {
-        CHECK(job_slot(POTS,36+i) == 174+i && pot_lot(36+i) == 85+i);
+        CHECK(job_slot(POTS,36+i) == 174+i && pot_lot(36+i) == 87+i);
         plant_pot(36+i);
     }
     for (int kind = APPLE_TREE; kind <= LIME_TREE; ++kind)
@@ -1777,7 +1777,7 @@ static void eighth_bar(Cell corner, CityId seventh)
     CityMilestone preview = city_milestone(city_progress(city),0);
     CHECK(preview.locations == 9 && preview.goal.homes == 85 && preview.goal.meals == 800);
     CHECK(city_plot_allowance(preview.goal) == 96 && city_tree_allowance(preview.goal) == 192 &&
-          city_pot_allowance(preview.goal) == 48 && branch_target(SHAKE_BAR,9) == 179);
+          city_pot_allowance(preview.goal) == 48 && branch_target(SHAKE_BAR,9) == 181);
     CHECK(city_plot_limit(city,&day) == 96 && city_orchard_capacity(city,&day) == 192 &&
           city_pot_limit(city,&day) == 48 && city_plot_price(city,&day) == 400);
     CHECK(day_start(&day,173,FOOD_KELP) && day_start(&day,179,CUP_CORAL));
@@ -1864,7 +1864,7 @@ static void eighth_bar(Cell corner, CityId seventh)
 // festival through the first BBCX purchase. Only one garden record is added.
 static void eighth_suppliers(Cell corner)
 {
-    CHECK(BRANCH_LIMIT == 12 && CITY_GROWER_STEPS == 11 && LOT_COUNT == 121 && JOB_COUNT == 270);
+    CHECK(BRANCH_LIMIT == 12 && CITY_GROWER_STEPS == 11 && LOT_COUNT == 123 && JOB_COUNT == 270);
     CHECK(day_credit(&day,(Payout){.coins=60000}));
     CHECK(!counter_step(city) && !counter_step(city) && city->counter_retry == SIM_HZ-1);
     CityId bar = counter_location(city,37), next = city->next_id;
@@ -1898,7 +1898,7 @@ static void eighth_suppliers(Cell corner)
               day_start(&day,180+i,i%2 ? FOOD_KELP : TOMATO));
     }
     for (int i = 0; i < 6; ++i) {
-        CHECK(job_slot(POTS,42+i) == 192+i && job_station(192+i) == POTS && pot_lot(42+i) == 91+i);
+        CHECK(job_slot(POTS,42+i) == 192+i && job_station(192+i) == POTS && pot_lot(42+i) == 93+i);
         CHECK(branch_builder_station(89+i) == STATION_COUNT && !branch_builder_number(-89-i));
         plant_pot(42+i);
     }
@@ -1924,7 +1924,7 @@ static void eighth_suppliers(Cell corner)
     check_supplier_records(84,192,42);
     signed_plots(corner,"BBCX",81,180);
     const uint64_t flips = UINT64_C(0xaaaaaaaaa);
-    for (int i = 0; i < 6; ++i) signed_pot(corner,"BBCX",91+i,192+i,flips);
+    for (int i = 0; i < 6; ++i) signed_pot(corner,"BBCX",93+i,192+i,flips);
     signed_last_tree(corner,"BBCX",191,flips);
 }
 
@@ -1968,7 +1968,7 @@ static void ninth_bar(Cell corner)
     CityId next = bar_permit(9,85,800,at,"BBCX",site);
     CityMilestone preview = city_milestone(city_progress(city),0);
     CHECK(preview.locations == 10 && preview.goal.homes == 95 && preview.goal.meals == 900 &&
-           branch_target(SHAKE_BAR,10) == 187);
+           branch_target(SHAKE_BAR,10) == 189);
     CHECK(city_plot_limit(city,&day) == 108 && city_orchard_capacity(city,&day) == 216 &&
           city_pot_limit(city,&day) == 54 && city_plot_price(city,&day) == 400);
     CHECK(day_start(&day,191,FOOD_KELP) && day_start(&day,197,CUP_CORAL));
@@ -1984,7 +1984,7 @@ static void ninth_bar(Cell corner)
     roundtrip("BBCY");
     CHECK(size == previous+BRANCH && !memcmp(saved+start,prior+start,record-start) &&
           !memcmp(saved+record+BRANCH,prior+record,previous-record-4));
-    CHECK(get64(saved+record) == bar && saved[record+40] == 2 && day.builder == -179 &&
+    CHECK(get64(saved+record) == bar && saved[record+40] == 2 && day.builder == -181 &&
           branch_sites_equal(day.branch_sites,(BranchSites){{0,1u<<25}}));
     CHECK(city_locations(city,SHAKE_BAR,false) == 8 && city_locations(city,SHAKE_BAR,true) == 9 &&
           !counter_location(city,42) && city_branch_check(city,&town,SHAKE_BAR,at,0,0) == PLACE_INVALID);
@@ -1997,9 +1997,9 @@ static void ninth_bar(Cell corner)
     fault(record+12,10);
     fault(record+44,KELP_SHAKE);
 
-    day.builder = 179;
+    day.builder = 181;
     resume_suppliers("BBCY",SECOND_SHAKE_BUILD/2-1);
-    CHECK(saved[record+40] == 3 && day.builder == 179 && city_location(city,bar)->construction == 2);
+    CHECK(saved[record+40] == 3 && day.builder == 181 && city_location(city,bar)->construction == 2);
     resume_suppliers("BBCY",1);
     CHECK(!day.builder && !branch_sites_any(day.branch_sites) && city_slots(city,&day,SHAKE_BAR) == 18);
     CHECK(city_at(city,corner) == 768+191 && day.kitchen.jobs[191].ticks == (540-150)*SIM_HZ &&
@@ -2053,7 +2053,7 @@ static void ninth_suppliers(Cell corner)
               day_start(&day,198+i,i%2 ? FOOD_KELP : TOMATO));
     }
     for (int i = 0; i < 6; ++i) {
-        CHECK(job_slot(POTS,48+i) == 210+i && job_station(210+i) == POTS && pot_lot(48+i) == 97+i);
+        CHECK(job_slot(POTS,48+i) == 210+i && job_station(210+i) == POTS && pot_lot(48+i) == 99+i);
         CHECK(branch_builder_station(95+i) == STATION_COUNT && !branch_builder_number(-95-i));
         plant_pot(48+i);
     }
@@ -2071,7 +2071,7 @@ static void ninth_suppliers(Cell corner)
     check_supplier_records(96,216,48);
     signed_plots(corner,"BBCZ",93,198);
     const uint64_t flips = UINT64_C(0x2aaaaaaaaaa);
-    for (int i = 0; i < 6; ++i) signed_pot(corner,"BBCZ",97+i,210+i,flips);
+    for (int i = 0; i < 6; ++i) signed_pot(corner,"BBCZ",99+i,210+i,flips);
     signed_last_tree(corner,"BBCZ",215,flips);
 }
 
@@ -2112,7 +2112,7 @@ static void later_bar(Cell corner, int number, const uint8_t site[HOME])
     const char *before = number == 10 ? "BBCZ" : number == 11 ? "BBCb" : grown ? "BBCf" : "BBCd";
     const char *version = number == 10 ? "BBCa" : number == 11 ? "BBCc" : grown ? "BBCf" : "BBCe";
     int homes = 5+10*(number-1), meals = 100*(number-1);
-    int target = 187+8*(number-10), index = 47+5*(number-10);
+    int target = 189+8*(number-10), index = 47+5*(number-10);
     int tier = number-1+grown, plot = 47+18*tier, pot = plot+6, last = 24*tier-1;
     CityId tree = last < 256 ? 768+last : 1056+last-256, next = city->next_id;
     Cell at = {-6,3*(number-9)};
@@ -2199,7 +2199,7 @@ static void tenth_suppliers(Cell corner)
               day_start(&day,216+i,i%2 ? FOOD_KELP : TOMATO));
     }
     for (int i = 0; i < 6; ++i) {
-        CHECK(job_slot(POTS,54+i) == 228+i && job_station(228+i) == POTS && pot_lot(54+i) == 103+i);
+        CHECK(job_slot(POTS,54+i) == 228+i && job_station(228+i) == POTS && pot_lot(54+i) == 105+i);
         CHECK(branch_builder_station(101+i) == STATION_COUNT && !branch_builder_number(-101-i));
         plant_pot(54+i);
     }
@@ -2217,7 +2217,7 @@ static void tenth_suppliers(Cell corner)
     check_supplier_records(108,240,54);
     signed_plots(corner,"BBCb",105,216);
     const uint64_t flips = UINT64_C(0xaaaaaaaaaaaa);
-    for (int i = 0; i < 6; ++i) signed_pot(corner,"BBCb",103+i,228+i,flips);
+    for (int i = 0; i < 6; ++i) signed_pot(corner,"BBCb",105+i,228+i,flips);
     signed_last_tree(corner,"BBCb",239,flips);
 }
 
@@ -2247,7 +2247,7 @@ static void eleventh_suppliers(Cell corner)
               day_start(&day,234+i,i%2 ? FOOD_KELP : TOMATO));
     }
     for (int i = 0; i < 6; ++i) {
-        CHECK(job_slot(POTS,60+i) == 246+i && job_station(246+i) == POTS && pot_lot(60+i) == 109+i);
+        CHECK(job_slot(POTS,60+i) == 246+i && job_station(246+i) == POTS && pot_lot(60+i) == 111+i);
         CHECK(branch_builder_station(107+i) == STATION_COUNT && !branch_builder_number(-107-i));
         plant_pot(60+i);
     }
@@ -2265,7 +2265,7 @@ static void eleventh_suppliers(Cell corner)
     check_supplier_records(120,264,60);
     signed_plots(corner,"BBCd",117,234);
     const uint64_t flips = UINT64_C(0x2aaaaaaaaaaaaa);
-    for (int i = 0; i < 6; ++i) signed_pot(corner,"BBCd",109+i,246+i,flips);
+    for (int i = 0; i < 6; ++i) signed_pot(corner,"BBCd",111+i,246+i,flips);
     signed_last_tree(corner,"BBCd",263,flips);
 }
 
@@ -2314,8 +2314,8 @@ static void twelfth_suppliers(Cell corner, const char *before, const uint8_t sit
               day_start(&day,252+i,i%2 ? FOOD_KELP : TOMATO));
     }
     for (int i = 0; i < 6; ++i) {
-        CHECK(job_slot(POTS,66+i) == 264+i && job_station(264+i) == POTS && pot_lot(66+i) == 115+i);
-        CHECK(branch_builder_station(116+i) == STATION_COUNT && !branch_builder_number(-116-i));
+        CHECK(job_slot(POTS,66+i) == 264+i && job_station(264+i) == POTS && pot_lot(66+i) == 117+i);
+        CHECK(branch_builder_station(118+i) == STATION_COUNT && !branch_builder_number(-118-i));
         plant_pot(66+i);
     }
     for (int kind = APPLE_TREE; kind <= LIME_TREE; ++kind) {
@@ -2332,7 +2332,7 @@ static void twelfth_suppliers(Cell corner, const char *before, const uint8_t sit
     check_supplier_records(132,288,66);
     signed_plots(corner,"BBCf",129,252);
     const uint64_t flips = UINT64_C(0xaaaaaaaaaaaaaaa);
-    for (int i = 0; i < 6; ++i) signed_pot(corner,"BBCf",115+i,264+i,flips);
+    for (int i = 0; i < 6; ++i) signed_pot(corner,"BBCf",117+i,264+i,flips);
     signed_last_tree(corner,"BBCf",287,flips);
     later_supplier_harvests("BBCf",252,287,1450,750,432);
 }
@@ -2362,12 +2362,12 @@ static void full_suppliers(void)
         }
     }
     for (int i = 0; i < 6; ++i) {
-        CHECK(pot_lot(24+i) == 73+i && job_slot(POTS,24+i) == 138+i);
+        CHECK(pot_lot(24+i) == 75+i && job_slot(POTS,24+i) == 138+i);
         plant_pot(24+i);
     }
     for (int kind = APPLE_TREE; kind <= LIME_TREE; ++kind)
         while (day_trees(&day,kind) < 30) add_tree(kind);
-    Cell corner = open_corner(), plot = day.extra_plots[56], pot = day.lots[78];
+    Cell corner = open_corner(), plot = day.extra_plots[56], pot = day.lots[80];
     FruitTree lime = day.trees[119];
     move_supplier(plot,corner,512+56,"BBCQ");
     CHECK(day.seam_plots.words[0] == (UINT64_C(1)<<56) && day_slots(&day,FARM) == 60 &&
@@ -2384,10 +2384,10 @@ static void full_suppliers(void)
     fault(pots+4+23*20+8,2);
     fault(pots+4+23*20+12,FOOD_KELP);
     move_supplier(corner,plot,512+56,"BBCQ");
-    move_supplier(pot,corner,256+78,"BBCQ");
+    move_supplier(pot,corner,256+80,"BBCQ");
     CHECK(!day.seam_plots.words[0] && !day_seam_word(&day) && late_pots(day.pot_seams) == (1u<<17) &&
           late_pots(day.pot_flips) == 0x2aaaa && day_pot_at(&day,corner) == 29);
-    move_supplier(corner,pot,256+78,"BBCQ");
+    move_supplier(corner,pot,256+80,"BBCQ");
     move_supplier((Cell){lime.x,lime.y},corner,768+119,"BBCQ");
     CHECK(!plot_mask_any(day.pot_seams) && day_tree_at(&day,corner) == 119 &&
           day.trees[119].yield == lime.yield && day.trees[119].ticks == lime.ticks);
@@ -2415,7 +2415,7 @@ static void full_suppliers(void)
     seventh_suppliers(corner,bar);
     check_supplier_records(72,168,36);
     signed_plots(corner,"BBCV",69,162);
-    signed_pot(corner,"BBCV",90,179,0x2aaaaaaa);
+    signed_pot(corner,"BBCV",92,179,0x2aaaaaaa);
     signed_last_tree(corner,"BBCV",167,0x2aaaaaaa);
     seventh_supplier_harvests(bar);
     eighth_bar(corner,bar);

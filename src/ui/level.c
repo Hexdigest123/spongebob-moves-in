@@ -233,7 +233,7 @@ static const char *goal(const Game *g)
     if (day_police_ready(day)) return "First shift complete! Claim your gift at the Police Station.";
     if (day_neptune_ready(day)) return "King Neptune is ready! Welcome him at the Fry Cook Museum.";
     if (day_built(day,CINEMA_LOT) && !day_present(day,GENE))
-        return "Click the Reef Cinema to welcome Gene Scallops, the film critic.";
+        return "Click the Reef Cinema to welcome the critic.";
     if (day_present(day,MAN_RAY) && (!day->wishes[MAN_RAY].served || !day->work_done[MAN_RAY]))
         return "Visiting hours: click the Jail to check Man Ray's first meal and visit.";
     if (day_unlocked(day,PERFUME_LOT)) return "Level 30: open Build > Gifts for the Perfume Shop.";

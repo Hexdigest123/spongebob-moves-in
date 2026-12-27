@@ -11,8 +11,10 @@ static void street_scene(const Ui *ui, int who, float beat)
     DrawEllipseV((Vector2){476,416},89,16,ColorAlpha(UI_AQUA,.3f));
     switch (who) {
     case GENE: case MAN_RAY: {
-        ui_image(ui,art->objects[who == GENE ? CINEMA : JAIL],(Rectangle){361,218,191,188},WHITE,true);
-        Rectangle box = {445,271,153,154};
+        bool critic = who == GENE && ui->game->critic_preview;
+        ui_image(ui,art->objects[critic ? KRUSTY_KRAB : who == GENE ? CINEMA : JAIL],
+                 critic ? (Rectangle){352,209,197,188} : (Rectangle){361,218,191,188},WHITE,true);
+        Rectangle box = {critic ? 469 : 445,271,153,154}; // Room for the clipboard.
         if (art->cast) draw_actor(art,PREVIEW_JOB,box,true,WHITE);
         else ui_image(ui,art->people[who],box,WHITE,true);
         break;
@@ -39,6 +41,14 @@ static void street_scene(const Ui *ui, int who, float beat)
     case FRANK: case MARTHA: case TOMMY:
         ui_image(ui,art->objects[lot_kinds[day_home_lot(who)]],(Rectangle){353,212,160,194},WHITE,true);
         draw_actor(art,who,(Rectangle){478,268+3*sway,84,152},true,WHITE);
+        break;
+    case BILL:
+        ui_image(ui,art->objects[KRUSTY_KRAB],(Rectangle){354,222,176,176},WHITE,true);
+        draw_actor(art,BILL,(Rectangle){484,266+3*sway,74,154},true,WHITE);
+        ui_image(ui,art->food[BURGER],(Rectangle){415,340-4*sway,74,74},WHITE,true);
+        break;
+    case SQUILLIAM:
+        draw_actor(art,PREVIEW_JOB,(Rectangle){420,228,85,192},false,WHITE);
         break;
     case DAVE:
         ui_image(ui,art->objects[REEF_ARCH],(Rectangle){375,232,186,154},WHITE,true);
@@ -113,16 +123,17 @@ static void scene(const Ui *ui, int who, bool spar, bool movie)
 static void details(const Ui *ui, int who, bool spar, bool movie, IndoorJob job, Payout paid)
 {
     const Game *g = ui->game;
-    bool stash = who == PATRICK && g->stash_preview;
-    int total = movie ? MOVIE_TICKS : stash ? STASH_TICKS : work_duration(who);
-    const char *location = stash ? "Under Patrick's Rock" : movie || who == GENE ? "At Reef Cinema" :
+    bool stash = who == PATRICK && g->stash_preview, critic = who == GENE && g->critic_preview;
+    int total = movie ? MOVIE_TICKS : stash ? STASH_TICKS : critic ? CRITIC_TICKS : work_duration(who);
+    const char *location = stash ? "Under Patrick's Rock" : critic ? "At the Krusty Krab" :
+                           movie || who == GENE ? "At Reef Cinema" :
                            who == MAN_RAY ? "At the Jail" :
                            is_officer(who) ? "At the Police Station" :
                            who == LARRY ? "At the Gym" :
                            who == PUFF ? "At Mrs. Puff's house" :
                            is_household(who) ? TextFormat("At %s's house",resident_names[who]) :
                            who == PLANKTON ? "By the Chum Bucket" :
-                           who == KRABS ? "At the Krusty Krab" : who == SPONGEBOB ? "At the Pineapple" :
+                           who == KRABS || who == BILL ? "At the Krusty Krab" : who == SPONGEBOB ? "At the Pineapple" :
                            who == PATRICK ? "At Patrick's Rock" : spar ? "By the Treedome" : "Around town";
     Font f = ui->art->title;
     bool choosing = who == SANDY && job.phase == WORK_IDLE;
@@ -145,7 +156,8 @@ static void details(const Ui *ui, int who, bool spar, bool movie, IndoorJob job,
     ui_image(ui,ui->art->ui[UI_XP],(Rectangle){x,314,56,56},WHITE,true);
     ui_text(ui,f,TextFormat("+%d XP",paid.xp),(Vector2){x+98,340},29,UI_CREAM);
 
-    if (job.phase == WORK_INSIDE || job.phase == WORK_OUTSIDE || job.phase == WORK_SPAR) {
+    bool notes = critic && job.phase == WORK_OUTSIDE; // A few seconds, whatever the speed.
+    if (!notes && (job.phase == WORK_INSIDE || job.phase == WORK_OUTSIDE || job.phase == WORK_SPAR)) {
         Rectangle bar = {653,417,166,16};
         DrawRectangleRounded(bar,1,10,ColorAlpha(WHITE,.28f));
         bar.width *= 1-job.ticks/(float)total;
@@ -156,7 +168,7 @@ static void details(const Ui *ui, int who, bool spar, bool movie, IndoorJob job,
         const char *time = g->fast ? TextFormat("%s at 20x",ui_countdown(ui_job_eta(g,total))) :
                                     TextFormat("%d min",total/(60*SIM_HZ));
         bool ready = job.phase == WORK_READY || job.phase == WORK_SPAR_READY;
-        const char *label = ready ? "Reward ready!" :
+        const char *label = ready ? "Reward ready!" : notes ? "Taking notes..." :
                             job.phase == WORK_SPAR_GOING ? "Meeting up..." :
                             job.phase == WORK_GOING ? "On the way..." : time;
         ui_text(ui,f,label,(Vector2){788,422},34,ready ? UI_KELP : UI_HONEY);
@@ -193,23 +205,27 @@ void work_panel(Ui *ui)
     const FirstDay *day = &g->day;
     if (!day_work_unlocked(day,who)) return;
     bool movie = who == DAVE && g->movie_preview;
-    bool stash = who == PATRICK && g->stash_preview;
-    IndoorJob job = day->work[who];
+    bool stash = who == PATRICK && g->stash_preview, critic = who == GENE && g->critic_preview;
+    IndoorJob job = day_job(day,who);
     // Alternative assignments share a work slot, not a reward or cooldown.
     bool other = job.phase != WORK_IDLE && ((who == DAVE && movie != (day->movie != 0)) ||
-                                           (who == PATRICK && stash != (day->stash != 0)));
+                                           (who == PATRICK && stash != (day->stash != 0)) ||
+                                           (who == GENE && critic != (day->critic.phase != 0)));
     if (other) job = (IndoorJob){0};
     int phase = job.phase;
     bool choosing = who == SANDY && phase == WORK_IDLE;
     bool spar = (choosing && g->spar_preview) || phase == WORK_SPAR_GOING ||
                 phase == WORK_SPAR || phase == WORK_SPAR_READY;
-    Payout paid = movie ? movie_reward() : stash ? stash_reward() : spar ? spar_reward() : work_reward(who);
-    int cooldown = movie ? day->movie_cooldown : stash ? day->stash_cooldown : day_work_cooldown(day,who,spar);
+    Payout paid = movie ? movie_reward() : stash ? stash_reward() : critic ? critic_reward :
+                  spar ? spar_reward() : work_reward(who);
+    int cooldown = movie ? day->movie_cooldown : stash ? day->stash_cooldown :
+                   critic ? day->critic.cooldown : day_work_cooldown(day,who,spar);
     cooldown = ui_job_eta(g,cooldown);
     if (ui->draw) {
         ui_panel(ui,(Rectangle){258,113,764,506});
         ui_plank(ui,(Rectangle){407,74,466,84});
-        const char *title = movie ? "Popcorn outing" : stash ? "Secret ice cream" : work_name(who);
+        const char *title = movie ? "Popcorn outing" : stash ? "Secret ice cream" :
+                            critic ? CRITIC_TASK : work_name(who);
         ui_text(ui,ui->art->title,title,(Vector2){640,113},ui_fit(ui->art->title,title,46,403),UI_CREAM);
         Rectangle card = {307,176,666,304};
         DrawRectangleRounded(card,.2f,12,UI_SEA);
@@ -232,15 +248,17 @@ void work_panel(Ui *ui)
     }
     if (other) {
         const char *task = who == DAVE && day->movie ? "Popcorn outing" :
-                           who == PATRICK && day->stash ? "Secret ice cream" : work_name(who);
-        const char *status = day->work[who].phase == WORK_READY ? "reward ready" : "in progress";
+                           who == PATRICK && day->stash ? "Secret ice cream" :
+                           who == GENE && day->critic.phase ? CRITIC_TASK : work_name(who);
+        const char *status = day_job(day,who).phase == WORK_READY ? "reward ready" : "in progress";
         ui_activity_button(ui,UI_GREEN,button,TextFormat("%s: %s",task,status),
                            (Action){ACT_BLOCK,0},false,cooldown);
     } else if (phase == WORK_READY || phase == WORK_SPAR_READY) {
         bool room = day_can_credit(day,paid);
         bool full = stash && !city_batch_fits(g->city,day,SEA_SALT);
         ui_bar_button(ui,UI_GREEN,button,full ? "Pantry full" : room ? "Claim reward" : "Balance full",
-                      (Action){stash ? ACT_STASH_CLAIM : ACT_WORK_CLAIM,who},room && !full);
+                      (Action){stash ? ACT_STASH_CLAIM : critic ? ACT_CRITIC_CLAIM : ACT_WORK_CLAIM,who},
+                      room && !full && (!critic || critic_returned(g)));
     } else if (who == SPONGEBOB && day_sparring(day)) {
         ui_bar_button(ui,UI_BLUE,button,"Sparring with Sandy",(Action){ACT_SPAR_PANEL,SANDY},true);
     } else if (day_working(day,who)) {
@@ -258,13 +276,13 @@ void work_panel(Ui *ui)
             busy = busy_reason(g,actor);
         }
         const char *start = stash ? "Search under rock" : movie ? "Start outing" :
-                            who == GENE ? "Start writing" :
+                            critic ? "Start inspection" : who == GENE ? "Start writing" :
                             who == MAN_RAY ? "Start visit" :
                             who == KRABS ? "Start counting" : who == SPONGEBOB ? "Start dancing" :
                             spar ? "Spar with SpongeBob" : choosing ? "Start solo" : "Start";
         if (busy) busy = TextFormat("%s: %s",resident_names[actor],busy);
         ActionType action = stash ? ACT_STASH_START : movie ? ACT_MOVIE_START :
-                            spar ? ACT_SPAR_START : ACT_WORK_START;
+                            critic ? ACT_CRITIC_START : spar ? ACT_SPAR_START : ACT_WORK_START;
         ui_activity_button(ui,UI_GREEN,button,busy ? busy : start,(Action){action,who},!busy,cooldown);
     }
 }

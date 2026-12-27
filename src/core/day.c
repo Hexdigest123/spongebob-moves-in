@@ -10,6 +10,7 @@
 #include "core/outfits.h"
 #include "core/quests.h"
 #include "core/preferences.h"
+#include "core/prizes.h"
 #include "core/scenery.h"
 
 #include <limits.h>
@@ -18,9 +19,13 @@
 const char *const resident_names[RESIDENT_COUNT] = {
     "Mr. Krabs", "SpongeBob", "Dave", "Patrick", "Squidward", "Sandy", "Judy", "Harry",
     "Plankton", "Larry", "Mrs. Puff", "Red T119C", "Green T119A", "Blue T119B",
-    "Officer Sage", "Officer Coral", "King Neptune", "Pearl", "Gene Scallops", "Man Ray",
-    "Frank", "Martha", "Tommy"
+    "Officer Sage", "Officer Coral", "King Neptune", "Pearl", "The critic", "Man Ray",
+    "Frank", "Martha", "Tommy", "Bill", "Squilliam"
 };
+const char *resident_mention(int who)
+{
+    return who == GENE ? "the critic" : resident_names[who];
+}
 #define SIX_POTS(value) value, value, value, value, value, value
 #define PAID_POTS(value) SIX_POTS(value), SIX_POTS(value), SIX_POTS(value), \
                          SIX_POTS(value), SIX_POTS(value), SIX_POTS(value), \
@@ -37,6 +42,7 @@ const int lot_kinds[LOT_COUNT] = {
     FLOWER_SHOP, PERFUME_SHOP, FLOWER_POT, FLOWER_POT, FLOWER_POT, FLOWER_POT, FLOWER_POT, FLOWER_POT,
     [ANCHOR_LOT]=ANCHOR_HOME, [JAIL_LOT]=JAIL,
     [FRANK_LOT]=FRANK_HOME, [MARTHA_LOT]=MARTHA_HOME, [TOMMY_LOT]=TOMMY_HOME,
+    [BILL_LOT]=BILL_HOME, [SQUILLIAM_LOT]=TOWER_HOME,
     [FIRST_CITY_POT]=PAID_POTS(FLOWER_POT)
 };
 const int lot_prices[LOT_COUNT] = {
@@ -46,6 +52,7 @@ const int lot_prices[LOT_COUNT] = {
     SCHOOL_PRICE, PUFF_PRICE, MUSEUM_PRICE, CHUMINATOR_PRICE, WORKSHOP_PRICE, POLICE_PRICE,
     KELPSHAKE_PRICE, 300, 6500, 7000, 10000, [ANCHOR_LOT]=ANCHOR_PRICE, [JAIL_LOT]=JAIL_PRICE,
     [FRANK_LOT]=FRANK_PRICE, [MARTHA_LOT]=MARTHA_PRICE, [TOMMY_LOT]=TOMMY_PRICE,
+    [BILL_LOT]=BILL_PRICE, [SQUILLIAM_LOT]=SQUILLIAM_PRICE,
     [FIRST_CITY_POT]=PAID_POTS(CITY_POT_PRICE)
 };
 #undef PAID_POTS
@@ -62,8 +69,10 @@ static const int first_meals[RESIDENT_COUNT] = {
     BURGER, SALAD, BURGER, BURGER, SALAD, SALAD, BURGER, SALAD, TOAST, SALAD, SALAD,
     [BOT_RED]=TOAST, [BOT_GREEN]=TOAST, [BOT_BLUE]=TOAST,
     [OFFICER_TALL]=SALAD, [OFFICER_SHORT]=BURGER, [NEPTUNE]=BURGER, [PEARL]=BURGER,
-    [GENE]=TOAST, [MAN_RAY]=BURGER, [FRANK]=BURGER, [MARTHA]=BURGER, [TOMMY]=TOAST
+    [GENE]=TOAST, [MAN_RAY]=BURGER, [FRANK]=BURGER, [MARTHA]=BURGER, [TOMMY]=TOAST,
+    [BILL]=BURGER, [SQUILLIAM]=TOAST
 };
+_Static_assert(FIRST_CITY_POT-FRANK_LOT == RESIDENT_COUNT-FRANK, "Homes and residents share one order");
 static const int rent_ticks[RESIDENT_COUNT] = {
     0, RENT_TICKS, DAVE_RENT_TICKS, PATRICK_RENT_TICKS, SQUIDWARD_RENT_TICKS,
     21600 * SIM_HZ, 10800 * SIM_HZ, 10800 * SIM_HZ, [LARRY]=GYM_RENT_TICKS, [PUFF]=PUFF_RENT_TICKS,
@@ -71,7 +80,8 @@ static const int rent_ticks[RESIDENT_COUNT] = {
     [OFFICER_TALL]=POLICE_RENT_TICKS, [OFFICER_SHORT]=POLICE_RENT_TICKS,
     [NEPTUNE]=NEPTUNE_RENT_TICKS, [PEARL]=PEARL_RENT_TICKS, [GENE]=GENE_RENT_TICKS,
     [MAN_RAY]=MAN_RAY_RENT_TICKS,
-    [FRANK]=FRANK_RENT_TICKS, [MARTHA]=MARTHA_RENT_TICKS, [TOMMY]=TOMMY_RENT_TICKS
+    [FRANK]=FRANK_RENT_TICKS, [MARTHA]=MARTHA_RENT_TICKS, [TOMMY]=TOMMY_RENT_TICKS,
+    [BILL]=BILL_RENT_TICKS, [SQUILLIAM]=SQUILLIAM_RENT_TICKS
 };
 static const int plot_wishes[PLOT_COUNT + 1] = {
     [6] = 25, 40, 55, 75, 100, 125, 150
@@ -100,7 +110,7 @@ void day_init(FirstDay *day)
     for (int i = 0; i < EXTRA_PLOTS; ++i) day->extra_plots[i] = (Cell){-1,-1};
     for (int i = 0; i < RESIDENT_COUNT; ++i) day->wishes[i].food = first_meals[i];
     for (int i = SANDY; i <= HARRY; ++i) day->new_rent[i-SANDY] = rent_ticks[i];
-    for (int i = FRANK; i <= TOMMY; ++i) day->household_rent[i-FRANK] = rent_ticks[i];
+    for (int i = FRANK; i < RESIDENT_COUNT; ++i) day->household_rent[i-FRANK] = rent_ticks[i];
     kitchen_init(&day->kitchen);
 }
 
@@ -180,14 +190,15 @@ int build_ticks(int lot)
         [SCHOOL_LOT]=600, [PUFF_LOT]=600, [MUSEUM_LOT]=600, [CHUMINATOR_LOT]=300,
         [WORKSHOP_LOT]=600, [POLICE_LOT]=300, [KELPSHAKE_LOT]=300, [ICE_CREAM_LOT]=300,
         [FLOWER_LOT]=300, [PERFUME_LOT]=300, [ANCHOR_LOT]=300, [JAIL_LOT]=600,
-        [FRANK_LOT]=240, [MARTHA_LOT]=300, [TOMMY_LOT]=300
+        [FRANK_LOT]=240, [MARTHA_LOT]=300, [TOMMY_LOT]=300,
+        [BILL_LOT]=150, [SQUILLIAM_LOT]=600
     };
     return lot >= 0 && lot < LOT_COUNT ? seconds[lot] * SIM_HZ : 0;
 }
 
 int day_tenant(int lot)
 {
-    if (lot >= FRANK_LOT && lot <= TOMMY_LOT) return FRANK+lot-FRANK_LOT;
+    if (lot >= FRANK_LOT && lot < FIRST_CITY_POT) return FRANK+lot-FRANK_LOT;
     if (lot == JAIL_LOT) return MAN_RAY;
     if (lot == CINEMA_LOT) return GENE;
     if (lot == ANCHOR_LOT) return PEARL;
@@ -202,7 +213,7 @@ int day_tenant(int lot)
 
 int day_home_lot(int who)
 {
-    if (who >= FRANK && who <= TOMMY) return FRANK_LOT+who-FRANK;
+    if (who >= FRANK && who < RESIDENT_COUNT) return FRANK_LOT+who-FRANK;
     if (who == MAN_RAY) return JAIL_LOT;
     if (who == GENE) return CINEMA_LOT;
     if (who == PEARL) return ANCHOR_LOT;
@@ -698,7 +709,7 @@ bool day_roads_restore(FirstDay *day, Town *town, const unsigned char paving[ROA
 
 bool day_town(const FirstDay *day, Town *town)
 {
-    _Static_assert(DAY_OPENING+LOT_COUNT+EXTRA_PLOTS+TREE_LIMIT+LIGHT_LIMIT <= MAX_OBJECTS,
+    _Static_assert(DAY_OPENING+LOT_COUNT+EXTRA_PLOTS+TREE_LIMIT+PRIZE_LIMIT+LIGHT_LIMIT <= MAX_OBJECTS,
                    "Story capacity");
     static const int kinds[DAY_OPENING] = {
         KRUSTY_KRAB, CONE_HOME, SEED_SHOP, GARDEN, GARDEN, GARDEN
@@ -793,6 +804,16 @@ bool day_town(const FirstDay *day, Town *town)
         if (check_site(day,&next,o,-1,0,false,&coverage) != PLACE_OK) return false;
         next.objects[next.count++] = o;
     }
+    if (!prizes_valid(day)) return false;
+    for (int i = 0; i < PRIZE_LIMIT; ++i) {
+        Prize p = day->prizes[i];
+        if (!p.placed) continue;
+        Object o = {p.kind,p.x,p.y};
+        if (!day_built(day,PINEAPPLE_LOT) ||
+            check_site(day,&next,o,-1,p.facing,false,&coverage) != PLACE_OK) return false;
+        next.flipped[next.count] = (unsigned char)p.facing;
+        next.objects[next.count++] = o;
+    }
     int lights = day_lights(day);
     _Static_assert(LIGHT_LIMIT < 32, "Extend light facing mask");
     if (day->light_flips >> lights) return false;
@@ -830,10 +851,9 @@ static int rent_timer(const FirstDay *day, int who)
     case PEARL: return day->pearl_rent;
     case GENE: return day->gene_rent;
     case MAN_RAY: return day->man_ray_rent;
-    case FRANK: case MARTHA: case TOMMY: return day->household_rent[who-FRANK];
     case BOT_RED: return day->workshop_rent;
     case OFFICER_TALL: case OFFICER_SHORT: return day->police_rent[who-OFFICER_TALL];
-    default: return 0;
+    default: return who >= FRANK ? day->household_rent[who-FRANK] : 0;
     }
 }
 
@@ -851,9 +871,9 @@ static void set_rent(FirstDay *day, int who, int ticks)
     case PEARL: day->pearl_rent = ticks; break;
     case GENE: day->gene_rent = ticks; break;
     case MAN_RAY: day->man_ray_rent = ticks; break;
-    case FRANK: case MARTHA: case TOMMY: day->household_rent[who-FRANK] = ticks; break;
     case BOT_RED: day->workshop_rent = ticks; break;
     case OFFICER_TALL: case OFFICER_SHORT: day->police_rent[who-OFFICER_TALL] = ticks; break;
+    default: if (who >= FRANK) day->household_rent[who-FRANK] = ticks;
     }
 }
 
@@ -1008,6 +1028,8 @@ static bool new_lot_allowed(const FirstDay *day, int lot)
         return day_built(day,FRANK_LOT) && town_level(day->kitchen.xp).number >= MARTHA_LEVEL;
     if (lot == TOMMY_LOT)
         return day_built(day,MARTHA_LOT) && town_level(day->kitchen.xp).number >= TOMMY_LEVEL;
+    if (lot == BILL_LOT) return day_built(day,BAKERY_LOT);
+    if (lot == SQUILLIAM_LOT) return quest_current(day,PEACE_AT_LAST) < 0;
     if (lot == CINEMA_LOT || lot == SCHOOL_LOT || lot == ANCHOR_LOT)
         return day_built(day,BAKERY_LOT) && town_level(day->kitchen.xp).number >= 5;
     if (lot == PUFF_LOT) return day_built(day,SCHOOL_LOT);
@@ -1219,6 +1241,11 @@ bool day_valid(const FirstDay *day)
         (day->karen_line && !day_built(day,CHUM_LOT))) return false;
     if ((unsigned)day->pearl_line > PEARL_LINES ||
         (day->pearl_line && !day_built(day,ANCHOR_LOT))) return false;
+    for (int i = 0; i < NEWCOMERS; ++i) {
+        int line = day->newcomer_line[i];
+        if (line < LINES_DONE || line > newcomer_lines(BILL+i) ||
+            (line && !day_newcomer_ready(day,BILL+i))) return false;
+    }
     if ((unsigned)day->workshop_welcome > 1 ||
         (day->workshop_welcome && !day_built(day,WORKSHOP_LOT))) return false;
     if ((unsigned)day->police_welcome > 1 ||
@@ -1407,7 +1434,10 @@ bool day_move_facing(FirstDay *day, Town *town, int index, Cell origin, int flip
     Object object = {town->objects[index].kind, origin.x, origin.y};
     if (day_check_facing(day, town, object, index, flipped) != PLACE_OK) return false;
     FirstDay next = *day;
-    if (light_type(object.kind) >= 0) {
+    int prize = prize_slot(day,town,index);
+    if (prize >= 0) {
+        next.prizes[prize] = (Prize){object.kind,origin.x,origin.y,flipped,1};
+    } else if (light_type(object.kind) >= 0) {
         int slot = light_index(day,town,index);
         if (slot < 0) return false;
         next.lights[slot] = object;
@@ -1464,7 +1494,8 @@ static const Payout build_bonus[LOT_COUNT] = {
     [CHUMINATOR_LOT]={0,10,0}, [WORKSHOP_LOT]={0,10,0}, [POLICE_LOT]={0,10,0},
     [KELPSHAKE_LOT]={0,10,0}, [ICE_CREAM_LOT]={0,10,0},
     [FLOWER_LOT]={0,10,0}, [PERFUME_LOT]={0,10,0}, [ANCHOR_LOT]={0,10,0}, [JAIL_LOT]={0,10,0},
-    [FRANK_LOT]={0,10,0}, [MARTHA_LOT]={0,10,0}, [TOMMY_LOT]={0,10,0}
+    [FRANK_LOT]={0,10,0}, [MARTHA_LOT]={0,10,0}, [TOMMY_LOT]={0,10,0},
+    [BILL_LOT]={0,25,0}, [SQUILLIAM_LOT]={0,10,0}
 };
 
 static bool finish_build(FirstDay *day, int lot)
@@ -1612,6 +1643,20 @@ bool day_welcome_gene(FirstDay *day)
         !day_credit(day,(Payout){0,10,0})) return false;
     day->gene_joined = 1;
     return true;
+}
+
+int newcomer_lines(int who)
+{
+    static const int lines[NEWCOMERS] = {BILL_LINES, SQUILLIAM_LINES};
+    return who >= BILL && who < RESIDENT_COUNT ? lines[who-BILL] : 0;
+}
+
+// Mr. Krabs, Dave and Bill talk when the house goes on sale, even if it is
+// already standing. Squilliam greets Squidward once he has moved in.
+bool day_newcomer_ready(const FirstDay *day, int who)
+{
+    return day && ((who == BILL && day_built(day,BAKERY_LOT)) ||
+                   (who == SQUILLIAM && day_built(day,SQUILLIAM_LOT)));
 }
 
 bool day_neptune_ready(const FirstDay *day)
@@ -1767,6 +1812,7 @@ bool day_advance_meal(FirstDay *day, int active_ticks, bool fast, int shore_paus
     }
     ready |= day_beach_step(day,active_ticks,fast);
     ready |= day_school_step(day,active_ticks,fast);
+    ready |= day_critic_step(day,active_ticks,fast,false);
     TikiTrip *trip = &day->tiki;
     if ((trip->phase == TIKI_ARRIVING || trip->phase == TIKI_RETURN) &&
         countdown(&trip->ticks,active_ticks)) {
@@ -1945,7 +1991,8 @@ bool day_take_rent(FirstDay *day, int who)
         [SANDY]={100,18,0}, [JUDY]={40,3,0}, [HARRY]={40,3,0}, [LARRY]={240,30,0},
         [PUFF]={140,28,0}, [BOT_RED]={100,18,0},
         [OFFICER_TALL]={25,2,0}, [OFFICER_SHORT]={25,2,0}, [NEPTUNE]={80,12,0}, [PEARL]={60,8,0},
-        [GENE]={60,5,0}, [MAN_RAY]={120,10,0}, [FRANK]={50,4,0}, [MARTHA]={60,5,0}, [TOMMY]={70,6,0}
+        [GENE]={60,5,0}, [MAN_RAY]={120,10,0}, [FRANK]={50,4,0}, [MARTHA]={60,5,0}, [TOMMY]={70,6,0},
+        [BILL]={30,2,0}, [SQUILLIAM]={80,12,0}
     };
     if (!day_credit(day, rents[who])) return false;
     set_rent(day, who, rent_ticks[who]);
@@ -2031,7 +2078,7 @@ bool city_start_clearing(City *city, FirstDay *day, Cell cell, int part, Kind ki
         if (city_at(city,cell) || deck_debris(kind)) return false;
         if (clear_bit(day, cell, part) < 0 || paved_at(day, cell) || day_tree_at(day,cell) >= 0 ||
             day_find_at(day,cell) >= 0 || day_cleared(day, cell, part)) return false;
-        if (signed_layout(day) || day_placed(day,SCHOOL_LOT)) {
+        if (signed_layout(day) || day_placed(day,SCHOOL_LOT) || prizes_placed(day)) {
             Town current;
             if (!day_town(day,&current) || town_at(&current,footprints,cell) >= 0) return false;
         }
@@ -2228,7 +2275,7 @@ static int next_meal(const FirstDay *day, int who, unsigned *seed, bool expired)
         total -= weights[TOAST];
         weights[TOAST] = 0;
     }
-    // Gene, Tommy and the bots can have only Toast available when it expires.
+    // Gene, Tommy, Squilliam and the bots can have only Toast available when it expires.
     if (!total && !eligible_meal(day,who,SALAD)) return TOAST;
     // Without chum, Plankton can switch to Salad after missing Toast.
     if (!total) return previous == SALAD ? TOAST : SALAD;

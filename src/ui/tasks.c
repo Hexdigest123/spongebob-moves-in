@@ -82,7 +82,8 @@ static void speaker(Ui *ui, int who, float x, float y, float height)
 {
     // The full figures are packed into narrow textures, especially Squidward (64x256).
     float aspect = who == DAVE || who == JUDY || who == HARRY || who == GENE || is_household(who) ? .5f :
-                   who == SANDY || who == LARRY ? .97f : who == SQUIDWARD ? .43f : who == PATRICK ? .84f : .8f;
+                   who == SANDY || who == LARRY ? .97f : who == BILL ? .36f :
+                   who == SQUIDWARD || who == SQUILLIAM ? .43f : who == PATRICK ? .84f : .8f;
     float width = height * aspect;
     ui_figure(ui,who,(Rectangle){x-width/2,y,width,height},WHITE);
 }

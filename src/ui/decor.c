@@ -1,4 +1,5 @@
 #include "ui/widgets.h"
+#include "core/prizes.h"
 #include "render/lighting.h"
 
 #include <math.h>
@@ -107,6 +108,7 @@ static void keepsake(Ui *ui, int kind)
     };
     const Game *g = ui->game;
     bool poster = kind == WANTED_POSTER;
+    int prize = g->mode == STORY ? prize_slot(&g->day,&g->town,g->decor_index) : -1;
     if (ui->draw) {
         DrawRectangleRounded((Rectangle){314,192,303,395},.19f,12,UI_SEA);
         if (poster) {
@@ -116,9 +118,10 @@ static void keepsake(Ui *ui, int kind)
                            (Vector2){127,183.5f},g->poster_flipped ? 180 : 0,WHITE);
         } else ui_placed_image(ui,g->decor_index,(Rectangle){332,218,266,330},WHITE);
         bool night = g->sky_ticks >= DAYLIGHT_TICKS;
-        const char *title = notes[kind].title;
+        // Prizes without words of their own share these.
+        const char *title = notes[kind].title ? notes[kind].title : "You earned it!";
         ui_text(ui,ui->art->title,title,(Vector2){799,255},ui_fit(ui->art->title,title,39,326),UI_HONEY);
-        const char *line = notes[kind].line;
+        const char *line = notes[kind].line ? notes[kind].line : "Now the whole town can see it.";
         if (poster && g->poster_flipped) line = night ? "He's out AFTER DARK?!" : "Wait... that's me!";
         ui_text(ui,ui->art->title,line,(Vector2){799,322},ui_fit(ui->art->title,line,31,326),UI_CREAM);
     }
@@ -129,11 +132,13 @@ static void keepsake(Ui *ui, int kind)
         ui_bar_button(ui,UI_GREEN,(Rectangle){658,378,283,66},
                       day_present(&g->day,PATRICK) ? "Trip to Mars" : "Needs Patrick",
                       (Action){ACT_OUTING_PANEL,0},day_present(&g->day,PATRICK));
-    int lot = decor_lot(kind);
-    bool store = can_store_decor(g,lot);
-    ui_bar_button(ui,UI_BLUE,(Rectangle){628,454,174,66},"Move",(Action){ACT_MOVE,g->decor_index},true);
-    ui_bar_button(ui,UI_PLANK,(Rectangle){808,454,164,66},store ? "Put away" : "In use",
+    int lot = prize >= 0 ? PRIZE_OFFER+prize : decor_lot(kind);
+    bool store = can_store_decor(g,lot), turn = catalog_flippable(kind);
+    float y = turn ? 454 : 492;
+    ui_bar_button(ui,UI_BLUE,(Rectangle){628,y,174,66},"Move",(Action){ACT_MOVE,g->decor_index},true);
+    ui_bar_button(ui,UI_PLANK,(Rectangle){808,y,164,66},store ? "Put away" : "In use",
                   (Action){ACT_STORE_DECOR,lot},store);
+    if (!turn) return;
     if (catalog_rotatable(kind)) {
         ui_bar_button(ui,UI_BLUE,(Rectangle){628,530,171,66},"Turn left",(Action){ACT_TURN_BACK,0},true);
         ui_bar_button(ui,UI_BLUE,(Rectangle){801,530,171,66},"Turn right",(Action){ACT_FLIP,0},true);

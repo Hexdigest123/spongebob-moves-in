@@ -1,6 +1,7 @@
 /* Town object rendering and picking (HEX-29).
  * Called after the terrain renderer, inside the gameplay view transform. */
 #include "game.h"
+#include "core/prizes.h"
 #include "render/boardwalk.h"
 #include "render/homes.h"
 #include "render/scenery.h"
@@ -782,7 +783,8 @@ static const Vector2 figure_size[RESIDENT_COUNT] = {
     [SANDY]={76,78}, [JUDY]={37,75}, [HARRY]={39,78}, [PLANKTON]={36,52}, [LARRY]={92,96},
     [PUFF]={78,78}, [BOT_RED]={54,62}, [BOT_GREEN]={54,62}, [BOT_BLUE]={54,62},
     [OFFICER_TALL]={40,88}, [OFFICER_SHORT]={46,74}, [NEPTUNE]={80,98}, [PEARL]={93,93},
-    [GENE]={42,80}, [MAN_RAY]={82,94}, [FRANK]={39,78}, [MARTHA]={37,75}, [TOMMY]={37,75}
+    [GENE]={42,80}, [MAN_RAY]={82,94}, [FRANK]={39,78}, [MARTHA]={37,75}, [TOMMY]={37,75},
+    [BILL]={32,87}, [SQUILLIAM]={39,90}
 };
 
 static float ease(float start, float end, float frame)
@@ -1147,8 +1149,8 @@ static void residents(const Game *game, const Art *art, float depth, bool drawn[
 
 static bool interactive(int kind)
 {
-    // The Sandbox catalog omits Story-only homes, businesses and travel signs.
-    if (catalog_placeable(kind) || orchard_kind(kind)) return true;
+    // The Sandbox catalog omits Story-only homes, businesses, travel signs and prizes.
+    if (catalog_placeable(kind) || orchard_kind(kind) || prize_kind(kind)) return true;
     for (int lot = 0; lot < LOT_COUNT; ++lot)
         if (lot_kinds[lot] == kind) return true;
     return false;
