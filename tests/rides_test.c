@@ -2,6 +2,7 @@
 #include "core/boardwalk.h"
 #include "core/city_clear.h"
 #include "core/city_internal.h"
+#include "core/city_route.h"
 #include "core/day_codec.h"
 #include "core/elapsed.h"
 #include "core/level.h"
@@ -1010,36 +1011,104 @@ static void roundtrip(char version)
 
 static void restart(void) { CHECK(!remove(path)); }
 
+static void lamp_at(int x, int y)
+{
+    Object lamp = {STREET_LIGHT,x,y};
+    CHECK(city_check_story(city,town,lamp,-1,0) == PLACE_OK);
+    CHECK(day_build(day,town,lamp) && story_layout_changed(&game,STREET_LIGHT));
+}
+
+static void take_ride(CityId id)
+{
+    CHECK(city_ride_start(city,id,KRABS));
+    for (int i = 0; i < 5000 && state(id).phase == RIDE_COMING; ++i) street_ticks(1);
+    CHECK(state(id).phase == RIDE_ABOARD && state(id).visitor == KRABS && day_away(day,KRABS));
+}
+
+static bool linked(Cell from, CityId to)
+{
+    CityRoute route = city_route_cell(city,from,gate(to));
+    bool ok = route.status == CITY_ROUTE_ENTRANCE;
+    city_route_free(&route);
+    return ok;
+}
+
+// A step within a pocket is not an escape. The same visitor must be able to
+// board the other attraction without moving the first one or undoing an edit.
+typedef enum { SINGLE, PAIR, TWO_POCKETS, LONG_LANE, DURING_EXIT } Enclosure;
+
+static void enclosure(Enclosure layout, bool fast, bool reload)
+{
+    if (layout == DURING_EXIT) begin();
+    else neighborhood();
+    finish_pier();
+    bool coaster = layout == LONG_LANE;
+    CityId first = coaster ? stand(ROLLERCOASTER,18,3,0) : stand(FERRIS_WHEEL,19,6,0);
+    CityId next = coaster ? stand(FERRIS_WHEEL,12,1,1) : stand(ROLLERCOASTER,12,0,0);
+    story_neighbors(&game);
+    game.fast = fast;
+    game.walk_seed = 381;
+    take_ride(first);
+    CHECK(same_cell(gate(first),(Cell){44,11}) && linked(gate(first),next));
+    lamp_at(44,coaster ? 8 : 10);
+    if (layout != DURING_EXIT) lamp_at(44,coaster ? 14 : layout == PAIR ? 13 : 12);
+    if (layout == TWO_POCKETS) { // A second pocket where the nearest alternative would be.
+        lamp_at(44,7);
+        lamp_at(43,8);
+        lamp_at(43,9);
+    }
+    if (reload) {
+        roundtrip('h');
+        restart();
+        story_neighbors(&game);
+    }
+    street_ticks(RIDE_TICKS/(fast ? 20 : 1)-1);
+    CHECK(state(first).phase == RIDE_PAYS && !ride_busy(day,KRABS));
+    if (layout == DURING_EXIT) {
+        street_ticks(5);
+        CHECK(game.walkers[KRABS].phase == EXIT_HOUSE && same_cell(game.walkers[KRABS].cell,gate(first)));
+        lamp_at(44,13);
+    } else street_ticks(DOOR_TICKS);
+    Cell landing = game.walkers[KRABS].cell;
+    CHECK(resident_available(&game,KRABS) && city_step_cost(city,landing));
+    CHECK(!linked(gate(first),next) && linked(landing,next));
+    int coins = day->kitchen.coins, xp = day->kitchen.xp;
+    CHECK(city_ride_claim(city,first,NULL) && !city_ride_claim(city,first,NULL));
+    CHECK(day->kitchen.coins == coins+11 && day->kitchen.xp == xp+5);
+    int t = 0;
+    while (same_cell(game.walkers[KRABS].cell,landing) && t++ < 60*SIM_HZ) street_ticks(1);
+    CHECK(t <= 60*SIM_HZ);
+    take_ride(next);
+    CHECK(state(first).phase == RIDE_OPEN && !city_ride_claim(city,next,NULL));
+}
+
 static void sealed_exit(void)
 {
     for (int reload = 0; reload < 2; ++reload) {
-        neighborhood();
-        finish_pier();
-        CityId wheel = stand(FERRIS_WHEEL,19,6,0);
-        story_neighbors(&game);
-        game.fast = true;
-        game.walk_seed = 381;
-        CHECK(city_ride_start(city,wheel,KRABS));
-        for (int i = 0; i < 5000 && state(wheel).phase == RIDE_COMING; ++i) street_ticks(1);
-        CHECK(state(wheel).phase == RIDE_ABOARD);
-        for (int y = 10; y <= 12; y += 2) {
-            Object lamp = {STREET_LIGHT,44,y};
-            CHECK(city_check_story(city,town,lamp,-1,0) == PLACE_OK);
-            CHECK(day_build(day,town,lamp) && story_layout_changed(&game,STREET_LIGHT));
+        enclosure(SINGLE,true,reload);
+        enclosure(TWO_POCKETS,true,reload);
+        enclosure(DURING_EXIT,true,reload);
+        for (int fast = 0; fast < 2; ++fast) {
+            enclosure(PAIR,fast,reload);
+            enclosure(LONG_LANE,fast,reload);
         }
-        if (reload) {
-            roundtrip('h');
-            restart();
-            story_neighbors(&game);
-        }
-        street_ticks(RIDE_TICKS/20-1+DOOR_TICKS);
-        Cell landing = game.walkers[KRABS].cell;
-        CHECK(resident_available(&game,KRABS) && city_step_cost(city,landing) && !same_cell(landing,gate(wheel)));
-        CHECK(city_ride_claim(city,wheel,NULL) && !city_ride_claim(city,wheel,NULL));
-        int t = 0;
-        while (same_cell(game.walkers[KRABS].cell,landing) && t++ < 60*SIM_HZ) street_ticks(1);
-        CHECK(t <= 60*SIM_HZ);
     }
+
+    // Close every square around the step with the coaster and lamps.
+    // When no alternative exists, the protected doorstep is still usable.
+    begin();
+    finish_pier();
+    CityId id = stand(ROLLERCOASTER,18,3,0);
+    story_neighbors(&game);
+    take_ride(id);
+    for (int y = 8; y <= 14; ++y) {
+        if (y != 11) lamp_at(44,y);
+        if (y == 8 || y == 14)
+            for (int x = 41; x <= 43; ++x) lamp_at(x,y);
+    }
+    CHECK(city_rides_step(city,RIDE_TICKS,false));
+    leave(id,KRABS);
+    CHECK(city_ride_claim(city,id,NULL) && !city_ride_claim(city,id,NULL));
 }
 
 static size_t records(void) { return size-4-RECORD*city_ride_count(city); }
