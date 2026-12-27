@@ -100,8 +100,14 @@ static void sky(float night, float twilight, bool morning)
 
 // Centers and radii on a 220 x 220 reference grid over each trimmed frame.
 // The two axes scale independently (e.g. the tall, narrow tower portholes).
-typedef struct { float x, y, rx, ry; } Pane;
-static const Pane panes[KIND_COUNT][4] = {
+// A pane with a color is a small light of its own; alpha is its strength.
+typedef struct { float x, y, rx, ry; Color color; } Pane;
+enum { PANES = 9 };
+#define BAUBLE_RED {255,84,66,255}
+#define BAUBLE_GREEN {112,255,96,255}
+#define BAUBLE_BLUE {84,178,255,255}
+#define BAUBLE_GOLD {255,204,72,255}
+static const Pane panes[KIND_COUNT][PANES] = {
     [PINEAPPLE]      = {{91,134,13,7}},
     [MOAI]           = {{143,134,7,9},{196,115,7,9}},
     [TREEDOME]       = {{171,180,13,22}},
@@ -150,11 +156,25 @@ static const Pane panes[KIND_COUNT][4] = {
     [JACK_LANTERN]   = {{105,124,11,13},{160,109,9,13},{138,166,42,14}},
     [TIKI_TORCH]     = {{35,20,31,20},{183,20,31,20}},
     [DUTCHMAN_STATUE]= {{125,74,10,6},{146,70,7,5}},
-    [JUKEBOX]        = {{55,57,38,21},{124,149,10,5},{149,142,10,5},{173,136,10,5}}
+    [JUKEBOX]        = {{55,57,38,21},{124,149,10,5},{149,142,10,5},{173,136,10,5}},
+    [HOLIDAY_TREE]   = {{115,25,33,19,{255,138,112,235}},
+                        {135,60.5f,15,7.7f,BAUBLE_GOLD},{83,75,15,7.7f,BAUBLE_GREEN},
+                        {103,86,15,7.7f,BAUBLE_BLUE},{77,112,15,7.7f,BAUBLE_RED},
+                        {100,144,15,7.7f,BAUBLE_GOLD},{152,153.5f,15,7.7f,BAUBLE_GREEN},
+                        {55,189,15,7.7f,BAUBLE_RED},{198,200.5f,15,7.7f,BAUBLE_RED}},
+    [GARLAND_POLE]   = {{163,48,15.5f,7.7f,BAUBLE_BLUE},{195.5f,54.5f,15.5f,7.7f,BAUBLE_GREEN},
+                        {127,67,15.5f,7.7f,BAUBLE_RED},{78,86.5f,15.5f,7.7f,BAUBLE_GOLD},
+                        {164.5f,164.5f,15.5f,7.7f,BAUBLE_RED}},
+    // The gold studs and rims of the harness.
+    [LAWN_REINDEER]  = {{42,148,10.5f,13,BAUBLE_GOLD},{51.5f,125.5f,13,11,BAUBLE_GOLD},
+                        {70,115.5f,15,9,BAUBLE_GOLD}},
+    // The snow under the glass, then the windows of the two houses.
+    [SNOW_GLOBE]     = {{110,97,68,65,{206,228,255,120}},{144,92,5.7f,6.3f,{255,226,140,255}},
+                        {111,114,3.8f,4.2f,{255,226,140,255}},{123.5f,108,3.8f,4.2f,{255,226,140,255}}}
 };
 
 // Same reference grid as the front. The party uses this same porthole.
-static const Pane rear_panes[KIND_COUNT][4] = {
+static const Pane rear_panes[KIND_COUNT][PANES] = {
     [PINEAPPLE]      = {{91,134,13,7},{61,176,9,6}},
     [MOAI]           = {{107,120,11,10}},
     [TREEDOME]       = {{114,103,105,102}},
@@ -206,7 +226,7 @@ static Image glass_mask(int kind, Image source, const Pane *row)
     if (!mask.data) return mask;
     Color *pixels = mask.data;
     float sx = 220.f/source.width, sy = 220.f/source.height;
-    for (int j = 0; j < 4 && row[j].rx; ++j) {
+    for (int j = 0; j < PANES && row[j].rx; ++j) {
         Pane p = row[j];
         float rx = p.rx*1.35f, ry = p.ry*1.35f;
         if (kind == JACK_LANTERN) rx *= 1.12f;
@@ -221,6 +241,8 @@ static Image glass_mask(int kind, Image source, const Pane *row)
                 // The rocket glass is darker than a storefront. Its blue
                 // hull and silver rims lack the teal of the three panes.
                 if (kind == ROCKET) strength = smooth((c.g-c.r-30.f)/50)*smooth((c.b-115.f)/60);
+                if (p.color.a) strength = smooth((fmaxf(c.r,fmaxf(c.g,c.b))-80)/110);
+                if (kind == LAWN_REINDEER) strength = smooth((c.g-104.f)/66); // Not the brown coat.
                 if (!strength) continue;
                 float u = fabsf((x+.5f)*sx-p.x)/rx, v = fabsf((y+.5f)*sy-p.y)/ry;
                 bool rounded = !lamp && kind != KRUSTY_KRAB && kind != BAKERY && kind != TREEDOME;
@@ -339,7 +361,7 @@ static void pane_tint(const Art *art, int kind, Rectangle box, Color color, floa
     Texture2D mask = (facing & 2) ? art->rear_glass[kind] : art->glass[kind];
     if (!mask.id) return;
     const Pane *row = windows(kind,facing);
-    for (int j = 0; j < 4 && row[j].rx; ++j) {
+    for (int j = 0; j < PANES && row[j].rx; ++j) {
         if (!(visible & (1u<<j))) continue;
         Pane p = row[j];
         float w = p.rx*2.7f/220, h = p.ry*2.7f/220;
@@ -350,7 +372,8 @@ static void pane_tint(const Art *art, int kind, Rectangle box, Color color, floa
             x = 1-x-w;
         }
         Rectangle dst = {box.x+box.width*x,box.y+box.height*y,box.width*w,box.height*h};
-        DrawTexturePro(mask,src,dst,(Vector2){0},0,Fade(color,opacity));
+        Color tint = p.color.a ? p.color : color;
+        DrawTexturePro(mask,src,dst,(Vector2){0},0,Fade(tint,opacity*tint.a/255));
     }
 }
 
@@ -470,6 +493,10 @@ static bool covered(const Game *g, const LightScene *scene, Sprite s, const Art 
             Rectangle pet = gary_box(g);
             if (pet.y+pet.height > base && CheckCollisionPointRec(p,pet)) return true;
         }
+        if (g->winter.visitor) {
+            Rectangle stan = stan_box(g);
+            if (stan.y+stan.height > base && CheckCollisionPointRec(p,stan)) return true;
+        }
         for (int i = 0; i < RESIDENT_COUNT; ++i) {
             if (!day_present(&g->day,i) || day_away(&g->day,i) || g->day.visits[i] > 0) continue;
             Rectangle body = resident_box(g,i);
@@ -583,9 +610,10 @@ static Vector2 ground_point(int k, Rectangle box, int facing)
     if (!(facing & 2) && thresholds[k].x)
         return frame_point(box,facing,thresholds[k].x,thresholds[k].y);
     const Pane *row = windows(k,facing);
+    if (row[0].color.a) return frame_point(box,facing,110+220*catalog[k].foot,220*catalog[k].anchor);
     int n = 0;
     float x = 0;
-    while (n < 4 && row[n].rx) x += row[n++].x;
+    while (n < PANES && row[n].rx) x += row[n++].x;
     return frame_point(box,facing,n ? x/n : 110,220*catalog[k].anchor);
 }
 
@@ -598,6 +626,8 @@ static float pool_radius(int k, float z)
     case JACK_LANTERN: return 116*z;
     case TWIN_LIGHT: return 198*z;
     case TIKI_TORCH: case LANTERN: return 146*z;
+    case HOLIDAY_TREE: case GARLAND_POLE: case SNOW_GLOBE: return 88*z;
+    case LAWN_REINDEER: return 60*z;
     default: return z*(light_type(k) >= 0 ? 172 : fminf(188,108+.38f*catalog[k].width));
     }
 }
@@ -658,12 +688,18 @@ static void source_glow(const Art *art, const Pane *row, Rectangle box, int faci
                         float radius, Color light, float brightness, bool lamp)
 {
     int n = 0;
-    while (n < 4 && row[n].rx) ++n;
+    while (n < PANES && row[n].rx) ++n;
     if (!n) return;
     float weight = brightness/sqrtf(n);
     float r = radius*(lamp ? .45f : .54f);
     for (int j = 0; j < n; ++j) {
         Vector2 p = frame_point(box,facing,row[j].x,row[j].y);
+        if (row[j].color.a) {
+            // A bauble lights little more than the twig it hangs from.
+            float halo = row[j].rx*box.width/110+.075f*radius;
+            spill(art,p,halo,halo,row[j].color,brightness*.32f*row[j].color.a/255);
+            continue;
+        }
         Vector2 landing = {p.x+(foot.x-p.x)*(lamp ? 0 : .35f),foot.y};
         spill(art,p,r,r,light,weight*(lamp ? .20f : .11f));
         downlight(art,p,landing,radius*.56f,light,weight*(lamp ? .21f : .11f));
@@ -748,6 +784,8 @@ static void illuminate(const Game *g, const Art *art, const LightScene *scene,
     Color light = ColorLerp((Color){255,149,73,255},(Color){255,211,142,255},.5f+.45f*sinf(k*2.7f));
     if (k == DUTCHMAN_STATUE) light = (Color){87,255,140,255};
     if (k == JUKEBOX) light = jukebox_color(time);
+    // Colored bulbs add up to a warm white. The globe's light comes off its snow.
+    if (row[0].color.a) light = k == SNOW_GLOBE ? (Color){206,228,255,255} : (Color){255,192,108,255};
     if (lamp) {
         int mode = s.town_index < 0 ? 0 : g->town.light_mode[s.town_index];
         if (mode == 5) return;
@@ -799,7 +837,7 @@ static void illuminate(const Game *g, const Art *art, const LightScene *scene,
     if (ground) ground_spill(art,foot,radius,light,brightness*(lamp ? .39f : .34f));
     else if (glass) {
         unsigned visible = 0;
-        for (int j = 0; j < 4 && row[j].rx; ++j) {
+        for (int j = 0; j < PANES && row[j].rx; ++j) {
             Vector2 p = frame_point(b,s.facing,row[j].x,row[j].y);
             if (!covered(g,scene,s,art,p)) visible |= 1u<<j;
         }

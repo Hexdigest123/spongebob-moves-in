@@ -12,6 +12,7 @@
 #include "core/preferences.h"
 #include "core/prizes.h"
 #include "core/scenery.h"
+#include "core/season.h"
 
 #include <limits.h>
 #include <string.h>
@@ -709,7 +710,7 @@ bool day_roads_restore(FirstDay *day, Town *town, const unsigned char paving[ROA
 
 bool day_town(const FirstDay *day, Town *town)
 {
-    _Static_assert(DAY_OPENING+LOT_COUNT+EXTRA_PLOTS+TREE_LIMIT+PRIZE_LIMIT+LIGHT_LIMIT <= MAX_OBJECTS,
+    _Static_assert(DAY_OPENING+LOT_COUNT+EXTRA_PLOTS+TREE_LIMIT+1+PRIZE_LIMIT+LIGHT_LIMIT <= MAX_OBJECTS,
                    "Story capacity");
     static const int kinds[DAY_OPENING] = {
         KRUSTY_KRAB, CONE_HOME, SEED_SHOP, GARDEN, GARDEN, GARDEN
@@ -804,7 +805,13 @@ bool day_town(const FirstDay *day, Town *town)
         if (check_site(day,&next,o,-1,0,false,&coverage) != PLACE_OK) return false;
         next.objects[next.count++] = o;
     }
-    if (!prizes_valid(day)) return false;
+    // The building of an event comes right after the trees, before anything counted from the end.
+    if (!season_valid(day) || !prizes_valid(day)) return false;
+    if (day->season.placed) {
+        Object o = {season_def(day)->prop,day->season.x,day->season.y};
+        if (check_site(day,&next,o,-1,0,false,&coverage) != PLACE_OK) return false;
+        next.objects[next.count++] = o;
+    }
     for (int i = 0; i < PRIZE_LIMIT; ++i) {
         Prize p = day->prizes[i];
         if (!p.placed) continue;
@@ -1261,7 +1268,7 @@ bool day_valid(const FirstDay *day)
     if ((unsigned)day->neptune_joined > 1 || (day->neptune_joined &&
         (!day_built(day,MUSEUM_LOT) || !(day->harvests & COLLECTED_BURGER)))) return false;
     if ((unsigned)day->gene_joined > 1 || (day->gene_joined && !day_built(day,CINEMA_LOT))) return false;
-    if (!outfits_valid(day) || !passport_valid(day) || !daily_valid(day) || !finds_valid(day) || !kelp_valid(day) || !gifts_valid(day) || !fishing_valid(day) ||
+    if (!outfits_valid(day) || !prizes_valid(day) || !season_valid(day) || !passport_valid(day) || !daily_valid(day) || !finds_valid(day) || !kelp_valid(day) || !gifts_valid(day) || !fishing_valid(day) ||
         !work_valid(day) || !lessons_valid(day) ||
         !quests_valid(day) || !day_moments_valid(day) || !sites_valid(day) || !market_valid(day))
         return false;
@@ -1435,7 +1442,10 @@ bool day_move_facing(FirstDay *day, Town *town, int index, Cell origin, int flip
     if (day_check_facing(day, town, object, index, flipped) != PLACE_OK) return false;
     FirstDay next = *day;
     int prize = prize_slot(day,town,index);
-    if (prize >= 0) {
+    if (index == season_index(day,town)) {
+        next.season.x = origin.x;
+        next.season.y = origin.y;
+    } else if (prize >= 0) {
         next.prizes[prize] = (Prize){object.kind,origin.x,origin.y,flipped,1};
     } else if (light_type(object.kind) >= 0) {
         int slot = light_index(day,town,index);
@@ -1733,6 +1743,7 @@ bool day_production_step(FirstDay *day, int active_ticks, bool fast)
         ready |= countdown(&day->cooldown[i], ticks);
     ready |= countdown(&day->movie_cooldown,ticks);
     ready |= countdown(&day->stash_cooldown,ticks);
+    ready |= season_run(day,active_ticks);
     return ready;
 }
 
@@ -1956,6 +1967,7 @@ bool day_collect_with_slots(FirstDay *day, int slot, int slots)
     }
     if (food == CROUTONS && next.croutons_made < INT_MAX) ++next.croutons_made;
     if (food == SEA_SIR_SALAD && next.salads_made < INT_MAX) ++next.salads_made;
+    season_treat(&next,food);
     // Combine the first grow/cook and collect milestones at pickup. The
     // player can do these in any order; each milestone pays exactly once.
     static const int flags[FOOD_COUNT] = {
@@ -2078,7 +2090,7 @@ bool city_start_clearing(City *city, FirstDay *day, Cell cell, int part, Kind ki
         if (city_at(city,cell) || deck_debris(kind)) return false;
         if (clear_bit(day, cell, part) < 0 || paved_at(day, cell) || day_tree_at(day,cell) >= 0 ||
             day_find_at(day,cell) >= 0 || day_cleared(day, cell, part)) return false;
-        if (signed_layout(day) || day_placed(day,SCHOOL_LOT) || prizes_placed(day)) {
+        if (signed_layout(day) || day_placed(day,SCHOOL_LOT) || day->season.placed || prizes_placed(day)) {
             Town current;
             if (!day_town(day,&current) || town_at(&current,footprints,cell) >= 0) return false;
         }

@@ -220,6 +220,22 @@ typedef struct {
     GroundFind item[FIND_COUNT];
 } TownFinds;
 
+// The event of the season, see season.h. All zero until a town has its first one.
+enum { SEASON_HANDS = 4, SEASON_KINDS = 8 };
+typedef struct {
+    int task;     // Number in the event's list + 1, zero for a free place.
+    IndoorJob job; // Indoors, in the street or ready to collect. It never waits for a walk.
+} SeasonJob;
+typedef struct {
+    int id, opened, over;     // Which event, the date its window opened, 1 after its last day.
+    int count, claimed;       // Its currency, and a bit per reward handed over.
+    int goal, told, done;     // Current goal, 1 once its scene was shown, then its progress.
+    SeasonJob jobs[SEASON_HANDS];
+    int placed, x, y;         // Its building
+    int loaded, loading;      // Pieces ready for a launch, ticks to the next one.
+    uint32_t owed[SEASON_KINDS]; // Per event: rewards that found no room in storage.
+} Season;
+
 typedef struct {
     char name[NAME_SIZE];
     Kitchen kitchen;
@@ -319,6 +335,7 @@ typedef struct {
     uint32_t outfits, outfits_worn; // Bit per Outfit, see outfits.h.
     CriticVisit critic; // Never at the same time as Gene's work slot.
     Prize prizes[PRIZE_LIMIT]; // In the order they were won, see prizes.h. Zero kind marks unused.
+    Season season;
 } FirstDay;
 
 Cell find_cell(const GroundFind *item);
@@ -470,8 +487,8 @@ bool day_movie_start(FirstDay *day);
 Payout movie_reward(void);
 bool day_stash_start(FirstDay *day);
 Payout stash_reward(void);
-// A resident's job as everyone else sees it. The critic's inspection has its
-// own record, but counts like any other job.
+// A resident's job as everyone else sees it. The critic's inspection and an event's
+// jobs have their own records, but count like any other job.
 IndoorJob day_job(const FirstDay *day, int who);
 extern const Payout critic_reward;
 bool critic_busy(const FirstDay *day, int who); // From his first step until he's back outside.
@@ -481,6 +498,7 @@ bool day_critic_arrive(FirstDay *day); // At the spot in front of the restaurant
 void day_critic_restart(FirstDay *day); // Still looking, but the restaurant has moved.
 bool day_critic_step(FirstDay *day, int active_ticks, bool fast, bool away);
 bool day_critic_claim(FirstDay *day, Payout *paid);
+bool day_idle(const FirstDay *day, int who); // Lives here and has nothing on, not even a pickup.
 bool day_work_enter(FirstDay *day, int who);
 void day_work_abandon(FirstDay *day, int who);
 // Sandy owns the shared timer and pickup. SpongeBob is busy only until completion.

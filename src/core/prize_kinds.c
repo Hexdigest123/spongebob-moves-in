@@ -8,5 +8,9 @@
  *
  * Keep this file down to the table. The tests of the list link their own. */
 const bool prize_kinds[MAX_KINDS] = {
-    [PINEAPPLE] = false
+    // Winter event, in the order of its track
+    [WINTER_PLANT_2] = true, [WINTER_PLANT_5] = true, [CANDY_ARCH] = true, [GIFT_STACK_2] = true,
+    [SNOW_SNORKELER] = true, [GARLAND_POLE] = true, [LAWN_REINDEER] = true, [SANTA_TRAP] = true,
+    [NUTCRACKER_2] = true, [NUTCRACKER_1] = true, [HOLIDAY_TREE] = true, [GIFT_STACK_3] = true,
+    [SNOW_GLOBE] = true, [NUTCRACKER_PLANKTON] = true
 };

@@ -57,6 +57,32 @@ static const Label labels[] = {
     {WANTED_POSTER, 41, 231, 289, 23, 0, 0},
 };
 
+// Too steep to move by columns. Each line is painted square to its own
+// direction (dx, dy), so turning it end for end there keeps the letters whole.
+typedef struct { int kind; float x, y, dx, dy, length, height; } Steep;
+static const Steep steep[] = {
+    {SANTA_TRAP, 101, 47.5f, .66f, .751f, 32, 9},
+    {SANTA_TRAP, 182, 82, .58f, .815f, 42, 7.5f},
+};
+
+static void turn_line(Image flipped, Image source, Steep line)
+{
+    const Color *pixels = source.data;
+    Color *out = flipped.data;
+    int w = source.width, reach = (int)(line.length+line.height);
+    for (int y = (int)line.y-reach; y <= line.y+reach; ++y) {
+        for (int x = (int)line.x-reach; x <= line.x+reach; ++x) {
+            float dx = x-line.x, dy = y-line.y;
+            float along = dx*line.dx+dy*line.dy;
+            if (fabsf(along) > line.length || fabsf(dx*line.dy-dy*line.dx) > line.height) continue;
+            int u = (int)roundf(x-2*along*line.dx), v = (int)roundf(y-2*along*line.dy);
+            if (x < 0 || y < 0 || u < 0 || v < 0 || x >= w || u >= w ||
+                y >= source.height || v >= source.height) continue;
+            out[y*w + w-1-x] = pixels[v*w+u];
+        }
+    }
+}
+
 // ICE and REAM trade boards either side of the central C. Reflect about
 // the bisector of the two board directions in the original frame.
 static void swap_boards(Image flipped, Image source)
@@ -173,14 +199,16 @@ Image facing_image(int kind, Image source)
     if (!source.data || source.format != PIXELFORMAT_UNCOMPRESSED_R8G8B8A8 ||
         source.width <= 0 || source.height <= 0) return flipped;
 
-    for (size_t i = 0; i < sizeof labels/sizeof *labels; i++) {
-        if (labels[i].kind != kind) continue;
+    enum { LABELS = sizeof labels/sizeof *labels, LINES = LABELS+sizeof steep/sizeof *steep };
+    for (int i = 0; i < LINES; i++) {
+        if ((i < LABELS ? labels[i].kind : steep[i-LABELS].kind) != kind) continue;
         if (!flipped.data) {
             flipped = ImageCopy(source);
             if (!flipped.data) return (Image){0};
             ImageFlipHorizontal(&flipped);
         }
-        restore_label(flipped, source, labels[i]);
+        if (i < LABELS) restore_label(flipped, source, labels[i]);
+        else turn_line(flipped, source, steep[i-LABELS]);
     }
     if (kind == ICE_CREAM) swap_boards(flipped, source);
     return flipped;

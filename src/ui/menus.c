@@ -394,20 +394,54 @@ static void build_card(Ui *ui, Rectangle r, int kind)
     ui_key_chip(ui, size, (Vector2){c.x + c.width - 34, c.y + 24}, 30);
 }
 
+// Eight cards to a sheet, one season after the other.
+static void season_cards(Ui *ui, Rectangle first, float stride_x, float stride_y)
+{
+    const int all = season_first(season_count);
+    int sheet = ui->game->season_sheet, season = 0;
+    if (sheet < 0 || sheet >= all) sheet = 0;
+    while (sheet >= season_first(season+1)) ++season;
+    const SeasonPage *page = &season_pages[season];
+    const int from = (sheet-season_first(season))*ORIGINAL_TAB_SIZE;
+    for (int i = 0; i < ORIGINAL_TAB_SIZE && from+i < page->count; ++i) {
+        int row = i/4*4, cards = page->count-from-row;
+        Rectangle c = first;
+        c.x += (i-row+(cards < 4 ? (4-cards)*.5f : 0))*stride_x;
+        c.y += i/4*stride_y;
+        build_card(ui, c, page->kinds[from+i]);
+    }
+
+    ui_bar_button(ui, UI_BLUE, (Rectangle){146,635,158,50}, "Previous", ACT(ACT_SEASON_SHEET, sheet-1), sheet > 0);
+    ui_bar_button(ui, UI_BLUE, (Rectangle){976,635,158,50}, "Next", ACT(ACT_SEASON_SHEET, sheet+1), sheet < all-1);
+    float width = fminf(238, (660-12.f*(season_count-1))/season_count);
+    for (int i = 0; i < season_count; ++i) {
+        char name[48];
+        int sheets = season_sheets(i);
+        if (i == season && sheets > 1)
+            snprintf(name, sizeof name, "%s  %d / %d", season_pages[i].name, sheet-season_first(i)+1, sheets);
+        else snprintf(name, sizeof name, "%s", season_pages[i].name);
+        ui_bar_button(ui, i == season ? UI_BLUE : UI_PLANK,
+                      (Rectangle){640+(i-.5f*season_count)*(width+12)+6,635,width,50}, name,
+                      i == season ? ACT(ACT_BLOCK, 0) : ACT(ACT_SEASON_SHEET, season_first(i)), true);
+    }
+}
+
 static void build_panel(Ui *ui)
 {
     const Game *g = ui->game;
     int tab = g->tab < 0 ? 0 : g->tab >= TAB_COUNT ? TAB_COUNT - 1 : g->tab;
     bool decor = tab == DECOR_TAB || tab == LANDMARKS_TAB || tab == BEACH_TAB;
-    Rectangle r = {120, 72, 1040, decor ? 630 : 610};
+    bool paged = decor || tab == SEASONS_TAB;
+    Rectangle r = {120, 72, 1040, paged ? 630 : 610};
     ui_block(ui, r);
     panel_frame(ui, r, "Build", true);
 
-    // Keep the five main tabs fixed; extra decor pages live below the cards.
-    const int main_tabs = NIGHT_TAB + 1;
-    float tw = 178, gap = 14, x0 = 640 - (main_tabs * tw + (main_tabs - 1) * gap) / 2;
-    for (int i = 0; i < main_tabs; i++) {
-        Rectangle t = {x0 + i * (tw + gap), 132, tw, 58};
+    // Keep the six main tabs fixed; extra decor pages and sheets live below the cards.
+    enum { MAIN_TABS = NIGHT_TAB + 2 };
+    float tw = 146, gap = 14, x0 = 640 - (MAIN_TABS * tw + (MAIN_TABS - 1) * gap) / 2;
+    for (int j = 0; j < MAIN_TABS; j++) {
+        int i = j <= NIGHT_TAB ? j : SEASONS_TAB;
+        Rectangle t = {x0 + j * (tw + gap), 132, tw, 58};
         const char *name = tab_names[i] ? tab_names[i] : "";
         if (i == tab || (i == DECOR_TAB && decor)) {
             ui_block(ui, t);
@@ -423,7 +457,7 @@ static void build_panel(Ui *ui)
 
     // The Homes page has five cards along the bottom, within the same inset.
     float cw = 222, ch = 196, cg = 20, rg = 18;
-    float gx = 640 - (4 * cw + 3 * cg) / 2, gy = decor ? 207 : 214;
+    float gx = 640 - (4 * cw + 3 * cg) / 2, gy = paged ? 207 : 214;
     inset(ui, (Rectangle){gx - 14, gy - 12, 4 * cw + 3 * cg + 28, 2 * ch + rg + 30}, (Color){150, 84, 36, 120});
     for (int i = 0; i < TAB_SIZE; i++) {
         int kind = catalog_item(tab,i);
@@ -440,6 +474,7 @@ static void build_panel(Ui *ui)
         if (i >= 4 && tab == BEACH_TAB) c.x += cw + cg;
         build_card(ui, c, kind);
     }
+    if (tab == SEASONS_TAB) season_cards(ui, (Rectangle){gx, gy, cw, ch}, cw + cg, ch + rg);
     if (decor) {
         static const int pages[] = {DECOR_TAB, LANDMARKS_TAB, BEACH_TAB};
         for (int i = 0; i < 3; ++i) {

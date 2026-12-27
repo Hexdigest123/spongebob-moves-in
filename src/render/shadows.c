@@ -9,7 +9,8 @@
 static bool solid(int kind)
 {
     return catalog_rotatable(kind) ||
-           (kind >= WISHING_WELL && kind <= JUKEBOX && kind != GLOVE_BALLOON);
+           (kind >= WISHING_WELL && kind <= JUKEBOX && kind != GLOVE_BALLOON) ||
+           (kind >= CANDY_ARCH && kind <= BOTTLE_SHOOTER);
 }
 
 // Keep the roof line, fins and chimneys in a small soft alpha silhouette.
@@ -35,7 +36,7 @@ static void draw_cast(CastShadow s, const Art *art)
     Texture2D texture = (s.facing & 2) ? art->rear_shadow[s.kind] : art->shadow[s.kind];
     if (!texture.id) return;
     float scale = 88.f/72, height = s.length/catalog[s.kind].anchor;
-    Vector2 pivot = {s.width*scale*.5f,s.length+height*(scale-1)*.5f};
+    Vector2 pivot = {s.width*(foot_across(s.kind,s.facing)+(scale-1)*.5f),s.length+height*(scale-1)*.5f};
     rlPushMatrix();
     rlTranslatef(s.foot.x,s.foot.y,0);
     rlScalef(1,.5f,1);
@@ -89,7 +90,7 @@ static bool standing(const Game *g, const Art *art, HomeView homes, size_t i, Ca
     if (!caster(g,homes,i,&o,&facing) || !solid(o.kind)) return false;
     Rectangle box = object_box(g,art,o,facing);
     float width = box.width*.96f, height = box.height*catalog[o.kind].anchor;
-    Vector2 foot = {box.x+box.width*.5f,box.y+height};
+    Vector2 foot = {box.x+box.width*foot_across(o.kind,facing),box.y+height};
     if (o.kind == ROCK_HOME) {
         // The rock rises but its projected shadow stays on the sand.
         float rise = rock_lift(g)*zoom_scale(g->camera.zoom);

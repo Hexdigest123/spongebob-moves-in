@@ -7,6 +7,7 @@
 #include "render/mood.h"
 #include "render/jellies.h"
 #include "render/encounters.h"
+#include "render/winter.h"
 #include "core/city.h"
 #include "core/housing.h"
 #include "core/branches.h"
@@ -83,7 +84,8 @@ typedef enum {
     ACT_GIFT_EXPANSION, ACT_GIFT_MOVE, ACT_GIFT_PAGE, ACT_FIND_POT, ACT_GARDEN_PAGE,
     ACT_FESTIVAL_ACCEPT, ACT_FESTIVAL_LOG, ACT_FESTIVAL_STOP, ACT_FESTIVAL_CANCEL,
     ACT_FESTIVAL_CLAIM, ACT_FESTIVAL_STORAGE,
-    ACT_PENNANT_MOVE, ACT_PENNANT_STORE, ACT_PENNANT_RESTORE
+    ACT_PENNANT_MOVE, ACT_PENNANT_STORE, ACT_PENNANT_RESTORE,
+    ACT_SEASON_SHEET
 } ActionType;
 enum { CITY_GROWTH, CITY_DEMAND, CITY_SHOPS, CITY_PROJECTS, CITY_TABS, CITY_ROWS = 4 };
 enum { PROJECT_MENU, PROJECT_LOG, PROJECT_CANCEL };
@@ -267,6 +269,7 @@ typedef struct {
     Walker walkers[RESIDENT_COUNT];
     CoinDash coin;
     GaryState gary;
+    Winter winter; // Filled by the winter event, drawn in Story towns only.
     int companion; // Selected leash outing.
     float jelly_side; // Smoothly swing the tethered jellyfish through turns.
     bool jelly_tethered;
@@ -340,6 +343,7 @@ typedef struct {
     int order_quiet; // Live ticks until another finished order may ring.
     Tool tool;
     int tab, selected, moving, hovered; // -1 means no object.
+    int season_sheet; // Open sheet of the Seasons tab.
     Object preview;
     int preview_flipped; // Quarter turns; plain props alternate between 0 and 1.
     Cell hover_cell;
@@ -567,6 +571,13 @@ Rectangle gary_box(const Game *g);
 Vector2 gary_anchor(const Art *art, Rectangle box, bool left);
 void draw_gary(const Art *art, Rectangle box, bool left, Color tint);
 void draw_gary_layer(const Art *art, Rectangle box, bool left, Color tint);
+// Stan and the snow. Pass his box and winter.left to draw_stan().
+Rectangle stan_box(const Game *g);
+void draw_stan(const Art *art, Rectangle box, bool left, Color tint);
+void draw_stan_layer(const Art *art, Rectangle box, bool left, Color tint);
+void draw_bottle(const Game *g, const Art *art, Rectangle shooter, int facing);
+void draw_snow(const Game *g, const Art *art);
+void pose_winter(const Game *g, const Art *art);
 void gary_reset(Game *g);
 void gary_join_walk(Game *g);
 void gary_step(Game *g);

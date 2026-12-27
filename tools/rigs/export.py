@@ -37,13 +37,18 @@ CAST = {
     "toasterbot": ("RobotMinion_S_R", "RobotMinion_S", "RobotMinion_S_IdleDance", "RobotMinion_S_IdleShort"),
     "officer": ("PoliceFish_S", "PoliceFish_Bare", "PoliceFish_S_Cheer", "PoliceFish_S_Eating"),
     "gary": ("Gary_S", "Gary_S", None, None),
+    # The winter event's elf foreman has clip names of his own, listed in export().
+    "stan": ("ChristmasStan", "Stan@", None, None),
     # Boardwalk rides have a single clip, which loops.
     "ferris-wheel": ("FerrisWheel_Bare", "FerrisWheel@anim", None, None),
     "rollercoaster": ("Rollercoaster_Bare", "Rollercoaster@anim", None, None),
+    # Winds up, pumps and fires a bottle. Its first frame is the resting pose.
+    "bottle-shooter": ("XmassListShooter", "XmassShooter_Anim@Take 001", None, None),
 }
-# The rides' meshes use the 2048 px atlas of all buildings. Corner of the
-# 512 px cell in it that is also supplied as a sheet of its own.
-SHEETS = {"ferris-wheel": (0, 256), "rollercoaster": (1024, 1024)}
+# These meshes use the 2048 px atlas of all buildings. Corner and size of the
+# cell in it that is also supplied as a sheet of its own.
+SHEETS = {"ferris-wheel": (0, 256, 512), "rollercoaster": (1024, 1024, 512),
+          "bottle-shooter": (1792, 256, 256)}
 # Some corners of their cards reach into the drawing beside them, which leaves
 # specks in town, and one card cuts off the coaster's lowest outline. Vertex:
 # share of the way to move towards each neighbor, seven texels at the most.
@@ -275,10 +280,18 @@ def export(slug):
     if slug in SHEETS:
         clips = [base]
         skin, = skins
-        skin.uv = (skin.uv*2048 - SHEETS[slug])/512
-        for corner, pulls in TRIMS[slug].items():
+        *corner, size = SHEETS[slug]
+        skin.uv = (skin.uv*2048 - corner)/size
+        if slug == "bottle-shooter":
+            # The bottle leaves the picture of its shooter, so it's drawn separately.
+            flies = skin.ids[skin.faces[:, 0], 0] == skin.bones.index("BN_BOTTLE")
+            skin.faces = np.concatenate([skin.faces[~flies], skin.faces[flies]])
+            body -= int(flies.sum())
+        for corner, pulls in TRIMS.get(slug, {}).items():
             for part in (skin.uv, skin.local):
                 part[corner] += sum(share*(part[k] - part[corner]) for k, share in pulls.items())
+    elif slug == "stan":
+        clips = [base+name for name in ("idle", "walk", "cheer", "wish", "eating", "deny")]
     elif slug == "krabs":
         effect("Cash", "MrKrabs_S_CountMoney", action, "MrKrabs_S_CountMoney@Walk")
     elif slug in ("squidward", "squilliam", "plankton"):

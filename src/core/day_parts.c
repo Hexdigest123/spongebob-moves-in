@@ -11,6 +11,7 @@
 #include "core/day_codec.h"
 #include "core/outfits.h"
 #include "core/prizes.h"
+#include "core/season.h"
 #include <limits.h>
 #include <string.h>
 
@@ -117,6 +118,50 @@ static bool read_prizes(FirstDay *day, const uint8_t *data, size_t size)
     return prize_count(day, -1) == (int)count;
 }
 
+// SEAS: signed LE32 fields. The event, the date its window opened, over, currency, claimed
+// rewards, goal, told, progress, the building's placed, x, y, loaded and loading, then task,
+// phase and ticks of every job. After them one mask of owed rewards per event, up to the
+// last that isn't zero. So a new event with a mask of its own needs no new layout.
+enum { SEASON_FIELDS = 13 + 3 * SEASON_HANDS };
+
+static void season_fields(Season *s, int *fields[SEASON_FIELDS])
+{
+    int *own[] = {&s->id, &s->opened, &s->over, &s->count, &s->claimed, &s->goal, &s->told, &s->done,
+                  &s->placed, &s->x, &s->y, &s->loaded, &s->loading};
+    _Static_assert(sizeof own / sizeof *own + 3 * SEASON_HANDS == SEASON_FIELDS, "List every field");
+    int n = 0;
+    for (; n < SEASON_FIELDS - 3 * SEASON_HANDS; ++n) fields[n] = own[n];
+    for (int i = 0; i < SEASON_HANDS; ++i) {
+        fields[n++] = &s->jobs[i].task;
+        fields[n++] = &s->jobs[i].job.phase;
+        fields[n++] = &s->jobs[i].job.ticks;
+    }
+}
+
+static size_t write_season(const FirstDay *day, uint8_t *data)
+{
+    if (day->season.id == NO_SEASON) return 0;
+    Season s = day->season;
+    int *fields[SEASON_FIELDS], masks = SEASON_COUNT;
+    season_fields(&s, fields);
+    for (int i = 0; i < SEASON_FIELDS; ++i) put32(data + 4 * i, (uint32_t)*fields[i]);
+    while (masks > 1 && !s.owed[masks - 1]) --masks;
+    for (int i = 1; i < masks; ++i) put32(data + 4 * (SEASON_FIELDS + i - 1), s.owed[i]);
+    return 4 * (size_t)(SEASON_FIELDS + masks - 1);
+}
+
+static bool read_season(FirstDay *day, const uint8_t *data, size_t size)
+{
+    size_t words = size / 4;
+    if (size % 4 || words < SEASON_FIELDS || words >= SEASON_FIELDS + SEASON_COUNT) return false;
+    int *fields[SEASON_FIELDS];
+    season_fields(&day->season, fields);
+    for (int i = 0; i < SEASON_FIELDS; ++i) *fields[i] = get_int(data + 4 * i);
+    for (size_t i = SEASON_FIELDS; i < words; ++i) day->season.owed[i - SEASON_FIELDS + 1] = get32(data + 4 * i);
+    if (words > SEASON_FIELDS && !get32(data + size - 4)) return false;
+    return day->season.id != NO_SEASON;
+}
+
 typedef struct {
     char tag[5];
     // Returns the number of bytes, or zero when there's nothing to keep.
@@ -128,11 +173,12 @@ typedef struct {
 static const DayPart parts[] = {
     {"OUTF", write_outfits, read_outfits},
     {"CRIT", write_critic, read_critic},
-    {"PRIZ", write_prizes, read_prizes}
+    {"PRIZ", write_prizes, read_prizes},
+    {"SEAS", write_season, read_season}
 };
 enum { PART_COUNT = (int)(sizeof parts / sizeof *parts) };
-_Static_assert(IMAGE_AT + 4 + PART_COUNT * PART_HEADER + OUTFITS_BYTES + CRITIC_BYTES + PRIZES_BYTES + 4 <= DAY_PART_BYTES,
-               "Make room for every part");
+_Static_assert(IMAGE_AT + 4 + PART_COUNT * PART_HEADER + OUTFITS_BYTES + CRITIC_BYTES + PRIZES_BYTES +
+               4 * (SEASON_FIELDS + SEASON_KINDS) + 4 <= DAY_PART_BYTES, "Make room for every part");
 
 /* ---- the wrapper ---------------------------------------------------------- */
 

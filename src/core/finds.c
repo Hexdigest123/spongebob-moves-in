@@ -1,6 +1,7 @@
 #include "core/city.h"
 #include "core/level.h"
 #include "core/scenery.h"
+#include "core/season.h"
 
 #include <limits.h>
 #include <stdlib.h>
@@ -195,6 +196,7 @@ bool day_find_claim(FirstDay *day, int kind, GroundFind *paid)
     } else {
         if (f->driftwood > INT_MAX-item.amount) return false;
         f->driftwood += item.amount;
+        season_wood(day,item.amount);
     }
     f->item[kind] = (GroundFind){.ticks=interval(f,kind)};
     if (paid) *paid = item;

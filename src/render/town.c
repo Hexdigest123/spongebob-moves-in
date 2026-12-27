@@ -51,8 +51,8 @@ static Placement place_object(const Game *game, const Art *art, Object obj, int 
     // straight street or turn a corner by flipping the next length.
     if (obj.kind == FESTIVAL_PENNANTS)
         p.ground = cell_screen(game->camera,obj.x-((flipped & 1) ? .5 : 0),obj.y-((flipped & 1) ? 0 : .5));
-    p.dst = (Rectangle){ p.ground.x - width / 2.0f, p.ground.y - catalog[obj.kind].anchor * height,
-                         width, height };
+    p.dst = (Rectangle){ p.ground.x - width * foot_across(obj.kind,flipped),
+                         p.ground.y - catalog[obj.kind].anchor * height, width, height };
     if (obj.kind == ROCK_HOME)
         p.dst.y -= rock_lift(game)*zoom_scale(game->camera.zoom);
     if (obj.kind == GLOVE_BALLOON) {
@@ -1067,12 +1067,35 @@ static void resident_pose(const Game *g, const Art *art, int who, Rectangle box,
         draw_companion(g,art,box);
 }
 
-static void residents(const Game *game, const Art *art, float depth, bool drawn[RESIDENT_COUNT+1])
+// The visitor of the winter event stands in the same order as Gary.
+static void foreman(const Game *g, const Art *art)
+{
+    Rectangle box = stan_box(g);
+    float z = zoom_scale(g->camera.zoom);
+    draw_shadow((Vector2){box.x+box.width*.5f,box.y+box.height},box.width,.47f,1);
+    if (hover_actor(g,box) && g->drag_food < 0) {
+        const Shader *shader = silhouette_shader();
+        if (shader) BeginShaderMode(*shader);
+        for (int i = 0; i < 8; ++i) {
+            Rectangle edge = box;
+            edge.x += cosf(i*PI/4)*2.5f*z;
+            edge.y += sinf(i*PI/4)*2.5f*z;
+            draw_stan_layer(art,edge,g->winter.left,HL_GOLD);
+        }
+        if (shader) EndShaderMode();
+    }
+    draw_stan(art,box,g->winter.left,WHITE);
+}
+
+// Those who walk the street and aren't residents.
+enum { GARY = RESIDENT_COUNT, STAN, WALKERS };
+
+static void residents(const Game *game, const Art *art, float depth, bool drawn[WALKERS])
 {
     if (game->mode != STORY) return;
     // Two pedestrians passing on different sides of a street can both
     // fall between the same buildings. Paint the more distant one first.
-    for (int pass = 0; pass <= RESIDENT_COUNT; ++pass) {
+    for (int pass = 0; pass < WALKERS; ++pass) {
         int who = -1;
         float nearest = INFINITY;
         for (int i = 0; i < RESIDENT_COUNT; ++i) {
@@ -1086,14 +1109,24 @@ static void residents(const Game *game, const Art *art, float depth, bool drawn[
                 who = i;
             }
         }
-        if (!drawn[RESIDENT_COUNT] && game->gary.visible && !game->gary.transfer &&
+        const Winter *event = &game->winter;
+        bool stan = !drawn[STAN] && event->visitor && event->position.x+event->position.y <= nearest;
+        if (stan) nearest = event->position.x+event->position.y;
+        if (!drawn[GARY] && game->gary.visible && !game->gary.transfer &&
             game->gary.position.x+game->gary.position.y <= nearest) {
             Rectangle box = gary_box(game);
             if (box.y+box.height > depth) break;
-            drawn[RESIDENT_COUNT] = true;
+            drawn[GARY] = true;
             snail(game,art);
             if (drawn[SPONGEBOB] && game->day.leash.kind == LEASH_GARY)
                 draw_companion(game,art,resident_box(game,SPONGEBOB));
+            continue;
+        }
+        if (stan) {
+            Rectangle box = stan_box(game);
+            if (box.y+box.height > depth) break;
+            drawn[STAN] = true;
+            foreman(game,art);
             continue;
         }
         if (who < 0) break;
@@ -1132,14 +1165,14 @@ static void residents(const Game *game, const Art *art, float depth, bool drawn[
             float air = fmaxf(0,(ground.y-feet.y)/box.height);
             draw_shadow(ground,box.width,.47f,fmaxf(.28f,1-.55f*air));
         } else draw_shadow(feet, box.width, .47f, opacity);
-        resident_pose(game,art,who,box,opacity,doorway,drawn[RESIDENT_COUNT]);
+        resident_pose(game,art,who,box,opacity,doorway,drawn[GARY]);
     }
 }
 
 static bool interactive(int kind)
 {
     // The Sandbox catalog omits Story-only homes, businesses, travel signs and prizes.
-    if (catalog_placeable(kind) || orchard_kind(kind) || prize_kind(kind)) return true;
+    if (catalog_placeable(kind) || orchard_kind(kind) || prize_kind(kind) || kind == BOTTLE_SHOOTER) return true;
     for (int lot = 0; lot < LOT_COUNT; ++lot)
         if (lot_kinds[lot] == kind) return true;
     return false;
@@ -1425,6 +1458,10 @@ void draw_light_blockers(const Game *g, const Art *art, Rectangle box, int index
         Rectangle pet = gary_box(g);
         if (pet.y+pet.height > base) draw_gary_layer(art,pet,g->gary.left,WHITE);
     }
+    if (g->mode == STORY && g->winter.visitor) {
+        Rectangle stan = stan_box(g);
+        if (stan.y+stan.height > base) draw_stan_layer(art,stan,g->winter.left,WHITE);
+    }
     mask_performers(g,art,base);
     // Lighting changes color only; the depth cutout needs just the alpha.
     Vector2 sign;
@@ -1554,7 +1591,7 @@ void draw_town(const Game *game, const Art *art)
             draw_facing(art->rock_sand,town->flipped[index] & 1,base,fade(WHITE,.65f));
     }
 
-    bool drawn[RESIDENT_COUNT+1] = {false};
+    bool drawn[WALKERS] = {false};
     Vector2 sign;
     bool sign_pending = quiet_sign_base(game,&sign);
     const Strip strip = boardwalk_state(game);
@@ -1599,6 +1636,8 @@ void draw_town(const Game *game, const Art *art)
         bool lesson = driving(game,o.kind) ||
                       (o.kind == MUSEUM && game->mode == STORY &&
                        game->day.school.kind == FIELD_TRIP && game->day.school.travel > 0);
+        bool flying = o.kind == BOTTLE_SHOOTER && game->mode == STORY && game->winter.flight && index != game->moving;
+        if (flying) draw_bottle(game,art,p.dst,flipped); // It leaves from behind the rim of the tube.
         if (!on_screen(p.dst,lesson ? 280*scale : o.kind == GOO_SIGN ? 110*scale : 16.0f)) continue;
 
         if (interactive(o.kind) && index != game->moving) {
@@ -1675,6 +1714,7 @@ void draw_town(const Game *game, const Art *art)
         draw_course(game,game->preview,campus_size(game,game->preview,game->preview_flipped),
                     game->preview_flipped,true);
     draw_scene_lighting(game,art,homes);
+    draw_snow(game,art); // Below bubbles, coins and markers, so it never hides one.
     draw_encounters(game,art);
     draw_rents(game,art,homes);
     free_home_view(homes);
@@ -1775,6 +1815,10 @@ static bool walker_in_front(const Game *g, Vector2 point, float base)
     if (g->gary.visible) {
         Rectangle b = gary_box(g);
         if ((g->gary.transfer || b.y+b.height > base) && CheckCollisionPointRec(point,b)) return true;
+    }
+    if (g->mode == STORY && g->winter.visitor) {
+        Rectangle b = stan_box(g);
+        if (b.y+b.height > base && CheckCollisionPointRec(point,b)) return true;
     }
     for (int i = 0; i < RESIDENT_COUNT; ++i) {
         if (!resident_available(g,i)) continue;

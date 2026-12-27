@@ -775,6 +775,12 @@ void editor_action(Game *game, Action action)
             game->cue = CUE_TAP;
         }
         break;
+    case ACT_SEASON_SHEET:
+        if (action.value >= 0 && action.value < season_first(season_count)) {
+            game->season_sheet = action.value;
+            game->cue = CUE_TAP;
+        }
+        break;
     case ACT_PICK:
         if (!catalog_placeable(action.value)) break;
         enter_tool(game, PLACE);

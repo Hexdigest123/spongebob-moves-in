@@ -501,6 +501,12 @@ static void load_expressions(Art *art, LoadReport *report)
     }
 }
 
+static void free_texture(Texture2D *tex)
+{
+    if (tex->id != 0) UnloadTexture(*tex);
+    *tex = (Texture2D){ 0 };
+}
+
 // The supplied RobotMinion materials use Custom/AlphaColoring: only the
 // casing is marked with alpha < .95. The chassis and magnet retain their
 // painted colors. Bake the three materials once, before mip generation.
@@ -601,6 +607,14 @@ static void load_cast(Art *art, LoadReport *report)
     load_officers(cast,report);
     load_texture(&cast->gary_skin,NULL,"characters/gary/obb/parts/Gary_Body.png",false,report);
     load_texture(&art->gary_portrait,NULL,"characters/gary/portraits/Gary_Portrait.png",false,report);
+    load_texture(&cast->stan_skin,NULL,"characters/stan/obb/parts/ChristmasStan.png",false,report);
+    load_texture(&art->stan_portrait,NULL,"characters/stan/obb/portraits/StanPortrait.png",false,report);
+    load_texture(&art->stan_figure,NULL,"characters/stan/obb/portraits/Stan_Dialog_Origin.png",false,report);
+    load_texture(&art->flake,NULL,"shared/effects/FX_snow_flake.png",false,report);
+    load_texture(&cast->shooter_skin,NULL,"shared/obb/events/XmasListShooter.png",false,report);
+    // The posed shooter is the picture of its kind from here on. The cast owns it.
+    free_texture(&art->objects[BOTTLE_SHOOTER]);
+    art->objects[BOTTLE_SHOOTER] = cast->shooter_sheet.texture;
     load_texture(&cast->gloves,NULL,"characters/sandy/props/Sandy_Prop.png",false,report);
     load_texture(&cast->wand,NULL,"characters/spongebob/obb/props/Spongebob_T3.png",false,report);
     load_texture(&cast->money,NULL,"characters/mr-krabs/obb/props/MrKrabs_Prop.png",false,report);
@@ -807,12 +821,6 @@ bool art_load(Art *art)
     return true;
 }
 
-static void free_texture(Texture2D *tex)
-{
-    if (tex->id != 0) UnloadTexture(*tex);
-    *tex = (Texture2D){ 0 };
-}
-
 bool art_sync_civilians(Art *art, const City *city, bool preview)
 {
     bool needed[STREET_SHEET_COUNT] = {false};
@@ -903,7 +911,12 @@ void art_unload(Art *art)
         art->site_rear_masks[i] = (Image){0};
     }
     free_texture(&art->gary_portrait);
+    free_texture(&art->stan_portrait);
+    free_texture(&art->stan_figure);
+    free_texture(&art->flake);
     if (art->cast) {
+        if (art->objects[BOTTLE_SHOOTER].id == art->cast->shooter_sheet.texture.id)
+            art->objects[BOTTLE_SHOOTER] = (Texture2D){0};
         cast_free(art->cast);
         free(art->cast);
         art->cast = NULL;
