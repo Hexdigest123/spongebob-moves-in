@@ -81,6 +81,7 @@ typedef struct {
     bool rent;            // The building pays load_reward but no currency, and is empty at first.
     int gift, gift_count, gift_seconds; // BOUQUET or CAPSIZE, the currency for giving one away, and the pause after it
     bool fixed_site;      // The Story site cannot turn even if its Sandbox counterpart can.
+    bool mandatory_story; // No skipped goals: every past task was collected and every total reached.
 } SeasonDef;
 extern const SeasonDef season_defs[SEASON_COUNT];
 enum { SEASON_TOP = 10000 }; // The counter stops here, as supplied.

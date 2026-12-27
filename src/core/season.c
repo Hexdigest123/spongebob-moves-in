@@ -250,14 +250,23 @@ int season_progress(const FirstDay *day, int *total)
     return goal ? goal_progress(goal,day) : 0;
 }
 
-int season_missing(const FirstDay *day)
+static int missing_worker(const FirstDay *day, const SeasonGoal *goal)
 {
-    const SeasonGoal *goal = season_goal(day);
     for (int i = 0; goal && i < GOAL_JOBS && goal->tasks[i]; ++i) {
         int who = season_def(day)->tasks[goal->tasks[i]-1].who;
         if (!day_present(day,who)) return who;
     }
     return -1;
+}
+
+int season_missing(const FirstDay *day)
+{
+    return missing_worker(day,season_goal(day));
+}
+
+static bool scene_ready(const FirstDay *day, const SeasonGoal *goal)
+{
+    return fits(day,goal) && missing_worker(day,goal) < 0;
 }
 
 bool season_untold(const FirstDay *day)
@@ -358,7 +367,7 @@ bool season_task_open(const FirstDay *day, int task)
     // The scene that opens a goal also opens the jobs that come with it.
     if (t->opens) return s->goal > t->opens || (s->goal == t->opens && s->told);
     int bit = goal_bit(day,task);
-    return s->told && bit && !(s->done & bit);
+    return s->told && bit && !(s->done & bit) && scene_ready(day,&season_def(day)->goals[s->goal]);
 }
 
 int season_free_places(const FirstDay *day)
@@ -550,6 +559,31 @@ int season_coins(const FirstDay *day, int reward)
 
 /* ---- checks --------------------------------------------------------------- */
 
+// February has no skippable goals. Count only collected jobs, in story order:
+// pickups after a threshold add to that minimum. Gifts and shifts can add more.
+static bool mandatory_progress(const FirstDay *day, const SeasonDef *def)
+{
+    const Season *s = &day->season;
+    int minimum = 0;
+    for (int i = 0; i <= s->goal && i < def->goal_count; ++i) {
+        const SeasonGoal *goal = &def->goals[i];
+        bool past = i < s->goal;
+        // After removal, told is the farewell, even if the story was waiting.
+        if ((past || s->done || (!s->over && s->told)) && !scene_ready(day,goal)) return false;
+        if (goal->type == GOAL_TASKS) {
+            for (int j = 0; j < GOAL_JOBS && goal->tasks[j]; ++j)
+                if (past || (s->done & (1 << j)))
+                    minimum += def->tasks[goal->tasks[j]-1].count;
+        } else if (goal->type == GOAL_TOTAL) {
+            if (past && goal->amount > minimum) minimum = goal->amount;
+            // An unpaid reward can hold progress here. A free gate advances immediately.
+            if (!past && s->told && !s->over && s->count >= goal->amount &&
+                !goal->reward.coins && !goal->reward.xp && !goal->reward.jelly) return false;
+        }
+    }
+    return s->count >= (minimum < SEASON_TOP ? minimum : SEASON_TOP);
+}
+
 static bool jobs_valid(const FirstDay *day, const SeasonDef *def)
 {
     const Season *s = &day->season;
@@ -562,12 +596,15 @@ static bool jobs_valid(const FirstDay *day, const SeasonDef *def)
         }
         const SeasonTask *task = task_of(day,i);
         if (!task || slot_of(day,task->who) != i || !day_present(day,task->who) || !stands(day,task->place) ||
-            day->work[task->who].phase != WORK_IDLE) return false;
+            day->work[task->who].phase != WORK_IDLE ||
+            (task->who == GENE && day->critic.phase) ||
+            (task->who == PLANKTON && day->lab_ticks > 0)) return false;
         if (hand.job.phase == WORK_READY ? hand.job.ticks != 0 :
             hand.job.phase != (task->indoors ? WORK_INSIDE : WORK_OUTSIDE) || s->over ||
             hand.job.ticks <= 0 || hand.job.ticks > task->seconds*SIM_HZ) return false;
         int bit = goal_bit(day,hand.task-1);
         if (task->opens ? s->goal < task->opens : !bit || (s->done & bit)) return false;
+        if (s->over && !task->opens && !scene_ready(day,&def->goals[s->goal])) return false;
         if (!s->over && !season_task_open(day,hand.task-1)) return false;
         if (task->opens && task->place == AT_EVENT) ++shifts;
     }
@@ -618,9 +655,15 @@ bool season_valid(const FirstDay *day)
     if (s->placed != (!s->over && s->goal > site)) return false;
     if (s->facing && (!s->placed || s->facing < 0 || s->facing >= day_facings(day,def->prop))) return false;
     // Finishing removes the building but leaves both the goal and its turn recorded.
-    if (partner(s->id) && ((day->season_kept.held >> s->id) & 1u) != (!def->prop || s->goal > site)) return false;
+    int other = partner(s->id);
+    if (other) {
+        bool taken = !def->prop || s->goal > site;
+        if (((day->season_kept.held >> s->id) & 1u) != taken) return false;
+        // The second event can open only after the first took a turn.
+        if (!taken && other < s->id && !((day->season_kept.held >> other) & 1u)) return false;
+    }
     if (!s->placed ? s->x || s->y || s->loaded || s->loading :
         s->loaded < 0 || s->loaded > def->load_limit || s->loading < 0 || s->loading > load_ticks(def) ||
         (s->loaded == def->load_limit) != !s->loading) return false;
-    return jobs_valid(day,def);
+    return (!def->mandatory_story || mandatory_progress(day,def)) && jobs_valid(day,def);
 }

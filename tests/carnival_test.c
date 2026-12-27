@@ -91,6 +91,52 @@ static void reload(void)
     CHECK(day_town(&day,&town));
 }
 
+// Mutate an otherwise playable BBF1 and repair the checksum. The last part in
+// these fixtures is CARN; removing it models the missing first February turn.
+static void put32(uint8_t *p, uint32_t v)
+{
+    for (int i = 0; i < 4; ++i) p[i] = (uint8_t)(v >> (8*i));
+}
+
+static uint32_t get32(const uint8_t *p)
+{
+    uint32_t v = 0;
+    for (int i = 0; i < 4; ++i) v |= (uint32_t)p[i] << (8*i);
+    return v;
+}
+
+enum { DROP_TURN = -1, HEARTS = 3, GOAL = 5, TOLD = 6, JOB = 13 };
+
+static void reject_change(int field, int value)
+{
+    static uint8_t bytes[DAY_SAVE_BYTES];
+    size_t n = day_encode(&day,bytes);
+    CHECK(n && !memcmp(bytes,"BBF1",4));
+    size_t count = 8+get32(bytes+4);
+    if (field == DROP_TURN) {
+        CHECK(n > 24 && !memcmp(bytes+n-24,"CARN",4));
+        put32(bytes+count,get32(bytes+count)-1);
+        n -= 20;
+    } else {
+        size_t at = count+4;
+        while (at+8 < n && memcmp(bytes+at,"SEAS",4))
+            at += 8+get32(bytes+at+4);
+        CHECK(at+8+4*(field+(field == JOB ? 3 : 1)) <= n-4);
+        uint8_t *p = bytes+at+8+4*field;
+        put32(p,value);
+        if (field == JOB) {
+            const SeasonTask *t = &season_def(&day)->tasks[value-1];
+            put32(p+4,WORK_INSIDE);
+            put32(p+8,t->seconds*SIM_HZ);
+        }
+    }
+    uint32_t hash = 2166136261u;
+    for (size_t i = 0; i < n-4; ++i) hash = (hash^bytes[i])*16777619u;
+    put32(bytes+n-4,hash);
+    FirstDay before = day;
+    CHECK(!day_decode(&day,bytes,n) && !memcmp(&day,&before,sizeof day));
+}
+
 static void start(int date, int id)
 {
     CHECK(season_date(&day,date) == SEASON_STARTED && day.season.id == id);
@@ -171,8 +217,10 @@ static void opening(void)
     CHECK(!outfit_owned(&day,OUTFIT_CUPID) && task(PATRICK,4,false) < 0);
     scene(TRY);
     work(PATRICK,4,AT_EVENT,65,0,14);
+    reject_change(HEARTS,64);
     CHECK(!outfit_owned(&day,OUTFIT_CUPID) && !season_can_claim(&day,0));
     work(SPONGEBOB,4,AT_EVENT,65,0,14);
+    reject_change(HEARTS,129);
     CHECK(outfit_owned(&day,OUTFIT_CUPID) && outfit_worn(&day,SPONGEBOB) == -1 && day.season.count == 130);
     scene(BOOTH);
     if (day.season.goal == BOOTH) {
@@ -218,9 +266,12 @@ static void story(void)
     small();
     grow(-1);
     opening();
+    reject_change(HEARTS,600); // Already told, no payment can hold this gate open.
     total(FIRST,600);
     scene(UPGRADE);
     work(PLANKTON,2,WORKSHOP_LOT+1,0,50,11);
+    reject_change(HEARTS,599);
+    reject_change(GOAL,END);
     scene(BOTS);
     day.visits[KRABS] = day.visits[DAVE] = 0; // Finish rent trips.
     CHECK(season_task_start(&day,task(KRABS,75,true)) && season_task_start(&day,task(DAVE,75,true)));
@@ -234,8 +285,10 @@ static void story(void)
     work(BOT_GREEN,2,0,0,50,11);
     scene(KNOTS);
     work(PATRICK,24,AT_EVENT,120,0,30);
+    reject_change(HEARTS,719);
     scene(GIRDERS);
     work(SPONGEBOB,24,AT_EVENT,120,0,30);
+    reject_change(HEARTS,839);
     scene(WATCH);
     work(SPONGEBOB,24,0,0,120,30);
     CHECK(!season_free_places(&day) && season_task_claim(&day,DAVE,NULL) && season_task_claim(&day,KRABS,NULL));
@@ -243,10 +296,12 @@ static void story(void)
     work(PATRICK,6,CHUM_LOT+1,0,70,18);
     scene(BETTER);
     total(BETTER,1500);
+    reject_change(HEARTS,1499);
     scene(STAR_TV);
     work(PATRICK,24,0,0,120,30);
     scene(EXTRA);
     total(EXTRA,2700);
+    reject_change(HEARTS,2699);
     scene(KLONE);
     CHECK(season_goal(&day)->building == CHUM_LOT+1 && !season_goal(&day)->tasks[0]);
     season_treat(&day,BURGER);
@@ -257,6 +312,7 @@ static void story(void)
     CHECK(day_collect(&day,slot) && !day_collect(&day,slot));
     scene(ALL);
     total(ALL,5000);
+    reject_change(HEARTS,4999);
     CHECK(day.season.goal == END && !season_goal(&day) && outfit_owned(&day,OUTFIT_CUPID));
     CHECK(season_date(&day,MARCH) == SEASON_ENDED && season_untold(&day));
     season_told(&day);
@@ -278,12 +334,24 @@ static void waiting(void)
         opening();
         total(FIRST,600);
         CHECK(season_waiting(&day) && !season_goal(&day) && !season_untold(&day));
+        reject_change(TOLD,1);
+        reject_change(GOAL,BOTS);
+        day.season.told = 1;
+        int upgrade = season_def(&day)->goals[UPGRADE].tasks[0]-1;
+        CHECK(!season_task_open(&day,upgrade) && !season_task_start(&day,upgrade));
+        day.season.told = 0;
         CHECK(!strcmp(season_def(&day)->aim,season_def(&day)->goals[ALL].name));
         day.visits[KRABS] = 0;
         CHECK(season_task_start(&day,task(KRABS,75,true)));
         season_earn(&day,4400);
         CHECK(season_claim(&day,12) && prize_count(&day,HEART_COASTER) == 1);
         reload();
+        reject_change(GOAL,END); // Enough Hearts, but the cast never arrived.
+        FirstDay farewell = day;
+        CHECK(season_date(&farewell,MARCH) == SEASON_ENDED);
+        season_told(&farewell);
+        CHECK(farewell.season.told && day_valid(&farewell));
+        CHECK(season_task_claim(&farewell,KRABS,NULL) && day_valid(&farewell));
         if (absent[i] == CHUM_BUCKET) continue;
         add(absent[i]);
         scene(UPGRADE);
@@ -439,8 +507,11 @@ static void turns(void)
     reload();
     CHECK(season_date(&day,20300107) == SEASON_ENDED);
     CHECK(season_date(&day,20300228) == SEASON_STARTED && day.season.id == 4);
+    reload();
+    reject_change(DROP_TURN,0);
     CHECK(season_date(&day,20300301) == SEASON_ENDED && day.season_kept.held == 1u<<3);
     reload();
+    reject_change(DROP_TURN,0);
     start(20310201,4);
     CHECK(season_days_left(&day,20310228) == 1 && season_date(&day,20310228) == SEASON_SAME);
     CHECK(season_date(&day,20310301) == SEASON_ENDED && season_date(&day,20310201) == SEASON_SAME);
@@ -460,6 +531,7 @@ static void sweethearts(void)
     CHECK(season_def(&day)->goal_count == 2 && season_def(&day)->task_count == 63 && season_free_places(&day) == 3);
     CHECK(season_days_left(&day,NEXT_FEB) == 29 && task(KRABS,75,true) < 0);
     scene(1);
+    reject_change(GOAL,2);
     track(price,kind,LIST(price));
     CHECK(day.season.goal == 2 && !season_goal(&day) && prize_count(&day,-1) == 13);
     CHECK(day.season_kept.rides == (WHEEL|FIST) && season_date(&day,20280229) == SEASON_SAME);
@@ -720,6 +792,46 @@ static void damaged(bool second)
     CHECK(!season_valid(&bad));
 }
 
+static void assignments(void)
+{
+    small();
+    grow(-1);
+    add(CINEMA);
+    CHECK(day_welcome_gene(&day));
+    opening();
+    int shift = task(GENE,45,true);
+    CHECK(shift >= 0);
+    day.visits[GENE] = 0;
+    CHECK(day_critic_start(&day) && !season_task_start(&day,shift));
+    reload();
+    reject_change(JOB,shift+1);
+    CHECK(day_critic_arrive(&day) && day_critic_step(&day,CRITIC_LOOK_TICKS,false,false));
+    CHECK(day_work_enter(&day,GENE) && day_critic_step(&day,CRITIC_TICKS,false,false));
+    CHECK(day_critic_step(&day,CRITIC_LEAVE_TICKS,false,false) && day.critic.phase == CRITIC_READY);
+    reject_change(JOB,shift+1);
+    CHECK(day_critic_claim(&day,NULL) && season_task_start(&day,shift));
+    reload();
+    CHECK(season_run(&day,45*MINUTE) && season_task_claim(&day,GENE,NULL));
+
+    total(FIRST,600);
+    scene(UPGRADE);
+    int upgrade = task(PLANKTON,2,false);
+    day.visits[PLANKTON] = 0;
+    CHECK(upgrade >= 0 && day_lab_start(&day) && !season_task_start(&day,upgrade));
+    reload();
+    reject_change(JOB,upgrade+1);
+    day_advance(&day,LAB_TICKS,false);
+    day.visits[PLANKTON] = 0;
+    CHECK(day.lab_ticks == -1 && season_task_start(&day,upgrade));
+    reload();
+    CHECK(day_lab_claim(&day,NULL) && !day_lab_claim(&day,NULL));
+    CHECK(season_date(&day,MARCH) == SEASON_ENDED);
+    reload();
+    CHECK(season_task_claim(&day,PLANKTON,NULL) && !season_task_claim(&day,PLANKTON,NULL));
+    CHECK(day.season.goal == BOTS);
+    reload();
+}
+
 static unsigned seed = 307;
 static int pick(int n)
 {
@@ -779,6 +891,7 @@ int main(void)
     slots(true);
     damaged(false);
     damaged(true);
+    assignments();
     for (int i = 0; i < 5; ++i) {
         small();
         if (i & 1) grow(-1);

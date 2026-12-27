@@ -169,6 +169,7 @@ const SeasonDef season_defs[SEASON_COUNT] = {
         .opens = 201, .closes = 229, .resident = PATRICK, .turns = SEASON_SWEETHEARTS,
         .tasks = carnival_tasks, .goals = carnival_goals, .rewards = carnival_rewards,
         .task_count = LIST(carnival_tasks), .goal_count = LIST(carnival_goals), .reward_count = LIST(carnival_rewards),
+        .mandatory_story = true,
         .prop = FUN_FACTORY, .places = 2, .rent = true, .load_seconds = 75*60, .load_limit = 1, .load_reward = {75,4,0},
         .gift = BOUQUET, .gift_count = 15, .gift_seconds = 8*3600,
         .treats = {[CHUM_BURGER]=true} // Quest 3134: replace with Krabby Klone when joining dishes (66e347d).
@@ -179,6 +180,7 @@ const SeasonDef season_defs[SEASON_COUNT] = {
         .tasks = sweethearts_tasks, .goals = sweethearts_goals, .rewards = sweethearts_rewards,
         .task_count = LIST(sweethearts_tasks), .goal_count = LIST(sweethearts_goals),
         .reward_count = LIST(sweethearts_rewards),
+        .mandatory_story = true,
         .prop = FUN_FACTORY, .places = 3, .rent = true, .load_seconds = 75*60, .load_limit = 1, .load_reward = {75,4,0},
         .gift = BOUQUET, .gift_count = 15, .gift_seconds = 8*3600
     }
