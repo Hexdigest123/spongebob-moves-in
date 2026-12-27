@@ -5,7 +5,10 @@
 
 #include "core/city.h"
 #include "core/day_codec.h"
+#include "core/elapsed.h"
 #include "core/level.h"
+#include "core/outfits.h"
+#include "core/prizes.h"
 #include "core/save_file.h"
 
 #include <errno.h>
@@ -38,8 +41,11 @@
     exit(EXIT_FAILURE); \
 } } while (0)
 
+// As in prizes_test.c: no event currently grants these decorations.
+const bool prize_kinds[MAX_KINDS] = {[BENCH] = true, [MAILBOX] = true};
+
 typedef struct {
-    unsigned char bytes[8192];
+    unsigned char bytes[DAY_SAVE_BYTES + 1024]; // Also fits the first City parcel.
     size_t size;
 } Image;
 
@@ -623,6 +629,82 @@ static void newer_files(void)
     write_file(legacy.path, &legacy.committed, legacy.committed.size);
 }
 
+// Exercise the selector and both writers with a full PRIZ list behind OUTF,
+// TUXE and CRIT. An appended part is newer; a broken known part is damage.
+static void full_slot(void)
+{
+    FirstDay d;
+    day_init(&d);
+    d.kitchen.xp = 900;
+    d.kitchen.coins = 100000;
+    d.harvests = 63;
+    d.sectors = 0xffff;
+    d.lots[PINEAPPLE_LOT] = (Cell){11,21};
+    d.lots[DAVE_LOT] = (Cell){16,13};
+    d.wishes[DAVE].served = 1;
+    d.lots[BAKERY_LOT] = (Cell){20,9};
+    CHECK(day_clear(&d, (Cell){10,2}, 0));
+    d.lots[PATRICK_LOT] = (Cell){15,21};
+    d.lots[SQUIDWARD_LOT] = (Cell){13,4};
+    d.lots[CINEMA_LOT] = (Cell){15,16};
+    CHECK(day_welcome_gene(&d) && day_critic_start(&d));
+    CHECK(outfit_earn(&d, OUTFIT_ABRASIVE) && outfit_wear(&d, SPONGEBOB, OUTFIT_ABRASIVE));
+    CHECK(day_tuxedo_start(&d) && day_work_enter(&d, SQUIDWARD));
+    for (int i = 0; i < PRIZE_LIMIT; ++i) CHECK(prize_win(&d, i%2 ? BENCH : MAILBOX));
+    d.saved_at = 100;
+    CHECK(remove(legacy.path) == 0 && day_save_slot(&d, legacy.path, true));
+
+    City *city = NULL;
+    CHECK(city_slot_load(&city, legacy.path, 7) && city_attach(city, &d));
+    for (int land = 0; land < 2; ++land) {
+        CityQuote quote;
+        if (land) CHECK(city_quote(city, (Cell){-1,1}, &quote) && city_purchase(city, quote));
+        CHECK(city_slot_update(city, legacy.path));
+        Image saved, wrapper;
+        read_file(legacy.path, &saved);
+        classify(&saved, STORY_SAVED, false);
+        wrapper.size = day_encode(&d, wrapper.bytes);
+        CHECK(wrapper.size > 8192 && !memcmp(wrapper.bytes, "BBF1", 4));
+        size_t count = 8 + (wrapper.bytes[4] | (size_t)wrapper.bytes[5] << 8);
+        CHECK(count + 4 < wrapper.size && wrapper.bytes[count] == 4);
+        // Append an unknown record after all four known records.
+        put32(wrapper.bytes + count, 5);
+        memcpy(wrapper.bytes + wrapper.size - 4, "NEXT\1\0\0\0x", 9);
+        wrapper.size += 9;
+        sign(&wrapper);
+        Image future = land ? city_with(&saved, &wrapper) : wrapper;
+        classify(&future, STORY_UNREADABLE, true);
+        CHECK(!city_slot_update(city, legacy.path) && city_slot_conflict(city));
+        unchanged(legacy.path, &future);
+
+        // Even with fresh checksums, PRIZ cannot claim more prizes than it holds.
+        size_t prizes = count + 4 + 16 + 16 + 24;
+        CHECK(prizes + 12 < wrapper.size && !memcmp(wrapper.bytes + prizes, "PRIZ", 4));
+        put32(wrapper.bytes + prizes + 8, PRIZE_LIMIT + 1);
+        sign(&wrapper);
+        Image bad = land ? city_with(&saved, &wrapper) : wrapper;
+        classify(&bad, STORY_UNREADABLE, false);
+        CHECK(!city_slot_update(city, legacy.path) && !city_slot_conflict(city));
+        unchanged(legacy.path, &bad);
+        write_file(legacy.path, &saved, saved.size);
+    }
+
+    // The restored checkpoint matures the search once. Only collection pays.
+    int coins = d.kitchen.coins, xp = d.kitchen.xp;
+    int64_t now = d.saved_at + TUXEDO_TICKS;
+    CHECK(!day_elapsed(&d, now) && d.tuxedo.phase == WORK_READY);
+    CHECK(city_slot_update(city, legacy.path) && city_slot_load(&city, legacy.path, 7) && city_attach(city, &d));
+    CHECK(!day_elapsed(&d, now) && d.kitchen.coins == coins && d.kitchen.xp == xp);
+    CHECK(day_tuxedo_claim(&d, NULL) && city_slot_update(city, legacy.path));
+    CHECK(city_slot_load(&city, legacy.path, 7) && city_attach(city, &d));
+    CHECK(!day_elapsed(&d, now) && !day_tuxedo_claim(&d, NULL));
+    CHECK(d.kitchen.coins == coins + 65 && d.kitchen.xp == xp + 14);
+    CHECK(outfit_owned(&d, OUTFIT_TUXEDO) && outfit_worn(&d, SPONGEBOB) == OUTFIT_ABRASIVE);
+    CHECK(prize_count(&d, -1) == PRIZE_LIMIT && d.prizes[PRIZE_LIMIT-1].kind == BENCH);
+    city_free(city);
+    write_file(legacy.path, &legacy.committed, legacy.committed.size);
+}
+
 static void interrupted_story(void)
 {
     Image partial = other.committed;
@@ -653,6 +735,7 @@ int main(void)
     concurrent_delete();
     newer_while_open();
     newer_files();
+    full_slot();
     FirstDay day;
     day_init(&day);
     strcpy(day.name, "North Shore");

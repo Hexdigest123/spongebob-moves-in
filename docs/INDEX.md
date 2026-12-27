@@ -154,8 +154,15 @@ activities, lab work, destination jobs and cooldowns advance. School and
 beach trips first use up their fixed travel delay at 1×. Pickups wait for
 collection. Walking, visits, hunger, wish expiry and market rotation require
 live play. While focused, Pause, Help, Reset, Settings, the save error
-prompt and the film gallery
-stop both clocks; time away from the window still counts for production.
+prompt and the film gallery stop both clocks. Time away from the window
+still counts for production.
+
+**Crash during a pause:** start a tomato, pause in the foreground for
+20 seconds and close normally. The save records a new timestamp with the
+same time left on the job. Repeat, then unpause and terminate before the
+next save. On restart, production can advance through the pause because
+the last saved timestamp predates it. This also applies if the game crashes
+while still paused.
 
 **Batch production:** hold either Shift key and click a recipe to fill every
 free slot at that station, up to available ingredients, coins and jelly.
@@ -1492,12 +1499,18 @@ is the largest image, `DAY_SAVE_BYTES` the largest file without a City.
 `OUTF` holds the LE32 masks of owned and worn outfits, `TUXE`
 the LE32 phase and ticks of Squidward's tuxedo search. The search can't use
 his work slot, because the fixed image refuses him indoors.
-`PRIZ` holds an LE32 count from 1 to 256, then five signed LE32 values per
-prize in the order they were won: kind, x, y, facing (0–3) and placed (0 or
-1). A stored prize is at 0,0 and keeps its facing. Loading checks every
-placed one like any other building. The first prize on outer land turns
+`CRIT` holds the critic's phase, ticks, completed inspections and cooldown
+as four LE32 numbers. `PRIZ` holds an LE32 count from 1 to 256, then five
+signed LE32 values per prize in the order they were won: kind, x, y,
+facing (0–3) and placed (0 or 1). A stored prize is at 0,0 and keeps its
+facing. Loading checks each placed prize like any other building. The first
+prize on outer land turns
 `BBC2` into `BBC3`. A save that would lose a prize or change its kind is
-refused.
+refused. `tests/save_recovery_test.c` uses test-only prize kinds to exercise
+all four parts in Story and City: an appended unknown part, a damaged prize
+count, retry after restoring the file, and a single tuxedo payout after
+time away.
+
 Long assignment timers retain their original units on disk. Convert the
 remaining fraction to desktop ticks on load, rounding up. Reverse the
 conversion on save, rounding down. This preserves existing progress and
