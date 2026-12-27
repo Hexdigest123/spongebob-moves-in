@@ -224,8 +224,10 @@ typedef struct {
 // The event of the season, see season.h. All zero until a town has its first one.
 enum {
     SEASON_HANDS = 4, SEASON_KINDS = 8, SEASON_REWARDS = 31,
-    // Saved keys after the track: one loaded piece, then task and goal payouts.
-    SEASON_LOAD = 31, SEASON_TASK_PAY = 32, SEASON_GOAL_PAY = 64, SEASON_DUES = 96
+    SEASON_TASKS = 96, SEASON_GOALS = 32,
+    // Saved keys 0..95 never move. Task 32 and later follow the goal block.
+    SEASON_LOAD = 31, SEASON_TASK_PAY = 32, SEASON_GOAL_PAY = 64,
+    SEASON_MORE_TASK_PAY = 96, SEASON_DUES = 160
 };
 typedef struct {
     int task;     // Number in the event's list + 1, zero for a free place.

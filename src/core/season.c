@@ -21,8 +21,8 @@ static const SeasonDef *definition(int id)
     if (id <= NO_SEASON || id >= SEASON_COUNT) return NULL;
     const SeasonDef *def = &season_defs[id];
     if (!def->name || (unsigned)def->reward_count > SEASON_REWARDS ||
-        (unsigned)def->task_count > SEASON_GOAL_PAY-SEASON_TASK_PAY ||
-        (unsigned)def->goal_count > SEASON_DUES-SEASON_GOAL_PAY ||
+        (unsigned)def->task_count > SEASON_TASKS ||
+        (unsigned)def->goal_count > SEASON_GOALS ||
         (unsigned)def->load_limit > UINT32_MAX/(9999-1970+1)) return NULL;
     return def;
 }
@@ -63,15 +63,34 @@ static Payout load_pay(const SeasonDef *def, int pieces)
     return (Payout){one.coins*pieces,one.xp*pieces,one.jelly*pieces};
 }
 
+enum { FIRST_TASKS = SEASON_GOAL_PAY - SEASON_TASK_PAY };
+_Static_assert(SEASON_GOAL_PAY + SEASON_GOALS == SEASON_MORE_TASK_PAY &&
+               SEASON_MORE_TASK_PAY + SEASON_TASKS - FIRST_TASKS == SEASON_DUES,
+               "Keep the original tasks, goals and additional tasks disjoint");
+
+// Only the debt key is split. Jobs and goals still store one-based task numbers.
+static int task_key(int index)
+{
+    return index < FIRST_TASKS ? SEASON_TASK_PAY + index : SEASON_MORE_TASK_PAY + index - FIRST_TASKS;
+}
+
+static bool goal_key(int key)
+{
+    return key >= SEASON_GOAL_PAY && key < SEASON_GOAL_PAY + SEASON_GOALS;
+}
+
 // Keep the source of a failed automatic payment, never an arbitrary sum
 // from a save. Retry through day_credit so level bonuses are paid once too.
 static Payout payment(const SeasonDef *def, int key)
 {
     if (key == SEASON_LOAD) return def->load_reward;
-    if (key >= SEASON_TASK_PAY && key < SEASON_TASK_PAY+def->task_count)
-        return def->tasks[key-SEASON_TASK_PAY].reward;
-    if (key >= SEASON_GOAL_PAY && key < SEASON_GOAL_PAY+def->goal_count)
-        return def->goals[key-SEASON_GOAL_PAY].reward;
+    if (goal_key(key)) {
+        int goal = key - SEASON_GOAL_PAY;
+        if (goal < def->goal_count) return def->goals[goal].reward;
+    } else if (key >= SEASON_TASK_PAY && key < SEASON_DUES) {
+        int task = key < SEASON_GOAL_PAY ? key - SEASON_TASK_PAY : FIRST_TASKS + key - SEASON_MORE_TASK_PAY;
+        if (task < def->task_count) return def->tasks[task].reward;
+    }
     return (Payout){0};
 }
 
@@ -567,7 +586,7 @@ static bool claim_task(FirstDay *day, int slot, bool automatic, SeasonPay *paid)
     Season *s = &day->season;
     int number = s->jobs[slot].task-1;
     int bit = task->opens ? 0 : goal_bit(day,number);
-    if (automatic) automatic_pay(day,SEASON_TASK_PAY+number,1);
+    if (automatic) automatic_pay(day,task_key(number),1);
     else if (!day_credit(day,task->reward)) return false;
     s->jobs[slot] = (SeasonJob){0};
     earn(s,task->count);
@@ -853,7 +872,7 @@ bool season_valid(const FirstDay *day)
                 if (!pay.coins && !pay.xp && !pay.jelly) return false;
                 // Jobs auto-collect only when a later window starts.
                 if (i == SEASON_LOAD) limit = (int64_t)(years+ended)*source->load_limit;
-                if (i >= SEASON_GOAL_PAY) limit += ended && i-SEASON_GOAL_PAY < s->goal;
+                if (goal_key(i)) limit += ended && i-SEASON_GOAL_PAY < s->goal;
             }
             if (s->owed[id][i] > limit) return false;
         }

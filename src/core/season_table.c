@@ -77,8 +77,8 @@ static const SeasonReward winter_rewards[] = {
 
 #define LIST(list) (int)(sizeof (list)/sizeof *(list))
 _Static_assert(LIST(winter_rewards) <= SEASON_REWARDS, "Too many winter rewards");
-_Static_assert(WINTER_TASKS <= SEASON_GOAL_PAY-SEASON_TASK_PAY &&
-               LIST(winter_goals) <= SEASON_DUES-SEASON_GOAL_PAY, "Extend the saved payout keys");
+_Static_assert(LIST(winter_tasks) <= SEASON_TASKS && LIST(winter_goals) <= SEASON_GOALS,
+               "Extend the saved payout keys");
 const SeasonDef season_defs[SEASON_COUNT] = {
     [SEASON_WINTER] = {
         .name = "Patrick's Holiday Decorations",

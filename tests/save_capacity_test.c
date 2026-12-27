@@ -58,6 +58,12 @@ static void check_writers(void)
         CHECK(real[i].write(&d,data,n-1) == SIZE_MAX && !memcmp(data,copy,sizeof data));
         CHECK(real[i].write(&d,data,n) == n && data[n] == 0xab);
     }
+    // Include every task byte, even on the still unnamed rows. This checks
+    // the codec only; the Story validator rejects debts without source tables.
+    CHECK(SEASON_WORDS == 1155);
+    size_t size = write_season(&d,data,4 * SEASON_WORDS);
+    CHECK(size == 112 + 4 * (SEASON_COUNT-1) * 161 && data[size-2] == 159);
+    CHECK(read_season(&back,data,size) && !memcmp(d.season.owed,back.season.owed,sizeof d.season.owed));
     d.season.owed[1][SEASON_TASK_PAY] = 65536;
     CHECK(write_season(&d,data,sizeof data) == SIZE_MAX);
 }

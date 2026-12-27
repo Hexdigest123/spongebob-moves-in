@@ -1602,14 +1602,19 @@ Offline event timers resume after that checkpoint. Flag 2 records that the
 calendar has closed production while the building is still on screen. The
 two flags are mutually exclusive. The ordered LE32 records pack event ID in bits
 24–31, source key in 16–23 and copies in 0–15. Keys 0–30 are prizes; key
-31 pays one loaded piece, 32–63 pay jobs and 64–95 pay goals, using the
-source event's table for coins, XP and jelly. For key 31 only, zero copies
+31 pays one loaded piece, 32–63 pay tasks 0–31, 64–95 pay goals 0–31
+and 96–159 pay tasks 32–95, using the source event's table for coins, XP
+and jelly. These are zero-based indexes; job and goal task numbers on disk
+still start at 1. Only a goal can owe a payment for the current ending;
+job debts arise when a later window starts. For key 31 only, zero copies
 introduces an additional unsigned LE32 count greater than 65,535. Each
 source's annual windows since 1970 and its building capacity bound the count.
-The maximum `SEAS` payload is 2,828 bytes (25 fields, header, checkpoint
-and up to 97 words per event for seven events). Only a town that has had an
+The maximum `SEAS` payload is 4,620 bytes (25 fields, header, checkpoint
+and up to 161 words per event for seven events). Only a town that has had an
 event carries this part. Keep `SeasonId` and every job, goal and reward
 index stable. Unnamed tables cannot incur or redeem debts.
+`tests/season_keys_test.c` exercises both task ranges beside the first and
+last goal, invalid keys and tables, clock rollback and deferred payments.
 In an older ended winter, 10/10 treats still on goal 4 mean the wallet
 blocked payment. `season_date` settles that goal before the next opening.
 Even when it only records a debt the town becomes dirty. Decoding and
