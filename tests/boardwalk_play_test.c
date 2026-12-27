@@ -404,6 +404,14 @@ static void clearing(void)
         deal(3,-1);
         for (int y = -1; y <= 4; ++y) deal(4,y);
         for (int kind = DECK_BUCKET; kind <= DECK_STACK; ++kind) clear_piece((Kind)kind,(Way)way);
+        if (way == BY_BRUSH) {
+            game.camera = (TownCamera){project(40,13),ZOOM_HOME};
+            press(KEY_C);
+            click((Vector2){VIEW_W/2,VIEW_H/2});
+            CHECK(game.panel == NO_PANEL && !game.brush.count && game.message_time > 0);
+            CHECK(strstr(game.message,"crates") && strstr(game.message,"planks"));
+            press(KEY_ESCAPE);
+        }
         reload();
     }
 }
