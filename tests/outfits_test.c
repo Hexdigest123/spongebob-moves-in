@@ -310,6 +310,10 @@ static void tables(void)
 {
     CHECK(!outfit_wish(-1) && !outfit_wish(OUTFIT_COUNT) && !outfit_wish(OUTFIT_SANTA));
     for (int i = 0; i < DRESSED; ++i) CHECK(outfit_wish(dressed[i]));
+    CHECK(!strcmp(outfit_wish(OUTFIT_ABRASIVE)->line,
+                  "Sea Sir Salad is my Special Wish only when I'm wearing my Abrasive Side."));
+    CHECK(!strcmp(outfit_wish(OUTFIT_TUXEDO)->line,
+                  "Banana Banana Bread is my Special Wish only when I'm wearing my Tux."));
     for (int i = 0; i < OUTFIT_COUNT; ++i) {
         const OutfitWish *wish = outfit_wish(i);
         if (!wish) continue;

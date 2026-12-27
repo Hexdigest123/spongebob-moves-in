@@ -22,12 +22,13 @@ const OutfitDef outfit_defs[OUTFIT_COUNT] = {
 
 // English Toffee and Sauerkraut need shops that aren't here. The dishes that stand in for them come
 // from the same kind of kitchen. Price and recipe XP are the supplied dish's, the lines are from
-// !!QUEST_ID2424_TEXT1 and !!QUEST_ID2420_TEXT1. An outfit without a row has no wish of its own.
+// !!QUEST_ID2424_TEXT1 and !!QUEST_ID2420_TEXT1. Other residents also order the desktop dishes.
+// An outfit without a row has no wish of its own.
 static const OutfitWish wishes[OUTFIT_COUNT] = {
     [OUTFIT_ABRASIVE] = {SEA_SIR_SALAD, {220,48,0}, // Sauerkraut
-        "Sea Sir Salad is my Special Wish, a recipe no one craves but me, and only when I am wearing my Abrasive Side."},
+        "Sea Sir Salad is my Special Wish only when I'm wearing my Abrasive Side."},
     [OUTFIT_TUXEDO] = {BANANA_BREAD, {125,20,0}, // English Toffee
-        "Banana Banana Bread is my Special Wish, a recipe no one craves but me, and only when I'm wearing my Tux."}
+        "Banana Banana Bread is my Special Wish only when I'm wearing my Tux."}
 };
 
 // Tasks.csv, sorted by number. Hours are shortened to what other jobs with the same pay take here.

@@ -889,8 +889,10 @@ Keep a spare Sea Sir Salad for SpongeBob (220 coins, 48 XP) or Banana Banana
 Bread for Squidward (125 coins, 20 XP), plus the usual bonus. These use the
 supplied Sauerkraut and English Toffee rewards with a lettuce dish from the
 grill and a sweet from the Bakery. Neither resident normally orders his
-special dish. Squidward still refuses patties. Each eligible new wish has
-a one-in-four chance while dressed. A special never follows another special,
+special dish. Other residents also order these dishes, so both wish lines
+omit the claim that only the wearer wants them. Squidward still refuses
+patties. Each eligible new wish has a one-in-four chance while dressed.
+A special never follows another special,
 replaces a lesson, drink, jelly meal or Sea Sir Salad, or enters Lunch for Two.
 The announcement waits for open menus and recipe discoveries. Click it to
 find the resident. Changing clothes before serving restores the ordinary
