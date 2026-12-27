@@ -168,7 +168,7 @@ static void sandbox_decor(void)
 {
     game_init(&game);
     editor_action(&game,(Action){ACT_BUILD,0});
-    press(830,158,ACT_TAB);
+    press(720,158,ACT_TAB);
     for (int kind = WISHING_WELL; kind <= JUKEBOX; ++kind) {
         bool beach = kind >= LIFEGUARD_TOWER;
         int slot = kind-(beach ? LIFEGUARD_TOWER : WISHING_WELL);
@@ -182,6 +182,38 @@ static void sandbox_decor(void)
     press(390,660,ACT_TAB);
     press(277,300,ACT_PICK);
     CHECK(game.preview.kind == GARDEN);
+}
+
+// Every card of the winter page. The menu opens again on the sheet it was left on.
+static void sandbox_seasons(void)
+{
+    const SeasonPage winter = season_pages[0];
+    CHECK(winter.count == 14 && season_sheets(0) == 2);
+    game_init(&game);
+    game.town = (Town){0};
+    editor_action(&game,(Action){ACT_BUILD,0});
+    press(1040,158,ACT_TAB);
+    press(1040,158,ACT_BLOCK);
+    press(225,660,ACT_BLOCK); // No sheet before the first.
+    for (int i = 0; i < winter.count; ++i) {
+        if (i == 8) press(1055,660,ACT_SEASON_SHEET);
+        int slot = i%8, x = 277+242*(slot%4);
+        if (i >= 12) x += 242; // Two cards in the middle of the last row.
+        press(x,slot < 4 ? 300 : 520,ACT_PICK);
+        if (i & 1) editor_action(&game,(Action){ACT_FLIP,0});
+        place(winter.kinds[i],2*i,0);
+        CHECK(game.town.count == i+1 && game.town.flipped[i] == (i & 1));
+        editor_action(&game,(Action){ACT_BUILD,0});
+    }
+    press(277,520,ACT_BLOCK);
+    press(1055,660,ACT_BLOCK);
+    press(225,660,ACT_SEASON_SHEET);
+    CHECK(!game.season_sheet);
+    editor_action(&game,(Action){ACT_SEASON_SHEET,2});
+    editor_action(&game,(Action){ACT_SEASON_SHEET,-1});
+    CHECK(!game.season_sheet);
+    editor_action(&game,(Action){ACT_PICK,BOTTLE_SHOOTER}); // It belongs to the event.
+    CHECK(game.tool == BROWSE && game.panel == BUILD_PANEL);
 }
 
 int main(void)
@@ -239,7 +271,7 @@ int main(void)
     storage();
     game_init(&game);
     editor_action(&game,(Action){ACT_BUILD,0});
-    press(1018,158,ACT_TAB);
+    press(880,158,ACT_TAB);
     press(765,520,ACT_PICK);
     editor_action(&game,(Action){ACT_FLIP,0});
     place(TWIN_LIGHT,0,0);
@@ -254,5 +286,6 @@ int main(void)
     editor_action(&game,(Action){ACT_UNDO,0});
     CHECK(t->count == count-1);
     sandbox_decor();
+    sandbox_seasons();
     return 0;
 }

@@ -184,7 +184,7 @@ bool cast_init(Cast *cast)
     cast->resolve = LoadShaderFromMemory(NULL,resolve);
     cast->sheet = LoadRenderTexture(SIDE*COLS,SIDE*((SHEET_CELLS+COLS-1)/COLS));
     if (!IsRenderTextureValid(cast->sheet) || !IsShaderValid(cast->cutout) ||
-        !IsShaderValid(cast->resolve) || !fur_init(cast) || !rides_init(cast)) return false;
+        !IsShaderValid(cast->resolve) || !fur_init(cast) || !rides_init(cast) || !winter_init(cast)) return false;
     SetTextureFilter(cast->sheet.texture,TEXTURE_FILTER_BILINEAR);
     return true;
 }
@@ -213,6 +213,7 @@ void cast_free(Cast *cast)
     if (cast->pearl_reverse.id) UnloadTexture(cast->pearl_reverse);
     if (cast->sheet.id) UnloadRenderTexture(cast->sheet);
     rides_free(cast);
+    winter_free(cast);
     if (cast->cutout.id) UnloadShader(cast->cutout);
     if (cast->resolve.id) UnloadShader(cast->resolve);
     if (cast->fur.id) UnloadShader(cast->fur);
@@ -237,6 +238,7 @@ void animate_steps(Game *g, int ticks)
             gait->distance = fmodf(gait->distance+gait->speed,2400);
             gait->weight = fminf(1,fmaxf(0,gait->weight+(walking ? .22f : -.16f)));
         }
+        winter_step(&g->winter);
     }
 }
 
@@ -1545,20 +1547,26 @@ static void end_sheet(void)
     EndTextureMode();
 }
 
-void pose_rig(const RigData *r, float frame, Texture2D skin, Shader cutout, RenderTexture2D sheet,
-              Vector2 origin, float scale)
+void pose_sheet(const RigData *r, const RigMatrix *pose, Texture2D skin, Shader cutout, RenderTexture2D sheet,
+                Vector2 origin, Vector2 scale)
 {
-    RigMatrix pose[48];
     Vector3 points[2048];
-    rig_sample(r,0,frame,pose);
     for (int i = 0; i < r->vertices; ++i) {
         Vector3 p = vertex(&r->points[i],pose);
-        points[i] = (Vector3){origin.x+scale*p.x,origin.y-scale*p.y,-.5f+.09f*p.z};
+        points[i] = (Vector3){origin.x+scale.x*p.x,origin.y+scale.y*p.y,-.5f+.09f*p.z};
     }
     begin_sheet(sheet,cutout);
     triangles(r,points,0,r->body_triangles,skin,false);
     EndShaderMode();
     end_sheet();
+}
+
+void pose_rig(const RigData *r, float frame, Texture2D skin, Shader cutout, RenderTexture2D sheet,
+              Vector2 origin, float scale)
+{
+    RigMatrix pose[48];
+    rig_sample(r,0,frame,pose);
+    pose_sheet(r,pose,skin,cutout,sheet,origin,(Vector2){scale,-scale});
 }
 
 void pose_actors(const Game *g, const Art *art)
@@ -1610,6 +1618,7 @@ void pose_actors(const Game *g, const Art *art)
     if (lesson) wheel(angle);
     end_sheet();
     pose_rides(g,art);
+    pose_winter(g,art);
 }
 
 static void draw_cell(const Art *art, int slot, Rectangle box, bool left, Color tint, bool fur)

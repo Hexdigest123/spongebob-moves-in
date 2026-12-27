@@ -51,6 +51,10 @@ typedef struct {
     RigData rides[RIDE_KINDS];
     Texture2D ride_skin[RIDE_KINDS];
     RenderTexture2D ride_sheet[RIDE_KINDS];
+    RigData stan, shooter; // The winter event.
+    Texture2D stan_skin, shooter_skin;
+    RenderTexture2D stan_sheet, shooter_sheet;
+    float shooter_frame; // The one in the sheet.
     Shader cutout, resolve, fur, ride_cutout, ride_shadow;
     bool masking; // Keep the active cutout shader when replaying poses for light occlusion.
     int fur_region, fur_size, fur_style;
@@ -94,7 +98,7 @@ typedef struct {
     Image tiki_masks;
     Texture2D glass[KIND_COUNT], shadow[KIND_COUNT], spill;
     Texture2D food[FOOD_COUNT], crops[FOOD_COUNT][3], people[RESIDENT_COUNT];
-    Texture2D gary_portrait;
+    Texture2D gary_portrait, stan_portrait, stan_figure, flake;
     Texture2D garden_closed;
     Texture2D growing[TREE_TYPES];
     Image growing_masks[TREE_TYPES];
@@ -113,6 +117,11 @@ void cast_free(Cast *cast);
 // Draw a model outside the cast into a sheet of its own.
 void pose_rig(const RigData *rig, float frame, Texture2D skin, Shader cutout, RenderTexture2D sheet,
               Vector2 origin, float scale);
+// The same for a pose already worked out. A negative y scale is upright.
+void pose_sheet(const RigData *rig, const RigMatrix *pose, Texture2D skin, Shader cutout, RenderTexture2D sheet,
+                Vector2 origin, Vector2 scale);
+bool winter_init(Cast *cast);
+void winter_free(Cast *cast);
 bool patrol_left(float seconds);
 void life_ring(Vector3 grip, float scale, float seconds);
 void held_prop(const Cast *cast, int who, Vector2 hip, Vector2 grip, float scale);
