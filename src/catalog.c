@@ -24,7 +24,7 @@ int catalog_item(int tab, int slot)
 
 bool catalog_flippable(int kind)
 {
-    return catalog_rotatable(kind) || (catalog_placeable(kind) && kind != GARDEN) ||
+    return catalog_rotatable(kind) || (catalog_placeable(kind) && kind != GARDEN && kind != THE_MITTEN) ||
            kind == GOO_SIGN || kind == TICKI_SIGN || kind == FLOWER_POT || kind == PERFUME_SHOP ||
            kind == FESTIVAL_PENNANTS;
 }
@@ -42,7 +42,7 @@ bool catalog_placeable(int kind)
 {
     return (kind >= 0 && kind < BUILDABLE_COUNT) || kind == FIELDS_SIGN || kind == WANTED_POSTER ||
            civilian_house_kind(kind) ||
-           (kind >= LANTERN && kind <= JUKEBOX);
+           (kind >= LANTERN && kind <= JUKEBOX) || carnival_kind(kind);
 }
 
 // Footprints are measured in 20-unit blueprint cells. Sprite widths and
@@ -85,6 +85,11 @@ const Footprint footprints[MAX_KINDS] = {
     [DECK_BUCKET] = {1,1}, [DECK_ROPE] = {1,1}, [DECK_BARREL] = {1,1}, [DECK_CRATE] = {1,1},
     [DECK_OLD_CRATE] = {1,1}, [DECK_DRUM] = {1,1}, [DECK_LARGE_CRATE] = {1,1},
     [DECK_BARRELS] = {1,1}, [DECK_CARGO] = {1,1}, [DECK_STACK] = {1,1},
+    [TICKET_BOOTH] = {2,3}, [LOVE_APPLES] = {1,1}, [THE_MITTEN] = {4,4}, [BALLOON_CART] = {1,1},
+    [CARNIVAL_TENT_1] = {2,2}, [CARNIVAL_TENT_2] = {2,2}, [CARNIVAL_TENT_3] = {2,2},
+    [KISSING_BOOTH] = {2,2}, [TOSS_A_CLAM] = {2,2}, [GLOVEY_GLOVE] = {1,1}, [FUN_HOUSE] = {3,3},
+    [BUDDY_BOUNCE] = {2,2}, [SAUCER_RIDE] = {3,3}, [MERRY_GO_ROUND] = {3,3}, [HEART_A_WHIRL] = {2,2},
+    [FUN_FACTORY] = {3,3}, [HEART_COASTER] = {5,5},
     [APPLE_TREE] = {1,1}, [ORANGE_TREE] = {1,1}, [LEMON_TREE] = {1,1}, [LIME_TREE] = {1,1},
 };
 
@@ -167,6 +172,23 @@ const Definition catalog[KIND_COUNT] = {
     [DECK_BARRELS] = {"Pair of Barrels", "shared/frames/debrisdeco/valentines_debris08.png", 48, .80f, 0},
     [DECK_CARGO] = {"Cargo Pile", "shared/frames/debrisdeco/valentines_debris09.png", 65, .79f, 0},
     [DECK_STACK] = {"Stack of Crates", "shared/frames/debrisdeco/valentines_debris10.png", 61, .84f, 0},
+    [TICKET_BOOTH] = {"Ticket Booth", "shared/obb/events/valentines_CarnivalTicketKiosk.png", 118, .80f, .38f},
+    [LOVE_APPLES] = {"Love Apples Stand", "shared/frames/debrisdeco/valentines_LoveApplesStand.png", 63, .82f, .34f, .02f},
+    [THE_MITTEN] = {"The Mitten", "shared/obb/decorations/TheMitten_Bare.png", 192, .735f, 0, .113f},
+    [BALLOON_CART] = {"Balloon Cart", "shared/frames/debrisdeco/valentines_BalloonCart.png", 67, .90f, .34f, .09f},
+    [CARNIVAL_TENT_1] = {"Carnival Tent 1", "shared/obb/events/valentines_TentA.png", 82, .84f, .46f},
+    [CARNIVAL_TENT_2] = {"Carnival Tent 2", "shared/obb/events/valentines_TentB--d8e0ce501f.png", 82, .84f, .46f},
+    [CARNIVAL_TENT_3] = {"Carnival Tent 3", "shared/obb/events/valentines_TentC--aa567c5408.png", 82, .84f, .46f},
+    [KISSING_BOOTH] = {"Kissing Booth", "shared/obb/events/valentines_KissingBooth--2dfbb273dc.png", 74, .82f, .42f},
+    [TOSS_A_CLAM] = {"Toss a Clam", "shared/obb/events/valentines_TossAClam.png", 98, .74f, .42f},
+    [GLOVEY_GLOVE] = {"Glovey Glove", "shared/frames/debrisdeco/valentines_GloveyGlove.png", 48, .87f, .42f, .02f},
+    [FUN_HOUSE] = {"Fun House", "shared/obb/events/valentines_FunHouse.png", 133, .85f, .42f, .04f},
+    [BUDDY_BOUNCE] = {"Buddy Bounce", "shared/obb/events/valentines_BuddyBounce--6b8833be2a.png", 118, .77f, .44f},
+    [SAUCER_RIDE] = {"Saucer Ride", "shared/obb/decorations/SaucerRide_Bare.png", 209, .896f, .2f, .0095f},
+    [MERRY_GO_ROUND] = {"Merry-Go-Round", "shared/obb/decorations/MerryGoRound_Bare.png", 149, .7685f, .42f, .0165f},
+    [HEART_A_WHIRL] = {"Heart-A-Whirl", "shared/obb/decorations/HeartAWhirl_Bare.png", 204, .946f, .2f},
+    [FUN_FACTORY] = {"Fun Factory", "shared/frames/debrisdeco/Factory_Valentines.png", 167, .821f, .42f, -.07f},
+    [HEART_COASTER] = {"Heart-A-Coaster", "shared/obb/decorations/HeartRollerCoaster.png", 330, .8195f, .3f, .0055f},
     [NET_STORE] = {"Jellyfish Net Store", "desktop/net-store.png", 132, .82f, .43f},
     [FIELDS_SIGN] = {"Jellyfish Fields", "desktop/fields-sign.png", 66, .96f, .17f},
     [TICKI_SIGN] = {"Ticki Tacka Town", "desktop/ticki-sign.png", 84, .94f, .19f},

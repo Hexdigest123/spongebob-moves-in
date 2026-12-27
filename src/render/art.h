@@ -39,6 +39,10 @@ typedef struct { Vector2 grip; float angle, size, handle; } GiftProp;
 typedef struct { float open, look_down; bool grin; } AllowanceFace;
 AllowanceFace rig_allowance(const RigData *rig, RigMatrix *pose, int who, int line, float frame);
 
+// A carnival ride: its skin, the lights on it, and the finished picture of both.
+enum { LIVE_LOTS = 5 };
+typedef struct { RigData model; Texture2D skin, lamps; RenderTexture2D sheet, glow; } LiveLot;
+
 typedef struct {
     RigData models[RESIDENT_COUNT];
     RigData gary;
@@ -52,6 +56,8 @@ typedef struct {
     Texture2D ride_skin[RIDE_KINDS];
     RenderTexture2D ride_sheet[RIDE_KINDS];
     Shader cutout, resolve, fur, ride_cutout, ride_shadow;
+    LiveLot live[LIVE_LOTS];
+    Shader lamps;
     bool masking; // Keep the active cutout shader when replaying poses for light occlusion.
     int fur_region, fur_size, fur_style;
     bool furry[RESIDENT_COUNT];
@@ -93,6 +99,7 @@ typedef struct {
     Texture2D bathers[3];
     Image tiki_masks;
     Texture2D glass[KIND_COUNT], shadow[KIND_COUNT], spill;
+    Texture2D glass_reverse[KIND_COUNT]; // Lit lettering for the alternate facing
     Texture2D food[FOOD_COUNT], crops[FOOD_COUNT][3], people[RESIDENT_COUNT];
     Texture2D gary_portrait;
     Texture2D garden_closed;
@@ -113,6 +120,9 @@ void cast_free(Cast *cast);
 // Draw a model outside the cast into a sheet of its own.
 void pose_rig(const RigData *rig, float frame, Texture2D skin, Shader cutout, RenderTexture2D sheet,
               Vector2 origin, float scale);
+// Any number of poses over each other, half a frame apart and upright like a loaded picture.
+void pose_upright(const RigData *rig, float frame, int poses, Texture2D skin, Shader cutout, RenderTexture2D sheet,
+                  Vector2 origin, float scale);
 bool patrol_left(float seconds);
 void life_ring(Vector3 grip, float scale, float seconds);
 void held_prop(const Cast *cast, int who, Vector2 hip, Vector2 grip, float scale);

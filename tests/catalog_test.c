@@ -58,9 +58,12 @@ static void check_catalog(void)
 
     for (int k = 0; k < KIND_COUNT; k++) {
         // The last Homes card cycles its architectural styles as houses are placed.
-        bool selectable = listed[k] || (civilian_house_kind(k) && listed[CIVILIAN_HOME]);
+        // The carnival can stand in town before it has a page of its own.
+        bool selectable = listed[k] || carnival_kind(k) || (civilian_house_kind(k) && listed[CIVILIAN_HOME]);
         CHECK(selectable == catalog_placeable(k), "catalog and placement disagree for %d", k);
-        if (listed[k]) CHECK(catalog_flippable(k) == (k != GARDEN), "Sandbox facing for %d", k);
+        // The Mitten's name is painted on a model, so it has no other side.
+        if (listed[k] || carnival_kind(k))
+            CHECK(catalog_flippable(k) == (k != GARDEN && k != THE_MITTEN), "Sandbox facing for %d", k);
         if ((k >= KELP && k <= SPROUT) || (k >= BLUE_WEED && k <= DRIFTWOOD))
             CHECK(!catalog_flippable(k), "scenery %d can flip", k);
         if (k >= WISHING_WELL && k <= JUKEBOX)
@@ -79,6 +82,9 @@ static void check_catalog(void)
               "kind %d (%s) anchor %g", k, kind_name(k), (double)d->anchor);
         CHECK(isfinite(d->shadow) && d->shadow >= 0.0f && d->shadow < 1.0f,
               "kind %d (%s) shadow %g", k, kind_name(k), (double)d->shadow);
+
+        CHECK(isfinite(d->foot) && fabsf(d->foot) < .5f, "kind %d (%s) foot %g", k, kind_name(k), (double)d->foot);
+        CHECK(fabsf(foot_across(k,0)+foot_across(k,1)-1) < 1e-6f, "kind %d (%s) turns on its foot", k, kind_name(k));
 
         const char *p = d->path;
         CHECK(p && p[0], "kind %d (%s) has no asset path", k, kind_name(k));

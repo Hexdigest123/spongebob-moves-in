@@ -24,7 +24,10 @@ typedef enum {
     CIVILIAN_TOWER, CIVILIAN_BEND, CIVILIAN_TERRACE, CIVILIAN_PIER, FESTIVAL_PENNANTS,
     FRANK_HOME, MARTHA_HOME, TOMMY_HOME,
     DECK_BUCKET, DECK_ROPE, DECK_BARREL, DECK_CRATE, DECK_OLD_CRATE,
-    DECK_DRUM, DECK_LARGE_CRATE, DECK_BARRELS, DECK_CARGO, DECK_STACK, KIND_COUNT
+    DECK_DRUM, DECK_LARGE_CRATE, DECK_BARRELS, DECK_CARGO, DECK_STACK,
+    TICKET_BOOTH, LOVE_APPLES, THE_MITTEN, BALLOON_CART, CARNIVAL_TENT_1, CARNIVAL_TENT_2, CARNIVAL_TENT_3,
+    KISSING_BOOTH, TOSS_A_CLAM, GLOVEY_GLOVE, FUN_HOUSE, BUDDY_BOUNCE, SAUCER_RIDE, MERRY_GO_ROUND,
+    HEART_A_WHIRL, FUN_FACTORY, HEART_COASTER, KIND_COUNT
 } Kind;
 // Append new civilian elevations together; all share a 2x2 foundation.
 enum { CIVILIAN_LAST = CIVILIAN_PIER, CIVILIAN_STYLES = CIVILIAN_LAST-CIVILIAN_HOME+1 };
@@ -32,6 +35,14 @@ static inline bool civilian_house_kind(int kind) { return kind >= CIVILIAN_HOME 
 static inline bool orchard_kind(int kind) { return kind >= APPLE_TREE && kind <= LIME_TREE; }
 // Debris.csv DIDs 2300-2309 in order. They only lie on new boardwalk sections.
 static inline bool deck_debris(int kind) { return kind >= DECK_BUCKET && kind <= DECK_STACK; }
+// The Glove World carnival, in the order of the supplied IDs. Keep them together.
+static inline bool carnival_kind(int kind) { return kind >= TICKET_BOOTH && kind <= HEART_COASTER; }
+// These five are models that keep moving. Their path is the skin, not a picture.
+static inline bool carnival_live(int kind)
+{
+    return kind == THE_MITTEN || kind == SAUCER_RIDE || kind == MERRY_GO_ROUND || kind == HEART_A_WHIRL ||
+           kind == HEART_COASTER;
+}
 
 enum { DECOR_TAB = 3, NIGHT_TAB, LANDMARKS_TAB, BEACH_TAB, TAB_COUNT };
 enum { ORIGINAL_TAB_SIZE = 8, TAB_SIZE = 9, BUILDABLE_COUNT = 32 };
@@ -45,9 +56,15 @@ typedef struct {
     float width;        // Rendered pixels at 100% in the 1280x720 design space.
     float anchor;       // Height fraction over the footprint center.
     float shadow;       // Radius as fraction of rendered width; zero for flat props.
+    float foot;         // Where it stands, right of the picture's middle, as fraction of the width.
 } Definition;
 
 extern const Definition catalog[KIND_COUNT];
+// The same as a fraction from the left edge of the picture, in either facing.
+static inline float foot_across(int kind, int facing)
+{
+    return .5f+((facing & 1) ? -catalog[kind].foot : catalog[kind].foot);
+}
 extern const Footprint footprints[MAX_KINDS];
 extern const char *const tab_names[TAB_COUNT];
 

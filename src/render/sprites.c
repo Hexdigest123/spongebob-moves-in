@@ -8,6 +8,7 @@
  * clamped and given a small negative LOD bias so minified art stays crisp.
  * Terrain also gets anisotropic filtering for the 2:1 diamond squash. */
 #include "render/art.h"
+#include "render/carnival.h"
 #include "render/civilian.h"
 #include "render/lighting.h"
 #include "render/shadows.h"
@@ -619,6 +620,35 @@ static void load_cast(Art *art, LoadReport *report)
     UnloadImage(drum);
 }
 
+// Light fades out into the pixels around it, so give those its color.
+static void load_lights(Texture2D *out, int kind, Image picture, bool mirrored, LoadReport *report)
+{
+    Image lights = carnival_lights(kind,picture,mirrored);
+    if (!lights.data) return;
+    if (!bleed_alpha(&lights)) ++report->failed;
+    else upload(out,&lights,false,catalog[kind].path,report);
+    UnloadImage(lights);
+}
+
+static void load_carnival(Art *art, LoadReport *report)
+{
+    if (report->failed || report->missing) return;
+    for (int k = 0; k < KIND_COUNT; ++k) {
+        LiveLot *lot = carnival_lot(art->cast,k);
+        Image skin = lot ? load_image(catalog[k].path,report) : (Image){0};
+        if (!skin.data) continue;
+        Image lights = carnival_lights(k,skin,false);
+        if (lights.data && bleed_alpha(&lights)) {
+            carnival_lamps(lights,skin);
+            upload(&lot->lamps,&lights,false,catalog[k].path,report);
+        } else ++report->failed;
+        upload(&lot->skin,&skin,false,catalog[k].path,report);
+        UnloadImage(lights);
+        UnloadImage(skin);
+    }
+    if (!carnival_init(art)) ++report->failed;
+}
+
 static bool font_loaded(Font font)
 {
     return font.texture.id != 0 && font.texture.id != GetFontDefault().texture.id;
@@ -727,14 +757,17 @@ bool art_load(Art *art)
     for (int i = 0; i < TREE_TYPES; ++i)
         load_texture(&art->growing[i],&art->growing_masks[i],growing[i],false,&report);
     for (int k = 0; k < KIND_COUNT; k++) {
+        if (carnival_live(k)) continue; // Drawn from a model once the cast is there.
         load_texture(&art->objects[k], &art->masks[k], catalog[k].path, false, &report);
         if (catalog_flippable(k) && art->masks[k].data) {
             Image reverse = facing_image(k,art->masks[k]);
             if (reverse.data) {
                 upload(&art->reverse[k],&reverse,false,catalog[k].path,&report);
+                if (carnival_kind(k)) load_lights(&art->glass_reverse[k],k,reverse,true,&report);
                 UnloadImage(reverse);
             }
         }
+        if (carnival_kind(k)) load_lights(&art->glass[k],k,art->masks[k],false,&report);
         Image cast = shadow_mask(k,k == ROCK_HOME ? art->lifted_rock_mask : art->masks[k]);
         if (cast.data) {
             upload(&art->shadow[k],&cast,false,catalog[k].path,&report);
@@ -764,6 +797,7 @@ bool art_load(Art *art)
         load_texture(&art->people[i], NULL, people_paths[i], false, &report);
     load_expressions(art,&report);
     load_cast(art,&report);
+    load_carnival(art,&report);
     for (int i = 0; i < FOOD_COUNT; ++i) {
         if (recipes[i].station != FARM) continue;
         for (int j = 0; j < 3; ++j)
@@ -878,6 +912,7 @@ void art_unload(Art *art)
         art->site_rear_masks[i] = (Image){0};
     }
     free_texture(&art->gary_portrait);
+    carnival_free(art);
     if (art->cast) {
         cast_free(art->cast);
         free(art->cast);
@@ -894,6 +929,7 @@ void art_unload(Art *art)
         if (art->rear_masks[k].data) UnloadImage(art->rear_masks[k]);
         art->rear_masks[k] = (Image){0};
         free_texture(&art->glass[k]);
+        free_texture(&art->glass_reverse[k]);
         free_texture(&art->shadow[k]);
         if (art->masks[k].data != NULL) UnloadImage(art->masks[k]);
         art->masks[k] = (Image){ 0 };
