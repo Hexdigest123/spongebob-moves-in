@@ -1483,7 +1483,7 @@ static void work_action(Game *g, Action action)
                          g->panel == JAIL_PANEL ? g->panel : NO_PANEL;
         g->movie_preview = who == DAVE && (action.type == ACT_MOVIE_PANEL || d->movie);
         g->stash_preview = action.type == ACT_STASH_PANEL;
-        g->spar_preview = action.type == ACT_SPAR_PANEL;
+        g->spar_preview = action.type == ACT_SPAR_PANEL || (who == SQUIDWARD && day_dueling(d));
         g->panel = WORK_PANEL;
         g->message_time = 0;
         g->cue = CUE_OPEN;
@@ -1516,7 +1516,7 @@ static void work_action(Game *g, Action action)
         g->cue = CUE_TAP;
         editor_message(g,"Sandy and SpongeBob are meeting up for karate!");
     } else if (action.type == ACT_WORK_START) {
-        if ((who == SANDY && g->spar_preview) || (who == DAVE && g->movie_preview) ||
+        if (((who == SANDY || who == SQUIDWARD) && g->spar_preview) || (who == DAVE && g->movie_preview) ||
             (who == PATRICK && g->stash_preview)) return;
         if (!resident_available(g,who) || reacting(g,who) || !day_work_start(d,who)) return;
         if (is_bot(who)) g->bot_start[who-BOT_RED] = g->clock.ticks;
@@ -1583,6 +1583,60 @@ static void work_action(Game *g, Action action)
     g->find_left = 0;
     g->panel = g->panel == WORK_PANEL && !follow_worker(g->work_return) ? g->work_return : NO_PANEL;
     g->work_return = NO_PANEL;
+    g->dirty = true;
+}
+
+void story_watch_duel(Game *g)
+{
+    Vector2 p;
+    if (!duel_position(g,&p)) return;
+    g->camera.center = project(p.x,p.y);
+    g->camera.center.y -= 55;
+}
+
+// Squidward's parade panel offers the duel too, and Squilliam's menu leads straight to it.
+static void duel_action(Game *g, Action action)
+{
+    FirstDay *d = &g->day;
+    if (g->mode != STORY || g->tool != BROWSE || g->drag_food >= 0 || !day_duel_unlocked(d)) return;
+    if (action.type == ACT_DUEL_PANEL) {
+        if (g->panel != NO_PANEL && !(g->panel == WORK_PANEL && g->worker == SQUILLIAM)) return;
+        story_deselect(g);
+        g->worker = SQUIDWARD;
+        g->work_return = NO_PANEL;
+        g->movie_preview = g->stash_preview = false;
+        g->spar_preview = true;
+        g->panel = WORK_PANEL;
+        g->message_time = 0;
+        g->cue = CUE_OPEN;
+        return;
+    }
+    bool bubble = action.type == ACT_DUEL_CLAIM && g->panel == NO_PANEL;
+    if (!bubble && (g->panel != WORK_PANEL || g->worker != SQUIDWARD || !g->spar_preview)) return;
+    if (action.type == ACT_DUEL_START) {
+        if (!resident_available(g,SQUIDWARD) || !resident_available(g,SQUILLIAM) ||
+            reacting(g,SQUIDWARD) || reacting(g,SQUILLIAM)) return;
+        Vector2 p;
+        if (!duel_position(g,&p)) {
+            editor_message(g,"Give Squidward and Squilliam a little more room to play.");
+            return;
+        }
+        if (!day_duel_start(d)) return;
+        story_watch_duel(g);
+        g->cue = CUE_TAP;
+        editor_message(g,"Squidward and Squilliam are meeting up for a clarinet duel!");
+    } else {
+        Payout paid;
+        bool won;
+        if (!day_duel_claim(d,&paid,&won)) return;
+        pickup_reward(g,g->pointer,paid);
+        g->cue = CUE_COLLECT;
+        editor_message(g,TextFormat(won ? "You won the Record Player! It's in Storage.   +%d coins   +%d XP" :
+                                          "Bravo!   +%d coins   +%d XP",paid.coins,paid.xp));
+    }
+    story_deselect(g);
+    g->find_left = 0;
+    g->panel = NO_PANEL;
     g->dirty = true;
 }
 
@@ -2463,7 +2517,8 @@ void story_action(Game *g, Action action)
         fishing_action(g,action);
         break;
     case ACT_SPAR_PREVIEW:
-        if (g->panel == WORK_PANEL && g->worker == SANDY && d->work[SANDY].phase == WORK_IDLE) {
+        if (g->panel == WORK_PANEL && ((g->worker == SANDY && d->work[SANDY].phase == WORK_IDLE) ||
+            (g->worker == SQUIDWARD && day_duel_unlocked(d) && !day_dueling(d)))) {
             g->spar_preview = value == 1;
             g->cue = CUE_TAP;
         }
@@ -2520,6 +2575,9 @@ void story_action(Game *g, Action action)
         break;
     case ACT_LEASH_PANEL: case ACT_LEASH_START: case ACT_LEASH_CLAIM:
         leash_action(g,action);
+        break;
+    case ACT_DUEL_PANEL: case ACT_DUEL_START: case ACT_DUEL_CLAIM:
+        duel_action(g,action);
         break;
     case ACT_SPAR_PANEL: case ACT_SPAR_START:
     case ACT_MOVIE_PANEL: case ACT_MOVIE_START:

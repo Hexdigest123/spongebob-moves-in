@@ -26,6 +26,7 @@ typedef struct { Object house; int facing; } Destination;
 static Destination destination(const Game *g, int who);
 static Vector2 door(Destination target);
 static void stage_spar(Game *g);
+static void stage_duel(Game *g);
 static void stage_parade(Game *g);
 static void stage_builder(Game *g);
 static void stage_lagoon(Game *g, int who);
@@ -35,6 +36,17 @@ static bool stroll_free(const Game *g, int who);
 static bool partner(int who)
 {
     return who == SPONGEBOB || who == SANDY;
+}
+
+static bool duelist(int who)
+{
+    return who == SQUIDWARD || who == SQUILLIAM;
+}
+
+// Expected on a reserved mark, or already standing there.
+static bool meeting(const Game *g, int who)
+{
+    return (partner(who) && day_sparring(&g->day)) || (duelist(who) && day_dueling(&g->day));
 }
 
 static bool roaming(const Game *g, int who)
@@ -169,12 +181,25 @@ void walk_reset(Game *g)
         }
     }
     if (day_sparring(&g->day)) stage_spar(g);
+    if (day_dueling(&g->day)) stage_duel(g);
+    g->duel = (Duel){0};
+    duel_sync(g);
     if (g->day.work[PLANKTON].phase == WORK_OUTSIDE) stage_parade(g);
     if (g->day.builder > 0) stage_builder(g);
     for (int i = 0; i < RESIDENT_COUNT; ++i)
         if (g->walkers[i].lagoon_guest && day_built(&g->day,LAGOON_LOT)) stage_lagoon(g,i);
     gary_reset(g);
 }
+
+static bool within_mark(Cell c, Vector2 start, Vector2 end, bool tight)
+{
+    Vector2 mark = project(c.x,c.y);
+    return fminf(fabsf(mark.x-start.x),fabsf(mark.x-end.x)) < (tight ? 52 : 64) &&
+           fminf(fabsf(mark.y-start.y),fabsf(mark.y-end.y)) < (tight ? 46 : 96);
+}
+
+// Looks for the marks of both musicians, wherever the two are right now.
+enum { DUELISTS = -2 };
 
 // Reserve the untravelled part of each hop, even if a meal freezes it.
 // Compare the projected bounds so neither walker relies on the other moving.
@@ -188,7 +213,7 @@ static int blocker(const Game *g, int who, Cell a, Cell b, bool shoulder)
     for (int i = 0; i < RESIDENT_COUNT; ++i) {
         // A prospective escape lane excludes both actors. Once in motion
         // they check each hop individually, including against one another.
-        if (who < 0 && (i == KRABS || i == PLANKTON)) continue;
+        if (who == DUELISTS ? duelist(i) : who < 0 && (i == KRABS || i == PLANKTON)) continue;
         // Someone indoors reserves a clear doorstep for when they emerge.
         if (i == who || !day_present(&g->day,i)) continue;
         const Walker *other = &g->walkers[i];
@@ -200,11 +225,14 @@ static int blocker(const Game *g, int who, Cell a, Cell b, bool shoulder)
             destination(g,who).house.kind == destination(g,i).house.kind) continue;
         // Reserve both landing spots before either partner starts walking.
         bool building = other->build_site && other->build_site == g->day.builder;
-        if (building || (other->spar_reserved && day_sparring(&g->day))) {
+        if (building || (other->spar_reserved && meeting(g,i))) {
             Cell c = building ? other->build_mark : other->spar_mark;
-            Vector2 mark = project(c.x,c.y);
-            if (fminf(fabsf(mark.x-start.x),fabsf(mark.x-end.x)) < 64 &&
-                fminf(fabsf(mark.y-start.y),fabsf(mark.y-end.y)) < 96) return i;
+            // They play in the middle of town, maybe near a door. People on business
+            // may squeeze past, but not through the notes halfway between the two.
+            bool tight = !building && duelist(i) && (shoulder || crew);
+            if (within_mark(c,start,end,tight)) return i;
+            if (!building && i == SQUIDWARD && who != SQUILLIAM &&
+                within_mark((Cell){c.x+1,c.y-1},start,end,tight)) return i;
         }
         Cell d = other->elapsed ? other->route[other->remaining-1] : other->cell;
         // A whole route can be temporarily cut off by a distant pedestrian's
@@ -336,7 +364,7 @@ static bool following(const Game *g, int who, Cell next, int i)
 {
     const Walker *w = &g->walkers[i];
     if (!w->remaining || w->rest || reacting(g,i) || bot_performance_frame(g,i) >= 0 ||
-        (g->focus_who == i && g->focus_left > 0)) return false;
+        (g->encounters.crowd & (1u<<i)) || (g->focus_who == i && g->focus_left > 0)) return false;
     if (w->passing && !g->walkers[who].passing) return true;
     Cell here = g->walkers[who].cell;
     int dx = next.x-here.x, dy = next.y-here.y;
@@ -429,7 +457,7 @@ static Cell pursuit(const Game *g, int who, Cell start, Vector2 aim)
     // and forth. A chase still needs the sidestep for a moving target.
     float dx0 = start.x-aim.x, dy0 = start.y-aim.y;
     bool rival = (who == KRABS || who == PLANKTON) && g->encounters.rivals.phase;
-    bool fixed = rival || (partner(who) && day_sparring(&g->day)) || (who == PATRICK && g->day.builder);
+    bool fixed = rival || meeting(g,who) || (who == PATRICK && g->day.builder);
     float best = fixed ? dx0*dx0+dy0*dy0 : INFINITY;
     Cell result = start;
     for (int i = 0; i < count; ++i) {
@@ -1111,8 +1139,21 @@ static void stand_on_mark(Walker *w, int who)
     w->more_hops = false;
     w->cell = travel_mark(w);
     w->position = (Vector2){w->cell.x,w->cell.y};
-    w->left = who == PATRICK ? w->build_left : who == SANDY;
+    w->left = who == PATRICK ? w->build_left : who == SANDY || who == SQUILLIAM;
     w->uphill = false;
+}
+
+// Reserve a mark. Whoever isn't expected there yet walks up to it first.
+static void take_mark(Walker *w, int who, Cell mark, bool ready)
+{
+    w->spar_reserved = true;
+    w->spar_mark = mark;
+    if (ready) w->elapsed = 0;
+    else if (w->phase == EXIT_HOUSE && w->approach >= 0) return;
+    interrupt(w,STROLL);
+    w->doorway = 0;
+    if (w->approach < 0) w->approach = 0;
+    if (ready) stand_on_mark(w,who);
 }
 
 static void stage_spar(Game *g)
@@ -1125,20 +1166,97 @@ static void stage_spar(Game *g)
     Cell other = {a.x+1,a.y-1};
     if ((!reserved || !clear_mark(g,SPONGEBOB,a) || !clear_mark(g,SANDY,other)) &&
         !spar_left(g,&a)) return;
-    bob->spar_reserved = sandy->spar_reserved = true;
-    bob->spar_mark = a;
-    sandy->spar_mark = (Cell){a.x+1,a.y-1};
-    for (int i = 0; i < RESIDENT_COUNT; ++i) {
-        if (!partner(i)) continue;
-        Walker *w = &g->walkers[i];
-        bool ready = g->day.work[SANDY].phase == WORK_SPAR;
-        if (ready) w->elapsed = 0;
-        else if (w->phase == EXIT_HOUSE && w->approach >= 0) continue;
-        interrupt(w,STROLL);
-        w->doorway = 0;
-        if (w->approach < 0) w->approach = 0;
-        if (ready) stand_on_mark(w,i);
+    bool ready = g->day.work[SANDY].phase == WORK_SPAR;
+    take_mark(bob,SPONGEBOB,a,ready);
+    take_mark(sandy,SANDY,(Cell){a.x+1,a.y-1},ready);
+}
+
+// Squidward's mark, the free cell for the notes and Squilliam's mark, in a row on the screen.
+static bool duel_room(const Game *g, Cell a)
+{
+    for (int i = 0; i < 3; ++i)
+        if (!clear_mark(g,DUELISTS,(Cell){a.x+i,a.y-i})) return false;
+    return true;
+}
+
+// In front of the Tower, or of Squidward's house when that's crowded. Both homes
+// cover 2x2 cells and leave the same marks before their front corner.
+enum { DUEL_REACH = 6, DUEL_HOMES = 2 };
+static const int duel_homes[DUEL_HOMES] = {SQUILLIAM_LOT,SQUIDWARD_LOT};
+
+static Cell duel_mark(const Game *g, int home)
+{
+    Cell at = g->day.lots[duel_homes[home]];
+    return (Cell){at.x+1,at.y+3};
+}
+
+static bool duel_left(const Game *g, Cell *best)
+{
+    for (int i = 0; i < DUEL_HOMES; ++i) {
+        Cell aim = duel_mark(g,i);
+        int score = INT_MAX;
+        for (int y = -DUEL_REACH; y <= DUEL_REACH; ++y)
+            for (int x = -DUEL_REACH; x <= DUEL_REACH; ++x) {
+                Cell a = {aim.x+x,aim.y+y};
+                int cost = x*x+y*y;
+                if (cost > DUEL_REACH*DUEL_REACH || cost >= score || !duel_room(g,a)) continue;
+                if (walk_obscured(&g->town,project(a.x,a.y))) cost += 100;
+                if (walk_obscured(&g->town,project(a.x+2,a.y-2))) cost += 100;
+                if (cost < score) {
+                    score = cost;
+                    *best = a;
+                }
+            }
+        if (score != INT_MAX) return true;
     }
+    return false;
+}
+
+bool duel_position(const Game *g, Vector2 *out)
+{
+    if (!g || !out || !day_duel_unlocked(&g->day)) return false;
+    const Walker *host = &g->walkers[SQUIDWARD];
+    Cell a;
+    if (host->spar_reserved && day_dueling(&g->day)) a = host->spar_mark;
+    else if (!duel_left(g,&a)) return false;
+    *out = (Vector2){a.x+1,a.y-1};
+    return true;
+}
+
+// Stay on marks that are still free, unless both homes have moved away from them.
+static bool duel_stays(const Game *g, Cell a)
+{
+    bool near = false;
+    for (int i = 0; i < DUEL_HOMES; ++i) {
+        Cell aim = duel_mark(g,i);
+        near |= hypotf((float)a.x-aim.x,(float)a.y-aim.y) <= DUEL_REACH;
+    }
+    return near && duel_room(g,a);
+}
+
+static void stage_duel(Game *g)
+{
+    Walker *host = &g->walkers[SQUIDWARD], *rival = &g->walkers[SQUILLIAM];
+    Cell a = host->spar_mark;
+    bool reserved = host->spar_reserved;
+    host->spar_reserved = rival->spar_reserved = false;
+    host->spar_mark = rival->spar_mark = (Cell){0};
+    if (!(reserved && duel_stays(g,a)) && !duel_left(g,&a)) return;
+    bool ready = g->day.duel.phase == WORK_OUTSIDE;
+    take_mark(host,SQUIDWARD,a,ready);
+    take_mark(rival,SQUILLIAM,(Cell){a.x+2,a.y-2},ready);
+}
+
+// The show follows from the saved clock. Only its stops are remembered here.
+void duel_sync(Game *g)
+{
+    if (g->day.duel.phase != WORK_OUTSIDE) {
+        g->duel = (Duel){0};
+        return;
+    }
+    g->duel.plan = &duel_show;
+    g->duel.tick = DUEL_TICKS-g->day.duel.ticks;
+    g->duel.rival = SQUILLIAM;
 }
 
 static void release_builder(Walker *w)
@@ -1295,6 +1413,7 @@ void walk_layout_changed(Game *g, int changed_kind)
         if (changed_kind == TREEDOME) g->walkers[SPONGEBOB].spar_reserved = false;
         stage_spar(g);
     }
+    if (day_dueling(&g->day)) stage_duel(g);
     if (changed_kind == CHUM_BUCKET && g->day.work[PLANKTON].phase == WORK_OUTSIDE)
         stage_parade(g);
     if (g->day.builder > 0) stage_builder(g);
@@ -1859,6 +1978,7 @@ static bool beach_free(const Game *g, int who)
         d->work[who].phase != WORK_IDLE || day_trip(d,who) >= 0 ||
         (d->school.members & (1<<who)) || (who < MOMENT_BONUS_SHIFT && (d->moments & (1<<who))) ||
         (who == SPONGEBOB && (d->leash.kind || d->work[SANDY].phase == WORK_SPAR_READY)) ||
+        (who == SQUIDWARD && d->duel.phase == WORK_READY) ||
         (who == PLANKTON && d->lab_ticks) || (who == LARRY && d->beach.kind) ||
         (who == SANDY && d->beach.kind == CONTEST) ||
         (g->police_grin && (is_officer(who) || who == PATRICK))) return false;
@@ -2031,6 +2151,7 @@ static void advance(Game *g, int who, int trip, bool working)
             }
             // A normal shoulder pass could carry the march out of its lane.
             if (other >= 0 && (marching || !pass_neighbor(g,who,patrol))) {
+                duel_excuse(g,other);
                 if (w->phase == RETURN_HOME) {
                     // Someone may now be standing on the planned stair. A
                     // local pass can't rejoin a route whose endpoint is busy.
@@ -2098,6 +2219,37 @@ static void cancel_outing(Game *g)
     g->dirty = true;
 }
 
+// Look for free marks twice per second. If the street stays crowded, the two give up.
+static void duel_marks(Game *g, bool held)
+{
+    DuelJob *job = &g->day.duel;
+    if (!day_dueling(&g->day) || g->walkers[SQUIDWARD].spar_reserved) return;
+    if (job->ticks % (SIM_HZ/2) == 0) stage_duel(g);
+    if (held || g->walkers[SQUIDWARD].spar_reserved || job->phase != WORK_GOING || ++job->ticks < TRIP_LIMIT) return;
+    *job = (DuelJob){0};
+    g->dirty = true;
+    for (int i = 0; i < RESIDENT_COUNT; ++i)
+        if (duelist(i) && g->walkers[i].approach < 0) interrupt(&g->walkers[i],STROLL);
+}
+
+// One clock for both. A bite or a gift for either of them stops it, a panel doesn't.
+static void duel_tick(Game *g, bool held)
+{
+    Walker *host = &g->walkers[SQUIDWARD], *rival = &g->walkers[SQUILLIAM];
+    bool wait = reacting(g,SQUIDWARD) || reacting(g,SQUILLIAM);
+    if (g->day.duel.phase == WORK_OUTSIDE) {
+        if (wait) duel_hold(&g->duel);
+        else day_duel_step(&g->day,1);
+    }
+    if (g->day.duel.phase == WORK_GOING && !held && !wait && !g->clarinet_left && host->spar_reserved &&
+        on_mark(host) && on_mark(rival) && day_duel_begin(&g->day)) {
+        stand_on_mark(host,SQUIDWARD);
+        stand_on_mark(rival,SQUILLIAM);
+        g->dirty = true;
+    }
+    duel_sync(g);
+}
+
 void walk_step(Game *g, int ticks)
 {
     if (ticks <= 0) return;
@@ -2138,6 +2290,7 @@ void walk_step(Game *g, int ticks)
                         interrupt(&g->walkers[j],STROLL);
             }
         }
+        duel_marks(g,held);
         bool mishap = net_mishap(g);
         // Patrick stops to untangle his net, but his target keeps flying.
         if (!held)
@@ -2156,7 +2309,7 @@ void walk_step(Game *g, int ticks)
             }
             Walker *w = &g->walkers[i];
             if (w->build_site && w->build_site != g->day.builder) release_builder(w);
-            if (!spar && partner(i)) {
+            if ((partner(i) || duelist(i)) && !meeting(g,i)) {
                 w->spar_mark = (Cell){0};
                 w->spar_reserved = false;
                 w->approach = 0;
@@ -2168,7 +2321,8 @@ void walk_step(Game *g, int ticks)
             Meal *meal = &g->meals[i];
             if (meal->left > 0) {
                 if (!--meal->left) {
-                    if (i == SQUIDWARD) g->clarinet_left = CLARINET_TICKS;
+                    // In a duel he saves his breath for the notes that count.
+                    if (i == SQUIDWARD && !meeting(g,i)) g->clarinet_left = CLARINET_TICKS;
                     if (i == MAN_RAY) g->speech |= SPEECH_RAY_FED;
                     if (meal->celebrate) {
                         meal->celebrate = false;
@@ -2239,6 +2393,10 @@ void walk_step(Game *g, int ticks)
                     g->walkers[SPONGEBOB].spar_reserved) gather(g,i);
                 continue;
             }
+            if (meeting(g,i)) {
+                if (!held && g->day.duel.phase == WORK_GOING && w->spar_reserved) gather(g,i);
+                continue;
+            }
             if (i == PATRICK && g->day.builder) {
                 if (!w->build_site) stage_builder(g);
                 if ((!held || ((g->panel == CONSTRUCTION_PANEL || g->panel == RESTAURANT_PANEL) &&
@@ -2307,5 +2465,7 @@ void walk_step(Game *g, int ticks)
             stand_on_mark(&g->walkers[SANDY],SANDY);
             g->dirty = true;
         }
+        duel_tick(g,held);
+        duel_watch(g);
     }
 }

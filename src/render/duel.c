@@ -90,6 +90,29 @@ int duel_attacks(const DuelPlan *plan, DuelAttack out[DUEL_BREATHS])
     return n;
 }
 
+int duel_clean_ticks(const DuelPlan *plan) { return (int)roundf((1-DUEL_BREATH)*plan->note); }
+
+bool duel_sound(const DuelPlan *plan, DuelSide side, float frame, DuelSound *out)
+{
+    const float flat = .97f; // Squidward never quite gets there.
+    DuelMoment m = duel_moment(plan,frame);
+    float phrase = plan->phrase[m.round], start = frame-m.at;
+    if (frame < 0 || frame >= duel_length(plan)) return false;
+    if (m.beat == (side == DUEL_HOST ? DUEL_FIRST : DUEL_ANSWER)) {
+        *out = (DuelSound){(int)roundf(start),PHRASE/phrase*(side == DUEL_HOST ? flat : 1),false};
+        return true;
+    }
+    if (m.beat == DUEL_TOGETHER) {
+        float at = m.at-.5f*side*phrase;
+        if (at < 0 || (side == DUEL_RIVAL && m.at >= GIVES_UP*m.length)) return false;
+        *out = (DuelSound){(int)roundf(frame-at+phrase*floorf(at/phrase)),PHRASE/phrase,false};
+        return true;
+    }
+    if (m.beat != DUEL_NOTE || side != DUEL_HOST || m.at < DUEL_BREATH*m.length) return false;
+    *out = (DuelSound){(int)roundf(start+DUEL_BREATH*m.length),1,true};
+    return true;
+}
+
 /* ---- what each of them does ---------------------------------------------- */
 
 // Degrees and model units. Leaning back is positive, whichever way he faces.
@@ -665,4 +688,28 @@ bool duel_bell(const RigData *r, const RigMatrix *pose, float *x, float *y)
     *x = sx/n;
     *y = sy/n;
     return true;
+}
+
+void duel_hold(Duel *d)
+{
+    if (!d->plan) return;
+    if (d->halt != d->tick) {
+        d->gone = d->halt;
+        d->halt = d->tick;
+        d->rest = 0;
+    }
+    if (d->rest < DUEL_FADE) ++d->rest;
+}
+
+float duel_note_age(const Duel *d, float born, float frame, float waited)
+{
+    return frame-born+(born < d->halt ? d->rest+waited : 0);
+}
+
+float duel_note_left(const Duel *d, float born, float waited)
+{
+    if (born < d->gone) return 0;
+    if (born >= d->halt) return 1;
+    float u = fmaxf(0,fminf(1,(d->rest+waited-10)/(DUEL_FADE-10)));
+    return 1-u*u*(3-2*u);
 }

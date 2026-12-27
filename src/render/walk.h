@@ -38,7 +38,7 @@ typedef struct {
     int outing_wait, outing_delay; // Total blocked time and current traffic delay.
     int groomed; // Walking ticks since Squilliam last stopped with his mirror.
     bool lifting; // Use the Rock's center through the last step of Patrick's exit.
-    Cell spar_mark;
+    Cell spar_mark; // Karate, and the clarinet duel in the same way.
     bool spar_reserved; // Both partners can stand on either side of row zero.
     Cell build_mark;
     int build_site; // Signed builder assignment owning the reserved mark.

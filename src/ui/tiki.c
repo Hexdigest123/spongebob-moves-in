@@ -62,6 +62,7 @@ static const char *guest_blocker(const Game *g, int who)
         if (day_working(d,who)) return "Jellyfish Dance";
     } else {
         if (g->clarinet_left) return "Playing clarinet";
+        if (day_dueling(d)) return "Clarinet duel";
         if (d->work[who].phase == WORK_READY) return "Collect parade reward";
         if (day_working(d,who)) return "Clarinet parade";
     }

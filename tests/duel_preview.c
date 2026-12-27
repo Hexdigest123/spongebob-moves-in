@@ -5,19 +5,25 @@
  *   duel-preview --film OUT|- full      the show at its own speed
  *   duel-preview --cells OUT TICK ...   both players, enlarged from the cast sheet
  *   duel-preview --at OUT TICK ZOOM day|night
+ *   duel-preview --play OUTPUT_FOLDER   the duel in a Story town, from its panel to the prize
  *
  * Built by hand (EXCLUDE_FROM_ALL): not a CTest, not part of the game and never
  * installed. Hidden window, no audio device, no save files. The show itself is
- * the game's own code; this program only sets the stage and turns the clock. */
+ * the game's own code; this program only sets the stage and turns the clock.
+ * The town of --play is built and played by the rules, through the game's own buttons. */
 #include "editor.h"
 #include "core/city_internal.h"
 #include "core/housing.h"
 #include "core/level.h"
+#include "core/prizes.h"
+#include "core/quests.h"
+#include "render/boardwalk.h"
 #include "render/civilian.h"
 #include "render/homes.h"
 #include "render/lighting.h"
 #include "render/scenery.h"
 
+#include <limits.h>
 #include <math.h>
 #include <rlgl.h>
 #include <stdio.h>
@@ -198,7 +204,7 @@ static void clock_at(float tick)
 
 static void play(const DuelPlan *plan, float tick)
 {
-    game.duel = (Duel){plan,(int)tick,SQUILLIAM};
+    game.duel = (Duel){.plan=plan,.tick=(int)tick,.rival=SQUILLIAM};
     clock_at(tick);
     stroll(SQUIDWARD,(Vector2){mark[0].x,mark[0].y},(Vector2){mark[0].x,mark[0].y},0,0,false);
     stroll(SQUILLIAM,(Vector2){mark[1].x,mark[1].y},(Vector2){mark[1].x,mark[1].y},0,0,true);
@@ -364,6 +370,224 @@ static void review(const char *folder)
     prizes(inside(folder,"4-prize.png"));
 }
 
+/* ---- a town that was played ------------------------------------------------ */
+
+static void act(ActionType type, int value) { editor_action(&game,(Action){type,value}); }
+
+static void build(Kind kind, int x, int y, int facing)
+{
+    if (!day_build_facing(&game.day,&game.town,(Object){kind,x,y},facing)) {
+        fprintf(stderr,"%s doesn't fit at (%d,%d)\n",catalog[kind].name,x,y);
+        exit(EXIT_FAILURE);
+    }
+}
+
+static void shift(Cell from, Cell to, int facing)
+{
+    int i = town_at(&game.town,footprints,from);
+    CHECK(i >= 0 && day_move_facing(&game.day,&game.town,i,to,facing));
+}
+
+static void feed(int who, int meals)
+{
+    FirstDay *d = &game.day;
+    while (d->wishes[who].served < meals) {
+        d->wishes[who].wait = 0;
+        ++d->kitchen.stock[d->wishes[who].food];
+        CHECK(day_deliver(d,who,d->wishes[who].served,NULL));
+    }
+}
+
+// The streets of the stage above, but earned: every home stands where the rules allow it.
+static void story_town(unsigned seed)
+{
+    if (game.city) city_free(game.city);
+    game_init(&game);
+    game.mode = STORY;
+    game.walk_seed = seed;
+    game.pointer = (Vector2){-1e4f,-1e4f};
+    FirstDay *d = &game.day;
+    day_init(d);
+    d->sectors = 0xffff;
+    d->kitchen.coins = 100000;
+    d->kitchen.xp = 1900; // Level 8
+    clear_land(8,3,31,28);
+    CHECK(day_town(d,&game.town));
+    shift(d->opening[0],(Cell){3,16},1);
+    build(PINEAPPLE,12,17,1);
+    d->harvests = 63;
+    ++d->kitchen.stock[BURGER];
+    build(DAVE_HOME,16,27,0);
+    feed(DAVE,1);
+    build(BAKERY,20,5,0);
+    build(ROCK_HOME,9,17,1);
+    build(MOAI,16,13,0);
+    build(HAMMOCK,13,14,0);
+    build(NET_STORE,22,28,0);
+    build(TREEDOME,25,3,0);
+    build(JUDY_HOME,26,17,1);
+    feed(SQUIDWARD,2);
+    for (int step = 0; step < QUEST_STEPS; ++step) CHECK(day_quest_claim(d,QUEST_STEPS*PEACE_AT_LAST+step,NULL));
+    build(TOWER_HOME,TX,TY,0);
+    d->newcomer_line[0] = d->newcomer_line[1] = LINES_DONE;
+    static const Cell paved[] = {{17,20},{19,18},{17,19},{19,20},{18,20},{18,25},{18,26},{18,27},{18,28}};
+    for (size_t i = 0; i < sizeof paved/sizeof *paved; ++i) day_road(d,&game.town,paved[i],true);
+    build(STREET_LIGHT,15,20,0);
+    build(STREET_LIGHT,19,16,1);
+    memset(d->visits,0,sizeof d->visits);
+    d->kitchen.coins = 1240;
+    CHECK(day_valid(d));
+    game.city = city_import(d,11);
+    CHECK(game.city && city_attach(game.city,d) && day_town(d,&game.town));
+    CHECK(art_sync_civilians(&art,game.city,false));
+    story_camera(&game.camera);
+    story_neighbors(&game);
+    game.sky_ticks = MIDDAY;
+}
+
+// What the running game does in a tick, without its files and its loudspeaker.
+static void run(int ticks)
+{
+    for (int i = 0; i < ticks; ++i) {
+        ++game.clock.ticks;
+        mood_step(&game,1);
+        animate_steps(&game,1);
+        day_wish_step(&game.day,1);
+        story_finds_step(&game,1);
+        day_advance_meal(&game.day,1,game.fast,shore_reaction(&game));
+        companion_step(&game,1);
+        encounter_step(&game,1);
+        if (game.message_time > 0) game.message_time -= 1.f/SIM_HZ;
+    }
+}
+
+static Image screen(void)
+{
+    viewport_fit(VIEW_W,VIEW_H);
+    pose_actors(&game,&art);
+    BeginDrawing();
+    ClearBackground((Color){10,52,72,255});
+    BeginMode2D((Camera2D){.zoom=1});
+    draw_landscape(&game,&art);
+    draw_boardwalk(&game,boardwalk_state(&game),&art);
+    draw_scenery(&game,&art);
+    draw_town(&game,&art);
+    menus(&game,&art,true);
+    EndMode2D();
+    rlDrawRenderBatchActive();
+    Image image = LoadImageFromScreen();
+    EndDrawing();
+    CHECK(image.width == VIEW_W && image.height == VIEW_H);
+    return image;
+}
+
+static void until(int phase)
+{
+    for (int i = 0; game.day.duel.phase != phase; ++i) {
+        CHECK(i < 120*SIM_HZ);
+        run(1);
+    }
+}
+
+// Click on a control, found the way the player's pointer would.
+static void press(ActionType type)
+{
+    for (float y = 4; y < VIEW_H; y += 8)
+        for (float x = 4; x < VIEW_W; x += 8) {
+            game.pointer = (Vector2){x,y};
+            Action hit = menus(&game,&art,false);
+            if (hit.type != type) continue;
+            editor_action(&game,hit);
+            game.pointer = (Vector2){-1e4f,-1e4f};
+            return;
+        }
+    CHECK(!"no such control");
+}
+
+// Part of the screen at its own size, below its caption.
+enum { STRIP = 34 };
+static void panel(Image *sheet, Image shot, Rectangle part, float x, float y, const char *text)
+{
+    ImageDrawImageRec(sheet,shot,part,(Vector2){x,y+STRIP},WHITE);
+    caption(sheet,text,x+part.width/2,y+6,22,INK);
+    UnloadImage(shot);
+}
+
+static const Rectangle everything = {0,0,VIEW_W,VIEW_H};
+
+// Squilliam's menu, the panel, the walk to the marks.
+static void start_picture(const char *path)
+{
+    enum { W = 639, H = 366 };
+    Image sheet = GenImageColor(VIEW_W,VIEW_H+H+2*STRIP,PAPER);
+    Vector2 at = game.walkers[SQUILLIAM].position;
+    game.camera.center = project(at.x,at.y);
+    act(ACT_RESIDENT,SQUILLIAM);
+    game.message_time = 0;
+    panel(&sheet,screen(),(Rectangle){420,110,W,H},0,VIEW_H+STRIP,"Squilliam's menu leads to the same panel");
+    press(ACT_DUEL_PANEL);
+    CHECK(game.panel == WORK_PANEL && game.spar_preview);
+    panel(&sheet,screen(),everything,0,0,"Squidward's parade panel: Solo, or with Squilliam");
+    press(ACT_DUEL_START);
+    CHECK(day_dueling(&game.day) && game.panel == NO_PANEL);
+    until(WORK_OUTSIDE);
+    run((int)moment(&duel_show,DUEL_FIRST,0,.7f));
+    panel(&sheet,screen(),(Rectangle){400,192,W,H},VIEW_W-W,VIEW_H+STRIP,"Out on the street, with one timer for both");
+    keep(sheet,path);
+}
+
+// The finale with everybody who has stopped by then, and a bite in the middle of it.
+static void crowd_picture(const char *path)
+{
+    static const struct { int after; const char *text; } bite[] = {
+        {8,"Squilliam eats, both stop playing"}, {20,"The notes in the air fly on"}, {28,"... and fade in both colors"}
+    };
+    enum { W = 426, H = 440 };
+    Image sheet = GenImageColor(VIEW_W,VIEW_H+H+2*STRIP,PAPER);
+    run((int)moment(&duel_show,DUEL_TOGETHER,3,.55f)-game.duel.tick);
+    int people = 0;
+    for (int i = 0; i < RESIDENT_COUNT; ++i) people += (game.encounters.crowd >> i) & 1;
+    CHECK(people == 4);
+    panel(&sheet,screen(),everything,0,0,"The finale in a Story town. Four passers-by have stopped to listen");
+    TownCamera camera = game.camera;
+    game.camera.zoom = ZOOM_MAX;
+    game.meals[SQUILLIAM] = (Meal){.food=TOAST,.left=MEAL_TICKS};
+    for (int i = 0; i < 3; ++i) {
+        run(bite[i].after-(i ? bite[i-1].after : 0));
+        panel(&sheet,screen(),(Rectangle){422,72,W,H},i*(W+1),VIEW_H+STRIP,bite[i].text);
+    }
+    game.camera = camera;
+    keep(sheet,path);
+}
+
+// The bubble, the pay and where the Record Player went.
+static void result_picture(const char *path)
+{
+    enum { LEFT = 480, H = 330 };
+    Image sheet = GenImageColor(VIEW_W,VIEW_H+H+2*STRIP,PAPER);
+    until(WORK_READY);
+    run(20);
+    panel(&sheet,screen(),(Rectangle){352,225,LEFT,H},0,0,"The result waits on Squidward");
+    press(ACT_DUEL_CLAIM);
+    CHECK(prize_count(&game.day,RECORD_PLAYER) == 1 && prizes_stored(&game.day,RECORD_PLAYER) == 1);
+    run(5);
+    panel(&sheet,screen(),(Rectangle){241,20,VIEW_W-LEFT-1,H},LEFT+1,0,"The first duel also wins the Record Player");
+    game.message_time = 0;
+    game.panel = BUILD_PANEL;
+    game.build_page = STORAGE_PAGE;
+    panel(&sheet,screen(),everything,0,H+STRIP,"It waits under Build > Decor > Storage");
+    keep(sheet,path);
+}
+
+static void played(const char *folder)
+{
+    story_town(174); // Here four people happen to be near.
+    run(20*SIM_HZ);
+    start_picture(inside(folder,"6-start.png"));
+    crowd_picture(inside(folder,"7-watchers.png"));
+    result_picture(inside(folder,"8-result.png"));
+}
+
 /* ---- the film ------------------------------------------------------------- */
 
 static const DuelPlan short_show = {
@@ -474,6 +698,9 @@ int main(int argc, char **argv)
         street();
         still(&duel_show,(float)atof(argv[3]));
         keep(shoot(whole_square,atoi(argv[4]),strcmp(argv[5],"night") ? MIDDAY : NIGHT),argv[2]);
+    } else if (!strcmp(argv[1],"--play")) {
+        CHECK(argc > 2);
+        played(argv[2]);
     } else {
         CHECK(argv[1][0] != '-');
         review(argv[1]);

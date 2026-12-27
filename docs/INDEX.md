@@ -267,8 +267,9 @@ players place, move and put away prizes for free: on the map, on outer City
 land and on boardwalk planks. The first copy won is placed first. A town
 holds 64 prizes (`PRIZE_LIMIT`). As none ever leaves the list, `prize_win`
 returns false from then on, and the event has to give something else.
-No event hands out prizes yet. To add a kind, give it a footprint, name and
-picture in `src/catalog.c` and a row in `src/core/prize_kinds.c`.
+The first clarinet duel hands out the Record Player. To add a kind, give it a
+footprint, name and picture in `src/catalog.c` and a row in
+`src/core/prize_kinds.c`.
 `catalog_flippable` or `catalog_rotatable` decides whether it can be turned.
 It can't be anything the Story sells, which `tests/catalog_test.c` checks.
 Tests of the list define their own `prize_kinds`, so keep that file down to
@@ -857,6 +858,7 @@ regularly can earn more when ingredients and kitchen slots are available.
 | Tommy | Polish monocle at home | 5 min | 5 XP, 11 coins |
 | Bill | Krabby Patty lunch at the Krusty Krab | 5 min | 5 XP, 11 coins |
 | Squilliam | Groom unibrow | 5 min | 5 XP, 11 coins |
+| Squidward + Squilliam | Clarinet duel | 45 s, also at 20× | 6 XP, 12 coins together, the first time also the Record Player |
 
 Outdoor jobs unlock when that resident moves in. Patrick walks to his actual
 rock before beginning his reps. The other five performers roam the streets.
@@ -874,6 +876,26 @@ partners must be available. They travel to open ground near the Treedome;
 the timer begins once they face each other. One timer and one result on
 Sandy cover both partners. Her recorded completion does not count as a
 Pineapple dance. The workout lasts 15 seconds at 20×, plus travel time.
+
+**Clarinet duel (HEX-324):** click Squilliam → Clarinet duel, or Squidward →
+Clarinet parade → With Squilliam. Both must be free and have no job reward
+waiting. They meet in front of the Tower, or by Squidward's house if it's too
+crowded there. If no spot opens up within 30 seconds, they give up and can
+try again at once. The show runs once and keeps the pace of its music at 20×.
+A meal or a gift for either man holds up both. Notes that have left the bell
+fly on and fade. An open panel or a camera elsewhere changes nothing.
+
+Up to four strollers who come within three to six cells stop to listen. Nobody
+is sent there. A job or rent takes them away at once, and whoever stands in
+somebody's way walks on for the rest of the show. No random street event
+starts meanwhile.
+
+The result waits on Squidward, in a record of its own, so both men can take
+other jobs before it's collected. The pay is for the two together. The Record
+Player comes with it while the town owns none. If the prize list is full, it
+follows with the next duel. Collecting starts a three-minute pause (nine
+seconds at 20×). After a reload the show goes on at its tick, and the time
+away counts. Only the walk to the marks waits for the player.
 
 **Police Station:** level 4 (475 XP) and an open Bakery unlock the supplied
 3×3 building in B → Services. Price: 600 coins. The desktop build takes
@@ -1471,6 +1493,11 @@ prize in the order they were won: kind, x, y, facing (0–3) and placed (0 or
 placed one like any other building. The first prize on outer land turns
 `BBC2` into `BBC3`. A save that would lose a prize or change its kind is
 refused.
+`DUEL` holds three signed LE32 values for the clarinet duel: phase
+(`WORK_IDLE`, `WORK_GOING`, `WORK_OUTSIDE` or `WORK_READY`), ticks and pause.
+On the way, ticks count up while the spot is blocked (to 899). During the show
+they count down from 1,335. The part is written from the start of a duel to
+the end of its pause, so at any other time the file has none.
 Long assignment timers retain their original units on disk. Convert the
 remaining fraction to desktop ticks on load, rounding up. Reverse the
 conversion on save, rounding down. This preserves existing progress and
@@ -2511,9 +2538,11 @@ product 14. `Resources.csv` lists kelp as non-consumable with Reward Gold 38.
 | Squilliam's hand mirror | `assets/moves-in/characters/squilliam/obb/props/Squilliam_T.png`, `tools/rigs/export.py` → `assets/desktop/rigs/squilliam.rig`. He grooms his unibrow with a gold mirror; the supplied data has no comb. The mirror stays in his right hand in clips 2 (walking) and 3 (standing), and his left hand strokes the brow while he stands. The supplied art has no icon for it, so `sprites.c` cuts one from the prop for his work menu. | HEX-292, HEX-43 |
 | Skeletal models, animation sampling and rendering | `tools/rigs/{model,curves,export}.py`, `assets/desktop/rigs/`, `src/render/{rig_data.h,rig_data.c,rig_mood.c,actors.c,art.h,sprites.c,town.c,routines.c,walk.c,meal.c}`, `src/game.h`, `src/platform/loop.c`, `src/ui/{fields,work}.c`, `tests/rig_data_test.c`. See **Character models** below. | HEX-73, HEX-227–232 |
 | Karate travel, concurrency, rewards and menus | `src/core/{day.h,work.c,day_save.c}`, `src/render/{walk.h,walk.c,actors.c,routines.c,landscape.c}`, `src/{game.h,story.c}`, `src/ui/{work,activities,fields,fishing,wishes}.c`, `tests/{activities,work,commute,day_save}_test.c` | HEX-117, HEX-241–245 |
-| Clarinet duel between Squidward and Squilliam: the show, no rules yet | `src/render/{duel.h,duel.c,duel_notes.c,actors.c,town.c}`, `src/{game.h,ui/wishes.c}`, `tests/duel_test.c`, `CMakeLists.txt`. Every pose, face, note and pause follows from one tick count and a `DuelPlan`; `duel_show` lasts 1,335 ticks. Nothing in the game sets `Game.duel` yet. They stand at the first cell of either home + (1,3) and + (3,1), whichever way it faces. Both play the parade's clarinet, and `draw_note` draws the notes of both shows. The phrases last 90, 75, 60 and 50 ticks: `clarinet.wav` at 1, 1.2, 1.5 and 1.8 times its speed. | HEX-324, [HEX-117](https://linear.app/hexdigest/issue/HEX-117) |
-| Pictures and film of the clarinet duel, for review only | `tests/duel_preview.c`, `CMakeLists.txt`. `ninja duel-preview` builds it by name; CTest doesn't run it and no package holds it. It reads the supplied library from the CMake path `TOWN_LIBRARY`, by default `assets/moves-in`. | HEX-324 |
-| Record Player, the prize of the clarinet duel | `src/catalog.{c,h}` (`RECORD_PLAYER`), `src/render/shadows.c`, `src/ui/decor.c`, `assets/moves-in/shared/frames/debrisdeco/ChumPhonograph.png`, `docs/runtime-assets.tsv`. Source `assets/moves-in/source/obb/assets/Spreadsheets/export/{Decorations,ItemIdentities}.csv` DID 20622, one cell, 60 premium jelly. Not in the Sandbox menu, and no way to win it yet. | HEX-324 |
+| Clarinet duel between Squidward and Squilliam: the show | `src/render/{duel.h,duel.c,duel_notes.c,actors.c,town.c}`, `src/{game.h,ui/wishes.c}`, `tests/duel_test.c`, `CMakeLists.txt`. Every pose, face, note and pause follows from one tick count and a `DuelPlan`; `duel_show` lasts 1,335 ticks, the same as `DUEL_TICKS` in `src/core/day.h`. Both play the parade's clarinet, and `draw_note` draws the notes of both shows. `duel_hold` counts the ticks of a stop, for the notes that fly on. | HEX-324, [HEX-117](https://linear.app/hexdigest/issue/HEX-117) |
+| Clarinet duel: rules, `DUEL`, marks, audience and menus | `src/core/{day.h,day.c,work.c,day_parts.c,elapsed.c}`, `src/render/{walk.c,walk.h,encounters.c,encounters.h}`, `src/{game.h,story.c,editor.h}`, `src/ui/{work,activities,tiki}.c`, `src/platform/{loop,input}.c`, `tests/{duel_rules,duel_play}_test.c`, `CMakeLists.txt`, `packaging/controls.txt`, `docs/progression.html`. `FirstDay.duel` holds the clock, which runs in `walk_step`. Call `duel_sync` after any other change to it. The marks are the first cell of either home + (1,3) and + (3,1), whichever way it faces, or the nearest such pair. The cell between them stays free for the notes. `duel_watch` picks the audience. | HEX-324 |
+| Clarinet duel: sound | `src/platform/{mixer.c,mixer.h}`, `src/render/duel.{c,h}` (`duel_sound`), `tests/duel_audio_test.c`, `CMakeLists.txt`. The phrases last 90, 75, 60 and 50 ticks: `clarinet.wav` at 1, 1.2, 1.5 and 1.8 times its speed, Squidward's always × .97 except in the finale. `clean_note` holds the A sharp from the recording for 2.9 s by looping its steady middle. No part is louder than the parade. The test mixes the show into a buffer and checks levels, lengths, the seams of the loop, pauses, mute and leaving the town. It opens no device. | HEX-324 |
+| Pictures and film of the clarinet duel, for review only | `tests/duel_preview.c`, `CMakeLists.txt`. `ninja duel-preview` builds it by name; CTest doesn't run it and no package holds it. `--play FOLDER` builds a Story town by the rules and plays a duel in it through the menus. It reads the supplied library from the CMake path `TOWN_LIBRARY`, by default `assets/moves-in`. | HEX-324 |
+| Record Player, the prize of the clarinet duel | `src/catalog.{c,h}` (`RECORD_PLAYER`), `src/core/prize_kinds.c`, `src/render/shadows.c`, `src/ui/decor.c`, `assets/moves-in/shared/frames/debrisdeco/ChumPhonograph.png`, `docs/runtime-assets.tsv`. Source `assets/moves-in/source/obb/assets/Spreadsheets/export/{Decorations,ItemIdentities}.csv` DID 20622, one cell, 60 premium jelly. Not in the Sandbox menu. The first duel wins it, and a town gets only one. | HEX-324 |
 | Directional shadows, shaded swimmers and sign | `src/render/{shadows.c,shadows.h,lighting.c,encounters.c,jellies.c,jelly_art.c,town.c}`, `tests/lighting_test.c` | HEX-193–194, HEX-197 |
 | Series decorations, stable IDs 75–87 | `src/catalog.{c,h}`, `src/ui/{decor,menus,neighborhood}.c`, `src/render/{town,lighting}.c`, `tests/decor_test.c`. Source paths below. | HEX-198–212 |
 | Story decoration storage and BBE5 | `src/core/{day.h,day.c,quests.c,work.c,day_save.c}`, `src/{game.h,story.c,editor.c}`, `src/ui/{activities,decor,menus,neighborhood,outings,widgets}.c`, `src/ui/widgets.h`, `tests/{decor,outings}_test.c`, `docs/progression.html`, `packaging/controls.txt`. Desktop eligibility uses the single-copy Decor collection, not the sale column in `assets/moves-in/source/obb/assets/Spreadsheets/export/ItemIdentities.csv` or the building flags in `RentOnlyBuildings.csv`. | HEX-257 |
@@ -2620,8 +2649,8 @@ these paths literal and relative to `assets/moves-in/`. CMake stages the 25
 file-backed effects, including `desktop/krabs-money.wav`, the supplied loops
 and voices, the Stadium Rave and Ticki tracks, and the clarinet phrase. The
 `desktop/` prefix resolves under `assets/` instead. The mixer generates the
-snore and two chirps. Run the catalog test from the build directory to verify
-the staged files.
+snore and two chirps, and the long note of the clarinet duel from that phrase.
+Run the catalog test from the build directory to verify the staged files.
 
 **Sandbox controls:** drag the map or use WASD/arrows, scroll to zoom, Home to recenter.
 Click a building to move or remove it. B opens Build; click a plot to pin it,
@@ -2789,7 +2818,7 @@ for decoded objects and appends the frame name for individual atlas crops.
 | Next citizens and their quests | Extend the Judy and Harry level/population rules. Major unlocks: Kevin via jellyfishing. Order open. See `src/core/level.h` and `assets/moves-in/catalog/units.tsv`. | HEX-141, HEX-146 |
 | Further assignments and interactions | Extend the activity roster. See `assets/moves-in/source/obb/assets/Spreadsheets/export/Tasks.csv` for solo references. | [HEX-100](https://linear.app/hexdigest/issue/HEX-100) |
 | Further food and drink choices | Beyond the 36 food products and four floral products, consult `assets/moves-in/source/obb/assets/Spreadsheets/export/Resources.csv`: 116 food/drink consumables, including 94 on enabled units’ default wish lists. | HEX-160 |
-| Remaining player-approved activities and town events | See Linear for outstanding encounters and assignments. The clarinet duel has its show, listed under **Systems and tests**, but no rules, sound or reward yet. Patrick’s street nap, Squidward’s sign, karate and the museum field trip are playable. Source: `assets/moves-in/source/obb/assets/Spreadsheets/export/Tasks.csv`. | [HEX-116](https://linear.app/hexdigest/issue/HEX-116), [HEX-117](https://linear.app/hexdigest/issue/HEX-117) |
+| Remaining player-approved activities and town events | See Linear for outstanding encounters and assignments. Patrick’s street nap, Squidward’s sign, karate, the clarinet duel and the museum field trip are playable. Source: `assets/moves-in/source/obb/assets/Spreadsheets/export/Tasks.csv`. | [HEX-116](https://linear.app/hexdigest/issue/HEX-116), [HEX-117](https://linear.app/hexdigest/issue/HEX-117) |
 | Far future: what arrives with Kevin the Sea Cucumber? | King Jellyfish roams above Bikini Bottom and randomly zaps outdoor residents. Plan a reusable flying-character system with air-to-ground targeting, a King Jellyfish model and zap animation, and individual zapped models that recover and resume their activities. | [HEX-93](https://linear.app/hexdigest/issue/HEX-93) · Kevin sources HEX-50, rigs HEX-73 |
 | Far future: who else uses flight and targeting? | The Flying Dutchman and his ghost ship roam the sky and scare random residents. Plan scared models and recovery. Supplied references: `assets/moves-in/shared/frames/obj_portraits/{FlyingDutchmanStatue,GhostShip}.png` and the scared portraits under `assets/moves-in/characters/{spongebob,mr-krabs}/obb/portraits/`. | [HEX-94](https://linear.app/hexdigest/issue/HEX-94) |
 | Far future: what do reactions drop? | One weighted roll per successful zap, scare or other eligible encounter. Gold coins, tomatoes, ketchup, salads and Krabby Patties drop at the resident’s feet. A Krabby Patty must be much rarer than a tomato. Use town balances and inventory in `src/core/day.c` and `src/core/production.h`, with `src/ui/pickups.c` for collection. | [HEX-95](https://linear.app/hexdigest/issue/HEX-95) |

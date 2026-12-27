@@ -2,12 +2,14 @@
 #include "core/housing.h"
 #include "core/city_internal.h"
 #include "core/level.h"
+#include "core/prizes.h"
 
 #include <limits.h>
 #include <stddef.h>
 
 const Payout lab_reward = {20,8,0};
 const Payout leash_reward = {25,5,0};
+const Payout duel_reward = {12,6,0};
 
 // Tasks 213/203 and 607/608: both shares, plus the beach contest teamwork bonus.
 const OutingDef outing_defs[OUTING_COUNT] = {
@@ -207,6 +209,21 @@ bool day_sparring(const FirstDay *day)
     return day && (day->work[SANDY].phase == WORK_SPAR_GOING || day->work[SANDY].phase == WORK_SPAR);
 }
 
+static bool duelist(int who)
+{
+    return who == SQUIDWARD || who == SQUILLIAM;
+}
+
+bool day_duel_unlocked(const FirstDay *day)
+{
+    return day_work_unlocked(day,SQUIDWARD) && day_work_unlocked(day,SQUILLIAM);
+}
+
+bool day_dueling(const FirstDay *day)
+{
+    return day && (day->duel.phase == WORK_GOING || day->duel.phase == WORK_OUTSIDE);
+}
+
 static int beach_duration(int kind)
 {
     return kind == LIFEGUARD ? GUARD_TICKS : kind == CONTEST ? CONTEST_TICKS : 0;
@@ -299,6 +316,7 @@ static bool other_work(const FirstDay *day, int who)
     if (beach_busy(day,who)) return true;
     if (who == PATRICK && day->builder) return true;
     if ((who == SANDY || who == SPONGEBOB) && day_sparring(day)) return true;
+    if (duelist(who) && day_dueling(day)) return true;
     int phase = day->work[who].phase;
     return phase == WORK_GOING || phase == WORK_INSIDE || phase == WORK_OUTSIDE;
 }
@@ -402,7 +420,8 @@ static bool tiki_valid(const FirstDay *day)
     if (t->phase == TIKI_HOME) return !t->visitor && !t->ticks;
     if (!tiki_guest(t->visitor) || !day_present(day,t->visitor) ||
         day->work[t->visitor].phase != WORK_IDLE ||
-        (t->visitor == SPONGEBOB && day_sparring(day))) return false;
+        (t->visitor == SPONGEBOB && day_sparring(day)) ||
+        (t->visitor == SQUIDWARD && day_dueling(day))) return false;
     switch (t->phase) {
     case TIKI_EXPLORE:
     case TIKI_READY: return t->ticks == 0;
@@ -472,6 +491,24 @@ static bool leash_valid(const FirstDay *day)
     return true;
 }
 
+static bool duel_valid(const FirstDay *day)
+{
+    const DuelJob *job = &day->duel;
+    if (!job->phase && !job->ticks && !job->cooldown) return true;
+    if (!day_duel_unlocked(day) || (unsigned)job->cooldown > DUEL_PAUSE || (job->cooldown && job->phase)) return false;
+    // Neither of them can have started anything else before the last note.
+    for (int who = 0; day_dueling(day) && who < RESIDENT_COUNT; ++who)
+        if (duelist(who) && (day->work[who].phase != WORK_IDLE || day->visits[who] > 0 ||
+                             school_busy(day,who) || lagoon_busy(day,who))) return false;
+    switch (job->phase) {
+    case WORK_IDLE:
+    case WORK_READY: return !job->ticks;
+    case WORK_GOING: return job->ticks >= 0 && job->ticks < TRIP_LIMIT;
+    case WORK_OUTSIDE: return job->ticks > 0 && job->ticks <= DUEL_TICKS;
+    default: return false;
+    }
+}
+
 static bool builder_site(const FirstDay *day, int builder)
 {
     if (builder < -LOT_COUNT || builder > LOT_COUNT)
@@ -482,7 +519,7 @@ static bool builder_site(const FirstDay *day, int builder)
 bool work_valid(const FirstDay *day)
 {
     if (!day || !beach_valid(day) || !school_valid(day) || !tiki_valid(day) ||
-        !leash_valid(day) || !lagoon_valid(day) || !outing_valid(day))
+        !leash_valid(day) || !lagoon_valid(day) || !outing_valid(day) || !duel_valid(day))
         return false;
     if (day->lab_ticks < -1 || day->lab_ticks > LAB_TICKS ||
         day->robot_parts < 0 || day->robot_parts > PARTS_LIMIT || day->robot_parts > day->lab_done ||
@@ -861,6 +898,41 @@ bool day_spar_begin(FirstDay *day)
 {
     if (!work_valid(day) || day->work[SANDY].phase != WORK_SPAR_GOING) return false;
     day->work[SANDY] = (IndoorJob){WORK_SPAR,work_duration(SANDY)};
+    return true;
+}
+
+bool day_duel_start(FirstDay *day)
+{
+    if (!available(day,SQUIDWARD) || !available(day,SQUILLIAM) ||
+        day->duel.phase != WORK_IDLE || day->duel.cooldown || !work_valid(day)) return false;
+    day->duel.phase = WORK_GOING;
+    return true;
+}
+
+bool day_duel_begin(FirstDay *day)
+{
+    if (!work_valid(day) || day->duel.phase != WORK_GOING) return false;
+    day->duel = (DuelJob){WORK_OUTSIDE,DUEL_TICKS,0};
+    return true;
+}
+
+// The live clock stops while one of them eats. Away from the game nobody does.
+bool day_duel_step(FirstDay *day, int active_ticks)
+{
+    if (active_ticks <= 0 || !work_valid(day) || day->duel.phase != WORK_OUTSIDE ||
+        !activity_countdown(&day->duel.ticks,active_ticks,false)) return false;
+    day->duel.phase = WORK_READY;
+    return true;
+}
+
+bool day_duel_claim(FirstDay *day, Payout *paid, bool *record_player)
+{
+    if (!work_valid(day) || day->duel.phase != WORK_READY || !day_credit(day,duel_reward)) return false;
+    day->duel = (DuelJob){.cooldown=DUEL_PAUSE};
+    // With no room left on the list it stays unwon, and the next duel brings it.
+    bool won = !prize_count(day,RECORD_PLAYER) && prize_win(day,RECORD_PLAYER);
+    if (paid) *paid = duel_reward;
+    if (record_player) *record_player = won;
     return true;
 }
 

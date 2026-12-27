@@ -164,6 +164,11 @@ enum { ACTIVITY_COOLDOWN_TICKS = 120 * SIM_HZ, COOLDOWN_SPAR = RESIDENT_COUNT,
        COOLDOWN_FIELDS_SPONGEBOB, COOLDOWN_FIELDS_PATRICK, COOLDOWN_FIELDS_PAIR,
        COOLDOWN_COUNT };
 typedef struct { int phase, ticks; } IndoorJob;
+// The clarinet duel plays its show through once, at the pace of its music. The result waits
+// in a record of its own, so it's never in the way of the parade or the mirror. Phases are
+// WORK_GOING, WORK_OUTSIDE and WORK_READY; ticks count a blocked way up, then the show down.
+enum { DUEL_TICKS = 1335, DUEL_PAUSE = 180*SIM_HZ }; // duel_test compares the length with the show.
+typedef struct { int phase, ticks, cooldown; } DuelJob;
 typedef enum { JELLY_PINK, JELLY_BLUE, JELLY_LILAC, JELLY_GOLD, JELLY_COUNT } JellyColor;
 typedef struct {
     int members; // resident bit mask, 0 if idle
@@ -308,6 +313,7 @@ typedef struct {
     uint32_t stamps; // Town Passport: bit 0 is level 11. Independent of level-up pay.
     uint32_t outfits, outfits_worn; // Bit per Outfit, see outfits.h.
     Prize prizes[PRIZE_LIMIT]; // In the order they were won, see prizes.h. Zero kind marks unused.
+    DuelJob duel;
 } FirstDay;
 
 Cell find_cell(const GroundFind *item);
@@ -466,6 +472,14 @@ bool day_spar_start(FirstDay *day);
 bool day_spar_begin(FirstDay *day);
 bool day_sparring(const FirstDay *day);
 Payout spar_reward(void);
+// Squidward and Squilliam are both free again as soon as the show is over.
+extern const Payout duel_reward; // For the two of them together.
+bool day_duel_unlocked(const FirstDay *day);
+bool day_dueling(const FirstDay *day); // on their way or playing
+bool day_duel_start(FirstDay *day);
+bool day_duel_begin(FirstDay *day);
+bool day_duel_step(FirstDay *day, int active_ticks); // true once the result is ready
+bool day_duel_claim(FirstDay *day, Payout *paid, bool *record_player); // first win only
 bool day_work_claim(FirstDay *day, int who, Payout *paid);
 bool city_work_claim(const struct City *city, FirstDay *day, int who, Payout *paid);
 bool work_valid(const FirstDay *day);

@@ -1,13 +1,14 @@
 /* Map actions use the same moving anchors for painting and pointer tests. */
 #include "ui/widgets.h"
+#include "core/prizes.h"
 #include "render/lighting.h"
 
 #include <math.h>
 #include <stddef.h>
 
 // One job per resident, a trip and moment per leader, plus the outing,
-// leash, two destinations, beach, school, lab and Police Station.
-enum { MAX_CHOICES = 9, BUBBLE = 64, MAX_ACTIVITIES = RESIDENT_COUNT + 2*TRIP_COUNT + 8 };
+// leash, duel, two destinations, beach, school, lab and Police Station.
+enum { MAX_CHOICES = 9, BUBBLE = 64, MAX_ACTIVITIES = RESIDENT_COUNT + 2*TRIP_COUNT + 9 };
 static const int leaders[TRIP_COUNT] = {SPONGEBOB,PATRICK};
 
 typedef struct { Action act; int ticks, total; bool timed; } Activity;
@@ -176,6 +177,12 @@ static Rectangle performance_box(const Game *g, int who)
         // Leave the full arc clear so the timer stays still through tugs and turns.
         float z = zoom_scale(g->camera.zoom);
         b = (Rectangle){center(b).x-124*z,b.y+b.height-188*z,248*z,188*z};
+    } else if (duel_part(g,who) >= 0) {
+        // The whole stage for either of them, up to where the last notes fade.
+        float z = zoom_scale(g->camera.zoom), foot = b.y+b.height;
+        Rectangle other = resident_box(g,who == SQUIDWARD ? SQUILLIAM : SQUIDWARD);
+        float left = fminf(b.x,other.x)-24*z;
+        b = (Rectangle){left,foot-215*z,fmaxf(b.x+b.width,other.x+other.width)+24*z-left,215*z};
     } else if ((who == SANDY || who == SPONGEBOB) && g->day.work[SANDY].phase == WORK_SPAR) {
         // Reserve the full reach of both fighters through the entire pose cycle.
         float z = zoom_scale(g->camera.zoom);
@@ -220,6 +227,16 @@ static void sparkle(Vector2 p, float r, Color tint)
 
 // On the HUD there's no nearby resident to identify a reward. Frame the
 // face instead of shrinking the whole standing figure to a few pixels.
+// Head and collar of both musicians, nose to nose.
+static void duel_portraits(const Ui *ui, Vector2 p, float size, Color tint)
+{
+    for (int i = 0; i < 2; ++i) {
+        Texture2D t = ui->art->people[i ? SQUILLIAM : SQUIDWARD];
+        Rectangle src = {0,0,i ? -t.width : t.width,t.height*.375f};
+        DrawTexturePro(t,src,around((Vector2){p.x+size*(i ? .27f : -.27f),p.y},size*2/3,size),(Vector2){0},0,tint);
+    }
+}
+
 static void reward_portrait(const Ui *ui, int who, Vector2 p, float r, Color tint)
 {
     Texture2D t = ui->art->people[who];
@@ -253,7 +270,7 @@ static void reward_at(Ui *ui, Rectangle box, Action act, bool detached)
     UiImage icon = moment ? UI_XP : UI_JELLY;
     if (act.type == ACT_BEACH_PANEL || act.type == ACT_CLASS_CLAIM || act.type == ACT_LAB_PANEL ||
         act.type == ACT_LEASH_CLAIM || act.type == ACT_OUTING_CLAIM || act.type == ACT_MUSEUM_CLAIM ||
-        act.type == ACT_ALLOWANCE_CLAIM)
+        act.type == ACT_ALLOWANCE_CLAIM || act.type == ACT_DUEL_CLAIM)
         icon = UI_COINS;
     if (act.type == ACT_WORK_CLAIM) {
         Payout paid = act.value == DAVE && g->day.movie ? movie_reward() :
@@ -273,10 +290,12 @@ static void reward_at(Ui *ui, Rectangle box, Action act, bool detached)
     ui_image(ui,ui->art->ui[UI_BUBBLE],around(p,2*r,2*r),ColorAlpha(tint,.82f),false);
     DrawRing(p,r-2*scale,r,0,360,48,tint);
     DrawRing(p,r-7*scale,r-4*scale,207,250,10,tint);
-    Texture2D prize = act.type == ACT_STASH_CLAIM ? ui->art->food[SEA_SALT] :
+    bool record = act.type == ACT_DUEL_CLAIM && !prize_count(&g->day,RECORD_PLAYER);
+    Texture2D prize = record ? ui->art->objects[RECORD_PLAYER] :
+                      act.type == ACT_STASH_CLAIM ? ui->art->food[SEA_SALT] :
                       act.type == ACT_COOKOFF_CLAIM ? ui->art->food[BURGER] : ui->art->ui[icon];
     bool portrait = detached && (act.type == ACT_WORK_CLAIM || act.type == ACT_FISH_CLAIM ||
-                                 act.type == ACT_MOMENT_CLAIM);
+                                 act.type == ACT_MOMENT_CLAIM || act.type == ACT_DUEL_CLAIM);
     if (portrait) reward_portrait(ui,act.value,p,r,tint);
     else ui_image(ui,prize,around(p,r*1.4f,r*1.4f),tint,true);
     if (portrait || bonus || icon != UI_XP) {
@@ -316,13 +335,14 @@ static void timer_at(Ui *ui, Rectangle box, Action act, int ticks, int total)
     if (hot) ui->act = act;
     if (!ui->draw) return;
 
-    Color accent = act.type == ACT_WORK_PANEL || act.type == ACT_MOVIE_PANEL ||
+    Color accent = act.type == ACT_WORK_PANEL || act.type == ACT_MOVIE_PANEL || act.type == ACT_DUEL_PANEL ||
                    act.type == ACT_STASH_PANEL ? UI_HONEY : UI_AQUA;
     DrawRectangleRounded(pill,1,12,UI_SEA);
     DrawRectangleRoundedLinesEx(pill,1,12,(hot ? 4 : 2)*scale,hot ? WHITE : accent);
     Vector2 portrait = {p.x-31*scale,p.y};
     if (act.type == ACT_OUTING_PANEL) outing_portraits(ui,portrait,32*scale,WHITE);
     else if (act.type == ACT_LEASH_PANEL) leash_portrait(ui,act.value,portrait,33*scale,WHITE);
+    else if (act.type == ACT_DUEL_PANEL) duel_portraits(ui,portrait,30*scale,WHITE);
     else if (act.type == ACT_ALLOWANCE) ui_image(ui,ui->art->people[PEARL],around(portrait,34*scale,34*scale),WHITE,false);
     else {
         int who = act.type == ACT_SCHOOL_PANEL ? PUFF : act.value;
@@ -332,8 +352,8 @@ static void timer_at(Ui *ui, Rectangle box, Action act, int ticks, int total)
                                         who == GENE || is_household(who) ? 18 : 29)*scale,36*scale),
                        (Vector2){0},0,WHITE);
     }
-    // The guest stroll, sign crossings and Squidward's recording run in real time.
-    bool live = act.type == ACT_LAGOON_PANEL || (act.type == ACT_TIKI_PANEL &&
+    // The guest stroll, sign crossings, the duel and Squidward's recording run in real time.
+    bool live = act.type == ACT_LAGOON_PANEL || act.type == ACT_DUEL_PANEL || (act.type == ACT_TIKI_PANEL &&
                 (act.value == SQUIDWARD || ui->game->day.tiki.phase != TIKI_SING));
     const IndoorJob *work = ui->game->day.work;
     bool waiting = (act.type == ACT_COOKOFF &&
@@ -461,6 +481,7 @@ static Texture2D choice_icon(const Ui *ui, Action act)
     if (act.type == ACT_FIELDS) return art->objects[FIELDS_SIGN];
     if (act.type == ACT_MOVIE_PANEL) return art->objects[CINEMA];
     if (act.type == ACT_STASH_PANEL) return art->food[SEA_SALT];
+    if (act.type == ACT_DUEL_PANEL) return art->ui[UI_CLARINET];
     if (act.type == ACT_KAREN || act.type == ACT_LAB_PANEL) return art->ui[UI_KAREN];
     if (act.type == ACT_WORKSHOP) return art->objects[WORKSHOP];
     if (act.type == ACT_POLICE) return art->objects[POLICE_STATION];
@@ -510,6 +531,8 @@ static int choices_for(const Game *g, Choice choices[MAX_CHOICES])
         }
     } else if (who != NEPTUNE && who != PEARL && day_work_unlocked(&g->day,who))
         choices[count++] = (Choice){work_name(who),{ACT_WORK_PANEL,who}};
+    if (who == SQUILLIAM && day_duel_unlocked(&g->day))
+        choices[count++] = (Choice){"Clarinet duel",{ACT_DUEL_PANEL,SQUILLIAM}};
     if ((who == PEARL || who == KRABS) && day_present(&g->day,PEARL) && !g->day.pearl_line)
         choices[count++] = (Choice){"Weekly allowance",{ACT_ALLOWANCE,who}};
     if ((who == JUDY || who == NEPTUNE) && day_built(&g->day,MUSEUM_LOT))
@@ -676,7 +699,15 @@ static bool cooldown_line(const Ui *ui, Action act, Vector2 p, int size)
         ui_text(ui,ui->art->title,line,p,size,UI_HONEY);
         return true;
     }
+    if (act.type == ACT_DUEL_PANEL) {
+        const DuelJob *job = &day->duel;
+        if (job->phase != WORK_READY && !job->cooldown) return false;
+        ui_text(ui,ui->art->title,job->phase ? "Collect reward" :
+                TextFormat("Cooldown %s",ui_countdown(ui_job_eta(g,job->cooldown))),p,size,UI_HONEY);
+        return true;
+    }
     int who = act.value;
+    bool duel = who == SQUIDWARD && act.type == ACT_WORK_PANEL && day_duel_unlocked(day);
     bool fields = act.type == ACT_FIELDS;
     bool fish = act.type == ACT_FISH_PANEL || fields;
     bool spar = act.type == ACT_SPAR_PANEL;
@@ -684,20 +715,21 @@ static bool cooldown_line(const Ui *ui, Action act, Vector2 p, int size)
                 act.type == ACT_STASH_PANEL ? day->stash_cooldown :
                 fish ? day_fish_cooldown(day,who,false,fields) : day_work_cooldown(day,who,spar);
     ticks = ui_job_eta(g,ticks);
-    if (!fish && (who != SANDY || spar)) {
+    if (!fish && !duel && (who != SANDY || spar)) {
         if (!ticks) return false;
         ui_text(ui,ui->art->title,TextFormat("Cooldown %s",ui_countdown(ticks)),p,size,UI_HONEY);
         return true;
     }
-    int team = fish ? day_fish_cooldown(day,who,true,fields) : day_work_cooldown(day,SANDY,true);
+    int team = fish ? day_fish_cooldown(day,who,true,fields) : duel ? day->duel.cooldown :
+               day_work_cooldown(day,SANDY,true);
     team = ui_job_eta(g,team);
     if (!ticks && !team) return false;
-    int partner = fish && who == SPONGEBOB ? PATRICK : SPONGEBOB;
+    int partner = fish && who == SPONGEBOB ? PATRICK : duel ? SQUILLIAM : SPONGEBOB;
     bool solo_free = ui_activity_available(g,who) && (fish || day->work[who].phase == WORK_IDLE);
     bool team_free = solo_free && ui_activity_available(g,partner) &&
                      (fish || day->work[partner].phase == WORK_IDLE);
     mode_time(ui,(Vector2){p.x-40,p.y},"Solo",ticks,solo_free);
-    mode_time(ui,(Vector2){p.x+40,p.y},fish ? "Team" : "Spar",team,team_free);
+    mode_time(ui,(Vector2){p.x+40,p.y},fish ? "Team" : duel ? "Duel" : "Spar",team,team_free);
     return true;
 }
 
@@ -773,7 +805,8 @@ void activity_hud_avoiding(Ui *ui, const Rectangle *pickups, int count)
     bool gift = day_police_ready(d);
     bool active = gift || g->activity_open || d->moments || d->beach.kind || d->lagoon.phase || g->lagoon_walker ||
                   d->school.kind || d->lab_ticks || d->outing.kind ||
-                  d->leash.kind || d->tiki.phase != TIKI_HOME || d->trips[0].members || d->trips[1].members;
+                  d->leash.kind || d->duel.phase || d->tiki.phase != TIKI_HOME ||
+                  d->trips[0].members || d->trips[1].members;
     for (int i = 0; i < RESIDENT_COUNT && !active; ++i) active = d->work[i].phase != WORK_IDLE;
     if (!active) return;
     Layout layout = {.pickups=count};
@@ -877,6 +910,12 @@ void activity_hud_avoiding(Ui *ui, const Rectangle *pickups, int count)
         if (d->leash.ticks)
             timer(ui,&layout,anchor,(Action){ACT_LEASH_PANEL,d->leash.kind},d->leash.ticks,LEASH_TICKS);
         else reward(ui,&layout,anchor,(Action){ACT_LEASH_CLAIM,d->leash.kind});
+    }
+    if (d->duel.phase) {
+        Rectangle anchor = resident_anchor(g,SQUIDWARD);
+        if (d->duel.phase == WORK_READY) reward(ui,&layout,anchor,(Action){ACT_DUEL_CLAIM,SQUIDWARD});
+        else timer(ui,&layout,anchor,(Action){ACT_DUEL_PANEL,SQUIDWARD},d->duel.ticks,
+                   d->duel.phase == WORK_OUTSIDE ? DUEL_TICKS : 0);
     }
     if (d->tiki.phase != TIKI_HOME) {
         int phase = d->tiki.phase;

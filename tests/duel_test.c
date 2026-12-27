@@ -1,6 +1,7 @@
 /* The clarinet duel (HEX-324): its course, its notes, every pose of both men and
  * their place in the running game. */
 #include "game.h"
+#include "core/day.h"
 #include "ui/widgets.h"
 
 #include <math.h>
@@ -67,6 +68,38 @@ static void check_notes(const DuelPlan *plan)
         CHECK(turns[r][DUEL_HOST] == DUEL_ATTACKS && turns[r][DUEL_RIVAL] == DUEL_ATTACKS);
     // Squilliam stops first, and nobody disturbs the one clean note.
     CHECK(last[DUEL_RIVAL] > 0 && last[DUEL_RIVAL] < last[DUEL_HOST] && clean == 1);
+}
+
+// A meal stops the players. What has left the bell by then rises and fades on time.
+static void check_stops(const DuelPlan *plan)
+{
+    Duel d = {0};
+    duel_hold(&d); // Nobody is playing.
+    CHECK(!d.rest && !d.halt && !d.gone);
+    d = (Duel){.plan=plan,.tick=200};
+    CHECK(duel_note_age(&d,190,200.5f,0) == 10.5f && duel_note_left(&d,190,0) == 1);
+    float age = 10, left = 1;
+    for (int i = 1; i <= 2*DUEL_FADE; ++i) {
+        // Halfway to the next tick it's between the two.
+        float next_age = duel_note_age(&d,190,200,.5f), next_left = duel_note_left(&d,190,.5f);
+        duel_hold(&d);
+        CHECK(d.halt == 200 && !d.gone && d.rest == (i < DUEL_FADE ? i : DUEL_FADE));
+        CHECK(duel_note_age(&d,190,200,0) == 10+d.rest && (i == 1 || next_age == age+.5f));
+        CHECK(duel_note_left(&d,190,0) <= left && (i == 1 || next_left <= left));
+        CHECK(fabsf(duel_note_left(&d,190,0)-left) < .06f); // It fades, it doesn't blink out.
+        age = duel_note_age(&d,190,200,0);
+        left = duel_note_left(&d,190,0);
+        CHECK((left > 0) == (i < DUEL_FADE));
+    }
+    // Then the show goes on with new notes, and the old ones stay gone.
+    d.tick = 230;
+    CHECK(!duel_note_left(&d,199,0) && duel_note_left(&d,200,0) == 1 && duel_note_age(&d,200,230,0) == 30);
+    duel_hold(&d);
+    CHECK(d.gone == 200 && d.halt == 230 && d.rest == 1);
+    CHECK(!duel_note_left(&d,199,0) && duel_note_left(&d,229,0) == 1 && duel_note_age(&d,229,230,0) == 2);
+    // Everything that can stop them lasts long enough for that.
+    const int stops[] = {MEAL_TICKS,GIFT_TICKS};
+    for (int i = 0; i < 2; ++i) CHECK(stops[i] >= DUEL_FADE);
 }
 
 static void place(const RigData *r, const RigMatrix *pose, int i, float *x, float *y)
@@ -156,7 +189,7 @@ static void check_town(void)
     enum { RIVAL = HARRY }; // Anybody will do here.
     static Game g;
     for (int who = 0; who < RESIDENT_COUNT; ++who) CHECK(duel_part(&g,who) == -1); // Until the rules set it.
-    g.duel = (Duel){&duel_show,200,RIVAL};
+    g.duel = (Duel){.plan=&duel_show,.tick=200,.rival=RIVAL};
     CHECK(duel_part(&g,SQUIDWARD) == DUEL_HOST && duel_part(&g,RIVAL) == DUEL_RIVAL && duel_part(&g,PATRICK) == -1);
 
     // A meal, the cheer after it or a gift for one of them holds up both.
@@ -189,9 +222,11 @@ static void check_town(void)
 
 int main(void)
 {
+    CHECK(duel_length(&duel_show) == DUEL_TICKS); // The saved clock knows only the number.
     check_town();
     check_course(&duel_show);
     check_notes(&duel_show);
+    check_stops(&duel_show);
     check_poses(&duel_show,DUEL_HOST,"assets/desktop/rigs/squidward.rig");
     check_poses(&duel_show,DUEL_RIVAL,"assets/desktop/rigs/squilliam.rig");
     puts("duel: ok");

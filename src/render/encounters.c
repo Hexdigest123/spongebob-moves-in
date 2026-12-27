@@ -83,8 +83,15 @@ bool street_reaction(const Game *g, int who)
            free_to_act(g,who);
 }
 
+// Listening to the clarinet duel. A job, a meal or a click ends it at once.
+static bool listening(const Game *g, int who)
+{
+    return g->mode == STORY && g->duel.plan && (g->encounters.crowd & (1u<<who)) && on_walk(g,who);
+}
+
 bool encounter_holds(const Game *g, int who)
 {
+    if ((unsigned)who < RESIDENT_COUNT && listening(g,who)) return true;
     // Both halves of a handoff release as soon as either walker is called away.
     if (g->encounters.kind == GOOD_DEED) return street_reaction(g,who);
     if ((who == KRABS || who == PLANKTON) && g->encounters.rivals.phase)
@@ -109,6 +116,10 @@ bool encounter_napping(const Game *g, int who)
 bool encounter_left(const Game *g, int who)
 {
     const Encounters *e = &g->encounters;
+    if (listening(g,who)) {
+        Vector2 a = g->walkers[who].position, b = g->walkers[SQUIDWARD].position;
+        return a.x-a.y > b.x-b.y+2; // The middle of the stage is two steps to his right.
+    }
     if (who == SPONGEBOB && e->kind == GIANT_BUBBLE) return bubble_left(g);
     if ((who == PATRICK || who == SQUIDWARD) && net_mishap(g)) {
         Vector2 p = g->walkers[PATRICK].position, q = g->walkers[SQUIDWARD].position;
@@ -260,8 +271,63 @@ static bool unobscured_walker(const Game *g, int who)
 static bool ambient_open(const Game *g)
 {
     const Encounters *e = &g->encounters;
-    return browsing_street(g) && !g->activity_open && !e->left && !e->retreat &&
+    return browsing_street(g) && !g->activity_open && !e->left && !e->retreat && !g->duel.plan &&
            !e->rivals.phase && !g->coin.left && day_built(&g->day,PINEAPPLE_LOT);
+}
+
+// Out for a stroll and not part of anything else that's going on.
+static bool at_leisure(const Game *g, int who)
+{
+    const Encounters *e = &g->encounters;
+    if (!unobscured_walker(g,who) || g->lagoon_walker == who+1 ||
+        (e->left > 0 && (who == actor(e) || street_reaction(g,who) || bubble_rider(g,who)))) return false;
+    if ((who == KRABS || who == PLANKTON) && e->rivals.phase) return false;
+    if (g->police_grin && (is_officer(who) || who == PATRICK)) return false;
+    return who != KRABS || !g->coin.left;
+}
+
+// A bite, a gift or a click doesn't cost anybody their place.
+static bool stays(const Game *g, int who)
+{
+    bool pause = reacting(g,who) || (g->focus_left > 0 && g->focus_who == who);
+    return at_leisure(g,who) || (pause && resident_available(g,who) && !g->day.visits[who] &&
+                                 !day_working(&g->day,who) && day_trip(&g->day,who) < 0);
+}
+
+// Four passers-by at most stop where they are, three to six cells from the notes.
+// Nobody is sent there, and nobody has to stay.
+void duel_watch(Game *g)
+{
+    enum { CROWD = 4, NEAR = 3, FAR = 6 };
+    Encounters *e = &g->encounters;
+    if (!g->duel.plan) {
+        e->crowd = e->passed = 0;
+        return;
+    }
+    int count = 0;
+    for (int i = 0; i < RESIDENT_COUNT; ++i) {
+        if (!(e->crowd & (1u<<i))) continue;
+        if (stays(g,i)) ++count;
+        else e->crowd &= ~(1u<<i);
+    }
+    Vector2 stage = g->walkers[SQUIDWARD].position;
+    for (int i = 0; i < RESIDENT_COUNT && count < CROWD; ++i) {
+        const Walker *w = &g->walkers[i];
+        if (((e->crowd|e->passed) & (1u<<i)) || is_bot(i) || !at_leisure(g,i) || w->elapsed || w->passing ||
+            w->arriving || w->lagoon_guest || w->approach || w->teleport || w->build_site) continue;
+        float far = hypotf(w->position.x-stage.x-1,w->position.y-stage.y+1);
+        if (far < NEAR || far > FAR) continue;
+        e->crowd |= 1u<<i;
+        ++count;
+    }
+}
+
+void duel_excuse(Game *g, int who)
+{
+    Encounters *e = &g->encounters;
+    if ((unsigned)who >= RESIDENT_COUNT || !(e->crowd & (1u<<who))) return;
+    e->crowd &= ~(1u<<who);
+    e->passed |= 1u<<who;
 }
 
 // Keep the planner's existing stride intact. Both endpoints must still be

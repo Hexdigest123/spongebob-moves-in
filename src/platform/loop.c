@@ -40,6 +40,7 @@ static void catch_up(Game *game, int64_t now) {
     restaurant_queue_openings(game,building);
   }
   uint64_t completed = day_elapsed(&game->day, now);
+  duel_sync(game);
   story_build_feedback(game, completed, progress, stage);
   game->dirty = true;
 }
@@ -240,6 +241,8 @@ static bool launch(Game *game, SavePaths *paths, Mixer *mixer, Art *art) {
       game->camera.center.y -= 55;
     }
   }
+  if (day_dueling(&game->day))
+    story_watch_duel(game);
   return true;
 }
 
@@ -480,6 +483,10 @@ int run_game(void) {
         editor_message(
             &game,
             "No room to spar. Clear a spot by the Treedome and try again.");
+      if (before.duel.phase == WORK_GOING && game.day.duel.phase == WORK_IDLE)
+        editor_message(
+            &game,
+            "No room to play. Clear a spot by Squilliam's Tower and try again.");
       for (int i = 0; i < RESIDENT_COUNT; ++i) {
         if (before.work[i].phase != WORK_GOING ||
             game.day.work[i].phase != WORK_IDLE)
@@ -534,6 +541,8 @@ int run_game(void) {
       if (street_ready)
         restaurant_queue_openings(&game,before.branch_sites);
       bool ready = day_advance_meal(&game.day, ticks, game.fast, shore_pause);
+      // The walkers' clock runs the show, so it holds still for a meal.
+      ready |= before.duel.phase != WORK_READY && game.day.duel.phase == WORK_READY;
       if (game.panel == ALLOWANCE_PANEL && before.work[PEARL].phase != WORK_READY &&
           game.day.work[PEARL].phase == WORK_READY) {
         game.allowance_line = ALLOWANCE_LINES-1;
@@ -581,6 +590,8 @@ int run_game(void) {
         if (before.tiki.phase == TIKI_SING && game.day.tiki.phase == TIKI_READY)
           game.cue = CUE_READY;
         if (before.leash.ticks && !game.day.leash.ticks)
+          game.cue = CUE_READY;
+        if (before.duel.phase == WORK_OUTSIDE && game.day.duel.phase == WORK_READY)
           game.cue = CUE_READY;
         if (before.outing.ticks && !game.day.outing.ticks && game.day.outing.kind)
           game.cue = CUE_READY;

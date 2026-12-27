@@ -6,7 +6,8 @@
 
 /* The notes of the clarinet duel (HEX-324), in the shapes and colors of
  * Squidward's parade. Like the poses they follow from the tick alone: a note
- * keeps to its own path from the bell it left, whatever the player does next. */
+ * keeps to its own path from the bell it left, whatever the player does next.
+ * A meal holds up the players. The notes in the air fly on and fade. */
 
 typedef struct {
     Vector2 at; // Street pixels at 100% from the middle between the players' feet.
@@ -153,24 +154,33 @@ static void put(const Game *g, Note n, float coat)
     draw_note(p,z*n.size*(.5f+.5f*n.opacity),n.tilt,n.hue,coat*n.opacity); // They shrink as they fade.
 }
 
+static bool waiting(const Game *g)
+{
+    return reacting(g,SQUIDWARD) || reacting(g,g->duel.rival);
+}
+
 static void notes(const Game *g, const Art *art, DuelSide side, float coat)
 {
     static const int copies[DUEL_PLAYERS][DUEL_ROUNDS] = {{1,1,2,2},{1,2,2,3}};
     DuelAttack all[DUEL_BREATHS];
-    float now = duel_frame(g);
+    float now = duel_frame(g), waited = waiting(g) ? (float)g->clock.remainder : 0;
     int n = duel_attacks(g->duel.plan,all);
     for (int i = 0; i < n; ++i) {
         DuelAttack a = all[i];
         float phrase = g->duel.plan->phrase[a.round];
-        float t = now-a.born, life = 14+(a.beat == DUEL_TOGETHER ? 1.2f : .36f)*phrase;
-        if (a.side != side || a.beat == DUEL_NOTE || t < 0 || t >= life) continue;
+        float t = duel_note_age(&g->duel,a.born,now,waited);
+        float life = 14+(a.beat == DUEL_TOGETHER ? 1.2f : .36f)*phrase;
+        float left = duel_note_left(&g->duel,a.born,waited);
+        if (a.side != side || a.beat == DUEL_NOTE || t < 0 || t >= life || left <= 0) continue;
         Vector2 from = bell(g,art,side,a.born);
         if (a.beat == DUEL_TOGETHER) {
-            put(g,braided(a,from,t,life),coat);
+            Note note = braided(a,from,t,life);
+            note.opacity *= left;
+            put(g,note,coat);
             // A spark for every note that reaches the other's stream.
             float z, spark = 1-fabsf(t-MEET*life-3)/6;
             Vector2 middle = street(g,(Vector2){0,-MEETING-5},&z);
-            if (spark > 0) glint(middle,z*(a.index%2 ? 13 : 9)*spark,Fade((Color){255,255,238,255},coat));
+            if (spark > 0) glint(middle,z*(a.index%2 ? 13 : 9)*spark,Fade((Color){255,255,238,255},coat*left));
             continue;
         }
         int count = copies[side][a.round];
@@ -179,6 +189,7 @@ static void notes(const Game *g, const Art *art, DuelSide side, float coat)
             note.at.x = from.x+side_of(side)*note.at.x;
             note.at.y += from.y;
             note.tilt *= side_of(side);
+            note.opacity *= left;
             put(g,note,coat);
         }
     }
@@ -203,10 +214,12 @@ static void big_note(Vector2 head, float z, float tilt, Color hue, float opacity
 }
 
 // By day a pale shimmer. At night it lights up the street and both faces.
-static void clean(const Game *g, Vector2 from, Vector2 bell, float t, float life)
+static void clean(const Game *g, Vector2 from, Vector2 bell, float t, float life, float left)
 {
     float z, night = night_amount(g->sky_ticks);
     Note n = clean_note(from,t,life);
+    n.opacity *= left;
+    n.size *= .5f+.5f*left;
     Vector2 at = street(g,n.at,&z), foot = street(g,(Vector2){n.at.x,0},&z);
     at = (Vector2){at.x+3*z*n.size,at.y-5*z*n.size}; // Its middle, not its head.
     float on = n.opacity*(.9f+.1f*sinf(t*.31f));
@@ -223,7 +236,7 @@ static void clean(const Game *g, Vector2 from, Vector2 bell, float t, float life
         float u = (t-i*12)/32;
         if (u <= 0 || u >= 1) continue;
         float r = z*(8+42*u);
-        DrawRing(bell,r-z*1.2f,r+z*1.2f,-52,34,28,Fade(n.hue,(1-u)*(1-u)));
+        DrawRing(bell,r-z*1.2f,r+z*1.2f,-52,34,28,Fade(n.hue,left*(1-u)*(1-u)));
     }
     big_note(street(g,n.at,&z),z*n.size,n.tilt,n.hue,n.opacity);
     // Glints hang in the air where the note has been.
@@ -233,14 +246,37 @@ static void clean(const Game *g, Vector2 from, Vector2 bell, float t, float life
         Note past = clean_note(from,born,life);
         float a = i*2.4f, far = 9+17*past.size;
         Vector2 p = street(g,(Vector2){past.at.x+cosf(a)*far*.8f,past.at.y-8*past.size+sinf(a)*far*.7f+13*age*age},&z);
-        glint(p,z*(4+i%3*2)*sinf(PI*age),i%3 ? (Color){255,255,246,255} : NOTE_GOLD);
+        glint(p,z*(4+i%3*2)*sinf(PI*age),Fade(i%3 ? (Color){255,255,246,255} : NOTE_GOLD,left));
     }
 }
 
 void draw_duelist(const Game *g, const Art *art, int who, Rectangle box)
 {
     draw_actor(art,who,box,g->walkers[who].left,WHITE);
+    draw_duel_notes(g,art,who);
+}
+
+void draw_duel_notes(const Game *g, const Art *art, int who)
+{
     notes(g,art,(DuelSide)duel_part(g,who),1);
+}
+
+// A meal cuts the clean note short. With breath to spare he plays it again.
+static void clean_notes(const Game *g, const Art *art, float born)
+{
+    const Duel *d = &g->duel;
+    const DuelPlan *p = d->plan;
+    float now = duel_frame(g), waited = waiting(g) ? (float)g->clock.remainder : 0;
+    float over = born+clean_life(p), last = born+(1-DUEL_BREATH)*p->note-15;
+    float starts[] = {born,d->gone,d->halt};
+    Vector2 here = bell(g,art,DUEL_HOST,now);
+    for (int i = 0; i < 3; ++i) {
+        float start = starts[i];
+        if (start < born || (i && start > last) || (i && start == starts[i-1])) continue;
+        float t = duel_note_age(d,start,now,waited), left = duel_note_left(d,start,waited);
+        if (t < 0 || t >= over-start || left <= 0) continue;
+        clean(g,bell(g,art,DUEL_HOST,start),here,t,over-start,left);
+    }
 }
 
 void draw_duel_light(const Game *g, const Art *art)
@@ -248,14 +284,9 @@ void draw_duel_light(const Game *g, const Art *art)
     if (!g->duel.plan) return;
     float night = night_amount(g->sky_ticks);
     if (night > .08f)
-        for (int side = 0; side < DUEL_PLAYERS; ++side)
-            if (!reacting(g,side == DUEL_HOST ? SQUIDWARD : g->duel.rival)) notes(g,art,(DuelSide)side,.86f*night);
+        for (int side = 0; side < DUEL_PLAYERS; ++side) notes(g,art,(DuelSide)side,.86f*night);
     DuelAttack all[DUEL_BREATHS];
     int n = duel_attacks(g->duel.plan,all);
-    for (int i = 0; i < n; ++i) {
-        if (all[i].beat != DUEL_NOTE) continue;
-        float t = duel_frame(g)-all[i].born, life = clean_life(g->duel.plan);
-        if (t < 0 || t >= life) return;
-        clean(g,bell(g,art,DUEL_HOST,all[i].born),bell(g,art,DUEL_HOST,duel_frame(g)),t,life);
-    }
+    for (int i = 0; i < n; ++i)
+        if (all[i].beat == DUEL_NOTE) clean_notes(g,art,all[i].born);
 }

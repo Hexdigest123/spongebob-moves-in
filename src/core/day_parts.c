@@ -92,6 +92,24 @@ static bool read_prizes(FirstDay *day, const uint8_t *data, size_t size)
     return prize_count(day, -1) == (int)count;
 }
 
+// DUEL: LE32 phase, ticks and cooldown of the clarinet duel. Gone again after the pause.
+static size_t write_duel(const FirstDay *day, uint8_t *data)
+{
+    const DuelJob *job = &day->duel;
+    if (!job->phase && !job->ticks && !job->cooldown) return 0;
+    put32(data, (uint32_t)job->phase);
+    put32(data + 4, (uint32_t)job->ticks);
+    put32(data + 8, (uint32_t)job->cooldown);
+    return 12;
+}
+
+static bool read_duel(FirstDay *day, const uint8_t *data, size_t size)
+{
+    if (size != 12) return false;
+    day->duel = (DuelJob){get_int(data), get_int(data + 4), get_int(data + 8)};
+    return day->duel.phase || day->duel.ticks || day->duel.cooldown;
+}
+
 typedef struct {
     char tag[5];
     // Returns the number of bytes, or zero when there's nothing to keep.
@@ -102,10 +120,11 @@ typedef struct {
 // Append new parts. Raise DAY_PART_BYTES in day_codec.h if they need more room.
 static const DayPart parts[] = {
     {"OUTF", write_outfits, read_outfits},
-    {"PRIZ", write_prizes, read_prizes}
+    {"PRIZ", write_prizes, read_prizes},
+    {"DUEL", write_duel, read_duel}
 };
 enum { PART_COUNT = (int)(sizeof parts / sizeof *parts) };
-_Static_assert(IMAGE_AT + 4 + PART_COUNT * PART_HEADER + 8 + (4 + PRIZE_LIMIT * PRIZE_BYTES) + 4 <= DAY_PART_BYTES,
+_Static_assert(IMAGE_AT + 4 + PART_COUNT * PART_HEADER + 8 + (4 + PRIZE_LIMIT * PRIZE_BYTES) + 12 + 4 <= DAY_PART_BYTES,
                "Make room for every part");
 
 /* ---- the wrapper ---------------------------------------------------------- */

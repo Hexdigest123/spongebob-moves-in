@@ -4,6 +4,7 @@
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #ifdef _WIN32
@@ -150,6 +151,41 @@ static Sound drum_tap(bool snare)
     return LoadSoundFromWave((Wave){FRAMES, RATE, 32, 1, samples});
 }
 
+// The A sharp in the clarinet recording, held for as long as one breath lasts. The steady
+// middle of the tone goes round, and each turn blends into the one before it.
+enum { HOLD_RATE = 48000, HOLD_ON = 49440, HOLD_FROM = 54000, HOLD_TURN = 11216, HOLD_BLEND = 960,
+       HOLD_ATTACK = 240, HOLD_RELEASE = 5760 };
+static void hold_note(const float *in, float *out, int frames)
+{
+    for (int i = 0; i < frames; ++i) {
+        int at = HOLD_ON+i, turn = at < HOLD_FROM+HOLD_TURN ? -1 : (at-HOLD_FROM)%HOLD_TURN;
+        float x = in[turn < 0 ? at : HOLD_FROM+turn];
+        if (turn >= 0 && turn < HOLD_BLEND)
+            x += (in[HOLD_FROM+HOLD_TURN+turn]-x)*(1-(float)turn/HOLD_BLEND);
+        float end = cosf(PI/2*fmaxf(0,1-(float)(frames-1-i)/HOLD_RELEASE));
+        out[i] = x*fminf(1,(float)i/HOLD_ATTACK)*end*end;
+    }
+}
+
+static Sound clean_note(const char *path)
+{
+    Sound sound = {0};
+    Wave wave = LoadWave(path);
+    const int frames = duel_clean_ticks(&duel_show)*(HOLD_RATE/SIM_HZ);
+    if (IsWaveValid(wave) && wave.sampleRate == HOLD_RATE && wave.channels == 1 &&
+        wave.frameCount >= HOLD_FROM+HOLD_TURN+HOLD_BLEND) {
+        float *in = LoadWaveSamples(wave), *out = malloc((size_t)frames*sizeof *out);
+        if (in && out) {
+            hold_note(in,out,frames);
+            sound = LoadSoundFromWave((Wave){(unsigned)frames,HOLD_RATE,32,1,out});
+        }
+        free(out);
+        if (in) UnloadWaveSamples(in);
+    } else TraceLog(LOG_WARNING,"Unexpected clarinet recording");
+    if (IsWaveValid(wave)) UnloadWave(wave);
+    return sound;
+}
+
 // A pair of syllables with opposite inflections, usable by any two walkers.
 static Sound chirp(bool reply)
 {
@@ -229,8 +265,12 @@ void mixer_open(Mixer *mixer, AudioSettings *settings, const char *layout)
         mixer->bump.sound = LoadSound(path);
     if (media_path(path,sizeof path,"audio/effects/Bwoop.wav"))
         mixer->inflate.sound = LoadSound(path);
-    if (media_path(path, sizeof path, "desktop/clarinet.wav"))
+    if (media_path(path, sizeof path, "desktop/clarinet.wav")) {
         mixer->clarinet.sound = LoadSound(path);
+        mixer->clean.voice.sound = clean_note(path);
+        for (int i = 0; i < DUEL_PLAYERS && IsSoundValid(mixer->clarinet.sound); ++i)
+            mixer->duel[i].voice.sound = LoadSoundAlias(mixer->clarinet.sound);
+    }
     if (media_path(path,sizeof path,"desktop/stadium-rave.ogg")) {
         mixer->dance = LoadMusicStream(path);
         mixer->dance.looping = true;
@@ -459,6 +499,56 @@ static void timed_sound(TimedVoice *v, bool active, bool paused, float volume)
     }
 }
 
+// How far the clarinets carry.
+static float clarinet_reach(const Game *g, Vector2 cell)
+{
+    Vector2 at = project(cell.x,cell.y);
+    float x = at.x-g->camera.center.x, y = at.y-g->camera.center.y;
+    return .74f / (1 + (x*x+y*y)/(295*295));
+}
+
+// A recording can't be picked up in the middle. After a load, or once it and the show
+// have drifted apart, the next phrase is soon enough.
+static void duel_voice(DuelVoice *v, const DuelSound *s, float frame, bool paused, float volume, float dt)
+{
+    enum { LATE = 6 };
+    float at = s ? frame-s->start : 0;
+    if (v->voice.active && (!s || v->start != s->start || fabsf(at-v->played) > LATE))
+        timed_sound(&v->voice,false,false,0);
+    if (!s || (!v->voice.active && at > LATE)) return;
+    if (!v->voice.active) {
+        if (!IsSoundValid(v->voice.sound)) return;
+        v->start = s->start;
+        v->played = at;
+        SetSoundPitch(v->voice.sound,s->pitch);
+    } else if (!paused) v->played += dt*SIM_HZ;
+    timed_sound(&v->voice,true,paused,volume);
+}
+
+static void duel_mix(Mixer *m, const Game *g, bool title, bool paused, float volume, float dt)
+{
+    // Two at once are no louder than the parade, and neither is the long note.
+    const float together = .6f, held = .78f;
+    bool on = g->mode == STORY && !title && g->duel.plan;
+    float frame = on ? duel_frame(g) : 0;
+    DuelSound sounds[DUEL_PLAYERS];
+    bool plays[DUEL_PLAYERS] = {0};
+    for (int i = 0; i < DUEL_PLAYERS && on; ++i)
+        plays[i] = duel_sound(g->duel.plan,(DuelSide)i,frame,&sounds[i]);
+    if (on) {
+        Vector2 a = g->walkers[SQUIDWARD].position, b = g->walkers[g->duel.rival].position;
+        volume *= .32f*clarinet_reach(g,(Vector2){(a.x+b.x)/2,(a.y+b.y)/2});
+        if (!on_current_map(g,SQUIDWARD)) volume = 0;
+        paused = paused || reacting(g,SQUIDWARD) || reacting(g,g->duel.rival);
+    }
+    bool finale = on && duel_moment(g->duel.plan,frame).beat == DUEL_TOGETHER;
+    for (int i = 0; i < DUEL_PLAYERS; ++i)
+        duel_voice(&m->duel[i],plays[i] && !sounds[i].clean ? &sounds[i] : NULL,frame,paused,
+                   volume*(finale ? together : 1),dt);
+    bool clean = plays[DUEL_HOST] && sounds[DUEL_HOST].clean;
+    duel_voice(&m->clean,clean ? &sounds[DUEL_HOST] : NULL,frame,paused,volume*held,dt);
+}
+
 static void queue_line(Speech *speech, VoiceLine line)
 {
     for (int i = 0; i < speech->pending_count; ++i)
@@ -571,14 +661,10 @@ void mixer_update(Mixer *mixer, const Game *game, bool focused, float dt)
     bool parade = game->day.work[SQUIDWARD].phase == WORK_OUTSIDE &&
                   !game->meals[SQUIDWARD].left && game->parade_ticks < CLARINET_TICKS;
     float wind = .32f * volume;
-    if (parade && !game->clarinet_left) {
-        Vector2 p = game->walkers[SQUIDWARD].position;
-        Vector2 at = project(p.x,p.y);
-        float x = at.x-game->camera.center.x, y = at.y-game->camera.center.y;
-        wind *= .74f / (1 + (x*x+y*y)/(295*295));
-    }
+    if (parade && !game->clarinet_left) wind *= clarinet_reach(game,game->walkers[SQUIDWARD].position);
     timed_sound(&mixer->clarinet, !title && (game->clarinet_left > 0 || parade), paused,
                 on_current_map(game,SQUIDWARD) ? wind : 0);
+    duel_mix(mixer, game, title, paused, volume, dt);
     // Speech and the recorded street / allowance reactions share the floor.
     static const AudioCue voices[] = {CUE_OUCH, CUE_MONEY, CUE_CHASE, CUE_KRABS_LAUGH, CUE_PEARL_HEY};
     bool speaking = false;
@@ -651,6 +737,10 @@ void mixer_close(Mixer *mixer, const AudioSettings *settings)
     save_preferences(mixer, settings);
     if (!mixer->ready) return;
     if (IsMusicValid(mixer->dance)) UnloadMusicStream(mixer->dance);
+    // Aliases first: they share the samples of the recording.
+    for (int i = 0; i < DUEL_PLAYERS; ++i)
+        if (IsSoundValid(mixer->duel[i].voice.sound)) UnloadSoundAlias(mixer->duel[i].voice.sound);
+    if (IsSoundValid(mixer->clean.voice.sound)) UnloadSound(mixer->clean.voice.sound);
     if (IsSoundValid(mixer->clarinet.sound)) UnloadSound(mixer->clarinet.sound);
     if (IsSoundValid(mixer->bump.sound)) UnloadSound(mixer->bump.sound);
     if (IsSoundValid(mixer->inflate.sound)) UnloadSound(mixer->inflate.sound);

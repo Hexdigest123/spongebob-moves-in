@@ -46,6 +46,7 @@ typedef enum {
     ACT_BUILD_PAGE, ACT_QUEST_PAGE, ACT_QUEST_CLAIM, ACT_SKY, ACT_REMOVE_LIGHT,
     ACT_LIGHT_PANEL, ACT_LIGHT_MODE, ACT_POSTER_FLIP, ACT_MOMENT_CLAIM, ACT_FLIP, ACT_POPUP,
     ACT_SPAR_PANEL, ACT_SPAR_PREVIEW, ACT_SPAR_START,
+    ACT_DUEL_PANEL, ACT_DUEL_START, ACT_DUEL_CLAIM,
     ACT_DEST_RETURN, ACT_DEST_FISH, ACT_DEST_TILE, ACT_SITE_SELECT,
     ACT_SITE_START, ACT_SITE_CLAIM, ACT_TALK_NEXT, ACT_TALK_SKIP,
     ACT_MOVIE_PANEL, ACT_MOVIE_START, ACT_RECIPES, ACT_BOOK_SELECT,
@@ -232,7 +233,7 @@ typedef struct {
     int class_kind, class_guests;
     unsigned long long lesson_start;
     unsigned lesson_seed;
-    bool spar_preview;
+    bool spar_preview; // The pair tab, of karate or of the clarinet duel.
     bool movie_preview, stash_preview;
     Panel work_return, outing_return, museum_return, event_return;
     int allowance_line;
@@ -593,6 +594,10 @@ void lesson_preview(const Game *g,const Art *art,Rectangle box);
 void routine_preview(const Game *g, const Art *art, int who, Rectangle box);
 Vector2 spar_center(const Game *g);
 bool spar_position(const Game *g, Vector2 *out);
+bool duel_position(const Game *g, Vector2 *out); // Halfway between the musicians, where they'd meet or do.
+void duel_sync(Game *g); // Call after any change to day.duel.
+void duel_watch(Game *g); // Who stops to listen. Once per tick, after the walkers.
+void duel_excuse(Game *g, int who); // A listener in somebody's way moves on.
 void draw_karate_preview(const Game *g, const Art *art, bool pair);
 void draw_clarinet(const Game *g, const Art *art, Rectangle box, Color tint, bool preview);
 void draw_note(Vector2 head, float z, float tilt, Color hue, float opacity);
@@ -673,6 +678,7 @@ bool street_reaction(const Game *g, int who);
 void draw_encounter_props(const Game *g, const Art *art);
 Vector2 duel_mouth(const Game *g, const Art *art, int who, float frame);
 void draw_duelist(const Game *g, const Art *art, int who, Rectangle box);
+void draw_duel_notes(const Game *g, const Art *art, int who);
 void draw_duel_light(const Game *g, const Art *art); // The one clean note, above the lit street.
 void draw_encounters(const Game *g, const Art *art);
 static inline bool resident_available(const Game *g, int who)

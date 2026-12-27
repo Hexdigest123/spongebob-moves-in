@@ -21,6 +21,7 @@ void story_click(Game *game, int index);
 void story_camera(TownCamera *camera);
 void story_neighbors(Game *game);
 void story_follow_camera(Game *game);
+void story_watch_duel(Game *game);
 void story_house_select(Game *game, CityId address, bool from_list);
 void restaurant_select(Game *game, CityId address);
 void pennant_select(Game *game, CityId id);

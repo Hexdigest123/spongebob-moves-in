@@ -15,6 +15,13 @@ typedef struct {
     bool active, paused;
 } TimedVoice;
 
+// One phrase of the clarinet duel, and how far its recording has played.
+typedef struct {
+    TimedVoice voice;
+    int start;
+    float played;
+} DuelVoice;
+
 typedef enum {
     SB_GREETING, SB_LAUGH, SB_FINISHED,
     RAY_HEY, RAY_WATCH, RAY_TICKLES, RAY_MOVE_IN, RAY_EVIL, RAY_TRANSFORMED, RAY_QUITE_NICE,
@@ -38,6 +45,7 @@ typedef struct {
     AudioCue street_beat;
     TimedVoice meals[RESIDENT_COUNT], drinks[RESIDENT_COUNT], clarinet;
     TimedVoice gifts[RESIDENT_COUNT][2];
+    DuelVoice duel[DUEL_PLAYERS], clean; // The last one is Squidward's too.
     Sound drums[2];
     TimedVoice bump, inflate;
     int last_drum_tick;

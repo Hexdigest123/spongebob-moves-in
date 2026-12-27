@@ -1070,6 +1070,7 @@ static void resident_pose(const Game *g, const Art *art, int who, Rectangle box,
         draw_actor(art,who,box,encounter_left(g,who),fade(WHITE,opacity));
         fishing_net(g,art,who,box);
     }
+    if (duel_part(g,who) >= 0 && reacting(g,who)) draw_duel_notes(g,art,who);
     if (who == SPONGEBOB && g->day.leash.kind == LEASH_GARY && gary_drawn)
         draw_companion(g,art,box);
 }

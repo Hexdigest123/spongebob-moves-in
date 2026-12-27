@@ -1,0 +1,504 @@
+/* HEX-324: the clarinet duel in a Story town, through the player's own controls. */
+#include "editor.h"
+#include "ui/widgets.h"
+#include "core/city_internal.h"
+#include "core/elapsed.h"
+#include "core/prizes.h"
+#include "core/quests.h"
+
+#include <limits.h>
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define CHECK(expr) do { if (!(expr)) { \
+    fprintf(stderr,"%s:%d: %s\n",__FILE__,__LINE__,#expr); exit(EXIT_FAILURE); \
+} } while (0)
+
+static Game game;
+static Art art;
+static FirstDay *const day = &game.day;
+static Walker *const host = &game.walkers[SQUIDWARD], *const rival = &game.walkers[SQUILLIAM];
+
+static FirstDay neighbors(void)
+{
+    FirstDay d;
+    Town t;
+    day_init(&d);
+    d.sectors = 0xffff;
+    d.kitchen.coins = 100000;
+    CHECK(day_town(&d,&t) && day_build(&d,&t,(Object){PINEAPPLE,11,22}));
+    d.harvests = 63;
+    d.kitchen.stock[BURGER] = 1;
+    CHECK(day_build(&d,&t,(Object){DAVE_HOME,20,21}) && day_deliver(&d,DAVE,0,NULL));
+    CHECK(day_build(&d,&t,(Object){BAKERY,20,9}) && day_clear(&d,(Cell){26,9},0));
+    CHECK(day_build(&d,&t,(Object){MOAI,10,1}) && day_build(&d,&t,(Object){ROCK_HOME,15,1}));
+    CHECK(day_build(&d,&t,(Object){HAMMOCK,8,2}));
+    while (d.wishes[SQUIDWARD].served < 2) {
+        Wish *w = &d.wishes[SQUIDWARD];
+        w->wait = 0;
+        ++d.kitchen.stock[w->food];
+        CHECK(day_deliver(&d,SQUIDWARD,w->served,NULL));
+    }
+    for (int step = 0; step < QUEST_STEPS; ++step) CHECK(day_quest_claim(&d,QUEST_STEPS*PEACE_AT_LAST+step,NULL));
+    d.newcomer_line[0] = d.newcomer_line[1] = LINES_DONE;
+    CHECK(day_build(&d,&t,(Object){TOWER_HOME,14,20}) && day_valid(&d));
+    memset(d.visits,0,sizeof d.visits);
+    return d;
+}
+
+static void open_town(void)
+{
+    city_free(game.city);
+    game_init(&game);
+    game.mode = STORY;
+    game.walk_seed = 324;
+    game.day = neighbors();
+    game.city = city_import(day,11);
+    CHECK(game.city && city_attach(game.city,day) && day_town(day,&game.town));
+    story_camera(&game.camera);
+    story_neighbors(&game);
+    game.lagoon_delay = INT_MAX/2; // Nobody wanders off to the beach.
+}
+
+static void act(ActionType type, int value) { editor_action(&game,(Action){type,value}); }
+
+// A control the way the pointer would find it.
+static bool find(ActionType type, Vector2 *at)
+{
+    Rectangle v = view_bounds();
+    for (float y = v.y+4; y < v.y+v.height; y += 8)
+        for (float x = v.x+4; x < v.x+v.width; x += 8) {
+            game.pointer = *at = (Vector2){x,y};
+            if (menus(&game,&art,false).type == type) return true;
+        }
+    return false;
+}
+
+static bool offered(ActionType type) { return find(type,&(Vector2){0}); }
+
+static void press(ActionType type)
+{
+    Vector2 at;
+    CHECK(find(type,&at));
+    game.pointer = at;
+    editor_action(&game,menus(&game,&art,false));
+}
+
+static void run(int ticks)
+{
+    for (int i = 0; i < ticks; ++i) {
+        ++game.clock.ticks;
+        walk_step(&game,1);
+        encounter_step(&game,1);
+    }
+}
+
+static void send(void)
+{
+    act(ACT_DUEL_PANEL,SQUILLIAM);
+    act(ACT_DUEL_START,SQUIDWARD);
+    CHECK(day->duel.phase == WORK_GOING && game.panel == NO_PANEL && game.dirty);
+}
+
+static void check_marks(void)
+{
+    CHECK(host->spar_reserved && rival->spar_reserved && !host->left && rival->left);
+    CHECK(!host->elapsed && !rival->elapsed && host->phase == STROLL && rival->phase == STROLL);
+    Vector2 a = project(host->position.x,host->position.y), b = project(rival->position.x,rival->position.y);
+    CHECK(b.x-a.x == 128 && b.y == a.y);
+    for (int i = 0; i < 3; ++i) { // Nobody and nothing stands on either mark or where the notes rise.
+        Cell c = {host->cell.x+i,host->cell.y-i};
+        CHECK(town_at(&game.town,footprints,c) < 0);
+        for (int who = 0; who < RESIDENT_COUNT; ++who) {
+            if (who == SQUIDWARD || who == SQUILLIAM || !resident_available(&game,who)) continue;
+            Vector2 p = project(game.walkers[who].position.x,game.walkers[who].position.y), q = project(c.x,c.y);
+            CHECK(fabsf(p.x-q.x) >= 63 || fabsf(p.y-q.y) >= 95);
+        }
+    }
+}
+
+static void meet(void)
+{
+    for (int i = 0; i < 40*SIM_HZ && day->duel.phase == WORK_GOING; ++i) {
+        CHECK(!game.duel.plan);
+        run(1);
+    }
+    CHECK(day->duel.phase == WORK_OUTSIDE && game.duel.plan == &duel_show && !game.duel.tick);
+    check_marks();
+}
+
+static void start(void)
+{
+    open_town();
+    send();
+    meet();
+}
+
+/* ---- panels ----------------------------------------------------------------------- */
+
+static void panels(void)
+{
+    open_town();
+    CHECK(DUEL_TICKS == duel_length(&duel_show));
+    // From Squilliam's menu straight to the pair tab.
+    act(ACT_RESIDENT,SQUILLIAM);
+    CHECK(game.activity_open && offered(ACT_DUEL_PANEL));
+    press(ACT_DUEL_PANEL);
+    CHECK(game.panel == WORK_PANEL && game.worker == SQUIDWARD && game.spar_preview);
+    CHECK(offered(ACT_DUEL_START) && !offered(ACT_WORK_START) && offered(ACT_SPAR_PREVIEW));
+    // Solo is still the parade. From there and back again.
+    act(ACT_SPAR_PREVIEW,0);
+    CHECK(!game.spar_preview && offered(ACT_WORK_START) && !offered(ACT_DUEL_START));
+    act(ACT_DUEL_START,SQUIDWARD); // Only from its own tab.
+    CHECK(!day->duel.phase && game.panel == WORK_PANEL);
+    act(ACT_SPAR_PREVIEW,1);
+    act(ACT_WORK_START,SQUIDWARD);
+    CHECK(game.spar_preview && !day->work[SQUIDWARD].phase && game.panel == WORK_PANEL);
+    // Whoever is busy puts it off, and the other jobs' previews are left alone.
+    int *const busy[] = {&game.meals[SQUIDWARD].left,&game.meals[SQUILLIAM].left,&game.receiving[SQUILLIAM].left,
+                         &day->visits[SQUIDWARD],&day->visits[SQUILLIAM]};
+    for (size_t i = 0; i < sizeof busy/sizeof *busy; ++i) {
+        *busy[i] = 5;
+        CHECK(!offered(ACT_DUEL_START));
+        act(ACT_DUEL_START,SQUIDWARD);
+        CHECK(!day->duel.phase);
+        *busy[i] = 0;
+    }
+    day->duel.cooldown = 1;
+    CHECK(!offered(ACT_DUEL_START));
+    day->duel.cooldown = 0;
+    press(ACT_DUEL_START);
+    CHECK(day->duel.phase == WORK_GOING && game.panel == NO_PANEL && strstr(game.message,"clarinet duel"));
+    Vector2 stage;
+    CHECK(duel_position(&game,&stage) && fabsf(project(stage.x,stage.y).x-game.camera.center.x) < 1);
+
+    // While it's on there's one panel for both, without tabs, and a timer that leads there.
+    meet();
+    CHECK(offered(ACT_DUEL_PANEL) && !offered(ACT_WORK_CLAIM));
+    act(ACT_WORK_PANEL,SQUIDWARD);
+    CHECK(game.panel == WORK_PANEL && game.spar_preview && !offered(ACT_SPAR_PREVIEW) && !offered(ACT_WORK_START));
+    act(ACT_SPAR_PREVIEW,0);
+    CHECK(game.spar_preview);
+    act(ACT_CLOSE,0);
+    act(ACT_WORK_PANEL,SQUILLIAM);
+    press(ACT_DUEL_PANEL);
+    CHECK(game.worker == SQUIDWARD && game.spar_preview);
+    // An open panel doesn't stop the music.
+    int tick = game.duel.tick;
+    run(20);
+    CHECK(game.duel.tick == tick+20);
+    act(ACT_CLOSE,0);
+    // The timer keeps clear of the whole stage at every zoom.
+    for (int zoom = ZOOM_MIN; zoom <= ZOOM_MAX; ++zoom) {
+        game.camera = (TownCamera){project(stage.x,stage.y),zoom};
+        Vector2 p;
+        if (!find(ACT_DUEL_PANEL,&p)) continue; // Moved to the bottom row in a small street.
+        CHECK(!CheckCollisionPointRec(p,resident_box(&game,SQUIDWARD)) && !CheckCollisionPointRec(p,resident_box(&game,SQUILLIAM)));
+    }
+
+    // The result waits on Squidward and doesn't keep either of them from working.
+    run(DUEL_TICKS-game.duel.tick);
+    CHECK(day->duel.phase == WORK_READY && !game.duel.plan);
+    run(1);
+    CHECK(!host->spar_reserved && !rival->spar_reserved);
+    story_watch_duel(&game);
+    CHECK(offered(ACT_DUEL_CLAIM));
+    act(ACT_WORK_PANEL,SQUIDWARD);
+    CHECK(!game.spar_preview && offered(ACT_WORK_START) && !offered(ACT_DUEL_CLAIM));
+    act(ACT_SPAR_PREVIEW,1);
+    CHECK(offered(ACT_DUEL_CLAIM) && !offered(ACT_DUEL_START));
+    act(ACT_CLOSE,0);
+    int coins = day->kitchen.coins, xp = day->kitchen.xp;
+    CHECK(!storage_cards(&game));
+    act(ACT_DUEL_CLAIM,SQUIDWARD); // The bubble on the map
+    CHECK(day->kitchen.coins == coins+12 && day->kitchen.xp == xp+6 && game.cue == CUE_COLLECT);
+    CHECK(strstr(game.message,"Record Player") && storage_cards(&game) == 1 && prizes_stored(day,RECORD_PLAYER) == 1);
+    act(ACT_DUEL_CLAIM,SQUIDWARD);
+    CHECK(day->kitchen.coins == coins+12 && !offered(ACT_DUEL_CLAIM));
+
+    // Next time there's the usual pay, and the message doesn't promise more.
+    day->duel = (DuelJob){.phase=WORK_READY};
+    act(ACT_DUEL_PANEL,SQUILLIAM);
+    press(ACT_DUEL_CLAIM);
+    CHECK(day->kitchen.coins == coins+24 && !strstr(game.message,"Record Player") && storage_cards(&game) == 1);
+}
+
+/* ---- the show on the street ------------------------------------------------------- */
+
+static void clock_and_meals(void)
+{
+    // Same ticks, same show, however many of them fall into one frame.
+    const int steps[] = {1,2,7,60};
+    for (int s = 0; s < 4; ++s) {
+        start();
+        game.fast = s == 1;
+        for (int left = 420; left > 0; left -= steps[s]) walk_step(&game,steps[s]);
+        CHECK(game.duel.tick == 420 && day->duel.ticks == DUEL_TICKS-420);
+        check_marks();
+    }
+
+    // Either of them eating holds up both. The notes in the air get their time.
+    for (int i = 0; i < 2; ++i) {
+        int who = i ? SQUILLIAM : SQUIDWARD;
+        start();
+        run(200);
+        game.meals[who] = (Meal){.left=MEAL_TICKS};
+        for (int t = 1; t < MEAL_TICKS; ++t) {
+            run(1);
+            CHECK(game.duel.tick == 200 && game.duel.halt == 200 && game.duel.rest == (t < DUEL_FADE ? t : DUEL_FADE));
+            CHECK(duel_note_age(&game.duel,190,200,0) == 10+game.duel.rest);
+        }
+        CHECK(!duel_note_left(&game.duel,190,0) && duel_note_left(&game.duel,201,0) == 1);
+        run(1);
+        CHECK(game.duel.tick == 201 && !game.clarinet_left); // No tune after a meal, he's playing one already.
+        CHECK(!duel_note_left(&game.duel,190,0));
+        run(50);
+        // A second stop doesn't bring back what had faded in the first.
+        game.receiving[who].left = GIFT_TICKS;
+        run(10);
+        CHECK(game.duel.tick == 251 && game.duel.halt == 251 && game.duel.gone == 200 && game.duel.rest == 10);
+        CHECK(!duel_note_left(&game.duel,190,0) && duel_note_left(&game.duel,240,0) == 1);
+        run(GIFT_TICKS);
+        CHECK(game.duel.tick > 251 && day->duel.phase == WORK_OUTSIDE);
+        check_marks();
+    }
+
+    // The tune he plays after a meal comes to its end before they begin.
+    open_town();
+    game.clarinet_left = CLARINET_TICKS;
+    send();
+    run(CLARINET_TICKS-1);
+    CHECK(day->duel.phase == WORK_GOING && game.clarinet_left == 1);
+    meet();
+}
+
+static void moved(void)
+{
+    start();
+    run(300);
+    // Pick up the Tower and put it down elsewhere. They play on in front of it.
+    int tower = day_lot_index(day,SQUILLIAM_LOT);
+    const Cell sites[] = {{26,28},{4,26},{14,20}};
+    for (int i = 0; i < 3; ++i)
+        for (int facing = 0; facing < 4; ++facing) {
+            CHECK(day_move_facing(day,&game.town,tower,sites[i],facing) && story_layout_changed(&game,TOWER_HOME));
+            check_marks();
+            CHECK(hypotf(host->position.x-sites[i].x-1,host->position.y-sites[i].y-3) <= 6);
+            CHECK(day->duel.phase == WORK_OUTSIDE && game.duel.tick == 300);
+        }
+    // Something put on a mark moves them on as well.
+    Cell a = host->cell;
+    CHECK(day_build(day,&game.town,(Object){SIGN,a.x,a.y}) && story_layout_changed(&game,SIGN));
+    check_marks();
+    CHECK(a.x != host->cell.x || a.y != host->cell.y);
+    run(DUEL_TICKS-300);
+    CHECK(day->duel.phase == WORK_READY);
+
+    // Not a single free place in town: nothing starts, and the way there is given up in the end.
+    open_town();
+    // The three places lie in a row, so every second row of plots around both homes blocks them all.
+    for (int home = 0; home < 2; ++home) {
+        Cell at = day->lots[home ? SQUIDWARD_LOT : SQUILLIAM_LOT];
+        for (int y = at.y-6; y <= at.y+10; ++y)
+            for (int x = at.x-6; x <= at.x+10; ++x) {
+                if (y%2 || !town_inside((Cell){x,y})) continue;
+                game.town.paths[y][x] = false;
+                town_place(&game.town,footprints,(Object){GARDEN,x,y},-1);
+            }
+    }
+    Vector2 p;
+    CHECK(!duel_position(&game,&p));
+    act(ACT_DUEL_PANEL,SQUILLIAM);
+    act(ACT_DUEL_START,SQUIDWARD);
+    CHECK(!day->duel.phase && strstr(game.message,"room"));
+    CHECK(day_duel_start(day));
+    walk_step(&game,TRIP_LIMIT-1);
+    CHECK(day->duel.phase == WORK_GOING && day->duel.ticks == TRIP_LIMIT-1);
+    walk_step(&game,1);
+    CHECK(!day->duel.phase && !day->duel.ticks && !day->duel.cooldown && !day_working(day,SQUIDWARD));
+    CHECK(!day_duel_claim(day,NULL,NULL));
+}
+
+static void resumed(void)
+{
+    // Closed on the way there or in the middle of the show: it goes on where it was.
+    open_town();
+    send();
+    run(3);
+    walk_reset(&game);
+    meet();
+    run(500);
+    walk_reset(&game);
+    check_marks();
+    CHECK(game.duel.plan && game.duel.tick == 500 && !game.duel.rest);
+    // The time in between counts, and more than enough of it leaves the result.
+    day->saved_at = 1000;
+    day_elapsed(day,1100);
+    duel_sync(&game);
+    CHECK(game.duel.tick == 600);
+    day_elapsed(day,1000+3600*SIM_HZ);
+    duel_sync(&game);
+    CHECK(!game.duel.plan && day->duel.phase == WORK_READY);
+    run(3*SIM_HZ);
+    CHECK(!host->spar_reserved && !rival->spar_reserved && day->duel.phase == WORK_READY);
+    CHECK(host->remaining || rival->remaining || host->elapsed || rival->elapsed); // Back to their strolls.
+}
+
+/* ---- the audience ----------------------------------------------------------------- */
+
+static int crowd(void)
+{
+    int n = 0;
+    for (int i = 0; i < RESIDENT_COUNT; ++i) n += (game.encounters.crowd >> i) & 1;
+    return n;
+}
+
+// Put somebody on a free cell so many cells from the notes.
+static bool stand(int who, float near, float far)
+{
+    Vector2 stage = {host->position.x+1,host->position.y-1};
+    Walker *w = &game.walkers[who];
+    for (int i = 0; i < TOWN_SIZE*TOWN_SIZE; ++i) {
+        Cell c = {(i*7+who*131)%TOWN_SIZE,((i*7+who*131)/TOWN_SIZE*5+who)%TOWN_SIZE};
+        float d = hypotf(c.x-stage.x,c.y-stage.y);
+        if (d < near || d > far || town_at(&game.town,footprints,c) >= 0 || walk_obscured(&game.town,project(c.x,c.y))) continue;
+        bool free_cell = true;
+        for (int other = 0; other < RESIDENT_COUNT; ++other)
+            if (other != who && resident_available(&game,other) &&
+                hypotf(game.walkers[other].position.x-c.x,game.walkers[other].position.y-c.y) < 2) free_cell = false;
+        if (!free_cell) continue;
+        *w = (Walker){.phase=STROLL,.cell=c,.position={c.x,c.y},.duration=15};
+        return true;
+    }
+    return false;
+}
+
+static void watchers(void)
+{
+    static const int cast[] = {SPONGEBOB,PATRICK,DAVE,KRABS};
+    start();
+    for (int i = 0; i < 4; ++i) CHECK(stand(cast[i],4.1f,4.9f));
+    // Nobody freezes in mid-stride. Each of them finishes the step first.
+    run(1);
+    CHECK(!crowd());
+    run(2*SIM_HZ);
+    CHECK(crowd() == 4 && !(game.encounters.crowd & (1u << SQUIDWARD | 1u << SQUILLIAM)));
+    // They stand still, look at the players and don't get in their way.
+    Vector2 at[4];
+    for (int i = 0; i < 4; ++i) at[i] = game.walkers[cast[i]].position;
+    run(100);
+    check_marks();
+    Vector2 stage = {host->position.x+1,host->position.y-1};
+    for (int i = 0; i < 4; ++i) {
+        Vector2 p = game.walkers[cast[i]].position;
+        CHECK(p.x == at[i].x && p.y == at[i].y && encounter_holds(&game,cast[i]));
+        if (p.x-p.y != stage.x-stage.y) CHECK(encounter_left(&game,cast[i]) == (p.x-p.y > stage.x-stage.y));
+        CHECK(!day_working(day,cast[i]) && ui_activity_available(&game,cast[i]));
+    }
+    // Work, a meal or a click comes first, at once. Only work costs them their place.
+    CHECK(day_work_start(day,DAVE) && !encounter_holds(&game,DAVE));
+    run(2);
+    CHECK(crowd() == 3 && !(game.encounters.crowd & (1u << DAVE)));
+    game.meals[PATRICK].left = 5;
+    game.focus_who = KRABS;
+    game.focus_left = 100;
+    CHECK(!encounter_holds(&game,PATRICK) && !encounter_holds(&game,KRABS));
+    run(10);
+    CHECK(crowd() == 3 && encounter_holds(&game,PATRICK) && !encounter_holds(&game,KRABS)); // Done eating
+    CHECK(day_work_start(day,KRABS));
+    run(1);
+    CHECK(crowd() == 2 && !(game.encounters.crowd & (1u << KRABS))); // Sent to work from his menu
+    game.focus_left = 0;
+    // Whoever stands in somebody's way moves on and doesn't stop again.
+    duel_excuse(&game,PATRICK);
+    CHECK(!encounter_holds(&game,PATRICK));
+    Vector2 from = game.walkers[PATRICK].position;
+    run(90);
+    Vector2 to = game.walkers[PATRICK].position;
+    CHECK(!(game.encounters.crowd & (1u << PATRICK)) && (from.x != to.x || from.y != to.y));
+    // Too near or too far to stop.
+    CHECK(stand(PATRICK,6.5f,9));
+    game.encounters.passed = 0;
+    run(1);
+    CHECK(!(game.encounters.crowd & (1u << PATRICK)));
+    // After the last note everybody walks on by themselves.
+    run(DUEL_TICKS-game.duel.tick);
+    CHECK(day->duel.phase == WORK_READY);
+    run(1);
+    CHECK(!crowd() && !game.encounters.passed && !encounter_holds(&game,SPONGEBOB));
+    from = game.walkers[SPONGEBOB].position;
+    run(10*SIM_HZ);
+    to = game.walkers[SPONGEBOB].position;
+    CHECK(from.x != to.x || from.y != to.y);
+}
+
+// Listeners keep their route while they stand there. Whoever walks behind one mustn't take
+// that for going on ahead and wait until the show is over.
+static void overtaken(void)
+{
+    start();
+    Walker *krabs = &game.walkers[KRABS], *patrick = &game.walkers[PATRICK];
+    game.encounters.passed = 1u << KRABS;
+    CHECK(stand(KRABS,5,9) && day_work_start(day,KRABS));
+    Cell step = {0}, ahead = {0};
+    for (int t = 0; !step.x && !step.y; ++t) {
+        CHECK(t < 20*SIM_HZ && day->work[KRABS].phase == WORK_GOING);
+        run(1);
+        if (krabs->phase != RETURN_HOME || krabs->elapsed || krabs->remaining < 5) continue;
+        Cell at[4] = {krabs->cell};
+        for (int i = 1; i < 4; ++i) at[i] = krabs->route[krabs->remaining-i];
+        Cell d = {at[1].x-at[0].x,at[1].y-at[0].y};
+        if (at[2].x-at[1].x != d.x || at[2].y-at[1].y != d.y || at[3].x-at[2].x != d.x || at[3].y-at[2].y != d.y ||
+            walk_obscured(&game.town,project(at[2].x,at[2].y))) continue;
+        step = d;
+        ahead = at[2];
+    }
+    *patrick = (Walker){.phase=STROLL,.cell=ahead,.position={ahead.x,ahead.y},.duration=15,.remaining=1,
+                        .route={{ahead.x+step.x,ahead.y+step.y}}};
+    game.encounters.crowd = 1u << PATRICK;
+    CHECK(encounter_holds(&game,PATRICK));
+    for (int t = 0; day->work[KRABS].phase == WORK_GOING; ++t) {
+        CHECK(t < 15*SIM_HZ);
+        run(1);
+    }
+    CHECK(day->work[KRABS].phase == WORK_INSIDE && game.duel.plan);
+}
+
+// Many towns, no matter where people happen to be. Never more than four, and it always ends.
+static void busy_streets(void)
+{
+    int seen = 0;
+    for (unsigned seed = 1; seed <= 25; ++seed) {
+        open_town();
+        game.walk_seed = seed*7919;
+        story_neighbors(&game);
+        run((int)(seed*37));
+        send();
+        meet();
+        CHECK(day_work_start(day,DAVE) || day_working(day,DAVE) || day->visits[DAVE]);
+        for (int i = 0; i < DUEL_TICKS; ++i) {
+            run(1);
+            if (game.duel.plan) check_marks();
+            CHECK(crowd() <= 4);
+            seen += crowd() > 0;
+        }
+        CHECK(day->duel.phase == WORK_READY && day->work[DAVE].phase != WORK_GOING);
+    }
+    CHECK(seen > 0);
+}
+
+int main(void)
+{
+    panels();
+    clock_and_meals();
+    moved();
+    resumed();
+    watchers();
+    overtaken();
+    busy_streets();
+    city_free(game.city);
+    puts("duel play: ok");
+    return EXIT_SUCCESS;
+}
