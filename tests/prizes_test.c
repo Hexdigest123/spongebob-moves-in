@@ -106,7 +106,7 @@ static void winning(void)
     for (int i = 0; i < PRIZE_LIMIT; ++i) CHECK(win(i%3 ? BENCH : MAILBOX) == i && day_valid(&day));
     before = day;
     CHECK(!prize_win(&day,BENCH) && !prize_win(&day,HOSPITAL) && !memcmp(&before,&day,sizeof day));
-    CHECK(prize_count(&day,-1) == PRIZE_LIMIT && prize_count(&day,MAILBOX) == 22);
+    CHECK(prize_count(&day,-1) == PRIZE_LIMIT && prize_count(&day,MAILBOX) == (PRIZE_LIMIT+2)/3);
     CHECK(day_town(&day,&town) && !memcmp(&empty,&town,sizeof town)); // Storage takes no room in town.
 }
 
@@ -325,7 +325,7 @@ static void full_town(void)
 {
     begin(0xffff);
     for (int i = 0; i < PRIZE_LIMIT; ++i) win(i%2 ? BENCH : MAILBOX);
-    for (int i = 0; i < PRIZE_LIMIT; ++i) CHECK(place(i,i%16*2,28+2*(i/16),i%4 == 1));
+    for (int i = 0; i < PRIZE_LIMIT; ++i) CHECK(place(i,i%32,28+i/32,i%4 == 1));
     CHECK(!prizes_stored(&day,-1) && prizes_placed(&day) == PRIZE_LIMIT && day_valid(&day));
     for (int i = 0; i < LIGHT_LIMIT; ++i) CHECK(day_build(&day,&town,(Object){LANTERN,i,0}));
     for (int i = 0; i < PRIZE_LIMIT; ++i) {
@@ -367,6 +367,7 @@ static void outer_land(void)
             CHECK(!city_pave(city,(Cell){x < 0 ? x : 3,x < 0 ? y : -1},true));
         }
     CityId home = city_at(city,(Cell){3,-2});
+    CHECK(home == 3840); // Fixed, whatever PRIZE_LIMIT is.
     CityRecord record;
     CHECK(city_get(city,home,&record) && record.type == CITY_BUILDING && record.building.object.kind == HOSPITAL);
     CHECK(record.building.facing == 3 && record.building.placement == CITY_PLACED && !record.building.construction);
@@ -542,6 +543,15 @@ static void part(void)
     while (prize_win(&day,BENCH)) {}
     CHECK(day_encode(&day,data) == at+8+8+8+4+PRIZE_LIMIT*20+4 && get32(data+at-4) == 2);
     CHECK(day_decode(&back,data,at+8+8+8+4+PRIZE_LIMIT*20+4) && !memcmp(&back,&day,sizeof day));
+
+    // One more than the list can hold, in a file that is right in every other way.
+    const size_t list = at+8+8+8, end = list+4+PRIZE_LIMIT*20;
+    CHECK(end+20+4 <= sizeof data);
+    memcpy(data+end,data+end-20,20);
+    put32(data+list-4,4+(PRIZE_LIMIT+1)*20);
+    put32(data+list,PRIZE_LIMIT+1);
+    sign(data,end+20+4);
+    CHECK(!day_decode(&keep,data,end+20+4) && !strcmp(keep.name,"keep"));
 }
 
 static void saved_as(const char *magic)
@@ -634,6 +644,77 @@ static void slots(void)
     CHECK(!remove(path));
 }
 
+enum { FILE_BYTES = 1 << 16 };
+static size_t contents(uint8_t data[FILE_BYTES])
+{
+    FILE *f = fopen(path,"rb");
+    CHECK(f);
+    const size_t size = fread(data,1,FILE_BYTES,f);
+    CHECK(size && size < FILE_BYTES && !fclose(f));
+    return size;
+}
+
+// The same town with a full list. Only the wrapper around the Story and its one part are new.
+static void only_prizes(const uint8_t *without, size_t size, const uint8_t *with, size_t full)
+{
+    enum { HEADER = 44, ADDED = 8+4+8+4+PRIZE_LIMIT*20+4 };
+    const bool plain = memcmp(without,"BBC",3) != 0;
+    const size_t at = plain ? 0 : HEADER, image = plain ? size : get32(without+4);
+    CHECK(full == size+ADDED && !memcmp(with+at,"BBF1",4) && get32(with+at+4) == image);
+    CHECK(!memcmp(with+at+8,without+at,image) && !memcmp(with+at+8+image+4,"PRIZ",4));
+    if (plain) return;
+    CHECK(!memcmp(without,with,4) && get32(with+4) == image+ADDED && !memcmp(without+8,with+8,HEADER-8));
+    CHECK(!memcmp(without+at+image,with+at+image+ADDED,size-at-image-4));
+}
+
+// All prizes standing in town, in every kind of file: on the first map alone, with outer
+// land next to it, across its western edge and across the edge of the boardwalk.
+static void full_files(void)
+{
+    static const struct { const char *with; Cell land; int left; } files[] = {
+        {"BBF1",{0,0},0}, {"BBC2",{-1,3},0}, {"BBC3",{-1,3},-9}, {"BBCg",{4,3},13}
+    };
+    static uint8_t without[FILE_BYTES], with[FILE_BYTES], again[FILE_BYTES];
+    remove(path);
+    for (int n = 0; n < 4; ++n) {
+        const Cell land = files[n].land;
+        open_city(0xffff);
+        if (n) {
+            buy(land.x,land.y);
+            clear_site(9*land.x,9*land.y,9,9);
+        }
+        if (n == 2) CHECK(day_build(&day,&town,(Object){SIGN,-1,27}) && city_sync_story(city,&town));
+        CHECK(city_slot_save(city,path));
+        const size_t size = contents(without);
+        CHECK(n ? !memcmp(without,files[n].with,4) : memcmp(without,"BBF",3) && memcmp(without,"BBC",3));
+
+        for (int i = 0; i < PRIZE_LIMIT; ++i) win(i%2 ? BENCH : MAILBOX);
+        for (int i = 0; i < PRIZE_LIMIT; ++i) {
+            const Cell c = {files[n].left+i%32,28+i/32};
+            CHECK(at(i,c.x,c.y,i%4 == 1) == PLACE_OK && place(i,c.x,c.y,i%4 == 1) && city_sync_story(city,&town));
+        }
+        reload(files[n].with);
+        only_prizes(without,size,with,contents(with));
+        CHECK(prizes_placed(&day) == PRIZE_LIMIT && day_valid(&day));
+        for (int i = 0; i < PRIZE_LIMIT; ++i)
+            CHECK(city_at(city,(Cell){files[n].left+i%32,28+i/32}) == 3840u+(unsigned)i);
+
+        // The last one is as safe as the first.
+        const Prize last = day.prizes[PRIZE_LIMIT-1];
+        day.prizes[PRIZE_LIMIT-1] = (Prize){0};
+        CHECK(!city_slot_save(city,path) && city_slot_conflict(city));
+        day.prizes[PRIZE_LIMIT-1] = last;
+        CHECK(city_slot_save(city,path));
+
+        // Without prizes, the town writes the file it always did.
+        memset(day.prizes,0,sizeof day.prizes);
+        CHECK(day_town(&day,&town) && city_sync_story(city,&town) && !remove(path) && city_slot_save(city,path));
+        CHECK(contents(again) == size && !memcmp(without,again,size));
+        close_city();
+        CHECK(!remove(path));
+    }
+}
+
 // The file itself is wrong. The writer above would never have made it.
 static void damaged_city(void)
 {
@@ -644,11 +725,8 @@ static void damaged_city(void)
     clear_site(-9,0,9,9);
     CHECK(city_pave(city,(Cell){-7,4},true));
     CHECK(place(bench,-5,4,0) && city_sync_story(city,&town) && city_slot_save(city,path));
-    static uint8_t data[1 << 16], bad[1 << 16];
-    FILE *f = fopen(path,"rb");
-    CHECK(f);
-    const size_t size = fread(data,1,sizeof data,f);
-    CHECK(size && size < sizeof data && !fclose(f));
+    static uint8_t data[FILE_BYTES], bad[FILE_BYTES];
+    const size_t size = contents(data);
     size_t part = 0;
     while (part < size && memcmp(data+part,"PRIZ",4)) ++part;
     CHECK(part < size && get32(data+part+16) == (uint32_t)-5 && get32(data+part+20) == 4);
@@ -664,7 +742,7 @@ static void damaged_city(void)
         put32(bad+part+20,(uint32_t)sites[i].y);
         sign(bad+image,end-image);
         sign(bad,size);
-        f = fopen(path,"wb");
+        FILE *f = fopen(path,"wb");
         CHECK(f && fwrite(bad,1,size,f) == size && !fclose(f));
         City *loaded = NULL;
         CHECK(city_slot_load(&loaded,path,0) == sites[i].ok);
@@ -687,6 +765,7 @@ int main(void)
     doorsteps();
     part();
     slots();
+    full_files();
     damaged_city();
     puts("Prizes passed.");
     return 0;
