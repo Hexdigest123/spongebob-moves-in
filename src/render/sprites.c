@@ -601,6 +601,7 @@ static void load_cast(Art *art, LoadReport *report)
     load_bot_skins(cast,report);
     load_officers(cast,report);
     load_texture(&cast->gary_skin,NULL,"characters/gary/obb/parts/Gary_Body.png",false,report);
+    load_texture(&cast->worker_skin,NULL,"characters/worker/parts/Worker_Body.png",false,report);
     load_texture(&art->gary_portrait,NULL,"characters/gary/portraits/Gary_Portrait.png",false,report);
     load_texture(&cast->gloves,NULL,"characters/sandy/props/Sandy_Prop.png",false,report);
     load_texture(&cast->wand,NULL,"characters/spongebob/obb/props/Spongebob_T3.png",false,report);

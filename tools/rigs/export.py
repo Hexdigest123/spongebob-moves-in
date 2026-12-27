@@ -37,6 +37,9 @@ CAST = {
     "toasterbot": ("RobotMinion_S_R", "RobotMinion_S", "RobotMinion_S_IdleDance", "RobotMinion_S_IdleShort"),
     "officer": ("PoliceFish_S", "PoliceFish_Bare", "PoliceFish_S_Cheer", "PoliceFish_S_Eating"),
     "gary": ("Gary_S", "Gary_S", None, None),
+    # Unit 0 changes meshes between the walk and the two-hammer performance.
+    "worker-walk": ("Worker_Bare", "Worker_Bare_Walk", None, None),
+    "worker-work": ("Worker_Work", "Worker_Work_Hammering", None, None),
     # Boardwalk rides have a single clip, which loops.
     "ferris-wheel": ("FerrisWheel_Bare", "FerrisWheel@anim", None, None),
     "rollercoaster": ("Rollercoaster_Bare", "Rollercoaster@anim", None, None),
@@ -282,7 +285,9 @@ def export(slug):
         skins.extend(prop.skins)
         effects.append((active, source, prop, aliases))
 
-    if slug in SHEETS:
+    if slug in ("worker-walk", "worker-work"):
+        clips = [base]
+    elif slug in SHEETS:
         clips = [base]
         skin, = skins
         skin.uv = (skin.uv*2048 - SHEETS[slug])/512

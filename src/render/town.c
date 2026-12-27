@@ -1078,12 +1078,14 @@ static void resident_pose(const Game *g, const Art *art, int who, Rectangle box,
         draw_companion(g,art,box);
 }
 
-static void residents(const Game *game, const Art *art, float depth, bool drawn[RESIDENT_COUNT+1])
+enum { FIRST_SITE = RESIDENT_COUNT+1, STREET_COUNT = FIRST_SITE+TOWN_WORK_LIMIT };
+
+static void residents(const Game *game, const Art *art, float depth, bool drawn[STREET_COUNT])
 {
     if (game->mode != STORY) return;
     // Two pedestrians passing on different sides of a street can both
     // fall between the same buildings. Paint the more distant one first.
-    for (int pass = 0; pass <= RESIDENT_COUNT; ++pass) {
+    for (int pass = 0; pass < STREET_COUNT; ++pass) {
         int who = -1;
         float nearest = INFINITY;
         for (int i = 0; i < RESIDENT_COUNT; ++i) {
@@ -1097,6 +1099,14 @@ static void residents(const Game *game, const Art *art, float depth, bool drawn[
                 who = i;
             }
         }
+        int site = -1;
+        for (int i = 0; i < art->cast->site_count; ++i) {
+            Vector2 p = art->cast->sites[i].position;
+            if (!drawn[FIRST_SITE+i] && p.x+p.y <= nearest) {
+                nearest = p.x+p.y;
+                site = i;
+            }
+        }
         if (!drawn[RESIDENT_COUNT] && game->gary.visible && !game->gary.transfer &&
             game->gary.position.x+game->gary.position.y <= nearest) {
             Rectangle box = gary_box(game);
@@ -1105,6 +1115,16 @@ static void residents(const Game *game, const Art *art, float depth, bool drawn[
             snail(game,art);
             if (drawn[SPONGEBOB] && game->day.leash.kind == LEASH_GARY)
                 draw_companion(game,art,resident_box(game,SPONGEBOB));
+            continue;
+        }
+        if (site >= 0) {
+            Vector2 p = art->cast->sites[site].position;
+            Vector2 feet = cell_screen(game->camera,p.x,p.y);
+            if (feet.y > depth) break;
+            drawn[FIRST_SITE+site] = true;
+            float z = zoom_scale(game->camera.zoom);
+            draw_shadow(feet,50*z,.47f,1);
+            draw_site_worker(art,site,feet,z,false);
             continue;
         }
         if (who < 0) break;
@@ -1309,6 +1329,11 @@ static void mask_performers(const Game *g, const Art *art, float base)
 {
     if (g->mode != STORY) return;
     art->cast->masking = true;
+    for (int i = 0; i < art->cast->site_count; ++i) {
+        Vector2 p = art->cast->sites[i].position;
+        Vector2 feet = cell_screen(g->camera,p.x,p.y);
+        if (feet.y > base) draw_site_worker(art,i,feet,zoom_scale(g->camera.zoom),true);
+    }
     bool snag = net_mishap(g);
     for (int i = 0; i < RESIDENT_COUNT; ++i) {
         if (!resident_available(g,i) || (snag && (i == PATRICK || i == SQUIDWARD))) continue;
@@ -1567,7 +1592,7 @@ void draw_town(const Game *game, const Art *art)
             draw_facing(art->rock_sand,town->flipped[index] & 1,base,fade(WHITE,.65f));
     }
 
-    bool drawn[RESIDENT_COUNT+1] = {false};
+    bool drawn[STREET_COUNT] = {false};
     Vector2 sign;
     bool sign_pending = quiet_sign_base(game,&sign);
     const Strip strip = boardwalk_state(game);

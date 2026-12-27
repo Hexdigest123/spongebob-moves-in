@@ -15,7 +15,7 @@
 enum { CELL = 144, BASE = 120, SS = 3, COLS = 4, SIDE = CELL*SS };
 // The karate, cookoff and allowance panels are mutually exclusive. Share
 // their paired preview cells so 25 residents fit in nine rows.
-enum { PEARL_RIGHT = GARY_SLOT+1, SHEET_CELLS };
+enum { PEARL_RIGHT = GARY_SLOT+1, SITE_FIRST, SHEET_CELLS = SITE_FIRST+TOWN_WORK_LIMIT };
 _Static_assert(SHEET_CELLS <= 9*COLS, "Review cast sheet layout before allocating another row");
 static int sheet_cell(int slot)
 {
@@ -188,6 +188,16 @@ bool cast_init(Cast *cast)
         TraceLog(LOG_WARNING,"Missing or invalid pet model: %s",path);
         return false;
     }
+    snprintf(path,sizeof path,"%sassets/desktop/rigs/worker-walk.rig",GetApplicationDirectory());
+    if (!rig_load(&cast->worker_walk,path) || cast->worker_walk.clips[0].count != WORKER_WALK) {
+        TraceLog(LOG_WARNING,"Missing or invalid walking worker: %s",path);
+        return false;
+    }
+    snprintf(path,sizeof path,"%sassets/desktop/rigs/worker-work.rig",GetApplicationDirectory());
+    if (!rig_load(&cast->worker_work,path) || cast->worker_work.clips[0].count != WORKER_HAMMER) {
+        TraceLog(LOG_WARNING,"Missing or invalid hammering worker: %s",path);
+        return false;
+    }
     cast->cutout = LoadShaderFromMemory(NULL,cutout);
     cast->resolve = LoadShaderFromMemory(NULL,resolve);
     cast->sheet = LoadRenderTexture(SIDE*COLS,SIDE*((SHEET_CELLS+COLS-1)/COLS));
@@ -204,6 +214,9 @@ void cast_free(Cast *cast)
         if (cast->skin[i].id) UnloadTexture(cast->skin[i]);
     }
     rig_free(&cast->gary);
+    rig_free(&cast->worker_walk);
+    rig_free(&cast->worker_work);
+    if (cast->worker_skin.id) UnloadTexture(cast->worker_skin);
     if (cast->gary_skin.id) UnloadTexture(cast->gary_skin);
     if (cast->gloves.id) UnloadTexture(cast->gloves);
     if (cast->wand.id) UnloadTexture(cast->wand);
@@ -1716,8 +1729,7 @@ static void end_sheet(void)
     EndTextureMode();
 }
 
-void pose_rig(const RigData *r, float frame, Texture2D skin, Shader cutout, RenderTexture2D sheet,
-              Vector2 origin, float scale)
+static void render_rig(const RigData *r, float frame, Texture2D skin, Vector2 origin, float scale)
 {
     RigMatrix pose[48];
     Vector3 points[2048];
@@ -1726,8 +1738,14 @@ void pose_rig(const RigData *r, float frame, Texture2D skin, Shader cutout, Rend
         Vector3 p = vertex(&r->points[i],pose);
         points[i] = (Vector3){origin.x+scale*p.x,origin.y-scale*p.y,-.5f+.09f*p.z};
     }
-    begin_sheet(sheet,cutout);
     triangles(r,points,0,r->body_triangles,skin,false);
+}
+
+void pose_rig(const RigData *r, float frame, Texture2D skin, Shader cutout, RenderTexture2D sheet,
+              Vector2 origin, float scale)
+{
+    begin_sheet(sheet,cutout);
+    render_rig(r,frame,skin,origin,scale);
     EndShaderMode();
     end_sheet();
 }
@@ -1743,6 +1761,13 @@ void pose_actors(const Game *g, const Art *art)
             render_slot(art,g,i);
     }
     if (g->gary.visible) pose_gary(cast,g);
+    cast->site_count = site_poses(g,cast->sites);
+    for (int i = 0; i < cast->site_count; ++i) {
+        int cell = SITE_FIRST+i;
+        Vector2 foot = {(cell%COLS+.5f)*SIDE,cell/COLS*SIDE+BASE*SS};
+        SitePose p = cast->sites[i];
+        render_rig(p.walking ? &cast->worker_walk : &cast->worker_work,p.frame,cast->worker_skin,foot,10.4f*SS);
+    }
     if (g->panel == COOKOFF_PANEL) {
         render_slot(art,g,CHEF_SPONGE);
         render_slot(art,g,CHEF_KING);
@@ -1786,6 +1811,18 @@ void pose_actors(const Game *g, const Art *art)
     if (lesson) wheel(angle);
     end_sheet();
     pose_rides(g,art);
+}
+
+void draw_site_worker(const Art *art, int index, Vector2 feet, float zoom, bool mask)
+{
+    Texture2D sheet = art->cast->sheet.texture;
+    int cell = SITE_FIRST+index;
+    bool left = art->cast->sites[index].left;
+    Rectangle src = {cell%COLS*SIDE,sheet.height-(cell/COLS+1)*SIDE,left ? -SIDE : SIDE,-SIDE};
+    Rectangle dst = {feet.x-CELL*zoom*.5f,feet.y-BASE*zoom,CELL*zoom,CELL*zoom};
+    if (!mask) BeginShaderMode(art->cast->resolve);
+    DrawTexturePro(sheet,src,dst,(Vector2){0},0,WHITE);
+    if (!mask) EndShaderMode();
 }
 
 static void draw_cell(const Art *art, int slot, Rectangle box, bool left, Color tint, bool fur)

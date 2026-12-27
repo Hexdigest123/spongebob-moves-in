@@ -332,6 +332,8 @@ typedef struct {
         unsigned long long until; // Cosmetic only; the transaction finishes on confirmation.
     } cake;
     SimClock clock;
+    // Clip origins for new placements only. Construction owns all deadlines.
+    struct { CityId id; unsigned long long tick; } site_entry[TOWN_WORK_LIMIT];
     TownCamera camera;
     Panel panel;
     Panel save_return; // Restore the exact view if a failed quit or switch is canceled.
@@ -573,6 +575,9 @@ Rectangle gary_box(const Game *g);
 Vector2 gary_anchor(const Art *art, Rectangle box, bool left);
 void draw_gary(const Art *art, Rectangle box, bool left, Color tint);
 void draw_gary_layer(const Art *art, Rectangle box, bool left, Color tint);
+void site_started(Game *g, CityId id);
+int site_poses(const Game *g, SitePose out[TOWN_WORK_LIMIT]);
+void draw_site_worker(const Art *art, int index, Vector2 feet, float zoom, bool mask);
 void gary_reset(Game *g);
 void gary_join_walk(Game *g);
 void gary_step(Game *g);

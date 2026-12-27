@@ -2,6 +2,7 @@
 #define TOWN_ART_H
 
 #include "core/outfits.h"
+#include "core/elapsed.h"
 #include "core/rides.h"
 #include "render/mood.h"
 #include "render/rig_data.h"
@@ -53,11 +54,23 @@ typedef struct {
     bool unusable[OUTFIT_COUNT], unseen[OUTFIT_COUNT][FACE_COUNT]; // Don't try these again.
 } OutfitArt;
 
+// One street pose per active construction sign, shared with the night pass.
+enum { WORKER_WALK = 28, WORKER_HAMMER = 280 };
+typedef struct {
+    Vector2 position;
+    float frame;
+    bool left, walking;
+} SitePose;
+
 typedef struct {
     RigData models[RESIDENT_COUNT];
     RigData gary;
     OutfitArt outfits;
     Texture2D gary_skin;
+    RigData worker_walk, worker_work;
+    Texture2D worker_skin;
+    SitePose sites[TOWN_WORK_LIMIT];
+    int site_count;
     Texture2D skin[RESIDENT_COUNT], pearl_reverse, gloves, clarinet, mirror, headguard, drum, drum_reverse;
     Texture2D wand, money, camera, bun, presents[2];
     int wand_first; // First prop triangle after SpongeBob's karate mitts.
