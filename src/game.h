@@ -65,6 +65,7 @@ typedef enum {
     ACT_OUTING_PANEL, ACT_OUTING_START, ACT_OUTING_CLAIM,
     ACT_FINDS, ACT_LOCATE_FIND, ACT_CLAIM_FIND, ACT_ADD_FREEZER,
     ACT_STASH_PANEL, ACT_STASH_START, ACT_STASH_CLAIM,
+    ACT_CRITIC_PANEL, ACT_CRITIC_START, ACT_CRITIC_CLAIM,
     ACT_STORE_DECOR, ACT_RESTORE_DECOR, ACT_STORAGE_PAGE,
     ACT_REQUEST_NEXT, ACT_REQUEST_ACCEPT, ACT_REQUEST_CANCEL, ACT_REQUEST_CLAIM,
     ACT_GIFT_TRAY, ACT_GIFT_FIND, ACT_GIFT_DRAG, ACT_GIFT_SLOT, ACT_FLOWER_STATION,
@@ -90,6 +91,8 @@ typedef enum {
 enum { CITY_GROWTH, CITY_DEMAND, CITY_SHOPS, CITY_PROJECTS, CITY_TABS, CITY_ROWS = 4 };
 enum { PROJECT_MENU, PROJECT_LOG, PROJECT_CANCEL };
 const char *gene_review(int edition);
+#define CRITIC_TASK "Inspect the Krusty Krab"
+const char *critic_verdict(int visit);
 enum { ORCHARD_PAGE = 7, STORAGE_PAGE, GIFT_PAGE, HOMES_PAGE, STORED_PER_PAGE = 6 };
 enum { HOUSE_PAGE_SIZE = 4 };
 enum { PLOTS_PER_PAGE = 24, UNPAGED_POTS = 36 };
@@ -141,6 +144,7 @@ typedef struct { int xp; unsigned slots; } LevelProgress;
 // All three supplied eating clips run for 50 frames at 30 Hz.
 enum { MEAL_TICKS = 50, MEAL_REWARD_TICK = 20, SIP_TICK = 5, CLARINET_TICKS = 3*SIM_HZ,
        CELEBRATION_TICKS = 54, PARADE_PHRASE = 6*SIM_HZ, DRUM_CYCLE = 56, DRUM_PHRASE = 4*DRUM_CYCLE };
+enum { GROOM_STROLL = 8*SIM_HZ, GROOM_TICKS = 2*SIM_HZ }; // Squilliam walks, then looks into his mirror.
 enum { GIFT_TICKS = 90, GIFT_CATCH = 10, SPRITZ_TICK = 29 };
 enum { CAKE_TOSS_TICKS = 10, CAKE_BURST_TICKS = CAKE_TOSS_TICKS + 36 };
 typedef struct { int food, left; Vector2 from; } GiftReaction;
@@ -227,14 +231,14 @@ typedef struct {
     int move_page, build_page, quest_page;
     int gift_page[2]; // Flower and Perfume columns, retained through City > Expansion.
     TownRequest request_offer; // Frozen journal preview; rechecked on acceptance.
-    int storage_page, restore_lot; // Zero outside a stored decoration preview.
+    int storage_page, restore_lot; // Lot or prize being placed from storage, zero outside that preview.
     int worker, party_ticks, decor_index, sky_ticks;
     int local_date; // YYYYMMDD, or 0 when the system calendar is unavailable.
     int class_kind, class_guests;
     unsigned long long lesson_start;
     unsigned lesson_seed;
     bool spar_preview;
-    bool movie_preview, stash_preview, tuxedo_preview;
+    bool movie_preview, stash_preview, critic_preview, tuxedo_preview;
     int outfit_job; // Row of outfit_job_defs + 1 in the job panel, or zero.
     Panel work_return, outing_return, museum_return, event_return;
     int allowance_line;
@@ -568,6 +572,7 @@ void pose_actors(const Game *g, const Art *art);
 void draw_actor(const Art *art, int slot, Rectangle box, bool left, Color tint);
 void draw_actor_layer(const Art *art, int slot, Rectangle box, bool left, Color tint);
 Vector2 actor_anchor(const Art *art, int who, Rectangle box, bool left);
+float actor_scale(int who, Rectangle box); // Street pixels at 100% zoom to pixels in this box
 Rectangle gary_box(const Game *g);
 Vector2 gary_anchor(const Art *art, Rectangle box, bool left);
 void draw_gary(const Art *art, Rectangle box, bool left, Color tint);
@@ -650,6 +655,7 @@ bool encounter_holds(const Game *g, int who);
 bool encounter_annoyed(const Game *g, int who);
 bool encounter_napping(const Game *g, int who);
 bool encounter_left(const Game *g, int who);
+bool encounter_pajamas(const Game *g);
 bool net_mishap(const Game *g);
 static inline float mishap_frame(const Game *g)
 {
@@ -673,6 +679,10 @@ static inline bool judy_returned(const Game *g)
 {
     return g->day.museum_visit && g->day.work[JUDY].phase == WORK_READY &&
            g->walkers[JUDY].venue != MUSEUM_LOT+1 && !g->walkers[JUDY].at_work;
+}
+static inline bool critic_returned(const Game *g)
+{
+    return g->day.critic.phase == CRITIC_READY && g->walkers[GENE].venue != -1 && !g->walkers[GENE].at_work;
 }
 static inline unsigned request_guests(const Game *g)
 {
@@ -781,7 +791,9 @@ static inline bool town_land(const Game *g, Cell c)
     return town_inside(c) ? day_owned(&g->day,c) : city_owned(g->city,c);
 }
 void game_init(Game *game);
-size_t decoration_count(const Game *g);
+size_t decoration_count(const Game *g); // Everything in storage.
+size_t stored_pennants(const Game *g);
+size_t storage_cards(const Game *g); // Copies of a prize share a card.
 int pennant_key(const Game *g, CityId id);
 void editor_update(Game *game, const Art *art, float dt);
 void editor_cancel_pointer(Game *game);

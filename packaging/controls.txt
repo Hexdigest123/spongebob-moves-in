@@ -284,21 +284,35 @@ Frank can move in at level 8 once Harry's house is open, Martha at level 9 after
 Frank and Tommy at level 11 after Martha. A locked card names what is missing.
 Click one of them for a five-minute job at home. A town with one of these homes
 is saved as BBEE. Back up before switching to an earlier build.
+Bill can move in as soon as the Bakery is open, Squilliam once you have collected
+all three Peace at last rewards from Squidward (Q > Local life). Click Bill to send
+him to lunch at the Krusty Krab, or Squilliam to groom his unibrow. Both take five
+minutes. Once Bill has stopped by, the town is saved as BBEF. Back up first as above.
 Click SpongeBob or Squidward > Outfits to change their clothes. It's free at
 any time, even during a job. Locked outfits show what's missing. Keys 1-9 pick
 a card and Tab switches residents. SpongeBob's Abrasive Side needs level 8 and
 Squidward's house. For the tuxedo, click Squidward > Look for Old Tuxedo and
 collect it at his house after one hour (3 min at 20x). A town with an outfit
 is saved as BBF1. Back up before switching to an earlier build.
+Put on the tuxedo or the Abrasive Side to see extra jobs below the cards.
+Pick a job, then Start. You can change clothes and still collect once from
+the job or its bubble. The Jail job needs Man Ray's Jail at level 18.
+Keep a spare Banana Banana Bread for Squidward in his tuxedo (125 coins,
+20 XP) or Sea Sir Salad for SpongeBob in his Abrasive Side (220 coins, 48 XP).
+Click a Special Wish announcement to find him and drag the dish to his cloud.
+Changing clothes before serving brings back the ordinary wish for free.
+Once he starts eating, the reward is yours even if he changes clothes.
 At level 5 with an open Bakery, choose Build > Places > Homes > Anchor House to welcome
 Pearl. Her first wish is a Krabby Patty. Click Pearl > Anchor House to find her home.
 Click Pearl or Mr. Krabs > Weekly allowance, or Krusty Krab > Allowance.
 Enter advances the conversation. Start talks when both are free. After one
 hour together (3 min at 20x), collect 140 coins and 30 XP at the restaurant.
 At level 5 with the Bakery open, choose Build > Places > Reef Cinema.
-Click the theater > Welcome Gene, then drag Toast to his first wish.
-Click Gene or the cinema > Brainstorm puns > Start writing. Collect his review
+Click the theater > Welcome the critic, then drag Toast to his first wish.
+Click the critic or the cinema > Brainstorm puns > Start writing. Collect his review
 after one hour (3 min at 20x). Dave and the movie-night pair can visit together.
+Click the critic > Inspect the Krusty Krab > Start inspection to watch him take notes.
+Collect his verdict 30 minutes (90 seconds at 20x) after he goes inside.
 Choose Movie or Mars from SpongeBob or Patrick. A Mars trip takes 30 minutes.
 The rocket smokes silently while both friends are aboard.
 At level 18 with the Bakery open, choose Build > Services > Jail for Man Ray.
@@ -324,6 +338,8 @@ for every two batches of Cup Coral, using the same number of pots each time.
 Gifts earn coins and XP separately from civilian meals.
 Choose Put away on a decoration. Build > Decor > Storage places it again for free.
 Esc cancels placement and keeps its original facing in storage. Lights refund coins.
+Decorations won in events arrive in Storage too and stay yours for good.
+Copies of the same kind share a card that shows how many are left.
 
 B          Build
 F          Turn right or flip. Shift+F turns left.

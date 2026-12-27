@@ -3,7 +3,8 @@
 
 #include <stddef.h>
 
-static const int pupils[] = {DAVE,PATRICK,JUDY,HARRY,SANDY,SPONGEBOB,SQUIDWARD,LARRY,FRANK,MARTHA,TOMMY};
+static const int pupils[] = {DAVE,PATRICK,JUDY,HARRY,SANDY,SPONGEBOB,SQUIDWARD,LARRY,FRANK,MARTHA,TOMMY,
+                             BILL,SQUILLIAM};
 
 static void caption(const Ui *ui, float x, float y, const char *text, float size, float width, Color color)
 {
@@ -80,7 +81,7 @@ static const char *busy(const Game *g, int who)
     int trip = day_trip(d,who);
     if (trip >= 0) return d->trips[trip].ticks ? "Fishing" : "Claim catch";
     if (who == PATRICK && d->builder) return "Building";
-    if (day_errand(d,who)->phase == WORK_READY || d->work[who].phase == WORK_SPAR_READY)
+    if (day_job(d,who).phase == WORK_READY || d->work[who].phase == WORK_SPAR_READY)
         return "Claim job";
     if (!resident_available(g,who) || day_working(d,who) ||
         (who != PUFF && !school_guest(d,who))) return "Busy";
@@ -105,7 +106,7 @@ static void roster(Ui *ui, int kind, int members, bool current)
         if (!ui->draw) return;
         int partner = kind == DRIVING ? SPONGEBOB : SQUIDWARD;
         ui_image(ui,ui->art->people[PUFF],(Rectangle){701,232,133,126},WHITE,true);
-        ui_image(ui,ui->art->people[partner],(Rectangle){878,232,133,126},WHITE,true);
+        ui_image(ui,ui_person(ui,partner),(Rectangle){878,232,133,126},WHITE,true);
         caption(ui,856,295,"+",34,38,UI_HONEY);
         return;
     }
@@ -115,18 +116,18 @@ static void roster(Ui *ui, int kind, int members, bool current)
         const char *reason = current ? NULL : busy(ui->game,who);
         // A pupil who became busy after selection must still be removable.
         bool enabled = !current && (chosen || (!reason && count < 3));
-        Rectangle r = {622+119*(i%4),216+58*(i/4),110,54};
+        Rectangle r = {615+98*(i%5),216+58*(i/5),92,54};
         bool hover = enabled && ui_hover(ui,r);
         if (hover) ui->act = (Action){ACT_CLASS_GUEST,who};
         if (!ui->draw) continue;
         DrawRectangleRounded(r,.3f,8,chosen ? (Color){24,114,94,255} : (Color){20,79,113,255});
         if (hover || chosen)
             DrawRectangleRoundedLinesEx(r,.3f,8,3,hover ? UI_HONEY : UI_KELP);
-        if (reason) caption(ui,r.x+55,r.y+18,reason,18,chosen ? 66 : 100,UI_HONEY);
-        else ui_image(ui,ui->art->people[who],(Rectangle){r.x+32,r.y+2,46,33},
+        if (reason) caption(ui,r.x+(chosen ? 35 : 46),r.y+18,reason,18,chosen ? 62 : 86,UI_HONEY);
+        else ui_image(ui,ui_person(ui,who),(Rectangle){r.x+23,r.y+2,46,33},
                       chosen || enabled ? WHITE : ColorAlpha(WHITE,.48f),false);
-        if (chosen) ui_image(ui,ui->art->ui[UI_TICK],(Rectangle){r.x+82,r.y+5,23,23},WHITE,false);
-        caption(ui,r.x+55,r.y+43,resident_names[who],19,102,chosen || enabled ? UI_CREAM : LIGHTGRAY);
+        if (chosen) ui_image(ui,ui->art->ui[UI_TICK],(Rectangle){r.x+66,r.y+5,23,23},WHITE,false);
+        caption(ui,r.x+46,r.y+43,resident_names[who],19,86,chosen || enabled ? UI_CREAM : LIGHTGRAY);
     }
 }
 
@@ -148,7 +149,7 @@ static void preview(const Ui *ui, int kind, int members, Payout pay)
         ui_image(ui,kind == COMPLAINT ? art->ui[UI_PUFFED] : art->people[PUFF],
                  (Rectangle){221,277,109,112},WHITE,true);
         if (kind == COMPLAINT)
-            ui_image(ui,art->people[SQUIDWARD],(Rectangle){439,274,107,115},WHITE,true);
+            ui_image(ui,ui_person(ui,SQUIDWARD),(Rectangle){439,274,107,115},WHITE,true);
     }
     int ticks = school_duration(kind);
     caption(ui,382,416,TextFormat("%ds travel  +  %s at %dx",CLASS_TRAVEL/SIM_HZ,

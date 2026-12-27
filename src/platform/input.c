@@ -253,6 +253,7 @@ static bool capture_ui(Game *game, const Art *art, int button, Action hit)
         bool pickup = game->panel == NO_PANEL && (start.type == ACT_MOMENT_CLAIM ||
                         start.type == ACT_FISH_CLAIM || start.type == ACT_WORK_CLAIM ||
                         start.type == ACT_STASH_CLAIM || start.type == ACT_MUSEUM_CLAIM ||
+                        start.type == ACT_CRITIC_CLAIM ||
                         start.type == ACT_TUXEDO_CLAIM || start.type == ACT_OUTFIT_JOB_CLAIM ||
                         start.type == ACT_COOKOFF_CLAIM || start.type == ACT_ALLOWANCE_CLAIM ||
                         start.type == ACT_CLASS_CLAIM || start.type == ACT_POLICE_RENT ||

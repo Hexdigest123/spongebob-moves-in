@@ -11,6 +11,7 @@
 #include "render/boardwalk.h"
 #include "render/civilian.h"
 #include "render/hunt.h"
+#include "render/outfit_art.h"
 #include "render/party.h"
 
 #include <math.h>
@@ -199,6 +200,7 @@ static bool launch(Game *game, SavePaths *paths, Mixer *mixer, Art *art) {
     editor_message(game, "Couldn't open this town. The file was left intact.");
     return false;
   }
+  outfit_art_sync(art,NULL);
   if (!art_sync_civilians(art,paths->city,false)) {
     art_sync_civilians(art,NULL,false);
     choose_town(game,paths);
@@ -313,7 +315,9 @@ int run_game(void) {
     CloseWindow();
     return EXIT_FAILURE;
   }
-  Game game = {0};
+  // With its undo history this is most of a megabyte. Windows gives the whole
+  // stack two.
+  static Game game;
   SavePaths paths = {0};
   choose_town(&game, &paths);
   Mixer mixer;
@@ -457,7 +461,8 @@ int run_game(void) {
     if (game.mode == STORY && ticks) {
       game.level_ticks =
           game.level_ticks > ticks ? game.level_ticks - ticks : 0;
-      if (game.panel == NO_PANEL && game.tool == BROWSE)
+      if (game.panel == NO_PANEL && game.tool == BROWSE &&
+          !(game.activity_open && (game.new_outfit || game.special_wish)))
         game.discovery_ticks =
             game.discovery_ticks > ticks ? game.discovery_ticks - ticks : 0;
       FirstDay before = game.day;
@@ -482,13 +487,14 @@ int run_game(void) {
             &game,
             "No room to spar. Clear a spot by the Treedome and try again.");
       for (int i = 0; i < RESIDENT_COUNT; ++i) {
-        if (day_errand(&before, i)->phase != WORK_GOING ||
-            day_errand(&game.day, i)->phase != WORK_IDLE)
+        if (day_job(&before, i).phase != WORK_GOING ||
+            day_job(&game.day, i).phase != WORK_IDLE)
           continue;
         editor_message(
             &game,
             allowance_member(&before, i) ? "Allowance talk stopped. Clear a path to the Krusty Krab." :
             contest_member(&before, i) ? "Grill contest stopped. Clear a path to the Krusty Krab." :
+            critic_busy(&before, i) ? "Inspection stopped. Clear a path to the Krusty Krab." :
             TextFormat("%s couldn't get through. Clear a path and try again.", resident_names[i]));
         break; // A canceled pair can release both walkers on the same tick.
       }
@@ -589,11 +595,6 @@ int run_game(void) {
           game.cue = CUE_READY;
         if (before.lab_ticks > 0 && game.day.lab_ticks < 0)
           game.cue = CUE_READY;
-        if (before.tuxedo.phase != WORK_READY && game.day.tuxedo.phase == WORK_READY)
-          game.cue = CUE_READY;
-        for (int i = 0; i < OUTFIT_JOB_COUNT; ++i)
-          if (before.outfit_jobs[i].phase != WORK_READY && game.day.outfit_jobs[i].phase == WORK_READY)
-            game.cue = CUE_READY;
         for (int i = 0; i < JOB_COUNT; ++i)
           if (before.kitchen.jobs[i].ticks && !game.day.kitchen.jobs[i].ticks)
             game.cue = CUE_READY;
@@ -608,11 +609,12 @@ int run_game(void) {
             if (before.sites[map][i].ticks > 0 &&
                 game.day.sites[map][i].ticks < 0)
               game.cue = CUE_READY;
-        for (int i = 0; i < RESIDENT_COUNT; ++i)
-          if (before.work[i].phase != game.day.work[i].phase &&
-              (game.day.work[i].phase == WORK_READY ||
-               game.day.work[i].phase == WORK_SPAR_READY))
+        for (int i = 0; i < RESIDENT_COUNT; ++i) {
+          int phase = day_job(&game.day, i).phase;
+          if (day_job(&before, i).phase != phase &&
+              (phase == WORK_READY || phase == WORK_SPAR_READY))
             game.cue = CUE_READY;
+        }
         if (street_ready)
           restaurant_ready_cue(&game, restaurant_ready);
       }
@@ -697,6 +699,7 @@ int run_game(void) {
       } else {
         choose_town(&game, &paths);
         art_sync_civilians(&art,NULL,false);
+        outfit_art_sync(&art,NULL);
         pending_movies = 0;
         timer_changed = writable = diagnostics = false;
       }

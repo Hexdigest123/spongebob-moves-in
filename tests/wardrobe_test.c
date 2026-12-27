@@ -118,7 +118,8 @@ static void close_wardrobe(void)
 static void live(int ticks)
 {
     for (int i = 0; i < ticks; ++i) {
-        if (game.discovery_ticks > 0 && game.panel == NO_PANEL && game.tool == BROWSE) --game.discovery_ticks;
+        if (game.discovery_ticks > 0 && game.panel == NO_PANEL && game.tool == BROWSE &&
+            !(game.activity_open && (game.new_outfit || game.special_wish))) --game.discovery_ticks;
         walk_step(&game,1);
         day_advance(day,1,game.fast);
         game.cue = CUE_NONE;
@@ -479,6 +480,29 @@ static void announcements(void)
     story_neighbors(&game);
     live(1);
     CHECK(board(OUTFIT_TREE));
+
+    // Not over an open menu, where it would take the click for the lowest row.
+    begin(true);
+    select_resident(PATRICK);
+    CHECK(game.activity_open && outfit_earn(day,OUTFIT_TREE));
+    live(1);
+    CHECK(!game.discovery_ticks);
+    game.activity_open = false;
+    live(1);
+    CHECK(board(OUTFIT_TREE));
+
+    // A meal that teaches a recipe has priority. The outfit is announced again afterwards.
+    live(SIM_HZ);
+    day->wishes[KRABS] = (Wish){.food=TOAST,.served=1};
+    day->kitchen.stock[TOAST] = 1;
+    CHECK(day_valid(day) && board(OUTFIT_TREE) && !day_recipe(day,CROUTONS));
+    game.drag_food = TOAST;
+    story_drop(&game,KRABS);
+    CHECK(day_recipe(day,CROUTONS) && game.discovery == CROUTONS && !game.new_outfit);
+    live(5*SIM_HZ);
+    CHECK(board(OUTFIT_TREE));
+    live(5*SIM_HZ);
+    CHECK(!game.discovery_ticks);
 }
 
 /* ---- what comes with an outfit ---------------------------------------------------------- */
@@ -734,6 +758,30 @@ static void crave(int who)
 
 static void wish_line(void)
 {
+    // A special wish waits for the menu, and gives a new recipe the board first.
+    dressed(false);
+    day->learned[1] = 0;
+    day->wishes[SPONGEBOB] = (Wish){.food=TOAST,.served=1};
+    day->kitchen.stock[TOAST] = 1;
+    select_resident(PATRICK);
+    crave(SQUIDWARD);
+    live(1);
+    CHECK(game.activity_open && !game.discovery_ticks && !game.wishes_seen);
+    rest_ui();
+    live(1);
+    CHECK(line(SQUIDWARD));
+    select_resident(PATRICK);
+    game.pointer = (Vector2){640,553};
+    Action over = menus(&game,&art,false);
+    CHECK(over.type != ACT_RESIDENT || over.value != SQUIDWARD);
+    rest_ui();
+    game.drag_food = TOAST;
+    story_drop(&game,SPONGEBOB);
+    CHECK(day_recipe(day,SEA_SIR_SALAD) && game.discovery == SEA_SIR_SALAD);
+    CHECK(!game.special_wish && !game.wishes_seen && game.discovery_ticks == 5*SIM_HZ);
+    live(5*SIM_HZ);
+    CHECK(line(SQUIDWARD));
+
     static const int lead[] = {SPONGEBOB,SQUIDWARD};
     for (int i = 0; i < 2; ++i) {
         const int who = lead[i];

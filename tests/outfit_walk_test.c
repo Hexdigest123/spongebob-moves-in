@@ -122,9 +122,9 @@ static void step_out(int who, int lot)
 static void walk_there(int who, int lot)
 {
     const Walker *w = &game.walkers[who];
-    const IndoorJob *job = day_errand(day,who);
     for (int i = 0; i < 2*TRIP_LIMIT && w->phase != ENTER_HOUSE; ++i) {
-        CHECK(job->phase == WORK_GOING && !job->ticks && !day_away(day,who) && resident_available(&game,who));
+        IndoorJob job = day_job(day,who);
+        CHECK(job.phase == WORK_GOING && !job.ticks && !day_away(day,who) && resident_available(&game,who));
         CHECK(town_at(&game.town,footprints,w->cell) < 0);
         walk_step(&game,1);
     }

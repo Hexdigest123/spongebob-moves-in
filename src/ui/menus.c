@@ -174,7 +174,8 @@ static void place_bar(Ui *ui)
     bool ok = result == PLACE_OK;
     bool new_pot = g->mode == STORY && g->preview.kind == FLOWER_POT && g->moving < 0;
     char title[96];
-    snprintf(title, sizeof title, "%s %s", g->moving >= 0 ? "Move" : g->restore_lot ? "Restore" : "Place",
+    bool restore = g->restore_lot && g->restore_lot < PRIZE_OFFER; // A prize may never have been in town.
+    snprintf(title, sizeof title, "%s %s", g->moving >= 0 ? "Move" : restore ? "Restore" : "Place",
              kind_name(g->preview.kind));
     const char *line = !ok ? place_problem(result)
         : g->pinned ? "Looks good! Confirm to finish" : "Click a spot to pin it";
@@ -769,6 +770,7 @@ static void discovery(Ui *ui, bool compact)
 {
     const Game *g = ui->game;
     if (g->discovery_ticks <= 0 || g->tool != BROWSE || g->drag_food >= 0) return;
+    if (g->activity_open && (g->new_outfit || g->special_wish)) return;
     if (g->special_wish) {
         special_wish(ui,g->special_wish-1,compact);
         return;

@@ -7,6 +7,7 @@
 #include "core/level.h"
 #include "core/outfits.h"
 #include "core/preferences.h"
+#include "core/prizes.h"
 #include "core/quests.h"
 
 #include <stdio.h>
@@ -18,6 +19,8 @@
 } } while (0)
 
 static const char path[] = "outfits-test.town1";
+// Like prizes_test, use a kind that the Story doesn't sell.
+const bool prize_kinds[MAX_KINDS] = {[BENCH]=true};
 
 static void put32(uint8_t *p, uint32_t v)
 {
@@ -144,8 +147,8 @@ static void search(void)
     d = street();
     CHECK(day_tuxedo_offered(&d) && !day_tuxedo_running(&d) && !day_work_enter(&d,SQUIDWARD));
     CHECK(day_tuxedo_start(&d) && !day_tuxedo_start(&d) && day_tuxedo_running(&d) && day_valid(&d));
-    CHECK(day_errand(&d,SQUIDWARD) == &d.tuxedo && d.work[SQUIDWARD].phase == WORK_IDLE);
-    CHECK(day_errand(&d,SPONGEBOB) == &d.work[SPONGEBOB]);
+    CHECK(day_job(&d,SQUIDWARD).phase == WORK_GOING && d.work[SQUIDWARD].phase == WORK_IDLE);
+    CHECK(day_job(&d,SPONGEBOB).phase == WORK_IDLE);
     CHECK(day_working(&d,SQUIDWARD) && !day_away(&d,SQUIDWARD) && !day_working(&d,SPONGEBOB));
 
     // The clock waits for him to get home. Without a way there, he gives up unpaid.
@@ -574,7 +577,8 @@ static void outfit_jobs(void)
         // On offer in this outfit only.
         CHECK(outfit_wear(&d,who,-1) && !day_outfit_jobs(&d,who,list) && !day_outfit_job_open(&d,i) && !day_outfit_job_start(&d,i));
         CHECK(outfit_wear(&d,who,def->outfit) && day_outfit_job_open(&d,i) && day_outfit_job(&d,who) == -1);
-        CHECK(day_outfit_job_start(&d,i) && day_outfit_job(&d,who) == i && day_errand(&d,who) == job && day_valid(&d));
+        CHECK(day_outfit_job_start(&d,i) && day_outfit_job(&d,who) == i && day_valid(&d));
+        CHECK(day_job(&d,who).phase == job->phase && day_job(&d,who).ticks == job->ticks);
         CHECK(day_working(&d,who) && !day_away(&d,who) && d.work[who].phase == WORK_IDLE);
         for (int k = 0; k < OUTFIT_JOB_COUNT; ++k)
             CHECK(outfit_defs[outfit_job_defs[k].outfit].who != who || !day_outfit_job_start(&d,k));
@@ -625,7 +629,7 @@ static void outfit_jobs(void)
         CHECK(d.kitchen.coins == coins+paid.coins && d.kitchen.xp == xp+paid.xp && d.jelly == jelly && day_valid(&d));
 
         // His usual jobs are back. This one rests, the others of the outfit don't.
-        CHECK(!day_outfit_jobs(&d,who,list) && day_outfit_job(&d,who) == -1 && day_errand(&d,who) == &d.work[who]);
+        CHECK(!day_outfit_jobs(&d,who,list) && day_outfit_job(&d,who) == -1 && day_job(&d,who).phase == WORK_IDLE);
         b = d;
         CHECK(day_work_start(&b,who) && day_valid(&b));
         CHECK(outfit_wear(&d,who,def->outfit) && day_outfit_job_open(&d,i) && !day_outfit_job_start(&d,i));
@@ -1032,6 +1036,19 @@ static void job_saves(void)
     CHECK(full == size+4+8+OUTFIT_JOB_COUNT*entry+16 && part(data,"OUTF").at < part(data,"OJOB").at);
     CHECK(part(data,"OJOB").at < part(data,"TUXE").at && day_decode(&back,data,full) && day_encode(&back,again) == full);
     CHECK(!memcmp(again,data,full) && back.tuxedo.ticks == 5);
+
+    // All five parts in one file. The critic, search and an outfit job run independently.
+    CHECK(day_welcome_gene(&d) && day_critic_start(&d) && day_critic_arrive(&d));
+    d.outfit_jobs[job_row(12)] = (IndoorJob){WORK_OUTSIDE,7};
+    for (int i = 0; i < PRIZE_LIMIT; ++i) CHECK(prize_win(&d,BENCH));
+    CHECK(!prize_win(&d,BENCH));
+    size_t combined = day_encode(&d,data);
+    CHECK(combined && get32(data+8+image_bytes(data)) == 5);
+    CHECK(part(data,"TUXE").at < part(data,"CRIT").at && part(data,"CRIT").at < part(data,"PRIZ").at);
+    CHECK(day_decode(&back,data,combined) && day_encode(&back,again) == combined && !memcmp(data,again,combined));
+    CHECK(prize_count(&back,BENCH) == PRIZE_LIMIT && day_job(&back,GENE).phase == WORK_OUTSIDE);
+    CHECK(!work_step(&back,2) && day_job(&back,SQUIDWARD).ticks == 3 && day_job(&back,SPONGEBOB).ticks == 5);
+    CHECK(day_job(&back,GENE).ticks == CRITIC_LOOK_TICKS);
 }
 
 // A town that has grown past the old border keeps the parts inside its own format.

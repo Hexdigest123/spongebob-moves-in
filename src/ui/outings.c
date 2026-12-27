@@ -6,9 +6,8 @@
 void outing_portraits(const Ui *ui, Vector2 center, float size, Color tint)
 {
     for (int i = 0; i < 2; ++i) {
-        Texture2D t = ui->art->people[i ? PATRICK : SPONGEBOB];
         Rectangle box = {center.x+size*(i ? -.09f : -.58f),center.y-size*.4f,size*.65f,size*.8f};
-        DrawTexturePro(t,(Rectangle){0,0,t.width,t.height},box,(Vector2){0},0,tint);
+        ui_figure(ui,i ? PATRICK : SPONGEBOB,box,tint);
     }
 }
 
@@ -18,7 +17,7 @@ static const char *unavailable(const Game *g)
     if (d->outing.kind) return d->outing.ticks ? "Already out together" : "Collect reward first";
     for (int who = 0; who < RESIDENT_COUNT; ++who) {
         if (!(OUTING_PAIR & (1<<who))) continue;
-        if (day_errand(d,who)->phase == WORK_READY) return TextFormat("Claim %s's reward",resident_names[who]);
+        if (day_job(d,who).phase == WORK_READY) return TextFormat("Claim %s's reward",resident_names[who]);
         int trip = day_trip(d,who);
         if (trip >= 0 && !d->trips[trip].ticks) return "Collect the catch first";
         if (!ui_activity_available(g,who))

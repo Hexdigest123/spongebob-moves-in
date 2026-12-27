@@ -12,7 +12,7 @@ void construction_panel(Ui *ui)
     bool helping = d->builder == lot+1, walking = d->builder == -(lot+1);
     bool assigned = helping || walking;
     bool queued = city_work_queued(NULL,d,&d->construction[lot]);
-    bool free = !queued && ui_activity_available(g,PATRICK) && day_errand(d,PATRICK)->phase == WORK_IDLE;
+    bool free = !queued && ui_activity_available(g,PATRICK) && day_job(d,PATRICK).phase == WORK_IDLE;
     bool affordable = d->jelly >= price;
     ui_panel(ui,(Rectangle){256,120,768,480});
     if (ui->draw) {

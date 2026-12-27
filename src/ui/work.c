@@ -5,12 +5,6 @@
 #include <stddef.h>
 #include <string.h>
 
-static void figure(Texture2D tex, Rectangle box, bool mirror)
-{
-    DrawTexturePro(tex,(Rectangle){0,0,mirror ? -tex.width : tex.width,tex.height},
-                   box,(Vector2){0},0,WHITE);
-}
-
 const char *errand_name(const FirstDay *day, int who)
 {
     int job = day_outfit_job(day,who);
@@ -38,8 +32,10 @@ static void street_scene(const Ui *ui, int who, float beat)
     DrawEllipseV((Vector2){476,416},89,16,ColorAlpha(UI_AQUA,.3f));
     switch (who) {
     case GENE: case MAN_RAY: {
-        ui_image(ui,art->objects[who == GENE ? CINEMA : JAIL],(Rectangle){361,218,191,188},WHITE,true);
-        Rectangle box = {445,271,153,154};
+        bool critic = who == GENE && ui->game->critic_preview;
+        ui_image(ui,art->objects[critic ? KRUSTY_KRAB : who == GENE ? CINEMA : JAIL],
+                 critic ? (Rectangle){352,209,197,188} : (Rectangle){361,218,191,188},WHITE,true);
+        Rectangle box = {critic ? 469 : 445,271,153,154}; // Room for the clipboard.
         if (art->cast) draw_actor(art,PREVIEW_JOB,box,true,WHITE);
         else ui_image(ui,art->people[who],box,WHITE,true);
         break;
@@ -66,6 +62,14 @@ static void street_scene(const Ui *ui, int who, float beat)
     case FRANK: case MARTHA: case TOMMY:
         ui_image(ui,art->objects[lot_kinds[day_home_lot(who)]],(Rectangle){353,212,160,194},WHITE,true);
         draw_actor(art,who,(Rectangle){478,268+3*sway,84,152},true,WHITE);
+        break;
+    case BILL:
+        ui_image(ui,art->objects[KRUSTY_KRAB],(Rectangle){354,222,176,176},WHITE,true);
+        draw_actor(art,BILL,(Rectangle){484,266+3*sway,74,154},true,WHITE);
+        ui_image(ui,art->food[BURGER],(Rectangle){415,340-4*sway,74,74},WHITE,true);
+        break;
+    case SQUILLIAM:
+        draw_actor(art,PREVIEW_JOB,(Rectangle){420,228,85,192},false,WHITE);
         break;
     case DAVE:
         ui_image(ui,art->objects[REEF_ARCH],(Rectangle){375,232,186,154},WHITE,true);
@@ -127,7 +131,7 @@ static void scene(const Ui *ui, int who, bool spar, bool movie)
         float t = (ui->game->clock.ticks%120+ui->game->clock.remainder)/120.f;
         float peek = .5f-.5f*cosf(2*PI*t);
         DrawEllipseV((Vector2){472,395},105,19,ColorAlpha(UI_AQUA,.35f));
-        ui_image(ui,art->people[PATRICK],(Rectangle){465,270-40*peek,113,139},WHITE,true);
+        ui_image(ui,ui_person(ui,PATRICK),(Rectangle){465,270-40*peek,113,139},WHITE,true);
         ui_image(ui,art->objects[ROCK_HOME],(Rectangle){350,245,200,165},WHITE,true);
         ui_image(ui,art->food[SEA_SALT],(Rectangle){499,347-18*peek,75,75},WHITE,true);
         return;
@@ -161,7 +165,7 @@ static void scene(const Ui *ui, int who, bool spar, bool movie)
     }
     ui_image(ui,art->objects[dance ? PINEAPPLE : KRUSTY_KRAB],
              (Rectangle){351,214,220,211},WHITE,true);
-    figure(art->people[who],(Rectangle){500,304,dance ? 118 : 142,151},false);
+    ui_figure(ui,who,(Rectangle){500,304,dance ? 118 : 142,151},WHITE);
     if (dance) {
         draw_jelly((Vector2){381,236},52,-19,beat,JELLY_PINK,1);
         draw_jelly((Vector2){567,244},42,17,beat+2,JELLY_LILAC,1);
@@ -174,13 +178,14 @@ static void scene(const Ui *ui, int who, bool spar, bool movie)
 static void details(const Ui *ui, int who, bool spar, bool movie, IndoorJob job, Payout paid)
 {
     const Game *g = ui->game;
-    bool stash = who == PATRICK && g->stash_preview, tuxedo = who == SQUIDWARD && g->tuxedo_preview;
-    bool prize = stash || tuxedo;
+    bool stash = who == PATRICK && g->stash_preview, critic = who == GENE && g->critic_preview;
+    bool tuxedo = who == SQUIDWARD && g->tuxedo_preview, prize = stash || tuxedo;
     const OutfitJobDef *outfit = shown_job(g);
-    int total = outfit ? outfit->ticks : movie ? MOVIE_TICKS : stash ? STASH_TICKS :
+    int total = outfit ? outfit->ticks : movie ? MOVIE_TICKS : stash ? STASH_TICKS : critic ? CRITIC_TICKS :
                 tuxedo ? TUXEDO_TICKS : work_duration(who);
     const char *location = outfit ? outfit_place(outfit) :
-                           stash ? "Under Patrick's Rock" : tuxedo ? "At Squidward's house" :
+                           stash ? "Under Patrick's Rock" : critic ? "At the Krusty Krab" :
+                           tuxedo ? "At Squidward's house" :
                            movie || who == GENE ? "At Reef Cinema" :
                            who == MAN_RAY ? "At the Jail" :
                            is_officer(who) ? "At the Police Station" :
@@ -188,7 +193,7 @@ static void details(const Ui *ui, int who, bool spar, bool movie, IndoorJob job,
                            who == PUFF ? "At Mrs. Puff's house" :
                            is_household(who) ? TextFormat("At %s's house",resident_names[who]) :
                            who == PLANKTON ? "By the Chum Bucket" :
-                           who == KRABS ? "At the Krusty Krab" : who == SPONGEBOB ? "At the Pineapple" :
+                           who == KRABS || who == BILL ? "At the Krusty Krab" : who == SPONGEBOB ? "At the Pineapple" :
                            who == PATRICK ? "At Patrick's Rock" : spar ? "By the Treedome" : "Around town";
     Font f = ui->art->title;
     bool choosing = who == SANDY && job.phase == WORK_IDLE;
@@ -216,7 +221,8 @@ static void details(const Ui *ui, int who, bool spar, bool movie, IndoorJob job,
     ui_image(ui,ui->art->ui[UI_XP],(Rectangle){x,314,56,56},WHITE,true);
     ui_text(ui,f,TextFormat("+%d XP",paid.xp),(Vector2){x+98,340},29,UI_CREAM);
 
-    if (job.phase == WORK_INSIDE || job.phase == WORK_OUTSIDE || job.phase == WORK_SPAR) {
+    bool notes = critic && job.phase == WORK_OUTSIDE; // A few seconds, whatever the speed.
+    if (!notes && (job.phase == WORK_INSIDE || job.phase == WORK_OUTSIDE || job.phase == WORK_SPAR)) {
         Rectangle bar = {653,417,166,16};
         DrawRectangleRounded(bar,1,10,ColorAlpha(WHITE,.28f));
         bar.width *= 1-job.ticks/(float)total;
@@ -227,7 +233,7 @@ static void details(const Ui *ui, int who, bool spar, bool movie, IndoorJob job,
         const char *time = g->fast ? TextFormat("%s at 20x",ui_countdown(ui_job_eta(g,total))) :
                                     TextFormat("%d min",total/(60*SIM_HZ));
         bool ready = job.phase == WORK_READY || job.phase == WORK_SPAR_READY;
-        const char *label = ready ? "Reward ready!" :
+        const char *label = ready ? "Reward ready!" : notes ? "Taking notes..." :
                             job.phase == WORK_SPAR_GOING ? "Meeting up..." :
                             job.phase == WORK_GOING ? "On the way..." : time;
         ui_text(ui,f,label,(Vector2){788,422},34,ready ? UI_KELP : UI_HONEY);
@@ -253,7 +259,7 @@ static const char *busy_reason(const Game *g, int who, bool unlocked)
     if (allowance_member(day,who)) return "Weekly allowance";
     bool outfit = day_outfit_job(day,who) >= 0;
     if (day_working(day,who)) return outfit ? "at work" : "dancing";
-    if (day_errand(day,who)->phase == WORK_READY) return outfit ? "reward ready" : "dance reward ready";
+    if (day_job(day,who).phase == WORK_READY) return outfit ? "reward ready" : "dance reward ready";
     if (day->visits[who] || !resident_available(g,who)) return "visiting home";
     return NULL;
 }
@@ -267,30 +273,31 @@ void work_panel(Ui *ui)
     int row = g->outfit_job-1;
     if (!outfit && !day_work_unlocked(day,who)) return;
     bool movie = who == DAVE && g->movie_preview;
-    bool stash = who == PATRICK && g->stash_preview;
+    bool stash = who == PATRICK && g->stash_preview, critic = who == GENE && g->critic_preview;
     bool tuxedo = who == SQUIDWARD && g->tuxedo_preview;
-    IndoorJob job = *day_errand(day,who);
+    IndoorJob job = day_job(day,who);
     int rest = outfit && day->outfit_jobs[row].phase == WORK_IDLE ? day->outfit_jobs[row].ticks : 0;
     // Alternative assignments share a work slot, not a reward or cooldown.
     bool other = job.phase != WORK_IDLE && (day_outfit_job(day,who) != row ||
                                            (who == DAVE && movie != (day->movie != 0)) ||
                                            (who == PATRICK && stash != (day->stash != 0)) ||
+                                           (who == GENE && critic != (day->critic.phase != 0)) ||
                                            (who == SQUIDWARD && tuxedo != (day->tuxedo.phase != WORK_IDLE)));
     if (other) job = (IndoorJob){0};
     int phase = job.phase;
     bool choosing = who == SANDY && phase == WORK_IDLE;
     bool spar = (choosing && g->spar_preview) || phase == WORK_SPAR_GOING ||
                 phase == WORK_SPAR || phase == WORK_SPAR_READY;
-    Payout paid = outfit ? outfit->reward : movie ? movie_reward() : stash ? stash_reward() :
+    Payout paid = outfit ? outfit->reward : movie ? movie_reward() : stash ? stash_reward() : critic ? critic_reward :
                   tuxedo ? tuxedo_reward() : spar ? spar_reward() : work_reward(who);
     int cooldown = outfit ? rest : movie ? day->movie_cooldown : stash ? day->stash_cooldown :
-                   tuxedo ? 0 : day_work_cooldown(day,who,spar);
+                   critic ? day->critic.cooldown : tuxedo ? 0 : day_work_cooldown(day,who,spar);
     cooldown = ui_job_eta(g,cooldown);
     if (ui->draw) {
         ui_panel(ui,(Rectangle){258,113,764,506});
         ui_plank(ui,(Rectangle){407,74,466,84});
         const char *title = outfit ? outfit->name : movie ? "Popcorn outing" : stash ? "Secret ice cream" :
-                            tuxedo ? "Look for Old Tuxedo" : work_name(who);
+                            critic ? CRITIC_TASK : tuxedo ? "Look for Old Tuxedo" : work_name(who);
         float size = ui_fit(ui->art->title,title,46,403);
         if (size < 32) outfit_label(ui,title,(Vector2){640,112},31,403,UI_CREAM);
         else ui_text(ui,ui->art->title,title,(Vector2){640,113},size,UI_CREAM);
@@ -316,8 +323,9 @@ void work_panel(Ui *ui)
     if (other) {
         const char *task = who == DAVE && day->movie ? "Popcorn outing" :
                            who == PATRICK && day->stash ? "Secret ice cream" :
+                           who == GENE && day->critic.phase ? CRITIC_TASK :
                            who == SQUIDWARD && day->tuxedo.phase != WORK_IDLE ? "Tuxedo search" : errand_name(day,who);
-        const char *status = day_errand(day,who)->phase == WORK_READY ? "reward ready" : "in progress";
+        const char *status = day_job(day,who).phase == WORK_READY ? "reward ready" : "in progress";
         if (day_outfit_job(day,who) >= 0) button = (Rectangle){348,501,584,73}; // Its name is longer.
         ui_activity_button(ui,UI_GREEN,button,TextFormat("%s: %s",task,status),
                            (Action){ACT_BLOCK,0},false,cooldown);
@@ -326,8 +334,9 @@ void work_panel(Ui *ui)
         bool full = stash && !city_batch_fits(g->city,day,SEA_SALT);
         ui_bar_button(ui,UI_GREEN,button,full ? "Pantry full" : room ? "Claim reward" : "Balance full",
                       outfit ? (Action){ACT_OUTFIT_JOB_CLAIM,row} :
-                      (Action){stash ? ACT_STASH_CLAIM : tuxedo ? ACT_TUXEDO_CLAIM : ACT_WORK_CLAIM,who},
-                      room && !full);
+                      (Action){stash ? ACT_STASH_CLAIM : critic ? ACT_CRITIC_CLAIM :
+                               tuxedo ? ACT_TUXEDO_CLAIM : ACT_WORK_CLAIM,who},
+                      room && !full && (!critic || critic_returned(g)));
     } else if (who == SPONGEBOB && day_sparring(day)) {
         ui_bar_button(ui,UI_BLUE,button,"Sparring with Sandy",(Action){ACT_SPAR_PANEL,SANDY},true);
     } else if (day_working(day,who)) {
@@ -345,14 +354,15 @@ void work_panel(Ui *ui)
             actor = SPONGEBOB;
             busy = busy_reason(g,actor,day_work_unlocked(day,actor));
         }
-        const char *start = outfit ? "Start" : stash ? "Search under rock" : tuxedo ? "Search the house" :
-                            movie ? "Start outing" :
+        const char *start = outfit ? "Start" : stash ? "Search under rock" : movie ? "Start outing" :
+                            critic ? "Start inspection" : tuxedo ? "Search the house" :
                             who == GENE ? "Start writing" :
                             who == MAN_RAY ? "Start visit" :
                             who == KRABS ? "Start counting" : who == SPONGEBOB ? "Start dancing" :
                             spar ? "Spar with SpongeBob" : choosing ? "Start solo" : "Start";
         if (busy) busy = TextFormat("%s: %s",resident_names[actor],busy);
-        ActionType action = stash ? ACT_STASH_START : tuxedo ? ACT_TUXEDO_START : movie ? ACT_MOVIE_START :
+        ActionType action = stash ? ACT_STASH_START : movie ? ACT_MOVIE_START :
+                            critic ? ACT_CRITIC_START : tuxedo ? ACT_TUXEDO_START :
                             spar ? ACT_SPAR_START : ACT_WORK_START;
         ui_activity_button(ui,UI_GREEN,button,busy ? busy : start,
                            outfit ? (Action){ACT_OUTFIT_JOB_START,row} : (Action){action,who},!busy,cooldown);
