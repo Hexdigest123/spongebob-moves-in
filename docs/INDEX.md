@@ -1492,6 +1492,18 @@ is the largest image, `DAY_SAVE_BYTES` the largest file without a City.
 words: a bit per event that takes turns, set for the one of each two that was
 held last, a bit per ride that was won and isn't built yet, and the ticks until
 a gift pays currency again. It's only written while one of them isn't zero.
+`SEAS` already saves the current goal. The calendar rules (HEX-285, HEX-309,
+`src/core/season.{h,c}`, `tests/season_frame_test.c`) need no extra bytes.
+Use `GOAL_DATE` with `SeasonGoal.date` in MMDD order from the opening day,
+e.g. `1101` for November 1. `season_date` completes due dates, skipping
+unfinished earlier goals without their rewards. Jobs keep their clocks and
+pickups. An unplaced `GOAL_PLACE` stops the jump; check the date again after
+placement. `SeasonDef.rules(day,today,change)` runs after these checks, once
+per valid call for the active event. `SEASON_SAME` includes repeated dates
+and clock rollbacks. `SEASON_ENDED` runs before removal and automatic claims.
+Use `season_earn(day,count)` for positive earnings up to `SEASON_TOP`. With
+`load_limit = 0` a building can host `AT_EVENT` jobs without loading currency
+or paying rent.
 `PRIZ` holds an LE32 count from 1 to 64, then five signed LE32 values per
 prize in the order they were won: kind, x, y, facing (0–3) and placed (0 or
 1). A stored prize is at 0,0 and keeps its facing. Loading checks every
