@@ -843,6 +843,53 @@ static void detours(void)
     CHECK(board(wheel,KRABS) < 5*SIM_HZ && same_cell(game.walkers[SPONGEBOB].cell,step));
 }
 
+// Unscripted neighbors keep walking while someone heads for a ride or outing.
+static void street_ticks(int ticks)
+{
+    while (ticks-- > 0) {
+        ++game.clock.ticks;
+        mood_step(&game,1);
+        animate_steps(&game,1);
+        day_wish_step(day,1);
+        city_street_step(city,1,game.fast);
+        day_advance(day,1,game.fast);
+        city_rides_step(city,1,game.fast);
+        companion_step(&game,1);
+        encounter_step(&game,1);
+        CHECK(work_valid(day));
+    }
+}
+
+static void movie_after_wait(void)
+{
+    neighborhood();
+    finish_pier();
+    game.fast = true;
+    game.walk_seed = 252;
+    CityId wheel = stand(FERRIS_WHEEL,19,6,0);
+    CHECK(day_build(day,town,(Object){STREET_LIGHT,44,10}));
+    CHECK(day_build(day,town,(Object){STREET_LIGHT,44,12}));
+    story_neighbors(&game);
+    CHECK(city_ride_start(city,wheel,PATRICK));
+    street_ticks(889);
+    Walker *w = game.walkers+PATRICK;
+    CHECK(w->outing_wait == 889 && state(wheel).phase == RIDE_COMING);
+    int lamp = town_at(town,footprints,(Cell){44,12});
+    CHECK(lamp >= 0 && day_move_facing(day,town,lamp,(Cell){36,14},0));
+    CHECK(story_layout_changed(&game,STREET_LIGHT));
+    for (int i = 0; i < 5000 && state(wheel).phase == RIDE_COMING; ++i) street_ticks(1);
+    CHECK(state(wheel).phase == RIDE_ABOARD && !w->outing_wait && !w->outing_delay);
+    street_ticks(RIDE_TICKS/20-1+DOOR_TICKS);
+    CHECK(city_ride_claim(city,wheel,NULL) && resident_available(&game,PATRICK));
+    game.panel = OUTING_PANEL;
+    editor_action(&game,(Action){ACT_OUTING_START,MOVIE_NIGHT});
+    for (int i = 0; i < 5*TRIP_LIMIT && day->outing.inside != OUTING_PAIR; ++i) {
+        CHECK(day->outing.kind == MOVIE_NIGHT);
+        street_ticks(1);
+    }
+    CHECK(day->outing.inside == OUTING_PAIR);
+}
+
 // Patrick hammers and Sandy spars for minutes, so never on the only doorstep of a ride.
 static void standing(void)
 {
@@ -1258,6 +1305,7 @@ int main(void)
     pay();
     walks();
     detours();
+    movie_after_wait();
     standing();
     phases();
     hostile();

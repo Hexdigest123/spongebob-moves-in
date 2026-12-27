@@ -1588,6 +1588,8 @@ static void doorstep(Game *g, int who)
         w->position = inside;
         if (w->ride) {
             city_ride_enter(g->city,city_rider(g->city,who)->id);
+            // The next outing gets its own full wait, even after a blocked gate.
+            w->outing_wait = w->outing_delay = 0;
             g->dirty = true;
             return;
         }
