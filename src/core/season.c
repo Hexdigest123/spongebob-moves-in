@@ -3,6 +3,7 @@
 #include "core/level.h"
 #include "core/outfits.h"
 #include "core/prizes.h"
+#include "core/snow.h"
 
 #include <string.h>
 
@@ -100,6 +101,7 @@ static void finish(FirstDay *day)
     s->over = 1;
     s->told = 0;
     s->placed = s->x = s->y = s->loaded = s->loading = 0;
+    if (s->id == SEASON_WINTER) snow_winter(day,false);
     hand_over(day);
 }
 
@@ -116,6 +118,7 @@ static void begin(FirstDay *day, int id, int opened)
     hand_over(day);
     memcpy(next.owed,s->owed,sizeof next.owed);
     *s = next;
+    if (id == SEASON_WINTER) snow_winter(day,true);
 }
 
 SeasonChange season_date(FirstDay *day, int today)

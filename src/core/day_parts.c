@@ -162,6 +162,44 @@ static bool read_season(FirstDay *day, const uint8_t *data, size_t size)
     return day->season.id != NO_SEASON;
 }
 
+// SNOW: signed LE32, from the end of the opening conversation. The Fort's
+// coordinates can be outside the original square. A job keeps both clocks.
+enum { SNOW_FIELDS = 14 + 3 * SNOW_HANDS };
+
+static void snow_fields(SnowWars *s, int *fields[SNOW_FIELDS])
+{
+    int *own[] = {&s->step, &s->told, &s->done, &s->eureka, &s->farewell, &s->owed,
+                  &s->fighters, &s->fight_ticks, &s->fight_pause,
+                  &s->fort, &s->x, &s->y, &s->facing, &s->rent};
+    _Static_assert(sizeof own / sizeof *own + 3 * SNOW_HANDS == SNOW_FIELDS, "List every field");
+    int n = 0;
+    for (; n < SNOW_FIELDS - 3 * SNOW_HANDS; ++n) fields[n] = own[n];
+    for (int i = 0; i < SNOW_HANDS; ++i) {
+        fields[n++] = &s->hands[i].task;
+        fields[n++] = &s->hands[i].ticks;
+        fields[n++] = &s->hands[i].travel;
+    }
+}
+
+static size_t write_snow(const FirstDay *day, uint8_t *data)
+{
+    if (!day->snow.step) return 0;
+    SnowWars s = day->snow;
+    int *fields[SNOW_FIELDS];
+    snow_fields(&s, fields);
+    for (int i = 0; i < SNOW_FIELDS; ++i) put32(data + 4 * i, (uint32_t)*fields[i]);
+    return 4 * SNOW_FIELDS;
+}
+
+static bool read_snow(FirstDay *day, const uint8_t *data, size_t size)
+{
+    if (size != 4 * SNOW_FIELDS) return false;
+    int *fields[SNOW_FIELDS];
+    snow_fields(&day->snow, fields);
+    for (int i = 0; i < SNOW_FIELDS; ++i) *fields[i] = get_int(data + 4 * i);
+    return day->snow.step != 0;
+}
+
 typedef struct {
     char tag[5];
     // Returns the number of bytes, or zero when there's nothing to keep.
@@ -174,11 +212,12 @@ static const DayPart parts[] = {
     {"OUTF", write_outfits, read_outfits},
     {"CRIT", write_critic, read_critic},
     {"PRIZ", write_prizes, read_prizes},
-    {"SEAS", write_season, read_season}
+    {"SEAS", write_season, read_season},
+    {"SNOW", write_snow, read_snow}
 };
 enum { PART_COUNT = (int)(sizeof parts / sizeof *parts) };
 _Static_assert(IMAGE_AT + 4 + PART_COUNT * PART_HEADER + OUTFITS_BYTES + CRITIC_BYTES + PRIZES_BYTES +
-               4 * (SEASON_FIELDS + SEASON_KINDS) + 4 <= DAY_PART_BYTES, "Make room for every part");
+               4 * (SEASON_FIELDS + SEASON_KINDS + SNOW_FIELDS) + 4 <= DAY_PART_BYTES, "Make room for every part");
 
 /* ---- the wrapper ---------------------------------------------------------- */
 

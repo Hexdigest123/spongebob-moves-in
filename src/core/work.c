@@ -3,6 +3,7 @@
 #include "core/city_internal.h"
 #include "core/level.h"
 #include "core/season.h"
+#include "core/snow.h"
 
 #include <limits.h>
 #include <stddef.h>
@@ -313,6 +314,10 @@ IndoorJob day_job(const FirstDay *day, int who)
     };
     if (who == GENE && day->critic.phase) return (IndoorJob){phases[day->critic.phase],day->critic.ticks};
     // Event jobs live outside the fixed image of a save, which checks work[] by itself.
+    if (day->snow.step) {
+        IndoorJob snow = snow_job(day,who);
+        if (snow.phase) return snow;
+    }
     const IndoorJob *job = season_errand((FirstDay *)day,who);
     return job ? *job : day->work[who];
 }

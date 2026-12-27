@@ -272,12 +272,39 @@ players place, move and put away prizes for free: on the map, on outer City
 land and on boardwalk planks. The first copy won is placed first. A town
 holds 64 prizes (`PRIZE_LIMIT`). As none ever leaves the list, `prize_win`
 returns false from then on, and the event has to give something else.
-No event hands out prizes yet. To add a kind, give it a footprint, name and
+Winter and Snow Wars hand out prizes. To add a kind, give it a footprint, name and
 picture in `src/catalog.c` and a row in `src/core/prize_kinds.c`.
 `catalog_flippable` or `catalog_rotatable` decides whether it can be turned.
 It can't be anything the Story sells, which `tests/catalog_test.c` checks.
 Tests of the list define their own `prize_kinds`, so keep that file down to
 the table.
+
+**Snow Wars (HEX-790):** during winter, level 8 with SpongeBob, Patrick,
+Squidward and Plankton in town opens a separate 18-step story. Each step
+pays 25 coins and 25 XP. The first three throws open repeatable snowball
+fights for any two of those four, Mr. Krabs and Sandy. A fight lasts an
+hour and pays each fighter 65 coins and 14 XP. Both pickups must be claimed
+before the two-minute pause begins. All these clocks use real time at 1×
+and 20×, including time away.
+
+SpongeBob and Patrick give a Pink Holiday Coral Tree and a Silver Christmas
+Tree. Place each from Storage. If the prize list is full, the tree stays
+owed and the story continues. Squidward, SpongeBob, Patrick and Plankton
+can all throw at once in quest 3818. The next battle (3830) has six throws
+while Plankton invents at the Chum Bucket. Finish both for the free 2×2
+Fort. Each throw or move-in takes two minutes for 50 coins and 11 XP;
+the invention takes 24 minutes for 120 coins and 30 XP. The original shop
+scenes introduce two six-minute jobs: a dozen Chocolates at the Krusty
+Krab (60 XP) and a dozen Snickerdoodles at the Bakery (84 XP). Bringing
+the treats takes a minute for 15 coins and 6 XP per delivery.
+
+Story jobs include three seconds of travel each way. Moving the target
+restarts the approach with the work left intact. Storing the Fort cancels
+unfinished visits; completed work still pays. Rent waits in storage and
+pays 180 coins and 2 XP every 24 **production** hours all year. At the
+thaw, active jobs become ready for collection. The next winter resumes
+the unfinished story with a reminder. After the ending, only free fights
+return. The rules build exposes these actions to the winter interface.
 
 **Wishes:** drag a matching meal from the left tray onto a hungry
 resident or their white wish cloud. Click a resident for a brief hint; click
@@ -1492,6 +1519,13 @@ prize in the order they were won: kind, x, y, facing (0–3) and placed (0 or
 placed one like any other building. The first prize on outer land turns
 `BBC2` into `BBC3`. A save that would lose a prize or change its kind is
 refused.
+`SNOW` follows `SEAS` once the first Snow Wars scene is told. Its 26 signed
+LE32 fields hold step, scene state, completed rows, pending Eureka and
+farewell scenes, owed tree bits, unpaid fighters, fight time and pause,
+Fort status, x, y, facing and rent, then task, work and travel ticks for
+Squidward, SpongeBob, Patrick and Plankton in that order. On step 14 bit 6
+records the invention and bits 0–5 the throws. The Fort has City ID 1049
+while placed, after the seasonal building and before prizes in the Town.
 Long assignment timers retain their original units on disk. Convert the
 remaining fraction to desktop ticks on load, rounding up. Reverse the
 conversion on save, rounding down. This preserves existing progress and
@@ -2429,6 +2463,7 @@ product 14. `Resources.csv` lists kelp as non-consumable with Reward Gold 38.
 | Prizes: the list, storage, placing and `PRIZ` | `src/core/{prizes.h,prizes.c,prize_kinds.c,day.h,day.c,day_parts.c,city.c,city_save.c,town.h}`, `src/{story.c,pennants.c,city_menu.c,game.h}`, `src/render/town.c`, `src/ui/{neighborhood,decor,menus,city}.c`, `tests/{prizes,prizes_play,prizes_render,catalog}_test.c`, `CMakeLists.txt`, `packaging/controls.txt`, `docs/progression.html` | HEX-285, HEX-324 · In a Town, placed prizes stand between the trees and the lights. `prize_index` and `prize_slot` convert between the list and the Town. Placed ones have City IDs 4032–4095. Actions name a prize by `PRIZE_OFFER` plus its slot. Rules: a full list, outer land, planks, doorsteps, reloads and damaged files. Play: storage pages, placing and the panel at four window shapes, clearing, roads and walkers. Render: a hidden window. Without a display CTest reports the last two as skipped. Review with `prizes_render_test --pictures FOLDER` or `--time WIDTH HEIGHT`. |
 | Winter event in the street: decorations, Stan, bottle shooter and snow | `src/render/{winter.h,winter.c,actors.c,art.h,sprites.c,town.c,shadows.c,lighting.c,signage.c}`, `src/{catalog.h,catalog.c,game.h,editor.c}`, `src/ui/menus.c`, `assets/desktop/{bottle-shooter.png,rigs/stan.rig,rigs/bottle-shooter.rig}`, `tools/{bottle_shooter.py,rigs/export.py}`, `tests/{winter_render,catalog,decor}_test.c`, `CMakeLists.txt`, `docs/runtime-assets.tsv`. Sources under "Winter decorations" below. | HEX-305 · Kinds `WINTER_PLANT_2` to `BOTTLE_SHOOTER`. `Game.winter` holds what shows. The rules set `snow`, `visitor`, `position` and `loading` and call `shooter_fire`; `animate_steps` runs `winter_step` once a tick. All zero is a town without the event, and none of it is saved. Stan and the shooter are posed once per frame in sheets of their own. The shooter's sheet takes the place of its still picture, so picking, shadow and outline need nothing extra. Its bottle is drawn separately and leaves every view. `draw_snow` works out each flake from its place in town and the clock and stores nothing. `Definition.foot` says how far a piece stands from the middle of its picture; `foot_across` turns it with the facing. A `Pane` with a color is a small light of its own. `season_pages` in `src/catalog.c` holds one list of kinds per season for the Sandbox tab. The CTest compares pictures in a hidden window and is skipped without a display. Review with `winter_render_test --pictures FOLDER` or `--clip FOLDER`. |
 | Snow Wars objects | `src/catalog.{h,c}`, `src/core/prize_kinds.c` | HEX-790 · After `BOTTLE_SHOOTER`: `FORT_SQUIDWARD` (2×2, rent building 23000), `PINK_CORAL_TREE` and `SILVER_TREE` (1×1 prizes 20112 and 20101). Temporary pictures in the rules build. |
+| Snow Wars story, free fights and Fort rent | `src/core/{snow.h,snow.c,day.h,day.c,day_parts.c,work.c,season.c,prizes.c,city.c,city_save.c}`, `tests/snow_test.c`, `CMakeLists.txt`, `packaging/controls.txt`, `docs/progression.html` | HEX-790 · `snow_dialogue` gives the next supplied sequence. `snow_told` opens the goal. `snow_task`, `snow_hand`, `snow_target` and `snow_partner` supply the street; `day_job` reports all work. Source: `assets/moves-in/source/obb/assets/Quests/{q_0,q_1}.json` 3800–3838, `assets/moves-in/source/obb/assets/Spreadsheets/export/{Tasks,Recipes,RentOnlyBuildings,Decorations,MicroEvents}.csv` and `assets/moves-in/data/localization-data/EN_Sheet1.xml`. |
 | Outfits: names, owners, earned and worn, and the optional save parts (BBF1) | `src/core/{outfits.h,outfits.c,day_parts.c,day_codec.h,day_save.c,day.h,day.c}`, `tests/outfits_test.c`, `CMakeLists.txt` | HEX-279 · Outfit numbers are saved as bits, so append new ones. The two hero costumes aren't in the list. `OUTF` holds the owned and the worn mask. |
 | Frank, Martha and Tommy: homes, wishes, rent, jobs and BBEE | `src/core/{day.h,day.c,day_codec.h,day_save.c,city_save.c,preferences.c,gifts.c,work.c}`, `src/{catalog.h,catalog.c,game.h,story.c}`, `src/render/{actors,destination_land,encounters,lighting,meal,mood,rig_mood,sprites,town,walk}.c`, `src/ui/{activities,dialogue,level,museum,neighborhood,passport,pickups,school,tasks,title,work}.c`, `tests/{households,progression,pantry,signed_day}_test.c`, `tests/pots.h`, `CMakeLists.txt`, `docs/{runtime-assets.tsv,progression.html}`, `packaging/controls.txt`. Source `assets/moves-in/source/obb/assets/Spreadsheets/export/{CharacterBuildings,Units,Wishtables,Tasks}.csv`: buildings 9009, 9006 and 9000, units 3033, 3032 and 3030, tables 26, 25 and 23, tasks 56, 62 and 74. Story-only kinds, lots 52–54. `is_household` covers all three. Only the Krabby Patty of Martha's table exists here, so `preferences.c` names four stand-ins. `households_test` also saves older towns and compares every byte with the build before the homes. | HEX-297 |
 | The critic's inspection of the Krusty Krab, saved part `CRIT` | `src/core/{day.h,day.c,day_parts.c,elapsed.c,work.c}`, `src/{game.h,story.c}`, `src/platform/{input,loop}.c`, `src/render/{walk,actors,rig_mood,routines,mood,encounters,bubble_ride}.c`, `src/ui/{work,activities,cinema}.c`, `tests/{critic,critic_walk}_test.c`, `CMakeLists.txt`, `docs/progression.html`, `packaging/controls.txt`. Source: `assets/moves-in/source/obb/assets/Spreadsheets/export/Tasks.csv` 48, a quick meal at building 1018. Its hour takes 30 minutes on desktop. The verdicts are his lines in `assets/moves-in/data/localization-data/EN_Sheet1.xml`: `!!AUTOQUEST_{HEARTATTACK_GENE_INTRO,7ADAY_GENE_INTRO,FASTFOOD_GENE_OUTRO,7ADAY_GENE_OUTRO}`. `CRIT` holds four LE32 in the order of `CriticVisit`: phase, ticks, done and cooldown. It's written from the first inspection on. This job has its own record, so read `day_job(day,who)` instead of `day->work[who]` wherever any job counts. His spot isn't saved. `spot_cost` in `walk.c` finds it again. | HEX-600 |
