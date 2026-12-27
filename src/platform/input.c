@@ -75,7 +75,7 @@ static ActionType shortcut(const Game *game)
                                  game->panel == LEASH_PANEL || game->panel == OUTING_PANEL ||
                                  game->panel == MUSEUM_PANEL || game->panel == COOKOFF_PANEL ||
                                  game->panel == ALLOWANCE_PANEL || game->panel == CINEMA_PANEL || game->panel == JAIL_PANEL ||
-                                 game->panel == FINDS_PANEL) &&
+                                 game->panel == FINDS_PANEL || game->panel == RIDE_PANEL) &&
         IsKeyPressed(KEY_SPACE)) return ACT_SPEED;
     ActionType turn = turn_key(game);
     if (game->panel == DESTINATION_PANEL) {
@@ -95,7 +95,7 @@ static ActionType shortcut(const Game *game)
     if (game->mode == STORY && game->panel == BUILD_PANEL && IsKeyPressed(KEY_R)) return ACT_ROADS;
     if (game->panel == DECOR_PANEL || game->panel == PENNANT_PANEL) return turn;
     if (game->panel != NO_PANEL) return ACT_NONE;
-    if (turn != ACT_NONE && ((game->tool == PLACE && catalog_flippable(game->preview.kind)) ||
+    if (turn != ACT_NONE && ((game->tool == PLACE && preview_turns(game)) ||
         (game->mode == SANDBOX && game->tool == BROWSE && game->selected >= 0))) return turn;
     if (game->mode == STORY && game->tool == BROWSE) {
         if (IsKeyPressed(KEY_T)) return ACT_FINDS;
@@ -244,7 +244,8 @@ static bool capture_ui(Game *game, const Art *art, int button, Action hit)
                         start.type == ACT_STASH_CLAIM || start.type == ACT_MUSEUM_CLAIM ||
                         start.type == ACT_COOKOFF_CLAIM || start.type == ACT_ALLOWANCE_CLAIM ||
                         start.type == ACT_CLASS_CLAIM || start.type == ACT_POLICE_RENT ||
-                        start.type == ACT_LEASH_CLAIM || start.type == ACT_OUTING_CLAIM);
+                        start.type == ACT_LEASH_CLAIM || start.type == ACT_OUTING_CLAIM ||
+                        start.type == ACT_RIDE_CLAIM);
         if (pickup && fabsf(game->pointer.x-game->press_at.x) < 6 &&
             fabsf(game->pointer.y-game->press_at.y) < 6) {
             story_deselect(game);
@@ -463,6 +464,7 @@ void editor_update(Game *game, const Art *art, float dt)
             if (click && button == MOUSE_BUTTON_LEFT) {
                 if (city_pennant_by_id(game->city,game->house_press)) pennant_select(game,game->house_press);
                 else if (city_location(game->city,game->house_press)) restaurant_select(game,game->house_press);
+                else if (city_ride_by_id(game->city,game->house_press)) ride_select(game,game->house_press);
                 else story_house_select(game,game->house_press,false);
                 if (game->rent_press && game->panel == HOUSE_PANEL) {
                     editor_action(game,(Action){ACT_HOUSE_RENT,0});
@@ -476,6 +478,8 @@ void editor_update(Game *game, const Art *art, float dt)
                 } else if (city_location(game->city,game->house_hover)) {
                     game->tool = RELOCATE;
                     restaurant_select(game,game->house_hover);
+                } else if (city_ride_by_id(game->city,game->house_hover)) {
+                    ride_turn(game,game->house_hover);
                 } else story_house_select(game,game->house_hover,false);
                 if (game->panel == HOUSE_PANEL) editor_action(game,(Action){ACT_HOUSE_MOVE,0});
                 editor_action(game,(Action){turn,0});

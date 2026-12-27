@@ -191,6 +191,7 @@ static void scene(const Ui *ui)
 static const char *busy(const Game *g, int who)
 {
     if (lagoon_busy(&g->day,who)) return TextFormat("%s is at Goo Lagoon.",resident_names[who]);
+    if (ride_busy(&g->day,who)) return TextFormat("%s is on a ride.",resident_names[who]);
     if (g->day.visits[who]) return "Pearl is visiting the Anchor House.";
     if (who == KRABS && g->day.work[who].phase == WORK_READY) return "Collect the Count money reward first.";
     if (who == KRABS && day_working(&g->day,KRABS)) return "Mr. Krabs is counting money.";

@@ -306,10 +306,16 @@ bool outing_busy(const FirstDay *day, int who)
     return day && day->outing.ticks > 0 && (who == SPONGEBOB || who == PATRICK);
 }
 
+bool ride_busy(const FirstDay *day, int who)
+{
+    return day && (unsigned)who < RESIDENT_COUNT && ((day->riders >> who) & 1u);
+}
+
 bool day_working(const FirstDay *day, int who)
 {
     return day && (unsigned)who < RESIDENT_COUNT &&
-           (outing_busy(day,who) || lagoon_busy(day,who) || school_busy(day,who) || other_work(day,who));
+           (outing_busy(day,who) || lagoon_busy(day,who) || school_busy(day,who) || ride_busy(day,who) ||
+            other_work(day,who));
 }
 
 bool day_away(const FirstDay *day, int who)
@@ -319,7 +325,7 @@ bool day_away(const FirstDay *day, int who)
     if (tiki_busy(day,who) || lagoon_busy(day,who)) return true;
     if (who == PLANKTON && day->lab_ticks > 0) return true;
     if (beach_busy(day,who) && day->beach.travel != BEACH_APPROACH) return true;
-    if (school_busy(day,who)) return true;
+    if (school_busy(day,who) || (ride_busy(day,who) && ((day->aboard >> who) & 1u))) return true;
     if (worker(who) && day->work[who].phase == WORK_INSIDE) return true;
     int trip = day_trip(day,who);
     return trip >= 0 && day->trips[trip].fields && day->trips[trip].ticks > 0;
@@ -470,6 +476,16 @@ static bool leash_valid(const FirstDay *day)
     return true;
 }
 
+static bool riders_valid(const FirstDay *day)
+{
+    if ((day->riders >> RESIDENT_COUNT) || (day->aboard & ~day->riders)) return false;
+    for (int who = 0; who < RESIDENT_COUNT; ++who)
+        if (ride_busy(day,who) && (!day_present(day,who) || day->work[who].phase != WORK_IDLE ||
+            outing_busy(day,who) || lagoon_busy(day,who) || school_busy(day,who) || other_work(day,who)))
+            return false;
+    return true;
+}
+
 static bool builder_site(const FirstDay *day, int builder)
 {
     if (builder < -LOT_COUNT || builder > LOT_COUNT)
@@ -480,7 +496,7 @@ static bool builder_site(const FirstDay *day, int builder)
 bool work_valid(const FirstDay *day)
 {
     if (!day || !beach_valid(day) || !school_valid(day) || !tiki_valid(day) ||
-        !leash_valid(day) || !lagoon_valid(day) || !outing_valid(day))
+        !leash_valid(day) || !lagoon_valid(day) || !outing_valid(day) || !riders_valid(day))
         return false;
     if (day->lab_ticks < -1 || day->lab_ticks > LAB_TICKS ||
         day->robot_parts < 0 || day->robot_parts > PARTS_LIMIT || day->robot_parts > day->lab_done ||
@@ -735,6 +751,11 @@ bool school_guest(const FirstDay *day, int who)
 {
     // Attending class doesn't require unlocking the guest's solo activity.
     return day && worker(who) && (GUEST_MASK & (1<<who)) && day_present(day,who) && idle(day,who);
+}
+
+bool ride_guest(const FirstDay *day, int who)
+{
+    return day && (unsigned)who < RESIDENT_COUNT && day_present(day,who) && idle(day,who);
 }
 
 bool day_school_start(FirstDay *day, int kind, int guests)

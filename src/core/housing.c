@@ -137,24 +137,26 @@ static CityHome *address(const City *city, CityId id)
 
 const CityHome *city_address(const City *city, CityId id) { return address(city,id); }
 
-// Houses, shops and festival prizes are permanent. Their separate arrays
-// are in ID order, so the latest entry fixes the shared cursor.
+// Houses, shops, festival prizes and rides are permanent. Their separate
+// arrays are in ID order, so the latest entry fixes the shared cursor.
 bool city_cursor_valid(const City *city)
 {
     if (!city || city->used > city->reserved || (city->used && !city->records) ||
         city->home_count > city->home_capacity || (city->home_count && !city->homes) ||
         city->branch_count > city->branch_capacity || (city->branch_count && !city->branches) ||
         city->pennant_count > city->pennant_capacity || (city->pennant_capacity && !city->pennants) ||
-        city->next_id < CITY_DYNAMIC) return false;
+        city->ride_count > RIDE_KINDS || city->next_id < CITY_DYNAMIC) return false;
     CityId last = city->used ? city->records[city->used-1].id : 0;
     if (city->next_id <= last) return false;
     // Earlier removable records can leave a gap before the first permanent ID.
-    if (!city->home_count && !city->branch_count && !city->pennant_count) return true;
+    if (!city->home_count && !city->branch_count && !city->pennant_count && !city->ride_count) return true;
     CityId fish = city->home_count ? city->homes[city->home_count-1].fish : 0;
     CityId shop = city->branch_count ? city->branches[city->branch_count-1].id : 0;
     CityId prize = city->pennant_count ? city->pennants[city->pennant_count-1].id : 0;
+    CityId ride = city->ride_count ? city->rides[city->ride_count-1].id : 0;
     CityId latest = shop > fish ? shop : fish;
-    return city->next_id-1 == (prize > latest ? prize : latest);
+    if (prize > latest) latest = prize;
+    return city->next_id-1 == (ride > latest ? ride : latest);
 }
 
 static bool same(Cell a, Cell b) { return a.x == b.x && a.y == b.y; }
@@ -209,6 +211,7 @@ static PlaceResult dynamic_site(const City *city, const Town *town, Cell at, Foo
             if (!city_owned(city,c)) return PLACE_OUTSIDE;
             CityId occupant = city_at(city,c);
             if ((indexed || occupant) && occupant != id) return PLACE_OCCUPIED;
+            if (city_ride_gate(city,c,id)) return PLACE_GATE;
             if (city_paved(city,c) || (town_inside(c) && town->paths[y][x])) return PLACE_PATH;
             if (city_obstacle(city,c) || reserved(city->story,c)) return PLACE_OCCUPIED;
         }
@@ -242,7 +245,7 @@ static Cell doorstep(Cell at, int facing, int n)
     return outside(at,footprints[CIVILIAN_HOME],facing,n);
 }
 
-static bool open_step(const City *city, const Town *town, Cell c, CityId moving)
+bool city_open_step(const City *city, const Town *town, Cell c, CityId moving)
 {
     // A compact school may expand as soon as a road, job or find disappears.
     // Only moving the school itself releases its potential driving course.
@@ -267,8 +270,8 @@ bool city_keeps_house_access(const City *city, const Town *town, Cell at, Footpr
             const CityHome *home = city_address(city,id);
             if (!home || id == moving || home->facing != (side+2)%4) continue;
             Cell a = doorstep(home->at,home->facing,0), b = doorstep(home->at,home->facing,1);
-            if ((covers(at,size,a) || !open_step(city,town,a,moving)) &&
-                (covers(at,size,b) || !open_step(city,town,b,moving))) return false;
+            if ((covers(at,size,a) || !city_open_step(city,town,a,moving)) &&
+                (covers(at,size,b) || !city_open_step(city,town,b,moving))) return false;
         }
     }
     return true;
@@ -284,8 +287,8 @@ PlaceResult city_house_check(const City *city, const Town *town, Cell at, int fa
     } else if (!city_cursor_valid(city) || city->next_id > UINT64_MAX-2) return PLACE_FULL;
     PlaceResult result = city_dynamic_site(city,town,at,footprints[CIVILIAN_HOME],moving,false);
     if (result != PLACE_OK) return result;
-    if (!open_step(city,town,doorstep(at,facing,0),moving) &&
-        !open_step(city,town,doorstep(at,facing,1),moving)) return PLACE_OCCUPIED;
+    if (!city_open_step(city,town,doorstep(at,facing,0),moving) &&
+        !city_open_step(city,town,doorstep(at,facing,1),moving)) return PLACE_OCCUPIED;
     return city_keeps_house_access(city,town,at,footprints[CIVILIAN_HOME],moving) ? PLACE_OK : PLACE_OCCUPIED;
 }
 

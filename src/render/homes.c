@@ -362,8 +362,9 @@ HomeView visible_homes(const Game *g, const Art *art, Rectangle area)
     count = city_ride_count(g->city);
     for (size_t i = 0; i < count; ++i) {
         const Ride *ride = city_ride(g->city,i);
+        if (placing_ride(g) && g->ride_kind == ride->kind) continue;
         Footprint fp = ride_lot(ride->kind,ride->facing);
-        HomeSprite s = {.ride=ride,.box=ride_box(g,ride),.opacity=1};
+        HomeSprite s = {.ride=ride,.box=ride_box(g,ride),.opacity=1,.foreground=located_address(g,ride->id)};
         s.depth = 2*((double)ride->at.x+ride->at.y)+fp.w+fp.h-2;
         if (CheckCollisionRecs(s.box,area) && !append(&view,&capacity,s)) break;
     }

@@ -223,6 +223,8 @@ typedef struct {
     int boost[STATION_COUNT]; // double production, remaining active (not production) ticks
     int builder; // Patrick: 0 free, -(lot+1) walking, +(lot+1) hammering
     BranchSites branch_sites; // Rebuilt from City construction records on load.
+    // Glove World visitors, one bit per resident. Mirrors the City's rides, also on load.
+    unsigned riders, aboard; // Those on the way or aboard, then only those aboard.
     int opening_flips;
     uint64_t lot_flips; // bit per Lot before FIRST_CITY_POT, independent of live Town order
     uint32_t stored_decor; // Owned, off-map lots retain their facing bits.
@@ -423,6 +425,8 @@ int school_lot(int kind);
 int school_duration(int kind);
 const char *school_name(int kind);
 Payout school_reward(int kind, int members);
+bool ride_busy(const FirstDay *day, int who);
+bool ride_guest(const FirstDay *day, int who); // Present and idle. ride_carries knows who fits.
 bool school_busy(const FirstDay *day, int who);
 bool school_guest(const FirstDay *day, int who);
 bool day_school_start(FirstDay *day, int kind, int guests);

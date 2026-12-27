@@ -27,6 +27,7 @@ static bool texture_ok(Texture2D t) { return t.id != 0 && t.width > 0 && t.heigh
 
 static Footprint preview_footprint(const Game *game)
 {
+    if (placing_ride(game)) return ride_size(game->ride_kind,game->preview_flipped);
     Object o = game->preview;
     if (game->mode == STORY && o.kind == BOATING_SCHOOL) {
         int side = campus_size(game,o,game->preview_flipped);
@@ -558,22 +559,38 @@ void draw_shop_badge(const Game *g, const Art *art, ShopBadge badge, Color tint,
     DrawTextEx(art->title,text,p,size,0,ColorTint((Color){255,252,205,255},tint));
 }
 
-static void outline_layers(Texture2D tex, Rectangle dst, Color color, float scale, bool mirror)
+// Three rings from the outside in, each a shifted copy in eight directions.
+enum { OUTLINE_STEPS = 24 };
+static Rectangle outline_step(Rectangle dst, int step, float scale, float *alpha)
 {
-    Rectangle src = {0,0,mirror ? -tex.width : tex.width,tex.height};
     static const float dirs[8][2] = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 },
                                       { 0.7071f, 0.7071f }, { -0.7071f, 0.7071f },
                                       { 0.7071f, -0.7071f }, { -0.7071f, -0.7071f } };
-    const float s = scale < 0.6f ? 0.6f : scale;
-    const float rings[3] = { 7.0f * s, 4.5f * s, 2.5f * s };
-    const float alpha[3] = { 0.12f, 0.22f, 1.0f };
-    for (int r = 0; r < 3; r++)
-        for (int d = 0; d < 8; d++) {
-            Rectangle o = dst;
-            o.x += dirs[d][0] * rings[r];
-            o.y += dirs[d][1] * rings[r];
-            DrawTexturePro(tex,src,o,(Vector2){0},0,fade(color,alpha[r]));
-        }
+    static const float rings[3] = { 7.0f, 4.5f, 2.5f }, alphas[3] = { 0.12f, 0.22f, 1.0f };
+    const float reach = rings[step/8] * (scale < 0.6f ? 0.6f : scale);
+    *alpha = alphas[step/8];
+    dst.x += dirs[step%8][0] * reach;
+    dst.y += dirs[step%8][1] * reach;
+    return dst;
+}
+
+static void outline_layers(Texture2D tex, Rectangle dst, Color color, float scale, bool mirror)
+{
+    Rectangle src = {0,0,mirror ? -tex.width : tex.width,tex.height};
+    for (int i = 0; i < OUTLINE_STEPS; ++i) {
+        float alpha;
+        Rectangle o = outline_step(dst,i,scale,&alpha);
+        DrawTexturePro(tex,src,o,(Vector2){0},0,fade(color,alpha));
+    }
+}
+
+static void ride_layers(const Art *art, HomeSprite s, Color color, float scale)
+{
+    for (int i = 0; i < OUTLINE_STEPS; ++i) {
+        float alpha;
+        Rectangle o = outline_step(s.box,i,scale,&alpha);
+        draw_ride(art,s.ride,o,true,fade(color,alpha));
+    }
 }
 
 /* Soft glow plus crisp outline around the sprite silhouette; drawn under the sprite. */
@@ -715,7 +732,8 @@ static void draw_bubbles(const Game *game, const Art *art)
 static void draw_placement(const Game *game, const Art *art)
 {
     const Object g = game->preview;
-    if (!kind_ok(g.kind) || !(game->pinned || game->over_world)) return;
+    const bool ride = placing_ride(game);
+    if ((!ride && !kind_ok(g.kind)) || !(game->pinned || game->over_world)) return;
     Footprint fp = preview_footprint(game);
     const bool ok = preview_result(game) == PLACE_OK;
     const Color tint = ok ? HL_VALID : HL_INVALID;
@@ -734,6 +752,17 @@ static void draw_placement(const Game *game, const Art *art)
     draw_diamond(q, (Color){ 0 }, fade(tint, 0.95f), 2.5f);
 
     // Ghost sprite.
+    const Color ghost = ok ? (Color){ 235, 255, 240, 218 } : (Color){ 255, 170, 170, 170 };
+    if (ride) {
+        const Ride r = {.kind=game->ride_kind,.at={g.x,g.y},.facing=game->preview_flipped};
+        const Cell step = ride_step(r.kind,r.at,r.facing);
+        const Rectangle box = ride_box(game,&r);
+        diamond(cam,step.x,step.y,1,1,q);
+        draw_diamond(q,fade(tint,.45f),fade(tint,.95f),2.5f);
+        draw_shadow(ride_ground(game,&r),box.width,ride_contact(r.kind),.6f);
+        draw_ride(art,&r,box,false,ColorTint(ghost,bubble_tint(game->sky_ticks)));
+        return;
+    }
     bool growing = orchard_kind(g.kind) &&
                    (game->moving < 0 || growing_tree(game,game->town.objects[game->moving]));
     const Texture2D tex = growing ? art->growing[g.kind-APPLE_TREE] :
@@ -741,7 +770,6 @@ static void draw_placement(const Game *game, const Art *art)
     if (!texture_ok(tex)) return;
     const Placement p = place_object(game,art,g,game->preview_flipped);
     draw_shadow(p.ground, p.dst.width, catalog[g.kind].shadow, 0.6f);
-    Color ghost = ok ? (Color){ 235, 255, 240, 218 } : (Color){ 255, 170, 170, 170 };
     bool extra = game->mode == STORY && game->branch_preview;
     const CityBranch *branch = extra ? city_location(game->city,game->branch_moving) : NULL;
     bool cooking = extra ? branch_cooking(branch) : grill_cooking(game,g.kind);
@@ -1339,11 +1367,19 @@ static void draw_home_sprite(const Game *g, const Art *art, HomeSprite s, bool m
         civilian_pose(g,art,s,mask);
         return;
     }
+    CityId id = home_sprite_id(s);
     if (s.ride) {
-        draw_ride(art,s.ride,s.box,mask);
+        bool chosen = s.foreground || (g->panel == RIDE_PANEL && g->ride_kind == s.ride->kind);
+        const Shader *shader = mask ? NULL : silhouette_shader();
+        if (chosen || g->house_hover == id) {
+            float pulse = s.foreground ? 1.5f+.4f*sinf(g->house_highlight*2*PI) : 1;
+            if (shader) BeginShaderMode(*shader);
+            ride_layers(art,s,mask ? WHITE : chosen ? HL_GOLD : HL_AQUA,zoom_scale(g->camera.zoom)*(mask ? 1 : pulse));
+            if (shader) EndShaderMode();
+        }
+        draw_ride(art,s.ride,s.box,mask,WHITE);
         return;
     }
-    CityId id = home_sprite_id(s);
     Object o = home_sprite_object(s);
     int facing = home_sprite_facing(s);
     float z = zoom_scale(g->camera.zoom);
@@ -1679,10 +1715,12 @@ void draw_town(const Game *game, const Art *art)
     if (game->tool == RELOCATE && game->house_hover) {
         HomeSprite s = {.home=city_address(game->city,game->house_hover),
                         .branch=city_location(game->city,game->house_hover),
-                        .pennant=city_pennant_by_id(game->city,game->house_hover)};
+                        .pennant=city_pennant_by_id(game->city,game->house_hover),
+                        .ride=city_ride_by_id(game->city,game->house_hover)};
         if (home_sprite_id(s) && (!s.pennant || s.pennant->placed)) {
-            Object o = home_sprite_object(s);
-            Footprint fp = oriented(footprints[o.kind],home_sprite_facing(s));
+            Object o = s.ride ? (Object){.x=s.ride->at.x,.y=s.ride->at.y} : home_sprite_object(s);
+            Footprint fp = s.ride ? ride_lot(s.ride->kind,s.ride->facing) :
+                                    oriented(footprints[o.kind],home_sprite_facing(s));
             Vector2 q[4];
             diamond(game->camera,o.x,o.y,fp.w,fp.h,q);
             draw_diamond(q,fade(HL_AQUA,.22f),HL_AQUA,3);
@@ -1716,6 +1754,7 @@ static bool mask_hit(const Image *mask, Rectangle dst, Vector2 point, bool flipp
 
 bool home_sprite_hit(const Game *g, const Art *art, HomeSprite s, Vector2 point)
 {
+    if (s.ride) return ride_hit(g,art,s.ride,point);
     if (!s.home && !s.branch && !s.pennant) return false;
     if (s.fish) return civilian_hit(g,art,s,point);
     const int *timer = home_sprite_timer(s);

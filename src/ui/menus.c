@@ -161,6 +161,10 @@ static const char *place_problem(PlaceResult result)
     case PLACE_FULL: return "The town is full";
     case PLACE_INVALID: return "Can't be placed";
     case PLACE_PLANKS: return "Plots and trees need sand, not planks";
+    case PLACE_GATE: return "The doorstep of a ride has to stay free";
+    case PLACE_DEBRIS: return "Clear this whole boardwalk section first";
+    case PLACE_FOR_SALE: return "Buy this boardwalk section first";
+    case PLACE_BOARDWALK: return "Rides only go on the boardwalk";
     case PLACE_OK: break;
     }
     return NULL;
@@ -169,7 +173,8 @@ static const char *place_problem(PlaceResult result)
 static void place_bar(Ui *ui)
 {
     const Game *g = ui->game;
-    PlaceResult result = valid_kind(g->preview.kind)
+    const bool ride = placing_ride(g);
+    PlaceResult result = ride || valid_kind(g->preview.kind)
         ? preview_result(g) : PLACE_INVALID;
     bool ok = result == PLACE_OK;
     bool new_pot = g->mode == STORY && g->preview.kind == FLOWER_POT && g->moving < 0;
@@ -178,7 +183,18 @@ static void place_bar(Ui *ui)
              kind_name(g->preview.kind));
     const char *line = !ok ? place_problem(result)
         : g->pinned ? "Looks good! Confirm to finish" : "Click a spot to pin it";
-    if (g->mode == STORY) {
+    if (ride) {
+        const bool moving = city_ride_kind(g->city,g->ride_kind) != NULL;
+        snprintf(title,sizeof title,"%s %s",moving ? "Move" : "Place",ride_name(g->ride_kind));
+        if (!g->pinned && !g->over_world) {
+            line = "Move the pointer over the boardwalk";
+            ok = true;
+        } else if (ok) {
+            const char *step = g->pinned ? "Confirm or pick another spot" : "Click to pin";
+            line = moving ? TextFormat("Free move  -  %s",step) :
+                            TextFormat("%d coins  -  %s",ride_price(g->ride_kind),step);
+        }
+    } else if (g->mode == STORY) {
         if (!g->pinned && !g->over_world) {
             line = "Move the pointer over your land";
             ok = true;
@@ -221,7 +237,7 @@ static void place_bar(Ui *ui)
         }
     }
     bool turn = catalog_rotatable(g->preview.kind);
-    bool flip = catalog_flippable(g->preview.kind);
+    bool flip = preview_turns(g);
     if (g->mode == STORY && g->preview.kind == FESTIVAL_PENNANTS) {
         snprintf(title,sizeof title,"%s Festival Pennants #%u",g->pennant_selected ? "Move" : "Place",
                  (unsigned)pennant_key(g,g->pennant_moving));
@@ -283,7 +299,8 @@ static void place_bar(Ui *ui)
         ui_bar_button(ui, UI_BLUE, (Rectangle){558, y-35, 164, 70}, "Flip (F)", ACT(ACT_FLIP, 0), true);
     int spread = turn ? 326 : flip ? 160 : 74;
     ui_icon_button(ui, UI_CANCEL, GLYPH_NONE, (Vector2){640-spread, y}, 96, "Cancel", ACT(ACT_CLOSE, 0), true);
-    int quote = g->mode == STORY && g->branch_preview ? branch_confirm_value(g) :
+    int quote = ride ? (int)g->ride_kind+1 :
+                g->mode == STORY && g->branch_preview ? branch_confirm_value(g) :
                 g->mode == STORY && g->preview.kind == FESTIVAL_PENNANTS ? pennant_key(g,g->pennant_moving) :
                 new_pot ? g->pot_offer : 0;
     ui_icon_button(ui, UI_TICK, GLYPH_NONE, (Vector2){640+spread, y-6}, 116, "Confirm",
@@ -909,6 +926,7 @@ Action menus(const Game *game, const Art *art, bool draw)
         case LEASH_PANEL: leash_panel(&ui); break;
         case DECOR_PANEL: decor_panel(&ui); break;
         case PENNANT_PANEL: pennant_panel(&ui); break;
+        case RIDE_PANEL: ride_panel(&ui); break;
         case PAUSE_PANEL: pause_panel(&ui); break;
         case SAVE_ERROR_PANEL: save_error_panel(&ui); break;
         case SOUND_PANEL: sound_panel(&ui); break;
@@ -941,7 +959,8 @@ Action menus(const Game *game, const Art *art, bool draw)
                                game->panel == MUSEUM_PANEL || game->panel == COOKOFF_PANEL ||
                                game->panel == ALLOWANCE_PANEL || game->panel == CINEMA_PANEL || game->panel == JAIL_PANEL ||
                                game->panel == DAILY_PANEL || game->panel == PASSPORT_PANEL ||
-                               game->panel == HOUSE_PANEL || game->panel == HOUSES_PANEL))
+                               game->panel == HOUSE_PANEL || game->panel == HOUSES_PANEL ||
+                               game->panel == RIDE_PANEL))
         pickup_effects(&ui);
     if (game->drag_food >= 0 && game->panel == NO_PANEL) meal_overlay(&ui);
     return ui.act;

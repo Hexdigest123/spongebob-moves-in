@@ -1,13 +1,14 @@
 /* Map actions use the same moving anchors for painting and pointer tests. */
 #include "ui/widgets.h"
 #include "render/lighting.h"
+#include "render/rides.h"
 
 #include <math.h>
 #include <stddef.h>
 
 // One job per resident, a trip and moment per leader, plus the outing,
-// leash, two destinations, beach, school, lab and Police Station.
-enum { MAX_CHOICES = 9, BUBBLE = 64, MAX_ACTIVITIES = RESIDENT_COUNT + 2*TRIP_COUNT + 8 };
+// leash, two destinations, beach, school, lab, Police Station and rides.
+enum { MAX_CHOICES = 9, BUBBLE = 64, MAX_ACTIVITIES = RESIDENT_COUNT + 2*TRIP_COUNT + 8 + RIDE_KINDS };
 static const int leaders[TRIP_COUNT] = {SPONGEBOB,PATRICK};
 
 typedef struct { Action act; int ticks, total; bool timed; } Activity;
@@ -251,7 +252,7 @@ static void reward_at(Ui *ui, Rectangle box, Action act, bool detached)
     UiImage icon = moment ? UI_XP : UI_JELLY;
     if (act.type == ACT_BEACH_PANEL || act.type == ACT_CLASS_CLAIM || act.type == ACT_LAB_PANEL ||
         act.type == ACT_LEASH_CLAIM || act.type == ACT_OUTING_CLAIM || act.type == ACT_MUSEUM_CLAIM ||
-        act.type == ACT_ALLOWANCE_CLAIM)
+        act.type == ACT_ALLOWANCE_CLAIM || act.type == ACT_RIDE_CLAIM)
         icon = UI_COINS;
     if (act.type == ACT_WORK_CLAIM) {
         Payout paid = act.value == DAVE && g->day.movie ? movie_reward() :
@@ -323,7 +324,8 @@ static void timer_at(Ui *ui, Rectangle box, Action act, int ticks, int total)
     else if (act.type == ACT_LEASH_PANEL) leash_portrait(ui,act.value,portrait,33*scale,WHITE);
     else if (act.type == ACT_ALLOWANCE) ui_image(ui,ui->art->people[PEARL],around(portrait,34*scale,34*scale),WHITE,false);
     else {
-        int who = act.type == ACT_SCHOOL_PANEL ? PUFF : act.value;
+        const Ride *ride = act.type == ACT_RIDE_PANEL ? city_ride_kind(ui->game->city,act.value) : NULL;
+        int who = ride ? ride->visitor : act.type == ACT_SCHOOL_PANEL ? PUFF : act.value;
         Texture2D person = ui->art->people[who];
         DrawTexturePro(person,(Rectangle){0,0,person.width,person.height},
                        around(portrait,(who == GENE || is_household(who) ? 18 : 29)*scale,36*scale),
@@ -770,6 +772,7 @@ void activity_hud_avoiding(Ui *ui, const Rectangle *pickups, int count)
                   d->school.kind || d->lab_ticks || d->outing.kind ||
                   d->leash.kind || d->tiki.phase != TIKI_HOME || d->trips[0].members || d->trips[1].members;
     for (int i = 0; i < RESIDENT_COUNT && !active; ++i) active = d->work[i].phase != WORK_IDLE;
+    for (size_t i = 0; i < city_ride_count(g->city); ++i) active |= city_ride(g->city,i)->phase != RIDE_OPEN;
     if (!active) return;
     Layout layout = {.pickups=count};
     for (int i = 0; i < count; ++i) layout.placed[layout.used++] = pickups[i];
@@ -903,6 +906,13 @@ void activity_hud_avoiding(Ui *ui, const Rectangle *pickups, int count)
         Action lab = {ACT_LAB_PANEL,PLANKTON};
         if (d->lab_ticks < 0) reward(ui,&layout,bucket,lab);
         else timer(ui,&layout,bucket,lab,d->lab_ticks,LAB_TICKS);
+    }
+    for (size_t i = 0; i < city_ride_count(g->city); ++i) {
+        const Ride *r = city_ride(g->city,i);
+        if (r->phase == RIDE_PAYS) reward(ui,&layout,ride_box(g,r),(Action){ACT_RIDE_CLAIM,r->kind});
+        else if (r->phase != RIDE_OPEN)
+            timer(ui,&layout,ride_box(g,r),(Action){ACT_RIDE_PANEL,r->kind},r->ticks,
+                  r->phase == RIDE_ABOARD ? RIDE_TICKS : 0);
     }
     if (gift) reward(ui,&layout,building(g,POLICE_LOT),(Action){ACT_POLICE,0});
     overflow_activities(ui,&layout);

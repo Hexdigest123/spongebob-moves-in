@@ -2,6 +2,7 @@
 #include "core/boardwalk.h"
 #include "core/city_route.h"
 #include "core/level.h"
+#include "core/rides.h"
 #include "core/streets.h"
 
 #include <limits.h>
@@ -123,6 +124,34 @@ static int lagoon_quiet(Game *g)
     return (150+random_below(&g->lagoon_seed,121))*SIM_HZ;
 }
 
+// At the foot of the wheel, or between the two bamboo posts of the coaster.
+static Vector2 ride_door(const Ride *r)
+{
+    Vector2 d = r->kind == FERRIS_WHEEL ? (Vector2){1,1} : (Vector2){4.34f,2.47f};
+    if (r->facing & 1) d = (Vector2){d.y,d.x};
+    return (Vector2){r->at.x+d.x,r->at.y+d.y};
+}
+
+static void enter_ride(Walker *w, const Ride *r)
+{
+    w->remaining = w->elapsed = w->rest = w->passing = w->approach = 0;
+    w->more_hops = w->offsite = w->teleport = false;
+    w->ride = (int)r->kind+1;
+    w->phase = ENTER_HOUSE;
+    w->doorway = DOOR_TICKS;
+    w->cell = ride_step(r->kind,r->at,r->facing);
+    w->position = ride_door(r);
+}
+
+// Where the current doorway fades out or in. A ride can move as soon as its
+// visitor is off, so this is never kept.
+static Vector2 entrance(const Game *g, int who)
+{
+    const Walker *w = &g->walkers[who];
+    const Ride *ride = w->ride ? city_ride_kind(g->city,(RideKind)(w->ride-1)) : NULL;
+    return ride ? ride_door(ride) : w->lifting ? rock_center(g) : door(destination(g,who));
+}
+
 void walk_reset(Game *g)
 {
     g->lagoon_walker = 0;
@@ -150,7 +179,10 @@ void walk_reset(Game *g)
                             (beach_busy(&g->day,i) && g->day.beach.travel != BEACH_APPROACH),
             .random = (g->walk_seed ^ (0x7f4a7c15u + i * 0x9e3779b9u)) | 1u, .breath = i * 2.f
         };
-        if (g->day.outing.inside & (1<<i)) {
+        const Ride *ride = city_rider(g->city,i);
+        if (ride && ride->phase == RIDE_ABOARD) {
+            enter_ride(&g->walkers[i],ride);
+        } else if (g->day.outing.inside & (1<<i)) {
             enter_venue(g,i,outing_defs[g->day.outing.kind].lot);
         } else if (museum_trip(&g->day,i)) {
             enter_venue(g,i,MUSEUM_LOT);
@@ -220,6 +252,9 @@ static int blocker(const Game *g, int who, Cell a, Cell b, bool shoulder)
         float top = fminf(p.y,q.y), bottom = fmaxf(p.y,q.y);
         float dx = fmaxf(left-start.x,start.x-right), dy = fmaxf(top-start.y,start.y-bottom);
         float ex = fmaxf(left-end.x,end.x-right), ey = fmaxf(top-end.y,end.y-bottom);
+        // Single file can leave two people closer than any buffer. Either may walk away.
+        if (dx < 52 && dy < 46 &&
+            hypotf(fmaxf(ex,0),fmaxf(ey,0)) > hypotf(fmaxf(dx,0),fmaxf(dy,0))) continue;
         // A commuter's tighter shoulder can leave either party inside the
         // normal buffer. Allow a step out, still respecting shoulder clearance.
         bool tight = shoulder || crew || (dx < 64 && dy < 96 && (ex >= 64 || ey > dy));
@@ -986,6 +1021,12 @@ static bool clear_mark(const Game *g, int who, Cell c)
     return walkable(g,c) && !clearing(&g->day,c) && clear_hop(g,who,c,c);
 }
 
+// A place to stay for minutes. The visitors of a ride have only its doorstep.
+static bool lasting_mark(const Game *g, int who, Cell c)
+{
+    return clear_mark(g,who,c) && !city_ride_gate(g->city,c,0);
+}
+
 // Keep a clear landing stable through the return animation. Only a completely
 // surrounded sign needs a wider search; never fall back to the resident's home.
 static void stage_lagoon(Game *g, int who)
@@ -1065,7 +1106,7 @@ static bool spar_left(const Game *g, Cell *best)
             Cell a = {x,y}, b = {x+1,y-1};
             int dx = x-aim.x, dy = y-aim.y;
             int cost = dx*dx+dy*dy;
-            if (cost >= score || !clear_mark(g,SPONGEBOB,a) || !clear_mark(g,SANDY,b)) continue;
+            if (cost >= score || !lasting_mark(g,SPONGEBOB,a) || !lasting_mark(g,SANDY,b)) continue;
             if (obscured(&g->town,project(a.x,a.y),rear ? TREEDOME : -1)) cost += 100;
             if (obscured(&g->town,project(b.x,b.y),rear ? TREEDOME : -1)) cost += 100;
             if (cost < score) {
@@ -1166,7 +1207,7 @@ static void stage_builder(Game *g)
         for (int x = -2; x <= f.w+1; ++x) {
             int u = rear ? f.w-1-x : x, v = rear ? f.h-1-y : y;
             Cell c = {origin.x+u,origin.y+v};
-            if (!clear_mark(g,PATRICK,c)) continue;
+            if (!lasting_mark(g,PATRICK,c)) continue;
             int dx = f.w-x, dy = f.h-y;
             int cost = 4*(dx*dx+dy*dy);
             if (dx && dy) cost += 8;
@@ -1232,6 +1273,14 @@ void walk_layout_changed(Game *g, int changed_kind)
         if (!day_present(&g->day,i)) continue;
         Walker *w = &g->walkers[i];
         if (w->lagoon_guest) continue;
+        if (w->ride && w->phase != STROLL) {
+            // A ride stays put from the first step to the last minute, but
+            // not while its visitor is still coming back out.
+            if (city_rider(g->city,i)) continue;
+            w->ride = w->doorway = 0;
+            w->phase = STROLL;
+            w->position = (Vector2){w->cell.x,w->cell.y};
+        }
         if (w->sign_wait) {
             if (changed_kind != GOO_SIGN) continue;
             w->sign_wait = 0;
@@ -1298,16 +1347,31 @@ void walk_layout_changed(Game *g, int changed_kind)
     gary_layout_changed(g);
 }
 
+// Off at the doorstep, or beside it while somebody else is standing there.
+static Cell ride_exit(const Game *g, int who, Cell step)
+{
+    int best = INT_MAX;
+    Cell result = step;
+    for (int y = -3; y <= 3; ++y)
+        for (int x = -3; x <= 3; ++x) {
+            Cell c = {step.x+x,step.y+y};
+            if (x*x+y*y >= best || !clear_mark(g,who,c)) continue;
+            best = x*x+y*y;
+            result = c;
+        }
+    return result;
+}
+
 static void start_exit(Game *g, int who)
 {
     Walker *w = &g->walkers[who];
-    Vector2 entrance = w->lifting ? rock_center(g) : door(destination(g,who));
+    Vector2 from = entrance(g,who);
     w->at_work = false;
-    w->cell = exit_cell(g,who);
-    w->position = entrance;
+    w->cell = w->ride ? ride_exit(g,who,w->cell) : exit_cell(g,who);
+    w->position = from;
     w->phase = EXIT_HOUSE;
     w->doorway = 0;
-    w->left = w->cell.x-entrance.x < w->cell.y-entrance.y;
+    w->left = w->cell.x-from.x < w->cell.y-from.y;
 }
 
 void walk_home_arrival(Game *g, int who)
@@ -1322,7 +1386,7 @@ static void doorstep(Game *g, int who)
 {
     Walker *w = &g->walkers[who];
     Destination target = destination(g,who);
-    Vector2 entrance = w->lifting ? rock_center(g) : door(target);
+    Vector2 inside = entrance(g,who);
     bool entering = w->phase == ENTER_HOUSE;
     float progress = (float)++w->doorway / DOOR_TICKS;
     // A transfer pops straight to the front step. Keep the street cell for
@@ -1330,15 +1394,20 @@ static void doorstep(Game *g, int who)
     Vector2 step = {w->cell.x,w->cell.y};
     if (entering && w->teleport) {
         float dir = target.facing & 2 ? -1 : 1;
-        step = (Vector2){entrance.x+dir*(target.facing & 1 ? .2f : .4f),
-                         entrance.y+dir*(target.facing & 1 ? .4f : .2f)};
+        step = (Vector2){inside.x+dir*(target.facing & 1 ? .2f : .4f),
+                         inside.y+dir*(target.facing & 1 ? .4f : .2f)};
     }
     float t = entering ? progress : 1-progress;
-    w->position = (Vector2){step.x+(entrance.x-step.x)*t,step.y+(entrance.y-step.y)*t};
-    if (entering) w->left = entrance.x-step.x < entrance.y-step.y;
+    w->position = (Vector2){step.x+(inside.x-step.x)*t,step.y+(inside.y-step.y)*t};
+    if (entering) w->left = inside.x-step.x < inside.y-step.y;
     if (w->doorway != DOOR_TICKS) return;
     if (entering) {
-        w->position = entrance;
+        w->position = inside;
+        if (w->ride) {
+            city_ride_enter(g->city,city_rider(g->city,who)->id);
+            g->dirty = true;
+            return;
+        }
         if (who == SQUIDWARD && g->encounters.retreat) {
             g->encounters.sign = 24*SIM_HZ;
             g->encounters.disturbances = 0;
@@ -1370,7 +1439,7 @@ static void doorstep(Game *g, int who)
             g->celebration_left[who] = CELEBRATION_TICKS;
         }
         w->lifting = false;
-        w->venue = 0;
+        w->venue = w->ride = 0;
         w->phase = STROLL;
         w->rest = SIM_HZ/2;
         w->teleport = false;
@@ -2054,6 +2123,57 @@ static void advance(Game *g, int who, int trip, bool working)
     hop(g,who,working);
 }
 
+// One tick on the way to a ride and through its gate. An edit costs a new route,
+// and people cost a moment: on a narrow pier the visitor squeezes past. Only time
+// without any way there counts toward the usual limit.
+static void visit_ride(Game *g, int who, const Ride *r)
+{
+    Walker *w = &g->walkers[who];
+    if (w->ride != (int)r->kind+1) {
+        interrupt(w,STROLL);
+        w->outing_wait = w->outing_delay = 0;
+        w->ride = (int)r->kind+1;
+    }
+    Cell gate = ride_step(r->kind,r->at,r->facing);
+    if (w->phase == STROLL && at_cell(w,gate)) {
+        interrupt(w,ENTER_HOUSE);
+        w->doorway = w->outing_delay = 0;
+    }
+    if (w->phase == ENTER_HOUSE) {
+        doorstep(g,who);
+        return;
+    }
+    if (!w->elapsed && !w->rest) {
+        if (w->remaining && !walkable(g,w->route[w->remaining-1])) interrupt(w,STROLL);
+        if (!w->remaining) {
+            CityRoute route = city_route_cell(g->city,w->cell,gate);
+            copy_leg(w,route);
+            city_route_free(&route);
+            w->duration = pace[who].return_ticks;
+        }
+        // Only the first person in the way costs that moment. blocker() reads the
+        // delay, so ask without it whether there is room for everybody again.
+        const int delay = w->outing_delay;
+        w->outing_delay = 0;
+        if (!w->remaining || !clear_hop(g,who,w->cell,w->route[w->remaining-1])) {
+            w->outing_delay = delay;
+            if (!w->remaining || (delay < 2*SIM_HZ && !clear_hop(g,who,w->cell,w->route[w->remaining-1]) &&
+                                  !pass_neighbor(g,who,false)))
+                w->rest = SIM_HZ/4;
+        }
+    }
+    if (!w->rest) {
+        hop(g,who,true);
+        return;
+    }
+    --w->rest;
+    ++w->outing_delay;
+    if (w->remaining || ++w->outing_wait < TRIP_LIMIT) return;
+    w->ride = w->outing_wait = w->outing_delay = 0;
+    city_ride_abandon(g->city,r->id);
+    g->dirty = true;
+}
+
 // A partner already on the threshold backs out of the same doorway.
 static void turn_back(Game *g, int who, int venue)
 {
@@ -2093,7 +2213,7 @@ void walk_step(Game *g, int ticks)
                 g->panel != SCHOOL_PANEL && g->panel != WORKSHOP_PANEL && g->panel != POLICE_PANEL &&
                 g->panel != DESTINATION_PANEL && g->panel != LEASH_PANEL && g->panel != OUTING_PANEL &&
                 g->panel != MUSEUM_PANEL && g->panel != COOKOFF_PANEL && g->panel != ALLOWANCE_PANEL &&
-                g->panel != CINEMA_PANEL && g->panel != JAIL_PANEL);
+                g->panel != CINEMA_PANEL && g->panel != JAIL_PANEL && g->panel != RIDE_PANEL);
     for (int tick = 0; tick < ticks; ++tick) {
         if (g->lagoon_walker && !beach_free(g,g->lagoon_walker-1)) g->lagoon_walker = 0;
         if (g->day.lagoon.phase == LAGOON_RETURN)
@@ -2178,6 +2298,12 @@ void walk_step(Game *g, int ticks)
                 }
                 continue;
             }
+            const Ride *ride = city_rider(g->city,i);
+            if (ride && ride->phase == RIDE_ABOARD) {
+                if (!w->ride || w->phase != ENTER_HOUSE) enter_ride(w,ride);
+                continue;
+            }
+            if (!ride && w->ride && w->phase == ENTER_HOUSE) start_exit(g,i);
             if (museum_trip(&g->day,i)) {
                 if (w->venue != MUSEUM_LOT+1) enter_venue(g,i,MUSEUM_LOT);
                 continue;
@@ -2244,6 +2370,10 @@ void walk_step(Game *g, int ticks)
             if ((i == KRABS || i == PLANKTON) && g->encounters.rivals.phase) continue;
             if (i == KRABS && g->coin.left) {
                 coin_walk(g);
+                continue;
+            }
+            if (ride) {
+                visit_ride(g,i,ride);
                 continue;
             }
             bool waiting = w->phase == RETURN_HOME && w->rest > 0;

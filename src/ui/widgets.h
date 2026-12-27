@@ -70,6 +70,8 @@ static inline int ui_job_eta(const Game *g, int ticks)
 void ui_activity_button(Ui *ui, UiImage image, Rectangle r, const char *label,
                         Action act, bool enabled, int cooldown);
 bool ui_activity_available(const Game *g, int who);
+// Why somebody has no time for a class or a ride, or NULL.
+const char *ui_resident_busy(const Game *g, int who);
 /* Small honey key chip, e.g. "B", drawn at a point. */
 void ui_key_chip(const Ui *ui, const char *key, Vector2 center, float height);
 void ui_turn_buttons(Ui *ui, float y, int facing);
@@ -83,6 +85,8 @@ void title_screen(Ui *ui);
 void production_panel(Ui *ui);
 const char *ui_planting_caption(const Game *g, int number, int quantity);
 void pennant_panel(Ui *ui);
+void ride_panel(Ui *ui);
+void ride_picture(const Ui *ui, RideKind kind, int facing, Rectangle dest);
 void counter_panel(Ui *ui);
 void construction_panel(Ui *ui);
 void upgrade_panel(Ui *ui);

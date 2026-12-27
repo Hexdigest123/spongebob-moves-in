@@ -7,7 +7,7 @@
 #include <limits.h>
 #include <string.h>
 
-/* BBC1 review / BBC2–BBCZ and BBCa–BBCg live: little-endian header, one Story image,
+/* BBC1 review / BBC2–BBCZ and BBCa–BBCh live: little-endian header, one Story image,
  * extra parcels in purchase order, dynamic records in ID order, then FNV-1a
  * over all of it. BBC3 uses signed origins in the image and inserts a 64-bit
  * lot mask, a 32-bit plot mask and a 32-bit outer campus flag immediately
@@ -110,6 +110,9 @@
  * zero, and adds the parcel column of the strip (LE32) at layout offset 32.
  * Sections are the parcels at rows -1 to 4 of that column. They take their
  * turn in purchase order, after any sand that older versions sold there.
+ * BBCh starts at the first Glove World ride. It keeps the BBCg layout and
+ * ends with an LE32 count and one record per ride in ID order: ID, kind, x,
+ * y, facing, phase, visitor and ticks. An open ride has two zeros there.
  * Without outer land the flags are zero and the Story uses original bounds.
  * Each parcel is x, y and 81 edit bytes. Records start with ID and type;
  * homes start with home and fish IDs. Payloads follow city.h and housing.h.
@@ -122,7 +125,7 @@ enum {
     BRANCH_SIZE = 44 + 8*BRANCH_JOB_COUNT, BBC7_BRANCH_LIMIT = 1, BBC8_BRANCH_LIMIT = 2,
     BBC9_PLOTS = 6, BBCK_PLOTS = 12, BBCL_TREES_PER_KIND = 12, BBCS_PLOTS = 48,
     BBCB_COUNTERS = 2, BBCC_COUNTERS = 7, PORTION_SIZE = 20,
-    FESTIVAL_SIZE = 36, MEAL_SIZE = 20, PENNANT_SIZE = 24
+    FESTIVAL_SIZE = 36, MEAL_SIZE = 20, PENNANT_SIZE = 24, RIDE_SIZE = 36
 };
 _Static_assert(INT_MIN == INT32_MIN && INT_MAX == INT32_MAX, "Expected 32-bit coordinates");
 _Static_assert(CITY_CELLS == 81 && CITY_ROAD == 1 && CITY_CLEAR_0 == 2 && CITY_CLEAR_1 == 4 &&
@@ -154,6 +157,8 @@ _Static_assert(COUNTER_GRILL_4 == 16 && COUNTER_SHAKE_4 == 17 && COUNTER_BAKERY_
 _Static_assert(FOOD_COUNT <= 64 && FESTIVAL_LOG == 19, "Preserve BBCO food mask and log capacity");
 _Static_assert(BOARDWALK_SECTIONS == 6 && BOARDWALK_TOP == -1 && BOARDWALK_COLUMN == 4,
                "Preserve the BBCg strip");
+_Static_assert(FERRIS_WHEEL == 0 && ROLLERCOASTER == 1 && RIDE_OPEN == 0 && RIDE_COMING == 1 &&
+               RIDE_ABOARD == 2 && RIDE_PAYS == 3, "Preserve BBCh rides");
 
 static const uint32_t fnv_basis = 2166136261u;
 
@@ -717,6 +722,42 @@ static bool read_festival(Stream *s, City *city, const Town *town, CityId next, 
     return true;
 }
 
+static bool write_rides(Stream *s, const City *city)
+{
+    uint8_t data[RIDE_SIZE];
+    put32(data,(uint32_t)city->ride_count);
+    if (!write_bytes(s,data,4)) return false;
+    for (size_t i = 0; i < city->ride_count; ++i) {
+        const Ride *r = city->rides+i;
+        put64(data,r->id);
+        put32(data+8,r->kind);
+        put32(data+12,(uint32_t)r->at.x);
+        put32(data+16,(uint32_t)r->at.y);
+        put32(data+20,(uint32_t)r->facing);
+        put32(data+24,r->phase);
+        put32(data+28,(uint32_t)r->visitor);
+        put32(data+32,(uint32_t)r->ticks);
+        if (!write_bytes(s,data,sizeof data)) return false;
+    }
+    return true;
+}
+
+static bool read_rides(Stream *s, City *city, const Town *town, CityId next)
+{
+    uint8_t data[RIDE_SIZE];
+    if (!read_bytes(s,data,4) || get32(data) > RIDE_KINDS) return false;
+    for (uint32_t left = get32(data); left; --left) {
+        if (!read_bytes(s,data,sizeof data) || get32(data+8) >= RIDE_KINDS || get32(data+24) > RIDE_PAYS) return false;
+        Ride r = {
+            .id = get64(data), .kind = (RideKind)get32(data+8), .at = {get_int(data+12),get_int(data+16)},
+            .facing = get_int(data+20), .phase = (RidePhase)get32(data+24),
+            .visitor = get_int(data+28), .ticks = get_int(data+32)
+        };
+        if (r.id >= next || !city_ride_restore(city,town,r)) return false;
+    }
+    return true;
+}
+
 // Select the earliest lossless encoding. Zero rejects invalid wishes or purchases.
 static uint8_t home_version(const City *city)
 {
@@ -758,6 +799,7 @@ static uint8_t home_version(const City *city)
             break;
     }
     if (i == tiers || highest > BRANCH_LIMIT) return 0;
+    if (city->ride_count) return 'h';
     if (city->sections) return 'g';
     uint8_t needed = location_versions[highest];
     if (needed < 'R' && pending_retry(city)) needed = 'R';
@@ -933,6 +975,7 @@ static bool write_city(Stream *s, const City *city, const uint8_t *story, size_t
         if (!write_bytes(s,delay,sizeof delay)) return false;
     }
     if (version >= 'O' && !write_festival(s,city)) return false;
+    if (version >= 'h' && !write_rides(s,city)) return false;
     uint8_t sum[4];
     put32(sum, s->hash);
     return fwrite(sum, 1, sizeof sum, s->file) == sizeof sum && !ferror(s->file);
@@ -989,8 +1032,8 @@ static bool read_extension(Stream *s, City *city, const uint8_t *header, int col
             for (size_t i = 0; i < city->home_count; ++i)
                 if (!read_bytes(s,&city->homes[i].look,1)) return false;
         }
-        // Branches and pennants can occupy gaps between household pairs.
-        // Validate the shared cursor only after restoring all three arrays.
+        // Branches, pennants and rides can occupy gaps between household pairs.
+        // Validate the shared cursor only after restoring all four arrays.
         for (uint64_t i = 0; i < branches; ++i)
             if (!read_branch(s,city,&town,next,header[3])) return false;
         if (header[3] >= 'A') {
@@ -1012,9 +1055,11 @@ static bool read_extension(Stream *s, City *city, const uint8_t *header, int col
             if (city->counter_retry != pending_retry(city)) return false;
         }
         if (header[3] >= 'O' && !read_festival(s,city,&town,next,header[3])) return false;
+        if (header[3] >= 'h' && !read_rides(s,city,&town,next)) return false;
         if (header[3] >= '4' && (!city_houses_valid(city,&town) || !counters_valid(city) ||
                                  !city_branches_valid(city,&town) || !city_pennants_valid(city,&town) ||
-                                 !festival_valid(city) || (homes && next != city->next_id) ||
+                                 !festival_valid(city) || !city_rides_valid(city,&town) ||
+                                 ((homes || city->ride_count) && next != city->next_id) ||
                                  home_version(city) != header[3])) return false;
     }
     if (next < city->next_id) return false;
@@ -1035,7 +1080,7 @@ static City *read_city(FILE *file, uint64_t legacy_seed, bool live)
     bool has_homes = live && !memcmp(header,"BBC",3) &&
                      ((header[3] >= '4' && header[3] <= '9') ||
                       (header[3] >= 'A' && header[3] <= 'Z') ||
-                      (header[3] >= 'a' && header[3] <= 'g'));
+                      (header[3] >= 'a' && header[3] <= 'h'));
     bool boardwalk = has_homes && header[3] >= 'g';
     if (!bbc3 && !has_homes && memcmp(header, live ? "BBC2" : "BBC1", 4)) {
         memcpy(data, header, 4);
@@ -1316,6 +1361,16 @@ static bool keeps_pennants(const City *city, const City *previous)
            festival_progress(&city->festival).complete;
 }
 
+// Rides are permanent as well. Only their place and their visitor change.
+static bool keeps_rides(const City *city, const City *previous)
+{
+    if (city->ride_count < previous->ride_count) return false;
+    for (size_t i = 0; i < previous->ride_count; ++i)
+        if (city->rides[i].id != previous->rides[i].id || city->rides[i].kind != previous->rides[i].kind)
+            return false;
+    return true;
+}
+
 static bool write_city_locked(City *city, const char *path, bool updating)
 {
     if (city->count > city->capacity || city->used > city->reserved ||
@@ -1335,7 +1390,7 @@ static bool write_city_locked(City *city, const char *path, bool updating)
         Town town;
         if (!day_town(city->story,&town) || !city_houses_valid(city,&town) ||
             !city_branches_valid(city,&town) || !city_pennants_valid(city,&town) ||
-            !city_validate_layout(city,&town)) return false;
+            !city_rides_valid(city,&town) || !city_validate_layout(city,&town)) return false;
         signed_save = signed_save || needs_signed_layout(&town);
     }
     if (!counters_valid(city) || !festival_valid(city)) return false;
@@ -1357,7 +1412,7 @@ static bool write_city_locked(City *city, const char *path, bool updating)
         bool kept = (!city->attached || (slot_revision(city) == slot_revision(previous) &&
                                          keeps_growers(city,previous))) &&
                     keeps_households(city,previous) && keeps_branches(city,previous) &&
-                    keeps_pennants(city,previous) &&
+                    keeps_pennants(city,previous) && keeps_rides(city,previous) &&
                     city->story->city_plots >= previous->story->city_plots &&
                     day_story_plots(city->story) >= day_story_plots(previous->story);
         signed_save = signed_save || previous->signed_save;

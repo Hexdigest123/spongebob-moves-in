@@ -585,6 +585,10 @@ void story_build_feedback(Game *g, uint64_t completed, LevelProgress progress, i
 static void confirm_lot(Game *g)
 {
     if (g->tool != PLACE || g->panel != NO_PANEL) return;
+    if (placing_ride(g)) {
+        ride_confirm(g);
+        return;
+    }
     if (!g->pinned) {
         editor_message(g, "Click an open spot on your land first.");
         return;
@@ -960,6 +964,12 @@ void story_follow_camera(Game *g)
     const FirstDay *d = &g->day;
     const Walker *w = &g->walkers[who];
     if (day_away(d,who)) {
+        const Ride *ride = city_rider(g->city,who);
+        if (ride) {
+            ride_center(g,ride);
+            g->following = 0;
+            return;
+        }
         int lot = w->venue ? w->venue-1 : day_home_lot(who);
         if (tiki_busy(d,who)) lot = TICKI_LOT;
         else if (lagoon_busy(d,who) || beach_busy(d,who)) lot = LAGOON_LOT;
@@ -1022,6 +1032,13 @@ static void focus_resident(Game *g, int who)
         find_building(g,lot_kinds[outing_defs[g->day.outing.kind].lot]);
         editor_message(g,TextFormat("%s: %s. Click the timer to check on them.",
                                     resident_names[who],outing_defs[g->day.outing.kind].name));
+        return;
+    }
+    const Ride *ride = city_rider(g->city,who);
+    if (ride && day_away(&g->day,who)) {
+        ride_find(g,ride->kind);
+        editor_message(g,TextFormat("%s: %s. Click the timer to check on them.",
+                                    resident_names[who],ride_name(ride->kind)));
         return;
     }
     if (contest_member(&g->day,who) && day_away(&g->day,who)) {
@@ -2506,7 +2523,7 @@ void story_action(Game *g, Action action)
         work_action(g,action);
         break;
     case ACT_BUILD_PAGE:
-        if (g->panel == BUILD_PANEL && value >= 0 && value <= HOMES_PAGE) {
+        if (g->panel == BUILD_PANEL && value >= 0 && value <= RIDES_PAGE) {
             g->build_page = value;
             g->gift_page[0] = g->gift_page[1] = 0;
             g->storage_page = 0;
@@ -2522,6 +2539,10 @@ void story_action(Game *g, Action action)
         break;
     case ACT_PENNANT_MOVE: case ACT_PENNANT_STORE: case ACT_PENNANT_RESTORE:
         pennant_action(g,action);
+        break;
+    case ACT_RIDE_BUY: case ACT_RIDE_MOVE: case ACT_RIDE_FIND: case ACT_RIDE_PANEL: case ACT_RIDE_CLAIM:
+    case ACT_RIDE_VISITOR: case ACT_RIDE_START:
+        ride_action(g,action);
         break;
     case ACT_STORE_DECOR: {
         if (g->tool != BROWSE || g->drag_food >= 0 || !can_store_decor(g,value)) return;
@@ -2757,8 +2778,9 @@ void story_action(Game *g, Action action)
         preview_lot(g, value);
         break;
     case ACT_CONFIRM:
-        // Enter sends zero. A click belongs to the displayed shop, prize or pot.
-        if (value && (g->branch_preview ? value != branch_confirm_value(g) :
+        // Enter sends zero. A click belongs to the displayed ride, shop, prize or pot.
+        if (value && (placing_ride(g) ? value != (int)g->ride_kind+1 :
+                      g->branch_preview ? value != branch_confirm_value(g) :
                       g->preview.kind == FESTIVAL_PENNANTS ? value != pennant_key(g,g->pennant_moving) :
                       g->preview.kind != FLOWER_POT || g->moving >= 0 || value != g->pot_offer)) return;
         confirm_lot(g);

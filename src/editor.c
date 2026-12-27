@@ -133,6 +133,7 @@ void editor_paint(Game *game, bool erase)
 
 static Footprint preview_size(const Game *game)
 {
+    if (placing_ride(game)) return ride_size(game->ride_kind,0);
     if (game->mode == STORY && game->preview.kind == BOATING_SCHOOL)
         return (Footprint){CAMPUS_SIZE, CAMPUS_SIZE};
     return footprints[game->preview.kind];
@@ -191,7 +192,7 @@ static void turn_preview(Game *game, int step)
             story_action(game, (Action){ACT_MOVE, index});
         } else move_selected(game);
     }
-    if (game->tool != PLACE || !catalog_flippable(game->preview.kind)) return;
+    if (game->tool != PLACE || !preview_turns(game)) return;
     // A free move follows the pointer, even on the way to a turn button.
     // Until the player picks a destination, turn the building in place.
     int from = game->preview_flipped;
@@ -313,11 +314,15 @@ static void back(Game *game)
     } else if (game->tool == PLACE) {
         int original = game->moving;
         bool restore = game->restore_lot != 0;
-        bool branch = game->branch_preview;
+        bool branch = game->branch_preview, ride = placing_ride(game);
         enter_tool(game, BROWSE);
         if (game->pennant_moving) {
             game->panel = game->pennant_selected ? PENNANT_PANEL : BUILD_PANEL;
             game->pennant_moving = 0;
+            game->message_time = 0;
+        }
+        if (ride) {
+            game->panel = city_ride_kind(game->city,game->ride_kind) ? RIDE_PANEL : BUILD_PANEL;
             game->message_time = 0;
         }
         if (branch) {

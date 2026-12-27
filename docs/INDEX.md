@@ -2150,6 +2150,31 @@ connected, asphalt, plots or trees on planks and debris the section never
 had. Towns without a section keep writing `BBC2` to `BBCf` unchanged. A later
 version that they can reach should store 0 for the column.
 
+**Glove World rides (HEX-301):** Build → Places → Rides sells the Ferris
+Wheel for 3,600 coins and the Fiery Fist O' Pain for 4,000, one of each per
+town. They open at once and pay 1 XP, a single time. The lot and the doorstep
+need finished boardwalk sections: owned and without any debris. Nothing else
+may stand on the doorstep afterwards. Moving is free, but not while somebody
+is on the way or aboard. The wheel also faces the other way.
+
+Click a ride to send one resident. They walk to the doorstep, spend five
+minutes aboard (15 seconds at 20x, and time away counts) and come back out.
+Then 11 coins and 5 XP wait at the ride. Toasterbots and officers never ride.
+Larry, King Neptune, Pearl and Man Ray are too big for the wheel.
+
+| What to find | Path | Context |
+|---|---|---|
+| Rules | `src/core/{rides.h,rides.c,city_internal.h,city.c,housing.c,boardwalk.c,town.h}` | The City owns the rides. They have no catalog kind, so `city_get` and the Story know nothing about them. `city_ride_check` says why a spot is refused. When several reasons apply, off the boardwalk goes before for sale, then debris, then the doorstep. `city_ride_gate` keeps houses, shops and decorations off a doorstep. `ride_carries` lists who can't ride, so new residents may from the start. |
+| Visitors | `src/core/{day.h,work.c}`, `src/render/walk.c`, `src/platform/loop.c` | `FirstDay.riders` and `aboard` mirror the City's rides, so that every activity knows who is busy. They are rebuilt on load and never saved with the Story. `visit_ride` walks to the doorstep. After two seconds of waiting a visitor squeezes past people, and only gives up after 30 seconds without any way there. |
+| Shop, placement and panel | `src/{rides.c,editor.c,editor.h,game.h,story.c,platform/input.c}`, `src/ui/{rides.c,neighborhood.c,menus.c,activities.c,school.c,widgets.h}`, `src/render/{town.c,homes.c,homes.h}`, `packaging/controls.txt`, `docs/progression.html` | `placing_ride` tells a ride's preview from every other one. If the town already has that kind, it is being moved. Everything after the purchase goes by `RideKind`, because there is one of each. `ui_resident_busy` says why somebody has no time, here and in the school. |
+| Checks | `tests/{rides,rides_play}_test.c`, `CMakeLists.txt` | Rules: every spot on the pier, all pairs of phases after a reload, `BBCh` and damaged files. Play: buying, moving and whole visits by clicks and keys at four window shapes, what the screens say, and the game's own loop at 20x, with time away and restarts. Without a display CTest reports the second one as skipped. |
+
+`BBCh` (HEX-301) starts with the first ride. `src/core/city_save.c` keeps the
+`BBCg` layout and adds an LE32 count and 36 bytes per ride at the end: ID,
+kind, signed coordinates, facing, phase, visitor and ticks left. A visitor on
+the way sets off again after loading, and one aboard stays aboard. Towns
+without a ride keep writing `BBC2` to `BBCg` unchanged.
+
 **Neighborhood Food Festival (HEX-588, HEX-585):** At 15 occupied civilian
 homes and 100 civilian meals, open City → Projects. A round costs nothing
 and has no deadline. The menu freezes at acceptance. Serve 12 qualifying
@@ -2191,7 +2216,7 @@ engineering writer refuses to replace Story files.
 | Land quotes and purchases | `src/core/{city.h,city.c,day.c,day.h}`, `src/{story.c,dialogue_lines.c,game.h,editor.c,platform/input.c}`, `src/ui/{menus,neighborhood,level,passport,tasks}.c`, `tests/{city,live_land,land_panel,progression,dialogue,day,story}_test.c`, `docs/progression.html`, `packaging/controls.txt` | HEX-587 · Opening purchase before the Pineapple, one-time award, stale quotes, migration and the price ceiling. The Bakery still gates the original neighbors. |
 | Versioned parcel terrain | `src/core/{terrain.h,terrain.c,city.c}`, `tests/{terrain,city}_test.c` | HEX-583 · Reserve space for a 3×5 or 5×3 shop and routes between the four edges. Sample from signed cells, version and town seed, then apply root edits. |
 | Signed map and seams | `CMakeLists.txt`, `src/render/{view.h,projection.c,landscape.c,scenery.h,town.c,lighting.c,school.c}`, `tests/{projection,landscape_city,outer_render}_test.c`, `src/ui/title.c` | HEX-580, HEX-587 · Camera-relative terrain, ownership boundaries, road joins, depth ordering, lighting and input over signed cells. |
-| Glove World rides | `src/core/rides.h`, `src/render/{rides.h,rides.c,rides_state.c,actors.c,rig_data.c,art.h,sprites.c,homes.h,homes.c,town.c,shadows.h,shadows.c,lighting.c}`, `assets/desktop/rigs/{ferris-wheel,rollercoaster}.rig`, `assets/moves-in/shared/obb/decorations/{FerrisWheel,Rollercoaster}_Bare.png`, `tools/rigs/export.py`, `tests/{rides_render,rig_data}_test.c`, `CMakeLists.txt`, `docs/runtime-assets.tsv` | HEX-301 · Not in the game yet: `rides_state.c` is a placeholder that reports no rides. Replace its two lookups with the City rules, then delete it. `rides.c` holds size, anchor, box and seats per ride. `pose_rides` draws each kind near the view once per frame into a sheet of its own, on the town's clock. The finished picture takes its place in the street like a house, and also makes the turning shadow and the cutout of lit windows behind it. The CTest compares pictures in a hidden window and is skipped without a display. Review with `rides_render_test --pictures FOLDER`, `--clip FOLDER KIND`, `--measure` or `--time WIDTH HEIGHT`. |
+| Drawing the Glove World rides | `src/core/rides.h`, `src/render/{rides.h,rides.c,actors.c,rig_data.c,art.h,sprites.c,homes.h,homes.c,town.c,shadows.h,shadows.c,lighting.c}`, `assets/desktop/rigs/{ferris-wheel,rollercoaster}.rig`, `assets/moves-in/shared/obb/decorations/{FerrisWheel,Rollercoaster}_Bare.png`, `tools/rigs/export.py`, `tests/{rides_render,rig_data}_test.c`, `CMakeLists.txt`, `docs/runtime-assets.tsv` | HEX-301 · For the rules see Glove World rides above. `rides.c` holds size, anchor, box and seats per ride. `pose_rides` draws each kind near the view once per frame into a sheet of its own, on the town's clock. The finished picture takes its place in the street like a house, and also makes the turning shadow and the cutout of lit windows behind it. The CTest compares pictures in a hidden window and is skipped without a display. Review with `rides_render_test --pictures FOLDER`, `--clip FOLDER KIND`, `--measure` or `--time WIDTH HEIGHT`. |
 | Cross-boundary walking and camera follow | `src/render/{walk.h,walk.c,gary.c,bubble_ride.c,encounters.c}`, `src/{game.h,story.c,editor.h,editor.c,platform/input.c,platform/loop.c,ui/level.c,ui/story.c}`, `tests/{outer_walk,outer_companions,outer_story,camera_sim}_test.c`, `packaging/controls.txt` | HEX-580, HEX-581 · A long trip uses successive route segments and the current doorway. Only blocked time counts against the timeout. Camera tracking is independent of interaction focus. |
 | Street search | `src/core/city_route.{c,h}`, `tests/city_route_test.c` | HEX-580, HEX-581 · Use a permanent building ID or an exact cell. Expanded trips use A* with a lower bound for unavoidable sand. Classic roads retain their original ordering. The caller releases the hop list with `city_route_free`. |
 | Civilian House art and Sandbox | `assets/moves-in/shared/frames/building_accents/FishHouse3_LightBlue.png`, `assets/desktop/civilian-house-rear.{svg,png}`, `src/{catalog.h,catalog.c,ui/menus.c,render/sprites.c,render/lighting.c,render/walk.c}`, `src/core/city.c`, `tests/civilian_house_test.c`, `CMakeLists.txt`, `docs/runtime-assets.tsv` | HEX-574 · Use the complete supplied accent as the front. Export the rear SVG at 490×802 with rsvg-convert. The orange door sill is at (172,365) in the 245×401 front. |

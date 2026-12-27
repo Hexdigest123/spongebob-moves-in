@@ -7,14 +7,15 @@
 #include "render/rides.h"
 #include "render/shadows.h"
 
-// Return the permanent home, branch or pennant ID. Pedestrians select their home.
+// Return the permanent home, branch, pennant or ride ID. Pedestrians select their home.
 CityId pick_house(const Game *g, const Art *art, Vector2 point, bool *fish);
 Vector2 civilian_position(const CityHome *home);
 
 static inline bool has_city_sprites(const Game *g)
 {
     return g->mode == STORY && g->city &&
-           (city_home_count(g->city) || city_branch_count(g->city) || city_pennant_count(g->city));
+           (city_home_count(g->city) || city_branch_count(g->city) || city_pennant_count(g->city) ||
+            city_ride_count(g->city));
 }
 
 // Footprint selection and scenery clipping share the same City occupants.
@@ -23,7 +24,7 @@ static inline CityId city_sprite_at(const City *city, Cell cell)
 {
     CityId id = city_at(city,cell);
     if (!id) return 0;
-    if (city_address(city,id) || city_location(city,id)) return id;
+    if (city_address(city,id) || city_location(city,id) || city_ride_by_id(city,id)) return id;
     const CityPennant *p = city_pennant_by_id(city,id);
     return p && p->placed ? id : 0;
 }

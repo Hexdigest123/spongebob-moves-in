@@ -123,6 +123,13 @@ static bool near_view(const Game *g, const Ride *ride)
     return CheckCollisionRecs((Rectangle){b.x-reach,b.y-reach,b.width+2*reach,b.height+2*reach},view_bounds());
 }
 
+// Before a ride stands in town, the menu and the preview already show it.
+static bool on_display(const Game *g, RideKind kind)
+{
+    if (g->panel == BUILD_PANEL) return g->build_page == RIDES_PAGE;
+    return (placing_ride(g) || g->panel == RIDE_PANEL) && g->ride_kind == kind;
+}
+
 void pose_rides(const Game *g, const Art *art)
 {
     if (g->mode != STORY) return;
@@ -133,7 +140,7 @@ void pose_rides(const Game *g, const Art *art)
         seen[ride->kind] = seen[ride->kind] || near_view(g,ride);
     }
     for (int i = 0; i < RIDE_KINDS; ++i) {
-        if (!seen[i]) continue;
+        if (!seen[i] && !on_display(g,i)) continue;
         float scale = SS*rides[i].scale;
         Vector2 origin = {SS*(EDGE-rides[i].box.x)-scale*rides[i].foot.x,
                           SS*(EDGE-rides[i].box.y)+scale*rides[i].foot.y};
@@ -170,18 +177,41 @@ Rectangle ride_box(const Game *g, const Ride *ride)
     return (Rectangle){ground.x+z*b.x,ground.y+z*b.y,z*b.width,z*b.height};
 }
 
+Rectangle ride_fit(RideKind kind, int facing, Rectangle area)
+{
+    (void)facing;
+    const Rectangle b = rides[kind].box;
+    const float scale = fminf(area.width/b.width,area.height/b.height), w = scale*b.width, h = scale*b.height;
+    return (Rectangle){area.x+.5f*(area.width-w),area.y+.5f*(area.height-h),w,h};
+}
+
 static Rectangle sheet_frame(Texture2D sheet, int facing)
 {
     return (Rectangle){0,0,facing & 1 ? -sheet.width : sheet.width,-sheet.height};
 }
 
-void draw_ride(const Art *art, const Ride *ride, Rectangle box, bool mask)
+// Around everything that moves, in pixels from the middle of the lot.
+static const Vector2 outline[RIDE_KINDS][10] = {
+    {{-63,-141},{-36,-184},{8,-198},{60,-165},{81,-103},{77,-67},{56,-8},{-6,23},{-59,-7},{-67,-102}},
+    {{-129,-92},{-86,-229},{-22,-262},{37,-230},{88,-113},{86,-10},{78,41},{44,56},{-85,11},{-102,-9}}
+};
+
+bool ride_hit(const Game *g, const Art *art, const Ride *ride, Vector2 point)
+{
+    (void)art;
+    const Vector2 ground = ride_ground(g,ride);
+    const float z = zoom_scale(g->camera.zoom);
+    const Vector2 p = {(point.x-ground.x)/z*(ride->facing & 1 ? -1 : 1),(point.y-ground.y)/z};
+    return CheckCollisionPointPoly(p,outline[ride->kind],10);
+}
+
+void draw_ride(const Art *art, const Ride *ride, Rectangle box, bool mask, Color tint)
 {
     Texture2D sheet = art->cast->ride_sheet[ride->kind].texture;
     float edge = EDGE*box.width/rides[ride->kind].box.width;
     Rectangle dst = {box.x-edge,box.y-edge,box.width+2*edge,box.height+2*edge};
     if (!mask) BeginShaderMode(art->cast->resolve);
-    DrawTexturePro(sheet,sheet_frame(sheet,ride->facing),dst,(Vector2){0},0,WHITE);
+    DrawTexturePro(sheet,sheet_frame(sheet,ride->facing),dst,(Vector2){0},0,tint);
     if (!mask) EndShaderMode();
 }
 

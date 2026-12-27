@@ -82,6 +82,16 @@ int boardwalk_section(const City *city, Cell parcel)
     return 1+parcel.y-BOARDWALK_TOP;
 }
 
+int boardwalk_left(const City *city, int section)
+{
+    if (!city || section < 1 || section > BOARDWALK_SECTIONS || !(city->sections & (1u << (section-1)))) return -1;
+    int left = 0;
+    for (int i = 0; i < CITY_CELLS; ++i)
+        left += city_obstacle(city,(Cell){city->boardwalk*DAY_EDGE+i%DAY_EDGE,
+                                          (BOARDWALK_TOP+section-1)*DAY_EDGE+i/DAY_EDGE});
+    return left;
+}
+
 CityGround boardwalk_ground(const City *city, Cell parcel)
 {
     int section = boardwalk_section(city,parcel);

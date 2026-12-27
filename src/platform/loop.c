@@ -1,6 +1,7 @@
 #include "core/day_codec.h"
 #include "core/counter.h"
 #include "core/elapsed.h"
+#include "core/rides.h"
 #include "city_menu.h"
 #include "dialogue.h"
 #include "editor.h"
@@ -37,6 +38,7 @@ static void catch_up(Game *game, int64_t now) {
   if (game->day.saved_at > 0 && now > game->day.saved_at) {
     BranchSites building = game->day.branch_sites;
     city_houses_away(game->city,now-game->day.saved_at,game->day.saved_fast);
+    city_rides_step(game->city,now-game->day.saved_at,game->day.saved_fast);
     restaurant_queue_openings(game,building);
   }
   uint64_t completed = day_elapsed(&game->day, now);
@@ -481,8 +483,10 @@ int run_game(void) {
             &game,
             "No room to spar. Clear a spot by the Treedome and try again.");
       for (int i = 0; i < RESIDENT_COUNT; ++i) {
-        if (before.work[i].phase != WORK_GOING ||
-            game.day.work[i].phase != WORK_IDLE)
+        // Walking never ends a ride, so whoever left the list has given up.
+        if (!(ride_busy(&before, i) && !ride_busy(&game.day, i)) &&
+            (before.work[i].phase != WORK_GOING ||
+             game.day.work[i].phase != WORK_IDLE))
           continue;
         editor_message(
             &game,
@@ -534,6 +538,7 @@ int run_game(void) {
       if (street_ready)
         restaurant_queue_openings(&game,before.branch_sites);
       bool ready = day_advance_meal(&game.day, ticks, game.fast, shore_pause);
+      ready |= city_rides_step(game.city, ticks, game.fast);
       if (game.panel == ALLOWANCE_PANEL && before.work[PEARL].phase != WORK_READY &&
           game.day.work[PEARL].phase == WORK_READY) {
         game.allowance_line = ALLOWANCE_LINES-1;
@@ -553,7 +558,7 @@ int run_game(void) {
       }
       companion_step(&game, ticks);
       ready |= street_ready;
-      if (city_home_count(game.city)) timer_changed = true;
+      if (city_home_count(game.city) || game.day.aboard) timer_changed = true;
       story_build_step(&game, production);
       game.party_ticks = party_active(&game) ? game.party_ticks + ticks : 0;
       if (game.day.work[SANDY].phase != WORK_SPAR)
@@ -584,6 +589,8 @@ int run_game(void) {
         if (before.outing.ticks && !game.day.outing.ticks && game.day.outing.kind)
           game.cue = CUE_READY;
         if (before.school.ticks && !game.day.school.ticks)
+          game.cue = CUE_READY;
+        if (before.aboard & ~game.day.aboard)
           game.cue = CUE_READY;
         if (before.lab_ticks > 0 && game.day.lab_ticks < 0)
           game.cue = CUE_READY;

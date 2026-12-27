@@ -25,6 +25,7 @@ typedef struct {
 } Boardwalk;
 Boardwalk city_boardwalk(const City *city); // All zero without a City.
 int boardwalk_section(const City *city, Cell parcel); // 1 to 6 from the north, or 0.
+int boardwalk_left(const City *city, int section); // Debris left on an owned section, otherwise -1.
 
 // What lies at a cell, for drawing, placement and routes alike. Ask
 // city_root_kind for the debris on it, on locked sections as well.

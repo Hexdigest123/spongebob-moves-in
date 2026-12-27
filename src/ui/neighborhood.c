@@ -1,5 +1,6 @@
 #include "ui/widgets.h"
 #include "city_menu.h"
+#include "editor.h"
 #include "core/boardwalk.h"
 #include "core/level.h"
 
@@ -30,7 +31,7 @@ static bool decor_page(int page)
 
 static bool places_page(int page)
 {
-    return page == 1 || page == HOMES_PAGE;
+    return page == 1 || page == HOMES_PAGE || page == RIDES_PAGE;
 }
 
 static const char *original_name(const Game *g, int kind)
@@ -424,20 +425,80 @@ static void card_row(Ui *ui, const int *lots, int count, float y)
         building_card(ui,lots[i],(Rectangle){139+step*i,y,width,208});
 }
 
+// Rides wait for the first section without debris. Show the one closest to that.
+static const char *section_goal(const City *city)
+{
+    int next = 0;
+    for (int i = 1; i <= BOARDWALK_SECTIONS; ++i) {
+        int left = boardwalk_left(city,i);
+        if (left > 0 && (!next || left < boardwalk_left(city,next))) next = i;
+    }
+    if (!next) return "Buy a boardwalk section under Land first";
+    int left = boardwalk_left(city,next);
+    return TextFormat("Boardwalk %d of %d: clear %d more piece%s",next,BOARDWALK_SECTIONS,left,left == 1 ? "" : "s");
+}
+
+static void ride_card(Ui *ui, RideKind kind, Rectangle box)
+{
+    const Game *g = ui->game;
+    const Ride *own = city_ride_kind(g->city,kind);
+    const int price = ride_price(kind), coins = g->day.kitchen.coins;
+    const bool finished = ride_section_ready(g->city);
+    const bool enabled = own ? !ride_taken(own) : finished && coins >= price;
+    const Action click = {own ? ACT_RIDE_MOVE : ACT_RIDE_BUY,(int)kind};
+    const bool hot = enabled && ui_hover(ui,box);
+    if (hot) ui->act = click;
+    inset(ui,box,hot ? UI_CREAM : UI_PARCH,hot ? UI_AQUA : UI_TEAK);
+    inset(ui,(Rectangle){box.x+15,box.y+15,214,302},(Color){184,231,236,255},UI_SEA);
+    ride_picture(ui,kind,own ? own->facing : 0,(Rectangle){box.x+24,box.y+23,196,286});
+    if (ui->draw) {
+        const float x = box.x+360, width = 236;
+        const char *name = ride_name(kind);
+        const Footprint lot = ride_size(kind,own ? own->facing : 0);
+        ui_text(ui,ui->art->title,name,(Vector2){x,box.y+45},ui_fit(ui->art->title,name,34,width),UI_CREAM);
+        caption(ui,own ? "In town" : TextFormat("%d coins   +1 XP",price),x,box.y+93,width,26,UI_SEA);
+        ui_key_chip(ui,TextFormat("%dx%d",lot.w,lot.h),(Vector2){x,box.y+138},27);
+        caption(ui,"One visitor at a time",x,box.y+197,width,24,UI_BARK);
+        caption(ui,TextFormat("%s per ride",ui_countdown(RIDE_TICKS)),x,box.y+230,width,24,UI_BARK);
+        caption(ui,TextFormat("+%d coins   +%d XP",ride_pay.coins,ride_pay.xp),x,box.y+263,width,24,UI_BARK);
+        const char *hint = !own ? finished ? "Only on finished boardwalk sections" : section_goal(g->city) :
+                           ride_taken(own) ? TextFormat("%s is %s",resident_names[own->visitor],
+                                                        own->phase == RIDE_ABOARD ? "aboard" : "on the way") :
+                           "Click it in town to invite a visitor";
+        caption(ui,hint,box.x+box.width/2,box.y+338,box.width-30,24,finished ? UI_BARK : UI_TEAK);
+    }
+    Rectangle button = {box.x+15,box.y+358,box.width-30,56};
+    if (own) {
+        button.width = (button.width-8)/2;
+        ui_bar_button(ui,UI_BLUE,button,"Find",(Action){ACT_RIDE_FIND,(int)kind},true);
+        button.x += button.width+8;
+    }
+    ui_bar_button(ui,own ? UI_BLUE : UI_GREEN,button,own ? "Move" : !finished ? "Locked" : enabled ? "Choose spot" :
+                  TextFormat("Need %d more coins",price-coins),click,enabled);
+}
+
 static void places_cards(Ui *ui, int page)
 {
     static const int homes[] = {SANDY_LOT,JUDY_LOT,HARRY_LOT,ANCHOR_LOT}, later[] = {FRANK_LOT,MARTHA_LOT,TOMMY_LOT};
     static const int places[] = {FIELDS_LOT,LAGOON_LOT,TICKI_LOT,CINEMA_LOT};
     static const int shops[] = {MARKET_LOT,JUICE_LOT,CHUM_LOT,ICE_CREAM_LOT};
     bool home = page == HOMES_PAGE;
-    card_row(ui,home ? homes : places,4,188);
-    card_row(ui,home ? later : shops,home ? 3 : 4,408);
+    if (page == RIDES_PAGE) {
+        for (int i = 0; i < RIDE_KINDS; ++i) ride_card(ui,i,(Rectangle){139+507*i,188,495,428});
+    } else {
+        card_row(ui,home ? homes : places,4,188);
+        card_row(ui,home ? later : shops,home ? 3 : 4,408);
+    }
     // The same tabs as over the garden, below the cards as under Decor.
-    for (int i = 0; i < 2; ++i) {
-        Rectangle tab = {157+496*i,625,486,50};
-        if ((i == 0) != home) {
-            ui_bar_button(ui,UI_BLUE,tab,i ? "Places & shops  >" : "<  Homes",
-                          (Action){ACT_BUILD_PAGE,i ? 1 : HOMES_PAGE},true);
+    static const struct { const char *name; int page, x, width; } tabs[] = {
+        {"Homes",HOMES_PAGE,157,322}, {"Places & shops",1,487,418}, {"Rides",RIDES_PAGE,913,226}
+    };
+    int current = home ? 0 : page == RIDES_PAGE ? 2 : 1;
+    for (int i = 0; i < 3; ++i) {
+        Rectangle tab = {tabs[i].x,625,tabs[i].width,50};
+        if (i != current) {
+            ui_bar_button(ui,UI_BLUE,tab,TextFormat(i < current ? "<  %s" : "%s  >",tabs[i].name),
+                          (Action){ACT_BUILD_PAGE,tabs[i].page},true);
             continue;
         }
         if (!ui->draw) continue;
@@ -446,7 +507,7 @@ static void places_cards(Ui *ui, int page)
         DrawRectangleRounded(face,.55f,8,UI_SEA);
         DrawRectangleRoundedLinesEx(face,.55f,8,3,UI_HONEY);
         DrawTriangle((Vector2){x,tab.y-3},(Vector2){x-11,tab.y+3},(Vector2){x+11,tab.y+3},UI_HONEY);
-        ui_text(ui,ui->art->title,i ? "Places & shops" : "Homes",(Vector2){x,tab.y+24},28,UI_HONEY);
+        ui_text(ui,ui->art->title,tabs[i].name,(Vector2){x,tab.y+24},28,UI_HONEY);
     }
 }
 

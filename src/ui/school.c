@@ -62,7 +62,7 @@ static void welcome(Ui *ui)
                   !d->puff_reward && (find || (ready && room)));
 }
 
-static const char *busy(const Game *g, int who)
+const char *ui_resident_busy(const Game *g, int who)
 {
     const FirstDay *d = &g->day;
     if (!day_present(d,who)) return "Not in town";
@@ -72,6 +72,8 @@ static const char *busy(const Game *g, int who)
     if (beach_busy(d,who)) return d->beach.travel == BEACH_APPROACH ? "Walking to sign" : "At the beach";
     if (outing_busy(d,who)) return outing_defs[d->outing.kind].name;
     if (contest_member(d,who)) return "Grill contest";
+    if (school_busy(d,who)) return "In class";
+    if (ride_busy(d,who)) return "On a ride";
     if (who == JUDY && d->museum_visit) return "Museum visit";
     if (d->visits[who]) return "Visiting home";
     if (tiki_busy(d,who)) return "At Ticki Tacka";
@@ -82,9 +84,13 @@ static const char *busy(const Game *g, int who)
     if (who == PATRICK && d->builder) return "Building";
     if (d->work[who].phase == WORK_READY || d->work[who].phase == WORK_SPAR_READY)
         return "Claim job";
-    if (!resident_available(g,who) || day_working(d,who) ||
-        (who != PUFF && !school_guest(d,who))) return "Busy";
-    return NULL;
+    return !resident_available(g,who) || day_working(d,who) ? "Busy" : NULL;
+}
+
+static const char *busy(const Game *g, int who)
+{
+    const char *reason = ui_resident_busy(g,who);
+    return reason || who == PUFF || school_guest(&g->day,who) ? reason : "Busy";
 }
 
 static int pupil_count(int members)

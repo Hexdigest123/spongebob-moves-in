@@ -373,6 +373,7 @@ static PlaceResult parcel_space(const City *city, Object o, Footprint f)
             Cell c = {o.x+x,o.y+y};
             if (!city_owned(city,c)) return PLACE_OUTSIDE;
             if (city_at(city,c) >= CITY_DYNAMIC) return PLACE_OCCUPIED;
+            if (city_ride_gate(city,c,0)) return PLACE_GATE;
             if (town_inside(c)) continue;
             if (city_paved(city,c)) return PLACE_PATH;
             if (city_obstacle(city,c)) return PLACE_OCCUPIED;
@@ -870,8 +871,8 @@ static bool valid_owner(const City *city, const CityRecord *record)
 
 bool city_restore(City *city, CityRecord record)
 {
-    // Engineering records precede all permanent houses, shops and prizes.
-    if (!city || city->home_count || city->branch_count || city->pennant_count ||
+    // Engineering records precede all permanent houses, shops, prizes and rides.
+    if (!city || city->home_count || city->branch_count || city->pennant_count || city->ride_count ||
         record.id < city->next_id || record.id == UINT64_MAX) return false;
     if (record.type == CITY_BUILDING) {
         if (!city_can_place(city,record.building,0)) return false;

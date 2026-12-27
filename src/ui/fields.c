@@ -140,6 +140,7 @@ static void participant(Ui *ui, int who, float x)
     else if (who == SPONGEBOB && g->day.leash.ticks) status = "Out on a walk";
     else if (who == PATRICK && g->day.builder) status = "Building";
     else if (outing_busy(&g->day,who)) status = outing_defs[g->day.outing.kind].name;
+    else if (ride_busy(&g->day,who)) status = "On a ride";
     else if (contest_member(&g->day,who)) status = "Grill contest";
     else if (day_working(&g->day,who)) status = work_name(who);
     else if (g->meals[who].left) status = "Eating";

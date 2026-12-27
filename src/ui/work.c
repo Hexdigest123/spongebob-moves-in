@@ -183,6 +183,7 @@ static const char *busy_reason(const Game *g, int who)
     if (lagoon_busy(day,who)) return "at Goo Lagoon";
     if (who == SPONGEBOB && day->leash.ticks) return "out on a walk";
     if (school_busy(day,who)) return "with Mrs. Puff";
+    if (ride_busy(day,who)) return "on a ride";
     if (outing_busy(day,who)) return outing_defs[day->outing.kind].name;
     if (contest_member(day,who)) return "Grill contest";
     if (allowance_member(day,who)) return "Weekly allowance";

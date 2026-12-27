@@ -25,12 +25,9 @@
     fprintf(stderr,"%s:%d: %s\n",__FILE__,__LINE__,#expr); exit(EXIT_FAILURE); \
 } } while (0)
 
-/* ---- stand-ins for the rules ---------------------------------------------- */
-
-static Ride placed[8];
-static size_t total;
-size_t city_ride_count(const City *city) { return city ? total : 0; }
-const Ride *city_ride(const City *city, size_t index) { (void)city; return &placed[index]; }
+// The City's own rides, set up without buying them.
+#define placed game.city->rides
+#define total game.city->ride_count
 
 /* ---- a pier to stand them on ----------------------------------------------- */
 
@@ -401,7 +398,7 @@ static void clocked(void)
 static const Ride *subject;
 static int figure = -1; // A resident, or the first house.
 
-static void draw_subject(void) { draw_ride(&art,subject,ride_box(&game,subject),false); }
+static void draw_subject(void) { draw_ride(&art,subject,ride_box(&game,subject),false,WHITE); }
 
 static void draw_figure(void)
 {

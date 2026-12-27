@@ -9,6 +9,7 @@
 #include "core/save_file.h"
 #include "core/pennants.h"
 #include "core/festival.h"
+#include "core/rides.h"
 
 enum {
     CITY_CELLS = DAY_EDGE*DAY_EDGE,
@@ -55,6 +56,8 @@ struct City {
     CityPennant *pennants;
     size_t pennant_count, pennant_capacity;
     Festival festival;
+    Ride rides[RIDE_KINDS]; // In ID order, one of each kind at most.
+    size_t ride_count;
 };
 
 bool festival_valid(const City *city);
@@ -65,6 +68,10 @@ void festival_delivered(Festival *round, FestivalMeal meal);
 CityId city_pennant_award(City *city);
 bool city_pennant_restore(City *city, const Town *town, CityPennant pennant);
 bool city_pennants_valid(const City *city, const Town *town);
+
+// Restore rides last. Every other permanent array may still fill gaps before them.
+bool city_ride_restore(City *city, const Town *town, Ride ride);
+bool city_rides_valid(const City *city, const Town *town);
 
 // Replay already paid purchases without debiting the wallet a second time.
 // Older versions sold sand anywhere. Until the town owns a section, sand on
@@ -83,6 +90,8 @@ int city_route_step(const City *city, Cell cell, CitySteps *steps);
 bool city_cursor_valid(const City *city);
 PlaceResult city_dynamic_site(const City *city, const Town *town, Cell at, Footprint size,
                               CityId id, bool indexed);
+// Can somebody stand here, whatever a compact school may still grow into?
+bool city_open_step(const City *city, const Town *town, Cell cell, CityId moving);
 void city_occupy(City *city, Object o, Footprint size, CityId id);
 void city_house_occupy(City *city, Cell at, CityId id);
 // Only valid while this particular Story layout is unchanged.

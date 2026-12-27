@@ -525,7 +525,7 @@ static void mask_light(const Game *g, const Art *art, Rectangle box, int index, 
     float m = 24*zoom_scale(g->camera.zoom);
     draw_home_blockers(g,art,homes,(Rectangle){box.x-m,box.y-m,box.width+2*m,box.height+2*m},index);
     for (size_t i = ride; i < homes.count; ++i)
-        if (homes.items[i].ride) draw_ride(art,homes.items[i].ride,homes.items[i].box,true);
+        if (homes.items[i].ride) draw_ride(art,homes.items[i].ride,homes.items[i].box,true,WHITE);
     rlPopMatrix();
     EndShaderMode();
     rlColorMask(true,true,true,true);

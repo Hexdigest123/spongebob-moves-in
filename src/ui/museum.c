@@ -37,6 +37,7 @@ static const char *busy(const Game *g, int who)
     else if (g->receiving[who].left) reason = "enjoying a gift";
     else if (g->celebration_left[who]) reason = "celebrating";
     else if (school_busy(d,who)) reason = "with Mrs. Puff";
+    else if (ride_busy(d,who)) reason = "on a ride";
     else if (lagoon_busy(d,who)) reason = "at Goo Lagoon";
     else if (tiki_busy(d,who)) reason = "at Ticki Tacka";
     else if (trip >= 0) reason = "jellyfishing";

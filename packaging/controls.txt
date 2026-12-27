@@ -37,6 +37,10 @@ Clear the crates and barrels, then build on planks or half on sand.
 Planks work like a street and take no asphalt, garden plots or fruit trees.
 The first section upgrades this town to BBCg (lowercase g). Back up before
 switching builds.
+Once a section is cleared, Build > Places > Rides offers a Ferris Wheel and
+the Fiery Fist O' Pain. Click a ride in town to send a visitor. Moving is
+free while nobody is on the way or aboard, and F mirrors the wheel.
+The first ride upgrades this town to BBCh (lowercase h).
 In Build > Move, click the picture to move a building or Find to visit it.
 Click the XP star, then a resident to follow them. Pan, press Esc or click Stop
 to take control of the camera again. Home returns to the original town.

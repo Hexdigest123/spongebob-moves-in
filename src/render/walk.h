@@ -35,6 +35,7 @@ typedef struct {
     bool sign_route; // A cached approach to the Lagoon sign, interrupted by edits or a new job.
     int sign_wait; // Steps behind the board while waiting for the other contestant.
     int venue; // Alternate lot + 1 through the exit; -1 is the opening restaurant.
+    int ride; // Glove World kind + 1: on the way there, aboard, or coming back out.
     int outing_wait, outing_delay; // Total blocked time and current traffic delay.
     bool lifting; // Use the Rock's center through the last step of Patrick's exit.
     Cell spar_mark;

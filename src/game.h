@@ -12,6 +12,7 @@
 #include "core/branches.h"
 #include "core/counter.h"
 #include "core/pennants.h"
+#include "core/rides.h"
 #include "audio.h"
 #include "pickups.h"
 #include <stddef.h>
@@ -25,7 +26,8 @@ typedef enum { NO_PANEL, BUILD_PANEL, PAUSE_PANEL, HELP_PANEL, RESET_PANEL,
                    WORKSHOP_PANEL, POLICE_PANEL, LEASH_PANEL, DAILY_PANEL, OUTING_PANEL, FINDS_PANEL,
                       MUSEUM_PANEL, COOKOFF_PANEL, PASSPORT_PANEL, ALLOWANCE_PANEL, CINEMA_PANEL, JAIL_PANEL,
                        SAVE_ERROR_PANEL, BRUSH_PANEL, HOUSES_PANEL, HOUSE_PANEL, CITY_PANEL,
-                        RESTAURANT_PANEL, PLANT_PANEL, COUNTER_PANEL, COUNTER_EDIT_PANEL, PENNANT_PANEL } Panel;
+                        RESTAURANT_PANEL, PLANT_PANEL, COUNTER_PANEL, COUNTER_EDIT_PANEL, PENNANT_PANEL,
+                         RIDE_PANEL } Panel;
 typedef enum { SANDBOX, STORY } Mode;
 typedef enum { SLOT_FREE, SLOT_SAVED, SLOT_INVALID } SlotState;
 typedef struct { SlotState state; FirstDay day; } SaveSlot;
@@ -82,12 +84,14 @@ typedef enum {
     ACT_GIFT_EXPANSION, ACT_GIFT_MOVE, ACT_GIFT_PAGE, ACT_FIND_POT, ACT_GARDEN_PAGE,
     ACT_FESTIVAL_ACCEPT, ACT_FESTIVAL_LOG, ACT_FESTIVAL_STOP, ACT_FESTIVAL_CANCEL,
     ACT_FESTIVAL_CLAIM, ACT_FESTIVAL_STORAGE,
-    ACT_PENNANT_MOVE, ACT_PENNANT_STORE, ACT_PENNANT_RESTORE
+    ACT_PENNANT_MOVE, ACT_PENNANT_STORE, ACT_PENNANT_RESTORE,
+    ACT_RIDE_BUY, ACT_RIDE_MOVE, ACT_RIDE_FIND, ACT_RIDE_PANEL, ACT_RIDE_CLAIM, // RideKind
+    ACT_RIDE_VISITOR, ACT_RIDE_START // Resident
 } ActionType;
 enum { CITY_GROWTH, CITY_DEMAND, CITY_SHOPS, CITY_PROJECTS, CITY_TABS, CITY_ROWS = 4 };
 enum { PROJECT_MENU, PROJECT_LOG, PROJECT_CANCEL };
 const char *gene_review(int edition);
-enum { ORCHARD_PAGE = 7, STORAGE_PAGE, GIFT_PAGE, HOMES_PAGE, STORED_PER_PAGE = 6 };
+enum { ORCHARD_PAGE = 7, STORAGE_PAGE, GIFT_PAGE, HOMES_PAGE, RIDES_PAGE, STORED_PER_PAGE = 6 };
 enum { HOUSE_PAGE_SIZE = 4 };
 enum { PLOTS_PER_PAGE = 24, UNPAGED_POTS = 36 };
 typedef struct { int ready, full, empty, next_ticks; } GardenStatus;
@@ -179,6 +183,8 @@ typedef struct {
     City *city; // Borrowed from the platform session. Game snapshots never free this.
     CityId branch_selected, branch_moving;
     CityId pennant_selected, pennant_moving;
+    RideKind ride_kind; // In the panel or the preview.
+    int ride_visitor; // Chosen in the panel, -1 for nobody yet.
     CounterReview counter;
     bool branch_preview;
     Station branch_station;
@@ -729,8 +735,20 @@ static inline bool resident_foreground(const Game *g, int who)
              (who == SQUIDWARD && g->encounters.retreat) ||
              encounter_holds(g,who) || reacting(g,who);
 }
+// Rides have no catalog kind, so nothing else can take their preview for its own.
+// A kind the town already has is being moved.
+enum { RIDE_PREVIEW = KIND_COUNT };
+static inline bool placing_ride(const Game *g)
+{
+    return g->mode == STORY && g->tool == PLACE && g->preview.kind == RIDE_PREVIEW;
+}
 static inline PlaceResult preview_result(const Game *g)
 {
+    if (placing_ride(g)) {
+        const Ride *moving = city_ride_kind(g->city,g->ride_kind);
+        return city_ride_check(g->city,&g->town,g->ride_kind,(Cell){g->preview.x,g->preview.y},
+                               g->preview_flipped,moving ? moving->id : 0);
+    }
     if (g->mode == STORY && g->preview.kind == FESTIVAL_PENNANTS) {
         const CityPennant *p = city_pennant_by_id(g->city,g->pennant_moving);
         if (!p || p->placed != (g->pennant_selected != 0) || (p->placed && p->id != g->pennant_selected) ||
@@ -754,6 +772,10 @@ static inline PlaceResult preview_result(const Game *g)
         return city_check_story(g->city,&g->town,g->preview,g->moving,g->preview_flipped);
     return g->mode == STORY ? day_check_facing(&g->day,&g->town,g->preview,g->moving,g->preview_flipped) :
            town_check_facing(&g->town,footprints,g->preview,g->moving,g->preview_flipped);
+}
+static inline bool preview_turns(const Game *g)
+{
+    return placing_ride(g) ? ride_turns(g->ride_kind) > 1 : catalog_flippable(g->preview.kind);
 }
 static inline bool street_layout(const Game *g)
 {

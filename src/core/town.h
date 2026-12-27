@@ -44,7 +44,12 @@ typedef enum {
     PLACE_PATH,
     PLACE_FULL,
     PLACE_INVALID,
-    PLACE_PLANKS // Garden plots and fruit trees need sand, not a boardwalk section.
+    PLACE_PLANKS, // Garden plots and fruit trees need sand, not a boardwalk section.
+    PLACE_GATE,   // The doorstep of a ride has to stay free, from rides and anything else.
+    // Only rides ask for the rest. They report the last one from PLACE_GATE on.
+    PLACE_DEBRIS,   // Something is left to clear on this boardwalk section.
+    PLACE_FOR_SALE, // The town doesn't own this boardwalk section yet.
+    PLACE_BOARDWALK // Off the boardwalk.
 } PlaceResult;
 
 bool town_inside(Cell cell);
