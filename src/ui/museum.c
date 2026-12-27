@@ -59,7 +59,7 @@ static void tour(Ui *ui)
     if (ui->draw) {
         ui_image(ui,ui->art->people[JUDY],(Rectangle){627,173,104,161},WHITE,true);
         label(ui,"Judy's museum visit",908,183,376,33,UI_HONEY);
-        const char *hint = !day_present(d,JUDY) ? "Welcome Judy in Build > Places" :
+        const char *hint = !day_present(d,JUDY) ? "Welcome Judy in Build > Places > Homes" :
                            !d->museum_visit ? (available ? "Admire the golden spatula" : busy(g,JUDY)) :
                            ready ? "Back from the museum!" : job.phase == WORK_GOING ? "Walking to the museum" :
                            job.phase == WORK_READY ? "Leaving the museum" : "Admiring the exhibits";
@@ -77,7 +77,7 @@ static void tour(Ui *ui)
     } else if (d->museum_visit)
         ui_bar_button(ui,UI_BLUE,button,"View on map",(Action){ACT_FIND,MUSEUM},true);
     else if (!day_present(d,JUDY))
-        ui_bar_button(ui,UI_BLUE,button,"Open Places",(Action){ACT_BUILD,0},true);
+        ui_bar_button(ui,UI_BLUE,button,"Open Homes",(Action){ACT_BUILD,0},true);
     else ui_activity_button(ui,UI_GREEN,button,"Send Judy",(Action){ACT_VISIT_MUSEUM,JUDY},
                             available,ui_job_eta(g,d->museum_cooldown));
 }

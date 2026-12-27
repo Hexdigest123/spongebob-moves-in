@@ -17,7 +17,8 @@
 const char *const resident_names[RESIDENT_COUNT] = {
     "Mr. Krabs", "SpongeBob", "Dave", "Patrick", "Squidward", "Sandy", "Judy", "Harry",
     "Plankton", "Larry", "Mrs. Puff", "Red T119C", "Green T119A", "Blue T119B",
-    "Officer Sage", "Officer Coral", "King Neptune", "Pearl", "Gene Scallops", "Man Ray"
+    "Officer Sage", "Officer Coral", "King Neptune", "Pearl", "Gene Scallops", "Man Ray",
+    "Frank", "Martha", "Tommy"
 };
 #define SIX_POTS(value) value, value, value, value, value, value
 #define PAID_POTS(value) SIX_POTS(value), SIX_POTS(value), SIX_POTS(value), \
@@ -34,6 +35,7 @@ const int lot_kinds[LOT_COUNT] = {
     MUSEUM, CHUMINATOR, WORKSHOP, POLICE_STATION, KELPSHAKE, TICKI_SIGN, ICE_CREAM,
     FLOWER_SHOP, PERFUME_SHOP, FLOWER_POT, FLOWER_POT, FLOWER_POT, FLOWER_POT, FLOWER_POT, FLOWER_POT,
     [ANCHOR_LOT]=ANCHOR_HOME, [JAIL_LOT]=JAIL,
+    [FRANK_LOT]=FRANK_HOME, [MARTHA_LOT]=MARTHA_HOME, [TOMMY_LOT]=TOMMY_HOME,
     [FIRST_CITY_POT]=PAID_POTS(FLOWER_POT)
 };
 const int lot_prices[LOT_COUNT] = {
@@ -42,6 +44,7 @@ const int lot_prices[LOT_COUNT] = {
     45, 25, 90, 120, 75, 100, 40, 60, 15, 30, 80, 80, 50, 200, CINEMA_PRICE, CHUM_PRICE, GYM_PRICE,
     SCHOOL_PRICE, PUFF_PRICE, MUSEUM_PRICE, CHUMINATOR_PRICE, WORKSHOP_PRICE, POLICE_PRICE,
     KELPSHAKE_PRICE, 300, 6500, 7000, 10000, [ANCHOR_LOT]=ANCHOR_PRICE, [JAIL_LOT]=JAIL_PRICE,
+    [FRANK_LOT]=FRANK_PRICE, [MARTHA_LOT]=MARTHA_PRICE, [TOMMY_LOT]=TOMMY_PRICE,
     [FIRST_CITY_POT]=PAID_POTS(CITY_POT_PRICE)
 };
 #undef PAID_POTS
@@ -58,7 +61,7 @@ static const int first_meals[RESIDENT_COUNT] = {
     BURGER, SALAD, BURGER, BURGER, SALAD, SALAD, BURGER, SALAD, TOAST, SALAD, SALAD,
     [BOT_RED]=TOAST, [BOT_GREEN]=TOAST, [BOT_BLUE]=TOAST,
     [OFFICER_TALL]=SALAD, [OFFICER_SHORT]=BURGER, [NEPTUNE]=BURGER, [PEARL]=BURGER,
-    [GENE]=TOAST, [MAN_RAY]=BURGER
+    [GENE]=TOAST, [MAN_RAY]=BURGER, [FRANK]=BURGER, [MARTHA]=BURGER, [TOMMY]=TOAST
 };
 static const int rent_ticks[RESIDENT_COUNT] = {
     0, RENT_TICKS, DAVE_RENT_TICKS, PATRICK_RENT_TICKS, SQUIDWARD_RENT_TICKS,
@@ -66,7 +69,8 @@ static const int rent_ticks[RESIDENT_COUNT] = {
     [BOT_RED]=WORKSHOP_RENT_TICKS,
     [OFFICER_TALL]=POLICE_RENT_TICKS, [OFFICER_SHORT]=POLICE_RENT_TICKS,
     [NEPTUNE]=NEPTUNE_RENT_TICKS, [PEARL]=PEARL_RENT_TICKS, [GENE]=GENE_RENT_TICKS,
-    [MAN_RAY]=MAN_RAY_RENT_TICKS
+    [MAN_RAY]=MAN_RAY_RENT_TICKS,
+    [FRANK]=FRANK_RENT_TICKS, [MARTHA]=MARTHA_RENT_TICKS, [TOMMY]=TOMMY_RENT_TICKS
 };
 static const int plot_wishes[PLOT_COUNT + 1] = {
     [6] = 25, 40, 55, 75, 100, 125, 150
@@ -95,6 +99,7 @@ void day_init(FirstDay *day)
     for (int i = 0; i < EXTRA_PLOTS; ++i) day->extra_plots[i] = (Cell){-1,-1};
     for (int i = 0; i < RESIDENT_COUNT; ++i) day->wishes[i].food = first_meals[i];
     for (int i = SANDY; i <= HARRY; ++i) day->new_rent[i-SANDY] = rent_ticks[i];
+    for (int i = FRANK; i <= TOMMY; ++i) day->household_rent[i-FRANK] = rent_ticks[i];
     kitchen_init(&day->kitchen);
 }
 
@@ -115,8 +120,8 @@ static bool placed_origin(const FirstDay *day, Cell origin, bool seam)
 
 static bool lot_seam(const FirstDay *day, int lot)
 {
-    return lot < FIRST_EXTRA_POT ? (day->seam_lots >> lot) & 1u :
-                                  (day->extra_pot_seams >> (lot-FIRST_EXTRA_POT)) & 1u;
+    return lot < FIRST_CITY_POT ? (day->seam_lots >> lot) & 1u :
+                                 plot_mask_has(day->pot_seams,lot-FIRST_CITY_POT);
 }
 
 static bool plot_seam(const FirstDay *day, int plot)
@@ -173,13 +178,15 @@ int build_ticks(int lot)
         [MARKET_LOT]=120, [JUICE_LOT]=300, [CINEMA_LOT]=600, [CHUM_LOT]=300, [GYM_LOT]=600,
         [SCHOOL_LOT]=600, [PUFF_LOT]=600, [MUSEUM_LOT]=600, [CHUMINATOR_LOT]=300,
         [WORKSHOP_LOT]=600, [POLICE_LOT]=300, [KELPSHAKE_LOT]=300, [ICE_CREAM_LOT]=300,
-        [FLOWER_LOT]=300, [PERFUME_LOT]=300, [ANCHOR_LOT]=300, [JAIL_LOT]=600
+        [FLOWER_LOT]=300, [PERFUME_LOT]=300, [ANCHOR_LOT]=300, [JAIL_LOT]=600,
+        [FRANK_LOT]=240, [MARTHA_LOT]=300, [TOMMY_LOT]=300
     };
     return lot >= 0 && lot < LOT_COUNT ? seconds[lot] * SIM_HZ : 0;
 }
 
 int day_tenant(int lot)
 {
+    if (lot >= FRANK_LOT && lot <= TOMMY_LOT) return FRANK+lot-FRANK_LOT;
     if (lot == JAIL_LOT) return MAN_RAY;
     if (lot == CINEMA_LOT) return GENE;
     if (lot == ANCHOR_LOT) return PEARL;
@@ -194,6 +201,7 @@ int day_tenant(int lot)
 
 int day_home_lot(int who)
 {
+    if (who >= FRANK && who <= TOMMY) return FRANK_LOT+who-FRANK;
     if (who == MAN_RAY) return JAIL_LOT;
     if (who == GENE) return CINEMA_LOT;
     if (who == PEARL) return ANCHOR_LOT;
@@ -568,7 +576,7 @@ static bool paved_at(const FirstDay *day, Cell cell)
 int day_lot_facing(const FirstDay *day, int lot)
 {
     if (lot < 0 || lot >= LOT_COUNT) return 0;
-    if (lot >= FIRST_EXTRA_POT) return (day->extra_pot_flips >> (lot-FIRST_EXTRA_POT)) & 1u;
+    if (lot >= FIRST_CITY_POT) return plot_mask_has(day->pot_flips,lot-FIRST_CITY_POT);
     uint64_t bit = UINT64_C(1) << lot;
     return (day->lot_flips & bit ? 1 : 0) | (day->lot_backs & bit ? 2 : 0);
 }
@@ -590,10 +598,9 @@ static void place_lot(FirstDay *day, int lot, Cell origin, int facing)
     if (lot == SCHOOL_LOT && (day->lots[lot].x != origin.x || day->lots[lot].y != origin.y))
         day->outer_campus = signed_layout(day) && campus_crossing(origin);
     day->lots[lot] = origin;
-    if (lot >= FIRST_EXTRA_POT) {
-        uint64_t bit = UINT64_C(1) << (lot-FIRST_EXTRA_POT);
-        day->extra_pot_seams = (day->extra_pot_seams & ~bit) | (sentinel(origin) ? bit : 0);
-        day->extra_pot_flips = (day->extra_pot_flips & ~bit) | (facing ? bit : 0);
+    if (lot >= FIRST_CITY_POT) {
+        plot_mask_set(&day->pot_seams,lot-FIRST_CITY_POT,sentinel(origin));
+        plot_mask_set(&day->pot_flips,lot-FIRST_CITY_POT,facing != 0);
         return;
     }
     uint64_t bit = UINT64_C(1) << lot;
@@ -689,16 +696,15 @@ bool day_town(const FirstDay *day, Town *town)
     };
     if (!valid_sectors(day)) return false;
     if (!signed_layout(day) && (day->seam_lots || plot_mask_any(day->seam_plots) ||
-                                day->extra_pot_seams || day->outer_campus)) return false;
+                                plot_mask_any(day->pot_seams) || day->outer_campus)) return false;
     if (day->outer_campus && !campus_crossing(day->lots[SCHOOL_LOT])) return false;
     if ((day->stored_decor & ~DECOR_MASK) ||
         (day->stored_decor && !day_built(day,PINEAPPLE_LOT))) return false;
-    _Static_assert(FIRST_EXTRA_POT <= sizeof day->lot_flips * CHAR_BIT, "Extend saved facing mask");
-    _Static_assert(LOT_COUNT-FIRST_EXTRA_POT < sizeof day->extra_pot_flips * CHAR_BIT,
-                   "Extend extra pot masks");
+    _Static_assert(FIRST_CITY_POT < sizeof day->lot_flips * CHAR_BIT, "Extend the lot masks");
+    _Static_assert((int)CITY_POTS <= PLOT_MASK_BITS, "Extend the paid pot masks");
     _Static_assert((int)EXTRA_PLOTS <= PLOT_MASK_BITS, "Extend plot origin mask");
-    if ((day->lot_flips | day->lot_backs | day->seam_lots) & ~(UINT64_MAX >> (64 - FIRST_EXTRA_POT)) ||
-        (day->extra_pot_flips | day->extra_pot_seams) >> (LOT_COUNT-FIRST_EXTRA_POT) ||
+    if ((day->lot_flips | day->lot_backs | day->seam_lots) >> FIRST_CITY_POT ||
+        !plot_mask_fits(day->pot_flips,CITY_POTS) || !plot_mask_fits(day->pot_seams,CITY_POTS) ||
         !plot_mask_fits(day->seam_plots,EXTRA_PLOTS)) return false;
     if (((unsigned)day->opening_flips | day->opening_backs) >= (1u << DAY_OPENING)) return false;
     // Both runs form one sequence. The City save checks civilian progress
@@ -815,6 +821,7 @@ static int rent_timer(const FirstDay *day, int who)
     case PEARL: return day->pearl_rent;
     case GENE: return day->gene_rent;
     case MAN_RAY: return day->man_ray_rent;
+    case FRANK: case MARTHA: case TOMMY: return day->household_rent[who-FRANK];
     case BOT_RED: return day->workshop_rent;
     case OFFICER_TALL: case OFFICER_SHORT: return day->police_rent[who-OFFICER_TALL];
     default: return 0;
@@ -835,6 +842,7 @@ static void set_rent(FirstDay *day, int who, int ticks)
     case PEARL: day->pearl_rent = ticks; break;
     case GENE: day->gene_rent = ticks; break;
     case MAN_RAY: day->man_ray_rent = ticks; break;
+    case FRANK: case MARTHA: case TOMMY: day->household_rent[who-FRANK] = ticks; break;
     case BOT_RED: day->workshop_rent = ticks; break;
     case OFFICER_TALL: case OFFICER_SHORT: day->police_rent[who-OFFICER_TALL] = ticks; break;
     }
@@ -985,6 +993,12 @@ static bool new_lot_allowed(const FirstDay *day, int lot)
         return day_built(day,BAKERY_LOT) && town_level(day->kitchen.xp).number >= 4;
     if (lot == JAIL_LOT)
         return day_built(day,BAKERY_LOT) && town_level(day->kitchen.xp).number >= JAIL_LEVEL;
+    if (lot == FRANK_LOT)
+        return day_built(day,HARRY_LOT) && town_level(day->kitchen.xp).number >= FRANK_LEVEL;
+    if (lot == MARTHA_LOT)
+        return day_built(day,FRANK_LOT) && town_level(day->kitchen.xp).number >= MARTHA_LEVEL;
+    if (lot == TOMMY_LOT)
+        return day_built(day,MARTHA_LOT) && town_level(day->kitchen.xp).number >= TOMMY_LEVEL;
     if (lot == CINEMA_LOT || lot == SCHOOL_LOT || lot == ANCHOR_LOT)
         return day_built(day,BAKERY_LOT) && town_level(day->kitchen.xp).number >= 5;
     if (lot == PUFF_LOT) return day_built(day,SCHOOL_LOT);
@@ -1440,7 +1454,8 @@ static const Payout build_bonus[LOT_COUNT] = {
     [CHUM_LOT]={0,10,0}, [GYM_LOT]={0,10,0}, [SCHOOL_LOT]={0,10,0}, [PUFF_LOT]={0,10,0},
     [CHUMINATOR_LOT]={0,10,0}, [WORKSHOP_LOT]={0,10,0}, [POLICE_LOT]={0,10,0},
     [KELPSHAKE_LOT]={0,10,0}, [ICE_CREAM_LOT]={0,10,0},
-    [FLOWER_LOT]={0,10,0}, [PERFUME_LOT]={0,10,0}, [ANCHOR_LOT]={0,10,0}, [JAIL_LOT]={0,10,0}
+    [FLOWER_LOT]={0,10,0}, [PERFUME_LOT]={0,10,0}, [ANCHOR_LOT]={0,10,0}, [JAIL_LOT]={0,10,0},
+    [FRANK_LOT]={0,10,0}, [MARTHA_LOT]={0,10,0}, [TOMMY_LOT]={0,10,0}
 };
 
 static bool finish_build(FirstDay *day, int lot)
@@ -1921,7 +1936,7 @@ bool day_take_rent(FirstDay *day, int who)
         [SANDY]={100,18,0}, [JUDY]={40,3,0}, [HARRY]={40,3,0}, [LARRY]={240,30,0},
         [PUFF]={140,28,0}, [BOT_RED]={100,18,0},
         [OFFICER_TALL]={25,2,0}, [OFFICER_SHORT]={25,2,0}, [NEPTUNE]={80,12,0}, [PEARL]={60,8,0},
-        [GENE]={60,5,0}, [MAN_RAY]={120,10,0}
+        [GENE]={60,5,0}, [MAN_RAY]={120,10,0}, [FRANK]={50,4,0}, [MARTHA]={60,5,0}, [TOMMY]={70,6,0}
     };
     if (!day_credit(day, rents[who])) return false;
     set_rent(day, who, rent_ticks[who]);
@@ -2204,8 +2219,8 @@ static int next_meal(const FirstDay *day, int who, unsigned *seed, bool expired)
         total -= weights[TOAST];
         weights[TOAST] = 0;
     }
-    // Gene and the bots can have only Toast available when it expires.
-    if (!total && (is_bot(who) || who == GENE)) return TOAST;
+    // Gene, Tommy and the bots can have only Toast available when it expires.
+    if (!total && !eligible_meal(day,who,SALAD)) return TOAST;
     // Without chum, Plankton can switch to Salad after missing Toast.
     if (!total) return previous == SALAD ? TOAST : SALAD;
     // Preserve the starter town's seeded burger/salad rolls exactly.

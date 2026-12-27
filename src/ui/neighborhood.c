@@ -27,6 +27,11 @@ static bool decor_page(int page)
     return page == 2 || page == 4 || page == 5 || page == STORAGE_PAGE;
 }
 
+static bool places_page(int page)
+{
+    return page == 1 || page == HOMES_PAGE;
+}
+
 static const char *original_name(const Game *g, int kind)
 {
     if (kind != FLOWER_SHOP && kind != PERFUME_SHOP) return catalog[kind].name;
@@ -37,9 +42,10 @@ static const char *original_name(const Game *g, int kind)
 static void planner(Ui *ui)
 {
     bool decor = ui->game->panel == BUILD_PANEL && decor_page(ui->game->build_page);
+    bool places = ui->game->panel == BUILD_PANEL && places_page(ui->game->build_page);
     bool city = ui->game->panel == BUILD_PANEL && ui->game->city &&
                 day_housing_status(&ui->game->day) == HOUSING_READY;
-    ui_panel(ui, (Rectangle){90,66,1100,decor ? 628 : 602});
+    ui_panel(ui, (Rectangle){90,66,1100,decor || places ? 628 : 602});
     ui_plank(ui, city ? (Rectangle){476,30,371,76} : (Rectangle){433,30,414,76});
     int busy = TOWN_WORK_LIMIT-city_work_slots(ui->game->city,&ui->game->day);
     float center = city ? 662 : 640;
@@ -59,7 +65,7 @@ static void planner(Ui *ui)
     for (int i = 0; i < count; ++i) {
         int page = tabs[i].page;
         bool active = ui->game->panel == tabs[i].panel && (!build || ui->game->build_page == page);
-        bool selected = active || (page == 2 && decor);
+        bool selected = active || (page == 2 && decor) || (page == 1 && places);
         ActionType open = build && i == 0 ? ACT_BUILD_PAGE : tabs[i].open;
         ui_bar_button(ui,selected ? UI_BLUE : UI_PLANK,(Rectangle){128+129*i,118,121,60},
                       tabs[i].label,(Action){active ? ACT_BLOCK : open,page},true);
@@ -134,6 +140,9 @@ static const char *card_hint(const Game *g, int lot, bool unlocked)
         if (lot == SANDY_LOT) return "Net Store + 2 expansions";
         if (lot == JUDY_LOT) return "Net Store, level 4, 5 residents";
         if (lot == HARRY_LOT) return "Net Store, level 5, 6 residents";
+        if (lot == FRANK_LOT) return TextFormat("Level %d + Harry's house",FRANK_LEVEL);
+        if (lot == MARTHA_LOT) return TextFormat("Level %d + Frank's house",MARTHA_LEVEL);
+        if (lot == TOMMY_LOT) return TextFormat("Level %d + Martha's house",TOMMY_LEVEL);
         if (lot == MARKET_LOT) return "Open the Net Store";
         if (lot == JUICE_LOT) return "Open Barg'N-Mart";
         if (lot == ICE_CREAM_LOT) return "Level 23 + Pineapple";
@@ -207,6 +216,7 @@ static const char *card_hint(const Game *g, int lot, bool unlocked)
     if (lot == POLICE_LOT) return "Welcome two officers   +10 XP";
     if (lot == JAIL_LOT) return "Welcome Man Ray";
     if (lot == CHUM_LOT) return "Welcome Plankton";
+    if (is_household(day_tenant(lot))) return TextFormat("Welcome %s   +10 XP",resident_names[day_tenant(lot)]);
     if (lot >= POSTER_LOT) return "Town decoration";
     if (lot == NET_LOT) return "Reusable jellyfish nets";
     if (lot == PATRICK_LOT || lot == SQUIDWARD_LOT) return "Move-in   +10 XP";
@@ -402,6 +412,40 @@ static void decor_cards(Ui *ui)
             float x = 640-width*.5f+(col-(columns-1)*.5f)*step;
             building_card(ui,groups[i].first+j,(Rectangle){x,bottom ? 408 : 188,width,208});
         }
+    }
+}
+
+// Three wide cards or four narrow ones fill a row, as under Lights.
+static void card_row(Ui *ui, const int *lots, int count, float y)
+{
+    float step = count == 3 ? 341 : 254, width = count == 3 ? 320 : 240;
+    for (int i = 0; i < count; ++i)
+        building_card(ui,lots[i],(Rectangle){139+step*i,y,width,208});
+}
+
+static void places_cards(Ui *ui, int page)
+{
+    static const int homes[] = {SANDY_LOT,JUDY_LOT,HARRY_LOT,ANCHOR_LOT}, later[] = {FRANK_LOT,MARTHA_LOT,TOMMY_LOT};
+    static const int places[] = {FIELDS_LOT,LAGOON_LOT,TICKI_LOT,CINEMA_LOT};
+    static const int shops[] = {MARKET_LOT,JUICE_LOT,CHUM_LOT,ICE_CREAM_LOT};
+    bool home = page == HOMES_PAGE;
+    card_row(ui,home ? homes : places,4,188);
+    card_row(ui,home ? later : shops,home ? 3 : 4,408);
+    // The same tabs as over the garden, below the cards as under Decor.
+    for (int i = 0; i < 2; ++i) {
+        Rectangle tab = {157+496*i,625,486,50};
+        if ((i == 0) != home) {
+            ui_bar_button(ui,UI_BLUE,tab,i ? "Places & shops  >" : "<  Homes",
+                          (Action){ACT_BUILD_PAGE,i ? 1 : HOMES_PAGE},true);
+            continue;
+        }
+        if (!ui->draw) continue;
+        Rectangle face = {tab.x+4,tab.y+2,tab.width-8,tab.height-4};
+        float x = tab.x+tab.width/2;
+        DrawRectangleRounded(face,.55f,8,UI_SEA);
+        DrawRectangleRoundedLinesEx(face,.55f,8,3,UI_HONEY);
+        DrawTriangle((Vector2){x,tab.y-3},(Vector2){x-11,tab.y+3},(Vector2){x+11,tab.y+3},UI_HONEY);
+        ui_text(ui,ui->art->title,i ? "Places & shops" : "Homes",(Vector2){x,tab.y+24},28,UI_HONEY);
     }
 }
 
@@ -707,15 +751,8 @@ void neighborhood_panel(Ui *ui)
         services(ui);
         return;
     }
-    if (ui->game->build_page == 1) {
-        static const int homes[] = {SANDY_LOT,JUDY_LOT,HARRY_LOT,ANCHOR_LOT};
-        static const int places[] = {FIELDS_LOT,LAGOON_LOT,TICKI_LOT,CINEMA_LOT};
-        static const int shops[] = {MARKET_LOT,JUICE_LOT,CHUM_LOT,ICE_CREAM_LOT};
-        for (int i = 0; i < 4; ++i) {
-            building_card(ui,homes[i],(Rectangle){139+254*i,188,240,140});
-            building_card(ui,places[i],(Rectangle){139+254*i,339,240,140});
-            building_card(ui,shops[i],(Rectangle){139+254*i,490,240,140});
-        }
+    if (places_page(ui->game->build_page)) {
+        places_cards(ui,ui->game->build_page);
         return;
     }
     if (decor_page(ui->game->build_page)) {

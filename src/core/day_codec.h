@@ -8,7 +8,7 @@
 // masks distinguishing a placement at (-1,-1) from an absent object
 // and the explicit campus expansion across the original boundary.
 typedef struct {
-    uint64_t seam_lots;
+    uint64_t seam_lots; // As stored, see day_seam_word.
     PlotMask seam_plots; // BBC3, BBCL, BBCT, BBCZ and BBCd each add 32 bits.
     bool outer_campus;
     // Restore these before validating the Story image. Physical plots 13+
@@ -23,6 +23,7 @@ typedef struct {
     FruitTree tail_trees[TREE_LIMIT-STORY_TREES];
     // BBCI appends only the paid pots. The first six remain in BBE7.
     // BBCN onward uses the same records for pots 13+, including (-1,-1).
+    // Pots 7-12 at that origin also need their bit in seam_lots.
     int city_pots;
     struct {
         Cell at;
@@ -31,7 +32,13 @@ typedef struct {
     } pots[CITY_POTS];
 } DayLayout;
 
-enum { DAY_SAVE_BYTES = 6619 };
+// The stored lot mask was laid out before Frank's house. Its bits are the
+// lots up to the Jail, then the first six paid pots. The homes that follow
+// the Jail in memory keep their own flags in BBEE.
+enum { SEAM_LOTS = 52, SEAM_POTS = 6 };
+uint64_t day_seam_word(const FirstDay *day);
+
+enum { DAY_SAVE_BYTES = 6791 };
 size_t day_encode(const FirstDay *day, uint8_t data[DAY_SAVE_BYTES]);
 bool day_decode(FirstDay *day, const uint8_t *data, size_t size);
 bool day_decode_city(FirstDay *day, const uint8_t *data, size_t size, int outer_parcels,

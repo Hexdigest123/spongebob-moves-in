@@ -721,9 +721,10 @@ static void expansion_town(void)
     City *city = game.city = city_import(d,0);
     CHECK(city && city_attach(city,d) && day_town(d,&game.town));
     // Pack the original shops and homes into the south, leaving the north
-    // for occupied civilian homes and their shop sites.
+    // for occupied civilian homes and their shop sites. The sites are fitted
+    // tile by tile, without the three homes that came after the Jail.
     for (int lot = 0; lot < LOT_COUNT; ++lot) {
-        if (!build_ticks(lot) && lot != FIRST_POT) continue;
+        if ((!build_ticks(lot) && lot != FIRST_POT) || (lot >= FRANK_LOT && lot <= TOMMY_LOT)) continue;
         for (int y = 16; y < TOWN_SIZE && !day_placed(d,lot); ++y)
             for (int x = 0; x < TOWN_SIZE; ++x) {
                 Object o = {lot_kinds[lot],x,y};
@@ -1312,7 +1313,7 @@ static void pot_progression(void)
         else if (n == 60) pot_expansion(105,1000,66);
         else if (n == 66) pot_expansion(115,1100,72);
         int lot = pot_lot(n), price = n < 6 ? 0 : 400;
-        if (n >= 30) CHECK(lot == 76+n-30);
+        if (n >= 30) CHECK(lot == 79+n-30);
         int coins = d->kitchen.coins, xp = d->kitchen.xp;
         CHECK(day_slots(d,POTS) == n && lot_prices[lot] == price);
         CHECK(hit(640,369).type == ACT_LOT && hit(640,369).value == lot);
@@ -1361,12 +1362,12 @@ static void pot_progression(void)
             find_in_move_list(index);
             story_click(&game,index);
             CHECK(game.panel == PRODUCTION_PANEL && game.station == POTS && game.slot == job_slot(POTS,n));
-            if (n >= 66) CHECK(lot == 112+n-66 && game.slot == 264+n-66 && !game.garden_page);
-            else if (n >= 60) CHECK(lot == 106+n-60 && game.slot == 246+n-60 && !game.garden_page);
-            else if (n >= 54) CHECK(lot == 100+n-54 && game.slot == 228+n-54 && !game.garden_page);
-            else if (n >= 48) CHECK(lot == 94+n-48 && game.slot == 210+n-48 && !game.garden_page);
-            else if (n >= 42) CHECK(lot == 88+n-42 && game.slot == 192+n-42 && !game.garden_page);
-            else if (n >= 36) CHECK(lot == 82+n-36 && game.slot == 174+n-36 && !game.garden_page);
+            if (n >= 66) CHECK(lot == 115+n-66 && game.slot == 264+n-66 && !game.garden_page);
+            else if (n >= 60) CHECK(lot == 109+n-60 && game.slot == 246+n-60 && !game.garden_page);
+            else if (n >= 54) CHECK(lot == 103+n-54 && game.slot == 228+n-54 && !game.garden_page);
+            else if (n >= 48) CHECK(lot == 97+n-48 && game.slot == 210+n-48 && !game.garden_page);
+            else if (n >= 42) CHECK(lot == 91+n-42 && game.slot == 192+n-42 && !game.garden_page);
+            else if (n >= 36) CHECK(lot == 85+n-36 && game.slot == 174+n-36 && !game.garden_page);
             editor_action(&game,(Action){ACT_CLOSE,0});
         }
         editor_action(&game,(Action){ACT_BUILD,0});

@@ -302,7 +302,10 @@ static const DeedHand deed_hands[RESIDENT_COUNT] = {
     [OFFICER_TALL]  = {  67,2,12.0f, 69, 50},
     [OFFICER_SHORT] = {  67,2,10.6f, 69, 50},
     [PEARL]         = {   0,1,10.4f, 27,107},
-    [GENE]          = {  41,4,11.5f, 58, 38}
+    [GENE]          = {  41,4,11.5f, 58, 38},
+    [FRANK]         = { 178,1,12.6f, 85,  0},
+    [MARTHA]        = { 266,1,11.5f, 77,  0},
+    [TOMMY]         = { 384,1,12.1f, 85,  0}
 };
 
 bool good_deed_neighbor(int who)
@@ -520,7 +523,7 @@ void rig_mood(const Game *g, int who, const RigData *r, RigMatrix *pose)
     }
     bool happy = face == FACE_HAPPY, curious = face == FACE_CURIOUS;
     bool annoyed = face == FACE_ANNOYED;
-    bool fish = who == DAVE || who == JUDY || who == HARRY;
+    bool fish = who == DAVE || who == JUDY || who == HARRY || is_household(who);
     bool torso = who == SPONGEBOB || who == PLANKTON || is_bot(who);
     int root = rig_joint(r,fish ? "BN_HIP" : torso ? "BN_BODY" : "BN_HEAD");
     if (root < 0) return;

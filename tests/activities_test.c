@@ -507,13 +507,13 @@ static void ticki_sign(void)
     game.panel = BUILD_PANEL;
     game.build_page = 1;
     d->kitchen.coins = 299;
-    CHECK(menu_at(780,450).type == ACT_BLOCK);
+    CHECK(menu_at(780,300).type == ACT_BLOCK);
     d->kitchen.coins = 300;
     d->lots[FIELDS_LOT] = (Cell){-1,-1};
-    CHECK(menu_at(780,450).type == ACT_BLOCK);
+    CHECK(menu_at(780,300).type == ACT_BLOCK);
     d->lots[FIELDS_LOT] = (Cell){20,21};
     CHECK(day_town(d,&game.town));
-    Action build = menu_at(780,450);
+    Action build = menu_at(780,300);
     CHECK(build.type == ACT_LOT && build.value == TICKI_LOT);
     editor_action(&game,build);
     CHECK(game.tool == PLACE && game.preview.kind == TICKI_SIGN);
@@ -530,7 +530,7 @@ static void ticki_sign(void)
     int index = day_lot_index(d,TICKI_LOT);
     CHECK(index >= 0 && game.town.flipped[index] == 1);
     game.panel = BUILD_PANEL;
-    Action find = menu_at(760,450);
+    Action find = menu_at(700,360);
     CHECK(find.type == ACT_FIND && find.value == TICKI_SIGN);
     editor_action(&game,find);
     CHECK(game.panel == NO_PANEL && game.find_index == index);

@@ -87,7 +87,7 @@ typedef enum {
 enum { CITY_GROWTH, CITY_DEMAND, CITY_SHOPS, CITY_PROJECTS, CITY_TABS, CITY_ROWS = 4 };
 enum { PROJECT_MENU, PROJECT_LOG, PROJECT_CANCEL };
 const char *gene_review(int edition);
-enum { ORCHARD_PAGE = 7, STORAGE_PAGE, GIFT_PAGE, STORED_PER_PAGE = 6 };
+enum { ORCHARD_PAGE = 7, STORAGE_PAGE, GIFT_PAGE, HOMES_PAGE, STORED_PER_PAGE = 6 };
 enum { HOUSE_PAGE_SIZE = 4 };
 enum { PLOTS_PER_PAGE = 24, UNPAGED_POTS = 36 };
 typedef struct { int ready, full, empty, next_ticks; } GardenStatus;

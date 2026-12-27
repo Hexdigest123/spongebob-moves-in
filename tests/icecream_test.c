@@ -131,9 +131,10 @@ static void wishes(void)
     FirstDay *d = &game.day;
     for (int i = 0; i < RESIDENT_COUNT; ++i) {
         bool accepts = i == DAVE || i == SPONGEBOB;
+        bool shake = accepts || i == NEPTUNE || i == FRANK || i == MARTHA;
         CHECK(!!preference_weight(i,SEA_SALT) == accepts);
-        CHECK(!!preference_weight(i,SALTY_BANANA) == (accepts || i == NEPTUNE));
-        CHECK(unit_accepts_food(resident_unit(i),SALTY_BANANA) == (accepts || i == NEPTUNE));
+        CHECK(!!preference_weight(i,SALTY_BANANA) == shake);
+        CHECK(unit_accepts_food(resident_unit(i),SALTY_BANANA) == shake);
     }
     CHECK(!wish_food(BANANA_ICE) && !recipe_drink(SEA_SALT) && recipe_drink(SALTY_BANANA));
     // Both residents roll on the same tick. One spare scoop or shake may

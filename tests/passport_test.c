@@ -4,6 +4,7 @@
 #include "core/demand.h"
 #include "core/level.h"
 #include "core/selling.h"
+#include "pots.h"
 
 #include <limits.h>
 #include <stdio.h>
@@ -2406,7 +2407,7 @@ static void move_and_flip_pot(int number, Cell to)
     int lot = pot_lot(number-1), index = day_lot_index(d,lot);
     Cell old = d->lots[lot];
     CityId address = city_at(game.city,old);
-    uint64_t flips = d->extra_pot_flips;
+    uint64_t flips = late_pots(d->pot_flips);
     editor_action(&game,(Action){ACT_MOVE,index});
     game.preview = (Object){FLOWER_POT,to.x,to.y};
     game.pinned = true;
@@ -2414,10 +2415,10 @@ static void move_and_flip_pot(int number, Cell to)
     press(800,630,ACT_CONFIRM);
     CHECK(address && city_at(game.city,to) == address && !city_at(game.city,old));
     CHECK(pot_number(&game,index) == number && day_pot_at(d,to) == number-1 && day_valid(d));
-    if (lot >= FIRST_EXTRA_POT) {
+    if (number > POT_COUNT+CITY_POT_STEP) {
         uint64_t bit = UINT64_C(1) << (number-13);
-        CHECK(d->extra_pot_seams == (to.x == -1 && to.y == -1 ? bit : 0));
-        CHECK(d->extra_pot_flips == (flips ^ bit));
+        CHECK(late_pots(d->pot_seams) == (to.x == -1 && to.y == -1 ? bit : 0));
+        CHECK(late_pots(d->pot_flips) == (flips ^ bit));
     }
 }
 
@@ -2522,10 +2523,10 @@ static void full_city_pots(int pots)
     CHECK(day_lot_facing(d,lot) == 1 && k->jobs[slot].ticks == 300*SIM_HZ && !k->coins);
     if (pots >= 36) {
         CityId address = city_at(game.city,(Cell){-1,-1});
-        uint64_t flips = d->extra_pot_flips;
+        PlotMask flips = d->pot_flips;
         reload_expansion(pots == 36 ? "BBCT" : pots == 42 ? "BBCV" : "BBCX");
         CHECK(address && city_at(game.city,(Cell){-1,-1}) == address);
-        CHECK(d->extra_pot_seams == (UINT64_C(1) << (pots-13)) && d->extra_pot_flips == flips);
+        CHECK(late_pots(d->pot_seams) == (UINT64_C(1) << (pots-13)) && plot_mask_equal(d->pot_flips,flips));
         CHECK(day_pot_at(d,(Cell){-1,-1}) == pots-1 && day_lot_facing(d,lot) == 1);
         CHECK(k->jobs[slot].food == SEA_FLOWER && k->jobs[slot].ticks == 300*SIM_HZ);
     }

@@ -283,7 +283,7 @@ static void reject(const uint8_t *data, size_t size)
 
 static void malformed(void)
 {
-    enum { HEADER = 44, LAYOUT = HEADER+DAY_SAVE_BYTES, LIGHT_X = HEADER+1285+4 };
+    enum { HEADER = 44, BBED_SIZE = 6619, LAYOUT = HEADER+BBED_SIZE, LIGHT_X = HEADER+1285+4 };
     uint8_t original[20000], changed[sizeof original];
     FILE *f = fopen(path,"rb");
     CHECK(f);
@@ -313,7 +313,7 @@ static void malformed(void)
     for (size_t i = 0; i < sizeof faults/sizeof *faults; ++i) {
         memcpy(changed,original,size);
         put32(changed+faults[i].offset,faults[i].value);
-        sign(changed+HEADER,DAY_SAVE_BYTES);
+        sign(changed+HEADER,BBED_SIZE);
         sign(changed,size);
         reject(changed,size);
     }

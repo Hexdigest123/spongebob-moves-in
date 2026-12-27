@@ -185,7 +185,7 @@ static void check_same(const FirstDay *a, const FirstDay *b)
     }
     CHECK(a->opening_flips == b->opening_flips && a->lot_flips == b->lot_flips);
     CHECK(a->opening_backs == b->opening_backs && a->lot_backs == b->lot_backs);
-    CHECK(a->extra_pot_seams == b->extra_pot_seams && a->extra_pot_flips == b->extra_pot_flips);
+    CHECK(plot_mask_equal(a->pot_seams,b->pot_seams) && plot_mask_equal(a->pot_flips,b->pot_flips));
     CHECK(a->light_flips == b->light_flips);
     CHECK(!memcmp(a->paving, b->paving, ROAD_BYTES));
     for (int i = 0; i < COOLDOWN_COUNT; ++i)

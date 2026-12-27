@@ -15,7 +15,8 @@ static const struct { float stroll_seconds; int return_ticks; } pace[RESIDENT_CO
     [LARRY] = {.74f,20}, [PUFF] = {.88f,24},
     [BOT_RED] = {.75f,20}, [BOT_GREEN] = {.70f,19}, [BOT_BLUE] = {.80f,22},
     [OFFICER_TALL] = {.72f,19}, [OFFICER_SHORT] = {.81f,22}, [NEPTUNE] = {.83f,22},
-    [PEARL] = {.8f,21}, [GENE] = {.84f,23}, [MAN_RAY] = {.76f,20}
+    [PEARL] = {.8f,21}, [GENE] = {.84f,23}, [MAN_RAY] = {.76f,20},
+    [FRANK] = {.85f,23}, [MARTHA] = {.76f,20}, [TOMMY] = {.78f,21}
 };
 
 typedef struct { Object house; int facing; } Destination;
@@ -813,6 +814,9 @@ static Vector2 door_offset(int kind)
     case TREEDOME: return threshold(kind,592,494,557,478);
     case JUDY_HOME: return threshold(kind,202,462,120,410); // Top stair, like Dave's 2×1 home.
     case HARRY_HOME: return threshold(kind,231,496,122,474);
+    case FRANK_HOME: return threshold(kind,300,458,204,394);
+    case MARTHA_HOME: return threshold(kind,202,462,120,410);
+    case TOMMY_HOME: return threshold(kind,311,530,238,491);
     case CIVILIAN_HOME: return threshold(kind,245,401,172,365);
     case CIVILIAN_TOWER: return threshold(kind,202,462,119,404);
     case CIVILIAN_BEND: return threshold(kind,231,496,122,474);

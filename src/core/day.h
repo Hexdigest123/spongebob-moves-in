@@ -8,9 +8,10 @@
 
 typedef enum { KRABS, SPONGEBOB, DAVE, PATRICK, SQUIDWARD, SANDY, JUDY, HARRY, PLANKTON, LARRY,
                PUFF, BOT_RED, BOT_GREEN, BOT_BLUE, OFFICER_TALL, OFFICER_SHORT, NEPTUNE, PEARL,
-               GENE, MAN_RAY, RESIDENT_COUNT } Resident;
+               GENE, MAN_RAY, FRANK, MARTHA, TOMMY, RESIDENT_COUNT } Resident;
 static inline bool is_bot(int who) { return who >= BOT_RED && who <= BOT_BLUE; }
 static inline bool is_officer(int who) { return who == OFFICER_TALL || who == OFFICER_SHORT; }
+static inline bool is_household(int who) { return who >= FRANK && who <= TOMMY; }
 typedef enum {
     PINEAPPLE_LOT, DAVE_LOT, BAKERY_LOT, PATRICK_LOT, SQUIDWARD_LOT, NET_LOT,
     FIELDS_LOT, SANDY_LOT, JUDY_LOT, HARRY_LOT, MARKET_LOT, JUICE_LOT,
@@ -20,7 +21,7 @@ typedef enum {
     CINEMA_LOT, CHUM_LOT, GYM_LOT, SCHOOL_LOT, PUFF_LOT, MUSEUM_LOT, CHUMINATOR_LOT,
     WORKSHOP_LOT, POLICE_LOT, KELPSHAKE_LOT, TICKI_LOT, ICE_CREAM_LOT,
     FLOWER_LOT, PERFUME_LOT, FIRST_POT, LAST_POT = FIRST_POT + POT_COUNT - 1, ANCHOR_LOT,
-    JAIL_LOT, FIRST_CITY_POT, FIRST_EXTRA_POT = FIRST_CITY_POT + CITY_POT_STEP,
+    JAIL_LOT, FRANK_LOT, MARTHA_LOT, TOMMY_LOT, FIRST_CITY_POT,
     LAST_CITY_POT = FIRST_CITY_POT + CITY_POTS - 1, LOT_COUNT
 } Lot;
 enum { PLOT_OFFER = LOT_COUNT, STORY_EXTRA_PLOTS = PLOT_COUNT - START_PLOTS,
@@ -103,6 +104,10 @@ enum { MOVIE_TICKS = 45*60*SIM_HZ, MARS_TICKS = 30*60*SIM_HZ, CINEMA_PRICE = 160
 enum { GENE_RENT_TICKS = 28800*SIM_HZ, GENE_JOB_TICKS = 60*60*SIM_HZ };
 enum { JAIL_LEVEL = 18, JAIL_PRICE = 12000, MAN_RAY_RENT_TICKS = 86400*SIM_HZ,
        MAN_RAY_JOB_TICKS = 60*60*SIM_HZ };
+// Each household waits for the one before it, starting with Harry's.
+enum { FRANK_LEVEL = 8, FRANK_PRICE = 800, FRANK_RENT_TICKS = 21600*SIM_HZ,
+       MARTHA_LEVEL = 9, MARTHA_PRICE = 1000, MARTHA_RENT_TICKS = 28800*SIM_HZ,
+       TOMMY_LEVEL = 11, TOMMY_PRICE = 1200, TOMMY_RENT_TICKS = 43200*SIM_HZ };
 enum { DRUM_TICKS = 60*60*SIM_HZ };
 enum { CHUMINATOR_PRICE=500, LAB_TICKS=15*60*SIM_HZ, PARTS_LIMIT=20 };
 enum { WORKSHOP_PRICE=500, WORKSHOP_RENT_TICKS=21600*SIM_HZ, BOT_JOB_TICKS=60*60*SIM_HZ };
@@ -206,11 +211,11 @@ typedef struct {
     bool signed_layout; // Only the city extension can authorize outer Story placements.
     bool outer_campus; // Explicit 6x6 placement when only the old 3x3 fits the original map.
     // A set bit means the corresponding placed origin really is (-1,-1).
-    uint64_t seam_lots;
+    uint64_t seam_lots; // Lots before FIRST_CITY_POT only.
     PlotMask seam_plots;
-    // Pots 13+ have their own signed origins and two facings. These bits
-    // start at FIRST_EXTRA_POT and are reconstructed from the paid records.
-    uint64_t extra_pot_seams, extra_pot_flips;
+    // Paid pots have two facings. Both masks start at FIRST_CITY_POT and
+    // are reconstructed from the City records.
+    PlotMask pot_seams, pot_flips;
     unsigned char paving[ROAD_BYTES]; // XOR with starter roads, row-major, low bit first
     Cell lots[LOT_COUNT];  // (-1, -1) until placed or while stored
     int construction[LOT_COUNT]; // production ticks until open; the lot is already occupied
@@ -219,7 +224,7 @@ typedef struct {
     int builder; // Patrick: 0 free, -(lot+1) walking, +(lot+1) hammering
     BranchSites branch_sites; // Rebuilt from City construction records on load.
     int opening_flips;
-    uint64_t lot_flips; // bit per Lot, independent of live Town order
+    uint64_t lot_flips; // bit per Lot before FIRST_CITY_POT, independent of live Town order
     uint32_t stored_decor; // Owned, off-map lots retain their facing bits.
     uint32_t opening_backs; // high facing bits in the same order as flips
     uint64_t lot_backs;
@@ -287,6 +292,7 @@ typedef struct {
     int pearl_rent, pearl_line; // 1-based welcome line, zero once read or skipped.
     int gene_joined, gene_rent;
     int man_ray_rent;
+    int household_rent[3]; // Frank, Martha, Tommy
     int museum_visit, museum_done, museum_cooldown;
     uint32_t stamps; // Town Passport: bit 0 is level 11. Independent of level-up pay.
 } FirstDay;

@@ -82,7 +82,7 @@ static void speaker(Ui *ui, int who, float x, float y, float height)
 {
     Texture2D portrait = ui->art->people[who];
     // The full figures are packed into narrow textures, especially Squidward (64x256).
-    float aspect = who == DAVE || who == JUDY || who == HARRY || who == GENE ? .5f :
+    float aspect = who == DAVE || who == JUDY || who == HARRY || who == GENE || is_household(who) ? .5f :
                    who == SANDY || who == LARRY ? .97f : who == SQUIDWARD ? .43f : who == PATRICK ? .84f : .8f;
     float width = height * aspect;
     DrawTexturePro(portrait,(Rectangle){0,0,portrait.width,portrait.height},
@@ -570,7 +570,7 @@ static void quest_row(Ui *ui, int index, int chain)
                 action = (Action){ACT_RESIDENT,q->subject};
             } else if (q->subject == SANDY) {
                 label = "Build Treedome";
-                action = (Action){ACT_BUILD,0};
+                action = (Action){ACT_BUILD,HOMES_PAGE};
             }
             break;
         }

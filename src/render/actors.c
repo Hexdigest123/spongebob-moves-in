@@ -12,9 +12,9 @@
 
 enum { CELL = 144, BASE = 120, SS = 3, COLS = 4, SIDE = CELL*SS };
 // The karate, cookoff and allowance panels are mutually exclusive. Share
-// their paired preview cells so 20 residents still fit in seven rows.
+// their paired preview cells so 23 residents fit in eight rows.
 enum { PEARL_RIGHT = GARY_SLOT+1, SHEET_CELLS };
-_Static_assert(SHEET_CELLS <= 7*COLS, "Review cast sheet layout before allocating another row");
+_Static_assert(SHEET_CELLS <= 8*COLS, "Review cast sheet layout before allocating another row");
 static int sheet_cell(int slot)
 {
     if (slot == CHEF_SPONGE || slot == ALLOWANCE_PEARL) return PREVIEW_SANDY;
@@ -50,7 +50,10 @@ static const struct {
     [NEPTUNE] = {"neptune", 98, 8.25f, -.25f, 25},
     [PEARL]   = {"pearl",   93, 10.4f, -.04f, 19},
     [GENE]    = {"gene",    80, 11.5f, -.05f, 25},
-    [MAN_RAY] = {"manray", 94*MAN_RAY_STAGE, 10.4f*MAN_RAY_STAGE, 0, 17}
+    [MAN_RAY] = {"manray", 94*MAN_RAY_STAGE, 10.4f*MAN_RAY_STAGE, 0, 17},
+    [FRANK]   = {"frank",   78, 12.6f,  .02f, 21},
+    [MARTHA]  = {"judy",    75, 11.5f,  .02f, 25}, // Same body, her own skin.
+    [TOMMY]   = {"tommy",   75, 12.1f,  .02f, 23}
 };
 
 static const char *const cutout =
@@ -77,8 +80,12 @@ static const char *const resolve =
 enum { RAY_GLOVE = 15, RAY_MOUTH = 48, KING_MOUTH = 78, KING_HAND = 64, BOB_MOUTH = 8, BOB_LEFT = 32, BOB_RIGHT = 89,
        STAR_RIGHT = 34, STAR_LEFT = 40,
        BOB_CROWN = 112, BOB_CROWN_SIDE = 110, BOB_HEM = 114,
-       STAR_KNEE = 41, STAR_SHIN = 52, DAVE_FIN = 450, JUDY_FIN = 200, PUFF_FIN = 1010,
+       STAR_KNEE = 41, STAR_SHIN = 52, PUFF_FIN = 1010,
        LARRY_LEFT_CLAW = 120, LARRY_CLAW = 125, SANDY_LEFT = 40, SANDY_RIGHT = 88 };
+// Tips of the near fins on the plain fish, zero for everyone else.
+static const int fins[RESIDENT_COUNT] = {
+    [DAVE] = 450, [JUDY] = 200, [FRANK] = 244, [MARTHA] = 200, [TOMMY] = 450
+};
 
 static bool socket(const RigData *r, int index, const char *bone)
 {
@@ -158,8 +165,8 @@ bool cast_init(Cast *cast)
             ok = ok && rig_joint(r,"BN_SHOULDER_R") >= 0 &&
                  socket(r,STAR_RIGHT,"BN_ELBOW_R") && socket(r,STAR_LEFT,"BN_ELBOW_L") &&
                  socket(r,STAR_KNEE,"BN_KNEE_L") && socket(r,STAR_SHIN,"BN_KNEE_R");
-        if (i == DAVE || i == JUDY)
-            ok = ok && socket(r,i == DAVE ? DAVE_FIN : JUDY_FIN,"BN_SHOULDER_L") && rig_joint(r,"BN_HIP") >= 0;
+        if (fins[i])
+            ok = ok && socket(r,fins[i],"BN_SHOULDER_L") && rig_joint(r,"BN_HIP") >= 0;
         if (!ok) {
             TraceLog(LOG_WARNING,"Missing or invalid resident model: %s",path);
             return false;
@@ -835,7 +842,7 @@ static GiftProp receive(const RigData *r, RigMatrix *pose, int who, float f, boo
     int shoulder = rig_joint(r,bob || puff ? "BN_SHOULDER_R" : "BN_SHOULDER_L");
     RigMatrix *upper = &pose[shoulder];
     Vector2 root = pivot(upper);
-    int tip = bob ? BOB_RIGHT : puff ? PUFF_FIN : who == DAVE ? DAVE_FIN : JUDY_FIN;
+    int tip = bob ? BOB_RIGHT : puff ? PUFF_FIN : fins[who];
     Vector3 v = vertex(&r->points[tip],pose);
     if (bob) {
         for (int i = 1; i < 4; ++i) {
@@ -1160,7 +1167,7 @@ static void render_slot(const Art *art, const Game *g, int slot)
         cast->gift[who] = receive(r,pose,who,gift_frame(g,who),g->receiving[who].food == CAPSIZE);
     bool carrying = (who == DAVE || who == JUDY) && (slot == PREVIEW_JOB ||
                     (g->day.work[who].phase == WORK_OUTSIDE && !reacting(g,who)));
-    int fin = who == DAVE ? DAVE_FIN : JUDY_FIN;
+    int fin = fins[who];
     if (carrying) carry(g,who,r,pose,fin);
     float scale = cast_info[who].scale, floor = cast_info[who].floor;
     // The low marching stance leaves room for a full 52 px silhouette.
@@ -1223,7 +1230,7 @@ static void render_slot(const Art *art, const Game *g, int slot)
         points[i] = (Vector3){x+scale*SS*width*p.x,y-scale*SS*(p.y-floor),-.5f+.09f*p.z};
     }
     if (carrying && who == JUDY) cradle(r,points,pose,x,y,who,fin,25);
-    if (receiving && (who == JUDY || who == DAVE)) {
+    if (receiving && fins[who]) {
         float f = gift_frame(g,who);
         cradle(r,points,pose,x,y,who,fin,26*(ease(f,0,10)-ease(f,77,GIFT_TICKS)));
     }

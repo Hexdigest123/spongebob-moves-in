@@ -159,7 +159,10 @@ static const char *const people_paths[RESIDENT_COUNT] = {
     [NEPTUNE] = "characters/king-neptune/obb/portraits/Portrait_Neptune.png",
     [PEARL] = "characters/pearl/obb/portraits/Portrait_PearlKrabs.png",
     [GENE] = "characters/gene/obb/portraits/Portrait_GeneScallops.png",
-    [MAN_RAY] = "characters/man-ray/obb/portraits/Portrait_ManRay.png"
+    [MAN_RAY] = "characters/man-ray/obb/portraits/Portrait_ManRay.png",
+    [FRANK] = "characters/frank/obb/portraits/Portrait_Frank.png",
+    [MARTHA] = "characters/martha/obb/portraits/Portrait_Martha.png",
+    [TOMMY] = "characters/tommy/obb/portraits/Portrait_Tommy.png"
 };
 
 enum { SHEET_COLUMNS = SQUIDWARD + 1 };
@@ -375,7 +378,10 @@ static void load_rear_views(Art *art, LoadReport *report)
         {CIVILIAN_TOWER,"desktop/civilian-tower-rear.png"},
         {CIVILIAN_BEND,"desktop/civilian-bend-rear.png"},
         {CIVILIAN_TERRACE,"desktop/civilian-terrace-rear.png"},
-        {CIVILIAN_PIER,"desktop/civilian-pier-rear.png"}
+        {CIVILIAN_PIER,"desktop/civilian-pier-rear.png"},
+        {FRANK_HOME,"desktop/frank-house-rear.png"},
+        {MARTHA_HOME,"desktop/martha-house-rear.png"},
+        {TOMMY_HOME,"desktop/tommy-house-rear.png"}
     };
     for (int i = 0; i < 36+(int)(sizeof extra/sizeof *extra); ++i) {
         bool separate = i >= 36;
@@ -477,7 +483,7 @@ static void load_expressions(Art *art, LoadReport *report)
         for (int j = 0; j < FACE_COUNT-1; ++j) {
             const char *face = face_paths[i][j];
             if (face) load_texture(&art->expressions[i][j],NULL,face,false,report);
-            else art->expressions[i][j] = art->people[i]; // Harry has one full figure.
+            else art->expressions[i][j] = art->people[i]; // Harry, for one, has a single full figure.
         }
     }
 }
@@ -548,7 +554,10 @@ static void load_cast(Art *art, LoadReport *report)
         [NEPTUNE] = "characters/king-neptune/obb/parts/KingNeptune_Body.png",
         [PEARL] = "characters/pearl/obb/parts/PearlKrabs_S.png",
         [GENE] = "characters/gene/obb/parts/GeneScallops_Body.png",
-        [MAN_RAY] = "characters/man-ray/obb/parts/ManRay_Body.png"
+        [MAN_RAY] = "characters/man-ray/obb/parts/ManRay_Body.png",
+        [FRANK] = "shared/obb/shared-models/Blue_Male_Minnow.png",
+        [MARTHA] = "shared/obb/shared-models/Green_Female_Average.png",
+        [TOMMY] = "shared/obb/shared-models/Turquoise_Male_Average.png"
     };
     Cast *cast = art->cast = calloc(1,sizeof *cast);
     if (!cast || !cast_init(cast)) {

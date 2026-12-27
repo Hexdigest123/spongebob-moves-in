@@ -59,7 +59,8 @@ static void place(Game *g, int kind)
     CHECK(false);
 }
 
-// Extend passport_test's 17-resident town with Pearl, Gene and Man Ray.
+// Extend passport_test's 17-resident town with Pearl, Gene, Man Ray and the
+// three households that follow Harry's.
 static void expand(Game *g)
 {
     FirstDay *d = &g->day;
@@ -72,7 +73,7 @@ static void expand(Game *g)
     const int sites[] = {BOATING_SCHOOL,PUFF_HOME,MUSEUM,MARKET,JUICE_BAR,APPLE_TREE,LEMON_TREE,
                          LIME_TREE,ICE_CREAM,FLOWER_SHOP,FLOWER_POT,PERFUME_SHOP,JUDY_HOME,
                          HARRY_HOME,TREEDOME,POLICE_STATION,CHUM_BUCKET,CHUMINATOR,GOO_SIGN,
-                         ANCHOR_HOME,CINEMA,JAIL};
+                         ANCHOR_HOME,CINEMA,JAIL,FRANK_HOME,MARTHA_HOME,TOMMY_HOME};
     for (size_t i = 0; i < sizeof sites/sizeof sites[0]; ++i) place(g,sites[i]);
     d->chum_made = d->chum_served = d->wishes[PLANKTON].served = 1;
     d->lab_done = d->work_done[PLANKTON] = d->larry_met = 1;
@@ -94,7 +95,7 @@ static void setup(bool full, bool fast)
     CHECK(day_build(d,&g->town,(Object){DAVE_HOME,24,13}) && day_deliver(d,DAVE,0,NULL));
     CHECK(day_build(d,&g->town,(Object){BAKERY,20,9}));
     if (full) expand(g);
-    CHECK(day_valid(d) && day_population(d) == (full ? 20 : 3));
+    CHECK(day_valid(d) && day_population(d) == (full ? RESIDENT_COUNT : 3));
     CHECK(day_expansions(d) == (full ? 12 : 0));
     story_neighbors(g);
     if (fast) editor_action(g,(Action){ACT_SPEED,0});
@@ -325,7 +326,7 @@ static void timings(int view)
 static void replay(bool full, bool fast, bool benchmark)
 {
     printf("%s Story, %dx, %d ticks per view\n",
-           full ? "16 parcels/20 residents" : "4 parcels/3 residents",fast ? 20 : 1,TICKS);
+           full ? "16 parcels/23 residents" : "4 parcels/3 residents",fast ? 20 : 1,TICKS);
     for (int run = 0; run < (benchmark ? RUNS : 1); ++run) {
         setup(full,fast);
         unsigned refreshed[VIEWS] = {0};
@@ -452,7 +453,7 @@ static void neighborhood(bool fast)
         // returns ten production seconds before every rent comes due.
         for (size_t i = 0; i < city_home_count(g->city); ++i) g->city->homes[i].rent = HOUSE_RENT;
         city_houses_away(g->city,HOUSE_RENT-10*SIM_HZ,false);
-        CHECK(city_occupied_homes(g->city) == 36 && day_population(&g->day) == 20);
+        CHECK(city_occupied_homes(g->city) == 36 && day_population(&g->day) == RESIDENT_COUNT);
         story_layout_changed(g,CIVILIAN_HOME);
         if (v == DISTANT) {
             g->house_follow = city_home(g->city,30)->id;
@@ -485,7 +486,8 @@ static void neighborhood(bool fast)
     }
     for (int v = 0; v < VIEWS; ++v) {
         Game *g = &game[v];
-        CHECK(day_population(&g->day) == 20 && city_occupied_homes(g->city) == 36 && city_served(g->city) == 1);
+        CHECK(day_population(&g->day) == RESIDENT_COUNT && city_occupied_homes(g->city) == 36 &&
+              city_served(g->city) == 1);
         CHECK(day_valid(&g->day) && city_validate_layout(g->city,&g->town));
         city_free(g->city);
         g->city = NULL;
@@ -687,7 +689,8 @@ static void busy_streets(Game *g, int width, int homes)
     int *rent[] = {&d->rent,&d->dave_rent,&d->patrick_rent,&d->squidward_rent,
                    &d->new_rent[0],&d->new_rent[1],&d->new_rent[2],&d->larry_rent,&d->puff_rent,
                    &d->workshop_rent,&d->police_rent[0],&d->police_rent[1],&d->neptune_rent,
-                   &d->pearl_rent,&d->gene_rent,&d->man_ray_rent};
+                   &d->pearl_rent,&d->gene_rent,&d->man_ray_rent,
+                   &d->household_rent[0],&d->household_rent[1],&d->household_rent[2]};
     for (size_t i = 0; i < sizeof rent/sizeof *rent; ++i) *rent[i] = production_ticks(SYNC,g->fast);
     for (int i = 0; i < RESIDENT_COUNT; ++i) {
         CHECK(day_timed_wish(d,i));

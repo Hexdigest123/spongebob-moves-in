@@ -40,7 +40,7 @@ static void reload(void)
     CHECK(!memcmp(restored.construction,before.construction,sizeof before.construction));
     CHECK(!memcmp(restored.gifts,before.gifts,sizeof before.gifts));
     CHECK(restored.lot_flips == before.lot_flips && restored.lot_backs == before.lot_backs);
-    CHECK(!restored.extra_pot_seams && !restored.extra_pot_flips);
+    CHECK(!plot_mask_any(restored.pot_seams) && !plot_mask_any(restored.pot_flips));
     CHECK(!memcmp(restored.upgrades,before.upgrades,sizeof before.upgrades));
     CHECK(!memcmp(restored.boost,before.boost,sizeof before.boost));
     game.day = restored;

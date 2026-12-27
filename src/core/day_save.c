@@ -120,6 +120,12 @@
  * BBED (6619 bytes) appends Jail x, y, low facing bit and construction
  * at 6559 (rear in BBDQ), Man Ray's rent at 6575 and nine BBDR fields
  * at 6579. His work uses live ticks. FNV-1a follows at 6615.
+ * BBEE (6791 bytes) starts with the first household after Harry. It
+ * appends Frank, Martha and Tommy at 6615, 6671 and 6727: x, y, facing
+ * (0-3, never in BBDQ), construction, rent and nine BBDR fields. Work
+ * uses live ticks. An absent home has the origin (-1,-1), its first wish
+ * and full rent. Bits 0-2 at 6783 mark homes that really stand at (-1,-1),
+ * which only a City with signed land can have. FNV-1a follows at 6787.
  * Besides -1 sentinels, visits and the builder can be negative.
  * Embedded in BBC3, Story object origins are signed 32-bit cells. */
 enum { LEGACY_FOODS = 8, LEGACY_JOBS = 24, BBD6_FOODS = 11, BBD6_JOBS = 25,
@@ -158,7 +164,8 @@ _Static_assert(TOAST == 8 && JELLIED_TOAST == 9 && JELLY_PATTY == 10 &&
                CHUMINATOR_LOT == 36 && WORKSHOP_LOT == 37 && POLICE_LOT == 38 &&
                KELPSHAKE_LOT == 39 && TICKI_LOT == 40 && ICE_CREAM_LOT == 41 &&
                FLOWER_LOT == 42 && PERFUME_LOT == 43 && FIRST_POT == 44 && LAST_POT == 49 &&
-               ANCHOR_LOT == 50 && JAIL_LOT == 51 && FIRST_CITY_POT == 52 &&
+               ANCHOR_LOT == 50 && JAIL_LOT == 51 &&
+               FRANK_LOT == 52 && MARTHA_LOT == 53 && TOMMY_LOT == 54 && FIRST_CITY_POT == 55 &&
                MEADOW == 0 && LAGOON == 1 && TICKI == 2 && DESTINATION_COUNT == 3 && DEST_LIMIT == 32 &&
                SITE_NONE == 0 && SITE_BUBBLES == 13 && SITE_COUNT == 19 &&
                TIKI_HOME == 0 && TIKI_RETURN == 5 && TIKI_COUNT == 14 &&
@@ -171,16 +178,19 @@ _Static_assert(TOAST == 8 && JELLIED_TOAST == 9 && JELLY_PATTY == 10 &&
                DAVE == 2 && PLANKTON == 8 && LARRY == 9 && PUFF == 10 &&
                BOT_RED == 11 && BOT_GREEN == 12 && BOT_BLUE == 13 &&
                OFFICER_TALL == 14 && OFFICER_SHORT == 15 && NEPTUNE == 16 && PEARL == 17 &&
-               GENE == 18 && MAN_RAY == 19 && RESIDENT_COUNT == 20 &&
+               GENE == 18 && MAN_RAY == 19 &&
+               FRANK == 20 && MARTHA == 21 && TOMMY == 22 && RESIDENT_COUNT == 23 &&
                BEACH_NONE == 0 && LIFEGUARD == 1 && CONTEST == 2 &&
                CLASS_NONE == 0 && DRIVING == 1 && COMPLAINT == 2 && FIELD_TRIP == 3 && CLASS_COUNT == 4 &&
-               COOLDOWN_SPAR == 20 && COOLDOWN_FISH_SPONGEBOB == 21 &&
-               COOLDOWN_FISH_PATRICK == 22 && COOLDOWN_FISH_PAIR == 23 &&
-               COOLDOWN_FIELDS_SPONGEBOB == 24 && COOLDOWN_FIELDS_PATRICK == 25 &&
-               COOLDOWN_FIELDS_PAIR == 26 && COOLDOWN_COUNT == 27 &&
+               COOLDOWN_SPAR == 23 && COOLDOWN_FISH_SPONGEBOB == 24 &&
+               COOLDOWN_FISH_PATRICK == 25 && COOLDOWN_FISH_PAIR == 26 &&
+               COOLDOWN_FIELDS_SPONGEBOB == 27 && COOLDOWN_FIELDS_PATRICK == 28 &&
+               COOLDOWN_FIELDS_PAIR == 29 && COOLDOWN_COUNT == 30 &&
                DAY_OPENING == 6 && NAME_SIZE == 25 && TOWN_SIZE == 36 &&
                LIGHT_LIMIT == 24 && CLEAR_JOB_COUNT == 16 && KIND_COUNT <= 256,
                "Update the day save version and field counts");
+_Static_assert((int)SEAM_LOTS == JAIL_LOT+1 && (int)SEAM_LOTS == FRANK_LOT && (int)SEAM_POTS <= CITY_POTS,
+               "Preserve the stored lot mask");
 _Static_assert(UINT_MAX == UINT32_MAX, "Expected a 32-bit PRNG");
 enum { BBD1_FIELDS = 2 + LEGACY_FOODS + 2 * START_JOBS + 2 * 3 + 3 * 3 + 3,
        BBD2_FIELDS = BBD1_FIELDS + 2 * DAY_OPENING + 1,
@@ -270,7 +280,11 @@ enum { BBD1_FIELDS = 2 + LEGACY_FOODS + 2 * START_JOBS + 2 * 3 + 3 * 3 + 3,
        BBEC_FIELDS = 2 + RESIDENT_FIELDS,
        BBED_OFFSET = BBEC_OFFSET + BBEC_FIELDS * 4,
        BBED_FIELDS = 4 + 1 + RESIDENT_FIELDS,
-       SAVE_SIZE = BBED_OFFSET + BBED_FIELDS * 4 + 4 };
+       BBEE_OFFSET = BBED_OFFSET + BBED_FIELDS * 4,
+       BBEE_HOMES = TOMMY_LOT - FRANK_LOT + 1,
+       BBEE_FIELDS = BBEE_HOMES * (4 + 1 + RESIDENT_FIELDS),
+       BBEE_SEAMS = BBEE_OFFSET + BBEE_FIELDS * 4,
+       SAVE_SIZE = BBEE_SEAMS + 4 + 4 };
 _Static_assert(STORE_OFFSET + 4 == 993, "Preserve the BBD5 layout");
 _Static_assert(BBD7_OFFSET + 4 == 1061, "Preserve the BBD6 layout");
 _Static_assert(BBD8_OFFSET + 4 == 1673, "Preserve the BBD7 layout");
@@ -313,7 +327,9 @@ _Static_assert(BBE9_OFFSET + 4 == 6455, "Preserve the BBE8 layout");
 _Static_assert(BBEA_OFFSET + 4 == 6459, "Preserve the BBE9 layout");
 _Static_assert(BBEC_OFFSET + 4 == 6519, "Preserve the BBEA and BBEB layouts");
 _Static_assert(BBED_OFFSET + 4 == 6563, "Preserve the BBEC layout");
-_Static_assert(SAVE_SIZE == 6619 && (int)SAVE_SIZE == DAY_SAVE_BYTES, "Preserve the BBED layout");
+_Static_assert(BBEE_OFFSET + 4 == 6619, "Preserve the BBED layout");
+_Static_assert(BBEE_HOMES == 3 && BBEE_SEAMS == 6783, "Preserve the BBEE layout");
+_Static_assert(SAVE_SIZE == 6791 && (int)SAVE_SIZE == DAY_SAVE_BYTES, "Preserve the BBEE layout");
 _Static_assert((int)TRIP_LIMIT >= LOT_COUNT, "read_fields must accept every walking builder");
 
 static void fields(FirstDay *d, int **out)
@@ -1023,8 +1039,28 @@ static void bbed_fields(FirstDay *d, int *flip, int **out)
     resident_fields(d, MAN_RAY, out);
 }
 
+static void bbee_fields(FirstDay *d, int *facings, int **out)
+{
+    for (int i = 0; i < BBEE_HOMES; ++i) {
+        *out++ = &d->lots[FRANK_LOT + i].x;
+        *out++ = &d->lots[FRANK_LOT + i].y;
+        *out++ = &facings[i];
+        *out++ = &d->construction[FRANK_LOT + i];
+        *out++ = &d->household_rent[i];
+        out = resident_fields(d, FRANK + i, out);
+    }
+}
+
+static bool needs_bbee(const FirstDay *d)
+{
+    for (int lot = FRANK_LOT; lot <= TOMMY_LOT; ++lot)
+        if (day_placed(d, lot)) return true;
+    return false;
+}
+
 static int save_version(const FirstDay *d, int **extension)
 {
+    if (needs_bbee(d)) return 50;
     if (day_placed(d, JAIL_LOT)) return 49;
     if (d->gene_joined) return 48;
     if (needs_bbeb(d)) return 47;
@@ -1085,6 +1121,20 @@ static uint32_t get32(const uint8_t *p)
     for (int i = 0; i < 4; i++)
         value |= (uint32_t)p[i] << (8 * i);
     return value;
+}
+
+// Lots with a bit in the stored 64-bit masks.
+static uint64_t stored_lots(uint64_t lots)
+{
+    return lots & ((UINT64_C(1) << SEAM_LOTS) - 1);
+}
+
+uint64_t day_seam_word(const FirstDay *day)
+{
+    uint64_t word = stored_lots(day->seam_lots);
+    for (int i = 0; i < SEAM_POTS; ++i)
+        word |= (uint64_t)plot_mask_has(day->pot_seams, i) << (SEAM_LOTS + i);
+    return word;
 }
 
 // Only the five groups of Story origins can exceed the old negative range.
@@ -1209,7 +1259,8 @@ size_t day_encode(const FirstDay *day, uint8_t data[DAY_SAVE_BYTES])
     bbd7_fields(&snapshot, extension);
     int version = save_version(day, extension);
     if (!convert_job_timers(&snapshot, WRITE_TIMERS)) return 0;
-    if (version == 49) memcpy(data, "BBED", 4);
+    if (version == 50) memcpy(data, "BBEE", 4);
+    else if (version == 49) memcpy(data, "BBED", 4);
     else if (version == 48) memcpy(data, "BBEC", 4);
     else if (version == 47) memcpy(data, "BBEB", 4);
     else if (version == 46) memcpy(data, "BBEA", 4);
@@ -1373,9 +1424,10 @@ size_t day_encode(const FirstDay *day, uint8_t data[DAY_SAVE_BYTES])
         payload = BBDQ_OFFSET;
     }
     if (version >= 26) {
+        uint64_t backs = stored_lots(day->lot_backs);
         put32(data + BBDQ_OFFSET, day->opening_backs);
-        put32(data + BBDQ_OFFSET + 4, (uint32_t)day->lot_backs);
-        put32(data + BBDQ_OFFSET + 8, (uint32_t)(day->lot_backs >> 32));
+        put32(data + BBDQ_OFFSET + 4, (uint32_t)backs);
+        put32(data + BBDQ_OFFSET + 8, (uint32_t)(backs >> 32));
         for (int map = 0; map < BBDE_MAPS; ++map)
             put32(data + BBDQ_OFFSET + 12 + 4 * map, day->site_backs[map]);
         payload = BBDR_OFFSET;
@@ -1537,6 +1589,16 @@ size_t day_encode(const FirstDay *day, uint8_t data[DAY_SAVE_BYTES])
         bbed_fields(&snapshot, &flip, jail);
         for (int i = 0; i < BBED_FIELDS; ++i)
             put32(data + BBED_OFFSET + 4 * i, (uint32_t)*jail[i]);
+        payload = BBEE_OFFSET;
+    }
+    if (version >= 50) {
+        int facings[BBEE_HOMES], *homes[BBEE_FIELDS];
+        for (int i = 0; i < BBEE_HOMES; ++i)
+            facings[i] = day_lot_facing(day, FRANK_LOT + i);
+        bbee_fields(&snapshot, facings, homes);
+        for (int i = 0; i < BBEE_FIELDS; ++i)
+            put32(data + BBEE_OFFSET + 4 * i, (uint32_t)*homes[i]);
+        put32(data + BBEE_SEAMS, (uint32_t)(day->seam_lots >> FRANK_LOT));
         payload = SAVE_SIZE - 4;
     }
     put32(data + payload, checksum(data, payload));
@@ -1547,7 +1609,8 @@ bool day_write_locked(const FirstDay *day, const char *path, uint32_t *hash)
 {
     if (!day || day->city_plots || branch_sites_any(day->branch_sites) ||
         city_orchard(day) || day_placed(day,FIRST_CITY_POT) ||
-        day->extra_pot_seams || day->extra_pot_flips || day->outer_parcels || day->outer_cleared ||
+        plot_mask_any(day->pot_seams) || plot_mask_any(day->pot_flips) ||
+        day->outer_parcels || day->outer_cleared ||
         day->signed_layout || day->outer_campus || day->seam_lots || plot_mask_any(day->seam_plots) ||
         !path || !*path)
         return false;
@@ -1624,10 +1687,14 @@ bool day_decode_city(FirstDay *day, const uint8_t *data, size_t size, int outer_
     int paid_pots = layout ? layout->city_pots : 0;
     int orchard_count = layout ? layout->orchard_count : 0;
     if ((unsigned)paid_pots > CITY_POTS || (unsigned)orchard_count > TREE_LIMIT) return false;
+    // Only the first six paid pots have bits in the original lot mask.
+    int masked_pots = paid_pots < SEAM_POTS ? paid_pots : SEAM_POTS;
     if (layout && ((unsigned)layout->city_plots > CITY_PLOTS ||
+                   layout->seam_lots >> (SEAM_LOTS+masked_pots) ||
                    !plot_mask_fits(layout->seam_plots,STORY_EXTRA_PLOTS+layout->city_plots))) return false;
     int version;
-    if (!memcmp(data, "BBED", 4)) version = 49;
+    if (!memcmp(data, "BBEE", 4)) version = 50;
+    else if (!memcmp(data, "BBED", 4)) version = 49;
     else if (!memcmp(data, "BBEC", 4)) version = 48;
     else if (!memcmp(data, "BBEB", 4)) version = 47;
     else if (!memcmp(data, "BBEA", 4)) version = 46;
@@ -1691,7 +1758,8 @@ bool day_decode_city(FirstDay *day, const uint8_t *data, size_t size, int outer_
     if (version == 45) payload = BBEA_OFFSET;
     if (version == 46 || version == 47) payload = BBEC_OFFSET;
     if (version == 48) payload = BBED_OFFSET;
-    if (version == 49) payload = SAVE_SIZE - 4;
+    if (version == 49) payload = BBEE_OFFSET;
+    if (version == 50) payload = SAVE_SIZE - 4;
     if (size != (size_t)payload + 4 || get32(data + payload) != checksum(data, payload))
         return false;
 
@@ -1701,7 +1769,7 @@ bool day_decode_city(FirstDay *day, const uint8_t *data, size_t size, int outer_
     next.outer_cleared = outer_cleared;
     if (layout) {
         next.signed_layout = outer_parcels > 0;
-        next.seam_lots = layout->seam_lots;
+        next.seam_lots = stored_lots(layout->seam_lots);
         next.seam_plots = layout->seam_plots;
         next.outer_campus = layout->outer_campus;
         next.city_plots = layout->city_plots;
@@ -1869,7 +1937,8 @@ bool day_decode_city(FirstDay *day, const uint8_t *data, size_t size, int outer_
                          ((uint64_t)get32(data + BBDQ_OFFSET + 8) << 32);
         for (int map = 0; map < BBDE_MAPS; ++map)
             next.site_backs[map] = get32(data + BBDQ_OFFSET + 12 + 4 * map);
-        if (version == 26 && !needs_bbdq(&next)) return false;
+        if (next.lot_backs != stored_lots(next.lot_backs) ||
+            (version == 26 && !needs_bbdq(&next))) return false;
     }
     if (version >= 27) {
         int workshop_flip, *bots[BBDR_FIELDS];
@@ -2019,28 +2088,34 @@ bool day_decode_city(FirstDay *day, const uint8_t *data, size_t size, int outer_
             (version == 49 && !day_placed(&next, JAIL_LOT))) return false;
         next.lot_flips |= (uint64_t)flip << JAIL_LOT;
     }
-    // Only the first six paid pots have bits in the original lot masks.
-    int masked_pots = paid_pots < CITY_POT_STEP ? paid_pots : CITY_POT_STEP;
-    if (next.seam_lots >> (FIRST_CITY_POT+masked_pots) ||
-        (next.lot_flips | next.lot_backs) >> FIRST_EXTRA_POT) return false;
+    if (version >= 50) {
+        int facings[BBEE_HOMES], *homes[BBEE_FIELDS];
+        bbee_fields(&next, facings, homes);
+        uint32_t seams = get32(data + BBEE_SEAMS);
+        // Without signed land (-1,-1) always means that the home is absent.
+        if (!read_layout_fields(&next, data + BBEE_OFFSET, homes, BBEE_FIELDS) ||
+            seams >> BBEE_HOMES || (seams && !next.signed_layout)) return false;
+        next.seam_lots |= (uint64_t)seams << FRANK_LOT;
+        for (int i = 0; i < BBEE_HOMES; ++i) {
+            if ((unsigned)facings[i] > 3) return false;
+            next.lot_flips |= (uint64_t)(facings[i] & 1) << (FRANK_LOT + i);
+            next.lot_backs |= (uint64_t)(facings[i] >> 1) << (FRANK_LOT + i);
+        }
+        if (!needs_bbee(&next)) return false;
+    }
     for (int i = 0; i < paid_pots; ++i) {
         int lot = FIRST_CITY_POT+i;
         int flip = layout->pots[i].flipped;
         if ((unsigned)flip > 1) return false;
         Cell at = layout->pots[i].at;
         next.lots[lot] = at;
-        if (lot < FIRST_EXTRA_POT) {
-            next.lot_flips |= (uint64_t)flip << lot;
-        } else {
-            // BBCN onward stores one record per purchase. Its presence makes the
-            // sentinel a real origin only in a town with signed land.
-            uint64_t bit = UINT64_C(1) << (lot-FIRST_EXTRA_POT);
-            if (flip) next.extra_pot_flips |= bit;
-            if (at.x == -1 && at.y == -1) {
-                if (!next.signed_layout) return false;
-                next.extra_pot_seams |= bit;
-            }
-        }
+        // BBCN onward stores one record per purchase. Its presence makes the
+        // sentinel a real origin only in a town with signed land. The first
+        // six pots are older than that and need their bit in the lot mask.
+        bool seam = i < SEAM_POTS ? (layout->seam_lots >> (SEAM_LOTS+i)) & 1u : at.x == -1 && at.y == -1;
+        if (seam && !next.signed_layout) return false;
+        plot_mask_set(&next.pot_seams,i,seam);
+        plot_mask_set(&next.pot_flips,i,flip != 0);
         if (!day_placed(&next,lot)) return false;
         next.kitchen.jobs[job_slot(POTS,POT_COUNT+i)] = layout->pots[i].job;
     }
@@ -2053,7 +2128,7 @@ bool day_decode_city(FirstDay *day, const uint8_t *data, size_t size, int outer_
     // Standalone saves and earlier City formats must keep the original limit.
     if (city_orchard(&next) != (orchard_count > 0) ||
         (orchard_count && orchard_count != day_trees(&next,-1))) return false;
-    if (next.seam_lots || plot_mask_any(next.seam_plots) || next.extra_pot_seams) {
+    if (next.seam_lots || plot_mask_any(next.seam_plots) || plot_mask_any(next.pot_seams)) {
         // A mask cannot create a lot or plot missing from this image version.
         int *extension[BBD7_FIELDS];
         bbd7_fields(&next,extension);

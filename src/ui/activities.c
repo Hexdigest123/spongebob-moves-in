@@ -326,7 +326,8 @@ static void timer_at(Ui *ui, Rectangle box, Action act, int ticks, int total)
         int who = act.type == ACT_SCHOOL_PANEL ? PUFF : act.value;
         Texture2D person = ui->art->people[who];
         DrawTexturePro(person,(Rectangle){0,0,person.width,person.height},
-                       around(portrait,(who == GENE ? 18 : 29)*scale,36*scale),(Vector2){0},0,WHITE);
+                       around(portrait,(who == GENE || is_household(who) ? 18 : 29)*scale,36*scale),
+                       (Vector2){0},0,WHITE);
     }
     // The guest stroll, sign crossings and Squidward's recording run in real time.
     bool live = act.type == ACT_LAGOON_PANEL || (act.type == ACT_TIKI_PANEL &&
@@ -475,6 +476,9 @@ static Texture2D choice_icon(const Ui *ui, Action act)
     case PUFF: return art->objects[PUFF_HOME];
     case GENE: return art->objects[CINEMA];
     case MAN_RAY: return art->objects[JAIL];
+    case FRANK: return art->objects[FRANK_HOME];
+    case MARTHA: return art->objects[MARTHA_HOME];
+    case TOMMY: return art->objects[TOMMY_HOME];
     default: return art->ui[UI_XP];
     }
 }
