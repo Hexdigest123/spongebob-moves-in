@@ -861,10 +861,19 @@ static void far_out(void)
             const float a = 4.5f+k*9, d = k%3*4+.5f;
             game.city->boardwalk = BOARDWALK_COLUMN;
             look(a,d,zoom);
+            Sight here;
+            CHECK(in_sight(boardwalk_state(&game).left,game.camera,&here));
             Image near = shot(draw_strip,DARKGRAY);
             for (int i = 0; i < 2; ++i) {
                 game.city->boardwalk = far[i].column;
                 look(a,d,zoom);
+                Sight there;
+                CHECK(in_sight(boardwalk_state(&game).left,game.camera,&there));
+                for (int j = 0; j <= STRIP_LONG; ++j) {
+                    Vector2 corner = {j,STRIP_DEEP-TUCK};
+                    Vector2 p = spot(&here,corner), q = spot(&there,corner);
+                    CHECK(p.x == q.x && p.y == q.y);
+                }
                 Image image = shot(draw_strip,DARKGRAY);
                 // A few pixels sit exactly on a sample edge and may round either way.
                 CHECK(compare(near,image,far[i].allowed).over <= 10);

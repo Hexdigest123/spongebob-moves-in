@@ -2194,6 +2194,9 @@ the whole bank before starting the next. `tests/boardwalk_render_test.c`
 checks the covered texels and fractional pans; `tests/rides_render_test.c`
 checks the entire paused town and each ride sheet separately, including
 motion after resuming and exact restoration of the earlier tick.
+`ground_basis` in `src/render/landscape.c` uses the camera's center cell
+for both nearby and distant ground. `far_out` checks exact beam coordinates
+as well as the pictures at all six zoom levels.
 
 | What to find | Path | Context |
 |---|---|---|

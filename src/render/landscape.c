@@ -231,13 +231,10 @@ static void ripple(Vector2 p, float radius, float bend)
 
 Basis ground_basis(TownCamera camera, Cell center)
 {
-    Basis b = {0};
-    // Keep the original vertex arithmetic anywhere the old grid is visible.
-    if (center.x < -128 || center.x > TOWN_SIZE+128 ||
-        center.y < -128 || center.y > TOWN_SIZE+128) {
-        b.offset = center;
-        b.origin = cell_screen(camera,center.x,center.y);
-    } else b.origin = cell_screen(camera, 0.0f, 0.0f);
+    // Use the same local origin near town as far away. At 80% zoom the
+    // rounding of the old absolute grid could move a texture sample across
+    // an edge when two otherwise identical views were a few parcels apart.
+    Basis b = {.offset=center, .origin=cell_screen(camera,center.x,center.y)};
     // Project the basis itself: subtracting two rounded screen points
     // accumulated a small camera-dependent drift across a row at 80%.
     float z = zoom_scale(camera.zoom);
