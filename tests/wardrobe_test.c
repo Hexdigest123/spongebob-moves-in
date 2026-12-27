@@ -117,7 +117,8 @@ static void close_wardrobe(void)
 static void live(int ticks)
 {
     for (int i = 0; i < ticks; ++i) {
-        if (game.discovery_ticks > 0 && game.panel == NO_PANEL && game.tool == BROWSE) --game.discovery_ticks;
+        if (game.discovery_ticks > 0 && game.panel == NO_PANEL && game.tool == BROWSE && game.drag_food < 0)
+            --game.discovery_ticks;
         walk_step(&game,1);
         day_advance(day,1,game.fast);
         game.cue = CUE_NONE;

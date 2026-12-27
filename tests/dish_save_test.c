@@ -2,10 +2,16 @@
  * The older image around it, and every town without such a dish, stays as it was. */
 #include "dish_town.h"
 #include "core/dishes.h"
+#include "core/elapsed.h"
 #include "core/outfits.h"
 #include "core/preferences.h"
+#include "core/prizes.h"
 
+#include <limits.h>
 #include <string.h>
+
+// As in prizes_test.c, use test decorations until an event registers a kind.
+const bool prize_kinds[MAX_KINDS] = {[BENCH]=true, [MAILBOX]=true};
 
 enum { STORY_AT = 44, LIMIT = DAY_SAVE_BYTES+16384 };
 static const char path[] = "dish-save-test.town1";
@@ -183,6 +189,51 @@ static void cooking(void)
         CHECK(d.wishes[who].wait > meal_fullness(food) && d.wishes[who].wait <= meal_fullness(food)+3*SIM_HZ);
         d = reads_back(&d);
         CHECK(dish_learned(&d,food) && !dish_learn(&d,food));
+    }
+}
+
+// Stop one tick before both 24-hour recipes finish, reload, then come back
+// to full shelves. A blocked collection or payout must leave the town intact.
+static void long_recipes(void)
+{
+    const int foods[] = {TOMATO_BISQUE, KRABBY_KLONE};
+    for (int fast = 0; fast <= 1; ++fast) {
+        FirstDay d = dish_town();
+        d.saved_at = 1800000000LL*SIM_HZ;
+        d.saved_fast = fast;
+        int rate = fast ? 20 : 1;
+        for (int i = 0; i < 2; ++i) {
+            int food = foods[i], slot = job_slot(recipes[food].station,0);
+            CHECK(dish_learn(&d,food));
+            for (int j = 0; j < FOOD_COUNT; ++j) d.kitchen.stock[j] += recipes[food].needs[j];
+            CHECK(day_start(&d,slot,food) && d.kitchen.jobs[slot].ticks == 86400*SIM_HZ);
+            d.kitchen.stock[food] = day_stock_limit(&d,food);
+        }
+        d = reads_back(&d);
+        CHECK(d.saved_fast == fast);
+        day_elapsed(&d,d.saved_at+86400*SIM_HZ/rate-1);
+        d = reads_back(&d);
+        for (int i = 0; i < 2; ++i) {
+            int slot = job_slot(recipes[foods[i]].station,0);
+            CHECK(d.kitchen.jobs[slot].ticks == rate && !day_collect(&d,slot));
+        }
+        day_elapsed(&d,d.saved_at+1);
+        d = reads_back(&d);
+        for (int i = 0; i < 2; ++i) {
+            int food = foods[i], slot = job_slot(recipes[food].station,0), who = eater(food);
+            CHECK(d.kitchen.jobs[slot].food == food && !d.kitchen.jobs[slot].ticks);
+            d.wishes[who] = (Wish){food,0,1};
+            d.kitchen.coins = INT_MAX;
+            d = reads_back(&d);
+            FirstDay original = d;
+            CHECK(!day_collect(&d,slot) && !day_deliver(&d,who,1,NULL));
+            CHECK(!memcmp(&d,&original,sizeof d));
+            d.kitchen.coins -= meal_coins(food);
+            CHECK(day_deliver(&d,who,1,NULL) && d.kitchen.coins == INT_MAX);
+            d = reads_back(&d);
+            CHECK(day_collect(&d,slot) && !day_collect(&d,slot));
+            CHECK(d.kitchen.stock[food] == day_stock_limit(&d,food));
+        }
     }
 }
 
@@ -534,6 +585,83 @@ static void refused_city(const uint8_t *bad, size_t size)
     unchanged(bad,size);
 }
 
+// Corresponding Story and City files from wardrobe dc3cade, with the same
+// test prize table. The tuxedo can be earned elsewhere during the search.
+static void wardrobe(FirstDay *d)
+{
+    CHECK(day_tuxedo_start(d) && day_work_enter(d,SQUIDWARD));
+    for (int i = 0; i <= OUTFIT_NAVY; ++i)
+        CHECK(outfit_earn(d,i) && outfit_wear(d,outfit_defs[i].who,i));
+    CHECK(day_critic_start(d) && day_critic_arrive(d));
+    for (int i = 0; i < 256; ++i) CHECK(prize_win(d,i%2 ? BENCH : MAILBOX));
+    CHECK(!prize_win(d,BENCH) && day_valid(d));
+}
+
+static void all_parts(void)
+{
+    static uint8_t saved[LIMIT], bad[LIMIT], story[DAY_SAVE_BYTES];
+    FirstDay d = dish_town();
+    wardrobe(&d);
+    size_t size = day_encode(&d,story);
+    CHECK(size == 12119 && checksum(story,size) == 0x9630b263);
+
+    restart();
+    wardrobe(&day);
+    CHECK(city_slot_save(city,path));
+    size = read_file(saved);
+    CHECK(size == 14892 && checksum(saved,size) == 0x06dba515);
+    resume();
+    CHECK(city_slot_save(city,path));
+    unchanged(saved,size);
+    CHECK(dish_secret(&day,SAILORS_SURPRISE) && outfit_worn(&day,KRABS) == OUTFIT_NAVY);
+    for (int i = FIRST_DISH; i <= SAILORS_SURPRISE; ++i) CHECK(dish_learn(&day,i));
+    day.kitchen.stock[SEAWEED_SALAD] = 4;
+    day.wishes[LARRY] = (Wish){SEAWEED_SALAD,0,1};
+    day.kitchen.jobs[job_slot(GRILL,0)] = (Job){TOMATO_BISQUE,86400*SIM_HZ};
+    day.kitchen.jobs[job_slot(CHUM_GRILL,0)] = (Job){KRABBY_KLONE,35};
+    CHECK(city_slot_save(city,path));
+    size = read_file(saved);
+    CHECK(size == 15000 && checksum(saved,size) == 0xcdaade57);
+    const uint8_t *s = saved+STORY_AT;
+    size_t bytes = get32(saved+4), count = 8+get32(s+4), first = count+4;
+    size_t tux = first+16, crit = tux+16, prizes = crit+24, dish = prizes+8+4+256*20;
+    CHECK(get32(s+count) == 5 && !memcmp(s+first,"OUTF",4) && !memcmp(s+tux,"TUXE",4));
+    CHECK(!memcmp(s+crit,"CRIT",4) && !memcmp(s+prizes,"PRIZ",4) && get32(s+prizes+8) == 256);
+    CHECK(!memcmp(s+dish,"DISH",4) && dish+8+get32(s+dish+4)+4 == bytes);
+    resume();
+    CHECK(day.outfits == d.outfits && day.outfits_worn == d.outfits_worn && day.tuxedo.ticks == TUXEDO_TICKS);
+    CHECK(day.critic.phase == CRITIC_LOOKING && !memcmp(day.prizes,d.prizes,sizeof d.prizes));
+    CHECK(day.wishes[LARRY].food == SEAWEED_SALAD && day.kitchen.jobs[job_slot(CHUM_GRILL,0)].ticks == 35);
+    CHECK(city_slot_save(city,path));
+    unchanged(saved,size);
+
+    // Unknown part, unsupported flags, an extra prize, and swapped PRIZ/DISH.
+    // Renew both checksums so these exercise the readers, not just the checksum.
+    for (int i = 0; i < 5; ++i) {
+        memcpy(story,s,bytes);
+        if (i == 0) memcpy(story+dish,"NEXT",4);
+        if (i == 1) put32(story+dish+8,UINT32_MAX);
+        if (i == 2) put32(story+prizes+8,257);
+        if (i == 3) {
+            size_t length = bytes-4-dish;
+            memcpy(story+prizes,s+dish,length);
+            memcpy(story+prizes+length,s+prizes,dish-prizes);
+        }
+        if (i == 4) put32(story+tux+12,TUXEDO_TICKS+1);
+        sign(story,bytes);
+        refused_city(bad,with_story(bad,saved,size,story,bytes));
+    }
+    write_file(saved,size);
+    day_elapsed(&day,day.saved_at+86400*SIM_HZ);
+    CHECK(day.critic.phase == CRITIC_READY && day.tuxedo.phase == WORK_READY);
+    CHECK(day_tuxedo_claim(&day,NULL) && day_critic_claim(&day,NULL));
+    CHECK(day_collect(&day,job_slot(GRILL,0)) && day_collect(&day,job_slot(CHUM_GRILL,0)));
+    CHECK(city_slot_save(city,path));
+    resume();
+    CHECK(day.critic.done == 1 && !day_tuxedo_offered(&day) && prize_count(&day,-1) == 256);
+    CHECK(day.kitchen.stock[TOMATO_BISQUE] == 1 && day.kitchen.stock[KRABBY_KLONE] == 1);
+}
+
 static void city_places(void)
 {
     static uint8_t saved[LIMIT], bad[LIMIT], story[DAY_SAVE_BYTES];
@@ -598,10 +726,12 @@ int main(void)
     untouched();
     combinations();
     cooking();
+    long_recipes();
     weeks();
     shared_file();
     damaged();
     found_city();
+    all_parts();
     city_places();
     puts("Dishes stay in every save.");
     return 0;

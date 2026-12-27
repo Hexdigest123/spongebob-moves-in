@@ -635,6 +635,10 @@ open and its ingredients unlocked. The two original lessons come first,
 including in older towns. Each neighbor offers the first available recipe
 on their own list. Finish a Kelp Shake tasting first. Between lessons the
 teacher asks for something else. A missed lesson can return.
+The discovery board shows recipes in the order learned, five seconds each.
+It pauses while dragging a meal. An interrupted outfit announcement returns
+after the recipes. The queue belongs to the current session; the learned
+recipes and earned outfits are saved.
 
 | Teacher | Dish | Kitchen | Time | Cooking XP | Wish coins |
 |---|---|---|---:|---:|---:|
@@ -656,8 +660,9 @@ and his robots eat Krabby Klones. The desktop payout doubles the ingredient
 cost: 5 + 1½ + 4 + 1 + 20 + 2 = 33½ coins. A Klone keeps them full for
 48 production minutes. Squidward refuses every patty, including Crying Johnny.
 Sailor’s Surprise (2 Krabby Patties + 4 kelp, 60 s, 18 XP, 120 wish coins)
-is hidden until the Navy Uniform story calls `dish_learn(day,SAILORS_SURPRISE)`.
-It has no ordinary teacher, wish roll or civilian order.
+is hidden until the Navy Uniform story (HEX-787) calls
+`dish_learn(day, SAILORS_SURPRISE)`. Wearing the uniform alone leaves it
+hidden. It has no ordinary teacher, wish roll or civilian order.
 
 **Grill and Bakery specials:** serve Mr. Krabs his Toast wish to learn
 Croutons. The following two finished dishes also require that discovery.
@@ -1548,6 +1553,12 @@ City jobs, counter stock, civilian orders and festival records keep their
 existing formats. They require the corresponding recipe in the attached
 Story. Banana Ice Cream already has a slot in the image; Bill’s wish for
 it requires a reader that accepts the new wish.
+
+`tests/dish_save_test.c` checks the combined file against wardrobe `dc3cade`
+with all eleven outfits, the tuxedo search, an inspection and 256 test prizes.
+It then adds `DISH` and checks queued jobs, reloads and rejected files. Keep
+the sum of all five maximum payloads and the wrapper within the 8 KiB part
+budget. The fixed Story image remains at most 6,915 bytes.
 
 Long assignment timers retain their original units on disk. Convert the
 remaining fraction to desktop ticks on load, rounding up. Reverse the

@@ -1112,6 +1112,15 @@ static void give_gift(Game *g, int food, int who)
     editor_message(g,TextFormat("%s: Thank you!   +%d coins   +%d XP",resident_names[who],paid.coins,paid.xp));
 }
 
+static void announce_recipe(Game *g)
+{
+    g->new_outfit = 0;
+    g->discovery = g->pending_recipes[0];
+    g->discovery_ticks = 5*SIM_HZ;
+    --g->pending_count;
+    memmove(g->pending_recipes,g->pending_recipes+1,g->pending_count*sizeof g->pending_recipes[0]);
+}
+
 void story_drop(Game *g, int who)
 {
     int food = g->drag_food;
@@ -1146,11 +1155,10 @@ void story_drop(Game *g, int who)
         return;
     }
     if (lesson >= 0) {
-        g->discovery = lesson;
-        // An outfit's board makes way and comes back afterwards.
+        // Recipes get a full turn each. An interrupted outfit comes back afterwards.
+        g->pending_recipes[g->pending_count++] = lesson;
         if (g->discovery_ticks > 0 && g->new_outfit) g->outfits_seen &= ~(UINT32_C(1) << (g->new_outfit-1));
-        g->new_outfit = 0;
-        g->discovery_ticks = 5*SIM_HZ;
+        if (!g->discovery_ticks || g->new_outfit) announce_recipe(g);
         turn_to_recipe(g,lesson);
     }
     encounter_greet(g,who);
@@ -1671,6 +1679,10 @@ void story_outfits(Game *g)
 {
     g->dirty |= outfits_step(&g->day);
     if (g->discovery_ticks > 0 || g->activity_open) return;
+    if (g->pending_count) {
+        announce_recipe(g);
+        return;
+    }
     for (int i = 0; i < OUTFIT_COUNT; ++i) {
         uint32_t bit = UINT32_C(1) << i;
         if (!(g->day.outfits & ~g->outfits_seen & bit) || !day_present(&g->day,outfit_defs[i].who)) continue;

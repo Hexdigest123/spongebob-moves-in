@@ -18,8 +18,12 @@ and collect Croutons, then serve SpongeBob Toast to learn Sea Sir Salad.
 Ten more recipes follow. Press I > Recipe book to see who teaches each one.
 Open the right kitchen, unlock the ingredients and serve the teacher Toast
 on request. Finish the current wish first. Missed lessons come back.
+If you learn several recipes together, each appears in turn. Click a new
+outfit announcement when it returns to open that resident's wardrobe.
 Use Prev and Next in long menus, including the grill and its counter.
 Cook ahead for wishes: Tomato Bisque and Krabby Klone take 24 hours at 1x.
+At 20x they take 72 minutes. Cooking continues while you're away. If the
+pantry is full, serve or sell a portion before collecting the finished dish.
 Among the ten new dishes, only Veggie Patty can be requested before you
 have a spare serving. Keep Klones for Plankton and the Toasterbots.
 Back up before switching builds. Older builds cannot open a town with

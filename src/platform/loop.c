@@ -461,7 +461,7 @@ int run_game(void) {
     if (game.mode == STORY && ticks) {
       game.level_ticks =
           game.level_ticks > ticks ? game.level_ticks - ticks : 0;
-      if (game.panel == NO_PANEL && game.tool == BROWSE)
+      if (game.panel == NO_PANEL && game.tool == BROWSE && game.drag_food < 0)
         game.discovery_ticks =
             game.discovery_ticks > ticks ? game.discovery_ticks - ticks : 0;
       FirstDay before = game.day;

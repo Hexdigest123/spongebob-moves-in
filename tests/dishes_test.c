@@ -72,6 +72,12 @@ static void lessons(void)
         CHECK(day_wish_step(&d,1) == (1u<<who) && w->food != TOAST && !day_recipe(&d,food));
         give(&d,who);
         CHECK(w->food == TOAST);
+        // Leave with the next lesson waiting, including Patrick's second and third.
+        uint8_t data[DAY_SAVE_BYTES];
+        size_t bytes = day_encode(&d,data);
+        int wait = w->wait;
+        CHECK(bytes && day_decode(&d,data,bytes));
+        CHECK(w->wait == wait && w->food == TOAST && day_lesson(&d,who) == food);
         w->wait = 0;
         for (unsigned seed = 1; seed <= 64; ++seed) {
             FirstDay trial = d;
@@ -82,11 +88,42 @@ static void lessons(void)
         setup(d);
         drag(who,TOAST);
         CHECK(game.discovery == food && game.discovery_ticks == 5*SIM_HZ);
-        d = game.day;
+        bytes = day_encode(&game.day,data);
+        CHECK(bytes && day_decode(&d,data,bytes) && w->food != TOAST);
         CHECK(day_learned(&d,recipes[food].did) && day_recipe(&d,food));
     }
     for (int who = 0; who < RESIDENT_COUNT; ++who) CHECK(day_lesson(&d,who) < 0);
     CHECK(dish_secret(&d,SAILORS_SURPRISE) && dish_teacher(SAILORS_SURPRISE) < 0);
+}
+
+// Two neighbors can teach within five seconds. Keep both announcements and
+// return the interrupted outfit to the board before announcing the next one.
+static void announcements(void)
+{
+    setup(dish_town());
+    FirstDay *d = &game.day;
+    story_outfits(&game);
+    CHECK(game.new_outfit == OUTFIT_ABRASIVE+1 && game.discovery_ticks);
+    CHECK(outfit_earn(d,OUTFIT_TREE));
+    d->wishes[PATRICK].food = d->wishes[PLANKTON].food = TOAST;
+    drag(PATRICK,TOAST);
+    CHECK(!game.new_outfit && game.discovery == VEGGIE_PATTY);
+    game.discovery_ticks = 1;
+    drag(PLANKTON,TOAST);
+    CHECK(day_recipe(d,KRABBY_KLONE) && day_recipe(d,VEGGIE_PATTY));
+    story_outfits(&game);
+    CHECK(!game.new_outfit && game.discovery == VEGGIE_PATTY && game.discovery_ticks == 1);
+    game.discovery_ticks = 0;
+    story_outfits(&game);
+    CHECK(!game.new_outfit && game.discovery == KRABBY_KLONE && game.discovery_ticks == 5*SIM_HZ);
+    for (int i = 0; i < 2; ++i) {
+        game.discovery_ticks = 0;
+        story_outfits(&game);
+        CHECK(game.new_outfit == (i ? OUTFIT_TREE : OUTFIT_ABRASIVE)+1 && game.discovery_ticks == 5*SIM_HZ);
+    }
+    game.discovery_ticks = 0;
+    story_outfits(&game);
+    CHECK(!game.discovery_ticks && game.outfits_seen == d->outfits);
 }
 
 // Patrick's next dish becomes possible with bananas. A level gained from
@@ -332,6 +369,7 @@ static void pages(void)
 int main(void)
 {
     lessons();
+    announcements();
     level_up();
     tasting();
     wishes();
