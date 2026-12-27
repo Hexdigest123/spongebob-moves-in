@@ -818,6 +818,12 @@ static Vector2 door_offset(int kind)
     case FRANK_HOME: return threshold(kind,300,458,204,394);
     case MARTHA_HOME: return threshold(kind,202,462,120,410);
     case TOMMY_HOME: return threshold(kind,311,530,238,491);
+    case JOHN_HOME: return threshold(kind,245,399,172,363);
+    case SUSIE_HOME: return threshold(kind,243,399,171,364);
+    case TYLER_HOME: return threshold(kind,231,496,122,474);
+    case SOPHIE_HOME: return threshold(kind,300,458,204,394);
+    case LENNY_HOME: return threshold(kind,243,399,171,363);
+    case BOB_HOME: return threshold(kind,309,528,237,490);
     case CIVILIAN_HOME: return threshold(kind,245,401,172,365);
     case CIVILIAN_TOWER: return threshold(kind,202,462,119,404);
     case CIVILIAN_BEND: return threshold(kind,231,496,122,474);

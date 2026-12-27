@@ -140,6 +140,7 @@ foreach(sprite daves-house meal-faces neighbor-meals moods net-store wanted-post
                rear-views civilian-house-rear civilian-fred civilian-yellow civilian-spotted civilian-salmon
                civilian-tower-rear civilian-bend-rear civilian-terrace-rear civilian-pier-rear
                frank-house-rear martha-house-rear tommy-house-rear
+               john-house-rear susie-house-rear tyler-house-rear sophie-house-rear lenny-house-rear bob-house-rear
                officer-sage officer-sage-portrait officer-coral officer-coral-portrait
                kelpshake kelpshake-rear kelp-shake ticki-sign ticki-shore music-grove tikis ticki-canoe ticki-paddler)
     town_asset("assets/desktop/${sprite}.png")
@@ -179,14 +180,14 @@ if(BUILD_TESTING)
                   pearl pearl_story allowance allowance_story rocket_audio gene gene_walk manray manray_walk jail good_deed
                   households progression save_recovery save_race manray_audio city terrain city_route camera_sim city_stroke live_land
                   land_panel landscape_city outer_clear clear_brush outer_story signed_day outer_save outer_companions
-                  outer_render outer_walk civilian_house housing house_walk house_save house_land house_render civilian_art
+                  outer_render outer_walk civilian_house fish_houses housing house_walk house_save house_land house_render civilian_art
                   civilian_save civilian_wishes civilian_meal expansion demand city_menu
                   branches branch_jobs branch_save shake_branch_save counter_save counter_mapping branch_render
                   pennants festival festival_save boardwalk boardwalk_play boardwalk_render rides_render outfits)
         add_executable(${test}_test tests/${test}_test.c)
         if(test MATCHES "^(save_race|housing|house_walk|house_save|civilian_save|civilian_wishes|expansion|demand|branches|branch_jobs|branch_save|shake_branch_save|counter_save|counter_mapping|pennants|festival|festival_save|outfits)$")
             target_link_libraries(${test}_test PRIVATE town_core)
-        elseif(test MATCHES "^(households|house_land|house_render|civilian_meal|city_menu|branch_render|boardwalk)$")
+        elseif(test MATCHES "^(households|fish_houses|house_land|house_render|civilian_meal|city_menu|branch_render|boardwalk)$")
             target_link_libraries(${test}_test PRIVATE town_play)
         elseif(test MATCHES "^(core|catalog|production|day|day_save|streets|level|fishing|quests|destinations|preferences|selling|workshop|market|orchard|drinks|elapsed|police|kelp|ticki|leash|daily|pearl|allowance|gene|manray|progression|save_recovery|city|terrain|city_route|city_stroke|signed_day|outer_save)$")
             target_link_libraries(${test}_test PRIVATE town_core)

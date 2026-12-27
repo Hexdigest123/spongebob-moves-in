@@ -2,13 +2,15 @@
 
 Keep the original roof, pipework and window art. Replace the entrance and
 front steps in source coordinates, then turn the building around. The light
-blue house has its own full drawing in assets/desktop/civilian-house-rear.svg.
+blue house has its own full drawing in assets/desktop/civilian-house-rear.svg,
+which also serves for John's, Susie's and Lenny's.
 Residents with a house of their own are listed separately from the civilian styles.
 """
 import argparse
 from base64 import b64encode
 from io import BytesIO
 from pathlib import Path
+import re
 import subprocess
 
 from PIL import Image, ImageDraw, ImageOps
@@ -16,10 +18,26 @@ from PIL import Image, ImageDraw, ImageOps
 ASSETS = Path(__file__).resolve().parents[1] / "assets"
 FRONTS = ASSETS / "moves-in/shared/frames/building_accents"
 
+# The supplied fronts of one shape are one drawing in several colors. These are
+# the shades of shapes 3 to 5 in one order: roof, lit edge, wall, shaded wall,
+# seams on the roof, seams on the walls, outline.
+LIGHT_BLUE = "#bbddee #eeffff #99ccdd #7799aa #7799cc #446688 #334455"
+PURPLE = "#cc99ff #ddccff #bb77ee #9966bb #bb55cc #772288 #441155"
+ORANGE = "#ffaa33 #ffdd88 #ee8822 #cc7711 #cc6611 #aa3300 #551111"
+YELLOW = "#ffee55 #ffffcc #eecc11 #eebb00 #ddaa00 #997700 #664400"
 
-def paint(image, cutoff, drawing, keep=None, left=0, oval=False):
+
+def recolor(drawing, old, new):
+    """Swap one list of colors for another. Pipes, windows and sand stay as they are."""
+    colors = dict(zip(old.split(), new.split()))
+    return re.sub("#[0-9a-f]{6}", lambda color: colors.get(color[0], color[0]), drawing)
+
+
+def paint(image, cutoff, drawing, keep=None, left=0, oval=False, colors=None):
     """Keep the original above the cut and repaint the lower wall at 2x."""
     w, h = image.size
+    if colors:
+        drawing = recolor(drawing, *colors)
     svg = f'''<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}"
         stroke-linecap="round" stroke-linejoin="round">{drawing}</svg>'''
     overlay = subprocess.check_output(["rsvg-convert", "-z", "2"], input=svg.encode())
@@ -129,7 +147,7 @@ def pier(image):
         left=151)
 
 
-def frank(image):
+def frank(image, colors=None):
     # The red pier house in purple, pixel for pixel the same outline. Every
     # color is taken from his own front. The annex is in plain view there, so
     # keep it, and repaint only the stretch behind the door and the bridge.
@@ -147,7 +165,7 @@ def frank(image):
         Q212 376 224 375Q229 370 236 369" fill="none" stroke="#443300" stroke-width="4"/>
     <path d="M168 401Q176 401 181 407Q175 405 168 405ZM186 391Q194 391 199 397Q193 395 186 395Z
         M203 382Q211 382 216 388Q210 386 203 386ZM220 373Q228 373 233 379Q227 377 220 377Z" fill="#443300"/>''',
-        (233, 337, 300, 370), left=151)
+        (233, 337, 300, 370), left=151, colors=colors)
 
 
 def martha(image):
@@ -173,7 +191,78 @@ def martha(image):
         (52, 274, 103, 330), left=84, oval=True)
 
 
-def tommy(image):
+def box(image, left, colors, lit_seams=None):
+    # The light blue house's own drawing in the colors of another front. That
+    # front is trimmed closer: left is where its frame starts on the drawing.
+    w, h = image.size
+    svg = (ASSETS / "desktop/civilian-house-rear.svg").read_text(encoding="utf-8")
+    svg = svg.replace('width="490" height="802" viewBox="0 0 245 401"',
+                      f'width="{w*2}" height="{h*2}" viewBox="{left} .5 {w} {h}"')
+    # The vent has two shades of its own. Give it the wall's and the outline's.
+    svg = svg.replace("#99bbcc", "#99ccdd").replace("#334466", "#334455")
+    svg = recolor(svg, LIGHT_BLUE, colors)
+    back = Image.open(BytesIO(subprocess.check_output(["rsvg-convert"], input=svg.encode())))
+    if lit_seams:
+        # Some fronts have lighter seams on the lit wall than on the shaded one.
+        # Join two paintings along the plain edge between the walls.
+        shade, seams, outline = colors.rsplit(maxsplit=2)
+        lit = box(image, left, f"{shade} {lit_seams} {outline}")
+        edge = 221-2*left
+        back.paste(lit.crop((edge, 0, *lit.size)), (edge, 0))
+    return back
+
+
+def john(image):
+    return box(image, 0, PURPLE)
+
+
+def susie(image):
+    return box(image, 1, ORANGE, "#aa4400")
+
+
+def lenny(image):
+    return box(image, 1, YELLOW, "#cc9900")
+
+
+def tyler(image):
+    # Harry's house in light blue, so the wall behind the door is his as well,
+    # from harry() in rear_repairs.py: the ring at the bend repeats 62 px lower
+    # and passes behind the porthole.
+    w, h = image.size
+    art = BytesIO()
+    image.resize((w*2, h*2), Image.Resampling.LANCZOS).save(art, "PNG")
+    return paint(image, 0, f'''<clipPath id="kept"><path d="M0 0H231V386H85V433.5H80.2L78.7 436L75.1 440L74 441.2H85
+        V481H100.5V483H104V496H0Z"/></clipPath>
+    <g fill="none">
+    <path d="M84 385H128.5V465.2Q126 466.6 124.6 468.9V468.4Q116.5 469.2 113 477.4V476.8Q105 477.3 100.5 483.7L97 482H84V442H73V433H84Z"
+        fill="#99ccdd"/>
+    <path d="M128.5 420.5Q120.5 429.4 107 434Q92 438.6 72 438.4" stroke="#446688" stroke-width="4.5"/>
+    <path d="M129.3 385V463" stroke="#334455" stroke-width="5.5" stroke-linecap="butt"/>
+    <path d="M100.5 483.7Q105 477.3 113.5 476.8M113 477.4Q116.5 469.2 125 468.4M124.5 469Q128 461.8 135 461.2"
+        stroke="#665522" stroke-width="3"/>
+    <path d="M102 481.2Q106 476.2 112.5 475.7M114 474.6Q117.4 468.2 124 467.3M126 465.6Q129 460.8 134.5 460.2"
+        stroke="#664422" stroke-width="1.2"/>
+    </g>
+    <path d="M134 459.8Q140 459.4 145.5 460.6Q140 461.8 134 462.7ZM112 477.2L115 478.6Q111 480.7 109.3 485Q107.8 481 112 477.2Z
+        M123.8 468.8L126.8 470.2Q122.6 472.2 120.6 476.6Q119.3 472.6 123.8 468.8ZM103.8 483.1L107 484.3Q105 485 103.8 486.7Z" fill="#665522"/>
+    <image width="{w}" height="{h}" clip-path="url(#kept)" href="data:image/png;base64,{b64encode(art.getvalue()).decode()}"/>''')
+
+
+def sophie(image):
+    # Frank's house in gray, line for line.
+    return frank(image, ("#ffaaee #cc77bb #883377 #661155 #440033", "#ccddbb #999988 #445533 #333322 #112200"))
+
+
+def bob(image):
+    # Tommy's house in light blue, with the browner sand of this front. It is
+    # trimmed closer, so lay it where it belongs on Tommy's and cut the finished
+    # back to its own frame.
+    front = Image.new("RGBA", (311, 530))
+    front.paste(image, (1, 2))
+    return tommy(front, (YELLOW + " #665522", LIGHT_BLUE + " #664e23")).crop((2, 4, 620, 1060))
+
+
+def tommy(image, colors=None):
     # The purple terrace in yellow, on his own outline. The roofs and the wall
     # on their left stay as they are; his second window and the roof pipe are
     # the front's own, turned around. The rest is drawn in its colors, and
@@ -186,7 +275,7 @@ def tommy(image):
     pipe = """M134.4 320V312Q134.4 301.8 144 301.8H153.5Q163 301.8 163 312L163.3 325L162.9 343
         Q163.4 344.8 168 347.1L177.7 352.2Q186.6 357.2 187.5 366L188 378Q188 388.1 180.3 388.1
         Q172.5 388.1 171.5 378L171.3 370Q171.2 367.3 168 365.5L150.1 354L140.5 347.3Q136.3 344 135.8 336Z"""
-    return paint(image, 0, f'''<defs>
+    return paint(image, 0, colors=colors, drawing=f'''<defs>
         <image id="front" width="{w}" height="{h}" href="data:image/png;base64,{b64encode(art.getvalue()).decode()}"/>
         <clipPath id="kept"><path d="M0 0H240V262L232 286L216 298L209.6 294.9{rim}V398L100.5 401V500H0Z"/></clipPath>
         <clipPath id="window"><path d="{window}"/></clipPath>
@@ -242,6 +331,12 @@ STYLES = {
     "pier": ("2_Red", pier),
 }
 RESIDENTS = {
+    "john": ("3_Purple", john),
+    "susie": ("3_Orange", susie),
+    "tyler": ("4_LightBlue", tyler),
+    "sophie": ("2_Gray", sophie),
+    "lenny": ("3_Yellow", lenny),
+    "bob": ("5_LightBlue", bob),
     "frank": ("2_Purple", frank),
     "martha": ("1_Mustard", martha),
     "tommy": ("5_Yellow", tommy),
