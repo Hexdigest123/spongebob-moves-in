@@ -149,6 +149,26 @@ static void contents(void)
     CHECK(!patchy_reward(0,0).coins && !patchy_reward(TODAY,-1).coins && !patchy_reward(TODAY,3).coins);
 }
 
+// As in critic_test: the critic has moved in and been to the restaurant before.
+static FirstDay critics_town(void)
+{
+    FirstDay d = visited();
+    d.kitchen.xp = 900;
+    d.harvests = 63;
+    d.lots[PINEAPPLE_LOT] = (Cell){11,21};
+    d.lots[DAVE_LOT] = (Cell){16,13};
+    d.wishes[DAVE].served = 1;
+    d.lots[BAKERY_LOT] = (Cell){20,9};
+    d.sectors |= 1<<1;
+    CHECK(day_clear(&d,(Cell){10,2},0));
+    d.lots[PATRICK_LOT] = (Cell){15,21};
+    d.lots[CINEMA_LOT] = (Cell){15,16};
+    CHECK(day_welcome_gene(&d));
+    d.critic.done = 3;
+    CHECK(day_valid(&d));
+    return d;
+}
+
 static void saves(void)
 {
     static uint8_t plain[DAY_SAVE_BYTES], data[DAY_SAVE_BYTES], bad[DAY_SAVE_BYTES], again[DAY_SAVE_BYTES];
@@ -201,16 +221,25 @@ static void saves(void)
         CHECK(day_decode(&back,again,size) && !day_patchy_quest(&back,NULL));
     }
 
-    // Together with the outfits, and only in table order.
-    CHECK(outfit_earn(&d,OUTFIT_TUXEDO));
-    const size_t both = day_encode(&d,data);
-    CHECK(both == size+16 && get32(data+part-4) == 2 && !memcmp(data+part,"OUTF",4) && !memcmp(data+part+16,"PTCH",4));
-    CHECK(day_decode(&back,data,both) && outfit_owned(&back,OUTFIT_TUXEDO) && back.patchy.taken == 2);
-    memcpy(bad,data,both);
-    memcpy(bad+part,data+part+16,14);
-    memcpy(bad+part+14,data+part,16);
-    sign(bad,both);
-    CHECK(!day_decode(&keep,bad,both) && !strcmp(keep.name,"keep"));
+    // After the outfits and the critic, and only in this order.
+    enum { OUTF = 16, CRIT = 24, PTCH = 14 };
+    d = critics_town();
+    CHECK(outfit_earn(&d,OUTFIT_TUXEDO) && day_patchy_claim(&d,TODAY,1,NULL));
+    const size_t all = day_encode(&d,data), first = all-4-PTCH-CRIT-OUTF, second = first+OUTF, last = second+CRIT;
+    CHECK(all && get32(data+first-4) == 3);
+    CHECK(!memcmp(data+first,"OUTF",4) && !memcmp(data+second,"CRIT",4) && !memcmp(data+last,"PTCH",4));
+    CHECK(day_decode(&back,data,all) && outfit_owned(&back,OUTFIT_TUXEDO) && back.critic.done == 3 && back.patchy.taken == 2);
+    CHECK(day_encode(&back,again) == all && !memcmp(again,data,all));
+    memcpy(bad,data,all);
+    memcpy(bad+second,data+last,PTCH);
+    memcpy(bad+second+PTCH,data+second,CRIT);
+    sign(bad,all);
+    CHECK(!day_decode(&keep,bad,all) && !strcmp(keep.name,"keep"));
+
+    // A town that never went there keeps the bytes it had before there was a PTCH.
+    memset(&d.patchy,0,sizeof d.patchy);
+    CHECK(day_encode(&d,again) == all-PTCH && get32(again+first-4) == 2 && !memcmp(again+first,data+first,OUTF+CRIT));
+    CHECK(day_decode(&back,again,all-PTCH) && back.critic.done == 3 && !back.patchy.stage);
 }
 
 static const char *const slot[SAVE_COUNT] = {"patchy-test.town1", "patchy-test.town2", "patchy-test.town3"};

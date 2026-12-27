@@ -19,9 +19,13 @@
 const char *const resident_names[RESIDENT_COUNT] = {
     "Mr. Krabs", "SpongeBob", "Dave", "Patrick", "Squidward", "Sandy", "Judy", "Harry",
     "Plankton", "Larry", "Mrs. Puff", "Red T119C", "Green T119A", "Blue T119B",
-    "Officer Sage", "Officer Coral", "King Neptune", "Pearl", "Gene Scallops", "Man Ray",
+    "Officer Sage", "Officer Coral", "King Neptune", "Pearl", "The critic", "Man Ray",
     "Frank", "Martha", "Tommy", "Bill", "Squilliam"
 };
+const char *resident_mention(int who)
+{
+    return who == GENE ? "the critic" : resident_names[who];
+}
 #define SIX_POTS(value) value, value, value, value, value, value
 #define PAID_POTS(value) SIX_POTS(value), SIX_POTS(value), SIX_POTS(value), \
                          SIX_POTS(value), SIX_POTS(value), SIX_POTS(value), \
@@ -1795,6 +1799,7 @@ bool day_advance_meal(FirstDay *day, int active_ticks, bool fast, int shore_paus
     }
     ready |= day_beach_step(day,active_ticks,fast);
     ready |= day_school_step(day,active_ticks,fast);
+    ready |= day_critic_step(day,active_ticks,fast,false);
     TikiTrip *trip = &day->tiki;
     if ((trip->phase == TIKI_ARRIVING || trip->phase == TIKI_RETURN) &&
         countdown(&trip->ticks,active_ticks)) {

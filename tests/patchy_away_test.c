@@ -9,6 +9,7 @@
 #include "core/housing.h"
 #include "core/level.h"
 #include "core/patchy.h"
+#include "core/quests.h"
 #include "render/hunt.h"
 #include "render/party.h"
 #include "tiny_town.h"
@@ -97,7 +98,7 @@ static void build(Game *g)
     static const int sites[] = {
         BOATING_SCHOOL,PUFF_HOME,MUSEUM,MARKET,JUICE_BAR,APPLE_TREE,LEMON_TREE,LIME_TREE,ICE_CREAM,FLOWER_SHOP,
         FLOWER_POT,PERFUME_SHOP,JUDY_HOME,HARRY_HOME,TREEDOME,POLICE_STATION,CHUM_BUCKET,CHUMINATOR,GOO_SIGN,
-        ANCHOR_HOME,CINEMA,JAIL,FRANK_HOME,MARTHA_HOME,TOMMY_HOME,WORKSHOP,GYM
+        ANCHOR_HOME,CINEMA,JAIL,FRANK_HOME,MARTHA_HOME,TOMMY_HOME,WORKSHOP,GYM,BILL_HOME,HAMMOCK
     };
     FirstDay *d = &g->day;
     game_init(g);
@@ -123,12 +124,16 @@ static void build(Game *g)
         if (sites[i] == WORKSHOP) d->wishes[PLANKTON].served = d->work_done[PLANKTON] = 1;
         place(g,sites[i]);
     }
+    d->wishes[SQUIDWARD].served = 2;
+    for (int i = 0; i < QUEST_STEPS; ++i) CHECK(day_quest_claim(d,QUEST_STEPS*PEACE_AT_LAST+i,NULL));
+    place(g,TOWER_HOME);
     CHECK(day_welcome_neptune(d) && day_welcome_gene(d));
     d->police_welcome = d->workshop_welcome = d->pearl_line = 0;
+    for (int i = 0; i < NEWCOMERS; ++i) d->newcomer_line[i] = LINES_DONE;
     CHECK(day_fish_start(d,SPONGEBOB,false) && day_step(d,FISH_TICKS) && day_fish_claim(d,SPONGEBOB,NULL));
     place(g,FIELDS_SIGN);
     // Its first visit is long over: nothing about it may differ from a trip to the Fields.
-    CHECK(patchy_invite(d) && patchy_arrive(d) && day_patchy_quest(d,NULL) && day_valid(d) && day_population(d) > 20);
+    CHECK(patchy_invite(d) && patchy_arrive(d) && day_patchy_quest(d,NULL) && day_valid(d) && day_population(d) == RESIDENT_COUNT);
 }
 
 // A parcel in the west with one civilian home.
@@ -180,7 +185,7 @@ static void start(Game *g, bool fast)
     // Production, jobs, a trip with the net and a meal. Rent and wishes are due soon.
     FirstDay *d = &g->day;
     CHECK(day_start(d,0,LETTUCE) && day_start(d,job_slot(OVEN,0),BUN));
-    CHECK(day_work_start(d,KRABS) && day_work_start(d,DAVE) && day_fish_start(d,PATRICK,false));
+    CHECK(day_work_start(d,KRABS) && day_work_start(d,DAVE) && day_fish_start(d,PATRICK,false) && day_critic_start(d));
     g->drag_food = SALAD;
     story_drop(g,SPONGEBOB);
     g->drag_food = -1;
@@ -270,6 +275,7 @@ static void away(bool fast)
     CHECK(game[PATCHY].clock.ticks == before.clock.ticks+STAY);
     CHECK(!d->kitchen.jobs[0].ticks && !d->kitchen.jobs[job_slot(OVEN,0)].ticks && d->kitchen.jobs[0].food == LETTUCE);
     CHECK(!d->rent && !d->dave_rent && worked && d->work[DAVE].phase == WORK_READY);
+    CHECK(d->critic.phase == (fast ? CRITIC_READY : CRITIC_INSIDE));
     CHECK(expired && home->rent < home_rent && home->wish.offer > home_offer);
     int strolled = 0;
     for (int i = 0; i < RESIDENT_COUNT; ++i) strolled += walked[i] > 10;

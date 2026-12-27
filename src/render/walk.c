@@ -31,6 +31,7 @@ static void stage_spar(Game *g);
 static void stage_parade(Game *g);
 static void stage_builder(Game *g);
 static void stage_lagoon(Game *g, int who);
+static void stage_critic(Game *g);
 static bool clear_mark(const Game *g, int who, Cell c);
 static bool stroll_free(const Game *g, int who);
 
@@ -65,7 +66,7 @@ static void lift_rock(Game *g)
 static bool offsite(const FirstDay *day, int who)
 {
     // Groups away from the street don't reserve their interrupted hops.
-    return day_away(day,who) && day->work[who].phase != WORK_INSIDE;
+    return day_away(day,who) && day_job(day,who).phase != WORK_INSIDE;
 }
 
 static bool museum_trip(const FirstDay *day, int who)
@@ -75,7 +76,8 @@ static bool museum_trip(const FirstDay *day, int who)
 
 static int work_venue(const FirstDay *d, int who)
 {
-    if (contest_member(d,who) || allowance_member(d,who) || who == BILL) return -1; // Bill has lunch there.
+    if (contest_member(d,who) || allowance_member(d,who) || critic_busy(d,who)) return -1;
+    if (who == BILL) return -1; // He has lunch there.
     if (who == JUDY && d->museum_visit) return MUSEUM_LOT+1;
     if (who == DAVE && d->movie) return CINEMA_LOT+1;
     return 0;
@@ -161,9 +163,10 @@ void walk_reset(Game *g)
             enter_venue(g,i,MUSEUM_LOT);
         } else if (i == PATRICK && g->day.work[i].phase == WORK_OUTSIDE) {
             lift_rock(g);
-        } else if (g->day.work[i].phase == WORK_INSIDE || g->day.visits[i] > 0) {
+        } else if (day_job(&g->day,i).phase == WORK_INSIDE || g->day.visits[i] > 0 ||
+                   (i == GENE && g->day.critic.phase == CRITIC_LEAVING)) {
             Walker *w = &g->walkers[i];
-            w->at_work = g->day.work[i].phase == WORK_INSIDE;
+            w->at_work = g->day.visits[i] <= 0;
             if (w->at_work) w->venue = work_venue(&g->day,i);
             w->phase = ENTER_HOUSE;
             w->doorway = DOOR_TICKS;
@@ -173,6 +176,7 @@ void walk_reset(Game *g)
     if (day_sparring(&g->day)) stage_spar(g);
     if (g->day.work[PLANKTON].phase == WORK_OUTSIDE) stage_parade(g);
     if (g->day.builder > 0) stage_builder(g);
+    stage_critic(g);
     for (int i = 0; i < RESIDENT_COUNT; ++i)
         if (g->walkers[i].lagoon_guest && day_built(&g->day,LAGOON_LOT)) stage_lagoon(g,i);
     gary_reset(g);
@@ -184,8 +188,9 @@ static int blocker(const Game *g, int who, Cell a, Cell b, bool shoulder)
 {
     Vector2 start = project(a.x,a.y), end = project(b.x,b.y);
     bool crew = g->day.beach.travel == BEACH_APPROACH && beach_busy(&g->day,who);
-    bool queued = who >= 0 && g->day.work[who].phase == WORK_GOING &&
-                  g->day.work[who].ticks >= SIM_HZ && (who == GENE || work_venue(&g->day,who));
+    IndoorJob job = who < 0 ? (IndoorJob){0} : day_job(&g->day,who);
+    bool queued = job.phase == WORK_GOING && job.ticks >= SIM_HZ &&
+                  (who == GENE || work_venue(&g->day,who));
     if (who == GENE && g->day.visits[who] < -SIM_HZ) queued = true;
     for (int i = 0; i < RESIDENT_COUNT; ++i) {
         // A prospective escape lane excludes both actors. Once in motion
@@ -777,7 +782,7 @@ static Destination destination(const Game *g, int who)
     const Walker *w = &g->walkers[who];
     // Keep an alternate door through the exit, even after an early claim.
     int venue = w->venue;
-    if (!venue && g->day.work[who].phase == WORK_GOING && w->phase != EXIT_HOUSE)
+    if (!venue && day_job(&g->day,who).phase == WORK_GOING && w->phase != EXIT_HOUSE)
         venue = work_venue(&g->day,who);
     if (who != KRABS && venue != -1) {
         int lot = venue ? venue-1 :
@@ -887,19 +892,184 @@ static bool city_commute(Game *g, int who, Destination target)
     return reachable;
 }
 
+static bool taken(const Game *g, Cell c)
+{
+    return expanded(g) ? city_at(g->city,c) || city_obstacle(g->city,c) :
+                         town_at(&g->town,footprints,c) >= 0;
+}
+
+// Does anything stand between this cell and the building?
+static bool in_sight(const Game *g, Cell c, Cell house, Footprint f)
+{
+    float x = house.x+(f.w-1)*.5f-c.x, y = house.y+(f.h-1)*.5f-c.y;
+    int steps = 2*(int)ceilf(fmaxf(fabsf(x),fabsf(y)));
+    for (int i = 1; i < steps; ++i) {
+        Cell at = {c.x+(int)roundf(x*i/steps),c.y+(int)roundf(y*i/steps)};
+        if (at.x >= house.x && at.y >= house.y && at.x < house.x+f.w && at.y < house.y+f.h) break;
+        if (taken(g,at)) return false;
+    }
+    return true;
+}
+
+// The critic looks at the original restaurant from the side, far enough away that
+// his clipboard doesn't cover it. Distances are in pixels from its middle.
+static float spot_cost(const Game *g, Cell c)
+{
+    Destination target = destination(g,KRABS);
+    Footprint f = oriented(footprints[KRUSTY_KRAB],target.facing);
+    Vector2 middle = {target.house.x+(f.w-1)*.5f,target.house.y+(f.h-1)*.5f};
+    Vector2 p = project(c.x-middle.x,c.y-middle.y);
+    float dx = fabsf(p.x)-160, dy = p.y-88;
+    if (fabsf(dx) > 80 || fabsf(dy) > 56 || !walkable(g,c) || clearing(&g->day,c)) return INFINITY;
+    float cost = (dx < 0 ? 6 : 1)*dx*dx+dy*dy; // Any closer and he'd cover the Enter sign.
+    if ((p.x < 0) != (target.facing & 1)) cost += 4000; // Away from that sign.
+    if (paved(g,c)) cost += 300;
+    if (!in_sight(g,c,(Cell){target.house.x,target.house.y},f)) cost += 6000;
+    // The rows in front of him, 16 pixels apart. The closer something stands, the
+    // more it hides. From the fifth on that's his feet at most.
+    static const int hidden[] = {0,15000,12500,10000,7500,1200,500};
+    for (int row = 1; row <= 6; ++row) {
+        int a = row/2, b = row-a;
+        if (!taken(g,(Cell){c.x+a,c.y+b}) && !taken(g,(Cell){c.x+b,c.y+a})) continue;
+        cost += hidden[row];
+        break;
+    }
+    return cost;
+}
+
+static void face_restaurant(Game *g)
+{
+    Walker *w = &g->walkers[GENE];
+    Destination target = destination(g,KRABS);
+    Footprint f = oriented(footprints[KRUSTY_KRAB],target.facing);
+    w->left = w->cell.x-w->cell.y > target.house.x-target.house.y+(f.w-f.h)*.5f;
+    w->uphill = false;
+}
+
+typedef struct { Cell cell; int parent, steps; } Stop;
+
+// The cost of the best spot within reach. The queue holds the way there.
+static float find_spot(const Game *g, bool traffic, Stop *queue, int *goal)
+{
+    const Walker *w = &g->walkers[GENE];
+    Cell origin = window_origin(g,w->cell);
+    int initial = window_index(origin,w->cell);
+    if (initial < 0 || window_index(origin,g->day.opening[0]) < 0) return INFINITY;
+    bool seen[TOWN_SIZE*TOWN_SIZE] = {0};
+    seen[initial] = true;
+    queue[0] = (Stop){.cell=w->cell};
+    float best = INFINITY;
+    for (int i = 0, count = 1; i < count; ++i) {
+        Stop from = queue[i];
+        float cost = spot_cost(g,from.cell)+from.steps;
+        if (cost < best && (!traffic || clear_hop(g,GENE,from.cell,from.cell))) {
+            best = cost;
+            *goal = i;
+        }
+        for (int j = 0; j < 4; ++j) {
+            Cell c = {from.cell.x+dirs[j].x,from.cell.y+dirs[j].y};
+            int slot = window_index(origin,c);
+            if (slot < 0 || seen[slot] || !walkable(g,c) || clearing(&g->day,c) ||
+                (traffic && blocker(g,GENE,from.cell,c,true) >= 0)) continue;
+            seen[slot] = true;
+            queue[count++] = (Stop){c,i,from.steps+1};
+        }
+    }
+    return best;
+}
+
+// Walk straight to the best spot. Passers-by move on, so he sets off for it even
+// if they're in the way, and settles for a worse one the longer they hold him up.
+static bool plan_spot(Game *g)
+{
+    Stop around[TOWN_SIZE*TOWN_SIZE], through[TOWN_SIZE*TOWN_SIZE];
+    Walker *w = &g->walkers[GENE];
+    int goal = 0, straight = 0;
+    float clear = find_spot(g,true,around,&goal), best = find_spot(g,false,through,&straight);
+    if (best == INFINITY) return false;
+    const Stop *way = around;
+    if (clear > best+1000+20*g->day.critic.ticks) {
+        way = through;
+        goal = straight;
+    }
+    w->remaining = w->passing = 0;
+    w->more_hops = w->teleport = false;
+    for (; goal; goal = way[goal].parent) w->route[w->remaining++] = way[goal].cell;
+    w->duration = pace[GENE].return_ticks;
+    w->phase = RETURN_HOME;
+    return true;
+}
+
+// From far away he takes the usual way to the door. Interrupt it close to the
+// restaurant, where a local search finds his spot.
+static void shorten(Walker *w, Object house)
+{
+    for (int n = WALK_RANGE; n < w->remaining; ++n) {
+        Cell c = w->route[w->remaining-n];
+        if (abs(c.x-house.x) > WALK_RANGE || abs(c.y-house.y) > WALK_RANGE) continue;
+        memmove(w->route,w->route+w->remaining-n,n*sizeof *w->route);
+        w->remaining = n;
+        w->more_hops = true;
+        w->teleport = false;
+        return;
+    }
+}
+
+// After loading he's in front of the restaurant again. Without a free spot
+// there he heads for the door, so that time away still counts.
+static void stage_critic(Game *g)
+{
+    int phase = g->day.critic.phase;
+    if (phase != CRITIC_LOOKING && phase != CRITIC_ENTERING) return;
+    Walker *w = &g->walkers[GENE];
+    Cell house = g->day.opening[0];
+    float best = INFINITY;
+    for (int y = -WALK_RANGE; y <= 2*WALK_RANGE; ++y)
+        for (int x = -WALK_RANGE; x <= 2*WALK_RANGE; ++x) {
+            Cell c = {house.x+x,house.y+y};
+            float cost = spot_cost(g,c);
+            if (cost >= best || !clear_hop(g,GENE,c,c)) continue;
+            best = cost;
+            w->cell = c;
+        }
+    if (best == INFINITY) {
+        day_critic_skip_look(&g->day);
+        return;
+    }
+    w->position = (Vector2){w->cell.x,w->cell.y};
+    face_restaurant(g);
+}
+
+static bool begin_inspection(Game *g, int who)
+{
+    Walker *w = &g->walkers[who];
+    if (who != GENE || g->day.critic.phase != CRITIC_GOING || spot_cost(g,w->cell) == INFINITY ||
+        !day_critic_arrive(&g->day)) return false;
+    w->phase = STROLL;
+    w->teleport = false;
+    face_restaurant(g);
+    g->dirty = true;
+    return true;
+}
+
 static void commute(Game *g, int who)
 {
     Walker *w = &g->walkers[who];
     Destination target = destination(g,who);
     Object house = target.house;
+    bool inspecting = who == GENE && g->day.critic.phase == CRITIC_GOING;
+    // Note the door already. Time away can finish the job before he gets there.
+    if (who == GENE && g->day.critic.phase == CRITIC_ENTERING) w->venue = -1;
     w->remaining = w->passing = w->rest = 0;
     w->more_hops = false;
+    // Without a free spot in front of the restaurant he goes straight in.
+    if (inspecting && plan_spot(g)) return;
     // Two original parcels may connect only through the outer streets.
     if (expanded(g)) {
         if (!city_commute(g,who,target)) {
             w->phase = STROLL;
             w->rest = SIM_HZ/2;
-        }
+        } else if (inspecting) shorten(w,house);
         return;
     }
     if (use_door_route(&g->day,who)) {
@@ -1265,6 +1435,14 @@ void walk_layout_changed(Game *g, int changed_kind)
         if (w->phase == ENTER_HOUSE) {
             if (!moved_home) continue;
             w->position = (Vector2){w->cell.x,w->cell.y};
+        }
+        if (i == GENE && g->day.critic.phase == CRITIC_LOOKING) {
+            if (spot_cost(g,w->cell) < INFINITY) {
+                face_restaurant(g);
+                continue;
+            }
+            day_critic_restart(&g->day);
+            g->dirty = true;
         }
         if (new_arrival || covered) {
             Cell c = exit_cell(g,i);
@@ -1858,7 +2036,7 @@ static bool beach_free(const Game *g, int who)
         g->panel != PATCHY_PANEL && !(g->panel == DESTINATION_PANEL && g->destination.mode == DEST_BROWSE)))) return false;
     // Leave ready pickups and their participants in town until collection.
     if (!stroll_free(g,who) || encounter_holds(g,who) || (who == KRABS && g->coin.left) ||
-        d->work[who].phase != WORK_IDLE || day_trip(d,who) >= 0 ||
+        day_job(d,who).phase != WORK_IDLE || day_trip(d,who) >= 0 ||
         (d->school.members & (1<<who)) || (who < MOMENT_BONUS_SHIFT && (d->moments & (1<<who))) ||
         (who == SPONGEBOB && (d->leash.kind || d->work[SANDY].phase == WORK_SPAR_READY)) ||
         (who == PLANKTON && d->lab_ticks) || (who == LARRY && d->beach.kind) ||
@@ -1987,7 +2165,7 @@ static void advance(Game *g, int who, int trip, bool working)
         if (who == SQUILLIAM) groom(w);
         else if (!w->remaining) w->rest = 0;
     } else if (w->phase == STROLL && !w->elapsed && (working || g->day.visits[who] < 0) &&
-        (!w->rest || (working ? !g->day.work[who].ticks && !w->outing_wait : g->day.visits[who] == -1)))
+        (!w->rest || (working ? !day_job(&g->day,who).ticks && !w->outing_wait : g->day.visits[who] == -1)))
         commute(g,who);
     if (w->phase == RETURN_HOME && !w->remaining && w->more_hops) commute(g,who);
     if (who == PLANKTON && w->phase == RETURN_HOME && !w->elapsed) {
@@ -2001,6 +2179,7 @@ static void advance(Game *g, int who, int trip, bool working)
         }
         if (!w->remaining) commute(g,who);
     } else if (w->phase == RETURN_HOME && !w->remaining) {
+        if (begin_inspection(g,who)) return;
         w->phase = ENTER_HOUSE;
         w->doorway = 0;
     }
@@ -2037,10 +2216,11 @@ static void advance(Game *g, int who, int trip, bool working)
                     // Someone may now be standing on the planned stair. A
                     // local pass can't rejoin a route whose endpoint is busy.
                     if (w->outing_delay >= SIM_HZ ||
-                        (use_door_route(&g->day,who) && (working ? g->day.work[who].ticks > SIM_HZ :
+                        (use_door_route(&g->day,who) && (working ? day_job(&g->day,who).ticks > SIM_HZ :
                                                      -g->day.visits[who] > 4*SIM_HZ))) {
                         Destination station = destination(g,who);
-                        plan(g,who,&station);
+                        if (who != GENE || g->day.critic.phase != CRITIC_GOING || !plan_spot(g))
+                            plan(g,who,&station);
                     }
                     w->rest = SIM_HZ/4 + (int)roll(w,6);
                     return;
@@ -2202,8 +2382,14 @@ void walk_step(Game *g, int ticks)
                 if (!w->at_work) enter_venue(g,i,outing_defs[g->day.outing.kind].lot);
                 continue;
             }
+            bool critic = i == GENE && critic_busy(&g->day,i);
+            // Time away can bring him in from his spot, or on the way to the door
+            // even out again.
+            if (i == GENE && !w->at_work && (g->day.critic.phase == CRITIC_INSIDE ||
+                (g->day.critic.phase > CRITIC_INSIDE && w->venue == -1 && w->phase != EXIT_HOUSE)))
+                enter_venue(g,i,-2);
             if (w->at_work) {
-                if (g->day.work[i].phase != WORK_INSIDE) start_exit(g,i);
+                if (day_job(&g->day,i).phase != WORK_INSIDE) start_exit(g,i);
                 continue;
             }
             if (w->lifting && w->phase != EXIT_HOUSE) {
@@ -2236,6 +2422,7 @@ void walk_step(Game *g, int ticks)
                 doorstep(g,i);
                 continue;
             }
+            if (critic && !critic_walking(&g->day,i)) continue; // Taking his notes.
             if (spar && partner(i)) {
                 if (!held && g->day.work[SANDY].phase == WORK_SPAR_GOING &&
                     g->walkers[SPONGEBOB].spar_reserved) gather(g,i);
@@ -2271,7 +2458,8 @@ void walk_step(Game *g, int ticks)
             advance(g,i,trip,working);
             // Arrival can start an outdoor job inside advance(). Its new
             // duration is no longer a blocked-commute timer.
-            if (trip >= 0 || w->phase == ENTER_HOUSE || finishing_hop || roaming(g,i)) continue;
+            if (trip >= 0 || w->phase == ENTER_HOUSE || finishing_hop || roaming(g,i) ||
+                (critic && !critic_walking(&g->day,i))) continue;
             // Only waiting for a way through or working around a blockage
             // uses the budget. A long but clear street can take over 30 s.
             bool blocked = waiting || w->rest || (w->passing && i != PLANKTON && !expanded(g)) ||
@@ -2287,12 +2475,14 @@ void walk_step(Game *g, int ticks)
                 if (++w->outing_wait >= TRIP_LIMIT) cancel_outing(g);
                 continue;
             } else if (working) {
-                if (++g->day.work[i].ticks < TRIP_LIMIT) continue;
+                int *wait = critic ? &g->day.critic.ticks : &g->day.work[i].ticks;
+                if (++*wait < TRIP_LIMIT) continue;
                 if (contest_member(&g->day,i))
                     turn_back(g,i == NEPTUNE ? SPONGEBOB : NEPTUNE,-1);
                 if (allowance_member(&g->day,i))
                     turn_back(g,i == PEARL ? KRABS : PEARL,-1);
                 day_work_abandon(&g->day,i);
+                w->venue = 0;
             } else if (g->day.visits[i] < 0 && --g->day.visits[i] < -TRIP_LIMIT) {
                 g->day.visits[i] = 0;
             } else continue;
