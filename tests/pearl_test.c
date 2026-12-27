@@ -154,7 +154,7 @@ static void wishes(FirstDay d)
     unsigned pair = (1u<<SPONGEBOB) | (1u<<PEARL);
     TownRequest order = request_preview(&d,pair,NULL);
     CHECK(day_request_accept(&d,pair,order) && request_pending(&d,PEARL));
-    d.kelp_harvests = 2; // One serving of fries takes three kelp.
+    d.kelp_harvests = 3; // Three for fries and two for Dutchman's Double.
     d.jelly_toast_made = 1;
     CHECK(dish_learn(&d,DUTCHMANS_DOUBLE));
     CHECK(day_valid(&d) && !d.growth_orders && day_offer(&d,PEARL).coins == 47);

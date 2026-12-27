@@ -1,4 +1,5 @@
 #include "core/day.h"
+#include "core/branches.h"
 #include "core/city.h"
 #include "core/city_clear.h"
 #include "core/city_stroke.h"
@@ -1203,24 +1204,12 @@ bool day_kelp_claim(FirstDay *day, Payout *paid)
 
 static bool kelp_valid(const FirstDay *day)
 {
-    const Kitchen *k = &day->kitchen;
-    if (day->kelp_harvests < 0 || day->shakes_made < 0 || day->shakes_served < 0 ||
+    if (!kelp_supply_valid(day,NULL,NULL) ||
         (day->kelp_harvests && !day_recipe(day,FOOD_KELP)) ||
         (day->shakes_made && !day_recipe(day,KELP_SHAKE)) ||
         (unsigned)day->kelp_furry > 1 || (unsigned)day->kelp_recovered > 1 ||
         (unsigned)day->kelp_reward > 1 || (day->kelp_reward && !kelp_goal(day)) ||
         day->kelp_furry != (day->kelp_recovered || day->fur_ticks[DAVE])) return false;
-
-    // Sales and discards can reduce stock. Live batches already spent their kelp.
-    int64_t shakes = day->shakes_made, fries = k->stock[KELP_FRIES];
-    for (int i = 0; i < JOB_COUNT; ++i) {
-        shakes += k->jobs[i].food == KELP_SHAKE;
-        fries += k->jobs[i].food == KELP_FRIES;
-    }
-    if (k->stock[FOOD_KELP] + shakes * recipes[KELP_SHAKE].needs[FOOD_KELP] +
-            fries * recipes[KELP_FRIES].needs[FOOD_KELP] >
-            (int64_t)day->kelp_harvests * recipes[FOOD_KELP].yield ||
-        k->stock[KELP_SHAKE] > day->shakes_made - day->shakes_served) return false;
 
     int drinks = 0, pending = 0, minimum = 0;
     int64_t meals = 0;

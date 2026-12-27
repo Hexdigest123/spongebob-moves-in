@@ -1228,6 +1228,10 @@ blend two kelp into one Kelp Shake in three production minutes for 12 XP.
 Each location has two slots and its own boost. Both locations share their
 permanent tier. The Juice Bar upgrades separately.
 Pantry sales pay 5 coins per kelp and 11 per shake.
+`kelp_supply_valid` in `src/core/branch_jobs.c` checks harvested kelp
+against unused stock, running and ready jobs at every location and
+finished portions in the pantry or on counters. Use the lifetime number
+of shakes made for all completed shakes, including those already served.
 
 **Best Frenemies:** follow Mr. Krabs and Plankton from rivalry to truce in
 the journal. Collect two shakes. Dave has priority for the next drink when

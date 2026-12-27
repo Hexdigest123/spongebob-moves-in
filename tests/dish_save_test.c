@@ -370,6 +370,41 @@ static void prerequisites(void)
     CHECK(day_deliver(&d,MARTHA,1,NULL) && day_valid(&d));
 }
 
+// Give the recipe exactly enough kelp. In the altered file, leave one
+// extra kelp unspent in a valid older image and keep both checksums valid.
+static void check_kelp(const FirstDay *d)
+{
+    uint8_t bytes[DAY_SAVE_BYTES];
+    reads_back(d);
+    size_t n = day_encode(d,bytes);
+    FirstDay shortfall = *d;
+    ++shortfall.kitchen.stock[FOOD_KELP];
+    CHECK(!day_valid(&shortfall));
+    FirstDay image = dishes_hidden(&shortfall);
+    CHECK(n && day_encode_image(&image,bytes+8) == get32(bytes+4));
+    sign(bytes,n);
+    refused(bytes,n);
+}
+
+static void kelp_dishes(void)
+{
+    const int foods[] = {DUTCHMANS_DOUBLE,SEAWEED_SALAD,SAILORS_SURPRISE};
+    for (size_t i = 0; i < sizeof foods/sizeof *foods; ++i) {
+        int food = foods[i], cost = recipes[food].needs[FOOD_KELP], slot = job_slot(GRILL,0);
+        FirstDay d = dish_town();
+        CHECK(dish_learn(&d,food) && cost > 0);
+        d.kelp_harvests = d.shakes_made+(cost+1)/2;
+        for (int j = 0; j < FOOD_COUNT; ++j) d.kitchen.stock[j] = recipes[food].needs[j];
+        d.kitchen.stock[FOOD_KELP] += cost%2;
+        CHECK(day_valid(&d) && day_start(&d,slot,food));
+        check_kelp(&d);
+        CHECK(day_production_step(&d,d.kitchen.jobs[slot].ticks,false));
+        check_kelp(&d);
+        CHECK(day_collect(&d,slot));
+        check_kelp(&d);
+    }
+}
+
 // Keep staging's part order even while a critic visit and cooking overlap.
 static void shared_file(void)
 {
@@ -619,6 +654,51 @@ static void refused_city(const uint8_t *bad, size_t size)
     unchanged(bad,size);
 }
 
+static void check_city_kelp(void)
+{
+    static uint8_t good[LIMIT], bad[LIMIT], story[DAY_SAVE_BYTES];
+    CHECK(city_slot_save(city,path));
+    size_t size = read_file(good);
+    resume();
+    CHECK(city_slot_save(city,path));
+    unchanged(good,size);
+    ++day.kitchen.stock[FOOD_KELP];
+    size_t n = day_encode(&day,story); // Only the branch and its counter put us over budget.
+    CHECK(n && !city_branch_jobs_valid(city,city_second(city,GRILL)) && !city_slot_save(city,path));
+    --day.kitchen.stock[FOOD_KELP];
+    refused_city(bad,with_story(bad,good,size,story,n));
+    write_file(good,size);
+    resume();
+}
+
+static void city_kelp(void)
+{
+    const int foods[] = {DUTCHMANS_DOUBLE,SEAWEED_SALAD,SAILORS_SURPRISE};
+    for (size_t i = 0; i < sizeof foods/sizeof *foods; ++i) {
+        restart();
+        int food = foods[i], cost = recipes[food].needs[FOOD_KELP];
+        CHECK(dish_learn(&day,food));
+        // Two served shakes, one still in the pantry and one at the counter.
+        day.kelp_harvests = day.shakes_made = 4;
+        day.kitchen.stock[KELP_SHAKE] = 2;
+        CHECK(counter_change(city,COUNTER_SHAKE,KELP_SHAKE,1));
+        int batches = food == SAILORS_SURPRISE ? 1 : 2;
+        day.kelp_harvests += batches*cost/2;
+        for (int j = 0; j < FOOD_COUNT; ++j) day.kitchen.stock[j] += batches*recipes[food].needs[j];
+        if (batches == 2) {
+            int slot = job_slot(GRILL,0);
+            CHECK(day_start(&day,slot,food) && day_production_step(&day,day_recipe_ticks(&day,food),false));
+            CHECK(city_original_collect(city,&day,slot) && counter_change(city,COUNTER_GRILL_2,food,1));
+        }
+        CHECK(branch_start(city,grill,0,food));
+        check_city_kelp();
+        CHECK(city_branches_step(city,day_recipe_ticks(&day,food),false));
+        check_city_kelp();
+        CHECK(branch_collect(city,grill,0) && day.kitchen.stock[food] == 1);
+        if (batches == 2) check_city_kelp(); // Only the held serving is outside Story.
+    }
+}
+
 // Corresponding Story and City files from wardrobe dc3cade, with the same
 // test prize table. The tuxedo can be earned elsewhere during the search.
 static void wardrobe(FirstDay *d)
@@ -763,9 +843,11 @@ int main(void)
     long_recipes();
     weeks();
     prerequisites();
+    kelp_dishes();
     shared_file();
     damaged();
     found_city();
+    city_kelp();
     all_parts();
     city_places();
     puts("Dishes stay in every save.");

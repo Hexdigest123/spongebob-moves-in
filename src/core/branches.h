@@ -75,6 +75,8 @@ bool branch_collect(City *city, CityId id, int slot);
 bool branch_discard(City *city, CityId id, int slot, int food);
 bool branch_boost(City *city, CityId id, int minutes);
 bool branch_jobs_valid(const FirstDay *day, const CityBranch *branch);
+// NULL city and candidate check the Story kitchen alone.
+bool kelp_supply_valid(const FirstDay *day, const City *city, const CityBranch *candidate);
 // Includes ingredients committed at other addresses, also during restore.
 bool city_branch_jobs_valid(const City *city, const CityBranch *branch);
 bool branch_jobs_step(CityBranch *branch, int active_ticks, bool fast);
