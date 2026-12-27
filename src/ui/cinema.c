@@ -85,7 +85,7 @@ static void critic(Ui *ui)
         ui_bar_button(ui,UI_GREEN,button,room ? "Collect rent" : "Balance full",(Action){ACT_RENT,CINEMA_LOT},room);
     } else {
         bool find = resident_available(g,GENE) || lagoon_busy(d,GENE);
-        ui_bar_button(ui,UI_BLUE,button,find ? "Find critic" : inspecting ? "Away" : "Inside",
+        ui_bar_button(ui,UI_BLUE,button,find ? "Find critic" : critic_busy(d,GENE) ? "Away" : "Inside",
                       (Action){ACT_RESIDENT,GENE},find);
     }
     ui_bar_button(ui,UI_GREEN,(Rectangle){352,519,240,65},

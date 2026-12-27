@@ -1014,7 +1014,7 @@ static void shorten(Walker *w, Object house)
 }
 
 // After loading he's in front of the restaurant again. Without a free spot
-// there he sets off from home once more.
+// there he heads for the door, so that time away still counts.
 static void stage_critic(Game *g)
 {
     int phase = g->day.critic.phase;
@@ -1031,7 +1031,7 @@ static void stage_critic(Game *g)
             w->cell = c;
         }
     if (best == INFINITY) {
-        day_critic_restart(&g->day);
+        day_critic_skip_look(&g->day);
         return;
     }
     w->position = (Vector2){w->cell.x,w->cell.y};

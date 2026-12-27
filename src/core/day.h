@@ -479,6 +479,7 @@ bool critic_walking(const FirstDay *day, int who);
 bool day_critic_start(FirstDay *day);
 bool day_critic_arrive(FirstDay *day); // At the spot in front of the restaurant.
 void day_critic_restart(FirstDay *day); // Still looking, but the restaurant has moved.
+void day_critic_skip_look(FirstDay *day); // Without a spot to look from, on to the door.
 bool day_critic_step(FirstDay *day, int active_ticks, bool fast, bool away);
 bool day_critic_claim(FirstDay *day, Payout *paid);
 bool day_work_enter(FirstDay *day, int who);
