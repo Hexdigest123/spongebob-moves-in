@@ -2,15 +2,9 @@
 #define TOWN_RENDER_RIDES_H
 
 #include "game.h"
+#include "core/rides.h"
 
 // Rides run on the town's clock, so all rides of a kind show the same moment.
-typedef struct {
-    CityId id;
-    RideKind kind;
-    Cell at;    // North corner of the lot.
-    int facing; // 1 is the mirror image, see ride_facings(). There are no rear views.
-} Ride;
-
 bool rides_init(Cast *cast);
 void rides_free(Cast *cast);
 void pose_rides(const Game *g, const Art *art); // Called by pose_actors.
@@ -31,9 +25,5 @@ int ride_seats(RideKind kind);
 // Where a rider sits at a frame of the clip: pixels at 100% zoom from the middle
 // of the lot, y down, facing 0. z is the depth between the ride's own parts.
 Vector3 ride_seat(const Cast *cast, RideKind kind, int seat, float frame);
-
-// The town's side, in rides_state.c until the City rules supply it.
-size_t city_ride_count(const City *city); // 0 without a City.
-const Ride *city_ride(const City *city, size_t index);
 
 #endif

@@ -1,6 +1,6 @@
 /* Placeholder until the City rules know the rides (HEX-301): the game has none
- * yet. Drop this file when core/city.h supplies both lookups. */
-#include "render/rides.h"
+ * yet. Drop this file when the City supplies both lookups. */
+#include "core/rides.h"
 
 size_t city_ride_count(const City *city)
 {

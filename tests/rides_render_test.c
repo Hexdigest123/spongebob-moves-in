@@ -124,7 +124,7 @@ static void stage(void)
 
 static void stage_ride(RideKind kind, int a, int d, int facing)
 {
-    Ride r = {game.city->next_id++,kind,deck(a,d),facing};
+    Ride r = {.id=game.city->next_id++,.kind=kind,.at=deck(a,d),.facing=facing};
     CHECK(city_dynamic_site(game.city,&game.town,r.at,ride_lot(kind,facing),0,false) == PLACE_OK);
     placed[total++] = r;
 }

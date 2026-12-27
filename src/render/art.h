@@ -1,7 +1,7 @@
 #ifndef TOWN_ART_H
 #define TOWN_ART_H
 
-#include "core/day.h"
+#include "core/rides.h"
 #include "render/mood.h"
 #include "render/rig_data.h"
 #include <raylib.h>
@@ -38,9 +38,6 @@ typedef struct { Vector2 grip; float angle, size, handle; } GiftProp;
 // Details painted on the head and eye cards, without bones of their own.
 typedef struct { float open, look_down; bool grin; } AllowanceFace;
 AllowanceFace rig_allowance(const RigData *rig, RigMatrix *pose, int who, int line, float frame);
-
-// The Glove World rides on the boardwalk.
-typedef enum { FERRIS_WHEEL, ROLLERCOASTER, RIDE_KINDS } RideKind;
 
 typedef struct {
     RigData models[RESIDENT_COUNT];
