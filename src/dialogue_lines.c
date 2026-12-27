@@ -3,7 +3,7 @@
 #include <stddef.h>
 
 // Dialogue sequence numbers, Dialogs.csv IDs and English Sheet1 text.
-static const StoryLine scenes[TALK_COUNT][6] = {
+static const StoryLine scenes[TALK_COUNT][18] = {
     [TALK_INTRO] = { // 40000: 793
         {SPONGEBOB, FACE_HAPPY, "Ahh... Bikini Bottom, it's everything I dreamed it would be!"},
         {SPONGEBOB, FACE_CURIOUS, "Let me just drop off my stuff... Uh, Gary, where's my house?"},
@@ -60,6 +60,7 @@ static const StoryLine scenes[TALK_COUNT][6] = {
         {PEARL, FACE_NORMAL, "We LIVE in the ocean! At least tell me you saved me a Krabby Patty."},
         {KRABS, FACE_HAPPY, "One Krabby Patty for me little girl! I'll even draw a heart in the ketchup."},
     },
+#include "snow_lines.inc"
     [TALK_BILL] = { // 40036: 846-850
         {DAVE, FACE_HAPPY, "I love this place! It's in the middle of nowhere so I can eat my burger in peace and quiet..."},
         {BILL, FACE_HAPPY, "So, this is where the delicious trail of greasy goodness is coming from?"},
@@ -78,6 +79,17 @@ static const StoryLine scenes[TALK_COUNT][6] = {
     },
 };
 _Static_assert(TALK_COUNT-TALK_BILL == NEWCOMERS, "Give each newcomer a conversation");
+
+int snow_scene(const FirstDay *day)
+{
+    switch (snow_dialogue(day)) {
+    case 0: return -1;
+    case SNOW_EUREKA: return TALK_SNOW_EUREKA;
+    case SNOW_END: return TALK_SNOW_END;
+    case SNOW_FAREWELL: return TALK_SNOW_FAREWELL;
+    default: return TALK_SNOW+(day->snow.step ? day->snow.step-1 : 0);
+    }
+}
 
 const StoryLine *story_line(int scene, int index) {
     if (scene < 0 || scene >= TALK_COUNT || index < 0 ||

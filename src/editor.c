@@ -525,6 +525,9 @@ void editor_action(Game *game, Action action)
                 *line = game->talk_scene >= TALK_BILL ? LINES_DONE : 0;
                 game->dirty = true;
             }
+            if (game->talk_scene >= TALK_SNOW && game->talk_scene <= TALK_SNOW_FAREWELL &&
+                game->talk_scene == snow_scene(&game->day) && snow_told(&game->day,snow_dialogue(&game->day)))
+                game->dirty = true;
             game->panel = game->talk_return;
             game->cue = CUE_CLOSE;
         }

@@ -51,6 +51,9 @@ void story_talk(Game *g, int scene)
             index < 0 || index >= g->town.count || g->panel != NO_PANEL) return;
         story_deselect(g);
         center_building(g,index);
+    } else if (scene >= TALK_SNOW && scene <= TALK_SNOW_FAREWELL) {
+        if (scene != snow_scene(&g->day) || g->panel != NO_PANEL) return;
+        story_deselect(g);
     } else if (scene >= TALK_BILL) {
         int who = BILL+scene-TALK_BILL, index = day_lot_index(&g->day,day_home_lot(who));
         if (*line == LINES_DONE || !day_newcomer_ready(&g->day,who) || g->panel != NO_PANEL) return;
