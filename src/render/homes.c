@@ -24,6 +24,12 @@ Vector2 civilian_position(const CityHome *h)
     return (Vector2){from.x+t*(to.x-from.x),from.y+t*(to.y-from.y)};
 }
 
+bool fish_left(const Game *g, const CityHome *h)
+{
+    const JenkinsFigure *f = jenkins_fish(g,h->fish);
+    return f ? f->left : h->left;
+}
+
 static int compare_sprites(const void *a, const void *b)
 {
     const HomeSprite *x = a, *y = b;
@@ -326,10 +332,10 @@ HomeView visible_homes(const Game *g, const Art *art, Rectangle area)
         float opacity = 1;
         if (h->phase == HOUSE_ENTER || h->phase == HOUSE_EXIT) opacity -= door_progress(h);
         if (opacity <= 0) continue;
-        Vector2 pos = civilian_position(h);
+        Vector2 pos = fish_position(g,h);
         Vector2 feet = cell_screen(g->camera,pos.x,pos.y);
         float scale = z*(.52f+.48f*opacity);
-        Vector2 anchor = civilian_foot(h->look,h->left);
+        Vector2 anchor = civilian_foot(h->look,fish_left(g,h));
         float width = civilian_width(h->look)*scale;
         Rectangle box = {feet.x-width*anchor.x,feet.y-78*anchor.y*scale,width,78*scale};
         bool match = civilian_match(g,i,h);
@@ -394,8 +400,9 @@ static FishPose animation(const Game *g, const CityHome *h, float *phase)
         *phase = door_progress(h);
         return FISH_ENTER;
     }
-    if (h->next.x != h->cell.x || h->next.y != h->cell.y) {
-        *phase = (h->elapsed+g->clock.remainder)/HOUSE_STEP;
+    const JenkinsFigure *f = jenkins_fish(g,h->fish);
+    if (f ? fish_stride(g,f,phase) : h->next.x != h->cell.x || h->next.y != h->cell.y) {
+        if (!f) *phase = (h->elapsed+g->clock.remainder)/HOUSE_STEP;
         return FISH_WALK;
     }
     *phase = ((g->clock.ticks+h->appearance)%(3*SIM_HZ)+g->clock.remainder)/(3*SIM_HZ);
@@ -410,17 +417,18 @@ bool civilian_hit(const Game *g, const Art *art, HomeSprite s, Vector2 point)
     const CityHome *h = s.home;
     float phase;
     FishPose pose = animation(g,h,&phase);
+    bool left = fish_left(g,h);
     const unsigned char *mask = art->civilian_masks[civilian_sheet(h->look)];
     if (mask) {
         Rectangle src = civilian_frame(h->look,pose,phase);
         int x = (int)((point.x-s.box.x)*src.width/s.box.width);
         int y = (int)((point.y-s.box.y)*src.height/s.box.height);
         if (x < 0 || y < 0 || x >= src.width || y >= src.height) return false;
-        if (h->left) x = (int)src.width-1-x;
+        if (left) x = (int)src.width-1-x;
         return civilian_mask_hit(mask,(int)src.x+x,(int)src.y+y);
     }
-    Vector2 lip = civilian_mouth(s.box,h->look,h->left,pose,phase);
-    float dx = (point.x-lip.x)*53/s.box.width*(h->left ? -1 : 1);
+    Vector2 lip = civilian_mouth(s.box,h->look,left,pose,phase);
+    float dx = (point.x-lip.x)*53/s.box.width*(left ? -1 : 1);
     float dy = (point.y-lip.y)*78/s.box.height;
     float u = (dx+16)/21, v = (dy+7)/17;
     if (u*u+v*v <= 1) return true;
@@ -442,15 +450,15 @@ static float ramp(float f, float start, float end)
     return t*t*(3-2*t);
 }
 
-static void meal(const Art *art, HomeSprite s, FishPose pose, float phase)
+static void meal(const Art *art, HomeSprite s, bool left, FishPose pose, float phase)
 {
     const CityHome *h = s.home;
     float f = phase*CIVILIAN_MEAL_TICKS, z = s.box.height/78;
-    float side = h->left ? -1 : 1;
+    float side = left ? -1 : 1;
     if (f >= 26) {
         float rise = ramp(f,26,43), pop = ramp(f,26,32)+.16f*sinf(PI*rise);
         Color tint = Fade(WHITE,s.opacity*(1-ramp(f,43,CIVILIAN_MEAL_TICKS)));
-        float anchor = civilian_foot(h->look,h->left).x;
+        float anchor = civilian_foot(h->look,left).x;
         Vector2 p = {s.box.x+s.box.width*anchor-3*z,s.box.y-(8+16*rise)*z};
         icon(art->ui[UI_HEART],p,13*z*pop,tint);
         p.x += 14*z;
@@ -466,7 +474,7 @@ static void meal(const Art *art, HomeSprite s, FishPose pose, float phase)
 
     // Lift from just outside the fins. Keep the bite edge or straw tip at
     // the moving lip as the food turns and shrinks, in either facing.
-    Vector2 lip = civilian_mouth(s.box,h->look,h->left,pose,phase);
+    Vector2 lip = civilian_mouth(s.box,h->look,left,pose,phase);
     float approach = 1-ramp(f,0,sip ? SIP_TICK : 4.5f);
     float x = 16*approach, y = 9*approach, angle = 12*approach;
     float tip = .32f, size, alpha = s.opacity;
@@ -499,17 +507,18 @@ void civilian_pose(const Game *g, const Art *art, HomeSprite s, bool mask)
     const CityHome *h = s.home;
     float phase;
     FishPose pose = animation(g,h,&phase);
+    bool left = fish_left(g,h);
     if (!mask && (s.foreground || (g->house_hover == h->id && g->fish_hover))) {
-        Vector2 anchor = civilian_foot(h->look,h->left);
+        Vector2 anchor = civilian_foot(h->look,left);
         Vector2 p = {s.box.x+s.box.width*anchor.x,s.box.y+s.box.height*anchor.y};
         float r = s.box.width*.52f;
         DrawEllipseV(p,r,r*.35f,Fade(GOLD,.44f*s.opacity));
         DrawEllipseLinesV(p,r,r*.35f,Fade(GOLD,s.opacity));
     }
     Color tint = Fade(WHITE,s.opacity);
-    if (mask) draw_civilian(art,s.box,h->look,h->left,pose,phase,tint);
-    else draw_home_fish(art,s.box,h,h->left,pose,phase,tint);
-    if (pose == FISH_EAT || pose == FISH_SIP) meal(art,s,pose,phase);
+    if (mask) draw_civilian(art,s.box,h->look,left,pose,phase,tint);
+    else draw_home_fish(art,s.box,h,left,pose,phase,tint);
+    if (pose == FISH_EAT || pose == FISH_SIP) meal(art,s,left,pose,phase);
 }
 
 // Keep the coin pick target on its roof throughout the little bob.

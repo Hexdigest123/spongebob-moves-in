@@ -946,7 +946,7 @@ void story_follow_camera(Game *g)
             g->house_follow = 0;
             return;
         }
-        Vector2 p = civilian_position(h);
+        Vector2 p = fish_position(g,h);
         g->camera.center = project(p.x,p.y);
         g->camera.center.y -= 50;
         return;
@@ -972,7 +972,8 @@ void story_follow_camera(Game *g)
         g->following = 0;
         return;
     }
-    g->camera.center = project(w->position.x,w->position.y);
+    Vector2 p = resident_position(g,who);
+    g->camera.center = project(p.x,p.y);
     g->camera.center.y -= 50;
 }
 

@@ -466,7 +466,7 @@ static void street_pose(const Game *g, int who, const RigData *r, RigMatrix *pos
 
 void rig_mood(const Game *g, int who, const RigData *r, RigMatrix *pose)
 {
-    Face face = encounter_annoyed(g,who) ? FACE_ANNOYED : g->moods[who].face;
+    Face face = encounter_annoyed(g,who) || jenkins_annoys(g,who) ? FACE_ANNOYED : g->moods[who].face;
     bool deed = g->encounters.kind == GOOD_DEED && street_reaction(g,who);
     if (deed) {
         float f = GOOD_DEED_TICKS-g->encounters.left+g->clock.remainder;

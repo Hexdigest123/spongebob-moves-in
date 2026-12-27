@@ -1,4 +1,5 @@
 /* HEX-581: fixed-seed Story simulation must agree across camera paths.
+ * HEX-339: it must also agree with the same town without Old Man Jenkins.
  * --repro runs just the two-resident regression. --benchmark times three runs.
  * --city 64, 256 or 1024 replays ten minutes with all 96 shops and 60 stocked counters.
  * No window, devices, platform input, save files or wall-clock progression. */
@@ -31,9 +32,10 @@
     fprintf(stderr,"%s:%d: %s\n",__FILE__,__LINE__,#expr); exit(EXIT_FAILURE); \
 } } while (0)
 
-enum { HOME, DISTANT, TOUR, VIEWS, TICKS = 10*60*SIM_HZ, EDIT = 10*SIM_HZ, RUNS = 3 };
-static const char *const views[VIEWS] = {"home","distant","tour"};
+enum { HOME, DISTANT, TOUR, ALONE, VIEWS, TICKS = 10*60*SIM_HZ, EDIT = 10*SIM_HZ, RUNS = 3 };
+static const char *const views[VIEWS] = {"home","distant","tour","alone"};
 static Game game[VIEWS];
+static int jams, held_up; // Ticks with Old Man Jenkins, and with someone shown on a trail.
 
 static void pineapple(Game *g)
 {
@@ -176,6 +178,10 @@ static unsigned frame(Game *g)
     story_build_step(g,production_ticks(1,g->fast));
     g->party_ticks = party_active(g) ? g->party_ticks+1 : 0;
     encounter_step(g,1);
+    if (g == &game[ALONE]) return refreshed;
+    // Old Man Jenkins drives through the other views as often as he fits in.
+    if (g->jenkins.next > SIM_HZ) g->jenkins.next = SIM_HZ;
+    jenkins_step(g,1);
     return refreshed;
 }
 
@@ -235,6 +241,16 @@ static void compare(int view)
     SAME(coin); SAME(gary); SAME(gait); SAME(moods); SAME(party_ticks);
     SAME(lagoon_walker); SAME(lagoon_delay); SAME(lagoon_seed); SAME(beach_blocked);
     SAME(police_grin); SAME(police_near); SAME(police_cooldown);
+    if (view == ALONE) {
+        jams += a->jenkins.phase != JENKINS_AWAY;
+        held_up += a->jenkins.count > 0;
+    } else {
+        SAME(jenkins.phase); SAME(jenkins.random); SAME(jenkins.from); SAME(jenkins.at); SAME(jenkins.count);
+        for (int i = 0; i < a->jenkins.count; ++i) {
+            SAME(jenkins.figures[i].who); SAME(jenkins.figures[i].fish); SAME(jenkins.figures[i].at);
+            SAME(jenkins.figures[i].side); SAME(jenkins.figures[i].place); SAME(jenkins.figures[i].gait);
+        }
+    }
 #undef SAME
 
     // Audio visibility and lift height only affect presentation. Keep the
@@ -330,6 +346,7 @@ static void replay(bool full, bool fast, bool benchmark)
     for (int run = 0; run < (benchmark ? RUNS : 1); ++run) {
         setup(full,fast);
         unsigned refreshed[VIEWS] = {0};
+        jams = held_up = 0;
         for (int t = 0; t < TICKS; ++t) {
             for (int view = 0; view < VIEWS; ++view) {
                 Game *g = &game[view];
@@ -353,6 +370,8 @@ static void replay(bool full, bool fast, bool benchmark)
                 if (g->jellies.swimmers[j].random) ++swimmers;
             CHECK(swimmers == 3);
         }
+        // The opening trio never meets him, and the edit cuts every street long enough for him.
+        CHECK(!jams && !held_up);
     }
     if (benchmark) for (int i = 0; i < VIEWS; ++i) timings(i);
 }
@@ -461,6 +480,7 @@ static void neighborhood(bool fast)
         }
         if (v == TOUR) g->camera.center = project(-12,13);
     }
+    jams = held_up = 0;
     for (int t = 0; t < TICKS; ++t) {
         for (int v = 0; v < VIEWS; ++v) {
             Game *g = &game[v];
@@ -484,6 +504,7 @@ static void neighborhood(bool fast)
         }
         for (int i = 1; i < VIEWS; ++i) compare(i);
     }
+    CHECK(jams > 60*SIM_HZ && held_up > 60*SIM_HZ);
     for (int v = 0; v < VIEWS; ++v) {
         Game *g = &game[v];
         CHECK(day_population(&g->day) == RESIDENT_COUNT && city_occupied_homes(g->city) == 36 &&
@@ -788,6 +809,6 @@ int main(int argc, char **argv)
     for (int fast = 0; fast <= 1; ++fast) neighborhood(fast);
     city_replay(8,115,true,2*EDIT); // Exact gate for the twelfth address of every chain.
     city_replay(8,115,false,2*EDIT);
-    puts("Story simulation matched at every tick across all three camera paths.");
+    puts("Story simulation matched at every tick across all three camera paths and without Old Man Jenkins.");
     return EXIT_SUCCESS;
 }

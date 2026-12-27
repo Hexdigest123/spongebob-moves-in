@@ -38,7 +38,7 @@ endif()
 
 add_library(town_view src/render/projection.c src/render/town.c src/render/walk.c src/render/meal.c src/render/mood.c
     src/render/landscape.c src/render/boardwalk.c src/render/destination_land.c src/render/sprites.c src/render/jellies.c src/render/jelly_art.c
-    src/render/lighting.c src/render/shadows.c src/render/party.c src/render/encounters.c src/render/signage.c
+    src/render/lighting.c src/render/shadows.c src/render/party.c src/render/encounters.c src/render/jenkins.c src/render/signage.c
     src/render/routines.c src/render/rig_data.c src/render/rig_mood.c src/render/actors.c src/render/school.c
     src/render/fur.c src/render/companions.c src/render/gary.c src/render/life_ring.c
     src/render/hunt.c src/render/net.c src/render/bubble_ride.c src/render/civilian.c src/render/homes.c
@@ -141,14 +141,15 @@ foreach(sprite daves-house meal-faces neighbor-meals moods net-store wanted-post
                civilian-tower-rear civilian-bend-rear civilian-terrace-rear civilian-pier-rear
                frank-house-rear martha-house-rear tommy-house-rear
                officer-sage officer-sage-portrait officer-coral officer-coral-portrait
-               kelpshake kelpshake-rear kelp-shake ticki-sign ticki-shore music-grove tikis ticki-canoe ticki-paddler)
+               kelpshake kelpshake-rear kelp-shake ticki-sign ticki-shore music-grove tikis ticki-canoe ticki-paddler
+               jenkins-boat)
     town_asset("assets/desktop/${sprite}.png")
 endforeach()
 foreach(i RANGE 0 9)
     town_asset("assets/desktop/civilian-crowd-${i}.png")
 endforeach()
 foreach(actor krabs spongebob dave patrick squidward sandy judy harry plankton larry puff toasterbot officer neptune pearl gene manray
-              frank tommy gary ferris-wheel rollercoaster)
+              frank tommy gary jenkins ferris-wheel rollercoaster)
     town_asset("assets/desktop/rigs/${actor}.rig")
 endforeach()
 foreach(sound stadium-rave.ogg ticki.ogg clarinet.wav krabs-money.wav)
@@ -182,11 +183,11 @@ if(BUILD_TESTING)
                   outer_render outer_walk civilian_house housing house_walk house_save house_land house_render civilian_art
                   civilian_save civilian_wishes civilian_meal expansion demand city_menu
                   branches branch_jobs branch_save shake_branch_save counter_save counter_mapping branch_render
-                  pennants festival festival_save boardwalk boardwalk_play boardwalk_render rides_render outfits)
+                  pennants festival festival_save boardwalk boardwalk_play boardwalk_render rides_render outfits jenkins)
         add_executable(${test}_test tests/${test}_test.c)
         if(test MATCHES "^(save_race|housing|house_walk|house_save|civilian_save|civilian_wishes|expansion|demand|branches|branch_jobs|branch_save|shake_branch_save|counter_save|counter_mapping|pennants|festival|festival_save|outfits)$")
             target_link_libraries(${test}_test PRIVATE town_core)
-        elseif(test MATCHES "^(households|house_land|house_render|civilian_meal|city_menu|branch_render|boardwalk)$")
+        elseif(test MATCHES "^(households|house_land|house_render|civilian_meal|city_menu|branch_render|boardwalk|jenkins)$")
             target_link_libraries(${test}_test PRIVATE town_play)
         elseif(test MATCHES "^(core|catalog|production|day|day_save|streets|level|fishing|quests|destinations|preferences|selling|workshop|market|orchard|drinks|elapsed|police|kelp|ticki|leash|daily|pearl|allowance|gene|manray|progression|save_recovery|city|terrain|city_route|city_stroke|signed_day|outer_save)$")
             target_link_libraries(${test}_test PRIVATE town_core)

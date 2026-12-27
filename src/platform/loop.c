@@ -573,6 +573,7 @@ int run_game(void) {
                             ? game.lift_ticks + ticks
                             : 0;
       encounter_step(&game, ticks);
+      jenkins_step(&game, ticks);
       game.dirty |= ready;
       bool opened = game.cue == CUE_READY;
       if (ready && game.cue == CUE_NONE) {

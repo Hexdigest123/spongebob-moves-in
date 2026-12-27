@@ -124,7 +124,7 @@ bool encounter_left(const Game *g, int who)
         Vector2 a = g->walkers[who].position, b = g->walkers[target].position;
         return a.x-a.y > b.x-b.y;
     }
-    return g->walkers[who].left;
+    return resident_left(g,who);
 }
 
 static bool nearby(Vector2 a, Vector2 b)

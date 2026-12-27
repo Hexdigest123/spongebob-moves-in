@@ -799,10 +799,10 @@ static float snag_lift(float f)
 Rectangle resident_box(const Game *g, int who)
 {
     float z = zoom_scale(g->camera.zoom);
-    Vector2 pos = g->walkers[who].position;
+    Vector2 pos = resident_position(g,who), step_back = resident_gait(g,who).step;
     float lag = 1-(float)g->clock.remainder;
-    pos.x -= g->gait[who].step.x*lag;
-    pos.y -= g->gait[who].step.y*lag;
+    pos.x -= step_back.x*lag;
+    pos.y -= step_back.y*lag;
     if (encounter_annoyed(g,who) && g->encounters.at_home) {
         Cell c = g->day.lots[SQUIDWARD_LOT];
         int facing = day_lot_facing(&g->day,SQUIDWARD_LOT);
@@ -1065,12 +1065,15 @@ static void resident_pose(const Game *g, const Art *art, int who, Rectangle box,
         draw_companion(g,art,box);
 }
 
-static void residents(const Game *game, const Art *art, float depth, bool drawn[RESIDENT_COUNT+1])
+// Residents, then Gary, then the slices of Old Man Jenkins' boat.
+enum { BOAT_SLOT = RESIDENT_COUNT+1, STREET_SLOTS = BOAT_SLOT+JENKINS_STRIPS };
+
+static void residents(const Game *game, const Art *art, float depth, bool drawn[STREET_SLOTS])
 {
     if (game->mode != STORY) return;
     // Two pedestrians passing on different sides of a street can both
     // fall between the same buildings. Paint the more distant one first.
-    for (int pass = 0; pass <= RESIDENT_COUNT; ++pass) {
+    for (int pass = 0; pass < STREET_SLOTS; ++pass) {
         int who = -1;
         float nearest = INFINITY;
         for (int i = 0; i < RESIDENT_COUNT; ++i) {
@@ -1078,14 +1081,24 @@ static void residents(const Game *game, const Art *art, float depth, bool drawn[
                 game->walkers[i].sign_wait || day_away(&game->day,i)) continue;
             bool bubble = depth == FLT_MAX && game->encounters.kind == GIANT_BUBBLE && encounter_holds(game,i);
             if (isfinite(depth) && !bubble && (!resident_available(game,i) || resident_foreground(game,i))) continue;
-            Vector2 pos = game->walkers[i].position;
+            Vector2 pos = resident_position(game,i);
             if (pos.x+pos.y < nearest) {
                 nearest = pos.x+pos.y;
                 who = i;
             }
         }
-        if (!drawn[RESIDENT_COUNT] && game->gary.visible && !game->gary.transfer &&
-            game->gary.position.x+game->gary.position.y <= nearest) {
+        // The last slice is the farthest one.
+        int slice = JENKINS_STRIPS-1;
+        while (slice >= 0 && drawn[BOAT_SLOT+slice]) --slice;
+        bool snail_waits = !drawn[RESIDENT_COUNT] && game->gary.visible && !game->gary.transfer;
+        float ahead = snail_waits ? fminf(nearest,game->gary.position.x+game->gary.position.y) : nearest;
+        if (slice >= 0 && jenkins_visible(game) && jenkins_depth(game,slice) <= 2*(double)ahead) {
+            if (depth_screen(game->camera,jenkins_depth(game,slice)) > depth) break;
+            drawn[BOAT_SLOT+slice] = true;
+            draw_jenkins(game,art,slice,false);
+            continue;
+        }
+        if (snail_waits && game->gary.position.x+game->gary.position.y <= nearest) {
             Rectangle box = gary_box(game);
             if (box.y+box.height > depth) break;
             drawn[RESIDENT_COUNT] = true;
@@ -1424,6 +1437,8 @@ void draw_light_blockers(const Game *g, const Art *art, Rectangle box, int index
         if (pet.y+pet.height > base) draw_gary_layer(art,pet,g->gary.left,WHITE);
     }
     mask_performers(g,art,base);
+    for (int i = JENKINS_STRIPS; jenkins_visible(g) && i-- > 0;)
+        if (depth_screen(g->camera,jenkins_depth(g,i)) > base) draw_jenkins(g,art,i,true);
     // Lighting changes color only; the depth cutout needs just the alpha.
     Vector2 sign;
     if (quiet_sign_base(g,&sign) && sign.y > base) draw_quiet_sign(g,art,NULL,sign);
@@ -1552,7 +1567,7 @@ void draw_town(const Game *game, const Art *art)
             draw_facing(art->rock_sand,town->flipped[index] & 1,base,fade(WHITE,.65f));
     }
 
-    bool drawn[RESIDENT_COUNT+1] = {false};
+    bool drawn[STREET_SLOTS] = {false};
     Vector2 sign;
     bool sign_pending = quiet_sign_base(game,&sign);
     const Strip strip = boardwalk_state(game);
@@ -1665,6 +1680,7 @@ void draw_town(const Game *game, const Art *art)
     residents(game, art, INFINITY, drawn);
     if (game->day.work[SANDY].phase == WORK_SPAR) draw_sparring(game,art);
     draw_encounter_props(game,art);
+    draw_jenkins_puffs(game,art);
     // Follow and Find keep one target above even a dense block of towers.
     for (; next < homes.count; ++next)
         if (on_screen(homes.items[next].box,24)) draw_home_sprite(game,art,homes.items[next],false);

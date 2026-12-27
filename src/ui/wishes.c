@@ -250,7 +250,7 @@ Rectangle wish_box(const Game *g, int who)
     }
     Rectangle b = resident_box(g,who);
     if ((who == NEPTUNE || who == PEARL || who == GENE || who == MAN_RAY) && g->celebration_left[who]) {
-        float side = g->walkers[who].left ? -1 : 1;
+        float side = resident_left(g,who) ? -1 : 1;
         return (Rectangle){b.x+b.width*.5f+side*(64*zoom_scale(g->camera.zoom)+44)-43,
                            b.y-18,86,60};
     }
@@ -367,7 +367,7 @@ static void civilian_markers(Ui *ui, float named_distance)
             if (!civilian_hungry(h)) continue;
             bool matches = carrying && civilian_match(g,i,h);
             if ((int)matches != pass) continue;
-            Vector2 pos = civilian_position(h);
+            Vector2 pos = fish_position(g,h);
             Vector2 p = cell_screen(g->camera,pos.x,pos.y);
             Rectangle cloud = {p.x-width*.5f,p.y-78*z-height-4,width,height};
             float span = civilian_width(h->look)*z;
@@ -440,7 +440,7 @@ void wish_markers(Ui *ui)
         if (is_bot(i) && ui->art->cast && bot_performance_frame(g,i) >= 0) {
             Rectangle bounds = ui->art->cast->bot_bounds[i-BOT_RED];
             if (bounds.width > 0) {
-                float x = g->walkers[i].left ? -bounds.x-bounds.width : bounds.x;
+                float x = resident_left(g,i) ? -bounds.x-bounds.width : bounds.x;
                 hit = (Rectangle){b.x+b.width*.5f+x*b.height,b.y+b.height*(1+bounds.y),
                                   bounds.width*b.height,bounds.height*b.height};
             }
@@ -556,7 +556,7 @@ void meal_overlay(Ui *ui)
     Vector2 p = g->pointer;
     DrawCircleV(p,9,UI_INK);
     DrawCircleV(p,6,match ? UI_KELP : who >= 0 || home ? UI_CORAL : UI_HONEY);
-    Vector2 center = carried_meal(p,match && (home ? home->left : meal_left(g,who)));
+    Vector2 center = carried_meal(p,match && (home ? fish_left(g,home) : meal_left(g,who)));
     if (gift_item(g->drag_food)) {
         Texture2D item = ui->art->cast->presents[g->drag_food-BOUQUET];
         bool flip = match && meal_left(g,who);

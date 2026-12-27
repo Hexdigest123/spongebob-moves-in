@@ -1,0 +1,731 @@
+/* HEX-339: Old Man Jenkins only holds up what the player sees of the traffic.
+ * An empty street shows short roads, dead ends, the line and the way past him.
+ * Long runs in two towns look for anybody in the boat or left behind, and one
+ * scene is cut short in every way. camera_sim_test compares a town with and
+ * without him at every tick. No window, devices or wall-clock time. */
+#include "editor.h"
+#include "core/city_internal.h"
+#include "core/day_codec.h"
+#include "core/elapsed.h"
+#include "core/level.h"
+#include "render/homes.h"
+#include "render/hunt.h"
+#include "render/party.h"
+
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define CHECK(expr) do { if (!(expr)) { \
+    fprintf(stderr,"%s:%d: %s\n",__FILE__,__LINE__,#expr); exit(EXIT_FAILURE); \
+} } while (0)
+
+enum { MINUTE = 60*SIM_HZ, LEAVE = SIM_HZ, BACK = 31*SIM_HZ, DUE = 5*MINUTE/10 };
+static Game game, saved, other;
+static const Jenkins *const jenkins = &game.jenkins;
+
+/* ---- rules that hold at every tick ----------------------------------------- */
+
+static struct {
+    Vector2 before[RESIDENT_COUNT];
+    bool followed[RESIDENT_COUNT], behind[RESIDENT_COUNT];
+    int full, late;                 // Ticks with five in line, and since he left.
+    int scenes, most, passed, fish; // What there was to see.
+    JenkinsPhase phase;
+} seen;
+
+static bool driving(void)
+{
+    return jenkins->phase == JENKINS_ARRIVING || jenkins->phase == JENKINS_DRIVING;
+}
+
+// Cells ahead of him and to his right.
+static Vector2 beside(Vector2 p)
+{
+    Cell d = jenkins->dir;
+    float x = p.x-jenkins->from.x-jenkins->at*d.x, y = p.y-jenkins->from.y-jenkins->at*d.y;
+    return (Vector2){x*d.x+y*d.y,y*d.x-x*d.y};
+}
+
+static void outside(Vector2 p)
+{
+    Vector2 b = beside(p);
+    CHECK(fabsf(b.x) > 1.2f || fabsf(b.y) > .6f);
+}
+
+static bool at_home(void)
+{
+    for (int i = 0; i < RESIDENT_COUNT; ++i) {
+        Vector2 a = resident_position(&game,i), b = game.walkers[i].position;
+        if (a.x != b.x || a.y != b.y) return false;
+    }
+    return !jenkins->count;
+}
+
+static bool popping(Vector2 p)
+{
+    for (int i = 0; i < JENKINS_PUFFS; ++i) {
+        Vector2 q = jenkins->puffs[i].at;
+        if (jenkins->puffs[i].left && hypotf(p.x-q.x,p.y-q.y) < .3f) return true;
+    }
+    return false;
+}
+
+static void begin(void)
+{
+    memset(&seen,0,sizeof seen);
+    for (int i = 0; i < RESIDENT_COUNT; ++i) seen.before[i] = resident_position(&game,i);
+}
+
+static void check(int ticks)
+{
+    if (jenkins->phase == JENKINS_ARRIVING && seen.phase != JENKINS_ARRIVING) ++seen.scenes;
+    seen.phase = jenkins->phase;
+    int line = 0;
+    for (int i = 0; i < jenkins->count; ++i) {
+        const JenkinsFigure *f = &jenkins->figures[i];
+        CHECK(!f->who != !f->fish && f->corners <= JENKINS_TRAIL && fabsf(f->side) <= 1);
+        line += f->place >= 0 && f->wait > 0;
+        seen.fish += f->fish && f->place >= 0;
+        if (!f->who || !f->lane) continue;
+        bool behind = beside(f->at).x < 0;
+        seen.passed += seen.behind[f->who-1] && !behind;
+        seen.behind[f->who-1] = behind;
+    }
+    // He turns off as soon as a fifth one steps into the line.
+    seen.full = line > JENKINS_QUEUE ? seen.full+1 : 0;
+    CHECK(seen.full <= 1);
+    if (line > seen.most) seen.most = line;
+    if (driving()) {
+        CHECK(!game.encounters.left && jenkins->at < jenkins->length-1.5f);
+        for (int i = 0; i < RESIDENT_COUNT; ++i)
+            if (resident_available(&game,i)) outside(resident_position(&game,i));
+        for (size_t i = 0; i < city_home_count(game.city); ++i) {
+            const CityHome *h = city_home(game.city,i);
+            if (!h->construction && (h->phase == HOUSE_STROLL || h->phase == HOUSE_RETURN))
+                outside(fish_position(&game,h));
+        }
+    }
+    // Nobody is left behind.
+    seen.late = driving() ? 0 : seen.late+ticks;
+    CHECK(seen.late <= BACK || at_home());
+    // Nobody jumps, except out of one bubble and into another.
+    for (int i = 0; i < RESIDENT_COUNT; ++i) {
+        Vector2 a = seen.before[i], b = resident_position(&game,i);
+        bool follows = jenkins_figure(&game,i) != NULL;
+        if ((follows || seen.followed[i]) && resident_available(&game,i))
+            CHECK(hypotf(a.x-b.x,a.y-b.y) < .2f*ticks || (popping(a) && popping(b)));
+        seen.before[i] = b;
+        seen.followed[i] = follows;
+    }
+}
+
+/* ---- a street to ourselves ------------------------------------------------- */
+
+static Cell start, dir;
+static const struct { int who, lot; } crowd[] = {
+    {SPONGEBOB,PINEAPPLE_LOT},{PATRICK,PATRICK_LOT},{SQUIDWARD,SQUIDWARD_LOT},
+    {SANDY,SANDY_LOT},{PEARL,ANCHOR_LOT},{DAVE,DAVE_LOT}
+};
+enum { CROWD = sizeof crowd/sizeof *crowd };
+
+static Cell tile(int along, int side)
+{
+    return (Cell){start.x+along*dir.x-side*dir.y,start.y+along*dir.y+side*dir.x};
+}
+
+// One straight street across an empty town, and he's due.
+static void pave(int way, int length)
+{
+    const Cell ways[] = {{1,0},{0,1},{-1,0},{0,-1}};
+    dir = ways[way];
+    start = (Cell){dir.x ? (dir.x > 0 ? 0 : TOWN_SIZE-1) : 17,dir.y ? (dir.y > 0 ? 0 : TOWN_SIZE-1) : 17};
+    game = (Game){.mode=STORY,.drag_food=-1,.walk_seed=1357};
+    day_init(&game.day);
+    game.day.sectors = 0xffff;
+    for (int i = 0; i < length; ++i) game.town.paths[tile(i,0).y][tile(i,0).x] = true;
+    game.encounters = (Encounters){.random=1,.quiet=10*MINUTE};
+    for (int i = 0; i < RESIDENT_COUNT; ++i) game.walkers[i].offsite = true;
+    jenkins_reset(&game);
+    CHECK(jenkins->next >= 4*MINUTE);
+    game.jenkins.next = 0;
+}
+
+static void block(int along, int side)
+{
+    Cell c = tile(along,side);
+    game.town.objects[game.town.count++] = (Object){BENCH,c.x,c.y};
+}
+
+static void send(int i, int from, int to)
+{
+    CHECK(i < CROWD);
+    game.day.lots[crowd[i].lot] = (Cell){33,2+3*i}; // They have a home, far from the street.
+    Walker *w = &game.walkers[crowd[i].who];
+    Cell c = tile(from,0);
+    *w = (Walker){.cell=c,.position={c.x,c.y},.duration=20,.remaining=to-from};
+    for (int k = from+1; k <= to; ++k) w->route[to-k] = tile(k,0);
+    seen.before[crowd[i].who] = w->position; // Not a jump: they start over.
+    seen.followed[crowd[i].who] = false;
+    CHECK(resident_available(&game,crowd[i].who));
+}
+
+// Real steps, one cell after the other, without plans of their own.
+static void march(void)
+{
+    for (int i = 0; i < CROWD; ++i) {
+        Walker *w = &game.walkers[crowd[i].who];
+        float *weight = &game.gait[crowd[i].who].weight;
+        *weight = fmaxf(0,fminf(1,*weight+(w->remaining ? .22f : -.16f)));
+        if (!w->remaining) continue;
+        Cell to = w->route[w->remaining-1];
+        float t = (float)++w->elapsed/w->duration;
+        w->position = (Vector2){w->cell.x+t*(to.x-w->cell.x),w->cell.y+t*(to.y-w->cell.y)};
+        if (w->elapsed < w->duration) continue;
+        w->cell = to;
+        w->elapsed = 0;
+        --w->remaining;
+    }
+}
+
+static void step(void)
+{
+    ++game.clock.ticks;
+    march();
+    jenkins_step(&game,1);
+    check(1);
+}
+
+// He needs eight cells of open street, four cells ahead of somebody.
+static void lengths(int way)
+{
+    for (int length = 10; length <= 13; ++length) {
+        pave(way,length);
+        game.jenkins.looks = DUE; // Any follower will do.
+        begin();
+        for (int t = 0; t < 2*MINUTE && !jenkins->phase; ++t) {
+            if (!game.walkers[SPONGEBOB].remaining) send(0,0,length-1);
+            step();
+        }
+        CHECK((length >= 12) == (jenkins->phase == JENKINS_ARRIVING));
+        if (length >= 12) CHECK(jenkins->dir.x == dir.x && jenkins->dir.y == dir.y && jenkins->length >= 8);
+    }
+}
+
+// He'd rather wait for a proper jam, and nobody wants to be stuck behind him.
+static void patience(void)
+{
+    pave(0,20);
+    begin();
+    for (int t = 0; !jenkins->phase; ++t) {
+        CHECK(t < 6*MINUTE);
+        if (!game.walkers[SPONGEBOB].remaining) send(0,0,19);
+        step();
+        CHECK(!jenkins->phase || t >= 5*MINUTE);
+    }
+    pave(0,20);
+    for (int i = -1; i <= 1; i += 2) for (int k = 0; k < 20; ++k) block(k,i);
+    game.jenkins.looks = DUE;
+    for (int t = 0; t < 2*MINUTE; ++t) {
+        if (!game.walkers[SPONGEBOB].remaining) send(0,0,19);
+        step();
+        CHECK(!jenkins->phase); // No room to pass anywhere.
+    }
+}
+
+// People walk up behind him, two cells apart. One stands and waits longest. Four
+// pass him from the front, and a fifth makes him turn off.
+static void line(int way, int people, int blocked)
+{
+    enum { STREET = 24, BEYOND = 35 }; // The street ends on open sand, and the walkers go on.
+    pave(way,STREET);
+    for (int k = 0; blocked && k < TOWN_SIZE; ++k) block(k,blocked);
+    for (int i = 0; i < people; ++i) send(i,2*(people-1-i),BEYOND-i);
+    game.jenkins.looks = DUE;
+    begin();
+    int order = 0, lane[CROWD] = {0}, longest = 0;
+    for (int t = 0; t < 2*MINUTE; ++t) {
+        step();
+        for (int i = 0; i < people; ++i) {
+            const JenkinsFigure *f = jenkins_figure(&game,crowd[i].who);
+            if (f && f->wait > longest) longest = f->wait;
+            CHECK(jenkins_annoys(&game,crowd[i].who) == (f && f->wait >= SIM_HZ));
+            if (!f || !f->lane || lane[i]) continue;
+            lane[i] = f->lane;
+            CHECK(order++ == i);
+        }
+    }
+    CHECK(seen.scenes == 1 && !jenkins->phase && at_home());
+    CHECK(jenkins->next >= 3*MINUTE);
+    CHECK(seen.most == (people < JENKINS_QUEUE ? people : JENKINS_QUEUE));
+    bool jam = people <= JENKINS_QUEUE;
+    CHECK(longest < 15*SIM_HZ && (!jam || longest >= 4*SIM_HZ));
+    CHECK(order == (jam ? people : 0));
+    for (int i = 0; i < order; ++i) CHECK(lane[i] == (blocked < 0 ? 1 : -1)); // On his left if they can.
+}
+
+// Whoever has a job to get to walks around him and the line at once.
+static void hurry(int way)
+{
+    pave(way,24);
+    send(0,4,35);
+    send(1,0,34);
+    game.day.work[PATRICK].phase = WORK_GOING;
+    game.jenkins.looks = DUE;
+    begin();
+    bool waited = false, passed = false;
+    for (int t = 0; t < 2*MINUTE; ++t) {
+        step();
+        const JenkinsFigure *f = jenkins_figure(&game,PATRICK), *g = jenkins_figure(&game,SPONGEBOB);
+        waited |= g && g->wait >= SIM_HZ;
+        passed |= f && f->lane && g && g->place == 0;
+        CHECK(!jenkins_annoys(&game,PATRICK));
+        Vector2 a = resident_position(&game,PATRICK), b = game.walkers[PATRICK].position;
+        CHECK(hypotf(a.x-b.x,a.y-b.y) < 1.6f); // The sidestep, and hardly any delay.
+    }
+    CHECK(waited && passed && at_home());
+}
+
+// Neighbors who stand around nearby are shown joining the line. Once past him
+// they go back around the boat and the line, never through them.
+static void visitors(int way)
+{
+    pave(way,24);
+    send(0,0,35);
+    for (int i = 1; i <= 2; ++i) {
+        send(i,0,0);
+        Cell c = tile(5+i,6-10*(i == 2)); // One on either side of the street.
+        game.walkers[crowd[i].who].cell = c;
+        game.walkers[crowd[i].who].position = (Vector2){c.x,c.y};
+    }
+    game.jenkins.looks = DUE;
+    begin();
+    for (int t = 0; t < 2*MINUTE; ++t) {
+        step();
+        CHECK(!jenkins->stopped);
+    }
+    CHECK(seen.scenes == 1 && seen.most == 3 && seen.passed == 3 && !jenkins->phase && at_home());
+}
+
+// Somebody stands right where he wants to go. He gives up, and they move on.
+static void obstructed(int way)
+{
+    pave(way,24);
+    for (int i = -1; i <= 1; i += 2) for (int k = 11; k < 16; ++k) block(k,i);
+    send(0,0,35);
+    send(1,13,13);
+    game.jenkins.looks = DUE;
+    begin();
+    int stopped = 0;
+    for (int t = 0; t < 2*MINUTE; ++t) {
+        step();
+        if (jenkins->stopped > stopped) stopped = jenkins->stopped;
+    }
+    CHECK(seen.scenes == 1 && stopped > 3*SIM_HZ && stopped < 6*SIM_HZ && !jenkins->phase && at_home());
+}
+
+static void empty_street(void)
+{
+    patience();
+    for (int way = 0; way < 4; ++way) {
+        lengths(way);
+        for (int people = 1; people <= CROWD; ++people) line(way,people,0);
+        line(way,2,-1);
+        line(way,2,1);
+        hurry(way);
+        visitors(way);
+        obstructed(way);
+    }
+}
+
+/* ---- the real thing -------------------------------------------------------- */
+
+static void place(int kind)
+{
+    for (int y = 1; y < TOWN_SIZE; ++y)
+        for (int x = 1; x < TOWN_SIZE; ++x) {
+            Object object = {kind,x,y};
+            if (day_check(&game.day,&game.town,object,-1) != PLACE_OK) continue;
+            CHECK(day_build(&game.day,&game.town,object));
+            return;
+        }
+    CHECK(false);
+}
+
+// The two towns of camera_sim_test: 23 residents, and 36 homes in the west.
+static void town(bool homes)
+{
+    Game *g = &game;
+    FirstDay *d = &g->day;
+    game_init(g);
+    g->mode = STORY;
+    g->walk_seed = 1357;
+    day_init(d);
+    d->random = 4173;
+    CHECK(day_town(d,&g->town));
+    CHECK(day_build(d,&g->town,(Object){PINEAPPLE,11,22}));
+    d->harvests = 63;
+    d->kitchen.coins = 200000;
+    d->kitchen.stock[BURGER] = 4;
+    CHECK(day_build(d,&g->town,(Object){DAVE_HOME,24,13}) && day_deliver(d,DAVE,0,NULL));
+    CHECK(day_build(d,&g->town,(Object){BAKERY,20,9}));
+    d->sectors = 0xffff;
+    CHECK(day_start_clearing(d,(Cell){26,9},0,CLAM,NULL));
+    CHECK(day_build(d,&g->town,(Object){MOAI,10,16}));
+    CHECK(day_build(d,&g->town,(Object){ROCK_HOME,15,21}));
+    CHECK(day_build(d,&g->town,(Object){NET_STORE,12,6}));
+    d->kitchen.xp = 754075;
+    const int sites[] = {BOATING_SCHOOL,PUFF_HOME,MUSEUM,MARKET,JUICE_BAR,APPLE_TREE,LEMON_TREE,
+                         LIME_TREE,ICE_CREAM,FLOWER_SHOP,FLOWER_POT,PERFUME_SHOP,JUDY_HOME,
+                         HARRY_HOME,TREEDOME,POLICE_STATION,CHUM_BUCKET,CHUMINATOR,GOO_SIGN,
+                         ANCHOR_HOME,CINEMA,JAIL,FRANK_HOME,MARTHA_HOME,TOMMY_HOME};
+    for (size_t i = 0; i < sizeof sites/sizeof sites[0]; ++i) place(sites[i]);
+    d->chum_made = d->chum_served = d->wishes[PLANKTON].served = 1;
+    d->lab_done = d->work_done[PLANKTON] = d->larry_met = 1;
+    place(WORKSHOP);
+    place(GYM);
+    CHECK(day_welcome_neptune(d) && day_welcome_gene(d));
+    d->police_welcome = d->workshop_welcome = d->pearl_line = 0;
+    if (homes) {
+        CHECK(passport_claim(d,35,NULL));
+        g->city = city_import(d,9981);
+        CHECK(g->city && city_attach(g->city,d));
+        for (int x = -1; x >= -4; --x) {
+            CityQuote q;
+            CHECK(city_quote(g->city,(Cell){x,1},&q) && city_purchase(g->city,q));
+            for (int j = 0; j < DAY_EDGE*DAY_EDGE; ++j) {
+                Cell c = {x*DAY_EDGE+j%DAY_EDGE,DAY_EDGE+j/DAY_EDGE};
+                if (!city_obstacle(g->city,c)) continue;
+                CHECK(city_clear(g->city,c,0));
+                d->outer_cleared = true;
+            }
+            for (int j = 0; j < 9; ++j) {
+                if (!city_work_slots(g->city,d)) city_houses_away(g->city,HOUSE_BUILD,false);
+                CHECK(city_house_buy(g->city,&g->town,(Cell){x*DAY_EDGE+3*(j%3),DAY_EDGE+3*(j/3)},j%2));
+            }
+        }
+        city_houses_away(g->city,HOUSE_BUILD,false);
+        for (int x = -36; x < 10; ++x) city_pave(g->city,(Cell){x,14},true);
+        for (int x = 0; x <= 10; ++x) day_road(d,&g->town,(Cell){x,14},true);
+        for (int y = 12; y <= 14; ++y) day_road(d,&g->town,(Cell){10,y},true);
+    }
+    CHECK(day_valid(d) && day_population(d) == RESIDENT_COUNT);
+    story_neighbors(g);
+}
+
+// Live Story update order in platform/loop.c. A slow frame spans several ticks.
+static void frame(int ticks)
+{
+    Game *g = &game;
+    CHECK(sim_advance(&g->clock,(double)ticks/SIM_HZ,false) == ticks);
+    jelly_step(g,ticks);
+    FirstDay before = g->day;
+    int pause = shore_reaction(g);
+    mood_step(g,ticks);
+    animate_steps(g,ticks);
+    day_wish_step(&g->day,ticks);
+    story_finds_step(g,ticks);
+    city_street_step(g->city,ticks,g->fast);
+    if (day_advance_meal(&g->day,ticks,g->fast,pause)) fields_end(g,&before);
+    companion_step(g,ticks);
+    story_build_step(g,production_ticks(ticks,g->fast));
+    g->party_ticks = party_active(g) ? g->party_ticks+ticks : 0;
+    encounter_step(g,ticks);
+    jenkins_step(g,ticks);
+}
+
+static void traffic(bool homes, int pace)
+{
+    town(homes);
+    begin();
+    // Neither the opening minutes nor two scenes in a row.
+    int first = 0;
+    while (!jenkins->phase) {
+        frame(pace);
+        check(pace);
+        first += pace;
+        CHECK(first < 12*MINUTE);
+    }
+    CHECK(first >= 4*MINUTE);
+    while (jenkins->phase) {
+        frame(pace);
+        check(pace);
+    }
+    CHECK(jenkins->next >= 5*MINUTE-pace);
+    // Then as often as he fits in.
+    for (int t = 0; t < 15*MINUTE; t += pace) {
+        if (jenkins->next > SIM_HZ) game.jenkins.next = SIM_HZ;
+        frame(pace);
+        check(pace);
+    }
+    printf("%s, %d ticks per frame: %d scenes, up to %d in line, %d passed him\n",
+           homes ? "23 residents and 36 homes" : "23 residents",pace,seen.scenes,seen.most,seen.passed);
+    CHECK(seen.scenes >= 8 && seen.most >= 3 && seen.passed >= 8 && (!homes || seen.fish));
+    if (homes) CHECK(city_validate_layout(game.city,&game.town));
+    CHECK(day_valid(&game.day));
+    if (game.city) city_free(game.city);
+    game.city = NULL;
+}
+
+/* ---- cut short ------------------------------------------------------------- */
+
+static Cell street(int ahead)
+{
+    int along = (int)roundf(jenkins->at)+ahead;
+    return (Cell){jenkins->from.x+along*jenkins->dir.x,jenkins->from.y+along*jenkins->dir.y};
+}
+
+static int waiting(void)
+{
+    int line = 0;
+    for (int i = 0; i < jenkins->count; ++i) line += jenkins->figures[i].wait >= SIM_HZ;
+    return line;
+}
+
+// He's off within a second. Everybody else is back within half a minute, and the
+// town goes on for a while before he turns up again.
+static void over(void)
+{
+    begin();
+    for (int t = 0; t < BACK+LEAVE; ++t) {
+        if (t > LEAVE) CHECK(!jenkins->phase);
+        frame(1);
+        check(1);
+    }
+    CHECK(at_home() && jenkins->next >= 3*MINUTE && day_valid(&game.day));
+}
+
+static void resume(void)
+{
+    memcpy(&game,&saved,sizeof game);
+    CHECK(jenkins->phase == JENKINS_DRIVING && waiting() >= 2 && !at_home());
+}
+
+static void asphalt(void)
+{
+    for (int ahead = -4; ahead <= 3; ++ahead) {
+        resume();
+        Cell c = street(ahead);
+        CHECK(game.town.paths[c.y][c.x] && day_road(&game.day,&game.town,c,false));
+        CHECK(story_layout_changed(&game,-1));
+        CHECK(jenkins->phase == JENKINS_LEAVING && at_home()); // Before the next picture.
+        over();
+        CHECK(!game.town.paths[c.y][c.x]);
+    }
+    // Asphalt can also go without a word. He never drives onto the sand.
+    resume();
+    Cell c = street(2);
+    CHECK(day_road(&game.day,&game.town,c,false));
+    for (int t = 0; jenkins->phase == JENKINS_DRIVING; ++t) {
+        CHECK(t < 5*SIM_HZ && beside((Vector2){c.x,c.y}).x > 1.4f);
+        frame(1);
+    }
+    over();
+}
+
+static void building(void)
+{
+    resume();
+    int lot = day_lot_index(&game.day,MARTHA_LOT);
+    CHECK(lot >= 0);
+    bool moved = false;
+    for (int y = 0; !moved && y < TOWN_SIZE; ++y)
+        for (int x = 0; !moved && x < TOWN_SIZE; ++x) {
+            // Somewhere along his street, in the way of whoever wants to pass.
+            Vector2 b = beside((Vector2){x,y});
+            if (fabsf(b.x) > 4 || fabsf(b.y) > 3) continue;
+            moved = day_move(&game.day,&game.town,lot,(Cell){x,y});
+        }
+    CHECK(moved && story_layout_changed(&game,game.town.objects[lot].kind));
+    CHECK(jenkins->phase == JENKINS_LEAVING && at_home());
+    over();
+}
+
+static void loading(void)
+{
+    static uint8_t with[DAY_SAVE_BYTES], without[DAY_SAVE_BYTES];
+    static FirstDay day;
+    resume();
+    size_t size = day_encode(&game.day,with);
+    memset(&game.jenkins,0,sizeof game.jenkins);
+    CHECK(size && day_encode(&game.day,without) == size && !memcmp(with,without,size));
+    CHECK(day_decode(&day,with,size));
+
+    // A reload, and the same for a switch to another town.
+    resume();
+    game.day = day;
+    CHECK(day_town(&game.day,&game.town));
+    story_neighbors(&game);
+    CHECK(!jenkins->phase && at_home() && jenkins->next >= 4*MINUTE);
+    over();
+}
+
+static void visiting(void)
+{
+    resume();
+    game.panel = DESTINATION_PANEL;
+    frame(1);
+    CHECK(!jenkins->phase && at_home());
+    for (int t = 0; t < 10*MINUTE; ++t) {
+        frame(1);
+        CHECK(!jenkins->phase);
+    }
+    game.panel = NO_PANEL;
+    frame(1);
+    CHECK(!jenkins->phase && at_home());
+}
+
+static void tools(void)
+{
+    resume();
+    editor_action(&game,(Action){ACT_ROADS,0});
+    CHECK(game.tool == ROADS);
+    frame(1);
+    CHECK(jenkins->phase == JENKINS_LEAVING);
+    over();
+    CHECK(game.tool == ROADS);
+
+    // Placing something stops the walkers. The others still finish their way.
+    resume();
+    game.tool = RELOCATE;
+    frame(1);
+    CHECK(jenkins->phase == JENKINS_LEAVING);
+    over();
+
+    // A panel that stops the walkers stops him and the line as well.
+    resume();
+    game.panel = BUILD_PANEL;
+    CHECK(walk_held(&game));
+    float at = jenkins->at;
+    int count = jenkins->count;
+    begin();
+    for (int t = 0; t < MINUTE; ++t) {
+        frame(1);
+        for (int i = 0; i < RESIDENT_COUNT; ++i) {
+            Vector2 a = seen.before[i], b = resident_position(&game,i);
+            CHECK(a.x == b.x && a.y == b.y);
+        }
+    }
+    CHECK(jenkins->phase == JENKINS_DRIVING && jenkins->at == at && jenkins->count == count);
+    game.panel = NO_PANEL;
+    while (jenkins->phase) {
+        frame(1);
+        check(1);
+    }
+    over();
+}
+
+// He makes room for anything else, and never comes while it lasts.
+static void events(void)
+{
+    enum { NAP, MOVIE, CLASS, OUTING, SPAR, DASH, EVENTS };
+    for (int k = 0; k < EVENTS; ++k)
+        for (int due = 0; due <= 1; ++due) {
+            resume();
+            if (due) {
+                jenkins_reset(&game);
+                game.jenkins.next = 0;
+                game.jenkins.looks = DUE;
+                game.encounters.quiet = 10*MINUTE;
+            }
+            if (k == NAP) game.encounters.left = 5*SIM_HZ;
+            if (k == MOVIE) game.day.movie = 5*SIM_HZ;
+            if (k == CLASS) game.day.school.ticks = 5*SIM_HZ;
+            if (k == OUTING) game.day.outing.ticks = 5*SIM_HZ;
+            if (k == SPAR) game.day.work[SANDY].phase = WORK_SPAR;
+            if (k == DASH) game.coin.left = 5*SIM_HZ;
+            for (int t = 0; t < (due ? 5*SIM_HZ : 1); ++t) {
+                jenkins_step(&game,1);
+                CHECK(jenkins->phase == (due ? JENKINS_AWAY : JENKINS_LEAVING));
+            }
+        }
+    // His own way out, with nothing in between.
+    resume();
+    int t = 0;
+    while (jenkins->phase == JENKINS_DRIVING) {
+        CHECK(++t < 45*SIM_HZ);
+        frame(1);
+    }
+    over();
+}
+
+// Whoever can't follow, because the player has just picked them, takes a bubble.
+static void held_back(void)
+{
+    resume();
+    int who = -1;
+    for (int i = 0; i < jenkins->count; ++i)
+        if (jenkins->figures[i].who && jenkins->figures[i].wait) who = jenkins->figures[i].who-1;
+    CHECK(who >= 0);
+    game.focus_who = who;
+    game.focus_left = 60;
+    Vector2 a = resident_position(&game,who), b = game.walkers[who].position;
+    CHECK(hypotf(a.x-b.x,a.y-b.y) > 1);
+    game.encounters.left = 1; // Something else comes up, and he leaves.
+    jenkins_step(&game,1);
+    over();
+}
+
+// Every click goes where it would without him, and people are where they're shown.
+static void clicks(void)
+{
+    static Art art;
+    enum { GRID = 8 };
+    resume();
+    game.camera = (TownCamera){project(jenkins->from.x+jenkins->at*jenkins->dir.x,
+                                       jenkins->from.y+jenkins->at*jenkins->dir.y),ZOOM_HOME};
+    memcpy(&other,&game,sizeof other);
+    other.jenkins.phase = JENKINS_AWAY;
+    CHECK(jenkins_visible(&game) && !jenkins_visible(&other));
+    for (int y = GRID/2; y < VIEW_H; y += GRID)
+        for (int x = GRID/2; x < VIEW_W; x += GRID) {
+            game.pointer = other.pointer = (Vector2){x,y};
+            Action a = menus(&game,&art,false), b = menus(&other,&art,false);
+            CHECK(a.type == b.type && a.value == b.value);
+        }
+    int found = 0;
+    for (int i = 0; i < RESIDENT_COUNT; ++i) {
+        if (!jenkins_figure(&game,i) || !waiting()) continue;
+        Rectangle box = resident_box(&game,i);
+        bool hit = false;
+        for (int k = 1; !hit && k < 20; ++k) {
+            game.pointer = (Vector2){box.x+box.width/2,box.y+box.height*k/20};
+            Action a = menus(&game,&art,false);
+            hit = a.type == ACT_RESIDENT && a.value == i;
+        }
+        found += hit;
+    }
+    CHECK(found >= 2);
+}
+
+static void cut_short(void)
+{
+    town(false);
+    while (jenkins->phase != JENKINS_DRIVING || waiting() < 2 || jenkins->at < 1 ||
+           jenkins->at > jenkins->length-4) {
+        if (jenkins->next > SIM_HZ) game.jenkins.next = SIM_HZ;
+        frame(1);
+        CHECK(game.clock.ticks < 60*MINUTE);
+    }
+    memcpy(&saved,&game,sizeof saved);
+    asphalt();
+    building();
+    loading();
+    visiting();
+    tools();
+    events();
+    held_back();
+    clicks();
+}
+
+int main(void)
+{
+    viewport_fit(VIEW_W,VIEW_H);
+    empty_street();
+    for (int homes = 0; homes <= 1; ++homes) traffic(homes,1);
+    traffic(false,3); // Ten frames a second.
+    cut_short();
+    puts("Old Man Jenkins held up the traffic and nobody was left behind.");
+    return EXIT_SUCCESS;
+}

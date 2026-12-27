@@ -32,6 +32,7 @@ CAST = {
     "pearl": ("PearlKrabs_S", "PearlKrabs_Bare", "PearlKrabs_S_Cheer", "PearlKrabs_S_Eating"),
     "gene": ("GeneScallops_S", "GeneScallops_Bare", "GeneScallops_S_Cheer", "GeneScallops_S_Eating"),
     "manray": ("ManRay_S", "ManRay_Bare", "ManRay_S_Cheer", "ManRay_S_Eating"),
+    "jenkins": ("HillBilly_Bare", "HillBilly_Bare", "HillBilly_Bare_Drink", None),
     "toasterbot": ("RobotMinion_S_R", "RobotMinion_S", "RobotMinion_S_IdleDance", "RobotMinion_S_IdleShort"),
     "officer": ("PoliceFish_S", "PoliceFish_Bare", "PoliceFish_S_Cheer", "PoliceFish_S_Eating"),
     "gary": ("Gary_S", "Gary_S", None, None),
@@ -250,6 +251,8 @@ def export(slug):
         skin.faces = skin.faces[~mask.any(1)]
     body = sum(len(s.faces) for s in skins)
     clips = [base+"_Idle", base+"_Walk", action, alternate]
+    if slug == "jenkins":
+        clips[:2] = [base+"_idle", base+"_walk"]
     effects = []
     def effect(prefix, root, active, source):
         prop = Skeleton(root)

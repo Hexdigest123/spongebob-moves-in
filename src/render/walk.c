@@ -171,6 +171,7 @@ void walk_reset(Game *g)
     for (int i = 0; i < RESIDENT_COUNT; ++i)
         if (g->walkers[i].lagoon_guest && day_built(&g->day,LAGOON_LOT)) stage_lagoon(g,i);
     gary_reset(g);
+    jenkins_reset(g);
 }
 
 // Reserve the untravelled part of each hop, even if a meal freezes it.
@@ -1213,6 +1214,7 @@ static void cancel_retreat(Game *g)
 // pedestrian. Retain the current hop unless the new building covers it.
 void walk_layout_changed(Game *g, int changed_kind)
 {
+    jenkins_layout_changed(g);
     g->encounters.snag = false;
     if (g->encounters.retreat) {
         cancel_retreat(g);
@@ -2084,16 +2086,21 @@ static void cancel_outing(Game *g)
     g->dirty = true;
 }
 
+bool walk_held(const Game *g)
+{
+    return (g->tool != BROWSE && g->tool != ROADS) || (g->panel != NO_PANEL && g->panel != WORK_PANEL &&
+           g->panel != PRODUCTION_PANEL && g->panel != PLANT_PANEL && g->panel != UPGRADE_PANEL &&
+           g->panel != COUNTER_PANEL && g->panel != COUNTER_EDIT_PANEL &&
+           g->panel != SCHOOL_PANEL && g->panel != WORKSHOP_PANEL && g->panel != POLICE_PANEL &&
+           g->panel != DESTINATION_PANEL && g->panel != LEASH_PANEL && g->panel != OUTING_PANEL &&
+           g->panel != MUSEUM_PANEL && g->panel != COOKOFF_PANEL && g->panel != ALLOWANCE_PANEL &&
+           g->panel != CINEMA_PANEL && g->panel != JAIL_PANEL);
+}
+
 void walk_step(Game *g, int ticks)
 {
     if (ticks <= 0) return;
-    bool held = (g->tool != BROWSE && g->tool != ROADS) || (g->panel != NO_PANEL && g->panel != WORK_PANEL &&
-                g->panel != PRODUCTION_PANEL && g->panel != PLANT_PANEL && g->panel != UPGRADE_PANEL &&
-                g->panel != COUNTER_PANEL && g->panel != COUNTER_EDIT_PANEL &&
-                g->panel != SCHOOL_PANEL && g->panel != WORKSHOP_PANEL && g->panel != POLICE_PANEL &&
-                g->panel != DESTINATION_PANEL && g->panel != LEASH_PANEL && g->panel != OUTING_PANEL &&
-                g->panel != MUSEUM_PANEL && g->panel != COOKOFF_PANEL && g->panel != ALLOWANCE_PANEL &&
-                g->panel != CINEMA_PANEL && g->panel != JAIL_PANEL);
+    bool held = walk_held(g);
     for (int tick = 0; tick < ticks; ++tick) {
         if (g->lagoon_walker && !beach_free(g,g->lagoon_walker-1)) g->lagoon_walker = 0;
         if (g->day.lagoon.phase == LAGOON_RETURN)
