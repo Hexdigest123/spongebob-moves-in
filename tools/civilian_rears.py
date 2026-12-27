@@ -1,8 +1,9 @@
-"""Rebuild civilian rear elevations from the supplied fronts (Pillow + rsvg-convert).
+"""Rebuild fish house rear elevations from the supplied fronts (Pillow + rsvg-convert).
 
 Keep the original roof, pipework and window art. Replace the entrance and
 front steps in source coordinates, then turn the building around. The light
 blue house has its own full drawing in assets/desktop/civilian-house-rear.svg.
+Residents with a house of their own are listed separately from the civilian styles.
 """
 import argparse
 from io import BytesIO
@@ -123,18 +124,43 @@ def pier(image):
         left=151)
 
 
+def frank(image):
+    # The red pier house in purple, pixel for pixel the same outline. Every
+    # color is taken from his own front. The annex is in plain view there, so
+    # keep it, and repaint only the stretch behind the door and the bridge.
+    # Draw the panel seam at x=152 in full: it runs along the cut.
+    return paint(image, 337, '''
+    <path d="M151 312H217V330H236V369Q229 370 224 375Q212 376 207 384Q195 385 190 393
+        Q177 394 172 403Q163 403 158 407.5Q155 411 151 411Z" fill="#cc77bb"/>
+    <path d="M217.9 290V373" stroke="#440033" stroke-width="4.6"/>
+    <path d="M152 322V408" stroke="#883377" stroke-width="3"/>
+    <path d="M152 322L178 309M178.5 355L216 336" fill="none" stroke="#883377" stroke-width="4"/>
+    <path d="M178.5 309V396" stroke="#883377" stroke-width="5"/>
+    <path d="M164 338L201 320V353L164 372Z" fill="#ffaaee" stroke="#661155" stroke-width="4"/>
+    <path d="M171 343L195 331M171 351L195 339M171 359L195 347" stroke="#661155" stroke-width="4"/>
+    <path d="M146 411.5Q155 412 158 407.5Q163 403 172 403Q177 394 190 393Q195 385 207 384
+        Q212 376 224 375Q229 370 236 369" fill="none" stroke="#443300" stroke-width="4"/>
+    <path d="M168 401Q176 401 181 407Q175 405 168 405ZM186 391Q194 391 199 397Q193 395 186 395Z
+        M203 382Q211 382 216 388Q210 386 203 386ZM220 373Q228 373 233 379Q227 377 220 377Z" fill="#443300"/>''',
+        (233, 337, 300, 370), left=151)
+
+
 STYLES = {
     "tower": ("1_Green", tower),
     "bend": ("4_Orange", bend),
     "terrace": ("5_Purple", terrace),
     "pier": ("2_Red", pier),
 }
+RESIDENTS = {
+    "frank": ("2_Purple", frank),
+}
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("styles", nargs="*", default=list(STYLES))
-    for style in parser.parse_args().styles:
-        source, rear = STYLES[style]
+    parser.add_argument("houses", nargs="*", default=[*STYLES, *RESIDENTS])
+    for house in parser.parse_args().houses:
+        source, rear = STYLES.get(house) or RESIDENTS[house]
+        name = f"civilian-{house}" if house in STYLES else f"{house}-house"
         with Image.open(FRONTS / f"FishHouse{source}.png") as front:
-            rear(front.convert("RGBA")).save(ASSETS / f"desktop/civilian-{style}-rear.png")
+            rear(front.convert("RGBA")).save(ASSETS / f"desktop/{name}-rear.png")
