@@ -445,7 +445,7 @@ static bool lagoon_valid(const FirstDay *day)
     if (t->phase == LAGOON_HOME) return !t->visitor && !t->ticks;
     int who = t->visitor;
     if (!lagoon_busy(day,who) || !day_destination_open(day,LAGOON) || !day_present(day,who) ||
-        day->work[who].phase != WORK_IDLE || school_busy(day,who) || other_work(day,who))
+        day_job(day,who).phase != WORK_IDLE || school_busy(day,who) || other_work(day,who))
         return false;
     return t->ticks > 0 && t->ticks <= (t->phase == LAGOON_STROLL ? LAGOON_TICKS : LAGOON_TRAVEL);
 }
@@ -1009,6 +1009,13 @@ void day_critic_restart(FirstDay *day)
 {
     if (day->critic.phase != CRITIC_LOOKING) return;
     day->critic.phase = CRITIC_GOING;
+    day->critic.ticks = 0;
+}
+
+void day_critic_skip_look(FirstDay *day)
+{
+    if (day->critic.phase != CRITIC_LOOKING) return;
+    day->critic.phase = CRITIC_ENTERING;
     day->critic.ticks = 0;
 }
 
