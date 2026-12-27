@@ -811,8 +811,8 @@ Action menus(const Game *game, const Art *art, bool draw)
     if (game->panel == TALK_PANEL) {
         ui.live = true;
         ui.act = ACT(ACT_BLOCK,0);
-        dialogue_panel(&ui);
         pickup_effects(&ui);
+        dialogue_panel(&ui);
         level_banner(&ui,55);
         toast(&ui,game->level_ticks ? 106 : 22);
         return ui.act;

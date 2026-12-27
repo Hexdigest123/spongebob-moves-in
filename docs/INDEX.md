@@ -97,6 +97,9 @@ that slot. Reopening returns to the map after the conversation. Finish,
 Skip and Escape dismiss it; a live kitchen returns to the same station.
 
 The cook opens the Bakery and introduces Toast on the first Bun pickup.
+`src/ui/menus.c` draws the flight behind the conversation. The hidden
+`tests/speakers_render_test.c` checks Next and Skip during the flight at
+640×360 and 1280×720 and compares the buttons with the resumed page.
 Ding Dong from Bikini Bottom Realty offers land if the town still has
 only its starter parcels. The first purchase gets a greeting once the
 Bakery opens, provided the first clearing is still ahead. Ding Dong also
