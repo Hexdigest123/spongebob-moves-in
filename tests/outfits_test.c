@@ -421,6 +421,42 @@ static void special_draw(void)
     }
 }
 
+// A change of clothes can bring the loaf back even after a save. Neither
+// another special nor an ordinary order can take that last serving.
+static void deferred_bread(void)
+{
+    static uint8_t bytes[DAY_SAVE_BYTES];
+    const int guests[] = {SQUIDWARD,DAVE};
+    for (int i = 0; i < 2; ++i) {
+        int guest = guests[i];
+        FirstDay start = hungry(SPONGEBOB,SALAD);
+        start.wishes[guest] = (Wish){.food=SALAD,.served=1};
+        start.wish_age[SPONGEBOB] = start.wish_age[guest] = WISH_TICKS-1;
+        start.kitchen.stock[SEA_SIR_SALAD] = 1;
+        for (int loaves = 1; loaves <= 2; ++loaves) {
+            start.kitchen.stock[BANANA_BREAD] = loaves;
+            for (unsigned seed = 1; seed <= 2048; ++seed) {
+                FirstDay d = start;
+                d.random = seed;
+                CHECK(day_wish_step(&d,1) == ((1u<<SPONGEBOB) | (1u<<guest)));
+                int orders = (d.wishes[guest].food == BANANA_BREAD) +
+                             (d.wishes[SPONGEBOB].food == BANANA_BREAD) +
+                             (d.usual_wish[SPONGEBOB] == BANANA_BREAD+1);
+                CHECK(orders <= loaves);
+                if (seed != (guest == SQUIDWARD ? 42u : 4u)) continue;
+                CHECK(d.usual_wish[SPONGEBOB] == BANANA_BREAD+1 && d.wishes[SPONGEBOB].food == SEA_SIR_SALAD);
+                CHECK(orders == loaves && day_valid(&d));
+                FirstDay back;
+                CHECK(day_decode(&back,bytes,day_encode(&d,bytes)));
+                CHECK(outfit_wear(&back,SPONGEBOB,-1) && back.wishes[SPONGEBOB].food == BANANA_BREAD);
+                if (loaves == 2) CHECK(day_deliver(&back,guest,1,NULL));
+                CHECK(back.kitchen.stock[BANANA_BREAD] == 1 && day_deliver(&back,SPONGEBOB,1,NULL));
+                CHECK(!back.kitchen.stock[BANANA_BREAD] && back.kitchen.stock[SEA_SIR_SALAD] == 1 && day_valid(&back));
+            }
+        }
+    }
+}
+
 static void special_fit(void)
 {
     for (int i = 0; i < DRESSED; ++i) {
@@ -1122,6 +1158,7 @@ int main(void)
     both();
     tables();
     special_draw();
+    deferred_bread();
     special_fit();
     special_serving();
     special_requests();

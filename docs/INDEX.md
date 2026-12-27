@@ -892,8 +892,12 @@ grill and a sweet from the Bakery. Neither resident normally orders his
 special dish. Other residents also order these dishes, so both wish lines
 omit the claim that only the wearer wants them. Squidward still refuses
 patties. Each eligible new wish has a one-in-four chance while dressed.
-A special never follows another special,
-replaces a lesson, drink, jelly meal or Sea Sir Salad, or enters Lunch for Two.
+A special never follows another special, replaces a lesson, drink, jelly
+meal or Sea Sir Salad, or enters Lunch for Two. New orders count both a
+special and the usual meal it defers against available portions, even
+while queued. `day_spare_servings` in `src/core/day.c` also protects them
+when stocking counters and allocating scarce dishes to civilians. This
+doesn't take food out of the Pantry or prevent a sale.
 The announcement waits for open menus and recipe discoveries. Click it to
 find the resident. Changing clothes before serving restores the ordinary
 order with five minutes left. After the drop, payment and stock are final.

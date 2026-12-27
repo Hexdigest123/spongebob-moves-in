@@ -2255,6 +2255,15 @@ bool day_use_cake(FirstDay *day, const Town *town, const CakeArea *area)
     return city_use_cake(NULL,day,town,area);
 }
 
+int day_spare_servings(const FirstDay *day, int food)
+{
+    if (!day || (unsigned)food >= FOOD_COUNT) return 0;
+    int left = day->kitchen.stock[food];
+    for (int i = 0; i < RESIDENT_COUNT && left > 0; ++i)
+        if ((day->wishes[i].food == food || day->usual_wish[i] == food+1) && day_present(day,i)) --left;
+    return left;
+}
+
 static int next_meal(const FirstDay *day, int who, unsigned *seed, bool expired)
 {
     int lesson = lesson_for(day,who);
@@ -2266,6 +2275,8 @@ static int next_meal(const FirstDay *day, int who, unsigned *seed, bool expired)
         int food = day->wishes[i].food;
         ++demand[meal_family(food)];
         ++repeats[food];
+        // Only common meals can be deferred. Keep their portion until the special ends.
+        if (day->usual_wish[i]) ++repeats[day->usual_wish[i]-1];
     }
     bool bakery = day_built(day,BAKERY_LOT);
     // Let juice requests continue while Dave is full, away or holding a
@@ -2336,14 +2347,13 @@ static void roll_wish(FirstDay *day, int who, unsigned *seed, bool expired)
     day->wishes[who].food = food;
     day->usual_wish[who] = 0;
     if (again || lesson_for(day,who) >= 0 || !special_fits(day,who,food)) return;
-    int special = outfit_wish(outfit_worn(day,who))->food, spare = day->kitchen.stock[special];
-    for (int i = 0; i < RESIDENT_COUNT; ++i) {
-        if (i == who || !day_present(day,i)) continue;
-        int other = day->wishes[i].food;
-        if (other == special) --spare;
-        if (meal_family(special) != COMMON && meal_family(other) == meal_family(special)) return;
-    }
-    if (spare > 0 && !roll(seed,SPECIAL_ODDS)) day_special_wish(day,who);
+    int special = outfit_wish(outfit_worn(day,who))->food;
+    if (!day_spare_servings(day,special)) return;
+    int family = meal_family(special);
+    if (family != COMMON)
+        for (int i = 0; i < RESIDENT_COUNT; ++i)
+            if (day_present(day,i) && meal_family(day->wishes[i].food) == family) return;
+    if (!roll(seed,SPECIAL_ODDS)) day_special_wish(day,who);
 }
 
 unsigned day_wish_step(FirstDay *day, int ticks)

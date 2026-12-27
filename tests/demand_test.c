@@ -2,6 +2,7 @@
 #include "core/demand.h"
 #include "core/city_internal.h"
 #include "core/level.h"
+#include "core/outfits.h"
 #include "core/quests.h"
 
 #include <limits.h>
@@ -170,6 +171,35 @@ static void wallet(void)
         accepted += named;
     }
     CHECK(accepted && accepted < 128);
+}
+
+static void queued_special(void)
+{
+    FirstDay day;
+    City city;
+    CityHome home;
+    populate(&city,&day,&home,1);
+    CityBranch grill = {.id=CITY_DYNAMIC,.station=GRILL,.number=2,.slots=2,.jobs={{-1,0},{-1,0}}};
+    city.branches = &grill;
+    city.branch_count = 1;
+    day.learned[0] = recipes[CROUTONS].did;
+    day.learned[1] = recipes[SEA_SIR_SALAD].did;
+    day.croutons_made = 1;
+    day.kitchen.stock[BANANA_BREAD] = day.kitchen.stock[SEA_SIR_SALAD] = 1;
+    day.wishes[SPONGEBOB].food = home.wish.food = BANANA_BREAD;
+    CHECK(outfit_earn(&day,OUTFIT_ABRASIVE) && outfit_wear(&day,SPONGEBOB,OUTFIT_ABRASIVE));
+    CHECK(day_special_wish(&day,SPONGEBOB) && day.wishes[SPONGEBOB].wait);
+    CHECK(civilian_reserved(&day,BANANA_BREAD) && civilian_reserved(&day,SEA_SIR_SALAD));
+    CHECK(!counter_available(&city,BANANA_BREAD) && !counter_available(&city,SEA_SIR_SALAD));
+    CHECK(!city_deliver(&city,home.fish,home.wish.offer,BANANA_BREAD,NULL));
+    ++day.kitchen.stock[BANANA_BREAD];
+    CHECK(counter_available(&city,BANANA_BREAD) == 1);
+    CHECK(city_deliver(&city,home.fish,home.wish.offer,BANANA_BREAD,NULL));
+    CHECK(day.kitchen.stock[BANANA_BREAD] == 1 && civilian_reserved(&day,BANANA_BREAD));
+    day.wishes[SPONGEBOB].wait = 0;
+    CHECK(day_deliver(&day,SPONGEBOB,1,NULL));
+    CHECK(!day.kitchen.stock[SEA_SIR_SALAD] && !day.usual_wish[SPONGEBOB]);
+    CHECK(counter_available(&city,BANANA_BREAD) == (day.wishes[SPONGEBOB].food != BANANA_BREAD));
 }
 
 static void assigned(void)
@@ -475,6 +505,7 @@ int main(void)
     totals();
     story();
     crowd();
+    queued_special();
     assigned();
     shop_pickups();
     numbered_shops();
