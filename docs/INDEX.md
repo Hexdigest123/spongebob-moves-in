@@ -2355,8 +2355,13 @@ The invitation grid in `src/ui/rides.c` has six columns and five rows.
 boarding tick, even in a frame that spans the doorway. Time away still
 uses the saved speed in `catch_up` without advancing the approach.
 Boarding clears both approach counters before another outing. If a
-decoration seals the doorstep during a visit, `ride_exit` prefers a clear
-nearby cell with a way out. Ordinary home and job doorways use `exit_cell`.
+decoration seals the doorstep during a visit or the exit animation,
+`ride_exit` uses `city_route_probe` in `src/core/city_route.c` to find a
+nearby landing with a walk back to the resident's door. A failed search
+rules out the entire pocket. If home is sealed too, prefer the most room
+to walk, keeping the protected step as a last resort. `sealed_exit` in
+`tests/rides_test.c` follows Mr. Krabs onto the next ride live and after
+reload. Ordinary home and job doorways use `exit_cell`.
 The visitor can change outfits on the way or aboard. `pose_rider` paints
 the current skin and its attached parts in `WHEEL_RIDER` after Pearl's
 second cell. The ride panel and timers use the current portrait. The same

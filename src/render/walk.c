@@ -1519,6 +1519,7 @@ static void stage_builder(Game *g)
 }
 
 static void start_exit(Game *g, int who);
+static Cell ride_exit(const Game *g, int who, Cell step);
 
 static void cancel_retreat(Game *g)
 {
@@ -1560,6 +1561,9 @@ void walk_layout_changed(Game *g, int changed_kind)
             // A ride stays put from the first step to the last minute, but
             // not while its visitor is still coming back out.
             if (city_rider(g->city,i)) continue;
+            // An edit can close the gap between the last paid tick and
+            // the end of the fade. Stay near the old step if the ride moved.
+            w->cell = ride_exit(g,i,w->cell);
             w->ride = w->doorway = 0;
             w->phase = STROLL;
             w->position = (Vector2){w->cell.x,w->cell.y};
@@ -1644,25 +1648,66 @@ void walk_layout_changed(Game *g, int changed_kind)
     gary_layout_changed(g);
 }
 
-// The step itself is protected, but a player can seal its last way out
-// while the visitor is aboard. Prefer a landing with an onward step.
+enum { EXIT_RADIUS = 3, EXIT_SIDE = 2*EXIT_RADIUS+1 };
+typedef struct { Cell cell; int cost; } Landing;
+typedef struct {
+    Landing choices[EXIT_SIDE*EXIT_SIDE];
+    int count;
+    size_t area;
+} RideLandings;
+
+// A failed route has explored the whole connected area. Don't try another
+// landing in the same enclosure, even if it has several walkable neighbors.
+static void enclosed(const CitySearch *visited, size_t count, void *context)
+{
+    RideLandings *spots = context;
+    spots->area = count;
+    for (int i = 0; i < spots->count; ++i)
+        if (city_route_visited(visited,spots->choices[i].cell)) spots->choices[i].cost = INT_MAX;
+}
+
+// Keep the nearest clear landing with a walk back to the resident's door.
+// If the door itself is sealed, prefer the most room to walk. The protected
+// step is still the fallback when every nearby landing is taken.
 static Cell ride_exit(const Game *g, int who, Cell step)
 {
-    enum { RADIUS = 3, ISOLATED = 2*RADIUS*RADIUS+1 };
-    int best = INT_MAX;
-    Cell result = step;
-    for (int y = -RADIUS; y <= RADIUS; ++y)
-        for (int x = -RADIUS; x <= RADIUS; ++x) {
-            Cell c = {step.x+x,step.y+y};
+    Object house = destination(g,who).house;
+    CityId home = city_at(g->city,(Cell){house.x,house.y});
+    RideLandings spots = {0};
+    for (int y = -EXIT_RADIUS; y <= EXIT_RADIUS; ++y)
+        for (int x = -EXIT_RADIUS; x <= EXIT_RADIUS; ++x) {
+            int64_t u = (int64_t)step.x+x, v = (int64_t)step.y+y;
+            if (u < INT_MIN || u > INT_MAX || v < INT_MIN || v > INT_MAX) continue;
+            Cell c = {(int)u,(int)v};
             int cost = x*x+y*y;
-            if (cost >= best || !clear_mark(g,who,c)) continue;
-            if (!walkable(g,(Cell){c.x-1,c.y}) && !walkable(g,(Cell){c.x+1,c.y}) &&
-                !walkable(g,(Cell){c.x,c.y-1}) && !walkable(g,(Cell){c.x,c.y+1})) cost += ISOLATED;
-            if (cost >= best) continue;
-            best = cost;
+            // In a crowd try normal spacing first, then the shoulder clearance
+            // used for passing. Never land on another walker's stride.
+            if (!walkable(g,c) || clearing(&g->day,c)) continue;
+            if (!clear_hop(g,who,c,c)) {
+                if (blocker(g,who,c,c,true) >= 0) continue;
+                cost += 2*EXIT_RADIUS*EXIT_RADIUS+1;
+            }
+            spots.choices[spots.count++] = (Landing){c,cost};
+        }
+    Cell result = step;
+    size_t best = 0;
+    for (;;) {
+        int next = -1;
+        for (int i = 0; i < spots.count; ++i)
+            if (spots.choices[i].cost < (next < 0 ? INT_MAX : spots.choices[next].cost)) next = i;
+        if (next < 0) return result;
+        Cell c = spots.choices[next].cell;
+        spots.choices[next].cost = INT_MAX;
+        spots.area = 1;
+        CityRoute route = city_route_probe(g->city,c,home,enclosed,&spots);
+        bool connected = route.status == CITY_ROUTE_ENTRANCE;
+        city_route_free(&route);
+        if (connected) return c;
+        if (spots.area > best) {
+            best = spots.area;
             result = c;
         }
-    return result;
+    }
 }
 
 static void start_exit(Game *g, int who)
