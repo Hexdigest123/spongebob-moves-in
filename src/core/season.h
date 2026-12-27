@@ -14,8 +14,11 @@
  * Its jobs and its building run in real time, whatever the town's speed: the
  * calendar doesn't run any faster at 20x either. */
 
-typedef enum { NO_SEASON, SEASON_WINTER, SEASON_COUNT } SeasonId; // Saved. Append new ones.
+typedef enum {
+    NO_SEASON, SEASON_WINTER, SEASON_HALLOWEEN, SEASON_CARNIVAL, SEASON_SWEETHEARTS, SEASON_GAMES, SEASON_COUNT
+} SeasonId; // Saved. Append new ones. One without a name in season_defs doesn't exist.
 
+// A field that a table leaves out is zero, and zero turns it off.
 typedef struct {
     const char *name;
     int who, seconds;
@@ -23,7 +26,9 @@ typedef struct {
     Payout reward;
     int count;      // Event currency
     int opens;      // Can be repeated from this goal on. Zero for a job of the story.
+    int place;      // Where an indoor job is: AT_EVENT, or Lot + 1. Zero for their own home.
 } SeasonTask;
+enum { AT_EVENT = -1 }; // In the event's building
 
 typedef enum {
     GOAL_TASKS,     // Every task on its list, in any order
@@ -31,10 +36,12 @@ typedef enum {
     GOAL_WOOD,      // Pick up that much driftwood
     GOAL_PLACE,     // The building stands
     GOAL_LAUNCH,    // Its first launch
-    GOAL_TOTAL      // That much currency
+    GOAL_TOTAL,     // That much currency
+    GOAL_PRIZE      // A decoration from the track stands in town. If it was reached, the goal hands it over.
 } SeasonGoalType;
 
-enum { GOAL_JOBS = 2 };
+enum { GOAL_JOBS = 3 };
+#define CAST(who) (UINT64_C(1) << (who))
 typedef struct {
     const char *name;
     SeasonGoalType type;
@@ -42,9 +49,18 @@ typedef struct {
     int tasks[GOAL_JOBS]; // Task + 1
     int outfit;           // Outfit + 1, earned when the goal is done
     Payout reward;
+    int prize;            // For GOAL_PRIZE: the decoration's place on the track + 1
+    // Who has to live here, CAST(SANDY)|CAST(LARRY). If one of them is missing when the story gets there, or a
+    // building that its jobs need, the goal is left out for good. A run of goals with the same cast stays or
+    // goes as a whole. Never for GOAL_PLACE. People with a job who aren't named here are waited for.
+    uint64_t cast;
+    bool waits;           // The story stops here instead, and goes on once they've all moved in.
 } SeasonGoal;
 
-typedef struct { int count, kind; } SeasonReward;
+typedef struct {
+    int count, kind;
+    int ride, coins;      // RideKind + 1 in place of a kind, and what it pays if the town has that ride already
+} SeasonReward;
 
 typedef struct {
     const char *name, *currency;
@@ -58,6 +74,11 @@ typedef struct {
     int prop, load_seconds, load_limit;
     Payout load_reward;
     bool treats[FOOD_COUNT];
+    int turns;            // SeasonId with the same window that it takes turns with. The lower number comes first.
+    const char *aim;      // What it is all about, for the panel while no goal is open
+    int places;           // Repeated jobs that fit into its building at once
+    bool rent;            // The building pays load_reward but no currency, and is empty at first.
+    int gift, gift_count, gift_seconds; // BOUQUET or CAPSIZE, the currency for giving one away, and the pause after it
 } SeasonDef;
 extern const SeasonDef season_defs[SEASON_COUNT];
 enum { SEASON_TOP = 10000 }; // The counter stops here, as supplied.
@@ -78,6 +99,7 @@ void season_told(FirstDay *day);
 const SeasonGoal *season_goal(const FirstDay *day);   // NULL without a running event or after the last one
 int season_progress(const FirstDay *day, int *total);
 int season_missing(const FirstDay *day);              // Resident the goal waits for, or -1
+bool season_waiting(const FirstDay *day);             // Stopped by `waits`: no goal to show, only the aim
 void season_treat(FirstDay *day, int food);
 void season_wood(FirstDay *day, int pieces);
 
@@ -87,6 +109,11 @@ IndoorJob *season_errand(FirstDay *day, int who);            // The same job's c
 bool season_task_open(const FirstDay *day, int task);        // Offered now, whoever is busy
 bool season_task_start(FirstDay *day, int task);
 bool season_task_claim(FirstDay *day, int who, SeasonPay *paid);
+int season_free_places(const FirstDay *day);                 // In its building, for repeated jobs. The story takes none.
+
+void season_earn(FirstDay *day, int count);                  // Currency from anything that isn't in the tables
+int season_gift(const FirstDay *day, int food);              // Currency for giving this away now, or zero
+void season_give(FirstDay *day, int food);
 
 bool season_can_place(const FirstDay *day);
 bool season_place(FirstDay *day, Town *town, Object object);
@@ -96,5 +123,6 @@ bool season_launch(FirstDay *day, SeasonPay *paid);
 bool season_claimed(const FirstDay *day, int reward);
 bool season_can_claim(const FirstDay *day, int reward);
 bool season_claim(FirstDay *day, int reward);                // False if storage is full, too.
+int season_coins(const FirstDay *day, int reward);           // What it pays in place of a ride the town has already, or zero
 
 #endif
