@@ -22,8 +22,9 @@ const char *const resident_names[RESIDENT_COUNT] = {
 #define SIX_POTS(value) value, value, value, value, value, value
 #define PAID_POTS(value) SIX_POTS(value), SIX_POTS(value), SIX_POTS(value), \
                          SIX_POTS(value), SIX_POTS(value), SIX_POTS(value), \
-                         SIX_POTS(value), SIX_POTS(value), SIX_POTS(value), SIX_POTS(value)
-_Static_assert(CITY_POT_STEP == 6 && CITY_POTS == 60, "Declare each paid pot in the lot tables");
+                         SIX_POTS(value), SIX_POTS(value), SIX_POTS(value), \
+                         SIX_POTS(value), SIX_POTS(value)
+_Static_assert(CITY_POT_STEP == 6 && CITY_POTS == 66, "Declare each paid pot in the lot tables");
 const int lot_kinds[LOT_COUNT] = {
     PINEAPPLE, DAVE_HOME, BAKERY, ROCK_HOME, MOAI, NET_STORE, FIELDS_SIGN, TREEDOME, JUDY_HOME,
     HARRY_HOME, MARKET, JUICE_BAR, WANTED_POSTER, BUBBLE_STAND, SIGN, HAMMOCK,

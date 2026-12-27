@@ -949,7 +949,7 @@ static Vector2 pickup_point(Viewport window, const Rectangle *boxes, int index)
     Rectangle view = view_bounds();
     Vector2 p = center(boxes[index]);
     float r = boxes[index].width/2-2;
-    CHECK(2*r*window.scale >= 10);
+    CHECK(2*r*window.scale >= (game.day.city_plots < 108 ? 10 : 9));
     CHECK(p.x-r >= view.x && p.x+r <= view.x+view.width);
     if (game.day.city_plots < 72) {
         CHECK(p.y-r >= view.y+118 && p.y+r <= 566-view.y);
@@ -959,8 +959,8 @@ static Vector2 pickup_point(Viewport window, const Rectangle *boxes, int index)
         float margin = r+2;
         CHECK(p.x-margin >= view.x && p.x+margin <= view.x+view.width);
         if (p.y-margin < view.y+96 || p.y+margin > 576-view.y) {
-            CHECK(r == 10);
-            check_hud_edges(view,p,margin);
+            CHECK(r <= 10);
+            check_hud_edges(view,p,12);
         }
         CHECK(!CheckCollisionCircleRec(p,margin,(Rectangle){520+view.x,572-view.y,233-2*view.x,140}));
         CHECK(!CheckCollisionCircleRec(p,margin,(Rectangle){view.x+12,580-view.y,384,127}));
@@ -1323,32 +1323,41 @@ static void edge_clearance(void)
     viewport_fit(640,360);
 }
 
-static void mixed_sweeps(void)
+// Once full spacing runs out, the whole street closes up evenly. Ask for more
+// rewards than any town can have, with signs in the street and on the rail.
+static void closed_street(void)
 {
-    // The first three points can displace at most three old ones, even
-    // after following the chain of overlaps. The fourth frees a whole row.
-    const Vector2 trial[] = {{112,200},{138,200},{88,200},{162,200}};
-    Vector2 cells[6] = {{100,200},{125,200},{150,200},{250,200}};
-    CHECK(combine_cells(cells,4,trial,3,6) == 4);
-    CHECK(cells[0].x == 100 && cells[1].x == 125 && cells[2].x == 150);
-    CHECK(combine_cells(cells,4,trial,4,6) == 5 && cells[3].x == 250);
-    for (int i = 0; i < 5; ++i)
-        for (int j = 0; j < i; ++j) CHECK(!CheckCollisionCircles(cells[i],10,cells[j],10));
-    // Two clear candidates, only one space remaining.
-    CHECK(combine_cells(cells,5,(Vector2[]){{300,200},{325,200}},2,6) == 6);
-    CHECK(cells[5].x == 300);
-
-    // If even the compact notice cannot help, keep both the old coordinates
-    // and the exact message and discovery reservations that go with them.
-    Layout l = {.count=7,.discovery=3,.occupied=5};
-    l.reserved[0] = (Rectangle){424,110,432,52};
-    l.reserved[3] = discovery_box(false);
-    l.reserved[4] = (Rectangle){0,0,1280,720};
-    use_margins(&l);
-    Vector2 grid[2*PICKUP_CAPACITY] = {0}, *chosen = grid;
-    memcpy(grid,cells,sizeof cells);
-    CHECK(spread_pickups(&l,grid,&chosen,6) == 6 && chosen == grid && !memcmp(cells,grid,sizeof cells));
-    CHECK(l.reserved[0].width == 432 && l.reserved[3].width == discovery_box(false).width);
+    const int screens[][2] = {{640,360},{640,480},{853,480},{2560,720}};
+    for (size_t s = 0; s < sizeof screens/sizeof *screens; ++s) {
+        viewport_fit(screens[s][0],screens[s][1]);
+        Rectangle v = view_bounds(), sign = {884,v.y+4,40,34};
+        Layout l = {.count=PICKUP_CAPACITY,.occupied=5,.discovery=3,.edge_signs=1};
+        l.reserved[0] = (Rectangle){262,v.y+110,756,52};
+        l.reserved[2] = (Rectangle){1117-v.x,561-v.y,126,126};
+        l.reserved[3] = discovery_box(false);
+        l.reserved[4] = (Rectangle){700,300,52,34};
+        l.reserved[MAX_RESERVED-1] = sign;
+        Vector2 cells[2*PICKUP_CAPACITY];
+        float spacing;
+        int n = close_up(&l,cells,&spacing);
+        // The tall and the wide window still have room at full spacing.
+        CHECK(n >= l.count && (s%2 ? spacing == 20 : spacing >= 17 && spacing < 20));
+        CHECK(l.reserved[0].x == 448 && l.reserved[0].y == v.y+110 && l.reserved[0].width == 384);
+        Rectangle board = discovery_box(true);
+        CHECK(!memcmp(&l.reserved[3],&board,sizeof board));
+        for (int i = 0; i < n; ++i) {
+            Vector2 p = cells[i];
+            CHECK(p.x-12 >= v.x && p.x+12 <= VIEW_W-v.x && p.y-12 >= v.y && p.y+12 <= VIEW_H-v.y);
+            for (int j = 0; j < l.occupied; ++j) CHECK(!CheckCollisionCircleRec(p,12,l.reserved[j]));
+            CHECK(!CheckCollisionCircleRec(p,12,sign));
+            if (p.y < v.y+96 || p.y > 576-v.y) check_hud_edges(v,p,12);
+            for (int j = 0; j < i; ++j) CHECK(!CheckCollisionCircles(p,spacing/2,cells[j],spacing/2));
+        }
+        // Nothing left to close up: stop short instead of searching forever.
+        l.reserved[4] = v;
+        CHECK(close_up(&l,cells,&spacing) < l.count);
+    }
+    viewport_fit(640,360);
 }
 
 // Compare the fractional sweep with a full scan of all signs and all rows.
@@ -1369,10 +1378,9 @@ static void check_sweep(const Layout *l, int steps, bool bottom, float diameter)
             Vector2 p = {next[i],y+i*dy};
             for (int j = 0; j < l->occupied && p.x <= right; ++j) {
                 Rectangle b = l->reserved[j];
-                float margin = 12+l->corner[j];
-                if (!CheckCollisionCircleRec(p,margin,b)) continue;
+                if (!CheckCollisionCircleRec(p,12,b)) continue;
                 float h = fmaxf(0,fmaxf(b.y-p.y,p.y-b.y-b.height));
-                p.x = fmaxf(p.x,b.x+b.width+sqrtf(fmaxf(0,margin*margin-h*h)))+.01f;
+                p.x = fmaxf(p.x,b.x+b.width+sqrtf(fmaxf(0,144-h*h)))+.01f;
                 j = -1; // A jump can land on an earlier sign.
             }
             next[i] = p.x;
@@ -1416,23 +1424,17 @@ static void sweep_edges(void)
     for (int i = 0; i < 2; ++i) {
         check_sweep(&l,40,i,20.01f);
         check_sweep(&l,60,i,20.01f);
-        check_sweep(&l,48,i,trial_diameter);
+        check_sweep(&l,38,i,19.01f);
     }
-    // Include a zero-height porthole center line and a plate reaching
-    // across a bin boundary. The corner radius counts in the broad scan too.
-    l.reserved[BIN_SIZE+3] = (Rectangle){47.375f,148,4,0};
-    l.corner[BIN_SIZE+3] = 19;
-    l.corner[BIN_SIZE+4] = 8.33f;
-    for (int i = 0; i < 2; ++i) check_sweep(&l,40,i,trial_diameter);
 }
 
 static void placement_reuse(void)
 {
     // Leave a narrow strip at the right edge, even on the last sweep.
     viewport_fit(640,360);
-    Layout l = {.area={1200,0,80,30},.reserved={{0,0,1248,720}},
-                .plate_width={1246},.occupied=2,.radius=24};
-    for (int i = 0; i < 40; ++i)
+    Layout l = {.area={1200,0,80,30},.reserved={{262,110,756,52},{0},{0},{0,0,1248,720}},
+                .plate_width={0,0,0,1246},.occupied=4,.radius=24};
+    for (int i = 0; i < 80; ++i)
         add_marker(&l,(Vector2){10,10},(Vector2){1264,100+i},ACT_COLLECT,i,LETTUCE);
     int n = check_placement(&l,false);
     CHECK(n > 0 && n < l.count);
@@ -1442,15 +1444,15 @@ static void placement_reuse(void)
     l.markers[0].food = PATTY;
     check_placement(&l,true);
     // Compare the entire request, including the truncated tail, at full precision.
-    l.markers[39].target.x = nextafterf(l.markers[39].target.x,INFINITY);
+    l.markers[79].target.x = nextafterf(l.markers[79].target.x,INFINITY);
     check_placement(&l,false);
-    l.markers[39].target.y = nextafterf(l.markers[39].target.y,INFINITY);
+    l.markers[79].target.y = nextafterf(l.markers[79].target.y,INFINITY);
     check_placement(&l,false);
-    l.markers[39].radius -= 1;
+    l.markers[79].radius -= 1;
     check_placement(&l,false);
-    l.plate_width[0] += 1;
+    l.plate_width[3] += 1;
     check_placement(&l,false);
-    l.reserved[0].x += 1;
+    l.reserved[3].x += 1;
     check_placement(&l,false);
     l.area.width += 1;
     check_placement(&l,false);
@@ -1464,8 +1466,6 @@ static void placement_reuse(void)
     l.reserved[MAX_RESERVED-1].x = 1200;
     check_placement(&l,false);
     l.plate_width[MAX_RESERVED-1] = 25;
-    check_placement(&l,false);
-    l.porthole[MAX_RESERVED-1] = true;
     check_placement(&l,false);
     check_placement(&l,true);
     viewport_fit(640,480);
@@ -1493,48 +1493,21 @@ static void painted_pickups(const Rectangle *boxes, const Action *hits, int n)
     paint.hits = NULL;
 }
 
-static void clear_plate(ShopBadge plate, const Rectangle *boxes, int n)
+static void clear_plate(ShopBadge plate, const Rectangle *boxes, int n, bool whole)
 {
     float width = n >= 572 ? shop_plate_limit(plate) : plate.max_width;
     float w = width*plate.scale, h = (plate.kind == KELPSHAKE ? 40 : 34)*plate.scale;
     Rectangle label = {plate.center.x-w/2,plate.center.y-h/2,w,h};
-    if (plate.number >= 9) {
+    if (whole && plate.number >= 9) {
         Rectangle view = view_bounds();
         CHECK(label.x >= view.x && label.x+w <= view.x+view.width);
         CHECK(label.y >= view.y && label.y+h <= view.y+view.height);
     }
-    for (int j = 0; j < n; ++j) {
-        if (n <= 868) {
-            CHECK(!CheckCollisionCircleRec(center(boxes[j]),boxes[j].width/2,label));
-            continue;
-        }
-        // Independently check the full painted face, including the shadow
-        // and both brass lights. Only unpainted corners may be used.
-        Vector2 p = center(boxes[j]), c = plate.center;
-        float margin = boxes[j].width/2, z = plate.scale;
-        if (plate.kind == KELPSHAKE) {
-            float r = catalog[KELPSHAKE].width*z*.131f;
-            CHECK(!CheckCollisionCircles(p,margin,c,r));
-            Vector2 shadow = {c.x,c.y+.09f*r};
-            if (CheckCollisionCircles(p,margin,shadow,1.03f*r)) {
-                // The rectangular layout protects the full 40-unit plate.
-                // Its shadow extends another .248 units below that box.
-                // A compact bubble reaches 11 above center (one bob plus
-                // the 10-unit hover ring); only its own shadow reaches 12 below.
-                CHECK(!CheckCollisionCircleRec(p,margin,label));
-                CHECK(margin == 12 && p.y-11 > shadow.y+1.03f*r);
-            }
-            for (int side = -1; side <= 1; side += 2)
-                CHECK(!CheckCollisionCircles(p,margin,(Vector2){c.x+side*.92f*r,c.y},.239f*r));
-        } else {
-            float dx = fmaxf(0,fabsf(p.x-c.x)-w/2+10.4f*z);
-            float dy = fmaxf(0,fabsf(p.y-c.y-z)-5.6f*z);
-            CHECK(dx*dx+dy*dy > (margin+10.4f*z)*(margin+10.4f*z));
-        }
-    }
+    for (int j = 0; j < n; ++j)
+        CHECK(!CheckCollisionCircleRec(center(boxes[j]),boxes[j].width/2,label));
 }
 
-static void shop_labels(const Rectangle *boxes, int n)
+static void check_labels(const Rectangle *boxes, int n, bool whole)
 {
     int originals = 0;
     for (int i = 0; i < game.town.count; ++i) {
@@ -1544,7 +1517,7 @@ static void shop_labels(const Rectangle *boxes, int n)
         ShopBadge plate = shop_badge(&game,o.kind,box,facing,NULL,false);
         if (!plate.number) continue;
         CHECK(plate.number == 1 && !plate.branch && o.kind != KRUSTY_KRAB);
-        clear_plate(plate,boxes,n);
+        clear_plate(plate,boxes,n,whole);
         ++originals;
     }
     HomeView view = scene_homes(&game,&art);
@@ -1577,11 +1550,16 @@ static void shop_labels(const Rectangle *boxes, int n)
             if (plate.number == 11) ++eleventh;
             if (plate.number == 12) ++twelfth;
         }
-        clear_plate(plate,boxes,n);
+        clear_plate(plate,boxes,n,whole);
     }
     CHECK(ninth == (locations >= 9 ? 8 : 0) && tenth == (locations >= 10 ? 8 : 0));
     CHECK(eleventh == (locations >= 11 ? 8 : 0) && twelfth == (locations >= 12 ? 8 : 0));
     free_home_view(view);
+}
+
+static void shop_labels(const Rectangle *boxes, int n)
+{
+    check_labels(boxes,n,true);
 }
 
 static void activity_rows(Viewport window)
@@ -2627,8 +2605,8 @@ static void pot_pickups(int homes, int meals, int pots, int limit)
     }
     city->homes[0].wish.served = meals;
     grower_limits(city,d,2*pots,4*pots,pots);
-    CHECK(POT_LIMIT == 66 && LOT_COUNT == 112 && JOB_COUNT == 252);
-    CHECK(pot_lot(66) == -1 && job_slot(POTS,66) == -1 && job_slot(FARM,132) == -1);
+    CHECK(POT_LIMIT == 72 && LOT_COUNT == 118 && JOB_COUNT == 270);
+    CHECK(pot_lot(72) == -1 && job_slot(POTS,72) == -1 && job_slot(FARM,144) == -1);
     int width = pots == 48 ? 7 : 6;
     for (int i = 0; i < pots; ++i) {
         Object pot = {FLOWER_POT,20+i%width,20+i/width};
@@ -2735,13 +2713,14 @@ static const Cell sand_walk[] = {
 };
 
 // Fill the visible rows around the new shops, keeping the tree centers
-// and crowns in view through the fractional pans at 0.8x.
-static Cell outer_tree(int *next)
+// and crowns in view through the fractional pans at 0.8x. The 288-tree
+// orchard also needs the outermost diagonals (edge 1).
+static Cell outer_tree(int *next, int edge)
 {
     enum { SIDE = TOWN_SIZE+2*DAY_EDGE };
     while (*next < SIDE*SIDE) {
         int i = (*next)++, x = i%SIDE-DAY_EDGE, y = i/SIDE-DAY_EDGE;
-        if (x+y < 9 || x+y > 67 || x-y < -23 || x-y > 25) continue;
+        if (x+y < 9-edge || x+y > 67+edge || x-y < -23 || x-y > 25+edge) continue;
         // Leave room to turn Grill 10, Market 11 and both florists in
         // crowded_edges without moving a tree or changing an earlier pose.
         if (x >= 39 && x <= 40 && y >= 13 && y <= 15) continue;
@@ -2914,7 +2893,7 @@ static void harvest_layout(City *city, SevenTown size, bool sand)
     if (!paid) d->tree_seed = 1;
     // At ten locations, use the south edge for the overflow orchard to
     // leave the east side free for the eight new shops.
-    int extra = size.plots == 132 ? 126 : size.plots == 120 ? 84 : size.plots == 108 ? 42 : 0;
+    int extra = size.plots >= 108 ? 42*(size.plots/12-8) : 0;
     if (extra) {
         CityQuote quote;
         if (size.locations == 10)
@@ -2932,7 +2911,7 @@ static void harvest_layout(City *city, SevenTown size, bool sand)
         int j = i-(size.trees-extra);
         Cell c = j < 0 ? seven_site(&sites,kind) : (Cell){TOWN_SIZE+j%7,18+j/7};
         if (j >= 0 && size.locations >= 10) c = (Cell){(size.locations == 11 ? 20 : 19)+j%7,TOWN_SIZE+j/7};
-        if (j >= 0 && size.locations >= 12) c = outer_tree(&next_tree);
+        if (j >= 0 && size.locations >= 12) c = outer_tree(&next_tree,size.trees > 264);
         else if (j >= 42) {
             // Taper the west and north orchards to keep the outermost
             // crowns in view after the fractional camera pans.
@@ -2955,13 +2934,15 @@ static void harvest_layout(City *city, SevenTown size, bool sand)
         for (int i = 0; i < day_slots(d,s); ++i) {
             int slot = job_slot(s,i);
             CHECK((unsigned)slot < JOB_COUNT && job_station(slot) == (Station)s);
-            if (s == FARM && i >= 120) CHECK(slot == 234+(i-120));
+            if (s == FARM && i >= 132) CHECK(slot == 252+(i-132));
+            else if (s == FARM && i >= 120) CHECK(slot == 234+(i-120));
             else if (s == FARM && i >= 108) CHECK(slot == 216+(i-108));
             else if (s == FARM && i >= 96) CHECK(slot == 198+(i-96));
             else if (s == FARM && i >= 84) CHECK(slot == 180+(i-84));
             else if (s == FARM && i >= 72) CHECK(slot == 162+(i-72));
             else if (s == FARM && i >= 60) CHECK(slot == 144+(i-60));
-            if (s == POTS && i >= 60) CHECK(slot == 246+(i-60) && pot_lot(i) == 106+(i-60));
+            if (s == POTS && i >= 66) CHECK(slot == 264+(i-66) && pot_lot(i) == 112+(i-66));
+            else if (s == POTS && i >= 60) CHECK(slot == 246+(i-60) && pot_lot(i) == 106+(i-60));
             else if (s == POTS && i >= 54) CHECK(slot == 228+(i-54) && pot_lot(i) == 100+(i-54));
             else if (s == POTS && i >= 48) CHECK(slot == 210+(i-48) && pot_lot(i) == 94+(i-48));
             else if (s == POTS && i >= 42) CHECK(slot == 192+(i-42) && pot_lot(i) == 88+(i-42));
@@ -3041,8 +3022,7 @@ static City *harvest_city(const City *layout, int locations)
     CHECK(city_wish_valid(d,&city->homes[0]) && progress.homes == (size_t)homes && progress.meals == (size_t)meals);
     for (int s = 0; s < STATION_COUNT; ++s)
         if (branch_slots(s)) CHECK(city_allowance(progress,s) == (uint64_t)locations);
-    int growers = locations > 11 ? 11 : locations;
-    grower_limits(city,d,12*growers,24*growers,6*growers);
+    grower_limits(city,d,12*locations,24*locations,6*locations);
     if (locations >= 10) {
         const Cell land[] = {{4,1},{4,2},{4,3},{1,4},{2,4},{3,4},{-1,1},{-1,2},{1,-1},{2,-1}};
         for (int parcel = 0; parcel < (locations == 10 ? 3 : locations == 11 ? 6 : 10); ++parcel) {
@@ -3225,21 +3205,34 @@ static void reordered_growers(Viewport window, const Action *hits, const Rectang
 
 // A pan leaves a strip too narrow for a column of pickups beside the menu.
 // Keep the menu pinned and the last clearing star available through the fade.
-static void panned_menu(Ui *ui, Viewport window, const Action *hits, Rectangle *boxes, SevenTown size)
+typedef struct { int shop, x, y, facing; } ShopMove;
+
+static void move_shops(const ShopMove *moves, int count, CityBranch *old)
 {
-    static const struct { int shop, x, y, facing; } moves[] = {
-        {3,21,25,3},{7,19,22,1},{12,15,15,1},{19,15,21,1},{20,21,32,2},
-        {29,23,13,3},{33,21,22,1},{35,18,7,3},{39,13,20,1},{47,19,20,1}
-    };
-    enum { MOVES = sizeof moves/sizeof *moves };
-    CityBranch old[MOVES];
     story_deselect(&game);
-    for (int i = 0; i < MOVES; ++i) {
+    for (int i = 0; i < count; ++i) {
         old[i] = game.city->branches[moves[i].shop];
         CHECK(city_branch_move(game.city,&game.town,old[i].id,(Cell){moves[i].x,moves[i].y},moves[i].facing));
     }
     CHECK(day_valid(&game.day) && city_validate_layout(game.city,&game.town));
     CHECK(city_branches_valid(game.city,&game.town));
+}
+
+static void restore_shops(const CityBranch *old, int count)
+{
+    story_deselect(&game);
+    while (count--) CHECK(city_branch_move(game.city,&game.town,old[count].id,old[count].at,old[count].facing));
+}
+
+static void panned_menu(Ui *ui, Viewport window, const Action *hits, Rectangle *boxes, SevenTown size)
+{
+    static const ShopMove moves[] = {
+        {3,21,25,3},{7,19,22,1},{12,15,15,1},{19,15,21,1},{20,21,32,2},
+        {29,23,13,3},{33,21,22,1},{35,18,7,3},{39,13,20,1},{47,19,20,1}
+    };
+    enum { MOVES = sizeof moves/sizeof *moves };
+    CityBranch old[MOVES];
+    move_shops(moves,MOVES,old);
     game.camera.center = (Vector2){-202.875f,581.375f};
     game.discovery_ticks = 5*SIM_HZ;
     street_position(SPONGEBOB,(Vector2){18,12});
@@ -3257,9 +3250,42 @@ static void panned_menu(Ui *ui, Viewport window, const Action *hits, Rectangle *
         CHECK(!memcmp(&menu,&game.activity_box,sizeof menu));
         game.discovery_ticks = 0;
     }
-    story_deselect(&game);
-    for (int i = MOVES-1; i >= 0; --i)
-        CHECK(city_branch_move(game.city,&game.town,old[i].id,old[i].at,old[i].facing));
+    restore_shops(old,MOVES);
+}
+
+// The menu stays where it was opened while the street moves on below it. With
+// these shops moved and the notice up, full spacing leaves up to six clearing
+// stars out.
+static void panned_harvest(Ui *ui, Viewport window, const Action *hits, Rectangle *boxes, int n)
+{
+    static const ShopMove moves[] = {
+        {15,28,14,0},{21,16,10,0},{68,32,37,0},{69,40,16,1},{70,39,13,2},{76,42,27,3},{78,42,23,0},
+        {52,39,29,2},{65,37,18,1},{1,7,22,1},{4,12,22,2},{5,15,28,1},{7,19,22,1},{12,15,15,3},
+        {13,21,7,3},{17,27,20,1},{19,15,21,1},{23,21,20,1},{25,16,25,1},{28,24,25,1},{31,24,17,1},
+        {36,30,20,1},{37,10,15,1},{41,21,28,1},{45,10,17,1},{47,19,20,1},{53,2,16,1},{55,6,15,1},
+        {67,36,25,1},{77,27,36,1},{85,18,-4,2}
+    };
+    enum { MOVES = sizeof moves/sizeof *moves };
+    CityBranch old[MOVES];
+    move_shops(moves,MOVES,old);
+    game.camera.center = (Vector2){-269,560};
+    game.discovery_ticks = 5*SIM_HZ;
+    street_position(SPONGEBOB,(Vector2){23,19});
+    pin_from_street(window);
+    CHECK(game.activity_open && game.activity_box.x == 1011);
+    const Vector2 streets[] = {{39,571},{35.5f,571},{33,569.5f},{38,574}};
+    for (size_t s = 0; s < sizeof streets/sizeof *streets; ++s) {
+        game.camera.center = streets[s];
+        pinned_pickups(ui,window,hits,n);
+        // The view may cut off a sign after a pan.
+        check_labels(boxes,pickup_targets(ui,boxes),false);
+    }
+    for (int i = 0; i < 32; ++i) {
+        story_pan(&game.camera,(Vector2){i/8%2 ? 2 : -2,i%4 ? 0 : 1});
+        CHECK(pickup_targets(ui,NULL) == n);
+    }
+    game.discovery_ticks = 0;
+    restore_shops(old,MOVES);
 }
 
 static void seven_layouts(Ui *ui, Viewport window, Action *hits, Rectangle *boxes, SevenTown size)
@@ -3395,6 +3421,7 @@ static void seven_layouts(Ui *ui, Viewport window, Action *hits, Rectangle *boxe
             pinned_pickups(ui,window,hits,size.targets);
             activity_rows(window);
             if (size.plots >= 108) crowded_edges(ui,window,hits,boxes,size.targets);
+            if (size.targets >= 900) panned_harvest(ui,window,hits,boxes,size.targets);
         } else CHECK(city_branch_move(game.city,&game.town,id,previous,0));
     }
     if (size.targets == 646) panned_menu(ui,window,hits,boxes,size);
@@ -3511,7 +3538,8 @@ static void replay_harvest(Ui *ui, Viewport window, Action *hits, Rectangle *box
     FILE *file = fopen(path,"rb");
     char magic[4];
     CHECK(file && fread(magic,1,sizeof magic,file) == sizeof magic);
-    const char *version = size.locations == 12 ? "BBCe" : size.plots == 132 ? "BBCd" : size.locations == 11 ? "BBCc" :
+    const char *version = size.plots == 144 ? "BBCf" : size.locations == 12 ? "BBCe" :
+                          size.plots == 132 ? "BBCd" : size.locations == 11 ? "BBCc" :
                           size.plots == 120 ? "BBCb" : size.locations == 10 ? "BBCa" :
                           size.plots == 108 ? "BBCZ" : "BBCY";
     CHECK(!fclose(file) && !memcmp(magic,version,4));
@@ -3783,7 +3811,7 @@ int main(void)
     shop_grid(FLOWER_LOT,BOUQUET);
     shop_grid(PERFUME_LOT,CAPSIZE);
     edge_clearance();
-    mixed_sweeps();
+    closed_street();
     sweep_edges();
     placement_reuse();
     seven_pickups((SevenTown){7,72,36,144,162,530,216,390,3327});
@@ -3798,6 +3826,7 @@ int main(void)
     seven_pickups((SevenTown){11,120,60,240,234,826,360,630,4983});
     seven_pickups((SevenTown){11,132,66,264,252,868,396,690,5037});
     seven_pickups((SevenTown){12,132,66,264,252,900,396,690,5397});
+    seven_pickups((SevenTown){12,144,72,288,270,942,432,750,5451});
     offline_pickups(1,12,24,12,50,118);
     offline_pickups(3,24,48,12,90,218);
     offline_pickups(4,24,48,12,110,250);

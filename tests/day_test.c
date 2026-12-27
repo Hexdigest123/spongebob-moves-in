@@ -27,13 +27,14 @@ static void finish(FirstDay *d, int index, int food)
 static void check_pots(FirstDay d, Town t)
 {
     CHECK(FIRST_POT == 44 && LAST_POT == 49 && ANCHOR_LOT == 50 && JAIL_LOT == 51);
-    CHECK(FIRST_CITY_POT == 52 && FIRST_EXTRA_POT == 58 && LAST_CITY_POT == 111 && LOT_COUNT == 112);
-    CHECK(POT_COUNT == 6 && POT_LIMIT == 66 && pot_lot(-1) == -1 && pot_lot(66) == -1);
+    CHECK(FIRST_CITY_POT == 52 && FIRST_EXTRA_POT == 58 && LAST_CITY_POT == 117 && LOT_COUNT == 118);
+    CHECK(POT_COUNT == 6 && POT_LIMIT == 72 && pot_lot(-1) == -1 && pot_lot(72) == -1);
     CHECK(pot_lot(35) == 81 && pot_lot(36) == 82 && pot_lot(41) == 87);
     CHECK(pot_lot(42) == 88 && pot_lot(47) == 93);
     CHECK(pot_lot(48) == 94 && pot_lot(53) == 99);
     CHECK(pot_lot(54) == 100 && pot_lot(59) == 105);
     CHECK(pot_lot(60) == 106 && pot_lot(65) == 111);
+    CHECK(pot_lot(66) == 112 && pot_lot(71) == 117);
     CHECK(day_pot_at(&d,(Cell){-1,-1}) == -1 && day_pot_at(NULL,(Cell){0,0}) == -1);
     d.kitchen.xp = passport_xp(FLOWER_LEVEL);
     d.kitchen.coins = 7000;
@@ -525,8 +526,8 @@ static void check_moves(FirstDay d, Town t)
 
 static void check_capacity(FirstDay d, Town t)
 {
-    CHECK(MAX_OBJECTS >= 535 && PLOT_COUNT == 12 && EXTRA_PLOTS == 129);
-    CHECK(TREE_LIMIT == 264 && TREES_PER_KIND == 66);
+    CHECK(MAX_OBJECTS >= 577 && PLOT_COUNT == 12 && EXTRA_PLOTS == 141);
+    CHECK(TREE_LIMIT == 288 && TREES_PER_KIND == 72);
     const int targets[] = {25,40,55,75,100,125,150};
     const int prices[] = {75,100,150,200,250,300,400};
     CHECK(day_slots(&d, FARM) == 4 && day_plot_price(&d) == 50);
