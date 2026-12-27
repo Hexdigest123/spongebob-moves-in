@@ -2350,6 +2350,11 @@ including overlapping reservations, job exclusion and single payouts.
 `BBCh` keeps kind 0 for the wheel and 1 for the coaster, with the original
 36-byte record per ride. Build → Places offers both Homes pages and Rides.
 The invitation grid in `src/ui/rides.c` has six columns and five rows.
+`upper_visitors` checks Lenny (31) and Bob (32), including a field trip
+alongside a rider, absent residents and bits beyond this roster.
+`later_trips` in `tests/rides_play_test.c` uses the last row of the picker,
+both assignments, time away and the walk home. Buying the pier enables City
+routing even for homes on the original streets.
 
 `walk_and_ride` advances each live tick after the walk, starting with the
 boarding tick, even in a frame that spans the doorway. Time away still

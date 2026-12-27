@@ -1210,7 +1210,57 @@ static void fault(size_t offset, uint32_t value)
     reject(size);
 }
 
-// Every pair of later neighbors rides both ways. The reservation is rebuilt
+static void upper_visitors(void)
+{
+    CHECK(LENNY == 31 && BOB == 32 && resident_bit(LENNY) == UINT64_C(0x80000000) &&
+          resident_bit(BOB) == UINT64_C(0x100000000));
+    begin();
+    finish_pier();
+    CityId wheel = stand(FERRIS_WHEEL,20,3,0);
+    // Both IDs are legal on disk only when their household is present.
+    CHECK(city_ride_start(city,wheel,KRABS) && city_ride_enter(city,wheel));
+    roundtrip('h');
+    fault(records()+VISITOR,LENNY);
+    fault(records()+VISITOR,BOB);
+    restart();
+
+    neighborhood();
+    finish_pier();
+    wheel = stand(FERRIS_WHEEL,20,3,0);
+    CityId coaster = stand(ROLLERCOASTER,30,2,0);
+    const int invalid[] = {-1,RESIDENT_COUNT,63,64,INT_MAX};
+    for (size_t i = 0; i < sizeof invalid/sizeof *invalid; ++i) {
+        int who = invalid[i];
+        CHECK(!ride_busy(day,who) && !ride_guest(day,who) && !city_ride_start(city,wheel,who));
+    }
+    const uint64_t outside[] = {UINT64_C(1)<<33,UINT64_C(1)<<63};
+    for (int i = 0; i < 2; ++i) {
+        FirstDay bad_mask = *day;
+        bad_mask.riders = bad_mask.aboard = outside[i];
+        CHECK(!work_valid(&bad_mask));
+        bad_mask.riders = resident_bit(BOB);
+        CHECK(!work_valid(&bad_mask));
+    }
+    const uint64_t both = UINT64_C(0x180000000);
+    FirstDay trip = *day;
+    CHECK(day_school_start(&trip,FIELD_TRIP,both) && school_busy(&trip,LENNY) && school_busy(&trip,BOB));
+    CHECK(city_ride_start(city,wheel,BOB) && day->riders == resident_bit(BOB));
+    CHECK(!day_school_start(day,FIELD_TRIP,both) && !ride_busy(day,LENNY));
+    CHECK(city_ride_start(city,coaster,LENNY) && city_ride_enter(city,coaster));
+    roundtrip('h');
+    CHECK(day->riders == both && day->aboard == resident_bit(LENNY));
+    CHECK(!day_away(day,BOB) && day_away(day,LENNY) && !day_away(day,KRABS));
+    city_ride_abandon(city,wheel);
+    roundtrip('h');
+    CHECK(day->riders == resident_bit(LENNY) && day->aboard == day->riders);
+    CHECK(ride_guest(day,BOB) && !ride_guest(day,LENNY) && !day_work_start(day,LENNY));
+    CHECK(day_school_start(day,FIELD_TRIP,resident_bit(BOB)) && !city_ride_start(city,wheel,BOB));
+    roundtrip('h');
+    CHECK(school_busy(day,BOB) && !school_busy(day,LENNY) && city_rider(city,LENNY) == city_ride_by_id(city,coaster));
+    restart();
+}
+
+// Each later neighbor takes both rides. The reservation is rebuilt
 // from the BBCh visitor field after the optional HOME records are restored.
 static void later_visitors(void)
 {
@@ -1449,6 +1499,7 @@ int main(void)
     sealed_exit();
     standing();
     phases();
+    upper_visitors();
     later_visitors();
     hostile();
     numbers();

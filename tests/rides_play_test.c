@@ -9,6 +9,7 @@
 #include "core/level.h"
 #include "core/outfits.h"
 #include "core/prizes.h"
+#include "core/quests.h"
 #include "editor.h"
 #include "platform/intro.h"
 #include "platform/mixer.h"
@@ -161,8 +162,8 @@ static void clean(int section, int keep)
     day->outer_cleared = true;
 }
 
-// Everything the first 35 Passport levels bring. The last five residents
-// haven't moved in. Sections 2 and 3 are finished, 4 isn't and 5 is for sale.
+// The later households haven't moved in. With the pier, sections 2 and 3
+// are finished, 4 isn't and 5 is for sale.
 static void neighborhood(bool pier)
 {
     city_free(game.city);
@@ -1528,6 +1529,194 @@ static void boarding_clock(void)
         }
 }
 
+// Let rent bring them home, including the walk all the way off the pier.
+static void home_again(int who)
+{
+    const Walker *w = game.walkers+who;
+    Cell start = w->cell;
+    int index = day_lot_index(day,day_home_lot(who));
+    CHECK(index >= 0);
+    Vector2 sill = building_door(game.town.objects[index],game.town.flipped[index]);
+    day->household_rent[who-FRANK] = 1;
+    CHECK(day_rent_step(day,1) && day->visits[who] == -1);
+    bool moved = false;
+    for (int t = 0; day->visits[who] <= 0; ++t) {
+        CHECK(t < 6*TRIP_LIMIT && day->visits[who] < 0);
+        simulate(1);
+        if (w->phase == RETURN_HOME && !same(start,w->cell)) moved = true;
+    }
+    CHECK(moved && hypotf(w->position.x-sill.x,w->position.y-sill.y) < .01f);
+    simulate(VISIT_TICKS+DOOR_TICKS);
+    CHECK(resident_available(&game,who) && city_step_cost(game.city,w->cell));
+    CHECK(day_take_rent(day,who) && day_valid(day));
+}
+
+static void move_home(int who, Cell to, int facing)
+{
+    int lot = day_home_lot(who), from = day_lot_index(day,lot);
+    Object o = {lot_kinds[lot],to.x,to.y};
+    CHECK(city_check_story(game.city,&game.town,o,from,facing) == PLACE_OK);
+    CHECK(day_move_facing(day,&game.town,from,to,facing) && story_layout_changed(&game,o.kind));
+    CHECK(same(day->lots[lot],to) && day_lot_facing(day,lot) == facing);
+}
+
+// Fill the remaining addresses before opening the rides.
+static void complete_roster(void)
+{
+    const int sites[] = {CHUMINATOR,WORKSHOP,BILL_HOME,HAMMOCK,TOWER_HOME,JELLY_STAND,SALTY_SPITOON};
+    day->fishing_done = KEVIN_CATCHES;
+    for (size_t i = 0; i < sizeof sites/sizeof *sites; ++i) {
+        int kind = sites[i];
+        if (kind == WORKSHOP) {
+            day->chum_made = day->chum_served = day->wishes[PLANKTON].served = 1;
+            day->lab_done = day->work_done[PLANKTON] = 1;
+        }
+        if (kind == TOWER_HOME) {
+            day->wishes[SQUIDWARD].served = 2;
+            for (int j = 0; j < QUEST_STEPS; ++j) CHECK(day_quest_claim(day,QUEST_STEPS*PEACE_AT_LAST+j,NULL));
+        }
+        for (int n = 0; ; ++n) {
+            CHECK(n < TOWN_SIZE*TOWN_SIZE);
+            Object o = {kind,n%TOWN_SIZE,n/TOWN_SIZE};
+            if (city_check_story(game.city,&game.town,o,-1,0) != PLACE_OK) continue;
+            CHECK(day_build(day,&game.town,o) && city_sync_story(game.city,&game.town));
+            break;
+        }
+    }
+    day->workshop_welcome = 0;
+    day->newcomer_line[SQUILLIAM-BILL] = LINES_DONE;
+    for (int who = 0; who < RESIDENT_COUNT; ++who) CHECK(day_present(day,who));
+    CHECK(day_valid(day));
+}
+
+// Follow both walkers concurrently, from their own streets to the two gates.
+// Checking only the saved masks would miss a transfer straight onto a ride.
+static void walk_to_pier(void)
+{
+    Cell last[] = {game.neighbors[LENNY],game.neighbors[BOB]};
+    for (int t = 0; !day_away(day,LENNY) || !day_away(day,BOB); ++t) {
+        CHECK(t < 5*60*SIM_HZ);
+        simulate(1);
+        for (int who = LENNY; who <= BOB; ++who) {
+            Cell *prev = &last[who-LENNY];
+            Cell here = game.walkers[who].cell;
+            CHECK(ride_busy(day,who) && abs(prev->x-here.x)+abs(prev->y-here.y) <= 1);
+            *prev = here;
+        }
+    }
+    for (int kind = 0; kind < RIDE_KINDS; ++kind) {
+        const Ride *r = ride(kind);
+        CHECK(r->phase == RIDE_ABOARD && (r->visitor == LENNY || r->visitor == BOB));
+        CHECK(same(last[r->visitor-LENNY],ride_step(r->kind,r->at,r->facing)));
+    }
+}
+
+// Use the last row of the picker. First live on the original streets, then
+// buy the pier. On the second run, move both homes across the western seam.
+static void later_trips(bool outer)
+{
+    neighborhood(false);
+    const Object homes[] = {
+        {FRANK_HOME,3,33}, {MARTHA_HOME,8,33}, {TOMMY_HOME,13,33},
+        {JOHN_HOME,18,33}, {SUSIE_HOME,23,33}, {TYLER_HOME,28,33},
+        {SOPHIE_HOME,3,28}, {LENNY_HOME,23,26}, {BOB_HOME,31,26}
+    };
+    for (size_t i = 0; i < sizeof homes/sizeof *homes; ++i) {
+        Object o = homes[i];
+        CHECK(city_check_story(game.city,&game.town,o,-1,0) == PLACE_OK);
+        CHECK(day_build(day,&game.town,o) && city_sync_story(game.city,&game.town));
+    }
+    reload();
+    CHECK(!street_layout(&game) && day_present(day,LENNY) && day_present(day,BOB));
+    Cell lenny = day->lots[LENNY_LOT], bob = day->lots[BOB_LOT];
+    simulate(10*SIM_HZ);
+    home_again(LENNY);
+    home_again(BOB);
+    complete_roster();
+    if (outer) {
+        CityQuote q;
+        CHECK(city_quote(game.city,(Cell){-1,2},&q) && city_purchase(game.city,q));
+        for (int y = 18; y < 27; ++y)
+            for (int x = -9; x < 0; ++x) {
+                Cell c = {x,y};
+                if (city_obstacle(game.city,c)) CHECK(city_clear(game.city,c,0));
+            }
+        day->outer_cleared = true;
+        move_home(LENNY,(Cell){-7,20},2);
+        move_home(BOB,(Cell){-4,24},3);
+    }
+    deal(2);
+    deal(3);
+    clean(2,0);
+    clean(3,0);
+    CHECK(street_layout(&game));
+    CHECK(city_ride_buy(game.city,&game.town,FERRIS_WHEEL,(Cell){38,10},0) == 4096);
+    CHECK(city_ride_buy(game.city,&game.town,ROLLERCOASTER,(Cell){36,3},0) == 4097);
+    story_neighbors(&game);
+    for (int pass = 0; pass < 2; ++pass) {
+        int first = pass ? BOB : LENNY, second = pass ? LENNY : BOB;
+        const uint64_t both = UINT64_C(0x180000000);
+        send(FERRIS_WHEEL,first);
+        CHECK(day->riders == resident_bit(first) && !ride_busy(day,second));
+        send(ROLLERCOASTER,second);
+        CHECK(day->riders == both && !day->aboard && !ride_busy(day,KRABS) && !ride_busy(day,SPONGEBOB));
+        simulate(3*SIM_HZ);
+        reload();
+        for (int who = LENNY; who <= BOB; ++who) {
+            CHECK(same(game.walkers[who].cell,game.neighbors[who]));
+            CHECK((game.neighbors[who].x < 0) == outer);
+        }
+        day->saved_at = 100000;
+        day->saved_fast = pass;
+        catch_up(&game,day->saved_at+SIM_HZ);
+        CHECK(day->riders == both && !day->aboard);
+        walk_to_pier();
+        CHECK(day->aboard == both && day->riders == both);
+        int a = ride(FERRIS_WHEEL)->ticks, b = ride(ROLLERCOASTER)->ticks;
+        reload();
+        CHECK(ride(FERRIS_WHEEL)->visitor == first && ride(ROLLERCOASTER)->visitor == second);
+        CHECK(day_away(day,first) && day_away(day,second) && day->aboard == both);
+        for (int kind = 0; kind < RIDE_KINDS; ++kind) {
+            const Ride *r = ride(kind);
+            game.camera.center = project(10,10);
+            editor_action(&game,(Action){ACT_RESIDENT,r->visitor});
+            CHECK(game.house_selected == r->id && game.house_highlight > 0);
+        }
+        int elapsed = SIM_HZ*(pass ? 20 : 1);
+        catch_up(&game,day->saved_at+SIM_HZ);
+        CHECK(ride(FERRIS_WHEEL)->ticks == a-elapsed && ride(ROLLERCOASTER)->ticks == b-elapsed);
+        CHECK(city_rides_step(game.city,RIDE_TICKS,false));
+        simulate(DOOR_TICKS);
+        CHECK(!day->riders && !day->aboard && resident_available(&game,first) && resident_available(&game,second));
+        int coins = day->kitchen.coins, xp = day->kitchen.xp;
+        go_to(FERRIS_WHEEL);
+        choose_button(ACT_RIDE_CLAIM,FERRIS_WHEEL);
+        CHECK(day->kitchen.coins == coins+11 && day->kitchen.xp == xp+5);
+        CHECK(ride(FERRIS_WHEEL)->phase == RIDE_OPEN && ride(ROLLERCOASTER)->phase == RIDE_PAYS);
+        collect(ROLLERCOASTER,!pass);
+        home_again(first);
+        home_again(second);
+        reload();
+        CHECK(!city_ride_claim(game.city,4096,NULL) && !city_ride_claim(game.city,4097,NULL));
+    }
+    for (int kind = 0; kind < RIDE_KINDS; ++kind) {
+        Ride old = *ride(kind);
+        Cell to = kind ? (Cell){39,2} : (Cell){42,10};
+        CHECK(city_ride_move(game.city,&game.town,old.id,to,0) && story_layout_changed(&game,-1));
+        reload();
+        CHECK(ride(kind)->id == old.id && same(ride(kind)->at,to));
+        CHECK(city_ride_move(game.city,&game.town,old.id,old.at,old.facing) && story_layout_changed(&game,-1));
+        reload();
+        CHECK(ride(kind)->id == old.id && same(ride(kind)->at,old.at));
+    }
+    if (outer) {
+        move_home(LENNY,lenny,0);
+        move_home(BOB,bob,0);
+        reload();
+        CHECK(same(day->lots[LENNY_LOT],lenny) && same(day->lots[BOB_LOT],bob));
+    }
+}
+
 static void whole_visits(void)
 {
     neighborhood(true);
@@ -1555,6 +1744,8 @@ int main(void)
     inviting();
     trips();
     narrow_lane();
+    later_trips(false);
+    later_trips(true);
     boarding_clock();
     remove("rides-play-test.town1.lck");
 
