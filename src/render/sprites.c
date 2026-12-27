@@ -422,6 +422,12 @@ static void load_rear_views(Art *art, LoadReport *report)
         }
         art->rear_masks[k] = frame;
         upload(&art->rear[k],&frame,false,source,report);
+        if (k == CLOCK_TOWER) {
+            Image reverse = facing_image(k,frame);
+            if (reverse.data) upload(&art->tower_rear_reverse,&reverse,false,source,report);
+            else ++report->failed;
+            UnloadImage(reverse);
+        }
         if (k == ROCK_HOME && art->lifted_rock_mask.data) {
             // Both elevations share the dome outline below the weather vane.
             // Keep the new vane and markings, but use the rounded underside
@@ -907,6 +913,7 @@ void art_unload(Art *art)
         art->site_rear_masks[i] = (Image){0};
     }
     free_texture(&art->gary_portrait);
+    free_texture(&art->tower_rear_reverse);
     if (art->cast) {
         cast_free(art->cast);
         free(art->cast);

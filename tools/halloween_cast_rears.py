@@ -2,15 +2,15 @@
 
 As on the other backs, whatever isn't an entrance or a sign stays the front's
 own art. The rest is cut out and the wall behind it drawn, in the front's pixel
-coordinates and colors. On a square lot the building is then turned around. On
-the 3x2 lots the long side has to keep its edge, so those two aren't mirrored.
+coordinates and colors. Keep the same orientation as the front. The renderer
+mirrors each elevation independently, including the two 3x2 lots.
 
 The windows that light up at night are listed in rear_panes in
 src/render/lighting.c. Whoever moves a window here has to move its entry there.
 """
 import argparse
 
-from PIL import Image, ImageOps
+from PIL import Image
 
 from rear_repairs import ASSETS, draw, fan, louvre, repaint, rivets, seabed, stamp, stencil, strut, tufts
 
@@ -144,11 +144,11 @@ def clock_tower(front):
 
 
 BUILDINGS = {
-    "jenkins-house": ("characters/hillbilly-fish/frames/building/HillbillyHouse.png", jenkins, False),
-    "angler-house": ("characters/angler-fish/frames/building/AnglerFishHouse.png", angler, False),
-    "slasher-house": ("characters/slasher-mcgee/frames/building/SlasherMcGeeHouse.png", slasher, False),
-    "fortune-tent": ("shared/frames/building/FortuneTellerTent.png", tent, False),
-    "clock-tower": ("shared/frames/debrisdeco/ClockTower.png", clock_tower, False),
+    "jenkins-house": ("characters/hillbilly-fish/frames/building/HillbillyHouse.png", jenkins),
+    "angler-house": ("characters/angler-fish/frames/building/AnglerFishHouse.png", angler),
+    "slasher-house": ("characters/slasher-mcgee/frames/building/SlasherMcGeeHouse.png", slasher),
+    "fortune-tent": ("shared/frames/building/FortuneTellerTent.png", tent),
+    "clock-tower": ("shared/frames/debrisdeco/ClockTower.png", clock_tower),
 }
 
 
@@ -156,7 +156,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("buildings", nargs="*", default=[*BUILDINGS])
     for name in parser.parse_args().buildings:
-        source, rear, turned = BUILDINGS[name]
+        source, rear = BUILDINGS[name]
         with Image.open(FRONTS / source) as front:
             back = rear(front.convert("RGBA"))
-            (ImageOps.mirror(back) if turned else back).save(ASSETS / f"desktop/{name}-rear.png")
+            back.save(ASSETS / f"desktop/{name}-rear.png")

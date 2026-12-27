@@ -52,6 +52,9 @@ static const Label labels[] = {
     {FIELDS_SIGN, 15, 114, 70.25f, 21, .5f, 0},
     {SIGN, 56, 155, 70, 14, 0, .005f},
     {SIGN, 53, 155, 173, 15, 0, -.005f},
+    // The hour hands. The clocks stand still at three, on the back as well.
+    {CLOCK_TOWER, 81, 117, 464.5f, 8, .47f, 0},
+    {CLOCK_TOWER, 193, 229, 465.5f, 9, -.47f, 0},
     // MANIAC is deliberately upside down for the poster's 180-degree reveal.
     {WANTED_POSTER, 33, 257, 75, 36, 0, 0},
     {WANTED_POSTER, 41, 231, 289, 23, 0, 0},

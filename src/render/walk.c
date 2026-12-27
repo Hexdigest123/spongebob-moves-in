@@ -830,7 +830,8 @@ static Vector2 door_offset(int kind)
     case CIVILIAN_TERRACE: return threshold(kind,309,530,237,491);
     case CIVILIAN_PIER: return threshold(kind,300,458,204,394);
     case ANCHOR_HOME: return threshold(kind,566,640,315,560);
-    case JENKINS_HOME: return threshold(kind,375,508,87,405); // Below the striped awning.
+    // The deck before the door. At the sill he'd rank behind his own house.
+    case JENKINS_HOME: return threshold(kind,375,508,83,436);
     case ANGLER_HOME: return threshold(kind,450,595,420,550); // Foot of the steps.
     case SLASHER_HOME: return threshold(kind,522,452,62,362); // The open cellar hatch.
     case FORTUNE_TENT: return threshold(kind,326,372,247,322);

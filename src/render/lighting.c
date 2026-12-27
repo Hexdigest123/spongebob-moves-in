@@ -222,6 +222,21 @@ static Color cast_color(int kind)
     }
 }
 
+// Single pixels of the supplied pictures stray from their surroundings, so
+// judge each one together with its neighbors.
+static Color mean_color(Image source, int x, int y)
+{
+    int r = 0, g = 0, b = 0, n = 0;
+    for (int j = y ? y-1 : 0; j <= y+1 && j < source.height; ++j)
+        for (int i = x ? x-1 : 0; i <= x+1 && i < source.width; ++i, ++n) {
+            Color c = GetImageColor(source,i,j);
+            r += c.r;
+            g += c.g;
+            b += c.b;
+        }
+    return (Color){r/n,g/n,b/n,255};
+}
+
 static float cast_strength(int kind, Color c)
 {
     switch (kind) {
@@ -229,9 +244,8 @@ static float cast_strength(int kind, Color c)
         return smooth((c.g-116.f)/72)*smooth((c.b-128.f)/65)*smooth((c.b-c.r-18.f)/68)*smooth((c.b-c.g+20.f)/15);
     case ANGLER_HOME: // Nothing else on his house is blue.
         return smooth((c.b-c.r-20.f)/25)*smooth((c.b-105.f)/30)*(.74f+.26f*smooth((c.g-130.f)/90));
-    case SLASHER_HOME: // Openings without glass. The black door handles have more blue and less red.
-        return smooth((48.f-c.r)/12)*smooth((26.f-c.g)/8)*smooth((26.f-c.b)/8)*
-               fmaxf(smooth((c.r-24.f)/6),smooth((10.f-c.b)/6));
+    case SLASHER_HOME: // Openings without glass. The door handles are a colder black.
+        return smooth((48.f-c.r)/12)*smooth((26.f-c.g)/8)*smooth((26.f-c.b)/8)*smooth((c.r-c.b-4.f)/8);
     case FORTUNE_TENT: // Purple behind the opening, and a little light through the cloth.
         return smooth((24.f-c.g)/16)*smooth((44.f-abs(c.r-c.b))/16)*(.24f+.7f*smooth((112.f-c.r)/24));
     case FORTUNE_TABLE: // The ball and the flames light up the cloth around them.
@@ -268,7 +282,7 @@ static Image glass_mask(int kind, Image source, const Pane *row)
                 // The rocket glass is darker than a storefront. Its blue
                 // hull and silver rims lack the teal of the three panes.
                 if (kind == ROCKET) strength = smooth((c.g-c.r-30.f)/50)*smooth((c.b-115.f)/60);
-                if (cast) strength = cast_strength(kind,c);
+                if (cast) strength = cast_strength(kind,mean_color(source,x,y));
                 if (!strength) continue;
                 float u = fabsf((x+.5f)*sx-p.x)/rx, v = fabsf((y+.5f)*sy-p.y)/ry;
                 bool rounded = !lamp && kind != KRUSTY_KRAB && kind != BAKERY && kind != TREEDOME &&

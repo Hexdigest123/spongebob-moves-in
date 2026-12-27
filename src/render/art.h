@@ -86,6 +86,7 @@ typedef struct {
     Image lifted_rock_mask;
     Texture2D reverse[KIND_COUNT]; // Signs corrected for the alternate facing
     Texture2D rear[KIND_COUNT], rear_shadow[KIND_COUNT], rear_glass[KIND_COUNT];
+    Texture2D tower_rear_reverse;
     Texture2D site_rear[SITE_COUNT];
     Image rear_masks[KIND_COUNT], site_rear_masks[SITE_COUNT];
     Texture2D stadium_reverse;
