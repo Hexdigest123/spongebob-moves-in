@@ -1337,6 +1337,74 @@ static void in_the_yard(Object o, int facing)
     CHECK(!day_away(&game.day,KEVIN) && resident_available(&game,KEVIN) && !w->at_work);
 }
 
+// A due rent coin used to cover Kevin's Salad at the two smaller zooms.
+// Hit the actual markers through the HUD, rounded to physical pixels.
+static void stand_markers(FirstDay start)
+{
+    const int zooms[] = {ZOOM_MIN,ZOOM_HOME,ZOOM_MAX};
+    start.kitchen.stock[SALAD] = 1;
+    for (int width = 640; width <= 1280; width *= 2)
+        for (int z = 0; z < 3; ++z) {
+            play(start);
+            game.display_width = width;
+            game.display_height = width*9/16;
+            Viewport v = viewport_fit(width,game.display_height);
+            FirstDay *d = &game.day;
+            still(KEVIN);
+            Object o = clearing_for(0,0);
+            stand(KEVIN,(Cell){o.x+5,o.y+1});
+            start_job(0);
+            for (int t = 0; t < TRIP_LIMIT && !game.walkers[KEVIN].lifting; ++t) walk_step(&game,1);
+            walk_step(&game,2*SIM_HZ);
+            in_the_yard(o,0);
+            game.camera = (TownCamera){project(o.x+1.5f,o.y+1.5f),zooms[z]};
+            game.message_time = 0;
+            Rectangle meal = meal_cloud_box(&game,KEVIN);
+            int x = lroundf((meal.x+43)*v.scale)/v.scale, y = lroundf((meal.y+24.5f)*v.scale)/v.scale;
+            CHECK(button_at(x,y,ACT_RESIDENT).value == KEVIN);
+            d->household_rent[KEVIN-FRANK] = 1;
+            CHECK(day_advance(d,1,false) && !day_rent_left(d,KEVIN));
+            reload(d);
+            CHECK(button_at(x,y,ACT_RESIDENT).value == KEVIN);
+            Ui ui = {.game=&game,.art=&art,.live=true};
+            Rectangle boxes[PICKUP_CAPACITY];
+            int n = pickup_targets(&ui,boxes), rent = -1;
+            for (int j = 0; j < n; ++j) {
+                Rectangle b = boxes[j];
+                game.pointer = (Vector2){roundf((b.x+b.width/2)*v.scale)/v.scale,
+                                         roundf((b.y+b.height/2)*v.scale)/v.scale};
+                Action a = menus(&game,&art,false);
+                if (a.type == ACT_RENT && a.value == KEVIN_LOT) rent = j;
+            }
+            CHECK(rent >= 0 && !CheckCollisionRecs(meal,boxes[rent]));
+            bool timer = false;
+            for (int ty = 114; !timer && ty < 550; ty += 24)
+                for (int tx = 300; !timer && tx < 980; tx += 32) {
+                    game.pointer = (Vector2){tx,ty};
+                    ui.act = (Action){0};
+                    activity_hud_avoiding(&ui,boxes,n);
+                    if (ui.act.type != ACT_WORK_PANEL || ui.act.value != KEVIN) continue;
+                    press(tx,ty,ACT_WORK_PANEL);
+                    CHECK(game.panel == WORK_PANEL && game.worker == KEVIN);
+                    act(ACT_CLOSE,0);
+                    timer = true;
+                }
+            CHECK(timer && !day_rent_left(d,KEVIN));
+            press(x,y,ACT_RESIDENT);
+            CHECK(game.activity_open && game.focus_who == KEVIN && !day_rent_left(d,KEVIN));
+            story_deselect(&game);
+            game.drag_food = SALAD;
+            CHECK(button_at(x,y,ACT_RESIDENT).value == KEVIN);
+            story_drop(&game,KEVIN);
+            game.drag_food = -1;
+            CHECK(!d->kitchen.stock[SALAD] && !day_rent_left(d,KEVIN) && d->work[KEVIN].phase == WORK_OUTSIDE);
+            Rectangle b = boxes[rent];
+            int coins = d->kitchen.coins;
+            press(lroundf((b.x+b.width/2)*v.scale)/v.scale,lroundf((b.y+b.height/2)*v.scale)/v.scale,ACT_RENT);
+            CHECK(d->kitchen.coins == coins+60 && day_rent_left(d,KEVIN) == KEVIN_RENT_TICKS);
+        }
+}
+
 static void yard(int facing, bool sealed)
 {
     FirstDay *d = &game.day;
@@ -1745,6 +1813,7 @@ int main(void)
     corner();
     sites();
     cards();
+    stand_markers(d);
     lists();
     street();
     encounters();
