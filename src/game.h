@@ -82,7 +82,8 @@ typedef enum {
     ACT_GIFT_EXPANSION, ACT_GIFT_MOVE, ACT_GIFT_PAGE, ACT_FIND_POT, ACT_GARDEN_PAGE,
     ACT_FESTIVAL_ACCEPT, ACT_FESTIVAL_LOG, ACT_FESTIVAL_STOP, ACT_FESTIVAL_CANCEL,
     ACT_FESTIVAL_CLAIM, ACT_FESTIVAL_STORAGE,
-    ACT_PENNANT_MOVE, ACT_PENNANT_STORE, ACT_PENNANT_RESTORE
+    ACT_PENNANT_MOVE, ACT_PENNANT_STORE, ACT_PENNANT_RESTORE,
+    ACT_DISH_PAGE
 } ActionType;
 enum { CITY_GROWTH, CITY_DEMAND, CITY_SHOPS, CITY_PROJECTS, CITY_TABS, CITY_ROWS = 4 };
 enum { PROJECT_MENU, PROJECT_LOG, PROJECT_CANCEL };
@@ -122,6 +123,23 @@ enum { KELP_PAGE = 6, REQUEST_PAGE }; // Page 5 stays reserved for Goo Lagoon ev
 enum { BOOK_PAGED = FOOD_COUNT > 26, PANTRY_CAPACITY = 28, PRODUCTS_PER_PAGE = 24,
        PANTRY_JAR = FOOD_COUNT, PANTRY_PARTS, PANTRY_WOOD, PANTRY_ITEMS };
 int pantry_items(const FirstDay *day, int items[PANTRY_ITEMS]);
+int book_items(const FirstDay *day, int items[FOOD_COUNT]); // every recipe the book may mention
+
+// A kitchen or counter with more dishes than rows shares them evenly between
+// pages, which keeps the rows as tall as possible.
+enum { RECIPE_ROWS = 7, COUNTER_ROWS = 6 };
+typedef struct { int index, pages, rows, first, end; } DishPage;
+static inline DishPage dish_page(int count, int most, int index)
+{
+    if (count <= 0) return (DishPage){0};
+    int pages = 1+(count-1)/most, rows = 1+(count-1)/pages;
+    if (index < 0) index = 0;
+    if (index >= pages) index = pages-1;
+    int first = index*rows;
+    return (DishPage){index,pages,rows,first,count-first > rows ? first+rows : count};
+}
+int kitchen_recipes(const FirstDay *day, Station station, int foods[FOOD_COUNT]);
+int counter_dishes(const FirstDay *day, int index, int foods[FOOD_COUNT]);
 typedef struct { ActionType type; int value; } Action;
 
 typedef struct {
@@ -199,6 +217,7 @@ typedef struct {
     Station station;
     int slot, production_index, construction_lot;
     int garden_page; // Seed Shop or Manage pots; retained while reviewing a purchase or pickup.
+    int recipe_page, counter_page; // The Krusty Krab's menu keeps its page between visits.
     struct {
         int serial, food, index, slot, slots, count, maximum, balance;
         CityId shop; // Manage pots can open at several addresses with the same Story index.
@@ -535,6 +554,7 @@ const char *meal_hint(int food);
 int available_slot(const Game *game);
 // Pantry and recipe book: a whole ripe harvest for lemons/limes, a station batch otherwise.
 bool story_product_fits(const Game *g, int food);
+void turn_to_recipe(Game *g, int food); // Its kitchen opens on the page with this dish next.
 int story_pot_target(const Game *g, int food); // Zero-based ordinal, -1 if no pot is placed.
 int selected_counter(const Game *game); // Counter ID, or zero outside an eligible kitchen.
 bool counter_over_limit(const Game *game, int food);

@@ -160,6 +160,7 @@ Rectangle tray_box(void);
 Vector2 meal_center(const Game *g, int food);
 void pantry_panel(Ui *ui);
 void product_pages(Ui *ui, ActionType type, int page, int count, float x, float y);
+void ui_pages(Ui *ui, ActionType type, int page, int pages, Rectangle box); // Prev, number and Next
 void recipes_panel(Ui *ui);
 bool ui_recipe_ready(const Game *g, int food);
 void museum_panel(Ui *ui);

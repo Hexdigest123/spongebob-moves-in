@@ -5,6 +5,7 @@
 #include "ui/widgets.h"
 #include "core/city_internal.h"
 #include "core/day_codec.h"
+#include "core/dishes.h"
 #include "core/elapsed.h"
 #include "core/level.h"
 #include "core/preferences.h"
@@ -126,7 +127,9 @@ static void reload(FirstDay *d)
     uint8_t before[DAY_SAVE_BYTES], after[DAY_SAVE_BYTES];
     size_t size = day_encode(d,before);
     bool newest = day_placed(d,BILL_LOT) || day_placed(d,SQUILLIAM_LOT) || d->newcomer_line[0] || d->newcomer_line[1];
-    CHECK(size && (memcmp(before,"BBEF",4) == 0) == newest && (size == BBEF_SIZE) == newest);
+    // A learned dish puts a part around the same image.
+    const uint8_t *image = before+(d->dishes ? 8 : 0);
+    CHECK(size && (memcmp(image,"BBEF",4) == 0) == newest && (d->dishes || (size == BBEF_SIZE) == newest));
     FirstDay back;
     CHECK(day_save(d,path) && day_load(&back,path) && !remove(path));
     CHECK(day_encode(&back,after) == size && !memcmp(before,after,size));
@@ -446,9 +449,9 @@ static void jobs(FirstDay d)
 
 // Wishtables.csv 9 and 7, limited to dishes that the desktop town can make.
 static const struct { int who, food; unsigned weight; } wishes[] = {
-    {BILL,BURGER,400000}, {BILL,SALAD,400000}, {BILL,TOAST,6},
-    {SQUILLIAM,JELLY_PATTY,400000}, {SQUILLIAM,JELLIED_TOAST,400000},
-    {SQUILLIAM,SEA_SIR_SALAD,719999}, {SQUILLIAM,TOAST,10}
+    {BILL,BURGER,400000}, {BILL,SALAD,400000}, {BILL,BANANA_ICE,1199999}, {BILL,TOAST,6},
+    {SQUILLIAM,JELLY_PATTY,400000}, {SQUILLIAM,JELLIED_TOAST,400000}, {SQUILLIAM,SEA_SIR_SALAD,719999},
+    {SQUILLIAM,BRUSCHETTA,719999}, {SQUILLIAM,TOMATO_BISQUE,719999}, {SQUILLIAM,TOAST,10}
 };
 enum { WISHES = sizeof wishes/sizeof *wishes };
 
@@ -493,7 +496,8 @@ static void wish_cycle(void)
     Town t;
     d.jelly_toast_made = 1;
     d.kitchen.xp = level_start(30);
-    CHECK(day_town(&d,&t) && day_build(&d,&t,(Object){MARKET,31,0}));
+    CHECK(day_town(&d,&t) && day_build(&d,&t,(Object){MARKET,31,0}) && day_build(&d,&t,(Object){ICE_CREAM,31,4}));
+    CHECK(dish_learn(&d,BRUSCHETTA) && dish_learn(&d,TOMATO_BISQUE));
     for (int who = KRABS; who <= SPONGEBOB; ++who) { // Croutons, then Sea Sir Salad.
         d.wishes[who] = (Wish){TOAST,0,d.wishes[who].served};
         ++d.kitchen.stock[TOAST];

@@ -123,18 +123,21 @@ void counter_panel(Ui *ui)
         edit_counter(ui);
         return;
     }
-    int foods[FOOD_COUNT], count = 0;
-    for (int food = 0; food < FOOD_COUNT; ++food)
-        if (counter_accepts(&g->day,index,food)) foods[count++] = food;
+    int foods[FOOD_COUNT], count = counter_dishes(&g->day,index,foods);
+    DishPage page = dish_page(count,COUNTER_ROWS,g->counter_page);
     int total = counter_count(g->city,index,-1);
-    // Fit all six Juice Bar drinks without moving the first row or shrinking the text.
-    float step = count > 5 ? 64 : 72;
-    float footer = 261+step*count;
+    // Fit six dishes without moving the first row or shrinking the text.
+    float step = page.rows > 5 ? 64 : 72;
+    float footer = 261+step*page.rows;
     ui_panel(ui,(Rectangle){80,58,1120,footer-4});
     if (ui->draw) counter_header(ui,index,total,foods,count);
-    for (int i = 0; i < count; ++i)
-        counter_row(ui,index,total,foods[i],257+step*i,step-8);
+    for (int i = page.first; i < page.end; ++i)
+        counter_row(ui,index,total,foods[i],257+step*(i-page.first),step-8);
     ui_bar_button(ui,UI_BLUE,(Rectangle){118,footer-30,254,60},"Back to kitchen",(Action){ACT_CLOSE,0},true);
-    label(ui,"Food and drinks here still count toward pantry limits.",770,footer,754,25,UI_CREAM);
+    bool paged = page.pages > 1;
+    if (paged) ui_pages(ui,ACT_DISH_PAGE,page.index,page.pages,(Rectangle){832,footer-24,330,50});
+    label(ui,paged ? "Counter stock counts toward pantry limits." :
+                     "Food and drinks here still count toward pantry limits.",
+          paged ? 602 : 770,footer,paged ? 436 : 754,25,UI_CREAM);
     ui_icon_button(ui,UI_CANCEL,GLYPH_NONE,(Vector2){1170,106},74,NULL,(Action){ACT_CLOSE,0},true);
 }

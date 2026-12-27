@@ -165,7 +165,8 @@ static void crumbs(Vector2 mouth, float side, float h, float age, int food)
     if (age < 0 || age > 11) return;
     float t = age/11;
     bool jelly = food == JELLIED_TOAST || food == JELLY_PATTY;
-    bool salad = food == SALAD || food == SEA_SIR_SALAD;
+    bool salad = food == SALAD || food == SEA_SIR_SALAD || food == SEAWEED_SALAD;
+    bool scoop = food == SEA_SALT || food == BANANA_ICE || food == LEMON_GELATO;
     Color fleck = salad ? (Color){136,237,53,255} : (Color){255,187,59,255};
     if (food == JELLIED_TOAST) fleck = (Color){255,219,145,255};
     for (int i = 0; i < 5; ++i) {
@@ -175,7 +176,7 @@ static void crumbs(Vector2 mouth, float side, float h, float age, int food)
         float r = h*(.026f+.009f*(i%3))*(1-t*t);
         Color fill = fleck;
         if (jelly && (i == 1 || i == 3)) fill = (Color){255,83,175,255};
-        if (food == SEA_SALT) fill = i%2 ? (Color){255,247,189,255} : (Color){255,225,96,255};
+        if (scoop) fill = i%2 ? (Color){255,247,189,255} : (Color){255,225,96,255};
         else if (!jelly && i == 2) fill = (Color){255,99,66,255};
         DrawCircleV(p,r+.85f,ColorAlpha((Color){106,58,18,255},1-t));
         DrawCircleV(p,r,ColorAlpha(fill,1-t*t));

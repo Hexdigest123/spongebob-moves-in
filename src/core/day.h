@@ -303,6 +303,7 @@ typedef struct {
     int museum_visit, museum_done, museum_cooldown;
     uint32_t stamps; // Town Passport: bit 0 is level 11. Independent of level-up pay.
     uint32_t outfits, outfits_worn; // Bit per Outfit, see outfits.h.
+    uint32_t dishes; // Learned recipes after Capsize For Her, a bit each, see dishes.h.
 } FirstDay;
 
 Cell find_cell(const GroundFind *item);
@@ -567,6 +568,7 @@ bool day_advance(FirstDay *day, int active_ticks, bool fast);
 bool day_advance_meal(FirstDay *day, int active_ticks, bool fast, int shore_pause);
 bool day_recipe(const FirstDay *day, int food);
 bool day_learned(const FirstDay *day, int product);
+int day_lesson(const FirstDay *day, int who); // recipe that serving who Toast teaches now, or -1
 bool day_can_start(const FirstDay *day, int slot, int food);
 bool day_start(FirstDay *day, int slot, int food);
 bool day_collect(FirstDay *day, int slot);
@@ -584,8 +586,10 @@ bool day_timed_wish(const FirstDay *day, int who);
 int day_wish_wait_limit(const FirstDay *day, int foods); // maximum ticks for a saved menu
 unsigned day_wish_step(FirstDay *day, int ticks); // bit per refreshed resident
 Payout day_offer(const FirstDay *day, int who);
+int first_meal(int who); // what a neighbor wishes for on moving in
 int meal_coins(int food);
 int meal_fullness(int food); // Production ticks before the 1–3 second wish delay.
+bool meal_stock_only(int food); // Nobody asks for one unless a serving is there for them.
 bool day_deliver(FirstDay *day, int who, int served, Payout *paid);
 bool day_save(const FirstDay *day, const char *path);
 bool day_load(FirstDay *day, const char *path);

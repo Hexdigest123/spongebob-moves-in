@@ -57,6 +57,25 @@ const Recipe recipes[FOOD_COUNT] = {
     [BOUQUET] = {"Friendly Flower Bouquet", 60014, FLORIST, 1800, 1, 0, 20, {[SEA_FLOWER] = 5}},
     [CAPSIZE] = {"Capsize For Her", 70001, PERFUMERY, 900, 1, 0, 22,
                  {[SEA_FLOWER] = 2, [CUP_CORAL] = 2}},
+    [TOMATO_BISQUE] = {"Tomato Bisque", 28, GRILL, 86400, 1, 0, 43, {[TOMATO] = 30, [ONION] = 8}},
+    [DUTCHMANS_DOUBLE] = {"Dutchman's Double", 16, GRILL, 600, 1, 0, 16,
+                          {[LETTUCE] = 2, [TOMATO] = 2, [FOOD_KELP] = 2, [KETCHUP] = 2,
+                           [PATTY] = 2, [BUN] = 1}},
+    [SEAWEED_SALAD] = {"Seaweed Salad", 22, GRILL, 300, 1, 0, 12,
+                       {[LETTUCE] = 3, [TOMATO] = 1, [ONION] = 1, [FOOD_KELP] = 3}},
+    [CRYING_JOHNNY] = {"Crying Johnny", 15, GRILL, 240, 1, 0, 12,
+                       {[BUN] = 1, [LETTUCE] = 1, [TOMATO] = 1, [ONION] = 3,
+                        [PATTY] = 1, [KETCHUP] = 1}},
+    [BRUSCHETTA] = {"Barnacle Bruschetta", 27, GRILL, 900, 1, 0, 16, {[TOMATO] = 6, [TOAST] = 1}},
+    [VEGGIE_PATTY] = {"Veggie Patty", 40, GRILL, 90, 1, 0, 10,
+                      {[LETTUCE] = 2, [TOMATO] = 2, [BUN] = 1, [KETCHUP] = 1}},
+    [KETCHUP_KABOBS] = {"Cubed Ketchup Kabobs", 95, GRILL, 1800, 1, 0, 18, {[KETCHUP] = 4}},
+    [KRABBY_KLONE] = {"Krabby Klone", 9511, CHUM_GRILL, 86400, 1, 0, 24,
+                      {[BUN] = 1, [LETTUCE] = 1, [ONION] = 1, [TOMATO] = 1,
+                       [CHUM_PATTY] = 1, [KETCHUP] = 1}},
+    [WANNANANA] = {"Wannanana", 30011, JUICER, 300, 1, 0, 14, {[BANANA] = 4}},
+    [LEMON_GELATO] = {"Lemon Gelato", 40005, FREEZER, 900, 1, 0, 17, {[LEMON] = 4}},
+    [SAILORS_SURPRISE] = {"Sailor's Surprise", 25, GRILL, 60, 1, 0, 18, {[BURGER] = 2, [FOOD_KELP] = 4}},
 };
 
 int recipe_jelly(int food)
@@ -74,7 +93,8 @@ bool wish_food(int food)
 {
     return food == BURGER || food == SALAD || food == TOAST || food == SEA_SIR_SALAD ||
            food == JELLIED_TOAST || food == JELLY_PATTY || food == CHUM_BURGER ||
-           food == SEA_SALT || food == KELP_FRIES || food == BANANA_BREAD || recipe_drink(food);
+           food == SEA_SALT || food == BANANA_ICE || food == KELP_FRIES || food == BANANA_BREAD ||
+           recipe_drink(food) || (food >= TOMATO_BISQUE && food <= SAILORS_SURPRISE);
 }
 
 int stock_limit(int food, int slots)
@@ -87,7 +107,8 @@ int stock_limit(int food, int slots)
         [POTS]=1, [FLORIST]=1, [PERFUMERY]=1
     };
     bool raw = r->station == FARM || r->station == FRUIT || r->station == POTS;
-    bool finished = (wish_food(food) && food != TOAST) || gift_item(food);
+    // Toast and Banana Ice Cream are also ingredients.
+    bool finished = (wish_food(food) && food != TOAST && food != BANANA_ICE) || gift_item(food);
     // The total across locations can exceed the original kitchen's job array.
     int64_t limit = raw ? 40 : finished ? 10 : 20;
     int64_t extra = slots-starter[r->station];

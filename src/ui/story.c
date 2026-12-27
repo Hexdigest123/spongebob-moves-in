@@ -138,13 +138,19 @@ static void card(Ui *ui, Rectangle box, bool selected)
     DrawRectangleRoundedLinesEx(box,.14f,10,selected ? 5 : 3, selected ? UI_AQUA : UI_BARK);
 }
 
+void ui_pages(Ui *ui, ActionType type, int page, int pages, Rectangle box)
+{
+    float width = (box.width-96)/2;
+    ui_bar_button(ui,UI_BLUE,(Rectangle){box.x,box.y,width,box.height},"Prev",(Action){type,page-1},page > 0);
+    if (ui->draw) DrawRectangleRounded((Rectangle){box.x+width+2,box.y+5,92,box.height-10},.5f,8,UI_SEA);
+    text(ui,TextFormat("%d / %d",page+1,pages),box.x+box.width/2,box.y+box.height/2,90,25,UI_CREAM);
+    ui_bar_button(ui,UI_BLUE,(Rectangle){box.x+box.width-width,box.y,width,box.height},
+                  "Next",(Action){type,page+1},page < pages-1);
+}
+
 void product_pages(Ui *ui, ActionType type, int page, int count, float x, float y)
 {
-    int last = (count-1)/PRODUCTS_PER_PAGE;
-    ui_bar_button(ui,UI_BLUE,(Rectangle){x,y,116,46},"Prev",(Action){type,page-1},page > 0);
-    if (ui->draw) DrawRectangleRounded((Rectangle){x+118,y+5,92,36},.5f,8,UI_SEA);
-    text(ui,TextFormat("%d / %d",page+1,last+1),x+164,y+23,90,25,UI_CREAM);
-    ui_bar_button(ui,UI_BLUE,(Rectangle){x+212,y,116,46},"Next",(Action){type,page+1},page < last);
+    ui_pages(ui,type,page,1+(count-1)/PRODUCTS_PER_PAGE,(Rectangle){x,y,328,46});
 }
 
 void pantry_panel(Ui *ui)

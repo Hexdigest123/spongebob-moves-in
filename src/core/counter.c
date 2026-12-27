@@ -107,8 +107,9 @@ bool counter_open(const City *city)
 
 bool counter_food(const FirstDay *day, int food)
 {
+    // Only fish pick up from a counter, so it takes what they order.
     return day && (unsigned)food < FOOD_COUNT && counter_index(recipes[food].station,1) &&
-           wish_food(food) && day_recipe(day,food) && (food != KELP_SHAKE || day->kelp_furry == 1);
+           civilian_food(day,food);
 }
 
 bool counter_accepts(const FirstDay *day, int index, int food)

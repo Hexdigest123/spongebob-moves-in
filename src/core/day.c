@@ -3,6 +3,7 @@
 #include "core/city_clear.h"
 #include "core/city_stroke.h"
 #include "core/daily.h"
+#include "core/dishes.h"
 #include "core/elapsed.h"
 #include "core/expansion.h"
 #include "core/housing.h"
@@ -862,12 +863,12 @@ static void set_rent(FirstDay *day, int who, int ticks)
     }
 }
 
-// A lesson queues a matching *next* wish, never replacing an existing meal
+// A lesson queues Toast as the *next* wish, never replacing an existing meal
 // or restarting its hunger clock. Product IDs survive changes in menu order.
-static const struct { Resident teacher; Food wish, result; } lessons[] = {
-    {KRABS, TOAST, CROUTONS}, {SPONGEBOB, TOAST, SEA_SIR_SALAD}
+static const struct { Resident teacher; Food result; } lessons[] = {
+    {KRABS, CROUTONS}, {SPONGEBOB, SEA_SIR_SALAD}
 };
-enum { LESSONS = sizeof lessons / sizeof lessons[0] };
+enum { LESSONS = sizeof lessons / sizeof lessons[0], LESSON_WISH = TOAST };
 _Static_assert(LESSONS == sizeof ((FirstDay *)0)->learned / sizeof(int), "Update saved lessons");
 
 bool day_learned(const FirstDay *day, int product)
@@ -877,16 +878,24 @@ bool day_learned(const FirstDay *day, int product)
     return false;
 }
 
-static int lesson_for(const FirstDay *day, int who)
+int day_lesson(const FirstDay *day, int who)
 {
     if (!day_built(day,BAKERY_LOT)) return -1;
     for (int i = 0; i < LESSONS; ++i) {
         if (day->learned[i]) continue;
         if ((int)lessons[i].teacher != who) return -1;
         if (lessons[i].result == SEA_SIR_SALAD && !day->croutons_made) return -1;
-        return i;
+        return lessons[i].result;
     }
-    return -1;
+    // After those two, every neighbor with a recipe to share follows their own list.
+    return dish_lesson(day,who);
+}
+
+static void learn(FirstDay *day, int food)
+{
+    for (int i = 0; i < LESSONS; ++i)
+        if ((int)lessons[i].result == food) day->learned[i] = recipes[food].did;
+    dish_learn(day,food);
 }
 
 static bool lessons_valid(const FirstDay *day)
@@ -905,6 +914,7 @@ static bool lessons_valid(const FirstDay *day)
 bool day_recipe(const FirstDay *day, int food)
 {
     if (food >= LETTUCE && food <= BUN) return true;
+    if (late_dish(food)) return dish_learned(day,food);
     if (food == SEA_FLOWER || food == CUP_CORAL || food == BOUQUET)
         return day_built(day,FLOWER_LOT) && flower_learned(day);
     if (food == CAPSIZE) return day_built(day,PERFUME_LOT);
@@ -941,12 +951,24 @@ bool day_recipe(const FirstDay *day, int food)
 
 enum { SQUIDWARD_UNIT = 3016, PLANKTON_UNIT = 3052 };
 
+static int unit_resident(int unit_id)
+{
+    for (int who = 0; who < RESIDENT_COUNT; ++who)
+        if (unit_id == resident_unit(who)) return who;
+    return -1;
+}
+
 bool unit_accepts_food(int unit_id, int food)
 {
     if (!wish_food(food)) return false;
+    int who = unit_resident(unit_id);
+    // Mr. Krabs never wishes for this on his own, only in his Navy Uniform.
+    if (food == SAILORS_SURPRISE) return who == KRABS;
+    // It stood in for the Dutchman's Double, and an older town can still hold that wish.
+    if (food == JELLY_PATTY && who == MARTHA) return true;
     // Residents added from Neptune onward never had legacy wishes from the shared menu.
-    for (int who = NEPTUNE; who < RESIDENT_COUNT; ++who)
-        if (unit_id == resident_unit(who)) return preference_weight(who,food) != 0;
+    // Neither did anybody for a dish that came later.
+    if (who >= NEPTUNE || food == BANANA_ICE || late_dish(food)) return preference_weight(who,food) != 0;
     if (food == KELP_FRIES) return unit_id == resident_unit(SANDY);
     if (food == BANANA_BREAD)
         return unit_id == resident_unit(SPONGEBOB) || unit_id == resident_unit(DAVE) ||
@@ -970,7 +992,11 @@ static const int fullness[FOOD_COUNT] = {
     [APPLE_JUICE]=360, [ORANGE_JUICE]=420, [SEA_SIR_SALAD]=1620, [CHUM_BURGER]=240,
     [LEMONADE]=480, [LIMEADE]=864, [ORANGE_NUT]=600, [CITRUS_SLURVEY]=21600,
     [KELP_SHAKE]=240, [SEA_SALT]=600, [SALTY_BANANA]=600,
-    [KELP_FRIES]=5400, [BANANA_BREAD]=600
+    [KELP_FRIES]=5400, [BANANA_BREAD]=600, [BANANA_ICE]=1080,
+    [TOMATO_BISQUE]=43200, [DUTCHMANS_DOUBLE]=1080, [SEAWEED_SALAD]=600, [CRYING_JOHNNY]=480,
+    [BRUSCHETTA]=1620, [VEGGIE_PATTY]=360, [KETCHUP_KABOBS]=3240, [WANNANANA]=600,
+    [LEMON_GELATO]=1620, [SAILORS_SURPRISE]=120,
+    [KRABBY_KLONE]=2880 // 24 hours, shortened like the Chum Burger's two
 };
 
 int meal_fullness(int food)
@@ -981,8 +1007,11 @@ int meal_fullness(int food)
 int day_wish_wait_limit(const FirstDay *day, int foods)
 {
     int seconds = 0;
-    for (int food = 0; food < foods && food < FOOD_COUNT; ++food)
+    for (int food = 0; food < foods && food < FOOD_COUNT; ++food) {
+        // Nobody could eat this while there were fewer foods. Older files count on that.
+        if (food == BANANA_ICE && foods < FOOD_COUNT) continue;
         if (fullness[food] > seconds && day_recipe(day,food)) seconds = fullness[food];
+    }
     return (seconds+3)*SIM_HZ;
 }
 
@@ -1246,7 +1275,7 @@ bool day_valid(const FirstDay *day)
     if ((unsigned)day->neptune_joined > 1 || (day->neptune_joined &&
         (!day_built(day,MUSEUM_LOT) || !(day->harvests & COLLECTED_BURGER)))) return false;
     if ((unsigned)day->gene_joined > 1 || (day->gene_joined && !day_built(day,CINEMA_LOT))) return false;
-    if (!outfits_valid(day) || !passport_valid(day) || !daily_valid(day) || !finds_valid(day) || !kelp_valid(day) || !gifts_valid(day) || !fishing_valid(day) ||
+    if (!outfits_valid(day) || !dishes_valid(day) || !passport_valid(day) || !daily_valid(day) || !finds_valid(day) || !kelp_valid(day) || !gifts_valid(day) || !fishing_valid(day) ||
         !work_valid(day) || !lessons_valid(day) ||
         !quests_valid(day) || !day_moments_valid(day) || !sites_valid(day) || !market_valid(day))
         return false;
@@ -1985,14 +2014,25 @@ bool day_rent(FirstDay *day)
     return day_take_rent(day, SPONGEBOB);
 }
 
+int first_meal(int who)
+{
+    return (unsigned)who < RESIDENT_COUNT ? first_meals[who] : TOAST;
+}
+
 int meal_coins(int food)
 {
     static const int coins[FOOD_COUNT] = {
         [BURGER]=47, [SALAD]=13, [TOAST]=19, [JELLIED_TOAST]=50, [JELLY_PATTY]=50,
         [APPLE_JUICE]=83, [ORANGE_JUICE]=70, [SEA_SIR_SALAD]=78, [CHUM_BURGER]=50,
         [LEMONADE]=86, [LIMEADE]=90, [ORANGE_NUT]=147, [CITRUS_SLURVEY]=630,
-        [KELP_SHAKE]=55, [SEA_SALT]=38, [SALTY_BANANA]=94,
-        [KELP_FRIES]=132, [BANANA_BREAD]=118
+        [KELP_SHAKE]=55, [SEA_SALT]=38, [BANANA_ICE]=88, [SALTY_BANANA]=94,
+        [KELP_FRIES]=132, [BANANA_BREAD]=118,
+        [TOMATO_BISQUE]=231, [DUTCHMANS_DOUBLE]=79, [SEAWEED_SALAD]=63, [CRYING_JOHNNY]=61,
+        [BRUSCHETTA]=56, [VEGGIE_PATTY]=34, [KETCHUP_KABOBS]=50, [WANNANANA]=87,
+        [LEMON_GELATO]=91, [SAILORS_SURPRISE]=120,
+        // Twice the ingredients, like the Chum Burger: bun 5, lettuce 1.5, onion 4,
+        // tomato 1, chum patty 20 and ketchup 2 make 33.5. The supplied game pays nothing.
+        [KRABBY_KLONE]=67
     };
     return (unsigned)food < FOOD_COUNT ? coins[food] : 0;
 }
@@ -2203,11 +2243,22 @@ static int meal_family(int food)
     return food == SEA_SIR_SALAD ? SPECIAL_SALAD : COMMON;
 }
 
+bool meal_stock_only(int food)
+{
+    // A dish that takes longer than half a wish might not be ready in time.
+    if (late_dish(food)) return 2*recipes[food].seconds*SIM_HZ > WISH_TICKS;
+    return food == CHUM_BURGER || food == SEA_SALT || food == BANANA_ICE || food == KELP_FRIES ||
+           food == BANANA_BREAD || (recipe_drink(food) && food != APPLE_JUICE && food != ORANGE_JUICE);
+}
+
 static int next_meal(const FirstDay *day, int who, unsigned *seed, bool expired)
 {
-    int lesson = lesson_for(day,who);
-    int previous = day->wishes[who].food;
-    if (lesson >= 0 && (!expired || previous != (int)lessons[lesson].wish)) return lessons[lesson].wish;
+    int lesson = day_lesson(day,who), previous = day->wishes[who].food;
+    if (lesson >= 0 && (!expired || previous != LESSON_WISH)) {
+        // Someone can have several later dishes to share, so they eat something else in between.
+        // Their second Kelp Shake has to come in time and goes first.
+        if (!late_dish(lesson) || (previous != LESSON_WISH && !day->shake_window[who])) return LESSON_WISH;
+    }
     int demand[FAMILIES] = {0}, repeats[FOOD_COUNT] = {0};
     for (int i = 0; i < RESIDENT_COUNT; ++i) {
         if (i == who || !day_present(day,i)) continue;
@@ -2229,11 +2280,7 @@ static int next_meal(const FirstDay *day, int who, unsigned *seed, bool expired)
     for (int food = 0; food < FOOD_COUNT; ++food) {
         unsigned w = eligible_meal(day,who,food) ? preference_weight(who,food) : 0;
         int family = meal_family(food);
-        bool stocked_drink = family == DRINK && food != APPLE_JUICE && food != ORANGE_JUICE;
-        if ((food == CHUM_BURGER || food == SEA_SALT || food == KELP_FRIES ||
-             food == BANANA_BREAD || stocked_drink) &&
-            day->kitchen.stock[food] <= repeats[food])
-            w = 0;
+        if (meal_stock_only(food) && day->kitchen.stock[food] <= repeats[food]) w = 0;
         if (who != DAVE && ((reserve && family == DRINK) || (tasting && food == KELP_SHAKE))) w = 0;
         if (family != COMMON) {
             int cap = family == JELLY_MEAL ? 2 : 1;
@@ -2252,7 +2299,7 @@ static int next_meal(const FirstDay *day, int who, unsigned *seed, bool expired)
     }
     if (weights[KELP_SHAKE] && (tasting || day->shake_window[who])) return KELP_SHAKE;
     // Keep the normal seeded draw, but prioritize stocked chum over Toast.
-    if (weights[CHUM_BURGER]) {
+    if (weights[CHUM_BURGER] || weights[KRABBY_KLONE]) {
         total -= weights[TOAST];
         weights[TOAST] = 0;
     }
@@ -2315,10 +2362,10 @@ bool day_deliver(FirstDay *day, int who, int served, Payout *paid)
     } else {
         p.jelly = roll(&seed, 100) < 66 ? 1 : 2;
     }
+    // Decide on the lesson first. A level-up can make another one possible.
+    int lesson = w->food == LESSON_WISH ? day_lesson(day,who) : -1;
     if (!day_credit(day, p)) return false;
-    int lesson = lesson_for(day,who);
-    if (lesson >= 0 && w->food == (int)lessons[lesson].wish)
-        day->learned[lesson] = recipes[lessons[lesson].result].did;
+    if (lesson >= 0) learn(day,lesson);
     --day->kitchen.stock[w->food];
     if (who == PLANKTON && w->food == CHUM_BURGER) day->chum_served = 1;
     if (w->food == KELP_SHAKE) {

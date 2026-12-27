@@ -129,6 +129,17 @@ static const char *const food_paths[FOOD_COUNT] = {
     [CUP_CORAL] = "shared/frames/debrisdeco/CupCoralFlower.png",
     [BOUQUET] = "shared/frames/debrisdeco/FriendlyFlowerBouquet.png",
     [CAPSIZE] = "shared/frames/debrisdeco/Perfume2.png",
+    [TOMATO_BISQUE] = "shared/frames/debrisdeco/TomatoBisque.png",
+    [DUTCHMANS_DOUBLE] = "shared/frames/debrisdeco/Dutchman'sDouble.png",
+    [SEAWEED_SALAD] = "shared/frames/debrisdeco/SeaweedSalad.png",
+    [CRYING_JOHNNY] = "shared/frames/debrisdeco/CryingJohnny.png",
+    [BRUSCHETTA] = "shared/frames/debrisdeco/Bruschetta.png",
+    [VEGGIE_PATTY] = "shared/frames/debrisdeco/VeggiePatty.png",
+    [KETCHUP_KABOBS] = "shared/frames/debrisdeco/KetchupCubeSkewer.png",
+    [KRABBY_KLONE] = "shared/frames/debrisdeco/KrabbyKlone.png",
+    [WANNANANA] = "shared/frames/debrisdeco/WanananaSmoothie.png",
+    [LEMON_GELATO] = "shared/frames/debrisdeco/LemonGelatoIceCream.png",
+    [SAILORS_SURPRISE] = "shared/frames/debrisdeco/SailorsSurprise.png",
 };
 
 static const char *const crop_paths[FOOD_COUNT][3] = {

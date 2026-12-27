@@ -751,7 +751,7 @@ static void discovery(Ui *ui, bool compact)
     if (!ui->draw) return;
     int food = g->discovery;
     const Recipe *recipe = &recipes[food];
-    const char *place = recipe->station == OVEN ? "Bakery" : "Krusty Krab";
+    const char *place = catalog[recipe_source(food)].name;
     // Keep the outline inside the smaller reservation. The bottom edge
     // stays above the same worker controls in either layout.
     if (compact) board = (Rectangle){board.x+4,board.y+4,board.width-8,board.height-8};
@@ -763,7 +763,7 @@ static void discovery(Ui *ui, bool compact)
     const char *title = TextFormat("Learned: %s",recipe->name);
     const char *line = TextFormat("Make it at the %s",place);
     ui_text(ui,ui->art->title,title,compact ? (Vector2){664,548} : (Vector2){676,537},
-            compact ? ui_fit(ui->art->title,title,26,252) : 32,UI_HONEY);
+            compact ? ui_fit(ui->art->title,title,26,252) : ui_fit(ui->art->title,title,32,372),UI_HONEY);
     ui_text(ui,ui->art->body,line,compact ? (Vector2){664,574} : (Vector2){676,571},
             compact ? ui_fit(ui->art->body,line,21,252) : 24,WHITE);
 }

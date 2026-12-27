@@ -1,5 +1,6 @@
 /* Headless Story: use the actual pantry hit targets, replay stale actions separately. */
 #include "core/city_internal.h"
+#include "core/dishes.h"
 #include "core/level.h"
 #include "core/quests.h"
 #include "core/selling.h"
@@ -271,6 +272,10 @@ static void recipes_by_stage(void)
     for (int food = 0; food < FOOD_COUNT; ++food) {
         bool learned = food < CHUM_CHUNKS || food == FOOD_KELP;
         CHECK(day_recipe(d,food) == learned);
+        if (dish_secret(d,food)) { // The book keeps quiet about this one.
+            CHECK(food == SAILORS_SURPRISE && !button(ACT_BOOK_SELECT,recipes[food].did));
+            continue;
+        }
         select_recipe(food);
         if (!learned) {
             CHECK(!button(ACT_FIND,CHUMINATOR) && !button(ACT_FIND,CHUM_BUCKET));
@@ -578,6 +583,7 @@ static void orchard_menus(void)
         CHECK(built);
     }
     for (int i = 0; i < FOOD_COUNT; ++i) {
+        if (late_dish(i)) CHECK(dish_learn(d,i));
         CHECK(day_recipe(d,i));
         d->kitchen.stock[i] = 5;
     }

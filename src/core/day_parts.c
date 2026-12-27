@@ -9,10 +9,12 @@
  * To save something new, add a row here. Don't add fields to the old image.
  * A town without any part keeps the older format byte for byte. */
 #include "core/day_codec.h"
+#include "core/dishes.h"
 #include "core/outfits.h"
 #include <string.h>
 
-enum { IMAGE_AT = 8, PART_HEADER = 8 };
+enum { IMAGE_AT = 8, PART_HEADER = 8, OUTFIT_BYTES = 8,
+       DISH_BYTES = 4 * (1 + DISH_COUNT + 1 + 3 * STORY_JOBS + 1 + 3 * RESIDENT_COUNT + 2) };
 
 static void put32(uint8_t *p, uint32_t value)
 {
@@ -41,15 +43,106 @@ static size_t write_outfits(const FirstDay *day, uint8_t *data)
     if (!day->outfits) return 0;
     put32(data, day->outfits);
     put32(data + 4, day->outfits_worn);
-    return 8;
+    return OUTFIT_BYTES;
 }
 
 static bool read_outfits(FirstDay *day, const uint8_t *data, size_t size)
 {
-    if (size != 8) return false;
+    if (size != OUTFIT_BYTES) return false;
     day->outfits = get32(data);
     day->outfits_worn = get32(data + 4);
     return day->outfits != 0;
+}
+
+// DISH: everything about the foods the image has no room for, in LE32 words.
+// The mask of learned dishes and one stock for each of them, lowest first.
+// A count of jobs with slot, food and ticks. A count of wishes with resident,
+// food and wait. Then the food of both Lunch for Two lines, zero where the
+// image has it. The image itself is the one of dishes_hidden().
+static uint8_t *add32(uint8_t *p, int value)
+{
+    put32(p, (uint32_t)value);
+    return p + 4;
+}
+
+static size_t write_dishes(const FirstDay *day, uint8_t *data)
+{
+    if (!day->dishes) return 0;
+    FirstDay image = dishes_hidden(day);
+    int jobs = 0, wishes = 0;
+    put32(data, day->dishes);
+    uint8_t *p = data + 4;
+    for (int food = FIRST_DISH; food < FOOD_COUNT; ++food)
+        if (dish_learned(day, food)) p = add32(p, day->kitchen.stock[food]);
+    uint8_t *count = p;
+    p += 4;
+    for (int i = 0; i < STORY_JOBS; ++i) {
+        Job job = day->kitchen.jobs[i];
+        if (!late_dish(job.food)) continue;
+        p = add32(add32(add32(p, i), job.food), job.ticks);
+        ++jobs;
+    }
+    add32(count, jobs);
+    count = p;
+    p += 4;
+    for (int i = 0; i < RESIDENT_COUNT; ++i) {
+        Wish wish = day->wishes[i];
+        if (wish.food == image.wishes[i].food && wish.wait == image.wishes[i].wait) continue;
+        p = add32(add32(add32(p, i), wish.food), wish.wait);
+        ++wishes;
+    }
+    add32(count, wishes);
+    for (int i = 0; i < 2; ++i) {
+        int food = day->request.line[i].food;
+        p = add32(p, late_dish(food) ? food : 0);
+    }
+    return (size_t)(p - data);
+}
+
+typedef struct { const uint8_t *at, *end; bool bad; } Words;
+
+// The next word, if there is one up to this limit. Otherwise the part is bad.
+static int take(Words *words, int limit)
+{
+    if (words->bad || words->end - words->at < 4 || get32(words->at) > (uint32_t)limit) {
+        words->bad = true;
+        return 0;
+    }
+    words->at += 4;
+    return (int)get32(words->at - 4);
+}
+
+static bool read_dishes(FirstDay *day, const uint8_t *data, size_t size)
+{
+    FirstDay next = *day;
+    Words words = {data, data + size, false};
+    next.dishes = (uint32_t)take(&words, INT32_MAX);
+    for (int food = FIRST_DISH; food < FOOD_COUNT; ++food)
+        if (dish_learned(&next, food)) next.kitchen.stock[food] = take(&words, INT32_MAX);
+    for (int n = take(&words, STORY_JOBS); n > 0; --n) {
+        Job *job = &next.kitchen.jobs[take(&words, STORY_JOBS - 1)];
+        job->food = take(&words, FOOD_COUNT - 1);
+        job->ticks = take(&words, INT32_MAX);
+    }
+    for (int n = take(&words, RESIDENT_COUNT); n > 0; --n) {
+        Wish *wish = &next.wishes[take(&words, RESIDENT_COUNT - 1)];
+        wish->food = take(&words, FOOD_COUNT - 1);
+        wish->wait = take(&words, INT32_MAX);
+    }
+    for (int i = 0; i < 2; ++i) {
+        int food = take(&words, FOOD_COUNT - 1);
+        if (food) next.request.line[i].food = food;
+    }
+    if (words.bad || words.at != words.end) return false;
+    // A town has one encoding: it has to give these bytes and this image again.
+    uint8_t again[DISH_BYTES];
+    if (write_dishes(&next, again) != size || memcmp(again, data, size)) return false;
+    FirstDay image = dishes_hidden(&next);
+    if (memcmp(&image.kitchen, &day->kitchen, sizeof image.kitchen) ||
+        memcmp(image.wishes, day->wishes, sizeof image.wishes) ||
+        memcmp(&image.request, &day->request, sizeof image.request)) return false;
+    *day = next;
+    return true;
 }
 
 typedef struct {
@@ -61,17 +154,25 @@ typedef struct {
 
 // Append new parts. Raise DAY_PART_BYTES in day_codec.h if they need more room.
 static const DayPart parts[] = {
-    {"OUTF", write_outfits, read_outfits}
+    {"OUTF", write_outfits, read_outfits},
+    {"DISH", write_dishes, read_dishes}
 };
 enum { PART_COUNT = (int)(sizeof parts / sizeof *parts) };
-_Static_assert(IMAGE_AT + 4 + PART_COUNT * PART_HEADER + 8 + 4 <= DAY_PART_BYTES, "Make room for every part");
+_Static_assert(IMAGE_AT + 4 + PART_COUNT * PART_HEADER + OUTFIT_BYTES + DISH_BYTES + 4 <= DAY_PART_BYTES,
+               "Make room for every part");
 
 /* ---- the wrapper ---------------------------------------------------------- */
 
 size_t day_encode(const FirstDay *day, uint8_t data[DAY_SAVE_BYTES])
 {
     if (!day || !data) return 0;
-    size_t image = day_encode_image(day, data);
+    FirstDay hidden;
+    if (day->dishes) {
+        // The image only shows what's left without them, so check the whole town here.
+        if (!day_valid(day)) return 0;
+        hidden = dishes_hidden(day);
+    }
+    size_t image = day_encode_image(day->dishes ? &hidden : day, data);
     if (!image) return 0;
     uint8_t *start = data + IMAGE_AT + image + 4, *p = start;
     uint32_t count = 0;

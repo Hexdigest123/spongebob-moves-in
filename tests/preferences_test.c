@@ -1,5 +1,5 @@
 /* Repeat wishes through the delivery path, independently of the weight table. */
-#include "core/day.h"
+#include "core/dishes.h"
 #include "core/preferences.h"
 
 #include <stdio.h>
@@ -18,7 +18,7 @@ static const uint64_t menu[RESIDENT_COUNT] = {
     [PATRICK] = MEAL(BURGER)|MEAL(JELLIED_TOAST)|MEAL(JELLY_PATTY)|MEAL(ORANGE_JUICE),
     [SQUIDWARD] = MEAL(SALAD)|MEAL(JELLIED_TOAST),
     [SANDY] = MEAL(BURGER)|MEAL(SALAD)|MEAL(JELLIED_TOAST)|MEAL(JELLY_PATTY),
-    [JUDY] = MEAL(SALAD)|MEAL(APPLE_JUICE),
+    [JUDY] = MEAL(SALAD)|MEAL(APPLE_JUICE)|MEAL(VEGGIE_PATTY), // The other new dishes need stock.
     [HARRY] = MEAL(SALAD)|MEAL(SEA_SIR_SALAD)|MEAL(APPLE_JUICE)|MEAL(ORANGE_JUICE)
 };
 
@@ -191,10 +191,10 @@ static void gene_offer(FirstDay d, int food)
 
 static void gene_preferences(FirstDay d)
 {
-    // Wishtables.csv 5, slots 6, 9, 10, 16 and 22.
+    // Wishtables.csv 5, limited to dishes that the desktop town can make.
     static const unsigned weights[FOOD_COUNT] = {
         [SEA_SIR_SALAD]=400000, [LEMONADE]=799999, [ORANGE_NUT]=799999,
-        [BANANA_BREAD]=799999, [TOAST]=9
+        [BANANA_BREAD]=799999, [BRUSCHETTA]=400000, [TOAST]=9
     };
     CHECK(resident_unit(GENE) == 3011);
     for (int food = 0; food < FOOD_COUNT; ++food) {
@@ -226,9 +226,10 @@ static void gene_preferences(FirstDay d)
 
 static void man_ray_preferences(FirstDay d)
 {
-    // Wishtables.csv 17, slots 1, 4 and 22.
+    // Wishtables.csv 17, limited to dishes that the desktop town can make.
     static const unsigned weights[FOOD_COUNT] = {
-        [BURGER]=1111111, [LEMONADE]=1111111, [TOAST]=1
+        [BURGER]=1111111, [LEMONADE]=1111111, [DUTCHMANS_DOUBLE]=1111111,
+        [TOMATO_BISQUE]=1111111, [TOAST]=1
     };
     CHECK(resident_unit(MAN_RAY) == 3010);
     for (int food = 0; food < FOOD_COUNT; ++food) {
@@ -312,7 +313,8 @@ int main(void)
         CHECK(resident_unit(who) == 3053 + who - BOT_RED);
         for (int food = 0; food < FOOD_COUNT; ++food) {
             CHECK(preference_weight(who,food) == preference_weight(PLANKTON,food));
-            CHECK(unit_accepts_food(resident_unit(who),food) == (food == TOAST || food == CHUM_BURGER));
+            CHECK(unit_accepts_food(resident_unit(who),food) ==
+                  (food == TOAST || food == CHUM_BURGER || food == KRABBY_KLONE));
         }
     }
     FirstDay d;
@@ -362,7 +364,11 @@ int main(void)
     d.learned[0] = 93;
     d.croutons_made = 1;
     d.learned[1] = 31;
-    unlocked |= MEAL(JELLY_PATTY)|MEAL(APPLE_JUICE)|MEAL(ORANGE_JUICE)|MEAL(SEA_SIR_SALAD);
+    // Nobody has a recipe left to share, so Toast comes up by chance again.
+    for (int food = FIRST_DISH; food < FOOD_COUNT; ++food) dish_learn(&d,food);
+    CHECK(dish_learned(&d,VEGGIE_PATTY) && !dish_learned(&d,WANNANANA) && !dish_learned(&d,KRABBY_KLONE));
+    for (int who = 0; who <= HARRY; ++who) CHECK(day_lesson(&d,who) < 0);
+    unlocked |= MEAL(JELLY_PATTY)|MEAL(APPLE_JUICE)|MEAL(ORANGE_JUICE)|MEAL(SEA_SIR_SALAD)|MEAL(VEGGIE_PATTY);
     puts("Full menu (seeds 1-10000)");
     sample(&d,unlocked,HARRY+1);
     rare_repeats(&d);

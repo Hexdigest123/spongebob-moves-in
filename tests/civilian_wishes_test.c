@@ -1,6 +1,7 @@
 /* HEX-581, HEX-584, HEX-591, HEX-594: independent meals and shared stock in a Full house town. */
 #include "core/city_internal.h"
 #include "core/city_route.h"
+#include "core/dishes.h"
 #include "core/level.h"
 #include "core/quests.h"
 
@@ -337,8 +338,11 @@ static void stock(void)
     day.shakes_made = 2;
     day.shakes_served = 1;
     day.shake_window[DAVE] = SHAKE_WINDOW;
-    for (int food = 0; food < FOOD_COUNT; ++food)
-        if (wish_food(food)) day.kitchen.stock[food] = 25;
+    for (int food = 0; food < FOOD_COUNT; ++food) {
+        dish_learn(&day,food);
+        if (wish_food(food) && day_recipe(&day,food)) day.kitchen.stock[food] = 25;
+    }
+    CHECK(day_recipe(&day,KRABBY_KLONE) && day_recipe(&day,SAILORS_SURPRISE));
     day.kitchen.stock[APPLE_JUICE] = day.kitchen.stock[JELLIED_TOAST] = 1;
     day.kitchen.stock[KELP_SHAKE] = 1;
     day.kitchen.stock[SEA_SIR_SALAD] = 3;
@@ -370,7 +374,8 @@ static void rolls(int count)
             const CityHome *h = city_home(city,i);
             int food = h->wish.food, kind = category(food);
             CHECK(city_wish_valid(&day,h) && food != last[i] && food != h->wish.excluded);
-            CHECK(wish_food(food) && day_recipe(&day,food) && food != KELP_SHAKE && food != CHUM_BURGER);
+            CHECK(wish_food(food) && day_recipe(&day,food) && food != KELP_SHAKE && food != CHUM_BURGER &&
+                  food != KRABBY_KLONE && food != SAILORS_SURPRISE && food != BANANA_ICE);
             CHECK(!kind || (kind != category(last[i]) && ++used[kind] <= (count+4)/5));
             seen[food] = true;
             ++portions[food];
@@ -380,6 +385,8 @@ static void rolls(int count)
         CHECK(portions[SEA_SIR_SALAD] <= 2 && portions[KELP_FRIES] <= 1);
     }
     CHECK(peak == (count+4)/5 && seen[JELLY_PATTY] && seen[SEA_SIR_SALAD] && seen[KELP_FRIES]);
+    for (int food = FIRST_DISH; food < FOOD_COUNT; ++food)
+        CHECK(seen[food] == (dish_learned(&day,food) && food != KRABBY_KLONE && food != SAILORS_SURPRISE));
     CHECK(!memcmp(&day,&before,sizeof day) && !city_served(city));
     city_free(city);
 }

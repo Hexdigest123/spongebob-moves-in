@@ -1,4 +1,5 @@
 #include "ui/widgets.h"
+#include "core/dishes.h"
 #include "core/level.h"
 
 #include <math.h>
@@ -280,7 +281,7 @@ typedef struct {
 
 static RowLayout row_layout(float height)
 {
-    if (height < 60) // Six or seven grill recipes
+    if (height < 60) // Six or seven grill recipes on a page
         return (RowLayout){-11,24,12,19, 25,3,13,18, -15,18,-5,29};
     if (height < 80)
         return (RowLayout){-13,27,14,22, 34,7,18,21, -19,21,-7,37};
@@ -463,7 +464,7 @@ static void recipe_row(Ui *ui, const CityBranch *branch, int food, int slot, int
             label(ui, text, 1064, y + layout.hint_y, 184, layout.hint_size,
                   enabled && fits ? UI_SEA : (Color){162, 43, 24, 255});
     }
-    const char *verb = food == ORANGE_NUT || food == CITRUS_SLURVEY || food == SALTY_BANANA ?
+    const char *verb = food == ORANGE_NUT || food == CITRUS_SLURVEY || food == SALTY_BANANA || food == WANNANANA ?
                        "Blend" : verbs[recipe->station];
     const char *action = batch && review_planting(g) ? "Review cost" :
                          batch ? "Fill slots" : compact ? TextFormat("%s %d",verb,recipe->yield) : verb;
@@ -751,7 +752,12 @@ static void bucket_footer(Ui *ui)
     const FirstDay *d = &ui->game->day;
     if (ui->draw) {
         bool asking = d->wishes[PLANKTON].food == CHUM_BURGER && day_hungry(d,PLANKTON);
-        const char *hint = day_built(d,WORKSHOP_LOT) ? "Plankton and the Toasterbots can order Chum Burgers." :
+        bool klone = day_recipe(d,KRABBY_KLONE);
+        const char *hint = !klone && d->wishes[PLANKTON].food == TOAST && day_lesson(d,PLANKTON) == KRABBY_KLONE ?
+                           "Serve Plankton plain Toast to learn the Krabby Klone." :
+                           day_built(d,WORKSHOP_LOT) ? TextFormat("Plankton and the Toasterbots can order Chum Burgers%s.",
+                                                                  klone ? " and Krabby Klones" : "") :
+                           klone && !d->kitchen.stock[KRABBY_KLONE] ? "Keep a Krabby Klone in stock for Plankton." :
                            d->chum_served ? "See Build > Services for Plankton's Workshop goals." :
                            !d->chum_made ? "Collect a Chum Burger for Plankton's next wish." :
                            !d->kitchen.stock[CHUM_BURGER] ? "Keep a Chum Burger in stock for Plankton." :
@@ -870,11 +876,9 @@ void production_panel(Ui *ui)
         bucket_locked(ui);
         return;
     }
-    int foods[FOOD_COUNT], count = 0;
-    for (int i = 0; i < FOOD_COUNT; ++i)
-        if (recipes[i].station == g->station && !orchard_only(i) && day_recipe(&g->day, i))
-            foods[count++] = i;
+    int foods[FOOD_COUNT], count = kitchen_recipes(&g->day,g->station,foods);
     if (!count) return;
+    DishPage menu = dish_page(count,RECIPE_ROWS,g->recipe_page);
     bool single = kind == GARDEN || kind == FLOWER_POT;
     if (single && job_station(g->slot) != g->station) return;
     int slots = branch ? branch->slots : single ? 1 : day_slots(&g->day, g->station);
@@ -885,7 +889,8 @@ void production_panel(Ui *ui)
     bool paged = page.pages > 1;
     float extra = paged ? 96 : slots > 7 ? 44 : 0;
     // Keep at least 48 px of content in even the busiest grill.
-    float recipe_space = paged ? 396 : count == 7 ? 398 : g->station == FARM && count >= 4 ? 384 : 368;
+    float recipe_space = paged ? 396 : menu.rows == 7 ? 398 : g->station == FARM && count >= 4 ? 384 :
+                         bucket ? 288 : 368; // Three chum recipes end above the footer.
     // Leave room for the shop and purchase buttons at y=585.
     if (g->station == POTS && extra) {
         if (!paged && slots > TWO_ROW_POTS) extra += 68;
@@ -893,7 +898,7 @@ void production_panel(Ui *ui)
     }
     bool freezer = g->station == FREEZER;
     bool shakes = g->station == SHAKE_BAR && city_home_count(g->city);
-    float step = market ? 188.f/count : freezer ? 98 : fminf(144, (recipe_space - extra) / count);
+    float step = market ? 188.f/count : freezer ? fminf(98,316.f/count) : fminf(144,(recipe_space-extra)/menu.rows);
     bool home = g->station == HOME_KITCHEN;
     int tier = g->day.upgrades[g->station];
     bool gifts = g->station == FLORIST || g->station == PERFUMERY;
@@ -901,7 +906,7 @@ void production_panel(Ui *ui)
     bool allowance = !branch && g->station == GRILL && day_present(&g->day,PEARL) && !g->day.pearl_line;
     int counter = selected_counter(g);
     ui_panel(ui, (Rectangle){80, 70, 1120, gifts ? 590 : g->station == POTS ? 604 : bucket || market ? 614 :
-                            242 + extra + count * step + (home ? 84 : freezer ? 74 : shakes ? 90 : 0)});
+                            242 + extra + menu.rows * step + (home ? 84 : freezer ? 74 : shakes ? 90 : 0)});
     if (ui->draw) {
         Font f = ui_font(&ui->art->title);
         if (g->message_time <= 0) {
@@ -975,8 +980,9 @@ void production_panel(Ui *ui)
             if (g->day.kitchen.jobs[other].food < 0) slot = other;
         }
     }
+    if (menu.pages > 1) ui_pages(ui,ACT_DISH_PAGE,menu.index,menu.pages,(Rectangle){880,245+extra,284,42});
     float y = 286 + extra + step / 2;
-    for (int i = 0; i < count; ++i) {
+    for (int i = menu.first; i < menu.end; ++i) {
         recipe_row(ui, branch, foods[i], slot, boost, y, step - 8);
         y += step;
     }

@@ -58,6 +58,7 @@ struct City {
 };
 
 bool festival_valid(const City *city);
+bool civilian_food(const FirstDay *day, int food); // A fish can order this here.
 uint64_t civilian_menu(const City *city, size_t excluded[FOOD_COUNT]);
 void festival_delivered(Festival *round, FestivalMeal meal);
 

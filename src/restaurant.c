@@ -286,6 +286,14 @@ bool counter_review_current(const Game *g)
     return true;
 }
 
+int counter_dishes(const FirstDay *day, int index, int foods[FOOD_COUNT])
+{
+    int count = 0;
+    for (int food = 0; food < FOOD_COUNT; ++food)
+        if (counter_accepts(day,index,food)) foods[count++] = food;
+    return count;
+}
+
 void counter_action(Game *g, Action action)
 {
     int index = selected_counter(g);
@@ -295,12 +303,21 @@ void counter_action(Game *g, Action action)
         if (action.type != ACT_COUNTER || action.value != index) return;
         q->index = index;
         q->location = counter_location(g->city,index);
+        g->counter_page = 0;
         g->message_time = 0;
         g->panel = COUNTER_PANEL;
         g->cue = CUE_OPEN;
     } else if (g->panel == COUNTER_PANEL) {
         if (action.type == ACT_COUNTER_STOCK || action.type == ACT_COUNTER_WITHDRAW)
             review_counter(g,index,action.value,action.type == ACT_COUNTER_WITHDRAW);
+        if (action.type == ACT_DISH_PAGE) {
+            int foods[FOOD_COUNT];
+            DishPage page = dish_page(counter_dishes(&g->day,index,foods),COUNTER_ROWS,g->counter_page);
+            if (action.value < 0 || action.value >= page.pages || action.value == page.index) return;
+            g->counter_page = action.value;
+            g->message_time = 0;
+            g->cue = CUE_TAP;
+        }
     } else if (counter_review_current(g)) {
         if (action.type == ACT_COUNTER_DELTA && (action.value == -1 || action.value == 1)) {
             int count = q->count+action.value;

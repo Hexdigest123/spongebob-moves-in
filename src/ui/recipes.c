@@ -1,5 +1,6 @@
 #include "ui/widgets.h"
 #include "core/counter.h"
+#include "core/dishes.h"
 
 #include <math.h>
 #include <stddef.h>
@@ -65,9 +66,27 @@ bool ui_recipe_ready(const Game *g, int food)
     return next >= 0 && (shop ? branch_can_start(g->city,shop->id,next,food) : day_can_start(&g->day,next,food));
 }
 
+// Name the first thing that's still missing before a neighbor shares this dish.
+static const char *lesson_hint(const FirstDay *d, int food)
+{
+    int who = dish_teacher(food), next = day_lesson(d,who);
+    const char *name = resident_names[who];
+    if (!day_built(d,BAKERY_LOT)) return TextFormat("Build the Bakery. %s shares this over plain Toast.",name);
+    if (!day_present(d,who)) return TextFormat("%s shares this recipe after moving in.",name);
+    if (!day_slots(d,recipes[food].station))
+        return TextFormat("Open the %s. Then %s shares this recipe.",catalog[recipe_source(food)].name,name);
+    for (int i = 0; i < FOOD_COUNT; ++i)
+        if (recipes[food].needs[i] && !day_recipe(d,i))
+            return TextFormat("First select %s to see how to get it.",recipes[i].name);
+    if (!day_recipe(d,SEA_SIR_SALAD)) return "Learn Croutons and Sea Sir Salad first.";
+    if (next >= 0 && next != food) return TextFormat("Learn %s from %s first.",recipes[next].name,name);
+    return TextFormat("When %s wishes for Toast, serve it to learn this.",name);
+}
+
 static const char *hint(const FirstDay *d, int food, bool built, int slot, bool ready)
 {
     if (!day_recipe(d, food)) {
+        if (dish_teacher(food) >= 0) return lesson_hint(d,food);
         switch (food) {
         case TOAST: return d->wishes[DAVE].served ? "Build the Bakery to make Toast."
                                                  : "Serve Dave his first lunch, then build the Bakery.";
@@ -119,6 +138,12 @@ static const char *hint(const FirstDay *d, int food, bool built, int slot, bool 
     if (slot < 0) return "All slots are full. Collect a batch to free one up.";
     if (food == KELP_FRIES) return "Keep a serving in stock for Sandy or Pearl.";
     if (food == BANANA_BREAD) return "Stock a loaf for SpongeBob, Dave or Larry.";
+    if (food == KRABBY_KLONE)
+        return day_built(d,WORKSHOP_LOT) ? "Keep one in stock for Plankton and the Toasterbots." :
+                                           "Keep one in stock for Plankton.";
+    if (food == SAILORS_SURPRISE) return "Only Mr. Krabs craves this, and only in his Navy Uniform.";
+    if (food == BANANA_ICE && day_present(d,BILL)) return "Keep a spare serving in stock for Bill.";
+    if (late_dish(food) && meal_stock_only(food)) return "Neighbors wish for this once there's a serving in stock.";
     int who = gift_recipient(d,food);
     if (who >= 0) return TextFormat("Gift for %s. Collect it and drag it from Gifts.",resident_names[who]);
     if (ready) return "Click the building in town to start a batch.";
@@ -293,15 +318,16 @@ void recipes_panel(Ui *ui)
 {
     const Game *g = ui->game;
     const FirstDay *d = &g->day;
+    int items[FOOD_COUNT], count = book_items(d,items);
     int food = BURGER, learned = 0;
-    for (int i = 0; i < FOOD_COUNT; ++i)
-        if (recipes[i].did == g->book_product) food = i;
+    for (int i = 0; i < count; ++i)
+        if (recipes[items[i]].did == g->book_product) food = items[i];
 
     ui_panel(ui, (Rectangle){52, 22, 1176, 676});
     int first = g->book_page * PRODUCTS_PER_PAGE;
-    int capacity = BOOK_PAGED ? PRODUCTS_PER_PAGE : FOOD_COUNT;
+    int capacity = BOOK_PAGED ? PRODUCTS_PER_PAGE : count;
     if (BOOK_PAGED) {
-        product_pages(ui,ACT_BOOK_PAGE,g->book_page,FOOD_COUNT,88,627);
+        product_pages(ui,ACT_BOOK_PAGE,g->book_page,count,88,627);
         ui_bar_button(ui,UI_BLUE,(Rectangle){426,627,144,46},"Back",
                       (Action){ACT_BOOK_BACK,0},g->book_depth > 0);
     }
@@ -309,14 +335,15 @@ void recipes_panel(Ui *ui)
     Action target = ui_producer_target(g,food,&seconds);
     const CityBranch *branch = target.type == ACT_BRANCH_FIND ? city_branch(g->city,target.value) : NULL;
     bool ready = false;
-    for (int i = 0; i < FOOD_COUNT; ++i) {
+    for (int index = 0; index < count; ++index) {
+        int i = items[index];
         bool known = i == SEA_FLOWER ? flower_learned(d) : day_recipe(d,i);
         learned += known;
-        bool visible = i >= first && i < first + capacity;
+        bool visible = index >= first && index < first + capacity;
         if (!visible && i != food) continue;
         bool available = ui->draw && ui_recipe_ready(g,i);
         if (i == food) ready = available;
-        if (visible) entry(ui,i-first,i,food == i,known,available);
+        if (visible) entry(ui,index-first,i,food == i,known,available);
     }
     const Recipe *r = &recipes[food];
     Station s = r->station;
@@ -327,7 +354,7 @@ void recipes_panel(Ui *ui)
     if (ui->draw) {
         Font title = ui_font(&ui->art->title);
         ui_text(ui, title, "Recipe book", (Vector2){230, 69}, 48, UI_CREAM);
-        ui_text(ui, title, TextFormat("%d / %d learned", learned, FOOD_COUNT),
+        ui_text(ui, title, TextFormat("%d / %d learned", learned, count),
                 (Vector2){470, 71}, 27, UI_HONEY);
         Rectangle page = {590, 115, 602, 550};
         DrawRectangleRounded(page, .08f, 8, UI_PARCH);

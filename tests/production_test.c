@@ -138,7 +138,8 @@ static void jelly_recipes(void)
                                   food == ORANGE_NUT || food == CITRUS_SLURVEY ||
                                   food == SEA_SIR_SALAD || food == CHUM_BURGER || food == KELP_SHAKE ||
                                   food == SEA_SALT || food == SALTY_BANANA ||
-                                  food == KELP_FRIES || food == BANANA_BREAD));
+                                  food == KELP_FRIES || food == BANANA_BREAD || food == BANANA_ICE ||
+                                  (food >= TOMATO_BISQUE && food <= SAILORS_SURPRISE)));
         CHECK(recipe_jelly(food) == (food == JELLIED_TOAST || food == JELLY_PATTY));
     }
     CHECK(!kitchen_start(&k, 24, JELLIED_TOAST) && !kitchen_start(&k, 3, JELLY_PATTY));
@@ -262,7 +263,10 @@ static void pantry_limits(void)
         [SEA_SALT]=10, [BANANA]=40, [BANANA_ICE]=20, [SALTY_BANANA]=10,
         [POTATO]=40, [KELP_FRIES]=10, [SPONGE_CAKE]=20, [BANANA_BREAD]=10,
         [SEA_FLOWER]=40, [CUP_CORAL]=40, [BOUQUET]=10, [CAPSIZE]=10,
-        [CHUM_CHUNKS]=21, [CHUM_PATTY]=20, [CHUM_BURGER]=10
+        [CHUM_CHUNKS]=21, [CHUM_PATTY]=20, [CHUM_BURGER]=10,
+        [TOMATO_BISQUE]=10, [DUTCHMANS_DOUBLE]=10, [SEAWEED_SALAD]=10, [CRYING_JOHNNY]=10,
+        [BRUSCHETTA]=10, [VEGGIE_PATTY]=10, [KETCHUP_KABOBS]=10, [KRABBY_KLONE]=10,
+        [WANNANANA]=10, [LEMON_GELATO]=10, [SAILORS_SURPRISE]=10
     };
     Kitchen k;
     kitchen_init(&k);
