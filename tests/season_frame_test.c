@@ -21,7 +21,7 @@ enum { MINUTE = 60*SIM_HZ, HOUR = 60*MINUTE, RENT = 75*MINUTE, PAUSE = 8*HOUR };
 // This table takes the place of season_table.c. The fair needs everything at once.
 enum { GATE, NAP, SWEEP, PAINT, NAILS, ROLLS, CONES, CHEER, DANCE, SUNDAE,
        SPONGE_SHIFT, STAR_SHIFT, SQUID_SHIFT, SPONGE_SCOOPS, SPONGE_FLYERS, FAIR_TASKS };
-enum { F_GATE, F_NAP, F_PLACE, F_RENT, F_THREE, F_BOOTH, F_ROLLS, F_CONES, F_CHEER, F_DANCE, F_RICH, F_ARCH, F_SUNDAE, F_LAST, F_END };
+enum { F_GATE, F_NAP, F_PLACE, F_RENT, F_THREE, F_BOOTH, F_ROLLS, F_CONES, F_CHEER, F_DANCE, F_RICH, F_PERMIT, F_ARCH, F_SUNDAE, F_LAST, F_END };
 
 static const SeasonTask fair_tasks[FAIR_TASKS] = {
     [GATE]   = {.name="Lift the gate",   .who=BILL,      .seconds=60,  .count=5},
@@ -55,6 +55,7 @@ static const SeasonGoal fair_goals[F_END] = {
     [F_CHEER]  = {.name="Learn a cheer",      .type=GOAL_TASKS, .tasks={CHEER+1}, .cast=SHOW},
     [F_DANCE]  = {.name="Learn a dance",      .type=GOAL_TASKS, .tasks={DANCE+1}, .cast=SHOW},
     [F_RICH]   = {.name="Earn 60 tickets",    .type=GOAL_TOTAL, .amount=60, .cast=SHOW},
+    [F_PERMIT] = {.name="Earn the permit",    .type=GOAL_TOTAL, .amount=70, .building=POLICE_LOT+1},
     [F_ARCH]   = {.name="Show the arch",      .type=GOAL_PRIZE, .prize=3},
     [F_SUNDAE] = {.name="Eat a sundae",       .type=GOAL_TASKS, .tasks={SUNDAE+1}, .cast=CAST(SQUIDWARD), .waits=true},
     [F_LAST]   = {.name="Win everything",     .type=GOAL_TOTAL, .amount=300}
@@ -71,7 +72,9 @@ static const SeasonReward fair_rewards[FAIR_REWARDS] = {
 
 static const SeasonTask tide_tasks[] = {{.name="Report a crab", .who=PATRICK, .seconds=60, .count=5, .indoors=true, .place=POLICE_LOT+1}};
 static const SeasonGoal tide_goals[] = {
-    {.name="Place the pier", .type=GOAL_PLACE}, {.name="Report a crab", .type=GOAL_TASKS, .tasks={1}, .waits=true}
+    {.name="Place the pier", .type=GOAL_PLACE},
+    {.name="Report a crab", .type=GOAL_TASKS, .tasks={1}, .cast=CAST(SQUIDWARD), .waits=true},
+    {.name="Stock up", .type=GOAL_TOTAL, .amount=20, .building=MARKET_LOT+1, .waits=true}
 };
 static const SeasonReward tide_rewards[] = {{.count=5, .ride=FERRIS_WHEEL+1, .coins=3600}};
 static const SeasonTask ebb_tasks[] = {{.name="Collect shells", .who=SPONGEBOB, .seconds=60, .count=5}};
@@ -84,12 +87,13 @@ const SeasonDef season_defs[SEASON_COUNT] = {
         .tasks=fair_tasks, .goals=fair_goals, .rewards=fair_rewards,
         .task_count=FAIR_TASKS, .goal_count=F_END, .reward_count=FAIR_REWARDS,
         .prop=BOTTLE_SHOOTER, .load_seconds=RENT/SIM_HZ, .load_limit=1, .load_reward={75,4,0}, .rent=true, .places=2,
-        .gift=BOUQUET, .gift_count=15, .gift_seconds=PAUSE/SIM_HZ
+        .gift=BOUQUET, .gift_count=15, .gift_seconds=PAUSE/SIM_HZ,
+        .turns=SEASON_GAMES // Which doesn't exist, so the fair comes every year.
     },
     // Two in the same month. The first has a building that makes nothing, the second has none.
     [SEASON_CARNIVAL] = {
         .name="High Tide", .currency="Drops", .opens=201, .closes=229, .resident=PATRICK, .turns=SEASON_SWEETHEARTS,
-        .tasks=tide_tasks, .goals=tide_goals, .rewards=tide_rewards, .task_count=1, .goal_count=2, .reward_count=1,
+        .tasks=tide_tasks, .goals=tide_goals, .rewards=tide_rewards, .task_count=1, .goal_count=LIST(tide_goals), .reward_count=1,
         .prop=BOTTLE_SHOOTER, .gift=BOUQUET, .gift_count=4
     },
     [SEASON_SWEETHEARTS] = {
@@ -179,7 +183,7 @@ static void open_goal(int number)
 {
     CHECK(day.season.goal == number && season_untold(&day) && !season_waiting(&day));
     season_told(&day);
-    CHECK(!season_untold(&day));
+    CHECK(day.season.goal == number && !season_untold(&day));
     reload();
 }
 
@@ -218,6 +222,11 @@ static void play_to(int goal)
 {
     while (day.season.goal < goal) {
         int number = day.season.goal;
+        if (fair_goals[number].type == GOAL_TOTAL && day.season.count >= fair_goals[number].amount) {
+            season_told(&day); // It has that much already.
+            CHECK(day.season.goal > number);
+            continue;
+        }
         open_goal(number);
         if (number == F_PLACE) build();
         else if (number == F_RENT) CHECK(season_run(&day,RENT) && season_launch(&day,NULL));
@@ -228,7 +237,7 @@ static void play_to(int goal)
             show(fair_rewards[prize].kind);
             CHECK(season_run(&day,1));
         }
-        else if (fair_goals[number].type == GOAL_TOTAL) season_earn(&day,fair_goals[number].amount);
+        else if (fair_goals[number].type == GOAL_TOTAL) season_earn(&day,fair_goals[number].amount-day.season.count);
         else for (int i = 0; i < GOAL_JOBS && fair_goals[number].tasks[i]; ++i) work(fair_goals[number].tasks[i]-1);
         CHECK(day.season.goal > number);
         reload();
@@ -242,6 +251,7 @@ static void big_town(void)
     add(ANCHOR_LOT);
     add(BILL_LOT);
     add(ICE_CREAM_LOT);
+    add(POLICE_LOT);
 }
 
 static void fair(int goal)
@@ -285,6 +295,11 @@ static void nameless(void)
     }
     day.season.owed[SEASON_GAMES] = 1;
     CHECK(!day_valid(&day));
+    // Everything else about it would be right.
+    day.season = (Season){.id=SEASON_GAMES,.opened=20270101};
+    CHECK(!day_valid(&day) && !season_def(&day) && !season_running(&day));
+    day.season = (Season){.id=SEASON_HALLOWEEN,.opened=20271001};
+    CHECK(day_valid(&day) && season_running(&day));
 }
 
 static int february(int year, bool place)
@@ -299,6 +314,8 @@ static int february(int year, bool place)
         open_goal(0);
         build();
     }
+    int last = year*10000 + (year%4 ? 228 : 229); // These years span two leap days.
+    CHECK(season_date(&day,last) == SEASON_SAME && season_days_left(&day,last) == 1);
     CHECK(season_date(&day,year*10000+301) == SEASON_ENDED);
     // The other one doesn't use what's left of the month, not even with a clock that was set back.
     CHECK(season_date(&day,year*10000+203) == SEASON_SAME && season_date(&day,year*10000+201) == SEASON_SAME);
@@ -319,6 +336,12 @@ static void turns(void)
     // Other events in between don't matter.
     CHECK(season_date(&day,20341005) == SEASON_STARTED && day.season.id == SEASON_HALLOWEEN);
     CHECK(season_date(&day,20341101) == SEASON_ENDED && february(2035,true) == SEASON_CARNIVAL);
+    for (int year = 2035; year < 2038; ++year) {
+        CHECK(season_date(&day,year*10000+1002) == SEASON_STARTED && day.season.id == SEASON_HALLOWEEN);
+        play_to(F_RENT);
+        CHECK(season_date(&day,year*10000+1101) == SEASON_ENDED && day_town(&day,&town));
+        CHECK(day.season_kept.held == 1u << SEASON_CARNIVAL);
+    }
 }
 
 /* ---- cast ----------------------------------------------------------------- */
@@ -336,13 +359,15 @@ static void small_town(void)
     play_to(F_ROLLS);
     open_goal(F_ROLLS);
     work(ROLLS);
-    // No ice cream, no Pearl, no Bill: one goal goes because of its place, three because of their cast.
+    // No ice cream, no Pearl, no Bill, no police: one goal goes because of its job's place, three because of
+    // their cast, one because of its building.
     CHECK(day.season.goal == F_ARCH && season_untold(&day) && !season_waiting(&day));
     reload();
     // Whoever comes too late doesn't bring them back.
     add(ANCHOR_LOT);
     add(BILL_LOT);
     add(ICE_CREAM_LOT);
+    add(POLICE_LOT);
     CHECK(day.season.goal == F_ARCH && !season_task_open(&day,CHEER) && !season_task_open(&day,CONES));
     play_to(F_END);
     CHECK(!season_goal(&day) && season_untold(&day)); // The last scene
@@ -384,13 +409,80 @@ static void waiting(void)
     CHECK(!day.season.told && !season_task_open(&day,SUNDAE) && !season_can_place(&day));
     season_earn(&day,1000);
     work(SPONGE_SHIFT);
-    CHECK(day.season.goal == F_SUNDAE && season_waiting(&day) && season_claim(&day,R_COASTER) && !season_run(&day,HOUR));
+    CHECK(day.season.goal == F_SUNDAE && season_waiting(&day) && season_claim(&day,R_COASTER));
+    // The shift ran down the rent clock too. A full load is news even while the story waits.
+    int left = day.season.loading, coins = day.kitchen.coins, tickets = day.season.count;
+    CHECK(left > 1 && left < HOUR && !season_run(&day,left-1) && !season_launch(&day,NULL));
+    CHECK(season_run(&day,1) && day.season.loaded == 1 && !season_run(&day,HOUR-left));
+    CHECK(season_launch(&day,NULL) && day.kitchen.coins == coins+75 && day.season.count == tickets);
+    CHECK(day.season.goal == F_SUNDAE && season_waiting(&day) && !season_run(&day,HOUR));
     FirstDay end = day;
     add(ICE_CREAM_LOT);
     CHECK(!season_waiting(&day) && season_goal(&day) == &fair_goals[F_SUNDAE]);
     play_to(F_END);
     // If nobody comes, the event ends like any other.
     CHECK(season_date(&end,20271101) == SEASON_ENDED && !season_waiting(&end) && season_untold(&end) && day_valid(&end));
+}
+
+// A building counts like a person, whether a job takes place in it or not.
+static void a_building(void)
+{
+    settle();
+    add(POLICE_LOT);
+    add(SQUIDWARD_LOT);
+    CHECK(season_date(&day,20271001) == SEASON_STARTED);
+    play_to(F_ROLLS);
+    open_goal(F_ROLLS);
+    work(ROLLS);
+    CHECK(day.season.goal == F_PERMIT && season_goal(&day) == &fair_goals[F_PERMIT]);
+    play_to(F_ARCH);
+
+    // Bought is not built yet.
+    settle();
+    CHECK(season_date(&day,20270201) == SEASON_STARTED);
+    open_goal(0);
+    build();
+    CHECK(season_waiting(&day) && day.season.goal == 1);
+    day.lots[POLICE_LOT] = room(POLICE_STATION);
+    day.construction[POLICE_LOT] = 1;
+    CHECK(day_valid(&day) && season_waiting(&day));
+    CHECK(day_build_step(&day,1) && day_town(&day,&town));
+    CHECK(season_waiting(&day) && !season_untold(&day)); // The job has a place, but the cast isn't here yet.
+    add(SQUIDWARD_LOT);
+    open_goal(1);
+    work(0);
+    season_earn(&day,50);
+    CHECK(day.season.goal == 2 && season_waiting(&day) && !season_goal(&day) && !season_untold(&day));
+
+    // Nobody works at Barg'N-Mart. Even with enough drops the scene waits for opening day.
+    Cell at = room(NET_STORE);
+    CHECK(day_build(&day,&town,(Object){NET_STORE,at.x,at.y}));
+    at = room(MARKET);
+    CHECK(day_begin_build(&day,&town,(Object){MARKET,at.x,at.y},0));
+    CHECK(!day_build_step(&day,build_ticks(MARKET_LOT)-1));
+    reload();
+    season_told(&day);
+    CHECK(day.season.goal == 2 && !day.season.told && season_waiting(&day));
+    CHECK(day_build_step(&day,1) && !season_waiting(&day) && season_goal(&day) == &tide_goals[2]);
+    CHECK(season_untold(&day));
+    season_told(&day);
+    CHECK(day.season.goal == LIST(tide_goals) && day_valid(&day)); // It has the drops already.
+}
+
+// A job that's picked up after the end still counts. The goals that didn't fit this town don't.
+static void late_pickup(void)
+{
+    settle();
+    add(SQUIDWARD_LOT);
+    CHECK(season_date(&day,20271001) == SEASON_STARTED);
+    play_to(F_ROLLS);
+    open_goal(F_ROLLS);
+    CHECK(season_task_start(&day,ROLLS));
+    season_earn(&day,90-day.season.count);
+    CHECK(season_date(&day,20271101) == SEASON_ENDED && day_town(&day,&town) && day.season.goal == F_ROLLS);
+    reload();
+    CHECK(season_task_claim(&day,PATRICK,NULL) && day.season.goal == F_ARCH && !season_goal(&day));
+    reload();
 }
 
 /* ---- places --------------------------------------------------------------- */
@@ -468,7 +560,9 @@ static void prize_goal(void)
     // This one isn't reached yet when the story asks for it.
     play_to(F_ARCH);
     open_goal(F_ARCH);
-    CHECK(day.season.count < 100 && !season_claim(&day,R_ARCH) && !season_run(&day,HOUR));
+    CHECK(day.season.count < 100 && !season_claim(&day,R_ARCH) && !season_run(&day,1));
+    season_run(&day,HOUR);
+    CHECK(day.season.goal == F_ARCH && day.season.told);
     season_earn(&day,100-day.season.count);
     CHECK(!season_run(&day,1) && season_claim(&day,R_ARCH) && !season_run(&day,1));
     show(CANDY_ARCH);
@@ -544,6 +638,7 @@ static void rides(void)
 
 static void flower_shop(void)
 {
+    day.gifts[0].recipient = SPONGEBOB+1; // Its first order comes with the building.
     add(FLOWER_LOT);
     add(FIRST_POT);
 }
@@ -578,10 +673,10 @@ static void gifts(void)
     season_run(&day,INT_MAX);
     CHECK(!day.season_kept.rest);
     // It counts for goals, like all currency, and the pause ends with the event.
-    play_to(F_RICH);
-    open_goal(F_RICH);
-    season_earn(&day,59-day.season.count);
-    CHECK(day.season.goal == F_RICH && give() && day.season.goal == F_ARCH);
+    play_to(F_LAST);
+    open_goal(F_LAST);
+    season_earn(&day,299-day.season.count);
+    CHECK(day.season.goal == F_LAST && give() && day.season.goal == F_END && day.season_kept.rest == PAUSE);
     CHECK(season_date(&day,20271101) == SEASON_ENDED && !day.season_kept.rest && !season_gift(&day,BOUQUET) && day_town(&day,&town));
     count = day.season.count;
     CHECK(give() && day.season.count == count);
@@ -715,16 +810,25 @@ static void every_town(void)
         for (int i = 0; i < LIST(homes); ++i)
             if (mask & 1 << i) add(homes[i]);
         CHECK(season_date(&day,20271001) == SEASON_STARTED);
+        int seen = 0;
         for (int round = 0; round < 80 && day.season.goal < F_END; ++round) {
+            if (season_goal(&day)) seen |= 1 << day.season.goal;
             season_told(&day);
             busy();
             reload();
         }
-        bool squidward = mask & 1, ice_cream = mask & 8;
-        CHECK(day.season.goal == (!squidward ? F_THREE : !ice_cream ? F_SUNDAE : F_END));
+        const bool squidward = mask & 1, pearl = mask & 2, bill = mask & 4, ice_cream = mask & 8, police = mask & 16;
+        int fit = 1 << F_NAP|1 << F_PLACE|1 << F_RENT|1 << F_THREE;
+        if (bill) fit |= 1 << F_GATE;
+        if (squidward) fit |= 1 << F_BOOTH|1 << F_ROLLS|1 << F_ARCH;
+        if (squidward && pearl && bill) fit |= 1 << F_CHEER|1 << F_DANCE|1 << F_RICH;
+        if (squidward && police) fit |= 1 << F_PERMIT;
+        if (squidward && ice_cream) fit |= 1 << F_CONES|1 << F_SUNDAE|1 << F_LAST;
+        CHECK(seen == fit && day.season.goal == (!squidward ? F_THREE : !ice_cream ? F_SUNDAE : F_END));
         CHECK(squidward || season_missing(&day) == SQUIDWARD);
         CHECK(season_waiting(&day) == (squidward && !ice_cream));
-        CHECK(day.season_kept.rides == (squidward ? 3 : day.season_kept.rides));
+        unsigned rides = (1u << FERRIS_WHEEL) | (1u << ROLLERCOASTER);
+        CHECK(day.season_kept.rides == (squidward ? rides : 0));
     }
 }
 
@@ -783,6 +887,8 @@ int main(void)
     small_town();
     whole_cast();
     waiting();
+    a_building();
+    late_pickup();
     places();
     no_such_building();
     prize_goal();

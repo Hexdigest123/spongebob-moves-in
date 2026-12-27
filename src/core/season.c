@@ -51,6 +51,7 @@ static bool stands(const FirstDay *day, int place)
 
 static bool fits(const FirstDay *day, const SeasonGoal *goal)
 {
+    if (!stands(day,goal->building)) return false;
     for (int who = 0; who < RESIDENT_COUNT; ++who)
         if ((goal->cast & CAST(who)) && !day_present(day,who)) return false;
     for (int i = 0; i < GOAL_JOBS && goal->tasks[i]; ++i)
@@ -104,18 +105,16 @@ int season_days_left(const FirstDay *day, int today)
     return days;
 }
 
-// Two events with the same window take turns. A year without either changes nothing.
-static bool due(const FirstDay *day, int id)
+// The event it takes turns with, or zero
+static int partner(int id)
 {
     int other = season_defs[id].turns;
-    uint32_t held = day->season_kept.held;
-    if (!other || !season_defs[other].name) return true;
-    return ((held >> other) & 1) || (!((held >> id) & 1) && id < other);
+    return season_defs[id].name && season_defs[other].name ? other : 0;
 }
 
 static void take_turn(FirstDay *day)
 {
-    int id = day->season.id, other = season_defs[id].turns;
+    int id = day->season.id, other = partner(id);
     uint32_t *held = &day->season_kept.held;
     if (other) *held = (*held & ~(UINT32_C(1) << other)) | (UINT32_C(1) << id);
 }
@@ -198,7 +197,8 @@ SeasonChange season_date(FirstDay *day, int today)
     }
     for (int id = NO_SEASON+1; id < SEASON_COUNT; ++id) {
         const SeasonDef *def = &season_defs[id];
-        if (!def->name || !due(day,id)) continue;
+        // If it came last, it's the turn of the other one.
+        if (!def->name || ((day->season_kept.held >> id) & 1)) continue;
         int opened = window(def,today);
         if (opened <= day->season.opened || !day_present(day,def->resident)) continue;
         begin(day,id,opened);
@@ -566,7 +566,7 @@ static bool kept_valid(const FirstDay *day)
     if (kept->rides >> RIDE_KINDS || kept->rest < 0 || kept->rest > rest) return false;
     for (int id = 0; id < 32; ++id) {
         if (!((kept->held >> id) & 1)) continue;
-        int other = id < SEASON_COUNT && season_defs[id].name ? season_defs[id].turns : 0;
+        int other = id < SEASON_COUNT ? partner(id) : 0;
         if (!other || ((kept->held >> other) & 1)) return false;
     }
     return true;

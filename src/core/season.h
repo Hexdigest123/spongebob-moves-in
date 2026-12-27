@@ -22,10 +22,10 @@ typedef enum {
 typedef struct {
     const char *name;
     int who, seconds;
-    bool indoors;   // In their own home, otherwise up and down the street.
+    bool indoors;   // At place below; otherwise up and down the street.
     Payout reward;
     int count;      // Event currency
-    int opens;      // Can be repeated from this goal on. Zero for a job of the story.
+    int opens;      // Index of the goal that opens this repeatable job. Zero for a job of the story.
     int place;      // Where an indoor job is: AT_EVENT, or Lot + 1. Zero for their own home.
 } SeasonTask;
 enum { AT_EVENT = -1 }; // In the event's building
@@ -50,11 +50,12 @@ typedef struct {
     int outfit;           // Outfit + 1, earned when the goal is done
     Payout reward;
     int prize;            // For GOAL_PRIZE: the decoration's place on the track + 1
-    // Who has to live here, CAST(SANDY)|CAST(LARRY). If one of them is missing when the story gets there, or a
-    // building that its jobs need, the goal is left out for good. A run of goals with the same cast stays or
-    // goes as a whole. Never for GOAL_PLACE. People with a job who aren't named here are waited for.
-    uint64_t cast;
-    bool waits;           // The story stops here instead, and goes on once they've all moved in.
+    // What the goal needs: everyone in cast, this building, and those its jobs are in. If something is missing
+    // when the story gets there, the goal is left out for good. A run of goals with the same needs stays or goes
+    // as a whole. Never for GOAL_PLACE. People with a job who aren't in cast are waited for.
+    uint64_t cast;        // CAST(SANDY)|CAST(LARRY)
+    int building;         // Lot + 1, even for a goal without jobs. Zero needs no extra building.
+    bool waits;           // The story stops here instead, and goes on once nothing is missing.
 } SeasonGoal;
 
 typedef struct {
@@ -76,7 +77,7 @@ typedef struct {
     bool treats[FOOD_COUNT];
     int turns;            // SeasonId with the same window that it takes turns with. The lower number comes first.
     const char *aim;      // What it is all about, for the panel while no goal is open
-    int places;           // Repeated jobs that fit into its building at once
+    int places;           // Limit on repeated jobs at AT_EVENT until collection. Zero uses only SEASON_HANDS.
     bool rent;            // The building pays load_reward but no currency, and is empty at first.
     int gift, gift_count, gift_seconds; // BOUQUET or CAPSIZE, the currency for giving one away, and the pause after it
 } SeasonDef;
@@ -96,7 +97,7 @@ bool season_run(FirstDay *day, int ticks);            // Real ticks. True when s
 // Every goal opens with a scene, and so does the farewell. The goal starts once it was shown.
 bool season_untold(const FirstDay *day);
 void season_told(FirstDay *day);
-const SeasonGoal *season_goal(const FirstDay *day);   // NULL without a running event or after the last one
+const SeasonGoal *season_goal(const FirstDay *day);   // NULL outside the event, while waiting or after the last goal
 int season_progress(const FirstDay *day, int *total);
 int season_missing(const FirstDay *day);              // Resident the goal waits for, or -1
 bool season_waiting(const FirstDay *day);             // Stopped by `waits`: no goal to show, only the aim

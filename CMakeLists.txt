@@ -33,10 +33,6 @@ add_library(town_core src/core/grid.c src/core/save.c src/core/sim.c src/catalog
     src/core/expansion.c src/core/demand.c src/core/branches.c src/core/branch_jobs.c
     src/core/counter.c src/core/counter_walk.c src/core/pennants.c src/core/festival.c)
 target_include_directories(town_core PUBLIC src)
-if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
-    # Its rows leave out whatever is zero.
-    set_source_files_properties(src/core/season_table.c PROPERTIES COMPILE_OPTIONS -Wno-missing-field-initializers)
-endif()
 if(NOT MSVC)
     target_link_libraries(town_core PUBLIC m)
 endif()
