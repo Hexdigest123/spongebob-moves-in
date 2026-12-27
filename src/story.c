@@ -1149,7 +1149,7 @@ void story_drop(Game *g, int who)
     int limit = day_plot_limit(&g->day);
     int lesson = food == TOAST ? day_lesson(&g->day,who) : -1;
     bool requested = request_pending(&g->day,who);
-    if (!day_deliver(&g->day,who,w.served,&paid)) {
+    if (!city_story_deliver(g->city,&g->day,who,w.served,&paid)) {
         editor_message(g,g->day.kitchen.stock[food] ? "Can't collect the reward. Your meal is back in the tray." :
                                                      "That meal is out of stock.");
         return;
@@ -2937,6 +2937,14 @@ void story_action(Game *g, Action action)
     case ACT_FIND:
         find_building(g, value);
         break;
+    case ACT_FIND_RECIPE: {
+        if (g->mode != STORY || g->tool != BROWSE || g->drag_food >= 0 || !task_recipe_target(g,value)) return;
+        Action target = ui_producer_target(g,value,NULL);
+        if (target.type == ACT_BRANCH_FIND) restaurant_action(g,target);
+        else if (target.type == ACT_FIND) find_building(g,target.value);
+        if (g->panel == NO_PANEL) turn_to_recipe(g,value);
+        break;
+    }
     case ACT_FIND_POT:
         if (g->panel == PANTRY_PANEL && !g->selling && (value == SEA_FLOWER || value == CUP_CORAL))
             find_pot(g,value);

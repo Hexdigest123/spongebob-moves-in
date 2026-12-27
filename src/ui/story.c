@@ -188,7 +188,7 @@ void pantry_panel(Ui *ui)
         int kind = wood ? -1 : jar ? NET_STORE : parts ? CHUM_BUCKET : (int)recipe_source(i);
         if (hover) ui->act = selling ? (Action){ACT_SALE_OPEN,i} :
                              wood ? (Action){ACT_FINDS,0} : kind == FLOWER_POT ? (Action){ACT_FIND_POT,i} :
-                             i < FOOD_COUNT ? ui_producer_target(ui->game,i,NULL) : (Action){ACT_FIND,kind};
+                             i < FOOD_COUNT ? ui_kitchen_link(ui->game,i) : (Action){ACT_FIND,kind};
         card(ui,box,hover);
         float coin = compact ? 23 : 30;
         if (eligible)
@@ -217,7 +217,8 @@ void pantry_panel(Ui *ui)
             if (wood) label = "Town finds";
             else if (selling) label = TextFormat("Sell %s",label);
             else if (i < FOOD_COUNT && !orchard_only(i) && city_second(ui->game->city,recipes[i].station)) {
-                const CityBranch *b = ui->act.type == ACT_BRANCH_FIND ? city_branch(ui->game->city,ui->act.value) : NULL;
+                Action target = ui_producer_target(ui->game,i,NULL);
+                const CityBranch *b = target.type == ACT_BRANCH_FIND ? city_branch(ui->game->city,target.value) : NULL;
                 label = TextFormat("Find %s %d",catalog[kind].name,b ? b->number : 1);
             } else label = TextFormat("Find %s",catalog[kind].name);
         }

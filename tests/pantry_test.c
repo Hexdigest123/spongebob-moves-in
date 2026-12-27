@@ -552,7 +552,7 @@ static void orchard_menus(void)
     click(ACT_CLOSE,0);
     d->kitchen.xp = 84175;
     d->kitchen.coins += 6500;
-    d->kelp_harvests = 15; // Five shakes, five fries and five unspent kelp.
+    d->kelp_harvests = 38; // Five of every kelp recipe plus five unspent kelp.
     bool built = false;
     for (int y = 0; !built && y < TOWN_SIZE; ++y)
         for (int x = 0; !built && x < TOWN_SIZE; ++x)

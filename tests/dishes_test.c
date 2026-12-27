@@ -165,23 +165,141 @@ static void level_up(void)
     CHECK(day_lesson(&d,PLANKTON) == KRABBY_KLONE && day_valid(&d));
 }
 
+// Reopen after each course. Only the production clock speeds up.
+static void next_course(FirstDay *d, int who, bool fast)
+{
+    uint8_t bytes[DAY_SAVE_BYTES];
+    Wish w = d->wishes[who];
+    int window = d->shake_window[who];
+    size_t n = day_encode(d,bytes);
+    CHECK(n && day_decode(d,bytes,n));
+    CHECK(w.wait && d->wishes[who].food == w.food && d->wishes[who].wait == w.wait &&
+          d->shake_window[who] == window);
+    int ticks = fast ? (w.wait+19)/20 : w.wait;
+    day_advance(d,ticks-1,fast);
+    CHECK(!day_hungry(d,who));
+    day_advance(d,1,fast);
+    CHECK(day_hungry(d,who) && day_valid(d));
+    if (window) CHECK(window > ticks && d->shake_window[who] == window-ticks);
+}
+
+static void best_frenemies(bool fast)
+{
+    FirstDay d = dish_town();
+    d.kelp_furry = d.kelp_recovered = d.shakes_served = 0;
+    d.kitchen.stock[KELP_SHAKE] = 2;
+    d.kitchen.stock[SALAD] = d.kitchen.stock[KETCHUP_KABOBS] = 1;
+    CHECK(dish_learn(&d,KETCHUP_KABOBS) && dish_learn(&d,CRYING_JOHNNY));
+    d.random = 4;
+    Wish *w = &d.wishes[DAVE];
+    CHECK(day_valid(&d) && w->food == SALAD && day_deliver(&d,DAVE,w->served,NULL));
+    next_course(&d,DAVE,fast);
+    CHECK(w->food == KELP_SHAKE && day_deliver(&d,DAVE,w->served,NULL));
+    CHECK(d.shake_window[DAVE] == SHAKE_WINDOW && !recipe_drink(w->food));
+    CHECK(w->wait+meal_fullness(w->food)+3*SIM_HZ < SHAKE_WINDOW);
+    CHECK(w->food != KETCHUP_KABOBS && meal_fullness(KETCHUP_KABOBS) == 3240*SIM_HZ);
+    next_course(&d,DAVE,fast);
+    ++d.kitchen.stock[w->food];
+    CHECK(day_deliver(&d,DAVE,w->served,NULL));
+    next_course(&d,DAVE,fast);
+    CHECK(w->food == KELP_SHAKE && day_deliver(&d,DAVE,w->served,NULL));
+    CHECK(d.fur_ticks[DAVE] == FUR_TICKS && !d.shake_window[DAVE] && d.shakes_served == 2);
+    next_course(&d,DAVE,fast);
+    day_advance(&d,FUR_TICKS,fast);
+    CHECK(day_kelp_claim(&d,NULL) && !day_kelp_claim(&d,NULL) && day_valid(&d));
+}
+
 static void tasting(void)
 {
     FirstDay d = dish_town();
     d.shakes_made += 2;
     d.kitchen.stock[KELP_SHAKE] = 2;
     d.wishes[PATRICK].food = KELP_SHAKE;
-    give(&d,PATRICK);
-    CHECK(d.shake_window[PATRICK] && d.wishes[PATRICK].food != TOAST);
-    give(&d,PATRICK);
-    CHECK(d.wishes[PATRICK].food == KELP_SHAKE);
-    give(&d,PATRICK);
+    d.random = 6;
+    CHECK(day_valid(&d) && day_deliver(&d,PATRICK,d.wishes[PATRICK].served,NULL));
+    next_course(&d,PATRICK,false);
+    CHECK(d.shake_window[PATRICK] && d.wishes[PATRICK].food == TOAST && day_lesson(&d,PATRICK) < 0);
+    setup(d);
+    drag(PATRICK,TOAST);
+    CHECK(!game.discovery_ticks && !game.pending_count && !day_recipe(&game.day,VEGGIE_PATTY));
+    d = game.day;
+    next_course(&d,PATRICK,false);
+    CHECK(d.wishes[PATRICK].food == KELP_SHAKE && day_deliver(&d,PATRICK,d.wishes[PATRICK].served,NULL));
     CHECK(d.fur_ticks[PATRICK] && d.wishes[PATRICK].food == TOAST);
+    next_course(&d,PATRICK,false);
+    setup(d);
+    drag(PATRICK,TOAST);
+    CHECK(day_recipe(&game.day,VEGGIE_PATTY) && game.discovery == VEGGIE_PATTY && game.discovery_ticks == 5*SIM_HZ);
 }
 
 static void learn_menu(FirstDay *d)
 {
     for (int food = FIRST_DISH; food <= LEMON_GELATO; ++food) CHECK(dish_learn(d,food));
+}
+
+// Both seeds pick Bisque if there's a serving to promise. Run both roll
+// orders on expiry, and again with queued wishes after actual deliveries.
+static void bisque(bool story_first, bool queued, int bowls, bool counter)
+{
+    const char *path = "bisque-test.town1";
+    remove(path);
+    setup(dish_town());
+    FirstDay *d = &game.day;
+    game.city = dish_city(d,&game.town,path);
+    learn_menu(d);
+    d->kitchen.stock[TOMATO_BISQUE] = bowls;
+    if (counter) CHECK(counter_change(game.city,COUNTER_GRILL_2,TOMATO_BISQUE,1));
+    CityHome *fred = game.city->homes;
+    CHECK(fred->fish == 4097 && civilian_hungry(fred) && day_hungry(d,KRABS));
+    for (int i = 0; i < 2; ++i) {
+        if (story_first == (i == 0)) {
+            d->random = queued ? 4 : 3;
+            if (queued) drag(KRABS,BURGER);
+            else {
+                d->wish_age[KRABS] = WISH_TICKS-1;
+                CHECK(city_story_wish_step(game.city,d,1) == (1u<<KRABS));
+            }
+        } else {
+            fred->wish.random = queued ? 12 : 98;
+            if (queued) {
+                ++d->kitchen.stock[fred->wish.food];
+                CHECK(city_deliver(game.city,fred->fish,fred->wish.offer,fred->wish.food,NULL));
+            } else {
+                fred->wish.age = WISH_TICKS-1;
+                CHECK(city_wishes_step(game.city,1,false));
+            }
+        }
+        CHECK(city_slot_save(game.city,path) && city_slot_load(&game.city,path,160) && city_attach(game.city,d));
+        fred = game.city->homes;
+        if (!i) CHECK((story_first ? d->wishes[KRABS].food : fred->wish.food) == TOMATO_BISQUE);
+    }
+    CHECK((fred->wish.food == TOMATO_BISQUE) == (!story_first || bowls == 2));
+    CHECK((d->wishes[KRABS].food == TOMATO_BISQUE) == (story_first || bowls == 2));
+    CHECK(!!fred->wish.wait == queued && !!d->wishes[KRABS].wait == queued);
+    CHECK(counter_held(game.city,TOMATO_BISQUE) == counter);
+    if (!queued && bowls == 2) {
+        uint64_t offer = fred->wish.offer;
+        if (counter) {
+            CHECK(counter_step(game.city) && counter_assigned(game.city,fred->fish) == COUNTER_GRILL_2);
+            CHECK(counter_serve(game.city,&game.city->counters[COUNTER_GRILL_2-1][0],NULL));
+        } else {
+            CHECK(city_deliver(game.city,fred->fish,offer,TOMATO_BISQUE,NULL));
+        }
+        CHECK(!city_deliver(game.city,fred->fish,offer,TOMATO_BISQUE,NULL));
+        CHECK(d->kitchen.stock[TOMATO_BISQUE] == 1 && !counter_held(game.city,TOMATO_BISQUE));
+        CHECK(city_story_deliver(game.city,d,KRABS,d->wishes[KRABS].served,NULL));
+        CHECK(!d->kitchen.stock[TOMATO_BISQUE]);
+    }
+    if (queued && bowls == 2 && !counter) {
+        // A subsequent sale cannot replace either already-promised meal.
+        CHECK(day_sell(d,TOMATO_BISQUE,1) && city_slot_save(game.city,path));
+        CHECK(city_slot_load(&game.city,path,160) && city_attach(game.city,d));
+        CHECK(game.city->homes->wish.food == TOMATO_BISQUE && d->wishes[KRABS].food == TOMATO_BISQUE);
+        CHECK(civilian_reserved(d,TOMATO_BISQUE));
+    }
+    city_free(game.city);
+    game.city = NULL;
+    CHECK(!remove(path));
 }
 
 static void wishes(void)
@@ -266,6 +384,77 @@ static void visit(int kind)
             return;
         }
     CHECK(false);
+}
+
+static void locate_grill(void)
+{
+    const char *path = "locate-grill.town1";
+    remove(path);
+    setup(dish_town());
+    FirstDay *d = &game.day;
+    game.city = dish_city(d,&game.town,path);
+    learn_menu(d);
+    CityId second = city_second(game.city,GRILL)->id;
+    d->wishes[DAVE].food = KETCHUP_KABOBS;
+    d->kitchen.stock[KETCHUP_KABOBS] = d->kitchen.stock[BURGER] = 1;
+    unsigned pair = (1u<<KRABS)|(1u<<DAVE);
+    CHECK(day_request_accept(d,pair,request_preview(d,pair,NULL)) && day_sell(d,KETCHUP_KABOBS,1));
+    d->kitchen.stock[KETCHUP] = 12;
+    CHECK(day_valid(d));
+    // Neither link may act from a different page.
+    Action kabobs = {ACT_FIND_RECIPE,KETCHUP_KABOBS};
+    editor_action(&game,(Action){ACT_PANTRY,0});
+    editor_action(&game,kabobs);
+    CHECK(game.panel == PANTRY_PANEL && !game.recipe_page);
+    click(ACT_CLOSE,0);
+    editor_action(&game,(Action){ACT_GUIDE,0});
+    click(ACT_QUEST_PAGE,1);
+    editor_action(&game,kabobs);
+    CHECK(game.panel == TASK_PANEL && !game.recipe_page);
+    click(ACT_QUEST_PAGE,REQUEST_PAGE);
+    click(ACT_FIND_RECIPE,KETCHUP_KABOBS);
+    CHECK(game.find_left && game.town.objects[game.find_index].kind == KRUSTY_KRAB);
+    story_click(&game,game.find_index);
+    CHECK(game.panel == PRODUCTION_PANEL && game.recipe_page == 1);
+    click(ACT_START_JOB,KETCHUP_KABOBS);
+    click(ACT_DISH_PAGE,0);
+    click(ACT_CLOSE,0);
+
+    // With equal finishes, Pantry favors the original. Once the second
+    // batch gets ahead, both links must follow it even with free slots.
+    CHECK(branch_start(game.city,second,0,KETCHUP_KABOBS));
+    editor_action(&game,(Action){ACT_PANTRY,0});
+    click(ACT_PANTRY_PAGE,1);
+    click(ACT_FIND_RECIPE,KETCHUP_KABOBS);
+    CHECK(game.find_left && game.recipe_page == 1 && !game.house_highlight);
+    story_click(&game,game.find_index);
+    click(ACT_DISH_PAGE,0);
+    click(ACT_CLOSE,0);
+    editor_action(&game,(Action){ACT_GUIDE,0});
+    CHECK(branch_boost(game.city,second,5));
+    click(ACT_FIND_RECIPE,KETCHUP_KABOBS);
+    CHECK(game.house_highlight && game.house_selected == second);
+    restaurant_select(&game,game.house_selected);
+    CHECK(game.panel == PRODUCTION_PANEL && game.recipe_page == 1);
+    click(ACT_DISH_PAGE,0);
+    click(ACT_CLOSE,0);
+    CHECK(city_branches_step(game.city,day_recipe_ticks(d,KETCHUP_KABOBS),false));
+    editor_action(&game,(Action){ACT_PANTRY,0});
+    click(ACT_PANTRY_PAGE,1);
+    click(ACT_FIND_RECIPE,KETCHUP_KABOBS);
+    CHECK(game.house_highlight && game.house_selected == second);
+    restaurant_select(&game,game.house_selected);
+    CHECK(game.panel == PRODUCTION_PANEL && game.recipe_page == 1);
+    click(ACT_START_JOB,branch_target(GRILL,2)*JOB_COUNT+KETCHUP_KABOBS);
+    CHECK(city_second(game.city,GRILL)->jobs[1].food == KETCHUP_KABOBS);
+    click(ACT_CLOSE,0);
+    editor_action(&game,(Action){ACT_GUIDE,0});
+    CHECK(branch_collect(game.city,second,0));
+    editor_action(&game,kabobs);
+    CHECK(game.panel == TASK_PANEL && day_valid(d));
+    city_free(game.city);
+    game.city = NULL;
+    CHECK(!remove(path));
 }
 
 static void pages(void)
@@ -372,8 +561,17 @@ int main(void)
     lessons();
     announcements();
     level_up();
+    best_frenemies(false);
+    best_frenemies(true);
     tasting();
+    for (int first = 0; first < 2; ++first)
+        for (int queued = 0; queued < 2; ++queued) {
+            bisque(first,queued,1,false);
+            bisque(first,queued,2,false);
+            bisque(first,queued,2,true);
+        }
     wishes();
+    locate_grill();
     pages();
     return 0;
 }

@@ -305,7 +305,9 @@ eligible combinations. An expired preview must be refreshed before acceptance.
 Accepting holds the two wish timers without reserving food. Find each diner
 and drag the dish onto their Q-marked cloud in either order. If stock runs
 out, Find kitchen locates a ready batch, the batch due first or a kitchen
-with room to start one. Q tracks both drops, then offers
+with room to start one. Both this link and a Pantry card select the page
+with that recipe when you open the highlighted kitchen. They check the
+current batches again when clicked. Q tracks both drops, then offers
 one extra 10% of the combined base wish coins (rounded up) and 10 XP.
 Canceling resumes the remaining timers and keeps any delivery already made.
 
@@ -562,6 +564,11 @@ one slot per five occupied homes, rounded up. The four chum meals, Banana
 Ice Cream and Sailor’s Surprise stay exclusive to Story. Kelp Shakes join
 the civilian drink menu after Dave first turns green. Civilian meals never
 advance named tasks.
+When a Story wish expires or is served, a stock-only replacement needs
+a free pantry portion after other Story wishes and all City orders for
+that dish, including queued meals. Each matching counter portion covers
+one City order. A later sale can still leave an order short; existing
+wishes stay in place and Story keeps priority at delivery.
 The five-minute wish clock pauses at the door, inside and while away.
 Fullness uses production speed during live play. Expiry replaces the offer
 without a charge or reward. A meal held across expiry must be picked up again.
@@ -637,7 +644,8 @@ order. The pantry locates ingredients and dishes on the map.
 serve plain Toast on request to the teachers below. The kitchen must be
 open and its ingredients unlocked. The two original lessons come first,
 including in older towns. Each neighbor offers the first available recipe
-on their own list. Finish a Kelp Shake tasting first. Between lessons the
+on their own list. During a Kelp Shake tasting even a randomly requested
+Toast waits until a later serving to teach a new recipe. Between lessons the
 teacher asks for something else. A missed lesson can return.
 The discovery board shows recipes in the order learned, five seconds each.
 It pauses while dragging a meal. An interrupted outfit announcement returns
@@ -1256,6 +1264,10 @@ blend two kelp into one Kelp Shake in three production minutes for 12 XP.
 Each location has two slots and its own boost. Both locations share their
 permanent tier. The Juice Bar upgrades separately.
 Pantry sales pay 5 coins per kelp and 11 per shake.
+`kelp_supply_valid` in `src/core/branch_jobs.c` checks harvested kelp
+against unused stock, running and ready jobs at every location and
+finished portions in the pantry or on counters. Use the lifetime number
+of shakes made for all completed shakes, including those already served.
 
 **Best Frenemies:** follow Mr. Krabs and Plankton from rivalry to truce in
 the journal. Collect two shakes. Dave has priority for the next drink when
@@ -1264,7 +1276,9 @@ Requests before the first taste leaves the Juice Bar open to others.
 Existing orders stay in place.
 Serve his current wish, then
 give him two requested shakes within 20 active minutes, with a normal meal
-between them. Each shake pays 55 coins and 1 XP plus the usual bonus and
+between them. When choosing that meal, the game allows for the current
+wait, the meal’s fullness and up to three seconds of delay at 1×. The
+journal shows when Dave will be hungry. Each shake pays 55 coins and 1 XP plus the usual bonus and
 gives 240 seconds of fullness. Dave grows green fur on the second shake.
 After he recovers, claim the partners’ gift once: 100 coins, 25 XP and 1 jelly.
 
@@ -1578,6 +1592,9 @@ placed one like any other building. The first prize on outer land turns
 refused.
 
 Food numbers **40–50 are saved**. Keep the Story image at 40 foods.
+Ordinary learned bits require both Croutons and Sea Sir Salad on load.
+Keep partial lists in any order: kitchens and ingredients can unlock at
+different times. The independent Sailor’s Surprise bit needs neither lesson.
 `DISH` starts with the first learned recipe in that range: LE32 learned
 mask, stock for each set bit in order, job count and (slot, food, ticks)
 triples, wish count and (resident, food, wait) triples, then both Lunch

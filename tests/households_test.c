@@ -393,6 +393,7 @@ static FirstDay menu(FirstDay d)
         d.croutons_made = 1;
     }
     CHECK(dish_learn(&d,DUTCHMANS_DOUBLE) && dish_learn(&d,SEAWEED_SALAD));
+    d.kelp_harvests += 5; // Allow two portions of each alongside the raw kelp.
     CHECK(dish_learn(&d,BRUSCHETTA) && dish_learn(&d,TOMATO_BISQUE));
     CHECK(day_recipe(&d,SEA_SIR_SALAD) && day_valid(&d));
     return d;

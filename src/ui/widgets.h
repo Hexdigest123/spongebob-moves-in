@@ -107,6 +107,8 @@ void ui_balance(Ui *ui, UiImage icon, int value, float x);
 void task_tracker(Ui *ui);
 void task_panel(Ui *ui);
 Action ui_producer_target(const Game *g, int food, int *seconds);
+Action ui_kitchen_link(const Game *g, int food);
+bool task_recipe_target(const Game *g, int food);
 bool task_branch_target(const Game *g, int index);
 void dialogue_panel(Ui *ui);
 void level_panel(Ui *ui);

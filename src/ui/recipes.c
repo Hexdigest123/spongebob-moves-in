@@ -81,6 +81,7 @@ static const char *lesson_hint(const FirstDay *d, int food)
         if (recipes[food].needs[i] && !day_recipe(d,i))
             return TextFormat("First select %s to see how to get it.",recipes[i].name);
     if (!day_recipe(d,SEA_SIR_SALAD)) return "Learn Croutons and Sea Sir Salad first.";
+    if (d->shake_window[who]) return TextFormat("Finish %s's Kelp Shake tasting before the next lesson.",name);
     if (next >= 0 && next != food) return TextFormat("Learn %s from %s first.",recipes[next].name,name);
     return TextFormat("When %s wishes for Toast, serve it to learn this.",name);
 }

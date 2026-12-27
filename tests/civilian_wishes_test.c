@@ -347,6 +347,7 @@ static void stock(void)
     day.kitchen.stock[KELP_SHAKE] = 1;
     day.kitchen.stock[SEA_SIR_SALAD] = 3;
     day.kitchen.stock[KELP_FRIES] = 2;
+    day.kelp_harvests = 118; // 225 for the later dishes, six for fries, four for shakes.
     unsigned outside = (1u<<KRABS) | (1u<<JUDY);
     CHECK(day_request_accept(&day,outside,request_preview(&day,outside,NULL)));
     CHECK(day_valid(&day));

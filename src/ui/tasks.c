@@ -135,6 +135,15 @@ Action ui_producer_target(const Game *g, int food, int *seconds)
     return index >= 0 ? (Action){ACT_BRANCH_FIND,index} : (Action){ACT_FIND,recipe_source(food)};
 }
 
+// A shop address alone can't identify the right page of a long menu.
+Action ui_kitchen_link(const Game *g, int food)
+{
+    int rows[FOOD_COUNT];
+    if (kitchen_recipes(&g->day,recipes[food].station,rows) > RECIPE_ROWS)
+        return (Action){ACT_FIND_RECIPE,food};
+    return ui_producer_target(g,food,NULL);
+}
+
 static int hungry(const FirstDay *d)
 {
     int n = 0;
@@ -700,13 +709,44 @@ static Action lunch_target(const Game *g, RequestLine meal)
 {
     if (!request_pending(&g->day,meal.who)) return (Action){ACT_NONE,0};
     if (g->day.kitchen.stock[meal.food]) return (Action){ACT_RESIDENT,meal.who};
-    return ui_producer_target(g,meal.food,NULL);
+    return ui_kitchen_link(g,meal.food);
 }
 
 static bool targets_branch(const Game *g, int food, int index)
 {
     Action target = ui_producer_target(g,food,NULL);
     return target.type == ACT_BRANCH_FIND && target.value == index;
+}
+
+// Recheck the visible card on activation. A sale, pickup or page change
+// may have removed the link since it was drawn.
+static bool kitchen_link_visible(const Game *g, Action link)
+{
+    const FirstDay *d = &g->day;
+    if (g->panel == PANTRY_PANEL && !g->selling) {
+        int items[PANTRY_ITEMS], count = pantry_items(d,items);
+        bool paged = count > PANTRY_CAPACITY;
+        if (paged && (unsigned)g->pantry_page > (unsigned)(count-1)/PRODUCTS_PER_PAGE) return false;
+        int start = paged ? g->pantry_page*PRODUCTS_PER_PAGE : 0;
+        for (int i = start; i < count && (!paged || i < start+PRODUCTS_PER_PAGE); ++i)
+            if (link.type == ACT_FIND_RECIPE ? items[i] == link.value : targets_branch(g,items[i],link.value))
+                return true;
+    }
+    if (g->panel == TASK_PANEL && g->quest_page == REQUEST_PAGE && requests_open(d) && request_progress(d) >= 0) {
+        for (int i = 0; i < 2; ++i) {
+            RequestLine meal = d->request.line[i];
+            if (!request_pending(d,meal.who) || d->kitchen.stock[meal.food]) continue;
+            if (link.type == ACT_FIND_RECIPE ? meal.food == link.value : targets_branch(g,meal.food,link.value))
+                return true;
+        }
+    }
+    return false;
+}
+
+bool task_recipe_target(const Game *g, int food)
+{
+    return (unsigned)food < FOOD_COUNT && kitchen_link_visible(g,(Action){ACT_FIND_RECIPE,food}) &&
+           ui_kitchen_link(g,food).type == ACT_FIND_RECIPE;
 }
 
 bool task_branch_target(const Game *g, int index)
@@ -718,15 +758,8 @@ bool task_branch_target(const Game *g, int index)
             if (recipes[i].did == g->book_product) return targets_branch(g,i,index);
         return false;
     }
-    if (g->panel == PANTRY_PANEL && !g->selling) {
-        int items[PANTRY_ITEMS], count = pantry_items(d,items);
-        bool paged = count > PANTRY_CAPACITY;
-        if (paged && (unsigned)g->pantry_page > (unsigned)(count-1)/PRODUCTS_PER_PAGE) return false;
-        int start = paged ? g->pantry_page*PRODUCTS_PER_PAGE : 0;
-        for (int i = start; i < count && (!paged || i < start+PRODUCTS_PER_PAGE); ++i)
-            if (targets_branch(g,items[i],index)) return true;
-        return false;
-    }
+    if (g->panel == PANTRY_PANEL || (g->panel == TASK_PANEL && g->quest_page == REQUEST_PAGE))
+        return kitchen_link_visible(g,(Action){ACT_BRANCH_FIND,index});
     if (g->panel != TASK_PANEL) return false;
     if (g->quest_page > 0 && g->quest_page < BAKERY_PAGE && day_built(d,NET_LOT) &&
         !d->kitchen.stock[TOAST]) {
@@ -744,12 +777,6 @@ bool task_branch_target(const Game *g, int index)
         if (step < 0) return false;
         Action action = bakery_guide(g,step).action;
         return action.type == ACT_BRANCH_FIND && action.value == index;
-    }
-    if (g->quest_page == REQUEST_PAGE && requests_open(d) && request_progress(d) >= 0) {
-        for (int i = 0; i < 2; ++i) {
-            Action action = lunch_target(g,d->request.line[i]);
-            if (action.type == ACT_BRANCH_FIND && action.value == index) return true;
-        }
     }
     if (g->quest_page == KELP_PAGE && day_built(d,NET_LOT) &&
         day_built(d,CHUM_LOT) && day_built(d,KELPSHAKE_LOT))
@@ -993,6 +1020,8 @@ static void kelp_panel(Ui *ui)
         for (size_t i = 0; i < city_home_count(ui->game->city); ++i)
             served += city_home(ui->game->city,i)->wish.shakes;
     const char *hint = d->kelp_furry ? TextFormat("Town shakes served: %d. Fur lasts 90 active seconds.",served) :
+                       wish.wait ? TextFormat("Dave is full for %s. Next: %s.",
+                           ui_countdown(ui_job_eta(ui->game,wish.wait)),recipes[wish.food].name) :
                        wish.food == KELP_SHAKE ? "Drag a Kelp Shake from the Wishes tray onto Dave." :
                        window ? TextFormat("Serve his %s between shakes. Keep a shake in stock!",recipes[wish.food].name) :
                        "Keep shakes in stock. Serve one normal meal between them.";
