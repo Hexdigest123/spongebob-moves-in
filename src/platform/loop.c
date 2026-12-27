@@ -574,6 +574,7 @@ int run_game(void) {
                             : 0;
       encounter_step(&game, ticks);
       game.dirty |= ready;
+      bool opened = game.cue == CUE_READY;
       if (ready && game.cue == CUE_NONE) {
         if (before.beach.ticks && !game.day.beach.ticks)
           game.cue = CUE_READY;
@@ -609,6 +610,7 @@ int run_game(void) {
         if (street_ready)
           restaurant_ready_cue(&game, restaurant_ready);
       }
+      restaurant_order_call(&game, ticks, opened);
       if (game.panel == ALLOWANCE_PANEL && game.allowance_line == ALLOWANCE_LINES-1 &&
           game.cue == CUE_NONE) {
         unsigned long long frame = game.clock.ticks - game.allowance_start;

@@ -31,6 +31,9 @@ void counter_action(Game *game, Action action);
 void restaurant_confirm(Game *game);
 int restaurant_ready_count(const City *city);
 void restaurant_ready_cue(Game *game, int before);
+int restaurant_order_pause(const Game *game); // Live ticks of quiet after a call.
+// Run once per step after CUE_READY is settled. Openings and welcomes pass always = true.
+void restaurant_order_call(Game *game, int ticks, bool always);
 void restaurant_open_notice(Game *game);
 void story_feed_fish(Game *game, CityId fish, uint64_t offer);
 bool story_layout_changed(Game *game, int kind);
