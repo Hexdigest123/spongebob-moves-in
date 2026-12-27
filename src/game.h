@@ -14,6 +14,7 @@
 #include "core/branches.h"
 #include "core/counter.h"
 #include "core/pennants.h"
+#include "core/season.h"
 #include "core/snow.h"
 #include "audio.h"
 #include "pickups.h"
@@ -28,7 +29,8 @@ typedef enum { NO_PANEL, BUILD_PANEL, PAUSE_PANEL, HELP_PANEL, RESET_PANEL,
                    WORKSHOP_PANEL, POLICE_PANEL, LEASH_PANEL, DAILY_PANEL, OUTING_PANEL, FINDS_PANEL,
                       MUSEUM_PANEL, COOKOFF_PANEL, PASSPORT_PANEL, ALLOWANCE_PANEL, CINEMA_PANEL, JAIL_PANEL,
                        SAVE_ERROR_PANEL, BRUSH_PANEL, HOUSES_PANEL, HOUSE_PANEL, CITY_PANEL,
-                        RESTAURANT_PANEL, PLANT_PANEL, COUNTER_PANEL, COUNTER_EDIT_PANEL, PENNANT_PANEL } Panel;
+                        RESTAURANT_PANEL, PLANT_PANEL, COUNTER_PANEL, COUNTER_EDIT_PANEL, PENNANT_PANEL,
+                        WARDROBE_PANEL, SEASON_PANEL } Panel;
 typedef enum { SANDBOX, STORY } Mode;
 typedef enum { SLOT_FREE, SLOT_SAVED, SLOT_INVALID } SlotState;
 typedef struct { SlotState state; FirstDay day; } SaveSlot;
@@ -87,7 +89,10 @@ typedef enum {
     ACT_FESTIVAL_ACCEPT, ACT_FESTIVAL_LOG, ACT_FESTIVAL_STOP, ACT_FESTIVAL_CANCEL,
     ACT_FESTIVAL_CLAIM, ACT_FESTIVAL_STORAGE,
     ACT_PENNANT_MOVE, ACT_PENNANT_STORE, ACT_PENNANT_RESTORE,
-    ACT_SEASON_SHEET
+    ACT_SEASON_SHEET,
+    ACT_SEASON, ACT_SEASON_START, ACT_SEASON_CLAIM, ACT_SEASON_REWARD, ACT_SEASON_PLACE,
+    ACT_SEASON_FIND, ACT_SEASON_LAUNCH, ACT_SEASON_STORAGE, ACT_STAN,
+    ACT_OUTFITS, ACT_WEAR, ACT_TUXEDO_PANEL, ACT_TUXEDO_START, ACT_TUXEDO_CLAIM
 } ActionType;
 enum { CITY_GROWTH, CITY_DEMAND, CITY_SHOPS, CITY_PROJECTS, CITY_TABS, CITY_ROWS = 4 };
 enum { PROJECT_MENU, PROJECT_LOG, PROJECT_CANCEL };
@@ -233,13 +238,14 @@ typedef struct {
     int gift_page[2]; // Flower and Perfume columns, retained through City > Expansion.
     TownRequest request_offer; // Frozen journal preview; rechecked on acceptance.
     int storage_page, restore_lot; // Lot or prize being placed from storage, zero outside that preview.
+    bool season_prop; // The building of an event is being placed for the first time.
     int worker, party_ticks, decor_index, sky_ticks;
     int local_date; // YYYYMMDD, or 0 when the system calendar is unavailable.
     int class_kind, class_guests;
     unsigned long long lesson_start;
     unsigned lesson_seed;
     bool spar_preview;
-    bool movie_preview, stash_preview, critic_preview;
+    bool movie_preview, stash_preview, critic_preview, tuxedo_preview;
     Panel work_return, outing_return, museum_return, event_return;
     int allowance_line;
     unsigned long long allowance_start; // Live tick of this line, including a replay.
@@ -307,6 +313,9 @@ typedef struct {
     } overview;
     int level_ticks;
     int discovery, discovery_ticks;
+    int new_outfit; // Outfit + 1 on the discovery board, or zero for a recipe.
+    uint32_t outfits_seen; // Announced, or owned already when the town was opened.
+    int wardrobe; // Resident whose outfits are shown.
     int book_product, sale_food, sale_quantity, sale_stock;
     int pantry_page, book_page, book_depth, book_history[FOOD_COUNT];
     bool selling;
@@ -585,6 +594,13 @@ Rectangle gary_box(const Game *g);
 Vector2 gary_anchor(const Art *art, Rectangle box, bool left);
 void draw_gary(const Art *art, Rectangle box, bool left, Color tint);
 void draw_gary_layer(const Art *art, Rectangle box, bool left, Color tint);
+// An event in the street: its calendar, its scenes, Stan and his shooter (story_season.c).
+void season_opened(Game *g);
+void season_live(Game *g, int ticks, bool waiting);
+void season_action(Game *g, Action action);
+bool season_became_ready(const FirstDay *before, const FirstDay *now);
+bool season_gift_ready(const Game *g); // A reward on the track can be claimed.
+const char *season_busy(const Game *g, int who); // Why someone on a job of the event can't start another, or NULL
 // Stan and the snow. Pass his box and winter.left to draw_stan().
 Rectangle stan_box(const Game *g);
 void draw_stan(const Art *art, Rectangle box, bool left, Color tint);
@@ -692,6 +708,23 @@ static inline bool resident_available(const Game *g, int who)
     return day_present(&g->day,who) && !day_away(&g->day,who) && !g->walkers[who].sign_wait &&
            g->day.visits[who] <= 0 &&
            g->walkers[who].phase != ENTER_HOUSE && g->walkers[who].phase != EXIT_HOUSE;
+}
+// A job of an event starts its clock at once. They still walk home, and are only indoors
+// once they have reached their door. Nobody can stop them on the way.
+static inline bool heading_home(const Game *g, int who)
+{
+    return day_present(&g->day,who) && season_task(&g->day,who) && !g->walkers[who].at_work &&
+           day_job(&g->day,who).phase == WORK_INSIDE;
+}
+static inline bool resident_outside(const Game *g, int who)
+{
+    return resident_available(g,who) || (heading_home(g,who) &&
+           g->walkers[who].phase != ENTER_HOUSE && g->walkers[who].phase != EXIT_HOUSE);
+}
+// Squidward plays through the streets in his daily parade, and once more for the holidays.
+static inline bool parading(const Game *g, int who)
+{
+    return who == SQUIDWARD && day_job(&g->day,who).phase == WORK_OUTSIDE;
 }
 static inline bool judy_returned(const Game *g)
 {

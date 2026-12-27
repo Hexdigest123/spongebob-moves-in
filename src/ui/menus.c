@@ -784,20 +784,24 @@ static void discovery(Ui *ui, bool compact)
     if (g->discovery_ticks <= 0 || g->tool != BROWSE || g->drag_food >= 0) return;
     Rectangle board = discovery_box(compact);
     ui_block(ui,board);
+    bool hover = g->new_outfit && ui_hover(ui,board);
+    if (hover) ui->act = (Action){ACT_OUTFITS,outfit_defs[g->new_outfit-1].who};
     if (!ui->draw) return;
     int food = g->discovery;
     const Recipe *recipe = &recipes[food];
+    const OutfitDef *outfit = g->new_outfit ? &outfit_defs[g->new_outfit-1] : NULL;
     const char *place = recipe->station == OVEN ? "Bakery" : "Krusty Krab";
     // Keep the outline inside the smaller reservation. The bottom edge
     // stays above the same worker controls in either layout.
     if (compact) board = (Rectangle){board.x+4,board.y+4,board.width-8,board.height-8};
     DrawRectangleRounded(board,.54f,12,UI_SEA);
-    DrawRectangleRoundedLinesEx(board,.54f,12,4,UI_HONEY);
+    DrawRectangleRoundedLinesEx(board,.54f,12,4,hover ? WHITE : UI_HONEY);
     int x = compact ? 504 : 444, y = compact ? 561 : 554, r = compact ? 23 : 32;
-    DrawCircle(x,y,r+2,UI_PARCH);
-    ui_image(ui,ui->art->food[food],(Rectangle){x-r,y-r,2*r,2*r},WHITE,true);
-    const char *title = TextFormat("Learned: %s",recipe->name);
-    const char *line = TextFormat("Make it at the %s",place);
+    DrawCircle(x,y,r+2,outfit ? (Color){22,87,117,255} : UI_PARCH);
+    if (outfit) outfit_portrait(ui,outfit->who,g->new_outfit-1,(Rectangle){x-r,y-r,2*r,2*r},WHITE);
+    else ui_image(ui,ui->art->food[food],(Rectangle){x-r,y-r,2*r,2*r},WHITE,true);
+    const char *title = outfit ? outfit->name : TextFormat("Learned: %s",recipe->name);
+    const char *line = outfit ? "New outfit! Click here to try it on." : TextFormat("Make it at the %s",place);
     ui_text(ui,ui->art->title,title,compact ? (Vector2){664,548} : (Vector2){676,537},
             compact ? ui_fit(ui->art->title,title,26,252) : 32,UI_HONEY);
     ui_text(ui,ui->art->body,line,compact ? (Vector2){664,574} : (Vector2){676,571},
@@ -861,6 +865,7 @@ Action menus(const Game *game, const Art *art, bool draw)
         if (game->tool == BROWSE) {
             hud = story_hud(&ui);
             finds_button(&ui);
+            season_button(&ui);
         }
     }
     town_sign(&ui);
@@ -938,11 +943,13 @@ Action menus(const Game *game, const Art *art, bool draw)
         case DAILY_PANEL: daily_panel(&ui); break;
         case FISH_PANEL: fishing_panel(&ui); break;
         case WORK_PANEL: work_panel(&ui); break;
+        case SEASON_PANEL: season_panel(&ui); break;
         case CINEMA_PANEL: cinema_panel(&ui); break;
         case JAIL_PANEL: jail_panel(&ui); break;
         case OUTING_PANEL: outing_panel(&ui); break;
         case FINDS_PANEL: finds_panel(&ui); break;
         case LEASH_PANEL: leash_panel(&ui); break;
+        case WARDROBE_PANEL: wardrobe_panel(&ui); break;
         case DECOR_PANEL: decor_panel(&ui); break;
         case PENNANT_PANEL: pennant_panel(&ui); break;
         case PAUSE_PANEL: pause_panel(&ui); break;
@@ -968,7 +975,7 @@ Action menus(const Game *game, const Art *art, bool draw)
         case CONSTRUCTION_PANEL: construction_panel(&ui); break;
         default: break;
         }
-        toast(&ui,game->panel == SCHOOL_PANEL || game->panel == CITY_PANEL ? 658 : 5);
+        toast(&ui,game->panel == SCHOOL_PANEL || game->panel == CITY_PANEL || game->panel == SEASON_PANEL ? 658 : 5);
         level_banner(&ui,690);
     }
     if (game->mode == STORY && (game->panel == PRODUCTION_PANEL || game->panel == PLANT_PANEL ||
@@ -977,7 +984,8 @@ Action menus(const Game *game, const Art *art, bool draw)
                                game->panel == MUSEUM_PANEL || game->panel == COOKOFF_PANEL ||
                                game->panel == ALLOWANCE_PANEL || game->panel == CINEMA_PANEL || game->panel == JAIL_PANEL ||
                                game->panel == DAILY_PANEL || game->panel == PASSPORT_PANEL ||
-                               game->panel == HOUSE_PANEL || game->panel == HOUSES_PANEL))
+                               game->panel == HOUSE_PANEL || game->panel == HOUSES_PANEL ||
+                               game->panel == SEASON_PANEL))
         pickup_effects(&ui);
     if (game->drag_food >= 0 && game->panel == NO_PANEL) meal_overlay(&ui);
     return ui.act;

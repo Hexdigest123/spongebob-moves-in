@@ -13,6 +13,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #define CHECK(expr) do { if (!(expr)) { \
     fprintf(stderr,"%s:%d: %s\n",__FILE__,__LINE__,#expr); exit(EXIT_FAILURE); \
@@ -229,6 +230,12 @@ static void calendar(void)
 {
     settle(true,true);
     FirstDay quiet = day;
+    // The January tail of the 1969 event predates the save calendar.
+    for (int date = 19700101; date <= 19700107; ++date) {
+        CHECK(season_date(&day,date) == SEASON_SAME && !day.season.opened);
+        reload();
+        same_town(&day,&quiet);
+    }
     static const int outside[] = {0,-1,20260107,20260715,20261130,20261301,20270107};
     for (size_t i = 0; i < sizeof outside/sizeof *outside; ++i)
         CHECK(season_date(&day,outside[i]) == SEASON_SAME && !memcmp(&day,&quiet,sizeof day));
@@ -409,7 +416,7 @@ static void real_time(void)
 
 static void track(void)
 {
-    start(G_FIRST);
+    start(G_HIDE);
     season_told(&day);
     CHECK(winter->reward_count == REWARDS && !season_can_claim(&day,-1) && !season_can_claim(&day,REWARDS));
     static const int counts[REWARDS] = {60,120,180,240,300,360,420,480,540,600,720,840,960,1080};
@@ -482,6 +489,37 @@ static void midnight(void)
     CHECK(shut.season.count == claimed+7 && prize_count(&shut,-1) == 3 && day_valid(&shut));
 }
 
+static void local_midnight(void)
+{
+    struct tm last = {.tm_year=127,.tm_mon=0,.tm_mday=6,.tm_hour=23,.tm_min=59,.tm_isdst=-1};
+    int64_t stamp = (int64_t)mktime(&last)*SIM_HZ;
+    CHECK(stamp > 0);
+    for (int extra = -1; extra <= 1; ++extra) {
+        start(G_FIRST);
+        season_told(&day);
+        day.season.count = 52;
+        day.season.loading = MINUTE+extra;
+        CHECK(season_task_start(&day,task_named(PATRICK,false)));
+        day.saved_at = stamp;
+        reload();
+        FirstDay live = day, away = day;
+        int64_t midnight = stamp+MINUTE;
+        day_advance(&live,MINUTE-1,true);
+        day_checkpoint(&live,midnight-1);
+        CHECK(season_close(&live,20270107,midnight+2));
+        day_elapsed(&day,midnight);
+        day_elapsed(&away,midnight+119*MINUTE);
+        CHECK(!memcmp(&day.season,&live.season,sizeof day.season));
+        CHECK(!memcmp(&day.season,&away.season,sizeof day.season));
+        CHECK(day.season.closed && day.season.loaded == (extra <= 0));
+        CHECK(day_job(&day,PATRICK).phase == WORK_READY && !season_launch(&day,NULL));
+        reload();
+        CHECK(!season_run(&day,HOUR) && season_date(&day,20270106) == SEASON_ENDED);
+        CHECK(day.season.count == 52+(extra <= 0) && !prize_count(&day,-1));
+        CHECK(season_task_claim(&day,PATRICK,NULL) && !season_task_claim(&day,PATRICK,NULL));
+    }
+}
+
 static void second_winter(void)
 {
     start(G_END);
@@ -514,6 +552,65 @@ static void left_behind(void)
     CHECK(day.kitchen.coins >= coins+150 && prize_count(&day,-1) == prizes+1 && !season_task(&day,SPONGEBOB));
 }
 
+static void late_outfits(void)
+{
+    const int goals[] = {G_ATTIC,G_OUTFIT,G_SUIT};
+    for (int i = 0; i < 3; ++i) {
+        start(goals[i]);
+        open_goal(goals[i]);
+        const SeasonGoal *goal = season_goal(&day);
+        int task = goal->tasks[0]-1, who = winter->tasks[task].who;
+        day.visits[who] = 0;
+        CHECK(season_task_start(&day,task) && season_run(&day,HOUR));
+        CHECK(!outfit_owned(&day,goal->outfit-1));
+        CHECK(season_date(&day,20270107) == SEASON_ENDED && day_town(&day,&town));
+        reload();
+        FirstDay manual = day, full = day;
+        CHECK(season_task_claim(&manual,who,NULL) && !season_task_claim(&manual,who,NULL));
+        CHECK(season_date(&manual,20271201) == SEASON_STARTED);
+        CHECK(season_date(&day,20271201) == SEASON_STARTED && outfit_owned(&day,goal->outfit-1));
+        same_town(&manual,&day);
+        day = full;
+        int coins = day.kitchen.coins;
+        day.kitchen.coins = INT_MAX;
+        CHECK(!season_task_claim(&day,who,NULL) && season_date(&day,20271201) == SEASON_STARTED);
+        CHECK(outfit_owned(&day,goal->outfit-1) && day.season.owed[SEASON_WINTER][SEASON_TASK_PAY+task] == 1);
+        reload();
+        day.kitchen.coins = coins;
+        for (int j = 0; j < 2; ++j) CHECK(season_date(&day,20271201) == SEASON_SAME);
+        same_town(&manual,&day);
+    }
+}
+
+static void offline_rewind(void)
+{
+    start(G_FIRST);
+    season_told(&day);
+    CHECK(season_task_start(&day,task_named(PATRICK,false)));
+    const int64_t noon = INT64_C(1798372800)*SIM_HZ;
+    day.saved_at = noon;
+    int left = day_job(&day,PATRICK).ticks;
+    for (int i = 0; i < 8; ++i) {
+        if (i%2) day_checkpoint(&day,noon-80*MINUTE); // Live clock reset.
+        else day_elapsed(&day,noon-80*MINUTE);
+        CHECK(day.saved_at == noon-80*MINUTE && day.season.credited_until == noon);
+        reload();
+        day_elapsed(&day,noon-30*MINUTE);
+        reload();
+        day_elapsed(&day,noon);
+        CHECK(!day.season.credited_until && !season_launch(&day,NULL));
+        CHECK(day_job(&day,PATRICK).ticks == left && day.season.count == 1);
+        reload();
+    }
+    day_elapsed(&day,noon-80*MINUTE);
+    CHECK(day_start(&day,job_slot(OVEN,0),TOAST));
+    day_elapsed(&day,noon+10*MINUTE);
+    CHECK(day_collect(&day,job_slot(OVEN,0))); // Ordinary production keeps its original clock.
+    CHECK(day_job(&day,PATRICK).ticks == left-10*MINUTE && day.season.loaded == 1);
+    CHECK(season_launch(&day,NULL) && day.season.count == 2);
+    reload();
+}
+
 static void clock_set_back(void)
 {
     start(G_HIDE);
@@ -533,7 +630,7 @@ static void clock_set_back(void)
     CHECK(season_date(&day,20271224) == SEASON_SAME && season_date(&day,20311224) == SEASON_STARTED);
 }
 
-// Storage holds 64 prizes. What doesn't fit stays owed.
+// Storage holds PRIZE_LIMIT prizes. What doesn't fit stays owed.
 static void full_storage(void)
 {
     start(G_FIRST);
@@ -542,15 +639,36 @@ static void full_storage(void)
     while (prize_count(&day,-1) < PRIZE_LIMIT-1) CHECK(prize_win(&day,HOLIDAY_TREE));
     CHECK(season_claim(&day,0) && !season_claim(&day,1) && !season_claimed(&day,1) && season_can_claim(&day,1));
     CHECK(season_date(&day,20270107) == SEASON_ENDED && day_valid(&day) && day_town(&day,&town));
-    CHECK(day.season.owed[SEASON_WINTER] == 0xe && prize_count(&day,-1) == PRIZE_LIMIT);
+    uint32_t *due = day.season.owed[SEASON_WINTER];
+    CHECK(!due[0] && due[1] == 1 && due[2] == 1 && due[3] == 1 && prize_count(&day,-1) == PRIZE_LIMIT);
     reload();
-    CHECK(season_date(&day,20271224) == SEASON_STARTED && day.season.owed[SEASON_WINTER] == 0xe && !day.season.claimed);
+    CHECK(season_date(&day,20271224) == SEASON_STARTED && due[1] && due[2] && due[3] && !day.season.claimed);
     reload();
     // Room for two
     day.prizes[PRIZE_LIMIT-1] = day.prizes[PRIZE_LIMIT-2] = (Prize){0};
-    CHECK(season_date(&day,20271225) == SEASON_SAME && day.season.owed[SEASON_WINTER] == 8);
+    CHECK(season_date(&day,20271225) == SEASON_SAME && !due[1] && !due[2] && due[3] == 1);
     CHECK(day.prizes[PRIZE_LIMIT-2].kind == WINTER_PLANT_5 && day.prizes[PRIZE_LIMIT-1].kind == CANDY_ARCH);
     CHECK(day_valid(&day));
+
+    // Earn another copy of the fourth gift with storage still full.
+    open_goal(G_ATTIC);
+    work(SPONGEBOB);
+    play_to(G_FIRST);
+    season_told(&day);
+    day.season.count = 240;
+    CHECK(season_date(&day,20280107) == SEASON_ENDED && day_town(&day,&town));
+    CHECK(due[0] == 1 && due[1] == 1 && due[2] == 1 && due[3] == 2);
+    reload();
+    for (int i = 0; i < 5; ++i) {
+        CHECK(day.prizes[i].kind == HOLIDAY_TREE);
+        day.prizes[i] = day.prizes[PRIZE_LIMIT-1];
+        day.prizes[PRIZE_LIMIT-1] = (Prize){0};
+        CHECK(season_date(&day,20280108) == SEASON_SAME && prize_count(&day,-1) == PRIZE_LIMIT);
+        int remaining = i < 3 ? 2 : 4-i;
+        CHECK(due[3] == (uint32_t)remaining && prize_count(&day,GIFT_STACK_2) == 2-remaining);
+        reload();
+    }
+    CHECK(season_date(&day,20280109) == SEASON_SAME && !due[3] && prize_count(&day,GIFT_STACK_2) == 2);
 }
 
 // A wallet without room keeps the pay where it is, and never blocks the end.
@@ -566,14 +684,90 @@ static void full_wallet(void)
     CHECK(season_date(&end,20270107) == SEASON_ENDED && end.season.count == count+6 && end.kitchen.coins == INT_MAX);
     day.kitchen.coins = coins;
     CHECK(season_task_claim(&day,PATRICK,NULL) && season_launch(&day,NULL) && day.season.count == count+11);
+    FirstDay paid = day;
+    day = end;
+    CHECK(day_town(&day,&town) && day.season.owed[SEASON_WINTER][SEASON_LOAD] == 6);
+    reload();
+    CHECK(season_date(&day,20271201) == SEASON_STARTED && !season_task(&day,PATRICK));
+    reload();
+    day.kitchen.coins = coins;
+    for (int j = 0; j < 2; ++j) CHECK(season_date(&day,20271201) == SEASON_SAME);
+    CHECK(day.kitchen.coins == paid.kitchen.coins && day.kitchen.xp == paid.kitchen.xp && !day.season.count);
+    reload();
     // The treat goal pays coins, too. It waits for room, and the treats aren't lost.
     start(G_TREATS);
     season_told(&day);
     day.kitchen.coins = INT_MAX;
     for (int i = 0; i < 12; ++i) season_treat(&day,i%2 ? SPONGE_CAKE : BANANA_BREAD);
     CHECK(day.season.goal == G_TREATS && day.season.done == 10 && !season_run(&day,1) && day_valid(&day));
+    end = day;
     day.kitchen.coins = 0;
     CHECK(season_run(&day,1) && day.season.goal == G_AGAIN && day.kitchen.coins >= 250);
+    paid = day;
+    day = end;
+    CHECK(season_date(&day,20270107) == SEASON_ENDED && day.season.goal == G_AGAIN);
+    reload();
+    day.kitchen.coins = 0;
+    CHECK(season_date(&day,20270108) == SEASON_SAME && season_date(&day,20271201) == SEASON_STARTED);
+    CHECK(day.kitchen.coins == paid.kitchen.coins && day.kitchen.xp == paid.kitchen.xp);
+}
+
+// The original writer could end winter with ten treats and no payment or debt.
+static void ended_treats(void)
+{
+    start(G_TREATS);
+    season_told(&day);
+    bake(TOAST,9);
+    day.kitchen.coins = INT_MAX;
+    day.kitchen.stock[TOAST] = 0;
+    int oven = job_slot(OVEN,0);
+    CHECK(day_start(&day,oven,TOAST));
+    day_advance(&day,recipes[TOAST].seconds*SIM_HZ,false);
+    CHECK(day_collect(&day,oven) && day.season.done == 10 && day.season.goal == G_TREATS);
+    day.season.over = 1;
+    day.season.told = 0;
+    uint8_t old[DAY_SAVE_BYTES];
+    size_t size = day_encode(&day,old);
+    CHECK(size >= 112 && !memcmp(old+size-112,"SEAS",4));
+    int xp = day.kitchen.xp;
+    uint32_t *due = &day.season.owed[SEASON_WINTER][SEASON_GOAL_PAY+G_TREATS];
+    // Room immediately, a debt carried into December, first open in December,
+    // or the wallet stays full through another whole winter.
+    for (int when = 0; when < 4; ++when) {
+        CHECK(day_decode(&day,old,size) && day_town(&day,&town));
+        CHECK(day.season.over && day.season.done == 10 && !*due && day.kitchen.coins == INT_MAX-10);
+        reload();
+        if (when == 1 || when == 3) {
+            CHECK(season_date(&day,20270108) == SEASON_SAME);
+            CHECK(day.season.goal == G_AGAIN && !day.season.done && *due == 1);
+            reload();
+        }
+        if (when) {
+            CHECK(season_date(&day,20271201) == SEASON_STARTED);
+            reload();
+            CHECK(*due == 1 && day.season.goal == G_ATTIC && !day.season.done);
+        }
+        if (when == 3) {
+            CHECK(season_date(&day,20280107) == SEASON_ENDED);
+            reload();
+            CHECK(*due == 1);
+        }
+        CHECK(day.kitchen.coins == INT_MAX-10 && day.kitchen.xp == xp);
+        for (int i = 0; i < 10; ++i) {
+            Cell c = room(GAS_LAMP);
+            CHECK(day_begin_build(&day,&town,(Object){GAS_LAMP,c.x,c.y},0));
+        }
+        CHECK(day.kitchen.coins == INT_MAX-260);
+        reload();
+        CHECK(day.kitchen.coins == INT_MAX-260 && day.kitchen.xp == xp);
+        int date = when == 3 ? 20280108 : when ? 20271202 : 20270110;
+        for (int i = 0; i < 3; ++i) {
+            CHECK(season_date(&day,date) == SEASON_SAME);
+            reload();
+            CHECK(day.season.goal == (when ? G_ATTIC : G_AGAIN) && !day.season.done && !*due);
+            CHECK(day.kitchen.coins == INT_MAX-10 && day.kitchen.xp == xp+25);
+        }
+    }
 }
 
 /* ---- saves ---------------------------------------------------------------- */
@@ -595,6 +789,90 @@ static void sign(uint8_t *data, size_t size)
     uint32_t hash = 2166136261u;
     for (size_t i = 0; i < size-4; ++i) hash = (hash ^ data[i])*16777619u;
     put32(data+size-4,hash);
+}
+
+static void prize_codes(void)
+{
+    static uint8_t data[DAY_SAVE_BYTES];
+    start(G_END);
+    for (int i = 0; i < REWARDS; ++i) CHECK(season_claim(&day,i));
+    size_t size = day_encode(&day,data);
+    CHECK(size > 112+12+20*REWARDS);
+    size_t list = size-112-12-20*REWARDS;
+    CHECK(!memcmp(data+list,"PRIZ",4) && get32(data+list+8) == REWARDS);
+    for (int i = 0; i < REWARDS; ++i)
+        CHECK(get32(data+list+12+20*i) == 118u+i);
+    reload();
+    for (int i = 0; i < REWARDS; ++i) CHECK(day.prizes[i].kind == winter->rewards[i].kind);
+    // Fresh awards: original winter track followed by the two Decorations.csv DIDs.
+    CHECK(prize_win(&day,PINK_CORAL_TREE) && prize_win(&day,SILVER_TREE));
+    size = day_encode(&day,data);
+    CHECK(size == list+112+12+20*(REWARDS+2));
+    CHECK(get32(data+list+8) == REWARDS+2);
+    uint8_t *pink = data+list+12+20*REWARDS;
+    CHECK(get32(pink) == 20112 && get32(pink+20) == 20101);
+    for (int i = 0; i < REWARDS; ++i) {
+        CHECK(get32(data+list+12+20*i) == 118u+i);
+        CHECK(day.prizes[i].kind == 119+i);
+    }
+    FirstDay decoded;
+    CHECK(day_decode(&decoded,data,size));
+    CHECK(!memcmp(decoded.prizes,day.prizes,sizeof day.prizes));
+    put32(pink,20101);
+    put32(pink+20,20112);
+    sign(data,size);
+    CHECK(day_decode(&decoded,data,size));
+    CHECK(decoded.prizes[REWARDS].kind == SILVER_TREE && decoded.prizes[REWARDS+1].kind == PINK_CORAL_TREE);
+    const uint32_t invalid[] = {0,132,BOTTLE_SHOOTER,FORT_SQUIDWARD,PINK_CORAL_TREE,SILVER_TREE,
+                                20100,20113,20622,INT_MAX,UINT32_MAX};
+    for (size_t i = 0; i < sizeof invalid / sizeof *invalid; ++i) {
+        put32(pink,invalid[i]);
+        sign(data,size);
+        CHECK(!day_decode(&decoded,data,size));
+    }
+}
+
+// A busy holiday town can need all five parts at once. The tuxedo search
+// shares Squidward's time with the event, but runs on the town's clock.
+static void combined_jobs(void)
+{
+    start(G_HIDE);
+    season_told(&day);
+    int hide = task_named(SQUIDWARD,true);
+    CHECK(hide >= 0 && season_task_start(&day,hide) && !day_tuxedo_start(&day));
+    day.tuxedo = (IndoorJob){WORK_READY,0};
+    CHECK(!day_valid(&day) && day_job(&day,SQUIDWARD).phase == WORK_INSIDE);
+
+    start(G_HIDE);
+    season_told(&day);
+    day.lots[CINEMA_LOT] = room(CINEMA);
+    CHECK(day_welcome_gene(&day) && day_town(&day,&town) && day_critic_start(&day));
+    CHECK(outfit_wear(&day,SPONGEBOB,OUTFIT_SANTA) && outfit_wear(&day,PATRICK,OUTFIT_TREE));
+    for (int i = 0; i < PRIZE_LIMIT; ++i) CHECK(prize_win(&day,HOLIDAY_TREE));
+    CHECK(day_tuxedo_start(&day) && !season_task_start(&day,hide) && day_work_enter(&day,SQUIDWARD));
+    CHECK(season_task_start(&day,task_named(PATRICK,false)));
+    int left = day_job(&day,PATRICK).ticks;
+    day_advance(&day,1,true);
+    CHECK(day_job(&day,SQUIDWARD).ticks == TUXEDO_TICKS-20 && day_job(&day,PATRICK).ticks == left-1);
+
+    static const char *const tags[] = {"OUTF","TUXE","CRIT","PRIZ","SEAS"};
+    static uint8_t data[DAY_SAVE_BYTES];
+    size_t size = day_encode(&day,data);
+    CHECK(size && !memcmp(data,"BBF1",4));
+    size_t pos = 12+get32(data+4);
+    CHECK(pos < size && get32(data+pos-4) == 5);
+    for (int i = 0; i < 5; ++i) {
+        CHECK(pos+8 <= size && !memcmp(data+pos,tags[i],4));
+        pos += 8+get32(data+pos+4);
+    }
+    CHECK(pos+4 == size);
+    reload();
+    CHECK(day_job(&day,GENE).phase == WORK_GOING && day_job(&day,PATRICK).ticks == left-1);
+    CHECK(work_step(&day,TUXEDO_TICKS) && !season_task_start(&day,hide));
+    CHECK(day_job(&day,PATRICK).ticks == left-1 && !day_work_claim(&day,SQUIDWARD,NULL));
+    CHECK(day_tuxedo_claim(&day,NULL) && season_task_start(&day,hide));
+    CHECK(season_run(&day,HOUR) && !day_tuxedo_claim(&day,NULL) && season_task_claim(&day,SQUIDWARD,NULL));
+    reload();
 }
 
 static void damaged(void)
@@ -641,11 +919,79 @@ static void damaged(void)
     CHECK(!day_decode(&keep,bad,size+4));
     put32(bad+part+25*4,4);
     sign(bad,size+4);
-    CHECK(day_decode(&keep,bad,size+4) && keep.season.owed[SEASON_WINTER] == 4);
+    CHECK(day_decode(&keep,bad,size+4) && keep.season.owed[SEASON_WINTER][2] == 1);
+    CHECK(day_encode(&keep,data) == size+4 && !memcmp(data,bad,size+4)); // Legacy mask stays identical.
     put32(bad+part+25*4,1u<<REWARDS);
     sign(bad,size+4);
     strcpy(keep.name,"keep");
     CHECK(!day_decode(&keep,bad,size+4) && !strcmp(keep.name,"keep"));
+
+    // Extended tails are ordered, bounded and only used for states the old tail can't express.
+    day.season.owed[SEASON_WINTER][2] = 2;
+    size = day_encode(&day,data);
+    CHECK(size == part+27*4+4 && day_decode(&keep,data,size));
+    const uint32_t rows[] = {0,0x00020002,0xff020002,0x01020000,0x01020001,0x01ff0002,0x0102ffff};
+    for (size_t i = 0; i < sizeof rows/sizeof *rows; ++i) {
+        memcpy(bad,data,size);
+        put32(bad+part+26*4,rows[i]);
+        sign(bad,size);
+        CHECK(!day_decode(&keep,bad,size));
+    }
+    memcpy(bad,data,size);
+    put32(bad+part-4,28*4);
+    put32(bad+part+27*4,0x01020002);
+    sign(bad,size+4);
+    CHECK(!day_decode(&keep,bad,size+4));
+
+    day.saved_at = INT64_C(1798372800)*SIM_HZ;
+    day_elapsed(&day,day.saved_at-MINUTE);
+    size = day_encode(&day,data);
+    part = size-4-29*4;
+    CHECK(size && get32(data+part-4) == 29*4 && day_decode(&keep,data,size));
+    for (int i = 0; i < 4; ++i) {
+        memcpy(bad,data,size);
+        if (!i) put32(bad+part+25*4,0x80018001);
+        else {
+            uint64_t stamp = i == 1 ? 0 : i == 2 ? (uint64_t)day.saved_at : UINT64_MAX;
+            put32(bad+part+26*4,(uint32_t)stamp);
+            put32(bad+part+27*4,(uint32_t)(stamp >> 32));
+        }
+        sign(bad,size);
+        CHECK(!day_decode(&keep,bad,size));
+    }
+}
+
+static void currency_gates(void)
+{
+    static uint8_t bytes[DAY_SAVE_BYTES];
+    FirstDay back;
+    const struct { int goal, wrong; } cases[] = {
+        {G_ATTIC,1080}, {G_PLACE,1}, {G_LAUNCH,1}, {G_FIRST,0}, {G_HIDE,0},
+        {G_HIDE,59}, {G_WOOD,68}, {G_SUIT,87}, {G_ALL,101}, {G_END,1079}
+    };
+    for (size_t i = 0; i < sizeof cases/sizeof *cases; ++i) {
+        start(cases[i].goal);
+        size_t size = day_encode(&day,bytes);
+        CHECK(size >= 112 && !memcmp(bytes+size-112,"SEAS",4));
+        put32(bytes+size-104+3*4,cases[i].wrong);
+        sign(bytes,size);
+        CHECK(!day_decode(&back,bytes,size));
+    }
+    start(G_LAUNCH);
+    season_run(&day,INT_MAX);
+    CHECK(season_date(&day,20270107) == SEASON_ENDED && day_town(&day,&town));
+    CHECK(day.season.count == winter->load_limit);
+    reload();
+    ++day.season.count;
+    CHECK(!day_valid(&day));
+    start(G_FIRST);
+    season_told(&day);
+    day.season.count = 60;
+    CHECK(!season_valid(&day));
+    CHECK(season_run(&day,1) && day.season.goal == G_HIDE);
+    // The total is a gate, never a ceiling on subsequent jobs or launches.
+    day.season.count = SEASON_TOP;
+    reload();
 }
 
 /* ---- City towns and slots ------------------------------------------------- */
@@ -812,12 +1158,19 @@ int main(void)
     real_time();
     track();
     midnight();
+    local_midnight();
     second_winter();
     left_behind();
+    late_outfits();
     clock_set_back();
+    offline_rewind();
     full_storage();
     full_wallet();
+    ended_treats();
+    combined_jobs();
+    prize_codes();
     damaged();
+    currency_gates();
     city_town();
     balance();
     puts("Seasons passed.");

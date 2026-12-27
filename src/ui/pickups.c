@@ -41,8 +41,8 @@ typedef struct {
     float radius;
 } Marker;
 
-// Toast, tray, Build, discovery, activity menu and the worker overflow strip.
-enum { MAX_RESERVED = 6+FIND_COUNT+BRANCH_LIMIT*STATION_COUNT };
+// Toast, tray, Build, the event's button, discovery, activity menu and the worker overflow strip.
+enum { MAX_RESERVED = 7+FIND_COUNT+BRANCH_LIMIT*STATION_COUNT };
 typedef struct {
     Rectangle area;
     Marker markers[PICKUP_CAPACITY];
@@ -777,6 +777,7 @@ static void gather_markers(Layout *layout, const Ui *ui)
     Rectangle tray = tray_box(); // The Gifts button is three units wider on each side.
     layout->reserved[layout->occupied++] = (Rectangle){tray.x-3,tray.y,tray.width+6,tray.height};
     layout->reserved[layout->occupied++] = (Rectangle){1117-view.x,561-view.y,126,126}; // Build
+    if (season_running(&g->day)) layout->reserved[layout->occupied++] = season_button_box();
     if (g->discovery_ticks > 0) {
         layout->discovery = layout->occupied;
         layout->reserved[layout->occupied++] = discovery_box(false);
@@ -884,6 +885,14 @@ static void gather_markers(Layout *layout, const Ui *ui)
             Vector2 target = slot_target(layout,roof,avoid,b->slots,j);
             add_marker(layout,roof,target,ACT_BRANCH_PICKUP,(int)i*BRANCH_JOB_COUNT+j,job.food);
         }
+    }
+
+    int launcher = g->day.season.loaded ? season_index(&g->day,&g->town) : -1;
+    if (launcher >= 0 && launcher != g->moving) {
+        Object o = g->town.objects[launcher];
+        Vector2 base = cell_screen(g->camera,o.x,o.y), top = {base.x,base.y-56*z};
+        if (visible_column(view,base,top.y))
+            add_marker(layout,top,(Vector2){top.x,top.y-r-15},ACT_SEASON_LAUNCH,0,-1);
     }
 
     // Let ripe trees spread around existing jobs without moving those targets.
@@ -1036,7 +1045,8 @@ int pickup_layout(Ui *ui, Rectangle bounds[PICKUP_CAPACITY], PickupHud *hud)
         const FirstDay *day = &ui->game->day;
         int slot = m.action.value;
         bool clearing = m.action.type == ACT_CLEAR_JOB;
-        int yield = m.action.type == ACT_HARVEST_TREE ? day->trees[slot].yield : 0;
+        bool launch = m.action.type == ACT_SEASON_LAUNCH;
+        int yield = m.action.type == ACT_HARVEST_TREE ? day->trees[slot].yield : launch ? day->season.loaded : 0;
         float phase = time*2.5f + (m.action.type == ACT_RENT ? -1-slot : slot)*1.7f;
         // On the tightest grids the ordinary 20-pixel fruit count and
         // warning would cover one another. Keep both inside the hit cell.
@@ -1046,8 +1056,8 @@ int pickup_layout(Ui *ui, Rectangle bounds[PICKUP_CAPACITY], PickupHud *hud)
         float size = hot ? r+3 : compact ? r+2 : r;
         Color sea = ColorTint(UI_SEA,tint);
         DrawCircleV((Vector2){p.x,p.y+2},size+1,ColorAlpha(sea,.36f));
-        bool full = yield ? day->kitchen.stock[m.food] > city_stock_limit(ui->game->city,day,m.food)-yield :
-                            m.food >= 0 && !city_batch_fits(ui->game->city,day,m.food);
+        bool full = m.food >= 0 && (yield ? day->kitchen.stock[m.food] > city_stock_limit(ui->game->city,day,m.food)-yield :
+                                            !city_batch_fits(ui->game->city,day,m.food));
         DrawCircleV(p,size,ColorAlpha(full ? UI_HONEY : ColorTint(UI_AQUA,tint),.75f));
         DrawRing(p,size-1,size+2,0,360,48,hot ? UI_HONEY : full ? UI_CORAL : sea);
         ui_image(ui,ui->art->ui[UI_BUBBLE],square(p,size),ColorAlpha(tint,.82f),false);
@@ -1063,6 +1073,7 @@ int pickup_layout(Ui *ui, Rectangle bounds[PICKUP_CAPACITY], PickupHud *hud)
             ui_text(ui,font,label,p,ui_fit(font,label,20,size*1.72f),UI_CREAM);
         } else {
             Texture2D icon = clearing ? ui->art->ui[ticks ? UI_TIMER : UI_XP] :
+                             launch ? ui->art->ui[season_unit(day)] :
                              m.food < 0 ? ui->art->ui[UI_COINS] : ui->art->food[m.food];
             Vector2 image = p;
             if (compact && (yield || full)) image.x -= size*.2f;

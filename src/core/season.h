@@ -14,7 +14,10 @@
  * Its jobs and its building run in real time, whatever the town's speed: the
  * calendar doesn't run any faster at 20x either. */
 
-typedef enum { NO_SEASON, SEASON_WINTER, SEASON_COUNT } SeasonId; // Saved. Append new ones.
+// Saved, including the source of each unpaid reward. Append only. Unnamed rows are absent.
+typedef enum {
+    NO_SEASON, SEASON_WINTER, SEASON_HALLOWEEN, SEASON_CARNIVAL, SEASON_SWEETHEARTS, SEASON_GAMES, SEASON_COUNT
+} SeasonId;
 
 typedef struct {
     const char *name;
@@ -47,7 +50,8 @@ typedef struct {
 typedef struct { int count, kind; } SeasonReward;
 
 typedef struct {
-    const char *name, *currency;
+    const char *name, *opening; // What the town hears when it starts
+    const char *units[2];       // Its currency: one, and more
     int opens, closes;    // MMDD, both days included. An event may run past New Year.
     int resident;         // Has to live here before it starts.
     const SeasonTask *tasks;
@@ -58,12 +62,17 @@ typedef struct {
     int prop, load_seconds, load_limit;
     Payout load_reward;
     bool treats[FOOD_COUNT];
+    bool launch_currency; // Mandatory story, first launch and no outside sources: validate its gates.
 } SeasonDef;
 extern const SeasonDef season_defs[SEASON_COUNT];
 enum { SEASON_TOP = 10000 }; // The counter stops here, as supplied.
 
 const SeasonDef *season_def(const FirstDay *day); // The running or the last event, NULL before the first.
 bool season_running(const FirstDay *day);
+// The building can still be on screen under an open panel after production closes.
+// Away intervals use UTC ticks. For a live frame pass its end tick, or zero if paused.
+void season_away(FirstDay *day, int64_t from, int64_t to);
+bool season_close(FirstDay *day, int today, int64_t now);
 bool season_valid(const FirstDay *day); // The state alone. day_town checks where the building stands.
 
 typedef enum { SEASON_SAME, SEASON_STARTED, SEASON_ENDED } SeasonChange;

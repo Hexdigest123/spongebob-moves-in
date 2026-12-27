@@ -1757,8 +1757,6 @@ bool day_production_step(FirstDay *day, int active_ticks, bool fast)
         ready |= countdown(&day->cooldown[i], ticks);
     ready |= countdown(&day->movie_cooldown,ticks);
     ready |= countdown(&day->stash_cooldown,ticks);
-    ready |= season_run(day,active_ticks);
-    ready |= snow_run(day,active_ticks);
     return ready;
 }
 
@@ -1822,6 +1820,7 @@ bool day_advance_meal(FirstDay *day, int active_ticks, bool fast, int shore_paus
     if (!day_built(day, PINEAPPLE_LOT)) return day_rent_step(day,ticks);
     market_step(day,active_ticks);
     bool ready = day_production_step(day,active_ticks,fast);
+    ready |= season_run(day,active_ticks);
     ready |= day_rent_step(day,ticks);
     int guest = day->lagoon.visitor;
     // Eating stops the guest's stride, not hunger or other jobs.

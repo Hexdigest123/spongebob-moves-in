@@ -16,6 +16,8 @@ WorkQueue work_after_clearing(const FirstDay *day);
 
 // UTC ticks at SIM_HZ. Returns one bit per newly opened Story lot.
 uint64_t day_elapsed(FirstDay *day, int64_t now);
+// Update the ordinary save time, retaining any later event checkpoint on a rewind.
+void day_checkpoint(FirstDay *day, int64_t now);
 
 // Shared by the live and return clocks. Boosts consume unscaled time.
 static inline int production_ticks(int active_ticks, bool fast)

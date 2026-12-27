@@ -85,6 +85,38 @@ static void lighting_controls(Ui *ui, int kind)
                   "Done",(Action){ACT_CLOSE,0},true);
 }
 
+// EN_Sheet1, !!BLDG_NAME_*_DESC. Keep the breaks short enough for the
+// narrow side of the placed item's panel, including after the event ends.
+static bool winter_note(Ui *ui, int kind)
+{
+    static const char *const text[KIND_COUNT][2] = {
+        [WINTER_PLANT_2] = {"One wintry", "coral plant"},
+        [WINTER_PLANT_5] = {"Group of wintry", "coral plants"},
+        [CANDY_ARCH] = {"For sweetly", "strolling beneath."},
+        [GIFT_STACK_2] = {"Jellyfish Nets"},
+        [SNOW_SNORKELER] = {"Taking a vacation", "in warmer climes."},
+        [GARLAND_POLE] = {"A pole, festively", "festooned."},
+        [LAWN_REINDEER] = {"On Dandelion...", "On Daisy..."},
+        [SANTA_TRAP] = {"Maybe we'll catch", "him this year?"},
+        [NUTCRACKER_2] = {"A hungry Patrick", "nutcracker."},
+        [NUTCRACKER_1] = {"Note: Sponge nutcrackers", "may not actually work"},
+        [HOLIDAY_TREE] = {"Topped with the", "classic starfish."},
+        [GIFT_STACK_3] = {"SpongeBob's", "Favorite Underpants"},
+        [SNOW_GLOBE] = {"Dreaming of a", "white Xmas?"},
+        [NUTCRACKER_PLANKTON] = {"Plankton Nutcracker"}
+    };
+    const char *first = text[kind][0], *second = text[kind][1];
+    if (!first) return false;
+    Font f = ui->art->title;
+    const char *event = season_defs[SEASON_WINTER].name;
+    ui_text(ui,f,event,(Vector2){799,255},ui_fit(f,event,32,326),UI_HONEY);
+    float size = ui_fit(f,first,32,326);
+    if (second) size = ui_fit(f,second,size,326);
+    ui_text(ui,f,first,(Vector2){799,second ? 322 : 341},size,UI_CREAM);
+    if (second) ui_text(ui,f,second,(Vector2){799,360},size,UI_CREAM);
+    return true;
+}
+
 static void keepsake(Ui *ui, int kind)
 {
     static const struct { const char *title, *line; } notes[KIND_COUNT] = {
@@ -117,6 +149,8 @@ static void keepsake(Ui *ui, int kind)
             DrawTexturePro(tex,(Rectangle){0,0,tex.width,tex.height},(Rectangle){465,388,254,367},
                            (Vector2){127,183.5f},g->poster_flipped ? 180 : 0,WHITE);
         } else ui_placed_image(ui,g->decor_index,(Rectangle){332,218,266,330},WHITE);
+    }
+    if (ui->draw && !winter_note(ui,kind)) {
         bool night = g->sky_ticks >= DAYLIGHT_TICKS;
         // Prizes without words of their own share these.
         const char *title = notes[kind].title ? notes[kind].title : "You earned it!";

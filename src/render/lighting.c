@@ -519,7 +519,7 @@ static bool covered(const Game *g, const LightScene *scene, Sprite s, const Art 
             if (stan.y+stan.height > base && CheckCollisionPointRec(p,stan)) return true;
         }
         for (int i = 0; i < RESIDENT_COUNT; ++i) {
-            if (!day_present(&g->day,i) || day_away(&g->day,i) || g->day.visits[i] > 0) continue;
+            if (!day_present(&g->day,i) || (day_away(&g->day,i) && !heading_home(g,i)) || g->day.visits[i] > 0) continue;
             Rectangle body = resident_box(g,i);
             if (body.y+body.height > base && resident_hit(g,i,body,p,0) && !resident_foreground(g,i))
                 return true;

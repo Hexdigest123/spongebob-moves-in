@@ -530,6 +530,11 @@ void wish_markers(Ui *ui)
         if (pet.y+pet.height >= depth && ui_hover(ui,pet) && (g->gary.transfer || visible_body(ui,pet)))
             ui->act = (Action){ACT_GARY,0};
     }
+    if (!shore && g->winter.visitor && !g->winter.leaving && !carrying && cloud < 0) {
+        Rectangle stan = stan_box(g);
+        if (stan.y+stan.height >= depth && ui_hover(ui,stan) && visible_body(ui,stan))
+            ui->act = (Action){ACT_STAN,0};
+    }
     if (!shore) civilian_markers(ui,closest_meal);
 }
 

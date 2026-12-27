@@ -45,8 +45,12 @@ static void speech(const Ui *ui, const StoryLine *line)
         // The packed OBB uses a power-of-two texture. Restore the 242:147 atlas crop.
         bounds = (Rectangle){74,515,192,117};
         name = "Karen";
+    } else if (who == STAN_SPEAKER) {
+        portrait = art->stan_portrait;
+        bounds = (Rectangle){87,459,166,192};
+        name = "Stan";
     } else if (who == TUNA_SPEAKER) {
-        portrait = art->ui[UI_TUNA];
+        portrait = art->ui[UI_TALKING_TUNA];
         bounds = (Rectangle){74,532,192,100}; // 256:133 in portraits.json
         name = "Talking Tuna Fish";
     } else {

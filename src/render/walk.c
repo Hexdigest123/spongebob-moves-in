@@ -41,7 +41,7 @@ static bool partner(int who)
 
 static bool roaming(const Game *g, int who)
 {
-    return g->day.work[who].phase == WORK_OUTSIDE ||
+    return day_job(&g->day,who).phase == WORK_OUTSIDE ||
            (who == SPONGEBOB && g->day.leash.ticks > 0);
 }
 
@@ -1029,7 +1029,7 @@ static void shorten(Walker *w, Object house)
 }
 
 // After loading he's in front of the restaurant again. Without a free spot
-// there he sets off from home once more.
+// there he heads for the door, so that time away still counts.
 static void stage_critic(Game *g)
 {
     int phase = g->day.critic.phase;
@@ -1046,7 +1046,7 @@ static void stage_critic(Game *g)
             w->cell = c;
         }
     if (best == INFINITY) {
-        day_critic_restart(&g->day);
+        day_critic_skip_look(&g->day);
         return;
     }
     w->position = (Vector2){w->cell.x,w->cell.y};
@@ -1562,6 +1562,12 @@ static void doorstep(Game *g, int who)
             return;
         }
         w->cell = exit_cell(g,who);
+        // A ready event pickup can coexist with a rent visit. Only a running
+        // indoor assignment takes the resident out of the rent queue.
+        if (heading_home(g,who)) {
+            enter_venue(g,who,day_home_lot(who));
+            return;
+        }
         if (day_working(&g->day,who)) {
             w->venue = work_venue(&g->day,who);
             if (!day_work_enter(&g->day,who)) start_exit(g,who);
@@ -2205,9 +2211,12 @@ static void advance(Game *g, int who, int trip, bool working)
         // pauses and leave any pending rent trip queued until the job ends.
         if (who == SQUILLIAM) groom(w);
         else if (!w->remaining) w->rest = 0;
-    } else if (w->phase == STROLL && !w->elapsed && (working || g->day.visits[who] < 0) &&
-        (!w->rest || (working ? !day_job(&g->day,who).ticks && !w->outing_wait : g->day.visits[who] == -1)))
-        commute(g,who);
+    } else if (w->phase == STROLL && !w->elapsed) {
+        bool home = heading_home(g,who);
+        bool rent = !home && !working && g->day.visits[who] < 0;
+        if ((working || rent) && (!w->rest || (rent ? g->day.visits[who] == -1 :
+            (home || !day_job(&g->day,who).ticks) && !w->outing_wait))) commute(g,who);
+    }
     if (w->phase == RETURN_HOME && !w->remaining && w->more_hops) commute(g,who);
     if (who == PLANKTON && w->phase == RETURN_HOME && !w->elapsed) {
         // Even a street approach or a traffic detour can meet the shop
@@ -2335,7 +2344,8 @@ void walk_steps_from(Game *g, int offset, int ticks)
                 g->panel != SCHOOL_PANEL && g->panel != WORKSHOP_PANEL && g->panel != POLICE_PANEL &&
                 g->panel != DESTINATION_PANEL && g->panel != LEASH_PANEL && g->panel != OUTING_PANEL &&
                 g->panel != MUSEUM_PANEL && g->panel != COOKOFF_PANEL && g->panel != ALLOWANCE_PANEL &&
-                g->panel != CINEMA_PANEL && g->panel != JAIL_PANEL);
+                g->panel != CINEMA_PANEL && g->panel != JAIL_PANEL &&
+                g->panel != WARDROBE_PANEL && g->panel != SEASON_PANEL);
     for (int tick = 0; tick < ticks; ++tick) {
         if (g->lagoon_walker && !beach_free(g,g->lagoon_walker-1)) g->lagoon_walker = 0;
         if (g->day.lagoon.phase == LAGOON_RETURN)
@@ -2523,9 +2533,12 @@ void walk_steps_from(Game *g, int offset, int ticks)
                 ++w->outing_delay;
                 if (++w->outing_wait >= TRIP_LIMIT) cancel_outing(g);
                 continue;
+            } else if (heading_home(g,i)) {
+                // Nothing to call off: the job has begun. Without a way through they are just home.
+                if (++w->outing_wait >= TRIP_LIMIT) enter_venue(g,i,day_home_lot(i));
+                continue;
             } else if (working) {
-                int *wait = critic ? &g->day.critic.ticks : &g->day.work[i].ticks;
-                if (++*wait < TRIP_LIMIT) continue;
+                if (!day_work_blocked(&g->day,i)) continue;
                 if (contest_member(&g->day,i))
                     turn_back(g,i == NEPTUNE ? SPONGEBOB : NEPTUNE,-1);
                 if (allowance_member(&g->day,i))

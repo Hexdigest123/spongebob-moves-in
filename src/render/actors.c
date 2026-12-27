@@ -262,7 +262,7 @@ void animate_steps(Game *g, int ticks)
             Gait *gait = &g->gait[i];
             Vector2 v = {w->position.x-before[i].x,w->position.y-before[i].y};
             float dist = hypotf(v.x,v.y);
-            bool walking = dist > .0001f && dist < .25f && resident_available(g,i);
+            bool walking = dist > .0001f && dist < .25f && resident_outside(g,i);
             gait->step = walking ? v : (Vector2){0};
             gait->speed = walking ? dist*cast_info[i].frames_per_tile : 0;
             gait->distance = fmodf(gait->distance+gait->speed,2400);
@@ -616,7 +616,7 @@ static bool perform(const Game *g, int slot, int who, const RigData *r, const Ri
     }
     float alpha = g->clock.remainder;
     float now = (float)(g->clock.ticks % 36000)+alpha;
-    bool outside = g->day.work[who].phase == WORK_OUTSIDE;
+    bool outside = g->day.work[who].phase == WORK_OUTSIDE || parading(g,who);
     if (slot == CHEF_KING || slot == CHEF_SPONGE) {
         float frame = chef_frame(g,who);
         rig_sample(r,IDLE,now,bones);

@@ -1053,7 +1053,7 @@ static void resident_pose(const Game *g, const Art *art, int who, Rectangle box,
 {
     if (who == SPONGEBOB && g->day.leash.kind == LEASH_JELLY)
         draw_companion(g,art,box);
-    bool outside = g->day.work[who].phase == WORK_OUTSIDE;
+    bool outside = g->day.work[who].phase == WORK_OUTSIDE || parading(g,who);
     if (g->receiving[who].left) draw_receiving(g,art,who,box);
     else if (g->meals[who].left > 0) draw_meal(g,art,who,box);
     else if (g->celebration_left[who]) draw_celebration(g,art,who,box,WHITE);
@@ -1084,8 +1084,9 @@ static void foreman(const Game *g, const Art *art)
 {
     Rectangle box = stan_box(g);
     float z = zoom_scale(g->camera.zoom);
-    draw_shadow((Vector2){box.x+box.width*.5f,box.y+box.height},box.width,.47f,1);
-    if (hovering(g) && CheckCollisionPointRec(g->pointer,box) && g->drag_food < 0) {
+    float solid = 1-g->winter.faint;
+    draw_shadow((Vector2){box.x+box.width*.5f,box.y+box.height},box.width,.47f,solid);
+    if (hovering(g) && CheckCollisionPointRec(g->pointer,box) && g->drag_food < 0 && solid == 1) {
         const Shader *shader = silhouette_shader();
         if (shader) BeginShaderMode(*shader);
         for (int i = 0; i < 8; ++i) {
@@ -1096,7 +1097,7 @@ static void foreman(const Game *g, const Art *art)
         }
         if (shader) EndShaderMode();
     }
-    draw_stan(art,box,g->winter.left,WHITE);
+    draw_stan(art,box,g->winter.left,fade(WHITE,solid));
 }
 
 // Those who walk the street and aren't residents.
@@ -1112,9 +1113,9 @@ static void residents(const Game *game, const Art *art, float depth, bool drawn[
         float nearest = INFINITY;
         for (int i = 0; i < RESIDENT_COUNT; ++i) {
             if (drawn[i] || !day_present(&game->day,i) || game->day.visits[i] > 0 ||
-                game->walkers[i].sign_wait || day_away(&game->day,i)) continue;
+                game->walkers[i].sign_wait || (day_away(&game->day,i) && !heading_home(game,i))) continue;
             bool bubble = depth == FLT_MAX && game->encounters.kind == GIANT_BUBBLE && encounter_holds(game,i);
-            if (isfinite(depth) && !bubble && (!resident_available(game,i) || resident_foreground(game,i))) continue;
+            if (isfinite(depth) && !bubble && (!resident_outside(game,i) || resident_foreground(game,i))) continue;
             Vector2 pos = game->walkers[i].position;
             if (pos.x+pos.y < nearest) {
                 nearest = pos.x+pos.y;
@@ -1345,7 +1346,7 @@ static void mask_performers(const Game *g, const Art *art, float base)
     art->cast->masking = true;
     bool snag = net_mishap(g);
     for (int i = 0; i < RESIDENT_COUNT; ++i) {
-        if (!resident_available(g,i) || (snag && (i == PATRICK || i == SQUIDWARD))) continue;
+        if (!resident_outside(g,i) || (snag && (i == PATRICK || i == SQUIDWARD))) continue;
         Rectangle body = resident_box(g,i);
         if (encounter_napping(g,i)) draw_nap_body(g,art,body,true);
         else if (body.y+body.height > base || resident_foreground(g,i))
@@ -1849,7 +1850,7 @@ static bool walker_in_front(const Game *g, Vector2 point, float base)
         if (b.y+b.height > base && CheckCollisionPointRec(point,b)) return true;
     }
     for (int i = 0; i < RESIDENT_COUNT; ++i) {
-        if (!resident_available(g,i)) continue;
+        if (!resident_outside(g,i)) continue;
         Rectangle b = resident_box(g,i);
         if (resident_hit(g,i,b,point,0) && (resident_foreground(g,i) || b.y+b.height > base)) return true;
     }

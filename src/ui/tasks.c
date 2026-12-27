@@ -1033,7 +1033,7 @@ static void lunch_card(Ui *ui, RequestLine meal, int index, bool active)
                     (Vector2){x+71,454},25,served ? UI_KELP : UI_HONEY);
     }
     if (active && !served) {
-        const char *label = !stock ? "Find kitchen" : !here ? "Away" : TextFormat("Find %s",resident_names[who]);
+        const char *label = !stock ? "Find kitchen" : !here ? "Away" : TextFormat("Find %s",resident_mention(who));
         ui_bar_button(ui,UI_BLUE,(Rectangle){x-65,429,272,52},label,action,!stock || here);
     }
 }

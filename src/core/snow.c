@@ -73,7 +73,7 @@ static bool qualified(const FirstDay *day)
 
 bool snow_open(const FirstDay *day)
 {
-    return season_running(day) && day->season.id == SEASON_WINTER && qualified(day);
+    return season_running(day) && !day->season.closed && day->season.id == SEASON_WINTER && qualified(day);
 }
 
 const SnowGoal *snow_goal(const FirstDay *day)
@@ -162,6 +162,7 @@ void snow_winter(FirstDay *day, bool opening)
     if (!s->step) return;
     if (opening) {
         s->farewell = 0;
+        s->fight_pause = 0;
         if (s->owed) give_trees(day);
         return;
     }
@@ -416,6 +417,7 @@ bool snow_fort_collect(FirstDay *day, Payout *paid)
 static bool available(const FirstDay *day, int who)
 {
     return day_present(day,who) && day->work[who].phase == WORK_IDLE && !season_task(day,who) &&
+           !(who == SQUIDWARD && day->tuxedo.phase) &&
            !(who == PATRICK && day->builder) && !(who == PLANKTON && day->lab_ticks > 0) &&
            !(who == SPONGEBOB && (day->leash.ticks || day_sparring(day))) && !beach_busy(day,who) &&
            !outing_busy(day,who) && !school_busy(day,who) && !tiki_busy(day,who) && !lagoon_busy(day,who);

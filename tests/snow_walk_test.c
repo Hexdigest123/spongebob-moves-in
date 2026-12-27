@@ -228,7 +228,7 @@ static void wars(void)
     active(4);
     CHECK(snow_busy(&g,KRABS) && snow_busy(&g,SANDY));
     int until = snow_hand(d,SPONGEBOB)->ticks;
-    day_production_step(d,until-1,false);
+    season_run(d,until-1);
     advance(4);
     CHECK(snow_hand(d,SPONGEBOB)->travel == SNOW_TRAVEL-3);
     for (int i = 0; i < 4; ++i) CHECK(!snow_busy(&g,cast[i]));
@@ -448,7 +448,7 @@ static void interrupted_pair(void)
     play(180);
     CHECK(snow_busy(&g,SPONGEBOB) && snow_busy(&g,PATRICK));
     CHECK(g.walkers[PATRICK].cell.x != old.x || g.walkers[PATRICK].cell.y != old.y);
-    day_production_step(d,d->snow.fight_ticks-1,true);
+    season_run(d,d->snow.fight_ticks-1);
     advance(3);
     CHECK(!snow_busy(&g,PATRICK) && !snow_busy(&g,SPONGEBOB));
     CHECK(snow_claim(d,PATRICK,NULL) && !snow_claim(d,PATRICK,NULL));

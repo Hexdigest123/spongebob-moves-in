@@ -53,6 +53,7 @@ static const char *guest_blocker(const Game *g, int who)
     if (lagoon_busy(d,who)) return "At Goo Lagoon";
     if (outing_busy(d,who)) return outing_defs[d->outing.kind].name;
     if (school_busy(d,who)) return d->school.kind == FIELD_TRIP ? "On a field trip" : "With Mrs. Puff";
+    if (season_task(d,who)) return season_busy(g,who);
     if (who == SPONGEBOB) {
         int trip = day_trip(d,who);
         if (trip >= 0) return d->trips[trip].ticks ? "Jellyfishing" : "Collect his catch";
@@ -62,6 +63,8 @@ static const char *guest_blocker(const Game *g, int who)
         if (day_working(d,who)) return "Jellyfish Dance";
     } else {
         if (g->clarinet_left) return "Playing clarinet";
+        if (day_tuxedo_running(d)) return "Looking for his tuxedo";
+        if (d->tuxedo.phase == WORK_READY) return "Collect his tuxedo";
         if (d->work[who].phase == WORK_READY) return "Collect parade reward";
         if (day_working(d,who)) return "Clarinet parade";
     }

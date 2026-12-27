@@ -4,6 +4,7 @@
 #include "game.h"
 
 void editor_action(Game *game, Action action);
+bool editor_expire_season_preview(Game *game);
 void editor_save_failed(Game *game, bool switching);
 void editor_cake(Game *game, const Art *art, ActionType action);
 void destination_open(Game *g, int map);
@@ -12,7 +13,10 @@ void destination_camera(Game *g, Vector2 delta, int zoom, Vector2 anchor);
 void story_action(Game *game, Action action);
 int story_stage(const FirstDay *day);
 void story_milestone(Game *g, int before);
+void story_place_season(Game *g); // Pick a spot for the event's building.
+void story_show(Game *g, int index);
 void story_finds_step(Game *g, int ticks);
+void story_outfits(Game *g); // Once per live step, after the other cues.
 void story_build_step(Game *g, int ticks);
 void story_build_feedback(Game *g, uint64_t completed, LevelProgress progress, int before);
 void story_talk(Game *g, int scene);

@@ -20,6 +20,7 @@ static const char *unavailable(const Game *g)
         if (d->work[who].phase == WORK_READY) return TextFormat("Claim %s's reward",resident_names[who]);
         int trip = day_trip(d,who);
         if (trip >= 0 && !d->trips[trip].ticks) return "Collect the catch first";
+        if (season_task(d,who)) return TextFormat("%s: %s",resident_names[who],season_busy(g,who));
         if (!ui_activity_available(g,who))
             return TextFormat("%s is %s",resident_names[who],enjoying_meal(g,who) ? "eating" :
                               g->receiving[who].left ? "enjoying a gift" :
