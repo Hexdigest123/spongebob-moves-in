@@ -3,8 +3,10 @@
  * depth in separate transparent cells, then place each cell in the normal
  * street draw order. A character's depth never leaks onto another one. */
 #include "game.h"
+#include "core/season.h"
 #include "render/carnival.h"
 #include "render/hunt.h"
+#include "render/love_bot.inc"
 #include "render/rides.h"
 
 #include <math.h>
@@ -164,7 +166,7 @@ bool cast_init(Cast *cast)
         if (i == OFFICER_TALL)
             ok = ok && r->clips[ACTION].count && r->clips[SPECIAL].count && rig_joint(r,"BN_HEAD") >= 0;
         if (is_bot(i))
-            ok = ok && rig_joint(r,"BN_BODY") >= 0 && r->clips[BOT_DANCE].count &&
+            ok = ok && love_sockets(r) && r->clips[BOT_DANCE].count &&
                  r->clips[BOT_SHORT].count && r->clips[BOT_FALL].count &&
                  r->clips[BOT_EAT].count && r->clips[BOT_CHEER].count;
         if (i == LARRY || i == SANDY)
@@ -983,22 +985,60 @@ static void present_gift(Texture2D tex, GiftProp p, float x, float y)
     rlSetTexture(0);
 }
 
-static void triangles(const RigData *r, const Vector3 *points, int first, int end,
-                      Texture2D texture, bool red)
+static void mesh(const RigVertex *vertices, const uint16_t *indices, int n,
+                 const Vector3 *points, Texture2D texture, bool red)
 {
-    int n = (end-first)*3;
     rlCheckRenderBatchLimit(n);
     rlSetTexture(texture.id);
     rlBegin(RL_TRIANGLES);
     rlColor4ub(red ? 0 : 255,255,255,255);
-    for (int i = 3*first; i < 3*end; ++i) {
-        int j = r->indices[i];
-        const RigVertex *v = &r->points[j];
+    for (int i = 0; i < n; ++i) {
+        int j = indices[i];
+        const RigVertex *v = &vertices[j];
         rlTexCoord2f(v->uv[0],v->uv[1]);
         rlVertex3f(points[j].x,points[j].y,points[j].z);
     }
     rlEnd();
     rlSetTexture(0);
+}
+
+static void triangles(const RigData *r, const Vector3 *points, int first, int end,
+                      Texture2D texture, bool red)
+{
+    mesh(r->points,r->indices+3*first,3*(end-first),points,texture,red);
+}
+
+// Scene 3112 starts as soon as the Workshop upgrade is collected. Its
+// prerequisites still apply after the last LoveBytes goal has gone away.
+static bool love_bots(const Game *g)
+{
+    enum { UPGRADE = 4, SPREAD = 5 };
+    const FirstDay *day = &g->day;
+    const Season *s = &day->season;
+    if (g->mode != STORY || s->id != SEASON_CARNIVAL || !s->placed || s->goal < SPREAD ||
+        g->local_date < s->opened || !season_days_left(day,g->local_date)) return false;
+    const SeasonDef *def = season_def(day);
+    if (s->goal > def->goal_count || s->count < def->goals[UPGRADE-1].amount ||
+        !day_present(day,def->resident)) return false;
+    const SeasonGoal *upgrade = &def->goals[UPGRADE];
+    // A skippable upgrade wouldn't establish that the job actually happened.
+    if (!upgrade->waits || !day_built(day,upgrade->building-1)) return false;
+    for (int i = 0; i < RESIDENT_COUNT; ++i)
+        if ((upgrade->cast & CAST(i)) && !day_present(day,i)) return false;
+    return true;
+}
+
+Texture2D activity_portrait(const Game *g, const Art *art, int who)
+{
+    return is_bot(who) && love_bots(g) ? art->love_bots[who-BOT_RED] : art->people[who];
+}
+
+static Vector3 stage_point(Vector3 p, float x, float y, float scale, float width, float floor,
+                           float slope, int who)
+{
+    float u = fminf(1,fmaxf(0,who == PLANKTON ? 1-2*p.y : (2.2f-p.y)*.55f));
+    p.y += slope*p.x*u*u*(3-2*u);
+    return (Vector3){x+scale*SS*width*p.x,y-scale*SS*(p.y-floor),-.5f+.09f*p.z};
 }
 
 // SpongeBob's head shares the body plane. The padded crown is painted at
@@ -1320,9 +1360,7 @@ static void render_slot(const Art *art, const Game *g, int slot)
             p.x = mix(m->m[0][3]-1.5f*m->m[0][2],p.x,.84f);
             p.y = mix(m->m[1][3]-1.5f*m->m[1][2],p.y,.84f);
         }
-        float u = fminf(1,fmaxf(0,who == PLANKTON ? 1-2*p.y : (2.2f-p.y)*.55f));
-        p.y += slope*p.x*u*u*(3-2*u);
-        points[i] = (Vector3){x+scale*SS*width*p.x,y-scale*SS*(p.y-floor),-.5f+.09f*p.z};
+        points[i] = stage_point(p,x,y,scale,width,floor,slope,who);
     }
     if (carrying && who == JUDY) cradle(r,points,pose,x,y,who,fin,25);
     if (receiving && fins[who]) {
@@ -1458,6 +1496,15 @@ static void render_slot(const Art *art, const Game *g, int slot)
     } else cast->anchor[slot] = (Vector2){scale*joint.x,y/SS-(cell/COLS*CELL+BASE)-scale*(joint.y-floor)};
     Texture2D skin = slot == ALLOWANCE_PEARL ? cast->pearl_reverse : cast->skin[who];
     triangles(r,points,0,r->body_triangles,skin,false);
+    // Share the final pose, sink correction and depth buffer, independently
+    // of the timed effects. Karen's prototype only borrows the ordinary rig.
+    if (is_bot(who) && (slot == who || g->panel == WORK_PANEL) && love_bots(g)) {
+        enum { PARTS = sizeof love_points/sizeof *love_points };
+        Vector3 parts[PARTS];
+        for (int i = 0; i < PARTS; ++i)
+            parts[i] = stage_point(vertex(love_points+i,pose),x,y,scale,width,floor,slope,who);
+        mesh(love_points,love_indices,sizeof love_indices/sizeof *love_indices,parts,cast->drum,false);
+    }
     if (who == GENE) {
         CriticPose notes = critic_pose(g,slot);
         Vector3 grip = points[GENE_FAR_FIN];

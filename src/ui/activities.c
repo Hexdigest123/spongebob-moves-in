@@ -222,7 +222,7 @@ static void sparkle(Vector2 p, float r, Color tint)
 // face instead of shrinking the whole standing figure to a few pixels.
 static void reward_portrait(const Ui *ui, int who, Vector2 p, float r, Color tint)
 {
-    Texture2D t = ui->art->people[who];
+    Texture2D t = activity_portrait(ui->game,ui->art,who);
     if (!t.width || !t.height) return;
     Rectangle src = {0,0,t.width,t.height};
     if (t.height > t.width) {
@@ -326,7 +326,7 @@ static void timer_at(Ui *ui, Rectangle box, Action act, int ticks, int total)
     else if (act.type == ACT_ALLOWANCE) ui_image(ui,ui->art->people[PEARL],around(portrait,34*scale,34*scale),WHITE,false);
     else {
         int who = act.type == ACT_SCHOOL_PANEL ? PUFF : act.value;
-        Texture2D person = ui->art->people[who];
+        Texture2D person = activity_portrait(ui->game,ui->art,who);
         DrawTexturePro(person,(Rectangle){0,0,person.width,person.height},
                        around(portrait,(who == BILL ? 13 : who == SQUILLIAM ? 16 :
                                         who == GENE || is_household(who) ? 18 : 29)*scale,36*scale),
@@ -467,7 +467,7 @@ static Texture2D choice_icon(const Ui *ui, Action act)
     if (act.type == ACT_KAREN || act.type == ACT_LAB_PANEL) return art->ui[UI_KAREN];
     if (act.type == ACT_WORKSHOP) return art->objects[WORKSHOP];
     if (act.type == ACT_POLICE) return art->objects[POLICE_STATION];
-    if (is_bot(act.value) || is_officer(act.value)) return art->people[act.value];
+    if (is_bot(act.value) || is_officer(act.value)) return activity_portrait(ui->game,art,act.value);
     switch (act.value) {
     case KRABS: return art->ui[UI_COINS];
     case SPONGEBOB: return art->ui[UI_JELLY];

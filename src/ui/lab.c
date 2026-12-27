@@ -138,7 +138,7 @@ static void robot_card(Ui *ui, int who, float x)
         DrawRectangleRoundedLinesEx(card,.17f,12,3,trim);
         DrawCircleV((Vector2){x,285},66,trim);
         DrawCircleV((Vector2){x,285},62,UI_CREAM);
-        ui_image(ui,ui->art->people[who],(Rectangle){x-55,230,110,110},WHITE,true);
+        ui_image(ui,activity_portrait(g,ui->art,who),(Rectangle){x-55,230,110,110},WHITE,true);
         caption(ui,resident_names[who],x,374,244,30,UI_CREAM);
         int cooldown = day_work_cooldown(d,who,false);
         int speed = g->fast ? 20 : 1;

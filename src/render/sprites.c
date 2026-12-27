@@ -141,6 +141,12 @@ static const char *const crop_paths[FOOD_COUNT][3] = {
     [POTATO] = {"shared/frames/debrisdeco/Potato_Seeded.png", "shared/frames/debrisdeco/Potato_HalfGrown.png", "shared/frames/debrisdeco/Potato_FullGrown.png"},
 };
 
+static const char *const love_paths[] = {
+    [BOT_RED-BOT_RED] = "characters/toasterbot-red/obb/portraits/Portrait_RobotMinion_red_Valentines.png",
+    [BOT_GREEN-BOT_RED] = "characters/toasterbot-green/obb/portraits/Portrait_RobotMinion_green_Valentines.png",
+    [BOT_BLUE-BOT_RED] = "characters/toasterbot-blue/obb/portraits/Portrait_RobotMinion_blue_Valentines.png"
+};
+
 static const char *const people_paths[RESIDENT_COUNT] = {
     [KRABS] = "characters/mr-krabs/obb/portraits/Portrait_MrKrabs.png",
     [SPONGEBOB] = "characters/spongebob/obb/portraits/Portrait_SpongeBob.png",
@@ -833,6 +839,8 @@ bool art_load(Art *art)
         load_texture(&art->food[i], NULL, food_paths[i], false, &report);
     for (int i = 0; i < RESIDENT_COUNT; ++i)
         load_texture(&art->people[i], NULL, people_paths[i], false, &report);
+    for (int i = 0; i <= BOT_BLUE-BOT_RED; ++i)
+        load_texture(&art->love_bots[i],NULL,love_paths[i],false,&report);
     load_expressions(art,&report);
     load_cast(art,&report);
     load_carnival(art,&report);
@@ -973,6 +981,7 @@ void art_unload(Art *art)
         art->masks[k] = (Image){ 0 };
     }
     for (int i = 0; i < UI_COUNT; i++) free_texture(&art->ui[i]);
+    for (int i = 0; i <= BOT_BLUE-BOT_RED; ++i) free_texture(&art->love_bots[i]);
     for (int i = 0; i < FOOD_COUNT; ++i) free_texture(&art->food[i]);
     for (int i = 0; i < RESIDENT_COUNT; ++i) {
         for (int j = 0; j < FACE_COUNT-1; ++j) {

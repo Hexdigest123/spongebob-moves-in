@@ -564,6 +564,7 @@ static inline float allowance_frame(const Game *g)
 }
 void rig_receive(const RigData *rig, RigMatrix *pose, int who, float frame, bool perfume);
 void pose_actors(const Game *g, const Art *art);
+Texture2D activity_portrait(const Game *g, const Art *art, int who);
 void draw_actor(const Art *art, int slot, Rectangle box, bool left, Color tint);
 void draw_actor_layer(const Art *art, int slot, Rectangle box, bool left, Color tint);
 Vector2 actor_anchor(const Art *art, int who, Rectangle box, bool left);
