@@ -4,6 +4,7 @@ Keep the original roof, pipework and window art. Replace the entrance and
 front steps in source coordinates, then turn the building around. The light
 blue house has its own full drawing in assets/desktop/civilian-house-rear.svg.
 Residents with a house of their own are listed separately from the civilian styles.
+Kevin's stand is an open yard and gets a taller picture than its front.
 """
 import argparse
 from base64 import b64encode
@@ -260,6 +261,111 @@ def bill(image):
         (233, 337, 300, 370), left=151)
 
 
+def kevin(image):
+    # An open yard, so turning it around moves everything to the other side.
+    # The row of tall posts turns onto itself. Posts, rails, ropes, crate, net
+    # rings and jellyfish are the front's own; only what it hides is drawn, in
+    # its colors. Nothing is written on this side: facing 3 is its mirror image.
+    # The tall posts now stand at the back and need 84 more pixels at the top.
+    w, h = image.size
+    art = BytesIO()
+    image.resize((w*2, h*2), Image.Resampling.LANCZOS).save(art, "PNG")
+    cuts = {
+        "start": "M.2 179.4C.2 174.6 4 172.4 8 174.4L112.5 226.6V239.3L73 219.6V217.4L58.5 210.2V212.3L8 187C4 185.2 .2 183.6 .2 179.4Z",
+        "length": "M17 178.9L107 223.9V236.6L73 219.6V217.4L58.5 210.2V212.3L17 191.5Z",
+        "end": "M197 268.9L264 302.4Q271.4 306.2 271.2 310.9Q270.6 316.6 265 315.2L197 281.7Z",
+        "leg": "M59.9 206L71.5 212V250.5Q71.5 254.5 65.7 254.5T59.9 250.5Z",
+        "far-leg": "M73.1 142L84.7 136V181Q84.7 185 78.9 185T73.1 181Z",
+        "stump": "M476.4 205H487.5V242Q487.5 248 481.9 248T476.4 242Z",
+        "post-2": "M353.4 131.5Q353.4 125 358.9 125T364.5 131.5V304Q364.5 309.5 358.9 309.5T353.4 304Z",
+        "post-3": "M476.4 70Q476.4 63.5 481.9 63.5T487.5 70V242Q487.5 248 481.9 248T476.4 242Z",
+        "post-4": "M565.9 60Q565.9 53.4 571.5 53.4T577 60V198Q577 204 571.5 204T565.9 198V117H567.6V100H565.9Z",
+        "joint": "M565.9 172H577V196H565.9Z",
+        "string": "M262.3 239.5H274.6V241L352.8 198H366.9V209.2H355.3V216H353.4V257H330L318 268H300L291 281H285L274 251.2H262.3Z",
+        "ties": """M352.6 137.6L364 137L377 143.4V148.4L366 146.6H352.6ZM352.6 225.5H362L373.5 209.5L377.2 209V214.6L366 231V236H352.6Z
+            M488.2 78.6V89H480L468.5 100.3L464 97.7L475 84V78.6ZM464 162.5L475.8 167.5L489.4 166V172L488.5 178.2H475.8V174.5L464.5 168.5Z""",
+        "crate": "M214.3 155L275 125V164.6L214.3 194.4Z",
+        "net-1": "M175.5 55.5a13.8 20.6 0 1 1 27.6 0a13.8 20.6 0 1 1 -27.6 0ZM184.6 72H194.2V131H184.6ZM181.7 133.5a7.8 5 0 1 1 15.6 0a7.8 5 0 1 1 -15.6 0Z",
+        "net-2": "M221.3 43.8a13.2 20.8 0 1 1 26.4 0a13.2 20.8 0 1 1 -26.4 0ZM229.3 60H238.8V110H229.3ZM226.2 111.8a7.8 5 0 1 1 15.6 0a7.8 5 0 1 1 -15.6 0Z",
+        "net-3": "M202.2 94.5a13 20.8 0 1 1 26 0a13 20.8 0 1 1 -26 0ZM211.2 110H219.8V145H211.2ZM207.7 146.8a7.8 5 0 1 1 15.6 0a7.8 5 0 1 1 -15.6 0Z",
+        "net-4": "M247.3 72.3a13 20.8 0 1 1 26 0a13 20.8 0 1 1 -26 0ZM255.3 88H263.8V122H255.3ZM251.7 124.3a7.8 5 0 1 1 15.6 0a7.8 5 0 1 1 -15.6 0Z",
+        "jelly": "M286 58H292.1V50C292.1 36.9 303.7 26.3 318 26.3S343.9 36.9 343.9 50V58H347V114H286Z",
+    }
+    cutouts = "".join(f'''<clipPath id="{name}-cut"><path d="{path}"/></clipPath>
+        <g id="{name}"><use href="#front" clip-path="url(#{name}-cut)"/></g>''' for name, path in cuts.items())
+    svg = f'''<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h+84}"
+        stroke-linecap="round" stroke-linejoin="round"><defs>
+        <image id="front" width="{w}" height="{h}" href="data:image/png;base64,{b64encode(art.getvalue()).decode()}"/>{cutouts}
+        <clipPath id="corner"><path d="M300 -84H571V354H300Z"/></clipPath>
+        <clipPath id="near"><path d="M0 0H307.5V400H0Z"/></clipPath>
+        <path id="mend" d="M58.5 210.7L73 218" stroke="#333311" stroke-width="1.9" stroke-linecap="butt"/>
+        <g id="piece"><use href="#length"/><use href="#mend"/></g>
+        <g id="rail"><use href="#start"/><use href="#mend"/><use href="#piece" transform="translate(90 45)"/></g>
+        <g id="long"><use href="#rail"/><use href="#piece" transform="translate(180 90)"/><use href="#piece" transform="translate(270 135)"/></g>
+        <g id="tall"><use href="#post-4"/><use href="#joint" transform="translate(0 -25)"/><use href="#joint" transform="translate(0 -74)"/></g>
+        <g id="print"><path d="M-8 .6A8 8 0 0 1 8 0L7.3 12.4L-2.8 16.2L-6 8Z" fill="#cceeff"/>
+            <circle r="5.6" fill="#d9c8dd"/><path d="M-3 5L-2 12M1 5L1.5 11M4 4L5 9.5" stroke="#d9c8dd" stroke-width="2"/></g>
+        <g id="pennants"><use href="#string"/><use href="#print" transform="translate(287 250.5)"/>
+            <use href="#print" transform="translate(314 236)"/><use href="#print" transform="translate(341.5 222.5)"/></g>
+        <g id="bag" fill="none"><path d="M7 -14C14 -8 18.8 8 18.8 25C18.8 34 15.4 39 10 39C4.5 39 .5 33.5 -2.5 27C-4 23 -5 20 -4 17C2 17 7 10 8.4 0C8.8 -5 8.4 -10 7 -14Z"
+                fill="#221100" stroke="#332211" stroke-width="2"/>
+            <path d="M10 -6C14.6 2 16.6 12 16.6 25C16.6 32.6 14.2 36.8 10 36.8C5.6 36.8 2 32 -.6 26" stroke="#eeddaa" stroke-width="2.2"/>
+            <path d="M8.6 5Q12 7 15.4 6M3 15.4Q10 18 16.6 15M-1.6 24.6Q8 29 16.8 25M4.6 13C5 22 7 30 10 36M10 3C10.6 14 12 26 12.6 35"
+                stroke="#eeddaa" stroke-width="1.5"/></g>
+        <g id="tube"><path d="M449.4 133.9L441.4 129.4L413.4 141.4Q410 144.5 411.9 148.5L413.5 156.5Q416 161.5 426.4 157.4L449.4 139.4Z"
+                fill="#bbaa99" stroke="#7788cc" stroke-width="5"/>
+            <path d="M449.4 133.9L426.4 151.9Q419 155.6 414 151V156.5Q417 161.5 426.4 157.4L449.4 139.4Z" fill="#bbaa99"/>
+            <path d="M449.4 133.9L441.4 129.4L413.4 141.4Q409.5 145.5 413.5 150.5Q419 155.6 426.4 151.9Z" fill="#eeeeee"/>
+            <path d="M441.4 129.4L449.4 133.9V139.4" fill="none" stroke="#ffffff" stroke-width="1.6"/>
+            <ellipse cx="413.6" cy="153.8" rx="5.6" ry="5.2" fill="#223333"/><ellipse cx="412.8" cy="153.4" rx="3" ry="2.8" fill="#111111"/></g>
+    </defs><g transform="translate(0 84)">
+    <use href="#leg" transform="translate(316 -146.5)"/><use href="#leg" transform="translate(383 -113)"/><use href="#leg" transform="translate(446 -81)"/>
+    <g clip-path="url(#corner)"><use href="#long" transform="translate(303.5 -152.5)"/></g>
+    <g transform="translate(-263 -132.5)">
+        <path d="M371.5 142.4L463 91.4Q470 89 470.6 93.5V166.4L377.5 214.6Q370.4 217.4 370 213V145Z" fill="#221166" stroke="#110055" stroke-width="1.8"/>
+        <path d="M373 144L463 93.8Q468.6 91.6 469 95.5L373.6 148.6Z" fill="#4422bb"/>
+        <path d="M374.5 153.5L465 104V161.6L376 207.5Z" fill="none" stroke="#331188" stroke-width="1.5"/>
+        <path d="M373 149L399 141.5L375 153ZM374 156L379.5 170L372.6 160ZM468 98L450 110.5L466.4 103ZM467 107L461.5 124L465 107Z
+            M374 207L375.6 193L371.8 203ZM377 211.4L390 201L377 206ZM467 161L455 153L466 164.6ZM464 168.6L445 173.5L462 165.6Z" fill="#4422bb"/>
+        <use href="#tall" transform="translate(-302.5 150)"/><use href="#post-2"/><use href="#post-3"/><use href="#tall"/>
+        <use href="#pennants"/><use href="#pennants" transform="translate(213 -106.5)"/><use href="#ties"/>
+    </g>
+    <path d="M379.6 134V172.4L403 184H406V148Z" fill="#bb6633" stroke="#883311" stroke-width="2"/>
+    <path d="M388 139V177M397 143V181" stroke="#883311" stroke-width="1.6"/>
+    <path d="M379.6 188V223L425.4 246.5L457.4 230.5V190L425.4 206Z" fill="#ff7744" stroke="#883311" stroke-width="2.4"/>
+    <path d="M379.6 188V223L425.4 246V206Z" fill="#bb6633"/>
+    <path d="M390 200V227M402 206V233.6M414 212V239.6" stroke="#883311" stroke-width="1.8"/>
+    <path d="M426.6 212V244.6M438.5 206V239M455.4 198V230" stroke="#ff9966" stroke-width="2.4"/>
+    <path d="M447.5 202V234.4" stroke="#bb5533" stroke-width="3"/>
+    <path d="M417.4 111L459.4 132V197L425.4 214L377.4 190V185L405.4 171V150L377.4 136V131Z" fill="#221166" stroke="#112222" stroke-width="4"/>
+    <path d="M417.4 111L459.4 132V192L425.4 209L377.4 185L405.4 171V145L377.4 131Z" fill="#4422bb"/>
+    <path d="M378.6 131.6L404.6 144.6M378.6 185L425.4 208.4L458.4 191.9" fill="none" stroke="#7755ff" stroke-width="2"/>
+    <use href="#tube" transform="translate(-23.5 -19)"/><use href="#tube"/><use href="#tube" transform="translate(2.5 32)"/>
+    <g transform="translate(134.5 90)">
+        <path d="M175 138L215 157V192.8L175 173.6Z" fill="#2288cc"/>
+        <path d="M175 151.5L213 170.5M187 146V157" fill="none" stroke="#004499" stroke-width="2"/>
+        <path d="M175 139V173.8L213.4 193" fill="none" stroke="#003366" stroke-width="2.6"/>
+        <path d="M213.9 158V192" stroke="#004488" stroke-width="1.8"/>
+        <path d="M179.5 147h2v2h-2ZM179.5 157h2v2h-2ZM179.5 170.5h2v2h-2ZM209.5 163.5h2v2h-2ZM209.5 171.8h2v2h-2ZM209.5 187h2v2h-2Z" fill="#004499"/>
+        <use href="#crate"/>
+        <path d="M173 134.5L234 104.3L276.4 124.4V130L213.5 160.4L173 140Z" fill="#221166" stroke="#112222" stroke-width="3.4"/>
+        <path d="M173 134.5L234 104.3L276.4 124.4L213.5 155.4Z" fill="#4422bb"/>
+        <path d="M174 134.8L213.5 154.7L275.4 124.6" fill="none" stroke="#7755ff" stroke-width="2"/>
+        <use href="#net-3" transform="matrix(-1 0 0 1 449.5 -35)"/><use href="#bag" transform="translate(234.5 59.5)"/>
+        <use href="#net-1" transform="matrix(-1 0 0 1 448.5 -9.5)"/><use href="#bag" transform="translate(259.2 46)"/>
+        <use href="#net-4" transform="matrix(-1 0 0 1 449 9)"/><use href="#bag" transform="translate(188.7 81.3)"/>
+        <use href="#net-2" transform="matrix(-1 0 0 1 449.5 35)"/><use href="#bag" transform="translate(215 78.8)"/>
+    </g>
+    <use href="#jelly" transform="translate(-153 105.5)"/><use href="#jelly" transform="translate(-59 123.5)"/><use href="#jelly" transform="translate(-114 150.5)"/>
+    <use href="#leg" transform="translate(14.5 4.5)"/><use href="#leg" transform="translate(81.5 38)"/><use href="#leg" transform="translate(145 69.5)"/>
+    <use href="#stump" transform="translate(87.5 -45)"/><use href="#far-leg" transform="translate(419.5 53.5)"/><use href="#far-leg" transform="translate(352.5 87)"/>
+    <use href="#far-leg" transform="translate(285.5 120.5)"/><use href="#far-leg" transform="translate(231.5 147.5)"/><use href="#stump" transform="translate(-210.5 106)"/>
+    <g transform="matrix(-1 0 0 1 576 -20.5)" clip-path="url(#near)"><use href="#long"/></g>
+    <g transform="translate(2.5 -1)"><use href="#rail"/><use href="#end"/></g>
+    </g></svg>'''
+    return Image.open(BytesIO(subprocess.check_output(["rsvg-convert", "-z", "2"], input=svg.encode())))
+
+
 STYLES = {
     "tower": ("1_Green", tower),
     "bend": ("4_Orange", bend),
@@ -272,13 +378,22 @@ RESIDENTS = {
     "tommy": ("5_Yellow", tommy),
     "bill": ("2_Green", bill),
 }
+# Not a fish house: the front's own file, under characters.
+STANDS = {
+    "kevin": ("kevin/frames/building/JellySpottersStand.png", kevin),
+}
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("houses", nargs="*", default=[*STYLES, *RESIDENTS])
+    parser.add_argument("houses", nargs="*", default=[*STYLES, *RESIDENTS, *STANDS])
     for house in parser.parse_args().houses:
-        source, rear = STYLES.get(house) or RESIDENTS[house]
-        name = f"civilian-{house}" if house in STYLES else f"{house}-house"
-        with Image.open(FRONTS / f"FishHouse{source}.png") as front:
+        if house in STANDS:
+            source, rear = STANDS[house]
+            source, name = ASSETS / "moves-in/characters" / source, f"{house}-stand"
+        else:
+            source, rear = STYLES.get(house) or RESIDENTS[house]
+            source = FRONTS / f"FishHouse{source}.png"
+            name = f"civilian-{house}" if house in STYLES else f"{house}-house"
+        with Image.open(source) as front:
             rear(front.convert("RGBA")).save(ASSETS / f"desktop/{name}-rear.png")
