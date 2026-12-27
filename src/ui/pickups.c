@@ -777,7 +777,7 @@ static void gather_markers(Layout *layout, const Ui *ui)
     Rectangle tray = tray_box(); // The Gifts button is three units wider on each side.
     layout->reserved[layout->occupied++] = (Rectangle){tray.x-3,tray.y,tray.width+6,tray.height};
     layout->reserved[layout->occupied++] = (Rectangle){1117-view.x,561-view.y,126,126}; // Build
-    if (season_running(&g->day)) layout->reserved[layout->occupied++] = season_button_box();
+    if (season_running(&g->day) || snow_pay_waiting(&g->day)) layout->reserved[layout->occupied++] = season_button_box();
     if (g->discovery_ticks > 0) {
         layout->discovery = layout->occupied;
         layout->reserved[layout->occupied++] = discovery_box(false);
@@ -893,6 +893,15 @@ static void gather_markers(Layout *layout, const Ui *ui)
         Vector2 base = cell_screen(g->camera,o.x,o.y), top = {base.x,base.y-56*z};
         if (visible_column(view,base,top.y))
             add_marker(layout,top,(Vector2){top.x,top.y-r-15},ACT_SEASON_LAUNCH,0,-1);
+    }
+
+    int fort = !g->day.snow.rent ? snow_fort_index(&g->day,&g->town) : -1;
+    if (fort >= 0 && fort != g->moving) {
+        Object o = g->town.objects[fort];
+        Vector2 base = cell_screen(g->camera,o.x+.5f,o.y+.5f);
+        Vector2 top = {base.x,object_box(g,ui->art,o,0).y};
+        if (visible_column(view,base,top.y))
+            add_marker(layout,top,(Vector2){top.x,top.y-r-15},ACT_FORT_RENT,0,-1);
     }
 
     // Let ripe trees spread around existing jobs without moving those targets.

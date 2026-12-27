@@ -2,6 +2,7 @@
 #include "core/city_internal.h"
 #include "core/day_codec.h"
 #include "core/elapsed.h"
+#include "core/outfits.h"
 #include "core/prizes.h"
 #include "core/season.h"
 #include "core/snow.h"
@@ -217,14 +218,20 @@ static void war(bool second)
     }
 }
 
-static void story(void)
+static void story(int free_slots)
 {
     settle();
+    for (int i = free_slots; i < PRIZE_LIMIT; ++i) CHECK(prize_win(&day,HOLIDAY_TREE));
     int coins = day.kitchen.coins, xp = day.kitchen.xp;
     for (int i = 1; i <= SNOW_STEPS; ++i) {
         CHECK(snow_goal(&day)->quest == quests[i]);
         CHECK(!snow_task_open(&day,snow_goal(&day)->tasks[0]));
         tell(quests[i]);
+        if ((i == 4 && !free_slots) || (i == 8 && free_slots < 2)) {
+            CHECK(day.snow.step == i+1 && day.snow.owed == (i == 4 ? 1 : free_slots ? 2 : 3));
+            CHECK(!prize_count(&day,i == 4 ? PINK_CORAL_TREE : SILVER_TREE));
+            continue;
+        }
         CHECK(day.snow.step == i && snow_fights_open(&day) == (i >= 4));
         stages[i] = day;
         interrupt();
@@ -267,6 +274,10 @@ static void story(void)
         reload();
     }
     tell(3839);
+    CHECK(day.kitchen.coins-coins == 1750 && day.kitchen.xp-xp == 889);
+    CHECK(day.snow.owed == (!free_slots ? 3 : free_slots == 1 ? 2 : 0));
+    CHECK(prize_count(&day,PINK_CORAL_TREE) == (free_slots >= 1));
+    CHECK(prize_count(&day,SILVER_TREE) == (free_slots >= 2));
     CHECK(day.kitchen.coins == coins+18*25+23*50+120+2*15);
     CHECK(day.kitchen.xp == xp+18*25+23*11+60+84+30+2*6);
     CHECK(!snow_goal(&day) && !snow_dialogue(&day));
@@ -453,6 +464,45 @@ static void beside_winter(void)
     CHECK(prize_index(&day,&town,0) == fort && town.light_mode[town.count-1] == 4);
 }
 
+static uint32_t get32(const uint8_t *p)
+{
+    return p[0] | (uint32_t)p[1]<<8 | (uint32_t)p[2]<<16 | (uint32_t)p[3]<<24;
+}
+
+// One town, six optional parts, two different clocks and no free prize slots.
+static void combined_parts(void)
+{
+    resume(10);
+    Object cinema = room(CINEMA);
+    day.lots[CINEMA_LOT] = (Cell){cinema.x,cinema.y};
+    CHECK(day_welcome_gene(&day) && day_critic_start(&day));
+    CHECK(outfit_earn(&day,OUTFIT_TREE));
+    CHECK(outfit_wear(&day,PATRICK,OUTFIT_TREE));
+    while (prize_count(&day,-1) < PRIZE_LIMIT) CHECK(prize_win(&day,HOLIDAY_TREE));
+    CHECK(day_tuxedo_start(&day) && day_work_enter(&day,SQUIDWARD));
+    season_told(&day);
+    CHECK(season_task_start(&day,season_goal(&day)->tasks[0]-1));
+    start(4);
+    start(6);
+    int attic = day_job(&day,SPONGEBOB).ticks;
+    day_advance(&day,1,true);
+    static uint8_t bytes[DAY_SAVE_BYTES];
+    size_t size = day_encode(&day,bytes);
+    CHECK(size && !memcmp(bytes,"BBF1",4));
+    static const char *const tags[] = {"OUTF","TUXE","CRIT","PRIZ","SEAS","SNOW"};
+    size_t image = get32(bytes+4), pos = 12+image;
+    CHECK(pos < size && get32(bytes+pos-4) == 6);
+    for (int i = 0; i < 6; ++i) {
+        CHECK(pos+8 <= size && !memcmp(bytes+pos,tags[i],4));
+        pos += 8+get32(bytes+pos+4);
+    }
+    CHECK(pos+4 == size && size-image <= 8152);
+    reload();
+    CHECK(day_job(&day,GENE).phase == WORK_GOING && day.tuxedo.ticks == TUXEDO_TICKS-20);
+    CHECK(day_job(&day,SPONGEBOB).ticks == attic-1 && outfit_worn(&day,PATRICK) == OUTFIT_TREE);
+    CHECK(snow_hand(&day,PATRICK)->travel == SNOW_TRAVEL-1 && snow_hand(&day,PLANKTON)->travel == SNOW_TRAVEL-1);
+}
+
 static void clocks(void)
 {
     resume(18);
@@ -588,10 +638,14 @@ static void full(void)
 int main(void)
 {
     entry();
-    story();
+    story(0);
+    story(1);
+    story(2);
+    story(PRIZE_LIMIT); // Keep the ordinary snapshots for the checks below.
     concurrency();
     fights();
     beside_winter();
+    combined_parts();
     clocks();
     check_slots();
     damaged();

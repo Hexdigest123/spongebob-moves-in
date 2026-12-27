@@ -205,6 +205,9 @@ if(BUILD_TESTING)
         # after a cross-build on Linux.
         add_test(NAME ${test} COMMAND "./${test}_test${CMAKE_EXECUTABLE_SUFFIX}")
     endforeach()
+    target_sources(snow_walk_test PRIVATE tests/snow_play.c)
+    add_test(NAME snow_play COMMAND "./snow_walk_test${CMAKE_EXECUTABLE_SUFFIX}" --play)
+    set_tests_properties(snow_play PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300)
     set_tests_properties(save_race PROPERTIES TIMEOUT 60)
     # These open a hidden window. A runner without a display skips that part.
     set_tests_properties(boardwalk_play boardwalk_render rides_render prizes_play prizes_render outfit_render winter_render season_play snowball PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300)

@@ -2345,7 +2345,7 @@ void walk_steps_from(Game *g, int offset, int ticks)
                 g->panel != DESTINATION_PANEL && g->panel != LEASH_PANEL && g->panel != OUTING_PANEL &&
                 g->panel != MUSEUM_PANEL && g->panel != COOKOFF_PANEL && g->panel != ALLOWANCE_PANEL &&
                 g->panel != CINEMA_PANEL && g->panel != JAIL_PANEL &&
-                g->panel != WARDROBE_PANEL && g->panel != SEASON_PANEL);
+                g->panel != WARDROBE_PANEL && g->panel != SEASON_PANEL && g->panel != SNOW_PANEL);
     for (int tick = 0; tick < ticks; ++tick) {
         if (g->lagoon_walker && !beach_free(g,g->lagoon_walker-1)) g->lagoon_walker = 0;
         if (g->day.lagoon.phase == LAGOON_RETURN)

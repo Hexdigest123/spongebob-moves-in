@@ -339,6 +339,15 @@ static void snow_conversations(void)
     CHECK(game.panel == NO_PANEL && game.day.snow.step == 1 && game.dirty && snow_scene(&game.day) == -1);
     CHECK(season_date(&game.day,20270107) == SEASON_ENDED && snow_scene(&game.day) == TALK_SNOW_FAREWELL);
     story_talk(&game,TALK_SNOW_FAREWELL);
+    CHECK(game.panel == NO_PANEL && game.talk_pause == TALK_PAUSE);
+    game.local_date = 20270107;
+    season_live(&game,TALK_PAUSE-1,false);
+    CHECK(game.panel == NO_PANEL && game.talk_pause == 1);
+    season_live(&game,1,false);
+    CHECK(game.panel == TALK_PANEL && game.talk_scene == TALK_WINTER_SHORT);
+    editor_action(&game,(Action){ACT_TALK_SKIP,0});
+    season_live(&game,TALK_PAUSE,false);
+    CHECK(game.panel == TALK_PANEL && game.talk_scene == TALK_SNOW_FAREWELL);
     editor_action(&game,(Action){ACT_TALK_SKIP,0});
     CHECK(game.panel == NO_PANEL && snow_scene(&game.day) == -1 && game.day.snow.step == 1);
 }

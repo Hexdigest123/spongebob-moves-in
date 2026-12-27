@@ -99,6 +99,7 @@ static void neighborhood(void)
     decoration(GIFT_STACK_3,27,18);
     decoration(GARLAND_POLE,11,35);
     CHECK(day_valid(d) && season_date(d,20261201) == SEASON_STARTED);
+    stages[0] = *d;
     // Earn both trees and unlock 3818 via the supplied opening objectives.
     for (int step = 1; step <= SNOW_STEPS; ++step) {
         CHECK(snow_told(d,snow_dialogue(d)) && d->snow.step == step);
@@ -657,10 +658,15 @@ static void review(const char *dir, bool film)
     CloseWindow();
 }
 
+int snow_play(const FirstDay *stages, const char *folder, bool film);
+
 int main(int argc, char **argv)
 {
     SetTraceLogLevel(LOG_WARNING);
     neighborhood();
+    if ((argc == 2 && !strcmp(argv[1],"--play")) ||
+        (argc == 3 && (!strcmp(argv[1],"--story-pictures") || !strcmp(argv[1],"--story-clip"))))
+        return snow_play(stages,argc == 3 ? argv[2] : NULL,!strcmp(argv[1],"--story-clip"));
     if (argc == 3 && (!strcmp(argv[1],"--pictures") || !strcmp(argv[1],"--clip")))
         review(argv[2],!strcmp(argv[1],"--clip"));
     else {

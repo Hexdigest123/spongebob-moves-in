@@ -12,6 +12,7 @@ enum { TALK_INTRO, TALK_PINEAPPLE, TALK_COOK, TALK_DAVE, TALK_LUNCH,
        TALK_SNOW, TALK_SNOW_EUREKA = TALK_SNOW+SNOW_STEPS, TALK_SNOW_END, TALK_SNOW_FAREWELL,
        TALK_BILL, TALK_SQUILLIAM, TALK_COUNT }; // From Bill on in resident order.
 enum { KAREN_SPEAKER = RESIDENT_COUNT, STAN_SPEAKER, TUNA_SPEAKER };
+enum { TALK_PAUSE = 5 * SIM_HZ };
 typedef struct { int who, face; const char *text; } StoryLine;
 const StoryLine *story_line(int scene, int index);
 int season_scene(const FirstDay *day); // What the event has to say next, or -1

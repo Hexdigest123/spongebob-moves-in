@@ -261,7 +261,7 @@ static bool capture_ui(Game *game, const Art *art, int button, Action hit)
                         start.type == ACT_COOKOFF_CLAIM || start.type == ACT_ALLOWANCE_CLAIM ||
                         start.type == ACT_CLASS_CLAIM || start.type == ACT_POLICE_RENT ||
                         start.type == ACT_LEASH_CLAIM || start.type == ACT_OUTING_CLAIM ||
-                        start.type == ACT_SEASON_CLAIM);
+                        start.type == ACT_SEASON_CLAIM || start.type == ACT_SNOW_CLAIM || start.type == ACT_FORT_RENT);
         if (pickup && fabsf(game->pointer.x-game->press_at.x) < 6 &&
             fabsf(game->pointer.y-game->press_at.y) < 6) {
             story_deselect(game);

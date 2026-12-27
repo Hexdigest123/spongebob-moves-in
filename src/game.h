@@ -30,7 +30,7 @@ typedef enum { NO_PANEL, BUILD_PANEL, PAUSE_PANEL, HELP_PANEL, RESET_PANEL,
                       MUSEUM_PANEL, COOKOFF_PANEL, PASSPORT_PANEL, ALLOWANCE_PANEL, CINEMA_PANEL, JAIL_PANEL,
                        SAVE_ERROR_PANEL, BRUSH_PANEL, HOUSES_PANEL, HOUSE_PANEL, CITY_PANEL,
                         RESTAURANT_PANEL, PLANT_PANEL, COUNTER_PANEL, COUNTER_EDIT_PANEL, PENNANT_PANEL,
-                        WARDROBE_PANEL, SEASON_PANEL } Panel;
+                        WARDROBE_PANEL, SEASON_PANEL, SNOW_PANEL } Panel;
 typedef enum { SANDBOX, STORY } Mode;
 typedef enum { SLOT_FREE, SLOT_SAVED, SLOT_INVALID } SlotState;
 typedef struct { SlotState state; FirstDay day; } SaveSlot;
@@ -92,6 +92,8 @@ typedef enum {
     ACT_SEASON_SHEET,
     ACT_SEASON, ACT_SEASON_START, ACT_SEASON_CLAIM, ACT_SEASON_REWARD, ACT_SEASON_PLACE,
     ACT_SEASON_FIND, ACT_SEASON_LAUNCH, ACT_SEASON_STORAGE, ACT_STAN,
+    ACT_SNOW, ACT_SNOW_START, ACT_SNOW_CLAIM, ACT_SNOW_PICK, ACT_SNOW_FIGHT,
+    ACT_SNOW_PLACE, ACT_FORT_STORE, ACT_FORT_RENT,
     ACT_OUTFITS, ACT_WEAR, ACT_TUXEDO_PANEL, ACT_TUXEDO_START, ACT_TUXEDO_CLAIM
 } ActionType;
 enum { CITY_GROWTH, CITY_DEMAND, CITY_SHOPS, CITY_PROJECTS, CITY_TABS, CITY_ROWS = 4 };
@@ -229,7 +231,8 @@ typedef struct {
     bool counter_festival;
     Payout counter_rewards; // Combine live pickups until the HUD can show them.
     Panel finds_return;
-    int pending_talk;
+    int pending_talk, talk_pause;
+    int snow_pick; // First fighter's resident number plus one; zero before selection.
     int replay; // selected film + 1, consumed by the platform loop
     unsigned films_available;
     Panel films_return;
@@ -598,6 +601,9 @@ void draw_gary_layer(const Art *art, Rectangle box, bool left, Color tint);
 void season_opened(Game *g);
 void season_live(Game *g, int ticks, bool waiting);
 void season_action(Game *g, Action action);
+void story_place_snow(Game *g, int kind);
+bool snow_pay_waiting(const FirstDay *day);
+bool snow_can_send(const Game *g, int who);
 bool season_became_ready(const FirstDay *before, const FirstDay *now);
 bool season_gift_ready(const Game *g); // A reward on the track can be claimed.
 const char *season_busy(const Game *g, int who); // Why someone on a job of the event can't start another, or NULL
@@ -724,7 +730,7 @@ static inline bool resident_outside(const Game *g, int who)
 // Squidward plays through the streets in his daily parade, and once more for the holidays.
 static inline bool parading(const Game *g, int who)
 {
-    return who == SQUIDWARD && day_job(&g->day,who).phase == WORK_OUTSIDE;
+    return who == SQUIDWARD && !snow_job(&g->day,who).phase && day_job(&g->day,who).phase == WORK_OUTSIDE;
 }
 static inline bool judy_returned(const Game *g)
 {
