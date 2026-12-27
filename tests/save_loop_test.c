@@ -7,7 +7,11 @@
 #include "platform/mixer.h"
 #include "platform/storage.h"
 #include "platform/wall_clock.h"
+
+static int pressed_key;
+#define IsKeyPressed(k) ((k) == pressed_key)
 #include "platform/input.c"
+#undef IsKeyPressed
 
 // Exercise the real settings writer, including shutdown, with no audio device.
 #define InitAudioDevice() ((void)0)
@@ -25,10 +29,12 @@
 #define SLOT BASE ".town1"
 #define AUDIO BASE ".audio"
 static int step;
+static double frame_seconds = 1, advance;
 static bool display, missing, close_window;
+static Art art;
 static FirstDay original;
 static SaveLock town_lock;
-static void (*script)(Game *game);
+static void (*script)(Game *game, const Mixer *mixer);
 
 bool layout_path(char *dest, size_t capacity)
 {
@@ -53,22 +59,29 @@ static bool fixed_time(struct timespec *now)
 #define IsWindowFocused() true
 #define IsWindowMinimized() false
 #define WindowShouldClose() close_window
-#define GetTime() ((double)step)
-#define editor_update(g,a,dt) script(g)
+#define GetTime() (step * frame_seconds + advance)
+#define editor_update(g,a,dt) script(g,&mixer)
 #define available_movies() 0
 #define play_intro(s,m) ((void)(m), false)
 #include "platform/loop.c"
+#undef editor_update
+
+static void key(Game *g, int code)
+{
+    pressed_key = code;
+    editor_update(g,&art,(float)frame_seconds);
+    pressed_key = 0;
+}
 
 static void press(Game *g, int x, int y, ActionType type)
 {
-    static Art art;
     g->pointer = (Vector2){x,y};
     Action hit = menus(g,&art,false);
     CHECK(hit.type == type);
     editor_action(g,hit);
 }
 
-static void town_retry(Game *g)
+static void town_retry(Game *g, const Mixer *mixer)
 {
     static SaveLock lock;
     FirstDay saved;
@@ -113,7 +126,8 @@ static void town_retry(Game *g)
         editor_action(g,(Action){ACT_MUTE,0});
         break;
     case 11:
-        CHECK(g->sound_unsaved && g->message_time > 0 && !FileExists(AUDIO));
+        CHECK(mixer->unsaved == MUTE_BIT && g->sound_unsaved && !FileExists(AUDIO));
+        CHECK(g->message_time > 0 && g->sound_notice == SOUND_SAVE_PENDING);
         editor_action(g,(Action){ACT_SOUND,0});
         save_unlock(&lock);
         press(g,735,600,ACT_RETRY_SAVE);
@@ -127,6 +141,7 @@ static void town_retry(Game *g)
         CHECK(g->panel == NAME_PANEL);
         break;
     case 13:
+        CHECK(g->panel == NAME_PANEL && g->sound_notice == SOUND_SAVE_PENDING && g->message_time > 0);
         editor_action(g,(Action){ACT_CREATE,0}); // Close during the intro.
         break;
     case 14:
@@ -153,7 +168,7 @@ static void town_retry(Game *g)
     }
 }
 
-static void sound_retry(Game *g)
+static void sound_retry(Game *g, const Mixer *mixer)
 {
     static SaveLock sound_lock;
     switch (++step) {
@@ -163,6 +178,7 @@ static void sound_retry(Game *g)
         editor_action(g,(Action){ACT_QUIETER,MIX_MUSIC});
         break;
     case 2:
+        CHECK(mixer->unsaved == (1u << MIX_MUSIC) && g->sound_notice == NO_SOUND_NOTICE);
         CHECK(g->sound_unsaved && g->sound.level[MIX_MUSIC] == 60);
         missing = false;
         editor_action(g,(Action){ACT_CLOSE,0});
@@ -203,6 +219,127 @@ static void sound_retry(Game *g)
     }
 }
 
+static void check_sound(const Game *g, const Mixer *mixer, unsigned pending,
+                        SoundNotice notice, int music, bool muted)
+{
+    CHECK(mixer->unsaved == pending && g->sound_unsaved == (pending != 0) && !g->retry_sound);
+    CHECK(g->sound_notice == notice);
+    if (notice != NO_SOUND_NOTICE) CHECK(g->message_time > 0 && g->message[0]);
+    const unsigned char expected[] = {'M','I','X','1',music,50,70,70,muted};
+    unsigned char disk[sizeof expected];
+    FILE *f = fopen(AUDIO,"rb");
+    CHECK(f && fread(disk,1,sizeof disk,f) == sizeof disk && fgetc(f) == EOF && !ferror(f));
+    CHECK(!fclose(f) && !memcmp(disk,expected,sizeof disk));
+}
+
+// Make the next edit while the previous result is still visible, including
+// after Esc to the selector and through Pause back to the town.
+static void sound_notices(Game *g, const Mixer *mixer)
+{
+    static SaveLock lock;
+    static char other[sizeof g->message];
+    switch (++step) {
+    case 1:
+        CHECK(g->panel == TITLE_PANEL && save_lock(&lock,AUDIO) == SAVE_LOCKED);
+        editor_action(g,(Action){ACT_SOUND,0});
+        press(g,540,270,ACT_QUIETER);
+        advance += 5; // The next focused frame reaches the automatic retry.
+        break;
+    case 2:
+        check_sound(g,mixer,1u << MIX_MUSIC,SOUND_SAVE_PENDING,60,false);
+        save_unlock(&lock);
+        break;
+    case 3:
+        check_sound(g,mixer,0,SOUND_SAVE_SUCCESS,50,false);
+        CHECK(save_lock(&lock,AUDIO) == SAVE_LOCKED);
+        key(g,KEY_M);
+        break;
+    case 4:
+        CHECK(g->panel == SOUND_PANEL && g->sound.muted);
+        check_sound(g,mixer,MUTE_BIT,SOUND_SAVE_PENDING,50,false);
+        save_unlock(&lock);
+        press(g,860,270,ACT_LOUDER); // The edit also retries Mute.
+        break;
+    case 5:
+        check_sound(g,mixer,0,SOUND_SAVE_SUCCESS,60,true);
+        key(g,KEY_ESCAPE);
+        break;
+    case 6:
+        CHECK(g->panel == TITLE_PANEL && save_lock(&lock,AUDIO) == SAVE_LOCKED);
+        check_sound(g,mixer,0,SOUND_SAVE_SUCCESS,60,true);
+        key(g,KEY_M);
+        break;
+    case 7:
+        CHECK(!g->sound.muted);
+        check_sound(g,mixer,MUTE_BIT,SOUND_SAVE_PENDING,60,true);
+        save_unlock(&lock);
+        key(g,KEY_M);
+        break;
+    case 8:
+        check_sound(g,mixer,0,NO_SOUND_NOTICE,60,true);
+        CHECK(g->message_time == 0);
+        editor_action(g,(Action){ACT_SOUND,0});
+        break;
+    case 9:
+        CHECK(g->panel == SOUND_PANEL && g->message_time == 0 && !g->sound_unsaved);
+        key(g,KEY_ESCAPE);
+        editor_action(g,(Action){ACT_PLAY,0});
+        break;
+    case 10:
+        CHECK(g->mode == STORY && save_lock(&lock,AUDIO) == SAVE_LOCKED);
+        key(g,KEY_M);
+        break;
+    case 11:
+        check_sound(g,mixer,MUTE_BIT,SOUND_SAVE_PENDING,60,true);
+        save_unlock(&lock);
+        key(g,KEY_ESCAPE);
+        editor_action(g,(Action){ACT_SOUND,0});
+        press(g,735,600,ACT_RETRY_SAVE);
+        break;
+    case 12: case 13:
+        CHECK(g->panel == (step == 12 ? SOUND_PANEL : PAUSE_PANEL));
+        check_sound(g,mixer,0,SOUND_SAVE_SUCCESS,60,false);
+        key(g,KEY_ESCAPE);
+        break;
+    case 14:
+        CHECK(g->panel == NO_PANEL && save_lock(&lock,AUDIO) == SAVE_LOCKED);
+        check_sound(g,mixer,0,SOUND_SAVE_SUCCESS,60,false);
+        key(g,KEY_M);
+        break;
+    case 15:
+        check_sound(g,mixer,MUTE_BIT,SOUND_SAVE_PENDING,60,false);
+        save_unlock(&lock);
+        key(g,KEY_M);
+        break;
+    case 16:
+        check_sound(g,mixer,0,NO_SOUND_NOTICE,60,false);
+        CHECK(g->message_time == 0 && save_lock(&lock,AUDIO) == SAVE_LOCKED);
+        key(g,KEY_M);
+        break;
+    case 17:
+        check_sound(g,mixer,MUTE_BIT,SOUND_SAVE_PENDING,60,false);
+        editor_action(g,(Action){ACT_SKY,0});
+        memcpy(other,g->message,sizeof other);
+        key(g,KEY_ESCAPE);
+        editor_action(g,(Action){ACT_SOUND,0});
+        press(g,735,600,ACT_RETRY_SAVE);
+        break;
+    case 18:
+        check_sound(g,mixer,MUTE_BIT,NO_SOUND_NOTICE,60,false);
+        CHECK(g->message_time > 0 && !memcmp(other,g->message,sizeof other));
+        save_unlock(&lock);
+        press(g,735,600,ACT_RETRY_SAVE);
+        break;
+    case 19:
+        check_sound(g,mixer,0,NO_SOUND_NOTICE,60,true);
+        CHECK(g->message_time > 0 && !memcmp(other,g->message,sizeof other));
+        close_window = true;
+        break;
+    default:
+        CHECK(false);
+    }
+}
+
 static void cleanup(void)
 {
     remove(SLOT);
@@ -234,5 +371,9 @@ int main(void)
     CHECK(run_game() == EXIT_SUCCESS && step == 8);
     save_unlock(&town_lock); // No further town write while retrying sound.
     CHECK(!preferences(AUDIO).muted && preferences(AUDIO).level[MIX_MUSIC] == 60);
+    step = 0;
+    frame_seconds = .08;
+    script = sound_notices;
+    CHECK(run_game() == EXIT_SUCCESS && step == 19);
     return 0;
 }

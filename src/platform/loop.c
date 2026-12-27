@@ -87,6 +87,22 @@ static void recover_sound_path(Mixer *mixer, Game *game, const SavePaths *paths)
     mixer_restore_path(mixer, &game->sound, layout);
 }
 
+static void sound_save_notice(Game *game, bool pending) {
+  // The message can outlive Settings. Only replace our own live notice.
+  if (game->message_time > 0 && game->sound_notice == NO_SOUND_NOTICE)
+    return;
+  if (pending && game->panel != SAVE_ERROR_PANEL) {
+    editor_message(game, "Sound settings not saved. Retrying shortly.");
+    game->sound_notice = SOUND_SAVE_PENDING;
+  } else if (!pending && game->panel == SOUND_PANEL) {
+    editor_message(game, "Sound settings saved.");
+    game->sound_notice = SOUND_SAVE_SUCCESS;
+  } else if (game->sound_notice != NO_SOUND_NOTICE) {
+    game->message_time = 0;
+    game->sound_notice = NO_SOUND_NOTICE;
+  }
+}
+
 static void reset_session(Game *game) {
   AudioSettings settings = game->sound;
   AudioCue cue = game->cue;
@@ -753,12 +769,10 @@ int run_game(void) {
         check_folder = frame + 5;
       }
       mixer_update(&mixer, &game, focused, dt);
-      if (mixer.unsaved && (!game.sound_unsaved || game.retry_sound) &&
-          game.panel != SAVE_ERROR_PANEL && (game.retry_sound || game.message_time <= 0))
-        editor_message(&game, "Sound settings not saved. Retrying shortly.");
-      if (!mixer.unsaved && game.sound_unsaved && game.panel == SOUND_PANEL)
-        editor_message(&game, "Sound settings saved.");
-      game.sound_unsaved = mixer.unsaved != 0;
+      bool pending = mixer.unsaved != 0;
+      if (pending != game.sound_unsaved || game.retry_sound)
+        sound_save_notice(&game, pending);
+      game.sound_unsaved = pending;
       game.retry_sound = false;
     }
     draw_frame(&game, &art, view, diagnostics);

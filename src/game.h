@@ -29,6 +29,7 @@ typedef enum { NO_PANEL, BUILD_PANEL, PAUSE_PANEL, HELP_PANEL, RESET_PANEL,
                         WARDROBE_PANEL, SOUND_ERROR_PANEL } Panel;
 typedef enum { SANDBOX, STORY } Mode;
 typedef enum { SLOT_FREE, SLOT_SAVED, SLOT_INVALID } SlotState;
+typedef enum { NO_SOUND_NOTICE, SOUND_SAVE_PENDING, SOUND_SAVE_SUCCESS } SoundNotice;
 typedef struct {
     SlotState state;
     bool newer; // SLOT_INVALID only: a later build saved this town.
@@ -372,6 +373,7 @@ typedef struct {
     bool dirty, quit;
     char message[128];
     float message_time;
+    SoundNotice sound_notice;
 } Game;
 
 // Show active time left at the current speed. A negative assignment is
