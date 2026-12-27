@@ -1264,25 +1264,26 @@ static void holiday_clothes(const char *folder)
     CHECK(game.panel == SEASON_PANEL);
     keep(folder,"66-panel-dressed");
     press(KEY_ESCAPE);
+    CHECK(season_launch(day,NULL));
     CHECK(live_until(at_post,20*SIM_HZ));
     live(5*SIM_HZ);
-    // Hold the three walkers side by side for comparisons at each zoom and light level.
+    // Hold the three walkers side by side, clear of the shooter pickup at every zoom.
     for (int i = 0; i < 3; ++i) {
         int who = outfit_defs[outfits[i]].who;
         Walker *w = &game.walkers[who];
-        w->position = (Vector2){19+2*i,25-2*i};
-        w->cell = game.neighbors[who] = (Cell){19+2*i,25-2*i};
+        w->position = (Vector2){21+2*i,25-2*i};
+        w->cell = game.neighbors[who] = (Cell){21+2*i,25-2*i};
         w->phase = STROLL;
         game.gait[who] = (Gait){0};
     }
-    shot_at(folder,"67-street-day",21,22,ZOOM_HOME,MIDDAY);
-    shot_at(folder,"68-street-night",21,22,ZOOM_HOME,NIGHT);
-    shot_at(folder,"69-street-62",21,22,ZOOM_MIN,MIDDAY);
-    shot_at(folder,"70-street-200",21,22,ZOOM_MAX,MIDDAY);
-    shot_at(folder,"71-street-200-night",21,22,ZOOM_MAX,NIGHT);
+    shot_at(folder,"67-street-day",23,23,ZOOM_HOME,MIDDAY);
+    shot_at(folder,"68-street-night",23,23,ZOOM_HOME,NIGHT);
+    shot_at(folder,"69-street-62",23,23,ZOOM_MIN,MIDDAY);
+    shot_at(folder,"70-street-200",23,23,ZOOM_MAX,MIDDAY);
+    shot_at(folder,"71-street-200-night",23,23,ZOOM_MAX,NIGHT);
     for (int i = 0; i < 3; ++i) start(outfit_defs[outfits[i]].who,false);
     press(KEY_ESCAPE);
-    shot_at(folder,"72-street-jobs",21,22,ZOOM_MAX,MIDDAY);
+    shot_at(folder,"72-street-jobs",23,23,ZOOM_MAX,MIDDAY);
 }
 
 static void pictures(const char *folder)
