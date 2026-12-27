@@ -5,6 +5,7 @@
  *   rides_render_test --time WIDTH HEIGHT  what each ride adds to a frame
  *   rides_render_test --pictures FOLDER    review images
  *   rides_render_test --clip FOLDER KIND   frames for a film, 30 a second
+ *   rides_render_test --trip FOLDER        the same for somebody on the wheel
  *
  * No audio device and no save files. Without a display only the checks that need
  * no window run, and CTest reports the test as skipped. */
@@ -151,17 +152,37 @@ static void visitor(int who, float a, float d)
     game.walkers[who].position = (Vector2){c.x+d-(int)d,c.y+a-(int)a};
 }
 
+static void set_clock(double ticks)
+{
+    game.clock.ticks = (unsigned long long)ticks;
+    game.clock.remainder = ticks-(double)game.clock.ticks;
+}
+
+// Too big for a glove. Anyone else has to fit, also whoever joins the cast later.
+static bool too_big(int who) { return who == LARRY || who == NEPTUNE || who == PEARL || who == MAN_RAY; }
+
+// Somebody whose ride began at one tick, at another tick.
+static void ride_at(int who, int from, double now)
+{
+    const int left = RIDE_TICKS-((int)floor(now)-from);
+    const RidePhase phase = now < from ? RIDE_COMING : left > 0 ? RIDE_ABOARD : RIDE_PAYS;
+    placed[0].phase = phase;
+    placed[0].visitor = who;
+    placed[0].ticks = phase == RIDE_ABOARD ? left : 0;
+    set_clock(now);
+}
+
 /* ---- checks without a window ------------------------------------------------ */
 
 typedef struct { float left, top, right, bottom; } Reach;
 
-static Vector2 skinned(const RigVertex *v, const RigMatrix *pose, RideKind kind)
+static Vector3 skinned(const RigVertex *v, const RigMatrix *pose, RideKind kind)
 {
-    float p[2] = {0};
+    float p[3] = {0};
     for (int j = 0; j < 4; ++j)
-        for (int i = 0; i < 2; ++i)
+        for (int i = 0; i < 3; ++i)
             for (int k = 0; k < 4; ++k) p[i] += pose[v->joints[j]].m[i][k]*v->local[j][k];
-    return (Vector2){rides[kind].scale*(p[0]-rides[kind].foot.x),rides[kind].scale*(rides[kind].foot.y-p[1])};
+    return (Vector3){rides[kind].scale*(p[0]-rides[kind].foot.x),rides[kind].scale*(rides[kind].foot.y-p[1]),p[2]};
 }
 
 // Everything a ride touches in one loop, in pixels at 100% zoom from the middle of its lot.
@@ -172,7 +193,7 @@ static Reach reach(const RigData *r, RideKind kind)
         RigMatrix pose[48];
         rig_sample(r,0,.5f*f,pose);
         for (int i = 0; i < 3*r->triangles; ++i) {
-            Vector2 p = skinned(&r->points[r->indices[i]],pose,kind);
+            Vector3 p = skinned(&r->points[r->indices[i]],pose,kind);
             m = (Reach){fminf(m.left,p.x),fminf(m.top,p.y),fmaxf(m.right,p.x),fmaxf(m.bottom,p.y)};
         }
     }
@@ -182,15 +203,18 @@ static Reach reach(const RigData *r, RideKind kind)
 static void boxes(const Cast *cast)
 {
     for (int k = 0; k < RIDE_KINDS; ++k) {
-        const Rectangle b = rides[k].box;
+        const Rectangle b = rides[k].bare;
         const Reach m = reach(&cast->rides[k],k);
         const float spare[] = {m.left-b.x,m.top-b.y,b.x+b.width-m.right,b.y+b.height-m.bottom};
         for (int i = 0; i < 4; ++i) CHECK(spare[i] >= 0 && spare[i] < 1.5f);
+        const Rectangle box = rides[k].box, both = GetCollisionRec(box,b); // Riders are up to riders().
+        CHECK(!memcmp(&both,&b,sizeof b) && (k == FERRIS_WHEEL || !memcmp(&box,&b,sizeof b)));
+        CHECK(fabsf(rides[k].contact*box.width-.4f*b.width) < .1f);
         // A glove may reach a little over the corner of the lot.
         const Footprint lot = ride_lot(k,0), turned = ride_lot(k,1);
         const float corner = 16*(lot.w+lot.h);
         CHECK(lot.w == turned.h && lot.h == turned.w);
-        CHECK(-b.x <= corner+8 && b.x+b.width <= corner+8);
+        CHECK(-m.left <= corner+8 && m.right <= corner+8);
     }
 }
 
@@ -215,6 +239,97 @@ static void wheel_seats(const Cast *cast)
     CHECK(changes == n);
 }
 
+// One more tick of a trip. The glove stays the same while anybody can be seen
+// in it, and they come and go gradually.
+static void tick(Game *g, Ride *ride, int turn)
+{
+    const int seat = trip.seat;
+    const float shown = trip.shown;
+    ++g->clock.ticks;
+    ride->ticks -= g->fast ? 20 : 1;
+    if (ride->ticks <= 0) return;
+    follow(g,ride,turn);
+    CHECK(fabsf(trip.shown-shown) <= 1.f/HOP+1e-5f && (trip.seat == seat || !trip.shown));
+}
+
+static bool at_bottom(const Cast *cast, double frame)
+{
+    const float y = ride_seat(cast,FERRIS_WHEEL,trip.seat,frame).y;
+    for (int i = 0; i < ride_seats(FERRIS_WHEEL); ++i)
+        if (ride_seat(cast,FERRIS_WHEEL,i,frame).y > y) return false;
+    return ride_seat(cast,FERRIS_WHEEL,trip.seat,frame-1).y <= y+.2f &&
+           ride_seat(cast,FERRIS_WHEEL,trip.seat,frame+1).y <= y+.2f;
+}
+
+// On at the bottom in the first glove that comes by, off at the bottom on its
+// last time round, whenever they come and at either speed.
+static void trips(const Cast *cast)
+{
+    const int turn = cast->rides[FERRIS_WHEEL].clips[0].count;
+    for (int from = 0; from < turn; ++from)
+        for (int fast = 0; fast < 2; ++fast) {
+            Game g = {.clock.ticks=from,.fast=fast};
+            Ride ride = {.id=1,.phase=RIDE_ABOARD,.ticks=RIDE_TICKS};
+            trip.ride = 0;
+            follow(&g,&ride,turn);
+            CHECK(!trip.shown);
+            int on = 0, off = 0, passed = 0;
+            for (int t = 1; ride.ticks > 0; ++t) {
+                const float shown = trip.shown;
+                tick(&g,&ride,turn);
+                if (ride.ticks <= 0) break;
+                const bool boards = !on && trip.shown == 1, leaves = shown > 0 && !trip.shown;
+                if (boards) on = t;
+                if (leaves) off = t;
+                CHECK(!(boards || leaves) || at_bottom(cast,from+t));
+                for (int i = 0; !on && i < ride_seats(FERRIS_WHEEL); ++i)
+                    passed += t >= HOP && (from+t)%turn == seats[FERRIS_WHEEL][i].low;
+            }
+            CHECK(!passed && on && on <= HOP+turn/5 && (off-on)%turn == 0);
+            CHECK(!trip.shown && RIDE_TICKS/(fast ? 20 : 1)-off <= turn);
+        }
+}
+
+// A new speed never moves anybody to another glove. Whoever got off early for
+// the faster one gets on again, and nobody is left over at the end.
+static void speeds(const Cast *cast)
+{
+    const int turn = cast->rides[FERRIS_WHEEL].clips[0].count;
+    for (int first = 7; first < RIDE_TICKS; first += 311)
+        for (int second = 1; second < 460; second += 29) {
+            Game g = {0};
+            Ride ride = {.id=1,.phase=RIDE_ABOARD,.ticks=RIDE_TICKS};
+            trip.ride = 0;
+            follow(&g,&ride,turn);
+            int gone = 0;
+            for (int t = 1; ride.ticks > 0; ++t) {
+                g.fast = t > first && t <= first+second;
+                tick(&g,&ride,turn);
+                gone = trip.shown < 1 ? gone+1 : 0;
+                CHECK(gone <= turn+2*HOP+turn/5 || ride.ticks < 2*turn);
+            }
+            CHECK(trip.shown <= 1.f/HOP+1e-5f);
+        }
+}
+
+// The clock starts again at zero, whoever sat in the wheel before.
+static void loaded(const Cast *cast)
+{
+    const int turn = cast->rides[FERRIS_WHEEL].clips[0].count;
+    for (int left = RIDE_TICKS; left > 0; left -= left > 300 ? 97 : 1)
+        for (int before = 0; before < 3; ++before) {
+            Game g = {.clock.ticks=5000*before,.fast=before == 2};
+            Ride ride = {.id=1,.phase=RIDE_ABOARD,.ticks=before == 1 ? 3000 : 1};
+            trip.ride = 0;
+            if (before) follow(&g,&ride,turn);
+            g = (Game){0};
+            ride.ticks = left;
+            follow(&g,&ride,turn);
+            for (int t = 1; t < 2*HOP+turn/5; ++t) tick(&g,&ride,turn);
+            CHECK(left < 2*turn || (trip.shown == 1 && trip.seat < ride_seats(FERRIS_WHEEL)));
+        }
+}
+
 static void sampled(const Cast *cast)
 {
     Game g = {0};
@@ -233,12 +348,6 @@ static void look(float a, float d, int zoom)
 {
     Cell c = deck(0,0);
     game.camera = (TownCamera){project(c.x-.5f+d,c.y-.5f+a),zoom};
-}
-
-static void set_clock(double ticks)
-{
-    game.clock.ticks = (unsigned long long)ticks;
-    game.clock.remainder = ticks-(double)game.clock.ticks;
 }
 
 static void draw_world(void)
@@ -371,6 +480,247 @@ static void lap(void)
     }
 }
 
+/* ---- somebody on the wheel ------------------------------------------------ */
+
+static const Ride *subject;
+
+enum { NO_PARTS, FRONT_PARTS, ALL_PARTS };
+
+// Leave out some of the wheel. In front are the ring, and the legs with the
+// cap of the hub.
+static void only_parts(int parts)
+{
+    static uint16_t kept[3*4096];
+    RigData *r = &art.cast->rides[FERRIS_WHEEL];
+    if (!kept[1]) memcpy(kept,r->indices,3*r->triangles*sizeof *kept);
+    RigMatrix pose[48];
+    rig_sample(r,0,0,pose);
+    for (int i = 0; i < 3*r->triangles; ++i) {
+        const RigVertex *v = &r->points[kept[i-i%3]];
+        const bool front = !strcmp(r->names[v->joints[0]],"BN_ROOT") && skinned(v,pose,FERRIS_WHEEL).z > .5f;
+        r->indices[i] = parts == ALL_PARTS || (front && parts == FRONT_PARTS) ? kept[i] : kept[i-i%3];
+    }
+}
+
+static Image wheel_with(int parts, bool rider)
+{
+    const RidePhase phase = placed[0].phase;
+    if (!rider) placed[0].phase = RIDE_OPEN;
+    only_parts(parts);
+    pose_actors(&game,&art);
+    only_parts(ALL_PARTS);
+    placed[0].phase = phase;
+    Image image = LoadImageFromTexture(art.cast->ride_sheet[FERRIS_WHEEL].texture);
+    ImageFlipVertical(&image);
+    return image;
+}
+
+static void stage_wheel(int facing)
+{
+    stage();
+    stage_ride(FERRIS_WHEEL,24,4,facing);
+    subject = &placed[0];
+    look(22.4f,2,ZOOM_HOME);
+    trip.ride = 0;
+}
+
+static Reach drawn(Image image)
+{
+    Reach m = {INFINITY,INFINITY,-INFINITY,-INFINITY};
+    const Color *p = image.data;
+    for (int i = 0; i < image.width*image.height; ++i) {
+        const int x = i%image.width, y = i/image.width;
+        if (p[i].a) m = (Reach){fminf(m.left,x),fminf(m.top,y),fmaxf(m.right,x+1),fmaxf(m.bottom,y+1)};
+    }
+    return m;
+}
+
+// Where the body ends below a point. Arms may hang lower.
+static int body_end(Image image, float x)
+{
+    const Color *p = image.data;
+    for (int i = image.width*image.height-1; i >= 0; --i)
+        if (p[i].a > 200 && fabsf(i%image.width-x) < 3*SS) return i/image.width+1;
+    return 0;
+}
+
+// Only the front of the wheel ever covers a rider, never a glove or a spoke.
+// Returns the visible share.
+static double uncovered(Image alone, Image whole, Image front)
+{
+    const Color *a = alone.data, *w = whole.data, *f = front.data;
+    long size = 0, seen = 0;
+    for (int i = 0; i < alone.width*alone.height; ++i) {
+        if (a[i].a != 255) continue;
+        // The tips of fur round differently on another background.
+        const bool rider = apart(a[i],w[i]) < 3, covered = f[i].a && !apart(f[i],w[i]);
+        CHECK(rider || covered);
+        seen += rider;
+        ++size;
+    }
+    CHECK(size > 1000);
+    return seen/(double)size;
+}
+
+// Everyone who fits, over a whole turn and with every face, also in fur: all
+// of them is there, and they sit on the cuff of their glove.
+static void riders(void)
+{
+    const Rectangle box = rides[FERRIS_WHEEL].box;
+    for (int i = 0; i < 2*RESIDENT_COUNT; ++i) {
+        const int who = i/2;
+        if (too_big(who)) continue;
+        stage_wheel(0);
+        game.moods[who].face = i%FACE_COUNT;
+        game.day.fur_ticks[who] = i%2 ? 1000 : 0;
+        double most = 0, least = 1;
+        for (int f = 0; f < 120; f += 3) {
+            ride_at(who,1000+7*i,1000+7*i+40+f);
+            Image front = wheel_with(FRONT_PARTS,false), alone = wheel_with(NO_PARTS,true),
+                  whole = wheel_with(ALL_PARTS,true);
+            CHECK(trip.shown == 1);
+            const Reach m = drawn(alone);
+            const Vector3 seat = ride_seat(art.cast,FERRIS_WHEEL,trip.seat,ride_frame(&game,art.cast,FERRIS_WHEEL));
+            const float x = SS*(EDGE-box.x+seat.x), y = SS*(EDGE-box.y+seat.y);
+            CHECK(m.left > SS && m.top > SS && m.right < alone.width-SS && m.bottom < alone.height-SS);
+            CHECK(m.left < x-6*SS && m.right > x+6*SS && m.top < y-18*SS && m.bottom < y+16*SS);
+            CHECK(body_end(alone,x) > y-SS);
+            const double share = uncovered(alone,whole,front);
+            most = fmax(most,share);
+            least = fmin(least,share);
+            UnloadImage(alone);
+            UnloadImage(whole);
+            UnloadImage(front);
+        }
+        CHECK(most > .95 && least < .8); // Now in the open, now behind the ring.
+    }
+}
+
+// A rider changes one cell of the cast's sheet and stays clear of its border.
+static void own_cell(void)
+{
+    enum { SIDE = 432 };
+    for (int who = 0; who < RESIDENT_COUNT; ++who) {
+        if (too_big(who)) continue;
+        stage_wheel(0);
+        game.day.fur_ticks[who] = 1000;
+        ride_at(who,1000,1050);
+        Image shots[2];
+        for (int i = 0; i < 2; ++i) {
+            placed[0].phase = i ? RIDE_ABOARD : RIDE_OPEN;
+            pose_actors(&game,&art);
+            shots[i] = LoadImageFromTexture(art.cast->sheet.texture);
+        }
+        Color *a = shots[0].data;
+        const Color *b = shots[1].data;
+        for (int i = 0; i < shots[0].width*shots[0].height; ++i) a[i].a = memcmp(a+i,b+i,sizeof *a) ? 255 : 0;
+        const Reach m = drawn(shots[0]);
+        CHECK((int)m.left/SIDE == (int)m.right/SIDE && (int)m.top/SIDE == (int)m.bottom/SIDE);
+        CHECK((int)m.left%SIDE > 6*SS && (int)m.right%SIDE < SIDE-6*SS && (int)m.top%SIDE > 6*SS && (int)m.bottom%SIDE < SIDE-6*SS);
+        UnloadImage(shots[0]);
+        UnloadImage(shots[1]);
+    }
+}
+
+// How much a rider changes the picture of the wheel.
+static double presence(void)
+{
+    Image without = wheel_with(ALL_PARTS,false), with = wheel_with(ALL_PARTS,true);
+    const Color *a = with.data, *b = without.data;
+    double sum = 0;
+    for (int i = 0; i < with.width*with.height; ++i) sum += apart(a[i],b[i]);
+    UnloadImage(with);
+    UnloadImage(without);
+    return sum;
+}
+
+// They fade in at the first glove that comes by, and out on their last time round.
+// Nobody is seen before or after that, on the way there or once the pay waits.
+static void comes_and_goes(void)
+{
+    enum { FROM = 1003 };
+    stage_wheel(0);
+    ride_at(PATRICK,FROM,FROM+60);
+    const double whole = presence();
+    int partly = 0;
+    CHECK(whole > 1e6);
+    for (int t = -4; t < RIDE_TICKS+4; t += t == 40 ? RIDE_TICKS-180 : 2) {
+        ride_at(PATRICK,FROM,FROM+t);
+        const double share = presence()/whole, shown = trip.shown;
+        CHECK(share >= .35*shown && share <= 1.05*shown);
+        partly += shown > 0 && shown < 1;
+    }
+    CHECK(partly == 8);
+}
+
+// The coaster hides its visitor. They don't turn up in the wheel beside it, and
+// whoever sits there looks the same with and without them.
+static void side_by_side(void)
+{
+    stage();
+    stage_ride(FERRIS_WHEEL,28,4,0);
+    stage_ride(ROLLERCOASTER,19,2,0);
+    look(24,4,ZOOM_HOME);
+    for (int taken = 0; taken < 2; ++taken) {
+        ride_at(SANDY,1003,1015); // Just fading in.
+        if (!taken) placed[0].phase = RIDE_OPEN;
+        placed[1].visitor = PATRICK;
+        placed[1].ticks = placed[0].ticks;
+        Image shots[3][RIDE_KINDS];
+        for (int i = 0; i < 3; ++i) { // The wheel alone, with the coaster, and with somebody on that as well.
+            total = i ? 2 : 1;
+            placed[1].phase = i == 2 ? RIDE_ABOARD : RIDE_OPEN;
+            pose_actors(&game,&art);
+            for (int k = 0; k < RIDE_KINDS; ++k) shots[i][k] = LoadImageFromTexture(art.cast->ride_sheet[k].texture);
+        }
+        CHECK(!compare(shots[0][FERRIS_WHEEL],shots[1][FERRIS_WHEEL],0).most);
+        CHECK(!compare(shots[1][FERRIS_WHEEL],shots[2][FERRIS_WHEEL],0).most);
+        CHECK(!compare(shots[1][ROLLERCOASTER],shots[2][ROLLERCOASTER],0).most);
+        for (int i = 0; i < 3*RIDE_KINDS; ++i) UnloadImage(shots[i/RIDE_KINDS][i%RIDE_KINDS]);
+    }
+}
+
+// The ways a ride can look: in each facing, and the wheel also with a rider.
+static int ride_looks(RideKind kind) { return ride_facings(kind)*(kind == FERRIS_WHEEL ? 2 : 1); }
+
+static void stage_look(RideKind kind, int index)
+{
+    const int facings = ride_facings(kind);
+    total = 0;
+    stage_ride(kind,20,2,index%facings);
+    subject = &placed[0];
+    set_clock(17);
+    if (index >= facings) ride_at(SANDY,-1000,17);
+}
+
+// A click on the rider's face is a click on the wheel, wherever they are. An
+// empty wheel ends at its gloves.
+static void clicks(void)
+{
+    for (int facing = 0; facing < 2; ++facing)
+        for (int zoom = ZOOM_MIN; zoom <= ZOOM_MAX; ++zoom) {
+            stage_wheel(facing);
+            look(22.4f,2,zoom);
+            const Vector2 ground = ride_ground(&game,subject);
+            const float z = zoom_scale(zoom);
+            int above = 0;
+            for (int f = 0; f < 120; f += 5) {
+                ride_at(SPONGEBOB,1000,1040+f);
+                pose_actors(&game,&art);
+                const Vector3 seat = ride_seat(art.cast,FERRIS_WHEEL,trip.seat,ride_frame(&game,art.cast,FERRIS_WHEEL));
+                const Vector2 face = {ground.x+z*(facing ? -seat.x : seat.x),ground.y+z*(seat.y-30)};
+                const Vector2 crown = {face.x,face.y-z*35}, sky = {face.x,face.y-z*60};
+                CHECK(ride_hit(&game,&art,subject,face) && ride_hit(&game,&art,subject,crown));
+                placed[0].phase = RIDE_OPEN;
+                pose_actors(&game,&art);
+                if (crown.y > ground.y-200*z) continue;
+                CHECK(!ride_hit(&game,&art,subject,crown) && !ride_hit(&game,&art,subject,sky));
+                ++above;
+            }
+            CHECK(above > 3 && !ride_hit(&game,&art,subject,(Vector2){ground.x,ground.y+40*z}));
+        }
+}
+
 // The town's clock alone moves a ride.
 static void clocked(void)
 {
@@ -398,7 +748,6 @@ static void clocked(void)
     }
 }
 
-static const Ride *subject;
 static int figure = -1; // A resident, or the first house.
 
 static void draw_subject(void) { draw_ride(&art,subject,ride_box(&game,subject),false); }
@@ -448,20 +797,17 @@ static Difference inside(Image mask, Image p, Image q, long *size)
 // away shows only through its gaps.
 static void hidden_behind(void)
 {
-    stage();
     for (int k = 0; k < RIDE_KINDS; ++k)
-        for (int facing = 0; facing < ride_facings(k); ++facing)
+        for (int i = 0; i < ride_looks(k); ++i)
             for (int house = 0; house < 2; ++house)
                 for (int front = 0; front < 2; ++front) {
                     stage();
-                    stage_ride(k,20,2,facing);
-                    subject = &placed[0];
-                    const Footprint lot = ride_lot(k,facing);
+                    stage_look(k,i);
+                    const Footprint lot = ride_lot(k,subject->facing);
                     float a = front ? 20+lot.h : 19, d = front ? 1+lot.w : 2;
                     if (house) stage_home((int)a,(int)d,0);
                     figure = house ? -1 : SPONGEBOB;
                     look(21,4,ZOOM_HOME);
-                    set_clock(17);
                     if (!house) visitor(SPONGEBOB,a,d);
                     CHECK(art_sync_civilians(&art,game.city,false));
                     Image both = shot();
@@ -514,17 +860,15 @@ static void shadowed(void)
     game.sky_ticks = MIDDAY;
 }
 
-// No part of a ride glows, and the lit windows behind it stay behind it. Only
-// their soft wash falls on it, as on any other building.
+// No part of a ride or its rider glows, and the lit windows behind it stay
+// behind it. Only their soft wash falls on it, as on any other building.
 static void after_dark(void)
 {
     for (int k = 0; k < RIDE_KINDS; ++k)
-        for (int facing = 0; facing < ride_facings(k); ++facing) {
+        for (int j = 0; j < ride_looks(k); ++j) {
             stage();
-            stage_ride(k,20,2,facing);
-            subject = &placed[0];
+            stage_look(k,j);
             look(21,4,ZOOM_HOME);
-            set_clock(17);
             Image mask = cover(draw_subject), day = shot();
             game.sky_ticks = NIGHT;
             Image dark = shot();
@@ -578,6 +922,38 @@ static void outing_behind(void)
         }
 }
 
+static Rectangle card;
+static void draw_card(void) { draw_ride(&art,subject,ride_fit(subject->kind,subject->facing,card),false); }
+
+// In a menu, a ride fills its card over the loop, and no head ever sticks out.
+static void in_a_menu(void)
+{
+    static const Rectangle cards[] = {{500,200,196,286}, {400,200,300,260}};
+    stage();
+    for (int k = 0; k < RIDE_KINDS; ++k)
+        for (int j = 0; j < 2*ride_looks(k); ++j) {
+            stage_look(k,j/2);
+            look(21,4,ZOOM_HOME);
+            card = cards[j%2];
+            Reach all = {INFINITY,INFINITY,-INFINITY,-INFINITY};
+            for (int f = 0; f < 120; f += 6) {
+                set_clock(17+f);
+                Image mask = cover(draw_card);
+                const Color *m = mask.data;
+                for (int i = 0; i < mask.width*mask.height; ++i) {
+                    if (m[i].a == CLEAR) continue;
+                    const int x = i%mask.width, y = i/mask.width;
+                    all = (Reach){fminf(all.left,x),fminf(all.top,y),fmaxf(all.right,x+1),fmaxf(all.bottom,y+1)};
+                }
+                UnloadImage(mask);
+            }
+            CHECK(all.left >= card.x-1 && all.right <= card.x+card.width+1);
+            CHECK(all.top >= card.y-1 && all.bottom <= card.y+card.height+1);
+            const float share = fmaxf((all.right-all.left)/card.width,(all.bottom-all.top)/card.height);
+            CHECK(share > (j/2 < ride_facings(k) ? .95f : .75f)); // There is room for taller riders.
+        }
+}
+
 static int complaints;
 static void listen(int level, const char *text, va_list args)
 {
@@ -621,13 +997,13 @@ static double filled(void)
     return count/(view.scale*view.scale);
 }
 
-// Every window shows the same ride, also at the very edge of a wide one.
+// Every window shows the same ride and rider, also at the very edge of a wide one.
 static void window_sizes(void)
 {
     static const struct { int width, height; } sizes[] = {
         {1280,720}, {640,360}, {1024,768}, {2560,1080}, {3840,1080}
     };
-    static double usual[RIDE_KINDS][2];
+    static double usual[RIDE_KINDS][4];
     stage();
     for (int i = 0; i < 5; ++i) {
         const int w = sizes[i].width, h = sizes[i].height;
@@ -636,15 +1012,13 @@ static void window_sizes(void)
             continue;
         }
         for (int k = 0; k < RIDE_KINDS; ++k)
-            for (int facing = 0; facing < ride_facings(k); ++facing) {
-                total = 0;
-                stage_ride(k,20,2,facing);
-                subject = &placed[0];
-                set_clock(17);
+            for (int j = 0; j < ride_looks(k); ++j) {
+                stage_look(k,j);
                 look(21,2,ZOOM_HOME);
                 double size = filled();
-                if (!i) usual[k][facing] = size;
-                CHECK(fabs(size/usual[k][facing]-1) < .02);
+                if (!i) usual[k][j] = size;
+                CHECK(fabs(size/usual[k][j]-1) < .02);
+                CHECK(j < ride_facings(k) || size > usual[k][j-ride_facings(k)]+500);
                 game.camera.center.x += ride_box(&game,subject).x-view_bounds().x-2;
                 CHECK(fabs(filled()/size-1) < .02);
                 for (int night = 0; night < 2; ++night) {
@@ -731,6 +1105,29 @@ static Image moments(const int frames[6], float a, float d, int zoom)
     return all;
 }
 
+// Six riders side by side, each at another point of the turn.
+static void group(const char *folder, const char *name, int zoom, bool night)
+{
+    enum { COLS = 3, W = 424, H = 358 };
+    static const struct { int who, frame; } panels[6] = {
+        {SPONGEBOB,42}, {PATRICK,55}, {SANDY,66}, {PLANKTON,37}, {SQUIDWARD,74}, {PUFF,50}
+    };
+    Image all = GenImageColor(VIEW_W,VIEW_H,(Color){10,52,72,255});
+    for (int i = 0; i < 6; ++i) {
+        stage_wheel(0);
+        decorate(STREET_LIGHT,deck(21,5));
+        if (night) game.sky_ticks = NIGHT;
+        // Everyone boards seat 0, which is lowest at frame 1.
+        ride_at(panels[i].who,1190,1201+panels[i].frame);
+        look(zoom == ZOOM_MAX ? 20.5f : 22.4f,zoom == ZOOM_MAX ? .1f : 2,zoom);
+        Image image = shot();
+        ImageDrawImageRec(&all,image,(Rectangle){(VIEW_W-W)/2,(VIEW_H-H)/2,W,H},
+                          (Vector2){2+(W+2)*(i%COLS),1+(H+2)*(i/COLS)},WHITE);
+        UnloadImage(image);
+    }
+    keep(all,folder,name);
+}
+
 static void pictures(const char *folder)
 {
     // Six gloves look alike every 20 frames, so each picture is a little further on.
@@ -755,6 +1152,9 @@ static void pictures(const char *folder)
     stage();
     stage_ride(ROLLERCOASTER,20,2,0);
     keep(moments(round,19,1,ZOOM_HOME),folder,"coaster-lap");
+    group(folder,"riders-day",ZOOM_HOME+1,false);
+    group(folder,"riders-night",ZOOM_HOME+1,true);
+    group(folder,"riders-200",ZOOM_MAX,false);
 }
 
 static void clip(const char *folder, RideKind kind)
@@ -764,6 +1164,68 @@ static void clip(const char *folder, RideKind kind)
     const int count = art.cast->rides[kind].clips[0].count, turns = count < 300 ? 3 : 1;
     for (int i = 0; i < turns*count; ++i) {
         set_clock(i);
+        char name[16];
+        snprintf(name,sizeof name,"%04d",i);
+        keep(shot(),folder,name);
+    }
+}
+
+// One tick on foot, with the stride that goes with it.
+static void step(int who, Vector2 to)
+{
+    Walker *w = &game.walkers[who];
+    Gait *gait = &game.gait[who];
+    const Vector2 v = {to.x-w->position.x,to.y-w->position.y};
+    const float dist = hypotf(v.x,v.y);
+    const bool walking = dist > .0001f && dist < .25f;
+    gait->step = walking ? v : (Vector2){0};
+    gait->speed = walking ? 26*dist : 0; // Frames of the clip per cell, for SpongeBob.
+    gait->distance += gait->speed;
+    gait->weight = fminf(1,fmaxf(0,gait->weight+(walking ? .22f : -.16f)));
+    if (walking) w->left = v.x < v.y;
+    w->position = to;
+}
+
+static Vector2 between(Vector2 a, Vector2 b, float t)
+{
+    t = fminf(1,fmaxf(0,t));
+    return (Vector2){a.x+(b.x-a.x)*t,a.y+(b.y-a.y)*t};
+}
+
+// SpongeBob walks up to the doorstep, takes a ride and leaves. The street's own
+// fade is staged, since walking belongs to the rules.
+static void trip_moment(int from, int t)
+{
+    enum { PACE = 24 }; // Ticks per cell.
+    const Cell c = placed[0].at;
+    const Vector2 door = {c.x+1,c.y+1}, doorstep = {c.x+2,c.y+1}, corner = {c.x+3,c.y+1}, far = {c.x+3,c.y+5};
+    const int to = from+RIDE_TICKS, before = from-DOOR_TICKS-t, after = t-to-DOOR_TICKS;
+    Walker *w = &game.walkers[SPONGEBOB];
+    w->phase = STROLL;
+    if (before > PACE) step(SPONGEBOB,between(corner,far,(before-PACE)/(4.f*PACE)));
+    else if (before > 0) step(SPONGEBOB,between(doorstep,corner,before/(float)PACE));
+    else if (after > PACE) step(SPONGEBOB,between(corner,far,(after-PACE)/(4.f*PACE)));
+    else if (after > 0) step(SPONGEBOB,between(doorstep,corner,after/(float)PACE));
+    else {
+        w->phase = t < to ? ENTER_HOUSE : EXIT_HOUSE;
+        w->doorway = t < to ? (t < from ? DOOR_TICKS+t-from : DOOR_TICKS) : t-to;
+        const float in = w->doorway/(float)DOOR_TICKS;
+        step(SPONGEBOB,between(doorstep,door,t < to ? in : 1-in));
+    }
+    w->cell = (Cell){(int)roundf(w->position.x),(int)roundf(w->position.y)};
+    ride_at(SPONGEBOB,from,t);
+}
+
+// The middle of the five minutes is cut out. The clips of the wheel and of
+// everyone standing around repeat after 360 ticks, so nothing jumps.
+static void trip_clip(const char *folder)
+{
+    enum { FROM = 2003, WALK = 5*24+DOOR_TICKS, CUT = 24*360 };
+    furnish(FERRIS_WHEEL);
+    trip.ride = 0;
+    for (int i = 0, t = FROM-WALK; t < FROM+RIDE_TICKS+WALK; ++i, ++t) {
+        if (t == FROM+150) t += CUT;
+        trip_moment(FROM,t);
         char name[16];
         snprintf(name,sizeof name,"%04d",i);
         keep(shot(),folder,name);
@@ -801,8 +1263,10 @@ static void timings(int width, int height)
         {"100%, night",25,ZOOM_HOME,NIGHT}, {"out of view",-50,ZOOM_HOME,MIDDAY}
     };
     CHECK(resize(width,height));
-    for (int k = 0; k < RIDE_KINDS; ++k) {
-        furnish(k);
+    for (int k = 0; k <= RIDE_KINDS; ++k) { // The last one is the wheel again, with somebody aboard.
+        const RideKind kind = k == RIDE_KINDS ? FERRIS_WHEEL : (RideKind)k;
+        furnish(kind);
+        if (k == RIDE_KINDS) ride_at(SPONGEBOB,0,RIDE_TICKS/2);
         for (int v = 0; v < 4; ++v) {
             game.sky_ticks = views[v].ticks;
             look(views[v].a,3,views[v].zoom);
@@ -817,7 +1281,8 @@ static void timings(int width, int height)
             for (int i = 0; i < FRAMES; ++i) ms[2][i] = ms[1][i]-ms[0][i];
             for (int i = 0; i < 3; ++i) qsort(ms[i],FRAMES,sizeof ms[i][0],compare_times);
             printf("%4dx%-4d  %-13s  %-12s  without %.3f ms, with %.3f ms, extra %+.3f ms (medians); 95th %.3f, %.3f\n",
-                   width,height,rides[k].name,views[v].name,ms[0][FRAMES/2],ms[1][FRAMES/2],ms[2][FRAMES/2],
+                   width,height,k == RIDE_KINDS ? "with a rider" : rides[k].name,views[v].name,
+                   ms[0][FRAMES/2],ms[1][FRAMES/2],ms[2][FRAMES/2],
                    ms[0][FRAMES*95/100],ms[1][FRAMES*95/100]);
         }
     }
@@ -829,7 +1294,8 @@ int main(int argc, char **argv)
     const char *mode = argc > 1 ? argv[1] : "";
     const bool numbers = argc == 2 && !strcmp(mode,"--measure"), time = argc == 4 && !strcmp(mode,"--time");
     const bool review = argc == 3 && !strcmp(mode,"--pictures"), film = argc == 4 && !strcmp(mode,"--clip");
-    CHECK(argc == 1 || numbers || time || review || film);
+    const bool visit = argc == 3 && !strcmp(mode,"--trip");
+    CHECK(argc == 1 || numbers || time || review || film || visit);
     static Cast models;
     for (int i = 0; i < RIDE_KINDS; ++i)
         CHECK(rig_load(&models.rides[i],TextFormat("assets/desktop/rigs/%s.rig",rides[i].name)));
@@ -837,6 +1303,9 @@ int main(int argc, char **argv)
     if (argc == 1) {
         boxes(&models);
         wheel_seats(&models);
+        trips(&models);
+        speeds(&models);
+        loaded(&models);
         sampled(&models);
     }
     for (int i = 0; i < RIDE_KINDS; ++i) rig_free(&models.rides[i]);
@@ -852,16 +1321,23 @@ int main(int argc, char **argv)
     CHECK(art_load(&art));
     if (review) pictures(argv[2]);
     else if (film) clip(argv[2],atoi(argv[3]));
+    else if (visit) trip_clip(argv[2]);
     else if (time) timings(atoi(argv[2]),atoi(argv[3]));
     else {
         SetTraceLogCallback(listen);
         loops();
         lap();
+        riders();
+        own_cell();
+        comes_and_goes();
+        side_by_side();
+        clicks();
         clocked();
         hidden_behind();
         shadowed();
         after_dark();
         outing_behind();
+        in_a_menu();
         window_sizes();
     }
     art_sync_civilians(&art,NULL,false);
