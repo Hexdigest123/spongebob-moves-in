@@ -128,6 +128,12 @@ void pose_rides(const Game *g, const Art *art)
     if (g->mode != STORY) return;
     Cast *cast = art->cast;
     bool seen[RIDE_KINDS] = {false};
+    // The prize preview uses the same pose, even before a ride is built.
+    const SeasonDef *def = g->panel == SEASON_PANEL ? season_def(&g->day) : NULL;
+    for (int i = 0; def && i < def->reward_count; ++i) {
+        int ride = def->rewards[i].ride;
+        if (ride > 0 && ride <= RIDE_KINDS) seen[ride-1] = true;
+    }
     for (size_t i = 0, n = city_ride_count(g->city); i < n; ++i) {
         const Ride *ride = city_ride(g->city,i);
         seen[ride->kind] = seen[ride->kind] || near_view(g,ride);

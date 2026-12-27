@@ -1,6 +1,6 @@
 #include "editor.h"
 #include "clear_brush.h"
-#include "ui/widgets.h"
+#include "ui/season.h"
 #include "render/homes.h"
 #include <math.h>
 #include <stdlib.h>
@@ -218,6 +218,7 @@ static bool capture_ui(Game *game, const Art *art, int button, Action hit)
         game->panning = game->pressed && button == MOUSE_BUTTON_MIDDLE;
         game->press_at = game->pointer;
         game->pressed_action = hit;
+        game->pressed_job = hit.type == ACT_SEASON_CLAIM ? season_task(&game->day,hit.value) : NULL;
         if (planting_button(game,hit)) {
             game->pressed_slots = day_slots(&game->day,game->station);
             game->pressed_next = available_slot(game);
@@ -253,6 +254,8 @@ static bool capture_ui(Game *game, const Art *art, int button, Action hit)
             return true;
         }
         end_drag(game);
+        if (start.type == ACT_SEASON_CLAIM && game->pressed_job != season_task(&game->day,start.value))
+            return true;
         bool pickup = game->panel == NO_PANEL && (start.type == ACT_MOMENT_CLAIM ||
                         start.type == ACT_FISH_CLAIM || start.type == ACT_WORK_CLAIM ||
                         start.type == ACT_STASH_CLAIM || start.type == ACT_MUSEUM_CLAIM ||
@@ -348,11 +351,31 @@ static void story_bounds(Game *game)
     game->camera.center = project(nearest.x, nearest.y);
 }
 
+static bool season_keys(Game *game, const Art *art, bool inside)
+{
+    if (game->panel != SEASON_PANEL || game->pressed || active_button() >= 0) return false;
+    float wheel = inside ? GetMouseWheelMove() : 0;
+    int direction = IsKeyPressed(KEY_LEFT) || IsKeyPressed(KEY_PAGE_UP) || wheel > 0 ? -1 :
+                    IsKeyPressed(KEY_RIGHT) || IsKeyPressed(KEY_PAGE_DOWN) || wheel < 0 ? 1 : 0;
+    if (direction) {
+        int anchor = season_helper_page(game,direction);
+        if (anchor) editor_action(game,(Action){ACT_SEASON_PAGE,anchor});
+        return true;
+    }
+    if (!inside || (!IsKeyPressed(KEY_ENTER) && !IsKeyPressed(KEY_KP_ENTER))) return false;
+    editor_action(game,menus(game,art,false));
+    return true;
+}
+
 void editor_update(Game *game, const Art *art, float dt)
 {
     // Refocus can close production before the first live tick. Consume that
     // input so a press on the old Confirm can't click through to Holidays.
-    if (editor_expire_season_preview(game)) return;
+    bool expired = editor_expire_season_preview(game);
+    if (season_refresh_panel(game) || expired) {
+        editor_cancel_pointer(game);
+        return;
+    }
     if (game->review_repeat > 0)
         game->review_repeat = game->panel == game->review_panel ? game->review_repeat-dt : 0;
     // Keep the fallback tab selected if a missing page later reappears.
@@ -395,6 +418,7 @@ void editor_update(Game *game, const Art *art, float dt)
     }
 
     bool inside = in_view(game->pointer);
+    if (season_keys(game,art,inside)) return;
     if (inside && game->panel == CITY_PANEL && !game->pressed && active_button() < 0) {
         float wheel = GetMouseWheelMove();
         if (wheel) editor_action(game,(Action){ACT_CITY_PAGE,wheel > 0 ? -1 : 1});

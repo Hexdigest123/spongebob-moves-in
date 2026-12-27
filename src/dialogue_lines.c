@@ -1,9 +1,11 @@
 #include "dialogue.h"
+#include "ui/season.h"
 
 #include <stddef.h>
 
 // Dialogue sequence numbers, Dialogs.csv IDs and English Sheet1 text.
-static const StoryLine scenes[TALK_COUNT][10] = {
+// Leave space for the longest event exchange in a single conversation.
+static const StoryLine scenes[TALK_COUNT][STORY_PAGES] = {
     [TALK_INTRO] = { // 40000: 793
         {SPONGEBOB, FACE_HAPPY, "Ahh... Bikini Bottom, it's everything I dreamed it would be!"},
         {SPONGEBOB, FACE_CURIOUS, "Let me just drop off my stuff... Uh, Gary, where's my house?"},
@@ -275,7 +277,10 @@ enum { WINTER_CLARINET = 15, WINTER_GOALS = TALK_WINTER_WON-TALK_WINTER };
 
 int season_scene(const FirstDay *day)
 {
-    if (!season_untold(day) || day->season.id != SEASON_WINTER) return -1;
+    if (!season_untold(day)) return -1;
+    const SeasonLook *look = &season_looks[day->season.id];
+    if (look->scene) return look->scene(day,0) ? TALK_EVENT : -1;
+    if (day->season.id != SEASON_WINTER) return -1;
     if (day->season.over)
         return day->season.goal > WINTER_CLARINET ? TALK_WINTER_END : TALK_WINTER_SHORT;
     int scene = TALK_WINTER+day->season.goal;
