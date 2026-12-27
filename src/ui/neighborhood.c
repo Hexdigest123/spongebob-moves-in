@@ -2,6 +2,7 @@
 #include "city_menu.h"
 #include "core/boardwalk.h"
 #include "core/level.h"
+#include "core/prizes.h"
 
 #include <inttypes.h>
 #include <math.h>
@@ -315,13 +316,13 @@ static void building_card(Ui *ui, int lot, Rectangle box)
     ui_bar_button(ui,placed ? UI_BLUE : UI_GREEN,button,label,click,can_place);
 }
 
-static void storage_card(Ui *ui, int i, int count, int kind, int facing, Action restore)
+static void storage_card(Ui *ui, int i, int count, int kind, int facing, const char *note, Action restore, bool ready)
 {
     int cols = count-(i/3)*3;
     if (cols > 3) cols = 3;
     float x = 640+(i%3-(cols-1)*.5f)*340, y = count <= 3 ? 269 : 247+185*(i/3);
     Rectangle box = {x-161,y,322,170};
-    bool hot = ui_hover(ui,box);
+    bool hot = ready && ui_hover(ui,box);
     if (hot) ui->act = restore;
     if (ui->draw) {
         Font title = ui->art->title;
@@ -331,18 +332,19 @@ static void storage_card(Ui *ui, int i, int count, int kind, int facing, Action 
         const char *name = catalog[kind].name;
         ui_text(ui,title,name,(Vector2){x+59,y+37},ui_fit(title,name,28,173),UI_CREAM);
         Footprint size = oriented(footprints[kind],facing);
-        const char *detail = kind == FESTIVAL_PENNANTS ? TextFormat("1 x 1   /   #%u",(unsigned)restore.value) :
-                             TextFormat("%d x %d",size.w,size.h);
+        const char *detail = TextFormat(note ? "%d x %d   /   %s" : "%d x %d",size.w,size.h,note);
         caption(ui,detail,x+59,y+76,152,24,UI_BARK);
     }
-    ui_bar_button(ui,UI_GREEN,(Rectangle){x-26,y+102,176,54},"Place for free",restore,true);
+    ui_bar_button(ui,UI_GREEN,(Rectangle){x-26,y+102,176,54},ready ? "Place for free" : "Finish the Pineapple",
+                  restore,ready);
 }
 
-static void storage(Ui *ui, size_t count)
+static void storage(Ui *ui)
 {
     const Game *g = ui->game;
     const FirstDay *d = &g->day;
     Font title = ui->art->title;
+    size_t count = storage_cards(g);
     if (!count) {
         if (!ui->draw) return;
         inset(ui,(Rectangle){204,219,872,360},UI_SEA,UI_BARK);
@@ -378,14 +380,24 @@ static void storage(Ui *ui, size_t count)
     for (int lot = POSTER_LOT; lot <= JUKEBOX_LOT; ++lot) {
         if (!day_stored(d,lot)) continue;
         if (n >= first && n-first < STORED_PER_PAGE)
-            storage_card(ui,(int)(n-first),visible,lot_kinds[lot],day_lot_facing(d,lot),(Action){ACT_RESTORE_DECOR,lot});
+            storage_card(ui,(int)(n-first),visible,lot_kinds[lot],day_lot_facing(d,lot),NULL,
+                         (Action){ACT_RESTORE_DECOR,lot},true);
         ++n;
+    }
+    int slots[PRIZE_LIMIT], cards = prize_cards(d,slots);
+    for (int i = 0; i < cards && n < first+visible; ++i, ++n) {
+        if (n < first) continue;
+        Prize next = d->prizes[slots[i]];
+        // A prize can arrive before the town may place any decoration.
+        storage_card(ui,(int)(n-first),visible,next.kind,next.facing,TextFormat("%d left",prizes_stored(d,next.kind)),
+                     (Action){ACT_RESTORE_DECOR,PRIZE_OFFER+slots[i]},day_built(d,PINEAPPLE_LOT));
     }
     for (size_t j = 0; j < city_pennant_count(g->city) && n < first+visible; ++j) {
         const CityPennant *p = city_pennant(g->city,j);
         if (p->placed) continue;
         if (n >= first)
-            storage_card(ui,(int)(n-first),visible,FESTIVAL_PENNANTS,p->facing,(Action){ACT_PENNANT_RESTORE,(int)(j+1)});
+            storage_card(ui,(int)(n-first),visible,FESTIVAL_PENNANTS,p->facing,TextFormat("#%d",(int)(j+1)),
+                         (Action){ACT_PENNANT_RESTORE,(int)(j+1)},true);
         ++n;
     }
 }
@@ -397,11 +409,11 @@ static void decor_cards(Ui *ui)
         {4,LANDMARKS_TAB,WISHING_LOT,HIVE_LOT},
         {5,BEACH_TAB,TOWER_LOT,JUKEBOX_LOT}
     };
-    size_t stored = decoration_count(ui->game);
     bool shelf = ui->game->build_page == STORAGE_PAGE;
     ui_bar_button(ui,shelf ? UI_BLUE : UI_PLANK,(Rectangle){901,625,238,50},
-                  TextFormat("Storage (%zu)",stored),(Action){shelf ? ACT_BLOCK : ACT_BUILD_PAGE,STORAGE_PAGE},true);
-    if (shelf) storage(ui,stored);
+                  TextFormat("Storage (%zu)",decoration_count(ui->game)),
+                  (Action){shelf ? ACT_BLOCK : ACT_BUILD_PAGE,STORAGE_PAGE},true);
+    if (shelf) storage(ui);
     for (int i = 0; i < 3; ++i) {
         bool active = ui->game->build_page == groups[i].page;
         ui_bar_button(ui,active ? UI_BLUE : UI_PLANK,(Rectangle){157+248*i,625,238,50},

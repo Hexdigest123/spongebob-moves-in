@@ -80,15 +80,13 @@ static Request current_request(const FirstDay *d, Chapter page)
 
 static void speaker(Ui *ui, int who, float x, float y, float height)
 {
-    Texture2D portrait = ui->art->people[who];
     // The full figures are packed into narrow textures, especially Squidward (64x256).
     float aspect = who == DAVE || who == JUDY || who == HARRY || who == GENE || is_household(who) ? .5f :
                    who == SANDY || who == LARRY ? .97f : who == BILL ? .36f :
                    who == SQUIDWARD || who == SQUILLIAM ? .43f : who == PATRICK ? .84f :
                    who == KEVIN ? .3f : who == REG ? .56f : .8f;
     float width = height * aspect;
-    DrawTexturePro(portrait,(Rectangle){0,0,portrait.width,portrait.height},
-                   (Rectangle){x-width/2,y,width,height},(Vector2){0},0,WHITE);
+    ui_figure(ui,who,(Rectangle){x-width/2,y,width,height},WHITE);
 }
 
 // A later slot can be ready before an earlier one. Zero means collect, -1 means absent.
@@ -517,7 +515,7 @@ static void quest_row(Ui *ui, int index, int chain)
 {
     const FirstDay *d = &ui->game->day;
     const QuestChain *story = &quest_chains[chain];
-    Texture2D portrait = ui->art->people[story->speaker];
+    Texture2D portrait = ui_person(ui,story->speaker);
     int id = quest_current(d,chain);
     if (id < 0) {
         static const char *const endings[QUEST_CHAINS] = {
@@ -777,8 +775,8 @@ static void bakery_panel(Ui *ui)
     const FirstDay *d = &ui->game->day;
     int current = bakery_current(d);
     Texture2D icons[BAKERY_STEPS] = {
-        ui->art->objects[BAKERY],ui->art->people[KRABS],ui->art->food[CROUTONS],
-        ui->art->people[SPONGEBOB],ui->art->food[SEA_SIR_SALAD]
+        ui->art->objects[BAKERY],ui_person(ui,KRABS),ui->art->food[CROUTONS],
+        ui_person(ui,SPONGEBOB),ui->art->food[SEA_SIR_SALAD]
     };
     BakeryGuide guide = current < 0 ? (BakeryGuide){"Now that's a salad with crunch!",NULL,{0}} :
                                       bakery_guide(ui->game,current);

@@ -1,6 +1,7 @@
 /* The swimmer, its shadow, the hand and the net share one clock. Closing
  * the map only stops drawing it; it never creates another target. */
 #include "render/hunt.h"
+#include "render/outfit_art.h"
 
 #include <math.h>
 
@@ -337,7 +338,8 @@ static Hunter hunter(const Game *g, const Art *art, TownCamera camera, int slot,
     }
     Vector2 rim = {grip.x+side*NET_LENGTH*z*cosf(tilt*DEG2RAD),
                    grip.y-NET_LENGTH*z*sinf(tilt*DEG2RAD)};
-    return (Hunter){box,{x,y},{grip,rim,z,turn,who},pat};
+    HandColors hand = art ? resident_dress(art,g,who).hand : (HandColors){0};
+    return (Hunter){box,resident_shape_facing(g,who,box,pat),{x,y},{grip,rim,z,turn,who,hand},pat};
 }
 
 FieldHunt field_hunt(const Game *g, const Art *art, TownCamera camera, int slot)

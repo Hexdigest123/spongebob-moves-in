@@ -1,5 +1,6 @@
 #include "ui/widgets.h"
 #include "render/homes.h"
+#include "render/outfit_art.h"
 
 #include <math.h>
 #include <stddef.h>
@@ -77,6 +78,18 @@ static void fitted_image(const Ui *ui, Texture2D tex, Rectangle dest, Color tint
 void ui_image(const Ui *ui, Texture2D tex, Rectangle dest, Color tint, bool shadow)
 {
     fitted_image(ui,tex,dest,tint,shadow,false);
+}
+
+Texture2D ui_person(const Ui *ui, int who)
+{
+    return resident_picture(ui->art,&ui->game->day,who,FACE_NORMAL);
+}
+
+void ui_figure(const Ui *ui, int who, Rectangle box, Color tint)
+{
+    Texture2D tex = ui_person(ui,who);
+    DrawTexturePro(tex,(Rectangle){0,0,tex.width,tex.height},picture_frame(ui->art,who,tex,box),
+                   (Vector2){0},0,tint);
 }
 
 void ui_turn_buttons(Ui *ui, float y, int facing)

@@ -87,7 +87,8 @@ static const char *busy(const Game *g, int who)
     int trip = day_trip(d,who);
     if (trip >= 0) return d->trips[trip].ticks ? "Fishing" : "Claim catch";
     if (who == PATRICK && d->builder) return "Building";
-    if (d->work[who].phase == WORK_READY || d->work[who].phase == WORK_SPAR_READY)
+    int phase = day_job(d,who).phase;
+    if (phase == WORK_READY || phase == WORK_SPAR_READY)
         return "Claim job";
     if (!resident_available(g,who) || day_working(d,who) ||
         (who != PUFF && !school_guest(d,who))) return "Busy";
@@ -116,7 +117,7 @@ static void roster(Ui *ui, int kind, uint64_t members, bool current)
         if (!ui->draw) return;
         int partner = kind == DRIVING ? SPONGEBOB : SQUIDWARD;
         ui_image(ui,ui->art->people[PUFF],(Rectangle){701,232,133,126},WHITE,true);
-        ui_image(ui,ui->art->people[partner],(Rectangle){878,232,133,126},WHITE,true);
+        ui_image(ui,ui_person(ui,partner),(Rectangle){878,232,133,126},WHITE,true);
         caption(ui,856,295,"+",34,38,UI_HONEY);
         return;
     }
@@ -135,7 +136,7 @@ static void roster(Ui *ui, int kind, uint64_t members, bool current)
         if (hover || chosen)
             DrawRectangleRoundedLinesEx(r,.3f,8,3,hover ? UI_HONEY : UI_KELP);
         if (reason) caption(ui,r.x+(chosen ? 35 : 46),r.y+18,reason,18,chosen ? 62 : 86,UI_HONEY);
-        else ui_image(ui,ui->art->people[who],(Rectangle){r.x+23,r.y+2,46,33},
+        else ui_image(ui,ui_person(ui,who),(Rectangle){r.x+23,r.y+2,46,33},
                       chosen || enabled ? WHITE : ColorAlpha(WHITE,.48f),false);
         if (chosen) ui_image(ui,ui->art->ui[UI_TICK],(Rectangle){r.x+66,r.y+5,23,23},WHITE,false);
         caption(ui,r.x+46,r.y+43,resident_names[who],19,86,chosen || enabled ? UI_CREAM : LIGHTGRAY);
@@ -160,7 +161,7 @@ static void preview(const Ui *ui, int kind, uint64_t members, Payout pay)
         ui_image(ui,kind == COMPLAINT ? art->ui[UI_PUFFED] : art->people[PUFF],
                  (Rectangle){221,277,109,112},WHITE,true);
         if (kind == COMPLAINT)
-            ui_image(ui,art->people[SQUIDWARD],(Rectangle){439,274,107,115},WHITE,true);
+            ui_image(ui,ui_person(ui,SQUIDWARD),(Rectangle){439,274,107,115},WHITE,true);
     }
     int ticks = school_duration(kind);
     caption(ui,382,416,TextFormat("%ds travel  +  %s at %dx",CLASS_TRAVEL/SIM_HZ,

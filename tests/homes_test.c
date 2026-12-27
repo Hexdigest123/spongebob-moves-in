@@ -10,6 +10,7 @@
 #include "core/level.h"
 #include "core/outfits.h"
 #include "core/preferences.h"
+#include "core/prizes.h"
 #include "core/quests.h"
 #include "core/streets.h"
 #include "render/encounters.h"
@@ -57,6 +58,8 @@ static const struct { int who, food; unsigned weight; } wishes[] = {
 enum { WISHES = sizeof wishes/sizeof *wishes };
 
 static const char path[] = "homes-test.town1";
+// As in prizes_test.c, register a fixture decoration only in this test binary.
+const bool prize_kinds[MAX_KINDS] = {[BENCH]=true};
 
 static int build_time(int i) { return homes[i].build*MINUTE; }
 static int rent_time(int i) { return homes[i].rent_every*MINUTE; }
@@ -212,6 +215,8 @@ static bool same(const FirstDay *a, const FirstDay *b)
            !memcmp(&a->lagoon,&b->lagoon,sizeof a->lagoon) && !memcmp(&a->request,&b->request,sizeof a->request) &&
            !memcmp(&a->kitchen,&b->kitchen,sizeof a->kitchen) && a->outfits == b->outfits &&
            a->outfits_worn == b->outfits_worn && !memcmp(&a->critic,&b->critic,sizeof a->critic) &&
+           a->outfit_wishes == b->outfit_wishes && !memcmp(&a->tuxedo,&b->tuxedo,sizeof a->tuxedo) &&
+           !memcmp(a->prizes,b->prizes,sizeof a->prizes) &&
            a->fishing_done == b->fishing_done && day_population(a) == day_population(b);
 }
 
@@ -227,7 +232,7 @@ static void reload(FirstDay *d)
 {
     uint8_t before[DAY_SAVE_BYTES], after[DAY_SAVE_BYTES];
     size_t size = day_encode(d,before);
-    bool parts = placed(d) || d->outfits || d->critic.phase || d->critic.done;
+    bool parts = placed(d) || d->outfits || d->tuxedo.phase || d->critic.phase || d->critic.done || d->prizes[0].kind;
     CHECK(size && (memcmp(before,"BBF1",4) == 0) == parts);
     if (placed(d)) {
         int count;
@@ -636,7 +641,7 @@ static void old_bytes(void)
 
 static void format(FirstDay d)
 {
-    CHECK(DAY_PART_BYTES >= 8+4+16+24+8+RECORD*(RESIDENT_COUNT-KEVIN)+4);
+    CHECK(DAY_PART_BYTES == 8192 && DAY_PART_BYTES >= 16+5*8+12+8+16+4+256*20+RECORD*HOMES);
     Town t;
     CHECK(day_town(&d,&t));
     for (int i = 0; i < HOMES; ++i) {
@@ -914,6 +919,97 @@ static void turn(int lot, Cell at, int facing)
 {
     CHECK(day_move_facing(&day,&town,day_lot_index(&day,lot),at,facing) && city_sync_story(city,&town));
     CHECK(city_at(city,at) == (CityId)(256+lot) && day_lot_facing(&day,lot) == facing);
+}
+
+// Neither the school trip nor the builder can be validated until HOME is read.
+// The last lot is first a construction site and then the last pupil's home.
+static void all_parts(void)
+{
+    FirstDay d = full_town();
+    welcome(&d);
+    d.chum_made = d.chum_served = d.wishes[PLANKTON].served = 1;
+    d.lab_done = d.work_done[PLANKTON] = 1;
+    const int rest[] = {CHUMINATOR,WORKSHOP,GYM};
+    for (size_t i = 0; i < sizeof rest/sizeof *rest; ++i) {
+        Object o = spot(&d,rest[i],0);
+        add(&d,&o,1);
+    }
+    CHECK(day_welcome_gene(&d) && day_welcome_neptune(&d));
+    const int last = homes[HOMES-1].lot, pupil = homes[HOMES-1].who;
+    for (int i = 0; i < HOMES-1; ++i) {
+        Object site = spot(&d,homes[i].kind,0);
+        add(&d,&site,1);
+    }
+    Object site = spot(&d,lot_kinds[last],3);
+    CHECK(day_town(&d,&town) && day_begin_build(&d,&town,site,3) && day_send_builder(&d,last));
+    CHECK(day_tuxedo_start(&d) && day_work_enter(&d,SQUIDWARD));
+    CHECK(day_critic_start(&d) && day_critic_arrive(&d));
+    CHECK(day_job(&d,GENE).phase == WORK_OUTSIDE && day_job(&d,SQUIDWARD).phase == WORK_INSIDE);
+    CHECK(!day_work_start(&d,SQUIDWARD) && !day_work_start(&d,GENE));
+    CHECK(outfit_earn(&d,OUTFIT_ABRASIVE) && outfit_wear(&d,SPONGEBOB,OUTFIT_ABRASIVE));
+    for (int i = 0; i < 256; ++i) CHECK(prize_win(&d,BENCH));
+    CHECK(!prize_win(&d,BENCH) && prize_place(&d,&town,255,spot(&d,BENCH,0),0));
+    for (int stage = 0; stage < 3; ++stage) {
+        if (stage == 1) d.builder = last+1;
+        if (stage == 2) {
+            CHECK(day_build_step(&d,build_time(HOMES-1)) == lot_bit(last) && !d.builder);
+            CHECK(day_population(&d) == RESIDENT_COUNT);
+            CHECK(day_school_start(&d,FIELD_TRIP,resident_bit(KEVIN)|resident_bit(pupil)));
+        }
+        for (int extended = 0; extended <= 1; ++extended) {
+            d.outfit_wishes = extended ? (uint32_t)resident_bit(SPONGEBOB) : 0;
+            reload(&d);
+            uint8_t bytes[DAY_SAVE_BYTES];
+            size_t n = day_encode(&d,bytes);
+            CHECK(get32(bytes+4) == DAY_IMAGE_BYTES && !memcmp(bytes+8,"BBEF",4));
+            const char *tags[] = {"OUTF","TUXE","CRIT","PRIZ","HOME"};
+            const int lengths[] = {extended ? 12 : 8,8,16,5124,64*HOMES};
+            size_t start = 12+DAY_IMAGE_BYTES, at = start;
+            CHECK(get32(bytes+start-4) == 5);
+            for (int i = 0; i < 5; ++i) {
+                CHECK(!memcmp(bytes+at,tags[i],4) && get32(bytes+at+4) == (uint32_t)lengths[i]);
+                if (i == 3) CHECK(get32(bytes+at+8) == 256);
+                if (i == 4) CHECK(get32(bytes+at+8+RECORD*(HOMES-1)) == (uint32_t)pupil);
+                if (i) refuse_word(bytes,n,at,get32((const uint8_t *)tags[i-1]));
+                at += 8+lengths[i];
+            }
+            CHECK(n == at+4 && !day_decode(&(FirstDay){0},bytes+8,DAY_IMAGE_BYTES));
+            if (extended) {
+                refuse_word(bytes,n,start+16,0);
+                for (int i = 0; i < 32; ++i)
+                    if (i != SPONGEBOB) refuse_word(bytes,n,start+16,UINT32_C(1)<<i);
+                FirstDay change = d;
+                CHECK(outfit_wear(&change,SPONGEBOB,-1) && !change.outfit_wishes);
+                CHECK(day_encode(&change,bytes) == n-4);
+            }
+            settle(d);
+            turn(last,(Cell){-5,-5},3);
+            if (stage == 1) {
+                CHECK(day.builder == -last-1); // Moving the site sends Patrick back out.
+                day.builder = last+1;
+            }
+            resume("BBC3","BBF1");
+            CHECK(story == n && day.lots[last].x == -5 && day.lots[last].y == -5 && prize_count(&day,-1) == 256);
+            if (stage == 2) CHECK(school_busy(&day,KEVIN) && school_busy(&day,pupil));
+            else CHECK(day.builder == (stage ? last+1 : -last-1));
+            if (extended) reject_word(HEADER+start+16,UINT32_C(1)<<31);
+            leave();
+        }
+    }
+    // OUTF uses resident numbers, not outfit numbers or the size of the roster.
+    const int outfits[] = {OUTFIT_NAVY,OUTFIT_TREE,OUTFIT_TUXEDO};
+    for (int i = 0; i < 3; ++i) {
+        int id = outfits[i], who = outfit_defs[id].who;
+        CHECK(outfit_earn(&d,id) && outfit_wear(&d,who,id));
+        d.outfit_wishes |= (uint32_t)resident_bit(who);
+    }
+    reload(&d);
+    CHECK(d.outfit_wishes == 0x1b);
+    d.kitchen.stock[d.wishes[SPONGEBOB].food] = 1;
+    CHECK(day_deliver(&d,SPONGEBOB,d.wishes[SPONGEBOB].served,NULL) && d.outfit_wishes == 0x19);
+    d.wish_age[PATRICK] = WISH_TICKS-1;
+    CHECK(day_wish_step(&d,1) == resident_bit(PATRICK) && d.outfit_wishes == 0x11);
+    reload(&d);
 }
 
 // Build, finish and turn each house exactly at (-1,-1), which otherwise
@@ -1810,6 +1906,7 @@ int main(void)
     format(d);
     for (int i = 0; i+1 < HOMES; i += 2) named(d,i);
     newer_file();
+    all_parts();
     corner();
     sites();
     cards();

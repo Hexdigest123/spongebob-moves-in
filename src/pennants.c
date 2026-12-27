@@ -1,15 +1,29 @@
 #include "editor.h"
+#include "core/prizes.h"
 
-// The shelf shows Story decorations first, then earned lengths in claim order.
-// Action keys are one-based ordinals, never truncated City IDs.
-size_t decoration_count(const Game *g)
+// The shelf shows Story decorations first, then one card per kind of prize,
+// then earned lengths in claim order.
+static size_t first_pennant(const Game *g)
 {
-    size_t count = day_storage_count(&g->day);
-    for (size_t i = 0; i < city_pennant_count(g->city); ++i)
-        if (!city_pennant(g->city,i)->placed) ++count;
+    int slots[PRIZE_LIMIT];
+    return (size_t)(day_storage_count(&g->day)+prize_cards(&g->day,slots));
+}
+
+size_t stored_pennants(const Game *g)
+{
+    size_t count = 0;
+    for (size_t i = 0; i < city_pennant_count(g->city); ++i) count += !city_pennant(g->city,i)->placed;
     return count;
 }
 
+size_t decoration_count(const Game *g)
+{
+    return (size_t)(day_storage_count(&g->day)+prizes_stored(&g->day,-1))+stored_pennants(g);
+}
+
+size_t storage_cards(const Game *g) { return first_pennant(g)+stored_pennants(g); }
+
+// Action keys are one-based ordinals, never truncated City IDs.
 int pennant_key(const Game *g, CityId id)
 {
     const CityPennant *p = city_pennant_by_id(g->city,id);
@@ -74,7 +88,7 @@ void pennant_action(Game *g, Action a)
     if (!p) return;
     if (a.type == ACT_PENNANT_RESTORE) {
         if (p->placed || g->panel != BUILD_PANEL || g->build_page != STORAGE_PAGE) return;
-        size_t row = day_storage_count(&g->day);
+        size_t row = first_pennant(g);
         for (size_t i = 0; i < index; ++i) row += !city_pennant(g->city,i)->placed;
         if (row/STORED_PER_PAGE != (size_t)g->storage_page) return;
         preview_pennant(g,p);
