@@ -1535,7 +1535,9 @@ static void doorstep(Game *g, int who)
             return;
         }
         w->cell = exit_cell(g,who);
-        if (season_task(&g->day,who)) { // Its clock has been running since the start.
+        // A ready event pickup can coexist with a rent visit. Only a running
+        // indoor assignment takes the resident out of the rent queue.
+        if (heading_home(g,who)) {
             enter_venue(g,who,day_home_lot(who));
             return;
         }
@@ -2166,9 +2168,12 @@ static void advance(Game *g, int who, int trip, bool working)
         // pauses and leave any pending rent trip queued until the job ends.
         if (who == SQUILLIAM) groom(w);
         else if (!w->remaining) w->rest = 0;
-    } else if (w->phase == STROLL && !w->elapsed && (working || g->day.visits[who] < 0) &&
-        (!w->rest || (working ? !day_job(&g->day,who).ticks && !w->outing_wait : g->day.visits[who] == -1)))
-        commute(g,who);
+    } else if (w->phase == STROLL && !w->elapsed) {
+        bool home = heading_home(g,who);
+        bool rent = !home && !working && g->day.visits[who] < 0;
+        if ((working || rent) && (!w->rest || (rent ? g->day.visits[who] == -1 :
+            (home || !day_job(&g->day,who).ticks) && !w->outing_wait))) commute(g,who);
+    }
     if (w->phase == RETURN_HOME && !w->remaining && w->more_hops) commute(g,who);
     if (who == PLANKTON && w->phase == RETURN_HOME && !w->elapsed) {
         // Even a street approach or a traffic detour can meet the shop

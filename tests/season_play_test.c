@@ -9,6 +9,7 @@
  * display CTest reports the test as skipped after all checks that need none. */
 #include "core/boardwalk.h"
 #include "core/city_internal.h"
+#include "core/elapsed.h"
 #include "core/outfits.h"
 #include "core/prizes.h"
 #include "dialogue.h"
@@ -870,6 +871,41 @@ static void busy(void)
     CHECK(!season_task(day,SQUIDWARD) && day->season.goal == G_WOOD);
 }
 
+// Rent can come due while a worker finishes offline. A pending reward
+// must leave the visit free to finish, including after the holidays.
+static void offline_rent(void)
+{
+    const int helpers[] = {SPONGEBOB,PATRICK,SQUIDWARD};
+    for (int i = 0; i < 3; ++i) {
+        int who = helpers[i];
+        found(true,true);
+        skip_to(G_FIRST);
+        listen(TALK_WINTER+G_FIRST);
+        if (i == 2) {
+            int j = 0;
+            while (j < winter->task_count && !(winter->tasks[j].who == who && winter->tasks[j].opens &&
+                                                 winter->tasks[j].indoors)) ++j;
+            choose(ACT_SEASON_START,j);
+        } else start(who,false);
+        press(KEY_ESCAPE);
+        day->saved_at = INT64_C(1798372800)*SIM_HZ;
+        day_elapsed(day,day->saved_at+12*60*MINUTE);
+        CHECK(day_job(day,who).phase == WORK_READY && day->visits[who] < 0);
+        reopen(i == 2 ? 20270111 : 20261228);
+        if (i == 2) listen(TALK_WINTER_SHORT);
+        int entries = 0, inside = 0;
+        for (int j = 0; j < 120*SIM_HZ; ++j) {
+            int phase = game.walkers[who].phase;
+            live(1);
+            entries += phase != ENTER_HOUSE && game.walkers[who].phase == ENTER_HOUSE;
+            inside += day->visits[who] > 0;
+        }
+        CHECK(entries <= 1 && inside && !day->visits[who] && !heading_home(&game,who));
+        CHECK(day_valid(day) && season_task(day,who));
+        collect(who);
+    }
+}
+
 // Without a way through he is simply home after a while.
 static void walled_in(void)
 {
@@ -1381,6 +1417,7 @@ int main(int argc, char **argv)
         full_storage();
         neighbors();
         busy();
+        offline_rent();
         walled_in();
         outskirts();
         three_towns();
