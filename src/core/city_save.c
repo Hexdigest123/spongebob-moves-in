@@ -1233,7 +1233,11 @@ static bool write_plain_locked(City *city, const char *path, bool updating)
     FILE *old = fopen(path,"rb");
     if (old) {
         City *previous = read_and_close(old,city->seed,true);
-        if (!previous) return false;
+        // This session could read it. Something else, maybe a newer build, has replaced it since.
+        if (!previous) {
+            city->slot_conflict = true;
+            return false;
+        }
         city->slot_conflict = !previous->has_story_hash || slot_revision(city) != slot_revision(previous) ||
                               !keeps_growers(city,previous);
         city_free(previous);
@@ -1353,7 +1357,10 @@ static bool write_city_locked(City *city, const char *path, bool updating)
             }
         }
         City *previous = read_and_close(old, city->seed, city->attached);
-        if (!previous) return false;
+        if (!previous) {
+            city->slot_conflict = city->attached;
+            return false;
+        }
         bool kept = (!city->attached || (slot_revision(city) == slot_revision(previous) &&
                                          keeps_growers(city,previous))) &&
                     keeps_households(city,previous) && keeps_branches(city,previous) &&

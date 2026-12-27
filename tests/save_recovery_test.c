@@ -134,6 +134,14 @@ static void unchanged(const char *path, const Image *expected)
     CHECK(actual.size == expected->size && !memcmp(actual.bytes, expected->bytes, actual.size));
 }
 
+// Keep a valid FNV-1a checksum so that only the changed bytes count.
+static void sign(Image *image)
+{
+    uint32_t hash = 2166136261u;
+    for (size_t i = 0; i < image->size - 4; ++i) hash = (hash ^ image->bytes[i]) * 16777619u;
+    for (int i = 0; i < 4; ++i) image->bytes[image->size - 4 + i] = (unsigned char)(hash >> (8 * i));
+}
+
 static void check_committed(const FirstDay *day, const Town *town)
 {
     for (int i = 0; i < SLOT_COUNT; ++i)
@@ -285,13 +293,10 @@ static void damaged_files(FirstDay *day, Town *town)
     --text.size;
     reject(day, town, &binary, &text);
 
-    // Keep a valid FNV-1a checksum so the version alone disqualifies this save.
     ++binary.size;
     ++text.size;
     memcpy(binary.bytes, "BBEZ", 4);
-    uint32_t hash = 2166136261u;
-    for (size_t i = 0; i < binary.size - 4; ++i) hash = (hash ^ binary.bytes[i]) * 16777619u;
-    for (int i = 0; i < 4; ++i) binary.bytes[binary.size - 4 + i] = (unsigned char)(hash >> (8 * i));
+    sign(&binary);
     text.bytes[strlen("BBTOWN ")] = '9';
     reject(day, town, &binary, &text);
     write_file(story.path, &story.committed, story.committed.size);
@@ -424,6 +429,36 @@ static void concurrent_delete(void)
     city_free(city);
 }
 
+// A newer build saves the town that is still open here. Retrying can't help,
+// so both writers have to report the change like one from this build.
+static void newer_while_open(void)
+{
+    City *city = NULL;
+    FirstDay live;
+    CHECK(city_slot_load(&city, legacy.path, 1) && city_attach(city, &live));
+    Image newer = legacy.committed;
+    memcpy(newer.bytes, "BBEZ", 4);
+    sign(&newer);
+    for (int land = 0; land < 2; ++land) {
+        write_file(legacy.path, &newer, newer.size);
+        ++live.kitchen.coins;
+        CityQuote quote;
+        if (land) CHECK(city_quote(city, (Cell){0,1}, &quote) && city_purchase(city, quote));
+        for (int attempt = 0; attempt < 2; ++attempt) {
+            CHECK(!city_slot_update(city, legacy.path) && city_slot_conflict(city));
+            CHECK(!city_slot_busy(city) && !city_slot_lock_error(city) && missing(legacy.tmp));
+            unchanged(legacy.path, &newer);
+        }
+        // The version this session knows is back, so saving goes on.
+        write_file(legacy.path, &legacy.committed, legacy.committed.size);
+        CHECK(city_slot_update(city, legacy.path) && !city_slot_conflict(city));
+        read_file(legacy.path, &legacy.committed);
+        FirstDay saved;
+        CHECK(city_slot_summary(&saved, legacy.path) && saved.kitchen.coins == live.kitchen.coins);
+    }
+    city_free(city);
+}
+
 static void interrupted_story(void)
 {
     Image partial = other.committed;
@@ -452,6 +487,7 @@ int main(void)
     setup();
     lock_contention();
     concurrent_delete();
+    newer_while_open();
     FirstDay day;
     day_init(&day);
     strcpy(day.name, "North Shore");
