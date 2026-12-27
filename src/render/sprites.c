@@ -401,7 +401,13 @@ static void load_rear_views(Art *art, LoadReport *report)
         {TOMMY_HOME,"desktop/tommy-house-rear.png"},
         {BILL_HOME,"desktop/bill-house-rear.png"},
         {JELLY_STAND,"desktop/kevin-stand-rear.png"},
-        {SALTY_SPITOON,"desktop/salty-spitoon-rear.png"}
+        {SALTY_SPITOON,"desktop/salty-spitoon-rear.png"},
+        {JOHN_HOME,"desktop/john-house-rear.png"},
+        {SUSIE_HOME,"desktop/susie-house-rear.png"},
+        {TYLER_HOME,"desktop/tyler-house-rear.png"},
+        {SOPHIE_HOME,"desktop/sophie-house-rear.png"},
+        {LENNY_HOME,"desktop/lenny-house-rear.png"},
+        {BOB_HOME,"desktop/bob-house-rear.png"}
     };
     for (int i = 0; i < 36+(int)(sizeof extra/sizeof *extra); ++i) {
         bool separate = i >= 36;

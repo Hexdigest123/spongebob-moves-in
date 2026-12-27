@@ -35,6 +35,8 @@ bool catalog_rotatable(int kind)
            kind == NET_STORE || kind == JUDY_HOME || kind == HARRY_HOME || civilian_house_kind(kind) ||
            kind == FRANK_HOME || kind == MARTHA_HOME || kind == TOMMY_HOME || kind == BILL_HOME ||
            kind == JELLY_STAND || kind == SALTY_SPITOON ||
+           kind == JOHN_HOME || kind == SUSIE_HOME || kind == TYLER_HOME ||
+           kind == SOPHIE_HOME || kind == LENNY_HOME || kind == BOB_HOME ||
            kind == CHUMINATOR || kind == BUBBLE_STAND || kind == WISHING_WELL ||
            kind == LIFEGUARD_TOWER || kind == WORKSHOP || kind == KELPSHAKE;
 }
@@ -87,6 +89,8 @@ const Footprint footprints[MAX_KINDS] = {
     [DECK_BUCKET] = {1,1}, [DECK_ROPE] = {1,1}, [DECK_BARREL] = {1,1}, [DECK_CRATE] = {1,1},
     [DECK_OLD_CRATE] = {1,1}, [DECK_DRUM] = {1,1}, [DECK_LARGE_CRATE] = {1,1},
     [DECK_BARRELS] = {1,1}, [DECK_CARGO] = {1,1}, [DECK_STACK] = {1,1},
+    [JOHN_HOME] = {2,2}, [SUSIE_HOME] = {2,2}, [TYLER_HOME] = {2,2},
+    [SOPHIE_HOME] = {2,2}, [LENNY_HOME] = {2,2}, [BOB_HOME] = {2,2},
     [APPLE_TREE] = {1,1}, [ORANGE_TREE] = {1,1}, [LEMON_TREE] = {1,1}, [LIME_TREE] = {1,1},
 };
 
@@ -213,6 +217,12 @@ const Definition catalog[KIND_COUNT] = {
     [BILL_HOME] = {"Bill's House", "shared/frames/building_accents/FishHouse2_Green.png", 114, .79f, .42f},
     [JELLY_STAND] = {"Jelly Spotters Stand", "characters/kevin/frames/building/JellySpottersStand.png", 224, .675f, 0},
     [SALTY_SPITOON] = {"Salty Spitoon", "characters/reg/frames/building/SaltySpitoon.png", 120, .87f, .38f},
+    [JOHN_HOME] = {"John's House", "shared/frames/building_accents/FishHouse3_Purple.png", 105, .84f, .40f},
+    [SUSIE_HOME] = {"Susie's House", "shared/frames/building_accents/FishHouse3_Orange.png", 104, .84f, .40f},
+    [TYLER_HOME] = {"Tyler's House", "shared/frames/building_accents/FishHouse4_LightBlue.png", 84, .91f, .32f},
+    [SOPHIE_HOME] = {"Sophie's House", "shared/frames/building_accents/FishHouse2_Gray.png", 114, .79f, .42f},
+    [LENNY_HOME] = {"Lenny's House", "shared/frames/building_accents/FishHouse3_Yellow.png", 104, .84f, .40f},
+    [BOB_HOME] = {"Bob's House", "shared/frames/building_accents/FishHouse5_LightBlue.png", 119, .85f, .42f},
 };
 
 void starter_town(Town *town)
