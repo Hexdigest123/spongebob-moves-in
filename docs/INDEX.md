@@ -266,7 +266,7 @@ the town for good and can't be sold. A win goes to B → Decor → Storage, wher
 every kind has one card with the number left. With the Pineapple open,
 players place, move and put away prizes for free: on the map, on outer City
 land and on boardwalk planks. The first copy won is placed first. A town
-holds 64 prizes (`PRIZE_LIMIT`). As none ever leaves the list, `prize_win`
+holds 256 prizes (`PRIZE_LIMIT`). As none ever leaves the list, `prize_win`
 returns false from then on, and the event has to give something else.
 No event hands out prizes yet. To add a kind, give it a footprint, name and
 picture in `src/catalog.c` and a row in `src/core/prize_kinds.c`.
@@ -1486,7 +1486,7 @@ is the largest image, `DAY_SAVE_BYTES` the largest file without a City.
 `OUTF` holds the LE32 masks of owned and worn outfits, `TUXE`
 the LE32 phase and ticks of Squidward's tuxedo search. The search can't use
 his work slot, because the fixed image refuses him indoors.
-`PRIZ` holds an LE32 count from 1 to 64, then five signed LE32 values per
+`PRIZ` holds an LE32 count from 1 to 256, then five signed LE32 values per
 prize in the order they were won: kind, x, y, facing (0–3) and placed (0 or
 1). A stored prize is at 0,0 and keeps its facing. Loading checks every
 placed one like any other building. The first prize on outer land turns
@@ -2184,7 +2184,7 @@ civilian meals all three allowances grow, even without a twelfth shop.
 129–140 in the fifth plot word; reject bits 141–159. Pots 67–72 use paid
 pot bits 60–65. Trees 265–288 use City IDs 1064–1087. Rebuild builder
 targets after 123 lots: twelfth shops now use 204–211. `src/core/town.h`
-allows 704 Story objects (646 in use, 64 of them prizes) while Sandbox
+allows 896 Story objects (838 in use, 256 of them prizes) while Sandbox
 still accepts 512.
 Check both sides of each gate, all 270 jobs, signed moves, both purchase
 orders against a twelfth shop and once-only harvests in
@@ -2426,7 +2426,7 @@ product 14. `Resources.csv` lists kelp as non-consumable with Reward Gold 38.
 
 | What to find | Path | Linear |
 |---|---|---|
-| Prizes: the list, storage, placing and `PRIZ` | `src/core/{prizes.h,prizes.c,prize_kinds.c,day.h,day.c,day_parts.c,city.c,city_save.c,town.h}`, `src/{story.c,pennants.c,city_menu.c,game.h}`, `src/render/town.c`, `src/ui/{neighborhood,decor,menus,city}.c`, `tests/{prizes,prizes_play,prizes_render,catalog}_test.c`, `CMakeLists.txt`, `packaging/controls.txt`, `docs/progression.html` | HEX-285, HEX-324 · In a Town, placed prizes stand between the trees and the lights. `prize_index` and `prize_slot` convert between the list and the Town. Placed ones have City IDs 4032–4095. Actions name a prize by `PRIZE_OFFER` plus its slot. Rules: a full list, outer land, planks, doorsteps, reloads and damaged files. Play: storage pages, placing and the panel at four window shapes, clearing, roads and walkers. Render: a hidden window. Without a display CTest reports the last two as skipped. Review with `prizes_render_test --pictures FOLDER` or `--time WIDTH HEIGHT`. |
+| Prizes: the list, storage, placing and `PRIZ` | `src/core/{prizes.h,prizes.c,prize_kinds.c,day.h,day.c,day_parts.c,city.c,city_save.c,town.h}`, `src/{story.c,pennants.c,city_menu.c,game.h}`, `src/render/town.c`, `src/ui/{neighborhood,decor,menus,city}.c`, `tests/{prizes,prizes_play,prizes_render,catalog}_test.c`, `CMakeLists.txt`, `packaging/controls.txt`, `docs/progression.html` | HEX-285, HEX-324 · In a Town, placed prizes stand between the trees and the lights. `prize_index` and `prize_slot` convert between the list and the Town. Placed ones have City IDs 3840–4095, a fixed range that doesn't follow `PRIZE_LIMIT`. No file holds these IDs yet. Actions name a prize by `PRIZE_OFFER` plus its slot. Rules: a full list, outer land, planks, doorsteps, reloads and damaged files. Play: storage pages, placing and the panel at four window shapes, clearing, roads and walkers. Render: a hidden window. Without a display CTest reports the last two as skipped. Review with `prizes_render_test --pictures FOLDER` or `--time WIDTH HEIGHT`. |
 | Outfits: names, owners, earned and worn, and the optional save parts (BBF1) | `src/core/{outfits.h,outfits.c,day_parts.c,day_codec.h,day_save.c,day.h,day.c}`, `tests/outfits_test.c`, `CMakeLists.txt` | HEX-279 · Outfit numbers are saved as bits, so append new ones. The two hero costumes aren't in the list. Grant an outfit with `outfit_earn()`; `story_outfits()` announces it. `Costumes.csv` 4 and 9 show while locked, the other nine once they're owned. Names from `!!COSTUME_*` in `assets/moves-in/data/localization-data/EN_Sheet1.xml`. |
 | Wardrobe panel, outfit portraits and the board for a new outfit | `src/ui/{wardrobe.c,widgets.h,activities.c,menus.c}`, `src/{game.h,editor.h,story.c}`, `src/platform/{input,loop}.c`, `src/render/{art.h,sprites.c}`, `tests/{wardrobe,outfits,camera_sim}_test.c`, `docs/{runtime-assets.tsv,progression.html}`, `packaging/controls.txt`, `CMakeLists.txt`. Portraits come from `outfit_picture()` in `src/render/outfit_art.h`, read the first time something shows them. | HEX-279, HEX-300 · Abrasive needs level 8 and Squidward's house. The supplied quest "Strut, Briefly" is left out because it needs the underpants costume. "Outfits" is the last row of the action menu. It fills SpongeBob's menu at ten rows. |
 | Squidward's tuxedo search and `TUXE` | `src/core/{day.h,work.c,day_parts.c}`, `src/{game.h,story.c}`, `src/platform/{input,loop}.c`, `src/render/{walk,encounters,bubble_ride}.c`, `src/ui/{work,activities,wardrobe,school,tiki}.c`, `tests/{outfits,wardrobe,commute}_test.c`. Source `assets/moves-in/source/obb/assets/Spreadsheets/export/Tasks.csv` 222, "Look for Old Tuxedo": 65 coins, 14 XP. | HEX-300 · Four supplied hours take one hour, like Gene's job. The search has its own record; `day_job()` returns it like any other job. |

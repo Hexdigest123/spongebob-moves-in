@@ -83,8 +83,9 @@ int prize_index(const FirstDay *day, const Town *town, int slot)
 
 int prize_slot(const FirstDay *day, const Town *town, int index)
 {
+    if (index < 0 || index >= town->count) return -1;
     int left = index-first_index(day,town);
-    if (index < 0 || left < 0) return -1;
+    if (left < 0) return -1;
     for (int i = 0; i < PRIZE_LIMIT && day->prizes[i].kind; ++i)
         if (day->prizes[i].placed && !left--) return prize_index(day,town,i) == index ? i : -1;
     return -1;

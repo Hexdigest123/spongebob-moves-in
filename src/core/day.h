@@ -53,7 +53,7 @@ enum { TREE_OFFER = LIGHT_OFFER + LIGHT_COUNT, TREE_TYPES = 4,
 typedef struct { int kind, x, y, ticks, yield; } FruitTree;
 // A decoration won in an event. In storage it has no position but keeps its facing.
 // Menus name a prize by PRIZE_OFFER plus its slot, next to the lots.
-enum { PRIZE_LIMIT = 64, PRIZE_OFFER = TREE_OFFER + TREE_TYPES };
+enum { PRIZE_LIMIT = 256, PRIZE_OFFER = TREE_OFFER + TREE_TYPES };
 typedef struct { int kind, x, y, facing, placed; } Prize;
 typedef struct { int food, level, price, seconds; } TreeDef;
 extern const TreeDef tree_defs[TREE_TYPES]; // Indexed by Kind minus APPLE_TREE.
@@ -481,6 +481,7 @@ bool critic_walking(const FirstDay *day, int who);
 bool day_critic_start(FirstDay *day);
 bool day_critic_arrive(FirstDay *day); // At the spot in front of the restaurant.
 void day_critic_restart(FirstDay *day); // Still looking, but the restaurant has moved.
+void day_critic_skip_look(FirstDay *day); // Without a spot to look from, on to the door.
 bool day_critic_step(FirstDay *day, int active_ticks, bool fast, bool away);
 bool day_critic_claim(FirstDay *day, Payout *paid);
 bool day_tuxedo_offered(const FirstDay *day); // Until he has it and the search is paid.

@@ -1038,6 +1038,13 @@ void day_critic_restart(FirstDay *day)
     day->critic.ticks = 0;
 }
 
+void day_critic_skip_look(FirstDay *day)
+{
+    if (day->critic.phase != CRITIC_LOOKING) return;
+    day->critic.phase = CRITIC_ENTERING;
+    day->critic.ticks = 0;
+}
+
 static void critic_enter(CriticVisit *v)
 {
     v->phase = CRITIC_INSIDE;

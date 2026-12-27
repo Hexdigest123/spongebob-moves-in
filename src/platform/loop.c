@@ -315,7 +315,9 @@ int run_game(void) {
     CloseWindow();
     return EXIT_FAILURE;
   }
-  Game game = {0};
+  // With its undo history this is most of a megabyte. Windows gives the whole
+  // stack two.
+  static Game game;
   SavePaths paths = {0};
   choose_town(&game, &paths);
   Mixer mixer;
