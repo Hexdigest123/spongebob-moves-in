@@ -1003,6 +1003,38 @@ static void wish_saves(void)
     CHECK(!memcmp(again,plain,small));
 }
 
+// A cooldown can outlast the clothes, but the worker and venue can't be removed.
+static void impossible_cooldowns(void)
+{
+    static uint8_t bytes[DAY_SAVE_BYTES];
+    const int tasks[] = {13,224,225}; // Missing Jail, missing home, missing worker on a street job.
+    for (size_t i = 0; i < sizeof tasks/sizeof *tasks; ++i) {
+        FirstDay d, keep;
+        if (tasks[i] == 13) {
+            d = town();
+            without_jail(&d);
+        } else {
+            day_init(&d);
+            CHECK(outfit_earn(&d,OUTFIT_TUXEDO) && !day_present(&d,SQUIDWARD));
+        }
+        size_t n = day_encode(&d,bytes);
+        CHECK(n && part(bytes,"OUTF").at+12 == n && day_decode(&keep,bytes,n));
+        uint8_t *p = bytes+n-4;
+        put32(bytes+8+image_bytes(bytes),2);
+        memcpy(p,"OJOB",4);
+        put32(p+4,12);
+        put32(p+8,tasks[i]);
+        put32(p+12,WORK_IDLE);
+        int ticks = i ? ACTIVITY_COOLDOWN_TICKS : 1;
+        put32(p+16,ticks);
+        sign(bytes,n+20);
+        strcpy(keep.name,"keep");
+        CHECK(!day_decode(&keep,bytes,n+20) && !strcmp(keep.name,"keep"));
+        d.outfit_jobs[job_row(tasks[i])] = (IndoorJob){WORK_IDLE,ticks};
+        CHECK(!day_valid(&d) && !day_encode(&d,bytes));
+    }
+}
+
 static void job_saves(void)
 {
     static uint8_t plain[DAY_SAVE_BYTES], data[DAY_SAVE_BYTES], bad[DAY_SAVE_BYTES], again[DAY_SAVE_BYTES];
@@ -1198,6 +1230,7 @@ int main(void)
     saves();
     search_saves();
     wish_saves();
+    impossible_cooldowns();
     job_saves();
     slots();
     city_town();

@@ -1525,7 +1525,9 @@ The image retains the ordinary order. Only an unavailable special recipe
 falls back to it on load; running out of stock doesn't cancel a wish.
 `OJOB` holds one LE32 triple per active, unclaimed
 or resting outfit job in `outfit_job_defs` order: task number, phase and
-ticks. Idle with ticks left means cooldown. `TUXE` holds the LE32 phase
+ticks. Idle with ticks left means cooldown. A cooldown allows other work
+and a change of clothes, but still requires the outfit in the wardrobe,
+the resident in town and the job's building open. `TUXE` holds the LE32 phase
 and ticks of Squidward's tuxedo search. The search can't use his work
 slot, because the fixed image refuses him indoors. `CRIT` holds the
 critic’s phase, ticks, completed inspections and cooldown as four LE32.

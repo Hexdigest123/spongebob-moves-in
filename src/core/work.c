@@ -563,20 +563,21 @@ static bool place_open(const FirstDay *day, int place)
 // One job per resident, next to nothing else. Changing clothes doesn't end it.
 static bool outfit_jobs_valid(const FirstDay *day)
 {
-    unsigned busy = 0;
+    bool busy[RESIDENT_COUNT] = {false};
     for (int i = 0; i < OUTFIT_JOB_COUNT; ++i) {
         IndoorJob job = day->outfit_jobs[i];
+        if (job.phase == WORK_IDLE && !job.ticks) continue;
         const OutfitJobDef *def = &outfit_job_defs[i];
         int who = job_worker(i);
-        if (job.ticks < 0 || ((job.phase || job.ticks) && !outfit_owned(day,def->outfit))) return false;
+        if (job.ticks < 0 || !outfit_owned(day,def->outfit) ||
+            !day_present(day,who) || !place_open(day,def->place)) return false;
         if (job.phase == WORK_IDLE) {
             if (job.ticks > ACTIVITY_COOLDOWN_TICKS) return false;
             continue;
         }
-        if ((busy & (1u<<who)) || day->work[who].phase != WORK_IDLE ||
-            (who == SQUIDWARD && day->tuxedo.phase != WORK_IDLE) ||
-            !day_present(day,who) || !place_open(day,def->place)) return false;
-        busy |= 1u<<who;
+        if (busy[who] || day->work[who].phase != WORK_IDLE ||
+            (who == SQUIDWARD && day->tuxedo.phase != WORK_IDLE)) return false;
+        busy[who] = true;
         bool wander = def->place == JOB_WANDER;
         if (job.phase == WORK_READY ? job.ticks != 0 :
             job.phase == WORK_GOING ? wander || job.ticks >= TRIP_LIMIT :
