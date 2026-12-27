@@ -141,7 +141,7 @@ static bool read_prizes(FirstDay *day, const uint8_t *data, size_t size)
 #define SEASON_EXT UINT32_C(0x80010000)
 enum {
     SEASON_FIELDS = 13 + 3 * SEASON_HANDS,
-    HAS_CHECKPOINT = 1,
+    HAS_CHECKPOINT = 1, CLOSED = 2,
     SEASON_WORDS = SEASON_FIELDS + 1 + 2 + (SEASON_KINDS-1)*SEASON_DUES
 };
 _Static_assert(SEASON_KINDS <= 256 && SEASON_DUES <= 256 && SEASON_REWARDS <= 31, "SEAS reward keys and masks");
@@ -169,6 +169,7 @@ static size_t write_season(const FirstDay *day, uint8_t *data)
     for (int i = 0; i < SEASON_FIELDS; ++i) put32(data + 4 * i, (uint32_t)*fields[i]);
     uint32_t masks[SEASON_KINDS] = {0};
     uint32_t flags = s.credited_until ? HAS_CHECKPOINT : 0;
+    if (s.closed) flags |= CLOSED;
     bool extended = flags != 0;
     int last = 0;
     for (int id = 1; id < SEASON_COUNT; ++id)
@@ -218,7 +219,8 @@ static bool read_season(FirstDay *day, const uint8_t *data, size_t size)
         return true;
     }
     ++n;
-    if ((header & ~(uint32_t)HAS_CHECKPOINT) != SEASON_EXT) return false;
+    if ((header & ~(uint32_t)(HAS_CHECKPOINT|CLOSED)) != SEASON_EXT) return false;
+    s->closed = (header & CLOSED) != 0;
     if (header & HAS_CHECKPOINT) {
         if (words-n < 2) return false;
         uint64_t stamp = get32(data+4*n) | ((uint64_t)get32(data+4*(n+1)) << 32);

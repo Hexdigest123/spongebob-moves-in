@@ -343,8 +343,10 @@ At goal 8 place the Bottle Shooter for free on any clear spot. It loads a bottle
 every ten minutes and holds 8. Click it to launch them all, or Stan beside it to
 open the event. SpongeBob, Patrick and Squidward earn more bottles with their jobs.
 Shooter and jobs run in real time, even at 20x. Click a gift with a golden frame to
-take it, then place it from Build > Decor > Storage. After January 6 the shooter,
-Stan and the snow are gone. Your gifts stay, and the event returns next December.
+take it, then place it from Build > Decor > Storage. At local midnight after
+January 6 the shooter stops loading and jobs finish. Collect their rewards
+in town or let the next event collect them for you. If your wallet is full,
+the pay waits for room. Your gifts stay, and the event returns next December.
 A town that has had an event is saved as BBF1. Back up before switching to an
 earlier build, which cannot open it.
 Sandbox > Build > Seasons holds 14 winter decorations. Previous and Next turn the

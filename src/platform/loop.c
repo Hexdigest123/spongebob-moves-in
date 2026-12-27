@@ -378,8 +378,10 @@ int run_game(void) {
             int live = (int)fmin(5, dt * SIM_HZ + game.clock.remainder);
             catch_up(&game, now - live);
           }
-          day_checkpoint(&game.day,now);
         }
+        // A refocus can accept input before the first simulation tick.
+        game.dirty |= season_close(&game.day,game.local_date,was_paused ? 0 : now);
+        if (was_focused && now) day_checkpoint(&game.day,now);
       }
     }
     bool welcoming = (game.arrivals || (pending_movies && !game.dirty)) &&

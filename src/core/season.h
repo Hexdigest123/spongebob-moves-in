@@ -65,6 +65,10 @@ enum { SEASON_TOP = 10000 }; // The counter stops here, as supplied.
 
 const SeasonDef *season_def(const FirstDay *day); // The running or the last event, NULL before the first.
 bool season_running(const FirstDay *day);
+// The building can still be on screen under an open panel after production closes.
+// Away intervals use UTC ticks. For a live frame pass its end tick, or zero if paused.
+void season_away(FirstDay *day, int64_t from, int64_t to);
+bool season_close(FirstDay *day, int today, int64_t now);
 bool season_valid(const FirstDay *day); // The state alone. day_town checks where the building stands.
 
 typedef enum { SEASON_SAME, SEASON_STARTED, SEASON_ENDED } SeasonChange;

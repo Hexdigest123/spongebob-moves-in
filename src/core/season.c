@@ -4,7 +4,9 @@
 #include "core/outfits.h"
 #include "core/prizes.h"
 
+#include <limits.h>
 #include <string.h>
+#include <time.h>
 
 _Static_assert((int)SEASON_COUNT <= (int)SEASON_KINDS, "Extend the table of owed rewards");
 _Static_assert(SEASON_REWARDS <= 31 && UINT16_MAX >= 9999-1970+1, "Claim bits and years of copies");
@@ -20,6 +22,11 @@ const SeasonDef *season_def(const FirstDay *day)
 bool season_running(const FirstDay *day)
 {
     return season_def(day) && !day->season.over;
+}
+
+static bool producing(const FirstDay *day)
+{
+    return season_running(day) && !day->season.closed;
 }
 
 static uint32_t reached(const SeasonDef *def, int count)
@@ -92,9 +99,42 @@ static int last_date(const SeasonDef *def, int opened)
     return (opened/10000+(def->closes < def->opens))*10000+def->closes;
 }
 
+static void close_jobs(Season *s)
+{
+    // Jobs already underway count in full, even if they had time left.
+    for (int i = 0; i < SEASON_HANDS; ++i)
+        if (s->jobs[i].task) s->jobs[i].job = (IndoorJob){WORK_READY,0};
+    s->closed = 1;
+    s->credited_until = 0;
+}
+
+void season_away(FirstDay *day, int64_t from, int64_t to)
+{
+    if (!producing(day) || from <= 0 || from >= to) return;
+    // Convert the next calendar date itself. Adding 24 hours to the last
+    // morning would give a different answer on a daylight-saving transition.
+    int next = daily_next_date(last_date(season_def(day),day->season.opened));
+    struct tm midnight = {.tm_year=next/10000-1900,.tm_mon=next/100%100-1,.tm_mday=next%100,.tm_isdst=-1};
+    time_t end = next ? mktime(&midnight) : (time_t)-1;
+    int64_t cutoff = end > 0 && end <= INT64_MAX/SIM_HZ ? (int64_t)end*SIM_HZ : INT64_MAX;
+    int64_t delta = (to < cutoff ? to : cutoff)-from;
+    if (delta > 0) season_run(day,delta > INT_MAX ? INT_MAX : (int)delta);
+    if (to >= cutoff) close_jobs(&day->season);
+}
+
+bool season_close(FirstDay *day, int today, int64_t now)
+{
+    if (!producing(day) || !daily_date(today) || today <= last_date(season_def(day),day->season.opened))
+        return false;
+    // Account for the last fraction of a live frame up to the same cutoff.
+    season_away(day,day->season.credited_until ? day->season.credited_until : day->saved_at,now);
+    close_jobs(&day->season);
+    return true;
+}
+
 int season_days_left(const FirstDay *day, int today)
 {
-    if (!season_running(day) || !daily_date(today)) return 0;
+    if (!producing(day) || !daily_date(today)) return 0;
     const SeasonDef *def = season_def(day);
     int end = last_date(def,day->season.opened), days = 0;
     // A clock that was set back shows the full window at most.
@@ -130,11 +170,9 @@ static void finish(FirstDay *day)
     // Give the currency once, even if the wallet must wait.
     automatic_pay(day,SEASON_LOAD,s->loaded);
     earn(s,s->loaded);
-    // Everyone comes home with what they have. The pickups wait as long as they need to.
-    for (int i = 0; i < SEASON_HANDS; ++i)
-        if (s->jobs[i].task) s->jobs[i].job = (IndoorJob){WORK_READY,0};
+    close_jobs(s);
     s->over = 1;
-    s->credited_until = 0;
+    s->closed = 0;
     if (s->done) settle_goal(day); // A completed treat goal can still be waiting for wallet space.
     s->told = 0;
     s->placed = s->x = s->y = s->loaded = s->loading = 0;
@@ -159,7 +197,7 @@ SeasonChange season_date(FirstDay *day, int today)
     hand_over(day);
     if (season_running(day)) {
         // An earlier date only means that the clock was set back.
-        if (today <= last_date(season_def(day),day->season.opened)) return SEASON_SAME;
+        if (!day->season.closed && today <= last_date(season_def(day),day->season.opened)) return SEASON_SAME;
         finish(day);
         return SEASON_ENDED;
     }
@@ -218,7 +256,7 @@ int season_missing(const FirstDay *day)
 bool season_untold(const FirstDay *day)
 {
     // A scene doesn't start before everyone its goal needs lives here.
-    return season_def(day) && !day->season.told && season_missing(day) < 0;
+    return season_def(day) && !day->season.closed && !day->season.told && season_missing(day) < 0;
 }
 
 // A full wallet holds the goal back until its reward fits.
@@ -248,7 +286,7 @@ void season_told(FirstDay *day)
 static void advance_goal(FirstDay *day, SeasonGoalType type, int amount)
 {
     const SeasonGoal *goal = season_goal(day);
-    if (!goal || !day->season.told || goal->type != type || amount <= 0) return;
+    if (!goal || day->season.closed || !day->season.told || goal->type != type || amount <= 0) return;
     int total = goal_total(goal), left = total-day->season.done;
     day->season.done = amount < left ? day->season.done+amount : total;
     settle_goal(day);
@@ -305,7 +343,7 @@ static int goal_bit(const FirstDay *day, int task)
 
 bool season_task_open(const FirstDay *day, int task)
 {
-    if (!season_running(day) || task < 0 || task >= season_def(day)->task_count) return false;
+    if (!producing(day) || task < 0 || task >= season_def(day)->task_count) return false;
     const SeasonTask *t = &season_def(day)->tasks[task];
     const Season *s = &day->season;
     if (!day_present(day,t->who)) return false;
@@ -354,7 +392,7 @@ bool season_task_claim(FirstDay *day, int who, SeasonPay *paid)
 
 bool season_run(FirstDay *day, int ticks)
 {
-    if (!season_running(day) || ticks <= 0) return false;
+    if (!producing(day) || ticks <= 0) return false;
     Season *s = &day->season;
     const SeasonDef *def = season_def(day);
     bool ready = false;
@@ -385,7 +423,7 @@ bool season_run(FirstDay *day, int ticks)
 bool season_can_place(const FirstDay *day)
 {
     const SeasonGoal *goal = season_goal(day);
-    return goal && goal->type == GOAL_PLACE && day->season.told && !day->season.placed;
+    return goal && !day->season.closed && goal->type == GOAL_PLACE && day->season.told && !day->season.placed;
 }
 
 bool season_place(FirstDay *day, Town *town, Object object)
@@ -417,7 +455,7 @@ int season_index(const FirstDay *day, const Town *town)
 
 bool season_launch(FirstDay *day, SeasonPay *paid)
 {
-    if (!season_running(day) || !day->season.placed || !day->season.loaded) return false;
+    if (!producing(day) || !day->season.placed || !day->season.loaded) return false;
     Season *s = &day->season;
     const SeasonDef *def = season_def(day);
     const SeasonGoal *goal = season_goal(day);
@@ -472,7 +510,7 @@ static bool jobs_valid(const FirstDay *day, const SeasonDef *def)
             day->work[task->who].phase != WORK_IDLE ||
             (task->who == SQUIDWARD && day->tuxedo.phase != WORK_IDLE)) return false;
         if (hand.job.phase == WORK_READY ? hand.job.ticks != 0 :
-            hand.job.phase != (task->indoors ? WORK_INSIDE : WORK_OUTSIDE) || s->over ||
+            hand.job.phase != (task->indoors ? WORK_INSIDE : WORK_OUTSIDE) || s->over || s->closed ||
             hand.job.ticks <= 0 || hand.job.ticks > task->seconds*SIM_HZ) return false;
         int bit = goal_bit(day,hand.task-1);
         if (task->opens ? s->goal < task->opens : !bit || (s->done & bit)) return false;
@@ -485,7 +523,8 @@ bool season_valid(const FirstDay *day)
     static const Season none;
     const Season *s = &day->season;
     if (s->id == NO_SEASON) return !memcmp(s,&none,sizeof none);
-    if (s->credited_until && (s->over || day->saved_at <= 0 || s->credited_until <= day->saved_at)) return false;
+    if ((unsigned)s->closed > 1 || (s->closed && s->over)) return false;
+    if (s->credited_until && (s->over || s->closed || day->saved_at <= 0 || s->credited_until <= day->saved_at)) return false;
     const SeasonDef *def = season_def(day);
     if (!def || !daily_date(s->opened) || s->opened%10000 != def->opens || !day_present(day,def->resident) ||
         (unsigned)s->over > 1 || (unsigned)s->told > 1 || (unsigned)s->placed > 1 ||

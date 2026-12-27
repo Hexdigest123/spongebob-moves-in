@@ -38,7 +38,7 @@ static void turn_page(Game *g)
     story_layout_changed(g,def->prop);
 }
 
-// An event starts and ends only with free hands: never under a panel, a drag or a new neighbor.
+// Wait for free hands before changing the layout. Production has its own cutoff.
 static bool calm(const Game *g, bool waiting)
 {
     return g->tool == BROWSE && g->panel == NO_PANEL && !g->pressed && !g->panning && g->drag_food < 0 &&
@@ -136,7 +136,7 @@ static void street(Game *g, int ticks)
     bool winter = season_running(d) && d->season.id == SEASON_WINTER;
     int index = winter ? season_index(d,&g->town) : -1;
     w->snow = winter;
-    w->loading = index >= 0 && d->season.loaded < def->load_limit;
+    w->loading = index >= 0 && !d->season.closed && d->season.loaded < def->load_limit;
     if (index < 0) w->due = 0;
     Post post;
     if (index < 0 || !find_post(g,g->town.objects[index],&post)) w->leaving = w->visitor;
@@ -195,6 +195,7 @@ void season_opened(Game *g)
 void season_live(Game *g, int ticks, bool waiting)
 {
     if (g->mode != STORY || ticks <= 0) return;
+    g->dirty |= season_close(&g->day,g->local_date,0);
     if (calm(g,waiting)) turn_page(g);
     street(g,ticks);
     if (calm(g,waiting)) speak(g);
@@ -268,7 +269,7 @@ static void launch(Game *g)
 {
     FirstDay *d = &g->day;
     const SeasonDef *def = season_def(d);
-    if (g->panel != NO_PANEL || !season_running(d) || !d->season.placed) return;
+    if (g->panel != NO_PANEL || !season_running(d) || d->season.closed || !d->season.placed) return;
     story_deselect(g);
     const SeasonGoal *goal = season_goal(d);
     if (goal && goal->type == GOAL_LAUNCH && season_untold(d)) { // Its scene comes first.

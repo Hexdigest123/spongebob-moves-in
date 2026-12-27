@@ -13,6 +13,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #define CHECK(expr) do { if (!(expr)) { \
     fprintf(stderr,"%s:%d: %s\n",__FILE__,__LINE__,#expr); exit(EXIT_FAILURE); \
@@ -486,6 +487,37 @@ static void midnight(void)
     CHECK(shut.season.count == 178+8 && prize_count(&shut,-1) == 3);
     for (int i = 0; i < 3; ++i) CHECK(season_task_claim(&shut,who[i],NULL));
     CHECK(shut.season.count == claimed+7 && prize_count(&shut,-1) == 3 && day_valid(&shut));
+}
+
+static void local_midnight(void)
+{
+    struct tm last = {.tm_year=127,.tm_mon=0,.tm_mday=6,.tm_hour=23,.tm_min=59,.tm_isdst=-1};
+    int64_t stamp = (int64_t)mktime(&last)*SIM_HZ;
+    CHECK(stamp > 0);
+    for (int extra = -1; extra <= 1; ++extra) {
+        start(G_FIRST);
+        season_told(&day);
+        day.season.count = 52;
+        day.season.loading = MINUTE+extra;
+        CHECK(season_task_start(&day,task_named(PATRICK,false)));
+        day.saved_at = stamp;
+        reload();
+        FirstDay live = day, away = day;
+        int64_t midnight = stamp+MINUTE;
+        day_advance(&live,MINUTE-1,true);
+        day_checkpoint(&live,midnight-1);
+        CHECK(season_close(&live,20270107,midnight+2));
+        day_elapsed(&day,midnight);
+        day_elapsed(&away,midnight+119*MINUTE);
+        CHECK(!memcmp(&day.season,&live.season,sizeof day.season));
+        CHECK(!memcmp(&day.season,&away.season,sizeof day.season));
+        CHECK(day.season.closed && day.season.loaded == (extra <= 0));
+        CHECK(day_job(&day,PATRICK).phase == WORK_READY && !season_launch(&day,NULL));
+        reload();
+        CHECK(!season_run(&day,HOUR) && season_date(&day,20270106) == SEASON_ENDED);
+        CHECK(day.season.count == 52+(extra <= 0) && !prize_count(&day,-1));
+        CHECK(season_task_claim(&day,PATRICK,NULL) && !season_task_claim(&day,PATRICK,NULL));
+    }
 }
 
 static void second_winter(void)
@@ -993,6 +1025,7 @@ int main(void)
     real_time();
     track();
     midnight();
+    local_midnight();
     second_winter();
     left_behind();
     late_outfits();

@@ -771,6 +771,8 @@ static void midnight(void)
     game.local_date = 20270107;
     live(SIM_HZ);
     CHECK(season_running(day) && game.panel == SEASON_PANEL && offered(ACT_SEASON_REWARD,0));
+    CHECK(day->season.closed && !offered(ACT_SEASON_START,ANY) && offered(ACT_SEASON_CLAIM,PATRICK));
+    CHECK(!season_run(day,120*MINUTE) && day->season.loaded == 1 && day_valid(day));
     press(KEY_ESCAPE);
     // Not in the middle of moving a house either.
     press(KEY_E);
@@ -781,6 +783,32 @@ static void midnight(void)
     live(1);
     CHECK(game.winter.leaving && live_until(gone,2*SIM_HZ) && game.message_time > 0);
     after_the_end();
+}
+
+static void panel_cutoff(const char *folder)
+{
+    found(true,true);
+    skip_to(G_HIDE);
+    listen(TALK_WINTER+G_HIDE);
+    game.local_date = 20270106;
+    live(1);
+    CHECK(offered(ACT_SEASON_START,ANY));
+    game.local_date = 20270107;
+    live(2*SIM_HZ);
+    CHECK(game.panel == SEASON_PANEL && !offered(ACT_SEASON_START,ANY));
+    if (folder) {
+        away();
+        keep(folder,"74-midnight-panel");
+    }
+    int coins = day->kitchen.coins;
+    for (int i = 0; i < winter->task_count; ++i) {
+        CHECK(!season_task_start(day,i));
+        season_action(&game,(Action){ACT_SEASON_START,i});
+    }
+    CHECK(day_valid(day) && !season_run(day,120*MINUTE) && !season_launch(day,NULL));
+    CHECK(!offered(ACT_SEASON_CLAIM,ANY) && day->kitchen.coins == coins && day->season.loaded == 1);
+    reopen(20270107);
+    CHECK(day->season.over && day->season.count == 61 && day->kitchen.coins >= coins+6);
 }
 
 static void summer(void)
@@ -1410,6 +1438,7 @@ static void pictures(const char *folder)
     keep(folder,"51-panel-listen");
     holiday_clothes(folder);
     enclosed_shooter(folder);
+    panel_cutoff(folder);
 }
 
 // A launch of three bottles, 30 frames a second
@@ -1446,6 +1475,7 @@ int main(int argc, char **argv)
         story();
         moving();
         midnight();
+        panel_cutoff(NULL);
         summer();
         full_storage();
         neighbors();

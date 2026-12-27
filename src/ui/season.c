@@ -126,13 +126,14 @@ static void goal_card(Ui *ui)
         label(ui,count,left+172,top+(shooter ? 34 : 44),196,46,UI_HONEY);
         label(ui,def->units[d->season.count != 1],left+172,top+(shooter ? 66 : 80),196,21,UI_CREAM);
         if (shooter) {
-            const char *load = d->season.loaded == def->load_limit ? "Shooter full" :
+            const char *load = d->season.closed ? "Shooter closed" : d->season.loaded == def->load_limit ? "Shooter full" :
                 TextFormat("Shooter %d / %d   next %s",d->season.loaded,def->load_limit,ui_countdown(d->season.loading));
             label(ui,load,left+172,top+92,202,18,d->season.loaded == def->load_limit ? UI_KELP : UI_AQUA);
         }
         DrawRectangle((int)left+286,(int)top+16,2,84,ColorAlpha(UI_AQUA,.4f));
     }
-    Step step = next_step(g,goal);
+    Step step = d->season.closed ? (Step){"Your last rewards are safe. Close to return to town.","Close",{ACT_CLOSE,0}} :
+                                   next_step(g,goal);
     const float middle = left+(step.button ? 584 : 688), width = step.button ? 550 : 760;
     if (ui->draw) {
         int total, done = season_progress(d,&total);
@@ -252,7 +253,7 @@ static void helper_card(Ui *ui, int who, Rectangle r)
         if (def->tasks[i].who == who && season_task_open(d,i)) open[count++] = i;
     if (!count) {
         label(ui,"Nothing to do right now.",middle,r.y+124,r.width-40,21,UI_CREAM);
-        label(ui,d->season.goal >= def->goal_count ? "" : "The next goals bring new jobs.",middle,r.y+152,r.width-40,19,UI_AQUA);
+        label(ui,d->season.closed || d->season.goal >= def->goal_count ? "" : "The next goals bring new jobs.",middle,r.y+152,r.width-40,19,UI_AQUA);
         return;
     }
     // One job of the story gets more room than a full list.
