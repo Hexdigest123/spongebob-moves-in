@@ -37,6 +37,7 @@ typedef struct {
     int venue; // Alternate lot + 1 through the exit; -1 is the opening restaurant.
     int ride; // Glove World kind + 1: on the way there, aboard, or coming back out.
     int outing_wait, outing_delay; // Total blocked time and current traffic delay.
+    int groomed; // Walking ticks since Squilliam last stopped with his mirror.
     bool lifting; // Use the Rock's center through the last step of Patrick's exit.
     Cell spar_mark;
     bool spar_reserved; // Both partners can stand on either side of row zero.

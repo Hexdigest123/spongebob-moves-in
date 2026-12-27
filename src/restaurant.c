@@ -22,6 +22,25 @@ void restaurant_ready_cue(Game *g, int before)
         g->cue = CUE_READY;
 }
 
+// Up to a complete Story town every finished order rings. In a large City
+// something is always ready, so each further slot adds quiet after a call.
+int restaurant_order_pause(const Game *g)
+{
+    enum { PER_SLOT = 3*SIM_HZ/10, LONGEST = 60*SIM_HZ };
+    long long slots = 0;
+    for (int s = 0; s < STATION_COUNT; ++s) slots += city_slots(g->city,&g->day,s);
+    long long pause = (slots-STORY_JOBS)*PER_SLOT;
+    return pause < 0 ? 0 : pause > LONGEST ? LONGEST : (int)pause;
+}
+
+void restaurant_order_call(Game *g, int ticks, bool always)
+{
+    g->order_quiet = g->order_quiet > ticks ? g->order_quiet-ticks : 0;
+    if (g->cue != CUE_READY) return;
+    if (g->order_quiet && !always) g->cue = CUE_NONE;
+    else g->order_quiet = restaurant_order_pause(g);
+}
+
 void restaurant_queue_openings(Game *g, BranchSites before)
 {
     // The second grill has its own persistent Grand Opening instead.

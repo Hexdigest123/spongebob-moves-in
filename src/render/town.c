@@ -870,7 +870,8 @@ static const Vector2 figure_size[RESIDENT_COUNT] = {
     [SANDY]={76,78}, [JUDY]={37,75}, [HARRY]={39,78}, [PLANKTON]={36,52}, [LARRY]={92,96},
     [PUFF]={78,78}, [BOT_RED]={54,62}, [BOT_GREEN]={54,62}, [BOT_BLUE]={54,62},
     [OFFICER_TALL]={40,88}, [OFFICER_SHORT]={46,74}, [NEPTUNE]={80,98}, [PEARL]={93,93},
-    [GENE]={42,80}, [MAN_RAY]={82,94}, [FRANK]={39,78}, [MARTHA]={37,75}, [TOMMY]={37,75}
+    [GENE]={42,80}, [MAN_RAY]={82,94}, [FRANK]={39,78}, [MARTHA]={37,75}, [TOMMY]={37,75},
+    [BILL]={32,87}, [SQUILLIAM]={39,90}
 };
 
 static float ease(float start, float end, float frame)

@@ -154,7 +154,7 @@ static void clean(int section, int keep)
     day->outer_cleared = true;
 }
 
-// Everything the first 35 Passport levels bring. The last three civilians
+// Everything the first 35 Passport levels bring. The last five residents
 // haven't moved in. Sections 2 and 3 are finished, 4 isn't and 5 is for sale.
 static void neighborhood(bool pier)
 {
@@ -182,6 +182,7 @@ static void neighborhood(bool pier)
     for (size_t i = 0; i < sizeof sites/sizeof *sites; ++i) CHECK(day_build(day,t,sites[i]));
     day->larry_met = 1;
     day->pearl_line = day->police_welcome = day->workshop_welcome = 0; // Everybody has said hello.
+    day->newcomer_line[0] = LINES_DONE; // Bill visits when the Bakery opens.
     day->kelp_harvests = 4;
     day->kitchen.stock[FOOD_KELP] = 8;
     CHECK(day_build(day,t,(Object){GYM,0,25}) && day_build(day,t,(Object){KELPSHAKE,5,0}));
@@ -610,6 +611,14 @@ static void inviting(void)
             CHECK(game.ride_visitor == -1 && !offered(ACT_RIDE_VISITOR,KRABS));
             game = before;
         }
+        // Gene starts inspecting after selection, before the Start click.
+        choose_button(ACT_RIDE_VISITOR,GENE);
+        CHECK(day_critic_start(day) && !offered(ACT_RIDE_START,GENE));
+        editor_action(&game,(Action){ACT_RIDE_START,GENE});
+        CHECK(ride(kind)->phase == RIDE_OPEN && game.panel == RIDE_PANEL);
+        choose_button(ACT_RIDE_VISITOR,GENE);
+        CHECK(!offered(ACT_RIDE_VISITOR,GENE));
+        day->critic = (CriticVisit){0};
         // The choice doesn't last beyond the panel.
         choose_button(ACT_RIDE_VISITOR,PATRICK);
         close_all();
@@ -906,7 +915,7 @@ static void screens(int width, int height)
             if (ride_carries(ROLLERCOASTER,who)) reads(resident_names[who],19,seat_of(who));
         reads("Not in town",19,seat_of(FRANK));
         if (!kind) reads("Too big",19,seat_of(NEPTUNE));
-        CHECK(count_lines("Too big") == (kind ? 0 : 4) && count_lines("Not in town") == 3);
+        CHECK(count_lines("Too big") == (kind ? 0 : 4) && count_lines("Not in town") == 5);
 
         // Dave is on the wheel by now.
         if (kind) reads("On a ride",19,seat_of(DAVE));

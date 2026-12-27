@@ -543,7 +543,7 @@ static void beside_buildings(void)
             move_building(i,at,facing);
             sides(object_depth(&game.town,i),at,oriented(footprints[home.kind],facing));
             // A walker already in the doorway keeps their natural depth.
-            CHECK(street_depth(game.city,at.x,at.y,(Footprint){1,1}) == 2*(at.x+at.y));
+            CHECK(street_depth(game.city,at.x+1,at.y+1,foot) == 2*(at.x+at.y+2));
         }
         move_building(i,(Cell){home.x,home.y},0);
     }
