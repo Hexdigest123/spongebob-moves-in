@@ -2267,6 +2267,9 @@ on the way to a ride or aboard one.
 | Shop, placement and panel | `src/{rides.c,editor.c,editor.h,game.h,story.c,platform/input.c}`, `src/ui/{rides.c,neighborhood.c,menus.c,activities.c,school.c,widgets.h}`, `src/render/{town.c,homes.c,homes.h}`, `packaging/controls.txt`, `docs/progression.html` | `placing_ride` tells a ride's preview from every other one. If the town already has that kind, it is being moved. Everything after the purchase goes by `RideKind`, because there is one of each. `ui_resident_busy` says why somebody has no time, here and in the school. |
 | Checks | `tests/{rides,rides_play}_test.c`, `CMakeLists.txt` | Rules: every spot on the pier, all pairs of phases after a reload, `BBCh` and damaged files. Play: buying, moving and whole visits by clicks and keys at four window shapes, what the screens say, and the game's own loop at 20x, with time away and restarts. Without a display CTest reports the second one as skipped. |
 
+`walk_and_ride` advances each live tick after the walk, starting with the
+boarding tick, even in a frame that spans the doorway. Time away still
+uses the saved speed in `catch_up` without advancing the approach.
 Boarding clears both approach counters before another outing. If a
 decoration seals the doorstep during a visit, `ride_exit` prefers a clear
 nearby cell with a way out. Ordinary home and job doorways use `exit_cell`.

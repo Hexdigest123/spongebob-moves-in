@@ -1399,6 +1399,39 @@ static void switch_riders(void)
     seconds = 0;
 }
 
+// Frames of five end right at boarding, four straddle it. The coaster is
+// occupied from the start and must keep counting while the wheel waits.
+static void boarding_clock(void)
+{
+    const int batches[] = {1,4,5};
+    for (int i = 0; i < 3; ++i)
+        for (int speed = 1; speed <= 20; speed *= 20) {
+            fairground();
+            game.fast = speed == 20;
+            const Ride *wheel_ride = ride(FERRIS_WHEEL), *coaster = ride(ROLLERCOASTER);
+            CHECK(city_ride_start(game.city,coaster->id,LARRY) && city_ride_enter(game.city,coaster->id));
+            CHECK(city_ride_start(game.city,wheel_ride->id,KRABS));
+            Walker *w = game.walkers+KRABS;
+            w->cell = ride_step(wheel_ride->kind,wheel_ride->at,wheel_ride->facing);
+            w->position = (Vector2){w->cell.x,w->cell.y};
+            int coins = day->kitchen.coins;
+            for (int t = batches[i]; t <= 60; t += batches[i]) {
+                CHECK(!walk_and_ride(&game,batches[i]));
+                CHECK(coaster->ticks == RIDE_TICKS-t*speed);
+                if (t < DOOR_TICKS) CHECK(wheel_ride->phase == RIDE_COMING && !wheel_ride->ticks);
+                else CHECK(wheel_ride->phase == RIDE_ABOARD && wheel_ride->ticks == RIDE_TICKS-(t-DOOR_TICKS+1)*speed);
+            }
+            CHECK(!walk_and_ride(&game,0) && day->aboard == ((1u<<KRABS)|(1u<<LARRY)));
+            if (speed == 1) continue;
+            CHECK(wheel_ride->ticks == 8080);
+            CHECK(walk_and_ride(&game,390) && coaster->phase == RIDE_PAYS && wheel_ride->ticks == 280);
+            CHECK(!walk_and_ride(&game,13) && wheel_ride->ticks == 20);
+            CHECK(walk_and_ride(&game,1) && wheel_ride->phase == RIDE_PAYS);
+            CHECK(day->kitchen.coins == coins && city_ride_claim(game.city,wheel_ride->id,NULL));
+            CHECK(day->kitchen.coins == coins+11 && !city_ride_claim(game.city,wheel_ride->id,NULL));
+        }
+}
+
 static void whole_visits(void)
 {
     neighborhood(true);
@@ -1426,6 +1459,7 @@ int main(void)
     inviting();
     trips();
     narrow_lane();
+    boarding_clock();
     remove("rides-play-test.town1.lck");
 
     SetTraceLogLevel(LOG_WARNING);

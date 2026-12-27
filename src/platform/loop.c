@@ -250,6 +250,18 @@ static bool launch(Game *game, SavePaths *paths, Mixer *mixer, Art *art) {
   return true;
 }
 
+// A frame can span the last few steps to the gate. Count only the ticks
+// on which the visitor is aboard after walking, including the boarding tick.
+static bool walk_and_ride(Game *game, int ticks) {
+  bool ready = false;
+  for (int i = 0; i < ticks; ++i) {
+    animate_steps(game, 1);
+    if (game->day.aboard)
+      ready |= city_rides_step(game->city, 1, game->fast);
+  }
+  return ready;
+}
+
 static bool previewing_home(const Game *game) {
   return game->mode == STORY && game->tool == PLACE && !game->house_moving &&
          civilian_house_kind(game->preview.kind);
@@ -472,7 +484,7 @@ int run_game(void) {
       // Walking and visits use active time, independent of production speed.
       int shore_pause = shore_reaction(&game);
       mood_step(&game, ticks);
-      animate_steps(&game, ticks);
+      bool ride_ready = walk_and_ride(&game, ticks);
       if (before.builder && !game.day.builder)
         editor_message(&game, "Patrick needs an open spot beside the site. "
                               "Construction continues.");
@@ -490,8 +502,8 @@ int run_game(void) {
             &game,
             "No room to spar. Clear a spot by the Treedome and try again.");
       for (int i = 0; i < RESIDENT_COUNT; ++i) {
-        // Walking never ends a ride, so whoever left the list has given up.
-        if (!(ride_busy(&before, i) && !ride_busy(&game.day, i)) &&
+        // Only a visitor still on the way can have given up.
+        if (!(ride_busy(&before, i) && !(before.aboard & (1u<<i)) && !ride_busy(&game.day, i)) &&
             (day_job(&before, i).phase != WORK_GOING ||
              day_job(&game.day, i).phase != WORK_IDLE))
           continue;
@@ -546,7 +558,7 @@ int run_game(void) {
       if (street_ready)
         restaurant_queue_openings(&game,before.branch_sites);
       bool ready = day_advance_meal(&game.day, ticks, game.fast, shore_pause);
-      ready |= city_rides_step(game.city, ticks, game.fast);
+      ready |= ride_ready;
       if (game.panel == ALLOWANCE_PANEL && before.work[PEARL].phase != WORK_READY &&
           game.day.work[PEARL].phase == WORK_READY) {
         game.allowance_line = ALLOWANCE_LINES-1;
