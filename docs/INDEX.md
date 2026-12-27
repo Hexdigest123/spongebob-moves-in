@@ -315,7 +315,8 @@ Expressions change independently. Outdoor waits trigger a look of impatience
 after 25 seconds for Squidward, 35 for Mr. Krabs, 45 for Dave, 52 for Patrick
 and 60 for SpongeBob. No penalty. A meal resets the wait. Squidward usually
 looks unimpressed or skeptical. His smiles are brief, and he keeps his
-clarinet flourish after a meal.
+clarinet flourish after a meal. While the critic inspects the Krusty Krab,
+Mr. Krabs switches between peering over and squinting.
 
 **Street life:** walkers favor streets. After one expansion or four residents,
 one in three ordinary route searches looks for an open spot at least 12
@@ -622,7 +623,7 @@ current and queued wishes can generate a new request.
 | Potato ×2 | Level 9, Net Store open, Seed Shop | 18 coins | 20 min | 4 | 8 each |
 | Kelp Fries | Krusty Krab | 5 potatoes + 3 kelp | 1 h | 20 | 26 |
 
-SpongeBob, Dave, Larry, Gene and Martha can ask for bread (118 coins, 10 minutes full).
+SpongeBob, Dave, Larry, the critic and Martha can ask for bread (118 coins, 10 minutes full).
 Sandy or Pearl can ask for fries (132 coins, 90 minutes full). Each gives 1 XP plus
 the normal bonus. At 20×, baking bread takes 15 seconds and frying a side
 takes three minutes.
@@ -817,7 +818,8 @@ regularly can earn more when ingredients and kitchen slots are available.
 | SpongeBob + Patrick | Pretend trip to Mars in Sandy's rocket | 30 min | 25 XP, 100 coins, 1 jelly together |
 | Dave | Sightseeing with a camera | 3 min | 5 XP |
 | Dave | Popcorn outing at the Reef Cinema | 45 min | 11 XP, 50 coins |
-| Gene Scallops | Brainstorm puns at the Reef Cinema | 1 hour | 14 XP, 65 coins and a review |
+| The critic | Brainstorm puns at the Reef Cinema | 1 hour | 14 XP, 65 coins and a review |
+| The critic | Inspect the Krusty Krab (ten seconds of notes outside, then the time inside) | 30 min | 10 XP, 40 coins and a verdict |
 | Man Ray | Visit cronies at the Jail | 1 hour | 18 XP, 70 coins |
 | Plankton | Drum up business outside the Chum Bucket | 1 hour | 14 XP, 65 coins |
 | Plankton | Mini robot experiment with Karen | 15 min | 8 XP, 20 coins, 1 part |
@@ -1013,18 +1015,32 @@ The screening starts when he enters (2:15 at 20×). His reward and
 two-minute cooldown are independent of sightseeing. The two jobs share
 Dave's time.
 
-**Gene Scallops:** click an open Reef Cinema → Welcome Gene, including
-in older towns. Gene moves in once for 10 XP. Drag Toast to his first
+**The critic:** Gene Scallops in the supplied game, `GENE` in the code.
+Click an open Reef Cinema → Welcome the critic, including
+in older towns. He moves in once for 10 XP. Drag Toast to his first
 wish. His table 5 also includes Sea Sir Salad, Orange Nut, Lemonade and
-Banana Banana Bread. Select Gene → Reef Cinema to locate his home. Collect
+Banana Banana Bread. Select The critic → Reef Cinema to locate his home. Collect
 60 coins and 5 XP every eight production hours at the theater. The town
 holds 25 Story residents. The Full house stamp still requires 17.
 
-Click Gene or the cinema → Brainstorm puns → Start writing. Once inside,
+Click the critic or the cinema → Brainstorm puns → Start writing. Once inside,
 he works for an hour (3 minutes at 20×). Claim at his bubble or through
 the panel. His latest review stays on the cinema stage. The two-minute
-cooldown starts on collection. Gene, Dave and the movie-night pair can
+cooldown starts on collection. He, Dave and the movie-night pair can
 use the same door and work independently.
+
+Click the critic → Inspect the Krusty Krab → Start inspection. The camera
+follows him to a spot beside the restaurant, where he looks it up and down
+and takes notes for ten seconds at any speed. Then he goes inside for 30
+minutes (90 seconds at 20×), comes back out and writes the last line. Only
+then can his verdict be claimed, at his bubble or through the panel. Mr.
+Krabs is nervous for as long as the critic is there. He does one of his two
+jobs at a time, each with its own count and two-minute cooldown. If the
+restaurant moves, he goes to the new address. With several Krusty Krabs he
+inspects the original. A blocked walk cancels after 30 seconds with no
+cooldown. While the game is closed, the walk to the restaurant waits and
+everything after it goes on. Without a free spot beside the restaurant he
+goes straight in.
 
 **Movie or Mars:** once Patrick moves in, click either friend → Movie or
 Mars. The cinema's Movie night for two button and the rocket's Trip to Mars
@@ -1227,8 +1243,8 @@ only with uncommitted stock. Fullness precedes a 1–3 second wish delay.
 |---|---|---|---:|---:|---|
 | Apple Juice | None | 4 apples | 2 min | 360 s | Judy, Harry, Sage, Coral, King Neptune |
 | Orange Juice | None | 4 oranges | 1 min | 420 s | Patrick, Harry |
-| Orange Nut | Level 8 and an Orange Tree | 4 oranges, 1 Orange Juice | 5 min | 600 s | Patrick, Gene, Martha |
-| Lemonade | Lemon Tree | 4 lemons | 4 min | 480 s | Sandy, Gene, Man Ray |
+| Orange Nut | Level 8 and an Orange Tree | 4 oranges, 1 Orange Juice | 5 min | 600 s | Patrick, the critic, Martha |
+| Lemonade | Lemon Tree | 4 lemons | 4 min | 480 s | Sandy, the critic, Man Ray |
 | Limeade | Lime Tree | 4 limes | 8 min | 864 s | Squidward, Harry, Frank |
 | Citrus Slurvey | Lemon and Lime Trees | 1 Orange Juice, 4 Lemonade, 4 Limeade | 6 h | 21,600 s | Mr. Krabs, Harry |
 
@@ -1419,10 +1435,10 @@ at 6,515. Earlier saves keep their existing homes, cooldowns and stamps.
 BBEB uses the same 6,519 bytes once an allowance job starts. Pearl’s
 previously unused work, completion and cooldown fields record the shared
 assignment. Mr. Krabs has a matching trip and timer until the talks end.
-BBEC (6,563 bytes) begins when Gene joins. At 6,515 it adds his welcome
+BBEC (6,563 bytes) begins when the critic joins. At 6,515 it adds his welcome
 flag, rent and resident 18’s nine fields in BBE8 order. The checksum
 starts at 6,559. Earlier cinemas keep their existing screenings and offer
-the invitation. Gene’s new job stores desktop ticks directly.
+the invitation. His puns store desktop ticks directly.
 BBED (6,619 bytes) begins with Jail placement. At 6,559 it adds the
 origin, low facing bit and construction ticks. The rear bit uses BBDQ.
 Man Ray’s rent is at 6,575, followed by resident 19’s nine fields in
@@ -2386,8 +2402,10 @@ product 14. `Resources.csv` lists kelp as non-consumable with Reward Gold 38.
 |---|---|---|
 | Outfits: names, owners, earned and worn, and the optional save parts (BBF1) | `src/core/{outfits.h,outfits.c,day_parts.c,day_codec.h,day_save.c,day.h,day.c}`, `tests/outfits_test.c`, `CMakeLists.txt` | HEX-279 · Outfit numbers are saved as bits, so append new ones. The two hero costumes aren't in the list. `OUTF` holds the owned and the worn mask. |
 | Frank, Martha and Tommy: homes, wishes, rent, jobs and BBEE | `src/core/{day.h,day.c,day_codec.h,day_save.c,city_save.c,preferences.c,gifts.c,work.c}`, `src/{catalog.h,catalog.c,game.h,story.c}`, `src/render/{actors,destination_land,encounters,lighting,meal,mood,rig_mood,sprites,town,walk}.c`, `src/ui/{activities,dialogue,level,museum,neighborhood,passport,pickups,school,tasks,title,work}.c`, `tests/{households,progression,pantry,signed_day}_test.c`, `tests/pots.h`, `CMakeLists.txt`, `docs/{runtime-assets.tsv,progression.html}`, `packaging/controls.txt`. Source `assets/moves-in/source/obb/assets/Spreadsheets/export/{CharacterBuildings,Units,Wishtables,Tasks}.csv`: buildings 9009, 9006 and 9000, units 3033, 3032 and 3030, tables 26, 25 and 23, tasks 56, 62 and 74. Story-only kinds, lots 52–54. `is_household` covers all three. Only the Krabby Patty of Martha's table exists here, so `preferences.c` names four stand-ins. `households_test` also saves older towns and compares every byte with the build before the homes. | HEX-297 |
+| The critic's inspection of the Krusty Krab, saved part `CRIT` | `src/core/{day.h,day.c,day_parts.c,elapsed.c,work.c}`, `src/{game.h,story.c}`, `src/platform/{input,loop}.c`, `src/render/{walk,actors,rig_mood,routines,mood,encounters,bubble_ride}.c`, `src/ui/{work,activities,cinema}.c`, `tests/{critic,critic_walk}_test.c`, `CMakeLists.txt`, `docs/progression.html`, `packaging/controls.txt`. Source: `assets/moves-in/source/obb/assets/Spreadsheets/export/Tasks.csv` 48, a quick meal at building 1018. Its hour takes 30 minutes on desktop. The verdicts are his lines in `assets/moves-in/data/localization-data/EN_Sheet1.xml`: `!!AUTOQUEST_{HEARTATTACK_GENE_INTRO,7ADAY_GENE_INTRO,FASTFOOD_GENE_OUTRO,7ADAY_GENE_OUTRO}`. `CRIT` holds four LE32 in the order of `CriticVisit`: phase, ticks, done and cooldown. It's written from the first inspection on. This job has its own record, so read `day_job(day,who)` instead of `day->work[who]` wherever any job counts. His spot isn't saved. `spot_cost` in `walk.c` finds it again. | HEX-600 |
+| Critic's clipboard | `assets/moves-in/shared/frames/debrisdeco/Icon_ClipBoard.png`, `src/render/{art.h,sprites.c,routines.c}`, `docs/runtime-assets.tsv`. The files have no pencil, so `held_clipboard` draws one. | HEX-600 |
 | Bill and Squilliam: homes, conversations, wishes, rent, jobs and BBEF | `src/core/{day.h,day.c,day_save.c,preferences.c,quests.h,work.c}`, `src/{catalog.h,catalog.c,dialogue.h,dialogue_lines.c,editor.c,game.h,story.c}`, `src/render/{actors,encounters,lighting,meal,mood,rig_mood,school,sprites,town,walk}.c`, `src/ui/{activities,dialogue,lagoon,neighborhood,passport,pickups,school,tasks,title,work}.c`, `tests/{newcomers,households,dialogue,pantry}_test.c`, `CMakeLists.txt`, `docs/{runtime-assets.tsv,progression.html}`, `packaging/controls.txt`. Source `assets/moves-in/source/obb/assets/Spreadsheets/export/{CharacterBuildings,Units,Wishtables,Tasks}.csv`: buildings 1031 and 1025, units 3034 and 3017, tables 9 and 7, tasks 27 and 126; dialogues 40036 and 2702 in `assets/moves-in/data/localization-data/EN_Sheet1.xml`. Lots 55–56. From Frank on, `day_tenant` and `day_home_lot` pair homes and residents by order, so append the next resident and home to both enums. `newcomer_line` and `TALK_BILL` onward follow the same order. `TOWER_HOME` is also a Sandbox building; `BILL_HOME` is Story-only. `newcomers_test` loads seven files written by the build before the two. | HEX-290, HEX-292 |
-| Gene Scallops, shared Reef Cinema, Brainstorm puns and BBEC | `src/core/{day.h,day.c,day_save.c,work.c,preferences.c}`, `src/{game.h,story.c,platform/input.c}`, `src/render/{town.c,walk.c}`, `src/ui/{cinema.c,widgets.h,activities.c,level.c,menus.c,neighborhood.c,passport.c,pickups.c,title.c,wishes.c,work.c}`, `tests/{gene,gene_walk,cinema,outings,day_save,preferences,requests,story,police,lagoon_guest}_test.c`, `CMakeLists.txt`, `docs/progression.html`, `packaging/controls.txt`. Source `assets/moves-in/source/obb/assets/Spreadsheets/export/{CharacterBuildings,Units,Wishtables,Tasks}.csv`, building 1007, unit 3011, table 5, task 50. The four-hour source job takes one hour on desktop. | [HEX-291](https://linear.app/hexdigest/issue/HEX-291) |
+| The critic (Gene Scallops), shared Reef Cinema, Brainstorm puns and BBEC | `src/core/{day.h,day.c,day_save.c,work.c,preferences.c}`, `src/{game.h,story.c,platform/input.c}`, `src/render/{town.c,walk.c}`, `src/ui/{cinema.c,widgets.h,activities.c,level.c,menus.c,neighborhood.c,passport.c,pickups.c,title.c,wishes.c,work.c}`, `tests/{gene,gene_walk,cinema,outings,day_save,preferences,requests,story,police,lagoon_guest}_test.c`, `CMakeLists.txt`, `docs/progression.html`, `packaging/controls.txt`. Source `assets/moves-in/source/obb/assets/Spreadsheets/export/{CharacterBuildings,Units,Wishtables,Tasks}.csv`, building 1007, unit 3011, table 5, task 50. The four-hour source job takes one hour on desktop. | [HEX-291](https://linear.app/hexdigest/issue/HEX-291) |
 | Allowance conversation, gestures and register | `src/ui/allowance.c`, `src/render/{actors.c,art.h,rig_mood.c}`, `src/{audio.h,game.h,story.c}`, `src/platform/{loop.c,mixer.c,mixer.h}`, `tests/{allowance_story,mood,station_audio}_test.c`, `docs/runtime-assets.tsv`. Supplied `assets/moves-in/characters/mr-krabs/voice/en/Krabs_Laugh.wav` for his counteroffer, `assets/moves-in/characters/pearl/voice/en/PK_43_EN.wav` for her “Hey!” and `assets/moves-in/audio/effects/coin_big.wav` for the register. | [HEX-323](https://linear.app/hexdigest/issue/HEX-323) |
 | Shorter resident assignments, saved progress and time at 20× | `src/core/{day.h,work.c,day_save.c}`, `src/ui/{widgets.h,activities.c,work.c,beach.c,fields.c,fishing.c,museum.c,school.c}`, `tests/{activities,allowance,cinema,day_save,drumming,larry,museum,outings,school,workshop}_test.c`, `docs/progression.html`, `packaging/controls.txt` | [HEX-572](https://linear.app/hexdigest/issue/HEX-572) |
 | Silent rocket with continuous exhaust and beacon | `src/render/{town,lighting}.c`, `src/core/work.c`, `src/platform/{input.c,loop.c,mixer.c,mixer.h}`, `tests/{outings,rocket_audio}_test.c`, `CMakeLists.txt` | [HEX-344](https://linear.app/hexdigest/issue/HEX-344) |
@@ -2641,7 +2659,7 @@ and the referenced textures for the runtime. No Unity engine is required.
 | `toasterbot.rig` | RobotMinion_S_R · RobotMinion_S, normal costumes 15–17. `shared/animations/RobotMinion_S_*.json`, `characters/toasterbot-{red,green,blue}/portraits/Portrait_RobotMinion_{Red,Green,Blue}.png` | `shared/obb/shared-models/RobotMinion.png`, `characters/plankton/obb/props/Plankton_props.png`. Original alpha-coloring materials affect the casing only. Clips 2–6: dance, short, fall, eat and cheer. Seasonal costumes 18–20 are separate. | HEX-471, HEX-473–474, HEX-479 |
 | `officer.rig` | PoliceFish_S · PoliceFish_Bare. `characters/police-fish/animations/PoliceFish_{Bare_Idle,Bare_Walk,S_Cheer,S_Eating}.json` | `characters/police-fish/obb/parts/PoliceFish_S.png`. Retain the animated `BN_HEAD` joint for the two sets of desktop expressions. | HEX-49, HEX-485–488 |
 | `neptune.rig` | KingNeptune_S · `characters/king-neptune/animations/KingNeptune_{Bare_Idle,Bare_Walk,S_Cheer,Eating}.json`. Export the cheer at ⅔ scale, restore at the feet in town. | `characters/king-neptune/obb/parts/KingNeptune_Body.png`, `characters/king-neptune/obb/portraits/Portrait_Neptune.png`. Mouth vertices 78–81, contest grip 64–67. | HEX-46, HEX-294, HEX-330 |
-| `gene.rig` | GeneScallops_S · `characters/gene/animations/GeneScallops_{Bare_Idle,Bare_Walk,S_Cheer,S_Eating}.json`. The lobby and work panel use the separate activity preview. | `characters/gene/obb/parts/GeneScallops_Body.png`, `characters/gene/obb/portraits/{Portrait_GeneScallops,GeneScallops_Cross,GeneScallops_Jovial}.png`. `tools/rigs/export.py`, `src/render/{art.h,actors.c,sprites.c,meal.c,rig_mood.c,mood.c}`, `src/ui/{tasks,dialogue,activities}.c`, `tests/{rig_data,mood}_test.c`, `docs/runtime-assets.tsv`. | [HEX-48](https://linear.app/hexdigest/issue/HEX-48), HEX-291 |
+| `gene.rig` | GeneScallops_S · `characters/gene/animations/GeneScallops_{Bare_Idle,Bare_Walk,S_Cheer,S_Eating}.json`. The lobby and work panel use the separate activity preview. `rig_critic` bends the idle pose for the inspection. | `characters/gene/obb/parts/GeneScallops_Body.png`, `characters/gene/obb/portraits/{Portrait_GeneScallops,GeneScallops_Cross,GeneScallops_Jovial}.png`. `tools/rigs/export.py`, `src/render/{art.h,actors.c,sprites.c,meal.c,rig_mood.c,mood.c}`, `src/ui/{tasks,dialogue,activities}.c`, `tests/{rig_data,mood}_test.c`, `docs/runtime-assets.tsv`. | [HEX-48](https://linear.app/hexdigest/issue/HEX-48), HEX-291, HEX-600 |
 
 | `ferris-wheel.rig` | FerrisWheel_Bare · `FerrisWheel@anim`, 120 frames. Turned round to match its icon and measured in town cells of 20 units. `TRIMS` pulls two corners of the rings back from the leg drawn beside them on the sheet. | `shared/obb/decorations/FerrisWheel_Bare.png`, which is the 512 px cell at (0,256) of the 2048 px building atlas the mesh was made for. The copy in `shared/decorations/` is blotchy. | HEX-301 |
 | `rollercoaster.rig` | Rollercoaster_Bare · `Rollercoaster@anim`, 600 frames. Turned round like the wheel, so its sign can be read. The car returns to the start while it waits out of sight, since the renderer would blend the supplied jump at the end of the clip into view. `TRIMS` moves six corners that cut into a neighboring drawing or cut off an outline. | `shared/obb/decorations/Rollercoaster_Bare.png`, the cell at (1024,1024) of the same atlas. The copy in `shared/decorations/` is darker. | HEX-301 |
@@ -2745,7 +2763,7 @@ and `obb/` appear where available. Named townsfolk can share bodies under
 | Pearl | `characters/pearl/obb/{parts/PearlKrabs_S.png,portraits/Portrait_PearlKrabs.png}` and `characters/pearl/frames/building/MrKrabsHouse.png` | HEX-39, HEX-277 |
 | Mrs. Puff | `characters/mrs-puff/parts/MrsPuff_Body.png` | HEX-38 |
 | Dave | `characters/dave/index.json` → shared `Green_Male_Average` | HEX-54 |
-| Gene Scallops | `characters/gene/review.png` → supplied portrait, regular waistcoat and bow tie, model parts and Reef Cinema | HEX-48, HEX-291 |
+| The critic (Gene Scallops) | `characters/gene/review.png` → supplied portrait, regular waistcoat and bow tie, model parts and Reef Cinema | HEX-48, HEX-291 |
 | Man Ray | `characters/man-ray/review.png` → supplied helmet, shoulder, belt and boot references, body sheet and Jail | HEX-51, HEX-298 |
 | Larry | `characters/larry/index.json` → Gym 1009, rig `LarrytheLobster_S` and ten clips | HEX-42, HEX-404 |
 | Kevin the Sea Cucumber | `characters/kevin/index.json` · unit 3012, rig `KevinSeaCucumber_S`, `characters/kevin/frames/building/JellySpottersStand.png` | HEX-50 |
