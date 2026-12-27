@@ -840,6 +840,12 @@ static Vector2 door_offset(int kind)
     case SPOOKY_HOUSE: return threshold(kind,333,520,250,492); // Foot of the steps.
     case HAUNTED_FISH_HOUSE: return threshold(kind,292,532,153,515);
     case HAUNTED_OUTHOUSE: return threshold(kind,172,299,113,291);
+    // The deck before the door. At the sill he'd rank behind his own house.
+    case JENKINS_HOME: return threshold(kind,375,508,83,436);
+    case ANGLER_HOME: return threshold(kind,450,595,420,550); // Foot of the steps.
+    case SLASHER_HOME: return threshold(kind,522,452,62,362); // The open cellar hatch.
+    case FORTUNE_TENT: return threshold(kind,326,372,247,322);
+    case CLOCK_TOWER: return threshold(kind,332,749,227,696);
     case PINEAPPLE: return (Vector2){1.47f,.69f};
     // The blue house has a shallow 2x1 footprint. Aim at the top stair.
     case DAVE_HOME: return (Vector2){.8f,.04f};

@@ -385,6 +385,11 @@ static void load_rear_views(Art *art, LoadReport *report)
     _Static_assert(TOWN_FRAMES + sizeof sites / sizeof *sites == 36, "Check rear elevation atlas");
     // The original atlas is full. Later buildings supply a matching rear file.
     static const struct { int kind; const char *path; } extra[] = {
+        {JENKINS_HOME,"desktop/jenkins-house-rear.png"},
+        {ANGLER_HOME,"desktop/angler-house-rear.png"},
+        {SLASHER_HOME,"desktop/slasher-house-rear.png"},
+        {FORTUNE_TENT,"desktop/fortune-tent-rear.png"},
+        {CLOCK_TOWER,"desktop/clock-tower-rear.png"},
         {KELPSHAKE,"desktop/kelpshake-rear.png"},
         {CIVILIAN_HOME,"desktop/civilian-house-rear.png"},
         {CIVILIAN_TOWER,"desktop/civilian-tower-rear.png"},
@@ -423,6 +428,12 @@ static void load_rear_views(Art *art, LoadReport *report)
         }
         art->rear_masks[k] = frame;
         upload(&art->rear[k],&frame,false,source,report);
+        if (k == CLOCK_TOWER) {
+            Image reverse = facing_image(k,frame);
+            if (reverse.data) upload(&art->tower_rear_reverse,&reverse,false,source,report);
+            else ++report->failed;
+            UnloadImage(reverse);
+        }
         if (k == ROCK_HOME && art->lifted_rock_mask.data) {
             // Both elevations share the dome outline below the weather vane.
             // Keep the new vane and markings, but use the rounded underside
@@ -930,6 +941,7 @@ void art_unload(Art *art)
     free_texture(&art->stan_figure);
     free_texture(&art->flake);
     free_texture(&art->rusty_portrait);
+    free_texture(&art->tower_rear_reverse);
     if (art->cast) {
         if (art->objects[BOTTLE_SHOOTER].id == art->cast->shooter_sheet.texture.id)
             art->objects[BOTTLE_SHOOTER] = (Texture2D){0};

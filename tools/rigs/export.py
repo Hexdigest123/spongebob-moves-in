@@ -27,6 +27,8 @@ CAST = {
     "frank": ("Blue_Male_Minnow_Bare", "Male_Minnow_Bare", None, None),
     "tommy": ("Turquoise_Male_Average_Bare", "Male_Average_Bare", None, None),
     "bill": ("Orange_Male_Anchovy_Bare", "Male_Anchovy_Bare", None, None),
+    "angler": ("AnglerFish_Bare", "AnglerFish_Bare", None, None),
+    "slasher": ("SlasherMcGee_Bare", "SlasherMcGee_Bare", None, None),
     "plankton": ("Plankton_S", "Plankton_Bare", "Plankton_S_WalkDrum", None),
     "larry": ("LarrytheLobster_S", "LarrytheLobster_Bare", "LarrytheLobster_S_Cheer", "LarrytheLobster_S_Eating"),
     "puff": ("MrsPuff_S", "MrsPuff_Bare", "MrsPuff_S_Cheer", "MrsPuff_S_Eating"),
@@ -132,6 +134,16 @@ def motion(skeleton, joints, name, effects=()):
         # to the bites and keep the hand up through the last sip.
         frames = 50
         t = np.interp(np.arange(frames), [0, 5, 17, 22, 28, 50], [0, 16, 29, 33, 46, 60])/30
+    if name == "AnglerFish_Bare_Eat":
+        # One toss in 60 frames. His mouth is widest at 20, with the glove at
+        # the lip: ease off to chew, return for the second bite, then grin.
+        frames = 50
+        t = np.interp(np.arange(frames), [0, 5, 10, 17, 22, 24, 50], [8, 20, 26, 20, 28, 30, 60])/30
+    if name == "AnglerFish_Bare_Drink":
+        # Keep the lips pursed from the first sip to the last at tick 28. The
+        # mouth cards swap between two frames, so sample both sides whole.
+        frames = 50
+        t = np.interp(np.arange(frames), [0, 4, 5, 28, 29, 50], [0, 5, 7, 25, 26, 42])/30
     tracks = curves.sample(anim, t)
     if name in ("PearlKrabs_S_Cheer", "PearlKrabs_S_Eating"):
         # In Cheer and Eating the open eye sits flush with the painted lid.
@@ -327,6 +339,11 @@ def export(slug):
         clips.append(base+"_Eating")
         skins.extend(pads())
         effect("Wand", "SpongeBob_S_Bubbles", alternate, "SpongeBob_S_Bubbles@Idle")
+    elif slug == "angler":
+        clips[1:] = [base+"_"+take for take in ("walk", "AngryIdle", "Eat", "Drink", "AngryWalk")]
+    elif slug == "slasher":
+        # Same places as the angler's, though nothing was supplied for a meal.
+        clips.extend([None, base+"_AngryWalk"])
     elif slug == "toasterbot":
         clips.extend([base+"_IdleFall", base+"_Eating", base+"_Cheer"])
         for kind in ("Dance", "Short", "Fall"):

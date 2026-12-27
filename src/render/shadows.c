@@ -12,7 +12,7 @@ static bool solid(int kind)
            (kind >= WISHING_WELL && kind <= JUKEBOX && kind != GLOVE_BALLOON) ||
            (kind >= CANDY_ARCH && kind <= BOTTLE_SHOOTER) ||
            (kind >= SCARY_TREE_1 && kind <= SUNKEN_SHIP) ||
-           (halloween_kind(kind) && kind != PUMPKIN_PATCH); // Loose pumpkins lie on the sand.
+           halloween_cast_kind(kind) || (halloween_kind(kind) && kind != PUMPKIN_PATCH); // Loose pumpkins lie on the sand.
 }
 
 // Keep the roof line, fins and chimneys in a small soft alpha silhouette.

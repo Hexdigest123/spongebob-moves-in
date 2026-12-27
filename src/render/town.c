@@ -56,6 +56,12 @@ static Placement place_object(const Game *game, const Art *art, Object obj, int 
                          p.ground.y - catalog[obj.kind].anchor * height, width, height };
     if (obj.kind == ROCK_HOME)
         p.dst.y -= rock_lift(game)*zoom_scale(game->camera.zoom);
+    // From behind, Jenkins' deck lies on the far side. His walls move half
+    // a cell closer, or their contact shadow would show on bare sand.
+    if (obj.kind == JENKINS_HOME && flipped >= 2) {
+        p.dst.x += ((flipped & 1) ? 16 : -16)*zoom_scale(game->camera.zoom);
+        p.dst.y += 8*zoom_scale(game->camera.zoom);
+    }
     if (obj.kind == GLOVE_BALLOON) {
         float t = (float)(game->clock.ticks % (SIM_HZ*5)+game->clock.remainder)*2*PI/(SIM_HZ*5);
         float lift = width*.095f*(1+sinf(t));
@@ -237,6 +243,13 @@ static void draw_facing(Texture2D texture, bool flipped, Rectangle dst, Color ti
     DrawTexturePro(texture,src,dst,(Vector2){0},0,tint);
 }
 
+// Mirrored artwork whose signs and clocks still read correctly, if it exists.
+static Texture2D reversed(const Art *art, int kind, int facing)
+{
+    if (facing == 3 && kind == CLOCK_TOWER) return art->tower_rear_reverse;
+    return facing == 1 ? art->reverse[kind] : (Texture2D){0};
+}
+
 static const Color HL_GOLD = { 255, 206, 84, 255 };
 static const Color HL_AQUA = { 92, 236, 228, 255 };
 static const Color HL_VALID = { 96, 232, 132, 255 };
@@ -279,8 +292,8 @@ static void paint_site(const Game *g, const Art *art, Placement p, int k, int fa
 {
     bool flip = facing & 1;
     Texture2D tex = facing >= 2 ? art->rear[k] : art->objects[k];
-    if (facing == 1 && art->reverse[k].id) {
-        tex = art->reverse[k];
+    if (reversed(art,k,facing).id) {
+        tex = reversed(art,k,facing);
         flip = false;
     }
     float remaining = ticks/(float)total;
@@ -354,7 +367,8 @@ static void draw_object(const Game *game, const Art *art, Texture2D texture, int
         return;
     }
     if (facing >= 2) {
-        draw_facing(texture,facing & 1,dst,tint);
+        const Texture2D sign = reversed(art,kind,facing);
+        draw_facing(sign.id ? sign : texture,(facing & 1) && !sign.id,dst,tint);
         if (cooking) {
             // The side window survives on the rear elevation. Keep the
             // supplied moving customers there, without the front entrance.
@@ -1201,7 +1215,7 @@ static bool interactive(int kind)
 {
     // The Sandbox catalog omits Story-only homes, businesses, travel signs and prizes.
     if (catalog_placeable(kind) || orchard_kind(kind) || prize_kind(kind) || halloween_kind(kind) ||
-        kind == BOTTLE_SHOOTER) return true;
+        halloween_cast_kind(kind) || kind == BOTTLE_SHOOTER) return true;
     for (int lot = 0; lot < LOT_COUNT; ++lot)
         if (lot_kinds[lot] == kind) return true;
     return false;

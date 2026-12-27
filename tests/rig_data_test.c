@@ -349,6 +349,52 @@ static void place(const RigVertex *v, const RigMatrix *pose, float p[3])
     }
 }
 
+static void check_halloween(const RigData *rig, bool angler)
+{
+    const int fish[8] = {40,40,40,50,50,40}, rider[8] = {30,28,0,0,0,28};
+    const float floor = angler ? -.12f : -.15f;
+    const int mouth = rig_joint(rig,angler ? "BN_MOUTH_OPEN" : "BN_MOUTH_FROWN");
+    const int straw = rig_joint(rig,"BN_MOUTH_SLURP");
+    const int mask = rig_joint(rig,"BN_EYE_MASK_UP");
+    CHECK(mouth >= 0 && straw >= 0 && rig->triangles == rig->body_triangles);
+    CHECK(rig->vertices == (angler ? 1444 : 1977));
+    if (angler) {
+        CHECK(rig->points[620].joints[0] == rig_joint(rig,"BN_ANTENNA"));
+        CHECK(rig->points[798].joints[0] == rig_joint(rig,"BN_HANDL_HOLD"));
+        CHECK(rig->points[939].joints[0] == rig_joint(rig,"BN_HANDR_HOLD"));
+    } else {
+        CHECK(rig->points[250].joints[0] == rig_joint(rig,"BN_HANDL_HOLD"));
+        CHECK(rig->points[785].joints[0] == rig_joint(rig,"BN_HANDR_NORMAL"));
+        CHECK(rig_joint(rig,"BN_SHOULDER_R") >= 0 && rig_joint(rig,"BN_ELBOW_R") >= 0);
+        CHECK(rig_joint(rig,"BN_MOUTH_SMILE") >= 0);
+        CHECK(rig->points[1716].joints[0] == rig_joint(rig,"BN_BIKE_FRONTWHEEL"));
+        CHECK(mask >= 0 && rig_joint(rig,"BN_MOUTH_CHEW") >= 0 && rig_joint(rig,"BN_MOUTH_YELL") >= 0);
+    }
+    for (int id = 0; id < 8; ++id) {
+        RigClip clip = rig->clips[id];
+        CHECK(clip.count == (angler ? fish[id] : rider[id]));
+        for (int f = 0; f < clip.count; ++f) {
+            const RigMatrix *pose = clip.frames+f*rig->bones;
+            for (int i = 0; i < rig->vertices; ++i) {
+                float p[3];
+                place(&rig->points[i],pose,p);
+                float height = (p[1]-floor)*10.4f;
+                CHECK(fabsf(p[0])*10.4f < 72 && height > -24 && height < 120);
+            }
+            // Inactive mouth drawings shrink to 5% of their usual size.
+            if (angler) {
+                if (id == 3 && (f == 5 || f == 17)) CHECK(pose[mouth].m[1][2] > 1.2f);
+                if (id == 3 && f >= 24) CHECK(pose[mouth].m[1][2] < .1f);
+                CHECK((pose[straw].m[1][2] > .5f) == (id == 4 && f >= 5 && f <= 28));
+            } else {
+                // Idle has his mask up, leaving the mouth free for a meal.
+                CHECK((pose[mask].m[1][2] > .5f) == (id == 0));
+                CHECK((pose[mouth].m[1][2] > .5f) == (id == 0 || (id == 5 && f >= 8 && f < 15)));
+            }
+        }
+    }
+}
+
 // How far one joint, or any, takes a corner from a frame to the next. The last
 // frame leads to the first.
 static float stride(const RigData *rig, const char *joint, int f)
@@ -432,6 +478,8 @@ static void check_asset(const char *name)
     if (!strcmp(name, "pearl")) check_pearl(&rig);
     if (!strcmp(name, "gene")) check_gene(&rig);
     if (!strcmp(name, "manray")) check_man_ray(&rig);
+    if (!strcmp(name, "angler")) check_halloween(&rig,true);
+    if (!strcmp(name, "slasher")) check_halloween(&rig,false);
     if (!strcmp(name, "gary")) {
         CHECK(rig.clips[0].count == 60 && rig.clips[1].count == 60);
         // The leash attaches to the shell at vertex 108 in actors.c.
@@ -500,7 +548,7 @@ int main(void)
                            "squidward", "sandy", "judy", "harry", "plankton", "larry", "puff",
                            "toasterbot", "officer", "neptune", "pearl", "gene", "manray", "gary",
                            "ferris-wheel", "rollercoaster",
-                           "rusty", "casper", "cyclops", "gargoyle", "godzilla", "goober"};
+                           "rusty", "casper", "cyclops", "gargoyle", "godzilla", "goober", "angler", "slasher"};
     check_sampling();
     for (size_t i = 0; i < sizeof names / sizeof *names; ++i) check_asset(names[i]);
     return 0;
