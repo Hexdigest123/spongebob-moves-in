@@ -147,14 +147,15 @@ static void wishes(FirstDay d)
     };
     CHECK(resident_unit(PEARL) == 3004);
     CHECK(!day_deliver(&d,PEARL,0,NULL));
+    d.wishes[KRABS].served = d.wishes[SPONGEBOB].served = d.croutons_made = 1;
+    d.learned[0] = recipes[CROUTONS].did;
+    d.learned[1] = recipes[SEA_SIR_SALAD].did;
     d.kitchen.stock[BURGER] = d.kitchen.stock[SALAD] = 1;
     unsigned pair = (1u<<SPONGEBOB) | (1u<<PEARL);
     TownRequest order = request_preview(&d,pair,NULL);
     CHECK(day_request_accept(&d,pair,order) && request_pending(&d,PEARL));
     d.kelp_harvests = 2; // One serving of fries takes three kelp.
     d.jelly_toast_made = 1;
-    d.wishes[KRABS].served = 1;
-    d.learned[0] = recipes[CROUTONS].did;
     CHECK(dish_learn(&d,DUTCHMANS_DOUBLE));
     CHECK(day_valid(&d) && !d.growth_orders && day_offer(&d,PEARL).coins == 47);
     bool seen[FOOD_COUNT] = {0};

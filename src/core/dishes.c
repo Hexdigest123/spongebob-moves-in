@@ -15,10 +15,11 @@ enum { LESSONS = sizeof lessons / sizeof lessons[0] };
 
 static uint32_t bit(int food) { return UINT32_C(1) << (food - FIRST_DISH); }
 
-// Its shop is open and the town knows every ingredient. Neither can be lost again.
+// Only permanent prerequisites belong here: this also validates saved progress.
 static bool possible(const FirstDay *day, int food)
 {
     if (food == SAILORS_SURPRISE) return true;
+    if (!day_recipe(day,CROUTONS) || !day_recipe(day,SEA_SIR_SALAD)) return false;
     if (!day_slots(day, recipes[food].station)) return false;
     for (int i = 0; i < FOOD_COUNT; ++i)
         if (recipes[food].needs[i] && !day_recipe(day, i)) return false;

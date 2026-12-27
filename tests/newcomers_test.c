@@ -497,13 +497,13 @@ static void wish_cycle(void)
     d.jelly_toast_made = 1;
     d.kitchen.xp = level_start(30);
     CHECK(day_town(&d,&t) && day_build(&d,&t,(Object){MARKET,31,0}) && day_build(&d,&t,(Object){ICE_CREAM,31,4}));
-    CHECK(dish_learn(&d,BRUSCHETTA) && dish_learn(&d,TOMATO_BISQUE));
     for (int who = KRABS; who <= SPONGEBOB; ++who) { // Croutons, then Sea Sir Salad.
         d.wishes[who] = (Wish){TOAST,0,d.wishes[who].served};
         ++d.kitchen.stock[TOAST];
         CHECK(day_deliver(&d,who,d.wishes[who].served,NULL));
         d.croutons_made = 1;
     }
+    CHECK(dish_learn(&d,BRUSCHETTA) && dish_learn(&d,TOMATO_BISQUE));
     for (int n = 0; n < WISHES; ++n) {
         FirstDay own = d;
         int who = wishes[n].who, food = wishes[n].food;

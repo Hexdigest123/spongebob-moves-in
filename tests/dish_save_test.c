@@ -336,6 +336,40 @@ static void refused(const uint8_t *data, size_t size)
     CHECK(!day_decode(&keep,data,size) && !memcmp(&keep,&before,sizeof keep));
 }
 
+static void prerequisites(void)
+{
+    uint8_t data[DAY_SAVE_BYTES];
+    FirstDay d;
+    day_init(&d);
+    for (int stage = 0; stage < 3; ++stage) {
+        if (stage) {
+            d = dish_town();
+            d.learned[1] = 0;
+            if (stage == 1) d.learned[0] = d.croutons_made = 0;
+        }
+        for (int food = FIRST_DISH; food < SAILORS_SURPRISE; ++food) CHECK(!dish_learn(&d,food));
+        CHECK(day_valid(&d) && dish_learn(&d,SAILORS_SURPRISE));
+        d = reads_back(&d);
+        CHECK(!dish_learn(&d,SAILORS_SURPRISE));
+        size_t size = day_encode(&d,data), at = dish_part(data,size);
+        CHECK(at && get32(data+at) == 1u << (SAILORS_SURPRISE-FIRST_DISH));
+        put32(data+at,1); // Same shape and stock, but Bisque needs both Bakery lessons.
+        sign(data,size);
+        refused(data,size);
+    }
+
+    // Earlier towns can have a substitute still queued while learning new recipes.
+    d = dish_town();
+    d.wishes[MARTHA] = (Wish){JELLY_PATTY,meal_fullness(TOAST),1};
+    CHECK(dish_learn(&d,VEGGIE_PATTY) && dish_learn(&d,DUTCHMANS_DOUBLE));
+    d = reads_back(&d);
+    CHECK(!day_recipe(&d,WANNANANA) && day_recipe(&d,VEGGIE_PATTY) &&
+          day_lesson(&d,PATRICK) == WANNANANA && d.wishes[MARTHA].food == JELLY_PATTY);
+    day_advance(&d,d.wishes[MARTHA].wait,false);
+    d.kitchen.stock[JELLY_PATTY] = 1;
+    CHECK(day_deliver(&d,MARTHA,1,NULL) && day_valid(&d));
+}
+
 // Keep staging's part order even while a critic visit and cooking overlap.
 static void shared_file(void)
 {
@@ -728,6 +762,7 @@ int main(void)
     cooking();
     long_recipes();
     weeks();
+    prerequisites();
     shared_file();
     damaged();
     found_city();

@@ -1552,6 +1552,9 @@ placed one like any other building. The first prize on outer land turns
 refused.
 
 Food numbers **40–50 are saved**. Keep the Story image at 40 foods.
+Ordinary learned bits require both Croutons and Sea Sir Salad on load.
+Keep partial lists in any order: kitchens and ingredients can unlock at
+different times. The independent Sailor’s Surprise bit needs neither lesson.
 `DISH` starts with the first learned recipe in that range: LE32 learned
 mask, stock for each set bit in order, job count and (slot, food, ticks)
 triples, wish count and (resident, food, wait) triples, then both Lunch
