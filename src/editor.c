@@ -22,6 +22,7 @@ void editor_message(Game *game, const char *text)
 {
     snprintf(game->message, sizeof game->message, "%s", text);
     game->message_time = 2.5f;
+    game->storage_gifts = 0;
     game->focus_hint = false;
 }
 

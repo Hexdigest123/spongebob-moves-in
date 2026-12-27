@@ -319,8 +319,13 @@ first click or Enter on refocus. Ordinary moves can finish. The shooter, Stan
 and snow leave when the current interaction ends. Running jobs finish and wait for pickup, loaded bottles count
 and gifts that were reached go to storage by themselves. What was won stays.
 Uncollected jobs pay automatically when the next event starts, including
-any outfit earned by the job. If a gift arrives then, its Storage notice
-takes priority over the greeting and the outfit banner still appears.
+any outfit earned by the job. On a direct return, the last load can deliver
+gifts one tick before those jobs do. `Game.storage_gifts` counts only the
+deliveries in the visible Storage notice. `editor_message` clears that count
+when another message replaces it. `turn_page` waits for a free message line
+before showing the new greeting once. The outfit banner runs independently.
+Both notice fields are temporary. `direct_return` in `tests/season_play_test.c`
+checks 112 and 119 bottles with one loaded and either one or both gifts due.
 A full wallet leaves the coins and XP due
 until there's room. This also covers the last load and completed treat goal.
 The event returns each December with a new counter and new goals. Changing

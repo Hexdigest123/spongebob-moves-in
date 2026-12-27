@@ -379,6 +379,8 @@ typedef struct {
     bool dirty, quit;
     char message[128];
     float message_time;
+    int storage_gifts; // Automatic deliveries counted by the current message.
+    bool pending_season_greeting;
 } Game;
 
 // Show active time left at the current speed. A negative assignment is
