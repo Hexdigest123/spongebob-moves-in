@@ -1,9 +1,11 @@
 #ifndef TOWN_ART_H
 #define TOWN_ART_H
 
+#include "core/outfits.h"
 #include "core/rides.h"
 #include "render/mood.h"
 #include "render/rig_data.h"
+#include "render/snowball.h"
 #include <raylib.h>
 
 typedef enum {
@@ -43,9 +45,19 @@ AllowanceFace rig_allowance(const RigData *rig, RigMatrix *pose, int who, int li
 typedef struct { float up, down, notes, lines; bool active, stern; } CriticPose;
 void rig_critic(const RigData *rig, RigMatrix *pose, CriticPose p);
 
+// Read while the town is open, see outfit_art.h.
+enum { OUTFIT_WEARERS = SQUIDWARD+1 };
+typedef struct {
+    RigData rigs[OUTFIT_WEARERS]; // Parts and meals
+    Texture2D skin[OUTFIT_COUNT], sheet[OUTFIT_COUNT], pictures[OUTFIT_COUNT][FACE_COUNT];
+    Texture2D detail[OUTFIT_COUNT]; // SpongeBob's wand in a matching hand, Squidward's grin
+    bool unusable[OUTFIT_COUNT], unseen[OUTFIT_COUNT][FACE_COUNT]; // Don't try these again.
+} OutfitArt;
+
 typedef struct {
     RigData models[RESIDENT_COUNT];
     RigData gary;
+    OutfitArt outfits;
     Texture2D gary_skin;
     Texture2D skin[RESIDENT_COUNT], pearl_reverse, gloves, clarinet, mirror, headguard, drum, drum_reverse;
     Texture2D wand, money, camera, bun, presents[2];
@@ -59,6 +71,13 @@ typedef struct {
     Texture2D stan_skin, shooter_skin;
     RenderTexture2D stan_sheet, shooter_sheet;
     float shooter_frame; // The one in the sheet.
+    RigData throw_rig[RESIDENT_COUNT], fort;
+    Vector2 snow_offset[RESIDENT_COUNT]; // Extra room for the high jump and the tree hat.
+    Rectangle release[RESIDENT_COUNT]; // Last held ball, relative to the feet.
+    Texture2D tower, fort_parts, snow_heap;
+    RenderTexture2D fort_sheet, snow_sheet[SNOW_HOUSES];
+    bool snow_visible[SNOW_HOUSES];
+    int fort_frame;
     Shader cutout, resolve, fur, ride_cutout, ride_shadow;
     bool masking; // Keep the active cutout shader when replaying poses for light occlusion.
     int fur_region, fur_size, fur_style;
@@ -66,6 +85,7 @@ typedef struct {
     Vector2 anchor[ACTOR_SLOTS];
     GiftProp gift[RESIDENT_COUNT];
     Vector2 sponge_mouth; // Relative to the feet in body heights, independent of the leash hand.
+    Vector2 dressed_mouth[OUTFIT_WEARERS]; // The same for the others, who eat on the rig in an outfit.
     Rectangle bot_bounds[BOT_BLUE-BOT_RED+1]; // Normalized to street figure height, relative to feet.
     int preview_actor;
 } Cast;
@@ -114,6 +134,9 @@ typedef struct {
 } Art;
 
 bool art_load(Art *art);
+// Pictures that are only read while the town is open, prepared like the others.
+Image art_read(const char *path); // Without data when the file can't be used
+bool art_upload(Texture2D *out, Image image, const char *path); // Frees the image.
 void draw_marquee(const Art *art, Rectangle box, int facing, bool opening, Color tint);
 void art_unload(Art *art);
 bool cast_init(Cast *cast);
@@ -126,6 +149,8 @@ void pose_sheet(const RigData *rig, const RigMatrix *pose, Texture2D skin, Shade
                 Vector2 origin, Vector2 scale);
 bool winter_init(Cast *cast);
 void winter_free(Cast *cast);
+bool snow_init(Cast *cast);
+void snow_free(Cast *cast);
 bool patrol_left(float seconds);
 void life_ring(Vector3 grip, float scale, float seconds);
 void held_prop(const Cast *cast, int who, Vector2 hip, Vector2 grip, float scale);

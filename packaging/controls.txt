@@ -332,9 +332,10 @@ three throws, pick two residents for a free Snowball Fight. Finish Plankton's
 invention and the second battle to get Fort Squidward. Place it for free
 and collect rent all year. Put away pauses rent and cancels unfinished visits.
 When winter ends, collect finished jobs. The story resumes next winter.
-Sandbox > Build > Seasons holds 14 winter decorations. Previous and Next turn the
-pages, F flips a piece, and some of them glow at night. Back up a Sandbox with
-these pieces before switching to an earlier build, which cannot open it.
+Sandbox > Build > Seasons holds 17 winter pieces. Use Next to find the Pink Coral
+Tree and Silver Tree on page 2 and Fort Squidward on page 3. F flips everything
+except the Fort. Its cloud snows all year. Back up a Sandbox with these pieces
+before switching to an earlier build, which cannot open it.
 
 B          Build
 F          Turn right or flip. Shift+F turns left.

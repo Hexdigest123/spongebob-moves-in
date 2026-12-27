@@ -10,6 +10,7 @@
 #include "render/art.h"
 #include "render/civilian.h"
 #include "render/lighting.h"
+#include "render/outfit_art.h"
 #include "render/shadows.h"
 #include "render/signage.h"
 
@@ -613,6 +614,10 @@ static void load_cast(Art *art, LoadReport *report)
     load_texture(&art->stan_figure,NULL,"characters/stan/obb/portraits/Stan_Dialog_Origin.png",false,report);
     load_texture(&art->flake,NULL,"shared/effects/FX_snow_flake.png",false,report);
     load_texture(&cast->shooter_skin,NULL,"shared/obb/events/XmasListShooter.png",false,report);
+    load_texture(&cast->fort_parts,NULL,"shared/buildings/FortSquidward.png",false,report);
+    load_texture(&cast->snow_heap,NULL,"shared/frames/debrisdeco/PileOfSnow_Small.png",false,report);
+    cast->tower = art->objects[FORT_SQUIDWARD];
+    art->objects[FORT_SQUIDWARD] = cast->fort_sheet.texture;
     // The posed shooter is the picture of its kind from here on. The cast owns it.
     free_texture(&art->objects[BOTTLE_SHOOTER]);
     art->objects[BOTTLE_SHOOTER] = cast->shooter_sheet.texture;
@@ -822,6 +827,20 @@ bool art_load(Art *art)
     return true;
 }
 
+Image art_read(const char *path)
+{
+    LoadReport report = {0};
+    return load_image(path,&report);
+}
+
+bool art_upload(Texture2D *out, Image image, const char *path)
+{
+    LoadReport report = {0};
+    bool loaded = image.data && upload(out,&image,false,path,&report);
+    UnloadImage(image);
+    return loaded;
+}
+
 bool art_sync_civilians(Art *art, const City *city, bool preview)
 {
     bool needed[STREET_SHEET_COUNT] = {false};
@@ -877,6 +896,7 @@ void art_unload(Art *art)
     art->lifted_rear_mask = (Image){0};
     free_texture(&art->garden_closed);
     art_sync_civilians(art,NULL,false);
+    outfit_art_sync(art,NULL);
     for (int i = 0; i < TREE_TYPES; ++i) {
         free_texture(&art->growing[i]);
         if (art->growing_masks[i].data) UnloadImage(art->growing_masks[i]);
@@ -918,6 +938,8 @@ void art_unload(Art *art)
     if (art->cast) {
         if (art->objects[BOTTLE_SHOOTER].id == art->cast->shooter_sheet.texture.id)
             art->objects[BOTTLE_SHOOTER] = (Texture2D){0};
+        if (art->objects[FORT_SQUIDWARD].id == art->cast->fort_sheet.texture.id)
+            art->objects[FORT_SQUIDWARD] = (Texture2D){0};
         cast_free(art->cast);
         free(art->cast);
         art->cast = NULL;

@@ -13,7 +13,8 @@ const char *const tab_names[TAB_COUNT] = {
 static const int winter[] = {
     HOLIDAY_TREE, NUTCRACKER_1, NUTCRACKER_2, NUTCRACKER_PLANKTON,
     CANDY_ARCH, GARLAND_POLE, LAWN_REINDEER, SNOW_GLOBE,
-    GIFT_STACK_2, GIFT_STACK_3, SNOW_SNORKELER, SANTA_TRAP, WINTER_PLANT_2, WINTER_PLANT_5
+    GIFT_STACK_2, GIFT_STACK_3, SNOW_SNORKELER, SANTA_TRAP, WINTER_PLANT_2, WINTER_PLANT_5,
+    PINK_CORAL_TREE, SILVER_TREE, FORT_SQUIDWARD
 };
 #define PAGE(name, list) {name,list,sizeof list/sizeof *list}
 const SeasonPage season_pages[] = {
@@ -50,9 +51,9 @@ int catalog_item(int tab, int slot)
 
 bool catalog_flippable(int kind)
 {
-    return catalog_rotatable(kind) || (catalog_placeable(kind) && kind != GARDEN) ||
+    return catalog_rotatable(kind) || (catalog_placeable(kind) && kind != GARDEN && kind != FORT_SQUIDWARD) ||
            kind == GOO_SIGN || kind == TICKI_SIGN || kind == FLOWER_POT || kind == PERFUME_SHOP ||
-           kind == FESTIVAL_PENNANTS || kind == PINK_CORAL_TREE || kind == SILVER_TREE;
+           kind == FESTIVAL_PENNANTS;
 }
 
 bool catalog_rotatable(int kind)
@@ -215,10 +216,9 @@ const Definition catalog[KIND_COUNT] = {
     [SNOW_GLOBE] = {"Large Snow Globe", "shared/frames/debrisdeco/LargeSnowGlobe.png", 58, .712f, .44f},
     [NUTCRACKER_PLANKTON] = {"Nutty Plankton", "shared/frames/debrisdeco/NutcrackerPlankton.png", 15, .84f, .40f},
     [BOTTLE_SHOOTER] = {"Bottle Shooter", "desktop/bottle-shooter.png", 64, .782f, .38f, .133f},
-    // Temporary pictures for the rules build. The Snow Wars art supplies these three rows.
-    [FORT_SQUIDWARD] = {"Fort Squidward", "characters/squidward/frames/building/EasterIslandHouse.png", 119, .84f, .42f},
-    [PINK_CORAL_TREE] = {"Pink Holiday Coral Tree", "shared/frames/debrisdeco/ChristmasTreeWithStarfish.png", 33, .884f, .42f},
-    [SILVER_TREE] = {"Silver Christmas Tree", "shared/frames/debrisdeco/ChristmasTreeWithStarfish.png", 33, .884f, .42f},
+    [FORT_SQUIDWARD] = {"Fort Squidward", "desktop/fort-squidward.png", 94, .913f, .43f},
+    [PINK_CORAL_TREE] = {"Pink Coral Tree", "shared/frames/debrisdeco/PinkHolidayCoralTree.png", 37, .957f, .28f, -.054f},
+    [SILVER_TREE] = {"Silver Tree", "shared/frames/debrisdeco/SilverChristmasTree.png", 57, .969f, .24f, -.03f},
     [NET_STORE] = {"Jellyfish Net Store", "desktop/net-store.png", 132, .82f, .43f},
     [FIELDS_SIGN] = {"Jellyfish Fields", "desktop/fields-sign.png", 66, .96f, .17f},
     [TICKI_SIGN] = {"Ticki Tacka Town", "desktop/ticki-sign.png", 84, .94f, .19f},
