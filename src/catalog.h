@@ -27,7 +27,8 @@ typedef enum {
     DECK_DRUM, DECK_LARGE_CRATE, DECK_BARRELS, DECK_CARGO, DECK_STACK,
     RIB_EYE, HAUNTED_HOUSE, SPOOKY_HOUSE, HAUNTED_FISH_HOUSE, HAUNTED_OUTHOUSE,
     GRAVESTONE_1, GRAVESTONE_2, GRAVESTONE_3, PUMPKIN_PATCH, BLACK_PUMPKIN,
-    SKULL_POLE, SKULL_ROCK, WITCH_CAULDRON, KIND_COUNT
+    SKULL_POLE, SKULL_ROCK, WITCH_CAULDRON,
+    SARDINE_COFFIN_1, SARDINE_COFFIN_2, SARDINE_COFFIN_3, WAGON_WHEEL, KIND_COUNT
 } Kind;
 // Append new civilian elevations together; all share a 2x2 foundation.
 enum { CIVILIAN_LAST = CIVILIAN_PIER, CIVILIAN_STYLES = CIVILIAN_LAST-CIVILIAN_HOME+1 };
@@ -38,6 +39,7 @@ static inline bool deck_debris(int kind) { return kind >= DECK_BUCKET && kind <=
 // Append Halloween pieces together. The buildings come first and have a rear view.
 static inline bool halloween_kind(int kind) { return kind >= RIB_EYE && kind <= WITCH_CAULDRON; }
 static inline bool haunted_building(int kind) { return kind >= RIB_EYE && kind <= HAUNTED_OUTHOUSE; }
+static inline bool mars_decor(int kind) { return kind >= SARDINE_COFFIN_1 && kind <= WAGON_WHEEL; }
 // Most fronts have the door on the right wall. For the few with one on the left,
 // this is the facing of a right-hand door that opens on the same edge of the lot.
 static inline int door_facing(int kind, int facing)

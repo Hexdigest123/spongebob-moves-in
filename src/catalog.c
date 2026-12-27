@@ -26,7 +26,7 @@ bool catalog_flippable(int kind)
 {
     return catalog_rotatable(kind) || (catalog_placeable(kind) && kind != GARDEN) ||
            kind == GOO_SIGN || kind == TICKI_SIGN || kind == FLOWER_POT || kind == PERFUME_SHOP ||
-           kind == FESTIVAL_PENNANTS || halloween_kind(kind);
+           kind == FESTIVAL_PENNANTS || halloween_kind(kind) || mars_decor(kind);
 }
 
 bool catalog_rotatable(int kind)
@@ -90,6 +90,8 @@ const Footprint footprints[MAX_KINDS] = {
     [GRAVESTONE_1] = {1,1}, [GRAVESTONE_2] = {1,1}, [GRAVESTONE_3] = {1,1},
     [PUMPKIN_PATCH] = {2,3}, [BLACK_PUMPKIN] = {1,1}, [SKULL_POLE] = {1,1},
     [SKULL_ROCK] = {2,2}, [WITCH_CAULDRON] = {1,1},
+    [SARDINE_COFFIN_1] = {2,1}, [SARDINE_COFFIN_2] = {2,1},
+    [SARDINE_COFFIN_3] = {1,1}, [WAGON_WHEEL] = {1,1},
     [APPLE_TREE] = {1,1}, [ORANGE_TREE] = {1,1}, [LEMON_TREE] = {1,1}, [LIME_TREE] = {1,1},
 };
 
@@ -226,6 +228,10 @@ const Definition catalog[KIND_COUNT] = {
     [SKULL_POLE] = {"Skull On Pole", "shared/frames/debrisdeco/SkullPole.png", 19, .97f, .30f},
     [SKULL_ROCK] = {"Skull Rock", "shared/frames/debrisdeco/SkullRock.png", 125, .76f, .42f},
     [WITCH_CAULDRON] = {"Witch's Cauldron", "shared/frames/debrisdeco/WitchesCauldron.png", 38, .85f, .42f},
+    [SARDINE_COFFIN_1] = {"Coffin #1", "shared/frames/debrisdeco/SardineCoffin1.png", 78, .61f, .36f},
+    [SARDINE_COFFIN_2] = {"Coffin #2", "shared/frames/debrisdeco/SardineCoffin2.png", 76, .56f, .36f},
+    [SARDINE_COFFIN_3] = {"Upright Coffin", "shared/frames/debrisdeco/SardineCoffin3.png", 36, .945f, .39f},
+    [WAGON_WHEEL] = {"Wagon Wheel", "shared/frames/debrisdeco/SubmergedWagonWheel.png", 46, .89f, .41f},
 };
 
 void starter_town(Town *town)

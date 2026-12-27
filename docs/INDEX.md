@@ -2365,6 +2365,13 @@ lists them yet, and nobody haunts the town until the event supplies
 | Gravestones, pumpkin patch, black pumpkin, skull on pole, skull rock and cauldron (20047–20049, 20051, 20603, 20009, 20059 and 20066, `Decorations.csv`) | `debrisdeco/{GraveStone1,GraveStone2,GraveStone3,PumpkinPatch,BlackPumpkin,SkullPole,SkullRock,WitchesCauldron}.png` · The gas lamp and the jack-o'-lantern are on the After dark tab. | HEX-304 |
 | Rusty Rickets and the five ghosts | Rigs and skins under [Character models](#character-models), portrait `assets/moves-in/characters/rusty-rickets/obb/portraits/Portrait_RustyRickets.png` | HEX-304 |
 
+### Invasion of the Bottomite Snatchers · Pearl's decorations
+
+| Art | Path | Linear |
+|---|---|---|
+| Coffin #1, Coffin #2, Upright Coffin (20052–20054) and Wagon Wheel (20063) | `assets/moves-in/shared/frames/debrisdeco/{SardineCoffin1,SardineCoffin2,SardineCoffin3,SubmergedWagonWheel}.png`, `docs/runtime-assets.tsv` | HEX-788 · Static map frames. `Decorations.csv` gives 2×1, 2×1, 1×1 and 1×1; `ItemIdentities.csv` gives 500, 500, 750 and 50 coins. Use the existing `WITCH_CAULDRON` (20066) and `ROCKET` (22000). |
+| Map and storage pictures | `src/{catalog.h,catalog.c}`, `src/render/{sprites,town,shadows}.c`, `tests/mars_render_test.c`, `CMakeLists.txt` | HEX-788 · `mars_decor()` covers just the four additions after the Halloween range. The loader clears the stray 31×4 strip above the open lid, then reflects both long coffins to align with +x. Flipping them restores the atlas view along +y. All four receive light and cast shadows. Art only: no menu, Story addresses or ownership yet. |
+
 ### Systems and tests
 
 | What to find | Path | Linear |

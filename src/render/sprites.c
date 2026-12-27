@@ -288,6 +288,15 @@ static Image load_image(const char *rel, LoadReport *report)
     if (strcmp(rel, food_paths[KETCHUP]) == 0 && img.width == 128 && img.height == 128)
         ImageCrop(&img, (Rectangle){4,0,120,128});
     ImageFormat(&img, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
+    // A detached strip from the neighboring frame sits above the open lid.
+    if (rel == catalog[SARDINE_COFFIN_1].path && img.width == 204 && img.height == 124 && img.data) {
+        Color *pixels = img.data;
+        for (int y = 0; y < 4; ++y)
+            for (int x = 173; x < img.width; ++x) pixels[y*img.width+x] = BLANK;
+    }
+    // Both lids run along +y in the atlas. Face zero occupies two cells along +x.
+    if (rel == catalog[SARDINE_COFFIN_1].path || rel == catalog[SARDINE_COFFIN_2].path)
+        ImageFlipHorizontal(&img);
     // The decoration sheet packs two loose pipe parts in the empty
     // corners of the mill. Keep only the assembled machine on the map.
     if (rel == catalog[CHUMINATOR].path && img.width == 256 && img.height == 256 && img.data) {

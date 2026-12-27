@@ -1167,7 +1167,7 @@ static void residents(const Game *game, const Art *art, float depth, bool drawn[
 static bool interactive(int kind)
 {
     // The Sandbox catalog omits Story-only homes, businesses and travel signs.
-    if (catalog_placeable(kind) || orchard_kind(kind) || halloween_kind(kind)) return true;
+    if (catalog_placeable(kind) || orchard_kind(kind) || halloween_kind(kind) || mars_decor(kind)) return true;
     for (int lot = 0; lot < LOT_COUNT; ++lot)
         if (lot_kinds[lot] == kind) return true;
     return false;
