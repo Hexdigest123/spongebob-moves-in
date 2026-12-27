@@ -897,14 +897,16 @@ bool day_learned(const FirstDay *day, int product)
 
 int day_lesson(const FirstDay *day, int who)
 {
-    if (!day_built(day,BAKERY_LOT)) return -1;
+    if ((unsigned)who >= RESIDENT_COUNT || !day_built(day,BAKERY_LOT)) return -1;
     for (int i = 0; i < LESSONS; ++i) {
         if (day->learned[i]) continue;
         if ((int)lessons[i].teacher != who) return -1;
         if (lessons[i].result == SEA_SIR_SALAD && !day->croutons_made) return -1;
         return lessons[i].result;
     }
-    // After those two, every neighbor with a recipe to share follows their own list.
+    // Even an ordinary Toast roll must wait to teach a later recipe. Delivery
+    // and the discovery board both consult this before crediting the meal.
+    if (day->shake_window[who]) return -1;
     return dish_lesson(day,who);
 }
 
@@ -2277,10 +2279,8 @@ bool meal_stock_only(int food)
 static int next_meal(const FirstDay *day, int who, unsigned *seed, bool replace)
 {
     int lesson = day_lesson(day,who), previous = day->wishes[who].food;
-    // A second Kelp Shake has to come in time and goes before later lessons.
     if (late_dish(lesson) && previous == LESSON_WISH) replace = true;
-    if (lesson >= 0 && (!replace || previous != LESSON_WISH) &&
-        (!late_dish(lesson) || !day->shake_window[who])) return LESSON_WISH;
+    if (lesson >= 0 && (!replace || previous != LESSON_WISH)) return LESSON_WISH;
     int demand[FAMILIES] = {0}, repeats[FOOD_COUNT] = {0};
     for (int i = 0; i < RESIDENT_COUNT; ++i) {
         if (i == who || !day_present(day,i)) continue;
@@ -2297,11 +2297,16 @@ static int next_meal(const FirstDay *day, int who, unsigned *seed, bool replace)
     bool reserve = tasting && !day_away(day,DAVE) && day->visits[DAVE] <= 0 &&
                    (day_timed_wish(day,DAVE) || day->shake_window[DAVE]);
     unsigned basics = preference_weight(who,BURGER) + preference_weight(who,SALAD);
+    // Budget both waits at 1x, even if the player changes speed mid-tasting.
+    // The second shake only needs to be served before the window closes.
+    int window = day->shake_window[who];
+    int left = window - day->wishes[who].wait;
     unsigned weights[FOOD_COUNT];
     unsigned total = 0;
     for (int food = 0; food < FOOD_COUNT; ++food) {
         unsigned w = eligible_meal(day,who,food) ? preference_weight(who,food) : 0;
         int family = meal_family(food);
+        if (window && food != KELP_SHAKE && meal_fullness(food)+3*SIM_HZ >= left) w = 0;
         if (meal_stock_only(food) && day->kitchen.stock[food] <= repeats[food]) w = 0;
         if (who != DAVE && ((reserve && family == DRINK) || (tasting && food == KELP_SHAKE))) w = 0;
         if (family != COMMON) {

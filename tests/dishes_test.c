@@ -165,18 +165,71 @@ static void level_up(void)
     CHECK(day_lesson(&d,PLANKTON) == KRABBY_KLONE && day_valid(&d));
 }
 
+// Reopen after each course. Only the production clock speeds up.
+static void next_course(FirstDay *d, int who, bool fast)
+{
+    uint8_t bytes[DAY_SAVE_BYTES];
+    Wish w = d->wishes[who];
+    int window = d->shake_window[who];
+    size_t n = day_encode(d,bytes);
+    CHECK(n && day_decode(d,bytes,n));
+    CHECK(w.wait && d->wishes[who].food == w.food && d->wishes[who].wait == w.wait &&
+          d->shake_window[who] == window);
+    int ticks = fast ? (w.wait+19)/20 : w.wait;
+    day_advance(d,ticks-1,fast);
+    CHECK(!day_hungry(d,who));
+    day_advance(d,1,fast);
+    CHECK(day_hungry(d,who) && day_valid(d));
+    if (window) CHECK(window > ticks && d->shake_window[who] == window-ticks);
+}
+
+static void best_frenemies(bool fast)
+{
+    FirstDay d = dish_town();
+    d.kelp_furry = d.kelp_recovered = d.shakes_served = 0;
+    d.kitchen.stock[KELP_SHAKE] = 2;
+    d.kitchen.stock[SALAD] = d.kitchen.stock[KETCHUP_KABOBS] = 1;
+    CHECK(dish_learn(&d,KETCHUP_KABOBS) && dish_learn(&d,CRYING_JOHNNY));
+    d.random = 4;
+    Wish *w = &d.wishes[DAVE];
+    CHECK(day_valid(&d) && w->food == SALAD && day_deliver(&d,DAVE,w->served,NULL));
+    next_course(&d,DAVE,fast);
+    CHECK(w->food == KELP_SHAKE && day_deliver(&d,DAVE,w->served,NULL));
+    CHECK(d.shake_window[DAVE] == SHAKE_WINDOW && !recipe_drink(w->food));
+    CHECK(w->wait+meal_fullness(w->food)+3*SIM_HZ < SHAKE_WINDOW);
+    CHECK(w->food != KETCHUP_KABOBS && meal_fullness(KETCHUP_KABOBS) == 3240*SIM_HZ);
+    next_course(&d,DAVE,fast);
+    ++d.kitchen.stock[w->food];
+    CHECK(day_deliver(&d,DAVE,w->served,NULL));
+    next_course(&d,DAVE,fast);
+    CHECK(w->food == KELP_SHAKE && day_deliver(&d,DAVE,w->served,NULL));
+    CHECK(d.fur_ticks[DAVE] == FUR_TICKS && !d.shake_window[DAVE] && d.shakes_served == 2);
+    next_course(&d,DAVE,fast);
+    day_advance(&d,FUR_TICKS,fast);
+    CHECK(day_kelp_claim(&d,NULL) && !day_kelp_claim(&d,NULL) && day_valid(&d));
+}
+
 static void tasting(void)
 {
     FirstDay d = dish_town();
     d.shakes_made += 2;
     d.kitchen.stock[KELP_SHAKE] = 2;
     d.wishes[PATRICK].food = KELP_SHAKE;
-    give(&d,PATRICK);
-    CHECK(d.shake_window[PATRICK] && d.wishes[PATRICK].food != TOAST);
-    give(&d,PATRICK);
-    CHECK(d.wishes[PATRICK].food == KELP_SHAKE);
-    give(&d,PATRICK);
+    d.random = 6;
+    CHECK(day_valid(&d) && day_deliver(&d,PATRICK,d.wishes[PATRICK].served,NULL));
+    next_course(&d,PATRICK,false);
+    CHECK(d.shake_window[PATRICK] && d.wishes[PATRICK].food == TOAST && day_lesson(&d,PATRICK) < 0);
+    setup(d);
+    drag(PATRICK,TOAST);
+    CHECK(!game.discovery_ticks && !game.pending_count && !day_recipe(&game.day,VEGGIE_PATTY));
+    d = game.day;
+    next_course(&d,PATRICK,false);
+    CHECK(d.wishes[PATRICK].food == KELP_SHAKE && day_deliver(&d,PATRICK,d.wishes[PATRICK].served,NULL));
     CHECK(d.fur_ticks[PATRICK] && d.wishes[PATRICK].food == TOAST);
+    next_course(&d,PATRICK,false);
+    setup(d);
+    drag(PATRICK,TOAST);
+    CHECK(day_recipe(&game.day,VEGGIE_PATTY) && game.discovery == VEGGIE_PATTY && game.discovery_ticks == 5*SIM_HZ);
 }
 
 static void learn_menu(FirstDay *d)
@@ -371,6 +424,8 @@ int main(void)
     lessons();
     announcements();
     level_up();
+    best_frenemies(false);
+    best_frenemies(true);
     tasting();
     wishes();
     pages();

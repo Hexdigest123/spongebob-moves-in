@@ -633,7 +633,8 @@ order. The pantry locates ingredients and dishes on the map.
 serve plain Toast on request to the teachers below. The kitchen must be
 open and its ingredients unlocked. The two original lessons come first,
 including in older towns. Each neighbor offers the first available recipe
-on their own list. Finish a Kelp Shake tasting first. Between lessons the
+on their own list. During a Kelp Shake tasting even a randomly requested
+Toast waits until a later serving to teach a new recipe. Between lessons the
 teacher asks for something else. A missed lesson can return.
 The discovery board shows recipes in the order learned, five seconds each.
 It pauses while dragging a meal. An interrupted outfit announcement returns
@@ -1230,7 +1231,9 @@ Requests before the first taste leaves the Juice Bar open to others.
 Existing orders stay in place.
 Serve his current wish, then
 give him two requested shakes within 20 active minutes, with a normal meal
-between them. Each shake pays 55 coins and 1 XP plus the usual bonus and
+between them. When choosing that meal, the game allows for the current
+wait, the meal’s fullness and up to three seconds of delay at 1×. The
+journal shows when Dave will be hungry. Each shake pays 55 coins and 1 XP plus the usual bonus and
 gives 240 seconds of fullness. Dave grows green fur on the second shake.
 After he recovers, claim the partners’ gift once: 100 coins, 25 XP and 1 jelly.
 

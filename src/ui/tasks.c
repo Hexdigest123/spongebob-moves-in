@@ -993,6 +993,8 @@ static void kelp_panel(Ui *ui)
         for (size_t i = 0; i < city_home_count(ui->game->city); ++i)
             served += city_home(ui->game->city,i)->wish.shakes;
     const char *hint = d->kelp_furry ? TextFormat("Town shakes served: %d. Fur lasts 90 active seconds.",served) :
+                       wish.wait ? TextFormat("Dave is full for %s. Next: %s.",
+                           ui_countdown(ui_job_eta(ui->game,wish.wait)),recipes[wish.food].name) :
                        wish.food == KELP_SHAKE ? "Drag a Kelp Shake from the Wishes tray onto Dave." :
                        window ? TextFormat("Serve his %s between shakes. Keep a shake in stock!",recipes[wish.food].name) :
                        "Keep shakes in stock. Serve one normal meal between them.";
