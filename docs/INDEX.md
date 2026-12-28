@@ -86,12 +86,13 @@ restarting a conversation or paying a reward. M toggles mute. Skip, Space,
 Enter and Esc end playback. A video-disabled build still tracks unlocked cards.
 
 Automatic move-in shorts wait for a free map and a successful town save.
-Closing the window before or during a short keeps it in that slot. Switching
-towns also keeps each town's invitations separate. Waiting shorts play in
-order: Patrick, Squidward, Sandy, Plankton. After
-Plankton, Karen speaks before a suspended side conversation resumes. Skip
-ends just the current short. Missing media and video-disabled builds continue
-to the next invitation or conversation. Gallery replays leave this queue alone.
+Each slot keeps its own queue across town switches and window closes, even
+if you close during a short. Homes that finish while you're away join the
+same queue. Waiting shorts play in order: Patrick, Squidward, Sandy, Plankton.
+After Plankton, the Chum Bucket welcome takes priority over a suspended
+conversation, which resumes on its saved page. Skip ends just the current
+short. Missing media and video-disabled builds continue to the next short
+or conversation. Gallery replays leave the queue alone.
 
 **Conversations:** Next or Enter advances a line; Skip or Escape
 returns to the town or the active kitchen. The town clock continues while
@@ -1601,7 +1602,8 @@ Each home must be open. Plankton also requires Karen's first line. Only
 in older towns with unlocked cards or an unfinished conversation. The last
 completion or Skip removes the part. Older readers refuse a slot while this
 part is present. `tests/move_in_test.c` uses the hidden loop with movie and
-mixer doubles; `tests/speakers_test.c` checks masks and the original bytes.
+mixer doubles; `tests/speakers_test.c` checks offline arrivals, valid masks
+and byte-for-byte compatibility when no film is waiting.
 
 Long assignment timers retain their original units on disk. Convert the
 remaining fraction to desktop ticks on load, rounding up. Reverse the

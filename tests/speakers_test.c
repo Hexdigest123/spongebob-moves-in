@@ -537,6 +537,37 @@ static void interrupted_welcome(void)
     CHECK(game.panel == NO_PANEL && day->construction[POLICE_LOT]);
 }
 
+// Plankton is already waiting when the player leaves. Sandy finishes while
+// away. Both invitations must survive another save before either can play.
+static void offline_arrival(void)
+{
+    net_store();
+    CHECK(day_expand(day,2));
+    place(TREEDOME);
+    place(CHUM_BUCKET);
+    day->construction[CHUM_LOT] = 1;
+    day->construction[SANDY_LOT] = 2;
+    day->kitchen.xp = 475;
+    wait();
+    CHECK(game.panel == TALK_PANEL && game.talk_scene == TALK_POLICE);
+    story_build_step(&game,1);
+    reload();
+    CHECK(day->pending_movies == resident_bit(PLANKTON) && day->kitchen.xp == 485);
+
+    LevelProgress before = level_progress(day);
+    int stage = story_stage(day);
+    LotMask opened = day_elapsed(day,day->saved_at+SIM_HZ);
+    CHECK(opened == lot_bit(SANDY_LOT));
+    story_build_feedback(&game,opened,before,stage);
+    CHECK(game.arrivals == resident_bit(SANDY) && game.panel == NO_PANEL);
+    reload();
+    frame();
+    CHECK(game.panel == NO_PANEL && day->kitchen.xp == 495);
+    CHECK(day->pending_movies == (resident_bit(SANDY) | resident_bit(PLANKTON)));
+    CHECK(day->karen_line == 1 && talk_resume(day) == TALK_POLICE && day->talk_page == 1);
+    CHECK(!day_elapsed(day,day->saved_at+SIM_HZ) && day->kitchen.xp == 495);
+}
+
 static void film_saves(void)
 {
     net_store();
@@ -673,6 +704,7 @@ int main(void)
     home_offers();
     page_saves();
     interrupted_welcome();
+    offline_arrival();
     film_saves();
     first_queue();
     return 0;
