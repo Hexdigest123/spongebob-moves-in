@@ -20,6 +20,9 @@ static void turn_page(Game *g)
     uint32_t rides = d->season_kept.rides;
     Payout before = {d->kitchen.coins,d->kitchen.xp,d->jelly};
     SeasonChange change = season_date(d,g->local_date);
+    // A held town button or a zero-tick refocus can delay this visit until
+    // the board opens. Reading the clock alone hasn't advanced the goals.
+    if (g->local_date) g->season_panel_date = season_running(d) ? g->local_date : 0;
     // A date, rules award or deferred goal can advance without changing the wallet.
     if (d->season.goal != goal || d->season.count != count || d->season.claimed != claimed ||
         d->season_kept.rides != rides || d->kitchen.coins != before.coins ||
@@ -34,7 +37,7 @@ static void turn_page(Game *g)
     else if (change == SEASON_STARTED) editor_message(g,def->opening ? def->opening : def->name);
     else if (change == SEASON_ENDED) editor_message(g,"The event is over!");
     if (change != SEASON_SAME) {
-        g->season_focus = g->season_panel_date = 0;
+        g->season_focus = 0;
         g->season_menu = false;
     }
     if (change != SEASON_ENDED) {
@@ -56,16 +59,18 @@ bool season_refresh_panel(Game *g)
     if (g->panel != SEASON_PANEL || !season_running(&g->day)) return false;
     int date = g->day.season.closed ? -1 : g->local_date;
     if (!date || date == g->season_panel_date) return false;
-    bool changed = g->season_panel_date != 0;
-    g->season_panel_date = date;
-    if (date < 0) g->season_menu = false;
-    else if (changed && g->day.season.id != SEASON_WINTER && season_days_left(&g->day,date)) {
+    if (date < 0 || g->day.season.id == SEASON_WINTER) {
+        // Winter has no dated goals. Still retire any held control.
+        g->season_panel_date = date;
+        if (date < 0) g->season_menu = false;
+    } else {
+        if (!season_days_left(&g->day,date)) return false;
         turn_page(g);
         // A new round can update only the event's own counters.
         if (season_def(&g->day)->rules) g->dirty = true;
     }
-    if (changed && g->pressed) g->pressed_action = (Action){ACT_BLOCK,0};
-    return changed && (date < 0 || g->day.season.id != SEASON_WINTER);
+    if (g->pressed) g->pressed_action = (Action){ACT_BLOCK,0};
+    return date < 0 || g->day.season.id != SEASON_WINTER;
 }
 
 // Wait for free hands before changing the layout. Production has its own cutoff.
@@ -224,7 +229,6 @@ static void speak(Game *g)
     if (g->panel == TALK_PANEL && season_running(&g->day) && !(goal && goal->type == GOAL_LAUNCH)) {
         g->season_focus = 0;
         g->season_menu = false;
-        g->season_panel_date = g->local_date;
         g->talk_return = SEASON_PANEL;
     }
 }
@@ -403,6 +407,7 @@ void season_action(Game *g, Action action)
     if (g->mode != STORY || g->tool != BROWSE || g->drag_food >= 0 || !season_def(d)) return;
     const SeasonLook *look = &season_looks[d->season.id];
     bool open = g->panel == SEASON_PANEL;
+    if (open && season_refresh_panel(g)) return;
     if (open && g->season_menu) {
         if (action.type == ACT_SEASON_OPTION && look->option && season_running(d) && !d->season.closed)
             look->option(g,action.value);
@@ -416,8 +421,8 @@ void season_action(Game *g, Action action)
         g->panel = SEASON_PANEL;
         g->season_menu = false;
         g->season_focus = 0;
-        g->season_panel_date = d->season.closed ? -1 : g->local_date;
         g->message_time = g->find_left = 0;
+        season_refresh_panel(g);
         g->cue = CUE_OPEN;
         break;
     case ACT_SEASON_MENU:

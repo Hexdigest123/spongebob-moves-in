@@ -1,6 +1,7 @@
 /* HEX-285 / 307 / 309 / 304. Alternate tables live only in this test.
  * Run with --pictures FOLDER for both sizes. Silent; uses disposable City slots. */
 #include "ui/season.h"
+#include "core/elapsed.h"
 #include "core/level.h"
 #include "core/prizes.h"
 #include "dialogue.h"
@@ -12,6 +13,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #define CHECK(expr) do { if (!(expr)) { \
     fprintf(stderr,"%s:%d: %s\n",__FILE__,__LINE__,#expr); exit(EXIT_FAILURE); \
@@ -19,7 +21,7 @@
 
 static int test_button, keycode, scroll;
 #define IsMouseButtonPressed(b)  ((b) == MOUSE_BUTTON_LEFT && test_button == 1)
-#define IsMouseButtonDown(b)     ((b) == MOUSE_BUTTON_LEFT && test_button == 1)
+#define IsMouseButtonDown(b)     ((b) == MOUSE_BUTTON_LEFT && (test_button == 1 || test_button == 3))
 #define IsMouseButtonReleased(b) ((b) == MOUSE_BUTTON_LEFT && test_button == 2)
 #define IsKeyPressed(k) ((k) == keycode)
 #define IsKeyPressedRepeat(k) false
@@ -92,6 +94,14 @@ static const SeasonGoal rounds[] = {
     {.name="The Games",.type=GOAL_DATE,.date=623}
 };
 
+static int round_calls, round_date;
+static void check_round(FirstDay *day, int date, SeasonChange change)
+{
+    CHECK(day->season.id == SEASON_GAMES && !!day->season.closed == (change == SEASON_ENDED));
+    ++round_calls;
+    round_date = date;
+}
+
 #define FEBRUARY .name="Valentine's Day Carnival",.units={"Heart","Hearts"},.opens=201,.closes=229, \
     .resident=PATRICK,.prop=BUBBLE_STAND,.load_limit=1,.load_seconds=4500,.load_reward={75,4,0},.rent=true
 const SeasonDef season_defs[SEASON_COUNT] = {
@@ -103,7 +113,7 @@ const SeasonDef season_defs[SEASON_COUNT] = {
         .resident=SPONGEBOB,.goals=october,.goal_count=2,.rewards=fall,.reward_count=18},
     [SEASON_GAMES]={.name="Bikini Bottom Games",.opens=523,.closes=623,.resident=SPONGEBOB,
         .units={"Gilded Doorknob","Gilded Doorknobs"},.prop=BUBBLE_STAND,.goals=rounds,.goal_count=3,
-        .rewards=sports,.reward_count=11},
+        .rewards=sports,.reward_count=11,.rules=check_round},
     [SEASON_WINTER]={.name="Empty track",.opens=1201,.closes=106,.units={"Point","Points"},.resident=KRABS,
         .aim="No gifts to collect."}
 };
@@ -119,7 +129,12 @@ static void submenu(Ui *ui)
 {
     ui_bar_button(ui,UI_GREEN,(Rectangle){440,320,400,80},"Test choice",(Action){ACT_SEASON_OPTION,42},true);
 }
-static void choose_option(Game *g, int value) { CHECK(g->season_menu); option = value; }
+static void choose_option(Game *g, int value)
+{
+    CHECK(g->season_menu);
+    if (g->day.season.id == SEASON_GAMES) CHECK(round_date == g->local_date);
+    option = value;
+}
 static bool take_outfit(FirstDay *d, int key)
 {
     CHECK(key == 7 && season_can_claim(d,key));
@@ -558,6 +573,105 @@ static void games_test(void)
     CHECK(d->kitchen.coins == INT_MAX && season_claimed(d,7) && !prize_count(d,-1));
 }
 
+// Input can precede the first live tick. A held press also blocks the map's
+// usual date visit. In either case the first board frame must be current.
+static void midnight_test(void)
+{
+    enum { HELD, REFOCUS, ALREADY_OPEN, SLEEPING, SITE };
+    const Vector2 button = {1226,148}, choice = {640,360};
+    struct tm midnight = {.tm_year=127,.tm_mon=5,.tm_mday=19,.tm_isdst=-1};
+    int64_t now = (int64_t)mktime(&midnight)*SIM_HZ;
+    CHECK(now > 0);
+    for (int city = 0; city < 2; ++city) for (int route = HELD; route <= SITE; ++route) {
+        town(20270618,city);
+        place();
+        day_checkpoint(d,now-2*SIM_HZ);
+        season_live(&game,1,false);
+        CHECK(game.panel == NO_PANEL && d->season.goal == 1 && d->season.told);
+        CHECK(hit(button).type == ACT_SEASON);
+        if (route == ALREADY_OPEN || route == SLEEPING) click(button);
+        if (route == HELD) input(button,1,0,0);
+        game.local_date = 20270619;
+        if (route == REFOCUS || route == SLEEPING || route == SITE) {
+            editor_cancel_pointer(&game);
+            day_elapsed(d,now);
+        } else day_checkpoint(d,now);
+        CHECK(!season_close(d,game.local_date,now));
+        round_calls = visits = option = 0;
+        game.dirty = false;
+        if (route == HELD) {
+            input(button,3,0,0);
+            season_live(&game,1,false);
+            CHECK(game.pressed && !round_calls);
+            input(button,2,0,0);
+        } else if (route == ALREADY_OPEN) {
+            input(menu_button,0,KEY_ENTER,0);
+            CHECK(!game.season_menu);
+        } else if (route == SLEEPING) {
+            click(menu_button);
+            CHECK(!game.season_menu);
+        } else if (route == SITE) story_click(&game,season_index(d,&game.town));
+        else click(button);
+        CHECK(game.panel == SEASON_PANEL && !game.pressed);
+        CHECK(d->season.goal == 2 && season_untold(d) && season_days_left(d,game.local_date) == 5);
+        CHECK(game.dirty && round_calls == 1 && round_date == game.local_date && visits == (route == HELD));
+
+        // Take the very next action without any intervening simulation.
+        if (route == HELD || route == SITE) input(menu_button,0,KEY_KP_ENTER,0);
+        else click(menu_button);
+        CHECK(game.season_menu && !option);
+        if (route == HELD || route == SITE) click(choice);
+        else input(choice,0,KEY_ENTER,0);
+        CHECK(option == 42 && round_calls == 1);
+        for (int i = 0; i < 12; ++i) season_live(&game,5,false);
+        CHECK(visits == 60+(route == HELD) && round_calls == 1 && season_untold(d));
+
+        // Refocus on yesterday with Standings asleep, then replay midnight.
+        // Neither the old Return nor a held choice can reach the callback.
+        Season before = d->season;
+        option = 0;
+        editor_cancel_pointer(&game);
+        game.local_date = 20270618;
+        day_elapsed(d,now-2*SIM_HZ);
+        if (route == SITE) season_action(&game,(Action){ACT_SEASON_OPTION,42});
+        else input(choice,0,KEY_ENTER,0);
+        CHECK(!option && game.season_menu && round_calls == 2 && round_date == game.local_date);
+        input(choice,1,0,0);
+        game.local_date = 20270619;
+        day_elapsed(d,now);
+        input(choice,2,0,0);
+        CHECK(!option && !game.pressed && game.season_menu && round_calls == 3 && round_date == game.local_date);
+        CHECK(!memcmp(&before,&d->season,sizeof before));
+        press(KEY_ESCAPE);
+        press(KEY_ESCAPE);
+        click(button);
+        CHECK(game.panel == SEASON_PANEL && round_calls == 3 && season_untold(d));
+        press(KEY_ESCAPE);
+        season_live(&game,1,false);
+        CHECK(game.panel == NO_PANEL && d->season.goal == 2 && d->season.told && day_valid(d));
+
+        // Sleep through closing with the menu open. A held key cannot act
+        // on the board underneath it. An earned prize is still collectible.
+        open_panel_for_test();
+        season_earn(d,50);
+        click(menu_button);
+        CHECK(game.season_menu);
+        option = 0;
+        game.local_date = 20270624;
+        editor_cancel_pointer(&game);
+        day_elapsed(d,now+6LL*24*3600*SIM_HZ);
+        CHECK(d->season.closed);
+        input(tile(0,10),0,KEY_ENTER,0);
+        CHECK(game.panel == SEASON_PANEL && !game.season_menu && !option && !d->season.claimed);
+        CHECK(season_index(d,&game.town) >= 0);
+        click(tile(0,10));
+        CHECK(season_claimed(d,0) && prizes_stored(d,SIGN) == 1);
+        press(KEY_ESCAPE);
+        season_live(&game,1,false);
+        CHECK(d->season.over && season_index(d,&game.town) < 0 && prizes_stored(d,SIGN) == 1);
+    }
+}
+
 static void rent_test(void)
 {
     for (int city = 0; city < 2; ++city) for (int fast = 0; fast < 2; ++fast) {
@@ -767,6 +881,7 @@ int main(int argc, char **argv)
     ordered_test();
     conversation_test();
     games_test();
+    midnight_test();
     rent_test();
     outskirts_test();
     city_free(game.city);

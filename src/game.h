@@ -239,7 +239,7 @@ typedef struct {
     TownRequest request_offer; // Frozen journal preview; rechecked on acceptance.
     int storage_page, restore_lot; // Lot or prize being placed from storage, zero outside that preview.
     bool season_prop; // The building of an event is being placed for the first time.
-    int season_focus, season_panel_date; // Anchor task + 1 and date shown. Never saved.
+    int season_focus, season_panel_date; // Anchor task + 1 and last date handled (-1 closed). Never saved.
     bool season_menu; // The event's own page inside SEASON_PANEL.
     int worker, party_ticks, decor_index, sky_ticks;
     int local_date; // YYYYMMDD, or 0 when the system calendar is unavailable.

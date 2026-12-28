@@ -1575,6 +1575,12 @@ Use `season_earn(day,count)` for positive earnings up to `SEASON_TOP`. With
 `load_limit = 0` a building can host `AT_EVENT` jobs without loading currency
 or paying rent.
 
+`src/story_season.c` keeps the last date handled in `Game.season_panel_date`
+even while the board is shut. Opening the event checks for a missed date
+before the first panel action. `tests/season_panel_test.c` covers a held
+town button, refocus, a sleeping menu, clock rollback and delayed removal
+on both ordinary and City maps.
+
 `tests/season_walk_test.c` checks the three indoor job destinations: home,
 another lot and the event site. `src/render/walk.{h,c}` keeps the alternate
 door through the exit. `src/story.c` and `src/ui/activities.c` use the site
