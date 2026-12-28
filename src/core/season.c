@@ -80,11 +80,17 @@ static bool producing(const FirstDay *day)
     return season_running(day) && !day->season.closed;
 }
 
-static uint32_t reached(const SeasonDef *def, int count)
+static bool earned(const FirstDay *day, const SeasonReward *reward)
 {
+    return reward->earned ? reward->earned(day) : day->season.count >= reward->count;
+}
+
+static uint32_t reached(const FirstDay *day)
+{
+    const SeasonDef *def = season_def(day);
     uint32_t mask = 0;
     for (int i = 0; i < def->reward_count; ++i)
-        if (count >= def->rewards[i].count) mask |= UINT32_C(1) << i;
+        if (earned(day,&def->rewards[i])) mask |= UINT32_C(1) << i;
     return mask;
 }
 
@@ -216,15 +222,20 @@ static void close_jobs(Season *s)
     s->credited_until = 0;
 }
 
+int64_t season_midnight(int date)
+{
+    if (!daily_date(date)) return INT64_MAX;
+    // Convert the next calendar date itself. Adding 24 hours to the last
+    // morning would give a different answer on a daylight-saving transition.
+    struct tm midnight = {.tm_year=date/10000-1900,.tm_mon=date/100%100-1,.tm_mday=date%100,.tm_isdst=-1};
+    time_t end = mktime(&midnight);
+    return end > 0 && end <= INT64_MAX/SIM_HZ ? (int64_t)end*SIM_HZ : INT64_MAX;
+}
+
 void season_away(FirstDay *day, int64_t from, int64_t to)
 {
     if (!producing(day) || from <= 0 || from >= to) return;
-    // Convert the next calendar date itself. Adding 24 hours to the last
-    // morning would give a different answer on a daylight-saving transition.
-    int next = daily_next_date(last_date(season_def(day),day->season.opened));
-    struct tm midnight = {.tm_year=next/10000-1900,.tm_mon=next/100%100-1,.tm_mday=next%100,.tm_isdst=-1};
-    time_t end = next ? mktime(&midnight) : (time_t)-1;
-    int64_t cutoff = end > 0 && end <= INT64_MAX/SIM_HZ ? (int64_t)end*SIM_HZ : INT64_MAX;
+    int64_t cutoff = season_midnight(daily_next_date(last_date(season_def(day),day->season.opened)));
     int64_t delta = (to < cutoff ? to : cutoff)-from;
     if (delta > 0) season_run(day,delta > INT_MAX ? INT_MAX : (int)delta);
     if (to >= cutoff) close_jobs(&day->season);
@@ -265,17 +276,21 @@ static void take_turn(FirstDay *day)
     if (other) *held = (*held & ~(UINT32_C(1) << other)) | (UINT32_C(1) << id);
 }
 
-// A ride stands once per town. Another one is worth its price.
-static int spare_ride(const FirstDay *day, const SeasonReward *reward)
+static int duplicate_coins(const FirstDay *day, const SeasonReward *reward)
 {
+    if (reward->outfit) return outfit_owned(day,reward->outfit-1) ? reward->coins : 0;
     if (!reward->ride) return 0;
     return ((day->season_kept.rides | day->rides_built) >> (reward->ride-1)) & 1 ? reward->coins : 0;
 }
 
 static bool hand_out(FirstDay *day, const SeasonReward *reward)
 {
+    if (reward->outfit) {
+        if (!outfit_owned(day,reward->outfit-1)) return outfit_earn(day,reward->outfit-1);
+        return day_credit(day,(Payout){reward->coins,0,0});
+    }
     if (!reward->ride) return prize_win(day,reward->kind);
-    if (!day_credit(day,(Payout){spare_ride(day,reward),0,0})) return false;
+    if (!day_credit(day,(Payout){duplicate_coins(day,reward),0,0})) return false;
     day->season_kept.rides |= (UINT32_C(1) << (reward->ride-1)) & ~day->rides_built;
     return true;
 }
@@ -287,7 +302,7 @@ static void hand_over(FirstDay *day)
     Season *s = &day->season;
     const SeasonDef *def = season_def(day);
     if (def && s->over) {
-        uint32_t due = reached(def,s->count) & ~(uint32_t)s->claimed;
+        uint32_t due = reached(day) & ~(uint32_t)s->claimed;
         // At most one copy per annual window. The calendar bounds the sum.
         for (int i = 0; i < def->reward_count; ++i)
             if (due & (UINT32_C(1) << i)) ++s->owed[s->id][i];
@@ -342,6 +357,8 @@ static void begin(FirstDay *day, int id, int opened)
     for (int i = 0; i < SEASON_HANDS; ++i)
         if (s->jobs[i].task) claim_task(day,i,true,NULL);
     hand_over(day);
+    const SeasonDef *previous = season_def(day);
+    if (previous && previous->leave) previous->leave(day);
     memcpy(next.owed,s->owed,sizeof next.owed);
     *s = next;
     if (!season_def(day)->prop) take_turn(day); // Otherwise it counts once its building stands.
@@ -512,6 +529,7 @@ void season_told(FirstDay *day)
 {
     if (!season_untold(day)) return;
     day->season.told = 1;
+    if (season_def(day)->told) season_def(day)->told(day);
     const SeasonGoal *goal = season_goal(day);
     if (goal && goal->type == GOAL_PRIZE) season_claim(day,goal->prize-1); // It's in storage now, if it was reached.
     if (!day->season.over) settle_goal(day);
@@ -647,7 +665,7 @@ bool season_run(FirstDay *day, int ticks)
     const SeasonDef *def = season_def(day);
     int *rest = &day->season_kept.rest;
     *rest = ticks < *rest ? *rest-ticks : 0;
-    bool ready = false;
+    bool ready = def->run && def->run(day,ticks);
     for (int i = 0; i < SEASON_HANDS; ++i) {
         IndoorJob *job = &s->jobs[i].job;
         if (!job->ticks) continue;
@@ -695,7 +713,9 @@ void season_give(FirstDay *day, int food)
 bool season_can_place(const FirstDay *day)
 {
     const SeasonGoal *goal = season_goal(day);
-    return goal && !day->season.closed && goal->type == GOAL_PLACE && day->season.told && !day->season.placed;
+    const SeasonDef *def = season_def(day);
+    return goal && !day->season.closed && goal->type == GOAL_PLACE && day->season.told && !day->season.placed &&
+           (!def->can_place || def->can_place(day));
 }
 
 bool season_place(FirstDay *day, Town *town, Object object)
@@ -712,6 +732,7 @@ bool season_place(FirstDay *day, Town *town, Object object)
     s->loading = s->loaded < def->load_limit ? load_ticks(def) : 0;
     take_turn(&next);
     advance_goal(&next,GOAL_PLACE,1);
+    if (def->placed) def->placed(&next);
     if (!day_town(&next,town)) return false;
     *day = next;
     return true;
@@ -758,7 +779,7 @@ bool season_claimed(const FirstDay *day, int reward)
 bool season_can_claim(const FirstDay *day, int reward)
 {
     return season_running(day) && reward >= 0 && reward < season_def(day)->reward_count &&
-           day->season.count >= season_def(day)->rewards[reward].count && !season_claimed(day,reward);
+           earned(day,&season_def(day)->rewards[reward]) && !season_claimed(day,reward);
 }
 
 bool season_claim(FirstDay *day, int reward)
@@ -771,7 +792,7 @@ bool season_claim(FirstDay *day, int reward)
 int season_coins(const FirstDay *day, int reward)
 {
     if (!season_def(day) || reward < 0 || reward >= season_def(day)->reward_count || season_claimed(day,reward)) return 0;
-    return spare_ride(day,&season_def(day)->rewards[reward]);
+    return duplicate_coins(day,&season_def(day)->rewards[reward]);
 }
 
 /* ---- checks --------------------------------------------------------------- */
@@ -903,7 +924,7 @@ bool season_valid(const FirstDay *day)
     if (!def || !daily_date(s->opened) || s->opened%10000 != def->opens || !day_present(day,def->resident) ||
         (unsigned)s->over > 1 || (unsigned)s->told > 1 || (unsigned)s->placed > 1 ||
         s->count < 0 || s->count > SEASON_TOP || (unsigned)s->goal > (unsigned)def->goal_count) return false;
-    uint32_t due = reached(def,s->count), claimed = (uint32_t)s->claimed;
+    uint32_t due = reached(day), claimed = (uint32_t)s->claimed;
     if (s->claimed < 0 || (claimed & ~due) || (s->over && claimed != due)) return false;
     static const uint32_t empty[SEASON_DUES];
     for (int id = 0; id < SEASON_KINDS; ++id) {

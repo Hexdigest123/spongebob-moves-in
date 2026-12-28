@@ -3,6 +3,7 @@
  * of each event in core/season_table.c, its words in dialogue_lines.c. */
 #include "dialogue.h"
 #include "editor.h"
+#include "core/games.h"
 #include "core/prizes.h"
 #include "ui/widgets.h"
 
@@ -16,12 +17,14 @@ static void turn_page(Game *g)
     FirstDay *d = &g->day;
     int stored = prizes_stored(d,-1);
     int goal = d->season.goal, count = d->season.count, claimed = d->season.claimed;
-    uint32_t rides = d->season_kept.rides;
+    uint32_t rides = d->season_kept.rides, outfits = d->outfits;
+    int round = d->games.round;
     Payout before = {d->kitchen.coins,d->kitchen.xp,d->jelly};
     SeasonChange change = season_date(d,g->local_date);
     // A date, rules award or deferred goal can advance without changing the wallet.
     if (d->season.goal != goal || d->season.count != count || d->season.claimed != claimed ||
-        d->season_kept.rides != rides || d->kitchen.coins != before.coins ||
+        d->season_kept.rides != rides || d->outfits != outfits || d->games.round != round ||
+        d->kitchen.coins != before.coins ||
         d->kitchen.xp != before.xp || d->jelly != before.jelly)
         g->dirty = true;
     int won = prizes_stored(d,-1)-stored;
@@ -30,7 +33,11 @@ static void turn_page(Game *g)
     if (won > 0) editor_message(g,TextFormat("%s%d %s in Build > Decor > Storage.",
                                             change == SEASON_ENDED ? "The event is over! " : "",won,
                                             won == 1 ? "gift is" : "gifts are"));
-    else if (change == SEASON_STARTED) editor_message(g,def->opening);
+    else if (change == SEASON_STARTED) {
+        // A direct return in May can still be showing the previous gifts.
+        // Squilliam's opening scene waits for that message to finish.
+        if (d->season.id != SEASON_GAMES || g->message_time <= 0) editor_message(g,def->opening);
+    }
     else if (change == SEASON_ENDED) editor_message(g,"The event is over!");
     if (change != SEASON_ENDED) {
         g->dirty |= change != SEASON_SAME || won;
@@ -181,13 +188,19 @@ static void speak(Game *g)
     story_talk(g,scene);
     // The panel then shows what comes next. The first launch is a click on the shooter.
     const SeasonGoal *goal = season_goal(&g->day);
-    if (g->panel == TALK_PANEL && season_running(&g->day) && !(goal && goal->type == GOAL_LAUNCH))
+    if (g->panel == TALK_PANEL && g->day.season.id == SEASON_WINTER &&
+        season_running(&g->day) && !(goal && goal->type == GOAL_LAUNCH))
         g->talk_return = SEASON_PANEL;
+}
+
+static bool farewell_due(const FirstDay *d)
+{
+    return d->season.id == SEASON_GAMES && d->season.over && season_scene(d) >= 0;
 }
 
 void season_opened(Game *g)
 {
-    turn_page(g);
+    if (!farewell_due(&g->day)) turn_page(g);
     Winter *w = &g->winter;
     street(g,0);
     // It has been snowing all along, and Stan has been standing there.
@@ -198,12 +211,24 @@ void season_opened(Game *g)
     w->faint = 0;
 }
 
+// An open panel can postpone a layout change, never the finish of a competition.
+// Check on refocus before input as well as on a live tick.
+void season_round(Game *g)
+{
+    const FirstDay *d = &g->day;
+    if (d->season.id == SEASON_GAMES && !d->season.closed && !d->season.over &&
+        g->local_date <= d->season.opened-GAMES_OPENING+GAMES_CLOSING &&
+        games_round(d->season.opened,g->local_date) > d->games.round)
+        turn_page(g);
+}
+
 void season_live(Game *g, int ticks, bool waiting)
 {
     if (g->mode != STORY || ticks <= 0) return;
     g->dirty |= season_close(&g->day,g->local_date,0);
+    if (!calm(g,waiting)) season_round(g);
     editor_expire_season_preview(g);
-    if (calm(g,waiting)) turn_page(g);
+    if (calm(g,waiting) && !farewell_due(&g->day)) turn_page(g);
     street(g,ticks);
     if (calm(g,waiting)) speak(g);
 }
@@ -320,6 +345,7 @@ static void claim_gift(Game *g, int reward)
 void season_action(Game *g, Action action)
 {
     FirstDay *d = &g->day;
+    if (d->season.id == SEASON_GAMES) return; // Games panel pending
     if (g->mode != STORY || g->tool != BROWSE || g->drag_food >= 0) return;
     bool open = g->panel == SEASON_PANEL;
     switch (action.type) {

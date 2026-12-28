@@ -1,9 +1,12 @@
 #include "dialogue.h"
+#include "core/games.h"
+#include "core/prizes.h"
 
-#include <stddef.h>
+#include <stdio.h>
+#include <string.h>
 
 // Dialogue sequence numbers, Dialogs.csv IDs and English Sheet1 text.
-static const StoryLine scenes[TALK_COUNT][10] = {
+static const StoryLine scenes[TALK_COUNT][20] = {
     [TALK_INTRO] = { // 40000: 793
         {SPONGEBOB, FACE_HAPPY, "Ahh... Bikini Bottom, it's everything I dreamed it would be!"},
         {SPONGEBOB, FACE_CURIOUS, "Let me just drop off my stuff... Uh, Gary, where's my house?"},
@@ -251,6 +254,69 @@ static const StoryLine scenes[TALK_COUNT][10] = {
         {SPONGEBOB, FACE_HAPPY, "Wow, time flies! It's too bad holidays have to end... "
                                 "But it's good, too, so we can have other cool holidays later!"},
     },
+    [TALK_GAMES_STORE] = { // 2300, in regular outfits
+        {SQUILLIAM, FACE_HAPPY, "Hello Bikini Bottom!"},
+        {SQUIDWARD, FACE_ANNOYED, "Oh, no... Squilliam Fancyson, my old rival from high school band class..."},
+        {SQUILLIAM, FACE_HAPPY, "Yes, Squidward...richer than ever and better than you in every way. "
+                                "Would you kindly direct me to the nearest Full of Health store?"},
+        {SQUIDWARD, FACE_ANNOYED, "There isn't one. Why else do you think I eat at the Krusty Krab?"},
+        {SPONGEBOB, FACE_HAPPY, "Because it has the most fantabulous food anywhere! "
+                                "Only sixteen more trips to the gym and I'll burn off today's lunch...totally worth it!"},
+        {SQUILLIAM, FACE_HAPPY, "This gives me a brilliant idea! But first, we need to build a Full of Health store to start things off!"},
+        {SPONGEBOB, FACE_HAPPY, "Great! Can I help?"},
+        {SQUILLIAM, FACE_HAPPY, "You certainly can, SpongeBob. Let me know when you've finished."},
+    },
+    [TALK_GAMES_CANS] = { // 2301; 2302 only asked the player to open the panel
+        {SQUILLIAM, FACE_CURIOUS, "SpongeBob! No one is eating anything from the Full of Health store!"},
+        {SPONGEBOB, FACE_CURIOUS, "Well it only just opened a few seconds ago..."},
+        {SQUILLIAM, FACE_HAPPY, "If Bottomites need a reason to eat quality canned goods, I'll give them one!"},
+        {SQUILLIAM, FACE_HAPPY, "Every time a Bottomite wants canned goods from the Full of Health store, "
+                                "and then eats some, they'll earn... Gilded Doorknobs!"},
+        {SPONGEBOB, FACE_HAPPY, "Doorknobs have a guild? Like an exclusive doorknob club? I bet they have a great secret handshake!"},
+        {SQUILLIAM, FACE_HAPPY, "No, SpongeBob, \"gilded\" means made out of gold...very fancy! "
+                                "The more Gilded Doorknobs everyone earns, the more sports facilities I'll donate to Bikini Bottom!"},
+        {SQUILLIAM, FACE_HAPPY, "And finally, if everyone earns enough Gilded Doorknobs, I'll donate a whole Coliseum... "
+                                "...and then I'll host the Bikini Bottom Games!"},
+        {LARRY, FACE_HAPPY, "Great plan, Squilliam! This town needs more ways to stay fit!"},
+        {SQUIDWARD, FACE_ANNOYED, "Oh puh-leaze! He just wants to get us to buy more stuff from his store!"},
+        {SPONGEBOB, FACE_HAPPY, "So everybody wins!"},
+        {SQUILLIAM, FACE_HAPPY, "All right everyone... Make cans! Eat from cans! We CAN do it!"},
+    },
+    [TALK_GAMES_SITE] = { // 2303: 1–4, only for a Coliseum on the map
+        {SQUILLIAM, FACE_HAPPY, "Congratulations, everyone! I know you can't wait for the Coliseum so I spared no expense "
+                                "to build it as fast as possible! And look...it's finished!"},
+        {SPONGEBOB, FACE_HAPPY, "It looks fantastic...and strangely familiar somehow..."},
+        {SQUIDWARD, FACE_ANNOYED, "Big waste of prime real estate if you ask me! What good is a Coliseum?"},
+        {SQUILLIAM, FACE_HAPPY, "It's the perfect place to hold... ...drum roll please... ...the... Bikini Bottom Games!"},
+    },
+    [TALK_GAMES_OPEN] = { // 2303: 5–13, June 19 only
+        {SQUILLIAM, FACE_HAPPY, "Over the next five days, I'll host four competitions, a new one every day, to determine the final winner!"},
+        {LARRY, FACE_HAPPY, "What kind of competitions? Tests of skill, strength, and endurance?"},
+        {SQUILLIAM, FACE_HAPPY, "Of course! In honor of my vast wealth, the first event is...Jelly Juggling!"},
+        {LARRY, FACE_HAPPY, "Sounds challenging!"},
+        {SQUIDWARD, FACE_ANNOYED, "Sounds stupid."},
+        {SQUILLIAM, FACE_HAPPY, "To compete, everybody needs to eat as much canned food from the Full of Health as possible."},
+        {SQUILLIAM, FACE_HAPPY, "I'll keep track of all the Gilded Doorknobs earned by everyone everywhere, "
+                                "and the four Bottomites who earn the most by tomorrow advance to the next round!"},
+        {SQUIDWARD, FACE_ANNOYED, "What does eating canned food to earn Gilded Doorknobs got to do with Juggling Jelly?"},
+        {SQUILLIAM, FACE_HAPPY, "My games, my rules! Let the Games begin!"},
+    },
+    [TALK_GAMES_WIN] = { // 2304
+        {SQUILLIAM, FACE_HAPPY, "And the winner of the Bikini Bottom Games is! Congratulations, {0}!!!"},
+        {SQUIDWARD, FACE_ANNOYED, "Whoop-dee-do! When are you going home? Don't you have a helicopter to catch or something?"},
+        {SQUILLIAM, FACE_HAPPY, "Yes, my triple-decker yacht is doubled parked, but I leave for you a parting gift... "
+                                "...a statue commemorating these Bikini Bottom Games! Goodbye, adoring fans!"},
+    },
+    [TALK_GAMES_END] = { // 2305, the store has left
+        {SQUIDWARD, FACE_ANNOYED, "No, SpongeBob, don't say it! Torches don't have a guild or clubs or secret handshakes either..."},
+        {SQUIDWARD, FACE_NORMAL, "Nothing beats Canned Bread! It's the Best Thing Since Sliced!"},
+        {SPONGEBOB, FACE_ANNOYED, "Ugh... I never want to see a can of anything ever again!"},
+        {KRABS, FACE_ANNOYED, "You said it, SpongeBob. Come on, let's go have a Krabby Patty...with extra grease."},
+        {SPONGEBOB, FACE_HAPPY, "YUM! Let's go!"},
+    },
+    [TALK_GAMES_MISSED] = { // 2306
+        {SQUILLIAM, FACE_HAPPY, "Bikini Bottom Games are over! Sorry you missed out, and better luck next time! Goodbye for now!"},
+    },
     [TALK_BILL] = { // 40036: 846-850
         {DAVE, FACE_HAPPY, "I love this place! It's in the middle of nowhere so I can eat my burger in peace and quiet..."},
         {BILL, FACE_HAPPY, "So, this is where the delicious trail of greasy goodness is coming from?"},
@@ -275,18 +341,69 @@ enum { WINTER_CLARINET = 15, WINTER_GOALS = TALK_WINTER_WON-TALK_WINTER };
 
 int season_scene(const FirstDay *day)
 {
-    if (!season_untold(day) || day->season.id != SEASON_WINTER) return -1;
+    if (!season_untold(day)) return -1;
+    if (day->season.id == SEASON_GAMES) {
+        const Games *g = &day->games;
+        if (g->round == GAMES_OVER) {
+            if (games_winner(day) < 0) return g->announced ? -1 : TALK_GAMES_MISSED;
+            if (day->season.over) return g->announced ? TALK_GAMES_END : TALK_GAMES_BOTH;
+            return TALK_GAMES_WIN;
+        }
+        if (!day->season.placed) return TALK_GAMES_STORE;
+        if (g->intro) return TALK_GAMES_CANS;
+        if (day->season.goal == GAMES_WAIT && prize_count(day,COLISEUM) > prizes_stored(day,COLISEUM))
+            return TALK_GAMES_SITE;
+        return g->round == 1 ? TALK_GAMES_OPEN : -1;
+    }
+    if (day->season.id != SEASON_WINTER) return -1;
     if (day->season.over)
         return day->season.goal > WINTER_CLARINET ? TALK_WINTER_END : TALK_WINTER_SHORT;
     int scene = TALK_WINTER+day->season.goal;
     return scene <= TALK_WINTER+WINTER_GOALS && story_line(scene,0) ? scene : -1;
 }
 
+bool season_scene_done(FirstDay *day, int scene)
+{
+    if (scene == season_scene(day)) {
+        season_told(day);
+        return true;
+    }
+    // At midnight the map waits for the conversation to close. Remember
+    // finishing (or skipping) the ceremony so the farewell won't repeat it.
+    if (day->season.id == SEASON_GAMES && day->season.closed && day->games.round == GAMES_OVER &&
+        scene == (games_winner(day) < 0 ? TALK_GAMES_MISSED : TALK_GAMES_WIN)) {
+        day->games.announced = day->season.told = 1;
+        return true;
+    }
+    return false;
+}
+
 const StoryLine *story_line(int scene, int index) {
     if (scene < 0 || scene >= TALK_COUNT || index < 0 ||
         (size_t)index >= sizeof scenes[0] / sizeof scenes[0][0]) return NULL;
+    if (scene == TALK_GAMES_BOTH) {
+        scene = index < 3 ? TALK_GAMES_WIN : TALK_GAMES_END;
+        if (scene == TALK_GAMES_END) index -= 3;
+    }
     const StoryLine *line = &scenes[scene][index];
     return line->text ? line : NULL;
+}
+
+StoryLine story_spoken(const FirstDay *day, int scene, int index, char words[STORY_WORDS])
+{
+    const StoryLine *source = story_line(scene,index);
+    if (!source) return (StoryLine){0};
+    StoryLine line = *source;
+    if (scene >= TALK_GAMES_STORE && scene <= TALK_GAMES_MISSED && line.who == LARRY &&
+        !day_present(day,LARRY)) line.who = SPONGEBOB;
+    if ((scene == TALK_GAMES_WIN || scene == TALK_GAMES_BOTH) && !index) {
+        int winner = games_winner(day);
+        if (winner < 0) return (StoryLine){0};
+        const char *slot = strstr(line.text,"{0}");
+        snprintf(words,STORY_WORDS,"%.*s%s%s",(int)(slot-line.text),line.text,resident_mention(winner),slot+3);
+        line.text = words;
+    }
+    return line;
 }
 
 int *story_saved_line(FirstDay *day, int scene)

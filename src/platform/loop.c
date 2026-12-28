@@ -384,6 +384,7 @@ int run_game(void) {
         }
         // A refocus can accept input before the first simulation tick.
         game.dirty |= season_close(&game.day,game.local_date,was_paused ? 0 : now);
+        season_round(&game);
         if (was_focused && now) day_checkpoint(&game.day,now);
       }
     }

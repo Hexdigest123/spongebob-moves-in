@@ -1,4 +1,4 @@
-/* HEX-309: the rules of the Bikini Bottom Games, still without their event: the cans, who eats
+/* HEX-309: the rules of the Bikini Bottom Games, on the annual calendar: the cans, who eats
  * them, the ranking, the four competitions and the GAME part of a save. */
 #include "core/city.h"
 #include "core/daily.h"
@@ -7,7 +7,6 @@
 #include "core/games.h"
 #include "core/level.h"
 #include "core/prizes.h"
-#include "core/quests.h"
 
 #include <limits.h>
 #include <stdio.h>
@@ -17,6 +16,8 @@
 #define CHECK(expr) do { if (!(expr)) { \
     fprintf(stderr,"%s:%d: %s\n",__FILE__,__LINE__,#expr); exit(EXIT_FAILURE); \
 } } while (0)
+
+#include "games_town.h"
 
 enum { MINUTE = 60*SIM_HZ, HOUR = 60*MINUTE, OPENED = 20270523 };
 
@@ -51,25 +52,7 @@ static void towns(void)
 {
     // Squilliam moves in once Squidward's quest is over. So the smallest town with the Games has
     // Mr. Krabs, SpongeBob, Dave and Squidward in it, and their judge.
-    day_init(&day);
-    day.sectors = 0xffff;
-    build(PINEAPPLE,11,22);
-    day.harvests = 63;
-    day.kitchen.coins = 1000000;
-    day.kitchen.stock[BURGER] = 1;
-    build(DAVE_HOME,20,21);
-    CHECK(day_deliver(&day,DAVE,0,NULL));
-    build(BAKERY,20,9);
-    CHECK(day_clear(&day,(Cell){26,9},0));
-    build(MOAI,10,1);
-    build(HAMMOCK,8,2);
-    while (day.wishes[SQUIDWARD].served < 2) {
-        Wish *w = &day.wishes[SQUIDWARD];
-        w->wait = 0;
-        ++day.kitchen.stock[w->food];
-        CHECK(day_deliver(&day,SQUIDWARD,w->served,NULL));
-    }
-    for (int step = 0; step < QUEST_STEPS; ++step) CHECK(day_quest_claim(&day,QUEST_STEPS*PEACE_AT_LAST+step,NULL));
+    before_tower(&day);
     build(TOWER_HOME,12,33);
     CHECK(day_valid(&day) && day_population(&day) == 5 && day_present(&day,SQUILLIAM));
     small = day;
@@ -175,12 +158,31 @@ static void check_ranking(void)
 
 /* ---- playing -------------------------------------------------------------- */
 
+static int date_of(int round)
+{
+    return round ? 20270618+round : OPENED;
+}
+
+static bool turn(FirstDay *d, int round)
+{
+    if (round <= d->games.round || round > GAMES_OVER || d->season.id != SEASON_GAMES) return false;
+    int was = d->games.round;
+    CHECK(season_date(d,date_of(round)) == SEASON_SAME);
+    return d->games.round > was;
+}
+
+static void seen(void)
+{
+    const GamesReport *news = games_read(&day);
+    CHECK(news && games_seen(&day,news->round));
+}
+
 static void refuse(int who, int can)
 {
     static FirstDay before;
     before = day;
     SeasonPay paid = {{0},99};
-    CHECK(!games_eat(&day,who,can,&paid) && !memcmp(&before,&day,sizeof day) && paid.count == 99);
+    CHECK(!games_eat(&day,who,can,date_of(day.games.round),&paid) && !memcmp(&before,&day,sizeof day) && paid.count == 99);
 }
 
 // The can, its pay and their own row. Nothing else in town may change, least of all their wish.
@@ -191,6 +193,7 @@ static void eat(int who, int can)
     const CanDef *def = &can_defs[can];
     Games *g = &after.games;
     Eater *e = &g->eaters[who];
+    after.season.count += def->knobs;
     after.kitchen.coins += def->reward.coins;
     after.kitchen.xp += def->reward.xp;
     if (games_cans(&day) == CAN_LIMIT) g->filling = CAN_TICKS;
@@ -200,7 +203,7 @@ static void eat(int who, int can)
     e->last = ++g->eaten;
     e->full = def->seconds*SIM_HZ;
     SeasonPay paid;
-    CHECK(games_can_eat(&day,who) && games_eat(&day,who,can,&paid) && !memcmp(&after,&day,sizeof day));
+    CHECK(games_can_eat(&day,who) && games_eat(&day,who,can,date_of(day.games.round),&paid) && !memcmp(&after,&day,sizeof day));
     CHECK(paid.count == def->knobs && !memcmp(&paid.pay,&def->reward,sizeof paid.pay) && games_valid(&day));
     CHECK(!games_can_eat(&day,who));
     refuse(who,can);
@@ -212,7 +215,7 @@ static void play(const char *script)
     for (const char *p = script; *p; ++p) {
         if (*p == ' ') continue;
         if (*p == '|') {
-            CHECK(games_turn(&day,day.games.round+1));
+            CHECK(turn(&day,day.games.round+1));
             check_ranking();
             continue;
         }
@@ -233,8 +236,19 @@ static void play(const char *script)
 static void open_store(const FirstDay *start)
 {
     day = *start;
-    games_open(&day);
-    CHECK(day_valid(&day));
+    CHECK(season_date(&day,OPENED) == SEASON_STARTED && day.season.id == SEASON_GAMES);
+    season_told(&day);
+    Town town;
+    CHECK(day_town(&day,&town));
+    for (int y = 0; y < TOWN_SIZE; ++y)
+        for (int x = 0; x < TOWN_SIZE; ++x)
+            if (season_place(&day,&town,(Object){FULL_OF_HEALTH,x,y})) {
+                CHECK(day.games.intro && day_valid(&day));
+                season_told(&day);
+                CHECK(day_valid(&day));
+                return;
+            }
+    CHECK(!"no site");
 }
 
 // The best of a list, with the letters of the script
@@ -249,6 +263,34 @@ static void expect(const char *best, bool results)
         if (found >= (int)sizeof cast-1 || cast[found] != best[i])
             fprintf(stderr,"place %d in %s: %s\n",i+1,best,resident_names[found]);
         CHECK(found < (int)sizeof cast-1 && cast[found] == best[i]);
+    }
+}
+
+// Independently enumerate which totals can be reached from these shelves.
+// The same qualification line applies even to the last resident in the list.
+static void targets(void)
+{
+    open_store(&full);
+    CHECK(turn(&day,1));
+    for (int n = CAN_LIMIT; n >= 0; --n) {
+        bool possible[CAN_LIMIT*10+1] = {true};
+        const int value[] = {5,7,10};
+        for (int kind = 0; kind < CAN_COUNT; ++kind)
+            for (int c = 0; c < day.games.cans[kind]; ++c)
+                for (int i = CAN_LIMIT*10; i >= value[kind]; --i)
+                    possible[i] |= possible[i-value[kind]];
+        int next = -1;
+        for (int i = CAN_LIMIT*10; i >= 0; --i) {
+            if (possible[i]) next = i;
+            CHECK(games_target(&day,i) == next);
+        }
+        GamesPlace list[RESIDENT_COUNT];
+        int count = games_ranking(&day,list);
+        CHECK(count == day_population(&day)-1 && list[count-1].gap == missing(list[count-1].who,4));
+        if (n) {
+            int kind = day.games.cans[CAN_MILK] ? CAN_MILK : day.games.cans[CAN_BREAD] ? CAN_BREAD : CAN_FLAKES;
+            eat(n-1,kind);
+        }
     }
 }
 
@@ -270,7 +312,7 @@ static void store(void)
     day_init(&day);
     CHECK(games_valid(&day));
     games_open(&day);
-    CHECK(!games_cans(&day) && !games_turn(&day,1));
+    CHECK(!games_cans(&day) && !turn(&day,1));
     day.games.round = day.games.first = 1;
     CHECK(!games_valid(&day) && !day_valid(&day)); // The judge hasn't moved in.
     day = small;
@@ -329,15 +371,16 @@ static void store(void)
 
     // When it goes, only what was won stays.
     eat(DAVE,cans[CAN_MILK] ? CAN_MILK : cans[CAN_BREAD] ? CAN_BREAD : CAN_FLAKES);
+    CHECK(turn(&day,GAMES_OVER));
     Games before = day.games;
-    games_close(&day);
+    CHECK(season_date(&day,20270624) == SEASON_ENDED);
     CHECK(!games_cans(&day) && !day.games.filling && !day.games.next && day.games.eaten == before.eaten);
     for (int who = 0; who < RESIDENT_COUNT; ++who) {
         before.eaters[who].full = 0;
         CHECK(!memcmp(&before.eaters[who],&day.games.eaters[who],sizeof(Eater)));
     }
     reload();
-    CHECK(!games_run(&day,INT_MAX) && !games_cans(&day) && games_can_eat(&day,DAVE));
+    CHECK(!games_run(&day,INT_MAX) && !games_cans(&day) && !games_can_eat(&day,DAVE));
     refuse(DAVE,CAN_MILK);
 }
 
@@ -435,7 +478,7 @@ static void away(void)
         if (!eligible || !day_work_start(&d,who)) continue;
         day_work_enter(&d,who);
         CHECK(games_eater(&d,who) && games_can_eat(&d,who) == !day_away(&d,who));
-        CHECK(games_eat(&d,who,CAN_MILK,NULL) == !day_away(&d,who) && day_valid(&d));
+        CHECK(games_eat(&d,who,CAN_MILK,OPENED,NULL) == !day_away(&d,who) && day_valid(&d));
         *(day_away(&d,who) ? &inside : &outside) += 1;
     }
     CHECK(inside && outside);
@@ -450,7 +493,7 @@ static void away(void)
         d.rent = 0;
         d.visits[SPONGEBOB] = visits[i];
         CHECK(day_valid(&d) && games_can_eat(&d,SPONGEBOB) == (visits[i] <= 0));
-        CHECK(games_eat(&d,SPONGEBOB,CAN_MILK,NULL) == (visits[i] <= 0));
+        CHECK(games_eat(&d,SPONGEBOB,CAN_MILK,OPENED,NULL) == (visits[i] <= 0));
     }
 }
 
@@ -517,13 +560,13 @@ static void four_days(void)
     expect("SQKDPYJH",false);
     CHECK(games_ranking(&day,list) == everyone && !racing() && !games_news(&day));
     CHECK(games_line(&day) == LINE_NONE && !games_results(&day,who) && games_winner(&day) == -1);
-    CHECK(!games_turn(&day,0) && !games_turn(&day,-1));
+    CHECK(!turn(&day,0) && !turn(&day,-1));
 
     // June 19. Everybody is in and starts at zero. A round begins only once.
-    CHECK(games_turn(&day,1) && racing() == everyone && games_news(&day) && !games_results(&day,who));
+    CHECK(turn(&day,1) && racing() == everyone && games_news(&day) && !games_results(&day,who));
     FirstDay before = day;
-    CHECK(!games_turn(&day,1) && !games_turn(&day,0) && !memcmp(&before,&day,sizeof day));
-    games_seen(&day);
+    CHECK(!turn(&day,1) && !turn(&day,0) && !memcmp(&before,&day,sizeof day));
+    seen();
     CHECK(!games_news(&day));
     play("Sm Pf Yb Dm Hm Lm");
     expect("PYSDHLQK",false); // SpongeBob had some before. Dave was faster than Harry and Larry.
@@ -538,7 +581,7 @@ static void four_days(void)
     for (int i = 0; i < 7; ++i) CHECK(day.games.eaters[who[i]].before == evening[i] && !day.games.eaters[who[i]].today);
     games_run(&day,10*MINUTE);
     CHECK(!games_racing(&day,HARRY) && games_can_eat(&day,HARRY));
-    games_seen(&day);
+    seen();
     play("Hf Db Df Sb"); // Harry is out. He still eats for the town.
     CHECK(day.games.eaters[HARRY].total == 15 && !day.games.eaters[HARRY].today && games_ranking(&day,list) == 4);
     expect("DSPY",false);
@@ -566,11 +609,11 @@ static void four_days(void)
     expect("SD",true);
     CHECK(!racing() && games_winner(&day) == SPONGEBOB && games_ranking(&day,list) == everyone);
     expect("SDPYHQLK",false);
-    CHECK(games_line(&day) == LINE_NONE && !games_turn(&day,GAMES_OVER+1) && !games_turn(&day,INT_MAX));
+    CHECK(games_line(&day) == LINE_NONE && !turn(&day,GAMES_OVER+1) && !turn(&day,INT_MAX));
     play("Df Df Df Hf"); // Too late for the title, but not for the town.
     expect("SDPYHQLK",false);
     CHECK(games_winner(&day) == SPONGEBOB && !day.games.eaters[DAVE].today);
-    day.games.torch = 1;
+    CHECK(day.games.torch == 1);
     reload();
 }
 
@@ -596,18 +639,18 @@ static void quiet_days(void)
     open_store(&full);
     play("Sf Qb Dm Qm Pm Yf Sm");
     FirstDay visited = day;
-    CHECK(games_turn(&day,GAMES_OVER) && games_winner(&day) == SPONGEBOB);
+    CHECK(turn(&day,GAMES_OVER) && games_winner(&day) == SPONGEBOB);
     expect("SQ",true);
     expect("SQYDPK",false);
     reload();
     // Looking in every day without giving out a can makes no difference.
-    for (int round = 1; round <= GAMES_OVER; ++round) CHECK(games_turn(&visited,round));
+    for (int round = 1; round <= GAMES_OVER; ++round) CHECK(turn(&visited,round));
     CHECK(!memcmp(&visited,&day,sizeof day));
 
     // Nobody ever had a can, so there's nothing to win.
     open_store(&full);
     for (int round = 1; round <= GAMES_OVER; ++round) {
-        CHECK(games_turn(&day,round) && games_winner(&day) == -1 && racing() == (round < GAMES_OVER ? day_population(&day)-1 : 0));
+        CHECK(turn(&day,round) && games_winner(&day) == -1 && racing() == (round < GAMES_OVER ? day_population(&day)-1 : 0));
         for (int who = 0; who < RESIDENT_COUNT; ++who) CHECK(!day.games.eaters[who].place && !day.games.eaters[who].rounds);
         reload();
     }
@@ -618,7 +661,7 @@ static void quiet_days(void)
     // The first can on any of the four days: everybody takes part from there on.
     for (int first = 1; first < GAMES_OVER; ++first) {
         open_store(&full);
-        CHECK(games_turn(&day,first) && racing() == day_population(&day)-1);
+        CHECK(turn(&day,first) && racing() == day_population(&day)-1);
         play("Yb Db Pf");
         expect("PYDK",false);
         reload();
@@ -655,9 +698,9 @@ static void newcomers(void)
     reload();
     // As long as nobody has eaten, nobody has missed anything.
     open_store(&small);
-    CHECK(games_turn(&day,3));
+    CHECK(turn(&day,3));
     move_in(BILL);
-    CHECK(games_racing(&day,BILL) && games_turn(&day,4));
+    CHECK(games_racing(&day,BILL) && turn(&day,4));
     move_in(PATRICK);
     CHECK(games_racing(&day,PATRICK) && racing() == 6);
     play("Pm |");
@@ -683,10 +726,10 @@ static void calendar(void)
     open_store(&full);
     play("Sf Pm");
     static const int dates[] = {20270620,20270519,20270619,20270620,20260620,20270618};
-    games_turn(&day,games_round(OPENED,dates[0]));
+    turn(&day,games_round(OPENED,dates[0]));
     play("Pf");
     FirstDay before = day;
-    for (int i = 1; i < 6; ++i) CHECK(!games_turn(&day,games_round(OPENED,dates[i])) && !memcmp(&before,&day,sizeof day));
+    for (int i = 1; i < 6; ++i) CHECK(!turn(&day,games_round(OPENED,dates[i])) && !memcmp(&before,&day,sizeof day));
 }
 
 /* ---- any town, next to a second set of books ------------------------------ */
@@ -815,10 +858,11 @@ static void any_town(void)
         while (day.games.round < GAMES_OVER) {
             int round = day.games.round, next = pick(4) ? round+1 : round+1+pick(GAMES_OVER-round);
             for (int i = round; i < next; ++i) evening(i);
-            CHECK(games_turn(&day,next) && day.games.round == next && games_news(&day));
+            CHECK(turn(&day,next) && day.games.round == next);
+            CHECK(games_news(&day) == (next < GAMES_OVER || books.begun));
             same_books();
             reload();
-            if (pick(3)) games_seen(&day);
+            if (pick(3) && games_news(&day)) seen();
             if (pick(3)) moments(pick(busy));
             ++lines[games_line(&day)];
         }
@@ -875,6 +919,112 @@ static void unreadable(size_t bytes)
     CHECK(!day_decode(&keep,bad,bytes) && !strcmp(keep.name,"keep"));
 }
 
+static size_t payload(const char *tag)
+{
+    size_t at = 8+get32(data+4);
+    uint32_t count = get32(data+at);
+    at += 4;
+    for (uint32_t i = 0; i < count; ++i) {
+        CHECK(at+8 <= size-4);
+        if (!memcmp(data+at,tag,4)) return at+8;
+        at += 8+get32(data+at+4);
+    }
+    return 0;
+}
+
+static void corrupt(size_t at, int value)
+{
+    CHECK(at && at+4 <= size-4 && get32(data+at) != (uint32_t)value);
+    memcpy(bad,data,size);
+    put32(bad+at,(uint32_t)value);
+    unreadable(size);
+}
+
+static void prize_codes(void)
+{
+    static const int did[] = {
+        CLIMBING_WALL,KARATE_DOJO,COLISEUM,TETHERBALL,VOLLEYBALL_COURT,
+        SPIN_CLASS,HALF_PIPE,DANCE_STUDIO,SWIMMING_POOL,GILDED_TORCH
+    };
+    open_store(&small);
+    CHECK(prize_win(&day,WINTER_PLANT_2) && prize_win(&day,NUTCRACKER_PLANKTON));
+    for (int i = 0; i < 10; ++i) {
+        CHECK(prize_win(&day,did[i]));
+        day.prizes[i+2].facing = i%2;
+    }
+    encode();
+    size_t prizes = payload("PRIZ");
+    CHECK(prizes && get32(data+prizes) == 12);
+    CHECK(get32(data+prizes+4) == 118 && get32(data+prizes+24) == 131);
+    for (int i = 0; i < 10; ++i) {
+        size_t at = prizes+44+20*i;
+        CHECK(get32(data+at) == 20401u+i);
+        corrupt(at,did[i]);
+    }
+    const int invalid[] = {132,BOTTLE_SHOOTER,FULL_OF_HEALTH,20400,20411,INT_MAX,-1};
+    for (size_t i = 0; i < sizeof invalid/sizeof *invalid; ++i) corrupt(prizes+4,invalid[i]);
+    reload();
+    for (int i = 0; i < 10; ++i) {
+        Prize p = day.prizes[i+2];
+        CHECK(p.kind == did[i] && !p.placed && p.facing == i%2);
+    }
+}
+
+static void consistency(void)
+{
+    open_store(&small);
+    encode();
+    // Drop GAME from a placed shop or SEAS from an otherwise valid store.
+    size_t count = 8+get32(data+4), seas = payload("SEAS");
+    CHECK(seas == count+12 && get32(data+count) == 2);
+    memcpy(bad,data,size);
+    put32(bad+count,1);
+    unreadable(part-8+4);
+    memcpy(bad+count+4,data+part-8,size-part+8);
+    unreadable(count+4+size-part+8);
+
+    play("| Df Qb Sm Km |");
+    CHECK(games_read(&day));
+    encode();
+    seas = payload("SEAS");
+    corrupt(seas+12,day.season.count+1);
+    corrupt(seas+20,GAMES_FINAL);
+    corrupt(part+4*SHOWN,2 | (2<<8)); // Cannot read what was acknowledged.
+    corrupt(part+4*SHOWN,1<<18);
+    corrupt(size-4-12*GAMES_PLACES,DAVE); // Wrong winner in an open report.
+    corrupt(size-4-12*GAMES_PLACES+4,9);
+    CHECK(turn(&day,3));
+    reload();
+    encode();
+    corrupt(size-4-12*GAMES_PLACES,SQUILLIAM+1);
+    corrupt(size-4-12*GAMES_PLACES+12,DAVE+1); // Duplicate.
+    corrupt(size-4-12*GAMES_PLACES+8,INT_MAX);
+    CHECK(turn(&day,GAMES_OVER));
+    encode();
+    corrupt(payload("SEAS")+16,0); // A disappearing claim would pay the Torch again.
+    corrupt(part+4*TORCH,0);
+    corrupt(payload("PRIZ")+4,20401);
+    reload();
+    CHECK(games_seen(&day,2) && games_news(&day) && games_read(&day)->round == GAMES_OVER);
+    reload();
+
+    // Earn more while the last report is still open. Even within the new
+    // total, yesterday's reported total must equal today's starting point.
+    open_store(&small);
+    play("Db | Dm |");
+    CHECK(games_read(&day)->rows[0].total == 12);
+    play("Df |");
+    encode();
+    corrupt(size-4-12*GAMES_PLACES+8,11);
+    corrupt(size-4-12*GAMES_PLACES+8,13);
+    reload();
+
+    // Neither winter nor the Games can supply an unbuilt ride. The paired
+    // CARN / GAME round trip uses a real ride source in games_parts_test.
+    day.season_kept.rides = 1;
+    CHECK(!day_valid(&day) && !day_encode(&day,data));
+}
+
 // Another number of fields. New ones are zero.
 static void resized(int count)
 {
@@ -887,17 +1037,17 @@ static void resized(int count)
 
 static void layout(void)
 {
-    // A town without the Games keeps its bytes, also after them.
+    // A town without the Games keeps its bytes.
     static uint8_t plain[DAY_SAVE_BYTES];
     day = small;
     const size_t before = day_encode(&day,plain);
     CHECK(before && memcmp(plain,"BBF",3));
-    games_open(&day);
+    open_store(&small);
     encode();
     static const int fresh[SHELF_FIELDS] = {6,5,5,0,1,0,0,0,0,0};
-    CHECK(fields() == SHELF_FIELDS && get32(data+part-12) == 1); // The only part, and no rows yet
+    CHECK(fields() == SHELF_FIELDS && get32(data+8+get32(data+4)) == 2); // SEAS, GAME
     for (int i = 0; i < SHELF_FIELDS; ++i) CHECK(field(i) == fresh[i]);
-    games_close(&day);
+    day = small;
     CHECK(day_encode(&day,data) == before && !memcmp(data,plain,before));
 
     // Rows go up to the last one who had a can. So more residents need no new layout.
@@ -913,7 +1063,7 @@ static void layout(void)
         if (count != fields()) resized(count);
     memcpy(bad,data,size); // No part twice
     memcpy(bad+size-4,data+part-8,size-4-(part-8));
-    put32(bad+part-12,2);
+    put32(bad+8+get32(bad+4),3);
     unreadable(size+size-4-(part-8));
     memcpy(bad,data,size); // Nor one that says nothing
     memset(bad+part,0,SHELF_FIELDS*4);
@@ -923,7 +1073,7 @@ static void layout(void)
     // Every field in its place
     open_store(&full);
     play("Sf Qb Ym | Sm Pf Yb Dm Hm Lm |");
-    games_seen(&day);
+    seen();
     play("Hf Db Df Pb |");
     encode();
     const Games *g = &day.games;
@@ -1082,7 +1232,7 @@ static void damaged(void)
     // June 23, with a winner and his Torch
     play("| Sm |");
     CHECK(games_winner(&day) == SPONGEBOB);
-    day.games.torch = 1;
+    CHECK(day.games.torch == 1);
     encode();
     wrong(ROUND,4);
     wrong(FIRST,GAMES_OVER);
@@ -1139,7 +1289,7 @@ static void slots(void)
         remove(paths[i]);
         open_store(&full);
         play(scripts[i]);
-        if (i == 2) day.games.torch = 1;
+        if (i == 2) CHECK(day.games.torch == 1);
         // A Story slot first, then a City with land beyond the old border
         CHECK(day_save_slot(&day,paths[i],true) && day_load(&summary,paths[i]));
         CHECK(!memcmp(&summary.games,&day.games,sizeof day.games));
@@ -1188,15 +1338,16 @@ static void month(int visits, int minutes, int eaters, int won[MARKS])
         for (int visit = 2-visits; visit < 2; ++visit) {
             int64_t now = ((int64_t)(number-1)*24+(visit ? 19 : 9))*HOUR;
             if (left) games_run(&day,(int)(now-left));
-            games_turn(&day,games_round(OPENED,date));
+            CHECK(season_date(&day,date) == SEASON_SAME);
             for (int minute = 0; minute < minutes; ++minute) {
                 int fed = 0, total = 0;
                 for (int who = 0; who < RESIDENT_COUNT && fed < eaters; ++who) {
                     if (!games_eater(&day,who)) continue;
                     ++fed;
-                    for (int can = CAN_COUNT-1; can >= 0 && !games_eat(&day,who,can,NULL); --can) {}
+                    for (int can = CAN_COUNT-1; can >= 0 && !games_eat(&day,who,can,date,NULL); --can) {}
                 }
                 for (int who = 0; who < RESIDENT_COUNT; ++who) total += day.games.eaters[who].total;
+                CHECK(day.season.count == total);
                 for (int i = 0; i < MARKS; ++i) if (!won[i] && total >= marks[i]) won[i] = number;
                 games_run(&day,MINUTE);
             }
@@ -1241,8 +1392,8 @@ static void storage(void)
     open_store(&small);
     play("Sf | | | | |");
     CHECK(!prize_win(&day,FULL_OF_HEALTH));
-    for (size_t i = 0; i < sizeof gifts/sizeof *gifts; ++i) CHECK(prize_win(&day,gifts[i]));
-    games_close(&day);
+    for (size_t i = 0; i < sizeof gifts/sizeof *gifts-1; ++i) CHECK(prize_win(&day,gifts[i]));
+    CHECK(season_date(&day,20270624) == SEASON_ENDED);
     reload();
     CHECK(prizes_stored(&day,-1) == 10 && !prizes_stored(&day,FULL_OF_HEALTH));
     for (size_t i = 0; i < sizeof gifts/sizeof *gifts; ++i) CHECK(prizes_stored(&day,gifts[i]) == 1);
@@ -1252,6 +1403,7 @@ int main(void)
 {
     towns();
     store();
+    targets();
     real_time();
     eating();
     away();
@@ -1263,6 +1415,8 @@ int main(void)
     calendar();
     any_town();
     layout();
+    prize_codes();
+    consistency();
     damaged();
     slots();
     storage();

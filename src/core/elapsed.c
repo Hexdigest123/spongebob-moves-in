@@ -78,13 +78,32 @@ uint64_t day_elapsed(FirstDay *day, int64_t now)
     int64_t delta = now - then;
     int elapsed = delta > INT_MAX ? INT_MAX : (int)delta;
     bool fast = day->saved_fast;
+    int work = production_ticks(elapsed,fast);
+    uint64_t opened = 0;
     if (day_built(day,PINEAPPLE_LOT)) {
         day_production_step(day,elapsed,fast);
+        // A home finished at or after local midnight cannot put its resident
+        // into yesterday's field. Split only construction and rent; keep one
+        // real-time advance for the event, even on a multi-day absence.
+        const SeasonDef *def = season_def(day);
+        if (def && def->roster_date && !day->season.over && !day->season.closed) {
+            int date = def->roster_date(day);
+            int64_t at = season_midnight(date);
+            if (at != INT64_MAX && at <= now) {
+                int64_t before = at-then-1;
+                if (before > 0) {
+                    int ticks = before >= elapsed ? work : production_ticks((int)before,fast);
+                    opened = advance_lots(day,ticks);
+                    work -= ticks;
+                }
+                season_date(day,date);
+            }
+        }
         season_away(day,credited,now);
         // Fixed travel delays count offline, but the walk to the sign waits.
         day_beach_step(day,elapsed,fast);
         day_school_step(day,elapsed,fast);
         day_critic_step(day,elapsed,fast,true);
     }
-    return advance_lots(day,production_ticks(elapsed,fast));
+    return opened | advance_lots(day,work);
 }

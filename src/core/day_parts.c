@@ -113,6 +113,33 @@ enum { FIRST_WINTER_CODE = 118, LAST_WINTER_CODE = 131 };
 _Static_assert(WINTER_PLANT_2 == FIRST_WINTER_CODE+1 && NUTCRACKER_PLANKTON == LAST_WINTER_CODE+1,
                "Keep the original winter prize order");
 
+// Only PRIZ uses these supplied DIDs. The Sandbox and City still use the
+// catalog and permanent slots. Never accept the catalog number as an alias.
+static const struct { int kind, code; } prize_codes[] = {
+    {CLIMBING_WALL,20401}, {KARATE_DOJO,20402}, {COLISEUM,20403}, {TETHERBALL,20404},
+    {VOLLEYBALL_COURT,20405}, {SPIN_CLASS,20406}, {HALF_PIPE,20407}, {DANCE_STUDIO,20408},
+    {SWIMMING_POOL,20409}, {GILDED_TORCH,20410}
+};
+
+static int prize_code(int kind)
+{
+    if (kind >= WINTER_PLANT_2 && kind <= NUTCRACKER_PLANKTON) return kind-1;
+    for (size_t i = 0; i < sizeof prize_codes / sizeof *prize_codes; ++i)
+        if (prize_codes[i].kind == kind) return prize_codes[i].code;
+    return kind; // The small test-only table uses its original numbers.
+}
+
+static int prize_from_code(int code)
+{
+    if (code >= FIRST_WINTER_CODE && code <= LAST_WINTER_CODE) return code+1;
+    if (code == LAST_WINTER_CODE+1) return 0;
+    for (size_t i = 0; i < sizeof prize_codes / sizeof *prize_codes; ++i) {
+        if (prize_codes[i].code == code) return prize_codes[i].kind;
+        if (prize_codes[i].kind == code) return 0;
+    }
+    return code;
+}
+
 static size_t write_prizes(const FirstDay *day, uint8_t *data, size_t room)
 {
     int count = prize_count(day, -1);
@@ -122,9 +149,7 @@ static size_t write_prizes(const FirstDay *day, uint8_t *data, size_t room)
     for (int i = 0; i < count; ++i) {
         const Prize *prize = &day->prizes[i];
         uint8_t *p = data + 4 + PRIZE_BYTES * i;
-        int kind = prize->kind;
-        if (kind >= WINTER_PLANT_2 && kind <= NUTCRACKER_PLANKTON) --kind;
-        put32(p, (uint32_t)kind);
+        put32(p, (uint32_t)prize_code(prize->kind));
         put32(p + 4, (uint32_t)prize->x);
         put32(p + 8, (uint32_t)prize->y);
         put32(p + 12, (uint32_t)prize->facing);
@@ -140,9 +165,8 @@ static bool read_prizes(FirstDay *day, const uint8_t *data, size_t size)
     if (!count || count > PRIZE_LIMIT || size != 4 + PRIZE_BYTES * (size_t)count) return false;
     for (uint32_t i = 0; i < count; ++i) {
         const uint8_t *p = data + 4 + PRIZE_BYTES * (size_t)i;
-        int kind = get_int(p);
-        if (kind == LAST_WINTER_CODE+1) return false; // No second spelling of the last gift.
-        if (kind >= FIRST_WINTER_CODE && kind <= LAST_WINTER_CODE) ++kind;
+        int kind = prize_from_code(get_int(p));
+        if (!prize_kind(kind)) return false;
         day->prizes[i] = (Prize){kind, get_int(p + 4), get_int(p + 8), get_int(p + 12), get_int(p + 16)};
     }
     // A gap would drop the prizes behind it. day_valid checks everything else.
@@ -274,11 +298,11 @@ static bool read_season(FirstDay *day, const uint8_t *data, size_t size)
 }
 
 // GAME: signed LE32 fields. Cans on the shelves by kind, ticks to the next one, its kind, the round
-// of the Games, the first one here, the last one whose news was seen, cans eaten, 1 once the Torch
-// was handed over. Then a row for each resident, in the order of Eater. Empty rows at the end are
-// left out, so residents who join the cast later need no new layout.
+// of the Games, the first one here, news and story flags, cans eaten, Torch earned. Resident rows
+// follow in Eater order (omit trailing empty rows). Only an open report adds the five result rows.
 enum { GAMES_FIELDS = CAN_COUNT + 7, EATER_FIELDS = 9,
-       GAMES_BYTES = 4 * (GAMES_FIELDS + EATER_FIELDS * RESIDENT_COUNT) };
+       REPORT_BYTES = 12 * GAMES_PLACES, GAMES_INTRO = 1<<16, GAMES_ANNOUNCED = 1<<17,
+       GAMES_BYTES = 4 * (GAMES_FIELDS + EATER_FIELDS * RESIDENT_COUNT) + REPORT_BYTES };
 
 static void games_fields(Games *g, int *fields[GAMES_FIELDS])
 {
@@ -303,13 +327,23 @@ static size_t write_games(const FirstDay *day, uint8_t *data, size_t room)
     Games g = day->games;
     int *fields[GAMES_FIELDS], *row[EATER_FIELDS], rows = RESIDENT_COUNT;
     while (rows && !memcmp(&g.eaters[rows - 1], &nobody, sizeof nobody)) --rows;
-    if (room < 4 * (size_t)(GAMES_FIELDS + rows * EATER_FIELDS)) return SIZE_MAX;
+    if (room < 4 * (size_t)(GAMES_FIELDS + rows * EATER_FIELDS) + (g.reading.round ? REPORT_BYTES : 0))
+        return SIZE_MAX;
+    g.shown |= (g.reading.round << 8) | (g.intro ? GAMES_INTRO : 0) | (g.announced ? GAMES_ANNOUNCED : 0);
     uint8_t *p = data;
     games_fields(&g, fields);
     for (int i = 0; i < GAMES_FIELDS; ++i, p += 4) put32(p, (uint32_t)*fields[i]);
     for (int who = 0; who < rows; ++who) {
         eater_fields(&g.eaters[who], row);
         for (int i = 0; i < EATER_FIELDS; ++i, p += 4) put32(p, (uint32_t)*row[i]);
+    }
+    if (g.reading.round) {
+        for (int i = 0; i < GAMES_PLACES; ++i, p += 12) {
+            GamesResult r = g.reading.rows[i];
+            put32(p,(uint32_t)r.resident);
+            put32(p+4,(uint32_t)r.score);
+            put32(p+8,(uint32_t)r.total);
+        }
     }
     return (size_t)(p - data);
 }
@@ -318,15 +352,27 @@ static bool read_games(FirstDay *day, const uint8_t *data, size_t size)
 {
     static const Games none;
     static const Eater nobody;
-    if (size % 4 || size < 4 * GAMES_FIELDS || size > GAMES_BYTES || (size / 4 - GAMES_FIELDS) % EATER_FIELDS) return false;
+    if (size % 4 || size < 4 * GAMES_FIELDS || size > GAMES_BYTES) return false;
     Games *g = &day->games;
-    int *fields[GAMES_FIELDS], *row[EATER_FIELDS], rows = (int)(size / 4 - GAMES_FIELDS) / EATER_FIELDS;
+    int *fields[GAMES_FIELDS], *row[EATER_FIELDS];
     games_fields(g, fields);
     for (int i = 0; i < GAMES_FIELDS; ++i, data += 4) *fields[i] = get_int(data);
+    if ((unsigned)g->shown > 0x3ffffu) return false;
+    g->intro = !!(g->shown & GAMES_INTRO);
+    g->announced = !!(g->shown & GAMES_ANNOUNCED);
+    g->reading.round = (g->shown >> 8) & 255;
+    g->shown &= 255;
+    size_t fixed = 4 * GAMES_FIELDS + (g->reading.round ? REPORT_BYTES : 0);
+    if (size < fixed || (size-fixed) % (4*EATER_FIELDS)) return false;
+    int rows = (int)((size-fixed) / (4*EATER_FIELDS));
+    if (rows > RESIDENT_COUNT) return false;
     for (int who = 0; who < rows; ++who) {
         eater_fields(&g->eaters[who], row);
         for (int i = 0; i < EATER_FIELDS; ++i, data += 4) *row[i] = get_int(data);
     }
+    if (g->reading.round)
+        for (int i = 0; i < GAMES_PLACES; ++i, data += 12)
+            g->reading.rows[i] = (GamesResult){get_int(data),get_int(data+4),get_int(data+8)};
     // One town has one image: no empty part, and no empty row at the end.
     return rows ? memcmp(&g->eaters[rows - 1], &nobody, sizeof nobody) != 0 : memcmp(g, &none, sizeof none) != 0;
 }

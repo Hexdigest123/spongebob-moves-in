@@ -6,7 +6,7 @@
  * or catalog_rotatable() decides whether players can turn it. The Story must not
  * sell it, because lots, lights and trees are told apart by their kind.
  *
- * Saves hold the number of the kind. Once a build with a row is out, never remove
+ * Register the PRIZ code in day_parts.c too. Once a build with a row is out, never remove
  * the row, move the kind in catalog.h or stop players from turning it: towns with
  * that prize couldn't be opened any more.
  *

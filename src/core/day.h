@@ -261,14 +261,21 @@ typedef struct {
     int rounds;               // Competitions they got through
     int prior_total, prior_last; // Tie breakers at the previous finish, before anyone ate again
 } Eater;
+// The four qualifiers and the first one out, at most. Keep an open report
+// intact if the next competition ends while the player is still reading it.
+enum { GAMES_PLACES = 5 };
+typedef struct { int resident, score, total; } GamesResult; // Resident + 1, zero for an unused row
+typedef struct { int round; GamesResult rows[GAMES_PLACES]; } GamesReport;
 typedef struct {
     int cans[CAN_COUNT];      // On the shelves
     int filling, next;        // Real ticks to the next can, and which one it is
     int round, first;         // Today's competition from 1, and the first one that anybody here could be in
     int shown;                // The last round whose news the player has seen
     int eaten;                // Cans in all
-    int torch;                // 1 once Squilliam's gift was handed over
+    int torch;                // Squilliam's gift earned, including when Storage is full
     Eater eaters[RESIDENT_COUNT];
+    int intro, announced;     // 2301 still due; 2304 or 2306 already heard on June 23
+    GamesReport reading;
 } Games;
 
 typedef struct {

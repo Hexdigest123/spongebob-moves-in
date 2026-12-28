@@ -347,7 +347,7 @@ void season_panel(Ui *ui)
     const Game *g = ui->game;
     const FirstDay *d = &g->day;
     const SeasonDef *def = season_def(d);
-    if (!def) return;
+    if (!def || !looks[d->season.id].label) return;
     ui_panel(ui,board);
     ui_plank(ui,(Rectangle){356,16,568,82});
     if (ui->draw) {
@@ -377,7 +377,7 @@ void season_button(Ui *ui)
 {
     const Game *g = ui->game;
     const FirstDay *d = &g->day;
-    if (!season_running(d) || g->drag_food >= 0) return;
+    if (!season_running(d) || !looks[d->season.id].label || g->drag_food >= 0) return;
     Rectangle r = season_button_box();
     Vector2 p = {r.x+r.width/2,r.y+44};
     bool gift = season_gift_ready(g);

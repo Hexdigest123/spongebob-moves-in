@@ -64,6 +64,8 @@ typedef struct {
 typedef struct {
     int count, kind;
     int ride, coins;      // RideKind + 1 in place of a kind, and what it pays if the town has that ride already
+    int outfit;           // Outfit + 1. A second copy pays coins.
+    bool (*earned)(const FirstDay *day); // A story award instead of a numeric threshold
 } SeasonReward;
 
 typedef enum { SEASON_SAME, SEASON_STARTED, SEASON_ENDED } SeasonChange;
@@ -94,6 +96,13 @@ typedef struct {
     // automatic claims. ENDED can credit a final award with season_earn; clocks, gifts and
     // new assignments are closed. Don't call season_date here.
     void (*rules)(FirstDay *day, int today, SeasonChange change);
+    // Optional event state lives outside SEAS. The same real clock runs live and away.
+    bool (*can_place)(const FirstDay *day);
+    void (*placed)(FirstDay *day);
+    bool (*run)(FirstDay *day, int ticks);
+    void (*told)(FirstDay *day);  // After acknowledging a scene, before settling its goal
+    void (*leave)(FirstDay *day); // After the last payments, before replacing the table
+    int (*roster_date)(const FirstDay *day); // First date when new arrivals no longer qualify, or zero
 } SeasonDef;
 extern const SeasonDef season_defs[SEASON_COUNT];
 enum { SEASON_TOP = 10000 }; // The counter stops here, as supplied.
@@ -103,6 +112,7 @@ bool season_running(const FirstDay *day);
 // The building can still be on screen under an open panel after production closes.
 // Away intervals use UTC ticks. For a live frame pass its end tick, or zero if paused.
 void season_away(FirstDay *day, int64_t from, int64_t to);
+int64_t season_midnight(int date); // Local date to UTC ticks, INT64_MAX if unavailable
 bool season_close(FirstDay *day, int today, int64_t now);
 bool season_valid(const FirstDay *day); // The state alone. day_town checks where the building stands.
 
@@ -142,6 +152,6 @@ bool season_launch(FirstDay *day, SeasonPay *paid);
 bool season_claimed(const FirstDay *day, int reward);
 bool season_can_claim(const FirstDay *day, int reward);
 bool season_claim(FirstDay *day, int reward);                // False if storage is full, too.
-int season_coins(const FirstDay *day, int reward);           // What it pays in place of a ride the town has already, or zero
+int season_coins(const FirstDay *day, int reward);           // For an already owned ride or outfit
 
 #endif

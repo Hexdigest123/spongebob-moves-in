@@ -85,12 +85,13 @@ static void speech(const Ui *ui, const StoryLine *line)
 void dialogue_panel(Ui *ui)
 {
     int scene = ui->game->talk_scene, index = ui->game->talk_index;
-    const StoryLine *line = story_line(scene,index);
-    if (!line) return;
+    char words[STORY_WORDS];
+    StoryLine line = story_spoken(&ui->game->day,scene,index,words);
+    if (!line.text) return;
     Rectangle panel = {64,490,1152,212};
     ui_block(ui,panel);
     ui_panel(ui,panel);
-    if (ui->draw) speech(ui,line);
+    if (ui->draw) speech(ui,&line);
 
     const char *advance = story_line(scene,index+1) ? "Next" : "Finish";
     ui_bar_button(ui,UI_GREEN,(Rectangle){994,523,198,66},NULL,(Action){ACT_TALK_NEXT,0},true);

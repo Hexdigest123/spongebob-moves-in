@@ -1,5 +1,8 @@
 #include "core/games.h"
+#include "core/daily.h"
 #include "core/level.h"
+#include "core/outfits.h"
+#include "core/prizes.h"
 
 #include <limits.h>
 #include <string.h>
@@ -33,14 +36,27 @@ static void fill(Games *g)
     g->next = (g->next+1)%CAN_COUNT;
 }
 
-void games_open(FirstDay *day)
+bool games_can_open(const FirstDay *day)
 {
-    if (!day_present(day,SQUILLIAM) || day->games.filling || day->games.eaten) return;
-    while (games_cans(day) < CAN_LIMIT) fill(&day->games);
-    day->games.filling = 0;
+    return day->games.round < GAMES_OVER;
 }
 
-void games_close(FirstDay *day)
+static bool shop(const FirstDay *day)
+{
+    return day && day->season.id == SEASON_GAMES && day->season.placed &&
+           !day->season.closed && !day->season.over;
+}
+
+void games_open(FirstDay *day)
+{
+    if (!shop(day) || !games_can_open(day) || day->games.eaten || games_cans(day)) return;
+    while (games_cans(day) < CAN_LIMIT) fill(&day->games);
+    day->games.intro = 1;
+    // If the date already passed while waiting for a site, 2301 still comes first.
+    if (day->games.round) day->season.goal = GAMES_COMPETE;
+}
+
+static void close_store(FirstDay *day)
 {
     Games *g = &day->games;
     memset(g->cans,0,sizeof g->cans);
@@ -50,6 +66,7 @@ void games_close(FirstDay *day)
 
 bool games_run(FirstDay *day, int ticks)
 {
+    if (!shop(day)) return false;
     Games *g = &day->games;
     if (ticks <= 0 || (!g->filling && !games_cans(day))) return false;
     for (int who = 0; who < RESIDENT_COUNT; ++who) {
@@ -76,11 +93,15 @@ bool games_eater(const FirstDay *day, int who)
 
 bool games_can_eat(const FirstDay *day, int who)
 {
-    return games_eater(day,who) && !day->games.eaters[who].full && !day_away(day,who) && day->visits[who] <= 0;
+    return shop(day) && !day->games.intro && games_eater(day,who) &&
+           !day->games.eaters[who].full && !day_away(day,who) && day->visits[who] <= 0;
 }
 
-bool games_eat(FirstDay *day, int who, int can, SeasonPay *paid)
+bool games_eat(FirstDay *day, int who, int can, int today, SeasonPay *paid)
 {
+    if (!shop(day) || !daily_date(today) || today < day->season.opened ||
+        today > day->season.opened-GAMES_OPENING+GAMES_CLOSING ||
+        games_round(day->season.opened,today) != day->games.round) return false;
     Games *g = &day->games;
     if ((unsigned)can >= CAN_COUNT || !g->cans[can] || g->eaten >= INT_MAX/can_defs[CAN_FLAKES].knobs ||
         !games_can_eat(day,who) || !day_credit(day,can_defs[can].reward)) return false;
@@ -92,6 +113,7 @@ bool games_eat(FirstDay *day, int who, int can, SeasonPay *paid)
     if (games_racing(day,who)) e->today += def->knobs;
     e->last = ++g->eaten;
     e->full = def->seconds*SIM_HZ;
+    season_earn(day,def->knobs);
     if (paid) *paid = (SeasonPay){def->reward,def->knobs};
     return true;
 }
@@ -153,6 +175,21 @@ int games_ranking(const FirstDay *day, GamesPlace list[RESIDENT_COUNT])
     return count;
 }
 
+int games_target(const FirstDay *day, int gap)
+{
+    if (gap <= 0) return 0;
+    const int *cans = day->games.cans;
+    int best = INT_MAX;
+    for (int milk = 0; milk <= cans[CAN_MILK]; ++milk)
+        for (int bread = 0; bread <= cans[CAN_BREAD]; ++bread)
+            for (int flakes = 0; flakes <= cans[CAN_FLAKES]; ++flakes) {
+                int score = milk*can_defs[CAN_MILK].knobs + bread*can_defs[CAN_BREAD].knobs +
+                            flakes*can_defs[CAN_FLAKES].knobs;
+                if (score >= gap && score < best) best = score;
+            }
+    return best == INT_MAX ? -1 : best;
+}
+
 GamesLine games_line(const FirstDay *day)
 {
     GamesPlace list[RESIDENT_COUNT];
@@ -167,8 +204,17 @@ GamesLine games_line(const FirstDay *day)
 
 int games_round(int opened, int today)
 {
-    int first = opened/10000*10000+619; // June 19 of that year
+    int first = opened/10000*10000+GAMES_FIRST_DAY;
     return today < first ? 0 : today < first+GAMES_DAYS ? today-first+1 : GAMES_OVER;
+}
+
+int games_roster_date(const FirstDay *day)
+{
+    const Games *g = &day->games;
+    // Only the first scored finish uses the open roster. Every subsequent
+    // competition draws its entrants exclusively from the previous qualifiers.
+    if (!g->eaten || g->round != g->first || g->round == GAMES_OVER) return 0;
+    return day->season.opened-GAMES_OPENING+GAMES_FIRST_DAY+(g->first ? g->first : 1);
 }
 
 static void end_round(FirstDay *day)
@@ -190,22 +236,50 @@ static void end_round(FirstDay *day)
     }
 }
 
-bool games_turn(FirstDay *day, int round)
+static void turn(FirstDay *day, int round)
 {
     Games *g = &day->games;
-    if (round > GAMES_OVER) round = GAMES_OVER;
-    if (round <= g->round || !day_present(day,SQUILLIAM)) return false;
     while (g->round < round) {
         if (g->round && g->eaten) end_round(day);
         ++g->round;
         // As long as nobody has had a can, nobody has missed anything either.
         if (!g->first || !g->eaten) g->first = g->round;
     }
-    return true;
 }
 
-bool games_news(const FirstDay *day) { return day->games.shown < day->games.round; }
-void games_seen(FirstDay *day) { day->games.shown = day->games.round; }
+bool games_news(const FirstDay *day)
+{
+    const Games *g = &day->games;
+    // On a first visit on the 23rd there's only the short farewell.
+    return g->reading.round || (g->shown < g->round && g->first != GAMES_OVER);
+}
+
+static GamesReport report(const FirstDay *day)
+{
+    GamesReport news = {.round=day->games.round};
+    int who[RESIDENT_COUNT], count = games_results(day,who);
+    int lines = games_places(news.round-1)+1;
+    for (int i = 0; i < count && i < lines; ++i) {
+        const Eater *e = &day->games.eaters[who[i]];
+        news.rows[i] = (GamesResult){who[i]+1,e->before,e->prior_total};
+    }
+    return news;
+}
+
+const GamesReport *games_read(FirstDay *day)
+{
+    if (!games_news(day)) return NULL;
+    if (!day->games.reading.round) day->games.reading = report(day);
+    return &day->games.reading;
+}
+
+bool games_seen(FirstDay *day, int round)
+{
+    if (!round || day->games.reading.round != round) return false;
+    day->games.shown = round;
+    day->games.reading = (GamesReport){0};
+    return true;
+}
 
 int games_results(const FirstDay *day, int who[RESIDENT_COUNT])
 {
@@ -226,6 +300,44 @@ int games_winner(const FirstDay *day)
     for (int who = 0; who < RESIDENT_COUNT; ++who)
         if (g->eaters[who].rounds == GAMES_OVER-g->first) return who;
     return -1;
+}
+
+/* ---- annual calendar ------------------------------------------------------- */
+
+bool games_torch(const FirstDay *day) { return day->games.torch == 1; }
+
+void games_rules(FirstDay *day, int today, SeasonChange change)
+{
+    Games *g = &day->games;
+    Season *s = &day->season;
+    int round = change == SEASON_ENDED ? GAMES_OVER : games_round(s->opened,today);
+    if (round > g->round) {
+        turn(day,round);
+        if (round == GAMES_OVER) {
+            g->intro = 0;
+            s->told = 0; // Even if the building never went up, 2306 is due.
+            g->torch = games_winner(day) >= 0;
+        }
+    }
+    // If full, the prize remains claimable. Expiry moves it to the same
+    // counted debts as the facilities, even when June 23 was missed.
+    if (g->torch) season_claim(day,GAMES_TORCH);
+    if (change == SEASON_ENDED) close_store(day);
+}
+
+void games_told(FirstDay *day)
+{
+    Games *g = &day->games;
+    if (day->season.over) return;
+    if (g->intro) {
+        g->intro = 0;
+        if (g->round == 1) day->season.told = 0; // Still time for 2303, lines 5–13.
+    } else if (g->round == GAMES_OVER) g->announced = 1;
+}
+
+void games_leave(FirstDay *day)
+{
+    day->games = (Games){0};
 }
 
 /* ---- checks --------------------------------------------------------------- */
@@ -305,11 +417,78 @@ static bool eater_valid(const FirstDay *day, int who)
     return e->full <= can_defs[CAN_FLAKES].seconds*SIM_HZ;
 }
 
+static bool report_valid(const FirstDay *day)
+{
+    const Games *g = &day->games;
+    const GamesReport *r = &g->reading;
+    if (!r->round || r->round == g->round) {
+        GamesReport expected = r->round ? report(day) : (GamesReport){0};
+        return (!r->round || (r->round > g->shown && g->first != GAMES_OVER)) &&
+               !memcmp(r,&expected,sizeof expected);
+    }
+    if (r->round <= g->shown || r->round > g->round) return false;
+    int places = games_places(r->round-1);
+    int passed = r->round-g->first;
+    for (int i = 0; i < GAMES_PLACES; ++i) {
+        GamesResult row = r->rows[i];
+        if (!row.resident) {
+            if (row.total || row.score || (passed > 0 && i <= places && i < games_places(1))) return false;
+            continue;
+        }
+        if (passed <= 0 || i > places || row.resident < 1 || row.resident > RESIDENT_COUNT ||
+            !games_eater(day,row.resident-1) || row.score < 0 || row.total < row.score) return false;
+        const Eater *e = &g->eaters[row.resident-1];
+        if (row.total > (e->place ? e->prior_total-e->before : e->total) ||
+            (i < places ? e->rounds < passed : e->rounds != passed-1)) return false;
+        // A qualifier's next competition starts at exactly the total that
+        // was printed here. Only the most recent finish still has both sums.
+        if (i < places && r->round+1 == g->round && row.total != e->prior_total-e->before) return false;
+        if (i && (!r->rows[i-1].resident || r->rows[i-1].score < row.score ||
+                  (r->rows[i-1].score == row.score && r->rows[i-1].total < row.total))) return false;
+        for (int j = 0; j < i; ++j) if (r->rows[j].resident == row.resident) return false;
+    }
+    return true;
+}
+
+static bool story_valid(const FirstDay *day)
+{
+    const Season *s = &day->season;
+    const Games *g = &day->games;
+    if ((unsigned)g->intro > 1 || (unsigned)g->announced > 1) return false;
+    if (g->intro && (!s->placed || s->told || g->eaten || g->round == GAMES_OVER)) return false;
+    if (g->round == GAMES_OVER) {
+        if (!s->over && g->announced != s->told) return false;
+    } else if (s->over || g->announced) return false;
+    if (s->goal == GAMES_STORE) return !g->eaten && !s->placed;
+    if (g->round) return s->goal == (g->round == GAMES_OVER ? GAMES_FINAL : GAMES_COMPETE);
+    if (s->goal == GAMES_CANS) return s->count < COLISEUM_COST && g->intro == !s->told;
+    return (s->goal == GAMES_SITE || s->goal == GAMES_WAIT) && s->count >= COLISEUM_COST;
+}
+
+static bool rewards_valid(const FirstDay *day)
+{
+    const Season *s = &day->season;
+    const SeasonDef *def = season_def(day);
+    if (!def || day->games.torch != (games_winner(day) >= 0)) return false;
+    // The Torch is automatic. A missing claim bit must never award it a
+    // second time on the next visit. Only a full store can delay delivery.
+    if (day->games.torch && !season_claimed(day,GAMES_TORCH) && prize_count(day,-1) < PRIZE_LIMIT) return false;
+    for (int i = 0; i < def->reward_count; ++i) {
+        if (!season_claimed(day,i)) continue;
+        const SeasonReward *reward = &def->rewards[i];
+        if (reward->outfit) {
+            if (!outfit_owned(day,reward->outfit-1)) return false;
+        } else if (!prize_count(day,reward->kind) && !(s->over && s->owed[SEASON_GAMES][i])) return false;
+    }
+    return true;
+}
+
 bool games_valid(const FirstDay *day)
 {
     static const Games none;
     const Games *g = &day->games;
-    if (!memcmp(g,&none,sizeof none)) return true;
+    const Season *s = &day->season;
+    if (s->id != SEASON_GAMES) return !memcmp(g,&none,sizeof none);
     if (!day_present(day,SQUILLIAM) || (unsigned)g->round > GAMES_OVER ||
         g->first < !!g->round || g->first > g->round || (unsigned)g->shown > (unsigned)g->round ||
         g->eaten < 0 || g->eaten > INT_MAX/can_defs[CAN_FLAKES].knobs ||
@@ -324,5 +503,7 @@ bool games_valid(const FirstDay *day)
     // Every doorknob came out of a can, and somebody had the last one.
     if (last != g->eaten || total < (int64_t)g->eaten*can_defs[CAN_MILK].knobs ||
         total > (int64_t)g->eaten*can_defs[CAN_FLAKES].knobs || !shelves_valid(g,total) || !rounds_valid(g)) return false;
-    return !g->torch || games_winner(day) >= 0;
+    return s->count == (total < SEASON_TOP ? total : SEASON_TOP) &&
+           !!s->placed == !!(games_cans(day) || g->filling) &&
+           story_valid(day) && rewards_valid(day) && report_valid(day);
 }

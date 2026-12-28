@@ -1,4 +1,5 @@
 #include "core/outfits.h"
+#include "core/games.h"
 #include "core/season.h"
 
 #pragma GCC diagnostic ignored "-Wmissing-field-initializers" // The rows leave out whatever is zero.
@@ -75,7 +76,27 @@ static const SeasonReward winter_rewards[] = {
     {720,HOLIDAY_TREE}, {840,GIFT_STACK_3}, {960,SNOW_GLOBE}, {1080,NUTCRACKER_PLANKTON}
 };
 
+// Events.csv 1 and 2 share one annual track. The dates end the wait
+// and the four competitions, even in towns that never earn the Coliseum.
+static const SeasonGoal games_goals[] = {
+    [GAMES_STORE]   = {"Build Full of Health", GOAL_PLACE},
+    [GAMES_CANS]    = {"Make cans! Eat from cans!", GOAL_TOTAL, .amount=COLISEUM_COST},
+    [GAMES_SITE]    = {"Put up the Coliseum", GOAL_PRIZE, .prize=GAMES_COLISEUM+1},
+    [GAMES_WAIT]    = {"Wait for the Games", GOAL_DATE, .date=GAMES_FIRST_DAY},
+    [GAMES_COMPETE] = {"Bikini Bottom Games!", GOAL_DATE, .date=GAMES_CLOSING}
+};
+
+static const SeasonReward games_rewards[] = {
+    {50,TETHERBALL}, {100,VOLLEYBALL_COURT}, {200,SPIN_CLASS}, {300,HALF_PIPE},
+    {400,DANCE_STUDIO}, {500,SWIMMING_POOL}, {1000,CLIMBING_WALL},
+    [GAMES_ARMS] = {.count=1500, .outfit=OUTFIT_ANCHOR+1, .coins=450},
+    {2000,KARATE_DOJO}, [GAMES_COLISEUM] = {COLISEUM_COST,COLISEUM},
+    [GAMES_TORCH] = {.count=SEASON_TOP+1, .kind=GILDED_TORCH, .earned=games_torch}
+};
+
 #define LIST(list) (int)(sizeof (list)/sizeof *(list))
+_Static_assert(LIST(games_goals) == GAMES_FINAL && LIST(games_goals) <= SEASON_GOALS &&
+               LIST(games_rewards) <= SEASON_REWARDS, "Check the Games goals and reward keys");
 _Static_assert(LIST(winter_rewards) <= SEASON_REWARDS, "Too many winter rewards");
 _Static_assert(LIST(winter_tasks) <= SEASON_TASKS && LIST(winter_goals) <= SEASON_GOALS,
                "Extend the saved payout keys");
@@ -91,5 +112,14 @@ const SeasonDef season_defs[SEASON_COUNT] = {
         .prop = BOTTLE_SHOOTER, .load_seconds = 10*60, .load_limit = SHOOTER_LIMIT, .load_reward = {6,1,0},
         .treats = {[TOAST]=true, [JELLIED_TOAST]=true, [SPONGE_CAKE]=true, [BANANA_BREAD]=true},
         .launch_currency = true
+    },
+    [SEASON_GAMES] = {
+        .name = "Bikini Bottom Games", .opening = "Bikini Bottom Games!",
+        .units = {"Gilded Doorknob","Gilded Doorknobs"},
+        .opens = GAMES_OPENING, .closes = GAMES_CLOSING, .resident = SQUILLIAM, .prop = FULL_OF_HEALTH,
+        .goals = games_goals, .goal_count = LIST(games_goals),
+        .rewards = games_rewards, .reward_count = LIST(games_rewards),
+        .rules = games_rules, .can_place = games_can_open, .placed = games_open,
+        .run = games_run, .told = games_told, .leave = games_leave, .roster_date = games_roster_date
     }
 };

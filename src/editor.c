@@ -337,6 +337,7 @@ static void back(Game *game)
         }
         if (restore || prop) {
             game->panel = restore ? BUILD_PANEL : SEASON_PANEL;
+            if (prop && game->day.season.id == SEASON_GAMES) game->panel = NO_PANEL;
             game->message_time = 0;
         }
         if (game->mode == SANDBOX) game->selected = original;
@@ -537,10 +538,7 @@ void editor_action(Game *game, Action action)
                 *line = game->talk_scene >= TALK_BILL ? LINES_DONE : 0;
                 game->dirty = true;
             }
-            if (game->talk_scene == season_scene(&game->day)) {
-                season_told(&game->day);
-                game->dirty = true;
-            }
+            if (season_scene_done(&game->day,game->talk_scene)) game->dirty = true;
             game->panel = game->talk_return;
             game->cue = CUE_CLOSE;
         }
