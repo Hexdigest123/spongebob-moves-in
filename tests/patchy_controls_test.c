@@ -157,7 +157,7 @@ static void home_controls(void)
     city_free(game.city);
 }
 
-static void two_chests(void)
+static void treasure_trip(void)
 {
     start();
     game.day.kitchen.coins = 500;
@@ -166,6 +166,11 @@ static void two_chests(void)
     CHECK(point(1236,462).type == ACT_PATCHY);
     click(1194,498,ACT_PATCHY);
     patchy_step(&game,45);
+}
+
+static void two_chests(void)
+{
+    treasure_trip();
     game.visit.camera = (TownCamera){{284,1103},ZOOM_MAX};
     CHECK(point(756,128).type == ACT_PATCHY_CHEST);
     click(776,398,ACT_PATCHY_CHEST);
@@ -317,6 +322,99 @@ static void zoom_map(int steps)
     input_wheel = steps > 0 ? 1 : -1;
     for (int i = 0; i < abs(steps); ++i) editor_update(&game,&art,1.f/60);
     input_wheel = 0;
+}
+
+static void visit_frame(int button, float dt)
+{
+    mouse = button;
+    editor_update(&game,&art,dt);
+    mouse = UP;
+    patchy_step(&game,sim_advance(&game.clock,dt,false));
+}
+
+static void last_message_frame(bool moai, int hz)
+{
+    treasure_trip();
+    int x = moai ? 900 : 756, y = moai ? 196 : 128;
+    if (moai) {
+        drag_map(1060,500,-448,-304);
+        zoom_map(-2);
+        click(640,430,ACT_PATCHY_CHEST);
+    } else {
+        game.visit.camera = (TownCamera){{284,1103},ZOOM_MAX};
+        click(776,398,ACT_PATCHY_CHEST);
+    }
+    CHECK(game.message_time == 2.5f && game.day.kitchen.coins == 700 && game.day.patchy.taken == 4);
+    if (moai) {
+        drag_map(400,540,260,-156);
+        CHECK(point(x,y).type == ACT_PATCHY_CHEST);
+        click(894,164,ACT_PATCHY_THING);
+        CHECK(game.visit.thing && !strcmp(patchy_town.things[game.visit.thing-1].name,"Easter Island Moai"));
+    }
+    // At 60 Hz the plank is still opaque 10 ms before the message expires.
+    // For the toast, cross expiry by 1 ms at each frame rate.
+    float dt = 1.f/hz, left = moai && hz == 60 ? .010f : dt-.001f;
+    while (game.message_time > left+dt) visit_frame(UP,dt);
+    visit_frame(UP,game.message_time-left);
+    CHECK(game.message_time > 0 && game.message_time < dt && point(x,y).type == ACT_BLOCK);
+    char name[32];
+    snprintf(name,sizeof name,"%s-%d-covered",moai ? "moai" : "toast",hz);
+    show(name);
+    visit_frame(PRESS,dt);
+    CHECK(game.pressed && game.pressed_action.type == ACT_BLOCK && !game.over_world);
+    CHECK(!game.message_time && point(x,y).type == ACT_PATCHY_CHEST);
+    for (int i = 0; i < 3; ++i) {
+        visit_frame(HOLD,dt);
+        CHECK(game.pressed && !game.panning && game.pressed_action.type == ACT_BLOCK);
+        CHECK(game.day.kitchen.coins == 700 && game.day.patchy.taken == 4);
+    }
+    visit_frame(RELEASE,dt);
+    CHECK(!game.pressed && game.day.kitchen.coins == 700 && game.day.patchy.taken == 4);
+    CHECK(patchy_chests(&game.day,game.local_date) == 3);
+    snprintf(name,sizeof name,"%s-%d-released",moai ? "moai" : "toast",hz);
+    show(name);
+    click(x,y,ACT_PATCHY_CHEST);
+    CHECK(game.message_time == 2.5f && game.day.kitchen.coins == 925 && game.day.patchy.taken == 6);
+    CHECK(!day_patchy_claim(&game.day,game.local_date,1,NULL));
+    printf("%s %d Hz: blocked through release 700/4, fresh click 925/6\n",moai ? "Moai" : "Toast",hz);
+}
+
+static void chest_changes(void)
+{
+    treasure_trip();
+    game.visit.camera = (TownCamera){{284,1103},ZOOM_MAX};
+    CHECK(point(756,128).type == ACT_PATCHY_CHEST);
+    visit_frame(PRESS,.01f);
+    editor_message(&game,"+200 coins for your town!");
+    visit_frame(HOLD,.01f);
+    CHECK(point(756,128).type == ACT_BLOCK);
+    visit_frame(RELEASE,.01f);
+    CHECK(!game.day.patchy.taken && game.day.kitchen.coins == 500);
+    game.message_time = .01f;
+    TownCamera camera = game.visit.camera;
+    pointer_event(PRESS,756,128);
+    pointer_event(HOLD,726,142);
+    pointer_event(RELEASE,726,142);
+    CHECK(!memcmp(&game.visit.camera,&camera,sizeof camera) && !game.day.patchy.taken);
+    pointer_event(PRESS,756,128);
+    CHECK(game.pressed_action.type == ACT_PATCHY_CHEST);
+    editor_cancel_pointer(&game);
+    pointer_event(RELEASE,756,128);
+    CHECK(!game.day.patchy.taken && game.day.kitchen.coins == 500);
+
+    // A chest can occupy exactly the same spot on two consecutive days.
+    game.local_date = 20261231;
+    Cell c;
+    CHECK(patchy_chest(&game,2,&c));
+    game.visit.camera = (TownCamera){project(c.x,c.y),ZOOM_HOME};
+    pointer_event(PRESS,640,346);
+    CHECK(game.pressed_action.type == ACT_PATCHY_CHEST && game.pressed_action.value == 2);
+    game.local_date = 20270101;
+    CHECK(point(640,346).type == ACT_PATCHY_CHEST && point(640,346).value == 2);
+    pointer_event(RELEASE,640,346);
+    CHECK(!game.day.patchy.taken && game.day.kitchen.coins == 500);
+    click(640,346,ACT_PATCHY_CHEST);
+    CHECK(game.day.patchy.date == game.local_date && game.day.patchy.taken == 4);
 }
 
 static void covered(int x, int y, const char *label)
@@ -523,6 +621,12 @@ int main(int argc, char **argv)
     CHECK(art_load(&art) && patchy_load(&art));
     home_controls();
     two_chests();
+    const int rates[] = {10,30,60};
+    for (int i = 0; i < 3; ++i) {
+        last_message_frame(true,rates[i]);
+        last_message_frame(false,rates[i]);
+    }
+    chest_changes();
     interrupted_talks();
     outfit_away();
     visit_overlays();

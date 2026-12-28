@@ -341,6 +341,7 @@ int run_game(void) {
       editor_save_failed(&game, false);
       retry_after = GetTime() + 5;
     }
+    int displayed_date = game.local_date;
     local_clock(&game);
     bool focused = IsWindowFocused() && !IsWindowMinimized();
     bool toggle = focused && IsKeyPressed(KEY_F11);
@@ -397,6 +398,10 @@ int run_game(void) {
       int stage = playing ? story_stage(&game.day) : 0;
       bool had_preview = previewing_home(&game);
       editor_update(&game, &art, fminf(dt, 0.1f));
+      // Midnight can put a new chest under the pointer before its first draw.
+      if (displayed_date != game.local_date && game.pressed &&
+          game.pressed_action.type == ACT_PATCHY_CHEST)
+        editor_cancel_pointer(&game);
       // A new home reserves its occupant at confirmation. Check the sheet
       // on entering placement so missing media can never cost the player.
       bool preview = previewing_home(&game);
