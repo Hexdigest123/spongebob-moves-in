@@ -400,6 +400,83 @@ static void through_story(const FirstDay *stages)
     CHECK(day->snow.fight_pause == ACTIVITY_COOLDOWN_TICKS);
 }
 
+// At this mark the Chum Bucket is behind both the leap and the empty space
+// underneath. Sample the actor alone, then look for the hover outline in town.
+static void check_leap_pixels(Vector2 at, bool body)
+{
+    pose_actors(&game,&art);
+    RenderTexture2D target = LoadRenderTexture(VIEW_W,VIEW_H);
+    BeginTextureMode(target);
+    ClearBackground(BLANK);
+    draw_actor(&art,PLANKTON,resident_box(&game,PLANKTON),encounter_left(&game,PLANKTON),WHITE);
+    EndTextureMode();
+    Image solo = LoadImageFromTexture(target.texture);
+    int alpha = GetImageColor(solo,at.x,VIEW_H-1-at.y).a;
+    UnloadImage(solo);
+    UnloadRenderTexture(target);
+    CHECK(body ? alpha > 200 : !alpha);
+
+    game.pointer = at;
+    BeginDrawing();
+    ClearBackground(BLACK);
+    draw_town(&game,&art);
+    rlDrawRenderBatchActive();
+    Image town = LoadImageFromScreen();
+    EndDrawing();
+    int gold = 0;
+    for (int y = 230; y < 285; ++y)
+        for (int x = 605; x < 670; ++x) {
+            Color c = GetImageColor(town,x,y);
+            if (c.r > 240 && c.g > 190 && c.g < 220 && c.b < 100) ++gold;
+        }
+    UnloadImage(town);
+    CHECK(body ? gold > 50 : gold < 10);
+    Action hit = menus(&game,&art,false);
+    CHECK(body ? hit.type == ACT_RESIDENT && hit.value == PLANKTON : hit.type == ACT_NONE);
+}
+
+static void airborne_clicks(FirstDay initial)
+{
+    season_told(&initial);
+    for (int test = 0; test < 4; ++test) {
+        start_town(initial);
+        send(6); // 3818, Pineapple
+        if (game.panel == SNOW_PANEL) press(KEY_ESCAPE);
+        live(134);
+        const Thrower *t = &game.snowballs.throwers[PLANKTON];
+        CHECK(t->frame == 36 && game.panel == NO_PANEL);
+        Vector2 p = game.walkers[PLANKTON].position;
+        game.camera = (TownCamera){project(p.x,p.y),ZOOM_MAX};
+        game.camera.center.y -= 40;
+        if (test == 3) {
+            pose_actors(&game,&art);
+            choose(ACT_SNOW,PLANKTON);
+            CHECK(game.panel == SNOW_PANEL);
+            continue;
+        }
+        bool body = test != 1;
+        Vector2 at = {640,body ? 268 : 392};
+        check_leap_pixels(at,body);
+        frame(at,PRESS);
+        CHECK(game.pressed && (body ? game.pressed_action.type == ACT_RESIDENT &&
+              game.pressed_action.value == PLANKTON : game.hovered == day_lot_index(day,CHUM_LOT)));
+        live(1);
+        CHECK(t->frame == 37 && snow_thrown(t));
+        check_leap_pixels(at,body);
+        if (test == 2) {
+            // Hold until the thrower has landed and left the pointer.
+            frame(at,HOLD);
+            live(23);
+            pose_actors(&game,&art);
+            CHECK(menus(&game,&art,false).type == ACT_NONE);
+        }
+        frame(at,RELEASE);
+        if (body) CHECK(game.panel == NO_PANEL && game.focus_who == PLANKTON &&
+                        game.activity_open && strstr(game.message,"busy with Snow Wars"));
+        else CHECK(game.panel == PRODUCTION_PANEL && game.station == CHUM_GRILL);
+    }
+}
+
 static void competition(const FirstDay *stages)
 {
     FirstDay initial = stages[10];
@@ -575,6 +652,7 @@ int snow_play(const FirstDay *stages, const char *folder, bool clip)
     CHECK(art_load(&art));
     through_story(stages);
     if (!film) {
+        airborne_clicks(stages[10]);
         competition(stages);
         stored_visits(stages);
         introductions(stages);

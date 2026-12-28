@@ -73,6 +73,7 @@ typedef struct {
     float shooter_frame; // The one in the sheet.
     RigData throw_rig[RESIDENT_COUNT], fort;
     Vector2 snow_offset[RESIDENT_COUNT]; // Extra room for the high jump and the tree hat.
+    Rectangle snow_body[RESIDENT_COUNT], snow_outfit[RESIDENT_COUNT]; // Posed street pixels from the feet.
     Rectangle release[RESIDENT_COUNT]; // Last held ball, relative to the feet.
     Texture2D tower, fort_parts, snow_heap;
     RenderTexture2D fort_sheet, snow_sheet[SNOW_HOUSES];

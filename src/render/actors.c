@@ -1337,6 +1337,21 @@ static void man_ray_face(const RigData *r, RigMatrix *pose, Face face)
     }
 }
 
+// Only the triangles drawn for this part. Unused props on the same rig can
+// stay at ground level through the entire jump.
+static Rectangle part_bounds(const RigData *r, const Vector3 *points, int first, int end, float x, float y)
+{
+    float left = INFINITY, right = -INFINITY, top = INFINITY, bottom = -INFINITY;
+    for (int i = 3*first; i < 3*end; ++i) {
+        Vector3 p = points[r->indices[i]];
+        left = fminf(left,p.x);
+        right = fmaxf(right,p.x);
+        top = fminf(top,p.y);
+        bottom = fmaxf(bottom,p.y);
+    }
+    return (Rectangle){(left-x)/SS,(top-y)/SS,(right-left)/SS,(bottom-top)/SS};
+}
+
 static void render_slot(const Art *art, const Game *g, int slot)
 {
     Cast *cast = art->cast;
@@ -1604,6 +1619,12 @@ static void render_slot(const Art *art, const Game *g, int slot)
         cast->anchor[slot] = (Vector2){(p.x-x)/SS,(p.y-y)/SS};
     } else cast->anchor[slot] = (Vector2){scale*joint.x,y/SS-(cell/COLS*CELL+BASE)-scale*(joint.y-floor)};
     Texture2D skin = slot == ALLOWANCE_PEARL ? cast->pearl_reverse : dress.skin;
+    if (snow) {
+        // Measure from the shifted sheet origin. draw_cell undoes that shift.
+        cast->snow_body[who] = part_bounds(r,points,0,r->body_triangles,x,y);
+        cast->snow_outfit[who] = dress.vertices ?
+            part_bounds(dress.rig,points+r->vertices-dress.vertex,dress.first,dress.end,x,y) : (Rectangle){0};
+    }
     triangles(r,points,0,r->body_triangles,skin,false);
     if (dress.vertices)
         triangles(dress.rig,points+r->vertices-dress.vertex,dress.first,dress.end,dress.sheet,false);

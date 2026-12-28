@@ -455,8 +455,10 @@ void wish_markers(Ui *ui)
         bool matches = carrying && !g->receiving[i].left &&
                        (gifts ? gift == g->drag_food : hungry && g->day.wishes[i].food == g->drag_food);
         float margin = carrying ? 12 : 0;
-        bool over_body = ui_hover(ui,(Rectangle){hit.x-margin,hit.y-margin,hit.width+2*margin,hit.height+2*margin});
-        if (!over_body && outfit_worn(&g->day,i) >= 0) { // A hat or wings
+        bool throwing = snow_busy(g,i);
+        bool over_body = throwing ? ui->live && street_hit(g,ui->art,i,b,g->pointer,margin) :
+            ui_hover(ui,(Rectangle){hit.x-margin,hit.y-margin,hit.width+2*margin,hit.height+2*margin});
+        if (!throwing && !over_body && outfit_worn(&g->day,i) >= 0) { // A hat or wings
             Rectangle shape = resident_shape(g,i,b);
             over_body = ui_hover(ui,(Rectangle){shape.x-margin,shape.y-margin,shape.width+2*margin,shape.height+2*margin}) &&
                         resident_hit(g,i,b,g->pointer,margin);

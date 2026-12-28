@@ -951,9 +951,9 @@ static void draw_nap_body(const Game *g, const Art *art, Rectangle box, bool mas
 
 static bool hovering(const Game *g) { return g->panel == NO_PANEL && g->tool == BROWSE; }
 
-static bool hover_actor(const Game *g, int who, Rectangle box)
+static bool hover_actor(const Game *g, const Art *art, int who, Rectangle box)
 {
-    return hovering(g) && resident_hit(g,who,box,g->pointer,0);
+    return hovering(g) && street_hit(g,art,who,box,g->pointer,0);
 }
 
 static void resident_shadow(const Game *g, int who, Rectangle box, Vector2 ground, float opacity)
@@ -992,11 +992,11 @@ static void draw_mishap(const Game *g, const Art *art)
     JellyNet net = {hand,rim,z*(1+.08f*swing),.62f+.38f*swing,PATRICK,resident_dress(art,g,PATRICK).hand};
     resident_shadow(g,PATRICK,pat,(Vector2){pat.x+pat.width*.5f,pat.y+pat.height},1);
     resident_shadow(g,SQUIDWARD,squid,(Vector2){head,squid.y+squid.height+z*lift},1-.023f*lift);
-    if (hover_actor(g,PATRICK,pat) || hover_actor(g,SQUIDWARD,squid)) {
+    if (hover_actor(g,art,PATRICK,pat) || hover_actor(g,art,SQUIDWARD,squid)) {
         const Shader *shader = art->cast->masking ? NULL : silhouette_shader();
         if (shader) BeginShaderMode(*shader);
-        if (hover_actor(g,PATRICK,pat)) actor_outline(g,art,PATRICK,pat);
-        if (hover_actor(g,SQUIDWARD,squid)) actor_outline(g,art,SQUIDWARD,squid);
+        if (hover_actor(g,art,PATRICK,pat)) actor_outline(g,art,PATRICK,pat);
+        if (hover_actor(g,art,SQUIDWARD,squid)) actor_outline(g,art,SQUIDWARD,squid);
         if (shader) EndShaderMode();
     }
     draw_actor(art,PATRICK,pat,left,WHITE);
@@ -1066,7 +1066,7 @@ static void resident_pose(const Game *g, const Art *art, int who, Rectangle box,
         } else if (who == PATRICK) draw_lift(g,art,box,WHITE,false);
         else draw_routine(g,art,who,box,WHITE);
     } else {
-        if (!doorway && hover_actor(g,who,box)) {
+        if (!doorway && hover_actor(g,art,who,box)) {
             const Shader *shader = art->cast->masking ? NULL : silhouette_shader();
             if (shader) BeginShaderMode(*shader);
             actor_outline(g,art,who,box);
@@ -1839,7 +1839,7 @@ static int pick_lot(const Game *game, const Art *art, Vector2 point, int64_t *de
     return -1;
 }
 
-static bool walker_in_front(const Game *g, Vector2 point, float base)
+static bool walker_in_front(const Game *g, const Art *art, Vector2 point, float base)
 {
     if (g->gary.visible) {
         Rectangle b = gary_box(g);
@@ -1852,7 +1852,7 @@ static bool walker_in_front(const Game *g, Vector2 point, float base)
     for (int i = 0; i < RESIDENT_COUNT; ++i) {
         if (!resident_outside(g,i)) continue;
         Rectangle b = resident_box(g,i);
-        if (resident_hit(g,i,b,point,0) && (resident_foreground(g,i) || b.y+b.height > base)) return true;
+        if (street_hit(g,art,i,b,point,0) && (resident_foreground(g,i) || b.y+b.height > base)) return true;
     }
     return false;
 }
@@ -1871,7 +1871,7 @@ static CityId pick_address(const Game *g, const Art *art, Vector2 point, int64_t
             break;
         }
         if (home_sprite_id(hit) || before_lot(s,lot) || !home_sprite_hit(g,art,s,point)) continue;
-        if (!walker_in_front(g,point,depth_screen(g->camera,s.depth))) hit = s;
+        if (!walker_in_front(g,art,point,depth_screen(g->camera,s.depth))) hit = s;
     }
     free_home_view(near);
     if (fish) *fish = hit.fish;
