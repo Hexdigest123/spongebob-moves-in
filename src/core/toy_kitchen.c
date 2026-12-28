@@ -111,6 +111,14 @@ static bool qualifies(const ToyKitchen *k, int did)
     return k->learned != TOY_ALL && (did == TOY_BRITTLE || toy_learned(k,did));
 }
 
+// A batch owns one space until pickup or cancellation, even when ready or
+// paused. Fruit can wait on its own plant without tying up a kitchen slot.
+static int stack_room(const ToyKitchen *k, const ToyRecipe *r)
+{
+    bool pending = r->station < TOY_TREE && k->batch[r->station].did == r->did;
+    return UINT8_MAX - k->stock[r-toy_recipes] - pending;
+}
+
 bool toy_valid(const ToyKitchen *k)
 {
     if (!k || k->learned > TOY_ALL || k->misses > 2 || (k->learned == TOY_ALL && k->misses) ||
@@ -122,7 +130,7 @@ bool toy_valid(const ToyKitchen *k)
         ToyBatch job = k->batch[s];
         if (job.did) {
             const ToyRecipe *r = toy_recipe(job.did);
-            if (!r || (int)r->station != s || job.ticks > toy_ticks(job.did) ||
+            if (!r || (int)r->station != s || stack_room(k,r) < 0 || job.ticks > toy_ticks(job.did) ||
                 (recipe_bit(job.did) & ~k->learned)) return false;
         } else if (job.ticks) return false;
         if (s >= TOY_TREE) {
@@ -140,7 +148,7 @@ bool toy_valid(const ToyKitchen *k)
 
 bool toy_step(ToyKitchen *k, ToyAccess *a, int64_t elapsed)
 {
-    if (!k || !a || a->left <= 0 || elapsed <= 0) return false;
+    if (!a || a->left <= 0 || elapsed <= 0 || !toy_valid(k)) return false;
     if (elapsed > a->left) elapsed = a->left;
     a->left -= elapsed;
     bool ready = false;
@@ -216,8 +224,10 @@ static bool inputs_fit(const ToyKitchen *k, const FirstDay *d, const ToyAccess *
         ToyInput item = r->needs[i];
         int food = normal(item.did);
         if (food < 0) {
-            int stock = toy_stock(k,item.did);
-            if (refund ? stock > UINT8_MAX-item.amount : stock < item.amount) return false;
+            const ToyRecipe *input = toy_recipe(item.did);
+            if (!input) return false;
+            if (refund ? stack_room(k,input) < item.amount :
+                         k->stock[input-toy_recipes] < item.amount) return false;
         } else if (refund) {
             int room = city_stock_limit(a->city,d,food)-counter_held(a->city,food);
             int stock = d->kitchen.stock[food];
@@ -246,7 +256,7 @@ static bool can_start(const ToyKitchen *k, const FirstDay *d, const ToyAccess *a
         (r->station == TOY_BAKERY && !day_built(d,BAKERY_LOT)) ||
         (r->station == TOY_JUICE && !day_built(d,JUICE_LOT)) ||
         a->coins_held < 0 || d->kitchen.coins < a->coins_held ||
-        d->kitchen.coins-a->coins_held < r->price || toy_stock(k,r->did) == UINT8_MAX) return false;
+        d->kitchen.coins-a->coins_held < r->price || stack_room(k,r) < 1) return false;
     if (r->station >= TOY_TREE) {
         // Check the placement XP and its level reward against the post-purchase balance.
         FirstDay preview = *d;

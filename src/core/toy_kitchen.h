@@ -43,7 +43,9 @@ typedef struct {
 int toy_stock(const ToyKitchen *k, int did);
 bool toy_learned(const ToyKitchen *k, int did);
 bool toy_irritable(const ToyKitchen *k, int unit);
-bool toy_valid(const ToyKitchen *k); // Local invariants, independent of temporary eligibility
+// Check retained snapshots before resuming. Each non-plant batch needs
+// room for one more in its stack, even when ready or temporarily closed.
+bool toy_valid(const ToyKitchen *k);
 
 // Refresh from the story before input. No calendar or story activation here.
 typedef struct {

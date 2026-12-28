@@ -1659,6 +1659,22 @@ holds 255. Toast (92) and Apple (10001) stay in the town pantry; check
 cancellation. Other currencies, station jobs and ordinary meal offers stay
 independent.
 
+Each non-plant batch reserves one place in its own stack from start until
+pickup or cancellation, including when ready or paused. Only collected
+stock can be spent. For example, with 254 Vanilla and another at the café,
+canceling Bread Pudding would require a 256th place. `TOY_REFUSED` leaves
+both jobs, timers, pantries, wallet and serial intact. Cancel the still
+running Vanilla first to refund both jobs, or collect it and finish the
+pudding. At 253 Vanilla both the refund and pickup fit in either order.
+The tree and bush can each hold a ripe harvest. Check room for the whole
+yield at pickup; the next growth cycle starts even if pickup fills the stack.
+
+Check `toy_valid` before resuming a retained snapshot. Older isolated
+trials could leave 255 in stock plus a running or ready batch of that same
+non-plant product. The kitchen rejects that snapshot and leaves it untouched.
+Restore the last valid town and kitchen together or replay the trial from
+the start. No released save contains this state.
+
 Capture a `ToyAction` with the current `serial` at press. Only `toy_act`
 returning `TOY_DONE` supplies evidence to the current objective. Confirm
 placement before starting a plant; publish the placement with that success.

@@ -2,8 +2,10 @@
 #include "core/toy_kitchen.h"
 #include "core/city_internal.h"
 #include "core/day_codec.h"
+#include "core/elapsed.h"
 #include "core/level.h"
 #include "core/quests.h"
+#include "core/selling.h"
 
 #include <limits.h>
 #include <stdio.h>
@@ -60,12 +62,24 @@ static ToyResult act(ToyVerb verb, int did, int unit)
     return toy_act(&kitchen,&day,&access,(ToyAction){verb,did,unit,kitchen.serial});
 }
 
+static void refused(ToyVerb verb, int did)
+{
+    FirstDay before;
+    ToyKitchen kept;
+    memcpy(&before,&day,sizeof day);
+    memcpy(&kept,&kitchen,sizeof kitchen);
+    ToyResult r = act(verb,did,0);
+    CHECK(r.status == TOY_REFUSED && !r.count && !r.learned);
+    CHECK(!r.paid.coins && !r.paid.xp && !r.paid.jelly);
+    CHECK(!memcmp(&before,&day,sizeof day) && !memcmp(&kept,&kitchen,sizeof kitchen));
+}
+
 static ToyResult done(ToyVerb verb, int did, int unit)
 {
     ToyAction action = {verb,did,unit,kitchen.serial};
     ToyResult result = toy_act(&kitchen,&day,&access,action);
     if (result.status != TOY_DONE) fprintf(stderr,"verb %d, DID %d, unit %d\n",verb,did,unit);
-    CHECK(result.status == TOY_DONE && toy_valid(&kitchen));
+    CHECK(result.status == TOY_DONE && kitchen.serial == action.serial+1 && toy_valid(&kitchen));
     CHECK(toy_act(&kitchen,&day,&access,action).status == TOY_REFUSED);
     return result;
 }
@@ -126,13 +140,15 @@ static void snickerdoodles(void)
 static void brittle(void)
 {
     int coins = day.kitchen.coins, xp = day.kitchen.xp;
-    make(9115);
+    int saved = toy_stock(&kitchen,9115);
+    CHECK(saved <= 1);
+    if (!saved) make(9115);
     make(9115);
     make(9008);
     make(9107);
     make(9103);
-    CHECK(day.kitchen.xp == xp+19);
-    CHECK(day.kitchen.coins == coins-28+level_rewards(xp,xp+19).coins);
+    CHECK(day.kitchen.xp == xp+19-saved);
+    CHECK(day.kitchen.coins == coins-28+8*saved+level_rewards(xp,day.kitchen.xp).coins);
 }
 
 static void cheer(void)
@@ -176,11 +192,8 @@ static void open_juice(void)
     CHECK(day_valid(&day) && day_recipe(&day,APPLE));
 }
 
-static void play(void)
+static void lesson(int krabs_xp)
 {
-    setup();
-    day.random = 0x9e3779b9u ^ 113; // First Brittle still at level 8; first bush yields three
-    FirstDay before = day;
     access.open[TOY_TREE] = access.open[TOY_BUSH] = access.open[TOY_SEED] = false;
     access.open[TOY_JUICE] = false;
     CHECK(!toy_can_start(&kitchen,&day,&access,9115));
@@ -190,7 +203,7 @@ static void play(void)
     // 2078: Krabs' holiday order leaves his ordinary meal and bonus stream alone.
     snickerdoodles();
     ToyResult krabs = serve(9101,TOY_KRABS);
-    CHECK(krabs.paid.coins == 25 && krabs.paid.xp == 11 && !krabs.paid.jelly);
+    CHECK(krabs.paid.coins == 25 && krabs.paid.xp == krabs_xp && !krabs.paid.jelly);
     // 2080 and 2080999/2081999: one purchase, then free regrowth.
     access.open[TOY_TREE] = true;
     start(10010);
@@ -216,6 +229,14 @@ static void play(void)
     CHECK(!toy_can_start(&kitchen,&day,&access,9103));
     CHECK(town_level(day.kitchen.xp).number == 8);
     access.lesson = true;
+}
+
+static void play(void)
+{
+    setup();
+    day.random = 0x9e3779b9u ^ 113; // First Brittle still at level 8; first bush yields three
+    FirstDay before = day;
+    lesson(11);
     make(9103);
     CHECK(town_level(day.kitchen.xp).number == 8);
     CHECK(!toy_stock(&kitchen,9008) && !toy_stock(&kitchen,9115) && !toy_stock(&kitchen,9107));
@@ -269,12 +290,235 @@ static void play(void)
     CHECK(!kitchen.misses && kitchen.learned == TOY_ALL && day_valid(&day));
 }
 
+// Seed 165: Bread Pudding is the only known recipe. Reproduce the review's
+// full Vanilla stack using actual jobs, then finish the book after re-entry.
+static void pudding(bool fast)
+{
+    setup();
+    day.random = 0x9e3779b9u ^ 165;
+    day.kitchen.coins = 18000;
+    lesson(6);
+    start(9103);
+    start(9115);
+    CHECK(toy_step(&kitchen,&access,toy_ticks(9103)) && collect(9103) == 1);
+    CHECK(serve(9103,3047).learned == 9104 && kitchen.serial == 100);
+    CHECK(collect(9115) == 1);
+    int slot = job_slot(OVEN,0);
+    for (int i = 0; i < 352; ++i) {
+        CHECK(day_start(&day,slot,TOAST));
+        int ticks = day.kitchen.jobs[slot].ticks/(fast ? 20 : 1);
+        day_production_step(&day,ticks,fast);
+        toy_step(&kitchen,&access,ticks);
+        CHECK(day_collect(&day,slot));
+        if (i < 349) CHECK(day_sell(&day,TOAST,1));
+    }
+    for (int i = 0; i < 255; ++i) make(9117);
+    make(9107);
+    make(9106);
+    make(9108);
+    CHECK(day.kitchen.stock[TOAST] == 3 && day.kitchen.xp == 5059 && kitchen.learned == 1);
+    start(9104);
+    start(9117);
+    CHECK(!toy_step(&kitchen,&access,1));
+    refused(TOY_CANCEL,9104);
+    CHECK(kitchen.serial == 619 && kitchen.batch[TOY_CAFE].ticks == 899);
+    CHECK(toy_stock(&kitchen,9117) == 254 && !toy_stock(&kitchen,9107) && !day.kitchen.stock[TOAST]);
+    access.left = 0;
+    reenter();
+    refused(TOY_CANCEL,9104);
+    CHECK(!toy_step(&kitchen,&access,INT64_MAX));
+    access.left = INT64_MAX;
+    CHECK(toy_step(&kitchen,&access,899));
+    refused(TOY_CANCEL,9104);
+    CHECK(collect(9117) == 1 && toy_stock(&kitchen,9117) == 255);
+    refused(TOY_CANCEL,9104);
+    make(9107);
+    CHECK(toy_step(&kitchen,&access,kitchen.batch[TOY_BAKERY].ticks) && collect(9104) == 1);
+    make(9101);
+    reenter();
+    toy_step(&kitchen,&access,86400*SIM_HZ);
+    CHECK(!serve(9101,3045).learned && !kitchen.misses);
+    for (int i = 2; i <= 29; ++i) {
+        brittle();
+        serve(9103,3047);
+        CHECK((kitchen.learned == TOY_ALL) == (i == 29));
+    }
+    CHECK(day_valid(&day) && !day_recipe(&day,APPLE) && !kitchen.batch[TOY_CAFE].did);
+}
+
 // Focused fixtures below vary a single field without replaying earlier quests.
 static void stock(int did, int amount)
 {
     const ToyRecipe *r = toy_recipe(did);
     CHECK(r && (unsigned)amount <= UINT8_MAX);
     kitchen.stock[r-toy_recipes] = amount;
+}
+
+static void supply(const ToyRecipe *r)
+{
+    for (int j = 0; j < 6 && r->needs[j].did; ++j) {
+        ToyInput need = r->needs[j];
+        if (need.did == 92) day.kitchen.stock[TOAST] = need.amount;
+        else if (need.did == 10001) day.kitchen.stock[APPLE] = need.amount;
+        else stock(need.did,need.amount);
+    }
+}
+
+enum RefundTime { BEFORE_START, RUNNING, READY, AFTER_PICKUP };
+
+// At 253/254/255, restoring all inputs plus the new unit leaves one spare
+// space, fills the stack exactly, or would overflow it by one.
+static void refund_case(const ToyRecipe *meal, const ToyRecipe *input, int initial, enum RefundTime when)
+{
+    kitchen = (ToyKitchen){.learned=TOY_ALL};
+    supply(meal);
+    stock(input->did,initial);
+    ToyKitchen before = kitchen;
+    Kitchen pantry = day.kitchen;
+    int item = input->did, dish = meal->did;
+    bool supplier_first = when == AFTER_PICKUP && initial < 255;
+    if (supplier_first) start(item);
+    start(dish);
+    if (when == BEFORE_START) {
+        done(TOY_CANCEL,dish,0);
+        if (initial == 255) {
+            CHECK(!toy_can_start(&kitchen,&day,&access,item));
+            refused(TOY_START,item);
+        } else make(item);
+    } else {
+        if (!supplier_first) start(item);
+        if (when >= READY) {
+            access.open[meal->station] = false; // Even if the meal cooks faster
+            CHECK(toy_step(&kitchen,&access,toy_ticks(item)));
+            access.open[meal->station] = true;
+        }
+        if (when == AFTER_PICKUP) CHECK(collect(item) == 1);
+        access.open[input->station] = false; // The reservation survives closure.
+        if (initial == 255) refused(TOY_CANCEL,dish);
+        else done(TOY_CANCEL,dish,0);
+        access.open[input->station] = true;
+        if (initial == 255 && when == RUNNING) {
+            done(TOY_CANCEL,item,0);
+            done(TOY_CANCEL,dish,0);
+            CHECK(day.kitchen.coins == pantry.coins);
+        } else {
+            if (when == RUNNING) CHECK(toy_step(&kitchen,&access,toy_ticks(item)));
+            if (when != AFTER_PICKUP) CHECK(collect(item) == 1);
+            if (initial == 255) {
+                refused(TOY_CANCEL,dish);
+                CHECK(toy_step(&kitchen,&access,toy_ticks(dish)) && collect(dish) == 1);
+                return;
+            }
+        }
+    }
+    if (initial < 255) ++before.stock[input-toy_recipes];
+    CHECK(!memcmp(before.stock,kitchen.stock,sizeof kitchen.stock));
+    CHECK(!memcmp(pantry.stock,day.kitchen.stock,sizeof pantry.stock));
+}
+
+static void fruit_refund(const ToyRecipe *meal, const ToyRecipe *plant)
+{
+    kitchen = (ToyKitchen){.learned=TOY_ALL};
+    int fruit = plant->did;
+    start(fruit);
+    supply(meal);
+    stock(fruit,255);
+    for (int ready = 0; ready <= 1; ++ready) {
+        if (ready) CHECK(toy_step(&kitchen,&access,toy_ticks(fruit)));
+        start(meal->did);
+        done(TOY_CANCEL,meal->did,0);
+        CHECK(toy_stock(&kitchen,fruit) == 255);
+    }
+    refused(TOY_COLLECT,fruit);
+    int yield = kitchen.fruit[plant->station-TOY_TREE];
+    stock(fruit,255-yield);
+    CHECK(collect(fruit) == yield && toy_stock(&kitchen,fruit) == 255);
+    CHECK(toy_step(&kitchen,&access,toy_ticks(fruit)));
+    refused(TOY_COLLECT,fruit);
+
+    // Harvest first instead. Only the collected fruit counts against a
+    // refund, even though a new crop is already growing on this plant.
+    for (int total = 254; total <= 256; ++total) {
+        yield = kitchen.fruit[plant->station-TOY_TREE];
+        stock(fruit,total-yield);
+        start(meal->did);
+        CHECK(collect(fruit) == yield);
+        if (total > 255) {
+            refused(TOY_CANCEL,meal->did);
+            CHECK(toy_step(&kitchen,&access,toy_ticks(meal->did)) && collect(meal->did) == 1);
+        } else {
+            done(TOY_CANCEL,meal->did,0);
+            CHECK(toy_stock(&kitchen,fruit) == total);
+        }
+        CHECK(toy_step(&kitchen,&access,kitchen.batch[plant->station].ticks));
+    }
+}
+
+static void cross_station(void)
+{
+    setup();
+    day.kitchen.xp = 7975;
+    day.kitchen.coins = 50000;
+    open_juice();
+    access.lesson = true;
+    int ingredients = 0, fruit = 0;
+    for (int i = 0; i < TOY_PRODUCTS; ++i) {
+        const ToyRecipe *meal = &toy_recipes[i];
+        for (int j = 0; j < 6 && meal->needs[j].did; ++j) {
+            const ToyRecipe *input = toy_recipe(meal->needs[j].did);
+            if (!input || input->station == meal->station) continue;
+            if (input->station >= TOY_TREE) {
+                fruit_refund(meal,input);
+                ++fruit;
+                continue;
+            }
+            for (int n = 253; n <= 255; ++n)
+                for (int when = BEFORE_START; when <= AFTER_PICKUP; ++when)
+                    refund_case(meal,input,n,when);
+            ++ingredients;
+        }
+    }
+    CHECK(ingredients == 31 && fruit == 4 && day_valid(&day));
+}
+
+// Two dishes share Sugar. Only the first refund fits alongside the paid
+// Sugar batch. Another paid batch at that same station reserves its own DID.
+static void stacked(void)
+{
+    setup();
+    day.kitchen.xp = 7975;
+    day.kitchen.coins = 18000;
+    open_juice();
+    access.lesson = true;
+    kitchen.learned = TOY_ALL >> 1;
+    kitchen.misses = 2;
+    supply(toy_recipe(9121));
+    supply(toy_recipe(9123));
+    stock(9107,255);
+    stock(9108,2);
+    stock(9117,255);
+    stock(9106,254);
+    stock(9103,2);
+    access.unit = TOY_FRAN;
+    access.wish = 9103;
+    day.kitchen.coins = INT_MAX-82;
+    CHECK(act(TOY_SERVE,9103,TOY_FRAN).status == TOY_OWED && kitchen.owed_recipe == 9127);
+    ToyKitchen owed = kitchen;
+    start(9121);
+    start(9123);
+    start(9107);
+    start(9106);
+    done(TOY_CANCEL,9123,0);
+    CHECK(toy_stock(&kitchen,9107) == 254);
+    refused(TOY_CANCEL,9121);
+    done(TOY_CANCEL,9107,0);
+    start(9114);
+    done(TOY_CANCEL,9121,0);
+    CHECK(!memcmp(owed.stock,kitchen.stock,sizeof kitchen.stock));
+    CHECK(kitchen.owed_bonus == owed.owed_bonus && kitchen.random == owed.random);
+    CHECK(serve(9103,TOY_FRAN).learned == 9127 && kitchen.random == owed.random);
+    CHECK(toy_step(&kitchen,&access,toy_ticks(9106)));
+    CHECK(collect(9106) == 1 && collect(9114) == 1 && toy_stock(&kitchen,9106) == 255);
 }
 
 static void clocks(void)
@@ -651,12 +895,7 @@ static void all_recipes(void)
         CHECK(toy_recipe(r->did) == r && toy_ticks(r->did) > 0 && toy_ticks(r->did) <= UINT16_MAX);
         if (r->station >= TOY_TREE) continue;
         kitchen = (ToyKitchen){0};
-        for (int j = 0; j < 6 && r->needs[j].did; ++j) {
-            ToyInput need = r->needs[j];
-            if (need.did == 92) day.kitchen.stock[TOAST] = need.amount;
-            else if (need.did == 10001) day.kitchen.stock[APPLE] = need.amount;
-            else stock(need.did,need.amount);
-        }
+        supply(r);
         bool discovery = r->did == 9104 || r->did == 9105 || r->did >= 9119;
         CHECK(toy_can_start(&kitchen,&day,&access,r->did) == !discovery);
         if (discovery) kitchen.learned = TOY_ALL;
@@ -678,6 +917,20 @@ static void all_recipes(void)
 static void invalid(void)
 {
     setup();
+    // Unsupported snapshots from before output reservations. Never advance
+    // or repair one in place, even if the supplier is still running.
+    for (int ticks = 0; ticks <= 1; ++ticks) {
+        kitchen.batch[TOY_CAFE] = (ToyBatch){9117,ticks};
+        stock(9117,255);
+        CHECK(!toy_valid(&kitchen) && !toy_can_start(&kitchen,&day,&access,9106));
+        refused(TOY_COLLECT,9117);
+        refused(TOY_CANCEL,9117);
+        CHECK(!toy_step(&kitchen,&access,1) && access.left == INT64_MAX);
+        CHECK(kitchen.batch[TOY_CAFE].ticks == ticks);
+        stock(9117,254);
+        CHECK(toy_valid(&kitchen));
+    }
+    kitchen = (ToyKitchen){0};
     CHECK(!toy_valid(NULL));
     CHECK(!toy_valid(&(ToyKitchen){.learned=TOY_ALL+1}));
     CHECK(!toy_valid(&(ToyKitchen){.learned=TOY_ALL,.misses=1}));
@@ -711,9 +964,13 @@ static void invalid(void)
 int main(void)
 {
     play();
+    pudding(false);
+    pudding(true);
     clocks();
     harvests();
     cancellations();
+    cross_station();
+    stacked();
     counters();
     blocked();
     bonus_table();
