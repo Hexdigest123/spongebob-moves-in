@@ -106,7 +106,7 @@ static bool doorstep(const Game *g, Cell c, Vector2 p)
 static bool clear(const Game *g, Cell c, const ActiveSite *sites, int n, const Rectangle *lanes, int used)
 {
     if (!town_land(g,c) || town_at(&g->town,footprints,c) >= 0 ||
-        city_at(g->city,c) || city_obstacle(g->city,c) ||
+        city_at(g->city,c) || city_obstacle(g->city,c) || day_find_at(&g->day,c) >= 0 ||
         day_clearing(&g->day,c,0) >= 0 || day_clearing(&g->day,c,1) >= 0) return false;
     Vector2 p = project(c.x,c.y);
     for (int i = 0; i < n; ++i) {
@@ -116,9 +116,6 @@ static bool clear(const Game *g, Cell c, const ActiveSite *sites, int n, const R
         Vector2 door = building_door(sites[i].object,sites[i].facing);
         if (close_to(p,project(door.x,door.y),76,95)) return false;
     }
-    const Walker *pat = &g->walkers[PATRICK];
-    if (g->day.builder && pat->build_site &&
-        close_to(p,project(pat->build_mark.x,pat->build_mark.y),92,90)) return false;
     // Leave room for Stan and the swinging hammer. Use his fixed post so
     // the worker doesn't change sides as Stan walks up to the shooter.
     const Winter *w = &g->winter;
@@ -126,6 +123,23 @@ static bool clear(const Game *g, Cell c, const ActiveSite *sites, int n, const R
     for (int i = 0; i < used; ++i)
         if (CheckCollisionPointRec(p,lanes[i])) return false;
     return !doorstep(g,c,p);
+}
+
+// Patrick aims for the outer corner and its neighbors (stage_builder).
+// Allow two extra grid steps around his seat at either site, even before
+// dispatch. Don't follow the pedestrians that can affect his final choice.
+static int seat_cost(const ActiveSite *sites, int n, Vector2 p)
+{
+    int cost = 0;
+    for (int i = 0; i < n; ++i) {
+        ActiveSite s = sites[i];
+        if (civilian_house_kind(s.object.kind)) continue;
+        bool rear = s.facing & 2;
+        Vector2 corner = project(s.object.x+(rear ? -1 : s.size.w),s.object.y+(rear ? -1 : s.size.h));
+        if (close_to(p,corner,92+32,90+16)) return 240;
+        if (close_to(p,corner,92+64,90+32)) cost = 40;
+    }
+    return cost;
 }
 
 static bool obscured(const Game *g, Vector2 p)
@@ -153,6 +167,7 @@ static bool stage(const Game *g, const ActiveSite *sites, int n, int index,
     float best = INFINITY;
     Cell mark = {0}, from = {0};
     bool left = false;
+    bool help = day_present(&g->day,PATRICK);
     int side = s.facing == 1 || s.facing == 2 ? 1 : -1;
     for (int y = -3; y < s.size.h+4; ++y) {
         for (int x = -3; x < s.size.w+4; ++x) {
@@ -163,6 +178,8 @@ static bool stage(const Game *g, const ActiveSite *sites, int n, int index,
             float cost = fabsf(dx)-96 + fabsf(dy-20) + (side*dx < 0 ? 20 : 0);
             // A corner parcel can leave only the uphill side on owned sand.
             if (dy < 0) cost += 96;
+            int risk = help ? seat_cost(sites,n,p) : 0;
+            cost += risk;
             if (cost >= best || !clear(g,c,sites,n,lanes,used)) continue;
             bool paved = town_inside(c) ? g->town.paths[c.y][c.x] : city_paved(g->city,c);
             if (paved) cost += 12;
@@ -170,8 +187,8 @@ static bool stage(const Game *g, const ActiveSite *sites, int n, int index,
             Cell back = {c.x-(dx < 0),c.y-(dx > 0)};
             Cell front = {c.x+(dx > 0),c.y+(dx < 0)};
             Cell start = c;
-            if (clear(g,back,sites,n,lanes,used)) start = back;
-            else if (clear(g,front,sites,n,lanes,used)) start = front;
+            if (clear(g,back,sites,n,lanes,used) && (!help || seat_cost(sites,n,project(back.x,back.y)) <= risk)) start = back;
+            else if (clear(g,front,sites,n,lanes,used) && (!help || seat_cost(sites,n,project(front.x,front.y)) <= risk)) start = front;
             else cost += 24;
             if (cost >= best) continue;
             best = cost;
@@ -200,8 +217,17 @@ int site_poses(const Game *g, SitePose out[TOWN_WORK_LIMIT])
 {
     ActiveSite sites[TOWN_WORK_LIMIT];
     Rectangle lanes[TOWN_WORK_LIMIT];
-    int n = active_sites(g,sites), count = 0;
-    for (int i = 0; i < n; ++i)
-        if (!sites[i].moving && stage(g,sites,n,i,lanes,count,&out[count])) ++count;
+    int n = active_sites(g,sites), used = 0, count = 0;
+    for (int i = 0; i < n; ++i) {
+        if (sites[i].moving || !stage(g,sites,n,i,lanes,used,&out[count])) continue;
+        ++used;
+        // A blocked corner can force Patrick farther out. Yield the space
+        // without swapping sides or releasing this lane to the other worker.
+        const Walker *pat = &g->walkers[PATRICK];
+        Vector2 p = out[count].position;
+        if (g->day.builder && pat->build_site &&
+            close_to(project(p.x,p.y),project(pat->build_mark.x,pat->build_mark.y),92,90)) continue;
+        ++count;
+    }
     return count;
 }
