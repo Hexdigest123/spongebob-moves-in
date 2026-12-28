@@ -93,6 +93,11 @@ void dialogue_speech(const Ui *ui, const StoryLine *line)
             break;
         default: return;
         }
+    } else if (who == SPONGEBOB && line->portrait == PORTRAIT_SACRED_TEXT) {
+        // Keep the book and raised hand above the name plank, in any outfit.
+        portrait = art->ui[UI_SACRED_TEXT];
+        bounds = (Rectangle){98,459,144,180};
+        name = resident_names[who];
     } else {
         portrait = line->face == FACE_NORMAL ? art->people[who] : art->expressions[who][line->face-1];
         // Restore the full figure proportions used in the task journal.

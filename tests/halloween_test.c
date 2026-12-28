@@ -1127,10 +1127,29 @@ int main(void)
         CHECK(key >= 0 && key < H_REWARDS && halloween_rewards[key].count > previous);
         previous = halloween_rewards[key].count;
     }
-    int lines = 0;
-    for (int did = 2000; did <= 2063; ++did)
-        for (int i = 0; halloween_line(did,i); ++i) ++lines;
-    CHECK(lines == 77 && !halloween_line(1999,0) && !halloween_line(2064,0));
+    // Dialogs.csv: DID and zero-based line within that conversation.
+    static const int sacred[11][2] = {
+        {2002,1}, {2004,0}, {2004,2}, {2005,0}, {2006,1}, {2008,0},
+        {2008,1}, {2010,0}, {2010,2}, {2010,4}, {2012,0}
+    };
+    int lines = 0, books = 0;
+    for (int did = 2000; did <= 2063; ++did) {
+        const StoryLine *line;
+        for (int i = 0; (line = halloween_line(did,i)); ++i) {
+            if (line->portrait == PORTRAIT_SACRED_TEXT) {
+                CHECK(books < 11 && did == sacred[books][0] && i == sacred[books][1]);
+                CHECK(line->who == SPONGEBOB && line->face == FACE_NORMAL);
+                ++books;
+            } else CHECK(line->portrait == PORTRAIT_DEFAULT);
+            ++lines;
+        }
+    }
+    CHECK(lines == 77 && books == 11 && !halloween_line(1999,0) && !halloween_line(2064,0));
+    for (int scene = 0; scene < TALK_COUNT; ++scene) {
+        const StoryLine *line;
+        for (int i = 0; (line = story_line(scene,i)); ++i)
+            CHECK(line->portrait == PORTRAIT_DEFAULT);
+    }
     CHECK(strstr(halloween_line(2000,0)->text,"clean shaven") && halloween_line(2014,0));
     CHECK(halloween_line(2044,0)->who == SLASHER_SPEAKER && halloween_line(2058,0)->who == ANGLER_SPEAKER);
     CHECK(!halloween_poltergeist(NULL) && !halloween_start(NULL,H_CART));

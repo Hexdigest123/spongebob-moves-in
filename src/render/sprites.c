@@ -74,6 +74,7 @@ static const char *const ui_paths[UI_COUNT] = {
     [UI_ANGLER] = "characters/angler-fish/obb/portraits/Portrait_AnglerFish.png",
     [UI_SLASHER] = "characters/slasher-mcgee/obb/portraits/PortraitSlasherMcGee.png",
     [UI_RUSTY_ON_RYE] = "shared/frames/debrisdeco/RustyOnRye.png",
+    [UI_SACRED_TEXT] = "characters/spongebob/obb/portraits/Portrait_SpongeBob_SacredText.png",
     [UI_TIMER] = "shared/frames/SpongebobUI/TimerIcon.png",
     [UI_INVENTORY] = "desktop/hud-pantry.png",
     [UI_WISH] = "shared/frames/SpongebobUI/wish_cloud.png",

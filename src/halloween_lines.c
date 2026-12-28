@@ -5,6 +5,8 @@
 
 #include <stddef.h>
 
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wmissing-field-initializers" // Omitted portraits use PORTRAIT_DEFAULT.
 static const StoryLine lines[64][6] = {
     [2000-2000] = {
         {KRABS, FACE_ANNOYED, "SpongeBob! Help this old fella and be quick about it! He was clean shaven when he first came in here!"},
@@ -16,35 +18,35 @@ static const StoryLine lines[64][6] = {
     },
     [2002-2000] = {
         {FORTUNE_TENT_SPEAKER, FACE_NORMAL, "Did I hear you need to speak with the unliving? That may be something I can help you with. Fetch me these items and then we may begin!"},
-        {SPONGEBOB, FACE_NORMAL, "Hmmm. We need to go shopping at the Barg' N-Mart for these ingredients..."},
+        {SPONGEBOB, FACE_NORMAL, "Hmmm. We need to go shopping at the Barg' N-Mart for these ingredients...", PORTRAIT_SACRED_TEXT},
     },
     [2004-2000] = {
-        {SPONGEBOB, FACE_NORMAL, "Hey, um, are you a psychic?"},
+        {SPONGEBOB, FACE_NORMAL, "Hey, um, are you a psychic?", PORTRAIT_SACRED_TEXT},
         {FORTUNE_TENT_SPEAKER, FACE_HAPPY, "Yes, I am. And you are SpongeBob SquarePants, no?"},
-        {SPONGEBOB, FACE_NORMAL, "Whoa! Did your crystal ball tell you that?"},
+        {SPONGEBOB, FACE_NORMAL, "Whoa! Did your crystal ball tell you that?", PORTRAIT_SACRED_TEXT},
         {FORTUNE_TENT_SPEAKER, FACE_NORMAL, "No, it's on your name tag. Now hurry with those ingredients, there is a full moon tonight!"},
     },
     [2005-2000] = {
-        {SPONGEBOB, FACE_NORMAL, "Ahh, the Barg' N-Mart, Bikini Bottom's most wonderful megastore."},
+        {SPONGEBOB, FACE_NORMAL, "Ahh, the Barg' N-Mart, Bikini Bottom's most wonderful megastore.", PORTRAIT_SACRED_TEXT},
     },
     [2006-2000] = {
         {FORTUNE_TENT_SPEAKER, FACE_HAPPY, "Now we are ready to begin the Séance! Mix those ingredients together to make the summoning salve!"},
-        {SPONGEBOB, FACE_NORMAL, "Mustard? Who would've thought this simple condiment could be such a strong metaphysical conductor!"},
+        {SPONGEBOB, FACE_NORMAL, "Mustard? Who would've thought this simple condiment could be such a strong metaphysical conductor!", PORTRAIT_SACRED_TEXT},
     },
     [2008-2000] = {
-        {SPONGEBOB, FACE_NORMAL, "As consort to the spirit world, I now commence this séance."},
-        {SPONGEBOB, FACE_NORMAL, "By the power of this sacred text-and yellow mustard-I hereby summon the spirit of Rusty's Rib Eye!"},
+        {SPONGEBOB, FACE_NORMAL, "As consort to the spirit world, I now commence this séance.", PORTRAIT_SACRED_TEXT},
+        {SPONGEBOB, FACE_NORMAL, "By the power of this sacred text-and yellow mustard-I hereby summon the spirit of Rusty's Rib Eye!", PORTRAIT_SACRED_TEXT},
     },
     [2010-2000] = {
-        {SPONGEBOB, FACE_NORMAL, "Hey! I didn't summon you guys!"},
+        {SPONGEBOB, FACE_NORMAL, "Hey! I didn't summon you guys!", PORTRAIT_SACRED_TEXT},
         {CASPER_SPEAKER, FACE_ANNOYED, "No, summoning Rusty's Rib Eye did. With that, you've conjured up some spirited appetites!"},
-        {SPONGEBOB, FACE_NORMAL, "You must be Rusty Rickets! How about spilling the beans on the old Rusty on Rye Recipe."},
+        {SPONGEBOB, FACE_NORMAL, "You must be Rusty Rickets! How about spilling the beans on the old Rusty on Rye Recipe.", PORTRAIT_SACRED_TEXT},
         {RUSTY_SPEAKER, FACE_NORMAL, "Flip flip flip! Fa la la!"},
-        {SPONGEBOB, FACE_NORMAL, "Well that was just...gibberish. How about showing me how to make one."},
+        {SPONGEBOB, FACE_NORMAL, "Well that was just...gibberish. How about showing me how to make one.", PORTRAIT_SACRED_TEXT},
         {RYE_SPEAKER, FACE_NORMAL, "Driftwood, Shellac and Spackle? That certainly sounds...industrial. Hey, I know where to get those items!"},
     },
     [2012-2000] = {
-        {SPONGEBOB, FACE_NORMAL, "Alright, let's make this bad boy!"},
+        {SPONGEBOB, FACE_NORMAL, "Alright, let's make this bad boy!", PORTRAIT_SACRED_TEXT},
     },
     [2014-2000] = {
         {CASPER_SPEAKER, FACE_ANNOYED, "That Rusty on Rye you made for Old Man Jenkins smelled absolutely grotesque!! You must make me one at once!"},
@@ -148,6 +150,7 @@ static const StoryLine lines[64][6] = {
         {JENKINS_SPEAKER, FACE_HAPPY, "That there's the best dang sandwich I've ever tasted! Great job, there little yellow fella!"},
     }
 };
+#pragma GCC diagnostic pop
 
 const StoryLine *halloween_line(int did, int index)
 {

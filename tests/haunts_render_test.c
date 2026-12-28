@@ -8,6 +8,7 @@
  * No audio device and no save files. Without a display only the checks that need
  * no window run, and CTest reports the test as skipped. */
 #include "core/city_internal.h"
+#include "core/outfits.h"
 #include "core/streets.h"
 #include "editor.h"
 #include "render/civilian.h"
@@ -1138,16 +1139,51 @@ static Image cast_sheet(void)
 }
 
 static const StoryLine *sample;
-static void draw_speaker(void)
+static void speech(void)
 {
-    draw_world();
     Ui ui = {.game=&game,.art=&art,.draw=true};
     ui_panel(&ui,(Rectangle){64,490,1152,212});
     dialogue_speech(&ui,sample);
 }
 
+static void draw_speaker(void)
+{
+    draw_world();
+    speech();
+}
+
+static void sacred_text(void)
+{
+    CHECK(art.ui[UI_SACRED_TEXT].width == 128 && art.ui[UI_SACRED_TEXT].height == 256);
+    CHECK(art.ui[UI_SACRED_TEXT].id != art.people[SPONGEBOB].id);
+    stage();
+    sample = halloween_line(2008,1);
+    Image book = shot_on(speech,BLACK);
+    CHECK(outfit_earn(&game.day,OUTFIT_SKELETON) && outfit_wear(&game.day,SPONGEBOB,OUTFIT_SKELETON));
+    Image dressed = shot_on(speech,BLACK);
+    CHECK(!compare(book,dressed,0).most && outfit_worn(&game.day,SPONGEBOB) == OUTFIT_SKELETON);
+    UnloadImage(dressed);
+    // Substitute the normal texture in just the book slot. Ordinary lines
+    // must be pixel-identical and the summoning must change.
+    sample = halloween_line(2026,1);
+    Image normal = shot_on(speech,BLACK);
+    Texture2D saved = art.ui[UI_SACRED_TEXT];
+    art.ui[UI_SACRED_TEXT] = art.people[SPONGEBOB];
+    Image again = shot_on(speech,BLACK);
+    CHECK(!compare(normal,again,0).most);
+    sample = halloween_line(2008,1);
+    Image plain = shot_on(speech,BLACK);
+    CHECK(compare(book,plain,20).over > 5000);
+    art.ui[UI_SACRED_TEXT] = saved;
+    UnloadImage(plain);
+    UnloadImage(again);
+    UnloadImage(normal);
+    UnloadImage(book);
+}
+
 static void guest_street(const char *folder)
 {
+    sacred_text();
     CHECK(art.ui[UI_FORTUNE_TELLER].width == 169 && art.ui[UI_FORTUNE_TELLER].height == 193);
     CHECK(art.ui[UI_KAREN].id != art.ui[UI_FORTUNE_TELLER].id);
     CHECK(art.cast->haunt_sheet.texture.width == 1584 && art.cast->haunt_sheet.texture.height == 1296);

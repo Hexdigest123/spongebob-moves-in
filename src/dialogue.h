@@ -10,7 +10,9 @@ enum { TALK_INTRO, TALK_PINEAPPLE, TALK_COOK, TALK_DAVE, TALK_LUNCH,
 enum { KAREN_SPEAKER = RESIDENT_COUNT,
        JENKINS_SPEAKER, FORTUNE_TENT_SPEAKER, RUSTY_SPEAKER, CASPER_SPEAKER,
        RYE_SPEAKER, SLASHER_SPEAKER, ANGLER_SPEAKER };
-typedef struct { int who, face; const char *text; } StoryLine;
+// A scripted portrait takes precedence over the wardrobe on this line only.
+typedef enum { PORTRAIT_DEFAULT, PORTRAIT_SACRED_TEXT } StoryPortrait;
+typedef struct { int who, face; const char *text; StoryPortrait portrait; } StoryLine;
 const StoryLine *story_line(int scene, int index);
 // Source dialogue IDs. The event scheduler will use these separately from
 // the saved newcomer scenes. The Fortune Teller speaks through her tent.

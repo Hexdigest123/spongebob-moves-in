@@ -2,6 +2,8 @@
 
 #include <stddef.h>
 
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wmissing-field-initializers" // Omitted portraits use PORTRAIT_DEFAULT.
 // Dialogue sequence numbers, Dialogs.csv IDs and English Sheet1 text.
 static const StoryLine scenes[TALK_COUNT][6] = {
     [TALK_INTRO] = { // 40000: 793
@@ -77,6 +79,7 @@ static const StoryLine scenes[TALK_COUNT][6] = {
         {SQUIDWARD, FACE_NORMAL, "Oh, yeah? I know something I can do better than you!"},
     },
 };
+#pragma GCC diagnostic pop
 _Static_assert(TALK_COUNT-TALK_BILL == NEWCOMERS, "Give each newcomer a conversation");
 
 const StoryLine *story_line(int scene, int index) {
