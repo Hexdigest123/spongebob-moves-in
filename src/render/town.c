@@ -953,7 +953,10 @@ static bool hovering(const Game *g) { return g->panel == NO_PANEL && g->tool == 
 
 static bool hover_actor(const Game *g, const Art *art, int who, Rectangle box)
 {
-    return hovering(g) && street_hit(g,art,who,box,g->pointer,0);
+    // Use the same winner that lights up the address or civilian. Keep
+    // street_hit geometric: pick_address itself tests walkers with it.
+    return hovering(g) && !(g->house_hover && snow_busy(g,who)) &&
+           street_hit(g,art,who,box,g->pointer,0);
 }
 
 static void resident_shadow(const Game *g, int who, Rectangle box, Vector2 ground, float opacity)
@@ -1808,12 +1811,16 @@ bool home_sprite_hit(const Game *g, const Art *art, HomeSprite s, Vector2 point)
     return mask_hit(object_mask(g,art,home_sprite_object(s),facing),s.box,point,facing & 1);
 }
 
+static bool pick_point(Vector2 point)
+{
+    // The out-of-window pointer sentinel is in screen space. Its namesake
+    // in world space is a normal tile, including when a shop spans (0,0).
+    return isfinite(point.x) && isfinite(point.y) && !(point.x == -1 && point.y == -1);
+}
+
 static int pick_lot(const Game *game, const Art *art, Vector2 point, int64_t *depth)
 {
     *depth = INT64_MIN; // The school course is on the ground behind every sprite.
-    // The out-of-window pointer sentinel is in screen space. Its namesake
-    // in world space is a normal tile, including when a shop spans (0,0).
-    if (!isfinite(point.x) || !isfinite(point.y) || (point.x == -1 && point.y == -1)) return -1;
     SceneryHit crate;
     if (pick_clutter(game,art,point,&crate)) *depth = clutter_depth(crate);
     static DepthKey order[MAX_OBJECTS];
@@ -1881,17 +1888,26 @@ static CityId pick_address(const Game *g, const Art *art, Vector2 point, int64_t
 CityId pick_house(const Game *g, const Art *art, Vector2 point, bool *fish)
 {
     if (fish) *fish = false;
-    if (!has_city_sprites(g) || !isfinite(point.x) || !isfinite(point.y) ||
-        (point.x == -1 && point.y == -1)) return 0;
+    if (!has_city_sprites(g) || !pick_point(point)) return 0;
     int64_t depth;
     pick_lot(g,art,point,&depth);
     return pick_address(g,art,point,depth,fish);
 }
 
-int pick_object(const Game *g, const Art *art, Vector2 point)
+int pick_object_or_house(const Game *g, const Art *art, Vector2 point, CityId *house)
 {
+    if (house) *house = 0;
+    if (!pick_point(point)) return -1;
     int64_t depth;
     int i = pick_lot(g,art,point,&depth);
-    if (i >= 0 && has_city_sprites(g) && pick_address(g,art,point,depth,NULL)) return -1;
-    return i;
+    // An address can cover a walker even where there's no Story lot.
+    if ((i < 0 && !house) || !has_city_sprites(g)) return i;
+    CityId id = pick_address(g,art,point,depth,NULL);
+    if (house) *house = id;
+    return id ? -1 : i;
+}
+
+int pick_object(const Game *g, const Art *art, Vector2 point)
+{
+    return pick_object_or_house(g,art,point,NULL);
 }

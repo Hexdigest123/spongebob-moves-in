@@ -269,15 +269,16 @@ Rectangle wish_box(const Game *g, int who)
     return (Rectangle){b.x+b.width/2-43,resident_shape(g,who,b).y-65,86,60};
 }
 
-static bool visible_body(const Ui *ui, Rectangle b)
+static bool visible_body(const Ui *ui, Rectangle b, bool throwing)
 {
     const Game *g = ui->game;
     // The projected foot is the depth key for both render and input.
     SceneryHit crate;
     if (pick_clutter(g,ui->art,g->pointer,&crate) &&
         cell_screen(g->camera,crate.cell.x,crate.cell.y).y >= b.y+b.height) return false;
-    int hit = pick_object(g,ui->art,g->pointer);
-    if (hit < 0) return true;
+    CityId house = 0;
+    int hit = pick_object_or_house(g,ui->art,g->pointer,throwing ? &house : NULL);
+    if (hit < 0) return !house;
     Object o = g->town.objects[hit];
     Footprint f = town_footprint(&g->town,footprints,hit);
     return cell_screen(g->camera,o.x+(f.w-1)/2.f,o.y+(f.h-1)/2.f).y < b.y+b.height;
@@ -464,7 +465,7 @@ void wish_markers(Ui *ui)
                         resident_hit(g,i,b,g->pointer,margin);
         }
         if (over_body && !(carrying && snow_assigned(g,i)) && b.y+b.height >= depth &&
-            (shore || resident_foreground(g,i) || visible_body(ui,b))) {
+            (shore || resident_foreground(g,i) || visible_body(ui,b,throwing))) {
             body = i;
             depth = b.y+b.height;
         }
@@ -529,12 +530,12 @@ void wish_markers(Ui *ui)
     if (!carrying && heart >= 0) ui->act = (Action){ACT_GIFT_FIND,heart};
     if (!shore && g->gary.visible && !carrying && cloud < 0) {
         Rectangle pet = gary_box(g);
-        if (pet.y+pet.height >= depth && ui_hover(ui,pet) && (g->gary.transfer || visible_body(ui,pet)))
+        if (pet.y+pet.height >= depth && ui_hover(ui,pet) && (g->gary.transfer || visible_body(ui,pet,false)))
             ui->act = (Action){ACT_GARY,0};
     }
     if (!shore && g->winter.visitor && !g->winter.leaving && !carrying && cloud < 0) {
         Rectangle stan = stan_box(g);
-        if (stan.y+stan.height >= depth && ui_hover(ui,stan) && visible_body(ui,stan))
+        if (stan.y+stan.height >= depth && ui_hover(ui,stan) && visible_body(ui,stan,false))
             ui->act = (Action){ACT_STAN,0};
     }
     if (!shore) civilian_markers(ui,closest_meal);

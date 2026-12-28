@@ -1,11 +1,14 @@
 /* HEX-790. Drive the real menus, input, saves, calendar and street in the same
  * neighborhood as snow_walk_test. Only the long waits between shots are cut. */
+#include "core/city_internal.h"
 #include "core/elapsed.h"
+#include "core/level.h"
 #include "core/outfits.h"
 #include "core/prizes.h"
 #include "dialogue.h"
 #include "editor.h"
 #include "render/boardwalk.h"
+#include "render/civilian.h"
 #include "ui/widgets.h"
 
 #include <limits.h>
@@ -400,9 +403,7 @@ static void through_story(const FirstDay *stages)
     CHECK(day->snow.fight_pause == ACTIVITY_COOLDOWN_TICKS);
 }
 
-// At this mark the Chum Bucket is behind both the leap and the empty space
-// underneath. Sample the actor alone, then look for the hover outline in town.
-static void check_leap_pixels(Vector2 at, bool body)
+static int leap_alpha(Vector2 at)
 {
     pose_actors(&game,&art);
     RenderTexture2D target = LoadRenderTexture(VIEW_W,VIEW_H);
@@ -414,8 +415,11 @@ static void check_leap_pixels(Vector2 at, bool body)
     int alpha = GetImageColor(solo,at.x,VIEW_H-1-at.y).a;
     UnloadImage(solo);
     UnloadRenderTexture(target);
-    CHECK(body ? alpha > 200 : !alpha);
+    return alpha;
+}
 
+static int leap_gold(Vector2 at)
+{
     game.pointer = at;
     BeginDrawing();
     ClearBackground(BLACK);
@@ -424,12 +428,22 @@ static void check_leap_pixels(Vector2 at, bool body)
     Image town = LoadImageFromScreen();
     EndDrawing();
     int gold = 0;
-    for (int y = 230; y < 285; ++y)
-        for (int x = 605; x < 670; ++x) {
+    for (int y = 180; y < 375; ++y)
+        for (int x = 550; x < 720; ++x) {
             Color c = GetImageColor(town,x,y);
             if (c.r > 240 && c.g > 190 && c.g < 220 && c.b < 100) ++gold;
         }
     UnloadImage(town);
+    return gold;
+}
+
+// At this mark the Chum Bucket is behind both the leap and the empty space
+// underneath. Sample the actor alone, then look for the hover outline in town.
+static void check_leap_pixels(Vector2 at, bool body)
+{
+    int alpha = leap_alpha(at);
+    CHECK(body ? alpha > 200 : !alpha);
+    int gold = leap_gold(at);
     CHECK(body ? gold > 50 : gold < 10);
     Action hit = menus(&game,&art,false);
     CHECK(body ? hit.type == ACT_RESIDENT && hit.value == PLANKTON : hit.type == ACT_NONE);
@@ -475,6 +489,106 @@ static void airborne_clicks(FirstDay initial)
                         game.activity_open && strstr(game.message,"busy with Snow Wars"));
         else CHECK(game.panel == PRODUCTION_PANEL && game.station == CHUM_GRILL);
     }
+}
+
+// Unlock housing in the 3818 neighborhood, then put the fight on signed
+// land so the only things competing at the leap are the two real sprites.
+static CityId tower_street(FirstDay initial, Cell tower)
+{
+    season_told(&initial);
+    initial.kitchen.xp = passport_xp(PASSPORT_LAST);
+    initial.kitchen.coins = 500000;
+    start_town(initial);
+    const Object sites[] = {
+        {BOATING_SCHOOL,0,0},{PUFF_HOME,6,0},{MUSEUM,9,0},{JUDY_HOME,14,0},{HARRY_HOME,16,0},
+        {POLICE_STATION,18,0},{GOO_SIGN,21,0},{ANCHOR_HOME,22,0},{CINEMA,24,0},{JAIL,27,0}
+    };
+    for (size_t i = 0; i < sizeof sites/sizeof *sites; ++i) CHECK(day_build(day,&game.town,sites[i]));
+    day->larry_met = 1;
+    CHECK(day_build(day,&game.town,(Object){GYM,31,0}));
+    CHECK(day_welcome_gene(day) && day_welcome_neptune(day) && passport_claim(day,PASSPORT_LAST,NULL));
+    CHECK(city_sync_story(game.city,&game.town));
+    for (int x = -1; x >= -2; --x)
+        for (int y = 1; y <= 2; ++y) {
+            CityQuote quote;
+            CHECK(city_quote(game.city,(Cell){x,y},&quote) && city_purchase(game.city,quote));
+        }
+    for (int x = -18; x < 0; ++x)
+        for (int y = 9; y < 27; ++y) {
+            Cell c = {x,y};
+            if (city_obstacle(game.city,c)) CHECK(city_clear(game.city,c,0));
+        }
+    day->outer_cleared = true;
+    CHECK(city_house_buy(game.city,&game.town,(Cell){-17,10},0));
+    CityId id = city_house_buy(game.city,&game.town,tower,0);
+    CHECK(id && city_house_kind(id) == CIVILIAN_TOWER);
+    city_houses_away(game.city,HOUSE_BUILD,false);
+    CHECK(day_move(day,&game.town,day_lot_index(day,PINEAPPLE_LOT),(Cell){-9,17}));
+    CHECK(story_layout_changed(&game,PINEAPPLE));
+    save_and_reload();
+    CHECK(city_occupied_homes(game.city) == 2 && art_sync_civilians(&art,game.city,false));
+    send(6);
+    if (game.panel == SNOW_PANEL) press(KEY_ESCAPE);
+    live(134);
+    Vector2 p = game.walkers[PLANKTON].position;
+    CHECK(p.x == -11 && p.y == 21 && game.snowballs.throwers[PLANKTON].frame == 36);
+    game.camera = (TownCamera){project(p.x,p.y),ZOOM_MAX};
+    game.camera.center.y -= 40;
+    return id;
+}
+
+static void city_clicks(FirstDay initial)
+{
+    enum { ROOF, BEHIND, GAP, FOLLOW, WALK, FAR };
+    for (int test = ROOF; test <= FAR; ++test) {
+        bool person = test >= FOLLOW;
+        bool address = test != BEHIND && test != FAR;
+        Cell tower = person ? (Cell){-17,14} : test == ROOF ? (Cell){-10,22} : (Cell){-13,19};
+        CityId id = tower_street(initial,tower);
+        Vector2 at = {640,test == GAP ? 364 : 280};
+        if (person) {
+            // Same overlap with and without Follow; also try one step in front.
+            if (test == WALK) live(5);
+            CityHome *h = &game.city->homes[1];
+            h->phase = HOUSE_STROLL;
+            h->cell = h->next = test == WALK ? (Cell){-11,21} : (Cell){-12,20};
+            h->elapsed = test == WALK;
+            h->rest = test == WALK ? 0 : 10;
+            if (test == WALK) ++h->next.x;
+            if (test == FOLLOW) game.house_follow = id;
+            CHECK(city_houses_valid(game.city,&game.town));
+            at.y = test == WALK ? 318 : 286;
+        }
+        int alpha = leap_alpha(at);
+        CHECK(test == GAP ? alpha == 0 : alpha > 200);
+        CHECK(pick_house(&game,&art,at,NULL) == (address ? id : 0));
+        frame(at,UP);
+        CHECK(game.house_hover == (address ? id : 0) && game.fish_hover == (address && person));
+        // Keep the address highlight fixed while isolating the actor outline.
+        int idle = leap_gold((Vector2){-1,-1});
+        int hover = leap_gold(at);
+        CHECK(address ? hover == idle : hover > idle+50);
+        frame(at,PRESS);
+        CHECK(game.pressed && game.house_press == (address ? id : 0));
+        CHECK(address ? game.pressed_action.type == ACT_NONE :
+              game.pressed_action.type == ACT_RESIDENT && game.pressed_action.value == PLANKTON);
+        live(1);
+        alpha = leap_alpha(at);
+        CHECK(test == GAP ? alpha == 0 : alpha > 200);
+        // Change the visible winner under a held press in both directions.
+        if (test == BEHIND || test == FOLLOW) {
+            if (test == BEHIND) live(23); // Plankton lands, revealing the tower.
+            else game.house_follow = 0;
+            pose_actors(&game,&art);
+            frame(at,HOLD);
+            CHECK(game.house_hover == (address ? 0 : id) && game.house_press == (address ? id : 0));
+            if (address) CHECK(menus(&game,&art,false).type == ACT_RESIDENT);
+        }
+        frame(at,RELEASE);
+        CHECK(address ? game.panel == HOUSE_PANEL && game.house_selected == id :
+              game.panel == NO_PANEL && game.activity_open && game.focus_who == PLANKTON);
+    }
+    CHECK(art_sync_civilians(&art,NULL,false));
 }
 
 static void competition(const FirstDay *stages)
@@ -728,6 +842,7 @@ int snow_play(const FirstDay *stages, const char *folder, bool clip)
     through_story(stages);
     if (!film) {
         airborne_clicks(stages[10]);
+        city_clicks(stages[10]);
         bakery_visit(stages[12]);
         competition(stages);
         stored_visits(stages);
