@@ -490,7 +490,8 @@ int main(void)
     const char *names[] = {"krabs", "spongebob", "dave", "patrick",
                            "squidward", "sandy", "judy", "harry", "plankton", "larry", "puff",
                            "toasterbot", "officer", "neptune", "pearl", "gene", "manray", "gary",
-                           "ferris-wheel", "rollercoaster"};
+                           "ferris-wheel", "rollercoaster", "stan", "mecha-spongebob", "fran", "fran-jerk",
+                           "elf-worker", "elf-worker-jerk", "elf-worker-female", "elf-worker-female-jerk"};
     check_sampling();
     for (size_t i = 0; i < sizeof names / sizeof *names; ++i) check_asset(names[i]);
     return 0;

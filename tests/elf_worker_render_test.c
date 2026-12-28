@@ -35,20 +35,10 @@ static void stage(void)
     release = fran.hand;
 }
 
-// Use a real hidden framebuffer at both sizes. Resizing can take a few frames.
 static void resize(int width)
 {
-    int height = width*9/16, steady = 0;
-    for (int i = 0; i < 200 && steady < 5; ++i) {
-        bool fits = GetRenderWidth() == width && GetRenderHeight() == height;
-        if (!fits) SetWindowSize(width,height);
-        steady = fits ? steady+1 : 0;
-        BeginDrawing();
-        EndDrawing();
-        WaitTime(.01);
-    }
-    CHECK(steady == 5);
-    view = viewport_fit(width,height);
+    view = street_view(width);
+    CHECK(view.width == width);
 }
 
 static void worker(ElfSlot slot, float x, float lane, bool left, ElfMood mood, ElfClip clip, float frame)
@@ -228,13 +218,6 @@ static void review(const char *dir, bool film)
     save(street_shot(),dir,"night");
 }
 
-static bool same(Image a, Image b)
-{
-    CHECK(a.data && b.data && a.width == b.width && a.height == b.height);
-    CHECK(a.format == PIXELFORMAT_UNCOMPRESSED_R8G8B8A8 && a.format == b.format);
-    return !memcmp(a.data,b.data,(size_t)a.width*a.height*4);
-}
-
 static void check_clips(void)
 {
     static const int counts[ELF_MOODS][ELF_CLIPS] = {{56,60,56,50,50,5,38},{50,50,60,50,48,10,35}};
@@ -242,9 +225,9 @@ static void check_clips(void)
     Rectangle box = GetImageAlphaBorder(face,.5f);
     CHECK(box.width > 280 && box.x > 0 && box.x+box.width < face.width && box.y+box.height < face.height);
     for (int m = 0; m < ELF_MOODS; ++m) {
-        const RigData *r = &pair.rig[m];
+        const RigData *r = &pair.male.rig[m];
         CHECK(r->bones == 17 && r->vertices == (m ? 477 : 461) && r->triangles == (m ? 445 : 433));
-        CHECK(pair.skin[m].width == 128 && pair.skin[m].height == 128);
+        CHECK(pair.male.skin[m].width == 128 && pair.male.skin[m].height == 128);
         for (int c = 0; c < ELF_CLIPS; ++c) {
             int n = counts[m][c], moving = 0;
             CHECK(r->clips[c].count == n);
@@ -282,7 +265,8 @@ static void check_clips(void)
 static void check_pair(void)
 {
     CHECK(pair.actor[0].sheet.id != pair.actor[1].sheet.id);
-    for (int i = 0; i < ELF_WORKERS; ++i) {
+    CHECK(!pair.female.rig[0].bones && !pair.actor[ELF_3047].sheet.id && !pair.actor[ELF_3050].sheet.id);
+    for (int i = 0; i < ELF_PAIR_SIZE; ++i) {
         worker(i,-80,1,true,i,ELF_WISH,14);
         ElfWorker *a = &pair.actor[i];
         Vector2 hand = a->hand;
@@ -351,8 +335,8 @@ static void check_street(void)
             game.camera.zoom = zoom;
             float z = zoom_scale(zoom)*view.scale;
             // Reverse both visitors, then hide them without detaching Fran.
-            Vector2 hand[ELF_WORKERS], mouth[ELF_WORKERS];
-            for (int i = 0; i < ELF_WORKERS; ++i) {
+            Vector2 hand[ELF_PAIR_SIZE], mouth[ELF_PAIR_SIZE];
+            for (int i = 0; i < ELF_PAIR_SIZE; ++i) {
                 worker(i,i ? -98 : 0,1,false,i,ELF_EATING,8);
                 hand[i] = pair.actor[i].hand;
                 mouth[i] = pair.actor[i].mouth;
@@ -360,7 +344,7 @@ static void check_street(void)
             }
             game.sky_ticks = zoom % 2 ? DUSK : DAY;
             Image right = street_shot();
-            for (int i = 0; i < ELF_WORKERS; ++i) {
+            for (int i = 0; i < ELF_PAIR_SIZE; ++i) {
                 ElfWorker *a = &pair.actor[i];
                 a->left = true;
                 elf_worker_pose(&pair,&art,i,ELF_EATING,8);
@@ -368,9 +352,9 @@ static void check_street(void)
                 CHECK(a->mouth.x == -mouth[i].x && a->mouth.y == mouth[i].y);
             }
             Image left = street_shot();
-            for (int i = 0; i < ELF_WORKERS; ++i) pair.actor[i].visible = false;
+            for (int i = 0; i < ELF_PAIR_SIZE; ++i) pair.actor[i].visible = false;
             Image road = street_shot();
-            for (int i = 0; i < ELF_WORKERS; ++i) {
+            for (int i = 0; i < ELF_PAIR_SIZE; ++i) {
                 Vector2 p = point(pair.actor[i].position,(Vector2){0});
                 p.x *= view.scale;
                 p.y *= view.scale;
@@ -415,7 +399,7 @@ static void check_lamps(void)
     game.sky_ticks = NIGHT;
     game.town.objects[game.town.count++] = (Object){HOLIDAY_TREE,22,22};
     Texture2D bulbs = art.glass[HOLIDAY_TREE];
-    for (int i = 0; i < ELF_WORKERS; ++i) {
+    for (int i = 0; i < ELF_PAIR_SIZE; ++i) {
         int lights[2];
         worker(1-i,98,1,false,i,ELF_WALK,8);
         for (int front = 0; front < 2; ++front) {

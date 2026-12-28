@@ -5,8 +5,31 @@
 
 #include <math.h>
 #include <stdlib.h>
+#include <string.h>
 
 enum { DAY = 300*SIM_HZ, DUSK = 614*SIM_HZ, NIGHT = 750*SIM_HZ };
+
+// Use a real hidden framebuffer at both sizes. Resizing can take a few frames.
+static inline Viewport street_view(int width)
+{
+    int height = width*9/16, steady = 0;
+    for (int i = 0; i < 200 && steady < 5; ++i) {
+        bool fits = GetRenderWidth() == width && GetRenderHeight() == height;
+        if (!fits) SetWindowSize(width,height);
+        steady = fits ? steady+1 : 0;
+        BeginDrawing();
+        EndDrawing();
+        WaitTime(.01);
+    }
+    return steady == 5 ? viewport_fit(width,height) : (Viewport){0};
+}
+
+static inline bool same(Image a, Image b)
+{
+    return a.data && b.data && a.width == b.width && a.height == b.height &&
+           a.format == PIXELFORMAT_UNCOMPRESSED_R8G8B8A8 && a.format == b.format &&
+           !memcmp(a.data,b.data,(size_t)a.width*a.height*4);
+}
 
 // Along and across a road in half tiles, with the shooter on the far side.
 static Vector2 street(float along, float depth)

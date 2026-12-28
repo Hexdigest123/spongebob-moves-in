@@ -122,7 +122,7 @@ typedef struct {
     Cast *cast;
     const struct Impostor *impostor; // Borrowed only while staging the winter visitor.
     const struct Fran *fran;        // Another borrowed visitor, with two distinct rigs.
-    const struct ElfWorkers *workers; // Review-owned pair; one sheet per visitor.
+    const struct ElfWorkers *workers; // Review-owned visitors; one sheet per worker.
     Image masks[KIND_COUNT];
     Image venue_masks[3]; // UI_TRAP through UI_STADIUM
     Font title, body;
