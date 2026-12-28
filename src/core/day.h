@@ -10,6 +10,9 @@ typedef enum { KRABS, SPONGEBOB, DAVE, PATRICK, SQUIDWARD, SANDY, JUDY, HARRY, P
                PUFF, BOT_RED, BOT_GREEN, BOT_BLUE, OFFICER_TALL, OFFICER_SHORT, NEPTUNE, PEARL,
                GENE, MAN_RAY, FRANK, MARTHA, TOMMY, BILL, SQUILLIAM, RESIDENT_COUNT } Resident;
 static inline bool is_bot(int who) { return who >= BOT_RED && who <= BOT_BLUE; }
+// The same diners can request a chum meal or still be full from one.
+enum { CHUM_DINERS = 1 + (BOT_BLUE - BOT_RED + 1) };
+static inline bool chum_diner(int who) { return who == PLANKTON || is_bot(who); }
 static inline bool is_officer(int who) { return who == OFFICER_TALL || who == OFFICER_SHORT; }
 static inline bool is_household(int who) { return who >= FRANK && who <= TOMMY; }
 typedef enum {

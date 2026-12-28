@@ -37,7 +37,8 @@ enum { START_PLOTS = 3, START_JOBS = 8, PLOT_COUNT = 12,
        CITY_GROWER_STEPS = 11,
        CITY_PLOT_STEP = 12, CITY_PLOTS = CITY_GROWER_STEPS * CITY_PLOT_STEP,
        CITY_POT_STEP = 6, CITY_POTS = CITY_GROWER_STEPS * CITY_POT_STEP, POT_LIMIT = POT_COUNT + CITY_POTS,
-       JOB_COUNT = STORY_JOBS + CITY_PLOTS + CITY_POTS };
+       JOB_COUNT = STORY_JOBS + CITY_PLOTS + CITY_POTS,
+       CHUM_JOB_LIMIT = 8 }; // Story market, mill and Bucket runs; checked in production.c.
 
 typedef struct {
     const char *name;

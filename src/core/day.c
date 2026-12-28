@@ -992,7 +992,7 @@ bool unit_accepts_food(int unit_id, int food)
 {
     if (!wish_food(food)) return false;
     int who = unit_resident(unit_id);
-    if (chum_meal(food)) return who == PLANKTON || is_bot(who);
+    if (chum_meal(food)) return chum_diner(who);
     // Mr. Krabs never wishes for this on his own, only in his Navy Uniform.
     if (food == SAILORS_SURPRISE) return who == KRABS;
     // It stood in for the Dutchman's Double, and an older town can still hold that wish.
@@ -1337,12 +1337,12 @@ bool day_valid(const FirstDay *day)
         int age = day->wish_age[i];
         bool queued = delivered && has_wish(day,i);
         if (age < 0 || age >= WISH_TICKS || (age && !queued)) return false;
-        if ((i == PLANKTON || is_bot(i) || i >= NEPTUNE) && !day_present(day,i)) {
+        if ((chum_diner(i) || i >= NEPTUNE) && !day_present(day,i)) {
             if (w.food != first_meals[i] || w.wait || w.served) return false;
             continue;
         }
         if (!eligible_meal(day, i, w.food) || w.wait < 0 ||
-            w.wait > (i == PLANKTON || is_bot(i) ? chum_wait : max_wait) || w.served < 0 ||
+            w.wait > (chum_diner(i) ? chum_wait : max_wait) || w.served < 0 ||
             (!w.served && (w.wait || (i != KRABS && i != SPONGEBOB && w.food != first_meals[i] &&
                                       !queued))) ||
             (w.served && (!delivered || !day_present(day, i)))) return false;
