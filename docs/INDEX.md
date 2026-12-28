@@ -258,9 +258,12 @@ at the next reliable sample. The wait carries across switches; only the
 owner of the visit can save a replacement anchor. A rollback cannot replay
 older nights. `tests/ship_loop_test.c` covers all six switch orders and a
 cold restart with plain Story, City, absent and unreadable neighbors.
-`src/platform/loop.c` splits a frame at rent deadlines. Movement and the
-scare run before rent on the deadline tick; the next tick sees the queued
-walk. `tests/ship_loop_test.c` checks both orders, saves and offline catch-up.
+`src/platform/loop.c` splits a frame at the next rent or Story construction
+deadline. Movement and the scare run first on that tick; the next tick sees
+the queued walk or opened site. While Patrick walks to a site, step one tick
+at a time so his arrival doubles construction from that tick onward.
+`tests/ship_loop_test.c` compares saved results across frame sizes 1–5,
+both speeds, different cameras, interruptions and offline catch-up.
 The tuxedo search and the critic's visit exclude their walkers. Residents
 in outfits keep the dressed rig through the fright; the two scared portraits
 show their usual clothes. `tests/outfit_render_test.c` checks the jump,

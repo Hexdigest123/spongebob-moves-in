@@ -330,19 +330,27 @@ static void draw_frame(const Game *game, const Art *art, Viewport view,
   EndDrawing();
 }
 
-// Movement sees rent due on the *previous* tick. Finish the deadline
-// tick (including its scare) before walking anybody on the next one.
-// Check every home: a flight can also start inside this frame.
+// Animate through the deadline tick, including any scare. The next tick
+// must see queued rent walks and the layout changes from opening a site.
 static int story_batch(const Game *game, int left) {
-  int rate = production_ticks(1, game->fast);
-  for (int i = 0; i < RESIDENT_COUNT && left > 1; ++i) {
-    int rent = day_rent_left(&game->day, i);
-    if (rent > 0) {
-      int due = 1 + (rent - 1) / rate;
-      if (due < left) left = due;
-    }
+  const FirstDay *day = &game->day;
+  // Patrick can reach a site and double its rate during movement.
+  if (left <= 1) return left;
+  if (day->builder < 0) return 1;
+  int next = production_ticks(left, game->fast);
+  for (int i = 0; i < RESIDENT_COUNT; ++i) {
+    int rent = day_rent_left(day, i);
+    if (rent > 0 && rent < next) next = rent;
   }
-  return left;
+  // Queued lots cannot finish before either of the active workers.
+  int workers = TOWN_WORK_LIMIT;
+  for (int i = 0; i < FIRST_CITY_POT && workers; ++i) {
+    if (!day->construction[i]) continue;
+    --workers;
+    int due = work_lot_duration(day, i);
+    if (due < next) next = due;
+  }
+  return 1 + (next - 1) / production_ticks(1, game->fast);
 }
 
 int run_game(void) {

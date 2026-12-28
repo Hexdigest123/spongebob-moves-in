@@ -2,6 +2,7 @@
  * starting a window, mixer or movie. All files are private to this test. */
 #include "platform/loop.c"
 #include "core/drops.h"
+#include "core/level.h"
 
 #define CHECK(expr) do { if (!(expr)) { \
     fprintf(stderr,"%s:%d: %s\n",__FILE__,__LINE__,#expr); exit(EXIT_FAILURE); \
@@ -365,6 +366,137 @@ static void rent_boundary(bool fast, int due)
     printf("%dx, rent tick %d: %d drop(s), batches 1..5\n",fast ? 20 : 1,due,drop_count(&g.day));
 }
 
+// The review's seed 4 layout. Keep the actual walker, sight lines, night
+// and City seed: the two lots give different rolls at the same address.
+static void construction(int lot, int remaining)
+{
+    fresh_profile();
+    city_free(paths.city);
+    g.mode = STORY;
+    g.walk_seed = 1020562323;
+    FirstDay *d = &g.day;
+    day_init(d);
+    strcpy(d->name,"Cove-a4319bd6");
+    d->kitchen.coins = 2500000;
+    d->jelly = 14;
+    CHECK(day_town(d,&g.town) && day_build(d,&g.town,(Object){PINEAPPLE,9,10}));
+    d->harvests = 63;
+    d->kitchen.stock[BURGER] = 1;
+    CHECK(day_build(d,&g.town,(Object){DAVE_HOME,9,20}) && day_deliver(d,DAVE,0,NULL));
+    CHECK(day_build(d,&g.town,(Object){BAKERY,11,20}));
+    d->sectors = 0xffff;
+    CHECK(day_clear(d,(Cell){0,0},0));
+    CHECK(day_build(d,&g.town,(Object){MOAI,1,0}));
+    CHECK(day_build(d,&g.town,(Object){ROCK_HOME,21,23}));
+    CHECK(day_build(d,&g.town,(Object){NET_STORE,0,28}));
+    if (lot == ICE_CREAM_LOT) d->kitchen.xp = passport_xp(23);
+    CHECK(day_begin_build(d,&g.town,(Object){lot_kinds[lot],3,0},0));
+    CHECK(d->construction[lot] >= remaining && !day_build_step(d,d->construction[lot]-remaining));
+    g.sky_ticks = DAYLIGHT_TICKS+12*SIM_HZ;
+    d->saved_at = INT64_C(2000000)*SKY_TICKS+g.sky_ticks;
+    g.uptime_ms = uptime;
+    g.city = paths.city = city_import(d,83);
+    CHECK(g.city && city_attach(g.city,d));
+    story_neighbors(&g);
+    CHECK(city_slot_save(g.city,paths.towns[0]));
+}
+
+static void frames(int ticks, int batch)
+{
+    while (ticks > 0) {
+        int n = ticks < batch ? ticks : batch;
+        frame(n);
+        ticks -= n;
+    }
+}
+
+static void opening(int lot, bool fast, int due, int rent)
+{
+    uint8_t expected[DAY_SAVE_BYTES], actual[DAY_SAVE_BYTES];
+    size_t size = 0;
+    // At 20x Bill's whole build takes 225 ticks. For a later deadline,
+    // spend the first 20 ticks at 1x before switching to fast production.
+    int slow = production_ticks(due,fast) > build_ticks(lot) ? 20 : 0;
+    int work = slow+production_ticks(due-slow,fast);
+    for (int batch = 1; batch <= 5; ++batch) {
+        construction(lot,work-(fast && rent ? 7 : 0));
+        if (rent) g.day.rent = slow+production_ticks(rent-slow,fast)-(fast ? 19 : 0);
+        g.camera = (TownCamera){batch%2 ? project(15,15) : project(-50,50),batch%2 ? ZOOM_MAX : ZOOM_MIN};
+        frames(slow,1);
+        g.fast = g.day.saved_fast = fast;
+        // Keep the first sample identical. Compare 242 singles + 1+1 vs
+        // 242 singles + 2, then end with a frame of exactly 3, 4 or 5.
+        int split = FLYBY_BOO-(batch == 1 ? 2 : batch);
+        if (split >= due) split = due-1;
+        frame(1);
+        frames(split-slow-1,batch <= 2 ? 1 : batch);
+        CHECK(g.flyby.ticks == split && g.flyby.who == SPONGEBOB && !drop_count(&g.day));
+        if (split >= FLYBY_HUSH) CHECK(flyby_holds(&g.flyby,SPONGEBOB));
+        frames(FLYBY_BOO-split,batch);
+        bool pays = due == FLYBY_BOO && (!rent || rent == FLYBY_BOO);
+        CHECK(day_built(&g.day,lot) && drop_count(&g.day) == pays);
+        if (pays) CHECK(g.day.drops[0].item == (lot == BILL_LOT ? ONION : POTATO));
+        if (rent) CHECK(g.day.visits[SPONGEBOB] && !day_rent_left(&g.day,SPONGEBOB));
+        CHECK(save_game(&g,&paths));
+        reopen(0);
+        CHECK(day_built(&g.day,lot) && drop_count(&g.day) == pays && g.day.ship_start);
+        size_t n = day_encode(&g.day,actual);
+        CHECK(n);
+        if (batch == 1) {
+            size = n;
+            memcpy(expected,actual,size);
+        }
+        CHECK(n == size && !memcmp(expected,actual,n));
+        if (rent) CHECK(day_rent(&g.day) && !day_rent(&g.day));
+        if (pays) CHECK(drop_claim(&g.day,g.city,2000001,NULL));
+        CHECK(save_game(&g,&paths));
+        reopen(0);
+        CHECK(!drop_count(&g.day) && !drop_claim(&g.day,g.city,2000001,NULL));
+        if (rent) CHECK(!day_rent(&g.day));
+    }
+}
+
+static void interrupted(bool fast, bool fishing)
+{
+    for (int batch = 1; batch <= 5; ++batch) {
+        construction(ICE_CREAM_LOT,production_ticks(FLYBY_BOO+10,fast));
+        g.fast = g.day.saved_fast = fast;
+        frames(FLYBY_BOO-2,batch);
+        CHECK(flyby_holds(&g.flyby,SPONGEBOB));
+        int cost = day_skip_cost(&g.day,ICE_CREAM_LOT), jelly = g.day.jelly;
+        if (fishing) {
+            editor_action(&g,(Action){ACT_FISH_PANEL,SPONGEBOB});
+            editor_action(&g,(Action){ACT_FISH_SOLO,SPONGEBOB});
+            CHECK(day_trip(&g.day,SPONGEBOB) == 0);
+        } else {
+            g.panel = CONSTRUCTION_PANEL;
+            g.construction_lot = ICE_CREAM_LOT;
+            editor_action(&g,(Action){ACT_SKIP_BUILD,ICE_CREAM_LOT});
+        }
+        frames(5,batch);
+        CHECK(g.flyby.returning && !drop_count(&g.day) && save_game(&g,&paths));
+        reopen(0);
+        CHECK(!drop_count(&g.day) && g.day.ship_start && !g.flyby.ticks);
+        if (fishing) {
+            CHECK(g.day.trips[0].ticks == FISH_TICKS-production_ticks(5,fast));
+            day_step(&g.day,g.day.trips[0].ticks);
+            CHECK(day_fish_claim(&g.day,SPONGEBOB,NULL) && !day_fish_claim(&g.day,SPONGEBOB,NULL));
+        } else CHECK(day_built(&g.day,ICE_CREAM_LOT) && g.day.jelly == jelly-cost);
+    }
+}
+
+static void builder(bool fast)
+{
+    construction(ICE_CREAM_LOT,production_ticks(6,fast)-1);
+    g.fast = g.day.saved_fast = fast;
+    CHECK(day_send_builder(&g.day,ICE_CREAM_LOT));
+    CHECK(story_batch(&g,5) == 1); // Walking to the site.
+    g.day.builder = ICE_CREAM_LOT+1;
+    CHECK(story_batch(&g,5) == 3); // On site, twice as fast, odd amount left.
+    g.day.rent = production_ticks(2,fast);
+    CHECK(story_batch(&g,5) == 2);
+}
+
 static void stroke(bool erase)
 {
     g.tool = ROADS;
@@ -447,7 +579,19 @@ int main(void)
         unknown_uptime(fast);
         rent_boundary(fast,FLYBY_BOO-1);
         rent_boundary(fast,FLYBY_BOO);
+        interrupted(fast,false);
+        interrupted(fast,true);
+        builder(fast);
+        for (int due = FLYBY_BOO-1; due <= FLYBY_BOO; ++due) {
+            for (int i = 0; i < 2; ++i) {
+                int lot = i ? BILL_LOT : ICE_CREAM_LOT;
+                opening(lot,fast,due,0);
+                opening(lot,fast,due,FLYBY_BOO-1);
+                opening(lot,fast,due,FLYBY_BOO);
+            }
+        }
     }
+    opening(BILL_LOT,true,225,0);
     unrelated_slot();
     old_visits();
     legacy_pickup();
