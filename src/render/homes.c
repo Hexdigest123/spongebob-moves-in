@@ -95,6 +95,33 @@ static Vector2 rent_center(HomeSprite s, float r)
     return (Vector2){s.box.x+s.box.width*.5f+s.rent_offset.x,s.box.y-r-8+s.rent_offset.y};
 }
 
+HouseFrame house_frame(int kind)
+{
+    static const HouseFrame frames[] = {
+        [CIVILIAN_HOME-CIVILIAN_HOME] = {245,401,172,365},
+        [CIVILIAN_TOWER-CIVILIAN_HOME] = {202,462,119,404},
+        [CIVILIAN_BEND-CIVILIAN_HOME] = {231,496,122,474},
+        [CIVILIAN_TERRACE-CIVILIAN_HOME] = {309,530,237,491},
+        [CIVILIAN_PIER-CIVILIAN_HOME] = {300,458,204,394}
+    };
+    _Static_assert(sizeof frames/sizeof *frames == CIVILIAN_STYLES, "One frame per civilian house");
+    return frames[kind-CIVILIAN_HOME];
+}
+
+Rectangle roof_rent_box(const Game *g, const CityHome *home)
+{
+    int kind = city_house_kind(home->id);
+    HouseFrame frame = house_frame(kind);
+    float width = catalog[kind].width*zoom_scale(g->camera.zoom);
+    float height = width*frame.height/frame.width;
+    Vector2 foot = cell_screen(g->camera,home->at.x+.5,home->at.y+.5);
+    HomeSprite s = {.box={foot.x-width/2,foot.y-catalog[kind].anchor*height,width,height}};
+    float r = rent_radius(g);
+    Vector2 p = rent_center(s,r);
+    r += 6; // Include the hover rim, bob and full hit circle.
+    return (Rectangle){p.x-r,p.y-r,2*r,2*r};
+}
+
 // Use the same footprint and sprite dimensions as object_box, but omit the
 // camera translation. A fractional pan must not break a near-tangent tie.
 typedef struct { double x, y; } RentPoint;

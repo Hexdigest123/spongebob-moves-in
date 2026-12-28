@@ -1938,6 +1938,51 @@ static void collect_post_rent(Viewport view, int i)
     CHECK(!"Missing rent at a worker's post");
 }
 
+static Vector2 post_timer(int who, const Rectangle *pickups, int n)
+{
+    for (int y = 130; y < 550; y += 42)
+        for (int x = 170; x < VIEW_W; x += 92) {
+            Ui ui = {.game=&game,.art=&art,.live=true};
+            game.pointer = (Vector2){x,y};
+            activity_hud_avoiding(&ui,pickups,n);
+            if (ui.act.type == ACT_WORK_PANEL && ui.act.value == who) return game.pointer;
+        }
+    CHECK(!"Missing work timer");
+    return (Vector2){0};
+}
+
+// Keep the pointer over the other order across the start or end of the
+// reaction. Even the hidden order still anchors its own timer and rent.
+static void post_release(Viewport view, const Rectangle meals[2], int first, bool end)
+{
+    int diner = KEVIN+first, other = KEVIN+1-first;
+    int food = game.day.wishes[other].food;
+    Ui ui = {.game=&game,.art=&art,.live=true};
+    Rectangle before[PICKUP_CAPACITY], after[PICKUP_CAPACITY];
+    int n = pickup_targets(&ui,before);
+    CHECK(n == 2 && game.meals[diner].left == MEAL_TICKS);
+    Vector2 timer = post_timer(diner,before,n);
+    animate_steps(&game,MEAL_TICKS-1+(end ? CELEBRATION_TICKS : 0));
+    CHECK(game.meals[diner].left == !end && game.celebration_left[diner] == end);
+    Vector2 p = food_point(meals[1-first]);
+    pointer_at(view,meal_center(&game,food),DOWN);
+    pointer_at(view,p,HELD);
+    CHECK(game.drag_food == food);
+    animate_steps(&game,1);
+    CHECK(game.celebration_left[diner] == (end ? 0 : CELEBRATION_TICKS));
+    pointer_at(view,p,UP);
+    CHECK(!game.day.kitchen.stock[food] && game.meals[other].left == MEAL_TICKS);
+    CHECK(pickup_targets(&ui,after) == n && !memcmp(before,after,n*sizeof *after));
+    pointer_at(view,timer,DOWN);
+    pointer_at(view,timer,UP);
+    CHECK(game.panel == WORK_PANEL && game.worker == diner);
+    act(ACT_CLOSE,0);
+    for (int i = 0; i < 2; ++i) {
+        Rectangle box = meal_cloud_box(&game,KEVIN+i);
+        CHECK(!memcmp(&box,&meals[i],sizeof box));
+    }
+}
+
 static void neighboring_workers(Cell stand_at, Cell door_at)
 {
     FirstDay d = at_posts(stand_at,door_at);
@@ -1988,11 +2033,96 @@ static void neighboring_workers(Cell stand_at, Cell door_at)
                 CHECK(game.day.kitchen.stock[i ? SALAD : BURGER] == 1);
                 Rectangle remaining = meal_cloud_box(&game,KEVIN+1-i);
                 CHECK(!memcmp(&remaining,&meals[1-i],sizeof remaining));
+                post_release(view,meals,i,width == 1280);
                 collect_post_rent(view,i);
                 collect_post_rent(view,1-i);
             }
         }
     }
+}
+
+static void open_block(Viewport view, int zoom)
+{
+    game_init(&game);
+    game.mode = STORY;
+    game.display_width = view.width;
+    game.display_height = view.height;
+    CHECK(city_slot_load(&game.city,path,15) && city_attach(game.city,&game.day));
+    CHECK(day_town(&game.day,&game.town) && city_validate_layout(game.city,&game.town));
+    game.camera = (TownCamera){project(-4.5f,-4.5f),zoom};
+    story_neighbors(&game);
+}
+
+// Signed parcels, no restaurant branches. Reserve the blue house's roof
+// even on the last tick before its rent and both Story rents come due.
+static void post_neighbors(int count)
+{
+    FirstDay d = settled(full_town());
+    CHECK(passport_claim(&d,PASSPORT_LAST,NULL));
+    settle(d);
+    for (int y = -8; y <= 5; ++y)
+        for (int x = -8; x <= 5; ++x) {
+            Cell at = {x,y};
+            if ((x >= 0 && y >= 0) || !city_obstacle(city,at)) continue;
+            CHECK(city_clear(city,at,0));
+            day.outer_cleared = true;
+        }
+    turn(KEVIN_LOT,(Cell){-6,-6},0);
+    turn(REG_LOT,(Cell){-1,-6},0);
+    Cell sites[] = {{-3,0},{-6,0},{-1,-2},{-7,3},{2,-3}};
+    for (int i = 0; i < count; ++i) {
+        CityId id = city_house_buy(city,&town,sites[i],0);
+        CHECK(id);
+        city_houses_away(city,HOUSE_BUILD,false);
+        int kind = city_house_kind(id);
+        HouseFrame f = house_frame(kind);
+        art.objects[kind] = (Texture2D){.id=1,.width=f.width,.height=f.height};
+    }
+    city_wishes_init(city);
+    CHECK(!city_branch_count(city) && city_occupied_homes(city) == (size_t)count);
+    for (int i = 0; i < count; ++i) city->homes[i].rent = 1;
+    for (int i = KEVIN; i <= REG; ++i) {
+        CHECK(day_work_start(&day,i) && day_work_enter(&day,i));
+        day.household_rent[i-FRANK] = 1;
+    }
+    day.kitchen.stock[SALAD] = day.kitchen.stock[BURGER] = 1;
+    CHECK(city_slot_save(city,path));
+    file_size = read_file(saved);
+    for (int z = ZOOM_MIN; z <= ZOOM_MAX; ++z) {
+        Viewport view = viewport_fit(640,360);
+        write_file(saved,file_size);
+        open_block(view,z);
+        Rectangle orders[] = {meal_cloud_box(&game,KEVIN),meal_cloud_box(&game,REG)};
+        post_targets(view,orders,0);
+        city_street_step(game.city,1,false);
+        CHECK(day_advance(&game.day,1,false));
+        post_targets(view,orders,3);
+        CHECK(city_slot_save(game.city,path));
+        city_free(game.city);
+        open_block(view,z);
+        post_targets(view,orders,3);
+        int balance = game.day.kitchen.coins;
+        for (int i = 0; i < count; ++i) {
+            const CityHome *home = city_home(game.city,i);
+            Rectangle b = object_box(&game,&art,home_object(home),home->facing);
+            float r = fminf(28,27*zoom_scale(z));
+            Vector2 p = {b.x+b.width/2,b.y-r-8};
+            CHECK(!home->rent);
+            for (int j = 0; j < 2; ++j)
+                CHECK(!CheckCollisionCircleRec(p,r+6,meal_clearance(orders[j])));
+            pointer_at(view,p,DOWN);
+            pointer_at(view,p,UP);
+            CHECK(home->rent == HOUSE_RENT && !city_house_collect(game.city,home->id,NULL));
+            CHECK(game.day.kitchen.coins == balance+HOUSE_COINS*(i+1));
+        }
+        post_targets(view,orders,3);
+        collect_post_rent(view,0);
+        collect_post_rent(view,1);
+        city_free(game.city);
+        game.city = NULL;
+    }
+    for (int i = CIVILIAN_HOME; i <= CIVILIAN_LAST; ++i) art.objects[i] = (Texture2D){0};
+    leave();
 }
 
 // Pan until the other side would land under the tray or off the right
@@ -2486,6 +2616,8 @@ int main(void)
     stand_markers(pair_town());
     neighboring_workers((Cell){10,8},(Cell){16,11});
     neighboring_workers((Cell){8,8},(Cell){13,8});
+    post_neighbors(1);
+    post_neighbors(5);
     posts_at_edges();
     FirstDay full = last_opening();
     end_of_roster(full);
