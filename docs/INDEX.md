@@ -1502,6 +1502,10 @@ Only in that form, the high 16 bits of words 3–11 count deferred payments:
 episode XP, then orders `H_CART` through `H_KEBOB` in saved order.
 The low halves keep the original fields. Wood spent stays full width.
 At most one pickup and one episode per ended October can wait for payment.
+`halloween.c` checks the same minimum at live goal 2031 and at settlement:
+160 Ectoplasm, a Fortune Table (owned or owed) and six Rusty on Ryes.
+Older episode debts and unserved Ryes need their own spent wood. The house
+and XP can belong to the same episode, which already includes Jenkins's table.
 After the ghosts leave, a ready Kebob still pays its 18 craft XP. With no flags or
 debts the writer uses the old form, omitting an all-zero record.
 The fixed image and `SEAS` layout are unchanged. `save_bound()` in

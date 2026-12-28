@@ -371,7 +371,17 @@ static bool debts_valid(const FirstDay *day, int years)
     if (h->owed[H_KEBOB] && !day_present(day,DAVE)) return false;
     if (pickups > h->owed[H_KEBOB] && !day_built(day,MARKET_LOT)) return false;
     if (pickups > h->owed[H_CART]+h->owed[H_YELLOW_MUSTARD] && !h->recipe) return false;
-    return 6*(h->owed[0]+h->pesky)+h->owed[H_RYE] <= h->spent/3;
+
+    // Reaching 2031 already required Jenkins and all five ghosts, even
+    // before reading it. Keep the same minimum when the date takes over.
+    bool pesky = h->pesky || (halloween_poltergeist(day) && day->season.goal == H_PESKY);
+    if (pesky && (day->season.count < 160 || (!h->tables && !prize_count(day,FORTUNE_TABLE)))) return false;
+    // An earlier house and its XP can both be outstanding. Each episode
+    // also includes one table, but never a Rye still waiting for pickup.
+    int episodes = (h->houses > h->owed[0] ? h->houses : h->owed[0]) + pesky;
+    int first = h->tables > episodes ? h->tables : episodes;
+    int unserved = h->owed[H_RYE] + (h->order == H_RYE || h->rye);
+    return episodes <= years && first + 5*episodes + unserved <= h->spent/3;
 }
 
 static bool closed_valid(const FirstDay *day)
@@ -382,8 +392,7 @@ static bool closed_valid(const FirstDay *day)
     if (!h->expired) return !h->order && !h->shellac && !h->spackle && !h->rye && !h->pesky;
     if (!october(day) || (s->goal != H_SITE && s->goal != H_SUPPLIES && s->goal != H_PATCH &&
                           s->goal != H_GOALS)) return false;
-    if (h->pesky && (s->goal != H_GOALS || h->spent < 18 || s->count < 160 ||
-                     (!h->tables && !prize_count(day,FORTUNE_TABLE)))) return false;
+    if (h->pesky && s->goal != H_GOALS) return false;
     if (!h->order && !h->shellac && !h->spackle && !h->rye) return true;
     if (h->order) {
         if (h->order < H_CART || h->order >= H_ORDERS || h->shellac || h->spackle || h->rye) return false;
@@ -408,7 +417,7 @@ bool halloween_valid(const FirstDay *day)
         (unsigned)h->expired > 1 || (unsigned)h->pesky > 1 || (unsigned)h->short_scene > 1 ||
         h->spent < 0 || h->spent%3 || h->spent > day->finds.driftwood ||
         (unsigned)h->tables > (unsigned)years || (unsigned)h->houses > (unsigned)years ||
-        h->tables > h->spent/3 || h->houses > h->spent/3 || (h->spent && !halloween_recipe(day))) return false;
+        (h->spent && !halloween_recipe(day))) return false;
     if (!debts_valid(day,years)) return false;
     if (!halloween_poltergeist(day)) return closed_valid(day);
     if (h->pesky || (h->short_scene && s->goal != H_SEANCE && s->goal != H_CLOCK &&

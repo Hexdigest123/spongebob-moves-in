@@ -852,6 +852,79 @@ static void refuse(uint8_t *data, size_t size)
     CHECK(!day_decode(&keep,data,size) && !memcmp(&keep,&day,sizeof day));
 }
 
+static void check_pesky(int spent, int count)
+{
+    uint8_t data[DAY_SAVE_BYTES];
+    CHECK(day.halloween.spent == spent && day.season.count == count);
+    reload();
+    size_t size = day_encode(&day,data);
+    CHECK(size >= 60 && !memcmp(data+size-60,"HALL",4) && data[size-56] == 48);
+    // Recompute the checksum so only the gameplay checks can refuse it.
+    put32(data+size-52+4,3);
+    refuse(data,size);
+    put32(data+size-52+4,spent-3);
+    refuse(data,size);
+    day.season.count = 159;
+    CHECK(!day_valid(&day) && !day_encode(&day,data));
+    day.season.count = count;
+}
+
+// At full Storage the short route can reach Pesky on exactly six Ryes.
+// The untagged October save must still load before and after reading 2031.
+static void pesky_balance(void)
+{
+    open_goal(H_TENT);
+    CHECK(day.season.goal == H_PESKY && !day.season.told);
+    CHECK(season_date(&day,20261031) == SEASON_SAME);
+    check_pesky(18,160);
+    open_goal(H_PESKY);
+    check_pesky(18,160);
+    uint8_t data[DAY_SAVE_BYTES];
+    size_t size = day_encode(&day,data);
+    CHECK(size >= 60 && !data[size-49]);
+    CHECK(season_date(&day,LAST) == SEASON_SAME && day.halloween.pesky);
+    check_pesky(18,160);
+    CHECK(day_decode(&day,data,size) && day.season.told && day.season.goal == H_PESKY);
+
+    // Two earlier Octobers: the house and XP can refer to the same
+    // episode. Neither the old nor the new pickup fed one of the ghosts.
+    Halloween *h = &day.halloween;
+    h->recipe = 1;
+    h->spent = 39;
+    day.finds.driftwood = 40;
+    h->owed[H_RYE] = 1;
+    h->owed[0] = 1;
+    check_pesky(39,160);
+    h->owed[0] = 0;
+    h->houses = 1;
+    check_pesky(39,160);
+    h->owed[0] = h->owed[H_WOOD] = 1;
+    day.kitchen.xp = INT_MAX;
+    CHECK(season_date(&day,20261031) == SEASON_SAME && !halloween_claim_episode(&day));
+    check_pesky(39,160);
+    day.kitchen.xp = 800000;
+    order(H_WOOD);
+    order(H_SHELLAC);
+    order(H_SPACKLE);
+    CHECK(halloween_start(&day,H_RYE) && halloween_run(&day,MINUTE));
+    day.kitchen.xp = INT_MAX;
+    check_pesky(42,160);
+    CHECK(season_date(&day,LAST) == SEASON_SAME && h->pesky && h->order == H_RYE);
+    check_pesky(42,160);
+    CHECK(season_date(&day,LAST+1) == SEASON_ENDED && day.season.count == 310);
+    CHECK(h->houses == 2 && h->owed[0] == 2 && h->owed[H_RYE] == 2 && h->owed[H_WOOD] == 1);
+    reload();
+    CHECK(season_date(&day,NEXT) == SEASON_STARTED && !day.season.count);
+    reload();
+    day.kitchen.xp = 800000;
+    for (int i = 0; i < 2; ++i) {
+        CHECK(season_date(&day,NEXT) == SEASON_SAME && !day.season.count);
+        CHECK(day.kitchen.xp == 800251 && day_driftwood(&day) == 4);
+        CHECK(!h->owed[0] && !h->owed[H_RYE] && !h->owed[H_WOOD] && h->houses == 2);
+        reload();
+    }
+}
+
 static void short_order(void)
 {
     // No market when placing the site, but one by the time the ghosts
@@ -882,6 +955,7 @@ static void short_order(void)
     CHECK(day.halloween.tables == 1 && !day.season.done);
     for (int i = HAUNT_CASPER; i <= HAUNT_GOOBER; ++i) sandwich(i);
     CHECK(day.season.goal == H_TENT);
+    pesky_balance();
 }
 
 static void annual_limits(void)
