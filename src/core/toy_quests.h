@@ -34,6 +34,7 @@ typedef struct {
 
     // Transient. On restore discard old presses and restage any uncaught chase.
     uint64_t revision;
+    uint32_t readiness; // Passive pickups change ordinary controls, never the shot.
     int date, gates, target;
     ToyChase chase;
 } ToyQuests;
@@ -55,9 +56,9 @@ void toy_interrupt(ToyQuests *q); // Every menu/target change, load or loss of f
 void toy_sync(ToyQuests *q, const ToyWorld *w); // Also on every date/eligibility change
 void toy_quest_step(ToyQuests *q, ToyWorld *w, int64_t ticks, bool free_map);
 
-// Capture both values on press. Supply the original ticket on release or
+// Capture the whole ticket on press. Supply it unchanged on release or
 // confirmation, including asynchronous placement and animation callbacks.
-typedef struct { uint64_t revision; uint32_t serial; } ToyPress;
+typedef struct { uint64_t revision; uint32_t serial, readiness; } ToyPress;
 ToyPress toy_press(ToyQuests *q, const ToyWorld *w);
 
 // Open/resume one exchange on the free map. Acknowledge exactly the row
@@ -69,6 +70,12 @@ bool toy_ack(ToyQuests *q, const ToyWorld *w, ToyPress press, int row);
 ToyAccess toy_orders(const ToyQuests *q, const ToyWorld *w, int visitor);
 bool toy_offer(const ToyQuests *q, const ToyWorld *w, int did); // Can start this batch
 ToyResult toy_cook(ToyQuests *q, const ToyWorld *w, ToyPress press, ToyAction action);
+
+// "Finish orders": independent of current panel, season and station access.
+// One bit per ToyStation. Ready and stored are overlapping subsets of batches.
+// Read the DID and remaining ticks from kitchen.batch[station].
+typedef struct { unsigned batches, ready, stored; int delivery; } ToyPendingOrders;
+bool toy_orders_finished(const ToyQuests *q, ToyPendingOrders *pending); // Optional detail
 
 // Trusted site adapter: report legal, confirmed placements only. Publish the
 // layout with success. Existing copies need positive ownership evidence.

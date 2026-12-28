@@ -1729,6 +1729,12 @@ valid disposable town and an empty holiday pantry. Only the test calls the
 controller. There is no calendar registration, scene in the live game,
 map kind, art import or save change.
 
+**Final approach trial.** `toy_orders_finished` reports outstanding deliveries
+and non-plant batches, including ready orders at a stored café. Check this
+before the final approach to the doll. `ToyPress.readiness` tracks changes
+to available pickups separately from the chase target. See the unfinished
+regressions in `tests/toy_quests_test.c`.
+
 **Source boundaries.** In `assets/moves-in/catalog/files.tsv`, follow
 `source/obb/assets/Spreadsheets/export/Dialogs.csv` (Windows-1252) IDs
 590–771 and `data/localization-data/EN_Sheet1.xml`. `toy_goals` pairs the

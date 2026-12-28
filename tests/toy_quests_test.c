@@ -386,6 +386,8 @@ static ToyResult last_order(void)
     ToyPress p = press();
     CHECK(act(p,TOY_SERVE,9103,3047).status == TOY_OWED);
     ToyKitchen debt = q.kitchen;
+    ToyPendingOrders pending;
+    CHECK(!toy_orders_finished(&q,&pending) && pending.delivery == TOY_BRITTLE && !pending.batches);
     CHECK(debt.owed_recipe && debt.owed_bonus && debt.misses == 2 && toy_stock(&debt,9103) == 1);
     CHECK(q.goal == 2092 && p.serial == debt.serial && toy_quests_valid(&q));
     log_action(q.goal,"owed",debt.owed_dish,debt.owed_unit,debt.owed_recipe);
@@ -397,7 +399,9 @@ static ToyResult last_order(void)
     renew();
     day.kitchen.coins = coins;
     CHECK(SAME(debt,q.kitchen));
+    CHECK(!toy_orders_finished(&q,NULL));
     ToyResult r = serve(9103,3047);
+    CHECK(toy_orders_finished(&q,NULL));
     CHECK(q.kitchen.random == debt.random && r.learned == debt.owed_recipe);
     CHECK(!q.kitchen.owed_unit && !toy_stock(&q.kitchen,9103));
     return r;
@@ -739,6 +743,219 @@ static void toast(void)
     CHECK(day_collect(&day,slot));
 }
 
+static void unfinished(unsigned batches, unsigned ready, unsigned stored)
+{
+    ToyPendingOrders pending;
+    ToyQuests before = q;
+    CHECK(!toy_orders_finished(&q,&pending));
+    CHECK(pending.batches == batches && pending.ready == ready && pending.stored == stored);
+    CHECK(!pending.delivery && SAME(q,before));
+    CHECK(!motion(TOY_APPROACH,TOY_DOLL) && !motion(TOY_CATCH,TOY_DOLL));
+    CHECK(q.chase == TOY_HIDDEN && !q.target && q.goal == 2102);
+}
+
+static void clear_orders(void)
+{
+    unsigned cafe = 1u << TOY_CAFE, seed = 1u << TOY_SEED;
+    CHECK(toy_orders_finished(&q,NULL));
+    start(TOY_PEANUTS);
+    unfinished(seed,0,0);
+    advance(3600);
+    unfinished(seed,seed,0);
+    start(TOY_SALT);
+    unfinished(cafe|seed,seed,0);
+    CHECK(site(TOY_STORE,9044));
+    advance(3600);
+    CHECK(q.kitchen.batch[TOY_CAFE].ticks == 900);
+    unfinished(cafe|seed,seed,cafe);
+    refuse(TOY_CANCEL,TOY_SALT,0);
+    CHECK(site(TOY_RESTORE,9044));
+
+    // Both the ten-coin refund and the level reward on pickup need room.
+    int coins = day.kitchen.coins;
+    int next = town_level(day.kitchen.xp).next_xp;
+    CHECK(day_credit(&day,(Payout){.xp=next-1-day.kitchen.xp}));
+    day.kitchen.coins = INT_MAX;
+    refuse(TOY_COLLECT,TOY_PEANUTS,0);
+    refuse(TOY_CANCEL,TOY_SALT,0);
+    ToyPress old = press();
+    w.left = 899;
+    advance(1800);
+    CHECK(q.kitchen.batch[TOY_CAFE].ticks == 1 && q.phase == TOY_TIMEOUT);
+    close_winter();
+    unfinished(cafe|seed,seed,0);
+    renew();
+    day.kitchen.coins = coins;
+    CHECK(act(old,TOY_CANCEL,TOY_SALT,0).status == TOY_REFUSED);
+    commit(TOY_CANCEL,TOY_SALT,0);
+    CHECK(day.kitchen.coins == coins+10);
+    unfinished(seed,seed,0);
+    collect(TOY_PEANUTS);
+    CHECK(day.kitchen.xp == next && toy_orders_finished(&q,NULL));
+    start(TOY_SALT);
+    advance(900);
+    CHECK(site(TOY_STORE,9044));
+    unfinished(cafe,cafe,cafe);
+    reopen();
+    refuse(TOY_COLLECT,TOY_SALT,0);
+    CHECK(site(TOY_RESTORE,9044));
+    refuse(TOY_CANCEL,TOY_SALT,0);
+    collect(TOY_SALT);
+    CHECK(toy_orders_finished(&q,NULL));
+}
+
+static void pudding_at_doll(void)
+{
+    while (day.kitchen.xp < 4775) {
+        toast();
+        CHECK(day_sell(&day,TOAST,1));
+    }
+    for (int i = 0; i < 3; ++i) toast();
+    make(9117);
+    make(9107);
+    int nuts = toy_stock(&q.kitchen,10010);
+    start(9104);
+    CHECK(!day.kitchen.stock[TOAST] && toy_stock(&q.kitchen,10010) == nuts-1);
+    unfinished(1u << TOY_BAKERY,0,0);
+    // Replace the Toast via real ordinary production. A partial return
+    // would lose ingredients; the entire order must stay in the oven.
+    int limit = day_stock_limit(&day,TOAST);
+    for (int i = 0; i < limit-2; ++i) toast();
+    CHECK(q.kitchen.batch[TOY_BAKERY].ticks > 0 && day_valid(&day));
+    refuse(TOY_CANCEL,9104,0);
+    unfinished(1u << TOY_BAKERY,0,0);
+    CHECK(day_sell(&day,TOAST,1));
+    commit(TOY_CANCEL,9104,0);
+    CHECK(day.kitchen.stock[TOAST] == limit && day_valid(&day));
+    CHECK(toy_stock(&q.kitchen,10010) == nuts && toy_stock(&q.kitchen,9117) == 1);
+    CHECK(toy_stock(&q.kitchen,9107) == 1 && toy_orders_finished(&q,NULL));
+    // The other exit is a normal pickup. No Toast is returned on that path.
+    start(9104);
+    advance(toy_ticks(9104));
+    unfinished(1u << TOY_BAKERY,1u << TOY_BAKERY,0);
+    refuse(TOY_CANCEL,9104,0);
+    collect(9104);
+    CHECK(day.kitchen.stock[TOAST] == limit-3 && day_valid(&day) && toy_orders_finished(&q,NULL));
+}
+
+static void interrupted_shot(int target, ToyMotion outcome)
+{
+    // Even when the next shot has the same actor, target and pose, a real
+    // interruption must invalidate the last queued outcome.
+    ToyPress stale = {0};
+    for (int i = 0; i < 5; ++i) {
+        tap(target,outcome);
+        CHECK(!toy_motion(&q,&w,stale,outcome,TOY_DOUBLE,target));
+        stale = press();
+        if (i == 0) CHECK(motion(TOY_BLOCKED,target));
+        if (i == 1) {
+            w.covered = true;
+            toy_sync(&q,&w);
+            int64_t left = w.left;
+            ToyKitchen kept = q.kitchen;
+            advance(0);
+            CHECK(!press().revision && left == w.left && SAME(kept,q.kitchen));
+            w.covered = false;
+        }
+        if (i == 2) --w.today;
+        if (i == 3) toy_interrupt(&q);
+        if (i == 4) {
+            if (target == TOY_DOLL || target == TOY_DOCK) CHECK(site(TOY_MOVE,target));
+            else reopen();
+        }
+        toy_sync(&q,&w);
+        CHECK(q.chase == TOY_HIDDEN && !toy_motion(&q,&w,stale,outcome,TOY_DOUBLE,target));
+        if (i == 2) ++w.today;
+    }
+}
+
+// Two ready transitions one tick apart: first with the shoulder press in
+// flight, then with the outcome queued. The very same tickets must fail
+// as early pickups. Only the doll needs an empty kitchen.
+static void timed_shot(int target, ToyMotion outcome)
+{
+    interrupted_shot(target,outcome);
+    bool final = target == TOY_DOLL;
+    int first = final ? TOY_CHESTNUTS : TOY_CRANBERRIES;
+    int second = final ? TOY_CRANBERRIES : TOY_SALT;
+    if (final) {
+        advance(q.kitchen.batch[TOY_BUSH].ticks);
+        collect(first);
+        advance(1);
+        collect(second);
+        advance(54000-2);
+        w.left = 3;
+    } else {
+        if (!q.kitchen.batch[TOY_BUSH].ticks) collect(first);
+        advance(q.kitchen.batch[TOY_BUSH].ticks-899);
+        start(second);
+        advance(898);
+    }
+    CHECK(q.kitchen.batch[toy_recipe(first)->station].ticks == 1);
+    CHECK(q.kitchen.batch[toy_recipe(second)->station].ticks == 2);
+    CHECK(toy_orders_finished(&q,NULL) == final);
+    ToyPress before = press();
+    CHECK(motion(TOY_APPROACH,target));
+    ToyPress hit = press();
+    if (final) {
+        CHECK(!toy_offer(&q,&w,TOY_PEANUTS));
+        CHECK(act(before,TOY_START,TOY_PEANUTS,0).status == TOY_REFUSED);
+        refuse(TOY_START,TOY_PEANUTS,0);
+    }
+    advance(1);
+    CHECK(q.chase == TOY_VISIBLE && q.target == target);
+    CHECK(act(hit,TOY_COLLECT,first,0).status == TOY_REFUSED);
+    CHECK(toy_motion(&q,&w,hit,TOY_SHOULDER,TOY_DOUBLE,target));
+    ToyPress queued = press();
+    if (final) {
+        CHECK(!toy_offer(&q,&w,TOY_SALT));
+        refuse(TOY_START,TOY_SALT,0);
+    }
+    advance(1);
+    CHECK(q.chase == TOY_TAPPED && q.target == target);
+    CHECK(act(queued,TOY_COLLECT,second,0).status == TOY_REFUSED);
+    CHECK(!toy_motion(&q,&w,hit,outcome,TOY_DOUBLE,target));
+    CHECK(!toy_motion(&q,&w,queued,outcome,TOY_DOUBLE,TOY_STAN));
+    CHECK(toy_motion(&q,&w,queued,outcome,TOY_DOUBLE,target));
+    CHECK(!toy_motion(&q,&w,queued,outcome,TOY_DOUBLE,target));
+}
+
+static void finish_orders(int speed)
+{
+    setup(165,speed);
+    lessons(false);
+    discoveries(28,false);
+    exchange(2094);
+    place(20069,50,0);
+    place(20070,150,0);
+    place(20071,50,0);
+    exchange(2096);
+    timed_shot(3047,TOY_PAPER);
+    exchange(2098);
+    collect(TOY_SALT);
+    place(TOY_DOCK,1200,24);
+    exchange(2100);
+    timed_shot(TOY_DOCK,TOY_FRUITCAKE);
+    exchange(2102);
+    place(TOY_DOLL,900,0);
+    unfinished(1u << TOY_CAFE,1u << TOY_CAFE,0);
+    collect(TOY_SALT);
+    clear_orders();
+    pudding_at_doll();
+    CHECK(motion(TOY_APPROACH,TOY_DOLL) && motion(TOY_BLOCKED,TOY_DOLL));
+    CHECK(toy_offer(&q,&w,TOY_PEANUTS));
+    int stock = day.kitchen.stock[TOAST];
+    timed_shot(TOY_DOLL,TOY_CATCH);
+    CHECK(w.left == 1 && q.phase == TOY_CAPTURED);
+    advance(1);
+    close_winter();
+    reopen();
+    exchange(2103);
+    exchange(2104);
+    CHECK(q.phase == TOY_RETIRED && q.paid == 7 && toy_orders_finished(&q,NULL));
+    CHECK(day.kitchen.stock[TOAST] == stock && day_valid(&day));
+}
+
 // Reach the frozen kitchen's Bread Pudding refund boundary through the
 // controller. Both exits must leave the next holiday order playable.
 static void refund(bool cancel)
@@ -791,6 +1008,8 @@ int main(int argc, char **argv)
     early_lesson();
     refund(false);
     refund(true);
+    finish_orders(1);
+    finish_orders(20);
     bool interruptions = argc == 2 && !strcmp(argv[1],"--interruptions");
     trace = argc == 2 && !strcmp(argv[1],"--trace");
     if (trace || interruptions)

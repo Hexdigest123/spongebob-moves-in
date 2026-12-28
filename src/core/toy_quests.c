@@ -89,6 +89,25 @@ static bool stands(const ToyQuests *q, int did)
     return q->placed & q->built & toy_site_bit(did);
 }
 
+bool toy_orders_finished(const ToyQuests *q, ToyPendingOrders *pending)
+{
+    ToyPendingOrders orders = {0};
+    if (q) {
+        orders.delivery = q->kitchen.owed_dish;
+        // Even a zero-price recipe can hold paid inputs or town stock.
+        // Only the tree and bush repeat indefinitely.
+        for (int i = 0; i < TOY_TREE; ++i) {
+            ToyBatch batch = q->kitchen.batch[i];
+            if (!batch.did) continue;
+            orders.batches |= 1u << i;
+            if (!batch.ticks) orders.ready |= 1u << i;
+        }
+        if (!stands(q,9044)) orders.stored = orders.batches & (1u << TOY_CAFE);
+    }
+    if (pending) *pending = orders;
+    return q && !orders.batches && !orders.delivery;
+}
+
 static int request(const ToyQuests *q, int unit);
 
 static bool kitchen_valid_for_goal(const ToyQuests *q)
@@ -130,7 +149,7 @@ bool toy_quests_valid(const ToyQuests *q)
     const ToyGroup *g = toy_group(q->line);
     if (g && q->line != g->first && q->reading != q->line) return false;
     if (q->phase == TOY_CAPTURED || q->phase == TOY_RETIRED) {
-        if (q->goal != 2102 || !stands(q,TOY_DOLL)) return false;
+        if (q->goal != 2102 || !stands(q,TOY_DOLL) || !toy_orders_finished(q,NULL)) return false;
         if (q->phase == TOY_RETIRED ? q->line != 0 : !g || (g->scene != 2103 && g->scene != 2104))
             return false;
     } else if (q->line && (!g || (g->scene != q->goal &&
@@ -250,19 +269,19 @@ ToyPress toy_press(ToyQuests *q, const ToyWorld *w)
     toy_sync(q,w);
     if (!q || !w || !w->day || w->covered || (!q->reading && !interactive(q,w)))
         return (ToyPress){0};
-    return (ToyPress){q->revision,q->kitchen.serial};
+    return (ToyPress){q->revision,q->kitchen.serial,q->readiness};
 }
 
-static bool matches(ToyQuests *q, const ToyWorld *w, ToyPress press)
+static bool matches(ToyQuests *q, const ToyWorld *w, ToyPress press, bool motion)
 {
     toy_sync(q,w);
     return q && w && w->day && !w->covered && press.revision && q->revision == press.revision &&
-           q->kitchen.serial == press.serial;
+           q->kitchen.serial == press.serial && (motion || press.readiness == q->readiness);
 }
 
 static bool current(ToyQuests *q, const ToyWorld *w, ToyPress press)
 {
-    return matches(q,w,press) && interactive(q,w);
+    return matches(q,w,press,false) && interactive(q,w);
 }
 
 bool toy_settle(ToyQuests *q, FirstDay *day)
@@ -333,7 +352,7 @@ int toy_speak(ToyQuests *q, const ToyWorld *w)
 bool toy_ack(ToyQuests *q, const ToyWorld *w, ToyPress press, int row)
 {
     const ToyGroup *g = toy_group(row);
-    if (!matches(q,w,press) || !g || q->reading != row) return false;
+    if (!matches(q,w,press,false) || !g || q->reading != row) return false;
     toy_interrupt(q);
     if (row < g->last) {
         q->reading = q->line = row+1;
@@ -380,9 +399,11 @@ void toy_quest_step(ToyQuests *q, ToyWorld *w, int64_t ticks, bool free_map)
         q->quiet = ticks >= q->quiet ? 0 : q->quiet-ticks;
     if (available(q,w)) {
         ToyAccess a = stations(q,w);
-        bool ready = toy_step(&q->kitchen,&a,ticks);
+        // A press on an unfinished batch must not become a pickup. A staged
+        // shoulder hit and its callback still refer to the same target.
+        if (toy_step(&q->kitchen,&a,ticks)) ++q->readiness;
         int64_t elapsed = w->left-a.left;
-        if (ready || (q->build_ticks && elapsed >= q->build_ticks)) toy_interrupt(q);
+        if (q->build_ticks && elapsed >= q->build_ticks) toy_interrupt(q);
         q->build_ticks = elapsed >= q->build_ticks ? 0 : q->build_ticks-elapsed;
     }
     // The calendar runs even while a station or the whole adventure is unavailable.
@@ -412,6 +433,10 @@ ToyAccess toy_orders(const ToyQuests *q, const ToyWorld *w, int unit)
 {
     if (!q || !interactive(q,w)) return (ToyAccess){0};
     ToyAccess a = stations(q,w);
+    // The final approach starts with empty work slots. Keep both previews
+    // and commits closed to new batches until capture or a real interruption.
+    if (q->goal == 2102 && q->chase != TOY_HIDDEN)
+        for (int i = 0; i < TOY_TREE; ++i) a.open[i] = false;
     if (!stands(q,9043)) return a;
     const ToyKitchen *k = &q->kitchen;
     if (q->goal == 2084 || q->goal == 2086) a.cheer_quest = q->goal;
@@ -545,7 +570,8 @@ bool toy_clue(const ToyQuests *q, ToyMotion clue)
 bool toy_motion(ToyQuests *q, const ToyWorld *w, ToyPress press, ToyMotion event,
                 int actor, int target)
 {
-    if (!current(q,w,press) || actor != TOY_DOUBLE || !day_idle(w->day,SPONGEBOB)) return false;
+    if (!matches(q,w,press,true) || !interactive(q,w) || actor != TOY_DOUBLE ||
+        !day_idle(w->day,SPONGEBOB)) return false;
     ToyMotion outcome;
     switch (q->goal) {
     case 2096:
@@ -557,7 +583,7 @@ bool toy_motion(ToyQuests *q, const ToyWorld *w, ToyPress press, ToyMotion event
         outcome = TOY_FRUITCAKE;
         break;
     case 2102:
-        if (target != TOY_DOLL || !stands(q,target)) return false;
+        if (target != TOY_DOLL || !stands(q,target) || !toy_orders_finished(q,NULL)) return false;
         outcome = TOY_CATCH;
         break;
     default: return false;
