@@ -305,7 +305,9 @@ static const DeedHand deed_hands[RESIDENT_COUNT] = {
     [GENE]          = {  41,4,11.5f, 58, 38},
     [FRANK]         = { 178,1,12.6f, 85,  0},
     [MARTHA]        = { 266,1,11.5f, 77,  0},
-    [TOMMY]         = { 384,1,12.1f, 85,  0}
+    [TOMMY]         = { 384,1,12.1f, 85,  0},
+    [BILL]          = { 238,1,12.6f, 85,  0},
+    [SQUILLIAM]     = {  68,2,11.6f, 36, 46}
 };
 
 bool good_deed_neighbor(int who)
@@ -523,7 +525,7 @@ void rig_mood(const Game *g, int who, const RigData *r, RigMatrix *pose)
     }
     bool happy = face == FACE_HAPPY, curious = face == FACE_CURIOUS;
     bool annoyed = face == FACE_ANNOYED;
-    bool fish = who == DAVE || who == JUDY || who == HARRY || is_household(who);
+    bool fish = who == DAVE || who == JUDY || who == HARRY || who == BILL || is_household(who);
     bool torso = who == SPONGEBOB || who == PLANKTON || is_bot(who);
     int root = rig_joint(r,fish ? "BN_HIP" : torso ? "BN_BODY" : "BN_HEAD");
     if (root < 0) return;
@@ -570,7 +572,7 @@ void rig_mood(const Game *g, int who, const RigData *r, RigMatrix *pose)
         stretch = 1+(stretch-1)*(deed ? 0 : .65f);
     }
     float c = cosf(tilt), s = sinf(tilt);
-    if (who == SQUIDWARD) {
+    if (who == SQUIDWARD || who == SQUILLIAM) {
         if (happy) squid_smile(r,pose,&head);
         // The clip closes both lids as it retracts the pupils. Don't raise
         // the top lid independently during that swap or the whites show.
@@ -618,7 +620,7 @@ void rig_mood(const Game *g, int who, const RigData *r, RigMatrix *pose)
                 if (annoyed || (happy && !strcmp(name,"BN_MOUTH_SMILE"))) m->m[2][3] -= .32f;
                 else if (happy) m->m[2][3] += .16f;
             }
-        } else if (who == SQUIDWARD) {
+        } else if (who == SQUIDWARD || who == SQUILLIAM) {
             // A sideways glance under heavy lids. Keep the clip's blink.
             if (!strcmp(name,"BN_EYES_PUPILS")) {
                 m->m[0][3] += curious ? -.10f : annoyed ? -.08f : 0;

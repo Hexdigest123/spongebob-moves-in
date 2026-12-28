@@ -50,6 +50,7 @@ static void build(void)
     d->kitchen.stock[BURGER] = 1;
     CHECK(day_build(d,&game.town,(Object){DAVE_HOME,20,21}));
     CHECK(day_deliver(d,DAVE,0,NULL) && day_build(d,&game.town,(Object){BAKERY,20,9}));
+    d->newcomer_line[0] = LINES_DONE; // Bill came by when the Bakery opened.
     story_neighbors(&game);
     d->kitchen.xp = passport_xp(JAIL_LEVEL)-1;
     editor_action(&game,(Action){ACT_BUILD,0});

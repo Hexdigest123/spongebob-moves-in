@@ -10,6 +10,7 @@
 #include "core/city_internal.h"
 #include "core/elapsed.h"
 #include "core/level.h"
+#include "core/quests.h"
 #include "render/hunt.h"
 #include "render/party.h"
 
@@ -59,8 +60,8 @@ static void place(Game *g, int kind)
     CHECK(false);
 }
 
-// Extend passport_test's 17-resident town with Pearl, Gene, Man Ray and the
-// three households that follow Harry's.
+// Extend passport_test's 17-resident town with Pearl, Gene, Man Ray, the three
+// households that follow Harry's, Bill and Squilliam.
 static void expand(Game *g)
 {
     FirstDay *d = &g->day;
@@ -73,14 +74,19 @@ static void expand(Game *g)
     const int sites[] = {BOATING_SCHOOL,PUFF_HOME,MUSEUM,MARKET,JUICE_BAR,APPLE_TREE,LEMON_TREE,
                          LIME_TREE,ICE_CREAM,FLOWER_SHOP,FLOWER_POT,PERFUME_SHOP,JUDY_HOME,
                          HARRY_HOME,TREEDOME,POLICE_STATION,CHUM_BUCKET,CHUMINATOR,GOO_SIGN,
-                         ANCHOR_HOME,CINEMA,JAIL,FRANK_HOME,MARTHA_HOME,TOMMY_HOME};
+                         ANCHOR_HOME,CINEMA,JAIL,FRANK_HOME,MARTHA_HOME,TOMMY_HOME,
+                         BILL_HOME,HAMMOCK};
     for (size_t i = 0; i < sizeof sites/sizeof sites[0]; ++i) place(g,sites[i]);
+    d->wishes[SQUIDWARD].served = 2;
+    for (int i = 0; i < QUEST_STEPS; ++i) CHECK(day_quest_claim(d,QUEST_STEPS*PEACE_AT_LAST+i,NULL));
+    place(g,TOWER_HOME);
     d->chum_made = d->chum_served = d->wishes[PLANKTON].served = 1;
     d->lab_done = d->work_done[PLANKTON] = d->larry_met = 1;
     place(g,WORKSHOP);
     place(g,GYM);
     CHECK(day_welcome_neptune(d) && day_welcome_gene(d));
     d->police_welcome = d->workshop_welcome = d->pearl_line = 0;
+    for (int i = 0; i < NEWCOMERS; ++i) d->newcomer_line[i] = LINES_DONE;
 }
 
 static void setup(bool full, bool fast)
@@ -326,7 +332,7 @@ static void timings(int view)
 static void replay(bool full, bool fast, bool benchmark)
 {
     printf("%s Story, %dx, %d ticks per view\n",
-           full ? "16 parcels/23 residents" : "4 parcels/3 residents",fast ? 20 : 1,TICKS);
+           full ? "16 parcels/25 residents" : "4 parcels/3 residents",fast ? 20 : 1,TICKS);
     for (int run = 0; run < (benchmark ? RUNS : 1); ++run) {
         setup(full,fast);
         unsigned refreshed[VIEWS] = {0};
@@ -690,7 +696,8 @@ static void busy_streets(Game *g, int width, int homes)
                    &d->new_rent[0],&d->new_rent[1],&d->new_rent[2],&d->larry_rent,&d->puff_rent,
                    &d->workshop_rent,&d->police_rent[0],&d->police_rent[1],&d->neptune_rent,
                    &d->pearl_rent,&d->gene_rent,&d->man_ray_rent,
-                   &d->household_rent[0],&d->household_rent[1],&d->household_rent[2]};
+                   &d->household_rent[0],&d->household_rent[1],&d->household_rent[2],
+                   &d->household_rent[3],&d->household_rent[4]};
     for (size_t i = 0; i < sizeof rent/sizeof *rent; ++i) *rent[i] = production_ticks(SYNC,g->fast);
     for (int i = 0; i < RESIDENT_COUNT; ++i) {
         CHECK(day_timed_wish(d,i));

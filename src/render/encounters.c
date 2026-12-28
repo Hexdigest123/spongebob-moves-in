@@ -342,7 +342,7 @@ static bool good_deed(Game *g)
 static bool neighbors(Game *g, EncounterKind kind)
 {
     static const int cast[] = {SPONGEBOB,DAVE,PATRICK,SQUIDWARD,SANDY,JUDY,HARRY,LARRY,PUFF,
-                               FRANK,MARTHA,TOMMY};
+                               FRANK,MARTHA,TOMMY,BILL,SQUILLIAM};
     Encounters *e = &g->encounters;
     int ids[RESIDENT_COUNT], count = 0;
     for (unsigned i = 0; i < sizeof cast/sizeof *cast; ++i) {
@@ -356,7 +356,7 @@ static bool neighbors(Game *g, EncounterKind kind)
     bool hello = kind == STREET_HELLO;
     for (int i = 0; i < count; ++i) {
         int lead = ids[i];
-        bool fish = lead == DAVE || lead == HARRY || lead == JUDY || is_household(lead);
+        bool fish = lead == DAVE || lead == HARRY || lead == JUDY || lead == BILL || is_household(lead);
         if (kind == STREET_STUMBLE && !fish) continue;
         if (!fish && lead != SPONGEBOB && lead != PATRICK && lead != SANDY) continue;
         Vector2 a = g->walkers[lead].position;

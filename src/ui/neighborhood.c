@@ -143,6 +143,8 @@ static const char *card_hint(const Game *g, int lot, bool unlocked)
         if (lot == FRANK_LOT) return TextFormat("Level %d + Harry's house",FRANK_LEVEL);
         if (lot == MARTHA_LOT) return TextFormat("Level %d + Frank's house",MARTHA_LEVEL);
         if (lot == TOMMY_LOT) return TextFormat("Level %d + Martha's house",TOMMY_LEVEL);
+        if (lot == BILL_LOT) return "Open the Bakery";
+        if (lot == SQUILLIAM_LOT) return "Finish Squidward's quest";
         if (lot == MARKET_LOT) return "Open the Net Store";
         if (lot == JUICE_LOT) return "Open Barg'N-Mart";
         if (lot == ICE_CREAM_LOT) return "Level 23 + Pineapple";
@@ -216,7 +218,8 @@ static const char *card_hint(const Game *g, int lot, bool unlocked)
     if (lot == POLICE_LOT) return "Welcome two officers   +10 XP";
     if (lot == JAIL_LOT) return "Welcome Man Ray";
     if (lot == CHUM_LOT) return "Welcome Plankton";
-    if (is_household(day_tenant(lot))) return TextFormat("Welcome %s   +10 XP",resident_names[day_tenant(lot)]);
+    if (lot >= FRANK_LOT && lot < FIRST_CITY_POT)
+        return TextFormat("Welcome %s   +%d XP",resident_names[day_tenant(lot)],lot == BILL_LOT ? 25 : 10);
     if (lot >= POSTER_LOT) return "Town decoration";
     if (lot == NET_LOT) return "Reusable jellyfish nets";
     if (lot == PATRICK_LOT || lot == SQUIDWARD_LOT) return "Move-in   +10 XP";
@@ -416,21 +419,27 @@ static void decor_cards(Ui *ui)
 }
 
 // Three wide cards or four narrow ones fill a row, as under Lights.
-static void card_row(Ui *ui, const int *lots, int count, float y)
+static void card_row(Ui *ui, const int *lots, int count, float y, float height)
 {
     float step = count == 3 ? 341 : 254, width = count == 3 ? 320 : 240;
     for (int i = 0; i < count; ++i)
-        building_card(ui,lots[i],(Rectangle){139+step*i,y,width,208});
+        building_card(ui,lots[i],(Rectangle){139+step*i,y,width,height});
 }
 
 static void places_cards(Ui *ui, int page)
 {
-    static const int homes[] = {SANDY_LOT,JUDY_LOT,HARRY_LOT,ANCHOR_LOT}, later[] = {FRANK_LOT,MARTHA_LOT,TOMMY_LOT};
+    // Roughly in the order they become available.
+    static const int homes[] = {BILL_LOT,SANDY_LOT,JUDY_LOT,HARRY_LOT,ANCHOR_LOT,
+                                FRANK_LOT,MARTHA_LOT,TOMMY_LOT,SQUILLIAM_LOT};
     static const int places[] = {FIELDS_LOT,LAGOON_LOT,TICKI_LOT,CINEMA_LOT};
     static const int shops[] = {MARKET_LOT,JUICE_LOT,CHUM_LOT,ICE_CREAM_LOT};
     bool home = page == HOMES_PAGE;
-    card_row(ui,home ? homes : places,4,188);
-    card_row(ui,home ? later : shops,home ? 3 : 4,408);
+    if (home)
+        for (int i = 0; i < 3; ++i) card_row(ui,homes+3*i,3,188+146*i,138);
+    else {
+        card_row(ui,places,4,188,208);
+        card_row(ui,shops,4,408,208);
+    }
     // The same tabs as over the garden, below the cards as under Decor.
     for (int i = 0; i < 2; ++i) {
         Rectangle tab = {157+496*i,625,486,50};

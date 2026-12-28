@@ -37,7 +37,7 @@ static FirstDay jail(void)
     Town t;
     day_init(&d);
     absent(d);
-    CHECK(GENE == 18 && MAN_RAY == 19 && RESIDENT_COUNT == 23);
+    CHECK(GENE == 18 && MAN_RAY == 19 && RESIDENT_COUNT == 25);
     CHECK(ANCHOR_LOT == 50 && JAIL_LOT == 51 && lot_kinds[JAIL_LOT] == JAIL);
     CHECK(day_tenant(JAIL_LOT) == MAN_RAY && day_home_lot(MAN_RAY) == JAIL_LOT);
     CHECK(!strcmp(resident_names[MAN_RAY],"Man Ray") && footprints[JAIL].w == 4 && footprints[JAIL].h == 4);

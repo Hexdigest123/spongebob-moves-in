@@ -909,7 +909,7 @@ static void pots(void)
     CHECK(city_check_story(city,&town,(Object){FLOWER_POT,-1,-1},index,0) == PLACE_OK);
     CHECK(day_move_facing(&day,&town,index,corner,0) && city_sync_story(city,&town));
     CHECK(day_pot_at(&day,(Cell){31,25}) == -1 && day_pot_at(&day,corner) == 11);
-    CHECK(city_at(city,corner) == 316 && day.kitchen.jobs[89].ticks == 900*SIM_HZ);
+    CHECK(city_at(city,corner) == 318 && day.kitchen.jobs[89].ticks == 900*SIM_HZ);
     CHECK(day.kitchen.coins == coins && day.kitchen.xp == xp && !day_lot_facing(&day,pot_lot(11)));
     day.jelly = 60;
     CHECK(city_upgrade(city,&day,POTS) && day_boost(&day,POTS,5));
@@ -972,7 +972,7 @@ static void later_pots(int steps)
         if (i >= 41 && (i+1)%6 == 0) {
             CHECK(day_move_facing(&day,&town,index,(Cell){-1,-1},1) && city_sync_story(city,&town));
             CHECK(late_pots(day.pot_seams) == (UINT64_C(1)<<(i-12)) && late_pots(day.pot_flips) == extra_flips);
-            CHECK(day_lot_facing(&day,49+i) == 1 && day_valid(&day));
+            CHECK(day_lot_facing(&day,51+i) == 1 && day_valid(&day));
             if (i >= 47) grower_save(grower_limits[steps].version);
         }
         CHECK(day_move_facing(&day,&town,index,original,i%2) && city_sync_story(city,&town));
@@ -1160,22 +1160,22 @@ static void full_growers(int homes, int meals, int steps, bool branches)
         move_plot_to_corner(64,151);
         move_plot_to_corner(68,155);
         CHECK(city_get(city,1280+161,&order) && order.type == CITY_ORDER);
-        CHECK(order.order.kitchen == 340 && order.order.job.food == CUP_CORAL);
+        CHECK(order.order.kitchen == 342 && order.order.job.food == CUP_CORAL);
     }
     if (steps >= 6) {
         move_plot_to_corner(69,162);
         move_plot_to_corner(80,173);
         CHECK(city_get(city,1280+174,&order) && order.type == CITY_ORDER);
-        CHECK(order.order.kitchen == 341 && order.order.job.food == SEA_FLOWER);
+        CHECK(order.order.kitchen == 343 && order.order.job.food == SEA_FLOWER);
         CHECK(city_get(city,1280+179,&order) && order.type == CITY_ORDER);
-        CHECK(order.order.kitchen == 346 && order.order.job.food == CUP_CORAL);
+        CHECK(order.order.kitchen == 348 && order.order.job.food == CUP_CORAL);
         if (steps >= 7) {
             move_plot_to_corner(81,180);
             move_plot_to_corner(92,191);
             CHECK(city_get(city,1280+192,&order) && order.type == CITY_ORDER);
-            CHECK(order.order.kitchen == 347 && order.order.job.food == SEA_FLOWER);
+            CHECK(order.order.kitchen == 349 && order.order.job.food == SEA_FLOWER);
             CHECK(city_get(city,1280+197,&order) && order.type == CITY_ORDER);
-            CHECK(order.order.kitchen == 352 && order.order.job.food == CUP_CORAL);
+            CHECK(order.order.kitchen == 354 && order.order.job.food == CUP_CORAL);
         }
         if (steps >= 8) {
             move_plot_to_corner(93,198);
@@ -1183,24 +1183,24 @@ static void full_growers(int homes, int meals, int steps, bool branches)
             move_plot_to_corner(96,201);
             move_plot_to_corner(104,209);
             CHECK(city_get(city,1280+210,&order) && order.type == CITY_ORDER);
-            CHECK(order.order.kitchen == 353 && order.order.job.food == SEA_FLOWER);
+            CHECK(order.order.kitchen == 355 && order.order.job.food == SEA_FLOWER);
             CHECK(city_get(city,1280+215,&order) && order.type == CITY_ORDER);
-            CHECK(order.order.kitchen == 358 && order.order.job.food == CUP_CORAL);
+            CHECK(order.order.kitchen == 360 && order.order.job.food == CUP_CORAL);
         }
         if (steps >= 9) {
             move_plot_to_corner(105,216);
             move_plot_to_corner(116,227);
             CHECK(city_get(city,1280+228,&order) && order.type == CITY_ORDER);
-            CHECK(order.order.kitchen == 359 && order.order.job.food == SEA_FLOWER);
+            CHECK(order.order.kitchen == 361 && order.order.job.food == SEA_FLOWER);
             CHECK(city_get(city,1280+233,&order) && order.type == CITY_ORDER);
-            CHECK(order.order.kitchen == 364 && order.order.job.food == CUP_CORAL);
+            CHECK(order.order.kitchen == 366 && order.order.job.food == CUP_CORAL);
         }
         if (steps >= 10) {
             move_plot_to_corner(117,234);
             move_plot_to_corner(127,244);
             move_plot_to_corner(128,245);
-            CHECK(city_get(city,1280+246,&order) && order.order.kitchen == 365);
-            CHECK(city_get(city,1280+251,&order) && order.order.kitchen == 370);
+            CHECK(city_get(city,1280+246,&order) && order.order.kitchen == 367);
+            CHECK(city_get(city,1280+251,&order) && order.order.kitchen == 372);
             // Town order is trees then lights; the ID index has lights between tree runs.
             for (int i = 0; i < 24*(steps+1); ++i) {
                 FruitTree t = day.trees[i];
@@ -1217,9 +1217,9 @@ static void full_growers(int homes, int meals, int steps, bool branches)
         if (steps >= 11) {
             move_plot_to_corner(129,252);
             move_plot_to_corner(140,263);
-            CHECK(city_get(city,1280+264,&order) && order.order.kitchen == 371);
+            CHECK(city_get(city,1280+264,&order) && order.order.kitchen == 373);
             CHECK(order.order.job.food == SEA_FLOWER);
-            CHECK(city_get(city,1280+269,&order) && order.order.kitchen == 376);
+            CHECK(city_get(city,1280+269,&order) && order.order.kitchen == 378);
             CHECK(order.order.job.food == CUP_CORAL);
             // The last trees continue after the lamps, with both ends of each range in use.
             const struct { CityId id; int kind, x, y; } ends[] = {
@@ -1290,7 +1290,7 @@ static void full_growers(int homes, int meals, int steps, bool branches)
     }
     CHECK(town.light_mode[last] == 7 && day_valid(&day));
     CHECK(city_get(city,1280+143,&order) && order.type == CITY_ORDER);
-    CHECK(order.order.kitchen == 334 && order.order.job.food == SEA_FLOWER);
+    CHECK(order.order.kitchen == 336 && order.order.job.food == SEA_FLOWER);
     city_free(city);
 }
 

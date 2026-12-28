@@ -126,6 +126,12 @@
  * uses live ticks. An absent home has the origin (-1,-1), its first wish
  * and full rent. Bits 0-2 at 6783 mark homes that really stand at (-1,-1),
  * which only a City with signed land can have. FNV-1a follows at 6787.
+ * BBEF (6915 bytes) starts with Bill's or Squilliam's home, or with a
+ * conversation of theirs to remember. It appends Bill and Squilliam at
+ * 6787 and 6843 like the BBEE homes, then one signed word each at 6899:
+ * 0 unopened, 1-based open line, -1 once read or skipped. Bits 0-1 at
+ * 6907 mark homes at (-1,-1). The BBEE homes can all be absent here.
+ * FNV-1a follows at 6911.
  * Besides -1 sentinels, visits and the builder can be negative.
  * Embedded in BBC3, Story object origins are signed 32-bit cells. */
 enum { LEGACY_FOODS = 8, LEGACY_JOBS = 24, BBD6_FOODS = 11, BBD6_JOBS = 25,
@@ -165,7 +171,8 @@ _Static_assert(TOAST == 8 && JELLIED_TOAST == 9 && JELLY_PATTY == 10 &&
                KELPSHAKE_LOT == 39 && TICKI_LOT == 40 && ICE_CREAM_LOT == 41 &&
                FLOWER_LOT == 42 && PERFUME_LOT == 43 && FIRST_POT == 44 && LAST_POT == 49 &&
                ANCHOR_LOT == 50 && JAIL_LOT == 51 &&
-               FRANK_LOT == 52 && MARTHA_LOT == 53 && TOMMY_LOT == 54 && FIRST_CITY_POT == 55 &&
+               FRANK_LOT == 52 && MARTHA_LOT == 53 && TOMMY_LOT == 54 &&
+               BILL_LOT == 55 && SQUILLIAM_LOT == 56 && FIRST_CITY_POT == 57 &&
                MEADOW == 0 && LAGOON == 1 && TICKI == 2 && DESTINATION_COUNT == 3 && DEST_LIMIT == 32 &&
                SITE_NONE == 0 && SITE_BUBBLES == 13 && SITE_COUNT == 19 &&
                TIKI_HOME == 0 && TIKI_RETURN == 5 && TIKI_COUNT == 14 &&
@@ -179,13 +186,14 @@ _Static_assert(TOAST == 8 && JELLIED_TOAST == 9 && JELLY_PATTY == 10 &&
                BOT_RED == 11 && BOT_GREEN == 12 && BOT_BLUE == 13 &&
                OFFICER_TALL == 14 && OFFICER_SHORT == 15 && NEPTUNE == 16 && PEARL == 17 &&
                GENE == 18 && MAN_RAY == 19 &&
-               FRANK == 20 && MARTHA == 21 && TOMMY == 22 && RESIDENT_COUNT == 23 &&
+               FRANK == 20 && MARTHA == 21 && TOMMY == 22 &&
+               BILL == 23 && SQUILLIAM == 24 && RESIDENT_COUNT == 25 && NEWCOMERS == 2 &&
                BEACH_NONE == 0 && LIFEGUARD == 1 && CONTEST == 2 &&
                CLASS_NONE == 0 && DRIVING == 1 && COMPLAINT == 2 && FIELD_TRIP == 3 && CLASS_COUNT == 4 &&
-               COOLDOWN_SPAR == 23 && COOLDOWN_FISH_SPONGEBOB == 24 &&
-               COOLDOWN_FISH_PATRICK == 25 && COOLDOWN_FISH_PAIR == 26 &&
-               COOLDOWN_FIELDS_SPONGEBOB == 27 && COOLDOWN_FIELDS_PATRICK == 28 &&
-               COOLDOWN_FIELDS_PAIR == 29 && COOLDOWN_COUNT == 30 &&
+               COOLDOWN_SPAR == 25 && COOLDOWN_FISH_SPONGEBOB == 26 &&
+               COOLDOWN_FISH_PATRICK == 27 && COOLDOWN_FISH_PAIR == 28 &&
+               COOLDOWN_FIELDS_SPONGEBOB == 29 && COOLDOWN_FIELDS_PATRICK == 30 &&
+               COOLDOWN_FIELDS_PAIR == 31 && COOLDOWN_COUNT == 32 &&
                DAY_OPENING == 6 && NAME_SIZE == 25 && TOWN_SIZE == 36 &&
                LIGHT_LIMIT == 24 && CLEAR_JOB_COUNT == 16 && KIND_COUNT <= 256,
                "Update the day save version and field counts");
@@ -282,9 +290,14 @@ enum { BBD1_FIELDS = 2 + LEGACY_FOODS + 2 * START_JOBS + 2 * 3 + 3 * 3 + 3,
        BBED_FIELDS = 4 + 1 + RESIDENT_FIELDS,
        BBEE_OFFSET = BBED_OFFSET + BBED_FIELDS * 4,
        BBEE_HOMES = TOMMY_LOT - FRANK_LOT + 1,
-       BBEE_FIELDS = BBEE_HOMES * (4 + 1 + RESIDENT_FIELDS),
+       HOME_FIELDS = 4 + 1 + RESIDENT_FIELDS,
+       BBEE_FIELDS = BBEE_HOMES * HOME_FIELDS,
        BBEE_SEAMS = BBEE_OFFSET + BBEE_FIELDS * 4,
-       SAVE_SIZE = BBEE_SEAMS + 4 + 4 };
+       BBEF_OFFSET = BBEE_SEAMS + 4,
+       BBEF_HOMES = SQUILLIAM_LOT - BILL_LOT + 1,
+       BBEF_FIELDS = BBEF_HOMES * (HOME_FIELDS + 1),
+       BBEF_SEAMS = BBEF_OFFSET + BBEF_FIELDS * 4,
+       SAVE_SIZE = BBEF_SEAMS + 4 + 4 };
 _Static_assert(STORE_OFFSET + 4 == 993, "Preserve the BBD5 layout");
 _Static_assert(BBD7_OFFSET + 4 == 1061, "Preserve the BBD6 layout");
 _Static_assert(BBD8_OFFSET + 4 == 1673, "Preserve the BBD7 layout");
@@ -329,7 +342,9 @@ _Static_assert(BBEC_OFFSET + 4 == 6519, "Preserve the BBEA and BBEB layouts");
 _Static_assert(BBED_OFFSET + 4 == 6563, "Preserve the BBEC layout");
 _Static_assert(BBEE_OFFSET + 4 == 6619, "Preserve the BBED layout");
 _Static_assert(BBEE_HOMES == 3 && BBEE_SEAMS == 6783, "Preserve the BBEE layout");
-_Static_assert(SAVE_SIZE == 6791 && (int)SAVE_SIZE == DAY_SAVE_BYTES, "Preserve the BBEE layout");
+_Static_assert(BBEF_OFFSET + 4 == 6791, "Preserve the BBEE layout");
+_Static_assert(BBEF_HOMES == 2 && BBEF_SEAMS == 6907, "Preserve the BBEF layout");
+_Static_assert(SAVE_SIZE == 6915 && (int)SAVE_SIZE == DAY_SAVE_BYTES, "Preserve the BBEF layout");
 _Static_assert((int)TRIP_LIMIT >= LOT_COUNT, "read_fields must accept every walking builder");
 
 static void fields(FirstDay *d, int **out)
@@ -1039,16 +1054,30 @@ static void bbed_fields(FirstDay *d, int *flip, int **out)
     resident_fields(d, MAN_RAY, out);
 }
 
+// One home after Harry's, together with the resident who lives there.
+static int **home_fields(FirstDay *d, int lot, int *facing, int **out)
+{
+    int who = day_tenant(lot);
+    *out++ = &d->lots[lot].x;
+    *out++ = &d->lots[lot].y;
+    *out++ = facing;
+    *out++ = &d->construction[lot];
+    *out++ = &d->household_rent[who - FRANK];
+    return resident_fields(d, who, out);
+}
+
 static void bbee_fields(FirstDay *d, int *facings, int **out)
 {
-    for (int i = 0; i < BBEE_HOMES; ++i) {
-        *out++ = &d->lots[FRANK_LOT + i].x;
-        *out++ = &d->lots[FRANK_LOT + i].y;
-        *out++ = &facings[i];
-        *out++ = &d->construction[FRANK_LOT + i];
-        *out++ = &d->household_rent[i];
-        out = resident_fields(d, FRANK + i, out);
-    }
+    for (int i = 0; i < BBEE_HOMES; ++i)
+        out = home_fields(d, FRANK_LOT + i, &facings[i], out);
+}
+
+static void bbef_fields(FirstDay *d, int *facings, int **out)
+{
+    for (int i = 0; i < BBEF_HOMES; ++i)
+        out = home_fields(d, BILL_LOT + i, &facings[i], out);
+    for (int i = 0; i < BBEF_HOMES; ++i)
+        *out++ = &d->newcomer_line[i];
 }
 
 static bool needs_bbee(const FirstDay *d)
@@ -1058,8 +1087,16 @@ static bool needs_bbee(const FirstDay *d)
     return false;
 }
 
+static bool needs_bbef(const FirstDay *d)
+{
+    for (int i = 0; i < BBEF_HOMES; ++i)
+        if (day_placed(d, BILL_LOT + i) || d->newcomer_line[i]) return true;
+    return false;
+}
+
 static int save_version(const FirstDay *d, int **extension)
 {
+    if (needs_bbef(d)) return 51;
     if (needs_bbee(d)) return 50;
     if (day_placed(d, JAIL_LOT)) return 49;
     if (d->gene_joined) return 48;
@@ -1127,6 +1164,26 @@ static uint32_t get32(const uint8_t *p)
 static uint64_t stored_lots(uint64_t lots)
 {
     return lots & ((UINT64_C(1) << SEAM_LOTS) - 1);
+}
+
+// These homes have no bit in the stored masks. Each format from BBEE on
+// keeps the facings of its own homes, and the seams in one word.
+static uint32_t home_seams(const FirstDay *day, int lot, int homes)
+{
+    return (uint32_t)(day->seam_lots >> lot) & ((1u << homes) - 1);
+}
+
+static bool read_homes(FirstDay *day, int lot, int homes, const int *facings, uint32_t seams)
+{
+    // Without signed land (-1,-1) always means that the home is absent.
+    if (seams >> homes || (seams && !day->signed_layout)) return false;
+    day->seam_lots |= (uint64_t)seams << lot;
+    for (int i = 0; i < homes; ++i) {
+        if ((unsigned)facings[i] > 3) return false;
+        day->lot_flips |= (uint64_t)(facings[i] & 1) << (lot + i);
+        day->lot_backs |= (uint64_t)(facings[i] >> 1) << (lot + i);
+    }
+    return true;
 }
 
 uint64_t day_seam_word(const FirstDay *day)
@@ -1259,7 +1316,8 @@ size_t day_encode(const FirstDay *day, uint8_t data[DAY_SAVE_BYTES])
     bbd7_fields(&snapshot, extension);
     int version = save_version(day, extension);
     if (!convert_job_timers(&snapshot, WRITE_TIMERS)) return 0;
-    if (version == 50) memcpy(data, "BBEE", 4);
+    if (version == 51) memcpy(data, "BBEF", 4);
+    else if (version == 50) memcpy(data, "BBEE", 4);
     else if (version == 49) memcpy(data, "BBED", 4);
     else if (version == 48) memcpy(data, "BBEC", 4);
     else if (version == 47) memcpy(data, "BBEB", 4);
@@ -1598,7 +1656,17 @@ size_t day_encode(const FirstDay *day, uint8_t data[DAY_SAVE_BYTES])
         bbee_fields(&snapshot, facings, homes);
         for (int i = 0; i < BBEE_FIELDS; ++i)
             put32(data + BBEE_OFFSET + 4 * i, (uint32_t)*homes[i]);
-        put32(data + BBEE_SEAMS, (uint32_t)(day->seam_lots >> FRANK_LOT));
+        put32(data + BBEE_SEAMS, home_seams(day, FRANK_LOT, BBEE_HOMES));
+        payload = BBEF_OFFSET;
+    }
+    if (version >= 51) {
+        int facings[BBEF_HOMES], *homes[BBEF_FIELDS];
+        for (int i = 0; i < BBEF_HOMES; ++i)
+            facings[i] = day_lot_facing(day, BILL_LOT + i);
+        bbef_fields(&snapshot, facings, homes);
+        for (int i = 0; i < BBEF_FIELDS; ++i)
+            put32(data + BBEF_OFFSET + 4 * i, (uint32_t)*homes[i]);
+        put32(data + BBEF_SEAMS, home_seams(day, BILL_LOT, BBEF_HOMES));
         payload = SAVE_SIZE - 4;
     }
     put32(data + payload, checksum(data, payload));
@@ -1693,7 +1761,8 @@ bool day_decode_city(FirstDay *day, const uint8_t *data, size_t size, int outer_
                    layout->seam_lots >> (SEAM_LOTS+masked_pots) ||
                    !plot_mask_fits(layout->seam_plots,STORY_EXTRA_PLOTS+layout->city_plots))) return false;
     int version;
-    if (!memcmp(data, "BBEE", 4)) version = 50;
+    if (!memcmp(data, "BBEF", 4)) version = 51;
+    else if (!memcmp(data, "BBEE", 4)) version = 50;
     else if (!memcmp(data, "BBED", 4)) version = 49;
     else if (!memcmp(data, "BBEC", 4)) version = 48;
     else if (!memcmp(data, "BBEB", 4)) version = 47;
@@ -1759,7 +1828,8 @@ bool day_decode_city(FirstDay *day, const uint8_t *data, size_t size, int outer_
     if (version == 46 || version == 47) payload = BBEC_OFFSET;
     if (version == 48) payload = BBED_OFFSET;
     if (version == 49) payload = BBEE_OFFSET;
-    if (version == 50) payload = SAVE_SIZE - 4;
+    if (version == 50) payload = BBEF_OFFSET;
+    if (version == 51) payload = SAVE_SIZE - 4;
     if (size != (size_t)payload + 4 || get32(data + payload) != checksum(data, payload))
         return false;
 
@@ -2091,17 +2161,16 @@ bool day_decode_city(FirstDay *day, const uint8_t *data, size_t size, int outer_
     if (version >= 50) {
         int facings[BBEE_HOMES], *homes[BBEE_FIELDS];
         bbee_fields(&next, facings, homes);
-        uint32_t seams = get32(data + BBEE_SEAMS);
-        // Without signed land (-1,-1) always means that the home is absent.
         if (!read_layout_fields(&next, data + BBEE_OFFSET, homes, BBEE_FIELDS) ||
-            seams >> BBEE_HOMES || (seams && !next.signed_layout)) return false;
-        next.seam_lots |= (uint64_t)seams << FRANK_LOT;
-        for (int i = 0; i < BBEE_HOMES; ++i) {
-            if ((unsigned)facings[i] > 3) return false;
-            next.lot_flips |= (uint64_t)(facings[i] & 1) << (FRANK_LOT + i);
-            next.lot_backs |= (uint64_t)(facings[i] >> 1) << (FRANK_LOT + i);
-        }
-        if (!needs_bbee(&next)) return false;
+            !read_homes(&next, FRANK_LOT, BBEE_HOMES, facings, get32(data + BBEE_SEAMS)) ||
+            (version == 50 && !needs_bbee(&next))) return false;
+    }
+    if (version >= 51) {
+        int facings[BBEF_HOMES], *homes[BBEF_FIELDS];
+        bbef_fields(&next, facings, homes);
+        if (!read_layout_fields(&next, data + BBEF_OFFSET, homes, BBEF_FIELDS) ||
+            !read_homes(&next, BILL_LOT, BBEF_HOMES, facings, get32(data + BBEF_SEAMS)) ||
+            !needs_bbef(&next)) return false;
     }
     for (int i = 0; i < paid_pots; ++i) {
         int lot = FIRST_CITY_POT+i;

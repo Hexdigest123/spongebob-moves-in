@@ -27,7 +27,7 @@
 
 enum { NEW_HOMES = 3, HEADER = 44, LIMIT = DAY_SAVE_BYTES+65536,
        // BBED ends at 6615 without its checksum. Each home adds 14 fields.
-       FIRST_HOME = 6615, HOME_BYTES = 56, CORNERS = 6783,
+       FIRST_HOME = 6615, HOME_BYTES = 56, CORNERS = 6783, BBEE_SIZE = 6791,
        AT_X = 0, AT_Y = 4, FACING = 8, BUILD_LEFT = 12, RENT_LEFT = 16, FOOD = 20, WAIT = 24, SERVED = 28,
        AGE = 32, VISIT = 36, WORK_PHASE = 40, WORK_LEFT = 44, WORK_DONE = 48, WORK_REST = 52,
        BUILDER = 3683, CLASS_MEMBERS = 3899, LAGOON_VISITOR = 5799, SECOND_REQUEST = 6047 };
@@ -122,7 +122,7 @@ static void reload(FirstDay *d)
     uint8_t before[DAY_SAVE_BYTES], after[DAY_SAVE_BYTES];
     size_t size = day_encode(d,before);
     bool later = day_placed(d,FRANK_LOT);
-    CHECK(size && (memcmp(before,"BBEE",4) == 0) == later && (size == DAY_SAVE_BYTES) == later);
+    CHECK(size && (memcmp(before,"BBEE",4) == 0) == later && (size == BBEE_SIZE) == later);
     FirstDay back;
     CHECK(day_save(d,path) && day_load(&back,path) && !remove(path));
     CHECK(day_encode(&back,after) == size && !memcmp(before,after,size));
@@ -178,8 +178,8 @@ static FirstDay grown_town(void)
 
 static FirstDay arrivals(void)
 {
-    CHECK(MAN_RAY == 19 && FRANK == 20 && MARTHA == 21 && TOMMY == 22 && RESIDENT_COUNT == 23);
-    CHECK(JAIL_LOT == 51 && FRANK_LOT == 52 && TOMMY_LOT == 54 && FIRST_CITY_POT == 55 && LOT_COUNT == 121);
+    CHECK(MAN_RAY == 19 && FRANK == 20 && MARTHA == 21 && TOMMY == 22);
+    CHECK(JAIL_LOT == 51 && FRANK_LOT == 52 && MARTHA_LOT == 53 && TOMMY_LOT == 54);
     CHECK(FESTIVAL_PENNANTS == 104 && FRANK_HOME > FESTIVAL_PENNANTS); // Saved kind numbers stay put.
     FirstDay d = judys_town();
     Town t;
@@ -194,7 +194,7 @@ static FirstDay arrivals(void)
         CHECK(!day_unlocked(&d,lot) && !day_begin_build(&d,&t,(Object){homes[i].kind,20,30},0));
         absent(d,i);
     }
-    CHECK(!is_household(MAN_RAY) && !is_household(RESIDENT_COUNT));
+    CHECK(!is_household(MAN_RAY) && !is_household(BILL));
     CHECK(day_begin_build(&d,&t,(Object){HARRY_HOME,26,13},0) && !day_unlocked(&d,FRANK_LOT));
     CHECK(day_build_step(&d,build_ticks(HARRY_LOT)) && day_unlocked(&d,FRANK_LOT));
 
@@ -523,7 +523,7 @@ static void refuse(const uint8_t *data, size_t size, size_t at, uint32_t value)
 
 static void format(FirstDay d)
 {
-    CHECK(DAY_SAVE_BYTES == 6791 && FIRST_HOME+NEW_HOMES*HOME_BYTES == CORNERS);
+    CHECK(CORNERS+8 == BBEE_SIZE && FIRST_HOME+NEW_HOMES*HOME_BYTES == CORNERS);
     Town t;
     CHECK(day_town(&d,&t) && day_move_facing(&d,&t,day_lot_index(&d,MARTHA_LOT),(Cell){20,31},2));
     d.wishes[TOMMY].wait = 41;
@@ -533,7 +533,7 @@ static void format(FirstDay d)
     d.work_done[TOMMY] = 6;
     uint8_t data[DAY_SAVE_BYTES], changed[DAY_SAVE_BYTES];
     const size_t size = day_encode(&d,data);
-    CHECK(size == DAY_SAVE_BYTES && !memcmp(data,"BBEE",4) && !get32(data+CORNERS));
+    CHECK(size == BBEE_SIZE && !memcmp(data,"BBEE",4) && !get32(data+CORNERS));
     for (int i = 0; i < NEW_HOMES; ++i) {
         const uint8_t *p = data+FIRST_HOME+i*HOME_BYTES;
         int who = homes[i].who, lot = homes[i].lot;
@@ -615,8 +615,8 @@ static void format(FirstDay d)
         refuse(jail,BBED_SIZE,BUILDER,(uint32_t)homes[i].lot+1);
         refuse(jail,BBED_SIZE,BUILDER,(uint32_t)-(homes[i].lot+1));
     }
-    // 118 was the last lot before them.
-    for (int builder = FIRST_CITY_POT; builder <= LOT_COUNT+1; ++builder)
+    // Nor any lot that came later.
+    for (int builder = TOMMY_LOT+2; builder <= LOT_COUNT+1; ++builder)
         refuse(jail,BBED_SIZE,BUILDER,(uint32_t)builder);
 }
 
@@ -935,7 +935,7 @@ static void pots(void)
     for (int i = 0; i < NEW_HOMES; ++i) {
         build_home(i);
         resume("BBCf","BBEE");
-        CHECK(size == HEADER+DAY_SAVE_BYTES+tail+4 && !memcmp(saved+HEADER+story,before+old,tail));
+        CHECK(size == HEADER+BBEE_SIZE+tail+4 && !memcmp(saved+HEADER+story,before+old,tail));
         CHECK(day_build_step(&day,build_ticks(homes[i].lot)) == UINT64_C(1) << homes[i].lot);
         resume("BBCf","BBEE");
         CHECK(!memcmp(saved+HEADER+story,before+old,tail) && day_lot_facing(&day,homes[i].lot) == i);
@@ -1013,23 +1013,24 @@ static void play(FirstDay d)
     game.mode = STORY;
     game.walk_seed = 3033;
     game.day = d;
+    game.day.newcomer_line[0] = LINES_DONE; // Bill came by when the Bakery opened.
     CHECK(day_town(&game.day,&game.town));
     story_camera(&game.camera);
     story_neighbors(&game);
 }
 
 // Homes first, then places and shops, as they lie on the two pages.
-static const int cards[2][2][4] = {
-    {{SANDY_LOT,JUDY_LOT,HARRY_LOT,ANCHOR_LOT}, {FRANK_LOT,MARTHA_LOT,TOMMY_LOT,-1}},
-    {{FIELDS_LOT,LAGOON_LOT,TICKI_LOT,CINEMA_LOT}, {MARKET_LOT,JUICE_LOT,CHUM_LOT,ICE_CREAM_LOT}}
+enum { FRANKS_CARD = 5 };
+static const int cards[2][9] = {
+    {BILL_LOT,SANDY_LOT,JUDY_LOT, HARRY_LOT,ANCHOR_LOT,FRANK_LOT, MARTHA_LOT,TOMMY_LOT,SQUILLIAM_LOT},
+    {FIELDS_LOT,LAGOON_LOT,TICKI_LOT,CINEMA_LOT, MARKET_LOT,JUICE_LOT,CHUM_LOT,ICE_CREAM_LOT, -1}
 };
 
-// Move the pointer to a card, on its picture or on the button below.
-static Action card_at(int side, int row, int column, bool button, ActionType type)
+// Move the pointer to a card, on its picture or on its button.
+static Action card_at(int side, int n, bool button, ActionType type)
 {
-    bool wide = cards[side][row][3] < 0;
-    int x = wide ? 139+341*column+160 : 139+254*column+120;
-    return button_at(x,(row ? 408 : 188)+(button ? 172 : 60),type);
+    if (side) return button_at(139+254*(n%4)+120,(n/4 ? 408 : 188)+(button ? 172 : 60),type);
+    return button_at(139+341*(n%3)+(button ? 207 : 55),188+146*(n/3)+(button ? 113 : 60),type);
 }
 
 static void open_homes(void)
@@ -1052,14 +1053,14 @@ static void move_in(int i)
     open_homes();
     CHECK(!strcmp(card_hint(&game,lot,false),homes[i].locked));
     CHECK(!strcmp(card_hint(&game,lot,true),TextFormat("Welcome %s   +10 XP",homes[i].name)));
-    for (int button = 0; button < 2; ++button) card_at(0,1,i,button,ACT_BLOCK);
+    for (int button = 0; button < 2; ++button) card_at(0,FRANKS_CARD+i,button,ACT_BLOCK);
     ++d->kitchen.xp;
     --d->kitchen.coins;
-    card_at(0,1,i,true,ACT_BLOCK);
+    card_at(0,FRANKS_CARD+i,true,ACT_BLOCK);
     ++d->kitchen.coins;
-    for (int later = i+1; later < NEW_HOMES; ++later) card_at(0,1,later,false,ACT_BLOCK);
-    CHECK(card_at(0,1,i,false,ACT_LOT).value == lot);
-    editor_action(&game,card_at(0,1,i,true,ACT_LOT));
+    for (int later = i+1; later < NEW_HOMES; ++later) card_at(0,FRANKS_CARD+later,false,ACT_BLOCK);
+    CHECK(card_at(0,FRANKS_CARD+i,false,ACT_LOT).value == lot);
+    editor_action(&game,card_at(0,FRANKS_CARD+i,true,ACT_LOT));
     CHECK(game.panel == NO_PANEL && game.tool == PLACE && game.preview.kind == kind);
     CHECK(placement_needs_work(&game) && construction_site(&game,kind) < 0);
     game.preview = (Object){kind,3+4*i,33};
@@ -1091,7 +1092,7 @@ static void move_in(int i)
     CHECK(d->kitchen.coins >= homes[i].rent.coins && !strncmp(game.message,"Rent collected!",15));
 
     open_homes();
-    CHECK(card_at(0,1,i,false,ACT_MOVE).value == index); // One of each: now it only moves.
+    CHECK(card_at(0,FRANKS_CARD+i,false,ACT_MOVE).value == index); // One of each: now it only moves.
     editor_action(&game,(Action){ACT_CLOSE,0});
 }
 
@@ -1121,15 +1122,14 @@ static void build_pages(void)
     for (int side = 0; side < 2; ++side) {
         open_homes();
         if (side) press(896,650,ACT_BUILD_PAGE);
-        for (int row = 0; row < 2; ++row)
-            for (int column = 0; column < 4; ++column) {
-                int lot = cards[side][row][column];
-                if (lot < 0) continue;
-                bool placed = day_placed(&game.day,lot), open = placed || day_unlocked(&game.day,lot);
-                Action hit = card_at(side,row,column,false,placed ? ACT_MOVE : open ? ACT_LOT : ACT_BLOCK);
-                if (open) CHECK(hit.value == (placed ? day_lot_index(&game.day,lot) : lot));
-                seen += placed;
-            }
+        for (int n = 0; n < 9; ++n) {
+            int lot = cards[side][n];
+            if (lot < 0) continue;
+            bool placed = day_placed(&game.day,lot), open = placed || day_unlocked(&game.day,lot);
+            Action hit = card_at(side,n,false,placed ? ACT_MOVE : open ? ACT_LOT : ACT_BLOCK);
+            if (open) CHECK(hit.value == (placed ? day_lot_index(&game.day,lot) : lot));
+            seen += placed;
+        }
     }
     CHECK(seen == 10); // Seven homes, the Lagoon, the Cinema and the Chum Bucket.
 }
@@ -1140,13 +1140,15 @@ static void links(void)
     play(full_town());
     FirstDay *d = &game.day;
     const Cell away = {-1,-1};
+    CHECK(day_build(d,&game.town,(Object){BILL_HOME,32,29}));
     d->stamps = 0;
     d->neptune_joined = 0;
-    d->lots[GYM_LOT] = d->lots[PUFF_LOT] = away;
+    d->lots[GYM_LOT] = d->lots[PUFF_LOT] = d->lots[JAIL_LOT] = away;
     CHECK(day_population(d) == FULL_TOWN);
     const struct { int lot, page; } missing[] = {
-        {JUDY_LOT,HOMES_PAGE}, {HARRY_LOT,HOMES_PAGE}, {FRANK_LOT,HOMES_PAGE}, {MARTHA_LOT,HOMES_PAGE},
-        {TOMMY_LOT,HOMES_PAGE}, {SANDY_LOT,HOMES_PAGE}, {ANCHOR_LOT,HOMES_PAGE}, {CHUM_LOT,1}
+        {BILL_LOT,HOMES_PAGE}, {JUDY_LOT,HOMES_PAGE}, {HARRY_LOT,HOMES_PAGE}, {FRANK_LOT,HOMES_PAGE},
+        {MARTHA_LOT,HOMES_PAGE}, {TOMMY_LOT,HOMES_PAGE}, {SANDY_LOT,HOMES_PAGE}, {ANCHOR_LOT,HOMES_PAGE},
+        {CHUM_LOT,1}
     };
     for (size_t i = 0; i < sizeof missing/sizeof *missing; ++i) {
         int lot = missing[i].lot;
@@ -1172,7 +1174,7 @@ static void links(void)
     CHECK(game.panel == BUILD_PANEL && game.build_page == HOMES_PAGE);
 }
 
-// The lists that grew: 23 names in the Level panel and eleven pupils.
+// The lists that grew: the names in the Level panel and the pupils.
 static void lists(void)
 {
     play(full_town());
@@ -1192,9 +1194,9 @@ static void lists(void)
     editor_action(&game,(Action){ACT_SCHOOL_PANEL,FIELD_TRIP});
     CHECK(game.panel == SCHOOL_PANEL);
     for (int i = 0; i < 11; ++i)
-        CHECK(button_at(677+119*(i%4),243+58*(i/4),ACT_CLASS_GUEST).value == pupils[i]);
-    for (int i = 8; i < 11; ++i) press(677+119*(i%4),243+58*(i/4),ACT_CLASS_GUEST);
-    button_at(677,243,ACT_BLOCK); // Three seats.
+        CHECK(button_at(661+98*(i%5),243+58*(i/5),ACT_CLASS_GUEST).value == pupils[i]);
+    for (int i = 8; i < 11; ++i) press(661+98*(i%5),243+58*(i/5),ACT_CLASS_GUEST);
+    button_at(661,243,ACT_BLOCK); // Three seats.
     editor_action(&game,(Action){ACT_CLASS_START,FIELD_TRIP});
     CHECK(d->school.kind == FIELD_TRIP);
     for (int i = 0; i < NEW_HOMES; ++i) CHECK((d->school.members >> homes[i].who) & 1);

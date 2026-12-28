@@ -33,7 +33,7 @@ bool catalog_rotatable(int kind)
 {
     return (kind >= PINEAPPLE && kind <= MUSEUM) || kind == DAVE_HOME ||
            kind == NET_STORE || kind == JUDY_HOME || kind == HARRY_HOME || civilian_house_kind(kind) ||
-           kind == FRANK_HOME || kind == MARTHA_HOME || kind == TOMMY_HOME ||
+           kind == FRANK_HOME || kind == MARTHA_HOME || kind == TOMMY_HOME || kind == BILL_HOME ||
            kind == CHUMINATOR || kind == BUBBLE_STAND || kind == WISHING_WELL ||
            kind == LIFEGUARD_TOWER || kind == WORKSHOP || kind == KELPSHAKE;
 }
@@ -81,7 +81,7 @@ const Footprint footprints[MAX_KINDS] = {
     [CIVILIAN_HOME] = {2,2}, [CIVILIAN_TOWER] = {2,2}, [CIVILIAN_BEND] = {2,2},
     [CIVILIAN_TERRACE] = {2,2}, [CIVILIAN_PIER] = {2,2},
     [FESTIVAL_PENNANTS] = {1,1},
-    [FRANK_HOME] = {2,2}, [MARTHA_HOME] = {2,1}, [TOMMY_HOME] = {2,2},
+    [FRANK_HOME] = {2,2}, [MARTHA_HOME] = {2,1}, [TOMMY_HOME] = {2,2}, [BILL_HOME] = {2,2},
     [APPLE_TREE] = {1,1}, [ORANGE_TREE] = {1,1}, [LEMON_TREE] = {1,1}, [LIME_TREE] = {1,1},
 };
 
@@ -195,6 +195,7 @@ const Definition catalog[KIND_COUNT] = {
     [FRANK_HOME] = {"Frank's House", "shared/frames/building_accents/FishHouse2_Purple.png", 114, .79f, .42f},
     [MARTHA_HOME] = {"Martha's House", "shared/frames/building_accents/FishHouse1_Mustard.png", 86, .86f, .32f},
     [TOMMY_HOME] = {"Tommy's House", "shared/frames/building_accents/FishHouse5_Yellow.png", 119, .85f, .42f},
+    [BILL_HOME] = {"Bill's House", "shared/frames/building_accents/FishHouse2_Green.png", 114, .79f, .42f},
 };
 
 void starter_town(Town *town)

@@ -36,6 +36,7 @@ void story_talk(Game *g, int scene)
 {
     if (g->mode != STORY || g->tool != BROWSE || !story_line(scene,0) ||
         (g->panel != NO_PANEL && g->panel != PRODUCTION_PANEL)) return;
+    int *line = story_saved_line(&g->day,scene);
     if (scene == TALK_KAREN) {
         if (!day_built(&g->day,CHUM_LOT)) return;
         if (!g->day.karen_line) {
@@ -48,11 +49,20 @@ void story_talk(Game *g, int scene)
             index < 0 || index >= g->town.count || g->panel != NO_PANEL) return;
         story_deselect(g);
         center_building(g,index);
+    } else if (scene >= TALK_BILL) {
+        int who = BILL+scene-TALK_BILL, index = day_lot_index(&g->day,day_home_lot(who));
+        if (*line == LINES_DONE || !day_newcomer_ready(&g->day,who) || g->panel != NO_PANEL) return;
+        if (!*line) {
+            *line = 1;
+            g->dirty = true;
+        }
+        story_deselect(g);
+        // Squilliam talks at his tower. Bill has no house yet when he comes by.
+        if (who != BILL && index >= 0 && index < g->town.count) center_building(g,index);
     }
     g->talk_return = g->panel;
     g->talk_scene = scene;
-    g->talk_index = scene == TALK_KAREN ? g->day.karen_line-1 :
-                    scene == TALK_PEARL ? g->day.pearl_line-1 : 0;
+    g->talk_index = line ? *line-1 : 0;
     g->panel = TALK_PANEL;
 }
 
@@ -63,8 +73,11 @@ static void welcome_residents(Game *g)
         g->drag_food >= 0 || g->tool != BROWSE || g->panel != NO_PANEL) return;
     if (g->day.workshop_welcome) story_action(g,(Action){ACT_WORKSHOP,0});
     else if (g->day.police_welcome) story_action(g,(Action){ACT_POLICE,0});
-    else if (g->day.pearl_line && !g->arrivals && !g->day.karen_line)
-        story_talk(g,TALK_PEARL);
+    else if (!g->arrivals && !g->day.karen_line) {
+        if (g->day.pearl_line) story_talk(g,TALK_PEARL);
+        // A newcomer who isn't due yet or has had their say is turned down there.
+        for (int i = 0; i < NEWCOMERS && g->panel == NO_PANEL; ++i) story_talk(g,TALK_BILL+i);
+    }
 }
 
 void story_milestone(Game *g, int before)
@@ -1233,6 +1246,8 @@ void story_click(Game *g, int index)
     case FRANK_HOME: story_action(g,(Action){ACT_RENT,FRANK_LOT}); break;
     case MARTHA_HOME: story_action(g,(Action){ACT_RENT,MARTHA_LOT}); break;
     case TOMMY_HOME: story_action(g,(Action){ACT_RENT,TOMMY_LOT}); break;
+    case BILL_HOME: story_action(g,(Action){ACT_RENT,BILL_LOT}); break;
+    case TOWER_HOME: story_action(g,(Action){ACT_RENT,SQUILLIAM_LOT}); break;
     case ANCHOR_HOME: story_action(g,(Action){ACT_RENT,ANCHOR_LOT}); break;
     case BOATING_SCHOOL:
         story_action(g,(Action){ACT_SCHOOL_PANEL,g->day.school.kind ? g->day.school.kind : DRIVING});
@@ -1500,10 +1515,11 @@ static void work_action(Game *g, Action action)
         if (!resident_available(g,who) || reacting(g,who) || !day_work_start(d,who)) return;
         if (is_bot(who)) g->bot_start[who-BOT_RED] = g->clock.ticks;
         if (d->work[who].phase == WORK_GOING) {
-            int kind = who == KRABS ? KRUSTY_KRAB : lot_kinds[day_home_lot(who)];
+            int kind = who == KRABS || who == BILL ? KRUSTY_KRAB : lot_kinds[day_home_lot(who)];
             if (follow_worker(g->work_return)) find_building(g,kind);
             editor_message(g,is_officer(who) ? TextFormat("%s is heading to the Police Station!",resident_names[who]) :
                              who == KRABS ? "Mr. Krabs is heading to the Krusty Krab." :
+                             who == BILL ? "Bill is heading to the Krusty Krab for lunch." :
                              who == LARRY ? "Larry is heading to the Gym!" :
                              who == PUFF ? "Mrs. Puff is going home for a chat with her lamp." :
                              who == GENE ? "Gene is off to the Reef to write his next review!" :
@@ -1518,7 +1534,8 @@ static void work_action(Game *g, Action action)
                 g->camera.center.y -= 50;
             }
             g->cue = CUE_TAP;
-            editor_message(g,TextFormat("%s: %s!",resident_names[who],work_name(who)));
+            editor_message(g,who == SQUILLIAM ? "Squilliam is taking a stroll to groom his unibrow." :
+                             TextFormat("%s: %s!",resident_names[who],work_name(who)));
         }
     } else {
         Payout paid;
