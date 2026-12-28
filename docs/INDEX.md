@@ -1583,7 +1583,12 @@ on both ordinary and City maps.
 
 `tests/season_walk_test.c` checks the three indoor job destinations: home,
 another lot and the event site. `src/render/walk.{h,c}` keeps the alternate
-door through the exit. `src/story.c` and `src/ui/activities.c` use the site
+door through the exit. If the event building disappears mid-exit, the next
+walking tick starts the fade-in at the home door with a new clear landing.
+`Walker.leaving_site` tracks the old step independently of collection.
+The test covers removal before, during and after the exit, with a pending
+rent visit and either claim order (HEX-285, HEX-307).
+`src/story.c` and `src/ui/activities.c` use the site
 for the camera and job timer. A ready pickup still lets a rent visit finish.
 The pickup stays at the site until removal, then follows the worker's home
 door. `tests/season_panel_test.c` checks the drawn and clickable pickup on

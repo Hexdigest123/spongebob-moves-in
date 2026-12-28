@@ -39,6 +39,7 @@ typedef struct {
     int outing_wait, outing_delay; // Total blocked time and current traffic delay.
     int groomed; // Walking ticks since Squilliam last stopped with his mirror.
     bool lifting; // Use the Rock's center through the last step of Patrick's exit.
+    bool leaving_site; // The reserved step belongs to the temporary event building.
     Cell spar_mark;
     bool spar_reserved; // Both partners can stand on either side of row zero.
     Cell build_mark;
