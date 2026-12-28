@@ -1585,6 +1585,10 @@ on both ordinary and City maps.
 another lot and the event site. `src/render/walk.{h,c}` keeps the alternate
 door through the exit. `src/story.c` and `src/ui/activities.c` use the site
 for the camera and job timer. A ready pickup still lets a rent visit finish.
+The pickup stays at the site until removal, then follows the worker's home
+door. `tests/season_panel_test.c` checks the drawn and clickable pickup on
+every exit tick for both February fixtures, including Mr. Krabs at the
+restaurant, at both window sizes. A repeat claim pays only once.
 
 `PRIZ` holds an LE32 count from 1 to 256, then five signed LE32 values per
 prize in the order they were won: kind, x, y, facing (0–3) and placed (0 or

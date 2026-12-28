@@ -775,6 +775,99 @@ static void outskirts_test(void)
     }
 }
 
+// Find the real HUD target, including the layout's adjustments for nearby
+// pickups. The timer is inside the map, away from the town event button.
+static Vector2 activity_target(ActionType type, int who)
+{
+    for (int y = 124; y < 548; y += 24) for (int x = 160; x < 1176; x += 24) {
+        Vector2 at = {x,y};
+        Action a = hit(at);
+        if (a.type == type && a.value == who) return at;
+    }
+    CHECK(!"Missing event activity");
+    return (Vector2){0};
+}
+
+static Image claim_frame(Viewport view, int who, Vector2 at)
+{
+    game.pointer = viewport_pointer(view,(Vector2){at.x*view.scale,at.y*view.scale});
+    Action hover = menus(&game,&art,false);
+    CHECK(hover.type == ACT_SEASON_CLAIM && hover.value == who);
+    BeginDrawing();
+    ClearBackground(UI_SEA);
+    BeginMode2D((Camera2D){.zoom=view.scale});
+    Action drawn = menus(&game,&art,true);
+    EndMode2D();
+    Image frame = LoadImageFromScreen();
+    EndDrawing();
+    CHECK(drawn.type == hover.type && drawn.value == who);
+    CHECK(frame.width == view.width && frame.height == view.height && frame.format == PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
+    return frame;
+}
+
+static void exit_test(Viewport view, bool second_turn, int who)
+{
+    february(second_turn,true);
+    press(KEY_ESCAPE);
+    int task = (second_turn ? 0 : 11)+(who == KRABS ? 6 : 0);
+    CHECK(season_task_start(d,task));
+    walk_step(&game,3*TRIP_LIMIT);
+    Walker *w = &game.walkers[who];
+    int site = season_index(d,&game.town);
+    CHECK(site >= 0 && w->at_work && w->venue == EVENT_VENUE);
+    Vector2 door = building_door(game.town.objects[site],game.town.flipped[site]);
+    CHECK(w->position.x == door.x && w->position.y == door.y);
+    // Keep the stand in view with both home doors off screen.
+    game.camera = (TownCamera){project(23,20),ZOOM_MAX};
+    activity_target(ACT_SEASON,who);
+
+    // The cutoff stops the job, but the standing site still owns its pickup.
+    open_panel_for_test();
+    game.local_date = second_turn ? 20280301 : 20270301;
+    season_live(&game,1,false);
+    CHECK(d->season.closed && season_index(d,&game.town) == site && day_job(d,who).phase == WORK_READY);
+    press(KEY_ESCAPE);
+    activity_target(ACT_SEASON_CLAIM,who);
+    season_live(&game,1,false);
+    CHECK(d->season.over && season_index(d,&game.town) < 0 && game.panel == NO_PANEL);
+
+    int lot = day_home_lot(who), home = lot < 0 ? 0 : day_lot_index(d,lot);
+    CHECK((lot < 0) == (who == KRABS) && home >= 0);
+    door = building_door(game.town.objects[home],game.town.flipped[home]);
+    game.camera = (TownCamera){project(13,18),ZOOM_HOME};
+    game.camera.center.y -= 50;
+    int xp = d->kitchen.xp, hearts = d->season.count;
+    Action claim = {0};
+    Vector2 restaurant = {0}, at = {0};
+    for (int i = 0; i < DOOR_TICKS; ++i) {
+        walk_step(&game,1);
+        CHECK(w->phase == EXIT_HOUSE && !w->at_work && w->venue == EVENT_VENUE);
+        if (!i) CHECK(w->position.x == door.x && w->position.y == door.y);
+        w->venue = -1;
+        if (!i) restaurant = activity_target(ACT_SEASON_CLAIM,who);
+        CHECK(hit(restaurant).type == ACT_SEASON_CLAIM);
+        // Compare every pixel of the real HUD with the same frame at the
+        // explicit home door. Mr. Krabs really does live at the restaurant.
+        w->venue = lot < 0 ? -1 : lot+1;
+        if (!i) at = activity_target(ACT_SEASON_CLAIM,who);
+        Image expected = claim_frame(view,who,at);
+        w->venue = EVENT_VENUE;
+        Image shown = claim_frame(view,who,at);
+        CHECK(!memcmp(expected.data,shown.data,(size_t)4*view.width*view.height));
+        UnloadImage(expected);
+        UnloadImage(shown);
+        if (who != KRABS) CHECK(hit(restaurant).type != ACT_SEASON_CLAIM);
+        claim = hit(at);
+        CHECK(claim.type == ACT_SEASON_CLAIM && claim.value == who);
+    }
+    CHECK(d->kitchen.xp == xp && d->season.count == hearts);
+    story_action(&game,claim);
+    story_action(&game,claim);
+    CHECK(!season_task(d,who) && d->kitchen.xp == xp+11 && d->season.count == hearts+50 && day_valid(d));
+    walk_step(&game,2);
+    CHECK(!w->venue);
+}
+
 static void capture(const char *folder, const char *name, int width)
 {
     Viewport view = viewport_fit(width,width*9/16);
@@ -813,6 +906,11 @@ static void pictures(const char *folder, int width)
     InitWindow(width,width*9/16,"Season panel");
     if (!IsWindowReady()) exit(77);
     CHECK(art_load(&art));
+    Viewport view = viewport_fit(width,width*9/16);
+    for (int turn = 0; turn < 2; ++turn) {
+        exit_test(view,turn,SPONGEBOB);
+        exit_test(view,turn,KRABS);
+    }
     february(false,false);
     all_helpers();
     CHECK(outfit_earn(d,OUTFIT_CUPID) && outfit_wear(d,SPONGEBOB,OUTFIT_CUPID));
