@@ -1719,6 +1719,154 @@ bytes** for the kitchen, or 104 with a separate 8-byte part header, leaving
 745 of the projected 849 bytes for other Toy Factory records. Encode fields
 individually if integrated. No part or tag has been allocated.
 
+### Toy Factory quests · isolated trial (HEX-791)
+
+`src/core/toy_quests.{h,c}` wraps the frozen kitchen from `a3f6bc9`.
+Run `ctest -R '^toy_(quests|kitchen)$'` in the build. For an action ledger,
+run `./toy_quests_test --trace` or `./toy_quests_test --interruptions`.
+The TSV goes to stdout and the summaries to stderr. Tests start with a
+valid disposable town and an empty holiday pantry. Only the test calls the
+controller. There is no calendar registration, scene in the live game,
+map kind, art import or save change.
+
+**Source boundaries.** In `assets/moves-in/catalog/files.tsv`, follow
+`source/obb/assets/Spreadsheets/export/Dialogs.csv` (Windows-1252) IDs
+590–771 and `data/localization-data/EN_Sheet1.xml`. `toy_goals` pairs the
+22 start and completion DIDs and their row IDs in file order. `toy_groups`
+maps 132 character rows to 25 exchanges. `toy_group(row)` gives the key
+`!!QUEST_ID{text_id}_TEXT{text_number + row - first}`. Resolve placeholder
+objectives against `!!CONDITION_ID{start}_TEXT{n}` where present. Keep the
+English pauses within their original utterances. For eventual desktop copy,
+trim the currency sentence in 2076 and replace the unavailable Spice Shack
+reference in 2090 with the café. Judy and Bill speak as guests. Use the
+generic Citizen at 661/666, real SpongeBob at 672/732 and the robot only at
+745. Santa's six pages need his name and the supplied sleigh portrait.
+
+| Start DIDs in order | Evidence that ends each objective |
+|---|---|
+| 2064 → 2066 → 2068 | Completed Apartments 9042, Factory 9043, Café 9044. Earn episode one at row 625. |
+| 2070 → 2072 → 2074 | Collect Cinnamon, make and collect Snickerdoodles, then deliver to a factory elf. |
+| 2076 → 2078 → 2080 | Place 20068, deliver a new cookie to Krabs, plant and harvest 10010. |
+| 2080999 | Cook and serve 9102 to an elf. Complete 2081999, hear Fran at 659 (`2082_TEXT1`), then earn episode two at 660. |
+| 2082 → 2084 → 2086 | Five new cookie deliveries. Report the first handoff and cheer that elf. Report the next handoff and cheer five distinct irritable elves. |
+| 2088 → 2090 → 2092 | Collect two individual peanut batches. Make and serve Brittle. Learn all eleven, counting the 2090 draw. |
+| 2092111 | Silent start 690, `!!QUEST_GROW_CRANBERRY_BUSH`. Plant 10011 and take the first harvest to complete 2093111 at 691. |
+| 2094 → 2096 | Have 20069/20070/20071 standing together, then tap 3049 during the elf handoff. First escape leaves the paper. |
+| 2098 → 2100 → 2102 | Finish Dock 9047. Second tap and escape leave the cake. Place doll 20072, tap again and confirm capture at its arms. |
+
+**Controller contract and desktop choices**
+
+1. Zero `ToyQuests` once. Pass the current `FirstDay`, matching live `Town`,
+   attached `City` if any, current date, winter ticks left and reservations in
+   `ToyWorld`. `toy_begin` requires an open winter, level 8, SpongeBob,
+   Patrick and Krabs present and idle, completed Bakery and the actual
+   opening Krusty Krab and Seed Shop. Krabs is always present in `day_present`.
+   Set `priority` for pending Patchy, Snow Wars, films and earlier greetings;
+   the controller also checks `season_untold`. Set `covered` for obscured
+   input. A queued exchange waits for a clear map. `toy_speak` resumes the
+   exact reading row. `toy_ack` accepts only that row once. The introductory
+   group must finish before the objective can take input. The trial waits
+   150 free-map ticks (5 s) between groups; work can overlap this wait.
+2. The caller owns a single real clock checkpoint. Pass each live or away
+   interval once to `toy_quest_step` with the **starting** window and
+   remaining unscaled ticks, before applying a date change. It clips work
+   at expiry and reduces `left`. Away time cannot satisfy the free-map
+   wait. Apply the shared calendar and call `toy_sync` before input, including
+   during panels. A rewind before opening suspends access. Finish any open
+   exchange and Fran's earned reply, then show 2105 (771 alone) once for an
+   unfinished winter. Retain the suspended line or objective. After that
+   acknowledgement only a later winter can resume it via `toy_begin`.
+   A confirmed catch commits to 2103 (744–757) and 2104 (759–770) even
+   across expiry. Row 758 earns episode three. The common text prefix
+   `2102_TEXT` spans four groups: 1–11, 12–25, 26–37 and 38. Retirement
+   is final. No off-season work or change to the shooter or Stan. Later
+   staging should give the existing Stan the shooter first, the apartments
+   when needed, and retirement there outside winter after 2104.
+3. Keep the exact action and `toy_press` ticket from press through release.
+   Capture a fresh ticket for each subsequent animation callback. Call
+   `toy_sync` on both edges of an eligibility change and `toy_interrupt`
+   for every menu, target, external reservation or focus change and load.
+   Discard all outstanding inputs on restore. A canceled shot must be
+   staged again. Validate the paired snapshot with `toy_quests_valid` and
+   the town's own validation. Save the pending page, mood, order and RNG
+   together, including changes on `TOY_OWED`. Never advance on a refused,
+   canceled or unpaid delivery. `toy_orders` derives a fresh request from
+   the objective, placed sites and recipient. Both unit and wish disappear
+   on withdrawal. Use `toy_offer` for batch availability, `toy_cook` to
+   commit. During 2092 the scripted order repeats Brittle after each success.
+   Optional discovered cooking retains the kitchen's gates. No ordinary
+   fullness, task, pickup or other event can contribute a serving.
+4. `toy_site` is the future map callback. Check ownership **before** offering
+   a purchase. Report a verified completed copy with `TOY_EXISTING`, or
+   `TOY_IN_STORAGE` then a legal `TOY_RESTORE` for a stored copy. No charge
+   or XP for either. Report `TOY_PURCHASE` only for confirmed, legal new
+   placement; publish its coordinates only on success. Use `TOY_FINISH`
+   once the construction timer reaches zero. A blocked completion payout
+   leaves the site ready. One construction at a time; supplied hours become
+   real minutes. The café and dock can be stored, as can the five purchased
+   decorations. Restore a stored café to resume its slot. Plants are paired
+   with kitchen batches; their only purchase path calls `toy_act` once.
+   Keep their placement with the kitchen on re-entry. Required purchases
+   never use prize slots. Rent and actual map legality remain with later
+   integration.
+5. `toy_motion` takes evidence from the staged shot: 3049 approaching
+   the handoff recipient with the real SpongeBob present, then the built
+   dock, then the placed doll. Only a shoulder hit on the double enables
+   that shot's outcome callback. `toy_clue` exposes each clue only after
+   the corresponding escape. Neither is inventory. On a blocked approach
+   report `TOY_BLOCKED`, move the existing toy and retry for free. The
+   rendered shoulder, positioning and animation timing still need review.
+6. `toy_episodes` previews rewards at 603/633/663. Only the completion
+   rows earn them. `toy_settle` retries whole wallet credits with normal
+   level rewards. `toy_owed_prize` and `toy_claim` retain separate rights
+   until an adapter accepts a new copy, including a second `SNOW_GLOBE`.
+   Retry outside winter too. North Pole 20075, Large Snow Globe 20081 and
+   Santa's Sleigh 20085 stay DIDs here. With 25 XP each and 25/15/15 coins
+   the total is **75 XP, 55 coins and three prizes**. The two 15s preserve
+   the amount of retired resource 52 as ordinary coins, a desktop choice.
+   No individual quest payout, new balance, bottle or gift change.
+
+**Costs and test measurements.** `CharacterBuildings.csv` 33–34,
+`RentOnlyBuildings.csv` 3–4, `Decorations.csv` 113–117, `Trees.csv` 1–2 and
+`ItemIdentities.csv` supply the site data. Apartments and Factory use ten
+coins per source jelly. The four buildings cost 1,500/700/1,500/1,200,
+take 4/24/6/24 minutes and grant 5/5/5/25 XP. Decorations cost
+70/50/150/50/900, each grants 1 XP. Both plants cost 900 each. Total
+site fees **7,920**. Seven cookies and six Cheer cost 104, each Brittle
+another 28. The route starts with 18,000 coins, 1,875 XP, 21 jelly and
+`day.random = 0x9e3779b9u ^ seed`. No Juice Bar or Apple supply. Both
+speeds give the same figures:
+
+| Seed | Brittle | All eleven | Retirement | Spent | Meal coins | Ending coins / XP / jelly | Kitchen actions |
+|---|---:|---:|---:|---:|---:|---|---:|
+| 165 | 28 | 3:12:45 | 4:07:10 | 8,808 | 2,588 | 12,335 / 3,643 / 34 | 398 |
+| 192 | 33 | 3:32:45 | 4:27:10 | 8,948 | 3,003 | 13,110 / 3,903 / 45 | 453 |
+
+These are simulated real-time waits, with 40 seconds of additional quiet
+time and parallel peanut production. Reading, navigation, pathfinding and
+animation take zero time in the harness. Wallet totals include 500/1,000
+level coins respectively. Both towns reach level 9 before Brittle; seed 74
+also proves first service at level 8. The kitchen counts include 177/202
+starts (including planting), 177/202 collections, 42/47 deliveries and two
+handoffs. Add nine other placements, four building completions, three taps
+and 131 page acknowledgements. With handoffs automatic, that is 543/598
+player confirmations before menu navigation or journal entry. Measure
+actual clicks in the panel later. The collection alone after 2090 takes
+296/351 kitchen actions. Show progress out of eleven, the pending order,
+missing ingredients and pickup times. Keep the next order and station
+shortcuts in reach, especially the Seed Shop and café. Keep retry and
+stored-site recovery visible.
+
+**Optional-state estimate only.** The controller adds 26 field bytes:
+opening and goal 8, two rows 4, three site masks and build ticks 8,
+phase/quiet/count 3, earned/paid/given 3. Exclude transient inputs and
+chase staging. With the kitchen's 96-byte allowance, eleven potential site
+records at 11 bytes each (DID 2, signed x/y 4 each, facing 1), four 4-byte
+rent clocks, an 8-byte clock checkpoint, one version byte and one 8-byte
+part header, budget **276 bytes**. This leaves 573 of the projected 849.
+Recheck the shared capacity and map IDs before integration. No native
+struct dump, new part or bytes in an untouched town.
+
 ### Infinity City · Story land and engineering checks
 
 **City after Full house (HEX-586, HEX-592):** `src/core/expansion.{c,h}`
@@ -2642,6 +2790,7 @@ product 14. `Resources.csv` lists kelp as non-consumable with Reward Gold 38.
 | What to find | Path | Linear |
 |---|---|---|
 | Toy Factory kitchen, harvests, holiday service and discoveries | `src/core/toy_kitchen.{h,c}`, `tests/toy_kitchen_test.c`, `CMakeLists.txt` | HEX-791 · [Story interface and evidence](#toy-factory-kitchen--isolated-model-hex-791). Isolated from the calendar and saves. |
+| Toy Factory quest controller, dialogue and endings | `src/core/toy_quests.{h,c}`, `tests/toy_quests_test.c`, `CMakeLists.txt` | HEX-791 · [Trial, inputs, measurements and integration](#toy-factory-quests--isolated-trial-hex-791). Core only. |
 | Prizes: the list, storage, placing and `PRIZ` | `src/core/{prizes.h,prizes.c,prize_kinds.c,day.h,day.c,day_parts.c,city.c,city_save.c,town.h}`, `src/{story.c,pennants.c,city_menu.c,game.h}`, `src/render/town.c`, `src/ui/{neighborhood,decor,menus,city}.c`, `tests/{prizes,prizes_play,prizes_render,catalog}_test.c`, `CMakeLists.txt`, `packaging/controls.txt`, `docs/progression.html` | HEX-285, HEX-324 · In a Town, placed prizes stand between the trees and the lights. `prize_index` and `prize_slot` convert between the list and the Town. Placed ones have City IDs 3840–4095, a fixed range that doesn't follow `PRIZE_LIMIT`. No file holds these IDs yet. Actions name a prize by `PRIZE_OFFER` plus its slot. Rules: a full list, outer land, planks, doorsteps, reloads and damaged files. Play: storage pages, placing and the panel at four window shapes, clearing, roads and walkers. Render: a hidden window. Without a display CTest reports the last two as skipped. Review with `prizes_render_test --pictures FOLDER` or `--time WIDTH HEIGHT`. |
 | Events of a season: calendar, goals, jobs, counter, rewards and `SEAS` | `src/core/{season.h,season.c,season_table.c,day.h,day.c,day_parts.c,elapsed.h,elapsed.c,work.c,finds.c,branch_jobs.c,city.c,city_save.c}`, `tests/season_test.c`, `CMakeLists.txt` | HEX-285, HEX-305 · For the next event append a `SeasonId`, its row in `season_defs`, scenes in `season_scene` (`src/dialogue_lines.c`) and pictures in `looks` (`src/ui/season.c`). Check the table limits in `season_table.c`. Each opening date must be later than the previous one. `season_away` clamps real ticks to local midnight. `day_checkpoint` remembers a later event timestamp across rewinds. `day_job()` returns a resident's job by value, including the critic's inspection. `errand()` checks the event before the tuxedo and ordinary work slots. In a Town the building stands between the trees and the prizes, with City ID `SEASON_ID`. Test two visits per day, consecutive full stores, late outfits, full wallets and altered saves. |
 | Winter event in the running town: start, end, Stan, scenes, panel and button | `src/{story_season.c,story.c,editor.c,editor.h,game.h,dialogue.h,dialogue_lines.c,pickups.h}`, `src/ui/{season,menus,dialogue,pickups,activities,wishes,work,construction,fields,fishing,leash,museum,outings,school,tiki}.c`, `src/ui/widgets.h`, `src/render/{winter.h,winter.c,walk.c,town.c,actors.c,art.h,sprites.c,lighting.c,jellies.c,encounters.c,bubble_ride.c}`, `src/platform/{loop,input,mixer}.c`, `tests/{season_play,pantry}_test.c`, `CMakeLists.txt`, `packaging/controls.txt`, `docs/{runtime-assets.tsv,progression.html}`. Sources under "Winter event" below. | HEX-285, HEX-305 · `season_opened` runs when a town opens, `season_live` before `animate_steps`. `season_close` stops production before input; layout changes wait for a clear panel, tool, drag and arrivals. The player is paid on the click; `Winter.due` holds bottles still to fly. Stan looks for an open post up to five cells from the shooter. Only an indoor worker on the way home (`heading_home`) takes the event entrance; a pending pickup lets rent visits finish. The hidden-window play test clicks the menus, tries on all three outfits and reads every panel state. It skips without a display. Review with `season_play_test --pictures FOLDER` or `--clip FOLDER`. The pantry test clicks all 948 pickups of the fullest City during the event. |
