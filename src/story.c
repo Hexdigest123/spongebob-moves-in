@@ -181,6 +181,7 @@ void story_neighbors(Game *g)
     }
     home_spots(g);
     walk_reset(g);
+    memset(g->site_entry,0,sizeof g->site_entry);
     fields_restore(g);
 }
 
@@ -641,8 +642,8 @@ static void confirm_lot(Game *g)
     if (civilian_house_kind(o.kind)) {
         Cell at = {o.x,o.y};
         bool move = g->house_moving != 0;
-        bool ok = move ? city_house_move(g->city,&g->town,g->house_moving,at,g->preview_flipped) :
-                         city_house_buy(g->city,&g->town,at,g->preview_flipped) != 0;
+        CityId bought = move ? 0 : city_house_buy(g->city,&g->town,at,g->preview_flipped);
+        bool ok = move ? city_house_move(g->city,&g->town,g->house_moving,at,g->preview_flipped) : bought != 0;
         if (!ok) {
             editor_message(g,move ? "Couldn't move this house. Try an open doorstep." :
                                   "Couldn't build this house. Check the site and your coins.");
@@ -655,12 +656,14 @@ static void confirm_lot(Game *g)
         g->cue = CUE_PLACE;
         g->dirty = true;
         story_layout_changed(g,CIVILIAN_HOME);
+        if (bought) site_started(g,bought);
         editor_message(g,move ? "House moved for free." : "House started! Check progress in Build > Houses.");
         return;
     }
     FirstDay before = g->day;
     Town previous = g->town;
     int restore_lot = g->restore_lot;
+    int site = -1;
     bool changed = true;
     if (g->moving >= 0) {
         Object original = g->town.objects[g->moving];
@@ -698,7 +701,7 @@ static void confirm_lot(Game *g)
                                                            : "Not enough room here. Choose another spot.");
             return;
         }
-        int site = construction_site(g,o.kind);
+        site = construction_site(g,o.kind);
         if (site >= 0) {
             int seconds = build_ticks(site)/SIM_HZ;
             editor_message(g,TextFormat("Building %s   %d:%02d   Click the sign for options.",
@@ -726,6 +729,7 @@ static void confirm_lot(Game *g)
             g->restore_lot = restore_lot;
             return;
         }
+        if (site >= 0) site_started(g,site+1);
         g->dirty = true;
     }
     g->tool = BROWSE;
