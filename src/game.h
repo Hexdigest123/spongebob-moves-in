@@ -184,6 +184,7 @@ typedef struct {
     int line;          // Talk progress from 1, zero when nobody is speaking.
     int opening, lid;  // Chest + 1 and the ticks since it was opened.
     int today;         // Date of that chest.
+    int pressed_date;  // A chest number can be reused at the same spot tomorrow.
     int thing, walker; // + 1 for the name tag on show.
     Vector2 tag;       // Grid point of the click on that thing.
 } PatchyVisit;

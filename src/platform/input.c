@@ -224,6 +224,7 @@ static bool capture_ui(Game *game, const Art *art, int button, Action hit)
         game->panning = game->pressed && button == MOUSE_BUTTON_MIDDLE;
         game->press_at = game->pointer;
         game->pressed_action = hit;
+        if (hit.type == ACT_PATCHY_CHEST) game->visit.pressed_date = game->local_date;
         if (planting_button(game,hit)) {
             game->pressed_slots = day_slots(&game->day,game->station);
             game->pressed_next = available_slot(game);
@@ -375,6 +376,13 @@ void editor_update(Game *game, const Art *art, float dt)
         if (length && (IsKeyPressed(KEY_BACKSPACE) || IsKeyPressedRepeat(KEY_BACKSPACE)))
             game->new_name[length - 1] = '\0';
     }
+    // In a visit the message itself blocks input and also moves name tags.
+    // Hit-test the displayed layout, then age the old message before any
+    // action can replace it. A new reward keeps its full lifetime.
+    bool inside = in_view(game->pointer);
+    bool patchy = game->panel == PATCHY_PANEL;
+    Action hit = {ACT_BLOCK,0};
+    if (inside && patchy) hit = menus(game,art,false);
     if (game->message_time > 0) {
         game->message_time -= dt;
         if (game->message_time < 0) game->message_time = 0;
@@ -397,7 +405,6 @@ void editor_update(Game *game, const Art *art, float dt)
         return;
     }
 
-    bool inside = in_view(game->pointer);
     if (inside && game->panel == CITY_PANEL && !game->pressed && active_button() < 0) {
         float wheel = GetMouseWheelMove();
         if (wheel) editor_action(game,(Action){ACT_CITY_PAGE,wheel > 0 ? -1 : 1});
@@ -410,12 +417,11 @@ void editor_update(Game *game, const Art *art, float dt)
     // Keep the modifier from mouse-down through release, including row hit tests.
     if (!game->pressed)
         game->batch_shift = IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT);
-    Action hit = inside ? menus(game, art, false) : (Action){ACT_BLOCK, 0};
+    if (inside && !patchy) hit = menus(game,art,false);
     bool on_resident = hit.type == ACT_RESIDENT && hit.value >= 0;
     game->over_world = (hit.type == ACT_NONE || on_resident || hit.type == ACT_CIVILIAN || hit.type == ACT_GARY ||
                         hit.type == ACT_CLAIM_FIND) && game->panel == NO_PANEL;
     bool destination = game->panel == DESTINATION_PANEL;
-    bool patchy = game->panel == PATCHY_PANEL;
     if (patchy)
         game->over_world = hit.type >= ACT_PATCHY_CHEST && hit.type <= ACT_PATCHY_GROUND;
     bool land = game->panel == LAND_PANEL && game->city;
@@ -452,6 +458,7 @@ void editor_update(Game *game, const Art *art, float dt)
             bool moving = start.type == ACT_FIELDS || start.type == ACT_FIELD_JELLY ||
                           start.type == ACT_PATCHY_WALKER;
             bool click = !game->panning && game->over_world &&
+                         (start.type != ACT_PATCHY_CHEST || game->visit.pressed_date == game->local_date) &&
                          (moving || (start.type == hit.type && start.value == hit.value));
             end_drag(game);
             if (click) editor_action(game,start);
