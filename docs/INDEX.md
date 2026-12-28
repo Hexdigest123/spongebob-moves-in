@@ -1538,7 +1538,13 @@ new saved state as a row in the table in `src/core/day_parts.c` instead of
 extending the fixed fields. Parts keep the table's order. A town without
 any part keeps the older image byte for byte. An unknown tag belongs to a
 newer build, so the file is refused and stays occupied. `DAY_IMAGE_BYTES`
-is the largest image, `DAY_SAVE_BYTES` the largest file without a City.
+is the largest image (6,915 bytes). `DAY_PART_BYTES` allows 16,384 more
+including all framing, so `DAY_SAVE_BYTES` is 23,299 for either a standalone
+Story or the Story inside a City. Append each part with its payload maximum
+to `STORY_PARTS` in `src/core/day_parts.c`. The same rows bound each writer
+and the compile-time sum. Check room before writing; return `SIZE_MAX` on
+failure and zero only for an absent part. `tests/save_capacity_test.c`
+checks both sides of the limit through the Story, City and slot APIs.
 `OUTF` holds the LE32 masks of owned and worn outfits, `TUXE`
 the LE32 phase and ticks of Squidward's tuxedo search. The search can't use
 his work slot, because the fixed image refuses him indoors.
