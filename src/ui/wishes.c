@@ -1,6 +1,7 @@
 /* Wishes stay on the map. The tray displays the kitchen's actual counts;
  * carrying a meal only changes pointer state until a successful drop. */
 #include "ui/widgets.h"
+#include "ui/sites.h"
 #include "core/counter.h"
 #include "core/quests.h"
 #include "render/homes.h"
@@ -313,6 +314,130 @@ Rectangle meal_cloud_box(const Game *g, int who)
     return box;
 }
 
+// Keep the clock and matching tick clear even before hovering or picking up food.
+static Rectangle meal_clearance(Rectangle cloud)
+{
+    return (Rectangle){cloud.x-5,cloud.y-18,cloud.width+10,cloud.height+20};
+}
+
+SiteLayout site_layout(const Ui *ui)
+{
+    SiteLayout sites = {0};
+    int n = construction_signs(ui->game,ui->art,sites.signs);
+    for (int i = 0; i < n; ++i) {
+        Rectangle b = sites.signs[i];
+        if (CheckCollisionRecs(b,view_bounds()))
+            sites.signs[sites.count++] = (Rectangle){b.x-4,b.y-4,b.width+8,b.height+10};
+    }
+    if (sites.count && city_home_count(ui->game->city))
+        sites.roofs = scene_homes(ui->game,ui->art);
+    return sites;
+}
+
+static bool occupied(const Game *g, const SiteLayout *sites, Rectangle box)
+{
+    for (int i = 0; i < sites->pickup_count; ++i)
+        if (CheckCollisionRecs(box,sites->pickups[i])) return true;
+    return covers_rent(g,sites->roofs,box);
+}
+
+// Project from the upper right of the sign, easing around corners. A
+// pedestrian approaching from the front will usually pass on the left.
+static Vector2 slide(Rectangle b, Rectangle space, float bottom)
+{
+    float left = b.x-space.width-space.x, right = b.x+b.width-space.x;
+    float up = b.y-space.height-space.y, down = b.y+b.height-space.y;
+    float origin = space.width*.5f+b.width*.875f;
+    float x = -left < origin ? -1-left/origin : 1-right/(right-left-origin);
+    // When there's no room below, slide along the side instead.
+    bool narrow = b.y < bottom && b.y+b.height+space.height > bottom;
+    float top = narrow ? bottom-b.y : space.height*.5f+b.height*.25f;
+    float y = -up < top ? -1-up/top : narrow ? 0 : 1-down/(down-up-top);
+    float edge = fmaxf(fabsf(x),fabsf(y));
+    if (!edge) return (Vector2){0,up};
+    float dx = x < 0 ? left : right, dy = y <= 0 ? up : down;
+    if (down < 0) dx *= 1+down/(VIEW_H-view_bounds().y-b.y-b.height);
+    return (Vector2){dx*fmaxf(0,2*fabsf(x)/edge-1),dy*fmaxf(0,2*fabsf(y)/edge-1)};
+}
+
+static Rectangle street_cloud(const Game *g, const SiteLayout *sites, Rectangle cloud)
+{
+    if (!sites->count) return cloud;
+    Rectangle space = meal_clearance(cloud);
+    Rectangle view = view_bounds();
+    if (!CheckCollisionRecs(view,space)) return cloud;
+    // At high zoom a sign can sit immediately above the bottom controls.
+    // Approach that narrow gap from the side, easing up before the corner.
+    float bottom = 578-view.y;
+    for (int i = 0; i < sites->count; ++i) {
+        Rectangle b = sites->signs[i];
+        if (b.y >= bottom || b.y+b.height+space.height <= bottom) continue;
+        float gap = fmaxf(b.x-space.x-space.width,space.x-b.x-b.width);
+        float rise = space.y+space.height-bottom;
+        if (rise > 0 && gap < space.width) {
+            // Return to the usual position as the walker leaves the view.
+            float past = fmaxf(0,space.y-b.y-b.height);
+            float dy = rise*(1-fmaxf(0,gap/space.width))*(1-past/(view.y+view.height-b.y-b.height));
+            space.y -= dy;
+            cloud.y -= dy;
+        }
+    }
+    Rectangle best = cloud;
+    float distance = INFINITY;
+    for (int i = 0; i < sites->count; ++i) {
+        Rectangle b = sites->signs[i];
+        // Continue along the side until the cloud leaves the viewport.
+        Rectangle block = b;
+        if (b.y < bottom && b.y+b.height+space.height > bottom)
+            block.height = view.y+view.height-b.y;
+        if (!CheckCollisionRecs(space,block)) continue;
+        float left = b.x-space.width-space.x, right = b.x+b.width-space.x;
+        float up = b.y-space.height-space.y, down = b.y+b.height-space.y;
+        Vector2 offsets[] = {slide(b,space,bottom),{0,up},{left,0},{right,0},{0,down},
+                             {left,up},{right,up},{left,down},{right,down}};
+        for (size_t j = 0; j < sizeof offsets/sizeof *offsets; ++j) {
+            Vector2 d = offsets[j];
+            Rectangle at = {space.x+d.x,space.y+d.y,space.width,space.height};
+            bool clear = true;
+            for (int k = 0; k < sites->count; ++k)
+                if (k != i && CheckCollisionRecs(at,sites->signs[k])) clear = false;
+            if (!clear) continue;
+            float cost = hypotf(d.x,d.y);
+            if (at.x < view.x+146 || at.x+at.width > view.x+view.width ||
+                at.y < view.y+164 || (j && at.y+at.height > bottom)) cost += VIEW_W;
+            if (occupied(g,sites,at)) cost += 2*VIEW_W;
+            if (!j && cost < VIEW_W)
+                return (Rectangle){cloud.x+d.x,cloud.y+d.y,cloud.width,cloud.height};
+            if (cost < distance) {
+                best = (Rectangle){cloud.x+d.x,cloud.y+d.y,cloud.width,cloud.height};
+                distance = cost;
+            }
+        }
+    }
+    return best;
+}
+
+// Keep a gift and the neighboring meal together. Both picking passes and
+// the activity layout need the same final boxes, including during a drag.
+int street_clouds(const Game *g, const SiteLayout *sites, int who, Rectangle *meal, Rectangle *gift)
+{
+    int food = showing_gifts(g) ? shown_gift(g,who) : -1;
+    *gift = food >= 0 ? wish_box(g,who) : (Rectangle){0};
+    *meal = day_hungry(&g->day,who) ? meal_cloud_box(g,who) : (Rectangle){0};
+    if (!sites->count || (!meal->width && !gift->width)) return food;
+    Rectangle both = meal->width ? *meal : *gift;
+    if (gift->width && meal->width) {
+        both.x = fminf(meal->x,gift->x);
+        both.width += fabsf(meal->x-gift->x);
+    }
+    Rectangle at = street_cloud(g,sites,both);
+    meal->x += at.x-both.x;
+    meal->y += at.y-both.y;
+    gift->x += at.x-both.x;
+    gift->y += at.y-both.y;
+    return food;
+}
+
 static float center_distance(const Game *g, Rectangle box)
 {
     return hypotf(g->pointer.x-(box.x+box.width*.5f),g->pointer.y-(box.y+box.height*.5f));
@@ -346,7 +471,7 @@ static void civilian_tag(const Ui *ui, const CityHome *h, Rectangle cloud, bool 
 
 // Draw matching clouds last. Resolve both casts by distance to the nearest
 // matching body or cloud, with Story winning an exact tie.
-static void civilian_markers(Ui *ui, float named_distance)
+static void civilian_markers(Ui *ui, float named_distance, const SiteLayout *sites)
 {
     const Game *g = ui->game;
     if (g->mode != STORY || g->panel != NO_PANEL || g->tool != BROWSE ||
@@ -376,6 +501,8 @@ static void civilian_markers(Ui *ui, float named_distance)
             // turning around cannot change which nearby wish wins a tie.
             Rectangle body = {p.x-span*.5f-8,p.y-78*z-5,span+16,78*z+10};
             if (!CheckCollisionRecs(view,cloud) && !CheckCollisionRecs(view,body)) continue;
+            cloud = street_cloud(g,sites,cloud);
+            p.x = cloud.x+width/2;
             bool on_cloud = ui_hover(ui,cloud);
             bool on_body = carrying && ui_hover(ui,body);
             float distance = on_cloud ? center_distance(g,cloud) : INFINITY;
@@ -424,7 +551,7 @@ static void civilian_markers(Ui *ui, float named_distance)
         ui->act = (Action){ACT_CIVILIAN,best};
 }
 
-void wish_markers(Ui *ui)
+static void wishes(Ui *ui, const SiteLayout *sites)
 {
     const Game *g = ui->game;
     bool shore = lagoon_tray(g);
@@ -447,10 +574,9 @@ void wish_markers(Ui *ui)
             }
         }
         bool gifts = showing_gifts(g);
-        int gift = gifts ? shown_gift(g,i) : -1;
-        bool hungry = day_hungry(&g->day,i);
-        Rectangle box = wish_box(g,i);
-        Rectangle meal = meal_cloud_box(g,i);
+        Rectangle box, meal;
+        int gift = street_clouds(g,sites,i,&meal,&box);
+        bool hungry = meal.width > 0;
         bool over_meal = hungry && ui_hover(ui,meal);
         bool matches = carrying && !g->receiving[i].left &&
                        (gifts ? gift == g->drag_food : hungry && g->day.wishes[i].food == g->drag_food);
@@ -470,7 +596,7 @@ void wish_markers(Ui *ui)
         // While carrying food, prefer the closest matching target under it.
         if (matches && (over_body || over_wish)) {
             float dist = over_body ? center_distance(g,hit) : INFINITY;
-            if (over_wish) dist = fminf(dist,center_distance(g,box));
+            if (over_wish) dist = fminf(dist,center_distance(g,gifts ? box : meal));
             if (dist < closest_meal) {
                 closest_meal = dist;
                 recipient = i;
@@ -478,7 +604,7 @@ void wish_markers(Ui *ui)
         }
         // A visible meal clock never makes the meal cloud a gift drop target.
         if (over_wish || (!carrying && over_meal)) {
-            Rectangle target = over_wish ? box : meal;
+            Rectangle target = gifts && over_wish ? box : meal;
             float dist = center_distance(g,target);
             if (dist < nearest) {
                 nearest = dist;
@@ -534,7 +660,27 @@ void wish_markers(Ui *ui)
         if (stan.y+stan.height >= depth && ui_hover(ui,stan) && visible_body(ui,stan))
             ui->act = (Action){ACT_STAN,0};
     }
-    if (!shore) civilian_markers(ui,closest_meal);
+    if (!shore) civilian_markers(ui,closest_meal,sites);
+}
+
+void wish_markers(Ui *ui)
+{
+    SiteLayout sites = lagoon_tray(ui->game) ? (SiteLayout){0} : site_layout(ui);
+    wishes(ui,&sites);
+    free_home_view(sites.roofs);
+}
+
+void street_wishes(Ui *ui, const SiteLayout *sites)
+{
+    wishes(ui,sites);
+    const Game *g = ui->game;
+    const CityHome *home = g->house_follow ? city_address(g->city,g->house_follow) : NULL;
+    if ((g->following || home) && !g->level_ticks && g->message_time <= 0 && g->panel == NO_PANEL) {
+        const char *name = home ? city_first_name(home->name) : resident_mention(g->following-1);
+        ui_bar_button(ui,UI_BLUE,(Rectangle){465,view_bounds().y+105,350,48},
+                      TextFormat("Following %s   /   Stop",name),
+                      (Action){ACT_CLOSE,0},true);
+    }
 }
 
 void meal_overlay(Ui *ui)

@@ -1,5 +1,6 @@
 /* Map actions use the same moving anchors for painting and pointer tests. */
 #include "ui/widgets.h"
+#include "ui/sites.h"
 #include "render/lighting.h"
 #include "render/outfit_art.h"
 
@@ -16,9 +17,10 @@ typedef struct { Action act; int ticks, total; bool timed; } Activity;
 typedef struct {
     Rectangle busy[2*STATION_COUNT + PLOT_COUNT + CITY_PLOTS + POT_LIMIT + 5];
     // Bodies and wishes, two gift targets, rock, Gary, popup, both banners and the event's button.
-    Rectangle placed[PICKUP_CAPACITY + FIND_COUNT + 2*RESIDENT_COUNT + MAX_ACTIVITIES + 8];
+    Rectangle placed[PICKUP_CAPACITY + FIND_COUNT + TOWN_WORK_LIMIT + 2*RESIDENT_COUNT + MAX_ACTIVITIES + 8];
+    const SiteLayout *sites;
     Activity overflow[MAX_ACTIVITIES];
-    int count, used, pickups, finds, pending;
+    int count, used, pickups, fixed, pending;
 } Layout;
 
 static Vector2 center(Rectangle b)
@@ -47,16 +49,18 @@ static Rectangle action_area(Rectangle view, float top)
 
 // Prefer either side of the anchor, then above and below. In a crowd,
 // search outwards. Never stack two actions, even if the street is full.
-static Rectangle place(const Layout *layout, Rectangle anchor, float w, float h)
+static Rectangle place(const Game *g, const Layout *layout, Rectangle anchor, float w, float h)
 {
     Rectangle view = view_bounds();
     Rectangle area = action_area(view,120);
     Vector2 p = center(anchor);
     float dx = (anchor.width+w)/2+7, dy = (anchor.height+h)/2+7;
     Vector2 offsets[] = {{dx,0},{-dx,0},{0,-dy},{0,dy}};
+    bool front = !clear(around((Vector2){p.x+dx,p.y},w,h),layout->sites->signs,layout->sites->count);
     Rectangle fallback = {0};
     for (int ring = 0; ring*24 < view.width; ++ring) {
-        for (int i = 0; i < 4; ++i) {
+        for (int side = 0; side < 4; ++side) {
+            int i = front && side >= 2 ? 5-side : side;
             for (int j = -ring; j <= ring; ++j) {
                 Vector2 q = {p.x+offsets[i].x,p.y+offsets[i].y};
                 if (i < 2) {
@@ -69,7 +73,20 @@ static Rectangle place(const Layout *layout, Rectangle anchor, float w, float h)
                 q.x = fminf(area.x+area.width-w/2,fmaxf(area.x+w/2,q.x));
                 q.y = fminf(area.y+area.height-h/2,fmaxf(area.y+h/2,q.y));
                 Rectangle box = around(q,w,h);
+                // Above or below the walker, slide along the sign's edge
+                // before trying a more distant ring. Keep the vertical gap.
+                for (int k = 0; i >= 2 && k < layout->sites->count; ++k) {
+                    Rectangle b = layout->sites->signs[k];
+                    if (!CheckCollisionRecs(box,b)) continue;
+                    float x = q.x < center(b).x ? b.x-w : b.x+b.width;
+                    float y = i == 2 ? b.y-h : b.y+b.height;
+                    if (y >= area.y && y+h <= area.y+area.height && fabsf(y-box.y) < fabsf(x-box.x))
+                        box.y = y;
+                    else box.x = x;
+                }
+                if (box.x < area.x || box.x+w > area.x+area.width) continue;
                 if (CheckCollisionRecs(box,anchor) || !clear(box,layout->placed,layout->used)) continue;
+                if (covers_rent(g,layout->sites->roofs,box)) continue;
                 if (!fallback.width) fallback = box;
                 if (clear(box,layout->busy,layout->count)) return box;
             }
@@ -371,7 +388,7 @@ static void timer_at(Ui *ui, Rectangle box, Action act, int ticks, int total)
 static void activity(Ui *ui, Layout *layout, Rectangle anchor, Activity item)
 {
     if (!CheckCollisionRecs(anchor,view_bounds())) return;
-    Rectangle box = place(layout,anchor,item.timed ? 114 : BUBBLE,item.timed ? 52 : BUBBLE);
+    Rectangle box = place(ui->game,layout,anchor,item.timed ? 114 : BUBBLE,item.timed ? 52 : BUBBLE);
     if (!box.width) {
         layout->overflow[layout->pending++] = item;
         return;
@@ -425,7 +442,7 @@ static void overflow_activities(Ui *ui, const Layout *layout)
                     int dx = (2*col+span-width)*size;
                     float x = (left+right+(row%2 ? -dx : dx))/2;
                     Rectangle box = around((Vector2){x,y},span*size,size);
-                    if (!clear(box,layout->placed+layout->pickups,layout->finds)) continue;
+                    if (!clear(box,layout->placed+layout->pickups,layout->fixed)) continue;
                     slots[n++] = box;
                     used += span;
                     col += span-1;
@@ -437,7 +454,7 @@ static void overflow_activities(Ui *ui, const Layout *layout)
                     for (int i = first; i < n; ++i) {
                         Rectangle box = slots[i];
                         box.x += shift;
-                        if (!clear(box,layout->placed+layout->pickups,layout->finds)) {
+                        if (!clear(box,layout->placed+layout->pickups,layout->fixed)) {
                             shift = 0;
                             break;
                         }
@@ -801,6 +818,15 @@ void activity_hud(Ui *ui)
 
 void activity_hud_avoiding(Ui *ui, const Rectangle *pickups, int count)
 {
+    SiteLayout sites = site_layout(ui);
+    sites.pickups = pickups;
+    sites.pickup_count = count;
+    street_activities(ui,&sites);
+    free_home_view(sites.roofs);
+}
+
+void street_activities(Ui *ui, const SiteLayout *sites)
+{
     const Game *g = ui->game;
     const FirstDay *d = &g->day;
     if (g->mode != STORY || g->tool != BROWSE || g->panel != NO_PANEL ||
@@ -811,11 +837,14 @@ void activity_hud_avoiding(Ui *ui, const Rectangle *pickups, int count)
                   d->leash.kind || d->tiki.phase != TIKI_HOME || d->trips[0].members || d->trips[1].members;
     for (int i = 0; i < RESIDENT_COUNT && !active; ++i) active = day_job(d,i).phase != WORK_IDLE;
     if (!active) return;
-    Layout layout = {.pickups=count};
-    for (int i = 0; i < count; ++i) layout.placed[layout.used++] = pickups[i];
+    Layout layout = {.pickups=sites->pickup_count,.sites=sites};
+    for (int i = 0; i < layout.pickups; ++i) layout.placed[layout.used++] = sites->pickups[i];
     for (int i = 0; i < FIND_COUNT; ++i)
         if (d->finds.item[i].tile) layout.placed[layout.used++] = ground_find_box(g,i);
-    layout.finds = layout.used-count;
+    // Protect both signs in the street and in the overflow strip.
+    for (int i = 0; i < sites->count; ++i)
+        layout.placed[layout.used++] = sites->signs[i];
+    layout.fixed = layout.used-layout.pickups;
     bool open = g->activity_open && g->focus_left > 0 && resident_available(g,g->focus_who);
     if (open) {
         Rectangle b = g->activity_box;
@@ -831,9 +860,10 @@ void activity_hud_avoiding(Ui *ui, const Rectangle *pickups, int count)
             continue;
         }
         layout.placed[layout.used++] = performance_box(g,i);
-        if (day_hungry(d,i)) layout.placed[layout.used++] = meal_cloud_box(g,i);
-        if (showing_gifts(g) && (gift_target(g,i,BOUQUET) || gift_target(g,i,CAPSIZE)))
-            layout.placed[layout.used++] = wish_box(g,i);
+        Rectangle meal, present;
+        street_clouds(g,sites,i,&meal,&present);
+        if (meal.width) layout.placed[layout.used++] = meal;
+        if (present.width) layout.placed[layout.used++] = present;
     }
     if (d->work[PATRICK].phase == WORK_OUTSIDE)
         layout.placed[layout.used++] = building(g,PATRICK_LOT);

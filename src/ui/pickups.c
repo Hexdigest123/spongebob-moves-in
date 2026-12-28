@@ -1,4 +1,5 @@
 #include "ui/widgets.h"
+#include "ui/sites.h"
 #include "render/homes.h"
 #include "render/lighting.h"
 #include "render/scenery.h"
@@ -42,7 +43,7 @@ typedef struct {
 } Marker;
 
 // Toast, tray, Build, the event's button, discovery, activity menu and the worker overflow strip.
-enum { MAX_RESERVED = 7+FIND_COUNT+BRANCH_LIMIT*STATION_COUNT };
+enum { MAX_RESERVED = 7+FIND_COUNT+TOWN_WORK_LIMIT+BRANCH_LIMIT*STATION_COUNT };
 typedef struct {
     Rectangle area;
     Marker markers[PICKUP_CAPACITY];
@@ -50,6 +51,7 @@ typedef struct {
     float plate_width[MAX_RESERVED];
     int count, occupied, edge_signs, discovery;
     float radius;
+    const SiteLayout *sites;
 } Layout;
 
 static bool clear_of_hud(const Layout *layout, Vector2 p, float radius)
@@ -777,6 +779,10 @@ static void gather_markers(Layout *layout, const Ui *ui)
     Rectangle tray = tray_box(); // The Gifts button is three units wider on each side.
     layout->reserved[layout->occupied++] = (Rectangle){tray.x-3,tray.y,tray.width+6,tray.height};
     layout->reserved[layout->occupied++] = (Rectangle){1117-view.x,561-view.y,126,126}; // Build
+    if (layout->sites) {
+        for (int i = 0; i < layout->sites->count; ++i)
+            layout->reserved[layout->occupied++] = layout->sites->signs[i];
+    }
     if (season_running(&g->day)) layout->reserved[layout->occupied++] = season_button_box();
     if (g->discovery_ticks > 0) {
         layout->discovery = layout->occupied;
@@ -1019,11 +1025,25 @@ int pickup_targets(Ui *ui, Rectangle bounds[PICKUP_CAPACITY])
     return pickup_layout(ui,bounds,NULL);
 }
 
-int pickup_layout(Ui *ui, Rectangle bounds[PICKUP_CAPACITY], PickupHud *hud)
+static int markers(Ui *ui, Rectangle bounds[PICKUP_CAPACITY], PickupHud *hud, SiteLayout *sites, bool street)
 {
-    Layout layout = {0};
-    gather_markers(&layout,ui);
-    place_cached(&layout);
+    Layout layout = {.sites=sites};
+    bool dragging = street && ui->game->drag_food >= 0;
+    if (!dragging || sites->count) {
+        gather_markers(&layout,ui);
+        place_cached(&layout);
+    }
+    if (bounds)
+        for (int i = 0; i < layout.count; ++i)
+            bounds[i] = square(layout.markers[i].center,layout.markers[i].radius+7);
+    if (street) {
+        // Measure the fixed pickups first, even when hidden during a drag.
+        // Keep the original paint and hit order: wishes, then pickups.
+        sites->pickups = bounds;
+        sites->pickup_count = layout.count;
+        street_wishes(ui,sites);
+        if (dragging) return 0;
+    }
     if (hud) {
         hud->toast_text = layout.reserved[0].width-2*TOAST_PAD;
         hud->compact_discovery = layout.discovery && layout.reserved[layout.discovery].width == discovery_box(true).width;
@@ -1038,7 +1058,6 @@ int pickup_layout(Ui *ui, Rectangle bounds[PICKUP_CAPACITY], PickupHud *hud)
     for (int i = 0; i < layout.count; ++i) {
         Marker m = layout.markers[i];
         float r = m.radius;
-        if (bounds) bounds[i] = square(m.center,r+7);
         bool hot = ui_hover_circle(ui,m.center,r+5);
         if (hot) ui->act = m.action;
         if (!ui->draw) continue;
@@ -1103,6 +1122,19 @@ int pickup_layout(Ui *ui, Rectangle bounds[PICKUP_CAPACITY], PickupHud *hud)
         } else sparkle(shine,hot ? badge : fminf(badge,3+6*powf(fmaxf(0,cosf(phase)),6)),tint);
     }
     return layout.count;
+}
+
+void street_markers(Ui *ui, Rectangle bounds[PICKUP_CAPACITY], PickupHud *hud, SiteLayout *sites)
+{
+    markers(ui,bounds,hud,sites,true);
+}
+
+int pickup_layout(Ui *ui, Rectangle bounds[PICKUP_CAPACITY], PickupHud *hud)
+{
+    SiteLayout sites = site_layout(ui);
+    int count = markers(ui,bounds,hud,&sites,false);
+    free_home_view(sites.roofs);
+    return count;
 }
 
 static void begin(Game *g, Vector2 origin, int food, Payout paid)

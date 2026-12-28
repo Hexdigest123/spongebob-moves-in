@@ -1376,6 +1376,34 @@ static ShopBadge branch_badge(const Game *g, HomeSprite s)
     return shop_badge(g,chain_kind(s.branch->station),s.box,s.branch->facing,s.branch,false);
 }
 
+// Reserve the two countdowns in work order, including signed City addresses.
+// Use the painted geometry: the school is off center and some shops have shorter signs.
+int construction_signs(const Game *g, const Art *art, Rectangle signs[TOWN_WORK_LIMIT])
+{
+    if (g->mode != STORY || g->tool != BROWSE || !art) return 0;
+    int n = 0;
+    for (int lot = 0; lot < FIRST_CITY_POT && n < TOWN_WORK_LIMIT; ++lot) {
+        if (!g->day.construction[lot]) continue;
+        int i = day_lot_index(&g->day,lot);
+        if (i < 0 || i >= g->town.count) continue;
+        Placement p = place_object(g,art,g->town.objects[i],g->town.flipped[i]);
+        signs[n++] = barricade(p,zoom_scale(g->camera.zoom),(ShopBadge){0});
+    }
+    size_t homes = city_home_count(g->city), branches = city_branch_count(g->city);
+    for (size_t i = 0; i < homes+branches && n < TOWN_WORK_LIMIT; ++i) {
+        HomeSprite s = i < homes ? (HomeSprite){.home=city_home(g->city,i)} :
+                                   (HomeSprite){.branch=city_branch(g->city,i-homes)};
+        if (!*home_sprite_timer(s)) continue;
+        Object o = home_sprite_object(s);
+        int facing = home_sprite_facing(s);
+        Footprint f = oriented(footprints[o.kind],facing);
+        s.depth = 2*((double)o.x+o.y)+f.w+f.h-2;
+        s.box = object_box(g,art,o,facing);
+        signs[n++] = home_barricade(g,s,branch_badge(g,s));
+    }
+    return n;
+}
+
 // The depth-only replay uses the same pose, billboard and sawhorse. Never
 // change the shader while replaying the silhouettes for a light cutout.
 static void draw_home_sprite(const Game *g, const Art *art, HomeSprite s, bool mask)

@@ -533,6 +533,16 @@ bool rent_hit(const Game *g, HomeView view, HomeSprite s, Vector2 point)
     return r && CheckCollisionPointCircle(point,p,r+3);
 }
 
+bool covers_rent(const Game *g, HomeView view, Rectangle box)
+{
+    for (size_t i = 0; i < view.count; ++i) {
+        Vector2 p;
+        float r = rent_marker(g,view,view.items[i],&p);
+        if (r && CheckCollisionCircleRec(p,r+6,box)) return true;
+    }
+    return false;
+}
+
 void draw_rents(const Game *g, const Art *art, HomeView view)
 {
     Color tint = bubble_tint(g->sky_ticks);

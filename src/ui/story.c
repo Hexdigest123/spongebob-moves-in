@@ -1,4 +1,5 @@
 #include "ui/widgets.h"
+#include "ui/sites.h"
 #include "core/level.h"
 #include "core/daily.h"
 #include "core/selling.h"
@@ -97,17 +98,10 @@ PickupHud story_hud(Ui *ui)
     const Game *g = ui->game;
     Rectangle view = view_bounds();
     locator(ui);
-    wish_markers(ui);
-    const CityHome *home = g->house_follow ? city_address(g->city,g->house_follow) : NULL;
-    if ((g->following || home) && !g->level_ticks && g->message_time <= 0 && g->panel == NO_PANEL) {
-        const char *name = home ? city_first_name(home->name) : resident_mention(g->following-1);
-        ui_bar_button(ui,UI_BLUE,(Rectangle){465,view.y+105,350,48},
-                      TextFormat("Following %s   /   Stop",name),
-                      (Action){ACT_CLOSE,0},true);
-    }
+    SiteLayout sites = site_layout(ui);
     Rectangle pickups[PICKUP_CAPACITY];
     PickupHud hud = {.toast_text=TOAST_TEXT};
-    int count = g->drag_food < 0 ? pickup_layout(ui,pickups,&hud) : 0;
+    street_markers(ui,pickups,&hud,&sites);
     ui_balance(ui,UI_COINS,g->day.kitchen.coins,404);
     level_badge(ui);
     ui_balance(ui,UI_JELLY,g->day.jelly,748);
@@ -118,7 +112,8 @@ PickupHud story_hud(Ui *ui)
     ui_icon_button(ui,UI_MOVE,GLYPH_NONE,(Vector2){925-view.x,635-view.y},96,"Move",(Action){ACT_MOVE,-1},true);
     ui_icon_button(ui,UI_INVENTORY,GLYPH_NONE,(Vector2){1044-view.x,635-view.y},102,"Pantry",(Action){ACT_PANTRY,0},true);
     ui_icon_button(ui,UI_BUILD,GLYPH_NONE,(Vector2){1180-view.x,624-view.y},126,"Build",(Action){ACT_BUILD,0},true);
-    activity_hud_avoiding(ui,pickups,count);
+    street_activities(ui,&sites);
+    free_home_view(sites.roofs);
     return hud;
 }
 
