@@ -399,7 +399,8 @@ static void load_rear_views(Art *art, LoadReport *report)
         {FRANK_HOME,"desktop/frank-house-rear.png"},
         {MARTHA_HOME,"desktop/martha-house-rear.png"},
         {TOMMY_HOME,"desktop/tommy-house-rear.png"},
-        {BILL_HOME,"desktop/bill-house-rear.png"}
+        {BILL_HOME,"desktop/bill-house-rear.png"},
+        {ELF_APARTMENTS,"desktop/elf-apartments-rear.png"}
     };
     for (int i = 0; i < 36+(int)(sizeof extra/sizeof *extra); ++i) {
         bool separate = i >= 36;

@@ -915,6 +915,24 @@ SPOTS = {
 }
 
 
+def elf_apartments():
+    """The atlas is full. Keep this elevation at the supplied frame size."""
+    with Image.open(ASSETS / "moves-in/characters/stan/frames/building/sbmi_holiday_ElfApartment_2.png") as image:
+        front = image.convert("RGBA")
+    # Continue both courses of bricks to the corner behind the projecting arch.
+    foot, sand = seabed([(186,485),(203,477),(221,469),(237,460),(254,452),(270,444)],
+                        "#431710", 4, tip=False)
+    back = repaint(front, '<path d="M189 420L216 406L269 401V452H280V504H189Z"/>', f'''
+        <path d="M186 419{foot}V399L216 405L186 419Z" fill="#dd8888"/>
+        <path d="M187 432L270 391M187 475L270 434M228 400V412M214 419V461M260 396V439M233 452V461"
+              stroke="#bb6666" stroke-width="3.6"/>
+        {sand}''')
+    # A second bay below the gable, using the original window and gold trim.
+    stamp(back, front, '<path d="M203 363L237 346L249 352V390L215 406L203 400Z"/>', -13, 61)
+    back.paste((0, 0, 0, 0), mask=back.getchannel("A").point(lambda a: 0 if a else 255))
+    back.save(ASSETS / "desktop/elf-apartments-rear.png")
+
+
 def painting(building):
     """The back of one building in the pixels of its front."""
     _, source, paint, _ = BUILDINGS[building]
@@ -956,9 +974,14 @@ def rebuild(buildings):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--elf-apartments", action="store_true", help="rebuild the separate Elf Apartments rear")
     parser.add_argument("buildings", nargs="*", metavar="building", help=f"all of {', '.join(BUILDINGS)} by default")
-    chosen = parser.parse_args().buildings or list(BUILDINGS)
+    args = parser.parse_args()
+    chosen = args.buildings or ([] if args.elf_apartments else list(BUILDINGS))
     for name in chosen:
         if name not in BUILDINGS:
             parser.error(f"unknown building {name}")
-    rebuild(chosen)
+    if chosen:
+        rebuild(chosen)
+    if args.elf_apartments:
+        elf_apartments()

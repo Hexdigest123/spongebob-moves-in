@@ -145,7 +145,7 @@ foreach(sprite daves-house meal-faces neighbor-meals moods net-store wanted-post
                frank-house-rear martha-house-rear tommy-house-rear bill-house-rear
                officer-sage officer-sage-portrait officer-coral officer-coral-portrait
                kelpshake kelpshake-rear kelp-shake ticki-sign ticki-shore music-grove tikis ticki-canoe ticki-paddler
-               bottle-shooter)
+               bottle-shooter elf-apartments-rear)
     town_asset("assets/desktop/${sprite}.png")
 endforeach()
 foreach(i RANGE 0 9)
@@ -190,11 +190,11 @@ if(BUILD_TESTING)
                   branches branch_jobs branch_save shake_branch_save counter_save counter_mapping branch_render
                   pennants festival festival_save boardwalk boardwalk_play boardwalk_render rides_render outfits
                   prizes prizes_play prizes_render wardrobe outfit_render winter_render impostor_render fran_render
-                  elf_worker_render elf_crew_render season season_play season_debt)
+                  elf_worker_render elf_crew_render elf_apartments_render season season_play season_debt)
         add_executable(${test}_test tests/${test}_test.c)
         if(test MATCHES "^(save_race|housing|house_walk|house_save|civilian_save|civilian_wishes|expansion|demand|branches|branch_jobs|branch_save|shake_branch_save|counter_save|counter_mapping|pennants|festival|festival_save|outfits|prizes|season|season_debt)$")
             target_link_libraries(${test}_test PRIVATE town_core)
-        elseif(test MATCHES "^(households|newcomers|house_land|house_render|civilian_meal|city_menu|branch_render|boardwalk|impostor_render|fran_render|elf_worker_render|elf_crew_render)$")
+        elseif(test MATCHES "^(households|newcomers|house_land|house_render|civilian_meal|city_menu|branch_render|boardwalk|impostor_render|fran_render|elf_worker_render|elf_crew_render|elf_apartments_render)$")
             target_link_libraries(${test}_test PRIVATE town_play)
         elseif(test MATCHES "^(core|catalog|production|day|day_save|streets|level|fishing|quests|destinations|preferences|selling|workshop|market|orchard|drinks|elapsed|police|kelp|ticki|leash|daily|pearl|allowance|gene|critic|manray|progression|save_recovery|city|terrain|city_route|city_stroke|signed_day|outer_save)$")
             target_link_libraries(${test}_test PRIVATE town_core)
@@ -210,5 +210,5 @@ if(BUILD_TESTING)
     set_tests_properties(save_race PROPERTIES TIMEOUT 60)
     # These open a hidden window. A runner without a display skips that part.
     set_tests_properties(boardwalk_play boardwalk_render rides_render prizes_play prizes_render outfit_render
-        winter_render impostor_render fran_render elf_worker_render elf_crew_render season_play PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300)
+        winter_render impostor_render fran_render elf_worker_render elf_crew_render elf_apartments_render season_play PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300)
 endif()

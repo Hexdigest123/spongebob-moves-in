@@ -234,7 +234,7 @@ static void test_paths(void)
     CHECK(town_path_mask(&edge, (Cell){0, -1}) == 0);
 }
 
-static bool load_text(Town *t, const char *head, const char *row0, const char *tail)
+static bool write_text(const char *head, const char *row0, const char *tail)
 {
     FILE *f = fopen(SAVE_FILE, "wb");
     if (!f)
@@ -244,8 +244,12 @@ static bool load_text(Town *t, const char *head, const char *row0, const char *t
     for (int y = 1; y < TOWN_SIZE; y++)
         fputs(DOTS "\n", f);
     fputs(tail, f);
-    fclose(f);
-    return town_load(t, sizes, SAVE_FILE);
+    return fclose(f) == 0;
+}
+
+static bool load_text(Town *t, const char *head, const char *row0, const char *tail)
+{
+    return write_text(head,row0,tail) && town_load(t, sizes, SAVE_FILE);
 }
 
 static void test_light_modes(void)
@@ -324,6 +328,22 @@ static void test_facing(void)
     decor.flipped[2] = 1;
     decor.objects[0].kind = GARDEN;
     CHECK(!town_save(&decor, SAVE_FILE));
+    // A review build must not give an unassigned Sandbox number a new meaning.
+    Town stage = {0};
+    CHECK(town_place(&stage, footprints, (Object){ELF_APARTMENTS,2,2}, -1));
+    for (int face = 0; face < 4; ++face) {
+        stage.flipped[0] = face;
+        CHECK(!town_save(&stage, SAVE_FILE));
+    }
+    decor.objects[0].kind = SIGN;
+    CHECK(town_load(&loaded, footprints, SAVE_FILE) && town_equal(&loaded, &decor));
+    for (int face = 0; face < 4; ++face) {
+        char head[80];
+        snprintf(head, sizeof head, "BBTOWN %d\nobjects 1\n%d 2 2 0 %d\n",
+                 face < 2 ? 3 : 4, ELF_APARTMENTS, face);
+        CHECK(write_text(head, DOTS "\n", "end\n"));
+        CHECK(!town_load(&loaded, footprints, SAVE_FILE) && town_equal(&loaded, &decor));
+    }
     remove(SAVE_FILE);
 }
 

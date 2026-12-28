@@ -61,7 +61,7 @@ bool catalog_rotatable(int kind)
            kind == NET_STORE || kind == JUDY_HOME || kind == HARRY_HOME || civilian_house_kind(kind) ||
            kind == FRANK_HOME || kind == MARTHA_HOME || kind == TOMMY_HOME || kind == BILL_HOME ||
            kind == CHUMINATOR || kind == BUBBLE_STAND || kind == WISHING_WELL ||
-           kind == LIFEGUARD_TOWER || kind == WORKSHOP || kind == KELPSHAKE;
+           kind == LIFEGUARD_TOWER || kind == WORKSHOP || kind == KELPSHAKE || kind == ELF_APARTMENTS;
 }
 
 bool catalog_placeable(int kind)
@@ -115,6 +115,7 @@ const Footprint footprints[MAX_KINDS] = {
     [SNOW_SNORKELER] = {1,1}, [GARLAND_POLE] = {1,1}, [LAWN_REINDEER] = {1,1}, [SANTA_TRAP] = {1,2},
     [NUTCRACKER_2] = {1,1}, [NUTCRACKER_1] = {1,1}, [HOLIDAY_TREE] = {1,1}, [GIFT_STACK_3] = {2,2},
     [SNOW_GLOBE] = {2,2}, [NUTCRACKER_PLANKTON] = {1,1}, [BOTTLE_SHOOTER] = {1,1},
+    [ELF_APARTMENTS] = {2,2},
     [APPLE_TREE] = {1,1}, [ORANGE_TREE] = {1,1}, [LEMON_TREE] = {1,1}, [LIME_TREE] = {1,1},
 };
 
@@ -214,6 +215,8 @@ const Definition catalog[KIND_COUNT] = {
     [SNOW_GLOBE] = {"Large Snow Globe", "shared/frames/debrisdeco/LargeSnowGlobe.png", 58, .712f, .44f},
     [NUTCRACKER_PLANKTON] = {"Nutty Plankton", "shared/frames/debrisdeco/NutcrackerPlankton.png", 15, .84f, .40f},
     [BOTTLE_SHOOTER] = {"Bottle Shooter", "desktop/bottle-shooter.png", 64, .782f, .38f, .133f},
+    [ELF_APARTMENTS] = {"Elf Apartments", "characters/stan/frames/building/sbmi_holiday_ElfApartment_2.png",
+                        112, .875f, .42f},
     [NET_STORE] = {"Jellyfish Net Store", "desktop/net-store.png", 132, .82f, .43f},
     [FIELDS_SIGN] = {"Jellyfish Fields", "desktop/fields-sign.png", 66, .96f, .17f},
     [TICKI_SIGN] = {"Ticki Tacka Town", "desktop/ticki-sign.png", 84, .94f, .19f},

@@ -74,7 +74,7 @@ static bool front_matches(Image both, Image front, Image back, Image road, int m
 }
 
 // Disposable street shared by the HEX-791 visitor reviews.
-static bool holiday_street(Game *g)
+static inline bool holiday_street(Game *g)
 {
     game_init(g);
     g->mode = STORY;

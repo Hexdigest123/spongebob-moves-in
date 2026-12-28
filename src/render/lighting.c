@@ -110,6 +110,9 @@ enum { PANES = 9 };
 #define BAUBLE_GREEN {112,255,96,255}
 #define BAUBLE_BLUE {84,178,255,255}
 #define BAUBLE_GOLD {255,204,72,255}
+// Both elevations share the two turret windows, the gable and both stars.
+#define ELF_WINDOWS {31,112,13,10},{30,168,13,10},{174,165.5f,14,10}, \
+                    {59,15,23,14,BAUBLE_GOLD},{158,68,11,7,BAUBLE_GOLD}
 static const Pane panes[KIND_COUNT][PANES] = {
     [PINEAPPLE]      = {{91,134,13,7}},
     [MOAI]           = {{143,134,7,9},{196,115,7,9}},
@@ -143,6 +146,7 @@ static const Pane panes[KIND_COUNT][PANES] = {
     [MARTHA_HOME]    = {{75,93,13,6},{85,143,10,5}},
     [TOMMY_HOME]     = {{52,89,8,7},{111,90,8,7},{38,153,7,7},{95,190,7,6}},
     [BILL_HOME]      = {{43,114,7,7},{116,90,7,7},{92,162,7,7}}, // Light blue rims glow with wider panes.
+    [ELF_APARTMENTS] = {ELF_WINDOWS},
     [CIVILIAN_HOME]  = {{54,149.5f,8,7},{167,105.5f,8,11}},
     [CIVILIAN_TOWER] = {{75,93,13,6},{85,143,10,5}},
     [CIVILIAN_BEND]  = {{156,110,11,8},{52,187,10,8},{119,195,6,4}},
@@ -206,6 +210,7 @@ static const Pane rear_panes[KIND_COUNT][PANES] = {
     [MARTHA_HOME]    = {{145,93,13,6},{135,143,10,5}},
     [TOMMY_HOME]     = {{168,89,8,7},{109,90,8,7},{182,153,7,7},{100,154,7,7}},
     [BILL_HOME]      = {{177,114,7,7},{104,90,7,7},{128,162,7,7}},
+    [ELF_APARTMENTS] = {ELF_WINDOWS,{164,192,14,10}},
     [CIVILIAN_HOME]  = {{55,115,8,7},{148,143,8,11}},
     [CIVILIAN_TOWER] = {{145,93,13,6},{135,143,10,5}},
     [CIVILIAN_BEND]  = {{64,110,11,8},{168,187,10,8}},
@@ -245,6 +250,10 @@ static Image glass_mask(int kind, Image source, const Pane *row)
                 // hull and silver rims lack the teal of the three panes.
                 if (kind == ROCKET) strength = smooth((c.g-c.r-30.f)/50)*smooth((c.b-115.f)/60);
                 if (p.color.a) strength = smooth((fmaxf(c.r,fmaxf(c.g,c.b))-80)/110);
+                // Include the dark blue turret glass and its pale reflections. Leave the gold bars intact.
+                if (kind == ELF_APARTMENTS)
+                    strength = p.color.a ? smooth((c.g-88.f)/100)*smooth((c.r-c.b-50.f)/95) :
+                               smooth((c.b-96.f)/64)*smooth((c.b-c.r-5.f)/30);
                 if (kind == LAWN_REINDEER) strength = smooth((c.g-104.f)/66); // Not the brown coat.
                 if (!strength) continue;
                 float u = fabsf((x+.5f)*sx-p.x)/rx, v = fabsf((y+.5f)*sy-p.y)/ry;
@@ -254,6 +263,7 @@ static Image glass_mask(int kind, Image source, const Pane *row)
                 // Light fades toward the tops of the panes, with the warmth
                 // strongest near the sill. Keep highlights on shells and flames.
                 strength *= lamp ? .74f+c.g*.001f : .84f+.15f*((y+.5f)*sy-p.y)/ry;
+                if (kind == ELF_APARTMENTS && !p.color.a) strength = fminf(1,1.2f*strength);
                 Color *dest = &pixels[y*source.width+x];
                 unsigned char alpha = (unsigned char)(c.a*strength);
                 if (alpha > dest->a) dest->a = alpha;
@@ -392,6 +402,7 @@ static const Vector2 thresholds[KIND_COUNT] = {
     [JAIL]={196,193}, [MUSEUM]={157,188}, [NET_STORE]={108,178},
     [DAVE_HOME]={119,182}, [JUDY_HOME]={119,182}, [HARRY_HOME]={119,212},
     [FRANK_HOME]={150,189}, [MARTHA_HOME]={119,182}, [TOMMY_HOME]={169,204}, [BILL_HOME]={150,189},
+    [ELF_APARTMENTS]={180,208.65f},
     [CIVILIAN_HOME]={154,200},
     [CIVILIAN_TOWER]={130,192}, [CIVILIAN_BEND]={116,210},
     [CIVILIAN_TERRACE]={169,204}, [CIVILIAN_PIER]={150,189},
@@ -803,6 +814,7 @@ static void illuminate(const Game *g, const Art *art, const LightScene *scene,
     float brightness = power_at(k,seed,night);
     if (s.preview) brightness *= .55f;
     Color light = ColorLerp((Color){255,149,73,255},(Color){255,211,142,255},.5f+.45f*sinf(k*2.7f));
+    if (k == ELF_APARTMENTS) light = (Color){255,202,105,255};
     if (k == DUTCHMAN_STATUE) light = (Color){87,255,140,255};
     if (k == JUKEBOX) light = jukebox_color(time);
     // Colored bulbs add up to a warm white. The globe's light comes off its snow.

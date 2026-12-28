@@ -827,6 +827,7 @@ static Vector2 door_offset(int kind)
     case MARTHA_HOME: return threshold(kind,202,462,120,410);
     case TOMMY_HOME: return threshold(kind,311,530,238,491);
     case BILL_HOME: return threshold(kind,300,458,204,394);
+    case ELF_APARTMENTS: return threshold(kind,291,504,238,478); // Beneath the holly on the right.
     case TOWER_HOME: return threshold(kind,308,1246,232,1220);
     case CIVILIAN_HOME: return threshold(kind,245,401,172,365);
     case CIVILIAN_TOWER: return threshold(kind,202,462,119,404);
@@ -1501,26 +1502,31 @@ void walk_home_arrival(Game *g, int who)
     start_exit(g,who);
 }
 
-static void doorstep(Game *g, int who)
+void walk_doorway(Walker *w, Vector2 entrance, int facing)
 {
-    Walker *w = &g->walkers[who];
-    Destination target = destination(g,who);
-    Vector2 entrance = w->lifting ? rock_center(g) : door(target);
     bool entering = w->phase == ENTER_HOUSE;
     float progress = (float)++w->doorway / DOOR_TICKS;
     // A transfer pops straight to the front step. Keep the street cell for
     // the departure puff, but show the entire shrinking pose at the home.
     Vector2 step = {w->cell.x,w->cell.y};
     if (entering && w->teleport) {
-        float dir = target.facing & 2 ? -1 : 1;
-        step = (Vector2){entrance.x+dir*(target.facing & 1 ? .2f : .4f),
-                         entrance.y+dir*(target.facing & 1 ? .4f : .2f)};
+        float dir = facing & 2 ? -1 : 1;
+        step = (Vector2){entrance.x+dir*(facing & 1 ? .2f : .4f),
+                         entrance.y+dir*(facing & 1 ? .4f : .2f)};
     }
     float t = entering ? progress : 1-progress;
     w->position = (Vector2){step.x+(entrance.x-step.x)*t,step.y+(entrance.y-step.y)*t};
     if (entering) w->left = entrance.x-step.x < entrance.y-step.y;
+}
+
+static void doorstep(Game *g, int who)
+{
+    Walker *w = &g->walkers[who];
+    Destination target = destination(g,who);
+    Vector2 entrance = w->lifting ? rock_center(g) : door(target);
+    walk_doorway(w,entrance,target.facing);
     if (w->doorway != DOOR_TICKS) return;
-    if (entering) {
+    if (w->phase == ENTER_HOUSE) {
         w->position = entrance;
         if (who == SQUIDWARD && g->encounters.retreat) {
             g->encounters.sign = 24*SIM_HZ;

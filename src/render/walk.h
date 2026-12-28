@@ -62,5 +62,7 @@ typedef struct {
 } GaryState;
 
 bool walk_obscured(const Town *town, Vector2 p);
+// One tick between the last street step and the sill, in either direction.
+void walk_doorway(Walker *w, Vector2 entrance, int facing);
 
 #endif
