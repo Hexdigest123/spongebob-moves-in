@@ -127,22 +127,19 @@ static Vector2 walk_in(const Game *g, Vector2 post)
     return from;
 }
 
-// True once in every period, however many ticks a frame takes.
-static bool every(const Game *g, int ticks, int period, int shift)
+static bool loading(const FirstDay *d)
 {
-    unsigned long long now = g->clock.ticks+shift;
-    return now/period != (now-ticks)/period;
+    return !d->season.closed && d->season.loaded < season_def(d)->load_limit;
 }
 
-static void street(Game *g, int ticks)
+static void street(Game *g)
 {
     const FirstDay *d = &g->day;
     Winter *w = &g->winter;
-    const SeasonDef *def = season_def(d);
     bool winter = season_running(d) && d->season.id == SEASON_WINTER;
     int index = winter ? season_index(d,&g->town) : -1;
     w->snow = winter;
-    w->loading = index >= 0 && !d->season.closed && d->season.loaded < def->load_limit;
+    w->loading = index >= 0 && loading(d);
     if (index < 0) w->due = 0;
     Post post;
     if (index < 0 || !find_post(g,g->town.objects[index],&post)) w->leaving = w->visitor;
@@ -150,13 +147,27 @@ static void street(Game *g, int ticks)
         bool walks = w->visitor && !w->leaving && open_way(g,w->position,post.at);
         stan_send(w,walks ? w->position : walk_in(g,post.at),post.at,post.left);
     }
-    if (index >= 0 && every(g,ticks,12*SIM_HZ,0) && (!w->loading || season_gift_ready(g))) stan_act(w,STAN_WISH);
+}
+
+// A cheer holds a walker still. Start it on the tick of the beat, even
+// when several steps are due in this frame. A final load can also finish
+// between two steps of the same frame.
+void season_street_step(Game *g)
+{
+    const FirstDay *d = &g->day;
+    if (!season_running(d)) return;
+    Winter *w = &g->winter;
+    if (w->snow && d->season.placed) {
+        w->loading = loading(d);
+        if (g->clock.ticks % (12*SIM_HZ) == 0 && (!w->loading || season_gift_ready(g)))
+            stan_act(w,STAN_WISH);
+    }
 
     // Whoever spreads the spirit in the street cheers now and then. Squidward plays instead.
     static const int cheerful[] = {SPONGEBOB,PATRICK};
     for (int i = 0; i < 2; ++i) {
         int who = cheerful[i];
-        if (every(g,ticks,8*SIM_HZ,i*3*SIM_HZ) && season_task(d,who) && resident_available(g,who) &&
+        if ((g->clock.ticks+i*3*SIM_HZ) % (8*SIM_HZ) == 0 && season_task(d,who) && resident_available(g,who) &&
             day_job(d,who).phase == WORK_OUTSIDE && g->walkers[who].phase == STROLL && !reacting(g,who))
             g->celebration_left[who] = CELEBRATION_TICKS;
     }
@@ -189,7 +200,7 @@ void season_opened(Game *g)
 {
     turn_page(g);
     Winter *w = &g->winter;
-    street(g,0);
+    street(g);
     // It has been snowing all along, and Stan has been standing there.
     w->flurry = w->snow;
     if (!w->visitor) return;
@@ -204,7 +215,7 @@ void season_live(Game *g, int ticks, bool waiting)
     g->dirty |= season_close(&g->day,g->local_date,0);
     editor_expire_season_preview(g);
     if (calm(g,waiting)) turn_page(g);
-    street(g,ticks);
+    street(g);
     if (calm(g,waiting)) speak(g);
 }
 

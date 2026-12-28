@@ -161,17 +161,9 @@ static void live(int ticks)
     for (int i = 0; i < ticks; ++i) {
         ++game.clock.ticks;
         if (game.message_time > 0) game.message_time -= 1.f/SIM_HZ;
-        if (game.level_ticks) --game.level_ticks;
-        if (game.panel == NO_PANEL && game.tool == BROWSE && game.discovery_ticks) --game.discovery_ticks;
         FirstDay before = *day;
-        mood_step(&game,1);
         season_live(&game,1,false);
-        animate_steps(&game,1);
-        day_wish_step(day,1);
-        city_street_step(game.city,1,game.fast);
-        day_advance_meal(day,1,game.fast,0);
-        companion_step(&game,1);
-        encounter_step(&game,1);
+        story_street_step(&game,1);
         story_outfits(&game);
         called |= season_became_ready(&before,day);
         CHECK(season_valid(day));

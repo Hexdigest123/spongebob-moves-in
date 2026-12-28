@@ -1,4 +1,5 @@
 /* HEX-581: fixed-seed Story simulation must agree across camera paths.
+ * HEX-339: it must also agree with the same town without Old Man Jenkins.
  * --repro runs just the two-resident regression. --benchmark times three runs.
  * --city 64, 256 or 1024 replays ten minutes with all 96 shops and 60 stocked counters.
  * No window, devices, platform input, save files or wall-clock progression. */
@@ -32,9 +33,10 @@
     fprintf(stderr,"%s:%d: %s\n",__FILE__,__LINE__,#expr); exit(EXIT_FAILURE); \
 } } while (0)
 
-enum { HOME, DISTANT, TOUR, VIEWS, TICKS = 10*60*SIM_HZ, EDIT = 10*SIM_HZ, RUNS = 3 };
-static const char *const views[VIEWS] = {"home","distant","tour"};
+enum { HOME, DISTANT, TOUR, ALONE, VIEWS, TICKS = 10*60*SIM_HZ, EDIT = 10*SIM_HZ, RUNS = 3 };
+static const char *const views[VIEWS] = {"home","distant","tour","alone"};
 static Game game[VIEWS];
+static int jams, held_up; // Ticks with Old Man Jenkins, and with someone shown on a trail.
 
 static void pineapple(Game *g)
 {
@@ -162,19 +164,19 @@ static void inputs(Game *g, int t, bool full)
     }
 }
 
-// Live Story update order in platform/loop.c, one active tick per frame.
-// animate_steps includes walking, trips, reactions, visits and Gary.
-static unsigned frame(Game *g)
+// Independent single-tick control: keep the original sequence with no driver.
+static uint64_t without_driver(Game *g)
 {
-    CHECK(sim_advance(&g->clock,1.0/SIM_HZ,false) == 1);
     jelly_step(g,1);
+    if (g->panel == NO_PANEL && g->tool == BROWSE && g->discovery_ticks > 0) --g->discovery_ticks;
     FirstDay before = g->day;
     int pause = shore_reaction(g);
     mood_step(g,1);
+    season_street_step(g);
     animate_steps(g,1);
-    unsigned refreshed = day_wish_step(&g->day,1);
+    uint64_t refreshed = day_wish_step(&g->day,1);
     for (int i = 0; i < RESIDENT_COUNT; ++i)
-        if (refreshed & (1u<<i)) g->moods[i].hungry_ticks = 0;
+        if (refreshed & resident_bit(i)) g->moods[i].hungry_ticks = 0;
     story_finds_step(g,1);
     city_street_step(g->city,1,g->fast);
     if (day_advance_meal(&g->day,1,g->fast,pause)) fields_end(g,&before);
@@ -182,6 +184,20 @@ static unsigned frame(Game *g)
     story_build_step(g,production_ticks(1,g->fast));
     g->party_ticks = party_active(g) ? g->party_ticks+1 : 0;
     encounter_step(g,1);
+    return refreshed;
+}
+
+static uint64_t frame(Game *g)
+{
+    CHECK(sim_advance(&g->clock,1.0/SIM_HZ,false) == 1);
+    season_live(g,1,false);
+    uint64_t refreshed;
+    if (g == &game[ALONE]) refreshed = without_driver(g);
+    else {
+        // Old Man Jenkins drives through the other views as often as he fits in.
+        if (g->jenkins.next > SIM_HZ) g->jenkins.next = SIM_HZ;
+        refreshed = story_street_step(g,1).refreshed;
+    }
     story_outfits(g);
     return refreshed;
 }
@@ -238,10 +254,23 @@ static void compare(int view)
             }
     }
     SAME(day); // All saved fields, including wishes, visits, rewards, jobs, rent and cooldowns.
+    SAME(outfits_seen); SAME(new_outfit); SAME(winter);
     SAME(jellies); SAME(meals); SAME(celebration_left); SAME(clarinet_left); SAME(receiving);
     SAME(coin); SAME(gary); SAME(gait); SAME(moods); SAME(party_ticks);
     SAME(lagoon_walker); SAME(lagoon_delay); SAME(lagoon_seed); SAME(beach_blocked);
     SAME(police_grin); SAME(police_near); SAME(police_cooldown);
+    if (view == ALONE) {
+        jams += a->jenkins.phase != JENKINS_AWAY;
+        held_up += a->jenkins.count > 0;
+    } else {
+        SAME(jenkins.phase); SAME(jenkins.random); SAME(jenkins.from); SAME(jenkins.dir); SAME(jenkins.at);
+        SAME(jenkins.next); SAME(jenkins.ticks); SAME(jenkins.count); SAME(jenkins.passing);
+        for (int i = 0; i < a->jenkins.count; ++i) {
+            SAME(jenkins.figures[i].who); SAME(jenkins.figures[i].fish); SAME(jenkins.figures[i].at);
+            SAME(jenkins.figures[i].side); SAME(jenkins.figures[i].place); SAME(jenkins.figures[i].gait);
+            SAME(jenkins.figures[i].wait); SAME(jenkins.figures[i].lane); SAME(jenkins.figures[i].errand);
+        }
+    }
 #undef SAME
 
     // Audio visibility and lift height only affect presentation. Keep the
@@ -336,7 +365,8 @@ static void replay(bool full, bool fast, bool benchmark)
            full ? "16 parcels/25 residents" : "4 parcels/3 residents",fast ? 20 : 1,TICKS);
     for (int run = 0; run < (benchmark ? RUNS : 1); ++run) {
         setup(full,fast);
-        unsigned refreshed[VIEWS] = {0};
+        uint64_t refreshed[VIEWS] = {0};
+        jams = held_up = 0;
         for (int t = 0; t < TICKS; ++t) {
             for (int view = 0; view < VIEWS; ++view) {
                 Game *g = &game[view];
@@ -360,11 +390,13 @@ static void replay(bool full, bool fast, bool benchmark)
                 if (g->jellies.swimmers[j].random) ++swimmers;
             CHECK(swimmers == 3);
         }
+        // The opening trio never meets him, and the edit cuts every street long enough for him.
+        CHECK(!jams && !held_up);
     }
     if (benchmark) for (int i = 0; i < VIEWS; ++i) timings(i);
 }
 
-// Exercise the live expansion with three independent parcel stores. Keep
+// Exercise the live expansion with four independent parcel stores. Keep
 // the same occupants, clocks and road intervention under different cameras.
 static void west(bool fast, bool benchmark)
 {
@@ -432,7 +464,7 @@ static void west(bool fast, bool benchmark)
 
 static void neighborhood(bool fast)
 {
-    printf("20 Story residents and 36 civilian homes, %dx, %d ticks per view\n",fast ? 20 : 1,TICKS);
+    printf("%d Story residents and 36 civilian homes, %dx, %d ticks per view\n",RESIDENT_COUNT,fast ? 20 : 1,TICKS);
     setup(true,fast);
     for (int v = 0; v < VIEWS; ++v) {
         Game *g = &game[v];
@@ -468,6 +500,7 @@ static void neighborhood(bool fast)
         }
         if (v == TOUR) g->camera.center = project(-12,13);
     }
+    jams = held_up = 0;
     for (int t = 0; t < TICKS; ++t) {
         for (int v = 0; v < VIEWS; ++v) {
             Game *g = &game[v];
@@ -486,11 +519,15 @@ static void neighborhood(bool fast)
                 g->day.kitchen.stock[h->wish.food] = 2;
                 CHECK(city_deliver(g->city,h->fish,h->wish.offer,h->wish.food,NULL));
             }
+            // The critic keeps inspecting the restaurant, Old Man Jenkins or not.
+            if (t > EDIT*5 && !(t%EDIT) && !day_critic_start(&g->day) && critic_returned(g))
+                CHECK(day_critic_claim(&g->day,NULL));
             frame(g);
             if (g->house_follow) story_follow_camera(g);
         }
         for (int i = 1; i < VIEWS; ++i) compare(i);
     }
+    CHECK(jams > 60*SIM_HZ && held_up > 60*SIM_HZ);
     for (int v = 0; v < VIEWS; ++v) {
         Game *g = &game[v];
         CHECK(day_population(&g->day) == RESIDENT_COUNT && city_occupied_homes(g->city) == 36 &&
@@ -713,6 +750,7 @@ static void busy_streets(Game *g, int width, int homes)
 static void city_replay(int width, int homes, bool fast, int ticks)
 {
     setup(true,fast);
+    jams = held_up = 0;
     for (int v = 0; v < VIEWS; ++v) busy_streets(&game[v],width,homes);
     game[DISTANT].camera.center = project(-DAY_EDGE*(width-4)/2,1);
     int added[VIEWS] = {0};
@@ -734,10 +772,10 @@ static void city_replay(int width, int homes, bool fast, int ticks)
                     ++added[v];
                 }
             }
-            unsigned refreshed = frame(g);
+            uint64_t refreshed = frame(g);
             samples[v][t-1] = now_us()-start;
             if (t == SYNC) {
-                CHECK(refreshed == (1u<<RESIDENT_COUNT)-1 && counter_held(c,-1) == PORTIONS);
+                CHECK(refreshed == UINT64_MAX >> (64-RESIDENT_COUNT) && counter_held(c,-1) == PORTIONS);
                 int claims = 0;
                 for (int i = 1; i <= COUNTER_SHOPS; ++i) claims += counter_claimed(c,i,-1);
                 CHECK(claims > 0);
@@ -749,6 +787,10 @@ static void city_replay(int width, int homes, bool fast, int ticks)
             }
         }
         for (int v = 1; v < VIEWS; ++v) compare(v);
+    }
+    if (ticks == TICKS) {
+        printf("  %d ticks with Old Man Jenkins, %d tracking pedestrians\n",jams,held_up);
+        CHECK(jams && held_up);
     }
     for (int v = 0; v < VIEWS; ++v) {
         Game *g = &game[v];
@@ -796,6 +838,6 @@ int main(int argc, char **argv)
     for (int fast = 0; fast <= 1; ++fast) neighborhood(fast);
     city_replay(8,115,true,2*EDIT); // Exact gate for the twelfth address of every chain.
     city_replay(8,115,false,2*EDIT);
-    puts("Story simulation matched at every tick across all three camera paths.");
+    puts("Story simulation matched at every tick across all three camera paths and without Old Man Jenkins.");
     return EXIT_SUCCESS;
 }

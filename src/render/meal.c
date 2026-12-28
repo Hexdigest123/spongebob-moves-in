@@ -97,7 +97,7 @@ static void icon(Texture2D tex, Vector2 center, float size, float angle, float a
 void draw_receiving(const Game *g, const Art *art, int who, Rectangle body)
 {
     GiftReaction reaction = g->receiving[who];
-    bool left = g->walkers[who].left, perfume = reaction.food == CAPSIZE;
+    bool left = resident_left(g,who), perfume = reaction.food == CAPSIZE;
     float side = left ? -1 : 1, z = zoom_scale(g->camera.zoom);
     float f = gift_frame(g,who);
     GiftProp prop = art->cast->gift[who];

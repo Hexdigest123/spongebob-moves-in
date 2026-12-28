@@ -39,13 +39,13 @@ endif()
 
 add_library(town_view src/render/projection.c src/render/town.c src/render/walk.c src/render/meal.c src/render/mood.c
     src/render/landscape.c src/render/boardwalk.c src/render/destination_land.c src/render/sprites.c src/render/jellies.c src/render/jelly_art.c
-    src/render/lighting.c src/render/shadows.c src/render/party.c src/render/encounters.c src/render/signage.c
+    src/render/lighting.c src/render/shadows.c src/render/party.c src/render/encounters.c src/render/jenkins.c src/render/signage.c
     src/render/routines.c src/render/rig_data.c src/render/rig_mood.c src/render/actors.c src/render/school.c
     src/render/fur.c src/render/companions.c src/render/gary.c src/render/life_ring.c
     src/render/hunt.c src/render/net.c src/render/bubble_ride.c src/render/civilian.c src/render/homes.c
     src/render/rides.c src/render/rides_state.c src/render/outfit_art.c src/render/winter.c)
 target_link_libraries(town_view PUBLIC town_core PkgConfig::RAYLIB)
-add_library(town_play src/editor.c src/story.c src/clearing.c src/clear_brush.c src/ui/clearing.c src/ui/cake.c src/ui/menus.c src/ui/widgets.c
+add_library(town_play src/editor.c src/story.c src/street.c src/clearing.c src/clear_brush.c src/ui/clearing.c src/ui/cake.c src/ui/menus.c src/ui/widgets.c
     src/ui/production.c src/ui/story.c src/ui/title.c src/ui/pickups.c
     src/ui/tasks.c src/ui/neighborhood.c src/ui/wishes.c src/ui/level.c src/ui/fishing.c
     src/ui/work.c src/ui/fields.c src/ui/decor.c src/ui/activities.c src/destination.c src/ui/destination.c
@@ -143,7 +143,7 @@ foreach(sprite daves-house meal-faces neighbor-meals moods net-store wanted-post
                frank-house-rear martha-house-rear tommy-house-rear bill-house-rear
                officer-sage officer-sage-portrait officer-coral officer-coral-portrait
                kelpshake kelpshake-rear kelp-shake ticki-sign ticki-shore music-grove tikis ticki-canoe ticki-paddler
-               bottle-shooter)
+               bottle-shooter jenkins-boat)
     town_asset("assets/desktop/${sprite}.png")
 endforeach()
 foreach(i RANGE 0 9)
@@ -154,6 +154,7 @@ foreach(actor krabs spongebob dave patrick squidward sandy judy harry plankton l
               krabs-outfits spongebob-outfits patrick-outfits squidward-outfits)
     town_asset("assets/desktop/rigs/${actor}.rig")
 endforeach()
+town_asset("assets/desktop/rigs/jenkins.rig")
 foreach(sound stadium-rave.ogg ticki.ogg clarinet.wav krabs-money.wav)
     town_asset("assets/desktop/${sound}")
 endforeach()
@@ -173,7 +174,7 @@ if(BUILD_TESTING)
         add_executable(package-profile packaging/windows/profile.c)
         target_link_libraries(package-profile PRIVATE town_core)
     endif()
-    foreach(test core catalog projection picking editor production day day_save story walk streets visits traffic
+    foreach(test core catalog projection picking editor production day day_save story walk streets visits traffic jenkins
                  mood jellies level fishing fish_walk fishing_story jelly_food lighting
                  commute work fields encounters juice quests decor activities destinations rig_data discovery
                  preferences dialogue cinema plankton selling pantry drumming larry films school chum workshop market
@@ -190,7 +191,7 @@ if(BUILD_TESTING)
         add_executable(${test}_test tests/${test}_test.c)
         if(test MATCHES "^(save_race|housing|house_walk|house_save|civilian_save|civilian_wishes|expansion|demand|branches|branch_jobs|branch_save|shake_branch_save|counter_save|counter_mapping|pennants|festival|festival_save|outfits|prizes|season|season_debt|season_keys|season_frame)$")
             target_link_libraries(${test}_test PRIVATE town_core)
-        elseif(test MATCHES "^(households|newcomers|house_land|house_render|civilian_meal|city_menu|branch_render|boardwalk|season_walk)$")
+        elseif(test MATCHES "^(households|newcomers|house_land|house_render|civilian_meal|city_menu|branch_render|boardwalk|season_walk|jenkins)$")
             target_link_libraries(${test}_test PRIVATE town_play)
         elseif(test MATCHES "^(core|catalog|production|day|day_save|streets|level|fishing|quests|destinations|preferences|selling|workshop|market|orchard|drinks|elapsed|police|kelp|ticki|leash|daily|pearl|allowance|gene|critic|manray|progression|save_recovery|save_capacity|city|terrain|city_route|city_stroke|signed_day|outer_save)$")
             target_link_libraries(${test}_test PRIVATE town_core)

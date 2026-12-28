@@ -162,7 +162,7 @@ void walk_reset(Game *g)
                             (beach_busy(&g->day,i) && g->day.beach.travel != BEACH_APPROACH),
             .random = (g->walk_seed ^ (0x7f4a7c15u + i * 0x9e3779b9u)) | 1u, .breath = i * 2.f
         };
-        if (g->day.outing.inside & (1<<i)) {
+        if (g->day.outing.inside & resident_bit(i)) {
             enter_venue(g,i,outing_defs[g->day.outing.kind].lot+1);
         } else if (museum_trip(&g->day,i)) {
             enter_venue(g,i,MUSEUM_LOT+1);
@@ -185,6 +185,7 @@ void walk_reset(Game *g)
     for (int i = 0; i < RESIDENT_COUNT; ++i)
         if (g->walkers[i].lagoon_guest && day_built(&g->day,LAGOON_LOT)) stage_lagoon(g,i);
     gary_reset(g);
+    jenkins_reset(g);
 }
 
 // Reserve the untravelled part of each hop, even if a meal freezes it.
@@ -1406,6 +1407,7 @@ static void cancel_retreat(Game *g)
 // pedestrian. Retain the current hop unless the new building covers it.
 void walk_layout_changed(Game *g, int changed_kind)
 {
+    jenkins_layout_changed(g);
     g->encounters.snag = false;
     if (g->encounters.retreat) {
         cancel_retreat(g);
@@ -2059,7 +2061,7 @@ static bool beach_free(const Game *g, int who)
     // Leave ready pickups and their participants in town until collection.
     if (!stroll_free(g,who) || encounter_holds(g,who) || (who == KRABS && g->coin.left) ||
         day_job(d,who).phase != WORK_IDLE || day_trip(d,who) >= 0 ||
-        (d->school.members & (1<<who)) || (who < MOMENT_BONUS_SHIFT && (d->moments & (1<<who))) ||
+        (d->school.members & resident_bit(who)) || (who < MOMENT_BONUS_SHIFT && (d->moments & (1<<who))) ||
         (who == SPONGEBOB && (d->leash.kind || d->work[SANDY].phase == WORK_SPAR_READY)) ||
         (who == PLANKTON && d->lab_ticks) || (who == LARRY && d->beach.kind) ||
         (who == SANDY && d->beach.kind == CONTEST) ||
@@ -2305,17 +2307,23 @@ static void cancel_outing(Game *g)
     g->dirty = true;
 }
 
+bool walk_held(const Game *g)
+{
+    if (g->tool != BROWSE && g->tool != ROADS) return true;
+    return g->panel != NO_PANEL && g->panel != WORK_PANEL &&
+           g->panel != PRODUCTION_PANEL && g->panel != PLANT_PANEL && g->panel != UPGRADE_PANEL &&
+           g->panel != COUNTER_PANEL && g->panel != COUNTER_EDIT_PANEL &&
+           g->panel != SCHOOL_PANEL && g->panel != WORKSHOP_PANEL && g->panel != POLICE_PANEL &&
+           g->panel != DESTINATION_PANEL && g->panel != LEASH_PANEL && g->panel != OUTING_PANEL &&
+           g->panel != MUSEUM_PANEL && g->panel != COOKOFF_PANEL && g->panel != ALLOWANCE_PANEL &&
+           g->panel != CINEMA_PANEL && g->panel != JAIL_PANEL &&
+           g->panel != WARDROBE_PANEL && g->panel != SEASON_PANEL;
+}
+
 void walk_step(Game *g, int ticks)
 {
     if (ticks <= 0) return;
-    bool held = (g->tool != BROWSE && g->tool != ROADS) || (g->panel != NO_PANEL && g->panel != WORK_PANEL &&
-                g->panel != PRODUCTION_PANEL && g->panel != PLANT_PANEL && g->panel != UPGRADE_PANEL &&
-                g->panel != COUNTER_PANEL && g->panel != COUNTER_EDIT_PANEL &&
-                g->panel != SCHOOL_PANEL && g->panel != WORKSHOP_PANEL && g->panel != POLICE_PANEL &&
-                g->panel != DESTINATION_PANEL && g->panel != LEASH_PANEL && g->panel != OUTING_PANEL &&
-                g->panel != MUSEUM_PANEL && g->panel != COOKOFF_PANEL && g->panel != ALLOWANCE_PANEL &&
-                g->panel != CINEMA_PANEL && g->panel != JAIL_PANEL &&
-                g->panel != WARDROBE_PANEL && g->panel != SEASON_PANEL);
+    bool held = walk_held(g);
     for (int tick = 0; tick < ticks; ++tick) {
         if (g->lagoon_walker && !beach_free(g,g->lagoon_walker-1)) g->lagoon_walker = 0;
         if (g->day.lagoon.phase == LAGOON_RETURN)
@@ -2404,7 +2412,7 @@ void walk_step(Game *g, int ticks)
                 if (w->venue != MUSEUM_LOT+1) enter_venue(g,i,MUSEUM_LOT+1);
                 continue;
             }
-            if (g->day.outing.inside & (1<<i)) {
+            if (g->day.outing.inside & resident_bit(i)) {
                 if (!w->at_work) enter_venue(g,i,outing_defs[g->day.outing.kind].lot+1);
                 continue;
             }

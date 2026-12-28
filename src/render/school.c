@@ -408,7 +408,7 @@ void draw_school_trip(const Game *g, const Art *art)
         float z = zoom_scale(g->camera.zoom);
         int row = 0;
         for (int who = 0; who < RESIDENT_COUNT; ++who) {
-            if (!(job.members & (1<<who))) continue;
+            if (!(job.members & resident_bit(who))) continue;
             float step = arriving*count - row++;
             if (step <= 0 || step >= 1.8f) continue;
             float distance = side*step*1.2f;
@@ -426,7 +426,7 @@ void draw_school_trip(const Game *g, const Art *art)
     float z = zoom_scale(g->camera.zoom), t = seconds(g);
     int row = 0;
     for (int who = 0; who < RESIDENT_COUNT; ++who) {
-        if (!(job.members & (1<<who))) continue;
+        if (!(job.members & resident_bit(who))) continue;
         float x = point.x + (row-(count-1)*.5f)*(49+65*arriving)*z;
         float y = point.y + (44+63*arriving-3*fabsf(sinf(t*(arriving ? 10 : 3)+row)))*z;
         float h = pupil_height(who)*z;

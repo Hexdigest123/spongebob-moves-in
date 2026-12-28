@@ -802,10 +802,10 @@ static float snag_lift(float f)
 Rectangle resident_box(const Game *g, int who)
 {
     float z = zoom_scale(g->camera.zoom);
-    Vector2 pos = g->walkers[who].position;
+    Vector2 pos = resident_position(g,who), step_back = resident_gait(g,who).step;
     float lag = 1-(float)g->clock.remainder;
-    pos.x -= g->gait[who].step.x*lag;
-    pos.y -= g->gait[who].step.y*lag;
+    pos.x -= step_back.x*lag;
+    pos.y -= step_back.y*lag;
     if (encounter_annoyed(g,who) && g->encounters.at_home) {
         Cell c = g->day.lots[SQUIDWARD_LOT];
         int facing = day_lot_facing(&g->day,SQUIDWARD_LOT);
@@ -1099,15 +1099,15 @@ static void foreman(const Game *g, const Art *art)
     draw_stan(art,box,g->winter.left,fade(WHITE,solid));
 }
 
-// Those who walk the street and aren't residents.
-enum { GARY = RESIDENT_COUNT, STAN, WALKERS };
+// Each visitor and each slice of the boat has its own place in the depth sort.
+enum { GARY = RESIDENT_COUNT, STAN, BOAT_SLOT, STREET_SLOTS = BOAT_SLOT+JENKINS_STRIPS };
 
-static void residents(const Game *game, const Art *art, float depth, bool drawn[WALKERS])
+static void residents(const Game *game, const Art *art, float depth, bool drawn[STREET_SLOTS])
 {
     if (game->mode != STORY) return;
     // Two pedestrians passing on different sides of a street can both
     // fall between the same buildings. Paint the more distant one first.
-    for (int pass = 0; pass < WALKERS; ++pass) {
+    for (int pass = 0; pass < STREET_SLOTS; ++pass) {
         int who = -1;
         float nearest = INFINITY;
         for (int i = 0; i < RESIDENT_COUNT; ++i) {
@@ -1115,7 +1115,7 @@ static void residents(const Game *game, const Art *art, float depth, bool drawn[
                 game->walkers[i].sign_wait || (day_away(&game->day,i) && !heading_home(game,i))) continue;
             bool bubble = depth == FLT_MAX && game->encounters.kind == GIANT_BUBBLE && encounter_holds(game,i);
             if (isfinite(depth) && !bubble && (!resident_outside(game,i) || resident_foreground(game,i))) continue;
-            Vector2 pos = game->walkers[i].position;
+            Vector2 pos = resident_position(game,i);
             if (pos.x+pos.y < nearest) {
                 nearest = pos.x+pos.y;
                 who = i;
@@ -1124,8 +1124,18 @@ static void residents(const Game *game, const Art *art, float depth, bool drawn[
         const Winter *event = &game->winter;
         bool stan = !drawn[STAN] && event->visitor && event->position.x+event->position.y <= nearest;
         if (stan) nearest = event->position.x+event->position.y;
-        if (!drawn[GARY] && game->gary.visible && !game->gary.transfer &&
-            game->gary.position.x+game->gary.position.y <= nearest) {
+        // The last slice is the farthest one.
+        int slice = JENKINS_STRIPS-1;
+        while (slice >= 0 && drawn[BOAT_SLOT+slice]) --slice;
+        bool snail_waits = !drawn[GARY] && game->gary.visible && !game->gary.transfer;
+        float ahead = snail_waits ? fminf(nearest,game->gary.position.x+game->gary.position.y) : nearest;
+        if (slice >= 0 && jenkins_visible(game) && jenkins_depth(game,slice) <= 2*(double)ahead) {
+            if (depth_screen(game->camera,jenkins_depth(game,slice)) > depth) break;
+            drawn[BOAT_SLOT+slice] = true;
+            draw_jenkins(game,art,slice,false);
+            continue;
+        }
+        if (snail_waits && game->gary.position.x+game->gary.position.y <= nearest) {
             Rectangle box = gary_box(game);
             if (box.y+box.height > depth) break;
             drawn[GARY] = true;
@@ -1475,6 +1485,8 @@ void draw_light_blockers(const Game *g, const Art *art, Rectangle box, int index
         if (stan.y+stan.height > base) draw_stan_layer(art,stan,g->winter.left,WHITE);
     }
     mask_performers(g,art,base);
+    for (int i = JENKINS_STRIPS; jenkins_visible(g) && i-- > 0;)
+        if (depth_screen(g->camera,jenkins_depth(g,i)) > base) draw_jenkins(g,art,i,true);
     // Lighting changes color only; the depth cutout needs just the alpha.
     Vector2 sign;
     if (quiet_sign_base(g,&sign) && sign.y > base) draw_quiet_sign(g,art,NULL,sign);
@@ -1605,7 +1617,7 @@ void draw_town(const Game *game, const Art *art)
             draw_facing(art->rock_sand,town->flipped[index] & 1,base,fade(WHITE,.65f));
     }
 
-    bool drawn[WALKERS] = {false};
+    bool drawn[STREET_SLOTS] = {false};
     Vector2 sign;
     bool sign_pending = quiet_sign_base(game,&sign);
     const Strip strip = boardwalk_state(game);
@@ -1720,6 +1732,7 @@ void draw_town(const Game *game, const Art *art)
     residents(game, art, INFINITY, drawn);
     if (game->day.work[SANDY].phase == WORK_SPAR) draw_sparring(game,art);
     draw_encounter_props(game,art);
+    draw_jenkins_puffs(game,art);
     // Follow and Find keep one target above even a dense block of towers.
     for (; next < homes.count; ++next)
         if (on_screen(homes.items[next].box,24)) draw_home_sprite(game,art,homes.items[next],false);
@@ -1842,7 +1855,8 @@ static bool walker_in_front(const Game *g, Vector2 point, float base)
     return false;
 }
 
-static CityId pick_address(const Game *g, const Art *art, Vector2 point, int64_t lot, bool *fish)
+// Find the first visible City sprite before comparing against Story walkers.
+static HomeSprite pick_sprite(const Game *g, const Art *art, Vector2 point, int64_t lot)
 {
     // Include the sign overhang at minimum zoom and the bubble above the roof.
     Rectangle area = {point.x-68,point.y-68,136,140};
@@ -1853,12 +1867,31 @@ static CityId pick_address(const Game *g, const Art *art, Vector2 point, int64_t
         HomeSprite s = near.items[i-1];
         if (rent_hit(g,near,s,point) || (s.foreground && home_sprite_hit(g,art,s,point))) {
             hit = s;
+            hit.foreground = true;
             break;
         }
         if (home_sprite_id(hit) || before_lot(s,lot) || !home_sprite_hit(g,art,s,point)) continue;
-        if (!walker_in_front(g,point,depth_screen(g->camera,s.depth))) hit = s;
+        hit = s;
     }
     free_home_view(near);
+    return hit;
+}
+
+bool walker_visible(const Game *g, const Art *art, Vector2 point, float line)
+{
+    int64_t lot;
+    pick_lot(g,art,point,&lot);
+    if (line <= depth_screen(g->camera,lot)) return false;
+    if (!has_city_sprites(g)) return true;
+    HomeSprite hit = pick_sprite(g,art,point,lot);
+    return !home_sprite_id(hit) || (!hit.foreground && line > depth_screen(g->camera,hit.depth));
+}
+
+static CityId pick_address(const Game *g, const Art *art, Vector2 point, int64_t lot, bool *fish)
+{
+    HomeSprite hit = pick_sprite(g,art,point,lot);
+    if (home_sprite_id(hit) && !hit.foreground && walker_in_front(g,point,depth_screen(g->camera,hit.depth)))
+        return 0;
     if (fish) *fish = hit.fish;
     return home_sprite_id(hit);
 }

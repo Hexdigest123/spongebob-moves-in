@@ -9,6 +9,8 @@
 typedef enum { KRABS, SPONGEBOB, DAVE, PATRICK, SQUIDWARD, SANDY, JUDY, HARRY, PLANKTON, LARRY,
                PUFF, BOT_RED, BOT_GREEN, BOT_BLUE, OFFICER_TALL, OFFICER_SHORT, NEPTUNE, PEARL,
                GENE, MAN_RAY, FRANK, MARTHA, TOMMY, BILL, SQUILLIAM, RESIDENT_COUNT } Resident;
+static inline uint64_t resident_bit(int who) { return UINT64_C(1) << who; }
+_Static_assert(RESIDENT_COUNT <= 64, "Extend the resident masks");
 static inline bool is_bot(int who) { return who >= BOT_RED && who <= BOT_BLUE; }
 static inline bool is_officer(int who) { return who == OFFICER_TALL || who == OFFICER_SHORT; }
 static inline bool is_household(int who) { return who >= FRANK && who <= TOMMY; }
@@ -653,7 +655,7 @@ bool unit_accepts_food(int unit_id, int food); // catalog/units.tsv ID, not Resi
 bool day_hungry(const FirstDay *day, int who);
 bool day_timed_wish(const FirstDay *day, int who);
 int day_wish_wait_limit(const FirstDay *day, int foods); // maximum ticks for a saved menu
-unsigned day_wish_step(FirstDay *day, int ticks); // bit per refreshed resident
+uint64_t day_wish_step(FirstDay *day, int ticks); // bit per refreshed resident
 Payout day_offer(const FirstDay *day, int who);
 int meal_coins(int food);
 int meal_fullness(int food); // Production ticks before the 1–3 second wish delay.
