@@ -2270,14 +2270,18 @@ on the way to a ride or aboard one.
 `walk_and_ride` advances each live tick after the walk, starting with the
 boarding tick, even in a frame that spans the doorway. Time away still
 uses the saved speed in `catch_up` without advancing the approach.
-Boarding clears both approach counters before another outing. If a
-decoration seals the doorstep during a visit or the exit animation,
-`ride_exit` uses `city_route_probe` in `src/core/city_route.c` to find a
-nearby landing with a walk back to the resident's door. A failed search
-rules out the entire pocket. If home is sealed too, prefer the most room
-to walk, keeping the protected step as a last resort. `sealed_exit` in
-`tests/rides_test.c` follows Mr. Krabs onto the next ride live and after
-reload. Ordinary home and job doorways use `exit_cell`.
+Boarding clears both approach counters before another outing. On departure
+or a layout edit during the exit, `ride_exit` considers clear cells within
+three tiles of the step on each axis. `city_route_landing` in
+`src/core/city_route.{c,h}` prefers the largest connected area, then
+access to a home entrance. Break ties by normal spacing before shoulder
+clearance, then squared distance, row and column. Keep the protected step
+if there are no clear choices. One flood shares visited cells across all
+choices and stops when the only unfinished area is already largest.
+`landing_areas` in `tests/city_route_test.c` checks split entrances and
+distant ties. `sealed_exit` in `tests/rides_test.c` covers an isolated
+restaurant entrance, a trapped gate and the next ride live and after
+reload, as well as a wheel alone. Ordinary home and job doorways use `exit_cell`.
 The visitor can change outfits on the way or aboard. `pose_rider` paints
 the current skin and its attached parts in `WHEEL_RIDER` after Pearl's
 second cell. The ride panel and timers use the current portrait. The same

@@ -1081,6 +1081,48 @@ static void enclosure(Enclosure layout, bool fast, bool reload)
     CHECK(state(first).phase == RIDE_OPEN && !city_ride_claim(city,next,NULL));
 }
 
+// Facing 3 puts the restaurant's north door in two disconnected streets.
+// With the gate open, only the isolated square is a valid entrance.
+static void beside_restaurant(bool open_gate, int facing, bool fast, bool reload, bool both)
+{
+    neighborhood();
+    finish_pier();
+    CityId wheel = stand(FERRIS_WHEEL,19,6,0);
+    CityId coaster = both ? stand(ROLLERCOASTER,12,0,0) : 0;
+    game.fast = day->saved_fast = fast;
+    day->saved_at = 1000000;
+    game.walk_seed = 381;
+    story_neighbors(&game);
+    CHECK(city_check_story(city,town,(Object){KRUSTY_KRAB,40,13},0,facing) == PLACE_OK);
+    CHECK(day_move_facing(day,town,0,(Cell){40,13},facing) && story_layout_changed(&game,KRUSTY_KRAB));
+    if (open_gate) {
+        lamp_at(40,12);
+        lamp_at(41,11);
+        lamp_at(44,12);
+    }
+    take_ride(wheel);
+    if (!open_gate) lamp_at(44,10);
+    if (reload) {
+        roundtrip('h');
+        restart();
+        story_neighbors(&game);
+        game.fast = day->saved_fast;
+    }
+    CHECK(state(wheel).ticks == RIDE_TICKS-(fast ? 20 : 1));
+    street_ticks(RIDE_TICKS/(fast ? 20 : 1)-1+DOOR_TICKS);
+    Walker *w = game.walkers+KRABS;
+    CHECK(resident_available(&game,KRABS) && !w->teleport && state(wheel).phase == RIDE_PAYS);
+    // This point on the open pier is reachable even in a one-ride town.
+    CityRoute route = city_route_cell(city,w->cell,(Cell){44,9});
+    CHECK(route.status == CITY_ROUTE_ENTRANCE);
+    city_route_free(&route);
+    CHECK(city_ride_claim(city,wheel,NULL) && !city_ride_claim(city,wheel,NULL));
+    if (both) {
+        CHECK(linked(gate(wheel),coaster) == open_gate && linked(w->cell,coaster));
+        take_ride(coaster);
+    }
+}
+
 static void sealed_exit(void)
 {
     for (int reload = 0; reload < 2; ++reload) {
@@ -1090,6 +1132,12 @@ static void sealed_exit(void)
         for (int fast = 0; fast < 2; ++fast) {
             enclosure(PAIR,fast,reload);
             enclosure(LONG_LANE,fast,reload);
+            for (int facing = 3; facing >= 1; facing -= 2) {
+                beside_restaurant(true,facing,fast,reload,true);
+                beside_restaurant(false,facing,fast,reload,true);
+            }
+            beside_restaurant(true,3,fast,reload,false);
+            beside_restaurant(false,3,fast,reload,false);
         }
     }
 

@@ -1534,32 +1534,13 @@ void walk_layout_changed(Game *g, int changed_kind)
     gary_layout_changed(g);
 }
 
-enum { EXIT_RADIUS = 3, EXIT_SIDE = 2*EXIT_RADIUS+1 };
-typedef struct { Cell cell; int cost; } Landing;
-typedef struct {
-    Landing choices[EXIT_SIDE*EXIT_SIDE];
-    int count;
-    size_t area;
-} RideLandings;
-
-// A failed route has explored the whole connected area. Don't try another
-// landing in the same enclosure, even if it has several walkable neighbors.
-static void enclosed(const CitySearch *visited, size_t count, void *context)
-{
-    RideLandings *spots = context;
-    spots->area = count;
-    for (int i = 0; i < spots->count; ++i)
-        if (city_route_visited(visited,spots->choices[i].cell)) spots->choices[i].cost = INT_MAX;
-}
-
-// Keep the nearest clear landing with a walk back to the resident's door.
-// If the door itself is sealed, prefer the most room to walk. The protected
-// step is still the fallback when every nearby landing is taken.
+// One home entrance can face several disconnected streets. Choose the most
+// room to walk, keeping local spacing and distance as ties within each street.
 static Cell ride_exit(const Game *g, int who, Cell step)
 {
-    Object house = destination(g,who).house;
-    CityId home = city_at(g->city,(Cell){house.x,house.y});
-    RideLandings spots = {0};
+    enum { EXIT_RADIUS = 3, EXIT_SIDE = 2*EXIT_RADIUS+1 };
+    Cell choices[EXIT_SIDE*EXIT_SIDE];
+    int costs[EXIT_SIDE*EXIT_SIDE], count = 0;
     for (int y = -EXIT_RADIUS; y <= EXIT_RADIUS; ++y)
         for (int x = -EXIT_RADIUS; x <= EXIT_RADIUS; ++x) {
             int64_t u = (int64_t)step.x+x, v = (int64_t)step.y+y;
@@ -1573,27 +1554,20 @@ static Cell ride_exit(const Game *g, int who, Cell step)
                 if (blocker(g,who,c,c,true) >= 0) continue;
                 cost += 2*EXIT_RADIUS*EXIT_RADIUS+1;
             }
-            spots.choices[spots.count++] = (Landing){c,cost};
+            // Stable ties retain the original row, then column order.
+            int i = count++;
+            while (i && cost < costs[i-1]) {
+                costs[i] = costs[i-1];
+                choices[i] = choices[i-1];
+                --i;
+            }
+            costs[i] = cost;
+            choices[i] = c;
         }
-    Cell result = step;
-    size_t best = 0;
-    for (;;) {
-        int next = -1;
-        for (int i = 0; i < spots.count; ++i)
-            if (spots.choices[i].cost < (next < 0 ? INT_MAX : spots.choices[next].cost)) next = i;
-        if (next < 0) return result;
-        Cell c = spots.choices[next].cell;
-        spots.choices[next].cost = INT_MAX;
-        spots.area = 1;
-        CityRoute route = city_route_probe(g->city,c,home,enclosed,&spots);
-        bool connected = route.status == CITY_ROUTE_ENTRANCE;
-        city_route_free(&route);
-        if (connected) return c;
-        if (spots.area > best) {
-            best = spots.area;
-            result = c;
-        }
-    }
+    if (!count) return step;
+    Object house = destination(g,who).house;
+    CityId home = house.kind < 0 ? 0 : city_at(g->city,(Cell){house.x,house.y});
+    return choices[city_route_landing(g->city,home,choices,count)];
 }
 
 static void start_exit(Game *g, int who)
