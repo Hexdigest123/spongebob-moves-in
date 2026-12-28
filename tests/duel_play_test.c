@@ -770,6 +770,100 @@ static void ordinary_queue(bool fast)
     CHECK(w->remaining == 2 && !w->elapsed && !memcmp(route,w->route,sizeof route));
 }
 
+// Seed 2230: leave two rewards unclaimed so Dave strolls past the show.
+// Reload the same Story image before each pair of job starts.
+static size_t pending_rewards(uint8_t *bytes)
+{
+    open_town();
+    day->kitchen.xp = 1900;
+    CHECK(day_build(day,&game.town,(Object){NET_STORE,12,5}) && story_layout_changed(&game,NET_STORE));
+    CHECK(day_work_start(day,KRABS) && day_work_start(day,DAVE));
+    for (int t = 0; day->work[KRABS].phase != WORK_READY || day->work[DAVE].phase != WORK_READY; ++t) {
+        CHECK(t < 13000);
+        live(1);
+    }
+    for (int t = 0; day->visits[SPONGEBOB]; ++t) {
+        CHECK(t < 3000);
+        live(1);
+    }
+    live(SIM_HZ);
+    return day_encode(day,bytes);
+}
+
+static void overlapping_jobs(const uint8_t *bytes, size_t size, bool fast, int delay)
+{
+    city_free(game.city);
+    game_init(&game);
+    CHECK(size && day_decode(day,bytes,size));
+    game.city = city_import(day,11);
+    CHECK(game.city && city_attach(game.city,day) && day_town(day,&game.town));
+    game.mode = STORY;
+    game.fast = fast;
+    game.walk_seed = 2230*7919;
+    story_neighbors(&game);
+    story_camera(&game.camera);
+    city_wishes_init(game.city);
+    live(1400);
+    send();
+    for (int t = 0; t < 40*SIM_HZ && day->duel.phase == WORK_GOING; ++t) live(1);
+    CHECK(day->duel.phase == WORK_OUTSIDE);
+    live(180);
+    act(ACT_WORK_PANEL,SPONGEBOB);
+    press(ACT_WORK_START);
+    live(delay);
+    CHECK(day->work[SPONGEBOB].phase == WORK_GOING && !crowd());
+    act(ACT_WORK_PANEL,PATRICK);
+    press(ACT_WORK_START);
+    CHECK(day->work[PATRICK].phase == WORK_GOING);
+
+    // At 527 the long detour cost SpongeBob his job. At 528 Patrick lost his.
+    bool danced = false, lifted = false;
+    for (int t = 0; !danced || !lifted || game.duel.plan; ++t) {
+        CHECK(t < 3000);
+        live(1);
+        CHECK(day->work[SPONGEBOB].phase != WORK_IDLE);
+        CHECK(day->work[PATRICK].phase != WORK_IDLE);
+        if (day->work[SPONGEBOB].phase == WORK_INSIDE && game.walkers[SPONGEBOB].at_work) danced = true;
+        if (day->work[PATRICK].phase == WORK_OUTSIDE && game.walkers[PATRICK].lifting) lifted = true;
+    }
+    CHECK(day->duel.phase == WORK_READY && day_valid(day));
+    CHECK(day->work[KRABS].phase == WORK_READY && day->work[DAVE].phase == WORK_READY);
+}
+
+// With two passing steps left Mr. Krabs still needs the detour.
+// Waiting here can cost Patrick his job when the Tower moves.
+static void earlier_pass(void)
+{
+    open_town();
+    game.walk_seed = 525*7919;
+    story_neighbors(&game);
+    live(1500);
+    send();
+    for (int t = 0; t < 40*SIM_HZ && day->duel.phase == WORK_GOING; ++t) live(1);
+    live(100);
+    CHECK(game.duel.tick == 100);
+    act(ACT_WORK_PANEL,KRABS);
+    press(ACT_WORK_START);
+    live(408);
+    CHECK(game.walkers[KRABS].passing == 2);
+    live(21);
+    act(ACT_WORK_PANEL,PATRICK);
+    press(ACT_WORK_START);
+    live(5);
+    act(ACT_WORK_PANEL,DAVE);
+    press(ACT_WORK_START);
+    live(5);
+    int tower = day_lot_index(day,SQUILLIAM_LOT);
+    CHECK(day_move_facing(day,&game.town,tower,(Cell){26,28},1) && story_layout_changed(&game,TOWER_HOME));
+    for (int t = 0; day->work[KRABS].phase == WORK_GOING || day->work[PATRICK].phase == WORK_GOING; ++t) {
+        CHECK(t < 3000);
+        live(1);
+    }
+    CHECK(day->work[KRABS].phase == WORK_INSIDE && game.walkers[KRABS].at_work);
+    CHECK(day->work[PATRICK].phase == WORK_OUTSIDE && game.walkers[PATRICK].lifting);
+    CHECK(day_working(day,DAVE) && day_valid(day));
+}
+
 static void moved_audience(bool fast)
 {
     crowded_tower(fast);
@@ -832,7 +926,12 @@ int main(void)
     overtaken();
     paused_listener();
     other_jobs();
+    earlier_pass();
+    uint8_t bytes[DAY_SAVE_BYTES];
+    size_t size = pending_rewards(bytes);
     for (int fast = 0; fast < 2; ++fast) {
+        overlapping_jobs(bytes,size,fast,527);
+        overlapping_jobs(bytes,size,fast,528);
         past_stage(fast);
         past_queue(fast,true);
         past_queue(fast,false);

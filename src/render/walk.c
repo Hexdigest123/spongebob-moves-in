@@ -2358,7 +2358,9 @@ static bool duel_detour(const Game *g, int who, int other, bool working)
         if (!walkable(g,c) || clearing(&g->day,c)) continue;
         int next = blocker(g,other,w->cell,c,false);
         if (next < 0) return false;
-        if (reserved_duelist(g,next) || ((g->encounters.crowd & (1u<<next)) && encounter_holds(g,next)))
+        // Keep the hop that rejoins the street when the mark only blocks the stroller.
+        if ((g->walkers[who].passing != 1 && reserved_duelist(g,next)) ||
+            ((g->encounters.crowd & (1u<<next)) && encounter_holds(g,next)))
             blocked_by_duel = true;
     }
     return blocked_by_duel;
