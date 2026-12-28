@@ -848,8 +848,7 @@ void activity_hud_avoiding(Ui *ui, const Rectangle *pickups, int count)
     // At level-up the payout moves to a second line. Leave room for it only
     // while it is visible; the map's production pickup grid stays fixed.
     bool second = g->level_ticks && g->message_time > 0 && g->message[0] && !cake_airborne(g);
-    layout.placed[layout.used++] = g->level_ticks ?
-        (Rectangle){212,view_bounds().y+109,847,second ? 123 : 58} :
+    layout.placed[layout.used++] = g->level_ticks ? level_notice_box(second) :
         (Rectangle){262,view_bounds().y+110,TOAST_TEXT+2*TOAST_PAD,52};
     if (season_running(d)) layout.placed[layout.used++] = season_button_box();
     reserve_stations(&layout,g);

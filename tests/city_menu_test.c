@@ -2,6 +2,7 @@
 #include "city_menu.h"
 #include "core/city_internal.h"
 #include "core/level.h"
+#include "core/outfits.h"
 #include "editor.h"
 #include "ui/widgets.h"
 
@@ -2102,7 +2103,52 @@ static void project_progression(void)
     game.city = NULL;
 }
 
-int main(void)
+static void draw_page(void)
+{
+    BeginDrawing();
+    ClearBackground(BLACK);
+    BeginMode2D((Camera2D){.zoom=view.scale});
+    menus(&game,&art,true);
+    EndMode2D();
+    EndDrawing();
+}
+
+// The header reads the column values only on the drawing pass.
+static int draw_wishes(void)
+{
+    SetTraceLogLevel(LOG_WARNING);
+    SetConfigFlags(FLAG_WINDOW_HIDDEN);
+    InitWindow(640,360,"Live wishes");
+    if (!IsWindowReady()) return 77;
+    CHECK(IsWindowState(FLAG_WINDOW_HIDDEN) && art_load(&art));
+    FirstDay *d = &game.day;
+    d->learned[0] = recipes[CROUTONS].did;
+    d->learned[1] = recipes[SEA_SIR_SALAD].did;
+    d->wishes[SPONGEBOB].food = game.city->homes[1].wish.food = BANANA_BREAD;
+    CHECK(outfit_earn(d,OUTFIT_ABRASIVE) && outfit_wear(d,SPONGEBOB,OUTFIT_ABRASIVE));
+    CHECK(day_special_wish(d,SPONGEBOB));
+    press(509,130,ACT_CITY_TAB);
+    CHECK(game.overview.tab == CITY_DEMAND && game.overview.dish == -1);
+    press(765,190,ACT_CITY_FILTER);
+    for (int stock = 1; stock <= 2; ++stock) {
+        d->kitchen.stock[BANANA_BREAD] = stock;
+        CityPage v;
+        city_menu_page(&game,&v);
+        CHECK(v.count == 2 && v.items[1] == BANANA_BREAD);
+        CHECK(v.demand.dish[BANANA_BREAD].spare == stock-1);
+        draw_page();
+        press(303,384,ACT_CITY_DISH);
+        city_menu_page(&game,&v);
+        CHECK(v.count == 1 && v.diners[0].address == 2 && v.demand.dish[BANANA_BREAD].make == (stock == 1));
+        draw_page();
+        press(232,625,ACT_CLOSE);
+    }
+    art_unload(&art);
+    CloseWindow();
+    return 0;
+}
+
+int main(int argc, char **argv)
 {
     view = viewport_fit(640,360);
     game_init(&game);
@@ -2137,6 +2183,11 @@ int main(void)
     FirstDay before = *d;
     press(1014,604,ACT_CITY);
     CHECK(game.panel == CITY_PANEL && game.overview.tab == CITY_GROWTH);
+    if (argc == 2 && !strcmp(argv[1],"--draw")) {
+        int result = draw_wishes();
+        city_free(city);
+        return result;
+    }
     press(783,623,ACT_CITY_PAGE);
     CHECK(game.overview.page == 1);
     press(1014,623,ACT_HOUSES);

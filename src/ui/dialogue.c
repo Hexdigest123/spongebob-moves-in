@@ -108,7 +108,8 @@ void ui_sentence(const Ui *ui, const char *text, Rectangle box, float size, Colo
     Font font = ui->art->body;
     char rows[SPEECH_ROWS][SPEECH_CHARS+1], even[SPEECH_ROWS][SPEECH_CHARS+1];
     int count = wrap(font,text,size,box.width,rows);
-    while ((!count || count > 3) && size > 8) count = wrap(font,text,size -= 1,box.width,rows);
+    while ((!count || count > 3 || count*size*1.08f > box.height) && size > 8)
+        count = wrap(font,text,size -= 1,box.width,rows);
     for (float width = box.width-12; width > box.width/2 && wrap(font,text,size,width,even) == count; width -= 12)
         memcpy(rows,even,sizeof rows);
     Vector2 p = {box.x+box.width/2,box.y+box.height/2-(count-1)*size*.54f};

@@ -898,6 +898,80 @@ static void serve(void)
     }
 }
 
+// Give the windowless banner checks a fixed-width body font.
+static void banner_font(void)
+{
+    static GlyphInfo glyphs[95];
+    static Rectangle recs[95];
+    for (int i = 0; i < 95; ++i) glyphs[i] = (GlyphInfo){.value=32+i,.advanceX=12};
+    art.body = (Font){.baseSize=28,.texture.id=1,.glyphCount=95,.glyphs=glyphs,.recs=recs};
+}
+
+// Task 12 takes SpongeBob to level 19 with all ten menu rows unlocked.
+static void menu_overlap(int width, bool announcement)
+{
+    dressed(true);
+    game.display_width = width;
+    game.display_height = width*9/16;
+    view = viewport_fit(width,game.display_height);
+    day->kitchen.coins = 250000;
+    day->fishing_seed = day->fishing_done = 1;
+    place(lot_kinds[FIELDS_LOT],14,10);
+    place(lot_kinds[SANDY_LOT],6,8);
+    place(lot_kinds[SCHOOL_LOT],25,9);
+    place(lot_kinds[PUFF_LOT],24,4);
+    place(lot_kinds[MUSEUM_LOT],14,26);
+    CHECK(day_welcome_neptune(day));
+    story_neighbors(&game);
+    live(30);
+    int job = job_row(12);
+    day->kitchen.xp = passport_xp(19)-1;
+    CHECK(day_outfit_job_start(day,job) && work_step(day,outfit_job_defs[job].ticks));
+    if (announcement) crave(SPONGEBOB);
+    story_outfits(&game);
+    look_at_place(JOB_WANDER,SPONGEBOB);
+    LevelProgress prev = level_progress(day);
+    choose(ACT_OUTFIT_JOB_CLAIM,job);
+    level_feedback(&game,prev);
+    live(1);
+    CHECK(game.level_ticks && game.level_bonus.coins == 1000 && line(SPONGEBOB) == announcement);
+    Rectangle cloud = meal_cloud_box(&game,SPONGEBOB);
+    Vector2 select = announcement ? (Vector2){640,551} : (Vector2){cloud.x+cloud.width/2,cloud.y+cloud.height/2};
+    static Game ready;
+    ready = game;
+    for (int last = 0; last <= 1; ++last) {
+        for (int pass = 0; pass < 6; ++pass) {
+            game = ready;
+            // A tap uses consecutive down/up frames; a click includes a held frame.
+            bool held = pass%2;
+            frame(select,PRESS);
+            CHECK(game.pressed_action.type == ACT_RESIDENT && game.pressed_action.value == SPONGEBOB);
+            if (held) frame(select,HOLD);
+            frame(select,RELEASE);
+            Rectangle box = game.activity_box;
+            CHECK(game.focus_hint && game.activity_open && box.height == 370);
+            game.pointer = pixel((Vector2){640,138});
+            CHECK(menus(&game,&art,false).type == ACT_BLOCK);
+            // The hint still intercepts input beside the menu, clear of its title.
+            game.pointer = pixel((Vector2){announcement ? 745 : 420,203});
+            CHECK(menus(&game,&art,false).type == ACT_BLOCK);
+            game.pointer = pixel((Vector2){box.x+box.width/2,box.y+17});
+            CHECK(menus(&game,&art,false).type == ACT_POPUP);
+            Vector2 row = {box.x+box.width/2,box.y+(last ? box.height-20 : 49)};
+            frame(row,PRESS);
+            CHECK(game.pressed_action.type == (last ? ACT_OUTFITS : ACT_FISH_PANEL));
+            CHECK(game.pressed_action.value == SPONGEBOB);
+            if (pass/2 == 1) game.message_time = .01f;
+            if (pass/2 == 2) game.level_ticks = 0;
+            if (held) frame(row,HOLD);
+            CHECK(!memcmp(&game.activity_box,&box,sizeof box) && game.activity_open);
+            frame(row,RELEASE);
+            CHECK(game.panel == (last ? WARDROBE_PANEL : FISH_PANEL) && !game.activity_open);
+            CHECK(!memcmp(day,&ready.day,sizeof *day));
+        }
+    }
+}
+
 // Level 19 pushes the meal payout down over a ready job. Keep both
 // lines inert, including when the message appears during the click.
 static void payout_overlap(int width, bool ordinary)
@@ -926,12 +1000,6 @@ static void payout_overlap(int width, bool ordinary)
     CHECK(day->wishes[who].served == 2 && game.level_ticks && game.message_time > 0);
     live(1);
     game.camera.center.y += 170/zoom_scale(game.camera.zoom);
-    // Give the windowless hit test a fixed-width body font.
-    GlyphInfo glyphs[95] = {0};
-    Rectangle recs[95] = {0};
-    for (int i = 0; i < 95; ++i) glyphs[i] = (GlyphInfo){.value=32+i,.advanceX=12};
-    Font saved = art.body;
-    art.body = (Font){.baseSize=28,.texture.id=1,.glyphCount=95,.glyphs=glyphs,.recs=recs};
     Vector2 at = {622,204}; // (311,102) at half size
     int coins = day->kitchen.coins, xp = day->kitchen.xp, zoom = game.camera.zoom;
     float time = game.message_time;
@@ -979,7 +1047,6 @@ static void payout_overlap(int width, bool ordinary)
         frame(at,RELEASE); // The moving bubble keeps a legitimate stationary click.
     } else choose(claim,row);
     CHECK(day_job(day,who).phase == WORK_IDLE && day->kitchen.coins == coins+(ordinary ? 11 : 65));
-    art.body = saved;
 }
 
 int main(void)
@@ -995,9 +1062,12 @@ int main(void)
     collect_indoors();
     wish_line();
     serve();
+    banner_font();
     for (int width = 640; width <= 1280; width *= 2) {
         payout_overlap(width,false);
         payout_overlap(width,true);
+        menu_overlap(width,false);
+        menu_overlap(width,true);
     }
     puts("Wardrobe passed.");
     return 0;

@@ -206,5 +206,6 @@ if(BUILD_TESTING)
     endforeach()
     set_tests_properties(save_race PROPERTIES TIMEOUT 60)
     # These open a hidden window. A runner without a display skips that part.
-    set_tests_properties(boardwalk_play boardwalk_render rides_render prizes_play prizes_render outfit_render winter_render season_play PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300)
+    add_test(NAME city_menu_render COMMAND "./city_menu_test${CMAKE_EXECUTABLE_SUFFIX}" --draw)
+    set_tests_properties(boardwalk_play boardwalk_render rides_render prizes_play prizes_render outfit_render city_menu_render winter_render season_play PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300)
 endif()

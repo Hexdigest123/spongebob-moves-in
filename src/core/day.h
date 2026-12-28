@@ -652,7 +652,8 @@ bool day_present(const FirstDay *day, int who);
 bool unit_accepts_food(int unit_id, int food); // catalog/units.tsv ID, not Resident
 bool day_hungry(const FirstDay *day, int who);
 bool day_timed_wish(const FirstDay *day, int who);
-int day_spare_servings(const FirstDay *day, int food); // After visible, queued and deferred Story orders.
+int day_story_servings(const FirstDay *day, int food); // Visible, queued and deferred, even when sold out.
+int day_spare_servings(const FirstDay *day, int food); // Stock left after Story orders.
 int day_wish_wait_limit(const FirstDay *day, int foods); // maximum ticks for a saved menu
 unsigned day_wish_step(FirstDay *day, int ticks); // bit per refreshed resident
 Payout day_offer(const FirstDay *day, int who);
