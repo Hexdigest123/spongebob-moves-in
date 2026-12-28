@@ -1450,15 +1450,25 @@ void walk_layout_changed(Game *g, int changed_kind)
         Walker *w = &g->walkers[i];
         if (w->lagoon_guest) continue;
         if (w->ride && w->phase != STROLL) {
-            // A ride stays put from the first step to the last minute, but
-            // not while its visitor is still coming back out.
             if (city_rider(g->city,i)) continue;
-            // An edit can close the gap between the last paid tick and
-            // the end of the fade. Stay near the old step if the ride moved.
-            w->cell = ride_exit(g,i,w->cell);
+            // An edit ends the fade. Before its first tick the visitor is
+            // still on the step; later, cell already holds a provisional landing.
+            if (w->phase == ENTER_HOUSE) {
+                w->ride_step = w->cell;
+                w->doorway = 0;
+            }
+            w->landing_ticks = DOOR_TICKS+1-w->doorway;
             w->ride = w->doorway = 0;
             w->phase = STROLL;
+        } else if (w->landing_ticks && (w->elapsed || !stroll_free(g,i) || day_trip(&g->day,i) >= 0))
+            w->landing_ticks = 0;
+        if (w->landing_ticks) {
+            // Keep the remaining exit time for further edits. A new job
+            // can still interrupt the pause immediately.
+            w->cell = ride_exit(g,i,w->ride_step);
             w->position = (Vector2){w->cell.x,w->cell.y};
+            w->rest = w->landing_ticks-1;
+            if (walkable(g,w->cell)) continue;
         }
         if (w->sign_wait) {
             if (changed_kind != GOO_SIGN) continue;
@@ -1575,7 +1585,10 @@ static void start_exit(Game *g, int who)
     Walker *w = &g->walkers[who];
     Vector2 from = entrance(g,who);
     w->at_work = false;
-    w->cell = w->ride ? ride_exit(g,who,w->cell) : exit_cell(g,who);
+    if (w->ride) {
+        w->ride_step = w->cell;
+        w->cell = ride_exit(g,who,w->ride_step);
+    } else w->cell = exit_cell(g,who);
     w->position = from;
     w->phase = EXIT_HOUSE;
     w->doorway = 0;
@@ -1649,6 +1662,7 @@ static void doorstep(Game *g, int who)
             g->celebration_left[who] = CELEBRATION_TICKS;
         }
         w->lifting = false;
+        if (w->ride) w->landing_ticks = 1;
         w->venue = w->ride = 0;
         w->phase = STROLL;
         w->rest = SIM_HZ/2;
@@ -2483,6 +2497,7 @@ void walk_step(Game *g, int ticks)
                 continue;
             }
             Walker *w = &g->walkers[i];
+            if (w->landing_ticks) --w->landing_ticks;
             if (w->build_site && w->build_site != g->day.builder) release_builder(w);
             if (!spar && partner(i)) {
                 w->spar_mark = (Cell){0};

@@ -36,6 +36,8 @@ typedef struct {
     int sign_wait; // Steps behind the board while waiting for the other contestant.
     int venue; // Alternate lot + 1 through the exit; -1 is the opening restaurant.
     int ride; // Glove World kind + 1: on the way there, aboard, or coming back out.
+    Cell ride_step; // The original departure step, even if the empty ride moves.
+    int landing_ticks; // Edits can still change this landing through the last exit tick.
     int outing_wait, outing_delay; // Total blocked time and current traffic delay.
     int groomed; // Walking ticks since Squilliam last stopped with his mirror.
     bool lifting; // Use the Rock's center through the last step of Patrick's exit.

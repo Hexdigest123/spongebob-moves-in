@@ -1123,9 +1123,87 @@ static void beside_restaurant(bool open_gate, int facing, bool fast, bool reload
     }
 }
 
+// The first landing is north of the wheel. The edit cuts it off from the
+// coaster. The way out to the south is in range of the step only.
+static void edit_at_exit(bool restaurant, int when, bool reload)
+{
+    neighborhood();
+    finish_pier();
+    int dy = reload ? (restaurant ? -10 : -11) : 0;
+    CityId wheel = stand(FERRIS_WHEEL,19+dy,6,0);
+    CityId coaster = stand(ROLLERCOASTER,(restaurant ? 11 : 12)+dy,3,0);
+    game.fast = day->saved_fast = true;
+    day->saved_at = 1000000;
+    game.walk_seed = 381;
+    story_neighbors(&game);
+    Cell shop = restaurant ? (Cell){40,14+dy} : (Cell){39,8+dy};
+    int facing = restaurant ? 3 : 0;
+    CHECK(city_check_story(city,town,(Object){KRUSTY_KRAB,shop.x,shop.y},0,facing) == PLACE_OK);
+    CHECK(day_move_facing(day,town,0,shop,facing) && story_layout_changed(&game,KRUSTY_KRAB));
+    if (restaurant) {
+        lamp_at(40,13+dy);
+        lamp_at(41,12+dy);
+        lamp_at(44,13+dy);
+        lamp_at(44,5+dy);
+    } else lamp_at(44,10+dy);
+    take_ride(wheel);
+    lamp_at(44,(restaurant ? 10 : 13)+dy);
+    if (reload) {
+        roundtrip('h');
+        restart();
+        story_neighbors(&game);
+    }
+    street_ticks(RIDE_TICKS/20-1+when);
+    Walker *w = game.walkers+KRABS;
+    CHECK(state(wheel).phase == RIDE_PAYS && !ride_busy(day,KRABS));
+    CHECK(resident_available(&game,KRABS) == (when == DOOR_TICKS));
+    if (when) CHECK(w->cell.y == 9+dy && linked(w->cell,coaster));
+    if (restaurant) {
+        CHECK(city_check_story(city,town,(Object){KRUSTY_KRAB,39,7+dy},0,2) == PLACE_OK);
+        CHECK(day_move_facing(day,town,0,(Cell){39,7+dy},2) && story_layout_changed(&game,KRUSTY_KRAB));
+    } else lamp_at(44,6+dy);
+    CHECK(!linked((Cell){44,9+dy},coaster) && linked(w->cell,coaster));
+    CHECK(w->cell.y >= 13+dy && w->cell.y <= 14+dy);
+    int coins = day->kitchen.coins, xp = day->kitchen.xp;
+    CHECK(city_ride_claim(city,wheel,NULL) && !city_ride_claim(city,wheel,NULL));
+    if (!restaurant && !when) {
+        // Opening and closing the same gap during the original fade must
+        // keep both sides of the step in range, even after collection.
+        street_ticks(7);
+        int lamp = town_at(town,footprints,(Cell){44,6+dy});
+        CHECK(day_remove_light(day,town,lamp) && story_layout_changed(&game,-1));
+        CHECK(w->cell.y == 9+dy && linked(w->cell,coaster));
+        street_ticks(7);
+        lamp_at(44,6+dy);
+        CHECK(w->cell.y >= 13+dy && linked(w->cell,coaster));
+        when = 14;
+    }
+    if (restaurant && reload) {
+        Cell step = gate(wheel);
+        CHECK(city_ride_move(city,town,wheel,deck(40,2),1) && story_layout_changed(&game,-1));
+        CHECK(abs(w->cell.x-step.x) <= 3 && abs(w->cell.y-step.y) <= 3);
+    }
+    street_ticks(DOOR_TICKS-when);
+    CHECK(resident_available(&game,KRABS) && !w->ride && !w->teleport);
+    if (!restaurant && when == DOOR_TICKS) {
+        // One tick later an ordinary edit must leave the pedestrian alone.
+        Cell landed = w->cell;
+        street_ticks(1);
+        int lamp = town_at(town,footprints,(Cell){44,6+dy});
+        CHECK(day_remove_light(day,town,lamp) && story_layout_changed(&game,-1));
+        CHECK(same_cell(landed,w->cell));
+        lamp_at(44,6+dy);
+    }
+    take_ride(coaster);
+    CHECK(day->kitchen.coins == coins+11 && day->kitchen.xp == xp+5);
+}
+
 static void sealed_exit(void)
 {
     for (int reload = 0; reload < 2; ++reload) {
+        edit_at_exit(true,5,reload);
+        edit_at_exit(false,DOOR_TICKS-1,reload);
+        edit_at_exit(false,reload ? DOOR_TICKS : 0,reload);
         enclosure(SINGLE,true,reload);
         enclosure(TWO_POCKETS,true,reload);
         enclosure(DURING_EXIT,true,reload);

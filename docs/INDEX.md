@@ -2263,7 +2263,7 @@ on the way to a ride or aboard one.
 | What to find | Path | Context |
 |---|---|---|
 | Rules | `src/core/{rides.h,rides.c,city_internal.h,city.c,housing.c,boardwalk.c,town.h}` | The City owns the rides. They have no catalog kind, so `city_get` and the Story know nothing about them. `city_ride_check` says why a spot is refused. When several reasons apply, off the boardwalk goes before for sale, then debris, then the doorstep. `city_ride_gate` keeps houses, shops and decorations off a doorstep. `ride_carries` lists who can't ride, so new residents may from the start. |
-| Visitors | `src/core/{day.h,work.c}`, `src/render/walk.c`, `src/platform/loop.c` | `FirstDay.riders` and `aboard` mirror the City's rides, so that every activity knows who is busy. They are rebuilt on load and never saved with the Story. `visit_ride` walks to the doorstep. After two seconds of waiting a visitor squeezes past people, and only gives up after 30 seconds without any way there. |
+| Visitors | `src/core/{day.h,work.c}`, `src/render/walk.{c,h}`, `src/platform/loop.c` | `FirstDay.riders` and `aboard` mirror the City's rides, so that every activity knows who is busy. They are rebuilt on load and never saved with the Story. `visit_ride` walks to the doorstep. After two seconds of waiting a visitor squeezes past people, and only gives up after 30 seconds without any way there. |
 | Shop, placement and panel | `src/{rides.c,editor.c,editor.h,game.h,story.c,platform/input.c}`, `src/ui/{rides.c,neighborhood.c,menus.c,activities.c,school.c,widgets.h}`, `src/render/{town.c,homes.c,homes.h}`, `packaging/controls.txt`, `docs/progression.html` | `placing_ride` tells a ride's preview from every other one. If the town already has that kind, it is being moved. Everything after the purchase goes by `RideKind`, because there is one of each. `ui_resident_busy` says why somebody has no time, here and in the school. |
 | Checks | `tests/{rides,rides_play}_test.c`, `CMakeLists.txt` | Rules: every spot on the pier, all pairs of phases after a reload, `BBCh` and damaged files. Play: buying, moving and whole visits by clicks and keys at four window shapes, what the screens say, and the game's own loop at 20x, with time away and restarts. Without a display CTest reports the second one as skipped. |
 
@@ -2272,7 +2272,12 @@ boarding tick, even in a frame that spans the doorway. Time away still
 uses the saved speed in `catch_up` without advancing the approach.
 Boarding clears both approach counters before another outing. On departure
 or a layout edit during the exit, `ride_exit` considers clear cells within
-three tiles of the step on each axis. `city_route_landing` in
+three tiles of the original step on each axis. `Walker.ride_step` keeps
+that center even when the ride moves or the player collects its pay.
+An edit ends the fade and frees the visitor for work. Until the last
+exit tick (15), an idle visitor waits on the landing so another edit can
+recheck the same window. `landing_ticks` expires on the next walking tick.
+Both fields live only in memory. `city_route_landing` in
 `src/core/city_route.{c,h}` prefers the largest connected area, then
 access to a home entrance. Break ties by normal spacing before shoulder
 clearance, then squared distance, row and column. Keep the protected step
@@ -2281,7 +2286,9 @@ choices and stops when the only unfinished area is already largest.
 `landing_areas` in `tests/city_route_test.c` checks split entrances and
 distant ties. `sealed_exit` in `tests/rides_test.c` covers an isolated
 restaurant entrance, a trapped gate and the next ride live and after
-reload, as well as a wheel alone. Ordinary home and job doorways use `exit_cell`.
+reload, as well as a wheel alone. `edit_at_exit` moves the restaurant,
+adds and returns lights, and moves the wheel after collection, including
+on the northern section. Ordinary home and job doorways use `exit_cell`.
 The visitor can change outfits on the way or aboard. `pose_rider` paints
 the current skin and its attached parts in `WHEEL_RIDER` after Pearl's
 second cell. The ride panel and timers use the current portrait. The same
