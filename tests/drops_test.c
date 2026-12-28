@@ -313,6 +313,166 @@ static void make(int item)
     reload();
 }
 
+// Choose a real roll in this town's current table, then collect through
+// Town finds. The complete save must match one extra unit of stock.
+static void pickup(int food)
+{
+    CHECK(offered(food) && !drop_count(d));
+    DropTable table = drop_table(d);
+    uint32_t roll = 0;
+    for (unsigned i = 1; i < 20000 && drop_roll(&table,roll) != food; ++i)
+        roll = i*(UINT32_MAX/20000);
+    CHECK(drop_roll(&table,roll) == food);
+    FirstDay expected = *d;
+    ++expected.kitchen.stock[food];
+    if (food == KELP_SHAKE) ++expected.supply.shakes;
+    CHECK(drop_offer(d,&game.town,NULL,(Cell){17,18},2000007,roll));
+    reload();
+    CHECK(d->drops[0].item == food);
+    editor_action(&game,(Action){ACT_FINDS,0});
+    CHECK(game.panel == FINDS_PANEL);
+    editor_action(&game,(Action){ACT_CLAIM_FIND,-2000007});
+    reload();
+    CHECK(!drop_count(d) && !drop_claim(d,NULL,2000007,NULL));
+    uint8_t before[DAY_SAVE_BYTES], after[DAY_SAVE_BYTES];
+    size_t n = day_encode(&expected,before);
+    CHECK(n && day_encode(d,after) == n && !memcmp(before,after,n));
+}
+
+static void toast_lesson(void)
+{
+    setup(false);
+    CHECK(day_quest_claim(d,BAKERY_FIRST,NULL));
+    CHECK(d->wishes[KRABS].food == BURGER && day_deliver(d,KRABS,0,NULL));
+    day_step(d,d->wishes[KRABS].wait);
+    CHECK(d->wishes[KRABS].food == TOAST && !balance(TOAST));
+    int xp = d->kitchen.xp, served = day_fulfilled(d);
+    pickup(TOAST);
+    CHECK(balance(TOAST) == 1 && d->kitchen.xp == xp && day_fulfilled(d) == served);
+    CHECK(!game.discovery_ticks && !day_recipe(d,CROUTONS) && !offered(CROUTONS));
+    CHECK(!bakery_goal_met(d,1) && !day_quest_claim(d,BAKERY_FIRST+1,NULL));
+
+    editor_action(&game,(Action){ACT_MEAL,TOAST});
+    CHECK(game.drag_food == TOAST);
+    story_drop(&game,KRABS);
+    CHECK(game.discovery_ticks && game.discovery == CROUTONS);
+    reload();
+    CHECK(!balance(TOAST) && day_fulfilled(d) == served+1 && d->wishes[KRABS].served == 2);
+    CHECK(day_recipe(d,CROUTONS) && offered(CROUTONS) && bakery_ready(d,1));
+    Payout paid;
+    CHECK(!day_deliver(d,KRABS,1,NULL) && day_quest_claim(d,BAKERY_FIRST+1,&paid));
+    CHECK(paid.coins == 25 && paid.xp == 15 && !paid.jelly);
+    reload();
+    CHECK(!day_quest_claim(d,BAKERY_FIRST+1,NULL));
+    pickup(CROUTONS);
+    CHECK(!d->croutons_made && !bakery_goal_met(d,2));
+    pickup(TOAST);
+    make(CROUTONS);
+    CHECK(d->croutons_made == 1 && balance(CROUTONS) == 9 && bakery_ready(d,2));
+    pickup(SALAD);
+    CHECK(day_deliver(d,SPONGEBOB,0,NULL));
+    day_step(d,d->wishes[SPONGEBOB].wait);
+    pickup(TOAST);
+    CHECK(!day_recipe(d,SEA_SIR_SALAD) && d->wishes[SPONGEBOB].food == TOAST);
+    CHECK(day_deliver(d,SPONGEBOB,1,NULL));
+    reload();
+    CHECK(day_recipe(d,SEA_SIR_SALAD) && bakery_goal_met(d,3) && !d->salads_made);
+}
+
+// Sell the only unit before replenishing, or sell one from mixed stock.
+// In either case both orders leave the very same save and lesson.
+static void toast_sale(bool mixed)
+{
+    uint8_t first[DAY_SAVE_BYTES], second[DAY_SAVE_BYTES];
+    size_t n = 0;
+    for (int street = 0; street <= 1; ++street) {
+        setup(false);
+        CHECK(day_deliver(d,KRABS,0,NULL));
+        day_step(d,d->wishes[KRABS].wait);
+        CHECK(d->wishes[KRABS].food == TOAST && !balance(TOAST));
+        for (int i = 0; i < 2; ++i) {
+            if (i == street) pickup(TOAST);
+            else make(TOAST);
+            CHECK(balance(TOAST) == 1+(mixed && i) && !day_recipe(d,CROUTONS));
+            if (i == mixed) {
+                CHECK(day_sell(d,TOAST,1));
+                reload();
+                if (!mixed) CHECK(!balance(TOAST) && !day_deliver(d,KRABS,1,NULL));
+            }
+        }
+        CHECK(balance(TOAST) == 1 && !day_recipe(d,CROUTONS));
+        if (!street) n = day_encode(d,first);
+        else CHECK(n && day_encode(d,second) == n && !memcmp(first,second,n));
+        CHECK(day_deliver(d,KRABS,1,NULL));
+        reload();
+        CHECK(day_recipe(d,CROUTONS) && !balance(TOAST) && !d->croutons_made);
+    }
+}
+
+static void two_wishes(void)
+{
+    setup(false);
+    place(ROCK_HOME);
+    place(HAMMOCK);
+    CHECK(day_quest_claim(d,6,NULL) && day_quest_claim(d,7,NULL));
+    int served = day_fulfilled(d);
+    for (int i = 0; i < 2; ++i) {
+        day_step(d,d->wishes[SQUIDWARD].wait);
+        int meal = d->wishes[SQUIDWARD].food;
+        CHECK(!balance(meal));
+        pickup(meal);
+        CHECK(quest_progress(d,8) == i && !day_quest_claim(d,8,NULL));
+        CHECK(day_deliver(d,SQUIDWARD,i,NULL));
+        reload();
+        CHECK(!balance(meal) && quest_progress(d,8) == i+1 && day_fulfilled(d) == served+i+1);
+        CHECK(!day_deliver(d,SQUIDWARD,i,NULL));
+    }
+    CHECK(day_quest_claim(d,8,NULL));
+    reload();
+    CHECK(day_unlocked(d,SQUILLIAM_LOT) && !day_quest_claim(d,8,NULL));
+}
+
+static void tastings(void)
+{
+    fixture(true,false);
+    make(FOOD_KELP);
+    place(KELPSHAKE);
+    make(KELP_SHAKE);
+    make(FOOD_KELP);
+    make(KELP_SHAKE);
+    CHECK(day_sell(d,KELP_SHAKE,2));
+    reload();
+    pickup(KELP_SHAKE);
+    pickup(KELP_SHAKE);
+    CHECK(d->shakes_made == 2 && d->kelp_harvests == 2 && !d->shakes_served);
+    for (int i = 0; i < 2; ++i) {
+        day_step(d,d->wishes[DAVE].wait);
+        d->wishes[DAVE].food = KELP_SHAKE;
+        CHECK(day_deliver(d,DAVE,d->wishes[DAVE].served,NULL));
+        reload();
+        CHECK(d->shakes_served == i+1 && !day_kelp_ready(d));
+    }
+    day_step(d,FUR_TICKS);
+    Payout paid;
+    CHECK(day_kelp_claim(d,&paid) && !day_kelp_claim(d,NULL));
+    CHECK(paid.coins == 100 && paid.xp == 25 && paid.jelly == 1);
+
+    CHECK(day_lab_start(d) && day_step(d,LAB_TICKS) && day_lab_claim(d,NULL));
+    CHECK(day_lab_sell(d) && day_work_start(d,PLANKTON) && day_work_enter(d,PLANKTON));
+    CHECK(day_step(d,DRUM_TICKS) && day_work_claim(d,PLANKTON,NULL));
+    pickup(CHUM_PATTY);
+    pickup(BUN);
+    make(CHUM_BURGER);
+    CHECK(day_sell(d,CHUM_BURGER,1));
+    reload();
+    pickup(CHUM_BURGER);
+    CHECK(d->lab_done == 1 && d->chum_made && !d->chum_served && !day_unlocked(d,WORKSHOP_LOT));
+    d->wishes[PLANKTON].food = CHUM_BURGER;
+    CHECK(day_deliver(d,PLANKTON,0,NULL));
+    reload();
+    CHECK(d->chum_served && day_unlocked(d,WORKSHOP_LOT) && !balance(CHUM_BURGER));
+}
+
 static void milestones(void)
 {
     setup(false);
@@ -336,8 +496,14 @@ static void milestones(void)
     put(bytes+n-4,hash);
     CHECK(!day_decode(d,bytes,n));
     CHECK(day_sell(d,JELLIED_TOAST,1));
+    waiting(JELLIED_TOAST);
+    d->wishes[SPONGEBOB].food = JELLIED_TOAST;
+    CHECK(day_deliver(d,SPONGEBOB,0,NULL));
+    reload();
+    CHECK(d->wishes[SPONGEBOB].served == 1 && !d->jelly_toast_made && !day_recipe(d,JELLY_PATTY));
+    CHECK(!day_quest_claim(d,13,NULL) && !passport_claim(d,13,NULL));
     ++d->jelly;
-    ++d->kitchen.stock[TOAST];
+    pickup(TOAST);
     make(JELLIED_TOAST);
     CHECK(day_slots(d,HOME_KITCHEN) == slots+1 && offered(JELLY_PATTY) && offered(JELLIED_TOAST));
     CHECK(!d->supply.toast && day_quest_claim(d,13,NULL) && passport_claim(d,13,NULL));
@@ -496,6 +662,11 @@ int main(void)
     other_parts();
     limits();
     milestones();
+    toast_lesson();
+    toast_sale(false);
+    toast_sale(true);
+    two_wishes();
+    tastings();
     slots();
     relocation();
     puts("Street pickups passed.");

@@ -280,9 +280,14 @@ joins after the first bundle. A missing group or full
 stack pays coins. City stock includes portions reserved at counters.
 Jellied Toast, Chum Burgers and robot parts join after the first real
 collection of each. Kelp and fries require a harvest; shakes require two
-collected batches. Older waiting items still pay as rolled. Street stock
-can be sold, served or cooked with. It grants no production credit, XP,
-jelly, wish draw or job completion. Stock-only stamps still check the pantry.
+collected batches. Older waiting items still pay as rolled. Picking one up
+adds stock or coins only. It grants no cooking XP, recipe lesson, wish,
+harvest, batch or lab completion. Stock-only stamps still check the pantry.
+Sell, cook with or serve the item like any other unit. Serving a matching
+wish earns the usual delivery credit, including Mr. Krabs' Toast lesson
+for Croutons (HEX-251, HEX-265). Two meals served to Squidward count as
+two wishes. `tests/drops_test.c` checks pickup and delivery separately,
+including sales, mixed inventory, quest claims and reloads.
 Click the bubble or use **T → Locate / Collect** (keys **1–3**). Three
 waiting pickups stop new visits. An edit that covers a pickup moves it to
 the nearest free cell by Manhattan distance, then row and column. If the
