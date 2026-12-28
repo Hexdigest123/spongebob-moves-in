@@ -45,6 +45,10 @@ static void speech(const Ui *ui, const StoryLine *line)
         // The packed OBB uses a power-of-two texture. Restore the 242:147 atlas crop.
         bounds = (Rectangle){74,515,192,117};
         name = "Karen";
+    } else if (who == STAN_SPEAKER) {
+        portrait = art->stan_portrait;
+        bounds = (Rectangle){87,459,166,192};
+        name = "Stan";
     } else {
         portrait = resident_picture(art,&ui->game->day,who,line->face);
         // Restore the full figure proportions used in the task journal.

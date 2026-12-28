@@ -332,6 +332,26 @@ Choose Put away on a decoration. Build > Decor > Storage places it again for fre
 Esc cancels placement and keeps its original facing in storage. Lights refund coins.
 Decorations won in events arrive in Storage too and stay yours for good.
 Copies of the same kind share a card that shows how many are left.
+From December 1 to January 6, by the computer's date, a town where Patrick lives
+celebrates the holidays. Click Holidays below Home for the goals, jobs and gifts.
+Goals 1, 2 and 15 unlock Santa for SpongeBob, Patrick's Holiday Tree Suit and
+Squidward's Santa Suit. Click the new outfit banner or the resident > Outfits
+to put it on. You keep the clothes after the holidays.
+Settings > Music controls the holiday soundtrack. Effects controls the goal
+chimes, bottle pickups and SpongeBob's greetings as you collect treats.
+At goal 8 place the Bottle Shooter for free on any clear spot. It loads a bottle
+every ten minutes and holds 8. Click it to launch them all, or Stan beside it to
+open the event. SpongeBob, Patrick and Squidward earn more bottles with their jobs.
+Shooter and jobs run in real time, even at 20x. Click a gift with a golden frame to
+take it, then place it from Build > Decor > Storage. At local midnight after
+January 6 the shooter stops loading and jobs finish. Collect their rewards
+in town or let the next event collect them for you. If your wallet is full,
+the pay waits for room. Your gifts stay, and the event returns next December.
+A town that has had an event is saved as BBF1. Back up before switching to an
+earlier build, which cannot open it.
+Sandbox > Build > Seasons holds 14 winter decorations. Previous and Next turn the
+pages, F flips a piece, and some of them glow at night. Back up a Sandbox with
+these pieces before switching to an earlier build, which cannot open it.
 
 B          Build
 F          Turn right or flip. Shift+F turns left.

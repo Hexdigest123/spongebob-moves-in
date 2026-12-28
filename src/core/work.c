@@ -2,6 +2,7 @@
 #include "core/housing.h"
 #include "core/city_internal.h"
 #include "core/level.h"
+#include "core/season.h"
 #include "core/outfits.h"
 
 #include <limits.h>
@@ -318,6 +319,8 @@ bool day_tuxedo_running(const FirstDay *day)
 // The record behind a resident's job. The critic's inspection has phases of its own.
 static IndoorJob *errand(FirstDay *day, int who)
 {
+    IndoorJob *event = season_errand(day,who);
+    if (event) return event;
     return who == SQUIDWARD && day->tuxedo.phase != WORK_IDLE ? &day->tuxedo : &day->work[who];
 }
 
@@ -640,6 +643,11 @@ static bool idle(const FirstDay *day, int who)
 {
     return day_job(day,who).phase == WORK_IDLE &&
            !day_working(day,who) && !day->visits[who] && day_trip(day,who) < 0;
+}
+
+bool day_idle(const FirstDay *day, int who)
+{
+    return day && (unsigned)who < RESIDENT_COUNT && day_present(day,who) && idle(day,who);
 }
 
 static bool available(const FirstDay *day, int who)

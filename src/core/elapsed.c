@@ -1,4 +1,5 @@
 #include "core/elapsed.h"
+#include "core/season.h"
 
 int work_reserve(WorkQueue *queue, int duration)
 {
@@ -55,11 +56,22 @@ static uint64_t advance_lots(FirstDay *day, int ticks)
     return opened;
 }
 
+void day_checkpoint(FirstDay *day, int64_t now)
+{
+    if (season_running(day) && !day->season.closed) {
+        int64_t *latest = &day->season.credited_until;
+        if (day->saved_at > *latest) *latest = day->saved_at;
+        if (now >= *latest) *latest = 0; // saved_at itself holds the high point again.
+    }
+    day->saved_at = now;
+}
+
 uint64_t day_elapsed(FirstDay *day, int64_t now)
 {
     if (!day || now <= 0) return 0;
     int64_t then = day->saved_at;
-    day->saved_at = now;
+    int64_t credited = day->season.credited_until ? day->season.credited_until : then;
+    day_checkpoint(day,now);
     if (then <= 0 || now <= then) return 0;
 
     // All running timers fit in int and stop at pickup. Clamp before scaling.
@@ -68,6 +80,7 @@ uint64_t day_elapsed(FirstDay *day, int64_t now)
     bool fast = day->saved_fast;
     if (day_built(day,PINEAPPLE_LOT)) {
         day_production_step(day,elapsed,fast);
+        season_away(day,credited,now);
         // Fixed travel delays count offline, but the walk to the sign waits.
         day_beach_step(day,elapsed,fast);
         day_school_step(day,elapsed,fast);

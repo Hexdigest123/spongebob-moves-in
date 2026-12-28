@@ -19,6 +19,7 @@
 static const char *const tracks[TRACK_COUNT] = {
     [TITLE_THEME] = "audio/music/obb/MUSIC_InGame_MultiMix.mp3",
     [TOWN_THEME]  = "audio/music/obb/MUSIC_InGame_MultiMix.mp3",
+    [WINTER_THEME] = "audio/music/obb/MUSIC_InGame_Christmas.mp3",
     [TICKI_THEME] = "desktop/ticki.ogg",
     [MENU_BED]    = "audio/music/MUSIC_Menu_AmbientOnly.wav",
     [WATER_BED]   = "audio/ambience/underwater_loop.wav",
@@ -31,6 +32,8 @@ static const struct { const char *file; float trim; } lines[LINE_COUNT] = {
     [SB_GREETING]     = {"characters/spongebob/voice/en/SB554_EN.wav", 1},
     [SB_LAUGH]        = {"characters/spongebob/voice/en/SB722_EN.wav", 1},
     [SB_FINISHED]     = {"characters/spongebob/voice/en/SB293_EN.wav", 1},
+    [SB_HAPPY_HOLIDAYS] = {"characters/spongebob/voice/en/SB912_EN.wav", .86f},
+    [SB_MERRY_CHRISTMAS] = {"characters/spongebob/voice/en/SB922_EN.wav", 1},
     [RAY_HEY]         = {"characters/man-ray/voice/en/MR_44_EN.wav", 1},
     [RAY_WATCH]       = {"characters/man-ray/voice/en/MR_46_EN.wav", .79f},
     [RAY_TICKLES]     = {"characters/man-ray/voice/en/MR_50_EN.wav", 1},
@@ -75,6 +78,11 @@ static const struct { const char *file; float trim; } effects[CUE_COUNT] = {
     [CUE_KRABS_LAUGH] = {"characters/mr-krabs/voice/en/Krabs_Laugh.wav", .55f},
     [CUE_PEARL_HEY] = {"characters/pearl/voice/en/PK_43_EN.wav", .29f},
     [CUE_JAIL_CLOSE] = {"audio/effects/SB_JAIL_CLOSE_FX.wav", .48f},
+    [CUE_BOTTLES] = {"audio/effects/sfx_snowflake_collect.wav", .45f},
+    [CUE_HOLIDAY_START] = {"audio/effects/Holiday_simple_quest_start.wav", .20f},
+    [CUE_HOLIDAY_DONE] = {"audio/effects/Holiday_simple_quest_complete.wav", .16f},
+    [CUE_HOLIDAY_MULTI_START] = {"audio/effects/Holiday_multiple_quest_start.wav", .18f},
+    [CUE_HOLIDAY_MULTI_DONE] = {"audio/effects/Holiday_multiple_quest_complete.wav", .15f},
 };
 
 static AudioSettings preferences(const char *path)
@@ -337,6 +345,7 @@ static void stream(LoopTrack *track, TrackId id, float target, float level, floa
             PlayMusicStream(music);
             if (id == TITLE_THEME) SeekMusicStream(music, 80.0f);
             if (id == TOWN_THEME) SeekMusicStream(music, 9.5f);
+            if (id == WINTER_THEME) SeekMusicStream(music, 20.8f);
             track->started = true;
         } else ResumeMusicStream(music);
     }
@@ -477,6 +486,8 @@ static void speech_mix(Speech *speech, int event, bool paused, bool busy, float 
 
     speech->quiet_left = fmaxf(0, speech->quiet_left - dt);
     if (event & SPEECH_FINISH) queue_line(speech,SB_FINISHED);
+    if (event & SPEECH_HAPPY_HOLIDAYS) queue_line(speech,SB_HAPPY_HOLIDAYS);
+    if (event & SPEECH_MERRY_CHRISTMAS) queue_line(speech,SB_MERRY_CHRISTMAS);
     if (event & SPEECH_RAY_FINISH) queue_line(speech,RAY_TRANSFORMED);
     if (event & SPEECH_RAY_WELCOME) queue_line(speech,RAY_MOVE_IN);
     if (event & SPEECH_RAY_FED) queue_line(speech,RAY_QUITE_NICE);
@@ -531,6 +542,41 @@ static void school_mix(Mixer *m, const Game *g, bool paused, float volume)
     timed_sound(&m->inflate,puff || (t >= .13f && t < 1.5f),paused,volume*.32f);
 }
 
+// Watch the same progress for a click in town, a Shift pickup and a City bakery.
+// The first frame of a saved goal only sets the baseline. Its scene opens the
+// goal once; looking at the panel again doesn't play another fanfare.
+static AudioCue holiday_mix(Mixer *m, const FirstDay *day, bool audible, int *speech)
+{
+    const SeasonGoal *old = m->holiday.goal, *goal = season_goal(day);
+    if (day && audible && old) {
+        bool multi = old->tasks[1] || old->type == GOAL_TREATS; // Quest line 2808–2816
+        if (goal != old)
+            m->holiday.pending = multi ? CUE_HOLIDAY_MULTI_DONE : CUE_HOLIDAY_DONE;
+        else if (!m->holiday.told && day->season.told)
+            m->holiday.pending = multi ? CUE_HOLIDAY_MULTI_START : CUE_HOLIDAY_START;
+        // Dialogs.csv 2075 and 2083: one and five servings of Snickerdoodles.
+        if (old->type == GOAL_TREATS) {
+            int now = goal == old ? day->season.done : old->amount;
+            if (!m->holiday.done && now) *speech |= SPEECH_HAPPY_HOLIDAYS;
+            if (m->holiday.done < 5 && now >= 5) *speech |= SPEECH_MERRY_CHRISTMAS;
+        }
+    }
+    m->holiday.goal = goal;
+    m->holiday.told = goal && day->season.told;
+    m->holiday.done = goal ? day->season.done : 0;
+    // Let the previous phrase finish even when the next scene was skipped.
+    if (!day || !audible) m->holiday.pending = CUE_NONE;
+    for (int i = CUE_HOLIDAY_START; i <= CUE_HOLIDAY_MULTI_DONE; ++i) {
+        Sound clip = m->effects[i];
+        if (!IsSoundValid(clip) || !IsSoundPlaying(clip)) continue;
+        if (day && audible) return CUE_NONE;
+        StopSound(clip);
+    }
+    AudioCue cue = m->holiday.pending;
+    m->holiday.pending = CUE_NONE;
+    return cue;
+}
+
 void mixer_update(Mixer *mixer, const Game *game, bool focused, float dt)
 {
     const AudioSettings *s = &game->sound;
@@ -568,7 +614,7 @@ void mixer_update(Mixer *mixer, const Game *game, bool focused, float dt)
                         effects[j ? CUE_SPRITZ : CUE_FLOWERS].trim * gain);
         }
     }
-    bool parade = game->day.work[SQUIDWARD].phase == WORK_OUTSIDE &&
+    bool parade = parading(game,SQUIDWARD) &&
                   !game->meals[SQUIDWARD].left && game->parade_ticks < CLARINET_TICKS;
     float wind = .32f * volume;
     if (parade && !game->clarinet_left) {
@@ -596,6 +642,9 @@ void mixer_update(Mixer *mixer, const Game *game, bool focused, float dt)
             speaking = true;
     }
     int event = game->speech;
+    bool winter = !title && game->mode == STORY && game->day.season.id == SEASON_WINTER &&
+                  season_running(&game->day);
+    AudioCue holiday = holiday_mix(mixer,winter ? &game->day : NULL,focused && volume > 0,&event);
     if (game->panel == DESTINATION_PANEL) event &= ~(SPEECH_RAY_ENTER | SPEECH_RAY_WELCOME);
     if (!on_current_map(game,MAN_RAY)) event &= ~SPEECH_RAY_FED;
     bool jail = (event & SPEECH_RAY_ENTER) && game->mode == STORY && !title && !paused;
@@ -618,8 +667,12 @@ void mixer_update(Mixer *mixer, const Game *game, bool focused, float dt)
         mixer->on_island = game->panel == DESTINATION_PANEL && game->destination.map == TICKI &&
                            IsMusicValid(mixer->tracks[TICKI_THEME].music);
     stream(&mixer->tracks[TITLE_THEME], TITLE_THEME, title ? .85f : 0, music, dt, 0);
-    stream(&mixer->tracks[TOWN_THEME], TOWN_THEME, title || mixer->on_island ? 0 : town_gain,
-           mixer->on_island && paused ? 0 : music, dt, 0);
+    bool christmas = winter && panel != DESTINATION_PANEL && IsMusicValid(mixer->tracks[WINTER_THEME].music);
+    float town_level = mixer->on_island && paused ? 0 : music;
+    if (title || mixer->on_island) town_gain = 0;
+    stream(&mixer->tracks[TOWN_THEME], TOWN_THEME, christmas ? 0 : town_gain, town_level, dt, 0);
+    // The musical passages of the Christmas mix are about 9 dB louder.
+    stream(&mixer->tracks[WINTER_THEME], WINTER_THEME, christmas ? town_gain : 0, town_level*.34f, dt, 0);
     stream(&mixer->tracks[TICKI_THEME], TICKI_THEME, mixer->on_island ? 1 : 0,
             paused ? 0 : music * .82f, dt, tiki_seconds(game));
     stream(&mixer->tracks[MENU_BED], MENU_BED, menu ? 1 : 0, ambience, dt, 0);
@@ -638,7 +691,7 @@ void mixer_update(Mixer *mixer, const Game *game, bool focused, float dt)
         if (i == CUE_FEED || i == CUE_DRINK || i == CUE_FLOWERS || i == CUE_SPRITZ) continue;
         Sound sound = mixer->effects[i];
         if (!IsSoundValid(sound)) continue;
-        bool play = (int)action == i || (int)street == i || (i == CUE_JAIL_CLOSE && jail) ||
+        bool play = (int)action == i || (int)street == i || (int)holiday == i || (i == CUE_JAIL_CLOSE && jail) ||
                     (i == CUE_CAKE_BOOM && game->cake.impact && game->panel != DESTINATION_PANEL);
         if (play || IsSoundPlaying(sound))
             SetSoundVolume(sound, effects[i].trim * mixer_effect_level(s,i,speaking));

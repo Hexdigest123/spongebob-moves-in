@@ -155,6 +155,9 @@ static void camera_controls(Game *game, float dt)
     }
 }
 
+// Someone in the street who isn't a resident.
+static bool visitor(Action hit) { return hit.type == ACT_GARY || hit.type == ACT_STAN; }
+
 // Include the release frame. A chord cancels capture rather than switching
 // between a pan, paint and erase midway through a gesture.
 static int active_button(void)
@@ -257,7 +260,8 @@ static bool capture_ui(Game *game, const Art *art, int button, Action hit)
                         start.type == ACT_TUXEDO_CLAIM ||
                         start.type == ACT_COOKOFF_CLAIM || start.type == ACT_ALLOWANCE_CLAIM ||
                         start.type == ACT_CLASS_CLAIM || start.type == ACT_POLICE_RENT ||
-                        start.type == ACT_LEASH_CLAIM || start.type == ACT_OUTING_CLAIM);
+                        start.type == ACT_LEASH_CLAIM || start.type == ACT_OUTING_CLAIM ||
+                        start.type == ACT_SEASON_CLAIM);
         if (pickup && fabsf(game->pointer.x-game->press_at.x) < 6 &&
             fabsf(game->pointer.y-game->press_at.y) < 6) {
             story_deselect(game);
@@ -346,6 +350,9 @@ static void story_bounds(Game *game)
 
 void editor_update(Game *game, const Art *art, float dt)
 {
+    // Refocus can close production before the first live tick. Consume that
+    // input so a press on the old Confirm can't click through to Holidays.
+    if (editor_expire_season_preview(game)) return;
     if (game->review_repeat > 0)
         game->review_repeat = game->panel == game->review_panel ? game->review_repeat-dt : 0;
     // Keep the fallback tab selected if a missing page later reappears.
@@ -402,7 +409,7 @@ void editor_update(Game *game, const Art *art, float dt)
         game->batch_shift = IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT);
     Action hit = inside ? menus(game, art, false) : (Action){ACT_BLOCK, 0};
     bool on_resident = hit.type == ACT_RESIDENT && hit.value >= 0;
-    game->over_world = (hit.type == ACT_NONE || on_resident || hit.type == ACT_CIVILIAN || hit.type == ACT_GARY ||
+    game->over_world = (hit.type == ACT_NONE || on_resident || hit.type == ACT_CIVILIAN || visitor(hit) ||
                         hit.type == ACT_CLAIM_FIND) && game->panel == NO_PANEL;
     bool destination = game->panel == DESTINATION_PANEL;
     bool land = game->panel == LAND_PANEL && game->city;
@@ -505,8 +512,8 @@ void editor_update(Game *game, const Art *art, float dt)
     }
     // Let wheel zoom and a map drag start on a walking resident, but never
     // turn the release into an accidental building click underneath them.
-    if (hit.type == ACT_GARY || (game->pressed && game->pressed_action.type == ACT_GARY)) {
-        if (released && !game->panning && game->pressed_action.type == ACT_GARY)
+    if (visitor(hit) || (game->pressed && visitor(game->pressed_action))) {
+        if (released && !game->panning && visitor(game->pressed_action))
             editor_action(game,game->pressed_action);
         if (released) end_drag(game);
         return;

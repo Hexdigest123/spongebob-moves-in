@@ -221,6 +221,28 @@ typedef struct {
     GroundFind item[FIND_COUNT];
 } TownFinds;
 
+// The event of the season, see season.h. All zero until a town has its first one.
+enum {
+    SEASON_HANDS = 4, SEASON_KINDS = 8, SEASON_REWARDS = 31,
+    // Saved keys after the track: one loaded piece, then task and goal payouts.
+    SEASON_LOAD = 31, SEASON_TASK_PAY = 32, SEASON_GOAL_PAY = 64, SEASON_DUES = 96
+};
+typedef struct {
+    int task;     // Number in the event's list + 1, zero for a free place.
+    IndoorJob job; // Indoors, in the street or ready to collect. It never waits for a walk.
+} SeasonJob;
+typedef struct {
+    int id, opened, over;     // Which event, the date its window opened, 1 after its last day.
+    int count, claimed;       // Its currency, and a bit per reward handed over.
+    int goal, told, done;     // Current goal, 1 once its scene was shown, then its progress.
+    SeasonJob jobs[SEASON_HANDS];
+    int placed, x, y;         // Its building
+    int loaded, loading;      // Pieces ready for a launch, ticks to the next one.
+    uint32_t owed[SEASON_KINDS][SEASON_DUES]; // Unpaid copies by event and saved key.
+    int closed;               // Production stopped; removal waits for the current interaction.
+    int64_t credited_until;   // Latest seasonal checkpoint if later than saved_at.
+} Season;
+
 typedef struct {
     char name[NAME_SIZE];
     Kitchen kitchen;
@@ -321,6 +343,7 @@ typedef struct {
     IndoorJob tuxedo; // Squidward's search at home. The fixed image refuses him indoors, so it isn't in work[].
     CriticVisit critic; // Never at the same time as Gene's work slot.
     Prize prizes[PRIZE_LIMIT]; // In the order they were won, see prizes.h. Zero kind marks unused.
+    Season season;
 } FirstDay;
 
 Cell find_cell(const GroundFind *item);
@@ -472,7 +495,8 @@ bool day_movie_start(FirstDay *day);
 Payout movie_reward(void);
 bool day_stash_start(FirstDay *day);
 Payout stash_reward(void);
-// A resident's job as everyone else sees it. The critic's inspection and the
+bool day_idle(const FirstDay *day, int who); // Lives here and has nothing on, not even a pickup.
+// A resident's job as everyone else sees it. Event jobs, the critic's inspection and the
 // search for the tuxedo have their own records, but count like any other job.
 IndoorJob day_job(const FirstDay *day, int who);
 extern const Payout critic_reward;

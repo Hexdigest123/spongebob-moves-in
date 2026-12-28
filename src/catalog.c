@@ -7,8 +7,34 @@ _Static_assert(KIND_COUNT <= MAX_KINDS, "Increase the model's kind capacity");
 _Static_assert((int)KELP == BUILDABLE_COUNT, "Check the last catalog page");
 
 const char *const tab_names[TAB_COUNT] = {
-    "Homes", "Shops", "Town", "Decor", "After dark", "Landmarks", "Beach & fun"
+    "Homes", "Shops", "Town", "Decor", "After dark", "Landmarks", "Beach & fun", "Seasons"
 };
+
+static const int winter[] = {
+    HOLIDAY_TREE, NUTCRACKER_1, NUTCRACKER_2, NUTCRACKER_PLANKTON,
+    CANDY_ARCH, GARLAND_POLE, LAWN_REINDEER, SNOW_GLOBE,
+    GIFT_STACK_2, GIFT_STACK_3, SNOW_SNORKELER, SANTA_TRAP, WINTER_PLANT_2, WINTER_PLANT_5
+};
+#define PAGE(name, list) {name,list,sizeof list/sizeof *list}
+const SeasonPage season_pages[] = {
+    PAGE("Winter",winter)
+};
+const int season_count = sizeof season_pages/sizeof *season_pages;
+
+int season_first(int season)
+{
+    int sheet = 0;
+    for (int i = 0; i < season; ++i) sheet += season_sheets(i);
+    return sheet;
+}
+
+static bool seasonal(int kind)
+{
+    for (int i = 0; i < season_count; ++i)
+        for (int j = 0; j < season_pages[i].count; ++j)
+            if (season_pages[i].kinds[j] == kind) return true;
+    return false;
+}
 
 int catalog_item(int tab, int slot)
 {
@@ -17,7 +43,7 @@ int catalog_item(int tab, int slot)
         {WISHING_WELL,GLOVE_BALLOON,DUTCHMAN_STATUE,GOLDEN_SPATULA,SPONGEBUCK,ROCKET,JELLY_HIVE,-1},
         {LIFEGUARD_TOWER,BEACH_UMBRELLA,MUSSEL_SIGN,MERMAID_STATUE,BARNACLE_STATUE,JUKEBOX,-1,-1}
     };
-    if (slot < 0 || slot >= TAB_SIZE || tab < 0 || tab >= TAB_COUNT) return -1;
+    if (slot < 0 || slot >= TAB_SIZE || tab < 0 || tab >= SEASONS_TAB) return -1;
     if (slot == ORIGINAL_TAB_SIZE) return tab == 0 ? CIVILIAN_HOME : -1;
     return tab >= NIGHT_TAB ? extra[tab-NIGHT_TAB][slot] : tab*ORIGINAL_TAB_SIZE+slot;
 }
@@ -42,7 +68,7 @@ bool catalog_placeable(int kind)
 {
     return (kind >= 0 && kind < BUILDABLE_COUNT) || kind == FIELDS_SIGN || kind == WANTED_POSTER ||
            civilian_house_kind(kind) ||
-           (kind >= LANTERN && kind <= JUKEBOX);
+           (kind >= LANTERN && kind <= JUKEBOX) || seasonal(kind);
 }
 
 // Footprints are measured in 20-unit blueprint cells. Sprite widths and
@@ -85,6 +111,10 @@ const Footprint footprints[MAX_KINDS] = {
     [DECK_BUCKET] = {1,1}, [DECK_ROPE] = {1,1}, [DECK_BARREL] = {1,1}, [DECK_CRATE] = {1,1},
     [DECK_OLD_CRATE] = {1,1}, [DECK_DRUM] = {1,1}, [DECK_LARGE_CRATE] = {1,1},
     [DECK_BARRELS] = {1,1}, [DECK_CARGO] = {1,1}, [DECK_STACK] = {1,1},
+    [WINTER_PLANT_2] = {1,1}, [WINTER_PLANT_5] = {1,1}, [CANDY_ARCH] = {1,2}, [GIFT_STACK_2] = {2,2},
+    [SNOW_SNORKELER] = {1,1}, [GARLAND_POLE] = {1,1}, [LAWN_REINDEER] = {1,1}, [SANTA_TRAP] = {1,2},
+    [NUTCRACKER_2] = {1,1}, [NUTCRACKER_1] = {1,1}, [HOLIDAY_TREE] = {1,1}, [GIFT_STACK_3] = {2,2},
+    [SNOW_GLOBE] = {2,2}, [NUTCRACKER_PLANKTON] = {1,1}, [BOTTLE_SHOOTER] = {1,1},
     [APPLE_TREE] = {1,1}, [ORANGE_TREE] = {1,1}, [LEMON_TREE] = {1,1}, [LIME_TREE] = {1,1},
 };
 
@@ -167,6 +197,23 @@ const Definition catalog[KIND_COUNT] = {
     [DECK_BARRELS] = {"Pair of Barrels", "shared/frames/debrisdeco/valentines_debris08.png", 48, .80f, 0},
     [DECK_CARGO] = {"Cargo Pile", "shared/frames/debrisdeco/valentines_debris09.png", 65, .79f, 0},
     [DECK_STACK] = {"Stack of Crates", "shared/frames/debrisdeco/valentines_debris10.png", 61, .84f, 0},
+    // Winter: four picture pixels to one, except Plankton, who has his own click box.
+    [WINTER_PLANT_2] = {"Festive Coral", "shared/frames/debrisdeco/WintryPlantlife2.png", 18, .905f, 0},
+    [WINTER_PLANT_5] = {"Holiday Coral", "shared/frames/debrisdeco/WintryPlantlife5.png", 26, .792f, 0},
+    [CANDY_ARCH] = {"Candy Cane Arch", "shared/frames/debrisdeco/CandyCaneArch.png", 45, .861f, 0},
+    [GIFT_STACK_2] = {"Holiday Gifts", "shared/frames/debrisdeco/StacksOfGifts2.png", 59, .697f, .42f},
+    [SNOW_SNORKELER] = {"Snow Snorkeler", "shared/frames/debrisdeco/SnowSnorkeler.png", 42, .749f, .40f, -.084f},
+    [GARLAND_POLE] = {"Garland-wrapped Pole", "shared/frames/debrisdeco/GarlandWrappedPole.png", 34, .963f, .20f, .170f},
+    [LAWN_REINDEER] = {"Lawn Reindeer", "shared/frames/debrisdeco/LawnReindeer.png", 47, .91f, .26f, -.287f},
+    [SANTA_TRAP] = {"Patrick's Santa Trap", "characters/patrick/frames/debrisdeco/PatricksSantaTrap.png",
+                    53, .699f, .40f, -.066f},
+    [NUTCRACKER_2] = {"Nutstarcracker", "shared/frames/debrisdeco/Nutcracker2.png", 33, .881f, .36f},
+    [NUTCRACKER_1] = {"Spongecracker", "shared/frames/debrisdeco/Nutcracker1.png", 32, .897f, .36f},
+    [HOLIDAY_TREE] = {"Xmas Tree", "shared/frames/debrisdeco/ChristmasTreeWithStarfish.png", 33, .884f, .42f},
+    [GIFT_STACK_3] = {"Cheery Gifts", "shared/frames/debrisdeco/StacksOfGifts3.png", 72, .788f, .36f},
+    [SNOW_GLOBE] = {"Large Snow Globe", "shared/frames/debrisdeco/LargeSnowGlobe.png", 58, .712f, .44f},
+    [NUTCRACKER_PLANKTON] = {"Nutty Plankton", "shared/frames/debrisdeco/NutcrackerPlankton.png", 15, .84f, .40f},
+    [BOTTLE_SHOOTER] = {"Bottle Shooter", "desktop/bottle-shooter.png", 64, .782f, .38f, .133f},
     [NET_STORE] = {"Jellyfish Net Store", "desktop/net-store.png", 132, .82f, .43f},
     [FIELDS_SIGN] = {"Jellyfish Fields", "desktop/fields-sign.png", 66, .96f, .17f},
     [TICKI_SIGN] = {"Ticki Tacka Town", "desktop/ticki-sign.png", 84, .94f, .19f},

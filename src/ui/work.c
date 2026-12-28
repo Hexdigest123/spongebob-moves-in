@@ -213,6 +213,7 @@ static const char *busy_reason(const Game *g, int who)
     if (outing_busy(day,who)) return outing_defs[day->outing.kind].name;
     if (contest_member(day,who)) return "Grill contest";
     if (allowance_member(day,who)) return "Weekly allowance";
+    if (season_task(day,who)) return season_busy(g,who);
     if (day_working(day,who)) return "dancing";
     if (day->work[who].phase == WORK_READY) return "dance reward ready";
     if (day->visits[who] || !resident_available(g,who)) return "visiting home";
@@ -228,7 +229,8 @@ void work_panel(Ui *ui)
     bool movie = who == DAVE && g->movie_preview;
     bool stash = who == PATRICK && g->stash_preview, critic = who == GENE && g->critic_preview;
     bool tuxedo = who == SQUIDWARD && g->tuxedo_preview;
-    IndoorJob job = day_job(day,who);
+    // Event jobs have their own panel and pickup. Show only the busy reason here.
+    IndoorJob job = season_task(day,who) ? (IndoorJob){0} : day_job(day,who);
     // Alternative assignments share a work slot, not a reward or cooldown.
     bool other = job.phase != WORK_IDLE && ((who == DAVE && movie != (day->movie != 0)) ||
                                            (who == PATRICK && stash != (day->stash != 0)) ||
@@ -286,7 +288,7 @@ void work_panel(Ui *ui)
                       room && !full && (!critic || critic_returned(g)));
     } else if (who == SPONGEBOB && day_sparring(day)) {
         ui_bar_button(ui,UI_BLUE,button,"Sparring with Sandy",(Action){ACT_SPAR_PANEL,SANDY},true);
-    } else if (day_working(day,who)) {
+    } else if (day_working(day,who) && !season_task(day,who)) {
         ui_bar_button(ui,UI_BLUE,button,g->work_return == POLICE_PANEL ? "Back to station" :
                       g->work_return == CINEMA_PANEL ? "Back to cinema" :
                       g->work_return == JAIL_PANEL ? "Back to Jail" :

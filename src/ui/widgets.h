@@ -133,6 +133,10 @@ void workshop_panel(Ui *ui);
 void police_panel(Ui *ui);
 void fields_chase(Ui *ui, TownCamera camera);
 void work_panel(Ui *ui);
+void season_panel(Ui *ui);
+void season_button(Ui *ui);
+Rectangle season_button_box(void);
+UiImage season_unit(const FirstDay *day); // What its currency looks like
 void wardrobe_panel(Ui *ui);
 // The one place that picks and proportions the picture of an outfit. -1 is the usual clothes.
 // Both stand on the bottom edge of the box. Icons only show the upper part, or Squidward

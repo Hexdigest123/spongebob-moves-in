@@ -158,6 +158,7 @@ static void enter_tool(Game *game, Tool tool)
     game->selected = game->moving = game->hovered = -1;
     game->pinned = game->erasing = false;
     game->restore_lot = 0;
+    game->season_prop = false;
     game->preview_flipped = 0;
 }
 
@@ -313,6 +314,7 @@ static void back(Game *game)
     } else if (game->tool == PLACE) {
         int original = game->moving;
         bool restore = game->restore_lot != 0;
+        bool prop = game->season_prop;
         bool branch = game->branch_preview;
         enter_tool(game, BROWSE);
         if (game->pennant_moving) {
@@ -333,8 +335,8 @@ static void back(Game *game)
             game->house_moving = 0;
             game->message_time = 0;
         }
-        if (restore) {
-            game->panel = BUILD_PANEL;
+        if (restore || prop) {
+            game->panel = restore ? BUILD_PANEL : SEASON_PANEL;
             game->message_time = 0;
         }
         if (game->mode == SANDBOX) game->selected = original;
@@ -347,6 +349,16 @@ static void back(Game *game)
     } else {
         open_panel(game, PAUSE_PANEL);
     }
+}
+
+bool editor_expire_season_preview(Game *game)
+{
+    // Only the first placement is an offer. Moving an existing building can finish.
+    if (!game->season_prop || game->tool != PLACE || game->panel != NO_PANEL ||
+        season_can_place(&game->day)) return false;
+    game->pressed = game->panning = game->over_world = false;
+    back(game);
+    return true;
 }
 
 static void story_land_tool(Game *game, ActionType action)
@@ -523,6 +535,10 @@ void editor_action(Game *game, Action action)
             if (line) {
                 // Nothing else in the town tells that a newcomer has had their say.
                 *line = game->talk_scene >= TALK_BILL ? LINES_DONE : 0;
+                game->dirty = true;
+            }
+            if (game->talk_scene == season_scene(&game->day)) {
+                season_told(&game->day);
                 game->dirty = true;
             }
             game->panel = game->talk_return;
@@ -772,6 +788,12 @@ void editor_action(Game *game, Action action)
     case ACT_TAB:
         if (action.value >= 0 && action.value < TAB_COUNT) {
             game->tab = action.value;
+            game->cue = CUE_TAP;
+        }
+        break;
+    case ACT_SEASON_SHEET:
+        if (action.value >= 0 && action.value < season_first(season_count)) {
+            game->season_sheet = action.value;
             game->cue = CUE_TAP;
         }
         break;

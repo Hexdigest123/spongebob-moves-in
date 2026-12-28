@@ -316,6 +316,7 @@ static void preview(Game *g, int kind, int moving)
     g->branch_moving = g->branch_selected = 0;
     g->house_moving = 0;
     g->restore_lot = 0;
+    g->season_prop = false;
     g->pinned = moving >= 0 && g->panel == LIST_PANEL && catalog_flippable(kind);
     g->panel = NO_PANEL;
     g->tool = PLACE;
@@ -330,6 +331,12 @@ static void preview(Game *g, int kind, int moving)
     } else editor_preview_at(g, g->pointer);
     g->cue = CUE_TAP;
     g->message_time = 0;
+}
+
+void story_place_season(Game *g)
+{
+    preview(g,season_def(&g->day)->prop,-1);
+    g->season_prop = true;
 }
 
 static void house_list(Game *g, Panel from)
@@ -675,6 +682,12 @@ static void confirm_lot(Game *g)
         }
         g->restore_lot = 0;
         editor_message(g,TextFormat(prize ? "%s placed!" : "%s is back in town!",catalog[o.kind].name));
+    } else if (g->season_prop) {
+        if (!season_place(&g->day,&g->town,o)) {
+            editor_message(g,"Couldn't place it here. Choose another spot.");
+            return;
+        }
+        editor_message(g,TextFormat("%s placed!",catalog[o.kind].name));
     } else {
         if (o.kind == GARDEN && !plot_offer_current(g)) {
             editor_message(g,"Check your coins and choose a plot again in Build.");
@@ -717,7 +730,7 @@ static void confirm_lot(Game *g)
     }
     g->tool = BROWSE;
     g->moving = g->hovered = -1;
-    g->pinned = false;
+    g->pinned = g->season_prop = false;
     g->preview_flipped = 0;
     g->cue = changed ? CUE_PLACE : CUE_CLOSE;
 }
@@ -814,7 +827,7 @@ static void station(Game *g, int index)
     g->find_left = g->message_time = 0;
 }
 
-static void show_address(Game *g, int index)
+void story_show(Game *g, int index)
 {
     if (index < 0 || index >= g->town.count) return;
     center_building(g,index);
@@ -884,7 +897,7 @@ int story_pot_target(const Game *g, int food)
 static void find_pot(Game *g, int food)
 {
     int pot = story_pot_target(g,food);
-    if (pot >= 0) show_address(g,day_lot_index(&g->day,pot_lot(pot)));
+    if (pot >= 0) story_show(g,day_lot_index(&g->day,pot_lot(pot)));
     else editor_message(g,"Place a Flower Pot in Build > Gifts.");
 }
 
@@ -920,7 +933,7 @@ static void find_building(Game *g, int kind)
             }
     }
     if (target >= 0) {
-        show_address(g,target);
+        story_show(g,target);
         return;
     }
     editor_message(g, orchard_kind(kind) ? "Plant a tree in Build > Orchard." :
@@ -976,7 +989,7 @@ void story_follow_camera(Game *g)
     }
     const FirstDay *d = &g->day;
     const Walker *w = &g->walkers[who];
-    if (day_away(d,who)) {
+    if (day_away(d,who) && !heading_home(g,who)) {
         int lot = w->venue ? w->venue-1 : day_home_lot(who);
         if (tiki_busy(d,who)) lot = TICKI_LOT;
         else if (lagoon_busy(d,who) || beach_busy(d,who)) lot = LAGOON_LOT;
@@ -1290,6 +1303,7 @@ void story_click(Game *g, int index)
     case WORKSHOP: story_action(g,(Action){ACT_WORKSHOP,0}); break;
     case POLICE_STATION: story_action(g,(Action){ACT_POLICE,0}); break;
     case NET_STORE: story_action(g,(Action){ACT_FISH_PANEL,SPONGEBOB}); break;
+    case BOTTLE_SHOOTER: season_action(g,(Action){ACT_SEASON_LAUNCH,0}); break;
     case CONE_HOME: story_action(g, (Action){ACT_BUILD, 0}); break;
     }
 }
@@ -2565,7 +2579,7 @@ void story_action(Game *g, Action action)
         break;
     case ACT_FINDS:
         if (g->mode != STORY || g->tool != BROWSE || g->drag_food >= 0 ||
-            (g->panel != NO_PANEL && g->panel != PANTRY_PANEL)) return;
+            (g->panel != NO_PANEL && g->panel != PANTRY_PANEL && g->panel != SEASON_PANEL)) return;
         if (!d->wishes[DAVE].served) {
             editor_message(g,"Serve Dave his first meal to unlock town finds.");
             return;
@@ -2758,6 +2772,11 @@ void story_action(Game *g, Action action)
     case ACT_HOUSE_RENT: case ACT_HOUSE_MOVE: case ACT_HOUSE_VIEW: case ACT_HOUSE_FOLLOW:
         house_tools(g,action);
         break;
+    case ACT_SEASON: case ACT_SEASON_START: case ACT_SEASON_CLAIM: case ACT_SEASON_REWARD:
+    case ACT_SEASON_PLACE: case ACT_SEASON_FIND: case ACT_SEASON_LAUNCH: case ACT_SEASON_STORAGE:
+    case ACT_STAN:
+        season_action(g,action);
+        break;
     case ACT_PASSPORT:
         if (g->mode != STORY || g->tool != BROWSE || g->panel != LEVEL_PANEL) return;
         g->passport_level = passport_next(d);
@@ -2915,7 +2934,7 @@ void story_action(Game *g, Action action)
         if (g->panel != LIST_PANEL || value <= 0 || !city_get(g->city,(CityId)value,&address) ||
             address.type != CITY_BUILDING || address.building.placement != CITY_PLACED) return;
         Object o = address.building.object;
-        show_address(g,town_at(&g->town,footprints,(Cell){o.x,o.y}));
+        story_show(g,town_at(&g->town,footprints,(Cell){o.x,o.y}));
         break;
     }
     case ACT_FIND_SCENERY:

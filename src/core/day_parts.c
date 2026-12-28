@@ -11,6 +11,7 @@
 #include "core/day_codec.h"
 #include "core/outfits.h"
 #include "core/prizes.h"
+#include "core/season.h"
 #include <limits.h>
 #include <string.h>
 
@@ -103,6 +104,12 @@ static bool read_critic(FirstDay *day, const uint8_t *data, size_t size)
 
 // PRIZ: LE32 count, then kind, x, y, facing and placed for each prize in the order
 // they were won. These are signed, since a prize can stand west or north of the old map.
+// The original winter saves used PRIZ codes 118..131. Bill now owns layout ID 118,
+// but a home is never a prize. Keep those existing PRIZ codes independent of the layout.
+enum { FIRST_WINTER_CODE = 118, LAST_WINTER_CODE = 131 };
+_Static_assert(WINTER_PLANT_2 == FIRST_WINTER_CODE+1 && NUTCRACKER_PLANKTON == LAST_WINTER_CODE+1,
+               "Keep the original winter prize order");
+
 static size_t write_prizes(const FirstDay *day, uint8_t *data)
 {
     int count = prize_count(day, -1);
@@ -111,7 +118,9 @@ static size_t write_prizes(const FirstDay *day, uint8_t *data)
     for (int i = 0; i < count; ++i) {
         const Prize *prize = &day->prizes[i];
         uint8_t *p = data + 4 + PRIZE_BYTES * i;
-        put32(p, (uint32_t)prize->kind);
+        int kind = prize->kind;
+        if (kind >= WINTER_PLANT_2 && kind <= NUTCRACKER_PLANKTON) --kind;
+        put32(p, (uint32_t)kind);
         put32(p + 4, (uint32_t)prize->x);
         put32(p + 8, (uint32_t)prize->y);
         put32(p + 12, (uint32_t)prize->facing);
@@ -127,10 +136,132 @@ static bool read_prizes(FirstDay *day, const uint8_t *data, size_t size)
     if (!count || count > PRIZE_LIMIT || size != 4 + PRIZE_BYTES * (size_t)count) return false;
     for (uint32_t i = 0; i < count; ++i) {
         const uint8_t *p = data + 4 + PRIZE_BYTES * (size_t)i;
-        day->prizes[i] = (Prize){get_int(p), get_int(p + 4), get_int(p + 8), get_int(p + 12), get_int(p + 16)};
+        int kind = get_int(p);
+        if (kind == LAST_WINTER_CODE+1) return false; // No second spelling of the last gift.
+        if (kind >= FIRST_WINTER_CODE && kind <= LAST_WINTER_CODE) ++kind;
+        day->prizes[i] = (Prize){kind, get_int(p + 4), get_int(p + 8), get_int(p + 12), get_int(p + 16)};
     }
     // A gap would drop the prizes behind it. day_valid checks everything else.
     return prize_count(day, -1) == (int)count;
+}
+
+// SEAS: signed LE32 fields. The event, the date its window opened, over, currency, claimed
+// rewards, goal, told, progress, the building's placed, x, y, loaded and loading, then task,
+// phase and ticks of every job. Keep the original tail of masks whenever it suffices.
+// Bit 31 is never a reward. It distinguishes an extended tail from every old mask.
+#define SEASON_EXT UINT32_C(0x80010000)
+enum {
+    SEASON_FIELDS = 13 + 3 * SEASON_HANDS,
+    HAS_CHECKPOINT = 1, CLOSED = 2,
+    // At most one extra word for the building's cumulative count per event.
+    SEASON_WORDS = SEASON_FIELDS + 1 + 2 + (SEASON_KINDS-1)*(SEASON_DUES+1)
+};
+_Static_assert(SEASON_KINDS <= 256 && SEASON_DUES <= 256 && SEASON_REWARDS <= 31, "SEAS reward keys and masks");
+
+static void season_fields(Season *s, int *fields[SEASON_FIELDS])
+{
+    int *own[] = {&s->id, &s->opened, &s->over, &s->count, &s->claimed, &s->goal, &s->told, &s->done,
+                  &s->placed, &s->x, &s->y, &s->loaded, &s->loading};
+    _Static_assert(sizeof own / sizeof *own + 3 * SEASON_HANDS == SEASON_FIELDS, "List every field");
+    int n = 0;
+    for (; n < SEASON_FIELDS - 3 * SEASON_HANDS; ++n) fields[n] = own[n];
+    for (int i = 0; i < SEASON_HANDS; ++i) {
+        fields[n++] = &s->jobs[i].task;
+        fields[n++] = &s->jobs[i].job.phase;
+        fields[n++] = &s->jobs[i].job.ticks;
+    }
+}
+
+static size_t write_season(const FirstDay *day, uint8_t *data)
+{
+    if (day->season.id == NO_SEASON) return 0;
+    Season s = day->season;
+    int *fields[SEASON_FIELDS];
+    season_fields(&s, fields);
+    for (int i = 0; i < SEASON_FIELDS; ++i) put32(data + 4 * i, (uint32_t)*fields[i]);
+    uint32_t masks[SEASON_KINDS] = {0};
+    uint32_t flags = s.credited_until ? HAS_CHECKPOINT : 0;
+    if (s.closed) flags |= CLOSED;
+    bool extended = flags != 0;
+    int last = 0;
+    for (int id = 1; id < SEASON_COUNT; ++id)
+        for (int i = 0; i < SEASON_DUES; ++i) {
+            if (!s.owed[id][i]) continue;
+            extended |= i >= SEASON_REWARDS || s.owed[id][i] > 1;
+            if (i < SEASON_REWARDS) masks[id] |= UINT32_C(1) << i;
+            last = id;
+        }
+    size_t n = SEASON_FIELDS;
+    if (!extended) {
+        for (int id = 1; id <= last; ++id) put32(data + 4*n++, masks[id]);
+    } else {
+        put32(data + 4*n++, SEASON_EXT | flags);
+        if (flags & HAS_CHECKPOINT) {
+            put32(data + 4*n++, (uint32_t)s.credited_until);
+            put32(data + 4*n++, (uint32_t)(s.credited_until >> 32));
+        }
+        for (int id = 1; id <= last; ++id)
+            for (int i = 0; i < SEASON_DUES; ++i) {
+                uint32_t copies = s.owed[id][i];
+                if (!copies) continue;
+                uint32_t key = (uint32_t)id << 24 | (uint32_t)i << 16;
+                put32(data + 4*n++, key | (copies <= UINT16_MAX ? copies : 0));
+                if (copies > UINT16_MAX) put32(data + 4*n++, copies);
+            }
+    }
+    return 4*n;
+}
+
+static bool read_season(FirstDay *day, const uint8_t *data, size_t size)
+{
+    size_t words = size / 4;
+    if (size % 4 || words < SEASON_FIELDS || words > SEASON_WORDS) return false;
+    Season *s = &day->season;
+    int *fields[SEASON_FIELDS];
+    season_fields(&day->season, fields);
+    for (int i = 0; i < SEASON_FIELDS; ++i) *fields[i] = get_int(data + 4 * i);
+    if (s->id == NO_SEASON) return false;
+    size_t n = SEASON_FIELDS;
+    if (n == words) return true;
+    uint32_t header = get32(data + 4*n);
+    if (!(header & UINT32_C(0x80000000))) {
+        if (words-n >= SEASON_COUNT || !get32(data + size-4)) return false;
+        for (int id = 1; n < words; ++id) {
+            uint32_t mask = get32(data + 4*n++);
+            if (mask >> SEASON_REWARDS) return false;
+            // season_valid checks each nonzero key against its source table.
+            for (int i = 0; mask; ++i, mask >>= 1) s->owed[id][i] = mask & 1u;
+        }
+        return true;
+    }
+    ++n;
+    if ((header & ~(uint32_t)(HAS_CHECKPOINT|CLOSED)) != SEASON_EXT) return false;
+    s->closed = (header & CLOSED) != 0;
+    if (header & HAS_CHECKPOINT) {
+        if (words-n < 2) return false;
+        uint64_t stamp = get32(data+4*n) | ((uint64_t)get32(data+4*(n+1)) << 32);
+        if (!stamp || stamp > INT64_MAX) return false;
+        s->credited_until = (int64_t)stamp;
+        n += 2;
+    }
+    unsigned previous = 0;
+    bool needed = header != SEASON_EXT;
+    while (n < words) {
+        uint32_t row = get32(data + 4*n++);
+        int id = (int)(row >> 24), i = (row >> 16) & 255;
+        uint32_t copies = row & UINT16_MAX;
+        if (!id || id >= SEASON_COUNT || i >= SEASON_DUES ||
+            (row >> 16) <= previous) return false;
+        if (!copies) {
+            if (i != SEASON_LOAD || n == words) return false;
+            copies = get32(data + 4*n++);
+            if (copies <= UINT16_MAX) return false;
+        }
+        s->owed[id][i] = copies;
+        previous = row >> 16;
+        needed |= i >= SEASON_REWARDS || copies > 1;
+    }
+    return needed;
 }
 
 typedef struct {
@@ -145,11 +276,13 @@ static const DayPart parts[] = {
     {"OUTF", write_outfits, read_outfits},
     {"TUXE", write_tuxedo, read_tuxedo},
     {"CRIT", write_critic, read_critic},
-    {"PRIZ", write_prizes, read_prizes}
+    {"PRIZ", write_prizes, read_prizes},
+    {"SEAS", write_season, read_season}
 };
 enum { PART_COUNT = (int)(sizeof parts / sizeof *parts) };
 _Static_assert(IMAGE_AT + 4 + PART_COUNT * PART_HEADER + OUTFITS_BYTES + TUXEDO_BYTES + CRITIC_BYTES +
-               PRIZES_BYTES + 4 <= DAY_PART_BYTES, "Make room for every part");
+               PRIZES_BYTES + 4 * SEASON_WORDS + 4 <= DAY_PART_BYTES,
+               "Make room for every part");
 
 /* ---- the wrapper ---------------------------------------------------------- */
 

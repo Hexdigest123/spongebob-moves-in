@@ -1,5 +1,6 @@
 #include "core/city_internal.h"
 #include "core/level.h"
+#include "core/season.h"
 
 #include <limits.h>
 
@@ -245,6 +246,7 @@ bool branch_collect(City *city, CityId id, int slot)
     if (job->food == KELP_SHAKE) ++day->shakes_made;
     if (job->food == CROUTONS && day->croutons_made < INT_MAX) ++day->croutons_made;
     if (job->food == SEA_SIR_SALAD && day->salads_made < INT_MAX) ++day->salads_made;
+    season_treat(day,job->food);
     day->kitchen.stock[job->food] += r->yield;
     *job = (Job){-1,0};
     return true;
