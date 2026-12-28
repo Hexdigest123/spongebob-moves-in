@@ -2,6 +2,7 @@
 #define TEST_TOY_FACTORY_STREET_H
 
 #include "toy_street.h"
+#include "core/city_route.h"
 
 enum { FACTORY = 2, FACTORY_X = -10, FACTORY_Y = 6 };
 
@@ -38,9 +39,9 @@ static inline void factory_block(Game *g)
         CHECK(city_pave(g->city,(Cell){BLOCK+x,BLOCK+7},true));
 }
 
-static inline void factory_street(Game *g)
+static inline void factory_neighborhood(Game *g, int stage)
 {
-    toy_neighborhood(g,true);
+    toy_neighborhood(g,stage);
     // Keep Patchy's arch, reindeer and globe on the factory's left, but
     // move the arch clear of the star and the garland clear of the posts.
     static const int pieces[][4] = {
@@ -66,6 +67,74 @@ static inline void factory_street(Game *g)
         street_piece(g,k,x,y,pieces[i][3]);
     }
     CHECK(city_validate_layout(g->city,&g->town));
+}
+
+static inline void factory_street(Game *g)
+{
+    factory_neighborhood(g,FACTORY_STREET);
+}
+
+// Borrow a real walker for one independent approach. Each hop must match
+// the City plan; leave the last step and the actual doorway pose to the test.
+static inline Walker *street_arrival(Game *g, int index, Cell start)
+{
+    Object o = g->town.objects[index];
+    CityId id = city_at(g->city,(Cell){o.x,o.y});
+    CityRoute route = city_route(g->city,start,id);
+    CHECK(route.status == CITY_ROUTE_ENTRANCE && route.count);
+    g->neighbors[KRABS] = start;
+    walk_reset(g);
+    Walker *w = &g->walkers[KRABS];
+    CHECK(!w->remaining && route.count <= sizeof w->route/sizeof *w->route);
+    w->duration = SIM_HZ;
+    w->rest = 0;
+    for (size_t i = route.count; i; --i) w->route[w->remaining++] = route.hops[i-1];
+    for (size_t i = 0; i < route.count; ++i) {
+        walk_step(g,SIM_HZ);
+        CHECK(!w->teleport && !city_at(g->city,w->cell));
+        CHECK(w->cell.x == route.hops[i].x && w->cell.y == route.hops[i].y);
+        CHECK(town_at(&g->town,footprints,w->cell) < 0);
+    }
+    city_route_free(&route);
+    return w;
+}
+
+// Only the opening addresses are indexed by City here. Check every hop
+// against the additional decorations in the furnished Town as well.
+static inline void check_road(const Game *g, Cell start, Cell end)
+{
+    CityRoute road = city_route_cell(g->city,start,end);
+    CHECK(road.status == CITY_ROUTE_ENTRANCE && road.count);
+    for (size_t i = 0; i <= road.count; ++i) {
+        Cell c = i ? road.hops[i-1] : start;
+        CHECK(city_paved(g->city,c) && town_at(&g->town,footprints,c) < 0);
+    }
+    city_route_free(&road);
+}
+
+static inline void check_clear(const Game *g, int x, int y, int side)
+{
+    for (int u = 0; u < side; ++u) {
+        for (int v = 0; v < side; ++v) {
+            Cell c = {BLOCK+x+u,BLOCK+y+v};
+            CHECK(city_owned(g->city,c) && !city_obstacle(g->city,c) && !city_paved(g->city,c));
+            CHECK(town_at(&g->town,footprints,c) < 0);
+        }
+    }
+}
+
+static inline void check_visitors(const Game *g, const Fran *fran, const ElfWorkers *crew, int tick)
+{
+    Vector2 feet[ELF_WORKERS+2] = {g->winter.position,fran->position};
+    for (int i = 0; i < ELF_WORKERS; ++i) feet[i+2] = crew->actor[i].position;
+    for (int i = 0; i < ELF_WORKERS+2; ++i) {
+        Cell c = {(int)roundf(feet[i].x),(int)roundf(feet[i].y)};
+        CHECK(city_owned(g->city,c) && !city_obstacle(g->city,c));
+        if (town_at(&g->town,footprints,c) >= 0)
+            fprintf(stderr,"tick %d, visitor %d, occupied %d,%d\n",tick,i,c.x-BLOCK,c.y-BLOCK);
+        CHECK(town_at(&g->town,footprints,c) < 0);
+        for (int j = 0; j < i; ++j) CHECK(hypotf(feet[i].x-feet[j].x,feet[i].y-feet[j].y) > 1);
+    }
 }
 
 #endif

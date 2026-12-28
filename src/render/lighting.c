@@ -156,6 +156,11 @@ static const Pane panes[KIND_COUNT][PANES] = {
                         {159,48,4,7,{255,89,222,255}},{29,148,3,5,{255,89,222,255}},
                         {59,162,3,5,BAUBLE_RED},{153,183,4,4,BAUBLE_GOLD},
                         {189,167,4,4,BAUBLE_GOLD}},
+    // Three frosted windows, two smaller side windows, door glass and
+    // the two hanging lights. Each pendant gets its own visibility test.
+    [MILK_COOKIE_CAFE] = {{127,165,10.5f,21},{155,149,10.5f,21},{183,133,10,21},
+                          {20,151,9,11},{49,168,9,11},{90,194,6,14},
+                          {114,175,4,4,BAUBLE_GOLD},{206,124,4,4,BAUBLE_GOLD}},
     [CIVILIAN_HOME]  = {{54,149.5f,8,7},{167,105.5f,8,11}},
     [CIVILIAN_TOWER] = {{75,93,13,6},{85,143,10,5}},
     [CIVILIAN_BEND]  = {{156,110,11,8},{52,187,10,8},{119,195,6,4}},
@@ -245,6 +250,18 @@ static float factory_glass(Pane p, Color c, float glass)
     return smooth((c.r-c.g-95.f)/110); // Red and pink
 }
 
+static float cafe_glass(Pane p, Color c)
+{
+    if (p.color.a) return smooth((c.r-160.f)/60)*smooth((c.g-160.f)/70);
+    // Both sides use cyan glass, including the darker panes behind the tree.
+    // The snowflakes are almost white and the blue pendant caps have much
+    // less green. Keep both out of the window stencil.
+    float blue = c.b-c.g;
+    float glass = smooth((c.b-118.f)/35)*smooth((blue-4)/13)*smooth((68-blue)/17);
+    // Retain the wide diagonal reflections beneath the frost.
+    return glass*smooth((170.f-c.r)/66)*(.78f+.22f*smooth((c.r-10.f)/75));
+}
+
 // Use the original illustration as a stencil. Tint only the actual glass,
 // keeping crossbars, rivets, door handles and the outlines of the shades.
 static Image glass_mask(int kind, Image source, const Pane *row)
@@ -276,16 +293,18 @@ static Image glass_mask(int kind, Image source, const Pane *row)
                     strength = p.color.a ? smooth((c.g-88.f)/100)*smooth((c.r-c.b-50.f)/95) :
                                smooth((c.b-96.f)/64)*smooth((c.b-c.r-5.f)/30);
                 if (kind == TOY_FACTORY) strength = factory_glass(p,c,strength);
+                if (kind == MILK_COOKIE_CAFE) strength = cafe_glass(p,c);
                 if (kind == LAWN_REINDEER) strength = smooth((c.g-104.f)/66); // Not the brown coat.
                 if (!strength) continue;
                 float u = fabsf((x+.5f)*sx-p.x)/rx, v = fabsf((y+.5f)*sy-p.y)/ry;
                 bool rounded = !lamp && kind != KRUSTY_KRAB && kind != BAKERY && kind != TREEDOME;
+                if (kind == MILK_COOKIE_CAFE) rounded = p.color.a != 0;
                 float edge = rounded ? sqrtf(u*u+v*v) : fmaxf(u,v);
                 strength *= smooth((1-edge)/(rounded ? .42f : .19f));
                 // Light fades toward the tops of the panes, with the warmth
                 // strongest near the sill. Keep highlights on shells and flames.
                 strength *= lamp ? .74f+c.g*.001f : .84f+.15f*((y+.5f)*sy-p.y)/ry;
-                if ((kind == ELF_APARTMENTS || kind == TOY_FACTORY) && !p.color.a)
+                if (toy_building(kind) && !p.color.a)
                     strength = fminf(1,1.2f*strength);
                 Color *dest = &pixels[y*source.width+x];
                 unsigned char alpha = (unsigned char)(c.a*strength);
@@ -427,6 +446,7 @@ static const Vector2 thresholds[KIND_COUNT] = {
     [FRANK_HOME]={150,189}, [MARTHA_HOME]={119,182}, [TOMMY_HOME]={169,204}, [BILL_HOME]={150,189},
     [ELF_APARTMENTS]={180,208.65f},
     [TOY_FACTORY]={421*220.f/548,516*220.f/588},
+    [MILK_COOKIE_CAFE]={220*220.f/536,454*220.f/468},
     [CIVILIAN_HOME]={154,200},
     [CIVILIAN_TOWER]={130,192}, [CIVILIAN_BEND]={116,210},
     [CIVILIAN_TERRACE]={169,204}, [CIVILIAN_PIER]={150,189},
@@ -838,7 +858,7 @@ static void illuminate(const Game *g, const Art *art, const LightScene *scene,
     float brightness = power_at(k,seed,night);
     if (s.preview) brightness *= .55f;
     Color light = ColorLerp((Color){255,149,73,255},(Color){255,211,142,255},.5f+.45f*sinf(k*2.7f));
-    if (k == ELF_APARTMENTS || k == TOY_FACTORY) light = (Color){255,202,105,255};
+    if (toy_building(k)) light = (Color){255,202,105,255};
     if (k == DUTCHMAN_STATUE) light = (Color){87,255,140,255};
     if (k == JUKEBOX) light = jukebox_color(time);
     // Colored bulbs add up to a warm white. The globe's light comes off its snow.

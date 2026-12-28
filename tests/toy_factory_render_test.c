@@ -1,6 +1,5 @@
 /* HEX-791: the fixed Toy Factory. --pictures DIR or --clip DIR. */
 #include "toy_factory_street.h"
-#include "core/city_route.h"
 #include "render/lighting.h"
 #include "render/shadows.h"
 
@@ -208,22 +207,7 @@ static void check_depth(void)
 static Cell approach(int index, Cell start, const char *dir)
 {
     Object o = game.town.objects[index];
-    CityId id = city_at(game.city,(Cell){o.x,o.y});
-    CityRoute route = city_route(game.city,start,id);
-    CHECK(route.status == CITY_ROUTE_ENTRANCE && route.count);
-    game.neighbors[KRABS] = start;
-    walk_reset(&game);
-    Walker *w = &game.walkers[KRABS];
-    CHECK(!w->remaining && route.count <= sizeof w->route/sizeof *w->route);
-    w->duration = SIM_HZ;
-    w->rest = 0;
-    for (size_t i = route.count; i; --i) w->route[w->remaining++] = route.hops[i-1];
-    for (size_t i = 0; i < route.count; ++i) {
-        walk_step(&game,SIM_HZ);
-        CHECK(!w->teleport && !city_at(game.city,w->cell));
-        CHECK(w->cell.x == route.hops[i].x && w->cell.y == route.hops[i].y);
-    }
-    city_route_free(&route);
+    Walker *w = street_arrival(&game,index,start);
     Cell landing = w->cell;
     Vector2 step = w->position, door = building_door(o,0);
     CHECK(distance(step,door) < 1);
@@ -256,19 +240,6 @@ static Cell approach(int index, Cell start, const char *dir)
     return landing;
 }
 
-// Only the two addresses are indexed by City here. Check every hop against
-// the additional decorations in the furnished Town as well.
-static void check_road(Cell start, Cell end)
-{
-    CityRoute road = city_route_cell(game.city,start,end);
-    CHECK(road.status == CITY_ROUTE_ENTRANCE && road.count);
-    for (size_t i = 0; i <= road.count; ++i) {
-        Cell c = i ? road.hops[i-1] : start;
-        CHECK(city_paved(game.city,c) && town_at(&game.town,footprints,c) < 0);
-    }
-    city_route_free(&road);
-}
-
 static void visitors(float t)
 {
     // Two meet on the left. The other pair comes down the street from
@@ -281,17 +252,6 @@ static void visitors(float t)
     fran.position = block_position(-447+stop,-15+stop*.5f);
     fran.left = false;
     fran_pose(&fran,&art,FRAN_NORMAL,t < 82 ? FRAN_WALK : FRAN_CHEER,t-82,1);
-}
-
-static void check_clear(int x, int y, int side)
-{
-    for (int u = 0; u < side; ++u) {
-        for (int v = 0; v < side; ++v) {
-            Cell c = {BLOCK+x+u,BLOCK+y+v};
-            CHECK(city_owned(game.city,c) && !city_obstacle(game.city,c) && !city_paved(game.city,c));
-            CHECK(town_at(&game.town,footprints,c) < 0);
-        }
-    }
 }
 
 static void pictures(const char *dir)
@@ -315,22 +275,13 @@ static void pictures(const char *dir)
 
 static void scene(const char *dir, bool film)
 {
-    check_clear(6,-10,3);
-    check_clear(-5,14,2);
+    check_clear(&game,6,-10,3);
+    check_clear(&game,-5,14,2);
     art.workers = &crew;
     art.fran = &fran;
     for (int t = 0; t < FRAMES; ++t) {
         visitors(t);
-        Vector2 feet[ELF_WORKERS+2] = {game.winter.position,fran.position};
-        for (int i = 0; i < ELF_WORKERS; ++i) feet[i+2] = crew.actor[i].position;
-        for (int i = 0; i < ELF_WORKERS+2; ++i) {
-            Cell c = {(int)roundf(feet[i].x),(int)roundf(feet[i].y)};
-            CHECK(city_owned(game.city,c) && !city_obstacle(game.city,c));
-            if (town_at(&game.town,footprints,c) >= 0)
-                fprintf(stderr,"tick %d, visitor %d, occupied %d,%d\n",t,i,c.x-BLOCK,c.y-BLOCK);
-            CHECK(town_at(&game.town,footprints,c) < 0);
-            for (int j = 0; j < i; ++j) CHECK(distance(feet[i],feet[j]) > 1);
-        }
+        check_visitors(&game,&fran,&crew,t);
         float pan = ease(t,8,122);
         frame(ZOOM_MAX,-72-310*pan,-27-20*pan);
         game.sky_ticks = DAYLIGHT_TICKS+(int)(SIM_HZ*(-35+70*ease(t,43,196)));
@@ -382,7 +333,7 @@ int main(int argc, char **argv)
     Cell apartments = approach(APARTMENTS,(Cell){BLOCK+5,BLOCK},stills ? argv[2] : NULL);
     Cell factory = approach(FACTORY,(Cell){BLOCK-3,BLOCK+7},stills ? argv[2] : NULL);
     factory_street(&game);
-    check_road(factory,apartments);
+    check_road(&game,factory,apartments);
     scene(argc == 3 ? argv[2] : NULL,film);
     rlCheckErrors();
     art.workers = NULL;
