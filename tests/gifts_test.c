@@ -4,6 +4,7 @@
 #include "core/level.h"
 #include "core/quests.h"
 #include "core/selling.h"
+#include "core/talk.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -44,6 +45,7 @@ static void reload(void)
     CHECK(!memcmp(restored.upgrades,before.upgrades,sizeof before.upgrades));
     CHECK(!memcmp(restored.boost,before.boost,sizeof before.boost));
     game.day = restored;
+    game.talk_past = talk_past(&game.day);
     CHECK(day_town(&game.day,&game.town));
     data[6320] ^= 1;
     f = fopen(path,"wb");
@@ -95,13 +97,20 @@ static void unlock(void)
     int stage = story_stage(d);
     LotMask completed = day_build_step(d,300*SIM_HZ);
     CHECK(completed == lot_bit(FLOWER_LOT));
+    game.talk_pause = TALK_PAUSE;
     // Paid pots never generate completion messages, even with a stray high bit.
     story_build_feedback(&game,completed | lot_bit(FIRST_CITY_POT),progress,stage);
     CHECK(strstr(game.message,"Flower Shop open!"));
-    // Bill has seen the Bakery. Forget his visit, so that reload() keeps checking the older format.
+    // Bill waits out the preceding scene's pause. Forget his visit after
+    // skipping so reload() can continue checking the older gift format.
+    CHECK(game.panel == NO_PANEL && !d->newcomer_line[0]);
+    story_talk_step(&game,TALK_PAUSE);
+    story_milestone(&game,stage);
     CHECK(game.panel == TALK_PANEL && d->newcomer_line[0] == 1);
     press(1090,635,ACT_TALK_SKIP,0);
     CHECK(game.panel == NO_PANEL && d->newcomer_line[0] == LINES_DONE);
+    story_milestone(&game,stage);
+    CHECK(game.talk_pause == TALK_PAUSE && game.panel == NO_PANEL && !d->talks);
     d->newcomer_line[0] = 0;
     CHECK(d->kitchen.coins == coins-7000 && day_slots(d,FLORIST) == 1 && day_unlocked(d,FIRST_POT));
     CHECK(!day_unlocked(d,FIRST_POT+1) && !day_start(d,52,SEA_FLOWER));

@@ -49,7 +49,8 @@ static uint32_t checksum(const uint8_t *data, size_t size)
 /* ---- the parts ------------------------------------------------------------ */
 
 enum { OUTFITS_BYTES = 8, OWNER_BYTES = 4, TUXEDO_BYTES = 8, CRITIC_BYTES = 16,
-       PRIZE_BYTES = 20, PRIZES_BYTES = 4 + PRIZE_LIMIT * PRIZE_BYTES };
+       PRIZE_BYTES = 20, PRIZES_BYTES = 4 + PRIZE_LIMIT * PRIZE_BYTES,
+       TALK_BYTES = 4, TALK_READING_BYTES = 12 };
 
 // OUTF: owned and worn use Outfit numbers. The optional third LE32 uses
 // resident numbers. The fixed image always carries the ordinary meal.
@@ -209,6 +210,30 @@ static bool read_prizes(FirstDay *day, const uint8_t *data, size_t size)
     return prize_count(day, -1) == (int)count;
 }
 
+// TALK: the original LE32 mask, then only while reading, the moment bit
+// and 1-based page. Scene enum values change when new stories join.
+static size_t write_talk(const FirstDay *day, uint8_t *data)
+{
+    if (!day->talks) return 0;
+    put32(data,day->talks);
+    if (!day->talk_moment) return TALK_BYTES;
+    put32(data+4,day->talk_moment);
+    put32(data+8,(uint32_t)day->talk_page);
+    return TALK_READING_BYTES;
+}
+
+static bool read_talk(FirstDay *day, const uint8_t *data, size_t size)
+{
+    if (size != TALK_BYTES && size != TALK_READING_BYTES) return false;
+    day->talks = get32(data);
+    if (size == TALK_READING_BYTES) {
+        day->talk_moment = get32(data+4);
+        day->talk_page = get_int(data+8);
+        if (!day->talk_moment) return false;
+    }
+    return day->talks != 0;
+}
+
 typedef struct {
     char tag[5];
     // Returns the number of bytes, or zero when there's nothing to keep.
@@ -222,11 +247,12 @@ static const DayPart parts[] = {
     {"TUXE", write_tuxedo, read_tuxedo},
     {"CRIT", write_critic, read_critic},
     {"PRIZ", write_prizes, read_prizes},
+    {"TALK", write_talk, read_talk},
     {"HOME", write_homes, read_homes}
 };
 enum { PART_COUNT = (int)(sizeof parts / sizeof *parts),
        PART_ROOM = OUTFITS_BYTES + OWNER_BYTES + TUXEDO_BYTES + CRITIC_BYTES +
-                   PRIZES_BYTES + (RESIDENT_COUNT - KEVIN) * HOME_BYTES };
+                   PRIZES_BYTES + TALK_READING_BYTES + (RESIDENT_COUNT - KEVIN) * HOME_BYTES };
 _Static_assert(IMAGE_AT + 4 + PART_COUNT * PART_HEADER + PART_ROOM + 4 <= DAY_PART_BYTES,
                "Make room for every part");
 

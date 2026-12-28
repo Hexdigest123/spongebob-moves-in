@@ -346,6 +346,9 @@ typedef struct {
     IndoorJob tuxedo; // Squidward's search at home. The fixed image refuses him indoors, so it isn't in work[].
     CriticVisit critic; // Never at the same time as Gene's work slot.
     Prize prizes[PRIZE_LIMIT]; // In the order they were won, see prizes.h. Zero kind marks unused.
+    uint32_t talks; // One-time conversations in the optional TALK part. See talk.c.
+    uint32_t talk_moment; // One bit from talks while a side scene is open.
+    int talk_page; // 1-based, zero without a moment.
 } FirstDay;
 
 Cell find_cell(const GroundFind *item);

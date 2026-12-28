@@ -126,7 +126,8 @@ static void reload(FirstDay *d)
     uint8_t before[DAY_SAVE_BYTES], after[DAY_SAVE_BYTES];
     size_t size = day_encode(d,before);
     bool newest = day_placed(d,BILL_LOT) || day_placed(d,SQUILLIAM_LOT) || d->newcomer_line[0] || d->newcomer_line[1];
-    CHECK(size && (memcmp(before,"BBEF",4) == 0) == newest && (size == BBEF_SIZE) == newest);
+    if (d->talks) CHECK(size > 8 && !memcmp(before,"BBF1",4) && (!memcmp(before+8,"BBEF",4)) == newest);
+    else CHECK(size && (memcmp(before,"BBEF",4) == 0) == newest && (size == BBEF_SIZE) == newest);
     FirstDay back;
     CHECK(day_save(d,path) && day_load(&back,path) && !remove(path));
     CHECK(day_encode(&back,after) == size && !memcmp(before,after,size));
@@ -1166,6 +1167,7 @@ static void play(FirstDay d)
     game.mode = STORY;
     game.walk_seed = 3033;
     game.day = d;
+    game.talk_past = talk_past(&game.day);
     CHECK(day_town(&game.day,&game.town));
     story_camera(&game.camera);
     story_neighbors(&game);
@@ -1175,6 +1177,14 @@ static void play(FirstDay d)
 static void frame(void)
 {
     story_milestone(&game,story_stage(&game.day));
+}
+
+static void next_scene(void)
+{
+    frame();
+    CHECK(game.panel == NO_PANEL && game.talk_pause == TALK_PAUSE);
+    story_talk_step(&game,TALK_PAUSE);
+    frame();
 }
 
 // Leave the game and start it again.
@@ -1304,7 +1314,7 @@ static void arrive(void)
     while (game.talk_scene != TALK_BILL) {
         CHECK(game.panel == TALK_PANEL);
         act(ACT_TALK_SKIP,0);
-        frame();
+        next_scene();
     }
     Vector2 view = game.camera.center;
     CHECK(talking(0,1) && game.camera.center.x == view.x && game.camera.center.y == view.y);
@@ -1358,7 +1368,7 @@ static void manners(void)
     frame();
     CHECK(talking(0,1) && game.camera.center.x == view.x && game.camera.center.y == view.y);
     act(ACT_TALK_SKIP,0);
-    frame();
+    next_scene();
     // Squilliam speaks at his tower.
     CHECK(talking(1,1) && (game.camera.center.x != view.x || game.camera.center.y != view.y));
 
@@ -1371,9 +1381,9 @@ static void manners(void)
     frame();
     CHECK(game.panel == TALK_PANEL && game.talk_scene == TALK_PEARL && !game.day.newcomer_line[0]);
     act(ACT_TALK_SKIP,0);
-    frame();
+    next_scene();
     listen(0);
-    frame();
+    next_scene();
     listen(1);
     quiet();
 }

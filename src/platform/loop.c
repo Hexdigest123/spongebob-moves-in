@@ -135,6 +135,9 @@ static bool open_layout(Game *game, const char *path) {
 }
 
 static bool save_game(Game *game, const SavePaths *paths) {
+  // Counter sales can unlock offers after this frame's milestone check.
+  if (game->mode == STORY)
+    talk_track(&game->day, game->talk_past);
   const char *path =
       game->mode == STORY ? paths->towns[game->town_slot] : paths->sandbox;
   if (game->mode == STORY ? city_slot_update(paths->city, path)
@@ -216,6 +219,9 @@ static bool launch(Game *game, SavePaths *paths, Mixer *mixer, Art *art) {
   }
   game->city = paths->city;
   game->outfits_seen = game->day.outfits;
+  // Only milestones already reached in the saved town are old. A building
+  // finished by catch_up below still gets its first conversation.
+  game->talk_past = talk_past(&game->day);
   game->town_slot = number;
   game->mode = STORY;
   game->fast = game->day.saved_fast;
@@ -233,6 +239,9 @@ static bool launch(Game *game, SavePaths *paths, Mixer *mixer, Art *art) {
     if (game->day.karen_line)
       story_talk(game, TALK_KAREN);
     catch_up(game, utc_ticks());
+    // Restore before the first map input, after any arrivals have queued their films.
+    if (game->day.talk_moment)
+      story_milestone(game, story_stage(&game->day));
     city_wishes_init(game->city);
   }
   game->lesson_start = game->clock.ticks + game->day.school.travel;
@@ -459,6 +468,7 @@ int run_game(void) {
         game.house_highlight -= (float)ticks / SIM_HZ;
     }
     if (game.mode == STORY && ticks) {
+      story_talk_step(&game, ticks);
       game.level_ticks =
           game.level_ticks > ticks ? game.level_ticks - ticks : 0;
       if (game.panel == NO_PANEL && game.tool == BROWSE)

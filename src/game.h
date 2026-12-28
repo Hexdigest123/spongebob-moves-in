@@ -224,7 +224,9 @@ typedef struct {
     bool counter_festival;
     Payout counter_rewards; // Combine live pickups until the HUD can show them.
     Panel finds_return;
-    int pending_talk;
+    int pending_talk, talk_pause;
+    uint32_t talk_past; // Held outside the save until a new side scene is due.
+    bool karen_pending; // Movie finished or replay requested during a pause.
     int replay; // selected film + 1, consumed by the platform loop
     unsigned films_available;
     Panel films_return;

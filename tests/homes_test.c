@@ -3,6 +3,7 @@
  * part, and the first on the second page of the lists. HEX-299 follows
  * with six neighbors who share artwork with earlier residents. */
 #include "editor.h"
+#include "dialogue.h"
 #include "ui/widgets.h"
 #include "core/city_internal.h"
 #include "core/day_codec.h"
@@ -238,6 +239,7 @@ static bool same(const FirstDay *a, const FirstDay *b)
            !memcmp(a->wishes,b->wishes,sizeof a->wishes) && !memcmp(a->wish_age,b->wish_age,sizeof a->wish_age) &&
            !memcmp(a->visits,b->visits,sizeof a->visits) && !memcmp(a->work,b->work,sizeof a->work) &&
            !memcmp(a->work_done,b->work_done,sizeof a->work_done) &&
+           a->talks == b->talks && a->talk_moment == b->talk_moment && a->talk_page == b->talk_page &&
            !memcmp(a->cooldown,b->cooldown,sizeof a->cooldown) && a->school.members == b->school.members &&
            !memcmp(&a->lagoon,&b->lagoon,sizeof a->lagoon) && !memcmp(&a->request,&b->request,sizeof a->request) &&
            !memcmp(&a->kitchen,&b->kitchen,sizeof a->kitchen) && a->outfits == b->outfits &&
@@ -259,7 +261,8 @@ static void reload(FirstDay *d)
 {
     uint8_t before[DAY_SAVE_BYTES], after[DAY_SAVE_BYTES];
     size_t size = day_encode(d,before);
-    bool parts = placed(d) || d->outfits || d->tuxedo.phase || d->critic.phase || d->critic.done || d->prizes[0].kind;
+    bool parts = placed(d) || d->talks || d->outfits || d->tuxedo.phase ||
+                 d->critic.phase || d->critic.done || d->prizes[0].kind;
     CHECK(size && (memcmp(before,"BBF1",4) == 0) == parts);
     if (placed(d)) {
         int count;
@@ -1055,6 +1058,25 @@ static void all_parts(void)
     }
     reload(&d);
     CHECK(d.outfit_wishes == 0x1b);
+
+    // Keep the five-part fixtures above. Add a customer page to the largest
+    // one and check both offers against the sites that load after TALK.
+    d.talks = talk_past(&d) & ~talk_bit(TALK_CAUGHT);
+    d.talk_moment = talk_bit(TALK_CUSTOMER);
+    d.talk_page = 1;
+    reload(&d);
+    uint8_t bytes[DAY_SAVE_BYTES];
+    size_t n = day_encode(&d,bytes);
+    size_t home = records(bytes,n,NULL)-8, talk = home-20;
+    CHECK(get32(bytes+8+DAY_IMAGE_BYTES) == 6 && get32(bytes+home+4) == 8*64);
+    CHECK(!memcmp(bytes+talk,"TALK",4) && get32(bytes+talk+4) == 12);
+    CHECK(get32(bytes+talk+8) == d.talks && get32(bytes+talk+12) == (1u<<4));
+    CHECK((d.talks & (3u<<12)) == (3u<<12) && get32(bytes+talk+16) == 1);
+    refuse_word(bytes,n,talk+12,talk_bit(TALK_JELLYSPOTTERS));
+    refuse_word(bytes,n,talk+12,talk_bit(TALK_SPITOON));
+    d.talk_moment = d.talk_page = 0;
+    CHECK(day_encode(&d,bytes) == n-8 && get32(bytes+talk+4) == 4 && !memcmp(bytes+talk+12,"HOME",4));
+
     d.kitchen.stock[d.wishes[SPONGEBOB].food] = 1;
     CHECK(day_deliver(&d,SPONGEBOB,d.wishes[SPONGEBOB].served,NULL) && d.outfit_wishes == 0x19);
     d.wish_age[PATRICK] = WISH_TICKS-1;
@@ -1417,6 +1439,45 @@ static FirstDay last_opening(void)
     CHECK(records(bytes,size,NULL) == at+52 && get32(bytes+at+48) == 512);
     reload(&d);
     return d;
+}
+
+// The last two pupils can have a paired order while a customer page is
+// suspended. None of their IDs may alias a speaker or a saved scene bit.
+static void class_and_customer(FirstDay full)
+{
+    play(full);
+    game.talk_past = talk_past(&game.day);
+    story_milestone(&game,story_stage(&game.day));
+    CHECK(game.panel == NO_PANEL && !game.day.talks && !game.dirty);
+    CHECK(!talk_track(&game.day,game.talk_past)); // No calls for old milestones.
+
+    uint64_t guests = resident_bit(LENNY) | resident_bit(BOB);
+    full.wishes[LENNY] = full.wishes[BOB] = (Wish){TOAST,0,3};
+    full.kitchen.stock[TOAST] = 2;
+    TownRequest order = request_preview(&full,guests,NULL);
+    CHECK(!day_request_accept(&full,UINT32_MAX,order) && day_request_accept(&full,guests,order));
+    CHECK(day_school_start(&full,FIELD_TRIP,guests));
+    full.talks = talk_past(&full) & ~(talk_bit(TALK_CUSTOMER) | talk_bit(TALK_CAUGHT));
+    play(full);
+    story_milestone(&game,story_stage(&game.day));
+    CHECK(game.panel == TALK_PANEL && game.talk_scene == TALK_CUSTOMER);
+    for (int i = 0; i < 4; ++i) act(ACT_TALK_NEXT,0);
+    CHECK(game.day.talk_page == 5 && story_line(TALK_CUSTOMER,4)->who == CUSTOMER_SPEAKER);
+    settle(game.day);
+    turn(BOB_LOT,(Cell){-5,-5},3);
+    resume("BBC3","BBF1");
+    CHECK(day.school.members == (guests | resident_bit(PUFF)) && day_lot_facing(&day,BOB_LOT) == 3);
+    CHECK(request_pending(&day,LENNY) && request_pending(&day,BOB));
+    play(day);
+    story_milestone(&game,story_stage(&game.day));
+    CHECK(game.panel == TALK_PANEL && game.talk_scene == TALK_CUSTOMER && game.talk_index == 4);
+    press(1092,633,ACT_TALK_SKIP);
+    CHECK(game.panel == NO_PANEL && game.talk_pause == 150);
+    day.talk_moment = day.talk_page = 0;
+    CHECK(same(&day,&game.day));
+    resume("BBC3","BBF1");
+    CHECK(talk_resume(&day) < 0 && talk_next(&day,talk_past(&day)) < 0);
+    leave();
 }
 
 // Only Reg and one of the last two residents are hungry. Bob and Lenny
@@ -2489,6 +2550,7 @@ int main(void)
     posts_at_edges();
     FirstDay full = last_opening();
     end_of_roster(full);
+    class_and_customer(full);
     last_requests(full);
     shared_models(full);
     three_slots(full);

@@ -12,6 +12,7 @@ void destination_camera(Game *g, Vector2 delta, int zoom, Vector2 anchor);
 void story_action(Game *game, Action action);
 int story_stage(const FirstDay *day);
 void story_milestone(Game *g, int before);
+void story_talk_step(Game *g, int ticks);
 void story_finds_step(Game *g, int ticks);
 void story_outfits(Game *g); // Once per live step, after the other cues.
 void story_build_step(Game *g, int ticks);

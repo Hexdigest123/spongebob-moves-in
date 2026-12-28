@@ -90,9 +90,33 @@ Enter and Esc end playback. A video-disabled build still tracks unlocked cards.
 returns to the town or the active kitchen. The town clock continues while
 reading. A new town, first Pineapple, first Krabby Patty on the grill,
 Dave's arrival and first lunch, the Bakery, first parcel and first
-clearing each trigger a scene once. A reload uses the current milestones.
+clearing each trigger a scene once. Conversations leave five seconds of
+free map time between them, even at 20×. Placement, other tools, menus,
+drags and time away don't use up that interval.
+Closing the window during a side conversation keeps its current page in
+that slot. Reopening returns to the map after the conversation. Finish,
+Skip and Escape dismiss it; a live kitchen returns to the same station.
+
+The cook opens the Bakery and introduces Toast on the first Bun pickup.
+`src/ui/menus.c` draws the flight behind the conversation. The hidden
+`tests/speakers_render_test.c` checks Next and Skip during the flight at
+640×360 and 1280×720 and compares the buttons with the resumed page.
+Ding Dong from Bikini Bottom Realty offers land if the town still has
+only its starter parcels. The first purchase gets a greeting once the
+Bakery opens, provided the first clearing is still ahead. Ding Dong also
+calls when Patrick's Rock, Squidward's house, the Police Station, Reef
+Cinema and Jail become available. The Jelly Spotters Stand gets a call on
+the 25th collected catch, the Salty Spitoon at level 21 with the Bakery
+open. Placing a site ends its offer, even while construction is underway.
+
+Talking Tuna Fish introduces Plankton's plan when the Chum Bucket unlocks.
 After the Chum Bucket movie, Karen and Plankton talk. Resume on the saved
 line or replay the conversation from Plankton → Talk to Karen.
+Cricket answers Plankton's announcement after the pause if there's no
+Chuminator site yet. Claim **Drum up business** once for the customer’s
+first visit and again for the return visit with Mr. Krabs. Chum Fries
+and a Chum Shake appear only in the conversation.
+
 Bill drops in on Dave and Mr. Krabs once the Bakery is open, and Squilliam
 greets Squidward once he has moved in. Each of these two plays once per
 town. An interrupted one resumes on the saved line; a finished or skipped
@@ -1009,8 +1033,9 @@ one side of the door so neighbors can pass even on a one-tile street.
 Serve either while on duty. Their meal clouds reserve space for the countdown
 before rent and work markers are placed. If the orders would overlap, Kevin’s
 moves across the Stand, or above or below Reg’s near the screen edge.
-Both can take beach walks and join Mrs. Puff’s
-class. Neither adds a movie, conversation, quest or Passport stamp.
+Both can take beach walks and join Mrs. Puff’s class. Ding Dong offers
+the two sites before placement (416 and 426). Moving in adds no welcome
+scene, movie, quest or Passport stamp.
 
 **After Tommy:** B → Places → Homes, page 2. Open each house before buying
 the next. Each takes five production minutes, occupies 2×2 cells and pays
@@ -1521,8 +1546,9 @@ where they are and may all be absent. At 6,787 and 6,843 Bill and Squilliam
 follow in the same 56-byte records. Two signed words at 6,899 hold their
 conversations: 0 before it opens, then the one-based line, −1 once read or
 skipped. Reject a line before its trigger. Bits 0–1 at 6,907 mark a house at
-(-1,-1). The checksum starts at 6,911. Any town with a Bakery is written as
-BBEF as soon as Bill has started talking. This is the last fixed image format.
+(-1,-1). The checksum starts at 6,911. A town with a Bakery uses the BBEF
+image inside any wrappers as soon as Bill has started talking. This is the
+last fixed image format.
 
 `BBF1` adds optional parts behind the Story image, for features that most
 towns never use. It wraps the fixed image, which keeps its own
@@ -1536,9 +1562,11 @@ is the largest image, `DAY_SAVE_BYTES` the largest file without a City.
 The builder, beach guest or order can name someone whose home appears
 only in a part. `day_read_image` reads the fields; `day_loaded_valid`
 checks the whole town once, after all parts have been read.
-The order is `OUTF`, `TUXE`, `CRIT`, `PRIZ`, `HOME`. Omit each unused
+The order is `OUTF`, `TUXE`, `CRIT`, `PRIZ`, `TALK`, `HOME`. Omit each unused
 part. `DAY_PART_BYTES` allows 8,192 bytes including all wrapper overhead.
-`tests/homes_test.c` exercises all five together with pupils and builders.
+`tests/homes_test.c` exercises the six parts together with eight `HOME`
+rows. An active 416 or 426 offer is invalid if the corresponding site
+appears in the later `HOME` part.
 
 `OUTF` holds the LE32 masks of owned and worn outfits. Its optional third
 word is a nonempty mask of present owners wearing an outfit (resident IDs
@@ -1548,6 +1576,35 @@ that owner's bit. `TUXE` holds the LE32 phase and ticks of Squidward's
 tuxedo search. The search can't use his work slot, because the fixed image
 refuses him indoors. `CRIT` holds the inspection phase, ticks, count and
 cooldown. Use `day_job` for a resident's current job.
+
+`TALK` starts with one LE32 mask when the first side scene is earned. Bits 0–13
+follow `moments[]` in `src/core/talk.c`; append new rows. Each bit means
+the scene opened or was already past on migration. Bits 12 and 13 are
+the Stand and Spitoon offers. The first version of `TALK` had neither.
+Until one of these bits is set, bit 29 distinguishes a newly unlocked
+offer waiting to speak from a threshold reached in that older version.
+Bit 30 keeps a first Bun pickup waiting through a pause. The pause itself
+lasts only in the live session.
+
+The original four bytes still stand alone when no page is saved. While
+reading, two more LE32 words store one `moments[]` bit from that mask
+and the 1-based page. Never store a `TALK_*` enum value. Keep the page
+counts in `src/core/talk.c` aligned with `src/dialogue_lines.c` (capacity
+20, new scenes before `TALK_BILL`). An early first parcel shortens the
+Bakery to three pages. Validate the page, offer and milestone after all
+parts load. Karen, Pearl and newcomers retain their own saved lines.
+`tests/speakers_test.c` checks interrupted pages and deliberate dismissals.
+
+Without `TALK`, `launch()` takes the old milestones before
+`catch_up()` so construction finished while away can still start a scene.
+An open Bakery in an older town counts as past the Bun pickup, which had
+no record. One prior drumming claim retires both customer visits. Loading
+alone never creates `TALK`. Finishing the Bakery reserves the cook's first
+page even behind the journal. `talk_track()` checks for fresh offers at
+milestones and before saving, including the 25th catch in the Fields.
+Saving the old milestones leaves new offers due until shown or placed.
+If Karen speaks first on return, placing a site during the pause retires
+its suspended offer too. `talk_placed()` leaves the seen bit intact.
 
 `PRIZ` holds an LE32 count from 1 to 256, then five signed LE32 values per
 prize in the order they were won: kind, x, y, facing (0–3) and placed (0 or
@@ -1569,7 +1626,8 @@ Residents 25–32 occupy lots 57–64. All eight records take 512 bytes
 wrapper adds 576 bytes, for 7,491 including the 6,915-byte `BBEF` image.
 With twelve-byte `OUTF`, `TUXE`, `CRIT`, all 256 prizes and all eight
 homes, the wrapper adds 5,728 of 8,192 bytes, for a total of 12,643.
-The City envelope is separate.
+Adding `TALK` brings that total to 12,655 when idle or 12,663 while
+reading. The City envelope is separate.
 
 Long assignment timers retain their original units on disk. Convert the
 remaining fraction to desktop ticks on load, rounding up. Reverse the
@@ -2370,7 +2428,7 @@ engineering writer refuses to replace Story files.
 | Kevin and Reg: arrivals, rent, food and outdoor work | `src/core/{day.h,day.c,preferences.c,work.c}`, `src/{catalog.h,catalog.c,story.c}`, `src/render/{actors,encounters,lighting,meal,mood,rig_mood,school,sprites,town,walk}.c`, `src/ui/{activities,pickups,tasks,wishes,work}.c`, `src/ui/widgets.h`, `tests/homes_test.c`, `docs/runtime-assets.tsv` | HEX-146, HEX-295 · Building/unit 1012/3012 and 1014/3015, wish tables 18 and 21, tasks 150 and 133. `stand_markers` checks Kevin’s own rent. `neighboring_workers` checks both wishes, tray drags and rent after reload. `posts_at_edges` pans a short screen. `end_of_roster` checks the Requests button for Lenny and Bob using the full 64-bit `request_guests`. Portraits: `assets/moves-in/characters/kevin/obb/portraits/Portrait_Kevin.png` and `assets/moves-in/characters/reg/obb/portraits/Portrait_Reg.png`. |
 | Later homes, saved part `HOME` and roster pages | `src/core/{day_codec.h,day_parts.c,day_save.c}`, `src/{game.h,story.c}`, `src/ui/{level,neighborhood,school,widgets}.c`, `tests/homes_test.c`, `CMakeLists.txt` | HEX-146, HEX-295, HEX-299 · `homes` checks Story and City files, doors and paths, visits, jobs, rent, wishes, unlocks and menus. Two pages each: 17 Homes cards (9+8), 33 Level entries (25+8), 21 pupils (15+6). |
 | Houses of John, Susie, Tyler, Sophie, Lenny and Bob | `assets/moves-in/shared/frames/building_accents/FishHouse{3_Purple,3_Orange,4_LightBlue,2_Gray,3_Yellow,5_LightBlue}.png`, `tools/civilian_rears.py` → `assets/desktop/{john,susie,tyler,sophie,lenny,bob}-house-rear.png`, `src/{catalog.h,catalog.c,render/lighting.c,render/walk.c,render/sprites.c,ui/pickups.c}`, `tests/fish_houses_test.c` | HEX-299 · `JOHN_HOME` to `BOB_HOME`, in that order. `python tools/civilian_rears.py john` rebuilds one back alone. John's, Susie's and Lenny's have the Civilian House's shape and recolor `civilian-house-rear.svg`; their fronts are cropped two source pixels closer. Tyler's follows Harry's house, Sophie's Frank's and Bob's Tommy's. Susie, Tyler and Lenny have their supplied color. Civilian houses already use the supplied colors of the other three, so John, Sophie and Bob have the fronts of supplied rental houses instead. The test compares Dave's house and every `FishHouse` front in the catalog with each other, so a later house that looks like another one fails. |
-| Six households after Tommy | `src/core/{day.h,day.c,day_save.c,gifts.c,preferences.c,work.c}`, `src/story.c`, `src/render/{actors,destination_land,encounters,meal,mood,rig_mood,school,sprites,town,walk}.c`, `src/ui/{activities,dialogue,lagoon,neighborhood,passport,school,tasks,title,work}.c`, `tests/{homes,camera_sim,pantry}_test.c` | HEX-299 · `shared_models` checks independent meals, work, rent and moves for each pair. `last_opening` tests Bob at lot 64, resident 32. `last_requests` accepts and completes both Lenny's and Bob's lunches with Reg. `all_parts` fills all five parts. `three_slots` keeps three different job timers. |
+| Six households after Tommy | `src/core/{day.h,day.c,day_save.c,gifts.c,preferences.c,work.c}`, `src/story.c`, `src/render/{actors,destination_land,encounters,meal,mood,rig_mood,school,sprites,town,walk}.c`, `src/ui/{activities,dialogue,lagoon,neighborhood,passport,school,tasks,title,work}.c`, `tests/{homes,camera_sim,pantry}_test.c` | HEX-299 · `shared_models` checks independent meals, work, rent and moves for each pair. `last_opening` tests Bob at lot 64, resident 32. `last_requests` accepts and completes both Lenny's and Bob's lunches with Reg. `all_parts` fills all six parts. `class_and_customer` resumes 3004 in a signed City with Lenny and Bob in class and their paired order pending (HEX-789). `three_slots` keeps three different job timers. |
 | Full house eligibility, purchase and address book | `src/core/level.{c,h}`, `src/{game.h,story.c,editor.h,editor.c,platform/input.c,ui/level.c,ui/menus.c,ui/neighborhood.c,ui/passport.c,ui/story.c,ui/housing.c,ui/widgets.h}`, `tests/passport_test.c`, `packaging/controls.txt` | HEX-575, HEX-582 · The claimed level 35 stamp requires 17 Story residents. Occupied civilian homes are counted separately. |
 | Persistent households, rent and walking | `src/core/{housing.h,housing.c,house_walk.c,city.c,city_internal.h,city_route.c,city_save.c}`, `src/platform/loop.c`, `tests/{housing,house_walk,house_save,camera_sim}_test.c` | HEX-577, HEX-581, HEX-582 · One ID pair per address. The session owns the array; never retain an element pointer across purchases or slot changes. |
 | Civilian fish and houses on the street | `assets/desktop/civilian-{fred,yellow,spotted,salmon}.{aseprite,png}`, `src/render/{art.h,sprites.c,civilian.h,civilian.c,homes.h,homes.c,town.c,lighting.c,shadows.c,walk.c,gary.c,bubble_ride.c,encounters.c}`, `tests/{civilian_art,house_render}_test.c`, `CMakeLists.txt` | HEX-578, HEX-582 · Look IDs 0–3 use individual sheets in the listed order. Export 18 columns of untrimmed 112×160 cells, tags Idle/Walk/Eat/Sip. Use the same cell for painting and alpha picking. `civilian_art_test --render` checks both directions in a hidden window. |
@@ -2603,6 +2661,7 @@ product 14. `Resources.csv` lists kelp as non-consumable with Reward Gold 38.
 | Recipe book and sales | `src/core/selling.{c,h}`, `src/ui/{story,recipes,menus}.c`, `src/{story,editor}.c`, `tests/{selling,pantry}_test.c` | HEX-253, HEX-263 |
 | Recipe book and Pantry/Sell overflow | `src/{game.h,story.c}`, `src/ui/{widgets.h,recipes.c,story.c}`, `tests/pantry_test.c`. Above 26 recipes or 28 visible stacks, the respective panel shows 24 per page. Back retraces ingredient links. | HEX-521 |
 | Expansion and rivalry conversations | `src/{dialogue_lines.c,dialogue.h,story.c,editor.c}`, `src/platform/loop.c`, `src/ui/{activities,dialogue}.c`, `src/core/day_save.c`, `tests/{plankton,dialogue}_test.c`. `assets/moves-in/characters/karen/obb/portraits/Portrait_Karen.png` | HEX-267, HEX-278, HEX-351 |
+| Side speakers, one-time scenes and the pause between conversations | `src/core/{talk.h,talk.c,day.h,day.c,day_parts.c}`, `src/{dialogue.h,dialogue_lines.c,editor.h,editor.c,game.h,story.c,platform/loop.c,ui/dialogue.c,ui/menus.c,render/art.h,render/sprites.c}`, `tests/{speakers,speakers_render,dialogue,discovery,newcomers,gifts,pearl_story}_test.c`, `CMakeLists.txt`, `docs/{runtime-assets.tsv,progression.html}`, `packaging/controls.txt` | HEX-789 · `speakers[]` lists the dialogue-only cast and atlas sizes. Snow Wars can use `TUNA_SPEAKER` with `FACE_NORMAL` and the existing `UI_TALKING_TUNA` image. Resident portraits use `resident_picture()` and `picture_frame()`. Add scenes before `TALK_BILL`. Supplied `Dialogs.csv` and `EN_Sheet1.xml`: 11, 20, 74, 232, 404, 414, 416, 422, 424 (The critic), 426, 430, 2910, 2918, 3004 and 3010. |
 | Plankton's drum, two mallets and parade | `tools/rigs/export.py`, `src/core/{day.h,work.c,day_save.c}`, `src/render/{walk,actors,routines,sprites}.c`, `src/ui/{activities,work}.c`, `src/platform/{loop.c,mixer.c,mixer.h}`, `tests/{drumming,rig_data,day_save}_test.c`. `assets/moves-in/characters/plankton/obb/props/Plankton_props.png`, `assets/moves-in/characters/plankton/animations/Plankton_S_{WalkDrum,DrumWalk}.json`. Synthesized hits follow frames 0, 8, 20, 30, 41 and 50; the first of four bars is accented. | HEX-110, HEX-336, HEX-352 |
 | Active grill and alternate facing | `assets/moves-in/characters/mr-krabs/frames/building/KrustyKrab{,_producing}.png`, `src/render/{art.h,sprites.c,town.c,signage.c}`, `tests/picking_test.c`. Four frames at 3 fps. Source stride 686×568, visible 682×546, width 244, anchor .72, 3×5 footprint. | HEX-16 |
 | Garden states at the Seed Shop | `assets/moves-in/shared/frames/debrisdeco/GardenPlot_{PreOpen,Blank}.png`, `{Lettuce,Tomato,Onion}_{Seeded,HalfGrown,FullGrown}.png` in the same folder. `src/render/{art.h,sprites.c,town.c}`, `tests/picking_test.c`. Before Pineapple placement show the closed sign. All stages share a 64-wide base, anchor .50 and one cell. | HEX-19 |
@@ -2886,6 +2945,8 @@ and `obb/` appear where available. Named townsfolk can share bodies under
 | Gary | `characters/gary/parts/Gary_Body.png` | HEX-41 |
 | Plankton | `characters/plankton/parts/Plankton_S.png` | HEX-37 |
 | Karen | `characters/karen/obb/portraits/Portrait_Karen.png`, restored to the 242:147 crop in `data/atlas-data/portraits.json` · no separate resident rig found | HEX-40, HEX-351 |
+| Ding Dong and the Bakery cook | `characters/realtor/obb/portraits/realtorportrait_happy.png`, `characters/cook-citizen/obb/portraits/CookCitizen_{Happy,Exhuberant}.png` | HEX-789 |
+| Customer, Talking Tuna Fish and Cricket | `characters/customer/obb/portraits/Portrait_Customer_{Neutral,Disgusted}.png`, `characters/talking-tuna/obb/portraits/Portrait_TalkingTunaFish.png`, `characters/cricket/obb/portraits/Portrait_Cricket.png` | HEX-789 |
 | Pearl | `characters/pearl/obb/{parts/PearlKrabs_S.png,portraits/Portrait_PearlKrabs.png}` and `characters/pearl/frames/building/MrKrabsHouse.png` | HEX-39, HEX-277 |
 | Mrs. Puff | `characters/mrs-puff/parts/MrsPuff_Body.png` | HEX-38 |
 | Dave | `characters/dave/index.json` → shared `Green_Male_Average` | HEX-54 |
