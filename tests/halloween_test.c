@@ -1132,7 +1132,8 @@ int main(void)
         {2002,1}, {2004,0}, {2004,2}, {2005,0}, {2006,1}, {2008,0},
         {2008,1}, {2010,0}, {2010,2}, {2010,4}, {2012,0}
     };
-    int lines = 0, books = 0;
+    static const int moneygrubbing[3][2] = {{2000,4}, {2016,1}, {2022,1}};
+    int lines = 0, books = 0, claws = 0;
     for (int did = 2000; did <= 2063; ++did) {
         const StoryLine *line;
         for (int i = 0; (line = halloween_line(did,i)); ++i) {
@@ -1140,11 +1141,15 @@ int main(void)
                 CHECK(books < 11 && did == sacred[books][0] && i == sacred[books][1]);
                 CHECK(line->who == SPONGEBOB && line->face == FACE_NORMAL);
                 ++books;
+            } else if (line->portrait == PORTRAIT_KRABS_MONEYGRUBBING) {
+                CHECK(claws < 3 && did == moneygrubbing[claws][0] && i == moneygrubbing[claws][1]);
+                CHECK(line->who == KRABS && line->face == FACE_HAPPY);
+                ++claws;
             } else CHECK(line->portrait == PORTRAIT_DEFAULT);
             ++lines;
         }
     }
-    CHECK(lines == 77 && books == 11 && !halloween_line(1999,0) && !halloween_line(2064,0));
+    CHECK(lines == 77 && books == 11 && claws == 3 && !halloween_line(1999,0) && !halloween_line(2064,0));
     for (int scene = 0; scene < TALK_COUNT; ++scene) {
         const StoryLine *line;
         for (int i = 0; (line = story_line(scene,i)); ++i)

@@ -93,9 +93,10 @@ void dialogue_speech(const Ui *ui, const StoryLine *line)
             break;
         default: return;
         }
-    } else if (who == SPONGEBOB && line->portrait == PORTRAIT_SACRED_TEXT) {
-        // Keep the book and raised hand above the name plank, in any outfit.
-        portrait = art->ui[UI_SACRED_TEXT];
+    } else if ((who == SPONGEBOB && line->portrait == PORTRAIT_SACRED_TEXT) ||
+               (who == KRABS && line->portrait == PORTRAIT_KRABS_MONEYGRUBBING)) {
+        // Both scripted full figures fit above the name plank, in any outfit.
+        portrait = art->ui[who == KRABS ? UI_KRABS_MONEYGRUBBING : UI_SACRED_TEXT];
         bounds = (Rectangle){98,459,144,180};
         name = resident_names[who];
     } else {

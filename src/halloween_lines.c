@@ -13,7 +13,7 @@ static const StoryLine lines[64][6] = {
         {JENKINS_SPEAKER, FACE_HAPPY, "I'll have me a Rusty on Rye, please."},
         {SPONGEBOB, FACE_CURIOUS, "What the barnacle is a Rusty on Rye?"},
         {KRABS, FACE_ANNOYED, "That sandwich was made at a place that stood here long before the Krusty Krab. A place called Rusty's Rib Eye."},
-        {KRABS, FACE_HAPPY, "You ain't getting that recipe unless you're versed in talking to the unliving!"},
+        {KRABS, FACE_HAPPY, "You ain't getting that recipe unless you're versed in talking to the unliving!", PORTRAIT_KRABS_MONEYGRUBBING},
         {JENKINS_SPEAKER, FACE_NORMAL, "Well then, I'm gonna park myself in this town until you can make me a Rusty on Rye!"},
     },
     [2002-2000] = {
@@ -57,7 +57,7 @@ static const StoryLine lines[64][6] = {
     },
     [2016-2000] = {
         {SPONGEBOB, FACE_HAPPY, "Hey, Old Man Jenkins dropped a new recipe!"},
-        {KRABS, FACE_HAPPY, "You know the drill, SpongeBob! Throw it on the menu!"},
+        {KRABS, FACE_HAPPY, "You know the drill, SpongeBob! Throw it on the menu!", PORTRAIT_KRABS_MONEYGRUBBING},
         {SPONGEBOB, FACE_CURIOUS, "It's made with Spackle and Barbecue Sauce!"},
         {KRABS, FACE_ANNOYED, "Eh, second thought, that sounds like a Rusty's Rib Eye sort of recipe."},
         {RUSTY_SPEAKER, FACE_NORMAL, "Flabba foo!"},
@@ -75,7 +75,7 @@ static const StoryLine lines[64][6] = {
     },
     [2022-2000] = {
         {SPONGEBOB, FACE_HAPPY, "Boy, these ghosts are serious about their scary. Well, I can be scary too. That's why they call me SpongeBob ScarePants!"},
-        {KRABS, FACE_HAPPY, "Nobody calls you that. You very well know that we call you SpongeBob ScaredyPants!"},
+        {KRABS, FACE_HAPPY, "Nobody calls you that. You very well know that we call you SpongeBob ScaredyPants!", PORTRAIT_KRABS_MONEYGRUBBING},
     },
     [2024-2000] = {
         {CASPER_SPEAKER, FACE_ANNOYED, "Not bad, but this would barely get a gasp out of the living. Why don't you add a haunted house for some real screams!"},

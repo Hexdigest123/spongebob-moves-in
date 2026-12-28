@@ -1152,38 +1152,46 @@ static void draw_speaker(void)
     speech();
 }
 
-static void sacred_text(void)
+static void scripted_portrait(UiImage slot, const StoryLine *script, const StoryLine *ordinary, int outfit)
 {
-    CHECK(art.ui[UI_SACRED_TEXT].width == 128 && art.ui[UI_SACRED_TEXT].height == 256);
-    CHECK(art.ui[UI_SACRED_TEXT].id != art.people[SPONGEBOB].id);
+    const int who = script->who;
+    Texture2D saved = art.ui[slot];
+    CHECK(saved.id && saved.width == 128 && saved.height == 256 && saved.id != art.people[who].id);
+    CHECK(ordinary->who == who && ordinary->face == script->face && ordinary->portrait == PORTRAIT_DEFAULT);
     stage();
-    sample = halloween_line(2008,1);
-    Image book = shot_on(speech,BLACK);
-    CHECK(outfit_earn(&game.day,OUTFIT_SKELETON) && outfit_wear(&game.day,SPONGEBOB,OUTFIT_SKELETON));
+    sample = script;
+    Image scripted = shot_on(speech,BLACK);
+    CHECK(outfit_earn(&game.day,outfit) && outfit_wear(&game.day,who,outfit));
     Image dressed = shot_on(speech,BLACK);
-    CHECK(!compare(book,dressed,0).most && outfit_worn(&game.day,SPONGEBOB) == OUTFIT_SKELETON);
+    CHECK(!compare(scripted,dressed,0).most && outfit_worn(&game.day,who) == outfit);
     UnloadImage(dressed);
-    // Substitute the normal texture in just the book slot. Ordinary lines
-    // must be pixel-identical and the summoning must change.
-    sample = halloween_line(2026,1);
+    // The same scripted image can accompany a different expression.
+    StoryLine curious = *script;
+    curious.face = FACE_CURIOUS;
+    sample = &curious;
+    Image alternate = shot_on(speech,BLACK);
+    CHECK(!compare(scripted,alternate,0).most);
+    UnloadImage(alternate);
+    // Replacing only the scripted texture must leave ordinary speech alone.
+    sample = ordinary;
     Image normal = shot_on(speech,BLACK);
-    Texture2D saved = art.ui[UI_SACRED_TEXT];
-    art.ui[UI_SACRED_TEXT] = art.people[SPONGEBOB];
+    art.ui[slot] = art.people[who];
     Image again = shot_on(speech,BLACK);
     CHECK(!compare(normal,again,0).most);
-    sample = halloween_line(2008,1);
+    sample = script;
     Image plain = shot_on(speech,BLACK);
-    CHECK(compare(book,plain,20).over > 5000);
-    art.ui[UI_SACRED_TEXT] = saved;
+    CHECK(compare(scripted,plain,20).over > 5000);
+    art.ui[slot] = saved;
     UnloadImage(plain);
     UnloadImage(again);
     UnloadImage(normal);
-    UnloadImage(book);
+    UnloadImage(scripted);
 }
 
 static void guest_street(const char *folder)
 {
-    sacred_text();
+    scripted_portrait(UI_SACRED_TEXT,halloween_line(2008,1),halloween_line(2026,1),OUTFIT_SKELETON);
+    scripted_portrait(UI_KRABS_MONEYGRUBBING,halloween_line(2000,4),story_line(TALK_PEARL,1),OUTFIT_NAVY);
     CHECK(art.ui[UI_FORTUNE_TELLER].width == 169 && art.ui[UI_FORTUNE_TELLER].height == 193);
     CHECK(art.ui[UI_KAREN].id != art.ui[UI_FORTUNE_TELLER].id);
     CHECK(art.cast->haunt_sheet.texture.width == 1584 && art.cast->haunt_sheet.texture.height == 1296);
